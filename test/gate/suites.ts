@@ -188,6 +188,7 @@ export const SUITES: [string, string, number][] = [ // name, file, tail lines to
   ["shaderbudget", "client/shaderbudget-test.mjs", 1],
   ["shader-refused", "server/shader-refused-test.ts", 1],
   ["render-aside", "client/render-aside-test.mjs", 1], // renderAside: an off-eye render while presenting leaves the XR state as it was
+  ["render-census", "client/render-census-test.ts", 1], // the XR render census counts only while presenting, starts each session from zero, and reports a session's tail as it ends
   ["quadcolour", "client/quadcolour-test.mjs", 1], // the VR panel grade (quadgrade.js) as numbers: the JS twin of the shader
   ["headset-seen", "client/headset-seen-test.mjs", 1], // the stored headset bit is history, and says so (#197)
   ["full-detail", "client/full-detail-test.ts", 1], // "keep full detail" (governor.js setFullDetail) pins every placement full

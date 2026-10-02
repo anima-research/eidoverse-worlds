@@ -35,7 +35,7 @@ import { pointerVisible, dotVisible, looksAtWorld, interactable, smoothPose, sti
 import { dockPins } from '../ui/ui-dock.js';
 import { xrScales, toRigLocal } from '../../../shared/bodyscale.js';
 import { perf } from '../render/perf.js';
-import { renderCensusTake, renderCensusTick, renderCensusPeek, setXRCurtain, drawStats } from '../render/render.js';
+import { renderCensusTake, renderCensusTick, renderCensusPeek, renderCensusReset, setXRCurtain, drawStats } from '../render/render.js';
 import { warm, P_AMBIENT } from '../render/warmqueue.js';
 import { xrPrefs, xrResScale } from './xr-prefs.js';
 import { CURL_PROBE, curlProbeTake, sampleFingerCurl, bindCurlSource } from './xr-fingercurl.js';
@@ -538,6 +538,9 @@ async function enterVR({ retryOf = null } = {}) {
     });
     nativeRAF = frameClock.native.raf; nativeCAF = frameClock.native.caf;
     await renderer.xr.setSession(session);
+    // this session's first [xr:rec] line counts this session's frames only. Runs before the first XR frame (a microtask
+    // after setSession resolves); a 'sessionstart' listener that RENDERED would run before it and be erased here.
+    renderCensusReset();
     tee(`[xr] enter #${sessionNo}: setSession resolved in ${(performance.now() - tReq).toFixed(0)} ms`);
     { const t = renderer.xr._xrRenderTarget; const fb = renderer._frameBufferTargets;
       tee(`[xr] enter #${sessionNo}: xrTarget ${t ? `${t.width}x${t.height} samples=${t.samples} type=${t.texture?.type} fmt=${t.texture?.format} cs=${t.texture?.colorSpace} multiview=${!!t.multiview}` : 'none'} renderer.samples=${renderer.samples}/${renderer._samples} fbts=${fb?.constructor?.name}:${fb?.size ?? '?'} layers=${renderer.xr._layers?.length ?? '?'} usesLayers=${renderer.xr._sessionUsesLayers}`); }
@@ -579,6 +582,9 @@ async function enterVR({ retryOf = null } = {}) {
     session.addEventListener('end', () => {
       exitVeilShow(true);
       tee('[xr] session end — teardown begins');
+      // the census since the last [xr:rec] line covers the exit itself; report it here rather than let the next session's
+      // reset drop it (or, before that reset, let it land misattributed on the next session's first line)
+      { const tail = renderCensusTake(); if (tail.max || tail.foreign) tee(`[xr] census tail: max ${tail.max}${tail.foreign ? ` foreign ${JSON.stringify(tail.foreign)}` : ''}`); }
       try {
       presenting = false; vrprobe(false); bus.emit('xr:state', false); eyeBase = null; setXRCurtain(false); curtainState = null;
       renderer.xr.cameraAutoUpdate = true;

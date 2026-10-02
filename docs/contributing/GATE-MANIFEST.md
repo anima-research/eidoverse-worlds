@@ -376,6 +376,7 @@ doesn't pay for its time (nissa, 2026-12-02).
 | shaderbudget | main | `test/client/shaderbudget-test.mjs` | bun | ? | 300 s |
 | shader-refused | main | `test/server/shader-refused-test.ts` | bun | ? | 300 s |
 | render-aside | main | `test/client/render-aside-test.mjs` | bun | 0.3 s | 180 s |
+| render-census | main | `test/client/render-census-test.ts` | bun | 0.5 s | 180 s |
 | quadcolour | main | `test/client/quadcolour-test.mjs` | bun | 1.1 s | 180 s |
 | headset-seen | main | `test/client/headset-seen-test.mjs` | bun | 0.2 s | 180 s |
 | full-detail | main | `test/client/full-detail-test.ts` | bun | 0.2 s | 180 s |
