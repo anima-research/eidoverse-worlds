@@ -136,4 +136,17 @@ removed.length = 0;
 (body.querySelector('[data-act="unbind"]') as HTMLElement).click();
 check("remove, clicked under a header, removes that header's script", shown === 'lamp/blink' && removed.length === 1 && removed[0] === `remove ${shown}`, JSON.stringify({ shown, removed }));
 
+// #327: a scripts poll that finds a change repaints the tree's 📜 badges; one that finds none leaves the tree's DOM alone
+modules['world.js'].entities.set('lamp', { userData: {} });
+const tree = document.createElement('div');
+debugAnswer = async () => ({ events: [] });
+await sections.get('🌳 scene')!(tree);
+check('(control) the tree shows the lamp with no script badge', /lamp/.test(tree.textContent ?? '') && !/📜/.test(tree.textContent ?? ''), tree.textContent ?? '');
+debugAnswer = async (o) => (o.scripts ? { events: [script] } : { status: 'active', events: [] });
+await poll!();
+check("a scripts poll that finds a new script repaints the tree's badge", /📜lamp\/blink/.test(tree.textContent ?? ''), tree.textContent ?? '');
+const rowBefore = tree.querySelector('.sg-row');
+await poll!();
+check('a scripts poll that finds no change leaves the tree as it was', !!rowBefore && tree.querySelector('.sg-row') === rowBefore);
+
 done();

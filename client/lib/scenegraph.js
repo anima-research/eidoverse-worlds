@@ -333,8 +333,11 @@ export function initSceneGraph() {
     clearInterval(pollTimer);
     pollTimer = setInterval(async () => {
       if (!scriptsApi?.isOpen) { clearInterval(pollTimer); pollTimer = null; return; }
+      const badges = () => behaviorRows.map((b) => `${b.attach} ${b.id}`).join('\n');
+      const before = badges();
       await refreshRoster();
       await paintScripts();
+      if (badges() !== before && sceneApi?.isOpen) paintScene();   // the tree's 📜 badges come from this roster too (#327)
     }, 2500);
   }, { id: 'scripts' });
 
