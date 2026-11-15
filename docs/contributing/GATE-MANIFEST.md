@@ -225,6 +225,7 @@ doesn't pay for its time (nissa, 2026-12-02).
 | attack | main | `test/protocol/attack-check.ts` | bun | 1.5 s | 180 s |
 | libfile | main | `test/protocol/libfile-check.ts` | bun | 0.1 s | 180 s |
 | library-decode | main | `test/server/library-decode-test.ts` | bun | 2.6 s | 180 s |
+| eidoindex-store | main | `test/server/eidoindex-store-test.ts` | bun | 0.2 s | 180 s |
 | idle-stall | main | `test/server/idle-stall-test.ts` | bun | 22.8 s | 180 s |
 | join-canary | main | `test/server/join-canary-test.ts` | bun | ? | 300 s |
 | fetchbytes | main | `test/client/fetchbytes-test.mjs` | bun | 0.5 s | 180 s |
