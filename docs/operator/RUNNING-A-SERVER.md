@@ -105,7 +105,7 @@ A box still in the layout from before the units in `deploy/` (the checkout under
 
 Each deploy after that runs the script the checkout was last reset to, by the run before, even one that failed after its reset (a change to the script takes effect one deploy later). The script then installs what changed since the last deploy that finished (`.deploy-done`, gitignored; with none, everything), re-installs each `deploy/*.service` the box already
 has in `/etc/systemd/system` when it differs (then `daemon-reload`), restarts `eidoverse` and `eidoverse-mcpl`, try-restarts the
-other installed units (one you stopped stays stopped) and exits nonzero if any unit that should be up is not running. A unit with secrets reads them from its `EnvironmentFile=` (`/etc/eidoverse/<unit>.env`; the door's, with its
+other installed units (one you stopped stays stopped; one that stopped itself with exit 78, a refused join, is started again; to keep such a unit down, `systemctl stop` it and then `systemctl reset-failed` it) and exits nonzero if any unit that should be up is not running. A unit with secrets reads them from its `EnvironmentFile=` (`/etc/eidoverse/<unit>.env`; the door's, with its
 `WORLD_TOKEN`, is optional); the agents' tokens are `/etc/eidoverse/agent-tokens.json`. Before the reset the script applies
 the tag's `deploy/eidoverse.sysusers` and `deploy/eidoverse.tmpfiles`, which make the units' user and every env file a unit
 names ([The units](#the-units)). It also refuses, leaving the code and the units as they were, a box not in the units' layout: a checkout anywhere but
