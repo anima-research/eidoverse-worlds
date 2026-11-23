@@ -293,6 +293,12 @@ export class AgentGround {
   // slabs (floors, not architecture).
 
   private geomCache = new Map<string, Promise<any | null>>();
+  /** Models whose last /geom ask met the server's rate limit (429), with the wait it named, in ms. */
+  private geomRefused = new Map<string, number>();
+  /** A support sync waiting to ask again after a 429, by entity id: a join's replay asks for every model at once, which is
+   *  just when the limit is met, and a floor refused then must not stay missing until the thing happens to change. */
+  private supportRetry = new Map<string, ReturnType<typeof setTimeout>>();
+  static readonly RETRY_TRIES = 8;
   supportIds = new Map<string, string[]>();
   /** Each awaited fit's own reservation, a token: its bid is no identity, since a later sync of the same thing reuses it. */
   private fits = new Map<string, object>();
@@ -386,7 +392,11 @@ export class AgentGround {
       // isn't kept, so the next one asks again (a 4xx is kept as no geometry; a 429, the server's rate limit, is not)
       const q: Promise<any | null> = fetch(`${this.a.httpBase}/geom?lib=${encodeURIComponent(lib)}`,
         { signal: AbortSignal.timeout(WORLD_READ_MS) })
-        .then((r) => (r.ok ? r.json() : r.status >= 500 || r.status === 429 ? Promise.reject(new Error(`HTTP ${r.status}`)) : null))
+        .then((r) => {
+          if (r.status === 429) this.geomRefused.set(lib, 1000 * (Number(r.headers.get("retry-after")) || 1));
+          else this.geomRefused.delete(lib);
+          return r.ok ? r.json() : r.status >= 500 || r.status === 429 ? Promise.reject(new Error(`HTTP ${r.status}`)) : null;
+        })
         .then((g) => (g && !g.error && g.bbox ? g : null))
         .catch(() => { if (this.geomCache.get(lib) === q) this.geomCache.delete(lib); return null; });
       this.geomCache.set(lib, p = q);
@@ -397,7 +407,8 @@ export class AgentGround {
   /** The model each held support was registered for (set with supportIds, cleared with it in dropSupport). */
   private supportModel = new Map<string, string>();
   private hold(id: string, ids: string[], model: string) { this.supportIds.set(id, ids); this.supportModel.set(id, model); }
-  async syncSupport(id: string) {
+  async syncSupport(id: string, tries = 0) {
+    { const t = this.supportRetry.get(id); if (t) { clearTimeout(t); this.supportRetry.delete(id); } }   // this sync supersedes a waiting one
     const before = this.a.entities.get(id);
     // only a model carries a collider; a thing that lost its model (a rejoin folds every thing as born) lets go of the old
     if (!before?.model) { this.dropSupport(id); return; }
@@ -410,6 +421,7 @@ export class AgentGround {
     // reader), so supportReady waits for them. The drop is issued before the read.
     if (collisionElsewhere(before)) { this.dropSupport(id); await this.meshFor(before.model); return; }
     const [g, mesh] = await Promise.all([this.geomFor(before.model), this.meshFor(before.model)]);
+    if (!g && this.geomRefused.has(before.model)) this.retrySupport(id, before.model, tries);
     // Re-read and re-CHECK: the id may have been removed and respawned as
     // something else while its geometry was in flight (hence the model comparison).
     // (and a body closed meanwhile has dropped its supports: registering now would leave ghosts)
@@ -518,6 +530,20 @@ export class AgentGround {
     if (!this.a.closed && now && now.model === model && !this.a.mounts.has(id) && !this.hasActiveMotion(now)) return false;
     this.dropSupport(id);   // still this fit's reservation, but the thing changed under it: take it back out
     return true;
+  }
+
+  /** Ask again for `id`'s support after a 429: at the wait the server named, doubling each time (at most a minute), for
+   *  RETRY_TRIES tries. A thing removed or re-modelled meanwhile, or a closed body, is not asked about. */
+  private retrySupport(id: string, model: string, tries: number) {
+    if (tries >= AgentGround.RETRY_TRIES || this.a.closed || this.supportRetry.has(id)) return;
+    const wait = Math.min(60_000, Math.max(this.geomRefused.get(model) ?? 1000, 1000 * 2 ** tries));
+    const t = setTimeout(() => {
+      this.supportRetry.delete(id);
+      if (this.a.closed || this.a.entities.get(id)?.model !== model) return;
+      this.trackSupport(this.syncSupport(id, tries + 1));
+    }, wait);
+    (t as { unref?: () => void }).unref?.();
+    this.supportRetry.set(id, t);
   }
 
   dropSupport(id: string) {
