@@ -571,6 +571,8 @@ class Session {
     if (sinceSeq != null) {
       // the live body's matcher: catch-up honours the same alias policy and degrades safely with no matchable name
       const { said, failed } = await this.agent.missedSince(sinceSeq);
+      // the session may have ended during the read: its finally already wrote the watermark (prelude-close-test)
+      if (this.conn.isClosed) return;
       // no answer is said, not read as nothing missed; the cursor moves on as before
       const notice = missedReadNotice(failed, sinceSeq);
       if (notice) this.deliver(notice, { id: "world", name: this.agent.world }, { tags: catchupHeaderTags() });
