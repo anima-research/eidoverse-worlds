@@ -421,11 +421,12 @@ export class AgentGround {
     // reader), so supportReady waits for them. The drop is issued before the read.
     if (collisionElsewhere(before)) { this.dropSupport(id); await this.meshFor(before.model); return; }
     const [g, mesh] = await Promise.all([this.geomFor(before.model), this.meshFor(before.model)]);
-    if (!g && this.geomRefused.has(before.model)) this.retrySupport(id, before.model, tries);
     // Re-read and re-CHECK: the id may have been removed and respawned as
     // something else while its geometry was in flight (hence the model comparison).
     // (and a body closed meanwhile has dropped its supports: registering now would leave ghosts)
     const e = this.a.entities.get(id);
+    // a 429 asks again, only while the thing is still this model: an obsolete sync must not take the id's retry slot
+    if (!g && this.geomRefused.has(before.model) && e?.model === before.model) this.retrySupport(id, before.model, tries);
     if (!e || e.model !== before.model || this.a.closed) return;
     // nothing can be read for its model: a support registered for another model (or for none on record) goes; one
     // registered for this same model stays, as on main (a transient /geom or /library failure doesn't take a floor
