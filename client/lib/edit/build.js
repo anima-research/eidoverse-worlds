@@ -490,9 +490,12 @@ function selectWhenHere(id, ms = 3000) {
 
 // ---- lock: the `lock` component (writes.js lock) nails a thing down; the authority enforces it for everyone
 function isLocked(id) { return !!bagOf(id)?.lock; }
-function commitPlace(before, multi = null, gen = 0) {
+function commitPlace(before, multi = null, gen = 0, mode = 'move') {
   if (!selected) return;
   const o = selected.obj;
+  // the followers posed once more first, as the gizmo's release does: a follower's object swapped since the last frame (a tier
+  // change, a load finishing) stands at the fold's pose, and would be written there (#352 D2)
+  if (multi) MM.apply(multi, mode === 'rotate' ? 'rotate' : mode === 'scale' ? 'scale' : 'move');
   // the drag was presence; the release is ONE request (the whole transform, local for a child), expecting where it started —
   // every follower's transform in the same batch: one act, one Ctrl+Z, one lock question for the lot
   const id = selected.id;
@@ -514,6 +517,8 @@ export function undo() {
   // the authority's undo {act} of MY last act (it refuses what others changed since)
   deselect(); return Edits.undo();
 }
+/** Redo ends a drag in hand as undo does (Winifred, #352), then redoes. */
+export function redo() { deselect(); return Edits.redo(); }
 
 // panels.js installs its remover here (it can't be imported: panels.js imports us): Del acts on every selected thing
 let removeHook = null;
@@ -695,7 +700,7 @@ addEventListener('mouseup', () => {
       && Math.abs(o.position.z - moved.pos[2]) < 0.005
       && o.quaternion.angleTo(_q.fromArray(moved.q)) < 1e-4
       && JSON.stringify(scaleOf(o)) === JSON.stringify(moved.scale);
-    if (!same) commitPlace(moved, dragging.multi, dragging.gen);   // release commits ONE clean entry (the followers in it)
+    if (!same) commitPlace(moved, dragging.multi, dragging.gen, dragging.mode);   // release commits ONE clean entry (the followers in it)
     // nothing to write, but this drag took its things from any older gesture's refusal still in flight: it puts them back
     // where the log has them, as that refusal would have (a follower nudged under 5 mm with them) (#352 review, Fable)
     else Edits.putBack(dragging.gen, MM.idsOf(dragging.id, dragging.multi));
@@ -733,7 +738,7 @@ bus.on('key', (e) => {
   }
   // undo stays available outside build mode; redo is Ctrl+Shift+Z or Ctrl+Y
   if ((e.ctrlKey || e.metaKey) && ((e.code === 'KeyZ' && e.shiftKey) || e.code === 'KeyY')) {   // keys: undo
-    e.preventDefault?.(); Edits.redo(); return; }
+    e.preventDefault?.(); redo(); return; }
   if ((e.ctrlKey || e.metaKey) && e.code === 'KeyZ') { e.preventDefault(); undo(); return; }   // keys: undo
   if (!buildMode) return;
 

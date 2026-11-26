@@ -14,7 +14,7 @@ import { worldEdgeWanted, setWorldEdgeShown } from '../edge.js';
 import { register } from '../ui/actions.js';
 import { bus } from '../base.js';
 import { getFrame, allFrames } from '../ui/windows.js';
-import { setTool, getTool, undo, deselectAll, setBuildMode, removeKeyTargets, SPACES, getSpace, setSpace, holdGhost, holdPicture } from './build.js';
+import { setTool, getTool, undo, redo, deselectAll, setBuildMode, removeKeyTargets, SPACES, getSpace, setSpace, holdGhost, holdPicture } from './build.js';
 import { THREE, scene } from '../core.js';
 import { svg as iconSvg } from '../ui/icons.js';
 import { withKeys, KEYHINTS } from './keyhints.js';
@@ -121,7 +121,7 @@ function build() {
   menus.append(
     menu('Edit', () => [
       { label: 'undo\tCtrl+Z', run: undo, title: KEYHINTS.undo.before },
-      { label: 'redo\tCtrl+Shift+Z', run: () => Edits.redo(), title: KEYHINTS.undo.before },
+      { label: 'redo\tCtrl+Shift+Z', run: redo, title: KEYHINTS.undo.before },
       { label: 'deselect\tEsc', run: deselectAll },
       { label: 'delete\tDel', run: removeKeyTargets },
       // a reset button: select the button FIRST, then what it sends home (Ctrl/Shift-click)

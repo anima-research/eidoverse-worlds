@@ -30,7 +30,9 @@
 //       drag goes no further than 20 m (MM33); a press whose ray misses the plane takes hold once a ray meets it within that
 //       reach, moving nothing there (MM12), and not where a ray meets it beyond reach (MM35); a press on a large thing's end
 //       far from its origin takes hold at once (MM37), and a grazing press past a tall thing doesn't (MM38); a drag that
-//       left a selected thing out still says so beside its keys after a flash would have expired, mesh and gizmo (MM43, MM44)
+//       left a selected thing out still says so beside its keys after a flash would have expired, mesh and gizmo (MM43, MM44);
+//       a redo mid-drag cancels it as an undo does, mesh and gizmo (MM45); the mesh release poses its followers once more before it
+//       writes them (MM46); an over-cap gizmo drag whose handle moves puts nothing back (MM47)
 // The writes go through the real edit code (structure_ui.js, build.js, scriptcard.js, edit/panels.js); gestures are
 // driven at their seams (a mousedown on the canvas, synthetic keydowns, the card's own buttons), as client-check does.
 // @ts-nocheck
@@ -613,6 +615,46 @@ try {
       await gizmoCancel("MM23 the table (a follower) dropped from the selection mid gizmo drag cancels it, as a mesh drag's does (MM19): everything back, nothing written",
         () => page(`(await import('/lib/edit/selection.js')).set(['mm-box']); return true;`));
     }
+    // redo mid-drag ends the drag as undo does, then redoes (Winifred, #352): a label on the chair, undone, is my redo for it
+    const redoable = async (label: string, tag: string) => {
+      const ok = await page(`const W = await import('/lib/edit/writes.js'); const OP = await import('/shared/requests.js');
+        if (!(await W.sendOps([OP.set('mm-chair', 'label', '${tag}')], { what: 'label the chair' })).ok) return false; return (await W.undo()).ok && W.stacks().redo.length > 0;`);
+      const gone = await waitDisk(() => disk().entities[NODE.get("mm-chair")]?.c.label !== tag, 4000);   // back to the label before it
+      check(`${label} (setup) a label on the chair, undone: my redo`, ok && gone);
+    };
+    const redone = (tag: string) => waitDisk(() => disk().entities[NODE.get("mm-chair")]?.c.label === tag, 4000);
+    await redoable("MM45", "redo me");
+    await midCancel("MM45 Ctrl+Shift+Z mid-drag cancels the drag (the box and the table back where the log has them, every sample ended, nothing written for it), then redoes",
+      () => key("KeyZ", { ctrlKey: true, shiftKey: true }));
+    check("MM45 …the redo it carried on with put the chair's label back", await redone("redo me"), disk().entities[NODE.get("mm-chair")]?.c.label);
+    await redoable("MM45 gizmo", "redo me too");
+    await gizmoCancel("MM45 Ctrl+Shift+Z mid gizmo drag cancels it (the box and the table back where the log has them, every sample ended, nothing written for it)",
+      () => key("KeyZ", { ctrlKey: true, shiftKey: true }));
+    check("MM45 …and the gizmo's redo put the chair's label back", await redone("redo me too"), disk().entities[NODE.get("mm-chair")]?.c.label);
+    await page(`const W = await import('/lib/edit/writes.js'); const OP = await import('/shared/requests.js'); return (await W.sendOps([OP.unset('mm-chair', 'label')], { what: 'unlabel the chair' })).ok;`);
+
+    // the mesh release poses the followers once more before it writes them, as the gizmo's does (#352 D2): a follower's object
+    // put back at the fold's pose since the last frame (here by a pose-revert, as a swapped object stands) and released in the
+    // same turn is written where the drag put it, not where it started
+    { const atR = await evalJson(`__mmPress('mm-box', 'mm-tbl')`);
+      check("MM46 (setup) a press point on the box over the table", !!atR, { atR });
+      if (atR) {
+        await page(`(await import('/lib/edit/build.js')).setTool('move'); (await import('/lib/edit/selection.js')).set(['mm-box', 'mm-tbl']); return true;`);
+        const B0 = pose("mm-box"), T0 = pose("mm-tbl"), n0 = myActs().length, to = [atR[0] + 30, atR[1] + 10];
+        await evalJson(`import('/lib/core.js').then((m) => (m.canvas.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button: 0, clientX: ${atR[0]}, clientY: ${atR[1]} })), true))`);
+        await evalJson(`(dispatchEvent(new MouseEvent('mousemove', { bubbles: true, clientX: ${atR[0] + 6}, clientY: ${atR[1]} })), true)`);
+        const armed = await waitFor(`globalThis.__buildDrag?.()?.armed === true`); await frames(3);
+        await evalJson(`(dispatchEvent(new MouseEvent('mousemove', { bubbles: true, clientX: ${to[0]}, clientY: ${to[1]} })), true)`); await frames(3);
+        await page(`(await import('/lib/base.js')).bus.emit('pose-revert', { id: 'mm-tbl' }); dispatchEvent(new MouseEvent('mouseup', { bubbles: true, clientX: ${to[0]}, clientY: ${to[1]} })); return true;`);
+        await waitDisk(() => myActs().length === n0 + 1, 4000); await caughtUp();
+        const dB = pose("mm-box")?.map((v: number, i: number) => v - B0[i]), dT = pose("mm-tbl")?.map((v: number, i: number) => v - T0[i]);
+        check("MM46 a follower put back at the fold's pose in the release's own turn is written where the drag put it: one act, both moved by the same move",
+          armed && myActs().length === n0 + 1 && !near(pose("mm-box"), B0) && near(dT, dB), { armed, acts: actsSince(n0), dB, dT });
+        if (myActs().length > n0) { await undo(); await waitDisk(() => near(pose("mm-box"), B0) && near(pose("mm-tbl"), T0)); }
+        await onRecord("mm-box"); await onRecord("mm-tbl"); await frames(3); await settle();
+      }
+    }
+
     // the gizmo's side of MM43: a group gizmo drag held past a flash's 3.5 s, the kid (drawn off its carrier) left out, still
     // says so beside the keys. Esc then cancels it, so nothing is written (bot #352 r5 `1`)
     { await page(`(await import('/lib/edit/build.js')).setTool('move'); (await import('/lib/edit/selection.js')).set(['mm-box', 'mm-tbl', 'mm-kid']); return true;`);
