@@ -113,7 +113,7 @@ export function schemaFor(id) {
 // ends gives it back (finish: putBack, a no-op when the scrub's own commit was sent, since that took it again); a light or a
 // label scrub previews no pose and takes nothing.
 const POSE_GROUPS = new Set(['pos', 'rot', 'mesh', 'parent']);
-let gesture = null;   // { id, comps, gen } — the thing's components as they stood when a drag began, and what it holds
+let gesture = null;   // { id, keys, comps, gen } — the thing scrubbed and its fields, its components as the drag began, what it holds
 function finish() { if (gesture?.gen) Edits.putBack(gesture.gen, [gesture.id]); gesture = null; }
 export function endGesture() { finish(); }
 
@@ -158,20 +158,24 @@ export function commitEdit(id, key, value, opts = {}) {
   const group = key.slice(0, dot), k = key.slice(dot + 1);
   // live: a scrub's preview; end (with live): the scrub ends writing nothing (fieldpanels: Esc, a release back at the start)
   const live = !!opts.live, end = live && !!opts.end;
-  if (live && !end && (!gesture || gesture.id !== id)) { finish(); gesture = { id, comps: Edits.compsOf(id), gen: 0 }; }
+  if (live && !end && (!gesture || gesture.id !== id)) { finish(); gesture = { id, keys: new Set(), comps: Edits.compsOf(id), gen: 0 }; }
+  if (live && !end) gesture.keys.add(key);
   if (live && !end && !gesture.gen && POSE_GROUPS.has(group)) gesture.gen = Edits.hold([id]);
+  // only the scrub's own commit (its thing, a field it scrubbed) or its own end finishes it: a hide hotkey or a reparent of
+  // something else mid-scrub leaves the scrubbed thing where the scrub draws it (cold read, round 3)
+  const own = gesture?.id === id && (end || gesture.keys.has(key));
   for (const h of handlers.get(group) ?? []) {
-    try { if (h(id, obj, k, value, opts)) { if (!live || end) finish(); return { ok: true, handled: true }; } } catch (e) { console.warn(`[inspect] ${group} handler`, e); }
+    try { if (h(id, obj, k, value, opts)) { if ((!live || end) && own) finish(); return { ok: true, handled: true }; } } catch (e) { console.warn(`[inspect] ${group} handler`, e); }
   }
   if (group === 'pos' && obj) dragOut(id, obj, !live || end);   // the channel box previews a transform itself (no handler): still a drag for everyone else
-  if (end) { finish(); return { ok: true, live: true }; }
+  if (end) { if (own) finish(); return { ok: true, live: true }; }
   if (live) return { ok: true, live: true };
-  const baseComps = gesture?.id === id ? gesture.comps : null;   // the components before the drag began
+  const baseComps = own ? gesture.comps : null;   // the components before the drag began
   const { ops, errors, euler, asks, rotOrder } = planEdit(id, key, value);
   keepView(id, { rotOrder });
   // one edit is ONE request: one act, one Ctrl+Z; expect names what it changes as this viewer saw it (a scrub: as it began)
   const reply = ops.length ? Edits.sendOps(ops, { what: `${key} of ${id}`, base: baseComps ? { [id]: baseComps } : null }) : null;
-  finish();   // after the send: what it moves is the send's now, so this gives back only what it didn't write
+  if (own) finish();   // after the send: what it moves is the send's now, so this gives back only what it didn't write
   if (euler) eulerHints.set(id, euler); else if (movesPose(ops)) eulerHints.delete(id);
   return { ok: !errors.length, errors, ops, reply, ...(euler ? { euler } : {}), ...(asks?.length ? { asks } : {}) };   // reply: the authority's answer (a promise)
 }

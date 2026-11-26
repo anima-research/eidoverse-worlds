@@ -334,6 +334,19 @@ console.log("\nscrub exits and groups:");
   reverts.length = 0; await answered(olderLamp);
   check("RV5 a light scrub takes nothing (not a pose): an older move refused mid-scrub still puts the move back", reverts.includes("lamp"), JSON.stringify(reverts));
   commitEdit("lamp", "light.intensity", 16, { live: true, end: true });
+
+  // a discrete commit of something else mid-scrub (a hide hotkey, a reparent in the Hierarchy) is not the scrub's end: the
+  // scrubbed thing stays where the scrub draws it (no put-back, no end sample)
+  commitEdit("g1", "pos.x", x0 + 3, { live: true });
+  reverts.length = 0; const d1 = H.drags.length;
+  commitEdit("g2", "flags.hidden", true); await H.flush();
+  const endsG1 = H.drags.slice(d1).filter((a: any) => a[0] === "g1" && a[4]?.end);
+  check("RV6 a commit of ANOTHER thing mid-scrub leaves the scrubbed thing alone (no put-back, no end sample)", !reverts.includes("g1") && endsG1.length === 0, JSON.stringify({ reverts, endsG1 }));
+  reverts.length = 0; commitEdit("g1", "flags.hidden", true); await H.flush();
+  check("RV6 …and so does a commit of another FIELD of the scrubbed thing (a hide hotkey on it)", !reverts.includes("g1"), JSON.stringify(reverts));
+  commitEdit("g1", "pos.x", x0, { live: true, end: true });
+  check("RV6 …while the scrub's own end still gives it back", reverts.includes("g1"), JSON.stringify(reverts));
+  commitEdit("g1", "flags.hidden", false); commitEdit("g2", "flags.hidden", false); await H.flush();
   H.W.call = call;
 }
 
