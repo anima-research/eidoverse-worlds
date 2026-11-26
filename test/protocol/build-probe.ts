@@ -634,26 +634,35 @@ try {
     check("MM45 …and the gizmo's redo put the chair's label back", await redone("redo me too"), disk().entities[NODE.get("mm-chair")]?.c.label);
     await page(`const W = await import('/lib/edit/writes.js'); const OP = await import('/shared/requests.js'); return (await W.sendOps([OP.unset('mm-chair', 'label')], { what: 'unlabel the chair' })).ok;`);
 
-    // the mesh release poses the followers once more before it writes them, as the gizmo's does (#352 D2): a follower's object
-    // put back at the fold's pose since the last frame (here by a pose-revert, as a swapped object stands) and released in the
-    // same turn is written where the drag put it, not where it started
-    { const atR = await evalJson(`__mmPress('mm-box', 'mm-tbl')`);
-      check("MM46 (setup) a press point on the box over the table", !!atR, { atR });
-      if (atR) {
-        await page(`(await import('/lib/edit/build.js')).setTool('move'); (await import('/lib/edit/selection.js')).set(['mm-box', 'mm-tbl']); return true;`);
-        const B0 = pose("mm-box"), T0 = pose("mm-tbl"), n0 = myActs().length, to = [atR[0] + 30, atR[1] + 10];
-        await evalJson(`import('/lib/core.js').then((m) => (m.canvas.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button: 0, clientX: ${atR[0]}, clientY: ${atR[1]} })), true))`);
-        await evalJson(`(dispatchEvent(new MouseEvent('mousemove', { bubbles: true, clientX: ${atR[0] + 6}, clientY: ${atR[1]} })), true)`);
-        const armed = await waitFor(`globalThis.__buildDrag?.()?.armed === true`); await frames(3);
-        await evalJson(`(dispatchEvent(new MouseEvent('mousemove', { bubbles: true, clientX: ${to[0]}, clientY: ${to[1]} })), true)`); await frames(3);
-        await page(`(await import('/lib/base.js')).bus.emit('pose-revert', { id: 'mm-tbl' }); dispatchEvent(new MouseEvent('mouseup', { bubbles: true, clientX: ${to[0]}, clientY: ${to[1]} })); return true;`);
-        await waitDisk(() => myActs().length === n0 + 1, 4000); await caughtUp();
-        const dB = pose("mm-box")?.map((v: number, i: number) => v - B0[i]), dT = pose("mm-tbl")?.map((v: number, i: number) => v - T0[i]);
-        check("MM46 a follower put back at the fold's pose in the release's own turn is written where the drag put it: one act, both moved by the same move",
-          armed && myActs().length === n0 + 1 && !near(pose("mm-box"), B0) && near(dT, dB), { armed, acts: actsSince(n0), dB, dT });
-        if (myActs().length > n0) { await undo(); await waitDisk(() => near(pose("mm-box"), B0) && near(pose("mm-tbl"), T0)); }
-        await onRecord("mm-box"); await onRecord("mm-tbl"); await frames(3); await settle();
-      }
+    // the mesh release poses the followers once more before it writes them, as the gizmo's does (#352 D2), in the drag's own
+    // gesture: a follower's object put back at the fold's pose since the last frame (here by a pose-revert, as a swapped object
+    // stands) and released in the same turn is written where the drag put it, moved, turned or sized, not where it started
+    const tfOf = (n: string) => disk().entities[NODE.get(n)]?.c.transform ?? {};
+    const qAngle = (a: number[], b: number[]) => 2 * Math.acos(Math.min(1, Math.abs(a.reduce((t, v, i) => t + v * b[i], 0))));
+    const sc = (t: any) => (Array.isArray(t.scale) ? t.scale : [t.scale ?? 1, t.scale ?? 1, t.scale ?? 1]);
+    for (const tool of ["move", "rotate", "scale"]) {
+      const row = tool === "move" ? "MM46" : `MM46 ${tool}`;
+      const atR = await evalJson(`__mmPress('mm-box', 'mm-tbl')`);
+      check(`${row} (setup) a press point on the box over the table`, !!atR, { atR });
+      if (!atR) continue;
+      await page(`(await import('/lib/edit/build.js')).setTool('${tool}'); (await import('/lib/edit/selection.js')).set(['mm-box', 'mm-tbl']); return true;`);
+      const B0 = pose("mm-box"), T0 = pose("mm-tbl"), Bt = tfOf("mm-box"), Tt = tfOf("mm-tbl"), n0 = myActs().length, to = [atR[0] + 30, atR[1] + 10];
+      await evalJson(`import('/lib/core.js').then((m) => (m.canvas.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button: 0, clientX: ${atR[0]}, clientY: ${atR[1]} })), true))`);
+      await evalJson(`(dispatchEvent(new MouseEvent('mousemove', { bubbles: true, clientX: ${atR[0] + 6}, clientY: ${atR[1]} })), true)`);
+      const armed = await waitFor(`globalThis.__buildDrag?.()?.armed === true`); await frames(3);
+      await evalJson(`(dispatchEvent(new MouseEvent('mousemove', { bubbles: true, clientX: ${to[0]}, clientY: ${to[1]} })), true)`); await frames(3);
+      await page(`(await import('/lib/base.js')).bus.emit('pose-revert', { id: 'mm-tbl' }); dispatchEvent(new MouseEvent('mouseup', { bubbles: true, clientX: ${to[0]}, clientY: ${to[1]} })); return true;`);
+      await waitDisk(() => myActs().length === n0 + 1, 4000); await caughtUp();
+      const B1 = tfOf("mm-box"), T1 = tfOf("mm-tbl");
+      let ok = false, got: any = {};
+      if (tool === "move") { const dB = B1.pos?.map((v: number, i: number) => v - Bt.pos[i]), dT = T1.pos?.map((v: number, i: number) => v - Tt.pos[i]); got = { dB, dT }; ok = !near(pose("mm-box"), B0) && near(dT, dB); }
+      else if (tool === "rotate") { const aB = qAngle(Bt.q ?? [0, 0, 0, 1], B1.q ?? [0, 0, 0, 1]), aT = qAngle(Tt.q ?? [0, 0, 0, 1], T1.q ?? [0, 0, 0, 1]); got = { aB, aT }; ok = aB > 0.01 && Math.abs(aT - aB) < 0.01; }
+      else { const rB = sc(B1).map((v: number, i: number) => v / sc(Bt)[i]), rT = sc(T1).map((v: number, i: number) => v / sc(Tt)[i]); got = { rB, rT }; ok = rB.some((v: number) => Math.abs(v - 1) > 0.01) && near(rT, rB); }
+      check(`${row} a follower put back at the fold's pose in the release's own turn is written where the ${tool} put it: one act, the same ${tool} as the box`,
+        armed && myActs().length === n0 + 1 && ok, { armed, acts: actsSince(n0), ...got });
+      if (myActs().length > n0) { await undo(); await waitDisk(() => near(pose("mm-box"), B0) && near(pose("mm-tbl"), T0)); await waitDisk(() => JSON.stringify(tfOf("mm-tbl")) === JSON.stringify(Tt)); }
+      await page(`(await import('/lib/edit/build.js')).setTool('move'); return true;`);
+      await onRecord("mm-box"); await onRecord("mm-tbl"); await frames(3); await settle();
     }
 
     // the gizmo's side of MM43: a group gizmo drag held past a flash's 3.5 s, the kid (drawn off its carrier) left out, still
