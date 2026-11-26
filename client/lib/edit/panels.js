@@ -788,10 +788,11 @@ function inspectorDispatch(action, payload, field, opts = {}) {
   if (action === 'fold') { toggleFold(id, payload); repaintAll(); return; }
   // a scrubbed RUN of channels (Maya's channel box): one edit for all of them, FACE values, one Ctrl+Z (fieldpanels.js commitRun)
   // the whole selection, or the world: never only the primary, and a World run commits too
+  // the release ends the scrub of either lane (inspect.js's, and this file's ch:pos one), after the send (cold read, round 3)
   if (action === '__run' && id && payload && typeof payload === 'object') {
     const edits = Object.fromEntries(Object.entries(payload).map(([k, v]) => [String(k).replace(/^(ch|ed):/, ''), v]));
     const ids = id === WORLD_ID ? null : selection();
-    const r = commitMany(id === WORLD_ID ? WORLD_ID : ids.length > 1 ? ids : id, edits, 'channels'); endGesture(); if (r.errors?.length) flashHint(r.errors.join(' · '), 5000, 'attn'); repaintAll(); return; }
+    const r = commitMany(id === WORLD_ID ? WORLD_ID : ids.length > 1 ? ids : id, edits, 'channels'); endGesture(); endPoseScrub(); if (r.errors?.length) flashHint(r.errors.join(' · '), 5000, 'attn'); repaintAll(); return; }
   if (action === 'history') { bus.emit('edit-righttab', 'history'); return; }
   if (action === 'goto') {   // a driven field's ~: open the driver's card and bring it into view
     const g = `c:${payload}`; if (!isOpen(id, g)) toggleFold(id, g);

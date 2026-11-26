@@ -33,7 +33,7 @@
 //       left a selected thing out still says so beside its keys after a flash would have expired, mesh and gizmo (MM43, MM44);
 //       a redo mid-drag cancels it as an undo does, mesh and gizmo (MM45); the mesh release poses its followers once more before it
 //       writes them, moved, turned or sized (MM46); an over-cap gizmo drag whose handle moves puts nothing back (MM47); a channel
-//       scrub holds its thing against an older refusal and gives it back on every exit that writes nothing (MM48)
+//       scrub holds its thing against an older refusal and gives it back on every exit that writes nothing (MM48), a run's too (MM49)
 // The writes go through the real edit code (structure_ui.js, build.js, scriptcard.js, edit/panels.js); gestures are
 // driven at their seams (a mousedown on the canvas, synthetic keydowns, the card's own buttons), as client-check does.
 // @ts-nocheck
@@ -951,6 +951,14 @@ try {
       const noopRv = await evalJson(`__reverts.slice(${rv2})`);
       check("MM48 …and so does a release where the scrub began (the no-op commit), with nothing written",
         noopRv.includes(NODE.get("mm-box")) && myActs().length === n0 && near(pose("mm-box"), B0), { noopRv, acts: actsSince(n0) });
+      // a run's release (fieldpanels commitRun → __run) ends the channel scrub too: one that writes nothing gives the box back,
+      // and the next scrub takes the box afresh, not under the run's old hold (cold read, round 3)
+      const rv3 = await evalJson(`__reverts.length`);
+      await scrub(X + 0.5, { live: true });
+      await evalJson(`(globalThis.__editPanels().inspDo('__run', {}), true)`); await frames(2);
+      const runRv = await evalJson(`__reverts.slice(${rv3})`), afterRun = (await localOf(["mm-box"]))?.[0];
+      check("MM49 a channel scrub whose run release writes nothing puts the box back where the log has it, as a lone channel's does",
+        runRv.includes(NODE.get("mm-box")) && near(afterRun, B0) && myActs().length === n0, { runRv, afterRun, B0, acts: actsSince(n0) });
       await page(`const m = await import('/lib/net.js'); return (await m.sendRequest('delete', { id: 'mm-box', component: 'lock' })).ok;`);
       await onRecord("mm-box"); await frames(3);
     }
