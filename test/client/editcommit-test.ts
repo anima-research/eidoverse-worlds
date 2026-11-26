@@ -347,6 +347,41 @@ console.log("\nscrub exits and groups:");
   commitEdit("g1", "pos.x", x0, { live: true, end: true });
   check("RV6 …while the scrub's own end still gives it back", reverts.includes("g1"), JSON.stringify(reverts));
   commitEdit("g1", "flags.hidden", false); commitEdit("g2", "flags.hidden", false); await H.flush();
+
+  // a commit of another POSE field of the scrubbed thing (a second finger on pos.y's bump, /mount from chat) takes the thing
+  // anew (send holds it), so it ends the scrub: the next sample opens a fresh one, holding the newest generation and starting
+  // from the log as that commit left it (cold read, round 4)
+  for (const [field, a, b] of [["pos.y", 0.5, 0.25], ["rot.y", 0.3, 0.6]] as const) {
+    commitEdit("g1", "pos.x", x0 + 3, { live: true });
+    await commitEdit("g1", field, a).reply; await H.flush();
+    commitEdit("g1", "pos.x", x0 + 4, { live: true });
+    reverts.length = 0; commitEdit("g1", "pos.x", x0, { live: true, end: true });
+    check(`RV7 scrub pos.x, commit ${field}, scrub on, end writing nothing: the end still puts g1 back`, reverts.includes("g1"), JSON.stringify(reverts));
+
+    commitEdit("g1", "pos.x", x0 + 3, { live: true });
+    await commitEdit("g1", field, b).reply; await H.flush();
+    commitEdit("g1", "pos.x", x0 + 5, { live: true });
+    const t0 = H.toasts.length;
+    await commitEdit("g1", "pos.x", x0 + 5).reply; await H.flush();
+    check(`RV7 …a release after a ${field} commit mid-scrub writes: its base is the log after that commit, not before it`, c("g1").transform.pos[0] === x0 + 5, JSON.stringify({ t: c("g1").transform, toasts: H.toasts.slice(t0) }));
+
+    commitEdit("g1", "pos.x", x0 + 3, { live: true });
+    refuseLater(); const other = commitEdit("g1", field, a).reply;
+    commitEdit("g1", "pos.x", x0 + 4, { live: true });
+    reverts.length = 0; await answered(other);
+    check(`RV7 …and ${field} refused mid-scrub (after the scrub sampled on) leaves the scrub's preview alone`, !reverts.includes("g1"), JSON.stringify(reverts));
+    commitEdit("g1", "pos.x", x0, { live: true, end: true });
+  }
+  // …but a pose-group commit that sends nothing (a rotate-order pick is this viewer's view; a value that doesn't parse) takes
+  // nothing, so the scrub keeps its thing and its preview
+  for (const [field, v] of [["rot.order", "ZXY"], ["pos.y", "abc"]] as const) {
+    commitEdit("g1", "pos.x", x0 + 3, { live: true });
+    reverts.length = 0; const n0 = H.sent.length; commitEdit("g1", field, v); await H.flush();
+    check(`RV7 …a ${field} commit that sends nothing mid-scrub leaves the scrub's preview alone`, H.sent.length === n0 && !reverts.includes("g1"), JSON.stringify({ reverts, sent: H.sent.slice(n0) }));
+    commitEdit("g1", "pos.x", x0, { live: true, end: true });
+    check(`RV7 …and the scrub's own end after it still puts g1 back`, reverts.includes("g1"), JSON.stringify(reverts));
+  }
+  commitEdit("g1", "rot.order", "XYZ"); await H.flush();
   H.W.call = call;
 }
 

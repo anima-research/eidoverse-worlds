@@ -158,6 +158,11 @@ export function commitEdit(id, key, value, opts = {}) {
   const group = key.slice(0, dot), k = key.slice(dot + 1);
   // live: a scrub's preview; end (with live): the scrub ends writing nothing (fieldpanels: Esc, a release back at the start)
   const live = !!opts.live, end = live && !!opts.end;
+  // a scrub whose thing a newer edit of mine took (a pos.y bump, a /mount, the gizmo, all of them `hold`ing it) is over: it
+  // started from a pose that is no longer the log's, and its generation no longer guards the preview, so the next sample
+  // opens a fresh one; a commit that sends nothing (a rotate-order pick, a value that doesn't parse) takes nothing and
+  // leaves it be (cold read, round 4)
+  if (gesture?.id === id && gesture.gen && !Edits.holds(gesture.gen, id)) finish();
   if (live && !end && (!gesture || gesture.id !== id)) { finish(); gesture = { id, keys: new Set(), comps: Edits.compsOf(id), gen: 0 }; }
   if (live && !end) gesture.keys.add(key);
   if (live && !end && !gesture.gen && POSE_GROUPS.has(group)) gesture.gen = Edits.hold([id]);
