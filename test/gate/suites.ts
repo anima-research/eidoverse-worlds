@@ -302,6 +302,7 @@ export const SUITES: [string, string, number][] = [ // name, file, tail lines to
   ["sky-degrade", "client/sky-degrade-test.mjs", 1], // 333-cm b2: a storage-texture build failure retries with the light cache off (degrade 1), even at quality high
   ["sky-domes", "client/sky-domes-test.mjs", 1], // This test runs the real sky_baked.js and sky_interim.js. It checks that the live cloud domes are held and released correctly, and that the stand-in gradient sends its events once each.
   ["sky-bands", "client/sky-bands-test.mjs", 1], // This test checks how sky_bands.js cuts the sky into bands. The bands cover the sky in order, on texel rows, with no empty band and about equal cost.
+  ["sky-ambient", "client/sky-ambient-test.mjs", 1], // sky.ambientLightColor + ambientLightEnergy, the world's constant ambient (Godot ambient_light_*): born at 0, absent adds nothing, the same at noon and at night on both sky paths, live edits and their removal
   ["forecast", "client/forecast-test.ts", 1], // the deterministic weather forecast: late joiner, override, provenance
   ["physics-off", "client/physics-off-test.ts", 1], // the per-client object-physics switch: off, no flights folded or drawn, committed poses
   ["predict-pending", "client/predict-pending-test.ts", 1], // bot #574/#575: a predicted release is presentation only: whereIs never reads the guess; a guess no entry confirms in PENDING_MS is dropped without a sim update
