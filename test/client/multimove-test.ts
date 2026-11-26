@@ -127,6 +127,21 @@ stub.entities.delete("b");
 const gone = MM.ops(st, (id: string) => ({ ops: [{ op: "set", id }] }));
 stub.entities.set("b", b);
 check("ops: a follower whose object went away mid-drag is an error, so the release writes nothing", gone.errors.length === 1, JSON.stringify(gone));
+// a surface's opsFor that finds no record for a follower (the gizmo's foldRecord: it left the fold) returns null: that is the
+// same vanished follower, an error, not a silent skip that writes the rest of the group (Winifred, #352)
+const norec = MM.ops(st, () => null);
+check("ops: a follower its surface finds no record for (opsFor gives null) is an error too", norec.errors.length === 1 && norec.errors[0] === MM.GONE && norec.ops.length === 0, JSON.stringify(norec));
+// a follower whose object vanished between the press and the arm (begin): the round-4 rule holds from the start, so the release
+// writes nothing for the group, rather than the lead and the rest without it
+Sel.set(["a", "b", "c"]);
+stub.entities.delete("c");
+const early = MM.begin("a", ["b", "c"]);
+stub.entities.set("c", c);
+a.position.set(0.5, 0, 0); a.updateMatrixWorld(true); MM.apply(early, "move");
+const earlyOps = early && MM.ops(early, (id: string) => ({ ops: [{ op: "set", id }] }));
+check("begin: a follower gone before the arm stays in the gesture, so the release is an error and writes nothing",
+  !!early && earlyOps.errors.length === 1 && near(c.position.toArray(), [0, 0, 5]), JSON.stringify({ followers: early?.followers.map((f: any) => f.id), earlyOps, c: c.position.toArray() }));
+a.position.set(0, 0, 0); a.updateMatrixWorld(true);
 
 // relay budget: ten followers share RELAY_PER_TICK samples a tick, round-robin, so a drag stays under the server's cap
 const many = Array.from({ length: 10 }, (_, i) => thing(`m${i}`, [i, 0, 10]).userData.entityId);

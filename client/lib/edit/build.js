@@ -378,7 +378,7 @@ export function updateBuild() {
       // lower without lifting the lot
       let least = heightAt(dragging.startPos.x, dragging.startPos.z) - dragging.startPos.y;
       if (dragging.multi) least = Math.min(0, least);
-      for (const f of dragging.multi?.followers ?? []) { _fp.setFromMatrixPosition(f.world); least = Math.max(least, Math.min(0, heightAt(_fp.x, _fp.z) - _fp.y)); }
+      for (const f of dragging.multi?.followers ?? []) { if (f.gone) continue; _fp.setFromMatrixPosition(f.world); least = Math.max(least, Math.min(0, heightAt(_fp.x, _fp.z) - _fp.y)); }
       const y = dragging.startPos.y + Math.max(least, dy);
       if (dragging.world) setWorldPosition(selected.obj, _w.set(dragging.startPos.x, y, dragging.startPos.z));
       else selected.obj.position.set(dragging.startPos.x, y, dragging.startPos.z);
