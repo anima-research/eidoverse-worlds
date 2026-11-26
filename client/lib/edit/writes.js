@@ -83,7 +83,9 @@ let gens = 0; const newest = new Map();   // id → the generation of my newest 
 /** A gesture or a request takes these things: returns its generation (the newest of each). */
 export function hold(ids) { const g = ++gens; for (const id of ids) newest.set(id, g); return g; }
 /** Put back where the log has it each of `ids` whose newest edit is still generation `g` (generation 0 holds nothing). */
-export function putBack(g, ids) { for (const id of ids) if (g && newest.get(id) === g) revertPose(id); }
+export function putBack(g, ids) { for (const id of ids) if (holds(g, id)) revertPose(id); }
+/** Is generation `g` still the newest edit of `id`? */
+export const holds = (g, id) => !!g && newest.get(id) === g;
 /** The things a request shows the pose of early: what its refusal puts back. */
 const posedBy = (req) => [...new Set(writesOf(req).filter(([, k]) => POSE.has(k)).map(([id]) => id))];
 

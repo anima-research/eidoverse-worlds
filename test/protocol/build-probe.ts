@@ -858,10 +858,22 @@ try {
         !!atO && lk && asked && on && sel17 === 17 && !near(held?.[0], B0), { asked, on, sel17, held, B0 });
       // the gesture's key hints outrank a flash on the status bar, so a drag that never starts must not claim them
       check("MM28 …and while it is held the status bar says why nothing moves (at most 16)", await waitFor(`document.body.innerText.includes('at most 16')`, 3000));
+      // the handle moved while it never started: it holds nothing, so it must not put the box back either (an ungated pose-revert
+      // each objectChange did), and the box stays where the older drag's question left it drawn, where the press found it
+      await page(`if (!globalThis.__reverts) { globalThis.__reverts = []; (await import('/lib/base.js')).bus.on('pose-revert', (e) => __reverts.push(e.id)); } return true;`);
+      const rvO = await evalJson(`__reverts.length`);
+      await evalJson(`import('/lib/world.js').then((m) => { m.entities.get('mm-box').position.x += 1; globalThis.__gizmo().controls.dispatchEvent({ type: 'objectChange' }); return true; })`); await frames(2);
+      const heldO = await localOf(["mm-box"]), rvs = await evalJson(`__reverts.slice(${rvO})`);
+      check("MM47 an over-cap gizmo drag's handle moving puts nothing back and leaves the box where the press found it (the older drag's question still open)",
+        !rvs.includes(NODE.get("mm-box")) && near(heldO?.[0], held?.[0]), { rvs, heldO, held });
       await cardArmed("MM28");
       await evalJson(`(document.querySelector('#confirm-center [data-v="cancel"]')?.click(), true)`);
       await frames(3); await caughtUp();
       const local = await localOf(["mm-box", "mm-tbl"]);
+      // …and the handle moving again after that put-back holds the box where the put-back left it, not where the press found it
+      await evalJson(`import('/lib/world.js').then((m) => { m.entities.get('mm-box').position.x += 1; globalThis.__gizmo().controls.dispatchEvent({ type: 'objectChange' }); return true; })`); await frames(2);
+      const after = await localOf(["mm-box"]);
+      check("MM47 …and after the older drag's put-back, the handle moving holds the box where the put-back left it", near(after?.[0], B0), { after, B0 });
       await gizmoUp(); await frames(3); await caughtUp();
       check("MM28 a lock question cancelled while an over-cap gizmo drag is pressed on the box puts the box back as well as the table, and nothing is written",
         myActs().length === n0 && near(local?.[0], B0) && near(local?.[1], T0) && near(pose("mm-box"), B0), { local, B0, T0, acts: actsSince(n0) });
