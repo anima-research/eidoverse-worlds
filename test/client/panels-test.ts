@@ -158,6 +158,23 @@ console.log("\na scrub's no-write exits say end:");
   check("SE3 a release back at the start writes nothing and says end (live, at the start)", calls.every((c) => c[3]?.live) && calls.at(-1)?.[3]?.end === true && near(calls.at(-1)[1], 2), JSON.stringify(calls));
 }
 
+// a second pointer (a second finger, a pen) pressing while a scrub is armed doesn't take it over: the scrub carries on and
+// ends once, as the first pointer lets go (its Esc listener and scrub class go with it)
+console.log("\na second pointer mid-scrub:");
+{
+  const host = document.createElement("div");
+  const calls: any[] = [];
+  renderDOM(host, [{ t: "num", k: "px", value: 2, step: 0.1, dp: 2 }], (...a: any[]) => calls.push(a));
+  const inp = host.querySelector(".sp-num") as HTMLInputElement;
+  inp.dispatchEvent(pe("pointerdown", 100)); inp.dispatchEvent(pe("pointermove", 160));
+  inp.dispatchEvent(pe("pointerdown", 300, { pointerId: 2 })); inp.dispatchEvent(pe("pointermove", 400, { pointerId: 2 }));
+  inp.dispatchEvent(pe("pointerup", 400, { pointerId: 2 }));
+  check("SE4 the second pointer's press, move and lift neither scrub nor end the armed scrub", inp.classList.contains("scrub") && calls.every((c) => c[3]?.live) && near(calls.at(-1)[1], 3.2), JSON.stringify(calls));
+  inp.dispatchEvent(pe("pointerup", 160));
+  const finals = calls.filter((c) => !c[3]?.live);
+  check("SE4 …and the first pointer's lift commits the scrub once and ends it", finals.length === 1 && near(finals[0][1], 3.2) && !inp.classList.contains("scrub"), JSON.stringify({ finals, cls: inp.className }));
+}
+
 console.log("\nshift = fine, ctrl = snap:");
 {
   const host = document.createElement("div");

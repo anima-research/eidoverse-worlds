@@ -275,13 +275,17 @@ function stepper(value, f, commit) {
     restore: (w0) => { show(w0); commit(w0, { live: true }); wire = w0; } };
   const peersOf = () => (wrap.peers?.() ?? []).filter((p) => p && p !== wrap && p.peer).map((p) => ({ p, ...p.peer.begin() }));
   const bindScrub = (src, onClick) => {
+  // one pointer scrubs: another pointer (a second finger, a pen) pressing, moving or lifting meanwhile is ignored, so it can't
+  // overwrite an armed scrub and leave its Esc listener, its scrub class and its hold behind (cold read, round 3)
+  const other = (e) => drag && e.pointerId !== undefined && e.pointerId !== drag.id;
   src.addEventListener('pointerdown', (e) => {
     if (disabled || e.button !== 0) return;
+    if (drag?.armed) return;
     if ((e.shiftKey || e.ctrlKey || e.metaKey) && wrap.onSelectKey) { e.preventDefault(); wrap.onSelectKey(e); return; }   // keys: selectExtend — Shift/Ctrl-click a value box: select, as on its name
     drag = { id: e.pointerId, x0: e.clientX, lastX: e.clientX, w0: wire, face0: +toFace(wire), dist: 0, armed: false, src, onClick, peers: [] };
   });
   src.addEventListener('pointermove', (e) => {
-    if (!drag || drag.src !== src) return;
+    if (!drag || drag.src !== src || other(e)) return;
     if (src._ranging) { drag = null; return; }   // a channel name dragged UP/DOWN selects channels (widgets.js), never scrubs
     const dx = e.clientX - drag.lastX; drag.lastX = e.clientX;
     // accumulate BEFORE the arm check: the pixels inside the click slop still count, or a drag that wanders back
@@ -306,7 +310,7 @@ function stepper(value, f, commit) {
     for (const q of drag.peers) q.p.peer.to(e.ctrlKey || e.metaKey ? Math.round(q.face0 + drag.dFace) : q.face0 + drag.dFace, true);   // keys: scrub (the peers round with the leader)
   });
   const endDrag = (e) => {
-    if (!drag || drag.src !== src) return;
+    if (!drag || drag.src !== src || other(e)) return;
     const d = drag; drag = null;
     if (d.armed) {
       document.removeEventListener('keydown', onDragKey, true);
