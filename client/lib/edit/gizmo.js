@@ -199,7 +199,7 @@ function endDrag() {
   // once more first: a follower's object swapped since the last objectChange (a tier change, a demotion or a load finishing;
   // realize/models.js exempts only the lead) stands at the fold's pose, and a gizmo held still sends no objectChange (#352 D2)
   if (m) MM.apply(m, gizmoGesture(), controls.space === 'local' ? 'local' : 'world');
-  const more = MM.ops(m, (fid) => { const fr = foldRecord(fid); if (!fr) return { errors: [MM.GONE] };
+  const more = MM.ops(m, (fid) => { const fr = foldRecord(fid); if (!fr) return null;   // gone from the fold: MM.ops says so (GONE)
     const o2 = entities.get(fid).quaternion; const fp = { pos: entities.get(fid).position.toArray(), q: [o2.x, o2.y, o2.z, o2.w], scale: entities.get(fid).scale.toArray() };
     return editOps(fr, fid, mode === 'move' ? poseEdits(fr, fid, 'move', fp) : { ...poseEdits(fr, fid, 'move', fp), ...poseEdits(fr, fid, mode, fp) }); });
   if (more.errors.length) { abort(m, id); import('../ui/ui.js').then((u) => u.flashHint(more.errors.join(' · '), 5000)); return; }
@@ -209,7 +209,7 @@ function endDrag() {
   const what = `${controls.mode === 'translate' ? 'move' : controls.mode === 'rotate' ? 'turn' : 'size'} ${n > 1 ? `${n} things` : id}`;
   const base = start.comps || Object.keys(more.base).length ? { ...(start.comps ? { [id]: start.comps } : {}), ...more.base } : null; start = null;
   bus.emit('gizmo-release', { id, ops: all, ids: [id, ...(m?.followers.map((f) => f.id) ?? [])] });
-  Edits.sendOps(all, { what, base, held: MM.idsOf(id, m) });   // the release is newer than the arm: it takes them again (writes.js)
+  Edits.sendOps(all, { what, base });   // the release is newer than the arm: it takes what it moves again (writes.js); every follower writes an op
   MM.end(m ?? { leadId: id });   // after the request, so it never queues behind the last samples; a lone drag's lead ends too
 }
 

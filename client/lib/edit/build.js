@@ -505,7 +505,7 @@ function commitPlace(before, multi = null, gen = 0, mode = 'move') {
   if (more.errors.length) { Edits.putBack(gen, MM.idsOf(id, multi)); flashHint(more.errors.join(' · '), 5000); return; }
   const n = 1 + (multi?.followers.length ?? 0);
   Edits.sendOps([tf(id, o), ...more.ops],
-    { what: n > 1 ? `move ${n} things` : `move ${id}`, base: { ...(before.comps ? { [id]: before.comps } : {}), ...more.base }, held: MM.idsOf(id, multi) });
+    { what: n > 1 ? `move ${n} things` : `move ${id}`, base: { ...(before.comps ? { [id]: before.comps } : {}), ...more.base } });
 }
 
 const _up = new THREE.Vector3(0, 1, 0), _turn = new THREE.Quaternion(), _q = new THREE.Quaternion();
