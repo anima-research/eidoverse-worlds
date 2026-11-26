@@ -33,7 +33,8 @@
 //       left a selected thing out still says so beside its keys after a flash would have expired, mesh and gizmo (MM43, MM44);
 //       a redo mid-drag cancels it as an undo does, mesh and gizmo (MM45); the mesh release poses its followers once more before it
 //       writes them, moved, turned or sized (MM46); an over-cap gizmo drag whose handle moves puts nothing back (MM47); a channel
-//       scrub holds its thing against an older refusal and gives it back on every exit that writes nothing (MM48), a run's too (MM49)
+//       scrub holds its thing against an older refusal and gives it back on every exit that writes nothing (MM48), a run's too (MM49);
+//       after a run that wrote (refused or taken) or another edit of the box, the next scrub starts afresh from the log (MM49b–d)
 // The writes go through the real edit code (structure_ui.js, build.js, scriptcard.js, edit/panels.js); gestures are
 // driven at their seams (a mousedown on the canvas, synthetic keydowns, the card's own buttons), as client-check does.
 // @ts-nocheck
@@ -959,7 +960,51 @@ try {
       const runRv = await evalJson(`__reverts.slice(${rv3})`), afterRun = (await localOf(["mm-box"]))?.[0];
       check("MM49 a channel scrub whose run release writes nothing puts the box back where the log has it, as a lone channel's does",
         runRv.includes(NODE.get("mm-box")) && near(afterRun, B0) && myActs().length === n0, { runRv, afterRun, B0, acts: actsSince(n0) });
+      // a run that WRITES (fieldpanels commits a run only when it moved: d.cur !== d.w0), refused (its lock question cancelled):
+      // the next lone channel scrub starts from the log, not from the run's refused values, and holds the box anew, so its
+      // no-write end still gives it back (cold read, round 4)
+      const chan = (k: string, v: number, o: any) => evalJson(`(globalThis.__editPanels().inspDo('ch:pos.${k}', ${v}, ${o ? JSON.stringify(o) : "undefined"}), true)`);
+      const [, Y, Z] = (await localOf(["mm-box"]))?.[0] ?? [];
+      await scrub(X + 0.5, { live: true }); await chan("y", Y + 0.3, { live: true });
+      await evalJson(`(globalThis.__editPanels().inspDo('__run', { 'ch:pos.x': ${X + 0.5}, 'ch:pos.y': ${Y + 0.3} }), true)`);
+      const runAsked = await waitFor(`!!document.querySelector('#confirm-center [data-v="cancel"]')`, 6000);
+      await cardArmed("MM49b");
+      await evalJson(`(document.querySelector('#confirm-center [data-v="cancel"]').click(), true)`);
+      await waitFor(`!document.querySelector('#confirm-center [data-v="cancel"]')`); await frames(3);
+      const rv4 = await evalJson(`__reverts.length`);
+      await chan("z", Z + 0.4, { live: true }); await frames(2);
+      const zPrev = (await localOf(["mm-box"]))?.[0];
+      check("MM49b after a run that wrote and was refused, the next lone channel scrub previews from the log (x, y where the log has them), not from the run's refused values",
+        runAsked && near(zPrev, [B0[0], B0[1], Z + 0.4]) && myActs().length === n0, { runAsked, zPrev, B0, Z, acts: actsSince(n0) });
+      await chan("z", Z, { live: true, end: true }); await frames(2);
+      const zRv = await evalJson(`__reverts.slice(${rv4})`), zEnd = (await localOf(["mm-box"]))?.[0];
+      check("MM49b …and it holds the box anew: its no-write end puts the box back where the log has it",
+        zRv.includes(NODE.get("mm-box")) && near(zEnd, B0), { zRv, zEnd, B0 });
       await page(`const m = await import('/lib/net.js'); return (await m.sendRequest('delete', { id: 'mm-box', component: 'lock' })).ok;`);
+      await onRecord("mm-box"); await frames(3);
+      // a run that wrote and was taken: the next scrub's `before` is the log after it, so a release back where that scrub began
+      // writes nothing (from the run's stale start it would write a whole transform)
+      const n1 = myActs().length;
+      await scrub(X + 0.5, { live: true });
+      await evalJson(`(globalThis.__editPanels().inspDo('__run', { 'ch:pos.x': ${X + 0.5} }), true)`);
+      const ran = await waitDisk(() => Math.abs(pose("mm-box")?.[0] - (B0[0] + 0.5)) < 0.01); await onRecord("mm-box"); await frames(2);
+      await chan("z", Z + 0.4, { live: true }); await chan("z", Z, {}); await frames(2);
+      check("MM49c after a run that wrote, a lone channel scrub released where it began writes nothing (its before is the log after the run)",
+        ran && myActs().length === n1 + 1, { ran, acts: actsSince(n1) });
+      if (myActs().length > n1) { await undo(); await waitDisk(() => near(pose("mm-box"), B0)); }
+      await onRecord("mm-box"); await frames(3);
+      // another surface writes the box mid-scrub (a /mount from chat, the shared path): the scrub's hold is gone, so the next sample
+      // opens a fresh one and its no-write end gives the box back (the class inspect.js's RV7 pins, on this file's lane)
+      const rv5 = await evalJson(`__reverts.length`), n2 = myActs().length;
+      await scrub(X + 0.5, { live: true });
+      await page(`const W = await import('/lib/edit/writes.js'); const OP = await import('/shared/requests.js'); const t = (await import('/lib/net.js')).replica.st.entities['mm-box'].c.transform;
+        return (await W.sendOps([OP.set('mm-box', 'transform', { ...t, pos: [t.pos[0], t.pos[1] + 0.2, t.pos[2]] })], { what: 'move the box' })).ok;`);
+      const B1 = await waitDisk(() => Math.abs(pose("mm-box")?.[1] - (B0[1] + 0.2)) < 0.01) ? pose("mm-box") : null; await onRecord("mm-box"); await frames(2);
+      await scrub(X + 0.7, { live: true }); await scrub(X, { live: true, end: true }); await frames(2);
+      const wRv = await evalJson(`__reverts.slice(${rv5})`), wEnd = (await localOf(["mm-box"]))?.[0];
+      check("MM49d a scrub whose box another edit of mine wrote mid-scrub: its no-write end still puts the box back where the log now has it",
+        !!B1 && wRv.includes(NODE.get("mm-box")) && near(wEnd, B1), { B1, wRv, wEnd });
+      if (myActs().length > n2) { await undo(); await waitDisk(() => near(pose("mm-box"), B0)); }
       await onRecord("mm-box"); await frames(3);
     }
 

@@ -867,6 +867,10 @@ function inspectorDispatch(action, payload, field, opts = {}) {
   if (/^ch:pos\.(x|y|z|yaw|scale)$/.test(action)) {
     const k = action.slice(7);
     const driven = drivenBy(id, obj);
+    // a scrub whose thing a newer edit of mine took (a run's release, a /mount, the gizmo: each `hold`s it) is over: its start
+    // and its shown pose are no longer the log's, nor does its generation guard the preview, so this sample opens a fresh one
+    // (cold read, round 4; inspect.js does the same)
+    if (gesture?.id === id && !Edits.holds(gesture.gen, id)) gesture = null;
     const before = gesture?.before ?? restPose(id, obj);
     // from the pose the channels SHOW: a run scrubs several, each preview keeps the others', the leader's release carries all
     const shown = gesture?.cur ?? before;
