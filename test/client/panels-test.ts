@@ -175,6 +175,31 @@ console.log("\na second pointer mid-scrub:");
   check("SE4 …and the first pointer's lift commits the scrub once and ends it", finals.length === 1 && near(finals[0][1], 3.2) && !inp.classList.contains("scrub"), JSON.stringify({ finals, cls: inp.className }));
 }
 
+// the SAME pointer pressing while its scrub is armed: its lift never reached the box (setPointerCapture refused, the lift landed
+// elsewhere), so that scrub ends as its lift would have and the press begins a fresh one; and a pointercancel (the browser taking
+// the touch for a pan) is not a lift: it writes nothing, as Esc (cold read, round 4)
+console.log("\na lost lift, a cancelled pointer:");
+{
+  const host = document.createElement("div");
+  const calls: any[] = [];
+  renderDOM(host, [{ t: "num", k: "px", value: 2, step: 0.1, dp: 2 }], (...a: any[]) => calls.push(a));
+  const inp = host.querySelector(".sp-num") as HTMLInputElement;
+  inp.dispatchEvent(pe("pointerdown", 100)); inp.dispatchEvent(pe("pointermove", 160));   // armed at 3.2; its lift is lost
+  inp.dispatchEvent(pe("pointerdown", 300));
+  const at = calls.length, finals0 = calls.filter((c) => !c[3]?.live);
+  check("SE5 the same pointer pressing again ends the scrub whose lift was lost: committed once where it was (3.2)", finals0.length === 1 && near(finals0[0][1], 3.2) && !inp.classList.contains("scrub"), JSON.stringify({ calls, cls: inp.className }));
+  inp.dispatchEvent(pe("pointermove", 360)); inp.dispatchEvent(pe("pointerup", 360));
+  const after = calls.slice(at);
+  check("SE5 …and the press scrubs afresh from there: 60 px on is 4.4, committed once at its lift", after.filter((c) => !c[3]?.live).length === 1 && near(after.at(-1)[1], 4.4) && !inp.classList.contains("scrub"), JSON.stringify(after));
+
+  calls.length = 0;
+  inp.dispatchEvent(pe("pointerdown", 100)); inp.dispatchEvent(pe("pointermove", 160));
+  inp.dispatchEvent(pe("pointercancel", 160)); inp.dispatchEvent(pe("lostpointercapture", 160));
+  check("SE6 a pointercancel mid-scrub writes nothing: the box restores and says end (live, at the start), as Esc", calls.every((c) => c[3]?.live) && calls.at(-1)?.[3]?.end === true && near(calls.at(-1)[1], 4.4) && !inp.classList.contains("scrub"), JSON.stringify({ calls, cls: inp.className }));
+  const n = calls.length; inp.dispatchEvent(pe("pointerup", 160));
+  check("SE6 …and a lift after it does nothing more", calls.length === n, JSON.stringify(calls.slice(n)));
+}
+
 console.log("\nshift = fine, ctrl = snap:");
 {
   const host = document.createElement("div");

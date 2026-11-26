@@ -274,13 +274,35 @@ function stepper(value, f, commit) {
     to: (face, live) => { cur.mixed = false; const w = soft(toWire(face)); wire = w; show(w); commit(w, live ? { live: true } : undefined); },
     restore: (w0) => { show(w0); commit(w0, { live: true }); wire = w0; } };
   const peersOf = () => (wrap.peers?.() ?? []).filter((p) => p && p !== wrap && p.peer).map((p) => ({ p, ...p.peer.begin() }));
+  // an armed scrub's lift: the run or the leader commits where it ended; back at the start writes nothing and says end
+  const liftDrag = (d) => {
+    document.removeEventListener('keydown', onDragKey, true);
+    num.classList.remove('scrub');
+    scrubHint(false);
+    try { d.src.releasePointerCapture(d.id); } catch { /* fine */ }
+    if (d.cur != null && d.cur !== d.w0 && d.peers?.length && wrap.commitRun && wrap.key) {
+      // the run commits as ONE edit (one request, one Ctrl+Z): every peer shows its final face and the leader carries them all
+      const pairs = { [wrap.key]: +toFace(d.cur) };
+      for (const q of d.peers) { const face = q.face0 + (d.dFace ?? 0); q.p.peer.to(face, true); if (q.p.key) pairs[q.p.key] = face; }
+      wrap.commitRun(pairs);
+    } else {
+      // back at the start writes nothing: the peers go back first, then the leader says the scrub ends ({live, end}), as Esc does
+      if (d.cur != null && d.cur !== d.w0) { commit(d.cur); for (const q of d.peers ?? []) q.p.peer.to(q.face0 + (d.dFace ?? 0), false); }
+      else if (d.cur != null) { for (const q of d.peers ?? []) q.p.peer.restore(q.w0); commit(d.w0, { live: true, end: true }); }
+    }
+  };
   const bindScrub = (src, onClick) => {
   // one pointer scrubs: another pointer (a second finger, a pen) pressing, moving or lifting meanwhile is ignored, so it can't
   // overwrite an armed scrub and leave its Esc listener, its scrub class and its hold behind (cold read, round 3)
   const other = (e) => drag && e.pointerId !== undefined && e.pointerId !== drag.id;
   src.addEventListener('pointerdown', (e) => {
     if (disabled || e.button !== 0) return;
-    if (drag?.armed) return;
+    if (drag?.armed) {
+      if (other(e)) return;
+      // the SAME pointer pressing again: its lift never reached us (setPointerCapture refused, the lift landed elsewhere), so
+      // that scrub ends as its lift would have, and this press begins afresh (cold read, round 4)
+      const d = drag; drag = null; liftDrag(d);
+    }
     if ((e.shiftKey || e.ctrlKey || e.metaKey) && wrap.onSelectKey) { e.preventDefault(); wrap.onSelectKey(e); return; }   // keys: selectExtend — Shift/Ctrl-click a value box: select, as on its name
     drag = { id: e.pointerId, x0: e.clientX, lastX: e.clientX, w0: wire, face0: +toFace(wire), dist: 0, armed: false, src, onClick, peers: [] };
   });
@@ -312,25 +334,12 @@ function stepper(value, f, commit) {
   const endDrag = (e) => {
     if (!drag || drag.src !== src || other(e)) return;
     const d = drag; drag = null;
-    if (d.armed) {
-      document.removeEventListener('keydown', onDragKey, true);
-      num.classList.remove('scrub');
-      scrubHint(false);
-      try { src.releasePointerCapture(d.id); } catch { /* fine */ }
-      if (d.cur != null && d.cur !== d.w0 && d.peers?.length && wrap.commitRun && wrap.key) {
-        // the run commits as ONE edit (one request, one Ctrl+Z): every peer shows its final face and the leader carries them all
-        const pairs = { [wrap.key]: +toFace(d.cur) };
-        for (const q of d.peers) { const face = q.face0 + (d.dFace ?? 0); q.p.peer.to(face, true); if (q.p.key) pairs[q.p.key] = face; }
-        wrap.commitRun(pairs);
-      } else {
-        // back at the start writes nothing: the peers go back first, then the leader says the scrub ends ({live, end}), as Esc does
-        if (d.cur != null && d.cur !== d.w0) { commit(d.cur); for (const q of d.peers ?? []) q.p.peer.to(q.face0 + (d.dFace ?? 0), false); }
-        else if (d.cur != null) { for (const q of d.peers ?? []) q.p.peer.restore(q.w0); commit(d.w0, { live: true, end: true }); }
-      }
-    } else if (e.type === 'pointerup') { if (d.onClick) d.onClick(e); else { num.focus(); num.select(); } }   // a click: type (the box), select (the name)
+    if (d.armed) liftDrag(d);
+    else if (e.type === 'pointerup') { if (d.onClick) d.onClick(e); else { num.focus(); num.select(); } }   // a click: type (the box), select (the name)
   };
   src.addEventListener('pointerup', endDrag);
-  src.addEventListener('pointercancel', endDrag);
+  // a cancel (the browser taking the touch for a pan or zoom) is not a lift: the scrub writes nothing, as Esc (cold read, round 4)
+  src.addEventListener('pointercancel', (e) => { if (!drag || drag.src !== src || other(e)) return; cancelDrag(); });
   src.addEventListener('lostpointercapture', () => { if (drag?.armed && drag.src === src) endDrag({ type: 'lost' }); });
   };
   bindScrub(num, null);
