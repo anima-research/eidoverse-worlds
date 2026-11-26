@@ -130,8 +130,9 @@ export function apply(st, mode, space = 'world') {
 }
 
 /** The followers' writes, by `opsFor(id, obj)` (each surface's own: the gizmo's poseEdits, the mesh drag's setTransform;
- *  null, or { errors: [GONE] }, for a follower it finds no record of). Returns { ops, base, errors } — base: id → its components at the start, for the release's expect. A follower whose
- *  object is gone is an error, not a skip: the group is one act, so a release that can't write all of it writes none. */
+ *  null, or { errors: [GONE] }, for a follower it finds no record of). Returns { ops, base, errors } — base: id → its
+ *  components at the start, for the release's expect. A follower whose object is gone is an error, not a skip: the group
+ *  is one act, so a release that can't write all of it writes none. */
 export const GONE = 'a selected thing went away during the drag — nothing written';
 export function ops(st, opsFor) {
   const out = { ops: [], base: {}, errors: [] };
