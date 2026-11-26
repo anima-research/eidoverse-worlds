@@ -852,7 +852,7 @@ function inspectorDispatch(action, payload, field, opts = {}) {
       // every selected thing's change in ONE request (a batch): one act, one Ctrl+Z
       const ops = [], errors = [];
       for (const each of ids) { const v = vs.get(each); if (isDelta && v == null) continue; const plan = planEdit(each, key, v); keepView(each, plan); errors.push(...plan.errors); ops.push(...plan.ops); }
-      if (ops.length) Edits.sendOps(ops, { what: `${key} on ${ids.length} things`, revert: () => ids.forEach((x) => Edits.revertPose(x)) });
+      if (ops.length) Edits.sendOps(ops, { what: `${key} on ${ids.length} things` });
       if (errors.length) flashHint(errors.join(' · '), 5000);
       repaintAll();
     }
@@ -886,7 +886,7 @@ function inspectorDispatch(action, payload, field, opts = {}) {
     if (JSON.stringify(next) === JSON.stringify(before)) return;
     // the whole transform (local for a child): a heading turns it about up keeping its tilt; scale sets all three axes
     const patch = { pos: next.pos, ...(k === 'yaw' ? { yaw: next.yaw } : {}), ...(k === 'scale' ? { scale: next.scale } : {}) };
-    Edits.sendOps([OP.setTransform(foldRecord(id), id, patch)], { what: `move ${id}`, revert: () => Edits.revertPose(id) });
+    Edits.sendOps([OP.setTransform(foldRecord(id), id, patch)], { what: `move ${id}` });
     repaintAll();
     return;
   }

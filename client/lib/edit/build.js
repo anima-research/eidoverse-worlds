@@ -192,7 +192,7 @@ export function deselect() {
 function cancelDrag() {
   const d = dragging; dragging = null;
   if (!d?.armed) return false;
-  MM.revertHeld(d.gen, MM.idsOf(d.id, d.multi)); release();
+  Edits.putBack(d.gen, MM.idsOf(d.id, d.multi)); release();
   flashHint('move cancelled — nothing written');
   return true;
 }
@@ -499,10 +499,10 @@ function commitPlace(before, multi = null, gen = 0) {
   const tf = (x, ob) => OP.setTransform(state.st.entities?.[x] ?? {}, x, { pos: [ob.position.x, ob.position.y, ob.position.z], q: ob.quaternion.toArray(), scale: scaleOf(ob) });
   const more = MM.ops(multi, (x, ob) => ({ ops: [tf(x, ob)] }));
   // a follower gone since the drag began: the lot goes back and nothing is written, as the gizmo's release does (bot #352 `1`)
-  if (more.errors.length) { MM.revertHeld(gen, MM.idsOf(id, multi)); flashHint(more.errors.join(' · '), 5000); return; }
+  if (more.errors.length) { Edits.putBack(gen, MM.idsOf(id, multi)); flashHint(more.errors.join(' · '), 5000); return; }
   const n = 1 + (multi?.followers.length ?? 0);
   Edits.sendOps([tf(id, o), ...more.ops],
-    { what: n > 1 ? `move ${n} things` : `move ${id}`, base: { ...(before.comps ? { [id]: before.comps } : {}), ...more.base }, revert: () => MM.revertHeld(gen, MM.idsOf(id, multi)) });
+    { what: n > 1 ? `move ${n} things` : `move ${id}`, base: { ...(before.comps ? { [id]: before.comps } : {}), ...more.base }, held: MM.idsOf(id, multi) });
 }
 
 const _up = new THREE.Vector3(0, 1, 0), _turn = new THREE.Quaternion(), _q = new THREE.Quaternion();
@@ -675,7 +675,7 @@ addEventListener('mousemove', (e) => {
     // (followSelection); nothing has moved yet (bot #352 `4`)
     if (selected?.id !== dragging.id || !selectionHolds(dragging.id, [dragging.id, ...dragging.follow])) { dragging = null; return; }
     dragging.multi = MM.begin(dragging.id, dragging.follow);
-    dragging.gen = MM.hold(MM.idsOf(dragging.id, dragging.multi));   // a late refusal of an older drag leaves these to this one
+    dragging.gen = Edits.hold(MM.idsOf(dragging.id, dragging.multi));   // a late refusal of an older drag leaves these to this one
     // a follower left out is said beside the keys for the whole drag (the flash is for after a short one: the keys outrank it)
     const left = dragging.skipped ? MM.skippedHint(dragging.skipped, dragging.mode) : null;
     if (left) flashHint(left, 3500);
@@ -698,7 +698,7 @@ addEventListener('mouseup', () => {
     if (!same) commitPlace(moved, dragging.multi, dragging.gen);   // release commits ONE clean entry (the followers in it)
     // nothing to write, but this drag took its things from any older gesture's refusal still in flight: it puts them back
     // where the log has them, as that refusal would have (a follower nudged under 5 mm with them) (#352 review, Fable)
-    else MM.revertHeld(dragging.gen, MM.idsOf(dragging.id, dragging.multi));
+    else Edits.putBack(dragging.gen, MM.idsOf(dragging.id, dragging.multi));
   }
   // the last sample says so: others drop the claim at once rather than after CLAIM_MS (a group's: MM.end, the lead's with it)
   if (dragging?.multi) MM.end(dragging.multi);

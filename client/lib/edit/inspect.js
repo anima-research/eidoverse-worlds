@@ -162,7 +162,7 @@ export function commitEdit(id, key, value, opts = {}) {
   const { ops, errors, euler, asks, rotOrder } = planEdit(id, key, value);
   keepView(id, { rotOrder });
   // one edit is ONE request: one act, one Ctrl+Z; expect names what it changes as this viewer saw it (a scrub: as it began)
-  const reply = ops.length ? Edits.sendOps(ops, { what: `${key} of ${id}`, base: baseComps ? { [id]: baseComps } : null, revert: () => Edits.revertPose(id) }) : null;
+  const reply = ops.length ? Edits.sendOps(ops, { what: `${key} of ${id}`, base: baseComps ? { [id]: baseComps } : null }) : null;
   if (euler) eulerHints.set(id, euler); else if (movesPose(ops)) eulerHints.delete(id);
   return { ok: !errors.length, errors, ops, reply, ...(euler ? { euler } : {}), ...(asks?.length ? { asks } : {}) };   // reply: the authority's answer (a promise)
 }
@@ -185,7 +185,7 @@ export function commitMany(id, edits, what) {
     ops.push(...r.ops); errors.push(...r.errors);
     if (r.euler) eulerHints.set(one, r.euler); else if (movesPose(r.ops)) eulerHints.delete(one);
   }
-  if (ops.length) Edits.sendOps(ops, { what: `${what} of ${ids.length > 1 ? `${ids.length} things` : ids[0]}`, revert: () => ids.forEach((x) => Edits.revertPose(x)) });
+  if (ops.length) Edits.sendOps(ops, { what: `${what} of ${ids.length > 1 ? `${ids.length} things` : ids[0]}` });
   return { ok: !errors.length, errors, ops };
 }
 

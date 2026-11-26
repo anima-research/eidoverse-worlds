@@ -4,8 +4,8 @@
 // the authority's answer: an act number to undo by, or a refusal in the same words an agent gets (shared/protocol/refusal.js).
 //
 //   send(req, opts)        one request; on a `locked` refusal, someone who may lift the lock is asked and may re-send
-//                          the SAME request with throughLock: true (the lock stays on). A refusal runs the caller's
-//                          `revert`, when it passed one (the sky panel passes none).
+//                          the SAME request with throughLock: true (the lock stays on). A refusal puts back the things
+//                          whose pose it shows early, unless a newer edit of mine has moved them since (hold, below).
 //   sendOps(ops, opts)     an edit's ops (shared/requests.js) as ONE request (a tool, or a batch): one act, one Ctrl+Z.
 //   expectOf(ids, comps)   the values a gesture started from, as `expect`: the release is refused `changed` if anyone
 //                          wrote those since.
@@ -69,6 +69,24 @@ export function revertPose(id) {
   sendDrag(id, [o.position.x, o.position.y, o.position.z], yaw, [q.x, q.y, q.z, q.w], { end: true });
 }
 
+// ---- whose answer may put a thing back: Figma's multiplayer rule ----
+// An edit shows its pose at once, before the authority answers. A refusal puts that back where the log has it, but an answer
+// to an OLD edit must never undo a NEWER one still waiting ("discard incoming changes from the server that conflict with
+// unacknowledged property changes": Figma, "How Figma's multiplayer technology works"). So each thing keeps the generation
+// of my newest edit of its pose, and a put-back moves only what its own edit is still the newest of. Per thing and per
+// property, as Figma's is: the property is the pose, what revertPose resets (realize/models.js 'pose-revert'), so a label
+// edit takes nothing and an older move's refusal still puts the move back. A request takes its things when it is sent
+// (send); a drag takes its things when it arms (hold), so an older refusal mid-drag leaves them to the drag. A surface that
+// sends through send/sendOps is covered with no code of its own (#352 review, point 5).
+const POSE = new Set(['transform', 'mesh', 'parent']);
+let gens = 0; const newest = new Map();   // id → the generation of my newest edit that moved it
+/** A gesture or a request takes these things: returns its generation (the newest of each). */
+export function hold(ids) { const g = ++gens; for (const id of ids) newest.set(id, g); return g; }
+/** Put back where the log has it each of `ids` whose newest edit is still generation `g` (generation 0 holds nothing). */
+export function putBack(g, ids) { for (const id of ids) if (g && newest.get(id) === g) revertPose(id); }
+/** The things a request shows the pose of early: what its refusal puts back. */
+const posedBy = (req) => [...new Set(writesOf(req).filter(([, k]) => POSE.has(k)).map(([id]) => id))];
+
 /** Show a refusal in a person's words (plainwords.js: no code, no tool syntax, things by their labels). The authority's whole
  *  answer, as an agent's tool returns it, goes to the console and rides the event as agentText. */
 export function showRefusal(what, r) {
@@ -91,7 +109,8 @@ export function showWarnings(what, r) {
 // writes still waiting for the authority: Ctrl+Z waits for them (a release's act isn't on the stack until its reply)
 const inflight = new Set();
 const settled = () => Promise.allSettled([...inflight]);
-/** One request, waiting for the authority. opts: {what, revert(), record = true}. Returns the final reply. */
+/** One request, waiting for the authority. opts: {what, held = [] (a drag's things its refusal puts back besides those the
+ *  request moves: a follower nudged too little to write), record = true}. Returns the final reply. */
 export function send(req, opts = {}) {
   const p = sendNow(req, opts); inflight.add(p); p.finally(() => inflight.delete(p));
   return p;
@@ -107,7 +126,9 @@ function lockRounds(req) {
 }
 const dropAct = (stack, act) => { const i = stack.lastIndexOf(act); if (i >= 0) stack.splice(i, 1); };
 const remember = (act) => { undoStack.push(act); if (undoStack.length > 200) undoStack.shift(); redoStack.length = 0; };
-async function sendNow(req, { what = req.verb, revert = null, record = true } = {}) {
+async function sendNow(req, { what = req.verb, held = [], record = true } = {}) {
+  // taken as it is sent, before any await: sent later than every edit before it, it is the newest of what it moves
+  const mine = [...new Set([...held, ...posedBy(req)])]; const g = mine.length ? hold(mine) : 0;
   bus.emit('edit-sending', { req, what });
   let r = await sendRequest(req.verb, req.args);
   // A lock: someone who may lift it is asked "This is locked. Move anyway?"
@@ -140,7 +161,7 @@ async function sendNow(req, { what = req.verb, revert = null, record = true } = 
     bus.emit('edit-done', { what, req, reply: r });
     showWarnings(what, r);
   } else {
-    try { revert?.(); } catch (e) { console.warn('[editwrites] revert', e); }
+    try { putBack(g, mine); } catch (e) { console.warn('[editwrites] put back', e); }
     if (cancelled) { flashHint(lifted ? `cancelled — ${lifted === 1 ? 'a lock was' : `${lifted} locks were`} lifted, the ${what} not written` : 'cancelled — nothing written'); bus.emit('edit-cancelled', { what, refused: r.refused }); }
     else showRefusal(what, r);
   }
@@ -148,7 +169,7 @@ async function sendNow(req, { what = req.verb, revert = null, record = true } = 
 }
 /** A gesture's ops (shared/requests.js) as ONE request — one act, one Ctrl+Z — sent and waited for; `expect` covers
  *  what it sets, as this viewer saw it at `base` (a gesture's start: id → components) or now. */
-export async function sendOps(ops, { what, base = null, expect = true, revert = null } = {}) {
+export async function sendOps(ops, { what, base = null, expect = true, held = [] } = {}) {
   const req = OP.batch(Array.isArray(ops) ? ops : [ops]);
   if (!req) return { ok: true, noop: true };
   if (expect) {
@@ -156,7 +177,7 @@ export async function sendOps(ops, { what, base = null, expect = true, revert = 
     const ex = ids.flatMap((i) => expectOf([idOut(i)], [...new Set(pairs.filter(([j]) => j === i).map(([, k]) => k))], base));
     if (ex.length) req.args = { ...req.args, expect: ex };
   }
-  return send(req, { what, revert });
+  return send(req, { what, held });
 }
 
 // ---- undo / redo: the authority's undo-by-act, of my own acts only; one press at a time ----

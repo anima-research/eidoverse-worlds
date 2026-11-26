@@ -127,8 +127,6 @@ stub.entities.delete("b");
 const gone = MM.ops(st, (id: string) => ({ ops: [{ op: "set", id }] }));
 stub.entities.set("b", b);
 check("ops: a follower whose object went away mid-drag is an error, so the release writes nothing", gone.errors.length === 1, JSON.stringify(gone));
-MM.revertHeld(MM.hold(["b"]), ["b"]);
-check("revertHeld puts a follower its gesture holds back where the log has it", stub.reverted.join() === "b", JSON.stringify(stub.reverted));
 
 // relay budget: ten followers share RELAY_PER_TICK samples a tick, round-robin, so a drag stays under the server's cap
 const many = Array.from({ length: 10 }, (_, i) => thing(`m${i}`, [i, 0, 10]).userData.entityId);
@@ -166,12 +164,6 @@ check("end: a last sample for the lead and every follower", stub.drags.length ==
   for (const id of fol) { stub.entities.get(id).removeFromParent(); stub.entities.delete(id); }
 }
 
-// a gesture's generation: a late refusal of an older gesture puts back only what no newer gesture has taken since
-stub.reverted.length = 0;
-const g1 = MM.hold(["a", "b", "c"]), g2 = MM.hold(["b"]);
-MM.revertHeld(g1, ["a", "b", "c"]);
-check("a late revert of an older gesture leaves a thing a newer gesture holds", stub.reverted.join() === "a,c", JSON.stringify(stub.reverted));
-MM.revertHeld(g2, ["b"]);
-check("...and the newer gesture's own revert puts it back", stub.reverted.join() === "a,c,b", JSON.stringify(stub.reverted));
+// a gesture's generation is edit/writes.js's now (hold, putBack): its rows are editcommit-test's GEN rows, on the real module
 
 done();

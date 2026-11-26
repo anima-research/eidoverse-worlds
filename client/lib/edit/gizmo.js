@@ -28,7 +28,7 @@ let attachedId = null;
 let start = null;        // { rec, comps? } at drag start (the components the release's expect names)
 let cancelled = false;   // Esc during the drag: the thing goes back, the release writes nothing
 let multi = null;        // the other selected things following this drag (edit/multimove.js), or null
-let gen = 0;             // this drag's generation (MM.hold): a late refusal of an older one leaves its things to this one
+let gen = 0;             // this drag's generation (writes.js hold): a late refusal of an older one leaves its things to this one
 let dragTool = null;     // the tool at the press: a tool key mid-drag changes the next drag, not this one (#352 review, point 4)
 let lastSent = 0;
 // the pivot (Roblox's PivotOffset): with a `pivot` comp the handles ride a PROXY at the pivot, oriented as the thing,
@@ -117,7 +117,7 @@ function beginDrag() {
   // on every other path, so no exit puts back by the previous drag's generation. The pivot tool's drag moves the pivot, never
   // the thing, and its release writes no transform: it holds nothing (generation 0), so an older drag's refusal still puts
   // the thing back (bot #352 `2`)
-  gen = dragTool === 'pivot' ? 0 : MM.hold(MM.idsOf(attachedId, multi));
+  gen = dragTool === 'pivot' ? 0 : Edits.hold(MM.idsOf(attachedId, multi));
   // …and since an older refusal may then put the thing back mid-drag, the release measures where the proxy ended against the
   // frame the thing had at the press (where the proxy was seated), not where it stands at the release
   pivotFrame = null;
@@ -169,7 +169,7 @@ function endPivotDrag() {
   bus.emit('pivot-set', { id, pos: p, snapped });
 }
 /** A release that writes nothing: the lead and every follower go back where the log has it, together (architecture read D6). */
-function abort(m, id) { start = null; MM.revertHeld(gen, MM.idsOf(id, m)); MM.end(m); }
+function abort(m, id) { start = null; Edits.putBack(gen, MM.idsOf(id, m)); MM.end(m); }
 function endDrag() {
   release();
   const m = multi; multi = null;
@@ -200,14 +200,14 @@ function endDrag() {
   const what = `${controls.mode === 'translate' ? 'move' : controls.mode === 'rotate' ? 'turn' : 'size'} ${n > 1 ? `${n} things` : id}`;
   const base = start.comps || Object.keys(more.base).length ? { ...(start.comps ? { [id]: start.comps } : {}), ...more.base } : null; start = null;
   bus.emit('gizmo-release', { id, ops: all, ids: [id, ...(m?.followers.map((f) => f.id) ?? [])] });
-  const g = gen; Edits.sendOps(all, { what, base, revert: () => MM.revertHeld(g, MM.idsOf(id, m)) });
+  Edits.sendOps(all, { what, base, held: MM.idsOf(id, m) });   // the release is newer than the arm: it takes them again (writes.js)
   MM.end(m ?? { leadId: id });   // after the request, so it never queues behind the last samples; a lone drag's lead ends too
 }
 
 /** Esc mid-drag: cancel the gesture (nothing is written; the thing goes back). */
 function cancelDrag() {
   if (!start || !attachedId) return false;
-  cancelled = true; MM.revertHeld(gen, MM.idsOf(attachedId, multi)); refreshOutline();
+  cancelled = true; Edits.putBack(gen, MM.idsOf(attachedId, multi)); refreshOutline();
   import('../ui/ui.js').then((m) => m.flashHint('cancelled — nothing written'));
   return true;
 }

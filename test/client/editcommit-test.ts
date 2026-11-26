@@ -221,5 +221,69 @@ console.log("\nan edit landing while an undo is in flight (house I162, #260):");
   check("a drag reaches previewLight with the dragged values, nothing sent", got.some((g) => g.id === "lamp" && g.intensity === 30) && got.some((g) => g.range === 12) && H.sent.length === n0, JSON.stringify({ got, sent: H.sent.length - n0 }));
   (globalThis as any).__previewLight = undefined; endGesture?.("lamp"); }
 
+// Figma's multiplayer rule ("discard incoming changes from the server that conflict with unacknowledged property changes"):
+// an answer to an OLD edit never puts back a thing a NEWER edit of mine has moved since. One generation per thing, kept in the
+// shared write path (edit/writes.js), so every surface that sends through it is covered (#352 review, point 5)
+console.log("\nan answer to an old edit never puts back a newer one:");
+{
+  const OP = await import("../../shared/requests.js");
+  const { bus } = await import("../../client/lib/base.js");
+  H.W.seed({ g1: { model: "crate.glb", pos: [0, 0, 12], yaw: 0 }, g2: { model: "crate.glb", pos: [2, 0, 12], yaw: 0 } }); H.sync();
+  H.entities.set("g1", realized()); H.entities.set("g2", realized());
+  const reverts: string[] = []; bus.on("pose-revert", (e: any) => reverts.push(e.id));
+  // the next request waits; release() answers it with a refusal, after whatever the row sends meanwhile
+  const call = H.W.call; let release = () => {};
+  const refuseLater = () => { H.W.call = () => { H.W.call = call; return new Promise((res) => { release = () => res({ ok: false, refused: { code: "rate", reason: "slow down" } }); }); }; };
+  const answered = async (p: any) => { release(); await p; await H.flush(); };
+
+  reverts.length = 0; refuseLater();
+  const older = commitEdit("g1", "pos.x", 3).reply;
+  const newer = commitEdit("g1", "pos.x", 4).reply; await newer; await H.flush();
+  await answered(older);
+  check("GEN1 an inspector edit refused AFTER a newer inspector edit of the same thing went through leaves it alone (no put-back)",
+    !reverts.includes("g1") && c("g1").transform?.pos?.[0] === 4, JSON.stringify({ reverts, pos: c("g1").transform?.pos }));
+
+  reverts.length = 0; refuseLater();
+  await answered(commitEdit("g1", "pos.x", 5).reply);
+  check("GEN2 …and an edit refused while it is still the newest puts its thing back where the log has it", reverts.includes("g1"), JSON.stringify(reverts));
+
+  // a drag arms on the thing (build.js / gizmo.js take it at arm: edit/writes.js hold) while an older edit's answer is out
+  const hold = (Edits as any).hold ?? (await import("../../client/lib/edit/multimove.js")).hold;
+  reverts.length = 0; refuseLater();
+  const beforeDrag = commitEdit("g1", "pos.x", 6).reply;
+  hold(["g1"]);
+  await answered(beforeDrag);
+  check("GEN3 an inspector edit refused while a newer drag holds the thing leaves it to the drag", !reverts.includes("g1"), JSON.stringify(reverts));
+
+  // per property, as Figma's is: what a refusal puts back is the thing's POSE, so only a pose edit takes the thing. A newer
+  // label edit must not keep an older move's refusal from putting the move back (nothing else would: a label's answer moves nothing)
+  reverts.length = 0; refuseLater();
+  const move = commitEdit("g1", "pos.x", 7).reply;
+  await Edits.sendOps([OP.set("g1", "label", "crate")], { what: "label g1" }); await H.flush();
+  await answered(move);
+  check("GEN4 a move refused after a newer LABEL edit of the same thing still puts the move back (a label doesn't take the pose)", reverts.includes("g1"), JSON.stringify(reverts));
+
+  // a surface that only sends a pose through the shared path (no revert of its own) is put back too: a future surface is covered
+  reverts.length = 0; refuseLater();
+  await answered(Edits.sendOps([OP.set("g2", "transform", { pos: [2, 1, 12], q: [0, 0, 0, 1], scale: [1, 1, 1] })], { what: "move g2" }));
+  check("GEN5 a refused pose write sent through the shared path puts its thing back with no revert of the caller's", reverts.includes("g2"), JSON.stringify(reverts));
+  reverts.length = 0; refuseLater();
+  const olderRaw = Edits.sendOps([OP.set("g2", "transform", { pos: [2, 2, 12], q: [0, 0, 0, 1], scale: [1, 1, 1] })], { what: "move g2" });
+  await Edits.sendOps([OP.set("g2", "transform", { pos: [2, 3, 12], q: [0, 0, 0, 1], scale: [1, 1, 1] })], { what: "move g2 again" }); await H.flush();
+  await answered(olderRaw);
+  check("GEN6 …and its late refusal after a newer pose write of the same thing leaves the newer one", !reverts.includes("g2"), JSON.stringify(reverts));
+
+  // the put-back itself, by generation (moved here from multimove-test with the generations it tested)
+  if ((Edits as any).putBack) {
+    reverts.length = 0;
+    const p1 = Edits.hold(["g1", "g2"]), p2 = Edits.hold(["g2"]);
+    Edits.putBack(p1, ["g1", "g2"]);
+    check("GEN7 a put-back of an older gesture leaves a thing a newer gesture holds", reverts.join() === "g1", JSON.stringify(reverts));
+    Edits.putBack(p2, ["g2"]);
+    check("GEN7 …and the newer gesture's own put-back puts it back", reverts.join() === "g1,g2", JSON.stringify(reverts));
+  } else check("GEN7 edit/writes.js keeps the generations (hold, putBack)", false);
+  H.W.call = call;
+}
+
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

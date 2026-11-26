@@ -143,13 +143,8 @@ export function ops(st, opsFor) {
   return out;
 }
 
-// Each gesture's generation. A refusal or a cancelled lock question can answer after a newer gesture took some of the same
-// things: it puts back only those no newer gesture has taken since (#352 review 8d7c6b9, point 5).
-let gen = 0; const heldBy = new Map();   // id → the generation of the newest gesture that moved it
-/** A gesture arms on these things (the lead and its followers): returns its generation. */
-export function hold(ids) { const g = ++gen; for (const id of ids) heldBy.set(id, g); return g; }
-/** Put back what gesture `g` still holds (each as revertPose does); a thing a newer gesture took stays that one's. */
-export function revertHeld(g, ids) { for (const id of ids) if (heldBy.get(id) === g) Edits.revertPose(id); }
+// A drag's generation is edit/writes.js's (hold, putBack): one per thing for every surface, so a late refusal of an older edit
+// of any surface leaves what a newer drag holds (#352 review 8d7c6b9, point 5).
 /** The ids a gesture holds: its lead and its followers. */
 export const idsOf = (leadId, st) => [leadId, ...(st?.followers ?? []).map((f) => f.id)];
 /** The last pose sample, so others drop the claim at once: for the lead and every follower, so both surfaces close a group's
