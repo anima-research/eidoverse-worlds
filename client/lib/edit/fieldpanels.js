@@ -263,7 +263,9 @@ function stepper(value, f, commit) {
     num.classList.remove('scrub');
     try { (d.src ?? num).releasePointerCapture(d.id); } catch { /* already released */ }
     scrubHint(false);
-    if (d.armed) { cur.mixed = d.mixed; show(d.w0); commit(d.w0, { live: true }); wire = d.w0; for (const q of d.peers ?? []) q.p.peer.restore(q.w0); }
+    // the peers first, then the leader's restore says the scrub ends writing nothing ({live, end}): the thing it held goes back
+    // where the log has it (edit/inspect.js finish; #352 follow-up)
+    if (d.armed) { cur.mixed = d.mixed; for (const q of d.peers ?? []) q.p.peer.restore(q.w0); show(d.w0); commit(d.w0, { live: true, end: true }); wire = d.w0; }
   };
   // the same drag from the value box and from the channel's NAME (Maya's channel box)
   // a peer is another selected channel's stepper: it begins where it stands, follows the same face delta, and commits
@@ -317,8 +319,9 @@ function stepper(value, f, commit) {
         for (const q of d.peers) { const face = q.face0 + (d.dFace ?? 0); q.p.peer.to(face, true); if (q.p.key) pairs[q.p.key] = face; }
         wrap.commitRun(pairs);
       } else {
-        if (d.cur != null && d.cur !== d.w0) commit(d.cur); else if (d.cur != null) commit(d.w0, { live: true });
-        for (const q of d.peers ?? []) { if (d.cur != null && d.cur !== d.w0) q.p.peer.to(q.face0 + (d.dFace ?? 0), false); else q.p.peer.restore(q.w0); }
+        // back at the start writes nothing: the peers go back first, then the leader says the scrub ends ({live, end}), as Esc does
+        if (d.cur != null && d.cur !== d.w0) { commit(d.cur); for (const q of d.peers ?? []) q.p.peer.to(q.face0 + (d.dFace ?? 0), false); }
+        else if (d.cur != null) { for (const q of d.peers ?? []) q.p.peer.restore(q.w0); commit(d.w0, { live: true, end: true }); }
       }
     } else if (e.type === 'pointerup') { if (d.onClick) d.onClick(e); else { num.focus(); num.select(); } }   // a click: type (the box), select (the name)
   };

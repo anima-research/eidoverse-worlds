@@ -480,7 +480,9 @@ function resetTransform(what) {
 
 // ---------------------------------------------------------------- inspector
 let painted = [];      // the inspector's last field list (a canvas stepper's delta resolves against it)
-let gesture = null;    // { before, cur } while a transform drag is in flight (the start pose, and the pose the preview shows)
+let gesture = null;    // { id, before, cur, gen } while a transform drag is in flight (the start pose, the pose the preview shows, what it holds)
+/** A channel scrub ends: what it held goes back where the log has it, unless its own write took it again (edit/writes.js). */
+function endPoseScrub() { if (gesture?.gen) Edits.putBack(gesture.gen, [gesture.id]); gesture = null; }
 
 /** Is a whole-entity motion composing onto this thing's rest pose? */
 function drivenBy(id, obj) {
@@ -874,19 +876,23 @@ function inspectorDispatch(action, payload, field, opts = {}) {
     else next.pos['xyz'.indexOf(k)] = round(val(before.pos['xyz'.indexOf(k)]));
     if (next.pos.some(Number.isNaN)) return;
     if (live) {
-      // a live call back AT the start pose is a cancelled/no-op drag ending
-      if (JSON.stringify(next) === JSON.stringify(before)) gesture = null; else { gesture ??= { before }; gesture.cur = next; }
+      // the scrub takes the thing when it starts, as a drag does at arm (edit/writes.js hold): an older edit's refusal mid-scrub
+      // leaves the preview alone. Its end ({live, end}: Esc, back at the start) writes nothing and gives the thing back
+      if (!opts.end) { gesture ??= { id, before, gen: Edits.hold([id]) }; gesture.cur = next; }
       if (!driven) {   // a driven thing can't preview: the motion owns the frame
         obj.position.set(...next.pos); obj.rotation.y = next.yaw; obj.scale.setScalar(next.scale);
         reindexCollider(id); refreshOutline();
       }
+      if (opts.end) endPoseScrub();
       return;
     }
-    gesture = null;
-    if (JSON.stringify(next) === JSON.stringify(before)) return;
+    // a release where the scrub began writes nothing: the thing goes back; a write takes it again (send), so the put-back after
+    // it gives back nothing
+    if (JSON.stringify(next) === JSON.stringify(before)) { endPoseScrub(); return; }
     // the whole transform (local for a child): a heading turns it about up keeping its tilt; scale sets all three axes
     const patch = { pos: next.pos, ...(k === 'yaw' ? { yaw: next.yaw } : {}), ...(k === 'scale' ? { scale: next.scale } : {}) };
     Edits.sendOps([OP.setTransform(foldRecord(id), id, patch)], { what: `move ${id}` });
+    endPoseScrub();
     repaintAll();
     return;
   }
@@ -1292,7 +1298,7 @@ export function initEditPanels() {
   loadWorldDefs(); bus.on('defs-updated', loadWorldDefs);
   // a drag's `before` never outlives its primary; the extras' outlines follow the set
   let lastPrimary = null;
-  bus.on('selection', () => { const p = sceneSelected(); if (p !== lastPrimary) { lastPrimary = p; gesture = null; pendingAsk = null; endGesture(); } syncOutlines(); });
+  bus.on('selection', () => { const p = sceneSelected(); if (p !== lastPrimary) { lastPrimary = p; endPoseScrub(); pendingAsk = null; endGesture(); } syncOutlines(); });
   bus.on('edit-extend', (id) => extendSelection(id));   // Ctrl-click in the viewport (build.js)
   // a box drawn in the viewport (Shift-drag on bare space, build.js): ADD each to the selection (never toggles one off)
   bus.on('edit-select-add', (ids) => { const list = (ids ?? []).filter((id) => entities.get(id)); if (list.length) Sel.extend(list); });
@@ -1371,7 +1377,7 @@ export function initEditPanels() {
 /** harness window */
 export const editPanelsDebug = () => ({
   hierarchy: hierarchyFields().length, hierFields: () => hierarchyFields(), consoleFields: () => consoleFields(), consoleEmpty: () => frames.get('console')?.frame.body.querySelector('.sp-empty')?.textContent ?? null, watch: (id) => watchScript(id), inspector: inspectorFields().length, inspFields: () => inspectorFields(),
-  inspDo: (a, v) => inspectorDispatch(a, v), hierDo: (a, v) => hierarchyDispatch(a, v),
+  inspDo: (a, v, o) => inspectorDispatch(a, v, undefined, o), hierDo: (a, v) => hierarchyDispatch(a, v),
   build: buildFields().length, buildFields: () => buildFields(), buildVR: buildVRFields().length, buildVRFields: () => buildVRFields(), buildVRDo: (a, v) => buildVRDispatch(a, v), worldSel: worldSel(), selected: sceneSelected(), arming,
   groups: sceneSelected() ? schemaFor(sceneSelected()).groups.map((g) => g.group) : [], behaviors: behaviors.length, rows: visibleRows, selection: selection(),
   watching, consoleLines: watchLog?.lines?.length ?? 0,

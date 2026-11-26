@@ -108,8 +108,14 @@ export function schemaFor(id) {
   return inspectSchema(rec, id, liveFor(id));
 }
 
-let gesture = null;   // { id, comps } — the thing's components as they stood when a drag began
-export function endGesture() { gesture = null; }
+// A scrub of a pose field (pos, rot, mesh, parent) previews on the thing, so it takes the thing when it starts, as a drag
+// does at arm (edit/writes.js hold): an older edit's refusal mid-scrub then leaves the preview alone. Every way a scrub
+// ends gives it back (finish: putBack, a no-op when the scrub's own commit was sent, since that took it again); a light or a
+// label scrub previews no pose and takes nothing.
+const POSE_GROUPS = new Set(['pos', 'rot', 'mesh', 'parent']);
+let gesture = null;   // { id, comps, gen } — the thing's components as they stood when a drag began, and what it holds
+function finish() { if (gesture?.gen) Edits.putBack(gesture.gen, [gesture.id]); gesture = null; }
+export function endGesture() { finish(); }
 
 /** The authority ops ONE edit would send (shared/editschema.js editOps), computed but not sent — a multi-selection batches
  *  these across ids into one request (one act, one Ctrl+Z: the authority's undo). */
@@ -150,19 +156,22 @@ export function commitEdit(id, key, value, opts = {}) {
   if (!rec) return { ok: false, errors: [`${id} is not in the fold`] };
   const dot = key.indexOf('.');
   const group = key.slice(0, dot), k = key.slice(dot + 1);
-  const live = !!opts.live;
-  if (live && (!gesture || gesture.id !== id)) gesture = { id, comps: Edits.compsOf(id) };
+  // live: a scrub's preview; end (with live): the scrub ends writing nothing (fieldpanels: Esc, a release back at the start)
+  const live = !!opts.live, end = live && !!opts.end;
+  if (live && !end && (!gesture || gesture.id !== id)) { finish(); gesture = { id, comps: Edits.compsOf(id), gen: 0 }; }
+  if (live && !end && !gesture.gen && POSE_GROUPS.has(group)) gesture.gen = Edits.hold([id]);
   for (const h of handlers.get(group) ?? []) {
-    try { if (h(id, obj, k, value, opts)) { if (!live) gesture = null; return { ok: true, handled: true }; } } catch (e) { console.warn(`[inspect] ${group} handler`, e); }
+    try { if (h(id, obj, k, value, opts)) { if (!live || end) finish(); return { ok: true, handled: true }; } } catch (e) { console.warn(`[inspect] ${group} handler`, e); }
   }
-  if (group === 'pos' && obj) dragOut(id, obj, !live);   // the channel box previews a transform itself (no handler): still a drag for everyone else
+  if (group === 'pos' && obj) dragOut(id, obj, !live || end);   // the channel box previews a transform itself (no handler): still a drag for everyone else
+  if (end) { finish(); return { ok: true, live: true }; }
   if (live) return { ok: true, live: true };
   const baseComps = gesture?.id === id ? gesture.comps : null;   // the components before the drag began
-  gesture = null;
   const { ops, errors, euler, asks, rotOrder } = planEdit(id, key, value);
   keepView(id, { rotOrder });
   // one edit is ONE request: one act, one Ctrl+Z; expect names what it changes as this viewer saw it (a scrub: as it began)
   const reply = ops.length ? Edits.sendOps(ops, { what: `${key} of ${id}`, base: baseComps ? { [id]: baseComps } : null }) : null;
+  finish();   // after the send: what it moves is the send's now, so this gives back only what it didn't write
   if (euler) eulerHints.set(id, euler); else if (movesPose(ops)) eulerHints.delete(id);
   return { ok: !errors.length, errors, ops, reply, ...(euler ? { euler } : {}), ...(asks?.length ? { asks } : {}) };   // reply: the authority's answer (a promise)
 }

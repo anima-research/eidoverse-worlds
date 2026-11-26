@@ -32,7 +32,8 @@
 //       far from its origin takes hold at once (MM37), and a grazing press past a tall thing doesn't (MM38); a drag that
 //       left a selected thing out still says so beside its keys after a flash would have expired, mesh and gizmo (MM43, MM44);
 //       a redo mid-drag cancels it as an undo does, mesh and gizmo (MM45); the mesh release poses its followers once more before it
-//       writes them (MM46); an over-cap gizmo drag whose handle moves puts nothing back (MM47)
+//       writes them, moved, turned or sized (MM46); an over-cap gizmo drag whose handle moves puts nothing back (MM47); a channel
+//       scrub holds its thing against an older refusal and gives it back on every exit that writes nothing (MM48)
 // The writes go through the real edit code (structure_ui.js, build.js, scriptcard.js, edit/panels.js); gestures are
 // driven at their seams (a mousedown on the canvas, synthetic keydowns, the card's own buttons), as client-check does.
 // @ts-nocheck
@@ -908,6 +909,41 @@ try {
         if (myActs().length > n0) { await undo(); await waitDisk(() => near(pose("mm-box"), B0)); }
         await onRecord("mm-box"); await onRecord("mm-tbl"); await frames(3);
       }
+    }
+
+    // the inspector's own transform channels (panels.js ch:pos.*) preview on the thing themselves: a scrub there takes the thing
+    // when it starts, so an older edit's refusal mid-scrub (a lock question cancelled) doesn't snap the preview back; and every
+    // exit that writes nothing (Esc or back at the start: {live, end}; a release where it began) gives it back (#352 follow-up)
+    { const lk = await page(`const m = await import('/lib/net.js'); return (await m.sendRequest('set', { id: 'mm-box', component: 'lock', value: true })).ok;`);
+      await waitFor(`import('/lib/net.js').then((m) => m.replica.st.entities['mm-box']?.c?.lock === true)`);
+      await page(`if (!globalThis.__reverts) { globalThis.__reverts = []; (await import('/lib/base.js')).bus.on('pose-revert', (e) => __reverts.push(e.id)); } (await import('/lib/edit/build.js')).setTool('move'); (await import('/lib/edit/selection.js')).set(['mm-box']); return true;`);
+      const B0 = pose("mm-box"), n0 = myActs().length;
+      // the older edit: a move of the box through the shared path, waiting on its lock question
+      await page(`const W = await import('/lib/edit/writes.js'); const OP = await import('/shared/requests.js'); const t = (await import('/lib/net.js')).replica.st.entities['mm-box'].c.transform;
+        globalThis.__olderMove = W.sendOps([OP.set('mm-box', 'transform', { ...t, pos: [t.pos[0] + 2, t.pos[1], t.pos[2]] })], { what: 'move the box' }); return true;`);
+      const asked = await waitFor(`!!document.querySelector('#confirm-center [data-v="cancel"]')`, 6000);
+      const X = (await localOf(["mm-box"]))?.[0]?.[0];
+      const scrub = (x: number, o: any) => evalJson(`(globalThis.__editPanels().inspDo('ch:pos.x', ${x}, ${o ? JSON.stringify(o) : "undefined"}), true)`);
+      await scrub(X + 0.5, { live: true }); await frames(2);
+      const rv0 = await evalJson(`__reverts.length`);
+      await cardArmed("MM48");
+      await evalJson(`(document.querySelector('#confirm-center [data-v="cancel"]').click(), true)`); await evalJson(`globalThis.__olderMove.then(() => true)`); await frames(3);
+      const midRv = await evalJson(`__reverts.slice(${rv0})`), mid = (await localOf(["mm-box"]))?.[0];
+      check("MM48 (setup) the box locked, an older move of it waits on the lock question, and a channel scrub of translate x is in hand", lk && asked && Number.isFinite(X));
+      check("MM48 the older move's cancel mid-scrub leaves the scrubbed box alone: no put-back, the preview where the scrub drew it",
+        !midRv.includes(NODE.get("mm-box")) && Math.abs(mid?.[0] - (X + 0.5)) < 0.01, { midRv, mid, X });
+      const rv1 = await evalJson(`__reverts.length`);
+      await scrub(X, { live: true, end: true }); await frames(2);
+      const endRv = await evalJson(`__reverts.slice(${rv1})`), atEnd = (await localOf(["mm-box"]))?.[0];
+      check("MM48 …its exit that writes nothing ({live, end}: Esc, back at the start) puts the box back where the log has it",
+        endRv.includes(NODE.get("mm-box")) && near(atEnd, B0), { endRv, atEnd, B0 });
+      const rv2 = await evalJson(`__reverts.length`);
+      await scrub(X + 0.5, { live: true }); await scrub(X); await frames(2);
+      const noopRv = await evalJson(`__reverts.slice(${rv2})`);
+      check("MM48 …and so does a release where the scrub began (the no-op commit), with nothing written",
+        noopRv.includes(NODE.get("mm-box")) && myActs().length === n0 && near(pose("mm-box"), B0), { noopRv, acts: actsSince(n0) });
+      await page(`const m = await import('/lib/net.js'); return (await m.sendRequest('delete', { id: 'mm-box', component: 'lock' })).ok;`);
+      await onRecord("mm-box"); await frames(3);
     }
 
     // a lock question still open when a pivot-tool drag of its lead begins: the pivot drag moves only the pivot and writes no

@@ -285,5 +285,57 @@ console.log("\nan answer to an old edit never puts back a newer one:");
   H.W.call = call;
 }
 
+console.log("\nRV: an older refusal mid-scrub:");
+{
+  const { bus } = await import("../../client/lib/base.js");
+  const reverts: string[] = []; bus.on("pose-revert", (e: any) => reverts.push(e.id));
+  const call = H.W.call; let release = () => {};
+  H.W.call = () => { H.W.call = call; return new Promise((res) => { release = () => res({ ok: false, refused: { code: "rate", reason: "slow down" } }); }); };
+  const older = commitEdit("g1", "pos.x", 8).reply;
+  const obj = H.entities.get("g1"); obj.position.x = 9; obj.updateMatrixWorld(true);   // the scrub's preview, as the channel box draws it
+  commitEdit("g1", "pos.x", 9, { live: true });
+  const d0 = H.drags.length;
+  release(); await older; await H.flush();
+  const ends = H.drags.slice(d0).filter((a: any) => a[0] === "g1" && a[4]?.end);
+  check("RV1 an older edit refused mid-scrub leaves the scrubbed thing alone: no put-back (pose-revert), no end sample closing its claim",
+    !reverts.includes("g1") && ends.length === 0, JSON.stringify({ reverts, ends }));
+  commitEdit("g1", "pos.x", 9); await H.flush();
+  check("RV2 (the scrub's own release still writes 9)", c("g1").transform?.pos?.[0] === 9, JSON.stringify(c("g1").transform));
+}
+
+// a scrub takes its thing when it starts (as a drag does at arm), for a pose field only, and gives it back on every exit that
+// writes nothing: fieldpanels marks those {live, end} (Esc, a release back at the start)
+console.log("\nscrub exits and groups:");
+{
+  const { bus } = await import("../../client/lib/base.js");
+  H.W.seed({ g3: { pos: [4, 0, 12], mesh: { shape: "box", size: [1, 1, 1] } } }); H.sync(); H.entities.set("g3", realized());
+  const reverts: string[] = []; bus.on("pose-revert", (e: any) => reverts.push(e.id));
+  const call = H.W.call; let release = () => {};
+  const refuseLater = () => { H.W.call = () => { H.W.call = call; return new Promise((res) => { release = () => res({ ok: false, refused: { code: "rate", reason: "slow down" } }); }); }; };
+  const answered = async (p: any) => { release(); await p; await H.flush(); };
+  const x0 = c("g1").transform.pos[0];
+
+  refuseLater(); const older = commitEdit("g1", "pos.x", x0 + 1).reply;
+  commitEdit("g1", "pos.x", x0 + 2, { live: true });
+  reverts.length = 0; commitEdit("g1", "pos.x", x0, { live: true, end: true });
+  const atEnd = [...reverts];
+  await answered(older);
+  check("RV3 a scrub that ends writing nothing (Esc, back at the start) puts its thing back where the log has it: it had taken it from the older edit",
+    atEnd.includes("g1"), JSON.stringify({ atEnd, after: reverts }));
+
+  refuseLater(); const olderMesh = commitEdit("g3", "pos.x", 5).reply;
+  commitEdit("g3", "mesh.size.x", 2, { live: true });
+  reverts.length = 0; await answered(olderMesh);
+  check("RV4 a mesh-card scrub holds its thing too: an older edit refused mid-scrub doesn't put back (and lose) the previewed geometry", !reverts.includes("g3"), JSON.stringify(reverts));
+  commitEdit("g3", "mesh.size.x", 1, { live: true, end: true });
+
+  refuseLater(); const olderLamp = commitEdit("lamp", "pos.x", 1).reply;
+  commitEdit("lamp", "light.intensity", 30, { live: true });
+  reverts.length = 0; await answered(olderLamp);
+  check("RV5 a light scrub takes nothing (not a pose): an older move refused mid-scrub still puts the move back", reverts.includes("lamp"), JSON.stringify(reverts));
+  commitEdit("lamp", "light.intensity", 16, { live: true, end: true });
+  H.W.call = call;
+}
+
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);
