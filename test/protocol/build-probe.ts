@@ -34,7 +34,8 @@
 //       a redo mid-drag cancels it as an undo does, mesh and gizmo (MM45); the mesh release poses its followers once more before it
 //       writes them, moved, turned or sized (MM46); an over-cap gizmo drag whose handle moves puts nothing back (MM47); a channel
 //       scrub holds its thing against an older refusal and gives it back on every exit that writes nothing (MM48), a run's too (MM49);
-//       after a run that wrote (refused or taken) or another edit of the box, the next scrub starts afresh from the log (MM49b–d)
+//       after a run that wrote (refused or taken) or another edit of the box, the next scrub starts afresh from the log (MM49b–d);
+//       a run mixing lanes ends both on Esc (MM49e), and leaving build mode ends a scrub (MM49f)
 // The writes go through the real edit code (structure_ui.js, build.js, scriptcard.js, edit/panels.js); gestures are
 // driven at their seams (a mousedown on the canvas, synthetic keydowns, the card's own buttons), as client-check does.
 // @ts-nocheck
@@ -1006,6 +1007,42 @@ try {
         !!B1 && wRv.includes(NODE.get("mm-box")) && near(wEnd, B1), { B1, wRv, wEnd });
       if (myActs().length > n2) { await undo(); await waitDisk(() => near(pose("mm-box"), B0)); }
       await onRecord("mm-box"); await frames(3);
+      // a run that mixes lanes: translate x previews here (panels.js ch:pos), scale x through inspect.js. Each lane's sample takes
+      // the box from the other, so Esc (the peers restore {live}, then the leader says {live, end}) must end BOTH: whichever
+      // sampled last holds the box, and it puts it back and closes the claim (cold read, round 5). Both leaders.
+      const S0 = await evalJson(`import('/lib/world.js').then((m) => m.entities.get('mm-box').scale.x)`);
+      for (const [lead, peer] of [["x", "sx"], ["sx", "x"]] as const) {
+        const at = (k: string, d: number) => (k === "x" ? X + d : S0 + d / 2.5);
+        const n3 = myActs().length, rv6 = await evalJson(`__reverts.length`);
+        await chan(lead, at(lead, 0.5), { live: true }); await chan(peer, at(peer, 0.5), { live: true });
+        await chan(lead, at(lead, 0.6), { live: true }); await chan(peer, at(peer, 0.6), { live: true });
+        await chan(peer, at(peer, 0), { live: true }); await chan(lead, at(lead, 0), { live: true, end: true }); await frames(2);
+        const mRv = await evalJson(`__reverts.slice(${rv6})`);
+        check(`MM49e a mixed-lane run (leader ${lead}, peer ${peer}) Esc'd: the box is put back, nothing written`,
+          mRv.includes(NODE.get("mm-box")) && myActs().length === n3, { mRv, acts: actsSince(n3) });
+        if (myActs().length > n3) { await undo(); await waitDisk(() => near(pose("mm-box"), B0)); }
+        await onRecord("mm-box"); await frames(2);
+      }
+      // leaving build mode mid-scrub ends both lanes' scrubs: the box goes back, no hold outlives the edit (cold read, round 5)
+      for (const k of ["x", "sx"] as const) {
+        const rv7 = await evalJson(`__reverts.length`);
+        await chan(k, k === "x" ? X + 0.5 : S0 + 0.2, { live: true });
+        await page(`const b = (await import('/lib/base.js')).bus; b.emit('build-mode', false); b.emit('build-mode', true); (await import('/lib/edit/selection.js')).set(['mm-box']); return true;`); await frames(2);
+        const bRv = await evalJson(`__reverts.slice(${rv7})`);
+        check(`MM49f leaving build mode mid-scrub (${k === "x" ? "translate x, this file's lane" : "scale x, inspect.js's"}) puts the box back`, bRv.includes(NODE.get("mm-box")), { bRv });
+        await onRecord("mm-box"); await frames(2);
+      }
+      // a run whose commit throws (a planner's bug: here a value whose toJSON throws, which editOps' not-a-number message reads) still ends both scrubs (cold read, round 5)
+      { const rv8 = await evalJson(`__reverts.length`);
+        await chan("x", X + 0.5, { live: true });
+        const threw = await evalJson(`(() => { try { globalThis.__editPanels().inspDo('__run', { 'ch:pos.x': { toJSON() { throw new Error('boom'); } } }); return false; } catch { return true; } })()`); await frames(2);
+        const tRv = await evalJson(`__reverts.slice(${rv8})`);
+        check("MM49g a run release whose commit throws still ends the scrub: the box goes back", threw && tRv.includes(NODE.get("mm-box")), { threw, tRv });
+        await onRecord("mm-box"); await frames(2); }
+      // a scrub handle takes a sideways touch drag (not the browser's pan); an up/down drag still scrolls the panel. A style check
+      // only: no touch device runs this probe (cold read, round 5)
+      const ta = await evalJson(`(() => { const r = [...document.querySelectorAll('.sp-num, .sp-label.sp-chan')]; return { n: r.length, all: r.every((e) => getComputedStyle(e).touchAction === 'pan-y') }; })()`);
+      check("MM49h the scrub handles (number boxes, channel names) say touch-action: pan-y", ta.n > 0 && ta.all, ta);
     }
 
     // a lock question still open when a pivot-tool drag of its lead begins: the pivot drag moves only the pivot and writes no

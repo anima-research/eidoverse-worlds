@@ -792,7 +792,9 @@ function inspectorDispatch(action, payload, field, opts = {}) {
   if (action === '__run' && id && payload && typeof payload === 'object') {
     const edits = Object.fromEntries(Object.entries(payload).map(([k, v]) => [String(k).replace(/^(ch|ed):/, ''), v]));
     const ids = id === WORLD_ID ? null : selection();
-    const r = commitMany(id === WORLD_ID ? WORLD_ID : ids.length > 1 ? ids : id, edits, 'channels'); endGesture(); endPoseScrub(); if (r.errors?.length) flashHint(r.errors.join(' · '), 5000, 'attn'); repaintAll(); return; }
+    // finally: a commitMany that throws (a planner's bug) still ends both scrubs, or their holds outlive the gesture (cold read, round 5)
+    let r; try { r = commitMany(id === WORLD_ID ? WORLD_ID : ids.length > 1 ? ids : id, edits, 'channels'); } finally { endGesture(); endPoseScrub(); }
+    if (r.errors?.length) flashHint(r.errors.join(' · '), 5000, 'attn'); repaintAll(); return; }
   if (action === 'history') { bus.emit('edit-righttab', 'history'); return; }
   if (action === 'goto') {   // a driven field's ~: open the driver's card and bring it into view
     const g = `c:${payload}`; if (!isOpen(id, g)) toggleFold(id, g);
@@ -888,7 +890,9 @@ function inspectorDispatch(action, payload, field, opts = {}) {
         obj.position.set(...next.pos); obj.rotation.y = next.yaw; obj.scale.setScalar(next.scale);
         reindexCollider(id); refreshOutline();
       }
-      if (opts.end) endPoseScrub();
+      // a run can mix lanes (pos.x here, rot.* and pos.s* through inspect.js): its end ends both, and whichever holds the thing
+      // (the lane that sampled last) puts it back and closes the claim (cold read, round 5)
+      if (opts.end) { endPoseScrub(); endGesture(); }
       return;
     }
     // a release where the scrub began writes nothing: the thing goes back; a write takes it again (send), so the put-back after
@@ -910,6 +914,7 @@ function inspectorDispatch(action, payload, field, opts = {}) {
     const v = isDelta ? resolveDelta(painted, action, payload) : payload;
     if (isDelta && v == null) return;
     const r = commitEdit(id, key, v, opts);
+    if (live && opts.end) endPoseScrub();   // a mixed run's end: this file's ch:pos lane ends too (above)
     if (r.errors?.length) flashHint(r.errors.join(' · '), 5000);
     // a need that asks (a choice with options, or a remove-both) is a prompt, not an error
     const ask = r.asks?.find((q) => q.kind === 'confirm' || q.options?.length);
@@ -1323,7 +1328,8 @@ export function initEditPanels() {
   bus.on('entity', () => { if (outlines.size) syncOutlines(); });
   bus.on('disabled-changed', () => repaintAll());   // switched off or on: the Inspector and the Hierarchy say so at once
   // leaving build mode keeps the primary thing (the look-mode scene panel shows it) and drops the rest
-  bus.on('build-mode', (on) => { if (!on) { armingRef = null; const p = sceneSelected(); if (p) Sel.set([p]); else Sel.clear(); } });
+  // leaving build mode ends both lanes' scrubs (a selection kept across it wouldn't), so no hold outlives the edit (cold read, round 5)
+  bus.on('build-mode', (on) => { if (!on) { armingRef = null; endPoseScrub(); endGesture(); const p = sceneSelected(); if (p) Sel.set([p]); else Sel.clear(); } });
   setEditHooks({ casting: lightCasting });
   // Del / Backspace / X act on what the inspector shows — every selected thing, one undo
   setRemoveHook(() => removeMany(removable()));
