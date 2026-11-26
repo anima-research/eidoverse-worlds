@@ -658,8 +658,10 @@ addEventListener('mousemove', (e) => {
     if (selected?.id !== dragging.id || !selectionHolds(dragging.id, [dragging.id, ...dragging.follow])) { dragging = null; return; }
     dragging.multi = MM.begin(dragging.id, dragging.follow);
     dragging.gen = MM.hold(MM.idsOf(dragging.id, dragging.multi));   // a late refusal of an older drag leaves these to this one
-    if (dragging.skipped) flashHint(MM.skippedHint(dragging.skipped, dragging.mode), 3500);
-    engage('meshMove');
+    // a follower left out is said beside the keys for the whole drag (the flash is for after a short one: the keys outrank it)
+    const left = dragging.skipped ? MM.skippedHint(dragging.skipped, dragging.mode) : null;
+    if (left) flashHint(left, 3500);
+    engage('meshMove', left);
   }
 });
 

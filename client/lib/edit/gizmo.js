@@ -102,7 +102,7 @@ function beginDrag() {
   dragTool = getTool();
   // every other selected thing moves with it (the pivot tool moves one thing's pivot: never a group's). One that can't take
   // this gesture (a part socket's occupant) stays put, and the hint says so
-  multi = null;
+  multi = null; let left = null;
   if (start && dragTool !== 'pivot') {
     const f = MM.followersOf(attachedId, (id) => editable(id, controls.mode));
     // over the cap the drag doesn't start: held where the log has it (as Esc holds it), nothing written. It holds nothing
@@ -110,9 +110,10 @@ function beginDrag() {
     // hints, which would outrank the flash saying why (#352 review, Fable)
     if (1 + f.ids.length > MM.MAX_GROUP) { gen = 0; cancelled = true; import('../ui/ui.js').then((m) => m.flashHint(MM.tooManyHint(1 + f.ids.length), 6000)); return; }
     multi = MM.begin(attachedId, f.ids);
-    if (f.skipped.length) import('../ui/ui.js').then((m) => m.flashHint(MM.skippedHint(f.skipped.length, controls.mode), 3500));
+    // a follower left out is said beside the keys for the whole drag (the flash is for after a short one: the keys outrank it)
+    if (f.skipped.length) { left = MM.skippedHint(f.skipped.length, controls.mode); import('../ui/ui.js').then((m) => m.flashHint(left, 3500)); }
   }
-  engage('gizmo');
+  engage('gizmo', left);
   // on every other path, so no exit puts back by the previous drag's generation. The pivot tool's drag moves the pivot, never
   // the thing, and its release writes no transform: it holds nothing (generation 0), so an older drag's refusal still puts
   // the thing back (bot #352 `2`)

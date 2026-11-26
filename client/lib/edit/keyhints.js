@@ -3,7 +3,7 @@
 //   during: on the status line at the bottom while you're engaged (what the keys do RIGHT NOW)
 // test/client/keyhints-check.ts fails when a file it lists reads a modifier (as `e.shiftKey`…) without a `// keys: <id>` tag naming an entry here, or
 // when an entry is never shown. Imports only markup.js and base.js (no cycles); ui.js listens for 'keyhint' on the bus.
-import { markup } from '../ui/markup.js';
+import { markup, html } from '../ui/markup.js';
 import { bus } from '../base.js';
 export const KEYHINTS = {
   scrub:         { before: 'drag to change · Shift finer · Ctrl whole numbers · ↑/↓ step (Shift ×10) · click to type', during: '<kbd>Shift</kbd> finer · <kbd>Ctrl</kbd> whole numbers · <kbd>Esc</kbd> puts it back' },
@@ -23,8 +23,10 @@ export const KEYHINTS = {
   seatTurn:      { before: 'Q / E turn the seat (Shift: a little)', during: '<kbd>Q</kbd> / <kbd>E</kbd> turn · <kbd>Shift</kbd> a little · <kbd>Esc</kbd> done' },
   ghostKeys:     { before: 'while placing: Q / E turn it 15° · , / . size it (Shift: a little) · click places · Esc cancels', during: 'click places · <kbd>Q</kbd> / <kbd>E</kbd> turn · <kbd>,</kbd> / <kbd>.</kbd> size · <kbd>Shift</kbd> a little · <kbd>Esc</kbd> cancels' },
 };
-/** Put a gesture's keys on the status line while you're doing it. */
-export function engage(id) { const h = KEYHINTS[id]?.during; if (h) bus.emit('keyhint', markup(h)); }
+/** Put a gesture's keys on the status line while you're doing it. `note` (text) leads them: something about this gesture
+ *  that must stay said while the hand is on it. A flash can't say it: the keys outrank a flash, so it hides under them and
+ *  expires unseen (bot #352 r5 `1`). */
+export function engage(id, note = null) { const h = KEYHINTS[id]?.during; if (h) bus.emit('keyhint', note ? html`${note} · ${markup(h)}` : markup(h)); }
 /** Give the status line back. */
 export function release() { bus.emit('keyhint', null); }
 /** A tooltip with the gesture's keys appended. */

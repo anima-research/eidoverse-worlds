@@ -28,7 +28,8 @@
 //       Shift-press group, shrunk or grown (MM32, MM36, MM40, MM42), while an unchanged one drags (MM41); a planar group
 //       drag goes no further than 20 m (MM33); a press whose ray misses the plane takes hold once a ray meets it within that
 //       reach, moving nothing there (MM12), and not where a ray meets it beyond reach (MM35); a press on a large thing's end
-//       far from its origin takes hold at once (MM37), and a grazing press past a tall thing doesn't (MM38)
+//       far from its origin takes hold at once (MM37), and a grazing press past a tall thing doesn't (MM38); a drag that
+//       left a selected thing out still says so beside its keys after a flash would have expired, mesh and gizmo (MM43, MM44)
 // The writes go through the real edit code (structure_ui.js, build.js, scriptcard.js, edit/panels.js); gestures are
 // driven at their seams (a mousedown on the canvas, synthetic keydowns, the card's own buttons), as client-check does.
 // @ts-nocheck
@@ -269,6 +270,8 @@ try {
       globalThis.__mmPx = (p) => { const s = new T.Vector3(...p).project(c.camera); return [Math.round((s.x + 1) / 2 * innerWidth), Math.round((1 - s.y) / 2 * innerHeight)]; };
       return true; })`);
     const pose = (n: string) => disk().entities[NODE.get(n)]?.c.transform?.pos;
+    // what the status line at the bottom shows now: whose claim wins (ui.js statusShown) and its text
+    const statusLine = () => evalJson(`import('/lib/ui/ui.js').then((u) => ({ shown: u.statusShown(), text: document.getElementById('hintbar')?.textContent ?? null }))`);
     const near = (a: any, b: any, e = 0.01) => !!a && !!b && a.every((v: number, i: number) => Math.abs(v - b[i]) < e);
     const dxz = (a: number[], b: number[]) => [a[0] - b[0], a[2] - b[2]];
     const sameMove = (a0: number[], a1: number[], b0: number[], b1: number[]) => { const [p, q] = [dxz(a1, a0), dxz(b1, b0)]; return Math.hypot(p[0] - q[0], p[1] - q[1]) < 0.01 && Math.hypot(...p) > 0.05; };
@@ -298,8 +301,11 @@ try {
       await page(`(await import('/lib/edit/build.js')).setTool('move'); (await import('/lib/edit/selection.js')).set(['mm-tbl', 'mm-box', 'mm-kid']); return true;`);
       const T0 = pose("mm-tbl"), B0 = pose("mm-box"), K0 = pose("mm-kid"); let n0 = myActs().length;
       const sel0 = await evalJson(`import('/lib/edit/selection.js').then((m) => m.selection().ids)`);
-      const drag = await gesture(at, to);
+      // held past the 3.5 s a flash lasts: the status line must still say a selected thing was left out (bot #352 r5 `1`)
+      let held: any = null;
+      const drag = await gesture(at, to, async () => { await pause("the drag held past a flash's 3.5 s: the elapsed time is what MM43 tests", 3700); held = await statusLine(); });
       check("MM0 (precondition) the kid is in the selection, and the drag considered it and left it out", sel0?.includes(NODE.get("mm-kid")) && drag?.skipped === 1 && !drag?.follow?.includes(NODE.get("mm-kid")) && drag?.follow?.includes(NODE.get("mm-tbl")), { sel0, drag });
+      check("MM43 a mesh drag held 3.7 s with a selected thing left out still says so on the status line, beside the drag's keys", held?.shown === "keys" && /can't move this way/.test(held?.text ?? "") && /Esc/.test(held?.text ?? ""), held);
       const one = await waitDisk(() => myActs().length === n0 + 1);
       const act = myActs().at(-1)?.e; const reqs = act?.verb === "batch" ? act.body.args.requests : [];
       const ids = reqs.map((r: any) => r.args?.id);
@@ -544,6 +550,20 @@ try {
       check("MM22 …and the undo it carried on with took the chair's label away", await waitDisk(() => !disk().entities[NODE.get("mm-chair")]?.c.label, 4000), disk().entities[NODE.get("mm-chair")]?.c.label);
       await gizmoCancel("MM23 the table (a follower) dropped from the selection mid gizmo drag cancels it, as a mesh drag's does (MM19): everything back, nothing written",
         () => page(`(await import('/lib/edit/selection.js')).set(['mm-box']); return true;`));
+    }
+    // the gizmo's side of MM43: a group gizmo drag held past a flash's 3.5 s, the kid (drawn off its carrier) left out, still
+    // says so beside the keys. Esc then cancels it, so nothing is written (bot #352 r5 `1`)
+    { await page(`(await import('/lib/edit/build.js')).setTool('move'); (await import('/lib/edit/selection.js')).set(['mm-box', 'mm-tbl', 'mm-kid']); return true;`);
+      const on = await waitFor(`globalThis.__gizmo?.().attached === 'mm-box'`);
+      const B0 = pose("mm-box"), T0 = pose("mm-tbl"), n0 = myActs().length;
+      await gizmoDrag("mm-box", 0.5); await frames(2);
+      await pause("the gizmo held past a flash's 3.5 s: the elapsed time is what MM44 tests", 3700);
+      const held = await statusLine();
+      await key("Escape"); await frames(2); await gizmoUp(); await frames(3); await caughtUp();
+      check("MM44 a gizmo group drag held 3.7 s with a selected thing left out still says so on the status line, beside the drag's keys",
+        on && held?.shown === "keys" && /can't move this way/.test(held?.text ?? "") && /Esc/.test(held?.text ?? ""), { on, held });
+      check("MM44 …and Esc then wrote nothing", myActs().length === n0 && near(pose("mm-box"), B0) && near(pose("mm-tbl"), T0), { acts: actsSince(n0) });
+      await onRecord("mm-box"); await onRecord("mm-tbl"); await frames(3);
     }
     // the generation check through the gizmo: a group mesh drag asks the lock question; a newer gizmo drag of the box arms;
     // cancelling the question puts the table back, never the box the gizmo holds, and the gizmo's release writes the box
