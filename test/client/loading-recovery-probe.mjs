@@ -26,6 +26,9 @@ const { browser, page } = await launchBrowser();
 try {
   const pg = await page();
   const errs = []; pg.on('pageerror', (e) => errs.push(String(e)));
+  await skyBoot(pg, world, 'recovery');   // cloud quality off (a cloudy sky bakes on the CPU here), then the engine, 120 s
+  // routed after the boot: cdp-pw pauses EVERY request once a route exists, and the client's modules through it took a
+  // Windows runner past 120 s; the routed downloads all start after the boot
   // fetchBytes retries a 5xx (three tries): fail the whole first load, then serve the model
   let attempts = 0, healthy = false;
   await pg.route('**/library/store/recovery.glb*', (route) => {
@@ -37,7 +40,6 @@ try {
   await pg.route('**/library/store/held-*.glb*', (route) => (release ? route.fulfill({ status: 503, body: 'stale failure' }) : held.push(route)));
   await pg.route('**/library/store/broken.glb*', (route) => route.fulfill({ status: 503, body: 'unavailable' }));   // never loads
   const failHeld = async () => { release = true; for (const r of held.splice(0)) await r.fulfill({ status: 503, body: 'stale failure' }); };
-  await skyBoot(pg, world, 'recovery');   // cloud quality off (a cloudy sky bakes on the CPU here), then the engine, 120 s
   await pg.evaluate(async () => {
     const { sendRequest } = await import('./lib/net.js');
     const { camera, THREE } = await import('./lib/core.js');
