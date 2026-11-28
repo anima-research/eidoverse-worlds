@@ -1,6 +1,6 @@
 // test/protocol/simckpt-check.ts — periodic sim checkpoints (authority checkpointSim's tail bound; server policy SIM_CHECKPOINT_EVERY):
 // a physics world that builds for a long time without launches still checkpoints once something has moved, so a boot replays about N entries into the engine once it rests
-// (says don't change the engine and write no checkpoint, PC3, so a resting world's tail of says can run past N); a live flight defers the checkpoint (no row here drives one).
+// (says don't change the engine and write no checkpoint, PC3, so a resting world's tail of says can run past N); a live flight defers the checkpoint (PC11).
 // usage: BUN_RUNTIME_TRANSPILER_CACHE_PATH=0 bun test/protocol/simckpt-check.ts   (PC_ENTRIES=205000 for the full bench; PC_FROM=<world dir>
 //        derives the bench from that world's log instead of a generated one, as the 10-28 gym measurement did)
 //   PC1 a physics world with no launches gets a checkpoint once N entries follow the last one, and again after N more
@@ -15,6 +15,7 @@
 //   PC8 an older checkpoint (time inside the blob) still boots
 //   PC9 log-size cost on a busy world (printed) and boot before/after on a generated large log (printed; the replay must shrink)
 //   PC10 a boot's clock starts at the checkpoint's: nothing is written behind the engine's clock
+//   PC11 a live flight defers a due checkpoint until it has rested
 // @ts-nocheck
 import "../harness/fixture-ids.ts";   // fixtures seed the ids they read (R 10-17: writers never choose ids)
 import fs from "node:fs";
@@ -28,7 +29,7 @@ const A = await import("../../shared/protocol/authority.js"); const { request, s
 const checkpointNow = A.checkpointNow ?? (() => 0);   // absent before 10-28: its rows go red, the rest still run
 const { readLog, fold, worldIdOf, digest } = await import("../../shared/protocol/fold.js");
 const { seal } = await import("../../shared/protocol/authority/storage.js");
-const { simSnapshotOf, digestOf } = await import("../../shared/protocol/simlayer.js"); const { simFold } = await import("../harness/labmodels.js");
+const { simSnapshotOf, digestOf, livePoses } = await import("../../shared/protocol/simlayer.js"); const { simFold } = await import("../harness/labmodels.js");
 const { openLive } = await import("../harness/labhost.ts");
 const { custodyAt } = await import("../../server/custody.ts");
 const SC = await import("../../server/statecache.ts");
@@ -173,6 +174,17 @@ const sameAsGenesis = (b) => digestOf(b.sim().sim) === digestOf(simFold(b.entrie
   const b = reopen(x.dir); const r = request(b, "rowan", "set", { id: "cr-0", component: "label", value: "after" }); const ts = b.entries[r.seq]?.ts;
   T = T0 + 2000;
   ok(b.bootedFrom === s && r.ok && ts >= ahead, "PC10 a boot from a checkpoint whose clock is ahead of the wall (stepped back) writes no ts behind that clock", { from: b.bootedFrom, s, ts, ahead, wall: T0 - 900, refused: r.refused }); }
+
+// ---- PC11: a live flight defers the checkpoint the tail bound asks for; it is written once the flight has rested ----
+{ const x = world("f"); labels(x, 2); T += 100; checkpointNow(x.w); const c0 = cks(x.w); labels(x, Math.floor((N - 10) / 2), "e");   // the tail just under N
+  T += 100; request(x.w, "rowan", "move", { to: [0, 0, 2.5] }); T += 100; const g = request(x.w, "rowan", "grab", { id: "cr-0" });
+  T += 100; const th = g.ok ? request(x.w, "rowan", "throw", { id: "cr-0", v: [0, 20, 0] }) : null;
+  const flying = () => Object.keys(livePoses(x.w.sim())).length > 0; let refused = 0;
+  while (flying() && x.w.entries.length - 1 - c0.at(-1) < N + 4) { refused += x.call("set", { id: "cr-1", component: "label", value: `f ${x.w.entries.length}` }, 50).ok ? 0 : 1; x.beat(5); }
+  const due = x.w.entries.length - 1 - c0.at(-1), still = flying(), during = cks(x.w).length - c0.length;
+  for (let k = 0; k < 600 && flying(); k++) x.beat(); x.beat(); const after = cks(x.w).filter((s) => s > c0.at(-1));
+  ok(!!th?.ok && !refused && due >= N && still && during === 0, "PC11 the tail passed N while the throw still flew: no checkpoint meanwhile", { th: th?.refused, refused, due, still, during });
+  ok(!flying() && after.length === 1 && sameAsGenesis(reopen(x.dir)), "PC11 once it rests, the deferred checkpoint is written (one), and a boot from it lands on the genesis bits", { after, flying: flying() }); }
 
 // ---- PC9: log-size cost on a busy world, and boot before/after on a generated large log ----
 { const x = world("busy", 40, 1000); const n0 = x.w.entries.length; const K = Number(process.env.PC_BUSY ?? 3000);
