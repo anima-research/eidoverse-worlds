@@ -681,13 +681,25 @@ try {
   // 👁 Hidden in MY view (R 10-04: "Hidden" is the local one; research 51): never logged, and you can't lose track of it
   const eyeOf = (id: string) => `[...${hier}.querySelectorAll('.sp-tree-row')].find((r) => r.dataset.id === ${JSON.stringify(id)})?.querySelector('.sp-eye')`;
   const nEye = entries().length;
+  // where pt's box centre lands on screen, and a press there through the viewport's own pick (build.js mousedown → pickHit)
+  await page(`(await import('/lib/scenegraph.js')).sceneSelect('pt'); (await import('/lib/base.js')).bus.emit('edit-find', 'pt'); return true;`);   // F: frame it
+  const ptAtNow = () => evalJson(`Promise.all([import('/lib/world.js'), import('three'), import('/lib/core.js')]).then(([w, T, c]) => { const o = w.entities.get('pt'); o.updateWorldMatrix(true, true);
+    const p = new T.Box3().setFromObject(o).getCenter(new T.Vector3()).project(c.camera); return p.z < 1 && Math.abs(p.x) < 0.9 && Math.abs(p.y) < 0.9 ? [Math.round((p.x + 1) / 2 * innerWidth), Math.round((1 - p.y) / 2 * innerHeight)] : null; })`);
+  let ptAt: any = null; await tryUntil("pt framed and still", async () => { const a = await ptAtNow(); const same = !!a && JSON.stringify(a) === JSON.stringify(ptAt); ptAt = a; return same || undefined; }, { ms: 8000 });
+  const pressAt = (xy: number[] | null) => evalJson(`import('/lib/core.js').then((m) => { const o = { bubbles: true, button: 0, clientX: ${xy?.[0]}, clientY: ${xy?.[1]} };
+    m.canvas.dispatchEvent(new MouseEvent('mousedown', o)); dispatchEvent(new MouseEvent('mouseup', o)); return true; })`);
+  const selected = () => evalJson(`import('/lib/scenegraph.js').then((m) => m.sceneSelected())`);
   await evalJson(`(${eyeOf("pt")}?.click(), true)`);
   check("E1 the row's eye hides it in my view (not drawn here)", await waitFor(`import('/lib/world.js').then((m) => m.entities.get('pt')?.visible === false)`), await evalJson(`import('/lib/world.js').then((m) => m.entities.get('pt')?.visible)`));
   await sleep(500);
   check("E2 …and writes NOTHING to the world (a view filter, never logged)", entries().length === nEye && !disk().entities[IDS.of("pt")].c.hidden, entries().length - nEye);
+  { await page(`(await import('/lib/scenegraph.js')).sceneDeselect(); return true;`); await pressAt(ptAt);
+    check("E5 a viewport click where the hidden thing stands doesn't select it (hidden in my view is not clicked: build.js pickHit)", !!ptAt && (await selected()) !== IDS.of("pt"), { ptAt, selected: await selected() }); }
   check("E3 …the Hierarchy says so: '1 hidden in your view · show all'", await waitFor(`[...${hier}.querySelectorAll('.sp-btn')].some((b) => /1 hidden in your view/.test(b.textContent))`), await evalJson(`[...${hier}.querySelectorAll('.sp-btn')].map((b) => b.textContent)`));
   await evalJson(`[...${hier}.querySelectorAll('.sp-btn')].find((b) => /hidden in your view/.test(b.textContent))?.click(), true`);
   check("E4 …and 'show all' brings it back", await waitFor(`import('/lib/world.js').then((m) => m.entities.get('pt')?.visible === true)`));
+  { await page(`(await import('/lib/scenegraph.js')).sceneDeselect(); return true;`); await pressAt(ptAt);
+    check("E6 …and the same click, once it is shown again, selects it (E5's control: the point is on it)", (await selected()) === IDS.of("pt"), { ptAt, selected: await selected() }); }
 
   // scrub feel (R 10-04: Maya's Channel Box speed + hyperbolic icons) and findable modifiers ("SOOOO much hidden knowledge")
   const feel0 = await evalJson(`[...document.querySelectorAll('[data-frame="inspector"] .sp-scrubfeel')].map((b) => b.textContent)`);
