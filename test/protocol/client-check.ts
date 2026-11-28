@@ -269,8 +269,9 @@ try {
     await waitDisk(() => myActs().length === nd + 1);
     // the setup, asserted (bot #155): the copy exists and is drawn, so its 400 ms select (armed by the reply) is really armed
     const dupOf3 = (st) => Object.keys(st.entities).find((k) => k !== crate && k !== dup && k !== IDS.of("cup") && st.entities[k].c.model === st.entities[crate].c.model);
-    const armed = await waitDisk(() => !!dupOf3(disk())) && await waitFor(`import('/lib/world.js').then((m) => m.entities.has('${dupOf3(disk())}'))`);
-    await pause("past the copy's 400 ms select, and its reply", 1500);
+    const armed = await waitDisk(() => !!dupOf3(disk())) && await waitFor(`import('/lib/world.js').then((m) => m.entities.has('${dupOf3(disk())}'))`)
+      && await waitFor(`globalThis.__editWrites().undo.at(-1) === ${myActs().at(-1)?.seq}`);   // the page has the reply that armed the select
+    await pause("past the copy's 400 ms select, armed by the reply the page now has", 800);
     check("D3 a duplicate's late select doesn't replace what was picked after it (the copy landed and was drawn first)", armed && await evalJson(`import('/lib/scenegraph.js').then((m) => m.sceneSelected() === '${IDS.of("cup")}')`), { armed, selection: await evalJson(`import('/lib/edit/panels.js').then((m) => m.selection())`) });
     const st3 = disk(); const extra = Object.keys(st3.entities).filter((k) => !st1.entities[k] && st3.entities[k].c.model === st3.entities[crate].c.model);
     for (const x of extra) await page(`(await import('/lib/net.js')).sendRequest('delete', { id: '${x}' }); return true;`).catch(() => null);
