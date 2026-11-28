@@ -101,10 +101,11 @@ export function dec(s) {
 }
 
 // ---- display names for actors ----
-// An actor is an opaque id, u- + 20 base32 (server/directory.ts). Its display name lives in the authority's
-// directory, outside the log (§2.3), and reaches clients beside the entries ({names: {id: name}}). Every client in a
-// process feeds this one registry (ids are random, so worlds and doors can't collide), and every place that shows a
-// person reads it: actorName(id) is the name, else an old escaped identity read back, else the id itself.
+// An actor is an opaque id, u- + 20 base32 (server/directory.ts) or 24 (reserved: docs/decisions/LOG-VOCABULARY.md P3).
+// Its display name lives in the authority's directory, outside the log (§2.3), and reaches clients beside the entries
+// ({names: {id: name}}). Every client in a process feeds this one registry (ids are random, so worlds and doors can't
+// collide), and every place that shows a person reads it: actorName(id) is the name, else an old escaped identity read
+// back, else the id itself.
 export const ACTOR_ID = /\bu-[a-z2-7]{20}(?:[a-z2-7]{4})?\b/g;
 const NAMES = Object.create(null);
 export function learnNames(o) { if (o && typeof o === "object") for (const [k, n] of Object.entries(o)) if (typeof n === "string" && n) NAMES[k] = n; }
