@@ -185,9 +185,9 @@ function textureUploadBytes(t) {
 }
 async function primeTextures(obj, work) {
   let spent = 0;
-  const aniso = textureAnisotropy(renderer);   // the viewer's texture filtering (render/anisotropy.js)
+  const aniso = textureAnisotropy(renderer);
   for (const t of collectTextures(obj)) {
-    if (t.anisotropy < aniso) t.anisotropy = aniso;   // before the upload: the sampler is built from it
+    if (t.anisotropy < aniso) t.anisotropy = aniso;
     const est = textureUploadBytes(t);
     if (spent > 0 && spent + est > TEX_FRAME_BYTES) {
       await work.yield();
@@ -202,8 +202,6 @@ async function primeTextures(obj, work) {
 const texPrimeQueue = [];
 let texPrimePumping = false;
 function queueTexturePrime(tex, level) {
-  // the texture filtering, set before the upload below (WebGL 2 sets a sampler's parameters only then): the caller's own
-  // level when it stated one (loadImageTexture's { anisotropy }), else the viewer's, as primeTextures gives a model's own
   tex.anisotropy = textureAnisotropy(renderer, level);
   texPrimeQueue.push(tex);
   if (texPrimePumping) return;
@@ -664,7 +662,7 @@ const imageTexCache = new WeakMap();
 const KTX2_MAGIC = [0xab, 0x4b, 0x54, 0x58, 0x20, 0x32, 0x30, 0xbb, 0x0d, 0x0a, 0x1a, 0x0a];
 globalThis.loadImageTexture = async (bytes, opts = {}) => {
   const cacheable = typeof bytes === 'object' && bytes !== null;
-  const aniso = statedAnisotropy(opts.anisotropy);   // null: the viewer's dial
+  const aniso = statedAnisotropy(opts.anisotropy);
   const key = `${opts.srgb ? 's' : 'l'}:${opts.flipY !== false ? 'f' : 'n'}${aniso === null ? '' : `:a${aniso}`}`;
   if (cacheable) {
     const hit = imageTexCache.get(bytes)?.get(key);

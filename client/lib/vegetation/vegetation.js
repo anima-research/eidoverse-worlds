@@ -92,7 +92,6 @@ export async function refreshFloraDefs() {
     return FLORA_SPECIES;
 }
 
-// WebGL 2 fixes a sampler's anisotropy at the texture's upload, so the level is stated to the image door, not written after the load
 async function loadMap(name, { srgb = false, anisotropy = 4 } = {}) {
     try {
         const bytes = await Deno.readFile(ASSET_DIR + name);
@@ -494,8 +493,6 @@ export async function createFlora(opts = {}) {
     const wantOpaque = !!o.opaqueBlades && spec.archetype === 'blades' && !!spec.maps;
     const palette = wantOpaque ? await sampleBladePalette(spec.maps + '_albedo.png', 8, 4) : null;
     if (wantOpaque && !palette) console.warn('[grass2] opaque-blade palette sample failed — atlas cards fallback');
-    // fastShade (§22l, below) drops the albedo's anisotropy 4 → 1: known here, before the load, so it is the level
-    // the atlas uploads at on both backends
     const maps = (spec.maps && !palette) ? await loadSpeciesMaps(spec.maps, { albedoAnisotropy: o.fastShade ? 1 : 4 }) : null;
     let bladeFit = null;
     if (spec.archetype === 'blades' && spec.maps) {

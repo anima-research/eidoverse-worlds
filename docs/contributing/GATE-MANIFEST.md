@@ -611,6 +611,7 @@ doesn't pay for its time (nissa, 2026-12-02).
 | models-field | main | `test/client/models-field-test.ts` | bun | 1 s | 180 s |
 | lod-policy | main | `test/client/lod-policy-test.ts` | bun | 0.3 s | 180 s |
 | lod-client | main | `test/client/lod-client-test.ts` | bun | 20 s | 180 s |
+| texture-filter | main | `test/client/texture-filter-test.ts` | bun | ? | 300 s |
 | realized-lifecycle | main | `test/client/realized-lifecycle-test.ts` | bun | 0.7 s | 180 s |
 | components-wire | main | `test/client/components-wire-test.ts` | bun | 1.2 s | 180 s |
 | axes | main | `test/shared/axes-test.ts` | bun | ? | 300 s |

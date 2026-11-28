@@ -22,7 +22,7 @@ function selectRow(label, hint, options, value, onChange) {
   const sel = document.createElement('select');
   sel.setAttribute('aria-label', `${label} — local only, never shared with the world`);
   for (const [v, text] of options) sel.appendChild(new Option(text, v));
-  sel.value = String(value);   // a number reaches here from the dials; a DOM that does not coerce (happy-dom) would show the first option
+  sel.value = String(value);   // happy-dom does not coerce a number here and would show the first option
   sel.onchange = () => onChange(sel.value, row);
   const nm = document.createElement('span'); nm.className = 'nm'; nm.textContent = label; nm.title = hint;
   const ctl = document.createElement('span'); ctl.className = 'ctl'; ctl.appendChild(sel);
@@ -155,8 +155,6 @@ export function initVideoPanel() {
     body.appendChild(castRow);
     body.appendChild(meRow);
 
-    // texture filtering (render/anisotropy.js): a texture takes its level at upload, so models loading later get a change
-    // and what is already here gets it on reload
     body.appendChild(selectRow('texture filtering',
       'Keeps textures sharp on surfaces seen at a slant: a floor ahead of you, a long wall. Higher costs a little texture bandwidth; 4× is the default. A texture takes it as it loads, so it applies to what is here on reload.',
       ANISO_LEVELS.map((v) => [v, `${v}×`]), anisotropy(),
