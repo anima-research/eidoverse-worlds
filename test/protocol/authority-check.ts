@@ -615,10 +615,11 @@ ok(TRANSLATOR !== "translate-v1@0.3" && /^eidoverse\//.test(TRANSLATOR), "T1 the
   const c = call("ann", "create", { model: "crate", place: { at: [3, 3] }, components: { label: "my phone number" } });
   const seq = c.seq, i = opsOf(w.entries[seq]).findIndex((o) => o.comp === "label"), id = c.refs[0].id;
   now += 100; w.append({ kind: "redaction", actor: "system", body: { values: [{ seq, index: i }] } });
-  call("ann", "set", { id, component: "label", value: "safe" }); const after = w.entries.length;
-  call("ann", "undo", {});
-  ok(!w.entries.slice(after).some((e) => JSON.stringify(e).includes("my phone number")) && w.state().entities[id].c.label !== "my phone number",
-    "RD1 undoing the edit after a redacted value never writes that value back", w.state().entities[id]?.c.label); }
+  const set = call("ann", "set", { id, component: "label", value: "safe" }); const after = w.entries.length;
+  const u = call("ann", "undo", {}), purged = (u.refused?.skipped ?? []).some((k) => k.id === id && k.component === "label" && /purged/.test(k.why));
+  ok(c.ok && i >= 0 && set.ok && u.refused?.code === "conflict" && purged && w.state().entities[id]?.c.label === "safe"
+    && !w.entries.slice(after).some((e) => JSON.stringify(e).includes("my phone number")),
+    "RD1 undoing the edit after a redacted value never writes that value back: the undo is refused conflict, its label skipped as purged, and 'safe' stands", { set: set.ok, u: u.refused, label: w.state().entities[id]?.c.label }); }
 
 // ---- C: an off-centre catalogue box and measured surfaces ----
 { const cat = { get: (n) => ({ "lib/desk.glb": { label: "desk", box: [[-0.5, -0.4, -0.3], [0.7, 0.35, 0.5]], size: [1.2, 0.75, 0.8], surfaces: [{ y: 0.35, x: [-0.4, 0.6], z: [-0.2, 0.4] }] },
