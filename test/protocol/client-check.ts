@@ -594,13 +594,17 @@ try {
     const activeNow = () => evalJson(`import('/lib/edit/selection.js').then((m) => m.active())`);
     const rowsNow = () => evalJson(`(async () => { const W = await import('/lib/world.js'); return __editPanels().rows.filter((id) => !!W.entities.get(id)); })()`);
     const same = (a: any, b: any) => JSON.stringify(a) === JSON.stringify(b);
+    // a Hierarchy or Inspector change paints on the next frame (panels.js repaintAll): `fresh` clears the probe hook's trace
+    // before the gesture, `painted` waits for the paint it asked for, instead of a fixed sleep
+    const fresh = () => evalJson(`(globalThis.__panelTrace = [], true)`);
+    const painted = () => waitFor(`(globalThis.__panelTrace ?? []).some((t) => t[0] === 'paint')`);
     // four labelled crates at the root, and a fifth riding the second (a branch to fold)
     let made = true; const ms = ["msa", "msb", "msc", "msd"];
     for (const [i, n] of ms.entries()) made = (await bobReq("create", { id: n, model: CRATE, components: { transform: { pos: [20 + i * 2.5, 0, -6 + i * 0.5] }, label: `ms ${n.slice(2)}` } })).ok && made;
     made = (await bobReq("create", { id: "mse", model: CRATE, components: { transform: { pos: [0, 1, 0], scale: [0.3, 0.3, 0.3] }, parent: { to: "msb", order: "a0" }, label: "ms e" } })).ok && made;
     const selBefore = await evalJson(`import('/lib/scenegraph.js').then((m) => m.sceneSelected())`);   // put back after: the blocks below read the selected thing
     check("(setup) bob builds four labelled crates and a fifth on the second", made && await waitFor(`import('/lib/world.js').then((m) => ['msa', 'msb', 'msc', 'msd', 'mse'].every((n) => !!m.entities.get(n)))`, 12000));
-    await page(`(await import('/lib/scenegraph.js')).sceneDeselect(); return true;`); await sleep(400);
+    await fresh(); await page(`(await import('/lib/scenegraph.js')).sceneDeselect(); return true;`); await painted();
     const MS = await evalJson(`['msa', 'msb', 'msc', 'msd']`);   // their minted ids (the page reads the quoted names as ids)
     const rows = await rowsNow();
     const mine = (rows ?? []).filter((id: string) => MS?.includes(id));
@@ -608,9 +612,9 @@ try {
     // the names a person sees for A and B: their Hierarchy rows; the handle: shared/thingref.js over every id but @world
     const shown = await evalJson(`Promise.all([import('/lib/state.js'), import('/shared/thingref.js')]).then(([s, t]) => { const all = Object.keys(s.state.st.entities).filter((k) => k !== '@world');
       return Object.fromEntries([${JSON.stringify(A)}, ${JSON.stringify(B)}].map((id) => [id, { name: ${rowEl("__ID__").replace('"__ID__"', "id")}?.querySelector('.sp-item-label')?.textContent ?? null, handle: '#' + t.handleOf(id, all) }])); })`);
-    await clickRow(A); await sleep(300);
+    await fresh(); await clickRow(A); await painted();
     check("MS1 a plain click on a Hierarchy row selects that one", same(await selNow(), [A]), await selNow());
-    await clickRow(B, { ctrlKey: true }); await sleep(500);
+    await fresh(); await clickRow(B, { ctrlKey: true }); await painted();
     check("MS2 Ctrl-click adds a row: two selected, the one clicked last is active", same(await selNow(), [A, B]) && (await activeNow()) === B, { sel: await selNow(), active: await activeNow() });
     const head = await evalJson(`(() => { const r = [...${insp}.querySelectorAll('.sp-row')]; const t = r.findIndex((x) => x.classList.contains('sp-title')); const h = r[t + 1], m = r[t + 2];
       return { title: r[t]?.textContent?.trim() ?? null, handle: h?.classList.contains('sp-handle') ? h.textContent.trim() : null, more: m?.classList.contains('sp-more') ? m.textContent.trim() : null, tip: m?.title ?? '',
@@ -627,35 +631,35 @@ try {
       const lab = x?.querySelector('.sp-label')?.textContent ?? null;
       return { lab, differ: Math.abs(a.x - b.x) > 1e-6, xval: x?.querySelector('input')?.value ?? null, neq: [...${insp}.querySelectorAll('.sp-label')].some((l) => l.textContent.includes('≠')) }; })()`);
     check("MS6 a channel that differs across the selection shows '—' in its field; no label carries '≠'", chans?.differ && /translate x/.test(chans?.lab ?? "") && chans?.xval === "—" && !chans?.neq, chans);
-    await clickRow(B, { ctrlKey: true }); await sleep(300);
+    await fresh(); await clickRow(B, { ctrlKey: true }); await painted();
     check("MS7 Ctrl-click on a selected row drops it", same(await selNow(), [A]), await selNow());
-    await clickRow(A); await clickRow(D, { shiftKey: true }); await sleep(400);
+    await fresh(); await clickRow(A); await clickRow(D, { shiftKey: true }); await painted();
     const now = (await rowsNow()) ?? []; const want4 = now.slice(now.indexOf(A), now.indexOf(D) + 1);
     check("MS8 Shift-click selects the RANGE from the last row clicked to this one, in displayed order; the one clicked is active", same(await selNow(), want4) && (await activeNow()) === D, { sel: await selNow(), want4, active: await activeNow() });
-    await clickRow(B, { shiftKey: true }); await sleep(400);
+    await fresh(); await clickRow(B, { shiftKey: true }); await painted();
     check("MS9 …a second Shift-click re-ranges from the same anchor (the run shrinks to A..B)", same(await selNow(), [A, B]), await selNow());
     // a folded branch: its children are not displayed, so a range across it leaves them out
     const fold = await evalJson(`'msb'`);
     {
       const kids = await evalJson(`(async () => { const s = await import('/lib/state.js'); return Object.keys(s.state.st.entities).filter((k) => s.state.st.entities[k]?.parent?.to === ${JSON.stringify(fold)}); })()`);
-      await evalJson(`(__editPanels().hierDo('open', ${JSON.stringify(fold)}), true)`); await sleep(400);
+      await fresh(); await evalJson(`(__editPanels().hierDo('open', ${JSON.stringify(fold)}), true)`); await painted();
       const shut = await rowsNow();
-      await clickRow(shut[0]); await clickRow(shut.at(-1), { shiftKey: true }); await sleep(400);   // every displayed row: across the fold
+      await fresh(); await clickRow(shut[0]); await clickRow(shut.at(-1), { shiftKey: true }); await painted();   // every displayed row: across the fold
       const s = await selNow();
       check("MS10 a range across a folded branch leaves its hidden children out (only rows as displayed)", same(s, shut) && shut.indexOf(fold) >= 0 && shut.indexOf(fold) < shut.length - 1 && kids?.length > 0 && !kids.some((k: string) => s?.includes(k)), { fold, kids, s, shut });
-      await evalJson(`(__editPanels().hierDo('open', ${JSON.stringify(fold)}), true)`); await sleep(300);
+      await fresh(); await evalJson(`(__editPanels().hierDo('open', ${JSON.stringify(fold)}), true)`); await painted();
     }
     // the filter: a range covers only the rows it shows
-    await evalJson(`(__editPanels().hierDo('filter', 'ms '), true)`); await sleep(400);
+    await fresh(); await evalJson(`(__editPanels().hierDo('filter', 'ms '), true)`); await painted();
     const fl = await rowsNow();
-    await clickRow(fl[0]); await clickRow(fl.at(-1), { shiftKey: true }); await sleep(400);
+    await fresh(); await clickRow(fl[0]); await clickRow(fl.at(-1), { shiftKey: true }); await painted();
     const fs2 = await selNow();
     const allRows = (await evalJson(`(async () => { const s = await import('/lib/state.js'); return Object.keys(s.state.st.entities).filter((k) => k !== '@world'); })()`)) ?? [];
     check("MS11 under a filter, a range covers only the rows it shows", fl?.length >= 4 && same(fs2, fl) && allRows.length > fl.length && MS.every((id: string) => fl.includes(id)), { fl, fs2 });
-    await evalJson(`(__editPanels().hierDo('filter', ''), true)`); await sleep(300);
+    await fresh(); await evalJson(`(__editPanels().hierDo('filter', ''), true)`); await painted();
     const tip = await evalJson(`${rowEl(A)}?.querySelector('.sp-item-main')?.title ?? ''`);
     check("MS12 a row's tooltip says Ctrl-click adds or drops one and Shift-click selects the run", /Ctrl/.test(tip) && /Shift-click selects/.test(tip), tip);
-    await page(`const s = await import('/lib/scenegraph.js'); ${selBefore ? `s.sceneSelect(${JSON.stringify(selBefore)})` : "s.sceneDeselect()"}; return true;`); await sleep(400);
+    await fresh(); await page(`const s = await import('/lib/scenegraph.js'); ${selBefore ? `s.sceneSelect(${JSON.stringify(selBefore)})` : "s.sceneDeselect()"}; return true;`); await painted();
   }
 
   // ---- MIC: the ∃ line's mic and ear glyphs in build mode read the brand when live and the attention gold when hot (R, gym 10-17 20:44) ----
