@@ -292,7 +292,9 @@ try {
   // ---- M: moderation commands ----
   await stage("M", async () => {
     await buildMode(false);
-    const vic = guest("vicky"); await vic.join(); await sleep(800);
+    const vic = guest("vicky"); await vic.join();
+    check("M (setup) vicky's presence reached the page: it knows her name, so /mute vicky has someone to find", await waitFor(`import('/lib/net.js').then((m) => !!m.identityOf('vicky'))`));
+    check("M (setup) …and her body is among the page's remotes (what M3's frame loop draws)", await waitFor(`import('/lib/player/remotes.js').then((r) => r.remotes.has('vicky'))`), await evalJson(`import('/lib/player/remotes.js').then((r) => [...r.remotes.keys()])`));
     const say = async (s: string) => { await clickEl(`document.getElementById('chatline')`); await evalJson(`(() => { const t = document.getElementById('chatline'); t.value = ''; t.focus(); return true; })()`); await type(s); await press("Enter"); await sleep(700); };
     const log = () => evalJson(`document.querySelector('[data-frame="chat"]')?.textContent ?? ''`);
     // each is confirmed to its moderator in chat (the moderated line): waited for, never a moment
