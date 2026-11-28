@@ -3,7 +3,7 @@
 // thing someone occupies from being punted, pushed, grabbed or thrown out from under them, and occupyRights (a socket
 // joining a host). lastTouch, lacks, lockCheck and needWords (followups.js's and the gate's) are above it, through UP.
 import { TRACK } from "../../mover.js";
-import { baseOf } from "../componentspec.js";
+import { baseOf, registered } from "../componentspec.js";
 import { offChain } from "../simlayer.js";
 import { feetOn } from "../../shove.js";
 import { r3 } from "../round.js";
@@ -72,7 +72,7 @@ function occupant(w, st, id, actor) {
 //     client's own walker keeps you on it). A griefer can't freeze an owner's stage by standing on it.
 // The authority's follow-ups (rest, system), a hand (handle: the hand verbs refuse `occupied` themselves, before admit), the
 // maintenance command's lift and a fork's copy vacate no one.
-const MOVES_BODIES = (comp) => comp === "transform" || comp === "parent" || baseOf(comp) === "motion";
+const MOVES_BODIES = (comp) => comp === "transform" || comp === "parent" || registered(baseOf(comp)) === "motion";   // any spelling of motion
 function vacatesFor(w, st, who, norm) {
   const cap = who.cap; if (cap && ["rest", "system", "handle"].includes(cap.kind)) return [];
   const occupants = Object.keys(w.presence.occupants ?? {}).filter((k) => k !== who.actor); if (!occupants.length) return [];

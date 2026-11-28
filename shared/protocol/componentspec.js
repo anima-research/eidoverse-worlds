@@ -14,6 +14,10 @@
 // `schema` request returns this table; test/shared/schema-layers-test.ts holds the derived readers to it (for the agent, only
 // that every carded field has a doc; the `schema` reply itself isn't exercised there). `units` and `docs` are
 // pinned with the field: a reworded doc is a meaning break to acknowledge (--ack).
+//
+// `media` names a definition's fields that hold a picture's or a sound's bytes ({field: "image" | "audio"}): the authority's
+// media check reads this one list, on every spelling of the name (checks.js mediaCheck), so a new image field is checked
+// by being listed here.
 
 import { RANK, BUILTIN_IDS, PERMISSION_NAMES, CUSTOM_ID, RESERVED_IDS } from "./roles.js";
 import { BODY_RANGE, bodyRangeWords } from "./physconst.js";
@@ -254,7 +258,7 @@ export const COMPONENTS = {
                docs: { from: "the blueprint record it was copied from, sha256:<64 hex>", key: "which part of that record it is" }, help: "set by the server on copies (never by hand below owner): {from: the record's hash sha256:<64 hex>, key: its part key in that record}" },
   // a sound a thing plays (shared/sound.js): silent AT radius (a true taper to zero), cap 200 m (SOUND_MAX_RADIUS), the
   // authority stamps t0 when it starts. Which src hosts everyone hears: shared/mediasrc.js
-  sound:      { on: "thing", fields: { src: "string", playing: "bool", loop: "bool", volume: "number", pitch: "number", near: "number", radius: "number", spatial: "bool", t0: "number", description: "string" },
+  sound:      { on: "thing", media: { src: "audio" }, fields: { src: "string", playing: "bool", loop: "bool", volume: "number", pitch: "number", near: "number", radius: "number", spatial: "bool", t0: "number", description: "string" },
                 defaults: { playing: true, loop: true, volume: 0.8, pitch: 1, near: 1.5, radius: 12, spatial: true }, required: ["src"],
                 ranges: { volume: { min: 0, max: 1 }, pitch: { min: 0.5, max: 2 }, near: { gt: 0, max: 200 }, radius: { min: 1, max: 200 }, src: { maxLen: 2048 }, description: { maxLen: 200 } }, clean: { description: "line" },
                 units: { near: "m", radius: "m", t0: "ms" },
@@ -265,7 +269,7 @@ export const COMPONENTS = {
                   description: "what is playing, in words: for people who can't hear it and for agents" },
                 help: "a sound this thing plays: {src (store/audio/…, eidoverse/assets/…, or an https link: an allowlisted host's plays for everyone, any other only for viewers who allow untrusted links), playing? (default true), loop?, volume? 0..1, pitch? 0.5..2 (playback rate), near? m (full volume inside it), radius? m (≤ 200: silent at and beyond it; inverse distance from near, a (1−t)² taper over the last 5% to 0 at radius), spatial? (false: heard evenly inside radius, no panning), t0? (stamped by the authority when it starts), description? (what is playing, in words: what anyone who can't hear it reads)}. A reaction {kind: 'play'} plays it again from the top" },
   // an image on a thing (shared/picture.js): a quad of its own, facing +Z. Texturing one node of a model is `material`
-  picture:    { on: "thing", fields: { src: "string", width: "number", description: "string", lit: "string" },
+  picture:    { on: "thing", media: { src: "image" }, fields: { src: "string", width: "number", description: "string", lit: "string" },
                 defaults: { lit: "scene", width: 1 }, required: ["src"], enums: { lit: ["scene", "self"] },
                 dropped: { part: "an image on a node of a model is the material component's (a picture is a quad of its own)", flip: "a node's image is the material component's, with its node" },
                 ranges: { width: { gt: 0, max: 20 }, src: { maxLen: 2048 }, description: { maxLen: 200 } }, clean: { description: "line" },
@@ -275,7 +279,7 @@ export const COMPONENTS = {
                 help: "an image on this thing: {src (store/images/…, eidoverse/assets/…, or an https link: see sound), width? m (the quad's, facing +Z on its origin; its height follows the image), description? (what it shows, in words: for people who can't see it and for agents), lit?: scene|self (self = a screen, unlit)}. To put an image on a node of its model: the material component" },
   // an image on a NAMED node of its model (shared/material.js); the client restores the original on removal
   // (client/lib/realize/material.js)
-  material:   { on: "thing", fields: { node: "string", texture: "string", description: "string", lit: "string" },
+  material:   { on: "thing", media: { texture: "image" }, fields: { node: "string", texture: "string", description: "string", lit: "string" },
                 defaults: { lit: "scene" }, required: ["node", "texture"], enums: { lit: ["scene", "self"] },
                 ranges: { node: { maxLen: 64 }, texture: { maxLen: 2048 }, description: { maxLen: 200 } }, clean: { description: "line" },
                 absentMeans: { description: "no description: a reader gets the file name" },
@@ -300,7 +304,7 @@ export const COMPONENTS = {
                 help: "a sign: {text (≤ 400 characters, ≤ 16 lines), size? (line height, m; 0.02..2), width? (wrap width, m; 0.1..10), align?: left|center|right, color? 0xRRGGBB, outline? (a contrasting edge), background? 0xRRGGBB (a plate behind it; absent = none), billboard?: off (flat, facing +Z, readable from both sides) | yaw (turns about up toward each viewer) | full (faces each viewer, kept upright), lit?: self|scene}" },
   // a thing (or one part, look-at:<part>) turns to face something (Unity AimConstraint). The turn is a view each client
   // computes, like motion; axes are stored as vectors (a letter is taken at write)
-  "look-at":  { on: "thing", keyed: "optional", fields: { target: "target", mode: "string", forward: "axis", up: "axis", yaw: "array", pitch: "array", speed: "number", range: "number" },
+  "look-at":  { on: "thing", keyed: "optional", fields: { target: "target", mode: "string", forward: "axis", up: "axis", yaw: "vec2", pitch: "vec2", speed: "number", range: "number" },
                 defaults: { mode: "yaw", forward: [0, 0, 1], up: [0, 1, 0], speed: 240 * Math.PI / 180, range: 12 }, required: ["target"], enums: { mode: ["yaw", "aim"] },
                 ranges: { speed: { min: 0, max: 20 * Math.PI }, range: { gt: 0, max: 100 }, yaw: { min: -Math.PI, max: Math.PI }, pitch: { min: -Math.PI / 2, max: Math.PI / 2 } },
                 units: { speed: "rad/s", range: "m", yaw: "rad", pitch: "rad" },

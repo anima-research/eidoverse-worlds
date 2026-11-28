@@ -459,3 +459,6 @@ docs/contributing/COMPONENT-LADDER.md). Written by `bun test/protocol/pretrans-c
   - terrain-tile: status reserved → trial
 - 2026-11-20: normative: undo's readback gains inverse: an undo that took a raise or a lower back by its own amount says so, and a later undo of a stroke under it reads that to stay exact (sculpt, 11-20)
   - readback request:undo: {"fields":["undoes","rollback.acts"],"unknown":"undoes nothing we can name: the chain ends there and its target isn't counted undone"} → {"fields":["undoes","rollback.acts","inverse"],"unknown":"undoes nothing we can name: the chain ends there and its target isn't counted undone; a stroke under it is no longer undone by its own amount"}
+- 2026-11-28: look-at.yaw and look-at.pitch are vec2, a new checked type (two finite numbers), instead of an unchecked array (material design M0, R4): the door already refused anything but [min, max] numbers (checks.js mediaCheck), so no value a world holds changes meaning; schemaRefusal, which skips that check, now says so too
+  - look-at.yaw: type array → vec2
+  - look-at.pitch: type array → vec2

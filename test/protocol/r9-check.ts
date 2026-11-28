@@ -37,6 +37,7 @@ const MUTANTS: [string, string, string, string, string[]][] = [
   ["undo marks any ref restore as a follow-up", "shared/protocol/authority/undo.js", "if (!goneHere.size || !fuHere.has(o) ||", "if (!goneHere.size ||", ["H5"]],
   ["the fold takes any cascade", "shared/protocol/fold.js", "if (\"cascade\" in body) cascadeCheck(body.cascade, body.ops.length);", "", ["H6"]],
   ["the exemption ignores when the occupant sat", "shared/protocol/authority/occupants.js", "if (own && rootOf(s.to) === own && unchangedSinceSat(s.since)) continue;", "if (own && rootOf(s.to) === own) continue;", ["M1", "M2"]],
+  ["only bare and keyed motion moves a seat", "shared/protocol/authority/occupants.js", 'registered(baseOf(comp)) === "motion";', 'baseOf(comp) === "motion";', ["M3"]],
   ["no escape from a script seat", "shared/sockbody.js", "if (kind === 'script' || kind === 'escape') return true;", "if (kind === 'script') return true;", ["E1", "E2"]],
   ["the auditor skips every arrival mismatch", "shared/protocol/scriptaudit.js", "if (!parts.length) { skipped.push(", "if (true) { skipped.push(", ["A1"]],
   ["the agent ignores unseated", "mcpl/agent.ts", "if (vacatedFromMine(m, this.myOccupancy)) {", "if (false) {", ["U1"]],
@@ -84,6 +85,7 @@ const SB = await import(TREE + "shared/protocol/sandbox.js");
 const REQ = await import(TREE + "shared/requests.js");
 const AU = await import(TREE + "shared/protocol/scriptaudit.js");
 const SK = await import(TREE + "shared/sockbody.js");
+const CAT = await import(TREE + "shared/protocol/componentspec.js");
 if (D.setScriptDuty) D.setScriptDuty({ maxMs: 1e9 });
 const ONLY = opt("only")?.split(",") ?? null;
 const root = scratch("r9");
@@ -205,6 +207,17 @@ const cases: Case[] = [
       s.call("olive", "move", { to: [10, 0, -1.5] }); const turn = s.call("olive", "use", { id: "carousel", action: "turn" });
       return { go: show(go), vic, sit: show(sit), turn: show(turn), wes: seated(s, "wes") }; },
     good: (o) => o.go === "ok" && !o.vic && o.sit === "ok" && o.turn === "ok" && o.wes },
+  { id: "M3", what: "(material design M0) a motion by its alias spelling moves a seat as `motion` does: bob sets it on olive's chair while vic sits, and vic is let go, told", run(s) {
+      const al = CAT.COMPONENTS.motion.aliases; CAT.COMPONENTS.motion.aliases = ["example.org/motion"];
+      try { s.call("olive", "create-world", { title: s.name }); roles(s, { bob: "builder", vic: "member" }); const out: any = {};
+        for (const c of ["motion", "example.org/motion"]) { const id = c === "motion" ? "chair" : "chair2";
+          mkSeat(s, "olive", { id, model: "chair", place: { at: id === "chair" ? [4, 0] : [7, 0] } });
+          s.call("vic", "move", { to: [id === "chair" ? 4 : 7, 0, -0.6] }); const sit = s.call("vic", "use", { id, action: "sit" });
+          const go = s.call("bob", "set", { id, component: c, value: { type: "spin", axis: [0, 1, 0], degPerSec: 30 } });
+          out[c] = { sit: show(sit), go: show(go), seated: seated(s, "vic"), note: JSON.stringify(go.notes ?? []).includes("vacated") }; }
+        return out; }
+      finally { if (al === undefined) delete CAT.COMPONENTS.motion.aliases; else CAT.COMPONENTS.motion.aliases = al; } },
+    good: (o) => ["motion", "example.org/motion"].every((c) => o[c]?.sit === "ok" && o[c]?.go === "ok" && !o[c]?.seated && o[c]?.note) },
   // ---------------- E: the escape ----------------
   { id: "E1", what: "a station with leaveBy 'script': moving, jumping and one get-up don't let go, the escape does (and the componentspec help and look's words say so)", run() {
       const b = SK.bodyOf({ action: "sit", leaveBy: "script" });

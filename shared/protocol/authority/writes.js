@@ -5,7 +5,7 @@
 import { isEntityId, isComponent, utf8Len } from "../fold.js";
 import { mintId } from "../ids.js";
 import { fillsFromImported, idOut } from "../view.js";
-import { COMPONENTS, defOf, isNamespaced, materialize, unitTransform } from "../componentspec.js";
+import { COMPONENTS, baseOf, defOf, isNamespaced, materialize, registered, unitTransform } from "../componentspec.js";
 import { offChain, carried, ENGINES, ends, endsUnder } from "../simlayer.js";
 import { atWrite } from "../assetref.js";
 import { r3 } from "../round.js";
@@ -24,7 +24,7 @@ import { clearOccupant, occupantOf, vacateAt, vacateWhy } from "./occupants.js";
 import { buildEpoch, refuseForeign } from "./physics.js";
 import { stampHomes, stampResetHomes } from "./manipulate.js";
 import { outsideWorld } from "../../spawn.js";
-import { bareYaw, isLookAt } from "./checks.js";
+import { bareYaw } from "./checks.js";
 import { Admitted, admit, rateCheck, rated } from "./gate.js";
 import { applyResettle, clearRefsTo, lastTouch, opsSaid, planResettle, resettleEntries, stampMedia, stampModelHash, stampShapes, stripDry, touched, warnOrNot, warnings } from "./followups.js";
 import { AXES, POSITIVE_AXES } from "../../axes.js";
@@ -177,8 +177,12 @@ const boundsOf = (st) => { const B = st.entities["@world"]?.c.bounds; const v3 =
 // resolve a component value fully: defaults written out, conveniences converted, stamps applied. Shape and rights are
 // admit's; this only turns what was asked into a plain value
 function resolve(ctx, id, comp, value, prev) {
-  const def = !comp.includes(":") || comp.startsWith("look-at:") ? defOf(comp) : undefined;   // an alias has its registered name's defaults; a part's look-at the whole one's
-  if (comp === "transform") {
+  // the registered name this op is a spelling of, read ONCE (as checks.js valueCheck's): an alias is resolved as its
+  // registered name is, and stored under the spelling written (whether the door stores it under its registered name is M1's)
+  const base = baseOf(comp), name = registered(base), d = name ? COMPONENTS[name] : undefined, keyed = comp.includes(":");
+  if (d && keyed && !d.keyed) return value;   // an unkeyed name written keyed: admit refuses it for its key (checks.js keyShape)
+  const def = !keyed || d?.keyed === "optional" ? d : undefined;   // a part's motion or look-at has the whole one's defaults
+  if (name === "transform") {
     const v = { ...COMPONENTS.transform.defaults, ...(prev ?? {}), ...(value ?? {}) };
     if (value && "yaw" in value) { bareYaw(value.yaw); v.q = yawQ(value.yaw).map((n) => r3(n)); delete v.yaw; ctx.notes.push({ id, component: "transform", field: "yaw", sent: value.yaw, kept: v.q, why: "yaw (radians) is a convenience; the log stores q" }); }
     if (typeof v.scale === "number") v.scale = [v.scale, v.scale, v.scale];
@@ -187,32 +191,30 @@ function resolve(ctx, id, comp, value, prev) {
     // stored as a unit quaternion: a rounded yaw or a hand-typed [0,0,0,0.5] otherwise disagrees with the renderer
     return unitTransform(v);
   }
-  if (!defOf(comp) && isNamespaced(comp)) ctx.notes.push({ id, component: comp, why: `'${comp}' is a namespaced component this world's engine doesn't know: it is kept (and will be preserved), but nothing here will draw or run it` });
+  if (!d && isNamespaced(comp)) ctx.notes.push({ id, component: comp, why: `'${comp}' is a namespaced component this world's engine doesn't know: it is kept (and will be preserved), but nothing here will draw or run it` });
   // one spelling per meaning: what a write may say the short way is stored the one way
-  if (comp === "home" && value && typeof value === "object" && !Array.isArray(value) && typeof value.scale === "number") value = { ...value, scale: [value.scale, value.scale, value.scale] };
+  if (name === "home" && value && typeof value === "object" && !Array.isArray(value) && typeof value.scale === "number") value = { ...value, scale: [value.scale, value.scale, value.scale] };
   // a reference is stored as written (a model's library path, an Essential's name, a grass preset's name;
   // shared/protocol/assetref.js): grass's first-protocol knobs are mapped to the flora spelling, and a preset is checked
-  if (comp === "grass") { let r;
+  if (name === "grass") { let r;
     try { r = atWrite(comp, value); } catch (x) { refuse("shape", `${id}.${comp}: ${String(x?.message ?? x).replace(/^\[flora\] /, "")}`, COMPONENTS.grass.help); }
     for (const n of r.notes) ctx.notes.push({ id, component: comp, ...n }); value = r.value; }
   // a sky written by hand is stamped like the sky act's: ts is the instant its hours held (the stamped fields are refused in buildSet)
-  if (comp === "sky" && value && typeof value === "object" && !Array.isArray(value) && value.ts === undefined) value = { ...value, ts: Math.floor(ctx.w.now()) };
+  if (name === "sky" && value && typeof value === "object" && !Array.isArray(value) && value.ts === undefined) value = { ...value, ts: Math.floor(ctx.w.now()) };
   // every parameter written down (PROTOCOL §4): the definition's defaults and per-kind rules (componentspec materialize)
   const filled = (v, list) => { if (list.length) ctx.notes.push({ id, component: comp, filled: list, why: "defaults written out so the engine can't change them later" }); return v; };
-  if (isLookAt(comp) && value && typeof value === "object" && !Array.isArray(value)) { const AXV = POSITIVE_AXES;   // the letters the door takes (test/shared/axes-test.ts AX3: no negative letter)
+  if (name === "look-at" && value && typeof value === "object" && !Array.isArray(value)) { const AXV = POSITIVE_AXES;   // the letters the door takes (test/shared/axes-test.ts AX3: no negative letter)
     for (const f of ["forward", "up"]) if (typeof value[f] === "string" && AXV[value[f]]) value = { ...value, [f]: AXV[value[f]].slice() }; }
   // an axis is a vector (PROTOCOL §9.2): the letters the readers take are stored as their vectors
-  if ((comp === "motion" || comp.startsWith("motion:")) && value && typeof value === "object" && !Array.isArray(value) && typeof value.axis === "string" && MOTION_AXES[value.axis.toLowerCase()]) {
+  if (name === "motion" && value && typeof value === "object" && !Array.isArray(value) && typeof value.axis === "string" && MOTION_AXES[value.axis.toLowerCase()]) {
     ctx.notes.push({ id, component: comp, field: "axis", sent: value.axis, kept: MOTION_AXES[value.axis.toLowerCase()], why: "an axis is stored as a vector" }); value = { ...value, axis: MOTION_AXES[value.axis.toLowerCase()].slice() }; }
-  if (comp === "parent" && value && typeof value === "object" && !Array.isArray(value) && "order" in value) { const { order, ...rest } = value; ctx.notes.push({ id, component: comp, field: "order", sent: order, why: "siblings have no stored order: dropped" }); value = rest; }
-  if (comp === "motion" && value && typeof value === "object") { const m = materialize("motion", value); const v = filled(m.value, m.filled);
-    if (v.t0 === undefined) { v.t0 = ctx.w.now(); ctx.notes.push({ id, component: "motion", field: "t0", kept: v.t0, why: "stamped by the authority" }); } return v; }
-  // a part's motion (motion:<part>) runs on the same clock: without a stamp every client started it from its own first
-  // look and disagreed on its phase (a swing's seat, locked to that phase, pumped out of step on every screen)
-  if (comp.startsWith("motion:") && value && typeof value === "object" && !Array.isArray(value)) {
-    // the node it moves is data in the value; a write that leaves it out names the node its key's tag spells (the older
+  if (name === "parent" && value && typeof value === "object" && !Array.isArray(value) && "order" in value) { const { order, ...rest } = value; ctx.notes.push({ id, component: comp, field: "order", sent: order, why: "siblings have no stored order: dropped" }); value = rest; }
+  // a motion, whole or a part's (motion:<part>), runs on the authority's clock: without a stamp every client started it from
+  // its own first look and disagreed on its phase (a swing's seat, locked to that phase, pumped out of step on every screen)
+  if (name === "motion" && value && typeof value === "object" && !Array.isArray(value)) {
+    // a part's node is data in the value; a write that leaves it out names the node its key's tag spells (the older
     // reading), written down
-    if (!(typeof value.node === "string" && value.node)) { value = { ...value, node: comp.slice(7) }; ctx.notes.push({ id, component: comp, field: "node", kept: value.node, why: "the node it moves, written down (absent, its key's tag)" }); }
+    if (keyed && !(typeof value.node === "string" && value.node)) { value = { ...value, node: comp.slice(base.length + 1) }; ctx.notes.push({ id, component: comp, field: "node", kept: value.node, why: "the node it moves, written down (absent, its key's tag)" }); }
     const m = materialize("motion", value); const v = filled(m.value, m.filled);
     if (v.t0 === undefined) { v.t0 = ctx.w.now(); ctx.notes.push({ id, component: comp, field: "t0", kept: v.t0, why: "stamped by the authority" }); } return v; }
   if (def && value && typeof value === "object" && !Array.isArray(value)) { const m = materialize(comp, value); return filled(m.value, m.filled); }

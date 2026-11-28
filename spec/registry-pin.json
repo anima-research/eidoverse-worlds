@@ -1444,8 +1444,8 @@
    "mode": "string",
    "forward": "axis",
    "up": "axis",
-   "yaw": "array",
-   "pitch": "array",
+   "yaw": "vec2",
+   "pitch": "vec2",
    "speed": "number",
    "range": "number"
   },

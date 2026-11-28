@@ -11,6 +11,7 @@
 //   K   the Commons' translation carries its owners; its tier 0 is EMPTY (#260 rereview blocker 1: no key can be bound to the
 //       v1 owner); a world FOUNDED new takes its founder's own key (H4); no account subject is written (K7–K26)
 //   N   names: bare names belong to the registry; anyone else's carry a namespace; a registered alias works (H1, M7)
+//   DF  one way to find a definition (material design M0): keyed and alias spellings meet the bare name's checks; vec2
 //   D   defaults: a component's parameters are written into the stored value at create/add time (H2), @world settings
 //       store only what was written (D5); meanings are pinned
 //   I   ids: minted ids are ≥ 128 random bits, everywhere (H5)
@@ -639,6 +640,178 @@ await C("N8", "the translator moves an old world's own inventions under a namesp
 await C("N9", "§4 says it: bare names are refused unless registered, a namespace is a prefix with '/', promotion keeps an alias, name@N is registered first", () => {
   const g = SPEC.slice(SPEC.indexOf("## 4."), SPEC.indexOf("### 4.1")); const need = ["refuses an unregistered bare name", "alias", "supersedes", "custom elements"];
   return [need.every((n) => g.includes(n)), need.filter((n) => !g.includes(n))]; });
+
+// ---- DF: one way to find a definition (material design M0, cold read v2 §3) ----
+// Every check reads the name it resolved once (registered(baseOf(comp))), so a keyed or an alias spelling meets the bare name's checks. Main has no keyed material
+// and no alias anywhere, so the rows register material as M1 will (keyed: optional, an alias) for their length only.
+const MAT_ALIAS = "example.org/material";
+const failing = (out: any) => Object.fromEntries(Object.entries(out).filter(([, x]: any) => !x.pass));   // a row's detail: what didn't hold
+function spelled<T>(fn: () => T, more: Record<string, string[]> = {}): T {   // material keyed + aliased, and any `more` aliases, then put back
+  const undo: (() => void)[] = []; const put = (d: any, k: string, v: any) => { const had = Object.hasOwn(d, k), was = d[k]; d[k] = v; undo.push(() => { if (had) d[k] = was; else delete d[k]; }); };
+  const m = CAT.COMPONENTS.material; put(m, "keyed", "optional"); put(m, "aliases", [MAT_ALIAS]);
+  for (const [n, al] of Object.entries(more)) put(CAT.COMPONENTS[n], "aliases", al);
+  try { return fn(); } finally { for (const u of undo.reverse()) u(); } }
+const SPELLINGS = ["material", "material:x", MAT_ALIAS, `${MAT_ALIAS}:x`];
+const BAD_IMG = "https://192.168.1.1/a.png", GOOD_IMG = "https://example.org/a.png";
+await C("DF1", "M0 R1: a keyed or an alias material with an image nobody may fetch is refused as the bare one is (shape, .texture); a fetchable one is taken on every spelling", () => spelled(() => {
+  const W = world(); mk(W); const out: any = {};
+  for (const c of SPELLINGS) { const bad = W.call("set", { id: "box", component: c, value: { node: "a", texture: BAD_IMG } });
+    const good = W.call("set", { id: "box", component: c, value: { node: "a", texture: GOOD_IMG } });
+    out[c] = { bad: why(bad), good: why(good), pass: !bad.ok && bad.refused.code === "shape" && /\.texture: .*not a public host/.test(bad.refused.reason) && good.ok }; }
+  return [Object.values(out).every((x: any) => x.pass), failing(out)]; }));
+await C("DF2", "M0 R1: the media check reads material's image fields from one list (componentspec media): a field declared there is checked on every spelling; picture and sound declare theirs", () => spelled(() => {
+  const m = CAT.COMPONENTS.material; const was = { f: m.fields, media: m.media };
+  m.fields = { ...m.fields, colorTexture: "string" }; m.media = { ...(m.media ?? {}), colorTexture: "image" };
+  try { const W = world(); mk(W); const out: any = {};
+    for (const c of SPELLINGS) { const r = W.call("set", { id: "box", component: c, value: { node: "a", texture: GOOD_IMG, colorTexture: BAD_IMG } });
+      out[c] = { r: why(r), pass: !r.ok && r.refused.code === "shape" && /\.colorTexture: /.test(r.refused.reason) }; }
+    return [Object.values(out).every((x: any) => x.pass) && was.media?.texture === "image" && CAT.COMPONENTS.picture.media?.src === "image" && CAT.COMPONENTS.sound.media?.src === "audio", { failing: failing(out), media: [was.media, CAT.COMPONENTS.picture.media, CAT.COMPONENTS.sound.media] }]; }
+  finally { m.fields = was.f; if (was.media === undefined) delete m.media; else m.media = was.media; } }));
+await C("DF3", "M0 R2: an alias spelling, bare and keyed, is held to the enums (at write, in schemaRefusal), a toggle's field type and a key's kind, as its registered name is", () => spelled(() => {
+  const W = world(); mk(W); const out: any = {};
+  for (const c of SPELLINGS) { const r = W.call("set", { id: "box", component: c, value: { node: "a", texture: GOOD_IMG, lit: "bogus" } });
+    const sr = D.schemaRefusal(c, { node: "a", texture: GOOD_IMG, lit: "bogus" });
+    out[c] = { write: why(r), schemaRefusal: sr, pass: !r.ok && r.refused.code === "shape" && /lit must be one of/.test(r.refused.reason) && /lit must be one of/.test(sr ?? "") }; }
+  // a toggle of a string field is refused for what it is (not, later, for the value it would write)
+  for (const c of ["material", MAT_ALIAS]) { const W2 = world(); mk(W2); if (!W2.call("set", { id: "box", component: c, value: { node: "a", texture: GOOD_IMG } }).ok) throw new Error(`set ${c}`);
+    const r = W2.call("set", { id: "box", component: "reactions", value: { flip: { kind: "toggle", component: c, field: "node" } } });
+    out[`toggle ${c}`] = { r: why(r), pass: !r.ok && /which is a string; a toggle flips true\/false/.test(r.refused.reason) }; }
+  // a key's kind follows the alias: a partition piece is a partition by either spelling
+  const kk = CAT.COMPONENTS["terrain-feature"]; const had = kk.aliases; kk.aliases = ["example.org/terrain-feature"];
+  try { out.keyKind = { bare: D.keyKind("terrain-feature:a"), alias: D.keyKind("example.org/terrain-feature:a") };
+    out.keyKind.pass = out.keyKind.bare === "partition" && out.keyKind.alias === "partition"; }
+  finally { if (had === undefined) delete kk.aliases; else kk.aliases = had; }
+  return [Object.values(out).every((x: any) => x.pass), failing(out)]; }));
+await C("DF4", "M0 R3: the raw forms can't come back: no COMPONENTS[<comp, or a name cut by hand>] in the authority; valueCheck, mediaCheck and the door's resolve never compare `comp`; and in every authority file a name that has other spellings appears as a literal only beside a name resolved once (name ===, kn ===, registered(…) ===), as what a write names, or in words", () => spelled(() => {
+  const dir = path.join(T, "shared/protocol/authority"), files = fs.readdirSync(dir).filter((x) => x.endsWith(".js")).sort();
+  const raw: string[] = [], byComp: string[] = [], hand: string[] = [], readers: string[] = [];
+  for (const f of files) read(`shared/protocol/authority/${f}`).split("\n").forEach((l, i) => {
+    if (/COMPONENTS\[[^\]"'`]*\b(comp|component|split|slice|indexOf|baseOf|lastIndexOf)\b/.test(l)) raw.push(`${f}:${i + 1}`); });
+  // the three bodies that read a name per op: `name` (and `keyed`, `key`) are the only spelling they compare
+  const body = (f: string, fn: string) => { const src = read(`shared/protocol/authority/${f}`), at = src.indexOf(`\nfunction ${fn}(`);
+    return at < 0 ? null : src.slice(at, src.indexOf("\n}", at)); };
+  const bodies: Record<string, string | null> = { valueCheck: body("checks.js", "valueCheck"), mediaCheck: body("checks.js", "mediaCheck"), resolve: body("writes.js", "resolve") };
+  for (const [fn, b] of Object.entries(bodies)) (b ?? "").split("\n").forEach((l, i) => {
+    if (/\bcomp\s*[!=]==?\s*["'`]|["'`]\s*[!=]==?\s*comp\b|\bcomp\.(startsWith|split)\(|baseOf\(comp\)\s*[!=]==?/.test(l)) byComp.push(`${fn}+${i}: ${l.trim().slice(0, 70)}`); });
+  // the names a check could miss: keyed optionally or aliased (with material as M1 will register it). The rule names the one
+  // allowed way, not the wrong ones: every literal of such a name, in any quote, is flagged unless it sits beside a resolved
+  // name, is an argument naming what a write writes (materialize, setOp, reactionCap), or is inside words (a refusal, a help)
+  const spelt = Object.entries(CAT.COMPONENTS).filter(([, d]: any) => d.keyed === "optional" || d.aliases?.length).map(([n]) => n);
+  const esc = (s: string) => s.replace(/[-/\\^$*+?.()|[\]{}]/g, "\\$&"), alt = spelt.map(esc).join("|");
+  const LIT = new RegExp(`(["'\`])(${alt})(:[^"'\`\\s$]*)?\\1`, "g"), PROP = new RegExp(`\\bc\\??\\.(${alt})\\b|\\bc\\??\\.?\\[["'\`](${alt})|\\{[^}]*\\b(${alt})\\b[^}]*\\}\\s*=\\s*[\\w.?]*\\bc\\b`);
+  const RESOLVED = /(?:\bname|\bkn|registered\((?:[^()]|\([^()]*\))*\))\s*[!=]==\s*$/, WRITES = /\b(?:materialize|setOp|reactionCap)\((?:[^()]*,\s*)?$/;
+  // where a quote opens that a literal starting at `at` sits inside (a code-level literal is at depth 0)
+  const inWords = (l: string, at: number) => { let q: string | null = null;
+    for (let i = 0; i < at; i++) { const ch = l[i]; if (ch === "\\") { i++; continue; } if (q) { if (ch === q) q = null; } else if (ch === '"' || ch === "'" || ch === "`") q = ch; else if (ch === "/" && l[i + 1] === "/") return true; }   // a trailing comment is words too
+    return q !== null; };
+  // readers by the literal name (PR text: M1's issue D, which also decides two spellings on one thing): named, so a new one fails
+  const KNOWN_READERS: Record<string, number> = { "use.js": 2, "reads.js": 1 };   // impulse's two lines; inspect's one
+  for (const f of files) read(`shared/protocol/authority/${f}`).split("\n").forEach((l, i) => { if (/^\s*(\/\/|\*)/.test(l)) return;
+    for (const m of l.matchAll(LIT)) { const pre = l.slice(0, m.index); if (inWords(l, m.index!) || RESOLVED.test(pre) || WRITES.test(pre)) continue; hand.push(`${f}:${i + 1}: ${l.slice(Math.max(0, m.index! - 30), m.index! + m[0].length + 5).trim()}`); }
+    if (PROP.test(l)) readers.push(`${f}:${i + 1}`); });
+  const perFile: Record<string, number> = {}; for (const r of readers) perFile[r.split(":")[0]] = (perFile[r.split(":")[0]] ?? 0) + 1;
+  const readersOk = JSON.stringify(Object.entries(perFile).sort()) === JSON.stringify(Object.entries(KNOWN_READERS).sort());
+  const found = Object.values(bodies).every((b) => b && b.length > 200);
+  return [found && !raw.length && !byComp.length && !hand.length && readersOk && spelt.includes("material") && spelt.includes("motion") && spelt.includes("look-at"), { found, raw, byComp, hand, readers, spelt }]; }));
+await C("DF5", "M0 R3, by behaviour: every enum of every keyed-optional name is refused on its bare, keyed and alias spellings alike (each such name given an alias for the row)", () => {
+  // a value each name takes, so the enum is the only thing wrong; a new keyed or aliased name adds its own here
+  const BASE: Record<string, any> = { material: { node: "a", texture: GOOD_IMG }, motion: { type: "spin" }, "look-at": { target: "@viewer" } };
+  const opt = Object.entries(CAT.COMPONENTS).filter(([, d]: any) => d.keyed === "optional").map(([n]) => n);
+  return spelled(() => { const out: any = {}, missing: string[] = [];
+    for (const n of [...new Set([...opt, "material"])]) { if (!BASE[n]) { missing.push(n); continue; }
+      for (const [f, allowed] of Object.entries(CAT.COMPONENTS[n].enums ?? {})) for (const c of [n, `${n}:x`, `example.org/${n}`, `example.org/${n}:x`]) {
+        const W = world(); mk(W); const base = W.call("set", { id: "box", component: c, value: BASE[n] });
+        const bad = W.call("set", { id: "box", component: c, value: { ...BASE[n], [f]: "bogus" } });
+        out[`${c}.${f}`] = { base: why(base), bad: why(bad), pass: base.ok && !bad.ok && new RegExp(`${f} must be one of`).test(bad.refused.reason) }; } }
+    return [!missing.length && Object.values(out).every((x: any) => x.pass), { missing, failing: failing(out), cases: Object.keys(out).length }]; },
+    Object.fromEntries(opt.map((n) => [n, [`example.org/${n}`]]))); });
+await C("DF6", "M0 R4: vec2 is a checked type (two finite numbers), and look-at's yaw and pitch are vec2: [\"a\",\"b\"], [] and [1,2,3] are refused at write and by schemaRefusal", () => {
+  const LA = CAT.COMPONENTS["look-at"]; const out: any = { types: [LA.fields.yaw, LA.fields.pitch] };
+  CAT.COMPONENTS["test-pair"] = { on: "thing", fields: { p: "vec2" }, help: "test: a pair" };
+  try { const W0 = world(); mk(W0);
+    const W = { call: (v: string, a: any) => { try { return W0.call(v, a); } catch (e) { return { ok: false, refused: { code: "threw", reason: String(e?.message ?? e).slice(0, 80) } }; } } };
+    for (const x of [["a", "b"], [], [1, 2, 3]]) { const r = W.call("set", { id: "box", component: "test-pair", value: { p: x } });
+      out[`test-pair ${JSON.stringify(x)}`] = { r: why(r), pass: !r.ok && r.refused.code === "shape" && /\.p must be vec2/.test(r.refused.reason) };
+      for (const f of ["yaw", "pitch"]) { const sr = D.schemaRefusal("look-at", { target: "@viewer", [f]: x }), w = W.call("set", { id: "box", component: "look-at", value: { target: "@viewer", [f]: x } });
+        out[`look-at.${f} ${JSON.stringify(x)}`] = { schemaRefusal: sr, write: why(w), pass: !!sr && !w.ok }; } }
+    const ok2 = W.call("set", { id: "box", component: "test-pair", value: { p: [0.5, -1] } }), la = W.call("set", { id: "box", component: "look-at", value: { target: "@viewer", yaw: [-0.5, 0.5], pitch: [-0.2, 0.2] } });
+    out.taken = { pair: why(ok2), lookAt: why(la), pass: ok2.ok && la.ok };
+    // [1, Infinity] never reaches a type: the gate's I-JSON check refuses a non-finite number first (cold read v2 §3)
+    const inf = W.call("set", { id: "box", component: "test-pair", value: { p: [1, Infinity] } }); out.infinity = { r: why(inf), pass: !inf.ok && /finite/.test(inf.refused.reason) };
+    out.typesPass = { pass: LA.fields.yaw === "vec2" && LA.fields.pitch === "vec2" && /vec2: 'json'/.test(read("shared/components.js")) };
+    const rows = Object.fromEntries(Object.entries(out).filter(([, x]: any) => x && typeof x === "object" && "pass" in x));
+    return [Object.values(rows).every((x: any) => x.pass), { types: out.types, failing: failing(rows) }]; }
+  finally { delete CAT.COMPONENTS["test-pair"]; } });
+// motion and look-at given an alias (their own checks, beyond the enums DF5 reads): the cold read's probe of M0, made a row
+const MOTION_LOOK = { motion: ["example.org/motion"], "look-at": ["example.org/look-at"] };
+await C("DF7", "M0: an alias motion or look-at meets the bare name's own checks: rpm, a whole motion's node and pivot, look-at's yaw and target, and one driver per node in both directions", () => spelled(() => {
+  const out: any = {}; const AM = "example.org/motion", AL = "example.org/look-at";
+  const one = (k: string, comp: string, value: any, code: string | null, re?: RegExp, before?: [string, any]) => { const W = world(); mk(W);
+    if (before && !W.call("set", { id: "box", component: before[0], value: before[1] }).ok) throw new Error(`set ${before[0]}`);
+    const r = W.call("set", { id: "box", component: comp, value });
+    out[k] = { r: why(r), pass: code === null ? r.ok : !r.ok && r.refused.code === code && re!.test(r.refused.reason) }; };
+  for (const c of [AM, `${AM}:x`]) { one(`${c} rpm`, c, { type: "spin", rpm: 6 }, "schema", /rpm: a spin's rate is degPerSec/); one(`${c} taken`, c, { type: "spin", degPerSec: 10 }, null); }
+  one(`${AM} node`, AM, { type: "spin", node: "arm" }, "shape", /whole thing's motion moves the whole thing/);
+  one(`${AM} pivot`, AM, { type: "spin", pivot: [0, 0, 0] }, "derived", /turns about its pivot component/);
+  for (const c of [AL, `${AL}:x`]) { one(`${c} yaw`, c, { target: "@viewer", yaw: [1, -1] }, "bounds", /\[min, max\] radians/);
+    one(`${c} target`, c, { target: "@bogus" }, "shape", /isn't one of @viewer, @nearest/); one(`${c} taken`, c, { target: "@viewer" }, null); }
+  const spin = { type: "spin", degPerSec: 10 }, look = { target: "@viewer" };
+  one(`${AM} then look-at`, "look-at", look, "conflict", /already turns by spin/, [AM, spin]);
+  one(`motion then ${AL}`, AL, look, "conflict", /already turns by spin/, ["motion", spin]);
+  one(`${AL} then motion`, "motion", spin, "conflict", /already turns by/, [AL, look]);
+  one(`${AM}:x then look-at:x`, "look-at:x", look, "conflict", /box's x already turns by spin/, [`${AM}:x`, { ...spin, node: "x" }]);
+  return [Object.values(out).every((x: any) => x.pass), failing(out)]; }, MOTION_LOOK));
+// the door's rewrites (writes.js resolve) read the name once: an alias is stored as its registered name's spelling is
+// (whether the door should store it UNDER its registered name is M1's question; the spelling written is kept)
+await C("DF8", "M0: the door stores an alias motion or look-at as the bare spelling's: t0 stamped, a letter axis as its vector, a keyed one's defaults and its empty node from its key; and a keyed material (as M1 registers it) gets material's defaults", () => spelled(() => {
+  const out: any = {}; const W = world(); mk(W);
+  const put = (comp: string, value: any) => { const r = W.call("set", { id: "box", component: comp, value }); const v = W.state().entities.box?.c[comp];
+    W.call("delete", { id: "box", component: comp }); return { r: why(r), v }; };
+  const same = (a: any, b: any) => { const { t0: ta, ...x } = a.v ?? {}, { t0: tb, ...y } = b.v ?? {}; return a.r === "ok" && b.r === "ok" && typeof ta === "number" && typeof tb === "number" && JSON.stringify(x) === JSON.stringify(y); };
+  const spin = { type: "spin", axis: "y", degPerSec: 10 };
+  for (const [bare, alias, value] of [["motion", "example.org/motion", spin], ["motion:arm", "example.org/motion:arm", spin], ["motion:x", "example.org/motion:x", { ...spin, node: "" }]] as const) {
+    const b = put(bare, value), a = put(alias, value); out[alias] = { bare: b, alias: a, pass: same(b, a) && Array.isArray(a.v?.axis) }; }
+  out["example.org/motion:x"].pass &&= out["example.org/motion:x"].alias.v?.node === "x";
+  const lb = put("look-at:x", { target: "@viewer", forward: "z" }), la = put("example.org/look-at:x", { target: "@viewer", forward: "z" });
+  out["example.org/look-at:x"] = { bare: lb, alias: la, pass: lb.r === "ok" && JSON.stringify(lb.v) === JSON.stringify(la.v) && la.v?.mode === "yaw" };
+  // a keyed-optional name's every spelling gets its defaults (H2): material as M1 registers it, lit written on all four
+  const mat = Object.fromEntries(SPELLINGS.map((c) => [c, put(c, { node: "a", texture: GOOD_IMG })]));
+  out.material = { ...mat, pass: SPELLINGS.every((c) => mat[c].r === "ok" && JSON.stringify(mat[c].v) === JSON.stringify(mat.material.v)) && mat.material.v?.lit === "scene" };
+  return [Object.values(out).every((x: any) => x.pass), failing(out)]; }, MOTION_LOOK));
+// the follow-ups read the name once too: a motion by any spelling makes its thing a kinematic collider (followups.js stampShapes)
+await C("DF10", "M0: under a running engine, a motion by its alias spelling, whole or a part's, makes a static collider kinematic, as motion does", () => spelled(() => {
+  const out: any = {};
+  for (const c of ["motion", "example.org/motion", "motion:arm", "example.org/motion:arm"]) { const W = world(); mk(W);
+    const e = W.call("set", { id: "@world", component: "physics-engine", value: { engine: "eidosim@1.0.0" } }); const before = W.state().entities.box?.c.physics?.kind;
+    const r = W.call("set", { id: "box", component: c, value: { type: "spin", degPerSec: 10, ...(c.includes(":") ? { node: "arm" } : {}) } });
+    out[c] = { engine: why(e), before, r: why(r), after: W.state().entities.box?.c.physics?.kind, pass: e.ok && before === "static" && r.ok && W.state().entities.box?.c.physics?.kind === "kinematic" }; }
+  return [Object.values(out).every((x: any) => x.pass), failing(out)]; }, MOTION_LOOK));
+// the follow-up that says who can fetch a link reads the same list as the check (componentspec media), on every spelling
+await C("DF11", "M0: the reply's reach note for a link reads the definition's media list, on every spelling: a material's texture and a field listed beside it each get one", () => spelled(() => {
+  const m = CAT.COMPONENTS.material; const was = { f: m.fields, media: m.media };
+  m.fields = { ...m.fields, colorTexture: "string" }; m.media = { ...(m.media ?? {}), colorTexture: "image" };
+  try { const out: any = {};
+    for (const c of SPELLINGS) { const W = world(); mk(W); const r = W.call("set", { id: "box", component: c, value: { node: "a", texture: GOOD_IMG, colorTexture: "https://example.org/c.png" } });
+      const reach = (r.notes ?? []).filter((n: any) => n.reach && n.component === c).map((n: any) => n.field).sort();
+      out[c] = { r: why(r), reach, pass: r.ok && JSON.stringify(reach) === '["colorTexture","texture"]' }; }
+    return [Object.values(out).every((x: any) => x.pass), failing(out)]; }
+  finally { m.fields = was.f; if (was.media === undefined) delete m.media; else m.media = was.media; } }));
+// a fork's copy carries what its source holds (server/worldlog.ts forkWorld compares the copy byte for byte): the follow-up
+// that stamps a sound's t0 restamped it on every copy, so a world with a playing sound couldn't be forked
+await C("DF12", "a fork's copy keeps a playing sound's t0 as its source holds it (forkCopy); an ordinary create still stamps one", () => {
+  const src = { src: "https://example.org/a.ogg", playing: true, loop: true, volume: 0.8, pitch: 1, near: 1.5, radius: 12, spatial: true, t0: 1234 };
+  const dst = world(); const r = D.forkCopy(SD.worldObject(dst), "olive", { requests: [{ verb: "create", args: { id: "snd", model: "crate", components: { sound: src } } }], throughLock: true });
+  const kept = dst.state().entities.snd?.c.sound;
+  const W = world(); const c = W.call("create", { id: "box", model: "crate", components: { sound: { src: src.src } } }); const fresh = W.state().entities.box?.c.sound?.t0;
+  return [r.ok && kept?.t0 === 1234 && JSON.stringify(kept) === JSON.stringify(src) && c.ok && typeof fresh === "number" && fresh !== 1234, { fork: why(r), kept, create: why(c), fresh }]; });
+// a name written keyed that isn't keyed is refused for that first, at the door as in schemaRefusal: an agent told to fix the
+// link, then refused for the key, made two trips (cold read of M0, item 4)
+await C("DF9", "M0: a mis-keyed picture, sound or material with a link nobody may fetch, or a mis-keyed transform the door would rewrite, is refused first for its key, in the same words as schemaRefusal", () => {
+  const W = world(); mk(W); const out: any = {};
+  for (const [c, value] of [["picture:x", { src: BAD_IMG }], ["sound:x", { src: "https://192.168.1.1/a.ogg" }], ["material:x", { node: "a", texture: BAD_IMG }], ["transform:x", { pos: "a" }]] as const) {
+    const r = W.call("set", { id: "box", component: c, value }), sr = D.schemaRefusal(c, value);
+    out[c] = { write: why(r), schemaRefusal: sr, pass: !r.ok && /isn't keyed/.test(r.refused.reason) && why(r).replace("box.", "") === sr }; }
+  return [Object.values(out).every((x: any) => x.pass), failing(out)]; });
 
 // ---- D: every parameter written down (H2) ----
 const stored = (W: any, id: string, comp: string) => W.state().entities[id]?.c[comp];

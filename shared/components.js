@@ -60,7 +60,7 @@ export { sha256hex, sha256hexBytes };
 // yaw, a Model's lib, Sockets' slots, a card's whole-value json), and READS — the value a reader uses when
 // the key is absent and the registry writes nothing (a pendulum's pivot, a path's points): the descriptor's `absent` prose
 // says the same in words (test/shared/descriptor-defaults-test.ts), and `partDefault` where a part's reading differs.
-const UNIT_OF = { vec3: 'vec3', bool: 'bool', number: 'num', int: 'num', string: 'text', array: 'json', object: 'json', ref: 'ref', refs: 'list', target: 'ref', axis: 'choice', any: 'json', people: 'list', person: 'ref' };
+const UNIT_OF = { vec2: 'json', vec3: 'vec3', bool: 'bool', number: 'num', int: 'num', string: 'text', array: 'json', object: 'json', ref: 'ref', refs: 'list', target: 'ref', axis: 'choice', any: 'json', people: 'list', person: 'ref' };
 const WIDGET_OF = { color: 'color', check: 'bool', enum: 'choice', ref: 'ref', text: 'text', num: 'num' };
 const AXIS_LETTERS = Object.keys(AXES);
 /** A record's params from its descriptor: every shown field with the registry's type, default (through the editor's

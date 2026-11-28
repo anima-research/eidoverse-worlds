@@ -70,7 +70,7 @@ import { DRIVE_VERBS } from "./authority/drive.js";
 export { drives, hullHit } from "./authority/drive.js";
 import { CAPACITY, CAPACITY_CEILING, capacityCheck } from "./authority/capacity.js";
 export { CAPACITY, CAPACITY_CEILING } from "./authority/capacity.js";
-import { isLookAt, isNum, nearMiss, restCheck, unknownKeys, valueCheck } from "./authority/checks.js";
+import { isNum, nearMiss, restCheck, unknownKeys, valueCheck } from "./authority/checks.js";
 export { schemaRefusal } from "./authority/checks.js";
 import { Admitted, REPAIR_COMP, SAY_MAX, admit, lacks, lockCheck, needWords, rateCheck, spokenOf } from "./authority/gate.js";
 export { keyKind, seniorOwnerOf } from "./authority/gate.js";

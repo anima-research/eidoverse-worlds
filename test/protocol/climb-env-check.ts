@@ -23,7 +23,7 @@ const MUTANTS: [string, string, string, string, string[]][] = [
   ["the engine keeps a collision-off thing", "protocol/simlayer.js", "|| sphereShape(e.c.physics)) || solidOff(e.c, \"things\")) return null;", "|| sphereShape(e.c.physics))) return null;", ["K1"]],
   ["physics none is still not solid to the engine", "protocol/simlayer.js", "|| sphereShape(e.c.physics)) || solidOff(e.c, \"things\")) return null;", "|| sphereShape(e.c.physics)) || solidOff(e.c, \"things\") || e.c.physics?.kind === \"none\") return null;", ["K3"]],
   ["dynamic + collision off taken", "protocol/authority/checks.js", "if (c.collider?.enabled === false && c.physics?.kind === \"dynamic\") return", "if (false) return", ["K2"]],
-  ["climb points unchecked", "protocol/authority/checks.js", "if (comp === \"climb\" && obj && v.points !== undefined && !(", "if (false && !(", ["K4"]],
+  ["climb points unchecked", "protocol/authority/checks.js", "if (name === \"climb\" && obj && v.points !== undefined && !(", "if (false && !(", ["K4"]],
   ["progress ignores the host's rotation", "climb.js", "const s = v3(pose?.scale) ? pose.scale : [1, 1, 1], r = qRotate(pose?.q ?? [0, 0, 0, 1],", "const s = v3(pose?.scale) ? pose.scale : [1, 1, 1], r = qRotate([0, 0, 0, 1],", ["K5"]],
   ["a vertical route has no facing", "climb.js", "?? [0, 0, 1];", "?? [0, 0, 0];", ["K6"]],
   ["ends not honoured", "climb.js", "if (route.ends !== \"both\" && route.ends !== end) continue;", "", ["K7"]],

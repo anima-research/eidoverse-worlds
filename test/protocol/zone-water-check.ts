@@ -23,7 +23,7 @@ const MUTANTS: [string, string, string, string, string[]][] = [
   ["no zone, no refusal", "protocol/authority/checks.js", "if (c.zone === undefined) return { code: \"needs\"", "if (false) return { code: \"needs\"", ["Z2"]],
   ["global water on a thing", "protocol/authority/checks.js", "const g = globalWater(id, c); if (g) return g;", "", ["Z2g"]],
   ["a zone's geometry", "protocol/authority/checks.js", "if (need && v.global !== true) for (const k of need)", "if (false) for (const k of need)", ["Z2"]],
-  ["@world's level is required", "protocol/authority/checks.js", "if (comp === \"water\" && obj && id === \"@world\" && v.level === undefined) refuse(", "if (false) refuse(", ["Z6"]],
+  ["@world's level is required", "protocol/authority/checks.js", "if (name === \"water\" && obj && id === \"@world\" && v.level === undefined) refuse(", "if (false) refuse(", ["Z6"]],
   ["priority orders the bodies", "zone.js", "const cmp = (a, b) => a.priority - b.priority ||", "const cmp = (a, b) =>", ["Z3"]],
   ["an exclusion's priority", "water.js", "&& !(w.priority > b.priority);", ";", ["Z4"]],
   ["an exclusion's bodies", "water.js", "(!Array.isArray(b.bodies) || b.bodies.includes(w.id))", "true", ["Z4"]],

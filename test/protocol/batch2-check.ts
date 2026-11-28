@@ -35,7 +35,7 @@ const BASE = "7f1f1934";
 
 // [name, file (from the tree root), find, replace, cases that must turn red]
 const MUTANTS: [string, string, string, string, string[]][] = [
-  ["the authority checks a picture's or sound's src", "shared/protocol/authority/checks.js", 'if (t.tier === "bad") refuse("shape", `${at}.src: ${t.why}`, t.fix); }', "}", ["P2", "S1"]],
+  ["the authority checks a picture's or sound's src", "shared/protocol/authority/checks.js", 'if (t.tier === "bad") refuse("shape", `${at}.${f}: ${t.why}`, t.fix); }', "}", ["P2", "S1"]],
   ["a link must be https", "shared/mediasrc.js", "if (u.protocol !== 'https:') return", "if (false) return", ["P2", "M1"]],
   ["a link may not name an address or a local host", "shared/mediasrc.js", "if (/^\\[|^\\d+(\\.\\d+){3}$|^\\d+$|^0x/i.test(host) || !host.includes('.') || LOCAL.test(host) || /(^|[^0-9])\\d{1,3}([.-]\\d{1,3}){3}([^0-9]|$)/.test(host))", "if (false)", ["P2", "M1"]],
   ["an untrusted link is fetched only with the viewer's opt-in", "shared/mediasrc.js", "(t.tier === 'link' && allowUntrusted === true)", "(t.tier === 'link')", ["M2"]],
@@ -66,7 +66,7 @@ const MUTANTS: [string, string, string, string, string[]][] = [
   ["look-at's @-words are a closed list", "shared/protocol/authority/checks.js", "if (typeof T === \"string\" && T.startsWith(\"@\") && !LOOK_WORDS.includes(T)) refuse(", "if (false) refuse(", ["L2"]],
   ["look-at can't face itself or what rides it", "shared/protocol/authority/checks.js", "if (T === id || ancestors(s, T).includes(id)) refuse(\"loop\"", "if (false) refuse(\"loop\"", ["L2"]],
   ["one driver per node", "shared/protocol/authority/checks.js", "refuse(\"conflict\", `${node ? `${id}'s ${node}` : id} already turns by", "void (\"conflict\", `${node ? `${id}'s ${node}` : id} already turns by", ["L3"]],
-  ["a dynamic thing can't look-at", "shared/protocol/authority/checks.js", "if (isLookAt(comp) && e?.c.physics?.kind === \"dynamic\") refuse(\"conflict\"", "if (false) refuse(\"conflict\"", ["L3"]],
+  ["a dynamic thing can't look-at", "shared/protocol/authority/checks.js", "if (look && e?.c.physics?.kind === \"dynamic\") refuse(\"conflict\"", "if (false) refuse(\"conflict\"", ["L3"]],
   ["evalLookAt clamps to its limits", "shared/lookat.js", "const clamp = (x, lim) => (Array.isArray(lim) && lim.length === 2 ? Math.min(lim[1], Math.max(lim[0], x)) : x);", "const clamp = (x) => x;", ["L6"]],
   ["evalLookAt slews at speed", "shared/lookat.js", "const ang = qangle(from, want), step = Math.min(speed, 20 * Math.PI) * Math.max(0, dt);", "const ang = qangle(from, want), step = Infinity;", ["L6"]],
   ["evalLookAt: no heading straight above", "shared/lookat.js", "if (h < 1e-6) {", "if (false) {", ["L6"]],

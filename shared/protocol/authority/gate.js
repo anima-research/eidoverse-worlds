@@ -284,7 +284,7 @@ function rights(w, st, s, who, role, op, at, made, pause) {
 const isKeyed = (comp) => typeof comp === "string" && comp.includes(":");
 // §5: INSTANCE keys (script:, blueprints:; roles: is one, but under the grant rule) carry the creator rule; PARTITION keys (terrain-feature:, terrain-tile:, terrain-paint:)
 // are pieces of one shared surface, ordinary rank rules only. No schema: instance, the safe side.
-export const keyKind = (comp) => COMPONENTS[comp.slice(0, comp.indexOf(":"))]?.key ?? "instance";
+export const keyKind = (comp) => defOf(comp)?.key ?? "instance";   // an alias's key kind is its registered name's
 // Owners are protected from each other by SENIORITY (as Matrix room v12 protects creators): an owner can't change the role
 // of an owner who has been one longer. Seniority is the START of the current unbroken run as owner, so a write that
 // keeps someone owner never moves it.
