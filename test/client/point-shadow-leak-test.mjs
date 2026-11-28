@@ -23,8 +23,8 @@ import * as THREE from 'three';
 import * as TSL from 'three/tsl';
 import { leanPointShadow } from './lib/render/pointshadow.js';
 const Q = new URLSearchParams(location.search), ARM = Q.get('arm'), N = 8, ROUNDS = 4, W = 48;
-const settle = () => new Promise((r) => setTimeout(r, 0));
-async function collect() { for (let i = 0; i < 3; i++) { gc(); await settle(); } }   // a WeakRef holds through the job that made it
+const nextTask = () => new Promise((go) => { const c = new MessageChannel(); c.port1.onmessage = () => go(); c.port2.postMessage(0); });   // a task boundary, not a timed wait
+async function collect() { for (let i = 0; i < 3; i++) { gc(); await nextTask(); } }   // a WeakRef holds through the job that made it
 async function run() {
   const renderer = new THREE.WebGPURenderer({ canvas: document.createElement('canvas'), forceWebGL: true, antialias: false });
   renderer.setSize(W, W); renderer.shadowMap.enabled = true; await renderer.init();
