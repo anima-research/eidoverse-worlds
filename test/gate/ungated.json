@@ -70,6 +70,7 @@
  "test/client/xr-res-probe.mjs": "red on windows-latest in #333's CI; green on Linux and macOS. Gate it again once a Windows lane is green.",
  "test/client/xr-eye-binding-probe.mjs": "red on windows-latest in #333's CI; green on Linux and macOS. Gate it again once a Windows lane is green.",
  "test/client/xr-lifecycle-probe.mjs": "red on windows-latest in #333's CI; green on Linux and macOS. Gate it again once a Windows lane is green.",
+ "test/client/xr-headset-entry-probe.mjs": "IWER probe beside xr-lifecycle-probe (the same Windows gap; not run on windows-latest); ~3 min on SwiftShader. Gate them together.",
  "test/client/xr-quad-softswap-probe.mjs": "red on windows-latest in #333's CI; green on Linux and macOS. Gate it again once a Windows lane is green.",
  "test/client/sky-bakegraph-probe.mjs": "red on windows-latest in #333's CI; green on Linux and macOS. Gate it again once a Windows lane is green.",
  "test/client/xr-desktop-banner-probe.mjs": "red on windows-latest in #333's CI; green on Linux and macOS. Gate it again once a Windows lane is green.",
