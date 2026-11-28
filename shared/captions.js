@@ -1,8 +1,8 @@
 // captions — what the `caption` verb MEANS, and the bag it folds into. Shared
-// verbatim between the sequencer (validator + fold), the caption bot that
-// writes it (services/captionbot), the mcpl agent that reads it (text-tier
-// perception), and any client overlay, so no two of them can describe a
-// different screen.
+// verbatim between the authority (validator + fold: protocol/authority/verbs.js),
+// the caption bot that writes it (services/captionbot), the mcpl agent that reads
+// it (text-tier perception), and any client overlay, so no two of them can
+// describe a different screen.
 //
 //   caption {id, session, n, t0, t1, text, speaker?, title?}   # one line, once
 //   caption {id, session, end: true}                            # the screen goes quiet
@@ -75,7 +75,7 @@ export function normalizeCaption(c) {
 
 /** The `caption` verb's args, shape-checked: `ok:false` carries WHY (the
  *  refusal the authority sends), `ok:true` the normalized args that become
- *  history. Pure — the sequencer's validator and the bot's own pre-check
+ *  history. Pure — the authority's validator and the bot's own pre-check
  *  are the same function. */
 export function normalizeCaptionArgs(a) {
   if (!a || typeof a !== 'object' || Array.isArray(a)) return { ok: false, why: 'caption wants {id, session, n, t0, t1, text, speaker?, title?} or {id, session, end: true}' };
