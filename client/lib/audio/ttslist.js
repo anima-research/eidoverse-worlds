@@ -5,23 +5,16 @@ import { why } from '../debuglog.js';
 
 const ROW = `
 .vl { display: flex; flex-direction: column; gap: 2px; flex: 1; min-width: 0; }
-/* The voices SCROLL, the add-rows do not (live, 2026-08-09: "should the model list
-   get its own little scrolling window pane, just in case people add a lot?").
-   max-height rather than a fixed one, so one voice does not sit in an empty box
-   — it grows to about four rows and only then scrolls. */
+/* the voices scroll, the add-rows don't; max-height so one voice doesn't sit in an empty box */
 .vl-pane { display: flex; flex-direction: column; gap: 2px; max-height: 88px;
   overflow-y: auto; overscroll-behavior: contain; }
 .vl-row { display: flex; align-items: center; gap: 6px; padding: 2px 4px;
   border-radius: 3px; cursor: pointer; }
-/* --accent-dk is what the house uses for "this row is active/hovered"
-   (index.html: .card.on). #2a2a2a was a neutral grey borrowed from nowhere —
-   it read as a different application's hover. */
+/* the house's active/hover row colour (index.html .card.on) */
 .vl-row:hover { background: var(--accent-dk); }
 .vl-row .vl-x { opacity: 0; margin-left: auto; padding: 0 4px; border: 0;
   background: none; color: inherit; cursor: pointer; font-size: 13px; line-height: 1; }
-/* The × appears on hover OR on keyboard focus — hover-only affordances are
-   invisible to anyone navigating by keyboard, and this one is destructive, so
-   it must be reachable without a mouse. */
+/* the × shows on keyboard focus too: it's destructive, so it must be reachable without a mouse */
 .vl-row:hover .vl-x, .vl-row .vl-x:focus { opacity: .75; }
 .vl-row .vl-x:hover { opacity: 1; color: var(--err); }
 .vl-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -29,47 +22,16 @@ const ROW = `
 .vl-loading { opacity: .85; }
 .vl-add { opacity: .6; }
 .vl-add:hover { opacity: 1; }
-/* 🔴 VOICES ARE NOUNS, ADD-ROWS ARE VERBS — do not sit them at one indent
-   (live, 2026-08-09: "can you indent or un-indent the model selections vs the add
-   buttons to distinguish them more?"). The voice rows carry a ●/○ marker and the
-   add rows do not, so they were ALREADY ragged by a glyph width — this makes
-   that deliberate instead of accidental. Voices hang under the marker column;
-   the verbs sit flush left, below the list they act on, with a hairline to close
-   the group. */
+/* voice rows (nouns) carry a ●/○ marker, add-rows (verbs) don't and sit below a hairline (.vl-verbs-start) */
 .vl-radio { width: 12px; height: 12px; border-radius: 50%; flex: 0 0 12px;
   border: 1.5px solid currentColor; opacity: .45; box-sizing: border-box;
   transition: opacity .12s, box-shadow .12s; }
 .vl-radio.on { opacity: 1; box-shadow: inset 0 0 0 2.5px currentColor; }
 .vl-row:hover .vl-radio { opacity: .85; }
-/* 🔴 THE GAP UNDER THE HAIRLINE WAS DOUBLE-COUNTED (live, 2026-08-16: "the row
-   spacing between the graphic line above and the button below being a bit
-   odd"). .vl-verbs-start contributes padding-top:6px AND .vl-add contributed
-   margin-top:4px, so the first verb sat 10px below the rule while every other
-   row sat 2px apart — one gap built by two rules that did not know about each
-   other. The separator owns the space above the group; the row owns none. */
-/* 🔴 AND THE BUTTON'S OWN PADDING WAS LOPSIDED. .vl-row gives every row
-   2px 4px, but a voice row spends its left edge on the marker glyph
-   (12px + 6px gap) while an add-row starts at its own glyph — so identical
-   padding read as tight on the left and loose on the right, which is the
-   "weirdly spaced within that button" R saw. One declaration, symmetric, and
-   the noun/verb distinction is carried by the indent rule below rather than by
-   padding doing two jobs.
-   Written as ONE rule deliberately: a second .vl-add padding-left would be
-   silently overridden by this shorthand — dead CSS that reads as intentional
-   forever. */
+/* an add-row pads symmetrically, as one shorthand (a separate .vl-add padding-left would be lost to it); a voice row's marker stands in for its left pad */
 .vl-add { padding: 3px 6px; }
 .vl-row:not(.vl-add) { padding-left: 2px; }
-/* 🔴 THE SEPARATOR'S SPACE IS ABOVE IT, NOT INSIDE THE FIRST VERB (live,
-   2026-08-16: "can you scootch the + add a speech server button closer to the
-   + add a text-to-speech model button? That spacing looks odd").
-   padding-top on this row put 6px INSIDE the first button, between its border
-   and its own text — so the model row rendered 6px taller than the endpoint
-   row below it and the pair read as unevenly spaced, even though the gap
-   between them was the container's ordinary 2px. The two verbs are siblings
-   and must be the same height; the space belongs entirely to the margin above
-   the rule, which is the separator's own business.
-   This is the same double-counting as the note above, one level in: a gap
-   built by two rules, where only one of them should own it. */
+/* the separator owns the space above the verbs (its margin); no row pads it, so both verbs are the same height */
 .vl-verbs-start { border-top: 1px solid var(--edge); margin-top: 8px; }
 .vl-dim { color: var(--dim); font-style: italic; }
 `;
