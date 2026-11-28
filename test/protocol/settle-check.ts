@@ -110,7 +110,6 @@ for (const verb of ["throw", "drop"]) { const W = `ride-${verb}`; call(W, "rowan
   const grow = call(W, "rowan", "set", { id: "plinth", component: "mesh", value: { shape: "box", size: [1.5, 0.5, 1.5] } }); clock.t += 8000; call(W, "vic", "look", {});
   const cup = st(W).entities.cup.c;
   ok(grow.ok && (grow.notes ?? []).some((n) => n.fell?.includes("crate")) && !(grow.notes ?? []).some((n) => n.fell?.includes("cup")) && st(W).entities[cup.parent?.to]?.c.socket?.name === "perch" && st(W).entities[cup.parent.to].c.parent?.to === "plinth", "SE15 the crate re-drops on a resize, the cup on the perch socket stays on it (r2 S2.2; the perch is the plinth's socket child since the cut)", { notes: grow.notes, cup: cup.parent });
-  call(W, "rowan", "delete", { id: "cup" });   // (the engine stands a socketed child at its host's origin: pre-existing, simlayer worldPose reads no sockets; out of the crate's way)
   const del = call(W, "rowan", "delete", { id: "plinth", component: "mesh" }); clock.t += 8000; call(W, "vic", "look", {});
   const c5 = st(W).entities.crate.c;
   ok(del.ok && (del.notes ?? []).some((n) => n.fell?.includes("crate")) && !(del.notes ?? []).some((n) => n.stamped) && (del.notes ?? []).some((n) => Array.isArray(n.unstamped) && n.unstamped.includes("plinth")) && !c5.parent && c5.transform.pos[1] < 0.05, "SE16 deleting the plinth's mesh re-drops the crate (it lands on the floor, unparented); the reply says unstamped, not stamped (r2 S2.3)", { notes: del.notes, pos: c5.transform.pos, parent: c5.parent ?? null });
