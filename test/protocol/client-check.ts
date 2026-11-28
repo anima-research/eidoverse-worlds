@@ -79,6 +79,9 @@ const waitDisk = async (pred: () => boolean, ms = 8000) => (await tryUntil("the 
 const key = (code: string, mods: any = {}) => { const m = Object.entries(mods).map(([k, v]) => `${k}: ${v}`).join(", ");
   return evalJson(`dispatchEvent(new KeyboardEvent('keydown', { code: '${code}', key: '${code}', bubbles: true, ${m} })), dispatchEvent(new KeyboardEvent('keyup', { code: '${code}', key: '${code}', bubbles: true, ${m} })), true`); };
 const page = (js: string) => evalJson(`(async () => { ${js} })()`);
+// a barrier for "nothing was written": the page's own read-only request, on the same socket; the authority answers in
+// order and writes before it replies, so once this reply is back, a write the page sent before it is on disk
+const barrier = () => page(`return (await (await import('/lib/net.js')).sendRequest('help', {})).ok === true;`);
 // the centre dialog and the Hierarchy, as a person sees them
 const dlgTitle = `(document.querySelector('#confirm-center #cc-title')?.textContent ?? null)`;
 const dlgBtns = `[...document.querySelectorAll('#confirm-center .cc-btns button')].map((b) => b.textContent)`;
@@ -227,8 +230,8 @@ try {
   await key("Escape");
   check("X1 Esc puts it back where the log has it", await waitFor(`import('/lib/world.js').then((m) => Math.abs(m.entities.get('${crate}').position.x - ${here[0]}) < 1e-3)`));
   await evalJson(`(() => { globalThis.__gizmo().controls.dispatchEvent({ type: 'dragging-changed', value: false }); return true; })()`);
-  await sleep(1500);
-  check("X2 …and the release after it wrote nothing (0 acts)", myActs().length === n0, myActs().slice(n0).map((a) => a.e.verb));
+  const xb = await barrier();
+  check("X2 …and the release after it wrote nothing (0 acts, past a later reply)", xb && myActs().length === n0, { barrier: xb, acts: myActs().slice(n0).map((a) => a.e.verb) });
   check("X3 Esc left the selection alone (it cancelled the drag, not the edit)", await evalJson(`import('/lib/scenegraph.js').then((m) => m.sceneSelected() === '${crate}')`));
 
   // ---- L: a lock refusal and Move anyway ----
@@ -461,7 +464,7 @@ try {
     await evalJson(`(dispatchEvent(new MouseEvent('mouseup', { bubbles: true, clientX: ${g2?.[0] + 10}, clientY: ${g2?.[1] + 8} })), true)`);
     check("F6 a mesh drag of my locked pebble asks 'Move anyway?'", await waitFor(`${dlgTitle} === 'This is locked. Move anyway?'`), await evalJson(dlgTitle));
     await dlgClick("Cancel");
-    check("F7 ✕ Cancel puts it back, and nothing is written", await waitFor(`import('/lib/world.js').then((m) => { const p = m.entities.get('pebble').getWorldPosition(new (m.entities.get('pebble').position.constructor)()); return Math.hypot(p.x - ${pAfter[0]}, p.y - ${pAfter[1]}, p.z - ${pAfter[2]}) < 0.02; })`) && (await sleep(600), myActs().length === n0), myActs().slice(n0).map((a) => a.e.body.args)); } }
+    check("F7 ✕ Cancel puts it back, and nothing is written", await waitFor(`import('/lib/world.js').then((m) => { const p = m.entities.get('pebble').getWorldPosition(new (m.entities.get('pebble').position.constructor)()); return Math.hypot(p.x - ${pAfter[0]}, p.y - ${pAfter[1]}, p.z - ${pAfter[2]}) < 0.02; })`) && (await barrier()) && myActs().length === n0, myActs().slice(n0).map((a) => a.e.body.args)); } }
   await evalJson(`document.querySelector('#confirm-center .cc-no')?.click(), true`);   // a dialog a failed check left open would hold the keys
 
   // ---- I: the Inspector (R 10-04 … 10-17): the ENABLED box, then the name with its dim #handle; no id/lib/filter/parent rows; one Add Component pop-out ----
