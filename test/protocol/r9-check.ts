@@ -281,7 +281,7 @@ const cases: Case[] = [
       s.call(WHO, "move", { to: [0, 0, 0.6] }); const g = s.call(WHO, "grab", { id: "cup" });
       const act = s.entries().findLast((e: any) => e.kind === "request" && e.verb === "script");
       return { ins: show(ins), g: show(g), heard: comp(s, "cup", "t/g")?.heard, logged: !!g.act || !!g.recorded, trigger: act?.body?.trigger ?? null, by: act?.body?.event?.by ?? null }; },
-    good: (o) => o.ins === "ok" && o.g === "ok" && o.heard === true && (o.logged || (o.trigger === null && o.by === null)) },
+    good: (o) => o.ins === "ok" && o.g === "ok" && o.heard === true && !o.logged && o.trigger === null && o.by === null },   // a logged grab isn't this row's case: red, not a pass
 ];
 
 const SUITE = suite("r9-check", { cap: 900 });
