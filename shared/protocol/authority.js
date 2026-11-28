@@ -245,7 +245,6 @@ function logRefusal(w, actor, verb, args, code) {
     if (verb === "grab" && String(args?.id ?? "").startsWith("body:")) return;   // grab {id: "body:X"} is a drag (bodyverbs.js): presence too
     if (code === "rate") { const m = (w.unrecorded ??= new Map()); m.set(actor, (m.get(actor) ?? 0) + 1); return; } // an attempt all the same: counted, not written
     // a refused contact push is a walk that met something, not a request anyone made in words: counted, not written
-    // (`shove: true` is its old spelling)
     if (verb === "punt" && args?.contact === true) { const m = (w.unrecorded ??= new Map()); m.set(actor, (m.get(actor) ?? 0) + 1); return; }
     if (UNLOGGED.has(code)) return;
     const names = argNames(verb, args);
