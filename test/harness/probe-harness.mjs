@@ -205,10 +205,10 @@ export async function skyBoot(pg, world, name, { sky = null, baked = false, quer
 const CLIENT = fileURLToPath(new URL('../../client/', import.meta.url));
 const TYPES = { '.js': 'text/javascript', '.mjs': 'text/javascript', '.html': 'text/html', '.json': 'application/json', '.wasm': 'application/wasm' };
 export const RAW3_IMPORTMAP = '<script type="importmap">{"imports":{"three":"./node_modules/three/build/three.webgpu.js","three/webgpu":"./node_modules/three/build/three.webgpu.js","three/tsl":"./node_modules/three/build/three.tsl.js"}}</script>';
-/** `html` at http://probe.local/; `errors` collects page errors and console errors; `result(ms, q)` loads `/?q` and
+/** `html` at http://probe.local/ (`args`: extra Chromium flags); `errors` collects page errors and console errors; `result(ms, q)` loads `/?q` and
  *  awaits window.__probe, or `{ error }` after `ms`. */
-export async function raw3Page(html) {
-  const { browser, page } = await launchBrowser({ vrMicChoice: null, args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
+export async function raw3Page(html, { args = [] } = {}) {
+  const { browser, page } = await launchBrowser({ vrMicChoice: null, args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', ...args] });
   const pg = await page(); const errors = [];
   pg.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
   pg.on('pageerror', (e) => errors.push(String(e)));
