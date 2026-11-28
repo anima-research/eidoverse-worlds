@@ -3,9 +3,8 @@
 // look-at, and Credits (History's by-person views), through the real authority and the shared code the clients run.
 //   bun test/protocol/batch2-check.ts                 every case
 //   bun test/protocol/batch2-check.ts --only P2,S4    just those
-//   bun test/protocol/batch2-check.ts --tree <dir>    against another checkout's shared/ + tools/ (a mutant, the base)
-//   bun test/protocol/batch2-check.ts --control       the base (7f1f1934, staging before batch 2): every NEW case must be red
-//                                                there, every K case (kept: today's behaviour) green
+//   bun test/protocol/batch2-check.ts --tree <dir>    against another checkout's shared/ + tools/ (a mutant)
+//   (a whole-suite --control against 7f1f1934, staging before batch 2, ran until the 10-07 authority move; see the commit)
 //   bun test/protocol/batch2-check.ts --mutants       remove each gate in a copy of the tree: its cases go red; a no-op stays green
 // Cases:
 //   W  words: story, text, the length caps (graphemes), cleanText, the sign layout, the quoting
@@ -16,12 +15,12 @@
 //   L  look-at: the shape, the target, one driver per node, the turn, the editor's name for it
 //   C  Credits: History grouped by person (shared/credits.js, client/lib/edit/historyrows.js)
 //   A  what an agent reads: help, schema, look's says
-//   K  kept (green at base and now)
+//   K  kept: what held before batch 2, unchanged
 // @ts-nocheck
 import "../harness/fixture-ids.ts";   // fixtures seed the ids they read (R 10-17: writers never choose ids)
 import fs from "node:fs";
 import path from "node:path";
-import { ENGINE, scratch, copyTree, archiveTo, linkInto } from "../gate/common.ts";
+import { ENGINE, scratch, copyTree, linkInto } from "../gate/common.ts";
 import { readLogBytes, appendDurable, putBlobFile } from "../../server/durable.ts";
 import { custodyAt, modLogAt } from "../../server/custody.ts";
 import { labClock, pinned } from "../gate/clock.ts";
@@ -31,7 +30,6 @@ import { LAB_CATALOGUE, MODELS as LAB_MODELS } from "../harness/labmodels.js";
 
 const argv = process.argv.slice(2);
 const opt = (k: string) => { const i = argv.indexOf(`--${k}`); return i >= 0 ? argv[i + 1] : undefined; };
-const BASE = "7f1f1934";
 
 // [name, file (from the tree root), find, replace, cases that must turn red]
 const MUTANTS: [string, string, string, string, string[]][] = [
@@ -90,24 +88,12 @@ function mutantTree(tag: string) {
   return d;
 }
 if (argv.includes("--mutants")) await runMutants("batch2-check", MUTANTS, { tree: () => mutantTree("b2mut"), run: runSelf });
-if (argv.includes("--control")) {
-  const d = scratch("b2ctl"); const r0 = (() => { const r = archiveTo(ENGINE, BASE, ["shared", "server", "tools", "client/lib"], d); if (r.exitCode === 0) linkInto(fs.realpathSync(path.join(ENGINE, "node_modules")), path.join(d, "node_modules")); return r; })();
-  if (r0.exitCode !== 0) { console.log(`FAIL can't extract ${BASE}: ${r0.stderr}`); process.exit(1); }
-  const r = await runSelf(d, null);
-  const lines = r.out.split("\n").filter((l) => /^(ok|FAIL) /.test(l));
-  const isKept = (l: string) => l.slice(5).trim().startsWith("K");
-  const wrong = lines.filter((l) => (isKept(l) ? l.startsWith("FAIL") : l.startsWith("ok ")));
-  console.log(lines.map((l) => `${(isKept(l) ? l.startsWith("ok ") : l.startsWith("FAIL")) ? (isKept(l) ? "kept at base:  " : "red at base:   ") : "WRONG AT BASE: "}${l.slice(0, 140)}`).join("\n"));
-  console.log(`[batch2-check --control] at ${BASE}: ${lines.length} cases, ${wrong.length} wrong (new cases must be red there, K cases green)`);
-  if (!lines.length) console.log(`FAIL --control ran no cases at ${BASE} (the tree did not load?):\n${r.out.split("\n").slice(-8).join("\n")}`);
-  process.exit(wrong.length || !lines.length ? 1 : 0);
-}
 
 // ---------------- the code, from a tree (this checkout unless --tree) ----------------
 const TREE = path.resolve(opt("tree") ?? ENGINE) + "/";
 const none = () => ({});
 const D = await import(TREE + "shared/protocol/authority.js");
-// fixture-ids.ts opened the fixture seam on ENGINE's authority; a --tree run (mutants, control) imports another instance
+// fixture-ids.ts opened the fixture seam on ENGINE's authority; a --tree run (a mutant) imports another instance
 D.fixtureIds?.(true);
 const F = await import(TREE + "shared/protocol/fold.js");
 const SB = await import(TREE + "shared/protocol/sandbox.js");
