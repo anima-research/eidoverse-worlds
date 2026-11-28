@@ -551,15 +551,15 @@ const cases: Case[] = [
       return { self: code(s.call("bob", "unmute", { who: "bob" })), still: !!D.muteOf(s.w(), "bob") }; },
     good: (o) => o.self === "rank" && o.still },
   { id: "K5", what: "kept: a kicked or banned person's leave still settles (the server's departure sends it): their body is gone from presence", run(s) { cast(s);
-      s.call("vic", "move", { to: [0, 0, 1] }); s.call("mo", "kick", { who: "vic" });
+      s.call("vic", "move", { to: [0, 0, 1] }); const had = !!s.w().presence.bodies.vic; s.call("mo", "kick", { who: "vic" });
       const l = s.call("vic", "leave");
-      s.call("ann", "move", { to: [0, 0, 2] }); s.call("mo", "ban", { who: "ann" });
-      const l2 = s.call("ann", "leave"); return { l: show(l), body: !!s.w().presence.bodies.vic, l2: show(l2), body2: !!s.w().presence.bodies.ann }; },
-    good: (o) => o.l === "ok" && !o.body && o.l2 === "ok" && !o.body2 },
+      s.call("ann", "move", { to: [0, 0, 2] }); const had2 = !!s.w().presence.bodies.ann; s.call("mo", "ban", { who: "ann" });
+      const l2 = s.call("ann", "leave"); return { had, l: show(l), body: !!s.w().presence.bodies.vic, had2, l2: show(l2), body2: !!s.w().presence.bodies.ann }; },
+    good: (o) => o.had && o.l === "ok" && !o.body && o.had2 && o.l2 === "ok" && !o.body2 },   // had: the move made the body the leave must settle
   { id: "V7", what: "a muted person's refused say isn't written to the public log: neither the words nor the attempt", run(s) { cast(s);
-      s.call("mo", "mute", { who: "vic", minutes: 5, channels: ["chat"] }); const n0 = s.entries().length; s.call("vic", "say", { text: "secret words" });
-      return { leaked: JSON.stringify(s.entries().slice(n0)).includes("secret words"), logged: s.entries().length - n0 }; },
-    good: (o) => o.leaked === false && o.logged === 0 },
+      const m = s.call("mo", "mute", { who: "vic", minutes: 5, channels: ["chat"] }); const n0 = s.entries().length; const say = s.call("vic", "say", { text: "secret words" });
+      return { mute: show(m), say: code(say), leaked: JSON.stringify(s.entries().slice(n0)).includes("secret words"), logged: s.entries().length - n0 }; },
+    good: (o) => o.mute === "ok" && o.say === "muted" && o.leaked === false && o.logged === 0 },
   { id: "V9", what: "a custom role's rank is range-checked when read: a rank written around the authority (300) never reads above the owner", run() {
       return { r: RL.roleDef ? RL.roleDef({ "role-defs": { boss: { name: "Boss", rank: 300 } } }, "boss") : "no roles.js" }; },
     good: (o) => o.r === null },
@@ -567,10 +567,10 @@ const cases: Case[] = [
       role(s, "jun", { role: "owner" });
       const up = s.call("jun", "upload", { text: "export default (world, e) => { world.set('@world', 'roles:olive', { role: 'member' }); }" });
       const ins = s.call("jun", "set", { id: "@world", component: "script:coup", value: { src: up.src, scope: { ids: ["@world"], comps: ["roles:*"] }, on: ["use"] } });
-      s.call("jun", "set", { id: "@world", component: "reactions", value: { coup: { kind: "set", component: "roles:olive", value: { role: "member" } } } });
+      const rx = s.call("jun", "set", { id: "@world", component: "reactions", value: { coup: { kind: "set", component: "roles:olive", value: { role: "member" } } } });
       const use = s.call("vic", "use", { id: "@world", action: "coup" });
-      return { use: code(use) ?? show(use), olive: eff(s, "olive")?.role }; },
-    good: (o) => o.olive === "owner" },
+      return { ins: show(ins), rx: show(rx), use: code(use) ?? show(use), why: use.refused?.reason, olive: eff(s, "olive")?.role }; },
+    good: (o) => o.ins === "ok" && o.rx === "ok" && o.use === "rights" && /longer than you/.test(o.why) && o.olive === "owner" },   // the reaction ran into seniority
   { id: "V11", what: "an exception is cleared by sending it as null in a merge (what the Exceptions form sends); the others stay", run(s) { cast(s);
       role(s, "bob", { role: "builder", can: { fly: true, generate: true }, note: "keep me" });
       const r = s.call("olive", "set", { id: "@world", component: "roles:bob", value: { can: { generate: true, fly: null } }, merge: true });
