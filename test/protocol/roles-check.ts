@@ -2,15 +2,14 @@
 // PLAN decisions 10-06: the Sanctioned Society — ranked membership only, banned as the state outside it).
 //   bun test/protocol/roles-check.ts                 every case
 //   bun test/protocol/roles-check.ts --only R1,S2    just those
-//   bun test/protocol/roles-check.ts --tree <dir>    against another checkout's shared/ (a mutant, a base)
-//   bun test/protocol/roles-check.ts --control       the base commit (6c4eb3c8, before roles): every case must be red there
-//                                               except the K cases (today's behaviour, kept: green at base too)
+//   bun test/protocol/roles-check.ts --tree <dir>    against another checkout's shared/ (a mutant)
+//   (a whole-suite --control against 6c4eb3c8, before roles, ran until the 10-07 authority move; see the commit)
 //   bun test/protocol/roles-check.ts --mutants       remove each gate in turn (a copy of the tree): its named cases must go
 //                                               red; a no-op control mutation must stay green
 // Cases:
 //   B1  no `role` variable is compared to a built-in role name outside roles.js, in shared/ server/ client/ mcpl/ (tools/
 //       isn't walked: the frozen v1 fold compares role === "owner")
-//   K   kept: what the authority did before, unchanged (green at base AND now)
+//   K   kept: what the authority did before roles, unchanged
 //   R   S1 ranks, definitions, the effective set
 //   S   S2 thing and world writes go through permissions
 //   M   S3 moderation tools: warn, mute, unmute, kick, ban, unban, the grant rule, script pauses, modlog/bans
@@ -23,7 +22,7 @@
 import "../harness/fixture-ids.ts";   // fixtures seed the ids they read (R 10-17: writers never choose ids)
 import fs from "node:fs";
 import path from "node:path";
-import { ENGINE, scratch, copyTree, archiveTo, linkInto, readLF } from "../gate/common.ts";
+import { ENGINE, scratch, copyTree, linkInto, readLF } from "../gate/common.ts";
 import { readLogBytes, appendDurable, putBlobFile } from "../../server/durable.ts";
 import { custodyAt, modLogAt } from "../../server/custody.ts";
 import { labClock, pinned } from "../gate/clock.ts";
@@ -32,7 +31,6 @@ import { LAB_CATALOGUE, MODELS as LAB_MODELS } from "../harness/labmodels.js";
 
 const argv = process.argv.slice(2);
 const opt = (k: string) => { const i = argv.indexOf(`--${k}`); return i >= 0 ? argv[i + 1] : undefined; };
-const BASE = "6c4eb3c8";
 
 // [name, file (under shared/), find, replace, cases that must turn red], an exact text replacement; a mutation whose text
 // isn't found exactly once is itself a failure (the gate moved: update the list)
@@ -145,28 +143,14 @@ if (argv.includes("--mutants")) {
   }
   console.log(`[roles-check --mutants] ${ran} mutations run, ${bad} wrong (each must turn its cases red; the control must stay green)`); process.exit(bad ? 1 : 0);
 }
-if (argv.includes("--control")) {
-  // the base commit's shared/ (the authority before roles): every case must be red there except K (kept: green there too)
-  const d = scratch("rctl"); const r0 = archiveTo(ENGINE, BASE, ["shared", "server"], d);
-  if (r0.exitCode !== 0) { console.log(`FAIL can't extract ${BASE}: ${r0.stderr}`); process.exit(1); }
-  linkInto(fs.realpathSync(path.join(ENGINE, "node_modules")), path.join(d, "node_modules"));
-  const r = await runSelf(d, null);
-  const lines = r.out.split("\n").filter((l) => /^(ok|FAIL) /.test(l));
-  if (!lines.length) { console.log(`FAIL [roles-check --control] no case ran at ${BASE} (exit ${r.code}): ${r.out.trim().split("\n").slice(-3).join(" | ").slice(0, 300)}`); process.exit(1); }   // an empty control is not a green one
-  const kept = (l: string) => l.slice(5).trim().startsWith("K");
-  const wrong = lines.filter((l) => (kept(l) ? l.startsWith("FAIL") : l.startsWith("ok ")));
-  console.log(lines.map((l) => `${(kept(l) ? l.startsWith("ok ") : l.startsWith("FAIL")) ? (kept(l) ? "kept at base:  " : "red at base:   ") : "WRONG AT BASE: "}${l.slice(0, 130)}`).join("\n"));
-  console.log(`[roles-check --control] at ${BASE}: ${lines.length} cases, ${wrong.length} wrong (new cases must be red there, K cases green)`);
-  process.exit(wrong.length ? 1 : 0);
-}
 
 // ---------------- the authority, from a tree (this checkout unless --tree) ----------------
 const TREE = path.resolve(opt("tree") ?? ENGINE) + "/";
 const D = await import(TREE + "shared/protocol/authority.js");
-// fixture-ids.ts opened the fixture seam on ENGINE's authority; a --tree run (mutants, control) imports another instance
+// fixture-ids.ts opened the fixture seam on ENGINE's authority; a --tree run (a mutant) imports another instance
 D.fixtureIds?.(true);
 const F = await import(TREE + "shared/protocol/fold.js");
-const RL = await import(TREE + "shared/protocol/roles.js").catch(() => ({}));   // absent at the base commit (--control)
+const RL = await import(TREE + "shared/protocol/roles.js").catch(() => ({}));
 const TV1 = await import(TREE + "tools/import-v1/translate-v1.js").catch(() => import(TREE + "tools/protocol/import-v1/translate-v1.js")).catch(() => import(TREE + "shared/protocol/translate-v1.js")).catch(() => ({}));   // moved to tools/import-v1 on staging (the no-v1 pass)
 const ONLY = opt("only")?.split(",") ?? null;
 const root = scratch("roles");
@@ -217,7 +201,7 @@ const cases: Case[] = [
       return hits; },
     good: (o) => o.length === 0 },
 
-  // ---------------- K: kept (green at base AND now) ----------------
+  // ---------------- K: kept (what held before roles, unchanged) ----------------
   { id: "K1", what: "kept: a builder changes anyone's thing; a visitor changes nothing; only an owner sets the sky or roles", run(s) {
       s.call("olive", "create-world", { title: s.name }); role(s, "bob", { role: "builder" }); role(s, "vic", { role: "member" });
       s.call("olive", "create", { id: "crate", model: "crate", place: { at: [0, 0] } });
