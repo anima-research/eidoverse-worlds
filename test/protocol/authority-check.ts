@@ -1845,12 +1845,14 @@ ok(call("olive", "set", { id: "@world", component: "bounds", value: { min: [-50,
   const { near } = await import("../../shared/protocol/authority/spatial.js");
   const st = { entities: Object.create(null) } as any; const found = near(st, [1e17, 0, 0], [1e17 + 64, 1, 1]);
   ok(far === null && out === null && Array.isArray(here) && here.length > 0 && Array.isArray(found), "SP1 cells past the grid's safe range file the thing as big, and a query out there ends; ordinary ones still get cells", { far, out, here, found }); }
-// G1: a guess's work doesn't grow with how long the unknown name is. 2,000 ids against an 80,000-character name took
-// over 15 s (15.6 s in our run) when the whole name was compared; the 2 s bound is a wide margin either side (it reads the clock)
+// G1: a guess's work doesn't grow with how long the unknown name is: it reads a bounded prefix (authority.js GUESS_MAX),
+// so what follows the first 80 characters can't change it. The clock is only a coarse backstop (the whole name took 15 s)
 { const { UP } = await import("../../shared/protocol/authority/ctx.js");
   const ids = Array.from({ length: 2000 }, (_, i) => `thing-${i}`); const t0 = performance.now();
   const near = UP.guess("x".repeat(80000), ids), ms = performance.now() - t0;
-  ok(ms < 2000 && UP.guess("thing-12x", ids).includes("thing-12"), "G1 an unknown 80,000-character name is guessed against 2,000 ids in under 2 s, and a near name still finds its match", { ms: Math.round(ms), near }); }
+  const bare = UP.guess("x".repeat(80), ids), tail = UP.guess("x".repeat(80) + " thing-12", ids);
+  ok(JSON.stringify(tail) === JSON.stringify(bare) && JSON.stringify(near) === JSON.stringify(bare) && ms < 10_000 && UP.guess("thing-12x", ids).includes("thing-12"),
+    "G1 a guess reads only the first 80 characters of an unknown name (a near id after them changes nothing; 80,000 characters guess as 80), and a near name still finds its match", { tail, bare, near, ms: Math.round(ms) }); }
 // SRU3: undoing a host's creation leaves a socket someone else made under it since: their work, so the undo skips
 { const name = "sru3";
   const call = callAt(name);
