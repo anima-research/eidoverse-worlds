@@ -1,5 +1,6 @@
 // axes-test — the axis letters are one table (shared/axes.js), and the negative letters do what each surface did before
-// it was one: motion, its reader, the editor and look-at's reader take all six; look-at's door and turn take x, y, z only.
+// it was one: motion (door, reader, editor field) and look-at's reader take all six; look-at's door, turn and the editor's
+// hinge take x, y, z only.
 //   BUN_RUNTIME_TRANSPILER_CACHE_PATH=0 bun test/shared/axes-test.ts
 // @ts-nocheck
 import "../harness/fixture-ids.ts";
@@ -35,5 +36,10 @@ check("AX5 the readers read negative letters: descriptors' axisVector, motioneva
   JSON.stringify(D.axisVector("-z")) === "[0,0,-1]" && JSON.stringify(ME.AXES["-y"]) === "[0,-1,0]" && JSON.stringify(LA.AXIS["-x"]) === "[-1,0,0]");
 check("AX6 the table can't be changed under its readers (frozen, the vectors too)", Object.isFrozen(AXES) && Object.isFrozen(AXES.x) && Object.isFrozen(POSITIVE_AXES));
 
+const spin = { model: "crate", pos: [0, 0, 0], yaw: 0, actor: "r", ts: 1, motion: { type: "spin", axis: [0, 1, 0], rpm: 10 } };
+const hinge = { model: "door.glb", pos: [0, 0, 0], yaw: 0, actor: "r", ts: 1, openable: { angle: Math.PI / 2 } };
+const em = ES.editOps(spin, "fan", { "motion.axis": "-y" }), hn = ES.editOps(hinge, "door", { "openable.axis": "-y" }), hp = ES.editOps(hinge, "door", { "openable.axis": "x" });
+check("AX7 the editor: a motion's axis field writes a negative letter; the hinge axis takes x and refuses -y before the door",
+  !em.errors.length && em.ops[0]?.args.value.axis === "-y" && !hp.errors.length && hp.ops[0]?.args.value.axis === "x" && !hn.ops.length && /axis must be x, y, z/.test(hn.errors.join()), [em, hn, hp]);
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);
