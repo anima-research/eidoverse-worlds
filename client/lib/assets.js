@@ -5,7 +5,7 @@ const BODY_FIRST = CONFIG.params.get('bodyfirst') !== '0';
 import { THREE, renderer, camera, scene } from './core.js';
 import { report, bus, CONFIG } from './base.js';
 import { versionReady } from './version.js';
-import { textureAnisotropy } from './render/anisotropy.js';
+import { textureAnisotropy, statedAnisotropy } from './render/anisotropy.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
 import { KTX2Loader } from 'three/addons/loaders/KTX2Loader.js';
@@ -201,11 +201,10 @@ async function primeTextures(obj, work) {
 
 const texPrimeQueue = [];
 let texPrimePumping = false;
-function queueTexturePrime(tex) {
-  // the viewer's texture filtering, as primeTextures gives a model's own: an image that is not inside a model (a material
-  // component's texture, a picture) comes through here, and the sampler is built from it at the upload below
-  const aniso = textureAnisotropy(renderer);
-  if (tex.anisotropy < aniso) tex.anisotropy = aniso;
+function queueTexturePrime(tex, level) {
+  // the texture filtering, set before the upload below (WebGL 2 sets a sampler's parameters only then): the caller's own
+  // level when it stated one (loadImageTexture's { anisotropy }), else the viewer's, as primeTextures gives a model's own
+  tex.anisotropy = textureAnisotropy(renderer, level);
   texPrimeQueue.push(tex);
   if (texPrimePumping) return;
   texPrimePumping = true;
@@ -665,7 +664,8 @@ const imageTexCache = new WeakMap();
 const KTX2_MAGIC = [0xab, 0x4b, 0x54, 0x58, 0x20, 0x32, 0x30, 0xbb, 0x0d, 0x0a, 0x1a, 0x0a];
 globalThis.loadImageTexture = async (bytes, opts = {}) => {
   const cacheable = typeof bytes === 'object' && bytes !== null;
-  const key = `${opts.srgb ? 's' : 'l'}:${opts.flipY !== false ? 'f' : 'n'}`;
+  const aniso = statedAnisotropy(opts.anisotropy);   // null: the viewer's dial
+  const key = `${opts.srgb ? 's' : 'l'}:${opts.flipY !== false ? 'f' : 'n'}${aniso === null ? '' : `:a${aniso}`}`;
   if (cacheable) {
     const hit = imageTexCache.get(bytes)?.get(key);
     if (hit) return hit;
@@ -683,7 +683,7 @@ globalThis.loadImageTexture = async (bytes, opts = {}) => {
         tex.userData.ewShared = true;
         tex.dispose = () => {};
       }
-      queueTexturePrime(tex);
+      queueTexturePrime(tex, aniso);
       return tex;
     }
     const bitmap = await createImageBitmap(new Blob([u8]), {
@@ -702,7 +702,7 @@ globalThis.loadImageTexture = async (bytes, opts = {}) => {
       tex.userData.ewShared = true;
       tex.dispose = () => {};
     }
-    queueTexturePrime(tex);
+    queueTexturePrime(tex, aniso);
     return tex;
   })();
   if (cacheable) {
