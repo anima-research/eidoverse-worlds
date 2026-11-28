@@ -1,19 +1,25 @@
 // bun test/client/xr-headset-entry-test.mjs — the two entry seams a Windows Chrome headset needs, executed:
-//   xr-layer-choice.js: three's projection layer only when the session was granted 'layers', else the classic XRWebGLLayer
-//   xr-pose-watch.js:   "no headset" only after ≥10 s AND ≥60 presenting frames without a viewer pose
-// plus the wiring in xr.js (source-checked; test/client/xr-headset-entry-probe.mjs binds it in a browser) and three's
-// use of the private field the layer choice writes.
+//   xr-layer-choice.js: on desktop, three's projection layer only when 'layers' was granted, else the classic XRWebGLLayer;
+//                       a standalone headset keeps three's projection layer
+//   xr-pose-watch.js:   "no headset" only after ≥10 s AND ≥60 presenting frames without a viewer pose, or (backstop) when
+//                       the frames stop altogether; the leave is given once, by either path
+// plus xr.js's calls into them (W rows: its live code with comments stripped, since no bun suite can import xr.js;
+// test/client/xr-headset-entry-probe.mjs binds them in a browser) and three's use of the private field the layer choice writes.
 //
 // Mutations that must turn a named row red:
-//   `can && granted` → `can`                         → L2
-//   the typeof guard dropped                           → L6
-//   `original.has(xr)` re-reads every call             → L4
-//   `seen < frames ||` dropped                         → P2
-//   `now - t0 < ms ||` dropped                         → P3
+//   `can && (granted || standalone)` → `can`                  → L1
+//   `(granted || standalone)` → `granted`                     → L8
+//   the typeof guard dropped                                   → L6
+//   `original.has(xr)` re-reads every call                     → L4
+//   `seen < frames ||` dropped                                 → P2
+//   `now - t0 < ms ||` dropped                                 → P3
+//   stalled(): `now - lastFrameAt < ms ||` dropped             → B2
+//   armPoseWatch: the timer never started                       → B1
+//   xr.js: chooseXRLayer call commented out / tick(false, …) / watch never armed / leaveVR dropped from noHeadset → W1 / W3 / W5 / W6
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { chooseXRLayer, layerOverride } from '../../client/lib/xr/xr-layer-choice.js';
-import { makePoseWatch, poseWaitFrames, POSE_WAIT_MS, POSE_WAIT_FRAMES } from '../../client/lib/xr/xr-pose-watch.js';
+import { chooseXRLayer, layerOverride, standaloneUA } from '../../client/lib/xr/xr-layer-choice.js';
+import { makePoseWatch, armPoseWatch, poseWaitFrames, POSE_WAIT_MS, POSE_WAIT_FRAMES, BACKSTOP_MS, BACKSTOP_EVERY_MS } from '../../client/lib/xr/xr-pose-watch.js';
 import { suite } from '../gate/suite.ts';
 
 const S = suite('xr-headset-entry');
@@ -23,18 +29,20 @@ const sess = (...f) => ({ enabledFeatures: ['viewer', 'local', ...f] });
 // ---- the layer, from the grant ----
 { const xr = { _supportsLayers: true };   // Chrome on Windows: createProjectionLayer exposed, 'layers' never granted
   const c = chooseXRLayer(xr, { session: sess('local-floor'), webgl: true });
-  check("L1 'layers' not granted, createProjectionLayer exposed: the classic layer", c.layer === 'base' && xr._supportsLayers === false, c);
+  check("L1 desktop, 'layers' not granted, createProjectionLayer exposed: the classic layer", c.layer === 'base' && xr._supportsLayers === false, c);
   const g = chooseXRLayer(xr, { session: sess('layers'), webgl: true });
   check("L2 'layers' granted: three's projection layer (the field restored to what three computed)", g.layer === 'projection' && xr._supportsLayers === true, g); }
 { const xr = { _supportsLayers: false };  // a browser with no createProjectionLayer
-  const c = chooseXRLayer(xr, { session: sess('layers'), webgl: true });
-  check("L3 'layers' granted but no createProjectionLayer: still the classic layer", c.layer === 'base' && xr._supportsLayers === false, c); }
+  const c = chooseXRLayer(xr, { session: sess('layers'), webgl: true, standalone: true });
+  check("L3 no createProjectionLayer: the classic layer, granted and standalone or not", c.layer === 'base' && xr._supportsLayers === false, c);
+  const p = chooseXRLayer(xr, { session: sess(), webgl: true, override: 'projection' });
+  check('L3b ?xrlayer=projection without createProjectionLayer: still the classic layer', p.layer === 'base' && xr._supportsLayers === false, p); }
 { const xr = { _supportsLayers: true };
   chooseXRLayer(xr, { session: sess(), webgl: true });   // writes false
   const g = chooseXRLayer(xr, { session: sess('layers'), webgl: true });
   check('L4 the browser\'s answer is remembered from the first session, not re-read from our own write', g.layer === 'projection' && xr._supportsLayers === true, g); }
 { const xr = { _supportsLayers: true };
-  const b = chooseXRLayer(xr, { session: sess('layers'), webgl: true, override: 'base' });
+  const b = chooseXRLayer(xr, { session: sess('layers'), webgl: true, standalone: true, override: 'base' });
   const p = chooseXRLayer(xr, { session: sess(), webgl: true, override: 'projection' });
   check('L5 ?xrlayer=base / ?xrlayer=projection override the grant both ways', b.layer === 'base' && p.layer === 'projection' && xr._supportsLayers === true, [b, p]);
   check('L5b ?xrlayer= takes only base|projection', layerOverride('base') === 'base' && layerOverride('projection') === 'projection' && layerOverride('proj') === null && layerOverride(null) === null); }
@@ -44,33 +52,87 @@ const sess = (...f) => ({ enabledFeatures: ['viewer', 'local', ...f] });
 { const xr = { _supportsLayers: true };
   const c = chooseXRLayer(xr, { session: sess('webgpu'), webgl: false });
   check('L7 a WebGPU session is left alone (projection-only)', c.layer === 'untouched' && xr._supportsLayers === true, c); }
+{ const xr = { _supportsLayers: true };
+  const c = chooseXRLayer(xr, { session: sess('local-floor'), webgl: true, standalone: true });
+  check("L8 a standalone headset without 'layers' keeps three's projection layer (the PR changes nothing there)", c.layer === 'projection' && xr._supportsLayers === true, c); }
+{ const QUEST = 'Mozilla/5.0 (X11; Linux x86_64; Quest 3) AppleWebKit/537.36 (KHTML, like Gecko) OculusBrowser/33.0.0.x.x.x Chrome/126.0.6478.122 VR Safari/537.36';   // IWER's, and Quest Browser's default (desktop mode)
+  const QUEST_MOBILE = 'Mozilla/5.0 (Linux; Android 12; Quest 3) AppleWebKit/537.36 (KHTML, like Gecko) OculusBrowser/35.0 Chrome/128 VR Safari/537.36';
+  const PICO = 'Mozilla/5.0 (Linux; Android 10; Pico Neo3 Link) AppleWebKit/537.36 Chrome/105 Mobile VR Safari/537.36';
+  const WIN = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36';
+  const LINUX = 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36';
+  const MAC = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36';
+  check('L9 standalone by name: Quest (default desktop-mode UA and mobile mode), Pico', standaloneUA(QUEST) && standaloneUA(QUEST_MOBILE) && standaloneUA(PICO));
+  check('L9b desktop: Windows, Linux and macOS Chrome are not standalone', !standaloneUA(WIN) && !standaloneUA(LINUX) && !standaloneUA(MAC) && !standaloneUA()); }
 
-// ---- the headset-off check ----
+// ---- the headset-off check: frames ----
 { const w = makePoseWatch({ t0: 0 }); let v = 'wait';
-  for (let i = 1; i <= 40 && v === 'wait'; i++) v = w.tick(false, i * 300);   // Chrome on Windows: ~3 fps, 12 s, no pose
+  for (let i = 1; i <= 40 && v === 'wait'; i++) v = w.tick(false, i * 300);   // ~3 fps, 12 s, no pose
   check('P1 a slow poseless start (40 frames over 12 s) is not called "no headset"', v === 'wait', { v, frames: w.frames });
-  check('P1b the first pose retires the watch', w.tick(true, 12300) === 'posed' && w.tick(false, 99999) === 'posed'); }
+  check('P1b the first pose retires the watch', w.tick(true, 12300) === 'posed' && w.tick(false, 99999) === 'posed' && w.stalled(99999) === 'posed'); }
 { const w = makePoseWatch({ t0: 0 }); let v = 'wait', n = 0;
   while (v === 'wait' && n < 10000) { n++; v = w.tick(false, n * 300); }
   check('P2 at 3 fps it leaves at the 60th frame (18 s), not at 10 s', v === 'leave' && n === POSE_WAIT_FRAMES, { n }); }
 { const w = makePoseWatch({ t0: 0 }); let v = 'wait', n = 0;
   while (v === 'wait' && n < 10000) { n++; v = w.tick(false, n * 1000 / 90); }
   check('P3 at 90 fps it leaves at 10 s, not at the 60th frame', v === 'leave' && n * 1000 / 90 >= POSE_WAIT_MS && n < POSE_WAIT_MS * 90 / 1000 + 2, { n });
-  check('P4 the verdict is given once', w.tick(false, 1e6) === 'done'); }
+  check('P4 the verdict is given once', w.tick(false, 1e6) === 'done' && w.stalled(1e6) === 'done'); }
 { const w = makePoseWatch({ t0: 0, frames: 0 }); let left = false;
-  for (let i = 1; i <= 5000; i++) if (w.tick(false, i * 100) === 'leave') left = true;
-  check('P5 ?posewait=0 never leaves', !left); }
+  for (let i = 1; i <= 5000; i++) if (w.tick(false, i * 100) === 'leave' || w.stalled(i * 100) === 'leave') left = true;
+  check('P5 ?posewait=0 never leaves, not even by the backstop', !left); }
 check('P6 ?posewait= parses whole numbers ≥ 0, else the default', poseWaitFrames('10') === 10 && poseWaitFrames('0') === 0 && poseWaitFrames(null) === 60 && poseWaitFrames('') === 60 && poseWaitFrames('-3') === 60 && poseWaitFrames('2.5') === 60 && poseWaitFrames('x') === 60);
 
-// ---- the wiring in xr.js (bound in a browser by xr-headset-entry-probe.mjs) ----
+// ---- the headset-off check: the wall-clock backstop, through armPoseWatch on a fake clock ----
+function armed({ frames, live = () => true } = {}) {
+  let t = 0; const timers = new Map(); let seq = 0; const leaves = [];
+  const a = armPoseWatch({ now: () => t, every: (f, ms) => { timers.set(++seq, { f, ms }); return seq; }, cancel: (id) => timers.delete(id),
+    frames, live: () => live(), onLeave: (d) => leaves.push(d) });
+  const run = (ms, frameEvery = 0, posed = () => false) => {   // advance ms, firing interval timers and (optionally) frames
+    for (const end = t + ms; t < end;) {
+      t += 100;
+      if (frameEvery && t % frameEvery === 0) a.tick(posed(t));
+      for (const { f, ms: every } of [...timers.values()]) if (t % every === 0) f();
+    }
+  };
+  return { a, run, leaves, timers, now: () => t };
+}
+{ const r = armed();
+  r.run(BACKSTOP_MS - 100);
+  check('B1 no frames at all: nothing before the backstop…', r.leaves.length === 0 && r.timers.size === 1, r.leaves);
+  r.run(BACKSTOP_EVERY_MS);
+  check('B1b …then one leave, by the backstop', r.leaves.length === 1 && r.leaves[0].how === 'stalled' && r.leaves[0].frames === 0 && r.timers.size === 0, r.leaves); }
+{ const r = armed();
+  r.run(60000, 2000);   // a frame every 2 s, no pose: slower than 60 frames in a minute, never a 10 s gap
+  check('B2 frames still coming (every 2 s), no pose: the backstop waits for the frame verdict', r.leaves.length === 0, r.leaves);
+  r.run(60000, 2000);
+  check('B2b …which comes at the 60th frame, once', r.leaves.length === 1 && r.leaves[0].how === 'frames' && r.leaves[0].frames === 60 && r.timers.size === 0, r.leaves); }
+{ const r = armed();
+  r.run(3000, 500); r.run(40000);   // 6 frames, then the frames stop
+  check('B3 frames that stop: the backstop leaves', r.leaves.length === 1 && r.leaves[0].how === 'stalled' && r.leaves[0].frames === 6, r.leaves); }
+{ const r = armed();
+  r.run(2000, 500, (t) => t >= 2000);
+  check('B4 a pose: the backstop is retired, no leave ever', r.timers.size === 0 && (r.run(120000), r.leaves.length === 0), r.leaves); }
+{ let on = true; const r = armed({ live: () => on });
+  r.run(5000); on = false; r.run(60000);
+  check('B5 a session that ended (live() false) retires the backstop without a leave', r.timers.size === 0 && r.leaves.length === 0, r.leaves); }
+{ const r = armed({ frames: 0 });
+  r.run(120000);
+  check('B6 ?posewait=0 starts no backstop', r.timers.size === 0 && r.leaves.length === 0); }
+
+// ---- xr.js's live code (comments stripped): the four calls the probe binds ----
 const xrSrc = readFileSync(fileURLToPath(new URL('../../client/lib/xr/xr.js', import.meta.url)), 'utf8');
-{ const choose = xrSrc.indexOf('chooseXRLayer(renderer.xr'), set = xrSrc.indexOf('await renderer.xr.setSession(session)');
-  check('W1 xr.js chooses the layer before setSession', choose > 0 && set > choose, { choose, set }); }
-check('W2 no wall-clock headset-off timer left in xr.js', !/setTimeout\([\s\S]{0,400}no-headset/.test(xrSrc) && !/\}, 2500\)/.test(xrSrc));
-{ const u = xrSrc.indexOf('export function updateXR('), t = xrSrc.indexOf('poseWatch?.tick(', u);
-  check('W3 updateXR ticks the pose watch per presenting frame', u > 0 && t > u && t - u < 1500, { u, t }); }
-{ const set = xrSrc.indexOf('await renderer.xr.setSession(session)'), clear = xrSrc.indexOf('renderer.xr.getCamera().cameras.length = 0', set), arm = xrSrc.indexOf('poseWatch = makePoseWatch(', set);
+const live = xrSrc.split('\n').filter((l) => !/^\s*(\/\/|\*|\/\*)/.test(l)).map((l) => l.replace(/\s+\/\/\s.*$/, '')).join('\n');
+const fnBody = (name) => { const i = live.indexOf(`function ${name}(`); return i < 0 ? '' : live.slice(i, live.indexOf('\n}\n', i)); };
+const enter = fnBody('enterVR'), update = fnBody('updateXR');
+{ const choose = enter.search(/chooseXRLayer\(renderer\.xr, \{ session, webgl: !!renderer\.backend\?\.isWebGLBackend, standalone: standaloneUA\(navigator\.userAgent\), override: layerOverride\(CONFIG\.params\.get\('xrlayer'\)\) \}\)/);
+  const set = enter.indexOf('await renderer.xr.setSession(session)');
+  check('W1 enterVR calls chooseXRLayer (live code) with the session, backend, standalone test and override, before setSession', choose > 0 && set > choose, { choose, set }); }
+check('W2 no wall-clock headset-off timer left in enterVR', !/setTimeout\([\s\S]{0,400}no-headset/.test(enter) && !/\}, 2500\)/.test(enter));
+check('W3 updateXR ticks the watch with the real pose signal: poseWatch?.tick(cams.length > 0)', /\n\s*poseWatch\?\.tick\(cams\.length > 0\);/.test(update));
+{ const set = enter.indexOf('await renderer.xr.setSession(session)'), clear = enter.indexOf('renderer.xr.getCamera().cameras.length = 0;', set), arm = enter.indexOf('poseWatch = armPoseWatch(', set);
   check("W4 each entry drops the last session's eyes before arming the watch (three keeps them; probe D)", set > 0 && clear > set && arm > clear, { set, clear, arm }); }
+check('W5 enterVR arms the watch per entry, tied to this session, leaving through noHeadset',
+  /poseWatch = armPoseWatch\(\{ now: \(\) => performance\.now\(\), every: \(f, ms\) => setInterval\(f, ms\), cancel: \(t\) => clearInterval\(t\),\s*frames: POSE_WAIT, live: \(\) => presenting && sessionNo === mine, onLeave: noHeadset \}\)/.test(enter) && /const mine = sessionNo;/.test(enter));
+check("W6 noHeadset marks the headset absent and calls leaveVR('no-headset')", /markXrAbsent\(true\)/.test(fnBody('noHeadset')) && /\n\s*leaveVR\('no-headset'\);/.test(fnBody('noHeadset')));
 
 // ---- three still reads the field we write (a bump that kept the name but stopped reading it would pass L6) ----
 const three = readFileSync(fileURLToPath(new URL('../../client/node_modules/three/build/three.webgpu.js', import.meta.url)), 'utf8');

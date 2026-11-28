@@ -13,8 +13,8 @@ import { withXREyes } from './xrpass.js';
 import { installDualWarm } from './xrwarm.js';
 import { makeEntryEffects, handleEntryFailure } from './xr_entry_effects.js';
 import { installEntryClock } from './xr_frame_clock.js';
-import { chooseXRLayer, layerOverride } from './xr-layer-choice.js';
-import { makePoseWatch, poseWaitFrames } from './xr-pose-watch.js';
+import { chooseXRLayer, layerOverride, standaloneUA } from './xr-layer-choice.js';
+import { armPoseWatch, poseWaitFrames } from './xr-pose-watch.js';
 import { CONFIG, report, bus, tee, wornNameOf } from '../base.js';
 import { frameDebug } from '../render/frameloop.js';
 import { resetFingers, xrBodyDebug } from './xrbody.js';
@@ -569,8 +569,8 @@ async function enterVR({ retryOf = null } = {}) {
     const floor = feats.includes('local-floor') ? 'local-floor' : feats.includes('bounded-floor') ? 'bounded-floor' : null;
     try { renderer.xr.setReferenceSpaceType(floor ?? 'local'); } catch (e) { report('xr ref space', e); }
     try { renderer.xr.setFramebufferScaleFactor(xrResScale()); } catch (e) { report('xr res scale', e); }   // also before setSession
-    // the classic XRWebGLLayer unless 'layers' was granted; ?xrlayer=base|projection overrides (xr-layer-choice.js)
-    try { const c = chooseXRLayer(renderer.xr, { session, webgl: !!renderer.backend?.isWebGLBackend, override: layerOverride(CONFIG.params.get('xrlayer')) });
+    // on desktop, the classic XRWebGLLayer unless 'layers' was granted (a Chrome-on-Windows workaround); ?xrlayer=base|projection overrides (xr-layer-choice.js)
+    try { const c = chooseXRLayer(renderer.xr, { session, webgl: !!renderer.backend?.isWebGLBackend, standalone: standaloneUA(navigator.userAgent), override: layerOverride(CONFIG.params.get('xrlayer')) });
       tee(`[xr] enter #${sessionNo}: layer ${c.layer} (${c.why})`); }
     catch (e) { report('xr layer choice', e); tee(`[xr] enter #${sessionNo}: LAYER NOT CHOSEN, three decides: ${e.message}`); }
     floorSpace = floor;
@@ -618,7 +618,9 @@ async function enterVR({ retryOf = null } = {}) {
     // a switched-off headset still grants a session: judged per presenting frame in updateXR (xr-pose-watch.js)
     hadPose = false;
     renderer.xr.getCamera().cameras.length = 0;   // three keeps the last session's eyes, which read as a pose on re-entry; it refills them on the first pose
-    poseWatch = makePoseWatch({ t0: performance.now(), frames: POSE_WAIT });
+    { const mine = sessionNo;
+      poseWatch = armPoseWatch({ now: () => performance.now(), every: (f, ms) => setInterval(f, ms), cancel: (t) => clearInterval(t),
+        frames: POSE_WAIT, live: () => presenting && sessionNo === mine, onLeave: noHeadset }); }
     // a material failing in the eye context draws black and only console.error()s: tee the first 6
     if (!consoleTapped) { consoleTapped = true; for (const k of ['error', 'warn']) { const orig = console[k].bind(console);
       console[k] = (...a) => { try { const m = a.map((x) => (typeof x === 'string' ? x : x?.message ?? '')).join(' '); if (presenting && shaderTees < 6 && /shader|program|link|compile|GLSL|uniform|invalid/i.test(m)) { shaderTees++; tee(`[xr] console.${k}: ${m.slice(0, 300)}`); } } catch {} orig(...a); }; } }
@@ -718,6 +720,11 @@ export function syncRigToBody() {
 let turnEarlyFrame = -1;
 let hadPose = false;   // a viewer pose has arrived this session: the headset is on someone's head
 let poseWatch = null;   // the headset-off check, armed per entry (xr-pose-watch.js)
+function noHeadset({ how, frames, s }) {
+  tee(`[xr] no viewer pose #${sessionNo} after ${frames} presenting frames / ${s.toFixed(1)} s${how === 'stalled' ? ' (frames stalled)' : ''} — no headset; leaving`);
+  markXrAbsent(true); toast('no headset detected — put it on (or wake it) and click the visor again', 'warn', 8000);
+  leaveVR('no-headset');
+}
 const POSE_WAIT = poseWaitFrames(CONFIG.params.get('posewait'));   // ?posewait=N presenting frames; 0 never leaves
 export function applyTurnEarly(dtSec) {
   if (!presenting || radialOpen || !buttonsTrusted()) return;
@@ -820,11 +827,7 @@ export function updateXR(dtSec = 1 / 72) {
   // eye watch: an eye whose vertical fov moves > 5° or whose viewport changes shape tees one line, re-armed on return
   { const cams = renderer.xr.getCamera().cameras ?? [];
     if (cams.length && !hadPose) { hadPose = true; markXrAbsent(false); }
-    if (poseWatch?.tick(cams.length > 0, performance.now()) === 'leave') {
-      tee(`[xr] no viewer pose #${sessionNo} after ${poseWatch.frames} presenting frames / ${((performance.now() - poseWatch.t0) / 1000).toFixed(1)} s — no headset; leaving`);
-      markXrAbsent(true); toast('no headset detected — put it on (or wake it) and click the visor again', 'warn', 8000);
-      leaveVR('no-headset');
-    }
+    poseWatch?.tick(cams.length > 0);
     if (cams.length === 2) {
       const fov = cams.map((c) => 2 * Math.atan(1 / c.projectionMatrix.elements[5]) * 180 / Math.PI);
       const vp = cams.map((c) => c.viewport ? `${c.viewport.x | 0},${c.viewport.y | 0},${c.viewport.z | 0},${c.viewport.w | 0}` : '-').join(' | ');

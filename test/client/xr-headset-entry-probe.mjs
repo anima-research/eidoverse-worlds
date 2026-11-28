@@ -1,14 +1,16 @@
 // bun test/client/xr-headset-entry-probe.mjs — the Windows Chrome headset entry, emulated, through the real visor and the
 // real enterVR (IWER, headless). test/client/xr-headset-entry-test.mjs drives the seams; this binds xr.js's calls to them.
-//   A  IWER's XRWebGLBinding gains a fake createProjectionLayer, as Chrome on Windows exposes one while never granting
-//      'layers'. A session without 'layers' must get the classic XRWebGLLayer and never call it. The ?xrlayer=projection
-//      page is the control: there three must call the fake, or A proves nothing.
+//   A  IWER's XRWebGLBinding gains a fake createProjectionLayer (it throws when called), and the page a Windows Chrome UA:
+//      Chrome on Windows exposes the method and never grants 'layers'. A session without 'layers' must get the classic
+//      XRWebGLLayer and never call it, and with ?posewait=5 stay presenting past 10 s once posed. A6 is the control and
+//      the standalone rule: on IWER's own Quest UA three must call the fake (a standalone headset keeps its layer).
 //   B  ~3 frames a second and no viewer pose for 12 s after the grant (Chrome on Windows before the first pose): still
 //      presenting, with eyes, once the pose comes.
 //   C  no pose ever (a switched-off headset), ?posewait=10: the session is ended, and not before 10 s.
 //   D  C as a re-entry: a posed session, exit, then a second with no pose. three keeps the first session's eyes, so a
 //      check reading them as the pose never calls it (main has that hole too).
-// Red on eb67608e6: A (three calls createProjectionLayer), B and C (the 2.5 s timer ends the session), D (never left).
+//   E  a granted session whose frames never come: the wall-clock backstop ends it, after ≥25 s.
+// Red on eb67608e6: A (three calls createProjectionLayer), B and C (the 2.5 s timer ends the session), D (never left), E2.
 // Usage: BUN_RUNTIME_TRANSPILER_CACHE_PATH=0 bun test/client/xr-headset-entry-probe.mjs [origin]
 import { launchBrowser, ownedWorld, checker, iwerInit, visorShown } from '../harness/probe-harness.mjs';
 import { until, pause } from '../gate/wait.ts';
@@ -19,7 +21,8 @@ const { browser, page } = await launchBrowser();
 
 // instrumentation before boot: the fake binding method (three reads it when the renderer is built), and a wrapped
 // requestSession that can slow the session's frames and withhold its viewer pose
-const rig = ({ fakeProj, holdMs, withholdMs }) => {
+const rig = ({ fakeProj, holdMs, withholdMs, ua, dropFrames }) => {
+  if (ua) Object.defineProperty(navigator, 'userAgent', { value: ua, configurable: true });   // after IWER's own (iwerInit runs first)
   if (fakeProj && globalThis.XRWebGLBinding) {
     XRWebGLBinding.prototype.createProjectionLayer = function () { window.__P.projCalls++; throw new Error('fake createProjectionLayer: not drawable'); };
   }
@@ -31,20 +34,21 @@ const rig = ({ fakeProj, holdMs, withholdMs }) => {
     P.grants++; P.tGrant = performance.now(); P.features = [...(s.enabledFeatures ?? [])]; P.session = s;
     s.addEventListener('end', () => { P.ended++; P.tEnd = performance.now(); });
     const sRaf = s.requestAnimationFrame.bind(s);
-    s.requestAnimationFrame = (cb) => sRaf((t, fr) => {
+    s.requestAnimationFrame = (cb) => (dropFrames ? 0 : sRaf((t, fr) => {
       if (t !== P.lastT) { P.lastT = t; P.frames++; const until = performance.now() + holdMs; while (performance.now() < until) { /* a crawling frame */ } }
       if (fr && !fr.__w) { fr.__w = true; const gvp = fr.getViewerPose.bind(fr);
         fr.getViewerPose = (sp) => { if (performance.now() - P.tGrant < P.withholdMs) { P.nullPoses++; return null; } P.poses++; return gvp(sp); }; }
       return cb(t, fr);
-    });
+    }));
     return s;
   };
 };
 
-async function entry(tag, { query = '', fakeProj = false, holdMs = 0, withholdMs = 0 }) {
+const WIN = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36';
+async function entry(tag, { query = '', fakeProj = false, holdMs = 0, withholdMs = 0, ua = null, dropFrames = false }) {
   const pg = await page();
   await iwerInit(pg);
-  await pg.addInitScript(rig, { fakeProj, holdMs, withholdMs });
+  await pg.addInitScript(rig, { fakeProj, holdMs, withholdMs, ua, dropFrames });
   const errs = []; pg.on('pageerror', (e) => errs.push(String(e)));
   await pg.goto(`${world.origin}/?world=staging&name=xr${tag}&key=${world.key}&xr=1${query}`, { waitUntil: 'domcontentloaded', timeout: 60000 });
   await visorShown(pg, { timeout: 240000 });
@@ -61,8 +65,9 @@ async function entry(tag, { query = '', fakeProj = false, holdMs = 0, withholdMs
 
 try {
   // ── A: the layer follows the grant ──
-  { const { pg, state } = await entry('layer', { fakeProj: true });
+  { const { pg, state } = await entry('layer', { fakeProj: true, ua: WIN, query: '&posewait=5' });
     await until('A: presenting with posed frames, or the fake was called', () => pg.evaluate(() => (globalThis.EW?.renderer?.xr?.isPresenting && window.__P.poses > 3) || window.__P.projCalls > 0), { ms: 60000, step: 250 }).catch(() => {});
+    await until('A: past 10 s since the grant (posewait=5 frames came long ago)', () => pg.evaluate(() => performance.now() - window.__P.tGrant > 12000 || window.__P.ended > 0), { ms: 60000, step: 500 }).catch(() => {});
     await until('A: the layer line was teed (batched every 10 s)', () => pg.evaluate(() => window.__P.tees.some((l) => /: layer|LAYER/.test(l))), { ms: 30000, step: 500 }).catch(() => {});
     const s = await state();
     console.log(`  · A: ${JSON.stringify({ ...s, tees: undefined })}\n      ${s.tees.join('\n      ')}`);
@@ -70,12 +75,14 @@ try {
     check('A2 createProjectionLayer was never called', s.projCalls === 0, `calls=${s.projCalls}`);
     check('A3 three drew through the classic XRWebGLLayer (renderState.baseLayer, no projection layer)', s.baseLayer && s.glBaseLayer && !s.glProjLayer, JSON.stringify({ baseLayer: s.baseLayer, glBaseLayer: s.glBaseLayer, glProjLayer: s.glProjLayer }));
     check('A4 presenting, with two eyes', s.presenting && s.eyes === 2, JSON.stringify({ presenting: s.presenting, eyes: s.eyes }));
-    check("A5 the entry says which layer and why", s.tees.some((l) => /layer base \('layers' not granted\)/.test(l)), s.tees.join(' | '));
+    check("A5 the entry says which layer and why", s.tees.some((l) => /layer base \(desktop, 'layers' not granted\)/.test(l)), s.tees.join(' | '));
+    check('A7 posed, ?posewait=5, past 10 s: still presenting (the pose is what the watch reads)', s.presenting && s.ended === 0 && s.sinceGrant > 10000 && !s.tees.some((l) => /no viewer pose|no-headset/.test(l)), JSON.stringify({ presenting: s.presenting, ended: s.ended, sinceGrant: s.sinceGrant, tees: s.tees }));
     await pg.close(); }
-  { const { pg, state } = await entry('layerctl', { fakeProj: true, query: '&xrlayer=projection' });
-    await until('A control: the fake was called', () => pg.evaluate(() => window.__P.projCalls > 0), { ms: 30000, step: 250 }).catch(() => {});
+  { const { pg, state } = await entry('layerquest', { fakeProj: true });   // IWER's Quest 3 UA: Quest Browser's default, desktop mode
+    await until('A6: the fake was called', () => pg.evaluate(() => window.__P.projCalls > 0), { ms: 30000, step: 250 }).catch(() => {});
+    await until('A6: the layer line was teed', () => pg.evaluate(() => window.__P.tees.some((l) => /: layer|LAYER/.test(l))), { ms: 30000, step: 500 }).catch(() => {});
     const s = await state();
-    check('A6 control: with ?xrlayer=projection three calls the fake (so A2 is not vacuous)', s.projCalls > 0, JSON.stringify({ ...s, tees: undefined }));
+    check('A6 control + standalone: on a Quest UA three keeps its projection layer and calls the fake (so A2 is not vacuous)', s.projCalls > 0 && s.tees.some((l) => /layer projection \(standalone headset\)/.test(l)), JSON.stringify({ ...s, tees: s.tees }));
     await pg.close(); }
 
   // ── B: a slow, poseless start is not "no headset" ──
@@ -112,6 +119,16 @@ try {
     const s = await state();
     console.log(`  · D: ${JSON.stringify({ ...s, tees: undefined })}\n      ${s.tees.join('\n      ')}`);
     check('D1 a re-entry with no pose is still called no-headset (the last session\'s eyes are not a pose)', s.grants === 2 && s.ended === 2 && s.poses === 0 && s.endAfter >= 10000, JSON.stringify({ grants: s.grants, ended: s.ended, poses: s.poses, endAfter: s.endAfter, eyes: s.eyes }));
+    await pg.close(); }
+
+  // ── E: a session that delivers no frames at all ──
+  { const { pg, state } = await entry('noframes', { dropFrames: true, withholdMs: 1e12 });
+    await until('E: the session ended', () => pg.evaluate(() => window.__P.ended > 0), { ms: 60000, step: 500 }).catch(() => {});
+    await until('E: the leave was teed', () => pg.evaluate(() => window.__P.tees.some((l) => /no viewer pose|leave \(/.test(l))), { ms: 30000, step: 500 }).catch(() => {});
+    const s = await state();
+    console.log(`  · E: ${JSON.stringify({ ...s, tees: undefined })}\n      ${s.tees.join('\n      ')}`);
+    check('E1 no frames ever: the session is still ended as no-headset', s.frames === 0 && s.ended === 1 && s.tees.some((l) => /no viewer pose|leave \(no-headset\)/.test(l)), JSON.stringify({ frames: s.frames, ended: s.ended, tees: s.tees }));
+    check('E2 …by the backstop, not before 25 s', s.endAfter >= 25000 && s.tees.some((l) => /frames stalled/.test(l)), JSON.stringify({ endAfter: s.endAfter, tees: s.tees }));
     await pg.close(); }
 } finally {
   try { await browser.close(); } catch {}
