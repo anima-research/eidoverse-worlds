@@ -138,7 +138,7 @@ export function request(w, actor, verb, args = {}) {
     if (h && w.exists) { CTX.work = { left: Infinity, until: Infinity, k: 0 }; restampEngine(w); settleSim(w); returnDue(w); CTX.work = { left: WORK_BUDGET.units, until: clockMs() + WORK_BUDGET.ms, k: 0 }; }
     args = wire(args);
     const minted = h && w.exists ? placeholders(w, verb, args) : null; if (minted) args = minted.args;
-    // throughLock (§5) is a flag on any request, not an argument of one verb: checked here, then admit reads it
+    // throughLock (§7 Locks) is a flag on any request, not an argument of one verb: checked here, then admit reads it
     // expect (§3a) is the same kind of flag: the values a gesture started from. Checked here, before anything is built
     const { throughLock, expect, ...plain } = args;
     if (throughLock !== undefined && typeof throughLock !== "boolean") refuse("shape", `throughLock is true or false, got ${JSON.stringify(throughLock)}`, "send throughLock: true to act through a lock you may remove");
@@ -212,7 +212,7 @@ function placeholders(w, verb, args) {
 // that ARE the budget or the authority's own state (UNLOGGED); past the budget the next written refusal says how many
 // it skipped (`unrecorded`). "muted" is never written either (a logged refusal carries argNames, never the words).
 const UNLOGGED = new Set(["rate", "identity", "no-world", "custody", "unreadable", "banned", "muted"]);
-const UNIVERSAL_ARGS = new Set(["dry", "throughLock", "expect"]);   // flags any request may carry (§3a, §5)
+const UNIVERSAL_ARGS = new Set(["dry", "throughLock", "expect"]);   // flags any request may carry (§3a, §7 Locks)
 const PRESENCE_VERBS = new Set(["move", "drive", "body", "reach", "consent", "inbox", "wait", "leave"]);   // a refusal of these is never logged
 const REFUSAL_RING = 200, RING_VALUE_BYTES = 2048;
 /** The argument names a refused request is logged with: the verb's own (VERBSPEC), sorted; the rest only counted. */

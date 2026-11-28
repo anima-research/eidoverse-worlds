@@ -345,7 +345,7 @@ export function inspectSchema(ent, id, live = {}) {
   const mounted = !!ent.parent;
   const locked = !!c.lock;
   // a lock doesn't make the pose read-only here: the authority refuses the move, and anyone who may lift the lock
-  // is asked "This is locked. Move anyway?" — or answers it with throughLock (PROTOCOL §5). Same for every surface.
+  // is asked "This is locked. Move anyway?" — or answers it with throughLock (PROTOCOL §7 Locks). Same for every surface.
   // the pose the channel box shows and edits: a child's is LOCAL to its parent
   // — the mount's offset and relative q, as the renderer realizes
   // it — never the fold's pre-mount pos, which nothing draws while it rides
@@ -1304,7 +1304,7 @@ export function editOps(ent, id, edits, live = {}) {
     // Sockets card, which refuses it: a socket is a thing of its own), a picture or sound being made
     const known = f || group === 'parent' || (group === 'pivot' && ['x', 'y', 'z', 'centre', 'base', 'reset'].includes(k)) || (group === 'comp' && k) || (group === 'sockets' && (k === 'del' || k.includes('|')))
       || ((group === 'picture' || group === 'sound') && !['upload'].includes(k));   // creation needs no row
-    if (key === 'flags.guard') { errors.push('flags.guard: `guard` is merged into `lock` (PROTOCOL §5): set flags.lock'); return; }   // an old habit, taught
+    if (key === 'flags.guard') { errors.push('flags.guard: `guard` is merged into `lock` (PROTOCOL §7 Locks): set flags.lock'); return; }   // an old habit, taught
     if (!known) { errors.push(`${key}: no such field on ${id}`); return; }
     if (f?.disabled) { errors.push(`${key}: ${f.hint ?? 'read-only'}`); return; }
     if (f?.client) { errors.push(`${key}: a viewport gesture, not a value — set the fields it would have set`); return; }

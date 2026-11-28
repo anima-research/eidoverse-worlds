@@ -36,7 +36,7 @@ const serverWritten = (...a) => UP.serverWritten(...a);
 //   founding — the create-world act's first write to @world, by an owner named in genesis, once;
 //   script   — an activation's batch: its sponsor's rights NOW, inside the scope it declared (scripts.js scriptRights);
 //   caption  — the caption request: that screen's captions only, by one of its captioners or whoever may edit it.
-// A lock guards EVERYTHING on the locked thing and on anything attached to it (§5) until it is lifted (throughLock). USE
+// A lock guards EVERYTHING on the locked thing and on anything attached to it (§7 Locks) until it is lifted (throughLock). USE
 // stays open: a handler's own writes may change a locked thing's state but never move, re-parent, swap or remove it.
 const RELOCATES = new Set(["transform", "parent", "model"]);   // what even USE may not change on a locked thing
 // The spoken-say trio: display metadata for a voice that already performed as captions. Only inside the protocol
@@ -139,8 +139,8 @@ function admit(w, st, who, ops) {
     // reaction's own writes), the engine's rest, the authority's follow-ups, and the thing's own lock (lockLevelCheck)
     else if (!fu && !made.has(op.id) && !["rest", "system"].includes(cap?.kind) && !(op.comp === "lock" && lockedC(s.entities[op.id]?.c))
       && (cap?.kind !== "reaction" || op.comp === undefined || RELOCATES.has(op.comp))) {   // use stays open, but no handler moves, re-parents, swaps or removes a locked thing
-      // §5: "a held thing keeps its logged parent, but holding suspends parent constraints until it settles": a lock set
-      // on the table while the cup is in a hand doesn't bind the cup in the hand, so its put or throw settles it. Its OWN
+      // holding suspends a parent's lock until the thing settles (authority-check P43): a lock set on the table while
+      // the cup is in a hand doesn't bind the cup in the hand, so its put or throw settles it. Its OWN
       // lock still binds, and picking it up off a locked thing is refused at grab.
       const held = cap?.kind === "handle" && cap.ids.includes(op.id);
       const own = lockedC(s.entities[op.id]?.c) ? op.id : null; const anc = held ? null : ancestors(st, op.id).find((k) => lockedC(st.entities[k]?.c));
@@ -167,7 +167,7 @@ function admit(w, st, who, ops) {
   return new Admitted(who, norm, s, vacate.map((u) => ({ who: u.who, vacated: true, socket: u.socket, why: vacateWhy(u) })), vacate,
     norm.flatMap((o, i) => (fuOps.has(o) ? [i] : [])));
 }
-// A lock binds everyone, the locker and owners included (§5). `throughLock: true` lets anyone who may lift it act through
+// A lock binds everyone, the locker and owners included (§7 Locks). `throughLock: true` lets anyone who may lift it act through
 // it, for the asker's OWN writes only (a capability never acts through a lock). Who may lift it: anyone at its setter's
 // rank NOW or above who may also delete the component.
 function lockCheck(w, st, who, role, k, op, at) {
@@ -278,11 +278,11 @@ function rights(w, st, s, who, role, op, at, made, pause) {
   if (cap.kind === "founding") { const g = w.entries[0], k = w.custody()?.operator?.();
     if (!k || !g.body.owners?.some((t) => t.includes(k)) || w.entries.some((e) => isE(e) && e.kind === "change")) refuse("rights", "founding writes happen once, in a world this server founded", ""); }
 }
-// §5 / L7: an existing KEYED instance component (`<name>:<key>`) may be changed or deleted only by its creator (creatorOf:
+// §4 "Keyed names": an existing KEYED instance component (`<name>:<key>`) may be changed or deleted only by its creator (creatorOf:
 // whose rights first made this life of the key) or an owner; roles:<id> follows the grant rule instead (keyRights). Making a new key needs only the component's ordinary rank. A
 // whole-entity delete is gated per key at the call site (§3d H7).
 const isKeyed = (comp) => typeof comp === "string" && comp.includes(":");
-// §5: INSTANCE keys (script:, blueprints:; roles: is one, but under the grant rule) carry the creator rule; PARTITION keys (terrain-feature:, terrain-tile:, terrain-paint:)
+// §4 "Keyed names": INSTANCE keys (script:, blueprints:; roles: is one, but under the grant rule) carry the creator rule; PARTITION keys (terrain-feature:, terrain-tile:, terrain-paint:)
 // are pieces of one shared surface, ordinary rank rules only. No schema: instance, the safe side.
 export const keyKind = (comp) => COMPONENTS[comp.slice(0, comp.indexOf(":"))]?.key ?? "instance";
 // Owners are protected from each other by SENIORITY (as Matrix room v12 protects creators): an owner can't change the role

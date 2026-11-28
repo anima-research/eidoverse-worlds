@@ -217,7 +217,7 @@ ok(TRANSLATOR !== "translate-v1@0.3" && /^eidoverse\//.test(TRANSLATOR), "T1 the
     const u11 = call("vic", "use", { id: "hatch9", action: "open" });
     ok(code(u11) === "barred" && u11.refused?.fix === 'use {id: "hatch9", action: "say \\"in\\" \\\\ go"} unlocks it; then "open" opens it. ' + TAIL,
       "P37j an action name with a double quote and a backslash is quoted as JSON in the fix", { u11: code(u11) ?? u11.ok, fix: u11.refused?.fix }); }
-  { // §5: a held thing keeps its logged parent, but holding suspends parent constraints until it settles
+  { // holding suspends a parent's lock until the thing settles: a held thing keeps its logged parent
     const hc = callAt("held");
     hc("olive", "create-world", { title: "held" }); hc("olive", "set", { id: "@world", component: "roles:bob", value: { role: "builder" } });
     hc("olive", "create", { id: "tbl", model: "table", place: { at: [0, 1] } });
@@ -227,7 +227,7 @@ ok(TRANSLATOR !== "translate-v1@0.3" && /^eidoverse\//.test(TRANSLATOR), "T1 the
     hc("olive", "delete", { id: "tbl", component: "lock" }); const g = hc("bob", "grab", { id: "cup" });
     hc("olive", "set", { id: "tbl", component: "lock", value: true });
     const put = hc("bob", "put", { id: "cup" });
-    ok(g.ok && put.ok, "P43 …but a lock set on the table while the cup is in a hand doesn't bind it there: the put settles it (§5: holding suspends parent constraints)", [g.refused, put.refused]);
+    ok(g.ok && put.ok, "P43 …but a lock set on the table while the cup is in a hand doesn't bind it there: the put settles it (holding suspends a parent's lock)", [g.refused, put.refused]);
     hc("bob", "grab", { id: "cup" }); hc("olive", "set", { id: "cup", component: "lock", value: true });
     ok(code(hc("bob", "put", { id: "cup" })) === "locked", "P44 …and its OWN lock, set while held, still binds it (attack H1h3)"); }
   // lock levels (recut B2: a lock is true, its strength its setter's rank NOW): test/protocol/roles-check.ts LK1–LK6

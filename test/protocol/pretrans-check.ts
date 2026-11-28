@@ -118,7 +118,7 @@ await C("C2", "no lab-era law names (L1–L7, R7, §3d…) in what a human or ag
 
 await C("C3", "a lock's words cite §7 (Locks), where the spec keeps them, not §5 (Two planes)", () => {
   const bad = [];
-  for (const f of SAID) { if (!fs.existsSync(path.join(T, f))) continue;
+  for (const f of [...SAID, "shared/editschema.js", "tools/world.ts"]) { if (!fs.existsSync(path.join(T, f))) continue;   // + the editor's and the world CLI's words
     for (const s of literals(read(f))) if (/\block/i.test(s) && /§5\b/.test(s)) bad.push(`${f}: "${s.slice(0, 90)}"`); }
   return [!bad.length && /\*\*Locks\.\*\*/.test(SPEC.slice(SPEC.indexOf("## 7."), SPEC.indexOf("## 8."))), bad]; });
 
