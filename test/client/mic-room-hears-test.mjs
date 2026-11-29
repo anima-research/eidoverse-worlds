@@ -1051,12 +1051,19 @@ ms.setPttHeld(true);
 await tryUntil('gold under the key', () => gold());
 { const realRaf = globalThis.requestAnimationFrame, waiting = [];
   globalThis.requestAnimationFrame = (cb) => (waiting.push(cb), 0);   // no frame is called until the tab shows again
+  // the bar too (#383's review, 3): with no frame its meter samples nothing, so it is dark at the tail's end only by
+  // following the glyph's announcement in that turn (read after mictoggle.js's own listener has repainted)
+  const barAtRelease = barGoldNow();
+  let barAtEnd = null;
+  const offBar = bus.on('audio:ptt-tail-end', () => { barAtEnd ??= barGoldNow(); });
   const rel = releaseKey(() => ms.setPttHeld(false));
   const end = await rel.closed();
+  offBar();
   globalThis.requestAnimationFrame = realRaf;
   for (const cb of waiting) realRaf(cb);   // shown again: the loops that were waiting carry on (the bar's among them)
-  t('no frames at all (a hidden tab): the tail\'s timer still tells its end on time, and the gold goes then',
-    closedOnTime(end) && end.gold === false && end.hears === false, `${JSON.stringify(end)} ${state()}`); }
+  t('no frames at all (a hidden tab): the tail\'s timer still tells its end on time, and the gold goes then, from the bar too',
+    closedOnTime(end) && end.gold === false && end.hears === false && barAtRelease === true && barAtEnd === false,
+    `bar at the release=${barAtRelease} at the end=${barAtEnd} ${JSON.stringify(end)} ${state()}`); }
 vc.setPttMode(false);
 // (1, 5) a device that cannot build the gate: the sensitivity and push-to-talk hints say what the raw lane does
 const hintOf = (re) => [...document.querySelectorAll('#sec-audio [title]')].map((e) => e.title).find((x) => re.test(x)) || '';
