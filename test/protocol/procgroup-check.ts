@@ -22,8 +22,8 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 // PG40's stand-in suite, under the real run.ts: it leaves a process no walk by parent ids reaches, then exits or hangs. Never a pass (exit 3)
 if (process.env.PG40_STANDIN) {
-  const mid = "const {spawn}=require('node:child_process'); const g=spawn(process.execPath,['-e','setInterval(()=>{},1000)'],{stdio:'ignore',detached:true,windowsHide:true}); require('node:fs').writeFileSync(process.env.PG40_OUT,String(g.pid)); setTimeout(()=>process.exit(0),300);";
-  const m = spawn(process.execPath, ["-e", mid], { stdio: "ignore", detached: true, windowsHide: true });
+  const mid = "const {spawn}=require('node:child_process'); const g=spawn(process.execPath,['-e','setInterval(()=>{},1000)'],{stdio:'ignore',detached:true,windowsHide:true}); require('node:fs').writeFileSync(process.env.PG40_OUT,String(g.pid)); setTimeout(()=>process.exit(0),300);";   // win32 leaf: it must outlive its parent (attached, it would die in Bun's kill-on-close job); PG40 is Windows-only
+  const m = spawn(process.execPath, ["-e", mid], { stdio: "ignore", detached: true, windowsHide: true });   // win32: detached so the leaf's parent can exit under it (PG40, Windows-only)
   await new Promise((r) => m.on("exit", r));
   if (process.env.PG40_STANDIN === "hang") { setInterval(() => {}, 1000); await new Promise(() => {}); }
   process.exit(3);
@@ -397,7 +397,7 @@ const snapshot = () => { const t = PG.toolhelpTable(); if (!t?.some((r) => r.pid
 const running = (pid: number) => snapshot().some((r) => r.pid === pid);
 const IDLE = "setInterval(()=>{},1000)";
 /** A stand-in suite: starts `kid` detached, says its id, and exits after `ms` (or stays, ms 0). */
-const suiteScript = (kid: string, ms: number) => `const {spawn}=require('node:child_process'); const g=spawn(process.execPath,['-e',${JSON.stringify(kid)}],{stdio:'ignore',detached:true,windowsHide:true}); console.log('kid '+g.pid); ${ms ? `setTimeout(()=>process.exit(0),${ms})` : IDLE};`;
+const suiteScript = (kid: string, ms: number) => `const {spawn}=require('node:child_process'); const g=spawn(process.execPath,['-e',${JSON.stringify(kid)}],{stdio:'ignore',detached:true,windowsHide:true}); console.log('kid '+g.pid); ${ms ? `setTimeout(()=>process.exit(0),${ms})` : IDLE};`;   // win32 leaf: it must outlive the suite (attached, it would die in Bun's kill-on-close job); PG35-PG38, PG40 are Windows-only
 const startSuite = (script: string) => { const c = spawn(process.execPath, ["-e", script], { stdio: ["ignore", "pipe", "ignore"], windowsHide: true });
   let said = ""; c.stdout!.on("data", (b) => { said += b.toString(); }); const closed = new Promise((r) => c.on("close", r));
   return { c, closed, kid: () => Number(said.match(/kid (\d+)/)?.[1] ?? NaN), say: () => said }; };
@@ -414,7 +414,7 @@ if (win) { // PG35: a process still leaving as its suite exits is in the job at 
 } else na("PG35 a leaving process is not a leftover, on real Windows processes", "Windows only; PG34 checks the rule here");
 
 if (win) { // PG36: the suite exits, the process it started exits, and what THAT started stays: no walk by parent ids from the suite reaches it
-  const mid = `const {spawn}=require('node:child_process'); const g=spawn(process.execPath,['-e',${JSON.stringify(IDLE)}],{stdio:'ignore',detached:true,windowsHide:true}); require('node:fs').writeFileSync(process.env.PG36_OUT,String(g.pid)); setTimeout(()=>process.exit(0),300);`;
+  const mid = `const {spawn}=require('node:child_process'); const g=spawn(process.execPath,['-e',${JSON.stringify(IDLE)}],{stdio:'ignore',detached:true,windowsHide:true}); require('node:fs').writeFileSync(process.env.PG36_OUT,String(g.pid)); setTimeout(()=>process.exit(0),300);`;   // win32 leaf: it must outlive its parent (PG36, Windows-only)
   const out = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "pg36-")), "pid"); process.env.PG36_OUT = out;
   const s = startSuite(suiteScript(mid, 200)), job = J?.(s.c.pid!); await s.closed;
   await tryUntil("the process the suite started has started its own and left", () => fs.existsSync(out) && !running(s.kid()), { ms: 10_000, step: 100 });
@@ -440,7 +440,7 @@ if (win) { // PG37: a bystander whose parent id is a dead process's. A suite tha
 } else na("PG37 a bystander under a dead parent id is not the suite's", "Windows only");
 
 if (win) { // PG38: a gate that dies takes its suite with it: the job is killed when its last handle closes
-  const holder = `const PG=require(${JSON.stringify(fileURLToPath(new URL("../gate/procgroup.ts", import.meta.url)))}); const {spawn}=require('node:child_process'); const c=spawn(process.execPath,['-e',${JSON.stringify(IDLE)}],{stdio:'ignore',windowsHide:true,detached:true}); console.log('kid '+c.pid); let j=null; try { j=PG.winJob(c.pid,{killOnClose:process.argv[1]==='close'}); } catch {} console.log('job '+!!j); setTimeout(()=>process.exit(0),300);`;
+  const holder = `const PG=require(${JSON.stringify(fileURLToPath(new URL("../gate/procgroup.ts", import.meta.url)))}); const {spawn}=require('node:child_process'); const c=spawn(process.execPath,['-e',${JSON.stringify(IDLE)}],{stdio:'ignore',windowsHide:true,detached:true}); console.log('kid '+c.pid); let j=null; try { j=PG.winJob(c.pid,{killOnClose:process.argv[1]==='close'}); } catch {} console.log('job '+!!j); setTimeout(()=>process.exit(0),300);`;   // win32: the stand-in suite outlives its holder unless the job kills it (PG38, Windows-only)
   const run1 = async (mode: string) => { const c = spawn(process.execPath, ["-e", holder, mode], { stdio: ["ignore", "pipe", "ignore"], windowsHide: true }); let said = ""; c.stdout!.on("data", (b) => { said += b.toString(); });
     await new Promise((r) => c.on("close", r)); const kid = Number(said.match(/kid (\d+)/)?.[1] ?? NaN), made = /job true/.test(said);
     const gone = Number.isFinite(kid) && !!(await tryUntil("the suite goes with its gate", () => !running(kid), { ms: 3000, step: 100 }).catch(() => false));
