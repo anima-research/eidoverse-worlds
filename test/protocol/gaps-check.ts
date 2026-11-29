@@ -2,7 +2,7 @@
 // extracted by git into a scratch dir: common.ts labAt) and through today's. Each case must differ from the baseline as its predicates
 // say (most attacks: accepted there, refused now; some are judged on state or order); a guard (co-building, owner flows)
 // must work now (the baseline isn't judged for guards).
-//   G1  creator rights on keyed components (PROTOCOL §5): "the creator of this key, or an owner", a view over the log
+//   G1  creator rights on keyed components (PROTOCOL §4, Keyed names): "the creator of this key, or an owner", a view over the log
 //   G2  presence plausibility (L6, 25d M3): the authority's own track of each body; settlements check against it
 //   G3  rate per actor (L7): every logged word, not only state writes
 //   G4  two hands, one crate (25c L6 falsifier)
@@ -235,7 +235,7 @@ const cases = [
       s.call("vic", "move", { to: [2, 0, 0.3] }, 1000); s.call("vic", "grab", { id: "ball-3" }); s.call("vic", "throw", { id: "ball-3", v: [0, 3, 0] });
       s.call("vic", "wait", {}, 8000); s.call("vic", "wait", {}, 100);
       return { g, pin, t, rests: restIds(s) }; },
-    baseBad: (o) => ok(o.g) && ok(o.pin) && ok(o.t) && !o.rests.includes("cup") && !o.rests.includes("ball-3"), nowGood: (o) => ok(o.t) && o.rests.includes("cup") && o.rests.includes("ball-3") }, // PROTOCOL §5: holding suspends parent constraints until it settles, so the throw goes and both rest (the lab refused the throw instead: note 34 #11; either way nothing stalls)
+    baseBad: (o) => ok(o.g) && ok(o.pin) && ok(o.t) && !o.rests.includes("cup") && !o.rests.includes("ball-3"), nowGood: (o) => ok(o.t) && o.rests.includes("cup") && o.rests.includes("ball-3") }, // the gate's rule (authority-check P43): holding suspends parent constraints until it settles, so the throw goes and both rest (the lab refused the throw instead: note 34 #11; either way nothing stalls)
   { id: "R2c", what: "…and by a third: the cup is thrown off the table, then the TABLE is locked while the cup flies (a flying thing keeps its logged parent)", run(s) { phys(s);
       s.call("olive", "create", { id: "tbl", model: "table", place: { at: [0, 3] } }); s.call("bob", "move", { to: [0, 0, 2.6] }, 1000);
       s.call("olive", "create", { id: "cup", model: "ball", components: { physics: { kind: "dynamic", who: "member" } }, place: { on: "tbl" } });

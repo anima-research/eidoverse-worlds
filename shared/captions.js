@@ -18,7 +18,7 @@
 // Who may caption a screen: the ids in its `captioners` component, and anyone who may edit the screen.
 // Captions are durable world testimony like `say`; `end` clears current perception, not history.
 //
-// WHO IS THE CAPTIONER: the LIVE LEG. The sequencer stamps every caption entry with the writer's join generation
+// WHO IS THE CAPTIONER: the LIVE LEG. The server stamps every caption entry with the writer's join generation
 // (server/world.ts legGen: monotonic across restarts; a same-identity join is a takeover); a client cannot supply it.
 // The bag remembers the generation that wrote it: a lower one is refused as a superseded leg, a higher one takes over.
 // Supersession is thus the authority's fact, never a clock the bot claims. The owner's recovery is setting `captions` by
@@ -107,7 +107,7 @@ export function normalizeCaptionArgs(a) {
  *  args, or null. Lives HERE, before append, so a refusal never becomes
  *  history: a superseded leg (a lower generation than the one that wrote
  *  the bag), a duplicate or old `n` in the bag's session, or an `end` for a
- *  session that is not the current one. `gen` is the sequencer's stamp
+ *  session that is not the current one. `gen` is the server's stamp
  *  (server/requestwire.ts); entries that predate it read as generation 0. */
 export function captionRefusal(bag, args) {
   const cur = bag && typeof bag === 'object' ? bag : null;
