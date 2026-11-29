@@ -694,7 +694,7 @@ class Session {
               }
               this.channelOpen = true;
               const limit = Math.min(Math.max(p.history?.limit ?? 0, 0), 100);
-              const says = this.agent.inbox.filter((m) => m.kind === "say").slice(-limit);
+              const { says, truncated } = this.agent.sayHistory(limit);
               this.conn.sendResponse(req.id, {
                 channel: this.channelDescriptors()[0],
                 ...(limit ? {
@@ -705,7 +705,7 @@ class Session {
                     timestamp: new Date(m.ts).toISOString(),
                     content: [{ type: "text", text: wire.renderLine(authorOf(m.who), m.text ?? "") }],
                   })),
-                  historyTruncated: this.agent.inbox.filter((m) => m.kind === "say").length > limit,
+                  historyTruncated: truncated,
                 } : {}),
               });
               break;

@@ -2891,6 +2891,7 @@ export class WorldAgent {
   ping(p: { ts: number; kind: "mention" | "approach" | "depart" | "reach" | "touch"; who: string; text?: string }) { return this.senses.ping(p); }
   takePings() { return this.senses.takePings(); }
   skipInboxThrough(seq: number) { return this.senses.skipInboxThrough(seq); }
+  sayHistory(limit: number) { return this.senses.sayHistory(limit); }
   missedSince(...a: Parameters<AgentSenses["missedSince"]>) { return this.senses.missedSince(...a); }
   firstSaidSince(seq: number, limit: number) { return this.senses.firstSaidSince(seq, limit); }
   myPlace(...a: Parameters<AgentSenses["myPlace"]>) { return this.senses.myPlace(...a); }

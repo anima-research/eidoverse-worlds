@@ -507,12 +507,22 @@ export class AgentSenses {
     return out;
   }
 
+  /** Whether a trim has taken a say away: older chat existed than the inbox still holds (sayHistory). */
+  private saysTrimmed = false;
   /** Keep the inbox's newest INBOX_MAX lines; the unread cursor moves with the lines it indexes. */
   trimInbox() {
     const over = this.a.inbox.length - INBOX_MAX;
     if (over <= 0) return;
+    for (let i = 0; i < over && !this.saysTrimmed; i++) if (this.a.inbox[i].kind === "say") this.saysTrimmed = true;
     this.a.inbox.splice(0, over);
     this.inboxCursor = Math.max(0, this.inboxCursor - over);
+  }
+
+  /** The newest `limit` says this body heard (limit above 0), and whether older chat existed: more says than that, or
+   *  says a trim took away (the door's channels/open history). */
+  sayHistory(limit: number) {
+    const says = this.a.inbox.filter((m) => m.kind === "say");
+    return { says: says.slice(-limit), truncated: says.length > limit || this.saysTrimmed };
   }
 
   /** Advance the unread cursor past replayed history at or before `seq` (chat

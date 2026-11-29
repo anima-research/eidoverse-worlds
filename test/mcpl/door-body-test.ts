@@ -179,6 +179,22 @@ check("(2 m in front of a body is beside it, not in it)", !pointClass([0, 0, 0],
   check("...and look's unread lines are still the newest, then only what came since", first.at(-1) === `  Ann: line ${N + 9}` && next.join() === [0, 1, 2].map((i) => `  Ann: line ${N + 10 + i}`).join(), `${first.at(-1)} / ${next.join(" | ")}`);
   ag.close();
 }
+{
+  // ...and a trim that took says away is said: channels/open's history (sayHistory) reports older chat even when what's
+  // left holds fewer says than it asked for (bot #392 21)
+  const ag: any = new WorldAgent({ name: "historian", world: "w", url: noWorldUrl() });
+  const { INBOX_MAX } = await import("../../mcpl/agent-senses.ts");
+  ag.senses.hearSay({ seq: 1, ts: 1, actor: "Ann", args: { text: "an early say" } }, false);
+  for (let i = 0; i < INBOX_MAX + 10; i++) ag.inbox.push({ ts: 10 + i, kind: "arrive", who: `p${i}` });
+  ag.senses.hearSay({ seq: 2, ts: 99_999, actor: "Ann", args: { text: "a late say" } }, false);
+  ag.tick();
+  const h = ag.sayHistory?.(100);
+  check("a history after the inbox trimmed a say away says it is truncated (bot #392 21)", h?.says?.length === 1 && h.says[0].text === "a late say" && h.truncated === true, JSON.stringify(h));
+  const fresh: any = new WorldAgent({ name: "newcomer", world: "w", url: noWorldUrl() });
+  fresh.senses.hearSay({ seq: 1, ts: 1, actor: "Ann", args: { text: "hello" } }, false);
+  check("...while one that kept all its says isn't", fresh.sayHistory?.(100)?.truncated === false, JSON.stringify(fresh.sayHistory?.(100)));
+  ag.close(); fresh.close();
+}
 
 console.log("a walk carried across a rejoin");
 {
