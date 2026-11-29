@@ -50,8 +50,9 @@ const page = (js: string) => evalJson(`(async () => { ${js} })()`);
 const SX = 760, SY = 470;   // the viewport point every gesture aims at (client-check's place point: the ground in view)
 
 // the camera at rest: where it is now and eight frames later agree to a millimetre (a moving camera moves every frame)
-const CAM_STILL = `import('/lib/core.js').then(({ camera }) => new Promise((r) => { const a = camera.position.clone(); let n = 0; const f = () => (++n < 8 ? requestAnimationFrame(f) : r(camera.position.distanceTo(a) < 1e-3)); requestAnimationFrame(f); }))`;
-const CAM_STILL_EV = () => evalJson(`import('/lib/player/controller.js').then((m) => ({ free: m.isFreeCam(), cam: m.freeCamState() }))`).catch((e) => String(e).slice(0, 120));
+// (a stalled frame loop answers false after 2 s, so the probe's own deadline still runs: until checks it only between reads)
+const CAM_STILL = `import('/lib/core.js').then(({ camera }) => new Promise((r) => { const a = camera.position.clone(); let n = 0; setTimeout(() => r(false), 2000); const f = () => (++n < 8 ? requestAnimationFrame(f) : r(camera.position.distanceTo(a) < 1e-3)); requestAnimationFrame(f); }))`;
+const camEvidence = () => evalJson(`Promise.all([import('/lib/core.js'), import('/lib/player/controller.js')]).then(([{ camera }, m]) => ({ cam: camera.position.toArray().map((v) => Math.round(v * 1000) / 1000), free: m.isFreeCam(), freeCam: m.freeCamState() }))`).catch((e) => String(e).slice(0, 120));
 
 try {
   const bob = new WebSocket(BASE.replace("http", "ws") + "/ws"); const replies = new Map(); let rn = 0; let BOB = "";
@@ -80,7 +81,7 @@ try {
     // me. So: my body in, the free camera (build mode's own: no collision, so the houses below can't move it), then still
     check("(setup) my body is in", await waitFor(`import('/lib/player/mybody.js').then((m) => !!m.getMe())`, 30000));
     const still = await page(`return (await import('/lib/player/controller.js')).setFreeCam(true);`) === true && await waitFor(CAM_STILL, 15000);
-    check("(setup) the free camera holds still", still, still ? undefined : await CAM_STILL_EV());
+    check("(setup) the free camera holds still", still, still ? undefined : await camEvidence());
     const H = await page(`const { THREE, camera, canvas } = await import('/lib/core.js'); camera.updateMatrixWorld(); const r = canvas.getBoundingClientRect();
       const ray = new THREE.Raycaster(); ray.setFromCamera(new THREE.Vector2(((${SX} - r.left) / r.width) * 2 - 1, -((${SY} - r.top) / r.height) * 2 + 1), camera);
       const h = new THREE.Vector3(); return ray.ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0, 1, 0), -0.1), h) ? [h.x, h.y, h.z] : null;`);
@@ -112,7 +113,8 @@ try {
       const [lx, , lz] = S.localizePoint(ent, h.x, h.y, h.z), e = E.pickEdge(B0, lx, lz);
       return { cam: camera.position.toArray().map(r3), local: [r3(lx), r3(lz)], edge: e && \`\${e.axis}:\${e.x},\${e.z}\`, occupied: !!e && B0.levels[0].walls.some((w) => w[0] === e.axis && w[1] === e.x && w[2] === e.z) }; })()`).catch((e) => String(e).slice(0, 120));
     const view = await evalJson(`(async () => { const { canvas } = await import('/lib/core.js'), r = canvas.getBoundingClientRect(); return { rect: [r.left, r.top, r.width, r.height].map(Math.round), dpr: devicePixelRatio, px: [${SX}, ${SY}], target: (await import('/lib/edit/structure_ui.js')).structureSelection() }; })()`).catch((e) => String(e).slice(0, 80));
-    check("(setup) the camera is still before the click", await waitFor(CAM_STILL, 15000));
+    const stillAtClick = await waitFor(CAM_STILL, 15000);
+    check("(setup) the camera is still before the click", stillAtClick, stillAtClick ? undefined : await camEvidence());
     const aimPre = await aimAt();
     check("(setup) the click aims where house-b was put for it: local (1.5, 1), the edge between cells (1, 0) and (1, 1)", typeof aimPre === "object" && Math.abs(aimPre.local?.[0] - 1.5) < 0.05 && Math.abs(aimPre.local?.[1] - 1) < 0.05 && aimPre.occupied === false, aimPre);
     await press();
