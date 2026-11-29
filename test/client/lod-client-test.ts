@@ -264,7 +264,8 @@ console.log('\n  same-tier re-asks — the ask moves, the worn object stays\n');
   await settle(); drain();
   const before = obj(id);
   check('same: joined asked lod, wearing the original (tier full)', before?.userData.tierAsked === 'lod' && before?.userData.tier === 'full');
-  const mark = stub.colliderLog.length, lampMark = stub.lampLog.length, loads0 = loadsOf(id).length, caster0 = stub.casters.get(id);
+  const mark = stub.colliderLog.length, lampMark = stub.lampLog.length, loads0 = loadsOf(id).length, caster0 = stub.casters.get(id), casterMark = stub.casterLog.length;
+  const casterOps = () => stub.casterLog.slice(casterMark).filter((e: any) => e[1] === id);
   const lampOps = () => stub.lampLog.slice(lampMark).filter((e: any) => e[1] === `entity:${id}`);
   const kept0 = res().retiersKept;
   // the move itself refits the collider in place (a `place`); a swap is a remove + fit
@@ -273,8 +274,8 @@ console.log('\n  same-tier re-asks — the ask moves, the worn object stays\n');
   M.residencySweep(); await settle(); drain();
   check('walked in: the ask goes to full (one fetch) and the standing object is KEPT: same object, caster never released, collider and lamps untouched',
     loadsOf(id).length === loads0 + 1 && obj(id) === before && obj(id)?.userData.tierAsked === 'full' && stub.casters.get(id) === caster0
-      && swapOps().length === 0 && lampOps().length === 0 && res().retiersKept === kept0 + 1,
-    JSON.stringify({ loads: loadsOf(id).length - loads0, same: obj(id) === before, asked: obj(id)?.userData.tierAsked, caster: stub.casters.get(id) === caster0, colliderOps: swapOps(), lampOps: lampOps(), kept: res().retiersKept - kept0 }));
+      && swapOps().length === 0 && lampOps().length === 0 && casterOps().length === 0 && res().retiersKept === kept0 + 1,
+    JSON.stringify({ loads: loadsOf(id).length - loads0, same: obj(id) === before, asked: obj(id)?.userData.tierAsked, caster: stub.casters.get(id) === caster0, casterOps: casterOps(), colliderOps: swapOps(), lampOps: lampOps(), kept: res().retiersKept - kept0 }));
   check('walked in: the clone it did not wear is discarded (three\'s object dispose on each mesh); the standing object is not',
     discarded(lastClone(id)) && lastClone(id) !== before && untouched(before), JSON.stringify({ clone: disposals(lastClone(id)), standing: disposals(before) }));
   // and back out: the lod ask goes out again and is answered the original again → kept. (This stub answers every ask
@@ -368,12 +369,16 @@ console.log('\n  same-tier keeps — shared libs, in-flight interleavings, the p
 
   // R5: deleted while a same-tier answer is in flight (an id is never reused, so there is no re-create case)
   spawnAt('rc', 70, false); await settle(); drain();
+  const RC0 = obj('rc');
   stub.setHold(true); place('rc', 10); await beat();
+  const heldRc = stub.held.filter((x: any) => x.model === lib('rc')).length;   // the same-tier ask is out, held
   door('delete', { id: 'rc' });
   await settle();
   for (const x of stub.held.splice(0)) x.release(); stub.setHold(false); await settle(); drain();
   const keys = [lib('rc'), `${lib('rc')}#lod`];
-  check('R5\' delete in flight: the late clone is discarded (no one wears it)', discarded(lastClone('rc')), JSON.stringify(disposals(lastClone('rc'))));
+  // (#378 review 7) the late clone is the held ask's, not the standing one the delete discarded
+  check('R5\' delete in flight: the late clone is discarded (no one wears it)', heldRc === 1 && !!RC0 && lastClone('rc') !== RC0 && discarded(lastClone('rc')),
+    JSON.stringify({ heldRc, late: disposals(lastClone('rc')), lateIsStanding: lastClone('rc') === RC0 }));
   check('R5 delete in flight: nothing stands, no collider, refs net 0, no report',
     !stub.entities.has('rc') && !stub.colliders.has('rc') && keys.reduce((n, k2) => n + net(k2), 0) === 0 && stub.reports.length === 0,
     JSON.stringify({ has: stub.entities.has('rc'), refs: keys.map(net), reports: stub.reports.map((r: any) => String(r.e?.message ?? r.e)) }));
@@ -414,6 +419,16 @@ console.log('\n  same-tier keeps — shared libs, in-flight interleavings, the p
   check('R8c swap with a mesh component: the old model object is discarded, the mesh component is not and rides the new one',
     !!part && obj('mp') !== MP0 && discarded(MP0) && !(part.userData.disposed > 0) && part.parent === obj('mp'),
     JSON.stringify({ part: !!part, swapped: obj('mp') !== MP0, old: disposals(MP0), partDisposed: part?.userData.disposed ?? 0, onNew: part?.parent === obj('mp') }));
+  // (#378 review 10) what discardObject leaves alone, each on its own: another entity's frame riding the object
+  // (userData.entityId: a socket's cargo) and a light gizmo (isGizmo), with their subtrees; the object's own meshes go
+  { const { discardObject } = await import('../../client/lib/render/discard.js'), { THREE } = stub;
+    const root = watch(new THREE.Group()); const own = watch(new THREE.Mesh(new THREE.BoxGeometry(), new THREE.MeshBasicMaterial())); root.add(own);
+    const cargo = new THREE.Group(); cargo.userData.entityId = 'cargo'; const cargoMesh = watch(new THREE.Mesh(new THREE.BoxGeometry(), new THREE.MeshBasicMaterial())); cargo.add(cargoMesh); root.add(cargo);
+    const gizmo = watch(new THREE.Mesh(new THREE.SphereGeometry(0.1), new THREE.MeshBasicMaterial())); gizmo.userData.isGizmo = true; const bulb = watch(new THREE.Mesh(new THREE.BoxGeometry(), new THREE.MeshBasicMaterial())); gizmo.add(bulb); root.add(gizmo);
+    discardObject(root);
+    const n = (o: any) => o.userData.disposed ?? 0;
+    check('R8d discardObject: another entity\'s frame riding the object (entityId) and its subtree are left alone', n(own) === 1 && n(cargoMesh) === 0, JSON.stringify({ own: n(own), cargo: n(cargoMesh) }));
+    check('R8e discardObject: a light gizmo (isGizmo) and its subtree are left alone', n(own) === 1 && n(gizmo) === 0 && n(bulb) === 0, JSON.stringify({ own: n(own), gizmo: n(gizmo), bulb: n(bulb) })); }
   // the stand-ins (11-26 second review: makePlaceholder puts a new Mesh on the session-long _phGeo/_phMat for every
   // far join and every demote, and each promote, retire or cleared reservation dropped it undiscarded: +16 listeners on
   // _phMat per walk-away/walk-back of the loft, live)

@@ -8,7 +8,9 @@
 //   CD3 a DRAWN object discarded while another placement of the same model stands where it stood (a swap: the replacement
 //       on its spot) and a third beside it: the frame afterwards is the frame before it was added, pixel for pixel; no
 //       shared geometry or material was disposed; the standing placements keep their RenderObjects (listeners as before)
-//   CD4 the build ghost: holding a library model and putting it down (cancelGhost) N times leaves no listeners behind
+//   CD4 the build ghost: holding a library model (a ghost really held each time) and putting it down (cancelGhost) N
+//       times leaves no listeners, uniform buffers or programs behind; CD4b a hold still loading, overtaken by a later
+//       one, never shows (only the last asked stands); CD4c one cancelled while it loads never shows
 // The realizer's drop sites (a refused or same-tier re-tier, a stale load, a swap, a demote, a retire) are lod-client 4b/4c,
 // over a stub loader that counts the dispose events; this bench is what those events buy, on the real thing.
 //   bun test/client/clone-discard-check.ts   (its own scratch server, library, world and Chromium)
@@ -43,6 +45,7 @@ import { join } from "node:path";
 
 const WORLD = "clone-discard";
 const MODEL = "eidoverse/assets/models/clone_discard_pair.glb";
+const SLOW = "eidoverse/assets/models/clone_discard_slow.glb", SLOW2 = "eidoverse/assets/models/clone_discard_slow2.glb";
 const LIB = mkdtempSync(join(tmpdir(), "ew-clone-discard-lib-"));
 // two meshes, two materials: a shared proto with more than one RenderObject per clone
 {
@@ -58,6 +61,8 @@ const LIB = mkdtempSync(join(tmpdir(), "ew-clone-discard-lib-"));
   doc.createScene("s").addChild(quad(-0.4, "a", [0.9, 0.3, 0.2])).addChild(quad(-0.4, "b", [0.2, 0.5, 0.9]).setTranslation([0, 0.9, 0]));
   mkdirSync(join(LIB, "eidoverse/assets/models"), { recursive: true });
   writeFileSync(join(LIB, MODEL), await new NodeIO().writeBinary(doc));
+  // two more copies nothing has loaded yet: a ghost hold of one is slow (download, parse) beside one of the cached MODEL
+  for (const m of [SLOW, SLOW2]) writeFileSync(join(LIB, m), await new NodeIO().writeBinary(doc));
 }
 
 const bench = await scratchBench("clone-discard", { worlds: [WORLD], serverEnv: { EIDOVERSE_DIR: LIB } });
@@ -145,22 +150,36 @@ try {
   const swap = await js(`const g = globalThis, A = g.__A, D = g.__D, MS = g.__MS;
     const R2 = await A.loadGLB(${JSON.stringify(MODEL)}); R2.position.set(1.2, 0, 0); MS.add(R2);   // the replacement, on the spot
     const ref = await g.__settle(); const c0 = g.__count(), d0 = g.__sharedDisposed;
+    // a standing placement's RenderObjects go only by its own object 'dispose' (or a shared one's, counted above)
+    let standingDisposed = 0; for (const o of [g.__S, R2]) o.traverse((n) => { if (n.isMesh) n.addEventListener('dispose', () => { standingDisposed++; }); });
     const old = await A.loadGLB(${JSON.stringify(MODEL)}); old.position.set(1.2, 0, 0); MS.add(old);  // the object it replaces, drawn
     await g.__settle(); const cDrawn = g.__count();
     MS.remove(old); D.discardObject(old);
     const after = await g.__settle(); const c1 = g.__count();
     let diff = 0; if (ref && after) for (let j = 0; j < ref.length; j++) if (ref[j] !== after[j]) diff++;
     let lit = 0; if (after) for (let j = 0; j < after.length; j += 4) if (after[j] > 60) lit++;
-    return { settled: !!ref && !!after, diff, lit, sharedDisposed: g.__sharedDisposed - d0, listeners: [c0.listeners, cDrawn.listeners, c1.listeners], ubos: [c0.uniformBuffers, cDrawn.uniformBuffers, c1.uniformBuffers] };`);
+    return { settled: !!ref && !!after, diff, lit, sharedDisposed: g.__sharedDisposed - d0, standingDisposed, listeners: [c0.listeners, cDrawn.listeners, c1.listeners], ubos: [c0.uniformBuffers, cDrawn.uniformBuffers, c1.uniformBuffers] };`);
   later("CD3 a drawn object discarded with its replacement on its spot and another placement beside it: the frame after is the frame before it came, no shared geometry or material disposed, the standing two keep their RenderObjects",
-    swap.settled && swap.diff === 0 && swap.lit > 0 && swap.sharedDisposed === 0 && swap.listeners[1] > swap.listeners[0] && swap.listeners[2] === swap.listeners[0],
+    swap.settled && swap.diff === 0 && swap.lit > 0 && swap.sharedDisposed === 0 && swap.standingDisposed === 0 && swap.listeners[1] > swap.listeners[0] && swap.listeners[2] === swap.listeners[0],
     JSON.stringify(swap));
 
   const ghost = await js(`const g = globalThis, B = await import('/lib/edit/build.js'); await g.__settle(); const a = g.__count();
-    for (let i = 0; i < ${N}; i++) { await B.holdGhost(${JSON.stringify(MODEL)}, 'pair'); B.cancelGhost(); }
+    let held = 0; for (let i = 0; i < ${N}; i++) { await B.holdGhost(${JSON.stringify(MODEL)}, 'pair'); if (B.hasGhost()) held++; B.cancelGhost(); }
     for (let i = 0; i < 4; i++) await new Promise((r) => requestAnimationFrame(r)); const b = g.__count();
-    return { listeners: b.listeners - a.listeners, uniformBuffers: b.uniformBuffers - a.uniformBuffers, programs: b.programs - a.programs };`).catch((e: any) => ({ error: String(e).slice(0, 300) }));
-  later(`CD4 the build ghost: held and put down ${N} times, its clones leave no listeners on the shared proto`, !ghost.error && ghost.listeners <= 0, JSON.stringify(ghost));
+    return { held, listeners: b.listeners - a.listeners, uniformBuffers: b.uniformBuffers - a.uniformBuffers, programs: b.programs - a.programs };`).catch((e: any) => ({ error: String(e).slice(0, 300) }));
+  later(`CD4 the build ghost: held (each time) and put down ${N} times, its clones leave no listeners, uniform buffers or programs behind`,
+    !ghost.error && ghost.held === N && ghost.listeners <= 0 && ghost.uniformBuffers <= 0 && ghost.programs <= 0, JSON.stringify(ghost));
+  // (#378 review 4) a later hold or a cancel overtakes a hold still loading: only the last one asked for stands
+  const race = await js(`const { scene } = await import('/lib/core.js'), B = await import('/lib/edit/build.js'); const n0 = scene.children.length;
+    const slow = B.holdGhost(${JSON.stringify(SLOW)}, 'slow'); await B.holdGhost(${JSON.stringify(MODEL)}, 'pair'); const fastFirst = B.ghostPose()?.lib; await slow;
+    const after = { n: scene.children.length - n0, lib: B.ghostPose()?.lib, fastFirst };
+    B.cancelGhost(); after.cancelled = scene.children.length - n0;
+    const slow2 = B.holdGhost(${JSON.stringify(SLOW2)}, 'slow2'); B.cancelGhost(); await slow2;
+    after.cancelledInFlight = { n: scene.children.length - n0, held: B.hasGhost() };
+    return after;`).catch((e: any) => ({ error: String(e).slice(0, 300) }));
+  later("CD4b a hold overtaken by a later one: only the later ghost stands, and a cancel takes it out (none left in the scene)",
+    !race.error && race.n === 1 && race.lib === MODEL && race.cancelled === 0, JSON.stringify(race));
+  later("CD4c a hold cancelled while it loads: nothing appears once it lands", !race.error && race.cancelledInFlight?.n === 0 && race.cancelledInFlight?.held === false, JSON.stringify(race));
   const gpu = await gpuState(), dead = isDead(gpu), ev = JSON.stringify({ ...gpu, preDead, platform: process.platform, forcedWebGL: FORCE_WEBGL, counts: plain });
   if (dead && preDead && !FORCE_WEBGL && gpu.backend === "webgpu") {
     check("CDG the device was the browser's to lose: headless WebGPU, taken away (gpulost or three saw it), on the host where WebGL 2 isn't forced", true, ev);

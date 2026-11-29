@@ -41,6 +41,7 @@ const _hit = new THREE.Vector3();
 // ============================================================ state
 
 let ghost = null;         // { obj, lib, yaw, scale } — a thing not yet placed
+let ghostAsk = 0;         // each hold and each cancel; a hold whose load lands after a later one never shows
 let selected = null;      // { id, obj } — the selection's primary thing, resolved to its object (edit/selection.js is the truth)
 let dragging = null;      // { id, armed, before, grab, … } from a press on a thing: a move once armed (DRAG_SLOP)
 
@@ -240,6 +241,7 @@ export async function holdPicture() {
 export async function holdGhost(lib, label) {
   setBuildMode(true, { quiet: true });   // choosing a thing to place is intent enough
   cancelGhost();
+  const ask = ++ghostAsk;
   deselect();
   try {
     let obj;
@@ -255,6 +257,8 @@ export async function holdGhost(lib, label) {
       obj.userData.noCamCollide = true;
     } else {
       obj = await loadGLB(lib);
+      // overtaken while it loaded (a later hold, or a cancel): it is never shown, and its clone goes (render/discard.js)
+      if (ask !== ghostAsk) { discardObject(obj); return; }
       ghostify(obj);
     }
     ghost = { obj, lib, yaw: 0, scale: 1 };
@@ -268,6 +272,7 @@ export async function holdGhost(lib, label) {
 }
 
 export function cancelGhost() {
+  ghostAsk++;   // a hold still loading is overtaken
   // the ghost is never drawn again (placing makes a new thing): what drawing and loadGLB's compile made for it goes
   if (ghost) { scene.remove(ghost.obj); discardObject(ghost.obj); ghost = null; release(); }
 }

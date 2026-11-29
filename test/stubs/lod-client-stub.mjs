@@ -71,6 +71,8 @@ export async function loadGLB(lib, { tier = 'full' } = {}) {
     : { asset: { extras: {} } };
   const g = new THREE_.Group();
   g.add(new THREE_.Mesh(new THREE_.BoxGeometry(1, 1, 1), new THREE_.MeshBasicMaterial()));
+  // a second mesh, one level down (#378 review 6): a drop site that reached only the first mesh would leave it undisposed
+  { const sub = new THREE_.Group(); sub.add(new THREE_.Mesh(new THREE_.BoxGeometry(1, 1, 1), new THREE_.MeshBasicMaterial())); g.add(sub); }
   // a swing (realized-lifecycle's part sockets): a named pivot 2 m up, its plank hanging 1.5 m under it
   if (/swing/.test(lib)) { const pivot = new THREE_.Group(); pivot.name = 'pivot'; pivot.position.set(0, 2, 0); const plank = new THREE_.Group(); plank.name = 'plank'; plank.position.set(0, -1.5, 0); pivot.add(plank); g.add(pivot); }
   g.userData.glbKey = ask.tier === 'lod' ? `${lib}#lod` : lib;
@@ -104,8 +106,10 @@ export const attachLamps = (_root, owner) => { lampOwners.set(owner, (lampOwners
 export const releaseOwner = (owner) => { lampOwners.delete(owner); lampLog.push(['release', owner]); };
 /** the rig's caster registry as the realizer drives it: id -> obj (registered at the promote tail, released at retire/demote) */
 export const casters = new Map();
-export const registerCaster = (id, obj) => { casters.set(id, obj); };
-export const releaseCaster = (id) => { casters.delete(id); };
+/** ['register' | 'release', id] in order (#378 review 8: a keep that released and re-registered its caster is a churn) */
+export const casterLog = [];
+export const registerCaster = (id, obj) => { casters.set(id, obj); casterLog.push(['register', id]); };
+export const releaseCaster = (id) => { if (casters.has(id)) casterLog.push(['release', id]); casters.delete(id); };
 export const makeLight = () => new THREE_.Group();
 export const makeLightGizmo = (color) => { const m = new THREE_.Mesh(new THREE_.SphereGeometry(0.13), new THREE_.MeshBasicMaterial({ color })); m.userData.gizmo = true; return m; };
 /** the rig's request table as the realizer drives it (comp.light): key -> spec */

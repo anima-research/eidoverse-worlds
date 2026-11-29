@@ -29,8 +29,8 @@ const wq = await import('../../client/lib/render/warmqueue.js');
 const fol = await import('../../client/lib/vegetation/foliage.js');
 const { discardObject } = await import('../../client/lib/render/discard.js');
 const { check, done } = suite('warm-release');
-const tick = () => new Promise((r) => setTimeout(r, 5));
-const until = async (f, n = 400) => { for (let i = 0; i < n && !f(); i++) await tick(); return f(); };
+// a barrier, not a clock: a no-op warm at the same priority runs after every warm already queued (warm's stable insert)
+const queued = () => wq.warm('barrier', async () => {}, { p: wq.P_AMBIENT });
 const mesh = (name) => { const m = new THREE.Mesh(new THREE.BoxGeometry(), new THREE.MeshStandardMaterial()); m.name = name; return m; };
 
 // WR1 / WR2: warmDepth over three meshes, released after the first compile
@@ -55,7 +55,7 @@ const coreOf = (g) => { let c = null; g.traverse((o) => { if (o.userData?.foliag
   fol.setFoliageMode('soft');
   const g = clone(), core = coreOf(g);
   discardObject(g); compiled.length = 0;
-  fol.setFoliageMode('fast'); await until(() => compiled.length > 0, 60);
+  fol.setFoliageMode('fast'); await queued();
   check('WR3 fast foliage after the last clone is discarded: nothing is compiled against the discarded core', !!core && !compiled.includes(core), { core: !!core, compiled: compiled.map((o) => o.name) });
 }
 
@@ -68,13 +68,13 @@ const coreOf = (g) => { let c = null; g.traverse((o) => { if (o.userData?.foliag
   fol.setFoliageMode('fast');          // fast already: registering queues the core's warm at once
   fol.registerFoliage(g); const core = coreOf(g);
   discardObject(g);                    // before the queue runs it
-  await until(() => compiled.length > 0, 60);
+  await queued();
   check('WR4 a foliage warm queued before its core is discarded compiles nothing against it', !!core && !compiled.includes(core), { core: !!core, compiled: compiled.map((o) => o.name) });
   // WR5: a live core warms (the control: the bench can see a foliage compile)
   const mat3 = new THREE.NodeMaterial({ transparent: true, opacity: 1 }); mat3.map = new THREE.Texture();
   const live = new THREE.Group(); live.add(new THREE.Mesh(new THREE.BoxGeometry(), mat3)); compiled.length = 0;
   fol.registerFoliage(live); const lc = coreOf(live);
-  await until(() => compiled.includes(lc));
+  await queued();
   check('WR5 (control) a live core in fast foliage is warmed', !!lc && compiled.includes(lc), { compiled: compiled.map((o) => o.name) });
 }
 done();
