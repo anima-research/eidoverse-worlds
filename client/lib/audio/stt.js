@@ -94,8 +94,8 @@ export function setSTT(on) {
     }
     else if (wanted) { wanted = false; rec = null; mark('stopped: mic is off'); report('stt', 'stopped: mic is off'); }
   };
-  // a caption engine that starts but hears nothing must say so in chat (report() is console-only), as does a start()
-  // that throws (below)
+  // a caption engine that starts but hears nothing must say so in chat (the chat line outlasts a toast), as does a
+  // start() that throws (below)
   let sawAudio = false;
   rec.onaudiostart = () => { sawAudio = true; mark('audio reached the recognizer', 'audiostart'); };
   rec.onstart = () => {
@@ -133,14 +133,15 @@ export function setSTT(on) {
       'not-allowed': 'captions: speech recognition was denied — it needs its own permission, separate from the mic',
       'service-not-allowed': 'captions: speech recognition was denied by the browser or OS',
       'network': 'captions: the speech recognizer is unreachable (it runs on Google servers, not locally)',
-      'language-not-supported': `captions: no recognizer for ${rec.lang}`,
+      'language-not-supported': `captions: no recognizer for ${me.lang}`,   // this recognizer's: `rec` may be gone or replaced
     }[e.error];
     const m = said ?? `captions stopped: ${e.error}`;
     flashHint(m); logChat('*', m);
   };
   if (!keyAllows()) return;   // PTT key up: the press starts it (pttSync)
   try { rec.start(); listening = true; } catch (e) {
-    report('stt', e); wanted = false;
+    // said once, as the no-recognizer case above is: the hint and its chat line (report() would toast it a second time)
+    console.warn('[stt] start failed', e); wanted = false;
     const m = `captions couldn’t start: ${e?.message ?? e}`;
     flashHint(m); logChat('*', m);
   }

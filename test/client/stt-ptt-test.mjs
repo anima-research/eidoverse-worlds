@@ -93,12 +93,29 @@ vc.setPttMode(false);
 FakeSR.lateEnd = false;
 
 // G2-010: a start() that throws says so in chat, not only in the console
+const toasts = [];
+(await import('../../client/lib/base.js')).setErrorSink((ctx, m) => { toasts.push(`${ctx}: ${m}`); });   // report()'s toast (ui.js errorToast)
 vc.setSttConsent(false);
 FakeSR.failStart = true;
-hints.length = 0;
+hints.length = 0; toasts.length = 0;
+const quiet = console.error; console.error = () => {};
 vc.setSttConsent(true);
+console.error = quiet;
 FakeSR.failStart = false;
 t('start() throws: a hint names the failure', hints.some((m) => /captions/.test(m) && /InvalidStateError/.test(m)));
+// …once: the hint and its chat line, not also report()'s error toast for the same failure (bot #391 18)
+t('start() throws: no second, error-toast report of it', toasts.length === 0, JSON.stringify(toasts));
+
+// a recognizer's late language error after captions went off reads its own language, not the cleared `rec` (bot #391 5)
+vc.setSttConsent(true);
+const gone = rec;
+vc.setSttConsent(false);
+hints.length = 0;
+let threw = null;
+console.error = () => {};
+try { gone.onerror?.({ error: 'language-not-supported' }); } catch (e) { threw = e; }
+console.error = quiet;
+t('a late language-not-supported after captions off names the language, and does not throw', !threw && hints.some((m) => /no recognizer for /.test(m)), String(threw));
 
 console.log(`\n${ok} ok, ${bad} failed`);
 process.exit(bad ? 1 : 0);
