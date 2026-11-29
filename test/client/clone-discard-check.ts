@@ -203,7 +203,8 @@ try {
   // in hand. The page's file picker and the store's /upload are stood in for here: each pick is handed a file at once, and
   // each upload answers only when the row lets it
   const pics = await js(`const B = await import('/lib/edit/build.js');
-    const click0 = HTMLInputElement.prototype.click, fetch0 = globalThis.fetch, names = ['cd_a.png', 'cd_b.png', 'cd_c.png', 'cd_d.png'], answer = {};
+    const click0 = HTMLInputElement.prototype.click, fetch0 = globalThis.fetch, names = ['cd_a.png', 'cd_b.png', 'cd_c.png', 'cd_d.png'], answer = {}, started = {};
+    const startOf = (k) => (started[k] ??= Promise.withResolvers());   // resolved when that file's upload is sent (no clock)
     HTMLInputElement.prototype.click = function () {
       if (this.type !== 'file') return click0.call(this);
       const dt = new DataTransfer(); dt.items.add(new File([new Uint8Array(8)], names.shift(), { type: 'image/png' }));
@@ -211,20 +212,20 @@ try {
     };
     globalThis.fetch = (u, o) => {
       if (!String(u).startsWith('/upload?')) return fetch0(u, o);
-      const name = new URLSearchParams(String(u).slice(8)).get('name');
+      const name = new URLSearchParams(String(u).slice(8)).get('name'); startOf(name).resolve(true);
       return new Promise((r) => { answer[name] = () => r(new Response(JSON.stringify({ path: 'store/images/' + name }), { status: 200, headers: { 'content-type': 'application/json' } })); });
     };
-    const waitFor = async (k) => { for (let i = 0; i < 200 && !answer[k]; i++) await new Promise((r) => setTimeout(r, 10)); return !!answer[k]; };
+    const sent = (k) => startOf(k).promise;
     try {
-      const a = B.holdPicture(); const aUp = await waitFor('cd_a.png');
-      const b = B.holdPicture(); const bUp = await waitFor('cd_b.png');
+      const a = B.holdPicture(); const aUp = await sent('cd_a.png');
+      const b = B.holdPicture(); const bUp = await sent('cd_b.png');
       answer['cd_a.png']?.(); await a; const afterA = B.ghostPose()?.lib ?? null;
       answer['cd_b.png']?.(); await b;
       const lib = B.ghostPose()?.lib ?? null; B.cancelGhost();
       // a cancel while C uploads, and a model hold while D uploads, each overtake the pick
-      const c = B.holdPicture(); const cUp = await waitFor('cd_c.png'); B.cancelGhost(); answer['cd_c.png']?.(); await c;
+      const c = B.holdPicture(); const cUp = await sent('cd_c.png'); B.cancelGhost(); answer['cd_c.png']?.(); await c;
       const cancelled = B.hasGhost();
-      const d = B.holdPicture(); const dUp = await waitFor('cd_d.png'); await B.holdGhost(${JSON.stringify(MODEL)}, 'pair');
+      const d = B.holdPicture(); const dUp = await sent('cd_d.png'); await B.holdGhost(${JSON.stringify(MODEL)}, 'pair');
       answer['cd_d.png']?.(); await d; const overtaken = B.ghostPose()?.lib ?? null; B.cancelGhost();
       return { aUp, bUp, afterA, lib, cUp, cancelled, dUp, overtaken };
     } finally { HTMLInputElement.prototype.click = click0; globalThis.fetch = fetch0; }`).catch((e: any) => ({ error: String(e).slice(0, 300) }));
