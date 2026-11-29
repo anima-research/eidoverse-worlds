@@ -214,6 +214,22 @@ for (const [what, echo] of [["a timed-out write that landed (its own echo first)
   b.remove();
 }
 S.reply = { ok: true };
+// G2-084 (bot #391 6): a second commit inside the first one's 1.2 s "✓ logged" window, refused, must not still read logged
+{
+  const b = fresh();
+  const sl = b.querySelector('input[type="range"]') as HTMLInputElement;
+  sl.value = "7"; sl.dispatchEvent(new Event("input"));
+  const btn = b.querySelector("button.dirty") as HTMLButtonElement;
+  S.reply = { ok: true, act: 1 }; btn.click();
+  await tryUntil("the first commit reads logged", () => btn.textContent === "✓ logged" || null, { ms: 1000 });
+  sl.value = "8"; sl.dispatchEvent(new Event("input"));
+  S.reply = { ok: false, refused: { code: "rights", reason: "the sky takes editWorld" } }; btn.click();
+  await tryUntil("the refusal is handled", () => btn.classList.contains("dirty") || null, { ms: 1000 });
+  check("G2-084 a refusal inside the last success's ✓ logged window doesn't read logged", btn.textContent !== "✓ logged" && btn.classList.contains("dirty"), `${btn.textContent} dirty=${btn.classList.contains("dirty")}`);
+  await pause("the first success's 1.2 s label timer", 1300);
+  b.remove();
+}
+S.reply = { ok: true };
 
 console.log(`\n${pass} passed, ${fail} failed\n`);
 process.exit(fail ? 1 : 0);

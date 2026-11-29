@@ -320,8 +320,11 @@ export function paintSky(body) {
 
   commit.textContent = '✓ log to world';
   commit.title = 'share this sky with everyone, permanently';
+  let loggedTimer = 0;
   commit.onclick = async () => {
-    // clean at once, so the write's own echo (which can beat its reply) forgets `local`; a refusal makes it unsaved again
+    // clean at once, so the write's own echo (which can beat its reply) forgets `local`; a refusal makes it unsaved again.
+    // A ✓ logged still showing is the last write's, not this one's
+    clearTimeout(loggedTimer); commit.textContent = '✓ log to world';
     commit.classList.remove('dirty');
     const before = loggedSky();
     const r = await sendOps([{ verb: 'sky', args: gather() }], { what: 'the sky', expect: false });
@@ -329,7 +332,7 @@ export function paintSky(body) {
     // or someone else's sky): then the log speaks, and an unsaved mark would sit over its values
     if (!r?.ok) { if (loggedSky() === before) commit.classList.add('dirty'); return; }
     commit.textContent = '✓ logged';
-    setTimeout(() => { commit.textContent = '✓ log to world'; }, 1200);
+    loggedTimer = setTimeout(() => { commit.textContent = '✓ log to world'; }, 1200);
   };
   body.appendChild(commit);
 
