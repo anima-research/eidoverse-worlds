@@ -24,8 +24,12 @@ export function processTable(platform: NodeJS.Platform = process.platform): Row[
     if (r.error || r.status !== 0) console.error(`[procgroup] the Windows process table didn't answer (${r.error?.message ?? `exit ${r.status}`}); killing by tree only`);
     return parseWinTable(r.stdout ?? "");
   }
-  const r = spawnSync("ps", ["-A", "-o", "pid=,pgid=,ppid=,stat="], { encoding: "utf8", timeout: 30_000 });
-  return parsePsTable(r.stdout ?? "");
+  return psTable(30_000) ?? [];
+}
+/** `ps`'s table, or null when it didn't answer within `ms` or failed: unknown, never an empty table. */
+function psTable(ms: number): Row[] | null {
+  const r = spawnSync("ps", ["-A", "-o", "pid=,pgid=,ppid=,stat="], { encoding: "utf8", timeout: ms, killSignal: "SIGKILL" });
+  return r.error || r.status !== 0 ? null : parsePsTable(r.stdout);
 }
 
 export function parsePsTable(out: string): Row[] {
@@ -117,7 +121,8 @@ export async function killSuiteAsync(root: number, sig: NodeJS.Signals, platform
  *  exited leader too, since its group outlives it while a member runs (run-client). On POSIX a SIGKILL is only delivered,
  *  not done: a member still runs until the kernel schedules its exit (a big heap takes ~100 ms a GB to free), so this waits,
  *  up to `ms`, until no group has a member that isn't a zombie (PG24, CI run 46298736909: both grandchildren still up after
- *  run-client exited). A zombie is ps's sense of gone: on Linux a multithreaded process whose leading thread has exited reads
+ *  run-client exited); a `ps` that fails or doesn't answer in the time left counts as unknown, so the wait goes on (review
+ *  #395). A zombie is ps's sense of gone: on Linux a multithreaded process whose leading thread has exited reads
  *  as one while its other threads still free its memory (cold read, 11-29). */
 export function killSuiteAtExit(roots: number | number[], platform: NodeJS.Platform = process.platform, ms = platform === "win32" ? 5000 : 2000): void {
   const ids = [roots].flat();
@@ -125,7 +130,9 @@ export function killSuiteAtExit(roots: number | number[], platform: NodeJS.Platf
     for (const r of ids) try { process.kill(-r, "SIGKILL"); } catch { /* gone */ }
     const end = performance.now() + ms, nap = new Int32Array(new SharedArrayBuffer(4));
     while (ids.length && performance.now() < end) {
-      const t = processTable(platform); if (!ids.some((r) => suiteMembers(r, t, platform).length)) return;
+      // a failed or late `ps` is unknown, not gone: poll again until the bound; each call gets only the time that's left
+      const t = platform === "linux" ? processTable(platform) : psTable(Math.max(1, Math.ceil(end - performance.now())));
+      if (t && !ids.some((r) => suiteMembers(r, t, platform).length)) return;
       Atomics.wait(nap, 0, 0, 10);   // synchronous on purpose: an "exit" handler has no event loop left, and the signal handlers call process.exit next
     }
     return;

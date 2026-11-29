@@ -7,6 +7,7 @@
 // evidence kept, leftover files set aside, sibling builds, the output cut, OPTIONAL rows, the preflight. PG23: deploy retries.
 // PG24: run-client's Ctrl+C (a real console Ctrl+C on Windows) ends its test's whole tree.
 // PG25–PG29: the gate's environment filter, the record a receipt hashes, and the manifest writer (review #375).
+// PG30: the at-exit wait through ps: a failed or stalled read is unknown, never "gone" (review #395).
 //   bun test/protocol/procgroup-check.ts
 import { spawn, spawnSync } from "node:child_process";
 import { processTable, parsePsTable, parseWinTable, suiteMembers, killSuite } from "../gate/procgroup.ts";
@@ -330,5 +331,27 @@ if (process.platform === "win32") dlopen("kernel32.dll", { SetConsoleCtrlHandler
   const got = { nested: spliceGenerated(nested, B, E, "| x |"), twice: spliceGenerated(twice, B, E, "| x |"), one: typeof generatedBlock === "function" ? generatedBlock(`${B}\n| a |\n${E}\n`, B, E) : "none" };
   check("PG29 a doc with a second or nested generated block is refused by --write-manifest, and --check-manifest reads the block from the same helper",
     got.nested === null && got.twice === null && JSON.stringify(got.one) === JSON.stringify({ a: B.length, b: B.length + 7 }) && /at = generatedBlock\(t, BEGIN, END\)/.test(rs), got); }
+{ // PG30 (review #395 1, 2): the at-exit wait through `ps` (macOS, other POSIX; run here as "darwin") takes a failed read as
+  // unknown, so it waits out its bound rather than calling every group gone, and a stalled `ps` ends at the bound, not at
+  // ps's own 30 s. A fake `ps` first on PATH fails or stalls; with the real one the wait ends as soon as the group is gone
+  if (win) na("PG30 the at-exit wait through ps: a failed read isn't 'gone', a stalled one ends at the bound", "POSIX ps");
+  else {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "pg30-")), PGURL = new URL("../gate/procgroup.ts", import.meta.url).href;
+    const run = (name: string, ps: string | null) => {
+      const bin = path.join(dir, name); fs.mkdirSync(bin);
+      if (ps !== null) { fs.writeFileSync(path.join(bin, "ps"), `#!/bin/sh\n${ps}\n`); fs.chmodSync(path.join(bin, "ps"), 0o755); }
+      const script = `import { spawn } from "node:child_process"; import { killSuiteAtExit } from ${JSON.stringify(PGURL)};
+const g = spawn("sleep", ["30"], { detached: true, stdio: "ignore" }); await new Promise((r) => setTimeout(r, 100));
+process.env.PATH = ${JSON.stringify(bin)} + ":" + process.env.PATH;
+const t0 = performance.now(); killSuiteAtExit(g.pid, "darwin", 1000); console.log(Math.round(performance.now() - t0));`;
+      const r = spawnSync(process.execPath, ["-e", script], { encoding: "utf8", timeout: 45_000, env: { ...process.env, BUN_RUNTIME_TRANSPILER_CACHE_PATH: "0" } });
+      return Number(r.stdout.trim().split("\n").pop()) || `no answer: ${r.error?.message ?? r.stderr.slice(-200)}`;
+    };
+    const got = { real: run("real", null), fails: run("fails", "exit 1"), stalls: run("stalls", "exec sleep 30") };
+    try { fs.rmSync(dir, { recursive: true, force: true }); } catch { /* left in tmp */ }
+    check("PG30 the at-exit wait through ps (1 s bound): a failed read isn't 'gone' (waits the bound out), a stalled ps ends near the bound, not at its own 30 s; with the real ps it ends once the group is gone",
+      typeof got.real === "number" && got.real < 900 && typeof got.fails === "number" && got.fails >= 900 && typeof got.stalls === "number" && got.stalls >= 900 && got.stalls < 2500, got);
+  }
+}
 
 done();
