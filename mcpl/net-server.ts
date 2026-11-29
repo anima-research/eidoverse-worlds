@@ -918,7 +918,7 @@ const LIFECYCLE_NOT_GRANTED = "your host hasn't granted this door channels.lifec
  *  decides). Null when it couldn't be asked (bounded, fails fast): callers fail closed for a chosen destination. */
 type AccessAnswer = { exists: boolean; you: "enter" | "watch" | "none"; why?: string; found?: { ok: boolean; why?: string } };
 /** How often a session writes its seen-time and watermark to state.json. A setting: prelude-close-test runs it fast. */
-const SEEN_MS = Number(process.env.MCPL_SEEN_MS ?? 60_000);
+const SEEN_MS = ((n) => (Number.isFinite(n) && n > 0 ? n : 60_000))(Number(process.env.MCPL_SEEN_MS || 60_000));
 const ACCESS_PROBE_MS = Number(process.env.MCPL_ACCESS_PROBE_MS ?? 2_000);   // a setting: the admit test holds /access longer
 async function accessProbe(name: string, token: string): Promise<AccessAnswer | null> {
   // URL surgery, not string surgery: a WORLD_URL with a query string or mount path defeats a regex replace

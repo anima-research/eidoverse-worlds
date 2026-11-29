@@ -980,8 +980,10 @@ export class WorldAgent {
 
   private invalidateBodyAsset(name: string) {
     forgetReadings(this.httpBase, name);   // the rig, stature and skeleton all come from that one read
+    // the next fall's body is built afresh, whichever avatar it was built for: one worn before may be worn again (the
+    // worn one's reading is still cached, so that costs no request)
+    this.bodyFileRev++;
     if (nameFromAvatarPath(this.avatar) === name) {
-      this.bodyFileRev++;   // the next fall's body is built from the new bytes (ensureBody)
       this.selfBodyGeneration = ++this.bodyGenerationCounter;
       this.bodyReader?.forget(this.name);
       if (this.statureFor === this.avatar) this.measureStature();
@@ -1162,9 +1164,10 @@ export class WorldAgent {
       else if (d.world.includes("terrain") || (!live && !W.terrain)) this.ground.dropTerrain();
       // someone else reshaped the ground: this body is told (its feet follow the ground without a word otherwise)
       if (live && reground && built) this.senses.noteGround(actor ?? "world", prev, W, this.ground.heightAt(this.pos.x, this.pos.z) - feet, ts ?? this.serverNow());
-      if (d.world.includes("terrain")) { if (W.terrain) this.worldInfo.terrain = { seed: W.terrain.seed, size: W.terrain.size, amplitude: W.terrain.amplitude, flatRadius: W.terrain.flatRadius }; else delete this.worldInfo.terrain; }
-      if (d.world.includes("sky")) this.senses.skyState = W.sky as typeof this.senses.skyState;
-      if (d.world.includes("grass")) { if (W.grass) this.worldInfo.grass = this.grassInfo(W.grass); else delete this.worldInfo.grass; }
+      // a join's view (diffed from nothing) sets these whatever they are: one removed while away says so only by its absence
+      if (!live || d.world.includes("terrain")) { if (W.terrain) this.worldInfo.terrain = { seed: W.terrain.seed, size: W.terrain.size, amplitude: W.terrain.amplitude, flatRadius: W.terrain.flatRadius }; else delete this.worldInfo.terrain; }
+      if (!live || d.world.includes("sky")) this.senses.skyState = W.sky as typeof this.senses.skyState;
+      if (!live || d.world.includes("grass")) { if (W.grass) this.worldInfo.grass = this.grassInfo(W.grass); else delete this.worldInfo.grass; }
     } catch (e) { console.error("[agent] world change:", e); }
   }
   private grassInfo(args: any) {
@@ -1605,6 +1608,8 @@ export class WorldAgent {
     if (this.body && this.bodyBuiltFor === key) return this.body;
     const b = await HeadlessBody.create(this.httpBase, this.avatar);
     if (`${this.bodyFileRev}:${this.avatar}` !== key) return this.ensureBody();
+    // another fall built this key's body meanwhile, and may be falling in it: that one stands
+    if (this.body && this.bodyBuiltFor === key) return this.body;
     if (!b) return null;
     b.waterSource = () => this.waterFieldNow();   // its own world's water, always
     b.scope = this.world;

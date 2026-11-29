@@ -19,7 +19,7 @@ export type RigBones = {
 type Reading = { rig: RigBones | null; height: number | null; gltf: any | null };
 const NOTHING: Reading = { rig: null, height: null, gltf: null };
 // per server, avatar path and version (its ?v=), the promise shared by concurrent calls. A failed download (a 5xx, the
-// deadline, a stream cut off) is dropped so the next call tries again; a file with nothing to read (a 4xx, or no model)
+// deadline, a stream cut off) is dropped so the next call tries again; a file with nothing to read (404, 410, or no model)
 // is kept, as server/vrmheight.ts keeps its own.
 const readings = new Map<string, Promise<Reading>>();
 
@@ -66,9 +66,9 @@ export function rigBonesFor(httpBase: string, avatarPath: string): Promise<RigBo
 async function headerAndJson(url: string): Promise<Uint8Array | null> {
   const upTo = (end: number) => fetch(url, { headers: { Range: `bytes=0-${end}`, "Accept-Encoding": "identity" }, signal: AbortSignal.timeout(WORLD_READ_MS) });
   const head = await upTo(19);
-  // a 4xx is an answer about the file (none here; 416, an empty one): nothing to read, kept, as agent-ground's geomFor
-  // keeps one. A 5xx is the server's trouble: thrown, so the next call asks again. Neither body is read
-  if (!head.ok) { letGo(head); if (head.status < 500) return null; throw new Error(`the world server answered ${head.status}`); }
+  // 404, 410 and 416 (an empty file) say there is no file to read: kept. Every other failure may pass (a 5xx, a 408, a 429,
+  // a refused credential): thrown, so the next call asks again. Neither body is read
+  if (!head.ok) { letGo(head); if (head.status === 404 || head.status === 410 || head.status === 416) return null; throw new Error(`the world server answered ${head.status}`); }
   if (head.status !== 206) return prefixOf(head);
   const buf = new Uint8Array(await head.arrayBuffer());
   if (buf.length < 20) return null;

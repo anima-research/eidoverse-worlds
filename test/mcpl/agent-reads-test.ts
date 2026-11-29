@@ -110,7 +110,7 @@ try {
     const logged: string[] = [], realError = console.error;
     console.error = (...a: unknown[]) => { logged.push(a.map(String).join(" ")); };
     try { ag8.joined = true; ag8.tick(); ag8.joined = false;
-      await tryUntil("the retry failed", () => ag8.ground.terrainRetry?.at > 0, { ms: 3000 }).catch(() => {}); await null; }
+      await tryUntil("the retry failed and was logged", () => ag8.ground.terrainRetry?.wait === 4000 && logged.length > 0, { ms: 3000 }).catch(() => {}); }
     finally { console.error = realError; }
     check("a terrain.js retry that fails again is logged, with its next wait (bot #392 18)", logged.some((l) => /terrain\.js/.test(l) && /4 s/.test(l)), JSON.stringify(logged));
     ag8.close(); }
@@ -136,6 +136,9 @@ try {
     ag10.ground.terrainSrc = null;
     await rejoin(ag10, { terrain: { seed: 1, size: 40 }, sky: { preset: "dusk" } });
     check("a join's view whose terrain.js failed still takes its sky (bot #392 19)", ag10.senses.skyState?.preset === "dusk" && !!ag10.ground.terrainRetry, JSON.stringify(ag10.senses.skyState));
+    // ...and a sky removed while the body was away is gone from its view too, not kept from the last visit (cold read)
+    await rejoin(ag10, {});
+    check("a rejoin to a world whose sky went while the body was away has no sky", ag10.senses.skyState == null, JSON.stringify(ag10.senses.skyState));
     ag10.close(); }
 
   // G2-062: the rig and skeleton reads have a deadline too, and a skeleton read that threw or met a 5xx isn't kept as
@@ -224,6 +227,13 @@ try {
       const after = await during;
       check("...and one whose avatar's bytes changed while its fall read them builds from the new bytes, and keeps that body",
         after !== null && after !== worn && reads("fall2.vrm") === 3 && (await ag7.ensureBody()) === after && reads("fall2.vrm") === 3, `${reads("fall2.vrm")} read(s), new ${after !== worn}`);
+      // a body built for an avatar worn before isn't reused once that avatar's bytes changed while another was worn
+      // (cold read: A, then B, avatar-updated for A, then A again)
+      answer = async () => new Response(vrm);
+      ag7.setAvatar("store/fallA.vrm"); const a1 = await ag7.ensureBody();
+      ag7.setAvatar("store/fallB.vrm"); ag7.invalidateBodyAsset("fallA"); ag7.setAvatar("store/fallA.vrm");
+      const a2 = await ag7.ensureBody();
+      check("...nor one built for an avatar whose bytes changed while another was worn", a1 !== null && a2 !== null && a2 !== a1 && reads("fallA.vrm") === 2, `${reads("fallA.vrm")} read(s), same ${a2 === a1}`);
       ag7.close(); }
     // A VRM is many megabytes, and the skeleton, like the rig, is in its JSON chunk alone: a server that ignores Range
     // (200, the whole file) is read only up to the end of that chunk, and the stream is cancelled. Here the rest of the
@@ -302,6 +312,10 @@ try {
       answer = errorAnswer(503, cut503) as any;
       await rigBonesFor("http://err.test", "store/busy.vrm"); await rigBonesFor("http://err.test", "store/busy.vrm");
       check("...and one it answers 503 is asked again, each answer's body let go unread", seen.length === 2 && cut503.n === 2, `${seen.length} read(s), ${cut503.n} cancelled`);
+      seen.length = 0;
+      answer = errorAnswer(429, { n: 0 }) as any;
+      await rigBonesFor("http://err.test", "store/busy429.vrm"); await rigBonesFor("http://err.test", "store/busy429.vrm");
+      check("...and so is one it answers 429: only 404, 410 and 416 say there is no file", seen.length === 2, `${seen.length} read(s)`);
       // bot #392 6: a server that answers the header's Range (206) but the JSON's with the whole file (200: a proxy, or a
       // server changed between the two) is read only to the JSON's end, as a first 200 is, not to the deadline
       seen.length = 0;
