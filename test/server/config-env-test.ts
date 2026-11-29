@@ -55,10 +55,14 @@ if (!(Number.isFinite(budgetDefault) && budgetDefault >= 0)) { fail++; console.e
     unit: cgroupMemoryMax(fake({ "/proc/self/cgroup": unit, "/sys/fs/cgroup/system.slice/eidoverse.service/memory.max": "4294967296\n", "/sys/fs/cgroup/memory.max": "max\n" })),
     slice: cgroupMemoryMax(fake({ "/proc/self/cgroup": unit, "/sys/fs/cgroup/system.slice/eidoverse.service/memory.max": "max\n", "/sys/fs/cgroup/system.slice/memory.max": "2147483648\n" })),
     container: cgroupMemoryMax(fake({ "/proc/self/cgroup": "0::/\n", "/sys/fs/cgroup/memory.max": "1073741824\n" })),
+    // a limit at the unit and a tighter one at its slice: the tighter wins, not the first found
+    both: cgroupMemoryMax(fake({ "/proc/self/cgroup": unit, "/sys/fs/cgroup/system.slice/eidoverse.service/memory.max": "4294967296\n", "/sys/fs/cgroup/system.slice/memory.max": "2147483648\n" })),
     none: cgroupMemoryMax(fake({ "/proc/self/cgroup": unit })),
     v1: cgroupMemoryMax(fake({})),
+    // a cgroup v1 host's own lines (no 0:: line) are no v2 membership: nothing under /sys/fs/cgroup/<their path> is read
+    v1lines: cgroupMemoryMax(fake({ "/proc/self/cgroup": "12:memory:/some/group\n1:name=systemd:/some/group\n", "/sys/fs/cgroup/some/group/memory.max": "1073741824\n" })),
   };
   rows++;
-  if (got.unit !== 4294967296 || got.slice !== 2147483648 || got.container !== 1073741824 || got.none !== 0 || got.v1 !== 0) { fail++; console.error(`FAIL cgroupMemoryMax ${JSON.stringify(got)}`); } }
+  if (got.unit !== 4294967296 || got.slice !== 2147483648 || got.container !== 1073741824 || got.both !== 2147483648 || got.none !== 0 || got.v1 !== 0 || got.v1lines !== 0) { fail++; console.error(`FAIL cgroupMemoryMax ${JSON.stringify(got)}`); } }
 if (fail) process.exit(1);
 console.log(`config-env: ${rows} rows ok`);
