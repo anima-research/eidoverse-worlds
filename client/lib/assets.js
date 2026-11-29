@@ -496,16 +496,17 @@ export async function loadGLB(libPath, { tier = 'full' } = {}) {
 // ('@…', e.g. realize/models.js's stand-ins, whose box material lives for the session). One never drawn (a stale or
 // refused load, a hidden one, one let go of before a frame) is discarded: only a drawn frame's pipelines need keeping.
 const keyOf = new WeakMap();      // a keepable object → its key
-const drawn = new WeakSet();      // keepable objects a frame has drawn (a mesh's first onBeforeRender, shadow passes too)
+const drawn = new WeakSet();      // keepable objects a frame's MAIN pass has drawn (a mesh's first onBeforeRender there)
 const parked = new Map();         // key → its parked object
 /** Let the keeper park `obj` under `key` when it is let go of (render/discard.js discardObject), once a frame drew it. */
 export function keepWhenDropped(obj, key) {
   keyOf.set(obj, key);
   obj.traverse((m) => {
-    if (!m.isMesh || Object.hasOwn(m, 'onBeforeRender')) return;   // a mesh with its own hook keeps it
-    // compileAsync calls it too, with its queue set (three r186 Renderer._compilationPromises; null in a real frame). If
-    // three renames that field a compile counts as drawn: more parking, still one per key
-    m.onBeforeRender = function (r) { if (r?._compilationPromises != null) return; drawn.add(obj); delete this.onBeforeRender; };
+    if (!m.isMesh || m.onBeforeRender !== THREE.Object3D.prototype.onBeforeRender) return;   // one with its own (or its class's) hook keeps it
+    // not a compile (compileAsync calls it with its queue set: three r186 Renderer._compilationPromises, null in a real
+    // frame; renamed, a compile would count: more parking, still one per key) and not a pass with an override material
+    // (a shadow map's): the pipelines only a drawn frame builds are the main pass's
+    m.onBeforeRender = function (r, sc) { if (r?._compilationPromises != null || sc?.overrideMaterial) return; drawn.add(obj); delete this.onBeforeRender; };
   });
 }
 setKeeper((root) => {
@@ -517,10 +518,11 @@ setKeeper((root) => {
   if (was) discardNow(was);
   return true;
 });
-/** For tests: how many clones are parked, which, and whether `o` is one. */
+/** For tests: how many clones are parked, which, whether `o` is one, and whether a main pass drew `o`. */
 export const parkedCount = () => parked.size;
 export const parkedClones = () => parked.values();
 export const isParked = (o) => [...parked.values()].includes(o);
+export const wasDrawn = (o) => drawn.has(o);
 
 // compiled once is compiled: graph shapes are fixed at birth
 const compiledLibs = new Set();
