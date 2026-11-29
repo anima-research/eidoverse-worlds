@@ -38,9 +38,9 @@ export function createNativeLogin(o: Options) {
     // the socket guard (auth.ts crossSiteUpgrade): Sec-Fetch-Site decides when sent, so a browser behind a TLS proxy (an https
     // Origin, an http request) is same-origin as it says; without it, an Origin must be this server's own exactly
     const site = req.headers.get("sec-fetch-site"), sent = req.headers.get("origin");
-    // ownOrigin throws on an HN_NATIVE_ORIGIN or a Host that isn't a URL (the socket guard catches it too), and a scheme-less one
-    // ("localhost:8940") reads as the opaque "null", which a chrome-extension:// Origin also normalises to: either way no Origin
-    // is ours, "" not null, so an unparseable one can't equal it, and Sec-Fetch-Site still decides; a native client is unaffected
+    // ownOrigin throws on an HN_NATIVE_ORIGIN or a Host that isn't an http(s) URL (the socket guard catches it too; a scheme-less
+    // "localhost:8940" is the opaque "null", as a chrome-extension:// Origin is): then no Origin is ours, "" not null, so an
+    // unparseable one can't equal it, and Sec-Fetch-Site still decides; a native client is unaffected. A fixed string is tested here
     let own = ""; try { own = typeof o.origin === "string" ? o.origin : o.origin(req); } catch { /* unreadable */ }
     if (!/^https?:\/\//.test(own)) own = "";
     const origin = sent === null ? null : originOf(sent);   // normalised as crossSiteUpgrade does; "null" (an opaque origin) is no origin of ours

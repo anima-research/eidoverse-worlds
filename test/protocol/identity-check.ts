@@ -118,6 +118,12 @@ for (const v of ["SERVER_OPERATORS", "WORLD_ADMIN"]) { const s = await start({ [
   process.env.HN_NATIVE_ORIGIN = ""; const unset = ownOrigin(req); process.env.HN_NATIVE_ORIGIN = "https://x.test"; const set = ownOrigin(req);
   if (was === undefined) delete process.env.HN_NATIVE_ORIGIN; else process.env.HN_NATIVE_ORIGIN = was;
   ok(unset === "http://self.test:8940" && set === "https://x.test", "C3n an empty HN_NATIVE_ORIGIN means the request's own origin for the socket guard (auth.ts ownOrigin)", { unset, set });
+  // a scheme-less setting ("localhost:8940") has the opaque URL origin "null", as a chrome-extension:// Origin does: ownOrigin
+  // refuses it (a throw, which the socket guard reads as cross-site), so no foreign page's upgrade equals it (bot #364 finding 1)
+  { const { crossSiteUpgrade } = await import("../../server/auth.ts"), ext = new Request("http://self.test:8940/ws", { headers: { host: "self.test:8940", origin: "chrome-extension://abcdefghijklmnop" } });
+    process.env.HN_NATIVE_ORIGIN = "localhost:8940"; let read; try { read = ownOrigin(req); } catch (e) { read = `threw ${e.name}`; } const upgrade = crossSiteUpgrade(ext);
+    if (was === undefined) delete process.env.HN_NATIVE_ORIGIN; else process.env.HN_NATIVE_ORIGIN = was;
+    ok(/^threw/.test(read) && upgrade === true, "C3n a scheme-less HN_NATIVE_ORIGIN is no origin for the socket guard: ownOrigin throws and a chrome-extension:// Origin's upgrade is cross-site", { read, upgrade }); }
   const routes = fs.readFileSync(new URL("../../server/routes.ts", import.meta.url), "utf8");
   ok(/origin: ownOrigin,/.test(routes) && !/eidoverse\.animalabs\.ai/.test(fs.readFileSync(new URL("../../server/native-login.ts", import.meta.url), "utf8")),
     "C3n the native pairing page is this server's own origin too (routes pass auth.ts ownOrigin; native-login.ts names no other site): a self-hosted server never pairs on the public show's", routes.match(/origin: [^,]*,/)?.[0]); }

@@ -40,7 +40,7 @@ Verify with devtools: `X-Cache: HIT` on `/library/store/…` after first load.
 then `sudo nginx -t && sudo systemctl reload nginx`.
 
 **Deploy note (eidoverse-worlds#364, native login on its own origin).** Before deploying it, set `HN_NATIVE_ORIGIN` to the
-public origin (the table above), and install the changed `nginx-show.conf`, which now sends `X-Forwarded-Proto`. With
+public origin (the table above), and add `nginx-show.conf`'s one new line to the box's site file (above), so nginx sends `X-Forwarded-Proto`. With
 the setting unset, main fell back to the public show's origin; it now uses the request's own, which behind nginx is
 `http://127.0.0.1:8940`. A browser that sends no `Sec-Fetch-Site` then can't approve a pairing, and the browser's
 `/auth` cookie stays without `Secure` until nginx sends the scheme.

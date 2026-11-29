@@ -50,7 +50,10 @@ unset, as on main's https default, a proxy that sends no `X-Forwarded-Proto` but
 deploy/deploy-vps.sh never reinstalls nginx. A readable `HN_NATIVE_ORIGIN` is believed over that guess, so a plain-http front
 sets `HN_NATIVE_ORIGIN=http://…` or sends `X-Forwarded-Proto $scheme`. Native login reads these headers only for this
 flag; a client that sends them itself changes only its own cookie. Behind a proxy, set `HN_NATIVE_ORIGIN` to the public
-origin anyway: an older browser that sends no `Sec-Fetch-Site` is refused without it.
+origin anyway: a browser that sends no `Sec-Fetch-Site` is refused without it when the proxy changes `Host` (nginx's
+default). Behind a TLS front that is only an older browser. On a plain-http address other than localhost or a loopback IP it
+is every browser: by the Fetch Metadata spec, browsers send `Sec-Fetch-Site` only to a potentially trustworthy URL (https,
+localhost, 127.0.0.0/8, ::1). A plain-http server reached directly is unaffected: its own origin is the browser's Origin.
 
 The signed-in WebSocket guard (server/auth.ts `crossSiteUpgrade`):
 - `Sec-Fetch-Site` sent: it decides, and only `same-origin` passes.
