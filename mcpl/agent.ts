@@ -1152,11 +1152,16 @@ export class WorldAgent {
       // ground's named features and sculpted tiles (shared/terrainshape.js withShaping)
       const reground = ["terrain", "water", "terrainFeatures", "terrainTiles"].some((k) => d.world.includes(k));
       const feet = reground ? this.ground.heightAt(this.pos.x, this.pos.z) : 0;
+      let built = true;
+      // a build that fails (terrain.js unread: the tick asks again, agent-ground terrainRetry) doesn't cost this view its sky
+      // and grass below
       if (reground && W.terrain) { const g = withShaping(W.terrain, W.terrainFeatures, W.terrainTiles);
-        await this.ground.buildTerrain(W.water ? { ...g, water: W.water } : g); }
-      else if (d.world.includes("terrain")) this.ground.dropTerrain();   // the terrain is gone: the level floor, as the authority and a browser stand on it
+        await this.ground.buildTerrain(W.water ? { ...g, water: W.water } : g).catch((e) => { built = false; console.error("[agent] terrain:", (e as Error)?.message ?? e); }); }
+      // the terrain is gone: the level floor, as the authority and a browser stand on it. A join's cut is diffed from
+      // nothing, so a terrain removed while the body was away says so only by its absence
+      else if (d.world.includes("terrain") || (!live && !W.terrain)) this.ground.dropTerrain();
       // someone else reshaped the ground: this body is told (its feet follow the ground without a word otherwise)
-      if (live && reground) this.senses.noteGround(actor ?? "world", prev, W, this.ground.heightAt(this.pos.x, this.pos.z) - feet, ts ?? this.serverNow());
+      if (live && reground && built) this.senses.noteGround(actor ?? "world", prev, W, this.ground.heightAt(this.pos.x, this.pos.z) - feet, ts ?? this.serverNow());
       if (d.world.includes("terrain")) { if (W.terrain) this.worldInfo.terrain = { seed: W.terrain.seed, size: W.terrain.size, amplitude: W.terrain.amplitude, flatRadius: W.terrain.flatRadius }; else delete this.worldInfo.terrain; }
       if (d.world.includes("sky")) this.senses.skyState = W.sky as typeof this.senses.skyState;
       if (d.world.includes("grass")) { if (W.grass) this.worldInfo.grass = this.grassInfo(W.grass); else delete this.worldInfo.grass; }
@@ -1377,7 +1382,8 @@ export class WorldAgent {
     // a terrain whose terrain.js read failed: built again once its wait is over (agent-ground.ts terrainRetry)
     const retry = this.ground.terrainRetry;
     if (retry && retry.rev === this.ground.terrainRev && Date.now() >= retry.at) {
-      retry.at = Infinity; void this.ground.buildTerrain(retry.args).catch(() => {});
+      retry.at = Infinity;
+      void this.ground.buildTerrain(retry.args).catch((e) => console.error(`[agent ${this.name}] terrain.js still unread (asked again in ${Math.round((this.ground.terrainRetry?.wait ?? 0) / 1000)} s):`, (e as Error)?.message ?? e));
     }
     // a heightmap world's engine waits for its grid (as the browser's does, thingphysics.js): noise ground would diverge
     const simShape = this.replica?.sim?.sim?.terrain?.shape;

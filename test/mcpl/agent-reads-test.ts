@@ -91,15 +91,52 @@ try {
   // ...not on every tick: the wait doubles from 2 s to a minute, and a tick before it is up fetches nothing
   { const ag6: any = new WorldAgent({ url: "ws://127.0.0.1:1/ws", name: "backoff", world: "w" } as any);
     answer = async () => new Response("<html>503</html>", { status: 503 });
-    const waits: number[] = [];
-    for (let i = 0; i < 7; i++) { await ag6.ground.buildTerrain({ seed: 1, size: 40 }).catch(() => {}); waits.push(ag6.ground.terrainRetry?.wait); }
+    const waits: number[] = [], leads: number[] = [];
+    for (let i = 0; i < 7; i++) { await ag6.ground.buildTerrain({ seed: 1, size: 40 }).catch(() => {}); waits.push(ag6.ground.terrainRetry?.wait); leads.push(ag6.ground.terrainRetry?.at - Date.now()); }
     seen.length = 0; ag6.joined = true;
     for (let i = 0; i < 5; i++) ag6.tick();
     ag6.joined = false;
     check("a terrain.js retry backs off: 2 s, doubling, held at a minute, and a tick before its time asks nothing (G2-054)",
       JSON.stringify(waits) === JSON.stringify([2000, 4000, 8000, 16000, 32000, 60000, 60000]) && !seen.some((x) => x.url.endsWith("/terrain.js")),
       `${JSON.stringify(waits)}, ${seen.filter((x) => x.url.endsWith("/terrain.js")).length} early read(s)`);
+    // ...and that wait is when the retry is due, not only a number kept beside it (bot #392 33)
+    check("...each retry falls due its wait from now", leads.every((l, i) => l > waits[i] - 1000 && l <= waits[i]), JSON.stringify(leads));
     ag6.close(); }
+  // a retry the tick makes that fails again says so in the door's log, with when it asks next (bot #392 18)
+  { const ag8: any = new WorldAgent({ url: "ws://127.0.0.1:1/ws", name: "stillfailing", world: "w" } as any);
+    answer = async () => new Response("<html>503</html>", { status: 503 });
+    await ag8.ground.buildTerrain({ seed: 1, size: 40 }).catch(() => {});
+    ag8.ground.terrainRetry.at = 0;
+    const logged: string[] = [], realError = console.error;
+    console.error = (...a: unknown[]) => { logged.push(a.map(String).join(" ")); };
+    try { ag8.joined = true; ag8.tick(); ag8.joined = false;
+      await tryUntil("the retry failed", () => ag8.ground.terrainRetry?.at > 0, { ms: 3000 }).catch(() => {}); await null; }
+    finally { console.error = realError; }
+    check("a terrain.js retry that fails again is logged, with its next wait (bot #392 18)", logged.some((l) => /terrain\.js/.test(l) && /4 s/.test(l)), JSON.stringify(logged));
+    ag8.close(); }
+  // a rejoin's snapshot without a terrain stands the body on the level floor: the cut is diffed from nothing, so no
+  // removal reaches the ground the last visit built, nor a terrain.js retry still pending from it (bot #392 16)
+  { const { makeReplica, wireState } = await import("../../shared/protocol/replica.js");
+    const { emptyState } = await import("../../shared/protocol/fold.js");
+    const cut = (world: Record<string, unknown>) => { const st: any = emptyState(); Object.assign(st.entities["@world"].c, world); return { type: "snapshot", dialect: "eidoverse-log", v: 4, state: wireState(st), seq: 0, world: "w", entries: [], present: [] }; };
+    const rejoin = async (a: any, world: Record<string, unknown>) => { a.replica = makeReplica(); a.replica.adopt(cut(world)); await a.applyView(false, null, null); };
+    const ag9: any = new WorldAgent({ url: "ws://127.0.0.1:1/ws", name: "rejoiner", world: "w" } as any);
+    answer = async (u) => u.endsWith("/terrain.js") ? new Response("globalThis.makeTerrain = () => ({ heightAt: () => 7 });") : new Response("no", { status: 404 });
+    ag9.ground.terrainSrc = null;
+    await rejoin(ag9, { terrain: { seed: 1, size: 40 } });
+    const before = ag9.ground.heightAt(0, 0);
+    ag9.ground.terrainRetry = { args: { seed: 2, size: 40 }, rev: ag9.ground.terrainRev, at: 0, wait: 2000 };
+    await rejoin(ag9, {});
+    check("a rejoin to a world whose terrain went while the body was away stands on the level floor, its retry dropped (bot #392 16)",
+      before === 7 && ag9.ground.heightAt(0, 0) === 0 && ag9.ground.terrainRetry === null, `${before} then ${ag9.ground.heightAt(0, 0)}, retry ${JSON.stringify(ag9.ground.terrainRetry)}`);
+    ag9.close();
+    // and a terrain.js that fails on a join's view doesn't cost that view its sky (bot #392 19)
+    const ag10: any = new WorldAgent({ url: "ws://127.0.0.1:1/ws", name: "skyward", world: "w" } as any);
+    answer = async () => new Response("<html>503</html>", { status: 503 });
+    ag10.ground.terrainSrc = null;
+    await rejoin(ag10, { terrain: { seed: 1, size: 40 }, sky: { preset: "dusk" } });
+    check("a join's view whose terrain.js failed still takes its sky (bot #392 19)", ag10.senses.skyState?.preset === "dusk" && !!ag10.ground.terrainRetry, JSON.stringify(ag10.senses.skyState));
+    ag10.close(); }
 
   // G2-062: the rig and skeleton reads have a deadline too, and a skeleton read that threw or met a 5xx isn't kept as
   // "this body has no skeleton": the next body asks again
