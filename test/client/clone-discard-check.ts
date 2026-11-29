@@ -18,6 +18,8 @@
 //       and the pipelines only a drawn frame builds, stay as they did on main); the proto's eviction discards it
 //   CD8 ...bounded: placed, drawn and let go of N times, the model keeps one parked clone, and the shared proto's
 //       listeners and uniform buffers do not grow past the first cycle's
+//   CD9 only a DRAWN clone is parked: one placed and let go of before any frame is discarded, and the drawn one stays
+//   CD10 any model object can ask for the keeper by key (keepWhenDropped; the stand-ins' session-long box material)
 // (CD3 drops its object with discardNow: what the dispatch frees, with no keeper in the way)
 // The realizer's drop sites (a refused or same-tier re-tier, a stale load, a swap, a demote, a retire) are lod-client 4b/4c,
 // over a stub loader that counts the dispose events; this bench is what those events buy, on the real thing.
@@ -43,7 +45,7 @@
 // The page-exception row drops headless GPU noise only once the device is dead; on a live one every error counts.
 // CLONE_DISCARD_KILL_GPU=crash emulates the runner on a host with a GPU (CDP Browser.crashGpuProcess before setup: CI's
 // counts exactly, 4/14/30, lit 0); =crash-mid crashes it after CD1's arm instead (CDG must fail).
-// Mutations (must go red, by hand): discardObject a no-op (CD2, CD4); dispose the geometry/materials too (CD3);
+// Mutations (must go red, by hand): discardObject a no-op (CD2); discardNow a no-op (CD4); dispose the geometry/materials too (CD3);
 // discardObject entering every child, the other placement included (CD3 when the standing one rides it: not set up here).
 import { scratchBench, mkCheck } from "../harness/harness.ts";
 import { until } from "../gate/wait.ts";
@@ -242,19 +244,41 @@ try {
   // (#378 review r3) the keeper: one parked clone per cached model keeps the walk back's pipelines warm
   const keep = await js(`const g = globalThis, { renderer } = await import('/lib/core.js'), A = g.__A, D = g.__D, MS = g.__MS;
     const place = async () => { const o = await A.loadGLB(${JSON.stringify(LONE)}); MS.add(o); await g.__settle(); MS.remove(o); return o; };
+    const mine = new WeakSet(); const cloneOf = (o) => mine.has(o); const place0 = place; const placeT = async () => { const o = await place0(); mine.add(o); return o; };
     const shared = (o) => { const xs = new Set(); o.traverse((n) => { if (n.isMesh) { xs.add(n.geometry); for (const m of [].concat(n.material)) xs.add(m); } }); return [...xs]; };
     const a = await place(); const xs = shared(a), L = () => xs.reduce((t, x) => t + (x._listeners?.dispose?.length ?? 0), 0);
     let aDisposed = 0; a.traverse((n) => { if (n.isMesh) n.addEventListener('dispose', () => { aDisposed++; }); });
     const p0 = A.parkedCount?.() ?? null; D.discardObject(a);
     const parked = { kept: aDisposed === 0, isParked: !!A.isParked?.(a), count: (A.parkedCount?.() ?? 0) - (p0 ?? 0) };
     const l1 = L(), u1 = renderer.info.memory.uniformBuffers;
-    for (let i = 0; i < ${N}; i++) D.discardObject(await place());
+    for (let i = 0; i < ${N}; i++) D.discardObject(await placeT());
     const bounded = { parked: A.parkedCount?.() ?? null, dListeners: L() - l1, dUbos: renderer.info.memory.uniformBuffers - u1, aGone: aDisposed > 0 };
+    // CD9: a clone placed but never drawn (added and taken out before a frame) is discarded; the drawn one stays parked
+    const last = [...(A.parkedClones?.() ?? [])].find((o) => cloneOf(o)) ?? null;
+    let lastDisposed = 0; last?.traverse((n) => { if (n.isMesh) n.addEventListener('dispose', () => { lastDisposed++; }); });
+    const c = await A.loadGLB(${JSON.stringify(LONE)}); let cDisposed = 0; c.traverse((n) => { if (n.isMesh) n.addEventListener('dispose', () => { cDisposed++; }); });
+    MS.add(c); MS.remove(c); D.discardObject(c);
+    const undrawn = { cDiscarded: cDisposed > 0, drawnStillParked: !!last && !!A.isParked?.(last) && lastDisposed === 0 };
     const evicted = await A.evictProto?.(${JSON.stringify(LONE)});
-    const after = { evicted, parked: A.parkedCount?.() ?? null, parkedLeft: [...(A.parkedClones?.() ?? [])].length };
-    return { parked, bounded, after, p0 };`).catch((e: any) => ({ error: String(e).slice(0, 300) }));
+    const after = { evicted, parked: A.parkedCount?.() ?? null, lastDisposedAtEvict: lastDisposed > 0 };
+    return { parked, bounded, undrawn, after, p0 };`).catch((e: any) => ({ error: String(e).slice(0, 300) }));
   later("CD7 a placed clone let go of is parked (none of its dispose events), and its proto's eviction discards it",
-    !keep.error && keep.parked?.kept && keep.parked?.isParked && keep.parked?.count === 1 && keep.after?.evicted === true && keep.after?.parked === keep.p0, JSON.stringify(keep));
+    !keep.error && keep.parked?.kept && keep.parked?.isParked && keep.parked?.count === 1 && keep.after?.evicted === true && keep.after?.parked === keep.p0 && keep.after?.lastDisposedAtEvict, JSON.stringify(keep));
+  later("CD9 a clone placed but never drawn is discarded when let go of, and the drawn one stays parked (only a drawn frame's pipelines are worth keeping)",
+    !keep.error && keep.undrawn?.cDiscarded && keep.undrawn?.drawnStillParked, JSON.stringify(keep));
+  // CD10: any model object can ask for the keeper (realize/models.js's stand-ins: one shared box material for the session)
+  const sess = await js(`const g = globalThis, { THREE } = await import('/lib/core.js'), A = g.__A, D = g.__D, MS = g.__MS;
+    if (!A.keepWhenDropped) return { missing: true };
+    const geo = new THREE.BoxGeometry(0.4, 0.4, 0.4), mat = new THREE.MeshBasicNodeMaterial({ color: 0x8a9099, transparent: true, opacity: 0.22, depthWrite: false });
+    const mk = () => { const grp = new THREE.Group(); grp.add(new THREE.Mesh(geo, mat)); A.keepWhenDropped(grp, '@cd-standin'); return grp; };
+    const gone = (o) => { const f = { n: 0 }; o.traverse((n) => { if (n.isMesh) n.addEventListener('dispose', () => { f.n++; }); }); return f; };
+    const drawn = async (o) => { MS.add(o); await g.__settle(); MS.remove(o); };
+    const a = mk(), fa = gone(a); await drawn(a); D.discardObject(a); const aParked = fa.n === 0;
+    const b = mk(), fb = gone(b); await drawn(b); D.discardObject(b); const bReplacedA = fa.n > 0 && fb.n === 0;
+    const c = mk(), fc = gone(c); MS.add(c); MS.remove(c); D.discardObject(c); const cUndrawnGone = fc.n > 0 && fb.n === 0;
+    return { aParked, bReplacedA, cUndrawnGone };`).catch((e: any) => ({ error: String(e).slice(0, 300) }));
+  later("CD10 a stand-in-like object (shared session material) let go of after drawing is parked, the next drawn one takes its place, an undrawn one is discarded",
+    !sess.error && !sess.missing && sess.aParked && sess.bReplacedA && sess.cUndrawnGone, JSON.stringify(sess));
   later(`CD8 the keeper is bounded: ${N} more placed clones let go of, one parked clone for the model, the shared proto's listeners and uniform buffers no higher than after the first`,
     !keep.error && keep.bounded?.parked === (keep.p0 ?? -9) + 1 && keep.bounded?.dListeners <= 0 && keep.bounded?.dUbos <= 0 && keep.bounded?.aGone, JSON.stringify(keep));
   const gpu = await gpuState(), dead = isDead(gpu), ev = JSON.stringify({ ...gpu, preDead, platform: process.platform, forcedWebGL: FORCE_WEBGL, counts: plain });
