@@ -341,7 +341,7 @@ if (process.platform === "win32") dlopen("kernel32.dll", { SetConsoleCtrlHandler
       const bin = path.join(dir, name); fs.mkdirSync(bin);
       if (ps !== null) { fs.writeFileSync(path.join(bin, "ps"), `#!/bin/sh\n${ps}\n`); fs.chmodSync(path.join(bin, "ps"), 0o755); }
       const script = `import { spawn } from "node:child_process"; import { killSuiteAtExit } from ${JSON.stringify(PGURL)};
-const g = spawn("sleep", ["30"], { detached: true, stdio: "ignore" }); await new Promise((r) => setTimeout(r, 100));
+const g = spawn("sleep", ["30"], { detached: process.platform !== "win32", stdio: "ignore" });   // its group exists once spawn returns
 process.env.PATH = ${JSON.stringify(bin)} + ":" + process.env.PATH;
 const t0 = performance.now(); killSuiteAtExit(g.pid, "darwin", 1000); console.log(Math.round(performance.now() - t0));`;
       const r = spawnSync(process.execPath, ["-e", script], { encoding: "utf8", timeout: 45_000, env: { ...process.env, BUN_RUNTIME_TRANSPILER_CACHE_PATH: "0" } });
