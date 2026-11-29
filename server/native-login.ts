@@ -40,7 +40,7 @@ export function createNativeLogin(o: Options) {
     const site = req.headers.get("sec-fetch-site"), sent = req.headers.get("origin");
     // ownOrigin throws on an HN_NATIVE_ORIGIN or a Host that isn't an http(s) URL (the socket guard catches it too; a scheme-less
     // "localhost:8940" is the opaque "null", as a chrome-extension:// Origin is): then no Origin is ours, "" not null, so an
-    // unparseable one can't equal it, and Sec-Fetch-Site still decides; a native client is unaffected. A fixed string is tested here
+    // unparseable one can't equal it, and Sec-Fetch-Site still decides; a native client is unaffected. The test below is for a fixed-string origin, which ownOrigin's doesn't see
     let own = ""; try { own = typeof o.origin === "string" ? o.origin : o.origin(req); } catch { /* unreadable */ }
     if (!/^https?:\/\//.test(own)) own = "";
     const origin = sent === null ? null : originOf(sent);   // normalised as crossSiteUpgrade does; "null" (an opaque origin) is no origin of ours

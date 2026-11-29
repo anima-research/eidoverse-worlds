@@ -79,7 +79,7 @@ export function crossSiteUpgrade(req: Request): boolean {
 export function ownOrigin(req: Request): string {
   const conf = process.env.HN_NATIVE_ORIGIN, url = new URL(req.url);
   const own = new URL(conf || `${url.protocol}//${req.headers.get("host") ?? url.host}`).origin;
-  if (!/^https?:\/\//.test(own)) throw new TypeError(`not an http(s) origin: ${conf || "the request's"}`);
+  if (!/^https?:\/\//.test(own)) throw new TypeError(`HN_NATIVE_ORIGIN is not an http(s) origin: ${conf}`);   // a Bun request's own is always http(s)
   return own;
 }
 
