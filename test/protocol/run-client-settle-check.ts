@@ -12,7 +12,7 @@ const root = scratch("rcsettle"), dir = path.join(root, "tests"); fs.mkdirSync(d
 const pids = path.join(root, "grandchildren.txt"); fs.writeFileSync(pids, "");
 // a grandchild in its own process group (beyond the runner's group kill) that inherits the test's stdout and stderr
 const fixture = (tail: string) => `import { spawn } from "node:child_process"; import fs from "node:fs";
-const g = spawn(process.execPath, ["-e", "setTimeout(() => {}, 90000)"], { detached: true, stdio: ["ignore", "inherit", "inherit"] }); g.unref();
+const g = spawn(process.execPath, ["-e", "setTimeout(() => {}, 90000)"], { detached: true, stdio: ["ignore", "inherit", "inherit"] }); g.unref();   // win32 too, to outlive the test's job: a leaf, it starts nothing, so no window
 fs.appendFileSync(${JSON.stringify(pids)}, g.pid + "\\n");
 console.log("fixture ran");
 ${tail}

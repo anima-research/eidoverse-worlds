@@ -35,6 +35,11 @@
 //   posix-mode    a file's mode asserted equal to an octal literal (`=== 0o600`) on a line that doesn't say what Windows does:
 //                 NTFS has no POSIX modes (stat says 666), so the row fails there or passes vacuously. Use suite.ts `mode()`,
 //                 which reports the row not applicable on Windows (CI 42190828916: native-login W10, mkconfig).
+//   console-less  a child spawned `detached: true` on Windows too: there it has no console, so every console program it starts
+//                 opens a window of its own, left open when it fails (~50 bun windows a run on Cyllene, 11-28; run-client
+//                 spawned each test so). windowsHide on the detached child doesn't help: it has no console to hide. Detach on
+//                 POSIX only (`detached: process.platform !== "win32"`, as run.ts); a leaf that must outlive its parent there
+//                 says so on the line (win32). Checked over tools/, bench/ and test/.
 //   ungated       a test-named file (-test, -check, -probe, .test, -bench, -mutants) directly in tools/, tools/water/, bench/ or mcpl/ (not their
 //                 subfolders), or anywhere in test/ but harness/stubs/fixtures/labs, that no SUITES row runs or imports: every
 //                 test is in the gate or gone (R 10-29). The ones still out
@@ -75,11 +80,12 @@ export const RULES: Record<string, RegExp> = {
   // Bun's spawn) nor connects over CDP. Gate suites drive Chrome with chrome.ts cdpPage / harness scratchBench. Benches run
   // under node may use it.
   "playwright": /\bfrom\s+["']playwright(?:-core)?["']|\b(?:require|import)\(\s*["']playwright(?:-core)?["']/g,
+  "console-less": /^(?![^\n]*\bwin(?:32)?\b)[^\n]*\bdetached["']?\s*:\s*true\b[^\n]*/gm,
 };
 const SELF = "test/gate/hygiene-check.ts";   // its fixtures are the bad shapes on purpose
 const EXEMPT: Record<string, string[]> = { "chrome-flags": ["test/gate/chrome.ts"], "raw-symlink": ["test/gate/common.ts"], "bare-wait": ["test/gate/wait.ts"], "own-until": ["test/gate/wait.ts"], "lab-clock": ["test/gate/clock.ts"], "own-ok": ["test/gate/suite.ts"], "agent-url": ["test/harness/dummy.ts"], "redaction-parse": ["shared/protocol/fold.js"] };   // dummy is the show host's service: WORLD_URL is how it is told where to connect
 const SUITE_ONLY = new Set(["bare-wait", "own-until", "playwright", "own-ok", "posix-mode"]);   // the waiting rules are about tests; server code may wait on purpose
-const ALL_TOOLS = new Set(["chrome-flags", "agent-url", "slash-path"]);   // slash-path: a --preload file is no import, so the gate set misses it
+const ALL_TOOLS = new Set(["chrome-flags", "agent-url", "slash-path", "console-less"]);   // slash-path: a --preload file is no import, so the gate set misses it
 const TOOLS_ONLY = new Set(["agent-url"]);   // mcpl/ has its own owner and its server builds its agent from the env on purpose
 
 export function scan(text: string): Record<string, number> {
@@ -215,9 +221,11 @@ if (import.meta.main) {
     // split, like chrome-flags: the whole import in this file would make suites.ts read hygiene as a browser suite
     "playwright": 'import { chromium } from "play' + 'wright"; const { chromium: c2 } = await import("playwright-core");',
     "posix-mode": 'check("W10 private", (statSync(f).mode & 0o777) === 0o600);\nok(st.mode == 0o644, "D9");',
+    // the second is the tempting non-fix: windowsHide on a child with no console hides nothing
+    "console-less": 'spawn(bun, [f], { detached: true, stdio: "ignore" });\nspawn(bun, [f], { detached: true, windowsHide: true });\nBun.spawn([bun, f], {\n  "detached": true,\n});',
   };
-  const want: Record<string, number> = { "bare-wait": 4, "own-until": 2, "url-path": 1, "shell-interp": 1, "raw-symlink": 1, "colon-list": 1, "version-regex": 1, "slash-path": 3, "chrome-flags": 2, "lab-clock": 3, "redaction-parse": 2, "playwright": 2, "agent-url": 3, "own-ok": 2, "posix-mode": 2 };
-  const good = 'const ALLOWED = ["mcpl/agent.ts"]; ALLOWED.includes(slashed(f));\nb.onLoad({ filter: new RegExp(pathEnd(m.file)) }, f);\n(/\\/client\\/lib\\/x\\.js$/.test(a.importer.replace(/\\\\/g, "/")));\nS.mode("W10 private", f, 0o600);\nok(WIN ? isFile : st.mode === 0o600);\nok(process.platform === "win32" || m === 0o600);\nawait until("the crate rests", () => crate.rest); await pause("the 2 s refractory window", 2000); const d = fileURLToPath(new URL("../f/", import.meta.url)); Bun.spawnSync(["sh", "-c", \'git archive "$1"\', "sh", c]); linkInto(t, at); if (/[\\\\/]tools[\\\\/]/.test(p)) walk(p); const poll = (p) => post("/native/poll", p); const r = pathList(process.env.PROTOCOL_WORLDS); ok(translatorVersion(TRANSLATOR) >= 14); Bun.spawn([CHROME, ...chromeArgs({ port, profile }), url]); const n = rows.filter((r) => /chrom(e|ium).*--headless/.test(r)); // a --headless Chrome clock.advance(100); pin(LAB_EPOCH); const t = pinned(); if (process.env.PROTOCOL_NOW === "1") unpinned(f); const { ok, done } = suite("x"); let pass = rows.length; new WorldAgent({ name: "a", url: noWorldUrl() }); new WorldAgent({ url, name }); new WorldAgent(opts); const red = redactionsIn(E); const body = redactedBodies(E, red); const values = Object.values(body);';
+  const want: Record<string, number> = { "bare-wait": 4, "own-until": 2, "url-path": 1, "shell-interp": 1, "raw-symlink": 1, "colon-list": 1, "version-regex": 1, "slash-path": 3, "chrome-flags": 2, "lab-clock": 3, "redaction-parse": 2, "playwright": 2, "agent-url": 3, "own-ok": 2, "posix-mode": 2, "console-less": 3 };
+  const good = 'const ALLOWED = ["mcpl/agent.ts"]; ALLOWED.includes(slashed(f));\nb.onLoad({ filter: new RegExp(pathEnd(m.file)) }, f);\n(/\\/client\\/lib\\/x\\.js$/.test(a.importer.replace(/\\\\/g, "/")));\nS.mode("W10 private", f, 0o600);\nok(WIN ? isFile : st.mode === 0o600);\nok(process.platform === "win32" || m === 0o600);\nawait until("the crate rests", () => crate.rest); await pause("the 2 s refractory window", 2000); const d = fileURLToPath(new URL("../f/", import.meta.url)); Bun.spawnSync(["sh", "-c", \'git archive "$1"\', "sh", c]); linkInto(t, at); if (/[\\\\/]tools[\\\\/]/.test(p)) walk(p); const poll = (p) => post("/native/poll", p); const r = pathList(process.env.PROTOCOL_WORLDS); ok(translatorVersion(TRANSLATOR) >= 14); Bun.spawn([CHROME, ...chromeArgs({ port, profile }), url]); const n = rows.filter((r) => /chrom(e|ium).*--headless/.test(r)); // a --headless Chrome clock.advance(100); pin(LAB_EPOCH); const t = pinned(); if (process.env.PROTOCOL_NOW === "1") unpinned(f); const { ok, done } = suite("x"); let pass = rows.length; new WorldAgent({ name: "a", url: noWorldUrl() }); new WorldAgent({ url, name }); new WorldAgent(opts); const red = redactionsIn(E); const body = redactedBodies(E, red); const values = Object.values(body);\nspawn(bun, [f], { detached: process.platform !== "win32", windowsHide: true }); spawn(bun, [f], { detached: !win });\nspawn(bun, [leaf], { detached: true });   // win32 too: a leaf, it starts nothing';
   let i = 1;
   for (const k of Object.keys(RULES)) check(`H${i++} ${k}: caught in its known-bad form (${want[k]}), and not in the right way`, (scan(bad[k])[k] ?? 0) === want[k] && !(scan(good)[k] ?? 0), { bad: scan(bad[k]), good: scan(good) });
   // own-until has one false friend in the tree ('const poll = (p: any) => post(...)', native-login-test): a request, not a

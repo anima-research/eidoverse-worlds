@@ -18,10 +18,11 @@ const { check, na, done } = suite("procgroup-check", { cap: Infinity });
 import { suite } from "../gate/suite.ts";
 const win = process.platform === "win32";
 
-// PG1: a detached child that starts a grandchild; both are found, then both are gone after killSuite
+// PG1: a suite's child that starts a grandchild, spawned as run-client and run.ts spawn one (detached on POSIX only: on Windows
+// a detached child has no console and the grandchild opened a window); both are found, then both are gone after killSuite
 {
   const script = "const {spawn}=require('node:child_process'); spawn(process.execPath,['-e','setInterval(()=>{},1000)'],{stdio:'ignore'}); setInterval(()=>{},1000);";
-  const child = spawn(process.execPath, ["-e", script], { detached: true, stdio: "ignore" });
+  const child = spawn(process.execPath, ["-e", script], { detached: !win, windowsHide: true, stdio: "ignore" });
   await tryUntil("the suite's process and the one it starts are both running", () => suiteMembers(child.pid!).length >= 2, { ms: 7500 });
   const before = suiteMembers(child.pid!);
   killSuite(child.pid!, "SIGKILL");
@@ -31,7 +32,7 @@ const win = process.platform === "win32";
 
 // PG2: on POSIX, the ps reading (the macOS path) agrees with the OS's own table for a live group
 if (!win && spawnSync("ps", ["-A", "-o", "pid="]).status === 0) {
-  const child = spawn(process.execPath, ["-e", "setInterval(()=>{},1000)"], { detached: true, stdio: "ignore" });
+  const child = spawn(process.execPath, ["-e", "setInterval(()=>{},1000)"], { detached: true, stdio: "ignore" });   // POSIX only (the block's !win)
   await tryUntil("the child is in the OS's table", () => suiteMembers(child.pid!, processTable(process.platform), process.platform).length >= 1, { ms: 4000 });
   const viaOs = suiteMembers(child.pid!, processTable(process.platform), process.platform).sort();
   const viaPs = suiteMembers(child.pid!, parsePsTable(spawnSync("ps", ["-A", "-o", "pid=,pgid=,ppid=,stat="], { encoding: "utf8" }).stdout), "darwin").sort();
@@ -67,7 +68,7 @@ check("PG5 a zombie in the group is not counted as left running", suiteMembers(7
 // PG7: the async kill ends a suite and the process it started, on this OS, without blocking
 {
   const script = "const {spawn}=require('node:child_process'); spawn(process.execPath,['-e','setInterval(()=>{},1000)'],{stdio:'ignore'}); setInterval(()=>{},1000);";
-  const child = spawn(process.execPath, ["-e", script], { detached: true, stdio: "ignore" });
+  const child = spawn(process.execPath, ["-e", script], { detached: !win, windowsHide: true, stdio: "ignore" });
   await tryUntil("the suite's process and the one it starts are both running", async () => ((await (PG as any).suiteMembersAsync?.(child.pid!)) ?? []).length >= 2, { ms: 7500 });
   const before = await (PG as any).suiteMembersAsync?.(child.pid!) ?? [];
   await (PG as any).killSuiteAsync?.(child.pid!, "SIGKILL");

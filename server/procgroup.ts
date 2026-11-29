@@ -113,7 +113,7 @@ export async function killSuiteAsync(root: number, sig: NodeJS.Signals, platform
  *  running (Windows). The caller passes only a root it knows is still running; its children go with the next sweep. */
 export function killSuiteAtExit(root: number, platform: NodeJS.Platform = process.platform): void {
   if (platform !== "win32") { try { process.kill(-root, "SIGKILL"); } catch { /* gone */ } return; }
-  try { spawn("taskkill", ["/PID", String(root), "/T", "/F"], { detached: true, stdio: "ignore", windowsHide: true }).unref(); } catch { /* gone */ }
+  try { spawn("taskkill", ["/PID", String(root), "/T", "/F"], { detached: true, stdio: "ignore", windowsHide: true }).unref(); } catch { /* gone */ }   // win32 only; taskkill is a leaf
 }
 /** A child that isn't a group leader (spawned without `detached`): the child itself on POSIX, its whole tree on Windows,
  *  where a browser's or server's own children outlive a plain kill. Never blocks, and never aims at an exited child's id. */
