@@ -55,6 +55,25 @@ const ctxOf = (agent: any): any => ({ agent, canPush: () => false, heldActivity:
     ok(!/SOLID|nobody can go inside/.test(said[id]) && /no collider of its own/.test(said[id]) && why.test(said[id]) && /walk-in/.test(said[id]),
       `347/3 measure check: ${id === "hut" ? "a structure's anchor" : "a thing with its collision off"} isn't one solid box, and says why`, said[id]); }
 
+// (#376 review 6) the motion-node refusal sends an agent to measure for a model's named parts: measure lists every part
+// the summary has (not the first 12), and the summary says how many named parts it left out past its cap
+{ const ag: any = new WorldAgent({ name: "me", world: "w", url: noWorldUrl() });
+  ag.entities.set("rig", { id: "rig", model: "zz/rig.glb", kind: "thing", pos: [0, 0, 0], yaw: 0, actor: "x", scale: 1 });
+  const nodes = Array.from({ length: 20 }, (_, i) => ({ name: `part${i + 1}`, center: [0, i, 0], size: [1, 1, 1], origin: [0, 0, 0], local: { center: [0, 0, 0], size: [1, 1, 1] }, tris: 12 }));
+  const geom = { id: "rig", model: "zz/rig.glb", pos: [0, 0, 0], yaw: 0, scale: 1, geometry: { bbox: { size: [1, 20, 1], min: [0, 0, 0], max: [1, 20, 1] }, tris: 240, topSurfaces: [], nodes, nodesMore: 5 } };
+  const realFetch = globalThis.fetch; let said = "";
+  globalThis.fetch = (async (u: any) => (String(u).includes("/geom?") ? new Response(JSON.stringify(geom)) : realFetch(u))) as typeof fetch;
+  try { said = textOf(await handleTool(ctxOf(ag), "measure", { id: "rig" })); } finally { globalThis.fetch = realFetch; }
+  ok(/part20 @/.test(said) && /5 more/.test(said), "376/6 measure lists every named part the summary has, and says how many it left out", said);
+  const { Document, NodeIO } = await import("@gltf-transform/core"); const { summarizeGlb } = await import("../../server/geometry.ts");
+  const doc = new Document(); const buf = doc.createBuffer(); const sc = doc.createScene("s");
+  for (let i = 0; i < 34; i++) { const prim = doc.createPrimitive().setIndices(doc.createAccessor().setType("SCALAR").setBuffer(buf).setArray(new Uint16Array([0, 1, 2])))
+      .setAttribute("POSITION", doc.createAccessor().setType("VEC3").setBuffer(buf).setArray(new Float32Array([i, 0, 0, i + 0.5, 0, 0, i, 0.5, 0])));
+    sc.addChild(doc.createNode(`n${i}`).setMesh(doc.createMesh(`m${i}`).addPrimitive(prim))); }
+  const f = `${(await import("node:os")).tmpdir()}/tr-nodes-${process.pid}.glb`; await Bun.write(f, await new NodeIO().writeBinary(doc));
+  const sum: any = await summarizeGlb(f); (await import("node:fs")).rmSync(f, { force: true });
+  ok(sum?.nodes?.length === 32 && sum?.nodesMore === 2, "376/6 the geometry summary lists 32 named parts and counts the 2 past its cap", { listed: sum?.nodes?.length, more: sum?.nodesMore }); }
+
 // #41 (tool side): ban {global: true, days} sends the days with the server ban
 { const sent: any[] = []; const ag: any = { sendMod: (type: string, args: any) => sent.push({ type, ...args }), modOutcome: async () => "u-x is banned from all worlds" };
   await handleTool(ctxOf(ag), "act", { verb: "ban", args: { who: "Moss", days: 2, global: true } });

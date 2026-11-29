@@ -1288,7 +1288,8 @@ export const HANDLERS: Record<string, ToolHandler> = {
           L.push(`  y=${f.y}  ${(f.x[1] - f.x[0]).toFixed(2)}×${(f.z[1] - f.z[0]).toFixed(2)}m  area ${f.area}m²  → pos [${cx}, ${f.y}, ${cz}]`);
         }
       } else L.push("no up-facing flat zones found (nothing seat-like)");
-      if (g.nodes?.length) L.push(`named parts: ${g.nodes.slice(0, 12).map((n: any) => `${n.name} @[${n.center.join(",")}]`).join(" · ")}`);
+      // every part the summary has (a motion:<part> refusal sends an agent here for them), and how many it left out
+      if (g.nodes?.length) L.push(`named parts: ${g.nodes.map((n: any) => `${n.name} @[${n.center.join(",")}]`).join(" · ")}${g.nodesMore ? ` · and ${g.nodesMore} more named parts the summary doesn't list (it lists the first ${g.nodes.length})` : ""}`);
       if (g.orphans?.length) L.push(`⚠ orphan nodes in the FILE, rendered by NOBODY (broken export — do not target): ${g.orphans.join(", ")}`);
       if (a.id && Object.keys(recordComponents(d)).length) L.push(`components already on it: ${Object.keys(recordComponents(d)).join(", ")}`);
       return text(L.join("\n"));
