@@ -41,8 +41,8 @@
 //                 Detach on POSIX only (`detached: process.platform !== "win32"`, as run.ts); a leaf that must outlive its
 //                 parent there says so on the line (win32, win or WIN). Checked over the gate's code and all of tools/, bench/
 //                 and test/.
-//   ungated       a test-named file (-test, -check, -probe, .test, -bench, -mutants) directly in tools/, tools/water/, bench/ or mcpl/ (not their
-//                 subfolders), or anywhere in test/ but harness/stubs/fixtures/labs, that no SUITES row runs or imports: every
+//   ungated       a test-named file (-test, -check, -probe, .test, -bench, -mutants) at any depth of tools/, bench/, mcpl/ or test/
+//                 (not node_modules, a dot folder, or test/'s harness/stubs/fixtures/labs), that no SUITES row runs or imports: every
 //                 test is in the gate or gone (R 10-29). The ones still out
 //                 are listed in test/gate/ungated.json with one line why; that list is meant to shrink (review's to hold: nothing here diffs it against the base).
 //   redaction-parse  a redaction's targets read by hand (`.body.values`) outside fold.js: four parsers drifted apart when
@@ -186,8 +186,8 @@ export function ungatedTests(root = ENGINE, suites: [string, string, number][] =
   }
   return testFilesUnder(root).filter((f) => !gated.has(f));
 }
-/** Every test-named file under `root`'s tools/, bench/, mcpl/ and test/, at any depth: not in node_modules, nor in test/'s
- *  helper folders (harness, stubs, fixtures, labs: a test/ convention, so a tools/fixtures/x-test.ts is still found; review
+/** Every test-named file under `root`'s tools/, bench/, mcpl/ and test/, at any depth: not in node_modules, nor in a dot
+ *  folder (as walk: tools/protocol/.siblings holds other repos' checkouts; Rookery #375), nor in test/'s helper folders (harness, stubs, fixtures, labs: a test/ convention, so a tools/fixtures/x-test.ts is still found; review
  *  #375 16). A symlink counts as what it points at: a linked test is a test, a linked folder is scanned, once (#375 17). */
 export function testFilesUnder(root: string): string[] {
   const out: string[] = [], seen = new Set<string>();
@@ -196,7 +196,7 @@ export function testFilesUnder(root: string): string[] {
     const real = fs.realpathSync(at); if (seen.has(real)) return; seen.add(real);   // a link back up the tree is scanned once
     for (const e of fs.readdirSync(at, { withFileTypes: true })) {
       const st = e.isSymbolicLink() ? (() => { try { return fs.statSync(path.join(at, e.name)); } catch { return null; } })() : e;   // a dangling link is nothing
-      if (st?.isDirectory()) { if (e.name !== "node_modules" && !(d.split("/")[0] === "test" && HELPERS.has(e.name))) scan(`${d}/${e.name}`); }
+      if (st?.isDirectory()) { if (e.name !== "node_modules" && !e.name.startsWith(".") && !(d.split("/")[0] === "test" && HELPERS.has(e.name))) scan(`${d}/${e.name}`); }
       else if (st?.isFile() && TEST_NAME.test(e.name)) out.push(`${d}/${e.name}`);
     } };
   for (const d of ["tools", "bench", "mcpl", "test"]) scan(d);
@@ -281,12 +281,12 @@ if (import.meta.main) {
   // the scan reaches every depth of tools/, bench/ and mcpl/, not only test/ (G4-101): a planted test in a subfolder is found
   { const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "hyg-101-"));
     for (const f of ["tools/assets/a-test.ts", "tools/water/b-check.ts", "mcpl/vectors/deep/c-probe.ts", "bench/seatlab/d-bench.ts", "test/x/e-test.ts", "mcpl/node_modules/p/f-test.ts", "test/harness/g-test.ts", "tools/h.ts",
-      "tools/assets/fixtures/i-test.ts", "mcpl/labs/j-check.ts", "elsewhere/k-test.ts", "elsewhere/sub/l-test.ts"]) { fs.mkdirSync(path.dirname(path.join(tmp, f)), { recursive: true }); fs.writeFileSync(path.join(tmp, f), ""); }
+      "tools/assets/fixtures/i-test.ts", "mcpl/labs/j-check.ts", "elsewhere/k-test.ts", "elsewhere/sub/l-test.ts", "tools/protocol/.siblings/mcpl-core-ts/n-test.ts"]) { fs.mkdirSync(path.dirname(path.join(tmp, f)), { recursive: true }); fs.writeFileSync(path.join(tmp, f), ""); }
     // links (review #375 17): a linked test file, a linked folder of tests, and a link back up the tree (scanned once, no loop)
     linkInto(path.join(tmp, "elsewhere/k-test.ts"), path.join(tmp, "tools/assets/m-test.ts")); linkInto(path.join(tmp, "elsewhere/sub"), path.join(tmp, "bench/linked")); linkInto(path.join(tmp, "tools"), path.join(tmp, "tools/assets/up"));
     const got = testFilesUnder(tmp), viaUngated = ungatedTests(tmp, []); fs.rmSync(tmp, { recursive: true, force: true });
     const want = ["bench/linked/l-test.ts", "bench/seatlab/d-bench.ts", "mcpl/labs/j-check.ts", "mcpl/vectors/deep/c-probe.ts", "test/x/e-test.ts", "tools/assets/a-test.ts", "tools/assets/fixtures/i-test.ts", "tools/assets/m-test.ts", "tools/water/b-check.ts"];
-    check(`H${i++} ungated: the scan finds a test-named file at any depth of tools/, bench/, mcpl/ and test/, once each, through links too (not node_modules, nor test/'s helper folders: a tools/fixtures test is found)`, JSON.stringify(got) === JSON.stringify(want), got);
+    check(`H${i++} ungated: the scan finds a test-named file at any depth of tools/, bench/, mcpl/ and test/, once each, through links too (not node_modules, nor a dot folder such as a sibling checkout in tools/protocol/.siblings, nor test/'s helper folders: a tools/fixtures test is found)`, JSON.stringify(got) === JSON.stringify(want), got);
     // …and the gate's ungated list is that scan (less what the rows reach): the row above can't stay green over a shallower list (review #375 26)
     check(`H${i++} ungated: ungatedTests reads that scan (a scratch tree with no rows: every planted test is ungated)`, JSON.stringify(viaUngated) === JSON.stringify(want), viaUngated); }
   console.log(`[hygiene] tests still out of the gate: ${out.length}`);
