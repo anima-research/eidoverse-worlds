@@ -3,7 +3,7 @@
 //   bun test/client/edittheme-test.ts
 //
 // What this binds, all headless (a recording 2D context; three's non-GPU build via the core stub):
-//   A. ONE source of tokens: the `--e-*` block in client/index.html equals client/lib/edit/theme.js,
+//   A. one set of tokens, kept twice: the `--e-*` block in client/index.html equals client/lib/edit/theme.js,
 //      key for key — change one without the other and this goes red.
 //   B. The VR painter (edit/fieldpanels.js renderCanvas, theme 'edit' → edit/paint.js) keeps the VR floor:
 //      every hit target >= 34 canvas px tall; no line < 2 px (stroke width after the transform, and

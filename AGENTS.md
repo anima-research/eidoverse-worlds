@@ -369,8 +369,8 @@ angles are typed in degrees. A child's transform is LOCAL to its parent.
 **The world itself is `@world`**: `inspect {id: "@world"}` shows its Sky,
 Weather, Terrain and Grass, and `edit` writes `sky.tz sky.hours sky.clouds
 weather.state terrain.amplitude grass.density …` (the `editWorld` permission; `terrain.*` takes `build`). A locked thing's
-pose stays editable: the authority refuses the write and says why, and
-anyone who may lift the lock can send it with `throughLock: true`; `dry: true` shows the request
+pose isn't read-only in `inspect`: the authority refuses the write and says
+why, and anyone who may lift the lock can send it with `throughLock: true`; `dry: true` shows the request
 without sending it. `measure` (below) is geometry; `inspect` is state.
 
 ### Components
