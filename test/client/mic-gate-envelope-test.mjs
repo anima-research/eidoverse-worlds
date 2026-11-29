@@ -134,6 +134,16 @@ check('no createDelay: the gate says it has no lookahead, and a release cuts fro
 adv(5.01);
 check('...shut 5 ms after the release', g() === 0, f(g()));
 
+// ── 8. #383's review, 13: the device let go of inside its cut, a new one attached and the gain opened: no jump up ────
+// micstate.js releaseMicrophone() cuts and then detaches, and detachSource() sets the gain to 0 at once; the envelope must
+// say so, or an open inside what would have been the cut's 5 ms starts from the ramp it never ran
+fresh(); press(); adv(100);
+mute(); mg.detachSource(); mg.attachSource(streamOf()); adv(2);
+{ const before = g();
+  press();
+  check('the device released while open, a new one attached and the gain opened 2 ms later: it rises from where detachSource left it (0), with no jump up',
+    before === 0 && g() < 0.01 && peak(1) < 0.15, `before=${f(before)} at the open=${f(g())} peak over 1 ms=${f(peak(1))}`); }
+
 // ── 7. finding 28: with no graph, gateRunning() is true whatever the context it was refused on is doing ────────────
 { const made = fresh({ dest: false, state: 'suspended' });
   check('a gate that could not be built on a suspended context: no lane, no lookahead to speak of, and gateRunning() is true (there is no graph to stop)',

@@ -304,6 +304,8 @@ export function detachSource() {
   _src = null;
   _rawStream = null;
   if (_gain) _gain.gain.value = 0;        // lane open, silent
+  // and the envelope says so (a cut that has run): an open inside the cut it replaced starts from 0, not from its ramp
+  _env = { at: performance.now(), from: 0, cutEnd: performance.now() };
 }
 
 /** Reconnect a new device stream into the existing lane. Returns the same gated stream the senders already hold. */
