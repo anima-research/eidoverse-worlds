@@ -1,0 +1,45 @@
+// three r186's point-shadow filter closes its near/far uniforms over the NodeBuilder, and its bind-group cache never lets go (~0.8 GB a rebuild): this is that filter (MIT, THIRD-PARTY.md) reading them by reference().
+// Delete when mrdoob/three.js#35741 is fixed. It is r186's filter: at any three bump re-copy it from the new pointShadowFilter (r187 rewrote it; test/client/point-shadow-leak-test.mjs's pixel rows go red). Every casting PointLight needs it: today only lightrig's slot 0 casts.
+const classes = new WeakMap();
+
+/** A PointShadowNode for `light` whose filter frees its builders, or null when this three has none (THREE, TSL passed in: the test drives real three). */
+export function leanPointShadow(THREE, TSL, light) {
+  const Base = THREE?.PointShadowNode;
+  if (typeof Base !== 'function') return null;
+  let Lean = classes.get(Base);
+  if (!Lean) {
+    const { Fn, float, If, reference, renderGroup, viewZToPerspectiveDepth, viewZToLogarithmicDepth, viewZToReversedPerspectiveDepth } = TSL;
+    const filter = Fn(({ filterFn, depthTexture, shadowCoord, shadow }, builder) => {
+      const shadowPosition = shadowCoord.xyz.toConst();
+      const shadowPositionAbs = shadowPosition.abs().toConst();
+      const viewZ = shadowPositionAbs.x.max(shadowPositionAbs.y).max(shadowPositionAbs.z);
+      const shadowCameraNear = reference('near', 'float', shadow.camera).setGroup(renderGroup);
+      const shadowCameraFar = reference('far', 'float', shadow.camera).setGroup(renderGroup);
+      const bias = reference('bias', 'float', shadow).setGroup(renderGroup);
+      const result = float(1.0).toVar();
+      If(viewZ.sub(shadowCameraFar).lessThanEqual(0.0).and(viewZ.sub(shadowCameraNear).greaterThanEqual(0.0)), () => {
+        let dp;
+        if (builder.renderer.reversedDepthBuffer) {
+          dp = viewZToReversedPerspectiveDepth(viewZ.negate(), shadowCameraNear, shadowCameraFar);
+          dp.subAssign(bias);
+        } else if (builder.renderer.logarithmicDepthBuffer) {
+          dp = viewZToLogarithmicDepth(viewZ.negate(), shadowCameraNear, shadowCameraFar);
+          dp.addAssign(bias);
+        } else {
+          dp = viewZToPerspectiveDepth(viewZ.negate(), shadowCameraNear, shadowCameraFar);
+          dp.addAssign(bias);
+        }
+        const bd3D = shadowPosition.normalize();
+        result.assign(filterFn({ depthTexture, bd3D, dp, shadow }));
+      });
+      return result;
+    });
+    Lean = class LeanPointShadowNode extends Base {
+      setupShadowFilter(builder, { filterFn, depthTexture, shadowCoord, shadow }) {
+        return filter({ filterFn, depthTexture, shadowCoord, shadow });
+      }
+    };
+    classes.set(Base, Lean);
+  }
+  return new Lean(light);
+}

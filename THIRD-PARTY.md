@@ -146,6 +146,7 @@ SOFTWARE.
 ## Vendored directories (notice kept beside the files)
 
 - `client/vendor/three-addons/htmlmesh.js` — three.js `HTMLMesh.js`, MIT; notice in `client/vendor/three-addons/LICENSE-three-MIT.txt`, changes in its header.
+- `client/lib/render/pointshadow.js` — three.js r186 `PointShadowNode.js`'s `pointShadowFilter`, MIT; notice in `client/vendor/three-addons/LICENSE-three-MIT.txt`, the change (near/far by `reference()`) in its header.
 - `client/vendor/piper/` — the piper_phonemize wasm build and its data, both GPL-3.0 (espeak-ng's library is statically linked into the `.wasm`; its MIT parts stay MIT); source, digests and terms in `client/vendor/piper/NOTICE.md`.
 - `client/vendor/ammo/` — ammo.js (Bullet Physics port), zlib; notice in `client/vendor/ammo/LICENSE-ammo-zlib.txt` (upstream's
   LICENSE, verbatim). Both files are byte-identical (git blob) to `builds/` at https://github.com/kripken/ammo.js commit
