@@ -45,7 +45,7 @@ import { join } from "node:path";
 
 const WORLD = "clone-discard";
 const MODEL = "eidoverse/assets/models/clone_discard_pair.glb";
-const SLOW = "eidoverse/assets/models/clone_discard_slow.glb", SLOW2 = "eidoverse/assets/models/clone_discard_slow2.glb";
+const SLOW = "eidoverse/assets/models/clone_discard_slow.glb", SLOW2 = "eidoverse/assets/models/clone_discard_slow2.glb", SLOW3 = "eidoverse/assets/models/clone_discard_slow3.glb";
 const LIB = mkdtempSync(join(tmpdir(), "ew-clone-discard-lib-"));
 // two meshes, two materials: a shared proto with more than one RenderObject per clone
 {
@@ -62,7 +62,7 @@ const LIB = mkdtempSync(join(tmpdir(), "ew-clone-discard-lib-"));
   mkdirSync(join(LIB, "eidoverse/assets/models"), { recursive: true });
   writeFileSync(join(LIB, MODEL), await new NodeIO().writeBinary(doc));
   // two more copies nothing has loaded yet: a ghost hold of one is slow (download, parse) beside one of the cached MODEL
-  for (const m of [SLOW, SLOW2]) writeFileSync(join(LIB, m), await new NodeIO().writeBinary(doc));
+  for (const m of [SLOW, SLOW2, SLOW3]) writeFileSync(join(LIB, m), await new NodeIO().writeBinary(doc));
 }
 
 const bench = await scratchBench("clone-discard", { worlds: [WORLD], serverEnv: { EIDOVERSE_DIR: LIB } });
@@ -180,6 +180,13 @@ try {
   later("CD4b a hold overtaken by a later one: only the later ghost stands, and a cancel takes it out (none left in the scene)",
     !race.error && race.n === 1 && race.lib === MODEL && race.cancelled === 0, JSON.stringify(race));
   later("CD4c a hold cancelled while it loads: nothing appears once it lands", !race.error && race.cancelledInFlight?.n === 0 && race.cancelledInFlight?.held === false, JSON.stringify(race));
+  // (#378 cold read) Esc while a hold loads, with a thing selected (build mode's usual state): it cancels the hold, as Esc
+  // cancels a ghost in hand, and leaves build mode as it was (this bench spectates, so it is off throughout)
+  const esc = await js(`const { scene } = await import('/lib/core.js'), B = await import('/lib/edit/build.js'), Sel = await import('/lib/edit/selection.js'), { bus } = await import('/lib/base.js');
+    const n0 = scene.children.length; const h = B.holdGhost(${JSON.stringify(SLOW3)}, 'slow3'); Sel.set(['@world']); const selected = Sel.selection().ids?.length > 0, before = B.isBuilding();
+    bus.emit('key', { code: 'Escape', preventDefault() {} }); await h;
+    return { selected, before, n: scene.children.length - n0, held: B.hasGhost(), building: B.isBuilding() };`).catch((e: any) => ({ error: String(e).slice(0, 300) }));
+  later("CD4d Esc while a hold loads, a thing selected: the hold is cancelled (nothing appears), build mode as it was", !esc.error && esc.selected && esc.n === 0 && esc.held === false && esc.building === esc.before, JSON.stringify(esc));
   const gpu = await gpuState(), dead = isDead(gpu), ev = JSON.stringify({ ...gpu, preDead, platform: process.platform, forcedWebGL: FORCE_WEBGL, counts: plain });
   if (dead && preDead && !FORCE_WEBGL && gpu.backend === "webgpu") {
     check("CDG the device was the browser's to lose: headless WebGPU, taken away (gpulost or three saw it), on the host where WebGL 2 isn't forced", true, ev);

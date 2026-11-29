@@ -42,6 +42,8 @@ const _hit = new THREE.Vector3();
 
 let ghost = null;         // { obj, lib, yaw, scale } — a thing not yet placed
 let ghostAsk = 0;         // each hold and each cancel; a hold whose load lands after a later one never shows
+let pendingAsk = 0;       // the hold still loading, if it is the latest ask: Esc cancels it as it would a ghost in hand
+const holdPending = () => pendingAsk !== 0 && pendingAsk === ghostAsk;
 let selected = null;      // { id, obj } — the selection's primary thing, resolved to its object (edit/selection.js is the truth)
 let dragging = null;      // { id, armed, before, grab, … } from a press on a thing: a move once armed (DRAG_SLOP)
 
@@ -235,13 +237,15 @@ function meshGhost(shape, [x, y, z]) {
 const pictureOf = (lib) => (typeof lib === 'string' && lib.startsWith('@picture:') ? lib.slice(9) : null);
 export async function holdPicture() {
   const { pickPicture } = await import('../realize/pictures.js');
+  const ask = ghostAsk;   // a cancel, or another hold, while the picker or the upload is open overtakes it
   const src = await pickPicture();
-  if (src) await holdGhost(`@picture:${src}`, 'picture');
+  if (src && ask === ghostAsk) await holdGhost(`@picture:${src}`, 'picture');
 }
 export async function holdGhost(lib, label) {
   setBuildMode(true, { quiet: true });   // choosing a thing to place is intent enough
   cancelGhost();
   const ask = ++ghostAsk;
+  pendingAsk = ask;
   deselect();
   try {
     let obj;
@@ -259,6 +263,7 @@ export async function holdGhost(lib, label) {
       obj = await loadGLB(lib);
       // overtaken while it loaded (a later hold, or a cancel): it is never shown, and its clone goes (render/discard.js)
       if (ask !== ghostAsk) { discardObject(obj); return; }
+      pendingAsk = 0;
       ghostify(obj);
     }
     ghost = { obj, lib, yaw: 0, scale: 1 };
@@ -622,7 +627,7 @@ bus.on('key', (e) => {
     if (escapeHook()) return;
     if (structureTool()) setStructureTool(null);   // an armed building tool drops first (the viewport strip says "Esc to drop")
     else if (cancelSocketArm()) { /* an armed placement is the most transient state */ }
-    else if (ghost) cancelGhost();
+    else if (ghost || holdPending()) cancelGhost();   // a hold still loading is cancelled as a ghost in hand is
     else if (socketSelected()) deselectSocket();
     else if (primaryThing()) deselectAll();
     else if (buildMode) setBuildMode(false);

@@ -8,6 +8,8 @@
 //       nothing against that core (its warm needs a live one; the next registered clone brings one)
 //   WR4 ...and a foliage warm already queued when the core is discarded compiles nothing either
 //   WR5 (control) with a live core, fast foliage warms it
+//   WR6 two clones of one material: whichever is discarded before the warm runs, the other's core is warmed
+//   WR7 warmLit stops for a body let go mid-warm, as warmDepth does
 // Real warmqueue.js and foliage.js over the core stub; renderer.compileAsync records what it was handed.
 //   bun test/client/warm-release-test.mjs
 import { GlobalRegistrator } from '@happy-dom/global-registrator';
@@ -77,4 +79,20 @@ const coreOf = (g) => { let c = null; g.traverse((o) => { if (o.userData?.foliag
   await queued();
   check('WR5 (control) a live core in fast foliage is warmed', !!lc && compiled.includes(lc), { compiled: compiled.map((o) => o.name) });
 }
+// WR6: two clones of one material, the warm queued for the first: whichever is discarded, the other's core is warmed
+// (#378 cold read: a warm that dropped out with the core it was queued for left the material cold for good)
+for (const drop of ['first', 'second']) {
+  fol.setFoliageMode('fast');
+  const mat = new THREE.NodeMaterial({ transparent: true, opacity: 1 }); mat.map = new THREE.Texture();
+  const mk = () => { const g = new THREE.Group(); g.add(new THREE.Mesh(new THREE.BoxGeometry(), mat)); fol.registerFoliage(g); return g; };
+  compiled.length = 0;
+  const a = mk(), b = mk(), gone = drop === 'first' ? a : b, kept = drop === 'first' ? b : a;
+  discardObject(gone); await queued();
+  check(`WR6 two clones of one material, the ${drop} discarded before the warm runs: the other's core is warmed, the discarded one's never`, compiled.includes(coreOf(kept)) && !compiled.includes(coreOf(gone)), compiled.map((o) => o.name));
+}
+// WR7: warmLit (a body's lit pipelines) stops for a body let go mid-warm, as warmDepth does
+{ const ms = ['p', 'q', 'r'].map(mesh); let gone = false;
+  compiled.length = 0; onCompile = (o) => { if (o.name === 'p') gone = true; };
+  await wq.warmLit('lit', () => (gone ? [] : ms)); onCompile = null;
+  check('WR7 a body let go during its lit warm: none of its other meshes is compiled after', compiled.map((o) => o.name).join() === 'p', compiled.map((o) => o.name)); }
 done();

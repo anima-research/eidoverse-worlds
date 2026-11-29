@@ -174,6 +174,7 @@ export function warmLit(label, getMeshes) {
   if (typeof renderer?.compileAsync !== 'function') return Promise.resolve();
   return warm(label, async () => {
     for (const mesh of getMeshes() ?? []) {
+      if (!(getMeshes() ?? []).includes(mesh)) return;   // the body was let go while this warm ran (as warmDepth)
       if (!mesh?.isMesh) continue;
       const rs = mesh.receiveShadow, fc = mesh.frustumCulled, vis = mesh.visible;
       let compiled;
