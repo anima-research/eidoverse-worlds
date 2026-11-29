@@ -28,8 +28,7 @@ import { bodyFrame, fromBody } from "../shared/joints.js";
 // the walking capsule's dimensions — pure module, the browser controller's own numbers
 import { colliderFor } from "../shared/bodyscale.js";
 import { NAV_NUDGE, type NavProbe } from "../shared/navgrid.js";
-import { nameFromAvatarPath } from "../shared/seatcore.js";
-import { WORLD_READ_MS } from "./agent-result.ts";
+import { gltfFor } from "./rigbones.ts";
 
 const HEADLESS_CORE = fileURLToPath(new URL("./headless-core.mjs", import.meta.url));
 const CLIENT_CORE = fileURLToPath(new URL("../client/lib/core.js", import.meta.url));
@@ -351,68 +350,29 @@ export async function removeSupport(holder: string, id: string) {
   generation++;
 }
 
-// skeletons per server, avatar file and version (its ?v=), as rigbones.ts keys its readings: the read's promise, shared
-// by concurrent bodies and dropped when the file's bytes change (forgetSkeletons, on avatar-updated), in flight or not, so
-// a read that began before the change is never kept. A read that failed or met a 5xx is dropped too: asked again.
-const skeletons = new Map<string, Promise<Record<string, any> | null>>();
+// A body's stand-in skeleton is built from its file's glTF JSON, the same read rigbones.ts makes for the rig and stature
+// (a ranged read of the header and JSON chunk, never the multi-megabyte BIN chunk): cached there per server, avatar
+// file and version (its ?v=), dropped when the read fails (asked again next time) and forgotten when the file's bytes
+// change (forgetReadings, on avatar-updated), in flight or not. One skeleton per parsed file, shared by its bodies.
+const skeletons = new WeakMap<object, Promise<Record<string, any> | null>>();
 
-/** Forget every skeleton read of this server's avatar `name`, at any version: its bytes changed (avatar-updated). */
-export function forgetSkeletons(httpBase: string, name: string) {
-  for (const key of skeletons.keys()) if (key.startsWith(`${httpBase}/library/`) && nameFromAvatarPath(key) === name) skeletons.delete(key);
-}
-
-function skeletonFor(httpBase: string, avatarPath: string): Promise<Record<string, any> | null> {
+async function skeletonFor(httpBase: string, avatarPath: string): Promise<Record<string, any> | null> {
   const key = `${httpBase}/library/${avatarPath}`;
-  let p = skeletons.get(key);
-  if (!p) {
-    const read = readSkeleton(httpBase, avatarPath.split("?")[0], key);
-    const settled: Promise<Record<string, any> | null> = read.catch((e) => {
-      console.error(`[physics] couldn't read ${key} for its skeleton (asked again next time):`, (e as Error).message);
-      if (skeletons.get(key) === settled) skeletons.delete(key);
-      return null;
-    });
-    skeletons.set(key, p = settled);
-  }
-  return p;
+  const g = await gltfFor(httpBase, avatarPath).catch((e) => {
+    console.error(`[physics] couldn't read ${key} for its skeleton (asked again next time):`, (e as Error).message);
+    return null;
+  });
+  if (!g) return null;
+  let P = skeletons.get(g);
+  if (!P) skeletons.set(g, P = skeletonOf(g, key));
+  return P;
 }
 
-/** A skeleton read's deadlines: the whole file (a VRM can be 100 MB) within totalMs, the answer's headers and each chunk
- *  after them within stallMs, so a slow link that keeps sending is read to the end and a stalled one fails. */
-export const SKELETON_READ = { totalMs: 60_000, stallMs: WORLD_READ_MS };
-
-/** `p`, or a rejection once `ms` pass without it. */
-function within<T>(p: Promise<T>, ms: number, what: string): Promise<T> {
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  const late = new Promise<never>((_, no) => { timer = setTimeout(() => no(new Error(`${what} (${ms} ms without a byte)`)), ms); });
-  return Promise.race([p, late]).finally(() => clearTimeout(timer));
-}
-
-/** The skeleton in this file, or null for one with none (kept); throws when the read fails, which may pass. */
-async function readSkeleton(httpBase: string, path: string, key: string): Promise<Record<string, any> | null> {
+/** The skeleton in this glTF, or null for one with none. */
+async function skeletonOf(g: any, key: string): Promise<Record<string, any> | null> {
   const m = await loadSim();
   if (!m) return null;
-  // a stall before the headers aborts the fetch too: left running, late headers would pull the whole file unread
-  const stalled = new AbortController();
-  const fetched = fetch(`${httpBase}/library/${path}`, { signal: AbortSignal.any([AbortSignal.timeout(SKELETON_READ.totalMs), stalled.signal]) });
-  const res = await within(fetched, SKELETON_READ.stallMs, "the world server didn't answer").catch((e) => { stalled.abort(e); throw e; });
-  if (!res.ok) res.body?.cancel().catch(() => {});   // an error page isn't read
-  if (res.status >= 500) throw new Error(`the world server answered ${res.status}`);   // its trouble, not the file's
-  if (!res.ok) { console.error(`[physics] no skeleton in ${path}: ${res.status} — this body will slump`); return null; }
-  const parts: Uint8Array[] = [];
-  if (res.body) {
-    const reader = res.body.getReader();
-    try {
-      for (;;) {
-        const { done, value } = await within(reader.read(), SKELETON_READ.stallMs, "the download stalled");
-        if (done) break;
-        parts.push(value);
-      }
-    } catch (e) { reader.cancel().catch(() => {}); throw e; }
-  }
-  const buf = new Uint8Array(parts.reduce((n, b) => n + b.length, 0));
-  for (let at = 0, i = 0; i < parts.length; at += parts[i++].length) buf.set(parts[i], at);
   try {
-    const g = m.rig.glbJson(buf);
     const bones = m.rig.humanBones(g);
     if (!bones) throw new Error("no humanoid extension");
     const wp = m.rig.worldPositions(g), wr = m.rig.worldRotations(g);

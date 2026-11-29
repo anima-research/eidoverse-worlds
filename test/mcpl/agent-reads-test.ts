@@ -9,11 +9,11 @@ const { WorldAgent } = await import("../../mcpl/agent.ts");
 
 const { check, done } = suite("agent-reads");
 
-type Seen = { url: string; signal: unknown };
+type Seen = { url: string; signal: unknown; range?: string };
 const seen: Seen[] = [];
 let answer: (url: string) => Promise<Response> = async () => new Response("no", { status: 404 });
 const realFetch = globalThis.fetch;
-globalThis.fetch = (async (u: any, init?: any) => { seen.push({ url: String(u), signal: init?.signal }); return answer(String(u)); }) as typeof fetch;
+globalThis.fetch = (async (u: any, init?: any) => { seen.push({ url: String(u), signal: init?.signal, range: init?.headers?.Range }); return answer(String(u)); }) as typeof fetch;
 const readOf = (part: string) => seen.find((s) => s.url.includes(part));
 // a deadline is a timeout signal (AbortSignal.timeout), not just any signal
 // of at most a minute: an hour-long one is no deadline for an agent's turn
@@ -125,14 +125,15 @@ try {
     await HeadlessBody.create(ag4.httpBase, "store/skel.vrm");
     check("...kept for the next body, and read again once its avatar's bytes change (avatar-updated)", once === 1 && seen.length === 2, `${once} read(s), then ${seen.length}`);
     ag4.close();
-    // a skeleton whose avatar changed while it downloaded isn't kept: the read in flight is what forgetSkeletons forgets
-    const { forgetSkeletons } = await import("../../mcpl/physics.ts");
+    // a skeleton whose avatar changed while it downloaded isn't kept: the read in flight is what forgetReadings forgets
+    // (the skeleton is built from rigbones.ts's one read of the file's JSON, as the rig and stature are)
+    const { forgetReadings } = await import("../../mcpl/rigbones.ts");
     seen.length = 0;
     let release!: () => void; const held = new Promise<void>((r) => { release = r; });
     answer = async () => { await held; return new Response(vrm); };
     const during = HeadlessBody.create("http://held.test", "store/held.vrm");
     await tryUntil("the first skeleton read is under way", () => seen.length === 1, { ms: 3000 });
-    forgetSkeletons("http://held.test", "held"); release(); await during;
+    forgetReadings("http://held.test", "held"); release(); await during;
     answer = async () => new Response(vrm);
     await HeadlessBody.create("http://held.test", "store/held.vrm");
     check("a skeleton read in flight when its avatar changed isn't kept: the next body reads the new bytes", seen.length === 2, `${seen.length} read(s)`);
@@ -143,49 +144,51 @@ try {
     answer = async () => { if (n++ === 0) { await failing; return new Response("busy", { status: 503 }); } return new Response(vrm); };
     const old = HeadlessBody.create("http://swap.test", "store/swap.vrm");
     await tryUntil("the old skeleton read is under way", () => seen.length === 1, { ms: 3000 });
-    forgetSkeletons("http://swap.test", "swap");
+    forgetReadings("http://swap.test", "swap");
     const fresh = await HeadlessBody.create("http://swap.test", "store/swap.vrm");
     fail(); await old;
     await HeadlessBody.create("http://swap.test", "store/swap.vrm");
     check("...and an old read that fails after the avatar changed leaves the new one cached: a third body reads nothing", fresh !== null && seen.length === 2, `${seen.length} read(s)`);
-    // a VRM is many megabytes: a slow link that keeps sending is read to the end, not cut at a header read's deadline. Here
-    // every timeout runs at 1/20 (main's 10 s whole-read deadline would be 0.5 s) and the file trickles in over 1.2 s; the
-    // stream fails if its fetch's signal aborts, as a real download does
-    const { SKELETON_READ } = await import("../../mcpl/physics.ts") as any;
-    const trickle = (chunks: number, everyMs: number, upTo = chunks) => () => {
-      const signal = seen.at(-1)?.signal as AbortSignal | undefined, size = Math.ceil(vrm.length / chunks);
-      return Promise.resolve(new Response(new ReadableStream({ start(c) {
-        let i = 0;
-        const next = () => {
-          if (signal?.aborted) { c.error(signal.reason); return; }
-          if (i >= upTo) { signal?.addEventListener("abort", () => c.error(signal.reason)); return; }   // stalls here
-          c.enqueue(vrm.subarray(i * size, ++i * size)); if (i === chunks) c.close(); else setTimeout(next, everyMs);
-        };
-        setTimeout(next, everyMs);
-      } })));
-    };
+    // A VRM is many megabytes, and the skeleton, like the rig, is in its JSON chunk alone: a server that ignores Range
+    // (200, the whole file) is read only up to the end of that chunk, and the stream is cancelled. Here the rest of the
+    // file never arrives, as on a link too slow to finish it, and every timeout runs at 1/20 (the door's 10 s is 0.5 s)
+    const jsonEnd = 20 + new DataView(vrm.buffer, vrm.byteOffset).getUint32(12, true);
+    // the stream fails when its fetch's signal aborts, as a real download does
+    const wholeFile = (cancelled: { n: number }) => () => { const signal = seen.at(-1)?.signal as AbortSignal | undefined; return Promise.resolve(new Response(new ReadableStream({
+      start(c) { c.enqueue(vrm.slice(0, 7)); setTimeout(() => c.enqueue(vrm.slice(7, jsonEnd)), 20); signal?.addEventListener("abort", () => { try { c.error(signal.reason); } catch {} }); },   // ...then nothing more
+      cancel() { cancelled.n++; },
+    }))); };
     AbortSignal.timeout = ((ms: number) => { const sig = realTimeout(ms / 20); timed.set(sig, ms); return sig; }) as typeof AbortSignal.timeout;
     try {
       seen.length = 0;
-      answer = trickle(12, 100) as any;
-      const [one, two] = await Promise.all([HeadlessBody.create("http://slow.test", "store/trickle.vrm"), HeadlessBody.create("http://slow.test", "store/trickle.vrm")]);
-      check("a skeleton downloading slowly but steadily is read to the end, once for two bodies asking together", one !== null && two !== null && seen.length === 1, `${one} ${two}, ${seen.length} read(s)`);
-      const stallWas = SKELETON_READ?.stallMs; if (SKELETON_READ) SKELETON_READ.stallMs = 300;
+      const cancelled = { n: 0 };
+      answer = wholeFile(cancelled) as any;
+      const [one, two] = await Promise.all([HeadlessBody.create("http://whole.test", "store/whole.vrm"), HeadlessBody.create("http://whole.test", "store/whole.vrm")]);
+      check("a skeleton from a server that ignores Range is read up to its JSON chunk, never the rest, once for two bodies asking together",
+        one !== null && two !== null && seen.length === 1 && cancelled.n === 1, `${one} ${two}, ${seen.length} read(s), ${cancelled.n} cancelled`);
       seen.length = 0;
-      answer = trickle(12, 50, 2) as any;
-      const t0 = Date.now(), stalled = await HeadlessBody.create("http://slow.test", "store/stall.vrm"), took = Date.now() - t0;
-      if (SKELETON_READ) SKELETON_READ.stallMs = stallWas;
-      answer = async () => new Response(vrm);
-      const again = await HeadlessBody.create("http://slow.test", "store/stall.vrm");
-      check("...while one that stops sending fails at its stall deadline, and isn't kept", stalled === null && took < 1500 && again !== null && seen.length === 2, `${stalled} after ${took} ms, then ${again}`);
-      // a server that never answers: past the stall deadline the fetch itself is aborted, not left to pull the file later
-      if (SKELETON_READ) SKELETON_READ.stallMs = 200;
+      answer = wholeFile({ n: 0 }) as any;
+      const rig = await rigBonesFor("http://whole.test", "store/wholerig.vrm");
+      check("...and so is a rig: the door's deadline covers the header and JSON, not the whole file", !!rig?.bones.length, JSON.stringify(rig));
+      // a server that honours Range is asked for the header, then the header and JSON chunk: no read of the whole file
+      seen.length = 0;
+      answer = (async () => {
+        const r = /bytes=0-(\d+)/.exec(seen.at(-1)?.range ?? "");
+        if (!r) return new Response(vrm);
+        const end = Math.min(Number(r[1]) + 1, vrm.length);
+        return new Response(vrm.slice(0, end), { status: 206, headers: { "content-range": `bytes 0-${end - 1}/${vrm.length}` } });
+      }) as any;
+      const ranged = await HeadlessBody.create("http://ranged.test", "store/ranged.vrm");
+      check("a skeleton from a server that honours Range asks for the header and JSON chunk only", ranged !== null && seen.length === 2 &&
+        seen[0].range === "bytes=0-19" && seen[1].range === `bytes=0-${jsonEnd - 1}`, JSON.stringify(seen.map((x) => x.range)));
+      // a server that never answers: the fetch is aborted at the door's deadline, not left to pull the file later
       seen.length = 0;
       answer = (() => { const sig = seen.at(-1)?.signal as AbortSignal | undefined; return new Promise<Response>((_, no) => sig?.addEventListener("abort", () => no(sig.reason))); }) as any;
       const silent = await HeadlessBody.create("http://slow.test", "store/silent.vrm");
-      if (SKELETON_READ) SKELETON_READ.stallMs = stallWas;
       const sig = seen.at(-1)?.signal as AbortSignal | undefined;
-      check("...and one whose server never answers aborts its fetch at the stall deadline", silent === null && sig?.aborted === true, `${silent}, signal aborted ${sig?.aborted}`);
+      answer = async () => new Response(vrm);
+      const again = await HeadlessBody.create("http://slow.test", "store/silent.vrm");
+      check("...and one whose server never answers aborts its fetch at the deadline, and isn't kept", silent === null && sig?.aborted === true && again !== null, `${silent}, signal aborted ${sig?.aborted}, then ${again}`);
     } finally { AbortSignal.timeout = ((ms: number) => { const sig = realTimeout(ms); timed.set(sig, ms); return sig; }) as typeof AbortSignal.timeout; } }
 
   // G6-034: a posture clip roster (/animations) that failed to load isn't kept as empty for the body's life: the next
