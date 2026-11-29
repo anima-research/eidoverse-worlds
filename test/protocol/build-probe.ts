@@ -50,9 +50,9 @@ const page = (js: string) => evalJson(`(async () => { ${js} })()`);
 const SX = 760, SY = 470;   // the viewport point every gesture aims at (client-check's place point: the ground in view)
 
 // the camera at rest: where it is now and eight frames later agree to a millimetre (a moving camera moves every frame)
-// (a stalled frame loop answers false after 2 s, so the probe's own deadline still runs: until checks it only between reads)
-const CAM_STILL = `import('/lib/core.js').then(({ camera }) => new Promise((r) => { const a = camera.position.clone(); let n = 0; setTimeout(() => r(false), 2000); const f = () => (++n < 8 ? requestAnimationFrame(f) : r(camera.position.distanceTo(a) < 1e-3)); requestAnimationFrame(f); }))`;
-const camEvidence = () => evalJson(`Promise.all([import('/lib/core.js'), import('/lib/player/controller.js')]).then(([{ camera }, m]) => ({ cam: camera.position.toArray().map((v) => Math.round(v * 1000) / 1000), free: m.isFreeCam(), freeCam: m.freeCamState() }))`).catch((e) => String(e).slice(0, 120));
+// (a slow frame loop is judged on the frames 2 s held, times PROTOCOL_TIMEOUT_SCALE; with fewer than two it answers false, so the probe's own deadline still runs: until checks it only between reads)
+const CAM_STILL = `import('/lib/core.js').then(({ camera }) => new Promise((r) => { const a = camera.position.clone(); let n = 0; setTimeout(() => r(n >= 2 && camera.position.distanceTo(a) < 1e-3), ${Math.round(2000 * (+(process.env.PROTOCOL_TIMEOUT_SCALE ?? 1) || 1))}); const f = () => (++n < 8 ? requestAnimationFrame(f) : r(camera.position.distanceTo(a) < 1e-3)); requestAnimationFrame(f); }))`;
+const camEvidence = () => evalJson(`Promise.all([import('/lib/core.js'), import('/lib/player/controller.js')]).then(([{ camera }, m]) => new Promise((r) => { let n = 0; const f = () => { n++; requestAnimationFrame(f); }; requestAnimationFrame(f); setTimeout(() => r(n), 1000); }).then((framesIn1s) => ({ cam: camera.position.toArray().map((v) => Math.round(v * 1000) / 1000), free: m.isFreeCam(), freeCam: m.freeCamState(), framesIn1s })))`).catch((e) => String(e).slice(0, 120));
 
 try {
   const bob = new WebSocket(BASE.replace("http", "ws") + "/ws"); const replies = new Map(); let rn = 0; let BOB = "";
