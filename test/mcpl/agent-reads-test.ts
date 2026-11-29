@@ -178,6 +178,27 @@ try {
       const [one, two] = await Promise.all([HeadlessBody.create("http://whole.test", "store/whole.vrm"), HeadlessBody.create("http://whole.test", "store/whole.vrm")]);
       check("a skeleton from a server that ignores Range is read up to its JSON chunk, never the rest, once for two bodies asking together",
         one !== null && two !== null && seen.length === 1 && cancelled.n === 1, `${one} ${two}, ${seen.length} read(s), ${cancelled.n} cancelled`);
+      // the header comes first and the JSON in later chunks, the last running past its end (a real stream's first chunk
+      // is often smaller than a VRM's JSON): read on to the chunk's end, then cancelled
+      seen.length = 0;
+      const split = { n: 0 };
+      answer = (() => { const signal = seen.at(-1)?.signal as AbortSignal | undefined; return Promise.resolve(new Response(new ReadableStream({
+        start(c) { c.enqueue(vrm.slice(0, 7)); c.enqueue(vrm.slice(7, 30)); setTimeout(() => c.enqueue(vrm.slice(30, jsonEnd + 100)), 20);
+          signal?.addEventListener("abort", () => { try { c.error(signal.reason); } catch {} }); },
+        cancel() { split.n++; },
+      }))); }) as any;
+      const parts = await HeadlessBody.create("http://whole.test", "store/split.vrm");
+      check("...and one whose JSON arrives after its header, in chunks, is read on to its end before the stream is cancelled",
+        parts !== null && split.n === 1, `${parts}, ${split.n} cancelled`);
+      // a header that declares a JSON chunk past GLB_MAX_JSON is refused at byte 20, not read on to the deadline
+      seen.length = 0;
+      const huge = new Uint8Array(vrm.subarray(0, 20)); new DataView(huge.buffer).setUint32(12, 0xfffffff0, true);   // a copy: the fixture may be a Buffer, whose slice is a view
+      const hugeCut = { n: 0 };
+      answer = (() => { const signal = seen.at(-1)?.signal as AbortSignal | undefined; return Promise.resolve(new Response(new ReadableStream({
+        start(c) { c.enqueue(huge); signal?.addEventListener("abort", () => { try { c.error(signal.reason); } catch {} }); }, cancel() { hugeCut.n++; } }))); }) as any;
+      const t1 = Date.now(), hugeRig = await rigBonesFor("http://whole.test", "store/huge.vrm"), tookHuge = Date.now() - t1;
+      check("...and one whose header declares a JSON chunk past GLB_MAX_JSON is refused at once, its stream cancelled",
+        hugeRig === null && hugeCut.n === 1 && tookHuge < 300, `${JSON.stringify(hugeRig)} after ${tookHuge} ms, ${hugeCut.n} cancelled`);
       seen.length = 0;
       answer = wholeFile({ n: 0 }) as any;
       const rig = await rigBonesFor("http://whole.test", "store/wholerig.vrm");
