@@ -12,10 +12,13 @@
 //                                            CONTROL: it shows the test can see the pin; the delete signal is
 //                                            mrdoob/three.js#35741 being fixed, not this row going red)
 //   lean   leanPointShadow                → none stay alive, stale or live
-//   and the shadow it draws is the same picture as stock's at four near/far settings (with a real bias), and differs
-//   from no shadow at all. pointshadow.js is r186's filter: at a three bump these pixel rows go red until it is re-copied.
+//   and the shadow it draws is the same picture as stock's at four near/far settings (with a real bias) and after the
+//   bias moves, and differs from no shadow at all; on the default, reversed and logarithmic depth paths alike (stock
+//   and lean pixels only on the last two). pointshadow.js is r186's filter: at a three bump these pixel rows go red
+//   until it is re-copied. Not covered: the WebGPU backend (this harness's page has no navigator.gpu: http://probe.local
+//   is not a secure context), where the filter is the same TSL, so only a backend's own codegen could differ.
 //
-// Run: bun test/client/point-shadow-leak-test.mjs   (~40 s)
+// Run: bun test/client/point-shadow-leak-test.mjs   (~60 s)
 import { raw3Page, RAW3_IMPORTMAP } from '../harness/probe-harness.mjs';
 import { suite } from '../gate/suite.ts';
 
@@ -24,11 +27,12 @@ const PAGE = `<!doctype html><html><body>${RAW3_IMPORTMAP}
 import * as THREE from 'three';
 import * as TSL from 'three/tsl';
 import { leanPointShadow } from './lib/render/pointshadow.js';
-const Q = new URLSearchParams(location.search), ARM = Q.get('arm'), BIAS = +(Q.get('bias') ?? -0.004), N = 8, ROUNDS = 4, W = 48;
+const Q = new URLSearchParams(location.search), ARM = Q.get('arm'), DEPTH = Q.get('depth'), LEAK = Q.get('leak') === '1', BIAS = -0.004, N = 8, ROUNDS = 4, W = 48;
 const nextTask = () => new Promise((go) => { const c = new MessageChannel(); c.port1.onmessage = () => go(); c.port2.postMessage(0); });   // a task boundary, not a timed wait
 async function collect() { for (let i = 0; i < 3; i++) { gc(); await nextTask(); } }   // a WeakRef holds through the job that made it
 async function run() {
-  const renderer = new THREE.WebGPURenderer({ canvas: document.createElement('canvas'), forceWebGL: true, antialias: false });
+  const renderer = new THREE.WebGPURenderer({ canvas: document.createElement('canvas'), forceWebGL: true, antialias: false,
+    reversedDepthBuffer: DEPTH === 'reversed', logarithmicDepthBuffer: DEPTH === 'log' });
   renderer.setSize(W, W); renderer.shadowMap.enabled = true; await renderer.init();
   const scene = new THREE.Scene();
   const camera = new THREE.PerspectiveCamera(70, 1, 0.1, 50); camera.position.set(0, 7, 0.01); camera.lookAt(0, 0, 0);
@@ -49,12 +53,17 @@ async function run() {
   const rt = new THREE.RenderTarget(W, W, { type: THREE.UnsignedByteType });
   const shot = async () => { renderer.setRenderTarget(rt); renderer.render(scene, camera); renderer.setRenderTarget(null); return Array.from(await renderer.readRenderTargetPixelsAsync(rt, 0, 0, W, W)); };
   const pics = { a: await shot() };
-  // the live dials lightrig moves (near, and far via distance): b clips every shadow out, c keeps a real one at a short far
+  // the live dials lightrig moves (near, and far via distance): b clips nearly every shadow (the far boxes keep a faint
+  // one: some lie past near 2.2 on the cube's axis), c keeps a real one at a short far
   light.shadow.camera.near = 2.2; light.distance = 3.4; pics.b = await shot();
   light.shadow.camera.near = 0.5; light.distance = 7; pics.c = await shot();
   // d: an unbounded light (distance 0) keeps the camera's own far, so ground past it is lit only through the range test
   light.distance = 0; light.shadow.camera.far = 4; light.shadow.camera.updateProjectionMatrix(); pics.d = await shot();
   light.shadow.camera.near = 0.05; light.distance = 20;
+  // e: the bias moved after the materials were built (lightrig sets it once, but a filter that froze it would not show)
+  light.shadow.bias = -0.05; pics.e = await shot(); light.shadow.bias = BIAS;
+  const depth = { reversed: renderer.reversedDepthBuffer, log: renderer.logarithmicDepthBuffer };
+  if (!LEAK) return { arm: ARM, depth, pics };
   // receiveShadow is in the render object's cache key: off then on rebuilds every receiver (what was measured in the loft)
   for (round = 1; round <= ROUNDS; round++) {
     for (const o of receivers) o.receiveShadow = false; renderer.render(scene, camera);
@@ -63,7 +72,7 @@ async function run() {
   await collect();
   const stale = refs.filter((r) => r.round >= 1 && r.round < ROUNDS);
   return { arm: ARM, revision: THREE.REVISION, built: refs.length, alive: refs.filter((r) => r.w.deref()).length, stale: stale.length, staleAlive: stale.filter((r) => r.w.deref()).length,
-    heapMB: Math.round(performance.memory.usedJSHeapSize / 1048576), pics };
+    heapMB: Math.round(performance.memory.usedJSHeapSize / 1048576), depth, pics };
 }
 window.__probe = run().catch((e) => ({ error: String(e && e.stack || e) }));
 </script></body></html>`;
@@ -72,29 +81,36 @@ const R = await raw3Page(PAGE, { args: ['--js-flags=--expose-gc'] });
 const S = suite('point-shadow-leak');
 const N = 8;   // boxes per page (the page's N)
 const check = (n, ok, note) => S.check(n, ok, note);
-let by = {};
+// the leak arms on default depth, then stock and lean pixels only on each other depth path pointshadow.js copies
+const RUNS = [['stock', 'default', 1], ['lean', 'default', 1], ['none', 'default', 1], ['stock', 'reversed', 0], ['lean', 'reversed', 0], ['stock', 'log', 0], ['lean', 'log', 0]];
+const by = {};
 try {
-  for (const arm of ['stock', 'lean', 'none']) {
-    const r = await R.result(90_000, `arm=${arm}`);
-    by[arm] = r;
+  for (const [arm, depth, leak] of RUNS) {
+    const r = await R.result(90_000, `arm=${arm}&depth=${depth}&leak=${leak}`);
+    by[`${arm}/${depth}`] = r;
     if (r.error) break;
-    console.log(`  r${r.revision} ${arm.padEnd(5)} builders ${r.built}, alive ${r.alive}; of the stale rounds' ${r.stale} alive ${r.staleAlive}; heap ${r.heapMB} MB`);
+    if (leak) console.log(`  r${r.revision} ${arm.padEnd(5)} builders ${r.built}, alive ${r.alive}; of the stale rounds' ${r.stale} alive ${r.staleAlive}; heap ${r.heapMB} MB`);
   }
 } finally { await R.close(); }
 const err = Object.values(by).find((r) => r.error);
 if (err) check('the page ran', false, err.error + (R.errors.length ? ` | ${R.errors.slice(0, 3).join(' | ')}` : ''));
 else {
-  const { stock, lean, none } = by;
+  const stock = by['stock/default'], lean = by['lean/default'], none = by['none/default'];
   const diff = (p, q) => p.reduce((m, v, i) => Math.max(m, Math.abs(v - q[i])), 0);
   check('control: stock three pins builders (stale on r186, live on r187; the delete signal is mrdoob/three.js#35741 fixed, not this row)', stock.alive >= N, `${stock.alive} alive, ${stock.staleAlive} of ${stock.stale} stale`);
   check('lean: no stale builder stays alive', lean.stale > 0 && lean.staleAlive === 0, `${lean.staleAlive} of ${lean.stale}`);
   check('lean: no live builder is pinned either', lean.built > 0 && lean.alive === 0, `${lean.alive} of ${lean.built}`);
-  check('lean draws the same shadow as stock (max channel difference ≤ 2)', diff(lean.pics.a, stock.pics.a) <= 2, diff(lean.pics.a, stock.pics.a));
-  check('…and the same with near past every caster (no shadow left)', diff(lean.pics.b, stock.pics.b) <= 2, diff(lean.pics.b, stock.pics.b));
-  check('…and the same at near 0.5 / far 7 (a real shadow, so a frozen near or far shows)', diff(lean.pics.c, stock.pics.c) <= 2, diff(lean.pics.c, stock.pics.c));
-  check('…and the same past a far plane that is not the light\'s range (the near/far range test shows)', diff(lean.pics.d, stock.pics.d) <= 2, diff(lean.pics.d, stock.pics.d));
   check('…and there are shadows to compare (stock differs from no shadow at a and c, and near/far change it)', diff(stock.pics.a, none.pics.a) > 40 && diff(stock.pics.c, none.pics.c) > 40 && diff(stock.pics.a, stock.pics.b) > 40, [diff(stock.pics.a, none.pics.a), diff(stock.pics.c, none.pics.c), diff(stock.pics.a, stock.pics.b)]);
-  const pageErrs = R.errors.filter((e) => !/popErrorScope|GPU stall|WebGL/.test(e));
-  check('no page errors', pageErrs.length === 0, pageErrs.slice(0, 3));
+  for (const depth of ['default', 'reversed', 'log']) {
+    const st = by[`stock/${depth}`], le = by[`lean/${depth}`], at = depth === 'default' ? '' : ` [${depth} depth]`;
+    const same = (k) => diff(le.pics[k], st.pics[k]);
+    if (depth !== 'default') check(`${depth} depth: the renderer took it, and its shadow moves with near/far and bias`, st.depth[depth] === true && diff(st.pics.a, st.pics.b) > 40 && diff(st.pics.a, st.pics.e) > 40, [st.depth, diff(st.pics.a, st.pics.b), diff(st.pics.a, st.pics.e)]);
+    check(`lean draws the same shadow as stock (max channel difference ≤ 2)${at}`, same('a') <= 2, same('a'));
+    check(`…and the same at near 2.2 / far 3.4 (nearly every shadow clipped)${at}`, same('b') <= 2, same('b'));
+    check(`…and the same at near 0.5 / far 7 (a real shadow, so a frozen near or far shows)${at}`, same('c') <= 2, same('c'));
+    check(`…and the same past a far plane that is not the light's range (the near/far range test shows)${at}`, same('d') <= 2, same('d'));
+    check(`…and the same after the bias moves past the first render (a frozen bias shows)${at}`, same('e') <= 2 && diff(st.pics.a, st.pics.e) > 40, [same('e'), diff(st.pics.a, st.pics.e)]);
+  }
+  check('no page errors', R.errors.length === 0, R.errors.slice(0, 3));
 }
 S.done();

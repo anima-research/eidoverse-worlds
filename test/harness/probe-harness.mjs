@@ -207,8 +207,11 @@ const TYPES = { '.js': 'text/javascript', '.mjs': 'text/javascript', '.html': 't
 export const RAW3_IMPORTMAP = '<script type="importmap">{"imports":{"three":"./node_modules/three/build/three.webgpu.js","three/webgpu":"./node_modules/three/build/three.webgpu.js","three/tsl":"./node_modules/three/build/three.tsl.js"}}</script>';
 /** `html` at http://probe.local/ (`args`: extra Chromium flags); `errors` collects page errors and console errors; `result(ms, q)` loads `/?q` and
  *  awaits window.__probe, or `{ error }` after `ms`. */
+// SwiftShader through ANGLE, except on Windows: there chrome.ts platformArgs already picks the pair every Windows browser
+// suite boots on, and this --use-gl=angle on top left a GPU-less windows-latest with no WebGL context (CI run 46207250028)
+const RAW3_GL = process.platform === 'win32' ? [] : ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'];
 export async function raw3Page(html, { args = [] } = {}) {
-  const { browser, page } = await launchBrowser({ vrMicChoice: null, args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', ...args] });
+  const { browser, page } = await launchBrowser({ vrMicChoice: null, args: [...RAW3_GL, ...args] });
   const pg = await page(); const errors = [];
   pg.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
   pg.on('pageerror', (e) => errors.push(String(e)));
