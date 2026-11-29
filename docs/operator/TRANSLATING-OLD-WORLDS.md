@@ -5,7 +5,8 @@ Otherwise ask whoever runs it.
 
 ## Quick start: do this, in order
 
-For an operator (human or agent) on the host, one world at a time. Run from the engine checkout; `<dir>` is the server's
+For an operator (human or agent) on the host, one world at a time. Run from the engine checkout, with the settings the
+server itself runs with (`TRUST_NAMES`, `BACKUPS_DIR`, `EIDOVERSE_DIR`, `OPT_DIR`, `PATCH_DIR`); `<dir>` is the server's
 `WORLDS_DIR`, `<world>` the world's folder name. (The splash's **Upgrade world…** button runs steps 2 and 3 for you:
 *Upgrading from the browser*, below.)
 
@@ -21,9 +22,11 @@ authorize translating any world.
    `WORLDS_DIR=<dir> bun tools/world.ts translate <world> --dry-run --no-founder-key`
    If it refuses because the world has no owner, run it again with `--claim` added and
    `EIDO_UPGRADER_ACCOUNT=<your account> EIDO_UPGRADER_NAME=<your name>` in front (every translation ends with an owner:
-   *An ownerless world is claimed*, below). Read the report. If its `refused` isn't `null`, stop and read it. It names
-   what this protocol can't carry (a feature it doesn't carry yet, or a person main let only watch) and the change to
-   make on the old server first: make it and run the dry run again, or ask the maintainers. Its
+   *An ownerless world is claimed*, below; the hash covers that the world is claimed, not by whom, so the account given
+   here becomes its owner). Read the report. If its `refused` isn't `null`, stop and read it. It names
+   what this protocol can't carry and what can be done on the old server first. For a person main let only watch, that
+   is a choice among three outcomes for them, and it is the owner's to make: have it made and run the dry run again,
+   or ask the maintainers. Its
    last lines are `report-hash <hash>` and the arguments for step 3. (Use the `report-hash`, not the `sha256` inside
    the report: that one is the old log's.) Approving the report accepts the trial period it states.
 3. **Translate in place:**
@@ -34,9 +37,10 @@ authorize translating any world.
    On a failure the original is untouched and it says why (in the rare case that the swap can't put files back, it
    exits 2 and lists what to move by hand). Each try makes a backup; delete the ones you don't need.
 4. **Check it:** `WORLDS_DIR=<dir> bun tools/world.ts info <world>`, then start the server if it isn't running, join,
-   and look around. For each owner the report listed with no account yet, ask for theirs and bind it with the
-   `operator-repair.ts bind` command the report printed, with `WORLDS_DIR=<dir>` in front (*Binding an imported owner*,
-   below).
+   and look around. For each person the report listed with no account yet (owners first), and each ban it listed with
+   none, ask for the account and bind it with the `operator-repair.ts bind` command the report printed, with
+   `WORLDS_DIR=<dir>` in front. Bind it before they join if you can (*Binding an imported owner*, below; for one who
+   already signed in, *If they already signed in*).
 5. **If anything is wrong:** stop the server (one still serving the world would write the translated files back), then
    `WORLDS_DIR=<dir> bun tools/world.ts rollback <world>` puts the old files back. Once anything has been written to the
    translated world (a join, a bind), rollback refuses until you add `--discard-changes`, which drops that history; a
