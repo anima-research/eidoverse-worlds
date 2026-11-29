@@ -149,6 +149,21 @@ check("(2 m in front of a body is beside it, not in it)", !pointClass([0, 0, 0],
   const standing = reacher([5, 0, 0]);
   check("...and one beside an upright body is held to nobody", standing.reaching.reachHolders({ p: chest }).length === 0, JSON.stringify(standing.reaching.reachHolders({ p: chest })));
 }
+{
+  // ...by its q normalised first, as the relay does: it admits a q whose squared length is within 0.02 of one
+  // (server/posecheck.ts) and normalises it before it unturns (reachgate.ts). Near the lying capsule's end, a point
+  // that an unnormalised q would class otherwise is held as the relay holds it (bot #392 25)
+  const { qRotate, qConj, qNorm } = await import("../../shared/rot.js");
+  const s = Math.sqrt(1.019), q = [-Math.SQRT1_2 * s, 0, 0, Math.SQRT1_2 * s];
+  const local = (qq: number[], pt: number[]) => qRotate(qConj(qq), pt);
+  let edge: number[] | null = null;
+  for (let z = -0.3; z >= -2.5 && !edge; z -= 0.002) { const pt = [0, 0.05, z]; if (!!pointClass([0, 0, 0], local(qNorm(q)!, pt)) !== !!pointClass([0, 0, 0], local(q, pt))) edge = pt; }
+  check("(a point exists where turning by the unnormalised q would class it otherwise)", !!edge);
+  const ag = reacher([5, 0, 0], { q });
+  const held = !!edge && ag.reaching.reachHolders({ p: edge }).some((h: any) => h.name === "Ann");
+  check("a slightly non-unit q is normalised before a world point is held to its body, as the relay does (bot #392 25)",
+    !!edge && held === !!pointClass([0, 0, 0], local(qNorm(q)!, edge)), JSON.stringify({ edge, held }));
+}
 
 {
   // G2-053: the inbox keeps its newest lines, not every line of the visit, and look's unread cursor moves with a trim
