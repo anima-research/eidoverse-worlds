@@ -274,6 +274,33 @@ try {
         `ended at x ${a.pos.x.toFixed(2)}, ${pending} syncs pending at the first walk, ${delayed} delayed, plan: ${a.walkRefusal}, authority: ${JSON.stringify(a.lastWalkRefusal)}`);
     } finally { globalThis.fetch = realFetch; }
   }
+  // M-hold: a walk never strides while a join holds the feet (feetSettling: the tick moves x and z without the collider
+  // step, agent.ts). The join's hold and the walk's gate wait on one set, supportPending; a hold that waited on more (a
+  // 429's retry, 6eedbd7bc) let a walk asked at once stride through placed colliders (Rookery #517796, fault 1). Here the
+  // tower's /geom meets the rate limit at the join and its exact mesh can't be read, so a retry waits.
+  {
+    const { forgetMeshCache } = await import("../../mcpl/agent.ts");
+    await poseLanded();
+    await leave();
+    forgetMeshCache();
+    const realFetch = globalThis.fetch; let refused = 0;
+    globalThis.fetch = (async (input: any, init?: any) => {
+      const u = String(input?.url ?? input);
+      if (u.includes("/library/")) return new Response("", { status: 503 });
+      if (u.includes("/geom?lib=") && refused++ === 0)
+        return new Response(JSON.stringify({ error: "geometry rate limit", retryAfter: 2 }), { status: 429, headers: { "retry-after": "2", "content-type": "application/json" } });
+      return realFetch(input, init);
+    }) as typeof fetch;
+    try {
+      a = new WorldAgent({ name: "walker", world: "meshcollide", url: URL_, tickEveryMs: trackTicks() });
+      let held = 0, strides = 0; const tick0 = a.tickInWorld.bind(a);
+      a.tickInWorld = () => { const x = a.pos.x, z = a.pos.z, hold = a.feetSettling && !!a.target; tick0(); if (hold) { held++; if (a.pos.x !== x || a.pos.z !== z) strides++; } };
+      await a.connect();
+      const ok = await walk(a.pos.x - 1.5, a.pos.z);   // asked at once, as an agent's first act after a join
+      check("M-hold a walk asked right after a join (a 429 at the join, a retry waiting) never strides while the feet are held",
+        refused > 0 && strides === 0, `walked ${ok}, ${strides} strides in ${held} ticks held, ${refused} /geom asks met`);
+    } finally { globalThis.fetch = realFetch; }
+  }
 } finally {
   try { a.close(); } catch { /* gone */ }
   await h.cleanup(tally.failed || process.exitCode ? 1 : 0);

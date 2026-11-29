@@ -779,7 +779,7 @@ export class WorldAgent {
             // a thing removed while this body was away folds no "gone" (the cut is adopted from an empty view): let go of
             // the support of everything this cut doesn't hold
             for (const id of this.ground.heldIds()) if (!this.entities.has(id)) this.ground.dropSupport(id);
-            void this.ground.joinReady().then(() => { this.feetSettling = false; });   // a floor waiting on a 429 retry included
+            void this.ground.supportReady(10_000).then(() => { this.feetSettling = false; });   // the walk gate's set: no walk strides while held
             if (typeof msg.throughSeq === "number") this.lastSeq = Math.max(this.lastSeq, msg.throughSeq);
             this.joined = true; this.redial.reset();
             this.resumeWalkGate();   // a walk carried across the rejoin
