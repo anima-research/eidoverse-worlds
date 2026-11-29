@@ -10,7 +10,10 @@
 //       shared geometry or material was disposed; the standing placements keep their RenderObjects (listeners as before)
 //   CD4 the build ghost: holding a library model (a ghost really held each time) and putting it down (cancelGhost) N
 //       times leaves no listeners, uniform buffers or programs behind; CD4b a hold still loading, overtaken by a later
-//       one, never shows (only the last asked stands); CD4c one cancelled while it loads never shows
+//       one, never shows (only the last asked stands); CD4c one cancelled while it loads never shows; CD4d Esc while a
+//       hold loads cancels it; CD4e Esc after a hold whose load failed deselects, as with nothing held; CD4f two picture
+//       picks, the earlier upload landing first: the later pick is the one in hand; CD4g a cancel or a model hold
+//       while a pick uploads overtakes it
 // The realizer's drop sites (a refused or same-tier re-tier, a stale load, a swap, a demote, a retire) are lod-client 4b/4c,
 // over a stub loader that counts the dispose events; this bench is what those events buy, on the real thing.
 //   bun test/client/clone-discard-check.ts   (its own scratch server, library, world and Chromium)
@@ -187,6 +190,48 @@ try {
     bus.emit('key', { code: 'Escape', preventDefault() {} }); await h;
     return { selected, before, n: scene.children.length - n0, held: B.hasGhost(), building: B.isBuilding() };`).catch((e: any) => ({ error: String(e).slice(0, 300) }));
   later("CD4d Esc while a hold loads, a thing selected: the hold is cancelled (nothing appears), build mode as it was", !esc.error && esc.selected && esc.n === 0 && esc.held === false && esc.building === esc.before, JSON.stringify(esc));
+  // (#378 review r3) a hold whose load failed leaves nothing in hand and nothing loading: the next Esc does what it does
+  // with nothing held (here: deselect), not a cancel of nothing
+  const failed = await js(`const B = await import('/lib/edit/build.js'), Sel = await import('/lib/edit/selection.js'), { bus } = await import('/lib/base.js');
+    await B.holdGhost('eidoverse/assets/models/clone_discard_missing.glb', 'missing'); const held = B.hasGhost();
+    Sel.set(['@world']); const selected = Sel.selection().ids.length;
+    bus.emit('key', { code: 'Escape', preventDefault() {} });
+    return { held, selected, after: Sel.selection().ids.length };`).catch((e: any) => ({ error: String(e).slice(0, 300) }));
+  later("CD4e Esc after a hold whose load failed, a thing selected: it deselects (nothing is left loading to cancel)",
+    !failed.error && failed.held === false && failed.selected === 1 && failed.after === 0, JSON.stringify(failed));
+  // (#378 review r3) Create ▸ Picture twice: pick A, pick B while A uploads, A's upload lands first. The later pick is the one
+  // in hand. The page's file picker and the store's /upload are stood in for here: each pick is handed a file at once, and
+  // each upload answers only when the row lets it
+  const pics = await js(`const B = await import('/lib/edit/build.js');
+    const click0 = HTMLInputElement.prototype.click, fetch0 = globalThis.fetch, names = ['cd_a.png', 'cd_b.png', 'cd_c.png', 'cd_d.png'], answer = {};
+    HTMLInputElement.prototype.click = function () {
+      if (this.type !== 'file') return click0.call(this);
+      const dt = new DataTransfer(); dt.items.add(new File([new Uint8Array(8)], names.shift(), { type: 'image/png' }));
+      this.files = dt.files; setTimeout(() => this.onchange?.(), 0);
+    };
+    globalThis.fetch = (u, o) => {
+      if (!String(u).startsWith('/upload?')) return fetch0(u, o);
+      const name = new URLSearchParams(String(u).slice(8)).get('name');
+      return new Promise((r) => { answer[name] = () => r(new Response(JSON.stringify({ path: 'store/images/' + name }), { status: 200, headers: { 'content-type': 'application/json' } })); });
+    };
+    const waitFor = async (k) => { for (let i = 0; i < 200 && !answer[k]; i++) await new Promise((r) => setTimeout(r, 10)); return !!answer[k]; };
+    try {
+      const a = B.holdPicture(); const aUp = await waitFor('cd_a.png');
+      const b = B.holdPicture(); const bUp = await waitFor('cd_b.png');
+      answer['cd_a.png']?.(); await a; const afterA = B.ghostPose()?.lib ?? null;
+      answer['cd_b.png']?.(); await b;
+      const lib = B.ghostPose()?.lib ?? null; B.cancelGhost();
+      // a cancel while C uploads, and a model hold while D uploads, each overtake the pick
+      const c = B.holdPicture(); const cUp = await waitFor('cd_c.png'); B.cancelGhost(); answer['cd_c.png']?.(); await c;
+      const cancelled = B.hasGhost();
+      const d = B.holdPicture(); const dUp = await waitFor('cd_d.png'); await B.holdGhost(${JSON.stringify(MODEL)}, 'pair');
+      answer['cd_d.png']?.(); await d; const overtaken = B.ghostPose()?.lib ?? null; B.cancelGhost();
+      return { aUp, bUp, afterA, lib, cUp, cancelled, dUp, overtaken };
+    } finally { HTMLInputElement.prototype.click = click0; globalThis.fetch = fetch0; }`).catch((e: any) => ({ error: String(e).slice(0, 300) }));
+  later("CD4f two picture picks, the earlier upload landing first: the later pick is the picture in hand",
+    !pics.error && pics.aUp && pics.bUp && pics.lib === "@picture:store/images/cd_b.png", JSON.stringify(pics));
+  later("CD4g a picture pick still uploading is overtaken by a cancel (nothing in hand) and by a model hold (the model stays in hand)",
+    !pics.error && pics.cUp && pics.cancelled === false && pics.dUp && pics.overtaken === MODEL, JSON.stringify(pics));
   const gpu = await gpuState(), dead = isDead(gpu), ev = JSON.stringify({ ...gpu, preDead, platform: process.platform, forcedWebGL: FORCE_WEBGL, counts: plain });
   if (dead && preDead && !FORCE_WEBGL && gpu.backend === "webgpu") {
     check("CDG the device was the browser's to lose: headless WebGPU, taken away (gpulost or three saw it), on the host where WebGL 2 isn't forced", true, ev);
