@@ -7,7 +7,8 @@
 // every builder that ever built a receiving material stays alive with its node graph: about 0.8 GB per rebuild in the
 // loft. The two-line fix is to read near/far through reference(); pointshadow.js is that, as a PointShadowNode subclass.
 //
-// Real three r186 on SwiftShader (WebGL backend), one arm per page load (the cache is module-global):
+// Real three r186, one arm per page load (the cache is module-global). The WebGL backend on SwiftShader, except on
+// Windows, which runs the WebGPU backend: there a forced WebGL 2 context is null on the runner (party-probe says why).
 //   stock  three's own PointShadowNode    → builders stay alive: stale ones on r186, the live receivers' on r187 too (the
 //                                            CONTROL: it shows the test can see the pin; the delete signal is
 //                                            mrdoob/three.js#35741 being fixed, not this row going red)
@@ -15,8 +16,7 @@
 //   and the shadow it draws is the same picture as stock's at four near/far settings (with a real bias) and after the
 //   bias moves, and differs from no shadow at all; on the default, reversed and logarithmic depth paths alike (stock
 //   and lean pixels only on the last two). pointshadow.js is r186's filter: at a three bump these pixel rows go red
-//   until it is re-copied. Not covered: the WebGPU backend (this harness's page has no navigator.gpu: http://probe.local
-//   is not a secure context), where the filter is the same TSL, so only a backend's own codegen could differ.
+//   until it is re-copied. So each backend is covered on some OS, not on every OS.
 //
 // Run: bun test/client/point-shadow-leak-test.mjs   (~60 s)
 import { raw3Page, RAW3_IMPORTMAP } from '../harness/probe-harness.mjs';
@@ -27,11 +27,11 @@ const PAGE = `<!doctype html><html><body>${RAW3_IMPORTMAP}
 import * as THREE from 'three';
 import * as TSL from 'three/tsl';
 import { leanPointShadow } from './lib/render/pointshadow.js';
-const Q = new URLSearchParams(location.search), ARM = Q.get('arm'), DEPTH = Q.get('depth'), LEAK = Q.get('leak') === '1', BIAS = -0.004, N = 8, ROUNDS = 4, W = 48;
+const Q = new URLSearchParams(location.search), ARM = Q.get('arm'), DEPTH = Q.get('depth'), WEBGPU = Q.get('backend') === 'webgpu', LEAK = Q.get('leak') === '1', BIAS = -0.004, N = 8, ROUNDS = 4, W = 48;
 const nextTask = () => new Promise((go) => { const c = new MessageChannel(); c.port1.onmessage = () => go(); c.port2.postMessage(0); });   // a task boundary, not a timed wait
 async function collect() { for (let i = 0; i < 3; i++) { gc(); await nextTask(); } }   // a WeakRef holds through the job that made it
 async function run() {
-  const renderer = new THREE.WebGPURenderer({ canvas: document.createElement('canvas'), forceWebGL: true, antialias: false,
+  const renderer = new THREE.WebGPURenderer({ canvas: document.createElement('canvas'), forceWebGL: !WEBGPU, antialias: false,
     reversedDepthBuffer: DEPTH === 'reversed', logarithmicDepthBuffer: DEPTH === 'log' });
   renderer.setSize(W, W); renderer.shadowMap.enabled = true; await renderer.init();
   const scene = new THREE.Scene();
@@ -51,7 +51,10 @@ async function run() {
   let round = 0; const refs = [];
   renderer.debug.onNodeBuilderCreated = (nb) => refs.push({ round, w: new WeakRef(nb) });
   const rt = new THREE.RenderTarget(W, W, { type: THREE.UnsignedByteType });
-  const shot = async () => { renderer.setRenderTarget(rt); renderer.render(scene, camera); renderer.setRenderTarget(null); return Array.from(await renderer.readRenderTargetPixelsAsync(rt, 0, 0, W, W)); };
+  // three draws a shadow map at most once a frame (ShadowNode's _cameraFrameId), and its frames advance on rAF: each shot waits
+  // for a new one, or a shot right after a fast readback (WebGPU's) reuses the last settings' map
+  const nextFrame = async () => { const f = renderer.info.frame; while (renderer.info.frame === f) await new Promise(requestAnimationFrame); };
+  const shot = async () => { await nextFrame(); renderer.setRenderTarget(rt); renderer.render(scene, camera); renderer.setRenderTarget(null); return Array.from(await renderer.readRenderTargetPixelsAsync(rt, 0, 0, W, W)); };
   const pics = { a: await shot() };
   // the live dials lightrig moves (near, and far via distance): b clips nearly every shadow (the far boxes keep a faint
   // one: some lie past near 2.2 on the cube's axis), c keeps a real one at a short far
@@ -62,7 +65,7 @@ async function run() {
   light.shadow.camera.near = 0.05; light.distance = 20;
   // e: the bias moved after the materials were built (lightrig sets it once, but a filter that froze it would not show)
   light.shadow.bias = -0.05; pics.e = await shot(); light.shadow.bias = BIAS;
-  const depth = { reversed: renderer.reversedDepthBuffer, log: renderer.logarithmicDepthBuffer };
+  const depth = { reversed: renderer.reversedDepthBuffer, log: renderer.logarithmicDepthBuffer, backend: renderer.backend.isWebGPUBackend ? 'webgpu' : 'webgl' };
   if (!LEAK) return { arm: ARM, depth, pics };
   // receiveShadow is in the render object's cache key: off then on rebuilds every receiver (what was measured in the loft)
   for (round = 1; round <= ROUNDS; round++) {
@@ -82,11 +85,12 @@ const S = suite('point-shadow-leak');
 const N = 8;   // boxes per page (the page's N)
 const check = (n, ok, note) => S.check(n, ok, note);
 // the leak arms on default depth, then stock and lean pixels only on each other depth path pointshadow.js copies
+const BACKEND = process.platform === 'win32' ? 'webgpu' : 'webgl';
 const RUNS = [['stock', 'default', 1], ['lean', 'default', 1], ['none', 'default', 1], ['stock', 'reversed', 0], ['lean', 'reversed', 0], ['stock', 'log', 0], ['lean', 'log', 0]];
 const by = {};
 try {
   for (const [arm, depth, leak] of RUNS) {
-    const r = await R.result(90_000, `arm=${arm}&depth=${depth}&leak=${leak}`);
+    const r = await R.result(90_000, `arm=${arm}&depth=${depth}&leak=${leak}&backend=${BACKEND}`);
     by[`${arm}/${depth}`] = r;
     if (r.error) break;
     if (leak) console.log(`  r${r.revision} ${arm.padEnd(5)} builders ${r.built}, alive ${r.alive}; of the stale rounds' ${r.stale} alive ${r.staleAlive}; heap ${r.heapMB} MB`);
@@ -97,6 +101,7 @@ if (err) check('the page ran', false, err.error + (R.errors.length ? ` | ${R.err
 else {
   const stock = by['stock/default'], lean = by['lean/default'], none = by['none/default'];
   const diff = (p, q) => p.reduce((m, v, i) => Math.max(m, Math.abs(v - q[i])), 0);
+  check(`every page drew on the ${BACKEND} backend`, Object.values(by).every((r) => r.depth.backend === BACKEND), Object.values(by).map((r) => r.depth.backend));
   check('control: stock three pins builders (stale on r186, live on r187; the delete signal is mrdoob/three.js#35741 fixed, not this row)', stock.alive >= N, `${stock.alive} alive, ${stock.staleAlive} of ${stock.stale} stale`);
   check('lean: no stale builder stays alive', lean.stale > 0 && lean.staleAlive === 0, `${lean.staleAlive} of ${lean.stale}`);
   check('lean: no live builder is pinned either', lean.built > 0 && lean.alive === 0, `${lean.alive} of ${lean.built}`);

@@ -205,17 +205,20 @@ export async function skyBoot(pg, world, name, { sky = null, baked = false, quer
 const CLIENT = fileURLToPath(new URL('../../client/', import.meta.url));
 const TYPES = { '.js': 'text/javascript', '.mjs': 'text/javascript', '.html': 'text/html', '.json': 'application/json', '.wasm': 'application/wasm' };
 export const RAW3_IMPORTMAP = '<script type="importmap">{"imports":{"three":"./node_modules/three/build/three.webgpu.js","three/webgpu":"./node_modules/three/build/three.webgpu.js","three/tsl":"./node_modules/three/build/three.tsl.js"}}</script>';
-/** `html` at http://probe.local/ (`args`: extra Chromium flags); `errors` collects page errors and console errors; `result(ms, q)` loads `/?q` and
- *  awaits window.__probe, or `{ error }` after `ms`. */
-// SwiftShader through ANGLE, except on Windows: there chrome.ts platformArgs already picks the pair every Windows browser
-// suite boots on, and this --use-gl=angle on top left a GPU-less windows-latest with no WebGL context (CI run 46207250028)
+// SwiftShader through ANGLE, except on Windows, which launches on chrome.ts platformArgs alone, as party-probe does.
+// (On Windows platformArgs' later --use-angle=d3d11 wins anyway; these flags differ there only by --use-gl=angle.)
 const RAW3_GL = process.platform === 'win32' ? [] : ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'];
+// localhost is a secure context, so the page has navigator.gpu (WebGPU). Every request to it is answered by route below.
+const RAW3_ORIGIN = 'http://localhost';
+/** `html` at http://localhost/ (`args`: extra Chromium flags); `errors` collects page errors and console errors
+ *  (Runtime only: the browser's own Log-domain messages, such as WebGL's INVALID_OPERATION warnings, are not collected);
+ *  `result(ms, q)` loads `/?q` and awaits window.__probe, or `{ error }` after `ms`. */
 export async function raw3Page(html, { args = [] } = {}) {
   const { browser, page } = await launchBrowser({ vrMicChoice: null, args: [...RAW3_GL, ...args] });
   const pg = await page(); const errors = [];
   pg.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
   pg.on('pageerror', (e) => errors.push(String(e)));
-  await pg.route('http://probe.local/**', (route) => {
+  await pg.route(`${RAW3_ORIGIN}/**`, (route) => {
     const path = decodeURIComponent(new URL(route.request().url()).pathname);
     if (path === '/') return route.fulfill({ body: html, contentType: 'text/html' });
     const f = join(CLIENT, path);
@@ -224,7 +227,7 @@ export async function raw3Page(html, { args = [] } = {}) {
   });
   const result = async (ms, q = '') => {
     if (q) await pg.goto('about:blank');
-    await pg.goto(`http://probe.local/${q ? `?${q}` : ''}`);
+    await pg.goto(`${RAW3_ORIGIN}/${q ? `?${q}` : ''}`);
     // the page's module sets window.__probe (a value or a promise) once it runs: wait for it, then for its answer
     const got = await tryUntil('the page sets window.__probe', () => pg.evaluate(() => window.__probe !== undefined), { ms, step: 50 });
     if (!got) return { error: `probe timed out (${ms / 1000} s)` };
