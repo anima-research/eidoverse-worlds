@@ -120,8 +120,10 @@ fs.writeFileSync(path.join(dir10, "r-coloured-check-test.ts"), `import { mkCheck
 fs.writeFileSync(path.join(dir10, "s-pass-row-test.ts"), `console.log("  PASS a row that ran");\nconsole.log("PASS: another");\nconst late: any = {};\nlate.notExported();\n`);
 // …and a check line that lands inside a line of the other pipe, as bun's GitHub annotation of a crash ("::error file=…",
 // written to stderr in pieces) took q's "✓" on windows-latest: the line rules read each pipe on its own. Synchronous
-// writes with a pause between, so the runner has read the open stderr line before the check line arrives
-fs.writeFileSync(path.join(dir10, "t-check-mid-line-test.ts"), `import fs from "node:fs";\nfs.writeSync(2, "::error file=");\nawait Bun.sleep(400);\nfs.writeSync(1, "  ✓ a row that ran\\n");\nawait Bun.sleep(400);\nfs.writeSync(2, "t-check-mid-line-test.ts,line=6::the rest of the line\\n");\nconst late: any = {};\nlate.notExported();\n`);
+// writes 400 ms apart, so the runner has read the open stderr line before the check line arrives. A clock, as the
+// other pipe's reads can't be observed from the fixture: a slow runner only merges them whole (the row can then miss
+// the old rule, never fail the new one)
+fs.writeFileSync(path.join(dir10, "t-check-mid-line-test.ts"), `import fs from "node:fs";\nfs.writeSync(2, "::error file=");\nsetTimeout(() => {\n  fs.writeSync(1, "  ✓ a row that ran\\n");\n  setTimeout(() => { fs.writeSync(2, "t-check-mid-line-test.ts::the rest of the line\\n"); const late: any = {}; late.notExported(); }, 400);\n}, 400);\n`);
 const rc10 = Bun.spawnSync([process.execPath, path.join(ENGINE, "test/harness/run-client.ts"), "--dir", dir10, "--jobs", "1", "--timeout", "10", "--import-only", "--strict-env"],
   { cwd: ENGINE, env: { ...process.env, BUN_RUNTIME_TRANSPILER_CACHE_PATH: "0" }, timeout: 60_000 });
 const out10 = rc10.stdout.toString() + rc10.stderr.toString();
