@@ -347,9 +347,11 @@ export function initRolesPanels() {
     makeSection('World', (b) => paintWorldAll(b), { id: 'ws-world', host: 'world-settings' }),
     makeSection('Card', (b) => paintCard(b), { id: 'ws-card', host: 'world-settings' }), makeSection('Places', (b) => paintPlaces(b), { id: 'ws-places', host: 'world-settings' })];
   const PAINT = { 'ws-people': paintPeople, 'ws-world': paintWorldAll, 'ws-card': paintCard, 'ws-places': paintPlaces };
-  // a role or a setting changed (anyone's write lands in the fold): repaint what's open, unless someone is typing in it
+  // a role or a setting changed (anyone's write lands in the fold): repaint what's open, unless someone is typing in it,
+  // or the Card holds a draft (edited since painted: unsaved, or kept by a refusal) that a repaint from the fold would erase
+  const cardDraft = (b) => [...b.querySelectorAll('[data-k]')].some((x) => x.value !== x.defaultValue);
   let t = 0; const repaint = () => { clearTimeout(t); t = setTimeout(() => {
-    for (const s of ws) if (s.isOpen && !s.body.contains(document.activeElement)) PAINT[s.key]?.(s.body);
+    for (const s of ws) if (s.isOpen && !s.body.contains(document.activeElement) && !(s.key === 'ws-card' && cardDraft(s.body))) PAINT[s.key]?.(s.body);
     if (sections.bans?.isOpen) paintBans(sections.bans.body); }, 150); };
   bus.on('log-applied', repaint);
   bus.on('your-rights', () => { syncModeration(); repaint(); });

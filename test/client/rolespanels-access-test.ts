@@ -14,8 +14,12 @@ const replica: any = { st: { entities: { "@world": { c: {} } } } };
 const net: any = { you: "u-owner", myRights: { role: "owner", rank: 100, permissions: [] } };
 mock.module(L + "net.js", () => ({ net, replica, identities: new Map(), personName: (id: string) => id,
   sendRequest: async (verb: string, args: any) => { sent.push({ verb, args }); return reply; } }));
-mock.module(L + "base.js", () => ({ bus: { on() {}, emit() {} }, report() {}, CONFIG: { params: new URLSearchParams("world=t") } }));
-mock.module(L + "ui/ui.js", () => ({ makeSection: () => ({}), moderationFrame: () => null, worldSettingsFrame: () => null, toast() {} }));
+const on: Record<string, Function[]> = {};   // bus listeners, so a row can fire 'log-applied' as the fold does
+mock.module(L + "base.js", () => ({ bus: { on(k: string, f: Function) { (on[k] ??= []).push(f); }, emit() {} }, report() {}, CONFIG: { params: new URLSearchParams("world=t") } }));
+// a World Settings section: open only for the Card (the one the repaint row watches)
+const made: Record<string, any> = {};
+mock.module(L + "ui/ui.js", () => ({ makeSection: (_t: string, _p: unknown, o: any = {}) => (made[o.id] = { key: o.id, isOpen: o.id === "ws-card", body: document.createElement("div"), remove() {} }),
+  moderationFrame: () => null, worldSettingsFrame: () => null, toast() {} }));
 mock.module(L + "ui/ui-dock.js", () => ({ setDockEntry() {} }));
 mock.module(L + "ui/accesspanel.js", () => ({ paintListed() {} }));
 const { _test } = await import(L + "ui/rolespanels.js");
@@ -58,5 +62,28 @@ for (const door of ["open", "public"]) {
   const n3 = b.querySelector("[data-k=name]") as any, t3 = b.querySelector("[data-k=text]") as any;
   check("G2-047 an accepted save repaints the card from the fold", n3 !== n2 && t3 !== t2 && n3.value === "Folded name" && t3.value === "folded blurb", JSON.stringify({ fresh: n3 !== n2, name: n3?.value, text: t3?.value }));
   b.remove();
+}
+// G2-047 (bot #391 3): a world log entry repaints the open Card only while nothing in it is unsaved. Typing focus was
+// the only guard, so a kept draft (a refusal, then a click elsewhere) was painted over by the next entry from anyone
+{
+  const { initRolesPanels } = await import(L + "ui/rolespanels.js");
+  initRolesPanels();
+  const card = made["ws-card"]; document.body.append(card.body);
+  replica.st.entities["@world"].c = { about: { name: "Old", text: "old blurb" } };
+  _test.paintCard(card.body);
+  const fire = async () => { for (const f of on["log-applied"] ?? []) f(); await new Promise((r) => setTimeout(r, 200)); };   // the repaint waits 150 ms
+  const field = (k: string) => (card.body.querySelector(`[data-k=${k}]`) as any)?.value;
+  replica.st.entities["@world"].c = { about: { name: "Theirs", text: "their blurb" } };
+  await fire();
+  check("G2-047 control: an untouched open Card follows the fold on a log entry", field("name") === "Theirs" && field("text") === "their blurb", JSON.stringify({ name: field("name"), text: field("text") }));
+  reply = { ok: false, refused: { code: "bounds", reason: "about.text is too long" } };
+  (card.body.querySelector("[data-k=text]") as any).value = "my draft";
+  (card.body.querySelector("[data-save]") as any).click(); await settle();
+  (document.activeElement as any)?.blur?.();   // a click elsewhere: nothing in the Card has focus
+  replica.st.entities["@world"].c = { about: { name: "Later", text: "a later write" } };
+  await fire();
+  check("G2-047 a draft kept after a refusal survives the next log entry, focused or not", field("text") === "my draft" && field("name") === "Theirs", JSON.stringify({ name: field("name"), text: field("text") }));
+  reply = { ok: true };
+  card.body.remove();
 }
 S.done();
