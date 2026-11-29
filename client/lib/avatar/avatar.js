@@ -268,9 +268,8 @@ export class Avatar {
     }
   }
 
-  /** Hold the eyes shut or let them open (face.js). False when this body has no eyelid bones. */
-  /** Hold the eyes shut or open. A call made while limp is the player's (setLimp's own goes through here first and then
-   *  marks the shut as the fall's), so getting up leaves it alone. */
+  /** Hold the eyes shut or let them open (face.js). False when this body has no eyelid bones. A call made while limp is
+   *  the player's (setLimp's own goes through here first and then marks the shut as the fall's), so getting up leaves it alone. */
   setEyes(shut) { this._limpEyes = false; return this.face.setEyes(shut); }
   /** 1 while the eyes are held shut (commands/handlers.js toggles on it). */
   get _eyesGoal() { return this.face._eyesGoal; }
