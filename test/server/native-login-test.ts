@@ -81,6 +81,48 @@ console.log("NATIVE LOGIN — the handler");
   check("30 starts in a minute are served", starts === 30, starts);
   await status("the 31st start", post("/native/start"), 429);
 }
+// An origin that can't be read (auth.ts ownOrigin throws on an HN_NATIVE_ORIGIN or a Host that isn't a URL, as the socket guard
+// catches): a native client still starts and polls, and a browser passes only on Sec-Fetch-Site same-origin (house review #364)
+{
+  const browser: HnSession = { sub: "human:test", name: "Test", scopes: ["worlds:join"], exp: Date.now() + 3600_000 };
+  const handler = createNativeLogin({ origin: () => new URL("not a url").origin, login: "/login", enabled: true,
+    session: (c) => c === "browser" ? browser : null, issue: () => "c".repeat(64) });
+  const post = async (path: string, body: object, headers: Record<string, string> = {}) => {
+    try { return (await handler(new Request("http://unreadable.test" + path, { method: "POST", headers: { "content-type": "application/json", ...headers }, body: JSON.stringify(body) }))).status; }
+    catch (e) { return `threw ${(e as Error).name}`; }
+  };
+  const res = await handler(new Request("http://unreadable.test/native/start", { method: "POST", headers: { "content-type": "application/json" }, body: "{}" })).catch((e) => e);
+  const q = res instanceof Response ? await res.json() : {};
+  check("an unreadable origin: a native client's start is served (200), not an uncaught error", res instanceof Response && res.status === 200, res instanceof Response ? res.status : String(res));
+  check("...an Origin with no Sec-Fetch-Site is refused: there is no own origin to equal (403)", await post("/native/approve", { user_code: q.user_code }, { origin: "http://unreadable.test", cookie: "browser" }) === 403);
+  check("...and so is Origin null (an unreadable own origin is not the same as an unparseable sent one) (403)", await post("/native/approve", { user_code: q.user_code }, { origin: "null", cookie: "browser" }) === 403);
+  const same = await post("/native/approve", { user_code: q.user_code }, { "sec-fetch-site": "same-origin", cookie: "browser" });
+  check("...a browser on this server's page approves on Sec-Fetch-Site same-origin (200)", same === 200, same);
+  const poll = await post("/native/poll", { device_code: q.device_code });
+  check("...and the native client's poll is served (200)", poll === 200, poll);
+}
+// The Secure guess for a proxy that sends only the client's address applies with no origin stated (main's https default), never
+// over an operator's http HN_NATIVE_ORIGIN (cold read of the bot fix: a plain-http LAN front with HAProxy's option forwardfor)
+{
+  const browser: HnSession = { sub: "human:test", name: "Test", scopes: ["worlds:join"], exp: Date.now() + 3600_000 };
+  const was = process.env.HN_NATIVE_ORIGIN;
+  const grant = async (conf: string, headers: Record<string, string>) => {
+    process.env.HN_NATIVE_ORIGIN = conf;
+    const handler = createNativeLogin({ origin: () => conf || "http://127.0.0.1:8940", login: "/login", enabled: true,
+      session: (c) => c === "browser" ? browser : null, issue: () => "d".repeat(64) });
+    const post = (path: string, body: object, h: Record<string, string> = {}) =>
+      handler(new Request("http://127.0.0.1:8940" + path, { method: "POST", headers: { "content-type": "application/json", ...h }, body: JSON.stringify(body) }));
+    const q = await (await post("/native/start", {})).json();
+    const ok = (await post("/native/approve", { user_code: q.user_code }, { "sec-fetch-site": "same-origin", cookie: "browser" })).status;
+    return ok === 200 ? (await post("/native/poll", { device_code: q.device_code }, headers)).headers.get("set-cookie") ?? "" : `approve ${ok}`;
+  };
+  try {
+    const xff = await grant("", { "x-forwarded-for": "203.0.113.7" });
+    check("origin unset, a proxy that sends X-Forwarded-For alone: the native cookie is Secure", xff.startsWith("ew_sess=") && /; Secure/.test(xff), xff);
+    const lan = await grant("http://lan.test:8940", { "x-real-ip": "203.0.113.7" });
+    check("HN_NATIVE_ORIGIN=http://… behind a plain-http front that sends X-Real-IP: no Secure, the operator is believed over the guess", lan.startsWith("ew_sess=") && !/Secure/.test(lan), lan);
+  } finally { if (was === undefined) delete process.env.HN_NATIVE_ORIGIN; else process.env.HN_NATIVE_ORIGIN = was; }
+}
 
 // ============================================================ the same flow on a real server (scratch dirs, a free port)
 console.log("NATIVE LOGIN — over a real server's HTTP + WS");

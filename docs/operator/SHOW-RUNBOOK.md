@@ -35,6 +35,15 @@ Immutable (content-addressed / `?v=`) assets cache on the box; mutable `.vrm`
 avatars pass through with ETag revalidation, so live avatar updates still work.
 Verify with devtools: `X-Cache: HIT` on `/library/store/…` after first load.
 
+`deploy/deploy-vps.sh` never installs this file: when it changes, copy it to the box again by hand (its header has the
+steps; keep the box's `server_name` and cert paths), then `sudo nginx -t && sudo systemctl reload nginx`.
+
+**Deploy note (eidoverse-worlds#364, native login on its own origin).** Before deploying it, set `HN_NATIVE_ORIGIN` to the
+public origin (the table above), and install the changed `nginx-show.conf`, which now sends `X-Forwarded-Proto`. With
+the setting unset, main fell back to the public show's origin; it now uses the request's own, which behind nginx is
+`http://127.0.0.1:8940`. A browser that sends no `Sec-Fetch-Site` then can't approve a pairing, and the browser's
+`/auth` cookie stays without `Secure` until nginx sends the scheme.
+
 ## Load test (run against the REAL box before doors)
 
 ```sh

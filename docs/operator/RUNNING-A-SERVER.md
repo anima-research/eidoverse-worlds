@@ -30,7 +30,8 @@ The client's address rides `X-Real-IP`; the server believes that header only fro
 `TRUSTED_PROXIES=<addr,addr>` (`server/peer.ts`), else it uses the socket's own. A proxy that writes `X-Forwarded-For`
 instead takes `PROXY_ADDRESS_HEADER=x-forwarded-for`; only the one header named is read, since a proxy passes the other on
 as the client sent it. Set `HN_NATIVE_ORIGIN=https://<public host>`: a signed-in socket from an older browser opens only
-from that exact origin.
+from that exact origin, and the native pairing page's approvals likewise (docs/operator/NATIVE-LOGIN.md). Send
+`X-Forwarded-Proto $scheme` too (deploy/nginx-show.conf does): the browser's session cookie is `Secure` only when told.
 
 ## Client logs
 

@@ -37,7 +37,10 @@ export function createNativeLogin(o: Options) {
     // browser mutations must be same-origin; a native client's start/poll has no Origin and no browser authority. One rule with
     // the socket guard (auth.ts crossSiteUpgrade): Sec-Fetch-Site decides when sent, so a browser behind a TLS proxy (an https
     // Origin, an http request) is same-origin as it says; without it, an Origin must be this server's own exactly
-    const site = req.headers.get("sec-fetch-site"), sent = req.headers.get("origin"), own = typeof o.origin === "string" ? o.origin : o.origin(req);
+    const site = req.headers.get("sec-fetch-site"), sent = req.headers.get("origin");
+    // ownOrigin throws on an HN_NATIVE_ORIGIN or a Host that isn't a URL (the socket guard catches it too): then no Origin is ours,
+    // "" not null, so an unparseable one can't equal it either, and Sec-Fetch-Site still decides; a native client is unaffected
+    let own = ""; try { own = typeof o.origin === "string" ? o.origin : o.origin(req); } catch { /* unreadable */ }
     const origin = sent === null ? null : originOf(sent);   // normalised as crossSiteUpgrade does; "null" (an opaque origin) is no origin of ours
     if (site !== null ? site !== "same-origin" : sent !== null && origin !== own) return json(403, { error: "wrong_origin" });
     if (!req.headers.get("content-type")?.startsWith("application/json")) return json(415, { error: "json_required" });
@@ -89,10 +92,12 @@ export function createNativeLogin(o: Options) {
       const sid = o.issue({ sub: s.sub, name: s.name, scopes: s.scopes.filter(v => v === "worlds:join" || v === "worlds:spectate"),
         claims: s.claims, exp, native: true });
       const seconds = Math.max(1, Math.floor((exp - t) / 1000));
-      // Secure on an https origin; behind a proxy X-Forwarded-Proto decides when sent, and a proxy that sends only the client's
-      // address is the TLS front it ships as (deploy/nginx-show.conf from before its X-Forwarded-Proto line; deploy-vps.sh never
-      // installs nginx). Plain http with neither is a direct request: no Secure, or a cookie jar drops it over http
-      const proto = req.headers.get("x-forwarded-proto") ?? (req.headers.has("x-real-ip") || req.headers.has("x-forwarded-for") ? "https" : null);
+      // Secure on an https origin, or when a proxy sends X-Forwarded-Proto: https. With no origin stated (main's https default),
+      // a proxy that sends only the client's address is the TLS front the repo ships (deploy/nginx-show.conf from before its
+      // X-Forwarded-Proto line; deploy-vps.sh never installs nginx). Plain http with neither is a direct request: no Secure, or a
+      // cookie jar drops it over http. An operator's http HN_NATIVE_ORIGIN is believed over the guess
+      const stated = typeof o.origin === "string" || !!process.env.HN_NATIVE_ORIGIN;
+      const proto = req.headers.get("x-forwarded-proto") ?? (!stated && (req.headers.has("x-real-ip") || req.headers.has("x-forwarded-for")) ? "https" : null);
       // world_scope "*" for native clients from before native sessions became ordinary ones, which read a missing scope as one world
       return json(200, { name: s.name, expires_in: seconds, world_scope: "*" }, {
         "set-cookie": `ew_sess=${sid}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${seconds}${own.startsWith("https:") || proto === "https" ? "; Secure" : ""}`,

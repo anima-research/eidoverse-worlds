@@ -11,9 +11,11 @@ or Discord OAuth configuration changes, world verbs, or fold changes are needed.
 3. The approval page uses ordinary Discord login. It retains the display code
    in same-tab sessionStorage; `/auth` returns to `/native` after its existing
    token/cookie exchange instead of entering the browser world.
-4. The user verifies the matching code and explicitly approves. Same-origin JSON
-   POST plus the HttpOnly browser session is required. Cross-origin/missing Origin
-   approvals, spectators without join scope, and native-session re-delegation fail.
+4. The user verifies the matching code and explicitly approves. A same-origin JSON
+   POST plus the HttpOnly browser session is required: `Sec-Fetch-Site: same-origin`,
+   or, from a browser that sends no `Sec-Fetch-Site`, an Origin equal to this server's
+   (below). Cross-site approvals, approvals with neither, spectators without join scope,
+   and native-session re-delegation fail.
 5. `/native/poll` returns 202 pending, 429 slow down, 403 denied/revoked or 410
    expired/used. A successful single-use redemption returns a separate `ew_sess`
    cookie plus name and remaining lifetime. Native cookies carry only join/spectate
@@ -37,13 +39,17 @@ origin, never another site's. `GET /native` serves the login page with no Origin
 socket guard's rule: `Sec-Fetch-Site` decides when sent (only `same-origin` passes, so a browser behind a TLS proxy
 passes as the browser says); without it, an Origin must equal `ownOrigin` exactly. No forwarded header takes part in the
 origin check. Approve and deny need one of the two (a browser on this server's page). A POST with neither (a native
-client) is not checked. The native session cookie is `Secure` on an https origin, or behind a proxy that says
-`X-Forwarded-Proto: https` (deploy/nginx-show.conf sends it, overwriting a client's). A proxy that sends no
-`X-Forwarded-Proto` but does send `X-Real-IP` or `X-Forwarded-For` counts as https: that is the shipped TLS front as
-installed before it sent the scheme, and deploy/deploy-vps.sh never reinstalls nginx. A plain-http front that sends an
-address header must send `X-Forwarded-Proto $scheme`. Native login reads these headers only for this flag. A client that
-sends them itself changes only its own cookie. Behind a proxy, set `HN_NATIVE_ORIGIN` to the public origin anyway: an older browser that sends no
-`Sec-Fetch-Site` is refused without it.
+client) is not checked. If `ownOrigin` can't be read (an `HN_NATIVE_ORIGIN` or a `Host` that isn't a URL), no Origin
+matches it: `Sec-Fetch-Site` still decides, and a native client's start and poll are unaffected.
+
+The native session cookie is `Secure` on an https origin, or behind a proxy that says `X-Forwarded-Proto: https`
+(deploy/nginx-show.conf sends it; that conf overwrites a client's, an older one passes it on). With `HN_NATIVE_ORIGIN`
+unset, as on main's https default, a proxy that sends no `X-Forwarded-Proto` but does send `X-Real-IP` or
+`X-Forwarded-For` counts as https: that is the shipped TLS front as installed before it sent the scheme, and
+deploy/deploy-vps.sh never reinstalls nginx. A set `HN_NATIVE_ORIGIN` is believed over that guess, so a plain-http front
+sets `HN_NATIVE_ORIGIN=http://…` or sends `X-Forwarded-Proto $scheme`. Native login reads these headers only for this
+flag; a client that sends them itself changes only its own cookie. Behind a proxy, set `HN_NATIVE_ORIGIN` to the public
+origin anyway: an older browser that sends no `Sec-Fetch-Site` is refused without it.
 
 The signed-in WebSocket guard (server/auth.ts `crossSiteUpgrade`):
 - `Sec-Fetch-Site` sent: it decides, and only `same-origin` passes.
