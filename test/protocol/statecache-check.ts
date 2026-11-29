@@ -109,8 +109,10 @@ async function said(f) { const lines = [], ow = console.warn, oe = console.error
 // ---- SC3c: a change to fold.js or to any module it imports, transitively, moves the foldKey (so the cache is refused) ----
 { const repo = fileURLToPath(new URL("../..", import.meta.url)), seen = new Set(), todo = ["shared/protocol/fold.js"];
   while (todo.length) { const f = todo.pop(); if (seen.has(f)) continue; seen.add(f);
-    const src = fs.readFileSync(path.join(repo, f), "utf8");
-    for (const m of src.matchAll(/(?:^|\n)\s*(?:import\s*|(?:import|export)\b[^;]*?\bfrom\s*)["'](\.{1,2}\/[^"']+)["']/g)) todo.push(path.relative(repo, path.resolve(path.dirname(path.join(repo, f)), m[1])).split(path.sep).join("/")); }
+    // the module's static imports and re-exports as Bun parses them (a regex missed a commented `import /* … */ "./x.js"`
+    // and a second import on one line, and took one inside a comment or a string)
+    const imports = new Bun.Transpiler({ loader: f.endsWith(".ts") ? "ts" : "js" }).scanImports(fs.readFileSync(path.join(repo, f), "utf8"));
+    for (const { path: p, kind } of imports) if (kind === "import-statement" && p.startsWith(".")) todo.push(path.relative(repo, path.resolve(path.dirname(path.join(repo, f)), p)).split(path.sep).join("/")); }
   const base = SC.foldKey(), still = [], crashed = [];
   for (const f of seen) {
     const code = `import fs from "node:fs"; const r = fs.readFileSync;
