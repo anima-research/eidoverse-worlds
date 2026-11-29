@@ -109,14 +109,16 @@ export async function killSuiteAsync(root: number, sig: NodeJS.Signals, platform
   if (table === null) { if (!gone()) await taskkill(["/PID", String(root), "/T", "/F"]); return; }
   for (const pid of winKillPlan(root, table, gone())) await taskkill(["/PID", String(pid), "/F"]);
 }
-/** At exit, nothing async: signal each group (POSIX), or kill every still-running root's tree with one bounded synchronous
+/** At exit, nothing async: signal each group and wait for it (POSIX), or kill every still-running root's tree with one bounded synchronous
  *  taskkill (Windows). It has to end before we do: a child spawned attached is in Bun's kill-on-close job and dies with us,
  *  and then /T finds nothing of what it started (a non-Bun grandchild, a detached leaf): a kill started and left running
  *  orphaned both (PG24). One taskkill names every root, so the wait is one bound, not one per root. On Windows the caller
  *  passes only roots it knows are still running (an exited root's id may be someone else's by now); on POSIX it may pass an
  *  exited leader too, since its group outlives it while a member runs (run-client). On POSIX a SIGKILL is only delivered,
  *  not done: a member still runs until the kernel schedules its exit (a big heap takes ~100 ms a GB to free), so this waits,
- *  up to `ms`, until no group has a live member (PG24, CI run 46298736909: both grandchildren still up after run-client exited). */
+ *  up to `ms`, until no group has a member that isn't a zombie (PG24, CI run 46298736909: both grandchildren still up after
+ *  run-client exited). A zombie is ps's sense of gone: on Linux a multithreaded process whose leading thread has exited reads
+ *  as one while its other threads still free its memory (cold read, 11-29). */
 export function killSuiteAtExit(roots: number | number[], platform: NodeJS.Platform = process.platform, ms = platform === "win32" ? 5000 : 2000): void {
   const ids = [roots].flat();
   if (platform !== "win32") {
@@ -124,7 +126,7 @@ export function killSuiteAtExit(roots: number | number[], platform: NodeJS.Platf
     const end = performance.now() + ms, nap = new Int32Array(new SharedArrayBuffer(4));
     while (ids.length && performance.now() < end) {
       const t = processTable(platform); if (!ids.some((r) => suiteMembers(r, t, platform).length)) return;
-      Atomics.wait(nap, 0, 0, 10);   // synchronous on purpose: an exit or signal handler has no event loop left to wait on
+      Atomics.wait(nap, 0, 0, 10);   // synchronous on purpose: an "exit" handler has no event loop left, and the signal handlers call process.exit next
     }
     return;
   }
