@@ -1,5 +1,6 @@
-// briefing — the agent guide a world offers ({docs: [{url, version}]}): each url resolved against the server's origin
-// (http(s), no credentials) and said as lines an agent reads on joining (mcpl/agent.ts, mcpl/agent-senses.ts). Pure.
+// briefing — the agent guide a world offers ({docs: [{url, version}]}): each url resolved against the server's origin when
+// the connection has one (http(s), no credentials; with none, a relative url is said as an unknown address), and said as
+// lines an agent reads on joining (mcpl/agent.ts, mcpl/agent-senses.ts). Pure.
 export const AGENT_GUIDE = 'agents.md';
 
 function resolvePointer(url, base) {

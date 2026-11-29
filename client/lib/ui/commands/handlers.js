@@ -221,8 +221,8 @@ for (const verb of ['unmute']) register(verb, (arg) => { const id = (arg || '').
   if (!id) return logChat('*', `usage: /${verb} <name>`);
   onePerson(id, verb).then((who) => { if (who) send({ verb: verb, args: { who } }, { what: `${verb} ${id}`, record: false }); }); });
 
-// /kick is MODERATION only. /punt owns the physics — and punting a PERSON is the consented ragdoll shove (their
-// client owns their body and decides, exactly as /push).
+// /kick is MODERATION only. /punt owns the physics — and punting a PERSON is the consented ragdoll shove, exactly as
+// /push: the server checks their consent and the range (server/messages.ts, bodyRefusal) before it reaches them.
 register('kick', (arg) => moderate('kick', arg));
 register('punt', (arg) => {
   const parts = (arg || '').trim().split(/\s+/).filter(Boolean);

@@ -11,10 +11,12 @@ Most colors in the client resolve through the `:root` token block at the top
 of `client/index.html` (roles documented inline there: brand = identity &
 liveness, attn = needs-your-attention, ink ladder = content, surfaces,
 interaction whites). Build mode's chrome has its own `--e-*` block, scoped to
-`body.edit-workspace` and to each `.frame.edit` panel (one source:
-`client/lib/edit/theme.js`), so restyle it there, not on `:root`: a value set
-on `body` alone misses the edit panels, which redeclare every `--e-*`. JS-drawn chrome (mic/ear glyphs, nameplates) reads the
-same tokens at draw time.
+`body.edit-workspace` and to each `.frame.edit` panel, so restyle it there, not
+on `:root`: a value set on `body` alone misses the edit panels, which redeclare
+every `--e-*`. Its values are kept twice, and a lasting change goes in both: as
+literals in that block (the desktop) and in `client/lib/edit/theme.js` (the VR
+painter); `test/client/edittheme-test.ts` fails if they differ. JS-drawn chrome
+(mic/ear glyphs, nameplates) reads the same tokens at draw time.
 
 Live-override from anywhere:
 

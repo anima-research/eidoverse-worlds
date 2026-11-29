@@ -162,7 +162,7 @@ These are the built-in defaults: an owner may switch any permission of member, b
 The rule is keyed on *what changes*, not on which request carried it
 (the rights table in `shared/protocol/authority/gate.js`), and what a write
 needs is a permission, not a rank (rank still gates grants and locks: lifting
-one takes its setter's rank, §5): a thing needs `build` (or `editOthers`
+one takes its setter's rank, §7 Locks): a thing needs `build` (or `editOthers`
 if someone else made it); `@world.blueprints:*` needs `build`, and so does
 the ground (`terrain`, `terrain-feature:*`, `terrain-tile:*`); `assets:*`
 needs `generate`, the world's look (sky, grass, water, bounds,
@@ -369,7 +369,8 @@ angles are typed in degrees. A child's transform is LOCAL to its parent.
 **The world itself is `@world`**: `inspect {id: "@world"}` shows its Sky,
 Weather, Terrain and Grass, and `edit` writes `sky.tz sky.hours sky.clouds
 weather.state terrain.amplitude grass.density …` (the `editWorld` permission; `terrain.*` takes `build`). A locked thing's
-pose is read-only and `inspect` says why; `dry: true` shows the request
+pose stays editable: the authority refuses the write and says why, and
+anyone who may lift the lock can send it with `throughLock: true`; `dry: true` shows the request
 without sending it. `measure` (below) is geometry; `inspect` is state.
 
 ### Components
