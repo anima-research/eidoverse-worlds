@@ -492,10 +492,11 @@ export class AgentGround {
       const t = this.reserve(id, bid, e);
       const ok = await registerMeshSupport(this.supportHolder, bid, mesh, { ...xform, collide: e.collide, model: e.model });
       if (this.overtaken(id, t, e.model)) return;
-      // the exact collider: for an upright thing no /geom answer is needed, so a 429 there asks nothing again. A tilted one
-      // (e.q) was fitted upright (the mesh fit turns by the yaw alone, physics.ts) and its collider is the lying box read
-      // from the /geom answer above: it asks again, and that answer replaces this fit
-      if (ok) { if (Array.isArray(e.q) && e.q.length === 4) askAgain(); return; }
+      // the exact collider: for an upright thing no /geom answer is needed, so a 429 there asks nothing again. A lying one
+      // (a q lyingFrame lays down; it decides from the rotation alone, so any box asks it) was fitted upright (the mesh fit
+      // turns by the yaw alone, physics.ts) and its collider is the lying box read from the /geom answer above: it asks
+      // again, and that answer replaces this fit
+      if (ok) { if (Array.isArray(e.q) && e.q.length === 4 && lyingFrame(e.q, [-1, -1, -1], [1, 1, 1])) askAgain(); return; }
       this.supportIds.delete(id); this.supportFit.delete(id);
     }
     if (!g) { askAgain(); return; }

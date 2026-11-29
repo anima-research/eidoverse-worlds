@@ -293,12 +293,18 @@ try {
     }) as typeof fetch;
     try {
       a = new WorldAgent({ name: "walker", world: "meshcollide", url: URL_, tickEveryMs: trackTicks() });
-      let held = 0, strides = 0; const tick0 = a.tickInWorld.bind(a);
-      a.tickInWorld = () => { const x = a.pos.x, z = a.pos.z, hold = a.feetSettling && !!a.target; tick0(); if (hold) { held++; if (a.pos.x !== x || a.pos.z !== z) strides++; } };
+      // walking: ticks with a walk under way; waited: such a tick saw the tower's retry waiting (the case the row is about)
+      let held = 0, strides = 0, walking = 0, waited = false; const tick0 = a.tickInWorld.bind(a);
+      a.tickInWorld = () => {
+        const x = a.pos.x, z = a.pos.z, hold = a.feetSettling && !!a.target;
+        if (a.target) { walking++; if ((a.ground as any).supportRetry?.size) waited = true; }
+        tick0(); if (hold) { held++; if (a.pos.x !== x || a.pos.z !== z) strides++; } };
       await a.connect();
+      const x0 = a.pos.x;
       const ok = await walk(a.pos.x - 1.5, a.pos.z);   // asked at once, as an agent's first act after a join
-      check("M-hold a walk asked right after a join (a 429 at the join, a retry waiting) never strides while the feet are held",
-        refused > 0 && strides === 0, `walked ${ok}, ${strides} strides in ${held} ticks held, ${refused} /geom asks met`);
+      check("M-hold a walk asked right after a join (a 429 at the join, a retry waiting) walks, and never strides while the feet are held",
+        refused > 0 && waited && ok === true && Math.abs(a.pos.x - (x0 - 1.5)) < 0.1 && strides === 0,
+        `walked ${ok} to x ${a.pos.x.toFixed(2)} from ${x0.toFixed(2)}, ${strides} strides in ${held} ticks held, ${walking} walking ticks, a retry waiting: ${waited}, ${refused} /geom asks met`);
     } finally { globalThis.fetch = realFetch; }
   }
 } finally {

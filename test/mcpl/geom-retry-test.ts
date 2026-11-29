@@ -109,6 +109,15 @@ try {
     const lying = await tryUntil("the lying box replaces the upright mesh", () => { const y = top(); return y != null && Math.abs(y - 1) < 0.1 ? y : null; }, { ms: 6000, step: 100 });
     S.check("R6b a tilted thing whose /geom met a 429 asks again, and its lying box replaces the upright mesh fit",
       upright !== undefined && lying !== undefined && (askedFor.get("mesh-tilted.glb") ?? 0) > 1, { upright, lying, now: top(), shape: supportShape("retry/r6b"), asked: askedFor.get("mesh-tilted.glb") }); }
+
+  // R6c: a thing with a q that doesn't lie (upright, as the sim stamps on everything it has moved; within lyingFrame's 10°)
+  // is fitted right by its mesh: a 429 there asks no more, as R6's
+  { scripted.set("mesh-upright-q.glb", { refuse: 1 });
+    ag.entities.set("r6c", { id: "r6c", model: "mesh-upright-q.glb", pos: [67, 0, 0], yaw: 0, q: [0, 0.05, 0, Math.sqrt(1 - 0.05 ** 2)], actor: "x" });
+    await ag.ground.syncSupport("r6c");
+    const fitted = ag.ground.supportIds.has("r6c");
+    const again = await tryUntil("a second /geom ask for an upright q", () => (askedFor.get("mesh-upright-q.glb") ?? 0) > 1 || null, { ms: 2500, step: 100 });
+    S.check("R6c a 429 for a thing whose q is upright (its mesh fit is right) asks no more", fitted && again === undefined, { fitted, asked: askedFor.get("mesh-upright-q.glb") }); }
   // R8: no barrier (a join's feet, a walk's, a fall's, a flight's) waits for a retry: one floor refused by the rate limit
   // mustn't hold every walk in the world for the server's wait (up to a minute; a DoS PR mustn't add that). The retry lands.
   { scripted.set("later.glb", { refuse: 1, wait: 4 });
