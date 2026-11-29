@@ -52,6 +52,9 @@ check('a cell click in the Inspector recolours the light to that cell', await wa
 // (#376 review 5) the edit folds and the real Inspector repaints: the picker is still open, the cell marked, the colour first
 // in the recents (the row may be the same one updated or a rebuilt one: read it afresh)
 const stateOf = `(() => { const r = ${row}; return { open: !r.querySelector('.sp-picker').hidden, on: +r.querySelector('.sp-pick-grid .sp-pick-cell.on')?.dataset.c, recent: +r.querySelector('.sp-pick-recent .sp-pick-cell')?.dataset.c, value: r.querySelector('.sp-pick-hex')?.value }; })()`;
+// two paints first (as on main): the click alone makes the three conditions true, and the Inspector repaints a frame later
+// (panels.js repaintAll), so a poll begun at once could pass before any repaint. The poll stays, for a rebuilt row (#376 review)
+await painted(); await painted();
 const settledOk = await waitFor(`(${stateOf}).open === true && (${stateOf}).on === ${pick} && (${stateOf}).recent === ${pick}`, 8000);
 check('…and through the Inspector\'s repaint the picker stays open, marks that cell and leads its recents with it', settledOk, JSON.stringify({ pick, now: await evalJson(stateOf) }));
 // (#376 review 32) a typed hex reaches the light too, and a second one right after the first

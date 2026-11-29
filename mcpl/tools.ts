@@ -561,8 +561,9 @@ const BODY_VERBS: Record<string, ToolHandler> = {
       }
       const rw = await resolveWho(ag, a.who, name); if ("err" in rw) return rw.err; const who = rw.who;
       const r: any = await ag.request(name, { who, ...(reason ? { reason } : {}), ...(name === "kick" && a.minutes != null ? { minutes: Number(a.minutes) } : {}), ...(name === "ban" && a.days != null ? { days: Number(a.days) } : {}) });
-      // an unban or unmute with nothing in force records nothing (recorded: false) and says so: never "done" (#376 cold read)
-      if (r?.ok && r.recorded === false) return text(`${name} ${id}${who !== id ? ` (${who})` : ""}: nothing changed — ${r.note ?? "nothing was in force"}`);
+      // an unban with no ban in force records nothing (recorded: false) and says so, never "done"; the server's warning
+      // (an address file it couldn't save) rides along, as on any other reply (#376 review 10)
+      if (r?.ok && r.recorded === false) return text(`${name} ${id}${who !== id ? ` (${who})` : ""}: nothing changed — ${r.note ?? "nothing was in force"}${r.warning ? ` — ${r.warning}` : ""}`);
       return r?.ok ? text(`${name} ${id}${who !== id ? ` (${who})` : ""}: done (${r.logged ?? "the moderator log"})${r.warning ? ` — ${r.warning}` : ""}`) : refusedBy(r, name);
 
   },

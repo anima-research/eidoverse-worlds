@@ -74,6 +74,12 @@ const ctxOf = (agent: any): any => ({ agent, canPush: () => false, heldActivity:
   const sum: any = await summarizeGlb(f); (await import("node:fs")).rmSync(f, { force: true });
   ok(sum?.nodes?.length === 32 && sum?.nodesMore === 2, "376/6 the geometry summary lists 32 named parts and counts the 2 past its cap", { listed: sum?.nodes?.length, more: sum?.nodesMore }); }
 
+// (#376 review 10) an unban that recorded nothing still carries the server's warning (an address file it couldn't save)
+{ const ag: any = new WorldAgent({ name: "me", world: "w", url: noWorldUrl() }); const ZED = "u-" + "z".repeat(20);
+  ag.request = async (verb: string) => verb === "unban" ? { ok: true, unbanned: ZED, recorded: false, note: "Zed has no ban in force here: there was nothing to lift", warning: "the lift isn't saved: the address file couldn't be written" } : { ok: false };
+  const said = textOf(await handleTool(ctxOf(ag), "act", { verb: "unban", args: { who: ZED } }));
+  ok(/nothing changed/.test(said) && /couldn't be written/.test(said), "376/10 an unban that recorded nothing says so, and the server's warning with it", said); }
+
 // #41 (tool side): ban {global: true, days} sends the days with the server ban
 { const sent: any[] = []; const ag: any = { sendMod: (type: string, args: any) => sent.push({ type, ...args }), modOutcome: async () => "u-x is banned from all worlds" };
   await handleTool(ctxOf(ag), "act", { verb: "ban", args: { who: "Moss", days: 2, global: true } });

@@ -11,7 +11,7 @@ const { GlobalRegistrator } = await import("@happy-dom/global-registrator");
 GlobalRegistrator.register();
 try { localStorage.removeItem("eido-recent-colours"); } catch { /* none */ }
 const W = await import(path.join(ENGINE, "client/lib/edit/widgets.js"));
-const SU = suite("colour-picker");
+const SU = suite("colour-picker-dom");
 const edits: [string, number][] = [];
 const field = (value: number) => ({ t: "color", k: "light.color", label: "colour", value });
 const build = (value: number) => { const row = document.createElement("div"); document.body.append(row);
