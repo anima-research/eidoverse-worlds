@@ -20,6 +20,8 @@
 //       listeners and uniform buffers do not grow past the first cycle's
 //   CD9 only a DRAWN clone is parked: one placed and let go of before any frame is discarded, and the drawn one stays
 //   CD4i a ghost drawn in a frame is discarded when put down, never parked (discardNow: its materials are its own)
+//   CD11 only the MAIN pass counts: a clone drawn only with an override material (a shadow pass) doesn't displace one
+//       the main pass drew. CD10b makePlaceholder registers its stand-ins
 //   CD10 any model object can ask for the keeper by key (keepWhenDropped; the stand-ins' session-long box material)
 // (CD3 drops its object with discardNow: what the dispatch frees, with no keeper in the way)
 // The realizer's drop sites (a refused or same-tier re-tier, a stale load, a swap, a demote, a retire) are lod-client 4b/4c,
@@ -50,7 +52,7 @@
 // discardObject entering every child, the other placement included (CD3 when the standing one rides it: not set up here).
 import { scratchBench, mkCheck } from "../harness/harness.ts";
 import { until } from "../gate/wait.ts";
-import { mkdirSync, writeFileSync, mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, writeFileSync, mkdtempSync, rmSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -244,12 +246,12 @@ try {
     !pics.error && pics.cUp && pics.cancelled === false && pics.dUp && pics.overtaken === MODEL, JSON.stringify(pics));
   // (#378 review r3) a ghost drawn in a frame is still discarded when put down, never parked: its materials are its own
   const gd = await js(`const { scene, renderer, camera } = await import('/lib/core.js'), B = await import('/lib/edit/build.js'), A = globalThis.__A;
-    await B.holdGhost(${JSON.stringify(MODEL)}, 'pair'); const o = B.hasGhost() ? scene.children.at(-1) : null;
-    let n = 0; o?.traverse((m) => { if (m.isMesh) m.addEventListener('dispose', () => { n++; }); });
-    renderer.render(scene, camera); B.cancelGhost();
-    return { held: !!o, discarded: n > 0, parked: !!A.isParked?.(o) };`).catch((e: any) => ({ error: String(e).slice(0, 300) }));
+    const n0 = new Set(scene.children); await B.holdGhost(${JSON.stringify(MODEL)}, 'pair'); const o = B.hasGhost() ? scene.children.find((c) => !n0.has(c)) ?? null : null;
+    let n = 0; o?.traverse((m) => { if (m.isMesh) { m.frustumCulled = false; m.addEventListener('dispose', () => { n++; }); } });
+    renderer.render(scene, camera); const drawn = !!A.wasDrawn?.(o); B.cancelGhost();
+    return { held: !!o, drawn, discarded: n > 0, parked: !!A.isParked?.(o) };`).catch((e: any) => ({ error: String(e).slice(0, 300) }));
   later("CD4i a ghost drawn in a frame and put down is discarded, not parked (the keeper keeps placements' pipelines, not a ghost's own materials')",
-    !gd.error && gd.held && gd.discarded && !gd.parked, JSON.stringify(gd));
+    !gd.error && gd.held && gd.drawn && gd.discarded && !gd.parked, JSON.stringify(gd));
   // (#378 review r3) the keeper: one parked clone per cached model keeps the walk back's pipelines warm
   const keep = await js(`const g = globalThis, { renderer } = await import('/lib/core.js'), A = g.__A, D = g.__D, MS = g.__MS;
     const place = async () => { const o = await A.loadGLB(${JSON.stringify(LONE)}); MS.add(o); await g.__settle(); MS.remove(o); return o; };
@@ -275,6 +277,20 @@ try {
     !keep.error && keep.parked?.kept && keep.parked?.isParked && keep.parked?.count === 1 && keep.after?.evicted === true && keep.after?.parked === keep.p0 && keep.after?.lastDisposedAtEvict, JSON.stringify(keep));
   later("CD9 a clone placed but never drawn is discarded when let go of, and the drawn one stays parked (only a drawn frame's pipelines are worth keeping)",
     !keep.error && keep.undrawn?.cDiscarded && keep.undrawn?.drawnStillParked, JSON.stringify(keep));
+  // CD11: a clone drawn only with an override material (a shadow pass's) is not drawn for the keeper: it doesn't take
+  // the place of one the main pass drew (the frame-only pipelines are the main pass's)
+  const shadowOnly = await js(`const g = globalThis, { THREE } = await import('/lib/core.js'), A = g.__A, D = g.__D, MS = g.__MS;
+    const a = await A.loadGLB(${JSON.stringify(LONE)}); MS.add(a); await g.__settle(); MS.remove(a); D.discardObject(a);
+    let aGone = 0; a.traverse((n) => { if (n.isMesh) n.addEventListener('dispose', () => { aGone++; }); });
+    const b = await A.loadGLB(${JSON.stringify(LONE)}); let bGone = 0; b.traverse((n) => { if (n.isMesh) n.addEventListener('dispose', () => { bGone++; }); });
+    MS.add(b); const ov = new THREE.MeshBasicNodeMaterial(); MS.overrideMaterial = ov; g.__frame(); MS.overrideMaterial = null; MS.remove(b); ov.dispose();
+    const bDrawn = !!A.wasDrawn?.(b); D.discardObject(b);
+    return { aParked: !!A.isParked?.(a), aKept: aGone === 0, bDrawn, bDiscarded: bGone > 0 };`).catch((e: any) => ({ error: String(e).slice(0, 300) }));
+  later("CD11 a clone drawn only with an override material (a shadow pass) doesn't take the parked place of one the main pass drew",
+    !shadowOnly.error && shadowOnly.aParked && shadowOnly.aKept && shadowOnly.bDrawn === false && shadowOnly.bDiscarded, JSON.stringify(shadowOnly));
+  // CD10b: realize/models.js's stand-ins ask for the keeper (makePlaceholder registers its group under the session key)
+  { const src = readFileSync(join(import.meta.dir, "../../client/lib/realize/models.js"), "utf8"); const body = src.slice(src.indexOf("function makePlaceholder"), src.indexOf("function makePlaceholder") + 1600);
+    later("CD10b makePlaceholder registers each stand-in group with the keeper ('@standin')", /keepWhenDropped\(grp, '@standin'\)/.test(body), body.slice(0, 120)); }
   // CD10: any model object can ask for the keeper (realize/models.js's stand-ins: one shared box material for the session)
   const sess = await js(`const g = globalThis, { THREE } = await import('/lib/core.js'), A = g.__A, D = g.__D, MS = g.__MS;
     if (!A.keepWhenDropped) return { missing: true };
