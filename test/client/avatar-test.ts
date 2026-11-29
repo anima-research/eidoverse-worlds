@@ -193,17 +193,21 @@ console.log('\ngetting up:');
     `${nodes.head.rotation.x.toFixed(2)} rad`);
 }
 {
-  // eyes: a fall closes open eyes and getting up reopens them, but eyes the player shut (/eyes-closed) stay shut
+  // eyes: a fall closes open eyes and getting up reopens them, but eyes the player shut (/eyes close) stay shut
   const { self } = stand();
   self.face._lids = [];                          // a rig with lids (the list's contents don't matter to setEyes)
   self.setLimp(true);
   check('going limp closes open eyes', self.face._eyesGoal === 1);
   self.setLimp(false);
   check('...and getting up opens them again', self.face._eyesGoal === 0);
-  self.setEyes(true);                            // /eyes-closed
+  self.setEyes(true);                            // /eyes close
   self.setLimp(true); self.setLimp(false);
   check('eyes closed before the fall stay closed after getting up', self.face._eyesGoal === 1,
     `goal ${self.face._eyesGoal}`);
+  // …and so do eyes the player shuts WHILE limp, after the fall had shut them itself (bot #391 24)
+  self.setEyes(false);
+  self.setLimp(true); self.setEyes(true); self.setLimp(false);   // /eyes close while down
+  check('eyes closed while limp stay closed after getting up', self.face._eyesGoal === 1, `goal ${self.face._eyesGoal}`);
 }
 
 console.log('\ncomposing on a clip that holds still:');

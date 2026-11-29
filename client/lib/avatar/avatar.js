@@ -269,7 +269,9 @@ export class Avatar {
   }
 
   /** Hold the eyes shut or let them open (face.js). False when this body has no eyelid bones. */
-  setEyes(shut) { return this.face.setEyes(shut); }
+  /** Hold the eyes shut or open. A call made while limp is the player's (setLimp's own goes through here first and then
+   *  marks the shut as the fall's), so getting up leaves it alone. */
+  setEyes(shut) { this._limpEyes = false; return this.face.setEyes(shut); }
   /** 1 while the eyes are held shut (commands/handlers.js toggles on it). */
   get _eyesGoal() { return this.face._eyesGoal; }
   /** Where this body should be looking (face.js). Null = relax to neutral. */
@@ -896,7 +898,7 @@ export class Avatar {
     // A body with its own runtime hands the sim back the nodes it was solving (bodyruntime_core.js setLimp).
     this.bodyRuntime?.setLimp?.(this.vrm, on);
     // eyes close when the body goes slack and open when it gets up; _limpEyes is set only when the fall shut them,
-    // so eyes already closed by /eyes-closed stay closed
+    // so eyes closed by /eyes close (before the fall, or while limp: setEyes clears it) stay closed
     if (on) { this._limpEyes = !this.face.eyesShut() && this.setEyes(true); }
     else if (this._limpEyes) { this._limpEyes = false; this.setEyes(false); }
     // getting up is when the hair goes back to three-vrm, and when the flap captures where the sim left the wings
