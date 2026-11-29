@@ -572,7 +572,7 @@ class Session {
       // the live body's matcher: catch-up honours the same alias policy and degrades safely with no matchable name
       const { said, failed } = await this.agent.missedSince(sinceSeq);
       // the session may have ended during the read: its finally already wrote the watermark (prelude-close-test)
-      if (this.conn.isClosed) return;
+      if (this.conn.isClosed) { console.log(`[${ts()}] [mcpl:${this.auth.id}] session closed during the catch-up read: the prelude stops`); return; }
       // no answer is said, not read as nothing missed; the cursor moves on as before
       const notice = missedReadNotice(failed, sinceSeq);
       if (notice) this.deliver(notice, { id: "world", name: this.agent.world }, { tags: catchupHeaderTags() });
@@ -608,7 +608,7 @@ class Session {
         lastSeenSeq[seqKey(this.auth.id, this.agent.world)] = this.agent.lastSeq;
       }
       persistState();
-    }, 60_000);
+    }, SEEN_MS);
     };
     prelude().catch((e) => console.error(`[${ts()}] [mcpl:${this.auth.id}] prelude failed: ${(e as Error).message?.slice(0, 160)}`));
 
@@ -917,6 +917,8 @@ const LIFECYCLE_NOT_GRANTED = "your host hasn't granted this door channels.lifec
 /** "May this identity go to `name`?", asked of the sequencer's /access AS THE AGENT (server/access.ts: the world
  *  decides). Null when it couldn't be asked (bounded, fails fast): callers fail closed for a chosen destination. */
 type AccessAnswer = { exists: boolean; you: "enter" | "watch" | "none"; why?: string; found?: { ok: boolean; why?: string } };
+/** How often a session writes its seen-time and watermark to state.json. A setting: prelude-close-test runs it fast. */
+const SEEN_MS = Number(process.env.MCPL_SEEN_MS ?? 60_000);
 const ACCESS_PROBE_MS = Number(process.env.MCPL_ACCESS_PROBE_MS ?? 2_000);   // a setting: the admit test holds /access longer
 async function accessProbe(name: string, token: string): Promise<AccessAnswer | null> {
   // URL surgery, not string surgery: a WORLD_URL with a query string or mount path defeats a regex replace

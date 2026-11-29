@@ -43,6 +43,8 @@ const proxy = Bun.serve<Link>({ port: 0, hostname: "127.0.0.1",
 });
 
 const port = freePort(h.PORT + 100);
+const SEEN_MS = 300;
+const doorLog = () => { try { return readFileSync(join(h.SCRATCH, "door.log"), "utf8"); } catch { return ""; } };
 const statePath = join(h.SCRATCH, "state.json"), examplePath = join(h.SCRATCH, "tokens.example.json");
 writeFileSync(examplePath, "{}");
 // a cursor for this agent in this world, so the prelude asks the world what was said since it
@@ -51,7 +53,9 @@ const door = h.track(Bun.spawn([process.execPath, "mcpl/net-server.ts"], {
   cwd: ROOT,
   env: { ...process.env, HN_ISSUER_KEY: "", MCPL_PORT: String(port), MCPL_INSTANCE_NONCE: h.NONCE,
     WORLD_URL: `ws://127.0.0.1:${proxy.port}/ws`, WORLD_TOKEN: "", EIDO_MEDIA_PORT: "0",
-    MCPL_TOKENS: tokenPath, MCPL_TOKENS_EXAMPLE: examplePath, MCPL_STATE: statePath },
+    MCPL_TOKENS: tokenPath, MCPL_TOKENS_EXAMPLE: examplePath, MCPL_STATE: statePath,
+    // the seen-timer at 300 ms, not 60 s: a timer a closed prelude still started writes within the wait below
+    MCPL_SEEN_MS: String(SEEN_MS) },
   stdout: Bun.file(join(h.SCRATCH, "door.log")), stderr: Bun.file(join(h.SCRATCH, "door.stderr.log")),
 }));
 const seen = (): number | undefined => { try { return JSON.parse(readFileSync(statePath, "utf8"))["late-reader"]; } catch { return undefined; } };
@@ -74,8 +78,11 @@ try {
   ok(seen() === undefined, "before the close, nothing has written this agent's seen-time (the prelude is waiting on history)", seen());
   ws.close();
   const atClose = await until("the session's finally wrote the seen-time", () => seen(), { ms: 8000 });
-  // the held read gives up after 8 s (agent.ts history); 12 s leaves 4 s for a resumed prelude's write on a loaded box
-  await pause("the held history read times out", 12_000);
+  // the held read gives up after 8 s (agent.ts history). Waited for, not slept through: the prelude logs that it stopped,
+  // and a mutant that doesn't stop writes instead (bot #392 7). Then five seen-timer intervals, which a timer the closed
+  // prelude still started would write in (bot #392 8)
+  await until("the prelude's read ended (it logs that it stopped, or it wrote)", () => /the prelude stops/.test(doorLog()) || seen() !== atClose, { ms: 20_000 });
+  await pause("five seen-timer intervals", SEEN_MS * 5);
   const after = seen();
   ok(after === atClose, "G2-059 a session closed during the prelude's history read: nothing writes after its finally (the prelude stops)", { atClose, after });
 } catch (error) {
