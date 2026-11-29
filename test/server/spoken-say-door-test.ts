@@ -246,7 +246,8 @@ try {
 } catch (e) {
   S.ok(false, "the run reaches its end without throwing", (e as Error).message);   // S.fail is a getter: `S.fail++` threw here and hid e
   console.log(`\x1b[31mFATAL\x1b[0m ${(e as Error).message}\n${(e as Error).stack}`);
-  world?.kill(); mcpl?.kill();
+  // ended first (bounded: a child that ignores SIGTERM gets SIGKILL), or drain would wait on its open pipes forever
+  if (world && mcpl) await stopBoth().catch(() => {}); else world?.kill(9);
   if (world) await drain(world, "world");
   if (mcpl) await drain(mcpl, "mcpl");   // undefined when spawning the door itself threw
 } finally {
