@@ -100,9 +100,10 @@ export async function optimizeGlb(bytes: Uint8Array): Promise<Uint8Array> {
 
 /** An encoder the kernel killed for memory (SIGKILL: the unit's cgroup ran out, docs/research/service-hardening.md) kills
  *  this pass the same way, so the pump defers the item (upload.ts) instead of marking it failed. Its scratch goes first:
- *  the kill skips every `finally`, and under PrivateTmp a leaked one is charged to the cgroup that just ran out. */
+ *  the kill skips every `finally`, and under PrivateTmp a leaked one is charged to the cgroup that just ran out. Only when
+ *  this file is the process (the pump's child): a tool calling in (tools/assets/lod-census.ts) sees an encode failure. */
 function dieWithEncoder(proc: { signalCode: string | null }, tmp: string) {
-  if (proc.signalCode !== "SIGKILL") return;
+  if (proc.signalCode !== "SIGKILL" || !import.meta.main) return;
   rmSync(tmp, { recursive: true, force: true });
   process.kill(process.pid, "SIGKILL");
 }

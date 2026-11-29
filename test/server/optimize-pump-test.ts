@@ -2,7 +2,7 @@
 // continuation, success (+ stale .deferred retired), 'not smaller' marker, child death → .deferred (its retry by a later
 // boot sweep isn't driven here), the child's memory standing (no data rlimit, the kernel's first pick), stale-marker
 // retirement when the variant exists already, and both boot sweeps skipped under SKIP_OPT_SWEEP (subprocess). Each case owns its store.
-import { mkdtempSync, mkdirSync, writeFileSync, existsSync, readFileSync, readdirSync, chmodSync } from "node:fs";
+import { mkdtempSync, mkdirSync, writeFileSync, existsSync, readFileSync, readdirSync, chmodSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, basename } from "node:path";
 import { spawnSync } from "node:child_process";
@@ -82,17 +82,31 @@ if (process.platform === "linux") {
   const own = readFileSync("/proc/self/limits", "utf8").match(/^Max data size\s+(\S+)/m)?.[1];
   const seen = existsSync(s7 + ".limits") ? JSON.parse(readFileSync(s7 + ".limits", "utf8")) : {};
   ok(existsSync(storeDest(s7)) && seen.data === own, `the child runs under no data limit of the pump's (${own}; saw ${JSON.stringify(seen)})`);
+  const ownOom = readFileSync("/proc/self/oom_score_adj", "utf8").trim();
+  ok(ownOom !== "1000", `(this test itself does not run at oom_score_adj 1000, or the child would inherit it and the next row pass: ${ownOom})`);
   ok(seen.oom === "1000", `the child is the kernel's first pick for an OOM kill (oom_score_adj; saw ${JSON.stringify(seen)})`);
   // 6b. an encoder the kernel kills for memory (SIGKILL; the real optimizer, a fake toktx) kills the pass the same way,
   //     so row 5's rule defers it: never a .failed "failure" for what the box couldn't afford
-  const killer = join(root, "toktx"); writeFileSync(killer, "#!/bin/sh\nkill -KILL $$\n"); chmodSync(killer, 0o755);
+  // it leaves what the scratch held when it ran, so the rows below can't pass on a pass that never reached the encoder
+  const ran = join(root, "toktx.ran");
+  const killer = join(root, "toktx"); writeFileSync(killer, `#!/bin/sh\nls -A "$TMPDIR" > '${ran}'\nkill -KILL $$\n`); chmodSync(killer, 0o755);
   const { PNG } = await import("pngjs"); const png = new PNG({ width: 4, height: 4 }); png.data.fill(200);
   const img = join(root, "src", "tile.png"); writeFileSync(img, PNG.sync.write(png));
   const scratch = join(root, "enc-tmp"); mkdirSync(scratch);   // its TMPDIR: the pass's scratch must not outlive the kill
   const enc = spawnSync(process.execPath, ["run", "server/optimize.ts", "--ktx2-img", img, join(root, "tile.ktx2")],
     { env: { ...process.env, KTX2_TOKTX: killer, TMPDIR: scratch }, cwd: import.meta.dir + "/../..", encoding: "utf8" });
   ok(enc.signal === "SIGKILL", `an encoder killed by SIGKILL kills --ktx2-img the same way (saw status ${enc.status}, signal ${enc.signal}: ${(enc.stderr ?? "").trim().split("\n").pop()})`);
+  const held = existsSync(ran) ? readFileSync(ran, "utf8").trim() : null;
+  ok(held, `…the encoder ran, with the pass's scratch in its TMPDIR (saw ${JSON.stringify(held)})`);
   ok(readdirSync(scratch).length === 0, `…and removes its scratch first: under PrivateTmp a leaked one sits in the cgroup that just ran out (left ${readdirSync(scratch).join(", ")})`);
+  // …only where the optimizer is the process (the pump's child): a tool that calls the encoder in-process (tools/assets/
+  // lod-census.ts) sees an encode failure and goes on, its own state intact
+  rmSync(ran, { force: true });
+  const inproc = spawnSync(process.execPath, ["-e", `const { transcodeImageKtx2 } = await import("./server/optimize.ts");
+    try { await transcodeImageKtx2(new Uint8Array(require("node:fs").readFileSync(${JSON.stringify(img)})), ${JSON.stringify(img)}, ${JSON.stringify(killer)}); } catch {}
+    console.log("alive")`], { env: { ...process.env, TMPDIR: scratch }, cwd: import.meta.dir + "/../..", encoding: "utf8" });
+  ok(existsSync(ran) && inproc.status === 0 && inproc.stdout.trim().endsWith("alive"), `an in-process caller outlives an encoder killed by SIGKILL (saw status ${inproc.status}, signal ${inproc.signal}, ran ${existsSync(ran)}: ${(inproc.stderr ?? "").trim().split("\n").pop()})`);
+  ok(readdirSync(scratch).length === 0, `…and its scratch is still removed, by the call's own finally (left ${readdirSync(scratch).join(", ")})`);
 } else console.log("(non-Linux: child-death and oom cases skipped)");
 // 6b. the pump never waits forever on a child (it would hold optIdle and every pass behind it): one that never answers is
 //     killed at OPT_CHILD_TIMEOUT_MS and deferred; one whose grandchild keeps its stderr open is read up to a grace past
