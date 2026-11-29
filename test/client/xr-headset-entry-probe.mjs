@@ -115,7 +115,7 @@ try {
     await until('D: the visor is back', () => pg.evaluate(() => { const b = document.querySelector('#xrbtn'); return !!b && getComputedStyle(b).display !== 'none'; }), { ms: 30000, step: 250 });
     await pg.evaluate(() => document.querySelector('#xrbtn').click());
     await until('D: a second session granted', () => pg.evaluate(() => window.__P.grants === 2), { ms: 60000, step: 250 });
-    await until('D: the second session ended', () => pg.evaluate(() => window.__P.ended === 2), { ms: 40000, step: 500 }).catch(() => {});
+    await until('D: the second session ended', () => pg.evaluate(() => window.__P.ended === 2), { ms: 120000, step: 500 }).catch(() => {});   // headless, the leave has come at ~55 s
     const s = await state();
     console.log(`  · D: ${JSON.stringify({ ...s, tees: undefined })}\n      ${s.tees.join('\n      ')}`);
     check('D1 a re-entry with no pose is still called no-headset (the last session\'s eyes are not a pose)', s.grants === 2 && s.ended === 2 && s.poses === 0 && s.endAfter >= 10000, JSON.stringify({ grants: s.grants, ended: s.ended, poses: s.poses, endAfter: s.endAfter, eyes: s.eyes }));

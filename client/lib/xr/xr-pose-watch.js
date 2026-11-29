@@ -1,6 +1,7 @@
 // The headset-off check: no viewer pose for ≥10 s AND ≥N presenting frames means no headset. Frames as well as time,
 // so a slow first few frames never read as a missing headset; a wall-clock backstop for a session whose frames stop
-// altogether (≥25 s, none for 10 s). test/client/xr-headset-entry-test.mjs drives it; xr.js arms it per entry and
+// altogether (≥25 s, none for 10 s; a check that itself ran late, a pinned main thread, waits a round).
+// test/client/xr-headset-entry-test.mjs drives it; xr.js arms it per entry and
 // ticks it per presenting frame (updateXR).
 export const POSE_WAIT_MS = 10000, POSE_WAIT_FRAMES = 60, BACKSTOP_MS = 25000, BACKSTOP_EVERY_MS = 5000;
 
@@ -11,8 +12,8 @@ export function poseWaitFrames(v) {
 }
 
 /** tick(posed, now) per presenting frame and stalled(now) on a timer → 'wait', 'posed', 'leave' (once), then 'done'. */
-export function makePoseWatch({ t0, frames = POSE_WAIT_FRAMES, ms = POSE_WAIT_MS, backstopMs = BACKSTOP_MS }) {
-  let seen = 0, state = 'wait', lastFrameAt = t0;
+export function makePoseWatch({ t0, frames = POSE_WAIT_FRAMES, ms = POSE_WAIT_MS, backstopMs = BACKSTOP_MS, every = BACKSTOP_EVERY_MS }) {
+  let seen = 0, state = 'wait', lastFrameAt = t0, lastCheckAt = t0;
   const after = () => (state === 'posed' ? 'posed' : 'done');
   return {
     t0, get frames() { return seen; },
@@ -26,6 +27,8 @@ export function makePoseWatch({ t0, frames = POSE_WAIT_FRAMES, ms = POSE_WAIT_MS
     },
     stalled(now) {
       if (state !== 'wait') return after();
+      const late = now - lastCheckAt > 2 * every; lastCheckAt = now;
+      if (late) return 'wait';   // this check was blocked too: give the frames one round to show the session is alive
       if (frames === 0 || now - t0 < backstopMs || now - lastFrameAt < ms) return 'wait';
       state = 'left'; return 'leave';
     },

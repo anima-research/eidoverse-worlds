@@ -15,6 +15,11 @@
 //   `now - t0 < ms ||` dropped                                 → P3
 //   stalled(): `now - lastFrameAt < ms ||` dropped             → B2
 //   armPoseWatch: the timer never started                       → B1
+//   armPoseWatch: `t0: now()` → `t0: 0`                         → B1
+//   stalled(): the late-check skip dropped                      → B7
+//   stalled(): `frames === 0 ||` dropped                        → P5b
+//   stalled(): leaves without latching `state`                  → B3b
+//   standaloneUA: any one name, `/i`, the Android clause or its desktop guard dropped → L9c / L9d
 //   xr.js: chooseXRLayer call commented out / tick(false, …) / watch never armed / leaveVR dropped from noHeadset → W1 / W3 / W5 / W6
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -62,7 +67,15 @@ const sess = (...f) => ({ enabledFeatures: ['viewer', 'local', ...f] });
   const LINUX = 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36';
   const MAC = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36';
   check('L9 standalone by name: Quest (default desktop-mode UA and mobile mode), Pico', standaloneUA(QUEST) && standaloneUA(QUEST_MOBILE) && standaloneUA(PICO));
-  check('L9b desktop: Windows, Linux and macOS Chrome are not standalone', !standaloneUA(WIN) && !standaloneUA(LINUX) && !standaloneUA(MAC) && !standaloneUA()); }
+  check('L9b desktop: Windows, Linux and macOS Chrome are not standalone', !standaloneUA(WIN) && !standaloneUA(LINUX) && !standaloneUA(MAC) && !standaloneUA());
+  // built to carry exactly one of the rule's terms each, so every term is pinned on its own (not captured from devices)
+  const ONE = { Quest: 'Mozilla/5.0 (X11; Linux x86_64; Quest 3) Chrome/126.0 VR Safari/537.36', OculusBrowser: 'Mozilla/5.0 (X11; Linux x86_64) OculusBrowser/35.0 Chrome/128.0 VR Safari/537.36',
+    PICO: 'Mozilla/5.0 (X11; Linux x86_64; PICO 4 OS5.4.0) Chrome/105.0 VR Safari/537.36', Wolvic: 'Mozilla/5.0 (X11; Linux x86_64; rv:121.0) Gecko/20100101 Firefox/121.0 Wolvic/1.6',
+    Android: 'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Mobile Safari/537.36' };
+  const miss = Object.entries(ONE).filter(([, ua]) => !standaloneUA(ua)).map(([k]) => k);
+  check('L9c each term alone reads as standalone: Quest, OculusBrowser, PICO (upper case), Wolvic, a plain Android phone', miss.length === 0, miss);
+  check('L9d Android on a desktop OS (DevTools emulation, an Android token on Windows/Linux x86) is not standalone',
+    !standaloneUA('Mozilla/5.0 (Windows NT 10.0; Win64; x64; Android 14) Chrome/158.0 Safari/537.36') && !standaloneUA('Mozilla/5.0 (X11; Linux x86_64; Android 14) Chrome/158.0 Safari/537.36')); }
 
 // ---- the headset-off check: frames ----
 { const w = makePoseWatch({ t0: 0 }); let v = 'wait';
@@ -79,11 +92,14 @@ const sess = (...f) => ({ enabledFeatures: ['viewer', 'local', ...f] });
 { const w = makePoseWatch({ t0: 0, frames: 0 }); let left = false;
   for (let i = 1; i <= 5000; i++) if (w.tick(false, i * 100) === 'leave' || w.stalled(i * 100) === 'leave') left = true;
   check('P5 ?posewait=0 never leaves, not even by the backstop', !left); }
+{ const w = makePoseWatch({ t0: 1e6, frames: 0 }); let left = false;
+  for (let t = 1e6 + 5000; t <= 1e6 + 300000; t += 5000) if (w.stalled(t) === 'leave') left = true;   // the backstop alone, no frames at all
+  check('P5b ?posewait=0: stalled() alone never leaves', !left); }
 check('P6 ?posewait= parses whole numbers ≥ 0, else the default', poseWaitFrames('10') === 10 && poseWaitFrames('0') === 0 && poseWaitFrames(null) === 60 && poseWaitFrames('') === 60 && poseWaitFrames('-3') === 60 && poseWaitFrames('2.5') === 60 && poseWaitFrames('x') === 60);
 
 // ---- the headset-off check: the wall-clock backstop, through armPoseWatch on a fake clock ----
 function armed({ frames, live = () => true } = {}) {
-  let t = 0; const timers = new Map(); let seq = 0; const leaves = [];
+  let t = 1e6; const timers = new Map(); let seq = 0; const leaves = [];   // t not 0: a watch armed at t0 0 would pass for one armed now
   const a = armPoseWatch({ now: () => t, every: (f, ms) => { timers.set(++seq, { f, ms }); return seq; }, cancel: (id) => timers.delete(id),
     frames, live: () => live(), onLeave: (d) => leaves.push(d) });
   const run = (ms, frameEvery = 0, posed = () => false) => {   // advance ms, firing interval timers and (optionally) frames
@@ -107,7 +123,19 @@ function armed({ frames, live = () => true } = {}) {
   check('B2b …which comes at the 60th frame, once', r.leaves.length === 1 && r.leaves[0].how === 'frames' && r.leaves[0].frames === 60 && r.timers.size === 0, r.leaves); }
 { const r = armed();
   r.run(3000, 500); r.run(40000);   // 6 frames, then the frames stop
-  check('B3 frames that stop: the backstop leaves', r.leaves.length === 1 && r.leaves[0].how === 'stalled' && r.leaves[0].frames === 6, r.leaves); }
+  check('B3 frames that stop: the backstop leaves', r.leaves.length === 1 && r.leaves[0].how === 'stalled' && r.leaves[0].frames === 6, r.leaves);
+  r.run(40000, 500);   // the frames resume, still poseless, past 60 frames and 10 s
+  check('B3b …and the stalled leave latches: no second leave from the frames', r.leaves.length === 1, r.leaves); }
+{ const t0 = 1e6, w = makePoseWatch({ t0 });   // the reviewer's simulation: one poseless frame, then a 26 s main-thread block
+  w.tick(false, t0 + 100);
+  const v1 = w.stalled(t0 + 26100);            // the overdue interval runs first, before any frame
+  const v2 = w.tick(false, t0 + 26150);        // the frame behind it: the session is alive
+  check('B7 a 26 s block before the first pose, timer first: not read as a dead session', v1 === 'wait' && v2 === 'wait', { v1, v2 });
+  const v3 = w.tick(true, t0 + 26200);
+  check('B7b …and the pose right after retires the watch', v3 === 'posed' && w.stalled(t0 + 60000) === 'posed', v3);
+  const d = makePoseWatch({ t0 }); d.tick(false, t0 + 100);
+  const late = d.stalled(t0 + 26100), next = d.stalled(t0 + 31100);   // a truly dead session: the round after the skip leaves
+  check('B7c a dead session still leaves, one round after the late check', late === 'wait' && next === 'leave', { late, next }); }
 { const r = armed();
   r.run(2000, 500, (t) => t >= 2000);
   check('B4 a pose: the backstop is retired, no leave ever', r.timers.size === 0 && (r.run(120000), r.leaves.length === 0), r.leaves); }
