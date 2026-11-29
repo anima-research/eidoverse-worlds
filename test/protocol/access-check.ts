@@ -38,7 +38,7 @@ import path from "node:path";
 import os from "node:os";
 import crypto from "node:crypto";
 import { ENGINE, scratch } from "../gate/common.ts";
-import { tryUntil, pause } from "../gate/wait.ts";
+import { tryUntil, pause, WAIT_SCALE } from "../gate/wait.ts";
 import { freePort } from "../harness/harness.ts";
 import { suite } from "../gate/suite.ts";
 import { helloOf } from "../../shared/protocol/hello.js";
@@ -53,7 +53,10 @@ fs.writeFileSync(TOK, JSON.stringify({ "tok-rowan": { id: "Rowan" }, "tok-moss":
 const env = (extra = {}) => ({ ...process.env, WORLDS_DIR: W, OPT_DIR: path.join(root, "opt"), SKIP_OPT_SWEEP: "1", HOST: "127.0.0.1",
   BUN_RUNTIME_TRANSPILER_CACHE_PATH: "0", JOIN_TOKEN: "", SERVER_OPERATORS: "", AGENT_TOKENS_PATH: TOK, SESSIONS_PATH: path.join(root, "sessions.json"),
   TRUST_NAMES: "1", ACCESS_SWEEP_MS: "250", ...extra });
-const tool = (args) => { const r = Bun.spawnSync(["bun", "tools/world.ts", ...args], { cwd: ENGINE, env: env() }); return { code: r.exitCode, out: r.stdout.toString() + r.stderr.toString() }; };
+// bounded too (#376 review 7): a world tool that never returns fails its row (code null) instead of hanging the suite
+const TOOL_MS = 60_000 * WAIT_SCALE;
+const tool = (args) => { const r = Bun.spawnSync(["bun", "tools/world.ts", ...args], { cwd: ENGINE, env: env(), timeout: TOOL_MS });
+  return { code: r.exitCode, out: r.stdout.toString() + r.stderr.toString() + (r.exitedDueToTimeout ? `\n(tools/world.ts ${args[0]}: no exit within ${TOOL_MS} ms, killed)` : "") }; };
 async function start(extra = {}) {
   const port = freePort(9410);   // the shared picker: a fixed port races a parallel shard
   const logf = path.join(root, `srv-${port}.log`);
