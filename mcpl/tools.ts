@@ -1621,9 +1621,11 @@ function describeCheck(what: string, r: any, named: number, id?: string, collide
   const floors = (r.levels ?? []).map((l: any) => `${l.y}m (${l.reachable}m² of ${l.area}m² reachable)`).join(", ");
   L.push(`${what}: ${none ? `no collider of its own (${none}); as a model, ${r.walkIn?.roomScale ? "walk-in" : "under the walk-in size"}` : r.walkIn?.roomScale ? "walk-in" : collide === "box" ? "SOLID — spawned as a box" : "SOLID — under the walk-in size"}; ${(r.levels ?? []).length} floor${(r.levels ?? []).length === 1 ? "" : "s"}${floors ? `: ${floors}` : ""}`
     + `${r.perf ? `; rendering ${r.perf.rank} (${r.perf.tris} triangles, ${r.perf.draws} draw calls)` : ""}.`);
-  // no collider of its own: what the check finds is the model's, and no body meets its walls or floors; a rendering cost
-  // still counts (it is drawn, or will be once switched on)
-  if (r.warnings?.length) { L.push(none ? `Problems in the model alone (it has no collider of its own, so bodies meet none of its floors or walls${r.warnings.some((w: any) => w.kind === "perf") ? "; its rendering cost still counts" : ""}):` : "Problems:"); for (const w of r.warnings) L.push(`  - ${w.message}`); }
+  // no collider of its own: what the check finds is the model's, and no body meets its walls or floors. A rendering cost
+  // still counts (it is drawn, or will be once switched on), except a structure's anchor's: that model is never drawn
+  // (client/lib/realize/structure.js hideAnchor while the structure is up; switched off, neither realizer draws it)
+  const cost = hiddenModel ? "; it isn't drawn either (a structure's anchor is hidden under the structure), so its rendering cost doesn't count" : "; its rendering cost still counts";
+  if (r.warnings?.length) { L.push(none ? `Problems in the model alone (it has no collider of its own, so bodies meet none of its floors or walls${r.warnings.some((w: any) => w.kind === "perf") ? cost : ""}):` : "Problems:"); for (const w of r.warnings) L.push(`  - ${w.message}`); }
   else if (none) L.push((r.levels ?? []).length ? "No problems found in the model alone; bodies meet none of its floors or walls (it has no collider of its own)." : "No problems found, and no floor for the check to walk.");
   else L.push((r.levels ?? []).length ? "No problems found: every floor under its roof can be reached from outside." : "No problems found, and no floor for the check to walk.");
   const s = r.suggested ?? {};

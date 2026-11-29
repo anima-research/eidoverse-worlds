@@ -134,6 +134,26 @@ const ctxOf = (agent: any): any => ({ agent, canPush: () => false, heldActivity:
   ok(!/kitchen|porch/.test(under.look) && !under.at.length && !under.near.length && "refusal" in under.bare && /switched off/.test(under.named.refusal ?? "") && under.thing.label !== "hall/entrance",
     "379/2 ...and the places of a thing switched off through its carrier", under); }
 
+// #379 Rookery on 7bf2bc613: name_place never hangs a name where move can't reach it and then says move reaches it. Not
+// told where, it skips a switched-off thing (it isn't there: placesAt already skips its rooms) for the nearest thing that
+// is on; told `on` a switched-off thing, it writes the name and says move reaches it only once the thing is on. The
+// reply's claim is move's own resolver's answer. Control: the same spot while the hall is on.
+{ const ag: any = new WorldAgent({ name: "me", world: "w", url: noWorldUrl() }); ag.pos = { x: 0, y: 0, z: 0 };
+  ag.sendOps = async (ops: any[]) => { for (const o of ops) { const e = ag.entities.get(o.args.id);
+    e.places = o.args.merge ? { ...(e.places ?? {}), ...o.args.value } : o.args.value; } return { ok: true }; };
+  ag.entities.set("hall", { id: "hall", model: "zz/hall.glb", kind: "thing", pos: [0, 0, 0], yaw: 0, actor: "x", scale: 1, places: { kitchen: { min: [-2, 0, -2], max: [2, 3, 2] } } });
+  ag.entities.set("shed", { id: "shed", model: "zz/shed.glb", kind: "thing", pos: [6, 0, 0], yaw: 0, actor: "x", scale: 1 });
+  const name = async (n: string, on?: string) => { const r = textOf(await handleTool(ctxOf(ag), "name_place", { name: n, ...(on ? { on } : {}) }));
+    const holder = ["hall", "shed"].find((id) => ag.entities.get(id).places?.[n]);
+    return { r, holder, reaches: holder ? !("refusal" in ag.places.destination(`${holder}/${n}`)) : null }; };
+  const on = await name("nook");
+  ok(on.holder === "hall" && on.reaches === true && /move \{to: "hall\/nook"\} reaches it/.test(on.r), "379 name_place (control): inside a hall that is on, the name is the hall's and move reaches it", on);
+  ag.entities.get("hall").disabled = true;
+  const off = await name("bay");
+  ok(off.holder === "shed" && off.reaches === true && /move \{to: "shed\/bay"\} reaches it/.test(off.r), "379 name_place: a switched-off hall isn't the nearest thing; the name goes on the nearest thing that is on, and move reaches it", off);
+  const told = await name("alcove", "hall");
+  ok(told.holder === "hall" && told.reaches === false && !/reaches it\b/.test(told.r) && /switched off/.test(told.r), "379 name_place {on} a switched-off thing: the name is written, and the reply says move reaches it only once it is on", told); }
+
 // #379 bot 11 on bd1e04b7b: walking to a cup on a table aims beside the table when the spot beside the cup is on its top;
 // a switched-off table holds nothing up (it isn't there), so the cup has no such fallback
 { const ag: any = new WorldAgent({ name: "me", world: "w", url: noWorldUrl() }); ag.pos = { x: 0, y: 0, z: 0 };
@@ -168,7 +188,13 @@ const ctxOf = (agent: any): any => ({ agent, canPush: () => false, heldActivity:
     "379/5 measure check: a collision-off thing's rendering cost isn't filed under problems bodies never meet", said.ghost);
   ok(/structure's own rooms are where bodies walk/.test(said.hut), "379/7 (control) measure check: a live structure's anchor points to the structure's own rooms", said.hut);
   for (const id of ["offhut", "ghosthut"]) ok(/not the structure's/.test(said[id]) && !/where bodies walk|look names them/.test(said[id]) && !/component: "places"/.test(said[id]),
-    `379/7 measure check: the hidden model of a structure ${id === "offhut" ? "switched off" : "with its collision off"} doesn't send bodies to the structure's rooms`, said[id]); }
+    `379/7 measure check: the hidden model of a structure ${id === "offhut" ? "switched off" : "with its collision off"} doesn't send bodies to the structure's rooms`, said[id]);
+  // (#379 automatic review 1 on 7bf2bc613) a structure's anchor model is never drawn (structure.js hideAnchor; switched
+  // off, neither realizer draws it), so its rendering cost doesn't count; an ordinary thing with no collider is drawn
+  const heading = (id: string) => said[id].split("\n").find((l) => /^Problems/.test(l)) ?? "";
+  ok(/rendering cost still counts/.test(heading("ghost")), "379 measure check (control): a drawn thing with no collider: its rendering cost still counts", heading("ghost"));
+  for (const id of ["hut", "offhut", "ghosthut"]) ok(!/still counts/.test(heading(id)) && /isn't drawn/.test(heading(id)) && /rendering cost doesn't count/.test(heading(id)),
+    `379 measure check: a structure's anchor (${id}) isn't drawn, so its rendering cost doesn't count`, heading(id)); }
 
 // #41 (tool side): ban {global: true, days} sends the days with the server ban
 { const sent: any[] = []; const ag: any = { sendMod: (type: string, args: any) => sent.push({ type, ...args }), modOutcome: async () => "u-x is banned from all worlds" };

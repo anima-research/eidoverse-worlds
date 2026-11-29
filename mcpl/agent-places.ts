@@ -284,7 +284,8 @@ export class AgentPlaces {
       else {
         let best = Infinity;
         for (const x of this.a.entities.values()) {
-          if (!x.model) continue;
+          // a switched-off thing isn't there (placesAt skips its rooms, as move skips its places): never the nearest
+          if (!x.model || switchedOff(this.a.entities, x.id)) continue;
           const h = this.placeHolder(x, now);
           if (!h) continue;
           const d = Math.hypot(h.pos[0] - w[0], h.pos[2] - w[2]);
@@ -333,7 +334,10 @@ export class AgentPlaces {
       const got = id === WORLD_ENTITY ? this.a.replica?.st?.entities?.[WORLD_ENTITY]?.c?.places : recordComponents(this.a.entities.get(id) as Entity).places;
       if (JSON.stringify(got?.[name] ?? null) === JSON.stringify(cur[name] ?? null)) {
         { const nm = id === WORLD_ENTITY ? id : this.a.refName(id);
-          return done(opts.remove ? `retired "${name}" on [${nm}]` : `named this spot "${name}" on [${nm}] — move {to: "${nm}/${name}"} reaches it`); }
+          // that move reaches it is move's own resolver's answer, not assumed: told `on` a switched-off thing, it doesn't yet
+          const d = opts.remove ? null : this.destination(`${nm}/${name}`);
+          return done(opts.remove ? `retired "${name}" on [${nm}]` : d && "refusal" in d ? `named this spot "${name}" on [${nm}], but move {to: "${nm}/${name}"} doesn't reach it now: ${d.refusal}`
+            : `named this spot "${name}" on [${nm}] — move {to: "${nm}/${name}"} reaches it`); }
       }
       await new Promise((r) => setTimeout(r, 50));
     }
