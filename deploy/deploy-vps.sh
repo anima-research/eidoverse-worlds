@@ -57,21 +57,24 @@ done_at=$(cat .deploy-done 2>/dev/null || true)
 git fetch origin main
 # An installed unit whose new version needs an EnvironmentFile the box lacks stops the deploy
 # here, before the reset, so the old unit still finds the code it points at.
+# a unit's required env files: EnvironmentFile=<path>, one per line ("-<path>" is optional, so never required; quotes or
+# several paths on one line are not parsed)
+envfiles() { sed -n -e '/^EnvironmentFile=-/d' -e 's/^EnvironmentFile=//p'; }
 for unit in $(git ls-tree --name-only origin/main deploy/ | grep '\.service$'); do
   name=$(basename "$unit" .service); dest=/etc/systemd/system/$name.service
   [ -f "$dest" ] || continue
   git show "origin/main:$unit" | cmp -s - "$dest" && continue
-  # plain EnvironmentFile=<path> lines only: a "-" prefix, quotes or several paths on one line are not parsed
-  for env in $(git show "origin/main:$unit" | sed -n 's/^EnvironmentFile=//p'); do
+  for env in $(git show "origin/main:$unit" | envfiles); do
     sudo test -f "$env" || { echo "unit: $name.service needs $env (its header says what goes in it); nothing deployed" >&2; exit 1; }
   done
 done
 git reset --hard origin/main
 after=$(git rev-parse --short HEAD)
 echo "code: $before -> $after"
-# against the package.json just fetched: a bump warns on the deploy that brings it
-want=$("$BUN" -e 'console.log(require("./package.json").engines.bun)')
-[ "$("$BUN" --version)" = "$want" ] || echo "bun: $BUN is $("$BUN" --version), package.json wants $want: upgrade it (docs/operator/RUNNING-A-SERVER.md, \"Upgrading bun\")" >&2
+# against the package.json just fetched: a bump warns on the deploy that brings it; advice only, so a failed read never
+# stops the deploy here, between the reset and the restarts
+want=$("$BUN" -e 'console.log(require("./package.json").engines?.bun ?? "")' 2>/dev/null || true)
+[ -z "$want" ] || [ "$("$BUN" --version)" = "$want" ] || echo "bun: $BUN is $("$BUN" --version), package.json wants $want: upgrade it (docs/operator/RUNNING-A-SERVER.md, \"Upgrading bun\")" >&2
 # true when these paths moved since the last finished deploy, or there is none to compare with
 changed() { [ -n "$done_at" ] && git diff --quiet "$done_at" "$after" -- "$@" 2>/dev/null && return 1; return 0; }
 

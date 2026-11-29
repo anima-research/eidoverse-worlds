@@ -214,4 +214,15 @@ check("PG5 a zombie in the group is not counted as left running", suiteMembers(7
   }
 }
 
+{ // PG24: the env files a unit requires before the reset: "-<path>" is optional (systemd skips one that is absent), so never required
+  const dv = fs.readFileSync(new URL("../../deploy/deploy-vps.sh", import.meta.url), "utf8");
+  const fn = dv.match(/^envfiles\(\) \{.*\}$/m)?.[0];
+  if (win || !fn) { if (win) na("PG24 deploy-vps.sh's required env files", "bash and sed"); else check("PG24 deploy-vps.sh defines envfiles()", false); }
+  else {
+    const unit = "[Service]\nEnvironment=X=1\nEnvironmentFile=/etc/eidoverse/a.env\nEnvironmentFile=-/etc/eidoverse/b.env\n";
+    const got = spawnSync("bash", ["-c", `${fn}\nenvfiles`], { input: unit, encoding: "utf8" }).stdout.trim();
+    check("PG24 deploy-vps.sh requires a unit's EnvironmentFile=<path>, never an optional -<path>", got === "/etc/eidoverse/a.env", got);
+  }
+}
+
 done();
