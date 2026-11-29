@@ -49,7 +49,8 @@ export function quoted(s, max = 200) {
 }
 
 // a paragraph's base direction is its first strong character's (the bidi algorithm's P2–P3, which a canvas then applies);
-// one with none takes `fallback`, as a browser's dir=auto takes its container's (UAX #9 HL1 leaves this to the protocol).
+// one with none takes `fallback` (UAX #9 HL1 leaves this to the higher-level protocol; P3 alone, and a browser's dir=auto,
+// would say ltr).
 // RTL is the bidi table's R and AL, exactly (Unicode 15's DerivedBidiClass, checked code point by code point): the RTL
 // blocks and RLM, less their marks and the neutrals, separators and numbers inside them (the Arabic comma is CS,
 // Arabic-Indic digits AN, the percent sign ET: G2-082, #377 review 3 and 8). LTR is a letter or spacing mark of any

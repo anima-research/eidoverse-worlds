@@ -50,12 +50,12 @@ check("a letter of any left-to-right script decides (Devanagari before Arabic)",
 check("a symbol is no letter: × before Arabic still reads right to left", directionOf("× مرحبا") === "rtl", directionOf("× مرحبا"));
 const lines = layoutLines("١٢٣ apples\nمرحبا", 1000, (s: string) => s.length);
 check("layoutLines carries each paragraph's own direction", lines.map((l) => l.dir).join(",") === "ltr,rtl", JSON.stringify(lines));
-// a paragraph with no strong character keeps the direction before it, as a browser's dir=auto line takes its container's
-// (#377 house review): a line of digits under an Arabic heading stays on the heading's edge on a sign aligned left
+// a paragraph with no strong character keeps the direction before it, where P3 alone (and a browser's dir=auto) would say
+// ltr (#377 house review): a line of digits under an Arabic heading stays on the heading's edge on a sign aligned left
 const dirsOf = (t: string) => layoutLines(t, 1000, (s: string) => s.length).map((l) => l.dir).join(",");
 check("digits under an Arabic heading read right to left, as the heading", dirsOf("قائمة الأسعار\n١٢٣\n45") === "rtl,rtl,rtl", dirsOf("قائمة الأسعار\n١٢٣\n45"));
 check("...under a Latin line they read left to right, and the Arabic after still reads right to left", dirsOf("Prices\n١٢٣\nمرحبا\n٤٥") === "ltr,ltr,rtl,rtl", dirsOf("Prices\n١٢٣\nمرحبا\n٤٥"));
-check("...a blank line keeps it too", dirsOf("مرحبا\n\n٣") === "rtl,rtl,rtl", dirsOf("مرحبا\n\n٣"));
+check("...a blank line keeps the paragraph before it, not the sign's first", dirsOf("Prices\nمرحبا\n\n٣") === "ltr,rtl,rtl,rtl", dirsOf("Prices\nمرحبا\n\n٣"));
 check("...before any strong paragraph, the sign's own (its first strong character's)", dirsOf("١٢٣\nمرحبا") === "rtl,rtl" && dirsOf("١٢٣\nhello") === "ltr,ltr", [dirsOf("١٢٣\nمرحبا"), dirsOf("١٢٣\nhello")]);
 check("...and a sign with no strong character at all reads left to right", dirsOf("١٢٣\n45") === "ltr,ltr", dirsOf("١٢٣\n45"));
 
