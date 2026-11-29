@@ -106,6 +106,15 @@ check("replace sends the whole pose, and a replace with nothing left is a releas
     warned.length = 0;
     EW.pose({ leftElbow: [0, 0, 0, 1] });
     check("...and an alias is held as written, with the VRM name it means", warned.length === 1 && /leftElbow \(did you mean leftLowerArm\?/.test(warned[0]) && "leftElbow" in state.pose, JSON.stringify(warned));
+    // (bot #391 20) undefined is a release, as mergePose reads it: no "must be a quaternion" warning for it
+    warned.length = 0;
+    EW.pose({ head: [0, 0, 0, 1] }); EW.pose({ head: undefined });
+    check("...and a bone set to undefined is a release, said as nothing wrong", !warned.length && !(state.pose && "head" in state.pose), JSON.stringify({ warned, pose: state.pose }));
+    // (bot #391 21) the console holds each written name on its own (the avatar never folds an alias onto its VRM bone), so
+    // an alias beside its VRM name is the alias's own note, not "one bone, one value"
+    warned.length = 0;
+    poseCommands({ state: { pose: null }, sendPuppet: () => {}, play: () => {} }).pose({ leftLowerArm: [0, 0, 0, 1], leftElbow: [0, 0, 0, 1] });   // a fresh console: the alias's note above was said once already
+    check("...and an alias beside its VRM name is told as an alias, not as a clash", warned.length === 1 && /leftElbow \(did you mean leftLowerArm\?/.test(warned[0]) && !/one bone, one value/.test(warned[0]), JSON.stringify(warned));
   } finally { console.warn = warn; }
 }
 

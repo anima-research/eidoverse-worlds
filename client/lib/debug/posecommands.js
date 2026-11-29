@@ -62,12 +62,14 @@ export function poseCommands({ state, sendPuppet, play }) {
         return sendPuppet(target, puppetPose(bones, replace));
       }
       // held as written: the console has no rig, so validatePose can only check humanoid names, and a short custom bone
-      // (Tail, Ear_L) reads as a near-typo there. So it is said, not acted on, and in words for what was done (G2-019)
-      const v = bones ? validatePose(bones) : null;
-      const bits = v ? [
-        ...v.rejected.map((r) => `${r.name}: ${r.why}${r.suggest ? ` (did you mean ${r.suggest}?)` : ''}`),
-        ...v.renamed.map((r) => `${r.from} (did you mean ${r.to}? that is the VRM name)`),
-      ] : [];
+      // (Tail, Ear_L) reads as a near-typo there. So it is said, not acted on, and in words for what was done (G2-019).
+      // Each name is checked on its own, as it is held (the avatar never folds an alias onto its VRM bone), and
+      // undefined is a release, as mergePose reads it
+      const v = bones ? Object.entries(bones).map(([k, x]) => validatePose({ [k]: x === undefined ? null : x })) : [];
+      const bits = v.flatMap((one) => [
+        ...one.rejected.map((r) => `${r.name}: ${r.why}${r.suggest ? ` (did you mean ${r.suggest}?)` : ''}`),
+        ...one.renamed.map((r) => `${r.from} (did you mean ${r.to}? that is the VRM name)`),
+      ]);
       const note = bits.length ? `held as written; names checked as VRM humanoid ones (no rig here, so your avatar's own bone names are fine): ${bits.join('; ')}` : '';
       if (note && !warned.has(note)) { if (warned.size >= 256) warned.clear(); warned.add(note); console.warn(`EW.pose: ${note}`); }
       state.pose = bones === null ? null : mergePose(replace ? null : state.pose, bones);

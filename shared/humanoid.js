@@ -1,7 +1,7 @@
 // humanoid — the VRM humanoid bone vocabulary, and what counts as a well-formed pose over it.
 //
 // One vocabulary, one validator: where a pose is validated (mcpl's pose tool), a typo'd bone name or a malformed
-// quaternion is reported, never taken silently. The browser console's EW.pose does not validate. The bone list is VRM 1.0's (three-vrm normalizes VRM0 rigs onto these names).
+// quaternion is reported, never taken silently. The browser console's EW.pose warns what it can't read but holds the pose as written (it has no rig, so it checks humanoid names only: client/lib/debug/posecommands.js). The bone list is VRM 1.0's (three-vrm normalizes VRM0 rigs onto these names).
 
 /** Bones every humanoid rig has. */
 export const REQUIRED_BONES = [
