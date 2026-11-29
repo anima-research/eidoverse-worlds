@@ -207,7 +207,9 @@ try {
 
   watcher.close(); host.close();
 } catch (e) {
-  S.fail++;
+  // a counted row, not `S.fail++`: the suite's counters are getters, so that assignment threw its own TypeError here and
+  // hid this error and the children's tails behind "Attempted to assign to readonly property"
+  S.ok(false, "the suite reached its end", (e as Error).message);
   console.log(`\x1b[31mFATAL\x1b[0m ${(e as Error).message}\n${(e as Error).stack}`);
   world.kill(); mcpl.kill();
   await drain(world, "world"); await drain(mcpl, "mcpl");
