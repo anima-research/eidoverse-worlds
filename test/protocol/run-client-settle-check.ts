@@ -7,13 +7,15 @@ import { spawn } from "node:child_process";
 import { ENGINE, scratch } from "../gate/common.ts";
 import { suite } from "../gate/suite.ts";
 import { SUITES } from "../gate/suites.ts";
+import { tryUntil } from "../gate/wait.ts";
 
-const { ok, done } = suite("run-client-settle");
+const { ok, na, done } = suite("run-client-settle");
 const root = scratch("rcsettle"), dir = path.join(root, "tests"); fs.mkdirSync(dir);
 const pids = path.join(root, "grandchildren.txt"); fs.writeFileSync(pids, "");
 // a grandchild in its own process group (beyond the runner's group kill) that inherits the test's stdout and stderr
+const LEAF = '{ detached: true, stdio: ["ignore", "inherit", "inherit"] }';   // win32 too, to outlive the test's job: a leaf, it starts nothing, so no window
 const fixture = (tail: string) => `import { spawn } from "node:child_process"; import fs from "node:fs";
-const g = spawn(process.execPath, ["-e", "setTimeout(() => {}, 90000)"], { detached: true, stdio: ["ignore", "inherit", "inherit"] }); g.unref();
+const g = spawn(process.execPath, ["-e", "setTimeout(() => {}, 90000)"], ${LEAF}); g.unref();
 fs.appendFileSync(${JSON.stringify(pids)}, g.pid + "\\n");
 console.log("fixture ran");
 ${tail}
@@ -132,5 +134,35 @@ for (const [n, a] of argRows) {
     { cwd: ENGINE, env: { ...process.env, BUN_RUNTIME_TRANSPILER_CACHE_PATH: "0" }, timeout: 45_000 });
   const out8 = rc8.stdout.toString() + rc8.stderr.toString();
   ok(new RegExp(`^skip\\s+\\S*${path.basename(a).replace(/[.]/g, "\\.")}\\s+—\\s+the gate runs it in full as ${n}$`, "m").test(out8) && /^\s*loaded: 0$/m.test(out8), `--skip-suites: ${a}, the ${n} row's runner argument, is skipped as gated, not loaded again`, out8.slice(-400));
+}
+// at-exit (bot #387 1): a Ctrl+C while a file is in its output grace (it exited; a member of its group still holds the
+// pipes) still kills that member on POSIX. The group outlives its leader there, so the exited-child filter is Windows-only.
+// The SIGINT must land before run-client settles the file (settling kills the group too): a try where the file's result
+// was already printed proves nothing, and is tried again.
+if (process.platform === "win32") na("run-client's Ctrl+C in a file's output grace kills its group's member", "a signal to a Windows process ends it without running its handler; PG24 covers the Windows at-exit kill");
+else {
+  let res: { member: number | null; alive: boolean; inWindow: boolean } = { member: null, alive: false, inWindow: false }, tries = 0;
+  while (tries++ < 3) {
+    const d = path.join(root, `atexit-${tries}`), info = path.join(root, `atexit-${tries}.json`); fs.mkdirSync(d);
+    fs.writeFileSync(path.join(d, "g-exits-member-holds-test.ts"), `import { spawn } from "node:child_process"; import fs from "node:fs";
+const m = spawn(process.execPath, ["-e", "setTimeout(() => {}, 60000)"], { stdio: ["ignore", "inherit", "inherit"] }); m.unref();
+fs.writeFileSync(${JSON.stringify(info)} + ".tmp", JSON.stringify({ test: process.pid, member: m.pid })); fs.renameSync(${JSON.stringify(info)} + ".tmp", ${JSON.stringify(info)});
+process.exit(0);
+`);
+    const r = spawn(process.execPath, [path.join(ENGINE, "test/harness/run-client.ts"), "--dir", d, "--jobs", "1", "--timeout", "30"],
+      { cwd: ENGINE, env: { ...process.env, BUN_RUNTIME_TRANSPILER_CACHE_PATH: "0" }, stdio: ["ignore", "pipe", "pipe"] });
+    let o = ""; r.stdout.on("data", (x) => { o += x; }); r.stderr.on("data", (x) => { o += x; });
+    const exited = new Promise<void>((go) => r.on("exit", () => go()));
+    const live = (pid: number) => { try { process.kill(pid, 0); return true; } catch { return false; } };
+    let pp: { test: number; member: number } | null = null;
+    await tryUntil("the file has exited and its member holds the pipes", () => { if (!pp && fs.existsSync(info)) pp = JSON.parse(fs.readFileSync(info, "utf8")); return !!pp && !live(pp.test); }, { ms: 20_000, step: 20 });
+    const inWindow = !/g-exits-member-holds-test\.ts/.test(o);   // run-client hasn't settled (and reported) the file yet
+    r.kill("SIGINT"); await exited;
+    let alive = !!pp && live(pp.member); if (alive) await tryUntil("the member is gone", () => !(alive = live(pp!.member)), { ms: 3000, step: 50 });
+    if (pp && alive) try { process.kill(pp.member, "SIGKILL"); } catch { /* gone */ }   // a red run leaves nothing behind
+    res = { member: pp?.member ?? null, alive, inWindow };
+    if (inWindow) break;
+  }
+  ok(res.inWindow && !!res.member && !res.alive, "run-client's Ctrl+C in a file's output grace kills its group's member: the leader had exited, the member still held the pipes (POSIX)", { ...res, tries });
 }
 done();

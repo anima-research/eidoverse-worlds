@@ -87,6 +87,7 @@ const EXPECT: Record<string, number> = {
   "join-rfc005": 20,
   "denoise": 6,
   "micstate": 0.6,
+  "micgate-onset": 0.1, "mictoggle-glyph": 6.4, "mic-meter-gate": 1.6,
 };
 // PROTOCOL_TIMEOUT_SCALE=<factor> stretches (or, to test the kill, shrinks) every timeout; the manifest shows factor 1
 const TIMEOUT_SCALE = Number(process.env.PROTOCOL_TIMEOUT_SCALE ?? 1) > 0 ? Number(process.env.PROTOCOL_TIMEOUT_SCALE ?? 1) : 1;
@@ -309,7 +310,8 @@ const killGroup = (pid: number, sig: NodeJS.Signals, o?: { exited?: boolean | ((
 const groupMembers = async (pgid: number) => (await suiteMembersAsync(pgid)).length;
 // a suite that dies mid-test can leave a read-only dir behind (clientlog-test's unwritable case did): give every dir its write bit back, then remove
 const unlock = (d: string) => { try { fs.chmodSync(d, 0o700); for (const e of fs.readdirSync(d, { withFileTypes: true })) if (e.isDirectory()) unlock(path.join(d, e.name)); } catch { /* gone */ } };
-const cleanup = () => { if (current && current.exitCode == null && current.signalCode == null) killSuiteAtExit(current.pid); if (process.env.PROTOCOL_KEEP) return;
+// once: a signal runs it, then its process.exit runs it again through "exit" (a second synchronous taskkill on Windows)
+const cleanup = () => { const c = current; current = null; if (c && c.exitCode == null && c.signalCode == null) killSuiteAtExit(c.pid); if (process.env.PROTOCOL_KEEP) return;
   try { fs.rmSync(GATE_TMP, { recursive: true, force: true }); } catch { unlock(GATE_TMP); try { fs.rmSync(GATE_TMP, { recursive: true, force: true }); } catch (e) { console.error(`[gate] couldn't remove ${GATE_TMP}: ${(e as Error).message}`); } } };
 process.on("exit", cleanup);
 for (const sig of ["SIGINT", "SIGTERM", "SIGHUP"] as const) process.on(sig, () => { console.log(`\nprotocol gate: ${sig}: killing the running suite's process group`); cleanup(); process.exit(130); });
