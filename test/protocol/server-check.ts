@@ -437,6 +437,14 @@ ok([ann, bob, vic].every((c) => c.of("snapshot").length === 1), "S4 no resync wa
   const nU = vic.of("moderated").length; ok(!(await HANDLERS.act(oz, { verb: "unban", args: { who: "Zed" } }, {} as any, "act")).isError, "CM4 (Oz unbans Zed again)");
   ok((await vic.req("whois", { name: "Ann" })).ok, "(CM4) Vic's round trip after the second unban is answered");   // G6-124: CM1's barrier
   ok(vic.of("moderated").length === nU, "CM4 …a second unban changes nothing, and tells nobody anything", vic.of("moderated").slice(nU));
+  // (#376 review 33) two moderators lift the same ban at once: one lift is told, the other (recorded: false) tells nobody
+  ok(!(await HANDLERS.act(oz, { verb: "ban", args: { who: "Zed", reason: "again" } }, {} as any, "act")).isError, "CM4c (Oz bans Zed again)");
+  await tryUntil("Vic is told of the second ban", () => vic.of("moderated").some((m, i) => i >= nU && /banned Zed/.test(m.text)), { ms: 3000, step: 50 });
+  const nC = vic.of("moderated").length;
+  await Promise.all([ann.req("unban", { who: ZED }), HANDLERS.act(oz, { verb: "unban", args: { who: "Zed" } }, {} as any, "act")]);
+  ok((await vic.req("whois", { name: "Ann" })).ok, "(CM4c) Vic's round trip after the two unbans is answered");
+  const lifts = vic.of("moderated").slice(nC).filter((m) => /lifted the ban on Zed/.test(m.text));
+  ok(lifts.length === 1, "CM4c two unbans of one ban at once: the lift is told once (the second recorded nothing)", vic.of("moderated").slice(nC));
   // CM5 a refusal reaches the flight recorder (world_debug, /debug), with the authority's reason
   await vic.req("create", { id: "vics2", model: "test/cup.glb" });
   const dbg = await new Promise<any>((res) => { const id = "dbg1"; const on = (ev: any) => { const m = JSON.parse(String(ev.data)); if (m.type === "debug" && m.reqId === id) { vic.ws.removeEventListener("message", on); res(m); } }; vic.ws.addEventListener("message", on); vic.send({ type: "debug", reqId: id, limit: 50 }); setTimeout(() => res({ events: [], timeout: true }), 5000); });

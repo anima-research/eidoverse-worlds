@@ -194,7 +194,9 @@ export const REQUEST_MESSAGES: Record<string, (ctx: Ctx, msg: Any) => void> = {
         if (verb === "warn") try { ws.send(JSON.stringify({ type: "moderated", verb, by: c.id, text: modLine(w, c.id, verb, who) })); } catch { /* gone */ } }
       if (r?.ok && (verb === "ban" || verb === "kick" || verb === "unban" || verb === "mute" || verb === "unmute") && typeof args.who === "string") {
         const who = String(args.who);
-        const happened = verb === "kick" || verb === "mute" || verb === "unmute" ? [...w.clients].some((t) => t.actorId === who && !t.spectator) : wasBanned !== isBanned(w.log.live, who);
+        // a ban's or unban's change, as the authority recorded it: wasBanned was read before this request's warm-up, so two
+        // moderators lifting one ban at once both saw it in force; the one that recorded nothing (recorded: false) tells nobody
+        const happened = verb === "kick" || verb === "mute" || verb === "unmute" ? [...w.clients].some((t) => t.actorId === who && !t.spectator) : r.recorded !== false && wasBanned !== isBanned(w.log.live, who);
         if (happened) { const said = modLine(w, c.id, verb, who), text = said + (unsaved ? ` (${notPersisted(unsaved, lifted)})` : "");
           // the moderator's own line carries no warning: their reply said it
           for (const t of w.clients) if (t.actorId !== who) { try { t.ws.send(JSON.stringify({ type: "moderated", verb, by: c.id, text: t === c ? said : text })); } catch { /* gone */ } } }
