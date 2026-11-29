@@ -179,7 +179,8 @@ try {
       g.__gh6.pick = b.holdPicture(); return true;`);
     const sent = await waitFor(`globalThis.__gh6?.sent === true`);
     const n0 = myActs().length;
-    await cdp.send("Input.dispatchMouseEvent", { type: "mouseMoved", x: SX - 60, y: SY + 60 }); await sleep(200);
+    await cdp.send("Input.dispatchMouseEvent", { type: "mouseMoved", x: SX - 60, y: SY + 60 });
+    await evalJson(`new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => r(true))))`);   // the aim follows the pointer
     await evalJson(`import('/lib/core.js').then((m) => (m.canvas.dispatchEvent(new MouseEvent('click', { bubbles: true, clientX: ${SX - 60}, clientY: ${SY + 60} })), true))`);
     const placed = await waitDisk(() => myActs().length === n0 + 1 && myActs().at(-1).e.verb === "create");
     await evalJson(`(globalThis.__gh6.land?.(), globalThis.__gh6.pick.then(() => true))`);
