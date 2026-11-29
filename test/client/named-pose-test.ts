@@ -105,7 +105,8 @@ async function wirePart() {
     require("../../client/lib/player/restore.js").restoreMyBody({ p: [0, 0, 0], yaw: 0, clip: "idle", pose }, { myState: st, setCamYaw() {}, setPosture() {}, holdHeightUntilSolid() {}, setFolded() {} });
     check("a restore's enacted pose is put back on my body", st.pose === pose, JSON.stringify(st.pose)); }
   // restore.js is pure, so its one wire is main.js handing net.js's onRestore to it, with every dep it destructures
-  { const src: string = require("node:fs").readFileSync(join(import.meta.dir, "..", "..", "client", "main.js"), "utf8");
+  // (whole-line comments dropped first: a commented-out call must not stand in for the live one, bot #391 33)
+  { const src: string = require("node:fs").readFileSync(join(import.meta.dir, "..", "..", "client", "main.js"), "utf8").replace(/^\s*\/\/.*$/gm, "");
     const m = /onRestore:\s*\(r\)\s*=>\s*\{[^}]*\brestoreMyBody\(r,\s*\{([^}]*)\}\s*\)/.exec(src);
     const deps = (m?.[1] ?? "").split(",").map((s) => s.trim()).filter(Boolean).sort();
     check("client/main.js's onRestore calls restoreMyBody(r, {…}) with all five of its deps", eq(deps, ["holdHeightUntilSolid", "myState", "setCamYaw", "setFolded", "setPosture"]), JSON.stringify(m ? deps : "no onRestore → restoreMyBody call in main.js")); }

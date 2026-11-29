@@ -61,9 +61,11 @@ check('a shove\'s punt refused not-here re-arrives without teleporting', telepor
   `${teleports()} teleports; ${JSON.stringify(S.sent.slice(nP))}`);
 
 // shove() is the caller that sends a punt with noTeleport; it runs off the walking frame, so its call site is anchored in
-// source (driving it needs a world of dynamic things and a walk)
+// source (driving it needs a world of dynamic things and a walk). Whole-line comments are dropped first, so a call
+// commented out beside a live one without the flag can't keep the row green; both of shove's arrivals are anchored
 { const src = (await import('node:fs')).readFileSync(new URL('../../client/lib/thingphysics.js', import.meta.url), 'utf8');
-  const body = src.slice(src.indexOf('async function shove('), src.indexOf('\n}\n', src.indexOf('async function shove(')));
-  check('shove sends its punt with noTeleport, so the not-here re-arrive cannot teleport', /sendRequest\(\s*'punt'\s*,\s*\{[^}]*\}\s*,\s*\{\s*noTeleport:\s*true\s*\}\s*,?\s*\)/.test(body), body.slice(0, 200)); }
+  const body = src.slice(src.indexOf('async function shove('), src.indexOf('\n}\n', src.indexOf('async function shove('))).replace(/^\s*\/\/.*$/gm, '');
+  check('shove sends its punt with noTeleport, so the not-here re-arrive cannot teleport', /sendRequest\(\s*'punt'\s*,\s*\{[^}]*\}\s*,\s*\{\s*noTeleport:\s*true\s*\}\s*,?\s*\)/.test(body), body.slice(0, 200));
+  check('…and its first track, before the punt, is noTeleport too (bot #391 37)', /\btrack\(\s*true\s*,\s*\{\s*noTeleport:\s*true\s*\}\s*\)/.test(body), body.slice(0, 200)); }
 
 SU.done();
