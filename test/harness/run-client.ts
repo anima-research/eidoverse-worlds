@@ -83,7 +83,7 @@ const OUTPUT_GRACE_MS = 2000;
 const live = new Set<number>(), inFlight = new Map<number, [string, number]>();
 // CI: every 60 s, stderr names the files still running, so a lane killed from outside says where it stuck (#260 run 41014925239: 1010 s, no output)
 if (process.env.CI || process.env.RUN_CLIENT_HEARTBEAT) setInterval(() => { if (inFlight.size) process.stderr.write(`[run-client] still running: ${[...inFlight.values()].map(([f, t]) => `${f} ${((performance.now() - t) / 1000).toFixed(0)} s`).join(", ")}\n`); }, Number(process.env.RUN_CLIENT_HEARTBEAT) || 60_000).unref();
-for (const sig of ["SIGINT", "SIGTERM", "SIGHUP"] as const) process.on(sig, () => { for (const pid of live) killSuiteAtExit(pid); process.exit(130); });
+for (const sig of ["SIGINT", "SIGTERM", "SIGHUP"] as const) process.on(sig, () => { killSuiteAtExit([...live]); process.exit(130); });
 type Res = { file: string; kind: "pass" | "red" | "dead" | "timeout" | "env" | "skip" | "loaded" | "flaky"; why?: string; ms: number; tail?: string };
 const run = (file: string): Promise<Res> => new Promise((done) => {
   const t0 = performance.now(); const name = basename(file); const src = readFileSync(file, "utf8");
@@ -91,7 +91,7 @@ const run = (file: string): Promise<Res> => new Promise((done) => {
   if (importOnly && flag("--skip-suites") && gateSuite.has(rel(file))) return done({ file, kind: "skip", why: `the gate runs it in full as ${gateSuite.get(rel(file))}`, ms: 0 });
   if (needsMcpl(src) && !mcplDeps) return done({ file, kind: strictEnv ? "red" : "env", why: "mcpl/node_modules missing: ln -s <a checkout with deps>/mcpl/node_modules mcpl/", ms: 0 });
   // detached on POSIX only (a group to kill), as run.ts: on Windows a detached child has no console, so every console program
-  // a test starts opened a window of its own, left open when it failed (~50 a run on Cyllene, 11-28). The kill walks parent links there.
+  // a test starts opened a window of its own, left open when it failed (~50 a run on one Windows laptop, 11-28). The kill walks parent links there.
   const ch = spawn(process.execPath, [file], { cwd: ROOT, detached: process.platform !== "win32", windowsHide: true, env: { ...process.env, BUN_RUNTIME_TRANSPILER_CACHE_PATH: "0" }, stdio: ["ignore", "pipe", "pipe"] });
   live.add(ch.pid!); inFlight.set(ch.pid!, [rel(file), t0]); let out = ""; let timedOut = false;
   ch.stdout.on("data", (d) => { out += d; }); ch.stderr.on("data", (d) => { out += d; });
