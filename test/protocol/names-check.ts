@@ -632,7 +632,7 @@ const cases: Case[] = [
       const typeRow = (type: string) => JSON.stringify(ES.inspectSchema({ id: "d", model: "book", pos: [0, 0, 0], motion: m(type) }, "d")).match(/"t":"enum","k":"type","label":"type","value":"[^"]*"/)?.[0] ?? null;
       return { now: now.ok && now.pos, old: old.ok && old.pos, cyc: [SS.cycleOf(m("oscillate"), 1700), SS.cycleOf(m("bob"), 1700)].map((c: any) => JSON.stringify(c)), ch: [ES.motionChannels(m("oscillate")), ES.motionChannels(m("bob"))].map((c: any) => [...c.t].join() + "|" + [...c.r].join()),
         rows: [typeRow("oscillate"), typeRow("bob")], read: "motionType" in NM || "OLD_MOTION_TYPES" in NM }; },
-    good: (o) => Array.isArray(o.now) && Math.abs(o.now[2] - 3) > 0.01 && JSON.stringify(o.now) !== JSON.stringify(o.old) && o.ch[0] === "z|" && o.ch[1] !== o.ch[0]
+    good: (o) => Array.isArray(o.now) && Math.abs(o.now[2] - 3) > 0.01 && o.old === false && o.ch[0] === "z|" && o.ch[1] === "x,y,z|x,y,z"   // (#376 review 26) bob refused by the closed form; the editor's unknown-type answer (every channel)
       && o.cyc[0] !== o.cyc[1] && o.cyc[1] === '{"phase":0,"swing":0}' && /"value":"oscillate"$/.test(o.rows[0] ?? "") && o.rows[1] === null && o.read === false },
   { id: "OS5", what: "…Add Component offers Oscillate (bob, float, hover find it) and writes type oscillate", async run() {
       const ES: any = await import(TREE + "shared/editschema.js");
