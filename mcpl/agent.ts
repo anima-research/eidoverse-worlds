@@ -1402,11 +1402,10 @@ export class WorldAgent {
       const T = this.target, g = this.walkGate;
       // walk only as far as the authority has accepted (E1): the permit is a point on this leg it said yes to;
       // 'sync': the authority doesn't know where we stand yet
-      let room = Infinity;
-      if (g?.mode === "sync") room = 0;
       // a join holds the feet (feetSettling: no collider step below) until its floors are fitted: no stride meanwhile, from
       // any walk (one asked now, one carried across the rejoin, a re-plan); it goes on when the hold ends
-      if (this.feetSettling) room = 0;
+      let room = Infinity;
+      if (this.feetSettling || g?.mode === "sync") room = 0;
       else if (g?.mode === "tracked") {
         room = g.permit ? Math.hypot(g.permit[0] - this.pos.x, g.permit[2] - this.pos.z) : 0;
         if (!g.busy && !(g.hold! > 0) && room < PERMIT_AHEAD && !this.permitAtTarget(g) && !this.blockerHolds(g)) this.extendPermit(g);

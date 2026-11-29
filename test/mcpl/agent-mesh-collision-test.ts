@@ -319,9 +319,11 @@ try {
       return realFetch(input, init);
     }) as typeof fetch;
     try {
-      let held = 0, strides = 0; const tick0 = a.tickInWorld.bind(a);
-      a.tickInWorld = () => { const x = a.pos.x, z = a.pos.z, hold = a.feetSettling && !!a.target; tick0(); if (hold) { held++; if (a.pos.x !== x || a.pos.z !== z) strides++; } };
-      const x0 = a.pos.x, to = x0 - 6;
+      // past: held ticks whose walk gate had left "sync" (which already has no room): the ticks only the guard holds
+      let held = 0, past = 0, strides = 0; const tick0 = a.tickInWorld.bind(a);
+      a.tickInWorld = () => { const x = a.pos.x, z = a.pos.z, hold = a.feetSettling && !!a.target; if (hold && a.walkGate?.mode !== "sync") past++;
+        tick0(); if (hold) { held++; if (a.pos.x !== x || a.pos.z !== z) strides++; } };
+      const x0 = a.pos.x, z0 = a.pos.z, to = x0 - 6;
       const walking = walk(to, a.pos.z);
       await until("the walk is under way", () => a.pos.x < x0 - 0.5, { ms: 5000, step: 20 });
       forgetMeshCache(); slow = true;
@@ -329,8 +331,8 @@ try {
       await until("the body has rejoined", () => a.joined && a.ws?.readyState === 1 && a.feetSettling, { ms: 10_000, step: 10 });
       const ok = await walking;
       check("M-carried a walk carried across a rejoin never strides while the feet are held, and arrives after",
-        held > 0 && strides === 0 && ok === true && Math.abs(a.pos.x - to) < 0.1,
-        `walked ${ok} to x ${a.pos.x.toFixed(2)} (wanted ${to.toFixed(2)}), ${strides} strides in ${held} ticks held`);
+        held > 0 && past > 0 && strides === 0 && ok === true && Math.abs(a.pos.x - to) < 0.1 && Math.abs(a.pos.z - z0) < 0.1,
+        `walked ${ok} to (${a.pos.x.toFixed(2)}, ${a.pos.z.toFixed(2)}) (wanted ${to.toFixed(2)}), ${strides} strides in ${held} ticks held (${past} past the gate's sync)`);
     } finally { globalThis.fetch = realFetch; }
   }
 } finally {
