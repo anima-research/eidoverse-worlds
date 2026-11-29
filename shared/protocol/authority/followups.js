@@ -174,9 +174,6 @@ function stampMedia(ctx, ops) {
     for (const [f, kind] of Object.entries(media)) if (typeof v[f] === "string" && /^https:/i.test(v[f]) && (!prev || prev[f] !== v[f])) { const t = mediaTier(v[f], kind);
       if (t.tier === "host" || t.tier === "link") ctx.notes.push({ id: o.id, component: o.comp, field: f, reach: t.tier === "host" ? "everyone" : "opted-in", why: tierWords(t, kind) }); }
     if (registered(baseOf(o.comp)) !== "sound" || v.playing === false) return o;
-    // a fork's copy carries the t0 its source holds (the fork compares the copy with its source: a new t0 refused every fork
-    // of a world with a playing sound)
-    if (CTX.forking && v.t0 !== undefined) return o;
     const p = prev && typeof prev === "object" && !Array.isArray(prev) ? prev : null;
     if (p && p.playing !== false && p.src === v.src && v.t0 !== undefined) return o;
     const t0 = ctx.w.now(); ctx.notes.push({ id: o.id, component: "sound", field: "t0", kept: t0, why: "stamped by the authority: it starts now, for everyone at once" });
@@ -191,8 +188,7 @@ const hashOfModel = (m) => { if (typeof m !== "string") return null; const a = e
   let h = null; try { h = CTX.cat.get(m)?.sha256; } catch { h = null; } return typeof h === "string" && /^[0-9a-f]{64}$/.test(h) ? `sha256:${h}` : null; };
 function stampModelHash(ctx, ops) {
   const ids = new Set(); for (const o of ops) if ((o.op === "set" || o.op === "delete") && o.comp === "model") ids.add(o.id);
-  // a fork's copy carries what its parent holds: a hash measured since, or none, is the parent's to stamp
-  if (!ids.size || CTX.forking) return ops;
+  if (!ids.size) return ops;
   const after = scratch(ctx.st, ops); const out = ops.slice();
   for (const id of ids) {
     const e = after.entities[id]; if (!e) continue;   // the thing itself is gone

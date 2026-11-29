@@ -11,7 +11,7 @@ import { effectFor, ESSENTIAL_NAMES } from "../../particle_effects.js";
 import { CTX, UP } from "./ctx.js";
 import { BATCH_OPS, validate } from "../verbspec.js";
 import { Refusal, refuse } from "./refuse.js";
-import { VOLATILE, delOp, nonce16, setOp } from "./storage.js";
+import { VOLATILE, createOps, delOp, nonce16, setOp } from "./storage.js";
 import { SPATIAL, clockMs, spend } from "./spatial.js";
 import { muteOf } from "./rights.js";
 import { buildPublish, buildUpdate } from "./blueprints.js";
@@ -111,12 +111,16 @@ const BATCH_VERBS = {
   weather: (w, actor, a) => commit(w, actor, "weather", a, (ctx) => buildWeather(ctx, a, w)),
   sculpt: (w, actor, a) => commit(w, actor, "sculpt", a, (ctx) => buildSculpt(ctx, a)),
   batch(w, actor, a) { return commit(w, actor, "batch", a, (ctx) => buildBatch(ctx, a, w)); },
-  // a fork's copy of its parent (server/worldlog.ts forkWorld): an ordinary batch through the same gate, logged under its
-  // own verb so a reader tells inherited things from births (PROTOCOL §13), and carrying what the parent
-  // already holds as it is (an old world's bare invention). Only authority.js's forkCopy() reaches it: no request word does.
+  // a fork's copy of its parent (server/worldlog.ts forkWorld), logged under its own verb so a reader tells inherited
+  // things from births (PROTOCOL §13). Inherited, not authored: each value is written as the parent holds it, through the
+  // gate (rights, shape, ids, locks) but past every builder and follow-up that authors a value (defaults, rounding,
+  // stamps, homes; commit skips them for this verb). Only authority.js's forkCopy() reaches it: no request word does.
   "fork-copy"(w, actor, a) {
     if (!CTX.forking) refuse("rights", "fork-copy is the server's own copy of a world into its fork; it isn't a request", "fork a world with the fork request (an owner of the source)");
-    return commit(w, actor, "fork-copy", a, (ctx) => buildBatch(ctx, a, w));
+    return commit(w, actor, "fork-copy", a, () => (a.requests ?? []).flatMap(({ verb, args: x } = {}, i) =>
+      verb === "create" ? createOps(x.id, { ...x.components, ...(x.model !== undefined ? { model: x.model } : {}) })
+        : verb === "set" ? [setOp(x.id, x.component, x.value)]
+          : refuse("shape", `fork-copy request ${i} is a create or a set, got ${JSON.stringify(verb)}`, "forkWorld's copyInto writes only these")));
   },
 };
 function buildBatch(ctx, a, w) { {

@@ -86,7 +86,8 @@ function commit(w, actor, verb, args, build) {
   const sent = clone(args); // the act is the request AS SENT (builders may annotate their own copy)
   const st = w.state();
   const ctx = { st, actor, w, notes: [], refs: new Set() };
-  const ops = stampModelHash(ctx, stampMedia(ctx, stampResetHomes(ctx, stampHomes(ctx, stampShapes(ctx, dropImportedShadows(ctx, build(ctx), verb))))));
+  // a fork's copy is its parent's values as they stand (verbs.js fork-copy): no follow-up authors anything into it
+  const ops = verb === "fork-copy" ? build(ctx) : stampModelHash(ctx, stampMedia(ctx, stampResetHomes(ctx, stampHomes(ctx, stampShapes(ctx, dropImportedShadows(ctx, build(ctx), verb))))));
   // whatever removes a thing (delete, a batch's delete, an undo of its create) clears the references to it in the same act
   if (ops.some((o) => o.op === "delete" && o.comp === undefined)) { const after = scratch(st, ops); const gone = new Set(ops.filter((o) => o.op === "delete" && o.comp === undefined && !after.entities[o.id]).map((o) => o.id));
     if (gone.size) ops.push(...clearRefsTo({ ...ctx, st: after }, gone)); }
@@ -294,8 +295,7 @@ function buildSet(ctx, a) {
   if (a.id === "@world" && a.component === "physics-engine") return buildEpoch(ctx, v, a);
   // a field the authority stamps (componentspec `stamped`: the sky's ts, override, a forecast's epoch) is never taken from a
   // writer: the act that owns it stamps it (sky, weather)
-  // …except a fork's own copy (CTX.forking), which carries the value its source's act stamped
-  if (!CTX.forking) for (const f of defOf(a.component)?.stamped ?? []) { const path = f.split("."); let x = a.value;
+  for (const f of defOf(a.component)?.stamped ?? []) { const path = f.split("."); let x = a.value;
     for (const k of path) x = x && typeof x === "object" && !Array.isArray(x) ? x[k] : undefined;
     if (x !== undefined) refuse("stamped", `${a.id}.${a.component}.${f} is stamped by the authority, never written`, a.component === "sky" ? "leave it out: the sky act stamps ts and a forecast's epoch, the weather act an override (sky {…} / weather {weather})" : "leave it out"); }
   // a merge that sets the sky's hours or rate restarts its clock now (ts is the instant hours held, so a kept ts would

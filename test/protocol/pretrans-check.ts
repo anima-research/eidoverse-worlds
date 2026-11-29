@@ -796,14 +796,15 @@ await C("DF11", "M0: the reply's reach note for a link reads the definition's me
       out[c] = { r: why(r), reach, pass: r.ok && JSON.stringify(reach) === '["colorTexture","texture"]' }; }
     return [Object.values(out).every((x: any) => x.pass), failing(out)]; }
   finally { m.fields = was.f; if (was.media === undefined) delete m.media; else m.media = was.media; } }));
-// a fork's copy carries what its source holds (server/worldlog.ts forkWorld compares the copy byte for byte): the follow-up
-// that stamps a sound's t0 restamped it on every copy, so a world with a playing sound couldn't be forked
-await C("DF12", "a fork's copy keeps a playing sound's t0 as its source holds it (forkCopy); an ordinary create still stamps one", () => {
-  const src = { src: "https://example.org/a.ogg", playing: true, loop: true, volume: 0.8, pitch: 1, near: 1.5, radius: 12, spatial: true, t0: 1234 };
+// a fork's copy carries what its source holds (server/worldlog.ts forkWorld compares the copy byte for byte; the whole
+// class is test/protocol/fork-copy-check.ts FC1): the follow-up that stamps a sound's t0 restamped it on every copy. An
+// ordinary create naming an old t0 is still started now (bot #388 13: the copy's keep must not become every write's)
+await C("DF12", "a fork's copy keeps a playing sound's t0 as its source holds it (forkCopy); an ordinary create naming the same t0 is stamped now", () => {
+  const src = { src: "https://example.org/a.ogg", playing: true, t0: 1234 };   // bare, as a reaction or script may leave it
   const dst = world(); const r = D.forkCopy(SD.worldObject(dst), "olive", { requests: [{ verb: "create", args: { id: "snd", model: "crate", components: { sound: src } } }], throughLock: true });
   const kept = dst.state().entities.snd?.c.sound;
-  const W = world(); const c = W.call("create", { id: "box", model: "crate", components: { sound: { src: src.src } } }); const fresh = W.state().entities.box?.c.sound?.t0;
-  return [r.ok && kept?.t0 === 1234 && JSON.stringify(kept) === JSON.stringify(src) && c.ok && typeof fresh === "number" && fresh !== 1234, { fork: why(r), kept, create: why(c), fresh }]; });
+  const W = world(); const c = W.call("create", { id: "box", model: "crate", components: { sound: src } }); const fresh = W.state().entities.box?.c.sound?.t0;
+  return [r.ok && JSON.stringify(kept) === JSON.stringify(src) && c.ok && typeof fresh === "number" && fresh !== 1234, { fork: why(r), kept, create: why(c), fresh }]; });
 // a name written keyed that isn't keyed is refused for that first, at the door as in schemaRefusal: an agent told to fix the
 // link, then refused for the key, made two trips (cold read of M0, item 4)
 await C("DF9", "M0: a mis-keyed picture, sound or material with a link nobody may fetch, or a mis-keyed transform the door would rewrite, is refused first for its key, in the same words as schemaRefusal", () => {

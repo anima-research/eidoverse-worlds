@@ -135,7 +135,8 @@ export function request(w, actor, verb, args = {}) {
     // the authority's own follow-ups (rests, returns) are its duty, never the asker's budget: the budget starts after them.
     // They have no budget of their own: they are bounded by the engine (settleSim runs at most 64 passes a request, one launch's rests each) and by
     // the returns that are due (each one a thing someone let go of that long ago)
-    if (h && w.exists) { CTX.work = { left: Infinity, until: Infinity, k: 0 }; restampEngine(w); settleSim(w); returnDue(w); CTX.work = { left: WORK_BUDGET.units, until: clockMs() + WORK_BUDGET.ms, k: 0 }; }
+    // …but not inside a fork's copy: the copy is what its source holds, and a restamp between its batches would change it
+    if (h && w.exists && !CTX.forking) { CTX.work = { left: Infinity, until: Infinity, k: 0 }; restampEngine(w); settleSim(w); returnDue(w); CTX.work = { left: WORK_BUDGET.units, until: clockMs() + WORK_BUDGET.ms, k: 0 }; }
     args = wire(args);
     const minted = h && w.exists ? placeholders(w, verb, args) : null; if (minted) args = minted.args;
     // throughLock (§5) is a flag on any request, not an argument of one verb: checked here, then admit reads it
