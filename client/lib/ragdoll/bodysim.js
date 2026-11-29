@@ -61,6 +61,7 @@ export const listBodyEngines = () => [...ENGINES.keys()];
 
 export function setBodyEngine(name) {
   engine = ENGINES.has(name) ? name : 'verlet';
+  for (const e of ENGINES.values()) e.fellBack = false;   // "the last fall fell back" is the last fall's, and a switch starts over
   localStorage.setItem(KEY, engine);
   const e = ENGINES.get(engine);
   if (e?.load && !e.cls) loadEngine(engine);

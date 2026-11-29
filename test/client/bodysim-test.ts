@@ -145,6 +145,19 @@ console.log('\nthe loaded engine answers:');
   try { live6.dispose(); } catch (e) { threw6 = e; } finally { console.warn = warn; }
   check('a throwing hair hand-back still frees the doll, and dispose does not throw',
     live6 instanceof AmmoRagdoll && !threw6 && live6._refs.length === 0 && live6.world === null, String(threw6?.message ?? ''));
+
+  // "last fall fell back" is about the last fall: switching engines starts over, so a Bullet fallback, then a verlet
+  // fall, then back to Bullet doesn't still report the old fallback (bot #391 17)
+  A.btDefaultCollisionConfiguration = function () { throw new Error('rig-specific'); };
+  console.error = () => {}; console.warn = () => {};
+  let fb7: any;
+  try { const av7 = makeAvatar(rig.P); fb7 = bs.makeRagdoll(av7, null, av7.restBonePositions()); }
+  finally { A.btDefaultCollisionConfiguration = Real; console.error = err; console.warn = warn; }
+  const noted = /fell back/.test(bs.bodyEngine());
+  fb7?.dispose?.();
+  bs.setBodyEngine('verlet'); const av8 = makeAvatar(rig.P); bs.makeRagdoll(av8, null, av8.restBonePositions())?.dispose?.();
+  bs.setBodyEngine('ammo');
+  check('an engine switch clears the last fall\'s fallback note', noted && bs.bodyEngine() === 'ammo', bs.bodyEngine());
 }
 
 console.log('\nthe stored choice wins:');
