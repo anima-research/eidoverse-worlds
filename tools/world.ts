@@ -154,7 +154,7 @@ function report(src: string, dest: string, r: ReturnType<typeof translateV1World
   if (r.claimed) console.log(`claimed: "${dest}" had no owner; ${r.claimed.name} (${r.claimed.account}:…), who upgraded it, is now its owner`);
   { const w = ownerWarning(dest, r.people); if (w) console.log(`WARNING: ${w}`); }
   if (r.stats.guards) console.log(`NOTE for the owners: ${r.stats.guards} guarded entities in the v1 world became locked (${r.stats.guardsLive} still guarded at the end). `
-    + `Now a lock binds everyone, the placer too, and any builder may lift it; the guard's "only the placer or an owner may change it" is gone (§7 Locks).`);
+    + `Now a lock binds everyone, the placer too, and anyone at its setter's rank (at least builder) who may delete it may lift it; the guard's "only the placer or an owner may change it" is gone (§7 Locks).`);
 }
 
 /** `translate <world>`: the world keeps its name (links to it keep working). Translated into a temporary sibling, verified,

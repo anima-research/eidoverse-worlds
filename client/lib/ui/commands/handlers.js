@@ -352,7 +352,7 @@ function shovePerson(target, pow, word) {
   const nx = d > 0.05 ? (tp.x - myState.pos.x) / d : Math.sin(myState.yaw);
   const nz = d > 0.05 ? (tp.z - myState.pos.z) / d : Math.cos(myState.yaw);
   sendPuppet(target, { ragdoll: { lean: [nx * pow, 0, nz * pow] } });
-  logChat('*', word === 'punt' ? `you punt ${target} — they go flying (their client willing)` : `you push ${target}`);
+  logChat('*', `you ${word} ${target}`);
 }
 
 // ---- /touch — the human hand on the reach surface (shared/reachwire.js).
