@@ -37,10 +37,12 @@ origin, never another site's. `GET /native` serves the login page with no Origin
 socket guard's rule: `Sec-Fetch-Site` decides when sent (only `same-origin` passes, so a browser behind a TLS proxy
 passes as the browser says); without it, an Origin must equal `ownOrigin` exactly. No forwarded header takes part in the
 origin check. Approve and deny need one of the two (a browser on this server's page). A POST with neither (a native
-client) is not checked. The native session cookie is `Secure` on an https origin, or when the proxy sends
-`X-Forwarded-Proto: https` (as the browser's `/auth` cookie; deploy/nginx-show.conf sends it, overwriting a client's).
-It is the only forwarded header native login reads, and only for this flag: a client that sends it itself only makes its own
-cookie stricter. Behind a proxy, set `HN_NATIVE_ORIGIN` to the public origin anyway: an older browser that sends no
+client) is not checked. The native session cookie is `Secure` on an https origin, or behind a proxy that says
+`X-Forwarded-Proto: https` (deploy/nginx-show.conf sends it, overwriting a client's). A proxy that sends no
+`X-Forwarded-Proto` but does send `X-Real-IP` or `X-Forwarded-For` counts as https: that is the shipped TLS front as
+installed before it sent the scheme, and deploy/deploy-vps.sh never reinstalls nginx. A plain-http front that sends an
+address header must send `X-Forwarded-Proto $scheme`. Native login reads these headers only for this flag. A client that
+sends them itself changes only its own cookie. Behind a proxy, set `HN_NATIVE_ORIGIN` to the public origin anyway: an older browser that sends no
 `Sec-Fetch-Site` is refused without it.
 
 The signed-in WebSocket guard (server/auth.ts `crossSiteUpgrade`):

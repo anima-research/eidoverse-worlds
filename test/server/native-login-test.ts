@@ -145,6 +145,16 @@ console.log("NATIVE LOGIN — over a real server's HTTP + WS");
     // ...so the repository's own TLS front must say so (bot review #364 1): every block that reaches /native or /auth sets it, overwriting a client's
     const conf = readFileSync(join(ROOT, "deploy/nginx-show.conf"), "utf8"), root = /location \/ \{[^}]*\}/.exec(conf)?.[0] ?? "";
     check("W3h deploy/nginx-show.conf's `location /` sets X-Forwarded-Proto $scheme (the native and /auth cookies are Secure on the show)", /proxy_set_header X-Forwarded-Proto \$scheme;/.test(root), root);
+    // ...but deploy-vps.sh never installs nginx, so a box set up before W3h's line still sends X-Real-IP alone (bot review #364 c24de41b3 1)
+    const grantVia = async (headers: Record<string, string>) => {
+      const q = await (await post("/native/start", {})).json();
+      await post("/native/approve", { user_code: q.user_code }, { cookie: browser, origin: "https://public.example", "sec-fetch-site": "same-origin" });
+      return (await post("/native/poll", { device_code: q.device_code }, headers)).headers.get("set-cookie") ?? "";
+    };
+    const oldFront = await grantVia({ "x-real-ip": "203.0.113.7" });
+    check("W3i an nginx-show.conf from before X-Forwarded-Proto (X-Real-IP only, HN_NATIVE_ORIGIN unset): the native cookie is still Secure", /; Secure/.test(oldFront), oldFront);
+    const saysHttp = await grantVia({ "x-real-ip": "203.0.113.7", "x-forwarded-proto": "http" });
+    check("W3j ...while a proxy that says http is believed: X-Forwarded-Proto decides when sent", saysHttp.startsWith("ew_sess=") && !/Secure/.test(saysHttp), saysHttp);
     const approved = await post("/native/approve", { user_code: p.user_code }, { cookie: browser, origin });
     check("W3 approval through auth.ts's real session store: 200, and it sets no cookie on the browser", approved.status === 200 && approved.headers.get("set-cookie") === null, approved.status);
     await pause("the poll interval: a poll inside 2 s of the last is a 429", 2100);

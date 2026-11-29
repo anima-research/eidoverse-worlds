@@ -89,9 +89,13 @@ export function createNativeLogin(o: Options) {
       const sid = o.issue({ sub: s.sub, name: s.name, scopes: s.scopes.filter(v => v === "worlds:join" || v === "worlds:spectate"),
         claims: s.claims, exp, native: true });
       const seconds = Math.max(1, Math.floor((exp - t) / 1000));
+      // Secure on an https origin; behind a proxy X-Forwarded-Proto decides when sent, and a proxy that sends only the client's
+      // address is the TLS front it ships as (deploy/nginx-show.conf from before its X-Forwarded-Proto line; deploy-vps.sh never
+      // installs nginx). Plain http with neither is a direct request: no Secure, or a cookie jar drops it over http
+      const proto = req.headers.get("x-forwarded-proto") ?? (req.headers.has("x-real-ip") || req.headers.has("x-forwarded-for") ? "https" : null);
       // world_scope "*" for native clients from before native sessions became ordinary ones, which read a missing scope as one world
       return json(200, { name: s.name, expires_in: seconds, world_scope: "*" }, {
-        "set-cookie": `ew_sess=${sid}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${seconds}${own.startsWith("https:") || req.headers.get("x-forwarded-proto") === "https" ? "; Secure" : ""}`,   // as routes.ts's /auth cookie: behind a TLS proxy too
+        "set-cookie": `ew_sess=${sid}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${seconds}${own.startsWith("https:") || proto === "https" ? "; Secure" : ""}`,
       });
     }
     return json(404, { error: "not_found" });
