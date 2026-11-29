@@ -10,6 +10,10 @@ JOIN_TOKEN=<door-key> RECORD_FRAMES=1 UPLOAD_CAP_MB=30 PORT=8940 \
   bun server/server.ts
 ```
 
+That is a box without the units in `deploy/`. With them, the unit runs the sequencer: these settings go in
+`/etc/eidoverse/eidoverse.env` (`sudoedit`), then `sudo systemctl restart eidoverse`. Started by hand from
+`/opt/eidoverse`, it would write its state into the checkout (`assets/opt/`, `worlds/`), which the next deploy refuses.
+
 | Env | Meaning | Show value |
 |---|---|---|
 | `JOIN_TOKEN` | Door key, checked at join + upload. **Empty = OPEN** (boot log shouts). | set it |
