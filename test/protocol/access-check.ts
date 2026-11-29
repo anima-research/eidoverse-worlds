@@ -155,7 +155,8 @@ ok(close.ok && removed && bob.closed === 4010 && bob.msgs.some((m) => m.type ===
     "F23-O4 a world the stranger may discover (anyone may watch it) keeps its specific words: a body is refused naming the world and that watching is open; /access says exists, watch", [door.ok, jp.errors, pj.closed, ap.body]); pj.close();
   const anonAcc = [await rawAccess("keep"), await rawAccess("nowhere")], anonJoin = await Promise.all(["keep", "nowhere"].map(async (w) => (await transcript(`ws://127.0.0.1:${srv.port}/ws`,
     (ws) => ws.send(JSON.stringify({ type: "join", hello: helloOf(), world: w, id: "Carl", avatar: "", replica: true })), undefined, (got, ev) => [...got, `close ${ev.code}`])).join("\n").split(w).join("<name>")));
-  ok(anonAcc[0] === anonAcc[1] && /^401 /.test(anonAcc[0]) && /sign in/.test(anonAcc[0]) && !/world-unavailable/.test(anonAcc[0]) && acc[0] !== anonAcc[0] && anonJoin[0] === anonJoin[1] && /world-unavailable/.test(anonJoin[0]),
+  ok(anonAcc[0] === anonAcc[1] && /^401 /.test(anonAcc[0]) && /sign in/.test(anonAcc[0]) && !/world-unavailable/.test(anonAcc[0]) && acc[0] !== anonAcc[0] && anonJoin[0] === anonJoin[1] && /world-unavailable/.test(anonJoin[0])
+    && /^close 4005$/m.test(anonJoin[0]),   // (#376 review 3) closed, not two equal timeouts
     "F23-O5 the unauthenticated stay classified apart from the signed-but-unentitled: /access says sign in (401) for both names, a stranger's says world-unavailable (404); a guest's join is world-unavailable for both", { anonAcc, anonJoin }); }
 // F23-O7–O9 (Mica 11-05, #23 ruling 4): an interrupted conversion and an old-format world are unavailable states too. To a
 // stranger every one is a missing world's bytes (join, a watcher's redial, /access, the reads, /worlds, the upgrade request);
@@ -182,7 +183,9 @@ ok(close.ok && removed && bob.closed === 4010 && bob.msgs.some((m) => m.type ===
     && /^404 .*world-unavailable/.test(none[2]) && /"code":"world-unavailable"/.test(none[5]) && !/older|interrupted|old-format/.test(old.join() + half.join()) && !map.includes("attic") && !map.includes("halfway"),
     "F23-O7 to a signed stranger an old-format world and an interrupted conversion are a missing world's bytes: the join (4005), the watcher's redial (4011), /access, /geom, /heightmap, the upgrade review; on no /worlds map", { none, old, half, map });
   const gNone = await all("nowhere"), gOld = await all("attic"), gHalf = await all("halfway");
-  ok(JSON.stringify(gOld) === JSON.stringify(gNone) && JSON.stringify(gHalf) === JSON.stringify(gNone) && /world-unavailable/.test(gNone[0]),
+  // (#376 review 3) closed as the stranger's are: equal "no close" timeouts would also be equal
+  ok(JSON.stringify(gOld) === JSON.stringify(gNone) && JSON.stringify(gHalf) === JSON.stringify(gNone) && /world-unavailable/.test(gNone[0])
+    && /^close 4005 world-unavailable$/m.test(gNone[0]) && /^close 4011 world-unavailable$/m.test(gNone[1]),
     "F23-O7 …and to a guest (no credential) too", { gNone, gOld, gHalf });
   const jOld = await raw("attic", { agentToken: "tok-ivy" }), jHalf = await raw("halfway", { agentToken: "tok-ivy" });
   const aOld = await accessAs(s3.port, "attic", "tok-ivy"), aHalf = await accessAs(s3.port, "halfway", "tok-ivy"), aNone = await accessAs(s3.port, "nowhere", "tok-ivy");

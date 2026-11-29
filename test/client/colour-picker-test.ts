@@ -29,8 +29,8 @@ SU.ok(edits.length === before + 1 && JSON.stringify(edits.at(-1)) === JSON.strin
 // the Inspector repaints from the folded state: an update with the new value, and a rebuilt row for the same field
 row.update(field(pick)); const rebuilt = build(pick);
 const marked = (r: Element) => +$(r, ".sp-pick-grid .sp-pick-cell.on")?.dataset.c, recent0 = (r: Element) => +$(r, ".sp-pick-recent .sp-pick-cell")?.dataset.c;
-SU.ok(!$(row, ".sp-picker").hidden && marked(row) === pick && recent0(row) === pick && !$(rebuilt, ".sp-picker").hidden && marked(rebuilt) === pick,
-  "CP5 …the picker stays open through the repaint (and a rebuild), marks the cell, and the colour leads the recents", [marked(row), recent0(row), marked(rebuilt)]);
+SU.ok(!$(row, ".sp-picker").hidden && marked(row) === pick && recent0(row) === pick && !$(rebuilt, ".sp-picker").hidden && marked(rebuilt) === pick && recent0(rebuilt) === pick,
+  "CP5 …the picker stays open through the repaint (and a rebuild, its recents painted afresh), marks the cell, and the colour leads the recents", [marked(row), recent0(row), marked(rebuilt), recent0(rebuilt)]);
 rebuilt.remove();
 const type = (v: string) => { const h = $(row, ".sp-pick-hex"); h.value = v; h.dispatchEvent(new Event("change")); };
 type("#123456"); const a = edits.at(-1)?.[1];
@@ -42,6 +42,11 @@ cells(row)[12 + 12 * 2 + 4].click();   // the first pick again: it moves to the 
 const recents = [...row.querySelectorAll(".sp-pick-recent .sp-pick-cell")].map((x: any) => +x.dataset.c);
 SU.ok(JSON.stringify(recents.slice(0, 3)) === JSON.stringify([pick, 0xaabbcc, 0x123456]) && new Set(recents).size === recents.length, "CP8 recents are newest first, no repeats", recents);
 SU.ok(JSON.parse(localStorage.getItem("eido-recent-colours") ?? "[]")[0] === pick, "CP9 …and kept for this viewer", localStorage.getItem("eido-recent-colours"));
+// (#376 review 31) a fresh session reads them back: a new copy of the module (nothing in memory), its picker opened
+{ const W2 = await import(path.join(ENGINE, "client/lib/edit/widgets.js") + "?fresh-session"); const r2 = document.createElement("div"); document.body.append(r2);
+  W2.WIDGETS.color.dom(field(0x000000), { row: r2, setLabel: () => {}, edit: () => {}, el: W2.el }); $(r2, ".sp-color-sw").click();
+  const back = [...r2.querySelectorAll(".sp-pick-recent .sp-pick-cell")].map((x: any) => +x.dataset.c);
+  SU.ok(W2 !== W && back[0] === pick && back.length === recents.length, "CP9b …and a fresh session's picker shows them, read back from storage", { fresh: W2 !== W, back }); r2.remove(); }
 $(row, ".sp-color-sw").click();
 SU.ok($(row, ".sp-picker").hidden, "CP10 the swatch closes it again");
 row.update({ ...field(pick), disabled: true }); $(row, ".sp-color-sw").click(); const m = edits.length; cells(row)[0].click();

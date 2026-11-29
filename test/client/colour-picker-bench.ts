@@ -41,11 +41,26 @@ check('the Inspector shows the Light card\'s colour row', await waitFor(`!!${row
 
 // the picker's own rows (cells, hex, recents, open/close) are test/client/colour-picker-test.ts under happy-dom (G4-050);
 // this keeps what only a page shows: the real Inspector reads the lamp's colour into the swatch, and a cell recolours the light
-check('closed at first: a swatch in the lamp\'s colour', await evalJson(`getComputedStyle(${row}.querySelector('.sp-color-sw')).backgroundColor === 'rgb(255, 217, 160)'`),
+// (#376 review 4) closed means the picker is hidden, and the click opens it: a hidden cell still answers .click()
+const open = () => evalJson(`!${row}.querySelector('.sp-picker').hidden`);
+check('closed at first: a swatch in the lamp\'s colour, the picker hidden', await evalJson(`getComputedStyle(${row}.querySelector('.sp-color-sw')).backgroundColor === 'rgb(255, 217, 160)'`) && !(await open()),
   await evalJson(`getComputedStyle(${row}.querySelector('.sp-color-sw')).backgroundColor`));
 await evalJson(`${row}.querySelector('.sp-color-sw').click(), true`);
+check('the swatch opens the picker in the Inspector', await open());
 const pick = await evalJson(`(() => { const c = ${row}.querySelectorAll('.sp-pick-grid .sp-pick-cell')[12 + 12 * 2 + 4]; c.click(); return +c.dataset.c; })()`);
 check('a cell click in the Inspector recolours the light to that cell', await waitFor(`${lampColour}.then((c) => c === ${pick})`), String(pick));
+// (#376 review 5) the edit folds and the real Inspector repaints: the picker is still open, the cell marked, the colour first
+// in the recents (the row may be the same one updated or a rebuilt one: read it afresh)
+const stateOf = `(() => { const r = ${row}; return { open: !r.querySelector('.sp-picker').hidden, on: +r.querySelector('.sp-pick-grid .sp-pick-cell.on')?.dataset.c, recent: +r.querySelector('.sp-pick-recent .sp-pick-cell')?.dataset.c, value: r.querySelector('.sp-pick-hex')?.value }; })()`;
+const settledOk = await waitFor(`(${stateOf}).open === true && (${stateOf}).on === ${pick} && (${stateOf}).recent === ${pick}`, 8000);
+check('…and through the Inspector\'s repaint the picker stays open, marks that cell and leads its recents with it', settledOk, JSON.stringify({ pick, now: await evalJson(stateOf) }));
+// (#376 review 32) a typed hex reaches the light too, and a second one right after the first
+const typeHex = (v: string) => evalJson(`(() => { const h = ${row}.querySelector('.sp-pick-hex'); h.value = '${v}'; h.dispatchEvent(new Event('change')); return true; })()`);
+await typeHex('#123456');
+const typed1 = await waitFor(`${lampColour}.then((c) => c === 0x123456)`);
+await typeHex('#abc');
+check('a typed hex in the Inspector recolours the light, and a three-digit one right after it too (#abc is #aabbcc)', typed1 && await waitFor(`${lampColour}.then((c) => c === 0xaabbcc)`),
+  String(await evalJson(lampColour)));
 if (process.env.EDIT_SHOT) {
   await evalJson(`${row}.scrollIntoView({ block: "center" }), true`);
   await painted();
