@@ -19,7 +19,9 @@ import { suite } from "../gate/suite.ts";
 
 const root = scratch("forkcopy");
 const W = path.join(root, "worlds"); fs.mkdirSync(W, { recursive: true });
-Object.assign(process.env, { WORLDS_DIR: W, OPT_DIR: path.join(root, "opt"), SKIP_OPT_SWEEP: "1" });
+Object.assign(process.env, { WORLDS_DIR: W, OPT_DIR: path.join(root, "opt"), EIDOVERSE_DIR: path.join(root, "library"), SKIP_OPT_SWEEP: "1" });
+// hermetic: the one model is the repo's prop fixture, as this run's library file (hashed) and its store's mirror (measured)
+for (const d of ["opt", "library"]) { fs.mkdirSync(path.join(root, d, "props"), { recursive: true }); fs.copyFileSync(path.join(import.meta.dir, "../fixtures/props/ball.glb"), path.join(root, d, "props", "ball.glb")); }
 const { request } = await import("../../shared/protocol/authority.js");
 const { opsQuiet } = await import("../../shared/protocol/authority/storage.js");
 const { ENGINES } = await import("../../shared/protocol/simlayer.js");
@@ -28,7 +30,7 @@ const { ENGINE_CATALOGUE, warm } = await import("../../server/modelcatalogue.ts"
 const { forkWorld } = await import("../../server/worldlog.ts");
 const { ok, done } = suite("fork-copy-check", { quiet: true });
 
-const MODEL = "eidoverse/assets/models/crate_large_red.glb";   // a real catalogue model: measured (a collider shape) and hashed
+const MODEL = "props/ball.glb";   // measured (a collider shape) and hashed by the engine's catalogue
 await warm([MODEL]);
 let now = 1800000000000;
 function world(name, scripted = false) {   // scripted: the host's script sandbox runs (forkWorld's copy opens with it too)
