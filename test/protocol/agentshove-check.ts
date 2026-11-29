@@ -169,7 +169,8 @@ try {
     ok(off > 0.3, "AS5 …routed round it: the body left the straight line", { off });
     // the helper's control: a punt the authority refuses (a static thing) is still one anyPunt sees
     const n0 = anyPunt("fixed").length, rp = await ag.request("punt", { id: N("fixed"), v: [0, 0, 1], contact: true });
-    ok(!rp?.ok && anyPunt("fixed").length > n0, "(AS5 control) a refused punt at it is seen by anyPunt, which AS3-AS5's \"no punt\" reads", { refused: rp?.refused, punts: anyPunt("fixed") }); }
+    // (#376 review 20) refused for what it is (not dynamic), not any failure (a timeout, a dropped socket)
+    ok(!rp?.ok && rp?.refused?.code === "not-dynamic" && anyPunt("fixed").length > n0, "(AS5 control) a refused punt (not-dynamic) at it is seen by anyPunt, which AS3-AS5's \"no punt\" reads", { refused: rp?.refused, punts: anyPunt("fixed") }); }
   // AS6
   { const r = await crate("heavy", "test/tallcrate.glb", [-12, 0, 2], {}, 2000); ok(r.ok, "(AS6 setup) a 2000 kg dynamic tall crate", r);
     await shaped(["heavy"]); await fitted(["heavy"]);
@@ -258,9 +259,13 @@ try {
     // only while the refill is short of it. t1 − t0 bounds the authority's time from s1 to that permit: past it, none seen is n/a
     const gapMs = Math.round(t1 - t0), refillMs = Math.floor((TRACK.cap / 2 - (TRACK.cap - 3.9)) / TRACK.speed * 1000);
     console.log("   AS16:", JSON.stringify({ gapMs, refillMs, tooFast: slow.length }));
-    if (slow.length || (t1 && gapMs < refillMs)) ok(slow.length >= 1, "(AS16 setup) the walk was told too-fast first (the track was spent when it was asked)", { slow, t, gapMs, refillMs });
+    // (#376 review 21) when the not-yet path wasn't driven, the arrival row below is n/a too, never a pass; and a walk that
+    // made no move request (t1 still 0) is no walk at all
+    const driven = slow.length > 0 || (t1 > 0 && gapMs < refillMs);
+    if (driven) ok(slow.length >= 1, "(AS16 setup) the walk was told too-fast first (the track was spent when it was asked)", { slow, t, gapMs, refillMs });
     else S.na("(AS16 setup) the walk was told too-fast first (the track was spent when it was asked)", `the walk's first permit came ${gapMs} ms after the spend (the track refills its permit in ${refillMs} ms), so the not-yet path wasn't driven (too-fast seen: ${slow.length})`);
-    ok(/^arrived/.test(t), "AS16 a walk asked while the track is spent waits for it to refill and arrives (never refused too-fast)", t); }
+    if (driven || t1 === 0) ok(t1 > 0 && /^arrived/.test(t), "AS16 a walk asked while the track is spent waits for it to refill and arrives (never refused too-fast)", { t, t1 });
+    else S.na("AS16 a walk asked while the track is spent waits for it to refill and arrives (never refused too-fast)", "the not-yet path wasn't driven (see the setup row): its arrival proves nothing about the wait"); }
   // AS15 (review of #260): a rejoin resends what the agent chose with consent. The rejoin reads what the authority holds
   // and sets only what differs; the agent never sends the gate it closed open, and it is closed after. G4-216: the
   // replay's own first read (consent {}) is the authority's table between the join and the replay: closed there too
