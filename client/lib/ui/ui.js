@@ -62,7 +62,7 @@ function dismiss(key) {
 const groups = new Map(), quiet = new Set();
 export function errorToast(context, message) {
   // `net`: a load that got no answer (assets.js fetchBytes); any other network error toasts in its own words (G2-048)
-  const m = /\bfetch (\S+): (\d{3}|net)\b/.exec(String(message));
+  const m = /\bfetch (.+?): (\d{3}|net)\b/.exec(String(message));   // a path may hold a space ("garden chair.glb")
   if (!m) { toast(`${context}: ${message}`, 'err'); return; }
   const kind = `fetch-${m[2]}`;
   console.warn(`[load] ${context}: ${message}`);

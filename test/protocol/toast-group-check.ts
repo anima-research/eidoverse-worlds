@@ -45,6 +45,12 @@ try {
   // the source: assets.js's last failed try names the path and `net`, so the grouping needs no message sniffing
   const thrown = await js("try { await (await import('/lib/assets.js')).fetchBytes('http://127.0.0.1:1/nowhere.glb'); return 'resolved'; } catch (e) { return String(e?.message ?? e); }");
   check("TG7 a load that gets no answer rejects as `fetch <path>: net`", thrown === "fetch http://127.0.0.1:1/nowhere.glb: net", JSON.stringify(thrown));
+  // a library path may hold a space (a catalog file "garden chair.glb"): it groups like any other (bot #391 12)
+  await js(`const { errorToast } = await import('/lib/ui/ui.js');
+    for (const n of ['garden chair', 'park bench']) errorToast('realize spawn ' + n, 'fetch /library/store/models/' + n + '.glb: 503');
+    return true;`);
+  const spaced = (await toasts()).filter((t: string) => /couldn't load|realize spawn (garden|park)/.test(t));
+  check("TG8 two paths with spaces failing alike are ONE toast that counts two things", spaced.length === 1 && /^2 things couldn't load \(the server answered 503\)/.test(spaced[0] ?? ""), JSON.stringify(spaced));
   await js("(await import('/lib/ui/ui.js')).errorToast('sky', 'shader compile failed'); return true;");
   const other = await toasts();
   check("TG4 an error of another kind still toasts on its own, in its own words", other.filter((t: string) => t.startsWith("sky: shader compile failed")).length === 1, JSON.stringify(other));
