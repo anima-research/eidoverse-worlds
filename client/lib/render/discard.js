@@ -5,7 +5,8 @@
 // (loadGLB warm-compiles every clone with renderer.compileAsync), and each holds bindings (uniform buffers), a share of
 // its pipeline (the program's use count), and listeners on the SHARED geometry and material. It is freed by that
 // object's own 'dispose' event (three r186 RenderObject.onObjectDispose), or when the geometry or material is disposed;
-// three never dispatches the object event itself (Object3D has no dispose()). A dropped clone otherwise keeps its
+// three never dispatches the object event for us (Object3D.dispose() fires it on that one object, not its descendants,
+// and nothing calls it on a dropped clone). A dropped clone otherwise keeps its
 // RenderObjects for as long as the proto lives: programs, uniform buffers and listeners grew linearly with re-tiers on
 // the RTX 4080 (render lab, 11-26).
 //

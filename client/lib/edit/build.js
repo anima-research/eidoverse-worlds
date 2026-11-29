@@ -44,6 +44,7 @@ let ghost = null;         // { obj, lib, yaw, scale } — a thing not yet placed
 let ghostAsk = 0;         // each hold and each cancel; a hold whose load lands after a later one never shows
 let pendingAsk = 0;       // the hold still loading, if it is the latest ask: Esc cancels it as it would a ghost in hand
 const holdPending = () => pendingAsk !== 0 && pendingAsk === ghostAsk;
+let pickAsk = 0;          // each picture pick and each cancel (a hold cancels first): only the latest pick's upload is held
 let selected = null;      // { id, obj } — the selection's primary thing, resolved to its object (edit/selection.js is the truth)
 let dragging = null;      // { id, armed, before, grab, … } from a press on a thing: a move once armed (DRAG_SLOP)
 
@@ -236,10 +237,12 @@ function meshGhost(shape, [x, y, z]) {
 // image). Q/E turn it, ,/. size its width. The lib is '@picture:<src>'.
 const pictureOf = (lib) => (typeof lib === 'string' && lib.startsWith('@picture:') ? lib.slice(9) : null);
 export async function holdPicture() {
+  // its own number, before the picker opens: a later pick, a cancel or another hold overtakes it (an earlier pick
+  // landing first can't: it is overtaken already)
+  const ask = ++pickAsk;
   const { pickPicture } = await import('../realize/pictures.js');
-  const ask = ghostAsk;   // a cancel, or another hold, while the picker or the upload is open overtakes it
   const src = await pickPicture();
-  if (src && ask === ghostAsk) await holdGhost(`@picture:${src}`, 'picture');
+  if (src && ask === pickAsk) await holdGhost(`@picture:${src}`, 'picture');
 }
 export async function holdGhost(lib, label) {
   setBuildMode(true, { quiet: true });   // choosing a thing to place is intent enough
@@ -273,11 +276,11 @@ export async function holdGhost(lib, label) {
       ? html`placing ${lib === '@light' ? html`a <b>light</b>` : html`an <b>empty</b>`} — click to place · <kbd>Esc</kbd> cancel`
       : html`placing <b>${label ?? meshOf(lib) ?? ''}</b> — click to place · <kbd>Q</kbd>/<kbd>E</kbd> turn · <kbd>,</kbd>/<kbd>.</kbd> size · <kbd>Esc</kbd> cancel`, 6000);
     if (lib !== '@light' && lib !== '@empty') engage('ghostKeys');   // the status line keeps the keys while it's in hand
-  } catch (e) { report('ghost', e); }
+  } catch (e) { if (pendingAsk === ask) pendingAsk = 0; report('ghost', e); }   // a failed load leaves nothing for Esc to cancel
 }
 
 export function cancelGhost() {
-  ghostAsk++;   // a hold still loading is overtaken
+  ghostAsk++; pickAsk++;   // a hold still loading, and a picture pick still open, are overtaken
   // the ghost is never drawn again (placing makes a new thing): what drawing and loadGLB's compile made for it goes
   if (ghost) { scene.remove(ghost.obj); discardObject(ghost.obj); ghost = null; release(); }
 }
