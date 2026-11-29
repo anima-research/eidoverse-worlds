@@ -24,7 +24,7 @@ if (v === "sig") process.kill(process.pid, "SIGKILL");   // a signal death; SIGS
 if (v === "hang") { setInterval(() => {}, 1 << 30); await new Promise(() => {}); }   // never answers
 if (v === "orphan" && !existsSync(src + ".orphan")) {   // first run: a grandchild keeps our stderr open past our exit
   const { spawn } = await import("node:child_process");
-  const g = spawn(process.execPath, ["-e", "setTimeout(() => {}, 60000)"], { detached: true, stdio: ["ignore", "ignore", "inherit"] }); g.unref();
+  const g = spawn(process.execPath, ["-e", "setTimeout(() => {}, 60000)"], { detached: true, stdio: ["ignore", "ignore", "inherit"] }); g.unref();   // win32 too, to outlive us: a leaf, so no window
   writeFileSync(src + ".orphan", String(g.pid)); mkdirSync(dirname(dest), { recursive: true }); writeFileSync(dest, "tiny"); process.exit(0);
 } else if (v === "orphan") v = "0";
 if (v === "0") { mkdirSync(dirname(dest), { recursive: true }); writeFileSync(dest, "tiny"); process.exit(0); }
