@@ -242,8 +242,8 @@ const t0 = Date.now(); const look = () => { const k = grand(); if (k || Date.now
 look();
 setTimeout(() => process.exit(0), 90_000);
 `);
-  // Windows: attach to the runner's console and send it a Ctrl+C, ignoring it here. Refuses (sent 0) when a process it must
-  // never reach (this check, its parent) is in that console: then the console isn't the runner's own
+  // Windows: attach to the runner's console and send it a Ctrl+C, ignoring it here. Refuses (sent 0) unless it read the
+  // console's whole list with the runner in it, and when a process it must never reach (this check, its parent) is in it
   fs.writeFileSync(path.join(dir, "ctrlc.js"), `import { dlopen, FFIType } from "bun:ffi";
 const k = dlopen("kernel32.dll", { FreeConsole: { returns: FFIType.i32, args: [] }, AttachConsole: { returns: FFIType.i32, args: [FFIType.u32] },
   SetConsoleCtrlHandler: { returns: FFIType.i32, args: [FFIType.ptr, FFIType.i32] }, GenerateConsoleCtrlEvent: { returns: FFIType.i32, args: [FFIType.u32, FFIType.u32] },
@@ -251,19 +251,28 @@ const k = dlopen("kernel32.dll", { FreeConsole: { returns: FFIType.i32, args: []
 const never = process.argv.slice(3).map(Number);
 k.symbols.FreeConsole(); const attached = k.symbols.AttachConsole(Number(process.argv[2])); const attachErr = attached ? 0 : k.symbols.GetLastError(); k.symbols.SetConsoleCtrlHandler(null, 1);
 const b = new Uint32Array(64), n = k.symbols.GetConsoleProcessList(b, 64), inIt = [...b.slice(0, Math.min(n, 64))].filter((p) => p !== process.pid);
-const refused = inIt.filter((p) => never.includes(p));
-const sent = attached && !refused.length ? k.symbols.GenerateConsoleCtrlEvent(0, 0) : 0;
-console.log(JSON.stringify({ attached, attachErr, sent, refused, console: inIt }));
+// fail closed: 0 is a failed read and more than 64 an undersized buffer, and neither list holds a real id (bot #387 9)
+const listed = n >= 1 && n <= 64 && inIt.includes(Number(process.argv[2])), refused = inIt.filter((p) => never.includes(p));
+const sent = attached && listed && !refused.length ? k.symbols.GenerateConsoleCtrlEvent(0, 0) : 0;
+console.log(JSON.stringify({ attached, attachErr, count: n, listed, sent, refused, console: inIt }));
 k.symbols.FreeConsole(); process.exit(0);
 `);
+  // a tree that ignores CTRL+C (CREATE_NEW_PROCESS_GROUP, or SetConsoleCtrlHandler(NULL, TRUE)) passes that on to its
+  // children. windows-latest's red fits that (run 46226620072: sent, and run-client never saw it), and a parent that ignores
+  // CTRL+C gives the same red here (measured, Windows 11). The runner gets normal processing back first (NULL, FALSE), in its
+  // own process only (green under that parent, and in a plain console); run-client itself keeps whatever its parent chose
+  fs.writeFileSync(path.join(dir, "ctrl-normal.js"), `import { dlopen, FFIType } from "bun:ffi";
+if (process.platform === "win32") dlopen("kernel32.dll", { SetConsoleCtrlHandler: { returns: FFIType.i32, args: [FFIType.ptr, FFIType.i32] } }).symbols.SetConsoleCtrlHandler(null, 0);
+`);
   const env = { ...process.env, BUN_RUNTIME_TRANSPILER_CACHE_PATH: "0" };
-  const runner = spawn(process.execPath, [fileURLToPath(new URL("../harness/run-client.ts", import.meta.url)), "--dir", dir, "--jobs", "2", "--timeout", "120"], { cwd: fileURLToPath(new URL("../../", import.meta.url)), env, windowsHide: true, stdio: ["ignore", "pipe", "pipe"] });
+  const runner = spawn(process.execPath, ["--preload", path.join(dir, "ctrl-normal.js"), fileURLToPath(new URL("../harness/run-client.ts", import.meta.url)), "--dir", dir, "--jobs", "2", "--timeout", "120"], { cwd: fileURLToPath(new URL("../../", import.meta.url)), env, windowsHide: true, stdio: ["ignore", "pipe", "pipe"] });
   let runnerOut = ""; runner.stdout!.on("data", (d) => { runnerOut += d; }); runner.stderr!.on("data", (d) => { runnerOut += d; });
   const ended = () => runner.exitCode != null || runner.signalCode != null;
   const ready = (await tryUntil("both stand-in tests wrote their pids", () => names.every((n) => fs.existsSync(pidsOf(n))), { ms: 40_000, step: 100 })) !== undefined;
   let ctrl: any = null;
-  if (ready && win) { const r = spawnSync(process.execPath, [path.join(dir, "ctrlc.js"), String(runner.pid), String(process.pid), String(process.ppid)], { encoding: "utf8", env, windowsHide: true, stdio: ["ignore", "pipe", "pipe"], timeout: 15_000 }); try { ctrl = JSON.parse(r.stdout.trim().split("\n").pop()!); } catch { ctrl = { out: r.stdout, err: r.stderr }; } }
-  else if (ready) { try { process.kill(runner.pid!, "SIGINT"); ctrl = { sent: 1 }; } catch (e) { ctrl = { err: String(e) }; } }
+  const early = ready && ended();   // the runner ended before the signal: its id may be someone else's, so nothing is sent
+  if (ready && win && !early) { const r = spawnSync(process.execPath, [path.join(dir, "ctrlc.js"), String(runner.pid), String(process.pid), String(process.ppid)], { encoding: "utf8", env, windowsHide: true, stdio: ["ignore", "pipe", "pipe"], timeout: 15_000 }); try { ctrl = JSON.parse(r.stdout.trim().split("\n").pop()!); } catch { ctrl = { out: r.stdout, err: r.stderr }; } }
+  else if (ready && !early) { try { process.kill(runner.pid!, "SIGINT"); ctrl = { sent: 1 }; } catch (e) { ctrl = { err: String(e) }; } }
   if (ctrl?.sent) await tryUntil("run-client exits", ended, { ms: 20_000 });
   const code = ended() ? runner.exitCode : "running";
   if (!ended()) { if (win) spawnSync("taskkill", ["/PID", String(runner.pid), "/T", "/F"], { stdio: "ignore", windowsHide: true, timeout: 10_000 }); else try { runner.kill("SIGKILL"); } catch { /* gone */ } }
@@ -273,16 +282,17 @@ k.symbols.FreeConsole(); process.exit(0);
   const ids = (p: any) => [p.suite, p.g, p.gg, p.leaf].filter(Boolean);
   const left = (t = processTable(process.platform)): number[] | null => !t.some((r) => r.pid === process.pid) ? null
     : t.filter((r) => !r.zombie && ps.some((p) => p && (ids(p).includes(r.pid) || r.ppid === p.g))).map((r) => r.pid);
-  const first = left(); let after = first;
-  if (first === null || first.length) await tryUntil("the tests' trees are gone", () => { after = left(); return after !== null && !after.length; }, { ms: win ? 12_000 : 4000, step: win ? 1000 : 100 });
-  // a red run leaves nothing behind; with no table reading, kill every pid the tests wrote down (a reused id is the price of not leaking)
-  for (const pid of after ?? ps.flatMap((p) => p ? ids(p) : [])) { if (win) spawnSync("taskkill", ["/PID", String(pid), "/F"], { stdio: "ignore", windowsHide: true, timeout: 10_000 }); else try { process.kill(pid, "SIGKILL"); } catch { /* gone */ } }
-  fs.rmSync(dir, { recursive: true, force: true });
+  const first = left(); let after = first;   // after: the last reading that answered
+  if (first === null || first.length) await tryUntil("the tests' trees are gone", () => { const now = left(); if (now !== null) after = now; return now !== null && !now.length; }, { ms: win ? 12_000 : 4000, step: win ? 1000 : 100 });
+  // a red run leaves nothing behind. With no table reading, nothing is killed: a recorded id may be another program's by
+  // now (bot #387 1), and everything the tests started ends by itself within 90 s
+  for (const pid of after ?? []) { if (win) spawnSync("taskkill", ["/PID", String(pid), "/F"], { stdio: "ignore", windowsHide: true, timeout: 10_000 }); else try { process.kill(pid, "SIGKILL"); } catch { /* gone */ } }
   const inConsole = win && Array.isArray(ctrl?.console) ? ps.filter((p) => p && ctrl.console.includes(p.suite)).map((p) => p.suite) : [];
   check(`PG24 (${process.platform}) ${win ? "a real console Ctrl+C" : "a SIGINT"} to run-client, two tests running, ends both tests' whole trees by the time run-client has exited (130)${win ? "; the Ctrl+C never reaches a test, which has a console of its own" : ""}: nothing a test started outlives it (a grandchild that isn't bun${win ? ", a detached leaf" : ""})`,
-    ps.every((p) => p?.gg) && !!ctrl?.sent && code === 130 && !inConsole.length && after !== null && after.length === 0,
+    ps.every((p) => p?.gg) && !!ctrl?.sent && code === 130 && !inConsole.length && Array.isArray(first) && first.length === 0 && after !== null && after.length === 0,
     { pids: ps, left: after, firstReading: first, code, ctrl, testsInRunnersConsole: inConsole, runner: runnerOut.slice(-300),
-      why: !ps.every(Boolean) ? "a test wrote no pids file" : !ps.every((p) => p.gg) ? "a grandchild's child never started" : ctrl?.refused?.length ? "the runner's console holds this check: refused to send" : !ctrl?.sent ? "the Ctrl+C was never sent" : inConsole.length ? "a test is in the runner's console: a Ctrl+C reaches it" : code !== 130 ? `run-client didn't exit 130 (${code}): its handler didn't run, or this tree ignores Ctrl+C` : after === null ? "the process table didn't answer: no reading of what's left" : undefined });
+      why: !ps.every(Boolean) ? "a test wrote no pids file" : !ps.every((p) => p.gg) ? "a grandchild's child never started" : ctrl?.refused?.length ? "the runner's console holds this check: refused to send" : early ? "run-client had already exited before the signal" : !ctrl?.sent ? "the Ctrl+C was never sent" : inConsole.length ? "a test is in the runner's console: a Ctrl+C reaches it" : code !== 130 ? `run-client didn't exit 130 (${code}): its handler didn't run, or this tree ignores Ctrl+C` : after === null ? "the process table didn't answer: no reading of what's left" : after.length ? `${after.length} left` : first === null ? "the first reading after run-client exited didn't answer" : first.length ? `${first.length} still running when run-client had exited` : undefined });
+  try { fs.rmSync(dir, { recursive: true, force: true }); } catch { /* a file Windows still holds: the row's verdict stands */ }
 }
 
 done();
