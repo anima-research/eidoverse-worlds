@@ -14,6 +14,11 @@
 //       hold loads cancels it; CD4e Esc after a hold whose load failed deselects, as with nothing held; CD4f two picture
 //       picks, the earlier upload landing first: the later pick is the one in hand; CD4g a cancel or a model hold
 //       while a pick uploads overtakes it
+//   CD7 the keeper (assets.js): a PLACED clone let go of through discardObject is parked, not discarded (its RenderObjects,
+//       and the pipelines only a drawn frame builds, stay as they did on main); the proto's eviction discards it
+//   CD8 ...bounded: placed, drawn and let go of N times, the model keeps one parked clone, and the shared proto's
+//       listeners and uniform buffers do not grow past the first cycle's
+// (CD3 drops its object with discardNow: what the dispatch frees, with no keeper in the way)
 // The realizer's drop sites (a refused or same-tier re-tier, a stale load, a swap, a demote, a retire) are lod-client 4b/4c,
 // over a stub loader that counts the dispose events; this bench is what those events buy, on the real thing.
 //   bun test/client/clone-discard-check.ts   (its own scratch server, library, world and Chromium)
@@ -49,6 +54,7 @@ import { join } from "node:path";
 const WORLD = "clone-discard";
 const MODEL = "eidoverse/assets/models/clone_discard_pair.glb";
 const SLOW = "eidoverse/assets/models/clone_discard_slow.glb", SLOW2 = "eidoverse/assets/models/clone_discard_slow2.glb", SLOW3 = "eidoverse/assets/models/clone_discard_slow3.glb";
+const LONE = "eidoverse/assets/models/clone_discard_lone.glb";   // no standing placement wears it: its last placed clone is parked
 const LIB = mkdtempSync(join(tmpdir(), "ew-clone-discard-lib-"));
 // two meshes, two materials: a shared proto with more than one RenderObject per clone
 {
@@ -65,7 +71,7 @@ const LIB = mkdtempSync(join(tmpdir(), "ew-clone-discard-lib-"));
   mkdirSync(join(LIB, "eidoverse/assets/models"), { recursive: true });
   writeFileSync(join(LIB, MODEL), await new NodeIO().writeBinary(doc));
   // two more copies nothing has loaded yet: a ghost hold of one is slow (download, parse) beside one of the cached MODEL
-  for (const m of [SLOW, SLOW2, SLOW3]) writeFileSync(join(LIB, m), await new NodeIO().writeBinary(doc));
+  for (const m of [SLOW, SLOW2, SLOW3, LONE]) writeFileSync(join(LIB, m), await new NodeIO().writeBinary(doc));
 }
 
 const bench = await scratchBench("clone-discard", { worlds: [WORLD], serverEnv: { EIDOVERSE_DIR: LIB } });
@@ -157,7 +163,7 @@ try {
     let standingDisposed = 0; for (const o of [g.__S, R2]) o.traverse((n) => { if (n.isMesh) n.addEventListener('dispose', () => { standingDisposed++; }); });
     const old = await A.loadGLB(${JSON.stringify(MODEL)}); old.position.set(1.2, 0, 0); MS.add(old);  // the object it replaces, drawn
     await g.__settle(); const cDrawn = g.__count();
-    MS.remove(old); D.discardObject(old);
+    MS.remove(old); (D.discardNow ?? D.discardObject)(old);   // the dispatch itself (CD7: discardObject parks a placed clone instead)
     const after = await g.__settle(); const c1 = g.__count();
     let diff = 0; if (ref && after) for (let j = 0; j < ref.length; j++) if (ref[j] !== after[j]) diff++;
     let lit = 0; if (after) for (let j = 0; j < after.length; j += 4) if (after[j] > 60) lit++;
@@ -233,6 +239,24 @@ try {
     !pics.error && pics.aUp && pics.bUp && pics.lib === "@picture:store/images/cd_b.png", JSON.stringify(pics));
   later("CD4g a picture pick still uploading is overtaken by a cancel (nothing in hand) and by a model hold (the model stays in hand)",
     !pics.error && pics.cUp && pics.cancelled === false && pics.dUp && pics.overtaken === MODEL, JSON.stringify(pics));
+  // (#378 review r3) the keeper: one parked clone per cached model keeps the walk back's pipelines warm
+  const keep = await js(`const g = globalThis, { renderer } = await import('/lib/core.js'), A = g.__A, D = g.__D, MS = g.__MS;
+    const place = async () => { const o = await A.loadGLB(${JSON.stringify(LONE)}); MS.add(o); await g.__settle(); MS.remove(o); return o; };
+    const shared = (o) => { const xs = new Set(); o.traverse((n) => { if (n.isMesh) { xs.add(n.geometry); for (const m of [].concat(n.material)) xs.add(m); } }); return [...xs]; };
+    const a = await place(); const xs = shared(a), L = () => xs.reduce((t, x) => t + (x._listeners?.dispose?.length ?? 0), 0);
+    let aDisposed = 0; a.traverse((n) => { if (n.isMesh) n.addEventListener('dispose', () => { aDisposed++; }); });
+    const p0 = A.parkedCount?.() ?? null; D.discardObject(a);
+    const parked = { kept: aDisposed === 0, isParked: !!A.isParked?.(a), count: (A.parkedCount?.() ?? 0) - (p0 ?? 0) };
+    const l1 = L(), u1 = renderer.info.memory.uniformBuffers;
+    for (let i = 0; i < ${N}; i++) D.discardObject(await place());
+    const bounded = { parked: A.parkedCount?.() ?? null, dListeners: L() - l1, dUbos: renderer.info.memory.uniformBuffers - u1, aGone: aDisposed > 0 };
+    const evicted = await A.evictProto?.(${JSON.stringify(LONE)});
+    const after = { evicted, parked: A.parkedCount?.() ?? null, parkedLeft: [...(A.parkedClones?.() ?? [])].length };
+    return { parked, bounded, after, p0 };`).catch((e: any) => ({ error: String(e).slice(0, 300) }));
+  later("CD7 a placed clone let go of is parked (none of its dispose events), and its proto's eviction discards it",
+    !keep.error && keep.parked?.kept && keep.parked?.isParked && keep.parked?.count === 1 && keep.after?.evicted === true && keep.after?.parked === keep.p0, JSON.stringify(keep));
+  later(`CD8 the keeper is bounded: ${N} more placed clones let go of, one parked clone for the model, the shared proto's listeners and uniform buffers no higher than after the first`,
+    !keep.error && keep.bounded?.parked === (keep.p0 ?? -9) + 1 && keep.bounded?.dListeners <= 0 && keep.bounded?.dUbos <= 0 && keep.bounded?.aGone, JSON.stringify(keep));
   const gpu = await gpuState(), dead = isDead(gpu), ev = JSON.stringify({ ...gpu, preDead, platform: process.platform, forcedWebGL: FORCE_WEBGL, counts: plain });
   if (dead && preDead && !FORCE_WEBGL && gpu.backend === "webgpu") {
     check("CDG the device was the browser's to lose: headless WebGPU, taken away (gpulost or three saw it), on the host where WebGL 2 isn't forced", true, ev);
