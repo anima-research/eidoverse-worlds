@@ -1,5 +1,5 @@
 // three r186's point-shadow filter closes its near/far uniforms over the NodeBuilder, and its bind-group cache never lets go (~0.8 GB a rebuild): this is that filter (MIT, THIRD-PARTY.md) reading them by reference().
-// Delete when three fixes it (mrdoob/three.js#35741); the control row of test/client/point-shadow-leak-test.mjs goes red then.
+// Delete when mrdoob/three.js#35741 is fixed. It is r186's filter: at any three bump re-copy it from the new pointShadowFilter (r187 rewrote it; test/client/point-shadow-leak-test.mjs's pixel rows go red). Every casting PointLight needs it: today only lightrig's slot 0 casts.
 const classes = new WeakMap();
 
 /** A PointShadowNode for `light` whose filter frees its builders, or null when this three has none (THREE, TSL passed in: the test drives real three). */
