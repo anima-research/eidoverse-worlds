@@ -8,7 +8,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { foundWorlds, freePort, saysIn } from "../harness/harness.ts";
 import { suite } from "../gate/suite.ts";
-import { until, WAIT_SCALE } from "../gate/wait.ts";
+import { pause, until, WAIT_SCALE } from "../gate/wait.ts";
 import { helloOf } from "../../shared/protocol/hello.js";
 
 const NONCE = `spokensay-${process.pid}-${Date.now()}`;   // the world's /version and the door's /healthz echo it: the responder is our child
@@ -44,7 +44,7 @@ const ownedOrGone = async (p: ReturnType<typeof Bun.spawn>, url: string) =>
 /** Kill both, and give a stalled shutdown 5 s before SIGKILL. */
 const stopBoth = async () => {
   world.kill(); mcpl.kill();
-  await Promise.race([Promise.all([world.exited, mcpl.exited]), Bun.sleep(5000)]);
+  await Promise.race([Promise.all([world.exited, mcpl.exited]), pause("a stalled shutdown's grace before SIGKILL", 5000)]);
   for (const p of [world, mcpl]) if (p.exitCode == null) p.kill(9);
 };
 async function boot() {
