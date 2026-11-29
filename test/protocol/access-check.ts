@@ -66,7 +66,7 @@ async function start(extra = {}) {
   return { port, proc: p, dead: true, log: logf };
 }
 // G4-128: every socket here is bounded, so a server that never opens or never closes one fails a row instead of hanging the suite
-const SOCK_MS = 8000;
+const SOCK_MS = 8000 * WAIT_SCALE;   // scaled as every other wait is (#376 review 16)
 const settleWithin = <T,>(what: string, p: Promise<T>, onLate: () => void, ms = SOCK_MS): Promise<T> => { let t; return Promise.race([p,
   new Promise<T>((_, j) => { t = setTimeout(() => { try { onLate(); } catch {} j(new Error(`${what}: not within ${ms} ms`)); }, ms); })]).finally(() => clearTimeout(t)); };
 /** A raw socket's transcript, resolved at its close; a socket the server never closes resolves at SOCK_MS with that said. */
@@ -249,12 +249,14 @@ ok(close.ok && removed && bob.closed === 4010 && bob.msgs.some((m) => m.type ===
     "A6 until is refused in the past, and on an owner", [past.refused, onOwner.refused]); }
 
 // ---- A5: a timed grant ----
-{ // G6-091: Pip is listed and in before the grant is timed, so a slow join can't spend its 2.5 s
+{ // G6-091: Pip is listed and in before the grant is timed, so a slow join can't spend its window. (#376 review 17) The window
+  // is 5 s, scaled: the sweep (every 250 ms here) warns only before the end, so one stalled past it skips the warning, rightly
+  const GRANT_MS = 5000 * WAIT_SCALE;
   const pre = await own.req("set", { id: "@world", component: `roles:${ids.Pip}`, value: { role: "member" } });
   const p = await sock(srv.port); const jp = await p.join("keep", "Pip");
-  const set = await own.req("set", { id: "@world", component: `roles:${ids.Pip}`, value: { role: "member", until: Date.now() + 2500 } });
-  const told = !!(await tryUntil("Pip is told the grant ends", () => p.msgs.some((m) => m.type === "notice" && /ends in/.test(m.text)), { ms: 2000, step: 50 }));
-  const gone = !!(await tryUntil("Pip is removed when the grant ends", () => p.closed != null, { ms: 6000, step: 50 }));
+  const set = await own.req("set", { id: "@world", component: `roles:${ids.Pip}`, value: { role: "member", until: Date.now() + GRANT_MS } });
+  const told = !!(await tryUntil("Pip is told the grant ends", () => p.msgs.some((m) => m.type === "notice" && /ends in/.test(m.text)), { ms: GRANT_MS - 500, step: 50 }));
+  const gone = !!(await tryUntil("Pip is removed when the grant ends", () => p.closed != null, { ms: GRANT_MS + 6000, step: 50 }));
   const log = fs.readFileSync(path.join(W, "keep", "world.jsonl"), "utf8");
   const ended = log.split("\n").filter(Boolean).map((l) => JSON.parse(l)).find((e) => e.kind === "request" && e.verb === "expire-roles");
   ok(pre.ok && set.ok && !!jp.snapshot && told && gone && p.closed === 4010 && ended?.actor === "system" && ended?.body?.ids?.includes(ids.Pip),
@@ -744,22 +746,28 @@ const gonePid = await exitedPid();
     console.log(JSON.stringify(out));`;
   const r = Bun.spawnSync(["bun", "-e", code], { cwd: ENGINE, env: { ...process.env, WORLDS_DIR: PW, OPT_DIR: path.join(P, "opt"), SERVER_OPERATORS: "", JOIN_TOKEN: "" }, timeout: 30_000, stdout: "pipe", stderr: "pipe" });
   let o = null; try { o = JSON.parse(r.stdout.toString().trim().split("\n").pop()); } catch {}
-  ok(o?.door === "listed", "B7 an unloaded world's door leaves out a torn last line (complete JSON, no newline): still listed, not anyone", o?.door ?? r.stderr.toString().slice(-300));
-  ok(o?.sweep?.ended?.length === 1 && /access/.test(o.sweep.ended[0]) && o?.sweep?.live?.length === 0,
+  const clean = r.exitCode === 0;   // (#376 review 19) judged by its exit too, not stdout alone
+  ok(clean && o?.door === "listed", "B7 an unloaded world's door leaves out a torn last line (complete JSON, no newline): still listed, not anyone", o?.door ?? r.stderr.toString().slice(-300));
+  ok(clean && o?.sweep?.ended?.length === 1 && /access/.test(o.sweep.ended[0]) && o?.sweep?.live?.length === 0,
     "B14 in a world that can't log a grant's end (expire-roles writes nothing), the sweep still removes whoever's timed grant has passed; a live grant stays", o?.sweep);
-  if (caseless) ok(o?.exists?.lower === true && o?.exists?.upper === false, "B17 on a case-insensitive filesystem a world is served in its own case only: keep exists, KEEP does not", o?.exists);
+  if (caseless) ok(clean && o?.exists?.lower === true && o?.exists?.upper === false, "B17 on a case-insensitive filesystem a world is served in its own case only: keep exists, KEEP does not", o?.exists);
   else na("B17 on a case-insensitive filesystem a world is served in its own case only", `${PW} is case-sensitive, so "KEEP" can't open keep/ here (run with PROTOCOL_SCRATCH on a case-insensitive filesystem)`);
   // B17u (G4-129): B17 on every filesystem: node:fs stubbed to fold case as Windows/macOS do (existsSync finds keep/ for
   // "KEEP"), while the listing (readdirSync) spells names as they are; worldDirNamed must go by the listing
-  const stub = `const real = await import("node:fs"), pth = await import("node:path"), { mock } = await import("bun:test"); const P = ${JSON.stringify(PW)};
-    const fold = (p) => pth.dirname(String(p)) === P ? pth.join(P, pth.basename(String(p)).toLowerCase()) : p, realExists = real.existsSync;   // taken first: mock.module patches real's namespace too
+  // (#376 review 18) P absolute, as config.ts resolves WORLDS_DIR (a relative PROTOCOL_SCRATCH made the fold miss every
+  // product path), and the product's own lookups must be seen folding (productFolds), not only the probe's
+  const stub = `const real = await import("node:fs"), pth = await import("node:path"), { mock } = await import("bun:test"); const P = ${JSON.stringify(path.resolve(PW))};
+    let hits = 0; const fold = (p) => pth.dirname(pth.resolve(String(p))) === P ? (hits++, pth.join(P, pth.basename(String(p)).toLowerCase())) : p, realExists = real.existsSync;   // taken first: mock.module patches real's namespace too
     const existsSync = (p) => realExists(fold(p)); mock.module("node:fs", () => ({ ...real, default: { ...real.default, existsSync }, existsSync }));
     const Wd = await import(${JSON.stringify(new URL("../../server/world.ts", import.meta.url).href)});
-    console.log(JSON.stringify({ folds: existsSync(pth.join(P, "KEEP")), lower: Wd.worldDirNamed("keep"), upper: Wd.worldDirNamed("KEEP"), mixed: Wd.worldDirNamed("Keep"), exists: Wd.worldExists("KEEP") }));`;
+    const folds = existsSync(pth.join(P, "KEEP")), h0 = hits;
+    const r = { lower: Wd.worldDirNamed("keep"), upper: Wd.worldDirNamed("KEEP"), mixed: Wd.worldDirNamed("Keep"), exists: Wd.worldExists("KEEP") };
+    console.log(JSON.stringify({ folds, productFolds: hits - h0, ...r }));`;
   const ru = Bun.spawnSync(["bun", "-e", stub], { cwd: ENGINE, env: { ...process.env, WORLDS_DIR: PW, OPT_DIR: path.join(P, "opt"), SERVER_OPERATORS: "", JOIN_TOKEN: "" }, timeout: 30_000, stdout: "pipe", stderr: "pipe" });
   let u = null; try { u = JSON.parse(ru.stdout.toString().trim().split("\n").pop()); } catch {}
-  ok(u?.folds === true && u.lower === true && u.upper === false && u.mixed === false && u.exists === false,
-    "B17u with node:fs folding case (as on Windows/macOS: existsSync finds keep/ for KEEP), worldDirNamed and worldExists answer for keep in its own case only", u ?? ru.stderr.toString().slice(-300)); }
+  // (#376 review 19) and the child ended on its own, cleanly (a hung one killed at 30 s may have printed first)
+  ok(ru.exitCode === 0 && u?.folds === true && u.productFolds > 0 && u.lower === true && u.upper === false && u.mixed === false && u.exists === false,
+    "B17u with node:fs folding case (as on Windows/macOS: existsSync finds keep/ for KEEP), worldDirNamed and worldExists answer for keep in its own case only", { u, exit: ru.exitCode, err: ru.stderr.toString().slice(-300) }); }
 // ---- A13n (R 11-03 "b"): a ban or sanction file the server can't read LOCKS the door: the owner, an operator
 // and a role holder still join; a stranger and an unlisted account are refused with the plain reason; the operator's list says LOCKED
 { const BJ = path.join(W, ".bans.json"), SJ = path.join(W, ".addr-sanctions.json"), torn = '{"acct:u-aaaaaaaaaaaaaaaaaaaa": {"by": "op", "ts": 1, "acc';
