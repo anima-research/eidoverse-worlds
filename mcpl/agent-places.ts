@@ -2,7 +2,7 @@
 // Its public members are the body's (one-line delegates in agent.ts), and it calls them there (this.a.x), as before.
 
 import type { WorldAgent } from "./agent.ts";
-import { type ActResult, type Entity, done, refused, RAGDOLL_ROOT_DROP, PLACE_SIGHT_M, posePosition } from "./agent-result.ts";
+import { type ActResult, type Entity, done, refused, RAGDOLL_ROOT_DROP, PLACE_SIGHT_M, posePosition, offSwitches, switchedOff } from "./agent-result.ts";
 import { standOn, inWorld, lineOfSight } from "./physics.ts";
 import { placesOf, inRegion, names, destinationOf, toLocal, frameVolume, type Place, type Destination, type PlaceHolder } from "../shared/places.js";
 import { shown } from "../shared/shown.js";
@@ -50,12 +50,15 @@ export class AgentPlaces {
   }
   private static readonly WORLD_HOLDER: PlaceHolder = { id: WORLD_ENTITY, pos: [0, 0, 0], yaw: 0, scale: 1 };
 
-  /** Everything that holds named places, with where it is now: @world, then each placed model that has any. */
+  /** Everything that holds named places, with where it is now: @world, then each placed model that has any. A thing
+   *  switched off (disabled, itself or up its chain) holds none: no client loads it (models_field offIn), as spawn.js
+   *  and zone.js skip it. */
   private placeHolders(nowMs = Date.now()): { id: string; h: PlaceHolder | null; ps: Place[]; e: Entity | null }[] {
     const out: { id: string; h: PlaceHolder | null; ps: Place[]; e: Entity | null }[] = [];
     const wp = this.a.worldPlaces();
     if (wp.length) out.push({ id: WORLD_ENTITY, h: AgentPlaces.WORLD_HOLDER, ps: wp, e: null });
     for (const e of this.a.entities.values()) {
+      if (switchedOff(this.a.entities, e.id)) continue;
       const ps = this.a.placesOn(e);
       if (ps.length) out.push({ id: e.id, h: this.placeHolder(e, nowMs), ps, e });
     }
@@ -146,6 +149,8 @@ export class AgentPlaces {
       if ("refusal" in tr) return tr;
       const e = ents.find((x) => "id" in tr && x.id === tr.id) ?? ents.find((x) => ci(x.id, q.slice(0, slash)));
       if (!e) return { refusal: `no thing called "${q.slice(0, slash)}" here` };
+      const off = offSwitches(this.a.entities, e.id);
+      if (off.length) return { refusal: `[${this.a.refName(e.id)}] is switched off${off.some((k) => k !== e.id) ? ` with [${off.filter((k) => k !== e.id).map((k) => this.a.refName(k)).join("], [")}]` : ""}: its places aren't there until it is on (look says how)` };
       const name = q.slice(slash + 1), ps = this.a.placesOn(e), p = ps.find((x) => names(x, name));
       if (!p) return { refusal: `[${this.a.refName(e.id)}] has no place called "${name}"${ps.length ? ` — its places: ${ps.map((x) => x.name).join(", ")}` : " (it has no named places)"}` };
       return at(e, p);
@@ -161,7 +166,7 @@ export class AgentPlaces {
     if (e) return thing(e);
     const hits: Destination[] = [];
     for (const p of this.a.worldPlaces()) if (names(p, q)) hits.push(destinationOf(AgentPlaces.WORLD_HOLDER, p));
-    for (const x of ents) for (const p of this.a.placesOn(x)) {
+    for (const x of ents) for (const p of switchedOff(this.a.entities, x.id) ? [] : this.a.placesOn(x)) {
       if (!names(p, q)) continue;
       const d = at(x, p);
       if (!("refusal" in d)) hits.push(d);
@@ -211,13 +216,14 @@ export class AgentPlaces {
   }
 
   /** The placed thing a thing rests on: the highest top (its footprint's) under the thing's footprint, within a couple of
-   *  centimetres of its base — never the thing itself nor anything riding on it. Null when it stands on the ground. */
+   *  centimetres of its base — never the thing itself, anything riding on it, nor a thing switched off (it isn't
+   *  there). Null when it stands on the ground. */
   private supportOf(id: string, box: { min: number[]; max: number[] }): Entity | null {
     const st = this.a.replica?.st;
     const rides = (k: string) => { for (let c: string | undefined = k, n = 0; c && n < 33; n++) { if (c === id) return true; const p: unknown = st?.entities?.[c]?.c?.parent?.to; c = typeof p === "string" ? p : undefined; } return false; };
     let best: Entity | null = null, top = -Infinity;
     for (const e of this.a.entities.values()) {
-      if (rides(e.id)) continue;
+      if (rides(e.id) || switchedOff(this.a.entities, e.id)) continue;
       const b = footprint(st, e.id);
       if (!b || b.max[0] <= box.min[0] || b.min[0] >= box.max[0] || b.max[2] <= box.min[2] || b.min[2] >= box.max[2]) continue;
       if (Math.abs(b.max[1] - box.min[1]) <= 0.03 && b.max[1] > top) { best = e; top = b.max[1]; }

@@ -41,7 +41,9 @@ What follows from that:
   `solid`).
 - **Switched off.** A building switched off (componentspec `disabled`), itself or anything it hangs under, has no floor
   here and no wall either: the browser draws it no group and fits it no box (`client/lib/realize/structure.js` `realize`,
-  `offIn` in `client/lib/realize/models_field.js`). The agent's `switchedOff` walks the same chain.
+  `offIn` in `client/lib/realize/models_field.js`). The agent's `switchedOff` walks the same chain. Its named places go
+  with it: `look` and `move` skip a switched-off thing's places, and nothing switched off holds another up
+  (`mcpl/agent-places.ts`).
 - **One helper.** `storeyUnder`, `floorsAt`, `walkStructures` and `look`'s "where you are" take their structures from
   `bodyStructure` (`mcpl/agent-result.ts`), which applies both rules above. A floor walk's ground (`walkProbeGround`)
   reads the floor `walkSupport` picked through `storeyUnder`. `look`'s line about a nearby thing describes a structure's
