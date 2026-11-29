@@ -17,7 +17,7 @@ import { applyScale, entScale } from '../../../shared/scale3.js';
 import { isMineHidden, isolatedOut } from '../edit/myview.js';
 import { report, bus } from '../base.js';
 import { loadGLB, retainGLB, releaseGLB, evictIdleProtos, lodRecipeReady, gpuPressure,
-  lodNegotiable, negotiationReady } from '../assets.js';
+  lodNegotiable, negotiationReady, keepWhenDropped } from '../assets.js';
 import { makeModelQuality, chooseTier } from '../render/lod_policy.js';
 import { colliders, fitCollider, removeCollider, reindexCollider, refitCollider } from '../colliders.js';
 import { registerCaster, releaseCaster, requestLight, updateRequest, releaseLight } from '../render/lightrig.js';
@@ -123,6 +123,8 @@ function makePlaceholder(id, ent, g) {
   mesh.userData.noWet = true;
   mesh.userData.noCloudShadow = true;
   grp.add(mesh);
+  // the shared box material's pipeline goes with the last drawn stand-in's RenderObjects: one is kept (assets.js keeper)
+  keepWhenDropped(grp, '@standin');
   grp.userData.entityId = id;
   grp.userData.placeholder = true;
   grp.userData.noCamCollide = true;

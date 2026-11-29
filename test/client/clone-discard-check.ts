@@ -19,6 +19,7 @@
 //   CD8 ...bounded: placed, drawn and let go of N times, the model keeps one parked clone, and the shared proto's
 //       listeners and uniform buffers do not grow past the first cycle's
 //   CD9 only a DRAWN clone is parked: one placed and let go of before any frame is discarded, and the drawn one stays
+//   CD4i a ghost drawn in a frame is discarded when put down, never parked (discardNow: its materials are its own)
 //   CD10 any model object can ask for the keeper by key (keepWhenDropped; the stand-ins' session-long box material)
 // (CD3 drops its object with discardNow: what the dispatch frees, with no keeper in the way)
 // The realizer's drop sites (a refused or same-tier re-tier, a stale load, a swap, a demote, a retire) are lod-client 4b/4c,
@@ -241,6 +242,14 @@ try {
     !pics.error && pics.aUp && pics.bUp && pics.lib === "@picture:store/images/cd_b.png", JSON.stringify(pics));
   later("CD4g a picture pick still uploading is overtaken by a cancel (nothing in hand) and by a model hold (the model stays in hand)",
     !pics.error && pics.cUp && pics.cancelled === false && pics.dUp && pics.overtaken === MODEL, JSON.stringify(pics));
+  // (#378 review r3) a ghost drawn in a frame is still discarded when put down, never parked: its materials are its own
+  const gd = await js(`const { scene, renderer, camera } = await import('/lib/core.js'), B = await import('/lib/edit/build.js'), A = globalThis.__A;
+    await B.holdGhost(${JSON.stringify(MODEL)}, 'pair'); const o = B.hasGhost() ? scene.children.at(-1) : null;
+    let n = 0; o?.traverse((m) => { if (m.isMesh) m.addEventListener('dispose', () => { n++; }); });
+    renderer.render(scene, camera); B.cancelGhost();
+    return { held: !!o, discarded: n > 0, parked: !!A.isParked?.(o) };`).catch((e: any) => ({ error: String(e).slice(0, 300) }));
+  later("CD4i a ghost drawn in a frame and put down is discarded, not parked (the keeper keeps placements' pipelines, not a ghost's own materials')",
+    !gd.error && gd.held && gd.discarded && !gd.parked, JSON.stringify(gd));
   // (#378 review r3) the keeper: one parked clone per cached model keeps the walk back's pipelines warm
   const keep = await js(`const g = globalThis, { renderer } = await import('/lib/core.js'), A = g.__A, D = g.__D, MS = g.__MS;
     const place = async () => { const o = await A.loadGLB(${JSON.stringify(LONE)}); MS.add(o); await g.__settle(); MS.remove(o); return o; };

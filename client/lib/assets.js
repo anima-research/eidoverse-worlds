@@ -448,7 +448,7 @@ export async function loadGLB(libPath, { tier = 'full' } = {}) {
   }
   const proto = await glbCache.get(glbKey);
   const obj = skeletonClone(proto); // safe for rigged + static alike
-  cloneKey.set(obj, glbKey); obj.addEventListener('added', onPlaced);   // the keeper's (below)
+  keepWhenDropped(obj, glbKey);   // the keeper (below)
   registerFoliage(obj);             // per-placement foliage cores (foliage.js)
   // all three compile paths go through the warm conductor (warmqueue.js): a bare compileAsync starves rAF
   if (compiledLibs.has(glbKey)) {
@@ -490,16 +490,27 @@ export async function loadGLB(libPath, { tier = 'full' } = {}) {
 // A dropped clone's discard (render/discard.js) frees its RenderObjects, and with the last of a model's the pipelines
 // only they used. Some of those only a drawn frame builds: three r186 compileAsync builds its queued pipelines after a
 // transmissive DoubleSide material's back/front pass has put its side back, so the warm can't make them, and a walk back
-// built them inside a frame (RTX 4080, #378 review r3). On main the leaked RenderObjects kept them; here the LAST placed
-// clone let go of, per model, is parked (out of the scene, its RenderObjects kept) until the next one takes its place or
-// the proto is evicted. At most one per cached model; a clone never placed (a stale or refused load) is discarded.
-const cloneKey = new WeakMap();   // a loadGLB clone → its glbKey
-const placed = new WeakSet();     // clones that have been added to a parent: drawn, or about to be
-const parked = new Map();         // glbKey → its parked clone
-function onPlaced() { placed.add(this); }
+// built them inside a frame (RTX 4080, #378 review r3). On main the leaked RenderObjects kept them; here the LAST DRAWN
+// object let go of, per key, is parked (out of the scene, its RenderObjects kept) until the next drawn one takes its place
+// or the proto is evicted. One per key: a loadGLB proto's glbKey (a model's full and lod protos are two), or a session key
+// ('@…', e.g. realize/models.js's stand-ins, whose box material lives for the session). One never drawn (a stale or
+// refused load, a hidden one, one let go of before a frame) is discarded: only a drawn frame's pipelines need keeping.
+const keyOf = new WeakMap();      // a keepable object → its key
+const drawn = new WeakSet();      // keepable objects a frame has drawn (a mesh's first onBeforeRender, shadow passes too)
+const parked = new Map();         // key → its parked object
+/** Let the keeper park `obj` under `key` when it is let go of (render/discard.js discardObject), once a frame drew it. */
+export function keepWhenDropped(obj, key) {
+  keyOf.set(obj, key);
+  obj.traverse((m) => {
+    if (!m.isMesh || Object.hasOwn(m, 'onBeforeRender')) return;   // a mesh with its own hook keeps it
+    // compileAsync calls it too, with its queue set (three r186 Renderer._compilationPromises; null in a real frame). If
+    // three renames that field a compile counts as drawn: more parking, still one per key
+    m.onBeforeRender = function (r) { if (r?._compilationPromises != null) return; drawn.add(obj); delete this.onBeforeRender; };
+  });
+}
 setKeeper((root) => {
-  const key = cloneKey.get(root);
-  if (key === undefined || !placed.has(root) || !glbCache.has(key)) return false;
+  const key = keyOf.get(root);
+  if (key === undefined || !drawn.has(root) || (!String(key).startsWith('@') && !glbCache.has(key))) return false;
   const was = parked.get(key);
   if (was === root) return true;
   parked.set(key, root);

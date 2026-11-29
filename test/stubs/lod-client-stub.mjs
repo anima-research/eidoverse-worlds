@@ -199,3 +199,4 @@ export const shadowRes = () => 2048;
 // and reaches net.js → assets.js → materials.js → core.js's `ground`, none of which this cone has
 export const BC = () => {};
 export const XR_BOOT = false;   // core.js: frameloop.js never arms the XR loop here
+export const keepWhenDropped = () => {};   // assets.js's keeper (#378 r3): nothing to park here
