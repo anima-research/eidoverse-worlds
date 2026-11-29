@@ -476,7 +476,9 @@ export class AgentGround {
     const a3 = s3.map(Math.abs);
     const [w, h, d] = [g.bbox.size[0] * a3[0], g.bbox.size[1] * a3[1], g.bbox.size[2] * a3[2]];
     const ids: string[] = [];
-    const roomScale = w * d >= 16 && h >= 2.2;         // decide()'s own gate, from the bbox alone
+    // decide()'s own gate, from the bbox alone; a collider override of "box" wins over size and over a lying top, as in
+    // decide() (client/lib/colliders.js): the browser fits that model one box
+    const box = e.collide === "box", roomScale = !box && w * d >= 16 && h >= 2.2;
     const decks = roomScale
       ? (g.topSurfaces ?? [])
           .filter((t: any) => t.area * a3[0] * a3[2] >= 1 && fillOf(t) >= DECK_FILL)
@@ -495,7 +497,7 @@ export class AgentGround {
       // Identified from the summary's `lie` by the browser's own classifier; a
       // summary without `lie` accuses nothing.
       const cls = decideSupportClass({ w, d, h, lie: Number.isFinite(g.lie) ? g.lie * a3[1] : 0 });
-      if (cls.uneven) {
+      if (cls.uneven && !box) {
         // the certification is a MODEL-frame bound; this spawn's scale must not stretch it past the world bound
         // (a grid certified to 3cm serves a ×1.25 spawn but not a ×2)
         const stretched = Number.isFinite(g.topGrid?.certSpread) && g.topGrid.certSpread * a3[1] > CERT_MAX_WORLD;

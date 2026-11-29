@@ -49,7 +49,9 @@ ag.ground.geomFor = async (lib: string) => lib === "nullheld.glb" ? new Promise(
   : lib === "held.glb" ? new Promise((r) => { held.push(() => r(crateGeom)); }) : lib === "flaky.glb" ? (flaky ? null : crateGeom)
   : lib === "nogeom.glb" ? null : lib === "slowfail.glb" ? (slowFail.length ? crateGeom : new Promise((r) => { slowFail.push(() => r(null)); })) : crateGeom;
 // no model's bytes are served here (noWorldUrl answers 404): the summary path, at once rather than after a round trip
-ag.ground.meshFor = async () => null;
+const meshAsked: string[] = [], geomAsked: string[] = [];
+ag.ground.meshFor = async (lib: string) => { meshAsked.push(lib); return null; };
+{ const geom = ag.ground.geomFor; ag.ground.geomFor = (lib: string) => { geomAsked.push(lib); return geom(lib); }; }
 const becomeAnchor = (id: string) => {
   ag.entities.get(id).structure = { levels: [{ y: 0, tiles: [[0, 0]] }] };
   ag.onThingChange({ id, what: "comp", comp: "structure" }, null, true, "x", Date.now());
@@ -194,12 +196,18 @@ check("a crate switched off (disabled) lets go of its support", switchHad && awa
   JSON.stringify(Object.keys(supportHolders())));
 disable("switch", false);
 check("...and switched on again it is a crate 2 m up again", await registered("anchor/switch") && Math.abs(deck(550).y - 2) < 1e-6, JSON.stringify(deck(550)));
-// born switched off: nothing is fitted, and its geometry isn't even asked for (the browser downloads no switched-off model)
-ag.entities.set("bornoff", { id: "bornoff", model: "held.glb", pos: [570, 0, 0], yaw: 0, actor: "x", disabled: true });
-ag.onThingChange({ id: "bornoff", what: "born" }, null, false, "x", Date.now());
-const bornAsked = held.length; held.splice(0).forEach((r) => r()); await ag.ground.supportReady();
-check("a crate already switched off when it is born (a join) registers none, and asks for no geometry", bornAsked === 0 && await settled() && !supportHolders()["anchor/bornoff"] && !ag.ground.supportIds.has("bornoff"),
-  JSON.stringify({ bornAsked, holders: Object.keys(supportHolders()) }));
+// born switched off: nothing is fitted, and neither its geometry nor its bytes are asked for (the browser downloads no
+// switched-off model). (#379 bot 8) The control is born on: the born event's sync runs and reads both, so a born event
+// that synced nothing can't pass the row.
+ag.entities.set("bornon", { id: "bornon", model: "bornon.glb", pos: [560, 0, 0], yaw: 0, actor: "x" });
+ag.onThingChange({ id: "bornon", what: "born" }, null, false, "x", Date.now()); await ag.ground.supportReady();
+check("(control) a crate born on (a join) is read, its geometry and its bytes, and registers its box", geomAsked.includes("bornon.glb") && meshAsked.includes("bornon.glb") && await registered("anchor/bornon"),
+  JSON.stringify({ geomAsked: geomAsked.filter((l) => l.startsWith("born")), meshAsked: meshAsked.filter((l) => l.startsWith("born")) }));
+ag.entities.set("bornoff", { id: "bornoff", model: "bornoff.glb", pos: [570, 0, 0], yaw: 0, actor: "x", disabled: true });
+ag.onThingChange({ id: "bornoff", what: "born" }, null, false, "x", Date.now()); await ag.ground.supportReady();
+check("a crate already switched off when it is born (a join) registers none, and asks for neither its geometry nor its bytes",
+  !geomAsked.includes("bornoff.glb") && !meshAsked.includes("bornoff.glb") && await settled() && !supportHolders()["anchor/bornoff"] && !ag.ground.supportIds.has("bornoff"),
+  JSON.stringify({ geomAsked: geomAsked.filter((l) => l.startsWith("born")), meshAsked: meshAsked.filter((l) => l.startsWith("born")), holders: Object.keys(supportHolders()) }));
 ag.entities.set("offpend", { id: "offpend", model: "held.glb", pos: [590, 0, 0], yaw: 0, actor: "x" });
 const offPending = ag.ground.syncSupport("offpend");
 const offHeld = held.length === 1; ag.entities.get("offpend").disabled = true; held.splice(0).forEach((r) => r()); await offPending;
@@ -207,7 +215,10 @@ check("a crate switched off while its geometry is in flight registers none", off
   JSON.stringify(Object.keys(supportHolders())));
 
 // (#347 bot 6 on 0c28db5e9) a support kept across reads that fail is kept for the same model AT THE SAME PLACE: one
-// moved (or resized, or given another collider) while nothing can be read is a ghost floor at its old place, so it goes
+// moved (or resized, or given another collider) while nothing can be read is a ghost floor at its old place, so it goes.
+// (#379 bot 6) This stub's geomFor keeps nothing, so moving.glb's second read fails here. The real geomFor keeps a
+// summary it once read, so live this is a support fitted from the model's bytes alone (/geom refused it: a 4xx is kept
+// as no geometry), whose bytes the mesh cache has since let go (trimMeshCache) and whose next /library read fails.
 ag.entities.set("moved", { id: "moved", model: "moving.glb", pos: [610, 0, 0], yaw: 0, actor: "x" });
 await ag.ground.syncSupport("moved"); const movedHad = await registered("anchor/moved");
 movingDown = true; ag.entities.set("moved", { ...ag.entities.get("moved"), pos: [620, 0, 0] });
@@ -231,6 +242,19 @@ for (const [what, id, x, model, keeps] of [["(control) the same model", "badpos"
   await ag.ground.syncSupport("hall"); ag.noteSupportSeam = realSeam;
   check("a room-scale model with no deck to stand on registers none, and declares the abstention", await settled() && !ag.ground.supportIds.has("hall") && seams.some((l) => l.startsWith("hall:")),
     JSON.stringify(seams));
+  // (#379 bot 13) ...but one whose collider override is "box" is one box in the browser (colliders.js decide: the
+  // override wins over size), so the summary path registers that box and declares no abstention (3 m tall, it is a
+  // pillar to stand beside, not on: colliders.js fitSupportBox's rule, decide()'s for any box)
+  seams.length = 0; ag.noteSupportSeam = (id: string, why: string) => { seams.push(`${id}: ${why}`); };
+  ag.entities.set("boxhall", { id: "boxhall", model: "hall.glb", pos: [690, 0, 0], yaw: 0, actor: "x", collide: "box" });
+  await ag.ground.syncSupport("boxhall"); ag.noteSupportSeam = realSeam;
+  check("a room-scale model with collider.shape box registers its box, as the browser fits it", await registered("anchor/boxhall") && supportShape("anchor/boxhall") !== "grid" && !seams.some((l) => l.startsWith("boxhall:")),
+    JSON.stringify({ seams, shape: supportShape("anchor/boxhall") }));
+  // ...and so is a floor-shaped one whose top lies (a rug): the override wins over the lie too, so a box, not its grid
+  ag.entities.set("boxrug", { id: "boxrug", model: "rug.glb", pos: [710, 0, 0], yaw: 0, actor: "x", collide: "box" });
+  await ag.ground.syncSupport("boxrug");
+  check("a rug with collider.shape box registers its box, not its grid", await registered("anchor/boxrug") && supportShape("anchor/boxrug") !== "grid" && Math.abs(deck(710).y - 0.3) < 1e-6,
+    JSON.stringify({ shape: supportShape("anchor/boxrug"), on: deck(710) }));
 }
 
 // (#347 reader) an anchor still reads its model's own description: its places (the model's `building` extras, read
