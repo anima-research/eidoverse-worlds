@@ -281,19 +281,18 @@ const LEVEL_FIX = "give the world a ground that isn't level first: set {id: '@wo
 function groundPieceCheck(s, at, comp, v, name, key) {
   const wc = s.entities["@world"]?.c ?? {}, feature = name === "terrain-feature", def = COMPONENTS[feature ? "terrain-feature" : "terrain-tile"];
   if (!shapeable(wc.terrain)) refuse("level-ground", `${at}: this world's ground is the level floor (${wc.terrain ? "its terrain is kind flat" : "it has no terrain"}), which nothing shapes`, LEVEL_FIX);
+  const n = Object.keys(wc).filter((k) => k.includes(":") && registered(baseOf(k)) === name).length;   // how many this world holds, by every spelling (one count for features and tiles)
   if (feature) {
     const pts = v.type === "ridge" ? ["x1", "z1", "x2", "z2"] : ["x", "z"], other = v.type === "ridge" ? ["x", "z"] : ["x1", "z1", "x2", "z2"];
     for (const k of pts) if (v[k] === undefined) refuse("schema", `${at}: a ${v.type} needs ${pts.join(", ")}`, def.help);
     const stray = [...other, ...(v.type === "flatten" ? [] : ["edge"])].find((k) => v[k] !== undefined);
     if (stray) refuse("shape", `${at}: a ${v.type} takes ${pts.join(", ")}${v.type === "flatten" ? ", edge" : ""}, not ${stray}`, def.help);
     if (!featureOf(v)) refuse("shape", `${at} isn't a shape the ground reads`, def.help);
-    const n = Object.keys(wc).filter((k) => k.includes(":") && registered(baseOf(k)) === name).length;   // every spelling counts
     if (n > MAX_NAMED) refuse("full", `this world holds ${MAX_NAMED} named terrain features, the most a ground carries`, "delete one first (delete {id: '@world', component: 'terrain-feature:<name>'}); finer work is sculpt's");
     return; }
   const ij = tileIndex(key);
   if (!ij) refuse("shape", `${comp} names no tile of the ground: a key is <i>-<j>, each 0–${SCULPT.span - 1} with no leading zero`, def.help);
   if (!tileOf(v)) refuse("shape", `${at}.mm must be ${SCULPT.tile ** 2} whole numbers (millimetres), each within ±${SCULPT.limit}`, def.help);
-  const n = Object.keys(wc).filter((k) => k.includes(":") && registered(baseOf(k)) === name).length;
   if (n > MAX_TILES) refuse("full", `this world's ground holds ${MAX_TILES} sculpted tiles, the most it carries`, "level a tile you don't need (delete {id: '@world', component: 'terrain-tile:<i>-<j>'}); a change that wide is the terrain's own (its heightmap, or a feature)");
 }
 // where a cut field went (componentspec `dropped`), for the refusal's fix

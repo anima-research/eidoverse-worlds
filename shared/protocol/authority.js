@@ -135,8 +135,10 @@ export function request(w, actor, verb, args = {}) {
     // the authority's own follow-ups (rests, returns) are its duty, never the asker's budget: the budget starts after them.
     // They have no budget of their own: they are bounded by the engine (settleSim runs at most 64 passes a request, one launch's rests each) and by
     // the returns that are due (each one a thing someone let go of that long ago)
-    // …but not inside a fork's copy: the copy is what its source holds, and a restamp between its batches would change it
-    if (h && w.exists && !CTX.forking) { CTX.work = { left: Infinity, until: Infinity, k: 0 }; restampEngine(w); settleSim(w); returnDue(w); CTX.work = { left: WORK_BUDGET.units, until: clockMs() + WORK_BUDGET.ms, k: 0 }; }
+    // …but not inside a fork's copy: while forking the authority does nothing on its own (no restamp, rest or return here,
+    // no script woken by the copy's changes below), since the copy is what its source holds and anything it did would change it
+    const own = !CTX.forking;
+    if (h && w.exists && own) { CTX.work = { left: Infinity, until: Infinity, k: 0 }; restampEngine(w); settleSim(w); returnDue(w); CTX.work = { left: WORK_BUDGET.units, until: clockMs() + WORK_BUDGET.ms, k: 0 }; }
     args = wire(args);
     const minted = h && w.exists ? placeholders(w, verb, args) : null; if (minted) args = minted.args;
     // throughLock (§5) is a flag on any request, not an argument of one verb: checked here, then admit reads it
@@ -151,7 +153,7 @@ export function request(w, actor, verb, args = {}) {
     if (minted && r && (r.ok || r.dry)) r.ids = minted.ids;   // each placeholder and the id it became (never logged: the act holds the ids)
     // grab / release (grabbable): scripts whose scope covers the thing hear who took it, how it was let go; then what the
     // request's own entries trigger (changed:<comp>, say), after them, each its own activation; in turn until neither is left
-    drainAll(w);
+    if (own) drainAll(w);
     if (w.presenceDirty) { w.savePresence(); w.presenceDirty = false; }
     if (r && r.refused && !r.refused.fix) r.refused.fix = verbHelp(verb) ? `help {verb: '${verb}'} shows its arguments with examples` : "help lists every verb";
     if (r && r.refused) noteCode(r.refused.code);

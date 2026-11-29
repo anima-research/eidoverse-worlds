@@ -837,7 +837,10 @@ await C("DF14", "inside valueCheck and resolve an alias is its name throughout: 
   { const W = world(); mk(W); const r = W.call("set", { id: "box", component: "example.org/transform", value: { pos: [0, 0, 0], yaw: 1 } });
     const note = (r.notes ?? []).find((x: any) => x.field === "yaw");
     out.note = { r: why(r), note, pass: r.ok && note?.component === "example.org/transform" }; }
-  return [Object.values(out).every((x: any) => x.pass), failing(out)]; }, { "terrain-feature": ["example.org/terrain-feature"], grass: ["example.org/grass"], transform: ["example.org/transform"] }));
+  { const W = world(); mk(W); const r = W.call("set", { id: "box", component: "example.org/sound", value: { src: "https://example.org/a.ogg" } });
+    const note = (r.notes ?? []).find((x: any) => x.field === "t0");
+    out.t0note = { r: why(r), note, pass: r.ok && note?.component === "example.org/sound" }; }
+  return [Object.values(out).every((x: any) => x.pass), failing(out)]; }, { "terrain-feature": ["example.org/terrain-feature"], grass: ["example.org/grass"], transform: ["example.org/transform"], sound: ["example.org/sound"] }));
 await C("DF9", "M0: a mis-keyed picture, sound or material with a link nobody may fetch, or a mis-keyed transform the door would rewrite, is refused first for its key, in the same words as schemaRefusal", () => {
   const W = world(); mk(W); const out: any = {};
   for (const [c, value] of [["picture:x", { src: BAD_IMG }], ["sound:x", { src: "https://192.168.1.1/a.ogg" }], ["material:x", { node: "a", texture: BAD_IMG }], ["transform:x", { pos: "a" }]] as const) {
@@ -939,9 +942,11 @@ await C("D15", "each media field is pinned with its kind, and a kind changed, an
   const withMedia = Object.entries(now).filter(([, p]: any) => p.media).map(([n]) => n);
   const unpinned = withMedia.filter((n) => JSON.stringify(pin[n]?.media) !== JSON.stringify(now[n].media));
   const brk = (edit: (p: any) => void, re: RegExp) => { const p = JSON.parse(JSON.stringify(pin)); edit(p); return CAT.pinBreakList(p).some((b: any) => re.test(b.text)); };
-  const kind = brk((p) => { p.sound.media.src = "image"; }, /^sound\.src: media image → audio/), gone = brk((p) => { p.picture.media.extra = "image"; p.picture.fields.extra = "string"; }, /^picture\.extra: media image → none/),
+  const kind = brk((p) => { p.sound.media.src = "image"; }, /^sound\.src: media image → audio/), gone = brk((p) => { p.picture.media.width = "image"; }, /^picture\.width: media image → none/),   // a field that stays, its media entry gone
     added = brk((p) => { delete p.material.media; }, /^material\.texture: media none → image/);
-  return [withMedia.length >= 3 && !unpinned.length && kind && gone && added && !CAT.pinBreakList(pin).some((b: any) => /media/.test(b.text)), { withMedia, unpinned, kind, gone, added }]; });
+  // a field new since the pin may be media from its first day: an addition, never a break
+  const fresh = !brk((p) => { delete p.sound.fields.src; delete p.sound.media.src; }, /^sound\.src: media/);
+  return [withMedia.length >= 3 && !unpinned.length && kind && gone && added && fresh && !CAT.pinBreakList(pin).some((b: any) => /media/.test(b.text)), { withMedia, unpinned, kind, gone, added, fresh }]; });
 await C("D13", "a pin break is acknowledged in the record, not just against the live code: every break between an earlier spec/registry-pin.json and the working tree's is a `  - <break>` line spec/REGISTRY-CHANGELOG.md gained since then: on a branch, the base's (the newest merge-base with origin/anima/upstream main, or --base), which is the branch's net change, what reaches main; on main itself, with no base, or with a --base that isn't an ancestor of HEAD, the pin's previous version too (before its newest change) (D8 compares the pin to the code, so the code and the pin edited together, with no line, passed it)", () => {
   const F = "spec/registry-pin.json"; const now = (f: string) => (fs.existsSync(path.join(T, f)) ? read(f) : null);
   const r = PH.unacknowledged(T, [F], "spec/REGISTRY-CHANGELOG.md", now, (was, is) => CAT.pinBreakList(was[F] ?? {}, is[F] ?? {}).map((b: any) => b.text), argv);

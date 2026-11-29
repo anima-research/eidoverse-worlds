@@ -3,9 +3,10 @@
 // usage: BUN_RUNTIME_TRANSPILER_CACHE_PATH=0 bun test/protocol/fork-copy-check.ts
 //   FC1 a world holding one of everything the authority fills in or stamps when a value is WRITTEN (a home elsewhere, a
 //       reset target with no home, a playing sound, a motion, a sky, a measured collider and model hash, a value a
-//       reaction wrote without its defaults, a rest pose the engine left unrounded) forks, and the fork's state is the
-//       source's, component for component. Each was its own refused fork before (the copy was replayed through every
-//       builder and follow-up, and forkWorld refuses a copy that differs)
+//       reaction wrote without its defaults, a rest pose the engine left unrounded), or a script the copy's own changes would
+//       wake (changed:<comp>), forks, and the fork's state is the
+//       source's, component for component. Five kinds refused a fork on 28a53fdb6 (homes, reset homes, defaults, a rest
+//       pose's rounding, the script); the other five guard the per-site exceptions the seam replaced
 //   FC2 a world stamped with an engine version the server no longer carries, big enough to copy in several acts, forks
 //       with the version it holds: no restamp runs between the copy's acts (it runs at the fork's first act after)
 //   FC3 every act of the copy is fork-copy, and its change ops are the source's components exactly
@@ -30,9 +31,9 @@ const { ok, done } = suite("fork-copy-check", { quiet: true });
 const MODEL = "eidoverse/assets/models/crate_large_red.glb";   // a real catalogue model: measured (a collider shape) and hashed
 await warm([MODEL]);
 let now = 1800000000000;
-function world(name) {
+function world(name, scripted = false) {   // scripted: the host's script sandbox runs (forkWorld's copy opens with it too)
   const dir = path.join(W, name); fs.mkdirSync(dir, { recursive: true });
-  const w = openLive(dir, name, { now: () => now, custodyFile: path.join(W, ".custody.json"), nameOf: () => null, kindOf: () => "human", scripts: null, catalogue: ENGINE_CATALOGUE });
+  const w = openLive(dir, name, { now: () => now, custodyFile: path.join(W, ".custody.json"), nameOf: () => null, kindOf: () => "human", ...(scripted ? {} : { scripts: null }), catalogue: ENGINE_CATALOGUE });
   const refused = [];
   const call = (verb, args = {}) => { now += 100; const r = request(w, "rowan", verb, args); if (!r.ok) refused.push(`${verb}: ${r.refused?.code} ${r.refused?.reason}`); return r; };
   call("create-world", { title: name });
@@ -81,10 +82,17 @@ const KINDS = {
     c("create", { id: "p-1", components: { mesh: { shape: "box", size: [0.3, 0.3, 0.3] }, physics: { kind: "dynamic", who: "member" }, grabbable: {} } });
     c("move", { to: [0, 0, -0.5] }); c("grab", { id: "p-1" }); c("throw", { id: "p-1", v: [0.3, 1.7, 1.1] });
     for (let i = 0; i < 40; i++) { now += 200; c("wait", {}); } },
+  // not a stamp: a script woken by the copy's own changes (changed:<comp>) wrote into the copy between its acts (cold read)
+  "a script that answers changed:label (drainAll inside the copy)": (c) => {
+    c("create", { id: "ea", components: { label: "a" } }); c("create", { id: "eb", components: { label: "b" } });
+    const u = c("upload", { text: `world.on("changed:label", () => world.set("self", "t/n", (world.get("self", "t/n") ?? 0) + 1));\n` });
+    c("set", { id: "ea", component: "script:count", value: { src: u.src, scope: { ids: ["self", "eb"], comps: ["t/n"] }, on: ["changed:label"] } });
+    c("set", { id: "eb", component: "label", value: "b2" }); },
 };
+const SCRIPTED = new Set(["a script that answers changed:label (drainAll inside the copy)"]);
 const fc1 = {}; let n = 0;
 for (const [kind, build] of Object.entries(KINDS)) {
-  const name = `fc1-${++n}`; const { w, call, refused } = world(name); build(call);
+  const name = `fc1-${++n}`; const { w, call, refused } = world(name, SCRIPTED.has(kind)); await build(call);
   const { r, copy } = fork(name, w);
   fc1[kind] = { setup: refused, fork: r.ok ? "ok" : r.err, differences: copy ? differences(w.state(), copy.state()) : null };
 }
@@ -95,7 +103,7 @@ for (const [kind, build] of Object.entries(KINDS)) {
     motion: typeof st(5)["m-1"]?.c.motion?.t0 === "number", sky: typeof st(6)["@world"]?.c.sky?.ts === "number",
     bare: JSON.stringify(st(7)["l-1"]?.c.light) === '{"kind":"point"}',
     shape: !!st(8)["k-1"]?.c.physics?.shape && /^sha256:/.test(st(8)["k-1"]?.c["model-hash"] ?? "") && st(8)["k-2"]?.c.physics?.kind === "kinematic",
-    rest: (st(9)["p-1"]?.c.transform?.pos ?? []).some((x) => Math.round(x * 1000) / 1000 !== x) };
+    rest: (st(9)["p-1"]?.c.transform?.pos ?? []).some((x) => Math.round(x * 1000) / 1000 !== x), script: st(10)["ea"]?.c["t/n"] === 1 };
   ok(Object.values(has).every(Boolean) && Object.values(fc1).every((x) => !x.setup.length), "FC1 (setup) each source holds its kind, built by ordinary requests", { has, setup: Object.fromEntries(Object.entries(fc1).map(([k, x]) => [k, x.setup])) }); }
 const bad = Object.entries(fc1).filter(([, x]) => x.fork !== "ok" || x.differences?.length);
 ok(!bad.length, "FC1 a world holding any kind the authority fills in or stamps on a write forks, and the fork holds exactly what its source does", Object.fromEntries(bad));
