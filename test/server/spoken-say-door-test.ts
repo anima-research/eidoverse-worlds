@@ -41,16 +41,26 @@ const spawnBoth = () => {
 /** "owned" once `url`'s body carries NONCE, "exited" if the child died first, else not yet. */
 const ownedOrGone = async (p: ReturnType<typeof Bun.spawn>, url: string) =>
   p.exitCode != null ? "exited" : (await (await fetch(url, { signal: AbortSignal.timeout(2000) })).text()).includes(NONCE) ? "owned" : undefined;
+/** Kill both, and give a stalled shutdown 5 s before SIGKILL. */
+const stopBoth = async () => {
+  world.kill(); mcpl.kill();
+  await Promise.race([Promise.all([world.exited, mcpl.exited]), Bun.sleep(5000)]);
+  for (const p of [world, mcpl]) if (p.exitCode == null) p.kill(9);
+};
 async function boot() {
   for (let attempt = 1; ; attempt++) {
     spawnBoth();
     const w = await until("the owned world answers /version with our nonce", () => ownedOrGone(world, `http://127.0.0.1:${WPORT}/version`), { ms: 20_000 });
-    const d = w === "owned" ? await until("the owned door answers /healthz with our nonce", () => ownedOrGone(mcpl, `http://127.0.0.1:${MPORT}/healthz`), { ms: 20_000 }) : "exited";
+    // while the door comes up, a world that dies after it was owned fails this at once too
+    const d = w === "owned" ? await until("the owned door answers /healthz with our nonce", async () => world.exitCode != null ? "world exited" : ownedOrGone(mcpl, `http://127.0.0.1:${MPORT}/healthz`), { ms: 20_000 }) : "exited";
     if (w === "owned" && d === "owned") return;
-    const who = w !== "owned" ? `world :${WPORT}` : `door :${MPORT}`;
-    world.kill(); mcpl.kill(); await Promise.all([world.exited, mcpl.exited]);
-    if (attempt === 3) throw new Error(`the ${who} child exited before it answered, 3 times`);
-    console.log(`(the ${who} child exited before it answered, probably a lost port; respawning both on fresh ports)`);
+    const dead = w !== "owned" || d === "world exited" ? world : mcpl, who = dead === world ? `world :${WPORT}` : `door :${MPORT}`;
+    const err = await new Response(dead.stderr as ReadableStream).text().catch(() => "");   // it has exited: this is all of it
+    await stopBoth();
+    // both children say "Failed to start server. Is port N in use?" on a taken port (EADDRINUSE); any other exit is a real failure
+    if (!/Is port \d+ in use|EADDRINUSE/.test(err)) throw new Error(`the ${who} child exited (${dead.exitCode}) before it answered, not for a lost port:\n${err.split("\n").slice(-15).join("\n")}`);
+    if (attempt === 3) throw new Error(`the ${who} child lost its port 3 times`);
+    console.log(`(the ${who} child lost its port to a neighbour; respawning both on fresh ports)`);
   }
 }
 const drain = async (p: ReturnType<typeof Bun.spawn>, name: string) => {
