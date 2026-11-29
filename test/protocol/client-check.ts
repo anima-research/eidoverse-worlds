@@ -35,7 +35,7 @@ process.env.TRUST_NAMES = "1"; // a private test server: the name editbot is the
 const CRATE = "eidoverse/assets/models/crate_large_blue.glb", RED = "eidoverse/assets/models/crate_large_red.glb";
 let worldsDir = "";
 import { idAliases, inPage } from "../harness/idalias.ts";
-import { pause, tryUntil, pageWaiter, WAIT_SCALE } from "../gate/wait.ts";
+import { tryUntil, pageWaiter, WAIT_SCALE } from "../gate/wait.ts";
 import { helloOf } from '../../shared/protocol/hello.js';
 // R 10-17: the scene's names ride as placeholders and minted ids — bob's through IDS (node), the page's own through the page
 // helper (pageIds); every expression sent to the page reads the quoted names as ids (inPage)
@@ -79,10 +79,10 @@ const waitDisk = async (pred: () => boolean, ms = 8000) => (await tryUntil("the 
 const key = (code: string, mods: any = {}) => { const m = Object.entries(mods).map(([k, v]) => `${k}: ${v}`).join(", ");
   return evalJson(`dispatchEvent(new KeyboardEvent('keydown', { code: '${code}', key: '${code}', bubbles: true, ${m} })), dispatchEvent(new KeyboardEvent('keyup', { code: '${code}', key: '${code}', bubbles: true, ${m} })), true`); };
 const page = (js: string) => evalJson(`(async () => { ${js} })()`);
-// a barrier for "nothing was written": the page's own read-only request, on the same socket. The authority writes before
-// it replies, and answers in order those requests that name no model: WorldLog.request awaits warm(modelsIn(args)) per
-// request, so a write naming a model not yet measured can be overtaken. For a write that names none (X2's and F7's
-// would-be transform sets), once this reply is back the write is on disk, or was never sent
+// a barrier for "nothing was written": the page's own read-only request, on the same socket. The server runs one
+// connection's requests in arrival order, each after the one before it has its authority's answer (requestwire.ts
+// inOrder: a write's model warm-up included), and the authority writes before it replies, so once this reply is back a
+// write the page sent before it is on disk, or was never sent
 const barrier = () => page(`return (await (await import('/lib/net.js')).sendRequest('help', {})).ok === true;`);
 // the centre dialog and the Hierarchy, as a person sees them
 const dlgTitle = `(document.querySelector('#confirm-center #cc-title')?.textContent ?? null)`;
@@ -264,8 +264,12 @@ try {
   check("D2 …a copy 0.5 m along x, drawn in the page", !!dup && Math.abs(st1.entities[dup].c.transform.pos[0] - st1.entities[crate].c.transform.pos[0] - 0.5) < 1e-6 && await allRealized([dup]), { dup, host: dup ? await hostsOf([dup]) : null });
 
   // ---- D3: a late reply doesn't undo a newer pick. The copy is selected 400 ms after its reply; a person who has picked
-  // something else by then keeps it ----
+  // something else by then keeps it. The page's timers are watched for that select (panels.js duplicate: the callback that
+  // calls sceneSelect(out)), so the row reads the selection once it has run, not after a fixed pause ----
   { await page(`(await import('/lib/scenegraph.js')).sceneSelect('${crate}'); return true;`);
+    await evalJson(`(() => { const st = globalThis.__d3Timeout = globalThis.setTimeout, n = globalThis.__d3 = { armed: 0, ran: 0 };
+      globalThis.setTimeout = function (fn, ...a) { if (typeof fn === 'function' && /sceneSelect\\(out\\)/.test(String(fn))) { n.armed++; const f = fn; fn = (...x) => { try { return f(...x); } finally { n.ran++; } }; } return st.call(this, fn, ...a); };
+      return true; })()`);
     const nd = myActs().length; await key("KeyD", { altKey: true });
     await page(`(await import('/lib/scenegraph.js')).sceneSelect('${IDS.of("cup")}'); return true;`);
     await waitDisk(() => myActs().length === nd + 1);
@@ -273,8 +277,9 @@ try {
     const dupOf3 = (st) => Object.keys(st.entities).find((k) => k !== crate && k !== dup && k !== IDS.of("cup") && st.entities[k].c.model === st.entities[crate].c.model);
     const armed = await waitDisk(() => !!dupOf3(disk())) && await waitFor(`import('/lib/world.js').then((m) => m.entities.has('${dupOf3(disk())}'))`)
       && await waitFor(`globalThis.__editWrites().undo.at(-1) === ${myActs().at(-1)?.seq}`);   // the page has the reply that armed the select
-    await pause("past the copy's 400 ms select, armed by the reply the page now has", 800);
-    check("D3 a duplicate's late select doesn't replace what was picked after it (the copy landed and was drawn first)", armed && await evalJson(`import('/lib/scenegraph.js').then((m) => m.sceneSelected() === '${IDS.of("cup")}')`), { armed, selection: await evalJson(`import('/lib/edit/panels.js').then((m) => m.selection())`) });
+    const ran = await waitFor(`globalThis.__d3?.armed === 1 && globalThis.__d3.ran === 1`);   // the copy's select has run
+    await evalJson(`(globalThis.setTimeout = globalThis.__d3Timeout, true)`);
+    check("D3 a duplicate's late select doesn't replace what was picked after it (the copy landed and was drawn first, and its select ran)", armed && ran && await evalJson(`import('/lib/scenegraph.js').then((m) => m.sceneSelected() === '${IDS.of("cup")}')`), { armed, ran, timers: await evalJson(`globalThis.__d3`), selection: await evalJson(`import('/lib/edit/panels.js').then((m) => m.selection())`) });
     const st3 = disk(); const extra = Object.keys(st3.entities).filter((k) => !st1.entities[k] && st3.entities[k].c.model === st3.entities[crate].c.model);
     for (const x of extra) await page(`(await import('/lib/net.js')).sendRequest('delete', { id: '${x}' }); return true;`).catch(() => null);
     await waitDisk(() => extra.every((x) => !disk().entities[x])); }
@@ -452,11 +457,11 @@ try {
     n0 = myActs().length; const preT = JSON.stringify(disk().entities[IDS.of("pebble")]?.c.transform);
     await evalJson(`(dispatchEvent(new MouseEvent('mouseup', { bubbles: true, clientX: ${m1?.[0]}, clientY: ${m1?.[1]} })), true)`);
     check("F4 release = ONE act: set the pebble's transform (local to the plinth), expecting where it was", await waitDisk(() => myActs().length === n0 + 1 && myActs().at(-1).e.verb === "set" && myActs().at(-1).e.body.args.id === IDS.of("pebble") && !!myActs().at(-1).e.body.args.expect), myActs().slice(n0).map((a) => a.e.body.args));
-    await waitDisk(() => JSON.stringify(disk().entities[IDS.of("pebble")]?.c.transform) !== preT);   // the change entry, which lands after the request F4 saw
+    const changed = await waitDisk(() => JSON.stringify(disk().entities[IDS.of("pebble")]?.c.transform) !== preT);   // the change entry, which lands after the request F4 saw
     const setT = disk().entities[IDS.of("pebble")]?.c.transform;   // the echo: the page's replica holds the authority's transform, then a frame draws it
     const echoed = await waitFor(`import('/lib/world.js').then((m) => JSON.stringify(m.bagOf('pebble')?.transform) === ${JSON.stringify(JSON.stringify(setT ?? null))})`); await frames(2);
     const pAfter = (await geo(0, 0)).P;
-    check("F5 …and once the authority's echo is drawn, the pebble is where the drag left it", echoed && Math.hypot(...d(pAfter, p1)) < 0.02, { echoed, pAfter, p1 });
+    check("F5 …and once the authority's echo is drawn, the pebble is where the drag left it", changed && echoed && Math.hypot(...d(pAfter, p1)) < 0.02, { changed, echoed, pAfter, p1 });
     // a mesh drag of a thing I locked asks too (the old client stopped it before the authority was asked)
     check("(setup) I lock the pebble", (await page(`return (await (await import('/lib/edit/writes.js')).lock('pebble', true)).ok;`)) === true);
     n0 = myActs().length;
@@ -604,9 +609,10 @@ try {
     const rowsNow = () => evalJson(`(async () => { const W = await import('/lib/world.js'); return __editPanels().rows.filter((id) => !!W.entities.get(id)); })()`);
     const same = (a: any, b: any) => JSON.stringify(a) === JSON.stringify(b);
     // a Hierarchy or Inspector change paints on the next frame (panels.js repaintAll): `fresh` clears the probe hook's trace
-    // before the gesture, `painted` waits for the paint it asked for, instead of a fixed sleep
+    // before the gesture, `painted` waits for a paint after the gesture's LAST ask (a two-click gesture's first click can
+    // paint before the second is dispatched), instead of a fixed sleep
     const fresh = () => evalJson(`(globalThis.__panelTrace = [], true)`);
-    const painted = () => waitFor(`(globalThis.__panelTrace ?? []).some((t) => t[0] === 'paint')`);
+    const painted = () => waitFor(`(() => { const t = globalThis.__panelTrace ?? [], k = (w) => t.findLastIndex((x) => x[0] === w); return k('paint') >= 0 && k('paint') > k('ask'); })()`);
     // four labelled crates at the root, and a fifth riding the second (a branch to fold)
     let made = true; const ms = ["msa", "msb", "msc", "msd"];
     for (const [i, n] of ms.entries()) made = (await bobReq("create", { id: n, model: CRATE, components: { transform: { pos: [20 + i * 2.5, 0, -6 + i * 0.5] }, label: `ms ${n.slice(2)}` } })).ok && made;
