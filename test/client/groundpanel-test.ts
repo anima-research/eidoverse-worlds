@@ -60,6 +60,23 @@ for (const drop of ["grassHeight", "grassDensity"]) {
     else check(`G2-028 ${status}: its own words, not "did not take"`, /×0\.5/.test(you) && new RegExp(status).test(you) && !/did not take|as built$/.test(you), you);
     b.remove();
   }
+  // bot 30: a partial field's other strokes may hold a dial whose count didn't match, so they "don't draw at that
+  // density"; "as built" is only for unavailable (no stroke took it)
+  {
+    draw.applied = { field: true, status: "partial", requested: 0.5, strokes: [{ stroke: "stroke 0", ok: true }, { stroke: "stroke 1", ok: false }] };
+    const b = await mount(PAL);
+    const you = b.querySelector(".state-you")?.textContent ?? "";
+    check("bot 30 partial: the rest don't draw at that density, not 'as built'", /the rest don't draw at that density \(partial\)/.test(you) && !/as built/.test(you), you);
+    b.remove();
+  }
+  // bot 29: grass in the world but no field built yet (a grow in flight): it says so, not "drawing ×0.5"
+  {
+    draw.applied = { field: false, status: "no-field", requested: 0.5, strokes: [] };
+    const b = await mount(PAL);
+    const you = b.querySelector(".state-you")?.textContent ?? "";
+    check("bot 29 no field yet: asked for ×0.5, the grass isn't built yet, not 'drawing'", /asked for ×0\.5 of it; the grass isn't built yet/.test(you) && !/drawing/.test(you), you);
+    b.remove();
+  }
   Object.assign(draw, { quality: "high", shed: 0, eff: 1, applied: { field: false, status: "no-field", strokes: [] } });
   world.st = { entities: {} };
 }

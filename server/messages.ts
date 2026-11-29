@@ -364,7 +364,7 @@ export const MESSAGES: Record<string, (ctx: MsgCtx, msg: any) => void> = {
     // .bans.json (same posture as .sessions.json). Replies come back as
     // `mod` messages; refusals as `error`, like everything else.
     if (!isOperator(c.account)) {   // SERVER_OPERATORS names accounts, never a typed name
-      ws.send(JSON.stringify({ type: "error", error: "server moderation is for this server's operators (SERVER_OPERATORS) — per-world /ban is the world owner's tool" }));
+      ws.send(JSON.stringify({ type: "error", error: "server moderation is for this server's operators (SERVER_OPERATORS) — per-world /ban is for any role with the ban power (moderators and owners by default)" }));
       return;
     }
     if (msg.type === "server-bans") {
