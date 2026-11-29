@@ -72,12 +72,12 @@ async function run() {
   light.shadow.bias = -0.05; pics.e = await shot(); light.shadow.bias = BIAS;
   if (!LEAK) return { arm: ARM, depth, gpuGone, pics };
   // receiveShadow is in the render object's cache key: off then on rebuilds every receiver (what was measured in the loft)
-  phase = 'rounds';
+  phase = 'rounds or collect';   // the rounds run in one task: device.lost can fire only once collect() yields
   for (round = 1; round <= ROUNDS; round++) {
     for (const o of receivers) o.receiveShadow = false; renderer.render(scene, camera);
     for (const o of receivers) o.receiveShadow = true; renderer.render(scene, camera);
   }
-  phase = 'collect'; await collect();
+  await collect();
   const stale = refs.filter((r) => r.round >= 1 && r.round < ROUNDS);
   return { arm: ARM, revision: THREE.REVISION, built: refs.length, alive: refs.filter((r) => r.w.deref()).length, stale: stale.length, staleAlive: stale.filter((r) => r.w.deref()).length,
     heapMB: Math.round(performance.memory.usedJSHeapSize / 1048576), depth, gpuGone, pics };
@@ -116,7 +116,7 @@ else {
     const st = by[`stock/${depth}`], le = by[`lean/${depth}`], at = depth === 'default' ? '' : ` [${depth} depth]`;
     const same = (k) => diff(le.pics[k], st.pics[k]);
     const fresh = by[`fresh/${depth}`];
-    if (depth !== 'default') check(`${depth} depth: the renderer took it (and the fresh page's), and its shadow moves with near/far and bias`, st.depth[depth] === true && fresh.depth[depth] === true && diff(st.pics.a, st.pics.b) > 40 && diff(st.pics.a, st.pics.e) > 40, [st.depth, diff(st.pics.a, st.pics.b), diff(st.pics.a, st.pics.e)]);
+    if (depth !== 'default') check(`${depth} depth: the renderer took it (and the fresh page's), and its shadow moves with near/far and bias`, st.depth[depth] === true && fresh.depth[depth] === true && diff(st.pics.a, st.pics.b) > 40 && diff(st.pics.a, st.pics.e) > 40, [st.depth, fresh.depth, diff(st.pics.a, st.pics.b), diff(st.pics.a, st.pics.e)]);
     check(`each shot draws its own shadow map: c after a and b is c drawn first (a stale map shows)${at}`, diff(st.pics.c, fresh.pics.c) <= 2, diff(st.pics.c, fresh.pics.c));
     check(`lean draws the same shadow as stock (max channel difference ≤ 2)${at}`, same('a') <= 2, same('a'));
     check(`…and the same at near 2.2 / far 3.4 (nearly every shadow clipped)${at}`, same('b') <= 2, same('b'));
@@ -124,10 +124,13 @@ else {
     check(`…and the same past a far plane that is not the light's range (the near/far range test shows)${at}`, same('d') <= 2, same('d'));
     check(`…and the same after the bias moves past the first render (a frozen bias shows)${at}`, same('e') <= 2 && diff(st.pics.a, st.pics.e) > 40, [same('e'), diff(st.pics.a, st.pics.e)]);
   }
-  // one exact text is not a page error, and only once a page in this run saw its WebGPU device lost (#380 gates per page;
-  // this gates per run). On windows-latest Chrome destroys the device on every leak page, in rebuild round 3 or 4
-  // ("destroyed", and no script calls destroy()), and three's error scopes, popped with no catch, then reject with it. A real pipeline failure is three's own "Render pipeline creation failed" console error, and still counts unless
-  // its own scope is the one dropped; the pixel rows cover the pipelines the shots draw with.
+  // one exact text is not a page error, and only once a page in this run saw its WebGPU device lost (#380 gates per
+  // page; this gates per run). On windows-latest the device is destroyed on every leak page ("destroyed", and no
+  // script calls destroy()): in probe variants with a frame between the flips it lands in rebuild round 3 or 4; the
+  // shipped rounds run in one task, so the print can only say "rounds or collect". three's error scopes, popped with
+  // no catch, then reject with this text. A real pipeline failure is three's own "Render pipeline creation failed"
+  // console error, and still counts unless its own scope is the one dropped; the pixel rows cover the pipelines the
+  // shots draw with.
   const DROPPED = 'Error: OperationError: Instance dropped in popErrorScope';
   const lost = Object.entries(by).filter(([, r]) => r.gpuGone).map(([k, r]) => `${k}: ${r.gpuGone.reason} "${r.gpuGone.message}" in ${r.gpuGone.phase}`);
   if (lost.length) console.log(`  device lost on ${lost.length} page(s): ${lost.join('; ')}`);
