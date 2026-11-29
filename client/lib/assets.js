@@ -506,7 +506,11 @@ export function keepWhenDropped(obj, key) {
     // not a compile (compileAsync calls it with its queue set: three r186 Renderer._compilationPromises, null in a real
     // frame; renamed, a compile would count: more parking, still one per key) and not a pass with an override material
     // (a shadow map's): the pipelines only a drawn frame builds are the main pass's
-    m.onBeforeRender = function (r, sc) { if (r?._compilationPromises != null || sc?.overrideMaterial) return; drawn.add(obj); delete this.onBeforeRender; };
+    // tagged: draw_batches keeps the mesh batchable. A batched source never draws itself (its batch holds those
+    // pipelines), so it never marks the clone drawn; its unbatchable meshes (transparent, transmissive) do
+    const probe = function (r, sc) { if (r?._compilationPromises != null || sc?.overrideMaterial) return; drawn.add(obj); delete this.onBeforeRender; };
+    probe.keeperProbe = true;
+    m.onBeforeRender = probe;
   });
 }
 setKeeper((root) => {
