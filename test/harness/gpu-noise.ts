@@ -3,7 +3,7 @@
 //
 // Headless Chrome takes the WebGPU device away (harness.ts's GPU guard: ~1 s into a page on Linux; ~0.4 s after boot on
 // windows-latest, comps-parity on main bc9b163a4, run 45781801288). After that three's error scopes reject "Instance dropped
-// in popErrorScope" and the sky's detached finish reports "sky finish". Three suites (colour-picker, crossing-pipelines,
+// in popErrorScope" and the sky's detached finish reports "sky finish". Three suites (colour-picker, water-cross,
 // level-dive) dropped any error whose text merely contained "popErrorScope" or "sky finish", on a live device too, so a
 // real error that happened to say either was swallowed; comps-parity had no filter and failed on the noise alone. Here
 // the two texts are dropped only once the page's GPU is gone, by gpulost.js's verdict (it fires for a lost WebGL context
