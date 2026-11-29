@@ -41,7 +41,7 @@ bus.on('xr:state', (on) => { if (!on && pending) settle(pending.cancel); });
 /** the default path's frame: hidden on the desk (the centre card asks there), a quad in a headset */
 export function initXRAsk() {
   if (api) return api;
-  api = makeFrame('ask', { title: 'question', w: 380, h: 170, minW: 280, minH: 120, hidden: true, collapsible: false, resizable: false });
+  api = makeFrame('ask', { title: 'question', w: 380, h: 170, minW: 280, minH: 120, hidden: true, resizable: false });
   api.xr = true;
   const css = document.createElement('style');
   css.textContent = `[data-frame=ask] .fr-body { padding: 8px; display: flex; flex-direction: column; gap: 6px; }

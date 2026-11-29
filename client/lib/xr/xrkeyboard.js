@@ -61,7 +61,7 @@ function paint() {
 
 export function initXRKeyboard() {
   if (api) return api;
-  api = makeFrame('keyboard', { title: 'keyboard', w: 440, h: 176, minW: 300, minH: 140, hidden: true, collapsible: false, resizable: false });
+  api = makeFrame('keyboard', { title: 'keyboard', w: 440, h: 176, minW: 300, minH: 140, hidden: true, resizable: false });
   api.xr = true;   // domquad.js mounts every xr-flagged frame as a quad
   const css = document.createElement('style');
   css.textContent = `[data-frame=keyboard] .fr-body { padding: 4px; display: flex; flex-direction: column; gap: 3px; }
