@@ -146,7 +146,7 @@
   "bare-wait": 6
  },
  "test/protocol/build-probe.ts": {
-  "bare-wait": 5
+  "bare-wait": 4
  },
  "test/protocol/catalogue-check.ts": {
   "own-ok": 1

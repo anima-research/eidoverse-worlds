@@ -3,6 +3,7 @@
 // Mutations (must go red): in client/lib/ui/rolespanels.js paintAccess, send the door batch as `{ ops }`; read `dr.gen` in the warning.
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { suite } from "../gate/suite.ts";
+import { pause } from "../gate/wait.ts";
 GlobalRegistrator.register({ width: 800, height: 600 });
 import { mock } from "bun:test";
 const S = suite("rolespanels-access");
@@ -71,7 +72,7 @@ for (const door of ["open", "public"]) {
   const card = made["ws-card"]; document.body.append(card.body);
   replica.st.entities["@world"].c = { about: { name: "Old", text: "old blurb" } };
   _test.paintCard(card.body);
-  const fire = async () => { for (const f of on["log-applied"] ?? []) f(); await new Promise((r) => setTimeout(r, 200)); };   // the repaint waits 150 ms
+  const fire = async () => { for (const f of on["log-applied"] ?? []) f(); await pause("the repaint's 150 ms debounce, and a frame", 200); };
   const field = (k: string) => (card.body.querySelector(`[data-k=${k}]`) as any)?.value;
   replica.st.entities["@world"].c = { about: { name: "Theirs", text: "their blurb" } };
   await fire();
