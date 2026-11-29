@@ -1121,9 +1121,11 @@ function warmXRPipelines() {
     if (presenting) { tee('[xr] pipeline pre-warm skipped: a session started first (the entry compile warms the eyes)'); return; }
     // one compile through three's own eyes (xrpass.js withXREyes), no target bound: it lands in the render context the headset uses
     const t0 = performance.now();
-    try { await withXREyes(renderer, (eyes) => compileEverything(eyes)); }
+    let ran = false;   // withXREyes skips a session that started inside setSession's await, before its first pose
+    try { await withXREyes(renderer, (eyes) => { ran = true; return compileEverything(eyes); }); }
     catch (e) { report('xr pipeline warm', e); }
-    tee(`[xr] pipelines pre-warmed for the eyes in ${(performance.now() - t0).toFixed(0)} ms (entry should now show programs≈0)`);
+    tee(ran ? `[xr] pipelines pre-warmed for the eyes in ${(performance.now() - t0).toFixed(0)} ms (entry should now show programs≈0)`
+      : '[xr] pipeline pre-warm skipped: the session started during setSession (the entry compile warms the eyes)');
   }, { p: P_AMBIENT });
 }
 export async function initXR() {

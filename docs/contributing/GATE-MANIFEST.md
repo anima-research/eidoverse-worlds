@@ -639,7 +639,6 @@ time.
 | 458 | vrmic-exec | browser | `test/client/vrmic-exec-test.mjs` | Chromium | 0.5 s | 180 s |
 | 459 | xr-nullfb | browser | `test/client/xr-nullfb-test.mjs` | Chromium | 0.3 s | 180 s |
 | 460 | client-tools | browser | `test/harness/run-client.ts --import-only --skip-suites --strict-env` | Chromium | 202 s | 1010 s |
-| 461 | xr-headset-entry-probe | browser | `test/client/xr-headset-entry-probe.mjs` | Chromium | 240 s | 1200 s |
 
-Lanes: core 18 suites (~79 s), main 421 (~2287 s), browser 22 (~1468 s); 461 suites in all.
+Lanes: core 18 suites (~79 s), main 421 (~2287 s), browser 21 (~1228 s); 460 suites in all.
 <!-- END GENERATED -->
