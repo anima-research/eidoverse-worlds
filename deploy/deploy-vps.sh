@@ -41,7 +41,7 @@ over=$(sudo sh -c 'grep -lE "^[[:space:]]*(WORLDS_DIR|BACKUPS_DIR|OPT_DIR|SESSIO
 # user (below), nobody stands in for it: a new system user in no other group reads what nobody reads.
 as=eidoverse; id -u eidoverse >/dev/null 2>&1 || as=nobody
 for f in .env .env.* services/chatbridge/.env services/chatbridge/.env.*; do
-  [ ! -e "$f" ] || sudo -u "$as" test -r "$f" || old_layout "$f is not readable by eidoverse, so the units would run without it: move what it sets to /etc/eidoverse/<unit>.env"
+  [ ! -e "$f" ] || sudo -u "$as" test -r "$f" || old_layout "$f is not readable by the units' user ($as), so the units would run without it: move what it sets to /etc/eidoverse/<unit>.env"
 done
 # the agents' tokens are read by the units themselves, not by systemd: through a 0700 /etc/eidoverse they would see
 # no enrolments, and say only that the registry is missing or unreadable
@@ -49,7 +49,7 @@ for pair in eidoverse:AGENT_TOKENS_PATH eidoverse-mcpl:MCPL_TOKENS; do
   IFS=: read -r name var <<<"$pair"
   tok=$(systemctl show -p Environment --value "$name" | tr ' ' '\n' | sed -n "s/^$var=//p")
   [ -z "$tok" ] || ! sudo test -e "$tok" || sudo -u "$as" test -r "$tok" \
-    || refuse "$tok is not readable by eidoverse ($name.service reads it): /etc/eidoverse must be 755, the file root:eidoverse 0640"
+    || refuse "$tok is not readable by the units' user ($as; $name.service reads it): /etc/eidoverse must be 755, the file root:eidoverse 0640"
 done
 
 # bun is the box's, installed and upgraded by hand (docs/operator/RUNNING-A-SERVER.md, "Upgrading bun"), never here

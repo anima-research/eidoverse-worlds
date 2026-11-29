@@ -2,7 +2,7 @@
 # deploy-vps.sh keeps the box's copy equal to this file once it is installed (and makes the eidoverse user it runs as).
 # Installing it by hand, the user first:
 #   id -u eidoverse >/dev/null 2>&1 || sudo useradd --system --user-group --no-create-home --home-dir /nonexistent --shell /usr/sbin/nologin eidoverse
-#   sudo install -D -m 600 /dev/null /etc/eidoverse/eido-chatbridge.env
+#   sudo test -e /etc/eidoverse/eido-chatbridge.env || sudo install -D -m 600 /dev/null /etc/eidoverse/eido-chatbridge.env
 #   sudoedit /etc/eidoverse/eido-chatbridge.env   # WORLD_TOKEN=…, DISCORD_TOKEN=…, CHANNEL_ID=…, one per line
 #   sudo cp deploy/eido-chatbridge.service /etc/systemd/system/
 #   sudo systemctl daemon-reload && sudo systemctl enable --now eido-chatbridge
