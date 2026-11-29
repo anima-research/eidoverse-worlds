@@ -95,6 +95,8 @@ const run = (file: string): Promise<Res> => new Promise((done) => {
   if (needsMcpl(src) && !mcplDeps) return done({ file, kind: strictEnv ? "red" : "env", why: "mcpl/node_modules missing: ln -s <a checkout with deps>/mcpl/node_modules mcpl/", ms: 0 });
   // detached on POSIX only (a group to kill), as run.ts: on Windows a detached child has no console, so every console program
   // a test starts opened a window of its own, left open when it failed (~50 a run on one Windows laptop, 11-28). The kill walks parent links there.
+  // windowsHide with no inherited stdio is CREATE_NO_WINDOW: the test gets a console of its own, with no window (shared by
+  // the children it starts without windowsHide), so a console Ctrl+C in ours never reaches the test (PG24, Rookery #387)
   const ch = spawn(process.execPath, [file], { cwd: ROOT, detached: process.platform !== "win32", windowsHide: true, env: { ...process.env, BUN_RUNTIME_TRANSPILER_CACHE_PATH: "0" }, stdio: ["ignore", "pipe", "pipe"] });
   live.set(ch.pid!, ch); inFlight.set(ch.pid!, [rel(file), t0]); let out = ""; let timedOut = false;
   ch.stdout.on("data", (d) => { out += d; }); ch.stderr.on("data", (d) => { out += d; });

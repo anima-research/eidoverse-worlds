@@ -112,8 +112,9 @@ export async function killSuiteAsync(root: number, sig: NodeJS.Signals, platform
 /** At exit, nothing async: signal each group (POSIX), or kill every still-running root's tree with one bounded synchronous
  *  taskkill (Windows). It has to end before we do: a child spawned attached is in Bun's kill-on-close job and dies with us,
  *  and then /T finds nothing of what it started (a non-Bun grandchild, a detached leaf): a kill started and left running
- *  orphaned both (PG24). One taskkill names every root, so the wait is one bound, not one per root. The caller passes
- *  only roots it knows are still running. */
+ *  orphaned both (PG24). One taskkill names every root, so the wait is one bound, not one per root. On Windows the caller
+ *  passes only roots it knows are still running (an exited root's id may be someone else's by now); on POSIX it may pass an
+ *  exited leader too, since its group outlives it while a member runs (run-client). */
 export function killSuiteAtExit(roots: number | number[], platform: NodeJS.Platform = process.platform, ms = 5000): void {
   const ids = [roots].flat();
   if (platform !== "win32") { for (const r of ids) try { process.kill(-r, "SIGKILL"); } catch { /* gone */ } return; }
