@@ -249,6 +249,50 @@ try {
       answer = async () => new Response(vrm);
       const again = await HeadlessBody.create("http://slow.test", "store/silent.vrm");
       check("...and one whose server never answers aborts its fetch at the deadline, and isn't kept", silent === null && sig?.aborted === true && again !== null, `${silent}, signal aborted ${sig?.aborted}, then ${again}`);
+      // bot #392 5, 15: a 4xx is an answer about the file (none here), kept as nothing to read, as a geometry read keeps
+      // one; a 5xx is asked again. Either way the error's body is let go unread, not left open to its deadline
+      const errorAnswer = (status: number, cut: { n: number }) => () => Promise.resolve(new Response(new ReadableStream({
+        start(c) { c.enqueue(new TextEncoder().encode("<html>no</html>")); }, cancel() { cut.n++; } }), { status }));
+      seen.length = 0;
+      const cut404 = { n: 0 };
+      answer = errorAnswer(404, cut404) as any;
+      await rigBonesFor("http://err.test", "store/gone.vrm"); await rigBonesFor("http://err.test", "store/gone.vrm");
+      check("an avatar file the server answers 404 is kept as nothing to read: asked once, its body let go unread (bot #392 5, 15)",
+        seen.length === 1 && cut404.n === 1, `${seen.length} read(s), ${cut404.n} cancelled`);
+      seen.length = 0;
+      const cut503 = { n: 0 };
+      answer = errorAnswer(503, cut503) as any;
+      await rigBonesFor("http://err.test", "store/busy.vrm"); await rigBonesFor("http://err.test", "store/busy.vrm");
+      check("...and one it answers 503 is asked again, each answer's body let go unread", seen.length === 2 && cut503.n === 2, `${seen.length} read(s), ${cut503.n} cancelled`);
+      // bot #392 6: a server that answers the header's Range (206) but the JSON's with the whole file (200: a proxy, or a
+      // server changed between the two) is read only to the JSON's end, as a first 200 is, not to the deadline
+      seen.length = 0;
+      const second = { n: 0 };
+      answer = (() => { const sig2 = seen.at(-1)?.signal as AbortSignal | undefined;
+        if (seen.length === 1) return Promise.resolve(new Response(vrm.slice(0, 20), { status: 206, headers: { "content-range": `bytes 0-19/${vrm.length}` } }));
+        return Promise.resolve(new Response(new ReadableStream({ start(c) { c.enqueue(vrm.slice(0, jsonEnd)); sig2?.addEventListener("abort", () => { try { c.error(sig2.reason); } catch {} }); }, cancel() { second.n++; } }))); }) as any;
+      const mixed = await rigBonesFor("http://mixed.test", "store/mixed.vrm");
+      check("a JSON read answered 200 after a ranged header is read to the JSON's end and cancelled (bot #392 6)", !!mixed?.bones.length && second.n === 1, `${JSON.stringify(mixed)}, ${second.n} cancelled`);
+      // bot #392 10: a whole-file answer that ends inside its declared JSON chunk was cut off: a failed read, asked again,
+      // not kept as a file with nothing to read
+      seen.length = 0;
+      answer = async () => new Response(vrm.slice(0, jsonEnd - 10));
+      const cutOff = await rigBonesFor("http://cut.test", "store/cut.vrm");
+      answer = async () => new Response(vrm);
+      const whole = await rigBonesFor("http://cut.test", "store/cut.vrm");
+      check("a whole-file answer cut off inside its JSON chunk isn't kept: the next read gets the rig (bot #392 10)", cutOff === null && !!whole?.bones.length && seen.length === 2, `${JSON.stringify(cutOff)} then ${!!whole}, ${seen.length} read(s)`);
+      // bot #392 13: a GLB whose JSON is a bare value (1) is no model: the body is null, not a rejected create
+      const glbOf = (json: string) => { const j = new TextEncoder().encode(json.padEnd(Math.ceil(json.length / 4) * 4, " ")), b = new Uint8Array(20 + j.length), dv = new DataView(b.buffer);
+        dv.setUint32(0, 0x46546c67, true); dv.setUint32(4, 2, true); dv.setUint32(8, b.length, true); dv.setUint32(12, j.length, true); dv.setUint32(16, 0x4e4f534a, true); b.set(j, 20); return b; };
+      answer = async () => new Response(glbOf("1"));
+      const bare = await HeadlessBody.create("http://bare.test", "store/bare.vrm").then((b) => ({ b }), (e) => ({ e: String(e) }));
+      check("a GLB whose JSON is a bare number makes no body, and doesn't throw (bot #392 13)", !("e" in bare) && bare.b === null, JSON.stringify(bare));
+      // bot #392 11: a file that isn't a model still says so in the door's log, for the body that slumps on it
+      const logged: string[] = [], realError = console.error;
+      console.error = (...a: unknown[]) => { logged.push(a.map(String).join(" ")); };
+      try { answer = async () => new Response("<html><body>a page, not a model</body></html>"); await HeadlessBody.create("http://page.test", "store/page.vrm"); }
+      finally { console.error = realError; }
+      check("a body whose file isn't a model logs that it will slump, naming the file (bot #392 11)", logged.some((l) => l.includes("page.test/library/store/page.vrm") && /slump/.test(l)), JSON.stringify(logged));
     } finally { AbortSignal.timeout = ((ms: number) => { const sig = realTimeout(ms); timed.set(sig, ms); return sig; }) as typeof AbortSignal.timeout; } }
 
   // G6-034: a posture clip roster (/animations) that failed to load isn't kept as empty for the body's life: the next
