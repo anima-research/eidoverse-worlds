@@ -259,27 +259,33 @@ ok([ann, bob, vic].every((c) => c.of("snapshot").length === 1), "S4 no resync wa
   // G4-166: WorldAgent has no verb() (a stub of one could never fire). The guard that can: every request frame the agent
   // sends must have a waiter for its answer (request() registers one first); one without is a fire-and-forget
   const sentReqs: string[] = [], unwaited: string[] = [];
+  // (#376 review 11) a waiter alone doesn't show the tool awaited it: each request a tool starts must be answered before
+  // the tool returns. (#376 review 12) and the guard watches one socket, so the agent must still be on it at the end
+  const ws5 = ag.ws, inflight = new Set<number>(), late: string[] = []; let seq = 0;
+  { const req = ag.request.bind(ag); ag.request = (verb: string, ...r: any[]) => { const k = ++seq; inflight.add(k); return Promise.resolve(req(verb, ...r)).finally(() => inflight.delete(k)); }; }
+  const H5: any = new Proxy(HANDLERS, { get: (t: any, k: string) => async (...x: any[]) => { const before = new Set(inflight); const r = await t[k](...x);
+    for (const id of inflight) if (!before.has(id)) late.push(k); return r; } });
   { const send = ag.ws.send.bind(ag.ws); ag.ws.send = (d: any) => { try { const m = JSON.parse(String(d)); if (m?.type === "request") { sentReqs.push(m.verb); if (!ag.pendingRequests?.has(m.id)) unwaited.push(m.verb); } } catch {} return send(d); }; }
   // R 10-17: the agent names what it makes with a placeholder; the reply says the handle and the id it became
-  const sp = await HANDLERS.create(ag, { model: "test/cup.glb", place: { at: [2, 2] }, id: "$agentcup" }, {} as any, "create");
+  const sp = await H5.create(ag, { model: "test/cup.glb", place: { at: [2, 2] }, id: "$agentcup" }, {} as any, "create");
   { const m = / id ([a-z2-7]{26})/.exec(sp.content[0].text); if (m) IDS.map.set("agentcup", m[1]); }
   ok(!sp.isError && new RegExp(`created \\[${IDS.of("agentcup").slice(0, 4)}[a-z2-7]*\\]`).test(sp.content[0].text) && /^[a-z2-7]{26}$/.test(IDS.of("agentcup")), "S5 the agent's create waits for the authority and says what it made (its handle and minted id)", sp.content[0].text);
-  const rm = await HANDLERS.act(ag, { verb: "delete", args: { id: IDS.of("cup") } }, {} as any, "act");
+  const rm = await H5.act(ag, { verb: "delete", args: { id: IDS.of("cup") } }, {} as any, "act");
   ok(rm.isError && /locked/.test(rm.content[0].text), "S5 the agent's act delete of a locked thing comes back as an error naming the lock (PARITY (d)1)", rm.content[0].text);
-  const dr = await HANDLERS.act(ag, { verb: "place", args: { id: IDS.of("agentcup"), on: IDS.of("tbl") } }, {} as any, "act");
+  const dr = await H5.act(ag, { verb: "place", args: { id: IDS.of("agentcup"), on: IDS.of("tbl") } }, {} as any, "act");
   ok(!dr.isError && /"ok": true/.test(dr.content[0].text), "S5 the act tool exposes the protocol's vocabulary (relational place)", dr.content[0].text.slice(0, 200));
-  const un0 = await HANDLERS.act(ag, { verb: "undo", args: {} }, {} as any, "act");
+  const un0 = await H5.act(ag, { verb: "undo", args: {} }, {} as any, "act");
   ok(un0.isError && /locked/.test(un0.content[0].text), "S5 undoing that place is refused now (the inverse goes through admit: the table is locked)", un0.content[0].text.slice(0, 200));
-  await HANDLERS.act(ag, { verb: "set", args: { id: IDS.of("agentcup"), component: "label", value: "mine", throughLock: true } }, {} as any, "act");
-  const un = await HANDLERS.act(ag, { verb: "undo", args: { throughLock: true } }, {} as any, "act");
+  await H5.act(ag, { verb: "set", args: { id: IDS.of("agentcup"), component: "label", value: "mine", throughLock: true } }, {} as any, "act");
+  const un = await H5.act(ag, { verb: "undo", args: { throughLock: true } }, {} as any, "act");
   ok(!un.isError && /"label": null/.test(un.content[0].text), "S5 …and an undo the agent may make goes through (agents had none: PARITY (b)1)", un.content[0].text.slice(0, 200));
   // slice 3c: the agent folds the log stream itself (joined replica), never the v1 projection
   ok(ag.replica?.active === true && ag.entities.has(IDS.of("agentcup")), "S5b the agent folds the authority's own stream, and sees what it made there", [ag.replica?.active, [...ag.entities.keys()]]);
   // R 10-17: the agent names its plank with a placeholder and a label; the set reaches it by that label
-  const mk = await HANDLERS.act(ag, { verb: "create", args: { id: "$plank", model: "test/table.glb", components: { label: "plank" }, place: { at: [6, 6] } } }, {} as any, "act");
+  const mk = await H5.act(ag, { verb: "create", args: { id: "$plank", model: "test/table.glb", components: { label: "plank" }, place: { at: [6, 6] } } }, {} as any, "act");
   await tryUntil("the agent knows the plank", () => "id" in ag.thingRef("plank"), { ms: 2000, step: 50 });
   { const t = ag.thingRef("plank"); if ("id" in t) IDS.map.set("plank", t.id); }
-  const sc = await HANDLERS.act(ag, { verb: "set", args: { id: "plank", component: "transform", value: { pos: [6, 0, 6], q: [0, 0, 0, 1], scale: [2, 1, 0.5] } } }, {} as any, "act");
+  const sc = await H5.act(ag, { verb: "set", args: { id: "plank", component: "transform", value: { pos: [6, 0, 6], q: [0, 0, 0, 1], scale: [2, 1, 0.5] } } }, {} as any, "act");
   ok(!mk.isError && !sc.isError, "S5b (the agent makes a plank and stretches it)", [mk.content[0].text.slice(0, 160), sc.content[0].text.slice(0, 160)]);
   await tryUntil("the agent holds the plank stretched", () => JSON.stringify(ag.entities.get(IDS.of("plank"))?.scale3) === "[2,1,0.5]", { ms: 2000, step: 50 });
   ok(JSON.stringify(ag.entities.get(IDS.of("plank"))?.scale3) === "[2,1,0.5]", "S5b a stretched thing stays stretched in what the agent holds (the v1 replay flattened it)", ag.entities.get(IDS.of("plank")));
@@ -290,11 +296,11 @@ ok([ann, bob, vic].every((c) => c.of("snapshot").length === 1), "S4 no resync wa
   ok(ag.senses.skyState?.hours === 7, "S5c the agent's sky follows a world's sky", ag.senses.skyState);
   ok(ag.inbox.some((m) => m.kind === "say" && m.who === "Ann" && m.text === "hello, agent") && ag.st.recentChat?.some((m) => m.text === "hello, agent"), "S5c …and a chat line lands in its inbox and its chat window", [ag.inbox.slice(-2), ag.st.recentChat?.slice(-1)]);
   // the agent's own voice and its reading of the log, with no v1 verb on the wire (3c: the server refuses them now)
-  await HANDLERS.say(ag, { text: "hello, Ann" }, {} as any, "say");
+  await H5.say(ag, { text: "hello, Ann" }, {} as any, "say");
   const saidOnDisk = async () => readLog(fs.readFileSync(path.join(W4, "garden", "world.jsonl"))).some((e) => e.kind === "say" && e.actor === BOB && e.body?.text === "hello, Ann");
   await tryUntil("the agent's say is on disk", saidOnDisk, { ms: 2000, step: 50 });
   ok(await saidOnDisk(), "S5d the agent's say reaches a world's log (as a request, spelled by the agent)");
-  const wh = await HANDLERS.world_history(ag, { limit: 20 }, {} as any, "world_history");
+  const wh = await H5.world_history(ag, { limit: 20 }, {} as any, "world_history");
   ok(!wh.isError && /Bob: set /.test(wh.content[0].text) && /say "hello, Ann"|hello, Ann/.test(wh.content[0].text), "S5d world_history in a world reads the log (acts and says), not v1's chat-only history", wh.content[0].text.slice(0, 400));
   // S5e: the agent at a thing's sockets (shared/sockbody.js; its seats are socket children): look says what each does;
   // attach picks by action/socket, asks the authority (who), and keeps to how the seat lets you go (leaveBy) and whether
@@ -307,26 +313,27 @@ ok([ann, bob, vic].every((c) => c.of("snapshot").length === 1), "S4 no resync wa
   // wait for all three
   await tryUntil("the agent has the carriage's three seats", () => ag.socketsOf(IDS.of("carriage")).length >= 3, { ms: 2000, step: 50 });
   const seatId = (n: string) => ag.socketsOf(IDS.of("carriage")).find((x: any) => x.name === n)?.id;
-  const lk = (await HANDLERS.look(ag, {}, {} as any, "look")).content[0].text;
+  const lk = (await H5.look(ag, {}, {} as any, "look")).content[0].text;
   ok(/box: drive \(.*lets you go when the world does \(detach \{escape: true\} gets you up anyway\)/.test(lk) && /throne: sit \([^·]*owners only/.test(lk), "S5e look says what each seat does (box holds you; the throne is owners only)", lk.split("\n").filter((l) => /carriage|throne:|box:|rumble:/.test(l)));
   // grabbable (slice 5): look says what a hand may do with a thing, the authority's own reading (shared/grab.js describeGrab)
   ok((await ann.req("create", { id: "lantern", model: "test/cup.glb", place: { at: [9, 7] }, components: { grabbable: { who: "member", use: { down: "light" }, release: "return", prompt: "Take the lantern" } } })).ok, "S5g (Ann makes a lantern anyone may carry)");
   await tryUntil("the agent sees the lantern is grabbable", () => ag.entities.get(IDS.of("lantern"))?.grabbable, { ms: 2000, step: 50 });
-  const lk2 = (await HANDLERS.look(ag, {}, {} as any, "look")).content[0].text;
+  const lk2 = (await H5.look(ag, {}, {} as any, "look")).content[0].text;
   const lh = ag.handle(IDS.of("lantern"));   // look reads a thing by its handle (R 10-17)
   ok(lk2.split("\n").some((l) => l.includes(`[${lh}]`) && /Take the lantern \(anyone may pick it up;[^\n]*use while held: light;[^\n]*goes home when let go\)/.test(l) && l.includes(`act {verb: "grab", args: {id: "${lh}"}}`)), "S5g look says a grabbable thing can be picked up, by whom, what using it does and where it goes", lk2.split("\n").filter((l) => /lantern/.test(l)));
   ok(["throne", "box", "rumble"].every((n) => !!seatId(n) && !lk.includes(seatId(n)!)) && /Things \(\d+\)/.test(lk), "S5e look lists the seats under the carriage by name, never as things of their own (nor as things it carries)", lk.split("\n").filter((l) => /carriage|empty|throne/.test(l)));
-  const thId = await HANDLERS.attach(ag, { to: seatId("throne") }, {} as any, "attach");
+  const thId = await H5.attach(ag, { to: seatId("throne") }, {} as any, "attach");
   ok(thId.isError && /rights/.test(thId.content[0].text) && !ag.myOccupancy, "S5e attach takes a socket's own id too (the throne's: the authority still refuses a builder)", thId.content[0].text);
-  const th = await HANDLERS.attach(ag, { to: IDS.of("carriage"), socket: "throne" }, {} as any, "attach");
+  const th = await H5.attach(ag, { to: IDS.of("carriage"), socket: "throne" }, {} as any, "attach");
   ok(th.isError && /rights/.test(th.content[0].text) && !ag.myOccupancy, "S5e attach to the owner's throne: the authority refuses a builder", th.content[0].text);
-  const dv = await HANDLERS.attach(ag, { to: IDS.of("carriage"), action: "drive" }, {} as any, "attach");
+  const dv = await H5.attach(ag, { to: IDS.of("carriage"), action: "drive" }, {} as any, "attach");
   ok(!dv.isError && !!seatId("box") && ag.myOccupancy?.to === seatId("box"), "S5e attach {action: 'drive'} picks the driver's box (my seat is its socket child)", [dv.content[0].text, ag.myOccupancy]);
-  const up = await HANDLERS.detach(ag, {}, {} as any, "detach"), wk = await HANDLERS.move(ag, { to: [0, 0, 0] }, {} as any, "move");
+  const up = await H5.detach(ag, {}, {} as any, "detach"), wk = await H5.move(ag, { to: [0, 0, 0] }, {} as any, "move");
   ok(up.isError && wk.isError && ag.myOccupancy?.to === seatId("box"), "S5e …it holds you (leaveBy script): neither detaching nor walking gets you off", [up.content[0].text, wk.content[0].text]);
-  const hop = await HANDLERS.attach(ag, { to: IDS.of("carriage"), socket: "rumble" }, {} as any, "attach");
+  const hop = await H5.attach(ag, { to: IDS.of("carriage"), socket: "rumble" }, {} as any, "attach");
   ok(hop.isError && /from another seat/.test(hop.content[0].text) && ag.myOccupancy?.to === seatId("box"), "S5e …and the rumble seat doesn't take you straight from another (no fromSeat)", hop.content[0].text);
-  ok(sentReqs.includes("create") && sentReqs.includes("place") && !unwaited.length, "S5 every request the agent's tools sent waited for the authority's answer (none fire-and-forget)", { sent: sentReqs.length, unwaited });
+  ok(sentReqs.includes("create") && sentReqs.includes("place") && !unwaited.length && !late.length && ag.ws === ws5,
+    "S5 every request the agent's tools sent waited for the authority's answer before the tool returned (none fire-and-forget), all on the socket the guard watched", { sent: sentReqs.length, unwaited, late, sameSocket: ag.ws === ws5 });
   ag.close(); }
 
 // (Bob's own socket was taken over by S5's agent, which joined as Bob: Vic and the watcher are the bystanders here)
