@@ -106,8 +106,9 @@ const run = (file: string): Promise<Res> => new Promise((done) => {
   // windowsHide with no inherited stdio is CREATE_NO_WINDOW: the test gets a console of its own, with no window (shared by
   // the children it starts without windowsHide), so a console Ctrl+C in ours never reaches the test (PG24, Rookery #387)
   const ch = spawn(process.execPath, bunTest ? ["test", call.arg] : [file], { cwd: call.cwd, detached: process.platform !== "win32", windowsHide: true, env: { ...process.env, BUN_RUNTIME_TRANSPILER_CACHE_PATH: "0" }, stdio: ["ignore", "pipe", "pipe"] });
-  live.set(ch.pid!, ch); inFlight.set(ch.pid!, [rel(file), t0]); let out = ""; let timedOut = false;
-  ch.stdout.on("data", (d) => { out += d; }); ch.stderr.on("data", (d) => { out += d; });
+  live.set(ch.pid!, ch); inFlight.set(ch.pid!, [rel(file), t0]); let out = "", so = "", se = ""; let timedOut = false;
+  // `out` is both pipes in arrival order (the tail a red prints); each pipe is kept on its own too, for the line rules below
+  ch.stdout.on("data", (d) => { out += d; so += d; }); ch.stderr.on("data", (d) => { out += d; se += d; });
   // killSuiteAsync, not process.kill(-pid): a negative pid throws on Windows, so a child past its budget was never killed,
   // its pipes stayed open, "close" never came and the lane wedged (client-tools, windows-latest, 10-23).
   // On Windows a kill costs a process-table (WMI) query, so only a timed-out file pays it: sweeping after every one of
@@ -127,22 +128,27 @@ const run = (file: string): Promise<Res> => new Promise((done) => {
     if (settled) return; settled = true; clearTimeout(grace); ch.stdout.destroy(); ch.stderr.destroy();
     clearTimeout(timer); if (process.platform !== "win32") kill(true); live.delete(ch.pid!); inFlight.delete(ch.pid!);
     const ms = performance.now() - t0; const tail = out.trim().split("\n").slice(-3).join("\n");
-    const dead = linkError(out);
+    // a rule anchored at a line's start reads each pipe on its own, never `out`: the two pipes' chunks interleave there
+    // mid-line, not only between lines. On windows-latest bun writes a crash's GitHub annotation ("::error file=…") to
+    // stderr in pieces, and a check line printed on stdout in between landed inside it ("::error file=  ✓ a row…"),
+    // so the file read as dead: run-client-settle's q row, 3 of 10 Windows runs after #375
+    const pipes = [se, so], find = (re: RegExp, texts = pipes) => { for (const t of texts) { const m = re.exec(t); if (m) return m; } return null; };
+    const dead = pipes.map(linkError).find((d) => d !== null) ?? null;
     if (dead && /^error: Cannot find (?:module|package) '[^./]/.test(dead)) return done({ file, kind: strictEnv ? "red" : "env", why: `a dependency isn't installed here: ${dead.slice(7)}`, ms, tail });
     if (dead) return done({ file, kind: "dead", why: `${dead} (at ${(ms / 1000).toFixed(1)} s)`, ms, tail });
     if (timedOut) return done({ file, kind: "timeout", why: `still running at ${TIMEOUT_S} s`, ms, tail });   // before loaded: a hung top-level await never loaded (#260 187)
     // a stub that never applied loaded the wrong module (stub.ts verifyStubs prints FAIL and exits 1): dead, not loaded
-    const stub = /^FAIL stub (?:never applied|applied to a path that isn't there)[^\n]*/m.exec(out)?.[0];
+    const stub = find(/^FAIL stub (?:never applied|applied to a path that isn't there)[^\n]*/m)?.[0];
     if (importOnly && stub) return done({ file, kind: "dead", why: stub.slice(5), ms, tail });
     // an uncaught TypeError/ReferenceError (an incomplete stub's missing function; a test's own thrown Error is its red, not a
     // load) with the runner's crash mark (a script's "Bun v…" trailer; `bun test`'s "Unhandled error between tests") and no
     // check line or test result anywhere in the output: it died loading, not loaded. Anywhere, not "before the crash":
     // stdout and stderr are two pipes, and their chunks reach `out` in either order (review #375 2, 7). Read with colour codes
     // taken out: harness.ts mkCheck prints its mark as "  \x1b[32m✓" (Rookery #375). PASS too: a dozen tests print "PASS …" rows
-    const plain = out.replace(/\x1b\[[0-9;]*m/g, "");
-    const crash = code ? /^(?:TypeError|ReferenceError): .+$/m.exec(plain) : null;
+    const plain = pipes.map((t) => t.replace(/\x1b\[[0-9;]*m/g, ""));
+    const crash = code ? find(/^(?:TypeError|ReferenceError): .+$/m, plain) : null;
     const mark = bunTest ? /^# Unhandled error between tests$/m : /^Bun v\d/m, ran = bunTest ? /^\s*[1-9]\d* pass$|^\((?:pass|fail)\) /m : /^\s*(?:✓|✗|ok\s|FAIL\s|PASS\b)/m;
-    if (importOnly && crash && mark.test(plain) && !ran.test(plain)) return done({ file, kind: "dead", why: `${crash[0]} (uncaught, at ${(ms / 1000).toFixed(1)} s)`, ms, tail });
+    if (importOnly && crash && find(mark, plain) && !find(ran, plain)) return done({ file, kind: "dead", why: `${crash[0]} (uncaught, at ${(ms / 1000).toFixed(1)} s)`, ms, tail });
     if (importOnly) return done({ file, kind: "loaded", ms });
     if (code === 0) return done({ file, kind: "pass", ms });
     if (code === 2 && /no browser|no chrome|chromium|no gpu|webgpu/i.test(out)) return done({ file, kind: "env", why: tail.split("\n").pop(), ms, tail });
