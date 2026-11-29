@@ -4,7 +4,7 @@
 //                                                                                 "Export named … not found", no missing module
 //   BUN_RUNTIME_TRANSPILER_CACHE_PATH=0 bun test/harness/run-client.ts                  every file run to the end, sorted pass / red /
 //                                                                                 dead at import / timed out / env / skipped
-//                                                                                 (a bun:test file, test()/describe, runs only under `bun test`, not here)
+//                                                                                 (a bun:test file, test()/describe, runs under `bun test`, as the gate's harness/bun-test.ts)
 //   … --jobs 4  --timeout 90  --slow (run the SLOW table too)  --unreached (list only)  <name-fragment> … (only those)
 //
 // A test whose stub or import graph broke dies before its first check and says nothing a person reads (six "stub missing
@@ -19,7 +19,7 @@
 import { readdirSync, readFileSync, existsSync } from "node:fs";
 import { join, relative, basename } from "node:path";
 import { spawn, spawnSync } from "node:child_process";
-import { SUITES, browserLauncher, suitePath } from "../gate/suites.ts";
+import { SUITES, browserLauncher, bunTestCall, suitePath } from "../gate/suites.ts";
 import { killSuiteAsync, killSuiteAtExit } from "../gate/procgroup.ts";
 
 const ROOT = join(import.meta.dir, "..", "..");
@@ -47,6 +47,9 @@ const SLOW: Record<string, string> = {
   "contact-mutation-test.ts": "six mutations, each a full run of a reach suite (~minutes)",
 };
 
+// a bun:test file: an import at a line's start that takes test, it or describe from bun:test (any alias), or the namespace
+const isBunTestFile = (src: string) => /^\s*import\s+\*\s+as\s+\w+\s+from\s*["']bun:test["']/m.test(src)
+  || [...src.matchAll(/^\s*import\s*\{([^}]*)\}\s*from\s*["']bun:test["']/gm)].some((m) => m[1].split(",").some((n) => /^\s*(?:test|it|describe)\b/.test(n)));
 const isTest = (n: string) => /-(test|check)\.(ts|mjs|js)$/.test(n);
 const NOT_TESTS = new Set(["harness", "stubs", "fixtures", "labs", "water", "node_modules"]);
 const under = (d: string): string[] => readdirSync(d, { withFileTypes: true }).flatMap((e) =>
@@ -57,14 +60,16 @@ const launchesBrowser = (f: string) => browserLauncher(f) !== null;
 
 // what the other runners reach
 const reached = new Set<string>();
-for (const [, file] of SUITES) reached.add(rel(suitePath(file)));
+// a row's runner and each file argument it takes (bun-test.ts plus a test file), as hygiene-check's ungatedTests reads them
+const rowFiles = (file: string) => [rel(suitePath(file)), ...file.split(" ").slice(1).filter((a) => /\.(?:ts|mjs|js)$/.test(a)).map((a) => rel(join(ROOT, a)))];
+for (const [, file] of SUITES) for (const f of rowFiles(file)) reached.add(f);
 const pkg = JSON.parse(readFileSync(join(ROOT, "package.json"), "utf8"));
 for (const s of Object.values(pkg.scripts ?? {}) as string[]) for (const m of s.matchAll(/(?:tools|test)\/[\w./-]+/g)) reached.add(m[0]);
 const unreached = files.map(rel).filter((p) => !reached.has(p));
 // --skip-suites: the gate runs each of its own suites in full (a load error fails that suite), so loading them here
 // again is the same check twice; on windows-latest those 26 files, each run to the 15 s cap, were what pushed the lane
 // past its budget (358 s, 478 s, then >1010 s on three runs, 10-23)
-const gateSuite = new Map<string, string>(); for (const [n, file] of SUITES) gateSuite.set(rel(suitePath(file)), n);
+const gateSuite = new Map<string, string>(); for (const [n, file] of SUITES) for (const f of rowFiles(file)) gateSuite.set(f, n);
 
 if (flag("--unreached")) {
   console.log(`${unreached.length} of ${files.length} test files are reached by no other runner (test/gate/run.ts, package.json):`);
@@ -80,18 +85,28 @@ const mcplDeps = !process.env.RUN_CLIENT_NO_MCPL && existsSync(join(ROOT, "mcpl/
 const needsMcpl = (src: string) => /from\s+["'][^"']*\.\.\/mcpl\//.test(src) || /["'][^"']*mcpl\/[\w/-]+\.ts["']/.test(src);
 
 const OUTPUT_GRACE_MS = 2000;
-const live = new Set<number>(), inFlight = new Map<number, [string, number]>();
+// live: on Windows a child that has exited but not closed is skipped at exit, since Windows may already have reused its pid.
+// Not on POSIX: there the group outlives its leader while a member runs (one holding the pipes, in the output grace), and
+// kill(-pid) reaches only that group (run-client-settle's at-exit row)
+const live = new Map<number, ReturnType<typeof spawn>>(), inFlight = new Map<number, [string, number]>();
 // CI: every 60 s, stderr names the files still running, so a lane killed from outside says where it stuck (#260 run 41014925239: 1010 s, no output)
 if (process.env.CI || process.env.RUN_CLIENT_HEARTBEAT) setInterval(() => { if (inFlight.size) process.stderr.write(`[run-client] still running: ${[...inFlight.values()].map(([f, t]) => `${f} ${((performance.now() - t) / 1000).toFixed(0)} s`).join(", ")}\n`); }, Number(process.env.RUN_CLIENT_HEARTBEAT) || 60_000).unref();
-for (const sig of ["SIGINT", "SIGTERM", "SIGHUP"] as const) process.on(sig, () => { for (const pid of live) killSuiteAtExit(pid); process.exit(130); });
+for (const sig of ["SIGINT", "SIGTERM", "SIGHUP"] as const) process.on(sig, () => { killSuiteAtExit([...live].filter(([, c]) => process.platform !== "win32" || (c.exitCode == null && c.signalCode == null)).map(([p]) => p)); process.exit(130); });
 type Res = { file: string; kind: "pass" | "red" | "dead" | "timeout" | "env" | "skip" | "loaded" | "flaky"; why?: string; ms: number; tail?: string };
 const run = (file: string): Promise<Res> => new Promise((done) => {
   const t0 = performance.now(); const name = basename(file); const src = readFileSync(file, "utf8");
   if (!importOnly && SLOW[name] && !flag("--slow")) return done({ file, kind: "skip", why: `slow: ${SLOW[name]} (--slow runs it)`, ms: 0 });
   if (importOnly && flag("--skip-suites") && gateSuite.has(rel(file))) return done({ file, kind: "skip", why: `the gate runs it in full as ${gateSuite.get(rel(file))}`, ms: 0 });
   if (needsMcpl(src) && !mcplDeps) return done({ file, kind: strictEnv ? "red" : "env", why: "mcpl/node_modules missing: ln -s <a checkout with deps>/mcpl/node_modules mcpl/", ms: 0 });
-  const ch = spawn(process.execPath, [file], { cwd: ROOT, detached: true, env: { ...process.env, BUN_RUNTIME_TRANSPILER_CACHE_PATH: "0" }, stdio: ["ignore", "pipe", "pipe"] });
-  live.add(ch.pid!); inFlight.set(ch.pid!, [rel(file), t0]); let out = ""; let timedOut = false;
+  // `bun <file>` refuses test() outside the runner: a bun:test file (one importing test, it or describe from it, under any
+  // name: test.skip, test.each and `test as check` too) runs under `bun test`, pointed at it as suites.ts bunTestCall says
+  const bunTest = isBunTestFile(src), call = bunTest ? bunTestCall(ROOT, file) : { cwd: ROOT, arg: file };
+  // detached on POSIX only (a group to kill), as run.ts: on Windows a detached child has no console, so every console program
+  // a test starts opened a window of its own, left open when it failed (~50 a run on one Windows laptop, 11-28). The kill walks parent links there.
+  // windowsHide with no inherited stdio is CREATE_NO_WINDOW: the test gets a console of its own, with no window (shared by
+  // the children it starts without windowsHide), so a console Ctrl+C in ours never reaches the test (PG24, Rookery #387)
+  const ch = spawn(process.execPath, bunTest ? ["test", call.arg] : [file], { cwd: call.cwd, detached: process.platform !== "win32", windowsHide: true, env: { ...process.env, BUN_RUNTIME_TRANSPILER_CACHE_PATH: "0" }, stdio: ["ignore", "pipe", "pipe"] });
+  live.set(ch.pid!, ch); inFlight.set(ch.pid!, [rel(file), t0]); let out = ""; let timedOut = false;
   ch.stdout.on("data", (d) => { out += d; }); ch.stderr.on("data", (d) => { out += d; });
   // killSuiteAsync, not process.kill(-pid): a negative pid throws on Windows, so a child past its budget was never killed,
   // its pipes stayed open, "close" never came and the lane wedged (client-tools, windows-latest, 10-23).
@@ -119,6 +134,15 @@ const run = (file: string): Promise<Res> => new Promise((done) => {
     // a stub that never applied loaded the wrong module (stub.ts verifyStubs prints FAIL and exits 1): dead, not loaded
     const stub = /^FAIL stub (?:never applied|applied to a path that isn't there)[^\n]*/m.exec(out)?.[0];
     if (importOnly && stub) return done({ file, kind: "dead", why: stub.slice(5), ms, tail });
+    // an uncaught TypeError/ReferenceError (an incomplete stub's missing function; a test's own thrown Error is its red, not a
+    // load) with the runner's crash mark (a script's "Bun v…" trailer; `bun test`'s "Unhandled error between tests") and no
+    // check line or test result anywhere in the output: it died loading, not loaded. Anywhere, not "before the crash":
+    // stdout and stderr are two pipes, and their chunks reach `out` in either order (review #375 2, 7). Read with colour codes
+    // taken out: harness.ts mkCheck prints its mark as "  \x1b[32m✓" (Rookery #375). PASS too: a dozen tests print "PASS …" rows
+    const plain = out.replace(/\x1b\[[0-9;]*m/g, "");
+    const crash = code ? /^(?:TypeError|ReferenceError): .+$/m.exec(plain) : null;
+    const mark = bunTest ? /^# Unhandled error between tests$/m : /^Bun v\d/m, ran = bunTest ? /^\s*[1-9]\d* pass$|^\((?:pass|fail)\) /m : /^\s*(?:✓|✗|ok\s|FAIL\s|PASS\b)/m;
+    if (importOnly && crash && mark.test(plain) && !ran.test(plain)) return done({ file, kind: "dead", why: `${crash[0]} (uncaught, at ${(ms / 1000).toFixed(1)} s)`, ms, tail });
     if (importOnly) return done({ file, kind: "loaded", ms });
     if (code === 0) return done({ file, kind: "pass", ms });
     if (code === 2 && /no browser|no chrome|chromium|no gpu|webgpu/i.test(out)) return done({ file, kind: "env", why: tail.split("\n").pop(), ms, tail });
