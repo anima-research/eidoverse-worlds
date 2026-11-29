@@ -158,8 +158,11 @@ export const REQUEST_MESSAGES: Record<string, (ctx: Ctx, msg: Any) => void> = {
       if (verb === "whois") { reply(whois(w, args)); return; }
       { const no = (metered ? reads.check(c, Date.now(), { timeOnly: true }) : null) ?? busy.check(c, Date.now()); if (no) { metered_no(no); return; } }
       const spent = busy.record(c, Date.now());
-      const wasBanned = (verb === "ban" || verb === "unban") && typeof args.who === "string" ? isBanned(w.log.live, String(args.who)) : false;
-      const r = await w.log.request(cap.actorId, verb, args, still);
+      // a ban's state before it, read where the authority will apply it: WorldLog.request calls this check synchronously
+      // just before the authority runs, after its awaits, so two moderators acting on one person (a ban and an unban, two
+      // unbans, two bans) each see what the other left (#376 review 33 and its cold read)
+      let wasBanned = false;
+      const r = await w.log.request(cap.actorId, verb, args, () => { if ((verb === "ban" || verb === "unban") && typeof args.who === "string") wasBanned = isBanned(w.log.live, String(args.who)); return still(); });
       const ms = (r && typeof r === "object" && authorityTime.get(r)) || 0; if (mark) mark.ms = ms; spent.ms = ms;
       // a guest's sanction is also filed by address, BEFORE the reply: a file that couldn't be written is said in the
       // reply (`warning`) and the moderated line, never swallowed after the ack
@@ -194,9 +197,7 @@ export const REQUEST_MESSAGES: Record<string, (ctx: Ctx, msg: Any) => void> = {
         if (verb === "warn") try { ws.send(JSON.stringify({ type: "moderated", verb, by: c.id, text: modLine(w, c.id, verb, who) })); } catch { /* gone */ } }
       if (r?.ok && (verb === "ban" || verb === "kick" || verb === "unban" || verb === "mute" || verb === "unmute") && typeof args.who === "string") {
         const who = String(args.who);
-        // a ban's or unban's change, as the authority recorded it: wasBanned was read before this request's warm-up, so two
-        // moderators lifting one ban at once both saw it in force; the one that recorded nothing (recorded: false) tells nobody
-        const happened = verb === "kick" || verb === "mute" || verb === "unmute" ? [...w.clients].some((t) => t.actorId === who && !t.spectator) : r.recorded !== false && wasBanned !== isBanned(w.log.live, who);
+        const happened = verb === "kick" || verb === "mute" || verb === "unmute" ? [...w.clients].some((t) => t.actorId === who && !t.spectator) : wasBanned !== isBanned(w.log.live, who);
         if (happened) { const said = modLine(w, c.id, verb, who), text = said + (unsaved ? ` (${notPersisted(unsaved, lifted)})` : "");
           // the moderator's own line carries no warning: their reply said it
           for (const t of w.clients) if (t.actorId !== who) { try { t.ws.send(JSON.stringify({ type: "moderated", verb, by: c.id, text: t === c ? said : text })); } catch { /* gone */ } } }

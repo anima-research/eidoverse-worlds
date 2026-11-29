@@ -57,7 +57,10 @@ const W = scratchWorld("help-words").seed({ cup: { model: "cup.glb", pos: [0, 0,
   const rule = (t: string) => /lists/.test(t) && /join/.test(t) && /age/.test(t) && /capacity/.test(t) && /never past a ban/.test(t) && !/always get in/.test(t);
   const spec = (await Bun.file(new URL("../../spec/PROTOCOL.md", import.meta.url)).text()).replace(/\s+/g, " ");
   const para = spec.slice(Math.max(0, spec.indexOf("Bans (the moderator log) come first")), spec.indexOf("Bans (the moderator log) come first") + 400);
-  check("HW10b the access help and the spec's access paragraph state the bypass: listed owners and moderators, past join, account age and capacity, never past a ban", rule(help) && rule(para), { help, para }); }
+  check("HW10b the access help and the spec's access paragraph state the bypass: listed owners and moderators, past join, account age and capacity, never past a ban", rule(help) && rule(para)
+    // (#376 cold read) a role-defs power opens the door to someone listed (bypassOf reads effectiveOf); only a power that
+    // reaches someone through default-role alone opens nothing
+    && /only through `default-role` opens nothing/.test(para) && !/role-defs`? opens nothing/.test(para), { help, para }); }
 
 // HW11 Settings ▸ body's gate tips say the world's own default comes first (shared/protocol/consent.js decide reads @world.body-default)
 { const tips = Object.values(GATE_WORDS).map((w) => w.tip);

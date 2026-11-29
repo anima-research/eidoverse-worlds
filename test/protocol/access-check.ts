@@ -255,8 +255,8 @@ ok(close.ok && removed && bob.closed === 4010 && bob.msgs.some((m) => m.type ===
   const pre = await own.req("set", { id: "@world", component: `roles:${ids.Pip}`, value: { role: "member" } });
   const p = await sock(srv.port); const jp = await p.join("keep", "Pip");
   const set = await own.req("set", { id: "@world", component: `roles:${ids.Pip}`, value: { role: "member", until: Date.now() + GRANT_MS } });
-  const told = !!(await tryUntil("Pip is told the grant ends", () => p.msgs.some((m) => m.type === "notice" && /ends in/.test(m.text)), { ms: GRANT_MS - 500, step: 50 }));
-  const gone = !!(await tryUntil("Pip is removed when the grant ends", () => p.closed != null, { ms: GRANT_MS + 6000, step: 50 }));
+  const told = !!(await tryUntil("Pip is told the grant ends", () => p.msgs.some((m) => m.type === "notice" && /ends in/.test(m.text)), { ms: 4500, step: 50 }));   // tryUntil scales its own ms
+  const gone = !!(await tryUntil("Pip is removed when the grant ends", () => p.closed != null, { ms: 11_000, step: 50 }));
   const log = fs.readFileSync(path.join(W, "keep", "world.jsonl"), "utf8");
   const ended = log.split("\n").filter(Boolean).map((l) => JSON.parse(l)).find((e) => e.kind === "request" && e.verb === "expire-roles");
   ok(pre.ok && set.ok && !!jp.snapshot && told && gone && p.closed === 4010 && ended?.actor === "system" && ended?.body?.ids?.includes(ids.Pip),

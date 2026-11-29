@@ -263,7 +263,7 @@ try {
     // made no move request (t1 still 0) is no walk at all
     const driven = slow.length > 0 || (t1 > 0 && gapMs < refillMs);
     if (driven) ok(slow.length >= 1, "(AS16 setup) the walk was told too-fast first (the track was spent when it was asked)", { slow, t, gapMs, refillMs });
-    else S.na("(AS16 setup) the walk was told too-fast first (the track was spent when it was asked)", `the walk's first permit came ${gapMs} ms after the spend (the track refills its permit in ${refillMs} ms), so the not-yet path wasn't driven (too-fast seen: ${slow.length})`);
+    else S.na("(AS16 setup) the walk was told too-fast first (the track was spent when it was asked)", t1 ? `the walk's first permit came ${gapMs} ms after the spend (the track refills its permit in ${refillMs} ms), so the not-yet path wasn't driven (too-fast seen: ${slow.length})` : "the walk made no move request");
     if (driven || t1 === 0) ok(t1 > 0 && /^arrived/.test(t), "AS16 a walk asked while the track is spent waits for it to refill and arrives (never refused too-fast)", { t, t1 });
     else S.na("AS16 a walk asked while the track is spent waits for it to refill and arrives (never refused too-fast)", "the not-yet path wasn't driven (see the setup row): its arrival proves nothing about the wait"); }
   // AS15 (review of #260): a rejoin resends what the agent chose with consent. The rejoin reads what the authority holds

@@ -1016,8 +1016,8 @@ may still watch, with no body, when `watch: "anyone"`, and otherwise a
 listed-only world is invisible to them (not in a listing, every read of it
 answering as for no world). `minAccountDays` and `max` refine it. Bans (the
 moderator log) come first (a kick bars nothing: they may come straight back); an owner or a holder of a
-moderation power whom the world lists (their own role row, unexpired: a power handed out through `default-role`
-or `role-defs` opens nothing) gets past join, account age and capacity, never past a ban; a server operator gets
+moderation power whom the world lists (their own role row, unexpired; a power that reaches them only through
+`default-role` opens nothing) gets past join, account age and capacity, never past a ban; a server operator gets
 past every door. One function decides for every door (a join,
 a listing, an HTTP read, the re-check after any change to `access`,
 `default-role` or a role): a reference authority removes whoever may no

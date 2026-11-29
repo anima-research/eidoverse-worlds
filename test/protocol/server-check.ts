@@ -23,7 +23,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { ENGINE, scratch } from "../gate/common.ts";
-import { tryUntil, pause } from "../gate/wait.ts";
+import { tryUntil, pause, WAIT_SCALE } from "../gate/wait.ts";
 import { readLog, fold, digest } from "../../shared/protocol/fold.js";
 import { makeReplica, stateFromWire } from "../../shared/protocol/replica.js";
 import { viewState } from "../../shared/protocol/view.js";
@@ -434,17 +434,22 @@ ok([ann, bob, vic].every((c) => c.of("snapshot").length === 1), "S4 no resync wa
   ok(kk.isError && /isn't here/.test(T(kk)), "CM4 kicking someone absent says they aren't here", T(kk));
   const ub = await HANDLERS.act(oz, { verb: "unban", args: { who: "Zed" } }, {} as any, "act");
   ok(!ub.isError && !!(await tryUntil("Vic is told Oz lifted the ban on Zed", () => vic.of("moderated").some((m) => m.text === "Oz lifted the ban on Zed"), { ms: 3000, step: 50 })), "CM4 …and unban by name works, told to bystanders", [T(ub), vic.of("moderated").slice(-2)]);
-  const nU = vic.of("moderated").length; ok(!(await HANDLERS.act(oz, { verb: "unban", args: { who: "Zed" } }, {} as any, "act")).isError, "CM4 (Oz unbans Zed again)");
+  const nU = vic.of("moderated").length; const again = await HANDLERS.act(oz, { verb: "unban", args: { who: "Zed" } }, {} as any, "act");
+  // (#376 cold read) and the agent is told nothing changed, not "done"
+  ok(!again.isError && /nothing changed/.test(T(again)) && !/: done/.test(T(again)), "CM4 (Oz unbans Zed again) and is told nothing changed: there was no ban to lift", T(again));
   ok((await vic.req("whois", { name: "Ann" })).ok, "(CM4) Vic's round trip after the second unban is answered");   // G6-124: CM1's barrier
   ok(vic.of("moderated").length === nU, "CM4 …a second unban changes nothing, and tells nobody anything", vic.of("moderated").slice(nU));
   // (#376 review 33) two moderators lift the same ban at once: one lift is told, the other (recorded: false) tells nobody
   ok(!(await HANDLERS.act(oz, { verb: "ban", args: { who: "Zed", reason: "again" } }, {} as any, "act")).isError, "CM4c (Oz bans Zed again)");
   await tryUntil("Vic is told of the second ban", () => vic.of("moderated").some((m, i) => i >= nU && /banned Zed/.test(m.text)), { ms: 3000, step: 50 });
   const nC = vic.of("moderated").length;
-  await Promise.all([ann.req("unban", { who: ZED }), HANDLERS.act(oz, { verb: "unban", args: { who: "Zed" } }, {} as any, "act")]);
+  const [annU, ozU] = await Promise.all([ann.req("unban", { who: ZED }), HANDLERS.act(oz, { verb: "unban", args: { who: "Zed" } }, {} as any, "act")]);
   ok((await vic.req("whois", { name: "Ann" })).ok, "(CM4c) Vic's round trip after the two unbans is answered");
   const lifts = vic.of("moderated").slice(nC).filter((m) => /lifted the ban on Zed/.test(m.text));
-  ok(lifts.length === 1, "CM4c two unbans of one ban at once: the lift is told once (the second recorded nothing)", vic.of("moderated").slice(nC));
+  // the authority side holds every run: both answered ok, exactly one lifted (the other recorded nothing)
+  const noop = [annU?.recorded === false, /nothing changed/.test(T(ozU)) && /nothing to lift/.test(T(ozU))];
+  ok(annU?.ok && !ozU.isError && noop.filter(Boolean).length === 1 && lifts.length === 1, "CM4c two unbans of one ban at once: both answered, one lifted it, and the lift is told once",
+    { ann: annU, oz: T(ozU), told: vic.of("moderated").slice(nC) });
   // CM5 a refusal reaches the flight recorder (world_debug, /debug), with the authority's reason
   await vic.req("create", { id: "vics2", model: "test/cup.glb" });
   const dbg = await new Promise<any>((res) => { const id = "dbg1"; const on = (ev: any) => { const m = JSON.parse(String(ev.data)); if (m.type === "debug" && m.reqId === id) { vic.ws.removeEventListener("message", on); res(m); } }; vic.ws.addEventListener("message", on); vic.send({ type: "debug", reqId: id, limit: 50 }); setTimeout(() => res({ events: [], timeout: true }), 5000); });
@@ -769,7 +774,9 @@ srv.proc.kill();
 // (#376 review 15) every server stopped and exited first: a log read right after kill() can miss what it was still writing.
 // One already told to stop is only waited for: the server takes a second SIGTERM as "exit now", skipping its shutdown
 for (const p of procs) if (!p.signalled) try { p.kill(); } catch {}
-await Promise.all(procs.map((p) => p.exited));
+// bounded (cold read): a server that doesn't exit is named in S*'s row, never waited for until the suite's own cap
+const stuck: string[] = [];
+await Promise.all(procs.map((p, i) => Promise.race([p.exited, pause(`${started[i]?.tag} exits`, 15_000 * WAIT_SCALE).then(() => { stuck.push(started[i]?.tag ?? `#${i}`); })])));
 sReached = true;
-ok(started.length >= 5 && !serverFailures().length, `S* none of the ${started.length} servers this suite started logged a server-side failure`, serverFailures().slice(0, 5));
+ok(started.length >= 5 && !serverFailures().length && !stuck.length, `S* none of the ${started.length} servers this suite started logged a server-side failure (and each exited)`, { failures: serverFailures().slice(0, 5), stuck });
 done();

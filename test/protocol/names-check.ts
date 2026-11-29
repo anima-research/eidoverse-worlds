@@ -211,8 +211,6 @@ if (argv.includes("--control")) {
 }
 
 const TREE = path.resolve(opt("tree") ?? ENGINE) + "/";
-// what the registry says of the old pose spelling on a station and a grabbable (checks.js quotes it in a refusal)
-const SPEC_POSE_WORDS: string[] = await import(TREE + "shared/protocol/componentspec.js").then((m) => ["station", "grabbable"].map((c) => String(m.COMPONENTS[c]?.dropped?.pose ?? "")));
 const ONLY = opt("only")?.split(",") ?? null;
 const want = (id: string) => !ONLY || ONLY.includes(id);
 // a missing file throws (its row FAILs): "" would pass every "does not contain". A pre-reorg tree keeps client/lib flat
@@ -229,6 +227,8 @@ const VS = await import(TREE + "shared/protocol/verbspec.js");
 const RC = await import(TREE + "shared/protocol/refusalcodes.js");
 const C = await import(TREE + "shared/protocol/consent.js");
 const CS = await import(TREE + "shared/protocol/componentspec.js");
+// what the registry says of the old pose spelling on a station and a grabbable (checks.js quotes it in a refusal; A2)
+const SPEC_POSE_WORDS: string[] = ["station", "grabbable"].map((c) => String(CS.COMPONENTS[c]?.dropped?.pose ?? ""));
 const SL = await import(TREE + "shared/protocol/simlayer.js");
 const ENG = { engine: Object.keys(SL.ENGINES).find((k: string) => k.startsWith("eidosim@")) };
 
