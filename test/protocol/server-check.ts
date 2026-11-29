@@ -64,7 +64,10 @@ async function writeBoxGlb(file: string, [sx, sy, sz]: number[]) {
 async function freePort(from: number) { for (let p = from; p < from + 200; p++) { if (p === 8968 || p === 8970) continue;
   const ok2 = await new Promise((res) => { try { const s = Bun.listen({ hostname: "0.0.0.0", port: p, socket: { data() {} } }); s.stop(true); res(true); } catch { res(false); } }); if (ok2) return p; } throw new Error("no free port"); }
 const procs: any[] = [];
-process.on("exit", () => { for (const p of procs) try { p.kill(); } catch {} });
+// (#376 review 14) a throw before S* skips it: the servers' logs are still read at exit, so their failures are said
+let sReached = false;
+process.on("exit", () => { for (const p of procs) try { p.kill(); } catch {}
+  if (!sReached) { const f = serverFailures(); console.log(`S* not reached (the suite stopped early); the ${started.length} servers' logs at exit: ${f.length ? f.slice(0, 5).join(" | ") : "no server-side failure"}`); } });
 // S6's operator (an enrolled agent): an old-format world is said only to the operator and its owner (F23, Mica 11-05)
 const OPTOK = path.join(root, "op-tokens.json"); fs.writeFileSync(OPTOK, JSON.stringify({ "tok-opal": { id: "Opal" } }));
 async function startServer(tree: string, worlds: string, opt: string, tag: string) {
@@ -72,6 +75,7 @@ async function startServer(tree: string, worlds: string, opt: string, tag: strin
   const logf = path.join(root, `${tag}.log`);
   const p = Bun.spawn(["bun", "server/server.ts"], { cwd: tree, env: { ...process.env, PORT: String(port), WORLDS_DIR: worlds, OPT_DIR: opt, SKIP_OPT_SWEEP: "1", TRUST_NAMES: "1", RENAME_COOLDOWN_DAYS: "0.001",
     BUN_RUNTIME_TRANSPILER_CACHE_PATH: "0", JOIN_TOKEN: "", SERVER_OPERATORS: "agent:token:opal", AGENT_TOKENS_PATH: OPTOK, EIDO_FLIGHT_REHEARSAL: "" }, stdout: Bun.file(logf), stderr: Bun.file(logf + ".err") });
+  { const k = p.kill.bind(p); p.kill = (...a: any[]) => { p.signalled = true; return k(...a); }; }   // S*: a second SIGTERM cuts a shutdown short
   procs.push(p); started.push({ tag, log: logf });
   // G4-165: ready is OUR child answering: still running, its own log naming this port, and /worlds ok (another server on the
   // port would answer /worlds too)
@@ -754,5 +758,10 @@ srv.proc.kill();
   ok(!Object.keys(c.snapshot?.holds ?? {}).length && bodies.includes(IDS.of("ball")) && bodies.includes(IDS.of("torch")), "SK2 …nobody holds them, and a joiner's engine has them back (colliders again)", [c.snapshot?.holds, bodies]);
   c.close(); srvB.proc.kill(); }
 
+// (#376 review 15) every server stopped and exited first: a log read right after kill() can miss what it was still writing.
+// One already told to stop is only waited for: the server takes a second SIGTERM as "exit now", skipping its shutdown
+for (const p of procs) if (!p.signalled) try { p.kill(); } catch {}
+await Promise.all(procs.map((p) => p.exited));
+sReached = true;
 ok(started.length >= 5 && !serverFailures().length, `S* none of the ${started.length} servers this suite started logged a server-side failure`, serverFailures().slice(0, 5));
 done();
