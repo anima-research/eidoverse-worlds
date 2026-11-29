@@ -715,6 +715,7 @@ export function pinOf() {
     if (d.docs) p.docs = Object.fromEntries(Object.entries(d.docs).filter(([f]) => Object.hasOwn(d.fields ?? {}, f) || d.map !== undefined));
     if (d.units) p.units = copy(d.units);
     if (d.grammar) p.grammar = { ...d.grammar };
+    if (d.media) p.media = { ...d.media };   // which fields are fetched media, and as what: the media check and every reader read it
     if (d.vocab) p.vocab = copy(d.vocab);
     if (d.keyed !== undefined) p.keyed = d.keyed;
     if (d.on) p.on = d.on;
@@ -740,6 +741,7 @@ function narrows(a = {}, b = {}) {
  *  status is the PIN's (what was promised): trial or reserved breaks may be re-pinned with an acknowledgement, stable never. */
 export function pinBreakList(pin, now = pinOf()) {
   const out = [], j = (x) => JSON.stringify(x);
+  const pinsMedia = Object.values(pin).some((p) => p?.media);   // media entered the pin later: an older pin holds none, so none is judged
   for (const [name, p] of Object.entries(pin)) {
     const status = p.status ?? "trial"; const push = (text) => out.push({ name, status, text });
     const n = now[name]; if (!n) { push(`${name}: the name is gone (stored values need a repair or a translation; a stable name never goes)`); continue; }
@@ -767,6 +769,10 @@ export function pinBreakList(pin, now = pinOf()) {
     for (const [f, m] of Object.entries(p.docs ?? {})) if (judged(f) && n.docs?.[f] !== m) push(`${name}.${f}: its meaning ${j(m)} → ${j(n.docs?.[f]) ?? "gone"}`);
     for (const [f, u] of Object.entries(p.units ?? {})) if (judged(f) && j(n.units?.[f]) !== j(u)) push(`${name}.${f}: its unit ${j(u)} → ${j(n.units?.[f]) ?? "gone"}`);
     for (const [f, g] of Object.entries(p.grammar ?? {})) if (n.grammar?.[f] !== g) push(`${name}.${f}: grammar ${g} → ${n.grammar?.[f] ?? "gone"}`);
+    // a media field's kind decides how its stored source is checked and fetched: any difference (a kind changed, an entry
+    // gone, a pinned field newly checked) changes what a stored value means
+    if (pinsMedia) for (const f of new Set([...Object.keys(p.media ?? {}), ...Object.keys(n.media ?? {})]))
+      if (Object.hasOwn(p.fields ?? {}, f) && p.media?.[f] !== n.media?.[f]) push(`${name}.${f}: media ${p.media?.[f] ?? "none"} → ${n.media?.[f] ?? "none"}`);
     // a closed vocabulary (roles.vocab): ANY difference changes what a stored grant means, so additions break too
     for (const [f, v] of Object.entries(p.vocab ?? {})) if (j(n.vocab?.[f]) !== j(v)) push(`${name}.${f}: vocabulary ${j(v)} → ${j(n.vocab?.[f]) ?? "gone"}`);
     for (const [k, args] of Object.entries(p.handlers ?? {})) { if (!n.handlers?.[k]) { push(`${name}: handler kind ${k} is gone`); continue; }

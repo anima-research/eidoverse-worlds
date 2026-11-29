@@ -213,11 +213,13 @@ const cases: Case[] = [
         for (const c of ["motion", "example.org/motion"]) { const id = c === "motion" ? "chair" : "chair2";
           mkSeat(s, "olive", { id, model: "chair", place: { at: id === "chair" ? [4, 0] : [7, 0] } });
           s.call("vic", "move", { to: [id === "chair" ? 4 : 7, 0, -0.6] }); const sit = s.call("vic", "use", { id, action: "sit" });
+          // seated first, and told by a NEW inbox line (vic is told once per chair: bot #388 14)
+          const before = seated(s, "vic"), told = (inboxOf(s, "vic").match(/vacated/g) ?? []).length;
           const go = s.call("bob", "set", { id, component: c, value: { type: "spin", axis: [0, 1, 0], degPerSec: 30 } });
-          out[c] = { sit: show(sit), go: show(go), seated: seated(s, "vic"), note: JSON.stringify(go.notes ?? []).includes("vacated") }; }
+          out[c] = { sit: show(sit), before, go: show(go), seated: seated(s, "vic"), note: JSON.stringify(go.notes ?? []).includes("vacated"), told: (inboxOf(s, "vic").match(/vacated/g) ?? []).length > told }; }
         return out; }
       finally { if (al === undefined) delete CAT.COMPONENTS.motion.aliases; else CAT.COMPONENTS.motion.aliases = al; } },
-    good: (o) => ["motion", "example.org/motion"].every((c) => o[c]?.sit === "ok" && o[c]?.go === "ok" && !o[c]?.seated && o[c]?.note) },
+    good: (o) => ["motion", "example.org/motion"].every((c) => o[c]?.sit === "ok" && o[c]?.before && o[c]?.go === "ok" && !o[c]?.seated && o[c]?.note && o[c]?.told) },
   // ---------------- E: the escape ----------------
   { id: "E1", what: "a station with leaveBy 'script': moving, jumping and one get-up don't let go, the escape does (and the componentspec help and look's words say so)", run() {
       const b = SK.bodyOf({ action: "sit", leaveBy: "script" });

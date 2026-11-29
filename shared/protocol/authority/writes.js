@@ -185,7 +185,7 @@ function resolve(ctx, id, comp, value, prev) {
   const def = !keyed || d?.keyed === "optional" ? d : undefined;   // a part's motion or look-at has the whole one's defaults
   if (name === "transform") {
     const v = { ...COMPONENTS.transform.defaults, ...(prev ?? {}), ...(value ?? {}) };
-    if (value && "yaw" in value) { bareYaw(value.yaw); v.q = yawQ(value.yaw).map((n) => r3(n)); delete v.yaw; ctx.notes.push({ id, component: "transform", field: "yaw", sent: value.yaw, kept: v.q, why: "yaw (radians) is a convenience; the log stores q" }); }
+    if (value && "yaw" in value) { bareYaw(value.yaw); v.q = yawQ(value.yaw).map((n) => r3(n)); delete v.yaw; ctx.notes.push({ id, component: comp, field: "yaw", sent: value.yaw, kept: v.q, why: "yaw (radians) is a convenience; the log stores q" }); }
     if (typeof v.scale === "number") v.scale = [v.scale, v.scale, v.scale];
     for (const k of ["pos", "q", "scale"]) if (!Array.isArray(v[k]) || v[k].some((n) => !Number.isFinite(n))) refuse("shape", `transform.${k} must be numbers`, "pos [x,y,z], q [x,y,z,w], scale [x,y,z] or a number");
     v.pos = v.pos.map(r3);
@@ -198,7 +198,7 @@ function resolve(ctx, id, comp, value, prev) {
   // a reference is stored as written (a model's library path, an Essential's name, a grass preset's name;
   // shared/protocol/assetref.js): grass's first-protocol knobs are mapped to the flora spelling, and a preset is checked
   if (name === "grass") { let r;
-    try { r = atWrite(comp, value); } catch (x) { refuse("shape", `${id}.${comp}: ${String(x?.message ?? x).replace(/^\[flora\] /, "")}`, COMPONENTS.grass.help); }
+    try { r = atWrite(name, value); } catch (x) { refuse("shape", `${id}.${comp}: ${String(x?.message ?? x).replace(/^\[flora\] /, "")}`, COMPONENTS.grass.help); }
     for (const n of r.notes) ctx.notes.push({ id, component: comp, ...n }); value = r.value; }
   // a sky written by hand is stamped like the sky act's: ts is the instant its hours held (the stamped fields are refused in buildSet)
   if (name === "sky" && value && typeof value === "object" && !Array.isArray(value) && value.ts === undefined) value = { ...value, ts: Math.floor(ctx.w.now()) };

@@ -1227,6 +1227,9 @@
    "radius": "m",
    "t0": "ms"
   },
+  "media": {
+   "src": "audio"
+  },
   "on": "thing"
  },
  "picture": {
@@ -1274,6 +1277,9 @@
   "units": {
    "width": "m"
   },
+  "media": {
+   "src": "image"
+  },
   "on": "thing"
  },
  "material": {
@@ -1316,6 +1322,9 @@
    "texture": "the image: store/images/…, eidoverse/assets/…, or an https link (as a picture's src)",
    "description": "what it shows, in words: for people who can't see it and for agents",
    "lit": "scene (takes the scene's light) | self (a screen, unlit)"
+  },
+  "media": {
+   "texture": "image"
   },
   "on": "thing"
  },

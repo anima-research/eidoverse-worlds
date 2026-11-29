@@ -7,7 +7,7 @@ import { checkGrabbable } from "../../grab.js";
 import { forecastSpellingRefusal } from "../../forecast.js";
 import { isEntityId, isComponent, isIdentity, REDACTED } from "../fold.js";
 import { COMPONENTS, defOf, registered, baseOf, isNamespaced, outOfRange, rangeWords, YAW_LIMIT } from "../componentspec.js";
-import { partSlot } from "../names.js";
+import { motionNode, partSlot } from "../names.js";
 import * as R from "../roles.js";
 import { graphemes, cleanText } from "../../text.js";
 import { mediaTier } from "../../mediasrc.js";
@@ -186,8 +186,10 @@ function valueCheck(s, { id, comp, value: v }, { carry = false, now = null } = {
 // pictures, sounds, stories, signs and look-at, beyond their catalogue shape
 const LOOK_WORDS = ["@viewer", "@nearest"];
 const ROTATING = new Set(["pendulum", "spin"]);
-// the node a stored motion or look-at turns, by any spelling: its key, or a legacy whole motion's `part`; null = the whole thing
-const nodeOf = (k, v) => (k.includes(":") ? k.slice(k.indexOf(":") + 1) : registered(k) === "motion" && typeof v?.part === "string" ? v.part : null);
+// the node a stored motion or look-at turns, by any spelling; null = the whole thing. A motion's is the one reading every
+// reader shares (names.js motionNode: a keyed one's `node`, else its key's tag; a whole one's legacy `part`); a look-at's is its key's tag
+const nodeOf = (k, v) => { const tag = k.includes(":") ? k.slice(k.indexOf(":")) : "";
+  return registered(baseOf(k)) === "motion" ? motionNode(`motion${tag}`, v) : tag ? tag.slice(1) : null; };
 function mediaCheck(s, id, comp, v, at, obj) {
   const base = baseOf(comp), name = registered(base), def = name ? COMPONENTS[name] : undefined;   // once, as valueCheck's
   // where a picture's or a sound's bytes may come from (shared/mediasrc.js): this server's store, or an https link to a
@@ -285,13 +287,13 @@ function groundPieceCheck(s, at, comp, v, name, key) {
     const stray = [...other, ...(v.type === "flatten" ? [] : ["edge"])].find((k) => v[k] !== undefined);
     if (stray) refuse("shape", `${at}: a ${v.type} takes ${pts.join(", ")}${v.type === "flatten" ? ", edge" : ""}, not ${stray}`, def.help);
     if (!featureOf(v)) refuse("shape", `${at} isn't a shape the ground reads`, def.help);
-    const n = Object.keys(wc).filter((k) => k.startsWith("terrain-feature:")).length;
+    const n = Object.keys(wc).filter((k) => k.includes(":") && registered(baseOf(k)) === name).length;   // every spelling counts
     if (n > MAX_NAMED) refuse("full", `this world holds ${MAX_NAMED} named terrain features, the most a ground carries`, "delete one first (delete {id: '@world', component: 'terrain-feature:<name>'}); finer work is sculpt's");
     return; }
   const ij = tileIndex(key);
   if (!ij) refuse("shape", `${comp} names no tile of the ground: a key is <i>-<j>, each 0–${SCULPT.span - 1} with no leading zero`, def.help);
   if (!tileOf(v)) refuse("shape", `${at}.mm must be ${SCULPT.tile ** 2} whole numbers (millimetres), each within ±${SCULPT.limit}`, def.help);
-  const n = Object.keys(wc).filter((k) => k.startsWith("terrain-tile:")).length;
+  const n = Object.keys(wc).filter((k) => k.includes(":") && registered(baseOf(k)) === name).length;
   if (n > MAX_TILES) refuse("full", `this world's ground holds ${MAX_TILES} sculpted tiles, the most it carries`, "level a tile you don't need (delete {id: '@world', component: 'terrain-tile:<i>-<j>'}); a change that wide is the terrain's own (its heightmap, or a feature)");
 }
 // where a cut field went (componentspec `dropped`), for the refusal's fix

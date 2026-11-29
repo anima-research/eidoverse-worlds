@@ -159,9 +159,11 @@ function stampShapes(ctx, ops) {
   if (rounded.length) ctx.notes.push({ component: "physics", field: "shape", ids: rounded.length <= 12 ? rounded : rounded.length, why: "a cylinder or a capsule is stamped as its bounding BOX: no carried engine reads a cylinder, so it collides, stacks and measures as a box" });
   return out;
 }
-// a sound starts on the authority's clock. When a write leaves a sound playing and it wasn't before (no sound, paused,
-// another file) or the request named no t0, the authority sets t0 = now and says so: a reaction, a script, an agent and the
-// editor all start it in step, and no client invents its own clock (as motion.t0). A pause keeps t0; a resume restarts.
+// a sound starts on the authority's clock. When a request's write leaves a sound playing and it wasn't before (no sound,
+// paused, another file) or the request named no t0, the authority sets t0 = now and says so: an agent, the editor and a
+// reaction (a use is a request) all start it in step, and no client invents its own clock (as motion.t0). A pause keeps
+// t0; a resume restarts. A script's writes don't pass here (scriptrun admits them; scriptrules stampMotions stamps only
+// its motions): a sound a script starts keeps the t0 it wrote, or none (bot #388 17; stamping it is a to-do)
 // And a link's reach is said once, when it's written: who will hear or see it (shared/mediasrc.js).
 // a definition's media fields (componentspec `media`: the one list the authority's media check reads), by any spelling
 const mediaOf = (o) => (o.op === "set" ? defOf(o.comp)?.media : undefined);
@@ -176,7 +178,7 @@ function stampMedia(ctx, ops) {
     if (registered(baseOf(o.comp)) !== "sound" || v.playing === false) return o;
     const p = prev && typeof prev === "object" && !Array.isArray(prev) ? prev : null;
     if (p && p.playing !== false && p.src === v.src && v.t0 !== undefined) return o;
-    const t0 = ctx.w.now(); ctx.notes.push({ id: o.id, component: "sound", field: "t0", kept: t0, why: "stamped by the authority: it starts now, for everyone at once" });
+    const t0 = ctx.w.now(); ctx.notes.push({ id: o.id, component: o.comp, field: "t0", kept: t0, why: "stamped by the authority: it starts now, for everyone at once" });
     return { ...o, value: { ...v, t0 } };
   });
 }

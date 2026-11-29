@@ -683,7 +683,8 @@ await C("DF3", "M0 R2: an alias spelling, bare and keyed, is held to the enums (
   finally { if (had === undefined) delete kk.aliases; else kk.aliases = had; }
   return [Object.values(out).every((x: any) => x.pass), failing(out)]; }));
 await C("DF4", "M0 R3: the raw forms can't come back: no COMPONENTS[<comp, or a name cut by hand>] in the authority; valueCheck, mediaCheck and the door's resolve never compare `comp`; and in every authority file a name that has other spellings appears as a literal only beside a name resolved once (name ===, kn ===, registered(…) ===), as what a write names, or in words", () => spelled(() => {
-  const dir = path.join(T, "shared/protocol/authority"), files = fs.readdirSync(dir).filter((x) => x.endsWith(".js")).sort();
+  // the authority's files: its directory and the module that ties them (authority.js: bot #388 10)
+  const dir = path.join(T, "shared/protocol/authority"), files = [...fs.readdirSync(dir).filter((x) => x.endsWith(".js")).sort(), "../authority.js"];
   const raw: string[] = [], byComp: string[] = [], hand: string[] = [], readers: string[] = [];
   for (const f of files) read(`shared/protocol/authority/${f}`).split("\n").forEach((l, i) => {
     if (/COMPONENTS\[[^\]"'`]*\b(comp|component|split|slice|indexOf|baseOf|lastIndexOf)\b/.test(l)) raw.push(`${f}:${i + 1}`); });
@@ -698,17 +699,18 @@ await C("DF4", "M0 R3: the raw forms can't come back: no COMPONENTS[<comp, or a 
   // name, is an argument naming what a write writes (materialize, setOp, reactionCap), or is inside words (a refusal, a help)
   const spelt = Object.entries(CAT.COMPONENTS).filter(([, d]: any) => d.keyed === "optional" || d.aliases?.length).map(([n]) => n);
   const esc = (s: string) => s.replace(/[-/\\^$*+?.()|[\]{}]/g, "\\$&"), alt = spelt.map(esc).join("|");
-  const LIT = new RegExp(`(["'\`])(${alt})(:[^"'\`\\s$]*)?\\1`, "g"), PROP = new RegExp(`\\bc\\??\\.(${alt})\\b|\\bc\\??\\.?\\[["'\`](${alt})|\\{[^}]*\\b(${alt})\\b[^}]*\\}\\s*=\\s*[\\w.?]*\\bc\\b`);
+  // a reader: c.x / c?.x / c["x"] (and on `components`, the stored bag by its other name), or destructured; each counted (bot #388 11)
+  const LIT = new RegExp(`(["'\`])(${alt})(:[^"'\`\\s$]*)?\\1`, "g"), PROP = new RegExp(`\\b(?:c|components)\\??\\.(${alt})\\b|\\b(?:c|components)\\??\\.?\\[["'\`](${alt})|\\{[^}]*\\b(${alt})\\b[^}]*\\}\\s*=\\s*[\\w.?]*\\b(?:c|components)\\b`, "g");
   const RESOLVED = /(?:\bname|\bkn|registered\((?:[^()]|\([^()]*\))*\))\s*[!=]==\s*$/, WRITES = /\b(?:materialize|setOp|reactionCap)\((?:[^()]*,\s*)?$/;
   // where a quote opens that a literal starting at `at` sits inside (a code-level literal is at depth 0)
   const inWords = (l: string, at: number) => { let q: string | null = null;
     for (let i = 0; i < at; i++) { const ch = l[i]; if (ch === "\\") { i++; continue; } if (q) { if (ch === q) q = null; } else if (ch === '"' || ch === "'" || ch === "`") q = ch; else if (ch === "/" && l[i + 1] === "/") return true; }   // a trailing comment is words too
     return q !== null; };
   // readers by the literal name (PR text: M1's issue D, which also decides two spellings on one thing): named, so a new one fails
-  const KNOWN_READERS: Record<string, number> = { "use.js": 2, "reads.js": 1 };   // impulse's two lines; inspect's one
+  const KNOWN_READERS: Record<string, number> = { "use.js": 5, "reads.js": 1 };   // readers, not lines: impulse's five on two lines; inspect's one
   for (const f of files) read(`shared/protocol/authority/${f}`).split("\n").forEach((l, i) => { if (/^\s*(\/\/|\*)/.test(l)) return;
     for (const m of l.matchAll(LIT)) { const pre = l.slice(0, m.index); if (inWords(l, m.index!) || RESOLVED.test(pre) || WRITES.test(pre)) continue; hand.push(`${f}:${i + 1}: ${l.slice(Math.max(0, m.index! - 30), m.index! + m[0].length + 5).trim()}`); }
-    if (PROP.test(l)) readers.push(`${f}:${i + 1}`); });
+    for (const _ of l.matchAll(PROP)) readers.push(`${f}:${i + 1}`); });
   const perFile: Record<string, number> = {}; for (const r of readers) perFile[r.split(":")[0]] = (perFile[r.split(":")[0]] ?? 0) + 1;
   const readersOk = JSON.stringify(Object.entries(perFile).sort()) === JSON.stringify(Object.entries(KNOWN_READERS).sort());
   const found = Object.values(bodies).every((b) => b && b.length > 200);
@@ -738,6 +740,8 @@ await C("DF6", "M0 R4: vec2 is a checked type (two finite numbers), and look-at'
     out.taken = { pair: why(ok2), lookAt: why(la), pass: ok2.ok && la.ok };
     // [1, Infinity] never reaches a type: the gate's I-JSON check refuses a non-finite number first (cold read v2 §3)
     const inf = W.call("set", { id: "box", component: "test-pair", value: { p: [1, Infinity] } }); out.infinity = { r: why(inf), pass: !inf.ok && /finite/.test(inf.refused.reason) };
+    // …so the type's own finiteness is held where the gate doesn't stand first: schemaRefusal (bot #388 12)
+    for (const x of [[1, Infinity], [1, NaN]]) { const sr = D.schemaRefusal("test-pair", { p: x }); out[`schemaRefusal ${String(x)}`] = { sr, pass: typeof sr === "string" && /\.p must be vec2/.test(sr) }; }
     out.typesPass = { pass: LA.fields.yaw === "vec2" && LA.fields.pitch === "vec2" && /vec2: 'json'/.test(read("shared/components.js")) };
     const rows = Object.fromEntries(Object.entries(out).filter(([, x]: any) => x && typeof x === "object" && "pass" in x));
     return [Object.values(rows).every((x: any) => x.pass), { types: out.types, failing: failing(rows) }]; }
@@ -807,6 +811,33 @@ await C("DF12", "a fork's copy keeps a playing sound's t0 as its source holds it
   return [r.ok && JSON.stringify(kept) === JSON.stringify(src) && c.ok && typeof fresh === "number" && fresh !== 1234, { fork: why(r), kept, create: why(c), fresh }]; });
 // a name written keyed that isn't keyed is refused for that first, at the door as in schemaRefusal: an agent told to fix the
 // link, then refused for the key, made two trips (cold read of M0, item 4)
+// one driver per node reads the node a motion turns as every reader does (names.js motionNode: a keyed motion's `node`,
+// else its key's tag), not its key: motion:arm {node: 'head'} turns head on every client (bot #388 2)
+await C("DF13", "one driver per node compares the node a keyed motion turns (its value's node), not its key: a look-at on that node is refused, one on the key's tag is taken, in both write orders and on an alias spelling", () => spelled(() => {
+  const out: any = {}; const spin = { type: "spin", axis: [0, 1, 0], degPerSec: 10, node: "head" };
+  for (const m of ["motion:arm", "example.org/motion:arm"]) {
+    { const W = world(); mk(W); const a = W.call("set", { id: "box", component: m, value: spin });
+      const clash = W.call("set", { id: "box", component: "look-at:head", value: { target: "@viewer" } }), free = W.call("set", { id: "box", component: "look-at:arm", value: { target: "@viewer" } });
+      out[`${m} first`] = { motion: why(a), clash: why(clash), free: why(free), pass: a.ok && !clash.ok && clash.refused.code === "conflict" && free.ok }; }
+    { const W = world(); mk(W); const l = W.call("set", { id: "box", component: "look-at:head", value: { target: "@viewer" } }), a = W.call("set", { id: "box", component: m, value: spin });
+      const W2 = world(); mk(W2); const l2 = W2.call("set", { id: "box", component: "look-at:arm", value: { target: "@viewer" } }), a2 = W2.call("set", { id: "box", component: m, value: spin });
+      out[`${m} second`] = { look: why(l), clash: why(a), look2: why(l2), free: why(a2), pass: l.ok && !a.ok && a.refused.code === "conflict" && l2.ok && a2.ok }; } }
+  return [Object.values(out).every((x: any) => x.pass), failing(out)]; }, MOTION_LOOK));
+// valueCheck and resolve read the registered name once (this PR's claim), so the last literal compares inside them go too
+// (bot #388 5, 15, 16): a terrain piece's capacity counts every spelling, an alias grass meets the grass door, and a note
+// names the component as it was written
+await C("DF14", "inside valueCheck and resolve an alias is its name throughout: aliased terrain features count toward the cap, an alias grass's unknown preset is refused as grass's is, and the yaw note names the alias", () => spelled(() => {
+  const out: any = {}; const { MAX_NAMED } = require(path.join(T, "shared/terrainshape.js"));
+  { const W = world(); let last: any = null; const ground = W.call("set", { id: "@world", component: "terrain", value: { amplitude: 2 } });
+    for (let i = 0; i <= MAX_NAMED; i++) last = W.call("set", { id: "@world", component: `example.org/terrain-feature:f${i}`, value: { type: "hill", x: i, z: 0, radius: 1, height: 1 } });
+    const n = Object.keys(W.state().entities["@world"].c).filter((k) => k.startsWith("example.org/terrain-feature:")).length;
+    out.cap = { ground: why(ground), last: why(last), stored: n, pass: ground.ok && !last.ok && last.refused.code === "full" && n === MAX_NAMED }; }
+  { const W = world(); const b = W.call("set", { id: "@world", component: "grass", value: { preset: "no-such-preset" } }), a = W.call("set", { id: "@world", component: "example.org/grass", value: { preset: "no-such-preset" } });
+    out.grass = { bare: why(b), alias: why(a), pass: !b.ok && !a.ok && why(a) === why(b).replace("@world.grass", "@world.example.org/grass") }; }
+  { const W = world(); mk(W); const r = W.call("set", { id: "box", component: "example.org/transform", value: { pos: [0, 0, 0], yaw: 1 } });
+    const note = (r.notes ?? []).find((x: any) => x.field === "yaw");
+    out.note = { r: why(r), note, pass: r.ok && note?.component === "example.org/transform" }; }
+  return [Object.values(out).every((x: any) => x.pass), failing(out)]; }, { "terrain-feature": ["example.org/terrain-feature"], grass: ["example.org/grass"], transform: ["example.org/transform"] }));
 await C("DF9", "M0: a mis-keyed picture, sound or material with a link nobody may fetch, or a mis-keyed transform the door would rewrite, is refused first for its key, in the same words as schemaRefusal", () => {
   const W = world(); mk(W); const out: any = {};
   for (const [c, value] of [["picture:x", { src: BAD_IMG }], ["sound:x", { src: "https://192.168.1.1/a.ogg" }], ["material:x", { node: "a", texture: BAD_IMG }], ["transform:x", { pos: "a" }]] as const) {
@@ -902,6 +933,15 @@ await C("D14", "a map component's entry fields keep their meanings and units in 
   const unitBreak = CAT.pinBreakList(unit).some((b: any) => b.text.startsWith("places.at: its unit"));
   return [["at", "min", "max", "label"].every((f) => typeof docs[f] === "string") && !unpinned.length && meaning && unitBreak, { docs: Object.keys(docs), unpinned, meaning, unitBreak }];
 });
+// componentspec `media` is registry data (the media check and the reach note read it), so the pin holds it and a change is a break (bot #388 3)
+await C("D15", "each media field is pinned with its kind, and a kind changed, an entry gone or a pinned field newly checked as media is a break", () => {
+  const pin = JSON.parse(read("spec/registry-pin.json")); const now = CAT.pinOf();
+  const withMedia = Object.entries(now).filter(([, p]: any) => p.media).map(([n]) => n);
+  const unpinned = withMedia.filter((n) => JSON.stringify(pin[n]?.media) !== JSON.stringify(now[n].media));
+  const brk = (edit: (p: any) => void, re: RegExp) => { const p = JSON.parse(JSON.stringify(pin)); edit(p); return CAT.pinBreakList(p).some((b: any) => re.test(b.text)); };
+  const kind = brk((p) => { p.sound.media.src = "image"; }, /^sound\.src: media image → audio/), gone = brk((p) => { p.picture.media.extra = "image"; p.picture.fields.extra = "string"; }, /^picture\.extra: media image → none/),
+    added = brk((p) => { delete p.material.media; }, /^material\.texture: media none → image/);
+  return [withMedia.length >= 3 && !unpinned.length && kind && gone && added && !CAT.pinBreakList(pin).some((b: any) => /media/.test(b.text)), { withMedia, unpinned, kind, gone, added }]; });
 await C("D13", "a pin break is acknowledged in the record, not just against the live code: every break between an earlier spec/registry-pin.json and the working tree's is a `  - <break>` line spec/REGISTRY-CHANGELOG.md gained since then: on a branch, the base's (the newest merge-base with origin/anima/upstream main, or --base), which is the branch's net change, what reaches main; on main itself, with no base, or with a --base that isn't an ancestor of HEAD, the pin's previous version too (before its newest change) (D8 compares the pin to the code, so the code and the pin edited together, with no line, passed it)", () => {
   const F = "spec/registry-pin.json"; const now = (f: string) => (fs.existsSync(path.join(T, f)) ? read(f) : null);
   const r = PH.unacknowledged(T, [F], "spec/REGISTRY-CHANGELOG.md", now, (was, is) => CAT.pinBreakList(was[F] ?? {}, is[F] ?? {}).map((b: any) => b.text), argv);
