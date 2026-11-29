@@ -63,7 +63,8 @@ try {
   if (secs < 4) await die(1, "the page never booted");
   await evalJson(`(() => { const s = document.querySelector('#splash'); if (s) s.style.pointerEvents = 'none'; return true; })()`);
   await waitFor(`import('/lib/net.js').then((m) => m.replicaActive())`);
-  bob.send(JSON.stringify({ type: "join", hello: helloOf(), world: WORLD, id: "bob", avatar: "", replica: true })); await sleep(600);
+  bob.send(JSON.stringify({ type: "join", hello: helloOf(), world: WORLD, id: "bob", avatar: "", replica: true }));
+  check("(setup) bob is in: his snapshot named him", await waitDisk(() => !!BOB, 8000), BOB);   // not a bare sleep: a slow join under load granted an empty id (bot #391 35)
   check("(setup) the owner makes bob a builder", (await page(`const m = await import('/lib/net.js'); return (await m.sendRequest('set', { id: '@world', component: 'roles:${BOB}', value: { role: 'builder' } })).ok;`)) === true);
   await evalJson(`import('/lib/edit/build.js').then((m) => (m.setBuildMode(true), true))`);
   check("(setup) build mode opens", await waitFor(`document.body.classList.contains('build-mode')`));
@@ -219,6 +220,10 @@ try {
       await waitDisk(() => seen.some((m) => m.id === box && !m.end && Array.isArray(m.scale) && m.scale[0] > s0 * 1.2), 3000), seen.slice(-3));   // the relay is a hop behind the page
     if (at) await cdp.send("Input.dispatchMouseEvent", { type: "mouseReleased", x: at.x + 80, y: at.y, button: "left", clickCount: 1 });
     check("SD2 the release is ONE act, a set of the box's transform", await waitDisk(() => myActs().length === n0 + 1 && myActs().at(-1).e.verb === "set" && myActs().at(-1).e.body?.args?.id === box), myActs().slice(n0).map((x) => x.e.body?.args));
+    // the last sample carries the size too: a drag back to its start writes nothing, and then only this sample can put a
+    // watcher's preview back (bot #391 2)
+    const fin = await sx();
+    check("SD3 …and the drag's last sample (end) carries the size it ended at", fin != null && await waitDisk(() => seen.some((m) => m.id === box && m.end && Array.isArray(m.scale) && Math.abs(m.scale[0] - fin) < 1e-3), 3000), { fin, last: seen.slice(-2) });
     bob.removeEventListener("message", onDrag);
     // off WITH every id, as the product's own turn-off does (layout.js): without them only the kept box is re-shown
     await evalJson(`Promise.all([import('/lib/edit/myview.js'), import('/lib/world.js')]).then(([v, w]) => (v.setIsolate(null, () => null, [...w.entities.keys()]), true))`);

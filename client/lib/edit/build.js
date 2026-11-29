@@ -591,8 +591,9 @@ addEventListener('mouseup', () => {
       && JSON.stringify(scaleOf(o)) === JSON.stringify(moved.scale);
     if (!same) commitPlace(moved);          // release commits ONE clean entry
   }
-  // the last sample says so: others drop the claim at once rather than after CLAIM_MS
-  if (dragging?.armed) { const o = entities.get(dragging.id); if (o) sendDrag(dragging.id, o.position.toArray(), new THREE.Euler().setFromQuaternion(o.quaternion, 'YXZ').y, o.quaternion.toArray(), { end: true }); }
+  // the last sample says so: others drop the claim at once rather than after CLAIM_MS. It carries the size too, as
+  // inspect.js's does: the live samples are throttled, and a drag back to where it began writes nothing to correct them
+  if (dragging?.armed) { const o = entities.get(dragging.id); if (o) sendDrag(dragging.id, o.position.toArray(), new THREE.Euler().setFromQuaternion(o.quaternion, 'YXZ').y, o.quaternion.toArray(), { end: true, scale: o.scale.toArray() }); }
   dragging = null;
 });
 
