@@ -26,6 +26,7 @@ import { recordComponents } from "../../shared/protocol/view.js";
 import { suite } from "../gate/suite.ts";
 
 const argv = process.argv.slice(2);
+if (argv.includes("--control")) { console.log("FAIL --control was retired (11-28): its base can't import today's tree; --mutants covers these gates"); process.exit(2); }   // said, never a silent green (review #393 13)
 const opt = (k: string) => { const i = argv.indexOf(`--${k}`); return i >= 0 ? argv[i + 1] : undefined; };
 
 // ---------------- the mutation driver (it re-runs this file as child processes) ----------------
