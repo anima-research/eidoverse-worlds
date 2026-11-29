@@ -378,7 +378,7 @@ const ROUTES: Route[] = [
       const addr = hashedAddress(req, srv);
       // an address holds at most WS_PER_ADDRESS sockets (server/sockcount.ts); the close handler gives this one back
       const sockKey = socketKeyOf(addressOf(req, srv));
-      if (!takeSocket(sockKey, WS_PER_ADDRESS)) return new Response(`too many connections from your address (${WS_PER_ADDRESS})`, { status: 429, headers: { "retry-after": "10" } });
+      if (!takeSocket(sockKey, WS_PER_ADDRESS)) return new Response(`your address holds too many connections: the limit is ${WS_PER_ADDRESS}`, { status: 429, headers: { "retry-after": "10" } });
       if (srv.upgrade(req, { data: { session, addr, sockKey } })) return undefined as unknown as Response;
       releaseSocket(sockKey);
       return new Response("expected websocket", { status: 400 });
@@ -542,7 +542,7 @@ const ROUTES: Route[] = [
         if (!geomCached(file)) {
           const g = geomGate.grant(socketKeyOf(addressOf(req, srv)));
           if (!g.ok) return new Response(JSON.stringify({ error: g.which === "address"
-            ? `geometry rate limit (${geomGate.perAddress} new models a minute); a model already read is answered at once`
+            ? `geometry rate limit (${geomGate.perAddress} new models a minute) reached; the server still answers at once for a model that it has already read`
             : `the server is busy reading models (${geomGate.perWindow} a minute in all)`, retryAfter: g.retryAfter }),
             { status: 429, headers: { "content-type": "application/json", "cache-control": "no-store", "retry-after": String(g.retryAfter) } });
         }
@@ -868,7 +868,7 @@ const ROUTES: Route[] = [
         try { const mp = join(dir, "meta.json"); if (existsSync(mp)) metaNow = JSON.parse(readFileSync(mp, "utf8")); } catch { /* fresh */ }
         if (Object.hasOwn(metaNow, safe)) return null;   // own keys only: "constructor" is a new name, not an inherited one
         const names = new Set([...readdirSync(dir).filter((f) => f.endsWith(".png")).map((f) => f.slice(0, -4)), ...Object.keys(metaNow)]);
-        if (thumbLimits.max > 0 && names.size >= thumbLimits.max) return new Response(`the portrait store is full (${thumbLimits.max} names)`, { status: 507 });
+        if (thumbLimits.max > 0 && names.size >= thumbLimits.max) return new Response(`the portrait store is full (its limit is ${thumbLimits.max} names)`, { status: 507 });
         if (diskNearlyFull(400_000)) return new Response("the server's disk is nearly full", { status: 507 });
         return null;
       };

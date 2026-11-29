@@ -440,7 +440,7 @@ function admitJoin(c: Client, ws: { send(d: string): void; close(code?: number, 
         return null; };
       const told = toldOf(wname, { account: c.account ?? null, actorId: c.account ? dir.idOfSub(c.account) : null, trustedRenderer: !!c.trustedRenderer }, provenWho(c, msg));
       // a door that couldn't be asked is a refusal the joiner hears, never silence (they would wait on a join that never lands)
-      if (told instanceof Promise) { detach(told.then(answer), "join", () => ws.send(JSON.stringify({ type: "error", about: "join", error: "this world's door couldn't be asked just now: try joining again" }))); return null; }
+      if (told instanceof Promise) { detach(told.then(answer), "join", () => ws.send(JSON.stringify({ type: "error", about: "join", error: "the server could not check this world's door just now: try joining again" }))); return null; }
       if (told.kind !== "door") return answer(told); }
     const w = getWorld(wname);
     // A display name is not proof of anything, so two people may never show the same one at once, and an anonymous visitor
@@ -808,7 +808,7 @@ const server = Bun.serve({
           // world this connection is in (an avatar change, a replica's resync) is held instead, never refused (holdRejoin)
           if (JOIN_RATE > 0 && admitMessage(c.joins ??= newBucket(JOIN_BURST), Date.now(), JOIN_RATE, JOIN_BURST) !== "run") {
             if (c.world && String(msg.world ?? "commons") === c.world.name) { holdRejoin(c, ws, String(raw), wsMessage); return; }
-            ws.send(JSON.stringify({ type: "error", about: "join", error: "joining too often: wait a moment and try again" }));   // MSG_RATE bounds these
+            ws.send(JSON.stringify({ type: "error", about: "join", error: "you are joining too often: wait a moment and try again" }));   // MSG_RATE bounds these
             return;
           }
           c.heldRejoin = undefined;   // this join runs: one held from before it is out of date

@@ -481,7 +481,7 @@ async function uploadBy(req: Request, url: URL, srv: UploadSrv): Promise<Respons
   // the disk's floor, then the uploader's bytes for the day (the stated length now; what was read once it is). The day is
   // charged only for bytes stored (charge, below)
   const stated = Math.max(0, Math.min(Number(req.headers.get("content-length")) || 0, UPLOAD_CAP));
-  const diskFull = () => new Response("the server's disk is nearly full: uploads are paused (ask whoever runs this server)", { status: 507 });
+  const diskFull = () => new Response("the server's disk is nearly full, so uploads are paused; ask whoever runs this server", { status: 507 });
   if (diskNearlyFull(stated)) return diskFull();
   // held from the start: two first uploads at once share this one record, or the later charge would replace the earlier
   const day = uploadDay.get(uploader) ?? { t: Date.now(), bytes: 0 }; uploadDay.set(uploader, day);
