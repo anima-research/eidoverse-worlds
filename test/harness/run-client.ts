@@ -80,11 +80,13 @@ const mcplDeps = !process.env.RUN_CLIENT_NO_MCPL && existsSync(join(ROOT, "mcpl/
 const needsMcpl = (src: string) => /from\s+["'][^"']*\.\.\/mcpl\//.test(src) || /["'][^"']*mcpl\/[\w/-]+\.ts["']/.test(src);
 
 const OUTPUT_GRACE_MS = 2000;
-// live: a child that has exited but not closed is skipped at exit, since Windows may already have reused its pid
+// live: on Windows a child that has exited but not closed is skipped at exit, since Windows may already have reused its pid.
+// Not on POSIX: there the group outlives its leader while a member runs (one holding the pipes, in the output grace), and
+// kill(-pid) reaches only that group (run-client-settle's at-exit row)
 const live = new Map<number, ReturnType<typeof spawn>>(), inFlight = new Map<number, [string, number]>();
 // CI: every 60 s, stderr names the files still running, so a lane killed from outside says where it stuck (#260 run 41014925239: 1010 s, no output)
 if (process.env.CI || process.env.RUN_CLIENT_HEARTBEAT) setInterval(() => { if (inFlight.size) process.stderr.write(`[run-client] still running: ${[...inFlight.values()].map(([f, t]) => `${f} ${((performance.now() - t) / 1000).toFixed(0)} s`).join(", ")}\n`); }, Number(process.env.RUN_CLIENT_HEARTBEAT) || 60_000).unref();
-for (const sig of ["SIGINT", "SIGTERM", "SIGHUP"] as const) process.on(sig, () => { killSuiteAtExit([...live].filter(([, c]) => c.exitCode == null && c.signalCode == null).map(([p]) => p)); process.exit(130); });
+for (const sig of ["SIGINT", "SIGTERM", "SIGHUP"] as const) process.on(sig, () => { killSuiteAtExit([...live].filter(([, c]) => process.platform !== "win32" || (c.exitCode == null && c.signalCode == null)).map(([p]) => p)); process.exit(130); });
 type Res = { file: string; kind: "pass" | "red" | "dead" | "timeout" | "env" | "skip" | "loaded" | "flaky"; why?: string; ms: number; tail?: string };
 const run = (file: string): Promise<Res> => new Promise((done) => {
   const t0 = performance.now(); const name = basename(file); const src = readFileSync(file, "utf8");

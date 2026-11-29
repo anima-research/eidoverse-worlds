@@ -221,12 +221,19 @@ check("PG5 a zombie in the group is not counted as left running", suiteMembers(7
   // taskkill /T started and left running found nothing, and the suite's non-Bun grandchild and its detached leaf lived on.
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "pg24-")), pids = path.join(dir, "pids.json");
   const PGURL = new URL("../gate/procgroup.ts", import.meta.url).href;
-  // the stand-in suite: a grandchild that isn't bun (cmd → ping; sh → sleep), and on Windows a detached bun leaf
-  fs.writeFileSync(path.join(dir, "suite.ts"), `import { spawn } from "node:child_process"; import fs from "node:fs";
+  // the stand-in suite: a grandchild that isn't bun (cmd → ping; sh → sleep), and on Windows a detached bun leaf. It writes
+  // the pids only once the grandchild's own child (ping, sleep) is running, so the row can't pass with nothing to kill (bot
+  // #387 3), and writes them whole (tmp + rename), so the runner never reads a torn file (bot #387 4)
+  fs.writeFileSync(path.join(dir, "suite.ts"), `import { spawn, spawnSync } from "node:child_process"; import fs from "node:fs";
+import { processTable } from ${JSON.stringify(PGURL)};
 const win = process.platform === "win32";
-const g = win ? spawn("cmd.exe", ["/c", "ping -n 60 127.0.0.1 >nul"], { stdio: "ignore", windowsHide: true }) : spawn("sh", ["-c", "sleep 60"], { stdio: "ignore" });
+const g = win ? spawn("cmd.exe", ["/c", "ping -n 60 127.0.0.1 >nul"], { stdio: "ignore", windowsHide: true }) : spawn("sh", ["-c", "sleep 60; :"], { stdio: "ignore" });
 const leaf = win ? spawn(process.execPath, ["-e", "setTimeout(() => {}, 60000)"], { detached: win, stdio: "ignore" }) : null; leaf?.unref();
-setTimeout(() => fs.writeFileSync(${JSON.stringify(pids)}, JSON.stringify({ suite: process.pid, g: g.pid, leaf: leaf?.pid ?? null })), 1000);   // once cmd has started ping
+const grand = () => win ? Number(spawnSync("powershell.exe", ["-NoProfile", "-Command", "(Get-CimInstance Win32_Process -Filter \\"ParentProcessId=" + g.pid + " AND Name='PING.EXE'\\").ProcessId"], { encoding: "utf8", windowsHide: true, timeout: 15000 }).stdout.trim()) || null
+  : processTable().find((r) => r.ppid === g.pid)?.pid ?? null;
+const t0 = Date.now(); const look = () => { const k = grand(); if (k || Date.now() - t0 > 20000) { const out = ${JSON.stringify(pids)};
+  fs.writeFileSync(out + ".tmp", JSON.stringify({ suite: process.pid, g: g.pid, gg: k, leaf: leaf?.pid ?? null })); fs.renameSync(out + ".tmp", out); } else setTimeout(look, 200); };
+look();
 setInterval(() => {}, 1000);
 `);
   // the runner: run-client's spawn, then its signal handler (killSuiteAtExit, then exit at once)
@@ -237,14 +244,14 @@ await new Promise<void>((go) => { const t = setInterval(() => { if (fs.existsSyn
 killSuiteAtExit([ch.pid]); process.exit(130);
 `);
   spawnSync(process.execPath, [path.join(dir, "runner.ts")], { stdio: "ignore", windowsHide: true, timeout: 40_000, env: { ...process.env, BUN_RUNTIME_TRANSPILER_CACHE_PATH: "0" } });
-  const p = fs.existsSync(pids) ? JSON.parse(fs.readFileSync(pids, "utf8")) : null;
+  let p: any = null; try { p = JSON.parse(fs.readFileSync(pids, "utf8")); } catch { /* none or torn: the check below fails */ }
   // what's left: the suite, its grandchild, whatever the grandchild started (parent links outlive the parent), its leaf
-  const left = (t = processTable(process.platform)) => !p ? [] : t.filter((r) => !r.zombie && (r.pid === p.suite || r.pid === p.g || r.pid === p.leaf || r.ppid === p.g)).map((r) => r.pid);
+  const left = (t = processTable(process.platform)) => !p ? [] : t.filter((r) => !r.zombie && (r.pid === p.suite || r.pid === p.g || r.pid === p.gg || r.pid === p.leaf || r.ppid === p.g)).map((r) => r.pid);
   let after = left(); if (p) await tryUntil("the suite's tree is gone", () => !(after = left()).length, { ms: win ? 12_000 : 4000, step: win ? 1000 : 100 });
   for (const pid of after) { if (win) spawnSync("taskkill", ["/PID", String(pid), "/F"], { stdio: "ignore", windowsHide: true, timeout: 10_000 }); else try { process.kill(pid, "SIGKILL"); } catch { /* gone */ } }   // a red run leaves nothing behind
   fs.rmSync(dir, { recursive: true, force: true });
   check(`PG24 (${process.platform}) a runner's at-exit kill ends its suite's whole tree before the runner exits: nothing the suite started outlives it (a grandchild that isn't bun${win ? ", a detached leaf" : ""})`,
-    !!p && after.length === 0, { pids: p, left: after });
+    !!p && !!p.gg && after.length === 0, { pids: p, left: after, why: !p ? "no pids file" : !p.gg ? "the grandchild's child never started" : undefined });
 }
 
 done();
