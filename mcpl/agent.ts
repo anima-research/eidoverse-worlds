@@ -245,7 +245,10 @@ export class WorldAgent {
   draggedBy: string | null = null;   // whose takeover sim drives this body (bodydrag)
   dragAt = 0;                        // last drag sample, for the silence timeout
   pins = new Map<string, number[]>(); // persistent bodydrag nails: joint -> [x,y,z]
-  body: HeadlessBody | null | undefined = undefined; // the REAL ragdoll (undefined = not tried yet)
+  body: HeadlessBody | null = null; // the REAL ragdoll (ensureBody), built from bodyBuiltFor; null = none yet
+  /** The file `body` was built from, `rev:path` (bodyFileRev counts the worn avatar's avatar-updated events). */
+  private bodyBuiltFor: string | null = null;
+  private bodyFileRev = 0;
   simTicker: ReturnType<typeof setInterval> | null = null;
   private walkDone: ((arrived: boolean) => void) | null = null;
   // ---- the authority's track of this body (E1) ----
@@ -978,6 +981,7 @@ export class WorldAgent {
   private invalidateBodyAsset(name: string) {
     forgetReadings(this.httpBase, name);   // the rig, stature and skeleton all come from that one read
     if (nameFromAvatarPath(this.avatar) === name) {
+      this.bodyFileRev++;   // the next fall's body is built from the new bytes (ensureBody)
       this.selfBodyGeneration = ++this.bodyGenerationCounter;
       this.bodyReader?.forget(this.name);
       if (this.statureFor === this.avatar) this.measureStature();
@@ -1589,12 +1593,20 @@ export class WorldAgent {
     void this.tumble(lean, held);
   }
 
+  /** The body for the avatar worn now, at its current bytes: built once and kept. A read that failed builds nothing, so
+   *  the next fall asks again (physics.ts keeps no failure either), and one whose avatar changed while it read is read
+   *  again. */
   async ensureBody(): Promise<HeadlessBody | null> {
-    if (this.body !== undefined) return this.body;
-    this.body = await HeadlessBody.create(this.httpBase, this.avatar);
-    if (this.body) this.body.waterSource = () => this.waterFieldNow();   // its own world's water, always
-    if (this.body) this.body.scope = this.world;
-    return this.body;
+    const key = `${this.bodyFileRev}:${this.avatar}`;
+    if (this.body && this.bodyBuiltFor === key) return this.body;
+    const b = await HeadlessBody.create(this.httpBase, this.avatar);
+    if (`${this.bodyFileRev}:${this.avatar}` !== key) return this.ensureBody();
+    if (!b) return null;
+    b.waterSource = () => this.waterFieldNow();   // its own world's water, always
+    b.scope = this.world;
+    this.body?.stop();   // the old avatar's: the new one takes the fall from here
+    this.body = b; this.bodyBuiltFor = key;
+    return b;
   }
 
   /** Whose turn it is to drive this body. tumble() and settleFromDrag() await

@@ -161,6 +161,33 @@ try {
     fail(); await old;
     await HeadlessBody.create("http://swap.test", "store/swap.vrm");
     check("...and an old read that fails after the avatar changed leaves the new one cached: a third body reads nothing", fresh !== null && seen.length === 2, `${seen.length} read(s)`);
+    // ...and the agent's own body (ensureBody) keeps none of those either: a fall whose skeleton read failed is followed by
+    // one that reads it again, and a new avatar, or new bytes for this one, even mid-read, builds the next fall's body afresh
+    // (bot #392 1, 2)
+    { const ag7: any = new WorldAgent({ name: "faller", world: "reads-bench", url: "ws://127.0.0.1:1/ws" });
+      ag7.avatar = "store/fall.vrm";
+      const reads = (part: string) => seen.filter((x) => x.url.includes(part)).length;
+      seen.length = 0;
+      answer = async () => new Response("busy", { status: 503 });
+      const failed = await ag7.ensureBody();
+      answer = async () => new Response(vrm);
+      const built = await ag7.ensureBody();
+      check("an agent whose body's skeleton read failed reads it again at its next fall (bot #392 2)", failed === null && built !== null && reads("fall.vrm") === 2, `${failed} then ${built}, ${reads("fall.vrm")} read(s)`);
+      check("...and keeps the body it built: a third fall reads nothing", (await ag7.ensureBody()) === built && reads("fall.vrm") === 2, `${reads("fall.vrm")} read(s)`);
+      ag7.setAvatar("store/fall2.vrm");
+      const worn = await ag7.ensureBody();
+      check("a body that changed avatar falls as its new one (bot #392 1)", worn !== null && worn !== built && reads("fall2.vrm") === 1, `${reads("fall2.vrm")} read(s), same body ${worn === built}`);
+      // avatar-updated for the file it wears, while a fall reads it
+      ag7.invalidateBodyAsset("fall2");
+      let go!: () => void; const gate = new Promise<void>((r) => { go = r; });
+      answer = async () => { await gate; return new Response(vrm); };
+      const during = ag7.ensureBody();
+      await tryUntil("a fall's skeleton read is under way", () => reads("fall2.vrm") === 2, { ms: 3000 });
+      ag7.invalidateBodyAsset("fall2"); go();
+      const after = await during;
+      check("...and one whose avatar's bytes changed while its fall read them builds from the new bytes, and keeps that body",
+        after !== null && after !== worn && reads("fall2.vrm") === 3 && (await ag7.ensureBody()) === after && reads("fall2.vrm") === 3, `${reads("fall2.vrm")} read(s), new ${after !== worn}`);
+      ag7.close(); }
     // A VRM is many megabytes, and the skeleton, like the rig, is in its JSON chunk alone: a server that ignores Range
     // (200, the whole file) is read only up to the end of that chunk, and the stream is cancelled. Here the rest of the
     // file never arrives, as on a link too slow to finish it, and every timeout runs at 1/20 (the door's 10 s is 0.5 s)
