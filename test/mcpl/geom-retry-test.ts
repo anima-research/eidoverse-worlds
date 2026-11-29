@@ -2,8 +2,8 @@
 // asks again on a timer, backing off, instead of waiting for the thing to change. A join's replay syncs every model at
 // once, which is just when the limit is met; a floor refused then would otherwise stay missing for good.
 // No barrier waits for such a retry (supportReady: a join's feet, walks, falls, flights), since the server's wait can be most
-// of a minute: a join's hold can end before the retry lands, as it ends on main before a hung fetch does. A walk and the
-// join's hold wait on the same set, so a walk never strides while the feet are held (agent-mesh-collision M-hold).
+// of a minute: a join's hold can end before the retry lands, as it ends on main before a hung fetch does. No walk strides
+// while the feet are held: the stride has no room then (agent.ts tickInWorld; agent-mesh-collision M-hold, M-carried).
 // A stub server: /geom answers 429 (Retry-After 1) the first times it is asked, then the model's box; /library 404s (no mesh)
 // except for mesh*.glb, a box with triangles (the exact collider).
 //   BUN_RUNTIME_TRANSPILER_CACHE_PATH=0 bun test/mcpl/geom-retry-test.ts

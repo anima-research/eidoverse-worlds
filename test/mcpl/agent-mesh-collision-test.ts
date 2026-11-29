@@ -275,9 +275,9 @@ try {
     } finally { globalThis.fetch = realFetch; }
   }
   // M-hold: a walk never strides while a join holds the feet (feetSettling: the tick moves x and z without the collider
-  // step, agent.ts). The join's hold and the walk's gate wait on one set, supportPending; a hold that waited on more (a
-  // 429's retry, 6eedbd7bc) let a walk asked at once stride through placed colliders (Rookery #517796, fault 1). Here the
-  // tower's /geom meets the rate limit at the join and its exact mesh can't be read, so a retry waits.
+  // step, agent.ts). At 6eedbd7bc the hold waited on a 429's retry and the walk's gate didn't, so a walk asked at once
+  // strode through placed colliders (Rookery #517796, fault 1); the stride now has no room while the feet are held. Here
+  // the tower's /geom meets the rate limit at the join and its exact mesh can't be read, so a retry waits.
   {
     const { forgetMeshCache } = await import("../../mcpl/agent.ts");
     await poseLanded();
@@ -305,6 +305,32 @@ try {
       check("M-hold a walk asked right after a join (a 429 at the join, a retry waiting) walks, and never strides while the feet are held",
         refused > 0 && waited && ok === true && Math.abs(a.pos.x - (x0 - 1.5)) < 0.1 && strides === 0,
         `walked ${ok} to x ${a.pos.x.toFixed(2)} from ${x0.toFixed(2)}, ${strides} strides in ${held} ticks held, ${walking} walking ticks, a retry waiting: ${waited}, ${refused} /geom asks met`);
+    } finally { globalThis.fetch = realFetch; }
+  }
+  // M-carried: a walk carried across a rejoin (the socket drops mid-walk; the body dials again, its target kept) doesn't
+  // stride while the join holds the feet either: the guard is in the stride itself (tickInWorld: no room while
+  // feetSettling), not in the walk's gate, which a carried walk never passes again. And it still arrives once the hold ends.
+  // The tower's exact mesh is held back 2 s at the rejoin, so the hold lasts that long.
+  {
+    const { forgetMeshCache } = await import("../../mcpl/agent.ts");
+    const realFetch = globalThis.fetch; let slow = false;
+    globalThis.fetch = (async (input: any, init?: any) => {
+      if (slow && String(input?.url ?? input).includes("/library/")) await pause("the tower's mesh held back at the rejoin", 2000);
+      return realFetch(input, init);
+    }) as typeof fetch;
+    try {
+      let held = 0, strides = 0; const tick0 = a.tickInWorld.bind(a);
+      a.tickInWorld = () => { const x = a.pos.x, z = a.pos.z, hold = a.feetSettling && !!a.target; tick0(); if (hold) { held++; if (a.pos.x !== x || a.pos.z !== z) strides++; } };
+      const x0 = a.pos.x, to = x0 - 6;
+      const walking = walk(to, a.pos.z);
+      await until("the walk is under way", () => a.pos.x < x0 - 0.5, { ms: 5000, step: 20 });
+      forgetMeshCache(); slow = true;
+      a.ws.close();   // a drop, not close(): the body dials again and keeps its walk
+      await until("the body has rejoined", () => a.joined && a.ws?.readyState === 1 && a.feetSettling, { ms: 10_000, step: 10 });
+      const ok = await walking;
+      check("M-carried a walk carried across a rejoin never strides while the feet are held, and arrives after",
+        held > 0 && strides === 0 && ok === true && Math.abs(a.pos.x - to) < 0.1,
+        `walked ${ok} to x ${a.pos.x.toFixed(2)} (wanted ${to.toFixed(2)}), ${strides} strides in ${held} ticks held`);
     } finally { globalThis.fetch = realFetch; }
   }
 } finally {

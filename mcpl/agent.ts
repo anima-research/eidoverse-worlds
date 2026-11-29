@@ -779,7 +779,7 @@ export class WorldAgent {
             // a thing removed while this body was away folds no "gone" (the cut is adopted from an empty view): let go of
             // the support of everything this cut doesn't hold
             for (const id of this.ground.heldIds()) if (!this.entities.has(id)) this.ground.dropSupport(id);
-            void this.ground.supportReady(10_000).then(() => { this.feetSettling = false; });   // the walk gate's set: a walk asked now starts after the hold
+            void this.ground.supportReady(10_000).then(() => { this.feetSettling = false; });   // no walk strides meanwhile (tickInWorld)
             if (typeof msg.throughSeq === "number") this.lastSeq = Math.max(this.lastSeq, msg.throughSeq);
             this.joined = true; this.redial.reset();
             this.resumeWalkGate();   // a walk carried across the rejoin
@@ -1404,6 +1404,9 @@ export class WorldAgent {
       // 'sync': the authority doesn't know where we stand yet
       let room = Infinity;
       if (g?.mode === "sync") room = 0;
+      // a join holds the feet (feetSettling: no collider step below) until its floors are fitted: no stride meanwhile, from
+      // any walk (one asked now, one carried across the rejoin, a re-plan); it goes on when the hold ends
+      if (this.feetSettling) room = 0;
       else if (g?.mode === "tracked") {
         room = g.permit ? Math.hypot(g.permit[0] - this.pos.x, g.permit[2] - this.pos.z) : 0;
         if (!g.busy && !(g.hold! > 0) && room < PERMIT_AHEAD && !this.permitAtTarget(g) && !this.blockerHolds(g)) this.extendPermit(g);
