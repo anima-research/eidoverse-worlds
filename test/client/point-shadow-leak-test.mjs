@@ -116,6 +116,12 @@ else {
     check(`…and the same past a far plane that is not the light's range (the near/far range test shows)${at}`, same('d') <= 2, same('d'));
     check(`…and the same after the bias moves past the first render (a frozen bias shows)${at}`, same('e') <= 2 && diff(st.pics.a, st.pics.e) > 40, [same('e'), diff(st.pics.a, st.pics.e)]);
   }
-  check('no page errors', R.errors.length === 0, R.errors.slice(0, 3));
+  // one exact text is not a page error, and only on WebGPU: headless Chrome takes the device away (on windows-latest
+  // about 0.4 s in, PR #380), and three's error scopes, popped with no catch, then reject with it. A real pipeline
+  // failure is three's own "Render pipeline creation failed" console error, and still counts.
+  const DROPPED = 'Error: OperationError: Instance dropped in popErrorScope';
+  const pageErrs = R.errors.filter((e) => !(BACKEND === 'webgpu' && e === DROPPED));
+  if (pageErrs.length < R.errors.length) console.log(`  dropped ${R.errors.length - pageErrs.length} × "${DROPPED}" (WebGPU)`);
+  check('no page errors', pageErrs.length === 0, [pageErrs.length, ...new Set(pageErrs)].slice(0, 4));
 }
 S.done();

@@ -205,9 +205,10 @@ export async function skyBoot(pg, world, name, { sky = null, baked = false, quer
 const CLIENT = fileURLToPath(new URL('../../client/', import.meta.url));
 const TYPES = { '.js': 'text/javascript', '.mjs': 'text/javascript', '.html': 'text/html', '.json': 'application/json', '.wasm': 'application/wasm' };
 export const RAW3_IMPORTMAP = '<script type="importmap">{"imports":{"three":"./node_modules/three/build/three.webgpu.js","three/webgpu":"./node_modules/three/build/three.webgpu.js","three/tsl":"./node_modules/three/build/three.tsl.js"}}</script>';
-// SwiftShader through ANGLE, except on Windows, which launches on chrome.ts platformArgs alone, as party-probe does.
-// (On Windows platformArgs' later --use-angle=d3d11 wins anyway; these flags differ there only by --use-gl=angle.)
-const RAW3_GL = process.platform === 'win32' ? [] : ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'];
+// SwiftShader through ANGLE, except on Windows: a page there runs WebGPU (the runner has no forced WebGL 2 context), so it
+// launches as scratchBench (harness.ts) does for party-probe, platformArgs plus --enable-unsafe-webgpu, without which the
+// runner gives no adapter and three falls back to that missing WebGL.
+const RAW3_GL = process.platform === 'win32' ? ['--enable-unsafe-webgpu'] : ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'];
 // localhost is a secure context, so the page has navigator.gpu (WebGPU). Every request to it is answered by route below.
 const RAW3_ORIGIN = 'http://localhost';
 /** `html` at http://localhost/ (`args`: extra Chromium flags); `errors` collects page errors and console errors
