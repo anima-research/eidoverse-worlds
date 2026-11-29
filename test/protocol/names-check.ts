@@ -82,7 +82,7 @@ const MUTANTS: Mutant[] = [   // the shared shape (gate/mutants.ts): several edi
   // two guards refuse a station's pose: its fields (sockbody's unknown key) and its dropped entry (checks.js); both go (G4-151)
   ["the station takes pose again", "shared/protocol/componentspec.js", [
     ["station:   { on: \"thing\", fields: { action: \"string\", anim: \"any\",", "station:   { on: \"thing\", fields: { action: \"string\", anim: \"any\", pose: \"any\","],
-    ["               dropped: { pose: \"renamed anim: a write of pose is refused (write anim); a stored one is renamed by the world's maintenance command\" },\n", ""]], "", ["A5"]],
+    ["               dropped: { pose: \"the field is now named anim. The authority refuses a write of pose, so write anim instead. A stored pose keeps its name until the world's maintenance command renames it\" },\n", ""]], "", ["A5"]],
   ["the wire says wingsFolded", "shared/wingpresence.js", "return { poses: folded === true ? [WINGS_FOLDED] : [] };", "return { wingsFolded: folded === true };", ["A6"]],
   ["the old flag isn't read", "shared/wingpresence.js", "return typeof sample.wingsFolded === 'boolean' ? sample.wingsFolded : null;", "return null;", ["A6"]],
   ["the fence drops poses", "server/posecheck.ts", "if (\"poses\" in p) { const c = cleanPoses(p.poses); if (c) p.poses = c; else delete p.poses; }", "delete p.poses;", ["A6"]],
@@ -411,7 +411,7 @@ const cases: Case[] = [
     good: (o) => o.a?.code === "schema" && /unknown key 'pose'/.test(o.a.reason) && o.f?.code === "schema" && /unknown key 'fingers'/.test(o.f.reason) && o.c?.code === "schema" && /unknown key 'pose'/.test(o.c.reason) && o.ok === "ok"
       // (#376 review 1) and the spec's own words for the old spelling (what checks.js quotes when it refuses one) say it is
       // refused, not taken and stored
-      && o.words.every((w: string) => /refused/.test(w) && !/taken and stored/.test(w)) },
+      && o.words.every((w: string) => /refuse[sd]/.test(w) && !/taken and stored/.test(w)) },
   { id: "A3", what: "…anim is an OPEN name: one the body doesn't know is admitted and held as the body's default (by size), never refused; a built-in one (torch) is held as named", async run(s) {
       s.call("olive", "create-world", { title: s.name }); s.call("olive", "create", { id: "cup", model: "book", place: { at: [0, 0] } });
       const r = s.call("olive", "set", { id: "cup", component: "grabbable", value: { anim: "juggle-overhand" } });
@@ -425,7 +425,7 @@ const cases: Case[] = [
       const old = show(kid({ action: "lie", pose: "lie" })), r = kid({ action: "lie", anim: "lie" });
       const E = s.w().state().entities; const k = Object.keys(E).find((x) => E[x].c.socket?.name === "bunk");
       return { door, old, r: show(r), st: k ? E[k].c.station : null }; },
-    good: (o) => /^refused schema/.test(o.door) && /^refused schema: \S+\.station(: unknown key 'pose'|\.pose is gone: renamed anim)/.test(o.old) && o.r === "ok" && o.st?.anim === "lie" && !("pose" in o.st) },
+    good: (o) => /^refused schema/.test(o.door) && /^refused schema: \S+\.station(: unknown key 'pose'|\.pose is gone: the field is now named anim)/.test(o.old) && o.r === "ok" && o.st?.anim === "lie" && !("pose" in o.st) },
   { id: "A6", what: "(R 15:09) folded wings are the named pose wings-folded on the wire (poses: [names]; [] holds none); an older sample's wingsFolded still reads; the server's fence keeps a clean poses list", async run() {
       const WP = await import(TREE + "shared/wingpresence.js"); const PC = await import(TREE + "server/posecheck.ts");
       const keep = PC.sanePose({ p: [0, 0, 0], poses: ["wings-folded"] }), bad = PC.sanePose({ p: [0, 0, 0], poses: [1, 2] });

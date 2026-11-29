@@ -1014,10 +1014,11 @@ never a script's): `join` is `anyone` (absent), `signed-in`, or `listed` (only
 people the world has granted a role, unexpired); whoever `join` turns away
 may still watch, with no body, when `watch: "anyone"`, and otherwise a
 listed-only world is invisible to them (not in a listing, every read of it
-answering as for no world). `minAccountDays` and `max` refine it. Bans (the
-moderator log) come first (a kick bars nothing: they may come straight back); an owner or a holder of a
-moderation power whom the world lists (their own role row, unexpired; a power that reaches them only through
-`default-role` opens nothing) gets past join, account age and capacity, never past a ban; a server operator gets
+answering as for no world). `minAccountDays` and `max` refine it. Bans come
+first, and the moderator log holds them. A kick does not bar anyone, because a kicked person may come straight back.
+A person is listed when the world holds a role row for that person. An expired row does not count. A moderation power
+that reaches a person only through `default-role` opens nothing. Listed owners and listed holders of a moderation power
+pass the join rule, the account age rule and the capacity limit. None of them gets past a ban. A server operator gets
 past every door. One function decides for every door (a join,
 a listing, an HTTP read, the re-check after any change to `access`,
 `default-role` or a role): a reference authority removes whoever may no
