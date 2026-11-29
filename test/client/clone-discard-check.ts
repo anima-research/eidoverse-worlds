@@ -285,9 +285,12 @@ try {
     const b = await A.loadGLB(${JSON.stringify(LONE)}); let bGone = 0; b.traverse((n) => { if (n.isMesh) n.addEventListener('dispose', () => { bGone++; }); });
     MS.add(b); const ov = new THREE.MeshBasicNodeMaterial(); MS.overrideMaterial = ov; g.__frame(); MS.overrideMaterial = null; MS.remove(b); ov.dispose();
     const bDrawn = !!A.wasDrawn?.(b); D.discardObject(b);
-    return { aParked: !!A.isParked?.(a), aKept: aGone === 0, bDrawn, bDiscarded: bGone > 0 };`).catch((e: any) => ({ error: String(e).slice(0, 300) }));
+    // the control: the hook does run on such a clone; an override frame leaves it undrawn, a plain frame then draws it
+    const c = await A.loadGLB(${JSON.stringify(LONE)}); MS.add(c); const ov2 = new THREE.MeshBasicNodeMaterial(); MS.overrideMaterial = ov2; g.__frame(); MS.overrideMaterial = null; ov2.dispose();
+    const cAfterOverride = !!A.wasDrawn?.(c); g.__frame(); const cAfterPlain = !!A.wasDrawn?.(c); MS.remove(c); D.discardNow(c);
+    return { aParked: !!A.isParked?.(a), aKept: aGone === 0, bDrawn, bDiscarded: bGone > 0, cAfterOverride, cAfterPlain };`).catch((e: any) => ({ error: String(e).slice(0, 300) }));
   later("CD11 a clone drawn only with an override material (a shadow pass) doesn't take the parked place of one the main pass drew",
-    !shadowOnly.error && shadowOnly.aParked && shadowOnly.aKept && shadowOnly.bDrawn === false && shadowOnly.bDiscarded, JSON.stringify(shadowOnly));
+    !shadowOnly.error && shadowOnly.aParked && shadowOnly.aKept && shadowOnly.bDrawn === false && shadowOnly.bDiscarded && shadowOnly.cAfterOverride === false && shadowOnly.cAfterPlain === true, JSON.stringify(shadowOnly));
   // CD10b: realize/models.js's stand-ins ask for the keeper (makePlaceholder registers its group under the session key)
   { const src = readFileSync(join(import.meta.dir, "../../client/lib/realize/models.js"), "utf8"); const body = src.slice(src.indexOf("function makePlaceholder"), src.indexOf("function makePlaceholder") + 1600);
     later("CD10b makePlaceholder registers each stand-in group with the keeper ('@standin')", /keepWhenDropped\(grp, '@standin'\)/.test(body), body.slice(0, 120)); }
