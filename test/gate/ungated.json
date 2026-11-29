@@ -70,7 +70,6 @@
  "test/client/xr-res-probe.mjs": "red on windows-latest in #333's CI; green on Linux and macOS. Gate it again once a Windows lane is green.",
  "test/client/xr-eye-binding-probe.mjs": "red on windows-latest in #333's CI; green on Linux and macOS. Gate it again once a Windows lane is green.",
  "test/client/xr-lifecycle-probe.mjs": "red on windows-latest in #333's CI; green on Linux and macOS. Gate it again once a Windows lane is green.",
- "test/client/xr-headset-entry-probe.mjs": "IWER probe; its ?xr=1 boots force WebGL (backend_choice.js), and on windows-latest a forced WebGL 2 context is null (protocol/party-probe.ts): red in #386's CI run 46213888305, the first page never showed the visor in 240 s. Green on Linux and natively on Windows (GPU and --disable-gpu, 16/0, Cyllene 11-28). Gate it with its IWER siblings once a Windows lane boots forced WebGL.",
  "test/client/xr-quad-softswap-probe.mjs": "red on windows-latest in #333's CI; green on Linux and macOS. Gate it again once a Windows lane is green.",
  "test/client/sky-bakegraph-probe.mjs": "red on windows-latest in #333's CI; green on Linux and macOS. Gate it again once a Windows lane is green.",
  "test/client/xr-desktop-banner-probe.mjs": "red on windows-latest in #333's CI; green on Linux and macOS. Gate it again once a Windows lane is green.",

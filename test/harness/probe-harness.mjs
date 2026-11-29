@@ -117,7 +117,7 @@ export async function proveOwned(origin, nonce, { attempts = 60, alive = () => t
 /** Uniform pass/fail counting with a nonzero exit: a probe that can't fail is a console.log, not a receipt. */
 export function checker() {
   const S = suite('probe');
-  return { check: (name, ok, extra = '') => S.check(name, ok, extra), done: () => S.done() };
+  return { check: (name, ok, extra = '') => S.check(name, ok, extra), na: (name, why) => S.na(name, why), done: (note = '') => S.done(note) };
 }
 
 /** Resolves once the page is in the world: the client's own `net.joined` (set on the snapshot, client/lib/net.js
@@ -171,7 +171,35 @@ export const drawn = (pg, n) => pg.evaluate((k) => new Promise((res, rej) => {
 
 /** The visor the product shows (#xrbtn displayed). `me`: also wait for a joined avatar. */
 export async function visorShown(pg, { timeout = 90000, me = false } = {}) {
-  await pg.waitForFunction((m) => { const b = document.querySelector('#xrbtn'); return !!b && getComputedStyle(b).display !== 'none' && (!m || !!globalThis.EW?.me?.()); }, me, { timeout });
+  const errs = [], onErr = (e) => errs.push(String(e?.message ?? e).slice(0, 300));
+  pg.on?.('pageerror', onErr);
+  try {
+    let v;
+    try {
+      // 'nullctx': core.js's forced-WebGL boot asked for its context and got null (__xrCtx), so the page will never boot
+      v = await (await pg.waitForFunction((m) => { const x = globalThis.__xrCtx; if (x && x.xrCompatible === null) return 'nullctx';
+        const b = document.querySelector('#xrbtn'); return !!b && getComputedStyle(b).display !== 'none' && (!m || !!globalThis.EW?.me?.()); }, me, { timeout })).jsonValue();
+    } catch (e) { throw new Error(`visorShown: #xrbtn never shown within ${timeout} ms — ${await pageState(pg, errs)} (${String(e?.message ?? e).slice(0, 100)})`); }
+    if (v === 'nullctx') throw new Error(`visorShown: the page's WebGL 2 context is null (core.js's forced-WebGL request) — ${await pageState(pg, errs)}`);
+  } finally { pg.off?.('pageerror', onErr); }
+}
+
+/** What a page that never booted was doing: its backend, core.js's __xrCtx, the visor, and its page errors (capped at 5 s:
+ *  a page whose main thread is stuck can't answer, and that is said too). */
+async function pageState(pg, errs = []) {
+  let to; const s = await Promise.race([pg.evaluate(() => ({ ready: document.readyState, backend: globalThis.EW?.renderer?.backend?.constructor?.name ?? null,
+    xrCtx: globalThis.__xrCtx ?? null, visor: (() => { const b = document.querySelector('#xrbtn'); return b ? getComputedStyle(b).display : 'absent'; })() })).catch((e) => `evaluate failed: ${String(e).slice(0, 120)}`),
+    new Promise((res) => { to = setTimeout(() => res('the page did not answer in 5 s (main thread busy or stuck)'), 5000); })]).finally(() => clearTimeout(to));
+  return `${typeof s === 'string' ? s : JSON.stringify(s)}; page errors while waiting: ${errs.length ? errs.slice(0, 5).join(' | ') : 'none'}`;
+}
+
+/** null, or why this host can't give a page the context an ?xr=1 boot forces (core.js asks for WebGL 2 with
+ *  xrCompatible: true; backend_choice.js forces WebGL): asked the same way on a blank page. windows-latest's runner is
+ *  thought to be such a host (xr-debug-live-probe and htmlmesh-pick-probe: "no WebGL context through launchBrowser"). */
+export async function noWebGL2(page) {
+  const pg = await page();
+  try { return (await pg.evaluate(() => !!document.createElement('canvas').getContext('webgl2', { alpha: true, depth: true, stencil: false, xrCompatible: true }))) ? null : "a blank page's getContext('webgl2', { xrCompatible: true }) is null on this host"; }
+  finally { try { await pg.close(); } catch {} }
 }
 
 /** Click the real visor and wait until three presents. The page must be an XR boot (`&xr=1`): on a host with WebGPU the
