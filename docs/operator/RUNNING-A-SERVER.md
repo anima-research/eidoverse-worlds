@@ -56,8 +56,9 @@ tokens in `mcpl/tokens.json` (gitignored; `mcpl/tokens.example.json` shows the s
 `deploy/deploy-vps.sh` resets the checkout hard to `origin/main` (tracked local edits are lost; gitignored runtime files
 stay), installs what changed since the last deploy that finished (`.deploy-done`, gitignored; with none, everything), re-installs each `deploy/*.service` the box already
 has in `/etc/systemd/system` when it differs (then `daemon-reload`, and makes the `User=` each installed unit names), restarts `eidoverse` and `eidoverse-mcpl`, try-restarts the
-other installed units (one you stopped stays stopped) and exits nonzero if any unit that should be up is not running. A unit with secrets reads them from its `EnvironmentFile=` (`/etc/eidoverse/<unit>.env`; the MCPL template has none,
-its tokens are `/etc/eidoverse/agent-tokens.json`); a unit whose new version needs an env file the box lacks stops the deploy before the reset, so nothing changes. `deploy/eidoverse.service.template` and `deploy/eidoverse-mcpl.service.template` are
+other installed units (one you stopped stays stopped) and exits nonzero if any unit that should be up is not running. A unit with secrets reads them from its `EnvironmentFile=` (`/etc/eidoverse/<unit>.env`; the door's, with its
+`WORLD_TOKEN`, is optional, `-` in the unit, for a box whose door is open; the agents' tokens are
+`/etc/eidoverse/agent-tokens.json`); a unit whose new version needs an env file the box lacks stops the deploy before the reset, so nothing changes. `deploy/eidoverse.service.template` and `deploy/eidoverse-mcpl.service.template` are
 written from this repo, not copied from the VPS: diff each against the installed unit before renaming it to `.service`.
 On a box still in the old layout (the checkout under a home, or anywhere but `/opt/eidoverse`, where the bridge's unit
 runs from) it stops before fetching and changes nothing:
@@ -102,9 +103,10 @@ sudo install -d -o "$USER" -g "$USER" /opt/eidoverse /opt/eidoverse-video
 git clone <this repo> /opt/eidoverse && git clone <the library> /opt/eidoverse-video   # at LIBRARY_PIN (above)
 cd /opt/eidoverse
 sudo install -d -m 755 /etc/eidoverse
-sudo install -m 600 /dev/null /etc/eidoverse/eidoverse.env              # then sudoedit it: JOIN_TOKEN=… and the like
-sudo install -m 600 /dev/null /etc/eidoverse/eidoverse-mcpl.env         # WORLD_TOKEN=<that JOIN_TOKEN>, or agents are refused
-echo '{}' | sudo install -o root -g eidoverse -m 640 /dev/stdin /etc/eidoverse/agent-tokens.json   # sudoedit: mcpl/tokens.example.json's shape
+# each made only if absent, so running this again keeps what you put in them
+sudo test -e /etc/eidoverse/eidoverse.env || sudo install -m 600 /dev/null /etc/eidoverse/eidoverse.env         # then sudoedit it: JOIN_TOKEN=… and the like
+sudo test -e /etc/eidoverse/eidoverse-mcpl.env || sudo install -m 600 /dev/null /etc/eidoverse/eidoverse-mcpl.env   # WORLD_TOKEN=<that JOIN_TOKEN>, or agents are refused
+sudo test -e /etc/eidoverse/agent-tokens.json || { echo '{}' | sudo install -o root -g eidoverse -m 640 /dev/stdin /etc/eidoverse/agent-tokens.json; }   # sudoedit: mcpl/tokens.example.json's shape
 sudo install -m 644 deploy/eidoverse.service.template /etc/systemd/system/eidoverse.service
 sudo install -m 644 deploy/eidoverse-mcpl.service.template /etc/systemd/system/eidoverse-mcpl.service
 sudo systemctl daemon-reload && sudo systemctl enable eidoverse eidoverse-mcpl
@@ -119,6 +121,10 @@ server unit's environment, from the checkout, or the server can't keep writing w
 ```sh
 sudo -u eidoverse env $(systemctl show -p Environment --value eidoverse) bun tools/world.ts found <name> --owner <you>
 ```
+
+That is the unit's own `Environment=` and its drop-ins'. `/etc/eidoverse/eidoverse.env` is not in it (it holds the
+secrets, which the tools don't need), so a setting a tool needs too, a non-default `EIDOVERSE_DIR` say, goes in a
+drop-in, where both see it.
 
 **What differs on your box** goes in a drop-in, which deploys leave alone: `sudo systemctl edit eidoverse`. The units
 can't see `/home`, so anything they read from there (a library elsewhere, `KTX2_TOKTX`, `EW_AVATAR_DONOR`) moves to
@@ -153,12 +159,17 @@ A box set up before these units has the checkout and its state in `~/eidoverse-w
 and changes nothing: the move is made by hand, once. Make it in place of the deploy that brings these units: the old
 script would install the new chat bridge unit, which runs from `/opt` as a user the box doesn't have yet.
 
-First look for what the units won't be able to read. Every `/home` path in a unit, drop-in or env file moves out or is
+First look for what the units won't be able to read, and change nothing yet: step 1 below keeps the originals a
+rollback puts back, and the changes come after it. Every `/home` path in a unit, drop-in or env file moves out or is
 bound in, and an env file that sets one of the paths the templates set (above) loses that line: it would win over the
-template. A checkout `.env` has its settings moved into `/etc/eidoverse/<unit>.env` and is then deleted. An encoder in
-`~/.local/ktx` (found through `HOME`) goes to `/usr/local` or is named by `KTX2_TOKTX` in a drop-in
-([KTX2-ENCODER](KTX2-ENCODER.md)). Other units that run from the checkout (a captionbot, a renderer) change their paths
-too.
+template. State a unit kept somewhere other than the checkout (a `WORLDS_DIR`, `BACKUPS_DIR`, `OPT_DIR`,
+`SESSIONS_PATH` or the door's `MCPL_STATE` of its own) is moved from there to the template's place, and the setting
+dropped: step 3 moves only the checkout's. Any other place the server writes (`CLIENTLOG_DIR`, `RELAY_STATE_DIR`) must
+be under `/var/lib/eidoverse`, the only place it can write, or be dropped (their defaults are there). A checkout
+`.env` leaves the checkout in step 1, and its settings go into `/etc/eidoverse/<unit>.env`. An encoder in
+`~/.local/ktx` (found through `HOME`) goes to `/usr/local/ktx` and is named in a drop-in by
+`KTX2_TOKTX=/usr/local/ktx/bin/toktx` (or `bin/ktx`): the unit's PATH doesn't reach it ([KTX2-ENCODER](KTX2-ENCODER.md)).
+Other units that run from the checkout (a captionbot, a renderer) change their paths too.
 
 ```sh
 sudo sh -c 'grep -Hn /home /etc/systemd/system/eido*.service /etc/systemd/system/eido*.service.d/*.conf /etc/eidoverse/*.env'
@@ -169,10 +180,17 @@ ls -la ~/eidoverse-worlds/.env* ~/eidoverse-worlds/services/chatbridge/.env* ~/.
 Then, as the deploy user:
 
 ```sh
-# 1. stop, and keep what a rollback needs
+# 1. stop, and keep what a rollback needs: once, so running this again keeps the first copies
 sudo systemctl stop eido-chatbridge eidoverse-mcpl eidoverse
-mkdir -p ~/before-opt && git -C ~/eidoverse-worlds rev-parse HEAD > ~/before-opt/commit
-for u in eidoverse eidoverse-mcpl eido-chatbridge; do sudo cp -a /etc/systemd/system/$u.service* ~/before-opt/ 2>/dev/null; done
+if [ ! -s ~/before-opt/commit ]; then
+  mkdir -p ~/before-opt && git -C ~/eidoverse-worlds rev-parse HEAD > ~/before-opt/commit.new && mv ~/before-opt/commit.new ~/before-opt/commit
+  for u in eidoverse eidoverse-mcpl eido-chatbridge; do sudo cp -a /etc/systemd/system/$u.service* ~/before-opt/ 2>/dev/null; done
+  [ ! -d /etc/eidoverse ] || sudo cp -a /etc/eidoverse ~/before-opt/etc-eidoverse
+  [ ! -e /usr/local/bin/bun ] || sudo cp -a /usr/local/bin/bun ~/before-opt/usr-local-bun
+fi
+# a checkout .env leaves the checkout, kept for a rollback (what it sets goes to /etc/eidoverse/<unit>.env, below)
+(cd ~/eidoverse-worlds 2>/dev/null && for f in .env .env.* services/chatbridge/.env services/chatbridge/.env.*; do
+  [ ! -e "$f" ] || { mkdir -p ~/before-opt/dotenv/"$(dirname "$f")" && mv "$f" ~/before-opt/dotenv/"$f"; }; done)
 # 2. code to /opt, bun to /usr/local
 sudo mv -T ~/eidoverse-worlds /opt/eidoverse && sudo mv -T ~/eidoverse-video /opt/eidoverse-video
 sudo install -m 755 ~/.bun/bin/bun /usr/local/bin/bun
@@ -197,10 +215,13 @@ sudo diff ~/before-opt/eidoverse-mcpl.service deploy/eidoverse-mcpl.service.temp
 The next block replaces the box's `eidoverse.service` and `eidoverse-mcpl.service` with the templates, so first carry
 over every setting the old units set inline that the templates lack: each `Environment=` (a `JOIN_TOKEN` there, left
 behind, brings the box up open; the door's `WORLD_TOKEN`; a port) goes into `/etc/eidoverse/eidoverse.env` or
-`/etc/eidoverse/eidoverse-mcpl.env` (`sudoedit`, one per line), anything else into a drop-in. A `/home` path is
-rewritten to its new place, not copied (`EIDOVERSE_DIR=/home/…/eidoverse-video` is `/opt/eidoverse-video`, which is
-the default anyway), and nothing the templates set is carried (env files override the units). Drop-ins stay as they
-are. `grep -h '^Environment' ~/before-opt/*.service` lists the inline settings alone.
+`/etc/eidoverse/eidoverse-mcpl.env` (`sudoedit`, one per line), anything else into a drop-in. The settings
+of a checkout `.env` (now in `~/before-opt/dotenv/`) go the same way. A `/home` path is rewritten to its new place, not
+copied (`EIDOVERSE_DIR=/home/…/eidoverse-video` is `/opt/eidoverse-video`, which is the default anyway), and none of
+the paths the templates set (the list in [The units](#the-units)) is carried: env files override the units. A setting
+the templates set with a value of the box's own, a `PORT=9000` say, is carried like the rest; in the env file it wins
+over the template's. Drop-ins stay as they are, and the changes the first look found are made now.
+`grep -h '^Environment' ~/before-opt/*.service` lists the inline settings alone.
 
 ```sh
 # 5. the new units, then the usual deploy, and the bridge it leaves stopped
@@ -208,7 +229,8 @@ sudo install -m 644 deploy/eidoverse.service.template /etc/systemd/system/eidove
 sudo install -m 644 deploy/eidoverse-mcpl.service.template /etc/systemd/system/eidoverse-mcpl.service
 [ ! -f /etc/systemd/system/eido-chatbridge.service ] || sudo install -m 644 deploy/eido-chatbridge.service /etc/systemd/system/
 sudo systemctl daemon-reload && deploy/deploy-vps.sh && sudo systemctl start eido-chatbridge   # if the box has the bridge
-sudo grep -q '^JOIN_TOKEN=.' /etc/eidoverse/eidoverse.env && echo gated || echo 'OPEN: no JOIN_TOKEN (fine on a tailnet, not on a public box)'
+# what the running server was given, not what a file says (JOIN_TOKEN="" in an env file is empty, so open)
+sudo cat /proc/$(systemctl show -p MainPID --value eidoverse)/environ | tr '\0' '\n' | grep -q '^JOIN_TOKEN=.' && echo gated || echo 'OPEN: no JOIN_TOKEN (fine on a tailnet, not on a public box)'
 ```
 
 **Rolling back** puts everything where it was, with what the server wrote since. A rolled-back box must not run
@@ -224,9 +246,16 @@ for d in worlds backups; do ! sudo test -e /var/lib/eidoverse/$d || sudo mv -T /
 ! sudo test -e /var/lib/eidoverse-mcpl/state.json || sudo mv /var/lib/eidoverse-mcpl/state.json mcpl/state.json
 ! sudo test -e /etc/eidoverse/agent-tokens.json || sudo mv /etc/eidoverse/agent-tokens.json mcpl/tokens.json
 sudo chown -R "$USER:$USER" worlds backups assets .sessions.json mcpl/state.json mcpl/tokens.json 2>/dev/null
+[ ! -d ~/before-opt/dotenv ] || cp -a ~/before-opt/dotenv/. .                                   # the checkout .env
+sudo test ! -d ~/before-opt/etc-eidoverse || sudo cp -a ~/before-opt/etc-eidoverse/. /etc/eidoverse/   # the env files as they were
+sudo test ! -e ~/before-opt/usr-local-bun || sudo cp -a ~/before-opt/usr-local-bun /usr/local/bin/bun # a bun that was there
 git reset --hard "$(cat ~/before-opt/commit)"
 cd ~ && sudo mv -T /opt/eidoverse ~/eidoverse-worlds && sudo mv -T /opt/eidoverse-video ~/eidoverse-video
 for u in eidoverse eidoverse-mcpl eido-chatbridge; do sudo rm -rf /etc/systemd/system/$u.service.d; done   # the drop-ins come back as they were
 sudo cp -a ~/before-opt/*.service* /etc/systemd/system/ && sudo systemctl daemon-reload
 sudo systemctl start eidoverse eidoverse-mcpl eido-chatbridge     # the units the box ran
 ```
+
+What the move added and the old units don't use stays: the `eidoverse` user (no login) and its empty `/var/lib`
+directories, an env file that wasn't there before, and `/usr/local/bin/bun` if there was none. Once the box runs as it
+did, `sudo rm -rf ~/before-opt`: a later move keeps its own copies only when there are none.
