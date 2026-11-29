@@ -200,7 +200,10 @@ const METER = Math.max(1, Number(process.env.EIDO_METER_SCALE) || 1), BUSY_MS = 
 const pace = async (verb = "") => { for (;;) { const now = performance.now(), win = sent.filter((e) => now - e.t < 10_000), reads = win.filter((e) => WIRE_READS.has(e.verb));
   if (win.reduce((a, e) => a + e.ms, 0) < BUSY_MS && (!WIRE_READS.has(verb) || reads.reduce((a, e) => a + e.ms, 0) < READ_MS)) return; paced++;
   await pause("the busy meter's 10 s window lets go of ag's oldest request", Math.max(20, 10_000 - (now - Math.min(...win.map((e) => e.t))) + 20)); } };
-{ const real = ag.request.bind(ag); ag.request = async (verb: string, args: any) => { await pace(verb); const t0 = performance.now(), after = lastRow; const r = await real(verb, args); const t = performance.now();
+// (#376 review 34) paced in call order: a request waiting out the window holds back the ones asked after it, so pacing never
+// sends a later request (a wait used as a barrier) ahead of an earlier one
+let paceTurn: Promise<unknown> = Promise.resolve();
+{ const real = ag.request.bind(ag); ag.request = async (verb: string, args: any) => { const turn = paceTurn.then(() => pace(verb)); paceTurn = turn; await turn; const t0 = performance.now(), after = lastRow; const r = await real(verb, args); const t = performance.now();
     sent.push({ after, verb, t, ms: t - t0 }); if (r?.refused?.code === "rate") atRate = { verb, reason: r.refused.reason, ...last10(t) }; return r; }; }
 const busyEvidence = () => atRate ?? { rate: "none on ag's connection", paced, ...last10() };
 await ag.connect(); await tryUntil("the agent has its cut", () => ag.snapshot, { ms: 3000, step: 50 });
