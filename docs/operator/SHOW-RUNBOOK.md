@@ -35,8 +35,9 @@ Immutable (content-addressed / `?v=`) assets cache on the box; mutable `.vrm`
 avatars pass through with ETag revalidation, so live avatar updates still work.
 Verify with devtools: `X-Cache: HIT` on `/library/store/…` after first load.
 
-`deploy/deploy-vps.sh` never installs this file: when it changes, copy it to the box again by hand (its header has the
-steps; keep the box's `server_name` and cert paths), then `sudo nginx -t && sudo systemctl reload nginx`.
+`deploy/deploy-vps.sh` never installs this file: when it changes, carry the change to the box's copy by hand (for
+#364, the one `proxy_set_header X-Forwarded-Proto $scheme;` line in `location /`; a full re-copy loses certbot's edits),
+then `sudo nginx -t && sudo systemctl reload nginx`.
 
 **Deploy note (eidoverse-worlds#364, native login on its own origin).** Before deploying it, set `HN_NATIVE_ORIGIN` to the
 public origin (the table above), and install the changed `nginx-show.conf`, which now sends `X-Forwarded-Proto`. With

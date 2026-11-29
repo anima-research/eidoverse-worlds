@@ -106,17 +106,24 @@ console.log("NATIVE LOGIN — the handler");
 {
   const browser: HnSession = { sub: "human:test", name: "Test", scopes: ["worlds:join"], exp: Date.now() + 3600_000 };
   const was = process.env.HN_NATIVE_ORIGIN;
-  const grant = async (conf: string, headers: Record<string, string>) => {
+  // origin: as routes pass it (auth.ts ownOrigin's shape: the setting's URL origin, else the request's), or a fixed string
+  const grant = async (conf: string, headers: Record<string, string>, origin: string | ((r: Request) => string) = () => conf ? new URL(conf).origin : "http://127.0.0.1:8940", approve: Record<string, string> = { "sec-fetch-site": "same-origin" }) => {
     process.env.HN_NATIVE_ORIGIN = conf;
-    const handler = createNativeLogin({ origin: () => conf || "http://127.0.0.1:8940", login: "/login", enabled: true,
+    const handler = createNativeLogin({ origin, login: "/login", enabled: true,
       session: (c) => c === "browser" ? browser : null, issue: () => "d".repeat(64) });
     const post = (path: string, body: object, h: Record<string, string> = {}) =>
       handler(new Request("http://127.0.0.1:8940" + path, { method: "POST", headers: { "content-type": "application/json", ...h }, body: JSON.stringify(body) }));
     const q = await (await post("/native/start", {})).json();
-    const ok = (await post("/native/approve", { user_code: q.user_code }, { "sec-fetch-site": "same-origin", cookie: "browser" })).status;
+    const ok = (await post("/native/approve", { user_code: q.user_code }, { ...approve, cookie: "browser" })).status;
     return ok === 200 ? (await post("/native/poll", { device_code: q.device_code }, headers)).headers.get("set-cookie") ?? "" : `approve ${ok}`;
   };
   try {
+    const fixture = await grant("", { "x-real-ip": "203.0.113.7" }, "http://127.0.0.1:18996");
+    check("a fixed http origin (the Unreal fixture's) is stated too: an address header doesn't make its cookie Secure", fixture.startsWith("ew_sess=") && !/Secure/.test(fixture), fixture);
+    const ext = await grant("localhost:8940", {}, undefined, { origin: "chrome-extension://abcdefghijklmnop" });
+    check("HN_NATIVE_ORIGIN=localhost:8940 (no scheme: its URL origin is \"null\") is no origin: a chrome-extension:// Origin, also \"null\", can't approve", ext === "approve 403", ext);
+    const typo = await grant("localhost:8940", { "x-real-ip": "203.0.113.7" });
+    check("...and a setting that can't be read is no statement: behind an address-only proxy the native cookie stays Secure", typo.startsWith("ew_sess=") && /; Secure/.test(typo), typo);
     const xff = await grant("", { "x-forwarded-for": "203.0.113.7" });
     check("origin unset, a proxy that sends X-Forwarded-For alone: the native cookie is Secure", xff.startsWith("ew_sess=") && /; Secure/.test(xff), xff);
     const lan = await grant("http://lan.test:8940", { "x-real-ip": "203.0.113.7" });
