@@ -138,7 +138,7 @@ export function lastSetterOf(w, id, comp) {
       return { ...entryBy(w, e), deleted: o.op === "delete" }; } }
   return null;
 }
-/** A lock's strength: the rank its setter holds NOW, at least builder (a translated guard's setter is the v1 person whose
+/** A lock's strength: the rank its setter holds NOW, at least builder (a translated guard's setter is the person whose old
  *  entry set it); a lock with no known setter (the system's, say) is builder-strength. A world with no owner caps it at member, the rank everyone holds there (§7: no lockout). */
 export function lockStrength(w, st, id) { const by = lastSetterOf(w, id, "lock"); const s = by && !by.deleted && by.rights ? Math.max(R.RANK.builder, rankOf(st, by.rights)) : R.RANK.builder;
   return ownersOf(st).length ? s : R.RANK.member; }
