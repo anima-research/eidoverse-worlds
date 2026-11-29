@@ -174,8 +174,10 @@ function releaseKey(release) {
       xrAsked: xrPaints.at(-1) || '', title: tipNow() };
   });
   release();
-  // armed after the release, so it falls due after an on-time close (~56 ms) however late the process runs them both
-  const ref = setTimeout(() => { refFired = true; }, TAIL_LATE_MS);
+  // armed after the release, so it falls due after an on-time close (~56 ms) however late the process runs them both. It
+  // marks late one turn after it fires (a real setImmediate, the turn a frame rides here: happy-dom's rAF is setImmediate,
+  // and a frame stalled behind a long block can come after an expired timer); never through rAF, which a row stubs
+  const ref = setTimeout(() => setImmediate(() => { refFired = true; }), TAIL_LATE_MS);
   const atOnce = { gold: gold(), hears: ms.roomHears(), xrKey: mt.micIndicatorState(), title: tipNow() };
   return { atOnce, closed: async () => { const r = await tryUntil('the delayed cut closes', () => seen, { ms: 1000 }); off(); clearTimeout(ref); return r || null; } };
 }
