@@ -114,10 +114,20 @@ export async function killSuiteAsync(root: number, sig: NodeJS.Signals, platform
  *  and then /T finds nothing of what it started (a non-Bun grandchild, a detached leaf): a kill started and left running
  *  orphaned both (PG24). One taskkill names every root, so the wait is one bound, not one per root. On Windows the caller
  *  passes only roots it knows are still running (an exited root's id may be someone else's by now); on POSIX it may pass an
- *  exited leader too, since its group outlives it while a member runs (run-client). */
-export function killSuiteAtExit(roots: number | number[], platform: NodeJS.Platform = process.platform, ms = 5000): void {
+ *  exited leader too, since its group outlives it while a member runs (run-client). On POSIX a SIGKILL is only delivered,
+ *  not done: a member still runs until the kernel schedules its exit (a big heap takes ~100 ms a GB to free), so this waits,
+ *  up to `ms`, until no group has a live member (PG24, CI run 46298736909: both grandchildren still up after run-client exited). */
+export function killSuiteAtExit(roots: number | number[], platform: NodeJS.Platform = process.platform, ms = platform === "win32" ? 5000 : 2000): void {
   const ids = [roots].flat();
-  if (platform !== "win32") { for (const r of ids) try { process.kill(-r, "SIGKILL"); } catch { /* gone */ } return; }
+  if (platform !== "win32") {
+    for (const r of ids) try { process.kill(-r, "SIGKILL"); } catch { /* gone */ }
+    const end = performance.now() + ms, nap = new Int32Array(new SharedArrayBuffer(4));
+    while (ids.length && performance.now() < end) {
+      const t = processTable(platform); if (!ids.some((r) => suiteMembers(r, t, platform).length)) return;
+      Atomics.wait(nap, 0, 0, 10);   // synchronous on purpose: an exit or signal handler has no event loop left to wait on
+    }
+    return;
+  }
   if (!ids.length) return;
   try { spawnSync("taskkill", [...ids.flatMap((p) => ["/PID", String(p)]), "/T", "/F"], { stdio: "ignore", windowsHide: true, timeout: ms }); } catch { /* gone */ }
 }
