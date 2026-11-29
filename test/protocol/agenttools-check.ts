@@ -41,6 +41,7 @@ import { tryUntil, pause } from "../gate/wait.ts";
 import { suite } from "../gate/suite.ts";
 import { startServer } from "../harness/harness.ts";
 import { helloOf } from "../../shared/protocol/hello.js";
+import { WIRE_READS } from "../../shared/protocol/verbclasses.js";
 
 const root = scratch("agenttools");
 const S = suite("agenttools-check", { quiet: true, cap: 600 }), { done } = S;
@@ -193,11 +194,13 @@ const last10 = (now = performance.now()) => { const by: Record<string, number[]>
 // G4-132: paced against the server's busy meter (requestwire.ts busy: 3000 ms of authority time per connection per 10 s, times
 // EIDO_METER_SCALE): a round trip takes at least its authority time, so while ag's last 10 s of round trips sum to 80% of that,
 // the next request waits for the oldest to leave the window. A fast runner never waits; a slow one is paced, not refused
-const BUSY_MS = 3000 * Math.max(1, Number(process.env.EIDO_METER_SCALE) || 1) * 0.8; let paced = 0;
-const pace = async () => { for (;;) { const now = performance.now(), win = sent.filter((e) => now - e.t < 10_000);
-  if (win.reduce((a, e) => a + e.ms, 0) < BUSY_MS) return; paced++;
+// (#376 review 23) and a read (wait, inspect, history…) against the read meter's own budget too (server/readmeter.ts READ:
+// 1500 ms per 10 s), 80% of it, counting the reads alone
+const METER = Math.max(1, Number(process.env.EIDO_METER_SCALE) || 1), BUSY_MS = 3000 * METER * 0.8, READ_MS = 1500 * METER * 0.8; let paced = 0;
+const pace = async (verb = "") => { for (;;) { const now = performance.now(), win = sent.filter((e) => now - e.t < 10_000), reads = win.filter((e) => WIRE_READS.has(e.verb));
+  if (win.reduce((a, e) => a + e.ms, 0) < BUSY_MS && (!WIRE_READS.has(verb) || reads.reduce((a, e) => a + e.ms, 0) < READ_MS)) return; paced++;
   await pause("the busy meter's 10 s window lets go of ag's oldest request", Math.max(20, 10_000 - (now - Math.min(...win.map((e) => e.t))) + 20)); } };
-{ const real = ag.request.bind(ag); ag.request = async (verb: string, args: any) => { await pace(); const t0 = performance.now(), after = lastRow; const r = await real(verb, args); const t = performance.now();
+{ const real = ag.request.bind(ag); ag.request = async (verb: string, args: any) => { await pace(verb); const t0 = performance.now(), after = lastRow; const r = await real(verb, args); const t = performance.now();
     sent.push({ after, verb, t, ms: t - t0 }); if (r?.refused?.code === "rate") atRate = { verb, reason: r.refused.reason, ...last10(t) }; return r; }; }
 const busyEvidence = () => atRate ?? { rate: "none on ag's connection", paced, ...last10() };
 await ag.connect(); await tryUntil("the agent has its cut", () => ag.snapshot, { ms: 3000, step: 50 });
