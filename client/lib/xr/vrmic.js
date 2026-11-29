@@ -64,6 +64,7 @@ export async function vrMicPreflight(proceed) {
     micOn = await import('../audio/micstate.js').then((M) => M.micOn(), () => false);
   } finally { preflighting = false; }
   const d = preVrStep({ state, remembered: remembered(), pending: pending(), micOn });
+  if (micOn && pending()) setPending(false);   // the ask VR owed is answered: the browser gave this page the mic (G3-052)
   globalThis.__vrmic = { ...(globalThis.__vrmic ?? {}), lastPre: { state, ...d } };   // harness window
   if (d.step === 'straight') {
     if (d.hint === 'denied' && !deniedHinted) {

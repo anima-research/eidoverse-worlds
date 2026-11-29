@@ -236,6 +236,15 @@ console.log('\n— 5b. the desktop mic is already live —');
     JSON.stringify({ proceeds, scrims: scrims() }));
   mic.on = false; if (scrims()) closeCard();
 }
+{ // (bot #391 28) …and a promise VR owed ("you'll be asked when you leave VR") is kept by the live mic: no card after exit
+  reset(); perm.state = 'not-a-state'; mic.on = true; localStorage.setItem(MIC_PENDING_KEY, '1');
+  const res = V.vrMicPreflight(() => {}); await advance(500);
+  const went = await res;
+  await V.__askAfterExit(); await advance(10);
+  check('a live desktop mic settles an owed ask: leaving VR shows no "Voice needs permission" card', went === 'straight' && scrims() === 0 && localStorage.getItem(MIC_PENDING_KEY) === null,
+    JSON.stringify({ went, scrims: scrims(), pending: localStorage.getItem(MIC_PENDING_KEY) }));
+  mic.on = false; if (scrims()) closeCard();
+}
 // ── 6. vrmic.js does what the policy decides: every pre-VR row, the in-VR turn-on per state and every after-exit row, executed through its effects ──
 const asState = (s) => s === 'unknown' ? 'not-a-state' : s;   // micPermissionState maps any other answer to 'unknown'
 console.log('\n— 6. the policy table, executed —');
