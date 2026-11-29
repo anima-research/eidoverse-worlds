@@ -110,10 +110,10 @@ try {
     S.check("R6b a tilted thing whose /geom met a 429 asks again, and its lying box replaces the upright mesh fit",
       upright !== undefined && lying !== undefined && (askedFor.get("mesh-tilted.glb") ?? 0) > 1, { upright, lying, now: top(), shape: supportShape("retry/r6b"), asked: askedFor.get("mesh-tilted.glb") }); }
 
-  // R6c: a thing with a q that doesn't lie (upright, as the sim stamps on everything it has moved; within lyingFrame's 10°)
+  // R6c: a thing with a q that doesn't lie (tipped 5°, inside lyingFrame's 10°: the sim stamps a q on everything it has moved)
   // is fitted right by its mesh: a 429 there asks no more, as R6's
   { scripted.set("mesh-upright-q.glb", { refuse: 1 });
-    ag.entities.set("r6c", { id: "r6c", model: "mesh-upright-q.glb", pos: [67, 0, 0], yaw: 0, q: [0, 0.05, 0, Math.sqrt(1 - 0.05 ** 2)], actor: "x" });
+    ag.entities.set("r6c", { id: "r6c", model: "mesh-upright-q.glb", pos: [67, 0, 0], yaw: 0, q: [Math.sin(Math.PI / 72), 0, 0, Math.cos(Math.PI / 72)], actor: "x" });   // tipped 5° about x
     await ag.ground.syncSupport("r6c");
     const fitted = ag.ground.supportIds.has("r6c");
     const again = await tryUntil("a second /geom ask for an upright q", () => (askedFor.get("mesh-upright-q.glb") ?? 0) > 1 || null, { ms: 2500, step: 100 });
