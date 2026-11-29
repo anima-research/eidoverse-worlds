@@ -101,11 +101,15 @@ function mutantTree(tag: string) {
   linkInto(fs.realpathSync(path.join(ENGINE, "node_modules")), path.join(d, "node_modules"));
   return d;
 }
+// I4's real library GLBs, and whether a library holds all of them: one list for I4 and for the mutant driver's skip, so a
+// host with only some of them can't credit an I4-only mutant with a kill I4 made for want of a file
+const I4_GLBS = { tower: "eidoverse/assets/models/scifi_perimeter_watchtower_standalone_or_with_wall_middle_four_way.glb", box: "eidoverse/assets/models/scifi_cyberpunk_intermodal_shipping_container_crate_blue.glb" };
+const libraryHasI4 = (dir: string) => Object.values(I4_GLBS).every((f) => fs.existsSync(path.join(dir, f)));
 if (argv.includes("--mutants")) {
   let bad = 0, ran = 0; const only = opt("only")?.split(",") ?? null;
   // I4 needs the library's GLBs; without them its row is red for want of them, which would credit its mutant with a kill
   const LIB = process.env.EIDOVERSE_DIR ?? (await import(ENGINE + "server/config.ts")).LIBRARY_DIR;
-  const noLib = !fs.existsSync(path.join(LIB, "eidoverse/assets/models/scifi_cyberpunk_intermodal_shipping_container_crate_blue.glb"));
+  const noLib = !libraryHasI4(LIB);
   for (const [name, file, find, repl, cases] of MUTANTS) {
     if (only && !cases.some((c) => only.includes(c)) && !(only.includes("CONTROL") && !cases.length)) continue;
     if (noLib && cases.length && cases.every((c) => c === "I4")) { console.log(`skip mutant '${name}': the library isn't on this host (${LIB}), so I4 can't judge it`); continue; }
@@ -602,8 +606,8 @@ function scenario() {
 }
 async function realGlbs() {
   const C = await import(TREE + "server/modelcatalogue.ts"); const { LIBRARY_DIR } = await import(TREE + "server/config.ts");
-  const tower = "eidoverse/assets/models/scifi_perimeter_watchtower_standalone_or_with_wall_middle_four_way.glb", box = "eidoverse/assets/models/scifi_cyberpunk_intermodal_shipping_container_crate_blue.glb";
-  if (!fs.existsSync(path.join(LIBRARY_DIR, tower)) || !fs.existsSync(path.join(LIBRARY_DIR, box))) return { skipped: true, why: `the library isn't on this host (${LIBRARY_DIR})` };
+  const { tower, box } = I4_GLBS;
+  if (!libraryHasI4(LIBRARY_DIR)) return { skipped: true, why: `the library isn't on this host (${LIBRARY_DIR})` };
   await C.warm([tower, box]);
   const te = C.ENGINE_CATALOGUE.get(tower), be = C.ENGINE_CATALOGUE.get(box);
   const s = session({ catalogue: C.ENGINE_CATALOGUE }); cast(s);
