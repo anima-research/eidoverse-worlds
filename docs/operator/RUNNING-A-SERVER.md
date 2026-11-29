@@ -59,7 +59,8 @@ has in `/etc/systemd/system` when it differs (then `daemon-reload`, and makes th
 other installed units (one you stopped stays stopped) and exits nonzero if any unit that should be up is not running. A unit with secrets reads them from its `EnvironmentFile=` (`/etc/eidoverse/<unit>.env`; the MCPL template has none,
 its tokens are `/etc/eidoverse/agent-tokens.json`); a unit whose new version needs an env file the box lacks stops the deploy before the reset, so nothing changes. `deploy/eidoverse.service.template` and `deploy/eidoverse-mcpl.service.template` are
 written from this repo, not copied from the VPS: diff each against the installed unit before renaming it to `.service`.
-On a box still in the old layout (the checkout under a home) it stops before fetching and changes nothing:
+On a box still in the old layout (the checkout under a home, or anywhere but `/opt/eidoverse`, where the bridge's unit
+runs from) it stops before fetching and changes nothing:
 [Moving a box to /opt](#moving-a-box-to-opt).
 
 The first deploy after the repo reorganisation (#333) runs the old script, which stops after the reset because
@@ -124,9 +125,9 @@ can't see `/home`, so anything they read from there (a library elsewhere, `KTX2_
 `/opt` or `/usr/local`, or is bound in with `BindReadOnlyPaths=`. A list setting in a drop-in adds to the unit's; an
 empty line (`BindReadOnlyPaths=`) clears it first. Settings go in `/etc/eidoverse/<unit>.env`, not a `.env` in the
 checkout: bun would skip one the units can't read without a word, so `deploy-vps.sh` stops on that. An env file wins
-over the unit's `Environment=`, so it must not set what the templates already set (`WORLDS_DIR`, `BACKUPS_DIR`,
+over the unit's `Environment=`, so it must not set the paths the templates set (`WORLDS_DIR`, `BACKUPS_DIR`,
 `OPT_DIR`, `SESSIONS_PATH`, `MCPL_STATE`, `AGENT_TOKENS_PATH`, `MCPL_TOKENS`, `GIT_CONFIG_*`): systemd won't say it
-was overridden.
+was overridden, so `deploy-vps.sh` stops on one. A different path goes in a drop-in.
 
 **Limits** are rails, not quotas: `MemoryMax=80%` on the world server (it stops, and restarts, before the box runs out
 of memory), `TasksMax=1024`, `LimitNOFILE=65536`. `MemoryMax` is also the cap for the server's children (the optimizer,

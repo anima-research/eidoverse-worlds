@@ -15,7 +15,9 @@ cd "$(dirname "$0")/.."
 refuse() { echo "deploy: $1; nothing deployed." >&2; exit 1; }
 old_layout() { refuse "$1. See docs/operator/RUNNING-A-SERVER.md, \"Moving a box to /opt\""; }
 here=$(pwd -P)   # a symlink from the old place to /opt/eidoverse is not the old layout
-case $here in /home/*) old_layout "this checkout is in a home ($here), not /opt/eidoverse";; esac
+case $here in /home/*) old_layout "this checkout is in a home ($here), not /opt/eidoverse";; esac   # also behind a symlink in /opt
+# /opt/eidoverse and nowhere else: the chat bridge's unit, which this script installs, runs from there
+[ "$here" = "$(realpath -m /opt/eidoverse)" ] || old_layout "this checkout is $here, not /opt/eidoverse"
 for unit in deploy/*.service deploy/*.service.template; do
   name=$(basename "${unit%.template}" .service)
   [ -f "/etc/systemd/system/$name.service" ] || continue
@@ -30,21 +32,25 @@ for pair in eidoverse:WORLDS_DIR:worlds eidoverse:BACKUPS_DIR:backups eidoverse:
   [ -n "$(ls -A "$path" 2>/dev/null)" ] || continue   # absent, or an empty directory a tool made
   [[ " $(systemctl show -p Environment --value "$name") " != *" $var="* ]] || old_layout "$path is still here, but $name.service reads $var"
 done
+# an env file wins over the unit's Environment= without a word, so one that sets a path the templates set would point a
+# unit where the checks here don't look: a different path goes in a drop-in, which `systemctl show` reads
+over=$(sudo sh -c 'grep -lE "^[[:space:]]*(WORLDS_DIR|BACKUPS_DIR|OPT_DIR|SESSIONS_PATH|MCPL_STATE|AGENT_TOKENS_PATH|MCPL_TOKENS|GIT_CONFIG_[A-Z0-9_]*)=" /etc/eidoverse/*.env' 2>/dev/null || true)
+[ -z "$over" ] || refuse "$(echo $over) sets a path the units' templates set, and would win over the unit: move it to a drop-in (docs/operator/RUNNING-A-SERVER.md, \"The units\")"
 # bun loads a .env from its working directory and skips one it can't read without a word: a JOIN_TOKEN there would
-# leave the door open. What the units need goes in /etc/eidoverse/<unit>.env.
-if id -u eidoverse >/dev/null 2>&1; then
-  for f in .env .env.* services/chatbridge/.env services/chatbridge/.env.*; do
-    [ ! -e "$f" ] || sudo -u eidoverse test -r "$f" || old_layout "$f is not readable by eidoverse, so the units would run without it: move what it sets to /etc/eidoverse/<unit>.env"
-  done
-  # the agents' tokens are read by the units themselves, not by systemd: through a 0700 /etc/eidoverse they would see
-  # no enrolments, and say nothing
-  for pair in eidoverse:AGENT_TOKENS_PATH eidoverse-mcpl:MCPL_TOKENS; do
-    IFS=: read -r name var <<<"$pair"
-    tok=$(systemctl show -p Environment --value "$name" | tr ' ' '\n' | sed -n "s/^$var=//p")
-    [ -z "$tok" ] || ! sudo test -e "$tok" || sudo -u eidoverse test -r "$tok" \
-      || refuse "$tok is not readable by eidoverse ($name.service reads it): /etc/eidoverse must be 755, the file root:eidoverse 0640"
-  done
-fi
+# leave the door open. What the units need goes in /etc/eidoverse/<unit>.env. Before this script has made the eidoverse
+# user (below), nobody stands in for it: a new system user in no other group reads what nobody reads.
+as=eidoverse; id -u eidoverse >/dev/null 2>&1 || as=nobody
+for f in .env .env.* services/chatbridge/.env services/chatbridge/.env.*; do
+  [ ! -e "$f" ] || sudo -u "$as" test -r "$f" || old_layout "$f is not readable by eidoverse, so the units would run without it: move what it sets to /etc/eidoverse/<unit>.env"
+done
+# the agents' tokens are read by the units themselves, not by systemd: through a 0700 /etc/eidoverse they would see
+# no enrolments, and say only that the registry is missing or unreadable
+for pair in eidoverse:AGENT_TOKENS_PATH eidoverse-mcpl:MCPL_TOKENS; do
+  IFS=: read -r name var <<<"$pair"
+  tok=$(systemctl show -p Environment --value "$name" | tr ' ' '\n' | sed -n "s/^$var=//p")
+  [ -z "$tok" ] || ! sudo test -e "$tok" || sudo -u "$as" test -r "$tok" \
+    || refuse "$tok is not readable by eidoverse ($name.service reads it): /etc/eidoverse must be 755, the file root:eidoverse 0640"
+done
 
 # bun is the box's, installed and upgraded by hand (docs/operator/RUNNING-A-SERVER.md, "Upgrading bun"), never here
 BUN=${BUN:-/usr/local/bin/bun}
