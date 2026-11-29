@@ -279,8 +279,10 @@ export async function holdGhost(lib, label) {
   } catch (e) { if (pendingAsk === ask) pendingAsk = 0; report('ghost', e); }   // a failed load leaves nothing for Esc to cancel
 }
 
-export function cancelGhost() {
-  ghostAsk++; pickAsk++;   // a hold still loading, and a picture pick still open, are overtaken
+export function cancelGhost() { pickAsk++; dropGhost(); }   // a picture pick still open is overtaken too
+// placing (commitSpawn) drops the ghost but not a picture pick still uploading: that lands in hand after, as on main
+function dropGhost() {
+  ghostAsk++;   // a hold still loading is overtaken
   // the ghost is never drawn again (placing makes a new thing): what drawing and loadGLB's compile made for it goes
   // discardNow: a ghost's materials are its own (ghostify), so parking it would keep nothing a placement draws with
   if (ghost) { scene.remove(ghost.obj); discardNow(ghost.obj); ghost = null; release(); }
@@ -442,7 +444,7 @@ function commitSpawn() {
     const pick = r.ids?.[id];
     if (pick) selectWhenHere(pick);
   });
-  cancelGhost();
+  dropGhost();
 }
 function selectWhenHere(id, ms = 3000) {
   const t0 = performance.now(), since = Sel.mark();
