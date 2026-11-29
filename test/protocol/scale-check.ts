@@ -119,10 +119,11 @@ if (argv.includes("--mutants")) {
     const missing = edits.find(([g, a]) => readLF(path.join(d, g)).split(a).length !== 2);
     if (missing) { bad++; console.log(`FAIL mutant '${name}': its text isn't found exactly once in ${missing[0]} (the gate moved?)`); continue; }
     for (const [g, a, b] of edits) { const h = path.join(d, g); fs.writeFileSync(h, readLF(h).replace(a, () => b)); }
-    // a case that can't finish in MUTANT_MS is as red as one that fails; one that passed before the time ran out is not
+    // a case that can't finish in MUTANT_MS is as red as one that fails; one that passed before the time ran out is not,
+    // and nor is one that never started (an --only run says `start <id>` as each case begins)
     const r = await runSelf(d, cases.length ? cases : null, Number(process.env.MUTANT_MS ?? 240000));
-    const passed = [...r.out.matchAll(/^ok\s+(\S+)/gm)].map((m) => m[1]);
-    const redIds = r.timedOut ? cases.filter((c) => !passed.includes(c)) : [...r.out.matchAll(/^FAIL (\S+)/gm)].map((m) => m[1]);
+    const passed = [...r.out.matchAll(/^ok\s+(\S+)/gm)].map((m) => m[1]), started = [...r.out.matchAll(/^start (\S+)$/gm)].map((m) => m[1]);
+    const redIds = r.timedOut ? cases.filter((c) => started.includes(c) && !passed.includes(c)) : [...r.out.matchAll(/^FAIL (\S+)/gm)].map((m) => m[1]);
     const good = cases.length ? (r.timedOut || r.code !== 0) && cases.every((c) => redIds.includes(c)) : r.code === 0 && !r.timedOut;
     if (!good) bad++;
     console.log(`${good ? "ok  " : "FAIL"} mutant '${name}' → ${cases.length ? `red: ${redIds.join(",") || "(none)"}${r.timedOut ? " (timed out)" : ""} (want ${cases.join(",")})` : `exit ${r.code} (want 0)`}`);
@@ -672,6 +673,7 @@ const timingOnly = (c: any, o: any) => !!o && typeof o.bound === "number" && Obj
 const SUITE = suite("scale-check", { cap: 900 });
 for (const c of cases) {
   if (ONLY && !ONLY.includes(c.id)) continue;
+  if (ONLY) console.log(`start ${c.id}`);   // the mutant driver's: a timed-out run credits only the cases that began
   let o: any, good = false; const slow: number[] = [];
   // a row red ONLY on its wall-clock bound is measured again, up to 3 attempts in all (Bazel's flaky_test_attempts); a
   // pass on a later attempt prints FLAKY with the slow timings, and a row whose behaviour is wrong is never retried
