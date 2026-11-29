@@ -119,14 +119,20 @@ if (argv.includes("--mutants")) {
     const missing = edits.find(([g, a]) => readLF(path.join(d, g)).split(a).length !== 2);
     if (missing) { bad++; console.log(`FAIL mutant '${name}': its text isn't found exactly once in ${missing[0]} (the gate moved?)`); continue; }
     for (const [g, a, b] of edits) { const h = path.join(d, g); fs.writeFileSync(h, readLF(h).replace(a, () => b)); }
-    // a case that can't finish in MUTANT_MS is as red as one that fails; one that passed before the time ran out is not,
-    // and nor is one that never started (an --only run says `start <id>` as each case begins)
-    const r = await runSelf(d, cases.length ? cases : null, Number(process.env.MUTANT_MS ?? 240000));
-    const passed = [...r.out.matchAll(/^ok\s+(\S+)/gm)].map((m) => m[1]), started = [...r.out.matchAll(/^start (\S+)$/gm)].map((m) => m[1]);
-    const redIds = r.timedOut ? cases.filter((c) => started.includes(c) && !passed.includes(c)) : [...r.out.matchAll(/^FAIL (\S+)/gm)].map((m) => m[1]);
-    const good = cases.length ? (r.timedOut || r.code !== 0) && cases.every((c) => redIds.includes(c)) : r.code === 0 && !r.timedOut;
+    // a case that can't finish in MUTANT_MS is as red as one that fails; one that passed before the time ran out is not.
+    // One that never started (an --only run says `start <id>` as each case begins) gets a run of its own on the same tree
+    const redIds: string[] = []; let r: Awaited<ReturnType<typeof runSelf>>, todo = cases.length ? cases : null, timedOut = false;
+    for (;;) {
+      r = await runSelf(d, todo, Number(process.env.MUTANT_MS ?? 240000));
+      if (!r.timedOut) { redIds.push(...[...r.out.matchAll(/^FAIL (\S+)/gm)].map((m) => m[1])); break; }
+      timedOut = true; const passed = [...r.out.matchAll(/^ok\s+(\S+)/gm)].map((m) => m[1]), started = [...r.out.matchAll(/^start (\S+)$/gm)].map((m) => m[1]);
+      redIds.push(...(todo ?? []).filter((c) => started.includes(c) && !passed.includes(c)));
+      const rest = (todo ?? []).filter((c) => !started.includes(c)); if (!rest.length || rest.length === todo!.length) break;   // none left, or none began (a hang at load)
+      todo = rest;
+    }
+    const good = cases.length ? cases.every((c) => redIds.includes(c)) : r.code === 0 && !r.timedOut;
     if (!good) bad++;
-    console.log(`${good ? "ok  " : "FAIL"} mutant '${name}' → ${cases.length ? `red: ${redIds.join(",") || "(none)"}${r.timedOut ? " (timed out)" : ""} (want ${cases.join(",")})` : `exit ${r.code} (want 0)`}`);
+    console.log(`${good ? "ok  " : "FAIL"} mutant '${name}' → ${cases.length ? `red: ${redIds.join(",") || "(none)"}${timedOut ? " (timed out)" : ""} (want ${cases.join(",")})` : `exit ${r.code} (want 0)`}`);
     if (!good) console.log(r.out.split("\n").slice(-12).join("\n"));
     fs.rmSync(d, { recursive: true, force: true });
   }

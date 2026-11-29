@@ -248,7 +248,8 @@ try {
   // hid this error and the children's tails behind "Attempted to assign to readonly property"
   S.ok(false, "the suite reached its end", (e as Error).message);
   console.log(`\x1b[31mFATAL\x1b[0m ${(e as Error).message}\n${(e as Error).stack}`);
-  world?.kill(); mcpl?.kill();
+  // ended first (bounded: a child that ignores SIGTERM gets SIGKILL), or drain would wait on its open pipes forever
+  if (world && mcpl) await stopBoth().catch(() => {}); else world?.kill(9);
   if (world) await drain(world, "world");
   if (mcpl) await drain(mcpl, "mcpl");   // undefined when spawning the door itself threw
 } finally {

@@ -612,7 +612,7 @@ try {
     // before the gesture, `painted` waits for a paint after the gesture's LAST ask (a two-click gesture's first click can
     // paint before the second is dispatched), instead of a fixed sleep
     const fresh = () => evalJson(`(globalThis.__panelTrace = [], true)`);
-    const painted = () => waitFor(`(() => { const t = globalThis.__panelTrace ?? [], k = (w) => t.findLastIndex((x) => x[0] === w); return k('paint') >= 0 && k('paint') > k('ask'); })()`);
+    const painted = () => waitFor(`(() => { const t = globalThis.__panelTrace ?? [], k = (w) => t.findLastIndex((x) => x[0] === w); return k('paint') > k('ask'); })()`);
     // four labelled crates at the root, and a fifth riding the second (a branch to fold)
     let made = true; const ms = ["msa", "msb", "msc", "msd"];
     for (const [i, n] of ms.entries()) made = (await bobReq("create", { id: n, model: CRATE, components: { transform: { pos: [20 + i * 2.5, 0, -6 + i * 0.5] }, label: `ms ${n.slice(2)}` } })).ok && made;
