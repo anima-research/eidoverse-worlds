@@ -119,8 +119,8 @@ const MUTANTS: [string, string, string | [string, string, string?][], string, st
   ["putyaw: a launch re-bases the hold's facing (a refused one isn't turned twice)", "protocol/authority/manipulate.js", "{ const f = facingOf(w, actor); if (f !== null) h.facing = f; else delete h.facing; }", "", ["Y4"]],
   ["CONTROL (no-op: must stay green)", "grab.js", "// ---------------------------------------------------------------- reading", "// ----------------------------------------------------------------  reading", []],
 ];
-async function runSelf(tree: string, only: string[] | null, extra: string[] = []) {
-  const args = ["bun", path.join(ENGINE, "test/protocol/grab-check.ts"), "--tree", tree, ...(only ? ["--only", only.join(",")] : []), ...extra];
+async function runSelf(tree: string, only: string[] | null) {
+  const args = ["bun", path.join(ENGINE, "test/protocol/grab-check.ts"), "--tree", tree, ...(only ? ["--only", only.join(",")] : [])];
   const r = Bun.spawnSync(args, { cwd: ENGINE, env: { ...process.env, BUN_RUNTIME_TRANSPILER_CACHE_PATH: "0" } });
   return { code: r.exitCode, out: r.stdout.toString() + r.stderr.toString() };
 }

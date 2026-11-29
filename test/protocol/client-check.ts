@@ -79,8 +79,10 @@ const waitDisk = async (pred: () => boolean, ms = 8000) => (await tryUntil("the 
 const key = (code: string, mods: any = {}) => { const m = Object.entries(mods).map(([k, v]) => `${k}: ${v}`).join(", ");
   return evalJson(`dispatchEvent(new KeyboardEvent('keydown', { code: '${code}', key: '${code}', bubbles: true, ${m} })), dispatchEvent(new KeyboardEvent('keyup', { code: '${code}', key: '${code}', bubbles: true, ${m} })), true`); };
 const page = (js: string) => evalJson(`(async () => { ${js} })()`);
-// a barrier for "nothing was written": the page's own read-only request, on the same socket; the authority answers in
-// order and writes before it replies, so once this reply is back, a write the page sent before it is on disk
+// a barrier for "nothing was written": the page's own read-only request, on the same socket. The authority writes before
+// it replies, and answers in order those requests that name no model: WorldLog.request awaits warm(modelsIn(args)) per
+// request, so a write naming a model not yet measured can be overtaken. For a write that names none (X2's and F7's
+// would-be transform sets), once this reply is back the write is on disk, or was never sent
 const barrier = () => page(`return (await (await import('/lib/net.js')).sendRequest('help', {})).ok === true;`);
 // the centre dialog and the Hierarchy, as a person sees them
 const dlgTitle = `(document.querySelector('#confirm-center #cc-title')?.textContent ?? null)`;
