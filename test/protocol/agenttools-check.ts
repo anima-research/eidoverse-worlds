@@ -445,10 +445,13 @@ const call = (name, a = {}) => handleToolDoor({ agent: ag, canPush: () => false,
   const t0 = rid.redial?.tries, r = rid.redial, next0 = r.next, reset0 = r.reset, asks = []; let atJoin = null;
   // …and the reconnect timer's delay: the first setTimeout before the next microtask after the ask is the one the drop
   // path arms with its answer, and it must equal that answer (Rookery review 11-26). The dial must also come no sooner
-  // than the wait (a lower bound: a slow runner only makes it later). Neither is a deadline. Not covered: a timer armed on
+  // than the wait after that timer was ARMED, not after the drop: from the drop it would include the close's own latency,
+  // which on a slow runner could hide a dial that ignored the wait (review bot r3 F1). That is a lower bound (a slow
+  // runner only makes it later), with 2 ms of slack for rounding to whole ms (a timer was measured never to fire early
+  // relative to its arm on Bun 1.4.4, Linux and Windows). Neither check is a deadline. Not covered: a timer armed on
   // the wait that then dials later still, or a cap above the 120 ms (e.g. min(wait, 300)): only an upper bound
   // would see those, and the rejoin's tryUntil is the only one
-  const st0 = globalThis.setTimeout; let armed = false, timer = null;
+  const st0 = globalThis.setTimeout; let armed = false, timer = null, armedAt = null;
   r.next = (floor, rand) => {
     const wait = next0.call(r, floor, rand ?? (() => 0.1)); asks.push({ tries: r.tries, wait });
     armed = true; queueMicrotask(() => { armed = false; }); return wait; };
@@ -456,14 +459,14 @@ const call = (name, a = {}) => handleToolDoor({ agent: ag, canPush: () => false,
   // time the drop to the next DIAL (the interval the backoff sets), not to a finished join (review bot r1 F1)
   const connect0 = rid.connect; let dialAt = null;
   rid.connect = function (...a) { dialAt ??= performance.now(); return connect0.apply(this, a); };
-  globalThis.setTimeout = function (fn, ms, ...rest) { if (armed) { armed = false; timer ??= ms ?? 0; } return st0.call(this, fn, ms, ...rest); };
+  globalThis.setTimeout = function (fn, ms, ...rest) { if (armed) { armed = false; if (timer === null) { timer = ms ?? 0; armedAt = performance.now(); } } return st0.call(this, fn, ms, ...rest); };
   try {
     const dropped = performance.now(); rid.ws.close(1000, "a drop");
     await tryUntil("the drop asked the shared backoff", () => asks.length, { ms: 1500, step: 10 });
     ok(t0 === 0 && asks.length === 1 && asks[0].tries === 1, "AT15 a dropped agent's next dial is the shared backoff's (one try counted)", { t0, asks });
     await tryUntil("Rid gets back in by itself", () => rid.joined, { ms: 4000, step: 50 });
-    const dial = dialAt === null ? null : Math.round(dialAt - dropped);
-    ok(rid.joined && atJoin === 1 && asks.length === 1 && rid.redial?.tries === 0 && timer !== null && timer === asks[0].wait && dial !== null && asks[0].wait > 0 && dial >= asks[0].wait - 5, "AT15 …it dials again on that wait and gets back in by itself, and the join resets the backoff", { joined: rid.joined, atJoin, asks, tries: rid.redial?.tries, timer, dial });
+    const dial = dialAt === null ? null : Math.round(dialAt - dropped), afterArm = dialAt === null || armedAt === null ? null : Math.round(dialAt - armedAt);
+    ok(rid.joined && atJoin === 1 && asks.length === 1 && rid.redial?.tries === 0 && timer !== null && timer === asks[0].wait && afterArm !== null && asks[0].wait > 0 && afterArm >= asks[0].wait - 2, "AT15 …it dials again on that wait and gets back in by itself, and the join resets the backoff", { joined: rid.joined, atJoin, asks, tries: rid.redial?.tries, timer, afterArm, dial });
   } finally { r.next = next0; r.reset = reset0; rid.connect = connect0; globalThis.setTimeout = st0; }
   rid.close(); }
 
