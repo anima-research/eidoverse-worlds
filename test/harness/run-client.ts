@@ -137,10 +137,12 @@ const run = (file: string): Promise<Res> => new Promise((done) => {
     // an uncaught TypeError/ReferenceError (an incomplete stub's missing function; a test's own thrown Error is its red, not a
     // load) with the runner's crash mark (a script's "Bun v…" trailer; `bun test`'s "Unhandled error between tests") and no
     // check line or test result anywhere in the output: it died loading, not loaded. Anywhere, not "before the crash":
-    // stdout and stderr are two pipes, and their chunks reach `out` in either order (review #375 2, 7)
-    const crash = code ? /^(?:TypeError|ReferenceError): .+$/m.exec(out) : null;
+    // stdout and stderr are two pipes, and their chunks reach `out` in either order (review #375 2, 7). Read with colour codes
+    // taken out: harness.ts mkCheck prints its mark as "  \x1b[32m✓" (Rookery #375)
+    const plain = out.replace(/\x1b\[[0-9;]*m/g, "");
+    const crash = code ? /^(?:TypeError|ReferenceError): .+$/m.exec(plain) : null;
     const mark = bunTest ? /^# Unhandled error between tests$/m : /^Bun v\d/m, ran = bunTest ? /^\s*[1-9]\d* pass$|^\((?:pass|fail)\) /m : /^\s*(?:✓|✗|ok\s|FAIL\s)/m;
-    if (importOnly && crash && mark.test(out) && !ran.test(out)) return done({ file, kind: "dead", why: `${crash[0]} (uncaught, at ${(ms / 1000).toFixed(1)} s)`, ms, tail });
+    if (importOnly && crash && mark.test(plain) && !ran.test(plain)) return done({ file, kind: "dead", why: `${crash[0]} (uncaught, at ${(ms / 1000).toFixed(1)} s)`, ms, tail });
     if (importOnly) return done({ file, kind: "loaded", ms });
     if (code === 0) return done({ file, kind: "pass", ms });
     if (code === 2 && /no browser|no chrome|chromium|no gpu|webgpu/i.test(out)) return done({ file, kind: "env", why: tail.split("\n").pop(), ms, tail });
