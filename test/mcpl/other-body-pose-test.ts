@@ -91,11 +91,21 @@ check("replace sends the whole pose, and a replace with nothing left is a releas
   try {
     EW.pose({ spien: [0, 0, 0, 1] });
     check("EW.pose warns about a bone it can't read", warned.length === 1 && /spien/.test(warned[0]) && /spine/.test(warned[0]), JSON.stringify(warned));
+    // the console has no rig, so the check is of humanoid names only: the pose is held as written, and the warning says so
+    check("...says it held the pose as written and checked humanoid names only, not that it dropped anything",
+      /^EW\.pose: held as written\b/.test(warned[0] ?? "") && /humanoid/.test(warned[0] ?? ""), JSON.stringify(warned));
+    EW.pose({ Tail: [0, 0, 0.38, 0.92], Ear_L: [0, 0, 0, 1] }, { replace: true });
+    check("...and a short custom bone near a humanoid name (Tail, Ear_L) is still held, for a rig that has it", eq(Object.keys(state.pose ?? {}).sort(), ["Ear_L", "Tail"]), JSON.stringify(state.pose));
     warned.length = 0;
     EW.pose({ head: [0, 0, 0, 1] }, { replace: true });
     check("...and says nothing about a clean one", !warned.length, JSON.stringify(warned));
     for (let i = 0; i < 60; i++) EW.pose({ L_Wing_Upper: [0, 0, 0.38, 0.92] });   // a script posing wings every frame
-    check("...and says each distinct thing once, not once per call", warned.length === 1 && /L_Wing_Upper/.test(warned[0]), `${warned.length} warnings`);
+    check("...nor about a custom bone no humanoid name is near (L_Wing_Upper)", !warned.length && "L_Wing_Upper" in state.pose, JSON.stringify(warned));
+    for (let i = 0; i < 60; i++) EW.pose({ leftUperArm: [0, 0, 0.38, 0.92] });   // a script posing every frame, one typo
+    check("...and says each distinct thing once, not once per call", warned.length === 1 && /leftUperArm/.test(warned[0]) && /leftUpperArm/.test(warned[0]), `${warned.length} warnings`);
+    warned.length = 0;
+    EW.pose({ leftElbow: [0, 0, 0, 1] });
+    check("...and an alias is held as written, with the VRM name it means", warned.length === 1 && /leftElbow \(did you mean leftLowerArm\?/.test(warned[0]) && "leftElbow" in state.pose, JSON.stringify(warned));
   } finally { console.warn = warn; }
 }
 

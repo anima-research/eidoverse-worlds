@@ -19,7 +19,7 @@
 // A value per bone is [x,y,z,w] or {q, t, s} (shared/humanoid.js poseChannels).
 // Each verb throws a TypeError naming what it wants rather than guess at a call it can't read — above all one
 // meant for someone else that would otherwise land on the caller.
-import { mergePose, puppetPose, validatePose, poseReport } from '../../../shared/humanoid.js';
+import { mergePose, puppetPose, validatePose } from '../../../shared/humanoid.js';
 
 const name = (t) => typeof t === 'string' && t.length > 0;
 
@@ -61,8 +61,14 @@ export function poseCommands({ state, sendPuppet, play }) {
         if (bones && !replace && !Object.keys(bones).length) return undefined;
         return sendPuppet(target, puppetPose(bones, replace));
       }
-      // checked as the pose tool checks one (without the rig, so kept as written), and what it couldn't read is said
-      const note = bones ? poseReport(validatePose(bones)) : '';
+      // held as written: the console has no rig, so validatePose can only check humanoid names, and a short custom bone
+      // (Tail, Ear_L) reads as a near-typo there. So it is said, not acted on, and in words for what was done (G2-019)
+      const v = bones ? validatePose(bones) : null;
+      const bits = v ? [
+        ...v.rejected.map((r) => `${r.name}: ${r.why}${r.suggest ? ` (did you mean ${r.suggest}?)` : ''}`),
+        ...v.renamed.map((r) => `${r.from} (did you mean ${r.to}? that is the VRM name)`),
+      ] : [];
+      const note = bits.length ? `held as written; names checked as VRM humanoid ones (no rig here, so your avatar's own bone names are fine): ${bits.join('; ')}` : '';
       if (note && !warned.has(note)) { if (warned.size >= 256) warned.clear(); warned.add(note); console.warn(`EW.pose: ${note}`); }
       state.pose = bones === null ? null : mergePose(replace ? null : state.pose, bones);
       return state.pose;
