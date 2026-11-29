@@ -1035,13 +1035,17 @@ await pause('the key held past the attack', 60);
 // (a loaded main thread: 5 to 24 ms in Chrome), the indicators are still told as the tail ends
 ms.setPttHeld(true);
 await tryUntil('gold under the key', () => gold());
+// The tail's timer is the one armed in the release's own turn, whatever it asks for (a stall before it is armed asks for
+// less than 56 ms), so every timer armed inside setPttHeld(false) runs 400 ms late. On time is an order, not a reading of
+// the clock (closedOnTime: before the reference timer releaseKey arms after the release), so a stalled frame still passes
+// and a timer standing in for the frame does not.
 { const realST = globalThis.setTimeout;
-  globalThis.setTimeout = (fn, ms_, ...a) => realST(fn, ms_ >= 50 && ms_ <= 58 ? ms_ + 400 : ms_, ...a);   // the tail's own timer (56 ms), 400 ms late
-  const rel = releaseKey(() => ms.setPttHeld(false));
+  let late = 0;
+  const lateST = (fn, ms_, ...a) => (late++, realST(fn, ms_ + 400, ...a));
+  const rel = releaseKey(() => { globalThis.setTimeout = lateST; try { ms.setPttHeld(false); } finally { globalThis.setTimeout = realST; } });
   const end = await rel.closed();
-  globalThis.setTimeout = realST;
   t(`the tail's timer 400 ms late: a frame still tells its end on time (${TAIL_MS} ms on, before a ${TAIL_LATE_MS} ms timer armed at the release), and the gold goes then`,
-    closedOnTime(end) && end.ms < 400 && end.gold === false && end.hears === false, `${JSON.stringify(end)} ${state()}`); }
+    late > 0 && closedOnTime(end) && end.gold === false && end.hears === false, `timers made late=${late} ${JSON.stringify(end)} ${state()}`); }
 // ...and a timer tells it where no frame comes (a hidden tab)
 ms.setPttHeld(true);
 await tryUntil('gold under the key', () => gold());
