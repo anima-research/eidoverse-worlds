@@ -218,11 +218,17 @@ export async function killSuiteAsync(root: number, sig: NodeJS.Signals, platform
   if (table === null) { if (!gone()) await taskkill(["/PID", String(root), "/T", "/F"]); return; }
   for (const pid of winKillPlan(root, table, gone())) await taskkill(["/PID", String(pid), "/F"]);
 }
-/** At exit, where nothing can be awaited: signal the group (POSIX), or start a kill of the still-running root and leave it
- *  running (Windows). The caller passes only a root it knows is still running; its children go with the next sweep. */
-export function killSuiteAtExit(root: number, platform: NodeJS.Platform = process.platform): void {
-  if (platform !== "win32") { try { process.kill(-root, "SIGKILL"); } catch { /* gone */ } return; }
-  try { spawn("taskkill", ["/PID", String(root), "/T", "/F"], { detached: true, stdio: "ignore", windowsHide: true }).unref(); } catch { /* gone */ }
+/** At exit, nothing async: signal each group (POSIX), or kill every still-running root's tree with one bounded synchronous
+ *  taskkill (Windows). It has to end before we do: a child spawned attached is in Bun's kill-on-close job and dies with us,
+ *  and then /T finds nothing of what it started (a non-Bun grandchild, a detached leaf): a kill started and left running
+ *  orphaned both (PG24). One taskkill names every root, so the wait is one bound, not one per root. On Windows the caller
+ *  passes only roots it knows are still running (an exited root's id may be someone else's by now); on POSIX it may pass an
+ *  exited leader too, since its group outlives it while a member runs (run-client). */
+export function killSuiteAtExit(roots: number | number[], platform: NodeJS.Platform = process.platform, ms = 5000): void {
+  const ids = [roots].flat();
+  if (platform !== "win32") { for (const r of ids) try { process.kill(-r, "SIGKILL"); } catch { /* gone */ } return; }
+  if (!ids.length) return;
+  try { spawnSync("taskkill", [...ids.flatMap((p) => ["/PID", String(p)]), "/T", "/F"], { stdio: "ignore", windowsHide: true, timeout: ms }); } catch { /* gone */ }
 }
 /** A child that isn't a group leader (spawned without `detached`): the child itself on POSIX, its whole tree on Windows,
  *  where a browser's or server's own children outlive a plain kill. Never blocks, and never aims at an exited child's id. */
