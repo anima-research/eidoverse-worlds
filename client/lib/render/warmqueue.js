@@ -190,7 +190,9 @@ export function warmLit(label, getMeshes) {
 }
 
 /** Warm every shadow-depth pipeline a caster will need. `getMeshes` is re-read when the item runs, so a caster
- *  released while queued warms nothing. Resolves when done (or at once when the warm is unsupported). */
+ *  released while queued warms nothing, and before each round, so one released mid-warm (a retire, swap or demote that
+ *  discarded its object: render/discard.js) compiles nothing more: a compile after the discard would make RenderObjects
+ *  nothing frees. Resolves when done (or at once when the warm is unsupported). */
 export function warmDepth(label, getMeshes) {
   if (!ensureDepthWarm()) return Promise.resolve();
   return warm(label, async () => {
@@ -200,6 +202,7 @@ export function warmDepth(label, getMeshes) {
         ? [...new Set(mesh.material)]
         : mesh.material ? [mesh.material] : [];
       for (const m of mats) {
+        if (!(getMeshes() ?? []).includes(mesh)) return;   // released while this warm ran
         await compileDepthRound(mesh, m);
         await nextFrame();     // breathe between rounds too — real frames
       }

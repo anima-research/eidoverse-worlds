@@ -1,0 +1,80 @@
+// warm-release — a warm the queue is running stops for what was let go while it ran (#378 review 2, 3): a model object
+// the realizer discards (render/discard.js) must get no new RenderObjects from a warm that was already under way, or
+// what the discard freed is made again and never freed.
+//   WR1 warmDepth: a caster released while its multi-mesh warm is between meshes compiles none of the rest (lightrig's
+//       getMeshes answers [] once released)
+//   WR2 (control) a caster that stays registered warms every mesh
+//   WR3 foliage: once the clone that carried a material's live core is discarded, switching to fast foliage compiles
+//       nothing against that core (its warm needs a live one; the next registered clone brings one)
+//   WR4 ...and a foliage warm already queued when the core is discarded compiles nothing either
+//   WR5 (control) with a live core, fast foliage warms it
+// Real warmqueue.js and foliage.js over the core stub; renderer.compileAsync records what it was handed.
+//   bun test/client/warm-release-test.mjs
+import { GlobalRegistrator } from '@happy-dom/global-registrator';
+import { plugin } from 'bun';
+import { stubResolve } from '../harness/stub.ts';
+import { suite } from '../gate/suite.ts';
+GlobalRegistrator.register();
+const here = (p) => `${import.meta.dir}/${p}`;
+plugin({ name: 'core-stub', setup(build) {
+  stubResolve(build, /^(\.\.?\/)+core\.js$/, () => ({ path: here('../stubs/core-stub.mjs') }));
+  stubResolve(build, /^(\.\.?\/)+base\.js$/, () => ({ path: here('../stubs/core-stub.mjs') }));
+  stubResolve(build, /^(\.\.?\/)+(render\/)?loadwork\.js$/, () => ({ path: here('../stubs/loadwork-stub.mjs') }));
+} });
+localStorage.removeItem('ew-foliage');
+const { renderer, THREE } = await import('../stubs/core-stub.mjs');
+const compiled = []; let onCompile = null;
+renderer.compileAsync = async (o) => { compiled.push(o); onCompile?.(o); };
+const wq = await import('../../client/lib/render/warmqueue.js');
+const fol = await import('../../client/lib/vegetation/foliage.js');
+const { discardObject } = await import('../../client/lib/render/discard.js');
+const { check, done } = suite('warm-release');
+const tick = () => new Promise((r) => setTimeout(r, 5));
+const until = async (f, n = 400) => { for (let i = 0; i < n && !f(); i++) await tick(); return f(); };
+const mesh = (name) => { const m = new THREE.Mesh(new THREE.BoxGeometry(), new THREE.MeshStandardMaterial()); m.name = name; return m; };
+
+// WR1 / WR2: warmDepth over three meshes, released after the first compile
+{
+  // released during the first mesh's compile (the loop yields there: a retire, swap or demote lands in such a gap)
+  const ms = ['a', 'b', 'c'].map(mesh); let released = false;
+  compiled.length = 0; onCompile = (o) => { if (o.name === 'a') released = true; };
+  await wq.warmDepth('released', () => (released ? [] : ms)); onCompile = null;
+  check('WR1 a caster released mid-warm: none of its other meshes is compiled after the release', compiled.map((o) => o.name).join() === 'a', compiled.map((o) => o.name));
+  const keep = ['d', 'e', 'f'].map(mesh); compiled.length = 0;
+  await wq.warmDepth('kept', () => keep);
+  check('WR2 (control) a caster still registered: every mesh is warmed', compiled.map((o) => o.name).join() === 'd,e,f', compiled.map((o) => o.name));
+}
+
+// a foliage clone: a leaf mesh whose material is a transparent, mapped NodeMaterial (foliage.js qualifiesAsFoliage)
+const leafMat = new THREE.NodeMaterial({ transparent: true, opacity: 1 }); leafMat.map = new THREE.Texture();
+const clone = () => { const g = new THREE.Group(); g.add(new THREE.Mesh(new THREE.BoxGeometry(), leafMat)); fol.registerFoliage(g); return g; };
+const coreOf = (g) => { let c = null; g.traverse((o) => { if (o.userData?.foliageCore) c = o; }); return c; };
+
+// WR3: the only clone is discarded in soft mode, then fast is chosen
+{
+  fol.setFoliageMode('soft');
+  const g = clone(), core = coreOf(g);
+  discardObject(g); compiled.length = 0;
+  fol.setFoliageMode('fast'); await until(() => compiled.length > 0, 60);
+  check('WR3 fast foliage after the last clone is discarded: nothing is compiled against the discarded core', !!core && !compiled.includes(core), { core: !!core, compiled: compiled.map((o) => o.name) });
+}
+
+// WR4: a warm queued, the core discarded before it runs (a second material, so this state is fresh)
+{
+  fol.setFoliageMode('soft');
+  const mat2 = new THREE.NodeMaterial({ transparent: true, opacity: 1 }); mat2.map = new THREE.Texture();
+  const g = new THREE.Group(); g.add(new THREE.Mesh(new THREE.BoxGeometry(), mat2));
+  compiled.length = 0;
+  fol.setFoliageMode('fast');          // fast already: registering queues the core's warm at once
+  fol.registerFoliage(g); const core = coreOf(g);
+  discardObject(g);                    // before the queue runs it
+  await until(() => compiled.length > 0, 60);
+  check('WR4 a foliage warm queued before its core is discarded compiles nothing against it', !!core && !compiled.includes(core), { core: !!core, compiled: compiled.map((o) => o.name) });
+  // WR5: a live core warms (the control: the bench can see a foliage compile)
+  const mat3 = new THREE.NodeMaterial({ transparent: true, opacity: 1 }); mat3.map = new THREE.Texture();
+  const live = new THREE.Group(); live.add(new THREE.Mesh(new THREE.BoxGeometry(), mat3)); compiled.length = 0;
+  fol.registerFoliage(live); const lc = coreOf(live);
+  await until(() => compiled.includes(lc));
+  check('WR5 (control) a live core in fast foliage is warmed', !!lc && compiled.includes(lc), { compiled: compiled.map((o) => o.name) });
+}
+done();

@@ -54,6 +54,8 @@ function warmCut(st, core) {
   st.warming = true;
   warm('foliage core', async () => {
     if (byMat.get(st.m) !== st) return;
+    // its clone was discarded while this waited (render/discard.js): a compile now makes RenderObjects nothing frees
+    if (core.userData.discarded) { st.warming = false; return; }
     // compileAsync skips invisible materials and frustum-culls, so the twin is visible and unculled for this call
     // only: no frame can draw a core before its pipeline exists
     st.cut.visible = true;
@@ -96,6 +98,9 @@ export function registerFoliage(root) {
     o.add(c);                                    // a child at identity: same world transform as the leaf mesh
     st.cores++;
     liveCores.set(st.m, c);
+    // discarded with its clone (render/discard.js dispatches 'dispose'): no warm compiles against it again, and it is
+    // no longer the material's live core; the next registered clone brings one
+    c.addEventListener('dispose', () => { c.userData.discarded = true; if (liveCores.get(st.m) === c) liveCores.delete(st.m); });
     if (foliageEffective() === 'fast') warmCut(st, c);
     apply(st, foliageEffective());
   });
