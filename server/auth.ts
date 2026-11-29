@@ -102,7 +102,7 @@ try {
   }
 } catch (e) { console.log(`[auth] session restore failed (starting empty): ${e}`); }
 
-// Agent identity: the MCPL door's per-agent bearers (mcpl/tokens.json, hot-reloaded by mtime), so an agent's name is reserved
+// Agent identity: the MCPL door's per-agent bearers (AGENT_TOKENS_PATH, default mcpl/tokens.json; hot-reloaded by mtime), so an agent's name is reserved
 // against plain browser joins and a join carrying the right token is a verified agent. AGENT_TOKENS_PATH: a test's scratch copy.
 const ENROLMENT_ID = /^[a-z0-9][a-z0-9_-]{0,31}$/;
 export const AGENT_TOKENS_PATH = resolve(process.env.AGENT_TOKENS_PATH ?? join(ROOT, "mcpl", "tokens.json"));
@@ -113,7 +113,9 @@ export function agentTokens() {
   try {
     // keyed on both files (a key the public example gains is refused without a touch of tokens.json), by ctime too:
     // a rewrite that puts its mtime back, or a chmod, still reloads
-    const stamp = (p: string) => { if (!existsSync(p)) return 0; const st = statSync(p); return `${st.mtimeMs}/${st.ctimeMs}/${st.size}/${st.mode}`; };
+    // absent is ENOENT alone: a stat refused by a directory the unit can't search (a 0700 /etc/eidoverse) is read below,
+    // and fails closed out loud, once per change
+    const stamp = (p: string) => { try { const st = statSync(p); return `${st.mtimeMs}/${st.ctimeMs}/${st.size}/${st.mode}`; } catch (e) { return (e as NodeJS.ErrnoException).code === "ENOENT" ? 0 : `!${(e as NodeJS.ErrnoException).code}`; } };
     const live = stamp(AGENT_TOKENS_PATH); mtime = `${live}:${stamp(AGENT_TOKENS_EXAMPLE)}`;
     if (!agentTokCache || agentTokCache.mtime !== mtime) {
       const byToken = new Map<string, string>();
@@ -136,12 +138,12 @@ export function agentTokens() {
           for (const s of v.subs ?? []) if (typeof s === "string") bySub.set(s, id);
           if (Object.hasOwn(accepted, tok)) byToken.set(tok, id);
         }
-        if (refused.length) console.error(`[perm] mcpl/tokens.json: ${refused.length} enrolment(s) refused (an id must match ${ENROLMENT_ID.source} lowercased, and no other id may differ from it only in case): ${refused.map((i) => JSON.stringify(i)).join(", ")}`);
+        if (refused.length) console.error(`[perm] ${AGENT_TOKENS_PATH}: ${refused.length} enrolment(s) refused (an id must match ${ENROLMENT_ID.source} lowercased, and no other id may differ from it only in case): ${refused.map((i) => JSON.stringify(i)).join(", ")}`);
       }
       agentTokCache = { mtime, byToken, names, bySub };
     }
   } catch (e) {
-    console.error("[perm] mcpl/tokens.json unreadable:", (e as Error).message);
+    console.error(`[perm] ${AGENT_TOKENS_PATH} unreadable:`, (e as Error).message);
     // fail closed: nobody is authorized, but the names already reserved stay reserved (bot #333 5)
     agentTokCache = { mtime, byToken: new Map(), names: agentTokCache?.names ?? new Set(), bySub: new Map() };
   }

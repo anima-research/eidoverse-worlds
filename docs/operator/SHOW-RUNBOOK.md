@@ -80,7 +80,8 @@ One instance per world (PORT=9224 etc. for a second). Keep the Mac awake
 4. Warm the cache: open one spectator client cold, confirm `X-Cache: MISS→HIT`.
 5. Voice bot in the channel, TTS smoke line plays.
 6. Doors open ~20 min early (staggers cold-cache downloads).
-7. Rotate/remove any pre-show MCPL dev tokens (`mcpl/tokens.json` — untracked now, rotate the `fable` token at deploy).
+7. Rotate/remove any pre-show MCPL dev tokens (the file the server's `AGENT_TOKENS_PATH` names: `sudoedit /etc/eidoverse/agent-tokens.json`
+   under the units in `deploy/`, `mcpl/tokens.json` without them; rotate the `fable` token at deploy).
 
 ## After
 
