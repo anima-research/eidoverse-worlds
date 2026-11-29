@@ -49,7 +49,7 @@ export const SUITES: [string, string, number][] = [ // name, file, tail lines to
   ["sclock", "protocol/sclock-check.ts", 1],     // the client's server clock slews toward a new estimate instead of stepping
   ["server-clock", "client/server-clock-test.ts", 1], // the server sends its time and the client's clock follows it through the real net.js and remotes.js
   ["tick", "server/tick-test.ts", 1], // the server heartbeat (tick.ts): systems run on their period, one that throws never stops the others
-  ["agent-tokens-reload", "server/agent-tokens-reload-test.ts", 1], // a tokens.json gone malformed authorizes nobody; reserved names stay reserved
+  ["agent-tokens-reload", "server/agent-tokens-reload-test.ts", 1], // a tokens.json gone malformed or out of reach authorizes nobody, out loud, naming the file; reserved names stay reserved
   ["server-clock-readers", "client/server-clock-readers-test.ts", 1], // a server stamp (a sky's ts, a role's until) is read on the authority's clock
   ["physseeds", "protocol/physseeds-check.ts", 1], // shape grammar, physical properties, spin on release, the state sample, one clock (a real server whose log is ahead of wall time)
   ["eidosim", "protocol/eidosim-check.ts", 1], // eidosim's adapter: any schedule reaching tick T gives the same bits; spin capped like v; a mirror is the same box
@@ -468,6 +468,7 @@ export const SUITES: [string, string, number][] = [ // name, file, tail lines to
   ["lod-normals", "server/lod-normals-test.ts", 1], // a simplify keeps hard edges and UV seams (simplifyAttributes): an LOD keeps its shading, no encoder needed
   ["client-tools", "harness/run-client.ts --import-only --skip-suites --strict-env", 14], // refactor plan 2 D5: every test/**/*-{test,check} the gate doesn't run as its own row loads (a stub missing an export, a moved module); a hung import reads SLOW, not red (run-client-settle pins it); the full run is `bun test/harness/run-client.ts`
   ["help-words", "shared/help-words-test.ts", 1], // help lists and refusals say what the code holds: role-defs' permissions, undo's roles, the Light note; no review tags
+  ["disposable-children", "server/disposable-children-test.ts", 1], // a build check's worker and a one-shot run at oom_score_adj 1000
 ];
 
 // ---- lanes ----

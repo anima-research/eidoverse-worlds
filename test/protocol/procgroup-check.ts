@@ -7,6 +7,7 @@
 // evidence kept, leftover files set aside, sibling builds, the output cut, OPTIONAL rows, the preflight. PG23: deploy retries.
 // PG24: run-client's Ctrl+C (a real console Ctrl+C on Windows) ends its test's whole tree.
 // PG25–PG29: the gate's environment filter, the record a receipt hashes, and the manifest writer (review #375).
+// PG30: the env files deploy-vps.sh requires before the reset (an optional "-<path>" never is).
 //   bun test/protocol/procgroup-check.ts
 import { spawn, spawnSync } from "node:child_process";
 import { processTable, parsePsTable, parseWinTable, suiteMembers, killSuite } from "../gate/procgroup.ts";
@@ -330,5 +331,16 @@ if (process.platform === "win32") dlopen("kernel32.dll", { SetConsoleCtrlHandler
   const got = { nested: spliceGenerated(nested, B, E, "| x |"), twice: spliceGenerated(twice, B, E, "| x |"), one: typeof generatedBlock === "function" ? generatedBlock(`${B}\n| a |\n${E}\n`, B, E) : "none" };
   check("PG29 a doc with a second or nested generated block is refused by --write-manifest, and --check-manifest reads the block from the same helper",
     got.nested === null && got.twice === null && JSON.stringify(got.one) === JSON.stringify({ a: B.length, b: B.length + 7 }) && /at = generatedBlock\(t, BEGIN, END\)/.test(rs), got); }
+
+{ // PG30: the env files a unit requires before the reset: "-<path>" is optional (systemd skips one that is absent), so never required
+  const dv = fs.readFileSync(new URL("../../deploy/deploy-vps.sh", import.meta.url), "utf8");
+  const fn = dv.match(/^envfiles\(\) \{.*\}$/m)?.[0];
+  if (win || !fn) { if (win) na("PG30 deploy-vps.sh's required env files", "bash and sed"); else check("PG30 deploy-vps.sh defines envfiles()", false); }
+  else {
+    const unit = "[Service]\nEnvironment=X=1\nEnvironmentFile=/etc/eidoverse/a.env\nEnvironmentFile=-/etc/eidoverse/b.env\n";
+    const got = spawnSync("bash", ["-c", `${fn}\nenvfiles`], { input: unit, encoding: "utf8" }).stdout.trim();
+    check("PG30 deploy-vps.sh requires a unit's EnvironmentFile=<path>, never an optional -<path>", got === "/etc/eidoverse/a.env", got);
+  }
+}
 
 done();

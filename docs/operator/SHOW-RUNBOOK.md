@@ -10,6 +10,10 @@ JOIN_TOKEN=<door-key> RECORD_FRAMES=1 UPLOAD_CAP_MB=30 PORT=8940 \
   bun server/server.ts
 ```
 
+That is a box without the units in `deploy/`. With them, the unit runs the sequencer: these settings go in
+`/etc/eidoverse/eidoverse.env` (`sudoedit`), then `sudo systemctl restart eidoverse`. Started by hand from
+`/opt/eidoverse`, it would write its state into the checkout (`assets/opt/`, `worlds/`), which the next deploy refuses.
+
 | Env | Meaning | Show value |
 |---|---|---|
 | `JOIN_TOKEN` | Door key, checked at join + upload. **Empty = OPEN** (boot log shouts). | set it |
@@ -80,11 +84,12 @@ One instance per world (PORT=9224 etc. for a second). Keep the Mac awake
 4. Warm the cache: open one spectator client cold, confirm `X-Cache: MISS→HIT`.
 5. Voice bot in the channel, TTS smoke line plays.
 6. Doors open ~20 min early (staggers cold-cache downloads).
-7. Rotate/remove any pre-show MCPL dev tokens (`mcpl/tokens.json` — untracked now, rotate the `fable` token at deploy).
+7. Rotate/remove any pre-show MCPL dev tokens (the file the server's `AGENT_TOKENS_PATH` names: `sudoedit /etc/eidoverse/agent-tokens.json`
+   under the units in `deploy/`, `mcpl/tokens.json` without them; rotate the `fable` token at deploy).
 
 ## After
 
 - Archive: the world's directory `worlds/<world>/` (its signed log `world.jsonl`, the moderator log `world.mod.jsonl`,
-  `frames-<ts>.jsonl`) + the server's custody key `worlds/.custody.json` (it signs the log) + its identity directory `worlds/.directory.json` (who each actor id is) + `assets/opt/store/` = the complete record on this box (poses, never audio); the spoken performance lives in the Discord voice channel, so record the stage separately. Copy all four off-box same night.
+  `frames-<ts>.jsonl`) + the server's custody key `worlds/.custody.json` (it signs the log) + its identity directory `worlds/.directory.json` (who each actor id is) + `assets/opt/store/` = the complete record on this box (poses, never audio; under the units in `deploy/`, `worlds/` and `assets/opt/` are `/var/lib/eidoverse/worlds/` and `/var/lib/eidoverse/opt/`, readable with `sudo`); the spoken performance lives in the Discord voice channel, so record the stage separately. Copy all four off-box same night.
 - Replay/machinima: frames file is `{roster|frame}` JSONL at ~15Hz — feed to
   the eidoverse batch renderer (retroactive filming, DESIGN.md).
