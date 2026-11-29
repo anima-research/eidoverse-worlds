@@ -222,7 +222,10 @@ const call = (name, a = {}) => handleToolDoor({ agent: ag, canPush: () => false,
   }
   // G6-094: a barrier, not 300 ms: the authority answers the agent's requests in order, after logging (and sending) what each
   // wrote, so a create one of them had sent would be in the agent's fold by this reply
-  { const b = await ag.request("wait", {}); ok(!!b && b.refused?.code !== "timeout", "(AT5a) the agent's round trip after the refused creates is answered", b); }
+  // (#376 review 8) only an answer that went through the queue is a barrier: a read refused at arrival (the read meter)
+  // is answered ahead of the requests still queued, so it is asked again, never taken for one
+  { const b = await tryUntil("a wait answered in its turn", async () => { const r = await ag.request("wait", {}); return r?.ok === true ? r : undefined; }, { ms: 15000, step: 250 });
+    ok(b?.ok === true, "(AT5a) the agent's round trip after the refused creates is answered in its turn (ok, not a refusal at arrival)", b); }
   ok([...ag.entities.keys()].length === before, "AT5a …and minted nothing for them", [...ag.entities.keys()].length - before);
   const b2 = [...ag.entities.keys()].length;
   const r = await call("create", { components: { light: { intensity: 8 } } });

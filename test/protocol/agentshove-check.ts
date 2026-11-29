@@ -147,7 +147,11 @@ try {
     let reach = 0, walking = true;
     const wp = call("move", { to: [18, 4] }).finally(() => { walking = false; });
     await whileWalking(() => walking, () => { reach = Math.max(reach, ag.pos.z); });
-    await wp; ag.request = req; await ag.request("wait", {});   // behind any punt on the agent's socket: logged before this reply
+    // behind any punt on the agent's socket: logged before this reply, if it went through the queue (#376 review 8: a read
+    // refused at arrival is answered ahead of it, so it is asked again)
+    await wp; ag.request = req;
+    const bar = await tryUntil("a wait answered in its turn", async () => { const r = await ag.request("wait", {}); return r?.ok === true ? r : undefined; }, { ms: 15000, step: 250 });
+    ok(bar?.ok === true, "(AS4 setup) the barrier was answered in its turn (ok, not a refusal at arrival)", bar);
     ok(reach >= 0.9, "(AS4 setup) the walk reached the crate (the behaviour at it was exercised)", { reach });
     ok(anyPunt("locked").length === 0 && sent.length === 0, "AS4 a locked crate in the path: the agent sends no punt at it, and none is in the log", { sent, logged: anyPunt("locked") }); }
   // AS5
