@@ -23,13 +23,16 @@ export function separateXRPass(renderer) {
 /** Run a stereo warm through three's OWN XR camera and its persistent eye cameras (renderer.xr._cameras): r186 binds
  *  the stereo uniforms to whichever ArrayCamera built a shader last, so a stand-in camera froze head tracking
  *  (test/client/xr-eye-binding-probe.mjs). Before a session the XR camera has no eyes, so the two are pushed for the
- *  warm's duration and taken out if no session started meanwhile. Overlapping warms share them: only the last one
+ *  warm's duration and taken out if no session started meanwhile; a session before its first pose is skipped. Overlapping warms share them: only the last one
  *  out takes them back, and never while presenting. */
 const eyeHolds = new WeakMap();   // xr camera → number of warms currently relying on eyes WE pushed
 export async function withXREyes(renderer, fn) {
   const xr = renderer.xr, cam = xr.getCamera();
   const held = eyeHolds.get(cam) ?? 0;
   if (cam.cameras.length > 0 && held === 0) return fn(cam);   // three's own eyes (a live session): not ours to touch
+  // presenting before the first pose: the eyes are three's to fill. Ours would stay (never taken out while presenting) and
+  // read as a pose to xr.js's headset-off check; the entry compile warms these eyes once the pose has come
+  if (xr.isPresenting && held === 0) return undefined;
   const eyes = (xr._cameras ?? []).slice(0, 2);
   if (eyes.length !== 2) throw new Error('withXREyes: renderer.xr._cameras is not the two persistent eyes (three changed?)');
   if (held === 0) cam.cameras.push(...eyes);

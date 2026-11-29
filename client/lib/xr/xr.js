@@ -815,7 +815,7 @@ let entryClock = null;
 const buildTotals = { programs: 0, programMs: 0, pipelines: 0, syncPipelines: 0, syncMs: 0 };   // lifetime totals the exit probe reads deltas off; sync = a blocking link on a render frame
 let skyArriving = false;   // sky.js 'sky-busy': a tier swap is compiling or baking
 bus.on('sky-busy', (b) => { skyArriving = !!b; });
-let curtainState = null;   // { armed, t0 } — the compile kicks off on the first presenting frame
+let curtainState = null;   // { armed, t0 } — the compile kicks off on the first posed frame (before it the XR camera has no eyes)
 let eyeBase = null;
 let consoleTapped = false, shaderTees = 0;
 let turnMag = 0;                    // |stick-X| while smooth-turning — the vignette reads it
@@ -827,7 +827,7 @@ export function updateXR(dtSec = 1 / 72) {
   // eye watch: an eye whose vertical fov moves > 5° or whose viewport changes shape tees one line, re-armed on return
   { const cams = renderer.xr.getCamera().cameras ?? [];
     if (cams.length && !hadPose) { hadPose = true; markXrAbsent(false); }
-    poseWatch?.tick(cams.length > 0);
+    if (renderer.xr.getFrame()) poseWatch?.tick(cams.length > 0);   // a session frame only: a leftover window rAF is not one
     if (cams.length === 2) {
       const fov = cams.map((c) => 2 * Math.atan(1 / c.projectionMatrix.elements[5]) * 180 / Math.PI);
       const vp = cams.map((c) => c.viewport ? `${c.viewport.x | 0},${c.viewport.y | 0},${c.viewport.z | 0},${c.viewport.w | 0}` : '-').join(' | ');
@@ -838,13 +838,13 @@ export function updateXR(dtSec = 1 / 72) {
         else if (!off && eyeBase.off) { tee('[xr] eyes back to baseline'); eyeBase.off = false; }
       }
     } }
-  if (curtainState?.armed) { curtainState.armed = false;
+  if (curtainState?.armed && renderer.xr.getCamera().cameras.length > 0) { curtainState.armed = false;
     // the curtain holds until the entry compileAsync resolves (cap 15 s); it drops once it has shown (≥3 frames) and the sky has arrived
     const t0 = performance.now(); const f0 = perf.frameNo ?? 0; const clock = entryClock;
     curtainState = { down: false, resolved: false, t0, f0, clock };
     { let ticks = 0; const tw = performance.now(); const tick = () => { ticks++; if (performance.now() - tw < 3000) requestAnimationFrame(tick); }; requestAnimationFrame(tick);
-      const tc = performance.now(), mine = sessionNo; const pr = compileEverything(renderer.xr.getCamera());   // tagged: session N must not drop session N+1's curtain
-      pr.then(() => { tee(`[xr] entry compile resolved ${(performance.now() - tc).toFixed(0)} ms after arm (presenting=${presenting})`); if (curtainState && sessionNo === mine) curtainState.resolved = true; })
+      const tc = performance.now(), mine = sessionNo, eyesAtArm = renderer.xr.getCamera().cameras.length; const pr = compileEverything(renderer.xr.getCamera());   // tagged: session N must not drop session N+1's curtain
+      pr.then(() => { tee(`[xr] entry compile resolved ${(performance.now() - tc).toFixed(0)} ms after arm (presenting=${presenting}, eyes=${eyesAtArm})`); if (curtainState && sessionNo === mine) curtainState.resolved = true; })
         .catch((e) => { report('xr entry compile', e); if (curtainState && sessionNo === mine) curtainState.resolved = true; });
       setTimeout(() => tee(`[xr] window.rAF in-session: ${ticks} ticks in 3 s; sync pipelines ${buildTotals.syncPipelines} (${buildTotals.syncMs.toFixed(0)} ms)`), 3200); }
   }
@@ -1118,6 +1118,7 @@ function warmXRPipelines() {
   if (xrWarmed || !(XR_BOOT || headsetHere) || presenting || !getSelf()?.vrm) return;   // any boot with a headset present warms, not only ?xr=1
   xrWarmed = true;
   warm('xr pipelines', async () => {
+    if (presenting) { tee('[xr] pipeline pre-warm skipped: a session started first (the entry compile warms the eyes)'); return; }
     // one compile through three's own eyes (xrpass.js withXREyes), no target bound: it lands in the render context the headset uses
     const t0 = performance.now();
     try { await withXREyes(renderer, (eyes) => compileEverything(eyes)); }

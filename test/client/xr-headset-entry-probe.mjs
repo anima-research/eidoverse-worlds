@@ -5,7 +5,8 @@
 //      XRWebGLLayer and never call it, and with ?posewait=5 stay presenting past 10 s once posed. A6 is the control and
 //      the standalone rule: on IWER's own Quest UA three must call the fake (a standalone headset keeps its layer).
 //   B  ~3 frames a second and no viewer pose for 12 s after the grant (Chrome on Windows before the first pose): still
-//      presenting, with eyes, once the pose comes.
+//      presenting, with eyes, once the pose comes; the entry compile waits for the pose (B4: eyes=2 on its line).
+//   C, D, E time the leave by the client's own line (seconds from the watch's arm), not from the grant.
 //   C  no pose ever (a switched-off headset), ?posewait=10: the session is ended, and not before 10 s.
 //   D  C as a re-entry: a posed session, exit, then a second with no pose. three keeps the first session's eyes, so a
 //      check reading them as the pose never calls it (main has that hole too).
@@ -27,7 +28,7 @@ const rig = ({ fakeProj, holdMs, withholdMs, ua, dropFrames }) => {
     XRWebGLBinding.prototype.createProjectionLayer = function () { window.__P.projCalls++; throw new Error('fake createProjectionLayer: not drawable'); };
   }
   const P = window.__P = { withholdMs, projCalls: 0, grants: 0, features: null, frames: 0, nullPoses: 0, poses: 0, tGrant: 0, tEnd: 0, ended: 0, lastT: -1, tees: [] };
-  { const f = window.fetch.bind(window); window.fetch = (u, o) => { try { if (String(u).includes('/clientlog') && typeof o?.body === 'string') for (const l of o.body.split('\n')) if (/\[xr\] (enter #\d+: layer|enter #\d+: LAYER|no viewer pose|leave \()/.test(l)) P.tees.push(l.slice(0, 200)); } catch {} return f(u, o); }; }
+  { const f = window.fetch.bind(window); window.fetch = (u, o) => { try { if (String(u).includes('/clientlog') && typeof o?.body === 'string') for (const l of o.body.split('\n')) if (/\[xr\] (enter #\d+: layer|enter #\d+: LAYER|no viewer pose|leave \(|entry compile resolved)/.test(l)) P.tees.push(l.slice(0, 200)); } catch {} return f(u, o); }; }
   const real = navigator.xr.requestSession.bind(navigator.xr);
   navigator.xr.requestSession = async (...a) => {
     const s = await real(...a);
@@ -44,6 +45,8 @@ const rig = ({ fakeProj, holdMs, withholdMs, ua, dropFrames }) => {
   };
 };
 
+// the client's own leave line: `no viewer pose #N after F presenting frames / S s` (S from when the watch was armed)
+const leaveOf = (tees) => { for (const l of tees) { const m = l.match(/no viewer pose #\d+ after (\d+) presenting frames \/ ([\d.]+) s/); if (m) return { frames: +m[1], s: +m[2] }; } return null; };
 const WIN = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36';
 async function entry(tag, { query = '', fakeProj = false, holdMs = 0, withholdMs = 0, ua = null, dropFrames = false }) {
   const pg = await page();
@@ -89,11 +92,13 @@ try {
   { const { pg, state } = await entry('slow', { holdMs: 300, withholdMs: 12000 });
     await pause('B: past the 12 s pose withhold, which is the point of the case', 12500);
     await until('B: a posed frame after the withhold, or the session ended', () => pg.evaluate(() => window.__P.poses > 3 || window.__P.ended > 0), { ms: 60000, step: 500 }).catch(() => {});
+    await until('B: the entry compile line was teed (batched every 10 s)', () => pg.evaluate(() => window.__P.tees.some((l) => /entry compile resolved/.test(l))), { ms: 60000, step: 500 }).catch(() => {});
     const s = await state();
     console.log(`  · B: ${JSON.stringify({ ...s, tees: undefined })}\n      ${s.tees.join('\n      ')}`);
     check('B1 precondition: the frames crawled and the pose was withheld', s.nullPoses >= 3 && s.frames < 120, JSON.stringify({ frames: s.frames, nullPoses: s.nullPoses }));
     check('B2 the session was not ended for want of a pose', s.ended === 0 && !s.tees.some((l) => /no-headset|no viewer pose/.test(l)), JSON.stringify({ ended: s.ended, endAfter: s.endAfter, tees: s.tees }));
     check('B3 still presenting, with two eyes, once the pose came', s.presenting && s.eyes === 2 && s.poses > 0, JSON.stringify({ presenting: s.presenting, eyes: s.eyes, poses: s.poses }));
+    check('B4 the entry compile waited for the pose: it ran with two eyes, not the empty camera of the poseless frames', s.tees.some((l) => /entry compile resolved .*eyes=2\)/.test(l)) && !s.tees.some((l) => /entry compile resolved .*eyes=0\)/.test(l)), s.tees.filter((l) => /entry compile/.test(l)).join(' | ') || 'no entry compile line');
     await pg.close(); }
 
   // ── C: a switched-off headset is still called ──
@@ -103,7 +108,8 @@ try {
     const s = await state();
     console.log(`  · C: ${JSON.stringify({ ...s, tees: undefined })}\n      ${s.tees.join('\n      ')}`);
     check('C1 no pose ever: the session was ended, as no-headset', s.ended === 1 && s.poses === 0 && s.tees.some((l) => /leave \(no-headset\)|no viewer pose/.test(l)), JSON.stringify({ ended: s.ended, poses: s.poses, tees: s.tees }));
-    check('C2 …not before 10 s, though ?posewait=10 frames came far sooner', s.endAfter >= 10000 && s.nullPoses >= 10, JSON.stringify({ endAfter: s.endAfter, nullPoses: s.nullPoses }));
+    const lv = leaveOf(s.tees);
+    check('C2 …not before 10 s from the watch\'s arm, though ≥10 presenting frames came far sooner', lv && lv.s >= 10 && lv.frames >= 10 && s.frames >= 10, JSON.stringify({ leave: lv, frames: s.frames, endAfter: s.endAfter }));
     await pg.close(); }
 
   // ── D: the same, as a re-entry after a posed session ──
@@ -116,9 +122,11 @@ try {
     await pg.evaluate(() => document.querySelector('#xrbtn').click());
     await until('D: a second session granted', () => pg.evaluate(() => window.__P.grants === 2), { ms: 60000, step: 250 });
     await until('D: the second session ended', () => pg.evaluate(() => window.__P.ended === 2), { ms: 120000, step: 500 }).catch(() => {});   // headless, the leave has come at ~55 s
+    await until('D: the leave was teed (batched every 10 s)', () => pg.evaluate(() => window.__P.tees.some((l) => /no viewer pose|leave \(/.test(l))), { ms: 30000, step: 500 }).catch(() => {});
     const s = await state();
     console.log(`  · D: ${JSON.stringify({ ...s, tees: undefined })}\n      ${s.tees.join('\n      ')}`);
-    check('D1 a re-entry with no pose is still called no-headset (the last session\'s eyes are not a pose)', s.grants === 2 && s.ended === 2 && s.poses === 0 && s.endAfter >= 10000, JSON.stringify({ grants: s.grants, ended: s.ended, poses: s.poses, endAfter: s.endAfter, eyes: s.eyes }));
+    const lv = leaveOf(s.tees);
+    check('D1 a re-entry with no pose is still called no-headset by the client (the last session\'s eyes are not a pose), ≥10 s after its arm', s.grants === 2 && s.ended === 2 && s.poses === 0 && lv && lv.s >= 10 && s.tees.some((l) => /leave \(no-headset\)|no viewer pose/.test(l)), JSON.stringify({ grants: s.grants, ended: s.ended, poses: s.poses, leave: lv, endAfter: s.endAfter, eyes: s.eyes, tees: s.tees }));
     await pg.close(); }
 
   // ── E: a session that delivers no frames at all ──
@@ -128,7 +136,8 @@ try {
     const s = await state();
     console.log(`  · E: ${JSON.stringify({ ...s, tees: undefined })}\n      ${s.tees.join('\n      ')}`);
     check('E1 no frames ever: the session is still ended as no-headset', s.frames === 0 && s.ended === 1 && s.tees.some((l) => /no viewer pose|leave \(no-headset\)/.test(l)), JSON.stringify({ frames: s.frames, ended: s.ended, tees: s.tees }));
-    check('E2 …by the backstop, not before 25 s', s.endAfter >= 25000 && s.tees.some((l) => /frames stalled/.test(l)), JSON.stringify({ endAfter: s.endAfter, tees: s.tees }));
+    const lv = leaveOf(s.tees);
+    check('E2 …by the backstop, not before 25 s from the watch\'s arm', lv && lv.s >= 25 && s.tees.some((l) => /frames stalled/.test(l)), JSON.stringify({ leave: lv, endAfter: s.endAfter, tees: s.tees }));
     await pg.close(); }
 } finally {
   try { await browser.close(); } catch {}
