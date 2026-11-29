@@ -28,6 +28,7 @@ Other forms, none of which is the gate:
 | `bun test/gate/run.ts --lane core` | runs one lane (`core`, `main` or `browser`), also reported as partial |
 | `bun test/gate/run.ts --manifest` | prints the suite table below |
 | `bun test/gate/run.ts --check-manifest` | exits 1 when this file's table isn't what `--manifest` prints |
+| `bun test/gate/run.ts --write-manifest` | rewrites the table below with what `--manifest` prints |
 
 ## Runtimes
 
@@ -645,7 +646,8 @@ time.
 | 464 | colour-picker | browser | `test/client/colour-picker-bench.ts` | Chromium | 8.1 s | 180 s |
 | 465 | vrmic-exec | browser | `test/client/vrmic-exec-test.mjs` | Chromium | 0.5 s | 180 s |
 | 466 | xr-nullfb | browser | `test/client/xr-nullfb-test.mjs` | Chromium | 0.3 s | 180 s |
-| 467 | client-tools | browser | `test/harness/run-client.ts --import-only --skip-suites --strict-env` | Chromium | 202 s | 1010 s |
+| 467 | point-shadow-leak | browser | `test/client/point-shadow-leak-test.mjs` | Chromium | ? | 300 s |
+| 468 | client-tools | browser | `test/harness/run-client.ts --import-only --skip-suites --strict-env` | Chromium | 202 s | 1010 s |
 
-Lanes: core 18 suites (~79 s), main 428 (~2287 s), browser 21 (~1228 s); 467 suites in all.
+Lanes: core 18 suites (~79 s), main 428 (~2287 s), browser 22 (~1228 s); 468 suites in all.
 <!-- END GENERATED -->
