@@ -347,6 +347,13 @@ try {
     answer = async () => new Response("no", { status: 404 });
     await clips.load("idle").catch(() => {});
     check("...and one it read is kept: a third clip doesn't ask again", seen.filter((x) => x.url.endsWith("/animations")).length === 2, JSON.stringify(seen.map((x) => x.url))); }
+  // a roster answered with JSON that isn't a list is an empty roster, kept, as before: not a throw that asks again at every clip (bot #392 28)
+  { const { PoseClips } = await import("../../mcpl/pose-clips.ts");
+    const clips = new PoseClips("http://oddroster.test");
+    seen.length = 0;
+    answer = async (u) => u.endsWith("/animations") ? Response.json({ clips: [] }) : new Response("no", { status: 404 });
+    await clips.load("sit").catch(() => {}); await clips.load("lie").catch(() => {});
+    check("a clip roster answered with JSON that isn't a list is kept as empty: asked once for two clips (bot #392 28)", seen.filter((x) => x.url.endsWith("/animations")).length === 1, JSON.stringify(seen.map((x) => x.url))); }
 } finally {
   globalThis.fetch = realFetch;
 }

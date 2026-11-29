@@ -273,7 +273,15 @@ for (const [status, err] of [["ran", false], ["nothing", false], ["would-run", f
   stalled.stop(true); html.stop(true);
   const unknown = (o: any) => o?.isError && /^worlds: .*so the list isn't known/.test(o.content?.[0]?.text ?? "");
   ok(unknown(st) && /within 4 s/.test(st.content[0].text), "worlds whose body stalls after the headers says the list isn't known and why (not the bare timeout)", st?.content?.[0]?.text);
-  ok(unknown(ht), "worlds whose body isn't JSON says the list isn't known (not the bare parse error)", ht?.content?.[0]?.text); }
+  ok(unknown(ht) && /isn't JSON/.test(ht.content[0].text), "worlds whose body isn't JSON says so, and that the list isn't known (not the bare parse error, nor a stopped read: bot #392 32)", ht?.content?.[0]?.text);
+  // JSON with no worlds list in it (null, an array, an object without `worlds`) is no answer either: not a known empty map
+  // with only this world on it (bot #392 27)
+  for (const [what, body] of [["null", "null"], ["an array", "[]"], ["an object without worlds", "{}"]] as const) {
+    const odd = Bun.serve({ port: 0, fetch: () => new Response(body, { headers: { "content-type": "application/json" } }) });
+    const o: any = await handleTool({ agent: agOf(odd) } as any, "worlds", {});
+    odd.stop(true);
+    ok(unknown(o), `worlds whose answer is ${what} says the list isn't known (bot #392 27)`, o?.content?.[0]?.text);
+  } }
 
 // a server that resets mid-body (headers sent, then the socket destroyed) is a read cut off, not a body that isn't
 // JSON or geometry: worlds and measure say it stopped sending and that a retry may work

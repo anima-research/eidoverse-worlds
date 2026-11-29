@@ -1240,7 +1240,9 @@ export const HANDLERS: Record<string, ToolHandler> = {
       catch (e) { const n = (e as Error)?.name; return { content: [{ type: "text", text: n === "TimeoutError" ? `worlds: the world server didn't send the list within ${WORLDS_MS / 1000} s, so the list isn't known; try again in a moment`
         : n === "SyntaxError" ? "worlds: the world server answered with something that isn't JSON, so the list isn't known"
           : `worlds: the world server stopped sending the list (${(e as Error)?.message || "no reason given"}), so the list isn't known; try again in a moment` }], isError: true }; }
-      const list = Array.isArray(body?.worlds) ? body.worlds : [];
+      // JSON with no list in it (null, an array, an object without worlds) is no answer either, not a known empty map
+      if (!Array.isArray(body?.worlds)) return { content: [{ type: "text", text: "worlds: the world server's answer has no list of worlds in it, so the list isn't known" }], isError: true };
+      const list = body.worlds;
       if (!list.some((w) => w.name === ag.world)) list.push({ name: ag.world, loaded: true, people: [] });
       list.sort((x, y) => (x.name === ag.world ? -1 : y.name === ag.world ? 1 : x.name.localeCompare(y.name)));
       const pol = ctx.worldPolicy;
