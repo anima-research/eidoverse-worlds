@@ -230,6 +230,20 @@ S.reply = { ok: true };
   b.remove();
 }
 S.reply = { ok: true };
+// …nor when two commits are in flight and the later one is refused after the earlier one's ok (cold read)
+{
+  const b = fresh();
+  const sl = b.querySelector('input[type="range"]') as HTMLInputElement;
+  sl.value = "5"; sl.dispatchEvent(new Event("input"));
+  const btn = b.querySelector("button.dirty") as HTMLButtonElement;
+  S.reply = { ok: true, act: 1 }; btn.click();
+  S.reply = { ok: false, refused: { code: "rights", reason: "no" } }; btn.click();   // before the first reply is handled
+  await pause("both replies handled", 50);
+  check("G2-084 a refusal answered after an earlier in-flight ok doesn't read logged", btn.textContent !== "✓ logged", `${btn.textContent} dirty=${btn.classList.contains("dirty")}`);
+  await pause("any 1.2 s label timer", 1300);
+  b.remove();
+}
+S.reply = { ok: true };
 
 console.log(`\n${pass} passed, ${fail} failed\n`);
 process.exit(fail ? 1 : 0);

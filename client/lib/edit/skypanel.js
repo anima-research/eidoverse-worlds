@@ -330,7 +330,8 @@ export function paintSky(body) {
     const r = await sendOps([{ verb: 'sky', args: gather() }], { what: 'the sky', expect: false });
     // writes.js said why; never "logged" (G2-084). Unsaved again only if no log landed meanwhile (a timeout that landed,
     // or someone else's sky): then the log speaks, and an unsaved mark would sit over its values
-    if (!r?.ok) { if (loggedSky() === before) commit.classList.add('dirty'); return; }
+    if (!r?.ok) { clearTimeout(loggedTimer); commit.textContent = '✓ log to world';   // an earlier in-flight ok's label isn't this one's
+      if (loggedSky() === before) commit.classList.add('dirty'); return; }
     commit.textContent = '✓ logged';
     loggedTimer = setTimeout(() => { commit.textContent = '✓ log to world'; }, 1200);
   };
