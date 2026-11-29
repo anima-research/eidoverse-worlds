@@ -19,7 +19,7 @@ let _tickPending = false;
 let _wantSpeech = false;
 let _inFlight = null;      // one load at a time: a click during a load is a no-op
 let _pending = null;       // a pick missing its other half, kept as a row so it can be resumed (addFile)
-let _loadGen = 0;          // bumped by every load start, so an older load's clear timer leaves a newer load's status alone
+let _loadGen = 0;          // bumped by every load or add start, so an older one's clear timer leaves a newer one's status alone
 /** Everything we can speak with: remembered files + this session's endpoints. */
 async function collectVoices() {
   const out = [];
@@ -232,6 +232,7 @@ export function ttsSection(host, onPaint = () => {}) {
   }
 
   async function addFile() {
+    _loadGen++;   // an add owns the status from its first note ("now pick the matching …"), before any load starts
     try {
       const { loadFromFiles, matchEngine } = await import('./voiceengines.js');
       await import('./engines.js');

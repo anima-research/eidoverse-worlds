@@ -243,5 +243,22 @@ for (const [name, st, wantNote, wantDim] of [
   gate.resolve(); await flush(12);
 }
 
+{ // G2-040 (bot #391 19): nor may it wipe an add that is waiting on its matching-file picker, a status no load started
+  const handle = (name) => ({ getFile: async () => new File(['x'], name) });
+  let second = null;
+  const answers = [[handle('lone.onnx')], new Promise((r) => { second = r; })];   // the matching-file pick stays open
+  window.showOpenFilePicker = async () => answers.shift() ?? null;
+  window.showDirectoryPicker = async () => { throw Object.assign(new Error('declined'), { name: 'AbortError' }); };
+  await reset({ list: ['q1'] });
+  loadFails = true;
+  await tick(true); await flush(10);   // a failed pick: its 2.5 s clear timer starts
+  loadFails = false;
+  host.querySelector('.vl-add').click(); await flush(12);
+  const asked = note();
+  await pause('the failed pick\'s 2.5 s clear timer', 2_700); await flush();
+  t('timer: a failed pick\'s timer leaves an add\'s "now pick the matching" instruction alone', /now pick the matching/.test(asked) && note() === asked, JSON.stringify({ asked, now: note() }));
+  second(null); await flush(12);
+}
+
 console.log(`\n${ok} ok, ${bad} failed`);
 process.exit(bad ? 1 : 0);
