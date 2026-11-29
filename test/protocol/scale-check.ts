@@ -79,6 +79,10 @@ const MUTANTS: [string, string, string | [string, string, string?][], string, st
   ["reads per connection: how many", "server/readmeter.ts", "if (!timeOnly && a.length >= limits.n) return", "if (false) return", ["Q4"]],
   ["reads per connection: how long", "server/readmeter.ts", "if (ms >= limits.ms) return", "if (false) return", ["Q4"]],
   ["a derived index re-files what rides on a change", "shared/protocol/authority/spatial.js", "for (const k of pk.get(t) ?? []) if (!touched.has(k)) todo.push(k);", "", ["G2"]],
+  ["the work meter stays a count: spend(Infinity) refuses without adding to it", "shared/protocol/authority/spatial.js", "if (Number.isFinite(n)) WORK_METER.units += n;", "WORK_METER.units += n;", ["Q2b"]],
+  ["reads per connection: a read is charged when it answers", "server/readmeter.ts", "set ms(v: number) { this.#ms = v; this.t = this.clock(); }", "set ms(v: number) { this.#ms = v; }", ["Q4b"]],
+  ["capacity: an owner's value at or below this server's ceiling", "shared/protocol/authority/checks.js", "if (Number.isFinite(v[k]) && v[k] > n) refuse(\"bounds\"", "if (false) refuse(\"bounds\"", ["C2", "C2a"]],
+  ["the index looks in every cell the query's box spans", "shared/protocol/authority/spatial.js", "const x0 = cellOf(min[0]), x1 = cellOf(max[0]),", "const x0 = cellOf(min[0]), x1 = cellOf(min[0]),", ["G3"]],
   ["CONTROL (no-op: must stay green)", "shared/protocol/authority.js", "// ---------- the verb table's bodies", "// ----------  the verb table's bodies", []],
 ];
 async function runSelf(tree: string, only: string[] | null, timeoutMs = 0) {
@@ -537,7 +541,7 @@ const cases: Case[] = [
         const d = D.indexAudit(s.w()); if (d.length) { bad.push([i, k, d]); if (bad.length > 3) break; } }
       return { bad }; },
     good: (o) => o.skipped || o.bad.length === 0 },
-  { id: "G3", what: `the index answers what the scans answered: one scenario of 150 things (placing on, near, beside, against, hanging; checks; a delete that sets things down; walking into furniture; carrying), every reply equal at this tree and at ${BASE}`, run: null as any,
+  { id: "G3", what: `the index answers what the scans answered: one scenario of 135 things (placing on, near, beside, against, hanging; checks; a delete that sets things down; walking into furniture; carrying), every reply equal at this tree and at ${BASE}`, run: null as any,
     good: (o) => o.same === true && o.replies > 60 },
 ];
 
@@ -635,13 +639,9 @@ async function sameAsBase() {
   if (notUnit) return { same: false, replies: a.length, notUnit };
   // a refusal's code and its fix's shape are the contract; the metres inside its prose measure where a body ended up
   // ('mug is 6.316 m from you' here, 6.349 at the base). Prose (reason, fix) is compared with every number blanked.
-  // Sockets are child entities now: a create that lands a model with sockets also mints the socket children, and `after`
-  // carries them; the base minted none. Compared without any `after` entry that IS a socket (it has a `socket`
-  // component): the host's own entry still has to match the base's exactly.
-  const noA11y = (x: any) => JSON.stringify(x, (k, v) => (k === "can" || k === "state" || k === "description" || k === "sockets" || (k === "order" && v === "a0") ? undefined   // parent.order: cut by the shape audit 10-16 (nothing read it)
-      // `sockets` on a look row: the children, listed (same addition)
-    : k === "after" && v && typeof v === "object" && !Array.isArray(v) ? Object.fromEntries(Object.entries(v).filter(([, e]: any) => !(e && typeof e === "object" && "socket" in e)))
-    : k === "notes" && Array.isArray(v) ? v.filter((e: any) => !(e && typeof e === "object" && "legacy" in e))   // the note saying it minted them
+  // (no model in the scenario has sockets, so nothing here mints socket children the base wouldn't have: G3 compares
+  // `after` and notes whole)
+  const noA11y = (x: any) => JSON.stringify(x, (k, v) => (k === "can" || k === "state" || k === "description" || (k === "order" && v === "a0") ? undefined   // parent.order: cut by the shape audit 10-16 (nothing read it)
     : k === "q" && Array.isArray(v) && v.length === 4 && v.every(Number.isFinite) ? unitQ(v)
     : (k === "reason" || k === "fix") && typeof v === "string" ? v.replace(/-?\d+(\.\d+)?/g, "#") : v));
   const diff = a.findIndex((x: any, i: number) => noA11y(x) !== noA11y(b[i]));
