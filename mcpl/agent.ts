@@ -527,7 +527,7 @@ export class WorldAgent {
     this.senses.forgetGround();
     // Take this world's floors out with us: the collider map is process state
     // (physics.ts), so a successor agent elsewhere would otherwise stand on them.
-    for (const id of [...this.ground.supportIds.keys()]) this.ground.dropSupport(id);
+    for (const id of this.ground.heldIds()) this.ground.dropSupport(id);
     this.ws?.close();
   }
 
@@ -607,7 +607,7 @@ export class WorldAgent {
         if ((ev as { code?: number } | undefined)?.code === 4006) {
           const wait = (this.removedUntil ?? 0) - Date.now();
           if (wait > 0 && wait <= 2 * 3600_000 && !this.closed) {
-            for (const id of [...this.ground.supportIds.keys()]) this.ground.dropSupport(id);
+            for (const id of this.ground.heldIds()) this.ground.dropSupport(id);
             this.removedUntil = null;
             setTimeout(() => { if (!this.closed) this.connect().catch(() => {}); }, wait + 1000);
             return;
@@ -778,7 +778,7 @@ export class WorldAgent {
             if (this.closed) { clearTimeout(timeout); reject(new Error("agent closed while it joined")); break; }   // bot #333 13
             // a thing removed while this body was away folds no "gone" (the cut is adopted from an empty view): let go of
             // the support of everything this cut doesn't hold
-            for (const id of [...this.ground.supportIds.keys()]) if (!this.entities.has(id)) this.ground.dropSupport(id);
+            for (const id of this.ground.heldIds()) if (!this.entities.has(id)) this.ground.dropSupport(id);
             void this.ground.supportReady(10_000).then(() => { this.feetSettling = false; });
             if (typeof msg.throughSeq === "number") this.lastSeq = Math.max(this.lastSeq, msg.throughSeq);
             this.joined = true; this.redial.reset();
