@@ -47,7 +47,7 @@ const src = (p) => fs.readFileSync(path.join(ENGINE, p), "utf8");
     // each call is in the code, not only in a comment, and no pace ternary on the run/creep keys is back beside them
     // (main's old table was `creeping ? 0.55 : running ? 4.0 : 1.55`)
     controller: [...["walkSpeed(", "stickSpeed(", "stepWalk("].filter((f) => !ctrlCode.includes(f)).map((f) => `no ${f}…) call`),
-      ...(ctrlCode.match(/\b(?:creeping|creep|running|run|fast)\s*\?\s*\d[\d.]*\s*:/g) ?? []).map((m) => `a literal pace: ${m}`)],
+      ...(ctrlCode.match(/\b(?:creeping|creep|running|run|fast)\s*\?\s*-?(?:\d+\.?\d*|\.\d+)\s*:/g) ?? []).map((m) => `a literal pace: ${m}`)],
   };
   const stepOf = { agent: own.agent ? "none (terrain only: no floors)" : "mover", authority: auth.match(/step:\s*([\d.]+)/)?.[1] ?? "mover", client: coll.match(/^const STEP\s*=\s*([\d.]+)/m)?.[1] ?? "mover" };
   const same = Object.values(own).every((v) => v === null || (Array.isArray(v) && v.length === 0));
