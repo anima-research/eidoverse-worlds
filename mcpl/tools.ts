@@ -1633,7 +1633,7 @@ function describeCheck(what: string, r: any, named: number, id?: string, collide
     ...(s.stairs ?? []).map((x: any) => `${x.id} (a stair, ${x.between.join(" ↔ ")})`),
   ];
   if (parts.length && hiddenModel === "live") L.push(`Rooms in its hidden model: ${parts.join("; ")} — the model's, not the structure's: the structure's own rooms are where bodies walk (look names them), so name places there.`);
-  else if (parts.length && hiddenModel) L.push(`Rooms in its hidden model: ${parts.join("; ")} — the model's, not the structure's; and the structure has no rooms for bodies while ${none ?? "bodies don't meet it"}.`);
+  else if (parts.length && hiddenModel) L.push(`Rooms in its hidden model: ${parts.join("; ")} — the model's, not the structure's; and the structure has no rooms for bodies while ${none}.`);
   else if (parts.length) {
     L.push(`Suggested places, read from the geometry${named ? ` (it already has ${named} named)` : ""}: ${parts.join("; ")}.`);
     L.push(`To name them, rename the keys and send: act {verb: "set", args: {id: "${id ?? "<thing>"}", component: "places", value: ${JSON.stringify(s.places)}, merge: true}}`

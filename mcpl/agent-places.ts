@@ -158,7 +158,7 @@ export class AgentPlaces {
     // a thing: its entrance, else its door, else walked up to and stood beside (one resolver for move: a person
     // named like it never captures the walk, and of several, the nearest is taken)
     const thing = (x: Entity): Destination | { refusal: string } => {
-      const ps = this.a.placesOn(x);
+      const ps = switchedOff(this.a.entities, x.id) ? [] : this.a.placesOn(x);   // switched off: its places aren't there
       const p = ps.find((y) => y.name === "entrance") ?? ps.find((y) => y.kind === "door");
       return p ? at(x, p) : this.besideThing(x, now);
     };

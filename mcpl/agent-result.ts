@@ -42,7 +42,7 @@ export const switchedOff = (entities: ReadonlyMap<string, any>, id: string): boo
  *  simlayer offChain's answer); empty when it is on. It comes on only once every one of them is cleared. */
 export function offSwitches(entities: ReadonlyMap<string, any>, id: string): string[] {
   const out: string[] = [];
-  for (let k: string | undefined = id, n = 0; k && n < 33; k = entities.get(k)?.parent?.to, n++) if (entities.get(k)?.disabled === true) out.push(k);
+  for (let k: string | undefined = id, n = 0; k && n < 33; k = entities.get(k)?.parent?.to, n++) { if (out.includes(k)) break; if (entities.get(k)?.disabled === true) out.push(k); }   // a chain that loops names each once
   return out;
 }
 /** Why a thing has no collider of its own, or null when it has one: what look and the build check say instead of its

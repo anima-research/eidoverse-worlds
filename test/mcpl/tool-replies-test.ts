@@ -91,7 +91,7 @@ const ctxOf = (agent: any): any => ({ agent, canPush: () => false, heldActivity:
     serve = clear; said.hutClear = textOf(await handleTool(ctxOf(ag), "measure", { check: true, id: "hut" })); }
   finally { globalThis.fetch = realFetch; }
   ok(/^Problems:/m.test(said.open) && /component: "places"/.test(said.open), "347/16 (control) measure check: a solid model's problems are its own, and its rooms can be named", said.open);
-  for (const id of ["hut", "ghost"]) ok(/Problems in the model alone/.test(said[id]) && !/^Problems:/m.test(said[id]), `347/16 measure check: ${id === "hut" ? "an anchor's" : "a collision-off thing's"} problems are said to be the model's alone`, said[id]);
+  for (const id of ["hut", "ghost"]) ok(/Problems in the model alone/.test(said[id]) && !/^Problems:/m.test(said[id]) && !/rendering cost still counts/.test(said[id]), `347/16 measure check: ${id === "hut" ? "an anchor's" : "a collision-off thing's"} problems are said to be the model's alone`, said[id]);
   ok(!/every floor under its roof can be reached/.test(said.hutClear) && /model alone/.test(said.hutClear), "347/16 measure check: a clear hidden model isn't said to make the structure's floors reachable", said.hutClear);
   ok(!/component: "places"/.test(said.hut) && /not the structure's/.test(said.hut), "347/17 measure check: an anchor's hidden model's rooms aren't offered as the structure's places", said.hut);
   ok(/component: "places"/.test(said.ghost), "347/17 (control) measure check: a collision-off thing's own visible rooms can still be named", said.ghost); }
@@ -105,26 +105,33 @@ const ctxOf = (agent: any): any => ({ agent, canPush: () => false, heldActivity:
   ok(/edit \{id: "crate", set: \{"flags.disabled": false\}\}/.test(line) && /edit \{id: "cart", set: \{"flags.disabled": false\}\}/.test(line) && /\[cart\]/.test(line),
     "379/1 look: a thing off by its own switch and its carrier's gives both edits (one alone leaves it off)", line); }
 
+// (#379 cold read) a parent chain that loops, both switched off: each switch is named once
+{ const ag: any = new WorldAgent({ name: "me", world: "w", url: noWorldUrl() });
+  ag.entities.set("a", { id: "a", model: "zz/crate.glb", kind: "thing", pos: [1, 0, 1], yaw: 0, actor: "x", scale: 1, disabled: true, parent: { to: "b", offset: [0, 0, 0] } });
+  ag.entities.set("b", { id: "b", model: "zz/crate.glb", kind: "thing", pos: [2, 0, 2], yaw: 0, actor: "x", scale: 1, disabled: true, parent: { to: "a", offset: [0, 0, 0] } });
+  const line = ag.look(0).split("\n").find((l: string) => l.includes("[a]")) ?? "";
+  ok((line.match(/flags\.disabled/g) ?? []).length === 2, "379 look: a looped chain's switches are each given once", line); }
+
 // #379 bot 2 on bd1e04b7b: a switched-off thing's named places aren't there (the browser loads none of it, as spawn.js
 // and zone.js skip it): look doesn't put the body in its room or list it, and move doesn't resolve it. Through a
 // carrier too; a control that is on.
 { const ag: any = new WorldAgent({ name: "me", world: "w", url: noWorldUrl() }); ag.pos = { x: 0, y: 0, z: 0 };
   const placeRows = (id: string) => ({ look: ag.look(0).split("\n").filter((l: string) => /^You are in|^Places/.test(l)).join(" | "),
     at: ag.placesAt([0, 0.1, 0]).map((x: any) => x.place.name), near: ag.placesNear().map((x: any) => x.ref),
-    bare: ag.places.destination("kitchen"), named: ag.places.destination(`${id}/porch`) });
-  ag.entities.set("hall", { id: "hall", model: "", kind: "thing", pos: [0, 0, 0], yaw: 0, actor: "x", scale: 1, places: { kitchen: { min: [-2, 0, -2], max: [2, 3, 2] }, porch: { at: [0, 0, 4] } } });
+    bare: ag.places.destination("kitchen"), named: ag.places.destination(`${id}/porch`), thing: ag.places.destination(id) });
+  ag.entities.set("hall", { id: "hall", model: "", kind: "thing", pos: [0, 0, 0], yaw: 0, actor: "x", scale: 1, places: { kitchen: { min: [-2, 0, -2], max: [2, 3, 2] }, porch: { at: [0, 0, 4] }, entrance: { at: [0, 0, 6] } } });
   const on = placeRows("hall");
-  ok(/You are in kitchen/.test(on.look) && on.at.includes("kitchen") && on.near.includes("hall/porch") && !("refusal" in on.bare) && !("refusal" in on.named),
-    "379/2 (control) a thing that is on: look puts the body in its room, and move resolves its places", on);
+  ok(/You are in kitchen/.test(on.look) && on.at.includes("kitchen") && on.near.includes("hall/porch") && !("refusal" in on.bare) && !("refusal" in on.named) && on.thing.label === "hall/entrance",
+    "379/2 (control) a thing that is on: look puts the body in its room, and move resolves its places (to the thing: its entrance)", on);
   ag.entities.get("hall").disabled = true;
   const off = placeRows("hall");
-  ok(!/kitchen|porch/.test(off.look) && !off.at.length && !off.near.length && "refusal" in off.bare && "refusal" in off.named && /switched off/.test(off.named.refusal ?? ""),
-    "379/2 a switched-off thing's places: not where the body is, not listed, and move says it is switched off", off);
+  ok(!/kitchen|porch/.test(off.look) && !off.at.length && !off.near.length && "refusal" in off.bare && "refusal" in off.named && /switched off/.test(off.named.refusal ?? "") && off.thing.label !== "hall/entrance",
+    "379/2 a switched-off thing's places: not where the body is, not listed, move says it is switched off, and a move to it isn't to its entrance", off);
   ag.entities.get("hall").disabled = false;
   ag.entities.set("barge", { id: "barge", model: "", kind: "thing", pos: [0, 0, 0], yaw: 0, actor: "x", scale: 1, disabled: true });
   ag.entities.set("hall", { ...ag.entities.get("hall"), parent: { to: "barge", offset: [0, 0, 0] } }); ag.mounts.set("hall", { to: "barge", offset: [0, 0, 0] });
   const under = placeRows("hall");
-  ok(!/kitchen|porch/.test(under.look) && !under.at.length && !under.near.length && "refusal" in under.bare && /switched off/.test(under.named.refusal ?? ""),
+  ok(!/kitchen|porch/.test(under.look) && !under.at.length && !under.near.length && "refusal" in under.bare && /switched off/.test(under.named.refusal ?? "") && under.thing.label !== "hall/entrance",
     "379/2 ...and the places of a thing switched off through its carrier", under); }
 
 // #379 bot 11 on bd1e04b7b: walking to a cup on a table aims beside the table when the spot beside the cup is on its top;
