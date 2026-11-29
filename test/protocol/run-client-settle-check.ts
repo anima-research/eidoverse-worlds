@@ -116,6 +116,8 @@ fs.writeFileSync(path.join(dir10, "q-check-after-crash-test.ts"), `process.on("e
 // a check printed by harness.ts mkCheck, which puts a colour code between its indent and its mark, then a TypeError:
 // that file ran its check, so it loaded (Rookery #375: the rule read only plain marks)
 fs.writeFileSync(path.join(dir10, "r-coloured-check-test.ts"), `import { mkCheck } from ${JSON.stringify(new URL("../harness/harness.ts", import.meta.url).href)};\nmkCheck().check("a row that ran", true);\nconst late: any = {};\nlate.notExported();\n`);
+// …and a file whose rows print "PASS …" (look-test, structure-route-test and about ten more), then throws (cold read #375)
+fs.writeFileSync(path.join(dir10, "s-pass-row-test.ts"), `console.log("  PASS a row that ran");\nconsole.log("PASS: another");\nconst late: any = {};\nlate.notExported();\n`);
 const rc10 = Bun.spawnSync([process.execPath, path.join(ENGINE, "test/harness/run-client.ts"), "--dir", dir10, "--jobs", "1", "--timeout", "10", "--import-only", "--strict-env"],
   { cwd: ENGINE, env: { ...process.env, BUN_RUNTIME_TRANSPILER_CACHE_PATH: "0" }, timeout: 60_000 });
 const out10 = rc10.stdout.toString() + rc10.stderr.toString();
@@ -123,6 +125,7 @@ ok(/^DEAD\s+\S*o-buntest-toperr-test\.ts\s+—\s+TypeError/m.test(out10) && rc10
 ok(/^ok\s+\S*p-buntest-intest-err-test\.ts/m.test(out10), "--import-only: …while one whose TypeError is inside a test loaded", out10.slice(-500));
 ok(/^ok\s+\S*q-check-after-crash-test\.ts/m.test(out10), "--import-only: a check line anywhere in the output means the file ran, whichever pipe's chunk came first", out10.slice(-500));
 ok(/^ok\s+\S*r-coloured-check-test\.ts/m.test(out10), "--import-only: …a coloured check mark too (mkCheck's): the file ran, then threw, and loaded", out10.slice(-500));
+ok(/^ok\s+\S*s-pass-row-test\.ts/m.test(out10), "--import-only: …and a PASS row: the file ran, then threw, and loaded", out10.slice(-500));
 // a test file on another Windows drive than the checkout (windows-latest: the checkout on D:, the scratch on C:):
 // relative() is then absolute and `./C:/…` a name filter matching nothing, so it runs from its own folder (review #375 1)
 { const { bunTestCall } = (await import("../gate/suites.ts")) as any;
