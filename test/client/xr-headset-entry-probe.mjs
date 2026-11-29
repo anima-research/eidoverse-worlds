@@ -18,14 +18,23 @@
 // Usage: BUN_RUNTIME_TRANSPILER_CACHE_PATH=0 bun test/client/xr-headset-entry-probe.mjs [origin]
 import { launchBrowser, ownedWorld, checker, iwerInit, visorShown, noWebGL2 } from '../harness/probe-harness.mjs';
 import { until, pause } from '../gate/wait.ts';
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 
 const { check, na, done } = checker();
-const ROWS = ['A1', 'A2', 'A3', 'A4', 'A5', 'A7', 'A6', 'B1', 'B2', 'B3', 'B4', 'C1', 'C2', 'D1', 'E1', 'E2', 'H1'];
+// the WebGL rows, read off this file's own check() calls, so a row added later is in the n/a list too (H0, H1: the harness's)
+const ROWS = [...readFileSync(fileURLToPath(import.meta.url), 'utf8').matchAll(/\bcheck\((['"])([A-G]\d+)\b/g)].map((m) => m[2]);
 const { browser, page } = await launchBrowser();
 let world = null;
 try {
   const why = await noWebGL2(page);
-  if (why && process.platform === 'win32') { for (const r of ROWS) na(`${r} (the WebGL XR entry)`, `${why}: an ?xr=1 boot forces WebGL, so nothing here can run`); await browser.close(); done(` (${why})`); }
+  if (why && process.platform === 'win32') {   // windows-latest's gap: the WebGL rows can't run; H1, the harness's own row, still does
+    for (const r of ROWS) na(`${r} (the WebGL XR entry)`, `${why}: an ?xr=1 boot forces WebGL, so nothing here can run`);
+    console.log(`OPTIONAL xr-headset-entry-probe: ${ROWS.length} WebGL rows n/a: ${why}`);   // run.ts lists it under "optional, not run"
+    await browser.close(); world = await ownedWorld({ live: process.argv[2] ?? null });
+    try { await h1(); } finally { try { await world.close(); } catch {} }
+    done(` (${why})`);
+  }
   check('H0 precondition: this host gives a page the WebGL 2 context an ?xr=1 boot forces', !why, why);
   if (why) { await browser.close(); done(); }
   world = await ownedWorld({ live: process.argv[2] ?? null });
@@ -152,15 +161,19 @@ try {
     check('E2 …by the backstop, not before 25 s from the watch\'s arm', lv && lv.s >= 25 && s.tees.some((l) => /frames stalled/.test(l)), JSON.stringify({ leave: lv, endAfter: s.endAfter, tees: s.tees }));
     await close(); }
 
-  // ── H1: the harness explains a page that can't boot ──
+  await h1();
+} finally {
+  try { await browser.close(); } catch {}
+  try { await world?.close(); } catch {}
+}
+done();
+
+// ── H1: the harness explains a page that can't boot (runs on a no-WebGL Windows host too) ──
+async function h1() {
   { const nb = await launchBrowser({ args: ['--disable-webgl'] }); let err = null; const t0 = Date.now();
     try { const pg = await nb.page(); await iwerInit(pg); await pg.goto(`${world.origin}/?world=staging&name=xrnogl&key=${world.key}&xr=1`, { waitUntil: 'domcontentloaded', timeout: 60000 });
       await visorShown(pg, { timeout: 120000 }); } catch (e) { err = e; }
     const s = Math.round((Date.now() - t0) / 1000);
     check('H1 no WebGL: visorShown fails fast (not at its 120 s timeout) and names the null context', !!err && s < 90 && /WebGL 2 context is null/.test(err.message), { s, err: String(err?.message ?? err).slice(0, 300) });
     try { await nb.browser.close(); } catch {} }
-} finally {
-  try { await browser.close(); } catch {}
-  try { await world?.close(); } catch {}
 }
-done();

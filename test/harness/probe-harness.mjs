@@ -174,12 +174,17 @@ export async function visorShown(pg, { timeout = 90000, me = false } = {}) {
   const errs = [], onErr = (e) => errs.push(String(e?.message ?? e).slice(0, 300));
   pg.on?.('pageerror', onErr);
   try {
-    let v;
+    let v; const t0 = Date.now();
     try {
-      // 'nullctx': core.js's forced-WebGL boot asked for its context and got null (__xrCtx), so the page will never boot
+      // 'nullctx': core.js's forced-WebGL request (xrCompatible) came back null (__xrCtx). Failing on it at once is deliberate:
+      // three then asks for a plain context in renderer.init(), and a host where only the XR-compatible request fails would
+      // boot without the context an XR entry needs, so a probe of the XR path is red there either way, and now says why
       v = await (await pg.waitForFunction((m) => { const x = globalThis.__xrCtx; if (x && x.xrCompatible === null) return 'nullctx';
         const b = document.querySelector('#xrbtn'); return !!b && getComputedStyle(b).display !== 'none' && (!m || !!globalThis.EW?.me?.()); }, me, { timeout })).jsonValue();
-    } catch (e) { throw new Error(`visorShown: #xrbtn never shown within ${timeout} ms — ${await pageState(pg, errs)} (${String(e?.message ?? e).slice(0, 100)})`); }
+    } catch (e) {
+      const m = String(e?.message ?? e), what = /never became true/.test(m) ? `#xrbtn never shown (gave up after ${Date.now() - t0} ms)` : `waiting for #xrbtn failed after ${Date.now() - t0} ms: ${m.slice(0, 200)}`;
+      throw new Error(`visorShown: ${what} — ${await pageState(pg, errs)}`);
+    }
     if (v === 'nullctx') throw new Error(`visorShown: the page's WebGL 2 context is null (core.js's forced-WebGL request) — ${await pageState(pg, errs)}`);
   } finally { pg.off?.('pageerror', onErr); }
 }
