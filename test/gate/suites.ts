@@ -495,9 +495,10 @@ export function localImports(f: string, seen = new Set<string>()): Set<string> {
 
 /** The shell's environment as a suite inherits it: a live server's address or credential exported there is dropped, so a
  *  suite that starts its own server unless WORLD_URL names one (knockdown) never reaches a live door from the gate (G4-103).
- *  These are the names a gated suite reads for one; JOIN_KEY too, the door key an owned world otherwise takes from the
- *  shell (probe-harness ownedWorld, boot-check: review #375 27). */
-export const LIVE_TARGET = ["WORLD_URL", "JOIN_TOKEN", "WORLD_TOKEN", "WORLD", "PORT", "JOIN_KEY"];
+ *  These are the names the gate's code reads for one: the suites', JOIN_KEY (the door key an owned world otherwise takes
+ *  from the shell: probe-harness ownedWorld, boot-check; review #375 27), and URL and TOKEN, which support-lifecycle-test
+ *  joins with (ungated, but client-tools' --import-only runs it: Rookery #375). */
+export const LIVE_TARGET = ["WORLD_URL", "JOIN_TOKEN", "WORLD_TOKEN", "WORLD", "PORT", "JOIN_KEY", "URL", "TOKEN"];
 export const inheritedEnv = (env: Record<string, string | undefined>): Record<string, string> =>
   Object.fromEntries(Object.entries(env).filter(([k, v]) => v !== undefined && !LIVE_TARGET.includes(k.toUpperCase()))) as Record<string, string>;
 
