@@ -298,9 +298,11 @@ export class AgentGround {
   /** Models whose last /geom ask met the server's rate limit (429), with the wait it named, in ms. */
   private geomRefused = new Map<string, number>();
   /** A support sync waiting to ask again after a 429, by entity id: a join's replay asks for every model at once, which is
-   *  just when the limit is met, and a floor refused then must not stay missing until the thing happens to change. The
-   *  wait is in supportPending (the barrier waits for it, as for any floor on its way); `settle` lets it go. */
+   *  just when the limit is met, and a floor refused then must not stay missing until the thing happens to change. Each
+   *  wait is in retryWaits until its sync lands: the join's barrier (joinReady) waits for it, the plain one (supportReady:
+   *  walks, falls, flights) does not, since the server's wait can be most of a minute; `settle` lets it go. */
   private supportRetry = new Map<string, { timer: ReturnType<typeof setTimeout>; settle: () => void }>();
+  private retryWaits = new Set<Promise<void>>();
   /** Let a waiting retry go (a later sync supersedes it; a drop, a remove or a close has no floor left to fit). */
   private cancelRetry(id: string) {
     const r = this.supportRetry.get(id);
@@ -327,15 +329,19 @@ export class AgentGround {
 
   /** Resolves once every support sync issued so far has landed. Loops because a
    *  sync can enqueue while we wait; bounded so a hung fetch can't freeze a body. */
-  async supportReady(timeoutMs = 3000) {
+  async supportReady(timeoutMs = 3000, retries = false) {
     const deadline = Date.now() + timeoutMs;
-    while (this.supportPending.size && Date.now() < deadline) {
+    while ((this.supportPending.size || (retries && this.retryWaits.size)) && Date.now() < deadline) {
       await Promise.race([
-        Promise.all([...this.supportPending]),
+        Promise.all([...this.supportPending, ...(retries ? this.retryWaits : [])]),
         new Promise((r) => setTimeout(r, Math.max(0, deadline - Date.now()))),
       ]);
     }
   }
+
+  /** The join's barrier: the feet hold their height until every floor this join learned about is fitted, a floor refused
+   *  by /geom's rate limit included (its retry, up to this bound), then let go (agent.ts feetSettling). */
+  joinReady() { return this.supportReady(10_000, true); }
 
   /** Run a support sync and keep it visible to the barrier for its lifetime. */
   trackSupport(p: Promise<void>) {
@@ -556,16 +562,18 @@ export class AgentGround {
   private retrySupport(id: string, model: string, tries: number) {
     if (tries >= AgentGround.RETRY_TRIES || this.a.closed || this.supportRetry.has(id)) return;
     const wait = Math.min(60_000, Math.max(this.geomRefused.get(model) ?? 1000, 1000 * 2 ** tries));
-    // tracked from now, so the barrier waits through the wait and the sync it runs (up to the barrier's own bound)
-    this.trackSupport(new Promise<void>((settle) => {
+    // in retryWaits from now until the sync it runs lands, so the join's barrier waits through both (up to its bound); the
+    // sync itself is tracked as any sync is
+    const w = new Promise<void>((settle) => {
       const timer = setTimeout(() => {
         this.supportRetry.delete(id);
         if (this.a.closed || this.a.entities.get(id)?.model !== model) return settle();
-        this.syncSupport(id, tries + 1).then(settle, settle);
+        const p = this.syncSupport(id, tries + 1); this.trackSupport(p); p.then(settle, settle);
       }, wait);
       (timer as { unref?: () => void }).unref?.();
       this.supportRetry.set(id, { timer, settle });
-    }));
+    });
+    this.retryWaits.add(w); void w.finally(() => this.retryWaits.delete(w));
   }
 
   dropSupport(id: string) {

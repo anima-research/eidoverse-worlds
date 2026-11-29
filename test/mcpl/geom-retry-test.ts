@@ -1,8 +1,9 @@
 // geom-retry-test: an agent's support sync whose /geom ask meets the server's rate limit (429, server/routes.ts geomGate)
 // asks again on a timer, backing off, instead of waiting for the thing to change. A join's replay syncs every model at
 // once, which is just when the limit is met; a floor refused then would otherwise stay missing for good.
-// The join's barrier (supportReady, which ends the feet's hold: agent.ts feetSettling) waits for such a retry, as it waits
-// for every /geom answer: a floor refused at the join is still on its way, and a body must not stand on the terrain under it.
+// The join's barrier (joinReady, which ends the feet's hold: agent.ts feetSettling) waits for such a retry, as it waits for
+// every /geom answer: a floor refused at the join is still on its way, and a body must not stand on the terrain under it.
+// The plain barrier (supportReady: walks, falls, flights) does not: the server's wait can be most of a minute.
 // A stub server: /geom answers 429 (Retry-After 1) the first times it is asked, then the model's box; /library 404s (no mesh)
 // except for mesh.glb, a box with triangles (the exact collider).
 //   BUN_RUNTIME_TRANSPILER_CACHE_PATH=0 bun test/mcpl/geom-retry-test.ts
@@ -38,9 +39,9 @@ try {
   ag.entities.set("t", { id: "t", model: "crate.glb", pos: [10, 0, 0], yaw: 0, actor: "x" });
   { const first = ag.ground.syncSupport("t"); ag.ground.trackSupport(first); await first; }
   S.check("R1 setup: the first ask met the rate limit and registered nothing yet", asked === 1 && !ag.ground.supportIds.has("t"), { asked });
-  // the join's own barrier, as agent.ts awaits it before the feet let go (supportReady(10_000)): it ends with the floor
-  // registered, as it does for a floor whose first answer came (a summary box is handed to physics unawaited, as on main)
-  await ag.ground.supportReady(10_000);
+  // the join's own barrier, as agent.ts awaits it before the feet let go (joinReady): it ends with the floor registered, as
+  // it does for a floor whose first answer came (a summary box is handed to physics unawaited, as on main)
+  await ag.ground.joinReady();
   S.check("R1a a join's barrier waits for a floor refused by the rate limit: when it ends (the feet let go), the floor is registered",
     asked === 3 && ag.ground.supportIds.has("t"), { asked, ids: [...ag.ground.supportIds.keys()] });
   const got = await tryUntil("the crate's support registers after the limit lifts", () => ag.ground.supportIds.has("t") && supportHolders()["retry/t"], { ms: 15_000, step: 100 });
@@ -88,7 +89,7 @@ try {
     ag.entities.set("r5", { id: "r5", model: "slow.glb", pos: [50, 0, 0], yaw: 0, actor: "x" });
     await ag.ground.syncSupport("r5");
     ag.entities.delete("r5"); ag.ground.dropSupport("r5");   // what onThingChange does for "gone"
-    const t0 = Date.now(); await ag.ground.supportReady(10_000); const ms = Date.now() - t0;
+    const t0 = Date.now(); await ag.ground.joinReady(); const ms = Date.now() - t0;
     S.check("R5 a removed thing's waiting retry holds no barrier", ms < 1000 && ag.ground.supportPending.size === 0, { ms, pending: ag.ground.supportPending.size }); }
 
   // R6: a model whose exact mesh fitted needs no /geom answer: a 429 there schedules no retry (which would drop the working
@@ -96,10 +97,19 @@ try {
   { scripted.set("mesh.glb", { refuse: 1 });
     ag.entities.set("r6", { id: "r6", model: "mesh.glb", pos: [60, 0, 0], yaw: 0, actor: "x" });
     ag.ground.trackSupport(ag.ground.syncSupport("r6"));
-    await ag.ground.supportReady(10_000);
+    await ag.ground.joinReady();
     const fitted = ag.ground.supportIds.has("r6");
     const again = await tryUntil("a second /geom ask for a model whose mesh fitted", () => (askedFor.get("mesh.glb") ?? 0) > 1 || null, { ms: 2500, step: 100 });
     S.check("R6 a 429 on /geom for a model whose exact mesh fitted asks no more", fitted && again === undefined, { fitted, asked: askedFor.get("mesh.glb") }); }
+  // R8: the plain barrier (a walk's, a fall's, a flight's) does not wait for a retry: one floor refused by the rate limit
+  // mustn't hold every walk in the world for the server's wait (up to a minute; a DoS PR mustn't add that). The retry lands.
+  { scripted.set("later.glb", { refuse: 1, wait: 4 });
+    ag.entities.set("r8", { id: "r8", model: "later.glb", pos: [80, 0, 0], yaw: 0, actor: "x" });
+    await ag.ground.syncSupport("r8");
+    const t0 = Date.now(); await ag.ground.supportReady(10_000); const ms = Date.now() - t0;
+    const landed = await tryUntil("the waiting retry still fits the floor", () => ag.ground.supportIds.has("r8") || null, { ms: 8000, step: 100 });
+    S.check("R8 a waiting retry holds no walk, fall or flight (supportReady), and still fits its floor", ms < 1000 && landed === true, { ms, landed }); }
+
   // R7: a body closed while a retry waits lets the wait go: nothing is left pending (a successor's barrier is its own, but a
   // closed body's must not keep a timer's promise open for up to a minute)
   { scripted.set("closing.glb", { refuse: 1, wait: 4 });
@@ -107,7 +117,7 @@ try {
     ag2.entities.set("c", { id: "c", model: "closing.glb", pos: [70, 0, 0], yaw: 0, actor: "x" });
     await ag2.ground.syncSupport("c");
     ag2.close();
-    const t0 = Date.now(); await ag2.ground.supportReady(10_000); const ms = Date.now() - t0;
+    const t0 = Date.now(); await ag2.ground.joinReady(); const ms = Date.now() - t0;
     S.check("R7 a body closed while a retry waits leaves nothing pending", ms < 1000 && ag2.ground.supportPending.size === 0, { ms, pending: ag2.ground.supportPending.size }); }
 } finally { ag.close(); srv.stop(true); }
 S.done();
