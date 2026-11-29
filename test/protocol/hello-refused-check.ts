@@ -32,10 +32,10 @@ check("HR1 an update-required refusal says what the server speaks and to update 
 const REFUSAL = { type: "refused", code: "update-required", need: { dialect: NEED.dialect, v: NEED.v } }, WORDS = refusalWords(REFUSAL);
 const refuser = () => Bun.serve({ port: 0, fetch(req, srv) { return srv.upgrade(req) ? undefined : new Response("no", { status: 400 }); },
   websocket: { message(ws, m) { const msg = JSON.parse(String(m)); if (msg.type === "join") { ws.send(JSON.stringify(REFUSAL)); ws.close(4005, "update-required"); } } } });
-{ const server = refuser(); const t0 = Date.now();
+{ const server = refuser();
   const p = Bun.spawn(["bun", ENGINE + "tools/tend.ts", "w"], { cwd: ENGINE, env: { ...process.env, PORT: String(server.port), BUN_RUNTIME_TRANSPILER_CACHE_PATH: "0" }, stdout: "pipe", stderr: "pipe" });
   const code = await p.exited, err = (await new Response(p.stderr).text()).trim(); server.stop(true);
-  check("HR3 tend refused at the hello exits non-zero with refusalWords' answer, not its timeout", code === 1 && err.includes(WORDS) && !/timeout/.test(err) && Date.now() - t0 < 9000, [code, err.slice(0, 200)]); }
+  check("HR3 tend refused at the hello exits non-zero with refusalWords' answer, not its timeout", code === 1 && err.includes(WORDS) && !/timeout/.test(err), [code, err.slice(0, 200)]); }   // tend's own 10 s timeout says "timeout": no wall clock here (#376 review 29)
 { const server = refuser(); const { WorldClient } = await import("../../services/captionbot/world.ts"); const { tryUntil } = await import("../gate/wait.ts"); const said: string[] = [];
   const bot = new WorldClient({ url: `ws://127.0.0.1:${server.port}/ws`, token: "", world: "w", actor: "captions", screenId: "screen", log: (m) => said.push(m) });
   bot.connect();
