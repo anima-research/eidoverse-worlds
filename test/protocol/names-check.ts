@@ -81,7 +81,7 @@ const MUTANTS: Mutant[] = [   // the shared shape (gate/mutants.ts): several edi
   // two guards refuse a station's pose: its fields (sockbody's unknown key) and its dropped entry (checks.js); both go (G4-151)
   ["the station takes pose again", "shared/protocol/componentspec.js", [
     ["station:   { on: \"thing\", fields: { action: \"string\", anim: \"any\",", "station:   { on: \"thing\", fields: { action: \"string\", anim: \"any\", pose: \"any\","],
-    ["               dropped: { pose: \"renamed anim: a write of pose is taken and stored as anim; a stored one is renamed by the world's maintenance command\" },\n", ""]], "", ["A5"]],
+    ["               dropped: { pose: \"renamed anim: a write of pose is refused (write anim); a stored one is renamed by the world's maintenance command\" },\n", ""]], "", ["A5"]],
   ["the wire says wingsFolded", "shared/wingpresence.js", "return { poses: folded === true ? [WINGS_FOLDED] : [] };", "return { wingsFolded: folded === true };", ["A6"]],
   ["the old flag isn't read", "shared/wingpresence.js", "return typeof sample.wingsFolded === 'boolean' ? sample.wingsFolded : null;", "return null;", ["A6"]],
   ["the fence drops poses", "server/posecheck.ts", "if (\"poses\" in p) { const c = cleanPoses(p.poses); if (c) p.poses = c; else delete p.poses; }", "delete p.poses;", ["A6"]],
@@ -210,6 +210,8 @@ if (argv.includes("--control")) {
 }
 
 const TREE = path.resolve(opt("tree") ?? ENGINE) + "/";
+// what the registry says of the old pose spelling on a station and a grabbable (checks.js quotes it in a refusal)
+const SPEC_POSE_WORDS: string[] = await import(TREE + "shared/protocol/componentspec.js").then((m) => ["station", "grabbable"].map((c) => String(m.COMPONENTS[c]?.dropped?.pose ?? "")));
 const ONLY = opt("only")?.split(",") ?? null;
 const want = (id: string) => !ONLY || ONLY.includes(id);
 // a missing file throws (its row FAILs): "" would pass every "does not contain". A pre-reorg tree keeps client/lib flat
@@ -404,8 +406,11 @@ const cases: Case[] = [
       s.call("olive", "create", { id: "bench", model: "crate", place: { at: [4, 0] } });
       const c = s.call("olive", "create", { components: { parent: { to: "bench" }, transform: { pos: [0, 0.5, 0] }, socket: { name: "bunk" }, station: { action: "lie", pose: "lie" } } });
       const ok = s.call("olive", "set", { id: "cup", component: "grabbable", value: { anim: "torch", grips: { h: { pos: [0, 0.1, 0], grasp: "pinch" } } } });
-      return { a: a.refused ?? null, f: f.refused ?? null, c: c.refused ?? null, ok: show(ok) }; },
-    good: (o) => o.a?.code === "schema" && /unknown key 'pose'/.test(o.a.reason) && o.f?.code === "schema" && /unknown key 'fingers'/.test(o.f.reason) && o.c?.code === "schema" && /unknown key 'pose'/.test(o.c.reason) && o.ok === "ok" },
+      return { a: a.refused ?? null, f: f.refused ?? null, c: c.refused ?? null, ok: show(ok), words: SPEC_POSE_WORDS }; },
+    good: (o) => o.a?.code === "schema" && /unknown key 'pose'/.test(o.a.reason) && o.f?.code === "schema" && /unknown key 'fingers'/.test(o.f.reason) && o.c?.code === "schema" && /unknown key 'pose'/.test(o.c.reason) && o.ok === "ok"
+      // (#376 review 1) and the spec's own words for the old spelling (what checks.js quotes when it refuses one) say it is
+      // refused, not taken and stored
+      && o.words.every((w: string) => /refused/.test(w) && !/taken and stored/.test(w)) },
   { id: "A3", what: "…anim is an OPEN name: one the body doesn't know is admitted and held as the body's default (by size), never refused; a built-in one (torch) is held as named", async run(s) {
       s.call("olive", "create-world", { title: s.name }); s.call("olive", "create", { id: "cup", model: "book", place: { at: [0, 0] } });
       const r = s.call("olive", "set", { id: "cup", component: "grabbable", value: { anim: "juggle-overhand" } });

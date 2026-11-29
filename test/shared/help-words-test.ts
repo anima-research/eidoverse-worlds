@@ -11,7 +11,8 @@ import { RECORDS } from "../../shared/components.js";
 import { GATE_WORDS } from "../../client/lib/player/consent.js";
 
 const { check, done } = suite("help-words");
-const TAG = /\bR \d{1,2}-\d{2}\b/;
+// a review tag: a dated one (R 11-08) or a recut row (recut A2; #376 review 2)
+const TAG = /\bR \d{1,2}-\d{2}\b|\brecut [A-Z]\d+\b/;
 
 const W = scratchWorld("help-words").seed({ cup: { model: "cup.glb", pos: [0, 0, 0] } });
 

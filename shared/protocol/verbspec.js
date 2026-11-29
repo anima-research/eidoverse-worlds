@@ -95,8 +95,8 @@ export const VERBSPEC = {
       unlist: { type: "any", doc: "an identity taken off both lists: your gates answer them again" },
       switch: { type: "any", doc: "retired: move and touch" }, deny: { type: "any", doc: "retired: block" }, class: { type: "any", doc: "retired: a list is for every class" }, for: { type: "any", doc: "retired: a list stands until you change it" },
       answer: { type: "any", doc: "retired: nothing asks" }, yes: { type: "any", doc: "retired" },
-      preset: { type: "any", doc: "retired (recut A2)" }, set: { type: "any", doc: "retired (recut A2)" }, pause: { type: "any", doc: "retired (recut A2): move and touch false" },
-      friend: { type: "any", doc: "retired (recut A2)" }, unfriend: { type: "any", doc: "retired (recut A2)" }, delegate: { type: "any", doc: "retired (recut A2)" }, undelegate: { type: "any", doc: "retired (recut A2)" }, of: { type: "any", doc: "retired (recut A2)" } }, example: { touch: true } },
+      preset: { type: "any", doc: "retired" }, set: { type: "any", doc: "retired" }, pause: { type: "any", doc: "retired: move and touch false" },
+      friend: { type: "any", doc: "retired" }, unfriend: { type: "any", doc: "retired" }, delegate: { type: "any", doc: "retired" }, undelegate: { type: "any", doc: "retired" }, of: { type: "any", doc: "retired" } }, example: { touch: true } },
   body: { doc: "act on another body (pose, anim, shove, drag, occupy, carry): their consent decides, at once (their lists, then their move gate for shove, drag, occupy, carry and their touch gate for pose, anim)", args: {
       to: { type: "any", doc: "their identity" }, kind: { type: "any", doc: "pose | anim | shove | drag | occupy | carry" }, spec: { type: "any", doc: "what the act carries (a pose, a clip)" } },
     required: ["to", "kind"], example: { to: "u-…", kind: "pose", spec: { clip: "wave" } } },
