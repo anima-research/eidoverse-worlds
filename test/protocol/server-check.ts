@@ -661,7 +661,9 @@ await bye(ann, bob, vic, spec);
   // CB-R (G4-168): a line that landed but whose receipt was lost is resent; the door refuses the duplicate (at or below its
   // high-water), and the bot reads that refusal as the receipt: acked once, written once
   { const ws = bot.ws, real = ws.onmessage; let lost = 0;
-    ws.onmessage = (ev: any) => { const m = JSON.parse(String(ev.data)); if (!lost && m.type === "reply" && m.id === bot.inflightId && m.reply?.ok) { lost++; return; } return real.call(ws, ev); };
+    // (#376 review 13) the first caption receipt is lost whichever send it answers: under load it can come back after the
+    // bot's 2 s ack timer has already resent (a new inflightId), and that receipt must still be the one lost
+    ws.onmessage = (ev: any) => { const m = JSON.parse(String(ev.data)); if (!lost && m.type === "reply" && m.verb === "caption" && m.reply?.ok) { lost++; return; } return real.call(ws, ev); };
     const a0 = bot.acked, n0 = logs.length;
     bot.caption({ t0: 2, t1: 3, text: "a lost receipt" } as any);
     await tryUntil("the resend's dedupe is read as the receipt", () => bot.acked === a0 + 1 && !bot.pendingCount, { ms: 8000, step: 50 });
