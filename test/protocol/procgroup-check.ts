@@ -5,6 +5,8 @@
 // parent already exited (Windows keeps the dead parent's id on the child). PG5–PG12, PG14, PG16 and PG17: zombies, the async
 // table and kill, and the Windows sweep after a root exited. PG13, PG15 and PG18–PG22 are the gate's own habits: a FAIL's
 // evidence kept, leftover files set aside, sibling builds, the output cut, OPTIONAL rows, the preflight. PG23: deploy retries.
+// PG24: run-client's Ctrl+C (a real console Ctrl+C on Windows) ends its test's whole tree.
+// PG25–PG29: the gate's environment filter, the record a receipt hashes, and the manifest writer (review #375).
 //   bun test/protocol/procgroup-check.ts
 import { spawn, spawnSync } from "node:child_process";
 import { processTable, parsePsTable, parseWinTable, suiteMembers, killSuite } from "../gate/procgroup.ts";
@@ -18,10 +20,11 @@ const { check, na, done } = suite("procgroup-check", { cap: Infinity });
 import { suite } from "../gate/suite.ts";
 const win = process.platform === "win32";
 
-// PG1: a detached child that starts a grandchild; both are found, then both are gone after killSuite
+// PG1: a suite's child that starts a grandchild, spawned as run-client and run.ts spawn one (detached on POSIX only: on Windows
+// a detached child has no console and the grandchild opened a window); both are found, then both are gone after killSuite
 {
   const script = "const {spawn}=require('node:child_process'); spawn(process.execPath,['-e','setInterval(()=>{},1000)'],{stdio:'ignore'}); setInterval(()=>{},1000);";
-  const child = spawn(process.execPath, ["-e", script], { detached: true, stdio: "ignore" });
+  const child = spawn(process.execPath, ["-e", script], { detached: !win, windowsHide: true, stdio: "ignore" });
   await tryUntil("the suite's process and the one it starts are both running", () => suiteMembers(child.pid!).length >= 2, { ms: 7500 });
   const before = suiteMembers(child.pid!);
   killSuite(child.pid!, "SIGKILL");
@@ -31,7 +34,7 @@ const win = process.platform === "win32";
 
 // PG2: on POSIX, the ps reading (the macOS path) agrees with the OS's own table for a live group
 if (!win && spawnSync("ps", ["-A", "-o", "pid="]).status === 0) {
-  const child = spawn(process.execPath, ["-e", "setInterval(()=>{},1000)"], { detached: true, stdio: "ignore" });
+  const child = spawn(process.execPath, ["-e", "setInterval(()=>{},1000)"], { detached: true, stdio: "ignore" });   // POSIX only (the block's !win)
   await tryUntil("the child is in the OS's table", () => suiteMembers(child.pid!, processTable(process.platform), process.platform).length >= 1, { ms: 4000 });
   const viaOs = suiteMembers(child.pid!, processTable(process.platform), process.platform).sort();
   const viaPs = suiteMembers(child.pid!, parsePsTable(spawnSync("ps", ["-A", "-o", "pid=,pgid=,ppid=,stat="], { encoding: "utf8" }).stdout), "darwin").sort();
@@ -67,7 +70,7 @@ check("PG5 a zombie in the group is not counted as left running", suiteMembers(7
 // PG7: the async kill ends a suite and the process it started, on this OS, without blocking
 {
   const script = "const {spawn}=require('node:child_process'); spawn(process.execPath,['-e','setInterval(()=>{},1000)'],{stdio:'ignore'}); setInterval(()=>{},1000);";
-  const child = spawn(process.execPath, ["-e", script], { detached: true, stdio: "ignore" });
+  const child = spawn(process.execPath, ["-e", script], { detached: !win, windowsHide: true, stdio: "ignore" });
   await tryUntil("the suite's process and the one it starts are both running", async () => ((await (PG as any).suiteMembersAsync?.(child.pid!)) ?? []).length >= 2, { ms: 7500 });
   const before = await (PG as any).suiteMembersAsync?.(child.pid!) ?? [];
   await (PG as any).killSuiteAsync?.(child.pid!, "SIGKILL");
@@ -213,5 +216,119 @@ check("PG5 a zombie in the group is not counted as left running", suiteMembers(7
       { got, installs, stamp });
   }
 }
+
+{ // PG24 (cold read 11-28, Rookery #387): run-client's own Ctrl+C path, end to end, takes every running test's whole tree with
+  // it. The real runner runs two stand-in tests at once (--jobs 2: the handler must name every root, bot #387 2); on Windows
+  // a real console Ctrl+C (GenerateConsoleCtrlEvent to the runner's console, what a keypress sends), on POSIX a SIGINT (kill()
+  // on Windows ends a process without running its handler). The runner has a console of its own here (windowsHide, no
+  // inherited stdio: CREATE_NO_WINDOW), and the sender refuses to send if this check is in it. On Windows the row needs the
+  // test OUT of the runner's console: without windowsHide on run-client's spawn the test shares it, the Ctrl+C ends the test
+  // first, /T walks from a gone root, and ping and the detached leaf live on (measured, Rookery #387). Red too with a taskkill
+  // started and left running (the test dies with the runner, in Bun's kill-on-close job), and on POSIX with no group signal.
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "pg24-")), names = ["pg24a", "pg24b"], pidsOf = (n: string) => path.join(dir, `${n}.json`);
+  const PGURL = new URL("../gate/procgroup.ts", import.meta.url).href;
+  // the stand-in test: a grandchild that isn't bun (cmd → ping; sh → sleep), and on Windows a detached bun leaf. It writes
+  // the pids only once the grandchild's own child (ping, sleep) is running, so the row can't pass with nothing to kill (bot
+  // #387 3), and writes them whole (tmp + rename) (bot #387 4). Everything in it ends by itself within 90 s, so an
+  // interrupted check leaves nothing running for long (Rookery #387)
+  for (const n of names) fs.writeFileSync(path.join(dir, `${n}-test.ts`), `import { spawn, spawnSync } from "node:child_process"; import fs from "node:fs";
+import { processTable } from ${JSON.stringify(PGURL)};
+const win = process.platform === "win32";
+const g = win ? spawn("cmd.exe", ["/c", "ping -n 60 127.0.0.1 >nul"], { stdio: "ignore", windowsHide: true }) : spawn("sh", ["-c", "sleep 60; :"], { stdio: "ignore" });
+const leaf = win ? spawn(process.execPath, ["-e", "setTimeout(() => {}, 60000)"], { detached: win, stdio: "ignore" }) : null; leaf?.unref();
+const grand = () => win ? Number(spawnSync("powershell.exe", ["-NoProfile", "-Command", "(Get-CimInstance Win32_Process -Filter \\"ParentProcessId=" + g.pid + " AND Name='PING.EXE'\\").ProcessId"], { encoding: "utf8", windowsHide: true, timeout: 15000 }).stdout.trim()) || null
+  : processTable().find((r) => r.ppid === g.pid)?.pid ?? null;
+const t0 = Date.now(); const look = () => { const k = grand(); if (k || Date.now() - t0 > 20000) { const out = ${JSON.stringify(pidsOf(n))};
+  fs.writeFileSync(out + ".tmp", JSON.stringify({ suite: process.pid, g: g.pid, gg: k, leaf: leaf?.pid ?? null })); fs.renameSync(out + ".tmp", out); } else setTimeout(look, 200); };
+look();
+setTimeout(() => process.exit(0), 90_000);
+`);
+  // Windows: attach to the runner's console and send it a Ctrl+C, ignoring it here. Refuses (sent 0) unless it read the
+  // console's whole list with the runner in it, and when a process it must never reach (this check, its parent) is in it
+  fs.writeFileSync(path.join(dir, "ctrlc.js"), `import { dlopen, FFIType } from "bun:ffi";
+const k = dlopen("kernel32.dll", { FreeConsole: { returns: FFIType.i32, args: [] }, AttachConsole: { returns: FFIType.i32, args: [FFIType.u32] },
+  SetConsoleCtrlHandler: { returns: FFIType.i32, args: [FFIType.ptr, FFIType.i32] }, GenerateConsoleCtrlEvent: { returns: FFIType.i32, args: [FFIType.u32, FFIType.u32] },
+  GetConsoleProcessList: { returns: FFIType.u32, args: [FFIType.ptr, FFIType.u32] }, GetLastError: { returns: FFIType.u32, args: [] } });
+const never = process.argv.slice(3).map(Number);
+k.symbols.FreeConsole(); const attached = k.symbols.AttachConsole(Number(process.argv[2])); const attachErr = attached ? 0 : k.symbols.GetLastError(); k.symbols.SetConsoleCtrlHandler(null, 1);
+const b = new Uint32Array(64), n = k.symbols.GetConsoleProcessList(b, 64), inIt = [...b.slice(0, Math.min(n, 64))].filter((p) => p !== process.pid);
+// fail closed: 0 is a failed read and more than 64 an undersized buffer, and neither list holds a real id (bot #387 9)
+const listed = n >= 1 && n <= 64 && inIt.includes(Number(process.argv[2])), refused = inIt.filter((p) => never.includes(p));
+const sent = attached && listed && !refused.length ? k.symbols.GenerateConsoleCtrlEvent(0, 0) : 0;
+console.log(JSON.stringify({ attached, attachErr, count: n, listed, sent, refused, console: inIt }));
+k.symbols.FreeConsole(); process.exit(0);
+`);
+  // a tree that ignores CTRL+C (CREATE_NEW_PROCESS_GROUP, or SetConsoleCtrlHandler(NULL, TRUE)) passes that on to its
+  // children. windows-latest's red fits that (run 46226620072: sent, and run-client never saw it), and a parent that ignores
+  // CTRL+C gives the same red here (measured, Windows 11). The runner gets normal processing back first (NULL, FALSE), in its
+  // own process only (green under that parent, and in a plain console); run-client itself keeps whatever its parent chose
+  fs.writeFileSync(path.join(dir, "ctrl-normal.js"), `import { dlopen, FFIType } from "bun:ffi";
+if (process.platform === "win32") dlopen("kernel32.dll", { SetConsoleCtrlHandler: { returns: FFIType.i32, args: [FFIType.ptr, FFIType.i32] } }).symbols.SetConsoleCtrlHandler(null, 0);
+`);
+  const env = { ...process.env, BUN_RUNTIME_TRANSPILER_CACHE_PATH: "0" };
+  const runner = spawn(process.execPath, ["--preload", path.join(dir, "ctrl-normal.js"), fileURLToPath(new URL("../harness/run-client.ts", import.meta.url)), "--dir", dir, "--jobs", "2", "--timeout", "120"], { cwd: fileURLToPath(new URL("../../", import.meta.url)), env, windowsHide: true, stdio: ["ignore", "pipe", "pipe"] });
+  let runnerOut = ""; runner.stdout!.on("data", (d) => { runnerOut += d; }); runner.stderr!.on("data", (d) => { runnerOut += d; });
+  const ended = () => runner.exitCode != null || runner.signalCode != null;
+  const ready = (await tryUntil("both stand-in tests wrote their pids", () => names.every((n) => fs.existsSync(pidsOf(n))), { ms: 40_000, step: 100 })) !== undefined;
+  let ctrl: any = null;
+  const early = ready && ended();   // the runner ended before the signal: its id may be someone else's, so nothing is sent
+  if (ready && win && !early) { const r = spawnSync(process.execPath, [path.join(dir, "ctrlc.js"), String(runner.pid), String(process.pid), String(process.ppid)], { encoding: "utf8", env, windowsHide: true, stdio: ["ignore", "pipe", "pipe"], timeout: 15_000 }); try { ctrl = JSON.parse(r.stdout.trim().split("\n").pop()!); } catch { ctrl = { out: r.stdout, err: r.stderr }; } }
+  else if (ready && !early) { try { process.kill(runner.pid!, "SIGINT"); ctrl = { sent: 1 }; } catch (e) { ctrl = { err: String(e) }; } }
+  if (ctrl?.sent) await tryUntil("run-client exits", ended, { ms: 20_000 });
+  const code = ended() ? runner.exitCode : "running";
+  if (!ended()) { if (win) spawnSync("taskkill", ["/PID", String(runner.pid), "/T", "/F"], { stdio: "ignore", windowsHide: true, timeout: 10_000 }); else try { runner.kill("SIGKILL"); } catch { /* gone */ } }
+  const ps: any[] = names.map((n) => { try { return JSON.parse(fs.readFileSync(pidsOf(n), "utf8")); } catch { return null; } });   // none or torn: the check below fails
+  // what's left: each test, its grandchild, whatever the grandchild started (parent links outlive the parent), its leaf.
+  // null when the process table didn't answer (it then lacks this check itself): no reading, never "nothing left" (bot #387 11)
+  const ids = (p: any) => [p.suite, p.g, p.gg, p.leaf].filter(Boolean);
+  const left = (t = processTable(process.platform)): number[] | null => !t.some((r) => r.pid === process.pid) ? null
+    : t.filter((r) => !r.zombie && ps.some((p) => p && (ids(p).includes(r.pid) || r.ppid === p.g))).map((r) => r.pid);
+  const first = left(); let after = first;   // after: the last reading that answered
+  if (first === null || first.length) await tryUntil("the tests' trees are gone", () => { const now = left(); if (now !== null) after = now; return now !== null && !now.length; }, { ms: win ? 12_000 : 4000, step: win ? 1000 : 100 });
+  // a red run leaves nothing behind. With no table reading, nothing is killed: a recorded id may be another program's by
+  // now (bot #387 1), and everything the tests started ends by itself within 90 s
+  for (const pid of after ?? []) { if (win) spawnSync("taskkill", ["/PID", String(pid), "/F"], { stdio: "ignore", windowsHide: true, timeout: 10_000 }); else try { process.kill(pid, "SIGKILL"); } catch { /* gone */ } }
+  const inConsole = win && Array.isArray(ctrl?.console) ? ps.filter((p) => p && ctrl.console.includes(p.suite)).map((p) => p.suite) : [];
+  check(`PG24 (${process.platform}) ${win ? "a real console Ctrl+C" : "a SIGINT"} to run-client, two tests running, ends both tests' whole trees by the time run-client has exited (130)${win ? "; the Ctrl+C never reaches a test, which has a console of its own" : ""}: nothing a test started outlives it (a grandchild that isn't bun${win ? ", a detached leaf" : ""})`,
+    ps.every((p) => p?.gg) && !!ctrl?.sent && code === 130 && !inConsole.length && Array.isArray(first) && first.length === 0 && after !== null && after.length === 0,
+    { pids: ps, left: after, firstReading: first, code, ctrl, testsInRunnersConsole: inConsole, runner: runnerOut.slice(-300),
+      why: !ps.every(Boolean) ? "a test wrote no pids file" : !ps.every((p) => p.gg) ? "a grandchild's child never started" : ctrl?.refused?.length ? "the runner's console holds this check: refused to send" : early ? "run-client had already exited before the signal" : !ctrl?.sent ? "the Ctrl+C was never sent" : inConsole.length ? "a test is in the runner's console: a Ctrl+C reaches it" : code !== 130 ? `run-client didn't exit 130 (${code}): its handler didn't run, or this tree ignores Ctrl+C` : after === null ? "the process table didn't answer: no reading of what's left" : after.length ? `${after.length} left` : first === null ? "the first reading after run-client exited didn't answer" : first.length ? `${first.length} still running when run-client had exited` : undefined });
+  try { fs.rmSync(dir, { recursive: true, force: true }); } catch { /* a file Windows still holds: the row's verdict stands */ }
+}
+
+{ // PG25 (G4-103): a live server's address or credential exported in the shell never reaches a suite; everything else does
+  const { inheritedEnv, LIVE_TARGET } = (await import("../gate/suites.ts")) as any, rs = fs.readFileSync(new URL("../gate/run.ts", import.meta.url), "utf8");
+  const got = typeof inheritedEnv === "function" ? inheritedEnv({ WORLD_URL: "ws://live/ws", JOIN_TOKEN: "j", WORLD_TOKEN: "w", WORLD: "real", PORT: "8940", JOIN_KEY: "door", URL: "ws://live/ws", TOKEN: "t", world_url: "ws://win/ws", KEEP: "yes", GONE: undefined }) : null;
+  // URL and TOKEN: support-lifecycle-test (ungated, SLOW, so client-tools' --import-only runs it) joins URL with TOKEN (Rookery #375)
+  // …and the suite's spawn takes that env, not process.env (review #375 25: the env built is the env used)
+  check("PG25 the gate hands a suite the shell's environment without WORLD_URL, JOIN_TOKEN, WORLD_TOKEN, WORLD, PORT, JOIN_KEY, URL or TOKEN (any case), and run.ts builds every suite's env from that and spawns the suite with it",
+    !!got && JSON.stringify(got) === '{"KEEP":"yes"}' && LIVE_TARGET.includes("WORLD_URL") && /const env: Record<string, string> = \{ \.\.\.inheritedEnv\(process\.env\),/.test(rs) && !/\.\.\.process\.env as Record/.test(rs)
+      && /const child = spawn\(cmd\[0\], cmd\.slice\(1\), \{ cwd: ENGINE, env, /.test(rs) && !/env: process\.env/.test(rs), got); }
+{ // PG26 (G4-105): a suite's outSha256 covers the verdict lines the output cut dropped, not only the kept tail
+  const { outputKeeper } = (await import("../gate/suites.ts")) as any, rs = fs.readFileSync(new URL("../gate/run.ts", import.meta.url), "utf8");
+  const feed = (early: string) => { const k = outputKeeper(4000, 2000); k.add(`ok   A1 fine\n${early}\n`); for (let i = 0; i < 400; i++) k.add("ok   filler row ".padEnd(40, "x") + "\n"); return k; };
+  const red = feed("FAIL B2 early red"), other = feed("FAIL B2 another red");
+  const rec = (k: any) => typeof k.record === "function" ? k.record() : k.out;
+  check("PG26 the record a receipt hashes holds every verdict line the cut dropped, then the tail (two runs that differ only in a dropped FAIL hash apart), and run.ts hashes that record",
+    red.out === other.out && rec(red) !== rec(other) && rec(red).startsWith("FAIL B2 early red\n") && rec(red).endsWith(red.out) && /out: kept\.record\(\)/.test(rs) && /createHash\("sha256"\)\.update\(r\.out\)/.test(rs),
+    { dropped: red.dropped, recorded: typeof red.record === "function" }); }
+{ // PG27 (G4-224): --write-manifest rewrites only GATE-MANIFEST's generated block; a doc without one is refused
+  const { spliceGenerated } = (await import("../gate/suites.ts")) as any, rs = fs.readFileSync(new URL("../gate/run.ts", import.meta.url), "utf8");
+  const B = "<!-- BEGIN -->", E = "<!-- END -->", doc = `# head\n\n${B}\n| old |\n${E}\ntail\n`;
+  const got = typeof spliceGenerated === "function" ? { fresh: spliceGenerated(doc, B, E, "| new |\n| row |\n"), none: spliceGenerated("# no block\n", B, E, "| new |") } : null;
+  check("PG27 --write-manifest puts --manifest's table between the GENERATED markers and leaves every other byte; a doc with no block is refused, not appended to",
+    !!got && got.fresh === `# head\n\n${B}\n| new |\n| row |\n${E}\ntail\n` && got.none === null && /argv\.includes\("--write-manifest"\)/.test(rs) && /spliceGenerated\(t, BEGIN, END, manifest\(\)\)/.test(rs)
+      && /fs\.writeFileSync\(DOC, next\)/.test(rs), got); }   // …and writes what it spliced (review #375 25)
+{ // PG28 (review #375 14): a CRLF doc (a Windows checkout) gets its generated block in CRLF too: one line ending throughout
+  const { spliceGenerated } = (await import("../gate/suites.ts")) as any;
+  const B = "<!-- BEGIN -->", E = "<!-- END -->", doc = `# head\r\n${B}\r\n| old |\r\n${E}\r\ntail\r\n`, got = spliceGenerated(doc, B, E, "| new |\n| row |\n");
+  check("PG28 --write-manifest on a CRLF doc writes the table in CRLF: no LF-only line in the result",
+    got === `# head\r\n${B}\r\n| new |\r\n| row |\r\n${E}\r\ntail\r\n` && !/(?<!\r)\n/.test(got), JSON.stringify(got)); }
+{ // PG29 (review #375 15): two blocks, or one nested in another, are refused by the writer and the checker alike, not half-handled
+  const { spliceGenerated, generatedBlock } = (await import("../gate/suites.ts")) as any, rs = fs.readFileSync(new URL("../gate/run.ts", import.meta.url), "utf8");
+  const B = "<!-- BEGIN -->", E = "<!-- END -->", nested = `${B}\nprose\n${B}\n| a |\n${E}\n`, twice = `${B}\n| a |\n${E}\nprose\n${B}\n| b |\n${E}\n`;
+  const got = { nested: spliceGenerated(nested, B, E, "| x |"), twice: spliceGenerated(twice, B, E, "| x |"), one: typeof generatedBlock === "function" ? generatedBlock(`${B}\n| a |\n${E}\n`, B, E) : "none" };
+  check("PG29 a doc with a second or nested generated block is refused by --write-manifest, and --check-manifest reads the block from the same helper",
+    got.nested === null && got.twice === null && JSON.stringify(got.one) === JSON.stringify({ a: B.length, b: B.length + 7 }) && /at = generatedBlock\(t, BEGIN, END\)/.test(rs), got); }
 
 done();
