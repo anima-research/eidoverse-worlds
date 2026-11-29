@@ -104,6 +104,14 @@ const rc9 = Bun.spawnSync([process.execPath, path.join(ENGINE, "test/harness/run
   { cwd: ENGINE, env: { ...process.env, BUN_RUNTIME_TRANSPILER_CACHE_PATH: "0" }, timeout: 60_000 });
 const out9 = rc9.stdout.toString() + rc9.stderr.toString();
 ok(/^ok\s+\S*m-buntest-modifiers-test\.ts/m.test(out9) && /^ok\s+\S*n-buntest-alias-test\.ts/m.test(out9) && rc9.exitCode === 0, "full run: a bun:test file that calls test.skip/test.each, or imports test under another name, runs under `bun test` and passes", { code: rc9.exitCode, out: out9.slice(-500) });
+// the full run: an exit-2 reason ("no chrome") split by a chunk of the other pipe is still read whole, on its own pipe
+// (bot #389 1). Timed as row t below: the runner has read "no chr" before the stderr line arrives
+const dir11 = path.join(root, "env-split"); fs.mkdirSync(dir11);
+fs.writeFileSync(path.join(dir11, "u-env-split-test.ts"), `import fs from "node:fs";\nfs.writeSync(1, "skipped: no chr");\nsetTimeout(() => {\n  fs.writeSync(2, "a line on the other pipe\\n");\n  setTimeout(() => { fs.writeSync(1, "ome here\\n"); process.exit(2); }, 400);\n}, 400);\n`);
+const rc11 = Bun.spawnSync([process.execPath, path.join(ENGINE, "test/harness/run-client.ts"), "--dir", dir11, "--jobs", "1", "--timeout", "10"],
+  { cwd: ENGINE, env: { ...process.env, BUN_RUNTIME_TRANSPILER_CACHE_PATH: "0" }, timeout: 60_000 });
+const out11 = rc11.stdout.toString() + rc11.stderr.toString();
+ok(/^ENV\s+\S*u-env-split-test\.ts/m.test(out11), "full run: an exit-2 browser reason split by the other pipe's chunk is still env, not red", out11.split("\n").find((l) => l.includes("u-env-split-test.ts")) ?? out11.slice(-500));
 // --import-only: a bun:test file that throws a TypeError at its top level is dead, as a script is; `bun test` prints no
 // "Bun v…" crash trailer but "# Unhandled error between tests" with no test run (review #375 2). One whose TypeError
 // is inside a test ran its tests: it loaded. And a check line that reaches the runner after the crash text (two pipes'
