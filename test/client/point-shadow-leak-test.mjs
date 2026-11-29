@@ -34,8 +34,8 @@ async function run() {
   const renderer = new THREE.WebGPURenderer({ canvas: document.createElement('canvas'), forceWebGL: !WEBGPU, antialias: false,
     reversedDepthBuffer: DEPTH === 'reversed', logarithmicDepthBuffer: DEPTH === 'log' });
   renderer.setSize(W, W); renderer.shadowMap.enabled = true; await renderer.init();
-  let gpuGone = false;   // the WebGPU device went away during the page (any reason): only then is DROPPED noise, below
-  if (renderer.backend.isWebGPUBackend) renderer.backend.device.lost.then(() => { gpuGone = true; });
+  let phase = 'shots', gpuGone = null;   // set if the WebGPU device goes away during the page: why, and in which phase
+  if (renderer.backend.isWebGPUBackend) renderer.backend.device.lost.then((i) => { gpuGone = { reason: i.reason, message: i.message, phase }; });
   const scene = new THREE.Scene();
   const camera = new THREE.PerspectiveCamera(70, 1, 0.1, 50); camera.position.set(0, 7, 0.01); camera.lookAt(0, 0, 0);
   const light = new THREE.PointLight(0xffffff, 60, 20, 1.2); light.position.set(0.6, 3, 0); light.castShadow = ARM !== 'none';
@@ -58,7 +58,8 @@ async function run() {
   const nextFrame = async () => { const f = renderer.info.frame; while (renderer.info.frame === f) await new Promise(requestAnimationFrame); };
   const shot = async () => { await nextFrame(); renderer.setRenderTarget(rt); renderer.render(scene, camera); renderer.setRenderTarget(null); return Array.from(await renderer.readRenderTargetPixelsAsync(rt, 0, 0, W, W)); };
   // fresh: a page whose first shot is c's settings, so c drawn after a and b can be checked against a map of its own
-  if (FRESH) { light.shadow.camera.near = 0.5; light.distance = 7; const c = await shot(); return { arm: ARM, depth: { backend: renderer.backend.isWebGPUBackend ? 'webgpu' : 'webgl' }, gpuGone, pics: { c } }; }
+  const depth = { reversed: renderer.reversedDepthBuffer, log: renderer.logarithmicDepthBuffer, backend: renderer.backend.isWebGPUBackend ? 'webgpu' : 'webgl' };
+  if (FRESH) { light.shadow.camera.near = 0.5; light.distance = 7; const c = await shot(); return { arm: ARM, depth, gpuGone, pics: { c } }; }
   const pics = { a: await shot() };
   // the live dials lightrig moves (near, and far via distance): b clips nearly every shadow (the far boxes keep a faint
   // one: some lie past near 2.2 on the cube's axis), c keeps a real one at a short far
@@ -69,14 +70,14 @@ async function run() {
   light.shadow.camera.near = 0.05; light.distance = 20;
   // e: the bias moved after the materials were built (lightrig sets it once, but a filter that froze it would not show)
   light.shadow.bias = -0.05; pics.e = await shot(); light.shadow.bias = BIAS;
-  const depth = { reversed: renderer.reversedDepthBuffer, log: renderer.logarithmicDepthBuffer, backend: renderer.backend.isWebGPUBackend ? 'webgpu' : 'webgl' };
   if (!LEAK) return { arm: ARM, depth, gpuGone, pics };
   // receiveShadow is in the render object's cache key: off then on rebuilds every receiver (what was measured in the loft)
+  phase = 'rounds';
   for (round = 1; round <= ROUNDS; round++) {
     for (const o of receivers) o.receiveShadow = false; renderer.render(scene, camera);
     for (const o of receivers) o.receiveShadow = true; renderer.render(scene, camera);
   }
-  await collect();
+  phase = 'collect'; await collect();
   const stale = refs.filter((r) => r.round >= 1 && r.round < ROUNDS);
   return { arm: ARM, revision: THREE.REVISION, built: refs.length, alive: refs.filter((r) => r.w.deref()).length, stale: stale.length, staleAlive: stale.filter((r) => r.w.deref()).length,
     heapMB: Math.round(performance.memory.usedJSHeapSize / 1048576), depth, gpuGone, pics };
@@ -114,8 +115,8 @@ else {
   for (const depth of ['default', 'reversed', 'log']) {
     const st = by[`stock/${depth}`], le = by[`lean/${depth}`], at = depth === 'default' ? '' : ` [${depth} depth]`;
     const same = (k) => diff(le.pics[k], st.pics[k]);
-    if (depth !== 'default') check(`${depth} depth: the renderer took it, and its shadow moves with near/far and bias`, st.depth[depth] === true && diff(st.pics.a, st.pics.b) > 40 && diff(st.pics.a, st.pics.e) > 40, [st.depth, diff(st.pics.a, st.pics.b), diff(st.pics.a, st.pics.e)]);
     const fresh = by[`fresh/${depth}`];
+    if (depth !== 'default') check(`${depth} depth: the renderer took it (and the fresh page's), and its shadow moves with near/far and bias`, st.depth[depth] === true && fresh.depth[depth] === true && diff(st.pics.a, st.pics.b) > 40 && diff(st.pics.a, st.pics.e) > 40, [st.depth, diff(st.pics.a, st.pics.b), diff(st.pics.a, st.pics.e)]);
     check(`each shot draws its own shadow map: c after a and b is c drawn first (a stale map shows)${at}`, diff(st.pics.c, fresh.pics.c) <= 2, diff(st.pics.c, fresh.pics.c));
     check(`lean draws the same shadow as stock (max channel difference ≤ 2)${at}`, same('a') <= 2, same('a'));
     check(`…and the same at near 2.2 / far 3.4 (nearly every shadow clipped)${at}`, same('b') <= 2, same('b'));
@@ -123,12 +124,14 @@ else {
     check(`…and the same past a far plane that is not the light's range (the near/far range test shows)${at}`, same('d') <= 2, same('d'));
     check(`…and the same after the bias moves past the first render (a frozen bias shows)${at}`, same('e') <= 2 && diff(st.pics.a, st.pics.e) > 40, [same('e'), diff(st.pics.a, st.pics.e)]);
   }
-  // one exact text is not a page error, and only once a page saw its WebGPU device lost (the rule of PR #380, still
-  // open): headless Chrome can take the device away, and three's error scopes, popped with no catch, then reject with
-  // it. A real pipeline failure is three's own "Render pipeline creation failed" console error, and still counts unless
+  // one exact text is not a page error, and only once a page in this run saw its WebGPU device lost (#380 gates per page;
+  // this gates per run). On windows-latest Chrome destroys the device on every leak page, in rebuild round 3 or 4
+  // ("destroyed", and no script calls destroy()), and three's error scopes, popped with no catch, then reject with it. A real pipeline failure is three's own "Render pipeline creation failed" console error, and still counts unless
   // its own scope is the one dropped; the pixel rows cover the pipelines the shots draw with.
   const DROPPED = 'Error: OperationError: Instance dropped in popErrorScope';
-  const gpuGone = Object.values(by).some((r) => r.gpuGone);
+  const lost = Object.entries(by).filter(([, r]) => r.gpuGone).map(([k, r]) => `${k}: ${r.gpuGone.reason} "${r.gpuGone.message}" in ${r.gpuGone.phase}`);
+  if (lost.length) console.log(`  device lost on ${lost.length} page(s): ${lost.join('; ')}`);
+  const gpuGone = lost.length > 0;
   const pageErrs = R.errors.filter((e) => !(gpuGone && e === DROPPED));
   if (pageErrs.length < R.errors.length) console.log(`  dropped ${R.errors.length - pageErrs.length} × "${DROPPED}" (a page saw its GPU lost)`);
   check('no page errors', pageErrs.length === 0, { gpuGone, kept: [pageErrs.length, ...new Set(pageErrs)].slice(0, 4) });
