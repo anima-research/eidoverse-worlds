@@ -439,22 +439,32 @@ const call = (name, a = {}) => handleToolDoor({ agent: ag, canPush: () => false,
 // ---- AT15 (review r5 F4): a dropped agent dials again on the browser's schedule (shared/redial.js), not a fixed 1.5 s ----
 { const rid = new WorldAgent({ url: `ws://127.0.0.1:${port}/ws`, name: "Rid", world: "yard", avatar: "" });
   await rid.connect(); await tryUntil("Rid has joined", () => rid.joined, { ms: 3000, step: 50 });
-  // the wait can be ~0 ms, so tries may be 1 for only a few ms: record each ask of the backoff, and the count the join
-  // resets, rather than poll the counter. The ask's rand is pinned to 0 so a dial that ignores the wait (a fixed 1.5 s) shows
+  // in general the wait can be ~0 ms, so tries may be 1 for only a few ms: record each ask of the backoff, and the count
+  // the join resets, rather than poll the counter. The ask's rand is pinned to 0.1, a 120 ms wait: not 0, so a dial that
+  // ignores the wait (no wait, a fixed 300 ms or 1.5 s) can't match it by accident
   const t0 = rid.redial?.tries, r = rid.redial, next0 = r.next, reset0 = r.reset, asks = []; let atJoin = null;
-  r.next = (floor, rand) => { const wait = next0.call(r, floor, rand ?? (() => 0)); asks.push({ tries: r.tries, wait }); return wait; };
+  // …and the reconnect timer's delay: the first setTimeout before the next microtask after the ask is the one the drop
+  // path arms with its answer, and it must equal that answer (Rookery review 11-26). The dial must also come no sooner
+  // than the wait (a lower bound: a slow runner only makes it later). Neither is a deadline. Not covered: a timer armed on
+  // the wait that then dials later still, or a cap above the 120 ms (e.g. min(wait, 300)): only an upper bound
+  // would see those, and the rejoin's tryUntil is the only one
+  const st0 = globalThis.setTimeout; let armed = false, timer = null;
+  r.next = (floor, rand) => {
+    const wait = next0.call(r, floor, rand ?? (() => 0.1)); asks.push({ tries: r.tries, wait });
+    armed = true; queueMicrotask(() => { armed = false; }); return wait; };
   r.reset = () => { atJoin ??= r.tries; reset0.call(r); };
   // time the drop to the next DIAL (the interval the backoff sets), not to a finished join (review bot r1 F1)
   const connect0 = rid.connect; let dialAt = null;
   rid.connect = function (...a) { dialAt ??= performance.now(); return connect0.apply(this, a); };
+  globalThis.setTimeout = function (fn, ms, ...rest) { if (armed) { armed = false; timer ??= ms ?? 0; } return st0.call(this, fn, ms, ...rest); };
   try {
     const dropped = performance.now(); rid.ws.close(1000, "a drop");
     await tryUntil("the drop asked the shared backoff", () => asks.length, { ms: 1500, step: 10 });
     ok(t0 === 0 && asks.length === 1 && asks[0].tries === 1, "AT15 a dropped agent's next dial is the shared backoff's (one try counted)", { t0, asks });
     await tryUntil("Rid gets back in by itself", () => rid.joined, { ms: 4000, step: 50 });
     const dial = dialAt === null ? null : Math.round(dialAt - dropped);
-    ok(rid.joined && atJoin === 1 && asks.length === 1 && rid.redial?.tries === 0 && dial !== null && dial < 1500, "AT15 …it dials again on that wait and gets back in by itself, and the join resets the backoff", { joined: rid.joined, atJoin, asks, tries: rid.redial?.tries, dial });
-  } finally { r.next = next0; r.reset = reset0; rid.connect = connect0; }
+    ok(rid.joined && atJoin === 1 && asks.length === 1 && rid.redial?.tries === 0 && timer !== null && timer === asks[0].wait && dial !== null && asks[0].wait > 0 && dial >= asks[0].wait - 5, "AT15 …it dials again on that wait and gets back in by itself, and the join resets the backoff", { joined: rid.joined, atJoin, asks, tries: rid.redial?.tries, timer, dial });
+  } finally { r.next = next0; r.reset = reset0; rid.connect = connect0; globalThis.setTimeout = st0; }
   rid.close(); }
 
 // ---- AT16: upload puts a file in the world's store, and create places it ----
