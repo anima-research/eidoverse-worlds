@@ -260,9 +260,10 @@ try {
       const hugeCut = { n: 0 };
       answer = (() => { const signal = seen.at(-1)?.signal as AbortSignal | undefined; return Promise.resolve(new Response(new ReadableStream({
         start(c) { c.enqueue(huge); signal?.addEventListener("abort", () => { try { c.error(signal.reason); } catch {} }); }, cancel() { hugeCut.n++; } }))); }) as any;
-      const t1 = Date.now(), hugeRig = await rigBonesFor("http://whole.test", "store/huge.vrm"), tookHuge = Date.now() - t1;
+      // "at once": refused before the read's deadline fired, whatever the box's load (bot #392 34: not a wall-clock bound)
+      const hugeRig = await rigBonesFor("http://whole.test", "store/huge.vrm"), hugeSig = seen.at(-1)?.signal as AbortSignal | undefined;
       check("...and one whose header declares a JSON chunk past GLB_MAX_JSON is refused at once, its stream cancelled",
-        hugeRig === null && hugeCut.n === 1 && tookHuge < 300, `${JSON.stringify(hugeRig)} after ${tookHuge} ms, ${hugeCut.n} cancelled`);
+        hugeRig === null && hugeCut.n === 1 && hugeSig?.aborted === false, `${JSON.stringify(hugeRig)}, deadline fired ${hugeSig?.aborted}, ${hugeCut.n} cancelled`);
       seen.length = 0;
       answer = wholeFile({ n: 0 }) as any;
       const rig = await rigBonesFor("http://whole.test", "store/wholerig.vrm");
