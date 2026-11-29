@@ -190,8 +190,10 @@ if [ ! -s ~/before-opt/commit ]; then
   for u in eidoverse eidoverse-mcpl eido-chatbridge; do sudo cp -a /etc/systemd/system/$u.service* ~/before-opt/ 2>/dev/null || true; done
   [ ! -d /etc/eidoverse ] || sudo cp -aT /etc/eidoverse ~/before-opt/etc-eidoverse
   [ ! -e /usr/local/bin/bun ] || sudo cp -a /usr/local/bin/bun ~/before-opt/usr-local-bun
-  git -C ~/eidoverse-worlds rev-parse HEAD > ~/before-opt/commit.new && mv ~/before-opt/commit.new ~/before-opt/commit
+  git -C ~/eidoverse-worlds rev-parse HEAD > ~/before-opt/commit.new   # its own line: set -e skips a failure left of &&
+  mv ~/before-opt/commit.new ~/before-opt/commit
 fi
+test -s ~/before-opt/commit                                         # no saved commit, no move
 echo "keeping $(cat ~/before-opt/commit) for a rollback"
 # a checkout .env leaves the checkout, kept for a rollback (what it sets goes to /etc/eidoverse/<unit>.env, below)
 [ ! -d ~/eidoverse-worlds ] || (cd ~/eidoverse-worlds && for f in .env .env.* services/chatbridge/.env services/chatbridge/.env.*; do
@@ -268,9 +270,10 @@ cd ~ && sudo mv -T /opt/eidoverse ~/eidoverse-worlds && sudo mv -T /opt/eidovers
 for u in eidoverse eidoverse-mcpl eido-chatbridge; do sudo rm -rf /etc/systemd/system/$u.service.d; done   # the drop-ins come back as they were
 sudo cp -a ~/before-opt/*.service* /etc/systemd/system/ && sudo systemctl daemon-reload
 sudo systemctl start eidoverse eidoverse-mcpl eido-chatbridge     # the units the box ran
-mv ~/before-opt ~/before-opt.rolled-back-$(date +%s)              # a later move makes its own copies
+mv ~/before-opt ~/before-opt.rolled-back-$(date +%s)              # last, and only once the units run again (a later move makes its own copies)
 ```
 
 What the move added and the old units don't use stays: the `eidoverse` user (no login) and its empty `/var/lib`
 directories, an env file that wasn't there before, and `/usr/local/bin/bun` if there was none. The copies the move
-kept are in `~/before-opt.rolled-back-*`, for `sudo rm -rf` once the box runs as it did.
+kept are in `~/before-opt.rolled-back-*`, for `sudo rm -rf` once the box runs as it did. If a line of the rollback failed, fix it and run the rest from there; if the last line ran anyway, move
+`~/before-opt.rolled-back-*` back to `~/before-opt` first.
