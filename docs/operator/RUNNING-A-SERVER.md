@@ -173,27 +173,33 @@ Other units that run from the checkout (a captionbot, a renderer) change their p
 
 ```sh
 sudo sh -c 'grep -Hn /home /etc/systemd/system/eido*.service /etc/systemd/system/eido*.service.d/*.conf /etc/eidoverse/*.env'
-sudo sh -c 'grep -HnE "^(WORLDS_DIR|BACKUPS_DIR|OPT_DIR|SESSIONS_PATH|MCPL_STATE|AGENT_TOKENS_PATH|MCPL_TOKENS|GIT_CONFIG_[A-Z0-9_]*)=" /etc/eidoverse/*.env'
+sudo sh -c 'grep -HnE "^[[:space:]]*(WORLDS_DIR|BACKUPS_DIR|OPT_DIR|SESSIONS_PATH|MCPL_STATE|AGENT_TOKENS_PATH|MCPL_TOKENS|GIT_CONFIG_[A-Z0-9_]*)=" /etc/eidoverse/*.env'
 ls -la ~/eidoverse-worlds/.env* ~/eidoverse-worlds/services/chatbridge/.env* ~/.local/ktx
 ```
 
-Then, as the deploy user:
+Then, as the deploy user, steps 1 to 4 as one script that stops at its first failure, so nothing runs on in the
+wrong place. Each step can run again: after fixing what stopped it, run the whole block again.
 
 ```sh
-# 1. stop, and keep what a rollback needs: once, so running this again keeps the first copies
-sudo systemctl stop eido-chatbridge eidoverse-mcpl eidoverse
+bash -euo pipefail <<'MOVE'
+# 1. stop, and keep what a rollback needs: once, so running this again keeps the first copies. The saved commit is
+#    written last: a run stopped before it makes the copies again. (A box without the bridge has no unit to stop.)
+sudo systemctl stop eido-chatbridge eidoverse-mcpl eidoverse || true
 if [ ! -s ~/before-opt/commit ]; then
-  mkdir -p ~/before-opt && git -C ~/eidoverse-worlds rev-parse HEAD > ~/before-opt/commit.new && mv ~/before-opt/commit.new ~/before-opt/commit
-  for u in eidoverse eidoverse-mcpl eido-chatbridge; do sudo cp -a /etc/systemd/system/$u.service* ~/before-opt/ 2>/dev/null; done
-  [ ! -d /etc/eidoverse ] || sudo cp -a /etc/eidoverse ~/before-opt/etc-eidoverse
+  mkdir -p ~/before-opt
+  for u in eidoverse eidoverse-mcpl eido-chatbridge; do sudo cp -a /etc/systemd/system/$u.service* ~/before-opt/ 2>/dev/null || true; done
+  [ ! -d /etc/eidoverse ] || sudo cp -aT /etc/eidoverse ~/before-opt/etc-eidoverse
   [ ! -e /usr/local/bin/bun ] || sudo cp -a /usr/local/bin/bun ~/before-opt/usr-local-bun
+  git -C ~/eidoverse-worlds rev-parse HEAD > ~/before-opt/commit.new && mv ~/before-opt/commit.new ~/before-opt/commit
 fi
+echo "keeping $(cat ~/before-opt/commit) for a rollback"
 # a checkout .env leaves the checkout, kept for a rollback (what it sets goes to /etc/eidoverse/<unit>.env, below)
-(cd ~/eidoverse-worlds 2>/dev/null && for f in .env .env.* services/chatbridge/.env services/chatbridge/.env.*; do
+[ ! -d ~/eidoverse-worlds ] || (cd ~/eidoverse-worlds && for f in .env .env.* services/chatbridge/.env services/chatbridge/.env.*; do
   [ ! -e "$f" ] || { mkdir -p ~/before-opt/dotenv/"$(dirname "$f")" && mv "$f" ~/before-opt/dotenv/"$f"; }; done)
 # 2. code to /opt, bun to /usr/local
-sudo mv -T ~/eidoverse-worlds /opt/eidoverse && sudo mv -T ~/eidoverse-video /opt/eidoverse-video
-sudo install -m 755 ~/.bun/bin/bun /usr/local/bin/bun
+[ ! -e ~/eidoverse-worlds ] || sudo mv -T ~/eidoverse-worlds /opt/eidoverse
+[ ! -e ~/eidoverse-video ] || sudo mv -T ~/eidoverse-video /opt/eidoverse-video
+[ ! -e ~/.bun/bin/bun ] || sudo install -m 755 ~/.bun/bin/bun /usr/local/bin/bun
 # 3. state to /var/lib and the agents' tokens to /etc, for the units' user
 id -u eidoverse >/dev/null 2>&1 || sudo useradd --system --user-group --no-create-home --home-dir /nonexistent --shell /usr/sbin/nologin eidoverse
 sudo install -d -o eidoverse -g eidoverse -m 700 /var/lib/eidoverse /var/lib/eidoverse-mcpl
@@ -206,8 +212,15 @@ for d in worlds backups; do [ ! -e $d ] || sudo mv -T $d /var/lib/eidoverse/$d; 
 [ ! -e mcpl/state.json ] || sudo mv mcpl/state.json /var/lib/eidoverse-mcpl/state.json
 sudo chown -R eidoverse:eidoverse /var/lib/eidoverse /var/lib/eidoverse-mcpl
 [ ! -e mcpl/tokens.json ] || { sudo install -o root -g eidoverse -m 640 mcpl/tokens.json /etc/eidoverse/agent-tokens.json && rm mcpl/tokens.json; }
-# 4. the new code, and what the box's units set that the templates don't
+# 4. the new code
 git fetch origin main && git reset --hard origin/main
+MOVE
+```
+
+What the box's units set that the templates don't:
+
+```sh
+cd /opt/eidoverse
 sudo diff ~/before-opt/eidoverse.service deploy/eidoverse.service.template
 sudo diff ~/before-opt/eidoverse-mcpl.service deploy/eidoverse-mcpl.service.template
 ```
@@ -224,7 +237,8 @@ over the template's. Drop-ins stay as they are, and the changes the first look f
 `grep -h '^Environment' ~/before-opt/*.service` lists the inline settings alone.
 
 ```sh
-# 5. the new units, then the usual deploy, and the bridge it leaves stopped
+# 5. the new units, then the usual deploy, and the bridge it leaves stopped (the chown again: state moved by hand)
+cd /opt/eidoverse && sudo chown -R eidoverse:eidoverse /var/lib/eidoverse /var/lib/eidoverse-mcpl
 sudo install -m 644 deploy/eidoverse.service.template /etc/systemd/system/eidoverse.service
 sudo install -m 644 deploy/eidoverse-mcpl.service.template /etc/systemd/system/eidoverse-mcpl.service
 [ ! -f /etc/systemd/system/eido-chatbridge.service ] || sudo install -m 644 deploy/eido-chatbridge.service /etc/systemd/system/
@@ -254,8 +268,9 @@ cd ~ && sudo mv -T /opt/eidoverse ~/eidoverse-worlds && sudo mv -T /opt/eidovers
 for u in eidoverse eidoverse-mcpl eido-chatbridge; do sudo rm -rf /etc/systemd/system/$u.service.d; done   # the drop-ins come back as they were
 sudo cp -a ~/before-opt/*.service* /etc/systemd/system/ && sudo systemctl daemon-reload
 sudo systemctl start eidoverse eidoverse-mcpl eido-chatbridge     # the units the box ran
+mv ~/before-opt ~/before-opt.rolled-back-$(date +%s)              # a later move makes its own copies
 ```
 
 What the move added and the old units don't use stays: the `eidoverse` user (no login) and its empty `/var/lib`
-directories, an env file that wasn't there before, and `/usr/local/bin/bun` if there was none. Once the box runs as it
-did, `sudo rm -rf ~/before-opt`: a later move keeps its own copies only when there are none.
+directories, an env file that wasn't there before, and `/usr/local/bin/bun` if there was none. The copies the move
+kept are in `~/before-opt.rolled-back-*`, for `sudo rm -rf` once the box runs as it did.
