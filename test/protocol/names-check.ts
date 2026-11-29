@@ -47,7 +47,8 @@ import { LAB_CATALOGUE, MODELS as LAB_MODELS } from "../harness/labmodels.js";
 const BASE = "a6d05a6b";
 const EM = "em" + "ote";   // the old word, built so this file never spells it (row E3 scans every file, this one too)
 const argv = process.argv.slice(2);
-// P5: any spelling of a shove flag (shove:true, 'shove': 1, shove: !0, ...); `physicsApi.shove: {` is not one
+// P5: the usual spellings of a shove flag (shove: true, 'shove': 1, shove: !0); a source scan can't catch every one
+// (['shove']: true, Boolean(1)), so this is a tripwire, not a proof. `physicsApi.shove: {` is not one
 const SHOVE_FLAG = /\bshove['"]?\s*:\s*(true|!0|1)\b/;
 const opt = (k: string) => { const i = argv.indexOf(`--${k}`); return i >= 0 ? argv[i + 1] : undefined; };
 
