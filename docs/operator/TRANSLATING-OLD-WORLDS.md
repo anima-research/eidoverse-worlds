@@ -5,50 +5,61 @@ Otherwise ask whoever runs it.
 
 ## Quick start: do this, in order
 
-For an operator (human or agent) on the host, one world at a time. Run from the engine checkout, with the settings the
-server itself runs with (`TRUST_NAMES`, `BACKUPS_DIR`, `EIDOVERSE_DIR`, `OPT_DIR`, `PATCH_DIR`); `<dir>` is the server's
-`WORLDS_DIR`, `<world>` the world's folder name. (The splash's **Upgrade world…** button runs steps 2 and 3 for you:
-*Upgrading from the browser*, below.)
+This checklist is for an operator on the host, who can be a human or an agent. It handles one world at a time. Run from
+the engine checkout, with the settings that the server itself runs with: `TRUST_NAMES`, `BACKUPS_DIR`, `EIDOVERSE_DIR`,
+`OPT_DIR` and `PATCH_DIR`. In each command, `<dir>` is the server's `WORLDS_DIR`, and `<world>` is the world's folder
+name. The splash's **Upgrade world…** button runs steps 2 and 3 for you: see *Upgrading from the browser*, below.
 
 **This checklist is procedure, not authorization.** Obtain world-specific operator authority and give the world's
 owners and inhabitants the agreed notice before translating it. Deploying a new protocol version does not by itself
 authorize translating any world.
 
-1. **Back up** `<dir>/<world>/` somewhere off the host. (The tool makes a verified backup in `BACKUPS_DIR` and keeps
-   the old log, but both are on this host: a copy you hold elsewhere is the real undo.) No old-protocol server may still
-   be serving the world: the translation refuses a log that changed since its dry run. A server on this protocol may
-   run meanwhile (it doesn't serve the world until it is translated).
-2. **Dry run** (writes no world):
-   `WORLDS_DIR=<dir> bun tools/world.ts translate <world> --dry-run --no-founder-key`
-   If it refuses because the world has no owner, run it again with `--claim` added and
-   `EIDO_UPGRADER_ACCOUNT=<your account> EIDO_UPGRADER_NAME=<your name>` in front (every translation ends with an owner:
-   *An ownerless world is claimed*, below; the hash covers that the world is claimed, not by whom, so the account given
-   here becomes its owner). Read the report. If its `refused` isn't `null`, stop and read it. It names
-   what this protocol can't carry and what can be done on the old server first. For a person main let only watch, that
-   is a choice among three outcomes for them, and it is the owner's to make: have it made and run the dry run again,
-   or ask the maintainers. Its
-   last lines are `report-hash <hash>` and the arguments for step 3. (Use the `report-hash`, not the `sha256` inside
-   the report: that one is the old log's.) Approving the report accepts the trial period it states.
-3. **Translate in place:**
-   `WORLDS_DIR=<dir> bun tools/world.ts translate <world> --no-founder-key --approved <report-hash> --operator-only-no-owner`
-   (with `--claim` and the same `EIDO_UPGRADER_…` in front again if step 2 needed them: the claim is in the hash). It
-   backs the world up to `BACKUPS_DIR`, builds and verifies the new world beside the old one, and swaps it in under the
-   same name only if every check passes; the old log stays as `log.original.jsonl`, and the output names the backup.
-   On a failure the original is untouched and it says why (in the rare case that the swap can't put files back, it
-   exits 2 and lists what to move by hand). Each try makes a backup; delete the ones you don't need.
-4. **Check it:** `WORLDS_DIR=<dir> bun tools/world.ts info <world>`, then start the server if it isn't running, join,
-   and look around. For each person the report listed with no account yet (owners first), and each ban it listed with
-   none, ask for the account and bind it with the `operator-repair.ts bind` command the report printed, with
-   `WORLDS_DIR=<dir>` in front. Bind it before they join if you can (*Binding an imported owner*, below; for one who
-   already signed in, *If they already signed in*).
-5. **If anything is wrong:** stop the server (one still serving the world would write the translated files back), then
-   `WORLDS_DIR=<dir> bun tools/world.ts rollback <world>` puts the old files back. Once anything has been written to the
-   translated world (a join, a bind), rollback refuses until you add `--discard-changes`, which drops that history; a
-   bind made since stays bound.
+1. **Back up** `<dir>/<world>/` somewhere off the host. The tool makes a verified backup in `BACKUPS_DIR`, and it keeps
+   the old log. Both are on this host, so a copy that you hold elsewhere is the real undo. No old-protocol server may
+   still be serving the world, because the translation refuses a log that changed since its dry run. A server on this
+   protocol may run meanwhile. It doesn't serve the world until the world is translated.
+2. **Dry run** the translation with the command below. The dry run writes no world.
 
-**Deploy and translate in the same sitting.** A server on this protocol doesn't serve an untranslated world: its
+       WORLDS_DIR=<dir> bun tools/world.ts translate <world> --dry-run --no-founder-key
+
+   The dry run may refuse because the world has no owner. Then run it again with `--claim` added, and put
+   `EIDO_UPGRADER_ACCOUNT=<your account> EIDO_UPGRADER_NAME=<your name>` in front. Every translation ends with an
+   owner: see *An ownerless world is claimed*, below. The hash of the report covers the claim, but not the account that
+   makes the claim. So the account in `EIDO_UPGRADER_ACCOUNT` becomes the owner of the world.
+
+   Now read the report that the dry run printed. If its `refused` isn't `null`, stop and read it. It names what this
+   protocol can't carry, and it names what can be done on the old server first. It may name a person who can only
+   watch in the old world. For such a person, the owner chooses one of three outcomes on the old server. That choice
+   is the owner's to make. Have the owner make it, and then run the dry run again, or ask the maintainers.
+
+   The last lines of the report are `report-hash <hash>` and the arguments for step 3. Use the `report-hash`, not the
+   `sha256` inside the report, because that `sha256` is the old log's. The report states a trial period, and your
+   approval of the report accepts that period.
+3. **Translate in place** with the command below. If step 2 needed `--claim`, this command needs it too, because the
+   approved hash includes the claim. Put the same `EIDO_UPGRADER_ACCOUNT` and `EIDO_UPGRADER_NAME` in front of it as
+   well.
+
+       WORLDS_DIR=<dir> bun tools/world.ts translate <world> --no-founder-key --approved <report-hash> --operator-only-no-owner
+
+   The command backs the world up to `BACKUPS_DIR`, and it builds and verifies the new world beside the old one. It
+   swaps the new world in under the same name only if every check passes. The old log stays as `log.original.jsonl`,
+   and the output names the backup. On a failure the original is untouched, and the command says why. In a rare case,
+   the swap can't put files back. The command then exits 2 and lists what to move by hand. Each try makes a backup, so
+   delete the ones you don't need.
+4. **Check it** with `WORLDS_DIR=<dir> bun tools/world.ts info <world>`. Then start the server if it isn't running,
+   join, and look around. The report listed the people who have no account yet, and the bans that have none. Ask for
+   the account of each one, and start with the owners. Then bind each account with the `operator-repair.ts bind`
+   command from the report. Put `WORLDS_DIR=<dir>` in front of that command. Bind the account before the person joins
+   if you can: see *Binding an imported owner*, below. For a person who already signed in, see
+   *If they already signed in*.
+5. **If anything is wrong,** stop the server first, because a server that still serves the world would write the
+   translated files back. Then `WORLDS_DIR=<dir> bun tools/world.ts rollback <world>` puts the old files back. A join
+   or a bind writes to the translated world. After any write, rollback refuses until you add `--discard-changes`. With
+   that flag, rollback drops the history that was written, but it keeps any bind made since.
+
+**Always deploy and translate in the same sitting.** A server on this protocol doesn't serve an untranslated world: its
 operator and owner see the upgrade splash, and everyone else is told the world is unavailable. So a world is closed
-from the moment the new server runs until it is translated.
+from the moment the new server runs until the world is translated.
 
 The rest of this page explains what each step checks and why.
 
