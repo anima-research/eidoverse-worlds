@@ -334,7 +334,9 @@ export class AgentPlaces {
       const got = id === WORLD_ENTITY ? this.a.replica?.st?.entities?.[WORLD_ENTITY]?.c?.places : recordComponents(this.a.entities.get(id) as Entity).places;
       if (JSON.stringify(got?.[name] ?? null) === JSON.stringify(cur[name] ?? null)) {
         { const nm = id === WORLD_ENTITY ? id : this.a.refName(id);
-          // that move reaches it is move's own resolver's answer, not assumed: told `on` a switched-off thing, it doesn't yet
+          // whether move reaches the ref printed is asked of move's own resolver, not assumed (told `on` a switched-off thing, it
+          // doesn't yet). It checks the printed ref, not that it lands on this spot: a label shadowing the handle (refName), or
+          // a loose label match on another place, is an older gap (follow-up)
           const d = opts.remove ? null : this.destination(`${nm}/${name}`);
           return done(opts.remove ? `retired "${name}" on [${nm}]` : d && "refusal" in d ? `named this spot "${name}" on [${nm}], but move {to: "${nm}/${name}"} doesn't reach it now: ${d.refusal}`
             : `named this spot "${name}" on [${nm}] — move {to: "${nm}/${name}"} reaches it`); }

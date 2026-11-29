@@ -152,7 +152,13 @@ const ctxOf = (agent: any): any => ({ agent, canPush: () => false, heldActivity:
   const off = await name("bay");
   ok(off.holder === "shed" && off.reaches === true && /move \{to: "shed\/bay"\} reaches it/.test(off.r), "379 name_place: a switched-off hall isn't the nearest thing; the name goes on the nearest thing that is on, and move reaches it", off);
   const told = await name("alcove", "hall");
-  ok(told.holder === "hall" && told.reaches === false && !/reaches it\b/.test(told.r) && /switched off/.test(told.r), "379 name_place {on} a switched-off thing: the name is written, and the reply says move reaches it only once it is on", told); }
+  ok(told.holder === "hall" && told.reaches === false && !/reaches it\b/.test(told.r) && /switched off/.test(told.r), "379 name_place {on} a switched-off thing: the name is written, and the reply says move reaches it only once it is on", told);
+  // (cold read) off through its carrier: a box on a switched-off cart is no holder either, though its own switch is on
+  ag.entities.set("cart", { id: "cart", model: "zz/cart.glb", kind: "thing", pos: [20, 0, 0], yaw: 0, actor: "x", scale: 1, disabled: true });
+  ag.entities.set("box", { id: "box", model: "zz/box.glb", kind: "thing", pos: [20, 0, 0], yaw: 0, actor: "x", scale: 1, parent: { to: "cart", offset: [0, 0, 0] } });
+  ag.mounts.set("box", { to: "cart", offset: [0, 0, 0] }); ag.pos = { x: 19, y: 0, z: 0 };
+  const carried = await name("pallet"), onBox = !!ag.entities.get("box").places?.pallet;
+  ok(carried.holder === "shed" && !onBox && /move \{to: "shed\/pallet"\} reaches it/.test(carried.r), "379 name_place: a thing switched off through its carrier isn't the nearest thing either", { ...carried, onBox }); }
 
 // #379 bot 11 on bd1e04b7b: walking to a cup on a table aims beside the table when the spot beside the cup is on its top;
 // a switched-off table holds nothing up (it isn't there), so the cup has no such fallback
