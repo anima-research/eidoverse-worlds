@@ -7,6 +7,7 @@
 // evidence kept, leftover files set aside, sibling builds, the output cut, OPTIONAL rows, the preflight. PG23: deploy retries.
 // PG24: run-client's Ctrl+C (a real console Ctrl+C on Windows) ends its test's whole tree.
 // PG25–PG29: the gate's environment filter, the record a receipt hashes, and the manifest writer (review #375).
+// PG30: the env files deploy-vps.sh requires before the reset (an optional "-<path>" never is).
 //   bun test/protocol/procgroup-check.ts
 import { spawn, spawnSync } from "node:child_process";
 import { processTable, parsePsTable, parseWinTable, suiteMembers, killSuite } from "../gate/procgroup.ts";
