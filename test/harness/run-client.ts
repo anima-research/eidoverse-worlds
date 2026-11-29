@@ -153,7 +153,9 @@ const run = (file: string): Promise<Res> => new Promise((done) => {
     if (importOnly && crash && find(mark, plain) && !find(ran, plain)) return done({ file, kind: "dead", why: `${crash[0]} (uncaught, at ${(ms / 1000).toFixed(1)} s)`, ms, tail });
     if (importOnly) return done({ file, kind: "loaded", ms });
     if (code === 0) return done({ file, kind: "pass", ms });
-    if (code === 2 && find(/no browser|no chrome|chromium|no gpu|webgpu/i)) return done({ file, kind: "env", why: tail.split("\n").pop(), ms, tail });
+    // its reason is the line that names it, from its own pipe: the last line of `out` may be a fragment of either
+    const env = code === 2 ? find(/^.*(?:no browser|no chrome|chromium|no gpu|webgpu).*$/im) : null;
+    if (env) return done({ file, kind: "env", why: env[0].trim(), ms, tail });
     // the avatar corpus is gitignored (assets/opt/eidoverse/assets/vrms): a worktree has none until it is linked, and no
     // host here has every rig a suite names (princess0)
     const corpus = find(/ENOENT[^\n]*assets\/opt\/eidoverse|(\w+) fixture required/);

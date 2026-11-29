@@ -111,7 +111,7 @@ fs.writeFileSync(path.join(dir11, "u-env-split-test.ts"), `import fs from "node:
 const rc11 = Bun.spawnSync([process.execPath, path.join(ENGINE, "test/harness/run-client.ts"), "--dir", dir11, "--jobs", "1", "--timeout", "10"],
   { cwd: ENGINE, env: { ...process.env, BUN_RUNTIME_TRANSPILER_CACHE_PATH: "0" }, timeout: 60_000 });
 const out11 = rc11.stdout.toString() + rc11.stderr.toString();
-ok(/^ENV\s+\S*u-env-split-test\.ts/m.test(out11), "full run: an exit-2 browser reason split by the other pipe's chunk is still env, not red", out11.split("\n").find((l) => l.includes("u-env-split-test.ts")) ?? out11.slice(-500));
+ok(/^ENV\s+\S*u-env-split-test\.ts\s+—\s+skipped: no chrome here$/m.test(out11), "full run: an exit-2 browser reason split by the other pipe's chunk is still env, not red, and its reason is the whole line", out11.split("\n").find((l) => l.includes("u-env-split-test.ts")) ?? out11.slice(-500));
 // --import-only: a bun:test file that throws a TypeError at its top level is dead, as a script is; `bun test` prints no
 // "Bun v…" crash trailer but "# Unhandled error between tests" with no test run (review #375 2). One whose TypeError
 // is inside a test ran its tests: it loaded. And a check line that reaches the runner after the crash text (two pipes'
