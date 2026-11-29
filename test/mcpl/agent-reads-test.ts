@@ -88,6 +88,18 @@ try {
     ag5.joined = false;
     check("a terrain.js that failed to load is fetched again by the tick, and the ground is built (G2-054)", ag5.ground.heightAt(0, 0) === 7, `ground ${ag5.ground.heightAt(0, 0)}`);
     ag5.close(); }
+  // ...not on every tick: the wait doubles from 2 s to a minute, and a tick before it is up fetches nothing
+  { const ag6: any = new WorldAgent({ url: "ws://127.0.0.1:1/ws", name: "backoff", world: "w" } as any);
+    answer = async () => new Response("<html>503</html>", { status: 503 });
+    const waits: number[] = [];
+    for (let i = 0; i < 7; i++) { await ag6.ground.buildTerrain({ seed: 1, size: 40 }).catch(() => {}); waits.push(ag6.ground.terrainRetry?.wait); }
+    seen.length = 0; ag6.joined = true;
+    for (let i = 0; i < 5; i++) ag6.tick();
+    ag6.joined = false;
+    check("a terrain.js retry backs off: 2 s, doubling, held at a minute, and a tick before its time asks nothing (G2-054)",
+      JSON.stringify(waits) === JSON.stringify([2000, 4000, 8000, 16000, 32000, 60000, 60000]) && !seen.some((x) => x.url.endsWith("/terrain.js")),
+      `${JSON.stringify(waits)}, ${seen.filter((x) => x.url.endsWith("/terrain.js")).length} early read(s)`);
+    ag6.close(); }
 
   // G2-062: the rig and skeleton reads have a deadline too, and a skeleton read that threw or met a 5xx isn't kept as
   // "this body has no skeleton": the next body asks again
