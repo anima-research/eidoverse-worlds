@@ -114,8 +114,10 @@ try {
     const keeper = connect(); await keeper.open;
     keeper.ws.send(JSON.stringify({ type: "join", hello: helloOf(), world: W, id: "keeper", agentToken: "tok-keeper", replica: true }));
     await until("the owner is in", () => snapshots(keeper), { ms: 5000, step: 50 });
-    await pause("the earlier sections' closes have landed", 300);
-    const before = anonStats()!;
+    // the baseline is taken once every earlier guest's close has landed (each released id is departed: held === departed;
+    // the keeper is an account, not a guest), not after a pause a slow runner can outlast (bot review of 99a677b89, 2)
+    const before = await tryUntil("every earlier guest's id is departed", () => { const s = anonStats(); return s && s.held === s.departed ? s : null; }, { ms: 10_000, step: 20 });
+    if (!before) throw new Error(`J9 setup: earlier guests' ids never all departed: ${JSON.stringify(anonStats())}`);
     const g = [connect(), connect(), connect(), connect(), connect()]; await Promise.all(g.map((x) => x.open));
     g[0].ws.send(JSON.stringify({ type: "join", hello: helloOf(), world: W, id: "nofold1" }));   // no replica: refused at the fold check
     g[1].ws.send(JSON.stringify({ type: "join", hello: helloOf(), world: W, id: "nofold2" }));
