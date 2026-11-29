@@ -27,13 +27,15 @@ const PAGE = `<!doctype html><html><body>${RAW3_IMPORTMAP}
 import * as THREE from 'three';
 import * as TSL from 'three/tsl';
 import { leanPointShadow } from './lib/render/pointshadow.js';
-const Q = new URLSearchParams(location.search), ARM = Q.get('arm'), DEPTH = Q.get('depth'), WEBGPU = Q.get('backend') === 'webgpu', LEAK = Q.get('leak') === '1', BIAS = -0.004, N = 8, ROUNDS = 4, W = 48;
+const Q = new URLSearchParams(location.search), ARM = Q.get('arm'), DEPTH = Q.get('depth'), WEBGPU = Q.get('backend') === 'webgpu', FRESH = Q.get('fresh') === 'c', LEAK = Q.get('leak') === '1', BIAS = -0.004, N = 8, ROUNDS = 4, W = 48;
 const nextTask = () => new Promise((go) => { const c = new MessageChannel(); c.port1.onmessage = () => go(); c.port2.postMessage(0); });   // a task boundary, not a timed wait
 async function collect() { for (let i = 0; i < 3; i++) { gc(); await nextTask(); } }   // a WeakRef holds through the job that made it
 async function run() {
   const renderer = new THREE.WebGPURenderer({ canvas: document.createElement('canvas'), forceWebGL: !WEBGPU, antialias: false,
     reversedDepthBuffer: DEPTH === 'reversed', logarithmicDepthBuffer: DEPTH === 'log' });
   renderer.setSize(W, W); renderer.shadowMap.enabled = true; await renderer.init();
+  let gpuGone = false;   // the WebGPU device went away during the page (any reason): only then is DROPPED noise, below
+  if (renderer.backend.isWebGPUBackend) renderer.backend.device.lost.then(() => { gpuGone = true; });
   const scene = new THREE.Scene();
   const camera = new THREE.PerspectiveCamera(70, 1, 0.1, 50); camera.position.set(0, 7, 0.01); camera.lookAt(0, 0, 0);
   const light = new THREE.PointLight(0xffffff, 60, 20, 1.2); light.position.set(0.6, 3, 0); light.castShadow = ARM !== 'none';
@@ -55,6 +57,8 @@ async function run() {
   // for a new one, or a shot right after a fast readback (WebGPU's) reuses the last settings' map
   const nextFrame = async () => { const f = renderer.info.frame; while (renderer.info.frame === f) await new Promise(requestAnimationFrame); };
   const shot = async () => { await nextFrame(); renderer.setRenderTarget(rt); renderer.render(scene, camera); renderer.setRenderTarget(null); return Array.from(await renderer.readRenderTargetPixelsAsync(rt, 0, 0, W, W)); };
+  // fresh: a page whose first shot is c's settings, so c drawn after a and b can be checked against a map of its own
+  if (FRESH) { light.shadow.camera.near = 0.5; light.distance = 7; const c = await shot(); return { arm: ARM, depth: { backend: renderer.backend.isWebGPUBackend ? 'webgpu' : 'webgl' }, gpuGone, pics: { c } }; }
   const pics = { a: await shot() };
   // the live dials lightrig moves (near, and far via distance): b clips nearly every shadow (the far boxes keep a faint
   // one: some lie past near 2.2 on the cube's axis), c keeps a real one at a short far
@@ -66,7 +70,7 @@ async function run() {
   // e: the bias moved after the materials were built (lightrig sets it once, but a filter that froze it would not show)
   light.shadow.bias = -0.05; pics.e = await shot(); light.shadow.bias = BIAS;
   const depth = { reversed: renderer.reversedDepthBuffer, log: renderer.logarithmicDepthBuffer, backend: renderer.backend.isWebGPUBackend ? 'webgpu' : 'webgl' };
-  if (!LEAK) return { arm: ARM, depth, pics };
+  if (!LEAK) return { arm: ARM, depth, gpuGone, pics };
   // receiveShadow is in the render object's cache key: off then on rebuilds every receiver (what was measured in the loft)
   for (round = 1; round <= ROUNDS; round++) {
     for (const o of receivers) o.receiveShadow = false; renderer.render(scene, camera);
@@ -75,7 +79,7 @@ async function run() {
   await collect();
   const stale = refs.filter((r) => r.round >= 1 && r.round < ROUNDS);
   return { arm: ARM, revision: THREE.REVISION, built: refs.length, alive: refs.filter((r) => r.w.deref()).length, stale: stale.length, staleAlive: stale.filter((r) => r.w.deref()).length,
-    heapMB: Math.round(performance.memory.usedJSHeapSize / 1048576), depth, pics };
+    heapMB: Math.round(performance.memory.usedJSHeapSize / 1048576), depth, gpuGone, pics };
 }
 window.__probe = run().catch((e) => ({ error: String(e && e.stack || e) }));
 </script></body></html>`;
@@ -86,11 +90,12 @@ const N = 8;   // boxes per page (the page's N)
 const check = (n, ok, note) => S.check(n, ok, note);
 // the leak arms on default depth, then stock and lean pixels only on each other depth path pointshadow.js copies
 const BACKEND = process.platform === 'win32' ? 'webgpu' : 'webgl';
-const RUNS = [['stock', 'default', 1], ['lean', 'default', 1], ['none', 'default', 1], ['stock', 'reversed', 0], ['lean', 'reversed', 0], ['stock', 'log', 0], ['lean', 'log', 0]];
+const RUNS = [['stock', 'default', 1], ['lean', 'default', 1], ['none', 'default', 1], ['stock', 'reversed', 0], ['lean', 'reversed', 0], ['stock', 'log', 0], ['lean', 'log', 0],
+  ['fresh', 'default', 0], ['fresh', 'reversed', 0], ['fresh', 'log', 0]];
 const by = {};
 try {
   for (const [arm, depth, leak] of RUNS) {
-    const r = await R.result(90_000, `arm=${arm}&depth=${depth}&leak=${leak}&backend=${BACKEND}`);
+    const r = await R.result(90_000, `arm=${arm === 'fresh' ? 'stock&fresh=c' : arm}&depth=${depth}&leak=${leak}&backend=${BACKEND}`);
     by[`${arm}/${depth}`] = r;
     if (r.error) break;
     if (leak) console.log(`  r${r.revision} ${arm.padEnd(5)} builders ${r.built}, alive ${r.alive}; of the stale rounds' ${r.stale} alive ${r.staleAlive}; heap ${r.heapMB} MB`);
@@ -110,18 +115,22 @@ else {
     const st = by[`stock/${depth}`], le = by[`lean/${depth}`], at = depth === 'default' ? '' : ` [${depth} depth]`;
     const same = (k) => diff(le.pics[k], st.pics[k]);
     if (depth !== 'default') check(`${depth} depth: the renderer took it, and its shadow moves with near/far and bias`, st.depth[depth] === true && diff(st.pics.a, st.pics.b) > 40 && diff(st.pics.a, st.pics.e) > 40, [st.depth, diff(st.pics.a, st.pics.b), diff(st.pics.a, st.pics.e)]);
+    const fresh = by[`fresh/${depth}`];
+    check(`each shot draws its own shadow map: c after a and b is c drawn first (a stale map shows)${at}`, diff(st.pics.c, fresh.pics.c) <= 2, diff(st.pics.c, fresh.pics.c));
     check(`lean draws the same shadow as stock (max channel difference ≤ 2)${at}`, same('a') <= 2, same('a'));
     check(`…and the same at near 2.2 / far 3.4 (nearly every shadow clipped)${at}`, same('b') <= 2, same('b'));
     check(`…and the same at near 0.5 / far 7 (a real shadow, so a frozen near or far shows)${at}`, same('c') <= 2, same('c'));
     check(`…and the same past a far plane that is not the light's range (the near/far range test shows)${at}`, same('d') <= 2, same('d'));
     check(`…and the same after the bias moves past the first render (a frozen bias shows)${at}`, same('e') <= 2 && diff(st.pics.a, st.pics.e) > 40, [same('e'), diff(st.pics.a, st.pics.e)]);
   }
-  // one exact text is not a page error, and only on WebGPU: headless Chrome takes the device away (on windows-latest
-  // about 0.4 s in, PR #380), and three's error scopes, popped with no catch, then reject with it. A real pipeline
-  // failure is three's own "Render pipeline creation failed" console error, and still counts.
+  // one exact text is not a page error, and only once a page saw its WebGPU device lost (the rule of PR #380, still
+  // open): headless Chrome can take the device away, and three's error scopes, popped with no catch, then reject with
+  // it. A real pipeline failure is three's own "Render pipeline creation failed" console error, and still counts unless
+  // its own scope is the one dropped; the pixel rows cover the pipelines the shots draw with.
   const DROPPED = 'Error: OperationError: Instance dropped in popErrorScope';
-  const pageErrs = R.errors.filter((e) => !(BACKEND === 'webgpu' && e === DROPPED));
-  if (pageErrs.length < R.errors.length) console.log(`  dropped ${R.errors.length - pageErrs.length} × "${DROPPED}" (WebGPU)`);
-  check('no page errors', pageErrs.length === 0, [pageErrs.length, ...new Set(pageErrs)].slice(0, 4));
+  const gpuGone = Object.values(by).some((r) => r.gpuGone);
+  const pageErrs = R.errors.filter((e) => !(gpuGone && e === DROPPED));
+  if (pageErrs.length < R.errors.length) console.log(`  dropped ${R.errors.length - pageErrs.length} × "${DROPPED}" (a page saw its GPU lost)`);
+  check('no page errors', pageErrs.length === 0, { gpuGone, kept: [pageErrs.length, ...new Set(pageErrs)].slice(0, 4) });
 }
 S.done();
