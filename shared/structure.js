@@ -711,8 +711,9 @@ export function describeHere(plan, lx, lz, ly = 0) {
   // and nothing beyond the edge, so it is never called a way out (upstairs it may be a drop: #377 house review)
   const open = openSidesOf(level, room);
   const parts = [`You are in ${name} — ${w}×${d}m, ${room.area}m².`];
-  parts.push(doors.length ? `Ways out: ${doors.map(phrase).join('; ')}.` : open.length ? 'No doors out.' : 'No doors out — this room is sealed.');
-  if (open.length) parts.push(`No wall on part of its ${listed(open)}.`);
+  parts.push(doors.length ? `Ways out: ${doors.map(phrase).join('; ')}.`
+    : open.length ? `This room has no doors out, and it has no wall on part of its ${listed(open)}.` : 'This room has no doors out, and it is sealed.');
+  if (doors.length && open.length) parts.push(`This room has no wall on part of its ${listed(open)}.`);
   if (wins.length) parts.push(`Also ${wins.map(phrase).join('; ')}.`);
   return parts.join(' ');
 }

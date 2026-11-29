@@ -28,7 +28,7 @@ const W = scratchWorld("help-words").seed({ cup: { model: "cup.glb", pos: [0, 0,
 
 // HW8 physics-volume's modes say only walk and swim change speed (shared/mover.js asks for those two; the authority's track reads all four), and say it is a list
 { const pv = COMPONENTS["physics-volume"]; const docs = pv.docs.modes, help = pv.help;
-  const honest = (s) => /only walk and swim change a body's speed yet/.test(s) && /fly and climb are accepted/.test(s) && /nothing slows or boosts them/.test(s);
+  const honest = (s) => /For now, only walk and swim change a body's speed\./.test(s) && /fly and climb are accepted/.test(s) && /nothing slows or boosts them/.test(s);
   // each says it is a list where it names the modes (the help's modes? entry opens with it), so neither reads as alternatives
   const listed = /^a list of the movement modes/.test(docs) && /modes\? \(a list of walk \| swim \| fly \| climb, e\.g\. \['swim'\]/.test(help);
   check("HW8 physics-volume docs.modes and help say a list, and that fly and climb are accepted but change no one's speed yet", honest(docs) && honest(help) && listed, { docs, help }); }
