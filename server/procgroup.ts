@@ -9,14 +9,7 @@ export type Row = { pid: number; pgid: number; ppid: number; zombie: boolean };
 
 /** Every process on this machine, as far as this OS lets us see it. */
 export function processTable(platform: NodeJS.Platform = process.platform): Row[] {
-  if (platform === "linux" && fs.existsSync("/proc/self/stat")) {
-    return fs.readdirSync("/proc").filter((p) => /^\d+$/.test(p)).flatMap((p) => {
-      try {
-        const s = fs.readFileSync(`/proc/${p}/stat`, "utf8"); const f = s.slice(s.lastIndexOf(")") + 2).split(" ");
-        return [{ pid: Number(p), ppid: Number(f[1]), pgid: Number(f[2]), zombie: f[0] === "Z" }];
-      } catch { return []; }
-    });
-  }
+  const proc = platform === "linux" ? procTable() : null; if (proc) return proc;
   if (platform === "win32") {
     const r = spawnSync("powershell.exe", ["-NoProfile", "-Command",
       "Get-CimInstance Win32_Process | ForEach-Object { \"$($_.ProcessId) $($_.ParentProcessId)\" }"], { encoding: "utf8", timeout: 30_000 });
@@ -25,6 +18,17 @@ export function processTable(platform: NodeJS.Platform = process.platform): Row[
     return parseWinTable(r.stdout ?? "");
   }
   return psTable(30_000) ?? [];
+}
+/** Linux's table from /proc, or null when there is no /proc or it can't be listed (never throws: an exit handler reads it). */
+function procTable(): Row[] | null {
+  if (!fs.existsSync("/proc/self/stat")) return null;
+  let names: string[]; try { names = fs.readdirSync("/proc"); } catch { return null; }
+  return names.filter((p) => /^\d+$/.test(p)).flatMap((p) => {
+    try {
+      const s = fs.readFileSync(`/proc/${p}/stat`, "utf8"); const f = s.slice(s.lastIndexOf(")") + 2).split(" ");
+      return [{ pid: Number(p), ppid: Number(f[1]), pgid: Number(f[2]), zombie: f[0] === "Z" }];
+    } catch { return []; }
+  });
 }
 /** `ps`'s table, or null when it didn't answer within `ms` or failed: unknown, never an empty table. */
 function psTable(ms: number): Row[] | null {
@@ -125,7 +129,7 @@ export type AtExitWait = { left: number | null; polls: number };
  *  not done: a member still runs until the kernel schedules its exit (a big heap takes ~100 ms a GB to free), so this waits,
  *  up to `ms`, until no group has a member that isn't a zombie (PG24, CI run 46298736909: both grandchildren still up after
  *  run-client exited); a `ps` that fails or doesn't answer in the time left counts as unknown, so the wait goes on (review
- *  #395); when the bound runs out first, one line on stderr says how many groups were left, or that no read answered.
+ *  #395); when the bound runs out first, one line on stderr names the groups left, or all of them when no read answered.
  *  A zombie is ps's sense of gone: on Linux a multithreaded process whose leading thread has exited reads as one while its
  *  other threads still free its memory (cold read, 11-29). */
 export function killSuiteAtExit(roots: number | number[], platform: NodeJS.Platform = process.platform, ms = platform === "win32" ? 5000 : 2000): AtExitWait | undefined {
@@ -133,12 +137,11 @@ export function killSuiteAtExit(roots: number | number[], platform: NodeJS.Platf
   if (platform !== "win32") {
     for (const r of ids) try { process.kill(-r, "SIGKILL"); } catch { /* gone */ }
     const end = performance.now() + ms, nap = new Int32Array(new SharedArrayBuffer(4));
-    // /proc where there is one, else `ps` with the time left: also on a Linux without /proc (review #395 r3 1)
-    const proc = platform === "linux" && fs.existsSync("/proc/self/stat");
     let live: number[] | null = ids.length ? null : [], polls = 0;
     while (ids.length && performance.now() < end) {
-      // a failed or late `ps` is unknown, not gone: poll again until the bound; each call gets only the time that's left
-      const t = proc ? processTable("linux") : psTable(Math.max(1, Math.ceil(end - performance.now()))); polls++;
+      // /proc where there is one, else `ps`, also on a Linux without /proc (review #395 r3 1). A failed or late `ps` is
+      // unknown, not gone: poll again until the bound; each call gets only the time that's left
+      const t = (platform === "linux" ? procTable() : null) ?? psTable(Math.max(1, Math.ceil(end - performance.now()))); polls++;
       if (t) live = ids.filter((r) => suiteMembers(r, t, platform).length);
       if (live?.length === 0) return { left: 0, polls };
       Atomics.wait(nap, 0, 0, 10);   // synchronous on purpose: an "exit" handler has no event loop left, and the signal handlers call process.exit next

@@ -337,7 +337,10 @@ if (process.platform === "win32") dlopen("kernel32.dll", { SetConsoleCtrlHandler
   // gone (its 60 s bound costs nothing: the wait ends at the 5th read). "stalls" sleeps 20 s and would then answer an empty
   // table, so a `ps` given 20 s or more of a 1 s bound reads as "gone". "alive" answers once that the member is alive and
   // then fails, so the count kept is the last read that answered. A bound that runs out says so on stderr, naming the groups.
-  // "counted" and "stalls" run again as a Linux without /proc (its existsSync says no), which reads through `ps` too (r3 1)
+  // Each case passes two roots and the fakes list only the first: "alive" must name that one alone. The sleeps outlive every
+  // bound, so a wait that never killed them can't pass by outwaiting them (they are killed after the reading). "counted" and
+  // "stalls" run again as a Linux without /proc (its existsSync says no), which reads through `ps` too (r3 1). Unchecked: that
+  // each `ps` gets only the time left (a clock would be the only witness)
   if (win) na("PG30 the at-exit wait through ps: a failed or stalled read isn't 'gone', and a bound that runs out says so", "POSIX ps");
   else {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), "pg30-")), PGURL = new URL("../gate/procgroup.ts", import.meta.url).href;
@@ -347,19 +350,18 @@ if (process.platform === "win32") dlopen("kernel32.dll", { SetConsoleCtrlHandler
       const bin = path.join(dir, name); fs.mkdirSync(bin);
       fs.writeFileSync(path.join(bin, "ps"), `#!/bin/sh\n${call}\n${ps}\n`); fs.chmodSync(path.join(bin, "ps"), 0o755);
       const script = `import { spawn } from "node:child_process"; import fs from "node:fs"; import { killSuiteAtExit, suiteMembers } from ${JSON.stringify(PGURL)};
-const g = spawn("sleep", ["30"], { detached: process.platform !== "win32", stdio: "ignore" });   // its group exists once spawn returns
+const [g, g2] = [0, 0].map(() => spawn("sleep", ["600"], { detached: process.platform !== "win32", stdio: "ignore" }));   // groups exist once spawn returns
 const PATH = process.env.PATH; process.env.PATH = ${JSON.stringify(bin)} + ":" + PATH; process.env.PG30_GROUP = String(g.pid);
 const exists = fs.existsSync; ${noProc ? `fs.existsSync = (f) => f !== "/proc/self/stat" && exists(f);` : ""}
-const w = killSuiteAtExit(g.pid, ${JSON.stringify(noProc ? "linux" : "darwin")}, ${ms}); process.env.PATH = PATH; fs.existsSync = exists;
-console.log(JSON.stringify({ ...w, group: g.pid, after: suiteMembers(g.pid).length }));`;
+const w = killSuiteAtExit([g.pid, g2.pid], ${JSON.stringify(noProc ? "linux" : "darwin")}, ${ms}); process.env.PATH = PATH; fs.existsSync = exists;
+console.log(JSON.stringify({ ...w, group: g.pid, group2: g2.pid, after: suiteMembers(g.pid).length + suiteMembers(g2.pid).length }));
+for (const c of [g, g2]) try { process.kill(-c.pid, "SIGKILL"); } catch { /* gone */ }   // a broken wait leaves nothing behind`;
       // the bound + 30 s: a hang backstop only; no case is judged by how long it took
       const r = spawnSync(process.execPath, ["-e", script], { encoding: "utf8", timeout: ms + 30_000, env: { ...process.env, BUN_RUNTIME_TRANSPILER_CACHE_PATH: "0" } });
       try { return { ...JSON.parse((r.stdout ?? "").trim().split("\n").pop()!), err: (r.stderr ?? "").trim() }; } catch { return { noAnswer: r.error?.message ?? (r.stderr ?? "").slice(-200) }; }
     };
-    const got: Record<string, any> = {
-      counted: run("counted", `[ $n -le 2 ] && exit 1; [ $n -le 4 ] && { ${alive}; exit 0; }; exec ${JSON.stringify(realPs)} "$@"`, 60_000),
-      stalls: run("stalls", "exec sleep 20", 1000) };
     const counts = `[ $n -le 2 ] && exit 1; [ $n -le 4 ] && { ${alive}; exit 0; }; exec ${JSON.stringify(realPs)} "$@"`;
+    const got: Record<string, any> = { counted: run("counted", counts, 60_000), stalls: run("stalls", "exec sleep 20", 1000) };
     got.countedNoProc = run("counted-noproc", counts, 60_000, true); got.stallsNoProc = run("stalls-noproc", "exec sleep 20", 1000, true);
     // "alive" says something only once the wait has read twice: its first read then answered (a read the bound cuts off ends
     // the wait). On a starved runner one fake `ps` can take seconds (5-7 s measured at nice 19 under 8x load), so a run with
@@ -368,10 +370,10 @@ console.log(JSON.stringify({ ...w, group: g.pid, after: suiteMembers(g.pid).leng
     try { fs.rmSync(dir, { recursive: true, force: true }); } catch { /* left in tmp */ }
     const said = (c: any, re: RegExp) => typeof c.err === "string" && re.test(c.err);
     const counted = (c: any) => c.left === 0 && c.polls >= 5 && c.after === 0 && !said(c, /\[procgroup\]/);
-    const stalled = (c: any) => c.left === null && said(c, new RegExp(`no read of the process table answered in the 1000 ms wait: process group\\(s\\) ${c.group} may still`));
+    const stalled = (c: any) => c.left === null && said(c, new RegExp(`no read of the process table answered in the 1000 ms wait: process group\\(s\\) ${c.group} ${c.group2} may still`));
     check("PG30 the at-exit wait through ps, by its own count (also on a Linux without /proc): failed reads are unknown and read again, a live member is counted and read again, and the wait ends with the group gone (the table agrees) and says nothing; a stalled read is unknown, not an empty table; at a bound that runs out, the count is the last read that answered, and stderr says so with the group ids",
       counted(got.counted) && counted(got.countedNoProc) && stalled(got.stalls) && stalled(got.stallsNoProc)
-        && got.alive.left === 1 && got.alive.polls >= 2 && said(got.alive, new RegExp(`the ${got.alive.ms} ms wait ran out: process group\\(s\\) ${got.alive.group} \\(1 of 1\\) still had members`)), got);
+        && got.alive.left === 1 && got.alive.polls >= 2 && said(got.alive, new RegExp(`the ${got.alive.ms} ms wait ran out: process group\\(s\\) ${got.alive.group} \\(1 of 2\\) still had members`)), got);
   }
 }
 
