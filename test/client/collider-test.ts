@@ -317,5 +317,39 @@ console.log('\nthe camera ray, a refit, the spatial index, a fallen post:');
   check('removing both releases the lib', gone === undefined, JSON.stringify(gone));
 }
 
+// WB1 (shiplist-probe, macOS): a grab can land before the thing's model is realized (no frame drawn between the create and
+// the grab). The hold suspends the collider then; the fit that follows must not make the thing solid in my own hands.
+// Suspension belongs to the id (the hold), not to whichever entry happens to exist.
+console.log('a thing held before (or across) its collider fit:');
+{
+  const { bus } = await import('../../client/lib/base.js');
+  C.clearColliders();
+  C.suspendCollider('early', true);   // the holds message: no entry yet
+  prop('early');
+  check('grabbed before its fit: the fit leaves it out of the walking grid', at(0.4, 0, 0).push === 0, `push ${at(0.4, 0, 0).push}`);
+  C.suspendCollider('early', false);   // released
+  check('...and the release puts it back', at(0.4, 0, 0).push > 0.1);
+
+  C.clearColliders(); prop('refit');
+  C.suspendCollider('refit', true);
+  prop('refit');   // a re-fit while held (a parts change, an unmount)
+  check('a re-fit while held keeps it suspended', at(0.4, 0, 0).push === 0 && C.isSuspended('refit'), `push ${at(0.4, 0, 0).push}`);
+  C.suspendCollider('refit', false);
+  check('...and the release puts it back', at(0.4, 0, 0).push > 0.1);
+
+  C.clearColliders(); prop('swap');
+  C.suspendCollider('swap', true);
+  bus.emit('realized', { id: 'swap', phase: 'swap' });   // a tier swap: the old object's collider goes, the new one is fitted
+  prop('swap');
+  check('a tier swap while held keeps it suspended', at(0.4, 0, 0).push === 0, `push ${at(0.4, 0, 0).push}`);
+
+  C.clearColliders();
+  C.suspendCollider('gone', true);
+  bus.emit('realized', { id: 'gone', phase: 'retire' });   // the thing left the world while held
+  check('a thing that leaves the world takes its suspension with it', !C.isSuspended('gone'));
+  prop('gone');   // the same id born again (an undo)
+  check('...so the id born again is solid', at(0.4, 0, 0).push > 0.1);
+}
+
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

@@ -259,7 +259,7 @@ export function fitCollider(id, obj, { collide, scale = 1, lib = null, localFram
     return;
   }
   colliders.set(id, entry);
-  bucketAdd(id, entry);
+  if (!suspended.has(id)) bucketAdd(id, entry);   // held before (or while) it was fitted: it stays out until released
 }
 
 /** Register a support collider from data rather than a loaded mesh: the headless door for a model an agent process
@@ -395,10 +395,10 @@ export function refitCollider(id) {
   decide(e, e.obj.scale?.x || 1);
   if (!suspended.has(id)) bucketAdd(id, e);
 }
-// the realizer's word that a realized object is going (realize/lifecycle.js): its collider goes with it
-bus.on('realized', ({ id }) => removeCollider(id));
+// the realizer's word that a realized object is going (realize/lifecycle.js): its collider goes with it. A suspension goes
+// only with the thing itself ('retire'): a tier swap or a demote is the same thing, still in the hand
+bus.on('realized', ({ id, phase }) => { removeCollider(id); if (phase === 'retire') suspended.delete(id); });
 export function removeCollider(id) {
-  suspended.delete(id);
   const e = colliders.get(id);
   if (e) {
     bucketRemove(id, e);
@@ -411,11 +411,13 @@ export function removeCollider(id) {
   colliders.delete(id);
 }
 /** A thing in a hand or in the air (thingphysics.js) isn't where its collider was: take it out of the walking world's grid
- *  while it is (on = true), and put it back where it is now (on = false). The entry itself is kept. */
+ *  while it is (on = true), and put it back where it is now (on = false). The entry itself is kept. The suspension is the
+ *  id's, not the entry's: a thing grabbed before its model is realized has no entry yet, and the fit that comes later
+ *  (or a re-fit, or a tier swap) leaves it out of the grid until the release. */
 const suspended = new Set();
 export function suspendCollider(id, on) {
   const e = colliders.get(id);
-  if (on) { if (!e || suspended.has(id)) return; bucketRemove(id, e); e.cells = []; suspended.add(id); return; }
+  if (on) { if (suspended.has(id)) return; suspended.add(id); if (e) { bucketRemove(id, e); e.cells = []; } return; }
   if (!suspended.delete(id) || !e) return;
   bucketAdd(id, e);
 }
@@ -785,6 +787,7 @@ export function surfaceUnder(x, z, terrainAt, maxY = Infinity, skipId = null) {
 
 export function clearColliders() {
   colliders.clear();
+  suspended.clear();
   buckets.clear();
   libCache.clear();
 }
