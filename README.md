@@ -59,7 +59,7 @@ before you put one on a public address: a server with no `JOIN_TOKEN` is open.
 | folder | what |
 |---|---|
 | `server/` | the world server: orders and keeps each world's log, relays presence, serves assets |
-| `shared/` | code every runtime runs unchanged; `protocol/` holds the authority, the fold, the component catalogue and the script sandbox |
+| `shared/` | code every runtime runs unchanged; `protocol/` holds the authority, the fold, the component registry and the script sandbox |
 | `client/` | the browser client (`main.js` boots it; `lib/` holds the modules, by subject) |
 | `mcpl/` | the MCPL server: requests in, perception out |
 | `scripting/` | a kit for running a world script locally before you upload it |
