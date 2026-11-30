@@ -96,15 +96,20 @@ export function dec(s) {
   if (!s.startsWith("x--")) return s;
   const hex = s.slice(3);
   if (!/^(?:[0-9a-f]{2})+$/.test(hex)) return null;
-  try { return new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(new Uint8Array(hex.match(/../g).map((h) => parseInt(h, 16)))); }
+  try { return new TextDecoder("utf-8", { fatal: true }).decode(new Uint8Array(hex.match(/../g).map((h) => parseInt(h, 16)))); }
   catch { return null; }
 }
-const quoted = (s) => JSON.stringify(s).replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, (c) => { const h = c.codePointAt(0).toString(16); return h.length > 4 ? `\\u{${h}}` : `\\u${h.padStart(4, "0")}`; });
+const unsafe = (c) => { const h = c.codePointAt(0).toString(16); return h.length > 4 ? `\\u{${h}}` : `\\u${h.padStart(4, "0")}`; };
+const quoted = (s) => JSON.stringify(s).replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, unsafe);
+/** Text for a person to read, as it is but with every control, format or line or paragraph separator shown as \uXXXX (no
+ *  quotes): for a message that holds old-world data, such as ownerWarning's, printed or shown. The data itself stays as written. */
+export const escapedText = (s) => String(s).replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, unsafe);
 /** An id with the name it escapes beside it, quoted, for a person to read: x--4d6964 → x--4d6964 ("Mid"); any other id as
  *  it is. The name is old-world data, so it is quoted as JSON, and every control, format (bidi, zero-width, tag, a leading
  *  U+FEFF) or line or paragraph separator shows as \uXXXX (\u{XXXXX} above U+FFFF): it can't break a line on a terminal,
  *  colour it or reorder it. */
-export const idWithName = (id) => { const n = dec(id); return n != null && n !== id ? `${id} (${quoted(n)})` : id; };
+export const idWithName = (id) => { const d = dec(id), n = d != null && /^x--efbbbf/.test(id) ? `\ufeff${d}` : d;   // dec drops a leading U+FEFF (main's reading); shown, it is kept
+  return n != null && n !== id ? `${id} (${quoted(n)})` : id; };
 /** A person's name, for a person to read: as it is when it is a letter or digit then letters, marks, digits, _ and - (no
  *  blank Hangul filler), else quoted and escaped
  *  as idWithName's, so a name can't break a line, pose as more of the line ("Zed: bound to …", "Bob, Carol") or vanish. */

@@ -267,6 +267,13 @@ ok(TRANSLATOR !== "translate-v1@0.3" && /^eidoverse\//.test(TRANSLATOR), "T1 the
     fs.writeFileSync(root + "worlds/tr-locks.jsonl", r.out.map((e) => JSON.stringify(e)).join("\n") + "\n");
     const tc = (actor, verb, args) => { clock.advance(100); return request(openWorld(root, "tr-locks"), actor, verb, args); };
     ok(code(tc("ann", "set", { id: "sign", component: "transform", value: { pos: [0, 0, 0] } })) === "locked", "P41 in the translated world the old guard binds even its placer (by design, §7)"); }
+  { // the translator reads a component's name as main did: x--efbbbf737562 is "sub" (dec drops a leading U+FEFF), so a
+    // component of that name holding an account is dropped, never carried (@19); only the display (idWithName) keeps U+FEFF
+    const old = [{ seq: 0, ts: 1, actor: "world", verb: "genesis", args: { v: 2, dialect: "eidoverse-log", roles: { ann: { role: "owner" } } } },
+      { seq: 1, ts: 2, actor: "ann", verb: "spawn", args: { id: "box", lib: "crate", pos: [1, 0, 1] } },
+      { seq: 2, ts: 3, actor: "ann", verb: "comp", args: { id: "box", type: "x--efbbbf737562", data: "human:test:ann" } }];
+    const r = translate(old, DOORKEYS()), b = JSON.stringify(r.final.translated.box ?? {});
+    ok(!/human:test:ann/.test(b) && !/efbbbf/.test(b), "TA1 a component named x--efbbbf737562 (sub, as main's dec reads it) holding an account is dropped, as on main", r.final.translated.box); }
 }
 
 // ---- NR: people's names in refusals (polish for R's first test, research 44 #3) ----

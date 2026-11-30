@@ -30,7 +30,7 @@ import { foundWorld, isWorldSaved } from "../server/worldlog.ts";
 import { syncDir, syncTree } from "../server/durable.ts";
 import { translateV1World, reportV1World, warmHulls, guardsNamed, approvalProblem, makeApproval, ownerWarning, ownerRecognised, oldOwners, ownerlessRefusal, NO_FOUNDER, translatorProvenance, type Approval } from "./import-v1/world.ts";
 import { contentAddressOf } from "../server/eidoindex.ts";
-import { nameShown } from "../shared/protocol/names.js";
+import { nameShown, escapedText } from "../shared/protocol/names.js";
 import { custodyAt } from "../server/custody.ts";
 import { custodyFileIn } from "../server/keyfiles.ts";
 import { openLive, isWorldDir, SWAP_MARKER, isSwapUnfinished } from "../server/livehost.ts";
@@ -131,7 +131,7 @@ function dryRun(D: string, name: string, words = name) {   // words: the command
   console.log(`trial period: ${report.trial}`);
   sayPeople(report.people);
   for (const b of report.bans ?? []) console.log(b.account ? `banned ${b.name}: holds against their account (${b.account}:…, from ${b.from})${b.check ? `; check it: ${b.check}` : ""}` : `banned ${b.name} has no account yet (${b.why}), so the ban holds against no one who signs in: bind with ${b.bind}`);
-  if (report.ownerWarning) console.log(`WARNING: ${report.ownerWarning}`);
+  if (report.ownerWarning) console.log(`WARNING: ${escapedText(report.ownerWarning)}`);   // the hashed field stays as written
   console.log(`report-hash ${hash}`);
   if (rest.includes("--json")) console.log(`report-json ${JSON.stringify({ report, hash })}`);   // one line for a program (the server's world-upgrade-review)
   if (report.refused) { console.error(report.refused); process.exit(1); }
@@ -151,7 +151,7 @@ function report(src: string, dest: string, r: ReturnType<typeof translateV1World
   if (r.sim) console.log(`physics: ${r.sim.engine?.engine ?? "the epoch was left"} — ${r.sim.launches} punt(s) set a body flying (each kept as its imported act; no launch is written), ${r.sim.rests} rest(s) logged where her sim rests them; the authority's sim layer re-checked ${r.sim.agree}/${r.sim.rests}`);
   sayPeople(r.people);
   if (r.claimed) console.log(`claimed: "${dest}" had no owner; ${r.claimed.name} (${r.claimed.account}:…), who upgraded it, is now its owner`);
-  { const w = ownerWarning(dest, r.people); if (w) console.log(`WARNING: ${w}`); }
+  { const w = ownerWarning(dest, r.people); if (w) console.log(`WARNING: ${escapedText(w)}`); }
   // the translator merges v1 `guard` into `lock` (tools/import-v1/translate-v1.js), which drops its authorship protection
   // by design (a lock is §7 Locks). Say so, so the world's owners can be told what changed and where (#394 bot 5): `where` says
   // where the ids past the first five are kept (translation.json in place; a copy keeps the old log, so its dry run lists them)

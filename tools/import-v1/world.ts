@@ -22,7 +22,7 @@ import { simFold } from "../../shared/protocol/simlayer.js";
 import { translate, TRANSLATOR, translatorVersion, DROPPED, deferredFeatures, deferredRefusal, watchGrants, watchRefusal, accountIn, isAccount, isAccountName } from "./translate-v1.js";
 import { sha256 } from "../../shared/protocol/hash.js";
 import { jcs } from "../../shared/protocol/fold.js";
-import { idWithName, nameShown } from "../../shared/protocol/names.js";
+import { idWithName } from "../../shared/protocol/names.js";
 import { putBlobFile } from "../../server/durable.ts";
 import { v1FoldBuild } from "./build.ts";
 import { provenanceAt } from "../../server/provenance.ts";
@@ -234,7 +234,7 @@ export function ownerWarning(world: string, people: Any[] = []): string | null {
   const owners = people.filter((p) => p.role === "owner");
   if (owners.some((p) => p.account)) return null;
   const how = `a server operator still enters it and can bind them (bun tools/operator/operator-repair.ts bind ${world} <name> <their account>) or give it to someone with operator-repair set (docs/operator/TRANSLATING-OLD-WORLDS.md)`;
-  return owners.length ? `no owner of "${world}" is bound to an account: ${owners.map((p) => nameShown(p.name)).join(", ")}. Until one is, nobody who signs in is its owner; ${how}`
+  return owners.length ? `no owner of "${world}" is bound to an account: ${owners.map((p) => p.name).join(", ")}. Until one is, nobody who signs in is its owner; ${how}`
     : `"${world}" has no owner at all after the upgrade; ${how}`;
 }
 /** The owners' note names the things still guarded at the end (translate-v1 guardIds), an escaped id with its old name beside

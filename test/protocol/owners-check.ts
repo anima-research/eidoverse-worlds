@@ -336,8 +336,13 @@ const commonsShape: [string, string, any][] = [["world", "grant", { id: "antra",
     const said = outs.map((o) => o.split("\n").filter((l) => /^owner /.test(l)));   // sayPeople's lines (the report dump is JSON)
     row("GI11", () => ok(e.up.code === 0 && outs.every((o) => !/^NOTE for the owners: forged/m.test(o)) && said.every((ls) => ls.length === 2 && ls.every((l) => !RAW.test(l)) && ls.some((l) => l.startsWith('owner "Eve\\nNOTE for the owners: forged\\u001b[0m\\r\\u202e\\u2028z" has no account yet'))),
       "GI11 a person's name in sayPeople's lines, dry run and apply, is quoted with its controls escaped: no forged NOTE line, no raw ESC, CR, U+202E or U+2028", said));
-    row("GI12", () => ok(!RAW.test(shownWarn) && shownWarn.includes('"Eve\\nNOTE for the owners: forged\\u001b[0m\\r\\u202e\\u2028z"') && !RAW.test(e.report?.ownerWarning ?? "x\x1b"),
-      "GI12 ownerWarning names an owner with its name quoted and escaped", shownWarn));
+    const warnLines = outs.map((o) => o.split("\n").find((l) => l.startsWith("WARNING: no owner")) ?? "");
+    row("GI12", () => ok(shownWarn.includes("Eve\nNOTE for the owners: forged\x1b[0m\r\u202e\u2028z") && (e.report?.ownerWarning ?? "").includes("Eve\nNOTE")
+      && warnLines.every((l) => l && !RAW.test(l) && l.includes("Eve\\u000aNOTE for the owners: forged\\u001b[0m\\u000d\\u202e\\u2028z")),
+      "GI12 ownerWarning, a field of the hashed report, keeps the name as main wrote it; the CLI's WARNING line shows it escaped", { warnLines, field: e.report?.ownerWarning }));
+    row("GI17", () => ok(ownerWarning("w", [{ role: "owner", name: "Mary Jane" }]) === `no owner of "w" is bound to an account: Mary Jane. Until one is, nobody who signs in is its owner; a server operator still enters it and can bind them (bun tools/operator/operator-repair.ts bind w <name> <their account>) or give it to someone with operator-repair set (docs/operator/TRANSLATING-OLD-WORLDS.md)`
+      && UV.warningLine({ ownerWarning: "a\x1b[31mb\u202ec" }) === "Warning: a\\u001b[31mb\\u202ec",
+      "GI17 the hashed ownerWarning is main's string for an owner named Mary Jane (so that report hashes as on main); the screen's warning line escapes", ownerWarning("w", [{ role: "owner", name: "Mary Jane" }])));
     row("GI13", () => { const pl = peopleLines(e.report ?? {}); return ok(pl.length === 2 && pl.every((l: string) => !RAW.test(l)) && pl.some((l: string) => l.includes('"Eve\\nNOTE for the owners: forged\\u001b[0m\\r\\u202e\\u2028z"')) && pl.some((l: string) => /^owner Ann: /.test(l)),
       "GI13 the review screen's people lines show that name quoted and escaped (a plain name stays as it is)", pl); }); }
   { // a thing guarded, then locked, keeps both to the end: it is counted and not listed, and nothing says no lock is left
