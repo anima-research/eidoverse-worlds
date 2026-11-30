@@ -93,11 +93,12 @@ const M: Mutant[] = [
     find: "// Persist before publishing: a line reaches memory", repl: "// Persist before publishing:  a line reaches memory", suite: "reset-race", rows: [], expect: 1 },
 ];
 
-// the gate's pieces (blockers-mutants-a…e in suites.ts), balanced by measured time; each runs the CONTROL too, and every
+// the gate's pieces (blockers-mutants-a…e in suites.ts), split by the measured time of an inplace run (below; e itself
+// first ran in a local gate on 11-29, 224 s, and has no CI time yet); each runs the CONTROL too, and every
 // mutant is in exactly one piece (checked below, in every piece, so a mutant added to M and to no group fails them all)
 // Each inplace mutant is a whole inplace-check run, ~165 world.ts processes one after another (in the gate's timed-out
-// runs of a, 98–146 s each), so no piece holds more than three: a held five and timed out at 550 s under load (local
-// gates took 430–545 s for it)
+// runs of a, 98–146 s each), so no piece holds more than three inplace mutants (c and d hold many quick ones): a held
+// five and timed out at 550 s under load (local gates took 430–545 s for it)
 const GROUPS: Record<string, string[]> = {
   a: ["B8", "B9", "M6a"],                                                                     // inplace
   b: ["M6b", "M6d", "M6e"],                                                                   // inplace

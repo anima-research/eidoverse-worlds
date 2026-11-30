@@ -57,6 +57,7 @@ await cdp.send("Fetch.enable", { patterns: [{ urlPattern: "https://*" }] });
 const UNTRUSTED = "untrusted-b2probe.example.net", TRUSTED = "b2probe.vrcdn.live";
 const sawHost = (h: string) => outside.some((u) => { try { return new URL(u).hostname === h; } catch { return false; } });
 
+let paced = 0; const unwritten: any[] = [];   // write()'s record, read by W1 after the try
 try {
   await cdp.send("Page.addScriptToEvaluateOnNewDocument", { source: `window.__errs = []; addEventListener('error', (e) => __errs.push('error: ' + e.message)); try { localStorage.removeItem('eido.allowUntrustedLinks'); } catch {}` });
   await cdp.send("Page.navigate", { url: `${BASE}/?name=${ME}&world=${WORLD}` });
@@ -67,17 +68,18 @@ try {
   check("B1 world", await waitFor(`import('/lib/net.js').then((m) => m.replicaActive())`));
   // the media modules are loaded by the page (main.js imports them): wait for them to answer
   await waitFor(`Promise.all([import('/lib/realize/sounds.js'), import('/lib/realize/pictures.js'), import('/lib/realize/texts.js'), import('/lib/realize/lookats.js')]).then(() => true)`);
-  // every write's reply is read: a `rate` refusal (the busy meter's: server/requestwire.ts, 3 s of the authority's time per
-  // connection per 10 s, which a loaded host spends sooner) is waited out and sent again, and any other refusal is kept
+  // every write's reply is read: a `rate` refusal is waited out and sent again, and anything else that isn't ok is kept
   // for W1, so no write is lost unseen (Windows CI #363: `post`'s create, the one after the 34 loops, was refused unread
-  // and TXT2 found no sign). Only `rate` is sent again: the meter refuses before the authority writes anything, while an
-  // evaluate that threw may have landed (a create sent twice would mint a second entity), so that is kept for W1
-  let paced = 0; const unwritten: any[] = [];
+  // and TXT2 found no sign). `rate` comes from the busy meter (server/requestwire.ts: 3 s of the authority's time per
+  // connection per 10 s, which a loaded host spends sooner) or the authority's own act rate (authority/gate.js); both
+  // refuse before anything is written, so only `rate` is sent again. An evaluate that threw, or a reply with no refusal
+  // in it, may have landed (a create sent twice would mint a second entity), so those go to W1 too
   const write = async (verb: string, args: any) => {
-    let threw: string | null = null;
-    const r = await tryUntil(`${verb} ${args.id} gets past the busy meter`, async () => { let r; try { r = await req(verb, args); } catch (e) { threw = String(e).slice(0, 200); return { threw }; }
-      if (r?.refused?.code === "rate") { paced++; return null; } return r; }, { ms: 12_000, step: 1000 });
-    if (!r?.ok) unwritten.push({ verb, id: args.id, refused: threw ? `the evaluate threw (it may have landed): ${threw}` : r?.refused ?? "still rate-refused at the deadline" });
+    const out = await tryUntil(`${verb} ${args.id} gets past the rate limits`, async () => { let r; try { r = await req(verb, args); } catch (e) { return { threw: String(e).slice(0, 200) }; }
+      if (r?.refused?.code === "rate") { paced++; return null; } return { r }; }, { ms: 12_000, step: 1000 });
+    const r = out?.r;
+    if (!r?.ok) unwritten.push({ verb, id: args.id, refused: !out ? "still rate-refused at the deadline" : out.threw ? `the evaluate threw (it may have landed): ${out.threw}`
+      : r?.refused ?? `a reply with no refusal in it (it may have landed): ${JSON.stringify(r) ?? String(r)}` });
     return r;
   };
   const empty = (id: string, pos: number[], components: any = {}) => write("create", { id, components: { transform: { pos }, ...components } });
@@ -181,9 +183,11 @@ try {
   check("HIS1 History › biggest contributors: who made it, in the Credits words", await waitFor(`/made it/.test(document.querySelector('[data-frame="history"]')?.textContent ?? '')`, 6000),
     await evalJson(`(document.querySelector('[data-frame="history"]')?.textContent ?? '').slice(0, 300)`));
 
-  check("W1 every write the probe made was taken (a `rate` refusal waited out and sent again; any other refusal named here)", unwritten.length === 0, { unwritten, paced });
   check("no page errors", !(await evalJson(`__errs.length`)), await evalJson(`__errs`));
 } catch (e: any) { check("probe ran to the end", false, String(e?.stack ?? e).slice(0, 500)); }
+// after the try: a write refused early can make a later step throw, and W1 still names it, every one (no 600-char cap)
+check0("W1 every write the probe made was taken (a `rate` refusal waited out and sent again; anything else named here)", unwritten.length === 0,
+  unwritten.length ? `${unwritten.length} not taken (paced ${paced}×): ${unwritten.map((u) => `${u.verb} ${u.id}: ${typeof u.refused === "string" ? u.refused : `${u.refused.code} (${u.refused.reason})`}`).join("; ")}` : "");
 console.log(`[batch2-probe] ${tally.passed} passed, ${tally.failed} failed`);
 await cleanup(tally.failed ? 1 : 0);
 process.exit(tally.failed ? 1 : 0);
