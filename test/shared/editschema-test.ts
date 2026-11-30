@@ -222,7 +222,7 @@ console.log("\ndescribeSchema reads like an inspector:");
   const t3 = describeSchema(inspectSchema(world.k, "k", { world }));
   check("read-only fields say why (a part-socket occupant)", /read-only: rides truck's moving part arm/.test(t3), t3.split("\n").filter((l) => /pos\.x/.test(l)).join(" || "));
   const lw = { ...world, k: { ...world.k, lock: true } }, t3l = describeSchema(inspectSchema(lw.k, "k", { world: lw }));
-  check("a locked part-socket occupant's read-only fields give the reason they are read-only (it rides the part), not the lock", /read-only: rides truck's moving part arm/.test(t3l) && !/read-only: locked/.test(t3l), t3l.split("\n").filter((l) => /pos\.x/.test(l)).join(" || "));
+  check("a locked part-socket occupant (an old-spelling record: parent.socket names the carrier's socket) gives the reason its fields are read-only (it rides the part), not the lock", /read-only: rides truck's moving part arm/.test(t3l) && !/read-only: locked/.test(t3l), t3l.split("\n").filter((l) => /pos\.x/.test(l)).join(" || "));
   const t4 = describeSchema(inspectSchema({ ...cargo, lock: true }, "k"));
   check("a locked thing is NOT read-only in the description (the door asks; §7 Locks)", !/read-only/.test(t4) && /pos\.x = 0/.test(t4), t4.split("\n").filter((l) => /pos\.x/.test(l)).join(" || "));
   check("parseEntry passes numbers and refuses garbage", parseEntry(4, 0) === 4 && parseEntry("x", 0) === null);

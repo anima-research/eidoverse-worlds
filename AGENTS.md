@@ -162,8 +162,9 @@ These are the built-in defaults: an owner may switch any permission of member, b
 The rule is keyed on *what changes*, not on which request carried it
 (the rights table in `shared/protocol/authority/gate.js`), and what a write
 needs is a permission, not a rank (rank still gates grants and locks: lifting
-one takes its setter's rank or above, §7 Locks): a thing needs `build` (or
-`editOthers` if someone else made it); `@world.blueprints:*` needs `build`, and so does
+one takes, in a world with an owner, a rank of at least builder and at least
+its setter's, §7 Locks): a thing needs `build` (or `editOthers` if someone
+else made it); `@world.blueprints:*` needs `build`, and so does
 the ground (`terrain`, `terrain-feature:*`, `terrain-tile:*`); `assets:*`
 needs `generate`, the world's look (sky, grass, water, bounds,
 spawn, about) needs `editWorld`; `roles:*` follows the grant rule (an owner,
@@ -369,8 +370,7 @@ angles are typed in degrees. A child's transform is LOCAL to its parent.
 **The world itself is `@world`**: `inspect {id: "@world"}` shows its Sky,
 Weather, Terrain and Grass, and `edit` writes `sky.tz sky.hours sky.clouds
 weather.state terrain.amplitude grass.density …` (the `editWorld` permission; `terrain.*` takes `build`).
-In `inspect`, a locked thing's pose stays editable, and only a thing
-riding a moving part has a read-only pose. The authority refuses an edit
+In `inspect`, a locked thing's pose stays editable. The authority refuses an edit
 to a locked thing and says why. Someone who may lift the lock can still
 send the edit with `throughLock: true`. With `dry: true`, the authority
 checks the edit without writing it. `measure` (below) is geometry;
@@ -473,8 +473,9 @@ new model or removal. Using it stays open: a handler's own writes may
 change its state (a door's `open`, a label) but never move, re-parent,
 swap or remove it. A lock **prevents accidents, not disputes**. To lift a
 lock (`delete {id, component: "lock"}`) or act through it with
-`throughLock: true`, you need the right to edit the thing and a rank at or
-above the lock setter's. History shows who did it. A lock binds authoring,
+`throughLock: true`, you need the right to edit the thing. In a world with an
+owner, you also need a rank of at least builder and at least the lock
+setter's. History shows who did it. A lock binds authoring,
 not motion: a swinging locked thing keeps swinging. Browser builders have the same as a 🔒 checkbox on the
 inspector. (Worlds translated from the old protocol carry their `guard`s
 as locks.)

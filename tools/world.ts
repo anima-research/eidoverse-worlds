@@ -157,7 +157,7 @@ function report(src: string, dest: string, r: ReturnType<typeof translateV1World
   // where the ids past the first five are kept (translation.json in place; a copy keeps the old log, so its dry run lists them)
   if (r.stats.guards) { const g = r.stats.guards, live = r.stats.guardsLive;
     console.log(`NOTE for the owners: the old world had ${g === 1 ? "1 guarded entity, and the translation turned its guard" : `${g} guarded entities, and the translation turned each guard`} into a lock.`
-      + (live ? ` ${live === 1 && g === 1 ? "The guarded entity" : `${live} of those entities`} still had ${live === 1 ? "its" : "their"} guard at the end${guardsNamed(r.stats.guardIds, where)}.` : ` None of those entities still had its guard at the end, so no such lock is left.`)
+      + (live ? ` ${live === 1 && g === 1 ? "The guarded entity" : `${live} of those entities`} still had ${live === 1 ? "its" : "their"} guard at the end${guardsNamed(r.stats.guardIds, where)}.` : g === 1 ? " That entity did not end with only a guard, so there is no list." : " None of them ended with only a guard, so there is no list.")
       + ` A lock binds everyone, even whoever placed the entity. To lift a lock, you must be allowed to delete the lock. Your rank must also be at least builder and at least that of whoever set it. `
       + `A guard used to let only the placer or an owner change an entity. That rule is gone (§7 Locks).`); }
 }

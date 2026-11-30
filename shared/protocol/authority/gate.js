@@ -168,8 +168,8 @@ function admit(w, st, who, ops) {
     norm.flatMap((o, i) => (fuOps.has(o) ? [i] : [])));
 }
 // A lock binds everyone, the locker and owners included (§7 Locks). `throughLock: true` lets anyone who may lift it act through
-// it, for the asker's OWN writes only (a capability never acts through a lock). Who may lift it: anyone at its setter's
-// rank NOW or above who may also delete the component.
+// it, for the asker's OWN writes only (a capability never acts through a lock). Who may lift it: anyone at the lock's
+// strength or above (lockStrength: the setter's rank NOW, at least builder; member with no owner) who may also delete the component.
 function lockCheck(w, st, who, role, k, op, at) {
   const strength = lockStrength(w, st, k);
   const below = !who.cap && rankOf(st, who.actor) < strength;
@@ -179,10 +179,10 @@ function lockCheck(w, st, who, role, k, op, at) {
   const by = lastSetterOf(w, k, "lock"); const whose = by && !by.deleted ? ` (locked by ${said(by.by)} at ${by.seq})` : "";
   const what = k === op.id ? `${op.id} is locked${whose}, so ${at} can't change` : `${op.id} is attached to ${k}, which is locked${whose}, so ${at} can't change`;
   const fix = CTX.through && who.cap ? `throughLock covers only your own edits, not a handler, a held thing or a script acting for you, so the lock stands for this route; someone who may unlock it can (delete {id: '${k}', component: 'lock'})`
-    : below ? `this lock is ${lockWord(strength, wcOf(st))} (its setter's rank); you are ${role}; ask someone who may build here, at that rank or above, to unlock it (delete {id: '${k}', component: 'lock'})`
+    : below ? `only ${lockWord(strength, wcOf(st))} may lift this lock, and you are ${role}. To unlock it, ask someone at that rank or above who may edit the thing; the request: delete {id: '${k}', component: 'lock'}`
     : mayUnlock ? `send the same request with throughLock: true, or unlock it first: delete {id: '${k}', component: 'lock'}. A lock stops accidents; history shows who lifted it`
-    : who.cap ? `the lock stands for a handler, a held thing or a script acting for you; someone who may unlock it can (delete {id: '${k}', component: 'lock'})`
-    : `to unlock it, you need ${miss === "build" ? "the build permission" : needWords(miss)} here (delete {id: '${k}', component: 'lock'}); you are ${role}`;
+    : who.cap ? `this request can't act through the lock. To lift the lock, ask someone who may unlock it; the request: delete {id: '${k}', component: 'lock'}`
+    : `you are ${role}, and unlocking this needs ${miss === "build" ? "the build permission" : needWords(miss)} here; the request: delete {id: '${k}', component: 'lock'}`;
   refuse("locked", what, fix, { lock: k, rank: strength, ...(by && !by.deleted ? { by: by.by } : {}), mayLift: mayUnlock });   // the padlock's question offers its buttons on true only
 }
 // A write to a lock itself: setting, re-setting or removing a lock on a locked thing is lifting it, so it needs the

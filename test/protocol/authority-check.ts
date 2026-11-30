@@ -26,7 +26,7 @@ import { makeReplica, wireState, stateFromWire } from "../../shared/protocol/rep
 import { simFold, digestOf, restsOf } from "../../shared/protocol/simlayer.js";
 import { MODELS, LAB_CATALOGUE } from "../harness/labmodels.js";
 import { enc, encName, dec } from "../../shared/protocol/names.js";
-import { refusalText, lockVerb, lockQuestion, lockChoices } from "../../shared/protocol/refusal.js";
+import { refusalText, lockVerb, lockQuestion, lockChoices, plainRefusal } from "../../shared/protocol/refusal.js";
 import { VERBSPEC } from "../../shared/protocol/verbspec.js";
 import { custodyAt } from "../../server/custody.ts";
 import { translate, TRANSLATOR } from "../../tools/import-v1/translate-v1.js";
@@ -1358,8 +1358,19 @@ ok(call("olive", "set", { id: "@world", component: "bounds", value: { min: [-50,
   const b = mv("bob"), a = mv("ann");
   ok(mk.every((r) => r.ok) && code(b) === "locked" && b.refused?.mayLift === false && code(a) === "locked" && a.refused?.mayLift === true,
     "LK122 a locked refusal carries mayLift: false for a same-rank builder who may not delete the lock, true for the owner", [mk.map((r) => r.refused), b.refused, a.refused]);
-  ok(/you need the editOthers permission here/.test(b.refused?.fix ?? "") && !/build permission|rank/.test(b.refused?.fix ?? ""),
-    "LK122b …and its advice names what that builder lacks (editOthers), not the build permission or a rank they already hold", b.refused?.fix); }
+  ok(/needs the editOthers permission here/.test(b.refused?.fix ?? "") && !/build permission|rank/.test(b.refused?.fix ?? "") && /editOthers/.test(plainRefusal("move it", b)),
+    "LK122b …and its advice names what that builder lacks (editOthers), not the build permission or a rank they already hold, in the words the browser keeps too", [b.refused?.fix, plainRefusal("move it", b)]); }
+// LK122c: an asker below the lock's strength is told the strength by its name and asked to find someone at or above it who
+// may edit the thing (not "who may build"), in words the browser keeps (the request comes after them)
+{ clock.advance(100); const W = () => openWorld(root, "lk122c");
+  const R = (actor, verb, args) => { clock.advance(2000); return request(W(), actor, verb, args); };
+  R("ann", "create-world", { title: "lk122c" });
+  R("ann", "set", { id: "@world", component: "role-defs", value: { member: { can: { build: true, editOthers: true } } } });
+  R("ann", "set", { id: "@world", component: "roles:mo", value: { role: "member" } }); R("ann", "set", { id: "@world", component: "roles:eve", value: { role: "builder" } });
+  const mk = [R("eve", "create", { id: "evecrate", model: "crate" }), R("eve", "set", { id: "evecrate", component: "lock", value: true })];
+  const m = R("mo", "set", { id: "evecrate", component: "transform", value: { pos: [1, 0, 0] } }), plain = plainRefusal("move it", m);
+  ok(mk.every((r) => r.ok) && code(m) === "locked" && !/setter's rank\)|who may build/.test(m.refused?.fix ?? "") && /Builder and up/.test(plain) && /who may edit the thing/.test(plain),
+    "LK122c below the lock's strength: the advice names it (Builder and up) and someone who may edit the thing, in the words the browser keeps", [m.refused?.fix, plain]); }
 
 // SR1 (review 10-12 S1-1): a socket child is part of its host. Creating one, re-parenting one, or setting its socket or
 // transform is an edit of the host's seats: the host's rights (a builder without editOthers can't seat ann's car) and the

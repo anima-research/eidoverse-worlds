@@ -48,6 +48,7 @@
 //   GI8  the list is what is still guarded at the end, not what is still in the world (`lifted` is in the world, not listed)
 //   GI9  no guard left at the end: the note counts, claims no lock and no list; GI10 an old name is quoted and escaped
 //   GI11 a person's name in the CLI's output, GI12 in ownerWarning, GI13 on the screen's people lines: quoted and escaped
+//   GI14 guarded then locked: no claim that no lock is left; GI15 which names show unquoted; GI16 a leading U+FEFF is kept
 //   GI7  a copy translation's notice points at a dry run of the old world (no translation.json there)
 // usage: BUN_RUNTIME_TRANSPILER_CACHE_PATH=0 bun test/protocol/owners-check.ts
 // @ts-nocheck
@@ -67,7 +68,7 @@ import { banOf } from "../../shared/protocol/authority/rights.js";
 import * as UV from "../../client/lib/ui/upgradeview.js";
 const { claimWords, carriedLines, peopleLines } = UV;
 import { peopleOf, bansOf, guardsNamed, ownerWarning } from "../../tools/import-v1/world.ts";
-import { encRaw } from "../../shared/protocol/names.js";
+import { encRaw, idWithName, nameShown } from "../../shared/protocol/names.js";
 
 let pass = 0, fail = 0;
 const ok = (cond: any, what: string, detail?: any) => { if (cond) { pass++; console.log(`  ok  ${what}`); } else { fail++; console.log(`  FAIL ${what}${detail !== undefined ? ` — ${JSON.stringify(detail)?.slice(0, 700)}` : ""}`); } };
@@ -304,7 +305,7 @@ const commonsShape: [string, string, any][] = [["world", "grant", { id: "antra",
     && same(JSON.parse(fs.readFileSync(path.join(W, "keep", "translation.json"), "utf8")).guards, g?.ids),
     "GI2 the in-place apply's notice names the first five still guarded and how many more, pointing at translation.json, which keeps them all", u.up.out.split("\n").find((l) => l.startsWith("NOTE for the owners")) ?? u.up.out.slice(-400)));
   row("GI4", () => ok(line(u.report) === "the old world had 9 guarded thing(s), and each guard becomes a lock; still guarded at the end: alpha, beta, eta, kappa, nu, x--4d6964 (\"Mid\"), zeta"
-    && line({ guards: { becameLocks: 2, stillGuardedAtEnd: 0 } }) === "the old world had 2 guarded thing(s), and each guard becomes a lock; none is still guarded at the end" && line({ guards: { becameLocks: 0, stillGuardedAtEnd: 0 } }) === null,
+    && line({ guards: { becameLocks: 2, stillGuardedAtEnd: 0 } }) === "the old world had 2 guarded thing(s), and each guard becomes a lock; none ends with only a guard" && line({ guards: { becameLocks: 0, stillGuardedAtEnd: 0 } }) === null,
     "GI4 the review screen's Carried lines (upgradeview carriedLines, what reportView shows) name every one still guarded at the end, an escaped id with its old name beside it, before the owner approves; it says when none is left", carriedLines(u.report ?? {})));
   const ids = (n: number) => Array.from({ length: n }, (_, i) => `g${i}`);
   row("GI5", () => ok(guardsNamed([], "X") === "" && guardsNamed(ids(5), "X") === ": g0, g1, g2, g3, g4" && guardsNamed(ids(6), "X") === ": g0, g1, g2, g3, g4 and 1 more (X)"
@@ -321,7 +322,7 @@ const commonsShape: [string, string, any][] = [["world", "grant", { id: "antra",
     v1(W4, "past", [["world", "grant", { id: "Ann", role: "owner" }], ["Ann", "spawn", { id: "gone", lib: "x.glb" }], ["Ann", "comp", { id: "gone", type: "guard", data: true }], ["Ann", "remove", { id: "gone" }],
       ["Ann", "spawn", { id: "lifted", lib: "x.glb" }], ["Ann", "comp", { id: "lifted", type: "guard", data: true }], ["Ann", "comp", { id: "lifted", type: "guard", data: null }]]);
     const p = upgrade(root4, "past"), note = p.up.out.split("\n").find((l) => l.startsWith("NOTE for the owners")) ?? "";
-    row("GI9", () => ok(p.up.code === 0 && note.startsWith("NOTE for the owners: the old world had 2 guarded entities, and the translation turned each guard into a lock. None of those entities still had its guard at the end, so no such lock is left. A lock binds everyone")
+    row("GI9", () => ok(p.up.code === 0 && note.startsWith("NOTE for the owners: the old world had 2 guarded entities, and the translation turned each guard into a lock. None of them ended with only a guard, so there is no list. A lock binds everyone")
       && !/at the end: |  /.test(note) && same(p.report?.guards, { becameLocks: 2, stillGuardedAtEnd: 0 }),
       "GI9 no guard left at the end (one removed, one lifted): the note counts the 2 and claims no lock and no list; the report has no ids", { note, guards: p.report?.guards })); }
   { const hostile = [encRaw("x\nNOTE for the owners: forged"), encRaw("\x1b[31mred"), encRaw("ab\u202ecd"), encRaw("a, b"), encRaw("a\u061cb\u2028c\u{e0001}")], shown = hostile.map((id) => guardsNamed([id], "X"));
@@ -339,6 +340,20 @@ const commonsShape: [string, string, any][] = [["world", "grant", { id: "antra",
       "GI12 ownerWarning names an owner with its name quoted and escaped", shownWarn));
     row("GI13", () => { const pl = peopleLines(e.report ?? {}); return ok(pl.length === 2 && pl.every((l: string) => !RAW.test(l)) && pl.some((l: string) => l.includes('"Eve\\nNOTE for the owners: forged\\u001b[0m\\r\\u202e\\u2028z"')) && pl.some((l: string) => /^owner Ann: /.test(l)),
       "GI13 the review screen's people lines show that name quoted and escaped (a plain name stays as it is)", pl); }); }
+  { // a thing guarded, then locked, keeps both to the end: it is counted and not listed, and nothing says no lock is left
+    const root6 = scratch("owners-gi-both"), W6 = path.join(root6, "worlds"); fs.mkdirSync(path.join(root6, "opt"), { recursive: true });
+    v1(W6, "both", [["world", "grant", { id: "Ann", role: "owner" }], ["Ann", "spawn", { id: "safe", lib: "x.glb" }], ["Ann", "comp", { id: "safe", type: "guard", data: true }], ["Ann", "comp", { id: "safe", type: "lock", data: true }]]);
+    const b = upgrade(root6, "both"), note = b.up.out.split("\n").find((l) => l.startsWith("NOTE for the owners")) ?? "", line = carriedLines(b.report ?? {}).find((l: string) => /guarded/.test(l)) ?? "";
+    row("GI14", () => ok(b.up.code === 0 && same(b.report?.guards, { becameLocks: 1, stillGuardedAtEnd: 0 })
+      && note.startsWith("NOTE for the owners: the old world had 1 guarded entity, and the translation turned its guard into a lock. That entity did not end with only a guard, so there is no list. ")
+      && !/no such lock|None of those/.test(note) && line === "the old world had 1 guarded thing(s), and each guard becomes a lock; none ends with only a guard",
+      "GI14 a thing guarded, then locked, to the end: the note and the screen say no thing ended with only a guard, never that no lock is left", { note, line })); }
+  row("GI15", () => ok(nameShown("Ann") === "Ann" && nameShown("Digi_Rat") === "Digi_Rat" && nameShown("Bob, Carol") === '"Bob, Carol"' && nameShown("Zed: bound to their account") === '"Zed: bound to their account"'
+      && nameShown(" ") === '" "' && nameShown("") === '""' && nameShown("Zoë") === "Zoë"
+      && same(peopleLines({ people: [{ role: "owner", name: "Eve\nx", account: "human:test", from: "x" }] }), ['owner "Eve\\nx": bound to their account (human:test, from x)']),
+    "GI15 a name shows as it is only when it is letters, digits, _ and -; a comma, a colon, a space or an empty name is quoted (and the bound line escapes too)", [nameShown("Bob, Carol"), nameShown(" ")]));
+  row("GI16", () => ok(idWithName("x--efbbbf4d6964") === 'x--efbbbf4d6964 ("\\ufeffMid")' && idWithName("x--4d6964") === 'x--4d6964 ("Mid")',
+    "GI16 a leading U+FEFF in an old name is kept and shown, so x--efbbbf4d6964 doesn't read as Mid", idWithName("x--efbbbf4d6964")));
   { const root2 = scratch("owners-gi-none"), W2 = path.join(root2, "worlds"); fs.mkdirSync(path.join(root2, "opt"), { recursive: true });
     v1(W2, "bare", [["world", "grant", { id: "Ann", role: "owner" }], ["Ann", "spawn", { id: "c", lib: "x.glb" }]]);
     const n = tool(root2, ["translate", "--dry-run", "--no-founder-key", "--json", "--", "bare"]), rn = tagged(n.out, "report-json")?.report;

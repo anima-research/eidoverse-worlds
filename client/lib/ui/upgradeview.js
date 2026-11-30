@@ -43,7 +43,7 @@ export function claimWords(claim) {
 export function carriedLines(R) {
   const e = R.entries ?? {}, carried = [`${e.old ?? 0} old entries become ${e.new ?? 0} (${e.change ?? 0} changes)`];
   if (R.actorsRenamed) carried.push(`${R.actorsRenamed} name(s) escaped`);
-  if (R.guards?.becameLocks) carried.push(`the old world had ${R.guards.becameLocks} guarded thing(s), and each guard becomes a lock; ${R.guards.ids?.length ? `still guarded at the end: ${R.guards.ids.map(idWithName).join(', ')}` : 'none is still guarded at the end'}`);
+  if (R.guards?.becameLocks) carried.push(`the old world had ${R.guards.becameLocks} guarded thing(s), and each guard becomes a lock; ${R.guards.ids?.length ? `still guarded at the end: ${R.guards.ids.map(idWithName).join(', ')}` : 'none ends with only a guard'}`);
   if (R.models) carried.push(`${R.models.hashed ?? 0} model(s) addressed by their bytes${R.models.unhashed?.length ? `, ${R.models.unhashed.length} without bytes here` : ''}`);
   if (R.physics) carried.push(`${R.physics.launches} launch(es), ${R.physics.rests} rest(s) of the old physics`);
   if (R.source?.unparsedLines) carried.push(`${R.source.unparsedLines} line(s) of the old log don't parse and are dropped`);
