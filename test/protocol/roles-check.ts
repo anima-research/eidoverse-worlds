@@ -30,6 +30,8 @@ import { suite } from "../gate/suite.ts";
 import { LAB_CATALOGUE, MODELS as LAB_MODELS } from "../harness/labmodels.js";
 
 const argv = process.argv.slice(2);
+// --control was retired (the header says why); refuse it, so a caller asking for it never reads an ordinary green run as one
+if (argv.includes("--control")) { console.log("FAIL --control was retired (see this file's header); --mutants gives the per-gate red evidence"); process.exit(1); }
 const opt = (k: string) => { const i = argv.indexOf(`--${k}`); return i >= 0 ? argv[i + 1] : undefined; };
 
 // [name, file (under shared/), find, replace, cases that must turn red], an exact text replacement; a mutation whose text
@@ -535,11 +537,11 @@ const cases: Case[] = [
       return { self: code(s.call("bob", "unmute", { who: "bob" })), still: !!D.muteOf(s.w(), "bob") }; },
     good: (o) => o.self === "rank" && o.still },
   { id: "K5", what: "kept: a kicked or banned person's leave still settles (the server's departure sends it): their body is gone from presence", run(s) { cast(s);
-      s.call("vic", "move", { to: [0, 0, 1] }); const had = !!s.w().presence.bodies.vic; s.call("mo", "kick", { who: "vic" });
+      s.call("vic", "move", { to: [0, 0, 1] }); const had = !!s.w().presence.bodies.vic; const k = s.call("mo", "kick", { who: "vic" });
       const l = s.call("vic", "leave");
-      s.call("ann", "move", { to: [0, 0, 2] }); const had2 = !!s.w().presence.bodies.ann; s.call("mo", "ban", { who: "ann" });
-      const l2 = s.call("ann", "leave"); return { had, l: show(l), body: !!s.w().presence.bodies.vic, had2, l2: show(l2), body2: !!s.w().presence.bodies.ann }; },
-    good: (o) => o.had && o.l === "ok" && !o.body && o.had2 && o.l2 === "ok" && !o.body2 },   // had: the move made the body the leave must settle
+      s.call("ann", "move", { to: [0, 0, 2] }); const had2 = !!s.w().presence.bodies.ann; const b = s.call("mo", "ban", { who: "ann" });
+      const l2 = s.call("ann", "leave"); return { had, kick: show(k), l: show(l), body: !!s.w().presence.bodies.vic, had2, ban: show(b), l2: show(l2), body2: !!s.w().presence.bodies.ann }; },
+    good: (o) => o.had && o.kick === "ok" && o.l === "ok" && !o.body && o.had2 && o.ban === "ok" && o.l2 === "ok" && !o.body2 },   // had: the move made the body the leave must settle; kick/ban ok: the leave is a kicked or banned person's
   { id: "V7", what: "a muted person's refused say isn't written to the public log: neither the words nor the attempt", run(s) { cast(s);
       const m = s.call("mo", "mute", { who: "vic", minutes: 5, channels: ["chat"] }); const n0 = s.entries().length; const say = s.call("vic", "say", { text: "secret words" });
       return { mute: show(m), say: code(say), leaked: JSON.stringify(s.entries().slice(n0)).includes("secret words"), logged: s.entries().length - n0 }; },

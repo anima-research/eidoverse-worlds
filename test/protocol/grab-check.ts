@@ -35,6 +35,8 @@ import { runMutants, type Mutant } from "../gate/mutants.ts";
 import { LAB_CATALOGUE, MODELS as LAB_MODELS } from "../harness/labmodels.js";
 
 const argv = process.argv.slice(2);
+// --control was retired (the header says why); refuse it, so a caller asking for it never reads an ordinary green run as one
+if (argv.includes("--control")) { console.log("FAIL --control was retired (see this file's header); --mutants gives the per-gate red evidence"); process.exit(1); }
 const opt = (k: string) => { const i = argv.indexOf(`--${k}`); return i >= 0 ? argv[i + 1] : undefined; };
 
 // ---------------- the mutation driver (it re-runs this file as child processes) ----------------
@@ -155,7 +157,7 @@ const G = await import(TREE + "shared/grab.js");
 const SB = await import(TREE + "shared/protocol/sandbox.js");
 const ST = await import(TREE + "shared/protocol/authority/storage.js");
 const ES = await import(TREE + "shared/editschema.js");
-const PC = await import(TREE + "server/posecheck.ts").catch(() => import(ENGINE + "server/posecheck.ts"));
+const PC = await import(TREE + "server/posecheck.ts");
 const ONLY = opt("only")?.split(",") ?? null;
 const root = scratch("grab");
 

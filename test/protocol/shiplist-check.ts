@@ -26,6 +26,8 @@ import { recordComponents } from "../../shared/protocol/view.js";
 import { suite } from "../gate/suite.ts";
 
 const argv = process.argv.slice(2);
+// --control was retired (the header says why); refuse it, so a caller asking for it never reads an ordinary green run as one
+if (argv.includes("--control")) { console.log("FAIL --control was retired (see this file's header); --mutants gives the per-gate red evidence"); process.exit(1); }
 const opt = (k: string) => { const i = argv.indexOf(`--${k}`); return i >= 0 ? argv[i + 1] : undefined; };
 
 // ---------------- the mutation driver (it re-runs this file as child processes) ----------------
@@ -103,7 +105,7 @@ if (argv.includes("--mutants")) {
 // ---------------- the cases ----------------
 const T = opt("tree") ?? ENGINE;
 const only = opt("only")?.split(",") ?? null;
-const imp = async (p: string) => { try { return await import(path.join(T, p)); } catch (e) { return { __err: String(e?.message ?? e) }; } };
+const imp = (p: string) => import(path.join(T, p));   // a module the tree lacks fails the run at load, not one case later
 const D = await imp("shared/protocol/authority.js"), CAT = await imp("shared/protocol/componentspec.js"), TS = await imp("shared/protocol/verbspec.js");
 const SD = await imp("test/harness/scratchworld.ts"), TV1 = await imp("tools/import-v1/translate-v1.js"), FOLD = await imp("shared/protocol/fold.js");
 const ME = await imp("shared/motioneval.js"), ES = await imp("shared/editschema.js"), RF = await imp("shared/protocol/refusal.js");
