@@ -53,32 +53,37 @@ const waitDisk = async (pred: () => boolean, ms = 8000) => { const t0 = Date.now
 // on 11-30, in rows D6, FC1b and CB8.
 // - Frames. Some things move only when the page draws a frame: a gate's swing, a pose easing in, the camera gliding, a
 //   thing carried or set down, a panel's repaint. A loaded runner can go seconds without drawing (CI logged gaps of
-//   2.6 s and 11 s). So a wait before reading one of these counts drawn time, not wall time. Each frame adds the time
-//   since the last frame, at most 100 ms (frameloop.js caps dt at 100 ms too), so a long gap adds only 100 ms.
-//   drawnFor(ms) waits until the page has drawn for ms. untilDrawn(what, probe, ms) polls probe until it holds, or
-//   until the page has drawn for ms. Each stops waiting after ms plus 30 s of wall time, in case the page never draws.
+//   2.6 s and 11 s). So a wait before reading one of these counts drawn time, not wall time. Each frame adds what
+//   frameloop.js adds to its own clock: the time since the last frame, at most 100 ms, and nothing after a gap of over
+//   2 s. drawnFor(ms) waits until the page has drawn for ms, and never less than ms of wall time, so it is never shorter
+//   than the sleep it replaced. untilDrawn(what, probe, ms) polls probe until it holds, or until the page has drawn for
+//   ms. If the page stops drawing, drawnFor gives up after ms plus 20 s of wall time, and untilDrawn after ms plus 30 s.
 // - A stale page. waitDisk reads world.jsonl, and the page's replica gets each entry a little later. A page act sent
 //   in between carries an old expect, so the authority refuses it with `changed`, as it should.
 //   caughtUp() waits until the replica has every entry that is on disk now. Call it after a disk wait, before a page act.
-const drawnFor = (ms: number) => evalJson(`__drawnFor(${ms})`);
+const drawnFor = async (ms: number) => { if (!(await evalJson(`__drawnFor(${ms})`))) console.log(`  [shiplist-probe] The page drew almost no frames for ${ms / 1000 + 20} s. Until it draws normally again, the waits count wall time instead of drawn time.`); };
 const untilDrawn = async (what: string, probe: () => any, ms: number) => {
-  const d0 = await evalJson(`__drawnMs`); let v: any;
-  await tryUntil(what, async () => (v = await probe()) || evalJson(`__drawnMs - ${d0} >= ${ms}`), { ms: ms + 30000, step: 200 });
+  const [d0, t0] = await evalJson(`[__drawnMs, performance.now()]`); let v: any;
+  await tryUntil(what, async () => (v = await probe()) || evalJson(`__drawnMs - ${d0} >= ${ms} && performance.now() - ${t0} >= ${ms}`), { ms: ms + 30000, step: 200 });
   return v || undefined;
 };
-const caughtUp = () => { const last = entries().length - 1; return waitFor(`import('/lib/net.js').then((m) => m.replica.seq >= ${last})`, 8000); };
+const caughtUp = async (before: string) => {
+  const last = entries().length - 1;
+  if (!(await waitFor(`import('/lib/net.js').then((m) => m.replica.seq >= ${last})`, 8000))) console.log(`  [shiplist-probe] ${before} waited 8 s for the page to catch up with the disk, and it still hadn't.`);
+};
 const key = (code: string) => evalJson(`dispatchEvent(new KeyboardEvent('keydown', { code: '${code}', key: '${code}', bubbles: true })), dispatchEvent(new KeyboardEvent('keyup', { code: '${code}', key: '${code}', bubbles: true })), true`);
 const page = (js: string) => evalJson(`(async () => { ${js} })()`);
 const hint = `(document.getElementById('hintbar')?.textContent ?? '')`;
 
 try {
-  // This is the drawn clock that drawnFor (above) reads. If one wait gives up because the page has stopped drawing, the
-  // later waits count wall time, so they don't each take 30 s longer.
+  // The drawn clock, for drawnFor (above). If one wait gives up because the page has stopped drawing, later waits count
+  // wall time until the page draws a normal frame again. Otherwise each of them would take 20 s longer. One page
+  // evaluate may hold several waits, and CDP gives an evaluate only 60 s.
   await cdp.send("Page.addScriptToEvaluateOnNewDocument", { source: `window.__drawnMs = 0; window.__undrawn = false;
-    { let last = performance.now(); const f = (t) => { window.__drawnMs += Math.max(0, Math.min(100, t - last)); last = t; requestAnimationFrame(f); }; requestAnimationFrame(f); }
+    { let last = performance.now(); const f = (t) => { const d = t - last; last = t; window.__drawnMs += d < 0 || d > 2000 ? 0 : Math.min(100, d); if (d >= 0 && d <= 100) window.__undrawn = false; requestAnimationFrame(f); }; requestAnimationFrame(f); }
     window.__drawnFor = (ms) => new Promise((res) => { const d0 = window.__drawnMs, t0 = performance.now(); const tick = () => { const wall = performance.now() - t0;
-      if (window.__drawnMs - d0 >= ms || (window.__undrawn && wall >= ms)) return res(true);
-      if (wall >= ms + 30000) { window.__undrawn = true; console.warn('[shiplist-probe] The page has stopped drawing. From now on, the waits count wall time instead of drawn time.'); return res(false); }
+      if (wall >= ms && (window.__drawnMs - d0 >= ms || window.__undrawn)) return res(true);
+      if (wall >= ms + 20000) { window.__undrawn = true; return res(false); }
       setTimeout(tick, 16); }; tick(); });` });
   await cdp.send("Page.addScriptToEvaluateOnNewDocument", { source: `window.__errs = []; addEventListener('error', (e) => __errs.push('error: ' + e.message));
     window.__refused = []; window.__warned = []; window.__phys = [];
@@ -755,7 +760,7 @@ try {
   const tried = await page(`const c = await import('/lib/player/controller.js'), w = await import('/lib/world.js'), { THREE: T } = await import('/lib/core.js'), tp = await import('/lib/thingphysics.js'), n = await import('/lib/net.js');
     const ge = await import('/lib/edit/gripedit.js'); const tc = globalThis.__gripeditTest(); [...tc.panel.querySelectorAll('.gripedit-row')].find((r) => r.textContent.startsWith('grip1') && !r.textContent.includes('left')).click();
     await new Promise((z) => setTimeout(z, 300)); const r = await [...tc.panel.querySelectorAll('button')].find((b) => b.textContent === 'try it').onclick();
-    await new Promise((z) => setTimeout(z, 2500)); const o = w.entities.get('getool'); o.updateWorldMatrix(true, false); const g = w.bagOf('getool').grabbable.grips.grip1;
+    await __drawnFor(2500); const o = w.entities.get('getool'); o.updateWorldMatrix(true, false); const g = w.bagOf('getool').grabbable.grips.grip1;   // the held tool follows the hand on frames
     const gp = new T.Vector3(...g.pos).applyMatrix4(o.matrixWorld); const P = { p: new T.Vector3(), q: new T.Quaternion() }; const palm = tp.palmOf(n.net.you, 'right', P);
     return { ok: r?.ok ?? null, why: r?.refused?.reason ?? null, gap: palm ? +gp.distanceTo(P.p).toFixed(4) : null };`);
   check("GE4 try it: it is picked up by that grip, and the palm sits on the grip point (within 1 cm)", tried.ok && tried.gap !== null && tried.gap < 0.01, tried);
@@ -1096,7 +1101,7 @@ try {
   const r0 = await row();
   check("HQ2 a row is the name alone; its id and kind are on hover", r0?.label === "Clicker" && r0.sub === null && r0.title.includes(`id ${N("cuball")}`), r0);
   const pick = async (k: string) => { await evalJson(`(${H}.querySelector('.sp-pop-btn').click(), true)`); await waitFor(`!!document.querySelector('.sp-pop-item')`, 2000);
-    await evalJson(`([...document.querySelectorAll('.sp-pop-item')].find((b) => b.textContent.includes('${k}'))?.click(), true)`); await sleep(400); };
+    await evalJson(`([...document.querySelectorAll('.sp-pop-item')].find((b) => b.textContent.includes('${k}'))?.click(), true)`); await drawnFor(400); };   // the Hierarchy repaints on a frame
   await pick("show ids");
   const r1 = await row();
   const face = await evalJson(`(() => { const b = ${H}.querySelector('.sp-pop-btn'), r = b.closest('.sp-row'); b.click(); const pop = document.querySelector('.sp-pop'); const o = { btn: b.textContent, rowText: r.textContent, items: [...document.querySelectorAll('.sp-pop-item')].map((x) => x.textContent.trim()), search: (() => { const i = pop?.querySelector('.sp-pop-search'); return i ? i.getBoundingClientRect().height : 0; })() }; document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); return o; })()`);
@@ -1175,19 +1180,19 @@ try {
     && await waitDisk(() => { const p = disk().entities[N("cuball")].c.transform.pos; return p[0] === 0 && p[2] === 0 && p[1] === 0.25; }), { items, pos: disk().entities[N("cuball")].c.transform.pos });
   // the reset keys follow the tools' letters (G move, E rotate, R scale): Alt+G / Alt+E / Alt+R, and Ctrl+G for all
   await page(`const n = await import('/lib/net.js'); await n.sendRequest('set', { id: 'cuball', component: 'transform', value: { pos: [3, 0.25, 4], q: [0, 0.3826834, 0, 0.9238795], scale: [0.5, 0.5, 0.5] } }); (await import('/lib/scenegraph.js')).sceneSelect('cuball'); return true;`);
-  await caughtUp();   // each reset key below builds its expect from the page's replica, so the page must have caught up first (CB8, macOS, 11-30)
+  await caughtUp("CB6's Alt+G");   // each reset key below builds its expect from the page's replica, so the page must have caught up first (CB8, macOS, 11-30)
   const key = (code: string, mods: string) => evalJson(`(window.dispatchEvent(new KeyboardEvent('keydown', { code: '${code}', key: '${code.slice(3).toLowerCase()}', bubbles: true, cancelable: true, ${mods} })), true)`);
   const tr = () => disk().entities[N("cuball")].c.transform;
   const chans = await evalJson(`Promise.all([import('/lib/edit/inspect.js'), import('/shared/editschema.js')]).then(([i, e]) => e.channels(i.schemaFor('cuball')).map((c) => c.key))`);
   const n0 = entries().length;
   await key("KeyG", "altKey: true");
   check("CB6 Alt+G resets translate alone (rotate and scale stay), in ONE act", await waitDisk(() => tr().pos.every((v: number) => v === 0)) && tr().scale?.[0] === 0.5 && Math.abs((tr().q?.[1] ?? 0) - 0.3826834) < 1e-6 && entries().length - n0 <= 2, { tr: tr(), chans, acts: entries().length - n0 });
-  await caughtUp(); await key("KeyE", "altKey: true");
+  await caughtUp("CB7's Alt+E"); await key("KeyE", "altKey: true");
   check("CB7 Alt+E resets rotate", await waitDisk(() => { const q = tr().q; return !q || (Math.abs(q[1]) < 1e-9 && Math.abs(Math.abs(q[3]) - 1) < 1e-9) ; }) && tr().scale?.[0] === 0.5, tr());
-  await caughtUp(); await key("KeyR", "altKey: true");
+  await caughtUp("CB8's Alt+R"); await key("KeyR", "altKey: true");
   check("CB8 Alt+R resets scale", await waitDisk(() => { const s = tr().scale; return s === undefined || s === 1 || (Array.isArray(s) && s.every((v: number) => v === 1)); }), tr());
   await page(`const n = await import('/lib/net.js'); await n.sendRequest('set', { id: 'cuball', component: 'transform', value: { pos: [3, 0.25, 4], q: [0, 0.3826834, 0, 0.9238795], scale: [0.5, 0.5, 0.5] } }); return true;`);
-  await caughtUp(); await key("KeyG", "ctrlKey: true");
+  await caughtUp("CB9's Ctrl+G"); await key("KeyG", "ctrlKey: true");
   check("CB9 Ctrl+G resets all three at once", await waitDisk(() => { const t = tr(), s = t.scale, q = t.q; return t.pos.every((v: number) => v === 0) && (!q || Math.abs(q[1]) < 1e-9) && (s === undefined || s === 1 || (Array.isArray(s) && s.every((v: number) => v === 1))); }), tr());
   await evalJson(`import('/lib/edit/build.js').then((m) => (m.setBuildMode(false), true))`);
   });
@@ -1259,7 +1264,7 @@ try {
   // anywhere that would get a right-click menu, hidden on desktop") ----
   await stage("RB", async () => {
   await evalJson(`import('/lib/edit/build.js').then((m) => (m.setBuildMode(true), true))`);
-  await page(`(await import('/lib/scenegraph.js')).sceneSelect('cuball'); return true;`); await sleep(500);
+  await page(`(await import('/lib/scenegraph.js')).sceneSelect('cuball'); return true;`); await drawnFor(500);   // the panels repaint on frames
   const r = await evalJson(`(() => { const I = document.querySelector('[data-frame="inspector"]'), H = document.querySelector('[data-frame="hierarchy"]');
     const row = [...I.querySelectorAll('.sp-row.sp-f-num')].find((x) => /^scale x/.test(x.querySelector('.sp-label')?.textContent ?? '')), b = row?.querySelector('.sp-ctxbtn');
     const hb = [...H.querySelectorAll('.sp-tree-row')].find((x) => x.dataset.id === 'cuball')?.querySelector('.sp-ctxbtn');
