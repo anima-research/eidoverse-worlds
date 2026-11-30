@@ -61,7 +61,7 @@ const waitDisk = async (pred: () => boolean, ms = 8000) => (await tryUntil("the 
 // - A stale page. waitDisk reads world.jsonl, and the page's replica gets each entry a little later. A page act sent
 //   in between carries an old expect, so the authority refuses it with `changed`, as it should.
 //   caughtUp() waits until the replica has every entry that is on disk now. Call it after a disk wait, before a page act.
-const drawnFor = async (ms: number) => { if (!(await evalJson(`__drawnFor(${ms})`))) console.log(`  [shiplist-probe] The page drew almost no frames for ${ms / 1000 + 20} s. Until it draws normally again, the waits count wall time instead of drawn time.`); };
+const drawnFor = (ms: number) => evalJson(`__drawnFor(${ms})`);
 const untilDrawn = async (what: string, probe: () => any, ms: number) => {
   const [d0, t0] = await evalJson(`[__drawnMs, performance.now()]`); let v: any;
   await tryUntil(what, async () => (v = await probe()) || evalJson(`__drawnMs - ${d0} >= ${ms} && performance.now() - ${t0} >= ${ms}`), { ms: ms + 30000, step: 200 });
@@ -91,7 +91,7 @@ try {
     { let last = performance.now(), steady = 0; const f = (t) => { const d = t - last; last = t; window.__drawnMs += d < 0 || d > 2000 ? 0 : Math.min(100, d); steady = d >= 0 && d <= 100 ? steady + d : 0; if (steady >= 200) window.__undrawn = false; requestAnimationFrame(f); }; requestAnimationFrame(f); }
     window.__drawnFor = (ms) => new Promise((res) => { const d0 = window.__drawnMs, t0 = performance.now(); const tick = () => { const wall = performance.now() - t0;
       if (wall >= ms && (window.__drawnMs - d0 >= ms || window.__undrawn)) return res(true);
-      if (wall >= ms + 20000) { window.__undrawn = true; return res(false); }
+      if (wall >= ms + 20000) { window.__undrawn = true; (window.__drawnGaveUp ??= []).push(ms); return res(false); }
       setTimeout(tick, 16); }; tick(); });` });
   await cdp.send("Page.addScriptToEvaluateOnNewDocument", { source: `window.__errs = []; addEventListener('error', (e) => __errs.push('error: ' + e.message));
     window.__refused = []; window.__warned = []; window.__phys = [];
@@ -107,7 +107,10 @@ try {
   // each stage's verdict stands alone: a stage that throws is a FAIL of that stage, and the next still runs (the base: every stage red);
 // later stages read what earlier ones made (D's gate, F's box1, CU's cuball for FL); a STAGES= subset must list them itself
   const ONLY = process.env.STAGES ? new Set(process.env.STAGES.split(",")) : null;   // STAGES=HT,HP runs just those (a quick look; the suite runs all)
-  const stage = async (id: string, fn: () => Promise<void>) => { if (ONLY && !ONLY.has(id)) return; try { await fn(); } catch (e) { check(`${id} (the stage threw)`, false, String(e?.message ?? e)); } };
+  const stage = async (id: string, fn: () => Promise<void>) => { if (ONLY && !ONLY.has(id)) return; try { await fn(); } catch (e) { check(`${id} (the stage threw)`, false, String(e?.message ?? e)); }
+    // Report once per stage any drawn wait that gave up, in the page or here, since the reads after it may have come too early.
+    const gave = await evalJson(`(window.__drawnGaveUp ?? []).splice(0)`).catch(() => []);
+    if (gave?.length) console.log(`  [shiplist-probe] In ${id}, the page drew almost nothing for 20 s, so ${gave.length} drawn wait(s) gave up. Later waits counted wall time, so some reads may have come early.`); };
   // ---- D: the authority, as a desktop visitor meets it ----
   const me = await evalJson(`import('/lib/player/controller.js').then((m) => m.myState.pos.toArray())`);
   const at = [me[0] + 1.2, me[2]];
@@ -571,7 +574,8 @@ try {
     await new Promise((z) => setTimeout(z, 1600)); return await m.sendRequest('set', { id: 'hysign', component: 'text', value: { text: 'HI', size: 0.2, width: 3.912 } });`);
   await sleep(800);
   const r = await page(`const b = await import('/lib/edit/build.js'), sg = await import('/lib/scenegraph.js'), base = await import('/lib/base.js'); b.setBuildMode(true); await new Promise((z) => setTimeout(z, 500)); sg.sceneSelect('hysign'); await __drawnFor(600);   // the panels repaint on frames
-    base.bus.emit('edit-righttab', 'history'); let lines = []; for (let i = 0; i < 20 && !lines.some((l) => /width/.test(l)); i++) { await __drawnFor(250); lines = [...document.querySelectorAll('[data-frame="history"] .sp-info')].map((e) => e.textContent); }
+    base.bus.emit('edit-righttab', 'history'); let lines = []; const h0 = performance.now();   // 15 s at most: one evaluate gets 60 s
+    for (let i = 0; i < 20 && performance.now() - h0 < 15000 && !lines.some((l) => /width/.test(l)); i++) { if (!(await __drawnFor(250))) break; lines = [...document.querySelectorAll('[data-frame="history"] .sp-info')].map((e) => e.textContent); }
     base.bus.emit('edit-righttab', 'inspector'); b.setBuildMode(false); const n = await import('/lib/net.js'); await n.sendRequest('delete', { id: 'hysign' }); return lines.slice(0, 4);`);
   check("HY1 History says what an edit changed: 'text: width 5.076 → 3.912'", r?.some((l: string) => /text: width 5\.076 → 3\.912/.test(l)), r);
   });
@@ -638,8 +642,12 @@ try {
   const ended = await page(`const b = await import('/lib/base.js'); b.bus.emit('drag', { id: 'clbox', pos: [${me[0]} + 1.6, 0, ${me[1]} + 1], yaw: 0, by: 'Zed', end: true }); await new Promise((r) => setTimeout(r, 300));
     const bd = await import('/lib/edit/build.js'); return bd.claimsNow();`);
   check("CL2 the last sample (end) drops the claim at once", !ended?.[N('clbox')], ended);
-  const lapsed = await page(`const b = await import('/lib/base.js'); b.bus.emit('drag', { id: 'clbox', pos: [${me[0]} + 1.6, 0, ${me[1]} + 1], yaw: 0, by: 'Zed' }); await new Promise((r) => setTimeout(r, 2200));
-    const bd = await import('/lib/edit/build.js'); return bd.claimsNow();`);
+  // one sample, then silence: read the claims at 1 s (CL3a) and at 2.2 s (CL3)
+  const one = await page(`const b = await import('/lib/base.js'), bd = await import('/lib/edit/build.js'); b.bus.emit('drag', { id: 'clbox', pos: [${me[0]} + 1.6, 0, ${me[1]} + 1], yaw: 0, by: 'Zed' });
+    const t0 = performance.now(), at1 = {}; setTimeout(() => { at1.ms = Math.round(performance.now() - t0); at1.claims = bd.claimsNow(); }, 1000); await new Promise((r) => setTimeout(r, 2200));
+    return { at1, lapsed: bd.claimsNow() };`);
+  const lapsed = one?.lapsed;
+  check("CL3a a single sample keeps the claim for at least 1 s. If the read comes after 1.4 s, the row can't tell, so it passes", one?.at1?.claims?.[N('clbox')] === 'Zed' || one?.at1?.ms >= 1400, one?.at1);
   check("CL3 …and silence drops it after 1.5 s", !lapsed?.[N('clbox')], lapsed);
   // E2: a live scrub of a transform channel goes out as a drag (with the size), and its commit sends the last sample with end
   const sent = await page(`const ins = await import('/lib/edit/inspect.js'); const out = []; const orig = WebSocket.prototype.send;
@@ -1180,7 +1188,7 @@ try {
     else if ('${kind}' === 'menu') l.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: x, clientY: y }));
     else { l.dispatchEvent(ev('pointerdown', 0, { ${o} })); l.dispatchEvent(ev('pointerup', 0, { ${o} })); }
     return true;`);
-  await onLabel("translate x", "drag"); await drawnFor(600);   // the Inspector repaints on a frame (panels.js repaintAll)
+  await caughtUp("CB3's scrub"); await onLabel("translate x", "drag"); await drawnFor(600);   // the Inspector repaints on a frame (panels.js repaintAll)
   const r1 = await rows();
   check("CB3 a drag on the name 'translate x' scrubs its value", +v("translate x", r1)?.v > 7.6 && Math.abs(disk().entities[N("cuball")].c.transform.pos[0] - +v("translate x", r1).v) < 0.01, { face: v("translate x", r1)?.v, disk: disk().entities[N("cuball")].c.transform.pos });
   await onLabel("translate x", "click"); await onLabel("translate z", "click", "ctrlKey: true"); await drawnFor(200);
@@ -1196,7 +1204,7 @@ try {
   const r2c = await rows();
   check("CB4c dragging DOWN the names selects the run (translate y … rotate y), and scrubs nothing", JSON.stringify(selOf(r2c)) === JSON.stringify(["translate y", "translate z", "rotate x", "rotate y"]) && v("translate y", r2c)?.v === v("translate y", r2b)?.v, { sel: selOf(r2c), ty: [v("translate y", r2b)?.v, v("translate y", r2c)?.v] });
   await onLabel("translate x", "click"); await onLabel("translate z", "click", "ctrlKey: true"); await drawnFor(200);   // back to CB4's two for CB5
-  await onLabel("translate z", "menu");
+  await caughtUp("CB5's reset"); await onLabel("translate z", "menu");
   const items = await evalJson(`[...document.querySelectorAll('.sp-ctx-item')].map((b) => b.textContent)`);
   await evalJson(`([...document.querySelectorAll('.sp-ctx-item')].find((b) => /reset the 2 selected/.test(b.textContent))?.click(), true)`);
   check("CB5 right-click offers 'reset the 2 selected channels', and it sets both to their defaults (y stays)", items?.some((t: string) => /reset the 2 selected channels/.test(t))
