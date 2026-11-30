@@ -707,7 +707,7 @@ try {
       const asked = await waitFor(`!!document.querySelector('#confirm-center [data-v="cancel"]')`, 6000);
       await page(`(await import('/lib/edit/selection.js')).set(['mm-box']); return true;`);
       const on = await waitFor(`globalThis.__gizmo?.().attached === 'mm-box'`);
-      check("MM24 (setup) the table locked, the group release asks the lock question, and the gizmo is on the box alone", !!atL && lk && asked && on);
+      check("MM24 (setup) the table locked, the group release asks the lock question, and the gizmo is on the box alone", !!atL && lk && asked && on, { atL, lk, asked, on });
       await gizmoDrag("mm-box", 0.5); await frames(2);
       const rv0 = await evalJson(`__reverts.length`), d0 = bobDrags.length;
       await cardArmed("MM24");
@@ -989,7 +989,10 @@ try {
     { const atV = await evalJson(`__mmPress('mm-box', 'mm-tbl')`);
       check("MM (setup) a press point on the box over the table, for the vanishing follower", !!atV, { atV });
       const vanish = () => page(`const w = await import('/lib/world.js'); globalThis.__mmGone = w.entities.get('mm-tbl'); w.entities.delete('mm-tbl'); return true;`);
-      const unvanish = () => page(`const w = await import('/lib/world.js'); if (globalThis.__mmGone) w.entities.set('mm-tbl', globalThis.__mmGone); delete globalThis.__mmGone; return true;`);
+      // the table's object comes back as it was taken, moved by the drag's preview (the release puts back only what it can reach); a
+      // retired object comes back rebuilt from the fold in the product (realize/models.js), so the row puts it back from the log too
+      const unvanish = () => page(`const w = await import('/lib/world.js'); if (globalThis.__mmGone) w.entities.set('mm-tbl', globalThis.__mmGone); delete globalThis.__mmGone;
+        (await import('/lib/base.js')).bus.emit('pose-revert', { id: 'mm-tbl' }); return true;`);
       if (atV) {
         await page(`(await import('/lib/edit/build.js')).setTool('move'); (await import('/lib/edit/selection.js')).set(['mm-box', 'mm-tbl']); return true;`);
         const B0 = pose("mm-box"), T0 = pose("mm-tbl"); let n0 = myActs().length;
@@ -1009,6 +1012,9 @@ try {
           on && myActs().length === n0 && near(local?.[0], B0) && near(pose("mm-box"), B0), { on, local, B0, acts: actsSince(n0) });
         if (myActs().length > n0) { await undo(); await waitDisk(() => near(pose("mm-box"), B0)); }
         await onRecord("mm-box"); await onRecord("mm-tbl"); await frames(3);
+        // the rows after these press the box over the table: the table must be drawn where the log has it, not where a drag left it
+        const tblDrawn = (await localOf(["mm-tbl"]))?.[0];
+        check("MM34 (cleanup) the table, taken away and put back, is drawn where the log has it", near(tblDrawn, pose("mm-tbl"), 0.005), { tblDrawn, onDisk: pose("mm-tbl") });
       }
     }
 
@@ -1016,9 +1022,8 @@ try {
     // when it starts, so an older edit's refusal mid-scrub (a lock question cancelled) doesn't snap the preview back; and every
     // exit that writes nothing (Esc or back at the start: {live, end}; a release where it began) gives it back (#352 follow-up)
     const camPose = () => evalJson(`import('/lib/core.js').then((c) => [...c.camera.getWorldPosition(new c.THREE.Vector3()).toArray(), ...c.camera.getWorldQuaternion(new c.THREE.Quaternion()).toArray()].map((v) => +v.toFixed(3)))`);
-    // the rows from here to MM42 press against this frame: the table, framed afresh (a row since the last frame left the view a
-    // metre off it), and framed again after MM49f takes the camera out of build mode
-    await frame("mm-tbl", 1.5);
+    // the rows from here to MM42 press against this frame (frame('mm-tbl', 1.5) above); MM49f frames the table again after it takes
+    // the camera out of build mode
     const cam48 = await camPose();
     { const lk = await page(`const m = await import('/lib/net.js'); return (await m.sendRequest('set', { id: 'mm-box', component: 'lock', value: true })).ok;`);
       await waitFor(`import('/lib/net.js').then((m) => m.replica.st.entities['mm-box']?.c?.lock === true)`);
