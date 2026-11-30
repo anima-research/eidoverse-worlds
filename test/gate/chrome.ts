@@ -125,6 +125,9 @@ export function cdpOn(ws: WebSocket): Cdp {
         const timer = setTimeout(() => finish(new Error(`${method}: timed out`)), CDP_CALL_MS);
         ws.addEventListener("message", onMsg);
         ws.addEventListener("close", onClose);
+        // closing or closed: a send now is discarded, so no reply can come (and once closed, no close event either): the call
+        // would wait out CDP_CALL_MS
+        if (ws.readyState >= 2) { finish(new Error(`${method}: browser connection closed`)); return; }
         try { ws.send(JSON.stringify({ id: myId, method, params })); }
         catch (err) { finish(err as Error); }
       });

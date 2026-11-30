@@ -87,6 +87,13 @@ const w6 = partition(names, TWO.win32, 6), l6 = partition(names, TWO.linux, 6), 
   const r = merge(g, { of: 6, head: HEAD, times: timesOf }), g1 = good(6, w6, "win32"); g1[2].receipt.os = {} as Receipt["os"]; const r1 = merge(g1, { of: 6, head: HEAD, times: timesOf });
   ok(says(r, /^shard-1\.json: shard 1\/6 doesn't say which OS it ran on/) && r.problems.length === 6 && says(r1, /^shard-3\.json: shard 3\/6 doesn't say which OS/) && r1.problems.length === 1,
     "M17 a shard receipt with no os.platform FAILS the merge, named (all six, or one among Windows shards): the merging runner's OS never stands in for it", [r.problems.slice(0, 2), r1.problems]); }
+{ const g = good(); const arm = "not run (set PROTOCOL_LAB=<protocol lab checkout> to run the pre-fix control arm)";
+  for (const x of g) (x.receipt as any).optional = { "control-arm": arm };
+  (g[1].receipt as any).optional["clone-discard-counts"] = "CD1-CD4 not observable on win32";   // one shard's own
+  const r = m(g) as any;
+  ok(r.problems.length === 0 && r.merged.optional?.["control-arm"] === arm && r.merged.optional?.["clone-discard-counts"] === "CD1-CD4 not observable on win32"
+    && r.merged.shards[1].optional?.["clone-discard-counts"] === "CD1-CD4 not observable on win32" && r.merged.shards[0].optional?.["clone-discard-counts"] === undefined,
+    "M18 every shard's OPTIONAL lines reach the merged receipt (one per name, as run.ts keeps them) and each shard's own stay under shards[]: an N/A row's evidence is not dropped at the merge", { optional: r.merged.optional, perShard: r.merged.shards?.map((s: any) => s.optional) }); }
 
 // ---- T: each OS's own times ----
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "shard-check-"));

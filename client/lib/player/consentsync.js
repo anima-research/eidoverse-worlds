@@ -22,8 +22,8 @@ export function makeConsentSync({ table, send, toast, on, later = (fn) => setTim
     if (!enabled()) return;
     const want = table();
     const failed = (e) => ({ ok: false, refused: { reason: String(e?.message ?? e) } });
-    const read = await send('consent', {}).then((r) => r, failed);
-    const noteHeld = (t, world) => { try { held(t, world); } catch { /* the panel's, never the sync's */ } };   // reads, changes nothing: send only what differs
+    const read = await send('consent', {}).then((r) => r, failed);   // reads, changes nothing: send only what differs
+    const noteHeld = (t, world) => { try { held(t, world); } catch { /* the panel's, never the sync's */ } };
     const results = [];
     if (!read?.ok || !read.table) results.push(['your consent, read back', read?.ok ? { ok: false, refused: { reason: 'the authority sent no table' } } : read]);
     else {
