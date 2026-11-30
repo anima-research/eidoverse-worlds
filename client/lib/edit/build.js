@@ -519,6 +519,9 @@ export function undo() {
 }
 /** Redo ends a drag in hand as undo does (Winifred, #352), then redoes. */
 export function redo() { deselect(); return Edits.redo(); }
+/** A transform reset (panels.js resetTransform) ends a drag in hand first, as undo and redo do: it writes the dragged things, so
+ *  a drag carried on through it would move its followers from a lead the reset's answer put back (cold read of #352) */
+function resetKeys(what) { deselect(); bus.emit('edit-reset', what); }
 
 // panels.js installs its remover here (it can't be imported: panels.js imports us): Del acts on every selected thing
 let removeHook = null;
@@ -744,8 +747,8 @@ bus.on('key', (e) => {
 
   // reset the selection's transform (panels.js resetTransform): the tools' own letters with Alt, and Ctrl+G for all
   // three. Checked first: socketKeyDown below takes every key while a seat is selected.
-  if (e.altKey && !e.ctrlKey && !e.metaKey && ['KeyG', 'KeyE', 'KeyR'].includes(e.code)) { e.preventDefault(); bus.emit('edit-reset', { KeyG: 'pos', KeyE: 'rot', KeyR: 'scale' }[e.code]); return; }   // keys: resetTransform
-  if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.code === 'KeyG') { e.preventDefault(); bus.emit('edit-reset', 'all'); return; }   // keys: resetTransform
+  if (e.altKey && !e.ctrlKey && !e.metaKey && ['KeyG', 'KeyE', 'KeyR'].includes(e.code)) { e.preventDefault(); resetKeys({ KeyG: 'pos', KeyE: 'rot', KeyR: 'scale' }[e.code]); return; }   // keys: resetTransform
+  if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.code === 'KeyG') { e.preventDefault(); resetKeys('all'); return; }   // keys: resetTransform
   // the thing in hand holds Q / E and , / . before the tools do (they'd switch tool mid-aim)
   if (ghostKey(e)) return;
   // a selected seat anchor holds the editing keys before things do

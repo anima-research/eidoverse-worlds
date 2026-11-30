@@ -31,7 +31,7 @@
 //       reach, moving nothing there (MM12), and not where a ray meets it beyond reach (MM35); a press on a large thing's end
 //       far from its origin takes hold at once (MM37), and a grazing press past a tall thing doesn't (MM38); a drag that
 //       left a selected thing out still says so beside its keys after a flash would have expired, mesh and gizmo (MM43, MM44);
-//       a redo mid-drag cancels it as an undo does, mesh and gizmo (MM45); the mesh release poses its followers once more before it
+//       a redo mid-drag cancels it as an undo does, mesh and gizmo (MM45), and so does a transform reset (MM51); the mesh release poses its followers once more before it
 //       writes them, moved, turned or sized (MM46); an over-cap gizmo drag whose handle moves puts nothing back (MM47); a channel
 //       scrub holds its thing against an older refusal and gives it back on every exit that writes nothing (MM48), a run's too (MM49);
 //       after a run that wrote (refused or taken) or another edit of the box, the next scrub starts afresh from the log (MM49b–d);
@@ -564,7 +564,7 @@ try {
     // has it, the samples end, nothing is written), then the action goes ahead: the drag never outlives its captured lead
     const lastEnds = (names: string[], d0: number) => Object.fromEntries(names.map((n) => [n, bobDrags.slice(d0).filter((m) => m.id === NODE.get(n)).at(-1)?.end === true]));
     const localOf = (names: string[]) => evalJson(`import('/lib/world.js').then((m) => ${JSON.stringify(names)}.map((n) => m.entities.get(n).position.toArray()))`);
-    const midCancel = async (label: string, what: () => Promise<any>, extra: (r: any) => boolean = () => true) => {
+    const midCancel = async (label: string, what: () => Promise<any>, extra: (r: any) => boolean = () => true, allowed: (x: any) => boolean = (x) => x.e.verb === "undo") => {
       const atC = await evalJson(`__mmPress('mm-box', 'mm-tbl')`);
       if (!atC) { check(`${label} (setup) a press point on the box over the table`, false); return; }
       await page(`(await import('/lib/edit/build.js')).setTool('move'); (await import('/lib/edit/selection.js')).set(['mm-box', 'mm-tbl']); return true;`);
@@ -575,7 +575,7 @@ try {
       const local = await localOf(["mm-box", "mm-tbl", "mm-chair"]), ends = lastEnds(["mm-box", "mm-tbl"], d0);
       const r = { during, local, B0, T0, H0, disk: [pose("mm-box"), pose("mm-tbl"), pose("mm-chair")], ends, acts: actsSince(n0) };
       check(label, during === null && near(local?.[0], B0) && near(local?.[1], T0) && near(local?.[2], H0) && near(pose("mm-box"), B0) && near(pose("mm-tbl"), T0) && near(pose("mm-chair"), H0)
-        && myActs().slice(n0).every((x) => x.e.verb === "undo") && ends["mm-box"] && ends["mm-tbl"] && extra(r), r);
+        && myActs().slice(n0).every(allowed) && ends["mm-box"] && ends["mm-tbl"] && extra(r), r);
       await onRecord("mm-box"); await onRecord("mm-tbl"); await frames(3); await settle();
     };
     // Ctrl+Z: a known act of mine (a label on the chair) for it to take once the drag is cancelled
@@ -636,6 +636,18 @@ try {
       () => key("KeyZ", { ctrlKey: true, shiftKey: true }));
     check("MM45 …and the gizmo's redo put the chair's label back", await redone("redo me too"), disk().entities[NODE.get("mm-chair")]?.c.label);
     await page(`const W = await import('/lib/edit/writes.js'); const OP = await import('/shared/requests.js'); return (await W.sendOps([OP.unset('mm-chair', 'label')], { what: 'unlabel the chair' })).ok;`);
+    // a transform reset (Alt+R: scale) mid-drag ends the drag first, as undo and redo do: it writes the dragged things, and a drag
+    // carried on through it moved its followers from a lead the reset's answer put back (cold read of #352). Nothing the drag
+    // did is written: only the reset's own requests, one thing each, never the drag's one batch of the box and the table
+    { const tf51 = () => JSON.stringify(["mm-box", "mm-tbl"].map((n) => disk().entities[NODE.get(n)]?.c.transform ?? null));
+      const n51 = myActs().length, before51 = tf51();
+      await midCancel("MM51 Alt+R (a scale reset) mid-drag cancels the drag (the box and the table back where the log has them, every sample ended, no move written), then resets",
+        () => key("KeyR", { altKey: true }), () => true, (x) => x.e.verb !== "batch" || (x.e.body?.args?.requests?.length ?? 0) <= 1);
+      // the reset's own acts undone (one per thing), so the rows after it start from the scene they always had
+      const resets = myActs().slice(n51).filter((x) => x.e.verb !== "undo").length;
+      await page(`const W = await import('/lib/edit/writes.js'); for (let k = 0; k < ${resets}; k++) await W.undo(); return true;`);
+      await waitDisk(() => tf51() === before51, 6000);
+      await onRecord("mm-box"); await onRecord("mm-tbl"); await frames(3); await settle(); }
 
     // the mesh release poses the followers once more before it writes them, as the gizmo's does (#352 D2), in the drag's own
     // gesture: a follower's object put back at the fold's pose since the last frame (here by a pose-revert, as a swapped object
