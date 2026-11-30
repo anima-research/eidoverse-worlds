@@ -151,7 +151,7 @@ const F = await import(TREE + "shared/protocol/fold.js");
 const SL = await import(TREE + "shared/protocol/simlayer.js");
 const { MODELS: LABM } = await import(ENGINE + "test/harness/labmodels.js");
 const { KILL_MARGIN = 0 } = await import(TREE + "shared/protocol/physconst.js");
-const G = await import(TREE + "shared/grab.js").catch(() => ({}));
+const G = await import(TREE + "shared/grab.js");
 const SB = await import(TREE + "shared/protocol/sandbox.js");
 const ST = await import(TREE + "shared/protocol/authority/storage.js");
 const ES = await import(TREE + "shared/editschema.js");

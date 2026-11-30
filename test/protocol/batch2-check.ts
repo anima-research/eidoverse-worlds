@@ -98,12 +98,12 @@ D.fixtureIds?.(true);
 const F = await import(TREE + "shared/protocol/fold.js");
 const SB = await import(TREE + "shared/protocol/sandbox.js");
 const ES = await import(TREE + "shared/editschema.js");
-const TX = await import(TREE + "shared/text.js").catch(none);          // absent at the base
-const MS = await import(TREE + "shared/mediasrc.js").catch(none);
+const TX = await import(TREE + "shared/text.js");
+const MS = await import(TREE + "shared/mediasrc.js");
 const SN = await import(TREE + "shared/sound.js");
-const LA = await import(TREE + "shared/lookat.js").catch(none);
-const CR = await import(TREE + "shared/credits.js").catch(none);
-const HR = await import(TREE + "client/lib/edit/historyrows.js").catch(none);
+const LA = await import(TREE + "shared/lookat.js");
+const CR = await import(TREE + "shared/credits.js");
+const HR = await import(TREE + "client/lib/edit/historyrows.js");
 const TV1 = await import(TREE + "tools/import-v1/translate-v1.js");
 (globalThis as any).__LC = await import(TREE + "shared/libcredits.js").catch(none);
 const ONLY = opt("only")?.split(",") ?? null;
