@@ -63,6 +63,8 @@ export type GeomSummary = {
    *  `motion:<name>` pivot/axis uses, so `local.center` is a pivot candidate and [0,0,0] the node origin. */
   nodes: { name: string; center: number[]; size: number[]; origin: number[];
            local: { center: number[]; size: number[] }; tris: number }[];
+  /** how many more named parts the model has past the 32 listed (absent: none): measure says so, so an agent knows */
+  nodesMore?: number;
   /** true when the mesh was too big to walk exhaustively */
   sampled: boolean;
   /** the box-top lie (m, model frame): bbox top minus the median 24×24 cell top — the same probe as the browser's
@@ -137,7 +139,7 @@ export async function summarizeGlb(absPath: string, opts: { solids?: boolean } =
   const soup = opts.solids && tris <= SOLIDS_MAX_TRIS ? new Float32Array(tris * 9) : null; let soupN = 0;
   // Flat zones bucketed by height (2.5cm) — up-facing triangles only.
   const buckets = new Map<number, { area: number; x: [number, number]; z: [number, number]; ySum: number; n: number }>();
-  const nodes: GeomSummary["nodes"] = [];
+  const nodes: GeomSummary["nodes"] = []; let nodesMore = 0;
   const va = [0, 0, 0], vb = [0, 0, 0], vc = [0, 0, 0];
   const xf = (m: number[], p: number[], out: number[]) => {
     const [x, y, z] = p;
@@ -215,7 +217,7 @@ export async function summarizeGlb(absPath: string, opts: { solids?: boolean } =
         },
         tris: nTris,
       });
-    }
+    } else if (name && Number.isFinite(nMin[0])) nodesMore++;
   }
 
   const topSurfaces = [...buckets.values()]
@@ -365,7 +367,7 @@ export async function summarizeGlb(absPath: string, opts: { solids?: boolean } =
       center: min.map((v, i) => +((v + max[i]) / 2).toFixed(3)),
     } : { min: [0, 0, 0], max: [0, 0, 0], size: [0, 0, 0], center: [0, 0, 0] },
     topSurfaces,
-    nodes,
+    nodes, ...(nodesMore ? { nodesMore } : {}),
     sampled: stride > 1,
     ...(lie !== undefined ? { lie } : {}),
     ...(topGrid ? { topGrid } : {}),

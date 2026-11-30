@@ -158,8 +158,11 @@ export const REQUEST_MESSAGES: Record<string, (ctx: Ctx, msg: Any) => void> = {
       if (verb === "whois") { reply(whois(w, args)); return; }
       { const no = (metered ? reads.check(c, Date.now(), { timeOnly: true }) : null) ?? busy.check(c, Date.now()); if (no) { metered_no(no); return; } }
       const spent = busy.record(c, Date.now());
-      const wasBanned = (verb === "ban" || verb === "unban") && typeof args.who === "string" ? isBanned(w.log.live, String(args.who)) : false;
-      const r = await w.log.request(cap.actorId, verb, args, still);
+      // a ban's state before it, read where the authority will apply it: WorldLog.request calls this check synchronously
+      // just before the authority runs, after its awaits, so two moderators acting on one person (a ban and an unban, two
+      // unbans, two bans) each see what the other left (#376 review 33 and its cold read)
+      let wasBanned = false;
+      const r = await w.log.request(cap.actorId, verb, args, () => { if ((verb === "ban" || verb === "unban") && typeof args.who === "string") wasBanned = isBanned(w.log.live, String(args.who)); return still(); });
       const ms = (r && typeof r === "object" && authorityTime.get(r)) || 0; if (mark) mark.ms = ms; spent.ms = ms;
       // a guest's sanction is also filed by address, BEFORE the reply: a file that couldn't be written is said in the
       // reply (`warning`) and the moderated line, never swallowed after the ack
