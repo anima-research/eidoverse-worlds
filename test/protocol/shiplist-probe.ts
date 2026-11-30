@@ -29,6 +29,9 @@ import { pageWaiter, tryUntil } from "../gate/wait.ts";
 const NAMES = ["mta", "mtb", "prbox0", "prbox1", "prbox2", "acbox", "anchor", "atbox", "box1", "clbox", "cloud", "ctbox", "cuball", "gate", "getool", "hdsign", "hpball", "htcrate", "hysign", "nhball", "nlbox", "pobase", "potop", "rbbtn", "rbtgt", "slcrate", "slfloor", "sthigh", "stlow", "syb", "syorb", "wbcrate", "wgcrate", "sba", "sbb", "crate-2", "crate-3"];
 const NODE = new Map<string, string>(); const N = (n: string) => NODE.get(n) ?? n;
 const { cdp, evalJson: evalRaw, cleanup, die, BASE, SCRATCH } = await scratchBench("shiplist", {
+  // one page drives a whole editing session on one connection, as in client-check; unscaled, early-shard Windows runners went over
+  // the 3000 ms cap and the probe's own writes were refused 'rate' (CI 46139259247, 46055310133)
+  serverEnv: { EIDO_METER_SCALE: "3" },
   prepare: (scratch) => {
     worldsDir = path.join(scratch, "worlds"); fs.mkdirSync(worldsDir, { recursive: true });
     // standalone, the store is the checkout's assets/opt, which lacks the prop fixtures (HP's props/ball.glb): seed a scratch
@@ -843,9 +846,11 @@ try {
       + 'if (fract(uv.x * 7.0) > 0.92) discard;');
     const bad = progs.map((code, i) => [i, L.shaderProblem(code)]).filter(([, e]) => e);
     const ids = [];
-    for (let i = 0; i < progs.length; i++) ids.push((await n.sendRequest('create', { components: { mesh: { shape: i % 2 ? 'sphere' : 'box', size: [0.6, 0.6, 0.6] },
-      transform: { pos: [${me[0]} - 5 + (i % 8) * 1.2, 1.5 + Math.floor(i / 8), ${me[1]} - 6] }, 'antra/shader': { code: progs[i] } } })).refs?.[0]?.id ?? null);
-    window.__shIds = ids; return { calls: calls.length, shaders: progs.length, bad, made: ids.filter(Boolean).length };`);
+    const refused = [];   // a create that made nothing says why (a refusal's code and reason), so a red names its cause
+    for (let i = 0; i < progs.length; i++) { const r = await n.sendRequest('create', { components: { mesh: { shape: i % 2 ? 'sphere' : 'box', size: [0.6, 0.6, 0.6] },
+      transform: { pos: [${me[0]} - 5 + (i % 8) * 1.2, 1.5 + Math.floor(i / 8), ${me[1]} - 6] }, 'antra/shader': { code: progs[i] } } });
+      ids.push(r?.refs?.[0]?.id ?? null); if (!r?.refs?.[0]?.id) refused.push([i, r?.refused?.code ?? r?.error ?? null, String(r?.refused?.reason ?? '').slice(0, 120)]); }
+    window.__shIds = ids; return { calls: calls.length, shaders: progs.length, bad, made: ids.filter(Boolean).length, refused: refused.slice(0, 4) };`);
   const dressed = `import('/lib/world.js').then((w) => window.__shIds.every((id) => { let m = null; w.entities.get(id)?.traverse((o) => { if (o.isMesh && !m) m = o.material; }); return !!m?.__uniforms; }))`;
   const allDressed = await waitFor(dressed, 45000);
   // a shader is only built when its mesh is DRAWN: count each sweep mesh's own draws (the renderer calls onAfterRender
