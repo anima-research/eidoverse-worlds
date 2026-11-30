@@ -423,11 +423,8 @@ function planRelease(id, pos, v, w) {
   const { notes: _n, ...entry } = planLaunch({ id, p: pos, q, v, ...(w ? { w } : {}) }, grabOf(compsOf(id)), ENGINES[canon.spec?.engine]?.maxSpeed, 'throw');   // the authority's own arithmetic (launchplan.js)
   return entry;
 }
-// a fresh copy replaces the drawn one: a body that flew in the old copy and is not in this one rests where the fold has it,
-// so its collider comes back (both takers of a copy, the frame's swap and a throw's guess, end it here)
-function endLeftBodies(was) { for (const id of was) if (!pres?.bodies[id] && !holds[id]) suspendCollider(id, false); }
 function predict(args) {
-  if (presV !== replica.simVersion || !pres) { const was = pres ? Object.keys(pres.bodies) : []; pres = replica.simClone(); presV = replica.simVersion; tickSeen = -1; stats.clones++; endLeftBodies(was); if (!pres) return false; }
+  if (presV !== replica.simVersion || !pres) { takeCopy(serverNow()); if (!pres) return false; }
   const now = serverNow(); const ts = now + clockRtt() / 2 + pres.epoch.tickMs;
   pending.set(args.id, { ts, args, sentAt: now }); applyPending(args.id); return true;
 }
@@ -445,6 +442,18 @@ function unpredict(id) {
   presV = -1;   // the next frame takes a fresh copy of the truth, where it is still in the hand
 }
 const pendingNow = () => Object.fromEntries([...pending].map(([id, p]) => [id, { ts: p.ts, sentAt: p.sentAt }]));
+/** A fresh copy of the canonical sim replaces the drawn one. Both takers, the frame's swap and a throw's guess (predict),
+ *  come here, so neither skips a step: the drawn offsets, my guesses re-folded, and a body that left the copy back in the
+ *  walking grid (its rest is the fold's now; on main the next collider fit repaired a missed one, and since #400 it does not). */
+function takeCopy(wall) {
+  const was = pres ? Object.keys(pres.bodies) : [];
+  swapFrom.clear(); if (pres) for (const id of was) { const o = entities.get(id); if (o) { o.updateWorldMatrix(true, false); swapFrom.set(id, o.getWorldPosition(new THREE.Vector3())); } }
+  pres = replica.simClone(); presV = replica.simVersion; tickSeen = -1; stats.clones++;
+  // my predicted releases: the real launch folded is the truth (drop the guess); not yet, re-fold the guess into this copy
+  for (const [id, pd] of pending) { if (replica.sim?.launched?.[id] || wall - pd.sentAt > PENDING_MS) pending.delete(id); else applyPending(id); }
+  // spins goes too: a body that comes back is a new flight, and drawFlights suspends a body only when it has no spin
+  for (const id of was) if (!pres?.bodies[id]) { spins.delete(id); if (!holds[id]) suspendCollider(id, false); }
+}
 function drawFlights(wall, now) {
   replica.settleInputs();   // a late input (a heightmap's grid) landed: the canonical fold refolds before this frame copies it
   const canon = replica.sim;
@@ -454,12 +463,7 @@ function drawFlights(wall, now) {
   for (const [id, pd] of pending) if (wall - pd.sentAt > PENDING_MS) unpredict(id);   // a guess nothing confirmed in time ends here, sim update or not (bot #575)
   const guessing = pres && presV !== -1 && pending.size > 0 && ![...pending].some(([id, pd]) => canon.launched[id] || wall - pd.sentAt > PENDING_MS);
   if (presV !== replica.simVersion && !guessing) {
-    const was = pres ? Object.keys(pres.bodies) : [];
-    swapFrom.clear(); if (pres) for (const id of was) { const o = entities.get(id); if (o) { o.updateWorldMatrix(true, false); swapFrom.set(id, o.getWorldPosition(new THREE.Vector3())); } }
-    pres = replica.simClone(); presV = replica.simVersion; tickSeen = -1; stats.clones++;
-    // my predicted releases: the real launch folded is the truth (drop the guess); not yet, re-fold the guess into this copy
-    for (const [id, pd] of pending) { if (canon.launched[id] || wall - pd.sentAt > PENDING_MS) pending.delete(id); else applyPending(id); }
-    endLeftBodies(was);   // its rest is the fold's now
+    takeCopy(wall);
   }
   // until every input the sim reads outside the log is here (siminputs.js: a heightmap's grid), hold the drawing and
   // catch up to the clock once they land; the replica refolds its canonical sim then too
