@@ -113,6 +113,9 @@ export async function killSuiteAsync(root: number, sig: NodeJS.Signals, platform
   if (table === null) { if (!gone()) await taskkill(["/PID", String(root), "/T", "/F"]); return; }
   for (const pid of winKillPlan(root, table, gone())) await taskkill(["/PID", String(pid), "/F"]);
 }
+/** What the POSIX at-exit wait saw: how many of its groups still had a member at its last answered read (0: all gone; null:
+ *  no read answered), after `polls` reads of the table. */
+export type AtExitWait = { left: number | null; polls: number };
 /** At exit, nothing async: signal each group and wait for it (POSIX), or kill every still-running root's tree with one bounded synchronous
  *  taskkill (Windows). It has to end before we do: a child spawned attached is in Bun's kill-on-close job and dies with us,
  *  and then /T finds nothing of what it started (a non-Bun grandchild, a detached leaf): a kill started and left running
@@ -122,20 +125,26 @@ export async function killSuiteAsync(root: number, sig: NodeJS.Signals, platform
  *  not done: a member still runs until the kernel schedules its exit (a big heap takes ~100 ms a GB to free), so this waits,
  *  up to `ms`, until no group has a member that isn't a zombie (PG24, CI run 46298736909: both grandchildren still up after
  *  run-client exited); a `ps` that fails or doesn't answer in the time left counts as unknown, so the wait goes on (review
- *  #395). A zombie is ps's sense of gone: on Linux a multithreaded process whose leading thread has exited reads
- *  as one while its other threads still free its memory (cold read, 11-29). */
-export function killSuiteAtExit(roots: number | number[], platform: NodeJS.Platform = process.platform, ms = platform === "win32" ? 5000 : 2000): void {
+ *  #395); when the bound runs out first, one line on stderr says how many groups were left, or that no read answered.
+ *  A zombie is ps's sense of gone: on Linux a multithreaded process whose leading thread has exited reads as one while its
+ *  other threads still free its memory (cold read, 11-29). */
+export function killSuiteAtExit(roots: number | number[], platform: NodeJS.Platform = process.platform, ms = platform === "win32" ? 5000 : 2000): AtExitWait | undefined {
   const ids = [roots].flat();
   if (platform !== "win32") {
     for (const r of ids) try { process.kill(-r, "SIGKILL"); } catch { /* gone */ }
     const end = performance.now() + ms, nap = new Int32Array(new SharedArrayBuffer(4));
+    let left: number | null = ids.length ? null : 0, polls = 0;
     while (ids.length && performance.now() < end) {
       // a failed or late `ps` is unknown, not gone: poll again until the bound; each call gets only the time that's left
-      const t = platform === "linux" ? processTable(platform) : psTable(Math.max(1, Math.ceil(end - performance.now())));
-      if (t && !ids.some((r) => suiteMembers(r, t, platform).length)) return;
+      const t = platform === "linux" ? processTable(platform) : psTable(Math.max(1, Math.ceil(end - performance.now()))); polls++;
+      if (t) left = ids.filter((r) => suiteMembers(r, t, platform).length).length;
+      if (left === 0) return { left, polls };
       Atomics.wait(nap, 0, 0, 10);   // synchronous on purpose: an "exit" handler has no event loop left, and the signal handlers call process.exit next
     }
-    return;
+    // the bound ran out: say so, or the exit looks like a clean one (review #395)
+    if (left !== 0) console.error(left === null ? `[procgroup] the process table never answered in the ${ms} ms wait: ${ids.length} process group(s) may still have members`
+      : `[procgroup] ${left} of ${ids.length} process group(s) still had members when the ${ms} ms wait ran out`);
+    return { left, polls };
   }
   if (!ids.length) return;
   try { spawnSync("taskkill", [...ids.flatMap((p) => ["/PID", String(p)]), "/T", "/F"], { stdio: "ignore", windowsHide: true, timeout: ms }); } catch { /* gone */ }

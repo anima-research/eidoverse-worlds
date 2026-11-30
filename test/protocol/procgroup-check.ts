@@ -331,26 +331,34 @@ if (process.platform === "win32") dlopen("kernel32.dll", { SetConsoleCtrlHandler
   const got = { nested: spliceGenerated(nested, B, E, "| x |"), twice: spliceGenerated(twice, B, E, "| x |"), one: typeof generatedBlock === "function" ? generatedBlock(`${B}\n| a |\n${E}\n`, B, E) : "none" };
   check("PG29 a doc with a second or nested generated block is refused by --write-manifest, and --check-manifest reads the block from the same helper",
     got.nested === null && got.twice === null && JSON.stringify(got.one) === JSON.stringify({ a: B.length, b: B.length + 7 }) && /at = generatedBlock\(t, BEGIN, END\)/.test(rs), got); }
-{ // PG30 (review #395 1, 2): the at-exit wait through `ps` (macOS, other POSIX; run here as "darwin") takes a failed read as
-  // unknown, so it waits out its bound rather than calling every group gone, and a stalled `ps` ends at the bound, not at
-  // ps's own 30 s. A fake `ps` first on PATH fails or stalls; with the real one the wait ends as soon as the group is gone
-  if (win) na("PG30 the at-exit wait through ps: a failed read isn't 'gone', a stalled one ends at the bound", "POSIX ps");
+{ // PG30 (review #395): the at-exit wait through `ps` (macOS, other POSIX; run here as "darwin") is judged by what it counted,
+  // never by a clock: a fake `ps` first on PATH fails, stalls, or says a member is still alive; with the real one the group is
+  // gone. A failed or stalled read is unknown (`left: null`), never "gone"; the stalled `ps` would answer an empty table at
+  // 20 s, so a `ps` given more than the time left reads as "gone"; a bound that runs out says so on stderr
+  if (win) na("PG30 the at-exit wait through ps: a failed or stalled read isn't 'gone', and a bound that runs out says so", "POSIX ps");
   else {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), "pg30-")), PGURL = new URL("../gate/procgroup.ts", import.meta.url).href;
-    const run = (name: string, ps: string | null) => {
+    const run = (name: string, ps: string | null, ms: number) => {
       const bin = path.join(dir, name); fs.mkdirSync(bin);
       if (ps !== null) { fs.writeFileSync(path.join(bin, "ps"), `#!/bin/sh\n${ps}\n`); fs.chmodSync(path.join(bin, "ps"), 0o755); }
-      const script = `import { spawn } from "node:child_process"; import { killSuiteAtExit } from ${JSON.stringify(PGURL)};
+      const script = `import { spawn } from "node:child_process"; import { killSuiteAtExit, suiteMembers } from ${JSON.stringify(PGURL)};
 const g = spawn("sleep", ["30"], { detached: process.platform !== "win32", stdio: "ignore" });   // its group exists once spawn returns
-process.env.PATH = ${JSON.stringify(bin)} + ":" + process.env.PATH;
-const t0 = performance.now(); killSuiteAtExit(g.pid, "darwin", 1000); console.log(Math.round(performance.now() - t0));`;
+const PATH = process.env.PATH; process.env.PATH = ${JSON.stringify(bin)} + ":" + PATH; process.env.PG30_GROUP = String(g.pid);
+const w = killSuiteAtExit(g.pid, "darwin", ${ms}); process.env.PATH = PATH;
+console.log(JSON.stringify({ ...w, after: suiteMembers(g.pid).length }));`;
+      // 45 s: a hang backstop only (the stalled ps sleeps 20 s); no case is judged by how long it took
       const r = spawnSync(process.execPath, ["-e", script], { encoding: "utf8", timeout: 45_000, env: { ...process.env, BUN_RUNTIME_TRANSPILER_CACHE_PATH: "0" } });
-      return Number(r.stdout.trim().split("\n").pop()) || `no answer: ${r.error?.message ?? r.stderr.slice(-200)}`;
+      try { return { ...JSON.parse(r.stdout.trim().split("\n").pop()!), err: r.stderr.trim() }; } catch { return { noAnswer: r.error?.message ?? r.stderr.slice(-200) }; }
     };
-    const got = { real: run("real", null), fails: run("fails", "exit 1"), stalls: run("stalls", "exec sleep 30") };
+    const got: Record<string, any> = { real: run("real", null, 10_000), fails: run("fails", "exit 1", 1500), stalls: run("stalls", "exec sleep 20", 1000),
+      alive: run("alive", `echo "99999 $PG30_GROUP 1 S"`, 1500) };
     try { fs.rmSync(dir, { recursive: true, force: true }); } catch { /* left in tmp */ }
-    check("PG30 the at-exit wait through ps (1 s bound): a failed read isn't 'gone' (waits the bound out), a stalled ps ends near the bound, not at its own 30 s; with the real ps it ends once the group is gone",
-      typeof got.real === "number" && got.real < 900 && typeof got.fails === "number" && got.fails >= 900 && typeof got.stalls === "number" && got.stalls >= 900 && got.stalls < 2500, got);
+    const said = (c: any, re: RegExp) => typeof c.err === "string" && re.test(c.err);
+    check("PG30 the at-exit wait through ps, by its own count: with the real ps it ends with the group gone (and the table agrees), and says nothing; a failing ps is unknown, not gone, and is read again; a stalled one is unknown too (never given the time to answer); a member still alive at the bound is counted; each bound that runs out says so on stderr",
+      got.real.left === 0 && got.real.after === 0 && !said(got.real, /\[procgroup\]/)
+        && got.fails.left === null && got.fails.polls >= 2 && said(got.fails, /never answered in the 1500 ms wait: 1 process group/)
+        && got.stalls.left === null && said(got.stalls, /never answered in the 1000 ms wait/)
+        && got.alive.left === 1 && got.alive.polls >= 2 && said(got.alive, /1 of 1 process group\(s\) still had members when the 1500 ms wait ran out/), got);
   }
 }
 
