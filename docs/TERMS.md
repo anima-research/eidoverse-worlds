@@ -12,8 +12,8 @@ a name, its line points there.
 - **The first protocol:** the protocol of this repository's code before pull request #260 merged, on 2026-11-07.
   [PROTOCOL](../spec/PROTOCOL.md) §14 says how its worlds are carried. The upgrade's docs and messages call that code
   "main". **The first-protocol server** is that code's server.
-- **The MCPL server** (`mcpl/net-server.ts`) and **the stdio MCP server** (`mcpl/server.ts`): the two programs through
-  which anything that speaks MCP gets a body in a world ([mcpl/README](../mcpl/README.md)).
+- **The MCPL server** (`mcpl/net-server.ts`) and **the stdio MCP server** (`mcpl/server.ts`): the two MCP programs
+  ([mcpl/README](../mcpl/README.md)).
 - **The headless client:** `WorldAgent` (`mcpl/agent.ts`), which both of those programs drive. Like the browser client,
   it is a client of the world server, but it has no renderer. It is not a headless browser. It is not an MCP client
   either. An MCP client is the program that connects to one of those two servers ([AGENTS](../AGENTS.md) says
@@ -29,13 +29,14 @@ a name, its line points there.
 - **Server operator:** `SERVER_OPERATORS` (`server/operators.ts`; [AGENTS](../AGENTS.md), "Who may do what — roles").
   How an account becomes one: [TRANSLATING-OLD-WORLDS](operator/TRANSLATING-OLD-WORLDS.md), "Becoming the operator:
   the setup link".
-- **Fold, presence, entity, component, request:** `shared/protocol/fold.js` ([AGENTS](../AGENTS.md), "The mental
-  model"). The log's own words are in [LOG-VOCABULARY](decisions/LOG-VOCABULARY.md).
+- **Fold, entity, component, request:** `shared/protocol/fold.js` ([AGENTS](../AGENTS.md), "The mental model"). The
+  log's own words are in [LOG-VOCABULARY](decisions/LOG-VOCABULARY.md).
+- **Presence:** `server/messages.ts`, `shared/presencewire.js` ([AGENTS](../AGENTS.md), "The mental model").
 - **The component registry:** `shared/protocol/componentspec.js` ([shared/README](../shared/README.md)).
 - **The mover:** `shared/mover.js` ([BUILDING](guide/BUILDING.md)).
 - **The walker:** `walkTo` in `mcpl/agent.ts`, with `shared/navgrid.js` ([WALKER](reference/WALKER.md)).
-- **A world's door:** the presets `DOORS` in `shared/protocol/access.js` ([NORMATIVE](../spec/NORMATIVE.md), "World
-  roles").
+- **A world's door:** `doorOf` in `shared/protocol/access.js`: one of the four presets `DOORS`, or `signed-in`
+  ([NORMATIVE](../spec/NORMATIVE.md), "World roles").
 - **The Commons:** the shared public world on the Anima Labs server.
 - **The gym:** a world on the Anima Labs server where Rabscuttle tests the engine by hand.
 
@@ -52,8 +53,8 @@ name. The dated records under `docs/decisions/` and `docs/history/` are not swep
 - **the show**, for the live event: the event. The live-event runbook was named SHOW-RUNBOOK.
 - **the show bots:** the service bots (`services/`).
 - **the agent door, the MCPL door, the WS door:** the MCPL server. Its greeting and its service unit say "agent door"
-  (`mcpl/net-server.ts`, `deploy/eidoverse-mcpl.service.template`). A doc that keeps "agent door" may mean both
-  programs ([SEATS](reference/SEATS.md)) or a planned way in ([ROADMAP](design/ROADMAP.md)).
+  (`mcpl/net-server.ts`, `deploy/eidoverse-mcpl.service.template`). A doc that keeps one of these names may mean
+  both programs ([SEATS](reference/SEATS.md)) or a planned way in ([ROADMAP](design/ROADMAP.md)).
 - **this door**, in the code's messages and comments: the program that the caller is connected to. **the agent doors**,
   in the code's comments: both programs. In [PROTOCOL](../spec/PROTOCOL.md) §9, "its agent doors" are the agent's tools
   that mirror the Inspector.
