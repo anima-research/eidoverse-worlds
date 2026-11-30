@@ -1026,7 +1026,7 @@ longer be in the world, with close code 4010, and a client doesn't redial it.
 Joining never founds a world, and a guest can't found one (it would have no
 one to own it). A client offers four doors, presets that write `access` and the
 newcomer role: open (newcomers build), public (newcomers are members),
-invite-only, and watch. (The first protocol's sequencer wrote the same doors as
+invite-only, and watch. (The first-protocol server wrote the same doors as
 rungs below visitor, `none` and `spectator`, and `*` for everyone not named;
 §14 translates them to `access`, its `visitor` to `member`, and a person's
 `spectator` or `none` grant to `imported-roles:<id>`, carried as it was.) **Two
@@ -1463,29 +1463,29 @@ this protocol. A translated log is an ordinary log of this protocol, and these h
   `imported:<name>`; a person's grant this protocol has no rung for (v1's `spectator` or `none`) rides as
   `imported-roles:<id>`. Nothing of a world is dropped quietly: what a translation drops or renames by design is listed
   by the translator, and the old log is kept beside the new one, never written.
-- **Main's water volume and air boxes are carried** as zone things (§4's water body): a `water {center, size, …}` fills
+- **The first protocol's water volume and air boxes are carried** as zone things (§4's water body): a `water {center, size, …}` fills
   a box `zone` on its own thing (no model or light, centred on it) or on a child at its centre, absorption σ as
   `attenuationColor` e^−σ over `attenuationDistance` 1 m, scatter as `scatterColor`, other fields in `imported:water`;
   each `air` box is a child `zone {box, size, priority: 1}` + `water-exclusion {}`, its centre and `q` its transform.
   The report lists each under `mapped` with the things it became.
-- **Main's climb routes, collision toggle and environment are carried**: each `traversal` route is a child thing with
-  `climb {points: path, reach: radius, speed}` and `label: name` (main's clamps); `collision {enabled: false}` is
+- **The first protocol's climb routes, collision toggle and environment are carried**: each `traversal` route is a child thing with
+  `climb {points: path, reach: radius, speed}` and `label: name` (the first protocol's clamps); `collision {enabled: false}` is
   `collider {enabled: false}`; `environment`'s `spawn` is `@world.spawn` (a later one a `spawn-point` thing), `bounds`
   `@world.bounds`, `floor` `@world.terrain {kind: 'flat', height: floor}` (a world with a terrain keeps it, and the floor
   is listed under `unmapped` as the conflict), `sky` `@world.sky.gradient` (sRGB to linear) and
-  a directional `light` thing (main's sun, defaults included), `particles` a `particles` child naming a
-  derived dust document with main's count, range and colour (within the effect limits). What has
+  a directional `light` thing (the first protocol's sun, defaults included), `particles` a `particles` child naming a
+  derived dust document with the first protocol's count, range and colour (within the effect limits). What has
   no home (the sky's `ambient`, a value an effect clamps, an unknown key) rides `imported:<component>` on its thing and
   is listed under the report's `unmapped`.
-- **Main's vehicle is carried**: `vehicle {helm, exit, speed, turnRate, minY?, maxY?, probes}` is `drive {maxSpeed: speed,
-  turnRate, climbRate: speed}` on its thing (main's clamps) and a helm child, a socket at `helm` with `station {action:
+- **The first protocol's vehicle is carried**: `vehicle {helm, exit, speed, turnRate, minY?, maxY?, probes}` is `drive {maxSpeed: speed,
+  turnRate, climbRate: speed}` on its thing (the first protocol's clamps) and a helm child, a socket at `helm` with `station {action:
   'drive', input: {move: 'drive'}, exit}`; `minY` and `maxY` are two hidden walls only that vehicle meets (`collider {blocks:
-  ['hulls'], layer: [its own band layer]}`, its thing `collider {mask: [1, that layer]}`: another hull passes) set off by the hull's measured box, so its origin keeps main's band (unmeasured: at `minY`/`maxY`, the
+  ['hulls'], layer: [its own band layer]}`, its thing `collider {mask: [1, that layer]}`: another hull passes) set off by the hull's measured box, so its origin keeps the first protocol's band (unmeasured: at `minY`/`maxY`, the
   whole hull in it); `probes` ride `imported:vehicle`, listed under `unmapped` (collision is the hull's own collider). A
   water volume's `speed` is a `physics-volume {kind: 'speed', factor: speed / 2.4, modes: ['swim']}` on its zone (2.4 m/s: the volume
-  stroke here, shared/water.js; walking and wading there are not slowed, as in main); within 5% of 2.4 none is written, unless another
+  stroke here, shared/water.js; walking and wading there are not slowed, as in the first protocol); within 5% of 2.4 none is written, unless another
   water volume in the world has a speed volume: then factor 1 is written, so the volumes overlap as the waters do. Driving is not
-  bit-identical to main's (a collider sweep, not ray probes). The translator's DEFERRED table is empty.
+  bit-identical to the first protocol's (a collider sweep, not ray probes). The translator's DEFERRED table is empty.
 - **A world that uses a deferred feature is refused**, naming each use (component, entity, actor, seq): a water volume
   or air box on `@world`, which has no frame to hold one (`water` on `@world` without one is the world's water level and
   is carried). No approval overrides the refusal. Carried

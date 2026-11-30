@@ -101,7 +101,7 @@ operator: {key, sig}, noOwner}}`, `noOwner` saying in words that no owner was
 attested): provenance a reader checks against `log.original.jsonl`. The fold
 never reads it (§1).
 
-Main's #248/#254 components (`water`/`air`/`traversal`/`vehicle`/`collision`/
+In this guide and in the upgrade's messages, "main" is this repository's code before pull request #260 merged, which spoke the first protocol. It is not today's `main` branch. Main's #248/#254 components (`water`/`air`/`traversal`/`vehicle`/`collision`/
 `environment` on an entity) are carried, each to its home (spec/PROTOCOL.md
 §14); the translator's DEFERRED table is empty. A world that uses a
 **deferred feature** — a water volume or an air box on `@world`, which has
@@ -316,7 +316,7 @@ only in the server's memory: a restart before it is used prints a new one.
 
 ## Upgrading a main-era server
 
-A server from the main era named its operators in `WORLD_ADMIN`, often by
+A server from the main era (the time of the first protocol, before pull request #260 merged) named its operators in `WORLD_ADMIN`, often by
 display name, and its worlds record their owners by display name. Three
 things change, and nobody is locked out.
 

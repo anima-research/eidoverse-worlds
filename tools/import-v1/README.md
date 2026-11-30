@@ -5,7 +5,7 @@ and write it out as a new v4 world. No runtime module imports it: the server, th
 only, and a directory that holds only an old log is refused at open. The one runtime path to it is a child process: an
 owner's in-world upgrade (`world-upgrade-review`, `world-upgrade`, server/upgrade.ts) runs `tools/world.ts translate`,
 which loads it. It lives under `tools/`, so the server never serves it; `test/protocol/nov1-check.ts` (in `bun run test:protocol`) fails if anything under
-`client/`, `mcpl/`, `server/`, `shared/` or the deployed `services/` bots imports anything under `tools/import-v1/`.
+`client/`, `mcpl/`, `server/`, `shared/` or the deployed `services/` bots imports anything under `tools/import-v1/`. In this README and in the upgrade's messages, "main" is this repository's code before pull request #260 merged, which spoke the first protocol. It is not today's `main` branch.
 
 | file | what it is |
 | --- | --- |
