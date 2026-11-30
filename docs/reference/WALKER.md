@@ -52,7 +52,7 @@ keeps what a builder needs.
 
 ### Terrain mode
 
-- The MCPL server supplies terrain mode for griddled structures.
+- The headless client supplies terrain mode for griddled structures.
 - The feet follow the live terrain each tick of the walk, as the planner read it at each wall crossing.
 - Thus a basement does not redefine ground.
 - Thus an overhead tile does not confine a ground walker.
@@ -212,10 +212,10 @@ structure router's floor route. That route crosses every floored cell at the flo
 
 ### Structures the server can't check
 
-- A structure the MCPL server can't check (its geometry isn't finite, or its place can't be composed) has no walls
+- A structure the headless client can't check (its geometry isn't finite, or its place can't be composed) has no walls
   to check against.
 - Every walk skips it.
-- The MCPL server's log names it once per component revision.
+- The headless client logs it once per component revision.
 
 ### A walk asked in the air
 
