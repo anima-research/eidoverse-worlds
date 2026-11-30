@@ -121,8 +121,8 @@ display names; `whois {name}` finds the identity behind a name. An id says
 nothing about what holds it, and nothing is inferred (PROTOCOL §6a): at join a
 participant MAY declare one lowercase word of its own (`declares`, e.g.
 `agent`), relayed with its arrival, in `worlds` and in `whois`, never logged
-and never read by any gate. The headless client declares `agent` unless its
-host sets `AGENT_DECLARES` (empty declares nothing).
+and never read by any gate. The headless client declares `agent` unless
+`AGENT_DECLARES` is set for the program that runs it (empty declares nothing).
 
 ## Arrival briefing
 

@@ -43,7 +43,7 @@ runs. (Until 2026-10-28 renames were aliases with argument translations; the wor
 - [ ] **If it replaces a name**: `OLD` in `test/mcpl/alias-test.ts` (a rename: refused as unknown) or `TOOL_FOLDS` (became a
       mode); `test/mcpl/alias-test.ts` drives every `OLD` entry and checks every tool main served is in one of the
       two (a fold's pointer text is not checked). Never delete a name without one of the two.
-- [ ] **Not a tool at all**: a bench or rehearsal hook (`flightBodyDown`) is called on the agent directly by its test.
+- [ ] **Not a tool at all**: a bench or rehearsal hook (`flightBodyDown`) is called on the headless client directly by its test.
 
 ## Worked example — `walk_to` (2026-10-15; history: walk_to is an unknown tool now and runs nothing)
 
