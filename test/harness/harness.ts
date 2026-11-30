@@ -275,6 +275,13 @@ export async function scratchBench(name: string, opts: ScratchOptions & { headed
   // the renderer stops (no leak), the page stays, and DOM/state probes run as before. Recovery itself is
   // gpulost-test.mjs (pure), which doesn't load this.
   await cdp.send("Page.addScriptToEvaluateOnNewDocument", { source: "try { if (!sessionStorage.getItem('ew-gpu-lost')) sessionStorage.setItem('ew-gpu-lost', JSON.stringify([Date.now()])); } catch {}" });
+  // The owned page's first load is still in flight when its target appears (its request reaches the server a few ms before
+  // a probe's first evaluate). An evaluate before the commit runs in the initial blank document, which the commit then
+  // replaces: a timer set there never fires, and an evaluate during it finds no context ("Cannot find default execution
+  // context"). harness-test's sentinel rows lost theirs this way under load. The page is handed over once it has loaded.
+  const loaded = await tryUntil("the owned page has loaded", () => cdp.send<any>("Runtime.evaluate", { expression: `location.href === ${JSON.stringify(pageURL)} && document.readyState === "complete"`, returnByValue: true })
+    .then((r) => r?.result?.value === true, () => false), { ms: 20_000 });
+  if (!loaded) await die(2, `the owned page (${pageURL}) never finished loading`);
   const evalJson = async (expr: string) => {
     const r = await cdp.send<any>("Runtime.evaluate", { expression: expr, returnByValue: true, awaitPromise: true });
     if (r.exceptionDetails) {
