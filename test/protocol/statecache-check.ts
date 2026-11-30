@@ -197,6 +197,7 @@ async function said(f) { const lines = [], ow = console.warn, oe = console.error
   // the Workers made while it boots and re-derives, counted: the re-derive's own (server/statecache-verify.ts)
   const W0 = globalThis.Worker; let workers = 0;
   globalThis.Worker = class extends W0 { constructor(...a: any[]) { super(...a); workers++; } } as any;
+  try {
   const b = reopen(dir, 1000);
   const first = await Promise.race([b.cacheChecked.then(() => "done"), new Promise((r) => setTimeout(() => r("pending"), 0))]);
   ok(first === "pending", "SC11 the boot returns before the re-derive has run (it is not on the boot's path)", first);
@@ -206,10 +207,11 @@ async function said(f) { const lines = [], ow = console.warn, oe = console.error
   // on macOS)
   let maxLag = 0, last = performance.now(), turns = 0, settled = false;
   const tick = setInterval(() => { const t = performance.now(); maxLag = Math.max(maxLag, t - last); last = t; if (!settled) turns++; }, 5);
-  const [, p] = time(() => b.cacheChecked); const t0 = performance.now(); const agreed = await p; settled = true; const tookMs = performance.now() - t0; maxLag = Math.max(maxLag, performance.now() - last); clearInterval(tick); globalThis.Worker = W0;   // the last gap too: a block ending in the reply's own task resolves before the next tick
+  const [, p] = time(() => b.cacheChecked); const t0 = performance.now(); const agreed = await p; settled = true; const tookMs = performance.now() - t0; maxLag = Math.max(maxLag, performance.now() - last); clearInterval(tick);   // the last gap too: a block ending in the reply's own task resolves before the next tick
   console.log(`  SC11 the re-derive took ${tookMs.toFixed(0)} ms. The event loop turned ${turns} times meanwhile, and its longest gap was ${maxLag.toFixed(0)} ms`);
   ok(agreed === true && workers === 1 && turns >= 3,
-     "SC11 the re-derive runs in a Worker, off the event loop. Its answer agrees with the cache, and the loop keeps turning while it runs", { agreed, workers, turns, maxLag, tookMs }); }
+     "SC11 the re-derive runs in a Worker, off the event loop. Its answer agrees with the cache, and the loop keeps turning while it runs", { agreed, workers, turns, maxLag, tookMs });
+  } finally { globalThis.Worker = W0; } }
 
 console.log(`\n${fail ? `FAIL ${fail}` : "ok"}: ${pass} passed${fail ? `, ${fail} failed` : ""}`);
 process.exit(fail ? 1 : 0);
