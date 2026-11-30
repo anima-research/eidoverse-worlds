@@ -161,14 +161,15 @@ These are the built-in defaults: an owner may switch any permission of member, b
 
 The rule is keyed on *what changes*, not on which request carried it
 (the rights table in `shared/protocol/authority/gate.js`), and what a write
-needs is a permission, not a rank (rank still gates grants and locks: lifting
-one takes, in a world with an owner, a rank of at least builder and at least
-its setter's, §7 Locks): a thing needs `build` (or `editOthers` if someone
+needs is a permission, not a rank (rank still gates grants and locks, §7 Locks):
+a thing needs `build` (or `editOthers` if someone
 else made it); `@world.blueprints:*` needs `build`, and so does
 the ground (`terrain`, `terrain-feature:*`, `terrain-tile:*`); `assets:*`
 needs `generate`, the world's look (sky, grass, water, bounds,
 spawn, about) needs `editWorld`; `roles:*` follows the grant rule (an owner,
 or `grantRoles` below your rank); the rest of `@world` is owner-only.
+To lift a lock, you need at least the rank of whoever set it. In a world that
+has an owner, you must also be a builder or higher.
 Server operators (`SERVER_OPERATORS`) sit outside the roles ladder: they get
 past every world's door (`server/access.ts`) and can ban server-wide.
 An owner changes someone's role with an ordinary write:
