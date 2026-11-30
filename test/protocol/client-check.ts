@@ -450,11 +450,11 @@ try {
     n0 = myActs().length; const preT = JSON.stringify(disk().entities[IDS.of("pebble")]?.c.transform);
     await evalJson(`(dispatchEvent(new MouseEvent('mouseup', { bubbles: true, clientX: ${m1?.[0]}, clientY: ${m1?.[1]} })), true)`);
     check("F4 release = ONE act: set the pebble's transform (local to the plinth), expecting where it was", await waitDisk(() => myActs().length === n0 + 1 && myActs().at(-1).e.verb === "set" && myActs().at(-1).e.body.args.id === IDS.of("pebble") && !!myActs().at(-1).e.body.args.expect), myActs().slice(n0).map((a) => a.e.body.args));
-    await waitDisk(() => JSON.stringify(disk().entities[IDS.of("pebble")]?.c.transform) !== preT);   // the change entry, which lands after the request F4 saw
+    const moved = await waitDisk(() => JSON.stringify(disk().entities[IDS.of("pebble")]?.c.transform) !== preT);   // the change entry, which lands after the request F4 saw
     const setT = disk().entities[IDS.of("pebble")]?.c.transform;   // the echo: the page's replica holds the authority's transform, then a frame draws it
     const echoed = await waitFor(`import('/lib/world.js').then((m) => JSON.stringify(m.bagOf('pebble')?.transform) === ${JSON.stringify(JSON.stringify(setT ?? null))})`); await frames(2);
     const pAfter = (await geo(0, 0)).P;
-    check("F5 …and once the authority's echo is drawn, the pebble is where the drag left it", echoed && Math.hypot(...d(pAfter, p1)) < 0.02, { echoed, pAfter, p1 });
+    check("F5 …and once the authority's echo is drawn, the pebble is where the drag left it", moved && echoed && Math.hypot(...d(pAfter, p1)) < 0.02, { moved, echoed, pAfter, p1 });
     // a mesh drag of a thing I locked asks too (the old client stopped it before the authority was asked)
     check("(setup) I lock the pebble", (await page(`return (await (await import('/lib/edit/writes.js')).lock('pebble', true)).ok;`)) === true);
     n0 = myActs().length;
@@ -497,7 +497,7 @@ try {
   { const attrLabels = await evalJson(`[...document.querySelector('[data-frame="attributes"]').querySelectorAll('.sp-row .sp-label')].map((l) => l.textContent)`);
     const at = attrLabels?.indexOf("clicks go through") ?? -1;
     check("I3c 'clicks go through' is not in the Inspector; Attributes has it, right after the selection layer", !labels?.includes("clicks go through") && at > 0 && attrLabels[at - 1] === "layer", { labels: labels?.slice(0, 6), attrLabels }); }
-  check("I4 …rotation order is not in the Inspector's Transform; Attributes carries it under 'Rotation, as stored'", await evalJson(`![...${insp}.querySelectorAll('.sp-row .sp-label')].some((l) => /order/i.test(l.textContent))
+  check("I4 …rotation order is not in the Inspector's Transform; Attributes has the 'Rotation, as stored' group (panels.js puts the order row there)", await evalJson(`![...${insp}.querySelectorAll('.sp-row .sp-label')].some((l) => /order/i.test(l.textContent))
     && [...document.querySelector('[data-frame="attributes"]').querySelectorAll('.sp-group-name')].some((g) => /Rotation, as stored/.test(g.textContent))`),
     { labels, attrGroups: await evalJson(`[...document.querySelector('[data-frame="attributes"]').querySelectorAll('.sp-group-name')].map((g) => g.textContent)`) });
   check("I5 Add Component is ONE button", await evalJson(`[...${insp}.querySelectorAll('.sp-pop-btn')].length === 1 && ![...${insp}.querySelectorAll('.sp-btn')].some((b) => /^\\+ (Light|Pendulum|Spin)/.test(b.textContent))`), await evalJson(`[...${insp}.querySelectorAll('.sp-btn')].map((b) => b.textContent)`));
@@ -602,9 +602,10 @@ try {
     const rowsNow = () => evalJson(`(async () => { const W = await import('/lib/world.js'); return __editPanels().rows.filter((id) => !!W.entities.get(id)); })()`);
     const same = (a: any, b: any) => JSON.stringify(a) === JSON.stringify(b);
     // a Hierarchy or Inspector change paints on the next frame (panels.js repaintAll): `fresh` clears the probe hook's trace
-    // before the gesture, `painted` waits for the paint it asked for, instead of a fixed sleep
+    // before the gesture, `painted` waits for a paint after the gesture's ask (a frame already queued before the gesture may
+    // paint between the two; an ask that joins a queued frame is still painted by it), instead of a fixed sleep
     const fresh = () => evalJson(`(globalThis.__panelTrace = [], true)`);
-    const painted = () => waitFor(`(globalThis.__panelTrace ?? []).some((t) => t[0] === 'paint')`);
+    const painted = () => waitFor(`((t) => { const i = t.findIndex((x) => x[0] === 'ask'); return i >= 0 && t.slice(i).some((x) => x[0] === 'paint'); })(globalThis.__panelTrace ?? [])`);
     // four labelled crates at the root, and a fifth riding the second (a branch to fold)
     let made = true; const ms = ["msa", "msb", "msc", "msd"];
     for (const [i, n] of ms.entries()) made = (await bobReq("create", { id: n, model: CRATE, components: { transform: { pos: [20 + i * 2.5, 0, -6 + i * 0.5] }, label: `ms ${n.slice(2)}` } })).ok && made;
