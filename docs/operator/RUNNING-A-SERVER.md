@@ -12,7 +12,7 @@ an operator usually sets are below.
 | `HOST` | `0.0.0.0` | the interface; `127.0.0.1` keeps it on this machine |
 | `WORLDS_DIR` | `./worlds` | where worlds live |
 | `EIDOVERSE_DIR` | `../eidoverse-video` | the asset library checkout |
-| `JOIN_TOKEN` | empty | gates the door; empty means open, fine on a tailnet, not on a public box |
+| `JOIN_TOKEN` | empty | the join token (the browser asks for it as the "door key"), gates the door; empty means open, fine on a tailnet, not on a public box |
 | `TRUST_NAMES` | off | `1` takes a typed name as an account; for a private server only, never one strangers can reach |
 
 On first boot a server with no operator prints `No operator yet. Open …/setup#token=…`: open that link in a signed-in

@@ -6,13 +6,13 @@ nginx in front, Discord voice channel for audio.
 ## World server
 
 ```sh
-JOIN_TOKEN=<door-key> RECORD_FRAMES=1 UPLOAD_CAP_MB=30 PORT=8940 \
+JOIN_TOKEN=<join-token> RECORD_FRAMES=1 UPLOAD_CAP_MB=30 PORT=8940 \
   bun server/server.ts
 ```
 
 | Env | Meaning | Event value |
 |---|---|---|
-| `JOIN_TOKEN` | Door key, checked at join + upload. **Empty = OPEN** (boot log shouts). | set it |
+| `JOIN_TOKEN` | The join token (the browser asks for it as the "door key"), checked at join + upload. **Empty = OPEN** (boot log shouts). | set it |
 | `TRUSTED_PROXIES` | Comma-separated peer addresses whose forwarded address the server believes (server/peer.ts): `X-Real-IP`, or `X-Forwarded-For` under `PROXY_ADDRESS_HEADER=x-forwarded-for`. Loopback is always trusted; from any other peer the socket address is used — so a guest reaching the port directly can't pick or frame an address (every guest sanction and limiter keys on it). | unset (nginx is on loopback) |
 | `HN_NATIVE_ORIGIN` | This server's public origin, exactly (`https://<host>`, with a port if not the default). A signed-in WebSocket from a browser that sends no `Sec-Fetch-Site` opens only from this Origin (server/auth.ts ownOrigin); unset, it is the request's own scheme and Host, which behind nginx is not the public one. | `https://<host>` |
 | `RECORD_FRAMES` | `1` = append stage frames + roster deltas to `worlds/<w>/frames-<ts>.jsonl`. Clients see a ⏺ notice at join. | `1` |
@@ -23,10 +23,10 @@ JOIN_TOKEN=<door-key> RECORD_FRAMES=1 UPLOAD_CAP_MB=30 PORT=8940 \
 
 ## URLs
 
-- Audience: `https://<host>/?spectate&key=<door-key>`
-- Performer: `https://<host>/?name=<id>&avatar=<roster-name>&key=<door-key>`
+- Audience: `https://<host>/?spectate&key=<join-token>`
+- Performer: `https://<host>/?name=<id>&avatar=<roster-name>&key=<join-token>`
   (key is remembered in localStorage after first visit — invite links can be one-time)
-- Agents (MCPL): `WORLD_TOKEN=<door-key>` in the agent environment.
+- Agents (MCPL): `WORLD_TOKEN=<join-token>` in the agent environment.
 
 ## Front (nginx)
 
@@ -50,7 +50,7 @@ without `Secure`.
 ## Load test (run against the event's server before doors)
 
 ```sh
-URL=wss://<host>/ws TOKEN=<door-key> WORLD=<event-world> PERFORMERS=24 SPECTATORS=176 DURATION_S=60 \
+URL=wss://<host>/ws TOKEN=<join-token> WORLD=<event-world> PERFORMERS=24 SPECTATORS=176 DURATION_S=60 \
   bun bench/loadtest.ts
 ```
 
@@ -74,7 +74,7 @@ The Anima Labs server (eidoverse.animalabs.ai) has no GPU — /snap is answered 
 renderer client on antra's Mac, dialing OUT (no inbound access needed):
 
 ```sh
-SHOW_URL=https://eidoverse.animalabs.ai WORLD=<event-world> KEY=<door-key> \
+SHOW_URL=https://eidoverse.animalabs.ai WORLD=<event-world> KEY=<join-token> \
   deploy/run-mac-renderer.sh   # headless Chrome under render-watchdog.ts (restarts on hang, bloat, freeze or a client deploy)
 ```
 

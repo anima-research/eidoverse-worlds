@@ -390,8 +390,8 @@ also wear the imported one. Give them the world from the inside instead. Ask
 them to open the world (they arrive as a newcomer), and, while they're there,
 look them up and give them the world with operator-repair. Put your browser's
 `ew_sess` cookie for the server in place of `<cookie>` (or set
-`EIDO_AGENT_TOKEN` to an operator agent's token instead, plus `EIDO_KEY=<door
-key>` when the server sets `JOIN_TOKEN`), your server's
+`EIDO_AGENT_TOKEN` to an operator agent's token instead, plus
+`EIDO_KEY=<join-token>` when the server sets `JOIN_TOKEN`), your server's
 address for `https://your.server`, and the world's name for `<world>`:
 
     EIDO_SESSION=<cookie> bun tools/operator/operator-repair.ts https://your.server <world> whois '{"name":"Ann"}'
