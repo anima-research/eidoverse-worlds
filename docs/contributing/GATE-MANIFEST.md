@@ -622,29 +622,37 @@ time.
 | 440 | snap-settle | main | `test/client/snap-settle-test.ts` | bun | 5 s | 180 s |
 | 441 | lod-normals | main | `test/server/lod-normals-test.ts` | bun | ? | 300 s |
 | 442 | help-words | main | `test/shared/help-words-test.ts` | bun | ? | 300 s |
-| 443 | gpu-noise | main | `test/harness/gpu-noise-test.ts` | bun | ? | 300 s |
-| 444 | level-dive | browser | `test/water/level-dive-check.ts` | Chromium | ? | 300 s |
-| 445 | water-cross | browser | `test/water/crossing-pipelines-check.ts` | Chromium | 60 s | 300 s |
-| 446 | browser | browser | `test/protocol/browser-check.ts` | Chromium | 1.5 s | 180 s |
-| 447 | client | browser | `test/protocol/client-check.ts` | Chromium | 60 s | 300 s |
-| 448 | refusedjoin | browser | `test/protocol/refusedjoin-check.ts` | Chromium | 150 s | 750 s |
-| 449 | harness | browser | `test/client/harness-test.ts` | Chromium | ? | 300 s |
-| 450 | client-b2 | browser | `test/protocol/batch2-probe.ts` | Chromium | 19 s | 180 s |
-| 451 | access-panel | browser | `test/protocol/access-panel-probe.ts` | Chromium | ? | 300 s |
-| 452 | lock-strength | browser | `test/client/lock-strength-test.ts` | Chromium | 10 s | 180 s |
-| 453 | swim-lists | browser | `test/client/swim-lists-test.ts` | Chromium | 10 s | 180 s |
-| 454 | build-client | browser | `test/protocol/build-probe.ts` | Chromium | 8.1 s | 180 s |
-| 455 | comps-parity | browser | `test/client/comps-parity-test.ts` | Chromium | ? | 300 s |
-| 456 | world-card | browser | `test/client/world-card-probe.ts` | Chromium | ? | 300 s |
-| 457 | shiplist-probe | browser | `test/protocol/shiplist-probe.ts` | Chromium | 197 s | 985 s |
-| 458 | xss-probe | browser | `test/protocol/xss-probe.ts` | Chromium | 15 s | 180 s |
-| 459 | party-probe | browser | `test/protocol/party-probe.ts` | Chromium | 486 s | 2430 s |
-| 460 | colour-picker | browser | `test/client/colour-picker-bench.ts` | Chromium | 8.1 s | 180 s |
-| 461 | vrmic-exec | browser | `test/client/vrmic-exec-test.mjs` | Chromium | 0.5 s | 180 s |
-| 462 | xr-nullfb | browser | `test/client/xr-nullfb-test.mjs` | Chromium | 0.3 s | 180 s |
-| 463 | point-shadow-leak | browser | `test/client/point-shadow-leak-test.mjs` | Chromium | ? | 300 s |
-| 464 | clone-discard | browser | `test/client/clone-discard-check.ts` | Chromium | ? | 300 s |
-| 465 | client-tools | browser | `test/harness/run-client.ts --import-only --skip-suites --strict-env` | Chromium | 202 s | 1010 s |
+| 443 | detach | main | `test/server/detach-test.ts` | bun | ? | 300 s |
+| 444 | gzcache | main | `test/server/gzcache-test.ts` | bun | ? | 300 s |
+| 445 | join-rate | main | `test/server/join-rate-test.ts` | bun | ? | 300 s |
+| 446 | perflog | main | `test/server/perflog-test.ts` | bun | ? | 300 s |
+| 447 | geom-gate | main | `test/server/geom-gate-test.ts` | bun | ? | 300 s |
+| 448 | zero-off | main | `test/server/zero-off-test.ts` | bun | ? | 300 s |
+| 449 | geom-retry | main | `test/mcpl/geom-retry-test.ts` | bun | ? | 300 s |
+| 450 | gz-stall | main | `test/server/gz-stall-test.ts` | bun | ? | 300 s |
+| 451 | gpu-noise | main | `test/harness/gpu-noise-test.ts` | bun | ? | 300 s |
+| 452 | level-dive | browser | `test/water/level-dive-check.ts` | Chromium | ? | 300 s |
+| 453 | water-cross | browser | `test/water/crossing-pipelines-check.ts` | Chromium | 60 s | 300 s |
+| 454 | browser | browser | `test/protocol/browser-check.ts` | Chromium | 1.5 s | 180 s |
+| 455 | client | browser | `test/protocol/client-check.ts` | Chromium | 60 s | 300 s |
+| 456 | refusedjoin | browser | `test/protocol/refusedjoin-check.ts` | Chromium | 150 s | 750 s |
+| 457 | harness | browser | `test/client/harness-test.ts` | Chromium | ? | 300 s |
+| 458 | client-b2 | browser | `test/protocol/batch2-probe.ts` | Chromium | 19 s | 180 s |
+| 459 | access-panel | browser | `test/protocol/access-panel-probe.ts` | Chromium | ? | 300 s |
+| 460 | lock-strength | browser | `test/client/lock-strength-test.ts` | Chromium | 10 s | 180 s |
+| 461 | swim-lists | browser | `test/client/swim-lists-test.ts` | Chromium | 10 s | 180 s |
+| 462 | build-client | browser | `test/protocol/build-probe.ts` | Chromium | 8.1 s | 180 s |
+| 463 | comps-parity | browser | `test/client/comps-parity-test.ts` | Chromium | ? | 300 s |
+| 464 | world-card | browser | `test/client/world-card-probe.ts` | Chromium | ? | 300 s |
+| 465 | shiplist-probe | browser | `test/protocol/shiplist-probe.ts` | Chromium | 197 s | 985 s |
+| 466 | xss-probe | browser | `test/protocol/xss-probe.ts` | Chromium | 15 s | 180 s |
+| 467 | party-probe | browser | `test/protocol/party-probe.ts` | Chromium | 486 s | 2430 s |
+| 468 | colour-picker | browser | `test/client/colour-picker-bench.ts` | Chromium | 8.1 s | 180 s |
+| 469 | vrmic-exec | browser | `test/client/vrmic-exec-test.mjs` | Chromium | 0.5 s | 180 s |
+| 470 | xr-nullfb | browser | `test/client/xr-nullfb-test.mjs` | Chromium | 0.3 s | 180 s |
+| 471 | point-shadow-leak | browser | `test/client/point-shadow-leak-test.mjs` | Chromium | ? | 300 s |
+| 472 | clone-discard | browser | `test/client/clone-discard-check.ts` | Chromium | ? | 300 s |
+| 473 | client-tools | browser | `test/harness/run-client.ts --import-only --skip-suites --strict-env` | Chromium | 202 s | 1010 s |
 
-Lanes: core 18 suites (~79 s), main 425 (~2287 s), browser 22 (~1228 s); 465 suites in all.
+Lanes: core 18 suites (~79 s), main 433 (~2287 s), browser 22 (~1228 s); 473 suites in all.
 <!-- END GENERATED -->
