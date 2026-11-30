@@ -8,6 +8,7 @@
 // PG24: run-client's Ctrl+C (a real console Ctrl+C on Windows) ends its test's whole tree.
 // PG25–PG29: the gate's environment filter, the record a receipt hashes, and the manifest writer (review #375).
 // PG30: the at-exit wait through ps: a failed or stalled read is unknown, never "gone" (review #395).
+// PG31: the manifest's shape (no row numbers or totals, run order) and the refusal of a duplicate suite name.
 //   bun test/protocol/procgroup-check.ts
 import { spawn, spawnSync } from "node:child_process";
 import { processTable, parsePsTable, parseWinTable, suiteMembers, killSuite } from "../gate/procgroup.ts";
@@ -376,5 +377,17 @@ for (const c of [g, g2]) try { process.kill(-c.pid, "SIGKILL"); } catch { /* gon
         && got.alive.left === 1 && got.alive.polls >= 2 && said(got.alive, new RegExp(`the ${got.alive.ms} ms wait ran out\\. The last successful read found members in 1 of 2 process groups: ${got.alive.group}\\.`)), got);
   }
 }
+
+{ // PG31 (11-30): the manifest has no row numbers or totals, so two PRs that each add a suite touch only their own rows
+  // and git merges the table. Its rows stay in run order (ORDER). Without the numbers nothing else would catch two PRs that
+  // add the same name, so the preflight refuses a name SUITES holds twice.
+  const { duplicateSuites, SUITES, ORDER } = (await import("../gate/suites.ts")) as any, rs = fs.readFileSync(new URL("../gate/run.ts", import.meta.url), "utf8");
+  const m = spawnSync(process.execPath, [fileURLToPath(new URL("../gate/run.ts", import.meta.url)), "--manifest"], { encoding: "utf8" });
+  const lines = (m.stdout ?? "").trim().split("\n"), names = lines.slice(2).map((l) => l.split(" | ")[0].replace(/^\| /, ""));
+  const got = { dup: typeof duplicateSuites === "function" ? duplicateSuites(["a", "b", "a", "c", "b", "a"]) : null, none: typeof duplicateSuites === "function" ? duplicateSuites(["a", "b"]) : null,
+    header: lines[0], rows: names.length, suites: SUITES.length, inOrder: JSON.stringify(names) === JSON.stringify(ORDER), extra: lines.filter((l) => !l.startsWith("|")) };
+  check("PG31 --manifest prints one row per suite in run order, with no # column and no totals line, and the preflight refuses a suite name that SUITES holds twice",
+    m.status === 0 && JSON.stringify(got.dup) === '["a","b"]' && JSON.stringify(got.none) === "[]" && got.header === "| suite | lane | file | needs | expected | timeout |"
+      && got.rows === got.suites && got.inOrder && got.extra.length === 0 && /for \(const n of duplicateSuites\(SUITES\.map\(\(\[n\]\) => n\)\)\) problems\.push\(/.test(rs), got); }
 
 done();

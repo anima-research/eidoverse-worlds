@@ -35,7 +35,7 @@ import fs from "node:fs"; import { createHash } from "node:crypto";
 import os from "node:os";
 import path from "node:path";
 import { ENGINE, controlNote, siblingBuiltAt } from "./common.ts";
-import { failLines, outputKeeper, setAside, type Lane, SUITES, CORE, BROWSER, ORDER, browserLauncher, generatedBlock, inheritedEnv, laneOf, localImports, spliceGenerated, suitePath } from "./suites.ts";
+import { failLines, outputKeeper, setAside, type Lane, SUITES, CORE, BROWSER, ORDER, browserLauncher, duplicateSuites, generatedBlock, inheritedEnv, laneOf, localImports, spliceGenerated, suitePath } from "./suites.ts";
 import { loadTimes, parseShard, partition, partitionHash } from "./shard.ts";
 
 
@@ -104,11 +104,10 @@ type Result = { name: string; lane: Lane; status: "pass" | "fail" | "skip"; why?
 
 
 function manifest() {
-  const rows = ["| # | suite | lane | file | needs | expected | timeout |", "|---|---|---|---|---|---|---|"];
-  const ordered = [...CORE.map((n) => SUITES.find((s) => s[0] === n)!), ...SUITES.filter(([n]) => laneOf(n) === "main"), ...SUITES.filter(([n]) => laneOf(n) === "browser")];
-  ordered.forEach(([name, file], i) => rows.push(`| ${i + 1} | ${name} | ${laneOf(name)} | \`${path.relative(ENGINE, suitePath(file)).split(path.sep).join("/")}${file.includes(" ") ? " " + file.split(" ").slice(1).join(" ") : ""}\` | ${NEEDS[name] ?? "bun"} | ${EXPECT[name] !== undefined ? `${EXPECT[name]} s` : "?"} | ${baseTimeout(name)} s |`));
-  const sum = (l: Lane) => SUITES.filter(([n]) => laneOf(n) === l).reduce((a, [n]) => a + (EXPECT[n] ?? 0), 0);
-  rows.push("", `Lanes: core ${CORE.length} suites (~${Math.round(sum("core"))} s), main ${SUITES.filter(([n]) => laneOf(n) === "main").length} (~${Math.round(sum("main"))} s), browser ${BROWSER.length} (~${Math.round(sum("browser"))} s); ${SUITES.length} suites in all.`);
+  const rows = ["| suite | lane | file | needs | expected | timeout |", "|---|---|---|---|---|---|"];
+  // no row numbers and no totals: a new suite changes only its own row, so two PRs that each add one merge (PG31)
+  for (const name of ORDER) { const file = SUITES.find(([n]) => n === name)?.[1]; if (file === undefined) continue;   // a CORE name that isn't a suite: the preflight says so
+    rows.push(`| ${name} | ${laneOf(name)} | \`${path.relative(ENGINE, suitePath(file)).split(path.sep).join("/")}${file.includes(" ") ? " " + file.split(" ").slice(1).join(" ") : ""}\` | ${NEEDS[name] ?? "bun"} | ${EXPECT[name] !== undefined ? `${EXPECT[name]} s` : "?"} | ${baseTimeout(name)} s |`); }
   return rows.join("\n");
 }
 const DOC = ENGINE + "docs/contributing/GATE-MANIFEST.md", BEGIN = "<!-- BEGIN GENERATED: bun test/gate/run.ts --manifest -->", END = "<!-- END GENERATED -->";
@@ -210,6 +209,7 @@ const partial = only.length > 0 || !!laneArg;   // a shard is not partial: it ch
 
 // ---- preflight: the gate's own shape, then the runtimes. Any problem here stops the gate before a suite runs ----
 const problems: string[] = [];
+for (const n of duplicateSuites(SUITES.map(([n]) => n))) problems.push(`SUITES has more than one suite named "${n}". Give each suite its own name`);
 for (const n of CORE) if (!SUITES.some(([s]) => s === n)) problems.push(`CORE names "${n}", which is not a suite`);
 for (const n of BROWSER) if (!SUITES.some(([s]) => s === n)) problems.push(`BROWSER names "${n}", which is not a suite`);
 for (const [name, file] of SUITES) {

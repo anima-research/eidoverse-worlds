@@ -495,6 +495,9 @@ export const BROWSER = ["browser", "clone-discard", "comps-parity", "world-card"
 export const laneOf = (name: string): Lane => (CORE.includes(name) ? "core" : BROWSER.includes(name) ? "browser" : "main");
 // the order the gate runs them: core (in CORE's order), then main, then browser
 export const ORDER = [...CORE, ...SUITES.map(([n]) => n).filter((n) => laneOf(n) === "main"), ...SUITES.map(([n]) => n).filter((n) => laneOf(n) === "browser")];
+/** Each name that `names` holds more than once, once each. The gate's preflight refuses them: GATE-MANIFEST has no row
+ *  numbers, so two PRs that each add a suite with the same name would otherwise merge cleanly (PG31). */
+export const duplicateSuites = (names: string[]) => [...new Set(names.filter((n, i) => names.indexOf(n) !== i))];
 
 /** The local files `f` imports, transitively, itself included (tools/ and test/ only; harness.ts is a door, not the suite's code).
  *  Separators are matched either way: on Windows a resolved path uses `\\`, and a `/`-only test stopped the walk there. */
