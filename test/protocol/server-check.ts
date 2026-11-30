@@ -181,7 +181,7 @@ bob.send({ type: "verb", verb: "remove", args: { id: "cup" } }); await pause("an
     "S3 an old-style request (a v1 verb message, or a request in the old {tool} spelling with no verb) writes nothing, and the connection stays up", vr); }
 { const { editOps } = await import("../../shared/editschema.js");
   const r = editOps({ pos: [0, 0.75, 0], q: [0, 0, 0, 1], scale: 1, model: "test/cup.glb" }, "cup", { "flags.guard": true });
-  ok(!r.ops.length && /merged into `lock`/.test(r.errors.join(" ")), "S3 the old guard flag is refused by name by the shared planner every surface plans with: guard merged into lock (§5)", r); }
+  ok(!r.ops.length && /merged into `lock`/.test(r.errors.join(" ")), "S3 the old guard flag is refused by name by the shared planner every surface plans with: guard merged into lock (§7 Locks)", r); }
 ok((await vic.req("create", { id: "vics", model: "test/cup.glb" })).refused?.code === "rights", "S3 a visitor's create is refused (rights)");
 ok((await spec.req("create", { id: "x" })).refused?.code === "spectator" && (await spec.req("look")).ok, "S3 a spectator may read, not write");
 ok((await bob.req("set", { id: "cup", component: "label", value: "Bob's cup" })).refused?.code === "locked", "S3 a label is lock-guarded too (a lock covers everything, 10-11)");

@@ -5,8 +5,8 @@
 // grass holds one spelling, and checks a preset's name with presetStrokes; the
 // preset itself is stored by its name and composed here on read.
 
-// makeGrass's blade atlas replacement has a known opaque mean (client/lib/vegetation/vegetation.js:
-// 91/138/35). A legacy hex color maps to the multiplier that
+// makeGrass's blade atlas replacement (the green atlas vegetation.js's grass colours multiply) has a known
+// opaque mean, 91/138/35. A legacy hex color maps to the multiplier that
 // carries the atlas mean to that hex — the same field intent, spoken in the
 // new system's terms.
 export const ATLAS_MEAN = [91, 138, 35];

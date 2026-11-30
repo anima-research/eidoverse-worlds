@@ -1,5 +1,3 @@
-import { routeLevel, prepareWallCheck, routeGeometryFor, terrainCells, ROUTE_STEP_METRES, NON_FINITE_ENDPOINT } from './structure-route.js';
-export { ROUTE_STEP_METRES };
 // structure — the griddled-building model's pure half. Design notes (the § references below): docs/research/griddled-structures.md.
 //
 // Given one `structure` component's data, decide EVERYTHING the world needs to know about that building: the boxes to
@@ -12,6 +10,8 @@ export { ROUTE_STEP_METRES };
 //   axis 1 — runs along Z, from (x, z) to (x, z+1): the boundary between cell (x-1, z) and cell (x, z).
 //   axis 2/3 — diagonals across cell (x, z): ↘ and ↗ (§9).
 // All coordinates here are GRID-LOCAL: a grid is an entity with its own position and yaw.
+import { routeLevel, prepareWallCheck, routeGeometryFor, terrainCells, ROUTE_STEP_METRES, NON_FINITE_ENDPOINT } from './structure-route.js';
+export { ROUTE_STEP_METRES };
 
 /** @typedef {{ x0:number, y0:number, z0:number, x1:number, y1:number, z1:number,
  *              mat:string, kind:'floor'|'wall'|'jamb'|'sill'|'lintel' }} Box */

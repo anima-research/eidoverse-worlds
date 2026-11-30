@@ -26,7 +26,7 @@ import { makeReplica, wireState, stateFromWire } from "../../shared/protocol/rep
 import { simFold, digestOf, restsOf } from "../../shared/protocol/simlayer.js";
 import { MODELS, LAB_CATALOGUE } from "../harness/labmodels.js";
 import { enc, encName, dec } from "../../shared/protocol/names.js";
-import { refusalText, lockVerb, lockQuestion, lockChoices } from "../../shared/protocol/refusal.js";
+import { refusalText, lockVerb, lockQuestion, lockChoices, plainRefusal } from "../../shared/protocol/refusal.js";
 import { VERBSPEC } from "../../shared/protocol/verbspec.js";
 import { custodyAt } from "../../server/custody.ts";
 import { translate, TRANSLATOR } from "../../tools/import-v1/translate-v1.js";
@@ -217,7 +217,7 @@ ok(TRANSLATOR !== "translate-v1@0.3" && /^eidoverse\//.test(TRANSLATOR), "T1 the
     const u11 = call("vic", "use", { id: "hatch9", action: "open" });
     ok(code(u11) === "barred" && u11.refused?.fix === 'use {id: "hatch9", action: "say \\"in\\" \\\\ go"} unlocks it; then "open" opens it. ' + TAIL,
       "P37j an action name with a double quote and a backslash is quoted as JSON in the fix", { u11: code(u11) ?? u11.ok, fix: u11.refused?.fix }); }
-  { // §5: a held thing keeps its logged parent, but holding suspends parent constraints until it settles
+  { // holding suspends a parent's lock until the thing settles: a held thing keeps its logged parent
     const hc = callAt("held");
     hc("olive", "create-world", { title: "held" }); hc("olive", "set", { id: "@world", component: "roles:bob", value: { role: "builder" } });
     hc("olive", "create", { id: "tbl", model: "table", place: { at: [0, 1] } });
@@ -227,7 +227,7 @@ ok(TRANSLATOR !== "translate-v1@0.3" && /^eidoverse\//.test(TRANSLATOR), "T1 the
     hc("olive", "delete", { id: "tbl", component: "lock" }); const g = hc("bob", "grab", { id: "cup" });
     hc("olive", "set", { id: "tbl", component: "lock", value: true });
     const put = hc("bob", "put", { id: "cup" });
-    ok(g.ok && put.ok, "P43 …but a lock set on the table while the cup is in a hand doesn't bind it there: the put settles it (§5: holding suspends parent constraints)", [g.refused, put.refused]);
+    ok(g.ok && put.ok, "P43 …but a lock set on the table while the cup is in a hand doesn't bind it there: the put settles it (holding suspends a parent's lock)", [g.refused, put.refused]);
     hc("bob", "grab", { id: "cup" }); hc("olive", "set", { id: "cup", component: "lock", value: true });
     ok(code(hc("bob", "put", { id: "cup" })) === "locked", "P44 …and its OWN lock, set while held, still binds it (attack H1h3)"); }
   // lock levels (recut B2: a lock is true, its strength its setter's rank NOW): test/protocol/roles-check.ts LK1–LK6
@@ -267,6 +267,13 @@ ok(TRANSLATOR !== "translate-v1@0.3" && /^eidoverse\//.test(TRANSLATOR), "T1 the
     fs.writeFileSync(root + "worlds/tr-locks.jsonl", r.out.map((e) => JSON.stringify(e)).join("\n") + "\n");
     const tc = (actor, verb, args) => { clock.advance(100); return request(openWorld(root, "tr-locks"), actor, verb, args); };
     ok(code(tc("ann", "set", { id: "sign", component: "transform", value: { pos: [0, 0, 0] } })) === "locked", "P41 in the translated world the old guard binds even its placer (by design, §7)"); }
+  { // the translator reads a component's name as main did: x--efbbbf737562 is "sub" (dec drops a leading U+FEFF), so a
+    // component of that name holding an account is dropped, never carried (@19); only the display (idWithName) keeps U+FEFF
+    const old = [{ seq: 0, ts: 1, actor: "world", verb: "genesis", args: { v: 2, dialect: "eidoverse-log", roles: { ann: { role: "owner" } } } },
+      { seq: 1, ts: 2, actor: "ann", verb: "spawn", args: { id: "box", lib: "crate", pos: [1, 0, 1] } },
+      { seq: 2, ts: 3, actor: "ann", verb: "comp", args: { id: "box", type: "x--efbbbf737562", data: "human:test:ann" } }];
+    const r = translate(old, DOORKEYS()), b = JSON.stringify(r.final.translated.box ?? {});
+    ok(!/human:test:ann/.test(b) && !/efbbbf/.test(b), "TA1 a component named x--efbbbf737562 (sub, as main's dec reads it) holding an account is dropped, as on main", r.final.translated.box); }
 }
 
 // ---- NR: people's names in refusals (polish for R's first test, research 44 #3) ----
@@ -1357,7 +1364,23 @@ ok(call("olive", "set", { id: "@world", component: "bounds", value: { min: [-50,
   const mv = (who) => R(who, "set", { id: "bobcup", component: "transform", value: { pos: [0.3, 1, 0] } });
   const b = mv("bob"), a = mv("ann");
   ok(mk.every((r) => r.ok) && code(b) === "locked" && b.refused?.mayLift === false && code(a) === "locked" && a.refused?.mayLift === true,
-    "LK122 a locked refusal carries mayLift: false for a same-rank builder who may not delete the lock, true for the owner", [mk.map((r) => r.refused), b.refused, a.refused]); }
+    "LK122 a locked refusal carries mayLift: false for a same-rank builder who may not delete the lock, true for the owner", [mk.map((r) => r.refused), b.refused, a.refused]);
+  ok(/needs the editOthers permission here/.test(b.refused?.fix ?? "") && !/build permission|rank/.test(b.refused?.fix ?? "") && /editOthers/.test(plainRefusal("move it", b)),
+    "LK122b …and its advice names what that builder lacks (editOthers), not the build permission or a rank they already hold, in the words the browser keeps too", [b.refused?.fix, plainRefusal("move it", b)]); }
+// LK122c: an asker below the lock's strength is told the strength by its name and asked to find someone at or above it who
+// may edit the thing (not "who may build"), in words the browser keeps (the request comes after them)
+{ clock.advance(100); const W = () => openWorld(root, "lk122c");
+  const R = (actor, verb, args) => { clock.advance(2000); return request(W(), actor, verb, args); };
+  R("ann", "create-world", { title: "lk122c" });
+  R("ann", "set", { id: "@world", component: "role-defs", value: { member: { can: { build: true, editOthers: true } } } });
+  R("ann", "set", { id: "@world", component: "roles:mo", value: { role: "member" } }); R("ann", "set", { id: "@world", component: "roles:eve", value: { role: "builder" } });
+  const mk = [R("eve", "create", { id: "evecrate", model: "crate" }), R("eve", "set", { id: "evecrate", component: "lock", value: true })];
+  const m = R("mo", "set", { id: "evecrate", component: "transform", value: { pos: [1, 0, 0] } }), plain = plainRefusal("move it", m);
+  ok(mk.every((r) => r.ok) && code(m) === "locked" && !/setter's rank\)|who may build/.test(m.refused?.fix ?? "") && /Builder and up/.test(plain) && /who may edit the thing/.test(plain),
+    "LK122c below the lock's strength: the advice names it (Builder and up) and someone who may edit the thing, in the words the browser keeps", [m.refused?.fix, plain]);
+  const ow = [R("ann", "create", { id: "anncrate", model: "crate" }), R("ann", "set", { id: "anncrate", component: "lock", value: true })], e = R("eve", "set", { id: "anncrate", component: "transform", value: { pos: [1, 0, 0] } });
+  ok(ow.every((r) => r.ok) && code(e) === "locked" && /owners only/.test(e.refused?.fix ?? "") && !/only owners only/i.test(plainRefusal("move it", e)),
+    "LK122c …and an owner's lock reads as owners only, once", [e.refused?.fix, plainRefusal("move it", e)]); }
 
 // SR1 (review 10-12 S1-1): a socket child is part of its host. Creating one, re-parenting one, or setting its socket or
 // transform is an edit of the host's seats: the host's rights (a builder without editOthers can't seat ann's car) and the
