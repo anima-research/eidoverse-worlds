@@ -615,10 +615,11 @@ ok(TRANSLATOR !== "translate-v1@0.3" && /^eidoverse\//.test(TRANSLATOR), "T1 the
   const c = call("ann", "create", { model: "crate", place: { at: [3, 3] }, components: { label: "my phone number" } });
   const seq = c.seq, i = opsOf(w.entries[seq]).findIndex((o) => o.comp === "label"), id = c.refs[0].id;
   now += 100; w.append({ kind: "redaction", actor: "system", body: { values: [{ seq, index: i }] } });
-  call("ann", "set", { id, component: "label", value: "safe" }); const after = w.entries.length;
-  call("ann", "undo", {});
-  ok(!w.entries.slice(after).some((e) => JSON.stringify(e).includes("my phone number")) && w.state().entities[id].c.label !== "my phone number",
-    "RD1 undoing the edit after a redacted value never writes that value back", w.state().entities[id]?.c.label); }
+  const set = call("ann", "set", { id, component: "label", value: "safe" }); const after = w.entries.length;
+  const u = call("ann", "undo", {}), purged = (u.refused?.skipped ?? []).some((k) => k.id === id && k.component === "label" && /purged/.test(k.why));
+  ok(c.ok && i >= 0 && set.ok && u.refused?.code === "conflict" && purged && w.state().entities[id]?.c.label === "safe"
+    && !w.entries.slice(after).some((e) => JSON.stringify(e).includes("my phone number")),
+    "RD1 undoing the edit after a redacted value never writes that value back: the undo is refused conflict, its label skipped as purged, and 'safe' stands", { set: set.ok, u: u.refused, label: w.state().entities[id]?.c.label }); }
 
 // ---- C: an off-centre catalogue box and measured surfaces ----
 { const cat = { get: (n) => ({ "lib/desk.glb": { label: "desk", box: [[-0.5, -0.4, -0.3], [0.7, 0.35, 0.5]], size: [1.2, 0.75, 0.8], surfaces: [{ y: 0.35, x: [-0.4, 0.6], z: [-0.2, 0.4] }] },
@@ -1868,12 +1869,16 @@ ok(call("olive", "set", { id: "@world", component: "bounds", value: { min: [-50,
   const { near } = await import("../../shared/protocol/authority/spatial.js");
   const st = { entities: Object.create(null) } as any; const found = near(st, [1e17, 0, 0], [1e17 + 64, 1, 1]);
   ok(far === null && out === null && Array.isArray(here) && here.length > 0 && Array.isArray(found), "SP1 cells past the grid's safe range file the thing as big, and a query out there ends; ordinary ones still get cells", { far, out, here, found }); }
-// G1: a guess's work doesn't grow with how long the unknown name is. 2,000 ids against an 80,000-character name took
-// over 15 s (15.6 s in our run) when the whole name was compared; the 2 s bound is a wide margin either side (it reads the clock)
+// G1: a guess's work doesn't grow with how long the unknown name is: it reads a bounded prefix (authority.js GUESS_MAX).
+// The row compares answers: a near id after the first 80 characters changes nothing, and 80,000 characters answer as 80
+// do. It doesn't count what a guess reads (a guess that scanned it all and answered from the prefix would pass but for
+// the clock, a coarse backstop: the whole name took 15 s), nor pin 80 exactly (character 81 here is a space)
 { const { UP } = await import("../../shared/protocol/authority/ctx.js");
   const ids = Array.from({ length: 2000 }, (_, i) => `thing-${i}`); const t0 = performance.now();
   const near = UP.guess("x".repeat(80000), ids), ms = performance.now() - t0;
-  ok(ms < 2000 && UP.guess("thing-12x", ids).includes("thing-12"), "G1 an unknown 80,000-character name is guessed against 2,000 ids in under 2 s, and a near name still finds its match", { ms: Math.round(ms), near }); }
+  const bare = UP.guess("x".repeat(80), ids), tail = UP.guess("x".repeat(80) + " thing-12", ids);
+  ok(JSON.stringify(tail) === JSON.stringify(bare) && JSON.stringify(near) === JSON.stringify(bare) && ms < 10_000 && UP.guess("thing-12x", ids).includes("thing-12"),
+    "G1 a guess answers from the first 80 characters of an unknown name: a near id after them changes nothing, 80,000 characters guess as 80 do, and a near name still finds its match", { tail, bare, near, ms: Math.round(ms) }); }
 // SRU3: undoing a host's creation leaves a socket someone else made under it since: their work, so the undo skips
 { const name = "sru3";
   const call = callAt(name);
