@@ -9,6 +9,9 @@ import { seedOf } from "../shared/protocol/scriptrules.js";
 
 type Ev = { on: string; [k: string]: unknown };
 type Person = { id: string; d: number };
+// an event waits at most this long for a sandbox process to load QuickJS. That takes milliseconds on an idle machine and
+// seconds on a busy one. After this, the event runs anyway and fails with "unavailable: no sandbox process is ready"
+const READY_MS = 30_000;
 export type Opts = { self?: string; knobs?: Record<string, unknown>; events: Ev[]; people?: Person[]; now?: number; print?: (line: string) => void };
 
 /** Run `text` for each event in turn; returns what it wrote, said and used, its console, its failures and the end state. */
@@ -21,6 +24,9 @@ export function runEvents(text: string, o: Opts) {
   o.events.forEach((ev, i) => {
     now += ev.on === "tick" ? 60000 : 1000;
     print(`→ ${JSON.stringify(ev)}`);
+    // this runner is a tool, so it can wait for a sandbox process to start. A world's server can't wait that long, so after
+    // 300 ms it refuses the event
+    SANDBOX.waitReady(READY_MS);
     const r = SANDBOX.run({ text, self, key, event: ev, knobs: o.knobs ?? {}, now, seed: seedOf("local", i, `${self}/${key}`), st,
       near: (rr: number) => people.filter((p) => p.d <= rr), count: () => people.length, name: (id: string) => id });
     for (const l of r.logs ?? []) { out.console.push(l); print(`  console ${l}`); }
