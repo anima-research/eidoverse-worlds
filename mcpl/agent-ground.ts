@@ -295,6 +295,22 @@ export class AgentGround {
   // slabs (floors, not architecture).
 
   private geomCache = new Map<string, Promise<any | null>>();
+  /** Models whose last /geom ask met the server's rate limit (429), with the wait it named, in ms. */
+  private geomRefused = new Map<string, number>();
+  /** A support sync waiting to ask again after a 429, by entity id: a join's replay asks for every model at once, which is
+   *  just when the limit is met, and a floor refused then must not stay missing until the thing happens to change. No
+   *  barrier waits for one (supportReady: the join's feet, walks, falls, flights), since the server's wait can be most of a
+   *  minute: a join's hold can end before the retry lands, as it ends before a hung fetch does. The sync it runs is tracked
+   *  as any sync is. */
+  private supportRetry = new Map<string, ReturnType<typeof setTimeout>>();
+  /** Let a waiting retry go (a later sync supersedes it; a drop, a remove or a close has no floor left to fit). */
+  private cancelRetry(id: string) {
+    const t = this.supportRetry.get(id);
+    if (t) { clearTimeout(t); this.supportRetry.delete(id); }
+  }
+  /** Every id this agent holds a support for or is waiting to fit one for (what a close or a cut lets go of). */
+  heldIds(): string[] { return [...new Set([...this.supportIds.keys(), ...this.supportRetry.keys()])]; }
+  static readonly RETRY_TRIES = 8;
   supportIds = new Map<string, string[]>();
   /** Each awaited fit's own reservation, a token: its bid is no identity, since a later sync of the same thing reuses it. */
   private fits = new Map<string, object>();
@@ -385,10 +401,14 @@ export class AgentGround {
     let p = this.geomCache.get(lib);
     if (!p) {
       // no geometry is a soft state, never a crash; a read that threw, timed out or met a 5xx (the server's own trouble)
-      // isn't kept, so the next one asks again (a 4xx is kept as no geometry)
+      // isn't kept, so the next one asks again (a 4xx is kept as no geometry; a 429, the server's rate limit, is not)
       const q: Promise<any | null> = fetch(`${this.a.httpBase}/geom?lib=${encodeURIComponent(lib)}`,
         { signal: AbortSignal.timeout(WORLD_READ_MS) })
-        .then((r) => (r.ok ? r.json() : r.status >= 500 ? Promise.reject(new Error(`HTTP ${r.status}`)) : null))
+        .then((r) => {
+          if (r.status === 429) this.geomRefused.set(lib, 1000 * (Number(r.headers.get("retry-after")) || 1));
+          else this.geomRefused.delete(lib);
+          return r.ok ? r.json() : r.status >= 500 || r.status === 429 ? Promise.reject(new Error(`HTTP ${r.status}`)) : null;
+        })
         .then((g) => (g && !g.error && g.bbox ? g : null))
         .catch(() => { if (this.geomCache.get(lib) === q) this.geomCache.delete(lib); return null; });
       this.geomCache.set(lib, p = q);
@@ -400,7 +420,8 @@ export class AgentGround {
    *  cleared with it in dropSupport). A support kept across failed reads must be this same model at this same place. */
   private supportFit = new Map<string, { model: string; place: string }>();
   private hold(id: string, ids: string[], e: Entity) { this.supportIds.set(id, ids); this.supportFit.set(id, { model: e.model, place: placeKey(e) }); }
-  async syncSupport(id: string) {
+  async syncSupport(id: string, tries = 0) {
+    this.cancelRetry(id);   // this sync supersedes a waiting one
     const before = this.a.entities.get(id);
     // only a model carries a collider; a thing that lost its model (a rejoin folds every thing as born) lets go of the old
     if (!before?.model) { this.dropSupport(id); return; }
@@ -419,12 +440,15 @@ export class AgentGround {
     // something else while its geometry was in flight (hence the model comparison).
     // (and a body closed meanwhile has dropped its supports: registering now would leave ghosts)
     const e = this.a.entities.get(id);
+    // a 429 asks again where nothing was fitted without it (below, after any drop: a drop lets a waiting retry go), and
+    // only while the thing is still this model: an obsolete sync returns here and must not take the id's retry slot
+    const askAgain = () => { if (!g && this.geomRefused.has(before.model)) this.retrySupport(id, before.model, tries); };
     if (!e || e.model !== before.model || this.a.closed) return;
     // nothing can be read for its model: a support registered for another model or another placement (or for none on
     // record) goes, as a ghost floor; one registered for this same model at this same place stays, as on main (a
     // transient /geom or /library failure doesn't take a floor away). A later sync of this thing that has reserved or
     // registered has recorded what it fitted, so it is left alone.
-    if (!g && !mesh) { const had = this.supportFit.get(id); if (had?.model !== e.model || had.place !== placeKey(e)) this.dropSupport(id); return; }
+    if (!g && !mesh) { const had = this.supportFit.get(id); if (had?.model !== e.model || had.place !== placeKey(e)) this.dropSupport(id); askAgain(); return; }
     // started moving, got mounted, or lost its collision / became an anchor / was switched off while its geometry was in
     // flight — replay folds a mount right behind the spawn that triggered this fetch
     if (this.hasActiveMotion(e) || this.a.mounts.has(id) || collisionElsewhere(e) || switchedOff(this.a.entities, id)) { this.dropSupport(id); return; }
@@ -468,10 +492,14 @@ export class AgentGround {
       const t = this.reserve(id, bid, e);
       const ok = await registerMeshSupport(this.supportHolder, bid, mesh, { ...xform, collide: e.collide, model: e.model });
       if (this.overtaken(id, t, e.model)) return;
-      if (ok) return;
+      // the exact collider: for an upright thing no /geom answer is needed, so a 429 there asks nothing again. A lying one
+      // (a q lyingFrame lays down; it decides from the rotation alone, so any box asks it) was fitted upright (the mesh fit
+      // turns by the yaw alone, physics.ts) and its collider is the lying box read from the /geom answer above: it asks
+      // again, and that answer replaces this fit
+      if (ok) { if (Array.isArray(e.q) && e.q.length === 4 && lyingFrame(e.q, [-1, -1, -1], [1, 1, 1])) askAgain(); return; }
       this.supportIds.delete(id); this.supportFit.delete(id);
     }
-    if (!g) return;
+    if (!g) { askAgain(); return; }
     // its size in the world: a mirrored axis is read as its size, as physics reads it (registerSupport)
     const a3 = s3.map(Math.abs);
     const [w, h, d] = [g.bbox.size[0] * a3[0], g.bbox.size[1] * a3[1], g.bbox.size[2] * a3[2]];
@@ -529,7 +557,22 @@ export class AgentGround {
     return true;
   }
 
+  /** Ask again for `id`'s support after a 429: at the wait the server named, doubling each time (at most a minute), for
+   *  RETRY_TRIES tries. A thing removed or re-modelled meanwhile, or a closed body, is not asked about. */
+  private retrySupport(id: string, model: string, tries: number) {
+    if (tries >= AgentGround.RETRY_TRIES || this.a.closed || this.supportRetry.has(id)) return;
+    const wait = Math.min(60_000, Math.max(this.geomRefused.get(model) ?? 1000, 1000 * 2 ** tries));
+    const t = setTimeout(() => {
+      this.supportRetry.delete(id);
+      if (this.a.closed || this.a.entities.get(id)?.model !== model) return;
+      this.trackSupport(this.syncSupport(id, tries + 1));
+    }, wait);
+    (t as { unref?: () => void }).unref?.();
+    this.supportRetry.set(id, t);
+  }
+
   dropSupport(id: string) {
+    this.cancelRetry(id);
     for (const bid of this.supportIds.get(id) ?? []) void removeSupport(this.supportHolder, bid);
     this.supportIds.delete(id); this.supportFit.delete(id); this.fits.delete(id);
   }
