@@ -255,10 +255,18 @@ check('same-pose put: t=120 exactly the fold\'s pose (it never stays drawn in th
 // realizer retires only what it tracks, so thingphysics, which forgets the hold, must end the suspension it started; else
 // the id stays out of the walking grid when the same world (or one sharing ids) is joined again.
 {
+  state.applyView(view([0, 0, 0])); crate.position.set(0, 0, 0);
+  let t = 50000; tick(t); bus.emit('holds', { crate: { by: 'me' } }); for (const e = t + 600; t <= e; t += 16) { tick(t); frame(); }
+  tick(t += 200); state.applyView(view([1, 0, 1])); frame();   // put down: the ease out of the hand begins
+  check('(setup) a crate easing out of my hand has its collider suspended', S.suspended.has('crate') && tp.physicsApi.settling().includes('crate'), J({ susp: [...S.suspended], settling: tp.physicsApi.settling() }));
   bus.emit('holds', { 'not-yet-here': { by: 'someone' } });
   check('(setup) a hold for a thing not yet realized suspends its collider', S.suspended.has('not-yet-here'));
   state.reset();
+  check('A world switch ends the suspension of a crate easing out of my hand.', !S.suspended.has('crate'), J({ susp: [...S.suspended] }));
   check('A world switch ends the suspension of a thing whose hold it forgets.', !S.suspended.has('not-yet-here'), J(S.colliderLog.filter((e: any) => e[0] === 'not-yet-here')));
+  bus.emit('holds', { 'held-at-cut': { by: 'someone' } });
+  bus.emit('cut-adopted');   // a fresh cut forgets every hold too (the authority resends them after it)
+  check('A fresh cut ends the suspension of a thing whose hold it forgets.', !S.suspended.has('held-at-cut'), J(S.colliderLog.filter((e: any) => e[0] === 'held-at-cut')));
 }
 
 SU.done();

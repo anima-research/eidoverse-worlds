@@ -351,7 +351,7 @@ console.log('These rows hold a crate while its collider is fitted.');
   prop('demote');   // promoted again, still held
   check('I hold a crate, and its model is swapped out and back in. The crate does not block me.', at(0.4, 0, 0).push === 0, `push ${at(0.4, 0, 0).push}`);
 
-  C.clearColliders();   // a world change: nothing held survives it
+  C.clearColliders();   // everything cleared at once (tests, and server/buildcheck.ts around an upload's fit): no suspension survives it
   prop('demote');
   check('Clearing all colliders forgets which crates are held.', !C.isSuspended('demote') && at(0.4, 0, 0).push > 0.1);
 

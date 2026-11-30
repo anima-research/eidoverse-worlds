@@ -79,7 +79,7 @@ onWorldChange((ev) => {
   if (ev.type === 'change' && holds[ev.id] && ['pose', 'parent', 'gone', 'born'].includes(ev.what)) { const { [ev.id]: _, ...rest } = holds; holds = rest; released(ev.id);
     if (ev.what === 'pose' || ev.what === 'parent') startSettle(ev.id); }
   else if (ev.type === 'change' && settles.has(ev.id)) { if (ev.what === 'pose' || ev.what === 'parent') startSettle(ev.id); else if (ev.what === 'gone' || ev.what === 'born') endSettle(ev.id, false); }
-  else if (ev.type === 'reset') { forgetHolds(); settles.clear(); }
+  else if (ev.type === 'reset') { forgetHolds(); for (const id of [...settles.keys()]) endSettle(id, false); }
 });
 // ---- settling: the way out of a hand (put, place, mount). The truth takes the rest at once (fold, transform, whereIs,
 // collider); what is DRAWN eases from the hand over SETTLE_MS, position and rotation (startPull in reverse). The next row
@@ -423,8 +423,11 @@ function planRelease(id, pos, v, w) {
   const { notes: _n, ...entry } = planLaunch({ id, p: pos, q, v, ...(w ? { w } : {}) }, grabOf(compsOf(id)), ENGINES[canon.spec?.engine]?.maxSpeed, 'throw');   // the authority's own arithmetic (launchplan.js)
   return entry;
 }
+// a fresh copy replaces the drawn one: a body that flew in the old copy and is not in this one rests where the fold has it,
+// so its collider comes back (both takers of a copy, the frame's swap and a throw's guess, end it here)
+function endLeftBodies(was) { for (const id of was) if (!pres?.bodies[id] && !holds[id]) suspendCollider(id, false); }
 function predict(args) {
-  if (presV !== replica.simVersion || !pres) { pres = replica.simClone(); presV = replica.simVersion; tickSeen = -1; stats.clones++; if (!pres) return false; }
+  if (presV !== replica.simVersion || !pres) { const was = pres ? Object.keys(pres.bodies) : []; pres = replica.simClone(); presV = replica.simVersion; tickSeen = -1; stats.clones++; endLeftBodies(was); if (!pres) return false; }
   const now = serverNow(); const ts = now + clockRtt() / 2 + pres.epoch.tickMs;
   pending.set(args.id, { ts, args, sentAt: now }); applyPending(args.id); return true;
 }
@@ -456,7 +459,7 @@ function drawFlights(wall, now) {
     pres = replica.simClone(); presV = replica.simVersion; tickSeen = -1; stats.clones++;
     // my predicted releases: the real launch folded is the truth (drop the guess); not yet, re-fold the guess into this copy
     for (const [id, pd] of pending) { if (canon.launched[id] || wall - pd.sentAt > PENDING_MS) pending.delete(id); else applyPending(id); }
-    for (const id of was) if (!pres.bodies[id] && !holds[id]) suspendCollider(id, false);   // its rest is the fold's now
+    endLeftBodies(was);   // its rest is the fold's now
   }
   // until every input the sim reads outside the log is here (siminputs.js: a heightmap's grid), hold the drawing and
   // catch up to the clock once they land; the replica refolds its canonical sim then too
