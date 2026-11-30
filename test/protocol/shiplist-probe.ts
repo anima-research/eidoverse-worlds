@@ -77,10 +77,10 @@ const hint = `(document.getElementById('hintbar')?.textContent ?? '')`;
 
 try {
   // The drawn clock, for drawnFor (above). If one wait gives up because the page has stopped drawing, later waits count
-  // wall time until the page draws a normal frame again. Otherwise each of them would take 20 s longer. One page
+  // wall time until the page has drawn normally for 200 ms again. Otherwise each would take 20 s longer. One page
   // evaluate may hold several waits, and CDP gives an evaluate only 60 s.
   await cdp.send("Page.addScriptToEvaluateOnNewDocument", { source: `window.__drawnMs = 0; window.__undrawn = false;
-    { let last = performance.now(); const f = (t) => { const d = t - last; last = t; window.__drawnMs += d < 0 || d > 2000 ? 0 : Math.min(100, d); if (d >= 0 && d <= 100) window.__undrawn = false; requestAnimationFrame(f); }; requestAnimationFrame(f); }
+    { let last = performance.now(), steady = 0; const f = (t) => { const d = t - last; last = t; window.__drawnMs += d < 0 || d > 2000 ? 0 : Math.min(100, d); steady = d >= 0 && d <= 100 ? steady + d : 0; if (steady >= 200) window.__undrawn = false; requestAnimationFrame(f); }; requestAnimationFrame(f); }
     window.__drawnFor = (ms) => new Promise((res) => { const d0 = window.__drawnMs, t0 = performance.now(); const tick = () => { const wall = performance.now() - t0;
       if (wall >= ms && (window.__drawnMs - d0 >= ms || window.__undrawn)) return res(true);
       if (wall >= ms + 20000) { window.__undrawn = true; return res(false); }
