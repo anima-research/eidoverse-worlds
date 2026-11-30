@@ -57,6 +57,7 @@ await cdp.send("Fetch.enable", { patterns: [{ urlPattern: "https://*" }] });
 const UNTRUSTED = "untrusted-b2probe.example.net", TRUSTED = "b2probe.vrcdn.live";
 const sawHost = (h: string) => outside.some((u) => { try { return new URL(u).hostname === h; } catch { return false; } });
 
+let paced = 0; const unwritten: any[] = [];   // write()'s record, read by W1 after the try
 try {
   await cdp.send("Page.addScriptToEvaluateOnNewDocument", { source: `window.__errs = []; addEventListener('error', (e) => __errs.push('error: ' + e.message)); try { localStorage.removeItem('eido.allowUntrustedLinks'); } catch {}` });
   await cdp.send("Page.navigate", { url: `${BASE}/?name=${ME}&world=${WORLD}` });
@@ -67,7 +68,22 @@ try {
   check("B1 world", await waitFor(`import('/lib/net.js').then((m) => m.replicaActive())`));
   // the media modules are loaded by the page (main.js imports them): wait for them to answer
   await waitFor(`Promise.all([import('/lib/realize/sounds.js'), import('/lib/realize/pictures.js'), import('/lib/realize/texts.js'), import('/lib/realize/lookats.js')]).then(() => true)`);
-  const empty = (id: string, pos: number[], components: any = {}) => req("create", { id, components: { transform: { pos }, ...components } });
+  // every write's reply is read: a `rate` refusal is waited out and sent again, and anything else that isn't ok is kept
+  // for W1, so no write is lost unseen (Windows CI #363: `post`'s create, the one after the 34 loops, was refused unread
+  // and TXT2 found no sign). `rate` comes from the busy meter (server/requestwire.ts: 3 s of the authority's time per
+  // connection per 10 s, which a loaded host spends sooner) or the authority's own act rate (authority/gate.js); both
+  // refuse before anything is written, so only `rate` is sent again. An evaluate that threw, or a reply with no refusal
+  // in it, may have landed (a create sent twice would mint a second entity), so those go to W1 too
+  const write = async (verb: string, args: any) => {
+    let lastRate = "";   // three limits answer `rate` (the busy meter, the authority's act and byte rates, the message rate): W1 names which
+    const out = await tryUntil(`${verb} ${args.id} gets past the rate limits`, async () => { let r; try { r = await req(verb, args); } catch (e) { return { threw: String(e).slice(0, 200) }; }
+      if (r?.refused?.code === "rate") { paced++; lastRate = r.refused.reason ?? "no reason given"; return null; } return { r }; }, { ms: 12_000, step: 1000 });
+    const r = out?.r;
+    if (!r?.ok) unwritten.push({ verb, id: args.id, refused: !out ? `still rate-refused at the deadline: ${lastRate}` : out.threw ? `the evaluate threw (it may have landed): ${out.threw}`
+      : r?.refused ?? `a reply with no refusal in it (it may have landed): ${JSON.stringify(r) ?? String(r)}` });
+    return r;
+  };
+  const empty = (id: string, pos: number[], components: any = {}) => write("create", { id, components: { transform: { pos }, ...components } });
 
   // ---- PRIV: an untrusted link is never fetched for a viewer who hasn't opted in ----
   check("PRIV0 the viewer hasn't opted in (the default)", (await page(`return (await import('/lib/mediaprefs.js')).allowUntrusted();`)) === false);
@@ -107,7 +123,7 @@ try {
   await waitFor(`import('/lib/world.js').then((m) => m.entities.has('telly'))`);
   await page(`const c = await import('/lib/core.js'), w = await import('/lib/world.js'); const mesh = new c.THREE.Mesh(new c.THREE.PlaneGeometry(1, 1), new c.THREE.MeshStandardMaterial());
     mesh.name = 'screen'; w.entities.get('telly').add(mesh); window.__screen = { mesh, original: mesh.material }; return true;`);
-  await req("set", { id: "telly", component: "material", value: { node: "screen", texture: `https://${MATHOST}/screen.png` } });
+  await write("set", { id: "telly", component: "material", value: { node: "screen", texture: `https://${MATHOST}/screen.png` } });
   const wornNow = `import('/lib/realize/material.js').then((m) => ({ worn: m._worn.has('telly'), own: window.__screen.mesh.material === window.__screen.original, map: !!window.__screen.mesh.material.map }))`;
   check("MAT1 (setup) with untrusted links allowed, a material on a link is worn: the node's mesh wears a textured clone", await waitFor(`${wornNow}.then((s) => s.worn && !s.own && s.map)`, 8000), await evalJson(wornNow));
   await page(`(await import('/lib/mediaprefs.js')).setAllowUntrusted(false); return true;`);
@@ -126,15 +142,10 @@ try {
   await sleep(400);
   const far = await page(`const s = await import('/lib/realize/sounds.js'); s.tickSounds(); return { g: s._playing.get('radio').gain.gain.value, limiter: !!s._limiter(), ratio: s._limiter()?.ratio.value };`);
   check("SND1 a store sound 40 m away with radius 12 is exactly silent (gain 0), and the limiter is in the graph", far.g === 0 && far.limiter && far.ratio === 20, { far, me });
-  await req("set", { id: "radio", component: "transform", value: { pos: [me[0] + 1, 0, me[2]], q: [0, 0, 0, 1], scale: [1, 1, 1] } });
+  await write("set", { id: "radio", component: "transform", value: { pos: [me[0] + 1, 0, me[2]], q: [0, 0, 0, 1], scale: [1, 1, 1] } });
   check("SND2 …moved beside you, it's heard", await waitFor(`import('/lib/realize/sounds.js').then((s) => (s.tickSounds(), s._playing.get('radio').gain.gain.value > 0.1))`), await page(`const s = await import('/lib/realize/sounds.js'); return s._playing.get('radio')?.gain.gain.value;`));
-  // every create's reply is read, and a `rate` refusal (the busy meter's "slow down") is honoured, so no create is lost unseen
-  let paced = 0; const refused: any[] = [];
-  for (let i = 0; i < 34; i++) {
-    const r = await tryUntil(`loop${i}'s create gets past the busy meter`, async () => { const r = await empty(`loop${i}`, [me[0] + 1 + i * 0.1, 0, me[2] + 1], { sound: { src: "eidoverse/assets/audio/crow_caw_single.wav", radius: 30 } });
-      if (r?.refused?.code === "rate") { paced++; return null; } return r; }, { ms: 12_000, step: 1000 });
-    if (!r?.ok) refused.push({ i, refused: r?.refused ?? "still rate-refused at the deadline" });
-  }
+  for (let i = 0; i < 34; i++) await empty(`loop${i}`, [me[0] + 1 + i * 0.1, 0, me[2] + 1], { sound: { src: "eidoverse/assets/audio/crow_caw_single.wav", radius: 30 } });
+  const refused = unwritten.filter((u) => /^loop/.test(u.id));
   let snd: any; const counted = `const s = await import('/lib/realize/sounds.js'); const w = await import('/lib/world.js'); const ids = ['radio', ...Array.from({ length: 34 }, (_, i) => __id('loop' + i))];
     const realized = ids.filter((id) => s._playing.has(id) && w.entities.get(id)).length; s.tickSounds();
     return { realized, heard: [...s._playing.values()].filter((h) => (h.gain ? h.gain.gain.value : h.el.volume) > 0).length };`;
@@ -147,7 +158,7 @@ try {
   check("TXT1 a flat sign is drawn: two planes (a front and a back), with its text laid out (a line or more)", await waitFor(`import('/lib/realize/texts.js').then((t) => { const s = t._signs.get('sign'); return !!s && s.group.children.length === 2 && s.lines >= 1 && s.w > 0; })`),
     await page(`const t = await import('/lib/realize/texts.js'); const s = t._signs.get('sign'); return s ? { kids: s.group.children.length, lines: s.lines, w: s.w, h: s.h } : null;`));
   check("TXT2 a yaw billboard is one plane, turned off its rest pose by the text tick", await waitFor(`import('/lib/realize/texts.js').then((t) => { const s = t._signs.get('post'); if (!s) return false; t.tickTexts(); return s.group.children.length === 1 && Math.abs(s.group.quaternion.y) > 0.01; })`),
-    await page(`const t = await import('/lib/realize/texts.js'); const s = t._signs.get('post'); return s ? s.group.quaternion.toArray() : null;`));
+    await page(`const t = await import('/lib/realize/texts.js'); const s = t._signs.get('post'); return s ? s.group.quaternion.toArray() : null;`) ?? { sign: null, unwritten: unwritten.filter((u) => u.id === "post") });
 
   // ---- LA: look-at the viewer ----
   await empty("statue", [4, 0, 0], { "look-at": { target: "@viewer", speed: 0 } });
@@ -175,6 +186,9 @@ try {
 
   check("no page errors", !(await evalJson(`__errs.length`)), await evalJson(`__errs`));
 } catch (e: any) { check("probe ran to the end", false, String(e?.stack ?? e).slice(0, 500)); }
+// after the try: a write refused early can make a later step throw, and W1 still names it, every one (no 600-char cap)
+check0("W1 every write the probe made was taken (a `rate` refusal waited out and sent again; anything else named here)", unwritten.length === 0,
+  unwritten.length ? `${unwritten.length} not taken (paced ${paced}×): ${unwritten.map((u) => `${u.verb} ${u.id}: ${typeof u.refused === "string" ? u.refused : `${u.refused.code} (${u.refused.reason})${u.refused.mayHaveLanded ? ", may have landed" : ""}`}`).join("; ")}` : "");
 console.log(`[batch2-probe] ${tally.passed} passed, ${tally.failed} failed`);
 await cleanup(tally.failed ? 1 : 0);
 process.exit(tally.failed ? 1 : 0);

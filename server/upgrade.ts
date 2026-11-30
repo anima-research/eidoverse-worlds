@@ -12,6 +12,7 @@ import { isOperator } from "./operators.ts";
 import { type OldWorldKind } from "./oldworlds.ts";
 import { toldOf, unavailable } from "./access.ts";
 import { OLD_FORMAT_DOC } from "../shared/oldformat.js";
+import { escapedText } from "../shared/protocol/names.js";
 import type { Client } from "./world.ts";
 import { runOneShot, FORCED } from "./oneshot.ts";
 import { detach } from "./detach.ts";
@@ -82,7 +83,7 @@ export const UPGRADE_MESSAGES: Record<string, (ctx: Ctx, msg: Any) => void> = {
       const got = r.accepted ? tagged(r.out, "report-json") : null;
       if (!got) { a.refuse("failed", `the dry run didn't finish${r.accepted ? "" : ` (${r.why})`}: ${(r.err || r.out).trim().slice(-1200)}`); return; }
       console.log(`[upgrade] ${a.world}: reviewed by ${a.account} as ${a.as} (report ${got.hash}${got.report?.refused ? ", refused" : ""})${r.receipt ? `; ${FORCED}` : ""}`);
-      if (got.report?.ownerWarning) console.log(`[upgrade] WARNING ${a.world}: ${got.report.ownerWarning}`);
+      if (got.report?.ownerWarning) console.log(`[upgrade] WARNING ${a.world}: ${escapedText(got.report.ownerWarning)}`);
       ctx.ws.send(JSON.stringify({ type, id: a.id, ok: true, world: a.world, report: got.report, hash: got.hash, ...(a.owner ? { owner: a.owner } : {}), ...(got.report?.ownerWarning ? { warning: got.report.ownerWarning } : {}) }));
     }).catch((x) => a.refuse("failed", String(x?.message ?? x))).finally(() => running.delete(a.world)); }), type);
   },
@@ -102,7 +103,7 @@ export const UPGRADE_MESSAGES: Record<string, (ctx: Ctx, msg: Any) => void> = {
       if (!got) { a.refuse(/is not the one that was approved/.test(said) ? "stale" : "refused", said.slice(-1500)); console.log(`[upgrade] ${a.world}: upgrade by ${a.account} refused${r.receipt ? `; ${FORCED}` : ""}`); return; }
       // the world is on disk in this protocol now: the next join opens it (nothing of it was ever loaded while it was old)
       console.log(`[upgrade] ${a.world}: upgraded by ${a.account} as ${a.as} (report ${got.report}); backup ${got.backup}${got.claimed ? `; it had no owner: ${a.account} claimed it` : ""}${r.receipt ? `; ${FORCED}` : ""}`);
-      if (got.ownerWarning) console.log(`[upgrade] WARNING ${a.world}: ${got.ownerWarning}`);
+      if (got.ownerWarning) console.log(`[upgrade] WARNING ${a.world}: ${escapedText(got.ownerWarning)}`);
       ctx.ws.send(JSON.stringify({ type, id: a.id, ok: true, world: a.world, backup: got.backup, report: got.report, rollback: got.rollback, people: got.people ?? [],
         ...(a.owner ? { owner: a.owner } : {}), ...(got.claimed ? { claimed: true, owned: "You're now this world's owner." } : {}), ...(got.ownerWarning ? { warning: got.ownerWarning } : {}) }));
     }).catch((x) => a.refuse("failed", String(x?.message ?? x))).finally(() => running.delete(a.world)); }), type);
