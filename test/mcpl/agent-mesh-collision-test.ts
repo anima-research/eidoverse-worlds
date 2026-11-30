@@ -172,16 +172,25 @@ try {
   // meet it (its collider is fitted like any other), and the walk ends
   // promptly, saying where — the route planner is not the only thing
   // standing between a body and a wall.
+  // The body's ticks are held while the barrier is spawned and fitted, so the
+  // row doesn't race the runner's clock: at 33 ms ticks the body would reach
+  // the barrier about 290 ms after setting off.
   const bar = await (await fetch(`${h.BASE}/upload?name=barrier`, { method: "POST",
     body: await buildGlb([[-1.4, 0, -0.1, 1.4, 1.4, 0.1]]) })).json() as { path: string };
   const crossing = walk(0, 1.8);
   await until("the walk has set off (planned without the barrier)", () => a.pos.z > -2.3, { ms: 3000, step: 10 });
+  clearInterval(a.ticker);
+  const zHeld = a.pos.z;
   await legacyVerb(a, "spawn", { id: "barrier", lib: bar.path, pos: [-1.3, gy + UPPER, -0.6], yaw: 0, collide: "box" });
-  const t0 = Date.now();
+  await until("the barrier's collider is fitted", () => fitted("barrier"), { ms: 5000, step: 10 });
+  let ticks = 0;
+  a.ticker = setInterval(() => { ticks++; a.tick(); }, trackTicks());
   check("a walk that something solid blocks after it set off stops at it",
-    !(await crossing) && a.pos.z < -0.6 - 0.1 && near(a.pos.y, gy + UPPER), `at (${a.pos.x.toFixed(2)}, ${a.pos.y.toFixed(2)}, ${a.pos.z.toFixed(2)})`);
+    !(await crossing) && zHeld < -0.9 && a.pos.z < -0.6 - 0.1 && near(a.pos.y, gy + UPPER),
+    `held at z ${zHeld.toFixed(2)}, stopped at (${a.pos.x.toFixed(2)}, ${a.pos.y.toFixed(2)}, ${a.pos.z.toFixed(2)})`);
   check("...says why it stopped", /blocked at .* something solid/.test(a.walkStall ?? ""), String(a.walkStall));
-  check("...and promptly, not at the walk timeout", Date.now() - t0 < 4_000, `${Date.now() - t0}ms`);
+  // about 9 ticks of 0.1 s strides to reach the barrier, then 15 stalled ticks (agent.ts STALL_TICKS)
+  check("...and promptly, not at the walk timeout", ticks < 60, `${ticks} ticks`);
   await legacyVerb(a, "remove", { id: "barrier" });
   await until("the barrier's collider is gone", () => fitted("barrier") === null && !a.ground.supportIds.has(sceneId(a, "barrier")), { ms: 3000, step: 25 });
   await walk(0, -2.4);
