@@ -646,7 +646,7 @@ try {
         () => key("KeyR", { altKey: true }), () => true, (x) => x.e.verb !== "batch" || (x.e.body?.args?.requests?.length ?? 0) <= 1);
       // the reset's own acts undone (one per thing), so the rows after it start from the scene they always had
       const resets = myActs().slice(n51).filter((x) => x.e.verb !== "undo").length;
-      check("MM51 …and the reset went ahead after the drag ended: its own acts, one a thing", resets > 0, { resets, acts: actsSince(n51) });
+      check("MM51 …and the reset went ahead after the drag ended, with one act for each thing it reset", resets > 0, { resets, acts: actsSince(n51) });
       await page(`const W = await import('/lib/edit/writes.js'); for (let k = 0; k < ${resets}; k++) await W.undo(); return true;`);
       await waitDisk(() => tf51() === before51, 6000);
       await onRecord("mm-box"); await onRecord("mm-tbl"); await frames(3); await settle(); }
