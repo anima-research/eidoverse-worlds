@@ -69,12 +69,13 @@ export const SUITES: [string, string, number][] = [ // name, file, tail lines to
   ["water-preview", "water/preview-check.ts", 1], // preview.ts uploads the manifest's effects before its batch, as import.ts --apply does
   ["level-dive", "water/level-dive-check.ts", 1], // a real browser in the lake: C dives, looking down with W dives, surfacing hands back to the float
   ["water-cross", "water/crossing-pipelines-check.ts", 1], // #306: crossing the water level makes no new render pipeline after the first time (band, fog, background), and the sky's fog still reaches above it
-  ["toast-group", "protocol/toast-group-check.ts", 1],   // load failures of one kind are one toast counting the things; dismissed, that kind stays quiet
+  ["toast-group", "client/toast-group-test.ts", 1],   // load failures of one kind are one toast counting the things; dismissed, that kind stays quiet (happy-dom)
   ["avatar", "client/avatar-test.ts", 1], // the avatar rig: clip timing, seat-blend slot, a lowering clip under a limp body (upstream #282/#283)
   ["locomotion-clip", "client/locomotion-clip-test.mjs", 1], // the controller's clip-selection policy (#196), on the real module
   ["fp-view", "client/fp-view-test.ts", 1], // the first-person eye and exclusion contract (#75)
   ["reachwire", "shared/reachwire-test.ts", 1], // the reach descriptor grammar and its event edges
   ["reach", "shared/reach-test.ts", 1], // two-bone IK geometry: no rig, no renderer, no server
+  ["text", "shared/text-test.ts", 1], // shared/text.js directionOf: a paragraph's direction is its first strong character's, R/AL exactly, L a letter (the neutrals, numbers and marks between are skipped: G2-082, #377); one with none keeps the direction before it
   ["posture-tiles", "client/posture-tiles-test.ts", 1], // the action bar's posture tiles drive controller.js sitHere/standUp/getPosture
   ["poseclip-parity", "mcpl/poseclip-parity-test.ts", 1], // headless pose-clip joints equal the browser mixer's on the committed fixture
   ["pose-handler", "server/pose-handler-test.ts", 1], // the pose fence is the real "pose" handler's: non-finite and oversized poses dropped; #274: a lying body's `floor` only if finite
@@ -289,7 +290,8 @@ export const SUITES: [string, string, number][] = [ // name, file, tail lines to
   ["predict-pending", "client/predict-pending-test.ts", 1], // bot #574/#575: a predicted release is presentation only: whereIs never reads the guess; a guess no entry confirms in PENDING_MS is dropped without a sim update
   ["eidomodel", "protocol/eidomodel-check.ts", 1], // review 10-07 H3: a translated world's models are eido:sha256 addresses; the index, /eido/, /library/eido/, the client's mapping
   ["party-probe", "protocol/party-probe.ts", 1], // the editor's party blockers (review 10-07 B1–B5, S1/S4/S5/S7, lock levels, moderation commands) with real mouse and keys
-  ["colour-picker", "client/colour-picker-bench.ts", 1], // the Inspector's colour field is a picker of solid cells a headset quad can click, in headless Chromium (one browser, guarded)
+  ["colour-picker", "client/colour-picker-bench.ts", 1], // the Inspector's colour field recolours the real light, in headless Chromium (one browser, guarded)
+  ["colour-picker-dom", "client/colour-picker-test.ts", 1], // the colour field is a picker of solid cells a headset quad can click: its cells, hex, recents and open/close (happy-dom)
   ["vrmic-exec", "client/vrmic-exec-test.mjs", 1], // vrmic.js's effects on a fake clock: the mic ask never blocks entering VR; a promise made in VR is kept after it
   ["xr-nullfb", "client/xr-nullfb-test.mjs", 1], // xr_nullfb.js on a fake renderer: installs only for a null-framebuffer (emulated) session, once, never on hardware
   ["alias", "mcpl/alias-test.ts", 1], // an old tool name is an old tool: exactly the unknown-tool (Mica 11-05); folded/removed tools name what does it now
@@ -407,8 +409,9 @@ export const SUITES: [string, string, number][] = [ // name, file, tail lines to
   ["particles-host", "client/particles-host-test.ts", 1], // the browser particle host (emitters.js) over a stand-in GPU half
   ["shadow-fade", "client/shadow-fade-test.mjs", 1], // registered shadow casters start not casting
   ["shadow-fade-mutants", "client/shadow-fade-test.mjs --mutants", 1], // each of its mutation controls goes red
-  ["lamp-slot-policy", "client/lamp-slot-policy-test.mjs", 1], // who may claim the one casting slot (lightrig.js attachLamps)
+  ["lamp-slot-policy", "client/lamp-slot-policy-test.mjs", 1], // who may claim the one casting slot (lightrig.js attachLamps), and that it carries the lean point shadow (pointshadow.js)
   ["lamp-skin", "client/lamp-skin-test.mjs", 1], // a lamp inside a skinned body is located through the skeleton
+  ["point-shadow-leak", "client/point-shadow-leak-test.mjs", 1], // the casting lamp's shadow frees its NodeBuilders (three r186 pins them) and draws the same shadow (pointshadow.js)
   ["transmission", "client/transmission-test.mjs", 1], // a transmissive glTF material becomes a node material with its transmission, ior and thickness; nothing else is upgraded
   ["body-shadow-gate", "client/body-shadow-gate-test.mjs", 1], // only a lamped body (or the own-body pref) casts and receives; a remote never casts
   ["frames-layout", "client/frames-layout-test.ts", 1], // the frames and panels layout
@@ -476,7 +479,7 @@ export const CORE = ["kernel", "trig", "laws", "engine", "normative", "gov-reser
 // every suite that launches a Chromium (directly, through playwright, or through test/harness/harness.ts scratchBench). The
 // gate checks this list against the files themselves (browserLauncher), so a new browser suite can't hide in MAIN:
 // a host without Chromium would fail it there, and a host with one would run Chromes it didn't budget for.
-export const BROWSER = ["browser", "comps-parity", "world-card", "level-dive", "water-cross", "toast-group", "client", "refusedjoin", "client-b2", "build-client", "access-panel", "lock-strength", "swim-lists", "shiplist-probe", "xss-probe", "party-probe", "colour-picker", "vrmic-exec", "xr-nullfb", "client-tools", "harness"];
+export const BROWSER = ["browser", "comps-parity", "world-card", "level-dive", "water-cross", "client", "refusedjoin", "client-b2", "build-client", "access-panel", "lock-strength", "swim-lists", "shiplist-probe", "xss-probe", "party-probe", "colour-picker", "vrmic-exec", "xr-nullfb", "client-tools", "harness", "point-shadow-leak"];
 export const laneOf = (name: string): Lane => (CORE.includes(name) ? "core" : BROWSER.includes(name) ? "browser" : "main");
 // the order the gate runs them: core (in CORE's order), then main, then browser
 export const ORDER = [...CORE, ...SUITES.map(([n]) => n).filter((n) => laneOf(n) === "main"), ...SUITES.map(([n]) => n).filter((n) => laneOf(n) === "browser")];
