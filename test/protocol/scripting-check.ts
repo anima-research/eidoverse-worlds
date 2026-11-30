@@ -62,7 +62,7 @@ const cases: Case[] = [
       const bare = Bun.spawnSync(["bun", "-e", `const { SANDBOX } = await import(${JSON.stringify(path.join(ENGINE, "shared/protocol/sandbox.js"))});
         const r = SANDBOX.run({ text: "", self: "k", key: "script:k", event: { on: "load" }, now: 0, seed: "0".repeat(64), st: { entities: { k: { born: 0, c: {} } } } });
         console.log(JSON.stringify({ ok: r.ok, code: r.code ?? null }));`], { cwd: ENGINE, env: LATE });
-      return { code: cli.exitCode, out: out(cli), bare: out(bare).trim() }; },
+      return { code: cli.exitCode, out: out(cli), bare: bare.stdout.toString().trim().split("\n").pop() }; },
     good: (o) => o.code === 0 && /set bell1 motion .*pendulum/.test(o.out) && !/failed/.test(o.out) && o.bare === '{"ok":false,"code":"unavailable"}' },
 ];
 
