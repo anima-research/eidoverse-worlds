@@ -344,6 +344,9 @@ function stepper(value, f, commit) {
   };
   bindScrub(num, null);
   wrap.bindScrub = bindScrub; wrap.num = num;
+  // an armed scrub owns its pointer: the name's up/down range-select (widgets.js) stands down for it, or a scrub that drifted
+  // down past its sideways travel was dropped mid-gesture, its hold and its Esc listener left behind (cold read, SE7)
+  wrap.scrubbing = () => !!drag?.armed;
 
   if (!compact) {
     const minus = el('button', 'sp-bump', '−');

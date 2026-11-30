@@ -200,6 +200,21 @@ console.log("\na lost lift, a cancelled pointer:");
   check("SE6 …and a lift after it does nothing more", calls.length === n, JSON.stringify(calls.slice(n)));
 }
 
+
+console.log("\nSE7: a scrub that drifts vertically (cold read):");
+{
+  const host = document.createElement("div"); document.body.append(host);
+  const calls: any[] = [];
+  renderDOM(host, [{ t: "num", k: "px", label: "x", value: 2, step: 0.1, dp: 2 }], (...a: any[]) => calls.push(a), { icons: true });
+  const inp = host.querySelector(".sp-num") as HTMLInputElement;
+  const mv = (x: number, y: number) => { const e = pe("pointermove", x, { clientY: y }); dispatchEvent(e); };
+  inp.dispatchEvent(pe("pointerdown", 100, { clientY: 100 }));
+  const m1 = pe("pointermove", 160, { clientY: 100 }); inp.dispatchEvent(m1);
+  const m2 = pe("pointermove", 160, { clientY: 200 }); inp.dispatchEvent(m2);
+  inp.dispatchEvent(pe("pointerup", 160, { clientY: 200 })); dispatchEvent(pe("pointerup", 160, { clientY: 200 }));
+  check("SE7 an armed scrub that drifts down past its sideways travel still ends (a commit, or an end)", calls.some((c) => !c[3]?.live || c[3]?.end) && !inp.classList.contains("scrub"), JSON.stringify({ calls, cls: inp.className }));
+}
+
 console.log("\nshift = fine, ctrl = snap:");
 {
   const host = document.createElement("div");
