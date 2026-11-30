@@ -36,8 +36,9 @@ let lastSent = 0;
 const proxy = new THREE.Object3D(); proxy.name = 'edit-gizmo-pivot';
 let viaProxy = false, offset = null;
 let pivotFrame = null;   // a pivot drag's thing's world matrix at the press: the release measures the proxy against it
-let pressPose = null;    // the lead's local pose at the press: where a drag that never started (generation 0) holds it
+let pin = null;          // a cancelled drag's thing, held here while the handle is still down (its pose after the put-back, or at the press)
 const _m = new THREE.Matrix4(), _pq = new THREE.Quaternion(), _pp = new THREE.Vector3(), _ps = new THREE.Vector3();
+const poseOf = (o) => (o ? { p: o.position.clone(), q: o.quaternion.clone(), s: o.scale.clone() } : null);
 const pivotOf = (id) => { const p = bagOf(id)?.pivot?.pos; return Array.isArray(p) && p.length === 3 && p.every(Number.isFinite) ? p : null; };
 /** Put the proxy at obj's pivot in the world, turned as obj is, unscaled. */
 function seatProxy(obj, piv) {
@@ -97,7 +98,7 @@ function sync() {
 function beginDrag() {
   if (!attachedId) return;
   if (viaProxy) { const obj = entities.get(attachedId); obj.updateWorldMatrix(true, false); proxy.updateMatrixWorld(true); offset = proxy.matrixWorld.clone().invert().multiply(obj.matrixWorld); }
-  { const o = entities.get(attachedId); pressPose = o ? { p: o.position.clone(), q: o.quaternion.clone(), s: o.scale.clone() } : null; }
+  pin = poseOf(entities.get(attachedId));   // a drag over the cap starts cancelled: it holds the lead where the press found it
   const rec = foldRecord(attachedId);
   start = rec ? { rec: JSON.parse(JSON.stringify(rec)), comps: Edits.compsOf(attachedId) } : null;
   cancelled = false;
@@ -128,14 +129,10 @@ function beginDrag() {
 const gizmoGesture = () => ({ translate: 'move', rotate: 'rotate', scale: 'scale' }[controls?.mode] ?? 'move');
 function onChange() {
   const obj = attachedId && entities.get(attachedId); if (!obj) return;
-  // a cancelled drag holds its things where the log has them, each only while it is still this drag's (a newer edit's stays that
-  // one's: edit/writes.js). One that never started (over the cap) holds nothing, so it keeps the lead where the press found it,
-  // an older edit's early pose and all, rather than putting that back
-  if (cancelled) {
-    for (const x of MM.idsOf(attachedId, multi)) if (Edits.holds(gen, x)) bus.emit('pose-revert', { id: x, only: ['transform'] });   // a drag holds the transform: a newer mesh edit's geometry stays
-    if (!gen && pressPose) { obj.position.copy(pressPose.p); obj.quaternion.copy(pressPose.q); obj.scale.copy(pressPose.s); obj.updateMatrixWorld(true); reindexCollider(attachedId); refreshOutline(); }
-    return;
-  }
+  // a cancelled drag whose handle is still down holds the thing where it was left: after the put-back (cancelDrag), or where the
+  // press found it (over the cap, which puts nothing back), and again wherever the log puts it meanwhile ('place', below: a
+  // reset, an older edit's put-back). The handle moves nothing else (the followers aren't applied) and no geometry is touched
+  if (cancelled) { if (pin) { obj.position.copy(pin.p); obj.quaternion.copy(pin.q); obj.scale.copy(pin.s); obj.updateMatrixWorld(true); reindexCollider(attachedId); refreshOutline(); } return; }
   if (dragTool === 'pivot') { refreshOutline(); return; }   // the pivot tool moves the pivot only: the thing stays
   if (viaProxy && offset) {   // the thing follows the proxy: world = proxy × offset, then into its parent's frame
     proxy.updateMatrixWorld(true);
@@ -216,8 +213,9 @@ function endDrag() {
 /** Esc mid-drag: cancel the gesture (nothing is written; the thing goes back). */
 function cancelDrag() {
   if (!start || !attachedId) return false;
-  cancelled = true; Edits.putBack(gen, MM.idsOf(attachedId, multi)); refreshOutline();
-  import('../ui/ui.js').then((m) => m.flashHint('cancelled — nothing written'));
+  cancelled = true; Edits.putBack(gen, MM.idsOf(attachedId, multi)); refreshOutline(); pin = poseOf(entities.get(attachedId));
+  // the drag's keys go now, not at the release, or they'd outrank the flash saying it was cancelled (bot #352, review of 400af0c51, `6`)
+  release(); import('../ui/ui.js').then((m) => m.flashHint('cancelled — nothing written'));
   return true;
 }
 
@@ -229,9 +227,9 @@ export function initGizmo() {
   // only when the pointer moves, and a handle held still must keep its claims (the lead's and the followers' round-robin)
   // fresh on everyone else's screen (bot #352 `3`)
   registerSystem('gizmo-held', () => { if (start && !cancelled) onChange(); });
-  // a drag that never started holds the lead where anything but the handle last drew it: an older edit's put-back, or someone
-  // else's move from the fold (realize/models.js says 'place' once it has set the pose)
-  bus.on('entity', ({ id, kind }) => { if (kind === 'place' && start && cancelled && !gen && id === attachedId) { const o = entities.get(id); if (o) pressPose = { p: o.position.clone(), q: o.quaternion.clone(), s: o.scale.clone() }; } });
+  // a cancelled drag holds its thing where anything but the handle last drew it: a reset on the record (Winifred, review of
+  // 400af0c51, 1), an older edit's put-back, someone else's move (realize/models.js says 'place' once it has set the pose)
+  bus.on('entity', ({ id, kind }) => { if (kind === 'place' && start && cancelled && id === attachedId) pin = poseOf(entities.get(id)) ?? pin; });
   bus.on('tool', sync); bus.on('tool-space', sync); bus.on('selection', sync); bus.on('build-mode', sync); bus.on('comp', sync); bus.on('grip-edit', sync);
   globalThis.__gizmo = () => ({ attached: attachedId, viaProxy, proxyPos: proxy.position.toArray(), mode: controls?.mode ?? null, showX: controls?.showX, showZ: controls?.showZ, controls });   // harness window
 }

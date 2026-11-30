@@ -650,6 +650,34 @@ try {
       await page(`const W = await import('/lib/edit/writes.js'); for (let k = 0; k < ${resets}; k++) await W.undo(); return true;`);
       await waitDisk(() => tf51() === before51, 6000);
       await onRecord("mm-box"); await onRecord("mm-tbl"); await frames(3); await settle(); }
+    // a transform reset while a gizmo handle is held (Winifred, review of 400af0c51, 1): the reset ends the drag; with the button still
+    // down, the reset lands on the record and the handle moves on. The box stays where the log has it while held and after the
+    // release, and the release's last sample to everyone else says that pose, not where the handle dragged it
+    { const tf54 = () => JSON.stringify(["mm-box", "mm-tbl"].map((n) => disk().entities[NODE.get(n)]?.c.transform ?? null));
+      const n54 = myActs().length, before54 = tf54(), B0 = pose("mm-box"), d0 = bobDrags.length;
+      await page(`(await import('/lib/edit/build.js')).setTool('move'); (await import('/lib/edit/selection.js')).set(['mm-box', 'mm-tbl']); return true;`);
+      const on = await waitFor(`globalThis.__gizmo?.().attached === 'mm-box'`); await frames(2);
+      await gizmoDrag("mm-box", 0.5); await frames(2);
+      await key("KeyG", { altKey: true });
+      const landed = await waitDisk(() => !near(pose("mm-box"), B0), 6000); await onRecord("mm-box"); await frames(3);
+      await evalJson(`import('/lib/world.js').then((m) => { m.entities.get('mm-box').position.x += 0.4; globalThis.__gizmo().controls.dispatchEvent({ type: 'objectChange' }); return true; })`); await frames(3);
+      const held = (await localOf(["mm-box"]))?.[0], rec = pose("mm-box");
+      await gizmoUp(); await frames(3); await caughtUp();
+      const after = (await localOf(["mm-box"]))?.[0], last = bobDrags.slice(d0).filter((m) => m.id === NODE.get("mm-box")).at(-1);
+      check("MM54 Alt+G with a gizmo handle held ends the drag: once the reset is on the record, the handle moving on leaves the box where the log has it, and the release's last sample says that pose",
+        on && landed && near(held, rec) && near(after, rec) && last?.end === true && near(last?.pos, rec), { on, landed, held, after, rec, last: last && { pos: last.pos, end: last.end } });
+      const resets = myActs().slice(n54).filter((x) => x.e.verb !== "undo").length;
+      await page(`const W = await import('/lib/edit/writes.js'); for (let k = 0; k < ${resets}; k++) await W.undo(); return true;`);
+      await waitDisk(() => tf54() === before54, 6000);
+      await onRecord("mm-box"); await onRecord("mm-tbl"); await frames(3); await settle(); }
+    // a gizmo drag cancelled while the button is still down says so at once: the cancel's flash is not hidden under the drag's keys
+    // until the release (bot #352, review of 400af0c51, `6`)
+    { await page(`(await import('/lib/edit/build.js')).setTool('move'); (await import('/lib/edit/selection.js')).set(['mm-box', 'mm-tbl']); return true;`);
+      const on = await waitFor(`globalThis.__gizmo?.().attached === 'mm-box'`); await frames(2);
+      await gizmoDrag("mm-box", 0.3); await frames(2); await key("Escape"); await frames(2);
+      const line = await statusLine();
+      check("MM56 Esc with a gizmo handle still held: the status line says the drag was cancelled, not the drag's keys", on && /cancelled/.test(line?.text ?? ""), { on, line });
+      await gizmoUp(); await frames(3); await caughtUp(); await onRecord("mm-box"); await onRecord("mm-tbl"); await frames(3); }
 
     // the mesh release poses the followers once more before it writes them, as the gizmo's does (#352 D2), in the drag's own
     // gesture: a follower's object put back at the fold's pose since the last frame (here by a pose-revert, as a swapped object
