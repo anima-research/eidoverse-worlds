@@ -168,7 +168,7 @@ async function sendNow(req, { what = req.verb, record = true } = {}) {
     showWarnings(what, r);
   } else {
     try { putBack(g, mine); } catch (e) { console.warn('[editwrites] put back', e); }
-    if (cancelled) { flashHint(lifted ? `cancelled — ${lifted === 1 ? 'a lock was' : `${lifted} locks were`} lifted, the ${what} not written` : 'cancelled — nothing written'); bus.emit('edit-cancelled', { what, refused: r.refused }); }
+    if (cancelled) { flashHint(lifted ? `You cancelled, so nothing else was written, but ${lifted === 1 ? 'the lock you lifted stays' : `the ${lifted} locks you lifted stay`} lifted.` : 'cancelled — nothing written'); bus.emit('edit-cancelled', { what, refused: r.refused }); }
     else showRefusal(what, r);
   }
   return r;

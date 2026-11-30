@@ -38,7 +38,7 @@ export function plainRefusal(what, reply, nameOf = () => null) {
   const r = reply?.refused ?? {};
   const fix = plainFix(r.fix);
   const reason = String(r.reason ?? "it wasn't allowed").replace(/\s*\(§[^)]*\)/g, "");
-  if (unsure(reply)) return namedFor(`${what.replace(/^./, (c) => c.toUpperCase())} may or may not have happened: ${reason}${fix ? `. ${fix.replace(/^./, (c) => c.toUpperCase())}` : ""}`, nameOf);
+  if (unsure(reply)) return namedFor(`Tried to ${what}, but it may or may not have happened: ${reason}${fix ? `. ${fix.replace(/^./, (c) => c.toUpperCase())}` : ""}`, nameOf);
   return namedFor(`Couldn't ${what}: ${reason}${fix ? `. ${fix.replace(/^./, (c) => c.toUpperCase())}` : ""}`, nameOf);
 }
 

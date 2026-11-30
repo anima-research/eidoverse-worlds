@@ -206,7 +206,7 @@ function endDrag() {
   const all = [...ops, ...more.ops];
   // the drag was presence; the release is ONE request (one act, one Ctrl+Z, one lock question for the lot), expecting where the drag started
   const n = 1 + (m?.followers.length ?? 0);
-  const what = `${controls.mode === 'translate' ? 'move' : controls.mode === 'rotate' ? 'turn' : 'size'} ${n > 1 ? `${n} things` : id}`;
+  const what = `${controls.mode === 'translate' ? 'move' : controls.mode === 'rotate' ? 'rotate' : 'resize'} ${n > 1 ? `${n} things` : id}`;
   const base = start.comps || Object.keys(more.base).length ? { ...(start.comps ? { [id]: start.comps } : {}), ...more.base } : null; start = null;
   bus.emit('gizmo-release', { id, ops: all, ids: [id, ...(m?.followers.map((f) => f.id) ?? [])] });
   Edits.sendOps(all, { what, base });   // the release is newer than the arm: it takes what it moves again (writes.js); every follower writes an op

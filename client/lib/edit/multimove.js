@@ -62,8 +62,8 @@ export function takes(id, mode) {
 }
 /** The hint for followers `takes` left out. */
 export function skippedHint(n, mode) {
-  const verb = mode === 'rotate' ? 'turn' : mode === 'scale' ? 'size' : 'move';
-  return `${n} selected ${n === 1 ? "thing can't" : "things can't"} ${verb} this way — left where ${n === 1 ? 'it is' : 'they are'}`;
+  const verb = mode === 'rotate' ? 'rotate' : mode === 'scale' ? 'resize' : 'move';
+  return `${n} selected ${n === 1 ? "thing can't" : "things can't"} ${verb} this way, so ${n === 1 ? 'it stays where it is' : 'they stay where they are'}.`;
 }
 
 export const RELAY_PER_TICK = 1, RELAY_MS = 66;   // at 15 Hz: lead + pose + 1 follower ≈ 45 msg/s, under server/config.ts MSG_RATE (60)
@@ -73,7 +73,7 @@ export const CLAIM_MS = 1500;   // a live drag's claim lapses after this much si
 // drives it); `end` closes every claim at release, a burst of MAX_GROUP well under the relay's 120 (#352 review, point 1)
 export const MAX_GROUP = 1 + Math.floor(CLAIM_MS / (1.5 * RELAY_MS)) * RELAY_PER_TICK;
 /** Why a drag of `n` things (over MAX_GROUP) didn't start. */
-export const tooManyHint = (n) => `${n} things selected — a drag moves at most ${MAX_GROUP} at once, so everyone watching sees each one move. Nothing moved`;
+export const tooManyHint = (n) => `${n} things are selected, but one drag moves at most ${MAX_GROUP}, so that everyone watching can see each one move. Nothing was moved.`;
 const _p = new THREE.Vector3(), _q = new THREE.Quaternion(), _s = new THREE.Vector3(), _m = new THREE.Matrix4();
 
 /** Take the start: the lead's world turn and local scale, each follower's world matrix and pivot. A follower whose object
@@ -133,7 +133,7 @@ export function apply(st, mode, space = 'world') {
  *  null, or { errors: [GONE] }, for a follower it finds no record of). Returns { ops, base, errors } — base: id → its
  *  components at the start, for the release's expect. A follower whose object is gone is an error, not a skip: the group
  *  is one act, so a release that can't write all of it writes none. */
-export const GONE = 'a selected thing went away during the drag — nothing written';
+export const GONE = 'A selected thing went away during the drag, so nothing was written.';
 export function ops(st, opsFor) {
   const out = { ops: [], base: {}, errors: [] };
   for (const f of st?.followers ?? []) {
