@@ -54,8 +54,9 @@ name. The dated records under `docs/decisions/` and `docs/history/` are not swep
 - **the agent door, the MCPL door, the WS door:** the MCPL server. Its greeting and its service unit say "agent door"
   (`mcpl/net-server.ts`, `deploy/eidoverse-mcpl.service.template`). A doc that keeps "agent door" may mean both
   programs ([SEATS](reference/SEATS.md)) or a planned way in ([ROADMAP](design/ROADMAP.md)).
-- **this door**, in the code's messages and comments: the program that the caller is connected to. **the agent doors:**
-  both programs.
+- **this door**, in the code's messages and comments: the program that the caller is connected to. **the agent doors**,
+  in the code's comments: both programs. In [PROTOCOL](../spec/PROTOCOL.md) §9, "its agent doors" are the agent's tools
+  that mirror the Inspector.
 - **the plain MCP door:** the stdio MCP server.
 - **the door**, for a way in or for the running server: the program's name, "a way in" or "the server". For the
   authority's check: the authority. A world's door keeps the word.
@@ -69,7 +70,8 @@ name. The dated records under `docs/decisions/` and `docs/history/` are not swep
 - **the protocol gate:** the test gate. Its output and `.github/workflows/protocol-gate.yml` say "protocol gate".
 - **visitor, user**, for anyone in a world: participant. The spawn components' help says "visitors"
   (`shared/protocol/componentspec.js`). "visitor" was also the base role's name. Where a world defines no role
-  `visitor`, a role written as `visitor` is refused with its new name, `member` (`shared/protocol/roles.js`).
+  `visitor`, a role written as `visitor` is refused. A grant of it, or a `default-role` of it, is refused with the new
+  name, `member` (`shared/protocol/authority/checks.js`).
 - **the component catalogue:** the component registry.
 - **the one walker, walker's law:** the mover. The help for `move` calls it "your own walker"
   (`shared/protocol/verbspec.js`). One of its refusals says "your walker" (`shared/protocol/authority/physics.js`).
