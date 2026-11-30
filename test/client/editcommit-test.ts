@@ -405,5 +405,24 @@ console.log("\nGEN8: generations are per property (cold read):");
   H.W.call = call;
 }
 
+console.log("\nPAR: a reparent writes the parent and the transform under it, one property (fresh reader of d76c9fc41):");
+{
+  const { bus } = await import("../../client/lib/base.js");
+  H.W.seed({ k1: { pos: [3, 0, 3] }, p1: { pos: [0, 0, 0] } }); H.sync(); H.entities.set("k1", realized()); H.entities.set("p1", realized());
+  const evs: any[] = []; const off = bus.on("pose-revert", (e: any) => evs.push(e));
+  const call = H.W.call; let release = () => {};
+  const refuseLater = () => { H.W.call = () => { H.W.call = call; return new Promise((res) => { release = () => res({ ok: false, refused: { code: "rate", reason: "slow down" } }); }); }; };
+  const reparent = () => Edits.sendOps([{ verb: "set", args: { id: "k1", component: "parent", value: { to: "p1" } } },
+    { verb: "set", args: { id: "k1", component: "transform", value: { pos: [3, 0, 3], q: [0, 0, 0, 1], scale: [1, 1, 1] } } }], { what: "parent k1" });
+  refuseLater(); const older = reparent();
+  Edits.hold(["k1"]);   // a newer drag arms on k1: it takes the transform
+  release(); await older; await H.flush();
+  check("PAR1 a reparent refused while a newer drag holds the thing puts nothing back (the parent is part of the transform's property)", !evs.some((e) => e.id === "k1"), JSON.stringify(evs));
+  evs.length = 0; refuseLater(); const alone = reparent();
+  release(); await alone; await H.flush();
+  check("PAR2 …and a reparent refused with nothing newer puts the thing back", evs.some((e) => e.id === "k1"), JSON.stringify(evs));
+  off(); H.W.call = call;
+}
+
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);
