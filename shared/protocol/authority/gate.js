@@ -36,7 +36,7 @@ const serverWritten = (...a) => UP.serverWritten(...a);
 //   founding — the create-world act's first write to @world, by an owner named in genesis, once;
 //   script   — an activation's batch: its sponsor's rights NOW, inside the scope it declared (scripts.js scriptRights);
 //   caption  — the caption request: that screen's captions only, by one of its captioners or whoever may edit it.
-// A lock guards EVERYTHING on the locked thing and on anything attached to it (§5) until it is lifted (throughLock). USE
+// A lock guards EVERYTHING on the locked thing and on anything attached to it (§7 Locks) until it is lifted (throughLock). USE
 // stays open: a handler's own writes may change a locked thing's state but never move, re-parent, swap or remove it.
 const RELOCATES = new Set(["transform", "parent", "model"]);   // what even USE may not change on a locked thing
 // The spoken-say trio: display metadata for a voice that already performed as captions. Only inside the protocol
@@ -106,7 +106,7 @@ function admit(w, st, who, ops) {
       const vb = utf8Len(jcs(op.value)); if (vb > 65536) refuse("too-big", `${at} is ${vb} bytes; the authority keeps values to 64 KiB (65,536 bytes) at most`, "keep values small; a script's source or an effect goes through upload {text|effect}"); }
     const e = s.entities[op.id];
     if (word === "create") { if (e) refuse("exists", `'${op.id}' already exists`, "choose another id, or leave id out and the authority mints one");
-      if (PERSON_ID.test(op.id)) refuse("shape", `'${op.id}' is shaped like a person's identity (u- + 20 letters): a thing can't wear one, or a reference to it could mean either`, "choose another id, or leave id out and the authority mints one");
+      if (PERSON_ID.test(op.id)) refuse("shape", `'${op.id}' is shaped like a person's identity (u- + 20 or 24 characters): a thing can't wear one, or a reference to it could mean either`, "choose another id, or leave id out and the authority mints one");
       // §3d H7: an id is never reused, so a re-created id can't inherit references (parents, portals, old acts) or a sponsorship
       // …except the SAME thing coming back: an undo restoring what its own target deleted (who.restores, set only by
       // buildUndo's whole-thing branch). Its references are its own, so inheriting them is the point (Ctrl+Z after Delete).
@@ -139,8 +139,8 @@ function admit(w, st, who, ops) {
     // reaction's own writes), the engine's rest, the authority's follow-ups, and the thing's own lock (lockLevelCheck)
     else if (!fu && !made.has(op.id) && !["rest", "system"].includes(cap?.kind) && !(op.comp === "lock" && lockedC(s.entities[op.id]?.c))
       && (cap?.kind !== "reaction" || op.comp === undefined || RELOCATES.has(op.comp))) {   // use stays open, but no handler moves, re-parents, swaps or removes a locked thing
-      // §5: "a held thing keeps its logged parent, but holding suspends parent constraints until it settles": a lock set
-      // on the table while the cup is in a hand doesn't bind the cup in the hand, so its put or throw settles it. Its OWN
+      // holding suspends a parent's lock until the thing settles (authority-check P43): a lock set on the table while
+      // the cup is in a hand doesn't bind the cup in the hand, so its put or throw settles it. Its OWN
       // lock still binds, and picking it up off a locked thing is refused at grab.
       const held = cap?.kind === "handle" && cap.ids.includes(op.id);
       const own = lockedC(s.entities[op.id]?.c) ? op.id : null; const anc = held ? null : ancestors(st, op.id).find((k) => lockedC(st.entities[k]?.c));
@@ -153,7 +153,7 @@ function admit(w, st, who, ops) {
   const vacate = CTX.forking ? [] : vacatesFor(w, st, who, norm);
   capacityCheck(w, st, s, who, norm);
   for (const op of norm) if (op.op === "set") valueCheck(s, op, { carry: CTX.forking, now: w.now() }); // against the state the whole write leaves (parents may come later in a batch); a fork's copy carries what its parent holds
-  { const bad = socketRules(s, new Set(norm.map((o) => o.id))); if (bad) { const { code, reason, fix, ...rest } = bad; refuse(code, reason, fix, rest); } }
+  { const bad = socketRules(s, new Set(norm.map((o) => o.id)), st); if (bad) { const { code, reason, fix, ...rest } = bad; refuse(code, reason, fix, rest); } }
   if (!CTX.forking) { const bad = actionRules(s, new Set(norm.map((o) => o.id))); if (bad) { const { code, reason, fix, ...rest } = bad; refuse(code, reason, fix, rest); } }
   if (!CTX.forking) { const bad = zoneRules(s, new Set(norm.map((o) => o.id))); if (bad) refuse(bad.code, bad.reason, bad.fix); }
   if (!CTX.forking) { const bad = colliderRules(s, new Set(norm.map((o) => o.id))); if (bad) refuse(bad.code, bad.reason, bad.fix); }
@@ -167,20 +167,22 @@ function admit(w, st, who, ops) {
   return new Admitted(who, norm, s, vacate.map((u) => ({ who: u.who, vacated: true, socket: u.socket, why: vacateWhy(u) })), vacate,
     norm.flatMap((o, i) => (fuOps.has(o) ? [i] : [])));
 }
-// A lock binds everyone, the locker and owners included (§5). `throughLock: true` lets anyone who may lift it act through
-// it, for the asker's OWN writes only (a capability never acts through a lock). Who may lift it: anyone at its setter's
-// rank NOW or above who may also delete the component.
+// A lock binds everyone, the locker and owners included (§7 Locks). `throughLock: true` lets anyone who may lift it act through
+// it, for the asker's OWN writes only (a capability never acts through a lock). Who may lift it: anyone at the lock's
+// strength or above (lockStrength: the setter's rank NOW, at least builder; member with no owner) who may also delete the component.
 function lockCheck(w, st, who, role, k, op, at) {
   const strength = lockStrength(w, st, k);
   const below = !who.cap && rankOf(st, who.actor) < strength;
-  const mayUnlock = !who.cap && !lacks(w, st, who.actor, { op: "delete", id: k, comp: "lock" }) && !below;
+  const miss = who.cap ? null : lacks(w, st, who.actor, { op: "delete", id: k, comp: "lock" });   // what the asker lacks to delete the lock
+  const mayUnlock = !who.cap && !miss && !below;
   if (CTX.through && mayUnlock) return;
   const by = lastSetterOf(w, k, "lock"); const whose = by && !by.deleted ? ` (locked by ${said(by.by)} at ${by.seq})` : "";
   const what = k === op.id ? `${op.id} is locked${whose}, so ${at} can't change` : `${op.id} is attached to ${k}, which is locked${whose}, so ${at} can't change`;
-  const fix = CTX.through && who.cap ? `throughLock covers only your own edits, not a handler, a held thing or a script acting for you, so the lock stands for this route; someone who may unlock it can (delete {id: '${k}', component: 'lock'})`
-    : below ? `this lock is ${lockWord(strength, wcOf(st))} (its setter's rank); you are ${role}; ask someone who may build here at that rank to unlock it (delete {id: '${k}', component: 'lock'})`
+  const fix = CTX.through && who.cap ? `only your own edits can go through a lock, not a handler, a held thing or a script acting for you. To lift the lock, ask someone who may unlock it; the request: delete {id: '${k}', component: 'lock'}`
+    : below ? `this lock can be lifted by ${lockWord(strength, wcOf(st))}, and you are ${role}. To unlock it, ask someone at that rank or above who may edit the thing; the request: delete {id: '${k}', component: 'lock'}`
     : mayUnlock ? `send the same request with throughLock: true, or unlock it first: delete {id: '${k}', component: 'lock'}. A lock stops accidents; history shows who lifted it`
-    : `someone who may build here at its setter's rank can unlock it (delete {id: '${k}', component: 'lock'}); you are ${role}`;
+    : who.cap ? `this request can't act through the lock. To lift the lock, ask someone who may unlock it; the request: delete {id: '${k}', component: 'lock'}`
+    : `you are ${role}, and unlocking this needs ${miss === "build" ? "the build permission" : needWords(miss)} here; the request: delete {id: '${k}', component: 'lock'}`;
   refuse("locked", what, fix, { lock: k, rank: strength, ...(by && !by.deleted ? { by: by.by } : {}), mayLift: mayUnlock });   // the padlock's question offers its buttons on true only
 }
 // A write to a lock itself: setting, re-setting or removing a lock on a locked thing is lifting it, so it needs the
@@ -278,11 +280,11 @@ function rights(w, st, s, who, role, op, at, made, pause) {
   if (cap.kind === "founding") { const g = w.entries[0], k = w.custody()?.operator?.();
     if (!k || !g.body.owners?.some((t) => t.includes(k)) || w.entries.some((e) => isE(e) && e.kind === "change")) refuse("rights", "founding writes happen once, in a world this server founded", ""); }
 }
-// §5 / L7: an existing KEYED instance component (`<name>:<key>`) may be changed or deleted only by its creator (creatorOf:
+// §4 "Keyed names": an existing KEYED instance component (`<name>:<key>`) may be changed or deleted only by its creator (creatorOf:
 // whose rights first made this life of the key) or an owner; roles:<id> follows the grant rule instead (keyRights). Making a new key needs only the component's ordinary rank. A
 // whole-entity delete is gated per key at the call site (§3d H7).
 const isKeyed = (comp) => typeof comp === "string" && comp.includes(":");
-// §5: INSTANCE keys (script:, blueprints:; roles: is one, but under the grant rule) carry the creator rule; PARTITION keys (terrain-feature:, terrain-tile:, terrain-paint:)
+// §4 "Keyed names": INSTANCE keys (script:, blueprints:; roles: is one, but under the grant rule) carry the creator rule; PARTITION keys (terrain-feature:, terrain-tile:, terrain-paint:)
 // are pieces of one shared surface, ordinary rank rules only. No schema: instance, the safe side.
 export const keyKind = (comp) => COMPONENTS[comp.slice(0, comp.indexOf(":"))]?.key ?? "instance";
 // Owners are protected from each other by SENIORITY (as Matrix room v12 protects creators): an owner can't change the role

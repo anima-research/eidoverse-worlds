@@ -19,15 +19,22 @@ import { stubResolve } from '../harness/stub.ts';
 import { suite } from "../gate/suite.ts";
 const HERE = import.meta.dir; const here = (p) => `${HERE}/${p.replace(/^\.\//, '')}`;
 plugin({ name: 'core-stub', setup(build) {
-  stubResolve(build, /^(\.\.?\/)+core\.js$/, () => ({ path: here('../stubs/core-stub.mjs') }));
+  stubResolve(build, /^(\.\.?\/)+core\.js$/, () => ({ path: here('../stubs/core-stub-pointshadow.mjs') }));
   stubResolve(build, /^(\.\.?\/)+base\.js$/, () => ({ path: here('../stubs/core-stub.mjs') }));
   stubResolve(build, /^(\.\.?\/)+(render\/)?loadwork\.js$/, () => ({ path: here('../stubs/loadwork-stub.mjs') }));
 } });
-const { THREE, camera } = await import('../stubs/core-stub.mjs');
+const { THREE, camera } = await import('../stubs/core-stub-pointshadow.mjs');
 const rig = await import('../../client/lib/render/lightrig.js');
 
 const S = suite("lamp-slot-policy");
 const check = (name, ok, note) => S.check(name, ok, note);
+
+// the casting slot carries pointshadow.js's node, or three r186 pins ~0.8 GB of builders per rebuild (point-shadow-leak-test)
+{
+  const node = rig.rigDebug()._slots[0]?.shadow?.shadowNode;
+  check('the casting slot takes the lean point shadow (pointshadow.js), and no other slot casts', node?.constructor?.name === 'LeanPointShadowNode' && node.light === rig.rigDebug()._slots[0]
+    && rig.rigDebug()._slots.slice(1).every((l) => !l.castShadow), String(node?.constructor?.name));
+}
 
 // An emissive thing attachLamps will find: glow must clear its 0.5 threshold.
 function glowing(name, pos, glow = 3) {

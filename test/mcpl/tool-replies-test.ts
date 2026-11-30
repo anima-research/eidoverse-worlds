@@ -21,6 +21,212 @@ const ctxOf = (agent: any): any => ({ agent, canPush: () => false, heldActivity:
   const L = ag.look(0).split("\n"), off = L.find((l: string) => l.includes("[off]")) ?? "", on = L.find((l: string) => l.includes("[on]")) ?? "";
   ok(/walk-through/.test(off) && !/collides as/.test(off) && /collides as a box/.test(on), "62 look: a collider with enabled: false reads walk-through; an enabled one collides", { off, on }); }
 
+// #347 bot 4: a structure's anchor has no collider of its own, so look doesn't say it collides as a box
+{ const ag: any = new WorldAgent({ name: "me", world: "w", url: noWorldUrl() });
+  ag.entities.set("hut", { id: "hut", model: "zz/crate.glb", kind: "thing", pos: [1, 0, 1], yaw: 0, actor: "x", scale: 1, collider: { shape: "box" }, structure: { levels: [{ y: 0, tiles: [[0, 0]] }] } });
+  const hut = ag.look(0).split("\n").find((l: string) => l.includes("[hut]")) ?? "";
+  ok(hut !== "" && !/collides as/.test(hut), "347/4 look: a structure's anchor doesn't claim its box collides", hut); }
+
+// #347 bot 13 on 0c28db5e9: mounted cargo collides as its carrier, and a switched-off thing has no collider at all (the
+// browser's collisionOwnedElsewhere mount clause; models_field offIn): look doesn't say either collides as a box
+{ const ag: any = new WorldAgent({ name: "me", world: "w", url: noWorldUrl() });
+  ag.entities.set("cart", { id: "cart", model: "zz/cart.glb", kind: "thing", pos: [1, 0, 1], yaw: 0, actor: "x", scale: 1 });
+  ag.entities.set("cargo", { id: "cargo", model: "zz/crate.glb", kind: "thing", pos: [1, 1, 1], yaw: 0, actor: "x", scale: 1, collider: { shape: "box" }, parent: { to: "cart", offset: [0, 1, 0] } });
+  ag.mounts.set("cargo", { to: "cart", offset: [0, 1, 0] });
+  ag.entities.set("dark", { id: "dark", model: "zz/crate.glb", kind: "thing", pos: [2, 0, 2], yaw: 0, actor: "x", scale: 1, collider: { shape: "box" }, disabled: true });
+  const L = ag.look(0).split("\n"), cargo = L.find((l: string) => l.includes("[cargo]")) ?? "", dark = L.find((l: string) => l.includes("[dark]")) ?? "";
+  ok(cargo !== "" && !/collides as/.test(cargo), "347/13 look: mounted cargo doesn't claim its box collides", cargo);
+  ok(dark !== "" && !/collides as/.test(dark) && /switched off/.test(dark) && !/switched off with/.test(dark) && /edit \{id: "dark", set: \{"flags.disabled": false\}\}/.test(dark), "347/13 look: a switched-off thing doesn't claim its box collides, says it is switched off by its own switch, and names its own id in the edit", dark);
+  // switched off through what it hangs under: look names that thing, and the edit that switches it back on
+  ag.entities.get("cart").disabled = true;
+  const under = ag.look(0).split("\n").find((l: string) => l.includes("[cargo]")) ?? "";
+  ok(/switched off with \[cart\]/.test(under) && /edit \{id: "cart", set: \{"flags.disabled": false\}\}/.test(under), "347 look: a thing switched off through its carrier names the carrier and how to switch it on", under); }
+
+// #347 bot 3: measure {check: true} on a thing whose collision is owned elsewhere (a structure's anchor) or off for bodies
+// doesn't say its collider.shape "box" makes it one solid box: the browser fits that model no collider
+{ const ag: any = new WorldAgent({ name: "me", world: "w", url: noWorldUrl() });
+  const box = { shape: "box" }, base = { model: "zz/hall.glb", kind: "thing", pos: [1, 0, 1], yaw: 0, actor: "x", scale: 1, collide: "box" };
+  ag.entities.set("solid", { id: "solid", ...base, collider: box });
+  ag.entities.set("hut", { id: "hut", ...base, collider: box, structure: { levels: [{ y: 0, tiles: [[0, 0]] }] } });
+  ag.entities.set("ghost", { id: "ghost", ...base, collider: { ...box, enabled: false } });
+  const report = { walkIn: { roomScale: true }, levels: [{ y: 0, area: 20, reachable: 20 }], warnings: [] };
+  // a small model: the server calls it solid and advises collider.shape "mesh" (server/buildcheck.ts), which a thing with
+  // no collider of its own can't use
+  const small = { walkIn: { roomScale: false }, levels: [], warnings: [{ kind: "solid", message: "1.0×1.0m and 1.0m tall is under the walk-in size: the world fits it as one solid box, so nobody can go inside. If it is meant to be entered, give it collider {shape: \"mesh\"}" }] };
+  ag.entities.set("smallghost", { id: "smallghost", ...base, model: "zz/crate.glb", collider: { ...box, enabled: false } });
+  ag.entities.set("smallsolid", { id: "smallsolid", ...base, model: "zz/crate.glb", collide: undefined, collider: undefined });
+  // #347 bot 14 on 0c28db5e9: mounted cargo and a switched-off thing have no collider of their own either
+  ag.entities.set("cart", { id: "cart", ...base, collider: undefined, collide: undefined });
+  ag.entities.set("cargo", { id: "cargo", ...base, collider: box, parent: { to: "cart", offset: [0, 1, 0] } }); ag.mounts.set("cargo", { to: "cart", offset: [0, 1, 0] });
+  ag.entities.set("dark", { id: "dark", ...base, collider: box, disabled: true });
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = (async (u: any) => (String(u).includes("/check?") ? new Response(JSON.stringify(String(u).includes("crate") ? small : report)) : realFetch(u))) as typeof fetch;
+  let said: Record<string, string> = {};
+  try { for (const id of ["solid", "hut", "ghost", "smallghost", "smallsolid", "cargo", "dark"]) said[id] = textOf(await handleTool(ctxOf(ag), "measure", { check: true, id })); }
+  finally { globalThis.fetch = realFetch; }
+  ok(/SOLID — under the walk-in size/.test(said.smallsolid) && /collider \{shape/.test(said.smallsolid), "347/3 (control) measure check: a small thing is solid, with the server's advice", said.smallsolid);
+  ok(!/SOLID|nobody can go inside|shape: \\?"mesh/.test(said.smallghost) && /no collider of its own/.test(said.smallghost) && /collision is off/.test(said.smallghost),
+    "347/3 measure check: a small thing with its collision off isn't solid, and isn't told to change its collider shape", said.smallghost);
+  // its report has no floors (and, the solid warning dropped, no problems): "every floor ... can be reached" would be vacuous
+  ok(!/every floor/.test(said.smallghost) && /no floor/.test(said.smallghost), "347 measure check: a report with no floors doesn't say every floor can be reached", said.smallghost);
+  ok(/SOLID — spawned as a box/.test(said.solid), "347/3 (control) measure check: a thing spawned collider.shape box reads as one solid box", said.solid);
+  for (const [id, why] of [["hut", /structure/], ["ghost", /collision is off/], ["cargo", /rides \[?cart/], ["dark", /switched off/]] as const)
+    ok(!/SOLID|nobody can go inside/.test(said[id]) && /no collider of its own/.test(said[id]) && why.test(said[id]) && /walk-in/.test(said[id]),
+      `347/3 measure check: ${({ hut: "a structure's anchor", ghost: "a thing with its collision off", cargo: "mounted cargo (347/14)", dark: "a switched-off thing (347/14)" } as any)[id]} isn't one solid box, and says why`, said[id]); }
+
+// #347 bot 16 and 17 on 0c28db5e9: with no collider of its own, the check's findings are the model's alone (bodies meet
+// none of them), and a structure's hidden anchor model's rooms aren't offered to be saved as the structure's places
+{ const ag: any = new WorldAgent({ name: "me", world: "w", url: noWorldUrl() });
+  const base = { model: "zz/hall.glb", kind: "thing", pos: [1, 0, 1], yaw: 0, actor: "x", scale: 1 };
+  ag.entities.set("open", { id: "open", ...base });
+  ag.entities.set("hut", { id: "hut", ...base, structure: { levels: [{ y: 0, tiles: [[0, 0]] }] } });
+  ag.entities.set("ghost", { id: "ghost", ...base, collider: { enabled: false } });
+  const report = { walkIn: { roomScale: true }, levels: [{ y: 0, area: 20, reachable: 12 }], warnings: [{ kind: "unreachable", message: "8m² of the floor at 0m can't be reached from outside" }],
+    suggested: { rooms: [{ id: "back", min: [0, 0, 0], area: 8 }], doors: [], stairs: [], places: { back: { at: [0, 0, 2] } } } };
+  const clear = { ...report, levels: [{ y: 0, area: 20, reachable: 20 }], warnings: [] };
+  const realFetch = globalThis.fetch; let serve: any = report;
+  globalThis.fetch = (async (u: any) => (String(u).includes("/check?") ? new Response(JSON.stringify(serve)) : realFetch(u))) as typeof fetch;
+  const said: Record<string, string> = {};
+  try { for (const id of ["open", "hut", "ghost"]) said[id] = textOf(await handleTool(ctxOf(ag), "measure", { check: true, id }));
+    serve = clear; said.hutClear = textOf(await handleTool(ctxOf(ag), "measure", { check: true, id: "hut" })); }
+  finally { globalThis.fetch = realFetch; }
+  ok(/^Problems:/m.test(said.open) && /component: "places"/.test(said.open), "347/16 (control) measure check: a solid model's problems are its own, and its rooms can be named", said.open);
+  for (const id of ["hut", "ghost"]) ok(/Problems in the model alone/.test(said[id]) && !/^Problems:/m.test(said[id]) && !/rendering cost still counts/.test(said[id]), `347/16 measure check: ${id === "hut" ? "an anchor's" : "a collision-off thing's"} problems are said to be the model's alone`, said[id]);
+  ok(!/every floor under its roof can be reached/.test(said.hutClear) && /model alone/.test(said.hutClear), "347/16 measure check: a clear hidden model isn't said to make the structure's floors reachable", said.hutClear);
+  ok(!/component: "places"/.test(said.hut) && /not the structure's/.test(said.hut), "347/17 measure check: an anchor's hidden model's rooms aren't offered as the structure's places", said.hut);
+  ok(/component: "places"/.test(said.ghost), "347/17 (control) measure check: a collision-off thing's own visible rooms can still be named", said.ghost); }
+
+// #379 bot 1 on bd1e04b7b: a thing switched off by its own switch AND its carrier's: look names both, and both edits
+{ const ag: any = new WorldAgent({ name: "me", world: "w", url: noWorldUrl() });
+  ag.entities.set("cart", { id: "cart", model: "zz/cart.glb", kind: "thing", pos: [1, 0, 1], yaw: 0, actor: "x", scale: 1, disabled: true });
+  ag.entities.set("crate", { id: "crate", model: "zz/crate.glb", kind: "thing", pos: [1, 1, 1], yaw: 0, actor: "x", scale: 1, disabled: true, parent: { to: "cart", offset: [0, 1, 0] } });
+  ag.mounts.set("crate", { to: "cart", offset: [0, 1, 0] });
+  const line = ag.look(0).split("\n").find((l: string) => l.includes("[crate]")) ?? "";
+  ok(/edit \{id: "crate", set: \{"flags.disabled": false\}\}/.test(line) && /edit \{id: "cart", set: \{"flags.disabled": false\}\}/.test(line) && /\[cart\]/.test(line),
+    "379/1 look: a thing off by its own switch and its carrier's gives both edits (one alone leaves it off)", line); }
+
+// (#379 cold read) a parent chain that loops, both switched off: each switch is named once
+{ const ag: any = new WorldAgent({ name: "me", world: "w", url: noWorldUrl() });
+  ag.entities.set("a", { id: "a", model: "zz/crate.glb", kind: "thing", pos: [1, 0, 1], yaw: 0, actor: "x", scale: 1, disabled: true, parent: { to: "b", offset: [0, 0, 0] } });
+  ag.entities.set("b", { id: "b", model: "zz/crate.glb", kind: "thing", pos: [2, 0, 2], yaw: 0, actor: "x", scale: 1, disabled: true, parent: { to: "a", offset: [0, 0, 0] } });
+  const line = ag.look(0).split("\n").find((l: string) => l.includes("[a]")) ?? "";
+  ok((line.match(/flags\.disabled/g) ?? []).length === 2, "379 look: a looped chain's switches are each given once", line); }
+
+// #379 bot 2 on bd1e04b7b: a switched-off thing's named places aren't there (the browser loads none of it, as spawn.js
+// and zone.js skip it): look doesn't put the body in its room or list it, and move doesn't resolve it. Through a
+// carrier too; a control that is on.
+{ const ag: any = new WorldAgent({ name: "me", world: "w", url: noWorldUrl() }); ag.pos = { x: 0, y: 0, z: 0 };
+  const placeRows = (id: string) => ({ look: ag.look(0).split("\n").filter((l: string) => /^You are in|^Places/.test(l)).join(" | "),
+    at: ag.placesAt([0, 0.1, 0]).map((x: any) => x.place.name), near: ag.placesNear().map((x: any) => x.ref),
+    bare: ag.places.destination("kitchen"), named: ag.places.destination(`${id}/porch`), thing: ag.places.destination(id) });
+  ag.entities.set("hall", { id: "hall", model: "", kind: "thing", pos: [0, 0, 0], yaw: 0, actor: "x", scale: 1, places: { kitchen: { min: [-2, 0, -2], max: [2, 3, 2] }, porch: { at: [0, 0, 4] }, entrance: { at: [0, 0, 6] } } });
+  const on = placeRows("hall");
+  ok(/You are in kitchen/.test(on.look) && on.at.includes("kitchen") && on.near.includes("hall/porch") && !("refusal" in on.bare) && !("refusal" in on.named) && on.thing.label === "hall/entrance",
+    "379/2 (control) a thing that is on: look puts the body in its room, and move resolves its places (to the thing: its entrance)", on);
+  ag.entities.get("hall").disabled = true;
+  const off = placeRows("hall");
+  ok(!/kitchen|porch/.test(off.look) && !off.at.length && !off.near.length && "refusal" in off.bare && "refusal" in off.named && /switched off/.test(off.named.refusal ?? "") && off.thing.label !== "hall/entrance",
+    "379/2 a switched-off thing's places: not where the body is, not listed, move says it is switched off, and a move to it isn't to its entrance", off);
+  ag.entities.get("hall").disabled = false;
+  ag.entities.set("barge", { id: "barge", model: "", kind: "thing", pos: [0, 0, 0], yaw: 0, actor: "x", scale: 1, disabled: true });
+  ag.entities.set("hall", { ...ag.entities.get("hall"), parent: { to: "barge", offset: [0, 0, 0] } }); ag.mounts.set("hall", { to: "barge", offset: [0, 0, 0] });
+  const under = placeRows("hall");
+  ok(!/kitchen|porch/.test(under.look) && !under.at.length && !under.near.length && "refusal" in under.bare && /switched off/.test(under.named.refusal ?? "") && under.thing.label !== "hall/entrance",
+    "379/2 ...and the places of a thing switched off through its carrier", under); }
+
+// #379 Rookery on 7bf2bc613: name_place never hangs a name where move can't reach it and then says move reaches it. Not
+// told where, it skips a switched-off thing (it isn't there: placesAt already skips its rooms) for the nearest thing that
+// is on; told `on` a switched-off thing, it writes the name and says move reaches it only once the thing is on. The
+// reply's claim is move's own resolver's answer. Control: the same spot while the hall is on.
+{ const ag: any = new WorldAgent({ name: "me", world: "w", url: noWorldUrl() }); ag.pos = { x: 0, y: 0, z: 0 };
+  ag.sendOps = async (ops: any[]) => { for (const o of ops) { const e = ag.entities.get(o.args.id);
+    e.places = o.args.merge ? { ...(e.places ?? {}), ...o.args.value } : o.args.value; } return { ok: true }; };
+  ag.entities.set("hall", { id: "hall", model: "zz/hall.glb", kind: "thing", pos: [0, 0, 0], yaw: 0, actor: "x", scale: 1, places: { kitchen: { min: [-2, 0, -2], max: [2, 3, 2] } } });
+  ag.entities.set("shed", { id: "shed", model: "zz/shed.glb", kind: "thing", pos: [6, 0, 0], yaw: 0, actor: "x", scale: 1 });
+  const name = async (n: string, on?: string) => { const r = textOf(await handleTool(ctxOf(ag), "name_place", { name: n, ...(on ? { on } : {}) }));
+    const holder = ["hall", "shed"].find((id) => ag.entities.get(id).places?.[n]);
+    return { r, holder, reaches: holder ? !("refusal" in ag.places.destination(`${holder}/${n}`)) : null }; };
+  const on = await name("nook");
+  ok(on.holder === "hall" && on.reaches === true && /move \{to: "hall\/nook"\} reaches it/.test(on.r), "379 name_place (control): inside a hall that is on, the name is the hall's and move reaches it", on);
+  ag.entities.get("hall").disabled = true;
+  const off = await name("bay");
+  ok(off.holder === "shed" && off.reaches === true && /move \{to: "shed\/bay"\} reaches it/.test(off.r), "379 name_place: a switched-off hall isn't the nearest thing; the name goes on the nearest thing that is on, and move reaches it", off);
+  const told = await name("alcove", "hall");
+  ok(told.holder === "hall" && told.reaches === false && !/reaches it\b/.test(told.r) && /switched off/.test(told.r), "379 name_place {on} a switched-off thing: the name is written, and the reply says move reaches it only once it is on", told);
+  // (cold read) off through its carrier: a box on a switched-off cart is no holder either, though its own switch is on
+  ag.entities.set("cart", { id: "cart", model: "zz/cart.glb", kind: "thing", pos: [20, 0, 0], yaw: 0, actor: "x", scale: 1, disabled: true });
+  ag.entities.set("box", { id: "box", model: "zz/box.glb", kind: "thing", pos: [20, 0, 0], yaw: 0, actor: "x", scale: 1, parent: { to: "cart", offset: [0, 0, 0] } });
+  ag.mounts.set("box", { to: "cart", offset: [0, 0, 0] }); ag.pos = { x: 19, y: 0, z: 0 };
+  const carried = await name("pallet"), onBox = !!ag.entities.get("box").places?.pallet;
+  ok(carried.holder === "shed" && !onBox && /move \{to: "shed\/pallet"\} reaches it/.test(carried.r), "379 name_place: a thing switched off through its carrier isn't the nearest thing either", { ...carried, onBox }); }
+
+// #379 bot 11 on bd1e04b7b: walking to a cup on a table aims beside the table when the spot beside the cup is on its top;
+// a switched-off table holds nothing up (it isn't there), so the cup has no such fallback
+{ const ag: any = new WorldAgent({ name: "me", world: "w", url: noWorldUrl() }); ag.pos = { x: 0, y: 0, z: 0 };
+  const T = { kind: "dynamic", shape: [[-1, 0, -1], [1, 1, 1]] }, C = { kind: "dynamic", shape: [[-0.1, 0, -0.1], [0.1, 0.2, 0.1]] };
+  ag.replica = { st: { entities: { table: { c: { transform: { pos: [20, 0, 0] }, physics: T } }, cup: { c: { transform: { pos: [20, 1, 0] }, physics: C } } } } };
+  ag.entities.set("table", { id: "table", model: "zz/table.glb", kind: "thing", pos: [20, 0, 0], yaw: 0, actor: "x", scale: 1, physics: T });
+  ag.entities.set("cup", { id: "cup", model: "zz/cup.glb", kind: "thing", pos: [20, 1, 0], yaw: 0, actor: "x", scale: 1, physics: C });
+  const onT = ag.places.destination("cup");
+  ag.entities.get("table").disabled = true;
+  const offT = ag.places.destination("cup");
+  ok(!!onT.orBeside && !("orBeside" in offT), "379/11 move to a cup: beside its table while the table is on (control), no table fallback once it is switched off", { onT, offT }); }
+
+// #379 bot 5 and 7 on bd1e04b7b: with no collider of its own, a rendering cost in the check still counts (it is drawn, or
+// will be once on); and a hidden model of a structure bodies don't meet (switched off, or collision off) isn't said to
+// have rooms "where bodies walk"
+{ const ag: any = new WorldAgent({ name: "me", world: "w", url: noWorldUrl() });
+  const base = { model: "zz/hall.glb", kind: "thing", pos: [1, 0, 1], yaw: 0, actor: "x", scale: 1 };
+  const st = { levels: [{ y: 0, tiles: [[0, 0]] }] };
+  ag.entities.set("ghost", { id: "ghost", ...base, collider: { enabled: false } });
+  ag.entities.set("hut", { id: "hut", ...base, structure: st });
+  ag.entities.set("offhut", { id: "offhut", ...base, structure: st, disabled: true });
+  ag.entities.set("ghosthut", { id: "ghosthut", ...base, structure: st, collider: { enabled: false } });
+  const report = { walkIn: { roomScale: true }, levels: [{ y: 0, area: 20, reachable: 20 }], perf: { rank: "heavy", tris: 90000, draws: 40 },
+    warnings: [{ kind: "perf", message: 'rendering cost is "heavy" (90000 triangles, 40 draw calls) — merge static parts' }],
+    suggested: { rooms: [{ id: "back", min: [0, 0, 0], area: 8 }], doors: [], stairs: [], places: { back: { at: [0, 0, 2] } } } };
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = (async (u: any) => (String(u).includes("/check?") ? new Response(JSON.stringify(report)) : realFetch(u))) as typeof fetch;
+  const said: Record<string, string> = {};
+  try { for (const id of ["ghost", "hut", "offhut", "ghosthut"]) said[id] = textOf(await handleTool(ctxOf(ag), "measure", { check: true, id })); }
+  finally { globalThis.fetch = realFetch; }
+  ok(/rendering cost is "heavy"/.test(said.ghost) && !/bodies meet none of them/.test(said.ghost) && /rendering/i.test(said.ghost.split("\n").find((l) => /^Problems/.test(l)) ?? ""),
+    "379/5 measure check: a collision-off thing's rendering cost isn't filed under problems bodies never meet", said.ghost);
+  ok(/structure's own rooms are where bodies walk/.test(said.hut), "379/7 (control) measure check: a live structure's anchor points to the structure's own rooms", said.hut);
+  for (const id of ["offhut", "ghosthut"]) ok(/not the structure's/.test(said[id]) && !/where bodies walk|look names them/.test(said[id]) && !/component: "places"/.test(said[id]),
+    `379/7 measure check: the hidden model of a structure ${id === "offhut" ? "switched off" : "with its collision off"} doesn't send bodies to the structure's rooms`, said[id]);
+  // (#379 automatic review 1 on 7bf2bc613) a structure's anchor model is never drawn (structure.js hideAnchor; switched
+  // off, neither realizer draws it), so its rendering cost doesn't count; an ordinary thing with no collider is drawn
+  const heading = (id: string) => said[id].split("\n").find((l) => /^Problems/.test(l)) ?? "";
+  ok(/rendering cost still counts/.test(heading("ghost")), "379 measure check (control): a drawn thing with no collider: its rendering cost still counts", heading("ghost"));
+  for (const id of ["hut", "offhut", "ghosthut"]) ok(!/still counts/.test(heading(id)) && /isn't drawn/.test(heading(id)) && /rendering cost doesn't count/.test(heading(id)),
+    `379 measure check: a structure's anchor (${id}) isn't drawn, so its rendering cost doesn't count`, heading(id)); }
+
+// (#376 review 6) the motion-node refusal sends an agent to measure for a model's named parts: measure lists every part
+// the summary has (not the first 12), and the summary says how many named parts it left out past its cap
+{ const ag: any = new WorldAgent({ name: "me", world: "w", url: noWorldUrl() });
+  ag.entities.set("rig", { id: "rig", model: "zz/rig.glb", kind: "thing", pos: [0, 0, 0], yaw: 0, actor: "x", scale: 1 });
+  const nodes = Array.from({ length: 20 }, (_, i) => ({ name: `part${i + 1}`, center: [0, i, 0], size: [1, 1, 1], origin: [0, 0, 0], local: { center: [0, 0, 0], size: [1, 1, 1] }, tris: 12 }));
+  const geom = { id: "rig", model: "zz/rig.glb", pos: [0, 0, 0], yaw: 0, scale: 1, geometry: { bbox: { size: [1, 20, 1], min: [0, 0, 0], max: [1, 20, 1] }, tris: 240, topSurfaces: [], nodes, nodesMore: 5 } };
+  const realFetch = globalThis.fetch; let said = "";
+  globalThis.fetch = (async (u: any) => (String(u).includes("/geom?") ? new Response(JSON.stringify(geom)) : realFetch(u))) as typeof fetch;
+  try { said = textOf(await handleTool(ctxOf(ag), "measure", { id: "rig" })); } finally { globalThis.fetch = realFetch; }
+  ok(/part20 @/.test(said) && /5 more/.test(said), "376/6 measure lists every named part the summary has, and says how many it left out", said);
+  const { Document, NodeIO } = await import("@gltf-transform/core"); const { summarizeGlb } = await import("../../server/geometry.ts");
+  const doc = new Document(); const buf = doc.createBuffer(); const sc = doc.createScene("s");
+  for (let i = 0; i < 34; i++) { const prim = doc.createPrimitive().setIndices(doc.createAccessor().setType("SCALAR").setBuffer(buf).setArray(new Uint16Array([0, 1, 2])))
+      .setAttribute("POSITION", doc.createAccessor().setType("VEC3").setBuffer(buf).setArray(new Float32Array([i, 0, 0, i + 0.5, 0, 0, i, 0.5, 0])));
+    sc.addChild(doc.createNode(`n${i}`).setMesh(doc.createMesh(`m${i}`).addPrimitive(prim))); }
+  const f = `${(await import("node:os")).tmpdir()}/tr-nodes-${process.pid}.glb`; await Bun.write(f, await new NodeIO().writeBinary(doc));
+  const sum: any = await summarizeGlb(f); (await import("node:fs")).rmSync(f, { force: true });
+  ok(sum?.nodes?.length === 32 && sum?.nodesMore === 2, "376/6 the geometry summary lists 32 named parts and counts the 2 past its cap", { listed: sum?.nodes?.length, more: sum?.nodesMore }); }
+
+// (#376 review 10) an unban that recorded nothing still carries the server's warning (an address file it couldn't save)
+{ const ag: any = new WorldAgent({ name: "me", world: "w", url: noWorldUrl() }); const ZED = "u-" + "z".repeat(20);
+  ag.request = async (verb: string) => verb === "unban" ? { ok: true, unbanned: ZED, recorded: false, note: "Zed has no ban in force here: there was nothing to lift", warning: "the lift isn't saved: the address file couldn't be written" } : { ok: false };
+  const said = textOf(await handleTool(ctxOf(ag), "act", { verb: "unban", args: { who: ZED } }));
+  ok(/nothing changed/.test(said) && /couldn't be written/.test(said), "376/10 an unban that recorded nothing says so, and the server's warning with it", said); }
+
 // #41 (tool side): ban {global: true, days} sends the days with the server ban
 { const sent: any[] = []; const ag: any = { sendMod: (type: string, args: any) => sent.push({ type, ...args }), modOutcome: async () => "u-x is banned from all worlds" };
   await handleTool(ctxOf(ag), "act", { verb: "ban", args: { who: "Moss", days: 2, global: true } });

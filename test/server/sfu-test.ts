@@ -660,6 +660,17 @@ check(`near-tie jitter 40× → ${swaps} slot swaps (no stickiness would thrash)
   check("guard does NOT swallow a benign code from a non-recv/send syscall", benign(mk("connect refused", "ECONNREFUSED", "connect")) === false);
 }
 
+// a rejecting addIceCandidate promise is dropped with the candidate, as addIceCandidate's comment says (bot review of
+// 6eedbd7bc, 2). Red: the guard installed above reports the unhandled rejection as fatal and the suite exits.
+{
+  (sfu as any).legs.set("ice-reject", { closed: false, pc: { addIceCandidate: () => Promise.reject(new Error("refused (stub)")) } });
+  let threw = false;
+  try { sfu.addIceCandidate("ice-reject", { candidate: "candidate:stub" }); } catch { threw = true; }
+  await pause("a dropped rejection, if left unhandled, has surfaced", 100);
+  (sfu as any).legs.delete("ice-reject");
+  check("a rejecting addIceCandidate is dropped, never left unhandled", !threw);
+}
+
 const d = sfu.diag();
 check("diag reports a legs list and a forwarded count", Array.isArray(d.legs) && typeof d.forwarded === "number");
 

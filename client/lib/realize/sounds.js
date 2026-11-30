@@ -130,7 +130,7 @@ function seekTo(h) {
     const at = playheadOf(h.sound, el.duration);
     if (at === null) { h.done = true; try { el.pause(); } catch { /* fine */ } return; }
     h.done = false;
-    try { el.currentTime = at; } catch { /* not seekable yet — the loadedmetadata retry below covers it */ }
+    try { el.currentTime = at; } catch { /* only before metadata (older engines throw), and apply waits for the duration below; no retry */ }
   };
   if (Number.isFinite(el.duration) && el.duration > 0) apply();
   else el.addEventListener('loadedmetadata', apply, { once: true });

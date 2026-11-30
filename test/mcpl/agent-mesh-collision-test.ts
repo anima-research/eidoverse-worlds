@@ -187,6 +187,44 @@ try {
   await walk(0, -2.4);
   check("goes back down the stair", await walk(2.2, -2.4) && await walk(2.2, 2.4) && near(a.pos.y, gy + FLOOR), `y ${a.pos.y.toFixed(3)}`);
   check("and out the door to the terrain", await walk(0, 2) && await walk(0, 5) && near(a.pos.y, a.heightAt(0, 5)), `y ${a.pos.y.toFixed(3)}`);
+  console.log("\na thing removed while the body was away:");
+  {
+    // a box beside the path; the body drops off the network (not a close: it keeps what it holds up and dials again), a
+    // second session of the same identity removes the box and leaves, and the body's rejoin snapshot no longer has it.
+    // No "gone" is folded for it, so the rejoin itself must let go of its support (agent.ts, the snapshot path)
+    const boxLib = ((await (await fetch(`${h.BASE}/upload?name=left-box`, { method: "POST", body: await buildGlb([[-0.5, 0, -0.5, 0.5, 0.8, 0.5]]) })).json()) as { path: string }).path;
+    await legacyVerb(a, "spawn", { id: "leftbox", lib: boxLib, pos: [10, a.heightAt(10, 0), 0], yaw: 0, collide: "box" });
+    const boxId = sceneId(a, "leftbox"), boxBid = `${a.world}/${boxId}`, mine = a.ground.supportHolder;
+    const { supportHolders } = await import("../../mcpl/physics.ts");
+    const holds = () => (supportHolders()[boxBid] ?? []).includes(mine);
+    const heldUp = await tryUntil("the body holds the box up", holds, { ms: 5000, step: 25 });   // the row's precondition (#347 bot 20)
+    // the tower, by its id (this body is a later instance than the one that named it: sceneId doesn't know "tower")
+    const towerId = [...a.ground.supportIds.keys()].find((k) => k !== boxId), towerFit = () => supportShape(`${a.world}/${towerId}`);
+    const towerBefore = towerFit();
+    // the drop: its redial is held until the box is gone (the real one runs on the redial's timer)
+    let dialled = 0; a.connect = () => { dialled++; return Promise.resolve(); };
+    a.ws.close();
+    await until("the body has dropped and tried to dial again", () => a.ws.readyState === 3 && dialled > 0, { ms: 10_000, step: 25 });
+    delete a.connect;
+    // (#347 bot 21) the tower's fit is taken out of the shared collider map while the body is away (its own records kept),
+    // so only a fresh fit by the rejoin can bring it back: the old support kept across the drop can't pass the control
+    const { removeSupport } = await import("../../mcpl/physics.ts");
+    await removeSupport(mine, `${a.world}/${towerId}`); const towerOut = towerFit() == null;
+    const other: any = new WorldAgent({ name: "walker", world: "meshcollide", url: URL_ });
+    await other.connect();
+    const gone = await legacyVerb(other, "remove", { id: boxId });
+    other.close();
+    await until("the other session's socket is closed", () => other.ws?.readyState === 3, { ms: 3000, step: 20 });
+    await a.connect();
+    await a.ground.supportReady();
+    check("a body that rejoins after a thing was removed while it was away lets go of that thing's support",
+      !!heldUp && !!gone && !a.entities.has(boxId) && await tryUntil("the box is let go", () => !holds() && !a.ground.supportIds.has(boxId), { ms: 3000, step: 25 }) !== undefined
+,
+      JSON.stringify({ heldUp, gone, holders: supportHolders()[boxBid], ids: a.ground.supportIds.get(boxId) }));
+    const towerBack = await tryUntil("the tower is fitted again", () => towerFit() === "exact", { ms: 5000, step: 25 });
+    check("...while what the cut still holds is fitted again (the tower)", towerBefore === "exact" && towerOut && !!towerBack && a.ground.supportIds.has(towerId),
+      JSON.stringify({ towerId, before: towerBefore, towerOut, now: towerFit() }));
+  }
   console.log("\nwalking while a placed thing's shape is still loading:");
   {
     const { forgetMeshCache } = await import("../../mcpl/agent.ts");
@@ -234,6 +272,67 @@ try {
       check("rejoining beside it and walking into it at once: refused too",
         Math.abs(from - 19.3) < 0.7 && !back && a.pos.x < 19.9 && delayed > 0 && /no walkable way|nowhere to stand|still loading/.test(a.walkRefusal ?? "") && !a.lastWalkRefusal,
         `ended at x ${a.pos.x.toFixed(2)}, ${pending} syncs pending at the first walk, ${delayed} delayed, plan: ${a.walkRefusal}, authority: ${JSON.stringify(a.lastWalkRefusal)}`);
+    } finally { globalThis.fetch = realFetch; }
+  }
+  // M-hold: a walk never strides while a join holds the feet (feetSettling: the tick moves x and z without the collider
+  // step, agent.ts). At 6eedbd7bc the hold waited on a 429's retry and the walk's gate didn't, so a walk asked at once
+  // strode through placed colliders (Rookery #517796, fault 1); the stride now has no room while the feet are held. Here
+  // the tower's /geom meets the rate limit at the join and its exact mesh can't be read, so a retry waits.
+  {
+    const { forgetMeshCache } = await import("../../mcpl/agent.ts");
+    await poseLanded();
+    await leave();
+    forgetMeshCache();
+    const realFetch = globalThis.fetch; let refused = 0;
+    globalThis.fetch = (async (input: any, init?: any) => {
+      const u = String(input?.url ?? input);
+      if (u.includes("/library/")) return new Response("", { status: 503 });
+      if (u.includes("/geom?lib=") && refused++ === 0)
+        return new Response(JSON.stringify({ error: "geometry rate limit", retryAfter: 2 }), { status: 429, headers: { "retry-after": "2", "content-type": "application/json" } });
+      return realFetch(input, init);
+    }) as typeof fetch;
+    try {
+      a = new WorldAgent({ name: "walker", world: "meshcollide", url: URL_, tickEveryMs: trackTicks() });
+      // walking: ticks with a walk under way; waited: such a tick saw the tower's retry waiting (the case the row is about)
+      let held = 0, strides = 0, walking = 0, waited = false; const tick0 = a.tickInWorld.bind(a);
+      a.tickInWorld = () => {
+        const x = a.pos.x, z = a.pos.z, hold = a.feetSettling && !!a.target;
+        if (a.target) { walking++; if ((a.ground as any).supportRetry?.size) waited = true; }
+        tick0(); if (hold) { held++; if (a.pos.x !== x || a.pos.z !== z) strides++; } };
+      await a.connect();
+      const x0 = a.pos.x;
+      const ok = await walk(a.pos.x - 1.5, a.pos.z);   // asked at once, as an agent's first act after a join
+      check("M-hold a walk asked right after a join (a 429 at the join, a retry waiting) walks, and never strides while the feet are held",
+        refused > 0 && waited && ok === true && Math.abs(a.pos.x - (x0 - 1.5)) < 0.1 && strides === 0,
+        `walked ${ok} to x ${a.pos.x.toFixed(2)} from ${x0.toFixed(2)}, ${strides} strides in ${held} ticks held, ${walking} walking ticks, a retry waiting: ${waited}, ${refused} /geom asks met`);
+    } finally { globalThis.fetch = realFetch; }
+  }
+  // M-carried: a walk carried across a rejoin (the socket drops mid-walk; the body dials again, its target kept) doesn't
+  // stride while the join holds the feet either: the guard is in the stride itself (tickInWorld: no room while
+  // feetSettling), not in the walk's gate, which a carried walk never passes again. And it still arrives once the hold ends.
+  // The tower's exact mesh is held back 2 s at the rejoin, so the hold lasts that long.
+  {
+    const { forgetMeshCache } = await import("../../mcpl/agent.ts");
+    const realFetch = globalThis.fetch; let slow = false;
+    globalThis.fetch = (async (input: any, init?: any) => {
+      if (slow && String(input?.url ?? input).includes("/library/")) await pause("the tower's mesh held back at the rejoin", 2000);
+      return realFetch(input, init);
+    }) as typeof fetch;
+    try {
+      // past: held ticks whose walk gate had left "sync" (which already has no room): the ticks only the guard holds
+      let held = 0, past = 0, strides = 0; const tick0 = a.tickInWorld.bind(a);
+      a.tickInWorld = () => { const x = a.pos.x, z = a.pos.z, hold = a.feetSettling && !!a.target; if (hold && a.walkGate?.mode !== "sync") past++;
+        tick0(); if (hold) { held++; if (a.pos.x !== x || a.pos.z !== z) strides++; } };
+      const x0 = a.pos.x, z0 = a.pos.z, to = x0 - 6;
+      const walking = walk(to, a.pos.z);
+      await until("the walk is under way", () => a.pos.x < x0 - 0.5, { ms: 5000, step: 20 });
+      forgetMeshCache(); slow = true;
+      a.ws.close();   // a drop, not close(): the body dials again and keeps its walk
+      await until("the body has rejoined", () => a.joined && a.ws?.readyState === 1 && a.feetSettling, { ms: 10_000, step: 10 });
+      const ok = await walking;
+      check("M-carried a walk carried across a rejoin never strides while the feet are held, and arrives after",
+        held > 0 && past > 0 && strides === 0 && ok === true && Math.abs(a.pos.x - to) < 0.1 && Math.abs(a.pos.z - z0) < 0.1,
+        `walked ${ok} to (${a.pos.x.toFixed(2)}, ${a.pos.z.toFixed(2)}) (wanted ${to.toFixed(2)}), ${strides} strides in ${held} ticks held (${past} past the gate's sync)`);
     } finally { globalThis.fetch = realFetch; }
   }
 } finally {

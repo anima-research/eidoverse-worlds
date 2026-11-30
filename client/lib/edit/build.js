@@ -11,6 +11,7 @@ import { THREE, scene, camera, canvas } from '../core.js';
 import { bus, report } from '../base.js';
 import { loadGLB, libLabels, modelName } from '../assets.js';
 import { makeLightGizmo } from '../render/lightgizmo.js';
+import { discardObject, discardNow } from '../render/discard.js';
 import { entities, metaOf, bagOf, editHolds } from '../world.js';
 import { reindexCollider } from '../colliders.js';
 import { heightAt } from '../terrain.js';
@@ -41,6 +42,10 @@ const _hit = new THREE.Vector3();
 // ============================================================ state
 
 let ghost = null;         // { obj, lib, yaw, scale } — a thing not yet placed
+let ghostAsk = 0;         // each hold and each cancel; a hold whose load lands after a later one never shows
+let pendingAsk = 0;       // the hold still loading, if it is the latest ask: Esc cancels it as it would a ghost in hand
+const holdPending = () => pendingAsk !== 0 && pendingAsk === ghostAsk;
+let pickAsk = 0;          // each picture pick and each cancel (a hold cancels first): only the latest pick's upload is held
 let selected = null;      // { id, obj } — the selection's primary thing, resolved to its object (edit/selection.js is the truth)
 let dragging = null;      // { id, armed, before, grab, … } from a press on a thing: a move once armed (DRAG_SLOP)
 
@@ -250,13 +255,18 @@ function meshGhost(shape, [x, y, z]) {
 // image). Q/E turn it, ,/. size its width. The lib is '@picture:<src>'.
 const pictureOf = (lib) => (typeof lib === 'string' && lib.startsWith('@picture:') ? lib.slice(9) : null);
 export async function holdPicture() {
+  // its own number, before the picker opens: a later pick, a cancel or another hold overtakes it (an earlier pick
+  // landing first can't: it is overtaken already)
+  const ask = ++pickAsk;
   const { pickPicture } = await import('../realize/pictures.js');
   const src = await pickPicture();
-  if (src) await holdGhost(`@picture:${src}`, 'picture');
+  if (src && ask === pickAsk) await holdGhost(`@picture:${src}`, 'picture');
 }
 export async function holdGhost(lib, label) {
   setBuildMode(true, { quiet: true });   // choosing a thing to place is intent enough
   cancelGhost();
+  const ask = ++ghostAsk;
+  pendingAsk = ask;
   deselect();
   try {
     let obj;
@@ -272,6 +282,9 @@ export async function holdGhost(lib, label) {
       obj.userData.noCamCollide = true;
     } else {
       obj = await loadGLB(lib);
+      // overtaken while it loaded (a later hold, or a cancel): it is never shown, and its clone goes (render/discard.js)
+      if (ask !== ghostAsk) { discardObject(obj); return; }
+      pendingAsk = 0;
       ghostify(obj);
     }
     ghost = { obj, lib, yaw: 0, scale: 1 };
@@ -281,11 +294,16 @@ export async function holdGhost(lib, label) {
       ? html`placing ${lib === '@light' ? html`a <b>light</b>` : html`an <b>empty</b>`} — click to place · <kbd>Esc</kbd> cancel`
       : html`placing <b>${label ?? meshOf(lib) ?? ''}</b> — click to place · <kbd>Q</kbd>/<kbd>E</kbd> turn · <kbd>,</kbd>/<kbd>.</kbd> size · <kbd>Esc</kbd> cancel`, 6000);
     if (lib !== '@light' && lib !== '@empty') engage('ghostKeys');   // the status line keeps the keys while it's in hand
-  } catch (e) { report('ghost', e); }
+  } catch (e) { if (pendingAsk === ask) pendingAsk = 0; report('ghost', e); }   // a failed load leaves nothing for Esc to cancel
 }
 
-export function cancelGhost() {
-  if (ghost) { scene.remove(ghost.obj); ghost = null; release(); }
+export function cancelGhost() { pickAsk++; dropGhost(); }   // a picture pick still open is overtaken too
+// placing (commitSpawn) drops the ghost but not a picture pick still uploading: that lands in hand after, as on main
+function dropGhost() {
+  ghostAsk++;   // a hold still loading is overtaken
+  // the ghost is never drawn again (placing makes a new thing): what drawing and loadGLB's compile made for it goes
+  // discardNow: a ghost's materials are its own (ghostify), so parking it would keep nothing a placement draws with
+  if (ghost) { scene.remove(ghost.obj); discardNow(ghost.obj); ghost = null; release(); }
 }
 
 // Turn and size the thing in hand before the click: Q / E turn (15°, Shift 1°), , / . size (×1.1, Shift ×1.01), clamped
@@ -462,7 +480,7 @@ function commitSpawn() {
     const pick = r.ids?.[id];
     if (pick) selectWhenHere(pick);
   });
-  cancelGhost();
+  dropGhost();
 }
 function selectWhenHere(id, ms = 3000) {
   const t0 = performance.now(), since = Sel.mark();
@@ -707,7 +725,7 @@ bus.on('key', (e) => {
     if (escapeHook()) return;
     if (structureTool()) setStructureTool(null);   // an armed building tool drops first (the viewport strip says "Esc to drop")
     else if (cancelSocketArm()) { /* an armed placement is the most transient state */ }
-    else if (ghost) cancelGhost();
+    else if (ghost || holdPending()) cancelGhost();   // a hold still loading is cancelled as a ghost in hand is
     else if (socketSelected()) deselectSocket();
     else if (primaryThing()) deselectAll();
     else if (buildMode) setBuildMode(false);

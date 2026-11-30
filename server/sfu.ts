@@ -203,7 +203,7 @@ export class Sfu {
   addIceCandidate(legId: string, candidate: unknown) {
     const leg = this.legs.get(legId);
     if (!leg || leg.closed || !candidate) return;
-    try { void leg.pc.addIceCandidate(candidate as RTCIceCandidate); } catch {}
+    try { leg.pc.addIceCandidate(candidate as RTCIceCandidate).catch(() => {}); } catch {}   // a rejection is dropped too
   }
 
   /** Give `listener` a track to hear `speaker` on. Separate from consent on purpose: a negotiated track can be starved,
