@@ -37,7 +37,7 @@
 //       after a run that wrote (refused or taken) or another edit of the box, the next scrub starts afresh from the log (MM49b–d);
 //       a run mixing lanes ends both on Esc (MM49e), and leaving build mode ends a scrub (MM49f); Winifred's trace, a panel edit
 //       refused late while a group the gizmo moves holds its lead, writes what the screen showed (MM50); an older move refused
-//       mid mesh-scrub puts back the move, not the scrubbed geometry (MM52)
+//       mid mesh-scrub puts back the move, not the scrubbed geometry (MM52), and so does a cancelled gizmo drag's hold (MM53)
 // The writes go through the real edit code (structure_ui.js, build.js, scriptcard.js, edit/panels.js); gestures are
 // driven at their seams (a mousedown on the canvas, synthetic keydowns, the card's own buttons), as client-check does.
 // @ts-nocheck
@@ -785,6 +785,17 @@ try {
       await size(1, { live: true, end: true }); await frames(3);
       const wEnd = await width();
       check("MM52 …and the scrub's end, writing nothing, puts the geometry back: 1 m wide", Math.abs(wEnd - 1) < 0.01 && myActs().length === n0, { wEnd, acts: actsSince(n0) });
+      // a gizmo drag cancelled with Esc, its handle still held, holds the cube's transform where the log has it on every move of the
+      // handle; a newer scrub of its size owns the geometry, and that hold must not put it back (fresh reader: gizmo.js's cancelled pose-revert)
+      await page(`(await import('/lib/edit/build.js')).setTool('move'); (await import('/lib/edit/selection.js')).set(['mm-cube']); return true;`);
+      const onCube = await waitFor(`globalThis.__gizmo?.().attached === 'mm-cube'`); await frames(2);
+      await gizmoDrag("mm-cube", 0.5); await frames(2); await key("Escape"); await frames(2);
+      await size(2, { live: true }); await frames(2);
+      await evalJson(`import('/lib/world.js').then((m) => { m.entities.get('mm-cube').position.x += 0.3; globalThis.__gizmo().controls.dispatchEvent({ type: 'objectChange' }); return true; })`); await frames(2);
+      const wHeld = await width(), atHeld = (await localOf(["mm-cube"]))?.[0];
+      check("MM53 a cancelled gizmo drag whose handle moves holds the cube where the log has it, but leaves the geometry a newer size scrub draws: 2 m wide",
+        onCube && Math.abs(wHeld - 2) < 0.01 && near(atHeld, C0), { onCube, wHeld, atHeld, C0 });
+      await size(1, { live: true, end: true }); await gizmoUp(); await frames(3);
       await page(`const m = await import('/lib/net.js'); await m.sendRequest('delete', { id: 'mm-cube', component: 'lock' }); return (await m.sendRequest('delete', { id: 'mm-cube' })).ok;`);
       await waitFor(`import('/lib/world.js').then((m) => !m.entities.get('mm-cube'))`); await frames(3); await settle(); }
     // a newer drag that writes nothing (armed, released within 5 mm: the `same` release) still took the box from the older

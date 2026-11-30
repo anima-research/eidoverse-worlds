@@ -132,7 +132,7 @@ function onChange() {
   // one's: edit/writes.js). One that never started (over the cap) holds nothing, so it keeps the lead where the press found it,
   // an older edit's early pose and all, rather than putting that back
   if (cancelled) {
-    for (const x of MM.idsOf(attachedId, multi)) if (Edits.holds(gen, x)) bus.emit('pose-revert', { id: x });
+    for (const x of MM.idsOf(attachedId, multi)) if (Edits.holds(gen, x)) bus.emit('pose-revert', { id: x, only: ['transform'] });   // a drag holds the transform: a newer mesh edit's geometry stays
     if (!gen && pressPose) { obj.position.copy(pressPose.p); obj.quaternion.copy(pressPose.q); obj.scale.copy(pressPose.s); obj.updateMatrixWorld(true); reindexCollider(attachedId); refreshOutline(); }
     return;
   }
