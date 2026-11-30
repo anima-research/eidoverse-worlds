@@ -15,6 +15,7 @@
 // So is an ancestor of the lead (the lead moves as dragged). Things are drawn in three's tree as they ride (realize/
 // models.js), so ancestry is read off the objects.
 import { THREE } from '../core.js';
+import { bus } from '../base.js';
 import { entities, bagOf } from '../world.js';
 import { sendDrag } from '../net.js';
 import { reindexCollider } from '../colliders.js';
@@ -43,7 +44,7 @@ export function followersOf(leadId, ok = () => true) {
     const o = entities.get(id);
     if (underAny(o, moves)) continue;                                 // it rides a thing that moves: that one carries it
     let anc = false; for (let p = lead?.parent; p; p = p.parent) if (p === o) anc = true;
-    if (anc) continue;                                                // the lead rides IT
+    if (anc) { skipped.push(id); continue; }                          // the lead rides IT, so it stays where it is: said, as a skip is (bot #352 `7`)
     if (!ok(id)) { skipped.push(id); continue; }
     ids.push(id); moves.add(id);
   }
@@ -127,6 +128,9 @@ export function apply(st, mode, space = 'world') {
     reindexCollider(f.id);
     if (sendNow.has(i)) { const p = o.position, q = o.quaternion; sendDrag(f.id, [p.x, p.y, p.z], new THREE.Euler().setFromQuaternion(q, 'YXZ').y, [q.x, q.y, q.z, q.w]); }
   }
+  // once a call, not once a follower: the selection boxes (panels.js) are redrawn around the followers where the drag has them
+  // (Winifred, review of 400af0c51, 3)
+  if (st.followers.length) bus.emit('followers-moved', st.followers.map((f) => f.id));
 }
 
 /** The followers' writes, by `opsFor(id, obj)` (each surface's own: the gizmo's poseEdits, the mesh drag's setTransform;

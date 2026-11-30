@@ -36,6 +36,8 @@ Sel.set(["a", "b", "c"]);
 f = MM.followersOf("a", (id) => id !== "c");
 check("a follower the gesture can't take is skipped and named", f.ids.join() === "b" && f.skipped.join() === "c", JSON.stringify(f));
 check("the lead's own ancestor is not its follower", (Sel.set(["rider", "b"]), MM.followersOf("rider").ids.length === 0));
+f = (Sel.set(["rider", "b"]), MM.followersOf("rider"));
+check("…but a selected ancestor the lead rides stays where it is, so it is named as skipped and the hint says so (bot #352, review of 400af0c51, `7`)", f.skipped.join() === "b", JSON.stringify(f));
 const rider2 = thing("rider2", [0, 2, 0], b);
 Sel.set(["b", "rider", "rider2"]);
 f = MM.followersOf("rider");

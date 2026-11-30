@@ -670,6 +670,20 @@ try {
       await page(`const W = await import('/lib/edit/writes.js'); for (let k = 0; k < ${resets}; k++) await W.undo(); return true;`);
       await waitDisk(() => tf54() === before54, 6000);
       await onRecord("mm-box"); await onRecord("mm-tbl"); await frames(3); await settle(); }
+    // the followers' selection boxes move with their things during a group drag (Winifred, review of 400af0c51, 3): panels.js draws a
+    // box for each selected thing after the first, and the drag moves the followers without a selection or an entity event
+    { const at55 = await evalJson(`__mmPress('mm-box', 'mm-tbl')`);
+      await page(`(await import('/lib/edit/build.js')).setTool('move'); (await import('/lib/edit/selection.js')).set(['mm-box', 'mm-tbl']); return true;`);
+      const B0 = pose("mm-box"), T0 = pose("mm-tbl"), n55 = myActs().length; let mid: any = null;
+      if (at55) await gesture(at55, [at55[0] + 40, at55[1] + 10], async () => { mid = await evalJson(`Promise.all([import('/lib/core.js'), import('/lib/world.js')]).then(([c, w]) => { const T = c.THREE;
+        const boxes = []; c.scene.traverse((o) => { if (o.type === 'BoxHelper' && o.material?.opacity === 0.55) { o.geometry.computeBoundingBox(); boxes.push(o.geometry.boundingBox.getCenter(new T.Vector3()).toArray()); } });
+        return { boxes, tbl: new T.Box3().setFromObject(w.entities.get('mm-tbl')).getCenter(new T.Vector3()).toArray(), tblAt: w.entities.get('mm-tbl').position.toArray() }; })`); });
+      await frames(3); await caughtUp();
+      const moved = !!mid && !near(mid.tblAt, T0);
+      check("MM55 mid group drag, the follower's selection box is drawn around the follower where the drag has it, not where it was",
+        !!at55 && moved && mid.boxes.length === 1 && near(mid.boxes[0], mid.tbl, 0.01), { at55, mid, T0 });
+      if (myActs().length > n55) { await undo(); await waitDisk(() => near(pose("mm-box"), B0) && near(pose("mm-tbl"), T0)); }
+      await onRecord("mm-box"); await onRecord("mm-tbl"); await frames(3); await settle(); }
     // a gizmo drag cancelled while the button is still down says so at once: the cancel's flash is not hidden under the drag's keys
     // until the release (bot #352, review of 400af0c51, `6`)
     { await page(`(await import('/lib/edit/build.js')).setTool('move'); (await import('/lib/edit/selection.js')).set(['mm-box', 'mm-tbl']); return true;`);
