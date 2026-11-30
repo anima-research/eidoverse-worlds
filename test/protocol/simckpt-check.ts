@@ -184,7 +184,8 @@ const sameAsGenesis = (b) => digestOf(b.sim().sim) === digestOf(simFold(b.entrie
   const due = x.w.entries.length - 1 - c0.at(-1), still = flying(), during = cks(x.w).length - c0.length;
   for (let k = 0; k < 600 && flying(); k++) x.beat(); x.beat(); const after = cks(x.w).filter((s) => s > c0.at(-1));
   ok(!!th?.ok && !refused && due >= N && still && during === 0, "PC11 the tail passed N while the throw still flew: no checkpoint meanwhile", { th: th?.refused, refused, due, still, during });
-  ok(!flying() && after.length === 1 && sameAsGenesis(reopen(x.dir)), "PC11 once it rests, the deferred checkpoint is written (one), and a boot from it lands on the genesis bits", { after, flying: flying() }); }
+  const b = reopen(x.dir);   // from the deferred checkpoint itself: a boot that fell back to an older one or to genesis lands on the same bits
+  ok(!flying() && after.length === 1 && b.bootedFrom === after[0] && sameAsGenesis(b), "PC11 once it rests, the deferred checkpoint is written (one), and a boot from it lands on the genesis bits", { after, from: b.bootedFrom, flying: flying() }); }
 
 // ---- PC9: log-size cost on a busy world, and boot before/after on a generated large log ----
 { const x = world("busy", 40, 1000); const n0 = x.w.entries.length; const K = Number(process.env.PC_BUSY ?? 3000);
