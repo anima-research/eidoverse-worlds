@@ -165,7 +165,7 @@ export function commitEdit(id, key, value, opts = {}) {
   if (gesture?.id === id && gesture.gen && !Edits.holds(gesture.gen, id)) finish();
   if (live && !end && (!gesture || gesture.id !== id)) { finish(); gesture = { id, keys: new Set(), comps: Edits.compsOf(id), gen: 0 }; }
   if (live && !end) gesture.keys.add(key);
-  if (live && !end && !gesture.gen && POSE_GROUPS.has(group)) gesture.gen = Edits.hold([id]);
+  if (live && !end && !gesture.gen && POSE_GROUPS.has(group)) gesture.gen = Edits.hold([id], [group === 'pos' || group === 'rot' ? 'transform' : group]);   // the property it previews
   // only the scrub's own commit (its thing, a field it scrubbed) or its own end finishes it: a hide hotkey or a reparent of
   // something else mid-scrub leaves the scrubbed thing where the scrub draws it (cold read, round 3)
   const own = gesture?.id === id && (end || gesture.keys.has(key));

@@ -325,8 +325,12 @@ console.log("\nscrub exits and groups:");
 
   refuseLater(); const olderMesh = commitEdit("g3", "pos.x", 5).reply;
   commitEdit("g3", "mesh.size.x", 2, { live: true });
-  reverts.length = 0; await answered(olderMesh);
-  check("RV4 a mesh-card scrub holds its thing too: an older edit refused mid-scrub doesn't put back (and lose) the previewed geometry", !reverts.includes("g3"), JSON.stringify(reverts));
+  const rv4: any[] = []; const offRv4 = bus.on("pose-revert", (e: any) => rv4.push(e));
+  reverts.length = 0; await answered(olderMesh); offRv4();
+  // per property (GEN8): the older MOVE is still put back, but not the geometry the newer scrub previews
+  const g3 = rv4.filter((e) => e.id === "g3");
+  check("RV4 a mesh-card scrub holds its thing's mesh: an older move refused mid-scrub puts back the move but not (and doesn't lose) the previewed geometry",
+    g3.length > 0 && g3.every((e) => Array.isArray(e.only) && !e.only.includes("mesh")), JSON.stringify(rv4));
   commitEdit("g3", "mesh.size.x", 1, { live: true, end: true });
 
   refuseLater(); const olderLamp = commitEdit("lamp", "pos.x", 1).reply;
@@ -382,6 +386,22 @@ console.log("\nscrub exits and groups:");
     check(`RV7 …and the scrub's own end after it still puts g1 back`, reverts.includes("g1"), JSON.stringify(reverts));
   }
   commitEdit("g1", "rot.order", "XYZ"); await H.flush();
+  H.W.call = call;
+}
+
+
+console.log("\nGEN8: generations are per property (cold read):");
+{
+  const { bus } = await import("../../client/lib/base.js");
+  H.W.seed({ x9: { pos: [8, 0, 12], mesh: { shape: "box", size: [1, 1, 1] } } }); H.sync(); H.entities.set("x9", realized());
+  const reverts: string[] = []; bus.on("pose-revert", (e: any) => reverts.push(e.id));
+  const call = H.W.call; let release = () => {};
+  H.W.call = () => { H.W.call = call; return new Promise((res) => { release = () => res({ ok: false, refused: { code: "rate", reason: "slow down" } }); }); };
+  // an older MOVE (a drag release, previewed on the object) waits; a newer MESH edit of the same thing goes through
+  const olderMove = Edits.sendOps([{ verb: "set", args: { id: "x9", component: "transform", value: { pos: [9, 0, 12], q: [0,0,0,1], scale: [1,1,1] } } }], { what: "move x9" });
+  await commitEdit("x9", "mesh.size.x", 2).reply; await H.flush();
+  release(); await olderMove; await H.flush();
+  check("GEN8 an older move refused after a newer MESH edit of the same thing still puts the move back", reverts.includes("x9"), JSON.stringify({ reverts, t: c("x9").transform, mesh: c("x9").mesh }));
   H.W.call = call;
 }
 

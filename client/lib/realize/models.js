@@ -1053,11 +1053,13 @@ export function initModelsRealizer() {
   });
   // a gesture the authority refused, or one cancelled with Esc (edit/writes.js): the preview snaps back to the fold.
   // A mounted child's pose is its mount's (parent-relative), which execMount skips when the linkage is unchanged.
-  bus.on('pose-revert', ({ id }) => {
+  // `only` (edit/writes.js putBack): the properties to put back, each generation's own; none named = all of them
+  bus.on('pose-revert', ({ id, only = null }) => {
     const ent = state.st.entities[id]; const obj = entities.get(id);
     if (!ent || !obj) return;
     // a refused or cancelled mesh scrub previewed a geometry the fold never took: back to the fold's, collider too
-    if (meshParts.has(id)) { meshParts.get(id).userData.key = null; syncParts(id); }
+    if (meshParts.has(id) && (!only || only.includes('mesh'))) { meshParts.get(id).userData.key = null; syncParts(id); }
+    if (only && only.every((k) => k === 'mesh')) return;   // the geometry alone: a newer edit's move stays
     if (obj.userData.mountedTo && ent.parent) {
       if (typeof ent?.socket?.part === 'string') { delete obj.userData.mountRel; execMount(id); bus.emit('entity', { id, kind: 'place' }); return; }   // in a part, at rest
       obj.position.set(...(ent.parent.offset ?? [0, 0, 0]));

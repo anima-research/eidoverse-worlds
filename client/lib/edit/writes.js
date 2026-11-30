@@ -62,8 +62,9 @@ export const mayLift = () => { const r = net.myRights; if (!r) return false;
 
 /** Put a thing back where the log has it (a refused or cancelled gesture), and tell everyone who watched the drag. The
  *  sample ends the drag: the gesture is over, so it must not reopen a claim on anyone's screen (#352 review, point 6). */
-export function revertPose(id) {
-  bus.emit('pose-revert', { id });
+export function revertPose(id, only = null) {   // only: the pose's properties to put back (writes.js putBack), else every one
+  bus.emit('pose-revert', only ? { id, only } : { id });
+  if (only && only.every((k) => k === 'mesh')) return;   // the geometry alone: nothing moved, so no sample
   const o = entities.get(id); if (!o) return;
   const q = o.quaternion; const yaw = Math.atan2(2 * (q.w * q.y + q.x * q.z), 1 - 2 * (q.x * q.x + q.y * q.y));
   sendDrag(id, [o.position.x, o.position.y, o.position.z], yaw, [q.x, q.y, q.z, q.w], { end: true });
@@ -73,21 +74,24 @@ export function revertPose(id) {
 // An edit shows its pose at once, before the authority answers. A refusal puts that back where the log has it, but an answer
 // to an OLD edit must never undo a NEWER one still waiting ("discard incoming changes from the server that conflict with
 // unacknowledged property changes": Figma, "How Figma's multiplayer technology works"). So each thing keeps the generation
-// of my newest edit of its pose, and a put-back moves only what its own edit is still the newest of. Per thing and per
-// property, as Figma's is: the property is the pose, what revertPose resets (realize/models.js 'pose-revert'), so a label
-// edit takes nothing and an older move's refusal still puts the move back. A request takes its things when it is sent
-// (send); a drag takes its things when it arms (hold), so an older refusal mid-drag leaves them to the drag. A surface that
-// sends through send/sendOps is covered with no code of its own (#352 review, point 5).
-const POSE = new Set(['transform', 'mesh', 'parent']);
-let gens = 0; const newest = new Map();   // id → the generation of my newest edit that moved it
-/** A gesture or a request takes these things: returns its generation (the newest of each). */
-export function hold(ids) { const g = ++gens; for (const id of ids) newest.set(id, g); return g; }
-/** Put back where the log has it each of `ids` whose newest edit is still generation `g` (generation 0 holds nothing). */
-export function putBack(g, ids) { for (const id of ids) if (holds(g, id)) revertPose(id); }
-/** Is generation `g` still the newest edit of `id`? */
-export const holds = (g, id) => !!g && newest.get(id) === g;
-/** The things a request shows the pose of early: what its refusal puts back. */
-const posedBy = (req) => [...new Set(writesOf(req).filter(([, k]) => POSE.has(k)).map(([id]) => id))];
+// of my newest edit of each of its pose's properties, and a put-back moves only what its own edit is still the newest of. Per
+// thing and per property, as Figma's is: the properties are the pose's (transform, mesh, parent: what revertPose resets,
+// realize/models.js 'pose-revert'), each its own, so a newer mesh edit doesn't keep an older move's refusal from putting the
+// move back (cold read, GEN8), and a label edit takes nothing at all. A request takes the (thing, property) pairs it writes
+// when it is sent (send); a drag takes its things' transforms when it arms (hold), so an older refusal mid-drag leaves them to
+// the drag. A surface that sends through send/sendOps is covered with no code of its own (#352 review, point 5).
+const POSE = ['transform', 'mesh', 'parent'];
+let gens = 0; const newest = new Map();   // `id\ncomponent` → the generation of my newest edit of it
+const slot = (id, k) => `${id}\n${k}`;
+const take = (pairs) => { const g = ++gens; for (const [id, k] of pairs) newest.set(slot(id, k), g); return g; };
+/** A gesture takes these things' `comps` (a drag: the transform): returns its generation (the newest of each). */
+export const hold = (ids, comps = ['transform']) => take(ids.flatMap((id) => comps.map((k) => [id, k])));
+/** Put back where the log has it the properties of each of `ids` that generation `g` is still the newest edit of (0 holds nothing). */
+export function putBack(g, ids) { for (const id of ids) { const ks = g ? POSE.filter((k) => newest.get(slot(id, k)) === g) : []; if (ks.length) revertPose(id, ks); } }
+/** Is generation `g` still the newest edit of some property of `id`'s pose? */
+export const holds = (g, id) => !!g && POSE.some((k) => newest.get(slot(id, k)) === g);
+/** The (thing, property) pairs a request shows early: what it takes when sent. */
+const posedBy = (req) => writesOf(req).filter(([, k]) => POSE.includes(k));
 
 /** Show a refusal in a person's words (plainwords.js: no code, no tool syntax, things by their labels). The authority's whole
  *  answer, as an agent's tool returns it, goes to the console and rides the event as agentText. */
@@ -129,7 +133,7 @@ const dropAct = (stack, act) => { const i = stack.lastIndexOf(act); if (i >= 0) 
 const remember = (act) => { undoStack.push(act); if (undoStack.length > 200) undoStack.shift(); redoStack.length = 0; };
 async function sendNow(req, { what = req.verb, record = true } = {}) {
   // taken as it is sent, before any await: sent later than every edit before it, it is the newest of what it moves
-  const mine = posedBy(req); const g = mine.length ? hold(mine) : 0;
+  const posed = posedBy(req); const mine = [...new Set(posed.map(([id]) => id))]; const g = posed.length ? take(posed) : 0;
   bus.emit('edit-sending', { req, what });
   let r = await sendRequest(req.verb, req.args);
   // A lock: someone who may lift it is asked "This is locked. Move anyway?"
