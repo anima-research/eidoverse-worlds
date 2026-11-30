@@ -202,14 +202,15 @@ async function said(f) { const lines = [], ow = console.warn, oe = console.error
   const first = await Promise.race([b.cacheChecked.then(() => "done"), new Promise((r) => setTimeout(() => r("pending"), 0))]);
   ok(first === "pending", "SC11 the boot returns before the re-derive has run (it is not on the boot's path)", first);
   // counted, not timed: the Workers made (one: the re-derive's), and the loop's turns (a 5 ms interval's callbacks) before it
-  // answers, many off the loop (one per 5 ms of its run, fewer on a starved host) and at most one for a re-derive that blocks
-  // the loop at once. The longest gap is printed, not judged (it was a ratio of two wall times: 340 against 3 031 ms went red
+  // answers. Off the loop that is one per 5 ms of its run, 280–550 here; a slower host makes the re-derive longer, so more turns,
+  // not fewer. At least 30: a re-derive that blocks the loop, or a Worker whose main-thread side blocks most of its run, gets a
+  // handful. The longest gap is printed, not judged (it was a ratio of two wall times: 340 against 3 031 ms went red
   // on macOS)
   let maxLag = 0, last = performance.now(), turns = 0, settled = false;
   const tick = setInterval(() => { const t = performance.now(); maxLag = Math.max(maxLag, t - last); last = t; if (!settled) turns++; }, 5);
   const [, p] = time(() => b.cacheChecked); const t0 = performance.now(); const agreed = await p; settled = true; const tookMs = performance.now() - t0; maxLag = Math.max(maxLag, performance.now() - last); clearInterval(tick);   // the last gap too: a block ending in the reply's own task resolves before the next tick
   console.log(`  SC11 the re-derive took ${tookMs.toFixed(0)} ms. The event loop turned ${turns} times meanwhile, and its longest gap was ${maxLag.toFixed(0)} ms`);
-  ok(agreed === true && workers === 1 && turns >= 3,
+  ok(agreed === true && workers === 1 && turns >= 30,
      "SC11 the re-derive runs in a Worker, off the event loop. Its answer agrees with the cache, and the loop keeps turning while it runs", { agreed, workers, turns, maxLag, tookMs });
   } finally { globalThis.Worker = W0; } }
 

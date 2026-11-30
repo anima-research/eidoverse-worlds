@@ -287,11 +287,13 @@ function closedEntry() {
 }
 const withLab = (extra: any) => { const lab = LAB_CATALOGUE; return { get: (n: string) => (Object.hasOwn(extra, n) ? extra[n] : lab.get(n)), list: (q: string) => lab.list(q) }; };
 
-// S3's ceilings per op: [work units, whole-world reads, whole-world copies], as measured on main (09928437b; the same on every run
-// and host), set by hand: a change that does more raises them on purpose. Each S3 mutant goes over one: a scan for supports or
+// S3's ceilings per op: [work units, whole-world reads, whole-world copies], from main (09928437b; the same on every run and
+// host), set by hand. Reads and copies are exact, since they are the regression this row exists for: a change that does more
+// raises them on purpose. Units have 2× headroom, so other per-entity work doesn't trip the row (the one mutant that
+// needs units, place without its early stop, spends the whole 350 000 budget: 15× its ceiling). Each S3 mutant goes over one: a scan for supports or
 // for what rests on a thing reads the world whole (check {} 1 → 2 022 reads), the deep copy per preview reads it per op (a batch
 // 8 → 61), a step's scan 2 → 72, a place without its early stop spends the whole units budget (too-costly)
-const S3_CEIL: Record<string, number[]> = { delete: [82, 9, 4], step: [105, 2, 0], check: [90147, 1, 0], place: [22545, 4, 3], placeVisitor: [0, 0, 1], look: [0, 1, 0], create: [33, 6, 4], set: [36, 5, 1], batch: [3177, 8, 5], grab: [109, 16, 2] };
+const S3_CEIL: Record<string, number[]> = { delete: [164, 9, 4], step: [210, 2, 0], check: [180294, 1, 0], place: [45090, 4, 3], placeVisitor: [0, 0, 1], look: [0, 1, 0], create: [66, 6, 4], set: [72, 5, 1], batch: [6354, 8, 5], grab: [218, 16, 2] };
 type Case = { id: string; what: string; run: (s: any) => any; good: (o: any) => boolean; o?: any };
 const cases: Case[] = [
   { id: "S1", what: `at 72 things (the Commons' size) each of the ten timed requests takes under ${BOUND_MS} ms (best of 5)`, run: scaleCase(72), good: scaleGood },
