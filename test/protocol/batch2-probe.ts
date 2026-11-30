@@ -187,7 +187,7 @@ try {
 } catch (e: any) { check("probe ran to the end", false, String(e?.stack ?? e).slice(0, 500)); }
 // after the try: a write refused early can make a later step throw, and W1 still names it, every one (no 600-char cap)
 check0("W1 every write the probe made was taken (a `rate` refusal waited out and sent again; anything else named here)", unwritten.length === 0,
-  unwritten.length ? `${unwritten.length} not taken (paced ${paced}×): ${unwritten.map((u) => `${u.verb} ${u.id}: ${typeof u.refused === "string" ? u.refused : `${u.refused.code} (${u.refused.reason})`}`).join("; ")}` : "");
+  unwritten.length ? `${unwritten.length} not taken (paced ${paced}×): ${unwritten.map((u) => `${u.verb} ${u.id}: ${typeof u.refused === "string" ? u.refused : `${u.refused.code} (${u.refused.reason})${u.refused.mayHaveLanded ? ", may have landed" : ""}`}`).join("; ")}` : "");
 console.log(`[batch2-probe] ${tally.passed} passed, ${tally.failed} failed`);
 await cleanup(tally.failed ? 1 : 0);
 process.exit(tally.failed ? 1 : 0);
