@@ -43,6 +43,7 @@
 //   CL11 the translation writes no imported:ownerless: a builder granted after the claim, once the owner leaves, reads member
 //   CL6  …and operator-repair set of another owner keeps builder's generate (the translation's role-defs), in one write
 //   UW1  the splash says "nothing was changed" only for the CLI's own refusal; any other failure's outcome is unknown
+//   GI1  the dry-run report lists the things still guarded at the end (guards.ids, sorted, new-world ids); GI2 the apply's notice names five and how many more; GI3 five or fewer, all
 // usage: BUN_RUNTIME_TRANSPILER_CACHE_PATH=0 bun test/protocol/owners-check.ts
 // @ts-nocheck
 import fs from "node:fs";
@@ -240,6 +241,8 @@ const commonsShape: [string, string, any][] = [["world", "grant", { id: "antra",
   const a = request(live(), rue, "delete", { id: "shed", component: "lock" }), b = request(live(), pip, "delete", { id: "gate", component: "lock" });
   row("CL5", () => ok(u.up.code === 0 && a?.ok && b?.ok && live().state().entities.shed.c.lock === undefined,
     "CL5 claimed by its upgrader: a regular (a newcomer, the placer) is builder and lifts the old world's lock and guard; nobody is locked out", { code: u.up.code, out: u.up.out.slice(-300), a: a?.refused, b: b?.refused }));
+  row("GI3", () => ok(/\(1 still guarded at the end: gate\)\. /.test(u.up.out) && u.report?.guards?.ids?.length === 1,
+    "GI3 five or fewer still guarded: the notice names them all and points nowhere else (CL5's one guard)", u.up.out.split("\n").find((l) => l.startsWith("NOTE for the owners")) ?? null));
   { // (fixF, row 22) main let everyone build an ownerless world: here everyone is builder, rank and all; never moderator
     const w = live(), q = (who: string, verb: string, args: any) => request(w, who, verb, args);
     const mk = q(rue, "create", { id: "$lever", components: { label: "lever", reactions: { yank: { kind: "set", component: "label", value: "yanked", who: "builder" } } } });
@@ -270,6 +273,22 @@ const commonsShape: [string, string, any][] = [["world", "grant", { id: "antra",
   const asOwner = R.roleIdOf(wc(), xid), leave = request(w, opal, "delete", { id: "@world", component: `roles:${opal}` });
   row("CL11", () => ok(u.up.code === 0 && !lifted && k?.ok && g?.ok && asOwner === "builder" && leave?.ok && !Object.keys(wc()).some((c) => c.startsWith("roles:") && R.isOwner(wc()[c])) && R.roleIdOf(wc(), xid) === "member" && R.roleIdOf(wc(), "u-newcomer000000000000") === "member",
     "CL11 claimed: the translation carries no imported:ownerless; a builder the owner granted, once the owner leaves (keep-owner false), reads member again, newcomers too", { code: u.up.code, lifted, k: k?.refused, g: g?.refused, asOwner, leave: leave?.refused, now: R.roleIdOf(wc(), xid) })); }
+
+// ================= GI: the owners are told which things were guarded (#394 bot 5) =================
+// A former guard is lock {rank: builder} after the translation, the same as a v1 lock, so only the translator can say
+// which they were: the hashed report lists them (sorted, by their id in the new world), the apply's notice names the first few.
+{ const root = scratch("owners-gi"), W = path.join(root, "worlds"); fs.mkdirSync(path.join(root, "opt"), { recursive: true });
+  const live = ["zeta", "alpha", "Mid", "beta", "kappa", "eta", "nu"];   // Mid is escaped in the new world (x--4d6964)
+  v1(W, "keep", [["world", "grant", { id: "Ann", role: "owner" }],
+    ...live.flatMap((id): [string, string, any][] => [["Ann", "spawn", { id, lib: "x.glb" }], ["Ann", "comp", { id, type: "guard", data: true }]]),
+    ["Ann", "spawn", { id: "gone", lib: "x.glb" }], ["Ann", "comp", { id: "gone", type: "guard", data: true }], ["Ann", "remove", { id: "gone" }],
+    ["Ann", "spawn", { id: "lifted", lib: "x.glb" }], ["Ann", "comp", { id: "lifted", type: "guard", data: true }], ["Ann", "comp", { id: "lifted", type: "guard", data: null }]]);
+  const u = upgrade(root, "keep"), g = u.report?.guards;
+  row("GI1", () => ok(same(g, { becameLocks: 9, stillGuardedAtEnd: 7, ids: ["alpha", "beta", "eta", "kappa", "nu", "x--4d6964", "zeta"] }),
+    "GI1 the hashed report lists the things still guarded at the end, sorted, by their id in the new world (Mid escaped); one removed and one unguarded are only counted", g));
+  row("GI2", () => ok(u.up.code === 0 && /NOTE for the owners: 9 guarded entities in the v1 world became locked \(7 still guarded at the end: alpha, beta, eta, kappa, nu and 2 more; the dry-run report's guards\.ids lists them all\)/.test(u.up.out),
+    "GI2 the apply's notice names the first five still guarded and how many more, pointing at the report for the rest", u.up.out.split("\n").find((l) => l.startsWith("NOTE for the owners")) ?? u.up.out.slice(-400)));
+}
 
 // ================= BN: a main-era ban still holds after the upgrade =================
 { const root = scratch("owners-bn"), W = path.join(root, "worlds"); fs.mkdirSync(path.join(root, "opt"), { recursive: true });

@@ -309,7 +309,7 @@ export const DROPPED = {
   "placer": "who placed it: a view over the log in v4 (L2: no stored derived values); the old value survives in the old entry",
   "roles.<person> spectator / none": "there is no rung below member (@17, R 10-21): the grant is carried as @world imported-roles:<id> as it was, and the person holds the world's newcomer role; v1's visitor is written member; in an owned world a `none` is also written @world imported-bans:<id>, so the door keeps them out (@36)",
   "roles['*']": "becomes @world `default-role` (the declared role for anyone not named); '*' is not an identity (§2.3); a `*` of none / spectator (upstream world access) becomes @world `access` {join: listed (, watch: anyone)}",
-  "comp.guard": "merged into `lock` (PROTOCOL-v4 §5, R 19:58): a truthy guard becomes lock {rank: 'builder'} (@12; was true), which binds everyone (the placer too) and any builder may lift; the guard's authorship protection is dropped by design. stats.guards counts the things this happened to, so the world's owners can be told",
+  "comp.guard": "merged into `lock` (PROTOCOL-v4 §5, R 19:58): a truthy guard becomes lock {rank: 'builder'} (@12; was true), which binds everyone (the placer too) and any builder may lift; the guard's authorship protection is dropped by design. stats.guards counts the things this happened to, and stats.guardIds names those still guarded at the end, so the world's owners can be told which",
   "roles.<person>.caption": "a v1 caption deed (to caption one thing while it is the incarnation the deed was granted for) becomes the person's place in that thing's captioners {ids}; a deed on a timed grant, or for a thing replaced or gone, stays carried in imported:roles:<id> (captioners has no end)",
   "captions.window / captions.mediaTime": "v1's bag kept the session's newest lines and the playhead; v4's captions holds the current line (the window's last). The earlier lines are the log's own caption acts",
   "comp.door": "renamed `openable` (R 10-07), and a reaction's component 'door' with it: the same value under v4's name (@5)",
@@ -1068,7 +1068,7 @@ export function translate(oldEntries, { onDivergence, foldBuild, key, operator, 
   const seenModels = new Map();   // path → its hash (or null): each path hashed once, and counted
   const addr = content ? (p) => { if (!seenModels.has(p)) seenModels.set(p, content(p) ?? null); return seenModels.get(p); } : null;
   const v1 = v1Empty(); const v4 = v4Empty(); const out = [];
-  const stats = { in: oldEntries.length, out: 0, change: 0, verbs: {}, ops: 0, divergences: 0, firstDivergence: null, renamed: 0, guards: 0, guardsLive: 0 };
+  const stats = { in: oldEntries.length, out: 0, change: 0, verbs: {}, ops: 0, divergences: 0, firstDivergence: null, renamed: 0, guards: 0, guardsLive: 0, guardIds: [] };
   const seen = { guards: new Set() }; // ids whose v1 guard became a lock at some point (§5: their owners should be told)
   let world = null;
   let lastTs = -Infinity; // §2.1: ts never decreases. v1 voice says carry speech time, which can run behind; clamp,
@@ -1212,6 +1212,9 @@ export function translate(oldEntries, { onDivergence, foldBuild, key, operator, 
   const unmapped = [...unmappedOf(v1), ...unknown]; if (unmapped.length) stats.unmapped = unmapped;   // …and what of them has no home (imported:<component>), never silent
   stats.rights = mainRights(v1).report; if (effects.size) stats.effects = [...effects.keys()].sort();
   if (adjusted.size) stats.adjusted = [...adjusted.values()].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : `${a.component}.${a.field}` < `${b.component}.${b.field}` ? -1 : 1));
-  stats.guards = seen.guards.size; stats.guardsLive = Object.values(v1.entities ?? {}).filter((e) => e?.comp?.guard && !e.comp.lock).length;
+  // the guarded things still there at the end, by their id in the new world (sorted): after it a former guard is a lock like any
+  // other, so only this can name them for the owners (#394 bot 5). Ever-guarded ones since removed stay a count: nothing to act on
+  stats.guardIds = Object.entries(v1.entities ?? {}).filter(([, e]) => e?.comp?.guard && !e.comp.lock).map(([id]) => enc(id)).sort();
+  stats.guards = seen.guards.size; stats.guardsLive = stats.guardIds.length;
   return { out, stats, effects, final: { v1: finalV1, translated: projected }, ...(physics ? { theirs: sim } : {}) };
 }

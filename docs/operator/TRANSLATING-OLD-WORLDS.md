@@ -13,6 +13,9 @@ writes no world (only this host's custody key, the first time one is needed; a
 translation an earlier run left half done is reported, not finished) and prints the **dry-run report** — the old log's size and
 sha256, the translator and fold build, `founderKey: null`, the counts
 (entries, changes, guards that become locks, models without bytes here),
+`guards.ids` (the things still guarded at the end, sorted: after the
+translation a former guard is a lock like any other, so this list is the only
+record of which they were; the apply's note to the owners names the first five),
 `output` (the digest of the state the translation writes, so new code or new
 model bytes between the review and the apply refuse it), the
 translator's DROPPED table (what every translation drops or renames by

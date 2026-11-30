@@ -259,7 +259,7 @@ function reportOf(srcBytes: Buffer, world: string, unparsed: number, deferred: A
     entries: { old: r.stats.in, new: outLength, change: r.stats.change, divergences: r.stats.divergences },
     output,                      // the translated state's digest (outputOf): a pull or new model bytes between review and apply changes it
     actorsRenamed: r.stats.renamed, tsClamped: r.stats.tsClamped ?? 0,
-    guards: { becameLocks: r.stats.guards, stillGuardedAtEnd: r.stats.guardsLive },
+    guards: { becameLocks: r.stats.guards, stillGuardedAtEnd: r.stats.guardsLive, ids: r.stats.guardIds },   // ids: those still guarded, sorted (translate-v1 guardIds)
     ...(r.stats.launches !== undefined ? { physics: { launches: r.stats.launches, rests: r.stats.rests } } : {}),
     ...(r.stats.modelsHashed !== undefined ? { models: { hashed: r.stats.modelsHashed, unhashed: r.stats.modelsUnhashed } } : {}),
     dropped: DROPPED,            // what every translation drops or renames BY DESIGN (the translator's own table)

@@ -149,11 +149,13 @@ function report(src: string, dest: string, r: ReturnType<typeof translateV1World
   if (r.stats.modelsHashed !== undefined) console.log(`models: kept as library paths; ${r.stats.modelsHashed} with model-hash (sha256:…) beside them${r.stats.modelsUnhashed.length ? `; ${r.stats.modelsUnhashed.length} without (no bytes on this host): ${r.stats.modelsUnhashed.join(", ")}` : ""}`);
   if (r.sim) console.log(`physics: ${r.sim.engine?.engine ?? "the epoch was left"} — ${r.sim.launches} punt(s) set a body flying (each kept as its imported act; no launch is written), ${r.sim.rests} rest(s) logged where her sim rests them; the authority's sim layer re-checked ${r.sim.agree}/${r.sim.rests}`);
   // the translator merges v1 `guard` into `lock` (tools/import-v1/translate-v1.js), which drops its authorship protection
-  // by design (a lock is §7 Locks). Say so, so the world's owners can be told what changed (a count, not ids).
+  // by design (a lock is §7 Locks). Say so, so the world's owners can be told what changed and where: the first few still
+  // guarded by id, the rest in the dry-run report's guards.ids (#394 bot 5).
   sayPeople(r.people);
   if (r.claimed) console.log(`claimed: "${dest}" had no owner; ${r.claimed.name} (${r.claimed.account}:…), who upgraded it, is now its owner`);
   { const w = ownerWarning(dest, r.people); if (w) console.log(`WARNING: ${w}`); }
-  if (r.stats.guards) console.log(`NOTE for the owners: ${r.stats.guards} guarded entities in the v1 world became locked (${r.stats.guardsLive} still guarded at the end). `
+  const ids = r.stats.guardIds ?? [], named = ids.length ? `: ${ids.slice(0, 5).join(", ")}${ids.length > 5 ? ` and ${ids.length - 5} more; the dry-run report's guards.ids lists them all` : ""}` : "";
+  if (r.stats.guards) console.log(`NOTE for the owners: ${r.stats.guards} guarded entities in the v1 world became locked (${r.stats.guardsLive} still guarded at the end${named}). `
     + `Now a lock binds everyone, the placer too, and anyone at its setter's rank (at least builder) who may delete it may lift it; the guard's "only the placer or an owner may change it" is gone (§7 Locks).`);
 }
 
