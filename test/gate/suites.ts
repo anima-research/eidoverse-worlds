@@ -479,6 +479,7 @@ export const SUITES: [string, string, number][] = [ // name, file, tail lines to
   ["zero-off", "server/zero-off-test.ts", 1], // every DoS rail takes 0 as no limit (R: rails are settings), one fresh process per setting; the runbook's one sentence names exactly these
   ["geom-retry", "mcpl/geom-retry-test.ts", 1], // an agent's support sync that meets /geom's 429 asks again on a timer, backing off (a join replay is when the limit is met), and not for a thing removed meanwhile
   ["gz-stall", "server/gz-stall-test.ts", 1], // a body over GZIP_MAX_MB (32) is served uncompressed, by design: gzip runs on the serving thread (the cold review's 2.4 s stalls at 128)
+  ["gpu-noise", "harness/gpu-noise-test.ts", 1], // test/harness/gpu-noise.ts: the two headless GPU noise texts dropped only when the page says its GPU is gone; every other text kept; a page that can't answer is live (#380)
 ];
 
 // ---- lanes ----
