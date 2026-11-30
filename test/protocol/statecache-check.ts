@@ -5,7 +5,7 @@
 //   SC2 a corrupted cache: unparseable → folded from genesis; a tampered state → the re-derive finds it, says BUG, discards it,
 //       and the live state is the fold from genesis again; SC2b a re-derive that can't run is "couldn't verify", not a BUG
 //   SC3 a cache written by another fold (foldKey) is never read; SC3b nor one whose fold sources can't be read (no throw)
-//       SC3c a change to fold.js or any module it imports (transitively; `from` and bare './x.js' imports) moves the foldKey
+//       SC3c a change to fold.js or any module it imports (transitively; `from`, bare and import() specifiers, anywhere on a line) moves the foldKey
 //   SC4 a log cut back and regrown past the cache (another line at coversIndex) → not read
 //   SC5 a purge: the cache holding the purged value leaves the disk at once; a purge after coversIndex → not read
 //   SC6 a fork carries no cache, and the source's cache dropped in a fork is not read
@@ -110,7 +110,8 @@ async function said(f) { const lines = [], ow = console.warn, oe = console.error
 { const repo = fileURLToPath(new URL("../..", import.meta.url)), seen = new Set(), todo = ["shared/protocol/fold.js"];
   while (todo.length) { const f = todo.pop(); if (seen.has(f)) continue; seen.add(f);
     const src = fs.readFileSync(path.join(repo, f), "utf8");
-    for (const m of src.matchAll(/(?:^|\n)\s*(?:import\s*|(?:import|export)\b[^;]*?\bfrom\s*)["'](\.{1,2}\/[^"']+)["']/g)) todo.push(path.relative(repo, path.resolve(path.dirname(path.join(repo, f)), m[1])).split(path.sep).join("/")); }
+    // static imports anywhere on a line, bare ones, and import() calls
+    for (const m of src.matchAll(/\b(?:import\s*\(?\s*|(?:import|export)\b[^;]*?\bfrom\s*)["'](\.{1,2}\/[^"']+)["']/g)) todo.push(path.relative(repo, path.resolve(path.dirname(path.join(repo, f)), m[1])).split(path.sep).join("/")); }
   const base = SC.foldKey(), still = [], crashed = [];
   for (const f of seen) {
     const code = `import fs from "node:fs"; const r = fs.readFileSync;
