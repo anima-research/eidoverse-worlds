@@ -109,7 +109,7 @@ Every fixture the gate needs is in the repo:
 - `test/fixtures/claude_suit-rig.json`: the skeleton reach-order uses. `test/fixtures/rig-fixture.mjs` writes it from the VRM
   and records the VRM's sha256.
 - `test/fixtures/dims-1024x512.jpg`: the JPEG header for the decompression-bomb row (batch2 P6).
-- `test/fixtures/v1-commons-shape.jsonl`: the Commons' governance lines, for roles T2.
+- `test/fixtures/v1-commons-shape.jsonl`: the governance lines of the Commons (the shared public world on the Anima Labs server), for roles T2.
 
 ## How results are reported
 

@@ -148,7 +148,7 @@ What clients make of it:
 What it does NOT do: the authority still doesn't read a trusted draft. Trust ≠ engine understanding; it still can't
 feed a rule, and anything that needs the authority still waits for promotion.
 
-Proving it is the same as before: it's used for real, in the gym, in R's worlds, by an agent through `set`. It changes
+Proving it is the same as before: it's used for real, in the gym (a world on the Anima Labs server where Rabscuttle tests the engine by hand), in R's worlds, by an agent through `set`. It changes
 as it's learned; a draft's shape can change freely, since nothing outside its readers depends on it. Proven means R
 has used it and is happy with the fields, and nothing about its meaning is still being argued. Trust in a world is a
 signal on the way there, not the promotion.

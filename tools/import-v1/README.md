@@ -52,7 +52,7 @@ record says no owner was attested.
    `{report, approval: {over, owner: null, operator: {key, sig}, noOwner}}`, `noOwner` saying in words that no owner was
    attested. A refused report can't be approved.
 
-The world keeps its name, so links to it keep working (the Commons is cut over with `translate commons --no-founder-key --approved … --operator-only-no-owner`). It
+The world keeps its name, so links to it keep working (the Commons, the shared public world on the Anima Labs server, is cut over with `translate commons --no-founder-key --approved … --operator-only-no-owner`). It
 is translated into a temporary sibling directory (`.translating-<world>-…`, never served) and verified there first: the
 importer's own checks (0 divergences, projection equality, strict read-back), the result opened as the server opens it
 (same digest), and, when the directory holds the old server's `snapshot.json`, `snapshot-oracle.ts`'s agreement with it

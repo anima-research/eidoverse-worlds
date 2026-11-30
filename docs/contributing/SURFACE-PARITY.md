@@ -12,6 +12,8 @@ BUN_RUNTIME_TRANSPILER_CACHE_PATH=0 bun tools/surface-parity.ts --commons <dir> 
 
 Each world is a directory holding a current-format `world.jsonl`. Both `--commons` and `--gym` are required unless
 `--only <world>` picks one; `--world <name>=<dir>` (repeatable) adds others. There are no default world paths.
+The Commons is the shared public world on the Anima Labs server, and the gym is a world there where Rabscuttle tests
+the engine by hand.
 
 **Both trees must read the current world format.** `main`'s server reads only the first protocol's `log.jsonl`, so until
 this protocol is on `main`, `--old-ref main` (the default) cannot open a current world and the run stops at "world

@@ -41,7 +41,7 @@ shared plant-local positions would otherwise sort every tile as co-located at th
 
 ### Global-rank tiling
 
-A blades stroke the occupancy rules refuse (the Commons meadow: 1729 tufts on 80×70 m → 9 tiles of 192) stayed one
+A blades stroke the occupancy rules refuse (the meadow of the Commons, the shared public world on the Anima Labs server: 1729 tufts on 80×70 m → 9 tiles of 192) stayed one
 InstancedMesh, never culled. It now tiles without changing a blade: every tuft keeps the whole-stroke rank, and a
 tile's count is only a CEILING (entries are in global order, so a prefix drops exactly the tufts whose rank exceeds
 keep at the tile's nearest XZ point, less `GR_MARGIN`). Re-applied whenever the eye moves `GR_MARGIN/2`; hooks run

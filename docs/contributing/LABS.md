@@ -3,7 +3,7 @@
 A *lab* is a one-file, non-gated script that copies a real world, drives the client or the authority
 to the moment an owner described, and renders or measures it. Labs are how the gym reports of
 2026-10-10/11 were answered (hierarchy rows that could not be reached, a name that refused every act,
-a held crate drawn in the wrong place, a stack that settled late). They are not tests: a lab is keyed
+a held crate drawn in the wrong place, a stack that settled late). The gym is a world on the Anima Labs server where Rabscuttle tests the engine by hand. Labs are not tests: a lab is keyed
 to one world's entities and one day's question, and it rots when the world changes. The method is
 what lasts; most of the files were cut on 2026-10-15 (`git show --stat e414ab3d` lists them);
 `test/labs/palm-frame.lab.ts` and `test/labs/wsettings.lab.ts` stay as examples.
