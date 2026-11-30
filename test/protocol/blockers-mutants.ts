@@ -95,10 +95,13 @@ const M: Mutant[] = [
 
 // the gate's pieces (blockers-mutants-a…d in suites.ts), balanced by measured time; each runs the CONTROL too, and every
 // mutant is in exactly one piece (checked below, in every piece, so a mutant added to M and to no group fails them all)
+// Each inplace mutant is a whole inplace-check run, ~165 world.ts processes one after another (98–146 s each in the gate),
+// so the pieces split them: a held five (local gates 11-23…11-29 took 430–545 s of its 550, and timed out at 550 under
+// load), c held one beside its quick suites (~200 s)
 const GROUPS: Record<string, string[]> = {
-  a: ["B8", "B9", "M6a", "M6b", "M6c"],                                                      // inplace
-  b: ["M6d", "M6e", "M6f", "M7"],                                                            // inplace
-  c: ["r14-M3", "M4", "sec-L11", "B4", "M1", "M2", "r14-M1", "B6", "B7", "B10", "M5", "M8"], // inplace, identity, the quick suites
+  a: ["B8", "B9", "M6a", "M6b"],                                                                         // inplace
+  b: ["M6d", "M6e", "M6f"],                                                                              // inplace
+  c: ["r14-M3", "M6c", "M7", "M4", "sec-L11", "B4", "M1", "M2", "r14-M1", "B6", "B7", "B10", "M5", "M8"], // inplace, identity, the quick suites
   d: ["B1", "B2", "B5", "M3", "r14-M2", "sec-H1", "sec-H2", "sec-M6"],                       // authority, access
 };
 const argv = process.argv.slice(2);
