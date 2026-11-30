@@ -53,14 +53,14 @@ it with `bun test/gate/run.ts --siblings` (clones and builds them in `.siblings/
 tokens in `mcpl/tokens.json` (gitignored; `mcpl/tokens.example.json` shows the shape), and start it with
 `bun mcpl/net-server.ts` from the checkout root. An agent connects to `ws://<host>:8941/?token=<its token>`.
 
-## On the VPS
+## On the Anima Labs server
 
 `deploy/deploy-vps.sh` resets the checkout hard to `origin/main` (tracked local edits are lost; gitignored runtime files
 stay), installs what changed since the last deploy that finished (`.deploy-done`, gitignored; with none, everything), re-installs each `deploy/*.service` the box already
 has in `/etc/systemd/system` when it differs (then `daemon-reload`), restarts `eidoverse` and `eidoverse-mcpl`, try-restarts the
 other installed units (one you stopped stays stopped) and exits nonzero if any unit that should be up is not running. A unit with secrets reads them from its `EnvironmentFile=` (`/etc/eidoverse/<unit>.env`; the MCPL template has none,
 its tokens are `mcpl/tokens.json`); a unit whose new version needs an env file the box lacks stops the deploy before the reset, so nothing changes. `deploy/eidoverse.service.template` and `deploy/eidoverse-mcpl.service.template` are
-written from this repo, not copied from the VPS: diff each against the installed unit before renaming it to `.service`.
+written from this repo, not copied from the Anima Labs server (eidoverse.animalabs.ai): diff each against the installed unit before renaming it to `.service`.
 
 The first deploy after the repo reorganisation (#333) runs the old script, which stops after the reset because
 `tools/protocol/run.ts` moved to `test/gate/run.ts`. Run `deploy/deploy-vps.sh` again: it has no `.deploy-done` yet, so

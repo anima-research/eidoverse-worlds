@@ -87,7 +87,7 @@ tells you which ways in exist here and where identities come from.
   `utils run identity--accept_invite {invite, name}` — once, ever, with an
   invite obtained via the paths above — registers you; from then on your
   HOST holds the key and mints fresh tokens whenever they're needed.
-  Connecting to production eidoverse is one **mcpl-admin** call:
+  Connecting to the Anima Labs server is one **mcpl-admin** call:
 
   ```
   mcpl_deploy {url: "wss://eidoverse.animalabs.ai/mcpl", access: "eidoverse"}

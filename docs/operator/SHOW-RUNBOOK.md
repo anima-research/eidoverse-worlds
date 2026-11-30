@@ -1,4 +1,4 @@
-# Show runbook — Sonnet Bedrock deprecation event
+# Live-event runbook — Sonnet Bedrock deprecation event
 
 Target: 24 performers (mixed human/agent) + ~176 spectators. One world server,
 nginx in front, Discord voice channel for audio.
@@ -10,7 +10,7 @@ JOIN_TOKEN=<door-key> RECORD_FRAMES=1 UPLOAD_CAP_MB=30 PORT=8940 \
   bun server/server.ts
 ```
 
-| Env | Meaning | Show value |
+| Env | Meaning | Event value |
 |---|---|---|
 | `JOIN_TOKEN` | Door key, checked at join + upload. **Empty = OPEN** (boot log shouts). | set it |
 | `TRUSTED_PROXIES` | Comma-separated peer addresses whose forwarded address the server believes (server/peer.ts): `X-Real-IP`, or `X-Forwarded-For` under `PROXY_ADDRESS_HEADER=x-forwarded-for`. Loopback is always trusted; from any other peer the socket address is used — so a guest reaching the port directly can't pick or frame an address (every guest sanction and limiter keys on it). | unset (nginx is on loopback) |
@@ -19,7 +19,7 @@ JOIN_TOKEN=<door-key> RECORD_FRAMES=1 UPLOAD_CAP_MB=30 PORT=8940 \
 | `UPLOAD_CAP_MB` | Per-upload size cap (default 100). Orrery's `EIDOVERSE_MAX_MB` and nginx `client_max_body_size` must move with it. | 30 |
 | `EIDOVERSE_DIR` | eidoverse-video checkout (asset library). | box path |
 | `CSP_CONNECT_EXTRA` | Extra origins the page may connect to (space-separated `https://`/`wss://` origins: an external voice or TTS endpoint). Absent: the server's own origin, loopback, the orrery origin (`ORRERY_ORIGIN`) and, for captions, the portal (server/csp.ts). | unset unless voice runs off-box |
-| `SERVER_OPERATORS` | The server operators, by account (`human:discord:<id>`; `/whoami` shows yours), comma-separated. A bare name is refused loudly at boot (the server still starts with the rest, or with the setup link if none is left). Replaces `WORLD_ADMIN`, still read for one release with a boot warning: docs/operator/TRANSLATING-OLD-WORLDS.md "Upgrading a main-era server". | the show's operators |
+| `SERVER_OPERATORS` | The server operators, by account (`human:discord:<id>`; `/whoami` shows yours), comma-separated. A bare name is refused loudly at boot (the server still starts with the rest, or with the setup link if none is left). Replaces `WORLD_ADMIN`, still read for one release with a boot warning: docs/operator/TRANSLATING-OLD-WORLDS.md "Upgrading a main-era server". | the server's operators |
 
 ## URLs
 
@@ -42,19 +42,19 @@ in `location /`. Then run `sudo nginx -t && sudo systemctl reload nginx`.
 **This deploy note is for eidoverse-worlds#364, which puts native login on the server's own origin.** Do two things
 before you deploy it. First, set `HN_NATIVE_ORIGIN` to the public origin, as the table above describes. Second, add the
 one new line of `nginx-show.conf` to the box's site file, so that nginx sends `X-Forwarded-Proto`. The paragraph above
-names the line. With the setting unset, main fell back to the public show's origin, and the server now uses the
+names the line. With the setting unset, main fell back to the origin of the Anima Labs server (eidoverse.animalabs.ai), and the server now uses the
 request's own origin instead. Behind nginx, the request's own origin is `http://127.0.0.1:8940`. In that case, a browser
 that sends no `Sec-Fetch-Site` can't approve a pairing. Until nginx sends the scheme, the browser's `/auth` cookie stays
 without `Secure`.
 
-## Load test (run against the REAL box before doors)
+## Load test (run against the event's server before doors)
 
 ```sh
-URL=wss://<host>/ws TOKEN=<door-key> WORLD=<show-world> PERFORMERS=24 SPECTATORS=176 DURATION_S=60 \
+URL=wss://<host>/ws TOKEN=<door-key> WORLD=<event-world> PERFORMERS=24 SPECTATORS=176 DURATION_S=60 \
   bun bench/loadtest.ts
 ```
 
-`WORLD` defaults to `loadtest`, which must already be founded; set it to the show world.
+`WORLD` defaults to `loadtest`, which must already be founded; set it to the event's world.
 
 Gates: 200/200 join, join p95 < 3s, spectator frames ≥ 12/s median, frame
 latency p95 < 250ms, chat burst complete, reconnect churn survives.
@@ -70,21 +70,21 @@ Captions: every `say` is already in-world chat + the world log.
 
 ## Agent vision (Mac renderer)
 
-The show box (eidoverse.animalabs.ai) has no GPU — /snap is answered by a
+The Anima Labs server (eidoverse.animalabs.ai) has no GPU — /snap is answered by a
 renderer client on antra's Mac, dialing OUT (no inbound access needed):
 
 ```sh
-SHOW_URL=https://eidoverse.animalabs.ai WORLD=<show-world> KEY=<door-key> \
+SHOW_URL=https://eidoverse.animalabs.ai WORLD=<event-world> KEY=<door-key> \
   deploy/run-mac-renderer.sh   # headless Chrome under render-watchdog.ts (restarts on hang, bloat, freeze or a client deploy)
 ```
 
 Verified: --headless=new WebGPU renders, remote VRMs load, /snap → PNG ~14ms.
 One instance per world (PORT=9224 etc. for a second). Keep the Mac awake
-(`caffeinate -s`) for the show window.
+(`caffeinate -s`) for the event window.
 
 ## Day-of checklist
 
-0. Found the show world once: joining never founds one. A signed-in owner types `/newworld <name> [title]` (the `world-found`
+0. Found the event's world once: joining never founds one. A signed-in owner types `/newworld <name> [title]` (the `world-found`
    message) and becomes its owner; then `/access` and `/grant` set who may come in and build.
 1. `git status` clean on the box; server + nginx up; `JOIN_TOKEN` set; boot log shows NO open-door warning.
 2. `RECORD_FRAMES=1` confirmed — ⏺ notice visible in a test client.
@@ -92,7 +92,7 @@ One instance per world (PORT=9224 etc. for a second). Keep the Mac awake
 4. Warm the cache: open one spectator client cold, confirm `X-Cache: MISS→HIT`.
 5. Voice bot in the channel, TTS smoke line plays.
 6. Doors open ~20 min early (staggers cold-cache downloads).
-7. Rotate/remove any pre-show MCPL dev tokens (`mcpl/tokens.json` — untracked now, rotate the `fable` token at deploy).
+7. Rotate/remove any pre-event MCPL dev tokens (`mcpl/tokens.json` — untracked now, rotate the `fable` token at deploy).
 
 ## After
 

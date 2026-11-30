@@ -48,7 +48,7 @@ curl -LO https://github.com/KhronosGroup/KTX-Software/releases/download/v4.4.2/K
 # binaries at ktx/bin/toktx.exe — point KTX2_TOKTX at it
 ```
 
-## Linux (the show VPS is Ubuntu) — the .deb, or portable
+## Linux (the Anima Labs server is Ubuntu) — the .deb, or portable
 
 The release ships `Linux-x86_64` as `.deb`, `.rpm` and `.tar.bz2`. The .deb
 puts `toktx` and `ktx` on PATH, which is all the probe needs:
@@ -67,8 +67,8 @@ Under systemd the world server's PATH is not your shell's (the same reason
 upload.ts spawns `process.execPath` and not `bun`): put
 `Environment=KTX2_TOKTX=/usr/bin/toktx` in the unit, or the boot sweep logs
 `no encoder` and no new variant is built: a `?ktx2=<key>` answer (the key `/version` publishes) is a variant already in
-`assets/opt/` if there is one, else webp. So a KTX2 answer doesn't show the encoder is on PATH now. That is the show box's
-state as of 2026-08-24 — verified from outside: every library and store
+`assets/opt/` if there is one, else webp. So a KTX2 answer doesn't show the encoder is on PATH now. That is the state of the Anima Labs server (eidoverse.animalabs.ai)
+as of 2026-08-24 — verified from outside: every library and store
 model fetched with `?ktx2=1` (that day's key) came back `EXT_texture_webp`, none
 `KHR_texture_basisu`. The §20 arc is built and dormant there until this
 lands.
