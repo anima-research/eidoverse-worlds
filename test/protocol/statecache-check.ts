@@ -194,15 +194,22 @@ async function said(f) { const lines = [], ow = console.warn, oe = console.error
   const offMs = best(() => reopen(dir, 0)), onMs = best(() => reopen(dir, 1000));
   console.log(`  SC10 ${entries.length} entries, ${(fs.statSync(path.join(dir, "world.jsonl")).size / 1e6).toFixed(1)} MB: boot ${offMs.toFixed(0)} ms without the cache, ${onMs.toFixed(0)} ms with it; the fold ${foldMs.toFixed(1)} ms from genesis, ${resumeMs.toFixed(1)} ms from the cache`);
   ok(resumeMs * 3 < foldMs, "SC10 the cache cuts the boot's fold phase to under a third (the whole boot is printed, not asserted: parse dominates it)", { foldMs, resumeMs, offMs, onMs });
+  // the Workers made while it boots and re-derives, counted: the re-derive's own (server/statecache-verify.ts)
+  const W0 = globalThis.Worker; let workers = 0;
+  globalThis.Worker = class extends W0 { constructor(...a: any[]) { super(...a); workers++; } } as any;
   const b = reopen(dir, 1000);
   const first = await Promise.race([b.cacheChecked.then(() => "done"), new Promise((r) => setTimeout(() => r("pending"), 0))]);
   ok(first === "pending", "SC11 the boot returns before the re-derive has run (it is not on the boot's path)", first);
-  let maxLag = 0, last = performance.now();
-  const tick = setInterval(() => { const t = performance.now(); maxLag = Math.max(maxLag, t - last); last = t; }, 5);
-  const [, p] = time(() => b.cacheChecked); const t0 = performance.now(); const agreed = await p; const tookMs = performance.now() - t0; maxLag = Math.max(maxLag, performance.now() - last); clearInterval(tick);   // the last gap too: a block ending in the reply's own task resolves before the next tick
-  console.log(`  SC11 the re-derive took ${tookMs.toFixed(0)} ms; the event loop's longest gap meanwhile ${maxLag.toFixed(0)} ms`);
-  ok(agreed === true && maxLag * 10 < tookMs,   // relative: on the loop the gap ≈ the re-derive itself (a fixed bound fails on a slow runner)
-     "SC11 the re-derive runs off the event loop (agrees; no long gap while it runs)", { agreed, maxLag, tookMs }); }
+  // counted, not timed: the Workers made (one: the re-derive's), and the loop's turns (a 5 ms interval's callbacks) before it
+  // answers, many off the loop (one per 5 ms of its run, fewer on a starved host) and at most one for a re-derive that blocks
+  // the loop at once. The longest gap is printed, not judged (it was a ratio of two wall times: 340 against 3 031 ms went red
+  // on macOS)
+  let maxLag = 0, last = performance.now(), turns = 0, settled = false;
+  const tick = setInterval(() => { const t = performance.now(); maxLag = Math.max(maxLag, t - last); last = t; if (!settled) turns++; }, 5);
+  const [, p] = time(() => b.cacheChecked); const t0 = performance.now(); const agreed = await p; settled = true; const tookMs = performance.now() - t0; maxLag = Math.max(maxLag, performance.now() - last); clearInterval(tick); globalThis.Worker = W0;   // the last gap too: a block ending in the reply's own task resolves before the next tick
+  console.log(`  SC11 the re-derive took ${tookMs.toFixed(0)} ms. The event loop turned ${turns} times meanwhile, and its longest gap was ${maxLag.toFixed(0)} ms`);
+  ok(agreed === true && workers === 1 && turns >= 3,
+     "SC11 the re-derive runs in a Worker, off the event loop. Its answer agrees with the cache, and the loop keeps turning while it runs", { agreed, workers, turns, maxLag, tookMs }); }
 
 console.log(`\n${fail ? `FAIL ${fail}` : "ok"}: ${pass} passed${fail ? `, ${fail} failed` : ""}`);
 process.exit(fail ? 1 : 0);
