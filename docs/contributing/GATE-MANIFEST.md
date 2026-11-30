@@ -643,7 +643,7 @@ time.
 | 461 | access-panel | browser | `test/protocol/access-panel-probe.ts` | Chromium | ? | 300 s |
 | 462 | lock-strength | browser | `test/client/lock-strength-test.ts` | Chromium | 10 s | 180 s |
 | 463 | swim-lists | browser | `test/client/swim-lists-test.ts` | Chromium | 10 s | 180 s |
-| 464 | build-client | browser | `test/protocol/build-probe.ts` | Chromium | 85 s | 425 s |
+| 464 | build-client | browser | `test/protocol/build-probe.ts` | Chromium | 115 s | 575 s |
 | 465 | comps-parity | browser | `test/client/comps-parity-test.ts` | Chromium | ? | 300 s |
 | 466 | world-card | browser | `test/client/world-card-probe.ts` | Chromium | ? | 300 s |
 | 467 | shiplist-probe | browser | `test/protocol/shiplist-probe.ts` | Chromium | 197 s | 985 s |
@@ -656,5 +656,5 @@ time.
 | 474 | clone-discard | browser | `test/client/clone-discard-check.ts` | Chromium | ? | 300 s |
 | 475 | client-tools | browser | `test/harness/run-client.ts --import-only --skip-suites --strict-env` | Chromium | 202 s | 1010 s |
 
-Lanes: core 18 suites (~79 s), main 435 (~2397 s), browser 22 (~1304 s); 475 suites in all.
+Lanes: core 18 suites (~79 s), main 435 (~2397 s), browser 22 (~1334 s); 475 suites in all.
 <!-- END GENERATED -->
