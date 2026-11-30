@@ -1,8 +1,8 @@
 // test/harness/gpu-noise.ts: the two headless GPU noise texts are dropped only when the page says its GPU is gone,
-// every other text is kept, and a page that can't answer counts as live (#380 review, finding 1). Pure: no browser.
+// every other text is kept, a page that can't answer counts as live, and no list at all is red (#380 review). Pure.
 //
 //   bun test/harness/gpu-noise-test.ts
-import { realErrors, beyondGpuNoise, GPU_GONE_EXPR } from "./gpu-noise.ts";
+import { realErrors, beyondGpuNoise, GPU_GONE_EXPR, NO_LIST } from "./gpu-noise.ts";
 import { suite } from "../gate/suite.ts";
 
 const { check, done } = suite("gpu-noise-test");
@@ -50,5 +50,14 @@ for (const [what, answer] of cases) {
   const r = await ask(answer);
   check(`G7 a page that can't answer counts as live: ${what}`, r.gpuGone === false && r.dropped === 0 && r.real.length === both.length, { gpuGone: r.gpuGone, dropped: r.dropped });
 }
+
+// no list at all (window.__errs missing: the seed never ran) is one real error, gone or live: main's comps-parity row was red then
+const notLists: [string, unknown][] = [["undefined", undefined], ["null", null], ["a string", ""], ["an array-like", { length: 0 }]];
+for (const [what, errs] of notLists) for (const gone of [true, false]) {
+  const r = realErrors(errs, gone);
+  check(`G8 no error list (${what}, GPU ${gone ? "gone" : "live"}) is red: NO_LIST`, r.length === 1 && r[0] === NO_LIST, r);
+}
+const none = await beyondGpuNoise(undefined, async () => true);
+check("G9 …and through beyondGpuNoise: one real error, nothing dropped, no note", none.real.length === 1 && none.dropped === 0 && none.note === "", none);
 
 done();

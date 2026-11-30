@@ -73,11 +73,9 @@ if (process.env.EDIT_SHOT) {
   console.log(`  screenshot → ${process.env.EDIT_SHOT}`);
 }
 // headless Chrome takes the WebGPU device away: the sky's finish and its error scopes then complain (gpu-noise.ts: dropped
-// only once it's gone)
-// no window.__errs = the seed never ran and the row saw nothing: red (main read a missing list as no errors)
-const pageErrs = await evalJson(`window.__errs`);
-const { real: errs, gpuGone, dropped, note } = await beyondGpuNoise(Array.isArray(pageErrs) ? pageErrs : [], evalJson);
-check('no page errors (beyond headless GPU noise)', Array.isArray(pageErrs) && errs.length === 0, JSON.stringify(Array.isArray(pageErrs) ? { gpuGone, dropped, errs } : { errs: pageErrs ?? null }));
+// only once it's gone; no window.__errs at all is red: the seed never ran and the row saw nothing)
+const { real: errs, gpuGone, dropped, note } = await beyondGpuNoise(await evalJson(`window.__errs`), evalJson);
+check('no page errors (beyond headless GPU noise)', errs.length === 0, JSON.stringify({ gpuGone, dropped, errs }));
 
 console.log(`\n${tally.passed} passed, ${tally.failed} failed${note}`);   // note: gpu-noise.ts
 if (tally.failed) await die(1, 'colour-picker-bench: FAILED');
