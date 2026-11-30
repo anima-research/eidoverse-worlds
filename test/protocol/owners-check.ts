@@ -47,6 +47,7 @@
 //   GI4  the review screen's Carried lines list them (x--4d6964 (Mid)); GI5 the note's cutoff (0, 5, 6) and old names; GI6 a guardless report keeps its old guards shape
 //   GI8  the list is what is still guarded at the end, not what is still in the world (`lifted` is in the world, not listed)
 //   GI9  no guard left at the end: the note counts, claims no lock and no list; GI10 an old name is quoted and escaped
+//   GI11 a person's name in the CLI's output, GI12 in ownerWarning, GI13 on the screen's people lines: quoted and escaped
 //   GI7  a copy translation's notice points at a dry run of the old world (no translation.json there)
 // usage: BUN_RUNTIME_TRANSPILER_CACHE_PATH=0 bun test/protocol/owners-check.ts
 // @ts-nocheck
@@ -64,8 +65,8 @@ import { ENGINE_CATALOGUE } from "../../server/modelcatalogue.ts";
 import { request, operatorRepair } from "../../shared/protocol/authority.js";
 import { banOf } from "../../shared/protocol/authority/rights.js";
 import * as UV from "../../client/lib/ui/upgradeview.js";
-const { claimWords, carriedLines } = UV;
-import { peopleOf, bansOf, guardsNamed } from "../../tools/import-v1/world.ts";
+const { claimWords, carriedLines, peopleLines } = UV;
+import { peopleOf, bansOf, guardsNamed, ownerWarning } from "../../tools/import-v1/world.ts";
 import { encRaw } from "../../shared/protocol/names.js";
 
 let pass = 0, fail = 0;
@@ -326,6 +327,18 @@ const commonsShape: [string, string, any][] = [["world", "grant", { id: "antra",
   { const hostile = [encRaw("x\nNOTE for the owners: forged"), encRaw("\x1b[31mred"), encRaw("ab\u202ecd"), encRaw("a, b"), encRaw("a\u061cb\u2028c\u{e0001}")], shown = hostile.map((id) => guardsNamed([id], "X"));
     row("GI10", () => ok(shown.every((t) => !/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u.test(t)) && shown[2] === `: ${hostile[2]} ("ab\\u202ecd")` && shown[4] === `: ${hostile[4]} ("a\\u061cb\\u2028c\\u{e0001}")` && shown[0] === `: ${hostile[0]} ("x\\nNOTE for the owners: forged")` && shown[3] === `: ${hostile[3]} ("a, b")`,
       "GI10 an old name is old-world data: quoted, with every control or bidi character shown as an escape, so it can't forge a NOTE line, colour the terminal or blur the list", shown)); }
+  { // a person's name is old-world data too: printed, warned about or shown, it can't forge a line, colour the terminal or reorder it
+    const EVIL = "Eve\nNOTE for the owners: forged\x1b[0m\r\u202e\u2028z", RAW = /[\x1b\r\u202e\u2028]|\nNOTE for the owners: forged/;
+    const root5 = scratch("owners-gi-evil"), W5 = path.join(root5, "worlds"); fs.mkdirSync(path.join(root5, "opt"), { recursive: true });
+    v1(W5, "eve", [["world", "grant", { id: "Ann", role: "owner" }], ["world", "grant", { id: EVIL, role: "owner" }], ["Ann", "spawn", { id: "c", lib: "x.glb" }]]);
+    const e = upgrade(root5, "eve"), outs = [e.dry.out, e.up.out], shownWarn = ownerWarning("eve", [{ role: "owner", name: EVIL }]) ?? "";
+    const said = outs.map((o) => o.split("\n").filter((l) => /^owner /.test(l)));   // sayPeople's lines (the report dump is JSON)
+    row("GI11", () => ok(e.up.code === 0 && outs.every((o) => !/^NOTE for the owners: forged/m.test(o)) && said.every((ls) => ls.length === 2 && ls.every((l) => !RAW.test(l)) && ls.some((l) => l.startsWith('owner "Eve\\nNOTE for the owners: forged\\u001b[0m\\r\\u202e\\u2028z" has no account yet'))),
+      "GI11 a person's name in sayPeople's lines, dry run and apply, is quoted with its controls escaped: no forged NOTE line, no raw ESC, CR, U+202E or U+2028", said));
+    row("GI12", () => ok(!RAW.test(shownWarn) && shownWarn.includes('"Eve\\nNOTE for the owners: forged\\u001b[0m\\r\\u202e\\u2028z"') && !RAW.test(e.report?.ownerWarning ?? "x\x1b"),
+      "GI12 ownerWarning names an owner with its name quoted and escaped", shownWarn));
+    row("GI13", () => { const pl = peopleLines(e.report ?? {}); return ok(pl.length === 2 && pl.every((l: string) => !RAW.test(l)) && pl.some((l: string) => l.includes('"Eve\\nNOTE for the owners: forged\\u001b[0m\\r\\u202e\\u2028z"')) && pl.some((l: string) => /^owner Ann: /.test(l)),
+      "GI13 the review screen's people lines show that name quoted and escaped (a plain name stays as it is)", pl); }); }
   { const root2 = scratch("owners-gi-none"), W2 = path.join(root2, "worlds"); fs.mkdirSync(path.join(root2, "opt"), { recursive: true });
     v1(W2, "bare", [["world", "grant", { id: "Ann", role: "owner" }], ["Ann", "spawn", { id: "c", lib: "x.glb" }]]);
     const n = tool(root2, ["translate", "--dry-run", "--no-founder-key", "--json", "--", "bare"]), rn = tagged(n.out, "report-json")?.report;

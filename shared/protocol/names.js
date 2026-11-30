@@ -102,8 +102,11 @@ export function dec(s) {
 /** An id with the name it escapes beside it, quoted, for a person to read: x--4d6964 → x--4d6964 ("Mid"); any other id as
  *  it is. The name is old-world data, so it is quoted as JSON, and every control, format (bidi, zero-width, tag) or line or
  *  paragraph separator shows as \uXXXX (\u{XXXXX} above U+FFFF): it can't start a line on a terminal, colour or reorder it. */
-export const idWithName = (id) => { const n = dec(id); return n != null && n !== id
-  ? `${id} (${JSON.stringify(n).replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, (c) => { const h = c.codePointAt(0).toString(16); return h.length > 4 ? `\\u{${h}}` : `\\u${h.padStart(4, "0")}`; })})` : id; };
+const quoted = (s) => JSON.stringify(s).replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, (c) => { const h = c.codePointAt(0).toString(16); return h.length > 4 ? `\\u{${h}}` : `\\u${h.padStart(4, "0")}`; });
+export const idWithName = (id) => { const n = dec(id); return n != null && n !== id ? `${id} (${quoted(n)})` : id; };
+/** A person's name, for a person to read: as it is when plain, else quoted and escaped as idWithName's (a name is old-world
+ *  data too: a newline, an escape or a bidi character in it can't forge a line, colour the terminal or reorder it). */
+export const nameShown = (s) => (/^[^\p{Cc}\p{Cf}\p{Zl}\p{Zp}"\\]*$/u.test(String(s)) ? String(s) : quoted(String(s)));
 
 // ---- display names for actors ----
 // An actor is an opaque id, u- + 20 base32 (server/directory.ts) or 24 (reserved: docs/decisions/LOG-VOCABULARY.md P3).

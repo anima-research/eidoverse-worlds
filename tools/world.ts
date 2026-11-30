@@ -30,6 +30,7 @@ import { foundWorld, isWorldSaved } from "../server/worldlog.ts";
 import { syncDir, syncTree } from "../server/durable.ts";
 import { translateV1World, reportV1World, warmHulls, guardsNamed, approvalProblem, makeApproval, ownerWarning, ownerRecognised, oldOwners, ownerlessRefusal, NO_FOUNDER, translatorProvenance, type Approval } from "./import-v1/world.ts";
 import { contentAddressOf } from "../server/eidoindex.ts";
+import { nameShown } from "../shared/protocol/names.js";
 import { custodyAt } from "../server/custody.ts";
 import { custodyFileIn } from "../server/keyfiles.ts";
 import { openLive, isWorldDir, SWAP_MARKER, isSwapUnfinished } from "../server/livehost.ts";
@@ -120,8 +121,8 @@ const sha = (f: string): string => fs.statSync(f).isDirectory()   // a directory
   : crypto.createHash("sha256").update(fs.readFileSync(f)).digest("hex");
 /** Who holds a role and whether an account is bound to them: one line each, the unbound with the command that binds them. */
 function sayPeople(people: any[] = []) {
-  for (const p of people) console.log(p.account ? `${p.role} ${p.name}: bound to their account (${p.account}:…, from ${p.from})`
-    : `${p.role} ${p.name} has no account yet (${p.why}): bind with ${p.bind}`);
+  for (const p of people) console.log(p.account ? `${p.role} ${nameShown(p.name)}: bound to their account (${p.account}:…, from ${p.from})`
+    : `${p.role} ${nameShown(p.name)} has no account yet (${p.why}): bind with ${p.bind}`);
 }
 /** `--dry-run`: the report and its hash, printed; nothing written but the custody key on first use (identitySalt). Exit 1 when the translation would be refused. */
 function dryRun(D: string, name: string, words = name) {   // words: the command's own world name(s), `old new` in the two-name form

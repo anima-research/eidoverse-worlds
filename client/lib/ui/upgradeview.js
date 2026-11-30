@@ -1,7 +1,7 @@
 // client/lib/ui/upgradeview.js — the splash of a world saved in an older format: the server's words, the doc, and (an operator or its owner)
 // Upgrade world… → the dry-run report → Back up and upgrade → where the backup is. The server runs the CLI (server/upgrade.ts).
 import { OLD_FORMAT_DOC, IF_YOU_RUN_IT } from '../../../shared/oldformat.js';
-import { idWithName } from '../../../shared/protocol/names.js';
+import { idWithName, nameShown } from '../../../shared/protocol/names.js';
 
 const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = String(text); return e; };
 
@@ -49,6 +49,8 @@ export function carriedLines(R) {
   if (R.source?.unparsedLines) carried.push(`${R.source.unparsedLines} line(s) of the old log don't parse and are dropped`);
   return carried;
 }
+/** The report's people with a role, one line each, as reportView shows them. */
+export const peopleLines = (R) => (R.people ?? []).map((p) => p.account ? `${p.role} ${nameShown(p.name)}: bound to their account (${p.account}, from ${p.from})` : `${p.role} ${nameShown(p.name)}: no account yet (${p.why}); bind with ${p.bind}`);
 /** The dry-run report as a person reads it: what carries, what is mapped, what has no home, what is refused. */
 function reportView(report, hash) {
   const R = report ?? {}, box = el('div', 'sp-up-report');
@@ -56,7 +58,7 @@ function reportView(report, hash) {
   box.append(section('Mapped', (R.mapped ?? []).map((m) => `${m.feature} on ${m.id} → ${(m.into ?? []).join(', ') || '(nothing new)'}`)));
   box.append(section('Unmapped, kept as imported', (R.unmapped ?? []).map((u) => `${u.component} on ${u.id}: ${(u.fields ?? []).join(', ')} (${u.as})`)));
   box.append(section('Dropped by design', Object.entries(R.dropped ?? {}).map(([k, v]) => `${k}: ${typeof v === 'string' ? v : JSON.stringify(v)}`)));
-  box.append(section('People with a role', (R.people ?? []).map((p) => p.account ? `${p.role} ${p.name}: bound to their account (${p.account}, from ${p.from})` : `${p.role} ${p.name}: no account yet (${p.why}); bind with ${p.bind}`)));
+  box.append(section('People with a role', peopleLines(R)));
   box.append(section('Banned', (R.bans ?? []).map((b) => b.account ? `${b.name}: holds against their account (${b.account}, from ${b.from})${b.check ? `; check it: ${b.check}` : ''}` : `${b.name}: no account yet (${b.why}), so it holds against no one who signs in; bind with ${b.bind}`)));
   const cw = claimWords(R.claim); if (cw) box.append(el('p', 'sp-up-claim', cw));
   if (R.ownerWarning) box.append(el('p', 'sp-up-err sp-up-owners', `Warning: ${R.ownerWarning}`));
