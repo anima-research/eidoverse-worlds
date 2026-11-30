@@ -1,6 +1,6 @@
 # Underwater renderer adapter — optional presence fields
 
-No new verb or log dialect. The sequencer already relays three-dimensional,
+No new verb or log dialect. The world server already relays three-dimensional,
 Y-up, metre-valued positions, including negative Y. Swimming and vehicle physics
 remain with the body's client. Buildings and terrain need not be realized by
 every renderer: the Unreal prototype currently realizes presence and live chat

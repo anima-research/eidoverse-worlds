@@ -32,7 +32,7 @@ The `bin/` + `lib/` sibling layout is load-bearing: the tools link
 `@rpath/libktx.4.dylib` with an `@executable_path/../lib` rpath. If
 Gatekeeper still refuses ("killed"): `codesign --force --sign - ~/ktx-tools/bin/*`.
 
-Then run the sequencer with:
+Then run the world server with:
 
 ```sh
 KTX2_TOKTX=~/ktx-tools/bin/toktx bun server/server.ts
@@ -63,7 +63,7 @@ Portable, no root: `tar xjf KTX-Software-4.4.2-Linux-x86_64.tar.bz2` and
 point `KTX2_TOKTX` at `<extracted>/bin/toktx` (the `bin/` + `lib/` sibling
 layout is load-bearing here too — the tools find `libktx` by rpath).
 
-Under systemd the sequencer's PATH is not your shell's (the same reason
+Under systemd the world server's PATH is not your shell's (the same reason
 upload.ts spawns `process.execPath` and not `bun`): put
 `Environment=KTX2_TOKTX=/usr/bin/toktx` in the unit, or the boot sweep logs
 `no encoder` and no new variant is built: a `?ktx2=<key>` answer (the key `/version` publishes) is a variant already in
@@ -76,12 +76,12 @@ lands.
 ## Either platform
 
 The negotiation key a client sends (`?ktx2=<key>`) is a generation, defined
-once in `shared/ktx2.js` and **published by the running sequencer on
+once in `shared/ktx2.js` and **published by the running world server on
 `/version`** (`ktx2Key`, no-store). The browser uses only what `/version`
 handed it — never the served file: in the `git pull` → restart window the old
 process serves the new file, and a client that read the key off disk asked a
 server that did not know it and got pinned (the =2 collision, 2026-08-24).
-No key on `/version` (an older sequencer) means the client does not negotiate
+No key on `/version` (an older world server) means the client does not negotiate
 at all, which is always safe. Bump the key when a flagged answer has been
 served with the wrong caching — the old key's cache entries are simply never
 asked for again (a purge cannot reach browsers). The fall-through answer under

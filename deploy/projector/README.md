@@ -64,7 +64,7 @@ decision, made by the screen comp's source allow-list, not here.
 - No video through the house SFU (route B). The client plays a URL either
   way, so that swap is a later choice, not a rewrite.
 - No recording (`playback: false`). A movie night is not an archive.
-- No TLS. Put it behind the same reverse proxy as the sequencer when it
+- No TLS. Put it behind the same reverse proxy as the world server when it
   leaves the LAN; mediamtx also terminates TLS itself if preferred.
 
 ## The captioner

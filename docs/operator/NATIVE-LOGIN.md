@@ -32,7 +32,7 @@ or Discord OAuth configuration changes, world verbs, or fold changes are needed.
 Pending grants are process-local (restart cancels them), capped at 256 and five
 minutes, with 30 starts/minute and 1200 route requests/minute globally. Deployment
 behind multiple workers would need sticky routing or a shared atomic grant store.
-The current single sequencer needs no additional storage. Native sessions use the
+The current single world server needs no additional storage. Native sessions use the
 existing private session persistence. Re-login is required after native expiry.
 
 The pairing page's origin is `ownOrigin` in server/auth.ts, and the socket guard below uses the same origin. `ownOrigin`

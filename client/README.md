@@ -1,6 +1,6 @@
 # client
 
-The browser client. The sequencer serves this directory as static files; nothing is built or bundled.
+The browser client. The world server serves this directory as static files; nothing is built or bundled.
 
 - **Entry:** `client/index.html` loads `client/main.js`. A device that can't hold a 3D world gets `client/lite.js` instead (chat, actions, who's here); `index.html` chooses between them.
 - **Read first:** `client/lib/base.js` (the renderer-free substrate: bus, config, helpers) and `client/lib/core.js` (renderer, scene, camera). A module that never touches the GPU imports `base.js`, not `core.js`.

@@ -1,9 +1,9 @@
 # Show runbook — Sonnet Bedrock deprecation event
 
-Target: 24 performers (mixed human/agent) + ~176 spectators. One sequencer,
+Target: 24 performers (mixed human/agent) + ~176 spectators. One world server,
 nginx in front, Discord voice channel for audio.
 
-## Sequencer
+## World server
 
 ```sh
 JOIN_TOKEN=<door-key> RECORD_FRAMES=1 UPLOAD_CAP_MB=30 PORT=8940 \

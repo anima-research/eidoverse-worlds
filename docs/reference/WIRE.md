@@ -132,7 +132,7 @@ Every message belongs to exactly one plane:
   log's line count for an admin, else 0. `briefing` is `{motd, docs: [{title,
   url, version}]}`: each `url` is absolute at the server's public origin when
   `HN_NATIVE_ORIGIN` is set to an http(s) one, and otherwise relative to the
-  sequencer's HTTP base (resolve it against that base with a trailing `/`), and
+  world server's HTTP base (resolve it against that base with a trailing `/`), and
   `version` is `sha256:` and the hex digest of the bytes `GET /agents.md`
   serves at the join, the route's ETag quoted; when the guide can't be read,
   `docs` is empty and the motd says so.

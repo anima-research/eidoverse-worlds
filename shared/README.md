@@ -2,7 +2,7 @@
 
 One copy of the facts. This directory is written so any of the three
 runtimes can import it verbatim — the browser client (native ESM over HTTP at
-`/shared/…`), the sequencer (Bun, from disk), and the mcpl agent — so shared
+`/shared/…`), the world server (Bun, from disk), and the mcpl agent — so shared
 derivations (time of day, weather segments, particle meaning, and
 the whole fold) come out of exactly one function everywhere. AGENTS.md's "the
 fold is sacred" rule is true by construction only for code that lives here;

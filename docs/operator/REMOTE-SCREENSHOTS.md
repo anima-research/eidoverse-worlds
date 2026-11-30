@@ -4,7 +4,7 @@ Headless clients call the MCPL tool `screenshot {view:"first"|"third"|"selfie"}`
 An optional `renderer:"unreal"|"browser"|"auto"` selects the implementation;
 auto prefers an available Unreal donor, otherwise a legacy browser donor.
 HTTP equivalents use `GET /snap?world=water&follow=ID&view=first&renderer=unreal`.
-No GPU or Unreal runtime is required on the sequencer or headless client.
+No GPU or Unreal runtime is required on the world server or headless client.
 
 ## Native donation (ephemeral protocol, not a log verb)
 
@@ -99,7 +99,7 @@ player viewport.
 
 ```sh
 bun test/harness/bun-test.ts test/server/screenshots-test.ts   # the broker: queue, deadlines, retryable failures, roamers, the sweep
-bun test/server/snapframe-test.ts                 # the real route and sockets, a throwaway sequencer; each outcome's status and log line, SNAP_TIMEOUT_SEC
+bun test/server/snapframe-test.ts                 # the real route and sockets, a throwaway world server; each outcome's status and log line, SNAP_TIMEOUT_SEC
 bun test/client/snap-settle-test.ts               # the renderer waits for the world as long as `wait` says
 bun test/shared/door-wording-test.ts              # the MCPL screenshot tool: its words and its retries
 bun test/client/roaming-renderer-check.ts       # end to end in a real browser, its own scratch server
@@ -109,7 +109,7 @@ Settings (world server's service): `SNAP_TIMEOUT_SEC` (frame window, 12), `SNAP_
 this long after a start, 30), `SNAP_SWEEP_EVERY_SEC` (the sweep's timer, 15). On the MCPL door's own service:
 `SNAP_CALL_BUDGET_MS` (one screenshot call, retries included, 57000; raise it with a slow renderer's frame window).
 
-For the Unreal integration probe, `bun tools/operator/snap-native.ts` holds an isolated throwaway sequencer open on
+For the Unreal integration probe, `bun tools/operator/snap-native.ts` holds an isolated throwaway world server open on
 127.0.0.1:18998 (it refuses an occupied port) with a local-only test pose controller on :18994. Run Unreal's
 `Tools/eidoverse/test_remote_capture.py`, then the external
 `Tools/eidoverse/capture_remote_views.ts` to collect first/third/selfie, surface,
@@ -157,7 +157,7 @@ A renderer is normally pinned to one world, so an agent building alone in its ow
 (503). A **roaming** renderer serves whatever world needs it:
 
 - Start one with the watchdog's `ROAM=1` (URL flag `&roam`; name `mac-gpu-roam-<WORLD>`). It joins `WORLD` first and
-  is free to move. To be sent into invite-only worlds its `KEY` must be the sequencer's `RENDERER_TOKEN`
+  is free to move. To be sent into invite-only worlds its `KEY` must be the world server's `RENDERER_TOKEN`
   (`server/config.ts`); with the ordinary door key it serves the other worlds only.
 - **On demand:** a screenshot asked of a world no renderer serves sends an idle roamer there (`renderer-travel`, an
   in-page re-join), waits for it to arrive (up to 25 s), and dispatches the screenshot to it. It stays until another
