@@ -913,10 +913,15 @@ try {
       // 17: the 16 crates and the chair
       await page(`(await import('/lib/edit/selection.js')).set(${JSON.stringify([...GN, "mm-chair"])}); return true;`);
       let n0 = myActs().length;
+      // what the status bar showed, recorded as it changes: the 6 s hint is read from its own appearance, not from the bar after the
+      // row's fixed waits (1.5 s for an arm that must not come, 1.5 s for a write that must not), which at a timeout scale of 2 or one
+      // long frame gap outlast it (Winifred, #352 review of 400af0c51, 2)
+      await page(`const b = document.getElementById('hintbar'); globalThis.__barSeen = [b.textContent]; globalThis.__barObs?.disconnect();
+        globalThis.__barObs = new MutationObserver(() => __barSeen.push(b.textContent)); __barObs.observe(b, { subtree: true, childList: true, characterData: true }); return true;`);
       await gesture(atG, [atG[0] + 30, atG[1] + 10], undefined, { arms: false });
       await waitDisk(() => myActs().length > n0, 1500); await frames(3);
       const loc24 = await localOf([...GN, "mm-chair"]);
-      const said = await evalJson(`document.body.innerText.includes('at most 16')`);
+      const said = await evalJson(`(globalThis.__barObs.disconnect(), __barSeen.some((t) => t.includes('at most 16')))`);
       check("MM20 a mesh drag of one of 17 selected things refuses to arm: nothing moves, here or on the record, and the status bar says at most 16",
         myActs().length === n0 && [...GN, "mm-chair"].every((n, i) => near(loc24?.[i], P0[n]) && near(pose(n), P0[n])) && said, { acts: actsSince(n0), said, lead: [loc24?.[0], P0["mm-g0"]] });
       await page(`(await import('/lib/edit/build.js')).setTool('move'); (await import('/lib/edit/selection.js')).set(${JSON.stringify([...GN, "mm-chair"])}); return true;`);
