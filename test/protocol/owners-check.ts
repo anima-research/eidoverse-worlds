@@ -247,7 +247,7 @@ const commonsShape: [string, string, any][] = [["world", "grant", { id: "antra",
   const a = request(live(), rue, "delete", { id: "shed", component: "lock" }), b = request(live(), pip, "delete", { id: "gate", component: "lock" });
   row("CL5", () => ok(u.up.code === 0 && a?.ok && b?.ok && live().state().entities.shed.c.lock === undefined,
     "CL5 claimed by its upgrader: a regular (a newcomer, the placer) is builder and lifts the old world's lock and guard; nobody is locked out", { code: u.up.code, out: u.up.out.slice(-300), a: a?.refused, b: b?.refused }));
-  row("GI3", () => ok(/NOTE for the owners: the old world had 1 guarded thing, and the translation turned its guard into a lock\. The guarded thing still had its guard at the end: gate\. A lock/.test(u.up.out) && u.report?.guards?.ids?.length === 1,
+  row("GI3", () => ok(/NOTE for the owners: the old world had 1 guarded entity, and the translation turned its guard into a lock\. The guarded entity still had its guard at the end: gate\. A lock/.test(u.up.out) && u.report?.guards?.ids?.length === 1,
     "GI3 five or fewer still guarded: the notice names them all and points nowhere else (CL5's one guard)", u.up.out.split("\n").find((l) => l.startsWith("NOTE for the owners")) ?? null));
   { // (fixF, row 22) main let everyone build an ownerless world: here everyone is builder, rank and all; never moderator
     const w = live(), q = (who: string, verb: string, args: any) => request(w, who, verb, args);
@@ -299,7 +299,7 @@ const commonsShape: [string, string, any][] = [["world", "grant", { id: "antra",
   { const ents = fold(readLog(fs.readFileSync(path.join(W, "keep", "world.jsonl")))).entities ?? {};
     row("GI8", () => ok(ents.lifted && ents.lifted.c?.lock === undefined && !g?.ids?.includes("lifted") && /still guarded at the end: /.test(line(u.report) ?? ""),
       "GI8 the list is what is still guarded at the end, not what is still in the world: `lifted` (guarded, then unguarded) is in the new world, unlocked, and not listed, and the screen says 'still guarded at the end'", { lifted: ents.lifted?.c, line: line(u.report) })); }
-  row("GI2", () => ok(u.up.code === 0 && /NOTE for the owners: the old world had 9 guarded things, and the translation turned each guard into a lock\. 7 of those things still had their guard at the end: alpha, beta, eta, kappa, nu and 2 more \(translation\.json's guards lists them all\)\. /.test(u.up.out)
+  row("GI2", () => ok(u.up.code === 0 && /NOTE for the owners: the old world had 9 guarded entities, and the translation turned each guard into a lock\. 7 of those entities still had their guard at the end: alpha, beta, eta, kappa, nu and 2 more \(translation\.json's guards lists them all\)\. /.test(u.up.out)
     && same(JSON.parse(fs.readFileSync(path.join(W, "keep", "translation.json"), "utf8")).guards, g?.ids),
     "GI2 the in-place apply's notice names the first five still guarded and how many more, pointing at translation.json, which keeps them all", u.up.out.split("\n").find((l) => l.startsWith("NOTE for the owners")) ?? u.up.out.slice(-400)));
   row("GI4", () => ok(line(u.report) === "the old world had 9 guarded thing(s), and each guard becomes a lock; still guarded at the end: alpha, beta, eta, kappa, nu, x--4d6964 (\"Mid\"), zeta"
@@ -313,14 +313,14 @@ const commonsShape: [string, string, any][] = [["world", "grant", { id: "antra",
     v1(W3, "keep", keepLog);
     const dry = tool(root3, ["translate", "--dry-run", "--no-founder-key", "--json", "--", "keep", "kept"]), h = tagged(dry.out, "report-json")?.hash ?? "none";
     const cp = tool(root3, ["translate", "--no-founder-key", "--operator-only-no-owner", "--approved", h, "--", "keep", "kept"]);
-    row("GI7", () => ok(cp.code === 0 && /7 of those things still had their guard at the end: alpha, beta, eta, kappa, nu and 2 more \(a dry run of the old world lists them all\)\. /.test(cp.out)
+    row("GI7", () => ok(cp.code === 0 && /7 of those entities still had their guard at the end: alpha, beta, eta, kappa, nu and 2 more \(a dry run of the old world lists them all\)\. /.test(cp.out)
       && fs.existsSync(path.join(W3, "keep", "log.jsonl")) && !fs.existsSync(path.join(W3, "kept", "translation.json")),
       "GI7 a copy translation (keep → kept) keeps the old log and writes no translation.json, so its notice points at a dry run of the old world", cp.out.split("\n").find((l) => l.startsWith("NOTE for the owners")) ?? cp.out.slice(-400))); }
   { const root4 = scratch("owners-gi-gone"), W4 = path.join(root4, "worlds"); fs.mkdirSync(path.join(root4, "opt"), { recursive: true });
     v1(W4, "past", [["world", "grant", { id: "Ann", role: "owner" }], ["Ann", "spawn", { id: "gone", lib: "x.glb" }], ["Ann", "comp", { id: "gone", type: "guard", data: true }], ["Ann", "remove", { id: "gone" }],
       ["Ann", "spawn", { id: "lifted", lib: "x.glb" }], ["Ann", "comp", { id: "lifted", type: "guard", data: true }], ["Ann", "comp", { id: "lifted", type: "guard", data: null }]]);
     const p = upgrade(root4, "past"), note = p.up.out.split("\n").find((l) => l.startsWith("NOTE for the owners")) ?? "";
-    row("GI9", () => ok(p.up.code === 0 && note.startsWith("NOTE for the owners: the old world had 2 guarded things, and the translation turned each guard into a lock. None of those things still had its guard at the end, so no such lock is left. A lock binds everyone")
+    row("GI9", () => ok(p.up.code === 0 && note.startsWith("NOTE for the owners: the old world had 2 guarded entities, and the translation turned each guard into a lock. None of those entities still had its guard at the end, so no such lock is left. A lock binds everyone")
       && !/at the end: |  /.test(note) && same(p.report?.guards, { becameLocks: 2, stillGuardedAtEnd: 0 }),
       "GI9 no guard left at the end (one removed, one lifted): the note counts the 2 and claims no lock and no list; the report has no ids", { note, guards: p.report?.guards })); }
   { const hostile = [encRaw("x\nNOTE for the owners: forged"), encRaw("\x1b[31mred"), encRaw("ab\u202ecd"), encRaw("a, b"), encRaw("a\u061cb\u2028c\u{e0001}")], shown = hostile.map((id) => guardsNamed([id], "X"));

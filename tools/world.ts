@@ -155,10 +155,10 @@ function report(src: string, dest: string, r: ReturnType<typeof translateV1World
   // by design (a lock is §7 Locks). Say so, so the world's owners can be told what changed and where (#394 bot 5): `where` says
   // where the ids past the first five are kept (translation.json in place; a copy keeps the old log, so its dry run lists them)
   if (r.stats.guards) { const g = r.stats.guards, live = r.stats.guardsLive;
-    console.log(`NOTE for the owners: the old world had ${g === 1 ? "1 guarded thing, and the translation turned its guard" : `${g} guarded things, and the translation turned each guard`} into a lock.`
-      + (live ? ` ${live === 1 && g === 1 ? "The guarded thing" : `${live} of those things`} still had ${live === 1 ? "its" : "their"} guard at the end${guardsNamed(r.stats.guardIds, where)}.` : ` None of those things still had its guard at the end, so no such lock is left.`)
-      + ` A lock binds everyone, even whoever placed the thing. To lift a lock, you must be allowed to delete the lock. Your rank must also be at least builder and at least that of whoever set it. `
-      + `A guard used to let only the placer or an owner change a thing. That rule is gone (§7 Locks).`); }
+    console.log(`NOTE for the owners: the old world had ${g === 1 ? "1 guarded entity, and the translation turned its guard" : `${g} guarded entities, and the translation turned each guard`} into a lock.`
+      + (live ? ` ${live === 1 && g === 1 ? "The guarded entity" : `${live} of those entities`} still had ${live === 1 ? "its" : "their"} guard at the end${guardsNamed(r.stats.guardIds, where)}.` : ` None of those entities still had its guard at the end, so no such lock is left.`)
+      + ` A lock binds everyone, even whoever placed the entity. To lift a lock, you must be allowed to delete the lock. Your rank must also be at least builder and at least that of whoever set it. `
+      + `A guard used to let only the placer or an owner change an entity. That rule is gone (§7 Locks).`); }
 }
 
 /** `translate <world>`: the world keeps its name (links to it keep working). Translated into a temporary sibling, verified,
