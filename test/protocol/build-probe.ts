@@ -6,6 +6,7 @@
 //       Create panel has no second "undo building edit"
 //   GH  placing a model: E turns it and . sizes it BEFORE the click (the status line says so), and the click
 //       places it turned and sized, as ONE create (Q and , aren't driven)
+//       GH6 the click that places it keeps a picture pick still uploading (it lands in hand after, as on main)
 //   SC  the Inspector's "Add Script…" makes a script: upload, then ONE act (script:<name> + its use reaction); another
 //       person's use runs it (bob, a builder here); the Inspector lists it
 // The writes go through the real edit code (structure_ui.js, build.js, scriptcard.js, edit/panels.js); gestures are
@@ -164,6 +165,29 @@ try {
     const yaw = t ? 2 * Math.atan2(t.q[1], t.q[3]) : null;
     check("GH4 the click places it turned and sized: ONE create, yaw −30°, scale 1.1", placed && Math.abs(yaw + Math.PI / 6) < 1e-3 && t.scale.every((v: number) => Math.abs(v - 1.1) < 1e-6), { t, acts: myActs().slice(n0).map((x) => x.e.verb) });
     check("GH5 the status line is given back once it's placed", await waitFor(`__hints.at(-1) === null`, 2000), await evalJson(`__hints.slice(-2)`));
+  }
+
+  // ---- GH6 (#378 review r3): the click that places the thing in hand doesn't drop a picture pick still uploading; on
+  // main it lands in hand after the click. The file picker and /upload are stood in for; the upload answers when told.
+  { await page(`const b = await import('/lib/edit/build.js'); await b.holdGhost('${CRATE}', 'crate'); return b.hasGhost();`);
+    await waitFor(`import('/lib/edit/build.js').then((m) => m.hasGhost())`);
+    await page(`const g = globalThis, b = await import('/lib/edit/build.js'), click0 = HTMLInputElement.prototype.click, fetch0 = g.fetch; g.__gh6 = { sent: false };
+      HTMLInputElement.prototype.click = function () { if (this.type !== 'file') return click0.call(this); HTMLInputElement.prototype.click = click0;
+        const dt = new DataTransfer(); dt.items.add(new File([new Uint8Array(8)], 'gh6.png', { type: 'image/png' })); this.files = dt.files; setTimeout(() => this.onchange?.(), 0); };
+      g.fetch = (u, o) => { if (!String(u).startsWith('/upload?')) return fetch0(u, o); g.fetch = fetch0; g.__gh6.sent = true;
+        return new Promise((r) => { g.__gh6.land = () => r(new Response(JSON.stringify({ path: 'store/images/gh6.png' }), { status: 200, headers: { 'content-type': 'application/json' } })); }); };
+      g.__gh6.pick = b.holdPicture(); return true;`);
+    const sent = await waitFor(`globalThis.__gh6?.sent === true`);
+    const n0 = myActs().length;
+    await cdp.send("Input.dispatchMouseEvent", { type: "mouseMoved", x: SX - 60, y: SY + 60 });
+    await evalJson(`new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => r(true))))`);   // the aim follows the pointer
+    await evalJson(`import('/lib/core.js').then((m) => (m.canvas.dispatchEvent(new MouseEvent('click', { bubbles: true, clientX: ${SX - 60}, clientY: ${SY + 60} })), true))`);
+    const placed = await waitDisk(() => myActs().length === n0 + 1 && myActs().at(-1).e.verb === "create");
+    await evalJson(`(globalThis.__gh6.land?.(), globalThis.__gh6.pick.then(() => true))`);
+    const lib = await evalJson(`import('/lib/edit/build.js').then((m) => m.ghostPose()?.lib ?? null)`);
+    check("GH6 a click that places the thing in hand keeps a picture pick still uploading: the picture is in hand once it lands",
+      sent && placed && lib === "@picture:store/images/gh6.png", { sent, placed, lib });
+    await page(`(await import('/lib/edit/build.js')).cancelGhost(); return true;`);
   }
 
   // ---- SC: a new script from the Inspector ----

@@ -85,7 +85,7 @@ export function canInstanceMesh(o) {
   if (!o.userData.drawBatchSource || o.userData.noDrawBatch || o.constructor !== THREE.Mesh
     || o.isSkinnedMesh || o.isInstancedMesh || o.isBatchedMesh || !o.frustumCulled
     || o.renderOrder !== 0 || !o.layers.mask || o.customDepthMaterial || o.customDistanceMaterial
-    || callbacks.some((k) => o[k] !== defaults[k])) return false;
+    || callbacks.some((k) => o[k] !== defaults[k] && !o[k]?.keeperProbe)) return false;   // (assets.js keeper's one-shot probe: not the mesh's own)
   const g = o.geometry, m = o.material;
   if (!g || g.isInstancedBufferGeometry || Object.keys(g.morphAttributes).length
     || Object.values(g.attributes).some((a) => a.isInstancedBufferAttribute)) return false;
