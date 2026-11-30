@@ -181,8 +181,8 @@ function lockCheck(w, st, who, role, k, op, at) {
   const fix = CTX.through && who.cap ? `throughLock covers only your own edits, not a handler, a held thing or a script acting for you, so the lock stands for this route; someone who may unlock it can (delete {id: '${k}', component: 'lock'})`
     : below ? `this lock is ${lockWord(strength, wcOf(st))} (its setter's rank); you are ${role}; ask someone who may build here, at that rank or above, to unlock it (delete {id: '${k}', component: 'lock'})`
     : mayUnlock ? `send the same request with throughLock: true, or unlock it first: delete {id: '${k}', component: 'lock'}. A lock stops accidents; history shows who lifted it`
-    : who.cap ? `a handler, a held thing or a script can't lift a lock; someone who may unlock it can (delete {id: '${k}', component: 'lock'})`
-    : `to unlock it, you need ${needWords(miss)} here (delete {id: '${k}', component: 'lock'}); you are ${role}`;
+    : who.cap ? `the lock stands for a handler, a held thing or a script acting for you; someone who may unlock it can (delete {id: '${k}', component: 'lock'})`
+    : `to unlock it, you need ${miss === "build" ? "the build permission" : needWords(miss)} here (delete {id: '${k}', component: 'lock'}); you are ${role}`;
   refuse("locked", what, fix, { lock: k, rank: strength, ...(by && !by.deleted ? { by: by.by } : {}), mayLift: mayUnlock });   // the padlock's question offers its buttons on true only
 }
 // A write to a lock itself: setting, re-setting or removing a lock on a locked thing is lifting it, so it needs the

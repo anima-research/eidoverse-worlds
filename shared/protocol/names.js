@@ -100,10 +100,10 @@ export function dec(s) {
   catch { return null; }
 }
 /** An id with the name it escapes beside it, quoted, for a person to read: x--4d6964 → x--4d6964 ("Mid"); any other id as
- *  it is. The name is old-world data, so it is quoted as JSON and every control or bidi character shows as \uXXXX: it
- *  can't start a line of its own on a terminal, colour it, or reorder it. */
+ *  it is. The name is old-world data, so it is quoted as JSON, and every control, format (bidi, zero-width, tag) or line or
+ *  paragraph separator shows as \uXXXX (\u{XXXXX} above U+FFFF): it can't start a line on a terminal, colour or reorder it. */
 export const idWithName = (id) => { const n = dec(id); return n != null && n !== id
-  ? `${id} (${JSON.stringify(n).replace(/[\p{Cc}\u200e\u200f\u202a-\u202e\u2066-\u2069]/gu, (c) => `\\u${c.codePointAt(0).toString(16).padStart(4, "0")}`)})` : id; };
+  ? `${id} (${JSON.stringify(n).replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, (c) => { const h = c.codePointAt(0).toString(16); return h.length > 4 ? `\\u{${h}}` : `\\u${h.padStart(4, "0")}`; })})` : id; };
 
 // ---- display names for actors ----
 // An actor is an opaque id, u- + 20 base32 (server/directory.ts) or 24 (reserved: docs/decisions/LOG-VOCABULARY.md P3).
