@@ -1015,6 +1015,11 @@ try {
     // the inspector's own transform channels (panels.js ch:pos.*) preview on the thing themselves: a scrub there takes the thing
     // when it starts, so an older edit's refusal mid-scrub (a lock question cancelled) doesn't snap the preview back; and every
     // exit that writes nothing (Esc or back at the start: {live, end}; a release where it began) gives it back (#352 follow-up)
+    const camPose = () => evalJson(`import('/lib/core.js').then((c) => [...c.camera.getWorldPosition(new c.THREE.Vector3()).toArray(), ...c.camera.getWorldQuaternion(new c.THREE.Quaternion()).toArray()].map((v) => +v.toFixed(3)))`);
+    // the rows from here to MM42 press against this frame: the table, framed afresh (a row since the last frame left the view a
+    // metre off it), and framed again after MM49f takes the camera out of build mode
+    await frame("mm-tbl", 1.5);
+    const cam48 = await camPose();
     { const lk = await page(`const m = await import('/lib/net.js'); return (await m.sendRequest('set', { id: 'mm-box', component: 'lock', value: true })).ok;`);
       await waitFor(`import('/lib/net.js').then((m) => m.replica.st.entities['mm-box']?.c?.lock === true)`);
       await page(`if (!globalThis.__reverts) { globalThis.__reverts = []; (await import('/lib/base.js')).bus.on('pose-revert', (e) => __reverts.push(e.id)); } (await import('/lib/edit/build.js')).setTool('move'); (await import('/lib/edit/selection.js')).set(['mm-box']); return true;`);
@@ -1122,6 +1127,12 @@ try {
         check(`MM49f leaving build mode mid-scrub (${k === "x" ? "translate x, this file's lane" : "scale x, inspect.js's"}) puts the box back`, bRv.includes(NODE.get("mm-box")), { bRv });
         await onRecord("mm-box"); await frames(2);
       }
+      // leaving build mode puts the camera back on the avatar (controller.js: the edit pan zeroed, the distance and pitch clamped), and
+      // the rows after these (MM30 to MM42) press the box over the table from the frame they were written against: frame it again.
+      // Without this they passed here only where the avatar's view still showed the box over the table; on CI it didn't (#352 CI)
+      await frame("mm-tbl", 1.5);
+      const camBack = await camPose();
+      check("MM49f …and the camera is framed on the table again, as the rows after it expect", near(camBack, cam48, 0.02), { cam48, camBack });
       // a run whose commit throws (a planner's bug: here a value whose toJSON throws, which editOps' not-a-number message reads) still ends both scrubs (cold read, round 5)
       { const rv8 = await evalJson(`__reverts.length`);
         await chan("x", X + 0.5, { live: true });
