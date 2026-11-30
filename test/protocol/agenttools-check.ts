@@ -41,6 +41,7 @@ import { tryUntil, pause } from "../gate/wait.ts";
 import { suite } from "../gate/suite.ts";
 import { startServer } from "../harness/harness.ts";
 import { helloOf } from "../../shared/protocol/hello.js";
+import { WIRE_READS } from "../../shared/protocol/verbclasses.js";
 
 const root = scratch("agenttools");
 const S = suite("agenttools-check", { quiet: true, cap: 600 }), { done } = S;
@@ -190,9 +191,21 @@ const sent: { after: string; verb: string; t: number; ms: number }[] = []; let a
 const last10 = (now = performance.now()) => { const by: Record<string, number[]> = {}; let ms = 0;
   for (const e of sent) if (now - e.t < 10_000) { const b = (by[`${e.after} ${e.verb}`] ??= [0, 0]); b[0]++; b[1] += Math.round(e.ms); ms += e.ms; }
   return { rttMs: Math.round(ms), by }; };
-{ const real = ag.request.bind(ag); ag.request = async (verb: string, args: any) => { const t0 = performance.now(), after = lastRow; const r = await real(verb, args); const t = performance.now();
+// G4-132: paced against the server's busy meter (requestwire.ts busy: 3000 ms of authority time per connection per 10 s, times
+// EIDO_METER_SCALE): a round trip takes at least its authority time, so while ag's last 10 s of round trips sum to 80% of that,
+// the next request waits for the oldest to leave the window. A fast runner never waits; a slow one is paced, not refused
+// (#376 review 23) and a read (wait, inspect, history…) against the read meter's own budget too (server/readmeter.ts READ:
+// 1500 ms per 10 s), 80% of it, counting the reads alone
+const METER = Math.max(1, Number(process.env.EIDO_METER_SCALE) || 1), BUSY_MS = 3000 * METER * 0.8, READ_MS = 1500 * METER * 0.8; let paced = 0;
+const pace = async (verb = "") => { for (;;) { const now = performance.now(), win = sent.filter((e) => now - e.t < 10_000), reads = win.filter((e) => WIRE_READS.has(e.verb));
+  if (win.reduce((a, e) => a + e.ms, 0) < BUSY_MS && (!WIRE_READS.has(verb) || reads.reduce((a, e) => a + e.ms, 0) < READ_MS)) return; paced++;
+  await pause("the busy meter's 10 s window lets go of ag's oldest request", Math.max(20, 10_000 - (now - Math.min(...win.map((e) => e.t))) + 20)); } };
+// (#376 review 34) paced in call order: a request waiting out the window holds back the ones asked after it, so pacing never
+// sends a later request (a wait used as a barrier) ahead of an earlier one
+let paceTurn: Promise<unknown> = Promise.resolve();
+{ const real = ag.request.bind(ag); ag.request = async (verb: string, args: any) => { const turn = paceTurn.then(() => pace(verb)); paceTurn = turn; await turn; const t0 = performance.now(), after = lastRow; const r = await real(verb, args); const t = performance.now();
     sent.push({ after, verb, t, ms: t - t0 }); if (r?.refused?.code === "rate") atRate = { verb, reason: r.refused.reason, ...last10(t) }; return r; }; }
-const busyEvidence = () => atRate ?? { rate: "none on ag's connection", ...last10() };
+const busyEvidence = () => atRate ?? { rate: "none on ag's connection", paced, ...last10() };
 await ag.connect(); await tryUntil("the agent has its cut", () => ag.snapshot, { ms: 3000, step: 50 });
 const HEP = ag.replica?.you;
 ok(/^u-/.test(HEP ?? "") && ag.replica?.active, "(setup) the agent joins and folds the world", ag.snapshot);
@@ -213,7 +226,12 @@ const call = (name, a = {}) => handleToolDoor({ agent: ag, canPush: () => false,
     const r = await call("create", { id, components: { light: { intensity: 8 } } });
     ok(r.isError && /id/.test(T(r)), `AT5a create refuses a given id that isn't a non-empty string, in its own words: ${JSON.stringify(id)}`, T(r));
   }
-  await pause("refused creates have had their chance to mint something (they must not)", 300);
+  // G6-094: a barrier, not 300 ms: the authority answers the agent's requests in order, after logging (and sending) what each
+  // wrote, so a create one of them had sent would be in the agent's fold by this reply
+  // (#376 review 8) only an answer that went through the queue is a barrier: a read refused at arrival (the read meter)
+  // is answered ahead of the requests still queued, so it is asked again, never taken for one
+  { const b = await tryUntil("a wait answered in its turn", async () => { const r = await ag.request("wait", {}); return r?.ok === true ? r : undefined; }, { ms: 15000, step: 250 });
+    ok(b?.ok === true, "(AT5a) the agent's round trip after the refused creates is answered in its turn (ok, not a refusal at arrival)", b); }
   ok([...ag.entities.keys()].length === before, "AT5a …and minted nothing for them", [...ag.entities.keys()].length - before);
   const b2 = [...ag.entities.keys()].length;
   const r = await call("create", { components: { light: { intensity: 8 } } });
@@ -598,5 +616,7 @@ const call = (name, a = {}) => handleToolDoor({ agent: ag, canPush: () => false,
   ag.onEvent = realOn;
   (globalThis as any).makeTerrain = realMk; }
 
+// G4-132 review: pacing hides a per-request slowdown, so a green run says how often it waited (a trend, not a row)
+console.log(`   pacing: paced ${paced}× (busy ${Math.round(BUSY_MS)} ms per 10 s); ag's longest round trip ${Math.round(Math.max(0, ...sent.map((e) => e.ms)))} ms across ${sent.length} requests`);
 ag.close(); ann.close();
 done();

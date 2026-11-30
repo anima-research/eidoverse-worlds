@@ -563,6 +563,9 @@ const BODY_VERBS: Record<string, ToolHandler> = {
       }
       const rw = await resolveWho(ag, a.who, name); if ("err" in rw) return rw.err; const who = rw.who;
       const r: any = await ag.request(name, { who, ...(reason ? { reason } : {}), ...(name === "kick" && a.minutes != null ? { minutes: Number(a.minutes) } : {}), ...(name === "ban" && a.days != null ? { days: Number(a.days) } : {}) });
+      // an unban with no ban in force records nothing (recorded: false) and says so, never "done"; the server's warning
+      // (an address file it couldn't save) rides along, as on any other reply (#376 review 10)
+      if (r?.ok && r.recorded === false) return text(`${name} ${id}${who !== id ? ` (${who})` : ""}: nothing changed, because ${r.note ?? "nothing was in force"}${r.warning ? ` — ${r.warning}` : ""}`);
       return r?.ok ? text(`${name} ${id}${who !== id ? ` (${who})` : ""}: done (${r.logged ?? "the moderator log"})${r.warning ? ` — ${r.warning}` : ""}`) : refusedBy(r, name);
 
   },
@@ -1290,7 +1293,8 @@ export const HANDLERS: Record<string, ToolHandler> = {
           L.push(`  y=${f.y}  ${(f.x[1] - f.x[0]).toFixed(2)}×${(f.z[1] - f.z[0]).toFixed(2)}m  area ${f.area}m²  → pos [${cx}, ${f.y}, ${cz}]`);
         }
       } else L.push("no up-facing flat zones found (nothing seat-like)");
-      if (g.nodes?.length) L.push(`named parts: ${g.nodes.slice(0, 12).map((n: any) => `${n.name} @[${n.center.join(",")}]`).join(" · ")}`);
+      // every part the summary has (a motion:<part> refusal sends an agent here for them), and how many it left out
+      if (g.nodes?.length) L.push(`named parts: ${g.nodes.map((n: any) => `${n.name} @[${n.center.join(",")}]`).join(" · ")}${g.nodesMore ? `. The summary lists the first ${g.nodes.length} named parts, and the model has ${g.nodesMore} more` : ""}`);
       if (g.orphans?.length) L.push(`⚠ orphan nodes in the FILE, rendered by NOBODY (broken export — do not target): ${g.orphans.join(", ")}`);
       if (a.id && Object.keys(recordComponents(d)).length) L.push(`components already on it: ${Object.keys(recordComponents(d)).join(", ")}`);
       return text(L.join("\n"));
