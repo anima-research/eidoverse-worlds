@@ -342,6 +342,18 @@ console.log('a thing held before (or across) its collider fit:');
   bus.emit('realized', { id: 'swap', phase: 'swap' });   // a tier swap: the old object's collider goes, the new one is fitted
   prop('swap');
   check('a tier swap while held keeps it suspended', at(0.4, 0, 0).push === 0, `push ${at(0.4, 0, 0).push}`);
+  C.suspendCollider('swap', false);
+  check('...and the release puts the new one back', at(0.4, 0, 0).push > 0.1);
+
+  C.clearColliders(); prop('demote');
+  C.suspendCollider('demote', true);
+  bus.emit('realized', { id: 'demote', phase: 'demote' });   // a stand-in replaces it while held (no collider)
+  prop('demote');   // promoted again, still held
+  check('a demote and promote while held keeps it suspended', at(0.4, 0, 0).push === 0, `push ${at(0.4, 0, 0).push}`);
+
+  C.clearColliders();   // a world change: nothing held survives it
+  prop('demote');
+  check('clearColliders forgets every suspension', !C.isSuspended('demote') && at(0.4, 0, 0).push > 0.1);
 
   C.clearColliders();
   C.suspendCollider('gone', true);

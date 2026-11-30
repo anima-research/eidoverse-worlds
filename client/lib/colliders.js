@@ -396,7 +396,8 @@ export function refitCollider(id) {
   if (!suspended.has(id)) bucketAdd(id, e);
 }
 // the realizer's word that a realized object is going (realize/lifecycle.js): its collider goes with it. A suspension goes
-// only with the thing itself ('retire'): a tier swap or a demote is the same thing, still in the hand
+// only on 'retire' (the thing left the world, or was switched off or rebuilt): after a tier swap or a demote it is the
+// same thing, still in the hand
 bus.on('realized', ({ id, phase }) => { removeCollider(id); if (phase === 'retire') suspended.delete(id); });
 export function removeCollider(id) {
   const e = colliders.get(id);
