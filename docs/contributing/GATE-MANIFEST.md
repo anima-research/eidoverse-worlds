@@ -175,7 +175,7 @@ macOS and Windows jobs, not a Linux run, are the evidence for them.
 
 ## Suites
 
-The rows are in run order: core, then main and browser in the order `SUITES` lists them (see "Lanes"). The tally at the
+The rows are in run order. Core comes first, then main and browser in the order that `SUITES` lists them (see "Lanes"). The tally at the
 end of a run reports each lane's passes, failures and skips. The gate refuses to start if two suites have the same name. After you add or
 change a suite, run `bun test/gate/run.ts --write-manifest` to regenerate the table. Don't edit it by hand.
 
