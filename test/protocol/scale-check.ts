@@ -90,7 +90,7 @@ const I4_GLBS = ["eidoverse/assets/models/scifi_perimeter_watchtower_standalone_
 async function runSelf(tree: string, only: string[] | null, timeoutMs = 0) {
   const args = ["bun", path.join(ENGINE, "test/protocol/scale-check.ts"), "--tree", tree, ...(only ? ["--only", only.join(",")] : [])];
   // a copied tree (a mutant, the base) finds the asset library where this checkout does (config.ts: EIDOVERSE_DIR)
-  const lib = process.env.EIDOVERSE_DIR ?? (await import(ENGINE + "server/config.ts")).LIBRARY_DIR;
+  const lib = (await import(ENGINE + "server/config.ts")).LIBRARY_DIR;   // resolved where this process started: the child runs in ENGINE
   const p = Bun.spawn(args, { cwd: ENGINE, env: { ...process.env, BUN_RUNTIME_TRANSPILER_CACHE_PATH: "0", EIDOVERSE_DIR: lib }, stdout: "pipe", stderr: "pipe" });
   let timedOut = false; const t = timeoutMs ? setTimeout(() => { timedOut = true; p.kill(9); }, timeoutMs) : null;
   const [out, err] = await Promise.all([new Response(p.stdout).text(), new Response(p.stderr).text()]); const code = await p.exited; if (t) clearTimeout(t);
@@ -117,10 +117,11 @@ if (argv.includes("--mutants")) {
     const missing = edits.find(([g, a]) => readLF(path.join(d, g)).split(a).length !== 2);
     if (missing) { bad++; console.log(`FAIL mutant '${name}': its text isn't found exactly once in ${missing[0]} (the gate moved?)`); continue; }
     for (const [g, a, b] of edits) { const h = path.join(d, g); fs.writeFileSync(h, readLF(h).replace(a, () => b)); }
-    // a case that can't finish in MUTANT_MS is as red as one that fails; one that passed before the time ran out is not
+    // a case that started and can't finish in MUTANT_MS is as red as one that fails; one that passed before the time ran out
+    // is not, and neither is one that never started (the child prints `start <id>` under --tree): no evidence it met the mutation
     const r = await runSelf(d, cases.length ? cases : null, Number(process.env.MUTANT_MS ?? 240000));
-    const passed = [...r.out.matchAll(/^ok\s+(\S+)/gm)].map((m) => m[1]);
-    const redIds = r.timedOut ? cases.filter((c) => !passed.includes(c)) : [...r.out.matchAll(/^FAIL (\S+)/gm)].map((m) => m[1]);
+    const passed = [...r.out.matchAll(/^ok\s+(\S+)/gm)].map((m) => m[1]), started = [...r.out.matchAll(/^start (\S+)$/gm)].map((m) => m[1]);
+    const redIds = r.timedOut ? cases.filter((c) => started.includes(c) && !passed.includes(c)) : [...r.out.matchAll(/^FAIL (\S+)/gm)].map((m) => m[1]);
     const good = cases.length ? (r.timedOut || r.code !== 0) && cases.every((c) => redIds.includes(c)) : r.code === 0 && !r.timedOut;
     if (!good) bad++;
     console.log(`${good ? "ok  " : "FAIL"} mutant '${name}' → ${cases.length ? `red: ${redIds.join(",") || "(none)"}${r.timedOut ? " (timed out)" : ""} (want ${cases.join(",")})` : `exit ${r.code} (want 0)`}`);
@@ -671,6 +672,7 @@ const SUITE = suite("scale-check", { cap: 900 });
 for (const c of cases) {
   if (ONLY && !ONLY.includes(c.id)) continue;
   let o: any, good = false; const slow: number[] = [];
+  if (opt("tree")) console.log(`start ${c.id}`);   // the --mutants driver credits a timeout only to the cases that started
   // a row red ONLY on its wall-clock bound is measured again, up to 3 attempts in all (Bazel's flaky_test_attempts); a
   // pass on a later attempt prints FLAKY with the slow timings, and a row whose behaviour is wrong is never retried
   for (let attempt = 1; attempt <= 3; attempt++) {
