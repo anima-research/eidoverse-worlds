@@ -692,6 +692,32 @@ try {
       const line = await statusLine();
       check("MM56 Esc with a gizmo handle still held: the status line says the drag was cancelled, not the drag's keys", on && /cancelled/.test(line?.text ?? ""), { on, line });
       await gizmoUp(); await frames(3); await caughtUp(); await onRecord("mm-box"); await onRecord("mm-tbl"); await frames(3); }
+    // a press reads the lead's pose for its start; an older edit's refusal that puts the lead back between the press and the arm
+    // must not let the drag start from the pose the refusal removed (bot #352, review of 400af0c51, `5`)
+    { await page(`if (!globalThis.__reverts) { globalThis.__reverts = []; (await import('/lib/base.js')).bus.on('pose-revert', (e) => __reverts.push(e.id)); } (await import('/lib/edit/build.js')).setTool('move'); (await import('/lib/edit/selection.js')).set(['mm-box']); return true;`);
+      const lk = await page(`const m = await import('/lib/net.js'); return (await m.sendRequest('set', { id: 'mm-box', component: 'lock', value: true })).ok;`);
+      await waitFor(`import('/lib/net.js').then((m) => m.replica.st.entities['mm-box']?.c?.lock === true)`);
+      const B0 = pose("mm-box"), T0 = pose("mm-tbl"), [X] = (await localOf(["mm-box"]))?.[0] ?? [];
+      const ins = (v: number, o: any) => evalJson(`(globalThis.__editPanels().inspDo('ch:pos.x', ${v}, ${o ? JSON.stringify(o) : "undefined"}), true)`);
+      await ins(X + 1, { live: true }); await ins(X + 1, null);
+      const asked = await waitFor(`!!document.querySelector('#confirm-center [data-v="cancel"]')`, 6000);
+      // lifted elsewhere meanwhile (as MM50), so a release from the stale start would be written, not asked about
+      await page(`const m = await import('/lib/net.js'); return (await m.sendRequest('delete', { id: 'mm-box', component: 'lock' })).ok;`);
+      await waitFor(`import('/lib/net.js').then((m) => m.replica.st.entities['mm-box']?.c?.lock === undefined)`);
+      const n57 = myActs().length;   // after the unlock, which is an act of mine too
+      await page(`(await import('/lib/edit/selection.js')).set(['mm-box', 'mm-tbl']); return true;`); await frames(2);
+      const at57 = await evalJson(`__mmPress('mm-box', 'mm-tbl')`);
+      let back: any = null;
+      if (at57) await gesture(at57, [at57[0] + 30, at57[1] + 10], undefined, { arms: false, preArm: async () => {
+        await cardArmed("MM57"); await evalJson(`(document.querySelector('#confirm-center [data-v="cancel"]')?.click(), true)`);
+        await waitFor(`!document.querySelector('#confirm-center [data-v="cancel"]')`); await frames(3); back = (await localOf(["mm-box"]))?.[0]; } });
+      await frames(3); await caughtUp();
+      check("MM57 (setup) a panel's edit of the box waits on its lock question, the box previewed 1 m off; the group is pressed on the box, and the question is cancelled before the travel, putting the box back",
+        lk && asked && !!at57 && near(back, B0), { lk, asked, at57, back, B0 });
+      check("MM57 …the travel after it writes nothing from the press's stale start: the box and the table stay where the log has them",
+        myActs().length === n57 && near(pose("mm-box"), B0) && near(pose("mm-tbl"), T0) && near((await localOf(["mm-box"]))?.[0], B0), { acts: actsSince(n57), box: pose("mm-box"), B0 });
+      if (myActs().length > n57) { await undo(); await waitDisk(() => near(pose("mm-box"), B0) && near(pose("mm-tbl"), T0)); }
+      await onRecord("mm-box"); await onRecord("mm-tbl"); await frames(3); await settle(); }
 
     // the mesh release poses the followers once more before it writes them, as the gizmo's does (#352 D2), in the drag's own
     // gesture: a follower's object put back at the fold's pose since the last frame (here by a pose-revert, as a swapped object

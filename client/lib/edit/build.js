@@ -682,6 +682,11 @@ addEventListener('mousemove', (e) => {
     // not yet armed (a reply selecting what it placed, the Hierarchy) drops the press, by the check that cancels an armed drag
     // (followSelection); nothing has moved yet (bot #352 `4`)
     if (selected?.id !== dragging.id || !selectionHolds(dragging.id, [dragging.id, ...dragging.follow])) { dragging = null; return; }
+    // …and the lead must still stand where the press read it: an older edit's refusal that put it back meanwhile leaves this drag's
+    // start on a pose the log never had, and the release would write that offset too. The press is dropped, as for a selection
+    // change; nothing has moved yet (bot #352, review of 400af0c51, `5`)
+    { const now = snapshotOf(selected.obj), b = dragging.before;
+      if (now.pos.some((v, i) => Math.abs(v - b.pos[i]) > 1e-4) || selected.obj.quaternion.angleTo(_q.fromArray(b.q)) > 1e-4) { dragging = null; return; } }
     dragging.multi = MM.begin(dragging.id, dragging.follow);
     dragging.gen = Edits.hold(MM.idsOf(dragging.id, dragging.multi));   // a late refusal of an older drag leaves these to this one
     // a follower left out is said beside the keys for the whole drag (the flash is for after a short one: the keys outrank it)
