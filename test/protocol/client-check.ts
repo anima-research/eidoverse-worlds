@@ -276,8 +276,8 @@ try {
     // past the copy's select: a 400 ms page timer set now is due after the one the reply armed (same delay, armed earlier),
     // and timers run in due order, so once ours has fired the copy's has run, however late the page's timers are
     await evalJson(`(globalThis.__d3Past = false, setTimeout(() => { globalThis.__d3Past = true; }, 400), true)`);
-    await waitFor(`globalThis.__d3Past === true`);
-    check("D3 a duplicate's late select doesn't replace what was picked after it (the copy landed and was drawn first)", armed && beforePick === crate && await evalJson(`import('/lib/scenegraph.js').then((m) => m.sceneSelected() === '${IDS.of("cup")}')`), { armed, beforePick, selection: await evalJson(`import('/lib/edit/panels.js').then((m) => m.selection())`) });
+    const past = await waitFor(`globalThis.__d3Past === true`);
+    check("D3 a duplicate's late select doesn't replace what was picked after it (the copy landed and was drawn first)", armed && beforePick === crate && past && await evalJson(`import('/lib/scenegraph.js').then((m) => m.sceneSelected() === '${IDS.of("cup")}')`), { armed, beforePick, past, selection: await evalJson(`import('/lib/edit/panels.js').then((m) => m.selection())`) });
     const st3 = disk(); const extra = Object.keys(st3.entities).filter((k) => !st1.entities[k] && st3.entities[k].c.model === st3.entities[crate].c.model);
     for (const x of extra) await page(`(await import('/lib/net.js')).sendRequest('delete', { id: '${x}' }); return true;`).catch(() => null);
     await waitDisk(() => extra.every((x) => !disk().entities[x])); }
@@ -693,8 +693,8 @@ try {
   const nEye = entries().length;
   // the Inspector has painted the selected thing: its name line's #handle is the selection's (panels.js idHandle). A
   // selection change paints on the next frame (repaintAll), so a row that reads the Inspector waits for this first.
-  // For ONE selected thing with a name line (a labelled model): a multi-selection shows its active thing, and nothing,
-  // @world or a model without a label shows no handle, so this would wait out its deadline there
+  // For ONE selected thing with a name line (its schema has the name field): a multi-selection shows its active thing,
+  // and nothing, @world or a thing whose schema has no name field shows no handle, so this would wait out its deadline there
   const inspectorShows = () => waitFor(`Promise.all([import('/lib/scenegraph.js'), import('/lib/state.js'), import('/shared/thingref.js')]).then(([g, s, t]) => { const id = g.sceneSelected();
     return !!id && document.querySelector('[data-frame="inspector"] .sp-handle')?.textContent.trim() === '#' + t.handleOf(id, Object.keys(s.state.st.entities).filter((k) => k !== '@world')); })`);
   // where pt's box centre lands on screen, and a press there through the viewport's own pick (build.js mousedown → pickHit)

@@ -3,7 +3,7 @@
 // look-at, and Credits (History's by-person views), through the real authority and the shared code the clients run.
 //   bun test/protocol/batch2-check.ts                 every case
 //   bun test/protocol/batch2-check.ts --only P2,S4    just those
-//   bun test/protocol/batch2-check.ts --tree <dir>    against another checkout's shared/ + tools/ (a mutant)
+//   bun test/protocol/batch2-check.ts --tree <dir>    against another checkout (a mutant): its shared/, tools/, server/upload.ts and client/lib
 //   (a whole-suite --control against 7f1f1934, staging before batch 2, ran until the 10-07 authority move; see the commit)
 //   bun test/protocol/batch2-check.ts --mutants       remove each gate in a copy of the tree: its cases go red; a no-op stays green
 // Cases:
