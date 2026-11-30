@@ -80,8 +80,10 @@ name. The dated records under `docs/decisions/` and `docs/history/` are not swep
 
 Some docs cite a ruling or a review by a short name and a date.
 
-- **R:** Rabscuttle, the project lead.
+- **R:** Rabscuttle, a maintainer.
 - **Mica:** Anima Labs' reviewer agent.
 - **tel0s:** a maintainer. The name is written with a zero.
 - **digi:** a contributor.
+- **antra:** Antra, a maintainer at Anima Labs.
+- **I.M.:** a contributor.
 - **(R 10-17):** a ruling by R on 2026-10-17.
