@@ -27,6 +27,7 @@ import { beginWork, enqueue, nextFrame, loadNote } from './render/loadwork.js';
 import { warm } from './render/warmqueue.js';
 import { prepareObject } from './render/materials.js';
 import { registerFoliage } from './vegetation/foliage.js';
+import { setKeeper, discardNow } from './render/discard.js';
 import { markDrawBatchSource } from './render/draw_batches.js';
 import { libRelOf, modelWord } from '../../shared/eido.js';
 
@@ -447,6 +448,7 @@ export async function loadGLB(libPath, { tier = 'full' } = {}) {
   }
   const proto = await glbCache.get(glbKey);
   const obj = skeletonClone(proto); // safe for rigged + static alike
+  keepWhenDropped(obj, glbKey);   // the keeper (below)
   registerFoliage(obj);             // per-placement foliage cores (foliage.js)
   // all three compile paths go through the warm conductor (warmqueue.js): a bare compileAsync starves rAF
   if (compiledLibs.has(glbKey)) {
@@ -484,6 +486,48 @@ export async function loadGLB(libPath, { tier = 'full' } = {}) {
     if (n <= 0) loadsInFlight.delete(glbKey); else loadsInFlight.set(glbKey, n);
   }
 }
+// ---- the keeper: one parked clone per cached model --------------------------------------------------------------
+// A dropped clone's discard (render/discard.js) frees its RenderObjects, and with the last of a model's the pipelines
+// only they used. Some of those only a drawn frame builds: three r186 compileAsync builds its queued pipelines after a
+// transmissive DoubleSide material's back/front pass has put its side back, so the warm can't make them, and a walk back
+// built them inside a frame (RTX 4080, #378 review r3). On main the leaked RenderObjects kept them; here the LAST DRAWN
+// object let go of, per key, is parked (out of the scene, its RenderObjects kept) until the next drawn one takes its place
+// or the proto is evicted. One per key: a loadGLB proto's glbKey (a model's full and lod protos are two), or a session key
+// ('@…', e.g. realize/models.js's stand-ins, whose box material lives for the session). One never drawn (a stale or
+// refused load, a hidden one, one let go of before a frame) is discarded: only a drawn frame's pipelines need keeping.
+const keyOf = new WeakMap();      // a keepable object → its key
+const drawn = new WeakSet();      // keepable objects a frame's MAIN pass has drawn (a mesh's first onBeforeRender there)
+const parked = new Map();         // key → its parked object
+/** Let the keeper park `obj` under `key` when it is let go of (render/discard.js discardObject), once a frame drew it. */
+export function keepWhenDropped(obj, key) {
+  keyOf.set(obj, key);
+  obj.traverse((m) => {
+    if (!m.isMesh || m.onBeforeRender !== THREE.Object3D.prototype.onBeforeRender) return;   // one with its own (or its class's) hook keeps it
+    // not a compile (compileAsync calls it with its queue set: three r186 Renderer._compilationPromises, null in a real
+    // frame; renamed, a compile would count: more parking, still one per key) and not a pass with an override material
+    // (a shadow map's): the pipelines only a drawn frame builds are the main pass's
+    // tagged: draw_batches keeps the mesh batchable. A batched source never draws itself (its batch holds those
+    // pipelines), so it never marks the clone drawn; its unbatchable meshes (transparent, transmissive) do
+    const probe = function (r, sc) { if (r?._compilationPromises != null || sc?.overrideMaterial) return; drawn.add(obj); delete this.onBeforeRender; };
+    probe.keeperProbe = true;
+    m.onBeforeRender = probe;
+  });
+}
+setKeeper((root) => {
+  const key = keyOf.get(root);
+  if (key === undefined || !drawn.has(root) || (!String(key).startsWith('@') && !glbCache.has(key))) return false;
+  const was = parked.get(key);
+  if (was === root) return true;
+  parked.set(key, root);
+  if (was) discardNow(was);
+  return true;
+});
+/** For tests: how many clones are parked, which, whether `o` is one, and whether a main pass drew `o`. */
+export const parkedCount = () => parked.size;
+export const parkedClones = () => parked.values();
+export const isParked = (o) => [...parked.values()].includes(o);
+export const wasDrawn = (o) => drawn.has(o);
+
 // compiled once is compiled: graph shapes are fixed at birth
 const compiledLibs = new Set();
 const libCompiles = new Map(); // libPath -> in-flight first compile
@@ -506,30 +550,36 @@ export async function evictIdleProtos() {
   // the VRM pool drains first: pooled bodies are zero-ref by construction
   while ((renderer.info?.memory?.total ?? 0) >= GPU_BUDGET && evictOldestPooled()) evicted++;
   if ((renderer.info?.memory?.total ?? 0) < GPU_BUDGET) return evicted;
-  for (const [lib, promise] of [...glbCache]) {
-    if (libRefs.has(lib) || loadsInFlight.has(lib)) continue;   // worn, or being fitted
-    const proto = await promise.catch(() => null);
-    // the awaits yield: re-check before touching anything
-    if (libRefs.has(lib) || loadsInFlight.has(lib)) continue;
-    glbCache.delete(lib);
-    compiledLibs.delete(lib);
-    if (proto) {
-      const seenMats = new Set();
-      proto.traverse((o) => {
-        o.geometry?.dispose?.();
-        for (const m of Array.isArray(o.material) ? o.material : o.material ? [o.material] : []) {
-          if (seenMats.has(m)) continue;
-          seenMats.add(m);
-          // the factory's shared cloud-noise texture rides the node graph, out of Object.values' reach
-          for (const v of Object.values(m)) if (v?.isTexture) v.dispose();
-          m.dispose();
-        }
-      });
-      evicted++;
-    }
+  for (const lib of [...glbCache.keys()]) {
+    if (await evictProto(lib)) evicted++;
     if ((renderer.info?.memory?.total ?? 0) < GPU_BUDGET) break;
   }
   return evicted;
+}
+/** Evict one zero-ref proto (its parked clone first): true if it went. Exported for tests. */
+export async function evictProto(lib) {
+  const promise = glbCache.get(lib);
+  if (!promise || libRefs.has(lib) || loadsInFlight.has(lib)) return false;   // not cached, worn, or being fitted
+  const proto = await promise.catch(() => null);
+  // the awaits yield: re-check before touching anything
+  if (glbCache.get(lib) !== promise || libRefs.has(lib) || loadsInFlight.has(lib)) return false;
+  glbCache.delete(lib);
+  compiledLibs.delete(lib);
+  const kept = parked.get(lib); if (kept) { parked.delete(lib); discardNow(kept); }
+  if (proto) {
+    const seenMats = new Set();
+    proto.traverse((o) => {
+      o.geometry?.dispose?.();
+      for (const m of Array.isArray(o.material) ? o.material : o.material ? [o.material] : []) {
+        if (seenMats.has(m)) continue;
+        seenMats.add(m);
+        // the factory's shared cloud-noise texture rides the node graph, out of Object.values' reach
+        for (const v of Object.values(m)) if (v?.isTexture) v.dispose();
+        m.dispose();
+      }
+    });
+  }
+  return !!proto;
 }
 export const protoStats = () => ({
   protos: glbCache.size, referenced: libRefs.size,

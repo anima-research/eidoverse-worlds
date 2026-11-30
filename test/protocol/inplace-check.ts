@@ -369,11 +369,13 @@ const NO_KEY = (out: string) => /nothing can yet bind a key to the old world's o
 { const zed = [{ actor: "Zed", verb: "say", args: { text: "here in both" } }];
   const d1 = oldWorld("share1", { extra: zed }), d2 = oldWorld("share2", { extra: zed });
   const t1 = await xlate(["share1"]), t2 = await xlate(["share2"]);
+  ok(t1.code === 0 && t2.code === 0, "IP24b setup: both worlds translate (the tool's own words if one refuses)", { t1: t1.code, t2: t2.code, ...(t1.code !== 0 && { out1: t1.out.slice(-250) }), ...(t2.code !== 0 && { out2: t2.out.slice(-250) }) });   // the cap of 700 cuts the detail's end: each output is kept short enough to keep its last words
+  if (t1.code === 0 && t2.code === 0) {
   const zedIn = (d: string) => readLog(fs.readFileSync(path.join(d, "world.jsonl"), "utf8")).find((e: any) => e.kind === "say" && e.body?.text === "here in both")?.actor;
   const id = zedIn(d1), m1 = JSON.parse(fs.readFileSync(path.join(d1, MANIFEST), "utf8"));
   const r = await tool(["rollback", "share1"]); const dirNow = JSON.parse(fs.readFileSync(dirf, "utf8"));
   ok(t1.code === 0 && t2.code === 0 && !!id && id === zedIn(d2) && id in (m1.identities ?? {}) && r.code === 0 && !!(dirNow.ids ?? dirNow)[id] && /another world/.test(r.out),
-    "IP24b rolling back the first world keeps the identity the second one's log names (minted by the first, reused by the second), and says so", { id, second: zedIn(d2), minted: id in (m1.identities ?? {}), code: r.code, kept: !!(dirNow.ids ?? dirNow)[id], out: r.out.slice(-400) }); }
+    "IP24b rolling back the first world keeps the identity the second one's log names (minted by the first, reused by the second), and says so", { id, second: zedIn(d2), minted: id in (m1.identities ?? {}), code: r.code, kept: !!(dirNow.ids ?? dirNow)[id], out: r.out.slice(-400) }); } }
 // ================= IP30 (r14 M3): a file the server made AFTER the translation (its first ban → world.mod.jsonl) is history too =================
 { const name = "modlater"; const d = oldWorld(name); const fp = fingerprint(d); const r = await xlate([name]);
   ok(r.code === 0 && isWorldDir(d) && !fs.existsSync(path.join(d, "world.mod.jsonl")), "IP30 setup: translated in place, no moderator log yet (this old world had no bans)", r.out.slice(-200));

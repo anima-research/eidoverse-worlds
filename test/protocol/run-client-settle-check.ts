@@ -104,6 +104,14 @@ const rc9 = Bun.spawnSync([process.execPath, path.join(ENGINE, "test/harness/run
   { cwd: ENGINE, env: { ...process.env, BUN_RUNTIME_TRANSPILER_CACHE_PATH: "0" }, timeout: 60_000 });
 const out9 = rc9.stdout.toString() + rc9.stderr.toString();
 ok(/^ok\s+\S*m-buntest-modifiers-test\.ts/m.test(out9) && /^ok\s+\S*n-buntest-alias-test\.ts/m.test(out9) && rc9.exitCode === 0, "full run: a bun:test file that calls test.skip/test.each, or imports test under another name, runs under `bun test` and passes", { code: rc9.exitCode, out: out9.slice(-500) });
+// the full run: an exit-2 reason ("no chrome") split by a chunk of the other pipe is still read whole, on its own pipe
+// (bot #389 1). Timed as row t below: the runner has read "no chr" before the stderr line arrives
+const dir11 = path.join(root, "env-split"); fs.mkdirSync(dir11);
+fs.writeFileSync(path.join(dir11, "u-env-split-test.ts"), `import fs from "node:fs";\nfs.writeSync(1, "skipped: no chr");\nsetTimeout(() => {\n  fs.writeSync(2, "a line on the other pipe\\n");\n  setTimeout(() => { fs.writeSync(1, "ome here\\n"); process.exit(2); }, 400);\n}, 400);\n`);
+const rc11 = Bun.spawnSync([process.execPath, path.join(ENGINE, "test/harness/run-client.ts"), "--dir", dir11, "--jobs", "1", "--timeout", "10"],
+  { cwd: ENGINE, env: { ...process.env, BUN_RUNTIME_TRANSPILER_CACHE_PATH: "0" }, timeout: 60_000 });
+const out11 = rc11.stdout.toString() + rc11.stderr.toString();
+ok(/^ENV\s+\S*u-env-split-test\.ts\s+—\s+skipped: no chrome here$/m.test(out11), "full run: an exit-2 browser reason split by the other pipe's chunk is still env, not red, and its reason is the whole line", out11.split("\n").find((l) => l.includes("u-env-split-test.ts")) ?? out11.slice(-500));
 // --import-only: a bun:test file that throws a TypeError at its top level is dead, as a script is; `bun test` prints no
 // "Bun v…" crash trailer but "# Unhandled error between tests" with no test run (review #375 2). One whose TypeError
 // is inside a test ran its tests: it loaded. And a check line that reaches the runner after the crash text (two pipes'
@@ -118,14 +126,22 @@ fs.writeFileSync(path.join(dir10, "q-check-after-crash-test.ts"), `process.on("e
 fs.writeFileSync(path.join(dir10, "r-coloured-check-test.ts"), `import { mkCheck } from ${JSON.stringify(new URL("../harness/harness.ts", import.meta.url).href)};\nmkCheck().check("a row that ran", true);\nconst late: any = {};\nlate.notExported();\n`);
 // …and a file whose rows print "PASS …" (look-test, structure-route-test and about ten more), then throws (cold read #375)
 fs.writeFileSync(path.join(dir10, "s-pass-row-test.ts"), `console.log("  PASS a row that ran");\nconsole.log("PASS: another");\nconst late: any = {};\nlate.notExported();\n`);
+// …and a check line that lands inside a line of the other pipe, as bun's GitHub annotation of a crash ("::error file=…",
+// written to stderr in pieces) took q's "✓" on windows-latest: the line rules read each pipe on its own. Synchronous
+// writes 400 ms apart, so the runner has read the open stderr line before the check line arrives. A clock, as the
+// other pipe's reads can't be observed from the fixture: a slow runner only merges them whole (the row can then miss
+// the old rule, never fail the new one)
+fs.writeFileSync(path.join(dir10, "t-check-mid-line-test.ts"), `import fs from "node:fs";\nfs.writeSync(2, "::error file=");\nsetTimeout(() => {\n  fs.writeSync(1, "  ✓ a row that ran\\n");\n  setTimeout(() => { fs.writeSync(2, "t-check-mid-line-test.ts::the rest of the line\\n"); const late: any = {}; late.notExported(); }, 400);\n}, 400);\n`);
 const rc10 = Bun.spawnSync([process.execPath, path.join(ENGINE, "test/harness/run-client.ts"), "--dir", dir10, "--jobs", "1", "--timeout", "10", "--import-only", "--strict-env"],
   { cwd: ENGINE, env: { ...process.env, BUN_RUNTIME_TRANSPILER_CACHE_PATH: "0" }, timeout: 60_000 });
 const out10 = rc10.stdout.toString() + rc10.stderr.toString();
+const resultOf = (f: string) => out10.split("\n").find((l) => l.includes(f)) ?? out10.slice(-500);   // a row's evidence: its file's own line
 ok(/^DEAD\s+\S*o-buntest-toperr-test\.ts\s+—\s+TypeError/m.test(out10) && rc10.exitCode === 1, "--import-only: a bun:test file's top-level TypeError is dead at import too", { code: rc10.exitCode, out: out10.slice(-500) });
 ok(/^ok\s+\S*p-buntest-intest-err-test\.ts/m.test(out10), "--import-only: …while one whose TypeError is inside a test loaded", out10.slice(-500));
-ok(/^ok\s+\S*q-check-after-crash-test\.ts/m.test(out10), "--import-only: a check line anywhere in the output means the file ran, whichever pipe's chunk came first", out10.slice(-500));
-ok(/^ok\s+\S*r-coloured-check-test\.ts/m.test(out10), "--import-only: …a coloured check mark too (mkCheck's): the file ran, then threw, and loaded", out10.slice(-500));
-ok(/^ok\s+\S*s-pass-row-test\.ts/m.test(out10), "--import-only: …and a PASS row: the file ran, then threw, and loaded", out10.slice(-500));
+ok(/^ok\s+\S*q-check-after-crash-test\.ts/m.test(out10), "--import-only: a check line anywhere in the output means the file ran, whichever pipe's chunk came first", resultOf("q-check-after-crash-test.ts"));
+ok(/^ok\s+\S*r-coloured-check-test\.ts/m.test(out10), "--import-only: …a coloured check mark too (mkCheck's): the file ran, then threw, and loaded", resultOf("r-coloured-check-test.ts"));
+ok(/^ok\s+\S*s-pass-row-test\.ts/m.test(out10), "--import-only: …and a PASS row: the file ran, then threw, and loaded", resultOf("s-pass-row-test.ts"));
+ok(/^ok\s+\S*t-check-mid-line-test\.ts/m.test(out10), "--import-only: …and a check line that landed inside the other pipe's line: each pipe is read on its own", resultOf("t-check-mid-line-test.ts"));
 // a test file on another Windows drive than the checkout (windows-latest: the checkout on D:, the scratch on C:):
 // relative() is then absolute and `./C:/…` a name filter matching nothing, so it runs from its own folder (review #375 1)
 { const { bunTestCall } = (await import("../gate/suites.ts")) as any;
