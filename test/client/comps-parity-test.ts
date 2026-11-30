@@ -13,12 +13,14 @@
 // Hygiene (memory reference_browser_probe_hygiene.md): wait on conditions, every gate prints its stage, teardown in finally.
 import { scratchBench, mkCheck } from '../harness/harness.ts';
 import { tryUntil } from '../gate/wait.ts';
+import { beyondGpuNoise } from '../harness/gpu-noise.ts';
 import { pagedEval } from '../harness/idalias.ts';
 
 const { cdp, evalJson: evalRaw, cleanup, die, BASE } = await scratchBench('comps-parity', { worlds: ['parity'], owner: 'editbot', serverEnv: { TRUST_NAMES: '1', ACT_RATE: '1000' } });
 // R 10-17: the page names its crate with a placeholder (test/harness/idalias.ts pageIds); 'crate' in page code is its id
 const evalJson = pagedEval(evalRaw, ['crate']);
 const { check, tally } = mkCheck();
+let gpuNote = '';   // gpu-noise.ts: on the last line, the only one a passing suite shows in the gate log
 const becomes = async (expr: string, ms = 8000) => !!(await tryUntil(expr.slice(0, 80), () => evalJson(expr), { ms, step: 100 }));
 
 try {
@@ -51,9 +53,13 @@ try {
   check('the change event fired for crate.label', await becomes(`window.__seen.length >= 1`), JSON.stringify(await evalJson(`window.__seen`)));
   const seen = await evalJson(`window.__seen`);
   check('AT THE EVENT the Hierarchy row and the Inspector read the same label (one record, not two caches)', Array.isArray(seen) && seen.length >= 1 && seen.every((s: any) => s.row === 'tall crate' && s.insp === 'tall crate'), JSON.stringify(seen));
-  check('no page errors', (await evalJson(`window.__errs`))?.length === 0, JSON.stringify(await evalJson(`window.__errs`)));
+  // windows-latest's headless Chrome takes the WebGPU device away just after boot and its error scopes reject: about 2 runs
+  // in 8 on main failed here on that alone (bc9b163a4, run 45781801288). Dropped only once the device is gone (gpu-noise.ts).
+  // no window.__errs at all is red (gpu-noise.ts NO_LIST): the seed never ran and the row saw nothing, as on main
+  const { real, gpuGone, dropped, note } = await beyondGpuNoise(await evalJson(`window.__errs`), evalJson); gpuNote = note;
+  check('no page errors (beyond headless GPU noise)', real.length === 0, JSON.stringify({ gpuGone, dropped, real }));
 } finally {
-  console.log(`\n${tally.passed} passed, ${tally.failed} failed`);
+  console.log(`\n${tally.passed} passed, ${tally.failed} failed${gpuNote}`);
   await cleanup(tally.failed ? 1 : 0);
 }
 process.exit(tally.failed ? 1 : 0);
