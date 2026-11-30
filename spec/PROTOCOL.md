@@ -429,18 +429,18 @@ lives in whatever reads it — a renderer, the authority's checks, a script.
   during the alpha, by design: the kernel is the part that is hardest to
   change, not a part that cannot. Like trial they may still change during the
   alpha, but never by an acknowledgement alone. Their shapes are pinned in `spec/kernel-pin.json`
-  (shared/protocol/kernelspec.js), and the gate's core lane
+  (shared/protocol/kernelspec.js), and the test gate's core lane
   (test/protocol/kernel-check.ts) is red the moment the code's kernel differs
   from the pin. A re-pin is refused unless the **same change** carries (a) a
   translator change (translate-v1's name moved, or a new translate step), (b) a
   `REGISTRY-CHANGELOG.md` line prefixed `kernel:`, and (c) vectors under
   `spec/kernel-vectors/` that the old reader (snapshotted from git at re-pin
   time) refuses and the new reader folds clean; the pin records the three and
-  the gate verifies them at every run, so none can be dropped afterwards. The
+  the test gate verifies them at every run, so none can be dropped afterwards. The
   kernel the first deploy ships was pinned once, by the first-deploy ceremony
   (`--pin --first-deploy`): no older reader was deployed, so its vectors are
   synthetic fixtures (`spec/kernel-vectors/first-deploy/`, each a hand-written
-  log and the verdict this reader gives it), and the gate is red if the pin or
+  log and the verdict this reader gives it), and the test gate is red if the pin or
   its fixtures are missing or altered. One exception, named: a **scope extension** — a registered name entering the
   kernel with exactly the shape `spec/registry-pin.json` already pinned for it
   — changes what no stored
@@ -1316,7 +1316,7 @@ the thing's (or part's) own frame before scale; `motion.center` and
   authority's practice: it changes no old log, and it grants nothing — its writes pass
   `admit` like everyone's.
 - **The four operations, the envelope, the kinds and the fold are fixed.**
-  They are the kernel (`trial-kernel`, §4): the gate refuses a change to them
+  They are the kernel (`trial-kernel`, §4): the test gate refuses a change to them
   that doesn't carry its translator, changelog line and vectors.
   A reader that doesn't know a world's `v` refuses the world rather than folding it to a different digest.
   **Versioning rule** (Mica, 11-04): `dialect` names the protocol family, `v` is the hard semantic or wire break, and `requires` is the monotonic, additive, opt-in feature gate. New op, kind or component semantics declared before their first use → `requires`; a changed meaning of existing historical bytes, of the envelope or genesis skeleton, or anything impossible to predeclare → bump `v`. There is no `minor`.

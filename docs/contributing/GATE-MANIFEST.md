@@ -1,6 +1,6 @@
-# The protocol gate
+# The test gate
 
-`test/gate/run.ts` is the protocol gate. It runs every protocol suite in its own process, in three lanes, and it
+`test/gate/run.ts` is the test gate (its output and its CI workflow say `protocol gate`). It runs every protocol suite in its own process, in three lanes, and it
 passes only when every suite passed and none was skipped. This file describes what the gate needs and how it reports.
 The suite table at the bottom is generated from `run.ts` (`--manifest`), and the gate refuses to start when the two
 disagree, so the table can't drift.
