@@ -11,7 +11,7 @@ or Discord OAuth configuration changes, world verbs, or fold changes are needed.
 3. The approval page uses ordinary Discord login. It retains the display code
    in same-tab sessionStorage; `/auth` returns to `/native` after its existing
    token/cookie exchange instead of entering the browser world.
-4. The user verifies the matching code and explicitly approves. The approval needs a
+4. The person verifies the matching code and explicitly approves. The approval needs a
    same-origin JSON POST and the HttpOnly browser session. The server accepts the POST
    as same-origin when it carries `Sec-Fetch-Site: same-origin`. Some browsers send no
    `Sec-Fetch-Site`. For those browsers, the Origin of the POST must equal this server's
@@ -86,7 +86,7 @@ isolates session persistence for tests; the production default is unchanged.
 
 No request bodies, cookie headers, or device secrets should be captured by proxy
 logging. Serve these paths over HTTPS, without caching or CORS. Pairing pages have
-no-referrer, anti-framing and nonce-based script policies. Users must never approve
+no-referrer, anti-framing and nonce-based script policies. People must never approve
 a code received from someone else (standard device-pairing phishing risk).
 
 ## Verification

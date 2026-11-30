@@ -49,7 +49,7 @@ Rules of the road:
 
 ## 3. What a local mod is trusted with
 
-A mod lives in the visitor's own browser (IndexedDB, the 🧩 mods panel,
+A mod lives in the participant's own browser (IndexedDB, the 🧩 mods panel,
 `client/lib/mods.js`) and runs as an in-page ES module with the whole client
 surface: the scene, the wire, your body. It speaks AS you — loading one is a
 mod-install decision, like a browser extension. What it can do needs no new
@@ -62,7 +62,7 @@ onTick, onDispose}`, and that object (with `EW` and the class contract in §4) i
 (a `registerPanel` panel stays until reload), and an imported module can't be
 unloaded until the page reloads. Untrusted code should instead join as **its
 own participant** (its own identity and rights), not run as a hand in your
-glove. A world can't offer mods to its visitors yet.
+glove. A world can't offer mods to its participants yet.
 
 ## 4. The class contract — read and restyle the built-in chrome
 

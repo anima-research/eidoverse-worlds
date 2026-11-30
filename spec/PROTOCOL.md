@@ -373,7 +373,7 @@ lives in whatever reads it — a renderer, the authority's checks, a script.
   `spawn-point {title?, team?, group?}` on a thing is another arrival place
   (OMI_spawn_point), facing its rotation. The arrival taken: `@world.spawn` when
   declared, else the first spawn-point by id among those of the team or group
-  asked for; a visitor may arrive at any of them. A body below the kill line,
+  asked for; a participant may arrive at any of them. A body below the kill line,
   `KILL_MARGIN` (50 m) under `@world.bounds.min.y`, has fallen out (Unreal's
   KillZ; the floor itself is the terrain's, so water and ground may lie under
   `@world.bounds.min.y`): its own client sends it back with `move {teleport:
@@ -563,7 +563,7 @@ lives in whatever reads it — a renderer, the authority's checks, a script.
   colour, render) and whose `params` are the knobs an instance may set. A
   document is bounded (how many particles, how long, how fast) and checked
   when it is stored and when it is named, because it runs on every
-  visitor's machine. Its angles are radians (§9.2); its `gravity` is a
+  participant's machine. Its angles are radians (§9.2); its `gravity` is a
   world-frame vector (down stays down on a tipped thing) and every other
   vector is in the emitter's own frame. A reader skips an optional field or
   module it doesn't know and draws what it understands; the authority's
@@ -911,14 +911,14 @@ caused by it; a refused write is appended as a `request` entry whose body is `{a
 `unknownArgs: n` when the request carried names the verb doesn't take, and
 `unrecorded: n` when refusals past the actor's budget went unwritten), and
 nothing else is written. A refused request never holds a value or a name the
-verb doesn't know: a visitor can't write text into a permanent, forkable
+verb doesn't know: a participant can't write text into a permanent, forkable
 record by being refused. The reference authority keeps the values in an
 in-memory ring for diagnosis, never persisted. Refusals that would only
 flood the log, such as rate limits, are answered without an entry. A
 refusal of what a body does or says about itself (`move`, `body`, `reach`,
 `consent`, `inbox`, `wait`, `leave`) is presence and is never logged. A verb
 the authority doesn't have is recorded as `unknown-verb`, because its name is
-the visitor's own text; one the protocol had and removed (`whisper`) is refused
+the participant's own text; one the protocol had and removed (`whisper`) is refused
 and recorded by name as `removed`. **Every
 code is registered** in `spec/refusal-codes.json` (code, meaning, when, and
 the words renamed before release; the reference keeps it in
@@ -1171,7 +1171,7 @@ A script is a `script:<name>` component: `{src, scope, on, every?,
 always?, knobs?, paused?}`, where `src` names a source blob. It acts with
 its **sponsor's** rights — whoever's rights admitted the latest write to
 that key (a write that only pauses it adopts nothing; an owner's edit makes the owner its sponsor) — re-checked at every activation and never wider than the `scope`
-it declares. The visitor whose `use` triggers it adds no rights. A demoted
+it declares. The participant whose `use` triggers it adds no rights. A demoted
 sponsor's scripts go dormant; a banned sponsor's are suspended.
 
 Each activation that changes something is one `request` entry (actor `script:<entity>`,
