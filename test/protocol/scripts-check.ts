@@ -224,7 +224,7 @@ function useSteady(s: any, actor: string, args: any, use = () => s.call(actor, "
   for (let i = 0; i <= UNAVAILABLE_RETRIES; i++) { r = use(); if (r?.script?.code !== "unavailable") break; warmUp(); Bun.sleepSync(300); }
   return r; }
 // the sandbox with its per-activation wall-clock backstop (LIMITS.wallMs, 300 ms) widened to a hang bound, for rows about counts
-// and caps (B5, R5b): on a slow host the product's clock stopped an innocent activation there ("failed time"), and that clock
+// and caps (B5, R5b, I5): on a slow host the product's clock stopped an innocent activation there ("failed time"), and that clock
 // is the I rows' subject, not theirs. Fuel and every cap still apply
 const UNHURRIED = SB?.SANDBOX ? { ...SB.SANDBOX, run: (x: any) => SB.SANDBOX.run({ ...x, limits: { ...x.limits, wallMs: 10_000 } }) } : undefined;
 // the I rows' real-deadline bounds: each asserts what the run ended as (time, unavailable, killed) and that it came back; the
@@ -829,7 +829,7 @@ console.log(JSON.stringify(r.ops?.[0]?.value ?? r)); process.exit(0);\n`);   // 
       const ms = performance.now() - t0; D.setScriptDuty({ maxMs: 1e9 });
       return { ms: Math.round(ms), rs }; },
     good: (o) => o.ms < DUTY0.maxMs + 500 + 400 && o.rs.some((x: string) => /refused (busy|rate)/.test(x)) },
-  { id: "I5", what: `review r2 #2: the authority's own work in a host call stays small. A script writes 32 times and then reads, on a world of 3000 things with big arrays. Its use reads the whole world at most ${I5_CEIL.reads} times and copies it at most ${I5_CEIL.copies} times. The work is counted, not timed`, run(s) { cast(s);
+  { id: "I5", what: `review r2 #2: the authority's own work in a host call stays small. A script writes 32 times and then reads, on a world of 3000 things with big arrays. Its use reads the whole world at most ${I5_CEIL.reads} times and copies it at most ${I5_CEIL.copies} times. The work is counted, not timed`, opts: { scripts: UNHURRIED }, run(s) { cast(s);
       const big = Array.from({ length: 300 }, (_, i) => i);
       // a batch the authority finds too costly for one request (its time cap is real time: a slow host reaches it sooner) is
       // sent again as two halves; the setup only needs the 3000 things
@@ -844,7 +844,8 @@ console.log(JSON.stringify(r.ops?.[0]?.value ?? r)); process.exit(0);\n`);   // 
       // the use's work, counted (test/gate/counted.ts): a whole-world copy per write (the mutants below) is 32 more. Only the
       // attempt that ran is kept: one the host starved (unavailable) is asked again by useSteady
       let x: any; warmUp(); useSteady(s, "vic", {}, () => (x = counted(3000, () => s.call("vic", "use", { id: "box", action: "go" }))).r);
-      return { r: st(s, x.r), reads: x.reads, copies: x.copies, where: x.where, ms: Math.round(x.ms), m: comp(s, "box", "t/m"), things: Object.keys(s.w().state().entities).length, refusedBatches }; },
+      // the counts and their ceilings first: a red row's detail is cut at the suite's cap, and the call sites come last
+      return { r: st(s, x.r), reads: x.reads, copies: x.copies, ceil: I5_CEIL, m: comp(s, "box", "t/m"), things: Object.keys(s.w().state().entities).length, ms: Math.round(x.ms), refusedBatches, where: x.where }; },
     good: (o) => o.r === "ran" && o.reads <= I5_CEIL.reads && o.copies <= I5_CEIL.copies && o.m === 1000 && o.things > 3000 },
   { id: "I6", what: "review r2 #4: a sandbox process that dies mid-run is noticed at once (end of file on its pipe), not at the deadline, even before it's reaped", run(s) { cast(s);
       if (!SB?.isolationStats) return { absent: true };

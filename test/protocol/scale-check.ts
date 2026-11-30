@@ -302,7 +302,8 @@ const cases: Case[] = [
       // the product's own clock backstop (150 ms) refused healthy requests on a slow host: here it is the row's hang bound, so a
       // scan ends there too-costly instead of running on for seconds; the units budget is unchanged
       const SP = SPM?.WORK_BUDGET; const ms0 = SP?.ms; if (SP) SP.ms = BACKSTOP_MS;
-      try { return { ...scaleCase(2000, true)(s), ceil: S3_CEIL }; } finally { if (SP) SP.ms = ms0; } },
+      // the counts and their ceilings first: a red row's detail is cut at the suite's cap, and the call sites come last
+      try { const { work, where, ...rest } = scaleCase(2000, true)(s); return { work, ceil: S3_CEIL, ...rest, where }; } finally { if (SP) SP.ms = ms0; } },
     good: (o) => scaleGood(o) && !!o.work && Object.keys(S3_CEIL).every((k) => o.work[k]?.every((v: number, i: number) => v <= S3_CEIL[k][i])) },
 
   // ---------------- Q: the gates in front of the work ----------------
