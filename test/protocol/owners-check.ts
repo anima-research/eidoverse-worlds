@@ -43,7 +43,8 @@
 //   CL11 the translation writes no imported:ownerless: a builder granted after the claim, once the owner leaves, reads member
 //   CL6  …and operator-repair set of another owner keeps builder's generate (the translation's role-defs), in one write
 //   UW1  the splash says "nothing was changed" only for the CLI's own refusal; any other failure's outcome is unknown
-//   GI1  the dry-run report lists the things still guarded at the end (guards.ids, sorted, new-world ids); GI2 the apply's notice names five and how many more; GI3 five or fewer, all
+//   GI1  the dry-run report lists the things still guarded at the end (guards.ids, sorted, new-world ids); GI2 the in-place apply's notice names five and how many more (translation.json keeps all); GI3 five or fewer, all
+//   GI4  the browser's review lists them; GI5 the note's cutoff (0, 5, 6); GI6 a guardless report keeps its old guards shape
 // usage: BUN_RUNTIME_TRANSPILER_CACHE_PATH=0 bun test/protocol/owners-check.ts
 // @ts-nocheck
 import fs from "node:fs";
@@ -59,8 +60,8 @@ import { ENGINE_CATALOGUE } from "../../server/modelcatalogue.ts";
 import { request, operatorRepair } from "../../shared/protocol/authority.js";
 import { banOf } from "../../shared/protocol/authority/rights.js";
 import * as UV from "../../client/lib/ui/upgradeview.js";
-const { claimWords } = UV;
-import { peopleOf, bansOf } from "../../tools/import-v1/world.ts";
+const { claimWords, guardsWords } = UV;
+import { peopleOf, bansOf, guardsNamed } from "../../tools/import-v1/world.ts";
 
 let pass = 0, fail = 0;
 const ok = (cond: any, what: string, detail?: any) => { if (cond) { pass++; console.log(`  ok  ${what}`); } else { fail++; console.log(`  FAIL ${what}${detail !== undefined ? ` — ${JSON.stringify(detail)?.slice(0, 700)}` : ""}`); } };
@@ -286,8 +287,19 @@ const commonsShape: [string, string, any][] = [["world", "grant", { id: "antra",
   const u = upgrade(root, "keep"), g = u.report?.guards;
   row("GI1", () => ok(same(g, { becameLocks: 9, stillGuardedAtEnd: 7, ids: ["alpha", "beta", "eta", "kappa", "nu", "x--4d6964", "zeta"] }),
     "GI1 the hashed report lists the things still guarded at the end, sorted, by their id in the new world (Mid escaped); one removed and one unguarded are only counted", g));
-  row("GI2", () => ok(u.up.code === 0 && /NOTE for the owners: 9 guarded entities in the v1 world became locked \(7 still guarded at the end: alpha, beta, eta, kappa, nu and 2 more; the dry-run report's guards\.ids lists them all\)/.test(u.up.out),
-    "GI2 the apply's notice names the first five still guarded and how many more, pointing at the report for the rest", u.up.out.split("\n").find((l) => l.startsWith("NOTE for the owners")) ?? u.up.out.slice(-400)));
+  row("GI2", () => ok(u.up.code === 0 && /NOTE for the owners: 9 guarded entities in the v1 world became locked \(7 still guarded at the end: alpha, beta, eta, kappa, nu and 2 more; translation\.json's guards lists them all\)/.test(u.up.out)
+    && same(JSON.parse(fs.readFileSync(path.join(W, "keep", "translation.json"), "utf8")).guards, g?.ids),
+    "GI2 the in-place apply's notice names the first five still guarded and how many more, pointing at translation.json, which keeps them all", u.up.out.split("\n").find((l) => l.startsWith("NOTE for the owners")) ?? u.up.out.slice(-400)));
+  row("GI4", () => ok(guardsWords(u.report?.guards) === "9 guarded thing(s) become locked; still guarded: alpha, beta, eta, kappa, nu, x--4d6964, zeta"
+    && guardsWords({ becameLocks: 2, stillGuardedAtEnd: 0 }) === "2 guarded thing(s) become locked" && guardsWords({ becameLocks: 0, stillGuardedAtEnd: 0 }) === null,
+    "GI4 the browser's review lists every id still guarded before the owner approves (and only the count when none is left)", guardsWords(u.report?.guards)));
+  const ids = (n: number) => Array.from({ length: n }, (_, i) => `g${i}`);
+  row("GI5", () => ok(guardsNamed([], "X") === "" && guardsNamed(ids(5), "X") === ": g0, g1, g2, g3, g4" && guardsNamed(ids(6), "X") === ": g0, g1, g2, g3, g4 and 1 more; X",
+    "GI5 the note's names: none, exactly five (all, no pointer), six (five and 1 more, then where the rest are)", [guardsNamed(ids(5), "X"), guardsNamed(ids(6), "X")]));
+  { const root2 = scratch("owners-gi-none"), W2 = path.join(root2, "worlds"); fs.mkdirSync(path.join(root2, "opt"), { recursive: true });
+    v1(W2, "bare", [["world", "grant", { id: "Ann", role: "owner" }], ["Ann", "spawn", { id: "c", lib: "x.glb" }]]);
+    const n = tool(root2, ["translate", "--dry-run", "--no-founder-key", "--json", "--", "bare"]), rn = tagged(n.out, "report-json")?.report;
+    row("GI6", () => ok(same(rn?.guards, { becameLocks: 0, stillGuardedAtEnd: 0 }), "GI6 a world with no guard: its report's guards are the two counts as before (no ids key), so its report hash is unchanged", rn?.guards)); }
 }
 
 // ================= BN: a main-era ban still holds after the upgrade =================

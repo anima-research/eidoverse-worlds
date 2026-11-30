@@ -28,7 +28,7 @@ import { WORLDS_DIR } from "../server/config.ts";
 import { directoryFor } from "../server/directory.ts";
 import { foundWorld, isWorldSaved } from "../server/worldlog.ts";
 import { syncDir, syncTree } from "../server/durable.ts";
-import { translateV1World, reportV1World, warmHulls, approvalProblem, makeApproval, ownerWarning, ownerRecognised, oldOwners, ownerlessRefusal, NO_FOUNDER, translatorProvenance, type Approval } from "./import-v1/world.ts";
+import { translateV1World, reportV1World, warmHulls, guardsNamed, approvalProblem, makeApproval, ownerWarning, ownerRecognised, oldOwners, ownerlessRefusal, NO_FOUNDER, translatorProvenance, type Approval } from "./import-v1/world.ts";
 import { contentAddressOf } from "../server/eidoindex.ts";
 import { custodyAt } from "../server/custody.ts";
 import { custodyFileIn } from "../server/keyfiles.ts";
@@ -141,21 +141,20 @@ const sourceChanged = (f: string, was: { size: number; sha256: string }) => { co
 const stillWriting = (f: string, was: { size: number }, now: { size: number }) => `${f} changed while it was being translated (${was.size} bytes when it was read, ${now.size} now): something — an old server — is still writing to it, and the translation would leave out what it wrote. Stop the old server, then translate again.`;
 
 /** What a translation says about itself (both forms). */
-function report(src: string, dest: string, r: ReturnType<typeof translateV1World>) {
+function report(src: string, dest: string, r: ReturnType<typeof translateV1World>, rest = `the dry-run report's guards.ids lists them all`) {
   console.log(`translated "${src}" (${r.stats.in} old entries) → world "${dest}" (${r.entries} entries, ${r.stats.change} change, `
     + `0 divergences, ${r.stats.renamed} actor names escaped, ${r.stats.tsClamped ?? 0} ts clamped); digest ${r.digest}`);
   if (r.posesUnread) console.log(`NOTE: no remembered place was carried over: ${r.posesUnread}`);
   if (r.renamedBlobs?.length) console.log(`NOTE: ${r.renamedBlobs.length} store blob(s) no longer hash to their names (rewritten after upload); their addresses are of the bytes this host has: ${r.renamedBlobs.join(", ")}`);
   if (r.stats.modelsHashed !== undefined) console.log(`models: kept as library paths; ${r.stats.modelsHashed} with model-hash (sha256:…) beside them${r.stats.modelsUnhashed.length ? `; ${r.stats.modelsUnhashed.length} without (no bytes on this host): ${r.stats.modelsUnhashed.join(", ")}` : ""}`);
   if (r.sim) console.log(`physics: ${r.sim.engine?.engine ?? "the epoch was left"} — ${r.sim.launches} punt(s) set a body flying (each kept as its imported act; no launch is written), ${r.sim.rests} rest(s) logged where her sim rests them; the authority's sim layer re-checked ${r.sim.agree}/${r.sim.rests}`);
-  // the translator merges v1 `guard` into `lock` (tools/import-v1/translate-v1.js), which drops its authorship protection
-  // by design (a lock is §7 Locks). Say so, so the world's owners can be told what changed and where: the first few still
-  // guarded by id, the rest in the dry-run report's guards.ids (#394 bot 5).
   sayPeople(r.people);
   if (r.claimed) console.log(`claimed: "${dest}" had no owner; ${r.claimed.name} (${r.claimed.account}:…), who upgraded it, is now its owner`);
   { const w = ownerWarning(dest, r.people); if (w) console.log(`WARNING: ${w}`); }
-  const ids = r.stats.guardIds ?? [], named = ids.length ? `: ${ids.slice(0, 5).join(", ")}${ids.length > 5 ? ` and ${ids.length - 5} more; the dry-run report's guards.ids lists them all` : ""}` : "";
-  if (r.stats.guards) console.log(`NOTE for the owners: ${r.stats.guards} guarded entities in the v1 world became locked (${r.stats.guardsLive} still guarded at the end${named}). `
+  // the translator merges v1 `guard` into `lock` (tools/import-v1/translate-v1.js), which drops its authorship protection
+  // by design (a lock is §7 Locks). Say so, so the world's owners can be told what changed and where (#394 bot 5): `rest` says
+  // where the ids past the first five are kept (translation.json in place; else the old log stays, and its dry run lists them)
+  if (r.stats.guards) console.log(`NOTE for the owners: ${r.stats.guards} guarded entities in the v1 world became locked (${r.stats.guardsLive} still guarded at the end${guardsNamed(r.stats.guardIds, rest)}). `
     + `Now a lock binds everyone, the placer too, and anyone at its setter's rank (at least builder) who may delete it may lift it; the guard's "only the placer or an owner may change it" is gone (§7 Locks).`);
 }
 
@@ -220,7 +219,7 @@ function translateInPlace(name: string, approval: Approval, approvedSource: { si
   const provenance = JSON.parse(fs.readFileSync(path.join(T, "world.jsonl"), "utf8").split("\n")[0]).body?.provenance ?? null;   // the receipt repeats genesis's (S4)
   fs.writeFileSync(path.join(T, MANIFEST), JSON.stringify({ v: 2, world: name, at: Date.now(), provenance, report: approval.report, approval, present, backup: backup!.dir,
     source: r!.source, renamed: steps.slice(1).map(([a, b]) => [path.basename(a), path.basename(b)]), made: Object.fromEntries([...made, MANIFEST].map((f) => [f, f === MANIFEST ? null : sha(path.join(T, f))])),
-    identities: r!.planned, eido: r!.addressed,
+    identities: r!.planned, eido: r!.addressed, guards: r!.stats.guardIds,   // the things still guarded (report's guards.ids), kept for the owners
     note: "written by tools/world.ts translate (in place); read by `rollback <world>`, which puts the renamed files back, removes the made ones and forgets the identities. The content-address index (OPT_DIR/eido-index.json) is a cache of library bytes, not world state: a rollback leaves it." }, null, 1));
   for (const f of fs.readdirSync(T)) if (f !== "world.jsonl" && !TEMP_ONLY.has(f)) steps.push([path.join(T, f), path.join(D, f)]);
   // the in-progress marker, before the first rename and gone only once the identities are in: the server never serves a
@@ -254,7 +253,7 @@ function translateInPlace(name: string, approval: Approval, approvedSource: { si
   }
   fs.rmSync(T, { recursive: true, force: true });
   const after = fs.statSync(path.join(D, ORIGINAL.log));
-  report(name, name, r!);
+  report(name, name, r!, `${MANIFEST}'s guards lists them all`);
   console.log(oracleSaid);
   console.log(`in place: "${name}" keeps its name, so links to it keep working. The old log is kept beside it as ${ORIGINAL.log} — the same file, renamed, never written `
     + `(${after.size} bytes, mtime unchanged: ${before.mtimeMs === after.mtimeMs && before.size === after.size && before.ino === after.ino})`
