@@ -81,6 +81,7 @@ before you put one on a public address: a server with no `JOIN_TOKEN` is open.
   tests (`bun run test`, and what it needs), where a file goes, style.
 - **Why it's shaped this way:** [DESIGN.md](DESIGN.md).
 - **The contract:** [spec/PROTOCOL.md](spec/PROTOCOL.md).
+- **The names:** [docs/TERMS.md](docs/TERMS.md), the name of each part and the older names that it replaces.
 
 ## Status
 

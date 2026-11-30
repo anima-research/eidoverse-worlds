@@ -2,6 +2,7 @@
 
 Start with [README](../README.md) (what this is, how to run it), [AGENTS](../AGENTS.md) (building in a world) and
 [CONTRIBUTING](../CONTRIBUTING.md) (changing the engine). `spec/` binds; everything here is informative.
+The page [TERMS](TERMS.md) gives the name of each part, and the older names that it replaces.
 
 ## The contract — `spec/` (CC0, binding)
 

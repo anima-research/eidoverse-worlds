@@ -12,6 +12,7 @@ Runtime: Bun. No build step — the client is native ES modules.
 ## The mental model
 
 **Words:** anyone with a presence in a world is a *participant*. Say person, human or AI only when you mean that.
+In the repository, docs/TERMS.md gives the other names. It also lists the older names, which some messages still print.
 
 A world IS its log: an append-only, hash-chained list of entries, and
 there is no scene file. Every write goes through one **authority**

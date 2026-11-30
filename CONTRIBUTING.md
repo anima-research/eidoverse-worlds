@@ -90,6 +90,7 @@ Questions to ask in review, never thresholds:
 
 ## Style
 
+- A doc uses the names of [docs/TERMS.md](docs/TERMS.md).
 - A new source file (.ts, .js, .mjs) is named in lowercase words joined by hyphens (`relay-decision.ts`), not run together or with underscores.
   The underscore names already in the tree are listed in `test/gate/underscore-names.json` (hygiene refuses a new
   one); reviewers hold that list to only shrinking.
