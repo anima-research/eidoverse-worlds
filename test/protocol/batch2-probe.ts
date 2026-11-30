@@ -70,11 +70,14 @@ try {
   // every write's reply is read: a `rate` refusal (the busy meter's: server/requestwire.ts, 3 s of the authority's time per
   // connection per 10 s, which a loaded host spends sooner) is waited out and sent again, and any other refusal is kept
   // for W1, so no write is lost unseen (Windows CI #363: `post`'s create, the one after the 34 loops, was refused unread
-  // and TXT2 found no sign)
+  // and TXT2 found no sign). Only `rate` is sent again: the meter refuses before the authority writes anything, while an
+  // evaluate that threw may have landed (a create sent twice would mint a second entity), so that is kept for W1
   let paced = 0; const unwritten: any[] = [];
   const write = async (verb: string, args: any) => {
-    const r = await tryUntil(`${verb} ${args.id} gets past the busy meter`, async () => { const r = await req(verb, args); if (r?.refused?.code === "rate") { paced++; return null; } return r; }, { ms: 12_000, step: 1000 });
-    if (!r?.ok) unwritten.push({ verb, id: args.id, refused: r?.refused ?? "still rate-refused at the deadline" });
+    let threw: string | null = null;
+    const r = await tryUntil(`${verb} ${args.id} gets past the busy meter`, async () => { let r; try { r = await req(verb, args); } catch (e) { threw = String(e).slice(0, 200); return { threw }; }
+      if (r?.refused?.code === "rate") { paced++; return null; } return r; }, { ms: 12_000, step: 1000 });
+    if (!r?.ok) unwritten.push({ verb, id: args.id, refused: threw ? `the evaluate threw (it may have landed): ${threw}` : r?.refused ?? "still rate-refused at the deadline" });
     return r;
   };
   const empty = (id: string, pos: number[], components: any = {}) => write("create", { id, components: { transform: { pos }, ...components } });
@@ -152,7 +155,7 @@ try {
   check("TXT1 a flat sign is drawn: two planes (a front and a back), with its text laid out (a line or more)", await waitFor(`import('/lib/realize/texts.js').then((t) => { const s = t._signs.get('sign'); return !!s && s.group.children.length === 2 && s.lines >= 1 && s.w > 0; })`),
     await page(`const t = await import('/lib/realize/texts.js'); const s = t._signs.get('sign'); return s ? { kids: s.group.children.length, lines: s.lines, w: s.w, h: s.h } : null;`));
   check("TXT2 a yaw billboard is one plane, turned off its rest pose by the text tick", await waitFor(`import('/lib/realize/texts.js').then((t) => { const s = t._signs.get('post'); if (!s) return false; t.tickTexts(); return s.group.children.length === 1 && Math.abs(s.group.quaternion.y) > 0.01; })`),
-    await page(`const t = await import('/lib/realize/texts.js'); const s = t._signs.get('post'); return s ? s.group.quaternion.toArray() : null;`));
+    await page(`const t = await import('/lib/realize/texts.js'); const s = t._signs.get('post'); return s ? s.group.quaternion.toArray() : null;`) ?? { sign: null, unwritten: unwritten.filter((u) => u.id === "post") });
 
   // ---- LA: look-at the viewer ----
   await empty("statue", [4, 0, 0], { "look-at": { target: "@viewer", speed: 0 } });

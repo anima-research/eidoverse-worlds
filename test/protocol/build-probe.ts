@@ -95,17 +95,19 @@ try {
     // the point is projected and the mousedown sent in one synchronous step, so no frame moves the camera between them.
     // A fixed pixel lands wherever the camera happens to be: my body arrives a few seconds after boot and the follow
     // camera glides from the boot pose (where H was taken) to behind it (controller.js updateFollowCamera), so the click
-    // fell on a free edge (a pass) or on one of B's own walls (Windows CI 46313302970: edge 0:1,0, added [])
+    // fell on a free edge (a pass) or on one of B's own walls (Windows CI 46313302970: edge 0:1,0, added []). B is
+    // unrotated at scale 1 (T), so its local point is its pos + (1.5, y, 1). A point behind the camera projects to a
+    // mirrored pixel: then nothing is pressed and the press answers null (ST1 is red with no act)
     const aimPx = (then = "") => `(async () => { const [{ THREE, canvas, camera }, S] = await Promise.all([import('/lib/core.js'), import('/shared/structure.js')]), B0 = ${B0};
       const ent = (await import('/lib/state.js')).state.st.entities['house-b'], r = canvas.getBoundingClientRect();
       const y = (ent?.pos?.[1] ?? 0) + (Number.isFinite(B0.levels?.[0]?.y) ? B0.levels[0].y : 0) + (Number.isFinite(B0.slabT) ? B0.slabT : S.GRID_DEFAULTS.slabT);
       camera.updateMatrixWorld(); const p = new THREE.Vector3(ent.pos[0] + 1.5, y, ent.pos[2] + 1).project(camera), px = [r.left + (p.x + 1) / 2 * r.width, r.top + (1 - p.y) / 2 * r.height];
-      ${then} return px; })()`;
+      if (p.z > 1) return null; ${then} return px; })()`;
     const press = () => evalJson(aimPx(`canvas.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button: 0, clientX: px[0], clientY: px[1] }));`));
-    // a recompute of the wall tool's aim (its own functions, against B0), sampled just before and just after the click: the
-    // camera may move between them, so a drift shows as drift; the requested value below is what decides
-    const aimAt = ([SX, SY]: number[]) => evalJson(`(async () => { const B0 = ${B0}, [{ THREE, canvas, camera }, S, E] = await Promise.all([import('/lib/core.js'), import('/shared/structure.js'), import('/shared/structure-edit.js')]);
-      const ent = (await import('/lib/state.js')).state.st.entities['house-b'], r = canvas.getBoundingClientRect(), ndc = new THREE.Vector2(((${SX} - r.left) / r.width) * 2 - 1, -((${SY} - r.top) / r.height) * 2 + 1);
+    // a recompute of the wall tool's aim (its own functions, against B0) on a red: pre, where a press projected a moment
+    // earlier would land; post, where the pressed pixel lands just after. The requested value below is what decides
+    const aimAt = (px: number[] | null) => !px ? Promise.resolve("B's aim point is behind the camera") : evalJson(`(async () => { const B0 = ${B0}, [{ THREE, canvas, camera }, S, E] = await Promise.all([import('/lib/core.js'), import('/shared/structure.js'), import('/shared/structure-edit.js')]);
+      const ent = (await import('/lib/state.js')).state.st.entities['house-b'], r = canvas.getBoundingClientRect(), ndc = new THREE.Vector2(((${px[0]} - r.left) / r.width) * 2 - 1, -((${px[1]} - r.top) / r.height) * 2 + 1);
       camera.updateMatrixWorld(); const ray = new THREE.Raycaster(); ray.setFromCamera(ndc, camera);
       const y = (ent?.pos?.[1] ?? 0) + (Number.isFinite(B0.levels?.[0]?.y) ? B0.levels[0].y : 0) + (Number.isFinite(B0.slabT) ? B0.slabT : S.GRID_DEFAULTS.slabT), h = new THREE.Vector3(), r3 = (v) => Math.round(v * 1000) / 1000;
       if (!ray.ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0, 1, 0), -y), h)) return { hit: null };
