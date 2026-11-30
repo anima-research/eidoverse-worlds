@@ -69,10 +69,12 @@ await evalJson(`${row}.querySelector('.sp-color-sw').click(), true`);
 check('the swatch closes it again', await evalJson(`${row}.querySelector('.sp-picker').hidden`));
 // headless Chrome takes the WebGPU device away: the sky's finish and its error scopes then complain (gpu-noise.ts: dropped
 // only once it's gone)
-const { real: errs, gpuGone } = await beyondGpuNoise((await evalJson(`window.__errs ?? []`)) ?? [], evalJson);
-check('no page errors (beyond headless GPU noise)', errs.length === 0, JSON.stringify({ gpuGone, errs }));
+// no window.__errs = the seed never ran and the row saw nothing: red (main read a missing list as no errors)
+const pageErrs = await evalJson(`window.__errs`);
+const { real: errs, gpuGone, dropped, note } = await beyondGpuNoise(Array.isArray(pageErrs) ? pageErrs : [], evalJson);
+check('no page errors (beyond headless GPU noise)', Array.isArray(pageErrs) && errs.length === 0, JSON.stringify(Array.isArray(pageErrs) ? { gpuGone, dropped, errs } : { errs: pageErrs ?? null }));
 
-console.log(`\n${tally.passed} passed, ${tally.failed} failed`);
+console.log(`\n${tally.passed} passed, ${tally.failed} failed${note}`);   // note: gpu-noise.ts
 if (tally.failed) await die(1, 'colour-picker-bench: FAILED');
 await cleanup();
 process.exit(0);

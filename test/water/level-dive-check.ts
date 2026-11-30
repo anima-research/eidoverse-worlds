@@ -32,6 +32,7 @@ const y = () => js(`return +${C}.myState.pos.y.toFixed(2);`);
 const diving = () => js(`return ${C}.isLevelDiving();`);
 const key = (op: "add" | "delete", k: string) => js(`${C}.keys.${op}(${JSON.stringify(k)}); return true;`);
 const put = (yy: number) => js(`${C}.myState.pos.set(0, ${yy}, 30); return true;`);
+let gpuNote = "";   // gpu-noise.ts: on the last line, the only one a passing suite shows in the gate log
 try {
   await cdp.send("Page.navigate", { url: `${BASE}/?world=${WORLD}&name=diver` });
   await until("the water debug hook", () => evalJson("!!globalThis.__waterDebug").catch(() => false), { ms: 60000 });
@@ -109,9 +110,9 @@ try {
   check("LD11 a world with no bounds has no edge: walking 84 m from the origin stays out there (no 78 m stage island)", unboundOk && far.bounds === null && far.r > 80, JSON.stringify({ unbound: unboundOk || unbound, far }));
   check("LD8 afloat on a lake, before any dive, the swim keys are said (look down to dive) (R 10-28)", hintAfloat === true, "");
   // headless Chrome takes the WebGPU device away: its error scopes then complain (gpu-noise.ts: dropped only once it's gone)
-  const { real, gpuGone } = await beyondGpuNoise(errors, evalJson);
-  check("LD7 no page errors (beyond headless GPU noise)", real.length === 0, JSON.stringify({ gpuGone, real: real.slice(0, 4) }));
+  const { real, gpuGone, dropped, note } = await beyondGpuNoise(errors, evalJson); gpuNote = note;
+  check("LD7 no page errors (beyond headless GPU noise)", real.length === 0, JSON.stringify({ gpuGone, dropped, real: real.slice(0, 4) }));
 } catch (e) { check("the run threw", false, String((e as any)?.stack ?? e)); }
-console.log(`[level-dive-check] ${tally.passed} passed, ${tally.failed} failed${tally.note()}`);
+console.log(`[level-dive-check] ${tally.passed} passed, ${tally.failed} failed${gpuNote}${tally.note()}`);
 await bench.cleanup(tally.failed ? 1 : 0);
 process.exit(tally.failed ? 1 : 0);

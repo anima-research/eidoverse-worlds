@@ -20,6 +20,7 @@ const { cdp, evalJson: evalRaw, cleanup, die, BASE } = await scratchBench('comps
 // R 10-17: the page names its crate with a placeholder (test/harness/idalias.ts pageIds); 'crate' in page code is its id
 const evalJson = pagedEval(evalRaw, ['crate']);
 const { check, tally } = mkCheck();
+let gpuNote = '';   // gpu-noise.ts: on the last line, the only one a passing suite shows in the gate log
 const becomes = async (expr: string, ms = 8000) => !!(await tryUntil(expr.slice(0, 80), () => evalJson(expr), { ms, step: 100 }));
 
 try {
@@ -54,10 +55,12 @@ try {
   check('AT THE EVENT the Hierarchy row and the Inspector read the same label (one record, not two caches)', Array.isArray(seen) && seen.length >= 1 && seen.every((s: any) => s.row === 'tall crate' && s.insp === 'tall crate'), JSON.stringify(seen));
   // windows-latest's headless Chrome takes the WebGPU device away just after boot and its error scopes reject: about 2 runs
   // in 8 on main failed here on that alone (bc9b163a4, run 45781801288). Dropped only once the device is gone (gpu-noise.ts).
-  const { real, gpuGone } = await beyondGpuNoise((await evalJson(`window.__errs`)) ?? [], evalJson);
-  check('no page errors (beyond headless GPU noise)', real.length === 0, JSON.stringify({ gpuGone, real }));
+  // no window.__errs = the seed never ran and the row saw nothing: red, as on main
+  const errs = await evalJson(`window.__errs`);
+  const { real, gpuGone, dropped, note } = await beyondGpuNoise(Array.isArray(errs) ? errs : [], evalJson); gpuNote = note;
+  check('no page errors (beyond headless GPU noise)', Array.isArray(errs) && real.length === 0, JSON.stringify(Array.isArray(errs) ? { gpuGone, dropped, real } : { errs: errs ?? null }));
 } finally {
-  console.log(`\n${tally.passed} passed, ${tally.failed} failed`);
+  console.log(`\n${tally.passed} passed, ${tally.failed} failed${gpuNote}`);
   await cleanup(tally.failed ? 1 : 0);
 }
 process.exit(tally.failed ? 1 : 0);

@@ -32,6 +32,7 @@ await cdp.send("Page.addScriptToEvaluateOnNewDocument", { source: `(() => {
 const js = (body: string) => evalJson(`(async () => { ${body} })()`);
 const LAKE = { x: 0, z: 30 };
 import { wp5Verdict } from "./wp5-verdict.ts";   // WP5's policy (its controls: wp5-verdict-test.ts)
+let gpuNote = "";   // gpu-noise.ts: on the last line, the only one a passing suite shows in the gate log
 try {
   await cdp.send("Emulation.setDeviceMetricsOverride", { width: 480, height: 270, deviceScaleFactor: 1, mobile: false });   // SwiftShader draws every pixel on the CPU
   // WebGL 2 except on Windows, where the runner's software flags give a null forced WebGL 2 context (as swim-lists-test.ts).
@@ -135,9 +136,9 @@ try {
     : "WP5 the sky's fog still reaches above the water (a dense red fog paints the view down red)", wp5 !== "fail", JSON.stringify({ verdict: wp5, ...wp5ev }));
   // a not-observable WP5 passes, so the gate would drop its row: an OPTIONAL line is what the gate's tally and receipt keep
   if (wp5 === "n/a") console.log(`OPTIONAL wp5-fog: colour observation N/A on ${JSON.stringify(wp5ev.adapter)} (water-cross ran and its other rows are required passes; only WP5 can't see colour here: fallback adapter, reference near-black): red ${JSON.stringify(redMean)}, ref ${JSON.stringify(refMean)}, settled ${!!shotSettled}`);
-  const { real, gpuGone } = await beyondGpuNoise(errors, evalJson);   // GPU noise dropped only once the device is gone (gpu-noise.ts)
-  check("WP6 no page errors", real.length === 0, JSON.stringify({ gpuGone, real: real.slice(0, 4) }));
+  const { real, gpuGone, dropped, note } = await beyondGpuNoise(errors, evalJson); gpuNote = note;   // GPU noise dropped only once the device is gone (gpu-noise.ts)
+  check("WP6 no page errors", real.length === 0, JSON.stringify({ gpuGone, dropped, real: real.slice(0, 4) }));
 } catch (e) { check("the run threw", false, String((e as any)?.stack ?? e)); }
-console.log(`[crossing-pipelines-check] ${tally.passed} passed, ${tally.failed} failed${tally.note()}`);
+console.log(`[crossing-pipelines-check] ${tally.passed} passed, ${tally.failed} failed${gpuNote}${tally.note()}`);
 await bench.cleanup(tally.failed ? 1 : 0);
 process.exit(tally.failed ? 1 : 0);
