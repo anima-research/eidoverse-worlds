@@ -251,9 +251,9 @@ check('same-pose put: t=120 exactly the fold\'s pose (it never stays drawn in th
   S.entities.delete('barrel'); S.colliders.delete('barrel'); delete S.replica.st.entities.barrel;
 }
 
-// Winifred on #400: a hold that arrives before the realizer has reserved the id, then a world switch (state.reset). The
-// realizer retires only what it tracks, so thingphysics, which forgets the hold, must end the suspension it started; else
-// the id stays out of the walking grid when the same world (or one sharing ids) is joined again.
+// Winifred on #400: a hold that arrives before the realizer has reserved the id, then state.reset(). Its one client caller
+// is net.js 'world-reset' (the world reset to zero), which reloads the page 1.8 s later. The realizer retires only what it
+// tracks, so thingphysics, which forgets the hold, ends the suspension it started.
 {
   state.applyView(view([0, 0, 0])); crate.position.set(0, 0, 0);
   let t = 50000; tick(t); bus.emit('holds', { crate: { by: 'me' } }); for (const e = t + 600; t <= e; t += 16) { tick(t); frame(); }
@@ -262,8 +262,8 @@ check('same-pose put: t=120 exactly the fold\'s pose (it never stays drawn in th
   bus.emit('holds', { 'not-yet-here': { by: 'someone' } });
   check('(setup) Someone holds a crate that my page has not drawn yet. The crate does not block me.', S.suspended.has('not-yet-here'));
   state.reset();
-  check('I put a crate down, and I switch worlds while it slides to its place. The crate blocks me when I see it again.', !S.suspended.has('crate'), J({ susp: [...S.suspended] }));
-  check('Someone holds a crate that my page has not drawn yet, and I switch worlds. The crate blocks me when I see it again.', !S.suspended.has('not-yet-here'), J(S.colliderLog.filter((e: any) => e[0] === 'not-yet-here')));
+  check('I put a crate down, and then the world is reset to zero. The crate no longer counts as held.', !S.suspended.has('crate'), J({ susp: [...S.suspended] }));
+  check('Someone holds a crate that I cannot see yet, and then the world is reset to zero. The crate no longer counts as held.', !S.suspended.has('not-yet-here'), J(S.colliderLog.filter((e: any) => e[0] === 'not-yet-here')));
   bus.emit('holds', { 'held-at-cut': { by: 'someone' } });
   bus.emit('cut-adopted');   // a fresh cut forgets every hold too (the authority resends them after it)
   check('I load a new copy of the world while someone holds a crate. After that, the crate blocks me.', !S.suspended.has('held-at-cut'), J(S.colliderLog.filter((e: any) => e[0] === 'held-at-cut')));
