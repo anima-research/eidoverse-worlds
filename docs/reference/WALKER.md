@@ -93,7 +93,7 @@ keeps what a builder needs.
 The feet stand on a level when all of these hold:
 
 - The level rests above its building's base.
-- Its floor is more than a body's step above the terrain under the feet. The step is `NAV_STEP`, the one walker's
+- Its floor is more than a body's step above the terrain under the feet. The step is `NAV_STEP`, the mover's
   step, 0.8 m.
 - The feet are no more than a route step (0.5 m) below the floor.
 - The feet are less than a storey's height above the floor (the grid's `wallH`, 2.8 m by default).
@@ -190,7 +190,7 @@ structure router's floor route. That route crosses every floored cell at the flo
 
 ## The walker and the authority (#218)
 
-- The walk rides the one walker (`shared/mover.js` `walkToward`, the stride the client and the authority take).
+- The walk rides the mover (`shared/mover.js` `walkToward`, the stride the client and the authority take).
 - Routing only chooses its legs.
 - The walker's floor is the walk's admitted support.
 - The authority still walks the body too (E1): a planned route is asked for stretch by stretch.
