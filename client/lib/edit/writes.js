@@ -81,7 +81,7 @@ export function revertPose(id, only = null) {   // only: the pose's properties t
 // edit takes nothing at all. A request takes the (thing, property) pairs it writes
 // when it is sent (send); a drag takes its things' transforms when it arms (hold), so an older refusal mid-drag leaves them to
 // the drag. A surface that sends through send/sendOps is covered with no code of its own (#352 review, point 5).
-const POSE = ['transform', 'mesh'];   // a parent write always comes with the transform under it (shared/requests.js reparent, unparent; hierarchy.js parentOps), which takes it
+const POSE = ['transform', 'mesh'];   // a gesture's parent write comes with the transform under it (requests.js reparent, unparent; hierarchy.js parentOps), which takes it; a lone parent set (scenegraph's raw add) previews nothing, so nothing to put back
 let gens = 0; const newest = new Map();   // `id\ncomponent` → the generation of my newest edit of it
 const slot = (id, k) => `${id}\n${k}`;
 const take = (pairs) => { const g = ++gens; for (const [id, k] of pairs) newest.set(slot(id, k), g); return g; };
