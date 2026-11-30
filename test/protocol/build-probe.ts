@@ -6,6 +6,7 @@
 //       Create panel has no second "undo building edit"
 //   GH  placing a model: E turns it and . sizes it BEFORE the click (the status line says so), and the click
 //       places it turned and sized, as ONE create (Q and , aren't driven)
+//       GH6 the click that places it keeps a picture pick still uploading (it lands in hand after, as on main)
 //   SC  the Inspector's "Add Script…" makes a script: upload, then ONE act (script:<name> + its use reaction); another
 //       person's use runs it (bob, a builder here); the Inspector lists it
 // The writes go through the real edit code (structure_ui.js, build.js, scriptcard.js, edit/panels.js); gestures are
@@ -47,12 +48,7 @@ const waitDisk = async (pred: () => boolean, ms = 8000) => { const t0 = Date.now
 const key = (code: string, mods: any = {}) => { const m = Object.entries(mods).map(([k, v]) => `${k}: ${v}`).join(", ");
   return evalJson(`dispatchEvent(new KeyboardEvent('keydown', { code: '${code}', key: '${code}', bubbles: true, ${m} })), dispatchEvent(new KeyboardEvent('keyup', { code: '${code}', key: '${code}', bubbles: true, ${m} })), true`); };
 const page = (js: string) => evalJson(`(async () => { ${js} })()`);
-const SX = 760, SY = 470;   // the viewport point every gesture aims at (client-check's place point: the ground in view)
-
-// the camera at rest: where it is now and eight frames later agree to a millimetre (a moving camera moves every frame)
-// (a slow frame loop is judged on the frames 2 s held, times PROTOCOL_TIMEOUT_SCALE; with fewer than two it answers false, so the probe's own deadline still runs: until checks it only between reads)
-const CAM_STILL = `import('/lib/core.js').then(({ camera }) => new Promise((r) => { const a = camera.position.clone(); let n = 0; setTimeout(() => r(n >= 2 && camera.position.distanceTo(a) < 1e-3), ${Math.round(2000 * (+(process.env.PROTOCOL_TIMEOUT_SCALE ?? 1) || 1))}); const f = () => (++n < 8 ? requestAnimationFrame(f) : r(camera.position.distanceTo(a) < 1e-3)); requestAnimationFrame(f); }))`;
-const camEvidence = () => evalJson(`Promise.all([import('/lib/core.js'), import('/lib/player/controller.js')]).then(([{ camera }, m]) => new Promise((r) => { let n = 0; const f = () => { n++; requestAnimationFrame(f); }; requestAnimationFrame(f); setTimeout(() => r(n), 1000); }).then((framesIn1s) => ({ cam: camera.position.toArray().map((v) => Math.round(v * 1000) / 1000), free: m.isFreeCam(), freeCam: m.freeCamState(), framesIn1s })))`).catch((e) => String(e).slice(0, 120));
+const SX = 760, SY = 470;   // the viewport point GH aims at (client-check's place point: the ground in view); ST's H is the view's centre and its wall presses are projected (aimPx)
 
 try {
   const bob = new WebSocket(BASE.replace("http", "ws") + "/ws"); const replies = new Map(); let rn = 0; let BOB = "";
@@ -74,23 +70,36 @@ try {
   check("(setup) build mode opens", await waitFor(`document.body.classList.contains('build-mode')`));
 
   // ---- ST: buildings ----
-  { // where the viewport point meets the floor plane of a building (y = its slab's top), then two buildings: A first (the
-    // world's first building), B around that point so the click lands inside B's cell (1, 0)–(1, 1) edge at local (1.5, 1)
-    // the aim point is read from the camera, so the camera must be where the click will see it from: it holds its boot pose
-    // until my body is in, then eases to follow it, and the follow camera pulls in when a house's walls come between it and
-    // me. So: my body in, the free camera (build mode's own: no collision, so the houses below can't move it), then still
-    check("(setup) my body is in", await waitFor(`import('/lib/player/mybody.js').then((m) => !!m.getMe())`, 30000));
-    const still = await page(`return (await import('/lib/player/controller.js')).setFreeCam(true);`) === true && await waitFor(CAM_STILL, 15000);
-    check("(setup) the free camera holds still", still, still ? undefined : await camEvidence());
-    const H = await page(`const { THREE, camera, canvas } = await import('/lib/core.js'); camera.updateMatrixWorld(); const r = canvas.getBoundingClientRect();
-      const ray = new THREE.Raycaster(); ray.setFromCamera(new THREE.Vector2(((${SX} - r.left) / r.width) * 2 - 1, -((${SY} - r.top) / r.height) * 2 + 1), camera);
-      const h = new THREE.Vector3(); return ray.ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0, 1, 0), -0.1), h) ? [h.x, h.y, h.z] : null;`);
+  { // where the centre of the view meets the floor plane of a building (y = its slab's top), then two buildings: A first (the
+    // world's first building), B near that point so the click lands on the edge between B's cells (1, 0) and (1, 1), at local (1.5, 1).
+    // H is taken from the camera the presses are made from, once it is at rest: my body arrives a few seconds after boot
+    // and the follow camera moves from the boot pose to behind it (controller.js updateFollowCamera). It was taken from the
+    // boot camera at the fixed pixel (SX, SY); on Windows CI's 1264x649 canvas (1280x800 on Linux) that pixel meets the floor
+    // under the spawn, so house-b (3 x 3 m) was built around my body, the follow camera's boom hit its back wall and pulled
+    // the eye in, and B's point projected below and right of the canvas: no press (CI 46336418966; local repro at 1264x649).
+    // The view's centre (H) is the same floor point at any canvas size, ~3.5 m ahead. B's aim point (A) is OFF it, 1 m to the
+    // camera's right and 1 m farther, in the camera's own frame (the spawn's yaw turns the camera): at the exact centre hitGrid's
+    // NDC is 0 on both axes, so a wall tool that mirrored an axis or ignored the pointer would still pick the aimed edge.
+    // Offset, A is on the canvas at 1264x649 and 1280x800, and B stays clear of my body and the boom
+    const rest = `(async () => { const [{ camera }, { getMe }] = await Promise.all([import('/lib/core.js'), import('/lib/player/mybody.js')]);
+      if (!getMe()) return false; const p0 = camera.position.clone(), q0 = camera.quaternion.clone();   // at rest: still across ten rendered frames
+      for (let i = 0; i < 10; i++) await new Promise((frame) => requestAnimationFrame(frame));
+      const m = camera.position.distanceTo(p0), rad = camera.quaternion.angleTo(q0); globalThis.__restMoved = { m: +m.toPrecision(3), rad: +rad.toPrecision(3) }; return m < 1e-3 && rad < 1e-3; })()`;
+    check("(setup) my body is in and the follow camera has come to rest", await waitFor(rest, 30000),   // 30 s for the body, as party-probe and xss-probe allow
+      await evalJson(`Promise.all([import('/lib/core.js'), import('/lib/player/mybody.js')]).then(([{ camera }, { getMe }]) => ({ body: !!getMe(), cam: camera.position.toArray().map((v) => Math.round(v * 1000) / 1000), movedOver10Frames: globalThis.__restMoved ?? null }))`));
+    const G = await page(`const [{ THREE, camera }, S] = await Promise.all([import('/lib/core.js'), import('/shared/structure.js')]); camera.updateMatrixWorld();
+      const ray = new THREE.Raycaster(), h = new THREE.Vector3(); ray.setFromCamera(new THREE.Vector2(0, 0), camera);   // the floor plane: B's level 0 at y 0, its slab's top
+      if (!ray.ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0, 1, 0), -S.GRID_DEFAULTS.slabT), h)) return null;
+      const fwd = camera.getWorldDirection(new THREE.Vector3()).setY(0).normalize(), right = new THREE.Vector3(-fwd.z, 0, fwd.x);   // right of a camera looking along fwd
+      const r3 = (v) => Math.round(v * 1000) / 1000; return { H: h.toArray().map(r3), A: h.clone().add(right).add(fwd).toArray().map(r3) };`);
+    const H = G?.H, A = G?.A;
     const room = drawRoom(emptyStructure(), { x: 0, z: 0 }, { x: 2, z: 2 });
     const T = (p: number[]) => ({ pos: p, q: [0, 0, 0, 1], scale: [1, 1, 1] });
     const mk = (id: string, p: number[]) => page(`const m = await import('/lib/net.js'); return (await m.sendRequest('create', { id: '${id}', model: '${CRATE}', components: { transform: ${JSON.stringify(T(p))}, structure: ${JSON.stringify(room)} } })).ok;`);
-    const okA = await mk("house-a", [H[0] - 14, 0, H[2]]), okB = await mk("house-b", [H[0] - 1.5, 0, H[2] - 1]);
+    const okA = !!G && await mk("house-a", [H[0] - 14, 0, H[2]]), okB = !!G && await mk("house-b", [A[0] - 1.5, 0, A[2] - 1]);   // B's local (1.5, 1) on A
     for (const n of NAMES) NODE.set(n, await evalJson(`'${n}'`));   // the ids the authority minted for them
-    check("(setup) two buildings: house-a (the world's first) and house-b around the aim point", okA && okB && !!H, H);
+    check("(setup) two buildings: house-a (the world's first) and house-b around the aim point", okA && okB, G);
+    if (!G) await die(1, "the view's centre never meets the floor");
     await waitFor(`import('/lib/world.js').then((m) => m.entities.has('house-b'))`);
     const A0 = JSON.stringify(disk().entities[NODE.get("house-a")].c.structure), B0 = JSON.stringify(disk().entities[NODE.get("house-b")].c.structure);
     // ST4/ST5 evidence: who I am, house-b's id and wall count now, and what the log says happened after a given seq
@@ -102,26 +111,39 @@ try {
     check("ST0 the wall tool is armed in build mode", await waitFor(`import('/lib/edit/structure_ui.js').then((m) => m.currentTool() === 'wall' && m.isStructureMode())`),
       { ids, walls: w0, editor: await evalJson(`Promise.all([import('/lib/edit/structure_ui.js'), import('/lib/scenegraph.js')]).then(([s, g]) => ({ tool: s.currentTool(), mode: s.isStructureMode(), selected: g.sceneSelected?.() ?? null, build: document.body.classList.contains('build-mode') }))`).catch((e) => String(e)) });
     let n0 = myActs().length;
-    const press = () => evalJson(`import('/lib/core.js').then((m) => (m.canvas.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button: 0, clientX: ${SX}, clientY: ${SY} })), true))`);
-    // a recompute of the wall tool's aim (its own functions, against B0), sampled just before and just after the click: the
-    // camera may move between them, so a drift shows as drift; the requested value below is what decides
-    const aimAt = () => evalJson(`(async () => { const B0 = ${B0}, [{ THREE, canvas, camera }, S, E] = await Promise.all([import('/lib/core.js'), import('/shared/structure.js'), import('/shared/structure-edit.js')]);
-      const ent = (await import('/lib/state.js')).state.st.entities['house-b'], r = canvas.getBoundingClientRect(), ndc = new THREE.Vector2(((${SX} - r.left) / r.width) * 2 - 1, -((${SY} - r.top) / r.height) * 2 + 1);
+    // the click aims at the edge between B's cells (1, 0) and (1, 1), local (1.5, 1) on its floor plane, from the camera as it is when it clicks:
+    // every import is awaited first; from the projection to the mousedown there is no await, so no frame moves the camera between them.
+    // A fixed pixel lands wherever the camera happens to be: my body arrives a few seconds after boot and the follow
+    // camera glides from the boot pose (where H was once taken) to behind it (controller.js updateFollowCamera), so the click
+    // fell on a free edge (a pass) or on one of B's own walls (Windows CI 46313302970: edge 0:1,0, added []). B is
+    // unrotated at scale 1 (T), so its local point is its pos + (1.5, y, 1). A point behind the camera (a mirrored pixel)
+    // or off the canvas (no real mouse could press there) presses nothing: the press answers px null (with where the camera was), and ST1 is red with no act
+    const aimPx = (then = "") => `(async () => { const [{ THREE, canvas, camera }, S, { myState }, { getMe }, st] = await Promise.all([import('/lib/core.js'), import('/shared/structure.js'), import('/lib/player/controller.js'), import('/lib/player/mybody.js'), import('/lib/state.js').then((m) => m.state)]), B0 = ${B0};
+      const ent = st.st.entities['house-b'], r = canvas.getBoundingClientRect();
+      const y = (ent?.pos?.[1] ?? 0) + (Number.isFinite(B0.levels?.[0]?.y) ? B0.levels[0].y : 0) + (Number.isFinite(B0.slabT) ? B0.slabT : S.GRID_DEFAULTS.slabT);
+      camera.updateMatrixWorld(); const w = new THREE.Vector3(ent.pos[0] + 1.5, y, ent.pos[2] + 1), p = w.clone().project(camera), px = [r.left + (p.x + 1) / 2 * r.width, r.top + (1 - p.y) / 2 * r.height];
+      // where the camera was and where B's point fell, every press: the evidence a red needs (off: the pixel a refused press would have been)
+      const r3 = (v) => Math.round(v * 1000) / 1000, look = camera.getWorldDirection(new THREE.Vector3());
+      const at = { cam: camera.position.toArray().map(r3), look: look.toArray().map(r3), body: getMe() ? [myState.pos.x, myState.pos.y, myState.pos.z].map(r3) : null, point: w.toArray().map(r3), ndc: [p.x, p.y, p.z].map(r3), px: px.map(Math.round), rect: [r.left, r.top, r.width, r.height].map(Math.round) };
+      if (p.z > 1 || px[0] < r.left || px[0] >= r.right || px[1] < r.top || px[1] >= r.bottom) return { ...at, px: null, off: at.px }; ${then} return at; })()`;
+    const AIMED = "0:1,1";   // that edge's key: axis 0 at (1, 1), as structure walls are [axis, x, z]
+    const press = () => evalJson(aimPx(`canvas.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button: 0, clientX: px[0], clientY: px[1] }));`));
+    // a recompute of the wall tool's aim (its own functions, against B0) on a red: pre, where a press projected a moment
+    // earlier would land; post, where the pressed pixel lands just after. The requested value below is what decides
+    const aimAt = (px: number[] | null) => !px ? Promise.resolve("B's aim point is behind the camera or off the canvas") : evalJson(`(async () => { const B0 = ${B0}, [{ THREE, canvas, camera }, S, E] = await Promise.all([import('/lib/core.js'), import('/shared/structure.js'), import('/shared/structure-edit.js')]);
+      const ent = (await import('/lib/state.js')).state.st.entities['house-b'], r = canvas.getBoundingClientRect(), ndc = new THREE.Vector2(((${px[0]} - r.left) / r.width) * 2 - 1, -((${px[1]} - r.top) / r.height) * 2 + 1);
       camera.updateMatrixWorld(); const ray = new THREE.Raycaster(); ray.setFromCamera(ndc, camera);
       const y = (ent?.pos?.[1] ?? 0) + (Number.isFinite(B0.levels?.[0]?.y) ? B0.levels[0].y : 0) + (Number.isFinite(B0.slabT) ? B0.slabT : S.GRID_DEFAULTS.slabT), h = new THREE.Vector3(), r3 = (v) => Math.round(v * 1000) / 1000;
       if (!ray.ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0, 1, 0), -y), h)) return { hit: null };
       const [lx, , lz] = S.localizePoint(ent, h.x, h.y, h.z), e = E.pickEdge(B0, lx, lz);
       return { cam: camera.position.toArray().map(r3), local: [r3(lx), r3(lz)], edge: e && \`\${e.axis}:\${e.x},\${e.z}\`, occupied: !!e && B0.levels[0].walls.some((w) => w[0] === e.axis && w[1] === e.x && w[2] === e.z) }; })()`).catch((e) => String(e).slice(0, 120));
-    const view = await evalJson(`(async () => { const { canvas } = await import('/lib/core.js'), r = canvas.getBoundingClientRect(); return { rect: [r.left, r.top, r.width, r.height].map(Math.round), dpr: devicePixelRatio, px: [${SX}, ${SY}], target: (await import('/lib/edit/structure_ui.js')).structureSelection() }; })()`).catch((e) => String(e).slice(0, 80));
-    const stillAtClick = await waitFor(CAM_STILL, 15000);
-    check("(setup) the camera is still before the click", stillAtClick, stillAtClick ? undefined : await camEvidence());
-    const aimPre = await aimAt();
-    check("(setup) the click aims where house-b was put for it: local (1.5, 1), the edge between cells (1, 0) and (1, 1)", typeof aimPre === "object" && Math.abs(aimPre.local?.[0] - 1.5) < 0.05 && Math.abs(aimPre.local?.[1] - 1) < 0.05 && aimPre.occupied === false, aimPre);
-    await press();
-    const aimPost = await aimAt(), aim = { ...(typeof view === "object" ? view : { view }), pre: aimPre, post: aimPost };
+    const view = await evalJson(`(async () => { const { canvas } = await import('/lib/core.js'), r = canvas.getBoundingClientRect(); return { rect: [r.left, r.top, r.width, r.height].map(Math.round), dpr: devicePixelRatio, target: (await import('/lib/edit/structure_ui.js')).structureSelection() }; })()`).catch((e) => String(e).slice(0, 80));
+    const at0 = await evalJson(aimPx()), aimPre = await aimAt(at0?.px ?? null);
+    const at1 = await press(), px = at1?.px ?? null;
+    const aimPost = await aimAt(px), aim = { ...(typeof view === "object" ? view : { view }), pre: aimPre, post: aimPost };   // where the camera was at the press: ST1's at1
     const one = await waitDisk(() => myActs().length === n0 + 1);
     const a = myActs().at(-1); const req = a?.e.body?.args;
-    check("ST1 a click with the wall tool edits the SELECTED building (house-b), not the world's first: ONE act", one && req?.id === NODE.get("house-b") && req?.component === "structure", { acts: myActs().slice(n0).map((x) => [x.e.verb, x.e.body?.args?.id]), refused: await evalJson(`__refused.map((r) => r.text)`) });
+    check("ST1 a click with the wall tool edits the SELECTED building (house-b), not the world's first: ONE act", one && req?.id === NODE.get("house-b") && req?.component === "structure", { G, at1, acts: myActs().slice(n0).map((x) => [x.e.verb, x.e.body?.args?.id]), refused: await evalJson(`__refused.map((r) => r.text)`) });
     check("ST2 …with expect on the building as I saw it", JSON.stringify(req?.expect?.[0]?.value) === B0, req?.expect);
     check("ST3 …and house-a is untouched", JSON.stringify(disk().entities[NODE.get("house-a")].c.structure) === A0);
     await waitDisk(() => JSON.stringify(disk().entities[NODE.get("house-b")].c.structure) !== B0);   // the act lands before its change entry; the fold reads the change
@@ -129,12 +151,13 @@ try {
     const wk = (st: any) => (st?.levels?.[0]?.walls ?? []).map((w: number[]) => `${w[0]}:${w[1]},${w[2]}`);
     const b0w = wk(JSON.parse(B0)), rqw = wk(req?.value);
     const value = { b0: b0w.length, requested: rqw.length, added: rqw.filter((k: string) => !b0w.includes(k)), removed: b0w.filter((k: string) => !rqw.includes(k)) };
-    const st4 = B1 !== B0 && disk().entities[NODE.get("house-b")].c.structure.levels[0].walls.length === JSON.parse(B0).levels[0].walls.length + 1;
+    const landed = wk(JSON.parse(B1)).filter((k: string) => !b0w.includes(k));   // the one wall added must be the edge aimed at (between cells (1, 0) and (1, 1))
+    const st4 = JSON.parse(B1).levels[0].walls.length === b0w.length + 1 && JSON.stringify(landed) === JSON.stringify([AIMED]);
     // on a red only: did the wall land late, or never (and what followed the act in the log)? no wait on a green
-    const st4ev = st4 ? undefined : { aim, value, act: a?.seq, wallsBefore: w0, wallsAtCheck: JSON.parse(B1).levels?.[0]?.walls?.length ?? null,
+    const st4ev = st4 ? undefined : { press: at1 && { px: at1.px, off: at1.off, ndc: at1.ndc, cam: at1.cam }, value, landed, aimed: AIMED, act: a?.seq, wallsBefore: w0, wallsAtCheck: JSON.parse(B1).levels?.[0]?.walls?.length ?? null,
       landedBy8s: await waitDisk(() => walls() === (w0 ?? -2) + 1), wallsLater: walls(), log: a ? logAfter(a.seq).slice(0, 4) : null,
-      refused: await evalJson(`__refused.map((r) => r.text)`), houseB: ids.houseB };
-    check("ST4 …a wall was added", st4, st4ev);
+      refused: await evalJson(`__refused.map((r) => r.text)`), aim };   // aim last, the bulkiest; aim.target is the selected id (house-b's is in ST0)
+    check("ST4 …a wall was added, on the edge aimed at (0:1,1)", st4, st4ev);
     await waitFor(`globalThis.__editWrites().undo.at(-1) === ${a?.seq}`);
     n0 = myActs().length; const nU = entries().length - 1;   // taken before the key, so the log starts at the undo request
     await key("KeyZ", { ctrlKey: true });
@@ -142,9 +165,11 @@ try {
       { wallsBefore: w0, wallsAfterUndo: walls(), acts: myActs().slice(n0).map((x) => x.e.verb), log: logAfter(nU).slice(0, 8), ids, refused: await evalJson(`__refused.map((r) => r.text)`) });
     // someone else changes house-b after my edit: my Ctrl+Z must not write over theirs
     await waitFor(`import('/lib/net.js').then((m) => JSON.stringify(m.replica.st.entities['house-b'].c.structure) === ${JSON.stringify(B0)})`);
-    await press();
-    await waitDisk(() => JSON.stringify(disk().entities[NODE.get("house-b")].c.structure) === B1);
-    const mine = myActs().at(-1).seq; await waitFor(`globalThis.__editWrites().undo.at(-1) === ${mine}`);
+    const at2 = await press(), px2 = at2?.px ?? null;
+    const again = await waitDisk(() => JSON.stringify(disk().entities[NODE.get("house-b")].c.structure) === B1);
+    const mine = myActs().at(-1).seq, undoable = await waitFor(`globalThis.__editWrites().undo.at(-1) === ${mine}`);
+    // ST6 tests my undo against bob's later edit: without my second edit (pressed, landed, and the undo's own) it would pass vacuously
+    check("(setup) my wall again, the edit my Ctrl+Z would undo: pressed, landed, and on the undo stack", !!px2 && again && undoable, { at2, again, undoable });
     const theirs = drawRoom(emptyStructure(), { x: 0, z: 0 }, { x: 3, z: 3 });
     const bw = await bobReq("set", { id: NODE.get("house-b"), component: "structure", value: theirs });
     check("(setup) bob changes house-b after my edit", bw.ok, bw.refused);
@@ -158,7 +183,7 @@ try {
       { written: entries().slice(nE).filter((e) => e.kind === "change").map((e) => e.body?.id), refused: await evalJson(`__refused.slice(-1).map((r) => r.text)`) });
     const panel = await evalJson(`[...document.querySelectorAll('button')].map((b) => b.textContent.trim()).filter((t) => /undo building/i.test(t))`);
     check("ST7 the Create panel has no second undo ('undo building edit'): Ctrl+Z is the one undo", Array.isArray(panel) && panel.length === 0, panel);
-    await page(`const s = await import('/lib/edit/structure_ui.js'); s.setTool(null); (await import('/lib/edit/build.js')).deselectAll(); (await import('/lib/player/controller.js')).setFreeCam(false); return true;`);   // and the body camera back, as the rows below found it
+    await page(`const s = await import('/lib/edit/structure_ui.js'); s.setTool(null); (await import('/lib/edit/build.js')).deselectAll(); return true;`);
   }
 
   // ---- GH: turn and size before the click ----
@@ -178,6 +203,29 @@ try {
     const yaw = t ? 2 * Math.atan2(t.q[1], t.q[3]) : null;
     check("GH4 the click places it turned and sized: ONE create, yaw −30°, scale 1.1", placed && Math.abs(yaw + Math.PI / 6) < 1e-3 && t.scale.every((v: number) => Math.abs(v - 1.1) < 1e-6), { t, acts: myActs().slice(n0).map((x) => x.e.verb) });
     check("GH5 the status line is given back once it's placed", await waitFor(`__hints.at(-1) === null`, 2000), await evalJson(`__hints.slice(-2)`));
+  }
+
+  // ---- GH6 (#378 review r3): the click that places the thing in hand doesn't drop a picture pick still uploading; on
+  // main it lands in hand after the click. The file picker and /upload are stood in for; the upload answers when told.
+  { await page(`const b = await import('/lib/edit/build.js'); await b.holdGhost('${CRATE}', 'crate'); return b.hasGhost();`);
+    await waitFor(`import('/lib/edit/build.js').then((m) => m.hasGhost())`);
+    await page(`const g = globalThis, b = await import('/lib/edit/build.js'), click0 = HTMLInputElement.prototype.click, fetch0 = g.fetch; g.__gh6 = { sent: false };
+      HTMLInputElement.prototype.click = function () { if (this.type !== 'file') return click0.call(this); HTMLInputElement.prototype.click = click0;
+        const dt = new DataTransfer(); dt.items.add(new File([new Uint8Array(8)], 'gh6.png', { type: 'image/png' })); this.files = dt.files; setTimeout(() => this.onchange?.(), 0); };
+      g.fetch = (u, o) => { if (!String(u).startsWith('/upload?')) return fetch0(u, o); g.fetch = fetch0; g.__gh6.sent = true;
+        return new Promise((r) => { g.__gh6.land = () => r(new Response(JSON.stringify({ path: 'store/images/gh6.png' }), { status: 200, headers: { 'content-type': 'application/json' } })); }); };
+      g.__gh6.pick = b.holdPicture(); return true;`);
+    const sent = await waitFor(`globalThis.__gh6?.sent === true`);
+    const n0 = myActs().length;
+    await cdp.send("Input.dispatchMouseEvent", { type: "mouseMoved", x: SX - 60, y: SY + 60 });
+    await evalJson(`new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => r(true))))`);   // the aim follows the pointer
+    await evalJson(`import('/lib/core.js').then((m) => (m.canvas.dispatchEvent(new MouseEvent('click', { bubbles: true, clientX: ${SX - 60}, clientY: ${SY + 60} })), true))`);
+    const placed = await waitDisk(() => myActs().length === n0 + 1 && myActs().at(-1).e.verb === "create");
+    await evalJson(`(globalThis.__gh6.land?.(), globalThis.__gh6.pick.then(() => true))`);
+    const lib = await evalJson(`import('/lib/edit/build.js').then((m) => m.ghostPose()?.lib ?? null)`);
+    check("GH6 a click that places the thing in hand keeps a picture pick still uploading: the picture is in hand once it lands",
+      sent && placed && lib === "@picture:store/images/gh6.png", { sent, placed, lib });
+    await page(`(await import('/lib/edit/build.js')).cancelGhost(); return true;`);
   }
 
   // ---- SC: a new script from the Inspector ----

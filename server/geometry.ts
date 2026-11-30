@@ -63,6 +63,8 @@ export type GeomSummary = {
    *  `motion:<name>` pivot/axis uses, so `local.center` is a pivot candidate and [0,0,0] the node origin. */
   nodes: { name: string; center: number[]; size: number[]; origin: number[];
            local: { center: number[]; size: number[] }; tris: number }[];
+  /** how many more named parts the model has past the 32 listed (absent: none): measure says so, so an agent knows */
+  nodesMore?: number;
   /** true when the mesh was too big to walk exhaustively */
   sampled: boolean;
   /** the box-top lie (m, model frame): bbox top minus the median 24×24 cell top — the same probe as the browser's
@@ -85,7 +87,19 @@ export type GeomSummary = {
 };
 
 const cache = new Map<string, { mtime: number; sum: GeomSummary; solids?: boolean }>();
-const CACHE_MAX = 64;
+/** Parsed models kept (least recently used out first): 256, a world's worth of distinct models with room, each summary a
+ *  few KB. A model evicted is parsed again, on the serving thread and against GEOM_PER_ADDRESS. */
+export const geomCacheConfig = { max: 256 };
+// files that failed to parse, by the mtime that failed: not parsed again until they change (the last FAILED_MAX of them)
+const failed = new Map<string, number>();
+const FAILED_MAX = 256;
+/** Whether summarizeGlb would answer `absPath` without parsing it (a summary or a failure remembered for its mtime). */
+export function geomCached(absPath: string, opts: { solids?: boolean } = {}): boolean {
+  let mtime = 0;
+  try { mtime = statSync(absPath).mtimeMs; } catch { return true; }   // no file: answered at once
+  const hit = cache.get(absPath);
+  return (!!hit && hit.mtime === mtime && (!!hit.solids || !opts.solids)) || failed.get(absPath) === mtime;
+}
 const SAMPLE_ABOVE_TRIS = 500_000;
 const SOLIDS_MAX_TRIS = 200_000;   // past this the bbox stands as the model's solid (measuring would hold the thread too long)
 
@@ -95,12 +109,18 @@ export async function summarizeGlb(absPath: string, opts: { solids?: boolean } =
   let mtime = 0;
   try { mtime = statSync(absPath).mtimeMs; } catch { return null; }
   const hit = cache.get(absPath);
-  if (hit && hit.mtime === mtime && (hit.solids || !opts.solids)) return hit.sum;
+  if (hit && hit.mtime === mtime && (hit.solids || !opts.solids)) { cache.delete(absPath); cache.set(absPath, hit); return hit.sum; }   // most recently used last
+  if (failed.get(absPath) === mtime) return null;
   const io = await getIO();
   if (!io) return null;
   let doc: any;
   try { doc = await io.read(absPath); } catch (err) {
     console.warn(`[geometry] unreadable ${absPath}:`, String(err).slice(0, 200));
+    // remembered only when the FILE is at fault: a system error (EMFILE, EACCES, a missing .bin: it has a code) may pass
+    if (typeof (err as { code?: unknown })?.code !== "string") {
+      failed.delete(absPath); failed.set(absPath, mtime);
+      if (failed.size > FAILED_MAX) failed.delete(failed.keys().next().value!);
+    }
     return null;
   }
 
@@ -137,7 +157,7 @@ export async function summarizeGlb(absPath: string, opts: { solids?: boolean } =
   const soup = opts.solids && tris <= SOLIDS_MAX_TRIS ? new Float32Array(tris * 9) : null; let soupN = 0;
   // Flat zones bucketed by height (2.5cm) — up-facing triangles only.
   const buckets = new Map<number, { area: number; x: [number, number]; z: [number, number]; ySum: number; n: number }>();
-  const nodes: GeomSummary["nodes"] = [];
+  const nodes: GeomSummary["nodes"] = []; let nodesMore = 0;
   const va = [0, 0, 0], vb = [0, 0, 0], vc = [0, 0, 0];
   const xf = (m: number[], p: number[], out: number[]) => {
     const [x, y, z] = p;
@@ -215,7 +235,7 @@ export async function summarizeGlb(absPath: string, opts: { solids?: boolean } =
         },
         tris: nTris,
       });
-    }
+    } else if (name && Number.isFinite(nMin[0])) nodesMore++;
   }
 
   const topSurfaces = [...buckets.values()]
@@ -365,15 +385,15 @@ export async function summarizeGlb(absPath: string, opts: { solids?: boolean } =
       center: min.map((v, i) => +((v + max[i]) / 2).toFixed(3)),
     } : { min: [0, 0, 0], max: [0, 0, 0], size: [0, 0, 0], center: [0, 0, 0] },
     topSurfaces,
-    nodes,
+    nodes, ...(nodesMore ? { nodesMore } : {}),
     sampled: stride > 1,
     ...(lie !== undefined ? { lie } : {}),
     ...(topGrid ? { topGrid } : {}),
     ...(orphans.length ? { orphans } : {}),
     ...(solids ? { solids } : {}),
   };
-  cache.set(absPath, { mtime, sum, solids: !!opts.solids });
-  if (cache.size > CACHE_MAX) cache.delete(cache.keys().next().value!);
+  cache.delete(absPath); cache.set(absPath, { mtime, sum, solids: !!opts.solids });
+  while (cache.size > geomCacheConfig.max) cache.delete(cache.keys().next().value!);
   return sum;
 }
 

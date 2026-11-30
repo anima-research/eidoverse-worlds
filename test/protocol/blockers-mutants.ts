@@ -44,7 +44,7 @@ const M: Mutant[] = [
     find: "{ name, deferIdentities: true, approval, claim: CLAIM });", repl: "{ name, deferIdentities: false, approval, claim: CLAIM });", suite: "inplace", rows: ["IP17"], expect: 20 },
   { id: "B10", what: "deleting a support skips what is parented elsewhere but rested on it too", file: "shared/protocol/authority/writes.js",
     find: "      if (tops.some((s) => hitsIx(ctx.st, { min: [s.min[0], s.y - 0.01, s.min[1]], max: [s.max[0], s.y + 0.03, s.max[1]] }, k, 0))) wake.push(k); }", repl: "      if (false) wake.push(k); }", suite: "settle", rows: ["SE18"], expect: 6 },
-  // ---- M1–M8: the architecture note's items (M9 has no mutant here; M10, the gate itself, has no code to mutate: --check-manifest is its row) ----
+  // ---- M1–M8: the architecture note's items (M9, read-time repair, lost its code with shape repair in 897601678; M10, the gate itself, has no code to mutate: --check-manifest is its row) ----
   { id: "M1", what: "a throw from a durable write reported rolled-back (no ambiguous outcome)", file: "shared/protocol/authority/storage.js",
     find: '  if (newLog || newMod) return { outcome: "ambiguous"', repl: '  if (false) return { outcome: "ambiguous"', suite: "txn", rows: ["T2"], expect: 1 },
   { id: "M2", what: "a connection that became someone else while its request waited is not refused (the capability's identity not rechecked at the commit seam)", file: "server/request-capability.ts",
@@ -74,7 +74,7 @@ const M: Mutant[] = [
     find: '    if (g >= 0) throw new Error(`"${name}" can\'t be served: its log holds a governance entry', repl: '    if (false) throw new Error(`"${name}" can\'t be served: its log holds a governance entry', suite: "gov-reserved", rows: ["G2"], expect: 1 },
   // ---- review r14 (10-18) ----
   { id: "r14-M1", what: "voice-moderate writes through w.log.request directly (no capability, no queue, no meters)", file: "server/server.ts",
-    find: '          void requestAs(c, ws, w, muted ? "mute" : "unmute",', repl: '          void w.log.request(actorIdOf(c), muted ? "mute" : "unmute",', suite: "txn", rows: ["T11"], expect: 1 },
+    find: '          detach(requestAs(c, ws, w, muted ? "mute" : "unmute",', repl: '          detach(w.log.request(actorIdOf(c), muted ? "mute" : "unmute",', suite: "txn", rows: ["T11"], expect: 1 },
   { id: "r14-M2", what: "the transaction outcome ignores the moderator log's wedge (a ban whose mod-log write threw is rolled-back)", file: "shared/protocol/authority/storage.js",
     find: 'export const wedgedOf = (w) => ({ log: !!w.wedged?.log, mod: !!w.wedged?.["moderator log"] });', repl: "export const wedgedOf = (w) => ({ log: !!w.wedged?.log, mod: false });", suite: "authority", rows: ["ST4"], expect: 9 },
   { id: "r14-M3", what: "rollback ignores files the server made since the translation (world.mod.jsonl is neither refused nor removed)", file: "tools/world.ts",
@@ -93,12 +93,17 @@ const M: Mutant[] = [
     find: "// Persist before publishing: a line reaches memory", repl: "// Persist before publishing:  a line reaches memory", suite: "reset-race", rows: [], expect: 1 },
 ];
 
-// the gate's pieces (blockers-mutants-a…d in suites.ts), balanced by measured time; each runs the CONTROL too, and every
+// the gate's pieces (blockers-mutants-a…e in suites.ts), split by the measured time of an inplace run (below; e itself
+// first ran in a local gate on 11-29, 224 s, and has no CI time yet); each runs the CONTROL too, and every
 // mutant is in exactly one piece (checked below, in every piece, so a mutant added to M and to no group fails them all)
+// Each inplace mutant is a whole inplace-check run, ~165 world.ts processes one after another (in the gate's timed-out
+// runs of a, 98–146 s each), so no piece holds more than three inplace mutants (c and d hold many quick ones): a held
+// five and timed out at 550 s under load (local gates took 430–545 s for it)
 const GROUPS: Record<string, string[]> = {
-  a: ["B8", "B9", "M6a", "M6b", "M6c"],                                                      // inplace
-  b: ["M6d", "M6e", "M6f", "M7"],                                                            // inplace
+  a: ["B8", "B9", "M6a"],                                                                     // inplace
+  b: ["M6b", "M6d", "M6e"],                                                                   // inplace
   c: ["r14-M3", "M4", "sec-L11", "B4", "M1", "M2", "r14-M1", "B6", "B7", "B10", "M5", "M8"], // inplace, identity, the quick suites
+  e: ["M6f", "M6c", "M7"],                                                                    // inplace
   d: ["B1", "B2", "B5", "M3", "r14-M2", "sec-H1", "sec-H2", "sec-M6"],                       // authority, access
 };
 const argv = process.argv.slice(2);
@@ -133,8 +138,8 @@ function copyTree(tag: string) {
   linkInto(path.join(ENGINE, "node_modules"), path.join(d, "node_modules"));
   return d;
 }
-// the red rows of a run: `FAIL <id> …` (most suites), `FAIL <id>` from settle's console.log("FAIL", name), `✗ <id> …` (the tools/ tests)
-const redRows = (out: string) => [...new Set([...out.replace(/\x1b\[[0-9;]*m/g, "").matchAll(/^\s*(?:FAIL|✗)\s+(\S+)/gm)].map((m) => m[1].replace(/[:,]$/, "")))];   // colours stripped (the tools/ tests paint ✗)
+// the red rows of a run: `FAIL <id> …` (suite.ts, reset-race-check), `✗ <id> …` (dismount-height-test, which paints it)
+const redRows = (out: string) => [...new Set([...out.replace(/\x1b\[[0-9;]*m/g, "").matchAll(/^\s*(?:FAIL|✗)\s+(\S+)/gm)].map((m) => m[1].replace(/[:,]$/, "")))];   // colours stripped first
 
 let bad = 0; const table: string[] = [];
 console.log(`[blockers-mutants]${group ? ` group ${group}:` : ""} ${todo.length} mutant(s): each applied to a scratch copy of the tree, then its one suite run`);
