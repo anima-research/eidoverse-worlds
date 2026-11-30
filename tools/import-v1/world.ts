@@ -22,6 +22,7 @@ import { simFold } from "../../shared/protocol/simlayer.js";
 import { translate, TRANSLATOR, translatorVersion, DROPPED, deferredFeatures, deferredRefusal, watchGrants, watchRefusal, accountIn, isAccount, isAccountName } from "./translate-v1.js";
 import { sha256 } from "../../shared/protocol/hash.js";
 import { jcs } from "../../shared/protocol/fold.js";
+import { idWithName } from "../../shared/protocol/names.js";
 import { putBlobFile } from "../../server/durable.ts";
 import { v1FoldBuild } from "./build.ts";
 import { provenanceAt } from "../../server/provenance.ts";
@@ -236,9 +237,9 @@ export function ownerWarning(world: string, people: Any[] = []): string | null {
   return owners.length ? `no owner of "${world}" is bound to an account: ${owners.map((p) => p.name).join(", ")}. Until one is, nobody who signs in is its owner; ${how}`
     : `"${world}" has no owner at all after the upgrade; ${how}`;
 }
-/** The owners' note names the things still guarded (translate-v1 guardIds): all of five or fewer, else five, how many more, and
- *  where the rest are (#394 bot 5). "" for none. */
-export const guardsNamed = (ids: string[], rest: string) => (ids.length ? `: ${ids.slice(0, 5).join(", ")}${ids.length > 5 ? ` and ${ids.length - 5} more; ${rest}` : ""}` : "");
+/** The owners' note names the things still guarded at the end (translate-v1 guardIds), an escaped id with its old name beside
+ *  it: all of five or fewer, else five, how many more, and where the rest are (#394 bot 5). "" for none. */
+export const guardsNamed = (ids: string[], rest: string) => (ids.length ? `: ${ids.slice(0, 5).map(idWithName).join(", ")}${ids.length > 5 ? ` and ${ids.length - 5} more (${rest})` : ""}` : "");
 /** Whether a claim applies: asked for, and no owner in the translated world (people). */
 const claims = (claim: unknown, people: Any[]) => !!claim && !people.some((p) => p.role === "owner");
 /** Every translation ends with an owner: world.ts translate refuses a world with none and no claim, naming the fix; else null. */

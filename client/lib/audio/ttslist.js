@@ -10,7 +10,7 @@ const ROW = `
   overflow-y: auto; overscroll-behavior: contain; }
 .vl-row { display: flex; align-items: center; gap: 6px; padding: 2px 4px;
   border-radius: 3px; cursor: pointer; }
-/* the house's active/hover row colour (index.html .card.on) */
+/* the house's active/hover row colour (index.html .ac-row.on) */
 .vl-row:hover { background: var(--accent-dk); }
 .vl-row .vl-x { opacity: 0; margin-left: auto; padding: 0 4px; border: 0;
   background: none; color: inherit; cursor: pointer; font-size: 13px; line-height: 1; }

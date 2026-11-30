@@ -67,7 +67,7 @@ const S = suite("edittheme");
 const check = (name: string, ok: unknown, detail?: unknown) => S.check(name, ok, detail);
 const PICTO = /\p{Extended_Pictographic}/u;
 
-console.log("\nA. one source of tokens (index.html's --e-* block ≡ edit/theme.js):");
+console.log("\nA. one set of tokens, kept twice (index.html's --e-* block ≡ edit/theme.js):");
 {
   const html = readFileSync(here("../../client/index.html"), "utf8");
   const m = /body\.edit-workspace,\s*\.frame\.edit\s*\{([^}]*)\}/.exec(html);

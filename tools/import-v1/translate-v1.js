@@ -886,7 +886,7 @@ export function project(st, seen = null, who = null, ns = NAMESPACE, content = n
       if (k.startsWith("motion:") && v && typeof v === "object" && !Array.isArray(v)) { const node = k.slice(7); c[`motion:${partSlot(node)}`] = { ...newMotion(v), node: typeof v.node === "string" && v.node ? v.node : node }; continue; }
       if (k === "particles") { const p = particlesOf(v, `${id}:${v?.preset ?? ""}`); c.particles = p.value; if (p.doc) effects?.set(p.effect, p.doc); for (const a of p.adjusted) adjust(enc(id), "particles", a.field, a.was, a.now, a.why); continue; }   // @24: a retuned preset is a derived effect
       c[encName(k === "door" && !e.comp.openable ? "openable" : k)] = k === "reactions" ? newReactions(v) : k === "sockets" ? newSockets(v, c) : k === "motion" ? newMotion(v) : k === "captions" ? newCaptions(v) : k === "sound" ? renameFields("sound", v).value : v; }
-    if (e.comp?.guard && !e.comp.lock) { c.lock = true; seen?.guards.add(id); } // §5: guard merges into lock
+    if (e.comp?.guard && !e.comp.lock) { c.lock = true; seen?.guards.add(id); } // guard merges into lock (DROPPED comp.guard)
     if (c.lock === true) c.lock = { rank: "builder" };   // @12: the one spelling (a v1 lock and a guard were builder-level)
     if (c.story && typeof c.story === "object" && !Array.isArray(c.story)) c.story = newStory(c.story); // @5: a marker's words, in story's shape
     if (e.parent) c.parent = typeof e.parent.to === "string"
@@ -1069,7 +1069,7 @@ export function translate(oldEntries, { onDivergence, foldBuild, key, operator, 
   const addr = content ? (p) => { if (!seenModels.has(p)) seenModels.set(p, content(p) ?? null); return seenModels.get(p); } : null;
   const v1 = v1Empty(); const v4 = v4Empty(); const out = [];
   const stats = { in: oldEntries.length, out: 0, change: 0, verbs: {}, ops: 0, divergences: 0, firstDivergence: null, renamed: 0, guards: 0, guardsLive: 0, guardIds: [] };
-  const seen = { guards: new Set() }; // ids whose v1 guard became a lock at some point (§5: their owners should be told)
+  const seen = { guards: new Set() }; // ids whose v1 guard became a lock at some point (DROPPED comp.guard: their owners are told)
   let world = null;
   let lastTs = -Infinity; // §2.1: ts never decreases. v1 voice says carry speech time, which can run behind; clamp,
   // and stats.tsClamped counts them (the original ts stays in the source log, which is never overwritten, R9)
@@ -1212,8 +1212,9 @@ export function translate(oldEntries, { onDivergence, foldBuild, key, operator, 
   const unmapped = [...unmappedOf(v1), ...unknown]; if (unmapped.length) stats.unmapped = unmapped;   // …and what of them has no home (imported:<component>), never silent
   stats.rights = mainRights(v1).report; if (effects.size) stats.effects = [...effects.keys()].sort();
   if (adjusted.size) stats.adjusted = [...adjusted.values()].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : `${a.component}.${a.field}` < `${b.component}.${b.field}` ? -1 : 1));
-  // the things whose guard became their lock and are still there at the end, by their id in the new world (sorted): after it a
-  // former guard is a lock like any other, so the new world can't say which (#394 bot 5). Ones since removed stay a count
+  // the things still guarded when the old log ends (a guard and no lock), by their id in the new world, sorted. After the
+  // translation a former guard is a lock like any other, so the new world can't say which (#394 bot 5). A guard lifted or
+  // removed before the end is only counted
   stats.guardIds = Object.entries(v1.entities ?? {}).filter(([, e]) => e?.comp?.guard && !e.comp.lock).map(([id]) => enc(id)).sort();
   stats.guards = seen.guards.size; stats.guardsLive = stats.guardIds.length;
   return { out, stats, effects, final: { v1: finalV1, translated: projected }, ...(physics ? { theirs: sim } : {}) };

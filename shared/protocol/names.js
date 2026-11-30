@@ -106,6 +106,8 @@ export function dec(s) {
 // ({names: {id: name}}). Every client in a process feeds this one registry (ids are random, so worlds and doors can't
 // collide), and every place that shows a person reads it: actorName(id) is the name, else an old escaped identity read
 // back, else the id itself.
+/** An id with the name it escapes beside it, for a person to read: x--4d6964 → "x--4d6964 (Mid)"; any other id as it is. */
+export const idWithName = (id) => { const n = dec(id); return n != null && n !== id ? `${id} (${n})` : id; };
 export const ACTOR_ID = /\bu-[a-z2-7]{20}(?:[a-z2-7]{4})?\b/g;
 const NAMES = Object.create(null);
 export function learnNames(o) { if (o && typeof o === "object") for (const [k, n] of Object.entries(o)) if (typeof n === "string" && n) NAMES[k] = n; }

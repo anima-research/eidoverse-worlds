@@ -1304,7 +1304,7 @@ export function editOps(ent, id, edits, live = {}) {
     // Sockets card, which refuses it: a socket is a thing of its own), a picture or sound being made
     const known = f || group === 'parent' || (group === 'pivot' && ['x', 'y', 'z', 'centre', 'base', 'reset'].includes(k)) || (group === 'comp' && k) || (group === 'sockets' && (k === 'del' || k.includes('|')))
       || ((group === 'picture' || group === 'sound') && !['upload'].includes(k));   // creation needs no row
-    if (key === 'flags.guard') { errors.push('flags.guard: `guard` is merged into `lock` (PROTOCOL §7 Locks): set flags.lock'); return; }   // an old habit, taught
+    if (key === 'flags.guard') { errors.push('flags.guard: the guard flag no longer exists: when an old world is translated, each guard is merged into `lock`. To protect a thing now, set flags.lock (PROTOCOL §7 Locks)'); return; }   // an old habit, taught
     if (!known) { errors.push(`${key}: no such field on ${id}`); return; }
     if (f?.disabled) { errors.push(`${key}: ${f.hint ?? 'read-only'}`); return; }
     if (f?.client) { errors.push(`${key}: a viewport gesture, not a value — set the fields it would have set`); return; }

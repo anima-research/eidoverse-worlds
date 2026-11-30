@@ -1,6 +1,7 @@
 // client/lib/ui/upgradeview.js — the splash of a world saved in an older format: the server's words, the doc, and (an operator or its owner)
 // Upgrade world… → the dry-run report → Back up and upgrade → where the backup is. The server runs the CLI (server/upgrade.ts).
 import { OLD_FORMAT_DOC, IF_YOU_RUN_IT } from '../../../shared/oldformat.js';
+import { idWithName } from '../../../shared/protocol/names.js';
 
 const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = String(text); return e; };
 
@@ -35,13 +36,14 @@ export function claimWords(claim) {
   if (!claim || typeof claim !== 'object') return null;
   return `You're its owner ${claim.by}${claim.how === 'name' ? ', recognised by your name (provisional, until durable accounts)' : ', by the account main recorded'}: the upgrade keeps ${claim.by}'s role on your account.`;
 }
-/** The report's Carried section, one line each, as reportView shows it. The guards' line names every one still in the world
- *  (report guards.ids): after the upgrade a former guard is a lock like any other, so the new world can't say which; the
- *  report says, and an in-place upgrade also keeps the list in translation.json (#394 bot 5). */
+/** The report's Carried section, one line each, as reportView shows it. The guards' line names every thing still guarded
+ *  at the end of the old log (report guards.ids), with its old name beside an escaped id. After the upgrade a former guard
+ *  is a lock like any other, so the new world can't say which; the report can, and an in-place upgrade also keeps the
+ *  list in translation.json (#394 bot 5). */
 export function carriedLines(R) {
   const e = R.entries ?? {}, carried = [`${e.old ?? 0} old entries become ${e.new ?? 0} (${e.change ?? 0} changes)`];
   if (R.actorsRenamed) carried.push(`${R.actorsRenamed} name(s) escaped`);
-  if (R.guards?.becameLocks) carried.push(`${R.guards.becameLocks} guarded thing(s) become locked${R.guards.ids?.length ? `; the ones still in the world: ${R.guards.ids.join(', ')}` : ''}`);
+  if (R.guards?.becameLocks) carried.push(`${R.guards.becameLocks} guarded thing(s) become locked${R.guards.ids?.length ? `; still guarded at the end: ${R.guards.ids.map(idWithName).join(', ')}` : ''}`);
   if (R.models) carried.push(`${R.models.hashed ?? 0} model(s) addressed by their bytes${R.models.unhashed?.length ? `, ${R.models.unhashed.length} without bytes here` : ''}`);
   if (R.physics) carried.push(`${R.physics.launches} launch(es), ${R.physics.rests} rest(s) of the old physics`);
   if (R.source?.unparsedLines) carried.push(`${R.source.unparsedLines} line(s) of the old log don't parse and are dropped`);
