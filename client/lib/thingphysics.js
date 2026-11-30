@@ -457,7 +457,9 @@ function takeCopy(wall) {
 function drawFlights(wall, now) {
   replica.settleInputs();   // a late input (a heightmap's grid) landed: the canonical fold refolds before this frame copies it
   const canon = replica.sim;
-  if (!canon?.sim || canon.foreign) { if (pres) { for (const id of Object.keys(pres.bodies)) suspendCollider(id, false); } pres = null; prev.clear(); return; }
+  // no sim to draw (a foreign epoch, or none): every flight ends here, its spin too, so a body still flying when the sim
+  // comes back is suspended again
+  if (!canon?.sim || canon.foreign) { if (pres) { for (const id of Object.keys(pres.bodies)) if (!holds[id]) suspendCollider(id, false); } pres = null; prev.clear(); spins.clear(); return; }
   // while one of my releases is still a guess, keep this copy: a fresh canonical copy stands at the latest entry's tick,
   // which may be past the guess's, and re-folding the guess there would restart it from the hand
   for (const [id, pd] of pending) if (wall - pd.sentAt > PENDING_MS) unpredict(id);   // a guess nothing confirmed in time ends here, sim update or not (bot #575)

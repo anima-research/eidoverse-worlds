@@ -130,5 +130,17 @@ const clone = (x: any) => JSON.parse(JSON.stringify(x));
   frame(t += 16);
   check('I shove the same crate again before the next frame. It does not block me while it flies.', !!tp.physicsApi.shown()?.bodies?.c3 && S.suspended.has('c3'), J({ bodies: Object.keys(tp.physicsApi.shown()?.bodies ?? {}), susp: [...S.suspended] }));
 }
+// (the second cold read) the sim goes away (a foreign epoch, or none) while a body flies, then comes back with it still flying
+{
+  let t = 80000; tick(t); mk('c5', 6); S.replica.simVersion++; frame(t += 16);
+  await tp.release([0, 3, 0], 'c5');
+  sim.simEntry(canon, { seq: 9, ts: tp.physicsApi.pending().c5.ts, actor: 'me', verb: 'launch', args: { id: 'c5', p: [6, 1.2, 0.4], q: [0, 0, 0, 1], v: [0, 3, 0] } }, engineViewM(S.replica.st, {}));
+  S.replica.sim.launched.c5 = true; S.replica.simVersion++; frame(t += 16);
+  check('(setup) I shove a crate, and its throw is confirmed. It does not block me while it flies.', !!tp.physicsApi.shown()?.bodies?.c5 && S.suspended.has('c5'), J({ susp: [...S.suspended] }));
+  const save = S.replica.sim; S.replica.sim = { ...save, foreign: true }; frame(t += 16);
+  S.replica.sim = save; S.replica.simVersion++; frame(t += 16);
+  check('The physics stops for a frame and then comes back while the crate is still in the air, and the crate still does not block me.', !!tp.physicsApi.shown()?.bodies?.c5 && S.suspended.has('c5'), J({ bodies: Object.keys(tp.physicsApi.shown()?.bodies ?? {}), susp: [...S.suspended] }));
+}
+
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);
