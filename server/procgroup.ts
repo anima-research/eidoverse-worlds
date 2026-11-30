@@ -147,8 +147,8 @@ export function killSuiteAtExit(roots: number | number[], platform: NodeJS.Platf
       Atomics.wait(nap, 0, 0, 10);   // synchronous on purpose: an "exit" handler has no event loop left, and the signal handlers call process.exit next
     }
     // the bound ran out: say so, with the group ids for `kill -9 -<id>`, or the exit looks like a clean one (review #395)
-    if (live?.length !== 0) console.error(live === null ? `[procgroup] no read of the process table answered in the ${ms} ms wait: process group(s) ${ids.join(" ")} may still have members`
-      : `[procgroup] the ${ms} ms wait ran out: process group(s) ${live.join(" ")} (${live.length} of ${ids.length}) still had members at the last read that answered`);
+    if (live?.length !== 0) console.error(live === null ? `[procgroup] the process table gave no answer in the ${ms} ms wait. Process groups ${ids.join(" ")} may still have members.`
+      : `[procgroup] the ${ms} ms wait ran out. The last successful read found members in ${live.length} of ${ids.length} process groups: ${live.join(" ")}.`);
     return { left: live === null ? null : live.length, polls };
   }
   if (!ids.length) return;

@@ -370,10 +370,10 @@ for (const c of [g, g2]) try { process.kill(-c.pid, "SIGKILL"); } catch { /* gon
     try { fs.rmSync(dir, { recursive: true, force: true }); } catch { /* left in tmp */ }
     const said = (c: any, re: RegExp) => typeof c.err === "string" && re.test(c.err);
     const counted = (c: any) => c.left === 0 && c.polls >= 5 && c.after === 0 && !said(c, /\[procgroup\]/);
-    const stalled = (c: any) => c.left === null && said(c, new RegExp(`no read of the process table answered in the 1000 ms wait: process group\\(s\\) ${c.group} ${c.group2} may still`));
+    const stalled = (c: any) => c.left === null && said(c, new RegExp(`the process table gave no answer in the 1000 ms wait\\. Process groups ${c.group} ${c.group2} may still`));
     check("PG30 the at-exit wait through ps, by its own count (also on a Linux without /proc): failed reads are unknown and read again, a live member is counted and read again, and the wait ends with the group gone (the table agrees) and says nothing; a stalled read is unknown, not an empty table; at a bound that runs out, the count is the last read that answered, and stderr says so with the group ids",
       counted(got.counted) && counted(got.countedNoProc) && stalled(got.stalls) && stalled(got.stallsNoProc)
-        && got.alive.left === 1 && got.alive.polls >= 2 && said(got.alive, new RegExp(`the ${got.alive.ms} ms wait ran out: process group\\(s\\) ${got.alive.group} \\(1 of 2\\) still had members`)), got);
+        && got.alive.left === 1 && got.alive.polls >= 2 && said(got.alive, new RegExp(`the ${got.alive.ms} ms wait ran out\\. The last successful read found members in 1 of 2 process groups: ${got.alive.group}\\.`)), got);
   }
 }
 
