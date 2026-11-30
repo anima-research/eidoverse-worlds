@@ -33,7 +33,7 @@ a name, its line points there.
   log's own words are in [LOG-VOCABULARY](decisions/LOG-VOCABULARY.md).
 - **Presence:** `server/messages.ts`, `shared/presencewire.js` ([AGENTS](../AGENTS.md), "The mental model").
 - **The component registry:** `shared/protocol/componentspec.js` ([shared/README](../shared/README.md)).
-- **The mover:** `shared/mover.js` ([BUILDING](guide/BUILDING.md)).
+- **The mover:** `shared/mover.js` ([WALKER](reference/WALKER.md), "The walker and the authority").
 - **The walker:** `walkTo` in `mcpl/agent.ts`, with `shared/navgrid.js` ([WALKER](reference/WALKER.md)).
 - **A world's door:** `doorOf` in `shared/protocol/access.js`: one of the four presets `DOORS`, or `signed-in`
   ([NORMATIVE](../spec/NORMATIVE.md), "World roles").
@@ -63,6 +63,8 @@ name. The dated records under `docs/decisions/` and `docs/history/` are not swep
   authority's check: the authority. A world's door keeps the word.
 - **the mcpl agent, the agent process, the agent runtime, the headless agent, the body** (for that runtime): the
   headless client. `mcpl/agent.ts` calls it "the MCPL's body".
+- **the agent**, where a sentence means that runtime: the headless client. PROTOCOL and PHYSICS still say "the agent"
+  for it.
 - **the door key, the door token, `<door-key>`:** the join token. The browser's join screen and the upload's refusal
   say "door key", and some comments and tests say "door token".
 - **main, main-era**, for the code before pull request #260: the first protocol's code. Its server is the
@@ -73,7 +75,8 @@ name. The dated records under `docs/decisions/` and `docs/history/` are not swep
   (`shared/protocol/componentspec.js`). "visitor" was also the base role's name. Where a world defines no role
   `visitor`, a role written as `visitor` is refused. A grant of it, or a `default-role` of it, is refused with the new
   name, `member` (`shared/protocol/authority/checks.js`).
-- **the component catalogue:** the component registry.
+- **the component catalogue**, for what `shared/protocol/componentspec.js` holds: the component registry. The Add
+  Component catalogue (`shared/components.js`; [COMPONENT-LADDER](contributing/COMPONENT-LADDER.md)) keeps its name.
 - **the one walker, walker's law:** the mover. The help for `move` calls it "your own walker"
   (`shared/protocol/verbspec.js`). One of its refusals says "your walker" (`shared/protocol/authority/physics.js`).
 - **act**, for the log's request entry: request ([LOG-VOCABULARY](decisions/LOG-VOCABULARY.md) §1.1). The tool
