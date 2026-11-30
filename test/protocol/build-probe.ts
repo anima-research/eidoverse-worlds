@@ -35,7 +35,8 @@
 //       writes them, moved, turned or sized (MM46); an over-cap gizmo drag whose handle moves puts nothing back (MM47); a channel
 //       scrub holds its thing against an older refusal and gives it back on every exit that writes nothing (MM48), a run's too (MM49);
 //       after a run that wrote (refused or taken) or another edit of the box, the next scrub starts afresh from the log (MM49b–d);
-//       a run mixing lanes ends both on Esc (MM49e), and leaving build mode ends a scrub (MM49f)
+//       a run mixing lanes ends both on Esc (MM49e), and leaving build mode ends a scrub (MM49f); Winifred's trace, a panel edit
+//       refused late while a group the gizmo moves holds its lead, writes what the screen showed (MM50)
 // The writes go through the real edit code (structure_ui.js, build.js, scriptcard.js, edit/panels.js); gestures are
 // driven at their seams (a mousedown on the canvas, synthetic keydowns, the card's own buttons), as client-check does.
 // @ts-nocheck
@@ -706,6 +707,42 @@ try {
       check("MM24 …and the gizmo's release writes the box alone (one act), the table where the log has it", myActs().length === n0 + 1 && !near(pose("mm-box"), B0) && near(pose("mm-tbl"), T0), { acts: actsSince(n0), B: pose("mm-box"), T: pose("mm-tbl") });
       if (myActs().length === n0 + 1) { await undo(); await waitDisk(() => near(pose("mm-box"), B0)); }
       await page(`const m = await import('/lib/net.js'); return (await m.sendRequest('delete', { id: 'mm-tbl', component: 'lock' })).ok;`);
+      await onRecord("mm-box"); await onRecord("mm-tbl"); await frames(3); await settle();
+    }
+    // Winifred's trace (#352, point 5): a panel's edit of the box is out with no final answer (its lock question is up) and the
+    // box is previewed off its record; the group (box leading, table following) arms on that preview and the gizmo moves it;
+    // then the panel's edit is refused. The gizmo holds the box, newer, so nothing puts it back, and the release writes what
+    // the screen showed (the box from its preview, the table by the gizmo's move alone), accepted (cold read, round 7)
+    { await page(`if (!globalThis.__reverts) { globalThis.__reverts = []; (await import('/lib/base.js')).bus.on('pose-revert', (e) => __reverts.push(e.id)); } (await import('/lib/edit/build.js')).setTool('move'); (await import('/lib/edit/selection.js')).set(['mm-box']); return true;`);
+      const lk = await page(`const m = await import('/lib/net.js'); return (await m.sendRequest('set', { id: 'mm-box', component: 'lock', value: true })).ok;`);
+      await waitFor(`import('/lib/net.js').then((m) => m.replica.st.entities['mm-box']?.c?.lock === true)`);
+      const B0 = pose("mm-box"), T0 = pose("mm-tbl"), [X] = (await localOf(["mm-box"]))?.[0] ?? [];
+      const ins = (v: number, o: any) => evalJson(`(globalThis.__editPanels().inspDo('ch:pos.x', ${v}, ${o ? JSON.stringify(o) : "undefined"}), true)`);
+      await ins(X + 1, { live: true }); await ins(X + 1, null);   // the panel's release: sent, refused `locked`, its question up
+      const asked = await waitFor(`!!document.querySelector('#confirm-center [data-v="cancel"]')`, 6000);
+      await page(`const m = await import('/lib/net.js'); return (await m.sendRequest('delete', { id: 'mm-box', component: 'lock' })).ok;`);   // lifted elsewhere meanwhile
+      await waitFor(`import('/lib/net.js').then((m) => m.replica.st.entities['mm-box']?.c?.lock === undefined)`); await onRecord("mm-box");
+      await page(`(await import('/lib/edit/selection.js')).set(['mm-box', 'mm-tbl']); return true;`);
+      const on = await waitFor(`globalThis.__gizmo?.().attached === 'mm-box'`); await frames(2);
+      const atArm = await localOf(["mm-box", "mm-tbl"]), n0 = myActs().length;
+      check("MM50 (setup) the panel's edit waits on its question, the box previewed 1 m off its record, the group on the gizmo",
+        lk && asked && on && Math.abs(atArm?.[0]?.[0] - (B0[0] + 1)) < 0.01 && near(pose("mm-box"), B0), { lk, asked, on, atArm, B0 });
+      await gizmoDrag("mm-box", 0.5); await frames(3);
+      const moved = await localOf(["mm-box", "mm-tbl"]);
+      const rv0 = await evalJson(`__reverts.length`);
+      await cardArmed("MM50");
+      await evalJson(`(document.querySelector('#confirm-center [data-v="cancel"]')?.click(), true)`);   // the panel's edit, refused late
+      await frames(3); await caughtUp();
+      const reverts = await evalJson(`__reverts.slice(${rv0})`), shown = await localOf(["mm-box", "mm-tbl"]);
+      check("MM50 the panel's late refusal puts nothing back: the gizmo holds the box, and the group stays where the screen shows it",
+        !reverts.includes(NODE.get("mm-box")) && !reverts.includes(NODE.get("mm-tbl")) && near(shown?.[0], moved?.[0]) && near(shown?.[1], moved?.[1]), { reverts, moved, shown });
+      await gizmoUp();
+      await waitDisk(() => myActs().length === n0 + 1, 4000); await caughtUp();
+      const Bx = pose("mm-box"), Tx = pose("mm-tbl");
+      check("MM50 …and the release, unmoved since, writes what the screen showed, accepted as one act: the box at its preview + 0.5, the table + 0.5",
+        myActs().length === n0 + 1 && near(Bx, shown?.[0]) && near(Tx, shown?.[1]) && Math.abs(Bx[0] - (B0[0] + 1.5)) < 0.01 && Math.abs(Tx[0] - (T0[0] + 0.5)) < 0.01,
+        { acts: actsSince(n0), Bx, Tx, shown, B0, T0 });
+      if (myActs().length > n0) { await undo(); await waitDisk(() => near(pose("mm-box"), B0) && near(pose("mm-tbl"), T0)); }
       await onRecord("mm-box"); await onRecord("mm-tbl"); await frames(3); await settle();
     }
     // a newer drag that writes nothing (armed, released within 5 mm: the `same` release) still took the box from the older
