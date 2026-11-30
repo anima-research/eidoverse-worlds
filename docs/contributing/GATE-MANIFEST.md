@@ -175,8 +175,8 @@ macOS and Windows jobs, not a Linux run, are the evidence for them.
 
 ## Suites
 
-The rows are in run order. Core rows come first and follow `CORE`. Main and browser rows come next and follow `SUITES`
-(see "Lanes"). If two PRs add rows next to each other in the table, they still conflict here. After the merge, run
+The rows are in run order. Core rows come first and follow `CORE`. Main rows come next, then browser rows, each in `SUITES`
+order (see "Lanes"). If two PRs add rows next to each other in the table, they still conflict here. To resolve it, run
 `bun test/gate/run.ts --write-manifest`. The tally at the end of a run reports each lane's passes, failures and skips.
 
 The gate refuses a name that `SUITES`, `CORE` or `BROWSER` lists twice. So do `--manifest`, `--write-manifest` and
