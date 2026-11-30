@@ -484,7 +484,7 @@ export const SUITES: [string, string, number][] = [ // name, file, tail lines to
   ["gz-stall", "server/gz-stall-test.ts", 1], // a body over GZIP_MAX_MB (32) is served uncompressed, by design: gzip runs on the serving thread (the cold review's 2.4 s stalls at 128)
   ["gpu-noise", "harness/gpu-noise-test.ts", 1], // test/harness/gpu-noise.ts: the two headless GPU noise texts dropped only when the page says its GPU is gone; every other text kept; a page that can't answer is live (#380)
   ["xr-headset-entry", "client/xr-headset-entry-test.mjs", 1], // Chrome on Windows: on desktop the classic XRWebGLLayer unless 'layers' is granted (a standalone headset keeps three's projection layer); "no headset" after 10 s AND 60 poseless frames, or by a 25 s backstop when the frames stop
-  ["xr-headset-entry-probe", "client/xr-headset-entry-probe.mjs", 1], // …bound in a real browser (IWER, the real visor and enterVR): the classic layer on a Windows UA, a slow poseless start kept, no pose / a re-entry / no frames ended; every row n/a on a host with no WebGL 2 context
+  ["xr-headset-entry-probe", "client/xr-headset-entry-probe.mjs", 1], // …bound in a real browser (IWER, the real visor and enterVR): the classic layer on a Windows UA, a slow poseless start kept, no pose / a re-entry / no frames ended. On Windows without WebGL 2, the WebGL rows are skipped as optional and H1 still runs; on any other OS, a missing WebGL 2 context fails row H0
 ];
 
 // ---- lanes ----
