@@ -247,408 +247,409 @@ time.
 | 65 | water-vectors | main | `tools/vectors/water.ts --check` | bun | 0.2 s | 180 s |
 | 66 | water-import | main | `test/water/import-golden-check.ts` | bun | ? | 300 s |
 | 67 | water-preview | main | `test/water/preview-check.ts` | bun | 3 s | 180 s |
-| 68 | avatar | main | `test/client/avatar-test.ts` | bun | 1 s | 180 s |
-| 69 | locomotion-clip | main | `test/client/locomotion-clip-test.mjs` | bun | 0.2 s | 180 s |
-| 70 | fp-view | main | `test/client/fp-view-test.ts` | bun | 0.2 s | 180 s |
-| 71 | reachwire | main | `test/shared/reachwire-test.ts` | bun | 0.2 s | 180 s |
-| 72 | reach | main | `test/shared/reach-test.ts` | bun | 0.2 s | 180 s |
-| 73 | text | main | `test/shared/text-test.ts` | bun | ? | 300 s |
-| 74 | posture-tiles | main | `test/client/posture-tiles-test.ts` | bun | 0.5 s | 180 s |
-| 75 | poseclip-parity | main | `test/mcpl/poseclip-parity-test.ts` | bun | 0.2 s | 180 s |
-| 76 | pose-handler | main | `test/server/pose-handler-test.ts` | bun | 0.2 s | 180 s |
-| 77 | plateanchor | main | `test/client/plateanchor-test.ts` | bun | 0.3 s | 180 s |
-| 78 | flight | main | `test/client/flight-test.ts` | bun | 0.5 s | 180 s |
-| 79 | firstperson-plate | main | `test/client/firstperson-plate-test.ts` | bun | 0.5 s | 180 s |
-| 80 | bodyscale | main | `test/client/bodyscale-test.ts` | bun | 0.7 s | 180 s |
-| 81 | worn-name | main | `test/client/worn-name-test.mjs` | bun | 0.1 s | 180 s |
-| 82 | avatar-perf | main | `test/server/avatar-perf-test.ts` | bun | 0.5 s | 180 s |
-| 83 | armsolve | main | `test/client/armsolve-test.ts` | bun | 0.2 s | 180 s |
-| 84 | ammodoll | main | `test/client/ammodoll-test.ts` | bun | 8.4 s | 180 s |
-| 85 | bodysim | main | `test/client/bodysim-test.ts` | bun | 0.5 s | 180 s |
-| 86 | remotes-limp-edge | main | `test/client/remotes-limp-edge-test.ts` | bun | 0.5 s | 180 s |
-| 87 | remotes-lifecycle | main | `test/client/remotes-lifecycle-test.ts` | bun | 1 s | 180 s |
-| 88 | colliders | main | `test/client/collider-test.ts` | bun | 0.2 s | 180 s |
-| 89 | supportclass | main | `test/client/supportclass-test.ts` | bun | 0.2 s | 180 s |
-| 90 | support | main | `test/client/support-test.ts` | bun | 0.3 s | 180 s |
-| 91 | structure-field | main | `test/shared/structure-field-test.ts` | bun | 0.2 s | 180 s |
-| 92 | structure-edit | main | `test/shared/structure-edit-test.ts` | bun | 0.2 s | 180 s |
-| 93 | structure-collider | main | `test/client/structure-collider-test.ts` | bun | 0.2 s | 180 s |
-| 94 | collider-off-bodies | main | `test/client/collider-off-bodies-test.ts` | bun | 2 s | 180 s |
-| 95 | agent-ground-anchor | main | `test/mcpl/agent-ground-anchor-test.ts` | bun | ? | 300 s |
-| 96 | support-swap | main | `test/mcpl/support-swap-test.ts` | bun | ? | 300 s |
-| 97 | knockdown | main | `test/server/knockdown-test.ts` | bun | ? | 300 s |
-| 98 | sockets | main | `test/shared/sockets-test.ts` | bun | ? | 300 s |
-| 99 | seats-store | main | `test/server/seats-store-test.ts` | bun | 0.9 s | 180 s |
-| 100 | seatcore | main | `test/client/seatcore-test.ts` | bun | 0.3 s | 180 s |
-| 101 | seatlab-measure | main | `test/client/seatlab-measure-test.ts` | bun | 1 s | 180 s |
-| 102 | msgrate | main | `test/server/msgrate-test.ts` | bun | 2.8 s | 180 s |
-| 103 | upload-cap | main | `test/server/upload-cap-test.ts` | bun | 0.6 s | 180 s |
-| 104 | clientlog | main | `test/server/clientlog-test.ts` | bun | 3.5 s | 180 s |
-| 105 | shape-render | main | `test/shared/shape-render-test.ts` | bun | ? | 300 s |
-| 106 | originof | main | `test/client/originof-test.ts` | bun | ? | 300 s |
-| 107 | renderer-cred | main | `test/server/renderer-cred-test.ts` | bun | ? | 300 s |
-| 108 | renderer-join | main | `test/client/renderer-join-test.ts` | bun | 0.2 s | 180 s |
-| 109 | render-health | main | `test/server/render-health-test.ts` | bun | 0.2 s | 180 s |
-| 110 | replay | main | `test/protocol/replay-check.ts` | bun | 0.4 s | 180 s |
-| 111 | replica-freeze | main | `test/shared/replica-freeze-test.ts` | bun | 0.5 s | 180 s |
-| 112 | conformance | main | `test/protocol/compare.ts` | python3 + cryptography | 2.9 s | 180 s |
-| 113 | sweep | main | `test/protocol/sweep.ts` | bun | 0.3 s | 180 s |
-| 114 | oracle | main | `tools/import-v1/snapshot-oracle.ts` | bun | 0.4 s | 180 s |
-| 115 | inplace | main | `test/protocol/inplace-check.ts` | bun | 15 s | 180 s |
-| 116 | oneshot | main | `test/protocol/oneshot-check.ts` | bun | ? | 300 s |
-| 117 | version-route | main | `test/client/version-route-test.ts` | bun | ? | 300 s |
-| 118 | migrate-identities | main | `test/protocol/migrate-identities-check.ts` | python3 | 1.7 s | 180 s |
-| 119 | oldworlds | main | `test/server/oldworlds-test.ts` | bun | 1.2 s | 180 s |
-| 120 | descriptors | main | `test/shared/descriptor-defaults-test.ts` | bun | 0.1 s | 180 s |
-| 121 | schema-layers | main | `test/shared/schema-layers-test.ts` | bun | 0.3 s | 180 s |
-| 122 | light-readers | main | `test/client/light-readers-test.ts` | bun | 0.4 s | 180 s |
-| 123 | ghost-mesh-size | main | `test/shared/ghost-mesh-size-test.ts` | bun | 12 s | 180 s |
-| 124 | boot-init | main | `test/server/boot-init-test.ts` | bun | 0.5 s | 180 s |
-| 125 | splash-lifecycle | main | `test/client/splash-lifecycle-test.mjs` | bun | 0.5 s | 180 s |
-| 126 | bodygate | main | `test/client/bodygate-test.mjs` | bun | 0.5 s | 180 s |
-| 127 | scheduler | main | `test/client/scheduler-test.ts` | bun | 0.3 s | 180 s |
-| 128 | editor-range | main | `test/shared/editor-range-test.ts` | bun | 0.3 s | 180 s |
-| 129 | editschema | main | `test/shared/editschema-test.ts` | bun | 0.5 s | 180 s |
-| 130 | worldentity | main | `test/shared/worldentity-test.ts` | bun | 1.4 s | 180 s |
-| 131 | layers | main | `test/shared/layers-test.ts` | bun | 0.2 s | 180 s |
-| 132 | selection | main | `test/client/selection-test.ts` | bun | 0.2 s | 180 s |
-| 133 | parts | main | `test/client/parts-test.ts` | bun | 0.2 s | 180 s |
-| 134 | motioneval | main | `test/client/motioneval-test.ts` | bun | 0.2 s | 180 s |
-| 135 | drag-q | main | `test/server/drag-q-test.ts` | bun | 0.2 s | 180 s |
-| 136 | components-corpus | main | `test/shared/components-corpus-test.ts` | bun | 0.2 s | 180 s |
-| 137 | component-needs | main | `test/shared/component-needs-test.ts` | bun | 0.6 s | 180 s |
-| 138 | scriptcard-expect | main | `test/client/scriptcard-expect-test.ts` | bun | 0.5 s | 180 s |
-| 139 | role-grammar | main | `test/shared/role-grammar-test.ts` | bun | 0.3 s | 180 s |
-| 140 | rot | main | `test/shared/rot-test.ts` | bun | 0.1 s | 180 s |
-| 141 | one-binding | main | `test/client/one-binding-test.ts` | bun | 0.3 s | 180 s |
-| 142 | reexport-binding | main | `test/client/reexport-binding-test.mjs` | bun | 0.3 s | 180 s |
-| 143 | wiring | main | `test/client/wiring-check.ts` | bun | 0.2 s | 180 s |
-| 144 | onepose | main | `test/protocol/onepose-check.ts` | bun | 0.3 s | 180 s |
-| 145 | helm-leave | main | `test/client/helm-leave-test.ts` | bun | 0.2 s | 180 s |
-| 146 | dismount-height | main | `test/client/dismount-height-test.ts` | bun | 0.2 s | 180 s |
-| 147 | latestread | main | `test/client/latestread-test.ts` | bun | ? | 300 s |
-| 148 | chat-mention-insert | main | `test/client/chat-mention-insert-test.ts` | bun | ? | 300 s |
-| 149 | chat-mention | main | `test/client/chat-mention-test.mjs` | bun | ? | 300 s |
-| 150 | groundstep | main | `test/client/groundstep-test.mjs` | bun | ? | 300 s |
-| 151 | csp | main | `test/client/csp-test.ts` | bun | ? | 300 s |
-| 152 | build-gate | main | `test/client/build-gate-test.ts` | bun | 0.3 s | 180 s |
-| 153 | capsule-recovery | main | `test/client/capsule-recovery-test.mjs` | bun | 10 s | 180 s |
-| 154 | debug-tabs | main | `test/client/debug-tabs-test.ts` | bun | 0.3 s | 180 s |
-| 155 | governor-xr | main | `test/client/governor-xr-test.ts` | bun | 0.2 s | 180 s |
-| 156 | xr-entry-effects | main | `test/client/xr-entry-effects-test.mjs` | bun | 0.2 s | 180 s |
-| 157 | xr-session-lifecycle | main | `test/client/xr-session-lifecycle-test.mjs` | bun | 0.2 s | 180 s |
-| 158 | xrpanels | main | `test/client/xrpanels-test.ts` | bun | 0.3 s | 180 s |
-| 159 | xrpass | main | `test/client/xrpass-test.mjs` | bun | 0.3 s | 180 s |
-| 160 | xrpixelratio | main | `test/client/xrpixelratio-test.mjs` | bun | 0.2 s | 180 s |
-| 161 | xrpointer | main | `test/client/xrpointer-test.mjs` | bun | 0.2 s | 180 s |
-| 162 | xrshadow | main | `test/client/xrshadow-test.mjs` | bun | 0.2 s | 180 s |
-| 163 | framebudget | main | `test/shared/framebudget-test.mjs` | bun | 1 s | 180 s |
-| 164 | gputime | main | `test/client/gputime-test.ts` | bun | 2.6 s | 180 s |
-| 165 | draw-batches | main | `test/client/draw-batches-test.ts` | bun | 0.3 s | 180 s |
-| 166 | shaderlang | main | `test/shared/shaderlang-test.ts` | bun | 0.3 s | 180 s |
-| 167 | shader-emit | main | `test/client/shader-emit-test.ts` | bun | 0.6 s | 180 s |
-| 168 | instances | main | `test/shared/instances-test.ts` | bun | 0.3 s | 180 s |
-| 169 | gpulost | main | `test/client/gpulost-test.mjs` | bun | 0.3 s | 180 s |
-| 170 | render-aside | main | `test/client/render-aside-test.mjs` | bun | 0.3 s | 180 s |
-| 171 | quadcolour | main | `test/client/quadcolour-test.mjs` | bun | 1.1 s | 180 s |
-| 172 | headset-seen | main | `test/client/headset-seen-test.mjs` | bun | 0.2 s | 180 s |
-| 173 | full-detail | main | `test/client/full-detail-test.ts` | bun | 0.2 s | 180 s |
-| 174 | finger-curl | main | `test/client/finger-curl-test.mjs` | bun | 0.2 s | 180 s |
-| 175 | backend-choice | main | `test/client/backend-choice-test.mjs` | bun | 0.2 s | 180 s |
-| 176 | unknown-comp | main | `test/client/unknown-comp-test.ts` | bun | 1.1 s | 180 s |
-| 177 | reach-order | main | `test/client/reach-order-test.ts` | bun | 1.5 s | 180 s |
-| 178 | editcommit | main | `test/client/editcommit-test.ts` | bun | 0.8 s | 180 s |
-| 179 | hierarchy-commit | main | `test/client/hierarchy-commit-test.ts` | bun | 0.6 s | 180 s |
-| 180 | hierarchy | main | `test/shared/hierarchy-test.ts` | bun | 17 s | 180 s |
-| 181 | verbclasses | main | `test/protocol/verbclasses-check.ts` | bun | 0 s | 180 s |
-| 182 | authority-layers | main | `test/protocol/authority-layers-check.ts` | bun | 0 s | 180 s |
-| 183 | ids | main | `test/protocol/ids-check.ts` | bun | 1.4 s | 180 s |
-| 184 | r8 | main | `test/protocol/r8-check.ts` | bun | 0.9 s | 180 s |
-| 185 | r9 | main | `test/protocol/r9-check.ts` | bun | 1.5 s | 180 s |
-| 186 | r10 | main | `test/protocol/r10-check.ts` | bun | 1.7 s | 180 s |
-| 187 | r11 | main | `test/protocol/r11-check.ts` | bun | 0.6 s | 180 s |
-| 188 | names | main | `test/protocol/names-check.ts` | bun | 2.1 s | 180 s |
-| 189 | parity | main | `test/protocol/parity-check.ts` | bun | 5.4 s | 180 s |
-| 190 | directory | main | `test/protocol/directory-check.ts` | bun | 13 s | 180 s |
-| 191 | keyhints | main | `test/client/keyhints-check.ts` | bun | 0 s | 180 s |
-| 192 | upgrade | main | `test/protocol/upgrade-check.ts` | bun | 70 s | 350 s |
-| 193 | hello-refused | main | `test/protocol/hello-refused-check.ts` | bun | ? | 300 s |
-| 194 | server | main | `test/protocol/server-check.ts` | bun | 40 s | 200 s |
-| 195 | worlds-route | main | `test/server/worlds-route-test.ts` | bun | 2.8 s | 180 s |
-| 196 | served-routes | main | `test/server/served-routes-test.ts` | bun | 2.5 s | 180 s |
-| 197 | native-login | main | `test/server/native-login-test.ts` | bun | 0.2 s | 180 s |
-| 198 | mkconfig | main | `test/server/mkconfig-test.ts` | bun | 0.3 s | 180 s |
-| 199 | heightmap-route | main | `test/server/heightmap-route-test.ts` | bun | 1.2 s | 180 s |
-| 200 | config-env | main | `test/server/config-env-test.ts` | bun | 0.2 s | 180 s |
-| 201 | fork-reset | main | `test/protocol/fork-reset-check.ts` | bun | 6 s | 180 s |
-| 202 | simckpt | main | `test/protocol/simckpt-check.ts` | python3 + cryptography | ? | 300 s |
-| 203 | statecache | main | `test/protocol/statecache-check.ts` | bun | ? | 300 s |
-| 204 | foldparity | main | `test/protocol/foldparity-check.ts` | bun | ? | 300 s |
-| 205 | blockers-mutants-a | main | `test/protocol/blockers-mutants.ts --group a` | bun | 110 s | 550 s |
-| 206 | blockers-mutants-b | main | `test/protocol/blockers-mutants.ts --group b` | bun | 110 s | 550 s |
-| 207 | blockers-mutants-c | main | `test/protocol/blockers-mutants.ts --group c` | bun | 110 s | 550 s |
-| 208 | blockers-mutants-d | main | `test/protocol/blockers-mutants.ts --group d` | bun | 110 s | 550 s |
-| 209 | scripts | main | `test/protocol/scripts-check.ts` | bun | 48 s | 240 s |
-| 210 | scripting | main | `test/protocol/scripting-check.ts` | bun | 2 s | 180 s |
-| 211 | grab | main | `test/protocol/grab-check.ts` | bun | 3.8 s | 180 s |
-| 212 | shove | main | `test/protocol/shove-check.ts` | bun | 2 s | 180 s |
-| 213 | shove-walker | main | `test/shared/shove-test.ts` | bun | 0.1 s | 180 s |
-| 214 | own-names | main | `test/shared/own-names-test.ts` | bun | 0.1 s | 180 s |
-| 215 | rand | main | `test/shared/rand-test.ts` | bun | 0.3 s | 180 s |
-| 216 | force | main | `test/protocol/force-check.ts` | bun | ? | 300 s |
-| 217 | physconst | main | `test/shared/physconst-test.ts` | bun | ? | 300 s |
-| 218 | agentshove | main | `test/protocol/agentshove-check.ts` | bun | 165 s | 825 s |
-| 219 | hands | main | `test/protocol/hands-check.ts` | bun | 1.2 s | 180 s |
-| 220 | track-teleport | main | `test/client/track-teleport-test.ts` | bun | 0.2 s | 180 s |
-| 221 | put-settle | main | `test/client/put-settle-test.ts` | bun | 0.2 s | 180 s |
-| 222 | reset | main | `test/protocol/reset-check.ts` | bun | 1.7 s | 180 s |
-| 223 | settle | main | `test/protocol/settle-check.ts` | bun | 5.4 s | 180 s |
-| 224 | disabled | main | `test/protocol/disabled-check.ts` | bun | 1.2 s | 180 s |
-| 225 | histdiff | main | `test/protocol/history-diff-check.ts` | bun | 0.3 s | 180 s |
-| 226 | reachgate | main | `test/protocol/reachgate-check.ts` | bun | 22 s | 180 s |
-| 227 | consent | main | `test/protocol/consent-check.ts` | bun | 0 s | 180 s |
-| 228 | gates | main | `test/protocol/gates-check.ts` | bun | 0.1 s | 180 s |
-| 229 | consent-client | main | `test/client/consent-client-test.ts` | bun | 0.2 s | 180 s |
-| 230 | media-trust-tabs | main | `test/client/media-trust-tabs-test.ts` | bun | 0.1 s | 180 s |
-| 231 | confirmcenter | main | `test/client/confirmcenter-test.ts` | bun | 0.5 s | 180 s |
-| 232 | rolespanels-access | main | `test/client/rolespanels-access-test.ts` | bun | ? | 300 s |
-| 233 | groundpanel | main | `test/client/groundpanel-test.ts` | bun | ? | 300 s |
-| 234 | editquad | main | `test/client/editquad-test.ts` | bun | ? | 300 s |
-| 235 | windows-guard | main | `test/client/windows-guard-test.ts` | bun | 0.5 s | 180 s |
-| 236 | history-rows | main | `test/protocol/history-rows-check.ts` | bun | 0.6 s | 180 s |
-| 237 | scale | main | `test/protocol/scale-check.ts` | bun | 125 s | 625 s |
-| 238 | roles | main | `test/protocol/roles-check.ts` | bun | 3.1 s | 180 s |
-| 239 | batch2 | main | `test/protocol/batch2-check.ts` | bun | 1.9 s | 180 s |
-| 240 | describe-particles | main | `test/protocol/describe-particles-check.ts` | bun | 1.1 s | 180 s |
-| 241 | picture-note | main | `test/client/picture-note-test.ts` | bun | 0.3 s | 180 s |
-| 242 | build | main | `test/protocol/build-check.ts` | bun | 1.5 s | 180 s |
-| 243 | counter | main | `test/protocol/counter-check.ts` | bun | 2.2 s | 180 s |
-| 244 | blueprint | main | `test/shared/blueprint-test.ts` | bun | 1.2 s | 180 s |
-| 245 | shiplist | main | `test/protocol/shiplist-check.ts` | bun | 1.7 s | 180 s |
-| 246 | agenttools | main | `test/protocol/agenttools-check.ts` | bun | 20 s | 180 s |
-| 247 | look | main | `test/mcpl/look-test.ts` | bun | 0.2 s | 180 s |
-| 248 | presence | main | `test/protocol/presence-check.ts` | bun | 10 s | 180 s |
-| 249 | modhole | main | `test/protocol/modhole-check.ts` | bun | 0.1 s | 180 s |
-| 250 | pretrans | main | `test/protocol/pretrans-check.ts` | python3 | 2.8 s | 180 s |
-| 251 | soundclock | main | `test/protocol/soundclock-check.ts` | bun | 0.2 s | 180 s |
-| 252 | sound | main | `test/shared/sound-test.ts` | bun | ? | 300 s |
-| 253 | picture-look | main | `test/shared/picture-look-test.ts` | bun | ? | 300 s |
-| 254 | replica-hierarchy | main | `test/shared/replica-hierarchy-test.ts` | bun | ? | 300 s |
-| 255 | audioctx | main | `test/client/audioctx-test.ts` | bun | 0.2 s | 180 s |
-| 256 | sound-editor | main | `test/client/sound-editor-test.ts` | bun | ? | 300 s |
-| 257 | skypanel | main | `test/client/skypanel-state-test.ts` | bun | ? | 300 s |
-| 258 | sky-bakelock | main | `test/client/sky-bakelock-test.mjs` | bun | 0.3 s | 180 s |
-| 259 | sky-env-upright | main | `test/client/sky-env-upright-test.mjs` | bun | ? | 300 s |
-| 260 | sky-swapchain | main | `test/client/sky-swapchain-test.mjs` | bun | 0.3 s | 180 s |
-| 261 | sky-lifecycle | main | `test/client/sky-lifecycle-test.mjs` | bun | 5.2 s | 180 s |
-| 262 | sky-degrade | main | `test/client/sky-degrade-test.mjs` | bun | ? | 300 s |
-| 263 | forecast | main | `test/client/forecast-test.ts` | bun | 0.2 s | 180 s |
-| 264 | physics-off | main | `test/client/physics-off-test.ts` | bun | ? | 300 s |
-| 265 | predict-pending | main | `test/client/predict-pending-test.ts` | bun | 0.5 s | 180 s |
-| 266 | eidomodel | main | `test/protocol/eidomodel-check.ts` | bun | 0.7 s | 180 s |
-| 267 | alias | main | `test/mcpl/alias-test.ts` | bun | 0.4 s | 180 s |
-| 268 | tool-replies | main | `test/mcpl/tool-replies-test.ts` | bun | ? | 300 s |
-| 269 | agent-mesh-collision | main | `test/mcpl/agent-mesh-collision-test.ts` | bun | 92 s | 460 s |
-| 270 | navgrid | main | `test/server/navgrid-test.ts` | bun | 64 s | 320 s |
-| 271 | structure-threshold | main | `test/shared/structure-threshold-test.ts` | bun | 0.3 s | 180 s |
-| 272 | structure-route | main | `test/shared/structure-route-test.ts` | bun | 0.3 s | 180 s |
-| 273 | navgrid-rows | main | `test/client/navgrid-rows-test.ts` | bun | 6.3 s | 180 s |
-| 274 | places | main | `test/mcpl/places-test.ts` | bun | 130 s | 650 s |
-| 275 | blank-part-uvs | main | `test/server/blank-part-uvs-test.ts` | bun | 0.3 s | 180 s |
-| 276 | storey-walk | main | `test/mcpl/storey-walk-test.ts` | bun | 1.5 s | 180 s |
-| 277 | walk-support-lifecycle | main | `test/mcpl/walk-support-lifecycle-test.ts` | bun | 0.8 s | 180 s |
-| 278 | agent-reads | main | `test/mcpl/agent-reads-test.ts` | bun | ? | 300 s |
-| 279 | route-shape | main | `test/shared/route-shape-test.ts` | bun | 1.2 s | 180 s |
-| 280 | door-unit | main | `test/mcpl/door-unit-test.ts` | bun | ? | 300 s |
-| 281 | manifest | main | `test/mcpl/manifest-test.ts` | bun | 0.2 s | 180 s |
-| 282 | token-registry | main | `test/mcpl/token-registry-test.ts` | bun | 0.2 s | 180 s |
-| 283 | door-media-whitelist | main | `test/mcpl/door-media-whitelist-test.mjs` | bun | 0.2 s | 180 s |
-| 284 | door-bone-list | main | `test/mcpl/door-bone-list-test.ts` | bun | 0.3 s | 180 s |
-| 285 | author-wire | main | `test/shared/author-wire-test.mjs` | bun | 0.2 s | 180 s |
-| 286 | selfpose | main | `test/mcpl/selfpose-test.ts` | bun | 0.2 s | 180 s |
-| 287 | effective-mcpl | main | `test/mcpl/effective-mcpl-test.ts` | bun | ? | 300 s |
-| 288 | headless-core | main | `test/mcpl/headless-core-test.ts` | bun | ? | 300 s |
-| 289 | effective | main | `test/mcpl/effective-test.ts` | bun | ? | 300 s |
-| 290 | stretched-support | main | `test/mcpl/stretched-support-test.ts` | bun | ? | 300 s |
-| 291 | stretched-places | main | `test/mcpl/stretched-places-test.ts` | bun | ? | 300 s |
-| 292 | door-body | main | `test/mcpl/door-body-test.ts` | bun | ? | 300 s |
-| 293 | body-state | main | `test/mcpl/body-state-test.ts` | bun | 8 s | 180 s |
-| 294 | body-runtime | main | `test/client/body-runtime-test.ts` | bun | 0.5 s | 180 s |
-| 295 | glb2vrm | main | `test/shared/glb2vrm-test.ts` | bun | 1 s | 180 s |
-| 296 | vrmheight | main | `test/server/vrmheight-test.ts` | bun | 0.6 s | 180 s |
-| 297 | shape-attach | main | `test/shared/shape-attach-test.ts` | bun | 0.7 s | 180 s |
-| 298 | shape-physics | main | `test/shared/shape-physics-test.ts` | bun | 0.7 s | 180 s |
-| 299 | shape-import | main | `test/shared/shape-import-test.ts` | bun | 0.4 s | 180 s |
-| 300 | buildcheck | main | `test/server/buildcheck-test.ts` | bun | 18 s | 180 s |
-| 301 | buildcheck-queue | main | `test/server/buildcheck-queue-test.ts` | bun | 7.4 s | 180 s |
-| 302 | buildcheck-route | main | `test/mcpl/buildcheck-route-test.ts` | bun | 22 s | 180 s |
-| 303 | flight-exit | main | `test/mcpl/flight-exit-test.ts` | bun | 3 s | 180 s |
-| 304 | door-is-error | main | `test/mcpl/door-is-error-test.ts` | bun | 280 s | 1400 s |
-| 305 | door-wording | main | `test/shared/door-wording-test.ts` | bun | ? | 300 s |
-| 306 | stdio-door | main | `test/mcpl/stdio-door-test.ts` | bun | 14 s | 180 s |
-| 307 | consent-replay | main | `test/mcpl/consent-replay-test.ts` | bun | ? | 300 s |
-| 308 | history-request | main | `test/client/history-request-test.ts` | bun | 0.3 s | 180 s |
-| 309 | command-replies | main | `test/client/command-replies-test.ts` | bun | ? | 300 s |
-| 310 | scenegraph-scripts | main | `test/client/scenegraph-scripts-test.ts` | bun | ? | 300 s |
-| 311 | library-fetch | main | `test/mcpl/library-fetch-test.ts` | bun | ? | 300 s |
-| 312 | named-pose | main | `test/client/named-pose-test.ts` | bun | 2.6 s | 180 s |
-| 313 | presence-session | main | `test/server/presence-session-test.ts` | bun | 1.5 s | 180 s |
-| 314 | other-body-pose | main | `test/mcpl/other-body-pose-test.ts` | bun | 6 s | 180 s |
-| 315 | settled-pose | main | `test/server/settled-pose-test.ts` | bun | 0.5 s | 180 s |
-| 316 | pose-provenance | main | `test/mcpl/pose-provenance-test.ts` | bun | 0.5 s | 180 s |
-| 317 | skystamp | main | `test/shared/skystamp-test.ts` | bun | 0.5 s | 180 s |
-| 318 | skywatch | main | `test/shared/skywatch-test.ts` | bun | 1.3 s | 180 s |
-| 319 | grant-command | main | `test/client/grant-command-test.ts` | bun | 0.3 s | 180 s |
-| 320 | environment-realizer | main | `test/client/environment-realizer-test.ts` | bun | 0.3 s | 180 s |
-| 321 | grass-quality | main | `test/client/grass-quality-test.ts` | bun | 0.3 s | 180 s |
-| 322 | terrainshape | main | `test/shared/terrainshape-test.ts` | bun | 0.2 s | 180 s |
-| 323 | flora | main | `test/client/flora-test.ts` | bun | 0.2 s | 180 s |
-| 324 | grant-until | main | `test/client/grant-until-test.ts` | bun | 1 s | 180 s |
-| 325 | lite-graph | main | `test/client/lite-graph-test.ts` | bun | 1 s | 180 s |
-| 326 | lite-choice | main | `test/client/lite-choice-test.mjs` | bun | 0.2 s | 180 s |
-| 327 | net-send-shape | main | `test/client/net-send-shape-test.ts` | bun | 1 s | 180 s |
-| 328 | first-name-account | main | `test/client/first-name-account-test.ts` | bun | 1 s | 180 s |
-| 329 | retired-commands | main | `test/client/retired-commands-test.ts` | bun | 1 s | 180 s |
-| 330 | animnames-retry | main | `test/client/animnames-retry-test.ts` | bun | 2.5 s | 180 s |
-| 331 | screenshots | main | `test/harness/bun-test.ts test/server/screenshots-test.ts` | bun | 9 s | 180 s |
-| 332 | snapframe-render | main | `test/client/snapframe-render-test.ts` | bun | 0.1 s | 180 s |
-| 333 | snapframe | main | `test/server/snapframe-test.ts` | bun | 2 s | 180 s |
-| 334 | anim-backpressure | main | `test/server/anim-backpressure-test.ts` | bun | 0.3 s | 180 s |
-| 335 | anim-wire | main | `test/mcpl/anim-wire-test.ts` | bun | 6 s | 180 s |
-| 336 | panels | main | `test/client/panels-test.ts` | bun | 1 s | 180 s |
-| 337 | panels-schema | main | `test/client/panels-schema-test.ts` | bun | 0.3 s | 180 s |
-| 338 | dock | main | `test/client/dock-test.ts` | bun | 2.5 s | 180 s |
-| 339 | perfscope | main | `test/client/perfscope-test.ts` | bun | 0.5 s | 180 s |
-| 340 | clickuse | main | `test/client/clickuse-test.ts` | bun | 0.3 s | 180 s |
-| 341 | bodies-wear | main | `test/client/bodies-wear-test.mjs` | bun | 1 s | 180 s |
-| 342 | settings-panels | main | `test/client/settings-panels-test.ts` | bun | 0.5 s | 180 s |
-| 343 | dropdown | main | `test/client/dropdown-test.ts` | bun | 0.3 s | 180 s |
-| 344 | namereveal | main | `test/client/namereveal-test.mjs` | bun | 0.2 s | 180 s |
-| 345 | mention-regex | main | `test/mcpl/mention-regex-test.mjs` | bun | 0.2 s | 180 s |
-| 346 | icons | main | `test/client/icons-test.ts` | bun | 0.2 s | 180 s |
-| 347 | dwell | main | `test/client/dwell-test.mjs` | bun | 0.2 s | 180 s |
-| 348 | bus-events | main | `test/client/bus-events-test.ts` | bun | 0.2 s | 180 s |
-| 349 | actions | main | `test/client/actions-test.mjs` | bun | 0.2 s | 180 s |
-| 350 | edittheme | main | `test/client/edittheme-test.ts` | bun | 0.3 s | 180 s |
-| 351 | components-inspector | main | `test/shared/components-inspector-test.ts` | bun | 0.8 s | 180 s |
-| 352 | chat-resync-wire | main | `test/client/chat-resync-wire-test.ts` | bun | 0.2 s | 180 s |
-| 353 | chat-log | main | `test/client/chat-log-test.ts` | bun | 0.2 s | 180 s |
-| 354 | chat-scrollback | main | `test/client/chat-scrollback-test.ts` | bun | 10.5 s | 180 s |
-| 355 | attention | main | `test/client/attention-test.ts` | bun | 0.7 s | 180 s |
-| 356 | surface-hold | main | `test/client/surface-hold-test.ts` | bun | 19 s | 180 s |
-| 357 | sfu-adapter | main | `test/server/sfu-adapter-test.ts` | bun | 0.5 s | 180 s |
-| 358 | relay-decision | main | `test/server/relay-decision-test.ts` | bun | 0.2 s | 180 s |
-| 359 | sfu-mic-intent-race | main | `test/client/sfu-mic-intent-race-test.mjs` | bun | 0.3 s | 180 s |
-| 360 | voicesfu-devtrack | main | `test/client/voicesfu-devtrack-test.mjs` | bun | 0.3 s | 180 s |
-| 361 | sfu-mic-gated | main | `test/client/sfu-mic-gated-test.mjs` | bun | 0.3 s | 180 s |
-| 362 | mic-ptt | main | `test/client/mic-ptt-test.mjs` | bun | 7.2 s | 180 s |
-| 363 | micgate-onset | main | `test/client/micgate-onset-test.mjs` | bun | 0.1 s | 180 s |
-| 364 | mictoggle-glyph | main | `test/client/mictoggle-glyph-test.mjs` | bun | 6.4 s | 180 s |
-| 365 | mic-meter-gate | main | `test/client/mic-meter-gate-test.mjs` | bun | 1.6 s | 180 s |
-| 366 | mic-room-hears | main | `test/client/mic-room-hears-test.mjs` | bun | ? | 300 s |
-| 367 | stt-ptt | main | `test/client/stt-ptt-test.mjs` | bun | ? | 300 s |
-| 368 | micstate | main | `test/client/micstate-test.mjs` | bun | 0.6 s | 180 s |
-| 369 | voice-wire | main | `test/shared/voice-wire-test.ts` | bun | 2 s | 180 s |
-| 370 | voice-wire-mutation | main | `test/server/voice-wire-mutation-test.ts` | bun | 10.5 s | 180 s |
-| 371 | voicesource-real | main | `test/client/voicesource-real-test.mjs` | bun | 0.2 s | 180 s |
-| 372 | captions | main | `test/shared/captions-test.ts` | bun | 0.2 s | 180 s |
-| 373 | voicebot | main | `test/services/voicebot-test.ts` | bun | 3 s | 180 s |
-| 374 | tts-fault | main | `test/client/tts-fault-test.ts` | bun | 0.5 s | 180 s |
-| 375 | spoken-form | main | `test/client/spoken-form-test.mjs` | bun | 0.2 s | 180 s |
-| 376 | ttsrow | main | `test/client/ttsrow-test.mjs` | bun | 0.5 s | 180 s |
-| 377 | particles | main | `test/client/particles-test.ts` | bun | 1 s | 180 s |
-| 378 | particles-host | main | `test/client/particles-host-test.ts` | bun | 0.2 s | 180 s |
-| 379 | shadow-fade | main | `test/client/shadow-fade-test.mjs` | bun | 1 s | 180 s |
-| 380 | shadow-fade-mutants | main | `test/client/shadow-fade-test.mjs --mutants` | bun | ? | 300 s |
-| 381 | lamp-slot-policy | main | `test/client/lamp-slot-policy-test.mjs` | bun | 0.5 s | 180 s |
-| 382 | lamp-skin | main | `test/client/lamp-skin-test.mjs` | bun | 0.3 s | 180 s |
-| 383 | transmission | main | `test/client/transmission-test.mjs` | bun | 0.5 s | 180 s |
-| 384 | body-shadow-gate | main | `test/client/body-shadow-gate-test.mjs` | bun | 0.3 s | 180 s |
-| 385 | frames-layout | main | `test/client/frames-layout-test.ts` | bun | 1 s | 180 s |
-| 386 | lantern | main | `test/client/lantern-test.ts` | bun | 1 s | 180 s |
-| 387 | frames-resize | main | `test/client/frames-resize-test.ts` | bun | 0.2 s | 180 s |
-| 388 | models-field | main | `test/client/models-field-test.ts` | bun | 1 s | 180 s |
-| 389 | lod-policy | main | `test/client/lod-policy-test.ts` | bun | 0.3 s | 180 s |
-| 390 | lod-client | main | `test/client/lod-client-test.ts` | bun | 20 s | 180 s |
-| 391 | realized-lifecycle | main | `test/client/realized-lifecycle-test.ts` | bun | 0.7 s | 180 s |
-| 392 | components-wire | main | `test/client/components-wire-test.ts` | bun | 1.2 s | 180 s |
-| 393 | axes | main | `test/shared/axes-test.ts` | bun | ? | 300 s |
-| 394 | catalogue | main | `test/protocol/catalogue-check.ts` | bun | ? | 300 s |
-| 395 | compose | main | `test/shared/compose-test.ts` | bun | ? | 300 s |
-| 396 | translate | main | `test/protocol/translate-check.ts` | bun | 6 s | 180 s |
-| 397 | owners | main | `test/protocol/owners-check.ts` | bun | ? | 300 s |
-| 398 | setup | main | `test/protocol/setup-check.ts` | bun | 3 s | 180 s |
-| 399 | importer | main | `test/protocol/importer-check.ts` | bun | 1.2 s | 180 s |
-| 400 | eidosim-v1 | main | `test/protocol/import-v1/eidosim-v1-test.ts` | bun | 0.2 s | 180 s |
-| 401 | channelbox | main | `test/shared/channelbox-test.ts` | bun | ? | 300 s |
-| 402 | euler | main | `test/client/euler-test.ts` | bun | 0.3 s | 180 s |
-| 403 | last-world | main | `test/client/last-world-test.ts` | bun | 0.6 s | 180 s |
-| 404 | event-wire | main | `test/mcpl/event-wire-test.ts` | bun | 0.1 s | 180 s |
-| 405 | join-rfc005 | main | `test/mcpl/join-rfc005-test.ts` | bun | 20 s | 180 s |
-| 406 | denoise | main | `test/mcpl/denoise-test.ts` | bun | 6 s | 180 s |
-| 407 | killz-slumped | main | `test/server/killz-slumped-test.ts` | bun | 32 s | 180 s |
-| 408 | getup-floor | main | `test/client/getup-floor-test.ts` | bun | 3 s | 180 s |
-| 409 | arrival-hold | main | `test/client/arrival-hold-test.ts` | bun | 0.5 s | 180 s |
-| 410 | arrivalhold | main | `test/client/arrivalhold-test.ts` | bun | 0.5 s | 180 s |
-| 411 | geom-followup | main | `test/server/geom-followup-test.ts` | bun | 1 s | 180 s |
-| 412 | consent-scripts-list | main | `test/server/consent-scripts-list-test.ts` | bun | 2 s | 180 s |
-| 413 | custody-save | main | `test/server/custody-save-test.ts` | bun | 0.1 s | 180 s |
-| 414 | briefing | main | `test/server/briefing-test.ts` | bun | ? | 300 s |
-| 415 | door-frame | main | `test/mcpl/door-frame-test.ts` | bun | ? | 300 s |
-| 416 | auth | main | `test/server/auth-test.ts` | bun | 4 s | 180 s |
-| 417 | door-reresolve | main | `test/server/door-reresolve-test.ts` | bun | ? | 300 s |
-| 418 | upload-rate | main | `test/server/upload-rate-test.ts` | bun | ? | 300 s |
-| 419 | door-admit-revoke | main | `test/mcpl/door-admit-revoke-test.ts` | bun | ? | 300 s |
-| 420 | mutant-anchors | main | `test/gate/mutant-anchors-check.ts` | bun | ? | 300 s |
-| 421 | wp5-verdict | main | `test/water/wp5-verdict-test.ts` | bun | ? | 300 s |
-| 422 | actionbar | main | `test/client/actionbar-test.ts` | bun | ? | 300 s |
-| 423 | aux-binding | main | `test/server/aux-binding-test.ts` | bun | ? | 300 s |
-| 424 | keepalive | main | `test/server/keepalive-test.ts` | bun | 15 s | 180 s |
-| 425 | chatbridge | main | `test/services/chatbridge-test.ts` | bun | 15 s | 180 s |
-| 426 | spoken-say-door | main | `test/server/spoken-say-door-test.ts` | bun | ? | 300 s |
-| 427 | sfu | main | `test/server/sfu-test.ts` | bun | 22 s | 180 s |
-| 428 | sfu-verb-gate | main | `test/server/sfu-verb-gate-test.mjs` | bun | 14 s | 180 s |
-| 429 | tts | main | `test/client/tts-test.ts` | bun | ? | 300 s |
-| 430 | heightmap-readiness | main | `test/mcpl/heightmap-readiness-test.ts` | bun | 6 s | 180 s |
-| 431 | emitter-percept | main | `test/mcpl/emitter-percept-test.ts` | bun | ? | 300 s |
-| 432 | typing-relay | main | `test/mcpl/typing-relay-test.ts` | bun | 42 s | 210 s |
-| 433 | door-cap-gate-live | main | `test/mcpl/door-cap-gate-live-test.mjs` | bun | 13 s | 180 s |
-| 434 | mention-delivery | main | `test/server/mention-delivery-test.ts` | bun | ? | 300 s |
-| 435 | one-libvips | main | `test/server/one-libvips-test.ts` | bun | 22 s | 180 s |
-| 436 | ragdoll-floor | main | `test/client/ragdoll-floor-test.ts` | bun | 33 s | 180 s |
-| 437 | snap-settle | main | `test/client/snap-settle-test.ts` | bun | 5 s | 180 s |
-| 438 | lod-normals | main | `test/server/lod-normals-test.ts` | bun | ? | 300 s |
-| 439 | help-words | main | `test/shared/help-words-test.ts` | bun | ? | 300 s |
-| 440 | detach | main | `test/server/detach-test.ts` | bun | ? | 300 s |
-| 441 | gzcache | main | `test/server/gzcache-test.ts` | bun | ? | 300 s |
-| 442 | join-rate | main | `test/server/join-rate-test.ts` | bun | ? | 300 s |
-| 443 | perflog | main | `test/server/perflog-test.ts` | bun | ? | 300 s |
-| 444 | geom-gate | main | `test/server/geom-gate-test.ts` | bun | ? | 300 s |
-| 445 | zero-off | main | `test/server/zero-off-test.ts` | bun | ? | 300 s |
-| 446 | geom-retry | main | `test/mcpl/geom-retry-test.ts` | bun | ? | 300 s |
-| 447 | gz-stall | main | `test/server/gz-stall-test.ts` | bun | ? | 300 s |
-| 448 | level-dive | browser | `test/water/level-dive-check.ts` | Chromium | ? | 300 s |
-| 449 | water-cross | browser | `test/water/crossing-pipelines-check.ts` | Chromium | 60 s | 300 s |
-| 450 | toast-group | browser | `test/protocol/toast-group-check.ts` | Chromium | ? | 300 s |
-| 451 | browser | browser | `test/protocol/browser-check.ts` | Chromium | 1.5 s | 180 s |
-| 452 | client | browser | `test/protocol/client-check.ts` | Chromium | 60 s | 300 s |
-| 453 | refusedjoin | browser | `test/protocol/refusedjoin-check.ts` | Chromium | 150 s | 750 s |
-| 454 | harness | browser | `test/client/harness-test.ts` | Chromium | ? | 300 s |
-| 455 | client-b2 | browser | `test/protocol/batch2-probe.ts` | Chromium | 19 s | 180 s |
-| 456 | access-panel | browser | `test/protocol/access-panel-probe.ts` | Chromium | ? | 300 s |
-| 457 | lock-strength | browser | `test/client/lock-strength-test.ts` | Chromium | 10 s | 180 s |
-| 458 | swim-lists | browser | `test/client/swim-lists-test.ts` | Chromium | 10 s | 180 s |
-| 459 | build-client | browser | `test/protocol/build-probe.ts` | Chromium | 8.1 s | 180 s |
-| 460 | comps-parity | browser | `test/client/comps-parity-test.ts` | Chromium | ? | 300 s |
-| 461 | world-card | browser | `test/client/world-card-probe.ts` | Chromium | ? | 300 s |
-| 462 | shiplist-probe | browser | `test/protocol/shiplist-probe.ts` | Chromium | 197 s | 985 s |
-| 463 | xss-probe | browser | `test/protocol/xss-probe.ts` | Chromium | 15 s | 180 s |
-| 464 | party-probe | browser | `test/protocol/party-probe.ts` | Chromium | 486 s | 2430 s |
-| 465 | colour-picker | browser | `test/client/colour-picker-bench.ts` | Chromium | 8.1 s | 180 s |
-| 466 | vrmic-exec | browser | `test/client/vrmic-exec-test.mjs` | Chromium | 0.5 s | 180 s |
-| 467 | xr-nullfb | browser | `test/client/xr-nullfb-test.mjs` | Chromium | 0.3 s | 180 s |
-| 468 | point-shadow-leak | browser | `test/client/point-shadow-leak-test.mjs` | Chromium | ? | 300 s |
-| 469 | client-tools | browser | `test/harness/run-client.ts --import-only --skip-suites --strict-env` | Chromium | 202 s | 1010 s |
+| 68 | toast-group | main | `test/client/toast-group-test.ts` | bun | ? | 300 s |
+| 69 | avatar | main | `test/client/avatar-test.ts` | bun | 1 s | 180 s |
+| 70 | locomotion-clip | main | `test/client/locomotion-clip-test.mjs` | bun | 0.2 s | 180 s |
+| 71 | fp-view | main | `test/client/fp-view-test.ts` | bun | 0.2 s | 180 s |
+| 72 | reachwire | main | `test/shared/reachwire-test.ts` | bun | 0.2 s | 180 s |
+| 73 | reach | main | `test/shared/reach-test.ts` | bun | 0.2 s | 180 s |
+| 74 | text | main | `test/shared/text-test.ts` | bun | ? | 300 s |
+| 75 | posture-tiles | main | `test/client/posture-tiles-test.ts` | bun | 0.5 s | 180 s |
+| 76 | poseclip-parity | main | `test/mcpl/poseclip-parity-test.ts` | bun | 0.2 s | 180 s |
+| 77 | pose-handler | main | `test/server/pose-handler-test.ts` | bun | 0.2 s | 180 s |
+| 78 | plateanchor | main | `test/client/plateanchor-test.ts` | bun | 0.3 s | 180 s |
+| 79 | flight | main | `test/client/flight-test.ts` | bun | 0.5 s | 180 s |
+| 80 | firstperson-plate | main | `test/client/firstperson-plate-test.ts` | bun | 0.5 s | 180 s |
+| 81 | bodyscale | main | `test/client/bodyscale-test.ts` | bun | 0.7 s | 180 s |
+| 82 | worn-name | main | `test/client/worn-name-test.mjs` | bun | 0.1 s | 180 s |
+| 83 | avatar-perf | main | `test/server/avatar-perf-test.ts` | bun | 0.5 s | 180 s |
+| 84 | armsolve | main | `test/client/armsolve-test.ts` | bun | 0.2 s | 180 s |
+| 85 | ammodoll | main | `test/client/ammodoll-test.ts` | bun | 8.4 s | 180 s |
+| 86 | bodysim | main | `test/client/bodysim-test.ts` | bun | 0.5 s | 180 s |
+| 87 | remotes-limp-edge | main | `test/client/remotes-limp-edge-test.ts` | bun | 0.5 s | 180 s |
+| 88 | remotes-lifecycle | main | `test/client/remotes-lifecycle-test.ts` | bun | 1 s | 180 s |
+| 89 | colliders | main | `test/client/collider-test.ts` | bun | 0.2 s | 180 s |
+| 90 | supportclass | main | `test/client/supportclass-test.ts` | bun | 0.2 s | 180 s |
+| 91 | support | main | `test/client/support-test.ts` | bun | 0.3 s | 180 s |
+| 92 | structure-field | main | `test/shared/structure-field-test.ts` | bun | 0.2 s | 180 s |
+| 93 | structure-edit | main | `test/shared/structure-edit-test.ts` | bun | 0.2 s | 180 s |
+| 94 | structure-collider | main | `test/client/structure-collider-test.ts` | bun | 0.2 s | 180 s |
+| 95 | collider-off-bodies | main | `test/client/collider-off-bodies-test.ts` | bun | 2 s | 180 s |
+| 96 | agent-ground-anchor | main | `test/mcpl/agent-ground-anchor-test.ts` | bun | ? | 300 s |
+| 97 | support-swap | main | `test/mcpl/support-swap-test.ts` | bun | ? | 300 s |
+| 98 | knockdown | main | `test/server/knockdown-test.ts` | bun | ? | 300 s |
+| 99 | sockets | main | `test/shared/sockets-test.ts` | bun | ? | 300 s |
+| 100 | seats-store | main | `test/server/seats-store-test.ts` | bun | 0.9 s | 180 s |
+| 101 | seatcore | main | `test/client/seatcore-test.ts` | bun | 0.3 s | 180 s |
+| 102 | seatlab-measure | main | `test/client/seatlab-measure-test.ts` | bun | 1 s | 180 s |
+| 103 | msgrate | main | `test/server/msgrate-test.ts` | bun | 2.8 s | 180 s |
+| 104 | upload-cap | main | `test/server/upload-cap-test.ts` | bun | 0.6 s | 180 s |
+| 105 | clientlog | main | `test/server/clientlog-test.ts` | bun | 3.5 s | 180 s |
+| 106 | shape-render | main | `test/shared/shape-render-test.ts` | bun | ? | 300 s |
+| 107 | originof | main | `test/client/originof-test.ts` | bun | ? | 300 s |
+| 108 | renderer-cred | main | `test/server/renderer-cred-test.ts` | bun | ? | 300 s |
+| 109 | renderer-join | main | `test/client/renderer-join-test.ts` | bun | 0.2 s | 180 s |
+| 110 | render-health | main | `test/server/render-health-test.ts` | bun | 0.2 s | 180 s |
+| 111 | replay | main | `test/protocol/replay-check.ts` | bun | 0.4 s | 180 s |
+| 112 | replica-freeze | main | `test/shared/replica-freeze-test.ts` | bun | 0.5 s | 180 s |
+| 113 | conformance | main | `test/protocol/compare.ts` | python3 + cryptography | 2.9 s | 180 s |
+| 114 | sweep | main | `test/protocol/sweep.ts` | bun | 0.3 s | 180 s |
+| 115 | oracle | main | `tools/import-v1/snapshot-oracle.ts` | bun | 0.4 s | 180 s |
+| 116 | inplace | main | `test/protocol/inplace-check.ts` | bun | 15 s | 180 s |
+| 117 | oneshot | main | `test/protocol/oneshot-check.ts` | bun | ? | 300 s |
+| 118 | version-route | main | `test/client/version-route-test.ts` | bun | ? | 300 s |
+| 119 | migrate-identities | main | `test/protocol/migrate-identities-check.ts` | python3 | 1.7 s | 180 s |
+| 120 | oldworlds | main | `test/server/oldworlds-test.ts` | bun | 1.2 s | 180 s |
+| 121 | descriptors | main | `test/shared/descriptor-defaults-test.ts` | bun | 0.1 s | 180 s |
+| 122 | schema-layers | main | `test/shared/schema-layers-test.ts` | bun | 0.3 s | 180 s |
+| 123 | light-readers | main | `test/client/light-readers-test.ts` | bun | 0.4 s | 180 s |
+| 124 | ghost-mesh-size | main | `test/shared/ghost-mesh-size-test.ts` | bun | 12 s | 180 s |
+| 125 | boot-init | main | `test/server/boot-init-test.ts` | bun | 0.5 s | 180 s |
+| 126 | splash-lifecycle | main | `test/client/splash-lifecycle-test.mjs` | bun | 0.5 s | 180 s |
+| 127 | bodygate | main | `test/client/bodygate-test.mjs` | bun | 0.5 s | 180 s |
+| 128 | scheduler | main | `test/client/scheduler-test.ts` | bun | 0.3 s | 180 s |
+| 129 | editor-range | main | `test/shared/editor-range-test.ts` | bun | 0.3 s | 180 s |
+| 130 | editschema | main | `test/shared/editschema-test.ts` | bun | 0.5 s | 180 s |
+| 131 | worldentity | main | `test/shared/worldentity-test.ts` | bun | 1.4 s | 180 s |
+| 132 | layers | main | `test/shared/layers-test.ts` | bun | 0.2 s | 180 s |
+| 133 | selection | main | `test/client/selection-test.ts` | bun | 0.2 s | 180 s |
+| 134 | parts | main | `test/client/parts-test.ts` | bun | 0.2 s | 180 s |
+| 135 | motioneval | main | `test/client/motioneval-test.ts` | bun | 0.2 s | 180 s |
+| 136 | drag-q | main | `test/server/drag-q-test.ts` | bun | 0.2 s | 180 s |
+| 137 | components-corpus | main | `test/shared/components-corpus-test.ts` | bun | 0.2 s | 180 s |
+| 138 | component-needs | main | `test/shared/component-needs-test.ts` | bun | 0.6 s | 180 s |
+| 139 | scriptcard-expect | main | `test/client/scriptcard-expect-test.ts` | bun | 0.5 s | 180 s |
+| 140 | role-grammar | main | `test/shared/role-grammar-test.ts` | bun | 0.3 s | 180 s |
+| 141 | rot | main | `test/shared/rot-test.ts` | bun | 0.1 s | 180 s |
+| 142 | one-binding | main | `test/client/one-binding-test.ts` | bun | 0.3 s | 180 s |
+| 143 | reexport-binding | main | `test/client/reexport-binding-test.mjs` | bun | 0.3 s | 180 s |
+| 144 | wiring | main | `test/client/wiring-check.ts` | bun | 0.2 s | 180 s |
+| 145 | onepose | main | `test/protocol/onepose-check.ts` | bun | 0.3 s | 180 s |
+| 146 | helm-leave | main | `test/client/helm-leave-test.ts` | bun | 0.2 s | 180 s |
+| 147 | dismount-height | main | `test/client/dismount-height-test.ts` | bun | 0.2 s | 180 s |
+| 148 | latestread | main | `test/client/latestread-test.ts` | bun | ? | 300 s |
+| 149 | chat-mention-insert | main | `test/client/chat-mention-insert-test.ts` | bun | ? | 300 s |
+| 150 | chat-mention | main | `test/client/chat-mention-test.mjs` | bun | ? | 300 s |
+| 151 | groundstep | main | `test/client/groundstep-test.mjs` | bun | ? | 300 s |
+| 152 | csp | main | `test/client/csp-test.ts` | bun | ? | 300 s |
+| 153 | build-gate | main | `test/client/build-gate-test.ts` | bun | 0.3 s | 180 s |
+| 154 | capsule-recovery | main | `test/client/capsule-recovery-test.mjs` | bun | 10 s | 180 s |
+| 155 | debug-tabs | main | `test/client/debug-tabs-test.ts` | bun | 0.3 s | 180 s |
+| 156 | governor-xr | main | `test/client/governor-xr-test.ts` | bun | 0.2 s | 180 s |
+| 157 | xr-entry-effects | main | `test/client/xr-entry-effects-test.mjs` | bun | 0.2 s | 180 s |
+| 158 | xr-session-lifecycle | main | `test/client/xr-session-lifecycle-test.mjs` | bun | 0.2 s | 180 s |
+| 159 | xrpanels | main | `test/client/xrpanels-test.ts` | bun | 0.3 s | 180 s |
+| 160 | xrpass | main | `test/client/xrpass-test.mjs` | bun | 0.3 s | 180 s |
+| 161 | xrpixelratio | main | `test/client/xrpixelratio-test.mjs` | bun | 0.2 s | 180 s |
+| 162 | xrpointer | main | `test/client/xrpointer-test.mjs` | bun | 0.2 s | 180 s |
+| 163 | xrshadow | main | `test/client/xrshadow-test.mjs` | bun | 0.2 s | 180 s |
+| 164 | framebudget | main | `test/shared/framebudget-test.mjs` | bun | 1 s | 180 s |
+| 165 | gputime | main | `test/client/gputime-test.ts` | bun | 2.6 s | 180 s |
+| 166 | draw-batches | main | `test/client/draw-batches-test.ts` | bun | 0.3 s | 180 s |
+| 167 | shaderlang | main | `test/shared/shaderlang-test.ts` | bun | 0.3 s | 180 s |
+| 168 | shader-emit | main | `test/client/shader-emit-test.ts` | bun | 0.6 s | 180 s |
+| 169 | instances | main | `test/shared/instances-test.ts` | bun | 0.3 s | 180 s |
+| 170 | gpulost | main | `test/client/gpulost-test.mjs` | bun | 0.3 s | 180 s |
+| 171 | render-aside | main | `test/client/render-aside-test.mjs` | bun | 0.3 s | 180 s |
+| 172 | quadcolour | main | `test/client/quadcolour-test.mjs` | bun | 1.1 s | 180 s |
+| 173 | headset-seen | main | `test/client/headset-seen-test.mjs` | bun | 0.2 s | 180 s |
+| 174 | full-detail | main | `test/client/full-detail-test.ts` | bun | 0.2 s | 180 s |
+| 175 | finger-curl | main | `test/client/finger-curl-test.mjs` | bun | 0.2 s | 180 s |
+| 176 | backend-choice | main | `test/client/backend-choice-test.mjs` | bun | 0.2 s | 180 s |
+| 177 | unknown-comp | main | `test/client/unknown-comp-test.ts` | bun | 1.1 s | 180 s |
+| 178 | reach-order | main | `test/client/reach-order-test.ts` | bun | 1.5 s | 180 s |
+| 179 | editcommit | main | `test/client/editcommit-test.ts` | bun | 0.8 s | 180 s |
+| 180 | hierarchy-commit | main | `test/client/hierarchy-commit-test.ts` | bun | 0.6 s | 180 s |
+| 181 | hierarchy | main | `test/shared/hierarchy-test.ts` | bun | 17 s | 180 s |
+| 182 | verbclasses | main | `test/protocol/verbclasses-check.ts` | bun | 0 s | 180 s |
+| 183 | authority-layers | main | `test/protocol/authority-layers-check.ts` | bun | 0 s | 180 s |
+| 184 | ids | main | `test/protocol/ids-check.ts` | bun | 1.4 s | 180 s |
+| 185 | r8 | main | `test/protocol/r8-check.ts` | bun | 0.9 s | 180 s |
+| 186 | r9 | main | `test/protocol/r9-check.ts` | bun | 1.5 s | 180 s |
+| 187 | r10 | main | `test/protocol/r10-check.ts` | bun | 1.7 s | 180 s |
+| 188 | r11 | main | `test/protocol/r11-check.ts` | bun | 0.6 s | 180 s |
+| 189 | names | main | `test/protocol/names-check.ts` | bun | 2.1 s | 180 s |
+| 190 | parity | main | `test/protocol/parity-check.ts` | bun | 5.4 s | 180 s |
+| 191 | directory | main | `test/protocol/directory-check.ts` | bun | 13 s | 180 s |
+| 192 | keyhints | main | `test/client/keyhints-check.ts` | bun | 0 s | 180 s |
+| 193 | upgrade | main | `test/protocol/upgrade-check.ts` | bun | 70 s | 350 s |
+| 194 | hello-refused | main | `test/protocol/hello-refused-check.ts` | bun | ? | 300 s |
+| 195 | server | main | `test/protocol/server-check.ts` | bun | 40 s | 200 s |
+| 196 | worlds-route | main | `test/server/worlds-route-test.ts` | bun | 2.8 s | 180 s |
+| 197 | served-routes | main | `test/server/served-routes-test.ts` | bun | 2.5 s | 180 s |
+| 198 | native-login | main | `test/server/native-login-test.ts` | bun | 0.2 s | 180 s |
+| 199 | mkconfig | main | `test/server/mkconfig-test.ts` | bun | 0.3 s | 180 s |
+| 200 | heightmap-route | main | `test/server/heightmap-route-test.ts` | bun | 1.2 s | 180 s |
+| 201 | config-env | main | `test/server/config-env-test.ts` | bun | 0.2 s | 180 s |
+| 202 | fork-reset | main | `test/protocol/fork-reset-check.ts` | bun | 6 s | 180 s |
+| 203 | simckpt | main | `test/protocol/simckpt-check.ts` | python3 + cryptography | ? | 300 s |
+| 204 | statecache | main | `test/protocol/statecache-check.ts` | bun | ? | 300 s |
+| 205 | foldparity | main | `test/protocol/foldparity-check.ts` | bun | ? | 300 s |
+| 206 | blockers-mutants-a | main | `test/protocol/blockers-mutants.ts --group a` | bun | 110 s | 550 s |
+| 207 | blockers-mutants-b | main | `test/protocol/blockers-mutants.ts --group b` | bun | 110 s | 550 s |
+| 208 | blockers-mutants-c | main | `test/protocol/blockers-mutants.ts --group c` | bun | 110 s | 550 s |
+| 209 | blockers-mutants-d | main | `test/protocol/blockers-mutants.ts --group d` | bun | 110 s | 550 s |
+| 210 | scripts | main | `test/protocol/scripts-check.ts` | bun | 48 s | 240 s |
+| 211 | scripting | main | `test/protocol/scripting-check.ts` | bun | 2 s | 180 s |
+| 212 | grab | main | `test/protocol/grab-check.ts` | bun | 3.8 s | 180 s |
+| 213 | shove | main | `test/protocol/shove-check.ts` | bun | 2 s | 180 s |
+| 214 | shove-walker | main | `test/shared/shove-test.ts` | bun | 0.1 s | 180 s |
+| 215 | own-names | main | `test/shared/own-names-test.ts` | bun | 0.1 s | 180 s |
+| 216 | rand | main | `test/shared/rand-test.ts` | bun | 0.3 s | 180 s |
+| 217 | force | main | `test/protocol/force-check.ts` | bun | ? | 300 s |
+| 218 | physconst | main | `test/shared/physconst-test.ts` | bun | ? | 300 s |
+| 219 | agentshove | main | `test/protocol/agentshove-check.ts` | bun | 165 s | 825 s |
+| 220 | hands | main | `test/protocol/hands-check.ts` | bun | 1.2 s | 180 s |
+| 221 | track-teleport | main | `test/client/track-teleport-test.ts` | bun | 0.2 s | 180 s |
+| 222 | put-settle | main | `test/client/put-settle-test.ts` | bun | 0.2 s | 180 s |
+| 223 | reset | main | `test/protocol/reset-check.ts` | bun | 1.7 s | 180 s |
+| 224 | settle | main | `test/protocol/settle-check.ts` | bun | 5.4 s | 180 s |
+| 225 | disabled | main | `test/protocol/disabled-check.ts` | bun | 1.2 s | 180 s |
+| 226 | histdiff | main | `test/protocol/history-diff-check.ts` | bun | 0.3 s | 180 s |
+| 227 | reachgate | main | `test/protocol/reachgate-check.ts` | bun | 22 s | 180 s |
+| 228 | consent | main | `test/protocol/consent-check.ts` | bun | 0 s | 180 s |
+| 229 | gates | main | `test/protocol/gates-check.ts` | bun | 0.1 s | 180 s |
+| 230 | consent-client | main | `test/client/consent-client-test.ts` | bun | 0.2 s | 180 s |
+| 231 | media-trust-tabs | main | `test/client/media-trust-tabs-test.ts` | bun | 0.1 s | 180 s |
+| 232 | confirmcenter | main | `test/client/confirmcenter-test.ts` | bun | 0.5 s | 180 s |
+| 233 | rolespanels-access | main | `test/client/rolespanels-access-test.ts` | bun | ? | 300 s |
+| 234 | groundpanel | main | `test/client/groundpanel-test.ts` | bun | ? | 300 s |
+| 235 | editquad | main | `test/client/editquad-test.ts` | bun | ? | 300 s |
+| 236 | windows-guard | main | `test/client/windows-guard-test.ts` | bun | 0.5 s | 180 s |
+| 237 | history-rows | main | `test/protocol/history-rows-check.ts` | bun | 0.6 s | 180 s |
+| 238 | scale | main | `test/protocol/scale-check.ts` | bun | 125 s | 625 s |
+| 239 | roles | main | `test/protocol/roles-check.ts` | bun | 3.1 s | 180 s |
+| 240 | batch2 | main | `test/protocol/batch2-check.ts` | bun | 1.9 s | 180 s |
+| 241 | describe-particles | main | `test/protocol/describe-particles-check.ts` | bun | 1.1 s | 180 s |
+| 242 | picture-note | main | `test/client/picture-note-test.ts` | bun | 0.3 s | 180 s |
+| 243 | build | main | `test/protocol/build-check.ts` | bun | 1.5 s | 180 s |
+| 244 | counter | main | `test/protocol/counter-check.ts` | bun | 2.2 s | 180 s |
+| 245 | blueprint | main | `test/shared/blueprint-test.ts` | bun | 1.2 s | 180 s |
+| 246 | shiplist | main | `test/protocol/shiplist-check.ts` | bun | 1.7 s | 180 s |
+| 247 | agenttools | main | `test/protocol/agenttools-check.ts` | bun | 20 s | 180 s |
+| 248 | look | main | `test/mcpl/look-test.ts` | bun | 0.2 s | 180 s |
+| 249 | presence | main | `test/protocol/presence-check.ts` | bun | 10 s | 180 s |
+| 250 | modhole | main | `test/protocol/modhole-check.ts` | bun | 0.1 s | 180 s |
+| 251 | pretrans | main | `test/protocol/pretrans-check.ts` | python3 | 2.8 s | 180 s |
+| 252 | soundclock | main | `test/protocol/soundclock-check.ts` | bun | 0.2 s | 180 s |
+| 253 | sound | main | `test/shared/sound-test.ts` | bun | ? | 300 s |
+| 254 | picture-look | main | `test/shared/picture-look-test.ts` | bun | ? | 300 s |
+| 255 | replica-hierarchy | main | `test/shared/replica-hierarchy-test.ts` | bun | ? | 300 s |
+| 256 | audioctx | main | `test/client/audioctx-test.ts` | bun | 0.2 s | 180 s |
+| 257 | sound-editor | main | `test/client/sound-editor-test.ts` | bun | ? | 300 s |
+| 258 | skypanel | main | `test/client/skypanel-state-test.ts` | bun | ? | 300 s |
+| 259 | sky-bakelock | main | `test/client/sky-bakelock-test.mjs` | bun | 0.3 s | 180 s |
+| 260 | sky-env-upright | main | `test/client/sky-env-upright-test.mjs` | bun | ? | 300 s |
+| 261 | sky-swapchain | main | `test/client/sky-swapchain-test.mjs` | bun | 0.3 s | 180 s |
+| 262 | sky-lifecycle | main | `test/client/sky-lifecycle-test.mjs` | bun | 5.2 s | 180 s |
+| 263 | sky-degrade | main | `test/client/sky-degrade-test.mjs` | bun | ? | 300 s |
+| 264 | forecast | main | `test/client/forecast-test.ts` | bun | 0.2 s | 180 s |
+| 265 | physics-off | main | `test/client/physics-off-test.ts` | bun | ? | 300 s |
+| 266 | predict-pending | main | `test/client/predict-pending-test.ts` | bun | 0.5 s | 180 s |
+| 267 | eidomodel | main | `test/protocol/eidomodel-check.ts` | bun | 0.7 s | 180 s |
+| 268 | colour-picker-dom | main | `test/client/colour-picker-test.ts` | bun | ? | 300 s |
+| 269 | alias | main | `test/mcpl/alias-test.ts` | bun | 0.4 s | 180 s |
+| 270 | tool-replies | main | `test/mcpl/tool-replies-test.ts` | bun | ? | 300 s |
+| 271 | agent-mesh-collision | main | `test/mcpl/agent-mesh-collision-test.ts` | bun | 92 s | 460 s |
+| 272 | navgrid | main | `test/server/navgrid-test.ts` | bun | 64 s | 320 s |
+| 273 | structure-threshold | main | `test/shared/structure-threshold-test.ts` | bun | 0.3 s | 180 s |
+| 274 | structure-route | main | `test/shared/structure-route-test.ts` | bun | 0.3 s | 180 s |
+| 275 | navgrid-rows | main | `test/client/navgrid-rows-test.ts` | bun | 6.3 s | 180 s |
+| 276 | places | main | `test/mcpl/places-test.ts` | bun | 130 s | 650 s |
+| 277 | blank-part-uvs | main | `test/server/blank-part-uvs-test.ts` | bun | 0.3 s | 180 s |
+| 278 | storey-walk | main | `test/mcpl/storey-walk-test.ts` | bun | 1.5 s | 180 s |
+| 279 | walk-support-lifecycle | main | `test/mcpl/walk-support-lifecycle-test.ts` | bun | 0.8 s | 180 s |
+| 280 | agent-reads | main | `test/mcpl/agent-reads-test.ts` | bun | ? | 300 s |
+| 281 | route-shape | main | `test/shared/route-shape-test.ts` | bun | 1.2 s | 180 s |
+| 282 | door-unit | main | `test/mcpl/door-unit-test.ts` | bun | ? | 300 s |
+| 283 | manifest | main | `test/mcpl/manifest-test.ts` | bun | 0.2 s | 180 s |
+| 284 | token-registry | main | `test/mcpl/token-registry-test.ts` | bun | 0.2 s | 180 s |
+| 285 | door-media-whitelist | main | `test/mcpl/door-media-whitelist-test.mjs` | bun | 0.2 s | 180 s |
+| 286 | door-bone-list | main | `test/mcpl/door-bone-list-test.ts` | bun | 0.3 s | 180 s |
+| 287 | author-wire | main | `test/shared/author-wire-test.mjs` | bun | 0.2 s | 180 s |
+| 288 | selfpose | main | `test/mcpl/selfpose-test.ts` | bun | 0.2 s | 180 s |
+| 289 | effective-mcpl | main | `test/mcpl/effective-mcpl-test.ts` | bun | ? | 300 s |
+| 290 | headless-core | main | `test/mcpl/headless-core-test.ts` | bun | ? | 300 s |
+| 291 | effective | main | `test/mcpl/effective-test.ts` | bun | ? | 300 s |
+| 292 | stretched-support | main | `test/mcpl/stretched-support-test.ts` | bun | ? | 300 s |
+| 293 | stretched-places | main | `test/mcpl/stretched-places-test.ts` | bun | ? | 300 s |
+| 294 | door-body | main | `test/mcpl/door-body-test.ts` | bun | ? | 300 s |
+| 295 | body-state | main | `test/mcpl/body-state-test.ts` | bun | 8 s | 180 s |
+| 296 | body-runtime | main | `test/client/body-runtime-test.ts` | bun | 0.5 s | 180 s |
+| 297 | glb2vrm | main | `test/shared/glb2vrm-test.ts` | bun | 1 s | 180 s |
+| 298 | vrmheight | main | `test/server/vrmheight-test.ts` | bun | 0.6 s | 180 s |
+| 299 | shape-attach | main | `test/shared/shape-attach-test.ts` | bun | 0.7 s | 180 s |
+| 300 | shape-physics | main | `test/shared/shape-physics-test.ts` | bun | 0.7 s | 180 s |
+| 301 | shape-import | main | `test/shared/shape-import-test.ts` | bun | 0.4 s | 180 s |
+| 302 | buildcheck | main | `test/server/buildcheck-test.ts` | bun | 18 s | 180 s |
+| 303 | buildcheck-queue | main | `test/server/buildcheck-queue-test.ts` | bun | 7.4 s | 180 s |
+| 304 | buildcheck-route | main | `test/mcpl/buildcheck-route-test.ts` | bun | 22 s | 180 s |
+| 305 | flight-exit | main | `test/mcpl/flight-exit-test.ts` | bun | 3 s | 180 s |
+| 306 | door-is-error | main | `test/mcpl/door-is-error-test.ts` | bun | 280 s | 1400 s |
+| 307 | door-wording | main | `test/shared/door-wording-test.ts` | bun | ? | 300 s |
+| 308 | stdio-door | main | `test/mcpl/stdio-door-test.ts` | bun | 14 s | 180 s |
+| 309 | consent-replay | main | `test/mcpl/consent-replay-test.ts` | bun | ? | 300 s |
+| 310 | history-request | main | `test/client/history-request-test.ts` | bun | 0.3 s | 180 s |
+| 311 | command-replies | main | `test/client/command-replies-test.ts` | bun | ? | 300 s |
+| 312 | scenegraph-scripts | main | `test/client/scenegraph-scripts-test.ts` | bun | ? | 300 s |
+| 313 | library-fetch | main | `test/mcpl/library-fetch-test.ts` | bun | ? | 300 s |
+| 314 | named-pose | main | `test/client/named-pose-test.ts` | bun | 2.6 s | 180 s |
+| 315 | presence-session | main | `test/server/presence-session-test.ts` | bun | 1.5 s | 180 s |
+| 316 | other-body-pose | main | `test/mcpl/other-body-pose-test.ts` | bun | 6 s | 180 s |
+| 317 | settled-pose | main | `test/server/settled-pose-test.ts` | bun | 0.5 s | 180 s |
+| 318 | pose-provenance | main | `test/mcpl/pose-provenance-test.ts` | bun | 0.5 s | 180 s |
+| 319 | skystamp | main | `test/shared/skystamp-test.ts` | bun | 0.5 s | 180 s |
+| 320 | skywatch | main | `test/shared/skywatch-test.ts` | bun | 1.3 s | 180 s |
+| 321 | grant-command | main | `test/client/grant-command-test.ts` | bun | 0.3 s | 180 s |
+| 322 | environment-realizer | main | `test/client/environment-realizer-test.ts` | bun | 0.3 s | 180 s |
+| 323 | grass-quality | main | `test/client/grass-quality-test.ts` | bun | 0.3 s | 180 s |
+| 324 | terrainshape | main | `test/shared/terrainshape-test.ts` | bun | 0.2 s | 180 s |
+| 325 | flora | main | `test/client/flora-test.ts` | bun | 0.2 s | 180 s |
+| 326 | grant-until | main | `test/client/grant-until-test.ts` | bun | 1 s | 180 s |
+| 327 | lite-graph | main | `test/client/lite-graph-test.ts` | bun | 1 s | 180 s |
+| 328 | lite-choice | main | `test/client/lite-choice-test.mjs` | bun | 0.2 s | 180 s |
+| 329 | net-send-shape | main | `test/client/net-send-shape-test.ts` | bun | 1 s | 180 s |
+| 330 | first-name-account | main | `test/client/first-name-account-test.ts` | bun | 1 s | 180 s |
+| 331 | retired-commands | main | `test/client/retired-commands-test.ts` | bun | 1 s | 180 s |
+| 332 | animnames-retry | main | `test/client/animnames-retry-test.ts` | bun | 2.5 s | 180 s |
+| 333 | screenshots | main | `test/harness/bun-test.ts test/server/screenshots-test.ts` | bun | 9 s | 180 s |
+| 334 | snapframe-render | main | `test/client/snapframe-render-test.ts` | bun | 0.1 s | 180 s |
+| 335 | snapframe | main | `test/server/snapframe-test.ts` | bun | 2 s | 180 s |
+| 336 | anim-backpressure | main | `test/server/anim-backpressure-test.ts` | bun | 0.3 s | 180 s |
+| 337 | anim-wire | main | `test/mcpl/anim-wire-test.ts` | bun | 6 s | 180 s |
+| 338 | panels | main | `test/client/panels-test.ts` | bun | 1 s | 180 s |
+| 339 | panels-schema | main | `test/client/panels-schema-test.ts` | bun | 0.3 s | 180 s |
+| 340 | dock | main | `test/client/dock-test.ts` | bun | 2.5 s | 180 s |
+| 341 | perfscope | main | `test/client/perfscope-test.ts` | bun | 0.5 s | 180 s |
+| 342 | clickuse | main | `test/client/clickuse-test.ts` | bun | 0.3 s | 180 s |
+| 343 | bodies-wear | main | `test/client/bodies-wear-test.mjs` | bun | 1 s | 180 s |
+| 344 | settings-panels | main | `test/client/settings-panels-test.ts` | bun | 0.5 s | 180 s |
+| 345 | dropdown | main | `test/client/dropdown-test.ts` | bun | 0.3 s | 180 s |
+| 346 | namereveal | main | `test/client/namereveal-test.mjs` | bun | 0.2 s | 180 s |
+| 347 | mention-regex | main | `test/mcpl/mention-regex-test.mjs` | bun | 0.2 s | 180 s |
+| 348 | icons | main | `test/client/icons-test.ts` | bun | 0.2 s | 180 s |
+| 349 | dwell | main | `test/client/dwell-test.mjs` | bun | 0.2 s | 180 s |
+| 350 | bus-events | main | `test/client/bus-events-test.ts` | bun | 0.2 s | 180 s |
+| 351 | actions | main | `test/client/actions-test.mjs` | bun | 0.2 s | 180 s |
+| 352 | edittheme | main | `test/client/edittheme-test.ts` | bun | 0.3 s | 180 s |
+| 353 | components-inspector | main | `test/shared/components-inspector-test.ts` | bun | 0.8 s | 180 s |
+| 354 | chat-resync-wire | main | `test/client/chat-resync-wire-test.ts` | bun | 0.2 s | 180 s |
+| 355 | chat-log | main | `test/client/chat-log-test.ts` | bun | 0.2 s | 180 s |
+| 356 | chat-scrollback | main | `test/client/chat-scrollback-test.ts` | bun | 10.5 s | 180 s |
+| 357 | attention | main | `test/client/attention-test.ts` | bun | 0.7 s | 180 s |
+| 358 | surface-hold | main | `test/client/surface-hold-test.ts` | bun | 19 s | 180 s |
+| 359 | sfu-adapter | main | `test/server/sfu-adapter-test.ts` | bun | 0.5 s | 180 s |
+| 360 | relay-decision | main | `test/server/relay-decision-test.ts` | bun | 0.2 s | 180 s |
+| 361 | sfu-mic-intent-race | main | `test/client/sfu-mic-intent-race-test.mjs` | bun | 0.3 s | 180 s |
+| 362 | voicesfu-devtrack | main | `test/client/voicesfu-devtrack-test.mjs` | bun | 0.3 s | 180 s |
+| 363 | sfu-mic-gated | main | `test/client/sfu-mic-gated-test.mjs` | bun | 0.3 s | 180 s |
+| 364 | mic-ptt | main | `test/client/mic-ptt-test.mjs` | bun | 7.2 s | 180 s |
+| 365 | micgate-onset | main | `test/client/micgate-onset-test.mjs` | bun | 0.1 s | 180 s |
+| 366 | mictoggle-glyph | main | `test/client/mictoggle-glyph-test.mjs` | bun | 6.4 s | 180 s |
+| 367 | mic-meter-gate | main | `test/client/mic-meter-gate-test.mjs` | bun | 1.6 s | 180 s |
+| 368 | mic-room-hears | main | `test/client/mic-room-hears-test.mjs` | bun | ? | 300 s |
+| 369 | stt-ptt | main | `test/client/stt-ptt-test.mjs` | bun | ? | 300 s |
+| 370 | micstate | main | `test/client/micstate-test.mjs` | bun | 0.6 s | 180 s |
+| 371 | voice-wire | main | `test/shared/voice-wire-test.ts` | bun | 2 s | 180 s |
+| 372 | voice-wire-mutation | main | `test/server/voice-wire-mutation-test.ts` | bun | 10.5 s | 180 s |
+| 373 | voicesource-real | main | `test/client/voicesource-real-test.mjs` | bun | 0.2 s | 180 s |
+| 374 | captions | main | `test/shared/captions-test.ts` | bun | 0.2 s | 180 s |
+| 375 | voicebot | main | `test/services/voicebot-test.ts` | bun | 3 s | 180 s |
+| 376 | tts-fault | main | `test/client/tts-fault-test.ts` | bun | 0.5 s | 180 s |
+| 377 | spoken-form | main | `test/client/spoken-form-test.mjs` | bun | 0.2 s | 180 s |
+| 378 | ttsrow | main | `test/client/ttsrow-test.mjs` | bun | 0.5 s | 180 s |
+| 379 | particles | main | `test/client/particles-test.ts` | bun | 1 s | 180 s |
+| 380 | particles-host | main | `test/client/particles-host-test.ts` | bun | 0.2 s | 180 s |
+| 381 | shadow-fade | main | `test/client/shadow-fade-test.mjs` | bun | 1 s | 180 s |
+| 382 | shadow-fade-mutants | main | `test/client/shadow-fade-test.mjs --mutants` | bun | ? | 300 s |
+| 383 | lamp-slot-policy | main | `test/client/lamp-slot-policy-test.mjs` | bun | 0.5 s | 180 s |
+| 384 | lamp-skin | main | `test/client/lamp-skin-test.mjs` | bun | 0.3 s | 180 s |
+| 385 | transmission | main | `test/client/transmission-test.mjs` | bun | 0.5 s | 180 s |
+| 386 | body-shadow-gate | main | `test/client/body-shadow-gate-test.mjs` | bun | 0.3 s | 180 s |
+| 387 | frames-layout | main | `test/client/frames-layout-test.ts` | bun | 1 s | 180 s |
+| 388 | lantern | main | `test/client/lantern-test.ts` | bun | 1 s | 180 s |
+| 389 | frames-resize | main | `test/client/frames-resize-test.ts` | bun | 0.2 s | 180 s |
+| 390 | models-field | main | `test/client/models-field-test.ts` | bun | 1 s | 180 s |
+| 391 | lod-policy | main | `test/client/lod-policy-test.ts` | bun | 0.3 s | 180 s |
+| 392 | lod-client | main | `test/client/lod-client-test.ts` | bun | 20 s | 180 s |
+| 393 | realized-lifecycle | main | `test/client/realized-lifecycle-test.ts` | bun | 0.7 s | 180 s |
+| 394 | components-wire | main | `test/client/components-wire-test.ts` | bun | 1.2 s | 180 s |
+| 395 | axes | main | `test/shared/axes-test.ts` | bun | ? | 300 s |
+| 396 | catalogue | main | `test/protocol/catalogue-check.ts` | bun | ? | 300 s |
+| 397 | compose | main | `test/shared/compose-test.ts` | bun | ? | 300 s |
+| 398 | translate | main | `test/protocol/translate-check.ts` | bun | 6 s | 180 s |
+| 399 | owners | main | `test/protocol/owners-check.ts` | bun | ? | 300 s |
+| 400 | setup | main | `test/protocol/setup-check.ts` | bun | 3 s | 180 s |
+| 401 | importer | main | `test/protocol/importer-check.ts` | bun | 1.2 s | 180 s |
+| 402 | eidosim-v1 | main | `test/protocol/import-v1/eidosim-v1-test.ts` | bun | 0.2 s | 180 s |
+| 403 | channelbox | main | `test/shared/channelbox-test.ts` | bun | ? | 300 s |
+| 404 | euler | main | `test/client/euler-test.ts` | bun | 0.3 s | 180 s |
+| 405 | last-world | main | `test/client/last-world-test.ts` | bun | 0.6 s | 180 s |
+| 406 | event-wire | main | `test/mcpl/event-wire-test.ts` | bun | 0.1 s | 180 s |
+| 407 | join-rfc005 | main | `test/mcpl/join-rfc005-test.ts` | bun | 20 s | 180 s |
+| 408 | denoise | main | `test/mcpl/denoise-test.ts` | bun | 6 s | 180 s |
+| 409 | killz-slumped | main | `test/server/killz-slumped-test.ts` | bun | 32 s | 180 s |
+| 410 | getup-floor | main | `test/client/getup-floor-test.ts` | bun | 3 s | 180 s |
+| 411 | arrival-hold | main | `test/client/arrival-hold-test.ts` | bun | 0.5 s | 180 s |
+| 412 | arrivalhold | main | `test/client/arrivalhold-test.ts` | bun | 0.5 s | 180 s |
+| 413 | geom-followup | main | `test/server/geom-followup-test.ts` | bun | 1 s | 180 s |
+| 414 | consent-scripts-list | main | `test/server/consent-scripts-list-test.ts` | bun | 2 s | 180 s |
+| 415 | custody-save | main | `test/server/custody-save-test.ts` | bun | 0.1 s | 180 s |
+| 416 | briefing | main | `test/server/briefing-test.ts` | bun | ? | 300 s |
+| 417 | door-frame | main | `test/mcpl/door-frame-test.ts` | bun | ? | 300 s |
+| 418 | auth | main | `test/server/auth-test.ts` | bun | 4 s | 180 s |
+| 419 | door-reresolve | main | `test/server/door-reresolve-test.ts` | bun | ? | 300 s |
+| 420 | upload-rate | main | `test/server/upload-rate-test.ts` | bun | ? | 300 s |
+| 421 | door-admit-revoke | main | `test/mcpl/door-admit-revoke-test.ts` | bun | ? | 300 s |
+| 422 | mutant-anchors | main | `test/gate/mutant-anchors-check.ts` | bun | ? | 300 s |
+| 423 | wp5-verdict | main | `test/water/wp5-verdict-test.ts` | bun | ? | 300 s |
+| 424 | actionbar | main | `test/client/actionbar-test.ts` | bun | ? | 300 s |
+| 425 | aux-binding | main | `test/server/aux-binding-test.ts` | bun | ? | 300 s |
+| 426 | keepalive | main | `test/server/keepalive-test.ts` | bun | 15 s | 180 s |
+| 427 | chatbridge | main | `test/services/chatbridge-test.ts` | bun | 15 s | 180 s |
+| 428 | spoken-say-door | main | `test/server/spoken-say-door-test.ts` | bun | ? | 300 s |
+| 429 | sfu | main | `test/server/sfu-test.ts` | bun | 22 s | 180 s |
+| 430 | sfu-verb-gate | main | `test/server/sfu-verb-gate-test.mjs` | bun | 14 s | 180 s |
+| 431 | tts | main | `test/client/tts-test.ts` | bun | ? | 300 s |
+| 432 | heightmap-readiness | main | `test/mcpl/heightmap-readiness-test.ts` | bun | 6 s | 180 s |
+| 433 | emitter-percept | main | `test/mcpl/emitter-percept-test.ts` | bun | ? | 300 s |
+| 434 | typing-relay | main | `test/mcpl/typing-relay-test.ts` | bun | 42 s | 210 s |
+| 435 | door-cap-gate-live | main | `test/mcpl/door-cap-gate-live-test.mjs` | bun | 13 s | 180 s |
+| 436 | mention-delivery | main | `test/server/mention-delivery-test.ts` | bun | ? | 300 s |
+| 437 | one-libvips | main | `test/server/one-libvips-test.ts` | bun | 22 s | 180 s |
+| 438 | ragdoll-floor | main | `test/client/ragdoll-floor-test.ts` | bun | 33 s | 180 s |
+| 439 | snap-settle | main | `test/client/snap-settle-test.ts` | bun | 5 s | 180 s |
+| 440 | lod-normals | main | `test/server/lod-normals-test.ts` | bun | ? | 300 s |
+| 441 | help-words | main | `test/shared/help-words-test.ts` | bun | ? | 300 s |
+| 442 | detach | main | `test/server/detach-test.ts` | bun | ? | 300 s |
+| 443 | gzcache | main | `test/server/gzcache-test.ts` | bun | ? | 300 s |
+| 444 | join-rate | main | `test/server/join-rate-test.ts` | bun | ? | 300 s |
+| 445 | perflog | main | `test/server/perflog-test.ts` | bun | ? | 300 s |
+| 446 | geom-gate | main | `test/server/geom-gate-test.ts` | bun | ? | 300 s |
+| 447 | zero-off | main | `test/server/zero-off-test.ts` | bun | ? | 300 s |
+| 448 | geom-retry | main | `test/mcpl/geom-retry-test.ts` | bun | ? | 300 s |
+| 449 | gz-stall | main | `test/server/gz-stall-test.ts` | bun | ? | 300 s |
+| 450 | level-dive | browser | `test/water/level-dive-check.ts` | Chromium | ? | 300 s |
+| 451 | water-cross | browser | `test/water/crossing-pipelines-check.ts` | Chromium | 60 s | 300 s |
+| 452 | browser | browser | `test/protocol/browser-check.ts` | Chromium | 1.5 s | 180 s |
+| 453 | client | browser | `test/protocol/client-check.ts` | Chromium | 60 s | 300 s |
+| 454 | refusedjoin | browser | `test/protocol/refusedjoin-check.ts` | Chromium | 150 s | 750 s |
+| 455 | harness | browser | `test/client/harness-test.ts` | Chromium | ? | 300 s |
+| 456 | client-b2 | browser | `test/protocol/batch2-probe.ts` | Chromium | 19 s | 180 s |
+| 457 | access-panel | browser | `test/protocol/access-panel-probe.ts` | Chromium | ? | 300 s |
+| 458 | lock-strength | browser | `test/client/lock-strength-test.ts` | Chromium | 10 s | 180 s |
+| 459 | swim-lists | browser | `test/client/swim-lists-test.ts` | Chromium | 10 s | 180 s |
+| 460 | build-client | browser | `test/protocol/build-probe.ts` | Chromium | 8.1 s | 180 s |
+| 461 | comps-parity | browser | `test/client/comps-parity-test.ts` | Chromium | ? | 300 s |
+| 462 | world-card | browser | `test/client/world-card-probe.ts` | Chromium | ? | 300 s |
+| 463 | shiplist-probe | browser | `test/protocol/shiplist-probe.ts` | Chromium | 197 s | 985 s |
+| 464 | xss-probe | browser | `test/protocol/xss-probe.ts` | Chromium | 15 s | 180 s |
+| 465 | party-probe | browser | `test/protocol/party-probe.ts` | Chromium | 486 s | 2430 s |
+| 466 | colour-picker | browser | `test/client/colour-picker-bench.ts` | Chromium | 8.1 s | 180 s |
+| 467 | vrmic-exec | browser | `test/client/vrmic-exec-test.mjs` | Chromium | 0.5 s | 180 s |
+| 468 | xr-nullfb | browser | `test/client/xr-nullfb-test.mjs` | Chromium | 0.3 s | 180 s |
+| 469 | point-shadow-leak | browser | `test/client/point-shadow-leak-test.mjs` | Chromium | ? | 300 s |
+| 470 | client-tools | browser | `test/harness/run-client.ts --import-only --skip-suites --strict-env` | Chromium | 202 s | 1010 s |
 
-Lanes: core 18 suites (~79 s), main 429 (~2287 s), browser 22 (~1228 s); 469 suites in all.
+Lanes: core 18 suites (~79 s), main 431 (~2287 s), browser 21 (~1228 s); 470 suites in all.
 <!-- END GENERATED -->

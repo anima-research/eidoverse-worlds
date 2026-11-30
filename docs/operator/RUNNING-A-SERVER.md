@@ -38,8 +38,10 @@ listed there. A proxy in a Docker bridge network and a proxy on another host are
 visitor counts as the proxy's one address, and the per-address limits treat all visitors as one guest. Those limits are
 `WS_PER_ADDRESS`, uploads and bans. A proxy that writes `X-Forwarded-For`
 instead takes `PROXY_ADDRESS_HEADER=x-forwarded-for`; only the one header named is read, since a proxy passes the other on
-as the client sent it. Set `HN_NATIVE_ORIGIN=https://<public host>`: a signed-in socket from an older browser opens only
-from that exact origin.
+as the client sent it. Set `HN_NATIVE_ORIGIN=https://<public host>`. A signed-in socket from an older browser opens only
+from that exact origin. The same holds for an approval on the native pairing page, and docs/operator/NATIVE-LOGIN.md has
+the rule. Send `X-Forwarded-Proto $scheme` as well, as deploy/nginx-show.conf does. The browser's session cookie is
+`Secure` only when the server is told so.
 
 ## Client logs
 
