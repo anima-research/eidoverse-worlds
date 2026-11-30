@@ -33,11 +33,11 @@ keeps what a builder needs.
 
 ### Caching and each walk's context
 
-- The MCPL server caches received structure revisions and their derived local topology/wall spans by object
+- The headless client caches received structure revisions and their derived local topology/wall spans by object
   identity.
 - Authored edits replace the component data.
 - Cached plans are immutable snapshots.
-- The MCPL server keeps one plan per structure, keyed by its id and its content. So a structure's plan is computed
+- The headless client keeps one plan per structure, keyed by its id and its content. So a structure's plan is computed
   once per received revision (the view's copy of it is new every view).
 - Each walk creates a fresh context with its current support basis, the terrain, and each structure's transform
   where it is now (carried by a mount or moved by motion, not its rest pose).

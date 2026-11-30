@@ -9,7 +9,7 @@ is in, what that room connects to, or where the door is, because none of that is
 of triangles. A griddled building writes the topology down, so "you are in the kitchen; the hallway is through the south
 door" is a DERIVATION rather than a guess.
 
-The grid is also the navigation graph. `walkTo` samples only the height field, so without it a headless agent walks a
+The grid is also the navigation graph. `walkTo` samples only the height field, so without it a headless client walks a
 straight line through walls. That would also make any monolith-vs-griddled comparison worthless: an agent told "go to the
 kitchen" would arrive in both houses by walking through the dividing wall.
 

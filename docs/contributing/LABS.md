@@ -24,4 +24,4 @@ what lasts; most of the files were cut on 2026-10-15 (`git show --stat e414ab3d`
 ## A runnable example
 `tools/surface-parity.ts` (see `SURFACE-PARITY.md`) is the lab-shaped tool that became a harness: it copies
 a world, opens it in two client trees, and diffs the pixels. Start a new lab from its world-copy and
-headless-client scaffolding rather than from scratch.
+headless-browser scaffolding rather than from scratch.

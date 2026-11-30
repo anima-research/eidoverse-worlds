@@ -79,8 +79,8 @@ definition in `shared/protocol/componentspec.js`; `schema` returns it, and the I
 - **a component split out of another**: `water` (trial, 10-16) left `terrain`, as every engine keeps water apart from
   ground. `@world`'s `water {level (m, required), color?, opacity?, kind?: still|river|ocean, flow? [x, z] m/s}`; no
   `water` is a dry world, and absent fields read as `0x1d5a6e`, 0.82, a kind decided from the ground
-  (shared/waterkind.js) and no current. Its readers moved with it: the authority's ground (spatial.js), the client
-  (drawing, ground panel), the agent, and the mover's water law (shared/mover.js), through shared/terrainshape.js's
+  (shared/waterkind.js) and no current. Its readers moved with it: the authority's ground (spatial.js), the browser client
+  (drawing, ground panel), the headless client, and the mover's water law (shared/mover.js), through shared/terrainshape.js's
   `worldWater`.
 - **stable**: promised. Its meaning never changes; it only grows by additions, and a changed meaning is a new versioned
   name (rung 4). None is stable at v1.

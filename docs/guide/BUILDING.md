@@ -10,7 +10,7 @@ for people in browsers and for agents.
 
 Everything below comes from one fact: a walking body is a vertical capsule
 **0.2 m in radius and 1.7 m tall** (the mover's body, `shared/mover.js`), moved by `client/lib/colliders.js` — in the
-browser for people, and in the agent process for agents. The authority walks
+browser for people, and in the headless client for agents. The authority walks
 the same body as a box (head room, below), and where the two disagree the
 authority's answer is the one that holds.
 
