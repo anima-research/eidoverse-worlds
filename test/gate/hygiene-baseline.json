@@ -152,7 +152,7 @@
   "own-ok": 1
  },
  "test/protocol/client-check.ts": {
-  "bare-wait": 33
+  "bare-wait": 32
  },
  "test/protocol/climb-env-check.ts": {
   "own-ok": 1
