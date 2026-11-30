@@ -258,15 +258,15 @@ check('same-pose put: t=120 exactly the fold\'s pose (it never stays drawn in th
   state.applyView(view([0, 0, 0])); crate.position.set(0, 0, 0);
   let t = 50000; tick(t); bus.emit('holds', { crate: { by: 'me' } }); for (const e = t + 600; t <= e; t += 16) { tick(t); frame(); }
   tick(t += 200); state.applyView(view([1, 0, 1])); frame();   // put down: the ease out of the hand begins
-  check('(setup) a crate easing out of my hand has its collider suspended', S.suspended.has('crate') && tp.physicsApi.settling().includes('crate'), J({ susp: [...S.suspended], settling: tp.physicsApi.settling() }));
+  check('(setup) The crate slides from my hand to its place, and it does not block me yet.', S.suspended.has('crate') && tp.physicsApi.settling().includes('crate'), J({ susp: [...S.suspended], settling: tp.physicsApi.settling() }));
   bus.emit('holds', { 'not-yet-here': { by: 'someone' } });
-  check('(setup) a hold for a thing not yet realized suspends its collider', S.suspended.has('not-yet-here'));
+  check('(setup) Someone holds a crate that my page has not drawn yet. The crate does not block me.', S.suspended.has('not-yet-here'));
   state.reset();
-  check('A world switch ends the suspension of a crate easing out of my hand.', !S.suspended.has('crate'), J({ susp: [...S.suspended] }));
-  check('A world switch ends the suspension of a thing whose hold it forgets.', !S.suspended.has('not-yet-here'), J(S.colliderLog.filter((e: any) => e[0] === 'not-yet-here')));
+  check('I put a crate down, and I switch worlds while it slides to its place. The crate blocks me when I see it again.', !S.suspended.has('crate'), J({ susp: [...S.suspended] }));
+  check('Someone holds a crate that my page has not drawn yet, and I switch worlds. The crate blocks me when I see it again.', !S.suspended.has('not-yet-here'), J(S.colliderLog.filter((e: any) => e[0] === 'not-yet-here')));
   bus.emit('holds', { 'held-at-cut': { by: 'someone' } });
   bus.emit('cut-adopted');   // a fresh cut forgets every hold too (the authority resends them after it)
-  check('A fresh cut ends the suspension of a thing whose hold it forgets.', !S.suspended.has('held-at-cut'), J(S.colliderLog.filter((e: any) => e[0] === 'held-at-cut')));
+  check('I load a new copy of the world while someone holds a crate. After that, the crate blocks me.', !S.suspended.has('held-at-cut'), J(S.colliderLog.filter((e: any) => e[0] === 'held-at-cut')));
 }
 
 SU.done();

@@ -85,14 +85,14 @@ check('#575 past PENDING_MS with no sim update: the guess is removed and the cop
 // must not stay out of the walking grid.
 {
   let t = 10000; tick(t); bus.emit('holds', { ball: { by: 'me' } }); await tp.release([0, 3, 0]); frame(t += 16);
-  check('setup (#400): the ball flies in the copy, its collider suspended', !!tp.physicsApi.shown()?.bodies?.ball && S.suspended.has('ball'), J({ bodies: Object.keys(tp.physicsApi.shown()?.bodies ?? {}), susp: [...S.suspended] }));
+  check('(setup) The ball is in the air, and it does not block me.', !!tp.physicsApi.shown()?.bodies?.ball && S.suspended.has('ball'), J({ bodies: Object.keys(tp.physicsApi.shown()?.bodies ?? {}), susp: [...S.suspended] }));
   bus.emit('holds', {});   // the hand is empty: the flight owns the ball
   S.replica.simVersion++;   // the sim moved on (the ball's launch never folded: no body for it in the next copy)
   const box2 = new THREE.Group(); scene.add(box2); box2.position.set(0.5, 1.2, 0.4); S.entities.set('box2', box2);
   S.replica.st.entities.box2 = { c: { transform: { pos: [0.5, 1.2, 0.4] }, physics: { kind: 'dynamic', shape: { type: 'sphere', radius: 0.1 } } } };
   bus.emit('holds', { box2: { by: 'me' } }); await tp.release([0, 3, 0]);   // predict() takes the new copy before any frame does
   for (let k = 0; k < 6; k++) frame(t += PENDING_MS / 2);
-  check('A body that left the copy when a throw took a fresh one is solid again.', !S.suspended.has('ball'), J({ susp: [...S.suspended], bodies: Object.keys(tp.physicsApi.shown()?.bodies ?? {}), pending: tp.physicsApi.pending() }));
+  check('I throw a ball, and then I throw a crate before the next frame. The ball blocks me again once its flight is over.', !S.suspended.has('ball'), J({ susp: [...S.suspended], bodies: Object.keys(tp.physicsApi.shown()?.bodies ?? {}), pending: tp.physicsApi.pending() }));
 }
 
 console.log(`\n${pass} passed, ${fail} failed`);
