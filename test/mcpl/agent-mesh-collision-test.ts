@@ -182,7 +182,8 @@ try {
   clearInterval(a.ticker);
   const zHeld = a.pos.z;   // the barrier's near face is z -0.7; the body (radius 0.2) meets it at z -0.9
   await legacyVerb(a, "spawn", { id: "barrier", lib: bar.path, pos: [-1.3, gy + UPPER, -0.6], yaw: 0, collide: "box" });
-  await until("the barrier's collider is fitted", () => fitted("barrier"), { ms: 5000, step: 10 });
+  // a hang bound only, longer than the agent's own fetch limits (agent-ground.ts MESH_FETCH_MS 8 s, WORLD_READ_MS 10 s)
+  await until("the barrier's collider is fitted", () => fitted("barrier"), { ms: 15_000, step: 10 });
   let ticks = 0;
   a.ticker = setInterval(() => { ticks++; a.tick(); }, a.tickEveryMs);
   // the authority's next walk permit, asked near z -1.4, starts about z -0.4, inside the barrier, and a body may walk out of
