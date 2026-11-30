@@ -44,7 +44,8 @@
 //   CL6  …and operator-repair set of another owner keeps builder's generate (the translation's role-defs), in one write
 //   UW1  the splash says "nothing was changed" only for the CLI's own refusal; any other failure's outcome is unknown
 //   GI1  the dry-run report lists the things still guarded at the end (guards.ids, sorted, new-world ids); GI2 the in-place apply's notice names five and how many more (translation.json keeps all); GI3 five or fewer, all
-//   GI4  the browser's review lists them; GI5 the note's cutoff (0, 5, 6); GI6 a guardless report keeps its old guards shape
+//   GI4  the review screen's Carried lines list them; GI5 the note's cutoff (0, 5, 6); GI6 a guardless report keeps its old guards shape
+//   GI7  a copy translation's notice points at a dry run of the old world (no translation.json there)
 // usage: BUN_RUNTIME_TRANSPILER_CACHE_PATH=0 bun test/protocol/owners-check.ts
 // @ts-nocheck
 import fs from "node:fs";
@@ -60,7 +61,7 @@ import { ENGINE_CATALOGUE } from "../../server/modelcatalogue.ts";
 import { request, operatorRepair } from "../../shared/protocol/authority.js";
 import { banOf } from "../../shared/protocol/authority/rights.js";
 import * as UV from "../../client/lib/ui/upgradeview.js";
-const { claimWords, guardsWords } = UV;
+const { claimWords, carriedLines } = UV;
 import { peopleOf, bansOf, guardsNamed } from "../../tools/import-v1/world.ts";
 
 let pass = 0, fail = 0;
@@ -276,26 +277,36 @@ const commonsShape: [string, string, any][] = [["world", "grant", { id: "antra",
     "CL11 claimed: the translation carries no imported:ownerless; a builder the owner granted, once the owner leaves (keep-owner false), reads member again, newcomers too", { code: u.up.code, lifted, k: k?.refused, g: g?.refused, asOwner, leave: leave?.refused, now: R.roleIdOf(wc(), xid) })); }
 
 // ================= GI: the owners are told which things were guarded (#394 bot 5) =================
-// A former guard is lock {rank: builder} after the translation, the same as a v1 lock, so only the translator can say
-// which they were: the hashed report lists them (sorted, by their id in the new world), the apply's notice names the first few.
+// A former guard is lock {rank: builder} after the translation, the same as a v1 lock, so the new world can't say which they
+// were: the hashed report lists them (sorted, by their id in the new world), the review screen shows them, an in-place apply
+// keeps them in translation.json, and the apply's notice names the first few and where the rest are.
 { const root = scratch("owners-gi"), W = path.join(root, "worlds"); fs.mkdirSync(path.join(root, "opt"), { recursive: true });
   const live = ["zeta", "alpha", "Mid", "beta", "kappa", "eta", "nu"];   // Mid is escaped in the new world (x--4d6964)
-  v1(W, "keep", [["world", "grant", { id: "Ann", role: "owner" }],
+  const keepLog: [string, string, any][] = [["world", "grant", { id: "Ann", role: "owner" }],
     ...live.flatMap((id): [string, string, any][] => [["Ann", "spawn", { id, lib: "x.glb" }], ["Ann", "comp", { id, type: "guard", data: true }]]),
     ["Ann", "spawn", { id: "gone", lib: "x.glb" }], ["Ann", "comp", { id: "gone", type: "guard", data: true }], ["Ann", "remove", { id: "gone" }],
-    ["Ann", "spawn", { id: "lifted", lib: "x.glb" }], ["Ann", "comp", { id: "lifted", type: "guard", data: true }], ["Ann", "comp", { id: "lifted", type: "guard", data: null }]]);
+    ["Ann", "spawn", { id: "lifted", lib: "x.glb" }], ["Ann", "comp", { id: "lifted", type: "guard", data: true }], ["Ann", "comp", { id: "lifted", type: "guard", data: null }]];
+  v1(W, "keep", keepLog);
   const u = upgrade(root, "keep"), g = u.report?.guards;
   row("GI1", () => ok(same(g, { becameLocks: 9, stillGuardedAtEnd: 7, ids: ["alpha", "beta", "eta", "kappa", "nu", "x--4d6964", "zeta"] }),
     "GI1 the hashed report lists the things still guarded at the end, sorted, by their id in the new world (Mid escaped); one removed and one unguarded are only counted", g));
   row("GI2", () => ok(u.up.code === 0 && /NOTE for the owners: 9 guarded entities in the v1 world became locked \(7 still guarded at the end: alpha, beta, eta, kappa, nu and 2 more; translation\.json's guards lists them all\)/.test(u.up.out)
     && same(JSON.parse(fs.readFileSync(path.join(W, "keep", "translation.json"), "utf8")).guards, g?.ids),
     "GI2 the in-place apply's notice names the first five still guarded and how many more, pointing at translation.json, which keeps them all", u.up.out.split("\n").find((l) => l.startsWith("NOTE for the owners")) ?? u.up.out.slice(-400)));
-  row("GI4", () => ok(guardsWords(u.report?.guards) === "9 guarded thing(s) become locked; still guarded: alpha, beta, eta, kappa, nu, x--4d6964, zeta"
-    && guardsWords({ becameLocks: 2, stillGuardedAtEnd: 0 }) === "2 guarded thing(s) become locked" && guardsWords({ becameLocks: 0, stillGuardedAtEnd: 0 }) === null,
-    "GI4 the browser's review lists every id still guarded before the owner approves (and only the count when none is left)", guardsWords(u.report?.guards)));
+  const line = (R: any) => carriedLines(R).find((l: string) => /guarded/.test(l)) ?? null;
+  row("GI4", () => ok(line(u.report) === "9 guarded thing(s) become locked; the ones still in the world: alpha, beta, eta, kappa, nu, x--4d6964, zeta"
+    && line({ guards: { becameLocks: 2, stillGuardedAtEnd: 0 } }) === "2 guarded thing(s) become locked" && line({ guards: { becameLocks: 0, stillGuardedAtEnd: 0 } }) === null,
+    "GI4 the review screen's Carried lines (upgradeview carriedLines, what reportView shows) name every one still in the world before the owner approves; only the count when none is left", carriedLines(u.report ?? {})));
   const ids = (n: number) => Array.from({ length: n }, (_, i) => `g${i}`);
   row("GI5", () => ok(guardsNamed([], "X") === "" && guardsNamed(ids(5), "X") === ": g0, g1, g2, g3, g4" && guardsNamed(ids(6), "X") === ": g0, g1, g2, g3, g4 and 1 more; X",
     "GI5 the note's names: none, exactly five (all, no pointer), six (five and 1 more, then where the rest are)", [guardsNamed(ids(5), "X"), guardsNamed(ids(6), "X")]));
+  { const root3 = scratch("owners-gi-copy"), W3 = path.join(root3, "worlds"); fs.mkdirSync(path.join(root3, "opt"), { recursive: true });
+    v1(W3, "keep", keepLog);
+    const dry = tool(root3, ["translate", "--dry-run", "--no-founder-key", "--json", "--", "keep", "kept"]), h = tagged(dry.out, "report-json")?.hash ?? "none";
+    const cp = tool(root3, ["translate", "--no-founder-key", "--operator-only-no-owner", "--approved", h, "--", "keep", "kept"]);
+    row("GI7", () => ok(cp.code === 0 && /\(7 still guarded at the end: alpha, beta, eta, kappa, nu and 2 more; a dry run of the old world lists them all\)\. /.test(cp.out)
+      && fs.existsSync(path.join(W3, "keep", "log.jsonl")) && !fs.existsSync(path.join(W3, "kept", "translation.json")),
+      "GI7 a copy translation (keep → kept) keeps the old log and writes no translation.json, so its notice points at a dry run of the old world", cp.out.split("\n").find((l) => l.startsWith("NOTE for the owners")) ?? cp.out.slice(-400))); }
   { const root2 = scratch("owners-gi-none"), W2 = path.join(root2, "worlds"); fs.mkdirSync(path.join(root2, "opt"), { recursive: true });
     v1(W2, "bare", [["world", "grant", { id: "Ann", role: "owner" }], ["Ann", "spawn", { id: "c", lib: "x.glb" }]]);
     const n = tool(root2, ["translate", "--dry-run", "--no-founder-key", "--json", "--", "bare"]), rn = tagged(n.out, "report-json")?.report;

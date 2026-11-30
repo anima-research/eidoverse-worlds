@@ -141,7 +141,7 @@ const sourceChanged = (f: string, was: { size: number; sha256: string }) => { co
 const stillWriting = (f: string, was: { size: number }, now: { size: number }) => `${f} changed while it was being translated (${was.size} bytes when it was read, ${now.size} now): something — an old server — is still writing to it, and the translation would leave out what it wrote. Stop the old server, then translate again.`;
 
 /** What a translation says about itself (both forms). */
-function report(src: string, dest: string, r: ReturnType<typeof translateV1World>, rest = `the dry-run report's guards.ids lists them all`) {
+function report(src: string, dest: string, r: ReturnType<typeof translateV1World>, where = "a dry run of the old world lists them all") {
   console.log(`translated "${src}" (${r.stats.in} old entries) → world "${dest}" (${r.entries} entries, ${r.stats.change} change, `
     + `0 divergences, ${r.stats.renamed} actor names escaped, ${r.stats.tsClamped ?? 0} ts clamped); digest ${r.digest}`);
   if (r.posesUnread) console.log(`NOTE: no remembered place was carried over: ${r.posesUnread}`);
@@ -152,9 +152,9 @@ function report(src: string, dest: string, r: ReturnType<typeof translateV1World
   if (r.claimed) console.log(`claimed: "${dest}" had no owner; ${r.claimed.name} (${r.claimed.account}:…), who upgraded it, is now its owner`);
   { const w = ownerWarning(dest, r.people); if (w) console.log(`WARNING: ${w}`); }
   // the translator merges v1 `guard` into `lock` (tools/import-v1/translate-v1.js), which drops its authorship protection
-  // by design (a lock is §7 Locks). Say so, so the world's owners can be told what changed and where (#394 bot 5): `rest` says
-  // where the ids past the first five are kept (translation.json in place; else the old log stays, and its dry run lists them)
-  if (r.stats.guards) console.log(`NOTE for the owners: ${r.stats.guards} guarded entities in the v1 world became locked (${r.stats.guardsLive} still guarded at the end${guardsNamed(r.stats.guardIds, rest)}). `
+  // by design (a lock is §7 Locks). Say so, so the world's owners can be told what changed and where (#394 bot 5): `where` says
+  // where the ids past the first five are kept (translation.json in place; a copy keeps the old log, so its dry run lists them)
+  if (r.stats.guards) console.log(`NOTE for the owners: ${r.stats.guards} guarded entities in the v1 world became locked (${r.stats.guardsLive} still guarded at the end${guardsNamed(r.stats.guardIds, where)}). `
     + `Now a lock binds everyone, the placer too, and anyone at its setter's rank (at least builder) who may delete it may lift it; the guard's "only the placer or an owner may change it" is gone (§7 Locks).`);
 }
 

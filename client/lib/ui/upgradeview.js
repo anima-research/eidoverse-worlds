@@ -35,19 +35,22 @@ export function claimWords(claim) {
   if (!claim || typeof claim !== 'object') return null;
   return `You're its owner ${claim.by}${claim.how === 'name' ? ', recognised by your name (provisional, until durable accounts)' : ', by the account main recorded'}: the upgrade keeps ${claim.by}'s role on your account.`;
 }
-/** The report's guards in words, or null (none): every one still guarded is named, since after the upgrade a former guard
- *  is a lock like any other and only this list says which (#394 bot 5). */
-export const guardsWords = (g) => (g?.becameLocks ? `${g.becameLocks} guarded thing(s) become locked${g.ids?.length ? `; still guarded: ${g.ids.join(', ')}` : ''}` : null);
-/** The dry-run report as a person reads it: what carries, what is mapped, what has no home, what is refused. */
-function reportView(report, hash) {
-  const R = report ?? {}, box = el('div', 'sp-up-report');
+/** The report's Carried section, one line each, as reportView shows it. The guards' line names every one still in the world
+ *  (report guards.ids): after the upgrade a former guard is a lock like any other, so the new world can't say which; the
+ *  report says, and an in-place upgrade also keeps the list in translation.json (#394 bot 5). */
+export function carriedLines(R) {
   const e = R.entries ?? {}, carried = [`${e.old ?? 0} old entries become ${e.new ?? 0} (${e.change ?? 0} changes)`];
   if (R.actorsRenamed) carried.push(`${R.actorsRenamed} name(s) escaped`);
-  { const g = guardsWords(R.guards); if (g) carried.push(g); }
+  if (R.guards?.becameLocks) carried.push(`${R.guards.becameLocks} guarded thing(s) become locked${R.guards.ids?.length ? `; the ones still in the world: ${R.guards.ids.join(', ')}` : ''}`);
   if (R.models) carried.push(`${R.models.hashed ?? 0} model(s) addressed by their bytes${R.models.unhashed?.length ? `, ${R.models.unhashed.length} without bytes here` : ''}`);
   if (R.physics) carried.push(`${R.physics.launches} launch(es), ${R.physics.rests} rest(s) of the old physics`);
   if (R.source?.unparsedLines) carried.push(`${R.source.unparsedLines} line(s) of the old log don't parse and are dropped`);
-  box.append(section('Carried', carried));
+  return carried;
+}
+/** The dry-run report as a person reads it: what carries, what is mapped, what has no home, what is refused. */
+function reportView(report, hash) {
+  const R = report ?? {}, box = el('div', 'sp-up-report');
+  box.append(section('Carried', carriedLines(R)));
   box.append(section('Mapped', (R.mapped ?? []).map((m) => `${m.feature} on ${m.id} → ${(m.into ?? []).join(', ') || '(nothing new)'}`)));
   box.append(section('Unmapped, kept as imported', (R.unmapped ?? []).map((u) => `${u.component} on ${u.id}: ${(u.fields ?? []).join(', ')} (${u.as})`)));
   box.append(section('Dropped by design', Object.entries(R.dropped ?? {}).map(([k, v]) => `${k}: ${typeof v === 'string' ? v : JSON.stringify(v)}`)));
