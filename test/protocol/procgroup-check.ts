@@ -8,7 +8,7 @@
 // PG24: run-client's Ctrl+C (a real console Ctrl+C on Windows) ends its test's whole tree.
 // PG25–PG29: the gate's environment filter, the record a receipt hashes, and the manifest writer (review #375).
 // PG30: the at-exit wait through ps: a failed or stalled read is unknown, never "gone" (review #395).
-// PG31: the manifest's shape (no row numbers or totals, run order) and the refusal of a duplicate suite name.
+// PG31: the manifest's shape (no row numbers or totals, run order) and the refusal of a duplicate name, run in a scratch engine.
 //   bun test/protocol/procgroup-check.ts
 import { spawn, spawnSync } from "node:child_process";
 import { processTable, parsePsTable, parseWinTable, suiteMembers, killSuite } from "../gate/procgroup.ts";
@@ -378,16 +378,30 @@ for (const c of [g, g2]) try { process.kill(-c.pid, "SIGKILL"); } catch { /* gon
   }
 }
 
-{ // PG31 (11-30): the manifest has no row numbers or totals, so two PRs that each add a suite touch only their own rows
-  // and git merges the table. Its rows stay in run order (ORDER). Without the numbers nothing else would catch two PRs that
-  // add the same name, so the preflight refuses a name SUITES holds twice.
-  const { duplicateSuites, SUITES, ORDER } = (await import("../gate/suites.ts")) as any, rs = fs.readFileSync(new URL("../gate/run.ts", import.meta.url), "utf8");
-  const m = spawnSync(process.execPath, [fileURLToPath(new URL("../gate/run.ts", import.meta.url)), "--manifest"], { encoding: "utf8" });
+{ // PG31 (11-30): the manifest has no row numbers or totals, so a new suite changes only its own row (PRs that add suites in
+  // different gaps of the table merge there). Its rows stay in run order (ORDER). Without the numbers nothing else would
+  // catch two PRs that add the same name, so the manifest commands and the preflight refuse a name a list holds twice (#399
+  // review 1-3). The refusals are run, not read: run.ts runs from a scratch copy of the engine whose suites.ts is broken.
+  const { SUITES, ORDER } = (await import("../gate/suites.ts")) as any, runTs = fileURLToPath(new URL("../gate/run.ts", import.meta.url));
+  const m = spawnSync(process.execPath, [runTs, "--manifest"], { encoding: "utf8" });
   const lines = (m.stdout ?? "").trim().split("\n"), names = lines.slice(2).map((l) => l.split(" | ")[0].replace(/^\| /, ""));
-  const got = { dup: typeof duplicateSuites === "function" ? duplicateSuites(["a", "b", "a", "c", "b", "a"]) : null, none: typeof duplicateSuites === "function" ? duplicateSuites(["a", "b"]) : null,
-    header: lines[0], rows: names.length, suites: SUITES.length, inOrder: JSON.stringify(names) === JSON.stringify(ORDER), extra: lines.filter((l) => !l.startsWith("|")) };
-  check("PG31 --manifest prints one row per suite in run order, with no # column and no totals line, and the preflight refuses a suite name that SUITES holds twice",
-    m.status === 0 && JSON.stringify(got.dup) === '["a","b"]' && JSON.stringify(got.none) === "[]" && got.header === "| suite | lane | file | needs | expected | timeout |"
-      && got.rows === got.suites && got.inOrder && got.extra.length === 0 && /for \(const n of duplicateSuites\(SUITES\.map\(\(\[n\]\) => n\)\)\) problems\.push\(/.test(rs), got); }
+  const ENG = path.resolve(path.dirname(runTs), "../.."), tmp = fs.mkdtempSync(path.join(os.tmpdir(), "pg31-"));
+  for (const f of ["test/gate", "package.json", "mcpl/package.json", "services/captionbot/package.json", "docs/contributing/GATE-MANIFEST.md", "server/procgroup.ts"]) fs.cpSync(path.join(ENG, f), path.join(tmp, f), { recursive: true });
+  const suites = path.join(tmp, "test/gate/suites.ts"), doc = path.join(tmp, "docs/contributing/GATE-MANIFEST.md"), clean = fs.readFileSync(suites, "utf8"), docWas = fs.readFileSync(doc, "utf8");
+  const broken = (label: string, edit: (t: string) => string, args: string[][]) => { fs.writeFileSync(suites, edit(clean));
+    return Object.fromEntries(args.map((a) => { fs.writeFileSync(doc, docWas); const r = spawnSync(process.execPath, [path.join(tmp, "test/gate/run.ts"), ...a], { encoding: "utf8", env: { ...process.env, BUN_RUNTIME_TRANSPILER_CACHE_PATH: "0" } });
+      return [`${label} ${a.join(" ")}`, { status: r.status, said: /more than once|more than one suite named/.test((r.stdout ?? "") + (r.stderr ?? "")), docSame: fs.readFileSync(doc, "utf8") === docWas }]; })); };
+  // a main-lane name twice with a DIFFERENT file (review 1): every manifest command and a partial run refuse, and nothing is written
+  const runs = { ...broken("main", (t) => t.replace(/^(\s*\["rand", "shared\/rand-test\.ts", 1\],)/m, '$1\n  ["rand", "protocol/grab-check.ts", 1],'),
+      [["--manifest"], ["--write-manifest"], ["--check-manifest"], ["rand"]]),
+    // a name twice in CORE (review R1.3) or BROWSER, with SUITES itself unique
+    ...broken("core", (t) => t.replace('export const CORE = ["kernel", ', 'export const CORE = ["kernel", "kernel", '), [["--check-manifest"], ["kernel"]]),
+    ...broken("browser", (t) => t.replace('export const BROWSER = ["browser", ', 'export const BROWSER = ["browser", "browser", '), [["--check-manifest"]]) };
+  fs.writeFileSync(suites, clean); fs.writeFileSync(doc, docWas); const control = spawnSync(process.execPath, [path.join(tmp, "test/gate/run.ts"), "--check-manifest"], { encoding: "utf8" }).status;
+  try { fs.rmSync(tmp, { recursive: true, force: true }); } catch { /* left in tmp */ }
+  const got = { header: lines[0], rows: names.length, suites: SUITES.length, inOrder: JSON.stringify(names) === JSON.stringify(ORDER), extra: lines.filter((l) => !l.startsWith("|")), runs, control };
+  check("PG31 --manifest prints one row per suite, in run order, with no # column and no totals line. A name listed twice in SUITES, CORE or BROWSER is refused, even with a different file in each row. All three manifest commands refuse it and write nothing, and so does a gate run",
+    m.status === 0 && got.header === "| suite | lane | file | needs | expected | timeout |" && got.rows === got.suites && got.inOrder && got.extra.length === 0
+      && control === 0 && Object.values(runs).every((r: any) => r.status === 1 && r.said && r.docSame), got); }
 
 done();

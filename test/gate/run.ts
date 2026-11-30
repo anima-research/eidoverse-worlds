@@ -35,7 +35,7 @@ import fs from "node:fs"; import { createHash } from "node:crypto";
 import os from "node:os";
 import path from "node:path";
 import { ENGINE, controlNote, siblingBuiltAt } from "./common.ts";
-import { failLines, outputKeeper, setAside, type Lane, SUITES, CORE, BROWSER, ORDER, browserLauncher, duplicateSuites, generatedBlock, inheritedEnv, laneOf, localImports, spliceGenerated, suitePath } from "./suites.ts";
+import { failLines, outputKeeper, setAside, type Lane, SUITES, CORE, BROWSER, ORDER, browserLauncher, generatedBlock, inheritedEnv, laneOf, localImports, shapeProblems, spliceGenerated, suitePath } from "./suites.ts";
 import { loadTimes, parseShard, partition, partitionHash } from "./shard.ts";
 
 
@@ -105,8 +105,8 @@ type Result = { name: string; lane: Lane; status: "pass" | "fail" | "skip"; why?
 
 function manifest() {
   const rows = ["| suite | lane | file | needs | expected | timeout |", "|---|---|---|---|---|---|"];
-  // no row numbers and no totals: a new suite changes only its own row, so two PRs that each add one merge (PG31)
-  for (const name of ORDER) { const file = SUITES.find(([n]) => n === name)?.[1]; if (file === undefined) continue;   // a CORE name that isn't a suite: the preflight says so
+  // no row numbers and no totals: a new suite changes only its own row (PG31). Callers refuse a malformed SUITES first (SHAPE)
+  for (const name of ORDER) { const file = SUITES.find(([n]) => n === name)![1];
     rows.push(`| ${name} | ${laneOf(name)} | \`${path.relative(ENGINE, suitePath(file)).split(path.sep).join("/")}${file.includes(" ") ? " " + file.split(" ").slice(1).join(" ") : ""}\` | ${NEEDS[name] ?? "bun"} | ${EXPECT[name] !== undefined ? `${EXPECT[name]} s` : "?"} | ${baseTimeout(name)} s |`); }
   return rows.join("\n");
 }
@@ -191,6 +191,10 @@ if (argv.includes("--library")) {
   console.log(`  library   ${LIBRARY_PIN.slice(0, 12)}  ${at}`);
   process.exit(0);
 }
+// one check of the suite lists for the manifest commands and the preflight: a duplicate name would print a wrong row
+const SHAPE = shapeProblems(SUITES, CORE, BROWSER);
+if (SHAPE.length && ["--manifest", "--write-manifest", "--check-manifest"].some((f) => argv.includes(f))) {
+  console.error(`protocol gate: the manifest can't be printed, written or checked, because test/gate/suites.ts has these problems:\n${SHAPE.map((p) => `  - ${p}`).join("\n")}`); process.exit(1); }
 if (argv.includes("--manifest")) { console.log(manifest()); process.exit(0); }
 if (argv.includes("--write-manifest")) { const t = fs.existsSync(DOC) ? fs.readFileSync(DOC, "utf8") : "", next = spliceGenerated(t, BEGIN, END, manifest());
   if (next === null) { console.error(`--write-manifest: ${path.relative(ENGINE, DOC).split(path.sep).join("/")} has no generated block, or more than one (${BEGIN} … ${END})`); process.exit(1); }
@@ -208,16 +212,13 @@ const selected = (name: string) => shard ? assigned.includes(name) : (!only.leng
 const partial = only.length > 0 || !!laneArg;   // a shard is not partial: it checks the manifest, and the merge checks coverage
 
 // ---- preflight: the gate's own shape, then the runtimes. Any problem here stops the gate before a suite runs ----
-const problems: string[] = [];
-for (const n of duplicateSuites(SUITES.map(([n]) => n))) problems.push(`SUITES has more than one suite named "${n}". Give each suite its own name`);
-for (const n of CORE) if (!SUITES.some(([s]) => s === n)) problems.push(`CORE names "${n}", which is not a suite`);
-for (const n of BROWSER) if (!SUITES.some(([s]) => s === n)) problems.push(`BROWSER names "${n}", which is not a suite`);
+const problems: string[] = [...SHAPE];
 for (const [name, file] of SUITES) {
   const f = suitePath(file);
   if (!fs.existsSync(f)) { problems.push(`${name}: ${path.relative(ENGINE, f).split(path.sep).join("/")} does not exist`); continue; }
   if (laneOf(name) !== "browser") { const d = browserLauncher(f); if (d) problems.push(`${name} launches a Chromium (${path.relative(ENGINE, d).split(path.sep).join("/")}) but is not in the BROWSER lane`); }
 }
-if (!partial) { const d = manifestDrift(); if (d) problems.push(d); }
+if (!partial && !SHAPE.length) { const d = manifestDrift(); if (d) problems.push(d); }
 // the siblings are mcpl's and captionbot's: refuse a consumer's copy that isn't the pin's build only when a selected suite
 // reaches that package (C13: conformance, the kernel and the pins must run from this checkout alone, with nothing beside it)
 const reaches = (file: string, pkg: string) => { const f = suitePath(file), b = path.basename(pkg); if (new RegExp(`[\\\\/]${b}[\\\\/]`).test(f)) return true;
