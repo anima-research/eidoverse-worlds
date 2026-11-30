@@ -405,6 +405,23 @@ console.log("\nGEN8: generations are per property (cold read):");
   H.W.call = call;
 }
 
+console.log("\nGEN9: a put-back of the geometry alone moves nothing (fresh reader of d76c9fc41):");
+{
+  const { bus } = await import("../../client/lib/base.js");
+  H.W.seed({ m9: { pos: [5, 0, 5], mesh: { shape: "box", size: [1, 1, 1] } } }); H.sync(); H.entities.set("m9", realized());
+  const evs: any[] = []; const off = bus.on("pose-revert", (e: any) => evs.push(e));
+  const call = H.W.call; let release = () => {};
+  H.W.call = () => { H.W.call = call; return new Promise((res) => { release = () => res({ ok: false, refused: { code: "rate", reason: "slow down" } }); }); };
+  const olderMesh = Edits.sendOps([{ verb: "set", args: { id: "m9", component: "mesh", value: { shape: "box", size: [2, 1, 1] } } }], { what: "size m9" });
+  Edits.hold(["m9"]);   // a newer drag arms on m9: it takes the transform, not the mesh
+  const d0 = H.drags.length;
+  release(); await olderMesh; await H.flush();
+  const ends = H.drags.slice(d0).filter((a: any) => a[0] === "m9" && a[4]?.end);
+  check("GEN9 an older mesh edit refused while a newer drag holds the thing puts back the geometry alone, and sends no end sample (the drag's claim stays open)",
+    evs.length === 1 && JSON.stringify(evs[0].only) === JSON.stringify(["mesh"]) && ends.length === 0, JSON.stringify({ evs, ends }));
+  off(); H.W.call = call;
+}
+
 console.log("\nPAR: a reparent writes the parent and the transform under it, one property (fresh reader of d76c9fc41):");
 {
   const { bus } = await import("../../client/lib/base.js");

@@ -36,7 +36,8 @@
 //       scrub holds its thing against an older refusal and gives it back on every exit that writes nothing (MM48), a run's too (MM49);
 //       after a run that wrote (refused or taken) or another edit of the box, the next scrub starts afresh from the log (MM49b–d);
 //       a run mixing lanes ends both on Esc (MM49e), and leaving build mode ends a scrub (MM49f); Winifred's trace, a panel edit
-//       refused late while a group the gizmo moves holds its lead, writes what the screen showed (MM50)
+//       refused late while a group the gizmo moves holds its lead, writes what the screen showed (MM50); an older move refused
+//       mid mesh-scrub puts back the move, not the scrubbed geometry (MM52)
 // The writes go through the real edit code (structure_ui.js, build.js, scriptcard.js, edit/panels.js); gestures are
 // driven at their seams (a mousedown on the canvas, synthetic keydowns, the card's own buttons), as client-check does.
 // @ts-nocheck
@@ -645,6 +646,7 @@ try {
         () => key("KeyR", { altKey: true }), () => true, (x) => x.e.verb !== "batch" || (x.e.body?.args?.requests?.length ?? 0) <= 1);
       // the reset's own acts undone (one per thing), so the rows after it start from the scene they always had
       const resets = myActs().slice(n51).filter((x) => x.e.verb !== "undo").length;
+      check("MM51 …and the reset went ahead after the drag ended: its own acts, one a thing", resets > 0, { resets, acts: actsSince(n51) });
       await page(`const W = await import('/lib/edit/writes.js'); for (let k = 0; k < ${resets}; k++) await W.undo(); return true;`);
       await waitDisk(() => tf51() === before51, 6000);
       await onRecord("mm-box"); await onRecord("mm-tbl"); await frames(3); await settle(); }
@@ -757,6 +759,34 @@ try {
       if (myActs().length > n0) { await undo(); await waitDisk(() => near(pose("mm-box"), B0) && near(pose("mm-tbl"), T0)); }
       await onRecord("mm-box"); await onRecord("mm-tbl"); await frames(3); await settle();
     }
+    // the realizer puts back only what a put-back names (fresh reader of d76c9fc41): an older move of a mesh cube, refused while
+    // a scrub of its size is in hand, puts the move back and leaves the scrubbed geometry; the scrub's own end puts that back
+    { const B = pose("mm-box"); NAMES.push("mm-cube");
+      const made = await page(`const m = await import('/lib/net.js'); return (await m.sendRequest('create', { id: 'mm-cube', components: { transform: { pos: ${JSON.stringify([B[0], B[1], B[2] + 3])}, q: [0, 0, 0, 1] }, mesh: { shape: 'box', size: [1, 1, 1] } } })).ok;`);
+      NODE.set("mm-cube", await evalJson(`'mm-cube'`));
+      const drew = made && await waitFor(`import('/lib/world.js').then((m) => { const o = m.entities.get('mm-cube'); return !!o && o.children.length > 0; })`, 12000);
+      const width = () => evalJson(`Promise.all([import('/lib/core.js'), import('/lib/world.js')]).then(([c, w]) => { const b = new c.THREE.Box3().setFromObject(w.entities.get('mm-cube')); return b.isEmpty() ? null : +(b.max.x - b.min.x).toFixed(3); })`);
+      const lk = await page(`const m = await import('/lib/net.js'); return (await m.sendRequest('set', { id: 'mm-cube', component: 'lock', value: true })).ok;`);
+      await waitFor(`import('/lib/net.js').then((m) => m.replica.st.entities['mm-cube']?.c?.lock === true)`);
+      const C0 = pose("mm-cube"), w0 = await width(), n0 = myActs().length;
+      await page(`const W = await import('/lib/edit/writes.js'); const OP = await import('/shared/requests.js'); const t = (await import('/lib/net.js')).replica.st.entities['mm-cube'].c.transform;
+        globalThis.__olderCube = W.sendOps([OP.set('mm-cube', 'transform', { ...t, pos: [t.pos[0] + 2, t.pos[1], t.pos[2]] })], { what: 'move the cube' }); return true;`);
+      const asked = await waitFor(`!!document.querySelector('#confirm-center [data-v="cancel"]')`, 6000);
+      const size = (x: number, o: any) => page(`(await import('/lib/edit/inspect.js')).commitEdit('mm-cube', 'mesh.size.x', ${x}, ${JSON.stringify(o)}); return true;`);
+      await size(2, { live: true }); await frames(2);
+      const wScrub = await width();
+      check("MM52 (setup) a locked mesh cube 1 m wide, an older move of it waiting on its lock question, a scrub of its size x to 2 m in hand",
+        drew && lk && asked && Math.abs(w0 - 1) < 0.01 && Math.abs(wScrub - 2) < 0.01, { made, drew, lk, asked, w0, wScrub });
+      await cardArmed("MM52");
+      await evalJson(`(document.querySelector('#confirm-center [data-v="cancel"]').click(), true)`); await evalJson(`globalThis.__olderCube.then(() => true)`); await frames(3);
+      const wMid = await width(), at = (await localOf(["mm-cube"]))?.[0];
+      check("MM52 the older move's refusal puts the move back but not the geometry: the cube stays 2 m wide, where the scrub drew it",
+        Math.abs(wMid - 2) < 0.01 && near(at, C0), { wMid, at, C0 });
+      await size(1, { live: true, end: true }); await frames(3);
+      const wEnd = await width();
+      check("MM52 …and the scrub's end, writing nothing, puts the geometry back: 1 m wide", Math.abs(wEnd - 1) < 0.01 && myActs().length === n0, { wEnd, acts: actsSince(n0) });
+      await page(`const m = await import('/lib/net.js'); await m.sendRequest('delete', { id: 'mm-cube', component: 'lock' }); return (await m.sendRequest('delete', { id: 'mm-cube' })).ok;`);
+      await waitFor(`import('/lib/world.js').then((m) => !m.entities.get('mm-cube'))`); await frames(3); await settle(); }
     // a newer drag that writes nothing (armed, released within 5 mm: the `same` release) still took the box from the older
     // drag's refusal: it must put the box back itself, or the box stays at the older drag's unwritten pose (#352 review, Fable)
     { const atN = await evalJson(`__mmPress('mm-box', 'mm-tbl')`);
