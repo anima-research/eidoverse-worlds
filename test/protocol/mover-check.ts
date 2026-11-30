@@ -44,7 +44,8 @@ const src = (p) => fs.readFileSync(path.join(ENGINE, p), "utf8");
     bodyscale: scale.match(/COLLIDER_R\s*=\s*[\d.]+/)?.[0] ?? null,
     // the controller's pace and stride are the mover's calls, in its code (a comment naming them is not a call; stripping
     // comments can only hide a call, so it can't make this pass)
-    controller: ["walkSpeed(", "stickSpeed(", "stepWalk("].filter((f) => !ctrl.replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, "").includes(f)).map((f) => `no ${f}…) call`),
+    controller: [...["walkSpeed(", "stickSpeed(", "stepWalk("].filter((f) => !ctrl.replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, "").includes(f)).map((f) => `no ${f}…) call`),
+      ...(ctrl.match(/running \? 4\.0 : 1\.55|addScaledVector\(_dir, myState\.speed \* dt\)/g) ?? [])],   // and main's old check: the inline table or its own stride beside the calls
   };
   const stepOf = { agent: own.agent ? "none (terrain only: no floors)" : "mover", authority: auth.match(/step:\s*([\d.]+)/)?.[1] ?? "mover", client: coll.match(/^const STEP\s*=\s*([\d.]+)/m)?.[1] ?? "mover" };
   const same = Object.values(own).every((v) => v === null || (Array.isArray(v) && v.length === 0));
