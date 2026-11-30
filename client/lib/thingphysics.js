@@ -79,7 +79,7 @@ onWorldChange((ev) => {
   if (ev.type === 'change' && holds[ev.id] && ['pose', 'parent', 'gone', 'born'].includes(ev.what)) { const { [ev.id]: _, ...rest } = holds; holds = rest; released(ev.id);
     if (ev.what === 'pose' || ev.what === 'parent') startSettle(ev.id); }
   else if (ev.type === 'change' && settles.has(ev.id)) { if (ev.what === 'pose' || ev.what === 'parent') startSettle(ev.id); else if (ev.what === 'gone' || ev.what === 'born') endSettle(ev.id, false); }
-  else if (ev.type === 'reset') { holds = {}; settles.clear(); }
+  else if (ev.type === 'reset') { forgetHolds(); settles.clear(); }
 });
 // ---- settling: the way out of a hand (put, place, mount). The truth takes the rest at once (fold, transform, whereIs,
 // collider); what is DRAWN eases from the hand over SETTLE_MS, position and rotation (startPull in reverse). The next row
@@ -138,6 +138,9 @@ const myHolds = () => { const mine = Object.keys(holds).filter((id) => holds[id]
   for (const id of mine) if (!heldSeen.has(id)) heldSeen.set(id, ++heldN);
   for (const id of heldSeen.keys()) if (!mine.includes(id)) heldSeen.delete(id);
   return mine.sort((a, b) => heldSeen.get(b) - heldSeen.get(a)); };
+// a world switch or a fresh cut forgets every hold at once: each still ends its suspension, as a release would (the
+// realizer retires only the ids it tracks, and a hold can arrive before it reserves one)
+function forgetHolds() { const was = holds; holds = {}; for (const id of Object.keys(was)) released(id); }
 function released(id) {
   // the realizer re-asserts where the log has it on its next change; until the fold or the sim owns it again, the
   // last drawn pose stays (a put's change entry and a throw's launch both arrive BEFORE this message: server order)
@@ -155,7 +158,7 @@ let arrived = false, moving = null, lastTrack = 0, trackedAt = null, lastMove = 
 const feet = () => { const p = hooks?.myPos(); return p ? [p.x, p.y, p.z] : null; };
 const worldHasPhysics = () => { const es = replica.st?.entities; if (!es) return false; if (es['@world']?.c['physics-engine']) return true;
   for (const id in es) if (es[id].c.physics?.kind === 'dynamic' || es[id].c.grabbable) return true; return false; };
-bus.on('cut-adopted', () => { arrived = false; trackedAt = null; holds = {}; stuck = null; arriveFails = 0; });   // a fresh cut: try at once
+bus.on('cut-adopted', () => { arrived = false; trackedAt = null; forgetHolds(); stuck = null; arriveFails = 0; });   // a fresh cut: try at once
 // the authority can have no body for me while this client thinks it arrived: on that refusal, re-arrive once and resend.
 let lagMs = 0;   // lab knob (physicsApi.lag): delay a throw/drop/punt request by this much, as a slow round trip would
 // the authority judges my body with the height and scale my walker uses (controller.js hands stepWalk

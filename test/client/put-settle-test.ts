@@ -251,4 +251,14 @@ check('same-pose put: t=120 exactly the fold\'s pose (it never stays drawn in th
   S.entities.delete('barrel'); S.colliders.delete('barrel'); delete S.replica.st.entities.barrel;
 }
 
+// Winifred on #400: a hold that arrives before the realizer has reserved the id, then a world switch (state.reset). The
+// realizer retires only what it tracks, so thingphysics, which forgets the hold, must end the suspension it started; else
+// the id stays out of the walking grid when the same world (or one sharing ids) is joined again.
+{
+  bus.emit('holds', { 'not-yet-here': { by: 'someone' } });
+  check('(setup) a hold for a thing not yet realized suspends its collider', S.suspended.has('not-yet-here'));
+  state.reset();
+  check('A world switch ends the suspension of a thing whose hold it forgets.', !S.suspended.has('not-yet-here'), J(S.colliderLog.filter((e: any) => e[0] === 'not-yet-here')));
+}
+
 SU.done();
