@@ -334,36 +334,44 @@ if (process.platform === "win32") dlopen("kernel32.dll", { SetConsoleCtrlHandler
 { // PG30 (review #395): the at-exit wait through `ps` (macOS, other POSIX; run here as "darwin") is judged by what it counted,
   // never by a clock. A fake `ps` first on PATH counts its own calls: in "counted" it fails twice, then says the member is
   // alive twice, then hands over to the real `ps`, so the wait must read the table at least 5 times and end with the group
-  // gone. "stalls" sleeps 20 s and would then answer an empty table, so a `ps` given 20 s or more of a 1 s bound reads as
-  // "gone"; "alive" answers once that the member is alive and then fails, so the count kept is the last read that answered.
-  // A bound that runs out says so on stderr
+  // gone (its 60 s bound costs nothing: the wait ends at the 5th read). "stalls" sleeps 20 s and would then answer an empty
+  // table, so a `ps` given 20 s or more of a 1 s bound reads as "gone". "alive" answers once that the member is alive and
+  // then fails, so the count kept is the last read that answered. A bound that runs out says so on stderr, naming the groups.
+  // "counted" and "stalls" run again as a Linux without /proc (its existsSync says no), which reads through `ps` too (r3 1)
   if (win) na("PG30 the at-exit wait through ps: a failed or stalled read isn't 'gone', and a bound that runs out says so", "POSIX ps");
   else {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), "pg30-")), PGURL = new URL("../gate/procgroup.ts", import.meta.url).href;
     const realPs = (process.env.PATH ?? "").split(path.delimiter).map((d) => path.join(d, "ps")).find((f) => fs.existsSync(f)) ?? "/bin/ps";
     const call = `n=$(( $(cat "$0.n" 2>/dev/null || echo 0) + 1 )); echo $n > "$0.n"`, alive = `echo "99999 $PG30_GROUP 1 S"`;
-    const run = (name: string, ps: string, ms: number) => {
+    const run = (name: string, ps: string, ms: number, noProc = false) => {
       const bin = path.join(dir, name); fs.mkdirSync(bin);
       fs.writeFileSync(path.join(bin, "ps"), `#!/bin/sh\n${call}\n${ps}\n`); fs.chmodSync(path.join(bin, "ps"), 0o755);
-      const script = `import { spawn } from "node:child_process"; import { killSuiteAtExit, suiteMembers } from ${JSON.stringify(PGURL)};
+      const script = `import { spawn } from "node:child_process"; import fs from "node:fs"; import { killSuiteAtExit, suiteMembers } from ${JSON.stringify(PGURL)};
 const g = spawn("sleep", ["30"], { detached: process.platform !== "win32", stdio: "ignore" });   // its group exists once spawn returns
 const PATH = process.env.PATH; process.env.PATH = ${JSON.stringify(bin)} + ":" + PATH; process.env.PG30_GROUP = String(g.pid);
-const w = killSuiteAtExit(g.pid, "darwin", ${ms}); process.env.PATH = PATH;
-console.log(JSON.stringify({ ...w, after: suiteMembers(g.pid).length }));`;
-      // 45 s: a hang backstop only (the stalled ps sleeps 20 s); no case is judged by how long it took
-      const r = spawnSync(process.execPath, ["-e", script], { encoding: "utf8", timeout: 45_000, env: { ...process.env, BUN_RUNTIME_TRANSPILER_CACHE_PATH: "0" } });
+const exists = fs.existsSync; ${noProc ? `fs.existsSync = (f) => f !== "/proc/self/stat" && exists(f);` : ""}
+const w = killSuiteAtExit(g.pid, ${JSON.stringify(noProc ? "linux" : "darwin")}, ${ms}); process.env.PATH = PATH; fs.existsSync = exists;
+console.log(JSON.stringify({ ...w, group: g.pid, after: suiteMembers(g.pid).length }));`;
+      // the bound + 30 s: a hang backstop only; no case is judged by how long it took
+      const r = spawnSync(process.execPath, ["-e", script], { encoding: "utf8", timeout: ms + 30_000, env: { ...process.env, BUN_RUNTIME_TRANSPILER_CACHE_PATH: "0" } });
       try { return { ...JSON.parse((r.stdout ?? "").trim().split("\n").pop()!), err: (r.stderr ?? "").trim() }; } catch { return { noAnswer: r.error?.message ?? (r.stderr ?? "").slice(-200) }; }
     };
     const got: Record<string, any> = {
-      counted: run("counted", `[ $n -le 2 ] && exit 1; [ $n -le 4 ] && { ${alive}; exit 0; }; exec ${JSON.stringify(realPs)} "$@"`, 30_000),
-      stalls: run("stalls", "exec sleep 20", 1000),
-      alive: run("alive", `[ $n -le 1 ] && { ${alive}; exit 0; }; exit 1`, 3000) };
+      counted: run("counted", `[ $n -le 2 ] && exit 1; [ $n -le 4 ] && { ${alive}; exit 0; }; exec ${JSON.stringify(realPs)} "$@"`, 60_000),
+      stalls: run("stalls", "exec sleep 20", 1000) };
+    const counts = `[ $n -le 2 ] && exit 1; [ $n -le 4 ] && { ${alive}; exit 0; }; exec ${JSON.stringify(realPs)} "$@"`;
+    got.countedNoProc = run("counted-noproc", counts, 60_000, true); got.stallsNoProc = run("stalls-noproc", "exec sleep 20", 1000, true);
+    // "alive" says something only once the wait has read twice: its first read then answered (a read the bound cuts off ends
+    // the wait). On a starved runner one fake `ps` can take seconds (5-7 s measured at nice 19 under 8x load), so a run with
+    // one read is no verdict, and the bound doubles until a run has two (review #395 r3)
+    for (let ms = 1500; ms <= 24_000; ms *= 2) { got.alive = { ...run(`alive-${ms}`, `[ $n -le 1 ] && { ${alive}; exit 0; }; exit 1`, ms), ms }; if (!(got.alive.polls < 2)) break; }
     try { fs.rmSync(dir, { recursive: true, force: true }); } catch { /* left in tmp */ }
     const said = (c: any, re: RegExp) => typeof c.err === "string" && re.test(c.err);
-    check("PG30 the at-exit wait through ps, by its own count: failed reads are unknown and read again, a live member is counted and read again, and the wait ends with the group gone (the table agrees) and says nothing; a stalled read is unknown, not an empty table; at a bound that runs out, the count is the last read that answered, and stderr says so",
-      got.counted.left === 0 && got.counted.polls >= 5 && got.counted.after === 0 && !said(got.counted, /\[procgroup\]/)
-        && got.stalls.left === null && said(got.stalls, /no read of the process table answered in the 1000 ms wait: 1 process group/)
-        && got.alive.left === 1 && said(got.alive, /the 3000 ms wait ran out: 1 of 1 process group\(s\) still had members/), got);
+    const counted = (c: any) => c.left === 0 && c.polls >= 5 && c.after === 0 && !said(c, /\[procgroup\]/);
+    const stalled = (c: any) => c.left === null && said(c, new RegExp(`no read of the process table answered in the 1000 ms wait: process group\\(s\\) ${c.group} may still`));
+    check("PG30 the at-exit wait through ps, by its own count (also on a Linux without /proc): failed reads are unknown and read again, a live member is counted and read again, and the wait ends with the group gone (the table agrees) and says nothing; a stalled read is unknown, not an empty table; at a bound that runs out, the count is the last read that answered, and stderr says so with the group ids",
+      counted(got.counted) && counted(got.countedNoProc) && stalled(got.stalls) && stalled(got.stallsNoProc)
+        && got.alive.left === 1 && got.alive.polls >= 2 && said(got.alive, new RegExp(`the ${got.alive.ms} ms wait ran out: process group\\(s\\) ${got.alive.group} \\(1 of 1\\) still had members`)), got);
   }
 }
 

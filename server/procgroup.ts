@@ -133,18 +133,20 @@ export function killSuiteAtExit(roots: number | number[], platform: NodeJS.Platf
   if (platform !== "win32") {
     for (const r of ids) try { process.kill(-r, "SIGKILL"); } catch { /* gone */ }
     const end = performance.now() + ms, nap = new Int32Array(new SharedArrayBuffer(4));
-    let left: number | null = ids.length ? null : 0, polls = 0;
+    // /proc where there is one, else `ps` with the time left: also on a Linux without /proc (review #395 r3 1)
+    const proc = platform === "linux" && fs.existsSync("/proc/self/stat");
+    let live: number[] | null = ids.length ? null : [], polls = 0;
     while (ids.length && performance.now() < end) {
       // a failed or late `ps` is unknown, not gone: poll again until the bound; each call gets only the time that's left
-      const t = platform === "linux" ? processTable(platform) : psTable(Math.max(1, Math.ceil(end - performance.now()))); polls++;
-      if (t) left = ids.filter((r) => suiteMembers(r, t, platform).length).length;
-      if (left === 0) return { left, polls };
+      const t = proc ? processTable("linux") : psTable(Math.max(1, Math.ceil(end - performance.now()))); polls++;
+      if (t) live = ids.filter((r) => suiteMembers(r, t, platform).length);
+      if (live?.length === 0) return { left: 0, polls };
       Atomics.wait(nap, 0, 0, 10);   // synchronous on purpose: an "exit" handler has no event loop left, and the signal handlers call process.exit next
     }
-    // the bound ran out: say so, or the exit looks like a clean one (review #395)
-    if (left !== 0) console.error(left === null ? `[procgroup] no read of the process table answered in the ${ms} ms wait: ${ids.length} process group(s) may still have members`
-      : `[procgroup] the ${ms} ms wait ran out: ${left} of ${ids.length} process group(s) still had members at the last read that answered`);
-    return { left, polls };
+    // the bound ran out: say so, with the group ids for `kill -9 -<id>`, or the exit looks like a clean one (review #395)
+    if (live?.length !== 0) console.error(live === null ? `[procgroup] no read of the process table answered in the ${ms} ms wait: process group(s) ${ids.join(" ")} may still have members`
+      : `[procgroup] the ${ms} ms wait ran out: process group(s) ${live.join(" ")} (${live.length} of ${ids.length}) still had members at the last read that answered`);
+    return { left: live === null ? null : live.length, polls };
   }
   if (!ids.length) return;
   try { spawnSync("taskkill", [...ids.flatMap((p) => ["/PID", String(p)]), "/T", "/F"], { stdio: "ignore", windowsHide: true, timeout: ms }); } catch { /* gone */ }
