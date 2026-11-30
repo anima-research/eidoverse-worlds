@@ -294,7 +294,11 @@ try {
     await buildMode(false);
     const vic = guest("vicky"); await vic.join();
     check("M (setup) vicky's presence reached the page: it knows her name, so /mute vicky has someone to find", await waitFor(`import('/lib/net.js').then((m) => !!m.identityOf('vicky'))`));
-    check("M (setup) …and her body is among the page's remotes (what M3's frame loop draws)", await waitFor(`import('/lib/player/remotes.js').then((r) => r.remotes.has('vicky'))`), await evalJson(`import('/lib/player/remotes.js').then((r) => [...r.remotes.keys()])`));
+    // her record is set before her avatar loads (remotes.js: avatar null, loading), and the frame loop skips a record without
+    // one: wait for the avatar (loaded, or the capsule floor) and then two frames, so M3's loop has drawn her
+    check("M (setup) …and her body is among the page's remotes with its avatar, and a frame has drawn it (what M3's frame loop draws)",
+      await waitFor(`import('/lib/player/remotes.js').then((r) => !!r.remotes.get('vicky')?.avatar)`, 20000) && await evalJson(`new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => r(true))))`),
+      await evalJson(`import('/lib/player/remotes.js').then((r) => [...r.remotes].map(([k, v]) => [k, !!v.avatar, !!v.loading]))`));
     const say = async (s: string) => { await clickEl(`document.getElementById('chatline')`); await evalJson(`(() => { const t = document.getElementById('chatline'); t.value = ''; t.focus(); return true; })()`); await type(s); await press("Enter"); await sleep(700); };
     const log = () => evalJson(`document.querySelector('[data-frame="chat"]')?.textContent ?? ''`);
     // each is confirmed to its moderator in chat (the moderated line): waited for, never a moment
