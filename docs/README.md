@@ -18,7 +18,7 @@ The page [TERMS](TERMS.md) gives the name of each part, and the older names that
 
 [RUNNING-A-SERVER](operator/RUNNING-A-SERVER.md) · [TRANSLATING-OLD-WORLDS](operator/TRANSLATING-OLD-WORLDS.md) · [KTX2-ENCODER](operator/KTX2-ENCODER.md) ·
 [NATIVE-LOGIN](operator/NATIVE-LOGIN.md) · [REMOTE-SCREENSHOTS](operator/REMOTE-SCREENSHOTS.md) · [SFU-OPERATOR](operator/SFU-OPERATOR.md) ·
-[SHOW-RUNBOOK](operator/SHOW-RUNBOOK.md)
+[LIVE-EVENT-RUNBOOK](operator/LIVE-EVENT-RUNBOOK.md)
 
 ## Contributing — changing this repo
 
