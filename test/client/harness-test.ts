@@ -7,6 +7,9 @@ import { scratchBench, scratchSequencer, mkCheck, ROOT } from '../harness/harnes
 import { until, tryUntil, pause } from '../gate/wait.ts';
 import { spawnSync } from 'node:child_process';
 const mode = process.argv[2];
+// an answer that settles, then a GC before the inspector's reaction runs: Chromium < 153 lost it as "Promise was collected" (git log -S evaluateHeld)
+const GAP = `(async () => { await new Promise((r) => requestAnimationFrame(r)); queueMicrotask(() => gc()); return 42; })()`;
+const GC_FLAG = '--js-flags=--expose-gc';
 if (mode === 'assertion') {
   const { evalJson, cleanup, SCRATCH } = await scratchBench('harness-assertion', { portFrom: 9010 });
   const { check } = mkCheck();
@@ -15,6 +18,8 @@ if (mode === 'assertion') {
   let caught = false;
   try { await evalJson(`throw Error('retained-eval-sentinel')`); } catch { caught = true; }
   check('evalJson surfaces exceptionDetails', caught);
+  const viaEval = await evalJson(GAP).catch((e) => String(e?.message ?? e));
+  check('evalJson returns the answer when a GC runs just after the page settles', viaEval === 42, String(viaEval));
   check('intentional assertion failure', false);
   await cleanup(); // must preserve evidence even on this ordinary path
   process.exit(1);
@@ -50,7 +55,7 @@ try {
     check('a squatter on our port moves readiness to a fresh port', code === 0, code === 0 ? '' : out + err);
   }
   for (const scenario of ['nonce', 'assertion']) {
-    const p = Bun.spawn([process.execPath, import.meta.path, scenario, preload], { cwd: ROOT, stdout: 'pipe', stderr: 'pipe' });
+    const p = Bun.spawn([process.execPath, import.meta.path, scenario, preload], { cwd: ROOT, stdout: 'pipe', stderr: 'pipe', env: { ...process.env, EIDO_CHROME_ARGS: `${process.env.EIDO_CHROME_ARGS ?? ''} ${GC_FLAG}` } });
     const [out, err, code] = await Promise.all([new Response(p.stdout).text(), new Response(p.stderr).text(), p.exited]);
     const dir = /failure diagnostics retained at ([^\r\n]+)/.exec(err)?.[1];
     check(`${scenario}: fails with an evidence directory`, code === (scenario === 'nonce' ? 2 : 1) && !!dir && existsSync(dir), code === (scenario === 'nonce' ? 2 : 1) && dir ? '' : out + err);
@@ -65,6 +70,7 @@ try {
         check('browser process output is retained', existsSync(join(dir, 'browser.stderr.log')) && existsSync(join(dir, 'browser.log')));
         check('browser console, runtime and evaluate errors survive', ['retained-console-sentinel','retained-runtime-sentinel','retained-eval-sentinel'].every(s => events.includes(s)));
         check('evaluate exceptions are thrown to the caller', out.includes('✓') && out.includes('evalJson surfaces exceptionDetails'));
+        check('evalJson returns the answer when a GC runs just after the page settles', /✓[^\n]*evalJson returns the answer when/.test(out), out.split('\n').find((l) => l.includes('evalJson returns the answer')) ?? out.slice(-400));
       }
     } finally { try { rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 }); } catch { /* best effort: a Windows browser may still hold a log (EBUSY) */ } }
   }
@@ -95,6 +101,16 @@ else { // a closed terminal (SIGHUP) takes a probe's owned world with it, as Ctr
   const left = kids.filter(alive);
   for (const k of left) try { process.kill(k, 'SIGKILL'); } catch { /* gone, as it should be */ }
   check('probe-harness: a hangup (SIGHUP) kills the owned world and exits 129', gone && code === 129, JSON.stringify({ origin, code, gone, kids, left }));
+}
+{ // cdpPage and cdp-pw keep the answer through a GC, as evalJson does (the 'assertion' child)
+  const { cdpPage } = await import('../gate/chrome.ts'); const { launchCdp } = await import('../harness/cdp-pw.mjs');
+  const said = (e: any) => String(e?.message ?? e);
+  const p = await cdpPage({ args: [GC_FLAG] }); let viaPage, viaPw;
+  try { viaPage = await p.evaluate(GAP).catch(said); } finally { await p.close(); }
+  const b = await launchCdp({ args: [GC_FLAG] });
+  try { viaPw = await (await b.page()).evaluate(GAP).catch(said); } finally { await b.close(); }
+  check('cdpPage.evaluate returns the answer when a GC runs just after the page settles', viaPage === 42, String(viaPage));
+  check('cdp-pw evaluate returns the answer when a GC runs just after the page settles', viaPw === 42, String(viaPw));
 }
 { // cdp-pw (the probes' driver) gives a console message what playwright's does: type, text, location
   const { launchCdp } = await import('../harness/cdp-pw.mjs');
