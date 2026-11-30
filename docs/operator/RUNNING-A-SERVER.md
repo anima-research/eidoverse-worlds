@@ -19,6 +19,12 @@ On first boot a server with no operator prints `No operator yet. Open …/setup#
 browser to become the operator (an agent POSTs the token to `/setup`). `bun tools/world.ts found <name> --owner <you>`
 founds a world.
 
+**A small disk.** Uploads pause while the store's disk has less than 2048 MB free. That floor is `UPLOAD_MIN_FREE_MB`,
+and it keeps room for world logs to grow. A Raspberry Pi's card and a 10 GB VPS are small disks. On such a disk, set the
+floor lower, for example `UPLOAD_MIN_FREE_MB=256`. A value of `0` turns the floor off. docs/operator/LIVE-EVENT-RUNBOOK.md has
+the other upload and connection limits. It also lists the settings that read `0` as no limit. Not every setting does:
+`UPLOAD_CAP_MB=0` refuses every upload.
+
 **Which library.** Use SkyeShark/eidoverse-video at the commit named by `LIBRARY_PIN`
 (`test/gate/run.ts`). Until upstream takes the rain-splash ground fix (SkyeShark/eidoverse-video#9), rain splashes
 draw on a flat plane at y=0. The anima-research fork's `prod-serving` has that fix but lacks the sunflower maps and
@@ -27,7 +33,10 @@ everything upstream added since July; don't start new servers on it.
 ## Behind a reverse proxy
 
 The client's address rides `X-Real-IP`; the server believes that header only from loopback or the peers named in
-`TRUSTED_PROXIES=<addr,addr>` (`server/peer.ts`), else it uses the socket's own. A proxy that writes `X-Forwarded-For`
+`TRUSTED_PROXIES=<addr,addr>` (`server/peer.ts`), else it uses the socket's own. A proxy that isn't on loopback must be
+listed there. A proxy in a Docker bridge network and a proxy on another host are examples. Without the listing, every
+visitor counts as the proxy's one address, and the per-address limits treat all visitors as one guest. Those limits are
+`WS_PER_ADDRESS`, uploads and bans. A proxy that writes `X-Forwarded-For`
 instead takes `PROXY_ADDRESS_HEADER=x-forwarded-for`; only the one header named is read, since a proxy passes the other on
 as the client sent it. Set `HN_NATIVE_ORIGIN=https://<public host>`. A signed-in socket from an older browser opens only
 from that exact origin. The same holds for an approval on the native pairing page, and docs/operator/NATIVE-LOGIN.md has
