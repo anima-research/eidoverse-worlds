@@ -372,8 +372,8 @@ weather.state terrain.amplitude grass.density …` (the `editWorld` permission; 
 In `inspect`, a locked thing's pose stays editable, and only a thing
 riding a moving part has a read-only pose. The authority refuses an edit
 to a locked thing and says why. Someone who may lift the lock can still
-send the edit with `throughLock: true`. With `dry: true`, `edit` shows the
-request without sending it. `measure` (below) is geometry; `inspect` is state.
+send the edit with `throughLock: true`. With `dry: true`, the authority
+checks the edit without writing it. `measure` (below) is geometry; `inspect` is state.
 
 ### Components
 
@@ -470,10 +470,10 @@ locker and owners included: no authoring write may touch it or anything
 attached to it — no component set, added or removed, no move, reparent,
 new model or removal. Using it stays open: a handler's own writes may
 change its state (a door's `open`, a label) but never move, re-parent,
-swap or remove it. A lock **prevents accidents, not disputes**: anyone at
-its setter's rank or above may lift it (`delete {id, component:
-"lock"}`) or act through it with `throughLock: true`, and history shows
-who did. A lock binds authoring, not motion: a swinging locked thing keeps
+swap or remove it. A lock **prevents accidents, not disputes**. To lift a
+lock (`delete {id, component: "lock"}`) or act through it with
+`throughLock: true`, you need the right to edit the thing and a rank at or
+above the lock setter's. History shows who did it. A lock binds authoring, not motion: a swinging locked thing keeps
 swinging. Browser builders have the same as a 🔒 checkbox on the
 inspector. (Worlds translated from the old protocol carry their `guard`s
 as locks.)

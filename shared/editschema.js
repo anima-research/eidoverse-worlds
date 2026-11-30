@@ -358,7 +358,7 @@ export function inspectSchema(ent, id, live = {}) {
   // stays the child's own, so it is still a `place`). Only a part socket's
   // occupant is read-only: its pose is baked at the moving part's phase.
   const partRide = mounted && L.part;
-  const tf = { disabled: !!partRide, hint: locked ? 'locked — moving it asks first' : partRide ? `rides ${ent.parent.to}'s moving part ${L.part} — its pose is set where it mounted; unparent and parent it again to move it` : undefined };
+  const tf = { disabled: !!partRide, hint: partRide ? `rides ${ent.parent.to}'s moving part ${L.part} — its pose is set where it mounted; unparent and parent it again to move it` : locked ? 'locked — moving it asks first' : undefined };   // read-only says why it is read-only
   const pos = pv.pos ?? [0, 0, 0];
   const transform = [
     { t: 'num', k: 'x', label: 'translate x', value: round(pos[0]), def: 0, step: 0.1, dp: 2, unit: 'm', ...tf },

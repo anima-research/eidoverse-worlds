@@ -154,10 +154,11 @@ function report(src: string, dest: string, r: ReturnType<typeof translateV1World
   // the translator merges v1 `guard` into `lock` (tools/import-v1/translate-v1.js), which drops its authorship protection
   // by design (a lock is §7 Locks). Say so, so the world's owners can be told what changed and where (#394 bot 5): `where` says
   // where the ids past the first five are kept (translation.json in place; a copy keeps the old log, so its dry run lists them)
-  if (r.stats.guards) console.log(`NOTE for the owners: ${r.stats.guards} guarded thing${r.stats.guards === 1 ? " in the old world is" : "s in the old world are"} now locked.`
-    + (r.stats.guardsLive ? ` ${r.stats.guardsLive} still had their guard at the end${guardsNamed(r.stats.guardIds, where)}.` : "")
-    + ` A lock binds everyone, even whoever placed the thing. To lift a lock, you must be allowed to delete the lock. Your rank must also be at least builder and at least that of whoever set it. `
-    + `A guard used to let only the placer or an owner change a thing. That rule is gone (§7 Locks).`);
+  if (r.stats.guards) { const g = r.stats.guards, live = r.stats.guardsLive;
+    console.log(`NOTE for the owners: the old world had ${g === 1 ? "1 guarded thing, and the translation turned its guard" : `${g} guarded things, and the translation turned each guard`} into a lock.`
+      + (live ? ` ${live === 1 && g === 1 ? "The guarded thing" : `${live} of those things`} still had ${live === 1 ? "its" : "their"} guard at the end${guardsNamed(r.stats.guardIds, where)}.` : "")
+      + ` A lock binds everyone, even whoever placed the thing. To lift a lock, you must be allowed to delete the lock. Your rank must also be at least builder and at least that of whoever set it. `
+      + `A guard used to let only the placer or an owner change a thing. That rule is gone (§7 Locks).`); }
 }
 
 /** `translate <world>`: the world keeps its name (links to it keep working). Translated into a temporary sibling, verified,

@@ -1357,7 +1357,9 @@ ok(call("olive", "set", { id: "@world", component: "bounds", value: { min: [-50,
   const mv = (who) => R(who, "set", { id: "bobcup", component: "transform", value: { pos: [0.3, 1, 0] } });
   const b = mv("bob"), a = mv("ann");
   ok(mk.every((r) => r.ok) && code(b) === "locked" && b.refused?.mayLift === false && code(a) === "locked" && a.refused?.mayLift === true,
-    "LK122 a locked refusal carries mayLift: false for a same-rank builder who may not delete the lock, true for the owner", [mk.map((r) => r.refused), b.refused, a.refused]); }
+    "LK122 a locked refusal carries mayLift: false for a same-rank builder who may not delete the lock, true for the owner", [mk.map((r) => r.refused), b.refused, a.refused]);
+  ok(/you need the editOthers permission here/.test(b.refused?.fix ?? "") && !/build permission|rank/.test(b.refused?.fix ?? ""),
+    "LK122b …and its advice names what that builder lacks (editOthers), not the build permission or a rank they already hold", b.refused?.fix); }
 
 // SR1 (review 10-12 S1-1): a socket child is part of its host. Creating one, re-parenting one, or setting its socket or
 // transform is an edit of the host's seats: the host's rights (a builder without editOthers can't seat ann's car) and the

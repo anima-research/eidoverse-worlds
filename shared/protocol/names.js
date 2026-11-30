@@ -99,6 +99,11 @@ export function dec(s) {
   try { return new TextDecoder("utf-8", { fatal: true }).decode(new Uint8Array(hex.match(/../g).map((h) => parseInt(h, 16)))); }
   catch { return null; }
 }
+/** An id with the name it escapes beside it, quoted, for a person to read: x--4d6964 → x--4d6964 ("Mid"); any other id as
+ *  it is. The name is old-world data, so it is quoted as JSON and every control or bidi character shows as \uXXXX: it
+ *  can't start a line of its own on a terminal, colour it, or reorder it. */
+export const idWithName = (id) => { const n = dec(id); return n != null && n !== id
+  ? `${id} (${JSON.stringify(n).replace(/[\p{Cc}\u200e\u200f\u202a-\u202e\u2066-\u2069]/gu, (c) => `\\u${c.codePointAt(0).toString(16).padStart(4, "0")}`)})` : id; };
 
 // ---- display names for actors ----
 // An actor is an opaque id, u- + 20 base32 (server/directory.ts) or 24 (reserved: docs/decisions/LOG-VOCABULARY.md P3).
@@ -106,8 +111,6 @@ export function dec(s) {
 // ({names: {id: name}}). Every client in a process feeds this one registry (ids are random, so worlds and doors can't
 // collide), and every place that shows a person reads it: actorName(id) is the name, else an old escaped identity read
 // back, else the id itself.
-/** An id with the name it escapes beside it, for a person to read: x--4d6964 → "x--4d6964 (Mid)"; any other id as it is. */
-export const idWithName = (id) => { const n = dec(id); return n != null && n !== id ? `${id} (${n})` : id; };
 export const ACTOR_ID = /\bu-[a-z2-7]{20}(?:[a-z2-7]{4})?\b/g;
 const NAMES = Object.create(null);
 export function learnNames(o) { if (o && typeof o === "object") for (const [k, n] of Object.entries(o)) if (typeof n === "string" && n) NAMES[k] = n; }

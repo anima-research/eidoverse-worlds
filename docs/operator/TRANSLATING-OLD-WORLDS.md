@@ -84,8 +84,10 @@ to it (else refused, both hashes named: the log or the tool changed since it
 was read).
 
 `guards.ids` lists the things still guarded when the old log ends, sorted by
-their id in the new world. An escaped id reads `x--…`, and the review screen
-and the owners' note show the old name beside it. After translation, a former
+their id in the new world. Things that end with both a guard and a lock are
+left off the list. An escaped id reads `x--…`. The review screen and the
+owners' note show the old name beside it, in quotes. A long name becomes an
+`h--…` id instead, and that id shows no name. After translation, a former
 guard is stored as an ordinary lock. This list tells the owners which locks
 were guards. The report leaves out an empty list, so its hash stays the same
 for a world with no guard left. An in-place translation also keeps the list as

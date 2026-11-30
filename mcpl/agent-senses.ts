@@ -734,7 +734,7 @@ export class AgentSenses {
       // locked = nailed down: the authority refuses every move/replace/remove on
       // it. Saying so here saves an agent a refused round-trip, and names
       // the real tool where there is one
-      if (c.lock) aff.push(`🔒 locked (it stays put until the lock is lifted. To lift the lock, you need permission to delete it. Your rank must also be at least builder and at least the setter's: edit {id: "${this.a.handle(e.id)}", set: {"flags.lock": false}}; or edit through it with throughLock: true)`);
+      if (c.lock) aff.push(`🔒 locked (to lift the lock: edit {id: "${this.a.handle(e.id)}", set: {"flags.lock": false}}; to change the thing anyway: edit with throughLock: true; both need the right to edit the thing and a rank at or above the lock setter's)`);
       if (c.hidden === true) aff.push(`hidden (not drawn; edit {id: "${this.a.handle(e.id)}", set: {"flags.hidden": false}} shows it)`);
       // a placed blueprint copy (or one of its parts) says which blueprint it
       // follows — the link, read through the one shared reading
