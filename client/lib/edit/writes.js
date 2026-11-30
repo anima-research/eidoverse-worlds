@@ -81,19 +81,18 @@ export function revertPose(id, only = null) {   // only: the pose's properties t
 // edit takes nothing at all. A request takes the (thing, property) pairs it writes
 // when it is sent (send); a drag takes its things' transforms when it arms (hold), so an older refusal mid-drag leaves them to
 // the drag. A surface that sends through send/sendOps is covered with no code of its own (#352 review, point 5).
-const POSE = ['transform', 'mesh'];
-const PROP = { transform: 'transform', parent: 'transform', mesh: 'mesh' };   // a component → the pose property it moves
+const POSE = ['transform', 'mesh'];   // a parent write always comes with the transform under it (shared/requests.js reparent, unparent; hierarchy.js parentOps), which takes it
 let gens = 0; const newest = new Map();   // `id\ncomponent` → the generation of my newest edit of it
 const slot = (id, k) => `${id}\n${k}`;
 const take = (pairs) => { const g = ++gens; for (const [id, k] of pairs) newest.set(slot(id, k), g); return g; };
 /** A gesture takes these things' `comps` (a drag: the transform): returns its generation (the newest of each). */
-export const hold = (ids, comps = ['transform']) => take(ids.flatMap((id) => comps.map((k) => [id, PROP[k] ?? k])));
+export const hold = (ids, comps = ['transform']) => take(ids.flatMap((id) => comps.map((k) => [id, k])));
 /** Put back where the log has it the properties of each of `ids` that generation `g` is still the newest edit of (0 holds nothing). */
 export function putBack(g, ids) { for (const id of ids) { const ks = g ? POSE.filter((k) => newest.get(slot(id, k)) === g) : []; if (ks.length) revertPose(id, ks); } }
 /** Is generation `g` still the newest edit of some property of `id`'s pose? */
 export const holds = (g, id) => !!g && POSE.some((k) => newest.get(slot(id, k)) === g);
 /** The (thing, property) pairs a request shows early: what it takes when sent. */
-const posedBy = (req) => writesOf(req).filter(([, k]) => k in PROP).map(([id, k]) => [id, PROP[k]]);
+const posedBy = (req) => writesOf(req).filter(([, k]) => POSE.includes(k));
 
 /** Show a refusal in a person's words (plainwords.js: no code, no tool syntax, things by their labels). The authority's whole
  *  answer, as an agent's tool returns it, goes to the console and rides the event as agentText. */
