@@ -24,6 +24,7 @@ const example = (n: string) => fs.readFileSync(path.join(KIT, "examples", n), "u
 // sandbox-child.js's test setting: here each sandbox process waits 1000 ms before it says it's ready. A world's server
 // waits only 300 ms for a sandbox process (sandbox.js WARM_MS)
 const LATE = { ...process.env, BUN_RUNTIME_TRANSPILER_CACHE_PATH: "0", EIDO_SANDBOX_TEST_DELAY: "1000" };
+const LATER = { ...LATE, EIDO_SANDBOX_TEST_DELAY: "10000" };   // K6's bare control: far past the 300 ms bound, so a paused runner can't let the process become ready in time
 const out = (r: any) => r.stdout.toString() + r.stderr.toString();
 
 type Case = { id: string; what: string; run: () => any; good: (o: any) => boolean };
@@ -61,7 +62,7 @@ const cases: Case[] = [
       const cli = Bun.spawnSync(["bun", path.join(KIT, "run.ts"), path.join(KIT, "examples/bellkeeper.js"), "--self", "bell1", "--use", '{"action":"ring","by":"you"}'], { cwd: ENGINE, env: LATE });
       const bare = Bun.spawnSync(["bun", "-e", `const { SANDBOX } = await import(${JSON.stringify(path.join(ENGINE, "shared/protocol/sandbox.js"))});
         const r = SANDBOX.run({ text: "", self: "k", key: "script:k", event: { on: "load" }, now: 0, seed: "0".repeat(64), st: { entities: { k: { born: 0, c: {} } } } });
-        console.log(JSON.stringify({ ok: r.ok, code: r.code ?? null }));`], { cwd: ENGINE, env: LATE });
+        console.log(JSON.stringify({ ok: r.ok, code: r.code ?? null }));`], { cwd: ENGINE, env: LATER });
       return { code: cli.exitCode, out: out(cli), bare: bare.stdout.toString().trim().split("\n").pop() }; },
     good: (o) => o.code === 0 && /set bell1 motion .*pendulum/.test(o.out) && !/failed/.test(o.out) && o.bare === '{"ok":false,"code":"unavailable"}' },
 ];
