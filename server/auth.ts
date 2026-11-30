@@ -73,10 +73,14 @@ export function crossSiteUpgrade(req: Request): boolean {
   const origin = req.headers.get("origin"); if (origin === null) return false;
   try { return new URL(origin).origin !== ownOrigin(req); } catch { return true; }   // "null" (an opaque origin) too
 }
-/** This server's one public origin (scheme, host, port): HN_NATIVE_ORIGIN when set (behind a proxy), else the request's own. */
+/** This server's one public origin (scheme, host, port): HN_NATIVE_ORIGIN when set (behind a proxy), else the request's own.
+ *  Throws when that isn't an http(s) URL: a scheme-less "localhost:8940" has the opaque origin "null", which a chrome-extension://
+ *  Origin shares, so both callers (crossSiteUpgrade, native-login) read a throw as no origin of ours. */
 export function ownOrigin(req: Request): string {
   const conf = process.env.HN_NATIVE_ORIGIN, url = new URL(req.url);
-  return new URL(conf || `${url.protocol}//${req.headers.get("host") ?? url.host}`).origin;
+  const own = new URL(conf || `${url.protocol}//${req.headers.get("host") ?? url.host}`).origin;
+  if (!/^https?:\/\//.test(own)) throw new TypeError(`HN_NATIVE_ORIGIN is not an http(s) origin: ${conf}`);   // a Bun request's own is always http(s)
+  return own;
 }
 
 // ---- session persistence ----------------------------------------------------

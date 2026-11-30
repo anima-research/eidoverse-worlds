@@ -28,8 +28,9 @@ import { WORLDS_DIR } from "../server/config.ts";
 import { directoryFor } from "../server/directory.ts";
 import { foundWorld, isWorldSaved } from "../server/worldlog.ts";
 import { syncDir, syncTree } from "../server/durable.ts";
-import { translateV1World, reportV1World, warmHulls, approvalProblem, makeApproval, ownerWarning, ownerRecognised, oldOwners, ownerlessRefusal, NO_FOUNDER, translatorProvenance, type Approval } from "./import-v1/world.ts";
+import { translateV1World, reportV1World, warmHulls, guardsNamed, approvalProblem, makeApproval, ownerWarning, ownerRecognised, oldOwners, ownerlessRefusal, NO_FOUNDER, translatorProvenance, type Approval } from "./import-v1/world.ts";
 import { contentAddressOf } from "../server/eidoindex.ts";
+import { nameShown, escapedText } from "../shared/protocol/names.js";
 import { custodyAt } from "../server/custody.ts";
 import { custodyFileIn } from "../server/keyfiles.ts";
 import { openLive, isWorldDir, SWAP_MARKER, isSwapUnfinished } from "../server/livehost.ts";
@@ -120,8 +121,8 @@ const sha = (f: string): string => fs.statSync(f).isDirectory()   // a directory
   : crypto.createHash("sha256").update(fs.readFileSync(f)).digest("hex");
 /** Who holds a role and whether an account is bound to them: one line each, the unbound with the command that binds them. */
 function sayPeople(people: any[] = []) {
-  for (const p of people) console.log(p.account ? `${p.role} ${p.name}: bound to their account (${p.account}:…, from ${p.from})`
-    : `${p.role} ${p.name} has no account yet (${p.why}): bind with ${p.bind}`);
+  for (const p of people) console.log(p.account ? `${p.role} ${nameShown(p.name)}: bound to their account (${p.account}:…, from ${p.from})`
+    : `${p.role} ${nameShown(p.name)} has no account yet (${p.why}): bind with ${p.bind}`);
 }
 /** `--dry-run`: the report and its hash, printed; nothing written but the custody key on first use (identitySalt). Exit 1 when the translation would be refused. */
 function dryRun(D: string, name: string, words = name) {   // words: the command's own world name(s), `old new` in the two-name form
@@ -130,7 +131,7 @@ function dryRun(D: string, name: string, words = name) {   // words: the command
   console.log(`trial period: ${report.trial}`);
   sayPeople(report.people);
   for (const b of report.bans ?? []) console.log(b.account ? `banned ${b.name}: holds against their account (${b.account}:…, from ${b.from})${b.check ? `; check it: ${b.check}` : ""}` : `banned ${b.name} has no account yet (${b.why}), so the ban holds against no one who signs in: bind with ${b.bind}`);
-  if (report.ownerWarning) console.log(`WARNING: ${report.ownerWarning}`);
+  if (report.ownerWarning) console.log(`WARNING: ${escapedText(report.ownerWarning)}`);   // the hashed field stays as written
   console.log(`report-hash ${hash}`);
   if (rest.includes("--json")) console.log(`report-json ${JSON.stringify({ report, hash })}`);   // one line for a program (the server's world-upgrade-review)
   if (report.refused) { console.error(report.refused); process.exit(1); }
@@ -141,20 +142,24 @@ const sourceChanged = (f: string, was: { size: number; sha256: string }) => { co
 const stillWriting = (f: string, was: { size: number }, now: { size: number }) => `${f} changed while it was being translated (${was.size} bytes when it was read, ${now.size} now): something — an old server — is still writing to it, and the translation would leave out what it wrote. Stop the old server, then translate again.`;
 
 /** What a translation says about itself (both forms). */
-function report(src: string, dest: string, r: ReturnType<typeof translateV1World>) {
+function report(src: string, dest: string, r: ReturnType<typeof translateV1World>, where = "a dry run of the old world lists them all") {
   console.log(`translated "${src}" (${r.stats.in} old entries) → world "${dest}" (${r.entries} entries, ${r.stats.change} change, `
     + `0 divergences, ${r.stats.renamed} actor names escaped, ${r.stats.tsClamped ?? 0} ts clamped); digest ${r.digest}`);
   if (r.posesUnread) console.log(`NOTE: no remembered place was carried over: ${r.posesUnread}`);
   if (r.renamedBlobs?.length) console.log(`NOTE: ${r.renamedBlobs.length} store blob(s) no longer hash to their names (rewritten after upload); their addresses are of the bytes this host has: ${r.renamedBlobs.join(", ")}`);
   if (r.stats.modelsHashed !== undefined) console.log(`models: kept as library paths; ${r.stats.modelsHashed} with model-hash (sha256:…) beside them${r.stats.modelsUnhashed.length ? `; ${r.stats.modelsUnhashed.length} without (no bytes on this host): ${r.stats.modelsUnhashed.join(", ")}` : ""}`);
   if (r.sim) console.log(`physics: ${r.sim.engine?.engine ?? "the epoch was left"} — ${r.sim.launches} punt(s) set a body flying (each kept as its imported act; no launch is written), ${r.sim.rests} rest(s) logged where her sim rests them; the authority's sim layer re-checked ${r.sim.agree}/${r.sim.rests}`);
-  // PROTOCOL §5: v1 `guard` merges into `lock`, which drops its authorship protection by design. Say so, so the
-  // world's owners can be told what changed (and which entities to look at).
   sayPeople(r.people);
   if (r.claimed) console.log(`claimed: "${dest}" had no owner; ${r.claimed.name} (${r.claimed.account}:…), who upgraded it, is now its owner`);
-  { const w = ownerWarning(dest, r.people); if (w) console.log(`WARNING: ${w}`); }
-  if (r.stats.guards) console.log(`NOTE for the owners: ${r.stats.guards} guarded entities in the v1 world became locked (${r.stats.guardsLive} still guarded at the end). `
-    + `Now a lock binds everyone, the placer too, and any builder may lift it; the guard's "only the placer or an owner may change it" is gone (§5).`);
+  { const w = ownerWarning(dest, r.people); if (w) console.log(`WARNING: ${escapedText(w)}`); }
+  // the translator merges v1 `guard` into `lock` (tools/import-v1/translate-v1.js), which drops its authorship protection
+  // by design (a lock is §7 Locks). Say so, so the world's owners can be told what changed and where (#394 bot 5): `where` says
+  // where the ids past the first five are kept (translation.json in place; a copy keeps the old log, so its dry run lists them)
+  if (r.stats.guards) { const g = r.stats.guards, live = r.stats.guardsLive;
+    console.log(`NOTE for the owners: the old world had ${g === 1 ? "1 guarded entity, and the translation turned its guard" : `${g} guarded entities, and the translation turned each guard`} into a lock.`
+      + (live ? ` ${live === 1 && g === 1 ? "That entity" : `${live} of those entities`} ended with only a guard${guardsNamed(r.stats.guardIds, where)}.` : " No guarded entity ended with only a guard, so there is no list.")
+      + ` A lock binds everyone, even whoever placed the entity. To lift a lock, you must be allowed to delete the lock. Your rank must also be at least builder and at least that of whoever set it. `
+      + `A guard used to let only the placer or an owner change an entity. That rule is gone (§7 Locks).`); }
 }
 
 /** `translate <world>`: the world keeps its name (links to it keep working). Translated into a temporary sibling, verified,
@@ -218,7 +223,7 @@ function translateInPlace(name: string, approval: Approval, approvedSource: { si
   const provenance = JSON.parse(fs.readFileSync(path.join(T, "world.jsonl"), "utf8").split("\n")[0]).body?.provenance ?? null;   // the receipt repeats genesis's (S4)
   fs.writeFileSync(path.join(T, MANIFEST), JSON.stringify({ v: 2, world: name, at: Date.now(), provenance, report: approval.report, approval, present, backup: backup!.dir,
     source: r!.source, renamed: steps.slice(1).map(([a, b]) => [path.basename(a), path.basename(b)]), made: Object.fromEntries([...made, MANIFEST].map((f) => [f, f === MANIFEST ? null : sha(path.join(T, f))])),
-    identities: r!.planned, eido: r!.addressed,
+    identities: r!.planned, eido: r!.addressed, guards: r!.stats.guardIds,   // the things still guarded (report's guards.ids), kept for the owners
     note: "written by tools/world.ts translate (in place); read by `rollback <world>`, which puts the renamed files back, removes the made ones and forgets the identities. The content-address index (OPT_DIR/eido-index.json) is a cache of library bytes, not world state: a rollback leaves it." }, null, 1));
   for (const f of fs.readdirSync(T)) if (f !== "world.jsonl" && !TEMP_ONLY.has(f)) steps.push([path.join(T, f), path.join(D, f)]);
   // the in-progress marker, before the first rename and gone only once the identities are in: the server never serves a
@@ -252,7 +257,7 @@ function translateInPlace(name: string, approval: Approval, approvedSource: { si
   }
   fs.rmSync(T, { recursive: true, force: true });
   const after = fs.statSync(path.join(D, ORIGINAL.log));
-  report(name, name, r!);
+  report(name, name, r!, `${MANIFEST}'s guards lists them all`);
   console.log(oracleSaid);
   console.log(`in place: "${name}" keeps its name, so links to it keep working. The old log is kept beside it as ${ORIGINAL.log} — the same file, renamed, never written `
     + `(${after.size} bytes, mtime unchanged: ${before.mtimeMs === after.mtimeMs && before.size === after.size && before.ino === after.ino})`

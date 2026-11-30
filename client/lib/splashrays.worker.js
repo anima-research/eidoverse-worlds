@@ -11,28 +11,18 @@ in vec2 p; void main(){ gl_Position = vec4(p, 0.0, 1.0); }`;
 const FS = `#version 300 es
 precision highp float;
 uniform float t, ramp, calm; uniform vec2 res; out vec4 o;
-// hash / value noise / fbm — the usual, in one dimension for the shafts and two for the haze
-float h1(float p){ return fract(sin(p * 127.1) * 43758.5453); }
-float n1(float p){ float i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(h1(i), h1(i + 1.0), f); }
-float fbm1(float p){ return 0.5 * n1(p) + 0.25 * n1(p * 2.07 + 5.1) + 0.125 * n1(p * 4.13 + 9.7) + 0.0625 * n1(p * 8.31 + 1.3); }
+// a 2-D hash, for the dither
 float h2(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
-float n2(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
-  return mix(mix(h2(i), h2(i + vec2(1, 0)), f.x), mix(h2(i + vec2(0, 1)), h2(i + vec2(1, 1)), f.x), f.y); }
 void main(){
   vec2 uv = gl_FragCoord.xy / res;            // (0,0) bottom-left
-  // THE GRADIENT, BREATHING (R, 15:11: "the plain gradient but pulsing slowly —
-  // surely there's not much lighter than that"). A few instructions per pixel:
-  // brand light at the ground fading out by ~0.45 of the frame, its strength
-  // breathing on a ~7 s cycle between 0.05 and 1. Still in the worker, so it
-  // animates through any main-thread stall and stops only on a hard freeze;
-  // still dithered, so the dark ramp has no bands.
+  // the plain gradient, breathing: brand light at the ground, fading out by ~0.45 of the frame
   float tt = t * calm;
-  // the breath IS the not-frozen indicator (R, 15:29): at whisper brightness a
-  // ±13 % swing is invisible, so it breathes deep
-  float breath = 0.525 + 0.475 * sin(tt * 0.9);      // trough 5 %: fades nearly out (R, 15:42)
-  float fall = exp(-uv.y * 7.0);                          // exponential fall-off (R): bright only at the ground, ~1/16 by 0.4
+  // the breath is the not-frozen indicator, so it breathes deep: 5 %..100 % on a ~7 s cycle (calm 1)
+  float breath = 0.525 + 0.475 * sin(tt * 0.9);
+  float fall = exp(-uv.y * 7.0);                     // bright only at the ground, ~1/16 by 0.4
   vec3 brand = vec3(0.561, 0.910, 0.784);
-  float a = fall * 0.030 * breath * ramp;            // −20 % (R, 15:42)               // R: way more subtle — half again (0.15 → .075 → .037)
+  float a = fall * 0.030 * breath * ramp;            // whisper-faint at its peak, by design
+  // ±1/255 dither: the dark ramp bands in 8 bits without it
   float n = (h2(gl_FragCoord.xy + fract(tt) * 13.0) + h2(gl_FragCoord.xy * 1.7 + fract(tt * 0.7) * 29.0) - 1.0) / 255.0;
   vec3 enc = pow(max(brand * a, 0.0), vec3(1.0 / 2.2)) + n;
   o = vec4(enc, a + n);
