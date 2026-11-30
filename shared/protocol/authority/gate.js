@@ -178,8 +178,8 @@ function lockCheck(w, st, who, role, k, op, at) {
   if (CTX.through && mayUnlock) return;
   const by = lastSetterOf(w, k, "lock"); const whose = by && !by.deleted ? ` (locked by ${said(by.by)} at ${by.seq})` : "";
   const what = k === op.id ? `${op.id} is locked${whose}, so ${at} can't change` : `${op.id} is attached to ${k}, which is locked${whose}, so ${at} can't change`;
-  const fix = CTX.through && who.cap ? `throughLock covers only your own edits, not a handler, a held thing or a script acting for you, so the lock stands for this route; someone who may unlock it can (delete {id: '${k}', component: 'lock'})`
-    : below ? `only ${lockWord(strength, wcOf(st))} may lift this lock, and you are ${role}. To unlock it, ask someone at that rank or above who may edit the thing; the request: delete {id: '${k}', component: 'lock'}`
+  const fix = CTX.through && who.cap ? `only your own edits can go through a lock, not a handler, a held thing or a script acting for you. To lift the lock, ask someone who may unlock it; the request: delete {id: '${k}', component: 'lock'}`
+    : below ? `this lock can be lifted by ${lockWord(strength, wcOf(st))}, and you are ${role}. To unlock it, ask someone at that rank or above who may edit the thing; the request: delete {id: '${k}', component: 'lock'}`
     : mayUnlock ? `send the same request with throughLock: true, or unlock it first: delete {id: '${k}', component: 'lock'}. A lock stops accidents; history shows who lifted it`
     : who.cap ? `this request can't act through the lock. To lift the lock, ask someone who may unlock it; the request: delete {id: '${k}', component: 'lock'}`
     : `you are ${role}, and unlocking this needs ${miss === "build" ? "the build permission" : needWords(miss)} here; the request: delete {id: '${k}', component: 'lock'}`;

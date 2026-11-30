@@ -105,9 +105,10 @@ const quoted = (s) => JSON.stringify(s).replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, 
  *  U+FEFF) or line or paragraph separator shows as \uXXXX (\u{XXXXX} above U+FFFF): it can't break a line on a terminal,
  *  colour it or reorder it. */
 export const idWithName = (id) => { const n = dec(id); return n != null && n !== id ? `${id} (${quoted(n)})` : id; };
-/** A person's name, for a person to read: as it is when it is only letters, marks, digits, _ and -, else quoted and escaped
+/** A person's name, for a person to read: as it is when it is a letter or digit then letters, marks, digits, _ and - (no
+ *  blank Hangul filler), else quoted and escaped
  *  as idWithName's, so a name can't break a line, pose as more of the line ("Zed: bound to …", "Bob, Carol") or vanish. */
-export const nameShown = (s) => (/^[\p{L}\p{M}\p{N}_-]+$/u.test(String(s)) ? String(s) : quoted(String(s)));
+export const nameShown = (s) => (/^[\p{L}\p{N}][\p{L}\p{M}\p{N}_-]*$/u.test(String(s)) && !/[\u115f\u1160\u3164\uffa0]/u.test(String(s)) ? String(s) : quoted(String(s)));
 
 // ---- display names for actors ----
 // An actor is an opaque id, u- + 20 base32 (server/directory.ts) or 24 (reserved: docs/decisions/LOG-VOCABULARY.md P3).

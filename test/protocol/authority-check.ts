@@ -1370,7 +1370,10 @@ ok(call("olive", "set", { id: "@world", component: "bounds", value: { min: [-50,
   const mk = [R("eve", "create", { id: "evecrate", model: "crate" }), R("eve", "set", { id: "evecrate", component: "lock", value: true })];
   const m = R("mo", "set", { id: "evecrate", component: "transform", value: { pos: [1, 0, 0] } }), plain = plainRefusal("move it", m);
   ok(mk.every((r) => r.ok) && code(m) === "locked" && !/setter's rank\)|who may build/.test(m.refused?.fix ?? "") && /Builder and up/.test(plain) && /who may edit the thing/.test(plain),
-    "LK122c below the lock's strength: the advice names it (Builder and up) and someone who may edit the thing, in the words the browser keeps", [m.refused?.fix, plain]); }
+    "LK122c below the lock's strength: the advice names it (Builder and up) and someone who may edit the thing, in the words the browser keeps", [m.refused?.fix, plain]);
+  const ow = [R("ann", "create", { id: "anncrate", model: "crate" }), R("ann", "set", { id: "anncrate", component: "lock", value: true })], e = R("eve", "set", { id: "anncrate", component: "transform", value: { pos: [1, 0, 0] } });
+  ok(ow.every((r) => r.ok) && code(e) === "locked" && /owners only/.test(e.refused?.fix ?? "") && !/only owners only/i.test(plainRefusal("move it", e)),
+    "LK122c …and an owner's lock reads as owners only, once", [e.refused?.fix, plainRefusal("move it", e)]); }
 
 // SR1 (review 10-12 S1-1): a socket child is part of its host. Creating one, re-parenting one, or setting its socket or
 // transform is an edit of the host's seats: the host's rights (a builder without editOthers can't seat ann's car) and the
