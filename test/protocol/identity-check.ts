@@ -113,14 +113,20 @@ for (const v of ["SERVER_OPERATORS", "WORLD_ADMIN"]) { const s = await start({ [
   const said = r.stdout.toString() + r.stderr.toString(), disk = JSON.parse(fs.readFileSync(sf, "utf8"));
   ok(/1 session\(s\) refused .*kept on disk until it expires/.test(said) && disk[A]?.sub === "agent:token:x" && disk[H]?.sub === "human:test:h",
     "C3s a refused session's boot line is true: after a save it is still on disk (until it expires), proving nobody", { said: said.slice(-300), keys: Object.keys(disk).length }); }
-// C3n: an empty HN_NATIVE_ORIGIN is unset, for the socket guard (auth.ts ownOrigin) and for the native pairing page
+// C3n: an empty HN_NATIVE_ORIGIN is unset, for the socket guard (auth.ts ownOrigin) and for the native pairing page, one reader for both
 { const { ownOrigin } = await import("../../server/auth.ts"), was = process.env.HN_NATIVE_ORIGIN, req = new Request("http://self.test:8940/native/approve", { headers: { host: "self.test:8940" } });
   process.env.HN_NATIVE_ORIGIN = ""; const unset = ownOrigin(req); process.env.HN_NATIVE_ORIGIN = "https://x.test"; const set = ownOrigin(req);
   if (was === undefined) delete process.env.HN_NATIVE_ORIGIN; else process.env.HN_NATIVE_ORIGIN = was;
   ok(unset === "http://self.test:8940" && set === "https://x.test", "C3n an empty HN_NATIVE_ORIGIN means the request's own origin for the socket guard (auth.ts ownOrigin)", { unset, set });
-  const { nativeOriginOf } = await import("../../server/native-login.ts"), routes = fs.readFileSync(new URL("../../server/routes.ts", import.meta.url), "utf8");
-  ok(nativeOriginOf("") === "https://eidoverse.animalabs.ai" && nativeOriginOf(undefined) === nativeOriginOf("") && nativeOriginOf("http://x.test") === "http://x.test" && /origin: nativeOriginOf\(\),/.test(routes),
-    "C3n the native pairing page defaults to the public show's origin, unset or empty, as main did (routes pass nativeOriginOf())", nativeOriginOf("")); }
+  // a scheme-less setting ("localhost:8940") has the opaque URL origin "null", as a chrome-extension:// Origin does: ownOrigin
+  // refuses it (a throw, which the socket guard reads as cross-site), so no foreign page's upgrade equals it (bot #364 finding 1)
+  { const { crossSiteUpgrade } = await import("../../server/auth.ts"), ext = new Request("http://self.test:8940/ws", { headers: { host: "self.test:8940", origin: "chrome-extension://abcdefghijklmnop" } });
+    process.env.HN_NATIVE_ORIGIN = "localhost:8940"; let read; try { read = ownOrigin(req); } catch (e) { read = `threw ${e.name}`; } const upgrade = crossSiteUpgrade(ext);
+    if (was === undefined) delete process.env.HN_NATIVE_ORIGIN; else process.env.HN_NATIVE_ORIGIN = was;
+    ok(/^threw/.test(read) && upgrade === true, "C3n a scheme-less HN_NATIVE_ORIGIN is no origin for the socket guard: ownOrigin throws and a chrome-extension:// Origin's upgrade is cross-site", { read, upgrade }); }
+  const routes = fs.readFileSync(new URL("../../server/routes.ts", import.meta.url), "utf8");
+  ok(/origin: ownOrigin,/.test(routes) && !/eidoverse\.animalabs\.ai/.test(fs.readFileSync(new URL("../../server/native-login.ts", import.meta.url), "utf8")),
+    "C3n the native pairing page is this server's own origin too (routes pass auth.ts ownOrigin; native-login.ts names no other site): a self-hosted server never pairs on the public show's", routes.match(/origin: [^,]*,/)?.[0]); }
 // C3t: auth.ts's agent-token cache keys on tokens.json AND tokens.example.json (a key the example gains is refused without a
 // touch of tokens.json), and an example-key enrolment keeps its aid1 subs mapping (proven by the aid1 signature, not the key), as main mapped every subs entry
 { const d = fs.mkdtempSync(path.join(root, "c3t-")), tp = path.join(d, "tokens.json"), ep = path.join(d, "tokens.example.json");
@@ -345,6 +351,34 @@ const S2 = await start({ TRUST_NAMES: "" });   // the public door: typed names a
     fern.raw({ type: "voice-moderate", id: "Moss", muted: false });
     const after = (await tryUntil("the moderator's unmute reaches the SFU", async () => { const m = (await (await fetch(`http://127.0.0.1:${S4.port}/relay-diag?world=heath`)).json()).moderatorMuted ?? []; return m.includes("Moss") ? null : m; }, { ms: 5000 })) ?? ["Moss"];
     ok(!!wrenErr && still.includes("Moss") && !after.includes("Moss"), "RS2 a builder's voice-moderate is refused (needs mute, told in an error); the moderator's unmute lifts it", [wrenErr, still, after]);
+    // RS2c (#349): rights re-sent by a role change agree with the SFU. A timed voice mute ends by the clock, and the 2 s
+    // sweep is what lifts it at the SFU; a role change landing between the two used to tell the person "unmuted" while
+    // ingress still dropped them (their glyph gold, nothing heard). The role change now runs the sweep first.
+    { const diagMuted = async () => ((await (await fetch(`http://127.0.0.1:${S4.port}/relay-diag?world=heath`)).json()).moderatorMuted ?? []);
+      // the 2 s sanctions sweep's run count (GET /tick): an attempt counts only if no sweep ran between the expiry and the
+      // asserts, so the role change alone is what had to release the SFU
+      const sweeps = async () => ((await (await fetch(`http://127.0.0.1:${S4.port}/tick`)).json()).systems ?? []).find((x) => x.name === "sanctions")?.runs ?? -1;
+      let clean = null; const tries = [];
+      for (let attempt = 1; attempt <= 6 && !clean; attempt++) {
+        fern.raw({ type: "voice-moderate", id: "Moss", muted: true, minutes: 0.05 });   // 3 s
+        const until = await tryUntil("Moss's 3 s mute reaches him and the SFU", async () => {
+          const r = [...m2.msgs].reverse().find((m) => m.type === "your-rights")?.rights;
+          return r?.muted?.channels?.includes("voice") && (await diagMuted()).includes("Moss") ? r.muted.until : null; }, { ms: 5000, step: 20 });
+        await tryUntil("the mute has ended by the clock", () => typeof until === "number" && Date.now() > until + 20, { ms: 6000, step: 5 });
+        const r0 = await sweeps(), stillHeld = (await diagMuted()).includes("Moss");
+        const kr = m2.msgs.length;
+        await own.req("set", { id: "@world", component: `roles:${you(jw)}`, value: { role: "member" } });
+        const told = await tryUntil("Moss is re-sent his rights, unmuted", () => m2.msgs.slice(kr).find((m) => m.type === "your-rights" && !m.rights?.muted), { ms: 5000, step: 5 });
+        const atSfu = await diagMuted();
+        const r1 = await sweeps();
+        await own.req("set", { id: "@world", component: `roles:${you(jw)}`, value: { role: "builder" } });
+        tries.push({ attempt, r0, r1, stillHeld, told: !!told, atSfu });
+        if (stillHeld && r1 === r0) clean = { told, atSfu };   // the race was live, and the sweep stayed out of it
+        else await tryUntil("the SFU lets Moss go before the next attempt", async () => !(await diagMuted()).includes("Moss"), { ms: 5000 });
+      }
+      ok(!!clean && !!clean.told && !clean.atSfu.includes("Moss"),
+        "RS2c rights re-sent by a role change after a timed voice mute ends agree with the SFU (the sweep runs first: told unmuted means unmuted), on a run the 2 s sweep stayed out of",
+        tries); }
     // RS3 (R 10-28, conventional): a kick removes them now and they may come straight back; a kick with a length is refused
     const timed = await fern.req("kick", { who: you(jm2), minutes: 5 });
     const kk = await fern.req("kick", { who: you(jm2), reason: "cool off" });
@@ -759,7 +793,7 @@ const postAuth = (port, token) => fetch(`http://127.0.0.1:${port}/auth`, { metho
   const get = (h) => fetch(`http://127.0.0.1:${SN.port}/worlds`, { headers: { cookie: `ew_sess=${sid}`, ...h }, signal: AbortSignal.timeout(3000) }).then((r) => r.status).catch(() => -1);
   const got = { native: await get({}), own: await get({ "sec-fetch-site": "same-origin" }), cross: await get({ "sec-fetch-site": "cross-site" }), none: await fetch(`http://127.0.0.1:${SN.port}/worlds`, { signal: AbortSignal.timeout(3000) }).then((r) => r.status).catch(() => -1) };
   ok(got.native === 200 && got.own === 200 && got.cross === 401 && got.none === 401,
-    "NC a signed-in native client (a cookie, no fetch metadata) reads gated /worlds on a door-keyed server; the same cookie from another site's page, or no cookie, is 401 (Unreal bridge design §7.1)", got);
+    "NC a signed-in native client (a cookie, no fetch metadata) reads gated /worlds on a door-keyed server; the same cookie from another site's page, or no cookie, is 401 (docs/operator/NATIVE-LOGIN.md)", got);
   SN.proc.kill(); }
 { const S4 = await start({ JOIN_TOKEN: "door-key" });
   const get = (p, key) => fetch(`http://127.0.0.1:${S4.port}${p}`, { headers: key ? { authorization: `Bearer ${key}` } : {}, signal: AbortSignal.timeout(3000) }).then((r) => r.status).catch(() => -1);
