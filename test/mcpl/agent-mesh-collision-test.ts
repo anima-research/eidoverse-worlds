@@ -180,13 +180,15 @@ try {
   const crossing = walk(0, 1.8);
   await until("the walk has set off (planned without the barrier)", () => a.pos.z > -2.3, { ms: 3000, step: 10 });
   clearInterval(a.ticker);
-  const zHeld = a.pos.z;
+  const zHeld = a.pos.z;   // the barrier's near face is z -0.7; the body (radius 0.2) meets it at z -0.9
   await legacyVerb(a, "spawn", { id: "barrier", lib: bar.path, pos: [-1.3, gy + UPPER, -0.6], yaw: 0, collide: "box" });
   await until("the barrier's collider is fitted", () => fitted("barrier"), { ms: 5000, step: 10 });
   let ticks = 0;
-  a.ticker = setInterval(() => { ticks++; a.tick(); }, trackTicks());
+  a.ticker = setInterval(() => { ticks++; a.tick(); }, a.tickEveryMs);
+  // the authority's next walk permit, asked near z -1.4, starts about z -0.4, inside the barrier, and a body may walk out of
+  // what it stands in (authority/physics.js pathBlocked): so the feet, not a refused permit, meet the barrier
   check("a walk that something solid blocks after it set off stops at it",
-    !(await crossing) && zHeld < -0.9 && a.pos.z < -0.6 - 0.1 && near(a.pos.y, gy + UPPER),
+    !(await crossing) && zHeld < -0.9 && near(a.pos.z, -0.9, 0.15) && near(a.pos.y, gy + UPPER),
     `held at z ${zHeld.toFixed(2)}, stopped at (${a.pos.x.toFixed(2)}, ${a.pos.y.toFixed(2)}, ${a.pos.z.toFixed(2)})`);
   check("...says why it stopped", /blocked at .* something solid/.test(a.walkStall ?? ""), String(a.walkStall));
   // about 9 ticks of 0.1 s strides to reach the barrier, then 15 stalled ticks (agent.ts STALL_TICKS)
