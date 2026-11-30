@@ -63,7 +63,7 @@ renderers 503; missing participants 404; invalid images 502.
 A failure that asking again soon can fix carries `Retry-After`: the renderer
 still loading the world, renderers busy, a frame that did not come in time, a
 renderer gone mid-shot. The MCPL `screenshot` tool asks again exactly then, within
-its own budget (`SNAP_CALL_BUDGET_MS` on the door's service, 57 seconds by
+its own budget (`SNAP_CALL_BUDGET_MS` on the MCPL server's service, 57 seconds by
 default), sending the server what is left of it, and the server never holds an
 ask past that. So an operator who lengthens `SNAP_TIMEOUT_SEC` for a slow
 renderer raises `SNAP_CALL_BUDGET_MS` too, or MCPL screenshots stop at ~57 s. A refusal
@@ -106,7 +106,7 @@ bun test/client/roaming-renderer-check.ts       # end to end in a real browser, 
 ```
 
 Settings (world server's service): `SNAP_TIMEOUT_SEC` (frame window, 12), `SNAP_SWEEP_GRACE_SEC` (no sweep for
-this long after a start, 30), `SNAP_SWEEP_EVERY_SEC` (the sweep's timer, 15). On the MCPL door's own service:
+this long after a start, 30), `SNAP_SWEEP_EVERY_SEC` (the sweep's timer, 15). On the MCPL server's own service:
 `SNAP_CALL_BUDGET_MS` (one screenshot call, retries included, 57000; raise it with a slow renderer's frame window).
 
 For the Unreal integration probe, `bun tools/operator/snap-native.ts` holds an isolated throwaway world server open on
