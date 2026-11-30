@@ -75,10 +75,11 @@ try {
   // refuse before anything is written, so only `rate` is sent again. An evaluate that threw, or a reply with no refusal
   // in it, may have landed (a create sent twice would mint a second entity), so those go to W1 too
   const write = async (verb: string, args: any) => {
+    let lastRate = "";   // three limits answer `rate` (the busy meter, the authority's act and byte rates, the message rate): W1 names which
     const out = await tryUntil(`${verb} ${args.id} gets past the rate limits`, async () => { let r; try { r = await req(verb, args); } catch (e) { return { threw: String(e).slice(0, 200) }; }
-      if (r?.refused?.code === "rate") { paced++; return null; } return { r }; }, { ms: 12_000, step: 1000 });
+      if (r?.refused?.code === "rate") { paced++; lastRate = r.refused.reason ?? "no reason given"; return null; } return { r }; }, { ms: 12_000, step: 1000 });
     const r = out?.r;
-    if (!r?.ok) unwritten.push({ verb, id: args.id, refused: !out ? "still rate-refused at the deadline" : out.threw ? `the evaluate threw (it may have landed): ${out.threw}`
+    if (!r?.ok) unwritten.push({ verb, id: args.id, refused: !out ? `still rate-refused at the deadline: ${lastRate}` : out.threw ? `the evaluate threw (it may have landed): ${out.threw}`
       : r?.refused ?? `a reply with no refusal in it (it may have landed): ${JSON.stringify(r) ?? String(r)}` });
     return r;
   };

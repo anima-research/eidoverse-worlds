@@ -283,11 +283,13 @@ export async function scratchBench(name: string, opts: ScratchOptions & { headed
   // within one poll of its 20 s; past it the last poll's error is said (a closed connection is named as one, not as a page
   // that never loaded).
   const POLL_MS = Math.round(2000 * WAIT_SCALE);
+  let seen = "nothing yet";   // what the last poll saw, so a wait that runs out says it
   const pagePoll = () => new Promise<boolean>((res, no) => { const t = setTimeout(() => no(new Error(`Runtime.evaluate: no answer in ${POLL_MS} ms`)), POLL_MS);
-    cdp.send<any>("Runtime.evaluate", { expression: `location.href === ${JSON.stringify(pageURL)} && document.readyState === "complete"`, returnByValue: true, timeout: POLL_MS })
-      .then((r) => res(r?.result?.value === true), no).finally(() => clearTimeout(t)); });
+    cdp.send<any>("Runtime.evaluate", { expression: `[location.href, document.readyState]`, returnByValue: true, timeout: POLL_MS })
+      .then((r) => { const v = r?.result?.value; seen = r?.exceptionDetails ? `an exception: ${r.exceptionDetails.text}` : `href ${v?.[0]}, readyState ${v?.[1]}`;
+        res(Array.isArray(v) && v[0] === pageURL && v[1] === "complete"); }, no).finally(() => clearTimeout(t)); });
   try { await until("the owned page has loaded", pagePoll, { ms: 20_000 }); }
-  catch (e) { await die(2, `the owned page (${pageURL}) never finished loading: ${(e as Error).message}`); }
+  catch (e) { await die(2, `the owned page (${pageURL}) never finished loading: ${(e as Error).message}; the last poll saw ${seen}`); }
   const evalJson = async (expr: string) => {
     const r = await cdp.send<any>("Runtime.evaluate", { expression: expr, returnByValue: true, awaitPromise: true });
     if (r.exceptionDetails) {

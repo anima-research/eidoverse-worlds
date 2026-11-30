@@ -369,7 +369,7 @@ const NO_KEY = (out: string) => /nothing can yet bind a key to the old world's o
 { const zed = [{ actor: "Zed", verb: "say", args: { text: "here in both" } }];
   const d1 = oldWorld("share1", { extra: zed }), d2 = oldWorld("share2", { extra: zed });
   const t1 = await xlate(["share1"]), t2 = await xlate(["share2"]);
-  ok(t1.code === 0 && t2.code === 0, "IP24b setup: both worlds translate (the tool's own words if one refuses)", { t1: t1.code, t2: t2.code, out: (t1.code !== 0 ? t1.out : t2.out).slice(-700) });
+  ok(t1.code === 0 && t2.code === 0, "IP24b setup: both worlds translate (the tool's own words if one refuses)", { t1: t1.code, t2: t2.code, ...(t1.code !== 0 && { out1: t1.out.slice(-250) }), ...(t2.code !== 0 && { out2: t2.out.slice(-250) }) });   // the cap of 700 cuts the detail's end: each output is kept short enough to keep its last words
   if (t1.code === 0 && t2.code === 0) {
   const zedIn = (d: string) => readLog(fs.readFileSync(path.join(d, "world.jsonl"), "utf8")).find((e: any) => e.kind === "say" && e.body?.text === "here in both")?.actor;
   const id = zedIn(d1), m1 = JSON.parse(fs.readFileSync(path.join(d1, MANIFEST), "utf8"));
