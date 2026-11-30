@@ -85,6 +85,8 @@ const MUTANTS: [string, string, string | [string, string, string?][], string, st
   ["the index looks in every cell the query's box spans", "shared/protocol/authority/spatial.js", "const x0 = cellOf(min[0]), x1 = cellOf(max[0]),", "const x0 = cellOf(min[0]), x1 = cellOf(min[0]),", ["G3"]],
   ["CONTROL (no-op: must stay green)", "shared/protocol/authority.js", "// ---------- the verb table's bodies", "// ----------  the verb table's bodies", []],
 ];
+// the library GLBs I4 (realGlbs) reads: the tower, the container. Without both its row can't judge, and --mutants skips I4
+const I4_GLBS = ["eidoverse/assets/models/scifi_perimeter_watchtower_standalone_or_with_wall_middle_four_way.glb", "eidoverse/assets/models/scifi_cyberpunk_intermodal_shipping_container_crate_blue.glb"];
 async function runSelf(tree: string, only: string[] | null, timeoutMs = 0) {
   const args = ["bun", path.join(ENGINE, "test/protocol/scale-check.ts"), "--tree", tree, ...(only ? ["--only", only.join(",")] : [])];
   // a copied tree (a mutant, the base) finds the asset library where this checkout does (config.ts: EIDOVERSE_DIR)
@@ -104,8 +106,8 @@ function mutantTree(tag: string) {
 if (argv.includes("--mutants")) {
   let bad = 0, ran = 0; const only = opt("only")?.split(",") ?? null;
   // I4 needs the library's GLBs; without them its row is red for want of them, which would credit its mutant with a kill
-  const LIB = process.env.EIDOVERSE_DIR ?? (await import(ENGINE + "server/config.ts")).LIBRARY_DIR;
-  const noLib = !fs.existsSync(path.join(LIB, "eidoverse/assets/models/scifi_cyberpunk_intermodal_shipping_container_crate_blue.glb"));
+  const LIB = (await import(ENGINE + "server/config.ts")).LIBRARY_DIR;   // config.ts reads EIDOVERSE_DIR itself
+  const noLib = !I4_GLBS.every((g) => fs.existsSync(path.join(LIB, g)));
   for (const [name, file, find, repl, cases] of MUTANTS) {
     if (only && !cases.some((c) => only.includes(c)) && !(only.includes("CONTROL") && !cases.length)) continue;
     if (noLib && cases.length && cases.every((c) => c === "I4")) { console.log(`skip mutant '${name}': the library isn't on this host (${LIB}), so I4 can't judge it`); continue; }
@@ -602,8 +604,8 @@ function scenario() {
 }
 async function realGlbs() {
   const C = await import(TREE + "server/modelcatalogue.ts"); const { LIBRARY_DIR } = await import(TREE + "server/config.ts");
-  const tower = "eidoverse/assets/models/scifi_perimeter_watchtower_standalone_or_with_wall_middle_four_way.glb", box = "eidoverse/assets/models/scifi_cyberpunk_intermodal_shipping_container_crate_blue.glb";
-  if (!fs.existsSync(path.join(LIBRARY_DIR, tower)) || !fs.existsSync(path.join(LIBRARY_DIR, box))) return { skipped: true, why: `the library isn't on this host (${LIBRARY_DIR})` };
+  const [tower, box] = I4_GLBS;
+  if (!I4_GLBS.every((g) => fs.existsSync(path.join(LIBRARY_DIR, g)))) return { skipped: true, why: `the library isn't on this host (${LIBRARY_DIR})` };
   await C.warm([tower, box]);
   const te = C.ENGINE_CATALOGUE.get(tower), be = C.ENGINE_CATALOGUE.get(box);
   const s = session({ catalogue: C.ENGINE_CATALOGUE }); cast(s);
