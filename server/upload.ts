@@ -7,6 +7,7 @@ import { isStoreOriginal, ktx2VariantPath, lodVariantPath, storeShadowsMissing, 
 import { agentTokens, aid1JoinIdentity, sessionOfRequest } from "./auth.ts";
 import { worlds } from "./world.ts";
 import { atomicWrite } from "./fsutil.ts";
+import { storeNew } from "./durable.ts";
 import { ingestHeightmap } from "./heightmap.ts";
 import { readCappedBytes } from "./request-body.ts";
 import { checkFile } from "./buildcheck-queue.ts";
@@ -419,7 +420,7 @@ async function uploadBy(req: Request, url: URL, srv: UploadSrv): Promise<Respons
     const idir = join(OPT_DIR, "store", "images");
     mkdirSync(idir, { recursive: true });
     const irel = `store/images/${ihash}.${kind}`;
-    if (!existsSync(join(OPT_DIR, irel))) { writeFileSync(join(OPT_DIR, irel), body); charge(); }
+    if (storeNew(join(OPT_DIR, irel), body)) charge();
     const iname = (url.searchParams.get("name") ?? "").replace(/\.[a-z0-9]+$/i, "").replace(/[^a-zA-Z0-9 _-]/g, "").slice(0, 64).trim();
     {
       const mp = join(idir, "manifest.json");
@@ -451,7 +452,7 @@ async function uploadBy(req: Request, url: URL, srv: UploadSrv): Promise<Respons
     const adir = join(OPT_DIR, "store", "audio");
     mkdirSync(adir, { recursive: true });
     const arel = `store/audio/${ahash}.${kind}`;
-    if (!existsSync(join(OPT_DIR, arel))) { writeFileSync(join(OPT_DIR, arel), body); charge(); }
+    if (storeNew(join(OPT_DIR, arel), body)) charge();
     const aname = (url.searchParams.get("name") ?? "").replace(/\.[a-z0-9]+$/i, "").replace(/[^a-zA-Z0-9 _-]/g, "").slice(0, 64).trim();
     {
       const mp = join(adir, "manifest.json");
@@ -527,8 +528,8 @@ async function uploadBy(req: Request, url: URL, srv: UploadSrv): Promise<Respons
   const dir = join(OPT_DIR, "store");
   mkdirSync(dir, { recursive: true });
   const rel = `store/${hash}.glb`;
-  const fresh = !existsSync(join(OPT_DIR, rel));
-  if (fresh) { writeFileSync(join(OPT_DIR, rel), body); charge(); }
+  const fresh = storeNew(join(OPT_DIR, rel), body);
+  if (fresh) charge();
   queueOptimize(join(OPT_DIR, rel));
   const upName = (url.searchParams.get("name") ?? "").replace(/\.glb$/i, "").replace(/[^a-zA-Z0-9 _-]/g, "").slice(0, 64).trim();
   const forCatalog = !/^(0|false|no)$/i.test(url.searchParams.get("catalog") ?? "");

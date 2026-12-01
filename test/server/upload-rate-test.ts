@@ -133,4 +133,25 @@ const three = [pngOf(1), pngOf(2), pngOf(3)], threeBytes = three.reduce((n, b) =
     status = r.status; text = await r.text(); }
   finally { console.log = log; uploadBudget.minFreeBytes = was; }
   check("B3c a streamed upload with no Content-Length that would take the disk under the floor is refused 507 once read, and not stored", status === 507 && /disk/.test(text) && stored() === before, { bytes: big.length, status, text: text.slice(0, 80), stored: stored() - before }); }
+const fdNamed = (() => { const fs = require("node:fs"), fd = fs.openSync(OPT, "r"); try { return !!fs.readlinkSync(`/proc/self/fd/${fd}`); } catch { return false; } finally { fs.closeSync(fd); } })();
+if (!fdNamed) check("(no /proc to name fds: the G3-088 rows are skipped)", true);
+else { const fs = require("node:fs"), real = fs.fsyncSync, synced: string[] = [];
+  fs.fsyncSync = (fd: number) => { synced.push(fs.readlinkSync(`/proc/self/fd/${fd}`)); return real(fd); };
+  const blob = async (as: string, body: Uint8Array) => { const url = new URL(`http://x/upload?as=${as}&name=g3088`);
+    const r = await handleUpload(new Request(url, { method: "POST", headers: key, body }), url, { requestIP: () => ({ address: "198.51.100.88" }) });
+    return { status: r.status, body: r.status === 200 ? await r.json() : await r.text() }; };
+  const log = console.log; console.log = () => {};
+  let img: any, aud: any, hm: any, again: any, n0 = 0;
+  try {
+    img = await blob("image", pngOf(88));
+    aud = await blob("audio", new TextEncoder().encode("ID3 g3088 not really an mp3"));
+    hm = await blob("heightmap", pngOf(89));
+    n0 = synced.length; again = await blob("image", pngOf(88));
+  } finally { console.log = log; fs.fsyncSync = real; }
+  const viaTemp = (rel: string) => synced.slice(0, n0).some((p) => p.includes(rel) && p.endsWith(".tmp"));
+  check("G3-088 a new image, sound and heightmap (picture and grid) are each written to a synced temp, then renamed to their name",
+    img.status === 200 && aud.status === 200 && hm.status === 200
+    && viaTemp(img.body.path) && viaTemp(aud.body.path) && viaTemp(hm.body.png) && viaTemp(hm.body.grid), { img, aud, hm, synced });
+  check("G3-088 …and an image already stored isn't written again", again.status === 200 && again.body.path === img.body.path
+    && !synced.slice(n0).some((p) => p.includes(img.body.path)), synced.slice(n0)); }
 S.done();

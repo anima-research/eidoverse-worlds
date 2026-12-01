@@ -1,10 +1,11 @@
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { PNG } from "pngjs";
 import { OPT_DIR } from "./config.ts";
 import { decodeGrid, encodeGrid, setGridLoader, MAX_GRID, shapeParams, shapingOf } from "../shared/terrainshape.js";
 import { terrainParams, makeHeightField } from "../shared/terrainmath.js";
 import { windowLimiter } from "./ratewindow.ts";
+import { storeNew } from "./durable.ts";
 
 const GRID_REF = /^store\/heightmaps\/[0-9a-f]{16}\.json$/;
 setGridLoader((ref: string) => {
@@ -88,8 +89,8 @@ export function ingestHeightmap(body: Uint8Array, hash: string):
   const dir = join(OPT_DIR, "store", "heightmaps");
   mkdirSync(dir, { recursive: true });
   const png = `store/heightmaps/${hash}.png`, grid = `store/heightmaps/${hash}.json`;
-  if (!existsSync(join(OPT_DIR, png))) writeFileSync(join(OPT_DIR, png), body);
-  if (!existsSync(join(OPT_DIR, grid))) writeFileSync(join(OPT_DIR, grid), JSON.stringify(encodeGrid({ w, h, data })));
+  storeNew(join(OPT_DIR, png), body);
+  storeNew(join(OPT_DIR, grid), JSON.stringify(encodeGrid({ w, h, data })));
   return { grid, png, w, h, bits: img.data instanceof Uint16Array ? 16 : img.depth, meta };
 }
 
