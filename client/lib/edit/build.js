@@ -182,10 +182,14 @@ export function select(id) {
  *  working on. */
 export function deselectAll() { deselect(); Sel.clear(); }
 export function deselect() {
-  cancelDrag();
-  for (const f of dragCancels) f();   // the gizmo's drag too
+  endDrags();
   hideInspector();
   followSelection();
+}
+/** End a drag in hand, mesh or gizmo, and nothing else: the selection and its status strip stay (redo and the reset keys). */
+function endDrags() {
+  cancelDrag();
+  for (const f of dragCancels) f();   // the gizmo's drag too
 }
 /** End a drag as Esc does: an armed one puts back all it holds (the samples end), writes nothing, and says so. A deselect, an
  *  undo, leaving build mode or a selection change mid-drag ends it so, then goes ahead (#352 review 8d7c6b9, points 2, 3). */
@@ -526,11 +530,13 @@ export function undo() {
   // the authority's undo {act} of MY last act (it refuses what others changed since)
   deselect(); return Edits.undo();
 }
-/** Redo ends a drag in hand as undo does (Winifred, #352), then redoes. */
-export function redo() { deselect(); return Edits.redo(); }
+/** Redo ends a drag in hand as undo does (Winifred, #352), then redoes. It leaves the selection's status strip as it was, as on
+ *  main: only the drag ends (Winifred, review of c9de09de8). */
+export function redo() { endDrags(); return Edits.redo(); }
 /** A transform reset (panels.js resetTransform) ends a drag in hand first, as undo and redo do: it writes the dragged things, so
- *  a drag carried on through it would move its followers from a lead the reset's answer put back (cold read of #352) */
-function resetKeys(what) { deselect(); bus.emit('edit-reset', what); }
+ *  a drag carried on through it would move its followers from a lead the reset's answer put back (cold read of #352). The
+ *  selection's status strip stays, as on main (Winifred, review of c9de09de8). */
+function resetKeys(what) { endDrags(); bus.emit('edit-reset', what); }
 
 // panels.js installs its remover here (it can't be imported: panels.js imports us): Del acts on every selected thing
 let removeHook = null;

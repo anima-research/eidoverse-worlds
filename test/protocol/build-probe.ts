@@ -677,6 +677,28 @@ try {
       await page(`const W = await import('/lib/edit/writes.js'); for (let k = 0; k < ${resets}; k++) await W.undo(); return true;`);
       await waitDisk(() => tf54() === before54, 6000);
       await onRecord("mm-box"); await onRecord("mm-tbl"); await frames(3); await settle(); }
+    // a transform reset or a redo with no drag in hand leaves the selection's status strip (its name and lock box) as it was, as on main:
+    // they end a drag in hand, they don't deselect (Winifred, review of c9de09de8; the automatic review's should-fix). Each one's own
+    // line (2.2 s) shows over the strip; the row waits for the strip to come back under it
+    { const stripBack = () => waitFor(`import('/lib/ui/ui.js').then((u) => u.statusShown() === 'selection' && !!document.querySelector('#hintbar [data-bact="lock"]'))`, 6000);
+      const B0 = pose("mm-box");
+      await page(`const b = await import('/lib/edit/build.js'); b.setTool('move'); b.select('mm-box'); return true;`);
+      const shown = await stripBack();
+      await key("KeyG", { altKey: true });
+      const reset = await waitDisk(() => !near(pose("mm-box"), B0), 6000); await onRecord("mm-box");
+      const afterReset = await stripBack();
+      // the reset undone and the box selected again: the same for a redo of it
+      await page(`await (await import('/lib/edit/writes.js')).undo(); return true;`); await waitDisk(() => near(pose("mm-box"), B0), 6000); await onRecord("mm-box");
+      await page(`(await import('/lib/edit/build.js')).select('mm-box'); return true;`);
+      const canRedo = await waitFor(`globalThis.__editWrites().redo.length > 0`), shown2 = await stripBack();
+      await key("KeyZ", { ctrlKey: true, shiftKey: true });
+      const redone = await waitDisk(() => !near(pose("mm-box"), B0), 6000); await onRecord("mm-box");
+      const afterRedo = await stripBack();
+      check("MM68 Alt+G and a redo with no drag in hand leave the selection's status strip (its name and lock box) on the bar under their own line",
+        shown && reset && afterReset && canRedo && shown2 && redone && afterRedo, { shown, reset, afterReset, canRedo, shown2, redone, afterRedo, bar: await statusLine() });
+      // the redone reset undone, so the rows after start from the scene they had
+      await page(`await (await import('/lib/edit/writes.js')).undo(); return true;`); await waitDisk(() => near(pose("mm-box"), B0), 6000);
+      await onRecord("mm-box"); await frames(3); await settle(); }
     // the followers' selection boxes move with their things during a group drag (Winifred, review of 400af0c51, 3): panels.js draws a
     // box for each selected thing after the first, and the drag moves the followers without a selection or an entity event
     { const at55 = await evalJson(`__mmPress('mm-box', 'mm-tbl')`);
