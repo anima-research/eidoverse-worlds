@@ -2854,7 +2854,8 @@
   "fields": {
    "entities": "int",
    "guestEntities": "int",
-   "avatar": "int"
+   "avatar": "int",
+   "shaderKB": "int"
   },
   "ranges": {
    "entities": {
@@ -2865,22 +2866,28 @@
    },
    "avatar": {
     "min": 1
+   },
+   "shaderKB": {
+    "min": 1
    }
   },
   "absentMeans": {
    "entities": "this server's current default (schema reports it); it may change",
    "guestEntities": "this server's current default (schema reports it); it may change",
-   "avatar": "this server's current default (schema reports it); it may change. Not enforced yet"
+   "avatar": "this server's current default (schema reports it); it may change. Not enforced yet",
+   "shaderKB": "the engine's default (schema reports it); it may change"
   },
   "docs": {
    "entities": "the whole world's entities: every one but @world, sockets included (absent: this server's default; at most the server's ceiling)",
    "guestEntities": "all account-less people's entities together: what people without an account made that still stands here, sockets included (absent: this server's default)",
-   "avatar": "one worn avatar's entity tree, at most: the largest one avatar may be, checked when it's worn and not counted in entities (absent: this server's default); not enforced yet: no avatar trees exist"
+   "avatar": "one worn avatar's entity tree, at most: the largest one avatar may be, checked when it's worn and not counted in entities (absent: this server's default); not enforced yet: no avatar trees exist",
+   "shaderKB": "one shader stage's generated source, at most, in KB: a visitor's WebGL client draws anything whose shader is longer with a plain material instead, so a giant shader can't freeze their browser (absent: the engine's default; no ceiling; WebGPU isn't checked)"
   },
   "units": {
    "entities": "entities",
    "guestEntities": "entities",
-   "avatar": "entities"
+   "avatar": "entities",
+   "shaderKB": "KB of generated shader source, per stage"
   },
   "on": "world"
  },

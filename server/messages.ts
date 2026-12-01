@@ -69,6 +69,14 @@ export function relayLossy(w: Pick<World, "clients">, msg: unknown, except?: Cli
   const data = JSON.stringify(msg);
   for (const t of w.clients) if (t !== except && (t.ws.getBufferedAmount?.() ?? 0) <= FRAME_SKIP_BUFFERED) t.ws.send(data);
 }
+/** At most 32 shader-refused lines per connection, and 10 in any 10 s (a page sends one per refused material). */
+const shaderReports = new WeakMap<Client, { n: number; ts: number[] }>();
+function admitShaderReport(c: Client): boolean {
+  const now = Date.now(), r = shaderReports.get(c) ?? { n: 0, ts: [] };
+  r.ts = r.ts.filter((t) => now - t < 10_000);
+  if (r.n >= 32 || r.ts.length >= 10) { shaderReports.set(c, r); return false; }
+  r.n++; r.ts.push(now); shaderReports.set(c, r); return true;
+}
 export const MESSAGES: Record<string, (ctx: MsgCtx, msg: any) => void> = {
   "history": ({ c, ws, now, expel }, msg) => {
     // Speech is arrival-only: a page holds only lines said since its identity's earliest connection here arrived,
@@ -345,6 +353,20 @@ export const MESSAGES: Record<string, (ctx: MsgCtx, msg: any) => void> = {
   // the broker: roaming renderers, PNG validation, the generation check)
   "capture-capabilities": ({ c }, msg) => { if (c.world) screenshots.configure(c, msg.capture); },
   "capture-result": ({ c }, msg) => { screenshots.receive(c, msg); },
+  // a WebGL client refused a shader over the world's shader budget (@world.capacity.shaderKB; client/lib/render/syncgate.js):
+  // one line in the flight recorder, so an agent learns it as a viewer does from their chip (world_debug, kind 'shader').
+  // The client's claim, never logged; numbers and a sanitized name only, and capped per connection.
+  "shader-refused": ({ c }, msg) => {
+    if (!c.world) return;
+    const n = (v: unknown, top: number) => { const x = Number(v); return Number.isFinite(x) && x >= 0 ? Math.min(Math.round(x), top) : 0; };
+    const kb = (chars: number) => Math.ceil(chars / 1000);
+    const id = typeof msg.id === "string" && /^[\w:@./%-]{1,64}$/.test(msg.id) ? msg.id : null;   // % : an escaped id (shared/protocol/names.js)
+    const what = String(msg.what ?? "").replace(/[^\w .:/-]/g, "").replace(/\s+/g, " ").trim().slice(0, 80) || "a shader";
+    const fs = n(msg.fs, 1e9), vs = n(msg.vs, 1e9), budget = n(msg.budget, 1e9);
+    if (Math.max(fs, vs) <= budget * 1000 || !admitShaderReport(c)) return;   // not over its own budget: not a refusal
+    c.world.debug("shader", { who: c.id, ...(id ? { id } : {}), fs, vs, budget,
+      line: `${c.id}'s WebGL client refused a shader over this world's shader budget: "${what}"${id ? ` (${id})` : ""}, ${kb(Math.max(fs, vs))} KB against a budget of ${budget} KB per shader, so it is drawn more simply there. A smaller shader fits; the owner can raise @world.capacity.shaderKB` });
+  },
   "world-bans": ({ c, ws, now, expel }, msg) => {
     // Who is banned from this world: for people holding a moderation power here (PROTOCOL §7); ended bans aren't listed.
     if (!c.world) return;

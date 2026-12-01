@@ -150,9 +150,12 @@ globalThis.__xrPassSplit = separateXRPass(renderer);
 // An emulator's null eye framebuffer is the default framebuffer, not a WeakMap key (xr_nullfb.js). Installs only for a session whose layer has one — never on hardware.
 globalThis.__xrNullFb = tolerateNullXRFramebuffer(renderer);
 // No pipeline links on the render path: a missed warm pops in late instead of freezing the browser (syncgate.js). ?syncgate=0 = census only.
-globalThis.__syncGate = installSyncGate(renderer, { tee: (l, now) => (now ? teeNow(l) : tee(l)), gate: CONFIG.params.get('syncgate') !== '0' });
+// The same hook refuses any shader over the budget before the GL sees it (shared/shaderbudget.js); ?shaderkb=N sets it for this page.
+globalThis.__syncGate = installSyncGate(renderer, { tee: (l, now) => (now ? teeNow(l) : tee(l)), gate: CONFIG.params.get('syncgate') !== '0', budgetParam: CONFIG.params.get('shaderkb') });
 // A lost context (GPU watchdog reset, driver crash) goes back to the live world instead of a black canvas (gpulost.js).
-globalThis.__gpuLost = installGpuLostRecovery({ canvas, renderer, tee, onStop: (why, rule) => bus.emit('gpu-lost-stop', { why, rule }) });
+// …and a loss while an over-default shader compiles makes the next boot use the default budget (syncgate.js RECOVERY).
+globalThis.__gpuLost = installGpuLostRecovery({ canvas, renderer, tee, onStop: (why, rule) => bus.emit('gpu-lost-stop', { why, rule }),
+  onLost: () => { if (globalThis.__syncGate?.noteContextLost?.()) tee('[gpu] a shader over the default budget was compiling: the next boot uses the default shader budget'); } });
 // the splash watchdog (index.html) stops worrying: modules resolved and the
 // GPU answered — everything past this point can report its own failures
 globalThis.__ewEngineUp = true;

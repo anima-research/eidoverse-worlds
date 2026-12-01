@@ -22,6 +22,7 @@ import { initWorldQuad } from './lib/xr/worldquad.js';
 import { foldParity } from './lib/debug/parity.js';
 import { initModelsRealizer, reconcileModels, residencyDebug, setResidencyFocus, drainPromoteTail } from './lib/realize/models.js';
 import { initEnvironmentRealizer } from './lib/realize/environment.js';
+import { initShaderBudget } from './lib/realize/shaderbudget.js';
 import { initSocialRealizer } from './lib/realize/social.js';
 import { initStructureRealizer } from './lib/realize/structure.js';
 import { initStructureUI } from './lib/edit/structure_ui.js';
@@ -160,6 +161,7 @@ setSnapReadiness(async (follow) => {
 });
 // The realizers project folded state into the scene; wired before connect() so the first snapshot's hydrated event
 // finds them listening. livechat.js takes the fold-inert live verbs off the 'live-entry' bus.
+initShaderBudget();   // @world.capacity.shaderKB → the WebGL gate (render/syncgate.js), its plain fallback, and who is told
 initModelsRealizer();
 initEnvironmentRealizer();
 initSocialRealizer();

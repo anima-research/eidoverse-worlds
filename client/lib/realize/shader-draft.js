@@ -35,8 +35,12 @@ function graphOf(code) {
   graphs.set(code, g);
   return g;
 }
+// code whose dressed material a WebGL client refused over the world's shader budget (render/syncgate.js): read as absent
+// for the rest of the visit, so the thing shows its own material, as it does for code that doesn't compile
+const refusedCode = new Set();
+export function refuseShaderCode(code) { if (typeof code === 'string') refusedCode.add(code); }
 const read = (v) => {
-  if (!v || typeof v !== 'object' || Array.isArray(v) || typeof v.code !== 'string') return null;
+  if (!v || typeof v !== 'object' || Array.isArray(v) || typeof v.code !== 'string' || refusedCode.has(v.code)) return null;
   const graph = graphOf(v.code); if (!graph) return null;
   return { code: v.code, graph, params: v.params && typeof v.params === 'object' && !Array.isArray(v.params) ? v.params : null };
 };

@@ -37,12 +37,13 @@ export function recoveryUrl(href) {
   return u.toString();
 }
 
-export function installGpuLostRecovery({ canvas, renderer, tee = () => {}, onStop = () => {}, win = globalThis }) {
+export function installGpuLostRecovery({ canvas, renderer, tee = () => {}, onStop = () => {}, onLost = () => {}, win = globalThis }) {
   let handled = false;
   const store = win.sessionStorage;
   const handle = (why) => {
     if (handled) return;
     handled = true;
+    try { onLost(why); } catch { /* the reload matters more */ }
     let recent = [];
     try { recent = JSON.parse(store?.getItem(GPU_LOST_KEY) || '[]'); } catch {}
     const act = gpuLostAction(Date.now(), recent);
