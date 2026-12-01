@@ -1,6 +1,3 @@
-// server/statecache-verify.ts — a Worker that re-derives a world's state from genesis (the log's first coversIndex+1 lines folded and
-// chained, plus their views via server/foldviews.ts) so server/livehost.ts can check the cache it booted from (server/statecache.ts).
-// Peak RAM is about an eager boot's: the cache buys boot latency, not memory.
 import fs from "node:fs";
 import { readLog, fold } from "../shared/protocol/fold.js";
 import { chainStep } from "../shared/protocol/authority/storage.js";

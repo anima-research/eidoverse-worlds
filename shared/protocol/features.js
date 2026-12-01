@@ -1,6 +1,3 @@
-// shared/protocol/features.js — feature declarations (docs/decisions/LOG-VOCABULARY.md §F F-1): genesis.body.requires, governance.body.requiresAdd.
-// Pure: the fold (fold.js checkGenesis, fold) calls in here; this module decides what the lists mean.
-
 /** namespace:name@major, ≤ 88 characters (LOG-VOCABULARY §F; this grammar's longest is 86); a new major is a new id. */
 export const FEATURE_ID = /^[a-z][a-z0-9-]{0,31}:[a-z][a-z0-9-]{0,47}@[1-9][0-9]{0,3}$/;
 export const MAX_FEATURES = 64;
@@ -24,7 +21,6 @@ export function checkRequires(list, at = "requires") {
 /** The monotonic union: `current` plus `add` (both checked lists). `add` may not remove, reorder or repeat what is there. */
 export function requiresAdd(current, add) {
   const bad = checkRequires(add, "requiresAdd"); if (bad) return { ok: false, ...bad };
-  // a governance decision that changes nothing is invalid (gov.py; docs/decisions/LOG-VOCABULARY.md §2.3)
   if (!add.length) return { ok: false, code: "requiresAdd-empty", detail: "requiresAdd adds at least one feature id" };
   const have = new Set(current);
   const dup = add.find((id) => have.has(id)); if (dup !== undefined) return { ok: false, code: "requiresAdd-present", detail: `${dup} is already required` };

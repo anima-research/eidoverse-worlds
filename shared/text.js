@@ -1,13 +1,3 @@
-// text — words a builder writes into the world (a sign, a story, a picture's description). Pure: the authority, the
-// editor (shared/editschema.js), the renderer (client/lib/realize/texts.js) and the agent describers all use these, so they
-// can't disagree about what a string is, how long it is, or how it wraps.
-//
-//   graphemes(s)            how long a string is, the way a reader counts it: a ZWJ family emoji is 1, a CJK character
-//                           is 1, "é" written as e + U+0301 is 1 (Intl.Segmenter; Bun and every browser have it)
-//   cleanText(s, {lines})   null, or why the authority refuses it (bidi overrides spoof, controls hide, zalgo smears)
-//   quoted(s, max)          «…» with any « » inside escaped, so author text reads as data and can't close its own quote
-//   layoutLines(text, w, m) the sign's line breaks, by words, falling back to graphemes for a word wider than a line
-//                           (CJK, a URL): m(str) → width in the same unit as w
 const SEG = typeof Intl !== 'undefined' && Intl.Segmenter ? new Intl.Segmenter(undefined, { granularity: 'grapheme' }) : null;
 const WORDS = typeof Intl !== 'undefined' && Intl.Segmenter ? new Intl.Segmenter(undefined, { granularity: 'word' }) : null;
 
@@ -23,7 +13,7 @@ export const graphemes = (s) => graphemeList(s).length;
 // as "exe.txt"). The marks LRM U+200E, RLM U+200F and ALM U+061C only nudge neutral characters, and are kept.
 const BIDI = /[‪-‮⁦-⁩]/;
 const COMBINING = /\p{M}/gu;
-export const MAX_MARKS = 3;   // combining marks on one grapheme: Vietnamese stacks 2, Devanagari 2–3; zalgo stacks dozens
+export const MAX_MARKS = 3;
 const hex = (c) => 'U+' + c.codePointAt(0).toString(16).toUpperCase().padStart(4, '0');
 
 /** null when s is clean; else {why, fix}. lines: true allows \n (a sign's, a story's), false a single line (a title). */
@@ -78,9 +68,9 @@ export function layoutLines(text, width, measure) {
     for (const w of words) {
       if (measure(line + w) <= width) { line += w; continue; }
       if (line.trim()) push(); else line = '';
-      if (/^\s+$/.test(w)) continue;                       // a space never starts a line
+      if (/^\s+$/.test(w)) continue;
       if (measure(w) <= width) { line = w; continue; }
-      for (const g of graphemeList(w)) {                   // a word wider than the line: break it by character
+      for (const g of graphemeList(w)) {
         if (line && measure(line + g) > width) push();
         line += g;
       }

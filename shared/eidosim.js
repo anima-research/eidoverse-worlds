@@ -6,22 +6,20 @@
 // constraint coefficients after Ross Nordby). Per substep: integrate velocities → warm start → push (normal only, soft)
 // → integrate positions → relax (normal rigid + friction). See spec/PHYSICS.md §3.
 export const VERSION = "eidosim@1.0.0";
-export const _test = {};   // internals exposed to the engine's tests only
+export const _test = {};
 
 const LINEAR_SLOP = 0.005, SPECULATIVE = 4 * LINEAR_SLOP;
 const CONTACT_HERTZ = 30, CONTACT_ZETA = 10, CONTACT_SPEED = 3;
-const JOINT_HERTZ = 60, JOINT_ZETA = 2;   // Box3D joint.c:30 (constraintHertz, constraintDampingRatio)
+const JOINT_HERTZ = 60, JOINT_ZETA = 2;
 const SLEEP_LINEAR = 0.05, SLEEP_TIME = 0.5, MIN_FRICTION_WEIGHT = 0.01, WARM_MATCH = 0.05;
 const PI = Math.PI;
 
-// ---- small vector kit (arrays; allocation is fine for v0) ----
 const add = (a, b) => [a[0] + b[0], a[1] + b[1], a[2] + b[2]];
 const sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
 const scl = (a, s) => [a[0] * s, a[1] * s, a[2] * s];
 const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 const crs = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
 const len = (a) => Math.sqrt(dot(a, a));
-// quaternion [x, y, z, w]
 const qmul = (a, b) => [
   a[3] * b[0] + a[0] * b[3] + a[1] * b[2] - a[2] * b[1],
   a[3] * b[1] - a[0] * b[2] + a[1] * b[3] + a[2] * b[0],
@@ -32,13 +30,10 @@ const qnorm = (q) => { const l = Math.sqrt(q[0] * q[0] + q[1] * q[1] + q[2] * q[
 const qrot = (q, v) => { const t = scl(crs(q, v), 2); return add(add(v, scl(t, q[3])), crs(q, t)); };
 const axesOf = (q) => [qrot(q, [1, 0, 0]), qrot(q, [0, 1, 0]), qrot(q, [0, 0, 1])];
 
-// GYROSCOPIC term (Box3D solver.c:105–163, after Catto): solve I(ω2 − ω1) + h ω2 × Iω2 = 0 for ω2 in the body frame
-// with one Newton step (B3_GYROSCOPIC_ITERATIONS = 1). Our local inertia is diagonal, so the Jacobian's off-diagonal
-// inertia terms vanish. Without it ω, not L, is conserved.
 function gyro(b, h) {
   if (b.invMass === 0) return;
   const i0 = 1 / b.invIl[0], i1 = 1 / b.invIl[1], i2 = 1 / b.invIl[2], o1 = qrot(qconj(b.q), b.w);
-  const [w1, w2, w3] = o1, Iw1 = i0 * w1, Iw2 = i1 * w2, Iw3 = i2 * w3;   // ω2 = ω1 initially, so dω = 0
+  const [w1, w2, w3] = o1, Iw1 = i0 * w1, Iw2 = i1 * w2, Iw3 = i2 * w3;
   const r = [h * (w2 * Iw3 - w3 * Iw2), h * (w3 * Iw1 - w1 * Iw3), h * (w1 * Iw2 - w2 * Iw1)];
   const J = [i0, h * (Iw3 - w3 * i1), h * (w2 * i2 - Iw2),
              h * (w3 * i0 - Iw3), i1, h * (Iw1 - w1 * i2),
@@ -52,7 +47,6 @@ function softness(hertz, zeta, h) {
   return { biasRate: omega / a1, massScale: a2 * a3, impulseScale: a3 };
 }
 
-// ---- bodies ----
 function makeBody(spec, index, density) {
   const st = !!spec.static;
   const b = { index, uid: spec.uid ?? index, shape: spec.shape, half: spec.half, radius: spec.radius, static: st, noSleep: !!spec.noSleep, ccd: !!spec.ccd,
@@ -67,7 +61,6 @@ function makeBody(spec, index, density) {
   b.ext = b.shape === "sphere" ? b.radius : Math.max(...b.half);
   return b;
 }
-// world-space inverse inertia R diag(invIl) Rᵀ, cached per step in b.iw (row-major 3×3), as Box3D does in prepare
 const qmat = (q) => { const [x, y, z, w] = q; return [1 - 2 * (y * y + z * z), 2 * (x * y - z * w), 2 * (x * z + y * w),
   2 * (x * y + z * w), 1 - 2 * (x * x + z * z), 2 * (y * z - x * w), 2 * (x * z - y * w), 2 * (y * z + x * w), 1 - 2 * (x * x + y * y)]; };
 function updateInertia(b) {
@@ -78,7 +71,6 @@ function updateInertia(b) {
 }
 const mv = (m, x) => [m[0] * x[0] + m[1] * x[1] + m[2] * x[2], m[3] * x[0] + m[4] * x[1] + m[5] * x[2], m[6] * x[0] + m[7] * x[1] + m[8] * x[2]];
 const invI = (b, x) => mv(b.iw, x);
-// inverse of a symmetric 3×3 (row-major) by cofactors; a singular one gives zero (no constraint)
 function inv3(m) {
   const c0 = m[4] * m[8] - m[5] * m[7], c1 = m[5] * m[6] - m[3] * m[8], c2 = m[3] * m[7] - m[4] * m[6], det = m[0] * c0 + m[1] * c1 + m[2] * c2;
   if (!(Math.abs(det) > 0)) return [0, 0, 0, 0, 0, 0, 0, 0, 0];
@@ -87,13 +79,13 @@ function inv3(m) {
           c1 * d, (m[0] * m[8] - m[2] * m[6]) * d, (m[2] * m[3] - m[0] * m[5]) * d,
           c2 * d, (m[1] * m[6] - m[0] * m[7]) * d, (m[0] * m[4] - m[1] * m[3]) * d];
 }
-const skewMS = (r, M) => {   // −[r]× M [r]× (3×3, row-major)
+const skewMS = (r, M) => {
   const S = [0, -r[2], r[1], r[2], 0, -r[0], -r[1], r[0], 0], T = new Array(9), o = new Array(9);
   for (let i = 0; i < 3; i++) for (let j = 0; j < 3; j++) T[i * 3 + j] = M[i * 3] * S[j] + M[i * 3 + 1] * S[3 + j] + M[i * 3 + 2] * S[6 + j];
   for (let i = 0; i < 3; i++) for (let j = 0; j < 3; j++) o[i * 3 + j] = -(S[i * 3] * T[j] + S[i * 3 + 1] * T[3 + j] + S[i * 3 + 2] * T[6 + j]);
   return o;
 };
-function solve3(m, b) {   // m x = b by Cramer's rule (fixed operation order)
+function solve3(m, b) {
   const [a, bb, c, d, e, f, g, h, i] = m, A = e * i - f * h, B = -(d * i - f * g), C = d * h - e * g, det = a * A + bb * B + c * C;
   if (det === 0) return [0, 0, 0];
   const id = 1 / det;
@@ -109,20 +101,19 @@ function aabb(b) {
   return [b.p[0] - e[0], b.p[1] - e[1], b.p[2] - e[2], b.p[0] + e[0], b.p[1] + e[1], b.p[2] + e[2]];
 }
 
-// ---- narrowphase: each returns { n (A→B), pts: [{ p (world), s (separation), id }] } or null ----
 function sphereSphere(A, B, M) {
   const d = sub(B.p, A.p), dist = len(d), s = dist - A.radius - B.radius;
   if (s > M) return null;
   const n = dist > 1e-12 ? scl(d, 1 / dist) : [0, 1, 0];
   return { n, pts: [{ p: add(A.p, scl(n, A.radius + 0.5 * s)), s, id: 0 }] };
 }
-function boxSphere(A, B, M) {   // A box, B sphere
+function boxSphere(A, B, M) {
   const l = qrot(qconj(A.q), sub(B.p, A.p)), h = A.half;
   const c = [Math.max(-h[0], Math.min(h[0], l[0])), Math.max(-h[1], Math.min(h[1], l[1])), Math.max(-h[2], Math.min(h[2], l[2]))];
   let nl, s, onBox;
   const d = sub(l, c), dl = len(d);
   if (dl > 1e-12) { nl = scl(d, 1 / dl); s = dl - B.radius; onBox = c; }
-  else {   // centre inside: push out along the axis of least penetration
+  else {
     let k = 0, best = Infinity;
     for (let i = 0; i < 3; i++) { const pen = h[i] - Math.abs(l[i]); if (pen < best) { best = pen; k = i; } }
     nl = [0, 0, 0]; nl[k] = l[k] < 0 ? -1 : 1; s = -best - B.radius; onBox = l.slice(); onBox[k] = nl[k] * h[k];
@@ -132,10 +123,7 @@ function boxSphere(A, B, M) {   // A box, B sphere
   return { n, pts: [{ p: add(pb, scl(n, 0.5 * s)), s, id: 0 }] };
 }
 
-// FEATURE IDS: every polygon vertex is where two LINES cross: an incident-face edge (labels 0–3) or a
-// reference side plane (4–7). A clip point lies on the segment's shared line and the clipping plane, so the label pair
-// {min, max} names it uniquely and stably: id = min·8 + max ∈ [0, 63].
-function clipPoly(poly, axis, offset, label) {   // keep dot(p, axis) <= offset; poly: [{p, l: [line, line]}]
+function clipPoly(poly, axis, offset, label) {
   const out = [];
   for (let i = 0; i < poly.length; i++) {
     const a = poly[i], b = poly[(i + 1) % poly.length], da = dot(a.p, axis) - offset, db = dot(b.p, axis) - offset;
@@ -157,12 +145,12 @@ function reduce4(pts, n) {
   let i4 = -1; best = -Infinity; for (let i = 0; i < pts.length; i++) { if (i === i1 || i === i2 || i === i3) continue; const a = (a3 < 0 ? 1 : -1) * area(pts[i1], pts[i2], pts[i]); if (a > best) { best = a; i4 = i; } }
   return [i1, i2, i3, i4].filter((i) => i >= 0).sort((a, b) => a - b).map((i) => pts[i]);
 }
-function faceContact(R, I, rf, n, flip, M) {   // reference box R, face axis rf, n = outward normal of R's face toward I
+function faceContact(R, I, rf, n, flip, M) {
   const ra = axesOf(R.q), ia = axesOf(I.q);
   let k = 0, best = -1; for (let j = 0; j < 3; j++) { const d = Math.abs(dot(ia[j], n)); if (d > best) { best = d; k = j; } }
   const sk = dot(ia[k], n) > 0 ? -1 : 1, inc = add(I.p, scl(ia[k], sk * I.half[k]));
   const u = (k + 1) % 3, v = (k + 2) % 3, eu = scl(ia[u], I.half[u]), ev = scl(ia[v], I.half[v]);
-  let poly = [[1, 1], [-1, 1], [-1, -1], [1, -1]].map(([a, b], i) => ({ p: add(inc, add(scl(eu, a), scl(ev, b))), l: [(i + 3) % 4, i] }));   // vertex i joins edges i−1 and i
+  let poly = [[1, 1], [-1, 1], [-1, -1], [1, -1]].map(([a, b], i) => ({ p: add(inc, add(scl(eu, a), scl(ev, b))), l: [(i + 3) % 4, i] }));
   const refC = add(R.p, scl(n, R.half[rf]));
   for (let m = 1; m <= 2; m++) {
     const j = (rf + m) % 3, ax = ra[j], c = dot(R.p, ax);
@@ -170,7 +158,7 @@ function faceContact(R, I, rf, n, flip, M) {   // reference box R, face axis rf,
     poly = clipPoly(poly, scl(ax, -1), -c + R.half[j], 3 + 2 * m); if (!poly.length) return null;
   }
   const pts = [];
-  for (const q of poly) { const s = dot(sub(q.p, refC), n); if (s <= M) pts.push({ p: sub(q.p, scl(n, 0.5 * s)), s, id: (((flip ? 3 : 0) + rf) * 3 + k) * 64 + lineId(q.l) }); }   // face ids < 1152; edge ids 4096+
+  for (const q of poly) { const s = dot(sub(q.p, refC), n); if (s <= M) pts.push({ p: sub(q.p, scl(n, 0.5 * s)), s, id: (((flip ? 3 : 0) + rf) * 3 + k) * 64 + lineId(q.l) }); }
   if (!pts.length) return null;
   return { n: flip ? scl(n, -1) : n, pts: reduce4(pts, n) };
 }
@@ -184,15 +172,12 @@ function boxBox(A, B, M) {
     L = ub[i]; s = Math.abs(dot(T, L)) - eb[i] - proj(L, ua, ea); if (s > M) return null;
     if (s > fb.s) fb = { s, kind: "B", i, L };
   }
-  // hysteresis (Box2D's rule): A's face is the reference unless B's separates clearly more, so a near-tie between two
-  // stacked boxes can't flip the reference face, and with it every feature id, from one step to the next
   const bestFace = fb.s > 0.98 * fa.s + 0.5 * LINEAR_SLOP ? fb : fa;
   for (let i = 0; i < 3; i++) for (let j = 0; j < 3; j++) {
     let L = crs(ua[i], ub[j]); const l = len(L); if (l < 1e-6) continue; L = scl(L, 1 / l);
     const s = Math.abs(dot(T, L)) - proj(L, ua, ea) - proj(L, ub, eb); if (s > M) return null;
     if (s > bestEdge.s) bestEdge = { s, i, j, L };
   }
-  // prefer faces unless an edge axis separates clearly more (stable manifolds for resting stacks)
   const edge = () => {
     if (bestEdge.s === -Infinity) return null;
     const { i, j } = bestEdge; let n = bestEdge.L; if (dot(n, T) < 0) n = scl(n, -1);
@@ -208,13 +193,9 @@ function boxBox(A, B, M) {
   if (bestEdge.s > 0.95 * bestFace.s + LINEAR_SLOP && bestEdge.s > bestFace.s) return edge();
   const f = bestFace;
   const face = f.kind === "A" ? faceContact(A, B, f.i, dot(f.L, T) >= 0 ? f.L : scl(f.L, -1), false, M)
-    : faceContact(B, A, f.i, dot(f.L, T) <= 0 ? f.L : scl(f.L, -1), true, M);   // B's face normal pointing toward A
-  // within reach but clipping kept no point (a face chosen where an edge axis is the true separation, or a corner over an
-  // edge): fall back to the edge pair, never to "no contact" (a few percent of near poses would have no manifold)
+    : faceContact(B, A, f.i, dot(f.L, T) <= 0 ? f.L : scl(f.L, -1), true, M);
   return face ?? edge();
 }
-// a LOWER BOUND on the distance between two shapes (exact for any pair with a sphere; for box–box, the largest SAT
-// separation over the 15 axes, ≤ the true distance), so conservative advancement never steps past a surface
 function distLB(A, B) {
   if (A.shape === "sphere" && B.shape === "sphere") { const d = sub(B.p, A.p); return len(d) - A.radius - B.radius; }
   if (A.shape !== "sphere" && B.shape !== "sphere") {
@@ -237,11 +218,6 @@ function collide(A, B, M) {
   const m = boxSphere(B, A, M); if (!m) return null; m.n = scl(m.n, -1); return m;
 }
 
-// ---- ground (a height field) ----
-// One normal per manifold, the field's slope under the body's centre (central differences, exact ops); each corner (box) or
-// the sphere's lowest point gives a point whose separation is its height above the field measured along that normal. The
-// speculative margin grows with how fast the body closes on the ground this step (its normal speed plus its spin's reach),
-// so a fast body meets the field before passing it: the field is continuous, so its tangent plane is no phantom.
 const FIELD_EPS = 0.01;
 function groundContact(height, b, dt) {
   const x = b.p[0], z = b.p[2];
@@ -263,13 +239,10 @@ function groundContact(height, b, dt) {
   return pts.length ? { n, pts: reduce4(pts, n) } : null;
 }
 
-// ---- world ----
 export function createWorld({ gravity = [0, -9.81, 0], substeps = 4, friction = 0.6, density = 1, contactHertz = CONTACT_HERTZ, ground = null } = {}, from = null) {
   const bodies = [], joints = [];
   const WORLD = { index: -1, static: true, invMass: 0, invIl: [0, 0, 0], iw: [0, 0, 0, 0, 0, 0, 0, 0, 0], p: [0, 0, 0], q: [0, 0, 0, 1], v: [0, 0, 0], w: [0, 0, 0], awake: false, dR: [1, 0, 0, 0, 1, 0, 0, 0, 1] };
   const simBody = (i) => (i < 0 ? WORLD : bodies[i]);
-  // ground: a height function y = height(x, z) (exact ops, so every runtime agrees), a static collider under everything.
-  // Not part of exportState: whoever restores a world passes the same function again.
   const GROUND = ground ? { uid: -2, index: -2, shape: "field", height: ground.height, static: true, rolling: ground.rollingResistance ?? 0, invMass: 0, invIl: [0, 0, 0], iw: [0, 0, 0, 0, 0, 0, 0, 0, 0],
     p: [0, 0, 0], q: [0, 0, 0, 1], v: [0, 0, 0], w: [0, 0, 0], awake: false, dR: [1, 0, 0, 0, 1, 0, 0, 0, 1], p0: [0, 0, 0], q0c: [0, 0, 0, 1], ext: 0, half: [0, 0, 0], friction: ground.friction ?? friction, combine: ground.frictionCombine ?? "average" } : null;
   let manifolds = [], prevImpulses = new Map(), prevManifold = new Map(), prevByPair = new Map();
@@ -278,12 +251,11 @@ export function createWorld({ gravity = [0, -9.81, 0], substeps = 4, friction = 
     addBody(spec) { const b = makeBody(spec, bodies.length, density); b.spec = spec; if (b.friction === undefined) b.friction = friction; bodies.push(b); return b.index; },
     setVelocity(i, v, w = [0, 0, 0]) { const b = bodies[i]; b.v = v.slice(); b.w = w.slice(); b.sleepTime = 0; b.awake = true; },
     applyImpulse(i, P, at) { const b = bodies[i]; if (!b.invMass) return; updateInertia(b); b.v = add(b.v, scl(P, b.invMass)); b.w = add(b.w, invI(b, crs(sub(at, b.p), P))); b.sleepTime = 0; b.awake = true; },
-    // joints: type "point" | "hinge" (axis) | "fixed"; anchor `at` and `axis` in world space at creation; a or b < 0 = the world
     addJoint({ type, a, b, at, axis }) {
       const A = simBody(a), B = simBody(b);
       const j = { type, a, b, alive: true, lA: qrot(qconj(A.q), sub(at, A.p)), lB: qrot(qconj(B.q), sub(at, B.p)), lin: [0, 0, 0], ang: [0, 0, 0] };
       if (type === "hinge") { const ax = scl(axis, 1 / len(axis)); j.axA = qrot(qconj(A.q), ax); j.axB = qrot(qconj(B.q), ax); }
-      if (type === "fixed") j.rel0 = qmul(qconj(A.q), B.q);   // B's orientation in A's frame at creation
+      if (type === "fixed") j.rel0 = qmul(qconj(A.q), B.q);
       joints.push(j); for (const x of [A, B]) if (!x.static) { x.awake = true; x.sleepTime = 0; }
       return joints.length - 1;
     },
@@ -291,8 +263,6 @@ export function createWorld({ gravity = [0, -9.81, 0], substeps = 4, friction = 
     step(dt) { stepWorld(dt); },
     state() { return bodies.map((b) => [...b.p, ...b.q, ...b.v]); },
     asleep() { return bodies.map((b) => b.static || !b.awake); },
-    // The whole persistent state as plain JSON, exact: a world built from it with createWorld(opts, it) steps bit-identically
-    // to this one (warm starts, sleep tags and the step counter included). Everything else is rebuilt every step.
     exportState() {
       const cp = (x) => (x === undefined ? null : JSON.parse(JSON.stringify(x)));
       return { stepNo,
@@ -331,17 +301,11 @@ export function createWorld({ gravity = [0, -9.81, 0], substeps = 4, friction = 
   function stepWorld(dt) {
     stepNo++;
     const h = dt / substeps;
-    const hz = Math.min(contactHertz, 0.125 * substeps / dt);   // Box3D's cap (physics_world.c:1126): stiffness is bounded by the substep rate
+    const hz = Math.min(contactHertz, 0.125 * substeps / dt);
     const soft = softness(hz, CONTACT_ZETA, h), softStatic = softness(2 * hz, CONTACT_ZETA, h);
-    // narrowphase + prepare
     for (const b of bodies) updateInertia(b);
     manifolds = [];
     const jointed = new Set(joints.filter((j) => j.alive && j.a >= 0 && j.b >= 0).map((j) => `${Math.min(j.a, j.b)}:${Math.max(j.a, j.b)}`));
-    // WAKE WHOLE ISLANDS (as Box3D's persistent islands): a sleeping island remembers its tag; if any
-    // member was woken (API) or an awake body reaches one (AABB pair or joint), the whole tagged island wakes BEFORE
-    // contacts are built, so its internal contacts exist this step and warm-start from their kept impulses
-    // wokeBy (transient, read by a host right after the step): the uid of the awake body whose reach woke this one,
-    // carried down a cascade to the body that started it; never exported, never an input
     for (const b of bodies) b.wokeBy = undefined;
     const wakeTag = (t, by) => { for (const b of bodies) if (b.sleepTag === t) { b.awake = true; b.sleepTime = 0; b.sleepTag = undefined; b.wokeBy = by; } };
     for (const b of bodies) if (!b.static && b.awake && b.sleepTag !== undefined) wakeTag(b.sleepTag, b.uid);
@@ -349,9 +313,6 @@ export function createWorld({ gravity = [0, -9.81, 0], substeps = 4, friction = 
     for (let changed = true; changed;) {
       changed = false;
       const reach = (x, y) => { if (!x.static && x.awake && !y.static && !y.awake && y.sleepTag !== undefined) { wakeTag(y.sleepTag, x.wokeBy ?? x.uid); changed = true; } };
-      // a sleeper wakes when an awake body TOUCHES it: a contact manifold with points (shapes within the speculative
-      // distance), as Box3D (contact begins touching → b3LinkContact wakes the set) and Jolt (contact constraint added →
-      // bodies activated) both do. Not on box proximity: a rotated box's AABB reaches well past the box.
       const sleeper = (y) => !y.static && !y.awake && y.sleepTag !== undefined;
       for (const [i, j] of pairs) { const A = bodies[i], B = bodies[j];
         const awake = (x) => !x.static && x.awake;
@@ -365,20 +326,16 @@ export function createWorld({ gravity = [0, -9.81, 0], substeps = 4, friction = 
       const n = m.n, t1 = Math.abs(n[0]) < 0.57735 ? scl(crs(n, [1, 0, 0]), 1 / len(crs(n, [1, 0, 0]))) : scl(crs(n, [0, 1, 0]), 1 / len(crs(n, [0, 1, 0]))), t2 = crs(n, t1);
       const mu = combineFriction(A, B), points = [];
       for (const c of m.pts) {
-        // each body's anchor on ITS OWN surface (midpoint ∓ n·s/2): with a wide speculative gap a shared midpoint sits outside
-        // both bodies, and friction at it torques a ball with a lever longer than its radius (tunnel-1000 case 16)
         const rA = sub(sub(c.p, scl(n, 0.5 * c.s)), A.p), rB = sub(add(c.p, scl(n, 0.5 * c.s)), B.p);
         const kOf = (d) => { const ra = crs(rA, d), rb = crs(rB, d); return A.invMass + B.invMass + dot(ra, invI(A, ra)) + dot(rb, invI(B, rb)); };
         const key = `${A.uid}:${B.uid}:${c.id}`, local = qrot(qconj(A.q), rA);
         let prev = prevImpulses.get(key)?.ln;
-        if (prev === undefined) {   // the feature id changed (clipping moved): match the nearest old point in A's frame
+        if (prev === undefined) {
           let best = WARM_MATCH * WARM_MATCH;
           for (const o of prevByPair.get(`${A.uid}:${B.uid}`) ?? []) { const d = sub(o.local, local), dd = dot(d, d); if (dd < best) { best = dd; prev = o.ln; } }
         }
         points.push({ key, rA, rB, local, s0: c.s, base: c.s - dot(sub(rB, rA), n), nm: 1 / kOf(n), ln: prev ?? 0 });
       }
-      // CENTRAL friction (Box3D contact_solver.c prepare): one coupled 2D tangent impulse at the manifold's weighted
-      // centre, plus twist friction about the normal; points well beyond the speculative distance weigh less
       let cA = [0, 0, 0], cB = [0, 0, 0], wsum = 0;
       for (const p of points) { const wgt = Math.max(MIN_FRICTION_WEIGHT, Math.min(1, 2 - p.s0 / SPECULATIVE)); cA = add(cA, scl(p.rA, wgt)); cB = add(cB, scl(p.rB, wgt)); wsum += wgt; }
       cA = scl(cA, 1 / wsum); cB = scl(cB, 1 / wsum);
@@ -387,8 +344,6 @@ export function createWorld({ gravity = [0, -9.81, 0], substeps = 4, friction = 
       const k11 = mm + dot(rtA1, invI(A, rtA1)) + dot(rtB1, invI(B, rtB1)), k22 = mm + dot(rtA2, invI(A, rtA2)) + dot(rtB2, invI(B, rtB2));
       const k12 = dot(rtA1, invI(A, rtA2)) + dot(rtB1, invI(B, rtB2)), det = k11 * k22 - k12 * k12, id = det !== 0 ? 1 / det : 0;
       const tw = dot(n, add(invI(A, n), invI(B, n))), mkey = `${A.uid}:${B.uid}`, pm = prevManifold.get(mkey);
-      // rolling resistance (Box3D contact.c:689, contact_solver.c:609): max of the two materials × the rounded radius (a
-      // box's is 0), an angular impulse on the relative spin bounded by rr × the normal impulse
       const rr = Math.max(A.rolling, B.rolling) * Math.max(A.shape === "sphere" ? A.radius : 0, B.shape === "sphere" ? B.radius : 0);
       manifolds.push({ A, B, n, t1, t2, mu, points, soft: A.static || B.static ? softStatic : soft, key: mkey,
         cA, cB, tm: [k22 * id, -k12 * id, k11 * id], twm: tw > 0 ? 1 / tw : 0,
@@ -397,12 +352,11 @@ export function createWorld({ gravity = [0, -9.81, 0], substeps = 4, friction = 
         pA0: A.p.slice(), qA0: A.q.slice(), pB0: B.p.slice(), qB0: B.q.slice() });
     };
     for (const [i, j] of pairs) {
-      if (jointed.has(`${i}:${j}`)) continue;   // course rule: jointed bodies don't collide (Box3D default)
+      if (jointed.has(`${i}:${j}`)) continue;
       const m = collide(bodies[i], bodies[j], SPECULATIVE);
       if (m) build(bodies[i], bodies[j], m);
     }
     if (GROUND) for (const b of bodies) if (!b.static && b.awake) { const m = groundContact(GROUND.height, b, dt); if (m) build(GROUND, b, m); }
-    // islands → wake/sleep (union-find over touching contacts between dynamic bodies)
     const parent = bodies.map((_, i) => i), find = (i) => { while (parent[i] !== i) { parent[i] = parent[parent[i]]; i = parent[i]; } return i; };
     for (const m of manifolds) if (!m.A.static && !m.B.static) { const a = find(m.A.index), b = find(m.B.index); if (a !== b) parent[Math.max(a, b)] = Math.min(a, b); }
     for (const j of joints) if (j.alive && j.a >= 0 && j.b >= 0 && !bodies[j.a].static && !bodies[j.b].static) { const a = find(j.a), b = find(j.b); if (a !== b) parent[Math.max(a, b)] = Math.min(a, b); }
@@ -411,8 +365,7 @@ export function createWorld({ gravity = [0, -9.81, 0], substeps = 4, friction = 
     for (const b of bodies) if (!b.static) { const awake = islandMin.get(find(b.index)) < SLEEP_TIME; if (awake && !b.awake) { b.awake = true; b.sleepTime = 0; } }
     const live = (b) => !b.static && b.awake;
     const act = manifolds.filter((m) => live(m.A) || live(m.B));
-    // hot path: scalar, in place (no arrays allocated per impulse)
-    const imp = (b, sgn, d, n, r) => {   // apply sgn·d·n at offset r
+    const imp = (b, sgn, d, n, r) => {
       if (!live(b)) return; const k = sgn * d, px = n[0] * k, py = n[1] * k, pz = n[2] * k, im = b.invMass, v = b.v, w = b.w, m = b.iw;
       v[0] += px * im; v[1] += py * im; v[2] += pz * im;
       const tx = r[1] * pz - r[2] * py, ty = r[2] * px - r[0] * pz, tz = r[0] * py - r[1] * px;
@@ -420,16 +373,14 @@ export function createWorld({ gravity = [0, -9.81, 0], substeps = 4, friction = 
     };
     const apply = (b, P, r) => { const l = Math.sqrt(dot(P, P)); if (l > 0) imp(b, 1, l, [P[0] / l, P[1] / l, P[2] / l], r); };
     const applyAng = (b, L) => { if (!live(b)) return; const m = b.iw, w = b.w; w[0] += m[0] * L[0] + m[1] * L[1] + m[2] * L[2]; w[1] += m[3] * L[0] + m[4] * L[1] + m[5] * L[2]; w[2] += m[6] * L[0] + m[7] * L[1] + m[8] * L[2]; };
-    const relv = (m, rA, rB, n) => {   // dot(vB + wB×rB − vA − wA×rA, n)
+    const relv = (m, rA, rB, n) => {
       const A = m.A, B = m.B, va = A.v, wa = A.w, vb = B.v, wb = B.w;
       return (vb[0] + wb[1] * rB[2] - wb[2] * rB[1] - va[0] - (wa[1] * rA[2] - wa[2] * rA[1])) * n[0]
         + (vb[1] + wb[2] * rB[0] - wb[0] * rB[2] - va[1] - (wa[2] * rA[0] - wa[0] * rA[2])) * n[1]
         + (vb[2] + wb[0] * rB[1] - wb[1] * rB[0] - va[2] - (wa[0] * rA[1] - wa[1] * rA[0])) * n[2];
     };
-    // per body: position and rotation (as a matrix) at step start; the delta rotation is rebuilt once per substep
     for (const b of bodies) { b.p0 = b.p.slice(); b.q0c = qconj(b.q); b.dR = [1, 0, 0, 0, 1, 0, 0, 0, 1]; }
-    const sepOf = (m, p) => {   // separation from body motion since the step began (no re-collision per substep)
-      // a sphere's support point toward n doesn't turn with its spin, so its contact anchor doesn't ride dR (joint anchors do)
+    const sepOf = (m, p) => {
       const A = m.A, B = m.B, ra = p.rA, rb = p.rB, n = m.n, Ra = A.shape === "sphere" ? I3 : A.dR, Rb = B.shape === "sphere" ? I3 : B.dR;
       const a0 = Ra[0] * ra[0] + Ra[1] * ra[1] + Ra[2] * ra[2], a1 = Ra[3] * ra[0] + Ra[4] * ra[1] + Ra[5] * ra[2], a2 = Ra[6] * ra[0] + Ra[7] * ra[1] + Ra[8] * ra[2];
       const b0 = Rb[0] * rb[0] + Rb[1] * rb[1] + Rb[2] * rb[2], b1 = Rb[3] * rb[0] + Rb[4] * rb[1] + Rb[5] * rb[2], b2 = Rb[6] * rb[0] + Rb[7] * rb[1] + Rb[8] * rb[2];
@@ -437,21 +388,18 @@ export function createWorld({ gravity = [0, -9.81, 0], substeps = 4, friction = 
         + (B.p[2] - B.p0[2] + b2 - A.p[2] + A.p0[2] - a2) * n[2] + p.base;
     };
 
-    // ---- joints (Box3D spherical/revolute/weld pattern: soft in the biased pass, rigid in relax; anchors ride dR) ----
     const jsoft = softness(Math.min(JOINT_HERTZ, 0.25 * substeps / dt), JOINT_ZETA, h);
     const jact = joints.filter((j) => j.alive && (live(simBody(j.a)) || live(simBody(j.b))));
     for (const j of jact) { const A = simBody(j.a), B = simBody(j.b); j.rA0 = qrot(A.q, j.lA); j.rB0 = qrot(B.q, j.lB); }
     const angImp = (A, B, L) => { applyAng(A, scl(L, -1)); applyAng(B, L); };
     const linImp = (A, B, P, rA, rB) => { const l = Math.sqrt(dot(P, P)); if (l > 0) { const u = scl(P, 1 / l); imp(A, -1, l, u, rA); imp(B, 1, l, u, rB); } };
     const warmJoint = (j) => { const A = simBody(j.a), B = simBody(j.b);
-      // a hinge's angular impulse lives in the plane ⟂ its axis; as A turns, drop what now lies ALONG the axis, or the warm
-      // start drives the free DOF like a motor (Box3D stores 2 scalars on rebuilt axes, revolute_joint.c:248)
       if (j.type === "hinge") { const aA = qrot(A.q, j.axA); j.ang = sub(j.ang, scl(aA, dot(j.ang, aA))); }
       linImp(A, B, j.lin, mv(A.dR, j.rA0), mv(B.dR, j.rB0)); angImp(A, B, j.ang); };
     function solveJoint(j, useBias) {
       const A = simBody(j.a), B = simBody(j.b), bs = useBias ? jsoft : { biasRate: 0, massScale: 1, impulseScale: 0 };
       const IAB = A.iw.map((x, k) => x + B.iw[k]);
-      if (j.type === "hinge") {   // keep the two hinge axes parallel: 2 angular rows ⟂ A's axis
+      if (j.type === "hinge") {
         const aA = qrot(A.q, j.axA), aB = qrot(B.q, j.axB), [p1, p2] = perp(aA), e = crs(aA, aB), dw = sub(B.w, A.w);
         const k11 = dot(p1, mv(IAB, p1)), k12 = dot(p1, mv(IAB, p2)), k22 = dot(p2, mv(IAB, p2)), det = k11 * k22 - k12 * k12;
         if (det !== 0) {
@@ -461,13 +409,12 @@ export function createWorld({ gravity = [0, -9.81, 0], substeps = 4, friction = 
           const d1 = -bs.massScale * x1 - bs.impulseScale * o1, d2 = -bs.massScale * x2 - bs.impulseScale * o2;
           const L = add(scl(p1, d1), scl(p2, d2)); j.ang = add(j.ang, L); angImp(A, B, L);
         }
-      } else if (j.type === "fixed") {   // relative rotation error as a rotation vector (small-angle), 3 angular rows
+      } else if (j.type === "fixed") {
         let qe = qmul(qmul(B.q, qconj(qmul(A.q, j.rel0))), [0, 0, 0, 1]); if (qe[3] < 0) qe = qe.map((x) => -x);
         const C = [2 * qe[0], 2 * qe[1], 2 * qe[2]], dw = sub(B.w, A.w);
         const x = solve3(IAB, add(dw, scl(C, bs.biasRate))), L = sub(scl(x, -bs.massScale), scl(j.ang, bs.impulseScale));
         j.ang = add(j.ang, L); angImp(A, B, L);
       }
-      // point-to-point (all three types): 3×3 block
       const rA = mv(A.dR, j.rA0), rB = mv(B.dR, j.rB0);
       const cdot = sub(add(B.v, crs(B.w, rB)), add(A.v, crs(A.w, rA))), sep = sub(add(B.p, rB), add(A.p, rA));
       const K = add9(skewMS(rA, A.iw), skewMS(rB, B.iw)), mm = A.invMass + B.invMass; K[0] += mm; K[4] += mm; K[8] += mm;
@@ -477,15 +424,15 @@ export function createWorld({ gravity = [0, -9.81, 0], substeps = 4, friction = 
     for (let s = 0; s < substeps; s++) {
       for (const b of bodies) if (live(b)) { b.v[0] += gravity[0] * h; b.v[1] += gravity[1] * h; b.v[2] += gravity[2] * h; gyro(b, h); }
       for (const j of jact) warmJoint(j);
-      for (const m of act) {   // warm start: normal per point, friction at the centre, twist about the normal
+      for (const m of act) {
         for (const p of m.points) { imp(m.A, -1, p.ln, m.n, p.rA); imp(m.B, 1, p.ln, m.n, p.rB); }
         const F = add(scl(m.t1, m.f1), scl(m.t2, m.f2)); apply(m.A, scl(F, -1), m.cA); apply(m.B, F, m.cB);
         applyAng(m.A, scl(m.n, -m.twist)); applyAng(m.B, scl(m.n, m.twist));
         if (m.rr > 0) { applyAng(m.A, scl(m.roll, -1)); applyAng(m.B, m.roll); }
       }
       for (const j of jact) solveJoint(j, true);
-      const rev = s & 1;   // symmetric Gauss-Seidel: alternate point order per substep
-      for (const m of act) for (let k = 0, np = m.points.length; k < np; k++) { const p = m.points[rev ? np - 1 - k : k];   // push: normal only, soft
+      const rev = s & 1;
+      for (const m of act) for (let k = 0, np = m.points.length; k < np; k++) { const p = m.points[rev ? np - 1 - k : k];
         const sep = sepOf(m, p);
         let bias, ms, is;
         if (sep > 0) { bias = sep / h; ms = 1; is = 0; } else { bias = Math.max(m.soft.massScale * m.soft.biasRate * sep, -CONTACT_SPEED); ms = m.soft.massScale; is = m.soft.impulseScale; }
@@ -499,7 +446,7 @@ export function createWorld({ gravity = [0, -9.81, 0], substeps = 4, friction = 
         b.dR = qmat(qmul(b.q, b.q0c));
       }
       for (const j of jact) solveJoint(j, false);
-      for (const m of act) {   // relax: normal rigid; then twist and central friction against this pass's normal impulse
+      for (const m of act) {
         let total = 0, twistLimit = 0;
         for (let k = 0, np = m.points.length; k < np; k++) { const p = m.points[rev ? np - 1 - k : k];
           const sep = sepOf(m, p), vn = relv(m, p.rA, p.rB, m.n);
@@ -521,12 +468,6 @@ export function createWorld({ gravity = [0, -9.81, 0], substeps = 4, friction = 
           imp(m.A, -1, d1, m.t1, m.cA); imp(m.B, 1, d1, m.t1, m.cB); imp(m.A, -1, d2, m.t2, m.cA); imp(m.B, 1, d2, m.t2, m.cB); }
       }
     }
-    // ---- CCD: time of impact by conservative advancement, on Box3D's rules (solver.c:556–611, distance.c:1709):
-    // (1) sweep against STATIC and SLEEPING bodies only (a moving one frozen at its end pose drags formation flyers); (2) never
-    // defer to the solver for a fast body (one speculative edge point can't stop a box at 20 m/s); skip only real
-    // overlap; (3) a sphere's target lets it sink one slop, so sliding over flush seams never "hits"; a hit at t = 0 is
-    // ignored (Box3D's 0 < fraction); (4) rotation is swept too: q interpolated, and the advancement bound counts the
-    // arc a corner can travel; (5) the time lost to the clamp gives back its gravity (timeLoss·g).
     for (const b of bodies) {
       if (!b.ccd || !live(b)) continue;
       const D = sub(b.p, b.p0), travel = len(D), qEnd = b.q, q0 = qconj(b.q0c);
@@ -539,9 +480,9 @@ export function createWorld({ gravity = [0, -9.81, 0], substeps = 4, friction = 
       const lo = [Math.min(b.p0[0], end[0]) - r, Math.min(b.p0[1], end[1]) - r, Math.min(b.p0[2], end[2]) - r], hi = [Math.max(b.p0[0], end[0]) + r, Math.max(b.p0[1], end[1]) + r, Math.max(b.p0[2], end[2]) + r];
       let tMin = 1;
       for (const o of bodies) {
-        if (o === b || (!o.static && live(o))) continue;   // statics and SLEEPING bodies (they don't move this step): a fast body must not pass through a resting one
+        if (o === b || (!o.static && live(o))) continue;
         const ob = aabb(o); if (ob[0] > hi[0] || ob[3] < lo[0] || ob[1] > hi[1] || ob[4] < lo[1] || ob[2] > hi[2] || ob[5] < lo[2]) continue;
-        pose(0); if (distLB(b, o) <= 0) continue;   // already overlapping: not a tunnel
+        pose(0); if (distLB(b, o) <= 0) continue;
         let t = 0, hit = false;
         for (let k = 0; k < 64 && t < tMin; k++) {
           pose(t); const d = distLB(b, o);
@@ -553,7 +494,6 @@ export function createWorld({ gravity = [0, -9.81, 0], substeps = 4, friction = 
       if (tMin < 1) { pose(tMin); const lost = (1 - tMin) * dt; b.v = [b.v[0] - gravity[0] * lost, b.v[1] - gravity[1] * lost, b.v[2] - gravity[2] * lost]; }
       else { b.p = end; b.q = qEnd; }
     }
-    // contacts between bodies that are asleep (or static) keep their impulses while asleep, for warm starting on wake
     const byUid = new Map(bodies.map((b) => [b.uid, b])); if (GROUND) byUid.set(GROUND.uid, GROUND);
     const resting = (key) => { const [i, j] = key.split(":").map(Number), A = byUid.get(i), B = byUid.get(j); return !!A && !!B && !live(A) && !live(B); };
     const seen = new Set(manifolds.map((m) => m.key)), keep = (M) => { const o = new Map(); for (const [k, v] of M) if (!seen.has(k.split(":").slice(0, 2).join(":")) && resting(k)) o.set(k, v); return o; };
@@ -564,7 +504,6 @@ export function createWorld({ gravity = [0, -9.81, 0], substeps = 4, friction = 
       prevByPair.set(m.key, m.points.map((p) => ({ local: p.local, ln: p.ln })));
       prevManifold.set(m.key, { f: add(scl(m.t1, m.f1), scl(m.t2, m.f2)), twist: m.twist, ...(m.rr > 0 ? { roll: m.roll } : {}) });
     }
-    // sleep bookkeeping
     for (const b of bodies) if (live(b)) {
       const lin = dot(b.v, b.v), ang = dot(b.w, b.w) * b.ext * b.ext, tol = SLEEP_LINEAR * SLEEP_LINEAR;
       b.sleepTime = b.noSleep || lin > tol || ang > tol ? 0 : b.sleepTime + dt;
@@ -575,7 +514,6 @@ export function createWorld({ gravity = [0, -9.81, 0], substeps = 4, friction = 
   }
   return W;
 }
-// physics.frictionCombine as pinned (componentspec.js): average|min|multiply|max, the higher in that order wins; absent = average
 const COMBINE_RANK = { average: 0, min: 1, multiply: 2, max: 3 };
 function combineFriction(A, B) {
   const ra = COMBINE_RANK[A.combine] ?? 0, rb = COMBINE_RANK[B.combine] ?? 0, mode = ra >= rb ? A.combine : B.combine, a = A.friction, b = B.friction;

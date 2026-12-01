@@ -1,16 +1,3 @@
-// seatlab — the seat-measuring instrument (#101). A bench, not client runtime:
-// the client never imports it. See README.md beside it.
-//
-// Browser-loaded: import specifiers are absolute (/lib/...), so serve it as a
-// static module (copy it under client/lib/) and `await import('/lib/seatlab.js')`
-// from the console. Pure math lives in shared/seatcore.js, pinned by
-// test/client/seatcore-test.ts; this file only observes scenes and lab instances.
-// The scratch registers below are single-purpose: aliasing one once corrupted
-// the seat claim at nonzero Y (seatClaim takes plain arguments for that reason).
-//
-// All quantities in WORLD metres. Signed gaps are (landmark − seat surface):
-// positive = the landmark floats above the authored seat.
-
 import { THREE, scene } from '/lib/core.js';
 import { remotes } from '/lib/player/remotes.js';
 import { entities, bagOf, avatarMounts, socketWorldPos, mountTransform, seatSocket } from '/lib/world.js';
@@ -18,8 +5,8 @@ import { makeAvatar } from '/lib/avatar/avatar.js';
 import { seatClaim, SEAT_METHOD, MIN_PATCH_VERTS, MAX_PATCH_SPREAD_Y, nameFromAvatarPath, SEAT_CLIP_FILE } from '/shared/seatcore.js';
 import { vrmaShaLoaded } from '/lib/assets.js';
 
-const _sock = new THREE.Vector3();   // socket world position — nothing else
-const _work = new THREE.Vector3();   // per-read scratch, never held across reads
+const _sock = new THREE.Vector3();
+const _work = new THREE.Vector3();
 const _q = new THREE.Quaternion();
 const _box = new THREE.Box3();
 
@@ -29,28 +16,23 @@ const _box = new THREE.Box3();
 export function measureSeat(occupantId, { localAvatar = null } = {}) {
   const m = avatarMounts.get(occupantId);
   if (!m) return { error: `${occupantId} is not mounted` };
-  // m.to is the seat's socket child; its host is the thing
   const ss = seatSocket(m.to);
   const parent = ss?.host != null ? entities.get(ss.host) : null;
   if (!parent) return { error: `mount parent ${ss?.host ?? m.to} not present` };
   const sock = ss?.sock ?? null;
 
-  // ---- the seat's claim ----------------------------------------------------
   const seatPos = socketWorldPos(m.to, _sock);
   if (!seatPos) return { error: `socket ${m.to} unresolvable` };
   parent.getWorldQuaternion(_q);
-  // pure math on captured values: no register can alias
   const claim = seatClaim([seatPos.x, seatPos.y, seatPos.z], [_q.x, _q.y, _q.z, _q.w]);
   const seat = { world: seatPos.toArray().map((n) => +n.toFixed(4)) };
   seat.parentYaw = +claim.parentYaw.toFixed(4);
   const t = bagOf(m.to)?.transform;
-  // the pose and anchor are the sibling station's (componentspec: a socket's old body block is its station now)
   seat.socketLocal = sock ? { pos: t?.pos ?? null, q: t?.q ?? null, name: ss.name, pose: ss.station?.anim ?? 'sitchair',
     part: sock.part ?? null, anchor: ss.station?.anchor ?? 'root' } : null;
   seat.mountOverrides = { offset: m.offset ?? null, yaw: m.yaw ?? null };
   const seatY = claim.seatY;
 
-  // ---- the body ------------------------------------------------------------
   const rec = remotes.get(occupantId);
   const avatar = rec?.avatar ?? localAvatar;
   if (!avatar) return { error: `${occupantId} has no avatar here`, seat };
@@ -62,8 +44,6 @@ export function measureSeat(occupantId, { localAvatar = null } = {}) {
   root.updateWorldMatrix(true, true);
   const rootY = root.getWorldPosition(_work).y;
 
-  // every landmark CANDIDATE, none blessed: a hips origin can be rig metadata,
-  // bounds are geometry; the acceptance table decides
   const candidates = { root: +(rootY - seatY).toFixed(4) };
   let hipsRawY = null, hipsNormY = null;
   if (humanoid) {
@@ -77,8 +57,6 @@ export function measureSeat(occupantId, { localAvatar = null } = {}) {
   const bounds = { height: +(_box.max.y - _box.min.y).toFixed(4),
     width: +(_box.max.x - _box.min.x).toFixed(4), depth: +(_box.max.z - _box.min.z).toFixed(4) };
 
-  // what mountTransform declared for this seat (profiled or approximate-with-reason),
-  // reported beside the geometry so the acceptance table can assert both
   const sw = mountTransform(occupantId, _work, { path: rec?.avatarPath ?? null, av: avatar });
 
   return {
@@ -100,10 +78,6 @@ export function measureAllSeats(opts = {}) {
   return [...avatarMounts.keys()].map((id) => measureSeat(id, opts));
 }
 
-// ---- the detached lab -------------------------------------------------------
-// Measurements happen on instances the lab OWNS — constructed off-scene,
-// measured, disposed. No live resident is ever posed, re-clipped or moved.
-
 /** Measure one avatar instance's sit-pose geometry, with animation receipts
  *  and a MEASURED contact candidate: the lowest skinned vertex weighted
  *  ≥ minWeight to the pelvis bone set, under the settled pose. Root is
@@ -119,16 +93,14 @@ export function labAvatar(av, { pose = 'sitchair', settleMs = 1200, steps = 72, 
   if (!av?.root) return { error: 'no avatar' };
   const vrm = av.vrm ?? null;
   if (!vrm?.humanoid) {
-    // no humanoid mapping means no seat landmark to derive: say so, never guess
     return { rig: 'unsupported', refusal: 'no humanoid mapping — no seat landmark derivable' };
   }
   av.root.position.set(0, 0, 0); av.root.rotation.set(0, 0, 0); av.root.scale.set(1, 1, 1);
 
-  // ---- animation receipts: what ACTUALLY produced this skeleton -----------
   av.setClip(pose);
   const actual = av.currentSlot;
   const action = av.actions[actual] ?? null;
-  if (action) { action.time = 0; }               // known phase: start of clip
+  if (action) { action.time = 0; }
   const dt = (settleMs / 1000) / steps;
   for (let i = 0; i < steps; i++) av.update(dt, 0);
   vrm.update?.(0);
@@ -142,16 +114,14 @@ export function labAvatar(av, { pose = 'sitchair', settleMs = 1200, steps = 72, 
     actionWeight: action ? +action.getEffectiveWeight().toFixed(4) : null,
   };
 
-  // ---- landmarks (bone origins — context, not contact) --------------------
   const yOf = (n) => { const b = vrm.humanoid.getRawBoneNode?.(n); if (!b) return null; b.updateWorldMatrix(true, false); return +b.getWorldPosition(_work).y.toFixed(4); };
   const landmarks = { root: 0, hips: yOf('hips'), spine: yOf('spine'),
     leftUpperLeg: yOf('leftUpperLeg'), leftFoot: yOf('leftFoot'), head: yOf('head') };
 
-  // ---- the measured contact candidate + its support patch -----------------
   const pelvis = ['hips', 'leftUpperLeg', 'rightUpperLeg']
     .map((n) => vrm.humanoid.getRawBoneNode?.(n)).filter(Boolean);
   const minWeight = 0.5;
-  const verts = [];                              // {mesh, i, x, y, z} — pelvis-weighted only
+  const verts = [];
   let meshes = 0;
   vrm.scene.traverse((o) => {
     if (!o.isSkinnedMesh) return;
@@ -163,7 +133,7 @@ export function labAvatar(av, { pose = 'sitchair', settleMs = 1200, steps = 72, 
       let w = 0;
       for (let k = 0; k < 4; k++) if (boneIdx.has(si.getComponent(i, k))) w += sw.getComponent(i, k);
       if (w < minWeight) continue;
-      o.getVertexPosition(i, _work).applyMatrix4(o.matrixWorld);   // skinned, root-local (root at origin)
+      o.getVertexPosition(i, _work).applyMatrix4(o.matrixWorld);
       verts.push({ mesh: o.name || '(unnamed mesh)', i, x: _work.x, y: _work.y, z: _work.z });
     }
   });
@@ -179,7 +149,7 @@ export function labAvatar(av, { pose = 'sitchair', settleMs = 1200, steps = 72, 
       winner: { mesh: win.mesh, vertexIndex: win.i, rootLocal: [+win.x.toFixed(4), +win.y.toFixed(4), +win.z.toFixed(4)] },
       supportPatch: { count: patch.length, spreadY: +spreadY.toFixed(4), radiusXZ },
       plausible: win.y >= _box.min.y - 0.1 && win.y <= _box.max.y
-        && patch.length >= MIN_PATCH_VERTS,      // an isolated winner is a hem/accessory shape — flagged, not proposed
+        && patch.length >= MIN_PATCH_VERTS,
     };
   } else contact = { error: 'no pelvis-weighted vertices found' };
 
@@ -193,7 +163,7 @@ export async function labRig(avatarPath, { pose = 'sitchair', runs = 3 } = {}) {
   try {
     scene.remove(av.root);
     if (av.gaze) scene.remove(av.gaze);
-    await av.hydrateClips();                       // never measure a fallback unknowingly
+    await av.hydrateClips();
     const results = [];
     for (let r = 0; r < runs; r++) results.push(labAvatar(av, { pose }));
     const keys = results.map((x) => JSON.stringify(x));
@@ -201,8 +171,6 @@ export async function labRig(avatarPath, { pose = 'sitchair', runs = 3 } = {}) {
       ...(keys.every((k) => k === keys[0]) ? {} : { allRuns: results }) };
   } finally { av.dispose(); }
 }
-
-// ---- derivation: from a lab scan to a POSTable proposal ---------------------
 
 async function sha256hex(buf) {
   const d = await crypto.subtle.digest('SHA-256', buf);
@@ -216,7 +184,6 @@ async function sha256hex(buf) {
 export async function deriveSeatProfile(avatarPath, { pose = 'sitchair', runs = 3 } = {}) {
   const scan = await labRig(avatarPath, { pose, runs });
   const name = nameFromAvatarPath(avatarPath);
-  // the same bytes loadVRM downloads: library route, overlay included
   const avatarSha256 = await sha256hex(await (await fetch(`/library/${avatarPath.replace(/^\/?(library\/)?/, '')}`)).arrayBuffer());
   if (scan.result?.rig === 'unsupported') {
     return { profile: { avatar: name, avatarSha256, pose, unsupported: { refusal: scan.result.refusal }, review: { status: 'proposed' } } };

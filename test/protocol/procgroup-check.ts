@@ -7,10 +7,8 @@
 // evidence kept, leftover files set aside, sibling builds, the output cut, OPTIONAL rows, the preflight. PG23: deploy retries.
 // PG24: run-client's Ctrl+C (a real console Ctrl+C on Windows) ends its test's whole tree.
 // PG25–PG29: the gate's environment filter, the record a receipt hashes, and the manifest writer (review #375).
-// PG31–PG33: the Windows table comes from the kernel's snapshot in process (PowerShell's was ~0.5 s a read, twice per suite).
-// PG34–PG40: on Windows the gate keeps each suite in a job object (winJob): what the suite left is what the kernel says is
-// in the job, and the kill is the job's. A process id and a parent id are not proof of ancestry there (ids are reused, a
-// parent id is never updated): CI run 46055310133 read 127 processes as one suite's leftovers.
+// PG30: the at-exit wait through ps: a failed or stalled read is unknown, never "gone" (review #395).
+// PG31: the manifest's shape (no row numbers or totals, run order) and the refusal of a duplicate name, run in a scratch engine.
 //   bun test/protocol/procgroup-check.ts
 import { spawn, spawnSync } from "node:child_process";
 import { processTable, parsePsTable, parseWinTable, suiteMembers, killSuite } from "../gate/procgroup.ts";
@@ -342,6 +340,88 @@ if (process.platform === "win32") dlopen("kernel32.dll", { SetConsoleCtrlHandler
   const got = { nested: spliceGenerated(nested, B, E, "| x |"), twice: spliceGenerated(twice, B, E, "| x |"), one: typeof generatedBlock === "function" ? generatedBlock(`${B}\n| a |\n${E}\n`, B, E) : "none" };
   check("PG29 a doc with a second or nested generated block is refused by --write-manifest, and --check-manifest reads the block from the same helper",
     got.nested === null && got.twice === null && JSON.stringify(got.one) === JSON.stringify({ a: B.length, b: B.length + 7 }) && /at = generatedBlock\(t, BEGIN, END\)/.test(rs), got); }
+{ // PG30 (review #395): the at-exit wait through `ps` (macOS, other POSIX; run here as "darwin") is judged by what it counted,
+  // never by a clock. A fake `ps` first on PATH counts its own calls: in "counted" it fails twice, then says the member is
+  // alive twice, then hands over to the real `ps`, so the wait must read the table at least 5 times and end with the group
+  // gone (its 60 s bound costs nothing: the wait ends at the 5th read). "stalls" sleeps 20 s and would then answer an empty
+  // table, so a `ps` given 20 s or more of a 1 s bound reads as "gone". "alive" answers once that the member is alive and
+  // then fails, so the count kept is the last read that answered. A bound that runs out says so on stderr, naming the groups.
+  // Each case passes two roots and the fakes list only the first: "alive" must name that one alone. The sleeps outlive every
+  // bound, so a wait that never killed them can't pass by outwaiting them (they are killed after the reading). "counted" and
+  // "stalls" run again as a Linux without /proc (its existsSync says no), which reads through `ps` too (r3 1). Unchecked: that
+  // each `ps` gets only the time left (a clock would be the only witness)
+  if (win) na("PG30 the at-exit wait through ps: a failed or stalled read isn't 'gone', and a bound that runs out says so", "POSIX ps");
+  else {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "pg30-")), PGURL = new URL("../gate/procgroup.ts", import.meta.url).href;
+    const realPs = (process.env.PATH ?? "").split(path.delimiter).map((d) => path.join(d, "ps")).find((f) => fs.existsSync(f)) ?? "/bin/ps";
+    const call = `n=$(( $(cat "$0.n" 2>/dev/null || echo 0) + 1 )); echo $n > "$0.n"`, alive = `echo "99999 $PG30_GROUP 1 S"`;
+    const run = (name: string, ps: string, ms: number, noProc = false) => {
+      const bin = path.join(dir, name); fs.mkdirSync(bin);
+      fs.writeFileSync(path.join(bin, "ps"), `#!/bin/sh\n${call}\n${ps}\n`); fs.chmodSync(path.join(bin, "ps"), 0o755);
+      const script = `import { spawn } from "node:child_process"; import fs from "node:fs"; import { killSuiteAtExit, suiteMembers } from ${JSON.stringify(PGURL)};
+const [g, g2] = [0, 0].map(() => spawn("sleep", ["600"], { detached: process.platform !== "win32", stdio: "ignore" }));   // groups exist once spawn returns
+const PATH = process.env.PATH; process.env.PATH = ${JSON.stringify(bin)} + ":" + PATH; process.env.PG30_GROUP = String(g.pid);
+const exists = fs.existsSync; ${noProc ? `fs.existsSync = (f) => f !== "/proc/self/stat" && exists(f);` : ""}
+const w = killSuiteAtExit([g.pid, g2.pid], ${JSON.stringify(noProc ? "linux" : "darwin")}, ${ms}); process.env.PATH = PATH; fs.existsSync = exists;
+console.log(JSON.stringify({ ...w, group: g.pid, group2: g2.pid, after: suiteMembers(g.pid).length + suiteMembers(g2.pid).length }));
+for (const c of [g, g2]) try { process.kill(-c.pid, "SIGKILL"); } catch { /* gone */ }   // a broken wait leaves nothing behind`;
+      // the bound + 30 s: a hang backstop only; no case is judged by how long it took
+      const r = spawnSync(process.execPath, ["-e", script], { encoding: "utf8", timeout: ms + 30_000, env: { ...process.env, BUN_RUNTIME_TRANSPILER_CACHE_PATH: "0" } });
+      try { return { ...JSON.parse((r.stdout ?? "").trim().split("\n").pop()!), err: (r.stderr ?? "").trim() }; } catch { return { noAnswer: r.error?.message ?? (r.stderr ?? "").slice(-200) }; }
+    };
+    const counts = `[ $n -le 2 ] && exit 1; [ $n -le 4 ] && { ${alive}; exit 0; }; exec ${JSON.stringify(realPs)} "$@"`;
+    const got: Record<string, any> = { counted: run("counted", counts, 60_000), stalls: run("stalls", "exec sleep 20", 1000) };
+    got.countedNoProc = run("counted-noproc", counts, 60_000, true); got.stallsNoProc = run("stalls-noproc", "exec sleep 20", 1000, true);
+    // "alive" says something only once the wait has read twice: its first read then answered (a read the bound cuts off ends
+    // the wait). On a starved runner one fake `ps` can take seconds (5-7 s measured at nice 19 under 8x load), so a run with
+    // one read is no verdict, and the bound doubles until a run has two (review #395 r3)
+    for (let ms = 1500; ms <= 24_000; ms *= 2) { got.alive = { ...run(`alive-${ms}`, `[ $n -le 1 ] && { ${alive}; exit 0; }; exit 1`, ms), ms }; if (!(got.alive.polls < 2)) break; }
+    try { fs.rmSync(dir, { recursive: true, force: true }); } catch { /* left in tmp */ }
+    const said = (c: any, re: RegExp) => typeof c.err === "string" && re.test(c.err);
+    const counted = (c: any) => c.left === 0 && c.polls >= 5 && c.after === 0 && !said(c, /\[procgroup\]/);
+    const stalled = (c: any) => c.left === null && said(c, new RegExp(`the process table gave no answer in the 1000 ms wait\\. Process groups ${c.group} ${c.group2} may still`));
+    check("PG30 the at-exit wait through ps, by its own count (also on a Linux without /proc): failed reads are unknown and read again, a live member is counted and read again, and the wait ends with the group gone (the table agrees) and says nothing; a stalled read is unknown, not an empty table; at a bound that runs out, the count is the last read that answered, and stderr says so with the group ids",
+      counted(got.counted) && counted(got.countedNoProc) && stalled(got.stalls) && stalled(got.stallsNoProc)
+        && got.alive.left === 1 && got.alive.polls >= 2 && said(got.alive, new RegExp(`the ${got.alive.ms} ms wait ran out\\. The last successful read found members in 1 of 2 process groups: ${got.alive.group}\\.`)), got);
+  }
+}
+
+{ // PG31 (11-30): the manifest has no row numbers or totals, so a new suite changes only its own row (PRs that add suites in
+  // different gaps of the table merge there). Its rows stay in run order (ORDER). Without the numbers nothing else would
+  // catch two PRs that add the same name, so the manifest commands and the preflight refuse a name a list holds twice (#399
+  // review 1-3). The refusals are run, not read: run.ts runs from a scratch copy of the engine whose suites.ts is broken.
+  const { SUITES, ORDER } = (await import("../gate/suites.ts")) as any, runTs = fileURLToPath(new URL("../gate/run.ts", import.meta.url));
+  const E = { encoding: "utf8" as const, timeout: 60_000, env: { ...process.env, BUN_RUNTIME_TRANSPILER_CACHE_PATH: "0" } };
+  const m = spawnSync(process.execPath, [runTs, "--manifest"], E);
+  const lines = (m.stdout ?? "").trim().split("\n"), names = lines.slice(2).map((l) => l.split(" | ")[0].replace(/^\| /, ""));
+  const ENG = path.resolve(path.dirname(runTs), "../.."), tmp = fs.mkdtempSync(path.join(os.tmpdir(), "pg31-"));
+  // the scratch engine: what run.ts reads at load. If run.ts comes to read more, the clean control run fails and says so
+  // a child's evidence, kept for the FAIL line: the scratch engine is gone by the time anyone reads it (Winifred, #399)
+  const ev = (r: ReturnType<typeof spawnSync>) => ({ status: r.status, signal: r.signal, err: String(r.stderr ?? "").trim().slice(-600), out: String(r.stdout ?? "").trim().slice(-400), ...(r.error ? { error: String(r.error) } : {}) });
+  let runs: Record<string, any> = {}, control: any = null;
+  try { for (const f of ["test/gate", "package.json", "mcpl/package.json", "services/captionbot/package.json", "docs/contributing/GATE-MANIFEST.md", "server/procgroup.ts"]) fs.cpSync(path.join(ENG, f), path.join(tmp, f), { recursive: true });
+  const suites = path.join(tmp, "test/gate/suites.ts"), doc = path.join(tmp, "docs/contributing/GATE-MANIFEST.md"), clean = fs.readFileSync(suites, "utf8"), docWas = fs.readFileSync(doc, "utf8");
+  const broken = (label: string, edit: (t: string) => string, args: string[][]) => { const t = edit(clean);
+    if (t === clean) return { [label]: { anchor: "the edit for this case matched nothing in suites.ts, so its anchor needs updating" } };
+    fs.writeFileSync(suites, t);
+    return Object.fromEntries(args.map((a) => { fs.writeFileSync(doc, docWas); const r = spawnSync(process.execPath, [path.join(tmp, "test/gate/run.ts"), ...a], E);
+      return [`${label} ${a.join(" ")}`, { ...ev(r), said: /more than once|more than one suite named/.test((r.stdout ?? "") + (r.stderr ?? "")), docSame: fs.readFileSync(doc, "utf8") === docWas }]; })); };
+  // a main-lane name twice with a DIFFERENT file (review 1): every manifest command and a partial run refuse, and nothing is written
+  runs = { ...broken("main", (t) => t.replace(/^(\s*\["rand", "shared\/rand-test\.ts", 1\],)/m, '$1\n  ["rand", "protocol/grab-check.ts", 1],'),
+      [["--manifest"], ["--write-manifest"], ["--check-manifest"], ["rand"]]),
+    // a name twice in CORE (review R1.3) or BROWSER, with SUITES itself unique
+    ...broken("core", (t) => t.replace('export const CORE = ["kernel", ', 'export const CORE = ["kernel", "kernel", '), [["--check-manifest"], ["kernel"]]),
+    ...broken("browser", (t) => t.replace('export const BROWSER = ["browser", ', 'export const BROWSER = ["browser", "browser", '), [["--check-manifest"]]) };
+  fs.writeFileSync(suites, clean); fs.writeFileSync(doc, docWas); control = ev(spawnSync(process.execPath, [path.join(tmp, "test/gate/run.ts"), "--check-manifest"], E));
+  } finally { try { fs.rmSync(tmp, { recursive: true, force: true }); } catch { /* left in tmp */ } }
+  const refused = (r: any) => r.status === 1 && r.said && r.docSame;
+  const got = { header: lines[0], rows: names.length, suites: SUITES.length, inOrder: JSON.stringify(names) === JSON.stringify(ORDER), extra: lines.filter((l) => !l.startsWith("|")),
+    // a passing child is "refused"; a failing one keeps its exit, signal and output tails
+    runs: Object.fromEntries(Object.entries(runs).map(([k, r]) => [k, refused(r) ? "refused" : r])), control: control?.status === 0 ? "clean" : control,
+    ...(m.status === 0 ? {} : { manifest: ev(m) }) };
+  check("PG31 --manifest prints one row per suite, in run order, with no # column and no totals line. A name listed twice in SUITES, CORE or BROWSER is refused, even with a different file in each row. All three manifest commands refuse it and write nothing, and so does a gate run",
+    m.status === 0 && got.header === "| suite | lane | file | needs | expected | timeout |" && got.rows === got.suites && got.inOrder && got.extra.length === 0
+      && got.control === "clean" && Object.keys(runs).length === 7 && Object.values(runs).every(refused), got); }
 
 { // PG31: a PROCESSENTRY32W is read at the documented offsets (pid 8, parent 32), whatever the fields around them hold
   const dv = new DataView(new ArrayBuffer(568)); dv.setUint32(0, 568, true);

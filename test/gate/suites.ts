@@ -35,6 +35,7 @@ export const SUITES: [string, string, number][] = [ // name, file, tail lines to
   ["library-decode", "server/library-decode-test.ts", 1], // /library/ percent-decoding: spaces resolve, a literal %xx file is found
   ["idle-stall", "server/idle-stall-test.ts", 1], // a download whose reader stalls past Bun's idle timeout still arrives whole
   ["fetchbytes", "client/fetchbytes-test.mjs", 1], // fetchBytes retries 5xx and network failures, never a 4xx, and evicts a failure
+  ["vrm-license", "client/vrm-license-test.mjs", 1], // makeLoader loads a VRM 1.0 avatar under any declared license (CC-BY, CC0, none), and vrm.meta keeps it
   ["variant-status", "server/variant-status-test.ts", 1], // store-variants variantStatus/classifyVariant: every optimization's state for a model
   ["optimize-pump", "server/optimize-pump-test.ts", 1], // the optimizer pump with a fake child: estimate, defer, queue
   ["rebuild", "server/rebuild-test.ts", 1], // a Build card's rebuild: rebuildAsset reruns one object's KTX2 + LOD passes; POST /rebuild takes a sign-in, refuses a key in the URL, 4 per address per minute
@@ -173,6 +174,8 @@ export const SUITES: [string, string, number][] = [ // name, file, tail lines to
   ["shader-emit", "client/shader-emit-test.ts", 1], // …and that graph as the renderer's nodes: one vocabulary with the language, every function in every argument form builds
   ["instances", "shared/instances-test.ts", 1], // the draft antra/instances: every viewer derives the same copies from the same value; each scatter shape; malformed is absent
   ["gpulost", "client/gpulost-test.mjs", 1], // after a lost GPU the page reloads once, never loops, and drops the XR boot flag (gpulost.js)
+  ["shaderbudget", "client/shaderbudget-test.mjs", 1],
+  ["shader-refused", "server/shader-refused-test.ts", 1],
   ["render-aside", "client/render-aside-test.mjs", 1], // renderAside: an off-eye render while presenting leaves the XR state as it was
   ["quadcolour", "client/quadcolour-test.mjs", 1], // the VR panel grade (quadgrade.js) as numbers: the JS twin of the shader
   ["headset-seen", "client/headset-seen-test.mjs", 1], // the stored headset bit is history, and says so (#197)
@@ -250,7 +253,7 @@ export const SUITES: [string, string, number][] = [ // name, file, tail lines to
   ["editquad", "client/editquad-test.ts", 1], // 333-cm a9: the edit quad offers a padlock only where the viewer may lift it (r.lockable), and faces a range as the desktop does
   ["windows-guard", "client/windows-guard-test.ts", 1], // bot #578/#579: windows.js loads where storage throws; the painted min-width yields to a narrow viewport
   ["history-rows", "protocol/history-rows-check.ts", 1],   // the editor History never shows a refused attempt as done (Commons parity audit)
-  ["scale", "protocol/scale-check.ts", 1],       // the authority at scale: ten requests timed (best of up to 5 tries): growth 72 → 500/2 000 things, a 500 ms hang backstop; gates before work; capacity; indoors (review 10-06)
+  ["scale", "protocol/scale-check.ts", 1],       // the authority at scale: ten requests timed (best of up to 5 tries): growth 72 → 500 things, a 500 ms hang backstop; their counted work at 2 000 (ceilings, a 2 s backstop); gates before work; capacity; indoors (review 10-06)
   ["roles", "protocol/roles-check.ts", 1],       // roles + moderation (research roles 10-06): ranks, permissions, the grant rule, sanctions
   ["access", "protocol/access-check.ts", 1],     // who may come in (upstream #258/#259 in our terms): @world.access join/watch, per-caller /worlds and /access, the settle (4010), timed grants (expire-roles), reset keeps the door
   ["batch2", "protocol/batch2-check.ts", 1], // build mode v1 batch 2: story, text, picture, sound (+ where media may come from), look-at, Credits in History
@@ -495,6 +498,17 @@ export const BROWSER = ["browser", "clone-discard", "comps-parity", "world-card"
 export const laneOf = (name: string): Lane => (CORE.includes(name) ? "core" : BROWSER.includes(name) ? "browser" : "main");
 // the order the gate runs them: core (in CORE's order), then main, then browser
 export const ORDER = [...CORE, ...SUITES.map(([n]) => n).filter((n) => laneOf(n) === "main"), ...SUITES.map(([n]) => n).filter((n) => laneOf(n) === "browser")];
+/** Each name that `names` holds more than once, once each. */
+const repeated = (names: string[]) => [...new Set(names.filter((n, i) => names.indexOf(n) !== i))];
+/** What is wrong with the suite lists themselves: a name SUITES, CORE or BROWSER holds twice, or a lane naming no suite.
+ *  GATE-MANIFEST has no row numbers, so two PRs that add the same name would otherwise merge cleanly. The manifest
+ *  commands and the gate's preflight both refuse these (PG31). */
+export function shapeProblems(suites: [string, string, number][], core: string[], browser: string[]): string[] {
+  return [...repeated(suites.map(([n]) => n)).map((n) => `SUITES has more than one suite named "${n}". Give each suite its own name`),
+    ...repeated(core).map((n) => `CORE lists "${n}" more than once`), ...repeated(browser).map((n) => `BROWSER lists "${n}" more than once`),
+    ...core.filter((n) => !suites.some(([s]) => s === n)).map((n) => `CORE names "${n}", which is not a suite`),
+    ...browser.filter((n) => !suites.some(([s]) => s === n)).map((n) => `BROWSER names "${n}", which is not a suite`)];
+}
 
 /** The local files `f` imports, transitively, itself included (tools/ and test/ only; harness.ts is a door, not the suite's code).
  *  Separators are matched either way: on Windows a resolved path uses `\\`, and a `/`-only test stopped the walk there. */

@@ -1,19 +1,5 @@
-// flightcap — the capability boundary. Nothing flies without a profile, and
-// the default provider issues none.
-//
-//     flightCapability({ identity, avatar, world }) -> { enabled:false } | profile
-//
-// DEFAULT DENY: a missing provider is "no"; enabling flight takes a caller who
-// had to construct something.
-// CHECKED AT ACTION TIME, not at construction: avatars hot-swap, so the profile
-// is re-resolved on every action, and `revoked()` makes the swap testable.
-// A SEMANTIC RIG PROFILE, not an asset hash: authorization binds to the
-// load-bearing bone names, so an updated body keeps flying if it is still
-// shaped like a flier. Provenance (the asset hash) is not permission.
-
 import { inspectBody } from './flightbody.js';
 
-/** A provider's answer when it has no bone list for the body. */
 const BONES_UNKNOWN = "this body's bones aren't known (its model hasn't loaded or couldn't be read, or no bone list was given), so whether it can fly can't be checked";
 
 /** @typedef {{enabled:false, reason:string}} Denied */
@@ -45,8 +31,6 @@ export function rigProfile(boneNames) {
       report,
     };
   }
-  // WINGS ARE REQUIRED FOR A CAPABILITY, though not for the physics: "could this body be integrated?" (inspectBody)
-  // and "may this body take off in front of onlookers?" are different questions.
   if (!report.canAnimateWings) {
     const chains = Object.keys(report.chains).length;
     return {
@@ -58,8 +42,6 @@ export function rigProfile(boneNames) {
       report,
     };
   }
-  // Same vocabularies as inspectBody, matched the same way; the digest records the spellings THIS body uses, so a
-  // renamed rig digests as a different rig.
   const CORE_ANY = new Set(['hip', 'hips', 'spine', 'spine01', 'spine02',
                             'chest', 'upperchest', 'head', 'neck', 'necktwist01']);
   const core = boneNames.filter(b => CORE_ANY.has(String(b).toLowerCase()));
@@ -97,8 +79,6 @@ export function devFlightProvider({ allow = [], bones = null, label = 'local-dev
       if (!allowed.has(identity)) {
         return { enabled: false, reason: `identity ${identity ?? '(none)'} not in the bench allow-list` };
       }
-      // THE LIVE BODY WINS: the constructor's `bones` are only a fallback for a headless caller with no avatar. An
-      // avatar whose bones aren't known gets no list, not the constructor's.
       const names = (avatar ? avatar.boneNames : bones) ?? null;
       if (!names) return { enabled: false, reason: BONES_UNKNOWN };
       const r = rigProfile(names);
@@ -128,12 +108,10 @@ export function worldFlightProvider({ rights = null, label = 'world-grant' } = {
     name: label,
     flightCapability(ctx = {}) {
       const r = read() ?? null;
-      // A MISSING RIGHTS OBJECT IS A NO (not yet joined, an older server, a dropped snapshot).
       if (!r) {
         return { enabled: false, reason: "your rights in this world haven't arrived, which counts as no: if you're still joining, try again once you've joined; if they never arrive, this server may not send them (an older version), so ask whoever runs it" };
       }
       if (r.fly !== true) {
-        // flight is a role's fly permission (server rightsFor), so the fix this names is a roles:<id> set
         return {
           enabled: false,
           reason: "this world hasn't given you flight; flight comes with a role's fly permission, which the world's owner " +
@@ -178,7 +156,6 @@ export function revoked(profile, currentBoneNames) {
   return r.profile.digest !== profile.digest;
 }
 
-// A small, stable, dependency-free digest for change detection, not security (asset integrity is SHA-256 elsewhere).
 function digestOf(parts) {
   const s = parts.join('|');
   let h1 = 0x811c9dc5, h2 = 0x01000193;

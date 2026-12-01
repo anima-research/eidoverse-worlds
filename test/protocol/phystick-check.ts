@@ -1,7 +1,7 @@
 // test/protocol/phystick-check.ts — the engine's heartbeat.
 // Before: the sim advanced and rests were logged INSIDE whoever's request came next (503 ms for the first `wait` after a
 // 40-crate knock, then 145–341 ms each), and rests never logged without a request. Now server.ts calls settle(w) on its
-// own beat. usage: bun test/protocol/phystick-check.ts   (NO_TICK=1 runs the old shape: the rows that need the beat go red; T3's catch-up row stays green, its two beats being no-ops)
+// own beat. usage: bun test/protocol/phystick-check.ts   (NO_TICK=1 runs the old shape: the rows that need the beat go red, T3's included)
 //   T1  rests log with nobody asking: after the throw only settle() passes run; every launched body rests on the record
 //   T2  a request during the cascade is cheap: max `wait` under the beat is a fraction of the request-path figure
 //   T3  bounded passes: one pass advances at most maxTicks engine ticks, a stall catches up over later passes, and the
@@ -61,11 +61,12 @@ function world(name, N) {
   const A = world("t3a", 6), B = world("t3b", 6);
   A.call("rowan", "throw", { id: "ball", v: [0, 1, 12] }); B.call("rowan", "throw", { id: "ball", v: [0, 1, 12] });
   const stall = 20 * TICK;
-  A.beat(stall, 1e6); const da = digestOf(A.w.simPeek().sim), ta = A.w.simPeek().sim.tick;
+  const ta0 = A.w.simPeek().sim.tick; A.beat(stall, 1e6); const da = digestOf(A.w.simPeek().sim), ta = A.w.simPeek().sim.tick;
   const t0 = B.w.simPeek().sim.tick; B.beat(stall, 3); const t1 = B.w.simPeek().sim.tick;
-  ok(!NO_TICK && t1 - t0 <= 3, "T3 one bounded pass advances at most maxTicks", { t0, t1 });
+  ok(t1 > t0 && t1 - t0 <= 3, "T3 one bounded pass advances, at most maxTicks", { t0, t1 });
   for (let k = 0; k < 20; k++) B.beat(0, 3);
-  const pb = B.w.simPeek(); ok(pb.sim.tick === ta && digestOf(pb.sim) === da, "T3 catching up by bounded passes is bit-identical to advancing straight", { ta, tb: pb.sim.tick, da, db: digestOf(pb.sim) });
+  // …to where the straight run got, which moved (beats that are no-ops would agree too)
+  const pb = B.w.simPeek(); ok(ta - ta0 >= 20 && pb.sim.tick === ta && digestOf(pb.sim) === da, "T3 catching up by bounded passes is bit-identical to advancing straight", { ta0, ta, tb: pb.sim.tick, da, db: digestOf(pb.sim) });
 }
 // T4: log growth. One digest per settle pass and one change per launch per pass (it was one of each per body,
 // 42 digests for a 40-crate knock).
@@ -79,7 +80,7 @@ function world(name, N) {
   console.log("T4 counts", JSON.stringify({ rested, digests, changes, entries: L.length }));
   ok(rested >= 30 && digests <= rested / 3 && changes <= rested / 3, "T4 a 40-crate knock logs far fewer digests and rest changes than bodies", { rested, digests, changes, entries: L.length });
 }
-// T5: a thing that leaves the world comes back to its HOME when it has one (else, as before, to where it was picked up)
+// T5: a thing that leaves the world comes back to its HOME when it has one (else, as before, to where it was picked up). It is lost as it crosses the edge: T8
 {
   const { w, call, beat } = world("t5", 0);
   call("rowan", "set", { id: "@world", component: "bounds", value: { min: [-6, -1, -6], max: [6, 20, 6] } });
@@ -89,7 +90,7 @@ function world(name, N) {
   const flying = () => Object.values(w.simPeek().sim?.bodies ?? {}).some((b) => !b.resting);
   for (let k = 0; k < 1800; k++) { beat(TICK); if (k > 2 && !flying() && w.simPeek().rested.length === 0) break; }
   const lost = w.entries.find((e) => e.kind === "request" && e.verb === "return-lost"); const at = w.state().entities.ball.c.transform.pos;
-  ok(!!lost && lost.body.home === true && Math.hypot(at[0], at[1], at[2] - 2) < 1e-6, "T5 it rested outside and was sent home, not back to the hand", { lost: lost?.body, at });
+  ok(!!lost && lost.body.home === true && Math.hypot(at[0], at[1], at[2] - 2) < 1e-6, "T5 lost outside the world, it was sent home, not back to the hand", { lost: lost?.body, at });
 }
 // T6: a checkpoint. After a knock has rested and 20 s of quiet (40 s are given), the beat writes sim:checkpoint naming a blob with the cut;
 // opening the same world again starts the sim from it (feeding only later entries), in bounded time (a second open's cost is reported, not compared), and lands on the same bits.

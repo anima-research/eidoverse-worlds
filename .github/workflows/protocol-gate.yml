@@ -108,6 +108,7 @@ jobs:
           name: gate-shard-receipt-${{ matrix.os }}-${{ matrix.shard }}
           path: gate-shard-${{ matrix.os }}-${{ matrix.shard }}.json
           if-no-files-found: warn
+          overwrite: true
       - name: scratch logs of failed suites
         # empty when the gate stopped before making its scratch (a preflight failure): the path would be "/**"
         if: failure() && steps.gate.outputs.scratch != ''
@@ -118,6 +119,7 @@ jobs:
             ${{ steps.gate.outputs.scratch }}/**/*.log
             ${{ steps.gate.outputs.scratch }}/**/*.jsonl
           if-no-files-found: ignore
+          overwrite: true
   gate:
     # the per-OS check, named as before sharding: green only if merge-receipts finds every shard's receipt at this head,
     # every suite once and passed (a shard that refused at preflight leaves no receipt: that is a FAIL, never a skip)
@@ -157,3 +159,4 @@ jobs:
           name: gate-receipt-${{ matrix.os }}
           path: gate-receipt-${{ matrix.os }}.json
           if-no-files-found: warn
+          overwrite: true
