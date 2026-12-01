@@ -3,7 +3,7 @@
 // look-at, and Credits (History's by-person views), through the real authority and the shared code the clients run.
 //   bun test/protocol/batch2-check.ts                 every case
 //   bun test/protocol/batch2-check.ts --only P2,S4    just those
-//   bun test/protocol/batch2-check.ts --tree <dir>    against another checkout's shared/ + tools/ (a mutant)
+//   bun test/protocol/batch2-check.ts --tree <dir>    against another checkout (a mutant): its shared/, tools/, server/upload.ts and client/lib
 //   (a whole-suite --control against 7f1f1934, staging before batch 2, ran until the 10-07 authority move; see the commit)
 //   bun test/protocol/batch2-check.ts --mutants       remove each gate in a copy of the tree: its cases go red; a no-op stays green
 // Cases:
@@ -29,7 +29,8 @@ import { runMutants } from "../gate/mutants.ts";
 import { LAB_CATALOGUE, MODELS as LAB_MODELS } from "../harness/labmodels.js";
 
 const argv = process.argv.slice(2);
-if (argv.includes("--control")) { console.log("FAIL --control was retired (11-28): its base can't import today's tree; --mutants covers these gates"); process.exit(2); }   // said, never a silent green (review #393 13)
+// --control was retired (the header says why); refuse it, so a caller asking for it never reads an ordinary green run as one
+if (argv.includes("--control")) { console.log("FAIL --control was retired (see this file's header); --mutants gives the per-gate red evidence"); process.exit(1); }
 const opt = (k: string) => { const i = argv.indexOf(`--${k}`); return i >= 0 ? argv[i + 1] : undefined; };
 
 // [name, file (from the tree root), find, replace, cases that must turn red]
@@ -74,7 +75,7 @@ const MUTANTS: [string, string, string, string, string[]][] = [
   ["credits count change entries, not acts (a refused act changed nothing)", "shared/credits.js", "const ops = caused.get(e.seq); if (!ops) continue;", "const ops = caused.get(e.seq) ?? (e.body?.refused ? [{ verb: e.verb, id, comp: \"label\" }] : null); if (!ops) continue;", ["C2"]],
   ["credits: play isn't authorship", "shared/credits.js", "if (!BUILDING.has(verb)) continue;", "", ["C3"]],
   ["credits: moves group into sessions", "shared/credits.js", "if (last && last.by === by && last.what === what && ts - last.at < SESSION_MS) { last.at = ts; continue; }", "", ["C1"]],
-  ["CONTROL (no-op: must stay green)", "shared/says.js", "// says — what", "//  says — what", []],
+  ["CONTROL (no-op: must stay green)", "shared/says.js", "export const STORY_LOOK_MAX = 160;", "export const  STORY_LOOK_MAX = 160;", []],
 ];
 async function runSelf(tree: string, only: string[] | null, extra: string[] = []) {
   const args = ["bun", path.join(ENGINE, "test/protocol/batch2-check.ts"), "--tree", tree, ...(only ? ["--only", only.join(",")] : []), ...extra];
@@ -92,21 +93,20 @@ if (argv.includes("--mutants")) await runMutants("batch2-check", MUTANTS, { tree
 
 // ---------------- the code, from a tree (this checkout unless --tree) ----------------
 const TREE = path.resolve(opt("tree") ?? ENGINE) + "/";
-const none = () => ({});
 const D = await import(TREE + "shared/protocol/authority.js");
 // fixture-ids.ts opened the fixture seam on ENGINE's authority; a --tree run (a mutant) imports another instance
 D.fixtureIds?.(true);
 const F = await import(TREE + "shared/protocol/fold.js");
 const SB = await import(TREE + "shared/protocol/sandbox.js");
 const ES = await import(TREE + "shared/editschema.js");
-const TX = await import(TREE + "shared/text.js").catch(none);          // absent at the base
-const MS = await import(TREE + "shared/mediasrc.js").catch(none);
+const TX = await import(TREE + "shared/text.js");
+const MS = await import(TREE + "shared/mediasrc.js");
 const SN = await import(TREE + "shared/sound.js");
-const LA = await import(TREE + "shared/lookat.js").catch(none);
-const CR = await import(TREE + "shared/credits.js").catch(none);
-const HR = await import(TREE + "client/lib/edit/historyrows.js").catch(none);
+const LA = await import(TREE + "shared/lookat.js");
+const CR = await import(TREE + "shared/credits.js");
+const HR = await import(TREE + "client/lib/edit/historyrows.js");
 const TV1 = await import(TREE + "tools/import-v1/translate-v1.js");
-(globalThis as any).__LC = await import(TREE + "shared/libcredits.js").catch(none);
+(globalThis as any).__LC = await import(TREE + "shared/libcredits.js");
 const ONLY = opt("only")?.split(",") ?? null;
 const root = scratch("b2");
 
@@ -253,13 +253,13 @@ const cases: Case[] = [
     good: (o) => o.q === "a picture: «the hearth at dusk»" && o.p === "a picture: «static»" && o.b === "a picture (0123456789abcdef.png)" },
 
   { id: "P6", what: "upload: an image's pixel size is read from its header (PNG, JPEG, WebP) so a 9000-px decompression bomb is refused before any viewer decodes it (cap 8192)", async run() {
-      const UP = await import(TREE + "server/upload.ts").catch(none); if (!UP.imageDims) return { none: true };
+      const UP = await import(TREE + "server/upload.ts"); if (!UP.imageDims) return { none: true };
       const png = new Uint8Array(32); png.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a], 0); new DataView(png.buffer).setUint32(16, 9000); new DataView(png.buffer).setUint32(20, 10);
       const moon = new Uint8Array(fs.readFileSync(path.resolve(ENGINE, "test/fixtures/dims-1024x512.jpg")).buffer.slice(0));
       return { png: UP.imageDims(png, "png"), moon: UP.imageDims(moon, "jpg"), cap: UP.MAX_IMAGE_PX, refused: UP.imageSizeRefusal?.(png, "png")?.status ?? null }; },
     good: (o) => !o.none && JSON.stringify(o.png) === "[9000,10]" && JSON.stringify(o.moon) === "[1024,512]" && o.cap === 8192 && o.refused === 413 },
   { id: "P6b", what: "upload (review of #260): a JPEG padded with fill bytes before its size is still measured, and an image whose size can't be read is refused", async run() {
-      const UP = await import(TREE + "server/upload.ts").catch(none); if (!UP.imageSizeRefusal) return { none: true };
+      const UP = await import(TREE + "server/upload.ts"); if (!UP.imageSizeRefusal) return { none: true };
       const moon = new Uint8Array(fs.readFileSync(path.resolve(ENGINE, "test/fixtures/dims-1024x512.jpg")).buffer.slice(0));
       const padded = new Uint8Array(moon.length + 3); padded.set(moon.subarray(0, 2), 0); padded.set([0xff, 0xff, 0xff], 2); padded.set(moon.subarray(2), 5);
       const blind = new Uint8Array(64); blind.set([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10], 0);   // a JPEG header with no SOF in reach
@@ -267,7 +267,7 @@ const cases: Case[] = [
     // its remedy is one an agent can take, not an image editor (house 6340433633)
     good: (o) => !o.none && JSON.stringify(o.padded) === "[1024,512]" && o.blind === 415 && o.moon === null && /won't change that/.test(o.blindWhy ?? "") && !/image editor/.test(o.blindWhy ?? "") },
   { id: "P6c", what: "upload (house 6340433633, the lead's decision): a zero dimension is an unknown size, not a size: a 0×0 WebP (VP8), PNG or JPEG is refused 415, a real-size VP8 is measured", async run() {
-      const UP = await import(TREE + "server/upload.ts").catch(none); if (!UP.imageSizeRefusal) return { none: true };
+      const UP = await import(TREE + "server/upload.ts"); if (!UP.imageSizeRefusal) return { none: true };
       // a lossy WebP: RIFF size WEBP, the VP8 chunk, its frame tag and start code, then width and height (14 bits each)
       const vp8 = (w: number, h: number) => { const b = new Uint8Array(40); b.set([0x52, 0x49, 0x46, 0x46, 0x20, 0, 0, 0, 0x57, 0x45, 0x42, 0x50, 0x56, 0x50, 0x38, 0x20, 0x14, 0, 0, 0], 0);
         b.set([0x9d, 0x01, 0x2a], 23); b[26] = w & 0xff; b[27] = (w >> 8) & 0x3f; b[28] = h & 0xff; b[29] = (h >> 8) & 0x3f; return b; };

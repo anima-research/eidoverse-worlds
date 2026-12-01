@@ -29,7 +29,7 @@ const MUTANTS: [string, string, string, string, string[]][] = [
   ["the walk asks no mode", "mover.js", "env.speedAt(pos, st0?.swimming ? \"swim\" : \"walk\")", "env.speedAt(pos)", ["A6"]],
   ["any modes pass the door", "protocol/authority/checks.js", "if (pa?.modes !== undefined && !(Array.isArray(pa.modes) && pa.modes.length && pa.modes.every((m) => VOLUME_MODES.includes(m)))) {", "if (false) {", ["A7"]],
   ["the old name gets no pointer", "protocol/authority/checks.js", "name === \"physics-area\" ? [\"physics-volume\"] :", "false ? [] :", ["A10"]],
-  ["CONTROL (no-op: must stay green)", "zone.js", "// shared/zone.js — a world's", "//  shared/zone.js — a world's", []],
+  ["CONTROL (no-op: must stay green)", "zone.js", "export function zonesOf(st, { poseOf = (id) => worldPose(st, id) } = {}) {", "export function  zonesOf(st, { poseOf = (id) => worldPose(st, id) } = {}) {", []],
 ];
 async function runSelf(tree: string, only: string[] | null) {
   const r = Bun.spawnSync(["bun", path.join(ENGINE, "test/protocol/physics-volume-check.ts"), "--tree", tree, ...(only ? ["--only", only.join(",")] : [])], { cwd: ENGINE, env: { ...process.env, BUN_RUNTIME_TRANSPILER_CACHE_PATH: "0" } });

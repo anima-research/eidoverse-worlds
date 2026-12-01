@@ -5,7 +5,7 @@
 //   SC2 a corrupted cache: unparseable → folded from genesis; a tampered state → the re-derive finds it, says BUG, discards it,
 //       and the live state is the fold from genesis again; SC2b a re-derive that can't run is "couldn't verify", not a BUG
 //   SC3 a cache written by another fold (foldKey) is never read; SC3b nor one whose fold sources can't be read (no throw)
-//       SC3c a change to fold.js or any module it imports (transitively; `from` and bare './x.js' imports) moves the foldKey
+//       SC3c a change to fold.js or any module it imports (transitively; `from`, bare and import() specifiers, anywhere on a line) moves the foldKey
 //   SC4 a log cut back and regrown past the cache (another line at coversIndex) → not read
 //   SC5 a purge: the cache holding the purged value leaves the disk at once; a purge after coversIndex → not read
 //   SC6 a fork carries no cache, and the source's cache dropped in a fork is not read
@@ -109,10 +109,9 @@ async function said(f) { const lines = [], ow = console.warn, oe = console.error
 // ---- SC3c: a change to fold.js or to any module it imports, transitively, moves the foldKey (so the cache is refused) ----
 { const repo = fileURLToPath(new URL("../..", import.meta.url)), seen = new Set(), todo = ["shared/protocol/fold.js"];
   while (todo.length) { const f = todo.pop(); if (seen.has(f)) continue; seen.add(f);
-    // the module's static imports and re-exports as Bun parses them (a regex missed a commented `import /* … */ "./x.js"`
-    // and a second import on one line, and took one inside a comment or a string)
-    const imports = new Bun.Transpiler({ loader: f.endsWith(".ts") ? "ts" : "js" }).scanImports(fs.readFileSync(path.join(repo, f), "utf8"));
-    for (const { path: p, kind } of imports) if (kind === "import-statement" && p.startsWith(".")) todo.push(path.relative(repo, path.resolve(path.dirname(path.join(repo, f)), p)).split(path.sep).join("/")); }
+    const src = fs.readFileSync(path.join(repo, f), "utf8");
+    // static imports anywhere on a line, bare ones, and import() calls
+    for (const m of src.matchAll(/\b(?:import\s*\(?\s*|(?:import|export)\b[^;]*?\bfrom\s*)["'](\.{1,2}\/[^"']+)["']/g)) todo.push(path.relative(repo, path.resolve(path.dirname(path.join(repo, f)), m[1])).split(path.sep).join("/")); }
   const base = SC.foldKey(), still = [], crashed = [];
   for (const f of seen) {
     const code = `import fs from "node:fs"; const r = fs.readFileSync;
@@ -195,15 +194,25 @@ async function said(f) { const lines = [], ow = console.warn, oe = console.error
   const offMs = best(() => reopen(dir, 0)), onMs = best(() => reopen(dir, 1000));
   console.log(`  SC10 ${entries.length} entries, ${(fs.statSync(path.join(dir, "world.jsonl")).size / 1e6).toFixed(1)} MB: boot ${offMs.toFixed(0)} ms without the cache, ${onMs.toFixed(0)} ms with it; the fold ${foldMs.toFixed(1)} ms from genesis, ${resumeMs.toFixed(1)} ms from the cache`);
   ok(resumeMs * 3 < foldMs, "SC10 the cache cuts the boot's fold phase to under a third (the whole boot is printed, not asserted: parse dominates it)", { foldMs, resumeMs, offMs, onMs });
+  // the Workers made while it boots and re-derives, counted: the re-derive's own (server/statecache-verify.ts)
+  const W0 = globalThis.Worker; let workers = 0;
+  globalThis.Worker = class extends W0 { constructor(...a: any[]) { super(...a); workers++; } } as any;
+  try {
   const b = reopen(dir, 1000);
   const first = await Promise.race([b.cacheChecked.then(() => "done"), new Promise((r) => setTimeout(() => r("pending"), 0))]);
   ok(first === "pending", "SC11 the boot returns before the re-derive has run (it is not on the boot's path)", first);
-  let maxLag = 0, last = performance.now();
-  const tick = setInterval(() => { const t = performance.now(); maxLag = Math.max(maxLag, t - last); last = t; }, 5);
-  const [, p] = time(() => b.cacheChecked); const t0 = performance.now(); const agreed = await p; const tookMs = performance.now() - t0; maxLag = Math.max(maxLag, performance.now() - last); clearInterval(tick);   // the last gap too: a block ending in the reply's own task resolves before the next tick
-  console.log(`  SC11 the re-derive took ${tookMs.toFixed(0)} ms; the event loop's longest gap meanwhile ${maxLag.toFixed(0)} ms`);
-  ok(agreed === true && maxLag * 10 < tookMs,   // relative: on the loop the gap ≈ the re-derive itself (a fixed bound fails on a slow runner)
-     "SC11 the re-derive runs off the event loop (agrees; no long gap while it runs)", { agreed, maxLag, tookMs }); }
+  // counted, not timed: the Workers made (one: the re-derive's), and the loop's turns (a 5 ms interval's callbacks) before it
+  // answers. Off the loop that is one per 5 ms of its run, 280–550 here; a slower host makes the re-derive longer, so more turns,
+  // not fewer. At least 30: a re-derive that blocks the loop, or a Worker whose main-thread side blocks most of its run, gets a
+  // handful. The longest gap is printed, not judged (it was a ratio of two wall times: 340 against 3 031 ms went red
+  // on macOS)
+  let maxLag = 0, last = performance.now(), turns = 0, settled = false;
+  const tick = setInterval(() => { const t = performance.now(); maxLag = Math.max(maxLag, t - last); last = t; if (!settled) turns++; }, 5);
+  const [, p] = time(() => b.cacheChecked); const t0 = performance.now(); const agreed = await p; settled = true; const tookMs = performance.now() - t0; maxLag = Math.max(maxLag, performance.now() - last); clearInterval(tick);   // the last gap too: a block ending in the reply's own task resolves before the next tick
+  console.log(`  SC11 the re-derive took ${tookMs.toFixed(0)} ms. The event loop turned ${turns} times meanwhile, and its longest gap was ${maxLag.toFixed(0)} ms`);
+  ok(agreed === true && workers === 1 && turns >= 30,
+     "SC11 the re-derive runs in a Worker, off the event loop. Its answer agrees with the cache, and the loop keeps turning while it runs", { agreed, workers, turns, maxLag, tookMs });
+  } finally { globalThis.Worker = W0; } }
 
 console.log(`\n${fail ? `FAIL ${fail}` : "ok"}: ${pass} passed${fail ? `, ${fail} failed` : ""}`);
 process.exit(fail ? 1 : 0);

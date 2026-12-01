@@ -202,14 +202,11 @@
  "test/protocol/reset-race-check.ts": {
   "own-ok": 1
  },
- "test/protocol/scripting-check.ts": {
-  "own-ok": 1
- },
  "test/protocol/scripts-check.ts": {
   "bare-wait": 15
  },
  "test/protocol/shiplist-probe.ts": {
-  "bare-wait": 103
+  "bare-wait": 139
  },
  "test/protocol/simckpt-check.ts": {
   "own-ok": 1

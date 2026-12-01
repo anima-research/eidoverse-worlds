@@ -1,16 +1,5 @@
-// rigmeasure — what the two limp-body engines (ragdoll.js Verlet, ammodoll.js Bullet; bodysim.js is the seam)
-// must agree on: the 12-segment body cut, the segment closest-point solve, the rig frame from rest positions,
-// and the {j,p,v} handover snapshot (a wire format: pack and parse live here together).
-// Their shared lifecycle (settle clocks, impulse law, root-follow) is bodyengine.js.
-
 import { THREE } from '../core.js';
 
-// ---------------------------------------------------------------------------
-// the body cut
-// ---------------------------------------------------------------------------
-
-// The bones a body engine drives, as (bone -> the child joint it points at). Parents before children: both
-// engines' build order leans on it. Driving the hips is what lets a body lie down rather than crumple.
 export const SEGMENTS = [
   ['hips', 'spine'],
   ['spine', 'chest'], ['chest', 'neck'], ['neck', 'head'],
@@ -20,15 +9,9 @@ export const SEGMENTS = [
   ['rightUpperLeg', 'rightLowerLeg'], ['rightLowerLeg', 'rightFoot'],
 ];
 
-// Every joint tracked as a particle / segment endpoint (bones + leaf children).
 export const JOINTS = [...new Set(SEGMENTS.flat())];
 
-// The bones an engine writes a rotation for; the rest stay the mixer's (avatar.setLimp parks them around this list).
 export const DRIVEN_BONES = SEGMENTS.map(([bone]) => bone);
-
-// ---------------------------------------------------------------------------
-// segment geometry
-// ---------------------------------------------------------------------------
 
 const _a = new THREE.Vector3();
 const _b = new THREE.Vector3();
@@ -67,10 +50,6 @@ export function segDistance(p1, q1, p2, q2) {
   return _p1.distanceTo(_p2);
 }
 
-// ---------------------------------------------------------------------------
-// the rig frame
-// ---------------------------------------------------------------------------
-
 /** The rig's frame from a map of rest WORLD positions: up along the trunk, lateral across the shoulders (hips as
  *  fallback), forward their cross product (right for VRM 0.x and 1.0 alike, since lateral flips with the facing). */
 export function rigFrameOf(restP) {
@@ -88,17 +67,12 @@ export function rigFrameOf(restP) {
   return { up, lateral, forward };
 }
 
-// ---------------------------------------------------------------------------
-// the handover format
-// ---------------------------------------------------------------------------
-
 /** Builder for the {j,p,v} handover snapshot: joint names, world positions, world velocities, flat-packed. */
 export function snapshotPacker() {
   const j = [], p = [], v = [];
   return {
     add(name, pos, vel) {
       j.push(name);
-      // full precision: a tumbling body is chaotic, rounding diverges visibly within a second (snapshots are rare, ~1KB)
       p.push(pos.x, pos.y, pos.z);
       v.push(vel.x, vel.y, vel.z);
     },

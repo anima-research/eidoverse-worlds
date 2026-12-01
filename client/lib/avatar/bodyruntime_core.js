@@ -24,10 +24,8 @@ export function writeAll(mixer) {
   for (let i = 0; i < n; i++) b[i].binding.setValue(b[i].buffer, k * b[i].valueSize);
 }
 
-// a VRM's runtime state lives in the module (per-VRM, keyed by the VRM): a pooled body worn again is already set up,
-// and setting it up again would read a posed skeleton as its rest
 const INITED = new WeakSet();
-const TAKEN = new WeakMap();   // vrm -> the node constraints the module took over at init (handed back while limp)
+const TAKEN = new WeakMap();
 
 /** @param {string} kind @param {Record<string, any>} mod the imported module
  *  @param {{ joints?: any, report?: (msg: string, err?: unknown) => void, skip?: string[] }} [opts]
@@ -37,7 +35,7 @@ const TAKEN = new WeakMap();   // vrm -> the node constraints the module took ov
 export function makeBodyRuntime(kind, mod, { joints = null, report = (m, e) => console.warn(m, e), skip = [] } = {}) {
   if (kind !== 'claude-robot-dof' || !mod) return null;
   const stats = {};
-  const dead = new Set(skip);   // body-definition steps intentionally disabled for this authored body start skipped
+  const dead = new Set(skip);
   const hinges = joints?.hinges;
   const setLimpState = (vrm, on) => {
     const mgr = vrm?.nodeConstraintManager;
@@ -62,8 +60,6 @@ export function makeBodyRuntime(kind, mod, { joints = null, report = (m, e) => c
       INITED.add(vrm);
       step('initArmDOF', vrm, hinges);
       step('setupHandDOF', vrm, hinges);
-      // The module takes some of the file's node constraints over and solves those nodes itself (the hip's stages:
-      // setupLegDOF deletes their constraints). Which ones it took is kept, per VRM, so a ragdoll can hand them back.
       const mgr = vrm.nodeConstraintManager;
       const before = mgr ? [...mgr.constraints] : [];
       step('setupLegDOF', vrm);
@@ -76,8 +72,6 @@ export function makeBodyRuntime(kind, mod, { joints = null, report = (m, e) => c
      *  are handed back for as long as the body is limp: three-vrm runs them inside vrm.update, which goes on while
      *  limp. Taken again when it stands. */
     setLimp(vrm, on) { setLimpState(vrm, on); },
-    // Pool boundary: return constraint ownership to the runtime before the VRM
-    // is reset/shelved. A new wearer also reasserts it in init above.
     dispose(vrm) { setLimpState(vrm, false); step('disposeBodyRuntime', vrm); },
     afterMixer(vrm, mixer) {
       if (!dead.has('writeAll')) {

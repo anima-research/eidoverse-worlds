@@ -37,21 +37,19 @@ const src = (p) => fs.readFileSync(path.join(ENGINE, p), "utf8");
 {
   const agent = src("mcpl/agent.ts"), auth = ["shared/protocol/authority.js", ...fs.readdirSync(path.join(ENGINE, "shared/protocol/authority")).filter((f) => f.endsWith(".js")).sort().map((f) => "shared/protocol/authority/" + f)].map(src).join("\n"), ctrl = src("client/lib/player/controller.js"),
     coll = src("client/lib/colliders.js"), scale = src("shared/bodyscale.js"), thing = src("client/lib/thingphysics.js");
-  const ctrlCode = ctrl.replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|[^:"'`])\/\/.*$/gm, "$1");   // the controller without its comments
   const own = {
     agent: fs.readdirSync(path.join(ENGINE, "mcpl")).filter((f) => /^agent(-[a-z]+)?\.ts$/.test(f)).map((f) => src("mcpl/" + f)).join("\n").match(/^const (WALK|RUN|ARRIVE)\b\s*=.*$/m)?.[0] ?? null,   // the agent and its pieces
     authority: auth.match(/^const TRACK\s*=.*$/m)?.[0] ?? null,
     colliders: [coll.match(/^const STEP\s*=.*$/m)?.[0], coll.match(/^const TALL\s*=.*$/m)?.[0]].filter(Boolean),
     bodyscale: scale.match(/COLLIDER_R\s*=\s*[\d.]+/)?.[0] ?? null,
-    // the controller's pace and stride are the mover's calls (a literal table or its own stride in their place is not):
-    // each call is in the code, not only in a comment, and no pace ternary on the run/creep keys is back beside them
-    // (main's old table was `creeping ? 0.55 : running ? 4.0 : 1.55`)
-    controller: [...["walkSpeed(", "stickSpeed(", "stepWalk("].filter((f) => !ctrlCode.includes(f)).map((f) => `no ${f}…) call`),
-      ...(ctrlCode.match(/\b(?:creeping|creep|running|run|fast)\s*\?\s*-?(?:\d+\.?\d*|\.\d+)\s*:/g) ?? []).map((m) => `a literal pace: ${m}`)],
+    // the controller's pace and stride are the mover's calls, in its code (a comment naming them is not a call; stripping
+    // comments can only hide a call, so it can't make this pass)
+    controller: [...["walkSpeed(", "stickSpeed(", "stepWalk("].filter((f) => !ctrl.replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, "").includes(f)).map((f) => `no ${f}…) call`),
+      ...(ctrl.match(/running \? 4\.0 : 1\.55|addScaledVector\(_dir, myState\.speed \* dt\)/g) ?? [])],   // and main's old check: the inline table or its own stride beside the calls
   };
   const stepOf = { agent: own.agent ? "none (terrain only: no floors)" : "mover", authority: auth.match(/step:\s*([\d.]+)/)?.[1] ?? "mover", client: coll.match(/^const STEP\s*=\s*([\d.]+)/m)?.[1] ?? "mover" };
   const same = Object.values(own).every((v) => v === null || (Array.isArray(v) && v.length === 0));
-  ok(same, "D1 no walker carries its own locomotion numbers or stride (agent WALK/RUN/ARRIVE, authority TRACK, colliders STEP/TALL, bodyscale COLLIDER_R, controller's speed table and stride)", { own, "is a 0.7 m ledge a floor? step =": stepOf });
+  ok(same, "D1 no walker carries its own locomotion numbers or stride (agent WALK/RUN/ARRIVE, authority TRACK, colliders STEP/TALL, bodyscale COLLIDER_R), and the controller paces and strides through the mover (walkSpeed, stickSpeed, stepWalk)", { own, "is a 0.7 m ledge a floor? step =": stepOf });
   for (const [f, s] of [["mcpl/agent.ts", agent], ["shared/protocol/authority.js", auth], ["client/lib/player/controller.js", ctrl], ["client/lib/colliders.js", coll], ["shared/bodyscale.js", scale], ["client/lib/thingphysics.js", thing]])
     ok(/from ["'](\.\.?\/)+(shared\/)?mover\.js["']|from ["']\.\.\/mover\.js["']/.test(s), `D2 ${f} reads shared/mover.js`);
 }

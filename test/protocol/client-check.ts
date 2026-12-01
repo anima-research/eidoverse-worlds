@@ -35,7 +35,7 @@ process.env.TRUST_NAMES = "1"; // a private test server: the name editbot is the
 const CRATE = "eidoverse/assets/models/crate_large_blue.glb", RED = "eidoverse/assets/models/crate_large_red.glb";
 let worldsDir = "";
 import { idAliases, inPage } from "../harness/idalias.ts";
-import { tryUntil, pageWaiter, WAIT_SCALE } from "../gate/wait.ts";
+import { pause, tryUntil, pageWaiter, WAIT_SCALE } from "../gate/wait.ts";
 import { helloOf } from '../../shared/protocol/hello.js';
 // R 10-17: the scene's names ride as placeholders and minted ids — bob's through IDS (node), the page's own through the page
 // helper (pageIds); every expression sent to the page reads the quoted names as ids (inPage)
@@ -79,10 +79,8 @@ const waitDisk = async (pred: () => boolean, ms = 8000) => (await tryUntil("the 
 const key = (code: string, mods: any = {}) => { const m = Object.entries(mods).map(([k, v]) => `${k}: ${v}`).join(", ");
   return evalJson(`dispatchEvent(new KeyboardEvent('keydown', { code: '${code}', key: '${code}', bubbles: true, ${m} })), dispatchEvent(new KeyboardEvent('keyup', { code: '${code}', key: '${code}', bubbles: true, ${m} })), true`); };
 const page = (js: string) => evalJson(`(async () => { ${js} })()`);
-// a barrier for "nothing was written": the page's own read-only request, on the same socket. The server runs one
-// connection's requests in arrival order, each after the one before it has its authority's answer (requestwire.ts
-// inOrder: a write's model warm-up included), and the authority writes before it replies, so once this reply is back a
-// write the page sent before it is on disk, or was never sent
+// a barrier for "nothing was written": the page's own read-only request, on the same socket; the authority answers in
+// order and writes before it replies, so once this reply is back, a write the page sent before it is on disk
 const barrier = () => page(`return (await (await import('/lib/net.js')).sendRequest('help', {})).ok === true;`);
 // the centre dialog and the Hierarchy, as a person sees them
 const dlgTitle = `(document.querySelector('#confirm-center #cc-title')?.textContent ?? null)`;
@@ -264,22 +262,27 @@ try {
   check("D2 …a copy 0.5 m along x, drawn in the page", !!dup && Math.abs(st1.entities[dup].c.transform.pos[0] - st1.entities[crate].c.transform.pos[0] - 0.5) < 1e-6 && await allRealized([dup]), { dup, host: dup ? await hostsOf([dup]) : null });
 
   // ---- D3: a late reply doesn't undo a newer pick. The copy is selected 400 ms after its reply; a person who has picked
-  // something else by then keeps it. The page's timers are watched for that select (panels.js duplicate: the callback that
-  // calls sceneSelect(out)), so the row reads the selection once it has run, not after a fixed pause ----
-  { await page(`(await import('/lib/scenegraph.js')).sceneSelect('${crate}'); return true;`);
-    await evalJson(`(() => { const st = globalThis.__d3Timeout = globalThis.setTimeout, n = globalThis.__d3 = { armed: 0, ran: 0 };
-      globalThis.setTimeout = function (fn, ...a) { if (typeof fn === 'function' && /sceneSelect\\(out\\)/.test(String(fn))) { n.armed++; const f = fn; fn = (...x) => { try { return f(...x); } finally { n.ran++; } }; } return st.call(this, fn, ...a); };
-      return true; })()`);
-    const nd = myActs().length; await key("KeyD", { altKey: true });
-    await page(`(await import('/lib/scenegraph.js')).sceneSelect('${IDS.of("cup")}'); return true;`);
+  // something else by then keeps it ----
+  // D1's copy is selected 400 ms after ITS reply, and nothing has been picked since D1, so that select may still be due.
+  // Re-selecting the crate alone is no change and leaves D1's mark standing; clear first (as CD3 does), so D1's select stands down
+  { await page(`(await import('/lib/edit/selection.js')).clear(); (await import('/lib/scenegraph.js')).sceneSelect('${crate}'); return true;`);
+    // Alt+D and the pick in ONE page task: the duplicate's reply can't be handled before the task ends, so the pick is
+    // always made while the request is in flight, before the copy's select is even armed. Sent as two evals, a slow page
+    // could take the reply and run the 400 ms select between them, and the pick would land after it (CI, 3 of 48).
+    // beforePick: what Alt+D duplicated, the crate
+    const nd = myActs().length;
+    const beforePick = await page(`const s = await import('/lib/scenegraph.js'); const k = { code: 'KeyD', key: 'KeyD', altKey: true, bubbles: true };
+      dispatchEvent(new KeyboardEvent('keydown', k)); dispatchEvent(new KeyboardEvent('keyup', k)); const was = s.sceneSelected(); s.sceneSelect('${IDS.of("cup")}'); return was;`);
     await waitDisk(() => myActs().length === nd + 1);
     // the setup, asserted (bot #155): the copy exists and is drawn, so its 400 ms select (armed by the reply) is really armed
     const dupOf3 = (st) => Object.keys(st.entities).find((k) => k !== crate && k !== dup && k !== IDS.of("cup") && st.entities[k].c.model === st.entities[crate].c.model);
     const armed = await waitDisk(() => !!dupOf3(disk())) && await waitFor(`import('/lib/world.js').then((m) => m.entities.has('${dupOf3(disk())}'))`)
       && await waitFor(`globalThis.__editWrites().undo.at(-1) === ${myActs().at(-1)?.seq}`);   // the page has the reply that armed the select
-    const ran = await waitFor(`globalThis.__d3?.armed === 1 && globalThis.__d3.ran === 1`);   // the copy's select has run
-    await evalJson(`(globalThis.setTimeout = globalThis.__d3Timeout, true)`);
-    check("D3 a duplicate's late select doesn't replace what was picked after it (the copy landed and was drawn first, and its select ran)", armed && ran && await evalJson(`import('/lib/scenegraph.js').then((m) => m.sceneSelected() === '${IDS.of("cup")}')`), { armed, ran, timers: await evalJson(`globalThis.__d3`), selection: await evalJson(`import('/lib/edit/panels.js').then((m) => m.selection())`) });
+    // past the copy's select: a 400 ms page timer set now is due after the one the reply armed (same delay, armed earlier),
+    // and timers run in due order, so once ours has fired the copy's has run, however late the page's timers are
+    await evalJson(`(globalThis.__d3Past = false, setTimeout(() => { globalThis.__d3Past = true; }, 400), true)`);
+    const past = await waitFor(`globalThis.__d3Past === true`);
+    check("D3 a duplicate's late select doesn't replace what was picked after it (the copy landed and was drawn first)", armed && beforePick === crate && past && await evalJson(`import('/lib/scenegraph.js').then((m) => m.sceneSelected() === '${IDS.of("cup")}')`), { armed, beforePick, past, selection: await evalJson(`import('/lib/edit/panels.js').then((m) => m.selection())`) });
     const st3 = disk(); const extra = Object.keys(st3.entities).filter((k) => !st1.entities[k] && st3.entities[k].c.model === st3.entities[crate].c.model);
     for (const x of extra) await page(`(await import('/lib/net.js')).sendRequest('delete', { id: '${x}' }); return true;`).catch(() => null);
     await waitDisk(() => extra.every((x) => !disk().entities[x])); }
@@ -302,9 +305,15 @@ try {
 
   // ---- S: Save as blueprint, and a copy from its tile ----
   await evalJson(`document.querySelector('.edit-tab[data-tab="build"]')?.click(), true`);
+  // Bob made the table in L, moments ago, and its model may still be loading. Until it loads, the panel leaves the table
+  // out of its selection (edit/panels.js selection()), and a click saves nothing. The button can also still show the
+  // earlier selection until the next paint. So wait until the table is drawn. Then S0 reads the selection too, because
+  // the click uses it.
+  check("S setup: my page has drawn the table, so the panel can select it", await allRealized(["tbl"]), await hostsOf(["tbl"]));
   await page(`(await import('/lib/scenegraph.js')).sceneSelect('tbl'); return true;`);
   const bf = `document.querySelector('[data-frame="build"]')`;
-  check("S0 Build › Blueprints offers 'save as blueprint' for the selection", await waitFor(`[...${bf}.querySelectorAll('.sp-btn')].some((b) => /save as blueprint/.test(b.textContent) && !b.disabled)`));
+  check("S0 Build › Blueprints offers 'save as blueprint' for the selection", await waitFor(`import('/lib/edit/panels.js').then((m) => m.selection().join() === 'tbl' && [...${bf}.querySelectorAll('.sp-btn')].some((b) => /save as blueprint/.test(b.textContent) && !b.disabled))`),
+    await evalJson(`import('/lib/edit/panels.js').then((m) => m.selection())`));
   n0 = myActs().length;
   await evalJson(`[...${bf}.querySelectorAll('.sp-btn')].find((b) => /save as blueprint/.test(b.textContent)).click(), true`);
   // it asks for a name (review 10-07 S5); the person types one and saves
@@ -457,11 +466,11 @@ try {
     n0 = myActs().length; const preT = JSON.stringify(disk().entities[IDS.of("pebble")]?.c.transform);
     await evalJson(`(dispatchEvent(new MouseEvent('mouseup', { bubbles: true, clientX: ${m1?.[0]}, clientY: ${m1?.[1]} })), true)`);
     check("F4 release = ONE act: set the pebble's transform (local to the plinth), expecting where it was", await waitDisk(() => myActs().length === n0 + 1 && myActs().at(-1).e.verb === "set" && myActs().at(-1).e.body.args.id === IDS.of("pebble") && !!myActs().at(-1).e.body.args.expect), myActs().slice(n0).map((a) => a.e.body.args));
-    const changed = await waitDisk(() => JSON.stringify(disk().entities[IDS.of("pebble")]?.c.transform) !== preT);   // the change entry, which lands after the request F4 saw
+    const moved = await waitDisk(() => JSON.stringify(disk().entities[IDS.of("pebble")]?.c.transform) !== preT);   // the change entry, which lands after the request F4 saw
     const setT = disk().entities[IDS.of("pebble")]?.c.transform;   // the echo: the page's replica holds the authority's transform, then a frame draws it
     const echoed = await waitFor(`import('/lib/world.js').then((m) => JSON.stringify(m.bagOf('pebble')?.transform) === ${JSON.stringify(JSON.stringify(setT ?? null))})`); await frames(2);
     const pAfter = (await geo(0, 0)).P;
-    check("F5 …and once the authority's echo is drawn, the pebble is where the drag left it", changed && echoed && Math.hypot(...d(pAfter, p1)) < 0.02, { changed, echoed, pAfter, p1 });
+    check("F5 …and once the authority's echo is drawn, the pebble is where the drag left it", moved && echoed && Math.hypot(...d(pAfter, p1)) < 0.02, { moved, echoed, pAfter, p1 });
     // a mesh drag of a thing I locked asks too (the old client stopped it before the authority was asked)
     check("(setup) I lock the pebble", (await page(`return (await (await import('/lib/edit/writes.js')).lock('pebble', true)).ok;`)) === true);
     n0 = myActs().length;
@@ -504,7 +513,7 @@ try {
   { const attrLabels = await evalJson(`[...document.querySelector('[data-frame="attributes"]').querySelectorAll('.sp-row .sp-label')].map((l) => l.textContent)`);
     const at = attrLabels?.indexOf("clicks go through") ?? -1;
     check("I3c 'clicks go through' is not in the Inspector; Attributes has it, right after the selection layer", !labels?.includes("clicks go through") && at > 0 && attrLabels[at - 1] === "layer", { labels: labels?.slice(0, 6), attrLabels }); }
-  check("I4 …rotation order is not in the Inspector's Transform; Attributes carries it under 'Rotation, as stored'", await evalJson(`![...${insp}.querySelectorAll('.sp-row .sp-label')].some((l) => /order/i.test(l.textContent))
+  check("I4 …rotation order is not in the Inspector's Transform; Attributes has the 'Rotation, as stored' group (panels.js puts the order row there)", await evalJson(`![...${insp}.querySelectorAll('.sp-row .sp-label')].some((l) => /order/i.test(l.textContent))
     && [...document.querySelector('[data-frame="attributes"]').querySelectorAll('.sp-group-name')].some((g) => /Rotation, as stored/.test(g.textContent))`),
     { labels, attrGroups: await evalJson(`[...document.querySelector('[data-frame="attributes"]').querySelectorAll('.sp-group-name')].map((g) => g.textContent)`) });
   check("I5 Add Component is ONE button", await evalJson(`[...${insp}.querySelectorAll('.sp-pop-btn')].length === 1 && ![...${insp}.querySelectorAll('.sp-btn')].some((b) => /^\\+ (Light|Pendulum|Spin)/.test(b.textContent))`), await evalJson(`[...${insp}.querySelectorAll('.sp-btn')].map((b) => b.textContent)`));
@@ -532,8 +541,8 @@ try {
   // three-axis scale (R 10-04): the wire always had [x,y,z]; the page now edits, draws and keeps it
   const sLabels = await evalJson(`[...${insp}.querySelectorAll('.sp-row .sp-label')].map((l) => l.textContent).filter((t) => /scale/.test(t))`);
   check("I13 the Transform shows scale x / y / z", JSON.stringify(sLabels) === JSON.stringify(["scale x", "scale y", "scale z"]), sLabels);
-  const nSx = myActs().length; await page(`(await import('/lib/edit/inspect.js')).commitEdit('pebble', 'pos.sx', 2); return true;`);
-  check("I14 …editing scale x writes [2, y, z] to the log (one act)", await waitDisk(() => { const sc = disk().entities[IDS.of("pebble")]?.c.transform.scale; return myActs().length === nSx + 1 && sc && sc[0] === 2 && sc[1] !== 2; }), { t: disk().entities[IDS.of("pebble")]?.c.transform, acts: myActs().slice(nSx).map((a) => a.e.verb) });
+  const nSx = myActs().length, sc0 = disk().entities[IDS.of("pebble")]?.c.transform.scale ?? [1, 1, 1]; await page(`(await import('/lib/edit/inspect.js')).commitEdit('pebble', 'pos.sx', 2); return true;`);
+  check("I14 …editing scale x writes [2, y, z] to the log (one act)", await waitDisk(() => { const sc = disk().entities[IDS.of("pebble")]?.c.transform.scale; return myActs().length === nSx + 1 && sc && sc[0] === 2 && sc[1] === sc0[1] && sc[2] === sc0[2]; }), { t: disk().entities[IDS.of("pebble")]?.c.transform, acts: myActs().slice(nSx).map((a) => a.e.verb) });
   check("I15 …and the page draws it stretched, not uniform", await waitFor(`import('/lib/world.js').then((m) => { const s = m.entities.get('pebble').scale; return Math.abs(s.x - 2) < 1e-6 && Math.abs(s.y - 0.4) < 1e-6 && s.y === s.z; })`), await evalJson(`import('/lib/world.js').then((m) => m.entities.get('pebble').scale.toArray())`));
 
   // R 10-04: a reload made in build mode came back with the edit frames floating, squashed, outside build mode. An edit
@@ -609,17 +618,20 @@ try {
     const rowsNow = () => evalJson(`(async () => { const W = await import('/lib/world.js'); return __editPanels().rows.filter((id) => !!W.entities.get(id)); })()`);
     const same = (a: any, b: any) => JSON.stringify(a) === JSON.stringify(b);
     // a Hierarchy or Inspector change paints on the next frame (panels.js repaintAll): `fresh` clears the probe hook's trace
-    // before the gesture, `painted` waits for a paint after the gesture's LAST ask (a two-click gesture's first click can
-    // paint before the second is dispatched), instead of a fixed sleep
+    // before a gesture, `painted` waits for a paint after the LAST ask: the gesture's own (its click asks synchronously, before
+    // painted() polls), or a later one whose frame paints the gesture's state too. An earlier frame can't satisfy it, and an
+    // ask that joins a queued frame is painted by that frame. A two-click gesture waits after each click. Instead of a
+    // fixed sleep; a paint that never comes is named in the (MS setup) row below
     const fresh = () => evalJson(`(globalThis.__panelTrace = [], true)`);
-    const painted = () => waitFor(`(() => { const t = globalThis.__panelTrace ?? [], k = (w) => t.findLastIndex((x) => x[0] === w); return k('paint') > k('ask'); })()`);
+    const unpainted: string[] = [];
+    const painted = async (what: string) => (await waitFor(`((t) => { const i = t.findLastIndex((x) => x[0] === 'ask'); return i >= 0 && t.slice(i).some((x) => x[0] === 'paint'); })(globalThis.__panelTrace ?? [])`)) || (unpainted.push(what), false);
     // four labelled crates at the root, and a fifth riding the second (a branch to fold)
     let made = true; const ms = ["msa", "msb", "msc", "msd"];
     for (const [i, n] of ms.entries()) made = (await bobReq("create", { id: n, model: CRATE, components: { transform: { pos: [20 + i * 2.5, 0, -6 + i * 0.5] }, label: `ms ${n.slice(2)}` } })).ok && made;
     made = (await bobReq("create", { id: "mse", model: CRATE, components: { transform: { pos: [0, 1, 0], scale: [0.3, 0.3, 0.3] }, parent: { to: "msb", order: "a0" }, label: "ms e" } })).ok && made;
     const selBefore = await evalJson(`import('/lib/scenegraph.js').then((m) => m.sceneSelected())`);   // put back after: the blocks below read the selected thing
     check("(setup) bob builds four labelled crates and a fifth on the second", made && await waitFor(`import('/lib/world.js').then((m) => ['msa', 'msb', 'msc', 'msd', 'mse'].every((n) => !!m.entities.get(n)))`, 12000));
-    await fresh(); await page(`(await import('/lib/scenegraph.js')).sceneDeselect(); return true;`); await painted();
+    await fresh(); await page(`(await import('/lib/scenegraph.js')).sceneDeselect(); return true;`); await painted("deselect");
     const MS = await evalJson(`['msa', 'msb', 'msc', 'msd']`);   // their minted ids (the page reads the quoted names as ids)
     const rows = await rowsNow();
     const mine = (rows ?? []).filter((id: string) => MS?.includes(id));
@@ -627,9 +639,9 @@ try {
     // the names a person sees for A and B: their Hierarchy rows; the handle: shared/thingref.js over every id but @world
     const shown = await evalJson(`Promise.all([import('/lib/state.js'), import('/shared/thingref.js')]).then(([s, t]) => { const all = Object.keys(s.state.st.entities).filter((k) => k !== '@world');
       return Object.fromEntries([${JSON.stringify(A)}, ${JSON.stringify(B)}].map((id) => [id, { name: ${rowEl("__ID__").replace('"__ID__"', "id")}?.querySelector('.sp-item-label')?.textContent ?? null, handle: '#' + t.handleOf(id, all) }])); })`);
-    await fresh(); await clickRow(A); await painted();
+    await fresh(); await clickRow(A); await painted("click A");
     check("MS1 a plain click on a Hierarchy row selects that one", same(await selNow(), [A]), await selNow());
-    await fresh(); await clickRow(B, { ctrlKey: true }); await painted();
+    await fresh(); await clickRow(B, { ctrlKey: true }); await painted("Ctrl-click B");
     check("MS2 Ctrl-click adds a row: two selected, the one clicked last is active", same(await selNow(), [A, B]) && (await activeNow()) === B, { sel: await selNow(), active: await activeNow() });
     const head = await evalJson(`(() => { const r = [...${insp}.querySelectorAll('.sp-row')]; const t = r.findIndex((x) => x.classList.contains('sp-title')); const h = r[t + 1], m = r[t + 2];
       return { title: r[t]?.textContent?.trim() ?? null, handle: h?.classList.contains('sp-handle') ? h.textContent.trim() : null, more: m?.classList.contains('sp-more') ? m.textContent.trim() : null, tip: m?.title ?? '',
@@ -646,35 +658,36 @@ try {
       const lab = x?.querySelector('.sp-label')?.textContent ?? null;
       return { lab, differ: Math.abs(a.x - b.x) > 1e-6, xval: x?.querySelector('input')?.value ?? null, neq: [...${insp}.querySelectorAll('.sp-label')].some((l) => l.textContent.includes('≠')) }; })()`);
     check("MS6 a channel that differs across the selection shows '—' in its field; no label carries '≠'", chans?.differ && /translate x/.test(chans?.lab ?? "") && chans?.xval === "—" && !chans?.neq, chans);
-    await fresh(); await clickRow(B, { ctrlKey: true }); await painted();
+    await fresh(); await clickRow(B, { ctrlKey: true }); await painted("Ctrl-click B again");
     check("MS7 Ctrl-click on a selected row drops it", same(await selNow(), [A]), await selNow());
-    await fresh(); await clickRow(A); await clickRow(D, { shiftKey: true }); await painted();
+    await fresh(); await clickRow(A); await painted("click A (MS8)"); await fresh(); await clickRow(D, { shiftKey: true }); await painted("Shift-click D");
     const now = (await rowsNow()) ?? []; const want4 = now.slice(now.indexOf(A), now.indexOf(D) + 1);
     check("MS8 Shift-click selects the RANGE from the last row clicked to this one, in displayed order; the one clicked is active", same(await selNow(), want4) && (await activeNow()) === D, { sel: await selNow(), want4, active: await activeNow() });
-    await fresh(); await clickRow(B, { shiftKey: true }); await painted();
+    await fresh(); await clickRow(B, { shiftKey: true }); await painted("Shift-click B");
     check("MS9 …a second Shift-click re-ranges from the same anchor (the run shrinks to A..B)", same(await selNow(), [A, B]), await selNow());
     // a folded branch: its children are not displayed, so a range across it leaves them out
     const fold = await evalJson(`'msb'`);
     {
       const kids = await evalJson(`(async () => { const s = await import('/lib/state.js'); return Object.keys(s.state.st.entities).filter((k) => s.state.st.entities[k]?.parent?.to === ${JSON.stringify(fold)}); })()`);
-      await fresh(); await evalJson(`(__editPanels().hierDo('open', ${JSON.stringify(fold)}), true)`); await painted();
+      await fresh(); await evalJson(`(__editPanels().hierDo('open', ${JSON.stringify(fold)}), true)`); await painted("fold");
       const shut = await rowsNow();
-      await fresh(); await clickRow(shut[0]); await clickRow(shut.at(-1), { shiftKey: true }); await painted();   // every displayed row: across the fold
+      await fresh(); await clickRow(shut[0]); await painted("click the first row (MS10)"); await fresh(); await clickRow(shut.at(-1), { shiftKey: true }); await painted("Shift-click the last row (MS10)");   // every displayed row: across the fold
       const s = await selNow();
       check("MS10 a range across a folded branch leaves its hidden children out (only rows as displayed)", same(s, shut) && shut.indexOf(fold) >= 0 && shut.indexOf(fold) < shut.length - 1 && kids?.length > 0 && !kids.some((k: string) => s?.includes(k)), { fold, kids, s, shut });
-      await fresh(); await evalJson(`(__editPanels().hierDo('open', ${JSON.stringify(fold)}), true)`); await painted();
+      await fresh(); await evalJson(`(__editPanels().hierDo('open', ${JSON.stringify(fold)}), true)`); await painted("unfold");
     }
     // the filter: a range covers only the rows it shows
-    await fresh(); await evalJson(`(__editPanels().hierDo('filter', 'ms '), true)`); await painted();
+    await fresh(); await evalJson(`(__editPanels().hierDo('filter', 'ms '), true)`); await painted("filter");
     const fl = await rowsNow();
-    await fresh(); await clickRow(fl[0]); await clickRow(fl.at(-1), { shiftKey: true }); await painted();
+    await fresh(); await clickRow(fl[0]); await painted("click the first row (MS11)"); await fresh(); await clickRow(fl.at(-1), { shiftKey: true }); await painted("Shift-click the last row (MS11)");
     const fs2 = await selNow();
     const allRows = (await evalJson(`(async () => { const s = await import('/lib/state.js'); return Object.keys(s.state.st.entities).filter((k) => k !== '@world'); })()`)) ?? [];
     check("MS11 under a filter, a range covers only the rows it shows", fl?.length >= 4 && same(fs2, fl) && allRows.length > fl.length && MS.every((id: string) => fl.includes(id)), { fl, fs2 });
-    await fresh(); await evalJson(`(__editPanels().hierDo('filter', ''), true)`); await painted();
+    await fresh(); await evalJson(`(__editPanels().hierDo('filter', ''), true)`); await painted("clear the filter");
     const tip = await evalJson(`${rowEl(A)}?.querySelector('.sp-item-main')?.title ?? ''`);
     check("MS12 a row's tooltip says Ctrl-click adds or drops one and Shift-click selects the run", /Ctrl/.test(tip) && /Shift-click selects/.test(tip), tip);
-    await fresh(); await page(`const s = await import('/lib/scenegraph.js'); ${selBefore ? `s.sceneSelect(${JSON.stringify(selBefore)})` : "s.sceneDeselect()"}; return true;`); await painted();
+    await fresh(); await page(`const s = await import('/lib/scenegraph.js'); ${selBefore ? `s.sceneSelect(${JSON.stringify(selBefore)})` : "s.sceneDeselect()"}; return true;`); await painted("put the selection back");
+    check("(MS setup) every gesture above was painted before its row read the panels", unpainted.length === 0, unpainted);
   }
 
   // ---- MIC: the ∃ line's mic and ear glyphs in build mode read the brand when live and the attention gold when hot (R, gym 10-17 20:44) ----
@@ -689,11 +702,20 @@ try {
   // 👁 Hidden in MY view (R 10-04: "Hidden" is the local one; research 51): never logged, and you can't lose track of it
   const eyeOf = (id: string) => `[...${hier}.querySelectorAll('.sp-tree-row')].find((r) => r.dataset.id === ${JSON.stringify(id)})?.querySelector('.sp-eye')`;
   const nEye = entries().length;
+  // the Inspector has painted the selected thing: its name line's #handle is the selection's (panels.js idHandle). A
+  // selection change paints on the next frame (repaintAll), so a row that reads the Inspector waits for this first.
+  // For ONE selected thing with a name line (its schema has the name field): a multi-selection shows its active thing,
+  // and nothing, @world or a thing whose schema has no name field shows no handle, so this would wait out its deadline there
+  const inspectorShows = () => waitFor(`Promise.all([import('/lib/scenegraph.js'), import('/lib/state.js'), import('/shared/thingref.js')]).then(([g, s, t]) => { const id = g.sceneSelected();
+    return !!id && document.querySelector('[data-frame="inspector"] .sp-handle')?.textContent.trim() === '#' + t.handleOf(id, Object.keys(s.state.st.entities).filter((k) => k !== '@world')); })`);
   // where pt's box centre lands on screen, and a press there through the viewport's own pick (build.js mousedown → pickHit)
   await page(`(await import('/lib/scenegraph.js')).sceneSelect('pt'); (await import('/lib/base.js')).bus.emit('edit-find', 'pt'); return true;`);   // F: frame it
-  const ptAtNow = () => evalJson(`Promise.all([import('/lib/world.js'), import('three'), import('/lib/core.js')]).then(([w, T, c]) => { const o = w.entities.get('pt'); o.updateWorldMatrix(true, true);
+  // one sample per rendered frame: two equal samples are then two frames apart, so the framing camera has stopped (two reads
+  // within one frame would agree while the camera still moves)
+  const ptAtNow = () => evalJson(`Promise.all([import('/lib/world.js'), import('three'), import('/lib/core.js'), new Promise((r) => requestAnimationFrame(r))]).then(([w, T, c]) => { const o = w.entities.get('pt'); o.updateWorldMatrix(true, true);
     const p = new T.Box3().setFromObject(o).getCenter(new T.Vector3()).project(c.camera); return p.z < 1 && Math.abs(p.x) < 0.9 && Math.abs(p.y) < 0.9 ? [Math.round((p.x + 1) / 2 * innerWidth), Math.round((1 - p.y) / 2 * innerHeight)] : null; })`);
-  let ptAt: any = null; await tryUntil("pt framed and still", async () => { const a = await ptAtNow(); const same = !!a && JSON.stringify(a) === JSON.stringify(ptAt); ptAt = a; return same || undefined; }, { ms: 8000 });
+  let ptAt: any = null; const still = await tryUntil("pt framed and still", async () => { const a = await ptAtNow(); const same = !!a && JSON.stringify(a) === JSON.stringify(ptAt); ptAt = a; return same || undefined; }, { ms: 8000 });
+  check("(E setup) F frames pt, and its screen point holds still across a rendered frame (E5 and E6 press there)", !!still && !!ptAt, ptAt);
   const pressAt = (xy: number[] | null) => evalJson(`import('/lib/core.js').then((m) => { const o = { bubbles: true, button: 0, clientX: ${xy?.[0]}, clientY: ${xy?.[1]} };
     m.canvas.dispatchEvent(new MouseEvent('mousedown', o)); dispatchEvent(new MouseEvent('mouseup', o)); return true; })`);
   const selected = () => evalJson(`import('/lib/scenegraph.js').then((m) => m.sceneSelected())`);
@@ -708,6 +730,11 @@ try {
   check("E4 …and 'show all' brings it back", await waitFor(`import('/lib/world.js').then((m) => m.entities.get('pt')?.visible === true)`));
   { await page(`(await import('/lib/scenegraph.js')).sceneDeselect(); return true;`); await pressAt(ptAt);
     check("E6 …and the same click, once it is shown again, selects it (E5's control: the point is on it)", (await selected()) === IDS.of("pt"), { ptAt, selected: await selected() }); }
+  // E5 and E6 leave the page ready for SF: pt selected (it has number rows) and the Inspector painted with it. E6's click
+  // selects pt, and the Inspector paints that on the next frame; SF3 reads its number rows (macOS CI, #398: SF3 [] after a
+  // 482 ms frame). The dials SF1/SF2 read are the frame's own and need no paint
+  await page(`(await import('/lib/scenegraph.js')).sceneSelect('pt'); return true;`);
+  check("(SF setup) the Inspector shows pt, painted, before SF reads it", await inspectorShows(), await selected());
 
   // scrub feel (R 10-04: Maya's Channel Box speed + hyperbolic icons) and findable modifiers ("SOOOO much hidden knowledge")
   const feel0 = await evalJson(`[...document.querySelectorAll('[data-frame="inspector"] .sp-scrubfeel')].map((b) => b.textContent)`);
@@ -723,7 +750,8 @@ try {
   // keyhints (R 10-04): before = tooltip, during = the status line at the bottom
   const moveTip = await evalJson(`document.querySelector('.edit-tool[data-tool="move"]')?.title ?? ''`);
   check("KH1 the move tool's tooltip says the gizmo's hidden key (hold Ctrl to snap) and the tool letters", /hold Ctrl to snap/.test(moveTip) && /P pivot/.test(moveTip), moveTip);
-  await page(`(await import('/lib/scenegraph.js')).sceneSelect('pebble'); return true;`); await sleep(500);
+  await page(`(await import('/lib/scenegraph.js')).sceneSelect('pebble'); return true;`);
+  check("KH (setup) the Inspector shows the pebble, painted, before KH2 scrubs its first number row", await inspectorShows(), await selected());
   const nK = myActs().length;
   await evalJson(`(() => { const n = [...document.querySelectorAll('[data-frame="inspector"] .sp-f-num .sp-num')].find((x) => !x.disabled); const r = n.getBoundingClientRect();
     n.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, button: 0, pointerId: 7, clientX: r.left + 5, clientY: r.top + 5 }));
@@ -1032,8 +1060,8 @@ try {
       await page(`const n = await import('/lib/net.js'); n.net.myRights = globalThis.__wasRights; return true;`);
       const n0 = myActs().length, r0 = myRefused();
       await paint(); await sleep(1500); await waitFor(`${W}.querySelector('[data-cap=entities]')?.max === '50000'`, 4000);
-      const own = await evalJson(`(() => { const t = ${W}.querySelector('[data-cap=entities]'); const a = ${W}.querySelector('[data-cap=avatar]'); return { keys: [...${W}.querySelectorAll('input[data-cap]')].map((x) => x.dataset.cap), inputs: ${W}.querySelectorAll('input[data-cap]').length, min: t?.min, max: t?.max, value: t?.value, placeholder: t?.placeholder, avatar: a && { min: a.min, max: a.max, value: a.value, placeholder: a.placeholder }, phys: ${W}.querySelector('[data-phys]')?.checked, tc: !!${W}.querySelector('[data-tc]') }; })()`);
-      check("CW1 World › a visitor sees the numbers (this server's defaults, guests' and avatar's too) and no dials; the owner sees three capacity fields (entities, guestEntities, avatar) with the registry's floor and this server's ceiling (avatar 1–5000)", fresh && vis.inputs === 0 && vis.ro && vis.entities && vis.guests && vis.avatar && own.inputs === 3 && JSON.stringify(own.keys) === '["entities","guestEntities","avatar"]' && own.min === "1" && own.max === "50000" && own.avatar?.min === "1" && own.avatar?.max === "5000" && own.phys === false && own.tc === false, { fresh, vis, own });
+      const own = await evalJson(`(() => { const t = ${W}.querySelector('[data-cap=entities]'); const a = ${W}.querySelector('[data-cap=avatar]'); const sk = ${W}.querySelector('[data-cap=shaderKB]'); return { keys: [...${W}.querySelectorAll('input[data-cap]')].map((x) => x.dataset.cap), inputs: ${W}.querySelectorAll('input[data-cap]').length, min: t?.min, max: t?.max, value: t?.value, placeholder: t?.placeholder, avatar: a && { min: a.min, max: a.max, value: a.value, placeholder: a.placeholder }, shaderKB: sk && { min: sk.min, max: sk.max }, phys: ${W}.querySelector('[data-phys]')?.checked, tc: !!${W}.querySelector('[data-tc]') }; })()`);
+      check("CW1 World › a visitor sees the numbers (this server's defaults, guests' and avatar's too) and no dials; the owner sees four capacity fields (entities, guestEntities, avatar, shaderKB) with the registry's floor and this server's ceiling (avatar 1–5000; shaderKB has none)", fresh && vis.inputs === 0 && vis.ro && vis.entities && vis.guests && vis.avatar && own.inputs === 4 && JSON.stringify(own.keys) === '["entities","guestEntities","avatar","shaderKB"]' && own.min === "1" && own.max === "50000" && own.avatar?.min === "1" && own.avatar?.max === "5000" && own.shaderKB?.min === "1" && own.shaderKB?.max === "" && own.phys === false && own.tc === false, { fresh, vis, own });
       // CW2 FRESH OPEN WRITES NOTHING: the defaults are shown grey (placeholders), never written
       check("CW2 World › opening it as owner on a world with no capacity sends no set (schema is a read), and shows this server's defaults (10000, avatar 2000) as placeholders", myActs().length === n0 && myRefused() === r0 && own.value === "" && own.placeholder === "10000" && own.avatar?.value === "" && own.avatar?.placeholder === "2000" && !disk().entities["@world"]?.c.capacity, { acts: myActs().slice(n0).map((a) => a.e.body?.args?.component), own, cap: disk().entities["@world"]?.c.capacity ?? null });
       // CW3 an in-range edit: ONE set, component capacity, merge, ONLY the field that changed (a policy number's absence is the server's default)

@@ -244,9 +244,7 @@ try {
 
   watcher.close(); host.close();
 } catch (e) {
-  // a counted row, not `S.fail++`: the suite's counters are getters, so that assignment threw its own TypeError here and
-  // hid this error and the children's tails behind "Attempted to assign to readonly property"
-  S.ok(false, "the suite reached its end", (e as Error).message);
+  S.ok(false, "the run reaches its end without throwing", (e as Error).message);   // S.fail is a getter: `S.fail++` threw here and hid e
   console.log(`\x1b[31mFATAL\x1b[0m ${(e as Error).message}\n${(e as Error).stack}`);
   // ended first (bounded: a child that ignores SIGTERM gets SIGKILL), or drain would wait on its open pipes forever
   if (world && mcpl) await stopBoth().catch(() => {}); else world?.kill(9);

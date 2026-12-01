@@ -26,7 +26,8 @@ import { recordComponents } from "../../shared/protocol/view.js";
 import { suite } from "../gate/suite.ts";
 
 const argv = process.argv.slice(2);
-if (argv.includes("--control")) { console.log("FAIL --control was retired (11-28): its base can't import today's tree; --mutants covers these gates"); process.exit(2); }   // said, never a silent green (review #393 13)
+// --control was retired (the header says why); refuse it, so a caller asking for it never reads an ordinary green run as one
+if (argv.includes("--control")) { console.log("FAIL --control was retired (see this file's header); --mutants gives the per-gate red evidence"); process.exit(1); }
 const opt = (k: string) => { const i = argv.indexOf(`--${k}`); return i >= 0 ? argv[i + 1] : undefined; };
 
 // ---------------- the mutation driver (it re-runs this file as child processes) ----------------
@@ -67,7 +68,7 @@ const MUTANTS: [string, string, string | [string, string, string?][], string, st
   ["an open door is out of the way", "shared/protocol/authority/physics.js", "except.has(id) || openNow(st, id)) continue;", "except.has(id)) continue;", ["O8"]],
   ["a person's refusal drops tool syntax", "shared/protocol/refusal.js", "const fix = plainFix(r.fix);", "const fix = r.fix ?? \"\";", ["P1"]],
   ["a person's refusal names things", "shared/protocol/refusal.js", "const n = nameOf(id); if (!n) return m;", "const n = null; if (!n) return m;", ["P1", "P2"]],
-  ["CONTROL (no-op: must stay green)", "shared/protocol/refusal.js", "// ---- for the editor's reader ----", "// ----  for the editor's reader ----", []],
+  ["CONTROL (no-op: must stay green)", "shared/protocol/refusal.js", "export function refusalText(what, reply) {", "export function  refusalText(what, reply) {", []],
 ];
 async function runSelf(tree: string, only: string[] | null) {
   const r = Bun.spawnSync(["bun", path.join(ENGINE, "test/protocol/shiplist-check.ts"), "--tree", tree, ...(only ? ["--only", only.join(",")] : [])], { cwd: ENGINE, env: { ...process.env, BUN_RUNTIME_TRANSPILER_CACHE_PATH: "0" } });
@@ -104,7 +105,7 @@ if (argv.includes("--mutants")) {
 // ---------------- the cases ----------------
 const T = opt("tree") ?? ENGINE;
 const only = opt("only")?.split(",") ?? null;
-const imp = async (p: string) => { try { return await import(path.join(T, p)); } catch (e) { return { __err: String(e?.message ?? e) }; } };
+const imp = (p: string) => import(path.join(T, p));   // a module the tree lacks fails the run at load, not one case later
 const D = await imp("shared/protocol/authority.js"), CAT = await imp("shared/protocol/componentspec.js"), TS = await imp("shared/protocol/verbspec.js");
 const SD = await imp("test/harness/scratchworld.ts"), TV1 = await imp("tools/import-v1/translate-v1.js"), FOLD = await imp("shared/protocol/fold.js");
 const ME = await imp("shared/motioneval.js"), ES = await imp("shared/editschema.js"), RF = await imp("shared/protocol/refusal.js");

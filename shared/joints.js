@@ -1,39 +1,24 @@
-// joints — what a humanoid joint may do, as measured.
-//
-// One table, two consumers: the ragdoll (client/lib/ragdoll/ragdoll.js) clamps to it while tumbling, the IK (shared/reach.js)
-// while reaching, so an arm can't REACH where it could never FALL (except across the chest: CONE's reach-only `across`). Tuned against the shipped rigs
-// (test/client/ragdoll-test.ts). Angles are DEGREES here; consumers convert.
-
-// BEHIND — how far a limb may point behind the body's frontal plane: a one-sided limit the circular CONE can't express
-// (a hip swings far forward, barely back, moderately out to the side).
 export const BEHIND = [
   ['leftUpperLeg', 'leftLowerLeg', 30],
   ['rightUpperLeg', 'rightLowerLeg', 30],
-  ['leftUpperArm', 'leftLowerArm', 65],       // a shoulder does reach back
+  ['leftUpperArm', 'leftLowerArm', 65],
   ['rightUpperArm', 'rightLowerArm', 65],
 ];
 
-// CONE — the limb's direction relative to the BODY (not its parent link), so one limit means the same on a T-pose rig and
-// an A-pose one. `tilt` leans the cone axis forward (a thigh swings far forward, barely back).
 export const CONE = [
-  // bone           child            half°  tilt° (toward body forward)   across° (arms only: toward the midline; see ACROSS; reach only)
   ['leftUpperArm',  'leftLowerArm',   85,    0,   135],
   ['rightUpperArm', 'rightLowerArm',  85,    0,   135],
   ['leftUpperLeg',  'leftLowerLeg',   55,   25],
   ['rightUpperLeg', 'rightLowerLeg',  55,   25],
 ];
 
-// TWIST — a bone's roll about its own length, kept as state (the particle sim gives directions, never roll), measured
-// against the PARENT so it doesn't drift as a world reference would. The value is the hard stop in degrees; the pelvis
-// isn't here because its "twist" is the body's own roll.
 export const TWIST = {
   spine: 25, chest: 25, neck: 45,
   leftUpperArm: 75, rightUpperArm: 75,
-  leftLowerArm: 80, rightLowerArm: 80,     // pronation/supination
+  leftLowerArm: 80, rightLowerArm: 80,
   leftUpperLeg: 40, rightUpperLeg: 40,
   leftLowerLeg: 25, rightLowerLeg: 25,
 };
-// Which bone each one twists AGAINST (chains are walked parents-first, so the parent's frame is resolved first).
 export const TWIST_PARENT = {
   spine: 'hips', chest: 'spine', neck: 'chest',
   leftUpperArm: 'chest', rightUpperArm: 'chest',
@@ -42,17 +27,13 @@ export const TWIST_PARENT = {
   leftLowerLeg: 'leftUpperLeg', rightLowerLeg: 'rightUpperLeg',
 };
 
-// HINGE — a knee bends backward, an elbow forward, neither sideways. `dir` is which way it folds along the body's forward
-// axis (the ragdoll's _frame supplies the handedness). `sideways` is slop, not a range: the smallest values the rigs stay stable at.
 export const HINGE = [
-  // a               b                 c            dir  maxFlex°  sideways°
   ['leftUpperArm',  'leftLowerArm',  'leftHand',    +1,   145,      12],
   ['rightUpperArm', 'rightLowerArm', 'rightHand',   +1,   145,      12],
   ['leftUpperLeg',  'leftLowerLeg',  'leftFoot',    -1,   150,       6],
   ['rightUpperLeg', 'rightLowerLeg', 'rightFoot',   -1,   150,       6],
 ];
 
-/** Radians. */
 export const D2R = Math.PI / 180;
 
 /**
@@ -67,7 +48,6 @@ export const D2R = Math.PI / 180;
 export function coneAxisBody(restDirBody, tiltDeg) {
   const a = [...restDirBody];
   if (tiltDeg) {
-    // the forward component perpendicular to the axis: a pure rotation in the sagittal plane, not a shortening
     const f = [-a[2] * a[0], -a[2] * a[1], 1 - a[2] * a[2]];
     const fl = Math.hypot(f[0], f[1], f[2]);
     if (fl > 1e-4) {
@@ -79,8 +59,6 @@ export function coneAxisBody(restDirBody, tiltDeg) {
   return [a[0] / l, a[1] / l, a[2] / l];
 }
 
-/** The limits for one bone, gathered from the tables above into the shape
- *  shared/reach.js wants. Angles come out in RADIANS. */
 export function limitsFor(bone) {
   const cone = CONE.find((c) => c[0] === bone);
   const behind = BEHIND.find((b) => b[0] === bone);
@@ -91,7 +69,6 @@ export function limitsFor(bone) {
     ...(behind ? { behind: behind[2] * D2R } : {}),
     ...(hinge ? { maxFlex: hinge[4] * D2R, hingeDir: hinge[3], hingeSide: hinge[5] * D2R } : {}),
     ...(TWIST[bone] != null ? { twistMax: TWIST[bone] * D2R } : {}),
-    // the forearm's roll turns the palm, so a chain rooted at the upper arm needs its CHILD's twist limit too
     ...(hinge && TWIST[hinge[1]] != null ? { foreTwistMax: TWIST[hinge[1]] * D2R } : {}),
     ...(TWIST_PARENT[bone] ? { twistParent: TWIST_PARENT[bone] } : {}),
   };
@@ -144,7 +121,6 @@ export const fromBody = (b, F) => [
   b[0] * F.r[2] + b[1] * F.u[2] + b[2] * F.f[2],
 ];
 
-// Self-collision radii as fractions of the torso radius (torsoRadius, measured from the body, so this scales to any avatar).
 export const RADIUS_FRAC = {
   hips: 1.0, spine: 0.95, chest: 1.0, neck: 0.5, head: 0.75,
   leftUpperArm: 0.5, rightUpperArm: 0.5, leftLowerArm: 0.35, rightLowerArm: 0.35,
@@ -181,7 +157,3 @@ export const GUARD_SEGMENTS = [
   ['leftUpperArm', 'leftLowerArm'], ['rightUpperArm', 'rightLowerArm'],
   ['leftLowerArm', 'leftHand'], ['rightLowerArm', 'rightHand'],
 ];
-
-// ACROSS — how far an arm may swing TOWARD the body's midline (CONE's fifth number): the 85° cone that stops a shoulder
-// folding back would also forbid crossing the chest. Read by the reach only, and only safe with its torso projection
-// (shared/reach.js); the ragdoll keeps the plain cone.

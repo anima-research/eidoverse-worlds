@@ -1,7 +1,3 @@
-// structdefs — the structure-palette contract (charter §3). An OVERLAY on
-// the realizer's built-in style, never a gate: slots and finish shader
-// nodes are engine; the def restyles their values. Absent slots keep the
-// built-in default; unknown slots are preserved for future palette members.
 import { isNum, isObj, isStr } from "./protocol/is.js";
 
 

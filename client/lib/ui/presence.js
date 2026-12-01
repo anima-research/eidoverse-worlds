@@ -1,17 +1,13 @@
-// presence — present / away / busy, for the profile icon's corner dot. Automatic between present and away
-// (tab hidden, or no input for AWAY_S); away or busy chosen in the profile holds until present is chosen. Rides every
-// pose packet as `presence` (net.js; shared/presencewire.js validates, remotes.js applies).
 import { bus } from '../base.js';
 
 export const STATES = ['present', 'away', 'busy'];
 const AWAY_S = 180;
-let manual = null;            // 'away' or 'busy' when chosen (setPresence) — null = automatic
+let manual = null;
 let auto = 'present';
 let lastInput = performance.now();
 
 export const presence = () => manual ?? auto;
 export function setPresence(s) {
-  // away and busy hold until you choose present, which hands control back to the clock
   manual = (s === 'away' || s === 'busy') ? s : null;
   emit();
 }

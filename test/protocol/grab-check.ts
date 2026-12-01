@@ -35,7 +35,8 @@ import { runMutants, type Mutant } from "../gate/mutants.ts";
 import { LAB_CATALOGUE, MODELS as LAB_MODELS } from "../harness/labmodels.js";
 
 const argv = process.argv.slice(2);
-if (argv.includes("--control")) { console.log("FAIL --control was retired (11-28): its base can't import today's tree; --mutants covers these gates"); process.exit(2); }   // said, never a silent green (review #393 13)
+// --control was retired (the header says why); refuse it, so a caller asking for it never reads an ordinary green run as one
+if (argv.includes("--control")) { console.log("FAIL --control was retired (see this file's header); --mutants gives the per-gate red evidence"); process.exit(1); }
 const opt = (k: string) => { const i = argv.indexOf(`--${k}`); return i >= 0 ? argv[i + 1] : undefined; };
 
 // ---------------- the mutation driver (it re-runs this file as child processes) ----------------
@@ -118,10 +119,10 @@ const MUTANTS: [string, string, string | [string, string, string?][], string, st
   ["putyaw: a drop's launch starts as carried", "protocol/authority/manipulate.js", "else h.pose.q = heldQ(w, h);", "else;", ["Y2"]],
   ["putyaw: a taker's hold starts as the giver's hand turned it", "protocol/authority/bodyverbs.js", ": prev ? heldQ(w, prev) : t.q;", ": t.q;", ["Y3"]],
   ["putyaw: a launch re-bases the hold's facing (a refused one isn't turned twice)", "protocol/authority/manipulate.js", "{ const f = facingOf(w, actor); if (f !== null) h.facing = f; else delete h.facing; }", "", ["Y4"]],
-  ["CONTROL (no-op: must stay green)", "grab.js", "// ---------------------------------------------------------------- reading", "// ----------------------------------------------------------------  reading", []],
+  ["CONTROL (no-op: must stay green)", "grab.js", "export const WHO = BUILTIN_IDS;", "export const  WHO = BUILTIN_IDS;", []],
 ];
-async function runSelf(tree: string, only: string[] | null) {
-  const args = ["bun", path.join(ENGINE, "test/protocol/grab-check.ts"), "--tree", tree, ...(only ? ["--only", only.join(",")] : [])];
+async function runSelf(tree: string, only: string[] | null, extra: string[] = []) {
+  const args = ["bun", path.join(ENGINE, "test/protocol/grab-check.ts"), "--tree", tree, ...(only ? ["--only", only.join(",")] : []), ...extra];
   const r = Bun.spawnSync(args, { cwd: ENGINE, env: { ...process.env, BUN_RUNTIME_TRANSPILER_CACHE_PATH: "0" } });
   return { code: r.exitCode, out: r.stdout.toString() + r.stderr.toString() };
 }
@@ -152,11 +153,11 @@ const F = await import(TREE + "shared/protocol/fold.js");
 const SL = await import(TREE + "shared/protocol/simlayer.js");
 const { MODELS: LABM } = await import(ENGINE + "test/harness/labmodels.js");
 const { KILL_MARGIN = 0 } = await import(TREE + "shared/protocol/physconst.js");
-const G = await import(TREE + "shared/grab.js").catch(() => ({}));
+const G = await import(TREE + "shared/grab.js");
 const SB = await import(TREE + "shared/protocol/sandbox.js");
 const ST = await import(TREE + "shared/protocol/authority/storage.js");
 const ES = await import(TREE + "shared/editschema.js");
-const PC = await import(TREE + "server/posecheck.ts").catch(() => import(ENGINE + "server/posecheck.ts"));
+const PC = await import(TREE + "server/posecheck.ts");
 const ONLY = opt("only")?.split(",") ?? null;
 const root = scratch("grab");
 

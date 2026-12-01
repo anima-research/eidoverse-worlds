@@ -1,12 +1,3 @@
-// defs-smoke — the def registry lane, proven end to end.
-//   bun tools/operator/defs-smoke.ts              # headless Chrome, own scratch sequencer
-//   bun tools/operator/defs-smoke.ts --headed
-//   bun tools/operator/defs-smoke.ts --console
-// What it proves (see the section banners): the registry contract (novel def served, broken def refused loudly,
-// round-trip exact, sidecars), the avatar + animation overlays, hydration, hot reload under a live client, a def-only
-// species rendering, the def-composed mojave biome, and an unknown species failing loudly while the boot stands.
-// Scaffolding: test/harness/harness.ts scratchBench.
-
 import { mkdtempSync, readFileSync, readdirSync, copyFileSync, mkdirSync, writeFileSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -16,7 +7,6 @@ import { helloOf } from "../../shared/protocol/hello.js";
 const HEADED = process.argv.includes("--headed");
 const ECHO = process.argv.includes("--console");
 
-// the scratch DEFS_DIR exists BEFORE the sequencer that serves it
 const DEFS = mkdtempSync(join(tmpdir(), "ew-defsmoke-defs-"));
 for (const domain of readdirSync(join(ROOT, "defs"))) {
   const src = join(ROOT, "defs", domain);
@@ -30,14 +20,10 @@ for (const domain of readdirSync(join(ROOT, "defs"))) {
 
 console.log(`\n${bold("defs-smoke")} — defs in ${DEFS}`);
 const { PORT, BASE, SCRATCH, cws, cdp, evalJson, cleanup, die } =
-  await scratchBench("defsmoke", { headed: HEADED, portFrom: 8955, serverEnv: { DEFS_DIR: DEFS, TRUST_NAMES: "1", SKIP_OPT_SWEEP: "1" } });   // TRUST_NAMES: the driver who founds a world owns it
+  await scratchBench("defsmoke", { headed: HEADED, portFrom: 8955, serverEnv: { DEFS_DIR: DEFS, TRUST_NAMES: "1", SKIP_OPT_SWEEP: "1" } });
 const { check, tally } = mkCheck();
 
-// ---- the scratch def registry ----------------------------------------------
-
-// underscore files (_colors.json) are domain sidecars, not species defs
 const REPO_COUNT = readdirSync(join(DEFS, "flora")).filter((f) => !f.startsWith("_")).length;
-// the def-only species: exists in NO .js file — if it renders, the lane works
 writeFileSync(join(DEFS, "flora", "smoketest_lavender.json"), JSON.stringify({
   doc: "defs-smoke's witness species — a burgundy meadow no engine file knows.",
   archetype: "blades", maps: "blades_meadow", leafRecolor: "burgundy",
@@ -47,9 +33,7 @@ writeFileSync(join(DEFS, "flora", "smoketest_lavender.json"), JSON.stringify({
   sss: 0.5, rough: 0.6, pushScale: 1.0,
 }, null, 2));
 writeFileSync(join(DEFS, "flora", "broken.json"), JSON.stringify({ doc: "no archetype — must be refused" }));
-await sleep(1300);   // past the registry TTL — the server booted before these writes
-
-// ---- server contract --------------------------------------------------------
+await sleep(1300);
 
 console.log(`\n${bold("── server")}`);
 const reg = await (await fetch(`${BASE}/defs`)).json();
@@ -84,9 +68,6 @@ check("broken def is NOT served", !names.includes("broken"));
     && Object.keys(reg.actionbar ?? {})[0] === "wave", Object.keys(reg.actionbar ?? {}).join(", "));
 }
 
-// ---- animation overlay ------------------------------------------------------
-// same contract as avatars: declared beats discovered, unresolvable paths cost the roster nothing
-
 console.log(`\n${bold("── animations")}`);
 {
   const before: { name: string; path: string; size: number }[] =
@@ -100,7 +81,7 @@ console.log(`\n${bold("── animations")}`);
       JSON.stringify({ doc: "defs-smoke clip alias", vrma: first.path.split("?")[0], tags: ["smoke"] }));
     writeFileSync(join(DEFS, "animations", "defsmoke_ghost.json"),
       JSON.stringify({ vrma: "eidoverse/assets/animations/does_not_exist.vrma" }));
-    await sleep(1300);   // past the registry TTL
+    await sleep(1300);
     const after: typeof before = await (await fetch(`${BASE}/animations`)).json();
     const alias = after.find((a) => a.name === "defsmoke_wave");
     check("alias def declares a clip the scan wouldn't find",
@@ -114,10 +95,6 @@ console.log(`\n${bold("── animations")}`);
       JSON.stringify(reg3.animations ?? {}));
   }
 }
-
-// ---- avatar overlay ---------------------------------------------------------
-// Defs overlay the discovered roster (declared beats discovered): an override def restates a scanned avatar's height,
-// an alias def points a new name at an existing .vrm, and a def with an unresolvable path is refused without cost.
 
 console.log(`\n${bold("── avatars")}`);
 {
@@ -134,7 +111,7 @@ console.log(`\n${bold("── avatars")}`);
       JSON.stringify({ doc: "defs-smoke alias", vrm: first.path.split("?")[0], height: 1.23 }));
     writeFileSync(join(DEFS, "avatars", "defsmoke_broken.json"),
       JSON.stringify({ vrm: "eidoverse/assets/vrms/does_not_exist.vrm" }));
-    await sleep(1300);   // past the registry TTL
+    await sleep(1300);
     const after: typeof before = await (await fetch(`${BASE}/avatars`)).json();
     const over = after.find((a) => a.name === first.name);
     const alias = after.find((a) => a.name === "defsmoke_alias");
@@ -145,8 +122,6 @@ console.log(`\n${bold("── avatars")}`);
     check("unresolvable vrm def costs the roster nothing",
       !after.find((a) => a.name === "defsmoke_broken") && after.length === before.length + 1,
       `${after.length} vs ${before.length}+1`);
-    // the broken def VALIDATES (the registry can't stat the library) — the
-    // roster is where its path fails to resolve, loudly
     const reg2 = await (await fetch(`${BASE}/defs`)).json();
     check("/defs serves the avatars domain", Object.keys(reg2.avatars ?? {}).length === 3,
       Object.keys(reg2.avatars ?? {}).join(", "));
@@ -155,16 +130,13 @@ console.log(`\n${bold("── avatars")}`);
   }
 }
 
-// ---- driver: author the three worlds ---------------------------------------
-
 type Driver = { verb(v: string, a: unknown): Promise<void>; close(): void };
 function joinDriver(world: string, id: string): Promise<Driver> {
   return new Promise((resolveP, reject) => {
     const dws = new WebSocket(`ws://127.0.0.1:${PORT}/ws`);
     const self: Driver = {
-      // the world's ground is @world's: terrain and grass are door sets of its components (the driver founded the world)
       verb: async (v, a) => { dws.send(JSON.stringify({ type: "request", id: `${id}-${++n}`, verb: "set", args: { id: "@world", component: v, value: a } })); await sleep(420); },
-      close: () => { try { dws.close(); } catch { /* fine */ } },
+      close: () => { try { dws.close(); } catch { } },
     };
     let n = 0;
     dws.onopen = () => dws.send(JSON.stringify({ type: "join", hello: helloOf(), world, id, token: "", replica: true }));
@@ -181,7 +153,7 @@ function joinDriver(world: string, id: string): Promise<Driver> {
 const stamp = Math.random().toString(36).slice(2, 7);
 const WORLDS = { std: `defsmoke-std-${stamp}`, novel: `defsmoke-novel-${stamp}`,
   preset: `defsmoke-preset-${stamp}`, bogus: `defsmoke-bogus-${stamp}` };
-foundWorlds(join(SCRATCH, "worlds"), Object.values(WORLDS), "defsdriver");   // joining never founds a world
+foundWorlds(join(SCRATCH, "worlds"), Object.values(WORLDS), "defsdriver");
 for (const [kind, name] of Object.entries(WORLDS)) {
   const d = await joinDriver(name, "defsdriver");
   await d.verb("terrain", { size: 64 });
@@ -193,8 +165,6 @@ for (const [kind, name] of Object.entries(WORLDS)) {
   }
   d.close();
 }
-
-// ---- browser ----------------------------------------------------------------
 
 let consoleLines: string[] = [];
 let pageErrors: string[] = [];
@@ -219,7 +189,6 @@ async function bootInto(world: string) {
   for (let i = 0; i < 240 && !bootReady; i++) await sleep(250);
   if (!bootReady) throw new Error(`client never booted into ${world}`);
 }
-/** Poll the tile-level draw truth until the field exists and draws. */
 async function grassDrawn(timeoutS = 45): Promise<{ drawn: number; mode: string } | null> {
   for (let i = 0; i < timeoutS * 2; i++) {
     const s = await evalJson(`(() => { try {
@@ -243,9 +212,6 @@ await bootInto(WORLDS.std);
   check("blades mode still opaque (§22m)", g?.mode === "opaque", `mode ${g?.mode}`);
 }
 
-// ---- hot reload -------------------------------------------------------------
-// Edit a def on disk while a client stands in the meadow: the defs-watch tick pushes `defs-updated` and the client
-// re-hydrates from the same authored args. No reboot, no log entry.
 console.log(`\n${bold("── hot reload")}  ${dim("editing grass.json under a live client")}`);
 {
   const before = await evalJson(`(() => { try {
@@ -253,7 +219,7 @@ console.log(`\n${bold("── hot reload")}  ${dim("editing grass.json under a l
   } catch { return null } })()`);
   const gp = join(DEFS, "flora", "grass.json");
   const gdef = JSON.parse(readFileSync(gp, "utf8"));
-  gdef.density = 5.0;   // 22 → 5: the regrown field plants far fewer
+  gdef.density = 5.0;
   writeFileSync(gp, JSON.stringify(gdef, null, 2));
   let after: number | null = null;
   for (let i = 0; i < 60 && after === null; i++) {
@@ -274,8 +240,6 @@ await bootInto(WORLDS.novel);
 {
   const g = await grassDrawn();
   check("a species no .js file knows RENDERS", !!g && g.drawn > 0, g ? `drawn ${g.drawn}, mode ${g.mode}` : "no drawn instances");
-  // the lavender's leafRecolor names "burgundy" — resolvable only if the
-  // palette sidecar (_colors.json) hydrated; a miss warns and drops it
   check("palette sidecar hydrated (no unknown-color warning)",
     !consoleLines.some((l) => l.includes("names unknown color")));
 }
@@ -283,7 +247,6 @@ await bootInto(WORLDS.novel);
 console.log(`\n${bold("── def-composed biome")}  ${dim(`world ${WORLDS.preset}`)}`);
 await bootInto(WORLDS.preset);
 {
-  // the mojave recipe lives in defs/flora/_presets.json: seven strokes composed from the def's template vocabulary
   let strokes: any[] = [];
   for (let i = 0; i < 120 && strokes.length < 7; i++) {
     await sleep(500);
@@ -300,7 +263,7 @@ await bootInto(WORLDS.preset);
 console.log(`\n${bold("── unknown species")}  ${dim(`world ${WORLDS.bogus}`)}`);
 await bootInto(WORLDS.bogus);
 {
-  await sleep(6000);   // give the flora build time to fail
+  await sleep(6000);
   const complaint = [...pageErrors, ...consoleLines].find((l) => l.includes("unknown species"));
   check("fails LOUDLY", !!complaint, complaint ? complaint.slice(0, 90) : "no 'unknown species' complaint");
   check("the world still stands", !!bootReady);

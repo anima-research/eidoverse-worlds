@@ -1,16 +1,7 @@
-/**
- * An in-process SFU: voice as an organ of the world server, so an operator runs one thing. WebRTC terminates here, so the
- * browser keeps its own jitter buffer, loss concealment, FEC and congestion control; we forward encoded Opus and never decode.
- * Every (listener, speaker) pair gets its own track, so there is no SSRC/sequence/timestamp rewriting and no server-side mixing.
- * Authority: none. Who may speak or hear, and which generation owns a leg, are decided in relaydecision.ts and enforced by the
- * caller; the SFU's only enforcement is mechanical: a pair with no consent is never fed. Future P2P offload: docs/research/sfu-p2p-offload.md.
- */
 import { RTCPeerConnection, MediaStreamTrack, MediaStream, RTCRtpCodecParameters } from "werift";
 import type { RtpPacket } from "werift";
 import { transportErrorsSwallowed } from "./sfuguard.ts";
 
-/** Opus, 48k stereo — the browser's default publish codec. Pinned so the
- *  answer never negotiates something we'd have to transcode. */
 const AUDIO_CODEC = new RTCRtpCodecParameters({
   mimeType: "audio/opus", clockRate: 48000, channels: 2, payloadType: 111,
 });
@@ -35,13 +26,8 @@ export interface SfuLeg {
 
 export class Sfu {
   private legs = new Map<string, SfuLeg>();
-  /** listener → speaker → allowed. Absent means denied at both levels: an allowlist. Nested, not a joined key: an id may
-   *  contain NUL (parseRelayIdentity accepts `.{1,64}`), so a NUL-joined key is not injective. */
   private consent = new Map<string, Map<string, boolean>>();
-  /** speakers a moderator has silenced: enforced at INGRESS, so a muted
-   *  speaker is inaudible to everyone at once and cannot be routed around. */
   private muted = new Set<string>();
-  /** listeners the server has made deaf: overrides their own consent, which they could turn back on */
   private deafened = new Set<string>();
   private forwarded = 0;
 
@@ -49,33 +35,24 @@ export class Sfu {
    *  route inflates the SDP and double-delivers; three routes need ONE exchange. */
   private dirty = new Set<string>();
 
-  // the werift UDP-error guard (sfuguard.ts) is installed once by server.ts at boot, never here: a constructor must not
-  // change process-wide crash semantics
   constructor(private opts: { onNegotiationNeeded?: (legId: string) => void } = {}) {}
 
-  /** Last known world position per leg, and when we heard it. */
   private pos = new Map<string, { x: number; y: number; z: number; at: number }>();
   /** Packets suppressed because nobody could have heard them. Diagnostic only. */
   gated = 0;
   /** Packets suppressed by the per-listener speaker cap. Diagnostic only. */
   capped = 0;
-  /** listener → speakerIds currently holding an audible slot. */
   private slots = new Map<string, Set<string>>();
 
-  /** Client rolloff is FULL_M=3 → SILENT_M=20 (client/lib/audio/voicesfubridge.js), so beyond SILENT_M the listener hears exactly
-   *  zero. Hysteresis, not a fixed margin: an exit threshold 10% beyond enter, keyed on previous state, or each flap is an audible cut. */
-  private static readonly ENTER_M = 20;      // start forwarding within this
-  private static readonly HYSTERESIS = 1.10; // …stop only beyond 10% further (Basis's value)
+  private static readonly ENTER_M = 20;
+  private static readonly HYSTERESIS = 1.10;
   private static readonly POS_STALE_MS = 5000;
 
   /** Cap on simultaneous speakers per listener (Basis's BasisAudioCapJob): forty people in one plaza all pass the
    *  distance gate, so without it the worst case is N². Not hard: a speaker with no position can't be ranked and is
    *  admitted past it (withinCap). 0 disables it (the default: dropping a speaker is policy). */
   maxAudiblePerListener = 0;
-  /** An incumbent's squared distance is multiplied by this when competing for a slot, so a newcomer must be
-   *  MEANINGFULLY closer (else two near-equal speakers swap the last slot every tick). Basis's StickinessBonus. */
   private static readonly STICKINESS = 0.8;
-  /** Was this pair audible last time? The memory hysteresis needs. Nested for the same reason consent is. */
   private inRange = new Map<string, Map<string, boolean>>();
 
   /** Tell the SFU where a participant is. OPTIONAL: a world that never calls this never gates. */
@@ -83,14 +60,12 @@ export class Sfu {
     this.pos.set(legId, { x, y, z, at: now });
   }
 
-  /** Could `listener` possibly hear `speaker`? Unknown or stale → YES.
-   *  Hysteresis: a pair already in range stays in range until 10% further out. */
   private inEarshot(listenerId: string, speakerId: string, now = Date.now()): boolean {
     const a = this.pos.get(listenerId), b = this.pos.get(speakerId);
-    if (!a || !b) return true;                                   // unknown → forward
-    if (now - a.at > Sfu.POS_STALE_MS || now - b.at > Sfu.POS_STALE_MS) return true;  // stale → forward
+    if (!a || !b) return true;
+    if (now - a.at > Sfu.POS_STALE_MS || now - b.at > Sfu.POS_STALE_MS) return true;
     const dx = a.x - b.x, dy = a.y - b.y, dz = a.z - b.z;
-    const d2 = dx * dx + dy * dy + dz * dz;    // squared: no sqrt on the packet path
+    const d2 = dx * dx + dy * dy + dz * dz;
     const enter = Sfu.ENTER_M * Sfu.ENTER_M;
     const exit = enter * Sfu.HYSTERESIS * Sfu.HYSTERESIS;
     let row = this.inRange.get(listenerId);
@@ -103,39 +78,31 @@ export class Sfu {
     return nowIn;
   }
 
-  /** Does `speaker` hold one of `listener`'s audible slots? Recomputed lazily on the packet path: the set only changes
-   *  when a speaker not in it wants in, which is exactly when that speaker has a packet to forward. */
   private withinCap(listenerId: string, speakerId: string): boolean {
     const cap = this.maxAudiblePerListener;
-    if (cap <= 0) return true;                                   // disabled → everyone
+    if (cap <= 0) return true;
     let held = this.slots.get(listenerId);
     if (!held) { held = new Set(); this.slots.set(listenerId, held); }
-    if (held.has(speakerId)) return true;                        // already audible → keep
-    if (held.size < cap) { held.add(speakerId); return true; }    // room to spare
+    if (held.has(speakerId)) return true;
+    if (held.size < cap) { held.add(speakerId); return true; }
 
-    // Full. Displace the furthest holder, but only if this speaker is closer
-    // than that holder's STICKINESS-discounted distance.
     const me = this.d2(listenerId, speakerId);
-    if (me === null) return true;                                // no positions → cannot rank, admit
+    if (me === null) return true;
     let worstId: string | null = null, worstD2 = -1;
     for (const h of held) {
       const d = this.d2(listenerId, h);
       if (d === null) continue;
-      const effective = d * Sfu.STICKINESS;                      // incumbents are sticky
+      const effective = d * Sfu.STICKINESS;
       if (effective > worstD2) { worstD2 = effective; worstId = h; }
     }
     if (worstId !== null && me < worstD2) {
       held.delete(worstId); held.add(speakerId);
-      // The displaced speaker also loses its hysteresis memory, so it must
-      // re-enter range cleanly rather than inheriting a stale "was in" bit.
       this.inRange.get(listenerId)?.delete(worstId);
       return true;
     }
     return false;
   }
 
-  /** Squared distance between two legs, or null if either position is unknown or stale. One staleness rule: a position
-   *  inEarshot would not gate on, withinCap may not rank on either (else the cap drops what the gate passed). */
   private d2(a: string, b: string, now = Date.now()): number | null {
     const p = this.pos.get(a), q = this.pos.get(b);
     if (!p || !q) return null;
@@ -146,14 +113,13 @@ export class Sfu {
 
   private allows(listener: string, speaker: string): boolean {
     if (this.deafened.has(listener)) return false;
-    return this.consent.get(listener)?.get(speaker) === true;   // absent = denied, both levels
+    return this.consent.get(listener)?.get(speaker) === true;
   }
 
   /** Create a leg for an already-authenticated participant: the websocket proved identity, so the leg IS the
    *  authorization (revoking is a local pc.close()). */
   createLeg(id: string, gen: number): SfuLeg {
-    this.closeLeg(id);                       // one body per identity (takeover)
-    // measured at 12 m-lines: default createOffer 2021 ms; max-bundle 176 ms; without IPv6 61 ms
+    this.closeLeg(id);
     const pc = new RTCPeerConnection({
       codecs: { audio: [AUDIO_CODEC] },
       bundlePolicy: "max-bundle",
@@ -173,22 +139,18 @@ export class Sfu {
     return leg;
   }
 
-  /** The hot path. One packet in, zero-or-more out, the policy checks in the order that fails cheapest first.
-   *  (A future P2P offload check sits beside the proximity gate: docs/research/sfu-p2p-offload.md.) */
   private fanout(from: SfuLeg, rtp: RtpPacket) {
     // the closed check comes first: werift's subscription outlives the leg, so packets still arrive after closeLeg
-    if (from.closed || this.muted.has(from.id)) return;   // moderator mute: at the source
+    if (from.closed || this.muted.has(from.id)) return;
     from.rxPackets++;
     for (const [listenerId, listener] of this.legs) {
       if (listenerId === from.id || listener.closed) continue;
-      if (!this.allows(listenerId, from.id)) continue;         // absent = denied
-      // Proximity gate, AFTER consent so it can only SUBTRACT (a hint, never an authorization). Unknown or stale
-      // positions forward: fail-OPEN, since a wrong gate costs silence and forwarding costs only bandwidth.
+      if (!this.allows(listenerId, from.id)) continue;
       if (!this.inEarshot(listenerId, from.id)) { this.gated++; continue; }
       if (!this.withinCap(listenerId, from.id)) { this.capped++; continue; }
       const route = listener.outbound.get(from.id);
-      if (!route) continue;                  // no route = not heard
-      route.track.writeRtp(rtp);             // encoded Opus, straight through
+      if (!route) continue;
+      route.track.writeRtp(rtp);
       this.forwarded++;
     }
   }
@@ -203,7 +165,7 @@ export class Sfu {
   addIceCandidate(legId: string, candidate: unknown) {
     const leg = this.legs.get(legId);
     if (!leg || leg.closed || !candidate) return;
-    try { void leg.pc.addIceCandidate(candidate as RTCIceCandidate); } catch {}
+    try { leg.pc.addIceCandidate(candidate as RTCIceCandidate).catch(() => {}); } catch {}
   }
 
   /** Give `listener` a track to hear `speaker` on. Separate from consent on purpose: a negotiated track can be starved,
@@ -213,7 +175,6 @@ export class Sfu {
     if (!listener || listener.closed || listenerId === speakerId) return false;
     const existing = listener.outbound.get(speakerId);
     if (existing) {
-      // a route that exists but never negotiated is re-asked, or one failed exchange silences the pair forever
       if (!existing.negotiated) this.askToNegotiate(listenerId);
       return false;
     }
@@ -237,7 +198,6 @@ export class Sfu {
     this.dirty.add(legId);
     queueMicrotask(() => {
       if (!this.dirty.delete(legId)) return;
-      // check leg identity, not just the id: a takeover in between replaces the leg
       if (this.legs.get(legId) !== leg || leg.closed) return;
       try {
         this.opts.onNegotiationNeeded?.(legId);
@@ -255,7 +215,6 @@ export class Sfu {
     if (!leg || leg.closed) return Promise.reject(new Error(`no leg ${legId}`));
     const run = leg.negotiating.then(async () => {
       if (leg.closed) return;
-      // snapshot before, mark only those: a route added after the offer was created isn't in that SDP and gets its own ask
       const covered = [...leg.outbound.keys()];
       await exchange(leg.pc);
       let stillPending = false;
@@ -263,9 +222,9 @@ export class Sfu {
         if (covered.includes(speakerId)) r.negotiated = true;
         else stillPending = true;
       }
-      if (stillPending) this.askToNegotiate(legId);   // the latecomer gets its own round
+      if (stillPending) this.askToNegotiate(legId);
     });
-    leg.negotiating = run.catch(() => {});      // a failure must not wedge the queue
+    leg.negotiating = run.catch(() => {});
     return run;
   }
 
@@ -293,33 +252,29 @@ export class Sfu {
     leg.closed = true;
     // routes survive the speaker: werift keeps a transceiver forever, and routes are keyed and msid'd by speaker id, so a
     // same-id successor reuses the track. No audio leaks: consent for the retired id is wiped below, and an unconsented route is starved.
-    try { leg.pc.close(); } catch { /* already dead */ }
+    try { leg.pc.close(); } catch { }
     this.legs.delete(id);
     this.pos.delete(id);
     this.slots.delete(id);
     for (const held of this.slots.values()) held.delete(id);
     this.inRange.delete(id);
     for (const row of this.inRange.values()) row.delete(id);
-    this.consent.delete(id);                       // everything this leg consented to
-    for (const row of this.consent.values()) row.delete(id);   // everyone's consent TO it
+    this.consent.delete(id);
+    for (const row of this.consent.values()) row.delete(id);
   }
 
   getLeg(id: string) { return this.legs.get(id); }
 
-  /** /relay-diag keeps working, and the numbers are the ones that matter for
-   *  the acceptance table: is anything arriving, is anything leaving. */
   diag() {
     return {
       legs: [...this.legs.values()].map((l) => ({
         id: l.id, gen: l.gen, rxPackets: l.rxPackets,
         hears: [...l.outbound.entries()].filter(([, r]) => r.negotiated).map(([id]) => id),
-        // a pending route is NOT "hears": surfaced separately so a stuck one is visible
         pendingRoutes: [...l.outbound.entries()].filter(([, r]) => !r.negotiated).map(([id]) => id),
         publishing: !!l.ingress,
         state: l.pc.connectionState,
       })),
       forwarded: this.forwarded,
-      // suppression belongs in the same report as delivery: a cheaper server that drops more is not healthier
       suppressed: { gated: this.gated, capped: this.capped },
       muted: [...this.muted],
       deafened: [...this.deafened],

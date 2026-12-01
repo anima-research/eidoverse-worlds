@@ -125,11 +125,22 @@ export function cdpOn(ws: WebSocket): Cdp {
         const timer = setTimeout(() => finish(new Error(`${method}: timed out`)), CDP_CALL_MS);
         ws.addEventListener("message", onMsg);
         ws.addEventListener("close", onClose);
+        // closing or closed: a send now is discarded, so no reply can come (and once closed, no close event either): the call
+        // would wait out CDP_CALL_MS
+        if (ws.readyState >= 2) { finish(new Error(`${method}: browser connection closed`)); return; }
         try { ws.send(JSON.stringify({ id: myId, method, params })); }
         catch (err) { finish(err as Error); }
       });
     },
   };
+}
+
+/** Runtime.evaluate awaited by value, in one command, with the page holding the expression's promise until a task after it
+ *  settles (the inspector's own hold is weak: git log -S evaluateHeld). The expression runs by indirect eval, as a script. */
+export function evaluateHeld(send: (method: string, params: Record<string, unknown>) => Promise<any>, params: Record<string, unknown>): Promise<any> {
+  const expression = `(() => { const v = (0, eval)(${JSON.stringify(String(params.expression))}); if (v instanceof Promise) { const held = (globalThis.__evaluateHeld ??= new Set()); held.add(v);
+    const drop = () => setTimeout(() => held.delete(v)); v.then(drop, drop); } return v; })()`;
+  return send("Runtime.evaluate", { ...params, expression, awaitPromise: true, returnByValue: true });
 }
 
 /** One headless page, driven over raw CDP on the runtime's own WebSocket: the way every browser suite drives Chrome.
@@ -167,7 +178,7 @@ export async function cdpPage({ args = [] }: { args?: string[] } = {}) {
     const cdp = cdpOn(ws);
     await cdp.send("Runtime.enable"); await cdp.send("Page.enable");
     const evaluate = async (expression: string): Promise<any> => {
-      const r: any = await cdp.send("Runtime.evaluate", { expression, awaitPromise: true, returnByValue: true });
+      const r: any = await evaluateHeld(cdp.send, { expression });
       if (r.exceptionDetails) throw new Error(`evaluate: ${r.exceptionDetails.exception?.description ?? r.exceptionDetails.text}`);
       return r.result.value;
     };
