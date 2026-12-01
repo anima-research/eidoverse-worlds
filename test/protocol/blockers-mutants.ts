@@ -7,8 +7,10 @@
 //   BUN_RUNTIME_TRANSPILER_CACHE_PATH=0 bun test/protocol/blockers-mutants.ts            every mutant (the gate runs it in pieces: --group)
 //   … --only B4,M5                                                                        a subset (an id with no row is refused)
 //   … --group a                                                                           one of the gate's pieces (GROUPS); --list prints the ids it would run
-// Bounded: each mutant runs only the one suite it names; the scratch tree links node_modules and copies server/, shared/,
-// client/lib, mcpl/, tools/, test/, spec/, docs/, defs/ (the suites read spec and docs as text). No browser.
+// Bounded: each mutant runs only the one suite it names, and there only its named rows (--only: the suite skips the blocks
+// that hold none of them); CLEAN first runs those rows in the same copy before the mutation, so a red row is the mutant's,
+// never a missing setup's. The scratch tree links node_modules and copies server/, shared/, client/lib, mcpl/, tools/, test/, spec/, docs/,
+// defs/ (the suites read spec and docs as text). No browser.
 // @ts-nocheck
 import fs from "node:fs";
 import path from "node:path";
@@ -22,6 +24,8 @@ const SUITE_FILE: Record<string, string> = {
   settle: "test/protocol/settle-check.ts", txn: "test/protocol/txn-check.ts", identity: "test/protocol/identity-check.ts",
   kernel: "test/protocol/kernel-check.ts", "gov-reserved": "test/protocol/gov-reserved-check.ts",
 };
+const NO_ONLY = new Set(["reset-race", "dismount-height"]);   // their own counters, no --only: each whole suite runs (about a second)
+const onlyOf = (suite: string, rows: string[]) => (rows.length && !NO_ONLY.has(suite) ? ["--only", rows.join(",")] : []);
 
 const M: Mutant[] = [
   // ---- B1–B10: the reviewer's blockers, in review order ----
@@ -96,9 +100,10 @@ const M: Mutant[] = [
 // the gate's pieces (blockers-mutants-a…e in suites.ts), split by the measured time of an inplace run (below; e itself
 // first ran in a local gate on 11-29, 224 s, and has no CI time yet); each runs the CONTROL too, and every
 // mutant is in exactly one piece (checked below, in every piece, so a mutant added to M and to no group fails them all)
-// Each inplace mutant is a whole inplace-check run, ~165 world.ts processes one after another (in the gate's timed-out
+// Each inplace mutant was a whole inplace-check run, ~165 world.ts processes one after another (in the gate's timed-out
 // runs of a, 98–146 s each), so no piece holds more than three inplace mutants (c and d hold many quick ones): a held
-// five and timed out at 550 s under load (local gates took 430–545 s for it)
+// five and timed out at 550 s under load (local gates took 430–545 s for it). Under --only (above) a piece takes seconds;
+// the split stays until CI has measured that
 const GROUPS: Record<string, string[]> = {
   a: ["B8", "B9", "M6a"],                                                                     // inplace
   b: ["M6b", "M6d", "M6e"],                                                                   // inplace
@@ -143,13 +148,23 @@ const redRows = (out: string) => [...new Set([...out.replace(/\x1b\[[0-9;]*m/g, 
 
 let bad = 0; const table: string[] = [];
 console.log(`[blockers-mutants]${group ? ` group ${group}:` : ""} ${todo.length} mutant(s): each applied to a scratch copy of the tree, then its one suite run`);
+const clean = new Map<string, boolean>();   // CLEAN by suite + rows: the same run on the unmutated copy, once per row set
 for (const m of todo) {
   const t0 = performance.now();
   const src = readLF(path.join(ENGINE, m.file));   // read only: the count is taken here, the write goes to the copy below
   if (src.split(m.find).length !== 2) { bad++; console.log(`FAIL ${m.id} '${m.what}': its find text occurs ${src.split(m.find).length - 1}× in ${m.file} (must be exactly once: the fix moved?)`); table.push(`| ${m.id} | ${m.file} | (find text not found once) | ${m.suite} | FAIL |`); continue; }
   const d = copyTree(`bm-${m.id.toLowerCase()}`);
-  const f = path.join(d, m.file); fs.writeFileSync(f, readLF(f).replace(m.find, m.repl)); fs.mkdirSync(path.join(d, ".scratch"), { recursive: true });
-  const r = Bun.spawnSync(["bun", path.join(d, SUITE_FILE[m.suite])], { cwd: d, env: { ...process.env, BUN_RUNTIME_TRANSPILER_CACHE_PATH: "0", PROTOCOL_SCRATCH: path.join(d, ".scratch") }, timeout: Math.max(180, m.expect * 6) * 1000 });
+  const run = (scr: string) => { fs.mkdirSync(path.join(d, scr), { recursive: true });
+    return Bun.spawnSync(["bun", path.join(d, SUITE_FILE[m.suite]), ...onlyOf(m.suite, m.rows)], { cwd: d, env: { ...process.env, BUN_RUNTIME_TRANSPILER_CACHE_PATH: "0", PROTOCOL_SCRATCH: path.join(d, scr) }, timeout: Math.max(180, m.expect * 6) * 1000 }); };
+  // CLEAN: run as this mutant runs (its rows alone, in this copy), before the mutation, the rows pass: a red row below is the mutant's, never a skipped block's setup
+  const key = `${m.suite} ${m.rows.join(",")}`;
+  if (onlyOf(m.suite, m.rows).length && !clean.has(key)) {
+    const c = run(".scratch-clean"), cout = c.stdout.toString() + c.stderr.toString(), cred = redRows(cout), green = c.exitCode === 0 && !cred.length;
+    clean.set(key, green); if (!green) bad++;
+    console.log(`${green ? "ok  " : "FAIL"} CLEAN ${m.suite} --only ${m.rows.join(",")}: exit ${c.exitCode}, red ${cred.join(",") || "(none)"} (want green: the rows' setup is all there)`);
+    if (!green) console.log(cout.split("\n").filter(Boolean).slice(-12).map((l) => `      ${l.slice(0, 240)}`).join("\n")); }
+  const f = path.join(d, m.file); fs.writeFileSync(f, readLF(f).replace(m.find, m.repl));
+  const r = run(".scratch");
   const out = r.stdout.toString() + r.stderr.toString(); const red = redRows(out);
   const good = m.rows.length ? r.exitCode !== 0 && m.rows.every((x) => red.includes(x)) : r.exitCode === 0 && !red.length;
   if (!good) bad++;

@@ -1,7 +1,9 @@
 // test/gate/suite.ts: the one scaffold a protocol suite counts its rows with: `ok   `/`FAIL ` lines, --only, the
 // `[tag] N passed, M failed` summary run.ts reads, exit 1 on any fail or when no row ran. Usage: const { ok, check, done } = suite("x-check").
 //   --only A1,B2   a row whose first word is a row id (A1, SH2, D6b) is printed and counted only if named (its case still
-//                  executes unless the suite skips it with runs(id)); a row with no id always counts
+//                  executes unless the suite skips it with runs(id, …)); a row with no id counts whenever it runs. runs(ids…)
+//                  is true when --only names any of them, so a block holding several rows asks for all; runs() names none: the
+//                  full run only (where a suite guards its blocks, a row with no id inside a skipped block doesn't run)
 //   --verbose      a passing row prints its detail too
 //   RED=C5         red("C5") is true: a suite's documented self-mutation of one row
 import fs from "node:fs";
@@ -11,7 +13,7 @@ export const only: string[] | null = at >= 0 ? (argv[at + 1] ?? "").split(",").f
 // a row id is a capital, then capitals/digits (dash-joined groups allowed) with at least one digit, then an optional suffix: N1, SH2, D6b, H2-P1a, IM-I1
 const ID = /^[A-Z][A-Z0-9]*(?:-[A-Z][A-Z0-9]*)*\d[A-Za-z0-9-]*$/;
 export const rowId = (what: string) => { const t = String(what).trimStart().split(/\s/)[0]?.replace(/[:,]$/, "") ?? ""; return ID.test(t) ? t : null; };
-export const runs = (id: string) => !only || only.includes(id);
+export const runs = (...ids: string[]) => !only || ids.some((id) => only.includes(id));
 const verbose = argv.includes("--verbose");
 
 export type Opts = { quiet?: boolean; cap?: number };   // quiet: print only the fails; cap: a detail's length
