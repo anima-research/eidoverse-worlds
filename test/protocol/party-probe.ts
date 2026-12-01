@@ -99,10 +99,10 @@ try {
 
   // ---- B1: the status chips and the menu bar ----
   await stage("B1", async () => {
-    // The render governor posts and clears the reduced-detail chip. On this headless page the governor posts it before B1
-    // starts, and clears it once the frame rate holds up (ubuntu CI 11-30: B1c's click found no chip). So B1 turns
-    // on "keep full detail": the governor restores what it shed, its chip goes, and the chip posted below is B1's own.
-    // The finally puts the setting back.
+    // The render governor posts and clears the reduced-detail chip. On this headless page the governor posts it before
+    // B1 starts, and clears it once the frame rate holds up. On ubuntu CI 11-30 B1c read no buttons; a vanished chip
+    // is the likely cause. So B1 turns on "keep full detail": the governor restores what it shed, its chip goes, and
+    // the chip posted below is B1's own. The finally puts the setting back.
     const gov = `import('/lib/render/governor.js')`;
     let fullDetail0 = false;
     try {
