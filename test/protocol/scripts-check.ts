@@ -25,6 +25,7 @@ import { idAliases } from "../harness/idalias.ts";
 import { tryUntil, pause } from "../gate/wait.ts";
 import { labClock, pinned } from "../gate/clock.ts";
 import { suite } from "../gate/suite.ts";
+import { counted } from "../gate/counted.ts";
 const IDS = idAliases();   // the real-server rows: the suite's names ride as placeholders and minted ids
 import { LAB_CATALOGUE, MODELS as LAB_MODELS } from "../harness/labmodels.js";
 import { helloOf } from "../../shared/protocol/hello.js";
@@ -216,9 +217,20 @@ function warmUp(want = 2, limitMs = 30000) { if (!SB?.warm) return; SB.warm(); c
 // deadline: not the script's doing, not evidence either way). A case about what a script does asks again, bounded, after
 // the pool is warm; it never retries a real verdict (ran, failed, refused)
 const UNAVAILABLE_RETRIES = 4;
-function useSteady(s: any, actor: string, args: any) { let r: any;
-  for (let i = 0; i <= UNAVAILABLE_RETRIES; i++) { r = s.call(actor, "use", args); if (r?.script?.code !== "unavailable") break; warmUp(); Bun.sleepSync(300); }
+// I5's ceilings for one use of HEAVY on a 3000-thing world, as measured on main (09928437b): its reads are the use's own (the
+// returners, socket rules, the script's world.ids() and children()) and two cloneStates; its copies, cowState's
+const I5_CEIL = { reads: 9, copies: 3 };
+function useSteady(s: any, actor: string, args: any, use = () => s.call(actor, "use", args)) { let r: any;
+  for (let i = 0; i <= UNAVAILABLE_RETRIES; i++) { r = use(); if (r?.script?.code !== "unavailable") break; warmUp(); Bun.sleepSync(300); }
   return r; }
+// the sandbox with its per-activation wall-clock backstop (LIMITS.wallMs, 300 ms) widened to a hang bound, for rows about counts
+// and caps (B5, R5b, I5): on a slow host the product's clock stopped an innocent activation there ("failed time"), and that clock
+// is the I rows' subject, not theirs. Fuel and every cap still apply
+const UNHURRIED = SB?.SANDBOX ? { ...SB.SANDBOX, run: (x: any) => SB.SANDBOX.run({ ...x, limits: { ...x.limits, wallMs: 10_000 } }) } : undefined;
+// the I rows' real-deadline bounds: each asserts what the run ended as (time, unavailable, killed) and that it came back; the
+// wall-clock bound only ends a hang, so it sits where a regression lands (a kill that never comes: the builtin's own seconds;
+// I3's warm wait outlasting its 3 s slow spares), not just above a healthy run (CI took 725, 837 and 1497 ms against 700 and 1000)
+const BACK_MS = 2500;
 const root = scratch("scripts");
 
 // a world on disk over THIS tree's door (as test/harness/filehost.ts does with the checkout's)
@@ -350,7 +362,7 @@ const cases: Case[] = [
       const r = s.call("vic", "use", { id: "box", action: "go" }); const c = s.w().state().entities.box.c;
       return { r: st(s, r), a: c.a ?? null, b: c.b ?? null, scripted: s.entries().slice(n0).filter((e: any) => isScriptActor(e.actor)).length }; },
     good: (o) => o.r === "refused scope" && o.a === null && o.b === null && o.scripted === 0 },
-  { id: "B5", what: "41 #6 the heart: a 5 s timer re-asserting one light, 2 h simulated, nobody present: 0 entries, asleep; `always` and already lit: still 0 (each activation elided, or deferred as too busy)", run(s) { cast(s);
+  { id: "B5", what: "41 #6 the heart: a 5 s timer re-asserting one light, 2 h simulated, nobody present: 0 entries, asleep; `always` and already lit: still 0 (each activation elided, or deferred as too busy)", opts: { scripts: UNHURRIED }, run(s) { cast(s);
       if (!D.tick) return { absent: true };
       const LIT = { kind: "point", color: 16711680, intensity: 1, range: 6, decay: 2 };
       s.call("bob", "create", { id: "lamp", components: { label: "lamp", transform: { pos: [0, 0, 0] } } }); s.call("olive", "create", { id: "lamp2", components: { label: "lamp2", light: LIT, transform: { pos: [2, 0, 0] } } });
@@ -759,18 +771,18 @@ console.log(JSON.stringify(r.ops?.[0]?.value ?? r)); process.exit(0);\n`);   // 
       return { inst: show(inst), r: st(s, r), scripted, next: st(s, next) }; },
     good: (o: any) => (want === "syntax" ? o.inst.startsWith("refused syntax") : o.r === `failed ${want}` && o.scripted === 0 && o.next === "ran") })),
   // the caps themselves, at their edge (R4 and R5 above run far past them, so they would pass at any smaller cap too)
-  { id: "R5b", what: `41 #9 the caps are ${SR.LIMITS.ops} writes and ${SR.LIMITS.calls} reads an activation: exactly that many run and land; one more fails (too-big, calls) and writes nothing`, run(s: any) { cast(s);
+  { id: "R5b", what: `41 #9 the caps are ${SR.LIMITS.ops} writes and ${SR.LIMITS.calls} reads an activation: exactly that many run and land; one more fails (too-big, calls) and writes nothing`, opts: { scripts: UNHURRIED }, run(s: any) { cast(s);
       s.call("bob", "create", { id: "box", model: "crate", place: { at: [0, 0] } });
       const src = s.w().putBlob({ lang: "js", api: 1, text: `world.on("use", (e) => { for (let i = 0; i < (e.args.reads ?? 0); i++) world.get("self"); for (let i = 0; i < (e.args.writes ?? 0); i++) world.set("self", "t/n", i); });\n` });
       s.call("bob", "set", { id: "box", component: "script:x", value: { src, scope: { ids: "self", comps: ["t/n"] }, on: ["use"] } });
       s.call("bob", "set", { id: "box", component: "reactions", value: { go: { kind: "script", script: "x" } } });
-      const use = (args: any) => st(s, s.call("vic", "use", { id: "box", action: "go", args }));
+      const use = (args: any) => st(s, useSteady(s, "vic", { id: "box", action: "go", args }));
       const atW = use({ writes: SR.LIMITS.ops }), n = comp(s, "box", "t/n"), overW = use({ writes: SR.LIMITS.ops + 1 }), after = comp(s, "box", "t/n");
       const atR = use({ reads: SR.LIMITS.calls, writes: 1 }), overR = use({ reads: SR.LIMITS.calls + 1, writes: 1 });
       return { atW, n, overW, after, atR, overR, ops: SR.LIMITS.ops, calls: SR.LIMITS.calls }; },
     good: (o: any) => o.ops === 256 && o.calls === 256 && o.atW === "ran" && o.n === 255 && o.overW === "failed too-big" && o.after === 255 && o.atR === "ran" && o.overR === "failed calls" },
   // ---------------- I: isolation (a killable sandbox process per activation's VM side) ----------------
-  { id: "I1", what: "isolation: a script stuck in a slow native builtin (indexOf on crafted text, a huge BigInt power, out of memory inside Array.fill) is stopped at its deadline and its process killed; the authority is back within it, another world answers at once, and the run is counted against its sponsor",
+  { id: "I1", what: "isolation: a script stuck in a slow native builtin (indexOf on crafted text, a huge BigInt power, out of memory inside Array.fill) is stopped at its deadline and its process killed (a hang bound of 2.5 s on the whole use); another world answers at once, and the run is counted against its sponsor",
     run(s) { cast(s); const s2 = session(); cast(s2); s2.call("olive", "create", { id: "cup", model: "crate", place: { at: [0, 0] } });
       if (!SB?.isolationStats) return { absent: true };
       s.call("bob", "create", { id: "box", model: "crate", place: { at: [0, 0] } });
@@ -791,9 +803,9 @@ console.log(JSON.stringify(r.ops?.[0]?.value ?? r)); process.exit(0);\n`);   // 
       const after = useSteady(s, "vic", { id: "box", action: "idx" }); // the 4th failure in a row is still counted, never a hang (a starved run isn't a failure: asked again)
       const brief = (x: any) => ({ k: x.k, r: x.r, ms: x.ms, other: x.other, otherMs: x.otherMs, killed: /killed/.test(x.why ?? "") });
       return { fails: s.w().presence.scripts?.["box|idx"]?.fails, kills: SB.isolationStats().kills - k0, counted, after: st(s, after), starved: starved.map(brief), runs: runs.map(brief) }; },
-    good: (o) => o.runs.every((x: any) => x.r === "failed time" && x.killed && x.ms < 700 && x.other && x.otherMs < 150) && o.starved.every((x: any) => x.ms < 700 && x.other && x.otherMs < 150)
+    good: (o) => o.runs.every((x: any) => x.r === "failed time" && x.killed && x.ms < BACK_MS && x.other && x.otherMs < 150) && o.starved.every((x: any) => x.ms < BACK_MS && x.other && x.otherMs < 150)
       && o.kills >= 3 && o.counted.length >= 3 && o.counted.every((ms: number) => ms >= 250) && o.fails === 2 },
-  { id: "I3", what: "isolation, back to back (duty opened, no spacing): kills faster than spares can start; each activation still returns within the warm-process wait + the deadline (300 + 500 ms), as time or unavailable, never longer", run(s) { cast(s);
+  { id: "I3", what: `isolation, back to back (duty opened, no spacing): scripts are killed faster than spare processes can start. Each use still ends as "time" or "unavailable", after the warm-process wait and the deadline (300 + 500 ms). No use waits out a spare's slow start (bound ${BACK_MS} ms)`, run(s) { cast(s);
       if (!SB?.isolationStats) return { absent: true };
       warmUp();
       s.call("bob", "create", { id: "box", model: "crate", place: { at: [0, 0] } });
@@ -805,7 +817,7 @@ console.log(JSON.stringify(r.ops?.[0]?.value ?? r)); process.exit(0);\n`);   // 
       for (let i = 0; i < 6; i++) { const t0 = performance.now(); const r = s.call("vic", "use", { id: "box", action: "idx" }, 11000); const ms = performance.now() - t0; each.push(Math.round(ms)); worst = Math.max(worst, ms); runs.push(st(s, r)); }
       delete process.env.EIDO_SANDBOX_TEST_DELAY; Bun.sleepSync(3300); // let the slow spares finish starting before the next case
       return { runs, worst: Math.round(worst), each }; },
-    good: (o) => o.worst < 300 + 500 + 200 && o.runs.every((x: string) => ["failed time", "unavailable unavailable", "paused", "refused budget"].includes(x)) && o.runs.includes("failed time") && o.runs.includes("unavailable unavailable") },
+    good: (o) => o.worst < BACK_MS && o.runs.every((x: string) => ["failed time", "unavailable unavailable", "paused", "refused budget"].includes(x)) && o.runs.includes("failed time") && o.runs.includes("unavailable unavailable") },
   { id: "I4", what: "review r2 #1: dry runs spend the authority's thread too: a visitor's 12 back-to-back dry uses of a hostile script are held to the duty and a dry-run rate (they used to run unmetered, 6 s)", run(s) { cast(s);
       if (!D.setScriptDuty) return { absent: true };
       warmUp();
@@ -817,7 +829,7 @@ console.log(JSON.stringify(r.ops?.[0]?.value ?? r)); process.exit(0);\n`);   // 
       const ms = performance.now() - t0; D.setScriptDuty({ maxMs: 1e9 });
       return { ms: Math.round(ms), rs }; },
     good: (o) => o.ms < DUTY0.maxMs + 500 + 400 && o.rs.some((x: string) => /refused (busy|rate)/.test(x)) },
-  { id: "I5", what: "review r2 #2: the authority's own work in a host call stays small: on a big world (3000 things with 300-number arrays), 32 writes then a read cost no whole-world copies", run(s) { cast(s);
+  { id: "I5", what: `review r2 #2: the authority's own work in a host call stays small. A script writes 32 times and then reads, on a world of 3000 things with big arrays. Its use reads the whole world at most ${I5_CEIL.reads} times and copies it at most ${I5_CEIL.copies} times. The work is counted, not timed`, opts: { scripts: UNHURRIED }, run(s) { cast(s);
       const big = Array.from({ length: 300 }, (_, i) => i);
       // a batch the authority finds too costly for one request (its time cap is real time: a slow host reaches it sooner) is
       // sent again as two halves; the setup only needs the 3000 things
@@ -829,15 +841,12 @@ console.log(JSON.stringify(r.ops?.[0]?.value ?? r)); process.exit(0);\n`);   // 
       s.call("bob", "create", { id: "box", model: "crate", place: { at: [0, 0] } });
       install(s, "bob", "box", "heavy", HEAVY, { scope: { ids: "self", comps: ["t/n", "t/m"] }, on: ["use"] });
       s.call("bob", "set", { id: "box", component: "reactions", value: { go: { kind: "script", script: "heavy" } } });
-      // the same script on an empty world, on this host, now: what the run costs without any world to copy. A whole-world
-      // copy per write (the mutants below) costs ~32 copies of 3000 x 300 numbers, far past the bound
-      const s0 = session(); cast(s0); s0.call("bob", "create", { id: "box", model: "crate", place: { at: [0, 0] } });
-      install(s0, "bob", "box", "heavy", HEAVY, { scope: { ids: "self", comps: ["t/n", "t/m"] }, on: ["use"] });
-      s0.call("bob", "set", { id: "box", component: "reactions", value: { go: { kind: "script", script: "heavy" } } });
-      warmUp(); const b0 = performance.now(); const r0 = useSteady(s0, "vic", { id: "box", action: "go" }); const ms0 = performance.now() - b0;
-      warmUp(); const t0 = performance.now(); const r = useSteady(s, "vic", { id: "box", action: "go" }); const ms = performance.now() - t0;
-      return { r: st(s, r), r0: st(s0, r0), ms: Math.round(ms), ms0: Math.round(ms0), m: comp(s, "box", "t/m"), things: Object.keys(s.w().state().entities).length, refusedBatches }; },
-    good: (o) => o.r === "ran" && o.r0 === "ran" && o.ms < 3 * o.ms0 + 100 && o.m === 1000 && o.things > 3000 },
+      // the use's work, counted (test/gate/counted.ts): a whole-world copy per write (the mutants below) is 32 more. Only the
+      // attempt that ran is kept: one the host starved (unavailable) is asked again by useSteady
+      let x: any; warmUp(); useSteady(s, "vic", {}, () => (x = counted(3000, () => s.call("vic", "use", { id: "box", action: "go" }))).r);
+      // the counts and their ceilings first: a red row's detail is cut at the suite's cap, and the call sites come last
+      return { r: st(s, x.r), reads: x.reads, copies: x.copies, ceil: I5_CEIL, m: comp(s, "box", "t/m"), things: Object.keys(s.w().state().entities).length, ms: Math.round(x.ms), refusedBatches, where: x.where }; },
+    good: (o) => o.r === "ran" && o.reads <= I5_CEIL.reads && o.copies <= I5_CEIL.copies && o.m === 1000 && o.things > 3000 },
   { id: "I6", what: "review r2 #4: a sandbox process that dies mid-run is noticed at once (end of file on its pipe), not at the deadline, even before it's reaped", run(s) { cast(s);
       if (!SB?.isolationStats) return { absent: true };
       warmUp();
@@ -885,7 +894,7 @@ console.log(JSON.stringify(r.ops?.[0]?.value ?? r)); process.exit(0);\n`);   // 
       const fails = s.w().presence.scripts?.["box|calm"]?.fails ?? 0;   // before `next`: a run that succeeds resets it (scriptrun.js)
       const next = s.call("vic", "use", { id: "box", action: "go" }, 2000);
       return { r: st(s, r), why: r.script?.why, ms: Math.round(ms), fails, next: st(s, next) }; },
-    good: (o) => o.r === "unavailable unavailable" && /too busy/.test(o.why) && o.ms < 700 && o.fails === 0 && o.next === "ran" },
+    good: (o) => o.r === "unavailable unavailable" && /too busy/.test(o.why) && o.ms < BACK_MS && o.fails === 0 && o.next === "ran" },
   { id: "I8n", what: "review #260 rereview (macOS red): the same starved process on a host with no /proc (macOS, Windows: no CPU reading) still reads 'too busy', from the job never being taken (`go`), while a script that took its job and stuck in a slow builtin is still its own failure (`time`)", run(s) { cast(s); process.env.EIDO_SANDBOX_CPU = "none"; try {
       if (!SB?.isolationStats) return { absent: true };
       warmUp();
@@ -903,7 +912,7 @@ console.log(JSON.stringify(r.ops?.[0]?.value ?? r)); process.exit(0);\n`);   // 
       Bun.sleepSync(800); warmUp(); // a fresh warm process (the starved one was killed), as I1 spaces its runs
       const busy = st(s, s.call("vic", "use", { id: "spin", action: "go" }));
       return { r: st(s, r), why: r.script?.why, ms: Math.round(ms), fails, next: st(s, next), busy };  } finally { delete process.env.EIDO_SANDBOX_CPU; } },
-    good: (o) => o.r === "unavailable unavailable" && /too busy/.test(o.why) && o.ms < 700 && o.fails === 0 && o.next === "ran" && o.busy === "failed time" },
+    good: (o) => o.r === "unavailable unavailable" && /too busy/.test(o.why) && o.ms < BACK_MS && o.fails === 0 && o.next === "ran" && o.busy === "failed time" },
   { id: "I9", what: "re-review: reads that keep the AUTHORITY busy (a slow answer, 64 times) can't outlast the deadline by more than one answer (it's checked between answers) and count as the script's own time, never as a starved host", opts: { nameOf: (id: string) => { const t = performance.now(); while (performance.now() - t < 30) { /* a slow directory */ } return id; } },
     run(s) { cast(s);
       if (!SB?.isolationStats) return { absent: true };
