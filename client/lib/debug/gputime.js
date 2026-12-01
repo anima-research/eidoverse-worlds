@@ -1,5 +1,4 @@
 // Three's per-context timestamp pool cannot nest, and EXT_disjoint_timer_query frames flagged DISJOINT must be discarded.
-// WebGPU timing requires the timestamp-query device feature requested at boot.
 import { renderer, scene } from '../core.js';
 import { reassertShadowPref } from '../render/lightrig.js';
 
