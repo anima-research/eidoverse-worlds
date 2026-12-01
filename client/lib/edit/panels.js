@@ -1326,7 +1326,7 @@ export function initEditPanels() {
     sceneSelect(child);
   });
   bus.on('entity', () => { if (outlines.size) syncOutlines(); });
-  bus.on('followers-moved', () => { if (outlines.size) syncOutlines(); });   // a group drag moves them every frame (edit/multimove.js apply)
+  bus.on('followers-moved', (ids) => { for (const id of ids ?? []) { const h = outlines.get(id), o = entities.get(id); if (h && o) h.setFromObject(o); } });   // a group drag moves them every frame (edit/multimove.js apply): just theirs
   bus.on('disabled-changed', () => repaintAll());   // switched off or on: the Inspector and the Hierarchy say so at once
   // leaving build mode keeps the primary thing (the look-mode scene panel shows it) and drops the rest
   // leaving build mode ends both lanes' scrubs (a selection kept across it wouldn't), so no hold outlives the edit (cold read, round 5)

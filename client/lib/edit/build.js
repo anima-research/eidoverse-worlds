@@ -217,6 +217,9 @@ function followSelection() {
   } else if (selected && !dragging) { editHolds.delete(selected.id); selected = null; outline.visible = false; }
 }
 bus.on('selection', followSelection);
+// a press not yet armed whose lead, or a thing the lead rides, is put back (writes.js revertPose) can't start from what it read
+bus.on('pose-revert', ({ id } = {}) => { if (!dragging || dragging.armed) return;
+  for (let o = entities.get(dragging.id); o; o = o.parent) if (o.userData?.entityId === id) { dragging.reverted = true; return; } });
 pushHostHook(followSelection);
 /** For probes: what the viewport shows as selected (its outline box). */
 export const selectionView = () => ({ id: selected?.id ?? null, visible: !!outline.visible, min: outline.box.min.toArray(), max: outline.box.max.toArray() });
@@ -682,11 +685,11 @@ addEventListener('mousemove', (e) => {
     // not yet armed (a reply selecting what it placed, the Hierarchy) drops the press, by the check that cancels an armed drag
     // (followSelection); nothing has moved yet (bot #352 `4`)
     if (selected?.id !== dragging.id || !selectionHolds(dragging.id, [dragging.id, ...dragging.follow])) { dragging = null; return; }
-    // …and the lead must still stand where the press read it: an older edit's refusal that put it back meanwhile leaves this drag's
-    // start on a pose the log never had, and the release would write that offset too. The press is dropped, as for a selection
-    // change; nothing has moved yet (bot #352, review of 400af0c51, `5`)
-    { const now = snapshotOf(selected.obj), b = dragging.before;
-      if (now.pos.some((v, i) => Math.abs(v - b.pos[i]) > 1e-4) || selected.obj.quaternion.angleTo(_q.fromArray(b.q)) > 1e-4) { dragging = null; return; } }
+    // …and nothing may have put the lead back since the press read its start (an older edit's refusal: pose-revert, below), or the
+    // drag would start from a pose the log never had and the release write that offset too. The press is dropped, as for a
+    // selection change; nothing has moved yet. Only a put-back counts: a thing that turns by its own motion, or one someone else
+    // is dragging, still arms (bot #352, review of 400af0c51, `5`; its cold read)
+    if (dragging.reverted) { dragging = null; return; }
     dragging.multi = MM.begin(dragging.id, dragging.follow);
     dragging.gen = Edits.hold(MM.idsOf(dragging.id, dragging.multi));   // a late refusal of an older drag leaves these to this one
     // a follower left out is said beside the keys for the whole drag (the flash is for after a short one: the keys outrank it)

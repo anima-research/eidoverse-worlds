@@ -12,6 +12,7 @@ import { getTool, getSpace, isBuilding, refreshOutline, setPointerVeto, setEscap
 import * as Edits from './writes.js';
 import { reindexCollider } from '../colliders.js';
 import { engage, release } from './keyhints.js';
+import { flashHint } from '../ui/ui.js';
 import { boxOf } from '../realize/models.js';
 import { foldRecord } from './inspect.js';
 import { editOps, poseEdits } from '../../../shared/editschema.js';
@@ -215,7 +216,8 @@ function cancelDrag() {
   if (!start || !attachedId) return false;
   cancelled = true; Edits.putBack(gen, MM.idsOf(attachedId, multi)); refreshOutline(); pin = poseOf(entities.get(attachedId));
   // the drag's keys go now, not at the release, or they'd outrank the flash saying it was cancelled (bot #352, review of 400af0c51, `6`)
-  release(); import('../ui/ui.js').then((m) => m.flashHint('cancelled — nothing written'));
+  // at once, not a microtask later: a transform reset that ended this drag flashes its own line right after (resetKeys)
+  release(); flashHint('cancelled — nothing written');
   return true;
 }
 

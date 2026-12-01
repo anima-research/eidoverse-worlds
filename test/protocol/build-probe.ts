@@ -660,12 +660,14 @@ try {
       await gizmoDrag("mm-box", 0.5); await frames(2);
       await key("KeyG", { altKey: true });
       const landed = await waitDisk(() => !near(pose("mm-box"), B0), 6000); await onRecord("mm-box"); await frames(3);
+      const said54 = await statusLine();   // the reset's own line ('translate reset … — Ctrl+Z undoes'), not the cancelled drag's
       await evalJson(`import('/lib/world.js').then((m) => { m.entities.get('mm-box').position.x += 0.4; globalThis.__gizmo().controls.dispatchEvent({ type: 'objectChange' }); return true; })`); await frames(3);
       const held = (await localOf(["mm-box"]))?.[0], rec = pose("mm-box");
       await gizmoUp(); await frames(3); await caughtUp();
       const after = (await localOf(["mm-box"]))?.[0], last = bobDrags.slice(d0).filter((m) => m.id === NODE.get("mm-box")).at(-1);
       check("MM54 Alt+G with a gizmo handle held ends the drag: once the reset is on the record, the handle moving on leaves the box where the log has it, and the release's last sample says that pose",
         on && landed && near(held, rec) && near(after, rec) && last?.end === true && near(last?.pos, rec), { on, landed, held, after, rec, last: last && { pos: last.pos, end: last.end } });
+      check("MM54 …and the status line says the reset happened, not that something was cancelled", /reset/.test(said54?.text ?? "") && !/cancelled/.test(said54?.text ?? ""), { said54 });
       const resets = myActs().slice(n54).filter((x) => x.e.verb !== "undo").length;
       await page(`const W = await import('/lib/edit/writes.js'); for (let k = 0; k < ${resets}; k++) await W.undo(); return true;`);
       await waitDisk(() => tf54() === before54, 6000);
@@ -692,6 +694,20 @@ try {
       const line = await statusLine();
       check("MM56 Esc with a gizmo handle still held: the status line says the drag was cancelled, not the drag's keys", on && /cancelled/.test(line?.text ?? ""), { on, line });
       await gizmoUp(); await frames(3); await caughtUp(); await onRecord("mm-box"); await onRecord("mm-tbl"); await frames(3); }
+    // a thing that turns by its own motion (a spin) can still be mesh-dragged: its pose changes every frame by itself, which is no
+    // put-back, so the press arms as any press does (the cold read of the press-drop for bot `5`)
+    { const sp = await page(`const m = await import('/lib/net.js'); return (await m.sendRequest('set', { id: 'mm-chair', component: 'motion', value: { type: 'spin', degPerSec: 90 } })).ok;`);
+      await waitFor(`import('/lib/net.js').then((m) => !!m.replica.st.entities['mm-chair']?.c?.motion)`); await frames(5);
+      await page(`(await import('/lib/edit/build.js')).setTool('move'); (await import('/lib/edit/selection.js')).set(['mm-chair']); return true;`); await frames(2);
+      const at58 = await evalJson(`__mmPress('mm-chair', null)`), n58 = myActs().length, H0 = pose("mm-chair");
+      // a few frames between the press and the travel, as a hand takes: the spin turns the chair meanwhile
+      const drag58 = at58 ? await gesture(at58, [at58[0] + 30, at58[1] + 10], undefined, { preArm: () => frames(6) }) : null;
+      await frames(3); await caughtUp();
+      check("MM58 a thing turning by its motion (a spin) can still be mesh-dragged: the press arms", sp && !!at58 && drag58?.armed === true, { sp, at58, drag58 });
+      if (myActs().length > n58) { await undo(); await waitDisk(() => near(pose("mm-chair"), H0)); }
+      await page(`const m = await import('/lib/net.js'); return (await m.sendRequest('delete', { id: 'mm-chair', component: 'motion' })).ok;`);
+      await waitFor(`import('/lib/net.js').then((m) => !m.replica.st.entities['mm-chair']?.c?.motion)`);
+      await onRecord("mm-chair"); await frames(3); await settle(); }
     // a press reads the lead's pose for its start; an older edit's refusal that puts the lead back between the press and the arm
     // must not let the drag start from the pose the refusal removed (bot #352, review of 400af0c51, `5`)
     { await page(`if (!globalThis.__reverts) { globalThis.__reverts = []; (await import('/lib/base.js')).bus.on('pose-revert', (e) => __reverts.push(e.id)); } (await import('/lib/edit/build.js')).setTool('move'); (await import('/lib/edit/selection.js')).set(['mm-box']); return true;`);
@@ -984,7 +1000,7 @@ try {
       // what the status bar showed, recorded as it changes: the 6 s hint is read from its own appearance, not from the bar after the
       // row's fixed waits (1.5 s for an arm that must not come, 1.5 s for a write that must not), which at a timeout scale of 2 or one
       // long frame gap outlast it (Winifred, #352 review of 400af0c51, 2)
-      await page(`const b = document.getElementById('hintbar'); globalThis.__barSeen = [b.textContent]; globalThis.__barObs?.disconnect();
+      await page(`const b = document.getElementById('hintbar'); globalThis.__barSeen = []; globalThis.__barObs?.disconnect();
         globalThis.__barObs = new MutationObserver(() => __barSeen.push(b.textContent)); __barObs.observe(b, { subtree: true, childList: true, characterData: true }); return true;`);
       await gesture(atG, [atG[0] + 30, atG[1] + 10], undefined, { arms: false });
       await waitDisk(() => myActs().length > n0, 1500); await frames(3);
