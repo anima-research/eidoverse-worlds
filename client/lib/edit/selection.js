@@ -29,7 +29,8 @@ export const selection = () => ({ ids: [...ids], kind });
 /** The first id, or null. */
 export const primary = () => ids[0] ?? null;
 /** The ACTIVE id: the last one clicked (a Ctrl-click's add, a Shift range's far end), which the multi-selection Inspector
- *  names (Unity's active object, Blender's active). Not the primary: the gizmo and every single-thing tool keep the first.
+ *  names (Unity's active object, Blender's active). Not the primary: every single-thing tool keeps the first, and the gizmo goes on the first or the topmost selected thing it
+ *  rides (multimove.js leadOf).
  *  Always one of the ids; the primary when nothing clicked is still selected. */
 export const active = () => (act != null && ids.includes(act) ? act : ids[0] ?? null);
 export const isSelected = (id) => ids.includes(id);

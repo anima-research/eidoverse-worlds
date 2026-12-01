@@ -3,7 +3,7 @@
 //
 // Unity / Godot / Blender: drag one handle and EVERY selected thing moves by the same delta. Here the dragged thing (the
 // gizmo's, or the mesh you grabbed) is the LEAD; each other selected thing is a FOLLOWER, and on release the lead's write
-// and the followers' go out as ONE request (a batch): one act, one Ctrl+Z, one lock question for the lot.
+// and the followers' go out as ONE request (a batch): one act, one Ctrl+Z, and Move anyway answers a lock for the lot (Unlock asks once per locked thing).
 //
 // The convention for a turn or a size is the multi-selection Inspector's (editpanels multiFields: typing a channel sets
 // it on EACH thing, in its own frame): each follower turns or sizes about ITS OWN pivot (its `pivot` comp; else its
@@ -50,7 +50,8 @@ export function followersOf(leadId, ok = () => true) {
   const s = Sel.selection();
   if (s.kind !== 'things' || !s.ids.includes(leadId) || s.ids.length < 2) return { ids: [], skipped: [] };
   const depth = (o) => { let d = 0; for (let p = o?.parent; p; p = p.parent) d++; return d; };
-  const live = s.ids.filter((id) => id !== leadId && entities.get(id)).sort((x, y) => depth(entities.get(x)) - depth(entities.get(y)));
+  // one with no object (not drawn yet, or gone) is asked too, so `ok` skips and names it rather than dropping it unsaid
+  const live = s.ids.filter((id) => id !== leadId).sort((x, y) => depth(entities.get(x)) - depth(entities.get(y)));
   const moves = new Set([leadId]);
   const ids = [], skipped = [];
   for (const id of live) {
@@ -84,7 +85,7 @@ export const CLAIM_MS = 1500;   // a live drag's claim lapses after this much si
 // drives it); `end` closes every claim at release, a burst of MAX_GROUP well under the relay's 120 (#352 review, point 1)
 export const MAX_GROUP = 1 + Math.floor(CLAIM_MS / (1.5 * RELAY_MS)) * RELAY_PER_TICK;
 /** Why a drag of `n` things (over MAX_GROUP) didn't start. */
-export const tooManyHint = (n) => `${n} things are selected, but one drag moves at most ${MAX_GROUP}, so that everyone watching can see each one move. Nothing was moved.`;
+export const tooManyHint = (n) => `This drag would move ${n} things, but one drag moves at most ${MAX_GROUP}, so that everyone watching can see each one move. Nothing was moved.`;
 const _p = new THREE.Vector3(), _q = new THREE.Quaternion(), _s = new THREE.Vector3(), _m = new THREE.Matrix4();
 
 /** Take the start: the lead's world turn and local scale, each follower's world matrix and pivot. A follower whose object
@@ -157,7 +158,7 @@ export function ops(st, opsFor) {
   return out;
 }
 
-// A drag's generation is edit/writes.js's (hold, putBack): one per thing for every surface, so a late refusal of an older edit
+// A drag's generation is edit/writes.js's (hold, putBack): one per (thing, property) for every surface, so a late refusal of an older edit
 // of any surface leaves what a newer drag holds (#352 review 8d7c6b9, point 5).
 /** The ids a gesture holds: its lead and its followers. */
 export const idsOf = (leadId, st) => [leadId, ...(st?.followers ?? []).map((f) => f.id)];

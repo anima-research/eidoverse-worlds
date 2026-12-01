@@ -1690,7 +1690,7 @@ body.touch #touch { display: block; }
 .sp-num { width: 54px; background: var(--panel); border: 1px solid var(--edge); color: var(--fg); border-radius: 4px; padding: 2px 4px; }
 /* a scrub handle (the number box, a channel's name) takes a sideways touch drag as a scrub, not the browser's pan; an up/down drag
    still scrolls the panel (pan-y), and when the browser takes one it says pointercancel, which writes nothing (cold read, round 5) */
-.sp-num, .sp-label.sp-chan { touch-action: pan-y; }
+.sp-num, .sp-label.sp-chan { touch-action: pan-y pinch-zoom; }
 .sp-vec { display: flex; gap: 6px; flex-wrap: wrap; }
 .sp-text { flex: 1; min-width: 0; background: var(--panel); border: 1px solid var(--edge); color: var(--fg); border-radius: 4px; padding: 3px 6px; }
 .sp-btn { background: var(--brand); border: none; color: #14100c; font-weight: 600; border-radius: 6px; padding: 4px 10px; cursor: pointer; }

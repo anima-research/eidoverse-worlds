@@ -222,7 +222,7 @@ console.log("\nan edit landing while an undo is in flight (house I162, #260):");
   (globalThis as any).__previewLight = undefined; endGesture?.("lamp"); }
 
 // Figma's multiplayer rule ("discard incoming changes from the server that conflict with unacknowledged property changes"):
-// an answer to an OLD edit never puts back a thing a NEWER edit of mine has moved since. One generation per thing, kept in the
+// an answer to an OLD edit never puts back a thing a NEWER edit of mine has moved since. One generation per (thing, property), kept in the
 // shared write path (edit/writes.js), so every surface that sends through it is covered (#352 review, point 5)
 console.log("\nan answer to an old edit never puts back a newer one:");
 {

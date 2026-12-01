@@ -35,6 +35,11 @@ check("one thing selected: no followers", (Sel.set(["a"]), MM.followersOf("a").i
 Sel.set(["a", "b", "c"]);
 f = MM.followersOf("a", (id) => id !== "c");
 check("a follower the gesture can't take is skipped and named", f.ids.join() === "b" && f.skipped.join() === "c", JSON.stringify(f));
+// a selected thing with no object (not drawn yet, or gone) is asked like any other, so the gesture's test skips and names it,
+// never drops it unsaid (bot review of f60a13524, `3`)
+Sel.set(["a", "b", "ghost"]);
+f = MM.followersOf("a", (id) => !!stub.entities.get(id));
+check("a selected thing with no object is skipped and named, not dropped", f.ids.join() === "b" && f.skipped.join() === "ghost", JSON.stringify(f));
 const ok = () => true;   // every carrier here can take the gesture (the real test, takes, reads the fold)
 // a thing grabbed with a selected ancestor doesn't lead: the topmost selected ancestor does, and the grabbed thing rides it,
 // whichever was selected first (Unity, Blender; Rab, #352: "if I select the chair THEN shift-select the table, it only moves the chair")

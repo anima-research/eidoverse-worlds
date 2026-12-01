@@ -189,6 +189,9 @@ function endDrag() {
   if (cancelled) { cancelled = false; start = null; MM.end(m); return; }
   const id = attachedId; const obj = id && entities.get(id);
   if (!obj || !start?.rec) { abort(m, id); return; }
+  // a release where the press found it (the handle never moved) writes nothing and gives back what it held, as the mesh drag's
+  // does: an older edit's refused preview it stood on is not made durable (bot review of f60a13524, `4`)
+  if (pin && obj.position.distanceTo(pin.p) < 0.005 && obj.quaternion.angleTo(pin.q) < 1e-4 && obj.scale.distanceTo(pin.s) < 1e-6) { abort(m, id); return; }
   const rec = foldRecord(id) ?? start.rec;
   // only the fields this gesture moved and this thing HAS (shared/editschema.js poseEdits); editOps makes them one transform
   const mode = { translate: 'move', rotate: 'rotate', scale: 'scale' }[controls.mode];
@@ -200,14 +203,14 @@ function endDrag() {
   if (errors.length || !ops.length) { abort(m, id); return; }
   // the followers' writes ride the same request: each one's own fields (a turn about its pivot moves its origin too). Posed
   // once more first: a follower's object swapped since the last objectChange (a tier change, a demotion or a load finishing;
-  // realize/models.js exempts only the lead) stands at the fold's pose, and a gizmo held still sends no objectChange (#352 D2)
+  // realize/models.js exempts only what editHolds holds: the primary, this lead, a mesh drag's lead; build.js followSelection) stands at the fold's pose, and a gizmo held still sends no objectChange (#352 D2)
   if (m) MM.apply(m, gizmoGesture(), controls.space === 'local' ? 'local' : 'world');
   const more = MM.ops(m, (fid) => { const fr = foldRecord(fid); if (!fr) return null;   // gone from the fold: MM.ops says so (GONE)
     const o2 = entities.get(fid).quaternion; const fp = { pos: entities.get(fid).position.toArray(), q: [o2.x, o2.y, o2.z, o2.w], scale: entities.get(fid).scale.toArray() };
     return editOps(fr, fid, mode === 'move' ? poseEdits(fr, fid, 'move', fp) : { ...poseEdits(fr, fid, 'move', fp), ...poseEdits(fr, fid, mode, fp) }); });
   if (more.errors.length) { abort(m, id); flashHint(more.errors.join(' · '), 5000); return; }
   const all = [...ops, ...more.ops];
-  // the drag was presence; the release is ONE request (one act, one Ctrl+Z, one lock question for the lot), expecting where the drag started
+  // the drag was presence; the release is ONE request (one act, one Ctrl+Z; a lock asks once per locked thing, and Move anyway takes the lot), expecting where the drag started
   const n = 1 + (m?.followers.length ?? 0);
   const what = `${controls.mode === 'translate' ? 'move' : controls.mode === 'rotate' ? 'rotate' : 'resize'} ${n > 1 ? `${n} things` : id}`;
   const base = start.comps || Object.keys(more.base).length ? { ...(start.comps ? { [id]: start.comps } : {}), ...more.base } : null; start = null;

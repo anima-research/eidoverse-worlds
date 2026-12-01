@@ -20,8 +20,8 @@
 //       goes ahead, and the gizmo's drag holds its things against a late refusal as the mesh drag does; a
 //       group of 17 refuses to arm (the cap, 16), and a group of 16 lands with every claim ended; a gizmo release the lead
 //       can't write puts back the lead and its followers together; a single-thing gizmo release ends its claim; a newer
-//       drag released where it began puts back what it took from an older drag's refusal, and so does an over-cap gizmo
-//       drag (which holds nothing, and lets its hint show while held); a gizmo release writes a follower whose object was
+//       drag released where it began puts back what it took from an older drag's refusal, and an over-cap gizmo drag holds
+//       nothing, so an older refusal puts its thing back (and its hint shows while held); a gizmo release writes a follower whose object was
 //       swapped mid-drag where the drag put it; a follower whose object goes away mid-drag makes either release write
 //       nothing (MM34); a pivot-tool drag holds nothing against an older lock question and writes the pivot it was given
 //       (MM30), and a press after a tool key mid-drag drags the new tool's seat (MM39); a gizmo drag held still keeps
@@ -37,10 +37,12 @@
 //       after a run that wrote (refused or taken) or another edit of the box, the next scrub starts afresh from the log (MM49b–d);
 //       a run mixing lanes ends both on Esc (MM49e), and leaving build mode ends a scrub (MM49f); Winifred's trace, a panel edit
 //       refused late while a group the gizmo moves holds its lead, writes what the screen showed (MM50); an older move refused
-//       mid mesh-scrub puts back the move, not the scrubbed geometry (MM52), and so does a cancelled gizmo drag's hold (MM53); a thing grabbed with a selected ancestor
+//       mid mesh-scrub puts back the move, not the scrubbed geometry (MM52), and so does a cancelled gizmo drag's hold (MM53); a gizmo press that never moves writes nothing over an older
+//       refused preview (MM80); a thing grabbed with a selected ancestor
 //       moves that ancestor, which carries it, whichever was selected first, by a mesh drag or a gizmo turn (MM69–MM71); a click that
-//       doesn't travel still selects, or Shift-toggles, the pressed thing (MM72, MM73); the
-//       primary stays the pressed thing through such a press and drag, never the ancestor (MM74, MM75); a gizmo move does as its turn (MM76)
+//       doesn't travel still selects, or Shift-toggles, the pressed thing (MM72, MM73), and leaves a selection made before its release (MM81); the
+//       primary stays the pressed thing through such a press and drag, never the ancestor (MM74, MM75); a gizmo move does as its turn (MM76); the gizmo's lead is held
+//       from demotion (MM77); a mesh rotate led by the ancestor turns it (MM78), and Esc puts it back (MM79)
 // The writes go through the real edit code (structure_ui.js, build.js, scriptcard.js, edit/panels.js); gestures are
 // driven at their seams (a mousedown on the canvas, synthetic keydowns, the card's own buttons), as client-check does.
 // @ts-nocheck
@@ -815,7 +817,7 @@ try {
         const drag = at ? await gesture(at, [at[0] + 40, at[1] + 10]) : null;
         await waitDisk(() => myActs().length > n0, 4000); await frames(3); await caughtUp(); await onRecord("mm-desk"); await onRecord("mm-lamp"); await frames(3);
         const D1 = pose("mm-desk"), L1 = pose("mm-lamp"), DW1 = await worldOf("mm-desk"), LW1 = await worldOf("mm-lamp"), ids = wroteIds(n0);
-        check(label, !!at && Math.hypot(D1[0] - D0[0], D1[2] - D0[2]) > 0.05 && near(L1, L0) && ids.includes(NODE.get("mm-desk")) && !ids.includes(NODE.get("mm-lamp"))
+        check(label, !!at && myActs().length === n0 + 1 && Math.hypot(D1[0] - D0[0], D1[2] - D0[2]) > 0.05 && near(L1, L0) && ids.includes(NODE.get("mm-desk")) && !ids.includes(NODE.get("mm-lamp"))
           && near(sub(LW1.p, LW0.p), sub(DW1.p, DW0.p)), { at, drag, D0, D1, L0, L1, desk: sub(DW1.p, DW0.p), lamp: sub(LW1.p, LW0.p), acts: actsSince(n0) });
         await putBack(n0, D0, L0);
       };
@@ -854,6 +856,18 @@ try {
       };
       await clickRow("MM72 the lamp selected, then its desk: a click on the lamp that doesn't travel selects just the lamp (not the desk its drag would move)", ["mm-lamp", "mm-desk"], false, ["mm-lamp"]);
       await clickRow("MM73 the desk selected, then its lamp: a Shift-click on the lamp that doesn't travel takes the lamp out of the selection", ["mm-desk", "mm-lamp"], true, ["mm-desk"]);
+      { // a press that never travels, and a selection made elsewhere before its release (the Hierarchy, a reply): the release's click
+        // leaves that newer selection alone (bot review of f60a13524, `18`)
+        await frame("mm-desk", 3);
+        const at = rides ? await ownPress("mm-lamp", null) : null;
+        await page(`(await import('/lib/edit/build.js')).setTool('move'); (await import('/lib/edit/selection.js')).set(['mm-lamp', 'mm-desk']); return true;`); await frames(2);
+        if (at) await evalJson(`import('/lib/core.js').then((m) => (m.canvas.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button: 0, clientX: ${at[0]}, clientY: ${at[1]} })), true))`);
+        const pressed = await evalJson(`globalThis.__buildDrag?.()?.armed === false`);
+        await page(`(await import('/lib/edit/selection.js')).set(['mm-chair']); return true;`); await frames(2);
+        await evalJson(`(dispatchEvent(new MouseEvent('mouseup', { bubbles: true, clientX: ${at?.[0] ?? 0}, clientY: ${at?.[1] ?? 0} })), true)`); await frames(3);
+        const ids = await evalJson(`import('/lib/edit/selection.js').then((m) => m.selection().ids)`);
+        check("MM81 a press on the lamp that never travels, the chair selected elsewhere before its release: the chair stays selected",
+          !!at && pressed && JSON.stringify(ids) === JSON.stringify([NODE.get("mm-chair")]), { at, pressed, ids }); }
       // the primary (the Inspector's thing) through a press led by an ancestor: every primary the selection had, in order. panels.js
       // ends a pose scrub and drops a pending lock question on any change of it, so a switch to the desk and back is the bug, not
       // only where it ends (the coordinator, on the cold read of f2998e2f3, `1`)
@@ -894,6 +908,40 @@ try {
         check("MM76 the lamp selected, then its desk: a gizmo move moves the desk 0.5 m, and the lamp rides it (its own pose on the desk unchanged, its world moved the same); the lamp stays the primary",
           on && !!D1 && Math.abs(D1[0] - D0[0] - 0.5) < 1e-3 && Math.abs(D1[2] - D0[2]) < 1e-3 && near(pose("mm-lamp"), L0) && near(sub(LW1.p, LW0.p), [0.5, 0, 0], 1e-3)
             && ids.includes(NODE.get("mm-desk")) && !ids.includes(NODE.get("mm-lamp")) && prim === NODE.get("mm-lamp"), { on, D0, D1, L0, L1: pose("mm-lamp"), lampWorld: sub(LW1.p, LW0.p), prim, acts: actsSince(n0) });
+        await putBack(n0, D0, L0); }
+      { // the residency sweep must not demote what the handles or a drag move: the gizmo's lead (the desk, under the lamp first) is held
+        // in editHolds with the primary, and let go once neither is selected (the cold read of 9785e70c8). A demotion can't be forced
+        // honestly here (the desk carries the lamp, so canDemote refuses it anyway): the row reads the hold set, models.js's own test
+        const holds = () => evalJson(`import('/lib/world.js').then((m) => [...m.editHolds])`);
+        await page(`(await import('/lib/edit/build.js')).setTool('move'); (await import('/lib/edit/selection.js')).set(['mm-lamp', 'mm-desk']); return true;`); await frames(3);
+        const both = await holds();
+        await page(`(await import('/lib/edit/selection.js')).set(['mm-chair']); return true;`); await frames(3);
+        const after = await holds(), desk = NODE.get("mm-desk"), lamp = NODE.get("mm-lamp"), chair = NODE.get("mm-chair");
+        check("MM77 the lamp first, its desk selected, the move tool: the desk the handles go on is held from demotion with the lamp, and both are let go when the chair is selected instead",
+          both.includes(desk) && both.includes(lamp) && after.includes(chair) && !after.includes(desk) && !after.includes(lamp), { both, after, desk, lamp, chair }); }
+      { // a mesh ROTATE of the lamp led by the desk: the desk turns, the lamp rides (updateBuild's rotate branch moves the lead's object)
+        await frame("mm-desk", 3);
+        const at = rides ? await ownPress("mm-lamp", null) : null;
+        await page(`(await import('/lib/edit/build.js')).setTool('rotate'); (await import('/lib/edit/selection.js')).set(['mm-lamp', 'mm-desk']); return true;`); await frames(2);
+        const D0 = pose("mm-desk"), L0 = pose("mm-lamp"), Dq0 = qOf("mm-desk"), Lq0 = qOf("mm-lamp"), n0 = myActs().length;
+        if (at) await gesture(at, [at[0] + 40, at[1]]);
+        await waitDisk(() => myActs().length > n0, 4000); await frames(3); await caughtUp(); await onRecord("mm-desk"); await onRecord("mm-lamp"); await frames(3);
+        const ids = wroteIds(n0);
+        check("MM78 a mesh rotate of the lamp, its desk selected: the desk turns and the lamp rides it (the desk's turn written, the lamp's own turn and spot on the desk unchanged)",
+          !!at && turnOf(qOf("mm-desk"), Dq0) > 0.05 && turnOf(qOf("mm-lamp"), Lq0) < 1e-6 && near(pose("mm-lamp"), L0) && ids.includes(NODE.get("mm-desk")) && !ids.includes(NODE.get("mm-lamp")),
+          { at, Dq0, Dq1: qOf("mm-desk"), Lq0, Lq1: qOf("mm-lamp"), L1: pose("mm-lamp"), acts: actsSince(n0) });
+        await page(`(await import('/lib/edit/build.js')).setTool('move'); return true;`);
+        await putBack(n0, D0, L0); }
+      { // Esc mid mesh drag led by the desk: the desk goes back where the log has it, nothing is written
+        await frame("mm-desk", 3);
+        const at = rides ? await ownPress("mm-lamp", null) : null;
+        await page(`(await import('/lib/edit/build.js')).setTool('move'); (await import('/lib/edit/selection.js')).set(['mm-lamp', 'mm-desk']); return true;`); await frames(2);
+        const D0 = pose("mm-desk"), L0 = pose("mm-lamp"), n0 = myActs().length; let mid: any = null;
+        if (at) await gesture(at, [at[0] + 40, at[1] + 10], async () => { mid = (await localOf(["mm-desk"]))?.[0]; await key("Escape"); });
+        await frames(3); await caughtUp();
+        const local = (await localOf(["mm-desk", "mm-lamp"])) ?? [];
+        check("MM79 Esc mid mesh drag of the lamp led by its desk: the desk moved, then goes back where the log has it, the lamp on it, and nothing is written",
+          !!at && !near(mid, D0) && near(local[0], D0) && near(local[1], L0) && near(pose("mm-desk"), D0) && near(pose("mm-lamp"), L0) && myActs().length === n0, { at, mid, local, D0, L0, acts: actsSince(n0) });
         await putBack(n0, D0, L0); }
     }
     await frame("mm-tbl", 1.5);
@@ -1098,6 +1146,29 @@ try {
       if (myActs().length > n0) { await undo(); await waitDisk(() => near(pose("mm-box"), B0) && near(pose("mm-tbl"), T0)); }
       await onRecord("mm-box"); await onRecord("mm-tbl"); await frames(3); await settle();
     }
+    // MM50's trace with a gizmo press that never moves: the release writes nothing, and the box goes back where the log has it,
+    // as the mesh drag's does (a no-move release must not make the refused preview durable; bot review of f60a13524, `4`)
+    { await page(`(await import('/lib/edit/build.js')).setTool('move'); (await import('/lib/edit/selection.js')).set(['mm-box']); return true;`);
+      const lk = await page(`const m = await import('/lib/net.js'); return (await m.sendRequest('set', { id: 'mm-box', component: 'lock', value: true })).ok;`);
+      await waitFor(`import('/lib/net.js').then((m) => m.replica.st.entities['mm-box']?.c?.lock === true)`);
+      const B0 = pose("mm-box"), [X] = (await localOf(["mm-box"]))?.[0] ?? [];
+      const ins = (v: number, o: any) => evalJson(`(globalThis.__editPanels().inspDo('ch:pos.x', ${v}, ${o ? JSON.stringify(o) : "undefined"}), true)`);
+      await ins(X + 1, { live: true }); await ins(X + 1, null);
+      const asked = await waitFor(`!!document.querySelector('#confirm-center [data-v="cancel"]')`, 6000);
+      await page(`const m = await import('/lib/net.js'); return (await m.sendRequest('delete', { id: 'mm-box', component: 'lock' })).ok;`);
+      await waitFor(`import('/lib/net.js').then((m) => m.replica.st.entities['mm-box']?.c?.lock === undefined)`); await onRecord("mm-box");
+      const on = await waitFor(`globalThis.__gizmo?.().attached === 'mm-box'`); await frames(2);
+      const atArm = (await localOf(["mm-box"]))?.[0], n0 = myActs().length;
+      await evalJson(`(globalThis.__gizmo().controls.dispatchEvent({ type: 'dragging-changed', value: true }), true)`); await frames(2);   // pressed, never moved
+      await cardArmed("MM80");
+      await evalJson(`(document.querySelector('#confirm-center [data-v="cancel"]')?.click(), true)`); await frames(3); await caughtUp();
+      await gizmoUp(); await frames(3); await caughtUp(); await onRecord("mm-box"); await frames(3);
+      const shown = (await localOf(["mm-box"]))?.[0];
+      check("MM80 a gizmo press that never moves, released after an older edit's late refusal: nothing written, and the box back where the log has it (not left at the refused preview)",
+        lk && asked && on && Math.abs(atArm?.[0] - (B0[0] + 1)) < 0.01 && myActs().length === n0 && near(pose("mm-box"), B0) && near(shown, B0), { lk, asked, on, atArm, B0, shown, disk: pose("mm-box"), acts: actsSince(n0) });
+      if (myActs().length > n0) { await undo(); await waitDisk(() => near(pose("mm-box"), B0)); }
+      await onRecord("mm-box"); await frames(3); await settle();
+    }
     // the realizer puts back only what a put-back names (fresh reader of d76c9fc41): an older move of a mesh cube, refused while
     // a scrub of its size is in hand, puts the move back and leaves the scrubbed geometry; the scrub's own end puts that back
     { const B = pose("mm-box"); NAMES.push("mm-cube");
@@ -1188,7 +1259,7 @@ try {
     await page(`(await import('/lib/edit/build.js')).setTool('move'); return true;`);
 
     // a follower's object swapped mid gizmo drag (a tier change, a demotion or a load finishing makes a fresh object at the
-    // fold's pose: realize/models.js exempts only the lead, editHolds), then a pause and a release with no objectChange
+    // fold's pose: realize/models.js exempts only what editHolds holds, build.js followSelection), then a pause and a release with no objectChange
     // between: the release must write the follower where the drag put it, not where its fresh object stands (#352 review D2)
     { await onRecord("mm-box"); await onRecord("mm-tbl"); await frames(3);
       await page(`(await import('/lib/edit/build.js')).setTool('move'); (await import('/lib/edit/selection.js')).set(['mm-box', 'mm-tbl']); return true;`);
@@ -1491,8 +1562,8 @@ try {
         await onRecord("mm-box"); await frames(2); }
       // a scrub handle takes a sideways touch drag (not the browser's pan); an up/down drag still scrolls the panel. A style check
       // only: no touch device runs this probe (cold read, round 5)
-      const ta = await evalJson(`(() => { const r = [...document.querySelectorAll('.sp-num, .sp-label.sp-chan')]; return { n: r.length, all: r.every((e) => getComputedStyle(e).touchAction === 'pan-y') }; })()`);
-      check("MM49h the scrub handles (number boxes, channel names) say touch-action: pan-y", ta.n > 0 && ta.all, ta);
+      const ta = await evalJson(`(() => { const r = [...document.querySelectorAll('.sp-num, .sp-label.sp-chan')]; return { n: r.length, all: r.every((e) => getComputedStyle(e).touchAction === 'pan-y pinch-zoom') }; })()`);
+      check("MM49h the scrub handles (number boxes, channel names) say touch-action: pan-y pinch-zoom (the panel scrolls and the page still pinch-zooms; bot review of f60a13524, `5`)", ta.n > 0 && ta.all, ta);
     }
 
     // a lock question still open when a pivot-tool drag of its lead begins: the pivot drag moves only the pivot and writes no
@@ -1785,7 +1856,7 @@ try {
     }
 
     // a press on a large thing's far end, more than 20 m from its origin: the press ray met the thing, so the group drag takes
-    // hold at the press (the reach is for the late take-hold's grazing rays, not the press's) (cold read of #352 `6`)
+    // hold at the press (the press measures its reach from where its ray met the thing, so a far end is near; MM38 is the grazing ray it refuses) (cold read of #352 `6`)
     NAMES.push("mm-long");
     const longOk = await place("mm-long", [sx - 4, 0, sz + 20], [20, 0.3, 0.3]);
     await page(`const { THREE } = await import('/lib/core.js'); const w = await import('/lib/world.js'); const C = await import('/lib/player/controller.js');
