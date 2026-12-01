@@ -99,6 +99,11 @@ try {
 
   // ---- B1: the status chips and the menu bar ----
   await stage("B1", async () => {
+    // The governor owns the reduced-detail chip: on this headless page it has shed detail and posted the chip before B1
+    // starts, and it clears the chip the moment the frame rate recovers (ubuntu CI 11-30: B1c read no buttons, the chip
+    // gone). "Keep full detail" holds it still for the stage: everything shed comes back now (the governor's chip with it),
+    // nothing sheds, and the chip posted below is this stage's alone. Off again at the end, so the later stages run governed.
+    await evalJson(`import('/lib/render/governor.js').then((g) => (g.setFullDetail(true), true))`);
     await page(`const s = await import('/lib/ui/statuschips.js'); const c = await import('/lib/ui/capnotice.js'); s.statusChip({ id: 'webgl', ...c.WEBGL, actions: [{ label: 'got it' }] }); const g = await import('/lib/render/governor.js'); s.statusChip(g.REDUCED_CHIP); return true;`);
     await buildMode(true); await sleep(2200);   // the strip re-places on its slow tick too
     const covered = await evalJson(`[...document.querySelectorAll('.edit-top .edit-btn, .edit-top .edit-vbtn')].filter((b) => b.getBoundingClientRect().width).map((b) => { const r = b.getBoundingClientRect(); const e = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return b.contains(e) ? null : (b.textContent.trim() || b.title) + ' ← ' + (e?.closest('.stchip')?.textContent ?? e?.className ?? '?'); }).filter(Boolean)`);
@@ -114,6 +119,7 @@ try {
     const hide = await clickEl(`[...document.querySelectorAll('#stpop .st-btns button')].find((b) => /hide|don/.test(b.textContent))`);
     check("B1c the reduced-detail chip can be put away", hide && await waitFor(`!document.getElementById('stchip-quality-reduced')`, 2000), acts);
     await page(`(await import('/lib/ui/statuschips.js')).clearStatusChip('webgl'); return true;`);
+    await evalJson(`import('/lib/render/governor.js').then((g) => (g.setFullDetail(false), true))`);
   });
 
   // ---- B2: Enter in a number field ----
