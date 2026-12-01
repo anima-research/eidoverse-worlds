@@ -19,10 +19,10 @@ try {
   const l = rec.at(-1);
   check('SR1 one `shader` line: whose client, the thing, the size in KB against the budget, and what to do',
     rec.length === 1 && l.kind === 'shader' && l.who === 'u-a' && l.id === 'crate-1' && l.fs === 312345 && l.budget === 256
-      && /^u-a's WebGL client refused a shader over this world's shader budget: "Mesh lamp MeshStandardNodeMaterial" \(crate-1\), 313 KB against a budget of 256 KB per shader, so it is drawn more simply there\. A smaller shader fits; the owner can raise @world\.capacity\.shaderKB$/.test(l.line), l);
+      && /^u-a's WebGL client refused a shader over this world's budget\. "Mesh lamp MeshStandardNodeMaterial" \(crate-1\) is 313 KB, and the budget is 256 KB per shader, so it's drawn more simply for u-a\. A smaller shader fits, or the owner can raise @world\.capacity\.shaderKB\.$/.test(l.line), l);
   send(a, { id: '<script>', what: 'a<b>"c"\n'.repeat(30), vs: -4, fs: 4e9, budget: 'lots' });
   const m = rec.at(-1);
-  const said = /budget: "([^"]*)"/.exec(m.line)?.[1] ?? null;
+  const said = /budget\. "([^"]*)"/.exec(m.line)?.[1] ?? null;
   check('SR2 the claim is sanitized: a bad id is dropped, the name (quoted: the client\'s words) loses markup and is cut to 80, the numbers are whole and bounded',
     rec.length === 2 && !('id' in m) && said !== null && !/[<>"\n]/.test(said) && said.length <= 80 && m.vs === 0 && m.fs === 1e9 && m.budget === 0, m);
   const k = rec.length;

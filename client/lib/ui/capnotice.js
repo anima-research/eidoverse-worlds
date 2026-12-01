@@ -60,11 +60,11 @@ export function initCapNotice() {
   const paintGraphics = () => {
     const b = budget, plain = b ? b.refused - b.sky : 0, raised = !!b && b.worldKB != null && b.worldKB > b.defaultKB;
     // the sky's own words, or (its event fired before this chip loaded) a line from the budget's record
-    const sky = skyMsg ?? (b?.sky ? `The sky is drawn more simply on this visit: its shader is over this world's limit of ${b.kb} KB per shader on WebGL.` : null);
+    const sky = skyMsg ?? (b?.sky ? `The sky is drawn more simply on this visit. Its shader is over this world's WebGL limit of ${b.kb} KB per shader.` : null);
     if (!sky && !plain && !raised) return;
     const lines = [sky];
-    if (plain) lines.push(`${plain === 1 ? '1 shader here is' : `${plain} shaders here are`} over this world's limit of ${b.kb} KB per shader on WebGL, so what ${plain === 1 ? 'wears it is' : 'wears them is'} drawn more simply. WebGPU has no such limit.`);
-    if (raised) lines.push(`This world's owner raised its shader limit to ${b.worldKB} KB (the default is ${b.defaultKB} KB), so a large shader can still pause this browser while it compiles on WebGL.`
+    if (plain) lines.push(`${plain === 1 ? 'One shader here is' : `${plain} shaders here are`} too big for this world's WebGL limit of ${b.kb} KB per shader, so the things that use ${plain === 1 ? 'it' : 'them'} are drawn more simply. WebGPU has no such limit.`);
+    if (raised) lines.push(`This world's owner raised its shader limit to ${b.worldKB} KB (the default is ${b.defaultKB} KB). On WebGL, a large shader can still pause this browser while it compiles.`
       + (b.source === 'safe' ? ` This visit uses ${b.defaultKB} KB instead, because the last graphics reset happened while a large shader was compiling.` : ''));
     if ((plain || b?.sky) && net.myRights && isOwner(net.myRights)) lines.push('You can change the limit in World Settings › World › Capacity; it applies after a reload.');
     const label = plain ? 'graphics simplified' : sky ? 'sky simplified' : 'shader limit raised';

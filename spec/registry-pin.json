@@ -2881,7 +2881,7 @@
    "entities": "the whole world's entities: every one but @world, sockets included (absent: this server's default; at most the server's ceiling)",
    "guestEntities": "all account-less people's entities together: what people without an account made that still stands here, sockets included (absent: this server's default)",
    "avatar": "one worn avatar's entity tree, at most: the largest one avatar may be, checked when it's worn and not counted in entities (absent: this server's default); not enforced yet: no avatar trees exist",
-   "shaderKB": "one shader stage's generated source, at most, in KB: a visitor's WebGL client draws anything whose shader is longer with a plain material instead, so a giant shader can't freeze their browser (absent: the engine's default; no ceiling; WebGPU isn't checked)"
+   "shaderKB": "The most generated source one shader stage may have, in KB. On WebGL, a visitor's client draws anything with a longer shader using a plain material, so a giant shader can't freeze their browser. Absent, the engine's default applies. There is no ceiling, and WebGPU isn't checked."
   },
   "units": {
    "entities": "entities",

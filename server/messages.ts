@@ -365,7 +365,7 @@ export const MESSAGES: Record<string, (ctx: MsgCtx, msg: any) => void> = {
     const fs = n(msg.fs, 1e9), vs = n(msg.vs, 1e9), budget = n(msg.budget, 1e9);
     if (Math.max(fs, vs) <= budget * 1000 || !admitShaderReport(c)) return;   // not over its own budget: not a refusal
     c.world.debug("shader", { who: c.id, ...(id ? { id } : {}), fs, vs, budget,
-      line: `${c.id}'s WebGL client refused a shader over this world's shader budget: "${what}"${id ? ` (${id})` : ""}, ${kb(Math.max(fs, vs))} KB against a budget of ${budget} KB per shader, so it is drawn more simply there. A smaller shader fits; the owner can raise @world.capacity.shaderKB` });
+      line: `${c.id}'s WebGL client refused a shader over this world's budget. "${what}"${id ? ` (${id})` : ""} is ${kb(Math.max(fs, vs))} KB, and the budget is ${budget} KB per shader, so it's drawn more simply for ${c.id}. A smaller shader fits, or the owner can raise @world.capacity.shaderKB.` });
   },
   "world-bans": ({ c, ws, now, expel }, msg) => {
     // Who is banned from this world: for people holding a moderation power here (PROTOCOL §7); ended bans aren't listed.

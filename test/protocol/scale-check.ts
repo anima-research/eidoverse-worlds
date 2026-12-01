@@ -413,7 +413,7 @@ const cases: Case[] = [
       const frac = s.call("olive", "set", { id: "@world", component: "capacity", value: { shaderKB: 1.5 }, merge: true }, 20000);
       const builder = s.call("bob", "set", { id: "@world", component: "capacity", value: { shaderKB: 300 }, merge: true }, 20000);
       return { def: CAPACITY.shaderKB, ceil: "shaderKB" in CAPACITY_CEILING, unset, big: code(big), kb: after?.shaderKB, low: code(low), frac: code(frac), builder: code(builder), kept: cap()?.shaderKB,
-        stored: Object.keys(cap() ?? {}).sort(), doc: /^one shader stage's generated source/.test(COMPONENTS.capacity.docs?.shaderKB ?? ""), min: COMPONENTS.capacity.ranges.shaderKB?.min }; },
+        stored: Object.keys(cap() ?? {}).sort(), doc: /^The most generated source one shader stage may have, in KB/.test(COMPONENTS.capacity.docs?.shaderKB ?? ""), min: COMPONENTS.capacity.ranges.shaderKB?.min }; },
     good: (o) => o.def === 256 && !o.ceil && o.unset === null && o.big === "ok" && o.kb === 100000 && o.low === "bounds" && o.frac !== "ok" && o.builder === "rights" && o.kept === 100000 && JSON.stringify(o.stored) === '["shaderKB"]' && o.doc && o.min === 1 },
   { id: "C3b", what: "the guest refusal names the component and key the world reads (@world.capacity.guestEntities) and says it is all account-less people's entities together, so an owner can follow it (review 10-14 C6/M9)", run(s) {
       const sess = session({ kindOf: (id: string) => (id.startsWith("g") ? "anon" : "human") }); s = sess;

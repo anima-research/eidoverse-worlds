@@ -94,8 +94,8 @@ try {
     check('P5 the fallback draws: the thing\'s own red, unlit', r.px[0] > 245 && r.px[1] < 40 && r.px[2] < 40, r.px);   // unlit: full red (a lit draw of it reads ~216, as main showed)
     const c = await tryUntil('the graphics chip', () => chip(pg).then((x) => (x?.label === 'graphics simplified' ? x : null)), { ms: 30000, step: 250 }).catch(() => null);
     const body = c ? await chipBody(pg) : null;
-    check('P6 the viewer is told: one amber chip, "graphics simplified", saying the limit and that WebGPU has none', c?.level === 'attn' && /over this world's limit of 50 KB per shader on WebGL/.test(body ?? '') && /WebGPU has no such limit/.test(body ?? ''), { c, body });
-    const ev = (await tryUntil('a shader line in the flight recorder', () => recorder(pg).then((e) => (e.some((x) => /sbplain's WebGL client refused a shader over this world's shader budget/.test(x.line ?? '')) ? e : null)), { ms: 20000, step: 500 })) ?? [];
+    check('P6 the viewer is told: one amber chip, "graphics simplified", saying the limit and that WebGPU has none', c?.level === 'attn' && /too big for this world's WebGL limit of 50 KB per shader/.test(body ?? '') && /WebGPU has no such limit/.test(body ?? ''), { c, body });
+    const ev = (await tryUntil('a shader line in the flight recorder', () => recorder(pg).then((e) => (e.some((x) => /sbplain's WebGL client refused a shader over this world's budget\./.test(x.line ?? '')) ? e : null)), { ms: 20000, step: 500 })) ?? [];
     check('P7 an agent is told: the world\'s flight recorder (world_debug) has a `shader` line with whose client, the size and the budget', ev.some((x) => x.kind === 'shader' && x.who && x.budget === 50 && x.fs > 50000), ev.slice(-2));
     check('P8 no page errors', errs.length === 0, errs.slice(0, 2));
     await pg.close(); }
@@ -162,7 +162,7 @@ try {
     const c = await tryUntil('the raised-limit chip', () => chip(pg).then((x) => (x?.label === 'shader limit raised' ? x : null)), { ms: 30000, step: 250 }).catch(() => null);
     const body = c ? await chipBody(pg) : null;
     check('RC1 the owner raises @world.capacity.shaderKB to 400 (no ceiling): the gate uses it for what is built next', set?.ok && raised === 'world', { set: set?.ok ?? set?.refused, raised });
-    check('RC2 a visitor is told quietly, on the same chip: "shader limit raised", 400 against the default 256', c?.level === 'attn' && /raised its shader limit to 400 KB \(the default is 256 KB\)/.test(body ?? ''), { c, body });
+    check('RC2 a visitor is told quietly, on the same chip: "shader limit raised", 400 against the default 256', c?.level === 'attn' && /raised its shader limit to 400 KB \(the default is 256 KB\)\. On WebGL, a large shader can still pause this browser/.test(body ?? ''), { c, body });
     // a loss with a mark standing (as syncgate leaves one while an over-default program links); gpulost's loop guard is
     // seeded by the harness, so the page stays put and the probe reloads it itself
     const lose = (withMark) => pg.evaluate(async (m) => {
