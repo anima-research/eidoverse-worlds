@@ -1,15 +1,3 @@
-// drafts — the component ladder's first two rungs as the editor sees them (docs/contributing/COMPONENT-LADDER.md).
-//
-// A DRAFT is a namespaced component (`hesperus/material`) the authority stores but doesn't read: it is only as real as
-// the readers that choose to read it. A reader registers the draft it reads here, and Add Component and the Inspector
-// consult the registry: a draft is offered only where this client can do something with it (under a "drafts" heading,
-// an amber chip, "unproven"). On a server, or a client without the reader, the registry is empty and the draft is never
-// offered — the hollow grey dot on a card is for a component nothing here reads.
-//
-// TRUSTED HERE is a fact about the WORLD, written by its owner: `@world.trusted-components = {components: [names]}` (a registered
-// world component, owner-gated like the rest of @world). A trusted draft sits in the main list with a blue chip and no
-// hint. Trust is not engine understanding: the authority still doesn't read it, and it still can't feed a rule.
-
 import { isComponent } from './protocol/fold.js';
 import { isNamespaced, registered } from './protocol/componentspec.js';
 
@@ -22,7 +10,6 @@ export const readsDraft = (name) => READ.has(name);
 export const draftsRead = () => [...READ.values()];
 
 export const TRUSTED = 'trusted-components';
-/** Its older spelling (the bare word read as trusted PEOPLE): still read, as written. */
 export const OLD_TRUSTED = 'trusted';
 export const TRUSTED_MAX = 64;
 export const UNPROVEN_HINT = "unproven: this client reads it; the engine doesn't";

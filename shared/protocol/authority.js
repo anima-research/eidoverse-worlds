@@ -1,11 +1,3 @@
-// The authority. Every request is resolved here once; the log receives a write request as sent (a `request` entry: the act)
-// and the plain results it produced (one `change` entry, `cause` = the act's seq); a read (look, inspect…) writes nothing. Replay never runs this file.
-// PROTOCOL L7: every state write, from every path (requests, use handlers, undo, put, create-from, rests, the authority's
-// own follow-ups), is admitted by ONE function, `admit`, keyed on who asks, which components change (old and new),
-// locks, where it lands, sanity and rate. Tool checks may only add to it. The only code that appends a change entry is
-// `changeEntry`, and it takes only what `admit` returned.
-// Storage is injected (server/livehost.ts opens worlds; test/harness/filehost.ts for the suites), so this module has no node: imports and no process/Date of its
-// own (callers pass the clock).
 import { bodyOf, socketQ } from "../components.js";
 import { MOVER, TRACK, bodyBox, bodyScale, floorStep, sweep, tokensAfter } from "../mover.js";
 import { checkSocket, checkStation, inOccupyReach, OCCUPY_REACH } from "../sockbody.js";
@@ -80,15 +72,6 @@ import { actEntry, actOf, boundsOf, buildCreate, buildDelete, buildPlace, buildS
 import { BATCH_VERBS, FOUNDING_VERBS, SAY_VERBS, SCHEMA_VERBS, WRITE_VERBS } from "./authority/verbs.js";
 
 
-// ---------- storage: authority/storage.js ----------
-// ---------- math: authority/math.js ----------
-// ---------- the spatial index: authority/spatial.js ----------
-// ---------- rights, views over the log, sanctions: authority/rights.js ----------
-// ---------- the authority ----------
-// Refusal / refuse / said: authority/refuse.js
-// RESERVED (the authority's own identities): authority/rights.js
-
-// A request as sent must itself be I-JSON (it is logged as the act). -0 is normalised; non-finite is refused.
 function wire(args) {
   const walk = (v) => { if (typeof v === "number" && !Number.isFinite(v)) refuse("shape", `numbers must be finite, got ${v}`, "I-JSON: finite numbers only");
     if (v && typeof v === "object") Object.values(v).forEach(walk); };
@@ -97,14 +80,10 @@ function wire(args) {
   return out;
 }
 
-// The authority's per-call state: CTX (authority/ctx.js) and the world's per-call queues and clock, with ONE save/restore
-// for every entry point so a nested call (leave → request(drop), a host callback) never resets the outer call's queues.
-// enter() saves everything, sets this call's, and returns the restore; `actor` is the asker a request names (the
-// directory may not know a founder yet), null for the authority's own work.
 function enter(w, actor) {
   const outer = { ...CTX }, wq = { changedQ: w.changedQ, sayQ: w.sayQ, heldQ: w.heldQ, now: w.now, pinTs: w.pinTs };
   CTX.cat = w.catalogue ?? NO_CATALOGUE; CTX.through = false; CTX.nameOf = w.nameOf ?? null; CTX.mintW = w; CTX.work = { left: WORK_BUDGET.units, until: clockMs() + WORK_BUDGET.ms, k: 0 };
-  CTX.isAnon = (id) => w.kindOf?.(id) === "anon"; CTX.knownId = (id) => (actor != null && id === actor) || !w.kindOf || w.kindOf(id) != null;   // the asker is known (a founder names themself)
+  CTX.isAnon = (id) => w.kindOf?.(id) === "anon"; CTX.knownId = (id) => (actor != null && id === actor) || !w.kindOf || w.kindOf(id) != null;
   return () => { Object.assign(CTX, outer); w.changedQ = wq.changedQ; w.sayQ = wq.sayQ; w.heldQ = wq.heldQ; w.now = wq.now; w.pinTs = wq.pinTs; };
 }
 export function request(w, actor, verb, args = {}) {
@@ -115,7 +94,7 @@ export function request(w, actor, verb, args = {}) {
   const clock = w.now; const t0 = clock(); w.now = () => t0;
   try {
     if (!isIdentity(actor) || RESERVED.has(actor)) refuse("identity", `'${actor}' isn't an identity the authority can stamp`, "identities are a–z, 0–9 and '-', up to 64 (§3.1); system, sim and world are the authority's own");
-    const h = Object.hasOwn(VERBS, verb) ? VERBS[verb] : undefined;   // never a prototype key (`constructor`, `__proto__`)
+    const h = Object.hasOwn(VERBS, verb) ? VERBS[verb] : undefined;
     if (h && !w.exists && !["create-world", "help"].includes(verb)) refuse("no-world", `there is no world called '${w.name}' yet`, `create-world {title: '…'} founds it (you become its owner); or pick a world that exists`);
     // §2.4: chain points are signed by the key genesis names (or the latest handoff). An authority holding another key would
     // write lines its own verifier calls forged (a moved dir, a lost or swapped custody file): it refuses instead.
@@ -125,24 +104,14 @@ export function request(w, actor, verb, args = {}) {
     if (!h && Object.hasOwn(REMOVED_VERBS, verb)) refuse("removed", `'${verb}' was removed: ${REMOVED_VERBS[verb].why}`, REMOVED_VERBS[verb].fix);
     if (!h && Object.hasOwn(RESERVED_VERBS, verb)) refuse("reserved", `'${verb}' is a reserved request: ${RESERVED_VERBS[verb].why}`, "help lists every verb");
     if (!h) refuse("unknown-verb", `there is no '${verb}'`, "help lists every verb", { didYouMean: guess(verb, Object.keys(VERBS)) });
-    // §F F-1: a feature's verb is refused until the world has declared the feature (genesis requires, or a requiresAdd before this seq)
     if (w.exists && FEATURE_VERBS.has(verb) && !declaredBefore(featureDecision(w.entries, KNOWN_FEATURES), FEATURE_VERBS.get(verb), w.entries.length))
       refuse("unsupported-feature", `'${verb}' belongs to the feature ${FEATURE_VERBS.get(verb)}, which this world hasn't declared`, "a world declares a feature in its genesis requires, or later by a governance requiresAdd; never after its first use");
-    // `leave` passes: it settles their own presence (the server sends it when it removes a kicked body, so what it held is released)
-    // an operator's recorded repair (operatorRepair) is not the person's own request: their sanctions and role here don't gate it
     if (w.exists && verb !== "help" && verb !== "leave" && CTX.operator !== actor && isBanned(w, actor)) refuse("banned", `${said(actor)} is banned from this world`, "the moderator log says so; ask a moderator");
     w.changedQ = []; w.sayQ = []; w.heldQ = [];
-    // the authority's own follow-ups (rests, returns) are its duty, never the asker's budget: the budget starts after them.
-    // They have no budget of their own: they are bounded by the engine (settleSim runs at most 64 passes a request, one launch's rests each) and by
-    // the returns that are due (each one a thing someone let go of that long ago)
-    // …but not inside a fork's copy: while forking the authority does nothing on its own (no restamp, rest or return here,
-    // no script woken by the copy's changes below), since the copy is what its source holds and anything it did would change it
     const own = !CTX.forking;
     if (h && w.exists && own) { CTX.work = { left: Infinity, until: Infinity, k: 0 }; restampEngine(w); settleSim(w); returnDue(w); CTX.work = { left: WORK_BUDGET.units, until: clockMs() + WORK_BUDGET.ms, k: 0 }; }
     args = wire(args);
     const minted = h && w.exists ? placeholders(w, verb, args) : null; if (minted) args = minted.args;
-    // throughLock (§5) is a flag on any request, not an argument of one verb: checked here, then admit reads it
-    // expect (§3a) is the same kind of flag: the values a gesture started from. Checked here, before anything is built
     const { throughLock, expect, ...plain } = args;
     if (throughLock !== undefined && typeof throughLock !== "boolean") refuse("shape", `throughLock is true or false, got ${JSON.stringify(throughLock)}`, "send throughLock: true to act through a lock you may remove");
     CTX.through = throughLock === true;
@@ -150,38 +119,24 @@ export function request(w, actor, verb, args = {}) {
     if (expect !== undefined) expectCheck(w, expect);
     if (verb === "create" && args.place) { const b2 = validate("place", { ...args.place, id: "x" }); if (b2) { const { code, reason, fix, ...rest } = b2; refuse(code, `place: ${reason}`, fix, rest); } }
     const r = h(w, actor, args);
-    if (minted && r && (r.ok || r.dry)) r.ids = minted.ids;   // each placeholder and the id it became (never logged: the act holds the ids)
-    // grab / release (grabbable): scripts whose scope covers the thing hear who took it, how it was let go; then what the
-    // request's own entries trigger (changed:<comp>, say), after them, each its own activation; in turn until neither is left
+    if (minted && r && (r.ok || r.dry)) r.ids = minted.ids;
     if (own) drainAll(w);
     if (w.presenceDirty) { w.savePresence(); w.presenceDirty = false; }
     if (r && r.refused && !r.refused.fix) r.refused.fix = verbHelp(verb) ? `help {verb: '${verb}'} shows its arguments with examples` : "help lists every verb";
     if (r && r.refused) noteCode(r.refused.code);
     return r;
   } catch (e) {
-    if (w.presenceDirty) { w.savePresence(); w.presenceDirty = false; } // a refusal still updates the authority's own ring and throttle (presence, unlogged)
+    if (w.presenceDirty) { w.savePresence(); w.presenceDirty = false; }
     if (e instanceof Refusal) { noteCode(e.code); if (!UNLOGGED_REFUSALS.has(e)) logRefusal(w, actor, verb, args, e.code); const { code, reason, fix, ...rest } = e; return { ok: false, refused: { code, reason, fix: fix || (Object.hasOwn(VERBSPEC, verb) ? `help {verb: '${verb}'} shows its arguments with examples` : "help lists every verb"), ...pick(rest) } }; }
     throw e;
   } finally { exit(); }
 }
-// The refusal-code registry (refusalcodes.js): a code is one-way (it is written into signed entries), so
-// every code a reply carries must be registered. One the registry doesn't have is noted here (never refused: the asker gets
-// the refusal as given) and test/protocol/scars-check.ts fails on any it met.
 const UNSEEN_CODES = new Set();
 const noteCode = (c) => { if (!isRefusalCode(c)) UNSEEN_CODES.add(String(c)); };
-/** Refusal codes a reply carried that the registry doesn't list (tests read it; empty when the registry is whole). */
 export function unregisteredCodes() { return [...UNSEEN_CODES]; }
-// ---- ids: writers never choose them ----
-// The authority mints every id (shared/protocol/ids.js). A writer naming a thing it is making in the same request uses
-// a request-local placeholder ('$table', JSON:API's lid); the authority mints an id for each before the request is
-// checked, substitutes it everywhere, and the reply maps them ({ids: {"$table": "<minted>"}}). A placeholder never
-// reaches the log. A chosen id on a create is refused; only a fork's copy (forkCopy) and tests' fixtureIds() keep ids
-// (test/protocol/ids-check.ts holds every runtime file to never calling fixtureIds).
 let FIXTURE_IDS = false;
-/** Tests' fixtures seed known ids the way a fork's copy does (in-process only; never called by a runtime file). */
 export function fixtureIds(on = true) { FIXTURE_IDS = !!on; }
-const UNLOGGED_REFUSALS = new WeakSet();   // a refusal of the placeholder pass names placeholders: the attempt isn't recorded
-// keys whose string value names a thing, and keys whose list does: an undefined placeholder there is refused by name
+const UNLOGGED_REFUSALS = new WeakSet();
 const REF_KEYS = new Set(["id", "to", "on", "beside", "hang", "against", "near", "from", "target", "copy", "facing", "attach"]);
 const REF_LISTS = new Set(["targets", "marks", "ids", "refs"]);
 function placeholders(w, verb, args) {
@@ -190,7 +145,7 @@ function placeholders(w, verb, args) {
   const at = (i) => (i === null ? "" : `batch request ${i}: `);
   const no = (reason, fix) => { try { refuse("shape", reason, fix); } catch (e) { UNLOGGED_REFUSALS.add(e); throw e; } };
   const keep = CTX.forking || FIXTURE_IDS; const ids = {};
-  const anyPh = creates.some(([, a]) => isPlaceholder(a.id));   // a refusal of a request that holds placeholders isn't recorded (they never reach the log)
+  const anyPh = creates.some(([, a]) => isPlaceholder(a.id));
   for (const [i, a] of creates) { if (a.id === undefined || a.id === null) continue;
     if (isPlaceholder(a.id)) { if (a.id in ids) no(`${at(i)}the placeholder '${a.id}' is defined twice in one request`, `each placeholder names one new thing: give the other create its own ('${a.id}-2'), and refer to either by its name elsewhere in the request`); ids[a.id] = null; continue; }
     if (!keep) { const word = String(a.id).replace(/[^A-Za-z0-9_-]+/g, "-").replace(/^[-_]+/, "").slice(0, 40) || "name";
@@ -208,17 +163,10 @@ function placeholders(w, verb, args) {
   return Object.keys(ids).length ? { args: out, ids } : null;
 }
 
-// R7: a refused write is part of the record (what someone TRIED, in true order): an act whose body is {argNames, refused: {code}}
-// inside the actor's byte budget, keeping only the verb, the argument NAMES it takes (VERBSPEC, plus the universal flags)
-// and the code — never a value, or a visitor could write any text into a signed, forkable record (an unknown name is
-// counted as `unknownArgs`). Values go to the in-memory refusalRing only. Never logged: reads, dry runs, and refusals
-// that ARE the budget or the authority's own state (UNLOGGED); past the budget the next written refusal says how many
-// it skipped (`unrecorded`). "muted" is never written either (a logged refusal carries argNames, never the words).
 const UNLOGGED = new Set(["rate", "identity", "no-world", "custody", "unreadable", "banned", "muted"]);
-const UNIVERSAL_ARGS = new Set(["dry", "throughLock", "expect"]);   // flags any request may carry (§3a, §5)
-const PRESENCE_VERBS = new Set(["move", "drive", "body", "reach", "consent", "inbox", "wait", "leave"]);   // a refusal of these is never logged
+const UNIVERSAL_ARGS = new Set(["dry", "throughLock", "expect"]);
+const PRESENCE_VERBS = new Set(["move", "drive", "body", "reach", "consent", "inbox", "wait", "leave"]);
 const REFUSAL_RING = 200, RING_VALUE_BYTES = 2048;
-/** The argument names a refused request is logged with: the verb's own (VERBSPEC), sorted; the rest only counted. */
 function argNames(verb, args) {
   const keys = args && typeof args === "object" && !Array.isArray(args) ? Object.keys(args) : [];
   const spec = Object.hasOwn(VERBSPEC, verb) ? VERBSPEC[verb] : null;
@@ -237,35 +185,22 @@ function ringRefusal(w, actor, verb, args, code) {
 function logRefusal(w, actor, verb, args, code) {
   try {
     if (w.exists) ringRefusal(w, actor, verb, args, code);
-    // a verb the authority doesn't have is recorded too (an agent's invented verb is part of what it tried), when it's a name
     if (!w.exists || !(Object.hasOwn(VERBS, verb) || /^[a-z][a-z0-9-]{0,31}$/.test(String(verb))) || READ_ONLY.has(verb) || args?.dry === true || !isIdentity(actor) || RESERVED.has(actor)) return;
-    // a body's track is presence: a refused move is never recorded (a client retries several times a second, so it
-    // would flood the log). An ACCEPTED teleport is an act.
     if (verb === "move") return;
-    // …and so is everything else a body does or says about itself (touch, pose, reach, consent, inbox, wait): consent is
-    // presence, never appended — "A tried to touch B, was refused" must never reach a signed log (consent.js)
     if (PRESENCE_VERBS.has(verb)) return;
-    if (verb === "grab" && String(args?.id ?? "").startsWith("body:")) return;   // grab {id: "body:X"} is a drag (bodyverbs.js): presence too
-    if (code === "rate") { const m = (w.unrecorded ??= new Map()); m.set(actor, (m.get(actor) ?? 0) + 1); return; } // an attempt all the same: counted, not written
-    // a refused contact push is a walk that met something, not a request anyone made in words: counted, not written
-    // (`shove: true` is its old spelling)
+    if (verb === "grab" && String(args?.id ?? "").startsWith("body:")) return;
+    if (code === "rate") { const m = (w.unrecorded ??= new Map()); m.set(actor, (m.get(actor) ?? 0) + 1); return; }
     if (verb === "punt" && args?.contact === true) { const m = (w.unrecorded ??= new Map()); m.set(actor, (m.get(actor) ?? 0) + 1); return; }
     if (UNLOGGED.has(code)) return;
     const names = argNames(verb, args);
     const body = { argNames: names.known, refused: { code } }; if (names.unknown) body.unknownArgs = names.unknown;
-    // a verb the authority doesn't have is recorded as `unknown-verb`: its name is the visitor's text (32 characters of it,
-    // in a permanent, forkable record), so it goes to the ring only, as argument values do
     const asVerb = Object.hasOwn(VERBS, verb) || Object.hasOwn(RESERVED_VERBS, verb) || Object.hasOwn(REMOVED_VERBS, verb) ? verb : "unknown-verb";
     const miss = (w.unrecorded ??= new Map()); const n = miss.get(actor) ?? 0; if (n) body.unrecorded = n;
     try { rateCheck(w, actor, "act", jcs(body).length + 256); } catch (x) { if (x instanceof Refusal) { miss.set(actor, n + 1); return; } throw x; }
     w.append(actEntry(w, actor, asVerb, body)); miss.delete(actor);
-  } catch { /* logging a refusal never fails the request it records */ }
+  } catch { }
 }
 const pick = (o) => Object.fromEntries(Object.entries(o).filter(([k]) => !["message", "stack"].includes(k)));
-// §3a: "Release settles as one act with `expect` on the starting values." expect is a list of {id, component, value?}:
-// the component must hold exactly that value now (JCS-equal), or be absent when value is left out. Anything else is
-// refused as `changed`, naming who changed it, and nothing is written. It is authority practice (the act records it, as
-// sent); the fold never reads it. A purged value never equals anything.
 function expectCheck(w, list) {
   if (!Array.isArray(list) || !list.length || list.length > 256) refuse("shape", "expect is a list of {id, component, value?} (1–256 of them)", "e.g. expect: [{id: 'lamp-1', component: 'transform', value: {pos, q, scale}}]");
   const st = w.state();
@@ -277,14 +212,10 @@ function expectCheck(w, list) {
     if (same) continue;
     const lt = lastTouch(w, x.id, x.component);
     const why = !e ? `${x.id} is gone` : lt ? `${said(lt.actor)} changed it at ${lt.seq}` : "it isn't what you started from";
-    // The refusal says THAT it changed, never WHAT it is now: expect runs before any rights check and a dry request is
-    // never logged, so an echoed value would be a traceless read of anything.
     refuse("changed", `${x.id}.${x.component} changed since you started: ${why}`, "look again and redo it (nothing was written); or send it without expect to overwrite what's there",
       { id: x.id, component: x.component, ...(lt ? { by: lt.actor, at: lt.seq } : {}) });
   }
 }
-// a guess reads at most GUESS_MAX characters of what was asked for: no verb, id or component name is longer, and the edit
-// distance's work grows with the input times every option (a long unknown name against a world's ids took seconds)
 const GUESS_MAX = 80;
 function guess(s, opts) {
   s = String(s).slice(0, GUESS_MAX);
@@ -295,27 +226,7 @@ function guess(s, opts) {
   return opts.map((o) => [o, d(String(s), o) - 2 * share(o)]).sort((a, b) => a[1] - b[1]).filter(([o, n]) => n <= 3 || share(o) >= Math.max(1, toks(s).length - 1)).slice(0, 3).map(([o]) => o);
 }
 
-// ---------- L7, the one gate: authority/gate.js ----------
-// ---------- occupyRights (a socket joining a host): authority/occupants.js ----------
-// ---------- how much a world holds: authority/capacity.js ----------
-// ---------- the gate's value checks: authority/checks.js ----------
-// ---------- the write path: authority/writes.js ----------
-// ---------- follow-ups, reference clears, history readers: authority/followups.js ----------
 
-
-// ---------- use (interaction): authority/use.js ----------
-// ---------- behaviours, standing: authority/scripts.js ----------
-// ---------- behaviours, running: authority/scriptrun.js ----------
-
-// ---------- the act index, undo: authority/undo.js ----------
-// ---------- blueprints: authority/blueprints.js; reads: authority/reads.js ----------
-// ---------- physics: authority/physics.js ----------
-// ---------- occupants: authority/occupants.js ----------
-// ---------- the verbs a body performs: authority/bodyverbs.js ----------
-// ---------- what a body does to a loose thing: authority/manipulate.js ----------
-// ---------- body consent: authority/bodyconsent.js ----------
-// ---------- acting on a person: authority/moderation.js ----------
-// ---------- the verb table's bodies: authority/verbs.js ----------
 const VERBS = {
   ...EMBODIED_VERBS,
   ...DRIVE_VERBS,
@@ -345,5 +256,4 @@ export function operatorRepair(w, actor, verb, args = {}) {
       fix: "anything else goes through the world's own roles: repair a role (set {id: '@world', component: 'roles:<id>', value: {role: 'owner'}}), then act as that person" } };
   CTX.operator = actor; try { return request(w, actor, verb, args); } finally { CTX.operator = false; }
 }
-// the leaves reach the layers above them through UP (authority/ctx.js): bound here, once every module has loaded
 Object.assign(UP, { actEntry, actOf, activate, admit, body, boundsOf, changeEntry, changeShape, commit, danglingRefs, dist, enter, guess, gripPoint, historyDiff, holdsRefs, homeScale, isNum, lacks, lastTouch, letGoEdited, lockCheck, mint, nearMiss, needThing, needWords, notAThing, offRefuse, opsTouching, outsideWorld, rateCheck, request, resolve, restampEngine, returnDue, returnHome, returnPlan, sameHome, occupantOf, occupyRights, serverWritten, setOccupant, settleSim, occupantOn, touchedOf, unknownKeys, vec3s, warnings, withoutRefs });

@@ -1,7 +1,3 @@
-// Generates shared/conformance/motion.json: reference outputs of
-// shared/motioneval.js for native ports (Unreal) to reproduce.
-//   bun tools/vectors/motion.ts          write the file
-//   bun tools/vectors/motion.ts --check  fail if the file is stale
 import { evalWholeMotion } from "../../shared/motioneval.js";
 import { readFileSync, writeFileSync } from "node:fs";
 

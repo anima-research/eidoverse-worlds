@@ -1,7 +1,3 @@
-// shared/protocol/authority/checks.js — what the gate checks a value against: sanity and shape of what the authority's
-// own engine reads (valueCheck), media sources, the typed fields and the terrain's shape, unknown and dropped keys, the
-// registry's schema (schemaCheck, schemaRefusal), particle effects, handlers, a rest's claim against the engine
-// (restCheck), the zone and collider rules (zoneRules, colliderRules) and a bare yaw (bareYaw). guess is above it, through UP.
 import { checkSocket, checkStation } from "../../sockbody.js";
 import { checkGrabbable } from "../../grab.js";
 import { forecastSpellingRefusal } from "../../forecast.js";
@@ -25,31 +21,21 @@ import { scriptCeiling } from "./scripts.js";
 import { CAPACITY_CEILING } from "./capacity.js";
 import { isNum } from "../is.js";
 import { featureOf, shapeable, tileIndex, tileOf, MAX_NAMED, MAX_TILES, SCULPT } from "../../terrainshape.js";
-// the layers above this one, reached through UP (ctx.js; a leaf may not import them: authority-layers-check)
 const guess = (...a) => UP.guess(...a);
 
-// Sanity and shape of the values the authority's own engine reads (what the change IS, not which word carried it).
 function valueCheck(s, { id, comp, value: v }, { carry = false, now = null } = {}) {
   const at = `${id}.${comp}`; const obj = v && typeof v === "object" && !Array.isArray(v);
-  // the registered name this op is a spelling of (bare or keyed, by that name or an alias), read ONCE: every check below
-  // compares `name`, so no spelling dodges one (material design M0). Refusals say `comp`, as it was written
   const base = baseOf(comp), name = registered(base), def = name ? COMPONENTS[name] : undefined;
   const keyed = comp.includes(":"), key = keyed ? comp.slice(base.length + 1) : null;
-  // where a component goes (catalogue `on`): world settings on a chair, or a transform on @world, were taken and then
-  // meant different things to the authority and the renderer
   const on = def?.on;
   if (on === "world" && id !== "@world") refuse("world-only", `${base} is a world setting: it goes on @world, not on ${id}`, `set {id: '@world', component: '${comp}', value: …}`);
   if (on === "thing" && id === "@world") refuse("thing-only", `${comp} belongs to a thing; @world is the world itself`, "make a thing (create) and put it there");
-  // keyed or not, first: past it, `name === "x"` means exactly the spellings x takes (only motion and look-at take both)
   keyShape(at, comp, name, def);
   if (name === "parent" && v?.to === "@world") refuse("thing-only", `@world isn't a thing to be inside: a thing with no parent already sits in the world`, `delete {id: '${id}', component: 'parent'}`);
-  // no one-place rule: components compose (a light, model, mesh and socket may share one thing; REGISTRY-CHANGELOG 2026-11-05)
   if (id === "@world" && name === "roles" && (!isIdentity(key) || !CTX.knownId(key)))
     refuse("shape", !isIdentity(key) ? `roles:${key} names no one: a role is given to an identity (u-…), not a typed name` : `roles:${key} is an identity this server doesn't know`,
       !isIdentity(key) ? "whois {name} finds a person's identity; then set roles:<identity>" : "whois {name} finds the identity behind a person's name; a person whose identity this server doesn't know has to join or sign in on this server first, and until then this set is refused again", { didYouMean: guess(key, Object.keys(s.entities["@world"]?.c ?? {}).filter((k) => k.startsWith("roles:")).map((k) => k.slice(6))) });
   const nums = (a, n, lim = 1e5) => Array.isArray(a) && a.length === n && a.every((x) => typeof x === "number" && Math.abs(x) <= lim);
-  // H5: everyone-is-owner would let any stranger remove the real owners: the default role is any role but owner; `none`
-  // is refused like any id the world doesn't define (a stored one reads as no grant)
   const wcS = s.entities["@world"]?.c ?? {}; const roleIds = () => R.rolesOf(wcS).map((r) => r.id);
   if (id === "@world" && name === "default-role" && (R.isOwner(v) || !R.roleDef(wcS, v?.role)))
     refuse("shape", `${at}.role must be a role here other than owner (${roleIds().filter((x) => x !== "owner").join(", ")}; got ${JSON.stringify(v?.role)})${R.renamedRole(wcS, v?.role)}`, "an owner is named by identity: set {id: '@world', component: 'roles:<them>', value: {role: 'owner'}}");
@@ -59,9 +45,6 @@ function valueCheck(s, { id, comp, value: v }, { carry = false, now = null } = {
     refuse("shape", `${at}.role must be a role here (${roleIds().join(", ")}; got ${JSON.stringify(v?.role)})${R.renamedRole(wcS, v?.role)}`, "role-defs (the owner) defines custom roles", { didYouMean: guess(String(v?.role), roleIds()) });
   if (id === "@world" && name === "roles" && obj) {
     for (const k of Object.keys(v)) if (!["role", "can", "note", "until"].includes(k)) refuse("schema", `${at}: unknown key '${k}'`, "roles:<id> is {role, can?, note?, until?}", { didYouMean: guessKey(k, ["role", "can", "note", "until"]) });
-    // a timed grant: `until` is when it ends (epoch ms, the authority's clock); the authority writes its end
-    // (expire-roles) and warns the holder five minutes before. Ownership never ends by itself (an ownerless world would
-    // open), and a new end is in the future, at most a year out
     if (v.until !== undefined) {
       if (R.isOwner(v)) refuse("shape", `${at}: ownership never expires`, "give a timed grant a role below owner, or leave until out");
       if (!Number.isSafeInteger(v.until)) refuse("shape", `${at}.until is a time in epoch milliseconds`, now != null ? `until: ${now + 7200000} ends it two hours from now (it is ${now} here now)` : "until is the time it ends, in epoch milliseconds");
@@ -69,22 +52,14 @@ function valueCheck(s, { id, comp, value: v }, { carry = false, now = null } = {
     }
     if (v.note !== undefined && !(typeof v.note === "string" && v.note.length <= 80)) refuse("shape", `${at}.note is up to 80 characters`, "");
     if (v.can !== undefined) { const bad = R.checkCan(v.can, at); if (bad) refuse(bad.code, bad.reason, bad.fix, bad.didYouMean ? { didYouMean: bad.didYouMean } : undefined);
-      // dependencies are checked on the EFFECTIVE set at write: editOthers on without build is refused
       if (!R.isOwner(v)) { const br = R.brokenNeed({ ...R.roleDef(wcS, v.role).can, ...v.can });
         if (br) refuse("needs", `${at}: ${br[0]} needs ${br[1]}, which would be off`, `give ${br[1]} too (can: {${br[1]}: true}), or leave ${br[0]} off`); } } }
-  // default-role.can: permissions on top of the default role for everyone who holds it that way (what an imported world's
-  // grant to everyone, roles['*'].gen in its old log, becomes: can.generate). The same closed list and dependencies as roles:<id>.can
   if (id === "@world" && name === "default-role" && obj && v.can !== undefined) { const bad = R.checkCan(v.can, at); if (bad) refuse(bad.code, bad.reason, bad.fix, bad.didYouMean ? { didYouMean: bad.didYouMean } : undefined);
     if (R.roleDef(wcS, v.role)) { const br = R.brokenNeed({ ...R.roleDef(wcS, v.role).can, ...v.can }); if (br) refuse("needs", `${at}: ${br[0]} needs ${br[1]}, which would be off`, `give ${br[1]} too (can: {${br[1]}: true}), or leave ${br[0]} off`); } }
   if (id === "@world" && name === "trusted-components") { const bad = trustRefusal(v); if (bad) refuse("shape", `${at}: ${bad}`, "set {id: '@world', component: 'trusted-components', value: {components: ['<handle>/<name>', …]}} (the drafts this world trusts; delete the component to trust none)"); }
-  // policy numbers (PROTOCOL §9.2): an owner sets each at or below this server's ceiling, which is policy, not a registry range
   if (id === "@world" && obj && !carry && (name === "capacity" || name === "script-settings")) { const top = name === "capacity" ? CAPACITY_CEILING : scriptCeiling();
     for (const [k, n] of Object.entries(top)) if (Number.isFinite(v[k]) && v[k] > n) refuse("bounds", `${at}.${k} is ${v[k]}; this server allows at most ${n}`, `set it at ${n} or below (schema reports this server's defaults and ceilings)`, { ceiling: n }); }
   if (id === "@world" && name === "access" && obj && v.soft !== undefined && v.max !== undefined && v.soft > v.max) refuse("bounds", `${at}.soft (${v.soft}) can't be above max (${v.max})`, "soft is the recommended capacity; max is the hard one");
-  // a who names a role this world has (a custom role too); a typo would open or close it to the wrong people
-  // a carried value (a fork's copy, the maintenance command's lift) keeps the who it was written with, even a role deleted
-  // since; an unknown who reads as the strictest. A who is a role id (that rank or above), {permission} or {roles: [...]};
-  // every role it names must be this world's
   const whoOk = (x, where) => { if (carry || x === undefined) return;
     const fix = "who may: a role name (that rank or above), {permission: '<name>'} (anyone holding it), or {roles: ['<id>', …]} (exactly those)";
     if (typeof x === "string") { if (!R.roleDef(wcS, x)) refuse("shape", `${where}.who must be a role here (${roleIds().join(", ")}; got ${JSON.stringify(x)})`, fix, { didYouMean: guess(String(x), roleIds()) }); return; }
@@ -96,8 +71,6 @@ function valueCheck(s, { id, comp, value: v }, { carry = false, now = null } = {
   if (name === "station" && obj) whoOk(v.who, at);
   if (name === "transform") { if (!obj || !nums(v.pos, 3) || !nums(v.q, 4, 1.0001) || !nums(v.scale, 3, 1e3) || Object.keys(v).some((k) => !["pos", "q", "scale"].includes(k)))
     refuse("shape", `${at} must be {pos: [x,y,z], q: [x,y,z,w], scale: [x,y,z]}, finite and within bounds`, "pos within ±100 km, q a rotation, scale within ±1000");
-    // a rotation is a unit quaternion (the renderer normalizes; the authority's own maths uses q as written), and a scale of
-    // 0 makes every child's transform divide by zero
     if (Math.hypot(...v.q) < 1e-6) refuse("shape", `${at}.q is all zeros, which isn't a rotation`, "no rotation is [0, 0, 0, 1]");
     if (v.scale.some((x) => Math.abs(x) < 1e-4)) refuse("shape", `${at}.scale has a 0 in it; a thing can't be flat to nothing`, "to hide something, delete it or give it a tiny scale like 0.01"); }
   if (name === "bounds") { if (!obj || !nums(v.min, 3) || !nums(v.max, 3) || Object.keys(v).some((k) => !["min", "max"].includes(k)) || v.min.some((x, i) => x >= v.max[i]))
@@ -106,8 +79,6 @@ function valueCheck(s, { id, comp, value: v }, { carry = false, now = null } = {
     if (v.socket !== undefined) refuse("legacy", `${at}.socket is the old spelling: a socket is a child entity now`, `parent {to: <the socket's id>} (inspect {id: '${v.to}'} lists its sockets)`);
     if (!s.entities[v.to]) refuse("not-found", `no thing called '${v.to}'`, "", { didYouMean: guess(v.to, Object.keys(s.entities)) });
     if (v.to === id || ancestors(s, v.to).includes(id)) refuse("loop", `${id} can't be inside ${v.to}: that makes a loop`, "");
-    // A chain 32 deep is a LIMIT, not a loop, and saying "loop" sent people hunting a cycle that isn't there
-    // (the walk in `ancestors` stops at 32, so this is where the engine stops following a parent chain).
     if (ancestors(s, id).length >= 32) refuse("deep", `${id} is already 32 deep; a parent chain stops there`, "attach it higher up, or flatten part of the chain", { depth: ancestors(s, id).length }); }
   if (name === "model" && !modelOf(v)) refuse("shape", `no model called '${v}'`, "find {kind: 'model', query} lists models", { didYouMean: guess(String(v), CTX.cat.list(String(v).split("/").pop().replace(/\.[a-z0-9]+$/i, "").slice(0, 12)).map(([k]) => k).slice(0, 200)) });
   if (name === "pivot" && (!obj || !nums(v.pos, 3, 1e4) || Object.keys(v).some((k) => k !== "pos"))) refuse("shape", `${at} must be {pos: [x,y,z]} in its own frame (metres, before scale)`, "e.g. {pos: [0, 0.5, 0]}; delete it to turn about the origin again");
@@ -122,15 +93,11 @@ function valueCheck(s, { id, comp, value: v }, { carry = false, now = null } = {
     if (v.type === "path" && v.speed !== undefined && v.duration !== undefined) refuse("shape", `${at} gives its speed twice (speed and duration)`, "give one: speed (m/s) or duration (s from the first point to the last)");
     if (v.type === "path" && !(Array.isArray(v.points) && v.points.length >= 2 && v.points.length <= 64 && v.points.every((p) => nums(p, 3, 1e4))))
       refuse("shape", `${at}.points must be 2 to 64 points [x, y, z] (metres, in its parent's frame)`, "e.g. {type: 'path', points: [[0, 0, 0], [0, 0, 4]], speed: 1}"); }
-  // one hinge per thing: a whole thing turns about its pivot component; motion:<part>.pivot is a part's
-  // a node of its model moves as motion:<slot> {node: <the file's name>} (a part's name is data, never
-  // part of a key); a whole thing's motion moves the whole thing
   if (name === "motion" && !keyed && obj && "node" in v && !carry) refuse("shape", `${at}.node: a whole thing's motion moves the whole thing; a node of its model moves as its own component`, `set {id: '${id}', component: 'motion:${partSlot(typeof v.node === "string" && v.node ? v.node : "part")}', value: {node: ${JSON.stringify(typeof v.node === "string" ? v.node : "<node>")}, type, …}}`);
   if (name === "motion" && keyed && obj && "node" in v && !(typeof v.node === "string" && v.node.length >= 1 && v.node.length <= 256)) refuse("shape", `${at}.node is the name of a node in its model, as the file spells it (1–256 characters)`, "measure {id} lists its model's parts");
   if (name === "motion" && !keyed && obj && "pivot" in v && !carry) refuse("derived", `${at}.pivot: a whole thing's motion turns about its pivot component, not a field of the motion`, `set {id: '${id}', component: 'pivot', value: {pos: [x, y, z]}} (its own frame); a part's motion (motion:<part>) takes pivot`);
   if (name === "home") { const okQ = (q) => nums(q, 4, 2) && Math.abs(Math.hypot(...q) - 1) < 1e-3;
     if (obj && v.parent && typeof v.parent === "object" && v.parent.socket !== undefined) refuse("legacy", `${at}.parent.socket is the old spelling: a socket is a child entity now`, `home {parent: {to: <the socket's id>}} (inspect {id: '${v.parent.to}'} lists its sockets)`);
-    // one spelling: scale is [x, y, z] (a number is taken at write and stored as one), parent is {to}
     const okScale = (sc) => (nums(sc, 3) && sc.every((x) => x > 0)) || (carry && typeof sc === "number" && sc > 0);
     if (!obj || !nums(v.pos, 3) || (v.q !== undefined && !okQ(v.q)) || (v.scale !== undefined && !okScale(v.scale)) || Object.keys(v).some((k) => !["pos", "q", "scale", "parent"].includes(k)) || (v.parent !== undefined && !(v.parent && typeof v.parent === "object" && typeof v.parent.to === "string" && Object.keys(v.parent).every((k) => k === "to"))))
       refuse("shape", `${at} is {pos: [x, y, z], q?: [x, y, z, w], scale?: [x, y, z], parent?: {to}}`, "e.g. {pos: [0, 0, 2]}"); }
@@ -148,15 +115,10 @@ function valueCheck(s, { id, comp, value: v }, { carry = false, now = null } = {
       if (h.kind === "script" && !(typeof h.script === "string" && isComponent(`script:${h.script}`))) refuse("shape", `reactions.${act} (script) names the script: {kind: 'script', script: '<name>'} for the script:<name> on this thing`, "e.g. {ring: {kind: 'script', script: 'bell'}}");
       handlerCheck(at, act, h); effectCheck(s, id, act, h); } }
   mediaCheck(s, id, comp, v, at, obj);
-  // a flat ground is its height alone (componentspec terrain kind flat): a noise number, a feature or a heightmap has no reader there
   if (name === "terrain" && obj && v.kind === "flat") { const extra = Object.keys(v).filter((k) => k !== "kind" && k !== "height" && v[k] != null);
     if (extra.length) refuse("shape", `${at} is flat: {kind: 'flat', height} takes no ${extra.join(", ")}`, "terrain {kind: 'flat', height: <m>}; shaped ground is kind noise (features, heightmap)"); }
-  // a held kind (componentspec reservedKinds: terrain's raster) is refused as reserved, in its own words
   if (name === "terrain" && obj && !carry && Object.hasOwn(COMPONENTS.terrain.reservedKinds, v.kind)) refuse("reserved", `${at}.kind '${v.kind}' is reserved: ${COMPONENTS.terrain.reservedKinds[v.kind]}`, "terrain {kind: 'noise', seed, size, amplitude, …}; an image as the base is heightmap {grid, min, max}", { status: "reserved" });
-  // the first protocol's particles bag (preset, origin, count…): its fields left the registry, so say today's
-  // spelling in particlesCheck's own words before the schema calls them unknown keys
   if (name === "particles" && obj && !carry && LEGACY_FIELDS.some((k) => k in v)) refuse("shape", `${at}: ${instanceProblem(v, null)}`, `PROTOCOL §4 (effects are documents): {effect: '${ESSENTIAL_NAMES[0]}'} or an uploaded effect's address; schema {component: 'particles'} lists the Essentials and their params`);
-  // water: @world's level, or a thing's body whose extent is its zone (zoneRules, below)
   if (name === "water" && obj && id === "@world" && v.level === undefined) refuse("schema", `${at} needs level`, COMPONENTS.water.help);
   if (name === "water" && obj && v.flow !== undefined && !(Array.isArray(v.flow) && (v.flow.length === 2 || (v.flow.length === 3 && id !== "@world")) && v.flow.every(isNum) && v.flow.every((x) => Math.abs(x) <= 100)))
     refuse("shape", id === "@world" ? `${at}.flow is a current [x, z] in metres a second, each within ±100` : `${at}.flow is a current [x, z] or [x, y, z] in metres a second (its own frame), each within ±100`, COMPONENTS.water.help);
@@ -164,15 +126,12 @@ function valueCheck(s, { id, comp, value: v }, { carry = false, now = null } = {
       && isNum(w.amplitude) && w.amplitude >= 0 && w.amplitude <= 5 && isNum(w.wavelength) && w.wavelength >= 0.1 && w.wavelength <= 1e4
       && Array.isArray(w.direction) && w.direction.length === 2 && w.direction.every(isNum) && Math.hypot(...w.direction) > 0 && (w.phase === undefined || isNum(w.phase));
     if (!ok) refuse("shape", `${at}.waves[${i}] is {amplitude (m, 0..5), wavelength (m, 0.1..10000), direction [x, z] (not zero), phase? (rad)}`, "e.g. waves: [{amplitude: 0.3, wavelength: 12, direction: [1, 0]}]"); });
-  // a climb route's points and facing (componentspec climb; shared/climb.js reads them)
   if (name === "climb" && obj && v.points !== undefined && !(Array.isArray(v.points) && v.points.length >= 2 && v.points.length <= 16 && v.points.every((p) => Array.isArray(p) && p.length === 3 && p.every((x) => isNum(x) && Math.abs(x) <= 1e4))))
     refuse("shape", `${at}.points is 2–16 points [x, y, z] in the thing's own frame (metres, each within ±10000)`, "e.g. climb {points: [[0, 0, 0.3], [0, 3, 0.3]]}");
   if (name === "climb" && obj && Array.isArray(v.face) && !(Math.hypot(v.face[0], v.face[2]) > 1e-6)) refuse("shape", `${at}.face is a direction with a part in the ground plane (x or z not 0)`, "e.g. face: [0, 0, 1]: the climber faces the thing's +z");
-  // a painted sky (OMI_environment_sky gradient): closed, linear colours
   if (name === "sky" && obj && v.gradient !== undefined) { const g = v.gradient, rgb = (c) => Array.isArray(c) && c.length === 3 && c.every((x) => isNum(x) && x >= 0 && x <= 1);
     if (!(g && typeof g === "object" && !Array.isArray(g) && Object.keys(g).every((k) => ["top", "horizon", "bottom"].includes(k)) && rgb(g.top) && rgb(g.horizon) && (g.bottom === undefined || rgb(g.bottom))))
       refuse("shape", `${at}.gradient is {top, horizon, bottom?}, each a linear colour [r, g, b] 0..1`, "e.g. gradient: {top: [0.03, 0.25, 0.53], horizon: [0.51, 0.72, 0.79]} (absent bottom is the horizon's)"); }
-  // a zone's geometry is its shape's own fields, as OMI_physics_shape's (componentspec zone)
   if (name === "zone" && obj && typeof v.shape === "string") { const need = { box: ["size"], sphere: ["radius"], capsule: ["radius", "height"], cylinder: ["radius", "height"] }[v.shape];
     const geo = ["size", "radius", "height"], fix = "e.g. zone {shape: 'box', size: [4, 2, 4]}, {shape: 'sphere', radius: 3} or {shape: 'cylinder', radius: 2, height: 5}";
     for (const k of geo) if (need && v[k] !== undefined && !need.includes(k)) refuse("shape", `${at}: a ${v.shape} takes ${need.join(" and ")}, not ${k}`, fix);
@@ -180,21 +139,13 @@ function valueCheck(s, { id, comp, value: v }, { carry = false, now = null } = {
   for (const [f, allowed] of Object.entries(def?.enums ?? {})) if (obj && v[f] !== undefined && !allowed.includes(v[f])) refuse("shape", `${comp}.${f} must be one of ${allowed.join(" | ")}, got ${JSON.stringify(v[f])}`, `schema {component: '${comp}'}`);
   schemaCheck(at, comp, v, { carry });
   if (!carry && (name === "terrain-feature" || name === "terrain-tile")) groundPieceCheck(s, at, comp, v, name, key);
-  // physics.material (a surface's name) is renamed physics.surface and reserved with surfaces: the
-  // check that it names one of this world's surfaces returns when the field opens
 }
-// pictures, sounds, stories, signs and look-at, beyond their catalogue shape
 const LOOK_WORDS = ["@viewer", "@nearest"];
 const ROTATING = new Set(["pendulum", "spin"]);
-// the node a stored motion or look-at turns, by any spelling; null = the whole thing. A motion's is the one reading every
-// reader shares (names.js motionNode: a keyed one's `node`, else its key's tag; a whole one's legacy `part`); a look-at's is its key's tag
 const nodeOf = (k, v) => { const tag = k.includes(":") ? k.slice(k.indexOf(":")) : "";
   return registered(baseOf(k)) === "motion" ? motionNode(`motion${tag}`, v) : tag ? tag.slice(1) : null; };
 function mediaCheck(s, id, comp, v, at, obj) {
-  const base = baseOf(comp), name = registered(base), def = name ? COMPONENTS[name] : undefined;   // once, as valueCheck's
-  // where a picture's or a sound's bytes may come from (shared/mediasrc.js): this server's store, or an https link to a
-  // public host. Who may FETCH a link is each viewer's browser's question (clientMayFetch); the authority refuses what nobody may
-  // the fields are the definition's own list (componentspec `media`), on every spelling of its name
+  const base = baseOf(comp), name = registered(base), def = name ? COMPONENTS[name] : undefined;
   if (obj) for (const [f, kind] of Object.entries(def?.media ?? {})) if (v[f] !== undefined) { const t = mediaTier(v[f], kind);
     if (t.tier === "bad") refuse("shape", `${at}.${f}: ${t.why}`, t.fix); }
   if (name === "sound" && obj && isNum(v.near) && isNum(v.radius) && v.near > v.radius) refuse("bounds", `${at}.near (${v.near}) is past radius (${v.radius})`, "near is where it's at full volume; radius is where it goes silent");
@@ -207,37 +158,28 @@ function mediaCheck(s, id, comp, v, at, obj) {
   if (name === "look-at" && obj) {
     const T = v.target;
     if (typeof T === "string" && T.startsWith("@") && !LOOK_WORDS.includes(T)) refuse("shape", `${at}.target '${T}' isn't one of ${LOOK_WORDS.join(", ")}`, "@viewer: each viewer's own eyes; @nearest: whoever is nearest; or a thing's id, or a person's identity (u-…)", { didYouMean: guess(T, LOOK_WORDS) });
-    else if (typeof T === "string" && T.startsWith("@")) { /* @viewer, @nearest */ }
+    else if (typeof T === "string" && T.startsWith("@")) { }
     else if (typeof T === "string" && /^u-/.test(T)) { if (!isIdentity(T)) refuse("shape", `${at}.target '${T}' isn't an identity`, "whois {name} finds a person's identity"); }
     else if (typeof T === "string") { if (!s.entities[T] || T === "@world") refuse("not-found", `${at}.target: no thing called '${T}'`, "look lists what's here", { didYouMean: guess(T, Object.keys(s.entities).filter((k) => k !== "@world")) });
       if (T === id || ancestors(s, T).includes(id)) refuse("loop", `${id} can't turn to face ${T === id ? "itself" : `${T}, which rides it`}`, "pick a thing outside it"); }
-    // radians (PROTOCOL §9.2): the limits are [min, max] from rest
     for (const f of ["yaw", "pitch"]) if (v[f] !== undefined) { const lim = f === "yaw" ? Math.PI : Math.PI / 2;
       if (!(Array.isArray(v[f]) && v[f].length === 2 && v[f].every((x) => isNum(x) && Math.abs(x) <= lim + 1e-12) && v[f][0] <= v[f][1])) refuse("bounds", `${at}.${f} is [min, max] radians from rest, each within ±${f === "yaw" ? "π" : "π/2"}, min ≤ max`, `e.g. ${f}: [-0.785, 0.785] (±45°)`); }
     for (const f of ["forward", "up"]) if (typeof v[f] === "string" && !["x", "y", "z"].includes(v[f])) refuse("shape", `${at}.${f} is an axis: x|y|z or [x, y, z] (a negative one is a vector: [0, 0, -1])`, ""); }
-  // one driver per node: a node turned by a rotating motion can't also turn to face something, and a dynamic thing's
-  // rotation is the sim's
   if ((name === "look-at" || name === "motion") && obj) {
     const e = s.entities[id]; const node = nodeOf(comp, v), look = name === "look-at";
     if (look && e?.c.physics?.kind === "dynamic") refuse("conflict", `${id} is dynamic: physics turns it, so it can't also turn to face something`, "make it static or kinematic (physics {kind: 'static'} or {kind: 'kinematic'}): only a dynamic body is turned by physics");
     if (!look && !ROTATING.has(v.type)) return;
-    // the other driver, by any spelling: a rotating motion against a look-at, a look-at against a rotating motion
     for (const [k, x] of Object.entries(e?.c ?? {})) { const kn = registered(baseOf(k));
       if (k !== comp && (look ? kn === "motion" && ROTATING.has(x?.type) : kn === "look-at") && nodeOf(k, x) === node)
         refuse("conflict", `${node ? `${id}'s ${node}` : id} already turns by ${kn === "look-at" ? k : `${x.type} (${k})`}; one thing turns a node at a time`, `remove ${k} first, or put ${base} on another part`); } }
 }
-// L7: values are checked against their schema at admit. A KNOWN name with an unknown key is refused with a "did you
-// mean" (terrain {amp: 0} vs the engine's `amplitude`). Unknown namespaced names are kept (L5); an unregistered bare one
-// is refused (schemaCheck, PROTOCOL §4).
 const TYPES = { number: isNum, int: Number.isInteger, string: (x) => typeof x === "string", bool: (x) => typeof x === "boolean", any: () => true,
-  sha256: (x) => typeof x === "string" && /^sha256:[0-9a-f]{64}$/.test(x),   // a content hash (model-hash; the one spelling, as copy-of.from's)
+  sha256: (x) => typeof x === "string" && /^sha256:[0-9a-f]{64}$/.test(x),
   vec2: (x) => Array.isArray(x) && x.length === 2 && x.every(isNum), vec3: (x) => Array.isArray(x) && x.length === 3 && x.every(isNum),
-  axis: (x) => (Array.isArray(x) && x.length === 3 && x.every(isNum)) || x === "x" || x === "y" || x === "z", // the text-tier shorthand the renderer reads (motioneval.js)
+  axis: (x) => (Array.isArray(x) && x.length === 3 && x.every(isNum)) || x === "x" || x === "y" || x === "z",
   array: Array.isArray, object: (x) => x && typeof x === "object" && !Array.isArray(x),
-  // references (componentspec REF_TYPES): ids of things, identities of people, or @words where a field takes them
   ref: (x) => isEntityId(x), refs: (x) => Array.isArray(x) && x.every((y) => isEntityId(y)), person: (x) => isIdentity(x), people: (x) => Array.isArray(x) && x.every((y) => isIdentity(y)),
   target: (x) => typeof x === "string" && (isEntityId(x) || /^@[a-z]+$/.test(x)), scope: (x) => x === "self" || x === "subtree" || (Array.isArray(x) && x.every((y) => y === "self" || isEntityId(y))) };
-// "did you mean" for a field name: a prefix either way (amp → amplitude) beats a short edit distance (amp → w)
 function guessKey(k, allowed) {
   const lev = (a, b) => { const m = Array.from({ length: a.length + 1 }, (_, i) => [i]); for (let j = 1; j <= b.length; j++) m[0][j] = j;
     for (let i = 1; i <= a.length; i++) for (let j = 1; j <= b.length; j++) m[i][j] = Math.min(m[i-1][j] + 1, m[i][j-1] + 1, m[i-1][j-1] + (a[i-1] === b[j-1] ? 0 : 1)); return m[a.length][b.length]; };
@@ -246,8 +188,6 @@ function guessKey(k, allowed) {
     return [a, pre ? Math.abs(y.length - x.length) / 100 : lev(x, y)]; })
     .filter(([a, d]) => d < 1 || d <= Math.max(1, Math.floor(Math.max(k.length, a.length) / 3))).sort((p, q) => p[1] - q[1]).slice(0, 3).map(([a]) => a);
 }
-// shaped terrain and water, bounded at the door: the readers (shared/terrainshape.js) pass a heightmap's min/max through
-// raw, and ±1e308 would make every reader's ground NaN. The same ±500 m as amplitude, min below max.
 const GRID_REF = /^store\/heightmaps\/[0-9a-f]{16}\.json$/, FEATURE_TYPES = ["hill", "ridge", "flatten"], HEX = /^#[0-9a-f]{6}$/i;
 const fin = (x) => typeof x === "number" && Number.isFinite(x);
 function terrainShapeCheck(at, v, def) {
@@ -268,20 +208,16 @@ function terrainShapeCheck(at, v, def) {
     if (Math.abs(min) > 500 || Math.abs(max) > 500) refuse("bounds", `${at}.heightmap min/max are ${min}/${max}; each must be within ±500 (m), the ground every client builds`, def.help);
     if (!(min < max)) refuse("bounds", `${at}.heightmap.min (${min}) must be below max (${max})`, def.help);
   }
-  // its colour layers: [{color: 0xRRGGBB, repeat > 0}], at most 8 (the registry's maxItems). Water is its
-  // own component now (componentspec water: its level, opacity and kind are the registry's ranges and enum)
   if (Array.isArray(v.layers)) v.layers.forEach((l, i) => { const here = `${at}.layers[${i}]`;
     if (!l || typeof l !== "object" || Array.isArray(l) || Object.keys(l).some((k) => k !== "color" && k !== "repeat")) refuse("shape", `${here} must be {color?: 0xRRGGBB, repeat?: tiles across its size}`, def.help);
     if (l.color !== undefined && !(Number.isInteger(l.color) && l.color >= 0 && l.color <= 0xffffff)) refuse("shape", `${here}.color is an int 0xRRGGBB (sRGB)`, def.help);
     if (l.repeat !== undefined && !(fin(l.repeat) && l.repeat > 0 && l.repeat <= 4096)) refuse("bounds", `${here}.repeat is how many times it tiles across the ground, 0 < repeat ≤ 4096`, def.help); });
 }
-// a named feature or a sculpted tile (shared/terrainshape.js): a shape every reader would keep (they drop what is
-// malformed, so the door refuses it), on a ground that can be shaped, within what a world may hold
 const LEVEL_FIX = "give the world a ground that isn't level first: set {id: '@world', component: 'terrain', value: {kind: 'noise', amplitude: 0}} is flat ground you can shape (amplitude rolls hills)";
 function groundPieceCheck(s, at, comp, v, name, key) {
   const wc = s.entities["@world"]?.c ?? {}, feature = name === "terrain-feature", def = COMPONENTS[feature ? "terrain-feature" : "terrain-tile"];
   if (!shapeable(wc.terrain)) refuse("level-ground", `${at}: this world's ground is the level floor (${wc.terrain ? "its terrain is kind flat" : "it has no terrain"}), which nothing shapes`, LEVEL_FIX);
-  const n = Object.keys(wc).filter((k) => k.includes(":") && registered(baseOf(k)) === name).length;   // how many this world holds, by every spelling (one count for features and tiles)
+  const n = Object.keys(wc).filter((k) => k.includes(":") && registered(baseOf(k)) === name).length;
   if (feature) {
     const pts = v.type === "ridge" ? ["x1", "z1", "x2", "z2"] : ["x", "z"], other = v.type === "ridge" ? ["x", "z"] : ["x1", "z1", "x2", "z2"];
     for (const k of pts) if (v[k] === undefined) refuse("schema", `${at}: a ${v.type} needs ${pts.join(", ")}`, def.help);
@@ -295,7 +231,6 @@ function groundPieceCheck(s, at, comp, v, name, key) {
   if (!tileOf(v)) refuse("shape", `${at}.mm must be ${SCULPT.tile ** 2} whole numbers (millimetres), each within ±${SCULPT.limit}`, def.help);
   if (n > MAX_TILES) refuse("full", `this world's ground holds ${MAX_TILES} sculpted tiles, the most it carries`, "level a tile you don't need (delete {id: '@world', component: 'terrain-tile:<i>-<j>'}); a change that wide is the terrain's own (its heightmap, or a feature)");
 }
-// where a cut field went (componentspec `dropped`), for the refusal's fix
 const DROPPED_FIX = {
   "motion.amplitude": "amp is the one spelling: {type: 'pendulum', amp: 0.3}",
   "motion.part": "a node of its model moves as its own component: set {id, component: 'motion:<slot>', value: {node: <the node's name, as its file spells it>, type, …}} (<slot>: any short tag [a-z0-9-]; the editors use the node's name, or a sanitized form of it)",
@@ -316,21 +251,16 @@ function unknownKeys(at, v, allowed, what) {
   for (const k of Object.keys(v)) if (!allowed.includes(k)) { const dym = guessKey(k, allowed);
     refuse("schema", `${at}: unknown key '${k}'${dym.length ? `; did you mean '${dym[0]}'?` : ""}`, `${what} takes: ${allowed.join(", ")}`, { didYouMean: dym }); }
 }
-// edit distance (a near-miss of a registered component name is a typo, R8)
 function lev(a, b) { const d = Array.from({ length: b.length + 1 }, (_, j) => j);
   for (let i = 1; i <= a.length; i++) { let prev = d[0]; d[0] = i; for (let j = 1; j <= b.length; j++) { const t = d[j]; d[j] = Math.min(d[j] + 1, d[j - 1] + 1, prev + (a[i - 1] === b[j - 1] ? 0 : 1)); prev = t; } }
   return d[b.length]; }
-// the registered names an edit or two from an unregistered bare one (one edit for names of 4 letters or fewer; R8): a typo, refused at admit; a renamed one, its new name
 const nearMiss = (name) => name === "physics-area" ? ["physics-volume"] : Object.keys(COMPONENTS).filter((k) => k !== name && Math.abs(k.length - name.length) <= 2 && lev(k, name) <= (k.length > 4 ? 2 : 1));
 /** Why the catalogue would refuse this value (its shape only: no state, no rights), or null. For tools that ask
  *  whether a translated world is one the authority takes as it is (sweep). */
 export function schemaRefusal(comp, v) { try { schemaCheck(comp, comp, v);
-    // the enums too (valueCheck's): a translated motion {type: 'path'} passed this and was refused at the first edit
     const ob = v && typeof v === "object" && !Array.isArray(v);
     for (const [f, allowed] of Object.entries(defOf(comp)?.enums ?? {})) if (ob && v[f] !== undefined && !allowed.includes(v[f])) return `shape: ${comp}.${f} must be one of ${allowed.join(" | ")}, got ${JSON.stringify(v[f])}`;
     return null; } catch (e) { if (e instanceof Refusal) return `${e.code}: ${e.reason}`; throw e; } }
-// a keyed name written bare, or an unkeyed one written keyed (terrain:base {amp}, light:main {...}), dodged every check.
-// valueCheck asks it first, so a mis-keyed name is refused for its key before any of its fields (schemaRefusal's order too)
 function keyShape(at, comp, name, def) {
   if (def && def.keyed !== "optional" && !!def.keyed !== comp.includes(":")) refuse("shape", def.keyed ? `${at}: ${name} is keyed (${name}:<key>)` : `${at}: ${name} isn't keyed; write '${name}', not '${comp}'`, def.help ?? ""); }
 function schemaCheck(at, comp, v, { carry = false } = {}) {
@@ -341,7 +271,7 @@ function schemaCheck(at, comp, v, { carry = false } = {}) {
   // `carry`: a fork's copy of what its parent already holds (an old world's bare invention travels as it was).
   if (name === "door") refuse("schema", `${at}: the opening behaviour is called 'openable' (chests, gates, lids and hatches open too)`, "openable {open: false, locked?, angle?, slide?, time?}; schema {component: 'openable'} says the rest", { didYouMean: ["openable"] });
   if (name === "placer") refuse("derived", `${at}: who made a thing is a view over the log (§0 rule 2), never stored`, "inspect {id} → derived.madeBy");
-  if (!def) { if (isNamespaced(base) || carry) return;   // someone's own: kept, replayed, shown honestly (must-ignore)
+  if (!def) { if (isNamespaced(base) || carry) return;
     const ver = /^(.*)@[1-9][0-9]*$/.exec(name);
     if (ver && COMPONENTS[ver[1]]) refuse("schema", `${at}: '${name}' isn't registered yet: a changed meaning of '${ver[1]}' is a new name, registered (saying what it supersedes) before anyone writes it`, `use '${ver[1]}' as it is defined (schema {component: '${ver[1]}'}), or propose ${name} for the registry (shared/protocol/componentspec.js); a meaning of your own goes under your namespace: 'example.org/${name}'`, { didYouMean: [ver[1]] });
     const near = nearMiss(name);
@@ -350,16 +280,13 @@ function schemaCheck(at, comp, v, { carry = false } = {}) {
   }
   keyShape(at, comp, name, def);
   if (def.type && !TYPES[def.type](v)) refuse("shape", `${at} must be a ${def.type}, got ${JSON.stringify(v).slice(0, 40)}`, def.help ?? "");
-  // a whole-value string (description): its length in graphemes and the words-everyone-reads check, as a field's
   if (def.type === "string" && typeof v === "string") {
     if (def.choices && !def.choices.includes(v)) refuse("shape", `${at} is one of ${def.choices.join(", ")}, got ${JSON.stringify(v).slice(0, 40)}`, def.help ?? "");
     if (def.maxLen !== undefined && graphemes(v) > def.maxLen) refuse("bounds", `${at} is ${graphemes(v).toLocaleString("en")} characters; it must be ≤ ${def.maxLen}`, def.help ?? "");
     if (def.cleanAs) { const bad = cleanText(v, { lines: def.cleanAs === "lines" }); if (bad) refuse("shape", `${at} ${bad.why}`, bad.fix); } }
   if (name === "sky") { const bad = forecastSpellingRefusal(v?.forecast, at); if (bad) refuse(bad.code, bad.reason, bad.fix, { didYouMean: bad.didYouMean }); }
   if (name === "socket") { const bad = checkSocket(v, at); if (bad) refuse(bad.code, bad.reason, bad.fix || COMPONENTS.socket.help, bad.didYouMean ? { didYouMean: bad.didYouMean } : undefined); }
-  // what a body does at a socket: the core, closed; the reserved keys refused as reserved
   if (name === "station") { const bad = checkStation(v, at); if (bad) refuse(bad.code, bad.reason, bad.fix || COMPONENTS.station.help, { ...(bad.didYouMean ? { didYouMean: bad.didYouMean } : {}), ...(bad.code === "reserved" ? { status: "reserved" } : {}) }); }
-  // a place entry is closed: {at} | {min, max}, + label; null hides a model's own
   if (name === "places" && !carry && v && typeof v === "object" && !Array.isArray(v)) for (const [k, p] of Object.entries(v)) { if (p === null) continue; const pat = `${at}.${k}`;
     if (!(p && typeof p === "object" && !Array.isArray(p))) refuse("shape", `${pat} must be {at: [x, y, z]} or {min: [x, y, z], max: [x, y, z]} (+ label), or null`, def.help);
     unknownKeys(pat, p, ["at", "min", "max", "label"], "a place");
@@ -367,24 +294,19 @@ function schemaCheck(at, comp, v, { carry = false } = {}) {
     if (p.at !== undefined ? (!v3(p.at) || p.min !== undefined || p.max !== undefined) : !(v3(p.min) && v3(p.max))) refuse("shape", `${pat} is a spot {at: [x, y, z]} or a room {min: [x, y, z], max: [x, y, z]}, in the thing's own frame (metres)`, def.help);
     if (p.label !== undefined && !(typeof p.label === "string" && graphemes(p.label) <= 80)) refuse("bounds", `${pat}.label is a string of at most 80 characters`, def.help);
     if (typeof p.label === "string") { const bad = cleanText(p.label, { lines: false }); if (bad) refuse("shape", `${pat}.label ${bad.why}`, bad.fix); } }
-  // what a hand may do with it (shared/grab.js: closed keys, ranges, enums, grips), in its own words
   if (name === "grabbable") { const bad = checkGrabbable(v, at); if (bad) refuse(bad.code, bad.reason, bad.fix || COMPONENTS.grabbable.help, bad.didYouMean ? { didYouMean: bad.didYouMean } : undefined); }
   if (def.map) { if (!(v && typeof v === "object" && !Array.isArray(v)) || Object.values(v).some((x) => !TYPES[def.map](x))) refuse("shape", `${at} must be {<name>: ${def.map}}`, def.help ?? "");
-    // a keyed map's grammar and size (params): its keys are names, and there are at most maxKeys of them
     if (def.keyPattern) { const re = new RegExp(def.keyPattern); const bad = Object.keys(v).find((k) => !re.test(k)); if (bad !== undefined) refuse("shape", `${at}: '${bad}' isn't a name here (${def.keyPattern})`, def.help ?? ""); }
     if (def.maxKeys !== undefined && Object.keys(v).length > def.maxKeys) refuse("bounds", `${at} has ${Object.keys(v).length} entries; at most ${def.maxKeys}`, def.help ?? ""); }
   if (!def.fields) return;
   const fields = Object.keys(def.fields);
   if (!(v && typeof v === "object" && !Array.isArray(v))) refuse("shape", `${at} must be an object {${fields.join(", ")}}`, def.help);
-  // a reserved field (physics' unread properties) is refused in its own words, and a field the alpha cut
-  // (motion.amplitude, motion.part, physics.layers…) says where it went. A carried value (a fork's copy, the command's lift)
-  // keeps what it was written with
   if (!carry) { const held = def.reservedFields?.find((k) => k in v);
     if (held !== undefined && name !== "grabbable" && name !== "station") refuse("reserved", def.reservedWhy?.[held] ? `${at}.${held} is reserved: not built yet (${def.reservedWhy[held]}); nothing may write it` : `${at}.${held} is a reserved field: no engine here reads it yet, so nothing may write it (the name and its meaning are held: schema {component: '${name}'})`, def.help, { status: "reserved" });
     const gone = Object.keys(def.dropped ?? {}).find((k) => k in v);
     if (gone !== undefined) refuse("schema", `${at}.${gone} is gone: ${def.dropped[gone]}`, DROPPED_FIX[`${name}.${gone}`] ?? def.help, DROPPED_DYM[`${name}.${gone}`] ? { didYouMean: DROPPED_DYM[`${name}.${gone}`] } : undefined); }
   unknownKeys(at, v, carry ? [...fields, ...(def.reservedFields ?? []), ...Object.keys(def.dropped ?? {})] : fields, name);
-  const kind = v.kind ?? def.defaultKind; // an imported world's terrain never named its kind: it is noise
+  const kind = v.kind ?? def.defaultKind;
   if (def.byKind) { if (!def.byKind[kind]) refuse("schema", `${at}.kind must be one of ${Object.keys(def.byKind).join(" | ")}, got ${JSON.stringify(v.kind)}`, def.help, { didYouMean: guess(String(v.kind), Object.keys(def.byKind)) });
     unknownKeys(at, v, def.byKind[kind], `${name} {kind: '${kind}'}`); }
   for (const [k, t] of Object.entries(def.fields)) if (v[k] !== undefined && !(v[k] === null && def.nullable?.includes(k)) && !TYPES[t](v[k])) refuse("shape", `${at}.${k} must be ${t}, got ${JSON.stringify(v[k]).slice(0, 40)}`, def.help);
@@ -395,23 +317,17 @@ function schemaCheck(at, comp, v, { carry = false } = {}) {
   for (const [k, g] of Object.entries(def.grammar ?? {})) if (v[k] !== undefined && g === "shape") { const why = shapeError(v[k]);
     if (why) refuse("shape", `${at}.${k}: ${why}`, "PHYSICS §3.1: a box [[min], [max]] or {type: sphere|capsule|cylinder|box|convex|mesh|compound, …}; the authority stamps it from the model"); }
   for (const [k, r] of Object.entries(def.ranges ?? {})) { const x = v[k]; if (x === undefined) continue;
-    // a length cap on text (counted in graphemes, as a reader counts: a ZWJ family is 1) and a count cap on lists
     if (r.maxLen !== undefined || r.maxItems !== undefined) { const n = typeof x === "string" ? graphemes(x) : Array.isArray(x) ? x.length : 0;
       const cap = typeof x === "string" ? r.maxLen : r.maxItems;
       if (cap !== undefined && n > cap) refuse("bounds", `${at}.${k} is ${n.toLocaleString("en")} ${typeof x === "string" ? "characters" : "items"}; it must be ≤ ${cap}`, def.help);
       continue; }
-    // a vector's range holds for each element (mesh.size)
     const bad = Array.isArray(x) ? x.some((n) => typeof n === "number" && outOfRange(r, n)) : outOfRange(r, x);
     if (bad) refuse("bounds", `${at}.${k} is ${JSON.stringify(x)}; ${Array.isArray(x) ? "each" : "it"} must be ${rangeWords(r)}`, def.help); }
   if (name === "script" && v.scope) unknownKeys(`${at}.scope`, v.scope, Object.keys(def.scopeFields), "a script's scope");
   if (name === "terrain") terrainShapeCheck(at, v, def);
-  // words everyone reads are checked once, here (shared/text.js): no direction overrides, no hidden controls, no zalgo
   for (const [k, how] of Object.entries(def.clean ?? {})) if (typeof v[k] === "string") { const bad = cleanText(v[k], { lines: how === "lines" });
     if (bad) refuse("shape", `${at}.${k} ${bad.why}`, bad.fix); }
 }
-// a handler is checked when it's WRITTEN, not when the first visitor uses it: what it would write is checked as that
-// write would be; a field it changes must be inside a component the thing has; toggle flips true/false fields; an
-// impulse swings a pendulum. Rights stay a use-time question (reactionCap).
 function effectCheck(s, id, act, h) {
   const c = s.entities[id]?.c ?? {}; const isObj = (x) => x && typeof x === "object" && !Array.isArray(x) && x !== REDACTED;
   const where = `reactions.${act}`;
@@ -427,29 +343,24 @@ function effectCheck(s, id, act, h) {
   else would(comp, field === undefined ? h.value : { ...c[comp], [field]: h.value });
 }
 function handlerCheck(at, act, h) {
-  const R = COMPONENTS.reactions; if (!R.handlers[h.kind]) return;   // a carried reserved kind keeps what it held
+  const R = COMPONENTS.reactions; if (!R.handlers[h.kind]) return;
   const allowed = [...Object.keys(R.common), ...Object.keys(R.handlers[h.kind]?.args ?? {})];
   unknownKeys(`${at}.${act}`, h, [...new Set(allowed)], `a '${h.kind}' handler`);
 }
-// L3: a rest must equal the engine's value. The gate asks the engine itself, not the caller.
 function restCheck(w, cap, after) {
   const sf = w.sim();
-  for (const id of cap.ids) { const b = sf.sim?.bodies[id];   // every body the rest names (one change may rest a launch's whole batch)
-    const lost = sf.rested.some((r) => r.id === id && r.seq === cap.launch && r.lost);   // crossed the edge in flight: rests on the record where it is
+  for (const id of cap.ids) { const b = sf.sim?.bodies[id];
+    const lost = sf.rested.some((r) => r.id === id && r.seq === cap.launch && r.lost);
     if (!lost && (!b || !b.resting || sf.launched[id]?.seq !== cap.launch)) refuse("not-at-rest", `the engine doesn't have ${id} at rest from launch ${cap.launch}`, "");
     if (JSON.stringify(worldPose(after, id).pos) !== JSON.stringify(b.p)) refuse("not-the-engine's", `${id} would rest at ${JSON.stringify(worldPose(after, id).pos)}; the engine has it at ${JSON.stringify(b.p)}`, "");
     if (b.q && JSON.stringify(worldPose(after, id).q) !== JSON.stringify(b.q)) refuse("not-the-engine's", `${id} would rest turned ${JSON.stringify(worldPose(after, id).q)}; the engine has it at ${JSON.stringify(b.q)}`, ""); }
 }
-// a water body or exclusion takes its extent from a zone on the same thing, judged on the state the write leaves (componentspec zone)
 const ZONED = ["water", "water-exclusion"];
-// world-wide water is @world's alone (provisional, owner reviewing): this one rule, removable on its own
 const globalWater = (id, c) => c.water !== undefined && c.zone?.global === true
   && { code: "shape", reason: `${id} has water on a global zone: world-wide water goes on @world`, fix: "world-wide water goes on @world: set {id:'@world', component:'water', value: {level, …}}" };
-// a zoned effect's fix: the check judges the state a write leaves, so it names both a create and a set
 const zoneFix = (id, what) => `${what} on a thing needs a sibling zone {shape, size}, a box: a create carries it beside (components: {…, zone: {shape: 'box', size: [x, y, z]}}); on a thing that exists, set {id: '${id}', component: 'zone', value: {shape: 'box', size: [x, y, z]}}`;
 export function zoneRules(s, ids) {
   for (const id of ids) { const c = s.entities[id]?.c; if (!c || id === "@world") continue;
-    // physics-volume reads a box zone or a global one (shared/zone.js physicsVolumesOf)
     { const pa = c["physics-volume"];
       if (pa?.modes !== undefined && !(Array.isArray(pa.modes) && pa.modes.length && pa.modes.every((m) => VOLUME_MODES.includes(m)))) {
         const off = Array.isArray(pa.modes) ? pa.modes.filter((m) => !VOLUME_MODES.includes(m)) : [];
@@ -465,7 +376,6 @@ export function zoneRules(s, ids) {
 }
 // a collision layer (componentspec collider.layer, Godot's 32 numbered layers plus names)
 const LAYER_ITEM = (x) => (Number.isInteger(x) && x >= 1 && x <= 32) || (typeof x === "string" && /^[a-z][a-z0-9_-]{0,39}$/.test(x));
-// collision off with dynamics on: it would fall through everything, forever (componentspec collider.enabled)
 export function colliderRules(s, ids) {
   for (const id of ids) { const c = s.entities[id]?.c; if (!c || id === "@world") continue;
     if (c.collider?.enabled === false && c.physics?.kind === "dynamic") return { code: "shape", reason: `${id} has collider {enabled: false} and physics {kind: 'dynamic'}: a dynamic thing that collides with nothing would fall forever`,
@@ -482,8 +392,8 @@ export function colliderRules(s, ids) {
  *  Every door that takes one (set transform, create's at, a copy's at) reaches it through resolve's transform. */
 function bareYaw(yaw) {
   if (!isNum(yaw)) refuse("shape", `yaw must be a number (radians about +Y): got ${JSON.stringify(yaw)}`, "e.g. yaw: 1.5708 for a quarter turn; or q [x, y, z, w]");
-  if (Math.abs(yaw) <= YAW_LIMIT) return;   // YAW_LIMIT: componentspec, the same bound as spawn.yaw; degrees typed as radians are past it from 7 up (1–6 pass as radians)
-  const within = (r) => +Math.atan2(Math.sin(r), Math.cos(r)).toFixed(4) || 0;   // the same heading, within ±π
+  if (Math.abs(yaw) <= YAW_LIMIT) return;
+  const within = (r) => +Math.atan2(Math.sin(r), Math.cos(r)).toFixed(4) || 0;
   refuse("shape", `yaw ${yaw} is past ±2π: a yaw is radians about +Y, not degrees`, `as degrees, ${yaw}° is yaw ${within(yaw * Math.PI / 180)}; as radians, the same heading is yaw ${within(yaw)}`);
 }
 export { bareYaw, isNum, nearMiss, restCheck, unknownKeys, valueCheck };

@@ -68,7 +68,7 @@ console.log("\nschema is a function of the record:");
   const G = s.groups.map((g) => g.group);
   // step 3: the channel box's Rotate channels are their own group, `rot` (test/shared/channelbox-test.ts)
   check("a chair: pos · rot · parent · flags · sockets · hmat (its Material card, R 10-10) · comp", JSON.stringify(G) === '["pos","rot","parent","flags","sockets","hmat","comp"]', JSON.stringify(G));
-  check("locked → transform stays editable and says moving it asks first (the door decides, §5)", fieldAt(s, "pos.x")!.disabled !== true && /locked — moving it asks first/.test(fieldAt(s, "pos.x")!.hint), JSON.stringify(fieldAt(s, "pos.x")));
+  check("locked → transform stays editable and says moving it asks first (the door decides, §7 Locks)", fieldAt(s, "pos.x")!.disabled !== true && /locked — moving it asks first/.test(fieldAt(s, "pos.x")!.hint), JSON.stringify(fieldAt(s, "pos.x")));
   // 09-23: raw rows are `json` fields (multi-line, validated as you type), no longer single-line text
   check("unknown comp 'local/recipe' is a raw-JSON field; sockets/lock are NOT duplicated there", fieldAt(s, "comp.local/recipe")?.t === "json" && !fieldAt(s, "comp.sockets") && !fieldAt(s, "comp.lock"));
   check("sockets: one row per socket child (its id, its name), no per-slot channels (each child is edited as itself)", fieldAt(s, "sockets.slots")?.t === "list" && JSON.stringify(fieldAt(s, "sockets.slots")?.rows.map((r: any) => [r.id, r.label])) === '[["seat","seat"],["side","side"]]' && !fieldAt(s, "sockets.side|rot|1") && fieldAt(s, "sockets.add")?.t === "btn", JSON.stringify(fieldAt(s, "sockets.slots")));
@@ -221,12 +221,14 @@ console.log("\ndescribeSchema reads like an inspector:");
     k: { ...cargo, parent: { to: "truck", socket: "bed" } } };
   const t3 = describeSchema(inspectSchema(world.k, "k", { world }));
   check("read-only fields say why (a part-socket occupant)", /read-only: rides truck's moving part arm/.test(t3), t3.split("\n").filter((l) => /pos\.x/.test(l)).join(" || "));
+  const lw = { ...world, k: { ...world.k, lock: true } }, t3l = describeSchema(inspectSchema(lw.k, "k", { world: lw }));
+  check("a locked part-socket occupant (an old-spelling record: parent.socket names the carrier's socket) gives the reason its fields are read-only (it rides the part), not the lock", /read-only: rides truck's moving part arm/.test(t3l) && !/read-only: locked/.test(t3l), t3l.split("\n").filter((l) => /pos\.x/.test(l)).join(" || "));
   const t4 = describeSchema(inspectSchema({ ...cargo, lock: true }, "k"));
-  check("a locked thing is NOT read-only in the description (the door asks; §5)", !/read-only/.test(t4) && /pos\.x = 0/.test(t4), t4.split("\n").filter((l) => /pos\.x/.test(l)).join(" || "));
+  check("a locked thing is NOT read-only in the description (the door asks; §7 Locks)", !/read-only/.test(t4) && /pos\.x = 0/.test(t4), t4.split("\n").filter((l) => /pos\.x/.test(l)).join(" || "));
   check("parseEntry passes numbers and refuses garbage", parseEntry(4, 0) === 4 && parseEntry("x", 0) === null);
 }
 
-console.log("\nguard is merged into lock (PROTOCOL §5): an old habit is taught, never silently turned into a lock:");
+console.log("\nguard is merged into lock (PROTOCOL §7 Locks): an old habit is taught, never silently turned into a lock:");
 {
   const g = editOps({ pos: [0, 0, 0] }, "crate", { "flags.guard": true });
   check("flags.guard is refused, naming flags.lock; nothing sent", g.ops.length === 0 && /merged into `lock`/.test(g.errors[0] ?? "") && /flags\.lock/.test(g.errors[0] ?? ""), JSON.stringify(g));

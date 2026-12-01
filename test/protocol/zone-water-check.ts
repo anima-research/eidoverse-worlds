@@ -36,7 +36,7 @@ const MUTANTS: [string, string, string, string, string[]][] = [
   ["the level asks the pockets", "zone.js", "return volumes.airs.some((a) => inBox(q, a) && excludes(a, AT_WORLD)) ? null : level;", "return level;", ["Z11"]],
   ["a body world-axis-aligned (mediumAt)", "water.js", "const l = w.toLocal ? w.toLocal(p) : p.map", "const l = p.map", ["Z12", "Z13"]],
   ["a body world-axis-aligned (waterPath)", "zone.js", "return { ...p, toLocal, id: b.id,", "return { ...p, id: b.id,", ["Z12", "Z13"]],
-  ["CONTROL (no-op: must stay green)", "zone.js", "// the components and change kinds", "//  the components and change kinds", []],
+  ["CONTROL (no-op: must stay green)", "zone.js", "export function zonesOf(st, { poseOf = (id) => worldPose(st, id) } = {}) {", "export function  zonesOf(st, { poseOf = (id) => worldPose(st, id) } = {}) {", []],
 ];
 async function runSelf(tree: string, only: string[] | null) {
   const args = ["bun", path.join(ENGINE, "test/protocol/zone-water-check.ts"), "--tree", tree, ...(only ? ["--only", only.join(",")] : [])];

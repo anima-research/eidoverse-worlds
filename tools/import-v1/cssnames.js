@@ -1,5 +1,3 @@
-// tools/import-v1/cssnames.js — the CSS colour names three.js's Color read (main's light.color took them), as 0xRRGGBB sRGB.
-// Generated from three@186 Color.NAMES; the translator reads it (translate-v1.js hexColor).
 export const CSS_NAMES = Object.freeze({
   aliceblue:0xf0f8ff,antiquewhite:0xfaebd7,aqua:0x00ffff,aquamarine:0x7fffd4,azure:0xf0ffff,beige:0xf5f5dc,
   bisque:0xffe4c4,black:0x000000,blanchedalmond:0xffebcd,blue:0x0000ff,blueviolet:0x8a2be2,brown:0xa52a2a,

@@ -1,18 +1,4 @@
-// Protocol smoke test — the sequencer's contract, exercised over a real socket.
-//   bun tools/operator/smoke.ts                                        # against a throwaway server
-//   URL=ws://host:8940/ws WORLD=<name> bun tools/operator/smoke.ts     # against a running one (see below)
-// Covers the wire, not the renderer: join and the cut, door requests and their order, presence batching, the non-logged
-// channels (drag, typing), identity takeover, and speech's rule: the log keeps every say, people receive speech only
-// while present (no backscroll on join), and only the owner and holders of readChat read back past their arrival. Whisper is
-// refused as `removed`.
-// The world speaks the protocol (shared/protocol/authority.js): a join says `replica: true`, the snapshot carries the
-// cut, every write is a request {type: "request", id, verb, args} answered by `reply`, and the door's writes reach every
-// client as `log` entries. A world is founded by its operator (bun tools/world.ts found); joining never founds one.
-// Against a running server the worlds WORLD, WORLD-hist, WORLD-noise, WORLD-ground, WORLD-light and WORLD-pose must
-// exist, owned by the names this suite joins as (alice, groundskeeper, lampsmith; TRUST_NAMES=1). Checks that read
-// world.jsonl off this disk are skipped there.
-
-import "../../test/harness/fixture-ids.ts";   // fixtures seed the ids they read (writers never choose ids)
+import "../../test/harness/fixture-ids.ts";
 import { spawn } from "node:child_process";
 import { mkdtempSync, readFileSync, existsSync, readdirSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -23,7 +9,6 @@ import { helloOf } from "../../shared/protocol/hello.js";
 const IDS = idAliases();
 
 const EXTERNAL = process.env.URL;
-// a FREE port, never a fixed default: a fixed port lets a suite talk to whatever already answers there
 const PORT = process.env.PORT ? Number(process.env.PORT) : freePort(9300);
 const URL_ = EXTERNAL ?? `ws://127.0.0.1:${PORT}/ws`;
 const TOKEN = process.env.TOKEN ?? "";
@@ -36,10 +21,7 @@ const check = (name: string, ok: boolean, detail = "") => {
   else { fail++; console.log(`  \x1b[31m✗\x1b[0m ${name}${detail ? ` — ${detail}` : ""}`); }
 };
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
-// a check that reads world.jsonl off this disk: against an external server it is a SKIP, never a pass
 const local = (name: string, ok: () => boolean, detail = "") => EXTERNAL ? console.log(`  SKIP ${name} (an external server's log isn't here)`) : check(name, ok(), detail);
-
-// ---- a minimal client ------------------------------------------------------
 
 class Client {
   ws!: WebSocket;
@@ -69,31 +51,26 @@ class Client {
     });
   }
   send(o: unknown) { this.ws.send(JSON.stringify(o)); }
-  /** one door request, answered by its reply ({ok, reply}) */
   req(verb: string, args: unknown = {}): Promise<any> {
     const id = `${this.id}-${++this.n}`;
     return new Promise((res) => {
-      this.waiters.set(id, (m: any) => { IDS.back(m?.reply); res(m); });   // names ride as placeholders and minted ids
+      this.waiters.set(id, (m: any) => { IDS.back(m?.reply); res(m); });
       this.send({ type: "request", id, verb, args: IDS.out(verb, args) });
       setTimeout(() => { if (this.waiters.delete(id)) res({ ok: false, reply: { refused: { code: "timeout" } } }); }, 6000);
     });
   }
   of(type: string) { return this.msgs.filter((m) => m.type === type); }
-  /** the door's entries this client was sent, numbered */
   entries() { return this.of("log").flatMap((m) => m.entries.map((e: any, i: number) => ({ seq: m.from + i, ...e }))); }
   says() { return this.entries().filter((e) => e.kind === "say"); }
-  get me() { return this.snapshot?.actor as string | undefined; }   // the identity (worldlog.ts); .you is the display name
+  get me() { return this.snapshot?.actor as string | undefined; }
   close() { this.ws.close(); }
 }
 const joined = async (id: string, world = WORLD, opts: { agent?: boolean } = {}) => { const c = new Client(id, { ...opts, world }); await c.connect(); return c; };
-
-// ---- server ----------------------------------------------------------------
 
 const SUFFIXES = ["", "-hist", "-noise", "-ground", "-light", "-pose"];
 let server: ReturnType<typeof spawn> | null = null;
 async function startServer() {
   if (EXTERNAL) return;
-  // every world this suite visits, founded before boot (the founder joins by that name and is its owner)
   foundWorlds(worldsDir, [WORLD, `${WORLD}-hist`, `${WORLD}-noise`, `${WORLD}-pose`], "alice");
   foundWorlds(worldsDir, [`${WORLD}-ground`], "groundskeeper");
   foundWorlds(worldsDir, [`${WORLD}-light`], "lampsmith");
@@ -102,9 +79,7 @@ async function startServer() {
   server = spawn(process.execPath, [join(import.meta.dir, "..", "..", "server", "server.ts")], {
     env: {
       ...process.env, PORT: String(PORT), WORLDS_DIR: worldsDir, JOIN_TOKEN: "", SKIP_OPT_SWEEP: "1",
-      // a typed name is that name's local account here, so a founder who joins by name is the owner
       TRUST_NAMES: "1",
-      // lift the presence-message rate limit that exists to stop griefers rather than test harnesses
       MSG_RATE: "5000",
     },
     stdio: "ignore",
@@ -113,13 +88,12 @@ async function startServer() {
     try {
       const r = await fetch(`http://127.0.0.1:${PORT}/avatars`);
       if (r.ok) return;
-    } catch { /* not up yet */ }
+    } catch { }
     await sleep(100);
   }
   throw new Error("server did not start");
 }
 
-/** The world's log on disk (world.jsonl): one JSON line per entry. Empty for an external server. */
 const logLines = (world = WORLD) => {
   const p = join(worldsDir, world, "world.jsonl");
   if (!existsSync(p)) return [] as any[];
@@ -127,16 +101,13 @@ const logLines = (world = WORLD) => {
 };
 const logText = (world = WORLD) => { const p = join(worldsDir, world, "world.jsonl"); return existsSync(p) ? readFileSync(p, "utf8") : ""; };
 
-// ---- the run ---------------------------------------------------------------
-
 try {
   console.log(`\nsmoke: ${URL_}  world=${WORLD}\n`);
 
-  // parse every client module first: a syntax error in one takes the whole client down with a blank page
   {
     const dir = join(import.meta.dir, "..", "..", "client");
-    const files = readdirSync(dir).filter((f) => f.endsWith(".js")).map((f) => join(dir, f));   // each entry: main.js, lite.js
-    for (const f of readdirSync(join(dir, "lib"), { recursive: true }) as string[]) {   // every folder: one bad module in lib/edit/ blanks the page too
+    const files = readdirSync(dir).filter((f) => f.endsWith(".js")).map((f) => join(dir, f));
+    for (const f of readdirSync(join(dir, "lib"), { recursive: true }) as string[]) {
       if (f.endsWith(".js")) files.push(join(dir, "lib", f));
     }
     const t = new Bun.Transpiler({ loader: "js" });
@@ -150,7 +121,6 @@ try {
 
   await startServer();
 
-  // --- join + snapshot: the door's cut
   const alice = await joined("alice");
   check("join returns a snapshot", !!alice.snapshot);
   check("snapshot names you", alice.snapshot.you === "alice", alice.snapshot.you);
@@ -161,7 +131,6 @@ try {
   check("the founder, joining by name, is the world's owner", alice.snapshot.yourRights?.role === "owner", JSON.stringify(alice.snapshot.yourRights));
   const head0 = alice.snapshot.seq;
 
-  // --- door requests are answered, ordered, echoed, and persisted
   const r1 = await alice.req("create", { id: "box1", components: { transform: { pos: [1, 0, 2] } } });
   const r2 = await alice.req("set", { id: "box1", component: "transform", value: { pos: [5, 0, 5] }, merge: true });
   const r3 = await alice.req("say", { text: "hello world" });
@@ -175,7 +144,6 @@ try {
   const disk0 = logLines();
   local("the log is on disk, entry for entry", () => disk0.length === head0 + 1 + echoed.length, `${disk0.length} lines`);
 
-  // --- a second body sees the world by its cut
   const bob = await joined("bob", WORLD, { agent: true });
   check("a late joiner's cut holds the world as it is now (box1 where it was moved)",
     JSON.stringify(bob.snapshot.state?.[IDS.of("box1")]?.c?.transform?.v?.pos) === "[5,0,5]",
@@ -188,7 +156,6 @@ try {
   const quiet = () => logLines().length;
   const n0 = quiet();
 
-  // --- presence is batched and never logged
   bob.send({ type: "pose", pose: { p: [3, 0, 3], yaw: 1, speed: 0, clip: "idle" } });
   await sleep(300);
   const frames = alice.of("frame");
@@ -196,7 +163,6 @@ try {
   check("frames carry a server timestamp", frames.every((f) => typeof f.t === "number"));
   local("poses are never written to the log", () => quiet() === n0);
 
-  // --- whisper was removed: refused as `removed`, delivered to nobody, held for nobody, never logged
   bob.send({ type: "whisper", to: "alice", text: "a private thing" });
   await sleep(300);
   check("a whisper is refused as removed, in words", bob.of("error").some((m) => m.refused?.code === "removed" && /removed/.test(String(m.error))), JSON.stringify(bob.of("error")));
@@ -208,20 +174,16 @@ try {
   await sleep(400);
   check("a whisper to someone absent is held for nobody", !carol.of("whisper").length && !JSON.stringify(carol.msgs).includes("held for later") && (EXTERNAL || !logText().includes("held for later")));
 
-  // --- drag is transient too
   alice.send({ type: "drag", id: IDS.of("box1"), pos: [9, 0, 9], yaw: 0.5 });
   await sleep(250);
   check("drag relays to others", bob.of("drag").some((m) => m.id === IDS.of("box1")));
   local("drag is never logged", () => quiet() === n0);
 
-  // --- typing is pure presence
   alice.send({ type: "typing", to: null });
   await sleep(200);
   check("typing relays to others", bob.of("typing").some((m) => m.id === "alice"));
   local("typing is never logged", () => quiet() === n0);
 
-  // --- typing STATE: a whitelisted social glyph rides presence; anything
-  // else is stripped so presence stays presence (media PR)
   alice.send({ type: "typing", to: null, state: "mic" });
   await sleep(220);
   check("whitelisted typing state relays", bob.of("typing").some((m) => m.state === "mic"));
@@ -231,17 +193,14 @@ try {
     bob.of("typing").filter((m) => m.id === "alice").length >= 3 &&
     !bob.of("typing").some((m) => typeof m.state === "string" && m.state.includes("<")));
 
-  // --- rtc: RETIRED (#104 phase-1 cutover). The lane must be closed.
   alice.send({ type: "rtc", to: "bob", payload: { sdp: "offer-ish" } });
   await sleep(220);
   check("the retired rtc lane relays NOTHING", !bob.of("rtc").length);
   local("...and is never logged", () => quiet() === n0);
   check("...and answers no error (unknown types fall to silence)", !alice.of("error").length, JSON.stringify(alice.of("error")));
 
-  // --- refusals
   const bad = await alice.req("obliterate", { everything: true });
   check("an unknown verb is refused, to the asker, by name", bad.ok === false && bad.reply?.refused?.code === "unknown-verb", JSON.stringify(bad.reply));
-  // a founded world makes newcomers builders; the owner sets them back to members so a visitor's create has something to refuse
   const dr = await alice.req("set", { id: "@world", component: "default-role", value: { role: "member" } });
   check("the owner makes newcomers members", dr.ok === true, JSON.stringify(dr.reply));
   const nR = quiet();
@@ -253,15 +212,13 @@ try {
     () => refusedActs.length > 0 && refusedActs.every((e: any) => e.kind === "request" && e.body?.refused), JSON.stringify(refusedActs).slice(0, 300));
   const n1 = quiet();
 
-  // --- one body per identity
   const alice2 = await joined("alice");
   await sleep(400);
   check("re-arriving as an existing identity takes the session over",
     alice2.snapshot?.you === "alice" && alice2.me === alice.me, JSON.stringify([alice2.snapshot?.you, alice2.me, alice.me]));
 
-  // --- a joiner gets the world, not its history: the cut, however long the log
   {
-    const fw = `${WORLD}-pose`;   // a scratch world for building (the main world's log is being counted above)
+    const fw = `${WORLD}-pose`;
     const builder = await joined("alice", fw);
     const ops = (f: (i: number) => any) => Array.from({ length: 60 }, (_, i) => f(i));
     const c1 = await builder.req("batch", { requests: ops((i) => ({ verb: "create", args: { id: `f${i}`, components: { transform: { pos: [i, 0, 0] } } } })) });
@@ -271,7 +228,6 @@ try {
     await sleep(300);
     const late = await joined("latecomer", fw);
     const st = late.snapshot.state ?? {};
-    // ids are minted: the suite's names f0..f59 read as theirs through IDS
     const mine = new Set(Array.from({ length: 60 }, (_, i) => IDS.of(`f${i}`)));
     const things = Object.keys(st).filter((k) => mine.has(k));
     check("the cut survives removals", things.length === 30, `${things.length} things`);
@@ -283,15 +239,12 @@ try {
     builder.close(); late.close();
   }
 
-  // --- history is reachable, for people and agents alike
   {
     const hw = `${WORLD}-hist`;
-    // 120 lines from six speakers: the door limits each speaker to 20 says per 10 s (a flood is refused at the door)
     const talkers = await Promise.all(Array.from({ length: 6 }, (_, k) => joined(`talker${k}`, hw)));
     for (let i = 0; i < 120; i++) await talkers[i % 6].req("say", { text: `line ${i}` });
     await sleep(300);
 
-    // speech is arrival-only: an arrival is handed none of it and reads none back; the owner (alice) reads the master log
     const arrival = await joined("arrival", hw);
     const owner = await joined("alice", hw);
     const recent = arrival.snapshot.chat?.recentChat ?? [];
@@ -323,13 +276,12 @@ try {
     check("history reaches the first line said", text(all.entries[0]) === "line 0", JSON.stringify(all.entries[0]));
     const sinceMid = await ask({ after: all.entries[99].seq, verbs: ["say"], limit: 100 });
     check("an admin can ask only for what it missed", sinceMid.entries.length === 20 && text(sinceMid.entries[0]) === "line 100", `${sinceMid.entries.length} since`);
-    await owner.req("say", { text: "while you were here" }); await sleep(300);   // (each talker spent its 20 says)
+    await owner.req("say", { text: "while you were here" }); await sleep(300);
     const later = await askAs(arrival)({ limit: 300, verbs: ["say"] });
     check("what is said while an arrival is present reads back in its history, and only that", later.entries.map(text).join("|") === "while you were here", JSON.stringify(later.entries.map(text)));
     for (const t of talkers) t.close(); arrival.close(); owner.close();
   }
 
-  // --- a loud speaker must not erase the room
   {
     const nw = `${WORLD}-noise`;
     const human = await joined("human", nw);
@@ -341,12 +293,10 @@ try {
       okN === 20 && floods.filter((r) => !r.ok).every((r) => r.reply?.refused?.code === "rate"), `${okN} accepted; ${JSON.stringify(floods.find((r) => !r.ok)?.reply?.refused)}`);
     await sleep(300);
     const arrival = await joined("arrival2", nw);
-    // (a joiner is handed no window at all since speech became arrival-only)
     check("a joiner after a flood is handed none of it", JSON.stringify(arrival.snapshot.chat?.recentChat) === "[]" && arrival.snapshot.chat?.chatTotal === 0, JSON.stringify(arrival.snapshot.state));
     human.close(); bot.close(); arrival.close();
   }
 
-  // --- ground: terrain & grass are @world's; grass can be mowed
   {
     const gw = `${WORLD}-ground`;
     const owner = await joined("groundskeeper", gw);
@@ -356,7 +306,7 @@ try {
     const w = (c: Client) => c.snapshot.state?.["@world"]?.c ?? {};
     const a = await joined("g-after", gw);
     check("terrain is in a joiner's cut", w(a).terrain?.v?.amplitude === 2.6, JSON.stringify(w(a).terrain));
-    check("grass is in a joiner's cut", w(a).grass?.v?.width === 90 && w(a).grass?.v?.depth === 80, JSON.stringify(w(a).grass));   // spacing and perCell are not grass fields now (the door drops them)
+    check("grass is in a joiner's cut", w(a).grass?.v?.width === 90 && w(a).grass?.v?.depth === 80, JSON.stringify(w(a).grass));
     const m = await owner.req("delete", { id: "@world", component: "grass" });
     const b = await joined("g-mowed", gw);
     check("mowing grass (delete @world grass) clears it", m.ok && !w(b).grass, JSON.stringify([m.reply?.refused, w(b).grass]));
@@ -366,7 +316,6 @@ try {
     owner.close(); a.close(); b.close();
   }
 
-  // --- lights are authored things: a light component, moved and removed like any thing
   {
     const lw = `${WORLD}-light`;
     const owner = await joined("lampsmith", lw);
@@ -385,7 +334,6 @@ try {
     owner.close(); late.close(); after.close();
   }
 
-  // --- poses & one-off animations: presence, relayed, never history
   {
     const pw = `${WORLD}-pose`;
     const poser = await joined("poser", pw);
@@ -393,7 +341,6 @@ try {
     const before = logLines(pw).length;
     await sleep(200);
 
-    // a held pose rides the pose packet
     const bones = { leftUpperArm: [0, 0, 0.4, 0.9], rightUpperArm: [0, 0, -0.4, 0.9] };
     poser.send({ type: "pose", pose: { p: [0, 0, 0], yaw: 0, speed: 0, clip: "idle", pose: bones } });
     await sleep(300);
@@ -402,13 +349,10 @@ try {
       !!frameWithPose && !!frameWithPose.poses.poser.pose.leftUpperArm,
       JSON.stringify(frameWithPose?.poses?.poser?.pose ?? null));
 
-    // a one-off animation relays as its own message
     poser.send({ type: "anim", dur: 1.5, tracks: { head: [{ t: 0, q: [0, 0, 0, 1] }, { t: 1, q: [0, 0.2, 0, 0.97] }] } });
     await sleep(300);
     check("a one-off animation relays to others", watcher.of("anim").some((m) => m.id === "poser" && m.dur === 1.5));
 
-    // a puppet is ROUTED to the target only. The relay acts on a body only when it knows where both bodies stand, within
-    // reach (server/messages.ts bodyRefusal), so the watcher publishes where it is first
     watcher.send({ type: "pose", pose: { p: [1, 0, 0], yaw: 0, speed: 0, clip: "idle" } });
     await sleep(200);
     poser.send({ type: "puppet", target: "watcher", pose: { spine: [0, 0, 0.2, 0.98] } });
@@ -419,18 +363,15 @@ try {
     await sleep(200);
     check("posing an absent target is refused", poser.of("error").some((m) => String(m.error).includes("ghost")));
 
-    // a ragdoll request routes to the target like any puppet
     poser.send({ type: "puppet", target: "watcher", ragdoll: true });
     await sleep(250);
     check("a ragdoll request routes to its target", watcher.of("puppet").some((m) => m.by === "poser" && m.ragdoll === true));
     check("a ragdoll request is never broadcast", poser.of("puppet").length === 0);
 
-    // an oversized animation is refused, not stored
     poser.send({ type: "anim", dur: 1, tracks: { x: Array.from({ length: 5000 }, (_, i) => ({ t: i, q: [0, 0, 0, 1] })) } });
     await sleep(200);
     check("an oversized animation is refused", poser.of("error").some((m) => /too large/.test(String(m.error))));
 
-    // a typing signal relays to others (the "composing" indicator), never to the sender
     poser.send({ type: "typing", to: null });
     await sleep(250);
     check("a typing signal reaches other clients", watcher.of("typing").some((m) => m.id === "poser"));
@@ -440,7 +381,6 @@ try {
     poser.close(); watcher.close();
   }
 
-  // --- the world remembers where you stood
   bob.send({ type: "pose", pose: { p: [7, 0, 8], yaw: 2, speed: 0, clip: "idle" } });
   await sleep(200);
   bob.close();
@@ -448,9 +388,6 @@ try {
   const bob2 = await joined("bob", WORLD, { agent: true });
   check("the world remembers where you fell asleep", Math.abs((bob2.snapshot.restore?.p?.[0] ?? 0) - 7) < 0.01, JSON.stringify(bob2.snapshot.restore));
 
-  // --- spoken-say protocol: display metadata is validated, never trusted
-  // (`t0` reorders every client's visible history, so the door clamps it
-  // to a bounded utterance window and only inside spoken:true + utt)
   const sp = await joined("speaker", WORLD, { agent: true });
   const said = () => sp.says().at(-1)?.body;
 

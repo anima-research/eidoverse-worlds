@@ -17,8 +17,6 @@ const tmpPos = new THREE.Vector3(), tmpQuat = new THREE.Quaternion(), tmpScl = n
 const savedVp = new THREE.Vector4(), savedSc = new THREE.Vector4();
 let lastAspect = 0;
 
-/** Render `fn` onto the canvas with the CanvasTarget at the canvas's real size (see the header). Returns the size the
- *  target held during the session, for the first-frame tee. */
 function onCanvas(fn) {
   const ct = renderer._canvasTarget;
   if (!ct || typeof ct._width !== 'number') throw new Error('three internals moved (_canvasTarget)');
@@ -28,7 +26,6 @@ function onCanvas(fn) {
   savedVp.copy(ct._viewport); savedSc.copy(ct._scissor);
   const xrWas = renderer.xr.enabled, oldRT = renderer.getRenderTarget(), oldOut = renderer.getOutputRenderTarget?.() ?? null;
   const depth = renderer._callDepth;   // three's _renderScene has no try/finally: a throw leaves this one too deep
-  // this frame's shadow maps are already drawn for the eyes: the desk pass samples them instead of drawing them again
   const shadowLights = casters().map((l) => [l, l.shadow.autoUpdate]); for (const [l] of shadowLights) l.shadow.autoUpdate = false;
   renderer.xr.enabled = false;
   // the backend still holds the eye render's context, whose XR framebuffer no longer resolves (drawBuffers throws on
@@ -51,12 +48,11 @@ function onCanvas(fn) {
     for (const [l, a] of shadowLights) l.shadow.autoUpdate = a;
     ct._width = was.w; ct._height = was.h; ct._viewport.copy(savedVp); ct._scissor.copy(savedSc); ct._scissorTest = was.st;
     renderer.setOutputRenderTarget?.(oldOut); renderer.setRenderTarget(oldRT); renderer.xr.enabled = xrWas;
-    if (renderer.xr.isPresenting) renderer.xr.updateCamera(camera);   // the eyes rebuilt from the rig before the next stereo pass (renderAside's rule)
+    if (renderer.xr.isPresenting) renderer.xr.updateCamera(camera);
   }
   return { sessionTarget: `${Math.round(was.w * pr)}x${Math.round(was.h * pr)}`, canvas: `${cw}x${ch}` };
 }
 
-// Shadow-casting lights, refreshed now and then (a light added mid-session joins within a second).
 let casterList = [], castersAt = 0;
 function casters() {
   const now = performance.now();
@@ -65,10 +61,8 @@ function casters() {
 }
 
 let slowFrames = 0, lastTick = 0, mirrorKilled = false, teed = false, failed = false;
-const stats = (globalThis.__xrMirror = { passes: 0, last: null });   // test/client/xr-mirror-probe.mjs; its holdKill disarms the killswitch (wouldKill still recorded)
+const stats = (globalThis.__xrMirror = { passes: 0, last: null });
 
-// A banner on the desktop, from the moment the mirror switches itself off until the session ends (a toast is too easily
-// missed at the monitor). Mirror off by choice gets a neutral 'in VR' label instead, so black doesn't read as a crash.
 let banner = null, bannerKind = null;
 function showInVRLabel() {
   if (typeof document === 'undefined' || bannerKind === 'killed') return;
@@ -97,13 +91,12 @@ const syncInVRLabel = () => {
   else if (bannerKind === 'inVR') hideMirrorBanner();
 };
 bus.on('xr:prefs', syncInVRLabel);
-export const mirrorBannerText = () => banner?.textContent ?? null;   // probe
+export const mirrorBannerText = () => banner?.textContent ?? null;
 
-bus.on('xr:state', (on) => { if (on) { mirrorKilled = false; failed = false; slowFrames = 0; lastTick = 0; teed = false; hideMirrorBanner(); syncInVRLabel(); } else hideMirrorBanner(); });   // 'off for this session' means THIS session
+bus.on('xr:state', (on) => { if (on) { mirrorKilled = false; failed = false; slowFrames = 0; lastTick = 0; teed = false; hideMirrorBanner(); syncInVRLabel(); } else hideMirrorBanner(); });
 export function tickXRMirror() {
   if (!isPresenting() || xrPrefs.mirror === 'off' || mirrorKilled || failed) return;
-  if (xrCurtainOn()) return;   // entry: the curtain is up and pipelines are building; no desktop pass on top of that
-  // the mirror must never cost the headset: 30 consecutive frames over 30 ms → off for the session (the pref is untouched)
+  if (xrCurtainOn()) return;
   { const now = performance.now(); if (lastTick && now - lastTick > 30) { if (++slowFrames >= 30 && !(stats.wouldKill = stats.holdKill)) { mirrorKilled = true; stats.killed = true; tee(`[xr] mirror: OFF for this session — 30 frames over 30 ms (mode ${xrPrefs.mirror})`); showMirrorBanner('VR was dropping frames while mirroring to this screen (30 in a row over 30 ms), so the mirror switched itself off to keep VR smooth.'); return; } } else slowFrames = 0; lastTick = now; }
   // every frame: a skipped one presents a cleared buffer (a flicker)
   const cw = renderer.domElement.width || 1, ch = renderer.domElement.height || 1;
@@ -113,7 +106,6 @@ export function tickXRMirror() {
   if (xrPrefs.mirror === 'first') {
     deskCam.position.copy(tmpPos); deskCam.quaternion.copy(tmpQuat);
   } else {
-    // third person: 2.2 m behind the head's yaw, 0.8 m above the body, looking at chest height
     const yaw = Math.atan2(2 * (tmpQuat.w * tmpQuat.y + tmpQuat.x * tmpQuat.z), 1 - 2 * (tmpQuat.y * tmpQuat.y + tmpQuat.x * tmpQuat.x));
     behind.set(Math.sin(yaw) * 2.2, 0.8, Math.cos(yaw) * 2.2);
     deskCam.position.set(myState.pos.x + behind.x, myState.pos.y + 1.4 + behind.y, myState.pos.z + behind.z);
@@ -121,12 +113,10 @@ export function tickXRMirror() {
   }
   deskCam.updateMatrixWorld(true);
   try {
-    // first person sees what the eyes see (head chopped, as for the eyes); the onlooker's third person sees the whole head
     const info = onCanvas(() => (xrPrefs.mirror === 'third' ? withHeadShown(() => renderWorldFrom(deskCam)) : renderWorldFrom(deskCam)));
     stats.passes++; stats.last = info;
     if (!teed) { teed = true; tee(`[xr] mirror: ${xrPrefs.mirror} drawn to the canvas at ${info.canvas} (the canvas target held ${info.sessionTarget} for the session; restored after each pass)`); }
   } catch (e) {
-    // a bad frame must never kill the XR loop: say so once and stop for this session
     failed = true; stats.error = `${e?.name ?? ''} ${e?.message ?? e}`.slice(0, 300); stats.stack = String(e?.stack ?? '').slice(0, 900);
     tee(`[xr] mirror: failed, off for this session — ${`${e?.name ?? ''} ${e?.message ?? e}`.slice(0, 160)}`);
     showMirrorBanner('The desktop mirror hit an error and switched itself off so it can\'t disturb the headset.');

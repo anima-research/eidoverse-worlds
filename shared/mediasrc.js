@@ -18,8 +18,6 @@
 import { allowedPictureSrc } from './picture.js';
 import { allowedSoundSrc } from './sound.js';
 
-// VRChat's video-player allowlist (2026-10) for sound, its image-loading allowlist for pictures, plus archive.org.
-// `*.x` matches x itself and every subdomain.
 export const MEDIA_HOSTS = Object.freeze({
   audio: Object.freeze(['vod-progressive.akamaized.net', '*.facebook.com', '*.fbcdn.net', '*.googlevideo.com', '*.hyperbeam.com', '*.hyperbeam.dev',
     '*.mixcloud.com', '*.nicovideo.jp', 'soundcloud.com', '*.sndcdn.com', '*.topaz.chat', '*.twitch.tv', '*.ttvnw.net', '*.twitchcdn.net',
@@ -48,7 +46,6 @@ export function mediaTier(src, kind) {
   if (u.username || u.password) return { tier: 'bad', why: 'the link carries a user name or password', fix: 'a link without user:password@' };
   if (u.port) return { tier: 'bad', why: `the link names a port (:${u.port})`, fix: 'a link on the usual https port' };
   const host = u.hostname.toLowerCase().replace(/\.$/, '');
-  // a dotted or dashed IPv4 inside a label (192.168.1.1.nip.io) is an address too
   if (/^\[|^\d+(\.\d+){3}$|^\d+$|^0x/i.test(host) || !host.includes('.') || LOCAL.test(host) || /(^|[^0-9])\d{1,3}([.-]\d{1,3}){3}([^0-9]|$)/.test(host))
     return { tier: 'bad', why: `${host} is an address or a local name, not a public host`, fix: 'a link to a public site by its name (a visitor\'s own network is never fetched by address or local name)' };
   const hosts = MEDIA_HOSTS[kind === 'image' ? 'image' : 'audio'];

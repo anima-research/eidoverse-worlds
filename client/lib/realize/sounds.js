@@ -48,14 +48,11 @@ import { allowUntrusted, isMineMuted, toggleMineMuted, RIGHTS_WARNING } from '..
 import { escapeHtml as esc } from '../ui/markup.js';
 
 export const VOICES = 32;
-// id → { sound, el, srcNode?, gain?, panner?, plain?, capped, want, done? }
 const playing = new Map();
-export const _playing = playing;   // probes
-// id → why this browser didn't fetch it (an untrusted link without the opt-in, a page link): probes and the editor
+export const _playing = playing;
 const blocked = new Map();
 export const _blocked = blocked;
 
-// the world bus: one gain for everything placed, set from the listener's own preference, then the limiter
 let worldBus = null, limiter = null;
 function worldGain() {
   if (!worldBus) {
@@ -69,7 +66,6 @@ function worldGain() {
   return worldBus;
 }
 bus.on('audio:volume', ({ cat, value }) => { if (cat === 'world' && worldBus) worldBus.gain.value = value; });
-/** For probes: the listener-side gain, the limiter, and what a sound is actually heard at. */
 export const _worldBus = () => worldBus;
 export const _limiter = () => limiter;
 export const effectiveGain = (id) => { const h = playing.get(id); if (!h) return null; return (h.plain ? h.el.volume : h.gain.gain.value * (worldBus?.gain.value ?? volumeFor('world'))); };
@@ -84,16 +80,16 @@ function buildGraph(id, sound, { plain = false } = {}) {
   if (!plain) el.crossOrigin = 'anonymous';
   el.loop = sound.loop;
   el.playbackRate = sound.pitch ?? 1;
-  el.preservesPitch = false;                       // pitch is pitch (a tape slowed down), as Unity's AudioSource
+  el.preservesPitch = false;
   el.src = mediaUrl(sound.src);
   const h = { id, sound, el, plain, capped: false, want: 0 };
   if (!plain) {
     const ctx = audioContext();
     h.srcNode = ctx.createMediaElementSource(el);
-    h.gain = ctx.createGain(); h.gain.gain.value = 0;   // the tick sets it from the distance
+    h.gain = ctx.createGain(); h.gain.gain.value = 0;
     h.panner = ctx.createPanner();
     h.panner.panningModel = 'HRTF';
-    h.panner.distanceModel = 'linear'; h.panner.rolloffFactor = 0;   // direction only: the gain is gainAt's
+    h.panner.distanceModel = 'linear'; h.panner.rolloffFactor = 0;
     h.srcNode.connect(h.gain);
     if (sound.spatial !== false) { h.gain.connect(h.panner); h.panner.connect(worldGain()); } else h.gain.connect(worldGain());
     // a link whose host sends no CORS headers can't feed Web Audio: play it from a plain element instead
@@ -111,26 +107,25 @@ function teardown(id) {
   const h = playing.get(id);
   if (!h) return;
   playing.delete(id);
-  try { h.el.pause(); } catch { /* never started */ }
-  h.el.removeAttribute('src'); try { h.el.load(); } catch { /* releases the decoder */ }
-  try { h.srcNode?.disconnect(); h.gain?.disconnect(); h.panner?.disconnect(); } catch { /* partial graph */ }
+  try { h.el.pause(); } catch { }
+  h.el.removeAttribute('src'); try { h.el.load(); } catch { }
+  try { h.srcNode?.disconnect(); h.gain?.disconnect(); h.panner?.disconnect(); } catch { }
 }
 
 /** Where the shared playhead is now (seconds), or null: a one-shot that has finished. */
 export function playheadOf(sound, dur, now = serverNow()) {
   if (!sound.t0 || !Number.isFinite(dur) || dur <= 0) return 0;
-  const elapsed = ((now - sound.t0) / 1000) * (sound.pitch ?? 1);   // t0 is the authority's clock: so is now
+  const elapsed = ((now - sound.t0) / 1000) * (sound.pitch ?? 1);
   if (sound.loop) return ((elapsed % dur) + dur) % dur;
   return elapsed >= dur ? null : Math.max(0, elapsed);
 }
-/** Seek to the shared playhead once the duration is known; a finished one-shot doesn't play. */
 function seekTo(h) {
   const { el } = h;
   const apply = () => {
     const at = playheadOf(h.sound, el.duration);
-    if (at === null) { h.done = true; try { el.pause(); } catch { /* fine */ } return; }
+    if (at === null) { h.done = true; try { el.pause(); } catch { } return; }
     h.done = false;
-    try { el.currentTime = at; } catch { /* not seekable yet — the loadedmetadata retry below covers it */ }
+    try { el.currentTime = at; } catch { /* only before metadata (older engines throw), and apply waits for the duration below; no retry */ }
   };
   if (Number.isFinite(el.duration) && el.duration > 0) apply();
   else el.addEventListener('loadedmetadata', apply, { once: true });
@@ -138,10 +133,9 @@ function seekTo(h) {
 
 function applyFrom(id, data) {
   if (data == null) { blocked.delete(id); teardown(id); return; }
-  const norm = normalizeSound(data, { clip: true });   // stored: an over-long description is clipped, not torn down
+  const norm = normalizeSound(data, { clip: true });
   if (!norm.ok) { console.warn(`[sounds] ${id}: ${norm.why}`); blocked.delete(id); teardown(id); return; }
   const sound = norm.sound;
-  // §9: this viewer's browser fetches it only when they may (an untrusted link needs their own opt-in)
   if (!clientMayFetch(sound.src, 'audio', allowUntrusted()) || norm.tier.page) {
     teardown(id);
     blocked.set(id, norm.tier.page ? 'page' : 'untrusted');
@@ -151,7 +145,7 @@ function applyFrom(id, data) {
   blocked.delete(id);
   let h = playing.get(id);
   if (h && h.sound.src !== sound.src) { teardown(id); h = null; }
-  if (h && !h.plain && (h.sound.spatial !== false) !== (sound.spatial !== false)) { teardown(id); h = null; }   // re-wire the panner
+  if (h && !h.plain && (h.sound.spatial !== false) !== (sound.spatial !== false)) { teardown(id); h = null; }
   if (!h) h = buildGraph(id, sound);
   const prev = h.sound; h.sound = sound;
   h.el.loop = sound.loop;
@@ -179,7 +173,7 @@ export function tickSounds() {
   const want = [];
   for (const h of playing.values()) {
     const root = entities.get(h.id);
-    if (!root || isMineMuted(h.id) || !h.sound.playing || h.done) { h.want = 0; continue; }   // authored, but nowhere to play from / muted by you
+    if (!root || isMineMuted(h.id) || !h.sound.playing || h.done) { h.want = 0; continue; }
     root.getWorldPosition(_pos);
     const d = _pos.distanceTo(_me), R = h.sound.radius;
     const dist = h.sound.spatial === false ? (d >= R ? 0 : d <= TAPER_START * R ? 1 : (1 - (d - TAPER_START * R) / ((1 - TAPER_START) * R)) ** 2) : gainAt(d, h.sound.near, R);
@@ -187,32 +181,28 @@ export function tickSounds() {
     if (h.panner) { const p = h.panner; if (p.positionX) { p.positionX.value = _pos.x; p.positionY.value = _pos.y; p.positionZ.value = _pos.z; } else p.setPosition(_pos.x, _pos.y, _pos.z); }
     if (h.want > 0) want.push(h);
   }
-  // §7: the loudest VOICES are heard; the rest wait, paused, and rejoin the shared playhead when they're back
   want.sort((a, b) => b.want - a.want);
   const heard = new Set(want.slice(0, VOICES));
   for (const h of playing.values()) {
     const on = heard.has(h);
     if (h.plain) h.el.volume = on ? Math.min(1, h.want * (worldBus?.gain.value ?? volumeFor('world'))) : 0;
     else h.gain.gain.value = on ? h.want : 0;
-    // silent by distance: it keeps playing at 0 (no gap when you walk back in); held back by the cap: paused
     if (on && h.capped) { h.capped = false; if (h.sound.playing && !h.done) { seekTo(h); playWhenAllowed(h.el, `sound ${h.id}`); } }
-    else if (!on && h.want > 0 && !h.capped) { h.capped = true; try { h.el.pause(); } catch { /* fine */ } }
+    else if (!on && h.want > 0 && !h.capped) { h.capped = true; try { h.el.pause(); } catch { } }
   }
 }
 
 bus.on('comp', ({ id, type, data }) => { if (type === 'sound') applyFrom(id, data); });
-bus.on('entity', ({ id, kind }) => { if (kind === 'remove') { blocked.delete(id); teardown(id); } });   // demote/promote: the tick re-finds the root
+bus.on('entity', ({ id, kind }) => { if (kind === 'remove') { blocked.delete(id); teardown(id); } });
 bus.on('world-reset', () => clearSounds());
-// the viewer changed what their browser may fetch: every sound is read again under the new rule
 bus.on('media:trust', () => { for (const [id, c] of bags()) if (c?.sound) applyFrom(id, c.sound); });
 function clearSounds() { blocked.clear(); for (const id of [...playing.keys()]) teardown(id); }
 
-// ---- the editor block: how a human puts a sound on a thing ------------------
 const SOUND_ACCEPT = 'audio/mpeg,audio/ogg,audio/wav,audio/webm,audio/mp4,.mp3,.ogg,.opus,.wav,.webm,.m4a';
 
 async function uploadSound(file) {
   const q = new URLSearchParams({ as: 'audio', name: file.name });
-  const r = await fetch(`/upload?${q}`, { method: 'POST', body: file, headers: CONFIG.token ? { authorization: `Bearer ${CONFIG.token}` } : {} });   // the key rides a header, never the URL
+  const r = await fetch(`/upload?${q}`, { method: 'POST', body: file, headers: CONFIG.token ? { authorization: `Bearer ${CONFIG.token}` } : {} });
   if (!r.ok) throw new Error(`${r.status} ${await r.text()}`);
   const { path } = await r.json();
   if (typeof path !== 'string' || !path.startsWith(SOUND_STORE)) throw new Error(`upload answered with an unexpected path: ${path}`);
@@ -222,7 +212,7 @@ async function uploadSound(file) {
 registerEditor(({ id, obj, bag, commit }) => {
   if (!obj) return null;
   const cur = bag?.sound && typeof bag.sound === 'object' ? bag.sound : null;
-  const vol = Number(cur?.volume ?? 0.8), rad = Number(cur?.radius ?? 12);   // numbers into markup: never a string from the world
+  const vol = Number(cur?.volume ?? 0.8), rad = Number(cur?.radius ?? 12);
   return {
     html: `<div data-se-root style="display:flex;flex-direction:column;gap:4px;margin:4px 0">
       <div><b>🔊 sound</b> <span style="color:var(--dim);font-size:11px">${cur ? (cur.playing === false ? 'paused' : 'playing') : 'none'}</span></div>
@@ -249,7 +239,7 @@ registerEditor(({ id, obj, bag, commit }) => {
       const msg = (t, warn = false) => { const m = q('msg'); if (m) { m.textContent = t; m.style.color = warn ? 'var(--warn, #e8a33d)' : 'var(--dim)'; } };
       const bagFrom = (playingNow) => {
         const data = { src: q('src').value.trim(), volume: Number(q('volume').value), radius: Number(q('radius').value), loop: !!q('loop').checked, playing: playingNow };
-        const said = q('description').value.trim(); if (said) data.description = said;   // (re)start: the authority stamps t0 on its clock
+        const said = q('description').value.trim(); if (said) data.description = said;
         return data;
       };
       q('pick')?.addEventListener('click', () => { flashHint(`🔊 ${RIGHTS_WARNING}`, 4000); q('file')?.click(); });
@@ -278,8 +268,6 @@ registerEditor(({ id, obj, bag, commit }) => {
   };
 });
 
-// ---- the build-mode inspector's gestures (fields: the schema's `sound` group).
-// A new sound plays (no start-paused); the authority stamps its t0. Before the file picker: whose it is to upload.
 function pickFile(accept) {
   return new Promise((resolve) => {
     const inp = Object.assign(document.createElement('input'), { type: 'file', accept });

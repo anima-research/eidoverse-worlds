@@ -2,10 +2,9 @@
 // real door, the real importer, the shared evaluators and the editor's own planners:
 //   bun test/protocol/shiplist-check.ts                 every case
 //   bun test/protocol/shiplist-check.ts --only O3,R2    just those
-//   bun test/protocol/shiplist-check.ts --tree <dir>    the cases against another checkout (a mutant, the base); the lab
+//   bun test/protocol/shiplist-check.ts --tree <dir>    the cases against another checkout (a mutant); the lab
 //                                                  models stay this checkout's test/harness/labmodels.js
-//   bun test/protocol/shiplist-check.ts --control       the base (staging 7f1f1934): every case must be red there except the
-//                                                  KEEP cases (today's behaviour, kept), which must be green
+//   (a whole-suite --control against staging 7f1f1934 ran until the 10-07 authority move, and the 11-08 test/ move; see the commit)
 //   bun test/protocol/shiplist-check.ts --mutants       remove each gate in turn (a copy of the tree): its cases must go red;
 //                                                  a no-op control mutation must stay green
 // Cases:
@@ -27,12 +26,11 @@ import { recordComponents } from "../../shared/protocol/view.js";
 import { suite } from "../gate/suite.ts";
 
 const argv = process.argv.slice(2);
+// --control was retired (the header says why); refuse it, so a caller asking for it never reads an ordinary green run as one
+if (argv.includes("--control")) { console.log("FAIL --control was retired (see this file's header); --mutants gives the per-gate red evidence"); process.exit(1); }
 const opt = (k: string) => { const i = argv.indexOf(`--${k}`); return i >= 0 ? argv[i + 1] : undefined; };
-const BASE = "7f1f1934";
-// cases that hold at the base too (today's behaviour, kept): the control requires them GREEN there
-const KEEP = new Set(["R7"]);
 
-// ---------------- the mutation and control drivers (they re-run this file as child processes) ----------------
+// ---------------- the mutation driver (it re-runs this file as child processes) ----------------
 // find is one text, or [find, replace, file?][] for a gate held in two places (file: another file under the tree)
 const MUTANTS: [string, string, string | [string, string, string?][], string, string[]][] = [
   ["a named openable toggles open", "shared/protocol/authority/sockets.js", "field: h.field ?? (comp === \"openable\" ? \"open\" : undefined)", "field: h.field ?? (h.component === undefined ? \"open\" : undefined)", ["R3b"]],
@@ -70,7 +68,7 @@ const MUTANTS: [string, string, string | [string, string, string?][], string, st
   ["an open door is out of the way", "shared/protocol/authority/physics.js", "except.has(id) || openNow(st, id)) continue;", "except.has(id)) continue;", ["O8"]],
   ["a person's refusal drops tool syntax", "shared/protocol/refusal.js", "const fix = plainFix(r.fix);", "const fix = r.fix ?? \"\";", ["P1"]],
   ["a person's refusal names things", "shared/protocol/refusal.js", "const n = nameOf(id); if (!n) return m;", "const n = null; if (!n) return m;", ["P1", "P2"]],
-  ["CONTROL (no-op: must stay green)", "shared/protocol/refusal.js", "// ---- for the editor's reader ----", "// ----  for the editor's reader ----", []],
+  ["CONTROL (no-op: must stay green)", "shared/protocol/refusal.js", "export function refusalText(what, reply) {", "export function  refusalText(what, reply) {", []],
 ];
 async function runSelf(tree: string, only: string[] | null) {
   const r = Bun.spawnSync(["bun", path.join(ENGINE, "test/protocol/shiplist-check.ts"), "--tree", tree, ...(only ? ["--only", only.join(",")] : [])], { cwd: ENGINE, env: { ...process.env, BUN_RUNTIME_TRANSPILER_CACHE_PATH: "0" } });
@@ -103,25 +101,11 @@ if (argv.includes("--mutants")) {
   console.log(`\nshiplist mutants: ${MUTANTS.length - bad}/${MUTANTS.length} as they should be`);
   process.exit(bad ? 1 : 0);
 }
-if (argv.includes("--control")) {
-  const d = scratch("sbase");
-  const ar = Bun.spawnSync(["bash", "-c", `git -C ${ENGINE} archive ${BASE} ${SUBS.join(" ")} package.json AGENTS.md | tar -x -C ${d}`]);
-  if (ar.exitCode !== 0) { console.log(`FAIL control: git archive ${BASE}: ${ar.stderr}`); process.exit(1); }
-  linkInto(fs.realpathSync(path.join(ENGINE, "node_modules")), path.join(d, "node_modules"));
-  // this file and the scratch door it needs, as they are now (the base has no shiplist-check)
-  fs.copyFileSync(path.join(ENGINE, "test/protocol/shiplist-check.ts"), path.join(d, "test/protocol/shiplist-check.ts"));
-  const r = await runSelf(d, null);
-  const red = new Set([...r.out.matchAll(/^\s*FAIL (\S+)/gm)].map((m) => m[1])); const all = new Set([...r.out.matchAll(/^\s*(?:ok|FAIL) (\S+)/gm)].map((m) => m[1]));
-  let bad = 0;
-  for (const c of all) { const want = KEEP.has(c) ? "green" : "red"; const got = red.has(c) ? "red" : "green"; if (want !== got) { bad++; console.log(`FAIL control ${c}: ${got} at ${BASE} (want ${want})`); } else console.log(`ok   control ${c}: ${got} at ${BASE}`); }
-  console.log(`\nshiplist control at ${BASE}: ${all.size - bad}/${all.size} as they should be`);
-  process.exit(bad || !all.size ? 1 : 0);
-}
 
 // ---------------- the cases ----------------
 const T = opt("tree") ?? ENGINE;
 const only = opt("only")?.split(",") ?? null;
-const imp = async (p: string) => { try { return await import(path.join(T, p)); } catch (e) { return { __err: String(e?.message ?? e) }; } };
+const imp = (p: string) => import(path.join(T, p));   // a module the tree lacks fails the run at load, not one case later
 const D = await imp("shared/protocol/authority.js"), CAT = await imp("shared/protocol/componentspec.js"), TS = await imp("shared/protocol/verbspec.js");
 const SD = await imp("test/harness/scratchworld.ts"), TV1 = await imp("tools/import-v1/translate-v1.js"), FOLD = await imp("shared/protocol/fold.js");
 const ME = await imp("shared/motioneval.js"), ES = await imp("shared/editschema.js"), RF = await imp("shared/protocol/refusal.js");
