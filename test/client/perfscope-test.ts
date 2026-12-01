@@ -113,6 +113,7 @@ let receipt: any = null;
   ps.buildPerfPanel(stack, { toast: (m: string) => toasts.push(m) });
   const btn = [...stack.querySelectorAll('button')].find((b) => b.textContent === 'copy receipt') as HTMLElement;
   const url0 = location.href; (window as any).happyDOM.setURL('http://localhost/world?join=secret-join-key');
+  check('setup: the page carries a join key in its query', location.search.includes('secret-join-key'), location.href);
   btn.click(); await tick(); await tick();
   (window as any).happyDOM.setURL(url0);
   console.log = _log;

@@ -71,7 +71,6 @@ const fold = (a: WorldAgent, entry: { verb: string; args: any; actor?: string },
   A.st = { ...A.st, entities: liftV1(structuredClone(st.entities)) };
   A.reconcileFromFold();
   for (const id of Object.keys(st.entities)) A.ground.trackSupport?.(A.ground.syncSupport?.(id));
-  // the agent's own change handler, told whether the change was seen live (a door write it watched) or folded
   if (entry.verb === "comp") A.onThingChange({ id: entry.args.id, what: "comp", comp: entry.args.type }, was, live, entry.actor ?? "t", T0);
   if (entry.verb === "mount" || entry.verb === "dismount") A.onThingChange({ id: entry.args.id, what: "parent" }, was, live, entry.actor ?? "t", T0);
 };

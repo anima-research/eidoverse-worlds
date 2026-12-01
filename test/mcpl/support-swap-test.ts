@@ -34,6 +34,7 @@ check("the old fetch registers no support for the id", !ag.ground.supportIds.has
 
 // the positive control: the same fetch, unswapped, does register (so the check above can fail)
 ag.entities.set("u", { id: "u", model: "crate.glb", pos: [30, 0, 0], yaw: 0, actor: "x" });
+delete held["crate.glb"];
 const second = ag.ground.syncSupport("u");
 await new Promise((r) => setTimeout(r, 0));
 held["crate.glb"]?.(deck);

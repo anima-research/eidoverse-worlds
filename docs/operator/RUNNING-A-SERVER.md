@@ -66,7 +66,7 @@ tokens in `mcpl/tokens.json` (gitignored; `mcpl/tokens.example.json` shows the s
 
 `deploy/deploy-vps.sh` resets the checkout hard to the tag `deploy`, not to main (tracked local edits are lost; gitignored
 runtime files stay). Whoever merges moves that tag to a main with no known temporary regression
-(`git tag -f deploy <sha>`, then push it with `--force`: a moved tag is a rewritten ref), so a merge alone never reaches the
+(`git tag -f deploy <sha>`, then `git push --force origin refs/tags/deploy`: a moved tag is a rewritten ref), so a merge alone never reaches the
 VPS. The script then installs what changed since the last deploy that finished (`.deploy-done`, gitignored; with none, everything), re-installs each `deploy/*.service` the box already
 has in `/etc/systemd/system` when it differs (then `daemon-reload`), restarts `eidoverse` and `eidoverse-mcpl`, try-restarts the
 other installed units (one you stopped stays stopped) and exits nonzero if any unit that should be up is not running. A unit with secrets reads them from its `EnvironmentFile=` (`/etc/eidoverse/<unit>.env`; the MCPL template has none,

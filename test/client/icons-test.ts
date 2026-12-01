@@ -44,7 +44,7 @@ for (let i = 0; i < SHIPPED.length; i++)
 const avatarSrc = await Bun.file(new URL("../../client/lib/avatar/nameplate.js", import.meta.url)).text();
 const iconFor = avatarSrc.match(/ICON_FOR = \{([^}]*)\}/)?.[1] ?? "";
 const named = [...iconFor.matchAll(/:\s*'(\w+)'/g)].map((m) => m[1]);
-check("setup: ICON_FOR's glyph names are read from nameplate.js (one per typing state)", named.length >= 4, iconFor);
+check("setup: every ICON_FOR entry's glyph name is read from nameplate.js", named.length >= 4 && named.length === (iconFor.match(/:/g) ?? []).length, iconFor);
 for (const n of named) check(`ICON_FOR '${n}' resolves in the registry`, has(n));
 
 // every fill-set entry renders through fsvg (each is an array of paths; a bare string throws in d.map: 333-cm a10)

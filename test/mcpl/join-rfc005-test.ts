@@ -738,14 +738,13 @@ async function shut(h: { ws: WebSocket }) {
     await shutter.request("channels/close", { channelId: "world:commons" });
     const moved2 = await shutter.request("tools/call", { name: "travel", arguments: { world: "annex" } });
     check("travel after closing the door still arrives", !moved2.result?.isError, txt(moved2));
-    // Open means chatter arrives without asking (a closed door lets only a mention through)
     const speaker = await connectHost("roamer2-token", "&world=annex");
     await speaker.request("tools/call", { name: "say", arguments: { text: "chatter-in-annex" } });
     const heard = await tryUntil("the shutter hears chatter in annex", () => shutter.inbound.some((m) => m.method === "channels/incoming"
       && m.params?.messages?.some((x: any) => x.channelId === "world:annex" && JSON.stringify(x.content).includes("chatter-in-annex"))), { ms: 5000, step: 25 });
     check("…and the new world's door is OPEN, as its descriptor promised the host: chatter there is delivered unasked",
       !!heard, JSON.stringify(shutter.inbound.map((m) => m.method)));
-    speaker.ws.close();
+    await shut(speaker);
     // The world it left is no longer this connection's channel, and the
     // refusals say which one is.
     const stalePublish = await shutter.request("channels/publish", { channelId: "world:commons", content: [{ type: "text", text: "hello" }] });

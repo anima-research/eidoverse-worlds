@@ -3,8 +3,7 @@
 # Run ON the VPS:   ~/eidoverse-worlds/deploy/deploy-vps.sh
 # Or from anywhere: ssh ubuntu@eidoverse.animalabs.ai eidoverse-worlds/deploy/deploy-vps.sh
 #
-# Code comes from git: the tag `deploy`, which whoever merges moves to a main that has no
-# known temporary regression. Everything the working tree accumulates
+# Code comes from git: the tag `deploy` (docs/operator/RUNNING-A-SERVER.md). Everything the working tree accumulates
 # at runtime — worlds/, mcpl/tokens.json, mcpl/state.json, assets/ — is
 # gitignored and survives untouched. Assets travel by rsync, not git.
 set -euo pipefail
@@ -16,7 +15,7 @@ before=$(git rev-parse --short HEAD)
 # Installs are keyed to the last deploy that finished (.deploy-done, gitignored), not to the pre-reset HEAD,
 # so a retry after a failed install, or after an older script stopped partway, redoes them.
 done_at=$(cat .deploy-done 2>/dev/null || true)
-git fetch --force origin refs/tags/deploy:refs/tags/deploy
+git fetch --force origin refs/tags/deploy:refs/tags/deploy || { echo "deploy: origin has no tag deploy; nothing deployed (docs/operator/RUNNING-A-SERVER.md)" >&2; exit 1; }
 # An installed unit whose new version needs an EnvironmentFile the box lacks stops the deploy
 # here, before the reset, so the old unit still finds the code it points at.
 for unit in $(git ls-tree --name-only refs/tags/deploy deploy/ | grep '\.service$'); do
@@ -30,7 +29,7 @@ for unit in $(git ls-tree --name-only refs/tags/deploy deploy/ | grep '\.service
 done
 git reset --hard refs/tags/deploy
 after=$(git rev-parse --short HEAD)
-echo "code: $before -> $after (the tag deploy)"
+echo "code: $before -> $after (tag deploy)"
 # true when these paths moved since the last finished deploy, or there is none to compare with
 changed() { [ -n "$done_at" ] && git diff --quiet "$done_at" "$after" -- "$@" 2>/dev/null && return 1; return 0; }
 
@@ -87,4 +86,4 @@ sleep 2
 # one unit at a time: `is-active a b` exits 0 when any one of them is up
 for name in "${units[@]}"; do systemctl is-active --quiet "$name" || { echo "deploy: $name is not running after the restart (journalctl -u $name)" >&2; exit 1; }; done
 git rev-parse --short HEAD > .deploy-done
-echo "deployed $after, the tag deploy: $(git log -1 --format=%s HEAD)"
+echo "deployed $after (tag deploy): $(git log -1 --format=%s HEAD)"
