@@ -1,6 +1,3 @@
-// rig — CPU rig primitives for body perception and physics: GLB parsing, humanoid bone maps, and (given a THREE) a
-// stand-in avatar built from rest positions. Inputs are GLB bytes or parsed node data; no I/O.
-
 /** A VRM's JSON chunk is well under a megabyte for any real body; a header claiming more is refused unparsed. */
 export const GLB_MAX_JSON = 16 * 1024 * 1024;
 /** The JSON chunk of a .glb / .vrm. */
@@ -38,7 +35,6 @@ export function humanBones(g) {
   return null;
 }
 
-// The humanoid parent chain the ragdoll's particle model assumes; rigs with upperChest/shoulders collapse onto it.
 export const PARENT = {
   hips: null, spine: 'hips', chest: 'spine', neck: 'chest', head: 'neck',
   leftUpperArm: 'chest', leftLowerArm: 'leftUpperArm', leftHand: 'leftLowerArm',
@@ -69,7 +65,6 @@ export function rigMath(THREE) {
     const parent = new Map();
     g.nodes.forEach((n, i) => (n.children ?? []).forEach((c) => parent.set(c, i)));
     const memo = new Map();
-    // full matrices: an ancestor's SCALE matters (exporters bake one on the Armature to reach human height)
     const localMatrix = (n) => (n.matrix
       ? new THREE.Matrix4().fromArray(n.matrix)
       : new THREE.Matrix4().compose(
@@ -96,7 +91,6 @@ export function rigMath(THREE) {
     if (vrm0) pivot.rotation.y = Math.PI;
     root.add(pivot);
     const nodes = {};
-    // `realParent` builds the rig's ACTUAL humanoid hierarchy (upperChest, shoulders and all); without it, PARENT's
     const par = realParent ?? PARENT;
     const order = Object.keys(realParent ? P : PARENT).filter((j) => P[j]);
     const depth = (j) => { let d = 0, k = j; while (par[k]) { k = par[k]; if (++d > 40) break; } return d; };
@@ -112,8 +106,6 @@ export function rigMath(THREE) {
     }
     root.updateMatrixWorld(true);
 
-    // `pivot` plays vrm.scene's part (the node a body size lives on: client/lib/avatar/avatar.js _applyBodyScale) but is never
-    // aliased as vrm.scene, whose readers (landmarks.js) expect meshes
     const av = {
       root, pivot, nodes, poses: 0, limp: false,
       vrm: { meta: { metaVersion: vrm0 ? "0" : "1" }, humanoid: {

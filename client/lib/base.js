@@ -1,16 +1,3 @@
-// base — the renderer-free substrate: the event bus, config, error routing, the participant
-// colours, and two small helpers. Nothing here touches three.js, the DOM tree, or the GPU, so
-// modules that only want `bus`/`CONFIG`/`report` don't import the renderer, and headless tests get
-// the REAL bus and report (browser touches are guarded, so it imports clean under bun).
-//
-// Import rule (inherited from core): base imports NOTHING from the rest of
-// the client. core.js imports base; everything else may import either.
-
-// ------------------------------------------------------------ event bus
-// Cross-cutting notifications (a verb landed, the connection changed, a toast)
-// travel on this instead of through imports, which is what keeps net.js from
-// having to know about the palette and vice versa.
-
 const listeners = new Map();
 export const bus = {
   on(evt, fn) {
@@ -25,18 +12,8 @@ export const bus = {
   },
 };
 
-// ------------------------------------------------------------ config
-// One place that reads the URL and localStorage, so no module has to re-derive
-// "who am I" from query params. Both are guarded: headless hosts have neither,
-// and get the defaults.
-
-// Which world: the link's ?world=; else the world THIS TAB was last in (sessionStorage); else the
-// world this browser was last in as a person (localStorage); else the commons. Both memories are
-// written by net.js rememberWorld. Spectators, renderers and the thumbnail minter ignore the memory.
-// index.html's early-socket script makes the same choice first and publishes it as __ewWorld, which
-// CONFIG takes when present (test/client/last-world-test.ts holds the two copies in agreement).
-export const LAST_WORLD_KEY = 'ew-world';      // localStorage: the browser's last world
-export const TAB_WORLD_KEY = 'ew-world-tab';   // sessionStorage: this tab's
+export const LAST_WORLD_KEY = 'ew-world';
+export const TAB_WORLD_KEY = 'ew-world-tab';
 /** A name a world can have — the client's copy of server.ts admitJoin's rule
  *  (index.html's early-socket script carries its own: it runs before modules). */
 export const isWorldName = (w) => typeof w === 'string' && /^[A-Za-z0-9_-]{1,64}$/.test(w);
@@ -76,32 +53,23 @@ const params = new URLSearchParams(globalThis.location?.search ?? '');
 // a sandboxed frame throws on the property, a blocked one on every call: either way the page runs without a memory
 const store = (() => { try { return globalThis.localStorage ?? null; } catch { return null; } })();
 const remembered = (k) => { try { return store?.getItem(k) ?? null; } catch { return null; } };
-const remember = (k, v) => { try { store?.setItem(k, v); } catch { /* no memory here */ } };
+const remember = (k, v) => { try { store?.setItem(k, v); } catch { } };
 const picked = globalThis.__ewWorld ?? pickWorld(params, ...rememberedWorlds());
 export const CONFIG = {
   params,
   world: picked.world,
-  // true when a memory chose the world, not the link: a refusal at its door
-  // then forgets it and reloads to wherever a bare link leads next — the other
-  // memory, or the commons (net.js forgetRefusedWorld)
   worldRemembered: picked.remembered,
   spectate: params.has('spectate'),
   renderer: params.has('renderer'),
-  // a roaming renderer: the server may send it to any world a screenshot is asked of (server/screenshots.ts)
   roam: params.has('renderer') && params.has('roam'),
   follow: params.get('follow'),
-  // Door key: ?key=… once, remembered for this origin thereafter.
   token: params.get('key') || remembered('ew-key') || '',
   name: params.get('name') || remembered('ew-name') ||
     `guest-${Math.random().toString(36).slice(2, 6)}`,
-  // a dev host (the probes, a local server, ?dev): the guards that throw loudly instead of letting drift pass
   dev: params.has('dev') || /^(localhost|127\.0\.0\.1|\[::1\])$/.test(globalThis.location?.hostname ?? ''),
 };
 if (params.get('key')) remember('ew-key', CONFIG.token);
 remember('ew-name', CONFIG.name);
-// the ACCOUNT a private (TRUST_NAMES) server knows you by, kept apart from the name you show (a rename must not make
-// you a stranger in your own world). Fixed at the first real name this browser used; ?account= overrides. A server with
-// sign-in ignores it: the session is the account there.
 { let acct = params.get('account') || remembered('ew-account') || '';
   if (!acct && !/^guest-/.test(CONFIG.name)) acct = CONFIG.name;
   CONFIG.account = acct || null; if (acct) remember('ew-account', acct); }
@@ -117,12 +85,9 @@ export function nameFromJoinAck(you, { renderer = false, spectate = false, verif
   return prefix && you.startsWith(prefix) ? you.slice(prefix.length) : you;
 }
 
-/** Rename in place (the front-door panel calls this before connecting). */
 export function setName(name) {
   CONFIG.name = name;
   store?.setItem('ew-name', name);
-  // the first real name this browser uses is its account, as at load: a first visit loads as a guest, and the door's name
-  // is that first name (a later rename never moves the account)
   if (!CONFIG.account && name && !/^guest-/.test(name)) { CONFIG.account = name; store?.setItem('ew-account', name); }
 }
 export function setToken(token) {
@@ -130,19 +95,10 @@ export function setToken(token) {
   store?.setItem('ew-key', token);
 }
 
-// ------------------------------------------------------------ error routing
-// Modules call report(); ui.js decides how to show it. Before the UI has
-// registered a sink, errors still reach the console.
 let errorSink = null;
 export function setErrorSink(fn) { errorSink = fn; }
 
-// A fault inside the frame loop reports 60 times a second: identical messages are counted
-// and re-reported on a decaying schedule instead of flooding the console and the toasts.
-const seenErrors = new Map(); // key -> { n, nextAt }
-// ---- console tee: what a visitor's page says, where the operator can read it (server/clientlog.ts).
-// report() and window errors post to /clientlog (a repeated line once, then every 20th with its count, tee): queued,
-// one POST per flush, never throws; the key rides the Authorization header, never the URL. A 429 waits its
-// Retry-After (60 s when unsaid) with the lines kept.
+const seenErrors = new Map();
 let teeQ = [], teeTimer = 0, teeMuted = false, teePausedUntil = 0;
 // batched every 10 s; as the page hides one batch goes at once (keepalive's cap) and the rest waits for the timer
 const TEE_LINES = 2000, TEE_BYTES = 60 * 1024, TEE_DEBOUNCE_MS = 10000;   // 60 KB: under keepalive's 64 KB in-flight cap
@@ -155,7 +111,7 @@ function teeFlush() {
   for (; i < teeQ.length && size + 1 + bytes(teeQ[i]) <= TEE_BYTES; i++) { body += `\n${teeQ[i]}`; size += 1 + bytes(teeQ[i]); }
   const batch = teeQ.splice(0, i);
   const url = `/clientlog?world=${encodeURIComponent(CONFIG.world ?? '')}`;
-  const headers = { authorization: `Bearer ${CONFIG.token ?? ''}` };   // the door key never rides in a URL
+  const headers = { authorization: `Bearer ${CONFIG.token ?? ''}` };
   try {
     fetch(url, { method: 'POST', body, headers, keepalive: true }).then((r) => {
       if (r.status === 401 || r.status === 404) teeMuted = true;
@@ -163,16 +119,16 @@ function teeFlush() {
       if (teeQ.length > TEE_LINES) teeQ.splice(0, teeQ.length - TEE_LINES);
       if (teeQ.length && !teeTimer) teeTimer = setTimeout(teeFlush, TEE_DEBOUNCE_MS);
     }).catch(() => {});
-  } catch { /* the tee must never break the page */ }
+  } catch { }
   if (teeQ.length && !teeTimer) teeTimer = setTimeout(teeFlush, TEE_DEBOUNCE_MS);
 }
-const teeSeen = new Map();   // repeats cost one line, then one per 20
+const teeSeen = new Map();
 export function tee(line) {
   try {
     const who = CONFIG.name ?? '?';
     const key = String(line).slice(0, 160);
     if (!key.startsWith('[xr:rec]')) {
-      if (teeSeen.size >= 4096) teeSeen.clear();   // bounded: a long session forgets its repeat counts rather than growing
+      if (teeSeen.size >= 4096) teeSeen.clear();
       const n = (teeSeen.get(key) ?? 0) + 1; teeSeen.set(key, n);
       if (n > 1 && n % 20 !== 0) return;
       if (n > 1) line = `${line} ×${n}`;
@@ -180,19 +136,18 @@ export function tee(line) {
     teeQ.push(`${who} ${String(line).slice(0, 3000)}`);
     if (teeQ.length > TEE_LINES) teeQ.splice(0, teeQ.length - TEE_LINES);
     if (!teeTimer) teeTimer = setTimeout(teeFlush, TEE_DEBOUNCE_MS);
-  } catch { /* never */ }
+  } catch { }
 }
 /** tee, sent NOW: for the line before something that may freeze the page (a GPU-process compile), so it isn't lost
  *  in the batch. A 429's wait still holds. */
-export function teeNow(line) { tee(line); try { clearTimeout(teeTimer); teeFlush(); } catch { /* never */ } }
+export function teeNow(line) { tee(line); try { clearTimeout(teeTimer); teeFlush(); } catch { } }
 /** The page is going away (pagehide, or hidden, which is the last event a mobile tab reliably gets): send what's queued. */
-export function teeOnHide() { try { if (teeQ.length) { clearTimeout(teeTimer); teeFlush(); } } catch { /* never */ } }
+export function teeOnHide() { try { if (teeQ.length) { clearTimeout(teeTimer); teeFlush(); } } catch { } }
 if (typeof window !== 'undefined') {
   window.addEventListener('pagehide', teeOnHide);
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') teeOnHide(); });
   window.addEventListener('error', (e) => tee(`[window.error] ${e.message} @ ${(e.filename ?? '').split('/').pop()}:${e.lineno}`));
   window.addEventListener('unhandledrejection', (e) => tee(`[unhandled] ${e.reason?.message ?? e.reason}`));
-  // the navigation type separates "someone reloaded" from "the tunnel reconnected"
   let cause = '?'; try { cause = performance.getEntriesByType('navigation')[0]?.type ?? '?'; } catch { /* old UA */ }
   tee(`[boot] cause=${cause} host=${location.host} ${location.pathname}${location.search.replace(/key=[^&]+/, 'key=…')} ua=${navigator.userAgent.slice(0, 120)}`);
 }
@@ -206,7 +161,6 @@ export function report(context, err) {
   const suppressed = now < rec.nextAt;
   if (rec.n === 1 || rec.n % 20 === 0) tee(`[report] ${context}: ${message} ×${rec.n} :: ${String(err?.stack ?? '').split('\n').slice(1, 4).join(' | ').slice(0, 600)}`);
   if (!suppressed) {
-    // the 1st, then a gap that grows 2 s per repeat (2 s, 4 s, 6 s… capped at 60 s): enough to show a fault is ongoing, not enough to drown
     rec.nextAt = now + Math.min(60000, 2000 * rec.n);
     console.error(context, err, rec.n > 1 ? `(×${rec.n})` : '');
     errorSink?.(context, rec.n > 1 ? `${message} (×${rec.n})` : message);
@@ -216,8 +170,6 @@ export function report(context, err) {
 }
 globalThis.addEventListener?.('unhandledrejection', (e) => report('async', e.reason));
 globalThis.addEventListener?.('error', (e) => report('uncaught', e.error ?? e.message));
-
-// ------------------------------------------------------------ misc helpers
 
 /** Shortest signed angular difference, a → b. Used everywhere yaw is lerped. */
 export function angleDelta(a, b) {
@@ -235,17 +187,11 @@ export async function parallelMap(items, fn, limit = 6) {
   }));
 }
 
-// ---- per-participant colour --------------------------------------------------
-// Each participant gets a colour negotiated from the names present (a hashed preference, below) — the SAME colour in
-// every client, with no server state; a newcomer can move someone else's. A curated palette (legible on the dark panel, mutually
-// distinct) rather than a hue wheel; amber and mint are absent because the UI uses them for
-// "you were mentioned" and "link/accent".
 const NAME_COLORS = [
   '#7cc4ff', '#ff9fc4', '#b8e06a', '#ffab6b',
   '#c4a6ff', '#6ee0d0', '#ff9a8f', '#9fb8ff',
   '#e9a6ff', '#7fe0a0', '#d8c470', '#62d3f0',
 ];
-/** FNV-1a: cheap, and spreads short similar names (bot1/bot2) far apart. */
 function preferredColor(name) {
   let h = 0x811c9dc5;
   const s = String(name ?? '').toLowerCase();
@@ -256,10 +202,7 @@ function preferredColor(name) {
   return NAME_COLORS[h % NAME_COLORS.length];
 }
 
-// The hash is a PREFERENCE (twelve colours, six people: ~78% chance of a collision); the people present negotiate.
-// Every client runs the same assignment over the same roster (sorted names, linear-probe when taken), so it is
-// identical everywhere with no wire bytes. People who have left keep their colour (their lines are on screen).
-const claimed = new Map();   // name -> colour, sticky once assigned
+const claimed = new Map();
 
 /** The colour to draw `name` in, anywhere in the UI. */
 export function colorFor(name) {

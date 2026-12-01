@@ -1,18 +1,3 @@
-/**
- * seat-accept — the operator's half of the seat-profile lifecycle (#101). Acceptance has no HTTP path on purpose:
- * an accepted profile moves every wearer of an avatar, so it is done on the box with a review receipt. This edits
- * the store the server serves (OPT_DIR/seats/profiles.json); a running server notices by mtime (server/seats.ts)
- * and pushes `avatar-profile-updated` itself.
- *
- *   bun run tools/operator/seat-accept.ts list
- *   bun run tools/operator/seat-accept.ts propose <derivation.json> [--operator name] [--allow-unrostered]
- *   bun run tools/operator/seat-accept.ts accept <avatar> <pose> --receipt <url> --by <reviewer> --expect-rev <n>
- *
- * `propose` names the operator who carried the file in (a local door has no HTTP proposer to attribute).
- * `--expect-rev` is mandatory: if the store moved since `list`, accept refuses rather than bless an unreviewed record.
- */
-
-// the server's own store (server/config.ts OPT_DIR, LIBRARY_DIR, PATCH_DIR): the file a running server serves
 import { seatStore as store } from "../../server/seats.ts";
 
 const args = process.argv.slice(2);

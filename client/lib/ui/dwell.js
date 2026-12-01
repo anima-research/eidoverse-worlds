@@ -1,12 +1,4 @@
-// dwell — ONE way for "the pointer has rested on this for a beat". A mouse resting on a nameplate, a VR
-// laser resting on a nameplate, on a panel control with a tooltip, on a panel's handle or resizer: each asks a dwell
-// tracker keyed on what the pointer rests on. The key changes → the clock restarts; the same key for DWELL_MS → ripe.
-//
-// In VR the key is what the laser HOLDS (xr.js), so the pointer's stickiness carries through: a drift within the stay
-// margin keeps the same key and the dwell keeps counting; a hand that moves on to the next button starts it again.
-// Pure (no DOM, no THREE): test/client/dwell-test.mjs runs it.
-
-export const DWELL_MS = 300;   // the nameplate card's hover delay, now everyone's
+export const DWELL_MS = 300;
 
 /** A tracker. step(key, now) each frame (null: resting on nothing); ripe(now) once the same key has held DWELL_MS. */
 export function makeDwell(ms = DWELL_MS) {

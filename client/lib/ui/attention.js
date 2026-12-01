@@ -1,6 +1,3 @@
-// Private attention UI. No wire writes, audio receive consent, TTS, world
-// volume, or positional audio. The shared context only supplies the clock and
-// destination; each short tone owns its gain. Missed notices are never queued.
 import { audioContext } from '../audio/audioctx.js';
 import { createAttentionGate } from './attention-policy.js';
 
@@ -77,7 +74,6 @@ function unlock() {
   if (!prefs.enabled || !prefs.volume) return;
   try {
     const ctx = audioContext();
-    // Unlock future notices only. No sound is scheduled on this promise.
     if (ctx.state === 'running') return;
     ctx.resume().then(() => {
       if (ctx.state === 'running') showStatus('Private live mentions; chat highlights remain on.');
@@ -91,15 +87,11 @@ export function initAttention({ bus, me, scope, mentions }) {
   gate = createAttentionGate({ me, scope, mentions, play: playNotice });
   bus.on('participant-session', gate.participant);
   bus.on('participant-sessions', gate.roster);
-  // A departure keeps the sender's utterance memory: a reconnect of the same
-  // page leaves, then arrives with the same session. A changed session, at an
-  // arrival or in a snapshot, clears it (attention-policy.js participant()).
   bus.on('live-entry', gate.say);
   for (const event of ['pointerdown', 'keydown', 'touchend']) addEventListener(event, unlock, { passive: true });
 }
 
 async function preview() {
-  // Clicking Preview explicitly requests a local sample, even while disabled.
   try {
     const ctx = audioContext();
     await ctx.resume();
@@ -110,7 +102,6 @@ async function preview() {
   } catch { showStatus('Attention audio unavailable; chat highlights remain on.'); }
 }
 
-/** Mounted into the chat gear in both full and renderer-free clients. */
 export function mountAttentionControls(parent) {
   const box = document.createElement('div');
   box.innerHTML = `
@@ -137,7 +128,7 @@ export function mountAttentionControls(parent) {
   sound.onchange = () => setAttentionPrefs({ sound: sound.value });
   volume.oninput = () => {
     setAttentionPrefs({ volume: Number(volume.value) / 100 });
-    unlock(); // raising a saved zero volume is also an intentional audio gesture
+    unlock();
   };
   box.querySelector('[data-attention="preview"]').onclick = preview;
   parent.append(box);

@@ -13,8 +13,6 @@
 import { createHash } from "node:crypto";
 import { MCPL_ADVERTISEMENT } from "./declaration.ts";
 
-// ── JCS (RFC 8785) ──────────────────────────────────────────────────────────
-
 const SHORT_ESCAPES: Record<number, string> = {
   0x08: "\\b", 0x09: "\\t", 0x0a: "\\n", 0x0c: "\\f", 0x0d: "\\r",
   0x22: '\\"', 0x5c: "\\\\",
@@ -73,8 +71,6 @@ function jcs(value: unknown): string {
   throw new ManifestDigestError("unserializable", typeof value);
 }
 
-// ── §17.2 normalization ─────────────────────────────────────────────────────
-
 export class ManifestDigestError extends Error {
   constructor(public readonly code: string, detail: string) {
     super(`${code}: ${detail}`);
@@ -83,7 +79,6 @@ export class ManifestDigestError extends Error {
 
 const IDENT_RE = /^[A-Za-z0-9._:*-]+$/;
 
-/** Object-keyed shape only ("*" = any member name). */
 const SET_PATHS = [
   ["featureSets", "*", "uses"],
   ["featureSets", "*", "tagOntology", "coreTags"],
@@ -92,8 +87,6 @@ const SET_PATHS = [
 
 const ROOT_NON_CAPABILITY = new Set(["version", "revision", "featureSets"]);
 
-/** featureSets-subtree identifier positions, as the corpus's identifierPositions: "#key" = member names, "[]" =
- *  array elements. Capability member names at every depth are normalize()'s isCapMember branch. */
 const IDENT_PATHS = [
   ["featureSets", "#key"],
   ["featureSets", "*", "uses", "[]"],
@@ -110,7 +103,6 @@ const IDENT_PATHS = [
 
 function pathMatches(path: string[], pattern: string[]): boolean {
   if (path.length !== pattern.length) return false;
-  // list indices are recorded as "[i]" and never match "*" (the array-form featureSets shape hashes verbatim)
   return pattern.every((want, i) => (want === "*" ? path[i] !== "[i]" : want === path[i]));
 }
 
@@ -126,7 +118,6 @@ function normalize(value: unknown, path: string[]): unknown {
   if (Array.isArray(value)) {
     const items = value.map((v) => normalize(v, [...path, "[i]"]));
     const allStrings = items.every((it) => typeof it === "string");
-    // totality: set semantics and identifier checks only for the all-string shape; a mixed array goes verbatim to JCS
     if (allStrings && isIdentPath([...path, "[]"])) {
       for (const it of items) checkIdent(it, path.join(".") + "[]");
     }
@@ -142,7 +133,6 @@ function normalize(value: unknown, path: string[]): unknown {
   if (value !== null && typeof value === "object") {
     const out: Record<string, unknown> = {};
     for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
-      // capability member names at EVERY depth: everything outside the featureSets/version/revision root members
       const inCapSubtree = path.length === 0 ? !ROOT_NON_CAPABILITY.has(k) : !ROOT_NON_CAPABILITY.has(path[0]);
       if (inCapSubtree || isIdentPath([...path, "#key"])) checkIdent(k, [...path, k].join("."));
       out[k] = normalize(v, [...path, k]);
@@ -151,8 +141,6 @@ function normalize(value: unknown, path: string[]): unknown {
   }
   return value;
 }
-
-// ── Public surface ──────────────────────────────────────────────────────────
 
 /** Root `revision` stripped (§17.2). */
 export function canonicalManifestJson(manifest: Record<string, unknown>): string {

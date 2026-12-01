@@ -1,13 +1,3 @@
-// server/livehost.ts — a world as a running server holds it: the authority (shared/protocol/authority.js) over one directory,
-// with every view the authority reads kept incrementally:
-//   state    the strict fold, advanced per appended entry (copy-on-write, so a held state never changes under its holder);
-//            a purge refolds from the log (purge is retroactive)
-//   sim      the sim layer as a running folder (simFolder), viewed at the authority's clock
-//   index    id → seqs of the change entries that touch it
-//   clock    monotonic: max(wall clock, every ts already written)
-//   presence the authority's presence plane (bodies, holds): memory only, except consent (CONSENT_FILE below)
-// The log is <dir>/world.jsonl (spec/PROTOCOL.md §2.4); blobs are <dir>/blobs/sha256-<hex>.json, named by the hash of their JCS
-// bytes, verified on read. Each line is appended and fsynced (durable.ts) before the request returns.
 import fs from "node:fs";
 import path from "node:path";
 import { custodyFileIn } from "./keyfiles.ts";
@@ -27,7 +17,7 @@ import { openTail } from "./lazylog.ts";
 import { cloneState } from "../shared/protocol/fold.js";
 import { seedPurgedSeqs } from "../shared/protocol/authority/storage.js";
 
-type Any = any; // the authority is JSDoc-typed JS; the server holds it structurally
+type Any = any;
 
 
 /** Apply one change entry's ops to a COPY of st that shares every entity the entry doesn't touch. */
@@ -67,21 +57,18 @@ export function openLive(dir: string, name: string, opts: LiveOpts = {}) {
   const logPath = path.join(dir, "world.jsonl");
   const blobDir = path.join(dir, "blobs");
   const cache = opts.stateCache, refused = (why: string) => { if (!(opts as Any)[RETRY]) console.warn(`[world:${name}] fold cache not used (${why}): folded from genesis`); };
-  // a cache with views (server/foldviews.ts) lets the boot read genesis and the tail only; the prefix loads line by line on demand
   const cfile = cache ? readCacheFile(dir, refused) : null;
   const lazy = cfile?.views && cfile.at && !opts.eager ? openTail(logPath, cfile.coversIndex, cfile.coversHead, cfile.at, refused) : null;
-  const V = lazy ? cfile.views : null, from0 = lazy ? cfile.coversIndex : 0;   // from0: the first line read at boot
-  let logEnd = 0, lastStart = 0, genEnd = 0;   // where the head line sits in the file (the next cache's offsets)
+  const V = lazy ? cfile.views : null, from0 = lazy ? cfile.coversIndex : 0;
+  let logEnd = 0, lastStart = 0, genEnd = 0;
   let entries: Any[];
-  let torn = false;   // a torn last line is cut only after the governance check below, so its refusal changes nothing
+  let torn = false;
   if (lazy) { entries = lazy.entries; genEnd = cfile.at.g; logEnd = lazy.size; lastStart = lazy.lastStart; }
   else { const buf = readLogBytes(logPath, { cut: false }); entries = readLog(buf).map(posAt); torn = fs.existsSync(logPath) && fs.statSync(logPath).size !== buf.length;
     logEnd = buf.length; genEnd = buf.indexOf(0x0a) + 1; lastStart = logEnd ? buf.lastIndexOf(0x0a, logEnd - 2) + 1 : 0; }
-  // governance is reserved (§13): this server neither writes nor validates governance entries, so it refuses to serve a world
-  // holding one rather than fold past it and write on (a cache with views is never written over one)
   { let g = -1; for (let s = from0; s < entries.length; s++) if (isE(entries[s]) && entries[s].kind === "governance") { g = s; break; }
     if (g >= 0) throw new Error(`"${name}" can't be served: its log holds a governance entry at seq ${g}, and governance is reserved in this server (PROTOCOL §13): it can't check who that entry made the writer, so it won't write after it. Nothing was changed.`); }
-  if (torn && !opts.readOnly) readLogBytes(logPath);   // cuts it (and says so); the bytes kept are the ones read above
+  if (torn && !opts.readOnly) readLogBytes(logPath);
   const blobPath = (h: string) => path.join(blobDir, `${String(h).replace(/[^a-z0-9]/g, "-")}.json`);
   const getBlob = (h: string) => {
     if (!/^sha256:[0-9a-f]{64}$/.test(String(h))) throw new Error(`not a blob name: ${h}`);
@@ -94,7 +81,6 @@ export function openLive(dir: string, name: string, opts: LiveOpts = {}) {
     putBlobFile(blobPath(h), s, h);
     return h;
   };
-  // the clock: never behind anything already written, never backwards
   let lastNow = 0;
   for (let i = entries.length - 1; i >= 0; i--) if (isE(entries[i]) && Number.isInteger(entries[i].ts)) { lastNow = entries[i].ts; break; }
   const wall = opts.now ?? (() => Date.now());
@@ -103,8 +89,6 @@ export function openLive(dir: string, name: string, opts: LiveOpts = {}) {
   // and `now` then holds still. A host that brings its own clock is paced by it.
   const pace = opts.pace ?? (opts.now ? now : () => performance.now());
 
-  // the live sequencer key is checked against the log before any write (docs/decisions/LOG-VOCABULARY.md §F F-5); a missing or
-  // other key serves the world read-only, and no replacement is ever minted
   const custodyFile = opts.custodyFile ?? custodyFileIn(path.dirname(dir));
   const cv = custodyVerdict(custodyFile, entries, from0);
   if (!cv.ok) console.warn(`[world:${name}] read-only: ${cv.why} (expected ${cv.expected}, held ${cv.held ?? "none"}); no key is minted`);
@@ -121,13 +105,8 @@ export function openLive(dir: string, name: string, opts: LiveOpts = {}) {
 
   if (!lazy && !opts.readOnly) dropPurgedLeftovers(dir, entries, blobPath, cfile);
 
-  // ---- the views, built once from the log (or seeded from the cache's, at its covered line), then advanced per entry ----
-  // a cache's views that don't fit (a hand edit, a bad disk) throw somewhere below: the boot reads the whole log instead
   try {
   let X = logIndex();
-  // the sim starts from the last valid checkpoint (authority checkpointSim): blob present and hashing to its name, written right
-  // after the entry it says, no purge after it, an engine this host carries, and the cut's sim hashing to the recorded digest.
-  // Anything else: from genesis.
   const ckpt = (() => {
     let lastPurge = -1; for (let s = entries.length - 1; s >= from0; s--) if (isE(entries[s]) && entries[s].kind === "redaction") { lastPurge = s; break; }
     const cands = function* () { for (let s = entries.length - 1; s > Math.max(lastPurge, from0 - 1); s--) yield s; if (V && lastPurge < 0) for (let k = V.ckpts.length - 1; k >= 0; k--) if (V.ckpts[k] < from0) yield V.ckpts[k]; };
@@ -135,28 +114,22 @@ export function openLive(dir: string, name: string, opts: LiveOpts = {}) {
       const b = e.body ?? {}; if (b.seq !== s - 1 || typeof b.state !== "string") { w.log?.(`checkpoint at ${s} malformed; skipped`); continue; }
       let blob: Any; try { blob = getBlob(b.state); } catch (err) { console.warn(`[world:${name}] checkpoint ${s}: ${(err as Error).message}; skipped`); continue; }
       let cut: Any = null; try { const j = blob?.snapshotJson; cut = typeof j === "string" ? JSON.parse(j) : null; } catch { cut = null; }
-      if (cut?.clock === null && cut.sim?.tick === null) { cut.clock = b.clock; cut.sim.tick = b.tick; }   // a blob shared by checkpoints: the time is the entry's (checkpointSim)
+      if (cut?.clock === null && cut.sim?.tick === null) { cut.clock = b.clock; cut.sim.tick = b.tick; }
       if (!cut?.spec || !carried(cut.spec) || !cut.sim || digestOf(cut.sim) !== b.sim) { console.warn(`[world:${name}] checkpoint ${s}: ${!cut ? "no cut in the blob" : !carried(cut.spec) ? `engine ${cut.spec?.engine}@${cut.spec?.build} not carried` : "digest mismatch"}; skipped`); continue; }
       return { seq: s, cut }; }
     return null;
   })();
-  // the strict fold: from the derived cache when it is this log's (server/statecache.ts), else from genesis
   const hit = lazy ? checkCache(cfile, entries, refused) : cache ? readCache(dir, entries, refused) : null;
-  // the sim starts from the cache's line when the world has no engine there (V.sim), or from a checkpoint in the tail
   const simCover = !!(V?.sim && hit && (!ckpt || ckpt.seq < hit.coversIndex));
-  const atCover = hit && (simCover || (ckpt && V && ckpt.seq < hit.coversIndex && V.lastChange <= ckpt.seq)) ? cloneState(hit.base) : null;   // the fold at the covered line (no change since the checkpoint: the fold there too)
+  const atCover = hit && (simCover || (ckpt && V && ckpt.seq < hit.coversIndex && V.lastChange <= ckpt.seq)) ? cloneState(hit.base) : null;
   const resumed = hit ? resumeFold(hit, entries, refused, ckpt && ckpt.seq >= hit.coversIndex ? ckpt.seq : undefined) : null;
-  if (lazy && !resumed) return openLive(dir, name, { ...opts, eager: true, [RETRY]: true } as LiveOpts);   // the tail needs the whole log (said above): read it all
+  if (lazy && !resumed) return openLive(dir, name, { ...opts, eager: true, [RETRY]: true } as LiveOpts);
   let st = resumed?.st ?? fold(entries);
-  let cachedAt = resumed ? hit!.coversIndex : -1;   // the line the cache on disk covers (-1: none to trust)
-  // the cut carries the engine and what's lifted/launched, not the fold: the layer's engine view needs the state AT the
-  // cut (else the first edit after a reopen removes the thing from the engine)
+  let cachedAt = resumed ? hit!.coversIndex : -1;
   const useCk = ckpt && !simCover ? ckpt : null;
-  // no fold at the checkpoint in hand: it and the sim's replay read the prefix, so a tail boot loads it in one read
   const ckptSt = useCk ? (resumed?.snap ?? atCover ?? (lazy?.prefix.loadAll(), fold(entries, { until: useCk.seq }))) : null;
-  const ckptAtBoot = ckptSt && cloneState(ckptSt);   // the sim folds onto ckptSt
+  const ckptAtBoot = ckptSt && cloneState(ckptSt);
   const simFrom = useCk ? { ...useCk.cut, st: ckptSt } : simCover ? simFromCut(V, atCover, entries[hit!.coversIndex].ts) : null;
-  // the clock starts no earlier than the cut the engine resumes from, or the last checkpoint's: a folder never runs back
   for (let s = entries.length - 1; s >= from0; s--) { const e = entries[s]; if (isE(e) && e.kind === "physics" && e.verb === "checkpoint") { if (Number.isFinite(e.body?.clock)) lastNow = Math.max(lastNow, Math.floor(e.body.clock)); break; } }
   if (Number.isFinite(simFrom?.clock)) lastNow = Math.max(lastNow, Math.floor(simFrom!.clock));
   let sim = simFolder(entries, { models: opts.simModels ?? {}, purged: lazy ? new Map() : redactionsIn(entries), ...(simFrom ? { from: simFrom } : {}) });
@@ -171,64 +144,55 @@ export function openLive(dir: string, name: string, opts: LiveOpts = {}) {
   w.prefixOnDisk = () => lazy?.prefix.onDisk() ?? 0;
   const loadPrefix = () => lazy?.prefix.loadAll();
   w.actors = () => X.actors; w.saySeqs = () => X.says;
-  w.viewsNow = () => captureViews(w, X, sim.view());   // what a cache written now would carry (the suites compare it)
+  w.viewsNow = () => captureViews(w, X, sim.view());
   if (opts.simCheckpoint?.every) w.simCheckpointEvery = opts.simCheckpoint.every;
 
-  // a world that holds scripts starts its sandbox processes now, so its first activation doesn't wait for one
   if (st.status === "ok" && Object.values(st.entities ?? {}).some((e: Any) => Object.keys(e.c).some((k) => k.startsWith("script:")))) w.scripts?.warm?.();
   w.state = () => st;
-  w.sim = () => sim.view(w.now()); // the authority's clock: one per request (authority.js request pins it)
+  w.sim = () => sim.view(w.now());
   w.simCapTs = (maxTicks: number) => sim.capTs(maxTicks);
-  w.simPeek = () => sim.view();   // where the engine stands, without advancing it (checks)
+  w.simPeek = () => sim.view();
   w.touching = (id: string) => X.touching.get(id) ?? [];
   const resim = () => { loadPrefix(); const bad = new Set(st.diagnostics.filter(([, c]: Any) => String(c).startsWith("malformed")).map(([q]: Any) => q));
     sim = simFolder(entries, { models: opts.simModels ?? {}, purged: redactionsIn(entries) });
     if (st.status === "ok") for (let s = 0; s < entries.length; s++) if (isE(entries[s]) && !bad.has(s)) sim.feed(s); };
-  // the fold at the last sim checkpoint (saveCache): written here, or the one a cache covering it booted from, so the next save
-  // keeps covering it while it is near the head
   let atCk: { seq: number; st: Any } | null = useCk && resumed?.snap && hit!.coversIndex === useCk.seq ? { seq: useCk.seq, st: ckptAtBoot } : null;
   const baseAppend = w.append;
   w.append = (e: Any, token: Any) => {
     const seq = baseAppend(e, token); const x = entries[seq];
     lastStart = logEnd; logEnd += x.bytes + 1; if (seq === 0) genEnd = logEnd;
     if (x.kind === "redaction") { loadPrefix(); viewsAfterPurge(w); }
-    if (x.kind === "genesis" || x.kind === "redaction") st = fold(entries); // genesis starts the world; a purge is retroactive (L1)
+    if (x.kind === "genesis" || x.kind === "redaction") st = fold(entries);
     else if (x.kind === "change") st = applyShared(st, opsOf(x), seq);
-    if (x.kind === "redaction") for (const e of entries) if (isE(e) && e.kind === "physics" && e.verb === "checkpoint" && typeof e.body?.state === "string") {   // the purged bytes may sit in a cut: gone (§12)
-      try { fs.unlinkSync(blobPath(e.body.state)); } catch { /* already gone */ } }
+    if (x.kind === "redaction") for (const e of entries) if (isE(e) && e.kind === "physics" && e.verb === "checkpoint" && typeof e.body?.state === "string") {
+      try { fs.unlinkSync(blobPath(e.body.state)); } catch { } }
     X.add(seq, x);
-    // a purge is retroactive, so the engine's world is rebuilt from the whole log with it, as a fresh reader would fold it
-    // (the sim fold reads a purged physical value as no body); a checkpoint can't stand in, since it may hold the purged bytes
     if (x.kind === "redaction") resim();
     else if (st.status === "ok") sim.feed(seq);
     if (x.kind === "redaction") atCk = null;
-    else if (x.kind === "physics" && x.verb === "checkpoint") atCk = { seq, st };   // a held state never changes (applyShared)
-    if (cache) { if (x.kind === "redaction") { dropCache(dir); cachedAt = -1; }   // the cache may hold the purged bytes (§12)
-      if (seq - cachedAt >= cache.every || seq === atCk?.seq) saveCache(); }   // synchronous on purpose: ~17 ms per 1000 entries
+    else if (x.kind === "physics" && x.verb === "checkpoint") atCk = { seq, st };
+    if (cache) { if (x.kind === "redaction") { dropCache(dir); cachedAt = -1; }
+      if (seq - cachedAt >= cache.every || seq === atCk?.seq) saveCache(); }
     opts.onAppend?.(seq, x);
     return seq;
   };
-  /** write the fold cache if it is behind the log (a clean shutdown; every `every` entries; a sim checkpoint). It covers the last
-   *  sim checkpoint when that is under `every` behind the head, so a boot's cut takes its state from the resume, never a second
-   *  fold from genesis. Never throws: it is only a cache */
   const saveCache = () => { if (!cache || entries.length - 1 <= cachedAt) return;
-    const near = atCk && entries.length - 1 - atCk.seq < cache.every; if (near && cachedAt === atCk!.seq) return;   // already covers it
+    const near = atCk && entries.length - 1 - atCk.seq < cache.every; if (near && cachedAt === atCk!.seq) return;
     const [at, s] = near ? [atCk!.seq, atCk!.st] : [entries.length - 1, st];
-    try { const views = at === entries.length - 1 && viewsCarried(s, X) ? captureViews(w, X, sim.view()) : null;   // the views are the head's
+    try { const views = at === entries.length - 1 && viewsCarried(s, X) ? captureViews(w, X, sim.view()) : null;
       if (writeCache(dir, entries, s, at, views && { views, bytes: { g: genEnd, start: lastStart, end: logEnd } })) cachedAt = at; }
     catch (x) { console.warn(`[world:${name}] fold cache not written: ${(x as Error).message}`); } };
   w.saveCache = saveCache;
   w.bootedFromCache = resumed ? hit!.coversIndex : null;
-  // the background re-derive: a Worker folds and chains the covered lines from genesis; a disagreement is a bug, never an outage
   w.cacheChecked = !hit || !resumed ? Promise.resolve(null) : verifyCache(path.join(dir, "world.jsonl"), hit.coversIndex, V ? { sim: !!V.sim } : null).then((r: Any) => {
     if (r.error) { console.warn(`[world:${name}] the fold cache (line ${hit.coversIndex}) couldn't be verified (${r.error}): kept, checked again at the next boot`); return null; }
     const agrees = r.digest === hit.digest && r.head === hit.coversHead && r.n === hit.coversIndex + 1 && (!V || r.views === hit.viewsDigest);
     if (agrees) return true;
     console.error(`[world:${name}] BUG: the fold cache (${CACHE_FILE}, line ${hit.coversIndex}) disagrees with the log folded from genesis (${r.head !== hit.coversHead ? "chain head" : r.digest !== hit.digest ? "state" : "views"}): discarded it and refolded from the log; please report this`);
     dropCache(dir); cachedAt = -1; atCk = null;
-    if (V) { try { loadPrefix(); } catch (x) {   // the file's lines aren't the ones the cache counted: every seq here may be off, so no write until a reopen reads it whole
+    if (V) { try { loadPrefix(); } catch (x) {
         w.wedged.log = `the log on disk isn't the one its fold cache described (${(x as Error).message}); restart the server`; console.error(`[world:${name}] ${w.wedged.log}: writes refused until then`); return false; }
-      X = logIndex(); entries.forEach((e, s) => X.add(s, e)); resetViews(w); }   // the seeded views go: every one rebuilt from genesis
+      X = logIndex(); entries.forEach((e, s) => X.add(s, e)); resetViews(w); }
     st = fold(entries); resim(); cache?.onRefold?.();
     return false;
   }).catch((x: Any) => { console.error(`[world:${name}] the fold cache's re-derive failed: ${x?.message ?? x}`); return null; });
@@ -236,24 +200,20 @@ export function openLive(dir: string, name: string, opts: LiveOpts = {}) {
   } catch (x) { if (!lazy) throw x; refused(`its views don't fit the log: ${(x as Error)?.message ?? x}`); return openLive(dir, name, { ...opts, eager: true, [RETRY]: true } as LiveOpts); }
 }
 
-/** What a crash between a purge's line and its unlinks left: every checkpoint blob from before the last purge (unless a later
- *  checkpoint shares it) and a fold cache not read as covering it. Done at each whole-log boot. */
 function dropPurgedLeftovers(dir: string, entries: Any[], blobPath: (h: string) => string, cfile: Any) {
   let last = -1; for (let s = entries.length - 1; s >= 0; s--) if (isE(entries[s]) && entries[s].kind === "redaction") { last = s; break; }
   if (last < 0) return;
   const ck = (e: Any) => isE(e) && e.kind === "physics" && e.verb === "checkpoint" && typeof e.body?.state === "string";
   const after = new Set<string>(); for (let s = last + 1; s < entries.length; s++) if (ck(entries[s])) after.add(entries[s].body.state);
-  for (let s = 0; s < last; s++) if (ck(entries[s]) && !after.has(entries[s].body.state)) try { fs.unlinkSync(blobPath(entries[s].body.state)); } catch { /* gone */ }
-  if (!(Number.isInteger(cfile?.coversIndex) && cfile.coversIndex >= last)) dropCache(dir);   // one this boot didn't read is derived: it goes too
+  for (let s = 0; s < last; s++) if (ck(entries[s]) && !after.has(entries[s].body.state)) try { fs.unlinkSync(blobPath(entries[s].body.state)); } catch { }
+  if (!(Number.isInteger(cfile?.coversIndex) && cfile.coversIndex >= last)) dropCache(dir);
 }
 
-/** Every view a boot seeded, gone, so each rebuilds from genesis at its next read (a re-derive that disagreed). */
 function resetViews(w: Any) { for (const k of ["__actIndex", "__guests", "ckptScan", "__orphans"]) delete w[k]; w.__ever.n = 0; w.__ever.ids = new Set(); seedPurgedSeqs(w, 0); w.seedHead(-1, null); }
-/** Fold and chain a log's first coversIndex+1 lines in a Worker (server/statecache-verify.ts): {digest, head, n, views?} or {error}. */
 function verifyCache(logPath: string, coversIndex: number, views: { sim: boolean } | null = null): Promise<Any> {
   return new Promise((resolve) => {
     let worker: Worker; try { worker = new Worker(new URL("./statecache-verify.ts", import.meta.url).href); } catch (x) { resolve({ error: `no worker: ${(x as Error).message}` }); return; }
-    const done = (r: Any) => { try { worker.terminate(); } catch { /* gone */ } resolve(r); };
+    const done = (r: Any) => { try { worker.terminate(); } catch { } resolve(r); };
     worker.onmessage = (ev: MessageEvent) => done(ev.data);
     worker.onerror = (ev: Any) => done({ error: String(ev?.message ?? ev) });
     (worker as Any).unref?.();
@@ -261,7 +221,6 @@ function verifyCache(logPath: string, coversIndex: number, views: { sim: boolean
   });
 }
 
-/** Line 0 of the log at `p`, read (only the first 64 KiB is looked at), or null. */
 function genesisAt(p: string): any {
   if (!fs.existsSync(p)) return null;
   try {
@@ -283,9 +242,7 @@ export function loadConsent(dir: string): Any {
   const tables = Object.create(null); for (const [who, t] of Object.entries<Any>(v.consent ?? {})) tables[who] = protoless(t);
   return { consent: tables, ...(v.consentShape !== undefined ? { consentShape: v.consentShape } : {}) };
 }
-// the authority's tables are prototype-less (consent.js bag): the loaded ones are too
 const protoless = (v: Any): Any => (v && typeof v === "object" && !Array.isArray(v) ? Object.assign(Object.create(null), Object.fromEntries(Object.entries(v).map(([k, x]) => [k, protoless(x)]))) : v);
-/** savePresence for a live host: writes the consent part, only when it changed (fsutil.writePrivate: 0600, temp + rename) */
 function saveConsent(dir: string) {
   let last: string | null = null;
   return (p: Any) => { const s = JSON.stringify(Object.fromEntries(CONSENT_KEYS.filter((k) => p?.[k] !== undefined).map((k) => [k, p[k]])));

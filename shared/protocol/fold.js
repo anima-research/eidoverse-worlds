@@ -1,31 +1,16 @@
-// The fold (PROTOCOL §1 L1, §2.3, §2.4). It knows nothing about any component type: it creates entities,
-// replaces component values, deletes components and entities. It reads only the entry: never a blob, never the authority.
-// It is total: a malformed entry shapes nothing and is named in diagnostics, never in the world. A version it
-// doesn't implement gives "unknown version" and no world.
-// sha256 comes from ./hash.js (sync, no node: imports) so the browser imports this file as-is. The conformance suite
-// (Python reference reader vs this file) is test/protocol/compare.ts.
 import { sha256 } from "./hash.js";
 import { checkRequires, featureDecision, KNOWN_FEATURES } from "./features.js";
 import { checkProvenance } from "./provenance.js";
 
-// §2.4: genesis says which log this is and which protocol reads it, in upstream's established shape: {dialect:
-// "eidoverse-log", v: N}. v 1–2 was the first world log, 3 the deterministic-sim amendment, 4 this protocol (spec/PROTOCOL.md,
-// "Version history"). The number lives there and nowhere else.
 export const DIALECT = "eidoverse-log";
 export const VERSION = 4;
 const MAX_LINE = 1 << 20, MAX_DEPTH = 64, BIG = 2 ** 53;
-// §2.1 + §2.4: `ts` is the authority's admission time; `head`/`sig` mark chain points
-// The KERNEL (trial-kernel, PROTOCOL §4; shared/protocol/kernelspec.js pins these): the envelope, the kinds, the identity
-// grammar, the ops, genesis. A change to any of them is refused by the gate unless the same commit carries a translator,
-// a changelog line and old-reader/new-reader vectors (test/protocol/kernel-check.ts)
 export const ENVELOPE = new Set(["world", "kind", "ts", "actor", "cause", "op", "verb", "body", "head", "sig"]);
 export const KINDS = new Set(["genesis", "change", "request", "physics", "say", "redaction", "governance"]);
-// `op` on a change (the storage operation), `verb` on a request or physics entry (what was asked / the engine event), neither elsewhere
 export const WORD_OF = Object.freeze({ change: "op", request: "verb", physics: "verb" });
 /** The kinds whose whole body is purgeable (hashed as {commitment} in the chain skeleton, §12). */
 export const BODY_KINDS = Object.freeze(["request", "say", "physics"]);
 export const IDENT = "[a-z0-9-]{1,64}";
-// §2.3: entity ids are minted opaque ids or @world. `body:<identity>` is a reference, never an entity.
 export const ENTITY = /^(?:[a-z0-9-]{1,64}|@world)$/;
 const DOMAIN = "[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)*/";
 export const COMP = new RegExp(`^(?:${DOMAIN})?[a-z][a-z0-9-]*(?:@[1-9][0-9]{0,8})?(?::${IDENT})?$`);
@@ -35,9 +20,8 @@ export const isIdentity = (s) => typeof s === "string" && new RegExp(`^${IDENT}$
 
 export class Malformed { constructor(code, detail = "") { this.code = code; this.detail = String(detail).slice(0, 80); } }
 const bad = (code, detail) => { throw new Malformed(code, detail); };
-const PARSED = new WeakSet(); // objects this module built from text: already checked value by value
+const PARSED = new WeakSet();
 
-// ---------- strict I-JSON (RFC 7493) ----------
 export function parseLine(text) {
   if (text.length && text.charCodeAt(0) === 0xfeff) bad("ijson-bom");
   let i = 0;
@@ -70,7 +54,7 @@ export function parseLine(text) {
     NUM.lastIndex = i; const m = NUM.exec(text);
     if (!m) bad("json-syntax", `value at ${i}`);
     i += m[0].length; const s = m[0];
-    if (m[1] === undefined && m[2] === undefined) { // an integer lexeme must be exactly a binary64 (§1 L1)
+    if (m[1] === undefined && m[2] === undefined) {
       const n = BigInt(s); if (n === 0n && s[0] === "-") bad("ijson-negzero", s);
       const f = Number(s); if (!Number.isFinite(f)) bad("ijson-nonfinite", s.slice(0, 40));
       if (BigInt(f) !== n) bad("ijson-bigint", s.slice(0, 40));
@@ -132,7 +116,6 @@ function checkValue(v, depth = 0) {
 
 export const checkIJSON = (v) => checkValue(v, 0);
 
-// A log is UTF-8 JSONL; a line's 0-based position is its seq. Returns one item per line: an object or a Malformed.
 export function readLog(bytes) {
   if (typeof bytes === "string") bytes = new TextEncoder().encode(bytes);
   const lines = []; let start = 0;
@@ -148,7 +131,6 @@ export function readLog(bytes) {
   });
 }
 
-// ---------- JCS (RFC 8785) and the digest (§2.4) ----------
 export function jcs(v) {
   if (v === null || typeof v === "boolean") return String(v);
   if (typeof v === "number") return Object.is(v, -0) ? "0" : String(v);
@@ -181,10 +163,9 @@ export function canonicalView(st) {
 }
 export const digest = (st) => sha256(jcs(canonicalView(st)));
 
-// ---------- envelope and state bodies ----------
 export function checkEntry(e, seq) {
   if (e === null || typeof e !== "object" || Array.isArray(e)) bad("not-object");
-  if (Object.prototype.propertyIsEnumerable.call(e, "seq")) bad("seq-field"); // L1: the position is the seq (a reader may attach it, unenumerable, in memory)
+  if (Object.prototype.propertyIsEnumerable.call(e, "seq")) bad("seq-field");
   const extra = Object.keys(e).filter((k) => !ENVELOPE.has(k)); if (extra.length) bad("unknown-field", extra.sort().join(","));
   if (!KINDS.has(e.kind)) bad("kind", JSON.stringify(e.kind));
   for (const f of ["kind", "actor"]) if (typeof e[f] !== "string") bad("envelope", `${f} missing or not a string`);
@@ -194,9 +175,8 @@ export function checkEntry(e, seq) {
   if (e.kind === "change" || "cause" in e) { const c = e.cause; if (!(Number.isInteger(c) && c >= 0 && c < seq)) bad("cause", JSON.stringify(c)); }
   if (!PARSED.has(e)) for (const k of Object.keys(e)) checkValue(e[k], 1);
 }
-export const OP_FIELDS = { create: ["id"], delete: ["id", "comp"], set: ["id", "comp", "value", "salt", "commitment"] };   // `commitment` replaces value+salt once redacted
+export const OP_FIELDS = { create: ["id"], delete: ["id", "comp"], set: ["id", "comp", "value", "salt", "commitment"] };
 export const BATCH_FIELDS = ["ops", "cascade"];
-// A change entry as a flat list of ops. Any shape or grammar error anywhere makes the whole entry malformed.
 export function opsOf(e) {
   const { op: verb, body } = e;
   if (verb === "batch") {
@@ -205,7 +185,7 @@ export function opsOf(e) {
     if ("cascade" in body) cascadeCheck(body.cascade, body.ops.length);
     return body.ops.map((o, i) => {
       if (o === null || typeof o !== "object" || Array.isArray(o)) bad("batch-op", String(i));
-      if (o.op === "batch") bad("nested-batch", `op ${i}`); // L1: a batch never contains a batch
+      if (o.op === "batch") bad("nested-batch", `op ${i}`);
       return shapeOne(o.op, o, true, `op ${i}`);
     });
   }
@@ -215,10 +195,6 @@ export function opsOf(e) {
 export const isE = (e) => e && !(e instanceof Malformed) && typeof e === "object";
 /** An entry's ops, or [] when it has none to give (not a change, or malformed). */
 export const opsQuiet = (e) => { try { return opsOf(e); } catch { return []; } };
-// `cascade`: the indices of the ops in this batch that the AUTHORITY wrote as a consequence of the
-// asker's own ops (clearing the references to a thing the batch deleted; an undo putting such a reference back). The fold
-// applies them like any op; readers that derive authorship from the log (who set up a handler, who created a key) skip
-// them, so a follow-up never makes the asker the author of someone else's value. Strictly ascending, in range, non-empty.
 function cascadeCheck(f, n) {
   if (!Array.isArray(f) || !f.length) bad("batch-cascade", "not a non-empty array");
   f.forEach((k, i) => { if (!Number.isInteger(k) || k < 0 || k >= n || (i > 0 && k <= f[i - 1])) bad("batch-cascade", JSON.stringify(k)); });
@@ -229,24 +205,18 @@ export function cascadeOf(e) {
   return new Set(Array.isArray(f) ? f.filter(Number.isInteger) : []);
 }
 export function shapeOne(verb, b, inner, where) {
-  const allowed = Object.hasOwn(OP_FIELDS, verb) ? OP_FIELDS[verb] : null; if (!allowed) bad("op", `${where} ${JSON.stringify(verb)}`);   // never an inherited name (`constructor`)
+  const allowed = Object.hasOwn(OP_FIELDS, verb) ? OP_FIELDS[verb] : null; if (!allowed) bad("op", `${where} ${JSON.stringify(verb)}`);
   const extra = Object.keys(b).filter((k) => !(inner && k === "op") && !allowed.includes(k));
   if (extra.length) bad("op-field", `${where} ${extra.sort().join(",")}`);
   if (!isEntityId(b.id)) bad("entity-id", `${where} ${JSON.stringify(b.id)}`);
   if ((verb === "set" || "comp" in b) && !isComponent(b.comp)) bad("comp-name", `${where} ${JSON.stringify(b.comp)}`);
   const op = { op: verb, id: b.id }; if (b.comp !== undefined) op.comp = b.comp;
-  if (verb === "set" && "value" in b) op.value = b.value; // only an ABSENT value is "no value"; null is a value
-  // a value stripped to its commitment (§12: a redaction's work): marked, out of sight of JSON and spreads, for unnamedStubs and applyInPlace
+  if (verb === "set" && "value" in b) op.value = b.value;
   else if (verb === "set" && "commitment" in b) Object.defineProperty(op, "stripped", { value: true });
   return op;
 }
 
-// ---------- genesis (§2.4; §3d C1, H5, H6) ----------
-// body {dialect: "eidoverse-log", v: 4, nonce, rewindWindow?, parent?, owners: [[<key>…], …], quorum?, sequencer, requires?, provenance?}. A malformed
-// genesis means "no world"; an unknown v means "unknown version". A new feature is declared in `requires`, never by a
-// version bump; the fields are exact (a typo such as `rewind_n` is not a default).
 export const GENESIS_FIELDS = new Set(["dialect", "v", "nonce", "rewindWindow", "parent", "owners", "quorum", "sequencer", "requires", "provenance"]);
-// canonical unpadded base64url (one spelling per byte string), or null
 export function b64uDecode(s) {
   if (typeof s !== "string" || !/^[A-Za-z0-9_-]*$/.test(s) || s.length % 4 === 1) return null;
   // no Buffer here: the browser folds too. Decode, then re-encode: a non-canonical spelling (stray low bits) differs.
@@ -256,7 +226,6 @@ export function b64uDecode(s) {
 }
 const b64uEncode = (bytes) => { let t = ""; for (const x of bytes) t += String.fromCharCode(x); return btoa(t).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, ""); };
 const hexOf = (bytes) => Array.from(bytes, (x) => x.toString(16).padStart(2, "0")).join("");
-// §2.4 Keys, registration: ed25519:<base64url 32 bytes>, not small-order in any sign-bit encoding, y < p
 const SMALL_Y = new Set(["0100000000000000000000000000000000000000000000000000000000000000", "ecffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f",
   "0000000000000000000000000000000000000000000000000000000000000000", "c7176a703d4dd84fba3c0b760d10670f2a2053fa2c39ccc64ec7fd7792ac037a",
   "26e8958fc2b227b045c3f489f2ef98f0d5dfac05d3c63339b13802886d53fc05"]);
@@ -268,7 +237,6 @@ export function keyOk(k) {
   return !SMALL_Y.has(hexOf(y)) && BigInt("0x" + hexOf(Uint8Array.from(y).reverse())) < P25519;
 }
 const nat = (v, lo = 0) => Number.isInteger(v) && v >= lo;
-// null if well formed; else throws Malformed (the fields are exact: a stray one, `minor` included, is malformed)
 export function checkGenesis(b) {
   const extra = Object.keys(b).filter((k) => !GENESIS_FIELDS.has(k)); if (extra.length) bad("genesis-field", extra.sort().join(","));
   const n = b64uDecode(b.nonce); if (!n || n.length < 16) bad("genesis-nonce", JSON.stringify(b.nonce) ?? "missing");
@@ -282,18 +250,15 @@ export function checkGenesis(b) {
   if ("parent" in b) { const p = b.parent, hex = (x) => typeof x === "string" && /^[0-9a-f]{64}$/.test(x);
     if (!(p && typeof p === "object" && !Array.isArray(p) && Object.keys(p).sort().join() === "head,seq,world" && typeof p.world === "string" && p.world.startsWith("sha256:") && hex(p.world.slice(7)) && nat(p.seq) && hex(p.head)))
       bad("genesis-parent", JSON.stringify(p)); }
-  const r = checkRequires(b.requires); if (r) bad("genesis-requires", r.detail);   // §F F-1: what a reader must implement to read this world
-  if ("provenance" in b) { const p = checkProvenance(b.provenance); if (p) bad("genesis-provenance", p.code); }   // §F F-2: who wrote it
+  const r = checkRequires(b.requires); if (r) bad("genesis-requires", r.detail);
+  if ("provenance" in b) { const p = checkProvenance(b.provenance); if (p) bad("genesis-provenance", p.code); }
   return null;
 }
 
-// ---------- the fold ----------
 export function emptyState() {
-  const entities = Object.create(null); entities["@world"] = { born: 0, c: Object.create(null) }; // live from genesis
+  const entities = Object.create(null); entities["@world"] = { born: 0, c: Object.create(null) };
   return { status: "ok", v: VERSION, worldId: null, entities, diagnostics: [] };
 }
-// entries: what readLog returned, or entry objects. `until`: fold only change entries with seq <= until (redactions from
-// the whole log still apply: a redacted value is absent at every point in time).
 export function fold(entries, { until = Infinity } = {}) {
   const st = emptyState(); const d = (seq, code, detail = "") => st.diagnostics.push([seq, code, detail]);
   const ok = checkedEntries(entries, d);
@@ -304,7 +269,6 @@ export function fold(entries, { until = Infinity } = {}) {
   catch (x) { if (!(x instanceof Malformed)) throw x; d(0, "malformed:" + x.code, x.detail); return { ...st, status: "no-world", entities: null }; }
   st.worldId = worldIdOf(g);
   settledEntries(ok, st.worldId, d);
-  // §F F-1: a feature this reader doesn't implement, declared anywhere, means no world (never a partial fold)
   const fd = featureDecision(ok, KNOWN_FEATURES);
   if (fd.malformed) d(fd.malformed.seq, "malformed:" + fd.malformed.code, fd.malformed.detail);
   if (fd.unsupported) { d(fd.unsupported.seq, "unsupported-feature", fd.unsupported.ids.join(",")); return { ...st, status: "unsupported-feature", entities: null }; }
@@ -316,16 +280,11 @@ export function fold(entries, { until = Infinity } = {}) {
   }
   return st;
 }
-// the set op a redaction target names, if it sets a roles: value (§3d M11). A target that isn't a set stays the fold's
-// ordinary "redaction-target-not-a-value" diagnostic.
 function governanceTarget(e, op) {
   if (!e || e.kind !== "change" || !e.body || typeof e.body !== "object") return false;
   const o = e.op === "batch" ? (Array.isArray(e.body.ops) && Number.isInteger(op) ? e.body.ops[op] : null) : op === undefined ? { op: e.op, ...e.body } : null;
   return !!o && typeof o === "object" && o.op === "set" && typeof o.comp === "string" && o.comp.startsWith("roles:");
 }
-// The entries the fold reads, in two steps either side of its genesis checks (so its diagnostics keep their order): each line
-// checked alone, then, after genesis, a later genesis, another world's id and a bad ts nulled. acceptedEntries (redactionsIn, operator-bind) reads a
-// log through the same two, so the redactions a replay applies and the authors a bind counts are exactly the fold's.
 function checkedEntries(entries, d) {
   return entries.map((e, seq) => {
     if (e instanceof Malformed) { d(seq, "malformed:" + e.code, e.detail); return null; }
@@ -335,9 +294,7 @@ function checkedEntries(entries, d) {
 function settledEntries(ok, worldId, d) {
   for (let seq = 1; seq < ok.length; seq++) { const e = ok[seq]; if (!e) continue;
     if (e.kind === "genesis") { d(seq, "malformed:genesis-not-first"); ok[seq] = null; continue; }
-    if (e.world !== worldId) { d(seq, "malformed:world-mismatch", String(e.world)); ok[seq] = null; } }   // §2: another world's entry shapes nothing (tel0s D2, 11-06)
-  // §2.1: ts is an integer (ms) ≥ 0, required on every entry after genesis, never decreasing. A missing, fractional
-  // or decreasing ts makes that entry malformed (it shapes nothing and does not move the clock on).
+    if (e.world !== worldId) { d(seq, "malformed:world-mismatch", String(e.world)); ok[seq] = null; } }
   let lastTs = null;
   for (let seq = 1; seq < ok.length; seq++) { const e = ok[seq]; if (!e) continue; const t = e.ts;
     if (!(Number.isInteger(t) && t >= 0)) { d(seq, "malformed:ts", JSON.stringify(t) ?? "missing"); ok[seq] = null; continue; }
@@ -345,10 +302,6 @@ function settledEntries(ok, worldId, d) {
     lastTs = t; }
   return ok;
 }
-// §12: a set written as {commitment} with no value is a redaction's work. One no redaction names (none does, or the one naming it
-// is one the fold refuses, as any aimed at a roles: value) was changed outside the one rule that changes the record. It folds
-// as absent(redacted), unknown as every reader takes a redacted value (§1), never as the value before it, and the diagnostic
-// says so (commitment-unredacted: the line still shapes, so not malformed:). Said, not enforced: writes go on.
 function unnamedStubs(ok, redacted, d) {
   ok.forEach((e, seq) => { if (!e || e.kind !== "change") return;
     let ops; try { ops = opsOf(e); } catch (x) { if (x instanceof Malformed) return; throw x; }
@@ -368,14 +321,12 @@ function redactionsOf(ok, d) {
       if (!okT) { d(pseq, "redaction-target-bad", jcs(t).slice(0, 60)); continue; }
       if (t.seq >= pseq || t.seq <= 0) { d(pseq, "redaction-target-range", String(t.seq)); continue; }
       if (ok[t.seq]?.kind === "redaction") { d(pseq, "redaction-of-redaction-refused", String(t.seq)); continue; }
-      // §3d M11: a redaction never targets roles: (governance values are reversed by requests, never erased)
       if (governanceTarget(ok[t.seq], t.index)) { d(pseq, "redaction-target-governance", `seq ${t.seq}${t.index === undefined ? "" : ` index ${t.index}`}`); continue; }
       out.set(`${t.seq}:${t.index ?? "-"}`, pseq); d(pseq, "redaction", `seq ${t.seq}${t.index === undefined ? "" : ` index ${t.index}`}`);
     }
   });
   return out;
 }
-// REDACTED is kept as itself: wireState and the digest tell a redacted value from a value by identity
 const clone = (v) => (v === null || typeof v !== "object" || v === REDACTED ? v : JSON.parse(JSON.stringify(v)));
 function applyOp(st, seq, op, redactedBy, d) {
   const w = st.entities, { op: verb, id, comp } = op;
@@ -391,20 +342,14 @@ function applyOp(st, seq, op, redactedBy, d) {
   if (comp in ent.c) delete ent.c[comp]; else d(seq, "noop:delete-missing-comp", `${id}.${comp}`);
 }
 
-// A copy of a folded state that keeps null prototypes (so an id like "constructor" stays an ordinary key).
 export function cloneState(st) {
   const entities = Object.create(null);
   for (const id of Object.keys(st.entities)) { const c = Object.create(null); const e = st.entities[id];
     for (const k of Object.keys(e.c)) c[k] = clone(e.c[k]); entities[id] = { born: e.born, c }; }
   return { ...st, entities, diagnostics: [...st.diagnostics] };
 }
-// Apply ops to a state copy, as a fold of one more change entry would (the authority's preview of a write). A replay of a
-// logged entry passes its seq, the log's redactions and whether it is a batch, as applyInPlace takes them
 export const applyOps = (st, ops, seq = Infinity, redacted = null, batch = false) => applyInPlace(cloneState(st), ops, seq, redacted, batch);
-// A working copy for applying ops one at a time (the authority's admit, script elision): it shares every entity with `st`
-// until an op touches it, then copies that one entity (its component map; values are never mutated in place, a set
-// replaces one). The same states as applyOps op by op, without a deep copy of the whole world per op.
-const COW = new WeakMap(); // a working copy → the ids it has copied already
+const COW = new WeakMap();
 export function cowState(st) { const s = { ...st, entities: Object.assign(Object.create(null), st.entities), diagnostics: [...st.diagnostics] }; COW.set(s, new Set()); return s; }
 export function applyCow(s, ops, seq = Infinity) {
   let mine = COW.get(s); if (!mine) COW.set(s, (mine = new Set()));
@@ -413,14 +358,8 @@ export function applyCow(s, ops, seq = Infinity) {
     applyInPlace(s, [o], seq); }
   return s;
 }
-// redacted (optional): the log's redactions, as redactionsIn gives them, and batch: whether the entry is a batch (a redaction names a
-// batch's op by index): a reader replaying a log a redaction has touched writes REDACTED where the strict fold does
 export function applyInPlace(s, ops, seq = Infinity, redacted = null, batch = false) {
   const d = (q, code, detail = "") => s.diagnostics.push([q, code, detail]);
-  // a value stripped to its commitment is a redaction's work, and a caller with no redaction map naming it (the authority's own
-  // appends, a live replica) can't read it: the line throws Malformed before any of its ops is applied, and the whole
-  // log is read instead (the authority's state re-folds it, whose unnamedStubs reads the line as unknown; a replica's
-  // redaction resyncs it)
   const shaped = ops.map((o, i) => { const op = shapeOne(o.op, o, true, "system"), by = redacted?.get(`${seq}:${batch ? i : "-"}`);
     if ((o?.stripped || op.stripped) && by === undefined) bad("commitment-unredacted", `${op.id}.${op.comp}`);
     return [op, by]; });
@@ -445,7 +384,7 @@ export function redactedBodies(entries, red = redactionsIn(entries, { stubs: fal
  *  `ops`: also null a change whose ops the fold skips as malformed (a bind's authors; redactionsIn keeps the fold's own input). */
 export function acceptedEntries(entries, { ops = false } = {}) {
   const none = () => {}; const ok = checkedEntries(entries, none); const g = ok[0];
-  if (!g || g.kind !== "genesis" || g.body.dialect !== DIALECT || g.body.v !== VERSION) return [];   // the fold reads no world here
+  if (!g || g.kind !== "genesis" || g.body.dialect !== DIALECT || g.body.v !== VERSION) return [];
   try { checkGenesis(g.body); } catch (x) { if (x instanceof Malformed) return []; throw x; }
   const settled = settledEntries(ok, worldIdOf(g), none);
   if (featureDecision(settled, KNOWN_FEATURES).unsupported) return [];
