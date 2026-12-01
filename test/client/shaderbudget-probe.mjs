@@ -19,7 +19,7 @@
 //             A context loss with an over-default mark standing (simulated: a real one needs a > 256 KB compile) boots
 //             the next page at 256 ('safe'); a loss without one boots it at 400 again.
 //
-//   bun test/client/shaderbudget-probe.mjs [--mutate-no-fall]   (run under a memory guard: headless Chromium renders on the CPU)
+//   bun test/client/shaderbudget-probe.mjs [--mutate-no-fall]   (SB_ARMS=sky for the sky arm; shaderbudget-sky-probe.mjs runs it)   (run under a memory guard: headless Chromium renders on the CPU)
 //   --mutate-no-fall: the sky's responder is removed before boot, so a refused sky never falls: the sky rows go red.
 import { launchBrowser, ownedWorld, waitJoined, drawn } from '../harness/probe-harness.mjs';
 import { suite } from '../gate/suite.ts';
@@ -28,7 +28,9 @@ import { tryUntil } from '../gate/wait.ts';
 const S = suite('probe');
 const check = (name, ok, extra = '') => S.check(name, ok, extra);
 const MUTATE_NO_FALL = process.argv.includes('--mutate-no-fall');
-const ARMS = new Set((process.env.SB_ARMS ?? 'plain,sky,recovery').split(','));   // SB_ARMS=plain: one arm, for a quick red/green
+// the gate runs two suites from this file, each inside its 300 s: this one (plain + recovery) and shaderbudget-sky-probe
+// (the sky: its cloudless bake is the long part). SB_ARMS=plain,sky,recovery runs any of them by hand.
+const ARMS = new Set((process.env.SB_ARMS ?? 'plain,recovery').split(','));
 // The pin is the measured size of a correctly marked lit material plus 5%: a material change that grows ordinary
 // programs shows up here, in review, long before it nears the 256 KB default. Measured 2026-12-01: 137,675 chars, the
 // same marked or not (the library's rewrap never reaches a mesh added this way); its size is its three maps, shadow
@@ -67,7 +69,8 @@ const recorder = (pg) => pg.evaluate(async () => (await (await import('/lib/net.
 
 // a host whose Chromium gives no WebGL 2 context (the Windows runner's software flags: party-probe.ts says the same, and
 // CI 142593234266 waited 120 s for an engine that never came up) has nothing here to check: every row is n/a, said so
-const ROWS = ['P1', 'P2', 'P3', 'P4', 'P5', 'P6', 'P7', 'I1', 'F1', 'P8', 'S1', 'S2', 'S3', 'S4', 'S5', 'S6', 'S7', 'S8', 'RC1', 'RC2', 'RC3', 'RC4', 'RC5'];
+const ARM_ROWS = { plain: ['P1', 'P2', 'P3', 'P4', 'P5', 'P6', 'P7', 'I1', 'F1', 'P8'], sky: ['S1', 'S2', 'S3', 'S4', 'S5', 'S6', 'S7', 'S8'], recovery: ['RC1', 'RC2', 'RC3', 'RC4', 'RC5'] };
+const ROWS = [...ARMS].flatMap((a) => ARM_ROWS[a] ?? []);
 const webgl2 = await (async () => { const pg = await page(); try { return await pg.evaluate(() => !!document.createElement('canvas').getContext('webgl2')); } finally { await pg.close(); } })();
 
 let fatal = null;

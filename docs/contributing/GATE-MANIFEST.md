@@ -648,6 +648,7 @@ time.
 | water-cross | browser | `test/water/crossing-pipelines-check.ts` | Chromium | 60 s | 300 s |
 | browser | browser | `test/protocol/browser-check.ts` | Chromium | 1.5 s | 180 s |
 | shaderbudget-probe | browser | `test/client/shaderbudget-probe.mjs` | Chromium | ? | 300 s |
+| shaderbudget-sky-probe | browser | `test/client/shaderbudget-sky-probe.mjs` | Chromium | ? | 300 s |
 | client | browser | `test/protocol/client-check.ts` | Chromium | 60 s | 300 s |
 | refusedjoin | browser | `test/protocol/refusedjoin-check.ts` | Chromium | 150 s | 750 s |
 | harness | browser | `test/client/harness-test.ts` | Chromium | ? | 300 s |
