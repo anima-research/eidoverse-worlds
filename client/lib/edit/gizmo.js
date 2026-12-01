@@ -78,7 +78,7 @@ const editable = MM.takes;   // the gesture test the followers share (edit/multi
 /** The thing the handles go on under `tool`: the selection's first, or the topmost selected thing it rides, which is what
  *  moves (MM.leadOf: the chair selected with its table moves the table, and the chair rides it; Rab, #352). The pivot tool
  *  moves one thing's pivot: always the first's. */
-const target = (tool) => { const id = sceneSelected(); return id && tool !== 'pivot' && MODE[tool] ? MM.leadOf(id, (x) => editable(x, MODE[tool])) : id; };
+const target = (tool) => { const id = sceneSelected(); return id && MM.leadOf(id, tool); };
 
 function sync() {
   // a drag in flight keeps its handles even if a lock lands meanwhile: the release asks the authority. Leaving build mode, or

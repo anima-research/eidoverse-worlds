@@ -38,7 +38,8 @@
 //       a run mixing lanes ends both on Esc (MM49e), and leaving build mode ends a scrub (MM49f); Winifred's trace, a panel edit
 //       refused late while a group the gizmo moves holds its lead, writes what the screen showed (MM50); an older move refused
 //       mid mesh-scrub puts back the move, not the scrubbed geometry (MM52), and so does a cancelled gizmo drag's hold (MM53); a thing grabbed with a selected ancestor
-//       moves that ancestor, which carries it, whichever was selected first, by a mesh drag or a gizmo turn (MM68–MM70)
+//       moves that ancestor, which carries it, whichever was selected first, by a mesh drag or a gizmo turn (MM69–MM71); a click that
+//       doesn't travel still selects, or Shift-toggles, the pressed thing (MM72, MM73)
 // The writes go through the real edit code (structure_ui.js, build.js, scriptcard.js, edit/panels.js); gestures are
 // driven at their seams (a mousedown on the canvas, synthetic keydowns, the card's own buttons), as client-check does.
 // @ts-nocheck
@@ -817,8 +818,8 @@ try {
           && near(sub(LW1.p, LW0.p), sub(DW1.p, DW0.p)), { at, drag, D0, D1, L0, L1, desk: sub(DW1.p, DW0.p), lamp: sub(LW1.p, LW0.p), acts: actsSince(n0) });
         await putBack(n0, D0, L0);
       };
-      await meshRow("MM68 the lamp selected, then its desk: a mesh drag of the lamp moves the desk, and the lamp rides it (one write, the desk's; the lamp's own pose on the desk unchanged)", ["mm-lamp", "mm-desk"]);
-      await meshRow("MM69 the desk selected, then its lamp: the same (the desk moves, the lamp rides it)", ["mm-desk", "mm-lamp"]);
+      await meshRow("MM69 the lamp selected, then its desk: a mesh drag of the lamp moves the desk, and the lamp rides it (one write, the desk's; the lamp's own pose on the desk unchanged)", ["mm-lamp", "mm-desk"]);
+      await meshRow("MM70 the desk selected, then its lamp: the same (the desk moves, the lamp rides it)", ["mm-desk", "mm-lamp"]);
       { // the gizmo's turn: the handles' thing turned 30° about up, as a rotate handle does
         await page(`(await import('/lib/edit/build.js')).setTool('rotate'); (await import('/lib/edit/selection.js')).set(['mm-lamp', 'mm-desk']); return true;`);
         const on = await waitFor(`globalThis.__gizmo?.().attached != null`); await frames(2);
@@ -827,15 +828,31 @@ try {
         await evalJson(`(() => { const c = globalThis.__gizmo().controls; c.dispatchEvent({ type: 'dragging-changed', value: true });
           return Promise.all([import('/lib/core.js'), import('/lib/world.js')]).then(([k, m]) => { const o = m.entities.get(globalThis.__gizmo().attached), T = k.THREE;
             o.quaternion.premultiply(new T.Quaternion().setFromAxisAngle(new T.Vector3(0, 1, 0), Math.PI / 6)); o.updateMatrixWorld(true); c.dispatchEvent({ type: 'objectChange' }); return true; }); })()`);
-        await frames(2); await gizmoUp(); await waitDisk(() => myActs().length > n0, 4000); await frames(3); await caughtUp(); await onRecord("mm-desk"); await onRecord("mm-lamp"); await frames(3);
+        // held 8 frames, past two of the gizmo's 4-frame syncs: with the handles on the desk and the lamp first in the selection,
+        // the in-drag check must not take that for a changed selection and cancel the drag (the cold read of f2998e2f3, `2`)
+        await frames(8); await gizmoUp(); await waitDisk(() => myActs().length > n0, 4000); await frames(3); await caughtUp(); await onRecord("mm-desk"); await onRecord("mm-lamp"); await frames(3);
         const LW1 = await worldOf("mm-lamp"), ids = wroteIds(n0);
-        check("MM70 the lamp selected, then its desk: a gizmo turn turns the desk, and the lamp rides it (the desk's turn written, the lamp's own turn on the desk unchanged, its world turn the desk's)",
+        check("MM71 the lamp selected, then its desk: a gizmo turn turns the desk, and the lamp rides it (the desk's turn written, the lamp's own turn on the desk unchanged, its world turn the desk's)",
           on && Math.abs(turnOf(qOf("mm-desk"), Dq0) - Math.PI / 6) < 1e-3 && turnOf(qOf("mm-lamp"), Lq0) < 1e-6 && Math.abs(turnOf(LW1.q, LW0.q) - Math.PI / 6) < 1e-3
             && ids.includes(NODE.get("mm-desk")) && !ids.includes(NODE.get("mm-lamp")),
           { on, attached, Dq0, Dq1: qOf("mm-desk"), Lq0, Lq1: qOf("mm-lamp"), lampWorldTurn: turnOf(LW1.q, LW0.q), acts: actsSince(n0) });
         await page(`(await import('/lib/edit/build.js')).setTool('move'); return true;`);
         await putBack(n0, D0, L0);
       }
+      // a click that never travels acts on the pressed thing, not on the ancestor that would have led its drag (the cold read, `3`)
+      const clickRow = async (label: string, sel: string[], shift: boolean, want: string[]) => {
+        await frame("mm-desk", 3);
+        const at = rides ? await ownPress("mm-lamp", null) : null;
+        await page(`(await import('/lib/edit/build.js')).setTool('move'); (await import('/lib/edit/selection.js')).set(${JSON.stringify(sel)}); return true;`); await frames(2);
+        const n0 = myActs().length;
+        if (at) await evalJson(`import('/lib/core.js').then((m) => (m.canvas.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button: 0, shiftKey: ${shift}, clientX: ${at[0]}, clientY: ${at[1]} })),
+          dispatchEvent(new MouseEvent('mouseup', { bubbles: true, shiftKey: ${shift}, clientX: ${at[0]}, clientY: ${at[1]} })), true))`);
+        await frames(3);
+        const ids = await evalJson(`import('/lib/edit/selection.js').then((m) => m.selection().ids)`);
+        check(label, !!at && JSON.stringify(ids) === JSON.stringify(want.map((n) => NODE.get(n))) && myActs().length === n0, { at, ids, want: want.map((n) => NODE.get(n)), acts: actsSince(n0) });
+      };
+      await clickRow("MM72 the lamp selected, then its desk: a click on the lamp that doesn't travel selects just the lamp (not the desk its drag would move)", ["mm-lamp", "mm-desk"], false, ["mm-lamp"]);
+      await clickRow("MM73 the desk selected, then its lamp: a Shift-click on the lamp that doesn't travel takes the lamp out of the selection", ["mm-desk", "mm-lamp"], true, ["mm-desk"]);
     }
     await frame("mm-tbl", 1.5);
     // a put-back of the lead's geometry alone between the press and the arm moved nothing, so it doesn't drop the press (the press-drop

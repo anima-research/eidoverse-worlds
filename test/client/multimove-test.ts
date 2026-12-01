@@ -35,22 +35,24 @@ check("one thing selected: no followers", (Sel.set(["a"]), MM.followersOf("a").i
 Sel.set(["a", "b", "c"]);
 f = MM.followersOf("a", (id) => id !== "c");
 check("a follower the gesture can't take is skipped and named", f.ids.join() === "b" && f.skipped.join() === "c", JSON.stringify(f));
+const ok = () => true;   // every carrier here can take the gesture (the real test, takes, reads the fold)
 // a thing grabbed with a selected ancestor doesn't lead: the topmost selected ancestor does, and the grabbed thing rides it,
 // whichever was selected first (Unity, Blender; Rab, #352: "if I select the chair THEN shift-select the table, it only moves the chair")
-check("the rider grabbed with its carrier selected after it: the carrier leads", (Sel.set(["rider", "b"]), MM.leadOf("rider")) === "b", MM.leadOf("rider"));
-check("…and with the carrier selected first, the same", (Sel.set(["b", "rider"]), MM.leadOf("rider")) === "b", MM.leadOf("rider"));
-f = (Sel.set(["rider", "b"]), MM.followersOf(MM.leadOf("rider")));
+check("the rider grabbed with its carrier selected after it: the carrier leads", (Sel.set(["rider", "b"]), MM.leadOf("rider", "move", ok)) === "b", MM.leadOf("rider", "move", ok));
+check("…and with the carrier selected first, the same", (Sel.set(["b", "rider"]), MM.leadOf("rider", "move", ok)) === "b", MM.leadOf("rider", "move", ok));
+f = (Sel.set(["rider", "b"]), MM.followersOf(MM.leadOf("rider", "move", ok)));
 check("…and the rider follows by riding it: no follower moved on its own, nothing skipped", f.ids.length === 0 && f.skipped.length === 0, JSON.stringify(f));
-check("…but a carrier the gesture can't take doesn't lead: the grabbed thing does, and the carrier is skipped and named", (Sel.set(["rider", "b"]), MM.leadOf("rider", (id) => id !== "b")) === "rider"
+check("…but a carrier the gesture can't take doesn't lead: the grabbed thing does, and the carrier is skipped and named", (Sel.set(["rider", "b"]), MM.leadOf("rider", "move", (id) => id !== "b")) === "rider"
   && JSON.stringify(MM.followersOf("rider", (id) => id !== "b")) === JSON.stringify({ ids: [], skipped: ["b"] }), JSON.stringify(MM.followersOf("rider", (id) => id !== "b")));
-check("a thing with no selected ancestor leads itself", (Sel.set(["a", "rider"]), MM.leadOf("rider")) === "rider" && MM.leadOf("a") === "a");
+check("…and under the pivot or select tool nothing is promoted: the grabbed thing is the lead", (Sel.set(["rider", "b"]), MM.leadOf("rider", "pivot", ok)) === "rider" && MM.leadOf("rider", "select", ok) === "rider");
+check("a thing with no selected ancestor leads itself", (Sel.set(["a", "rider"]), MM.leadOf("rider", "move", ok)) === "rider" && MM.leadOf("a", "move", ok) === "a");
 check("the hint for a skip names the gesture", MM.skippedHint(1, "rotate") === "1 selected thing can't rotate this way, so it stays where it is.", MM.skippedHint(1, "rotate"));
 check("…and a skip of several reads in the plural", MM.skippedHint(2, "scale") === "2 selected things can't resize this way, so they stay where they are.", MM.skippedHint(2, "scale"));
 const rider2 = thing("rider2", [0, 2, 0], b);
 const deep = thing("deep", [0, 1, 0], rider);
 Sel.set(["deep", "rider", "b", "rider2"]);
-check("the TOPMOST selected ancestor leads (a thing two deep, its parent and grandparent selected): the grandparent", MM.leadOf("deep") === "b", MM.leadOf("deep"));
-f = MM.followersOf(MM.leadOf("deep"));
+check("the TOPMOST selected ancestor leads (a thing two deep, its parent and grandparent selected): the grandparent", MM.leadOf("deep", "move", ok) === "b", MM.leadOf("deep", "move", ok));
+f = MM.followersOf(MM.leadOf("deep", "move", ok));
 check("...and everything under it rides it: no follower moved on its own", f.ids.length === 0, JSON.stringify(f));
 rider.remove(deep); stub.entities.delete("deep");
 Sel.set(["a", "b", "rider"]);

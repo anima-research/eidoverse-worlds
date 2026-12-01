@@ -621,10 +621,10 @@ canvas.addEventListener('mousedown', (e) => {
   // and the chair rides it; Rab, #352), so the lead goes first; a click that never travels still selects just the pressed one
   // (on release). The pivot tool's drag is one thing's, never a group's, and a press under select never moves
   const many0 = s0.kind === 'things' && s0.ids.length > 1 && s0.ids.includes(pressed);
-  const id = many0 && tool !== 'pivot' && tool !== 'select' ? MM.leadOf(pressed, (x) => MM.takes(x, tool)) : pressed;
+  const id = many0 ? MM.leadOf(pressed, tool) : pressed;
   if (id !== pressed) root = entities.get(id);
   const shiftPick = e.shiftKey && !!primaryThing() && primaryThing() !== pressed;   // keys: selectExtend
-  const keepMany = !shiftPick && s0.kind === 'things' && s0.ids.length > 1 && s0.ids.includes(id);
+  const keepMany = !shiftPick && many0;
   if (keepMany) { Sel.set([id, ...s0.ids.filter((x) => x !== id)], 'things', Sel.active()); showInspector(id); }
   else if (!shiftPick) select(id);
   // the things that will move with it (none under the pivot tool, whose mesh drag drags one thing, never a group)

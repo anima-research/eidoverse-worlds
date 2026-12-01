@@ -29,17 +29,20 @@ const idOf = (o) => o?.userData?.entityId ?? null;
 function underAny(obj, set) { for (let o = obj?.parent; o; o = o.parent) { const id = idOf(o); if (id != null && set.has(id)) return true; } return false; }
 const pivotOf = (id) => { const p = bagOf(id)?.pivot?.pos; return Array.isArray(p) && p.length === 3 && p.every(Number.isFinite) ? p : [0, 0, 0]; };
 
-/** What a drag that grabs `id` moves: the topmost selected thing `id` rides (anywhere up its chain) that can take the
- *  gesture (`ok`), or `id` itself. Every surface that drags a group asks this first, so the grabbed thing rides its
- *  selected ancestor whichever of the two was selected first. */
-export function leadOf(id, ok = () => true) {
-  const s = Sel.selection(); if (s.kind !== 'things' || !s.ids.includes(id)) return id;
+/** What a drag under `tool` that grabs `id` moves: the topmost selected thing `id` rides (anywhere up its chain) that can
+ *  take the gesture (`ok`, by default `takes`), or `id` itself. Every surface that drags a group asks this first, so the
+ *  grabbed thing rides its selected ancestor whichever of the two was selected first. Only a move, a turn or a size leads
+ *  a group: the pivot tool moves one thing's pivot, and select never moves. */
+const GROUP_TOOLS = new Set(['move', 'rotate', 'scale']);   // build.js's tools (gizmo.js MODE's keys)
+export function leadOf(id, tool, ok = (x) => takes(x, tool)) {
+  const s = Sel.selection(); if (!GROUP_TOOLS.has(tool) || s.kind !== 'things' || !s.ids.includes(id)) return id;
   let lead = id;
   for (let o = entities.get(id)?.parent; o; o = o.parent) { const a = idOf(o); if (a != null && s.ids.includes(a) && ok(a)) lead = a; }
   return lead;
 }
 
-/** The selected things that follow `leadId` (a lead from leadOf: none of its ancestors is selected and can move): every
+/** The selected things that follow `leadId` (a lead from leadOf, which callers must ask first: an ancestor of the lead
+ *  that can move would be taken as a follower, and the lead moved twice): every
  *  other live selected thing, minus those riding a thing that moves (the lead or a follower). `ok(id)` may refuse one (a
  *  gesture it can't take): it is skipped, and named in `.skipped`. Shallowest first, so a thing under a refused one follows
  *  on its own. */
