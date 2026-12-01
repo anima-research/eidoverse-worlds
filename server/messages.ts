@@ -371,7 +371,7 @@ export const MESSAGES: Record<string, (ctx: MsgCtx, msg: any) => void> = {
     if (!c.world) return;
     const n = (v: unknown, top: number) => { const x = Number(v); return Number.isFinite(x) && x >= 0 ? Math.min(Math.round(x), top) : 0; };
     const kb = (chars: number) => Math.ceil(chars / 1000);
-    const id = typeof msg.id === "string" && /^[\w:@./%-]{1,64}$/.test(msg.id) ? msg.id : null;   // %: an escaped id (shared/protocol/names.js)
+    const id = typeof msg.id === "string" && /^[\w:@./%-]{1,64}$/.test(msg.id) ? msg.id : null;
     const what = String(msg.what ?? "").replace(/[^\w .:/-]/g, "").replace(/\s+/g, " ").trim().slice(0, 80) || "a shader";
     const fs = n(msg.fs, 1e9), vs = n(msg.vs, 1e9), budget = n(msg.budget, 1e9), sky = msg.sky === true;
     if (budget < 1 || Math.max(fs, vs) <= budget * 1000) return;

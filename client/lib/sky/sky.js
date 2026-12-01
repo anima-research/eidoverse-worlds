@@ -220,6 +220,7 @@ export async function setCloudQuality(level, { persist = true, capFlip = false }
   }
   else if (persist && xrPresenting && xrCappedFrom) { xrCappedFrom = null; bus.emit('cloud-cap', null); }   // a deliberate uncapped choice in the headset replaces the cap's memory
   if (persist) localStorage.setItem('ew-cloud-quality', level);   // choosing the level already running is still a choice
+  if (persist) cloudsOffByLimit = false;
   // choosing the running tier again also cancels a tier queued while the sky was arriving
   if (level === cloudQuality) { heldQuality = null; if (pendingTier) { pendingTier = null; tee(`[sky] queued tier cancelled: staying ${level}`); } return; }
   if (xrPresenting && !capFlip) {   // capFlip: the VR cap's own entry flip, the one change let through
@@ -859,7 +860,7 @@ function onShaderRefused(rec) {
   if (cloudQuality !== 'off') {
     refusedRung = 'cloudless';
     clearCapWait(); heldQuality = null; if (xrCappedFrom) { xrCappedFrom = null; bus.emit('cloud-cap', null); }
-    teeNow(`[sky] the ${cloudQuality} cloud shader (${kb} KB) is over this world's shader budget (${lim} KB, WebGL): cloudless for this visit`);
+    teeNow(`[sky] the ${cloudQuality} cloud shader (${kb} KB) is over the shader budget (${lim} KB, WebGL): cloudless for this visit`);
     cloudsOffByLimit = true;
     bus.emit('sky-degraded', { msg: lowered || pageOwn
       ? `Clouds are off on this visit. The cloud shader is ${kb} KB, over ${whose}.`
@@ -867,7 +868,7 @@ function onShaderRefused(rec) {
     setTimeout(() => { if (skyApi === api) setCloudQuality('off', { persist: false, capFlip: true }).catch((e) => report('sky cloudless (shader budget)', e)); }, 0);
   } else {
     refusedRung = 'gradient';
-    teeNow(`[sky] the cloudless sky's shader (${kb} KB) is over this world's shader budget (${lim} KB, WebGL): the plain gradient stands in`);
+    teeNow(`[sky] the cloudless sky's shader (${kb} KB) is over the shader budget (${lim} KB, WebGL): the plain gradient stands in`);
     bus.emit('sky-degraded', { msg: lowered || pageOwn
       ? `The sky is a plain gradient on this visit. Its shader is ${kb} KB, over ${whose}.`
       : `The sky is a plain gradient on this visit. The engine's own sky shader is ${kb} KB, over the WebGL limit of ${lim} KB per shader.`, shader: true });

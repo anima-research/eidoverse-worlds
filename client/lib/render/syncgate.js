@@ -14,7 +14,7 @@
 // three r186: a pipeline whose backend createRenderPipeline returns without a GL program is treated as still linking
 // (Pipelines.isReady is false), so its draw is skipped and compileAsync resolves without a promise for it. ANGLE on
 // D3D11 compiles through FXC, where a giant shader's link takes minutes and a page torn down mid-link stalls the GPU
-// process; WebGPU (DXC) is not gated. createComputePipeline is not hooked.
+// process; WebGPU (DXC) is not gated.
 import { SHADER_KB, effectiveShaderKB } from '../../../shared/shaderbudget.js';
 
 /** sessionStorage: {token: {t, seen?}}, one per over-default program not yet linked. */
@@ -27,7 +27,7 @@ export const STALE_MS = 180000;
 const readMarks = (store) => { try { const m = JSON.parse(store?.getItem(INFLIGHT_KEY) || '{}'); if (!m || typeof m !== 'object' || Array.isArray(m)) return {};
   for (const [k, v] of Object.entries(m)) if (typeof v === 'number') m[k] = { t: v }; else if (!v || typeof v !== 'object') delete m[k];
   return m; } catch { return {}; } };
-const writeMarks = (store, m) => { try { if (Object.keys(m).length) store?.setItem(INFLIGHT_KEY, JSON.stringify(m)); else store?.removeItem(INFLIGHT_KEY); } catch { /* storage off: no recovery hint */ } };
+const writeMarks = (store, m) => { try { if (Object.keys(m).length) store?.setItem(INFLIGHT_KEY, JSON.stringify(m)); else store?.removeItem(INFLIGHT_KEY); } catch {} };
 const mine = (k, page) => !!page && k.startsWith(`${page}:`);
 /** Put a mark up before an over-default program is submitted. */
 export function markInflight(store, token, now = Date.now()) { const m = readMarks(store); m[token] = { t: now }; writeMarks(store, m); }
@@ -42,7 +42,7 @@ export function noteContextLost(store, page = '', now = Date.now()) {
 }
 /** Whether SAFE_KEY is set. It stays set until clearSafeBoot. */
 export function readSafeBoot(store) { try { return store?.getItem(SAFE_KEY) === '1'; } catch { return false; } }
-export function clearSafeBoot(store) { try { store?.removeItem(SAFE_KEY); } catch { /* nothing to keep */ } }
+export function clearSafeBoot(store) { try { store?.removeItem(SAFE_KEY); } catch {} }
 /** Stamps other pages' unseen marks `seen` at `now` and drops those seen STALE_MS ago or later. Returns how many were dropped. */
 export function pruneMarks(store, page = '', now = Date.now()) {
   const m = readMarks(store); let n = 0, dirty = false;
@@ -50,6 +50,33 @@ export function pruneMarks(store, page = '', now = Date.now()) {
     if (v.seen == null) { v.seen = now; dirty = true; } else if (!(now >= v.seen && now - v.seen < STALE_MS)) { delete m[k]; n++; dirty = true; } }
   if (dirty) writeMarks(store, m);
   return n;
+}
+/** Stand-ins for refused materials. `makePlain(src)` builds one (called once per source), `isRefused(m)` asks the gate.
+ *  drawable(mat): what to put on a mesh for a material or an array of them, the stand-in for a refused one, an array
+ *  answered with the same array while its slots are unchanged. Whoever reassigns a material that may have been refused
+ *  maps it through drawable: three would otherwise reuse its cached render object, which never draws.
+ *  ownOf(mat): the material a stand-in stands in for; any other material as is. */
+export function makeStandIns({ makePlain, isRefused }) {
+  const plain = new WeakMap(), standsFor = new WeakMap(), arrays = new WeakMap();
+  const plainFor = (src) => {
+    let f = plain.get(src);
+    if (!f) { f = makePlain(src); f.userData.shaderFallback = true; plain.set(src, f); standsFor.set(f, src); }
+    return f;
+  };
+  const refusedOriginal = (m) => !!m && !m.userData?.shaderFallback && isRefused(m);
+  const drawable = (mat) => {
+    if (!Array.isArray(mat)) return refusedOriginal(mat) ? plainFor(mat) : mat;
+    if (!mat.some(refusedOriginal)) return mat;
+    const next = mat.map(drawable), was = arrays.get(mat);
+    if (was && was.length === next.length && was.every((m, i) => m === next[i])) return was;
+    arrays.set(mat, next); return next;
+  };
+  return { plainFor, drawable, ownOf: (mat) => standsFor.get(mat) ?? mat };
+}
+/** The thing an object belongs to: the nearest entityId up its parents, or an antra/instances copy's instancesOf. */
+export function entityOf(o) {
+  for (let n = o, d = 0; n && d < 32; n = n.parent, d++) { const id = n.userData?.entityId ?? n.userData?.instancesOf; if (id != null) return id; }
+  return null;
 }
 const session = () => { try { return globalThis.sessionStorage ?? null; } catch { return null; } };
 
@@ -74,8 +101,8 @@ export function installSyncGate(renderer, { tee = () => {}, gate = true, budgetP
   let marks = 0;
   stats.safeBoot = readSafeBoot(store);
   pruneMarks(store, page);
-  /** Call once the world's own number is known. Clears SAFE_KEY once per boot, unless this page set it again. */
   let safeConsumed = false, lostHere = false;
+  /** Call once the world's own number is known. Clears SAFE_KEY once per boot, unless this page set it again. */
   stats.consumeSafe = () => { if (stats.safeBoot && !safeConsumed && !lostHere) { safeConsumed = true; clearSafeBoot(store); } };
   let worldKB = null;
   const apply = () => { const e = effectiveShaderKB({ param: budgetParam, world: worldKB, safe: stats.safeBoot }); stats.budgetKB = e.kb; stats.budgetSource = e.source; return e; };
@@ -111,7 +138,7 @@ export function installSyncGate(renderer, { tee = () => {}, gate = true, budgetP
     const o = renderObject.object, m = renderObject.material, p = renderObject.pipeline;
     stats.refusedPipelines++;
     // three caches pipelines by key: left there, a mesh sharing the material would reuse it and never reach this hook
-    try { if (p?.cacheKey != null && renderer._pipelines?.caches?.get?.(p.cacheKey) === p) renderer._pipelines.caches.delete(p.cacheKey); } catch { /* three moved */ }
+    try { if (p?.cacheKey != null && renderer._pipelines?.caches?.get?.(p.cacheKey) === p) renderer._pipelines.caches.delete(p.cacheKey); } catch {}
     const was = [p?.vertexProgram, p?.fragmentProgram].map((st) => refusedStageBudget.get(st)).filter((x) => x != null);
     const rec = { object: o, material: m, vs: p?.vertexProgram?.code?.length ?? 0, fs: p?.fragmentProgram?.code?.length ?? 0, budgetKB: was.length ? Math.min(...was) : stats.budgetKB, sky: false };
     const first = !refusedMats.has(m);
@@ -124,7 +151,7 @@ export function installSyncGate(renderer, { tee = () => {}, gate = true, budgetP
     const summary = { what, vs: rec.vs, fs: rec.fs, budgetKB: rec.budgetKB, sky: !!rec.sky };
     if (m) refusedMats.set(m, summary);
     stats.refusals.push(summary);
-    for (const l of stats.listeners) { try { l(rec); } catch { /* a listener never breaks the frame */ } }
+    for (const l of stats.listeners) { try { l(rec); } catch {} }
   }
   const overDefault = (p) => Math.max(p?.vertexProgram?.code?.length ?? 0, p?.fragmentProgram?.code?.length ?? 0) > SHADER_KB * 1000;
   const inFlight = (renderObject, run) => {

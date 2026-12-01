@@ -36,13 +36,13 @@ try {
   const b = ctx('u-b');
   for (let i = 0; i < 40; i++) send(b, { what: "y", fs: distinctFs++, vs: 1, budget: 256 });
   check('SR4 another connection has its own allowance', rec.filter((x) => x.who === 'u-b').length === 10);
-  { // SR7: 32 a connection in all, however slowly they come
+  {
     const realNow = Date.now; let t = realNow();
     Date.now = () => t;
     try { const d = ctx('u-d'); for (let i = 0; i < 50; i++) { t += 2000; send(d, { what: 'z', fs: distinctFs++, vs: 1, budget: 256 }); }
-      check('SR7 at most 32 lines per connection, however slowly they come', rec.filter((x) => x.who === 'u-d').length === 32); }
+      check('SR7 at most 32 lines per identity per world in any 10 minutes, however they are spaced', rec.filter((x) => x.who === 'u-d').length === 32); }
     finally { Date.now = realNow; } }
-  { // SR8–SR9: the sky, as every WebGL visitor meets it
+  {
     const w2 = mkWorld(), n0 = rec.length;
     for (let i = 0; i < 5; i++) send(ctx(`u-v${i}`, w2), { what: 'Mesh NodeMaterial', vs: 35733, fs: 1757399, budget: 256, sky: true });
     const sky = rec.slice(n0);
@@ -53,27 +53,27 @@ try {
     const realNow = Date.now; const t = realNow() + 601_000; Date.now = () => t;
     try { send(ctx('u-v9', w2), { what: 'Mesh NodeMaterial', vs: 35733, fs: 1757399, budget: 256, sky: true }); } finally { Date.now = realNow; }
     check('SR9b …and after 10 minutes it is recorded again', rec.length === n0 + 2 && rec.at(-1).who === 'u-v9'); }
-  { // SR10: a capped connection's claim doesn't silence that shader for everyone else
+  {
     const w3 = mkWorld(), e = ctx('u-e', w3), f = ctx('u-f', w3), n0 = rec.length;
     for (let i = 0; i < 10; i++) send(e, { what: 'filler', fs: distinctFs++, vs: 1, budget: 256 });
     send(e, { what: 'X', fs: 333333, vs: 1, budget: 256 });
     send(f, { what: 'X', fs: 333333, vs: 1, budget: 256 });
     check('SR10 a report over its connection\'s allowance doesn\'t mark the shader as seen: another visitor\'s report of it is still recorded', rec.slice(n0).some((x) => x.who === 'u-f' && x.fs === 333333)); }
-  { // SR11: the seen-map stays bounded however many distinct shaders arrive inside 10 minutes
+  {
     const w4 = mkWorld();
     for (let i = 0; i < 400; i++) { const c = ctx(`u-s${i}`, w4); for (let j = 0; j < 10; j++) send(c, { what: 'q', fs: 500000 + i * 10 + j, vs: 1, budget: 256 }); }
     const size = typeof MSG.shaderSeenSize === 'function' ? MSG.shaderSeenSize(w4) : null;
     check('SR11 the seen-map holds at most 512 recent shaders per world, the oldest dropped first (4000 arrived in 10 minutes)', size !== null && size <= 512, { size }); }
-  { // SR12: two things with same-sized shaders under the same names are two lines
+  {
     const w5 = mkWorld(), n0 = rec.length;
     send(ctx('u-t1', w5), { id: 'lamp-1', what: 'Mesh lamp MeshStandardNodeMaterial', fs: 300000, vs: 5000, budget: 256 });
     send(ctx('u-t2', w5), { id: 'lamp-2', what: 'Mesh lamp MeshStandardNodeMaterial', fs: 300000, vs: 5000, budget: 256 });
     check('SR12 the same names and sizes on two different things are two lines (the thing is part of the shader\'s identity)', rec.length - n0 === 2, rec.slice(n0).map((x) => x.id)); }
-  { // SR13: reconnecting doesn't buy a fresh allowance
+  {
     const w6 = mkWorld(), n0 = rec.length;
     for (let k = 0; k < 5; k++) { const c = ctx('u-again', w6); for (let j = 0; j < 10; j++) send(c, { what: 'r', fs: 700000 + k * 100 + j, vs: 1, budget: 256 }); }
     check('SR13 one identity\'s reconnections share one allowance (10 in 10 s), not 10 each', rec.length - n0 === 10, { added: rec.length - n0 }); }
-  { // SR14: a world whose owner set the limit below the default: the sky's line promises nothing and says why
+  {
     const w7 = mkWorld(), n0 = rec.length;
     send(ctx('u-low', w7), { what: 'Mesh NodeMaterial', vs: 35733, fs: 97000, budget: 50, sky: true });
     const l7 = rec.at(-1);

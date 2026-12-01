@@ -1,6 +1,7 @@
 import { suite } from '../gate/suite.ts';
 import { SHADER_KB, effectiveShaderKB } from '../../shared/shaderbudget.js';
-import { installSyncGate, markInflight, clearInflight, noteContextLost, readSafeBoot, clearSafeBoot, pruneMarks, INFLIGHT_KEY, SAFE_KEY, STALE_MS } from '../../client/lib/render/syncgate.js';
+import * as SG from '../../client/lib/render/syncgate.js';
+const { installSyncGate, markInflight, clearInflight, noteContextLost, readSafeBoot, clearSafeBoot, pruneMarks, INFLIGHT_KEY, SAFE_KEY, STALE_MS } = SG;
 import { CAPACITY, CAPACITY_CEILING } from '../../shared/protocol/authority/capacity.js';
 import { COMPONENTS } from '../../shared/protocol/componentspec.js';
 
@@ -41,7 +42,7 @@ function rig({ budgetParam = null, store = new Store(), parallel = true } = {}) 
   return { g, be, calls, caches, lines, build, object, sharer, store, pending };
 }
 
-{ // G: refusal
+{
   const r = rig({ budgetParam: '50' });
   const seen = { responder: [], fallback: [], listener: [] };
   r.g.responders.push((rec) => { seen.responder.push(rec.material.name); return rec.material.name === 'mine'; });
@@ -70,7 +71,7 @@ function rig({ budgetParam = null, store = new Store(), parallel = true } = {}) 
   r.build(r.object(vsBig, 60, 10));
   ok('G9 the rule is per stage: a giant VERTEX stage is refused as well', r.g.isRefused(vsBig) && r.calls.link === 1);
 }
-{ // W: the world's number moves the limit for programs built after it; a refused stage stays refused
+{
   const r = rig();
   const m1 = { name: 'm1', type: 'T' }, m2 = { name: 'm2', type: 'T' }, m3 = { name: 'm3', type: 'T' };
   r.build(r.object(m1, 5, 300));
@@ -94,7 +95,7 @@ function rig({ budgetParam = null, store = new Store(), parallel = true } = {}) 
   ok('W5 a stage refused before a raise stays refused (three cached it with no GL shader): its next pipeline is refused, not linked', r.calls.link === 0 && r.g.isRefused(ro2.material), r.calls);
   ok('W6 …and is told under the budget it was refused at (256), not the new 1000 (a report against 1000 would not be a refusal)', r.g.refusedOf(ro2.material)?.budgetKB === 256, r.g.refusedOf(ro2.material));
 }
-{ // M: recovery marks
+{
   const store = new Store();
   const r = rig({ store });
   r.g.setWorldKB(1000);
@@ -175,5 +176,28 @@ function rig({ budgetParam = null, store = new Store(), parallel = true } = {}) 
     Object.defineProperty(globalThis, 'sessionStorage', { configurable: true, get() { throw new Error('SecurityError'); } });
     try { const g = installSyncGate({ backend: { createProgram() {}, createRenderPipeline() {} }, getRenderTarget: () => null }, {}); return !!g && g.budgetKB === 256; }
     catch { return false; } finally { if (d) Object.defineProperty(globalThis, 'sessionStorage', d); else delete globalThis.sessionStorage; } })());
+}
+{
+  const have = typeof SG.makeStandIns === 'function' && typeof SG.entityOf === 'function';
+  ok('T0 the stand-in rules are importable without a renderer (makeStandIns, entityOf)', have);
+  if (have) {
+    const refused = new Set(); let made = 0;
+    const mat = (name) => ({ name, userData: {} });
+    const T = SG.makeStandIns({ makePlain: (src) => { made++; return { name: `plain:${src.name}`, userData: {} }; }, isRefused: (m) => refused.has(m) });
+    const a = mat('a'), b = mat('b'); refused.add(a);
+    const pa = T.drawable(a);
+    ok('T1 a refused material is drawn as its stand-in, made once; an unrefused one as itself; a stand-in as itself',
+      pa !== a && pa.userData.shaderFallback && T.drawable(a) === pa && made === 1 && T.drawable(b) === b && T.drawable(pa) === pa, { made });
+    const clone = { ...pa, userData: { ...pa.userData } };
+    ok('T2 ownOf: a stand-in reads as its original; a clone of a stand-in, or any other material, as itself', T.ownOf(pa) === a && T.ownOf(clone) === clone && T.ownOf(b) === b);
+    const arr = [a, b], d1 = T.drawable(arr), d2 = T.drawable(arr);
+    refused.add(b); const d3 = T.drawable(arr);
+    const fine = [b.constructor === Object ? mat('c') : b];
+    ok('T3 an array with a refused member: the same array each time while its slots are unchanged, a new one when they change; an unrefused array as itself',
+      d1 !== arr && d1[0] === pa && d1[1] === b && d1 === d2 && d3 !== d1 && d3[1] === T.drawable(b) && T.drawable(fine) === fine);
+    const thing = { userData: { entityId: 'crate' }, parent: null }, part = { userData: {}, parent: { userData: {}, parent: thing } };
+    const copy = { userData: { instancesOf: 'tree' }, parent: { userData: {}, parent: null } };
+    ok('T4 entityOf: the nearest entityId up the parents; an antra/instances copy\'s instancesOf; null when neither', SG.entityOf(part) === 'crate' && SG.entityOf(copy) === 'tree' && SG.entityOf({ userData: {}, parent: null }) === null);
+  }
 }
 S.done();

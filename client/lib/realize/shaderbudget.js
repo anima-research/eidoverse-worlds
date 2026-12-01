@@ -3,6 +3,7 @@ import { bus, tee, CONFIG } from '../base.js';
 import { net, replica, sendShaderRefused } from '../net.js';
 import { onWorldChange } from '../state.js';
 import { resolveVersioned } from '../../../shared/protocol/componentspec.js';
+import { makeStandIns, entityOf } from '../render/syncgate.js';
 
 const gate = () => globalThis.__syncGate ?? null;
 
@@ -22,18 +23,17 @@ function worldKB() {
 }
 
 const STAND_IN_GREY = 0x8a9099;
-const plain = new WeakMap();
-const standsFor = new WeakMap();
-function plainFor(src) {
-  let f = plain.get(src); if (f) return f;
-  f = new THREE.MeshBasicNodeMaterial({ color: src?.color?.isColor ? src.color.clone() : new THREE.Color(STAND_IN_GREY),
-    side: src?.side ?? THREE.FrontSide, transparent: !!src?.transparent, opacity: src?.opacity ?? 1,
-    map: src?.map ?? null, alphaMap: src?.alphaMap ?? null, alphaTest: src?.alphaTest ?? 0 });
-  f.name = `plain:${src?.name ?? ''}`.slice(0, 64);
-  f.userData.shaderFallback = true;
-  plain.set(src, f); standsFor.set(f, src);
-  return f;
-}
+const standIns = makeStandIns({
+  makePlain: (src) => {
+    const f = new THREE.MeshBasicNodeMaterial({ color: src?.color?.isColor ? src.color.clone() : new THREE.Color(STAND_IN_GREY),
+      side: src?.side ?? THREE.FrontSide, transparent: !!src?.transparent, opacity: src?.opacity ?? 1,
+      map: src?.map ?? null, alphaMap: src?.alphaMap ?? null, alphaTest: src?.alphaTest ?? 0 });
+    f.name = `plain:${src?.name ?? ''}`.slice(0, 64);
+    return f;
+  },
+  isRefused: (m) => !!gate()?.isRefused?.(m),
+});
+const plainFor = standIns.plainFor;
 function swapPlain({ object: o, material: m }) {
   if (!o || !m || m.userData?.shaderFallback) return;
   const swap = (x) => (x === m ? plainFor(m) : x);
@@ -43,21 +43,10 @@ function swapPlain({ object: o, material: m }) {
   o.userData.noWet = true; o.userData.noCloudShadow = true;
 }
 
-/** What to put on a mesh for `mat` (a material or an array of them): the plain stand-in for a refused one, else `mat`.
- *  An array is answered with the same array while its slots are unchanged. Whoever reassigns a material that may have
- *  been refused maps it through this: three would otherwise reuse its cached render object, which never draws. */
-const arrays = new WeakMap();
-export const drawable = (mat) => {
-  if (!Array.isArray(mat)) return mat && !mat.userData?.shaderFallback && gate()?.isRefused?.(mat) ? plainFor(mat) : mat;
-  if (!mat.some((m) => m && gate()?.isRefused?.(m) && !m.userData?.shaderFallback)) return mat;
-  const next = mat.map(drawable), was = arrays.get(mat);
-  if (was && was.length === next.length && was.every((m, i) => m === next[i])) return was;
-  arrays.set(mat, next); return next;
-};
-/** The material a stand-in stands in for; any other material is returned as is. */
-export const ownOf = (mat) => standsFor.get(mat) ?? mat;
-
-const entityOf = (o) => { for (let n = o, d = 0; n && d < 32; n = n.parent, d++) { const id = n.userData?.entityId ?? n.userData?.instancesOf; if (id != null) return id; } return null; };
+/** See makeStandIns (render/syncgate.js). */
+export const drawable = standIns.drawable;
+/** See makeStandIns (render/syncgate.js). */
+export const ownOf = standIns.ownOf;
 const REPORT_EVERY_MS = 1100;
 const unsent = [], sentKeys = new Set();
 let worldNow = null;

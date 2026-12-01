@@ -19,6 +19,7 @@ import { entities, bagOf } from '../world.js';
 import { prepareMaterial } from '../render/materials.js';
 import { registerDraft } from '../../../shared/drafts.js';
 import { shaderFor, dressShader, writeShaderUniforms, isShaderKey, refuseShaderCode } from './shader-draft.js';
+import { entityOf } from '../render/syncgate.js';
 
 export const MAT = 'hesperus/material';
 // Add Component offers it where this reader applies (every thing with meshes), as a draft or, once trusted here, in the main list
@@ -126,7 +127,7 @@ export function initMaterialOverrides() {
   globalThis.__syncGate?.responders.push((rec) => {
     const code = rec.material?.__code; if (typeof code !== 'string') return false;
     refuseShaderCode(code);
-    let id = null; for (let n = rec.object, d = 0; n && d < 32 && id == null; n = n.parent, d++) id = n.userData?.entityId ?? n.userData?.instancesOf ?? null;
+    const id = entityOf(rec.object);
     if (id == null) return false;
     requestAnimationFrame(() => applyMaterials(id));
     return true;

@@ -40,7 +40,6 @@ const recorder = (pg) => pg.evaluate(async () => (await (await import('/lib/net.
 // the Windows runner's Chromium, launched without --enable-unsafe-webgpu, has no WebGPU adapter and a null WebGL 2 context
 const ARM_ROWS = { plain: ['P1', 'P2', 'P3', 'P4', 'P5', 'P6', 'P7', 'I1', 'I2', 'I3', 'F1', 'P8'], sky: ['S1', 'S2', 'S3', 'S4', 'S5', 'S6', 'S7', 'S8'], recovery: ['RC1', 'RC2', 'RC3', 'RC4', 'RC5'] };
 const ROWS = [...ARMS].flatMap((a) => ARM_ROWS[a] ?? []);
-let fatal = null;
 try {
   world = await ownedWorld({ owner: OWNER, env: { TRUST_NAMES: '1' } });
   ({ browser, page } = await launchBrowser());
@@ -195,9 +194,9 @@ try {
     check('RC4 a loss without a mark (not a big shader\'s): the world\'s 400 stands on the next boot', l2.fired && l2.safe === null && b2?.kb === 400 && b2?.source === 'world', { l2, b2 });
     check('RC5 no page errors', errs.length === 0, errs.slice(0, 2));
     await pg.close(); }
-} catch (e) { fatal = e; check('probe ran to completion', false, String(e?.stack ?? e).slice(0, 400)); }
+} catch (e) { check('probe ran to completion', false, String(e?.stack ?? e).slice(0, 400)); }
 finally {
-  try { await browser?.close(); } catch { /* already gone */ }
-  try { await world?.close(); } catch { /* already gone */ }
+  try { await browser?.close(); } catch {}
+  try { await world?.close(); } catch {}
 }
 S.done();
