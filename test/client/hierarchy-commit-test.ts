@@ -9,7 +9,7 @@
 //
 // The wire is the real authority on a scratch world (test/harness/inspectharness.ts stubs the page around inspect.js
 // and edit/writes.js). One drag = one request (a batch: set parent + the LOCAL transform, scale included); undo is the
-// door's, by act. A lock is the door's to refuse, and the client asks "Move anyway?" (§5).
+// door's, by act. A lock is the door's to refuse, and the client asks "Move anyway?" (§7 Locks).
 import { inspectHarness } from "../harness/inspectharness.ts";
 import { worldPose } from "../../shared/hierarchy.js";
 import { qNorm, qFromYaw } from "../../shared/rot.js";

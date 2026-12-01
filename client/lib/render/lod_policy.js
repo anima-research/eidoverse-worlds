@@ -1,32 +1,6 @@
-// lod_policy — which geometry tier a placement fetches, decided BEFORE the
-// fetch, from three local inputs and nothing the world shares:
-//
-//   the RESIDENT's dial     models⚙ — auto / full detail / eco (reduce
-//                           sooner: the pressured band, always). Persisted per
-//                           browser like clouds⚙ and grass⚙; never a verb.
-//   the DISTANCE            how far the placement sits from the resident's
-//                           eye or body, whichever is nearer (models.js
-//                           entDist), against the entity's own residency radius
-//                           (R_BASE + bbox diagonal × k, shared/lod-distance.js) — so a
-//                           cathedral goes reduced later than a mug.
-//   DEVICE PRESSURE         GPU memory against the proto budget (assets.js
-//                           gpuPressure) and the frame governor's shed — a
-//                           fixed 1.5 GB budget, not the card's own capacity.
-//
-// The answer is 'full' or 'lod'. 'lod' asks for the recipe the running sequencer PUBLISHED on /version
-// (shared/ktx2.js lodFromVersion); none published, no tier asked. The server answers with the variant or the original
-// (the loader records which: userData.tierServed), and colliders/support never read the reduced mesh (models.js: a
-// lod-tier placement owns no collider until it upgrades on approach); the build pointer's raycast (build.js aimPoint) can.
-//
-// Hysteresis: a placement at the band edge must not flip tiers every sweep.
-// The upgrade edge sits inside the downgrade edge by LOD_HYST on each side.
-//
-// DOM-free and side-effect-free: unit-tested in test/client/lod-policy-test.ts.
-
 import { negotiate, withLod } from '../../../shared/ktx2.js';
 
 export const MODEL_QUALITY = ['auto', 'full', 'eco'];
-// the distance geometry is shared with the server's LOD budget (shared/lod-distance.js)
 export { LOD_FRACTION, LOD_HYST } from '../../../shared/lod-distance.js';
 import { LOD_FRACTION, LOD_HYST } from '../../../shared/lod-distance.js';
 /** Under pressure — and on the 'eco' dial — the edge halves: reduced
@@ -47,7 +21,7 @@ const KEY = 'ew-model-quality';
 export function makeModelQuality(store) {
   const saved = store?.getItem?.(KEY);
   let quality = MODEL_QUALITY.includes(saved) ? saved : 'auto';
-  let shed = false;   // the governor's session dial — never persisted
+  let shed = false;
   return {
     get quality() { return quality; },
     get shed() { return shed; },
@@ -76,12 +50,10 @@ export function makeModelQuality(store) {
  *  it); anything that isn't a positive finite number is 1. */
 export function chooseTier({ dist, radius, quality = 'auto', recipe = null, pressure = 0, shed = false, current = null, scale = 1 }) {
   if (!recipe || quality === 'full') return 'full';
-  // 'eco' is the pressured band, always: the edge halves. Near the model's origin stays full on every dial (dist is to
-  // the origin, so a long model's far end can be reduced at arm's length); only 'full' ignores distance (in the other direction).
   const squeezed = quality === 'eco' || pressure >= PRESSURE_AT || shed;
   const n = Number(scale), s = Number.isFinite(n) && n > 0 ? n : 1;
   const edge = Math.max((radius > 0 ? radius : 80) * LOD_FRACTION * (squeezed ? PRESSURE_EDGE : 1) * s,
-    LOD_NEAR_MIN / (1 - LOD_HYST));   // the UPGRADE edge, edge × (1 − H), never inside LOD_NEAR_MIN
+    LOD_NEAR_MIN / (1 - LOD_HYST));
   if (current === 'lod') return dist < edge * (1 - LOD_HYST) ? 'full' : 'lod';
   if (current === 'full') return dist > edge * (1 + LOD_HYST) ? 'lod' : 'full';
   return dist > edge ? 'lod' : 'full';

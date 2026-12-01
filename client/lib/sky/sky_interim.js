@@ -1,9 +1,7 @@
-// sky_interim — a plain gradient dome shown while the real sky's programs compile (minutes on a cold GPU cache). Its
-// colours are the sky system's own time-of-day horizon/zenith uniforms, so the stand-in matches the hour from the start.
 import { THREE, scene, camera } from '../core.js';
 import { bus } from '../base.js';
 
-const R = 14000;          // inside sky_system's DOME_R, outside everything else
+const R = 14000;
 let mesh = null, uni = null, lastKey = '';
 
 function paint() {
@@ -15,9 +13,8 @@ function paint() {
   const pos = mesh.geometry.attributes.position, col = mesh.geometry.attributes.color;
   for (let i = 0; i < pos.count; i++) {
     const up = pos.getY(i) / R;
-    // the shader's own blend is mix(horizon, zenith, upK); a sqrt ramp keeps the horizon band narrow like the real one
     const k = up > 0 ? Math.sqrt(up) : 0;
-    const dim = up < 0 ? 0.55 : 1;   // below the horizon: the haze, darker (the ground covers most of it)
+    const dim = up < 0 ? 0.55 : 1;
     col.setXYZ(i, (hor.x + (zen.x - hor.x) * k) * dim, (hor.y + (zen.y - hor.y) * k) * dim, (hor.z + (zen.z - hor.z) * k) * dim);
   }
   col.needsUpdate = true;

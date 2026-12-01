@@ -1,16 +1,3 @@
-// markup — the one way a string becomes HTML on our status lines (security pass 3, H1).
-//
-// The hint bar (ui.js flashHint / setHint / setAmbientHint) and anything else that takes "a line to show" treat a plain
-// string as TEXT: whatever is in it is shown as the characters it is, never parsed. A line that needs markup (<kbd>,
-// <b>) says so by being built with the `html` tag, which escapes every interpolated value:
-//
-//     flashHint(html`<b>${thing}</b> placed · <kbd>Esc</kbd> cancels`)   // thing is shown as text, whatever it holds
-//     flashHint(`${by} knocked you over`)                                  // text: a name with <img onerror> in it is just shown
-//
-// The brand is a module-private Symbol, so nothing that arrives as data (a name, a label, a JSON message) can pass for
-// markup: JSON has no symbols. A value that is itself markup (an icon svg built with `markup`) nests without escaping.
-// No imports, so any module can use it without closing a cycle (edit/keyhints.js does).
-
 const BRAND = Symbol('markup');
 const ESC = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
 /** Escape a value for HTML text or a double/single-quoted attribute. */

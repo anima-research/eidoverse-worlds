@@ -1,21 +1,3 @@
-// worldentity — the world entity `@world` as an ALIAS both ways.
-//
-// A world's sky, ground and grass are the world entity's components (the view shows them as state.sky,
-// state.terrain, state.grass; weather is part of the sky). This file reads them as ONE entity whose components are
-// Sky, Weather, Terrain and Grass (records in shared/components.js), and writes every edit as requests: the
-// door's `sky` and `weather` tools (they stamp the clock), and set/delete of @world's `terrain` and `grass`:
-//
-//   worldComponents(st)       → { id: '@world', components, stamps }
-//   worldOf({components, stamps}) → { sky, terrain, grass }   (the inverse)
-//   worldSchema(st, live)     → the inspector's schema (shared/editschema.js shape),
-//                               so the desktop cards, the VR quad and an agent's
-//                               `inspect @world` read one declaration
-//   worldEditOps(st, edits)   → { ops, errors } — `edit @world`, as requests
-//   worldPick(st, kind, v)    → the Build tab's World tiles: a preset pick as one request
-//
-// Picking a sky preset REPLACES the Sky component's params (pickSky); the Weather component is carried across the sky
-// verb's wholesale fold. Pure: no DOM, no I/O, `now` passed in.
-
 import * as OP from './requests.js';
 import { RECORDS } from './components.js';
 import { WEATHERS, CLOUDS, hoursAt, ratedHoursAt, effectiveSky } from './forecast.js';
@@ -27,9 +9,6 @@ import { COMPONENTS as SPEC, materialize } from './protocol/componentspec.js';
 export const WORLD_ID = '@world';
 export const isWorldId = (id) => id === WORLD_ID;
 
-// state.sky's keys that are the Weather component's (written by the weather
-// verb, or the sky verb's forecast policy and the fold's override stamp), and
-// the ones the fold stamps on the bag. Everything else in state.sky is the Sky.
 const WEATHER_KEYS = ['weather', 'weatherK', 'transition', 'forecast', 'override'];
 const SKY_STAMPS = ['ts', 'seq', 'by'];
 const DEFAULT_TZ = 'America/Los_Angeles';
@@ -44,8 +23,6 @@ const clone = (v) => (v === undefined ? undefined : JSON.parse(JSON.stringify(v)
 export function worldState(st) {
   return { sky: st?.sky ?? null, terrain: st?.terrain ?? null, grass: st?.grass ?? null };
 }
-
-// ---------------------------------------------------------------- the alias
 
 /** Read the fold's world as an entity: { id, components: [{type, key, params}], stamps }.
  *  `key` names the fold slot a component lives in (sky / terrain / grass). Sky and
@@ -84,9 +61,6 @@ export function worldOf({ components = [], stamps = {} } = {}) {
   return out;
 }
 
-// ---------------------------------------------------------------- re-issuing the existing verbs
-
-// a tz present is the wall clock; an older value said so with clock: 'real'
 const realClock = (sky) => isBag(sky) && typeof sky.tz === 'string';
 const DEG = 180 / Math.PI;
 /** sky-verb args that re-author `sky` with `patch` applied (undefined in the patch deletes a key). The sky verb folds
@@ -96,7 +70,6 @@ const DEG = 180 / Math.PI;
 export function skyReissue(sky, patch = {}, now = 0) {
   const base = isBag(sky) ? omit(sky, [...SKY_STAMPS, 'override']) : {};
   if (isBag(base.forecast)) base.forecast = omit(base.forecast, ['epoch', 'seq', 'by']);
-  // the RATED clock re-anchors (under a tz it is the fallback, and stays continuous too)
   if (isBag(sky) && (sky.rate ?? 0) !== 0 && !('hours' in patch)) base.hours = round(ratedHoursAt(sky, now), 4);
   for (const [k, v] of Object.entries(patch)) { if (v === undefined) delete base[k]; else base[k] = clone(v); }
   return base;
@@ -110,7 +83,6 @@ export function skyPresetOf(sky, presets) {
   for (const [name, p] of Object.entries(presets)) {
     if (name === 'doc' || !isBag(p)) continue;
     const keys = Object.keys(p).filter((k) => !WEATHER_KEYS.includes(k));
-    // a key the preset doesn't name may still stand at the registry's default (the door writes every default)
     if (keys.every((k) => own[k] === p[k]) && Object.keys(own).every((k) => keys.includes(k) || own[k] === SPEC.sky.defaults?.[k])) return name;
   }
   return null;
@@ -125,18 +97,13 @@ export function pickSky(sky, preset) {
   return { ...clone(weather), ...omit(clone(preset) ?? {}, ['doc']) };
 }
 
-/** One world change as its request: the sky and weather are the authority's `sky`/`weather` tools (they stamp the
- *  clock: PROTOCOL sky tools), the ground and grass are @world's `terrain`/`grass` components; mow removes grass. */
 const skyOp = (args) => ({ verb: 'sky', args });
 const weatherOp = (weather) => ({ verb: 'weather', args: { weather } });
 const terrainOp = (args) => OP.set(WORLD_ID, 'terrain', args);
 const grassOp = (args) => (args == null ? OP.unset(WORLD_ID, 'grass') : OP.set(WORLD_ID, 'grass', args));
 
-// ---------------------------------------------------------------- the schema
-
-const SKY_NUMS = [   // the sky panel's sliders (client/lib/edit/skypanel.js SLIDERS): key, label, min, softMax, step, default, unit
+const SKY_NUMS = [
   ['hours', 'time of day', 0, 24, 0.1, 12, 'h'], ['rate', 'rate', 0, 48, 0.5, 0, '×'],
-  // azimuth is stored in radians and shown in degrees; sun and fill are sky fields too, with sliders in the sky panel, not here
   ['azimuth', 'sun azimuth', 0, 360, 5, 180, '°'], ['ambient', 'ambient', 0, 2.5, 0.05, 1],
   ['exposure', 'exposure', 0.3, 1.8, 0.05, 1], ['fog', 'fog', 0, 3, 0.05, 1],
 ];
@@ -150,7 +117,6 @@ export function describeWorld(st, now = 0, { presets = null, clock = true } = {}
   if (isBag(sky)) {
     const h = hoursAt(sky, now);
     const name = skyPresetOf(sky, presets);
-    // clock:false leaves the time out — a panel row whose text is its shape would rebuild every minute
     const hm = clock ? ` ${String(Math.floor(h)).padStart(2, '0')}:${String(Math.floor((h % 1) * 60)).padStart(2, '0')}` : '';
     parts.push(`sky${name ? ` ${name}` : ''}${hm}${sky.clouds ? ` ${sky.clouds}` : ''}`.replace(/^sky$/, 'sky authored'));
     const e = effectiveSky(sky, now);
@@ -173,15 +139,12 @@ export function worldSchema(st, live = {}) {
   const { sky, terrain, grass } = worldState(st);
   const now = live.now ?? 0;
   const ro = live.mayShape === false ? { disabled: true, hint: 'the world\'s look is the owner\'s: sky, weather and grass take the editWorld permission' } : {};
-  const rg = live.mayGround === false ? { disabled: true, hint: 'shaping the ground takes the build permission' } : {};   // the terrain card's
+  const rg = live.mayGround === false ? { disabled: true, hint: 'shaping the ground takes the build permission' } : {};
   const groups = [];
 
-  // Sky
   const real = realClock(sky);
   const s = isBag(sky) ? sky : {};
   const skyFields = [
-    // the sky's own field (no `clock` enum): a timezone means the hour IS
-    // its wall hour; empty is the authored clock (the hour and rate below)
     { t: 'text', k: 'tz', label: 'timezone', value: real ? (s.tz ?? DEFAULT_TZ) : '', ...ro,
       hint: ro.hint ?? `a timezone (e.g. ${DEFAULT_TZ}): the hour IS its wall hour; empty: the hour and rate below` },
   ];
@@ -196,7 +159,6 @@ export function worldSchema(st, live = {}) {
   if (sky != null) skyFields.push({ t: 'btn', k: 'remove', label: 'remove the sky', danger: true, hint: 'back to a plain clear sky (weather goes with it)', ...ro });
   groups.push({ group: 'sky', label: 'Sky', fields: skyFields });
 
-  // Weather — state.sky's weather half; under a forecast a pick is a manual override that holds until the segment boundary
   const eff = isBag(sky) ? effectiveSky(sky, now) : null;
   const f = isBag(sky?.forecast) ? sky.forecast : null;
   const wxFields = [
@@ -208,13 +170,10 @@ export function worldSchema(st, live = {}) {
   ];
   groups.push({ group: 'weather', label: 'Weather', fields: wxFields });
 
-  // Terrain
   const t = isBag(terrain) ? terrain : null;
-  const lc = Array.isArray(t?.layers) ? t.layers[0]?.color : null; const layerColor = Number.isInteger(lc) ? lc : colorInt(lc);   // an int, or an older hex string
-  // hard limits and units are the registry's (componentspec terrain / grass, through limitsOf); the slider's soft ends are this card's
+  const lc = Array.isArray(t?.layers) ? t.layers[0]?.color : null; const layerColor = Number.isInteger(lc) ? lc : colorInt(lc);
   const T = (k) => limitsOf('terrain', k), G = (k) => limitsOf('grass', k), TD = materialize('terrain', { kind: 'noise' }).value;
   const terrainFields = t?.kind === 'flat' ? [{ t: 'info', label: 'flat ground', value: `level at ${t.height ?? 0} m` }] : t ? [
-    // an absent number is the sim's (componentspec terrain defaults = shared/terrainmath.js), never this card's own
     { t: 'num', k: 'amplitude', label: 'relief', value: t.amplitude ?? TD.amplitude, def: TD.amplitude, ...T('amplitude'), softMin: 0, softMax: 12, step: 0.1, dp: 1, ...rg },
     { t: 'num', k: 'seed', label: 'seed', value: t.seed ?? TD.seed, step: 1, dp: 0, ...rg },
     { t: 'num', k: 'size', label: 'size', value: t.size ?? TD.size, ...T('size'), softMin: 1, softMax: 1000, step: 10, dp: 0, ...rg },
@@ -225,7 +184,6 @@ export function worldSchema(st, live = {}) {
   if (terrain != null) terrainFields.push({ t: 'btn', k: 'remove', label: 'remove the terrain', danger: true, hint: 'back to the default flat ground', ...rg });
   groups.push({ group: 'terrain', label: 'Terrain', fields: terrainFields });
 
-  // Grass
   const g = isBag(grass) ? grass : null;
   const grassFields = g ? [
     { t: 'info', label: 'planting', value: String(g.preset ?? g.species ?? (Array.isArray(g.strokes) ? g.strokes.map((x) => x?.species).filter(Boolean).join(', ') : null) ?? '?') },
@@ -237,15 +195,12 @@ export function worldSchema(st, live = {}) {
   ] : [{ t: 'info', label: '', value: 'nothing growing. Pick a planting in Build ▸ World' }];
   groups.push({ group: 'grass', label: 'Grass', fields: grassFields });
 
-  // Trusted components (docs/contributing/COMPONENT-LADDER.md, the second rung): the drafts this world's owner trusts here,
-  // @world.trusted-components — live.trusted is the list as the client read it (mayTrust: this viewer is the owner)
   const trusted = Array.isArray(live.trusted) ? live.trusted : [];
   const trustedFields = trusted.length ? trusted.flatMap((n) => [{ t: 'info', label: 'trusted', value: n, hint: 'a draft used and trusted in this world: a blue chip, offered in the main Add Component list. The engine still doesn\'t read it' },
     ...(live.mayTrust === true ? [{ t: 'btn', k: `remove|${n}`, label: `stop trusting ${n}`, danger: true, hint: 'back to a plain draft (amber, under "drafts"). Nothing stored changes' }] : [])])
     : [{ t: 'info', label: '', value: 'none: every draft here is unproven. An owner trusts one from its card on a thing' }];
   groups.push({ group: TRUSTED, label: 'Trusted components', fields: trustedFields });
 
-  // the cards: one per component, in the inspector's order
   const have = new Set(worldComponents(st).components.map((c) => c.type));
   const list = groups.map(({ group, fields }) => {
     const type = { sky: 'Sky', weather: 'Weather', terrain: 'Terrain', grass: 'Grass' }[group];
@@ -259,8 +214,6 @@ export function worldSchema(st, live = {}) {
   return { id: WORLD_ID, world: true, groups, sections: { header: [], list, add: [], lib: null, libLabel: 'the world' } };
 }
 
-// ---------------------------------------------------------------- edits → requests
-
 /** Turn `edit @world` edits into the fewest requests: every sky.* edit is
  *  ONE re-authored sky, weather.state ONE weather, terrain.* ONE terrain set, grass.*
  *  ONE grass set (grass.mow: delete @world grass). Relative math works on numbers, as
@@ -270,8 +223,8 @@ export function worldEditOps(st, edits, live = {}) {
   const now = live.now ?? 0;
   const schema = worldSchema(st, live);
   const errors = [];
-  let skyPatch = null, weather = null, ground = null, grassPatch = null, mow = false, noSky = false, noGround = false, noWeather = false;   // ground: the terrain patch
-  let untrust = null;   // names to take off @world.trusted-components
+  let skyPatch = null, weather = null, ground = null, grassPatch = null, mow = false, noSky = false, noGround = false, noWeather = false;
+  let untrust = null;
   for (const [key, raw] of Object.entries(edits ?? {})) {
     const f = fieldAt(schema, key);
     if (!f || f.t === 'info') { errors.push(`${key}: no such field on ${WORLD_ID} (sky.* weather.state terrain.* grass.* ${TRUSTED}.*; inspect @world lists them)`); continue; }
@@ -295,17 +248,17 @@ export function worldEditOps(st, edits, live = {}) {
         if (k === 'tz') {
           if (v) skyPatch.tz = v;
           else {
-            Object.assign(skyPatch, { tz: undefined });   // back to the authored clock (an empty timezone)
+            Object.assign(skyPatch, { tz: undefined });
           }
         }
-        else if (k === 'azimuth') skyPatch.azimuth = round(v / DEG, 6);   // shown in degrees, stored in radians
+        else if (k === 'azimuth') skyPatch.azimuth = round(v / DEG, 6);
         else skyPatch[k] = v;
         break;
       case 'weather': if (k === 'remove') noWeather = true; else weather = v; break;
       case 'terrain':
         if (k === 'remove') { noGround = true; break; }
         ground ??= {};
-        if (k === 'color') ground.layers = (Array.isArray(terrain?.layers) ? terrain.layers : [{ repeat: 16 }]).map((l, i) => (i ? l : { ...l, color: v }));   // an int
+        if (k === 'color') ground.layers = (Array.isArray(terrain?.layers) ? terrain.layers : [{ repeat: 16 }]).map((l, i) => (i ? l : { ...l, color: v }));
         else ground[k] = v;
         break;
       case 'grass': if (k === 'mow') mow = true; else (grassPatch ??= {})[k] = v; break;
@@ -313,9 +266,6 @@ export function worldEditOps(st, edits, live = {}) {
     }
   }
   const ops = [];
-  // remove is a plain component delete
-  // removing the weather: a clear pick under a forecast is an override its next segment undoes, so the
-  // forecast goes too; that is the sky's to say, in the same re-authored sky as any sky edit in this gesture
   const dropForecast = noWeather && !noSky && isBag(sky?.forecast);
   if (noWeather) weather = dropForecast || noSky ? null : 'clear';
   if (noSky) { if (sky != null) ops.push(OP.unset(WORLD_ID, 'sky')); }
@@ -328,8 +278,6 @@ export function worldEditOps(st, edits, live = {}) {
   if (untrust) { const next = (Array.isArray(live.trusted) ? live.trusted : []).filter((n) => !untrust.has(n)); ops.push(next.length ? OP.set(WORLD_ID, TRUSTED, { components: next }) : OP.unset(WORLD_ID, TRUSTED)); }
   return { ops, errors };
 }
-
-// ---------------------------------------------------------------- the Build tab's World tiles
 
 /** A preset pick from Build ▸ World, as one request: picking replaces the current
  *  choice of that kind.

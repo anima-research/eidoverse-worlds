@@ -1,4 +1,3 @@
-// The live world's render path, shared by animation and frame capture.
 import { THREE, renderer, scene, camera } from '../core.js';
 import { CONFIG, bus, tee } from '../base.js';
 import { DrawBatches } from './draw_batches.js';
@@ -31,15 +30,12 @@ export function renderAside(sc, cam, target = null) {
   const was = xr.enabled, rt = renderer.getRenderTarget();
   xr.enabled = false;
   try { renderer.setRenderTarget(target); return renderer.render(sc, cam); }
-  finally { renderer.setRenderTarget(rt); xr.enabled = was; if (xr.isPresenting) xr.updateCamera(camera); }   // the eyes are rebuilt from the RIG before anything else renders
+  finally { renderer.setRenderTarget(rt); xr.enabled = was; if (xr.isPresenting) xr.updateCamera(camera); }
 }
 
-// Render census: count every renderer.render() per animation frame while presenting and remember the last one that
-// was not the main pass. A second render into the eye framebuffer with a non-XR camera is a wide frame stamped across
-// both eyes.
 export const renderCensus = { perFrame: 0, maxPerFrame: 0, foreign: null, frames: 0 };
 let mainPassCam = null;
-if (typeof renderer.render === 'function') { const orig = renderer.render.bind(renderer);   // node-side suites mock core.js with a renderer that has no render
+if (typeof renderer.render === 'function') { const orig = renderer.render.bind(renderer);
   renderer.render = (sc, cam) => {
     // a lost GPU (gpulost.js) draws nothing, by any pass: each render into a dead device throws and leaks a render context
     if (globalThis.__gpuLost?.fired) return;
@@ -50,15 +46,12 @@ if (typeof renderer.render === 'function') { const orig = renderer.render.bind(r
     }
     return orig(sc, cam);
   }; }
-// …and compiles nothing: every pipeline warm goes through this one method
 if (typeof renderer.compileAsync === 'function') { const origCompile = renderer.compileAsync.bind(renderer);
   renderer.compileAsync = (...args) => (globalThis.__gpuLost?.fired ? Promise.resolve() : origCompile(...args)); }
 export function renderCensusTick() { renderCensus.frames++; if (renderCensus.perFrame > renderCensus.maxPerFrame) renderCensus.maxPerFrame = renderCensus.perFrame; renderCensus.perFrame = 0; }
 export const renderCensusPeek = () => renderCensus.foreign;
 export function renderCensusTake() { const o = { max: renderCensus.maxPerFrame, foreign: renderCensus.foreign }; renderCensus.maxPerFrame = 0; renderCensus.foreign = null; return o; }
 
-// Entry curtain: while up, the eye pass draws a closed dark sphere around the head plus a head-locked splash plate
-// instead of the world, so the headset gets frames while the scene compiles behind it (xr.js).
 let curtain = null, curtainOn = false; const _yAxis = new THREE.Vector3(0, 1, 0);
 export function setXRCurtain(on) {
   curtainOn = !!on;
@@ -66,8 +59,6 @@ export function setXRCurtain(on) {
     curtain = new THREE.Scene();
     const shell = new THREE.Mesh(new THREE.SphereGeometry(4, 24, 16), new THREE.MeshBasicNodeMaterial({ color: 0x0b0f12, side: THREE.BackSide, depthTest: false, depthWrite: false }));
     shell.frustumCulled = false; shell.renderOrder = 0; curtain.add(shell); curtain.userData.shell = shell;
-    // the splash plate, 1.6 m out: the mark (paths read from #splash, one drawing of it), 'eidoverse / worlds' and
-    // 'entering VR' with breathing dots, repainted 3×/s while the curtain is up
     const c =document.createElement('canvas'); c.width = 1024; c.height = 1024; const g = c.getContext('2d');
     const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace;
     const logo = document.querySelector('#splash .sp-logo');
@@ -76,7 +67,7 @@ export function setXRCurtain(on) {
     const font = getComputedStyle(document.documentElement).getPropertyValue('--font').trim() || 'system-ui, sans-serif';
     const paint = (dots) => {
       g.clearRect(0, 0, 1024, 1024); g.fillStyle = '#8fe8c8';
-      { const k = 274.4 / vbw; g.save(); g.translate(512 - k * (vbx + vbw / 2), 142 - k * vby); g.scale(k, k); for (const pth of paths) g.fill(pth); g.restore(); }   // the splash's viewBox as a 274 px square, centred, top at 142
+      { const k = 274.4 / vbw; g.save(); g.translate(512 - k * (vbx + vbw / 2), 142 - k * vby); g.scale(k, k); for (const pth of paths) g.fill(pth); g.restore(); }
       g.textAlign = 'center'; g.textBaseline = 'middle';
       g.font = `500 64px ${font}`; g.letterSpacing = '0.34em'; g.fillText('eidoverse', 512 + 11, 520);
       g.globalAlpha = 0.45; g.font = `400 30px ${font}`; g.letterSpacing = '0.58em'; g.fillText('worlds', 512 + 9, 575); g.globalAlpha = 1;
@@ -86,7 +77,7 @@ export function setXRCurtain(on) {
     };
     paint(0); curtain.userData.paint = paint; curtain.userData.lastDots = -1;
     const text = new THREE.Mesh(new THREE.PlaneGeometry(1.2, 1.2), new THREE.MeshBasicNodeMaterial({ map: tex, transparent: true, depthTest: false }));
-    quadMaterial(text, renderer);   // colours as authored, not tone-mapped (quadcolour.js)
+    quadMaterial(text, renderer);
     text.frustumCulled = false; text.renderOrder = 1; curtain.add(text); curtain.userData.text = text;
   }
 }
@@ -94,15 +85,12 @@ export const xrCurtainOn = () => curtainOn;
 /** Render the world from another camera the way the main pass does (draw batches included): the desktop mirror. */
 export const renderWorldFrom = (cam) => batches.render(renderer, scene, cam);
 let healed = 0;
-// overdraw.js holds the live frame while it swaps every material for a counting clone
 let worldHold = false;
 export function setWorldHold(on) { worldHold = !!on; }
 export function renderWorld() {
   if (worldHold) return;
   if (globalThis.__gpuLost?.fired) return;
   mainPassCam = camera;
-  // self-heal: a frame that aborted mid-render leaves its target bound, and every later frame would render into it
-  // (a black canvas, no errors); off-XR, a bound target at the top of the main pass can only be that
   if (!renderer.xr?.isPresenting && renderer.getRenderTarget() !== null) {
     const rt = renderer.getRenderTarget(); renderer.setRenderTarget(null);
     if (healed++ < 3) tee(`[render] unbound a stale target at frame start (${rt.constructor.name} ${rt.width}x${rt.height}) — an earlier frame aborted mid-render`);
@@ -110,17 +98,16 @@ export function renderWorld() {
   if (curtainOn && renderer.xr?.isPresenting) {
     renderer.xr.updateCamera(camera);
     const xc = renderer.xr.getCamera(); const e = xc.matrixWorld.elements; curtain.userData.shell.position.set(e[12], e[13], e[14]);
-    { const t = curtain.userData.text; if (t) { const yaw = Math.atan2(e[8], e[10]); t.quaternion.setFromAxisAngle(_yAxis, yaw); t.position.set(e[12] - Math.sin(yaw) * 1.6, e[13], e[14] - Math.cos(yaw) * 1.6); } }   // yaw follows the head; pitch/roll do not
+    { const t = curtain.userData.text; if (t) { const yaw = Math.atan2(e[8], e[10]); t.quaternion.setFromAxisAngle(_yAxis, yaw); t.position.set(e[12] - Math.sin(yaw) * 1.6, e[13], e[14] - Math.cos(yaw) * 1.6); } }
     { const d = Math.floor(performance.now() / 300) % 4; if (d !== curtain.userData.lastDots) { curtain.userData.lastDots = d; curtain.userData.paint?.(d); const t = curtain.userData.text; if (t?.material?.map) t.material.map.needsUpdate = true; } }
     renderer.render(curtain, camera);
     return;
   }
   const before = { ...renderer.info.render };
-  if (renderer.xr?.isPresenting) renderer.xr.updateCamera(camera);   // we build the eyes (cameraAutoUpdate is off while presenting, xr.js): the eye pass starts from the rig
-  gpuBegin();                     // Debug › gpu timer brackets the world pass (no-op while off)
+  if (renderer.xr?.isPresenting) renderer.xr.updateCamera(camera);
+  gpuBegin();
   try { batches.render(renderer, scene, camera); } finally { gpuEnd(); }
   const after = renderer.info.render;
-  // this render's own deltas (nested shadow/output passes included); never reset the renderer's shared counters
   lastRender = {
     drawCalls: after.drawCalls - before.drawCalls,
     triangles: after.triangles - before.triangles,
@@ -130,8 +117,6 @@ export function renderWorld() {
   };
 }
 
-/** On-demand inventory before batching, by source type and library. Material groups are not total GPU draws
- *  (shadows, transparency and output add passes); `render.drawCalls` is the measured total. */
 function sourceSurvey() {
   const frustum = new THREE.Frustum().setFromProjectionMatrix(
     new THREE.Matrix4().multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse),

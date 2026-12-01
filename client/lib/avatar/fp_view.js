@@ -1,26 +1,8 @@
-// fp_view — first-person view composition for a body seen from its own eyes.
-//
-// One module owns the snapshot renderer's answer to "where is this avatar's eye and what must be hidden so it can
-// see"; other first-person render paths should reuse it rather than guess a head height. DOM- and import-free:
-// callers hand in live world-space numbers and callbacks (test/client/fp-view-test.ts pins them).
-//
-// The contract:
-//   - the eye anchors on the LIVE rig (head bone, else mesh bounds), so it follows whatever drives the root,
-//     including a socket on moving furniture;
-//   - the resident's whole own visual root (mesh plus labels/bubbles) is never in the frame;
-//   - other bodies are untouched;
-//   - a rig offering neither anchor fails with a message naming the rig, not a frame from inside its chest.
-
-// Eye placement. FORWARD matches the local first-person eye (controller.js: 0.16 ahead of the head so geometry
-// behind the eye plane can't clip); LIFT raises the head JOINT to eye height. GAZE_* reproduce the standing snap
-// framing: level look, dropped 0.6 over 8 m so the frame holds ground and horizon.
 export const FP_FORWARD = 0.16;
 export const FP_EYE_LIFT = 0.06;
 export const FP_GAZE_AHEAD = 8;
 export const FP_GAZE_DROP = 0.6;
 
-// Bounds-anchored rigs put the eye at BOUNDS_EYE of the mesh's height —
-// near the top, where a head would be, without claiming to know the anatomy.
 export const FP_BOUNDS_EYE = 0.85;
 
 /** Where this rig's first-person eye is, in world space.
@@ -80,7 +62,6 @@ export function composeFirstPerson({ camera, yaw, pitch, head, bounds, name, set
   const ex = eye[0] + fx * FP_FORWARD, ey = eye[1], ez = eye[2] + fz * FP_FORWARD;
   camera.position.set(ex, ey, ez);
   if (Number.isFinite(pitch)) {
-    // an asked-for gaze tilt (degrees, + up): same eye, same heading
     const r = pitch * Math.PI / 180, flat = Math.cos(r) * FP_GAZE_AHEAD;
     camera.lookAt(ex + fx * flat, ey + Math.sin(r) * FP_GAZE_AHEAD, ez + fz * flat);
   } else camera.lookAt(ex + fx * FP_GAZE_AHEAD, ey - FP_GAZE_DROP, ez + fz * FP_GAZE_AHEAD);

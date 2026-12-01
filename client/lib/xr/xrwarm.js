@@ -1,13 +1,3 @@
-// Dual warm: when content is warmed on a headset-capable machine, also warm the variant the OTHER mode will need,
-// so neither entering nor leaving VR finds a material to compile (the stereo pass split in xrpass.js lets both
-// variants coexist). Pattern from BasisVR's ContentPoliceControl (MIT, https://github.com/BasisVR/Basis).
-//
-// Hooked at renderer.compileAsync. Only calls with the main camera and no bound render target are doubled
-// (portraits, shadow depth and bakes keep their own):
-//   desktop → also compile through three's own XR camera + eyes (xrpass.js withXREyes)
-//   in VR   → also compile with the main camera into a 1×1 twin of the desktop target (same attachment key, so the
-//             same render context the desktop frames use)
-// bench/xr-dual-warm-measure.mjs measures it.
 import { withXREyes } from './xrpass.js';
 
 export function installDualWarm({ THREE, renderer, camera, presenting }) {
@@ -35,7 +25,6 @@ export function installDualWarm({ THREE, renderer, camera, presenting }) {
       try { return unculled(obj, () => { const p = compile(obj, camera, target); renderer.setRenderTarget(prev); return p; }); }
       finally { renderer.setRenderTarget(prev); }
     }
-    // no target bound: the eyes draw through the same target shape as the desktop, so only the eye count differs
     return unculled(obj, () => withXREyes(renderer, (eyes) => compile(obj, eyes, target)));
   };
   // three r186 leaves the eye buffer bound after an XR frame, and compileAsync would compile straight into it (a
@@ -51,7 +40,7 @@ export function installDualWarm({ THREE, renderer, camera, presenting }) {
     // a caller's OWN target (portrait, bake) opts out; three itself leaves the XR output target bound while presenting
     const rt = renderer.getRenderTarget();
     if (cam !== camera || (rt !== null && rt !== renderer.getOutputRenderTarget())) return first;
-    return first.then(async (v) => { try { await other(obj, target); } catch { /* a warm is best-effort (house pattern) */ } return v; });
+    return first.then(async (v) => { try { await other(obj, target); } catch { } return v; });
   };
   renderer.__dualWarm = true;
   return true;

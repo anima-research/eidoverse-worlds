@@ -1014,9 +1014,12 @@ never a script's): `join` is `anyone` (absent), `signed-in`, or `listed` (only
 people the world has granted a role, unexpired); whoever `join` turns away
 may still watch, with no body, when `watch: "anyone"`, and otherwise a
 listed-only world is invisible to them (not in a listing, every read of it
-answering as for no world). `minAccountDays` and `max` refine it. Bans (the
-moderator log) come first (a kick bars nothing: they may come straight back); owners and holders of a
-moderation power always get in. One function decides for every door (a join,
+answering as for no world). `minAccountDays` and `max` refine it. Bans come
+first, and the moderator log holds them. A kick does not bar anyone, because a kicked person may come straight back.
+A person is listed when the world holds a role row for that person. An expired row does not count. A moderation power
+that reaches a person only through `default-role` opens nothing. Listed owners and listed holders of a moderation power
+pass the join rule, the account age rule and the capacity limit. None of them gets past a ban. A server operator gets
+past every door. One function decides for every door (a join,
 a listing, an HTTP read, the re-check after any change to `access`,
 `default-role` or a role): a reference authority removes whoever may no
 longer be in the world, with close code 4010, and a client doesn't redial it.
@@ -1275,7 +1278,11 @@ away from it.
   which may change. Ceilings are the server's policy, not the registry's
   ranges. A setting the owner writes is stored as written, even when it
   equals today's default, and settings are never written whole (a panel
-  writes only the field that changed).
+  writes only the field that changed). A policy number may be a client's to
+  enforce: `capacity.shaderKB` is read by each WebGL client, which draws a
+  thing whose generated shader stage is longer more simply instead of
+  compiling it; it has no ceiling, since it guards visitors' browsers, not
+  the server.
 - **No person data in values**: no account subjects, display names or
   contact details. Identity to person lives in the directory (§3.1).
 - **Every id field is a typed reference** (§4 "References are typed"): its

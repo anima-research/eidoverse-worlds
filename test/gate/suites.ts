@@ -35,6 +35,7 @@ export const SUITES: [string, string, number][] = [ // name, file, tail lines to
   ["library-decode", "server/library-decode-test.ts", 1], // /library/ percent-decoding: spaces resolve, a literal %xx file is found
   ["idle-stall", "server/idle-stall-test.ts", 1], // a download whose reader stalls past Bun's idle timeout still arrives whole
   ["fetchbytes", "client/fetchbytes-test.mjs", 1], // fetchBytes retries 5xx and network failures, never a 4xx, and evicts a failure
+  ["vrm-license", "client/vrm-license-test.mjs", 1], // makeLoader loads a VRM 1.0 avatar under any declared license (CC-BY, CC0, none), and vrm.meta keeps it
   ["variant-status", "server/variant-status-test.ts", 1], // store-variants variantStatus/classifyVariant: every optimization's state for a model
   ["optimize-pump", "server/optimize-pump-test.ts", 1], // the optimizer pump with a fake child: estimate, defer, queue
   ["rebuild", "server/rebuild-test.ts", 1], // a Build card's rebuild: rebuildAsset reruns one object's KTX2 + LOD passes; POST /rebuild takes a sign-in, refuses a key in the URL, 4 per address per minute
@@ -69,12 +70,13 @@ export const SUITES: [string, string, number][] = [ // name, file, tail lines to
   ["water-preview", "water/preview-check.ts", 1], // preview.ts uploads the manifest's effects before its batch, as import.ts --apply does
   ["level-dive", "water/level-dive-check.ts", 1], // a real browser in the lake: C dives, looking down with W dives, surfacing hands back to the float
   ["water-cross", "water/crossing-pipelines-check.ts", 1], // #306: crossing the water level makes no new render pipeline after the first time (band, fog, background), and the sky's fog still reaches above it
-  ["toast-group", "protocol/toast-group-check.ts", 1],   // load failures of one kind are one toast counting the things; dismissed, that kind stays quiet
+  ["toast-group", "client/toast-group-test.ts", 1],   // load failures of one kind are one toast counting the things; dismissed, that kind stays quiet (happy-dom)
   ["avatar", "client/avatar-test.ts", 1], // the avatar rig: clip timing, seat-blend slot, a lowering clip under a limp body (upstream #282/#283)
   ["locomotion-clip", "client/locomotion-clip-test.mjs", 1], // the controller's clip-selection policy (#196), on the real module
   ["fp-view", "client/fp-view-test.ts", 1], // the first-person eye and exclusion contract (#75)
   ["reachwire", "shared/reachwire-test.ts", 1], // the reach descriptor grammar and its event edges
   ["reach", "shared/reach-test.ts", 1], // two-bone IK geometry: no rig, no renderer, no server
+  ["text", "shared/text-test.ts", 1], // shared/text.js directionOf: a paragraph's direction is its first strong character's, R/AL exactly, L a letter (the neutrals, numbers and marks between are skipped: G2-082, #377); one with none keeps the direction before it
   ["posture-tiles", "client/posture-tiles-test.ts", 1], // the action bar's posture tiles drive controller.js sitHere/standUp/getPosture
   ["poseclip-parity", "mcpl/poseclip-parity-test.ts", 1], // headless pose-clip joints equal the browser mixer's on the committed fixture
   ["pose-handler", "server/pose-handler-test.ts", 1], // the pose fence is the real "pose" handler's: non-finite and oversized poses dropped; #274: a lying body's `floor` only if finite
@@ -172,6 +174,8 @@ export const SUITES: [string, string, number][] = [ // name, file, tail lines to
   ["shader-emit", "client/shader-emit-test.ts", 1], // …and that graph as the renderer's nodes: one vocabulary with the language, every function in every argument form builds
   ["instances", "shared/instances-test.ts", 1], // the draft antra/instances: every viewer derives the same copies from the same value; each scatter shape; malformed is absent
   ["gpulost", "client/gpulost-test.mjs", 1], // after a lost GPU the page reloads once, never loops, and drops the XR boot flag (gpulost.js)
+  ["shaderbudget", "client/shaderbudget-test.mjs", 1],
+  ["shader-refused", "server/shader-refused-test.ts", 1],
   ["render-aside", "client/render-aside-test.mjs", 1], // renderAside: an off-eye render while presenting leaves the XR state as it was
   ["quadcolour", "client/quadcolour-test.mjs", 1], // the VR panel grade (quadgrade.js) as numbers: the JS twin of the shader
   ["headset-seen", "client/headset-seen-test.mjs", 1], // the stored headset bit is history, and says so (#197)
@@ -216,10 +220,11 @@ export const SUITES: [string, string, number][] = [ // name, file, tail lines to
   ["reset-race", "protocol/reset-race-check.ts", 1], // review 10-14 C1: a request awaiting warm() across a reset refuses instead of writing the old log's line into the new file // world fork (a new world naming its source) and reset (archived, re-founded by its owners)
   ["txn", "protocol/txn-check.ts", 1],           // reviewer items 1–2 (10-18): every request ends committed | rolled-back | ambiguous (persist before publish, publish in a finally, ambiguous never ok); one immutable request capability rechecked at both await→commit seams (liveness, identity, operator, the door, role)
   ["txn-mutants", "protocol/txn-check.ts --mutants", 1], // …and each of its rows turns red under the mutation it exists to catch (a scratch copy of the tree per mutant; the control stays green)
-  ["blockers-mutants-a", "protocol/blockers-mutants.ts --group a", 1], // the RED side of every blocker's row: one mutation of each fix (B1–B10, M1–M8, r14) in a scratch tree turns its named row red; the control stays green; one of four pieces (GROUPS there)
+  ["blockers-mutants-a", "protocol/blockers-mutants.ts --group a", 1], // the RED side of every blocker's row: one mutation of each fix (B1–B10, M1–M8, r14) in a scratch tree turns its named row red; the control stays green; one of five pieces (GROUPS there)
   ["blockers-mutants-b", "protocol/blockers-mutants.ts --group b", 1], // blockers-mutants' piece b
   ["blockers-mutants-c", "protocol/blockers-mutants.ts --group c", 1], // blockers-mutants' piece c
   ["blockers-mutants-d", "protocol/blockers-mutants.ts --group d", 1], // blockers-mutants' piece d
+  ["blockers-mutants-e", "protocol/blockers-mutants.ts --group e", 1], // blockers-mutants' piece e
   ["scripts", "protocol/scripts-check.ts", 1],   // research 41: scripts in QuickJS on sponsor rights; use → script; a timer through a real server
   ["scripting", "protocol/scripting-check.ts", 1], // the script kit (scripting/): world.d.ts = the sandbox's API; each example through the local runner
   ["grab", "protocol/grab-check.ts", 1],         // grabbable (research grab 10-06): the gate, release modes, the hold record, use while held
@@ -248,7 +253,7 @@ export const SUITES: [string, string, number][] = [ // name, file, tail lines to
   ["editquad", "client/editquad-test.ts", 1], // 333-cm a9: the edit quad offers a padlock only where the viewer may lift it (r.lockable), and faces a range as the desktop does
   ["windows-guard", "client/windows-guard-test.ts", 1], // bot #578/#579: windows.js loads where storage throws; the painted min-width yields to a narrow viewport
   ["history-rows", "protocol/history-rows-check.ts", 1],   // the editor History never shows a refused attempt as done (Commons parity audit)
-  ["scale", "protocol/scale-check.ts", 1],       // the authority at scale: ten requests timed (best of up to 5 tries): growth 72 → 500/2 000 things, a 500 ms hang backstop; gates before work; capacity; indoors (review 10-06)
+  ["scale", "protocol/scale-check.ts", 1],       // the authority at scale: ten requests timed (best of up to 5 tries): growth 72 → 500 things, a 500 ms hang backstop; their counted work at 2 000 (ceilings, a 2 s backstop); gates before work; capacity; indoors (review 10-06)
   ["roles", "protocol/roles-check.ts", 1],       // roles + moderation (research roles 10-06): ranks, permissions, the grant rule, sanctions
   ["access", "protocol/access-check.ts", 1],     // who may come in (upstream #258/#259 in our terms): @world.access join/watch, per-caller /worlds and /access, the settle (4010), timed grants (expire-roles), reset keeps the door
   ["batch2", "protocol/batch2-check.ts", 1], // build mode v1 batch 2: story, text, picture, sound (+ where media may come from), look-at, Credits in History
@@ -289,7 +294,8 @@ export const SUITES: [string, string, number][] = [ // name, file, tail lines to
   ["predict-pending", "client/predict-pending-test.ts", 1], // bot #574/#575: a predicted release is presentation only: whereIs never reads the guess; a guess no entry confirms in PENDING_MS is dropped without a sim update
   ["eidomodel", "protocol/eidomodel-check.ts", 1], // review 10-07 H3: a translated world's models are eido:sha256 addresses; the index, /eido/, /library/eido/, the client's mapping
   ["party-probe", "protocol/party-probe.ts", 1], // the editor's party blockers (review 10-07 B1–B5, S1/S4/S5/S7, lock levels, moderation commands) with real mouse and keys
-  ["colour-picker", "client/colour-picker-bench.ts", 1], // the Inspector's colour field is a picker of solid cells a headset quad can click, in headless Chromium (one browser, guarded)
+  ["colour-picker", "client/colour-picker-bench.ts", 1], // the Inspector's colour field recolours the real light, in headless Chromium (one browser, guarded)
+  ["colour-picker-dom", "client/colour-picker-test.ts", 1], // the colour field is a picker of solid cells a headset quad can click: its cells, hex, recents and open/close (happy-dom)
   ["vrmic-exec", "client/vrmic-exec-test.mjs", 1], // vrmic.js's effects on a fake clock: the mic ask never blocks entering VR; a promise made in VR is kept after it
   ["xr-nullfb", "client/xr-nullfb-test.mjs", 1], // xr_nullfb.js on a fake renderer: installs only for a null-framebuffer (emulated) session, once, never on hardware
   ["xr-confirm", "client/xr-confirm-probe.mjs", 1], // #359: the house's questions in a headset ride the ask quad (consent kept only as a press; the real callers), and the desk card keeps its keys and its turn
@@ -408,8 +414,10 @@ export const SUITES: [string, string, number][] = [ // name, file, tail lines to
   ["particles-host", "client/particles-host-test.ts", 1], // the browser particle host (emitters.js) over a stand-in GPU half
   ["shadow-fade", "client/shadow-fade-test.mjs", 1], // registered shadow casters start not casting
   ["shadow-fade-mutants", "client/shadow-fade-test.mjs --mutants", 1], // each of its mutation controls goes red
-  ["lamp-slot-policy", "client/lamp-slot-policy-test.mjs", 1], // who may claim the one casting slot (lightrig.js attachLamps)
+  ["warm-release", "client/warm-release-test.mjs", 1], // a warm under way stops for what was discarded: a released caster, a discarded foliage core (#378 review 2, 3)
+  ["lamp-slot-policy", "client/lamp-slot-policy-test.mjs", 1], // who may claim the one casting slot (lightrig.js attachLamps), and that it carries the lean point shadow (pointshadow.js)
   ["lamp-skin", "client/lamp-skin-test.mjs", 1], // a lamp inside a skinned body is located through the skeleton
+  ["point-shadow-leak", "client/point-shadow-leak-test.mjs", 1], // the casting lamp's shadow frees its NodeBuilders (three r186 pins them) and draws the same shadow (pointshadow.js)
   ["transmission", "client/transmission-test.mjs", 1], // a transmissive glTF material becomes a node material with its transmission, ior and thickness; nothing else is upgraded
   ["body-shadow-gate", "client/body-shadow-gate-test.mjs", 1], // only a lamped body (or the own-body pref) casts and receives; a remote never casts
   ["frames-layout", "client/frames-layout-test.ts", 1], // the frames and panels layout
@@ -418,6 +426,7 @@ export const SUITES: [string, string, number][] = [ // name, file, tail lines to
   ["models-field", "client/models-field-test.ts", 1], // house client I173: an override's clone is wrapped once
   ["lod-policy", "client/lod-policy-test.ts", 1], // #156: the tier is chosen before the fetch (dial, distance against the radius, pressure), never asked without a published recipe
   ["lod-client", "client/lod-client-test.ts", 1], // #170: the dial, the residency sweep, the loader's wire, an owned sequencer's answer, the in-place swap and the collider agree
+  ["clone-discard", "client/clone-discard-check.ts", 1], // a model object the client lets go of (a dropped loadGLB clone, a swap, the build ghost) takes its RenderObjects with it, the shared proto untouched: real loader, headless WebGL 2
   ["realized-lifecycle", "client/realized-lifecycle-test.ts", 1], // the model realizer's lifecycle over a held loader: full life, remove mid-load, re-model over a held load, demote/promote, reset, sockets
   ["components-wire", "client/components-wire-test.ts", 1], // components from the door to the realizer: an Empty is an invisible group (a light-carrying one is a light), lamps, colliders, parents, an imported lamp
   ["axes", "shared/axes-test.ts", 1], // the axis letters are one table (shared/axes.js); motion takes negative letters, look-at's door and turn don't (as before)
@@ -469,6 +478,15 @@ export const SUITES: [string, string, number][] = [ // name, file, tail lines to
   ["lod-normals", "server/lod-normals-test.ts", 1], // a simplify keeps hard edges and UV seams (simplifyAttributes): an LOD keeps its shading, no encoder needed
   ["client-tools", "harness/run-client.ts --import-only --skip-suites --strict-env", 14], // refactor plan 2 D5: every test/**/*-{test,check} the gate doesn't run as its own row loads (a stub missing an export, a moved module); a hung import reads SLOW, not red (run-client-settle pins it); the full run is `bun test/harness/run-client.ts`
   ["help-words", "shared/help-words-test.ts", 1], // help lists and refusals say what the code holds: role-defs' permissions, undo's roles, the Light note; no review tags
+  ["detach", "server/detach-test.ts", 1], // server/detach.ts: a fire-and-forget promise's rejection is logged, never left unhandled (which exits the server)
+  ["gzcache", "server/gzcache-test.ts", 1], // server/gzcache.ts: gzip copies stay under GZIP_CACHE_MB, least recently served out first; a file over GZIP_MAX_MB is served plain
+  ["join-rate", "server/join-rate-test.ts", 1], // joins per connection (JOIN_RATE, JOIN_BURST) and sockets per address (WS_PER_ADDRESS), on a scratch server; loopback is not counted
+  ["perflog", "server/perflog-test.ts", 1], // the load beacon's file is rotated past PERFLOG_MB, never left full for good
+  ["geom-gate", "server/geom-gate-test.ts", 1], // GET /geom?lib= new parses are rate-limited (a cached answer never is) and a failed parse is remembered by mtime
+  ["zero-off", "server/zero-off-test.ts", 1], // every DoS rail takes 0 as no limit (R: rails are settings), one fresh process per setting; the runbook's one sentence names exactly these
+  ["geom-retry", "mcpl/geom-retry-test.ts", 1], // an agent's support sync that meets /geom's 429 asks again on a timer, backing off (a join replay is when the limit is met), and not for a thing removed meanwhile
+  ["gz-stall", "server/gz-stall-test.ts", 1], // a body over GZIP_MAX_MB (32) is served uncompressed, by design: gzip runs on the serving thread (the cold review's 2.4 s stalls at 128)
+  ["gpu-noise", "harness/gpu-noise-test.ts", 1], // test/harness/gpu-noise.ts: the two headless GPU noise texts dropped only when the page says its GPU is gone; every other text kept; a page that can't answer is live (#380)
 ];
 
 // ---- lanes ----
@@ -477,10 +495,21 @@ export const CORE = ["kernel", "trig", "laws", "engine", "normative", "gov-reser
 // every suite that launches a Chromium (directly, through playwright, or through test/harness/harness.ts scratchBench). The
 // gate checks this list against the files themselves (browserLauncher), so a new browser suite can't hide in MAIN:
 // a host without Chromium would fail it there, and a host with one would run Chromes it didn't budget for.
-export const BROWSER = ["browser", "comps-parity", "world-card", "level-dive", "water-cross", "toast-group", "client", "refusedjoin", "client-b2", "build-client", "access-panel", "lock-strength", "swim-lists", "shiplist-probe", "xss-probe", "party-probe", "colour-picker", "vrmic-exec", "xr-nullfb", "xr-confirm", "client-tools", "harness"];
+export const BROWSER = ["browser", "clone-discard", "comps-parity", "world-card", "level-dive", "water-cross", "client", "refusedjoin", "client-b2", "build-client", "access-panel", "lock-strength", "swim-lists", "shiplist-probe", "xss-probe", "party-probe", "colour-picker", "vrmic-exec", "xr-nullfb", "xr-confirm", "client-tools", "harness", "point-shadow-leak"];
 export const laneOf = (name: string): Lane => (CORE.includes(name) ? "core" : BROWSER.includes(name) ? "browser" : "main");
 // the order the gate runs them: core (in CORE's order), then main, then browser
 export const ORDER = [...CORE, ...SUITES.map(([n]) => n).filter((n) => laneOf(n) === "main"), ...SUITES.map(([n]) => n).filter((n) => laneOf(n) === "browser")];
+/** Each name that `names` holds more than once, once each. */
+const repeated = (names: string[]) => [...new Set(names.filter((n, i) => names.indexOf(n) !== i))];
+/** What is wrong with the suite lists themselves: a name SUITES, CORE or BROWSER holds twice, or a lane naming no suite.
+ *  GATE-MANIFEST has no row numbers, so two PRs that add the same name would otherwise merge cleanly. The manifest
+ *  commands and the gate's preflight both refuse these (PG31). */
+export function shapeProblems(suites: [string, string, number][], core: string[], browser: string[]): string[] {
+  return [...repeated(suites.map(([n]) => n)).map((n) => `SUITES has more than one suite named "${n}". Give each suite its own name`),
+    ...repeated(core).map((n) => `CORE lists "${n}" more than once`), ...repeated(browser).map((n) => `BROWSER lists "${n}" more than once`),
+    ...core.filter((n) => !suites.some(([s]) => s === n)).map((n) => `CORE names "${n}", which is not a suite`),
+    ...browser.filter((n) => !suites.some(([s]) => s === n)).map((n) => `BROWSER names "${n}", which is not a suite`)];
+}
 
 /** The local files `f` imports, transitively, itself included (tools/ and test/ only; harness.ts is a door, not the suite's code).
  *  Separators are matched either way: on Windows a resolved path uses `\\`, and a `/`-only test stopped the walk there. */

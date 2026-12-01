@@ -1,29 +1,5 @@
-// VENDORED from eidoverse-video eidoverse/vegetation_shrub_gen.js @ 62365e9 (2026-08-27, §24j:
-// the upstream-patched retirement — engine code is ours now; video is an
-// asset library). Upstream changes to this file are cherry-picked by hand
-// if wanted, never auto-merged.
-// shrub_gen — SeedThree's dichotomous plant math, vendored for makeVegetation.
-//
-// Skeleton + welded tube network: SeedThree src/core/dichotomous.js — the
-// stochastic L-system (F → F[+F][-F]) growing short segments that fork low and
-// diverge in a V from a multi-stem root crown, meshed as ONE merged tube
-// network where the parent tube feeds its children through each fork (no split
-// pieces, no holes), tips closed with rounded domes. Cactus/saguaro-only paths
-// (ribs, asymmetric arms, LOD ring decimation) removed; growth constants kept.
-//
-// Spray cards: SeedThree src/core/leaf-cards.js buildFoliage 'clusters' mode —
-// base-anchored quads placed on the terminal stems' rotation-minimising frames
-// with phyllotaxy, down-angle and gravity droop — here BAKED into one merged
-// geometry per plant so grass2's field instancing (aPosRot/aScaleVar/aPhase,
-// the 7-vertex-buffer budget) applies unchanged. Card bases keep the measured
-// art alignment (shrub_anchors.json: u-centre + roll) and sink their painted
-// margin into the wood — the approved junction law.
-//
-// Rng: SeedThree src/core/rng.js verbatim (xmur3 + splitmix32).
-
 const T3 = globalThis.THREE;
 
-// ── seeded rng (SeedThree rng.js) ────────────────────────────────────────────
 function xmur3(str) {
     let h = 1779033703 ^ str.length;
     for (let i = 0; i < str.length; i++) {
@@ -54,7 +30,6 @@ export class Rng {
     vary(base, spread) { return base + (this.next() * 2 - 1) * spread; }
 }
 
-// ── skeleton (SeedThree dichotomous.js, shrub paths) ─────────────────────────
 const UP = new T3.Vector3(0, 1, 0);
 const Y = new T3.Vector3(0, 1, 0);
 const X = new T3.Vector3(1, 0, 0);
@@ -62,30 +37,30 @@ const DOWN = new T3.Vector3(0, -1, 0);
 const GOLDEN = (137.5 * Math.PI) / 180;
 
 const DEFAULTS = {
-    firstForkHeight: 1.6,   // trunk length to the first fork (m)
-    armLength: 0.9,         // segment length per generation (m)
-    armFalloff: 0.86,       // each generation's segment a bit shorter
-    forkGenerations: 6,     // L-system depth
-    branchiness: 0.62,      // P(a junction forks) — NOT every junction
-    forkSpread: 32,         // divergence half-angle at a fork (deg)
-    forkTriChance: 0.15,    // chance a fork is a trident instead of a Y
-    curlUp: 0.35,           // tropism toward vertical per segment
-    armBend: 16,            // programmatic elbow curve along each segment (deg)
-    gnarliness: 12,         // random per-segment direction jitter (deg)
-    continuationKink: 8,    // how hard a single-bud continuation veers (deg)
-    forkRadiusKeep: 0.86,   // arms stay nearly as thick as the trunk per fork
-    forkBaseScale: 1.0,     // arm base-ring radius as a fraction of the parent
+    firstForkHeight: 1.6,
+    armLength: 0.9,
+    armFalloff: 0.86,
+    forkGenerations: 6,
+    branchiness: 0.62,
+    forkSpread: 32,
+    forkTriChance: 0.15,
+    curlUp: 0.35,
+    armBend: 16,
+    gnarliness: 12,
+    continuationKink: 8,
+    forkRadiusKeep: 0.86,
+    forkBaseScale: 1.0,
     trunkRadius: 0.16,
-    trunkFlare: 1.7,        // ground-contact base swell
-    trunkSegRes: 9,         // extra rings on the trunk for organic flare
-    branchRepel: 0.7,       // arms steer AWAY from existing branches
-    tipClearance: 0,        // crown-ball radius for crown-vs-crown repel
+    trunkFlare: 1.7,
+    trunkSegRes: 9,
+    branchRepel: 0.7,
+    tipClearance: 0,
     minRadius: 0.02,
     radialSegs: 10,
-    segCurveRes: 4,         // rings along one bent segment
+    segCurveRes: 4,
     trunks: 1,
     trunkSplayDeg: 14,
-    tileWorldSize: 0.8,     // bark UV tile (m)
+    tileWorldSize: 0.8,
 };
 
 function tropism(dir, amount) {
@@ -105,8 +80,6 @@ function perp(dir) {
     return new T3.Vector3().crossVectors(dir, a).normalize();
 }
 
-// One bent segment as a curved polyline: armBend elbow + gnarliness jitter +
-// tropism, so the segment bends WITHOUT introducing extra L-system forks.
 function growSegment(origin, dir0, length, radius0, radius1, p, rng, resOverride) {
     const res = Math.max(1, resOverride ?? p.segCurveRes);
     const points = [origin.clone()];
@@ -114,7 +87,7 @@ function growSegment(origin, dir0, length, radius0, radius1, p, rng, resOverride
     const dir = dir0.clone().normalize();
     const pos = origin.clone();
     const bendPer = ((p.armBend + rng.vary(0, p.gnarliness)) * Math.PI) / 180 / res;
-    const bendAxis = perp(dir); // curve the elbow within one plane per segment
+    const bendAxis = perp(dir);
     for (let i = 1; i <= res; i++) {
         dir.applyAxisAngle(bendAxis, bendPer);
         if (p.gnarliness > 0) {
@@ -128,8 +101,6 @@ function growSegment(origin, dir0, length, radius0, radius1, p, rng, resOverride
     return { points, radii, endDir: dir.clone().normalize() };
 }
 
-// Rotation-minimizing frame → per-point orientation quaternions (local +Y =
-// tangent), for placing spray cards and for tube rings.
 function framesFor(points) {
     const orients = [];
     const tangents = [];
@@ -148,8 +119,6 @@ function framesFor(points) {
 
 function makeStem(seg, level, windBase, flexGain) {
     const { orients } = framesFor(seg.points);
-    // Clamp to 1 so the parent tip weight == the child base weight and forks
-    // stay welded under wind (SeedThree's fork-continuous wind field).
     const winds = seg.points.map((_, i) => {
         const f = seg.points.length > 1 ? i / (seg.points.length - 1) : 0;
         return Math.min(1, windBase + flexGain * Math.pow(f, 1.15));
@@ -165,8 +134,6 @@ function generateShrubSkeleton(userParams, rng) {
     const stems = [];
     const terminalStems = [];
 
-    // Anti-intersection: steer a new arm's initial direction AWAY from existing
-    // branch points near where it's headed; crown-vs-crown keeps spray balls clear.
     const allPts = [];
     const tips = [];
     const _rep = new T3.Vector3(), _probe = new T3.Vector3(), _d = new T3.Vector3();
@@ -179,7 +146,7 @@ function generateShrubSkeleton(userParams, rng) {
         const R2 = reach ** 2, near2 = (len * 0.5) ** 2;
         _rep.set(0, 0, 0);
         for (const pt of allPts) {
-            if (pt.distanceToSquared(pos) < near2) continue; // skip the parent neighborhood
+            if (pt.distanceToSquared(pos) < near2) continue;
             const dsq = _probe.distanceToSquared(pt);
             if (dsq < R2 && dsq > 1e-4) _rep.add(_d.subVectors(_probe, pt).multiplyScalar(1 / dsq));
         }
@@ -195,17 +162,14 @@ function generateShrubSkeleton(userParams, rng) {
 
     function grow(origin, dir, radius, length, depth, level, windBase, flareBase, baseIsFork = false, isGroundBase = false) {
         const flexGain = [0.3, 0.4, 0.5, 0.55][Math.min(level, 3)];
-        const r1 = Math.max(p.minRadius, radius * 0.96); // arms barely taper along a segment
+        const r1 = Math.max(p.minRadius, radius * 0.96);
         const seg = growSegment(origin, dir, length, radius, r1, p, rng, level === 0 ? (p.trunkSegRes ?? 9) : undefined);
-        // Blend the base ring toward flareBase over the first 40% of the segment
-        // (a continuation widens to weld the seam; a fork arm can neck IN).
         if (flareBase) {
             for (let i = 0; i < seg.radii.length; i++) {
                 const z = i / (seg.radii.length - 1);
                 if (z < 0.4) seg.radii[i] = flareBase * (1 - z / 0.4) + seg.radii[i] * (z / 0.4);
             }
         }
-        // Only the ground-contact segment flares — organic undulating root swell.
         if (level === 0 && isGroundBase && (p.trunkFlare ?? 0) > 0) {
             for (let i = 0; i < seg.radii.length; i++) {
                 const z = i / (seg.radii.length - 1);
@@ -243,8 +207,6 @@ function generateShrubSkeleton(userParams, rng) {
                 stem.children.push(grow(endPos, cdir, childR, childLen, depth - 1, level + 1, windTip, endRadius * (p.forkBaseScale ?? 1), nc >= 2));
             }
         } else {
-            // single continuation — a dead node redirects growth into a stem
-            // that VEERS off at an angle (continuationKink), not a smooth curve
             let cdir = endDir.clone();
             cdir.applyAxisAngle(perp(cdir), (rng.vary(0, p.continuationKink ?? 8) * Math.PI) / 180).normalize();
             cdir = repelDir(endPos, tropism(cdir, p.curlUp * 0.4), length);
@@ -266,19 +228,8 @@ function generateShrubSkeleton(userParams, rng) {
     return { stems, terminalStems, params: p };
 }
 
-// ── merged tube mesh (SeedThree buildMergedMesh, smooth tubes) ───────────────
-// One connected surface: each stem is a tube of rings; a stem's LAST ring is
-// stitched to EACH child's FIRST ring so the parent feeds its children through
-// the fork. Rotation-minimizing frames avoid twist; terminal tips close with a
-// rounded dome (no holes, no double-siding). Wind weights land in aH (grass2's
-// height factor) — no aWind/aStemCenter attributes, keeping the instanced mesh
-// inside the 7-vertex-buffer budget.
-
 const _rmfAxis = new T3.Vector3();
 function ringVertices(center, tangent, refDir, radius, seg, uvY, uScale, out, prevTangent = null) {
-    // Parallel-transport the carried frame by the rotation that turns the
-    // previous tangent into this one (re-projecting a fixed refDir collapses on
-    // strong bends and shears the UVs).
     const n = new T3.Vector3().copy(refDir);
     if (prevTangent) {
         const dot = Math.max(-1, Math.min(1, prevTangent.dot(tangent)));
@@ -296,15 +247,11 @@ function ringVertices(center, tangent, refDir, radius, seg, uvY, uScale, out, pr
         const dir = new T3.Vector3().copy(n).multiplyScalar(Math.cos(a)).addScaledVector(b, Math.sin(a));
         out.pos.push(center.x + dir.x * radius, center.y + dir.y * radius, center.z + dir.z * radius);
         out.nrm.push(dir.x, dir.y, dir.z);
-        // Bark grain must run ALONG the branch — sampled the other way, a thin
-        // tube cuts a strip ACROSS the painted grain and its shadow gaps wrap
-        // into dark rings around every branch. Tiles differ in authored grain
-        // direction, so out.grainU says which image axis is the grain.
         if (out.grainU) out.uv.push(uvY, (j / seg) * uScale);
         else out.uv.push((j / seg) * uScale, uvY);
         out.wind.push(0);
     }
-    return n; // carry for the next ring (parallel transport)
+    return n;
 }
 
 function buildWoodMesh(stems, params) {
@@ -318,8 +265,6 @@ function buildWoodMesh(stems, params) {
     const stitch = (a, b) => {
         for (let j = 0; j < seg; j++) {
             const a0 = a + j, a1 = a + j + 1, b0 = b + j, b1 = b + j + 1;
-            // split each quad along its SHORTER diagonal — twisted fork quads
-            // stay well-shaped instead of creasing into a bowtie
             if (dsq(a1, b0) <= dsq(a0, b1)) out.idx.push(a0, b0, a1, a1, b0, b1);
             else out.idx.push(a0, b0, b1, a0, b1, a1);
         }
@@ -327,18 +272,14 @@ function buildWoodMesh(stems, params) {
 
     function emitStem(stem, refDir0, vY0, tan0 = null) {
         const { tangents } = framesFor(stem.points);
-        // A CONTINUATION child shares the parent's END tangent for its first
-        // ring so the rings are bit-identical and weld without a shading crease.
         if (tan0) tangents[0] = tan0.clone();
         let ref = refDir0.clone();
         let vY = vY0;
         const rings = [];
-        // U wrap from a radius ABOVE the base flare; square texels (V advances
-        // by the same world tile as U) so bark furrows keep constant aspect.
         const refIdx = Math.min(stem.radii.length - 1, Math.floor(stem.radii.length * 0.5));
         const circRef = 2 * Math.PI * stem.radii[refIdx];
         const wraps = circRef / p.tileWorldSize;
-        const uScale = wraps >= 0.75 ? Math.max(1, Math.round(wraps)) : wraps; // integer on stems, fractional on thin twigs
+        const uScale = wraps >= 0.75 ? Math.max(1, Math.round(wraps)) : wraps;
         const tileV = Math.max(0.02, circRef / Math.max(uScale, 1e-4));
         for (let i = 0; i < stem.points.length; i++) {
             const base = out.pos.length / 3;
@@ -355,10 +296,6 @@ function buildWoodMesh(stems, params) {
             const childFirst = emitStem(child, ref, vY, isContinuation ? lastTan : null);
             stitch(lastBase, childFirst.first);
         }
-        // Cone cap: ONE degenerate apex ring (every vertex at the tip point,
-        // each keeping its own U — standard pole UV handling) closes the tube
-        // with radialSegs triangles. A shrub twig ends in a point inside its
-        // card assembly; dome rings on hundreds of terminals were pure waste.
         if (stem.children.length === 0) {
             const capR = stem.radii[stem.radii.length - 1];
             const capC = stem.points[stem.points.length - 1];
@@ -390,16 +327,11 @@ function buildWoodMesh(stems, params) {
     g.setAttribute('position', new T3.BufferAttribute(new Float32Array(out.pos), 3));
     g.setAttribute('normal', new T3.BufferAttribute(new Float32Array(out.nrm), 3));
     g.setAttribute('uv', new T3.BufferAttribute(new Float32Array(out.uv), 2));
-    // fork-continuous wind weight → grass2's aH height factor; ×0.3 keeps wood
-    // stiffer than foliage (matches the retired taperedTube convention) and
-    // card bases pick up the same value at their anchors for weld-tight motion
     const aH = new Float32Array(out.wind.length);
     for (let i = 0; i < out.wind.length; i++) aH[i] = out.wind[i] * 0.3;
     g.setAttribute('aH', new T3.BufferAttribute(aH, 1));
     g.setIndex(out.idx);
     g.computeVertexNormals();
-    // Weld SHADING normals across coincident positions (fork joints, U-wrap
-    // seam) so computeVertexNormals' hard edges don't read as seams.
     {
         const pos = g.attributes.position.array, nrm = g.attributes.normal.array;
         const buckets = new Map();
@@ -422,24 +354,20 @@ function buildWoodMesh(stems, params) {
     return g;
 }
 
-// ── spray cards on terminal stems (leaf-cards buildFoliage 'clusters') ───────
 const CARD_DEFAULTS = {
     sizeVar: 0.3,
-    taper: 0.25,           // tip sprays only slightly smaller
-    startFrac: 0.35,       // sprays cover the leafy zone, not the bare branch base
-    downAngle: 52,         // card pitch off the branch (deg), forward of the tangent
+    taper: 0.25,
+    startFrac: 0.35,
+    downAngle: 52,
     downAngleV: 18,
-    droop: 22,             // gravity sag toward the ground (deg)
+    droop: 22,
     droopV: 12,
     clustersPerBranch: 3,
-    clusterSize: 1.3,      // spray card span (m)
+    clusterSize: 1.3,
     clusterSizeVar: 0.3,
-    clusterQuads: 2,       // crossed base-anchored planes per spray
+    clusterQuads: 2,
 };
 
-// Base-anchored unit quad pair with the measured art alignment BAKED IN:
-// u-centre the painted stem, roll to lie along the branch (shrub_anchors.json).
-// Returns flat arrays; quads rotated about the length (Y) axis for volume.
 function cardTemplate(quads, anchor) {
     const base = [[-0.5, 0], [0.5, 0], [0.5, 1], [-0.5, 1]];
     const uvB = [[0, 0], [1, 0], [1, 1], [0, 1]];
@@ -453,9 +381,9 @@ function cardTemplate(quads, anchor) {
         const ca = Math.cos(a), sa = Math.sin(a);
         for (let i = 0; i < 4; i++) {
             let [x, y] = base[i];
-            x += du;                                 // art u-centring
-            const xr = x * cr - y * sr, yr = x * sr + y * cr;   // art roll (Z)
-            pos.push(xr * ca, yr, xr * sa);          // spin quad about length axis
+            x += du;
+            const xr = x * cr - y * sr, yr = x * sr + y * cr;
+            pos.push(xr * ca, yr, xr * sa);
             nrm.push(-sa, 0, ca);
             uv.push(uvB[i][0], uvB[i][1]);
         }
@@ -467,8 +395,6 @@ function cardTemplate(quads, anchor) {
 
 function bakeSprayCards(terminalStems, parentStems, cfgIn, rng, anchor) {
     const cIn = { ...CARD_DEFAULTS, ...cfgIn };
-    // Cluster sprays ride the same placement grammar as single leaves — same
-    // branch-frame anchoring, down-angle, phyllotaxy, droop — fewer, bigger cards.
     const c = {
         ...cIn,
         perBranch: cIn.clustersPerBranch,
@@ -490,9 +416,6 @@ function bakeSprayCards(terminalStems, parentStems, cfgIn, rng, anchor) {
         vtx = new T3.Vector3(), nv = new T3.Vector3(), cardY = new T3.Vector3();
     let minY = Infinity, maxY = -Infinity;
 
-    // Terminals carry the full spray density; sub-terminal parents (shrubs are
-    // leafy through the middle, not pom-poms on sticks) take a fraction of it,
-    // slightly smaller — same grammar, same anchoring.
     const jobs = [{ list: terminalStems, per: c.perBranch, sizeMul: 1 }];
     const parentPer = Math.round(c.perBranch * (cIn.parentSprays ?? 0));
     if (parentStems?.length && parentPer > 0) {
@@ -508,19 +431,17 @@ function bakeSprayCards(terminalStems, parentStems, cfgIn, rng, anchor) {
             const fseg = Math.min(segN - 1, Math.floor(frac * segN));
             const ft = frac * segN - fseg;
             pA.copy(pts[fseg]).lerp(pts[fseg + 1], ft);
-            qFrame.copy(oris[fseg]).slerp(oris[fseg + 1], ft); // branch frame: local +Y = tangent
+            qFrame.copy(oris[fseg]).slerp(oris[fseg + 1], ft);
             const wAnchor = stem.winds
                 ? stem.winds[fseg] * (1 - ft) + stem.winds[fseg + 1] * ft
                 : 0.9;
 
-            // qCard = frame · phyllo(about tangent Y) · downAngle(about X)
             phyllo += GOLDEN + rng.vary(0, 0.3);
             q2.setFromAxisAngle(Y, phyllo);
             const down = ((c.downAngle + rng.vary(0, c.downAngleV)) * Math.PI) / 180;
             q1.setFromAxisAngle(X, down);
             q.copy(qFrame).multiply(q2).multiply(q1);
 
-            // gravity droop: sag the spray toward the ground
             if (c.droop > 0) {
                 n.set(0, 1, 0).applyQuaternion(q);
                 droopAxis.crossVectors(n, DOWN);
@@ -532,9 +453,6 @@ function bakeSprayCards(terminalStems, parentStems, cfgIn, rng, anchor) {
             }
 
             const s = c.size * job.sizeMul * (1 - c.taper * frac) * (1 + rng.vary(0, c.sizeVar));
-            // the sink consumes the sheet's transparent margin below the art
-            // (plus a hair) along the card's own growth axis — visible art
-            // STARTS inside the wood, never hovering off the branch
             cardY.set(0, 1, 0).applyQuaternion(q);
             const org = pA.clone().addScaledVector(cardY, -(vmin * s + 0.015));
 
@@ -546,7 +464,6 @@ function bakeSprayCards(terminalStems, parentStems, cfgIn, rng, anchor) {
                 pos.push(vtx.x, vtx.y, vtx.z);
                 nrm.push(nv.x, nv.y, nv.z);
                 uv.push(tpl.uv[v * 2], tpl.uv[v * 2 + 1]);
-                // base = the wood's aH at the anchor (weld-tight motion), tip flutters more
                 const tLocal = Math.max(0, Math.min(1, tpl.pos[v * 3 + 1]));
                 aH.push(wAnchor * 0.3 + tLocal * 0.45);
                 minY = Math.min(minY, vtx.y); maxY = Math.max(maxY, vtx.y);
@@ -557,9 +474,6 @@ function bakeSprayCards(terminalStems, parentStems, cfgIn, rng, anchor) {
     }
     if (!pos.length) return null;
 
-    // Bent vertex normals: every foliage-card normal points outward from the
-    // canopy centre (pure spherical) so the whole crown shades as one soft
-    // volume — no per-card lighting disagreement, no crosshatch.
     const cy = minY + (maxY - minY) * 0.45;
     const bent = new T3.Vector3();
     for (let v = 0; v < pos.length / 3; v++) {
@@ -578,14 +492,8 @@ function bakeSprayCards(terminalStems, parentStems, cfgIn, rng, anchor) {
     return g;
 }
 
-// ── species presets (tuned against SeedThree) ───────────────────────────────────
 const SHRUB_GEN = {
-    // The wood is a LOWPOLY armature that stops where the card takes over —
-    // each card is a WHOLE painted branch assembly (twig + leaves + blooms),
-    // so the skeleton grows one generation less and the art carries the
-    // terminal branching. Big cards, few of them.
     creosote: {
-        // open wiry vase: multi-stem root crown, low V-forks, no leader
         params: {
             trunks: 5, trunkSplayDeg: 38, firstForkHeight: 0.12,
             armLength: 0.55, armFalloff: 0.85, forkGenerations: 4,
@@ -594,19 +502,15 @@ const SHRUB_GEN = {
             forkRadiusKeep: 0.78, trunkRadius: 0.022, trunkFlare: 1.2,
             branchRepel: 0.6, minRadius: 0.004, radialSegs: 4,
             segCurveRes: 2, trunkSegRes: 3, tileWorldSize: 0.5,
-            barkGrainU: true,   // twig-pile tile: grain along image X
+            barkGrainU: true,
         },
         foliage: {
-            // reference (Furnace Creek): foliage SLEEVES the outer third of
-            // each wand — dense sprigs along the terminal runs, real sky gaps
-            // between branch systems. Not a uniform fuzz ball.
             clustersPerBranch: 8, clusterSize: 0.58, clusterSizeVar: 0.35,
             clusterQuads: 2, downAngle: 24, downAngleV: 12, droop: 14,
             startFrac: 0.22, parentSprays: 0.5,
         },
     },
     blackbrush: {
-        // dense gnarled low dome: many short stems, twiggy thicket habit
         params: {
             trunks: 6, trunkSplayDeg: 42, firstForkHeight: 0.08,
             armLength: 0.32, armFalloff: 0.82, forkGenerations: 4,
@@ -615,16 +519,15 @@ const SHRUB_GEN = {
             forkRadiusKeep: 0.76, trunkRadius: 0.015, trunkFlare: 1.15,
             branchRepel: 0.5, minRadius: 0.0035, radialSegs: 4,
             segCurveRes: 2, trunkSegRes: 3, tileWorldSize: 0.4,
-            barkGrainU: false,  // fissure tile: grain along image Y
+            barkGrainU: false,
         },
         foliage: {
             clustersPerBranch: 3, clusterSize: 0.5, clusterSizeVar: 0.3,
             clusterQuads: 2, downAngle: 32, downAngleV: 14, droop: 16,
-            startFrac: 0.2, parentSprays: 0.6,    // twiggy cover to the crown
+            startFrac: 0.2, parentSprays: 0.6,
         },
     },
     sagebrush: {
-        // upswept silver vase: few stout fibrous stems, foliage starting low
         params: {
             trunks: 3, trunkSplayDeg: 26, firstForkHeight: 0.15,
             armLength: 0.36, armFalloff: 0.86, forkGenerations: 4,
@@ -633,29 +536,26 @@ const SHRUB_GEN = {
             forkRadiusKeep: 0.78, trunkRadius: 0.02, trunkFlare: 1.15,
             branchRepel: 0.55, minRadius: 0.004, radialSegs: 5,
             segCurveRes: 2, trunkSegRes: 3, tileWorldSize: 0.45,
-            barkGrainU: false,  // borrows blackbrush's fissure tile
+            barkGrainU: false,
         },
         foliage: {
             clustersPerBranch: 3, clusterSize: 0.48, clusterSizeVar: 0.3,
             clusterQuads: 2, downAngle: 30, downAngleV: 12, droop: 10,
-            startFrac: 0.15, parentSprays: 0.6,   // leafy through the middle
+            startFrac: 0.15, parentSprays: 0.6,
         },
     },
 };
 
-// One plant → { leaf, stem } merged geometries ready for grass2's instancing.
 export function buildShrubGeometry(name, seed, anchor) {
     const preset = SHRUB_GEN[name];
     if (!preset) throw new Error(`[shrub_gen] unknown shrub '${name}' — have: ${Object.keys(SHRUB_GEN).join(', ')}`);
     const rng = new Rng(`${name}:${seed}`);
     const params = {
         ...preset.params,
-        // crown-ball radius for crown-vs-crown repel — sprays get room
         tipClearance: (preset.foliage.clusterSize ?? 0.5) * 0.9,
     };
     const { stems, terminalStems } = generateShrubSkeleton(params, rng);
     const stem = buildWoodMesh(stems, params);
-    // sub-terminal parents (feed the mid-canopy when foliage.parentSprays > 0)
     const parents = stems.filter((s) => !s.terminal && s.children.some((ch) => ch.terminal));
     const leaf = bakeSprayCards(terminalStems, parents, preset.foliage, rng, anchor);
     return { leaf, stem, stats: { stems: stems.length, terminals: terminalStems.length,

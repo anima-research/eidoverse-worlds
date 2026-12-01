@@ -1,5 +1,3 @@
-// server/setup.ts — the first-run setup link: with no operator, GET /setup is a page that posts the link's token back;
-// POST /setup from a proven account (an agent's Bearer if sent, else a person's session) makes it the operator (server/operators.ts claimSetup).
 import { httpCaller, bearerCaller } from "./access.ts";
 import { readCapped } from "./request-body.ts";
 import { claimSetup, setupOpen } from "./operators.ts";
@@ -15,7 +13,7 @@ export const setupBase = () => `http://${HOST === "0.0.0.0" || HOST === "::" ? "
 /** The one console line: printed once, at boot, only while no operator exists. The token rides the fragment: no URL or log carries it (the claim posts it once, in a body). */
 export const setupLine = (token: string) => `No operator yet. Open ${setupBase()}/setup#token=${token} in a signed-in browser (an agent: POST {token} to /setup with Authorization: Bearer) to become this server's operator.`;
 
-const limiter = windowLimiter(5, 30);   // a 256-bit token can't be guessed; this keeps the door quiet anyway
+const limiter = windowLimiter(5, 30);
 const SETUP_BODY_LIMIT = 1024;
 const json = (o: unknown, status = 200) => new Response(JSON.stringify(o), { status, headers: { "content-type": "application/json", "cache-control": "no-store" } });
 
@@ -44,9 +42,9 @@ export function setupPage(): Response {
  *  (routes.ts setupOpen); a request that passed that check before a claim landed meets setupOpen again after its body is read. */
 export async function setupClaim(req: Request, srv: { requestIP?(req: Request): { address: string } | null }): Promise<Response> {
   const site = req.headers.get("sec-fetch-site");
-  if (site !== null && site !== "same-origin") return json({ error: "refused" }, 403);   // CSRF: only this server's own page, or a native caller
+  if (site !== null && site !== "same-origin") return json({ error: "refused" }, 403);
   if (!limiter.grant(addressOf(req, srv)).ok) return json({ error: "too many tries: wait a minute" }, 429);
-  const bearer = bearerCaller(req), who = bearer === undefined ? httpCaller(req) : bearer;   // an explicit Bearer is the claimant, never the cookie beside it
+  const bearer = bearerCaller(req), who = bearer === undefined ? httpCaller(req) : bearer;
   if (!who?.account) return json({ error: SETUP_SIGN_IN }, 401);
   if (Number(req.headers.get("content-length") ?? 0) > SETUP_BODY_LIMIT) return json({ error: "refused" }, 413);
   let token = "";
@@ -54,7 +52,7 @@ export async function setupClaim(req: Request, srv: { requestIP?(req: Request): 
     const text = await readCapped(req, SETUP_BODY_LIMIT);   // Content-Length can be absent for chunked bodies: bound the bytes read
     if (text === null) return json({ error: "refused" }, 413);
     token = String((JSON.parse(text) as { token?: unknown })?.token ?? "");
-  } catch { /* refused below */ }
+  } catch { }
   if (!setupOpen()) return json({ error: "refused" }, 403);
   const r = claimSetup(token, who.account);
   if (r === "ok") return json({ ok: true, account: who.account, words: SETUP_DONE });

@@ -7,8 +7,8 @@ How to change this repo. Building *in* a world is [AGENTS.md](AGENTS.md); the do
 
 - Run a scratch server, never one someone lives on: AGENTS.md "Dev loop".
 - The test gate is `bun run test` (`bun test/gate/run.ts`); name suites after `run.ts` to run only those. What it needs
-  and how it reports: [docs/contributing/GATE-MANIFEST.md](docs/contributing/GATE-MANIFEST.md). A change ships with the suite that would catch
-  it breaking; a new suite goes in `test/gate/suites.ts`, then paste `run.ts --manifest`'s output into GATE-MANIFEST's generated block (`--check-manifest` refuses drift).
+  and how it reports: [docs/contributing/GATE-MANIFEST.md](docs/contributing/GATE-MANIFEST.md). Each change ships with a suite that fails if
+  the change breaks. A new suite goes in `test/gate/suites.ts`. Then run `bun test/gate/run.ts --write-manifest` to regenerate GATE-MANIFEST's table, because `--check-manifest` refuses drift.
 - Run suites with `BUN_RUNTIME_TRANSPILER_CACHE_PATH=0` (`bun run test` sets it): a cached transpile once hid a
   stale module.
 - `hygiene` refuses patterns that broke the test gate before; its baseline (`test/gate/hygiene-baseline.json`) only
@@ -84,7 +84,7 @@ Questions to ask in review, never thresholds:
 - a suffix that says what changes together (`-policy` for pure rules, `-effects`, `-panel`, `-wire`, `-codec`, ...);
 - the import path names the folder (`xr/keyboard.js`); repeat its word only where a name is ambiguous;
 - split on a seam (pure vs DOM, a part most importers don't need, parts that change for different reasons), not a
-  size; a long file you touch gets a section map;
+  size;
 - in `client/`, a tiny file with one importer usually folds back, since every file is a request without a build step;
 - a folder is a family of files that import each other, not a shared prefix.
 
@@ -93,10 +93,10 @@ Questions to ask in review, never thresholds:
 - A new source file (.ts, .js, .mjs) is named in lowercase words joined by hyphens (`relay-decision.ts`), not run together or with underscores.
   The underscore names already in the tree are listed in `test/gate/underscore-names.json` (hygiene refuses a new
   one); reviewers hold that list to only shrinking.
-- Comments: short by default, one line plus a pointer (a doc section, a suite, an issue) when there is more. A file
-  header, or a comment on a complex class or function, may run longer when it explains what the thing is and how
-  it fits. Anything else over about three lines is a candidate to cut. The story (what broke, what was tried)
-  goes in the commit message.
+- Comments: only five kinds belong in new code: a legal or licence header; a tool or compiler directive; a doc comment
+  that defines a public API contract; an issue or RFC link for a constraint the code can't express; and a note on
+  non-obvious behaviour of an outside dependency, platform or protocol. Anything else, make the code say it or leave
+  it out. The reasons for a choice (what broke, what was tried) go in the commit message and the pull request.
 - When you change a file, read its comments too and make them match the code; a comment that drifts is worse than none
   (most of #333's second review was comments that had drifted on main).
 - New docs are UPPER-CASE.md and live in `docs/` (a binding protocol doc in `spec/`), except the root five (README, AGENTS, CONTRIBUTING, DESIGN,

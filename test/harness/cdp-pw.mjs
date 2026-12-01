@@ -6,7 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import net from 'node:net';
 import { spawn } from 'node:child_process';
-import { findChrome, chromeArgs } from '../gate/chrome.ts';
+import { findChrome, chromeArgs, evaluateHeld } from '../gate/chrome.ts';
 import { killChild } from '../gate/procgroup.ts';
 import { until, tryUntil, pause, WAIT_SCALE } from '../gate/wait.ts';
 
@@ -178,7 +178,9 @@ function makePage(C, S, { targetId, browserContextId, metrics, ctxRoutes = [] })
   // as playwright does: an evaluation cut off by a navigation (the client reloading itself) runs again in the new document
   const LOST = /Inspected target navigated or closed|Execution context was destroyed|Cannot find context/;
   const evaluateOnce = async (fn, arg, byValue = true) => {
-    const r = await send('Runtime.evaluate', { expression: fnSource(fn, arg), awaitPromise: true, returnByValue: byValue, userGesture: true });
+    const params = { expression: fnSource(fn, arg), userGesture: true };
+    // by value, the promise is held while it settles (chrome.ts evaluateHeld); a handle keeps the plain call
+    const r = byValue ? await evaluateHeld(send, params) : await send('Runtime.evaluate', { ...params, awaitPromise: true, returnByValue: false });
     if (r.exceptionDetails) throw new Error(`evaluate: ${r.exceptionDetails.exception?.description ?? r.exceptionDetails.text}`);
     return byValue ? valueOf(r.result) : r.result;
   };

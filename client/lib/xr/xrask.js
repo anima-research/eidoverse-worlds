@@ -1,8 +1,3 @@
-// xrask — the centre card's questions (edit/confirmcenter.js), inside a headset. A DOM card isn't drawn in an immersive
-// session, and an unanswered question holds every later undo (edit/writes.js settled()). In VR the question rides a quad:
-// by default a hidden xr-flagged DOM frame that domquad.js mirrors, or on the canvas path (?canvasquads=1) a schema panel
-// in xrpanels.js; showXRPanel picks whichever is live. Refusals (toasts on the desk) and warnings (the desk's status bar)
-// show here too.
 import { renderer } from '../core.js';
 import { perf } from '../render/perf.js';
 import { bus } from '../base.js';
@@ -12,10 +7,10 @@ import { domQuadMesh, domQuadShow, quadPressAt } from './domquad.js';
 import { makeFrame } from '../ui/windows.js';
 import { setHeadsetAsk, closeCenter, ARM_MS, inputAt } from '../edit/confirmcenter.js';
 
-let pending = null;   // {id, drawnAt, shownAt, title, body, choices: [{v, label}], cancel, focus?, resolve, input?: {value, placeholder, max}, onShow?}
-let asked = 0;        // each question's id: a press names the question it was aimed at
+let pending = null;
+let asked = 0;
 const waiting = [];   // questions asked while one was open: each is asked in turn, none replaces another
-let api = null;       // the DOM frame the default VR path mirrors onto a quad (domquad.js mounts every xr-flagged frame)
+let api = null;
 export const xrActive = () => !!renderer?.xr?.isPresenting;
 function paintFrame() {
   if (!api) return;
@@ -71,12 +66,6 @@ function settle(v) {
   pending = null; keyboardBack(); if (p.input) domQuadShow('keyboard', false); showXRPanel('ask', false); repaint(); p.resolve(v);
   const next = waiting.shift(); if (next) show(next);
 }
-// a press answers with the choice's own value (a number stays a number, as on the desk card), and only the question it
-// was aimed at, once that question has been drawn and has been up for ARM_MS (edit/confirmcenter.js): the buttons sit in
-// the same bottom row whatever the question, so the next one's appear under a press meant for the one that just closed.
-// Two hands on one button in one frame, a double-press, a press at a notice going by itself: each answers only the first
-// question, never the one that replaced it under them. A press too soon is dropped, not kept for later. The trigger
-// clicks at its release (domquad.js): a held press counts from when it began
 const pressedAt = (e) => Math.min(inputAt(e), quadPressAt() ?? Infinity);
 const armed = (q, e) => q.shownAt != null && pressedAt(e) - q.shownAt >= ARM_MS;
 /** each frame, first (initXRAsk registers it): the open question's ARM_MS starts on the first frame after the one that
@@ -84,7 +73,7 @@ const armed = (q, e) => q.shownAt != null && pressedAt(e) - q.shownAt >= ARM_MS;
 export function xrAskTick() { if (pending && pending.shownAt == null && (perf.frameNo ?? 0) > pending.drawnAt) pending.shownAt = performance.now(); }
 function answer(q, i, e) { if (pending === q && q.choices[i] && armed(q, e)) settle(q.choices[i].v); }
 function dispatch(action) { const m = /^c:(\d+):(\d+)$/.exec(String(action)); if (m && pending && pending.id === Number(m[1])) answer(pending, Number(m[2])); }
-registerXRPanel({ id: 'ask', title: 'question', fields, dispatch });   // the canvas-quad path (?canvasquads=1)
+registerXRPanel({ id: 'ask', title: 'question', fields, dispatch });
 // the house centre card (edit/confirmcenter.js) asks here whenever a headset is presenting: confirmCenter, chooseCenter
 // and askCenter callers need no headset branch of their own
 setHeadsetAsk({ active: xrActive, choose: (q) => chooseXR(q), ask: (q) => askXR(q) });
@@ -95,7 +84,6 @@ bus.on('xr:state', (on) => {
   for (const q of waiting.splice(0)) q.resolve(q.cancel);   // the ones waiting too: nobody will see them now
   if (pending) settle(pending.cancel);
 });
-/** the default path's frame: hidden on the desk (the centre card asks there), a quad in a headset */
 export function initXRAsk() {
   if (api) return api;
   registerSystem('xrask', xrAskTick);
@@ -105,7 +93,7 @@ export function initXRAsk() {
   css.textContent = `[data-frame=ask] .fr-body { padding: 8px; display: flex; flex-direction: column; gap: 6px; }
 .ask-title { font-weight: 600; flex: none; } .ask-input { flex: none; min-height: 30px; } .ask-body { flex: 1; min-height: 0; overflow: auto; } .ask-row { flex: none; display: flex; gap: 6px; flex-wrap: wrap; } .ask-row button { flex: 1 1 0; min-height: 34px; }`;
   document.head.appendChild(css);
-  bus.on('xr:domquads', () => { if (!pending) showXRPanel('ask', false); });   // entering VR: present but hidden until asked
+  bus.on('xr:domquads', () => { if (!pending) showXRPanel('ask', false); });
   return api;
 }
 
@@ -151,14 +139,11 @@ function keyboardBack() {
   w.mesh.position.copy(w.pos); w.mesh.quaternion.copy(w.quat); w.mesh.updateMatrixWorld(true);
 }
 
-// a refusal in a headset: the toast's words, on the quad, until OK (never on top of an open question)
 bus.on('edit-refused', ({ text }) => {
   if (!xrActive() || pending) return;
   chooseXR({ title: 'refused — nothing changed', body: text, choices: [{ v: 'ok', label: 'OK' }], cancel: 'ok' });
 });
 
-// a physics act refused (grab, put, throw…): the desk says it in chat, which a headset person seldom has open. The card goes by
-// itself after PLAY_CARD_MS; OK only puts it away sooner. A timed-out or offline request may yet land, and says so.
 const PLAY_CARD_MS = 4000;
 bus.on('thingphysics-refused', ({ text, refused: x }) => {
   if (!xrActive() || pending || !text) return;
@@ -167,7 +152,6 @@ bus.on('thingphysics-refused', ({ text, refused: x }) => {
   const mine = pending; setTimeout(() => { if (pending === mine) settle('ok'); }, PLAY_CARD_MS);
 });
 
-// a warning on a write that went through, likewise (the desk shows it on the status bar: writes.js showWarnings)
 bus.on('edit-warned', ({ text }) => {
   if (!xrActive() || pending) return;
   chooseXR({ title: 'done — with a warning', body: text, choices: [{ v: 'ok', label: 'OK' }], cancel: 'ok' });

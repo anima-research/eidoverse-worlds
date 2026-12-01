@@ -2,15 +2,14 @@
 // PLAN decisions 10-06: the Sanctioned Society — ranked membership only, banned as the state outside it).
 //   bun test/protocol/roles-check.ts                 every case
 //   bun test/protocol/roles-check.ts --only R1,S2    just those
-//   bun test/protocol/roles-check.ts --tree <dir>    against another checkout's shared/ (a mutant, a base)
-//   bun test/protocol/roles-check.ts --control       the base commit (6c4eb3c8, before roles): every case must be red there
-//                                               except the K cases (today's behaviour, kept: green at base too)
+//   bun test/protocol/roles-check.ts --tree <dir>    against another checkout's shared/ (a mutant)
+//   (a whole-suite --control against 6c4eb3c8, before roles, ran until the 10-07 authority move; see the commit)
 //   bun test/protocol/roles-check.ts --mutants       remove each gate in turn (a copy of the tree): its named cases must go
 //                                               red; a no-op control mutation must stay green
 // Cases:
 //   B1  no `role` variable is compared to a built-in role name outside roles.js, in shared/ server/ client/ mcpl/ (tools/
 //       isn't walked: the frozen v1 fold compares role === "owner")
-//   K   kept: what the authority did before, unchanged (green at base AND now)
+//   K   kept: what the authority did before roles, unchanged
 //   R   S1 ranks, definitions, the effective set
 //   S   S2 thing and world writes go through permissions
 //   M   S3 moderation tools: warn, mute, unmute, kick, ban, unban, the grant rule, script pauses, modlog/bans
@@ -23,7 +22,7 @@
 import "../harness/fixture-ids.ts";   // fixtures seed the ids they read (R 10-17: writers never choose ids)
 import fs from "node:fs";
 import path from "node:path";
-import { ENGINE, scratch, copyTree, archiveTo, linkInto, readLF } from "../gate/common.ts";
+import { ENGINE, scratch, copyTree, linkInto, readLF } from "../gate/common.ts";
 import { readLogBytes, appendDurable, putBlobFile } from "../../server/durable.ts";
 import { custodyAt, modLogAt } from "../../server/custody.ts";
 import { labClock, pinned } from "../gate/clock.ts";
@@ -31,8 +30,9 @@ import { suite } from "../gate/suite.ts";
 import { LAB_CATALOGUE, MODELS as LAB_MODELS } from "../harness/labmodels.js";
 
 const argv = process.argv.slice(2);
+// --control was retired (the header says why); refuse it, so a caller asking for it never reads an ordinary green run as one
+if (argv.includes("--control")) { console.log("FAIL --control was retired (see this file's header); --mutants gives the per-gate red evidence"); process.exit(1); }
 const opt = (k: string) => { const i = argv.indexOf(`--${k}`); return i >= 0 ? argv[i + 1] : undefined; };
-const BASE = "6c4eb3c8";
 
 // [name, file (under shared/), find, replace, cases that must turn red], an exact text replacement; a mutation whose text
 // isn't found exactly once is itself a failure (the gate moved: update the list)
@@ -65,7 +65,7 @@ const MUTANTS: [string, string, string | [string, string][], string, string[]][]
   ["undo along rank", "protocol/authority/undo.js", "if (!eo || me < them) refuse(\"rank\"", "if (!eo) refuse(\"rank\"", ["S5"]],
   ["generate gates the world's assets", "protocol/authority/gate.js", "  if (base === \"assets\") return \"generate\";", "  if (base === \"assets\") return \"build\";", ["S6"]],
   ["default-role can opens generate to strangers", "protocol/roles.js", "if (!entry && !opts.anon && isObj(dr?.can)) Object.assign(can, pickPermissions(dr.can));", "", ["S6"]],
-  ["a lock is lifted only by who may edit it", "protocol/authority/gate.js", "const mayUnlock = !who.cap && !lacks(w, st, who.actor, { op: \"delete\", id: k, comp: \"lock\" }) && !below;", "const mayUnlock = !who.cap && !below;", ["S7"]],
+  ["a lock is lifted only by who may edit it", "protocol/authority/gate.js", "const mayUnlock = !who.cap && !miss && !below;", "const mayUnlock = !who.cap && !below;", ["S7"]],
   // S3
   ["person acts need their permission", "protocol/authority/moderation.js", "if (!powers.some((k) => me.can[k])) refuse(\"rights\"", "if (false) refuse(\"rights\"", ["M1", "M4", "M5", "M9"]],
   ["person acts only below you", "protocol/authority/moderation.js", "if (tr >= me.rank) refuse(\"rank\"", "if (false) refuse(\"rank\"", ["M1"]],
@@ -103,7 +103,7 @@ const MUTANTS: [string, string, string | [string, string][], string, string[]][]
   ["modlog is for moderation powers", "protocol/authority/moderation.js", "modlog: (w, actor, a) => { const st = w.state(); if (!modHolder(st, actor) && roleOf(st, actor) !== \"owner\") refuse(", "modlog: (w, actor, a) => { const st = w.state(); if (false) refuse(", ["M9"]],
   ["guests rank by their guest role", "protocol/roles.js", "let r = isObj(wc[`roles:${id}`]) ? wc[`roles:${id}`].role : anon ? guestRoleOf(wc) : base;", "let r = isObj(wc[`roles:${id}`]) ? wc[`roles:${id}`].role : anon ? \"visitor\" : base;", ["M10", "R6"]],
   // S5, S6
-  ["translation: v1 fly/gen → can.fly/can.generate", "../tools/import-v1/translate-v1.js", "return Object.keys(can).length ? { ...rest, can } : rest; };\n  // upstream #258", "return v; };\n  // upstream #258", ["T1"]],
+  ["translation: v1 fly/gen → can.fly/can.generate", "../tools/import-v1/translate-v1.js", "return Object.keys(can).length ? { ...rest, can } : rest; };\n  Object.assign(w, mainRights(st).world);", "return v; };\n  Object.assign(w, mainRights(st).world);", ["T1"]],
   ["the menu: only below you", "protocol/roles.js", "const below = them.rank < me.rank;", "const below = them.rank <= me.rank;", ["P3"]],
   ["the menu: acts follow permissions", "protocol/roles.js", "if (has(\"ban\")) out.push({ id: \"ban\", label: \"Ban…\" });", "out.push({ id: \"ban\", label: \"Ban…\" });", ["P1"]],
   ["the menu: unmute when muted", "protocol/roles.js", "out.push(state.muted ? { id: \"unmute\", label: \"Unmute\" } : { id: \"mute\", label: \"Mute…\" });", "out.push({ id: \"mute\", label: \"Mute…\" });", ["P2"]],
@@ -111,7 +111,7 @@ const MUTANTS: [string, string, string | [string, string][], string, string[]][]
   // the review's findings
   ["seniority: the start of the unbroken run", "protocol/authority/gate.js", "if (o.op === \"set\" && o.comp === comp && R.isOwner(o.value)) since = i; else return since; } }", "if (o.op === \"set\" && o.comp === comp && R.isOwner(o.value)) return i; else return since; } }", ["F5"]],
   ["seniority: no re-affirm of a senior owner", "protocol/authority/gate.js", "  if (ownerSince(w, st, target) <= ownerSince(w, st, holder))", "  if (op.value?.role === \"owner\") return;\n  if (ownerSince(w, st, target) <= ownerSince(w, st, holder))", ["F1"]],
-  ["CONTROL (no-op: must stay green)", "protocol/roles.js", "// ---------------- the other caps ----------------", "// ---------------- the other caps  ----------------", []],
+  ["CONTROL (no-op: must stay green)", "protocol/roles.js", "export const CAPTION_ON_SCREENS = true;", "export const  CAPTION_ON_SCREENS = true;", []],
 ];
 
 async function runSelf(tree: string, only: string[] | null, extra: string[] = []) {
@@ -145,29 +145,15 @@ if (argv.includes("--mutants")) {
   }
   console.log(`[roles-check --mutants] ${ran} mutations run, ${bad} wrong (each must turn its cases red; the control must stay green)`); process.exit(bad ? 1 : 0);
 }
-if (argv.includes("--control")) {
-  // the base commit's shared/ (the authority before roles): every case must be red there except K (kept: green there too)
-  const d = scratch("rctl"); const r0 = archiveTo(ENGINE, BASE, ["shared", "server"], d);
-  if (r0.exitCode !== 0) { console.log(`FAIL can't extract ${BASE}: ${r0.stderr}`); process.exit(1); }
-  linkInto(fs.realpathSync(path.join(ENGINE, "node_modules")), path.join(d, "node_modules"));
-  const r = await runSelf(d, null);
-  const lines = r.out.split("\n").filter((l) => /^(ok|FAIL) /.test(l));
-  if (!lines.length) { console.log(`FAIL [roles-check --control] no case ran at ${BASE} (exit ${r.code}): ${r.out.trim().split("\n").slice(-3).join(" | ").slice(0, 300)}`); process.exit(1); }   // an empty control is not a green one
-  const kept = (l: string) => l.slice(5).trim().startsWith("K");
-  const wrong = lines.filter((l) => (kept(l) ? l.startsWith("FAIL") : l.startsWith("ok ")));
-  console.log(lines.map((l) => `${(kept(l) ? l.startsWith("ok ") : l.startsWith("FAIL")) ? (kept(l) ? "kept at base:  " : "red at base:   ") : "WRONG AT BASE: "}${l.slice(0, 130)}`).join("\n"));
-  console.log(`[roles-check --control] at ${BASE}: ${lines.length} cases, ${wrong.length} wrong (new cases must be red there, K cases green)`);
-  process.exit(wrong.length ? 1 : 0);
-}
 
 // ---------------- the authority, from a tree (this checkout unless --tree) ----------------
 const TREE = path.resolve(opt("tree") ?? ENGINE) + "/";
 const D = await import(TREE + "shared/protocol/authority.js");
-// fixture-ids.ts opened the fixture seam on ENGINE's authority; a --tree run (mutants, control) imports another instance
+// fixture-ids.ts opened the fixture seam on ENGINE's authority; a --tree run (a mutant) imports another instance
 D.fixtureIds?.(true);
 const F = await import(TREE + "shared/protocol/fold.js");
-const RL = await import(TREE + "shared/protocol/roles.js").catch(() => ({}));   // absent at the base commit (--control)
-const TV1 = await import(TREE + "tools/import-v1/translate-v1.js").catch(() => import(TREE + "tools/protocol/import-v1/translate-v1.js")).catch(() => import(TREE + "shared/protocol/translate-v1.js")).catch(() => ({}));   // moved to tools/import-v1 on staging (the no-v1 pass)
+const RL = await import(TREE + "shared/protocol/roles.js");
+const TV1 = await import(TREE + "tools/import-v1/translate-v1.js");
 const ONLY = opt("only")?.split(",") ?? null;
 const root = scratch("roles");
 
@@ -217,7 +203,7 @@ const cases: Case[] = [
       return hits; },
     good: (o) => o.length === 0 },
 
-  // ---------------- K: kept (green at base AND now) ----------------
+  // ---------------- K: kept (what held before roles, unchanged) ----------------
   { id: "K1", what: "kept: a builder changes anyone's thing; a visitor changes nothing; only an owner sets the sky or roles", run(s) {
       s.call("olive", "create-world", { title: s.name }); role(s, "bob", { role: "builder" }); role(s, "vic", { role: "member" });
       s.call("olive", "create", { id: "crate", model: "crate", place: { at: [0, 0] } });
@@ -551,15 +537,15 @@ const cases: Case[] = [
       return { self: code(s.call("bob", "unmute", { who: "bob" })), still: !!D.muteOf(s.w(), "bob") }; },
     good: (o) => o.self === "rank" && o.still },
   { id: "K5", what: "kept: a kicked or banned person's leave still settles (the server's departure sends it): their body is gone from presence", run(s) { cast(s);
-      s.call("vic", "move", { to: [0, 0, 1] }); s.call("mo", "kick", { who: "vic" });
+      s.call("vic", "move", { to: [0, 0, 1] }); const had = !!s.w().presence.bodies.vic; const k = s.call("mo", "kick", { who: "vic" });
       const l = s.call("vic", "leave");
-      s.call("ann", "move", { to: [0, 0, 2] }); s.call("mo", "ban", { who: "ann" });
-      const l2 = s.call("ann", "leave"); return { l: show(l), body: !!s.w().presence.bodies.vic, l2: show(l2), body2: !!s.w().presence.bodies.ann }; },
-    good: (o) => o.l === "ok" && !o.body && o.l2 === "ok" && !o.body2 },
+      s.call("ann", "move", { to: [0, 0, 2] }); const had2 = !!s.w().presence.bodies.ann; const b = s.call("mo", "ban", { who: "ann" });
+      const l2 = s.call("ann", "leave"); return { had, kick: show(k), l: show(l), body: !!s.w().presence.bodies.vic, had2, ban: show(b), l2: show(l2), body2: !!s.w().presence.bodies.ann }; },
+    good: (o) => o.had && o.kick === "ok" && o.l === "ok" && !o.body && o.had2 && o.ban === "ok" && o.l2 === "ok" && !o.body2 },   // had: the move made the body the leave must settle; kick/ban ok: the leave is a kicked or banned person's
   { id: "V7", what: "a muted person's refused say isn't written to the public log: neither the words nor the attempt", run(s) { cast(s);
-      s.call("mo", "mute", { who: "vic", minutes: 5, channels: ["chat"] }); const n0 = s.entries().length; s.call("vic", "say", { text: "secret words" });
-      return { leaked: JSON.stringify(s.entries().slice(n0)).includes("secret words"), logged: s.entries().length - n0 }; },
-    good: (o) => o.leaked === false && o.logged === 0 },
+      const m = s.call("mo", "mute", { who: "vic", minutes: 5, channels: ["chat"] }); const n0 = s.entries().length; const say = s.call("vic", "say", { text: "secret words" });
+      return { mute: show(m), say: code(say), leaked: JSON.stringify(s.entries().slice(n0)).includes("secret words"), logged: s.entries().length - n0 }; },
+    good: (o) => o.mute === "ok" && o.say === "muted" && o.leaked === false && o.logged === 0 },
   { id: "V9", what: "a custom role's rank is range-checked when read: a rank written around the authority (300) never reads above the owner", run() {
       return { r: RL.roleDef ? RL.roleDef({ "role-defs": { boss: { name: "Boss", rank: 300 } } }, "boss") : "no roles.js" }; },
     good: (o) => o.r === null },
@@ -567,10 +553,10 @@ const cases: Case[] = [
       role(s, "jun", { role: "owner" });
       const up = s.call("jun", "upload", { text: "export default (world, e) => { world.set('@world', 'roles:olive', { role: 'member' }); }" });
       const ins = s.call("jun", "set", { id: "@world", component: "script:coup", value: { src: up.src, scope: { ids: ["@world"], comps: ["roles:*"] }, on: ["use"] } });
-      s.call("jun", "set", { id: "@world", component: "reactions", value: { coup: { kind: "set", component: "roles:olive", value: { role: "member" } } } });
+      const rx = s.call("jun", "set", { id: "@world", component: "reactions", value: { coup: { kind: "set", component: "roles:olive", value: { role: "member" } } } });
       const use = s.call("vic", "use", { id: "@world", action: "coup" });
-      return { use: code(use) ?? show(use), olive: eff(s, "olive")?.role }; },
-    good: (o) => o.olive === "owner" },
+      return { ins: show(ins), rx: show(rx), use: code(use) ?? show(use), why: use.refused?.reason, olive: eff(s, "olive")?.role }; },
+    good: (o) => o.ins === "ok" && o.rx === "ok" && o.use === "rights" && /longer than you/.test(o.why) && o.olive === "owner" },   // the reaction ran into seniority
   { id: "V11", what: "an exception is cleared by sending it as null in a merge (what the Exceptions form sends); the others stay", run(s) { cast(s);
       role(s, "bob", { role: "builder", can: { fly: true, generate: true }, note: "keep me" });
       const r = s.call("olive", "set", { id: "@world", component: "roles:bob", value: { can: { generate: true, fly: null } }, merge: true });

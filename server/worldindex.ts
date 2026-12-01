@@ -1,8 +1,3 @@
-// server/worldindex.ts — what each name under WORLDS_DIR is, held outside the worlds' bytes so visibility is decided before
-// any are touched (no existence oracle). lookup() makes the same stats for every name, missing or not, and opens no world;
-// an entry is re-read only when those stats change (boot, an operator's act, a translation), never because of who asks
-// (by the 2 s sweep, or by whichever lookup meets the change first, before its visibility is decided).
-// An old-format world's entry carries its owners (tools/world.ts owners-of), so ownerIn answers from memory.
 import fs from "node:fs";
 import path from "node:path";
 import { WORLDS_DIR, ROOT, OPT_DIR, BACKUPS_DIR } from "./config.ts";
@@ -16,10 +11,9 @@ import { opsOf } from "../shared/protocol/fold.js";
 import { WORLD_NAME_RE } from "./limits.ts";
 import { runOneShot } from "./oneshot.ts";
 
-/** Tests only: EIDO_TEST_ACCESS_TRACE=<file> appends each lookup, entry read, owner check and world load as a JSON line. */
 const TRACE = process.env.EIDO_TEST_ACCESS_TRACE ?? "";
 export function accessTrace(ev: "lookup" | "read" | "refresh" | "owners" | "load", name: string) {
-  if (TRACE) try { fs.appendFileSync(TRACE, JSON.stringify({ ev, name }) + "\n"); } catch { /* the test's own file */ }
+  if (TRACE) try { fs.appendFileSync(TRACE, JSON.stringify({ ev, name }) + "\n"); } catch { }
 }
 
 export type DoorRead = { wc: Record<string, any>; mod: any[] };
@@ -33,8 +27,6 @@ let listing = new Set<string>(), listKey = "", listedAt = 0;
 const pending = new Set<Promise<unknown>>();
 
 const statKey = (p: string): string => { try { const s = fs.lstatSync(p); return `${s.ino}:${s.size}:${s.mtimeMs}`; } catch { return "-"; } };
-// the directory's names, exactly as spelled (a name's own case only, as the join door): re-listed when WORLDS_DIR changes,
-// and every 2 s whatever is asked
 function relist(now: number) {
   const k = statKey(WORLDS_DIR);
   if (k === listKey && now - listedAt < 2000) return;
@@ -54,7 +46,7 @@ function entry(name: string, loaded: boolean, sweeping = false): IndexEntry {
   if (!listing.has(name)) return NONE;
   const h = held.get(name);
   if (h && (h.key === key || loaded)) return h.e;
-  if (loaded) return { kind: "saved", door: null };   // a loaded world is never read here: access.ts asks its live fold
+  if (loaded) return { kind: "saved", door: null };
   const e = read(name, sweeping); held.set(name, { key, e }); return e;
 }
 
@@ -74,14 +66,13 @@ export async function warmIndex(isLoaded: (name: string) => boolean = () => fals
   setInterval(sweep, 2000).unref?.();
 }
 
-// ---- reading an entry (only when its stats changed) ------------------------------------------------------------------
 function read(name: string, sweeping: boolean): IndexEntry {
   accessTrace(sweeping ? "refresh" : "read", name);
   const d = path.join(WORLDS_DIR, name);
-  if (isSwapUnfinished(d)) return { kind: "interrupted" };   // an in-place translation stopped mid-swap
+  if (isSwapUnfinished(d)) return { kind: "interrupted" };
   if (isWorldDir(d)) return { kind: "saved", door: readDoor(d) };
   const old = oldWorldAt(WORLDS_DIR, name);
-  if (!old) return NONE;   // an empty directory is no world
+  if (!old) return NONE;
   const e = { kind: "old" as const, old, owners: null as Owners | null, ready: null as Promise<void> | null };
   if (old.kind === "translatable") {
     const p: Promise<void> = ownersOf(name).then((o) => { e.owners = o; }).finally(() => { pending.delete(p); e.ready = null; });
@@ -90,20 +81,17 @@ function read(name: string, sweeping: boolean): IndexEntry {
   return e;
 }
 
-// A saved world's door: the change entries in world.jsonl touching @world's access, default-role, role-defs and roles:*,
-// folded in order, and its moderator log (world.mod.jsonl): a ban there closes the door before the world is loaded.
-// An unreadable moderator log is no door, never a door that forgets its bans.
 const DOOR_LINE = /"id"\s*:\s*"@world"/;
-const isDoorComp = (k: unknown) => typeof k === "string" && (k === "access" || k === "default-role" || k === "role-defs" || k.startsWith("roles:"));   // role-defs: a custom role's powers (the moderation bypass)
+const isDoorComp = (k: unknown) => typeof k === "string" && (k === "access" || k === "default-role" || k === "role-defs" || k.startsWith("roles:"));
 function readDoor(d: string): DoorRead | null {
   let mod: any[]; try { mod = modLogAt(path.join(d, "world.mod.jsonl")).mod; } catch { return null; }
   const wc: Record<string, any> = {};
   try {
-    for (const line of readLogBytes(path.join(d, "world.jsonl"), { cut: false }).toString("utf8").split("\n")) {   // a torn last line is not the log's yet
+    for (const line of readLogBytes(path.join(d, "world.jsonl"), { cut: false }).toString("utf8").split("\n")) {
       if (!line || !DOOR_LINE.test(line)) continue;
       let e: any; try { e = JSON.parse(line); } catch { continue; }
       if (e?.kind !== "change") continue;
-      let ops: any[] = []; try { ops = opsOf(e); } catch { continue; }   // a batch's ops, or a single set/delete's own body
+      let ops: any[] = []; try { ops = opsOf(e); } catch { continue; }
       for (const o of ops) {
         if (o?.id !== "@world" || !isDoorComp(o.comp)) continue;
         if (o.op === "set" && o.value && typeof o.value === "object") wc[o.comp] = o.value;
@@ -114,8 +102,6 @@ function readDoor(d: string): DoorRead | null {
   return { wc, mod };
 }
 
-// An old world's owners: tools/world.ts owners-of, run one-shot (server/oneshot.ts) once per change of the world; an answer
-// it doesn't accept reads as no owners known.
 async function ownersOf(name: string): Promise<Owners | null> {
   accessTrace("owners", name);
   try {

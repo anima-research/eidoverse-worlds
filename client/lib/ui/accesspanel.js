@@ -1,10 +1,3 @@
-// accesspanel.js — World Settings › Who may come in › Listed here: everyone this world lists (@world roles:*), who is here
-// unlisted, and adding someone (docs/decisions/WORLD-ACCESS.md § UX).
-// Facts come from the page's own fold; edits are ordinary set/delete requests on @world, and the authority judges every one
-// (its refusal is shown here in its words). Controls mirror the rank rule (roles.js); the rights rule (gate.js: you give only
-// what you hold) answers on send.
-// Adding someone: a name is looked up only among the people this world has seen (whois); anyone else is added by their exact
-// identity (u-…, shown to each person on this panel). There is no search of everyone on the server.
 import { bus } from '../base.js';
 import { net, sendRequest, replica, identities, presentName, personName } from '../net.js';
 import { toast } from './ui.js';
@@ -20,14 +13,12 @@ const me = () => { const r = net.myRights ?? {}; return { id: net.you, role: r.r
 const isOwner = () => R.isOwner(me());
 const mayGrant = () => isOwner() || me().permissions.includes('grantRoles');
 const rankOfId = (id) => R.effectiveOf(wc(), id).rank;
-// names of people not here, learned from the world's own lookup (whois answers by id for anyone the world knows)
 const named = new Map(), asked = new Set();
 const whoName = (id) => presentName(id) ?? named.get(id) ?? personName(id);
 function learnName(id) {
   if (asked.has(id) || presentName(id) || named.has(id)) return; asked.add(id);
   sendRequest('whois', { id }).then((r) => { const p = r?.people?.find((x) => x.id === id); if (p?.name && p.name !== id) { named.set(id, p.name); repaint(); } });
 }
-/** May I change this person's grant? The authority's rule, mirrored to draw the controls; the authority decides. */
 const mayChange = (id, roleId) => roleId !== 'owner' && (isOwner() || (mayGrant() && rankOfId(id) < me().rank && R.rankOfRole(wc(), roleId) < me().rank));
 const roleOptions = () => R.grantableRoles(wc(), me()).filter((r) => isOwner() || r.id !== 'owner');
 
@@ -103,7 +94,7 @@ export function paintListed(b) {
   b.querySelectorAll('.ap-here button[data-who]').forEach((x) => { x.onclick = () => add(x.dataset.who); });
   b.querySelectorAll('.ap-row').forEach((r) => { const id = r.dataset.who;
     r.querySelector('.ap-role')?.addEventListener('change', (e) => send('set', { id: '@world', component: `roles:${id}`, value: { role: e.target.value }, merge: true }, `make ${whoName(id)} ${e.target.value}`));
-    r.querySelector('.ap-until')?.addEventListener('change', (e) => { const v = e.target.value; if (!v) return;   // only the end (merge; null removes it): never a role painted before someone changed it
+    r.querySelector('.ap-until')?.addEventListener('change', (e) => { const v = e.target.value; if (!v) return;
       send('set', { id: '@world', component: `roles:${id}`, value: { until: v === 'never' ? null : serverUntil(Number(v)) }, merge: true }, `${whoName(id)}: ${v === 'never' ? 'no end' : SPANS.find(([s]) => s === v)?.[1]}`); });
     r.querySelector('.ap-rm')?.addEventListener('click', () => send('delete', { id: '@world', component: `roles:${id}` }, `take ${whoName(id)} off the list`)); });
 }

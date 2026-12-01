@@ -1,21 +1,6 @@
-// confirmcenter — a yes/no question in the middle of the screen (the browser's confirm() can't be styled and doesn't
-// exist in a headset).
-//
-//   confirmCenter({ title, body, ok = 'OK', cancel = 'Cancel' }) → Promise<boolean>
-//
-// OK, or Enter (unless Cancel has focus), says yes; Esc, Cancel or the backdrop says no. No press or Enter counts in a
-// card's first ARM_MS (see below), and a held key's auto-repeat never answers: it is the key that answered the card
-// before, still down. One at a time: an ask made while a
-// card is open waits its turn and is shown when that one is answered, never answering it (a moderator's warning arriving
-// must not dismiss the speech-to-text consent question). No imports: the lite client and the boot path use this too.
-//
-// In a headset (a DOM card isn't drawn in an immersive session) every ask here goes to the headset's own quad instead:
-// xr/xrask.js registers itself with setHeadsetAsk() when it loads, so the lite client and the boot path never load it.
-
-let open = null;   // { root, settle, cancel }
+let open = null;
 const waiting = [];   // asks made while a card was open, in order: { go, cancel, resolve }
 let headset = null;   // { active() → bool, choose(q) → Promise<v>, ask(q) → Promise<string|null> } — xr/xrask.js
-
 /** xr/xrask.js: while `active()`, the questions below are asked on the headset's quad, not on the desk */
 export function setHeadsetAsk(h) { headset = h; }
 const inHeadset = () => { try { return !!headset?.active(); } catch { return false; } };
@@ -80,9 +65,7 @@ export function confirmCenter({ title, body = '', ok = 'OK', cancel = 'Cancel' }
     const onKey = (e) => {
       if (aimedElsewhere(e, root)) return;
       if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); if (!e.repeat) settle(false); }
-      // Enter on a focused button presses THAT button (Cancel included) — not "yes" whatever has focus
       else if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); e.stopPropagation(); if (!e.repeat && armed(e)) settle(!e.target?.classList?.contains('cc-no')); }
-      // Tab stays between the two buttons: focus that wandered off the card would leave Enter meaning yes out of sight
       else if (e.key === 'Tab') { e.preventDefault(); e.stopPropagation(); (e.target === okB ? noB : okB).focus(); }
       else { if (e.key === ' ') spaced(e); e.stopPropagation(); }   // typing here is never walking or a hotkey; Space clicks at its keyup
     };
@@ -92,7 +75,7 @@ export function confirmCenter({ title, body = '', ok = 'OK', cancel = 'Cancel' }
       open = null;
       removeEventListener('keydown', onKey, true); release();
       root.remove();
-      try { before?.focus?.(); } catch { /* gone */ }
+      try { before?.focus?.(); } catch { }
       resolve(v); next();
     }
     root.addEventListener('pointerdown', (e) => { if (e.target === root) settle(false); });
@@ -101,7 +84,7 @@ export function confirmCenter({ title, body = '', ok = 'OK', cancel = 'Cancel' }
     addEventListener('keydown', onKey, true);
     document.body.appendChild(root);
     const { armed, clicked, spaced } = arm(root);
-    open = { root, settle, cancel: false };   // cancel: what a dismissal (closeCenter) answers it with
+    open = { root, settle, cancel: false };
     okB.focus(); release = holdFocus(root, okB);
   });
 }
@@ -131,7 +114,6 @@ export function askCenter({ title, body = '', value = '', placeholder = '', ok =
       if (aimedElsewhere(e, root)) return;
       if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); if (!e.repeat) settle(null); }
       else if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); e.stopPropagation(); if (!e.repeat && armed(e)) settle(e.target === noB ? null : answer()); }
-      // Tab walks the field and the two buttons, never off the card
       else if (e.key === 'Tab') { e.preventDefault(); e.stopPropagation(); const ring = [inp, noB, okB], i = ring.indexOf(e.target); ring[(i + (e.shiftKey ? ring.length - 1 : 1)) % ring.length].focus(); }
       else { if (e.key === ' ') spaced(e); e.stopPropagation(); }   // typing a name is never walking or a hotkey; Space clicks at its keyup
     };
@@ -141,7 +123,7 @@ export function askCenter({ title, body = '', value = '', placeholder = '', ok =
       open = null;
       removeEventListener('keydown', onKey, true); release();
       root.remove();
-      try { before?.focus?.(); } catch { /* gone */ }
+      try { before?.focus?.(); } catch { }
       resolve(v); next();
     }
     root.addEventListener('pointerdown', (e) => { if (e.target === root) settle(null); });
@@ -192,7 +174,7 @@ export function chooseCenter({ title, body = '', choices = [], cancel = null, fo
       open = null;
       removeEventListener('keydown', onKey, true); release();
       root.remove();
-      try { before?.focus?.(); } catch { /* gone */ }
+      try { before?.focus?.(); } catch { }
       resolve(v); next();
     }
     root.addEventListener('pointerdown', (e) => { if (e.target === root) settle(cancel); });
@@ -200,7 +182,6 @@ export function chooseCenter({ title, body = '', choices = [], cancel = null, fo
     document.body.appendChild(root);
     const { armed, clicked, spaced } = arm(root);
     open = { root, settle, cancel };
-    // `focus`: the answer Enter gives at first — a destructive question focuses its safe answer
     const fi = focus != null ? choices.findIndex((c) => c.v === focus) : -1;
     btns[fi >= 0 ? fi : 0].focus(); release = holdFocus(root, btns[fi >= 0 ? fi : 0]);
   });

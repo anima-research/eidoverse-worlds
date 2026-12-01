@@ -123,13 +123,19 @@ try {
   { const r = await join(port, { world: "here", id: "ann", hello: { ...good, features: ["a:b@1"] } });
     check("F23 a client declaring more features than the world requires is not refused", r.msgs.some((m) => m.type === "snapshot"), r.msgs.map((m) => m.type)); }
   const W2 = path.join(S, "w2"); fs.mkdirSync(W2); found(W2, "here");
+  // a world whose genesis names a founder key in tier 0 (create-world {ownerKey}), for F26's real-key row
+  const founderKey = `ed25519:${crypto.generateKeyPairSync("ed25519").publicKey.export({ format: "der", type: "spki" }).subarray(-32).toString("base64url")}`;
+  foundWorld(path.join(W2, "keyed"), "keyed", "olive", undefined, undefined, { ownerKey: founderKey });
+  const keyedTier0 = readLog(fs.readFileSync(path.join(W2, "keyed", "world.jsonl")))[0]?.body?.owners?.[0] ?? null;
   const port2 = await startServer(W2, "strict", { JOIN_TOKEN: "sesame" });
   { const r = await join(port2, { world: "nope", id: "ann", token: "sesame" }); const text = JSON.stringify(r.msgs);
     check("F22 behind a join token too, a missing hello fails loudly (update-required), with no legacy default and no world name", r.msgs.length === 1 && r.msgs[0].code === "update-required" && !/nope/.test(text), r); }
   { const r = await join(port2, { world: "here", id: "ann", token: "wrong", hello: { ...good, v: VERSION + 1 } });
     check("F23 step 1 precedes step 2: a principal the door refuses gets the door's refusal, never update-required or unsupported-feature", r.msgs.length === 1 && r.msgs[0].type === "error" && !/update-required|unsupported-feature/.test(JSON.stringify(r.msgs)) && r.close === 4003, r); }
   { const r = await join(port2, { world: "here", id: "ann", ownerKey: "ed25519:BP7aKo17f474DD1aBSLG0a3Pb29Qs3yqQ6Ve0wSRVD0", hello: good });
-    check("F26 a key alone is no admission: a join presenting an ownerKey and no host credential is refused at the door (an arbitrary key: this genesis names no founder's, so a real founder key is untested)", r.msgs.length === 1 && r.msgs[0].type === "error" && /token/.test(r.msgs[0].error) && r.close === 4003, r); }
+    check("F26 a key alone is no admission: a join presenting an ownerKey and no host credential is refused at the door (an arbitrary key)", r.msgs.length === 1 && r.msgs[0].type === "error" && /token/.test(r.msgs[0].error) && r.close === 4003, r); }
+  { const r = await join(port2, { world: "keyed", id: "ann", ownerKey: founderKey, hello: good });
+    check("F26 …nor the world's own founder key: a join presenting the key its genesis names in tier 0, with no host credential, is refused at the door", JSON.stringify(keyedTier0) === JSON.stringify([founderKey]) && r.msgs.length === 1 && r.msgs[0].type === "error" && /token/.test(r.msgs[0].error) && r.close === 4003, { tier0: keyedTier0, r }); }
   console.log("  (F26 pending design row, not a check) create quota: the server sets no per-identity create quota today (worldlog.ts: 'sets no quotas'), so 'no quota without a host capability' has nothing to bind to yet");
   // F23 step 4 over a world that requires a feature: a server that implements test:probe@1 (a preload adds it), a world founded requiring it
   const PROBE = "test:probe@1", pre = path.join(S, "probe-feature.ts");
