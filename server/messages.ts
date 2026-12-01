@@ -20,7 +20,7 @@ import { REMOVED_VERBS } from "../shared/protocol/verbspec.js";
 import { serverBans, saveServerBans, banKey, ADDR_BAN_MS, bansLiftedBy, serverBansText, takePending, notPersisted } from "./moderation.ts";
 import { isOwner } from "../shared/protocol/roles.js";
 import { sha256 } from "../shared/protocol/hash.js";
-import { SHADER_KB } from "../shared/shader-budget.js";
+import { SHADER_KB } from "../shared/shaderbudget.js";
 
 /** Who a presence message (puppet, bodydrag, typing) is for. A sender that knows the identity names it by its opaque actor id
  *  (`targetActor` / `toActor`); then that identity's embodied leg is the target whatever name anyone wears, and the name beside
@@ -72,7 +72,7 @@ export function relayLossy(w: Pick<World, "clients">, msg: unknown, except?: Cli
 }
 /** At most 10 shader-refused lines in any 10 s and 32 in any 10 minutes per identity per world (a page sends one per
  *  refused material): by identity, so a reconnect buys no fresh allowance (a guest is a fresh identity per connection). */
-const SHADER_WINDOW_MS = 600_000, SHADER_KEYS_MAX = 1024;
+const SHADER_WINDOW_MS = 600_000, SHADER_KEYS_MAX = 512;
 const shaderReports = new WeakMap<World, Map<string, number[]>>();
 function admitShaderReport(w: World, c: Client, now = Date.now()): boolean {
   let m = shaderReports.get(w); if (!m) shaderReports.set(w, (m = new Map()));
@@ -374,7 +374,7 @@ export const MESSAGES: Record<string, (ctx: MsgCtx, msg: any) => void> = {
   "capture-result": ({ c }, msg) => { screenshots.receive(c, msg); },
   // a WebGL client refused a shader over the world's shader budget (@world.capacity.shaderKB; client/lib/render/syncgate.js):
   // one line in the flight recorder, so an agent learns it as a viewer does from their chip (world_debug, kind 'shader').
-  // The client's claim, never logged; numbers and a sanitized name only, and capped per connection.
+  // The client's claim, never logged; numbers and a sanitized name only, and capped per identity per world.
   "shader-refused": ({ c }, msg) => {
     if (!c.world) return;
     const n = (v: unknown, top: number) => { const x = Number(v); return Number.isFinite(x) && x >= 0 ? Math.min(Math.round(x), top) : 0; };

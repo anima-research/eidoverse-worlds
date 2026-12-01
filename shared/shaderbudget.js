@@ -1,9 +1,9 @@
-// shared/shader-budget.js — the per-shader budget's number and the rule for which number is in force. Pure; imports nothing.
+// shared/shaderbudget.js — the per-shader budget's number and the rule for which number is in force. Pure; imports nothing.
 //
 // On the WebGL backend a shader whose generated source is longer than the budget is never handed to the GL
 // (client/lib/render/syncgate.js): on Windows its link runs through FXC, a giant one takes minutes, and a page torn down
 // mid-link stalls every tab in the browser until the GPU watchdog kills the GPU process
-// (notes: RESEARCH-shader-compile-hang, DESIGN-shader-budget, 2026-11-30).
+// (notes: RESEARCH-shader-compile-hang, DESIGN-shaderbudget, 2026-11-30).
 //
 // The budget is KB of generated source per shader stage (vertex and fragment each; 1 KB = 1000 characters). A world's
 // owner sets it as @world.capacity.shaderKB, with no ceiling (Rab, 2026-11-30: "it doesn't threaten the server");

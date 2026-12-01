@@ -866,22 +866,25 @@ function onShaderRefused(rec) {
   refusedBuild = api;
   const kb = Math.ceil(Math.max(rec.vs, rec.fs) / 1000), lim = rec.budgetKB;
   // the world's owner set the limit below the engine's default: a smaller engine sky may still not fit, so no promise
-  const g = globalThis.__syncGate, def = g?.defaultKB ?? 256, lowered = lim < def;
+  // …or the page set its own with ?shaderkb (a lab knob): then that is the limit to name
+  const g = globalThis.__syncGate, def = g?.defaultKB ?? 256, lowered = lim < def, pageOwn = g?.budgetSource === 'param';
+  const whose = pageOwn ? `this page's WebGL limit of ${lim} KB per shader, set with ?shaderkb` : `this world's WebGL limit of ${lim} KB per shader, which its owner set below the engine's default of ${def} KB`;
   if (cloudQuality !== 'off') {
     refusedRung = 'cloudless';
     // the VR cap's pending flip and its restore at exit would only bring the refused tiers back
     clearCapWait(); heldQuality = null; if (xrCappedFrom) { xrCappedFrom = null; bus.emit('cloud-cap', null); }
     teeNow(`[sky] the ${cloudQuality} cloud shader (${kb} KB) is over this world's shader budget (${lim} KB, WebGL): cloudless for this visit`);
-    bus.emit('sky-degraded', { msg: lowered
-      ? `Clouds are off on this visit. The cloud shader is ${kb} KB, over this world's WebGL limit of ${lim} KB per shader, which its owner set below the engine's default of ${def} KB.`
+    cloudsOffByLimit = true;
+    bus.emit('sky-degraded', { msg: lowered || pageOwn
+      ? `Clouds are off on this visit. The cloud shader is ${kb} KB, over ${whose}.`
       : `Clouds are off on this visit. The engine's own cloud shader is ${kb} KB, over the WebGL limit of ${lim} KB per shader. The clouds come back when a smaller sky ships with the engine.`, shader: true });
     // capFlip: in a headset too (held until exit, the sky would stay undrawn meanwhile)
     setTimeout(() => { if (skyApi === api) setCloudQuality('off', { persist: false, capFlip: true }).catch((e) => report('sky cloudless (shader budget)', e)); }, 0);
   } else {
     refusedRung = 'gradient';
     teeNow(`[sky] the cloudless sky's shader (${kb} KB) is over this world's shader budget (${lim} KB, WebGL): the plain gradient stands in`);
-    bus.emit('sky-degraded', { msg: lowered
-      ? `The sky is a plain gradient on this visit. Its shader is ${kb} KB, over this world's WebGL limit of ${lim} KB per shader, which its owner set below the engine's default of ${def} KB.`
+    bus.emit('sky-degraded', { msg: lowered || pageOwn
+      ? `The sky is a plain gradient on this visit. Its shader is ${kb} KB, over ${whose}.`
       : `The sky is a plain gradient on this visit. The engine's own sky shader is ${kb} KB, over the WebGL limit of ${lim} KB per shader.`, shader: true });
     showInterimSky(skyInner?.uniforms);
   }
@@ -889,8 +892,10 @@ function onShaderRefused(rec) {
 }
 globalThis.__syncGate?.responders?.push(onShaderRefused);
 /** Probes: what the budget did to the sky, or null. */
-/** The sky panel: the clouds are off because the shader budget refused them, not by the viewer's choice. */
-export const cloudsOffByBudget = () => refusedRung === 'cloudless' && cloudQuality === 'off';
+/** The sky panel: the clouds are off because the shader budget refused them, not by the viewer's choice (on the gradient
+ *  rung too, where the cloudless sky was refused as well). */
+let cloudsOffByLimit = false;
+export const cloudsOffByBudget = () => cloudsOffByLimit && cloudQuality === 'off';
 export const skyShaderRefusal = () => (refusedBuild ? { rung: refusedRung, current: refusedBuild === skyApi } : null);
 
 // Once per build, after the log's sky verb has been applied: bake the environment (on baked tiers this same bake is

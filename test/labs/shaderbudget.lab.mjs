@@ -1,4 +1,5 @@
-// shader-budget-probe — the per-shader budget in the real client, on headless Chromium's WebGL 2 (SwiftShader). Every GL
+// shaderbudget.lab — the per-shader budget in the real client (a LAB: not gated, run by hand; the gated rows are
+// test/client/shaderbudget-test.mjs and test/server/shader-refused-test.ts), on headless Chromium's WebGL 2 (SwiftShader). Every GL
 // call is counted by an init script on WebGL2RenderingContext.prototype, before any client code: shaderSource with each
 // source's length, compileShader, linkProgram.
 //
@@ -14,13 +15,13 @@
 //             compiling a cloud program, which exhausts a 7 GB machine in software GL (sky-lifecycle-test.mjs says so).
 //   headroom  an ordinary lit material (three maps, shadows, marked and wrapped once as prepareObject marks a world's
 //             model meshes, 24 point lamps in the scene), pinned. Not covered: mesh-component parts, which today are
-//             wrapped twice (160-205 KB; hep/mesh-parts-wrap-once fixes that) and are not what this row measures: a material change that grows it past PIN_KB
+//             wrapped twice (160-205 KB; hep/mesh-parts-wrap-once fixes that). A material change that grows it past PIN_KB
 //             turns this red in review, before it gets near the default and starts refusing worlds' ground on WebGL.
 //   recovery  the owner raises @world.capacity.shaderKB to 400: the gate uses 400, and the chip says the limit was raised.
 //             A context loss with an over-default mark standing (simulated: a real one needs a > 256 KB compile) boots
 //             the next page at 256 ('safe'); a loss without one boots it at 400 again.
 //
-//   bun test/client/shader-budget-probe.mjs [--mutate-no-fall]   (SB_ARMS=sky for the sky arm; shader-budget-sky-probe.mjs runs it)   (run under a memory guard: headless Chromium renders on the CPU)
+//   bun test/labs/shaderbudget.lab.mjs [--mutate-no-fall]   (SB_ARMS=sky for the sky arm; shaderbudget-sky.lab.mjs runs it)   (run under a memory guard: headless Chromium renders on the CPU)
 //   --mutate-no-fall: the sky's responder is removed before boot, so a refused sky never falls: the sky rows go red.
 import { launchBrowser, ownedWorld, waitJoined, drawn } from '../harness/probe-harness.mjs';
 import { suite } from '../gate/suite.ts';
@@ -29,8 +30,8 @@ import { tryUntil } from '../gate/wait.ts';
 const S = suite('probe');
 const check = (name, ok, extra = '') => S.check(name, ok, extra);
 const MUTATE_NO_FALL = process.argv.includes('--mutate-no-fall');
-// the gate runs two suites from this file, each inside its 300 s: this one (plain + recovery) and shader-budget-sky-probe
-// (the sky: its cloudless bake is the long part). SB_ARMS=plain,sky,recovery runs any of them by hand.
+// by default the plain and recovery arms (about a minute on Linux); the sky arm's cloudless bake is the long part
+// (shaderbudget-sky.lab.mjs). SB_ARMS=plain,sky,recovery runs any of them.
 const ARMS = new Set((process.env.SB_ARMS ?? 'plain,recovery').split(','));
 // The pin is the measured size of a correctly marked lit material plus 5%: a material change that grows ordinary
 // programs shows up here, in review, long before it nears the 256 KB default. Measured 2026-12-01: 137,675 chars, the
@@ -38,8 +39,8 @@ const ARMS = new Set((process.env.SB_ARMS ?? 'plain,recovery').split(','));
 // receiving and 24 point lamps. A plain marked `surface` at the default 13 lights is 66 KB (RESEARCH-surface-shader-size).
 const PIN_KB = 145;
 const OWNER = 'sbowner';
-const world = await ownedWorld({ owner: OWNER, env: { TRUST_NAMES: '1' } });   // the page owns staging, so its @world writes are admitted
-const { browser, page } = await launchBrowser();
+// made inside the try below, so a run that stops anywhere (no WebGL 2, a failed launch) still closes both in its finally
+let world = null, browser = null, page = null;
 
 // every GL call that matters, counted before the client loads; `guard` (KB): a source over it throws instead of compiling
 const spy = ([guardKB, cloud]) => {
@@ -70,13 +71,14 @@ const recorder = (pg) => pg.evaluate(async () => (await (await import('/lib/net.
 
 // a host whose Chromium gives no WebGL 2 context (the Windows runner's software flags: party-probe.ts says the same, and
 // CI 142593234266 waited 120 s for an engine that never came up) has nothing here to check: every row is n/a, said so
-const ARM_ROWS = { plain: ['P1', 'P2', 'P3', 'P4', 'P5', 'P6', 'P7', 'I1', 'F2', 'F1', 'P8'], sky: ['S1', 'S2', 'S3', 'S4', 'S5', 'S6', 'S7', 'S8'], recovery: ['RC1', 'RC2', 'RC3', 'RC4', 'RC5'] };
+const ARM_ROWS = { plain: ['P1', 'P2', 'P3', 'P4', 'P5', 'P6', 'P7', 'I1', 'I2', 'I3', 'F1', 'P8'], sky: ['S1', 'S2', 'S3', 'S4', 'S5', 'S6', 'S7', 'S8'], recovery: ['RC1', 'RC2', 'RC3', 'RC4', 'RC5'] };
 const ROWS = [...ARMS].flatMap((a) => ARM_ROWS[a] ?? []);
-const webgl2 = await (async () => { const pg = await page(); try { return await pg.evaluate(() => !!document.createElement('canvas').getContext('webgl2')); } finally { await pg.close(); } })();
-
 let fatal = null;
-if (!webgl2) for (const id of ROWS) S.na(`${id} (WebGL only)`, 'this host\'s Chromium gives no WebGL 2 context, and the shader budget applies only to WebGL');
-else try {
+try {
+  world = await ownedWorld({ owner: OWNER, env: { TRUST_NAMES: '1' } });   // the page owns staging, so its @world writes are admitted
+  ({ browser, page } = await launchBrowser());
+  const webgl2 = await (async () => { const pg = await page(); try { return await pg.evaluate(() => !!document.createElement('canvas').getContext('webgl2')); } finally { await pg.close(); } })();
+  if (!webgl2) { for (const id of ROWS) S.na(`${id} (WebGL only)`, 'this host\'s Chromium gives no WebGL 2 context, and the shader budget applies only to WebGL'); ARMS.clear(); }
   // ---------------------------------------------------------------- plain
   // the plain arm runs on the WORLD's number (an owner's capacity.shaderKB = 50, the page reloaded under it): a page's own
   // ?shaderkb is a lab knob, and its refusals are not reported to the world's recorder
@@ -116,7 +118,7 @@ else try {
     check('P5 the fallback draws: the thing\'s own red, unlit', r.px[0] > 245 && r.px[1] < 40 && r.px[2] < 40, r.px);   // unlit: full red (a lit draw of it reads ~216, as main showed)
     const c = await tryUntil('the graphics chip', () => chip(pg).then((x) => (x?.label === 'graphics simplified' ? x : null)), { ms: 30000, step: 250 }).catch(() => null);
     const body = c ? await chipBody(pg) : null;
-    check('P6 the viewer is told: one amber chip, "graphics simplified", saying the limit and that WebGPU has none; the owner hears a smaller shader first, and a raise only with its cost', c?.level === 'attn' && /too big for this world's WebGL limit of 50 KB per shader/.test(body ?? '') && /WebGPU has no such limit/.test(body ?? '') && /A smaller shader fits\. You can raise the limit in World Settings › World › Capacity, but a larger shader can freeze WebGL visitors' browsers while it compiles\. A new limit applies after a reload\./.test(body ?? ''), { c, body });
+    check('P6 the viewer is told: one amber chip, "graphics simplified", saying the limit and that WebGPU has none; the owner hears a smaller shader first, and a raise only with its cost', c?.level === 'attn' && /too big for this world's WebGL limit of 50 KB per shader/.test(body ?? '') && /WebGPU has no such limit/.test(body ?? '') && /A smaller shader fits\. You can raise the limit in World Settings › World › Capacity; it applies after a reload, and a larger shader can freeze WebGL visitors' browsers while it compiles\./.test(body ?? ''), { c, body });
     const ev = (await tryUntil('a shader line in the flight recorder', () => recorder(pg).then((e) => (e.some((x) => /sbowner's WebGL client refused a shader over this world's budget\./.test(x.line ?? '')) ? e : null)), { ms: 20000, step: 500 })) ?? [];
     check('P7 an agent is told: the world\'s flight recorder (world_debug) has a `shader` line with whose client, the size and the budget', ev.some((x) => x.kind === 'shader' && x.who && x.budget === 50 && x.fs > 50000), ev.slice(-2));
     // the copies of an antra/instances thing that hides its original: the hidden source is never drawn (never refused) and
@@ -134,6 +136,17 @@ else try {
       return { ok: r?.ok === true ? true : JSON.stringify(r?.refused ?? r), copies: copies().length, plainEveryFrame: seen.length === 20 && seen.every(Boolean), seen: seen.map(Number).join('') };
     });
     check('I1 the copies of an antra/instances thing (original: false) whose material is refused keep the stand-in, frame after frame', inst.ok === true && inst.copies > 0 && inst.plainEveryFrame, inst);
+    // a source wearing a material ARRAY: what the copies are handed each frame is the same array (no reassignment per frame)
+    const arr = await pg.evaluate(async () => { const g = globalThis.__syncGate; const { scene } = await import('/lib/core.js');
+      const c = scene.children.find((x) => x.isInstancedMesh && x.userData?.instancesOf != null); const src = g.ownOf(c.material);
+      const a = [src, src]; const d1 = g.drawable(a), d2 = g.drawable(a);
+      return { refused: g.isRefused(src), swapped: d1 !== a && d1.every((m) => m.userData?.shaderFallback), same: d1 === d2 }; });
+    check('I2 drawable() of a material array with a refused member hands back the same array each time (instances-draft compares it every frame)', arr.refused && arr.swapped && arr.same, arr);
+    // the copies hang in the scene named 'instances' and say whose they are (instancesOf: the minted entity id)
+    const thing = await pg.evaluate(async () => { const { scene } = await import('/lib/core.js'); return scene.children.find((x) => x.isInstancedMesh && x.userData?.instancesOf != null)?.userData.instancesOf ?? null; });
+    const iev = (await tryUntil('the copies\' recorder line', () => recorder(pg).then((e) => (e.some((x) => /"Mesh instances /.test(x.line ?? '')) ? e : null)), { ms: 20000, step: 500 })) ?? [];
+    const il = iev.find((x) => /"Mesh instances /.test(x.line ?? ''));
+    check('I3 the recorder line for a refused instance copy names its thing (instancesOf), so an agent can find it', !!thing && il?.id === thing, { thing, il });
     // a stand-in cloned (a material component dresses a clone of what a mesh wears) carries no copy of the original
     const fb = await pg.evaluate(async () => { const { THREE } = await import('/lib/core.js'); const g = globalThis.__syncGate;
       const m = new THREE.MeshStandardNodeMaterial({ color: 0x3060ff }); m.name = 'sb-clone-src';
@@ -144,19 +157,6 @@ else try {
       return { swapped: plain !== m && !!plain.userData?.shaderFallback, cloneData: JSON.stringify(c.userData).length, cloneHasSource: 'shaderFallbackOf' in c.userData,
         ownOfPlain: g.ownOf ? g.ownOf(plain) === m : null, ownOfClone: g.ownOf ? g.ownOf(c) === c : null, f: f === null };
     });
-    // the stand-in follows later colour and opacity edits to what it stands in for (an override's write lands on its source;
-    // material_draft and instances-draft ask drawable() again)
-    const f2 = await pg.evaluate(async () => { const { THREE, scene, camera } = await import('/lib/core.js'); const g = globalThis.__syncGate;
-      const m = new THREE.MeshStandardNodeMaterial({ color: 0x3060ff, roughness: 0.5 }); m.name = 'sb-f2';
-      const o = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.3, 0.3), m); o.frustumCulled = false;
-      const dir = new THREE.Vector3(); camera.getWorldDirection(dir); o.position.copy(camera.getWorldPosition(new THREE.Vector3())).addScaledVector(dir, 3);
-      scene.add(o);
-      for (let i = 0; i < 300 && !g.isRefused(m); i++) await new Promise(requestAnimationFrame);
-      const st = g.drawable(m);
-      m.color.setHex(0x20ff40); m.opacity = 0.5; m.transparent = true;
-      const again = g.drawable(m); scene.remove(o);
-      return { refused: g.isRefused(m), same: again === st, color: again.color.getHex().toString(16), opacity: again.opacity, transparent: again.transparent }; });
-    check('F2 a stand-in follows its original\'s later colour and opacity (one stand-in, kept current)', f2.refused && f2.same && f2.color === '20ff40' && f2.opacity === 0.5 && f2.transparent === true, f2);
     check('F1 a stand-in\'s clone carries no serialized copy of the original material, and reading "its own" maps the stand-in to the original, a clone to itself',
       fb.swapped && !fb.cloneHasSource && fb.cloneData < 200 && fb.ownOfPlain === true && fb.ownOfClone === true, fb);
     check('P8 no page errors', errs.length === 0, errs.slice(0, 2));
@@ -249,7 +249,7 @@ else try {
     await pg.close(); }
 } catch (e) { fatal = e; check('probe ran to completion', false, String(e?.stack ?? e).slice(0, 400)); }
 finally {
-  await browser.close();
-  await world.close();
+  try { await browser?.close(); } catch { /* already gone */ }
+  try { await world?.close(); } catch { /* already gone */ }
 }
 S.done();

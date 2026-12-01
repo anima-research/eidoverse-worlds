@@ -11,19 +11,19 @@
 //
 // The census tees every render-path build that took ≥ SLOW_MS, naming object, material and shader sizes.
 //
-// THE SHADER BUDGET (shared/shader-budget.js): a stage whose generated source is over the budget is never created
+// THE SHADER BUDGET (shared/shaderbudget.js): a stage whose generated source is over the budget is never created
 // (createProgram: no shaderSource, no compileShader), and a pipeline with such a stage is never linked
 // (createRenderPipeline). three then treats it as a program still linking (Pipelines.isReady is false) and skips the
 // draw; compileAsync gets no promise for it and resolves. The refused pipeline is dropped from three's cache, so every
 // render object that shares the material meets the gate too. Each refusal goes to the responders (the sky, a draft
-// shader, then the plain fallback: shader-budget.js) and is told once per material in the clientlog. Not hooked:
+// shader, then the plain fallback: shaderbudget.js) and is told once per material in the clientlog. Not hooked:
 // createComputePipeline (client/lib dispatches no compute, and antra/shader can't reach it) and splashrays.worker.js
 // (its own fixed program). WebGPU is not gated (installSyncGate returns early there): the freeze is FXC's.
 //
 // RECOVERY: before an over-DEFAULT program is submitted (a world raised its budget), a mark goes into sessionStorage;
 // its link clears it. A context loss with a mark standing sets SAFE_KEY, and the next boot uses the default budget
 // instead of the world's raised one (Rab, 2026-12-01: "only if a big shader was the cause").
-import { SHADER_KB, effectiveShaderKB } from '../../../shared/shader-budget.js';
+import { SHADER_KB, effectiveShaderKB } from '../../../shared/shaderbudget.js';
 
 export const INFLIGHT_KEY = 'ew-shader-inflight';   // sessionStorage: {token: {t, seen?}} for over-default programs not yet linked
 export const SAFE_KEY = 'ew-shader-safe';           // sessionStorage: '1' = the next boot ignores a raised world budget

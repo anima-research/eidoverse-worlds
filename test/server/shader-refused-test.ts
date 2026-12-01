@@ -69,7 +69,7 @@ try {
     const w4 = mkWorld();
     for (let i = 0; i < 400; i++) { const c = ctx(`u-s${i}`, w4); for (let j = 0; j < 10; j++) send(c, { what: 'q', fs: 500000 + i * 10 + j, vs: 1, budget: 256 }); }
     const size = typeof MSG.shaderSeenSize === 'function' ? MSG.shaderSeenSize(w4) : null;
-    check('SR11 the seen-map holds at most 1024 recent shaders per world (4000 arrived in 10 minutes)', size !== null && size <= 1024, { size }); }
+    check('SR11 the seen-map holds at most 512 recent shaders per world, the oldest dropped first (4000 arrived in 10 minutes)', size !== null && size <= 512, { size }); }
   { // SR12: two things with same-sized shaders under the same names are two lines
     const w5 = mkWorld(), n0 = rec.length;
     send(ctx('u-t1', w5), { id: 'lamp-1', what: 'Mesh lamp MeshStandardNodeMaterial', fs: 300000, vs: 5000, budget: 256 });

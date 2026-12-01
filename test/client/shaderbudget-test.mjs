@@ -1,6 +1,6 @@
-// shader-budget-test — the shader budget's rules and the gate's bookkeeping, headless, on a FAKE three backend (no GL, so
+// shaderbudget-test — the shader budget's rules and the gate's bookkeeping, headless, on a FAKE three backend (no GL, so
 // no shader of any size is ever compiled here: the "sources" are strings of the right length).
-//   rule      shared/shader-budget.js effectiveShaderKB: ?shaderkb= wins; the world's number, else 256; a safe boot ignores
+//   rule      shared/shaderbudget.js effectiveShaderKB: ?shaderkb= wins; the world's number, else 256; a safe boot ignores
 //             only a RAISED world number
 //   gate      client/lib/render/syncgate.js: a stage over the budget never reaches the backend's createProgram (where
 //             three calls shaderSource + compileShader), a pipeline with one never reaches createRenderPipeline (where it
@@ -10,14 +10,14 @@
 //   recovery  an over-DEFAULT program the budget lets through is marked in sessionStorage while it links, and the mark
 //             goes when it lands; a context loss with a mark standing makes the next boot a safe one (the default, not
 //             the world's raise); without a mark the world's number stands; another page's marks are dropped later
-//   bun test/client/shader-budget-test.mjs
+//   bun test/client/shaderbudget-test.mjs
 import { suite } from '../gate/suite.ts';
-import { SHADER_KB, effectiveShaderKB } from '../../shared/shader-budget.js';
+import { SHADER_KB, effectiveShaderKB } from '../../shared/shaderbudget.js';
 import { installSyncGate, markInflight, clearInflight, noteContextLost, readSafeBoot, clearSafeBoot, pruneMarks, INFLIGHT_KEY, SAFE_KEY, STALE_MS } from '../../client/lib/render/syncgate.js';
 import { CAPACITY, CAPACITY_CEILING } from '../../shared/protocol/authority/capacity.js';
 import { COMPONENTS } from '../../shared/protocol/componentspec.js';
 
-const S = suite('shader-budget');
+const S = suite('shaderbudget');
 const ok = (n, c, d) => S.check(n, c, d);
 
 class Store { constructor() { this.m = new Map(); } getItem(k) { return this.m.has(k) ? this.m.get(k) : null; } setItem(k, v) { this.m.set(k, String(v)); } removeItem(k) { this.m.delete(k); } }

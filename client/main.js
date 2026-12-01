@@ -22,7 +22,7 @@ import { initWorldQuad } from './lib/xr/worldquad.js';
 import { foldParity } from './lib/debug/parity.js';
 import { initModelsRealizer, reconcileModels, residencyDebug, setResidencyFocus, drainPromoteTail } from './lib/realize/models.js';
 import { initEnvironmentRealizer } from './lib/realize/environment.js';
-import { initShaderBudget } from './lib/realize/shader-budget.js';
+import { initShaderBudget } from './lib/realize/shaderbudget.js';
 import { initSocialRealizer } from './lib/realize/social.js';
 import { initStructureRealizer } from './lib/realize/structure.js';
 import { initStructureUI } from './lib/edit/structure_ui.js';

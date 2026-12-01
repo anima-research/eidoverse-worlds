@@ -8,7 +8,7 @@ import { takeGpuRecovered, recentGpuLosses } from '../render/gpulost.js';
 import { statusChip, clearStatusChip } from './statuschips.js';
 import { net } from '../net.js';
 import { isOwner } from '../../../shared/protocol/roles.js';
-import { shaderBudgetState } from '../realize/shader-budget.js';
+import { shaderBudgetState } from '../realize/shaderbudget.js';
 
 const LS = 'ew-capnotice-dismissed';
 export const WEBGL = {
@@ -24,12 +24,14 @@ function dismissed() { try { return new Set(JSON.parse(localStorage.getItem(LS) 
 // remembered 'don't show again' would leave it black and unexplained. It also opens itself, for the same reason.
 const ESSENTIAL = new Set(['gpu-stop']);
 
-function show(key, { level = 'attn', label, title, body }) {
-  if (dismissed().has(key) && !ESSENTIAL.has(key)) return;
+// `as`: the key "don't show again" remembers, when it isn't the chip's own (one chip, two kinds of news: the sky's own
+// fallbacks, and the shader limit's, which a dismissal of the sky's must not hide)
+function show(key, { level = 'attn', label, title, body, as = key }) {
+  if (dismissed().has(as) && !ESSENTIAL.has(key)) { clearStatusChip(key); return; }
   const actions = [{ label: 'got it' }];
   if (!ESSENTIAL.has(key)) {
     actions.push({ label: 'don’t show again', clear: true, run: () => {
-      const seen = dismissed(); seen.add(key);
+      const seen = dismissed(); seen.add(as);
       try { localStorage.setItem(LS, JSON.stringify([...seen])); } catch {}
     } });
   }
@@ -54,14 +56,15 @@ export function initCapNotice() {
       body: `The GPU reset again (${rule ?? 'twice in two minutes'}), so the page stopped reloading on its own. Reload when you are ready, ideally with lower sky or render quality.` });
   });
   // ONE chip for "this visit is drawn more simply than the world asks": the sky's own fallbacks, shaders refused over the
-  // world's shader budget (WebGL: realize/shader-budget.js), and a world whose owner raised that budget (Rab, 12-01: no
+  // world's shader budget (WebGL: realize/shaderbudget.js), and a world whose owner raised that budget (Rab, 12-01: no
   // chip creep). The sky's newest message, then the shader lines.
   let skyMsg = null, budget = shaderBudgetState();
   const paintGraphics = () => {
     const b = budget, plain = b ? b.refused - b.sky : 0, raised = !!b && b.worldKB != null && b.worldKB > b.defaultKB;
     // the sky's own words, or (its event fired before this chip loaded) a line from the budget's record. Never advice to
     // raise the limit: the sky is the engine's own, and a raise is what brings the freeze back
-    const sky = skyMsg ?? (b?.sky ? (b.skyKB < b.defaultKB ? `The sky is drawn more simply on this visit. Its shader is over this world's WebGL limit of ${b.skyKB} KB per shader.`
+    const sky = skyMsg ?? (b?.sky ? (b.source === 'param' ? `The sky is drawn more simply on this visit. Its shader is over this page's WebGL limit of ${b.skyKB} KB per shader, set with ?shaderkb.`
+      : b.skyKB < b.defaultKB ? `The sky is drawn more simply on this visit. Its shader is over this world's WebGL limit of ${b.skyKB} KB per shader.`
       : `The sky is drawn more simply on this visit. The engine's own sky shader is over the WebGL limit of ${b.skyKB} KB per shader.`) : null);
     // nothing left to say (a raised limit lowered again, say): the chip goes
     if (!sky && !plain && !raised) { clearStatusChip('sky'); return; }
@@ -72,12 +75,12 @@ export function initCapNotice() {
       + (b.source === 'safe' ? ` This visit uses ${b.defaultKB} KB instead, because the last graphics reset happened while a large shader was compiling.` : ''));
     // the owner's remedy: the page's own ?shaderkb overrides the world's number, so then that is the thing to say
     if (plain && b.source === 'param') lines.push('This page sets its own shader limit with ?shaderkb, which overrides the world\'s.');
-    else if (plain && net.myRights && isOwner(net.myRights)) lines.push('A smaller shader fits. You can raise the limit in World Settings › World › Capacity, but a larger shader can freeze WebGL visitors\' browsers while it compiles. A new limit applies after a reload.');
+    else if (plain && net.myRights && isOwner(net.myRights)) lines.push('A smaller shader fits. You can raise the limit in World Settings › World › Capacity; it applies after a reload, and a larger shader can freeze WebGL visitors\' browsers while it compiles.');
     const label = plain ? 'graphics simplified' : sky ? 'sky simplified' : 'shader limit raised';
-    show('sky', { label, title: label[0].toUpperCase() + label.slice(1), body: lines.filter(Boolean).join(' ') });
+    show('sky', { label, title: label[0].toUpperCase() + label.slice(1), body: lines.filter(Boolean).join(' '), as: plain || raised ? 'shader-limit' : 'sky' });
   };
   bus.on('your-rights', () => paintGraphics());   // the owner's line follows the rights, which can arrive after a refusal
   bus.on('sky-degraded', ({ msg } = {}) => { if (msg) { skyMsg = msg; paintGraphics(); } });
-  bus.on('shader-budget', (b) => { budget = b; paintGraphics(); });
+  bus.on('shaderbudget', (b) => { budget = b; paintGraphics(); });
   paintGraphics();
 }

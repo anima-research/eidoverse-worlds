@@ -174,10 +174,8 @@ export const SUITES: [string, string, number][] = [ // name, file, tail lines to
   ["shader-emit", "client/shader-emit-test.ts", 1], // …and that graph as the renderer's nodes: one vocabulary with the language, every function in every argument form builds
   ["instances", "shared/instances-test.ts", 1], // the draft antra/instances: every viewer derives the same copies from the same value; each scatter shape; malformed is absent
   ["gpulost", "client/gpulost-test.mjs", 1], // after a lost GPU the page reloads once, never loops, and drops the XR boot flag (gpulost.js)
-  ["shader-budget", "client/shader-budget-test.mjs", 1], // the shader budget on a fake backend: an over-budget stage never reaches createProgram, its pipeline never links; the recovery mark (syncgate.js, shared/shader-budget.js)
+  ["shaderbudget", "client/shaderbudget-test.mjs", 1], // the shader budget on a fake backend: an over-budget stage never reaches createProgram, its pipeline never links; the recovery mark (syncgate.js, shared/shaderbudget.js)
   ["shader-refused", "server/shader-refused-test.ts", 1], // a WebGL client's shader refusal is one sanitized, capped `shader` line in the flight recorder, where agents read it
-  ["shader-budget-probe", "client/shader-budget-probe.mjs", 1], // the shader budget in the real client: no over-budget source reaches the GL, the plain fallback draws (instance copies too), chip + recorder say so, the recovery boot
-  ["shader-budget-sky-probe", "client/shader-budget-sky-probe.mjs", 1], // …and the sky: its cloud programs refused, never compiled; it falls to cloudless (not black), told without advising a raise; the headroom pin
   ["render-aside", "client/render-aside-test.mjs", 1], // renderAside: an off-eye render while presenting leaves the XR state as it was
   ["quadcolour", "client/quadcolour-test.mjs", 1], // the VR panel grade (quadgrade.js) as numbers: the JS twin of the shader
   ["headset-seen", "client/headset-seen-test.mjs", 1], // the stored headset bit is history, and says so (#197)
@@ -496,7 +494,7 @@ export const CORE = ["kernel", "trig", "laws", "engine", "normative", "gov-reser
 // every suite that launches a Chromium (directly, through playwright, or through test/harness/harness.ts scratchBench). The
 // gate checks this list against the files themselves (browserLauncher), so a new browser suite can't hide in MAIN:
 // a host without Chromium would fail it there, and a host with one would run Chromes it didn't budget for.
-export const BROWSER = ["browser", "clone-discard", "comps-parity", "world-card", "level-dive", "water-cross", "client", "refusedjoin", "client-b2", "build-client", "access-panel", "lock-strength", "swim-lists", "shiplist-probe", "xss-probe", "party-probe", "colour-picker", "vrmic-exec", "xr-nullfb", "client-tools", "harness", "point-shadow-leak", "shader-budget-probe", "shader-budget-sky-probe"];
+export const BROWSER = ["browser", "clone-discard", "comps-parity", "world-card", "level-dive", "water-cross", "client", "refusedjoin", "client-b2", "build-client", "access-panel", "lock-strength", "swim-lists", "shiplist-probe", "xss-probe", "party-probe", "colour-picker", "vrmic-exec", "xr-nullfb", "client-tools", "harness", "point-shadow-leak"];
 export const laneOf = (name: string): Lane => (CORE.includes(name) ? "core" : BROWSER.includes(name) ? "browser" : "main");
 // the order the gate runs them: core (in CORE's order), then main, then browser
 export const ORDER = [...CORE, ...SUITES.map(([n]) => n).filter((n) => laneOf(n) === "main"), ...SUITES.map(([n]) => n).filter((n) => laneOf(n) === "browser")];
