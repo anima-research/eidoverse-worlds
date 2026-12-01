@@ -263,11 +263,16 @@ try {
 
   // ---- D3: a late reply doesn't undo a newer pick. The copy is selected 400 ms after its reply; a person who has picked
   // something else by then keeps it ----
-  { await page(`(await import('/lib/scenegraph.js')).sceneSelect('${crate}'); return true;`);
-    const nd = myActs().length; await key("KeyD", { altKey: true });
-    // the pick, and what was selected just before it: still the crate, so the copy's select hadn't run yet (it runs 400 ms
-    // after the reply); had it run first, this pick would land after it and pass whatever the guard did
-    const beforePick = await page(`const s = await import('/lib/scenegraph.js'); const was = s.sceneSelected(); s.sceneSelect('${IDS.of("cup")}'); return was;`);
+  // D1's copy is selected 400 ms after ITS reply, and nothing has been picked since D1, so that select may still be due.
+  // Re-selecting the crate alone is no change and leaves D1's mark standing; clear first (as CD3 does), so D1's select stands down
+  { await page(`(await import('/lib/edit/selection.js')).clear(); (await import('/lib/scenegraph.js')).sceneSelect('${crate}'); return true;`);
+    // Alt+D and the pick in ONE page task: the duplicate's reply can't be handled before the task ends, so the pick is
+    // always made while the request is in flight, before the copy's select is even armed. Sent as two evals, a slow page
+    // could take the reply and run the 400 ms select between them, and the pick would land after it (CI, 3 of 48).
+    // beforePick: what Alt+D duplicated, the crate
+    const nd = myActs().length;
+    const beforePick = await page(`const s = await import('/lib/scenegraph.js'); const k = { code: 'KeyD', key: 'KeyD', altKey: true, bubbles: true };
+      dispatchEvent(new KeyboardEvent('keydown', k)); dispatchEvent(new KeyboardEvent('keyup', k)); const was = s.sceneSelected(); s.sceneSelect('${IDS.of("cup")}'); return was;`);
     await waitDisk(() => myActs().length === nd + 1);
     // the setup, asserted (bot #155): the copy exists and is drawn, so its 400 ms select (armed by the reply) is really armed
     const dupOf3 = (st) => Object.keys(st.entities).find((k) => k !== crate && k !== dup && k !== IDS.of("cup") && st.entities[k].c.model === st.entities[crate].c.model);
