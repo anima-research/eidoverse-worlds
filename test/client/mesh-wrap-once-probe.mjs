@@ -73,7 +73,7 @@ try {
     const { part, control, pb, cb } = globalThis.__meshWrapSwept;
     const same = (m, b) => [m.colorNode, m.roughnessNode, m.metalnessNode].every((n, i) => n === b[i]);
     return { marks: { noWet: part.userData.noWet ?? null, noCloudShadow: part.userData.noCloudShadow ?? null },
-      envWrapped: part.material.userData.envWrapped === true, partUntouched: same(part.material, pb), controlWrapped: !same(control.material, cb) };
+      envWrapped: part.material.userData.envWrapped === true, partUntouched: same(part.material, pb), controlClouded: control.material.colorNode !== cb[0], controlWetted: control.material.roughnessNode !== cb[1] };
   });
   // the part's programs: wait for its lit build and its depth build (a frame may draw before the shadow pass reaches it)
   const built = () => pg.evaluate(() => globalThis.__meshWrapBuilt);
@@ -83,7 +83,9 @@ try {
   const lit = b.filter((x) => x.who === 'part' && !/ShadowMaterial/.test(x.material)), depth = b.filter((x) => x.who === 'part' && /ShadowMaterial/.test(x.material));
   const ctl = b.filter((x) => x.who === 'control' && !/ShadowMaterial/.test(x.material));
   console.log('   ', backend, JSON.stringify(r), 'part lit fs', lit.map((x) => x.fs), 'part depth fs', depth.map((x) => x.fs), 'control lit fs', ctl.map((x) => x.fs));
-  check('control: the sweep reached an unmarked mesh added beside the part (it was wrapped)', r.controlWrapped === true, JSON.stringify(r));
+  // both halves, each by a node only it replaces: the sky's cloud wrap sets colorNode at once, and only the weather's wetness
+  // (drained a few materials a frame) replaces roughnessNode, so the 90 frames above had to be enough for it to arrive
+  check('control: both sweeps reached an unmarked mesh beside the part (sky: colour, weather: roughness)', r.controlClouded === true && r.controlWetted === true, JSON.stringify(r));
   check('the part is marked for the toolkit sweeps to skip it (noWet + noCloudShadow)', r.marks.noWet === true && r.marks.noCloudShadow === true, JSON.stringify(r.marks));
   check('…and the sweep left its material as we dressed it (our wrap, once: colour, roughness, metalness unchanged)', r.envWrapped && r.partUntouched === true, JSON.stringify(r));
   check(`its lit program is the marked size (every build < ${LIT_MAX} chars of fragment)`, lit.length > 0 && lit.every((x) => x.fs < LIT_MAX), JSON.stringify(lit.map((x) => x.fs)));
