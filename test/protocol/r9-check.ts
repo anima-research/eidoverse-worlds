@@ -1,4 +1,4 @@
-// test/protocol/r9-check.ts — review round 9 (REVIEW-holes-r9, REVIEW-scars-r9, REVIEW-claims-r9 O1–O3, 2026-10-17): the
+// test/protocol/r9-check.ts — review round 9 (2026-10-17): the
 // fixes, each row red first (against bf9bd080) and held by a mutation below.
 //   bun test/protocol/r9-check.ts                 every row
 //   bun test/protocol/r9-check.ts --only H1,M1    just those
@@ -280,8 +280,8 @@ const cases: Case[] = [
       const ins = s.call("olive", "set", { id: "cup", component: "script:watch", value: { src: u.src, scope: { ids: "self", comps: ["t/g"] }, on: ["grab"] } });
       s.call(WHO, "move", { to: [0, 0, 0.6] }); const g = s.call(WHO, "grab", { id: "cup" });
       const act = s.entries().findLast((e: any) => e.kind === "request" && e.verb === "script");
-      return { ins: show(ins), g: show(g), heard: comp(s, "cup", "t/g")?.heard, logged: !!g.act || !!g.recorded, trigger: act?.body?.trigger ?? null, by: act?.body?.event?.by ?? null }; },
-    good: (o) => o.ins === "ok" && o.g === "ok" && o.heard === true && (o.logged || (o.trigger === null && o.by === null)) },
+      return { ins: show(ins), g: show(g), heard: comp(s, "cup", "t/g")?.heard, logged: !!g.act || !!g.recorded, entry: !!act, trigger: act?.body?.trigger ?? null, by: act?.body?.event?.by ?? null }; },
+    good: (o) => o.ins === "ok" && o.g === "ok" && o.heard === true && !o.logged && o.entry && o.trigger === null && o.by === null },   // a logged grab isn't this row's case: red, not a pass; entry: the script's write is there to read, so trigger/by null is read, not absent
 ];
 
 const SUITE = suite("r9-check", { cap: 900 });

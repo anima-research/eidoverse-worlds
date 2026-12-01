@@ -1,4 +1,4 @@
-// channelbox-test — the inspector's channel box (design §5, step 3): Translate,
+// channelbox-test — the inspector's channel box: Translate,
 // Rotate (Euler read from q in the entity's rotation order), Scale, the order,
 // and the Quaternion row — schema → editOps → the REAL door (a scratch
 // world, test/harness/scratchworld.ts) → the view → schema again.
@@ -162,7 +162,7 @@ console.log('rotate order: the viewer\'s, so changing it sends nothing and never
   const card = q.sections.list.find((c: any) => c.type === 'Transform');
   check('quaternion mode: the Rotate channels are hidden, the Quaternion row is shown open', !fieldAt(q, 'rot.x') && !!fieldAt(q, 'rot.qw') && card.quatOpen === true);
   const locked = inspectSchema({ ...ent, lock: true }, 'e', view('ZXY'));
-  check('locked: Rotate and Quaternion stay editable and say moving it asks first (the door decides, §5); the order says it is your view',
+  check('locked: Rotate and Quaternion stay editable and say moving it asks first (the door decides, §7 Locks); the order says it is your view',
     !fieldAt(locked, 'rot.x')!.disabled && !fieldAt(locked, 'rot.qw')!.disabled && /locked — moving it asks first/.test(fieldAt(locked, 'rot.x')!.hint)
       && !fieldAt(locked, 'rot.order')!.disabled && /your view/.test(fieldAt(locked, 'rot.order')!.hint), JSON.stringify(fieldAt(locked, 'rot.order')));
   // a lock binds the turn at the door, whatever order the channels read in

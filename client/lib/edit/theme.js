@@ -1,4 +1,4 @@
-// theme — the ONE source of build mode's look: a dark-grey utilitarian editor (Blender / Godot / Maya family) where the
+// theme — build mode's look: a dark-grey utilitarian editor (Blender / Godot / Maya family) where the
 // WORLD is the only colour. Colour in the chrome means exactly one of: selection/focus (accent), an axis (x/y/z),
 // danger, a driven value, or "only you" (mine).
 //

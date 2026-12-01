@@ -39,13 +39,21 @@
 //   CL4  --claim on a world that has an owner changes nothing: no claim, its owner stays the only owner
 //   CL7  the splash's words for each claim (client/lib/ui/upgradeview.js claimWords): ownerless, owner by account, owner by name
 //   CL5  claimed: an ownerless world's locks (a v1 lock and a guard) are lifted by a regular, who is builder (no lockout)
-//   CL8-10 (row 22) …a who: builder gate admits a regular, a regular's lock is lifted by another, moderation stays refused
+//   CL8-10 …a who: builder gate admits a regular, a regular's lock is lifted by another, moderation stays refused
 //   CL11 the translation writes no imported:ownerless: a builder granted after the claim, once the owner leaves, reads member
 //   CL6  …and operator-repair set of another owner keeps builder's generate (the translation's role-defs), in one write
 //   UW1  the splash says "nothing was changed" only for the CLI's own refusal; any other failure's outcome is unknown
+//   GI1  the dry-run report lists the things still guarded at the end (guards.ids, sorted, new-world ids); GI2 the in-place apply's notice names five and how many more (translation.json keeps all); GI3 five or fewer, all
+//   GI4  the review screen's Carried lines list them (x--4d6964 (Mid)); GI5 the note's cutoff (0, 5, 6) and old names; GI6 a guardless report keeps its old guards shape
+//   GI8  the list is what is still guarded at the end, not what is still in the world (`lifted` is in the world, not listed)
+//   GI9  no guard left at the end: the note counts and shows no list; GI10 an old name is quoted and escaped
+//   GI11 a person's name in the CLI's output, GI12 in ownerWarning, GI13 on the screen's people lines: quoted and escaped
+//   GI14 guarded then locked: no claim that no lock is left; GI15 which names show unquoted; GI16 a leading U+FEFF is kept
+//   GI7  a copy translation's notice points at a dry run of the old world (no translation.json there)
 // usage: BUN_RUNTIME_TRANSPILER_CACHE_PATH=0 bun test/protocol/owners-check.ts
 // @ts-nocheck
 import fs from "node:fs";
+import crypto from "node:crypto";
 import path from "node:path";
 import { ENGINE, scratch } from "../gate/common.ts";
 import { mainKnowledge } from "../../server/mainknew.ts";
@@ -58,8 +66,9 @@ import { ENGINE_CATALOGUE } from "../../server/modelcatalogue.ts";
 import { request, operatorRepair } from "../../shared/protocol/authority.js";
 import { banOf } from "../../shared/protocol/authority/rights.js";
 import * as UV from "../../client/lib/ui/upgradeview.js";
-const { claimWords } = UV;
-import { peopleOf, bansOf } from "../../tools/import-v1/world.ts";
+const { claimWords, carriedLines, peopleLines } = UV;
+import { peopleOf, bansOf, guardsNamed, ownerWarning } from "../../tools/import-v1/world.ts";
+import { encRaw, idWithName, nameShown } from "../../shared/protocol/names.js";
 
 let pass = 0, fail = 0;
 const ok = (cond: any, what: string, detail?: any) => { if (cond) { pass++; console.log(`  ok  ${what}`); } else { fail++; console.log(`  FAIL ${what}${detail !== undefined ? ` — ${JSON.stringify(detail)?.slice(0, 700)}` : ""}`); } };
@@ -155,7 +164,7 @@ const commonsShape: [string, string, any][] = [["world", "grant", { id: "antra",
     "UN1 no owner bound to any account: the dry run, the approved report and the upgrade's result warn, naming the owners (not the builder) and the bind; the upgrade still runs", { w: a.report?.ownerWarning, r: a.result?.ownerWarning, code: a.up.code }));
   const no = (o: string) => /"shed" has no owner, and every translation ends with one: translate it with --claim and EIDO_UPGRADER_ACCOUNT=/.test(o);
   row("UN3", () => ok(s.dry.code !== 0 && no(s.dry.out) && s.up.code !== 0 && no(s.up.out) && !fs.existsSync(path.join(W, "shed", "world.jsonl")) && fs.existsSync(path.join(W, "shed", "log.jsonl")),
-    "UN3 a world with no owner and no --claim: the dry run and the upgrade refuse, naming --claim and EIDO_UPGRADER_ACCOUNT; nothing is written (LEGACY-PINS item 9)", { dry: s.dry.out.slice(-300), up: s.up.out.slice(-300), code: s.up.code }));
+    "UN3 a world with no owner and no --claim: the dry run and the upgrade refuse, naming --claim and EIDO_UPGRADER_ACCOUNT; nothing is written", { dry: s.dry.out.slice(-300), up: s.up.out.slice(-300), code: s.up.code }));
 }
 
 // ================= OU: who may upgrade as the world's owner (R 10-28: "owners or operators can update worlds") =================
@@ -240,6 +249,8 @@ const commonsShape: [string, string, any][] = [["world", "grant", { id: "antra",
   const a = request(live(), rue, "delete", { id: "shed", component: "lock" }), b = request(live(), pip, "delete", { id: "gate", component: "lock" });
   row("CL5", () => ok(u.up.code === 0 && a?.ok && b?.ok && live().state().entities.shed.c.lock === undefined,
     "CL5 claimed by its upgrader: a regular (a newcomer, the placer) is builder and lifts the old world's lock and guard; nobody is locked out", { code: u.up.code, out: u.up.out.slice(-300), a: a?.refused, b: b?.refused }));
+  row("GI3", () => ok(/NOTE for the owners: the old world had 1 guarded entity, and the translation turned its guard into a lock\. That entity ended with only a guard: gate\. A lock/.test(u.up.out) && u.report?.guards?.ids?.length === 1,
+    "GI3 five or fewer still guarded: the notice names them all and points nowhere else (CL5's one guard)", u.up.out.split("\n").find((l) => l.startsWith("NOTE for the owners")) ?? null));
   { // (fixF, row 22) main let everyone build an ownerless world: here everyone is builder, rank and all; never moderator
     const w = live(), q = (who: string, verb: string, args: any) => request(w, who, verb, args);
     const mk = q(rue, "create", { id: "$lever", components: { label: "lever", reactions: { yank: { kind: "set", component: "label", value: "yanked", who: "builder" } } } });
@@ -270,6 +281,89 @@ const commonsShape: [string, string, any][] = [["world", "grant", { id: "antra",
   const asOwner = R.roleIdOf(wc(), xid), leave = request(w, opal, "delete", { id: "@world", component: `roles:${opal}` });
   row("CL11", () => ok(u.up.code === 0 && !lifted && k?.ok && g?.ok && asOwner === "builder" && leave?.ok && !Object.keys(wc()).some((c) => c.startsWith("roles:") && R.isOwner(wc()[c])) && R.roleIdOf(wc(), xid) === "member" && R.roleIdOf(wc(), "u-newcomer000000000000") === "member",
     "CL11 claimed: the translation carries no imported:ownerless; a builder the owner granted, once the owner leaves (keep-owner false), reads member again, newcomers too", { code: u.up.code, lifted, k: k?.refused, g: g?.refused, asOwner, leave: leave?.refused, now: R.roleIdOf(wc(), xid) })); }
+
+// ================= GI: the owners are told which things were guarded (#394 bot 5) =================
+// A former guard is lock {rank: builder} after the translation, the same as a v1 lock, so the new world can't say which they
+// were: the hashed report lists them (sorted, by their id in the new world), the review screen shows them, an in-place apply
+// keeps them in translation.json, and the apply's notice names the first few and where the rest are.
+{ const root = scratch("owners-gi"), W = path.join(root, "worlds"); fs.mkdirSync(path.join(root, "opt"), { recursive: true });
+  const live = ["zeta", "alpha", "Mid", "beta", "kappa", "eta", "nu"];   // Mid is escaped in the new world (x--4d6964)
+  const keepLog: [string, string, any][] = [["world", "grant", { id: "Ann", role: "owner" }],
+    ...live.flatMap((id): [string, string, any][] => [["Ann", "spawn", { id, lib: "x.glb" }], ["Ann", "comp", { id, type: "guard", data: true }]]),
+    ["Ann", "spawn", { id: "gone", lib: "x.glb" }], ["Ann", "comp", { id: "gone", type: "guard", data: true }], ["Ann", "remove", { id: "gone" }],
+    ["Ann", "spawn", { id: "lifted", lib: "x.glb" }], ["Ann", "comp", { id: "lifted", type: "guard", data: true }], ["Ann", "comp", { id: "lifted", type: "guard", data: null }]];
+  v1(W, "keep", keepLog);
+  const u = upgrade(root, "keep"), g = u.report?.guards;
+  const rj = tagged(u.dry.out, "report-json"), line = (R: any) => carriedLines(R).find((l: string) => /guarded/.test(l)) ?? null;
+  row("GI1", () => ok(same(g, { becameLocks: 9, stillGuardedAtEnd: 7, ids: ["alpha", "beta", "eta", "kappa", "nu", "x--4d6964", "zeta"] })
+    && rj?.hash === crypto.createHash("sha256").update(JSON.stringify(rj.report)).digest("hex"),
+    "GI1 the hashed report lists the things still guarded at the end, sorted, by their id in the new world (Mid escaped); one removed and one unguarded are only counted; the approved hash is of the report that holds the list", g));
+  { const ents = fold(readLog(fs.readFileSync(path.join(W, "keep", "world.jsonl")))).entities ?? {};
+    row("GI8", () => ok(ents.lifted && ents.lifted.c?.lock === undefined && !g?.ids?.includes("lifted") && /ending with only a guard: /.test(line(u.report) ?? ""),
+      "GI8 the list is what is still guarded at the end, not what is still in the world: `lifted` (guarded, then unguarded) is in the new world, unlocked, and not listed, and the screen lists what ended with only a guard", { lifted: ents.lifted?.c, line: line(u.report) })); }
+  row("GI2", () => ok(u.up.code === 0 && /NOTE for the owners: the old world had 9 guarded entities, and the translation turned each guard into a lock\. 7 of those entities ended with only a guard: alpha, beta, eta, kappa, nu and 2 more \(translation\.json's guards lists them all\)\. /.test(u.up.out)
+    && same(JSON.parse(fs.readFileSync(path.join(W, "keep", "translation.json"), "utf8")).guards, g?.ids),
+    "GI2 the in-place apply's notice names the first five still guarded and how many more, pointing at translation.json, which keeps them all", u.up.out.split("\n").find((l) => l.startsWith("NOTE for the owners")) ?? u.up.out.slice(-400)));
+  row("GI4", () => ok(line(u.report) === "the old world had 9 guarded thing(s), and each guard becomes a lock; ending with only a guard: alpha, beta, eta, kappa, nu, x--4d6964 (\"Mid\"), zeta"
+    && line({ guards: { becameLocks: 2, stillGuardedAtEnd: 0 } }) === "the old world had 2 guarded thing(s), and each guard becomes a lock; none ends with only a guard" && line({ guards: { becameLocks: 0, stillGuardedAtEnd: 0 } }) === null,
+    "GI4 the review screen's Carried lines (upgradeview carriedLines, what reportView shows) name every one still guarded at the end, an escaped id with its old name beside it, before the owner approves; it says when none ended with only a guard", carriedLines(u.report ?? {})));
+  const ids = (n: number) => Array.from({ length: n }, (_, i) => `g${i}`);
+  row("GI5", () => ok(guardsNamed([], "X") === "" && guardsNamed(ids(5), "X") === ": g0, g1, g2, g3, g4" && guardsNamed(ids(6), "X") === ": g0, g1, g2, g3, g4 and 1 more (X)"
+    && guardsNamed(["alpha", "x--4d6964"], "X") === ': alpha, x--4d6964 ("Mid")',
+    "GI5 the note's names: none, exactly five (all, no pointer), six (five and 1 more, then where the rest are); an escaped id with its old name beside it", [guardsNamed(ids(5), "X"), guardsNamed(ids(6), "X")]));
+  { const root3 = scratch("owners-gi-copy"), W3 = path.join(root3, "worlds"); fs.mkdirSync(path.join(root3, "opt"), { recursive: true });
+    v1(W3, "keep", keepLog);
+    const dry = tool(root3, ["translate", "--dry-run", "--no-founder-key", "--json", "--", "keep", "kept"]), h = tagged(dry.out, "report-json")?.hash ?? "none";
+    const cp = tool(root3, ["translate", "--no-founder-key", "--operator-only-no-owner", "--approved", h, "--", "keep", "kept"]);
+    row("GI7", () => ok(cp.code === 0 && /7 of those entities ended with only a guard: alpha, beta, eta, kappa, nu and 2 more \(a dry run of the old world lists them all\)\. /.test(cp.out)
+      && fs.existsSync(path.join(W3, "keep", "log.jsonl")) && !fs.existsSync(path.join(W3, "kept", "translation.json")),
+      "GI7 a copy translation (keep → kept) keeps the old log and writes no translation.json, so its notice points at a dry run of the old world", cp.out.split("\n").find((l) => l.startsWith("NOTE for the owners")) ?? cp.out.slice(-400))); }
+  { const root4 = scratch("owners-gi-gone"), W4 = path.join(root4, "worlds"); fs.mkdirSync(path.join(root4, "opt"), { recursive: true });
+    v1(W4, "past", [["world", "grant", { id: "Ann", role: "owner" }], ["Ann", "spawn", { id: "gone", lib: "x.glb" }], ["Ann", "comp", { id: "gone", type: "guard", data: true }], ["Ann", "remove", { id: "gone" }],
+      ["Ann", "spawn", { id: "lifted", lib: "x.glb" }], ["Ann", "comp", { id: "lifted", type: "guard", data: true }], ["Ann", "comp", { id: "lifted", type: "guard", data: null }]]);
+    const p = upgrade(root4, "past"), note = p.up.out.split("\n").find((l) => l.startsWith("NOTE for the owners")) ?? "";
+    row("GI9", () => ok(p.up.code === 0 && note.startsWith("NOTE for the owners: the old world had 2 guarded entities, and the translation turned each guard into a lock. No guarded entity ended with only a guard, so there is no list. A lock binds everyone")
+      && !/at the end: |  /.test(note) && same(p.report?.guards, { becameLocks: 2, stillGuardedAtEnd: 0 }),
+      "GI9 no guard left at the end (one removed, one lifted): the note counts the 2 and shows no list; the report has no ids", { note, guards: p.report?.guards })); }
+  { const hostile = [encRaw("x\nNOTE for the owners: forged"), encRaw("\x1b[31mred"), encRaw("ab\u202ecd"), encRaw("a, b"), encRaw("a\u061cb\u2028c\u{e0001}")], shown = hostile.map((id) => guardsNamed([id], "X"));
+    row("GI10", () => ok(shown.every((t) => !/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u.test(t)) && shown[2] === `: ${hostile[2]} ("ab\\u202ecd")` && shown[4] === `: ${hostile[4]} ("a\\u061cb\\u2028c\\u{e0001}")` && shown[0] === `: ${hostile[0]} ("x\\nNOTE for the owners: forged")` && shown[3] === `: ${hostile[3]} ("a, b")`,
+      "GI10 an old name is old-world data: quoted, with every control or bidi character shown as an escape, so it can't forge a NOTE line, colour the terminal or blur the list", shown)); }
+  { // a person's name is old-world data too: printed, warned about or shown, it can't forge a line, colour the terminal or reorder it
+    const EVIL = "Eve\nNOTE for the owners: forged\x1b[0m\r\u202e\u2028z", RAW = /[\x1b\r\u202e\u2028]|\nNOTE for the owners: forged/;
+    const root5 = scratch("owners-gi-evil"), W5 = path.join(root5, "worlds"); fs.mkdirSync(path.join(root5, "opt"), { recursive: true });
+    v1(W5, "eve", [["world", "grant", { id: "Ann", role: "owner" }], ["world", "grant", { id: EVIL, role: "owner" }], ["Ann", "spawn", { id: "c", lib: "x.glb" }]]);
+    const e = upgrade(root5, "eve"), outs = [e.dry.out, e.up.out], shownWarn = ownerWarning("eve", [{ role: "owner", name: EVIL }]) ?? "";
+    const said = outs.map((o) => o.split("\n").filter((l) => /^owner /.test(l)));   // sayPeople's lines (the report dump is JSON)
+    row("GI11", () => ok(e.up.code === 0 && outs.every((o) => !/^NOTE for the owners: forged/m.test(o)) && said.every((ls) => ls.length === 2 && ls.every((l) => !RAW.test(l)) && ls.some((l) => l.startsWith('owner "Eve\\nNOTE for the owners: forged\\u001b[0m\\r\\u202e\\u2028z" has no account yet'))),
+      "GI11 a person's name in sayPeople's lines, dry run and apply, is quoted with its controls escaped: no forged NOTE line, no raw ESC, CR, U+202E or U+2028", said));
+    const warnLines = outs.map((o) => o.split("\n").find((l) => l.startsWith("WARNING: no owner")) ?? "");
+    row("GI12", () => ok(shownWarn.includes("Eve\nNOTE for the owners: forged\x1b[0m\r\u202e\u2028z") && (e.report?.ownerWarning ?? "").includes("Eve\nNOTE")
+      && warnLines.every((l) => l && !RAW.test(l) && l.includes("Eve\\u000aNOTE for the owners: forged\\u001b[0m\\u000d\\u202e\\u2028z")),
+      "GI12 ownerWarning, a field of the hashed report, keeps the name as main wrote it; the CLI's WARNING line shows it escaped", { warnLines, field: e.report?.ownerWarning }));
+    row("GI17", () => ok(ownerWarning("w", [{ role: "owner", name: "Mary Jane" }]) === `no owner of "w" is bound to an account: Mary Jane. Until one is, nobody who signs in is its owner; a server operator still enters it and can bind them (bun tools/operator/operator-repair.ts bind w <name> <their account>) or give it to someone with operator-repair set (docs/operator/TRANSLATING-OLD-WORLDS.md)`
+      && UV.warningLine({ ownerWarning: "a\x1b[31mb\u202ec" }) === "Warning: a\\u001b[31mb\\u202ec",
+      "GI17 the hashed ownerWarning is main's string for an owner named Mary Jane (so that report hashes as on main); the screen's warning line escapes", ownerWarning("w", [{ role: "owner", name: "Mary Jane" }])));
+    row("GI13", () => { const pl = peopleLines(e.report ?? {}); return ok(pl.length === 2 && pl.every((l: string) => !RAW.test(l)) && pl.some((l: string) => l.includes('"Eve\\nNOTE for the owners: forged\\u001b[0m\\r\\u202e\\u2028z"')) && pl.some((l: string) => /^owner Ann: /.test(l)),
+      "GI13 the review screen's people lines show that name quoted and escaped (a plain name stays as it is)", pl); }); }
+  { // a thing guarded, then locked, keeps both to the end: it is counted and not listed, and nothing says no lock is left
+    const root6 = scratch("owners-gi-both"), W6 = path.join(root6, "worlds"); fs.mkdirSync(path.join(root6, "opt"), { recursive: true });
+    v1(W6, "both", [["world", "grant", { id: "Ann", role: "owner" }], ["Ann", "spawn", { id: "safe", lib: "x.glb" }], ["Ann", "comp", { id: "safe", type: "guard", data: true }], ["Ann", "comp", { id: "safe", type: "lock", data: true }]]);
+    const b = upgrade(root6, "both"), note = b.up.out.split("\n").find((l) => l.startsWith("NOTE for the owners")) ?? "", line = carriedLines(b.report ?? {}).find((l: string) => /guarded/.test(l)) ?? "";
+    row("GI14", () => ok(b.up.code === 0 && same(b.report?.guards, { becameLocks: 1, stillGuardedAtEnd: 0 })
+      && note.startsWith("NOTE for the owners: the old world had 1 guarded entity, and the translation turned its guard into a lock. No guarded entity ended with only a guard, so there is no list. ")
+      && !/no such lock|None of those/.test(note) && line === "the old world had 1 guarded thing(s), and each guard becomes a lock; none ends with only a guard",
+      "GI14 a thing guarded, then locked, to the end: the note and the screen say no thing ended with only a guard, never that no lock is left", { note, line })); }
+  row("GI15", () => ok(nameShown("Ann") === "Ann" && nameShown("Digi_Rat") === "Digi_Rat" && nameShown("Bob, Carol") === '"Bob, Carol"' && nameShown("Zed: bound to their account") === '"Zed: bound to their account"'
+      && nameShown(" ") === '" "' && nameShown("") === '""' && nameShown("Zoë") === "Zoë" && nameShown("\u3164") === '"\u3164"' && nameShown("\u0301") === '"\u0301"'
+      && same(peopleLines({ people: [{ role: "owner", name: "Eve\nx", account: "human:test", from: "x" }] }), ['owner "Eve\\nx": bound to their account (human:test, from x)']),
+    "GI15 a name shows as it is only when it is letters, digits, _ and -; a comma, a colon, a space or an empty name is quoted (and the bound line escapes too)", [nameShown("Bob, Carol"), nameShown(" ")]));
+  row("GI16", () => ok(idWithName("x--efbbbf4d6964") === 'x--efbbbf4d6964 ("\\ufeffMid")' && idWithName("x--4d6964") === 'x--4d6964 ("Mid")',
+    "GI16 a leading U+FEFF in an old name is kept and shown, so x--efbbbf4d6964 doesn't read as Mid", idWithName("x--efbbbf4d6964")));
+  { const root2 = scratch("owners-gi-none"), W2 = path.join(root2, "worlds"); fs.mkdirSync(path.join(root2, "opt"), { recursive: true });
+    v1(W2, "bare", [["world", "grant", { id: "Ann", role: "owner" }], ["Ann", "spawn", { id: "c", lib: "x.glb" }]]);
+    const n = tool(root2, ["translate", "--dry-run", "--no-founder-key", "--json", "--", "bare"]), rn = tagged(n.out, "report-json")?.report;
+    row("GI6", () => ok(same(rn?.guards, { becameLocks: 0, stillGuardedAtEnd: 0 }), "GI6 a world with no guard: its report's guards are the two counts as before (no ids key), so its report hash is unchanged", rn?.guards)); }
+}
 
 // ================= BN: a main-era ban still holds after the upgrade =================
 { const root = scratch("owners-bn"), W = path.join(root, "worlds"); fs.mkdirSync(path.join(root, "opt"), { recursive: true });

@@ -254,7 +254,7 @@ function versionSeq(w, v, what) {
 }
 const versionOf = (w, seq) => (seq === undefined || seq === null ? null : { seq, head: w.headAt(seq) });
 const clone = (v) => (v === undefined ? undefined : JSON.parse(JSON.stringify(v)));
-// PROTOCOL §5: a lock is on when its value is truthy; the authority stores `true` (an old log's {rank} still reads as on;
+// PROTOCOL §7 Locks: a lock is on when its value is truthy; the authority stores `true` (an old log's {rank} still reads as on;
 // strength is the setter's rank, rights.js lockStrength). A purged value is absent, not a lock.
 const lockedC = (c) => { const v = c?.lock; return v !== undefined && v !== REDACTED && !!v; };
 // a rotation written to the log: rounded like a position, then made unit again (0.707 per axis is not a unit quaternion,

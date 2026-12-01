@@ -30,8 +30,8 @@ const { lookup } = await import("../../server/worldindex.ts");
 const { UPGRADE_MESSAGES } = await import("../../server/upgrade.ts");
 const { runOneShot, FORCED } = await import("../../server/oneshot.ts");
 
-/** a main-era world with an owner */
 const T0 = 1790000000000;
+/** a main-era world with an owner */
 function v1(name: string) {
   const d = path.join(W, name); fs.mkdirSync(d, { recursive: true });
   fs.writeFileSync(path.join(d, "log.jsonl"), [["world", "grant", { id: "Ann", role: "owner", sub: "human:test:ann" }], ["Ann", "say", { text: "hi" }]]
@@ -123,8 +123,10 @@ const direct = async (mode: string, guardMs: number) => {
   const r = await runOneShot([process.execPath, path.join(ENGINE, "tools", "world.ts"), "owners-of", "--", `h-${mode}`], { cwd: ENGINE, env: { ...process.env }, guardMs, label: `oneshot-check ${mode}` });
   sim(""); return { ...r, out: r.out.slice(-200), kid: grandchild(`h-${mode}`) };
 };
+// its time tells the guard (9 s) from the grace (5 s), so it is read against the midpoint: a timer may fire a millisecond
+// early ("ms":8999 on macOS), and a run that ended at the grace lands near 5 000
 { const r = await direct("partial-hang", 9_000);
-  ok(!r.accepted && r.end === "timed out" && r.ms >= 9_000 && !r.receipt && r.gone, "OS4h a partial frame and then alive: not accepted at the 5 s grace; refused at its guard (9 s here), its group killed", r); }
+  ok(!r.accepted && r.end === "timed out" && r.ms > (5_000 + 9_000) / 2 && !r.receipt && r.gone, "OS4h a partial frame and then alive: not accepted at the 5 s grace; refused at its guard (9 s here), its group killed", r); }
 { const r = await direct("descendant-hang", 30_000);
   ok(!r.accepted && r.end === "forced process cleanup" && /still running when it was killed/.test(r.why ?? "") && !r.receipt && r.gone && r.kid > 0 && await gone(r.kid),
     "OS5h a descendant running when a framed, hung child is killed → refused (no receipt), the descendant killed with its group", r); }

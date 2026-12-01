@@ -75,8 +75,8 @@ export function doorFor(name: string): Door | null {
 }
 
 /** Who goes past this door whatever it says: operators, and owners and holders of a moderation power. Only people this
- *  world lists (an explicit role row): a power handed out through default-role or role-defs must not open an invite-only
- *  door. An ended timed grant is absent at `now`, before the authority's sweep writes its end. */
+ *  world lists (an explicit role row, whose role's powers role-defs may define): a power that reaches someone only through
+ *  default-role must not open an invite-only door. An ended timed grant is absent at `now`, before the authority's sweep writes its end. */
 function bypassOf(wc: Record<string, any>, account: string | null, actorId: string | null, now: number): { listed: boolean; bypass: boolean } {
   const eff = actorId ? effectiveOf(wc, actorId, { anon: !account }) : null;
   const listed = !!actorId && listedIn(wc, actorId, now);

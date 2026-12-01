@@ -78,7 +78,7 @@ check('…with no t0 of its own: neither the machine\'s clock nor its estimate o
 Date.now = realNow;
 
 console.log('\n— the editor reads no guard —\n');
-// a block that still carries a stored `guard` (one lock for everything now, decided at the door; the house's §5): the
+// a block that still carries a stored `guard` (one lock for everything now, decided at the door; the house's §7 Locks): the
 // editor reads no placer, role or guard, so the form is offered and nothing claims anyone guards it (#260 house I399)
 const radio = { userData: {} };
 stub.entities.set('radio1', radio);
