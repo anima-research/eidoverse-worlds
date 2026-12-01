@@ -729,7 +729,7 @@ export class AgentSenses {
       { const ents = this.a.st.entities as Record<string, any>;
         for (const line of saysOf(c, { nameOf: (x: string) => ents[x]?.label ?? x, now: Date.now() })) aff.push(line); }
       // A screen with captions is named by what the captioner wrote down, never
-      // pixels or sound; the rolling window is the opt-in `captions` detail level.
+      // pixels or sound: its current line (the earlier lines are in the log).
       if (c.captions) aff.push(describeCaptions(c.captions));
       // locked = nailed down: the authority refuses every move/replace/remove on
       // it. Saying so here saves an agent a refused round-trip, and names
