@@ -143,13 +143,16 @@ function onChange(moved = false) {
   if (dragTool === 'pivot') { refreshOutline(); return; }   // the pivot tool moves the pivot only: the thing stays
   // the first move takes the lead and its followers from any older edit still out (a late refusal of it then puts back nothing);
   // until then nothing is posed or relayed, so a put-back meanwhile stands (and cancels the drag: pose-revert, below)
-  if (!gen) { if (!moved) return; gen = Edits.hold(MM.idsOf(attachedId, multi)); }
+  if (!gen && !moved) return;
   if (viaProxy && offset) {   // the thing follows the proxy: world = proxy × offset, then into its parent's frame
     proxy.updateMatrixWorld(true);
     _m.multiplyMatrices(proxy.matrixWorld, offset);
     if (obj.parent) { obj.parent.updateWorldMatrix(true, false); _m.premultiply(obj.parent.matrixWorld.clone().invert()); }
     _m.decompose(obj.position, obj.quaternion, obj.scale);
   }
+  // …and a move is a pose that differs from the press's: TransformControls says objectChange on every pointermove of a held
+  // handle, a snapped one's wobble leaving the pose as it was too (cold read of abcad3d6b). Any difference counts (3 mm: MM82)
+  if (!gen) { if (pin && obj.position.equals(pin.p) && obj.quaternion.equals(pin.q) && obj.scale.equals(pin.s)) return; gen = Edits.hold(MM.idsOf(attachedId, multi)); }
   reindexCollider(attachedId); refreshOutline();
   if (multi) MM.apply(multi, gizmoGesture(), controls.space === 'local' ? 'local' : 'world');
   bus.emit('selection-moved');   // the other selected things' boxes follow (panels.js)

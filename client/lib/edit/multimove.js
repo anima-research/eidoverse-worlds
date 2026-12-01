@@ -52,8 +52,10 @@ export function followersOf(leadId, ok = () => true) {
   const s = Sel.selection();
   if (s.kind !== 'things' || !s.ids.includes(leadId) || s.ids.length < 2) return { ids: [], skipped: [] };
   const depth = (o) => { let d = 0; for (let p = o?.parent; p; p = p.parent) d++; return d; };
-  // one with no object (not drawn yet, or gone) is asked too, so `ok` skips and names it rather than dropping it unsaid
-  const live = s.ids.filter((id) => id !== leadId).sort((x, y) => depth(entities.get(x)) - depth(entities.get(y)));
+  // one with no object (not drawn yet, or gone) is asked too, so `ok` skips and names it rather than dropping it unsaid; it comes
+  // after every drawn one, so whatever it rides by its record is decided first (cold read of abcad3d6b)
+  const key = (id) => { const o = entities.get(id); return o ? depth(o) : Infinity; };
+  const live = s.ids.filter((id) => id !== leadId).sort((x, y) => key(x) - key(y));
   const moves = new Set([leadId]);
   const ids = [], skipped = [];
   for (const id of live) {

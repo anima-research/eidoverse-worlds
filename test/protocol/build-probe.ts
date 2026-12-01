@@ -38,7 +38,7 @@
 //       a run mixing lanes ends both on Esc (MM49e), and leaving build mode ends a scrub (MM49f); Winifred's trace, a panel edit
 //       refused late while a group the gizmo moves holds its lead, writes what the screen showed (MM50); an older move refused
 //       mid mesh-scrub puts back the move, not the scrubbed geometry (MM52), and so does a cancelled gizmo drag's hold (MM53); a gizmo press that never moves writes nothing over an older
-//       refused preview (MM80); a thing grabbed with a selected ancestor
+//       refused preview (MM80), nor does one whose objectChange leaves the pose as it was (MM84, MM85); a thing grabbed with a selected ancestor
 //       moves that ancestor, which carries it, whichever was selected first, by a mesh drag or a gizmo turn (MM69–MM71); a click that
 //       doesn't travel still selects, or Shift-toggles, the pressed thing (MM72, MM73), and leaves a selection made before its release (MM81); the
 //       primary stays the pressed thing through such a press and drag, never the ancestor (MM74, MM75); a gizmo move does as its turn (MM76); the gizmo's lead is held
@@ -1185,6 +1185,8 @@ try {
       if (myActs().length > n0) { await undo(); await waitDisk(() => near(pose("mm-box"), B0)); }
       await onRecord("mm-box"); await frames(3); await settle();
     }
+    // the gizmo's releases that sent a request (gizmo.js emits 'gizmo-release' as it sends), counted from the page
+    const gzReleases = () => page(`if (!globalThis.__gzRel) { globalThis.__gzRel = { n: 0 }; (await import('/lib/base.js')).bus.on('gizmo-release', () => __gzRel.n++); } return __gzRel.n;`);
     // a gizmo move of a few millimetres is a move: written, as on main (Winifred, review of aed2465c3: a "never moved" floor dropped it)
     { await page(`(await import('/lib/edit/build.js')).setTool('move'); (await import('/lib/edit/selection.js')).set(['mm-box']); return true;`);
       const on = await waitFor(`globalThis.__gizmo?.().attached === 'mm-box'`); await frames(2);
@@ -1204,14 +1206,48 @@ try {
       await ins(X + 1, { live: true }); await ins(X + 1, null);
       const asked = await waitFor(`!!document.querySelector('#confirm-center [data-v="cancel"]')`, 6000);
       const on = await waitFor(`globalThis.__gizmo?.().attached === 'mm-box'`); await frames(2);
-      const n0 = myActs().length;
+      const n0 = myActs().length, g0 = await gzReleases();
       await evalJson(`(globalThis.__gizmo().controls.dispatchEvent({ type: 'dragging-changed', value: true }), true)`); await frames(3);   // pressed, never moved
-      await gizmoUp(); await frames(3); await caughtUp();
+      await gizmoUp(); await frames(3); await caughtUp(); const sent83 = (await gzReleases()) - g0;
       const shown = (await localOf(["mm-box"]))?.[0], still = await evalJson(`!!document.querySelector('#confirm-center [data-v="cancel"]')`);
       check("MM83 a gizmo press that never moves, over an older edit's preview still waiting on its lock question: the preview stays (1 m off the record), the question stays up, nothing is written",
-        lk && asked && on && Math.abs(shown?.[0] - (X + 1)) < 0.01 && still && myActs().length === n0, { lk, asked, on, X, shown, still, acts: actsSince(n0) });
+        lk && asked && on && Math.abs(shown?.[0] - (X + 1)) < 0.01 && still && myActs().length === n0 && sent83 === 0, { lk, asked, on, X, shown, still, sent83, acts: actsSince(n0) });
       if (still) { await cardArmed("MM83"); await evalJson(`(document.querySelector('#confirm-center [data-v="cancel"]')?.click(), true)`); }
       await waitFor(`!document.querySelector('#confirm-center [data-v="cancel"]')`); await frames(3);
+      await page(`const m = await import('/lib/net.js'); return (await m.sendRequest('delete', { id: 'mm-box', component: 'lock' })).ok;`);
+      await waitFor(`import('/lib/net.js').then((m) => m.replica.st.entities['mm-box']?.c?.lock === undefined)`);
+      if (myActs().length > n0) { await undo(); await waitDisk(() => near(pose("mm-box"), B0)); }
+      await onRecord("mm-box"); await frames(3); await settle(); }
+    // TransformControls says objectChange on every pointermove of a held handle, the pose unchanged too (a Ctrl-snapped turn
+    // wobbling under its 5° step): that is not a move. A press whose only objectChange leaves the box where it was writes nothing
+    // (MM84), and holds nothing, so an older edit's late refusal still puts its preview back (MM85) (cold read of abcad3d6b)
+    const stillChange = () => evalJson(`(() => { const c = globalThis.__gizmo().controls; c.dispatchEvent({ type: 'dragging-changed', value: true }); c.dispatchEvent({ type: 'objectChange' }); return true; })()`);
+    { await page(`(await import('/lib/edit/build.js')).setTool('move'); (await import('/lib/edit/selection.js')).set(['mm-box']); return true;`);
+      const on = await waitFor(`globalThis.__gizmo?.().attached === 'mm-box'`); await frames(2);
+      const B0 = pose("mm-box"), n0 = myActs().length, g0 = await gzReleases();
+      await stillChange(); await frames(3); await gizmoUp(); await frames(3); await caughtUp();
+      const sent = (await gzReleases()) - g0;
+      check("MM84 a gizmo press whose only objectChange leaves the box where it was (a snapped handle's wobble) sends nothing and writes nothing", on && sent === 0 && myActs().length === n0, { on, sent, acts: actsSince(n0) });
+      if (myActs().length > n0) { await undo(); await waitDisk(() => near(pose("mm-box"), B0)); }
+      await onRecord("mm-box"); await frames(3); }
+    { await page(`(await import('/lib/edit/build.js')).setTool('move'); (await import('/lib/edit/selection.js')).set(['mm-box']); return true;`);
+      const lk = await page(`const m = await import('/lib/net.js'); return (await m.sendRequest('set', { id: 'mm-box', component: 'lock', value: true })).ok;`);
+      await waitFor(`import('/lib/net.js').then((m) => m.replica.st.entities['mm-box']?.c?.lock === true)`);
+      const B0 = pose("mm-box"), [X] = (await localOf(["mm-box"]))?.[0] ?? [];
+      const ins = (v: number, o: any) => evalJson(`(globalThis.__editPanels().inspDo('ch:pos.x', ${v}, ${o ? JSON.stringify(o) : "undefined"}), true)`);
+      await ins(X + 1, { live: true }); await ins(X + 1, null);
+      const asked = await waitFor(`!!document.querySelector('#confirm-center [data-v="cancel"]')`, 6000);
+      const on = await waitFor(`globalThis.__gizmo?.().attached === 'mm-box'`); await frames(2);
+      const n0 = myActs().length, g0 = await gzReleases();
+      await stillChange(); await frames(3);
+      await cardArmed("MM85"); await evalJson(`(document.querySelector('#confirm-center [data-v="cancel"]')?.click(), true)`);
+      await frames(3); await caughtUp(); await frames(3);
+      const held = (await localOf(["mm-box"]))?.[0];
+      await gizmoUp(); await frames(3); await caughtUp();
+      const sent = (await gzReleases()) - g0, after = (await localOf(["mm-box"]))?.[0];
+      check("MM85 over an Inspector edit waiting on its lock question, a gizmo press whose only objectChange moves nothing holds nothing: Cancel puts the preview back to the record (x as logged, not +1 m), and the release sends nothing",
+        lk && asked && on && Math.abs(held?.[0] - X) < 0.01 && Math.abs(after?.[0] - X) < 0.01 && sent === 0 && myActs().length === n0, { lk, asked, on, X, held, after, sent, acts: actsSince(n0) });
+      for (let k = 0; k < 2 && await evalJson(`!!document.querySelector('#confirm-center [data-v="cancel"]')`); k++) { await cardArmed("MM85 cleanup"); await evalJson(`(document.querySelector('#confirm-center [data-v="cancel"]')?.click(), true)`); await frames(3); }
       await page(`const m = await import('/lib/net.js'); return (await m.sendRequest('delete', { id: 'mm-box', component: 'lock' })).ok;`);
       await waitFor(`import('/lib/net.js').then((m) => m.replica.st.entities['mm-box']?.c?.lock === undefined)`);
       if (myActs().length > n0) { await undo(); await waitDisk(() => near(pose("mm-box"), B0)); }

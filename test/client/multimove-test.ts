@@ -45,6 +45,11 @@ stub.records.set("unborn", { parent: { to: "b" } });
 Sel.set(["b", "unborn"]);
 f = MM.followersOf("b", (id) => !!stub.entities.get(id));
 check("a selected thing with no object whose record rides the lead rides it: neither a follower nor skipped", f.ids.length === 0 && f.skipped.length === 0, JSON.stringify(f));
+// …and one riding a FOLLOWER (not the lead) rides it too: drawn things are decided first, so the follower is among those that
+// move by the time the undrawn one is asked (cold read of abcad3d6b)
+Sel.set(["a", "b", "unborn"]);
+f = MM.followersOf("a", (id) => !!stub.entities.get(id));
+check("a selected thing with no object whose record rides a follower rides it: the follower follows, nothing skipped", f.ids.join() === "b" && f.skipped.length === 0, JSON.stringify(f));
 stub.records.delete("unborn");
 const ok = () => true;   // every carrier here can take the gesture (the real test, takes, reads the fold)
 // a thing grabbed with a selected ancestor doesn't lead: the topmost selected ancestor does, and the grabbed thing rides it,
