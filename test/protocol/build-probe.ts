@@ -369,6 +369,10 @@ try {
       return drag; };
     const actsSince = (n0: number) => myActs().slice(n0).map((x) => [x.e.verb, x.e.body?.args?.id ?? x.e.body?.args?.requests?.map((r: any) => r.args?.id)]);
     const undo = async () => { await waitFor(`globalThis.__editWrites().undo.at(-1) === ${myActs().at(-1)?.seq}`); await key("KeyZ", { ctrlKey: true }); };
+    // the page has applied the log through its last entry on disk (an undo's echo included). onRecord gives up after 8 s and says
+    // so only by its return: a page that lags an undo's echo past that let MM9 press on a stale start, refused as changed, with
+    // nothing moved and nothing written (CI Windows at 9785e70c8; reproduced by holding the page's messages 12 s). This one throws
+    const pageHasLog = (row: string) => { const last = entries().length - 1; return until(`${row}: the page has applied the log through seq ${last}`, () => evalJson(`import('/lib/net.js').then((m) => m.replica.seq >= ${last})`), { ms: 30000 }); };
     const onRecord = (n: string) => waitFor(`import('/lib/net.js').then((m) => JSON.stringify(m.replica.st.entities['${n}']?.c?.transform?.pos ?? null) === ${JSON.stringify(JSON.stringify(pose(n) ?? null))})`);
 
     await frame("mm-tbl", 1.5);
@@ -423,7 +427,7 @@ try {
       check("MM5 the pivot tool's mesh drag moves the pressed box alone: one set on it, the table where it is",
         JSON.stringify(pose("mm-tbl")) === JSON.stringify(T0) && pa.length === 1 && pa[0].verb === "set" && pa[0].body?.args?.id === NODE.get("mm-box"), { acts: actsSince(n0), T: pose("mm-tbl") });
       await page(`(await import('/lib/edit/build.js')).setTool('move'); return true;`);
-      if (pa.length === 1) { await undo(); await waitDisk(() => JSON.stringify(pose("mm-box")) === JSON.stringify(B0)); }
+      if (pa.length === 1) { await undo(); await waitDisk(() => JSON.stringify(pose("mm-box")) === JSON.stringify(B0)); await pageHasLog("MM5's undo"); }
       await onRecord("mm-tbl"); await onRecord("mm-box"); await frames(3); await settle();
 
       // a tool key between the press and the arm: the press's tool decides both the gesture and who follows
