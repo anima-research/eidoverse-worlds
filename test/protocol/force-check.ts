@@ -37,7 +37,7 @@ const MUTANTS: [string, string, string, string, string[]][] = [
   ["a bodiless caster is told to place a body", "protocol/authority/bodyverbs.js", "${from ? \"out of this world's range\" : \"you have no body here to measure this world's range\"}", "out of this world's range", ["F17"]],
   ["an allow list passes a cool-down", "protocol/authority/bodyconsent.js", "(!d.listed && P.throttle?.[`${from}:${cls}`] > now", "(P.throttle?.[`${from}:${cls}`] > now", ["F14"]],
   ["a guest's tables go when they leave", "protocol/authority/bodyverbs.js", "if (CTX.isAnon(actor)) C.forgetIdentity(w.presence, actor);", "", ["F15"]],
-  ["CONTROL (no-op: must stay green)", "blast.js", "// shared/blast.js — the", "//  shared/blast.js — the", []],
+  ["CONTROL (no-op: must stay green)", "blast.js", "export function falloff(at, p, radius, power) {", "export function  falloff(at, p, radius, power) {", []],
 ];
 async function runSelf(tree: string, only: string[] | null) {
   const args = ["bun", path.join(ENGINE, "test/protocol/force-check.ts"), "--tree", tree, ...(only ? ["--only", only.join(",")] : [])];

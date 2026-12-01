@@ -74,7 +74,7 @@ const MUTANTS: [string, string, string, string, string[]][] = [
   ["openable's affordance is generated", "shared/a11y.js", "if (isObj(c.openable)) out.can.push(", "if (false) out.can.push(", ["D2"]],
   ["a description is bounded", "shared/protocol/authority/checks.js", "if (def.maxLen !== undefined && graphemes(v) > def.maxLen) refuse(", "if (false) refuse(", ["D1"]],
   ["look clips a description", "shared/protocol/authority/reads.js", "full || graphemes(ax.description) <= 200 ? ax.description", "true ? ax.description", ["D4"]],
-  ["CONTROL (no-op: must stay green)", "shared/a11y.js", "// a11y — how", "//  a11y — how", []],
+  ["CONTROL (no-op: must stay green)", "shared/a11y.js", "export const DESCRIPTION_LOOK_MAX = 200;", "export const  DESCRIPTION_LOOK_MAX = 200;", []],
 ];
 if (argv.includes("--mutants")) await runMutants("describe-particles-check", MUTANTS, {
   tree: () => { const d = scratch("dpmut");

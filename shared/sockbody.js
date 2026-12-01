@@ -1,34 +1,3 @@
-// sockbody — what a person's body does at a socket: the `station` component on a socket entity (an older world's
-// `body` block of `socket` is still read as the same shape), as data. One shape for every way a body attaches to a
-// thing: a chair, a saddle, a driver's seat, a bunk, a lectern.
-//
-// Only the core keys are registered (shared/protocol/componentspec.js station: action, anim (an older `pose`), anchor, exit, leaveBy,
-// who, and input for the helm). The rest of the shape below is RESERVED: the door refuses it (STATION_RESERVED), its
-// names are held, and this reader still reads it so it can come back as an addition. `hold` is cut.
-//
-//   body: {
-//     action   'sit'            the verb `use` calls it AND the default posture (sit | lie | stand | ride | kneel | …)
-//     anchor   'hips'           which body point lands on the socket: hips | feet | head | root (the default: where
-//                               every seat put a body before anchors existed, so no existing seat moves) | surface (the
-//                               socket IS the seat's support plane: the body's measured seat contact lands on it)
-//     pose     'sitchair'       a clip; {clip, time?, offset?}; or a blend {by, clips, time?, offset?}
-//     poses    {lean: …}        a menu of named poses (pose is the default); the occupant picks one
-//     sync     'sofa'           sockets sharing a sync group switch same-named poses together (AVsitter SYNC)
-//     approach [x,y,z,yaw]      socket frame: where you're brought to first, then `enter` carries you onto the seat
-//     enter    'stand_to_sit'   one-shot clip while you're carried on;  leave: one-shot clip while carried off
-//     exit     [x,y,z(,yaw)]    where you're set down (the thing's frame; yaw radians, client/lib/player/localbody.js)
-//     reach    {leftHand: {at, q?, part?, hint?, vr?}}   IK targets in the thing's frame (or a part's: they move with it)
-//     hold     {spine: [x,y,z,w]}                       sparse bone overrides over the pose (the escape hatch)
-//     look     {yaw: [min,max], pitch: [min,max], up}   head limits in degrees, socket frame; up: world | socket
-//     input    {move: none|drive|walk, look: free|aim|locked}   at most one `drive` per thing
-//     leaveBy  'jump'           jump | menu | script  (absent: moving, jumping or getting up all leave; script: only the
-//                               world, or the occupant's always-on escape — a held X, a second get-up, detach {escape})
-//     fromSeat true             you may move here from another seat without standing up
-//     who      'builder'        member | builder | owner
-//   }
-//
-// Pure: no DOM, no three, no clock. The authority validates with checkSocket and checkStation; the browser, the door and the agent process read with bodyOf.
-
 import { REACH_CHAINS } from './joints.js';
 import { HUMANOID_BONES } from './humanoid.js';
 import { checkAccepts, checkKeys, nearMiss } from './grab.js';
@@ -38,25 +7,21 @@ import { COMPONENTS, materialize } from './protocol/componentspec.js';
 import { isRedacted } from './protocol/fold.js';
 import { isNum, isObj } from './protocol/is.js';
 
-// surface: the seat authors its support plane; a body's profiled seat contact lands on it (shared/seatcore.js)
-export const ANCHORS = COMPONENTS.station.enums.anchor;   // hips, feet, head, root, surface
-const LEAVE_BY = COMPONENTS.station.enums.leaveBy;  // jump, menu, script
+export const ANCHORS = COMPONENTS.station.enums.anchor;
+const LEAVE_BY = COMPONENTS.station.enums.leaveBy;
 export const MOVES = ['none', 'drive', 'walk'];
 export const LOOKS = ['free', 'aim', 'locked'];
 const UPS = ['world', 'socket'];
 const VR_POLICIES = ['snap', 'track', 'near'];
 export const TIMES = ['loop', 'phase'];
 export const WHO = BUILTIN_IDS;
-// a `who` may also name a world's custom role: the shape is roles.js's, existence the authority's (whoRank)
-const isWho = isWhoValue;   // a role id, {permission} or {roles}
+const isWho = isWhoValue;
 /** The closed set of signals a pose may blend by. Every client computes each one the same way: speed/turn/phase/swing
  *  from the thing's motion component (closed forms, client/lib/avatar/socksignals.js), throttle/steer/aimYaw/aimPitch from the
  *  occupant's input (riding their presence), and param.<name> from the thing's `params` component (scripts write it). */
 export const SIGNALS = ['speed', 'turn', 'phase', 'swing', 'throttle', 'steer', 'aimYaw', 'aimPitch'];
 export const BODY_KEYS = ['action', 'anchor', 'pose', 'poses', 'sync', 'approach', 'enter', 'leave', 'exit', 'reach', 'hold', 'look', 'input', 'leaveBy', 'fromSeat', 'who'];
-// a socket entity's own component: its pose is the entity's transform, so pos and q aren't here
-const SOCKET_ENTITY_KEYS = Object.keys(COMPONENTS.socket.fields);   // name, part, accepts, radius
-/** The station's registered keys, and the researched ones the alpha holds back (refused as reserved, names kept). */
+const SOCKET_ENTITY_KEYS = Object.keys(COMPONENTS.socket.fields);
 export const STATION_KEYS = Object.keys(COMPONENTS.station.fields);
 export const STATION_RESERVED = COMPONENTS.station.reservedFields;
 const REACH_KEYS = ['at', 'q', 'part', 'hint', 'vr'];
@@ -81,10 +46,6 @@ const defaultsFor = (action) => ACTION_DEFAULTS[action] ?? ACTION_DEFAULTS.sit;
 const nums = (a, n, lim = LIM) => Array.isArray(a) && a.length === n && a.every((x) => isNum(x) && Math.abs(x) <= lim);
 const unitQ = (q) => nums(q, 4, 1.0001) && Math.abs(Math.hypot(...q) - 1) < 1e-3;
 
-// ---------------------------------------------------------------- reading
-
-/** The clip a pose spec stands for when one name is wanted (a menu label, the agent's description, a fallback):
- *  a clip's own name, a blend's first clip. */
 function poseClip(spec) {
   if (typeof spec === 'string') return spec;
   if (isObj(spec) && typeof spec.clip === 'string') return spec.clip;
@@ -121,7 +82,7 @@ export function bodyOf(station) {
     leave: typeof b.leave === 'string' && b.leave ? b.leave : null,
     exit: nums(b.exit, 3) || nums(b.exit, 4) ? b.exit : null,
     reach,
-    hold: {},   // cut: no bone overrides over the pose; the key stays for the readers that merge it
+    hold: {},
     look: { yaw: range(lk.yaw, -180, 180), pitch: range(lk.pitch, -90, 90), up: UPS.includes(lk.up) ? lk.up : 'world', limited: nums(lk.yaw, 2, 360) || nums(lk.pitch, 2, 360) },
     input: { move: MOVES.includes(inp.move) ? inp.move : 'none', look: LOOKS.includes(inp.look) ? inp.look : 'free' },
     leaveBy: LEAVE_BY.includes(b.leaveBy) ? b.leaveBy : 'any',
@@ -164,13 +125,11 @@ export function inOccupyReach(feet, seat, lag = 0) {
 export function mayLeave(body, kind) {
   if (!body) return true;
   if (kind === 'script' || kind === 'escape') return true;
-  const lb = body.leaveBy;   // 'script' falls through every branch below: none of the casual exits lets go (the escape still does)
+  const lb = body.leaveBy;
   if (kind === 'move') return lb === 'any' && body.input.move === 'none';
   if (kind === 'jump') return lb === 'any' || lb === 'jump';
-  return lb !== 'script';   // menu: the explicit get-up works for any, jump and menu
+  return lb !== 'script';
 }
-
-// ---------------------------------------------------------------- evaluation
 
 /** A pose spec, evaluated against the signals: {clips: [[name, weight]], time: 'loop'|'phase', offset} with weights
  *  summing to 1. A 1-D blend interpolates linearly between its two neighbouring keys and holds the end clips outside
@@ -202,7 +161,6 @@ export function evalPose(spec, sig = {}) {
   const sum = w.reduce((a, b) => a + b, 0);
   return { clips: merge(rows.map((r, i) => [r[1], w[i] / sum])), time, offset };
 }
-// two rows naming the same clip are one clip with their weights added
 function merge(list) { const m = new Map(); for (const [c, w] of list) m.set(c, (m.get(c) ?? 0) + w); return [...m]; }
 
 /** The VR hand policy (Resonite AvatarAnchor `Required`; VRChat per-part tracking): does the socket's reach target win
@@ -216,8 +174,6 @@ export function reachWins(policy, hand, target) {
   if (policy === 'near') return Math.hypot(hand[0] - target[0], hand[1] - target[1], hand[2] - target[2]) <= NEAR_M;
   return true;
 }
-
-// ---------------------------------------------------------------- the authority's check
 
 /** One socket entity's `socket` component, checked (closed keys, accepts): null when good. The rules that need its
  *  siblings (a unique name) are the door's. A body block is the station's now (the door refuses one on a socket). */
@@ -238,10 +194,8 @@ export function checkStation(v, at = 'station') {
   const held = Object.keys(v).find((k) => STATION_RESERVED.includes(k));
   if (held) return bad('reserved', `${at}.${held} is reserved: the alpha holds the station's core only (${STATION_KEYS.join(', ')}); ${held} comes back later as an addition`, `leave ${held} out; reserved for later: ${STATION_RESERVED.join(', ')}`);
   let r = checkKeys(at, v, STATION_KEYS, 'a station'); if (r) return r;
-  // anim (formerly pose): a pose or clip by name, or {clip, …} / a blend: the body grammar's own check, under its name
   if (v.anim !== undefined && (r = checkPose(v.anim, `${at}.anim`))) return r;
   if (isReservedAnimName(v.anim)) return bad('shape', `${at}.anim "${v.anim}" is reserved: it names ad-libbed anims, never a pose or clip`, 'name the pose or clip');
-  // input (opened for the helm): {move: 'drive'} on a drive station only (componentspec station.input; shared/drive.js)
   if (v.input !== undefined && !(isObj(v.input) && Object.keys(v.input).length === 1 && v.input.move === 'drive' && v.action === 'drive'))
     return bad('shape', `${at}.input is {move: 'drive'}, on a station whose action is 'drive' (the helm)`, "station {action: 'drive', input: {move: 'drive'}} on a socket child of a thing with drive");
   const { anim: _a, ...rest } = v;
@@ -341,7 +295,7 @@ export function resolveSeat(world, seat) {
 
 /** What a socket is for, read from what it has (never stored): a station if it has one, a snap point if accepts, else
  *  an attach point. `c` is the socket's record (a fold `c` or a view's `comp`). */
-export const socketRole = (c) => (isObj(c?.station) && !isRedacted(c.station) ? 'station' : Array.isArray(c?.socket?.accepts) ? 'snap' : 'attach');   // the authority's own reads this one (authority/sockets.js)
+export const socketRole = (c) => (isObj(c?.station) && !isRedacted(c.station) ? 'station' : Array.isArray(c?.socket?.accepts) ? 'snap' : 'attach');
 /** A host's sockets, as its socket children: [{id, name, sock, station}] in `kids` order. `kids(host)`
  *  lists a thing's child ids; `rec(id)` is a record's components (a fold `c`, or a view's `comp`). A socket switched off
  *  on its own is a closed seat: not listed. The one reader every client and agent surface shares (the authority's own is
