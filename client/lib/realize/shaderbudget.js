@@ -33,7 +33,7 @@ const standIns = makeStandIns({
   },
   isRefused: (m) => !!gate()?.isRefused?.(m),
 });
-const plainFor = standIns.plainFor;
+const { plainFor } = standIns;
 function swapPlain({ object: o, material: m }) {
   if (!o || !m || m.userData?.shaderFallback) return;
   const swap = (x) => (x === m ? plainFor(m) : x);
@@ -43,10 +43,7 @@ function swapPlain({ object: o, material: m }) {
   o.userData.noWet = true; o.userData.noCloudShadow = true;
 }
 
-/** See makeStandIns (render/syncgate.js). */
-export const drawable = standIns.drawable;
-/** See makeStandIns (render/syncgate.js). */
-export const ownOf = standIns.ownOf;
+export const { drawable, ownOf } = standIns;
 const REPORT_EVERY_MS = 1100;
 const unsent = [], sentKeys = new Set();
 let worldNow = null;

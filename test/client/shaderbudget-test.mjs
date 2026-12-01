@@ -192,7 +192,7 @@ function rig({ budgetParam = null, store = new Store(), parallel = true } = {}) 
     ok('T2 ownOf: a stand-in reads as its original; a clone of a stand-in, or any other material, as itself', T.ownOf(pa) === a && T.ownOf(clone) === clone && T.ownOf(b) === b);
     const arr = [a, b], d1 = T.drawable(arr), d2 = T.drawable(arr);
     refused.add(b); const d3 = T.drawable(arr);
-    const fine = [b.constructor === Object ? mat('c') : b];
+    const fine = [mat('c')];
     ok('T3 an array with a refused member: the same array each time while its slots are unchanged, a new one when they change; an unrefused array as itself',
       d1 !== arr && d1[0] === pa && d1[1] === b && d1 === d2 && d3 !== d1 && d3[1] === T.drawable(b) && T.drawable(fine) === fine);
     const thing = { userData: { entityId: 'crate' }, parent: null }, part = { userData: {}, parent: { userData: {}, parent: thing } };
@@ -213,6 +213,9 @@ function rig({ budgetParam = null, store = new Store(), parallel = true } = {}) 
     ok('N2 the shader-limit news dismissed: the sky\'s line still shows', noLimit && noLimit.body.includes(skyMsg) && !/raised/.test(noLimit.body) && noLimit.label === 'sky simplified', noLimit);
     ok('N3 the sky\'s news dismissed: the shader-limit line still shows', noSky && !noSky.body.includes(skyMsg) && /raised/.test(noSky.body) && noSky.label === 'shader limit raised', noSky);
     ok('N4 both dismissed: no chip', none === null, none);
+    const page = GN.graphicsNotice({ budget: { ...budget, source: 'param', kb: 50, plainKB: 50, worldKB: null, sky: 0 }, skyMsg: null, dismissed: new Set(), owner: true });
+    ok('N5 under ?shaderkb the refused-shader line names this page\'s limit, and the owner is not told to raise the world\'s',
+      /too big for this page's WebGL limit of 50 KB per shader/.test(page?.body ?? '') && /This page sets its own shader limit with \?shaderkb/.test(page.body) && !/World Settings/.test(page.body), page);
   }
 }
 S.done();

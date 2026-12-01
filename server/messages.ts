@@ -382,7 +382,7 @@ export const MESSAGES: Record<string, (ctx: MsgCtx, msg: any) => void> = {
     c.world.debug("shader", { who: c.id, ...(id ? { id } : {}), fs, vs, budget, ...(sky ? { sky: true } : {}),
       line: sky
         ? (budget < SHADER_KB
-          ? `${c.id}'s WebGL client drew the sky more simply. The engine's own sky shader is ${size} KB, over this world's WebGL budget of ${budget} KB per shader, which is below the engine's default of ${SHADER_KB} KB.`
+          ? `${c.id}'s WebGL client drew the sky more simply. The engine's own sky shader is ${size} KB, over this world's WebGL budget of ${budget} KB per shader. That budget is below the engine's default of ${SHADER_KB} KB.`
           : `${c.id}'s WebGL client drew the sky more simply. The engine's own sky shader is ${size} KB, over the WebGL budget of ${budget} KB per shader. It stays simple until a smaller sky ships with the engine, and nothing in this world needs to change.`)
         : `${c.id}'s WebGL client refused a shader over this world's budget. "${what}"${id ? ` (${id})` : ""} is ${size} KB, and the budget is ${budget} KB per shader, so it's drawn more simply for ${c.id}. A smaller shader fits. The owner could raise @world.capacity.shaderKB instead, but a larger shader can freeze WebGL visitors' browsers while it compiles.` });
   },

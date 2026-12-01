@@ -78,7 +78,7 @@ try {
     send(ctx('u-low', w7), { what: 'Mesh NodeMaterial', vs: 35733, fs: 97000, budget: 50, sky: true });
     const l7 = rec.at(-1);
     check('SR14 under a world limit below the default, the sky\'s line names this world\'s limit and the default, and neither promises a smaller sky nor says nothing needs changing',
-      rec.length === n0 + 1 && /^u-low's WebGL client drew the sky more simply\. The engine's own sky shader is 97 KB, over this world's WebGL budget of 50 KB per shader, which is below the engine's default of 256 KB\.$/.test(l7.line), l7); }
+      rec.length === n0 + 1 && /^u-low's WebGL client drew the sky more simply\. The engine's own sky shader is 97 KB, over this world's WebGL budget of 50 KB per shader\. That budget is below the engine's default of 256 KB\.$/.test(l7.line), l7); }
   const lost: any = { c: { id: 'u-c', world: null }, ws: { send() {} } };
   const n = rec.length; send(lost, { what: 'z', fs: 300000, budget: 256 });
   check('SR5 a connection not in a world records nothing', rec.length === n);

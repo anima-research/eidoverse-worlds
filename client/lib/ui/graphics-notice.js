@@ -5,7 +5,7 @@
 export function graphicsNotice({ budget: b, skyMsg = null, dismissed = new Set(), owner = false }) {
   const skyNews = !dismissed.has('sky'), limitNews = !dismissed.has('shader-limit');
   const plain = b && limitNews ? b.refused - b.sky : 0, raised = limitNews && !!b && b.worldKB != null && b.worldKB > b.defaultKB;
-  const sky = !skyNews ? null : skyMsg ?? (b?.sky ? (b.source === 'param' ? `The sky is drawn more simply on this visit. Its shader is over this page's WebGL limit of ${b.skyKB} KB per shader, set with ?shaderkb.`
+  const sky = !skyNews ? null : skyMsg ?? (b?.sky ? (b.source === 'param' ? `The sky is drawn more simply on this visit. Its shader is over this page's WebGL limit of ${b.skyKB} KB per shader. This page set that limit with ?shaderkb.`
     : b.skyKB < b.defaultKB ? `The sky is drawn more simply on this visit. Its shader is over this world's WebGL limit of ${b.skyKB} KB per shader.`
     : `The sky is drawn more simply on this visit. The engine's own sky shader is over the WebGL limit of ${b.skyKB} KB per shader.`) : null);
   if (!sky && !plain && !raised) return null;

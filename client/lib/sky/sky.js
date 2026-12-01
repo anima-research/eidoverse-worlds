@@ -220,7 +220,7 @@ export async function setCloudQuality(level, { persist = true, capFlip = false }
   }
   else if (persist && xrPresenting && xrCappedFrom) { xrCappedFrom = null; bus.emit('cloud-cap', null); }   // a deliberate uncapped choice in the headset replaces the cap's memory
   if (persist) localStorage.setItem('ew-cloud-quality', level);   // choosing the level already running is still a choice
-  if (persist) cloudsOffByLimit = false;
+  if (persist && level === 'off' && cloudsOffByLimit) { cloudsOffByLimit = false; bus.emit('sky-state'); }
   // choosing the running tier again also cancels a tier queued while the sky was arriving
   if (level === cloudQuality) { heldQuality = null; if (pendingTier) { pendingTier = null; tee(`[sky] queued tier cancelled: staying ${level}`); } return; }
   if (xrPresenting && !capFlip) {   // capFlip: the VR cap's own entry flip, the one change let through
@@ -856,21 +856,22 @@ function onShaderRefused(rec) {
   refusedBuild = api;
   const kb = Math.ceil(Math.max(rec.vs, rec.fs) / 1000), lim = rec.budgetKB;
   const g = globalThis.__syncGate, def = g?.defaultKB ?? 256, lowered = lim < def, pageOwn = g?.budgetSource === 'param';
-  const whose = pageOwn ? `this page's WebGL limit of ${lim} KB per shader, set with ?shaderkb` : `this world's WebGL limit of ${lim} KB per shader, which its owner set below the engine's default of ${def} KB`;
+  const whose = pageOwn ? `this page's WebGL limit of ${lim} KB per shader. This page set that limit with ?shaderkb.`
+    : `this world's WebGL limit of ${lim} KB per shader. The owner set that limit below the engine's default of ${def} KB.`;
   if (cloudQuality !== 'off') {
     refusedRung = 'cloudless';
     clearCapWait(); heldQuality = null; if (xrCappedFrom) { xrCappedFrom = null; bus.emit('cloud-cap', null); }
     teeNow(`[sky] the ${cloudQuality} cloud shader (${kb} KB) is over the shader budget (${lim} KB, WebGL): cloudless for this visit`);
     cloudsOffByLimit = true;
     bus.emit('sky-degraded', { msg: lowered || pageOwn
-      ? `Clouds are off on this visit. The cloud shader is ${kb} KB, over ${whose}.`
+      ? `Clouds are off on this visit. The cloud shader is ${kb} KB, over ${whose}`
       : `Clouds are off on this visit. The engine's own cloud shader is ${kb} KB, over the WebGL limit of ${lim} KB per shader. The clouds come back when a smaller sky ships with the engine.`, shader: true });
     setTimeout(() => { if (skyApi === api) setCloudQuality('off', { persist: false, capFlip: true }).catch((e) => report('sky cloudless (shader budget)', e)); }, 0);
   } else {
     refusedRung = 'gradient';
     teeNow(`[sky] the cloudless sky's shader (${kb} KB) is over the shader budget (${lim} KB, WebGL): the plain gradient stands in`);
     bus.emit('sky-degraded', { msg: lowered || pageOwn
-      ? `The sky is a plain gradient on this visit. Its shader is ${kb} KB, over ${whose}.`
+      ? `The sky is a plain gradient on this visit. Its shader is ${kb} KB, over ${whose}`
       : `The sky is a plain gradient on this visit. The engine's own sky shader is ${kb} KB, over the WebGL limit of ${lim} KB per shader.`, shader: true });
     showInterimSky(skyInner?.uniforms);
   }

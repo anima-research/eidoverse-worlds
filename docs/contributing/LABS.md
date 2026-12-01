@@ -26,7 +26,7 @@ what lasts; most of the files were cut on 2026-10-15 (`git show --stat e414ab3d`
 a world, opens it in two client trees, and diffs the pixels. Start a new lab from its world-copy and
 headless-client scaffolding rather than from scratch.
 
-## The shader budget labs
+## The shader budget lab
 
 `test/labs/shaderbudget.lab.mjs` drives the real client on headless Chromium's WebGL 2 (SwiftShader) and counts every
 `shaderSource`, `compileShader` and `linkProgram` call. It is not gated; the gated rows are
