@@ -226,6 +226,65 @@ try {
     const broke = breaker.propose(profile("seatdummy"), "after-crash") as any;
     check("a dead writer's lock is broken (pid-verified, fresh stamp and all) and the write proceeds", broke.ok === true, JSON.stringify(broke));
 
+    const tombs = () => fs.readdirSync(seatsDir).filter((f) => f.includes(".tomb-"));
+    const lockNonce = () => { let raw: string; try { raw = readFileSync(join(seatsDir, ".write-lock"), "utf8"); } catch { return null; }
+      try { return JSON.parse(raw).nonce; } catch { return raw; } };
+    const clearLock = () => { rmSync(join(seatsDir, ".write-lock"), { force: true }); for (const f of tombs()) rmSync(join(seatsDir, f), { force: true }); };
+    const corpse = (nonce: string) => writeFileSync(join(seatsDir, ".write-lock"), JSON.stringify({ pid: 999_999_999, nonce, ts: Date.now() }));
+    const onClaim = (f: (lock: string) => void) => { let fired = false; return { fired: () => fired, renameSync: (from: any, to: any) => {
+      if (!fired && String(from).endsWith(".write-lock") && String(to).includes(".tomb-")) { fired = true; f(String(from)); }
+      return fs.renameSync(from, to); } }; };
+
+    corpse("stuck-corpse");
+    const t0 = Date.now(); let lateTries = 0;
+    const stuck = new SeatStore(OPT, LIB, {}, { lockTimeoutMs: 200, lockFs: {
+      renameSync: (from: any, to: any) => {
+        if (String(from).endsWith(".write-lock") && Date.now() - t0 < 1200) throw new Error("EPERM (injected)");
+        if (String(from).endsWith(".write-lock")) lateTries++;
+        return fs.renameSync(from, to);
+      },
+    } });
+    const st = stuck.propose(profile("seatdummy"), "stuck-breaker") as any;
+    check("G2-074 an unclaimable dead lock times out at the deadline (503), not past it",
+      !st.ok && st.status === 503 && lateTries === 0 && Date.now() - t0 < 1200, JSON.stringify({ st, lateTries, ms: Date.now() - t0 }));
+    clearLock();
+
+    corpse("corpse-2");
+    let raced = false;
+    const pb = new SeatStore(OPT, LIB, {}, { lockTimeoutMs: 200, lockFs: { renameSync: (from: any, to: any) => {
+      if (raced || !String(from).endsWith(".write-lock") || !String(to).includes(".tomb-")) return fs.renameSync(from, to);
+      raced = true;
+      writeFileSync(from, JSON.stringify({ pid: process.pid, nonce: "newer", ts: Date.now() }));
+      fs.renameSync(from, to);
+      writeFileSync(from, JSON.stringify({ pid: process.pid, nonce: "newcomer", ts: Date.now() }));
+    } } }).propose(profile("seatdummy"), "put-back") as any;
+    check("G3-085 a put-back never clobbers a lock taken since the claim caught a newer one; no tomb is left",
+      raced && !pb.ok && lockNonce() === "newcomer" && tombs().length === 0, JSON.stringify({ pb, lock: lockNonce(), tombs: tombs() }));
+    clearLock();
+
+    corpse("corpse-3");
+    const caught = onClaim((lock) => writeFileSync(lock, JSON.stringify({ pid: process.pid, nonce: "newer", ts: Date.now() })));
+    const rs = new SeatStore(OPT, LIB, {}, { lockTimeoutMs: 200, lockFs: { renameSync: caught.renameSync } }).propose(profile("seatdummy"), "restorer") as any;
+    check("…with no newcomer, the newer lock the claim caught is put back as it was (and the writer waits on it)",
+      caught.fired() && !rs.ok && lockNonce() === "newer" && tombs().length === 0, JSON.stringify({ rs, lock: lockNonce(), tombs: tombs() }));
+    clearLock();
+
+    corpse("corpse-5");
+    const noLinks = onClaim((lock) => writeFileSync(lock, JSON.stringify({ pid: process.pid, nonce: "newer", ts: Date.now() })));
+    const nl = new SeatStore(OPT, LIB, {}, { lockTimeoutMs: 200, lockFs: { renameSync: noLinks.renameSync,
+      linkSync: () => { const e: any = new Error("EPERM (injected: no hard links here)"); e.code = "EPERM"; throw e; } } }).propose(profile("seatdummy"), "no-links") as any;
+    check("…and on a filesystem with no hard links, the caught lock is put back by rename",
+      noLinks.fired() && !nl.ok && lockNonce() === "newer" && tombs().length === 0, JSON.stringify({ nl, lock: lockNonce(), tombs: tombs() }));
+    clearLock();
+
+    corpse("corpse-4");
+    const blank = onClaim((lock) => writeFileSync(lock, ""));
+    const bl = new SeatStore(OPT, LIB, {}, { lockTimeoutMs: 200, lockFs: { renameSync: blank.renameSync } }).propose(profile("seatdummy"), "blank") as any;
+    check("…and a caught lock that won't parse yet (a writer between its create and its write) is put back too, no tomb left",
+      blank.fired() && !bl.ok && existsSync(join(seatsDir, ".write-lock")) && readFileSync(join(seatsDir, ".write-lock"), "utf8") === "" && tombs().length === 0,
+      JSON.stringify({ bl, files: fs.readdirSync(seatsDir) }));
+    clearLock();
+
     // #105 round 3 — release-safety + commit gate: the lock is swapped to a
     // successor's mid-transaction (inside A's provenance append, after the
     // first gate). A must ABORT at the second gate — snapshot withheld, its

@@ -23,7 +23,9 @@ The design behind `server/seats.ts` (the server side of seat profiles; see also 
 - Every write is PROVENANCE-FIRST: the log line is appended before the snapshot renames, the in-memory store swaps only
   after both, and no caller reports success (or broadcasts) before the swap. A crash between log and snapshot leaves the
   log AHEAD, and startup folds it forward. A snapshot ahead of its log is a state with no receipt: quarantined, served as
-  missing, said loudly. Provenance is always a superset of applied state.
+  missing, said loudly. Provenance is always a superset of applied state. The same order holds across a power cut: the
+  log line is fsynced before the snapshot's temp is, and the directory after its rename; a log that won't sync withholds
+  the snapshot, and a fold-forward syncs the log before it rewrites the snapshot.
 - Two records at one revision in the log mean a forked history (a pre-lock writer or a hand edit). No fold order is
   defensible, so the store is quarantined until the operator reconciles.
 
@@ -42,13 +44,14 @@ precondition re-check, provenance append, snapshot rename, in-memory swap, relea
   process, so the lock is simply waited on, and the nonce keeps a release from touching a lock it did not mint.
 - **Breaking a dead lock is a rename-steal, not an unlink.** Rename is the atomic claim, so two breakers cannot both
   succeed; the tomb's nonce is checked against the record judged dead, and if the rename caught a newer (live) lock it is
-  put back and the breaker retries. The put-back is not atomic: on POSIX it can replace a lock another writer minted in
-  the gap (server/seats.ts acquireLock), so exclusion rests on the commit gates below, not on the break alone.
-- **Acquisition is a bounded spin** while the holder is live: timing out is an answer (the caller refuses with no state
-  touched), not a hang. The dead-holder branch retries without reading the deadline, so a dead lock that can't be
-  renamed spins forever (server/seats.ts acquireLock).
+  put back and the breaker retries. A tomb that won't parse (a lock caught between its create and its write) is put back
+  too. The put-back is a link, which refuses to replace a lock another writer minted in the gap (that newer lock's owner
+  then finds it gone and its commit gates refuse), so exclusion still rests on the commit gates below, not on the break
+  alone (server/seats.ts putBack). A filesystem with no hard links falls back to the rename.
+- **Acquisition is a bounded spin**, whether the holder is live or a dead lock that can't be claimed: timing out is an
+  answer (the caller refuses with no state touched), not a hang.
 - **The lock rides the real fs** even under fault injection: injected faults are the transaction's to survive, not the
-  lock's.
+  lock's. Only a race test's explicit `lockFs` reaches the lock's rename and link.
 - **Commit gates.** Immediately before each irreversible step (the log append, the snapshot rename) the writer checks the
   on-disk lock is still the one it minted. A liveness-verified lock cannot be stolen from a live holder, but if any path
   ever takes it anyway the transaction aborts. The check and the step are separate calls, so this narrows a breach to

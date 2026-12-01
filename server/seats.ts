@@ -1,4 +1,4 @@
-import { mkdirSync, existsSync, readFileSync, writeFileSync, renameSync, appendFileSync, statSync, openSync, closeSync, writeSync, unlinkSync } from "node:fs";
+import { mkdirSync, existsSync, readFileSync, writeFileSync, renameSync, appendFileSync, statSync, openSync, closeSync, writeSync, unlinkSync, linkSync } from "node:fs";
 import { join } from "node:path";
 import { validateProfile, profileStatus } from "../shared/seatcore.js";
 import { OPT_DIR, LIBRARY_DIR, PATCH_DIR } from "./config.ts";
@@ -21,6 +21,8 @@ export type SeatFs = {
   writeFileSync: typeof writeFileSync; renameSync: typeof renameSync;
   appendFileSync: typeof appendFileSync;
 };
+/** The lock's own rename and link, injectable apart from SeatFs (a race test's hook). */
+export type LockFs = { renameSync: typeof renameSync; linkSync: typeof linkSync };
 
 export type SeatVerdict = {
   pose: string; status: string;
@@ -58,10 +60,11 @@ export class SeatStore {
   private clipBases: string[];
   private vrmDirs: string[];
   private fs: SeatFs;
+  private lockFs: LockFs;
   private lockTimeoutMs: number;
 
   constructor(optDir: string, libraryDir: string, fsOverride: Partial<SeatFs> = {},
-    { lockTimeoutMs = 3000, patchDir = "" }: { lockTimeoutMs?: number; patchDir?: string } = {}) {
+    { lockTimeoutMs = 3000, patchDir = "", lockFs = {} }: { lockTimeoutMs?: number; patchDir?: string; lockFs?: Partial<LockFs> } = {}) {
     this.dir = join(optDir, "seats");
     this.file = join(this.dir, "profiles.json");
     this.logFile = join(this.dir, "profiles.log.jsonl");
@@ -69,6 +72,7 @@ export class SeatStore {
     this.clipBases = [patchDir, optDir, libraryDir].filter(Boolean).map((d) => join(d!, CLIP_REL));
     this.vrmDirs = [patchDir, optDir, libraryDir].filter(Boolean).map((d) => join(d!, "eidoverse/assets/vrms"));
     this.fs = { writeFileSync, renameSync, appendFileSync, ...fsOverride };
+    this.lockFs = { renameSync, linkSync, ...lockFs };
     this.lockTimeoutMs = lockTimeoutMs;
     this.reload();
   }
@@ -100,21 +104,28 @@ export class SeatStore {
         if (holder && Number.isInteger(holder.pid) && !SeatStore.pidAlive(holder.pid!)) {
           const tomb = `${this.lockFile}.tomb-${nonce}`;
           try {
-            renameSync(this.lockFile, tomb);
-            const claimed = JSON.parse(readFileSync(tomb, "utf8"));
-            if (claimed.nonce === holder.nonce) {
+            this.lockFs.renameSync(this.lockFile, tomb);
+            let claimed: any = null; try { claimed = JSON.parse(readFileSync(tomb, "utf8")); } catch { }
+            if (claimed?.nonce === holder.nonce) {
               console.error(`[seats] breaking dead writer's lock (pid ${holder.pid} no longer exists)`);
               unlinkSync(tomb);
-            } else {
-              try { renameSync(tomb, this.lockFile); } catch { try { unlinkSync(tomb); } catch { } }
+              continue;
             }
+            this.putBack(tomb);
           } catch { }
-          continue;
         }
         if (Date.now() >= deadline) return false;
         Bun.sleepSync(25);
       }
     }
+  }
+
+  private putBack(tomb: string) {
+    try { this.lockFs.linkSync(tomb, this.lockFile); }
+    catch (e: any) {
+      if (e?.code !== "EEXIST") { try { this.lockFs.renameSync(tomb, this.lockFile); return; } catch { } }
+    }
+    try { unlinkSync(tomb); } catch { }
   }
 
   private ownsLock(): boolean {
