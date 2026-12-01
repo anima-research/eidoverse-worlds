@@ -192,7 +192,8 @@ function endDrags() {
   for (const f of dragCancels) f();   // the gizmo's drag too
 }
 /** End a drag as Esc does: an armed one puts back all it holds (the samples end), writes nothing, and says so. A deselect, an
- *  undo, leaving build mode or a selection change mid-drag ends it so, then goes ahead (#352 review 8d7c6b9, points 2, 3). */
+ *  undo, a redo, a transform reset, leaving build mode or a selection change mid-drag ends it so, then goes ahead (#352 review
+ *  8d7c6b9, points 2, 3). */
 function cancelDrag() {
   const d = dragging; dragging = null;
   if (!d?.armed) return false;

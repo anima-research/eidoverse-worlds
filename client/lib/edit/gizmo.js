@@ -224,7 +224,7 @@ function cancelDrag() {
 
 export function initGizmo() {
   setEscapeHook(cancelDrag);
-  onDragCancel(() => { if (!cancelled) cancelDrag(); });   // a deselect or an undo mid-drag (build.js deselect)
+  onDragCancel(() => { if (!cancelled) cancelDrag(); });   // a deselect, an undo, a redo or a reset mid-drag (build.js endDrags)
   registerSystem('gizmo', sync, { every: 4 });   // selection/tool/lock changes are rare; a few frames' lag is invisible
   // a drag in hand is posed and relayed every frame, as the mesh drag is (updateBuild): TransformControls sends objectChange
   // only when the pointer moves, and a handle held still must keep its claims (the lead's and the followers' round-robin)

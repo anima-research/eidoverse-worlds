@@ -687,7 +687,7 @@ try {
       await key("KeyG", { altKey: true });
       const reset = await waitDisk(() => !near(pose("mm-box"), B0), 6000); await onRecord("mm-box");
       const afterReset = await stripBack();
-      // the reset undone and the box selected again: the same for a redo of it
+      // the reset undone (writes.js's undo, which leaves the selection) and the box's select() run again: the same for a redo of it
       await page(`await (await import('/lib/edit/writes.js')).undo(); return true;`); await waitDisk(() => near(pose("mm-box"), B0), 6000); await onRecord("mm-box");
       await page(`(await import('/lib/edit/build.js')).select('mm-box'); return true;`);
       const canRedo = await waitFor(`globalThis.__editWrites().redo.length > 0`), shown2 = await stripBack();
