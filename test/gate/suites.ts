@@ -495,6 +495,17 @@ export const BROWSER = ["browser", "clone-discard", "comps-parity", "world-card"
 export const laneOf = (name: string): Lane => (CORE.includes(name) ? "core" : BROWSER.includes(name) ? "browser" : "main");
 // the order the gate runs them: core (in CORE's order), then main, then browser
 export const ORDER = [...CORE, ...SUITES.map(([n]) => n).filter((n) => laneOf(n) === "main"), ...SUITES.map(([n]) => n).filter((n) => laneOf(n) === "browser")];
+/** Each name that `names` holds more than once, once each. */
+const repeated = (names: string[]) => [...new Set(names.filter((n, i) => names.indexOf(n) !== i))];
+/** What is wrong with the suite lists themselves: a name SUITES, CORE or BROWSER holds twice, or a lane naming no suite.
+ *  GATE-MANIFEST has no row numbers, so two PRs that add the same name would otherwise merge cleanly. The manifest
+ *  commands and the gate's preflight both refuse these (PG31). */
+export function shapeProblems(suites: [string, string, number][], core: string[], browser: string[]): string[] {
+  return [...repeated(suites.map(([n]) => n)).map((n) => `SUITES has more than one suite named "${n}". Give each suite its own name`),
+    ...repeated(core).map((n) => `CORE lists "${n}" more than once`), ...repeated(browser).map((n) => `BROWSER lists "${n}" more than once`),
+    ...core.filter((n) => !suites.some(([s]) => s === n)).map((n) => `CORE names "${n}", which is not a suite`),
+    ...browser.filter((n) => !suites.some(([s]) => s === n)).map((n) => `BROWSER names "${n}", which is not a suite`)];
+}
 
 /** The local files `f` imports, transitively, itself included (tools/ and test/ only; harness.ts is a door, not the suite's code).
  *  Separators are matched either way: on Windows a resolved path uses `\\`, and a `/`-only test stopped the walk there. */
