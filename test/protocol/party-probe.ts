@@ -94,10 +94,15 @@ try {
   await evalJson(`(() => { const s = document.querySelector('#splash'); if (s) s.style.pointerEvents = 'none'; return true; })()`);
   check("boot: a world", await waitFor(`import('/lib/net.js').then((m) => m.replicaActive())`));
   await waitFor(`import('/lib/player/mybody.js').then((m) => !!m.getMe())`, 30000);
-  // the time budget (run.ts EXPECT) assumes WebGPU: a page that fell back to WebGL draws in software for the whole run
-  // (~720 s on ubuntu-latest), so say so at boot, by name, rather than as a timeout
-  const renderer = await evalJson(`import('/lib/core.js').then((c) => [c.backendName(), !!globalThis.__gpuLost?.fired])`);
-  if (!shotDir) check("(setup) the page runs on WebGPU, as this suite's time budget assumes", renderer?.[0] === "webgpu", { backend: renderer?.[0], stoppedAfterDeviceLoss: renderer?.[1] });
+  // the time budget (run.ts EXPECT) can't absorb software WebGL: a page that fell back to it draws in SwiftShader for the
+  // whole run (~720 s on ubuntu-latest). End the run here, by name, rather than at the timeout. WebGPU passes, drawing
+  // or not, and so does WebGL on a real GPU; PARTY_SHOTS forces WebGL on purpose.
+  const gpu = await evalJson(`import('/lib/core.js').then((c) => { const gl = c.renderer.backend?.gl, ext = gl?.getExtension('WEBGL_debug_renderer_info');
+    return { backend: c.backendName(), device: ext ? String(gl.getParameter(ext.UNMASKED_RENDERER_WEBGL)) : null, stopped: !!globalThis.__gpuLost?.fired }; })`);
+  if (!shotDir && gpu?.backend === "webgl" && /swiftshader|llvmpipe|software/i.test(gpu.device ?? "")) {
+    check("(setup) the page isn't on software WebGL, which this suite's time budget can't absorb", false, gpu);
+    await die(1, `the page fell back to software WebGL (${gpu.device}): the run would outlast its timeout`);
+  }
   const T0 = Date.now();
   const ONLY = (process.env.PARTY_ONLY ?? '').split(',').filter(Boolean);   // PARTY_ONLY=B5,S4 runs just those (a re-check); a stage may need an earlier one's thing (B4 selects B2's box2)
   const stage = async (id: string, fn: () => Promise<void>) => { if (ONLY.length && !ONLY.includes(id)) return; console.log(`  · ${id} at ${((Date.now() - T0) / 1000).toFixed(0)} s`); try { await fn(); } catch (e) { check(`${id} (the stage threw)`, false, String(e?.message ?? e)); } };
