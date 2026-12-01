@@ -1,7 +1,3 @@
-// capnotice — the notices that are true of this whole visit (a reduced backend, a GPU that reset under us, a sky that
-// had to simplify) as CHIPS on the status strip (statuschips.js) beside the ∃'s mic/ear glyphs, not a card over the
-// world. A chip stays for the visit; a click opens its full text with "got it" (folds it) and "don't show again"
-// (gone for good). At rest a chip covers nothing, so it needs no auto-dismiss.
 import { backendName } from '../core.js';
 import { bus } from '../base.js';
 import { takeGpuRecovered, recentGpuLosses } from '../render/gpulost.js';
@@ -21,8 +17,6 @@ export const WEBGL = {
 
 function dismissed() { try { return new Set(JSON.parse(localStorage.getItem(LS) || '[]')); } catch { return new Set(); } }
 
-// the one notice that can't be silenced for good: the page stopped reloading and draws nothing, so a
-// remembered 'don't show again' would leave it black and unexplained. It also opens itself, for the same reason.
 const ESSENTIAL = new Set(['gpu-stop']);
 
 function show(key, { level = 'attn', label, title, body, dismissAs = [key] }) {
@@ -49,7 +43,7 @@ export function initCapNotice() {
         `${n > 1 ? ` — ${n} times in the last 15 minutes` : ''}. If it keeps happening, lower the sky or render quality in video settings.` });
   }
   bus.on('gpu-lost-stop', ({ rule } = {}) => {
-    clearStatusChip('gpu-recovered');   // one chip for the GPU: the newer, worse news replaces it
+    clearStatusChip('gpu-recovered');
     const n = recentGpuLosses();
     show('gpu-stop', { level: 'err', label: `graphics lost${times(n)}`, title: 'Graphics lost again',
       body: `The GPU reset again (${rule ?? 'twice in two minutes'}), so the page stopped reloading on its own. Reload when you are ready, ideally with lower sky or render quality.` });

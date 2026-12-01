@@ -1,5 +1,3 @@
-// The action row for a client with no body: actionbar.js's vocabulary (animnames.js) as a wrapping
-// row of buttons. Not a reuse of actionbar.js, whose frame, snapping and XR panel all pull the engine.
 import { ANIM_ORDER, ANIM_ICONS } from './animnames.js';
 import { bus } from '../base.js';
 
@@ -15,8 +13,6 @@ export function initLiteActions(host, gesture) {
   const paint = () => {
     row.textContent = '';
     if (!ANIM_ORDER.length) {
-      // The vocabulary is hydrated from defs over the network, so an empty table is
-      // "not yet", not "none" — say so rather than rendering an empty strip.
       const w = document.createElement('span');
       w.className = 'lite-actions-wait';
       w.textContent = 'loading actions\u2026';
@@ -33,8 +29,6 @@ export function initLiteActions(host, gesture) {
       b.textContent = ANIM_ICONS[name] ?? GLYPH_FALLBACK;
       b.addEventListener('click', () => {
         gesture(name);
-        // Local echo: on a phone there is no avatar to watch, so the button itself has
-        // to be the feedback that the tap registered.
         b.classList.add('fired');
         setTimeout(() => b.classList.remove('fired'), 600);
       });
@@ -43,7 +37,7 @@ export function initLiteActions(host, gesture) {
   };
 
   paint();
-  bus.on('animnames-updated', paint);   // defs can land after us, and can be re-pushed live
+  bus.on('animnames-updated', paint);
   host.appendChild(row);
   return row;
 }

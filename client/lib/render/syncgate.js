@@ -81,11 +81,10 @@ export function entityOf(o) {
 const session = () => { try { return globalThis.sessionStorage ?? null; } catch { return null; } };
 
 const SLOW_MS = 250;
-const GIANT_FS = 400000;   // chars of fragment source: only the sky's cloud programs are this big
+const GIANT_FS = 400000;
 // the world's own pass: no user target bound, or the target three binds for it (its tone-mapping framebuffer, the XR
 // eye target). Anything else is someone's target.
 const isWorldPass = (rt) => rt === null || !!rt?.isPostProcessingRenderTarget || !!rt?.isXRRenderTarget;
-// the nearest named ancestor, with the path length — most three children are anonymous under a named root
 const named = (o) => { for (let n = o, d = 0; n && d < 6; n = n.parent, d++) if (n.name) return d ? `${n.name}›${d}` : n.name; return '(unnamed)'; };
 
 export function installSyncGate(renderer, { tee = () => {}, gate = true, budgetParam = null, store = session() } = {}) {
@@ -215,7 +214,6 @@ export function installSyncGate(renderer, { tee = () => {}, gate = true, budgetP
       // pipeline exists it resolves at once, linked or not.
       if (mine.length && fsLen > GIANT_FS) {
         const pipe = renderObject.pipeline;
-        // a program whose material is disposed (its sky torn down while linking) holds nobody up
         const mat = renderObject.material;
         const gone = new Promise((res) => { const h = () => { mat?.removeEventListener?.('dispose', h); res(); }; mat?.addEventListener?.('dispose', h); });
         const p = Promise.race([Promise.all(mine).catch(() => {}), gone]).finally(() => pendingGiant.delete(p));
@@ -241,11 +239,8 @@ export function installSyncGate(renderer, { tee = () => {}, gate = true, budgetP
         lights: renderObject.lightsNode?.getLights?.()?.length ?? null,
       };
       if (ms >= SLOW_MS) stats.slow.push(row);
-      // a BLOCKING build over a second (or a giant one into a target): name the target and the caller's stack.
-      // The stack is only taken on this rare path.
       const who = (giantAside || (!deferring && ms >= 1000)) ? ` into ${(() => { const t = renderer.getRenderTarget(); return t ? `${t.texture?.name || t.constructor?.name || 'target'} ${t.width}x${t.height}` : 'canvas'; })()} via ${(() => { const L = Error.stackTraceLimit; Error.stackTraceLimit = 60; try { return String(new Error().stack ?? ''); } finally { Error.stackTraceLimit = L; } })().split('\n').slice(3, 40).map((l) => l.trim().replace(/^at /, '').replace(/\(?https?:\/\/[^/]+\/(lib\/)?/, '').replace(/\)$/, '')).join(' < ')}` : '';
       if (ms >= SLOW_MS || row.fs > 60000) tee(`[syncgate] render-path build ${row.ms} ms${deferring ? ' (deferred link)' : ' (BLOCKING)'} ${row.object} ${row.material} vs ${row.vs} fs ${row.fs} chars skinned=${row.skinned} morphs=${row.morphs} lights=${row.lights}${who}`, ms >= 1000);
-      // how long a big deferred program took to link, i.e. how long its object stayed off screen
       if (deferring && row.fs > 60000 && mine.length) Promise.all(mine).then(
         () => tee(`[syncgate] linked after ${(performance.now() - t0).toFixed(0)} ms: ${row.object} ${row.material} fs ${row.fs} chars`),
         (e) => tee(`[syncgate] link FAILED after ${(performance.now() - t0).toFixed(0)} ms: ${row.object} fs ${row.fs}: ${e?.message ?? e}`));
@@ -254,9 +249,6 @@ export function installSyncGate(renderer, { tee = () => {}, gate = true, budgetP
   };
 
   tee(`[syncgate] installed: parallel-compile ${stats.parallel ? 'yes' : 'NO (gate inert: links block)'}; gate ${gate ? 'on' : 'off (?syncgate=0, census only)'}; shader budget ${stats.budgetKB} KB per stage (${stats.budgetSource})${stats.safeBoot ? '; a recovery boot after a graphics reset during a large shader compile: a raised world budget is not used this visit' : ''}`);
-  // resolves when every giant link pending now has landed. Never gives up (drawing with an unlinked giant program
-  // leaves a baked target black; cold links have run for minutes): every tickMs it tees what the GL reports, and a
-  // dead context is gpulost's to recover.
   stats.whenGiantLinked = (tickMs = 120000) => {
     const list = [...pendingGiant];
     if (!list.length) return Promise.resolve(true);
