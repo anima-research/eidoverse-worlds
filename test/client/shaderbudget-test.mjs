@@ -200,4 +200,19 @@ function rig({ budgetParam = null, store = new Store(), parallel = true } = {}) 
     ok('T4 entityOf: the nearest entityId up the parents; an antra/instances copy\'s instancesOf; null when neither', SG.entityOf(part) === 'crate' && SG.entityOf(copy) === 'tree' && SG.entityOf({ userData: {}, parent: null }) === null);
   }
 }
+{
+  const GN = await import('../../client/lib/ui/graphics-notice.js').catch(() => null);
+  ok('N0 the graphics notice is decided by a pure function (graphicsNotice)', typeof GN?.graphicsNotice === 'function');
+  if (GN) {
+    const budget = { kb: 500, source: 'world', defaultKB: 256, worldKB: 500, refused: 1, sky: 1, plainKB: 500, skyKB: 500 };
+    const skyMsg = 'Clouds are off on this visit.';
+    const notice = (off) => GN.graphicsNotice({ budget, skyMsg, dismissed: new Set(off), owner: false });
+    const both = notice([]), noLimit = notice(['shader-limit']), noSky = notice(['sky']), none = notice(['sky', 'shader-limit']);
+    ok('N1 a raised world with a refused sky: one chip with both, and its "don\'t show again" covers both topics',
+      both && both.body.includes(skyMsg) && /raised its shader limit to 500 KB/.test(both.body) && JSON.stringify(both.dismissAs) === '["sky","shader-limit"]', both);
+    ok('N2 the shader-limit news dismissed: the sky\'s line still shows', noLimit && noLimit.body.includes(skyMsg) && !/raised/.test(noLimit.body) && noLimit.label === 'sky simplified', noLimit);
+    ok('N3 the sky\'s news dismissed: the shader-limit line still shows', noSky && !noSky.body.includes(skyMsg) && /raised/.test(noSky.body) && noSky.label === 'shader limit raised', noSky);
+    ok('N4 both dismissed: no chip', none === null, none);
+  }
+}
 S.done();

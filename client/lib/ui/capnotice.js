@@ -9,6 +9,7 @@ import { statusChip, clearStatusChip } from './statuschips.js';
 import { net } from '../net.js';
 import { isOwner } from '../../../shared/protocol/roles.js';
 import { shaderBudgetState } from '../realize/shaderbudget.js';
+import { graphicsNotice } from './graphics-notice.js';
 
 const LS = 'ew-capnotice-dismissed';
 export const WEBGL = {
@@ -55,20 +56,8 @@ export function initCapNotice() {
   });
   let skyMsg = null, budget = shaderBudgetState();
   const paintGraphics = () => {
-    const off = dismissed(), skyNews = !off.has('sky'), limitNews = !off.has('shader-limit');
-    const b = budget, plain = b && limitNews ? b.refused - b.sky : 0, raised = limitNews && !!b && b.worldKB != null && b.worldKB > b.defaultKB;
-    const sky = !skyNews ? null : skyMsg ?? (b?.sky ? (b.source === 'param' ? `The sky is drawn more simply on this visit. Its shader is over this page's WebGL limit of ${b.skyKB} KB per shader, set with ?shaderkb.`
-      : b.skyKB < b.defaultKB ? `The sky is drawn more simply on this visit. Its shader is over this world's WebGL limit of ${b.skyKB} KB per shader.`
-      : `The sky is drawn more simply on this visit. The engine's own sky shader is over the WebGL limit of ${b.skyKB} KB per shader.`) : null);
-    if (!sky && !plain && !raised) { clearStatusChip('sky'); return; }
-    const lines = [sky];
-    if (plain) lines.push(`${plain === 1 ? 'One shader here is' : `${plain} shaders here are`} too big for ${b.source === 'param' ? 'this page\'s' : 'this world\'s'} WebGL limit of ${b.plainKB} KB per shader, so the things that use ${plain === 1 ? 'it' : 'them'} are drawn more simply. WebGPU has no such limit.`);
-    if (raised) lines.push(`This world's owner raised its shader limit to ${b.worldKB} KB (the default is ${b.defaultKB} KB). On WebGL, a large shader can still pause this browser while it compiles.`
-      + (b.source === 'safe' ? ` This visit uses ${b.defaultKB} KB instead, because the last graphics reset happened while a large shader was compiling.` : ''));
-    if (plain && b.source === 'param') lines.push('This page sets its own shader limit with ?shaderkb, which overrides the world\'s.');
-    else if (plain && net.myRights && isOwner(net.myRights)) lines.push('A smaller shader fits. You can raise the limit in World Settings › World › Capacity; it applies after a reload, and a larger shader can freeze WebGL visitors\' browsers while it compiles.');
-    const label = plain ? 'graphics simplified' : sky ? 'sky simplified' : 'shader limit raised';
-    show('sky', { label, title: label[0].toUpperCase() + label.slice(1), body: lines.filter(Boolean).join(' '), dismissAs: [...(sky ? ['sky'] : []), ...(plain || raised ? ['shader-limit'] : [])] });
+    const n = graphicsNotice({ budget, skyMsg, dismissed: dismissed(), owner: !!net.myRights && isOwner(net.myRights) });
+    if (n) show('sky', n); else clearStatusChip('sky');
   };
   bus.on('your-rights', () => paintGraphics());
   bus.on('sky-degraded', ({ msg } = {}) => { if (msg) { skyMsg = msg; paintGraphics(); } });
