@@ -174,6 +174,8 @@ export const SUITES: [string, string, number][] = [ // name, file, tail lines to
   ["shader-emit", "client/shader-emit-test.ts", 1], // …and that graph as the renderer's nodes: one vocabulary with the language, every function in every argument form builds
   ["instances", "shared/instances-test.ts", 1], // the draft antra/instances: every viewer derives the same copies from the same value; each scatter shape; malformed is absent
   ["gpulost", "client/gpulost-test.mjs", 1], // after a lost GPU the page reloads once, never loops, and drops the XR boot flag (gpulost.js)
+  ["shaderbudget", "client/shaderbudget-test.mjs", 1],
+  ["shader-refused", "server/shader-refused-test.ts", 1],
   ["render-aside", "client/render-aside-test.mjs", 1], // renderAside: an off-eye render while presenting leaves the XR state as it was
   ["quadcolour", "client/quadcolour-test.mjs", 1], // the VR panel grade (quadgrade.js) as numbers: the JS twin of the shader
   ["headset-seen", "client/headset-seen-test.mjs", 1], // the stored headset bit is history, and says so (#197)

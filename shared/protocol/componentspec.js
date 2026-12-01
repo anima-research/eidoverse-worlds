@@ -516,16 +516,18 @@ export const COMPONENTS = {
   // gates against a world nobody can load, not targets. POLICY numbers (PROTOCOL §9.2): no pinned default; absent, a field
   // is this server's current default (authority/capacity.js CAPACITY), and the owner's ceiling is CAPACITY_CEILING
   capacity:  { on: "world",
-               fields: { entities: "int", guestEntities: "int", avatar: "int" },
-               ranges: { entities: { min: 1 }, guestEntities: { min: 0 }, avatar: { min: 1 } },
-               units: { entities: "entities", guestEntities: "entities", avatar: "entities" },
+               fields: { entities: "int", guestEntities: "int", avatar: "int", shaderKB: "int" },
+               ranges: { entities: { min: 1 }, guestEntities: { min: 0 }, avatar: { min: 1 }, shaderKB: { min: 1 } },
+               units: { entities: "entities", guestEntities: "entities", avatar: "entities", shaderKB: "KB of generated shader source, per stage" },
                absentMeans: { entities: "this server's current default (schema reports it); it may change",
                               guestEntities: "this server's current default (schema reports it); it may change",
-                              avatar: "this server's current default (schema reports it); it may change. Not enforced yet" },
+                              avatar: "this server's current default (schema reports it); it may change. Not enforced yet",
+                              shaderKB: "the engine's default (schema reports it); it may change" },
                docs: { entities: "the whole world's entities: every one but @world, sockets included (absent: this server's default; at most the server's ceiling)",
                        guestEntities: "all account-less people's entities together: what people without an account made that still stands here, sockets included (absent: this server's default)",
-                       avatar: "one worn avatar's entity tree, at most: the largest one avatar may be, checked when it's worn and not counted in entities (absent: this server's default); not enforced yet: no avatar trees exist" },
-               help: "on @world (owner): how much this world holds: {entities (the whole world's entities, every one but @world, sockets included), guestEntities (all account-less people's entities together), avatar (one worn avatar's entity tree at most, checked when worn, not counted in entities; not enforced yet)}. Each is optional: absent, it is this server's current default, and no field may go above the server's ceiling (schema reports both). One thing holds at most 64 sockets. A gate against a world nobody can load, not a target: a create past entities or guestEntities is refused (full)" },
+                       avatar: "one worn avatar's entity tree, at most: the largest one avatar may be, checked when it's worn and not counted in entities (absent: this server's default); not enforced yet: no avatar trees exist",
+                       shaderKB: "The most generated source one shader stage may have, in KB. On WebGL, a visitor's client draws anything with a longer shader using a plain material, so a shader over the limit can't freeze their browser. Absent, the engine's default applies. There is no ceiling, and WebGPU isn't checked." },
+               help: "on @world (owner): how much this world holds: {entities (the whole world's entities, every one but @world, sockets included), guestEntities (all account-less people's entities together), avatar (one worn avatar's entity tree at most, checked when worn, not counted in entities; not enforced yet), shaderKB (one shader stage's generated source at most, in KB: a WebGL visitor's client draws a longer one plain)}. Each is optional: absent, it is this server's current default, and no field but shaderKB may go above the server's ceiling (schema reports both). One thing holds at most 64 sockets. A gate against a world nobody can load, not a target: a create past entities or guestEntities is refused (full)" },
   // policy numbers like capacity: absent is this server's default (authority scriptDefaults()), never above its ceiling
   // (scriptCeiling()). Who may install is the role's `scripts` permission, not a setting here
   "script-settings": { on: "world", fields: { run: "bool", max: "int", budget: "int", cpu: "int" },

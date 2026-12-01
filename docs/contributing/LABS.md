@@ -25,3 +25,24 @@ what lasts; most of the files were cut on 2026-10-15 (`git show --stat e414ab3d`
 `tools/surface-parity.ts` (see `SURFACE-PARITY.md`) is the lab-shaped tool that became a harness: it copies
 a world, opens it in two client trees, and diffs the pixels. Start a new lab from its world-copy and
 headless-client scaffolding rather than from scratch.
+
+## The shader budget lab
+
+`test/labs/shaderbudget.lab.mjs` drives the real client on headless Chromium's WebGL 2 (SwiftShader) and counts every
+`shaderSource`, `compileShader` and `linkProgram` call. It is not gated; the gated rows are
+`test/client/shaderbudget-test.mjs` and `test/server/shader-refused-test.ts`. It has three arms:
+
+- `plain`: the world's `capacity.shaderKB` is set to 50. A lit thing, a thing sharing its material and an
+  `antra/instances` thing are refused and drawn plain. The chip and the flight recorder say so.
+- `recovery`: a raised world limit, and the next boot after a marked or an unmarked context loss.
+- `sky`: the default limit with clouds `medium`. The cloud programs are refused, never compiled, the sky falls to
+  cloudless and paints, and the ordinary-material headroom pin is checked.
+
+```sh
+bun test/labs/shaderbudget.lab.mjs                        # plain and recovery, about a minute on Linux
+SB_ARMS=sky bun test/labs/shaderbudget.lab.mjs            # the sky, about two minutes
+SB_ARMS=sky bun test/labs/shaderbudget.lab.mjs --mutate-no-fall   # the sky's responder removed: its rows go red
+```
+
+Run it under a memory guard: headless Chromium renders on the CPU. A host whose Chromium has no WebGL 2 context marks
+every row n/a.

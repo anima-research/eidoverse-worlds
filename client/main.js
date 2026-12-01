@@ -22,6 +22,7 @@ import { initWorldQuad } from './lib/xr/worldquad.js';
 import { foldParity } from './lib/debug/parity.js';
 import { initModelsRealizer, reconcileModels, residencyDebug, setResidencyFocus, drainPromoteTail } from './lib/realize/models.js';
 import { initEnvironmentRealizer } from './lib/realize/environment.js';
+import { initShaderBudget } from './lib/realize/shaderbudget.js';
 import { initSocialRealizer } from './lib/realize/social.js';
 import { initStructureRealizer } from './lib/realize/structure.js';
 import { initStructureUI } from './lib/edit/structure_ui.js';
@@ -160,6 +161,7 @@ setSnapReadiness(async (follow) => {
 });
 // The realizers project folded state into the scene; wired before connect() so the first snapshot's hydrated event
 // finds them listening. livechat.js takes the fold-inert live verbs off the 'live-entry' bus.
+initShaderBudget();
 initModelsRealizer();
 initEnvironmentRealizer();
 initSocialRealizer();
@@ -376,7 +378,7 @@ wireNet({
   onSnapshotDone: () => {},
 });
 
-bus.on('sky-degraded', ({ msg }) => toast(msg, 'warn', 12000));
+bus.on('sky-degraded', ({ msg, shader }) => { if (!shader) toast(msg, 'warn', 12000); });
 
 initOccupants();   // seat-profile verdicts (#101): fetch on boot, refresh on the two update events
 

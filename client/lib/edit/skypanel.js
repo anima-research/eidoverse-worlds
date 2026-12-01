@@ -12,7 +12,7 @@ import { previewSky, skyArgs, skyImpl, WEATHERS, CLOUDS, SKY_QUALITY, skyQuality
 import { GRASS_QUALITY, getGrassQuality, setGrassQuality,
   getGrassDensity, getGrassShed, getGrassApplied } from '../terrain.js';
 import { MODEL_QUALITY } from '../render/lod_policy.js';
-import { loggedSky, skyPreviewing, skyRendering, skyDegraded, getCloudQuality } from '../sky/sky.js';
+import { loggedSky, skyPreviewing, skyRendering, skyDegraded, getCloudQuality, cloudsOffByBudget } from '../sky/sky.js';
 import { effectiveClock } from '../../../shared/forecast.js';
 import { stateLines } from '../ui/statelines.js';
 import { modelQuality, dialModelQuality } from '../realize/models.js';
@@ -74,7 +74,7 @@ export function paintSky(body) {
     // Unsaved edits and no preview: a log landed on top of it (applySky ends a preview). Said, not re-previewed: that
     // would hide the sky someone just shared the moment it arrived. Touching any control previews the edits again.
     else if (commit.classList.contains('dirty')) you.push("your unsaved edits aren't shown — a new sky was logged");
-    if (!basic && getCloudQuality() === 'off' && clouds !== 'clear') you.push('no clouds (your clouds⚙ is off)');
+    if (!basic && getCloudQuality() === 'off' && clouds !== 'clear') you.push(cloudsOffByBudget() ? 'no clouds (the shader limit: see the sky chip)' : 'no clouds (your clouds⚙ is off)');
     if (skyDegraded() && a.system !== 'skymesh') you.push("the basic sky (this GPU can't run the full one)");
     lines.set(parts.join(' · '), you.join(' · '));
   };

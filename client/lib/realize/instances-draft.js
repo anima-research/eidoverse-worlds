@@ -18,6 +18,7 @@ import { meshes } from './material_draft.js';
 registerDraft(INSTANCES, { title: 'Instances', summary: 'draw it many times: copies placed by hand, or scattered by a seed (a draft this client reads)', category: 'Look',
   blank: { scatter: { count: 12, shape: 'ring', radius: 4 } }, applies: (ent) => ent?.model != null || (ent?.mesh && typeof ent.mesh === 'object') });
 
+const drawn_ = (m) => globalThis.__syncGate?.drawable?.(m) ?? m;
 const drawn = new Map();   // id → {obj, spec, value, parts: [{inst, src, rel}], hid: [mesh], at: Matrix4 (where the ground was read), groundAt}
 const _m = new THREE.Matrix4(), _inv = new THREE.Matrix4(), _p = new THREE.Vector3(), _q = new THREE.Quaternion(), _s = new THREE.Vector3(), _t = new THREE.Matrix4();
 
@@ -52,7 +53,7 @@ function build(id) {
   obj.updateWorldMatrix(true, true); _inv.copy(obj.matrixWorld).invert();
   const d = { obj, spec, value, sig: sigOf(srcs), parts: [], hid: [], at: new THREE.Matrix4(), groundAt: 0 };
   for (const src of srcs) {
-    const inst = new THREE.InstancedMesh(src.geometry, src.material, spec.count);
+    const inst = new THREE.InstancedMesh(src.geometry, drawn_(src.material), spec.count);
     inst.name = 'instances'; inst.matrixAutoUpdate = false; inst.castShadow = src.castShadow; inst.receiveShadow = src.receiveShadow; inst.layers.mask = src.layers.mask;
     // the toolkit's weather sweeps skip it (its material is the thing's, already dressed), and nothing fits a collider to it
     Object.assign(inst.userData, { instancesOf: id, noWet: true, noCloudShadow: true, collision: false, noMaterialOverride: true });
@@ -75,7 +76,8 @@ function follow(d) {
   obj.updateWorldMatrix(true, false);
   const vis = shown(obj);
   for (const p of d.parts) {
-    if (p.inst.material !== p.src.material) p.inst.material = p.src.material;   // an override or a shader arrived on the thing, or left
+    const want = drawn_(p.src.material);
+    if (p.inst.material !== want) p.inst.material = want;   // an override or a shader arrived on the thing, or left
     if (p.inst.geometry !== p.src.geometry) { p.inst.geometry = p.src.geometry; p.inst.computeBoundingSphere(); p.inst.computeBoundingBox(); }   // reshaped in place
     p.inst.matrix.copy(obj.matrixWorld); p.inst.matrixWorld.copy(obj.matrixWorld); p.inst.visible = vis;
   }

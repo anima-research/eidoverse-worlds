@@ -220,6 +220,7 @@ export async function setCloudQuality(level, { persist = true, capFlip = false }
   }
   else if (persist && xrPresenting && xrCappedFrom) { xrCappedFrom = null; bus.emit('cloud-cap', null); }   // a deliberate uncapped choice in the headset replaces the cap's memory
   if (persist) localStorage.setItem('ew-cloud-quality', level);   // choosing the level already running is still a choice
+  if (persist && level === 'off' && cloudsOffByLimit) { cloudsOffByLimit = false; bus.emit('sky-state'); }
   // choosing the running tier again also cancels a tier queued while the sky was arriving
   if (level === cloudQuality) { heldQuality = null; if (pendingTier) { pendingTier = null; tee(`[sky] queued tier cancelled: staying ${level}`); } return; }
   if (xrPresenting && !capFlip) {   // capFlip: the VR cap's own entry flip, the one change let through
@@ -528,7 +529,7 @@ async function renderEidoverse(a) {
   try { await ensureSkyBake(); } finally { bake.end(); }
   phase('bake');
   if (bakedActive()) await whenBakeReady();
-  if (fresh) hideInterimSky();   // fresh only: a 1 Hz re-apply must not hide a size swap's gradient
+  if (fresh && refusedBuild !== skyApi) hideInterimSky();   // fresh only: a 1 Hz re-apply must not hide a size swap's gradient
   resolveSkyWarm();
 }
 
@@ -547,9 +548,11 @@ async function finishSky(api) {
   }
   phase('bake');
   if (bakedActive()) await whenBakeReady();
+  if (refusedBuild === api) return keepRefusedRung(api);
   // no baked dome (the high tier, a failed attach): the live domes are the sky; compile them off the render path first
   if (!bakedActive() && skyApi === api) await compileLiveDomes();
   if (skyApi !== api) return;
+  if (refusedBuild === api) return keepRefusedRung(api);
   // a baked tier chosen while the live domes compiled (the VR cap): arrive as that tier, never showing the live march
   if (!bakedActive() && pendingTier && BAKED_TIERS[pendingTier]) {
     tee(`[sky] arriving as ${pendingTier} (chosen while the live domes compiled): baked, the live march never shown`);
@@ -559,6 +562,7 @@ async function finishSky(api) {
     try { await ensureSkyBake(); } catch (e) { report('sky bake', e); } finally { late.end(); }
     if (bakedActive()) await whenBakeReady();
     if (skyApi !== api) return;
+    if (refusedBuild === api) return keepRefusedRung(api);
   }
   if (!bakedActive()) releaseLiveDomes();   // compiled above: safe to show
   interimFor = null;
@@ -566,6 +570,14 @@ async function finishSky(api) {
   tee(`[sky] the real sky is up (${bakedActive() ? 'baked dome' : 'live domes'}); the interim gradient is gone`);
   markSkyUp();
   if (!BAKED_TIERS[cloudQuality] && capPrebuiltFor !== api) prebuildCapBakeWhenHeadset(api);   // a build that wasn't under the splash
+}
+
+function keepRefusedRung(api) {
+  if (refusedRung !== 'gradient' || skyApi !== api) return;
+  interimFor = null;
+  markSkyUp();
+  announceBusy();
+  tee('[sky] the real sky is up (the plain gradient: the cloudless shader was over the shader budget)');
 }
 
 // Entering VR from 'high': the cap swaps to 'medium' at entry, and compiling its bake program then left the headset
@@ -644,7 +656,7 @@ async function worldSettled() {
 // xr.js's entry curtain and by `arriving` above.
 let swapping = 0, busyShown = false;
 function announceBusy() {
-  const b = interimSkyShown() || swapping > 0 || bakedRefreshing();
+  const b = (interimSkyShown() && !(refusedRung === 'gradient' && refusedBuild === skyApi)) || swapping > 0 || bakedRefreshing();
   if (b !== busyShown) { busyShown = b; bus.emit('sky-busy', b); }
 }
 bus.on('sky-interim', announceBusy);
@@ -696,6 +708,7 @@ async function swapTierInner(from, to) {
     bakePending = true;
     try { await ensureSkyBake(); } catch (e) { report('sky tier swap', e); }
     if (bakedActive()) await whenBakeReady();
+    if (refusedBuild === api) return false;
     // a newer choice arrived while this baked: the queued swap owns the sky now, so leave the gradient/hold up for it
     if (skyApi !== api) return false;
     if (cloudQuality !== to) return 'superseded';
@@ -704,7 +717,7 @@ async function swapTierInner(from, to) {
   } else if (!T) {
     // the baked dome stays up while the live domes compile off the render path; then they replace it
     await compileLiveDomes();
-    if (skyApi !== api || BAKED_TIERS[cloudQuality]) return false;
+    if (skyApi !== api || BAKED_TIERS[cloudQuality] || refusedBuild === api) return false;
     detachBakedDome();
     hideInterimSky();                   // a superseded bake swap may have left the gradient up
     scheduleEnvBake({ force: true });   // the live tier's own env-IBL
@@ -715,6 +728,7 @@ async function swapTierInner(from, to) {
     bakePending = true;
     try { await ensureSkyBake(); } catch (e) { report('sky tier swap', e); }
     if (bakedActive()) await whenBakeReady();
+    if (refusedBuild === api) return false;
     if (skyApi !== api) return false;
     if (cloudQuality !== to) return 'superseded';
     if (!bakedActive()) releaseLiveDomes();
@@ -824,6 +838,52 @@ async function buildSky(a, world, wantAudio) {
 
 }
 
+let refusedBuild = null;
+let refusedRung = null;
+function skyRoleOf(mat) {
+  const s = skyInner; if (!s || !mat) return null;
+  if (s._envBake?.scene?.children?.[0]?.material === mat || bakedDomeObject()?.material === mat) return 'bake';
+  if ((s.domes ?? []).some((d) => d?.material === mat)) return 'dome';
+  if (interimSkyObject()?.material === mat || skyOwned.some((o) => o?.material === mat)) return 'other';
+  return null;
+}
+function onShaderRefused(rec) {
+  const role = skyRoleOf(rec.material); if (!role) return false;
+  rec.sky = true;
+  if (role === 'other' || (role === 'dome' && cloudQuality === 'off')) return true;
+  const api = skyApi;
+  if (refusedBuild === api) return true;
+  refusedBuild = api;
+  const kb = Math.ceil(Math.max(rec.vs, rec.fs) / 1000), lim = rec.budgetKB;
+  const g = globalThis.__syncGate, def = g?.defaultKB ?? 256, lowered = lim < def, pageOwn = g?.budgetSource === 'param';
+  const whose = pageOwn ? `this page's WebGL limit of ${lim} KB per shader. This page set that limit with ?shaderkb.`
+    : `this world's WebGL limit of ${lim} KB per shader. The owner set that limit below the engine's default of ${def} KB.`;
+  if (cloudQuality !== 'off') {
+    refusedRung = 'cloudless';
+    clearCapWait(); heldQuality = null; if (xrCappedFrom) { xrCappedFrom = null; bus.emit('cloud-cap', null); }
+    teeNow(`[sky] the ${cloudQuality} cloud shader (${kb} KB) is over the shader budget (${lim} KB, WebGL): cloudless for this visit`);
+    cloudsOffByLimit = true;
+    bus.emit('sky-degraded', { msg: lowered || pageOwn
+      ? `Clouds are off on this visit. The cloud shader is ${kb} KB, over ${whose}`
+      : `Clouds are off on this visit. The engine's own cloud shader is ${kb} KB, over the WebGL limit of ${lim} KB per shader. The clouds come back when a smaller sky ships with the engine.`, shader: true });
+    setTimeout(() => { if (skyApi === api) setCloudQuality('off', { persist: false, capFlip: true }).catch((e) => report('sky cloudless (shader budget)', e)); }, 0);
+  } else {
+    refusedRung = 'gradient';
+    teeNow(`[sky] the cloudless sky's shader (${kb} KB) is over the shader budget (${lim} KB, WebGL): the plain gradient stands in`);
+    bus.emit('sky-degraded', { msg: lowered || pageOwn
+      ? `The sky is a plain gradient on this visit. Its shader is ${kb} KB, over ${whose}`
+      : `The sky is a plain gradient on this visit. The engine's own sky shader is ${kb} KB, over the WebGL limit of ${lim} KB per shader.`, shader: true });
+    showInterimSky(skyInner?.uniforms);
+  }
+  return true;
+}
+globalThis.__syncGate?.responders?.push(onShaderRefused);
+let cloudsOffByLimit = false;
+/** Whether the clouds are off because the shader budget refused them. */
+export const cloudsOffByBudget = () => cloudsOffByLimit && cloudQuality === 'off';
+/** What the shader budget did to the sky: {rung: 'cloudless' | 'gradient', current}, or null. */
+export const skyShaderRefusal = () => (refusedBuild ? { rung: refusedRung, current: refusedBuild === skyApi } : null);
+
 // Once per build, after the log's sky verb has been applied: bake the environment (on baked tiers this same bake is
 // the visible sky, at the tier's resolution) and swap the live domes for the baked dome.
 let bakePending = false;
@@ -838,6 +898,7 @@ async function ensureSkyBake() {
   let posted = false, baked = false;
   const post = ({ ok }) => {
     if (posted) return; posted = true;
+    if (refusedBuild === api) { tee(`[sky] bake for ${tier} not attached: its shader was refused (${refusedRung === 'gradient' ? 'the gradient stands in' : 'falling to cloudless'})`); return; }
     if (ok) {
       lastBakeHours = nowHours();
       lastBakeAt = performance.now();
@@ -899,7 +960,8 @@ async function ensureSkyBake() {
         renderer.setRenderTarget(outer ?? null);
         return compiling.catch(() => {})
           .then(() => globalThis.__syncGate?.whenGiantLinked?.())   // a deferred giant link must land before the one draw
-          .then(() => { tee(`[sky] one-shot bake precompiled in ${(performance.now() - t0).toFixed(0)} ms`); renderer.setRenderTarget(target); return origRA.call(renderer, sc, cam); });
+          .then(() => { if (globalThis.__syncGate?.isRefused?.(sc.children?.[0]?.material)) throw Object.assign(new Error('the bake shader is over the shader budget (not drawn)'), { shaderRefused: true });
+            tee(`[sky] one-shot bake precompiled in ${(performance.now() - t0).toFixed(0)} ms`); renderer.setRenderTarget(target); return origRA.call(renderer, sc, cam); });
       }
       const target = renderer.getRenderTarget();
       renderer.setRenderTarget(outer ?? null);   // the frames between bands are the world's
@@ -951,7 +1013,7 @@ async function runEnvBake() {
   let called = false;
   const adopt = ({ ok }) => {
     if (called) return; called = true;
-    if (!ok) return;
+    if (!ok || refusedBuild === api) return;
     api.enableReflections?.({});   // the engine rebaked into its own target: re-point, then re-adopt
     adoptEnvironment();
   };
