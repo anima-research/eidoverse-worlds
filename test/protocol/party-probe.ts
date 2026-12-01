@@ -99,11 +99,10 @@ try {
 
   // ---- B1: the status chips and the menu bar ----
   await stage("B1", async () => {
-    // The governor owns the reduced-detail chip: on this headless page it has shed detail and posted the chip before B1
-    // starts, and it clears the chip once the frame rate has held up for a few seconds (ubuntu CI 11-30: B1c read no
-    // buttons, the click finding no chip). "Keep full detail" holds the governor still for the stage: everything it shed
-    // comes back now (its chip with it), nothing sheds, and the chip posted below is this stage's alone. The setting goes
-    // back as it was at the end.
+    // The render governor posts and clears the reduced-detail chip. On this headless page the governor posts it before B1
+    // starts, and clears it once the frame rate holds up (ubuntu CI 11-30: B1c's click found no chip). So B1 turns
+    // on "keep full detail": the governor restores what it shed, its chip goes, and the chip posted below is B1's own.
+    // The finally puts the setting back.
     const gov = `import('/lib/render/governor.js')`;
     let fullDetail0 = false;
     try {
