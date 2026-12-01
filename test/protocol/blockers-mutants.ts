@@ -8,8 +8,9 @@
 //   … --only B4,M5                                                                        a subset (an id with no row is refused)
 //   … --group a                                                                           one of the gate's pieces (GROUPS); --list prints the ids it would run
 // Bounded: each mutant runs only the one suite it names, and there only its named rows (--only: the suite skips the blocks
-// that hold none of them); CLEAN first runs those rows in the same copy before the mutation, so a red row is the mutant's,
-// never a missing setup's. The scratch tree links node_modules and copies server/, shared/, client/lib, mcpl/, tools/, test/, spec/, docs/,
+// that hold none of them, but keep the setup those rows need); CLEAN first runs the same rows on an unmutated copy (once per
+// suite and row set), so a red row is the mutant's, never a missing setup's. reset-race and dismount-height (NO_ONLY) take no
+// --only and no CLEAN: each runs whole, as before. The scratch tree links node_modules and copies server/, shared/, client/lib, mcpl/, tools/, test/, spec/, docs/,
 // defs/ (the suites read spec and docs as text). No browser.
 // @ts-nocheck
 import fs from "node:fs";
@@ -148,7 +149,7 @@ const redRows = (out: string) => [...new Set([...out.replace(/\x1b\[[0-9;]*m/g, 
 
 let bad = 0; const table: string[] = [];
 console.log(`[blockers-mutants]${group ? ` group ${group}:` : ""} ${todo.length} mutant(s): each applied to a scratch copy of the tree, then its one suite run`);
-const clean = new Map<string, boolean>();   // CLEAN by suite + rows: the same run on the unmutated copy, once per row set
+const clean = new Map<string, boolean>();   // CLEAN by suite + rows: run once per row set, in the first copy that needs it
 for (const m of todo) {
   const t0 = performance.now();
   const src = readLF(path.join(ENGINE, m.file));   // read only: the count is taken here, the write goes to the copy below
@@ -156,22 +157,24 @@ for (const m of todo) {
   const d = copyTree(`bm-${m.id.toLowerCase()}`);
   const run = (scr: string) => { fs.mkdirSync(path.join(d, scr), { recursive: true });
     return Bun.spawnSync(["bun", path.join(d, SUITE_FILE[m.suite]), ...onlyOf(m.suite, m.rows)], { cwd: d, env: { ...process.env, BUN_RUNTIME_TRANSPILER_CACHE_PATH: "0", PROTOCOL_SCRATCH: path.join(d, scr) }, timeout: Math.max(180, m.expect * 6) * 1000 }); };
-  // CLEAN: run as this mutant runs (its rows alone, in this copy), before the mutation, the rows pass: a red row below is the mutant's, never a skipped block's setup
+  // CLEAN: as this mutant runs (its rows alone), before the mutation, the rows pass: a red row below is the mutant's, never a
+  // skipped block's setup. A mutant whose CLEAN failed is WRONG, whatever its own run shows
   const key = `${m.suite} ${m.rows.join(",")}`;
   if (onlyOf(m.suite, m.rows).length && !clean.has(key)) {
     const c = run(".scratch-clean"), cout = c.stdout.toString() + c.stderr.toString(), cred = redRows(cout), green = c.exitCode === 0 && !cred.length;
-    clean.set(key, green); if (!green) bad++;
+    clean.set(key, green);
     console.log(`${green ? "ok  " : "FAIL"} CLEAN ${m.suite} --only ${m.rows.join(",")}: exit ${c.exitCode}, red ${cred.join(",") || "(none)"} (want green: the rows' setup is all there)`);
     if (!green) console.log(cout.split("\n").filter(Boolean).slice(-12).map((l) => `      ${l.slice(0, 240)}`).join("\n")); }
   const f = path.join(d, m.file); fs.writeFileSync(f, readLF(f).replace(m.find, m.repl));
   const r = run(".scratch");
   const out = r.stdout.toString() + r.stderr.toString(); const red = redRows(out);
-  const good = m.rows.length ? r.exitCode !== 0 && m.rows.every((x) => red.includes(x)) : r.exitCode === 0 && !red.length;
+  const cleanOk = clean.get(key) !== false;
+  const good = cleanOk && (m.rows.length ? r.exitCode !== 0 && m.rows.every((x) => red.includes(x)) : r.exitCode === 0 && !red.length);
   if (!good) bad++;
   const s = ((performance.now() - t0) / 1000).toFixed(1);
-  console.log(`${good ? "ok  " : "FAIL"} ${m.id} '${m.what}' → ${m.suite}: exit ${r.exitCode}, red ${red.join(",") || "(none)"} (want ${m.rows.join(",") || "green"}) ${s}s`);
+  console.log(`${good ? "ok  " : "FAIL"} ${m.id} '${m.what}' → ${m.suite}: exit ${r.exitCode}, red ${red.join(",") || "(none)"} (want ${m.rows.join(",") || "green"})${cleanOk ? "" : ", but its CLEAN was red"} ${s}s`);
   if (!good) console.log(out.split("\n").filter(Boolean).slice(-12).map((l) => `      ${l.slice(0, 240)}`).join("\n"));   // the suite's tail, so a wrong mutant says why
-  table.push(`| ${m.id} | ${m.file} — ${m.what} | ${m.suite} | ${m.rows.join(", ") || "(control)"} | ${good ? (m.rows.length ? `red: ${red.filter((x) => m.rows.includes(x)).join(", ")}` : "green") : `WRONG (exit ${r.exitCode}, red ${red.join(",") || "none"})`} |`);
+  table.push(`| ${m.id} | ${m.file} — ${m.what} | ${m.suite} | ${m.rows.join(", ") || "(control)"} | ${good ? (m.rows.length ? `red: ${red.filter((x) => m.rows.includes(x)).join(", ")}` : "green") : `WRONG (${cleanOk ? "" : "CLEAN red; "}exit ${r.exitCode}, red ${red.join(",") || "none"})`} |`);
   fs.rmSync(d, { recursive: true, force: true });
 }
 if (!only) {   // --only refuses an id with no row (B3 ran nothing and exited 0)

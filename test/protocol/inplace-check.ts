@@ -613,7 +613,7 @@ if (runs("IP17")) { const name = "nameless"; const d = oldWorld(name); const bef
   const ok1 = await xlate([name], { TRUST_NAMES: "" });
   const ids = JSON.parse(fs.readFileSync(dirf, "utf8")).ids ?? {}; const was = JSON.parse(before).ids ?? {};
   const added = Object.keys(ids).filter((k) => !was[k]); const actors = actorsOf(d);
-  ok(tries.every((x) => x.code !== 0 && x.said && x.dirSame && x.temps === 0), "IP17 a failed in-place translation (before, during or after the renames: the injected step reached) adds no identity to the shared directory", runs);
+  ok(tries.every((x) => x.code !== 0 && x.said && x.dirSame && x.temps === 0), "IP17 a failed in-place translation (before, during or after the renames: the injected step reached) adds no identity to the shared directory", tries);
   ok(ok1.code === 0 && actors.length >= 2 && actors.every((a) => ids[a]) && added.length === actors.filter((a) => !was[a]).length,
     "IP17 …and the clean run adds exactly the identities its world names, once (no leftovers from the failed attempts)", { code: ok1.code, out: ok1.out.slice(-300), added: added.length, actors: actors.length }); }
 // IP18 the recovery of an interrupted swap writes the identities the interrupted run planned (it died before writing them)
