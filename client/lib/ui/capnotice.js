@@ -6,6 +6,10 @@ import { backendName } from '../core.js';
 import { bus } from '../base.js';
 import { takeGpuRecovered, recentGpuLosses } from '../render/gpulost.js';
 import { statusChip, clearStatusChip } from './statuschips.js';
+import { net } from '../net.js';
+import { isOwner } from '../../../shared/protocol/roles.js';
+import { shaderBudgetState } from '../realize/shaderbudget.js';
+import { graphicsNotice } from './graphics-notice.js';
 
 const LS = 'ew-capnotice-dismissed';
 export const WEBGL = {
@@ -21,12 +25,12 @@ function dismissed() { try { return new Set(JSON.parse(localStorage.getItem(LS) 
 // remembered 'don't show again' would leave it black and unexplained. It also opens itself, for the same reason.
 const ESSENTIAL = new Set(['gpu-stop']);
 
-function show(key, { level = 'attn', label, title, body }) {
-  if (dismissed().has(key) && !ESSENTIAL.has(key)) return;
+function show(key, { level = 'attn', label, title, body, dismissAs = [key] }) {
+  if (dismissAs.every((k) => dismissed().has(k)) && !ESSENTIAL.has(key)) return;
   const actions = [{ label: 'got it' }];
   if (!ESSENTIAL.has(key)) {
     actions.push({ label: 'don’t show again', clear: true, run: () => {
-      const seen = dismissed(); seen.add(key);
+      const seen = dismissed(); for (const k of dismissAs) seen.add(k);
       try { localStorage.setItem(LS, JSON.stringify([...seen])); } catch {}
     } });
   }
@@ -50,5 +54,13 @@ export function initCapNotice() {
     show('gpu-stop', { level: 'err', label: `graphics lost${times(n)}`, title: 'Graphics lost again',
       body: `The GPU reset again (${rule ?? 'twice in two minutes'}), so the page stopped reloading on its own. Reload when you are ready, ideally with lower sky or render quality.` });
   });
-  bus.on('sky-degraded', ({ msg } = {}) => { if (msg) show('sky', { label: 'sky simplified', title: 'Sky simplified', body: msg }); });
+  let skyMsg = null, budget = shaderBudgetState();
+  const paintGraphics = () => {
+    const n = graphicsNotice({ budget, skyMsg, dismissed: dismissed(), owner: !!net.myRights && isOwner(net.myRights) });
+    if (n) show('sky', n); else clearStatusChip('sky');
+  };
+  bus.on('your-rights', () => paintGraphics());
+  bus.on('sky-degraded', ({ msg } = {}) => { if (msg) { skyMsg = msg; paintGraphics(); } });
+  bus.on('shader-budget', (b) => { budget = b; paintGraphics(); });
+  paintGraphics();
 }

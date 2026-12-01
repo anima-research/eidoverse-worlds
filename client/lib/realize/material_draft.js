@@ -18,7 +18,8 @@ import { bus } from '../base.js';
 import { entities, bagOf } from '../world.js';
 import { prepareMaterial } from '../render/materials.js';
 import { registerDraft } from '../../../shared/drafts.js';
-import { shaderFor, dressShader, writeShaderUniforms, isShaderKey } from './shader-draft.js';
+import { shaderFor, dressShader, writeShaderUniforms, isShaderKey, refuseShaderCode } from './shader-draft.js';
+import { entityOf } from '../render/syncgate.js';
 
 export const MAT = 'hesperus/material';
 // Add Component offers it where this reader applies (every thing with meshes), as a draft or, once trusted here, in the main list
@@ -51,7 +52,8 @@ export function meshes(obj) {
   if (obj) walk(obj);
   return out;
 }
-const origOf = (mesh) => (mesh.userData.__matOrig ??= Array.isArray(mesh.material) ? mesh.material.slice() : [mesh.material]);
+const ownOf = (m) => globalThis.__syncGate?.ownOf?.(m) ?? m;
+const origOf = (mesh) => (mesh.userData.__matOrig ??= (Array.isArray(mesh.material) ? mesh.material : [mesh.material]).map(ownOf));
 
 // one slot name per distinct original material, in first-seen order; two with one name are numbered (the card and the
 // reader both use this, so a key always means the same slot)
@@ -109,7 +111,8 @@ function applyMaterials(id) {
       if (sh) writeShaderUniforms(c, sh, bag?.params);
       return c;
     });
-    mesh.material = Array.isArray(mesh.material) || next.length > 1 ? next : next[0];
+    const shown = next.map((x) => globalThis.__syncGate?.drawable?.(x) ?? x);
+    mesh.material = Array.isArray(mesh.material) || shown.length > 1 ? shown : shown[0];
   }
   return n;
 }
@@ -121,5 +124,13 @@ export function initMaterialOverrides() {
   bus.on('entity', ({ id, kind }) => { if (kind === 'spawn' || kind === 'place') { const bag = bagOf(id); if (bag && Object.keys(bag).some(mine)) requestAnimationFrame(() => applyMaterials(id)); } });
   // a deleted override: nothing announces a deleted type by name, so re-read on any comp change of a thing that had one
   bus.on('comp', ({ id }) => { const obj = entities.get(id); if (obj && meshes(obj).some((m) => m.userData.__matClones?.some(Boolean))) applyMaterials(id); });
+  globalThis.__syncGate?.responders.push((rec) => {
+    const code = rec.material?.__code; if (typeof code !== 'string') return false;
+    refuseShaderCode(code);
+    const id = entityOf(rec.object);
+    if (id == null) return false;
+    requestAnimationFrame(() => applyMaterials(id));
+    return true;
+  });
   globalThis.__materialDraft = { applyMaterials, materialsOf: (id) => materialsOf(entities.get(id)) };
 }

@@ -254,10 +254,17 @@ function upgradeTransmissive(mesh, m) {
   return nm;
 }
 
-/** Wrap one material, once. Basic (unlit) materials are skipped: a stand-in box and a light gizmo have no business
- *  getting wet. Returns whether the material was wrapped. */
+/** Wrap one material, once, and mark `receiver` (the mesh drawing it) so the toolkit's sweeps skip it. Basic (unlit)
+ *  materials are not wrapped: a stand-in box and a light gizmo have no business getting wet. Returns whether the
+ *  material was wrapped. */
 export function prepareMaterial(mat, receiver = null) {
-  if (!mat?.isNodeMaterial || preparedMats.has(mat)) return false;
+  if (!mat?.isNodeMaterial) return false;
+  // the mesh is dressed here, so the toolkit's sweeps must skip it, whoever hands it in (a mesh component's part never
+  // passes prepareObject: unmarked, the sky added its 16-step cloud march and the weather re-wrapped our wetness, so
+  // both applied twice and the program grew 66 KB -> 171 KB). Marked even when the material was prepared already: an
+  // unmarked second mesh sharing it would bring the sweep onto the shared material just the same.
+  if (receiver?.userData) receiver.userData.noWet = receiver.userData.noCloudShadow = true;
+  if (preparedMats.has(mat)) return false;
   preparedMats.add(mat);
   if (mat.isMeshBasicNodeMaterial) { stats.unlit++; return false; }
   // the toolkit's PBR duck test: real PBR gets cloud shade + roughness/metalness terms; other lit node materials

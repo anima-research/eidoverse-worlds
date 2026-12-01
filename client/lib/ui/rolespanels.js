@@ -234,8 +234,8 @@ function paintAccess(body) {
 // World: the owner's dials over @world components (capacity, physics-engine). Write only on an explicit edit, never
 // on open, and only the field that changed: an absent capacity field is this server's current default (PROTOCOL
 // §9.2), and writing the others too would freeze today's defaults into the log.
-const CAP = 'capacity', CAP_FIELDS = ['entities', 'guestEntities', 'avatar'];
-const CAP_WORDS = { entities: 'Entities in this world', guestEntities: "Guests' entities, together", avatar: 'Largest avatar (entities)' };
+const CAP = 'capacity', CAP_FIELDS = ['entities', 'guestEntities', 'avatar', 'shaderKB'];
+const CAP_WORDS = { entities: 'Entities in this world', guestEntities: "Guests' entities, together", avatar: 'Largest avatar (entities)', shaderKB: 'Largest shader (KB, WebGL)' };
 const CAP_DOCS = COMPONENTS[CAP].docs ?? {};   // each says per what first: the whole world's, all account-less people's together, one worn avatar's
 // this server's policy numbers ({defaults, ceilings}), asked of the server once (schema): never the registry's
 let serverPolicy = null, askingPolicy = false;
