@@ -1,16 +1,3 @@
-// What the eidoverse door DECLARES about itself: capabilities (MCPL SPEC §5.1),
-// feature sets (§6.1–§6.2), and the tag vocabulary + producer ontology (§16).
-//
-// Three rules govern everything in this file:
-//  1. Declaration is not authorization (§5.4). Nothing here decides what is allowed; that is Session.granted() in
-//     net-server.ts, fed only by the host's `effectiveCapabilities`.
-//  2. Tags are never authority (§16.6). They describe what an event IS; they never gate delivery or widen a grant.
-//  3. A suggestion must not purchase a wake (§16.5): SUGGESTED_TREATMENT has no `immediate` rule.
-
-// ---- tag vocabulary --------------------------------------------------------
-
-/** Reserved cross-platform core (§16.2). Spelled out rather than imported, so a core-lib version skew can't change
- *  what goes on the wire. */
 export const CHAT = {
   addressed: "chat:addressed",
   mention: "chat:mention",
@@ -91,8 +78,6 @@ export function speechTags(kind: "say" | "act", declares: string | null | undefi
   return mention ? tags(CHAT.mention, CHAT.addressed, from) : tags(CHAT.ambient, from);
 }
 
-// ---- capability paths (§6.2) -----------------------------------------------
-
 /** The complete, closed set of legal `uses` values (SPEC §6.2 / Appendix B.2).
  *  Not a starting point: a value outside this list makes the feature set INVALID
  *  and the host disables it with reason `invalid_uses` (§6.4.1). */
@@ -136,14 +121,6 @@ export function capabilityMatches(granted: string, path: string): boolean {
   return g.every((seg, i) => seg === "*" || seg === p[i]);
 }
 
-// ---- producer ontology (§16.4) ---------------------------------------------
-
-/**
- * Suggested treatment (§16.5): advisory, applied only on the host's explicit
- * acceptance. Deliberately no `immediate` rule (a suggested wake "purchases
- * inference by declaration"); every rule is strictly quieting, so even a host
- * that wrongly auto-applies it gets quieter, never louder.
- */
 const SUGGESTED_TREATMENT = [
   { tagsAny: [EIDO.presence], behavior: "mute" },
   { tagsAny: [EIDO.catchup], behavior: "mute" },
@@ -155,7 +132,6 @@ const TAG_ONTOLOGY = {
   // Descriptions of the reserved core are inherited from §16.2 — listing them
   // here says only "this server emits these", never what they mean (§16.4).
   coreTags: [
-    // (no chat:dm / chat:private: world chat has no private channel)
     CHAT.addressed, CHAT.mention, CHAT.ambient,
     CHAT.fromAgent, CHAT.system,
   ],
@@ -167,7 +143,6 @@ const TAG_ONTOLOGY = {
     },
     [EIDO.depart]: {
       desc: "Someone who had walked up to you is no longer in your immediate surroundings. The closing bracket of eidoverse:approach — you only ever receive one for a person you were told had arrived. The wire text names who moved when there is evidence ('walked away' only when their own movement carried them out); otherwise it states the relation neutrally ('is no longer nearby' — you may be the one who left). Arrives as a chat:system notice (with chat:ambient): nobody said it.",
-      // ambient, not addressing: a host can opt into waking on it, but couldn't unpick a declared wake
       facet: "lifecycle",
     },
     [EIDO.reach]: {
@@ -219,12 +194,8 @@ const TAG_ONTOLOGY = {
   // (which called the field `defaultTreatment`). Same list, same semantics:
   // advisory, never auto-applied.
   defaultTreatment: SUGGESTED_TREATMENT,
-  // A world grows verbs; this namespace will grow tags with them (§16.4:
-  // "a hint catalog, not a closed schema").
   open: true,
 };
-
-// ---- feature sets (§6.1) ---------------------------------------------------
 
 export interface FeatureSetDecl {
   description: string;
@@ -242,9 +213,6 @@ export const FEATURE_SETS: Record<string, FeatureSetDecl> = {
   "eidoverse.world": {
     description:
       "Embodied presence in a world. The world's chat is an MCPL channel: speech, approaches, presence and an ambient activity digest arrive as channels/incoming, and publishing on the world channel IS saying it aloud in-world.",
-    // channels.lifecycle is here because the world an agent is IN can change —
-    // see eidoverse.travel, which shares the leaf. Presence and travel are
-    // separable feature sets so a host can take the world without the door.
     uses: [CAP.channelsRegister, CAP.channelsLifecycle, CAP.channelsPublish, CAP.channelsIncoming],
     tagOntology: TAG_ONTOLOGY,
   },
@@ -272,8 +240,6 @@ for (const [name, fs] of Object.entries(FEATURE_SETS)) {
     if (!VALID_USES.has(u)) throw new Error(`[mcpl] feature set "${name}" uses unrecognized capability "${u}" — SPEC §6.2 lists the only legal values`);
   }
 }
-
-// ---- the advertisement (§5.1) ----------------------------------------------
 
 /**
  * The manifest this door advertises under `capabilities.experimental.mcpl`. `channels` is spelled out leaf by leaf

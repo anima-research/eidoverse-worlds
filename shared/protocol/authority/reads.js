@@ -1,6 +1,3 @@
-// shared/protocol/authority/reads.js — describe (a thing as an accessibility tree) and the read verbs (help, look, inspect,
-// measure, find, lint, history) as READ_VERBS, which authority.js spreads into VERBS. schema is verbs.js's (SCHEMA_VERBS), beside the
-// capacity it reports. The history readers are above it, reached through UP.
 import { grabOf, describeGrab } from "../../grab.js";
 import { verbHelp, VERBSPEC, REMOVED_VERBS } from "../verbspec.js";
 import { graphemes } from "../../text.js";
@@ -20,7 +17,6 @@ import { backward, creatorOf, effective, lockStrength, madeBy, roleOf } from "./
 import { shieldOf } from "./bodyconsent.js";
 import { actionsOf, offersFor, pivotOf } from "./use.js";
 import { BLUEPRINTS } from "./blueprints.js";
-// the layers above this one, reached through UP (ctx.js; a leaf may not import them: authority-layers-check)
 const danglingRefs = (...a) => UP.danglingRefs(...a);
 const guess = (...a) => UP.guess(...a);
 const historyDiff = (...a) => UP.historyDiff(...a);
@@ -29,25 +25,19 @@ const opsTouching = (...a) => UP.opsTouching(...a);
 const touchedOf = (...a) => UP.touchedOf(...a);
 const warnings = (...a) => UP.warnings(...a);
 
-// a surface's size as a placement reads it: a turned top's own rectangle (with its x axis on the ground), else its box
 const surfaceSize = (s) => (s.rect ? { size: [r3(2 * s.rect.hx), r3(2 * s.rect.hz)], xAxis: s.rect.u.map(r3) } : { size: [r3(s.max[0] - s.min[0]), r3(s.max[1] - s.min[1])] });
-// a thing reads like an accessibility tree (PROTOCOL §4): its name, its description (a look clips it, inspect has it
-// whole), then what it can do and its state, generated from its components by shared/a11y.js, the reading mcpl's look and
-// the inspector share
 function describe(st, id, live = {}, holds = {}, { full = false, w = null } = {}) {
   const e = st.entities[id]; const t = worldT(st, id); const g = grabOf(e.c); const name = e.c.label ?? modelOf(e.c.model)?.label ?? e.c.model ?? id;
   const ax = readOut(e.c, { name, heldBy: holds[id] ? said(holds[id].by) : null, sockets: socketsOf(st, id) });
   const desc = ax.description == null ? null : full || graphemes(ax.description) <= 200 ? ax.description : `${[...ax.description].slice(0, 200).join("")}… (inspect for all)`;
   return { id, name, ...(desc ? { description: desc } : {}), ...(ax.can.length ? { can: ax.can } : {}), ...(ax.state.length ? { state: ax.state } : {}), at: t.pos.map((n) => Math.round(n * 100) / 100),
     ...(live[id] && !live[id].resting ? { moving: live[id] } : {}),
-    // stopped, its rest not logged yet: where the engine has it, said so (the record still has where it was thrown from)
     ...(live[id]?.resting ? { at: live[id].pos.map((n) => Math.round(n * 100) / 100), atRest: "where it came to rest; not yet on the record" } : {}), ...(holds[id] ? { heldBy: holds[id].by, heldAt: holds[id].pose.pos.map((n) => Math.round(n * 100) / 100), ...(holds[id].hand ? { heldIn: holds[id].hand } : {}) } : {}),
     ...(g ? { grab: describeGrab(g, typeof name === "string" ? name : id) } : {}),
     ...(actionsOf(st, id).length ? { actions: actionsOf(st, id) } : {}), ...socketsLine(st, id), ...(e.c.parent ? { in: e.c.parent.to } : {}), ...(lockedC(e.c) ? { lock: w ? { rank: lockStrength(w, st, id) } : true } : {}), ...(e.c.openable && typeof e.c.openable === "object" ? { openable: e.c.openable } : {}),
     ...sayOf(st, e.c) };
 }
 const socketsLine = (st, id) => { const socks = socketsOf(st, id).filter((x) => x.id); return socks.length ? { sockets: socks.map((x) => ({ id: x.id, name: x.name, as: socketRole(st.entities[x.id].c) })) } : {}; };
-// what its words and media say (shared/says.js, the same lines mcpl's look prints); things it names by their names
 const sayOf = (st, c) => { const lines = saysOf(c, { nameOf: (x) => (st.entities[x] ? st.entities[x].c.label ?? modelOf(st.entities[x].c.model)?.label ?? x : said(x)), now: CTX.mintW?.now?.() ?? null });
   return lines.length ? { says: lines } : {}; };
 
@@ -73,14 +63,9 @@ const READ_VERBS = {
     const st = w.state(); const ids = Object.keys(st.entities).filter((k) => k !== "@world" && !st.entities[k].c.parent);
     const lim = a.limit ?? 40;
     const live = enginePoses(w.sim());
-    // the tree through the index's children map; only what's shown is described (else look is O(N²) on a big world)
-    // a socket is listed with its host (describe's sockets), not as a thing; what sits in it shows at its place
     const kids = kidsMap(st); const order = []; const tree = (id, d, n = 0) => { if (n > 64) return; const sock = isSocketC(st.entities[id]?.c); if (!sock) order.push([id, d]); for (const k of kids.get(id) ?? []) tree(k, sock ? d : d + 1, n + 1); };
     ids.forEach((id) => tree(id, 0));
     const all = order.slice(0, lim).map(([id, d]) => ({ ...describe(st, id, live, w.presence.holds, { w }), depth: d })); const total = order.length;
-    // consent is each person's own: a viewer sees THEIR table, and who poses, drags or touches them; of anyone else only
-    // where they stand, plus what the viewer is doing to them (showing another's table would undo the uniform refusal
-    // words, and who touches whom is nobody else's business)
     const P = w.presence; const bodies = Object.entries(P.bodies).map(([id, b]) => ({ id, at: b.at,
       ...(id === actor ? { shield: shieldOf(P, id) } : {}),
       ...(b.poseBy && (id === actor || b.poseBy === actor) ? { posedBy: b.poseBy } : {}), ...(b.draggedBy && (id === actor || b.draggedBy === actor) ? { draggedBy: b.draggedBy } : {}),
@@ -91,8 +76,6 @@ const READ_VERBS = {
     const st = w.state(); const e = st.entities[a.id];
     if (!e) return { ok: false, refused: { code: "not-found", reason: `no '${a.id}'`, didYouMean: guess(String(a.id), Object.keys(st.entities)) } };
     const piv = e.c.motion?.type === "pendulum" ? pivotOf(st, a.id) : undefined;
-    // the ground's sculpted tiles (up to 1024 on @world, 1024 samples each) are said in a line apiece, and their versions and
-    // last touch aren't worked out: nobody writes a tile against a base
     const keys = Object.keys(e.c).filter((k) => !k.startsWith("terrain-tile:")), said = Object.fromEntries(Object.entries(e.c).map(([k, v]) => [k, tileSaid(k, v)]));
     return { ok: true, ...describe(st, a.id, enginePoses(w.sim()), w.presence.holds, { full: true, w }), born: e.born, components: said, versions: Object.fromEntries(keys.map((k) => [k, versionOf(w, lastTouch(w, a.id, k)?.seq)])), touched: touchedOf(w, a.id, keys), world: worldT(st, a.id),
       derived: { madeBy: madeBy(w, a.id), ...(piv !== undefined ? { pivot: piv } : {}), ...(modelOf(e.c.model)?.credits ? { asset: modelOf(e.c.model).credits } : {}) },
@@ -113,8 +96,6 @@ const READ_VERBS = {
   lint(w, actor, a) { const st = w.state(); const ids = a.id ? [a.id] : Object.keys(st.entities);
     return { ok: true, warnings: [...warnings(st, ids, true), ...danglingRefs(st, ids)] }; },
   history(w, actor, a) {
-    // one thing's history, newest first, paged backwards (recent by default, deeper on request): before = the seq
-    // to continue from (the reply's `next`), limit = how many acts per page
     if (a.id != null) {
       if (a.verbs !== undefined || a.after !== undefined) refuse("shape", "one thing's history pages back with before only", "leave id out to filter the whole log by verbs, or page it with after");
       const id = String(a.id); const lim = Math.max(1, Math.min(50, a.limit ?? 5)); const before = a.before ?? Infinity; const out = [];
@@ -123,20 +104,15 @@ const READ_VERBS = {
         const ops = opsTouching(e, id); if (!ops.length) continue;
         if (out.length === lim) { next = out.at(-1).seq; break; }
         const act = Number.isInteger(e.cause) ? w.entries[e.cause] : null;
-        // an imported act reads as what it was (spawn, place, comp), never "imported"
         out.push({ seq: i, by: e.actor, who: said(e.actor), ts: e.ts, verb: (isE(act) && act.kind === "request" ? (act.verb === "imported" && typeof act.body?.verb === "string" ? act.body.verb : act.verb) : null) ?? ops[0].op,
           changed: [...new Set(ops.map((o) => o.op === "create" ? "(created)" : o.op === "delete" && o.comp === undefined ? "(deleted)" : o.comp))],
           ...(() => { const d = historyDiff(w, id, i, ops); return d ? { diff: d } : {}; })(),
           ...(isE(act) && readback(w, e.cause)?.undoes !== undefined ? { undoes: readback(w, e.cause).undoes } : {}), ...(Number.isInteger(e.cause) ? { act: e.cause } : {}) }); }
       return { ok: true, id, entries: out, ...(next !== null ? { next, more: "send the same with before: next for older" } : {}) };
     }
-    // the whole world's log, a page at a time. verbs
-    // matches an entry's verb or kind, and an imported act's original verb (its body names it); before/after page by seq
     if (a.verbs !== undefined && !(Array.isArray(a.verbs) && a.verbs.length <= 32 && a.verbs.every((v) => typeof v === "string"))) refuse("shape", "verbs is a list of verb names (at most 32)", "e.g. history {verbs: ['set', 'use']} — an imported entry matches its original verb too ('comp', 'mount')");
     if (a.before !== undefined && a.after !== undefined) refuse("shape", "page one way: before or after, not both", "before: older than that seq (the reply's next); after: newer than it");
-    const lim = Math.max(1, Math.min(200, a.limit ?? 12)); const vs = a.verbs?.length ? new Set(a.verbs) : null;   // [] = no filter
-    // speech is arrival-only: a say from before the asker arrived leaves the page too, unless the host says they're
-    // an admin (no floor). The log keeps every say; only an admin reads one back from before they came (storage.js sayFloor)
+    const lim = Math.max(1, Math.min(200, a.limit ?? 12)); const vs = a.verbs?.length ? new Set(a.verbs) : null;
     const floor = typeof w.sayFloor === "function" ? w.sayFloor(actor) : null;
     const match0 = (e) => !vs || !isE(e) ? !vs : vs.has(e.verb) || vs.has(e.kind) || (e.verb === "imported" && vs.has(e.body?.verb));
     const match = (e, seq) => match0(e) && !(isE(e) && e.kind === "say" && floor !== null && !(seq > floor));

@@ -360,6 +360,8 @@ time.
 | shader-emit | main | `test/client/shader-emit-test.ts` | bun | 0.6 s | 180 s |
 | instances | main | `test/shared/instances-test.ts` | bun | 0.3 s | 180 s |
 | gpulost | main | `test/client/gpulost-test.mjs` | bun | 0.3 s | 180 s |
+| shaderbudget | main | `test/client/shaderbudget-test.mjs` | bun | ? | 300 s |
+| shader-refused | main | `test/server/shader-refused-test.ts` | bun | ? | 300 s |
 | render-aside | main | `test/client/render-aside-test.mjs` | bun | 0.3 s | 180 s |
 | quadcolour | main | `test/client/quadcolour-test.mjs` | bun | 1.1 s | 180 s |
 | headset-seen | main | `test/client/headset-seen-test.mjs` | bun | 0.2 s | 180 s |
@@ -659,7 +661,7 @@ time.
 | world-card | browser | `test/client/world-card-probe.ts` | Chromium | ? | 300 s |
 | shiplist-probe | browser | `test/protocol/shiplist-probe.ts` | Chromium | 197 s | 985 s |
 | xss-probe | browser | `test/protocol/xss-probe.ts` | Chromium | 15 s | 180 s |
-| party-probe | browser | `test/protocol/party-probe.ts` | Chromium | 486 s | 2430 s |
+| party-probe | browser | `test/protocol/party-probe.ts` | Chromium | 48 s | 240 s |
 | colour-picker | browser | `test/client/colour-picker-bench.ts` | Chromium | 8.1 s | 180 s |
 | vrmic-exec | browser | `test/client/vrmic-exec-test.mjs` | Chromium | 0.5 s | 180 s |
 | xr-nullfb | browser | `test/client/xr-nullfb-test.mjs` | Chromium | 0.3 s | 180 s |

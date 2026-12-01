@@ -1,14 +1,9 @@
-// xrtip — a panel control's tooltip in the headset. The desktop shows a control's title= in the tip chip (ui.js) on
-// hover; a laser has no hover, so in VR the same text shows while the laser dwells on the control (dwell.js) and goes
-// when it leaves. No strings of its own: the text is the control's title or its nearest titled ancestor's.
-// One #xr-tip element laid out offscreen, rasterised by the vendored HTMLMesh and hung in the panel's quad, a hair in
-// front of it, under (or above) the control at the panel's own pixel size.
 import { HTMLMesh } from '../../vendor/three-addons/htmlmesh.js';
 import { prepareQuadMaterial } from './domquad.js';
 
-const RASTER = 2.5;     // device px per CSS px, as the nameplate card (crisp at arm's length)
-const GAP_PX = 6;       // between the control and the tip, CSS px of the panel
-const LIFT = 0.004;     // in the quad's local units (CSS px × 1 mm): ≈ 7 mm in front of a 0.58 m panel — never z-fights
+const RASTER = 2.5;
+const GAP_PX = 6;
+const LIFT = 0.004;
 
 let el = null, mesh = null, built = null, shownFor = null, shownText = '';
 
@@ -45,17 +40,15 @@ export function showXRTip(quadMesh, root, ctl, text) {
     drop();
     mesh = new HTMLMesh(e, { scale: RASTER });
     mesh.name = 'xr-tip'; mesh.userData.noCamCollide = true;
-    mesh.material.transparent = false; mesh.material.alphaTest = 0.5;   // the panels' recipe: opaque pass, rounded corners cut out
-    prepareQuadMaterial(mesh);                                          // the authored colour after the output pass
+    mesh.material.transparent = false; mesh.material.alphaTest = 0.5;
+    prepareQuadMaterial(mesh);
     built = [w, h, text];
   }
   if (mesh.parent !== quadMesh) quadMesh.add(mesh);
-  // under the control (above it if there is no room below), its centre over the control's, kept inside the panel
   const fr = root.getBoundingClientRect(), r = ctl.getBoundingClientRect();
   let x = (r.left + r.right) / 2 - fr.left, y = r.bottom - fr.top + GAP_PX + h / 2;
   if (y + h / 2 > fr.height) y = r.top - fr.top - GAP_PX - h / 2;
   x = Math.min(Math.max(x, w / 2), Math.max(w / 2, fr.width - w / 2));
-  // the quad's geometry is the frame in CSS px × 1 mm, centred; the tip's is its own CSS px × 1 mm: same units
   mesh.position.set((x - fr.width / 2) * 0.001, (fr.height / 2 - y) * 0.001, LIFT);
   mesh.quaternion.identity(); mesh.scale.setScalar(1);
   if (!mesh.visible) { mesh.visible = true; mesh.material.map.resume?.(); }
@@ -65,5 +58,4 @@ export function hideXRTip() {
   if (mesh?.visible) { mesh.visible = false; mesh.material.map.pause?.(); }
   shownFor = null; shownText = '';
 }
-/** Leaving VR: the quad goes away with its panels. */
 export function dropXRTip() { hideXRTip(); drop(); }

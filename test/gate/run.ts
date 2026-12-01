@@ -64,7 +64,7 @@ const EXPECT: Record<string, number> = {
   "consent": 0.0, "gates": 0.1, "consent-client": 0.2, "media-trust-tabs": 0.1, "confirmcenter": 0.5, "windows-guard": 0.5, "history-rows": 0.6, "scale": 125, "roles": 3.1, "access": 8.3, "batch2": 1.9,
   "describe-particles": 1.1, "client-b2": 19, "water-cross": 60, "build": 1.5, "counter": 2.2, "build-client": 8.1, "shiplist": 1.7,
   "shiplist-probe": 197, "agenttools": 20, "presence": 10, "modhole": 0.1, "xss-probe": 15, "pretrans": 2.8,
-  "soundclock": 0.2, "eidomodel": 0.7, "party-probe": 486, "colour-picker": 8.1, "lock-strength": 10, "swim-lists": 10, "alias": 0.4, "navgrid": 64,
+  "soundclock": 0.2, "eidomodel": 0.7, "party-probe": 48, "colour-picker": 8.1, "lock-strength": 10, "swim-lists": 10, "alias": 0.4, "navgrid": 64,
  "places": 130, "storey-walk": 1.5, "shape-attach": 0.7, "shape-physics": 0.7,
   // blockers-mutants-a…e: 110 s each is a per-piece budget carried across the 11-29 split (a–d) and copied for e, not a reference-host
   // measurement; e took 224 s in one local 16-shard gate (11-29). Re-measure the five on the reference host

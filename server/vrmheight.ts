@@ -1,7 +1,3 @@
-// vrmheight — a body's stature read from its VRM file, so a body has a height on the roster before anyone has worn it.
-// The rule is shared/rig.js's stature() (head joint at rest plus a forehead), the one the browser and the door use; the
-// bounding box is no substitute (it counts hair, ears and tails). Only the GLB header and JSON chunk are read, memoised
-// per file version (mtime); read-only on the VRM.
 import * as THREE from "three";
 import { closeSync, openSync, readSync } from "node:fs";
 import { glbJson, rigMath, GLB_MAX_JSON } from "../shared/rig.js";
@@ -9,7 +5,6 @@ import { glbJson, rigMath, GLB_MAX_JSON } from "../shared/rig.js";
 const { stature } = rigMath(THREE);
 const memo = new Map<string, { v: string; h: number | null }>();
 
-/** The header and JSON chunk of a GLB on disk. A short or foreign file reads as zeros past its end, which glbJson then refuses. */
 function headerAndJson(file: string): Uint8Array {
   const fd = openSync(file, "r");
   try {
@@ -31,7 +26,6 @@ export function vrmHeightFor(file: string, v: string): number | null {
   let h: number | null;
   try { h = stature(glbJson(headerAndJson(file))); }
   catch (e) {
-    // a failed read (EMFILE, EIO, a swap mid-read) may pass later, so it isn't memoised; a non-GLB is, for its version
     if (typeof (e as { code?: unknown }).code === "string") return null;
     h = null;
   }

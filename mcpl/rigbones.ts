@@ -1,5 +1,3 @@
-// The bones an avatar actually has, by name, for shared/humanoid.js validatePose `rig` (a pose naming a bone the rig
-// lacks silently does nothing). Read from the GLB's JSON chunk only, not the multi-megabyte body.
 import { glbJson, humanBones, stature, GLB_MAX_JSON } from "./rig.ts";
 import { nameFromAvatarPath } from "../shared/seatcore.js";
 import { setOwn } from "../shared/humanoid.js";
@@ -13,11 +11,8 @@ export type RigBones = {
   aboveHips: string[];
 };
 
-/** What the door reads from a body's header: its rig and its stature, from one read. */
 type Reading = { rig: RigBones | null; height: number | null };
 const NOTHING: Reading = { rig: null, height: null };
-// per server, avatar path and version (its ?v=), the promise shared by concurrent calls. A failed download is dropped
-// so the next call tries again; a file with nothing to read is kept, as server/vrmheight.ts keeps its own.
 const readings = new Map<string, Promise<Reading>>();
 
 function readingOf(httpBase: string, avatarPath: string): Promise<Reading> {
@@ -28,9 +23,9 @@ function readingOf(httpBase: string, avatarPath: string): Promise<Reading> {
   if (!p) {
     const read = headerAndJson(`${httpBase}/library/${path}`).then((buf) => {
       let g: any = null;
-      try { g = buf && glbJson(buf); } catch { /* not a model */ }
+      try { g = buf && glbJson(buf); } catch { }
       if (!g) return NOTHING;
-      const or = <T,>(f: () => T) => { try { return f(); } catch { return null; } };   // one failing doesn't lose the other
+      const or = <T,>(f: () => T) => { try { return f(); } catch { return null; } };
       return { rig: or(() => rigFromGltf(g)), height: or(() => stature(g)) };
     });
     const settled: Promise<Reading> = read.catch((e) => { if (readings.get(key) === settled) readings.delete(key); throw e; });
@@ -56,7 +51,7 @@ export function rigBonesFor(httpBase: string, avatarPath: string): Promise<RigBo
 async function headerAndJson(url: string): Promise<Uint8Array | null> {
   const upTo = (end: number) => fetch(url, { headers: { Range: `bytes=0-${end}`, "Accept-Encoding": "identity" } });
   const head = await upTo(19);
-  if (head.status === 416) return null;   // not even a header's worth of bytes (an empty file)
+  if (head.status === 416) return null;
   if (!head.ok) throw new Error(`the world server answered ${head.status}`);
   const buf = new Uint8Array(await head.arrayBuffer());
   if (buf.length < 20) return null;
@@ -66,12 +61,10 @@ async function headerAndJson(url: string): Promise<Uint8Array | null> {
   const body = await upTo(19 + len);
   if (!body.ok) throw new Error(`the world server answered ${body.status}`);
   const all = new Uint8Array(await body.arrayBuffer());
-  // a different header or fewer bytes: the file was replaced between the two reads, so read it again later
   if (all.length < 20 + len || new DataView(all.buffer, all.byteOffset).getUint32(12, true) !== len) throw new Error("the model changed while it was read");
   return all;
 }
 
-/** Exported for tests: the same reading over a parsed glTF. */
 export function rigFromGltf(g: any): RigBones | null {
   const nodes: any[] = g?.nodes ?? [];
   const hb = humanBones(g) ?? {};
@@ -85,7 +78,7 @@ export function rigFromGltf(g: any): RigBones | null {
   const parent = new Map<number, number>();
   nodes.forEach((n, i) => (n.children ?? []).forEach((c: number) => parent.set(c, i)));
   const aboveHips: string[] = [];
-  const seen = new Set<number>([hb.hips as number]);   // a malformed file's nodes may loop
+  const seen = new Set<number>([hb.hips as number]);
   for (let i = parent.get(hb.hips as number); i != null && !seen.has(i); i = parent.get(i)) {
     seen.add(i);
     if (nodes[i]?.name) aboveHips.push(nodes[i].name);
@@ -94,7 +87,6 @@ export function rigFromGltf(g: any): RigBones | null {
   return bones.length ? { bones: [...new Set(bones)], humanoidOf, aboveHips } : null;
 }
 
-// ---- stature ------------------------------------------------------------------
 /** A body's standing height in metres, shared/rig.js's stature() over the same header bytes: the
  *  rule the browser's Avatar.bodyHeight and the roster (server/vrmheight.ts) use. What water depth is
  *  measured against (shared/terrainshape.js waterStance). Null when the file has no humanoid head; rejects when

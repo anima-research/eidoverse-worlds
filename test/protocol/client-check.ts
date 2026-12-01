@@ -263,11 +263,16 @@ try {
 
   // ---- D3: a late reply doesn't undo a newer pick. The copy is selected 400 ms after its reply; a person who has picked
   // something else by then keeps it ----
-  { await page(`(await import('/lib/scenegraph.js')).sceneSelect('${crate}'); return true;`);
-    const nd = myActs().length; await key("KeyD", { altKey: true });
-    // the pick, and what was selected just before it: still the crate, so the copy's select hadn't run yet (it runs 400 ms
-    // after the reply); had it run first, this pick would land after it and pass whatever the guard did
-    const beforePick = await page(`const s = await import('/lib/scenegraph.js'); const was = s.sceneSelected(); s.sceneSelect('${IDS.of("cup")}'); return was;`);
+  // D1's copy is selected 400 ms after ITS reply, and nothing has been picked since D1, so that select may still be due.
+  // Re-selecting the crate alone is no change and leaves D1's mark standing; clear first (as CD3 does), so D1's select stands down
+  { await page(`(await import('/lib/edit/selection.js')).clear(); (await import('/lib/scenegraph.js')).sceneSelect('${crate}'); return true;`);
+    // Alt+D and the pick in ONE page task: the duplicate's reply can't be handled before the task ends, so the pick is
+    // always made while the request is in flight, before the copy's select is even armed. Sent as two evals, a slow page
+    // could take the reply and run the 400 ms select between them, and the pick would land after it (CI, 3 of 48).
+    // beforePick: what Alt+D duplicated, the crate
+    const nd = myActs().length;
+    const beforePick = await page(`const s = await import('/lib/scenegraph.js'); const k = { code: 'KeyD', key: 'KeyD', altKey: true, bubbles: true };
+      dispatchEvent(new KeyboardEvent('keydown', k)); dispatchEvent(new KeyboardEvent('keyup', k)); const was = s.sceneSelected(); s.sceneSelect('${IDS.of("cup")}'); return was;`);
     await waitDisk(() => myActs().length === nd + 1);
     // the setup, asserted (bot #155): the copy exists and is drawn, so its 400 ms select (armed by the reply) is really armed
     const dupOf3 = (st) => Object.keys(st.entities).find((k) => k !== crate && k !== dup && k !== IDS.of("cup") && st.entities[k].c.model === st.entities[crate].c.model);
@@ -1055,8 +1060,8 @@ try {
       await page(`const n = await import('/lib/net.js'); n.net.myRights = globalThis.__wasRights; return true;`);
       const n0 = myActs().length, r0 = myRefused();
       await paint(); await sleep(1500); await waitFor(`${W}.querySelector('[data-cap=entities]')?.max === '50000'`, 4000);
-      const own = await evalJson(`(() => { const t = ${W}.querySelector('[data-cap=entities]'); const a = ${W}.querySelector('[data-cap=avatar]'); return { keys: [...${W}.querySelectorAll('input[data-cap]')].map((x) => x.dataset.cap), inputs: ${W}.querySelectorAll('input[data-cap]').length, min: t?.min, max: t?.max, value: t?.value, placeholder: t?.placeholder, avatar: a && { min: a.min, max: a.max, value: a.value, placeholder: a.placeholder }, phys: ${W}.querySelector('[data-phys]')?.checked, tc: !!${W}.querySelector('[data-tc]') }; })()`);
-      check("CW1 World › a visitor sees the numbers (this server's defaults, guests' and avatar's too) and no dials; the owner sees three capacity fields (entities, guestEntities, avatar) with the registry's floor and this server's ceiling (avatar 1–5000)", fresh && vis.inputs === 0 && vis.ro && vis.entities && vis.guests && vis.avatar && own.inputs === 3 && JSON.stringify(own.keys) === '["entities","guestEntities","avatar"]' && own.min === "1" && own.max === "50000" && own.avatar?.min === "1" && own.avatar?.max === "5000" && own.phys === false && own.tc === false, { fresh, vis, own });
+      const own = await evalJson(`(() => { const t = ${W}.querySelector('[data-cap=entities]'); const a = ${W}.querySelector('[data-cap=avatar]'); const sk = ${W}.querySelector('[data-cap=shaderKB]'); return { keys: [...${W}.querySelectorAll('input[data-cap]')].map((x) => x.dataset.cap), inputs: ${W}.querySelectorAll('input[data-cap]').length, min: t?.min, max: t?.max, value: t?.value, placeholder: t?.placeholder, avatar: a && { min: a.min, max: a.max, value: a.value, placeholder: a.placeholder }, shaderKB: sk && { min: sk.min, max: sk.max }, phys: ${W}.querySelector('[data-phys]')?.checked, tc: !!${W}.querySelector('[data-tc]') }; })()`);
+      check("CW1 World › a visitor sees the numbers (this server's defaults, guests' and avatar's too) and no dials; the owner sees four capacity fields (entities, guestEntities, avatar, shaderKB) with the registry's floor and this server's ceiling (avatar 1–5000; shaderKB has none)", fresh && vis.inputs === 0 && vis.ro && vis.entities && vis.guests && vis.avatar && own.inputs === 4 && JSON.stringify(own.keys) === '["entities","guestEntities","avatar","shaderKB"]' && own.min === "1" && own.max === "50000" && own.avatar?.min === "1" && own.avatar?.max === "5000" && own.shaderKB?.min === "1" && own.shaderKB?.max === "" && own.phys === false && own.tc === false, { fresh, vis, own });
       // CW2 FRESH OPEN WRITES NOTHING: the defaults are shown grey (placeholders), never written
       check("CW2 World › opening it as owner on a world with no capacity sends no set (schema is a read), and shows this server's defaults (10000, avatar 2000) as placeholders", myActs().length === n0 && myRefused() === r0 && own.value === "" && own.placeholder === "10000" && own.avatar?.value === "" && own.avatar?.placeholder === "2000" && !disk().entities["@world"]?.c.capacity, { acts: myActs().slice(n0).map((a) => a.e.body?.args?.component), own, cap: disk().entities["@world"]?.c.capacity ?? null });
       // CW3 an in-range edit: ONE set, component capacity, merge, ONLY the field that changed (a policy number's absence is the server's default)

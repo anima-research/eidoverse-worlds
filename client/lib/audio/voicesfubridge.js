@@ -1,8 +1,3 @@
-// voicesfubridge — joins voicesfu.js (pure WebRTC) to the world websocket: the part that knows
-// about `net`, the bus and the verb names, so voicesfu.js stays transport-only.
-//
-// It exposes window.relayDiag / window.relayMic, which the browser smokes assert against
-// (historical names; test/server/sfu-browser-probe.mjs and the mic probes use them).
 import { bus, CONFIG } from '../base.js';
 import { net, sendRelayCredRequest, sendVoiceConsent, sendJoined } from '../net.js';
 import { sfuConnect, sfuOnOffer, sfuOnIce, sfuMic, sfuPeerLevels, sfuMyLevel,
@@ -16,63 +11,49 @@ import { setModeratorMute } from './micstate.js';
 
 const send = (o) => { sendJoined(o); };
 
-// A moderator's voice mute is enforced at the SFU's ingress (server.ts sanctionSweep), so the room hears nothing from us
-// while it stands: micstate.js roomHears() and the mic glyph must say so. The same test the server applies.
 const voiceMuted = (r) => !!r?.muted?.channels?.includes('voice');
 setModeratorMute(voiceMuted(net.myRights));
 bus.on('your-rights', (r) => setModeratorMute(voiceMuted(r)));
 
-// A synth track arriving while no mic is published becomes the lane, via sfuMic(false) → sfuPublish
-// (a replaceTrack alone only repairs senders that exist). A live mic wins outright, as in voicesource.js; so does a
-// synth that voiceSource fell back to under a wanted mic (sfuMicOn() counts it), whose rebuilt track isn't republished.
 setGeneratorRebuildHook(() => {
   if (sfuMicOn()) return;
   if (!synthProvider()?.available?.()) return;
-  void sfuMic(false);   // re-enters the swap path, which now finds the provider
+  void sfuMic(false);
 });
 
 export function initVoiceSfu(name) {
-  // Ask for the media credential once joined: check now AND listen (a fast join can beat the
-  // subscription). Sends are fire-and-forget, so re-arm on every disconnect.
   let asked = false;
   const askOnce = (n) => {
     if (asked || !n?.joined) return;
     asked = true;
-    sendRelayCredRequest();          // the same ask the relay path uses
+    sendRelayCredRequest();
   };
   bus.on('net', (n) => {
-    // joined→false: the socket died; disarm so the next join re-asks
     if (!n?.joined) { asked = false; return; }
     if (!asked) {
       askOnce(n);
-      // the server holds consent per-connection, so restate it on a new one
       sendVoiceConsent(receivingVoice());
     }
   });
   askOnce(net);
 
-  // A speaker's voice leg can be replaced while we listen (a new gen): ask the server to
-  // renegotiate, or we stay on the dead gen. The server owns every offer (voicesfu.js header).
   bus.on('surface-transition', ({ actor, surface, gen }) => {
     if (surface !== 'voice' && surface !== 'voice-relay') return;
-    if (actor === CONFIG.name) return;                    // our own leg
+    if (actor === CONFIG.name) return;
     if (gen == null) {
-      // the leg died: drop its playback now, or the <audio> + analyser leak
       sfuDropSpeaker(actor);
       return;
     }
-    if (!sfuActive()) return;                             // nothing to renegotiate yet
+    if (!sfuActive()) return;
     console.info(`[sfu] ${actor} has a new voice leg (gen ${gen}) — asking to re-negotiate`);
     send({ type: 'sfu-want-negotiate' });
   });
 
-  // Media-path recovery: a media leg that dies while the world socket is healthy re-joins
-  // voice with the same ask a fresh join makes; 3 attempts, growing delay, reset when ICE connects.
   let recoveryAttempts = 0, recoveryTimer = null;
   bus.on('sfu-media-live', () => { recoveryAttempts = 0; if (recoveryTimer) { clearTimeout(recoveryTimer); recoveryTimer = null; } });
   bus.on('sfu-media-dead', ({ reason }) => {
-    if (recoveryTimer) return;                 // one pending recovery at a time
-    if (!net.joined) return;                   // the world socket owns THAT reconnect
+    if (recoveryTimer) return;
+    if (!net.joined) return;
     if (recoveryAttempts >= 3) {
       console.error(`[sfu] media path dead (${reason}) — giving up after 3 recovery attempts; reload to retry`);
       return;
@@ -82,20 +63,17 @@ export function initVoiceSfu(name) {
     recoveryTimer = setTimeout(() => {
       recoveryTimer = null;
       if (!net.joined) return;
-      sendRelayCredRequest();                  // fresh credential → fresh leg → fresh ICE
-      sendVoiceConsent(receivingVoice());      // fire-and-forget lane: restate consent too
+      sendRelayCredRequest();
+      sendVoiceConsent(receivingVoice());
     }, delay);
   });
 
   bus.on('relay-cred', async (cred) => {
     await sfuConnect(cred, send);
-    // honour a mic pressed before the credential arrived (sfuMic only recorded wantMic then)
     if (sfuMicWanted()) { await sfuMic(true); bus.emit('audio:mic', sfuMicOn()); }
-    // we never offer; the server drives every negotiation (voicesfu.js header)
     send({ type: 'sfu-want-negotiate' });
   });
 
-  // consent: send the current state now, and every change after
   sendVoiceConsent(receivingVoice());
   bus.on('audio:receive', (on) => sendVoiceConsent(on));
 
@@ -103,9 +81,7 @@ export function initVoiceSfu(name) {
   bus.on('sfu-ice', (m) => sfuOnIce(m.candidate));
   bus.on('sfu-want-negotiate', () => send({ type: 'sfu-want-negotiate' }));
 
-  // Distance rolloff + hush: slow target, fast approach. The client half of the server's
-  // proximity gate; the server only ever subtracts, this is what makes distance audible.
-  const FULL_M = VOICE_FULL_M, SILENT_M = VOICE_SILENT_M;   // one number (voiceconsent.js)
+  const FULL_M = VOICE_FULL_M, SILENT_M = VOICE_SILENT_M;
   setInterval(() => {
     for (const [id, s] of sfuSpeakers()) {
       const r = remotes.get(id);
@@ -124,7 +100,6 @@ export function initVoiceSfu(name) {
     }
   }, 60);
 
-  // position feed for the server's proximity gate; optional (the gate fails open on unknown positions)
   setInterval(() => {
     if (!sfuActive()) return;
     const p = myState.pos;
@@ -132,16 +107,13 @@ export function initVoiceSfu(name) {
   }, 500);
 
   window.relayDiag = sfuDiagClient;
-  // the <audio> elements for /audio's playback probe (never in the DOM, so not queryable)
   window.__voiceSpeakerEls = () =>
     sfuSpeakerEntries().map(([id, s]) => ({ id, audio: s.audio }));
   window.relayMic = () => sfuMic(true);
   window.relayPeerLevels = sfuPeerLevels;
-  window.__sfuMicOn = sfuMicOn;             // cheap read for the HUD poll (sfuDiagClient() allocates)
-  window.__sfuMyLevel = sfuMyLevel;         // my mouth flap (voicemouths.js)
-  window.sfuStats = sfuInboundStats;      // NetEq evidence for the spike report
-  // the mic badge (mictoggle.js → micstate.js toggleMic) hands over to this. Set last, so it is
-  // never visible before the bridge can honour it; returns the state read after the await.
+  window.__sfuMicOn = sfuMicOn;
+  window.__sfuMyLevel = sfuMyLevel;
+  window.sfuStats = sfuInboundStats;
   window.__sfuMic = async () => {
     await sfuMic(!sfuMicOn());
     const on = sfuMicOn();
@@ -151,5 +123,4 @@ export function initVoiceSfu(name) {
   addEventListener('beforeunload', sfuClose);
 }
 
-// live records, so the rolloff loops can mutate volume in place
 const sfuSpeakers = sfuSpeakerEntries;

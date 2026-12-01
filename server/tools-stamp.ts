@@ -1,11 +1,3 @@
-// tools-stamp — which tools a verdict was measured with, so a tool upgrade re-asks the verdicts it could change.
-// The stamp is the third part of the derivation key, beside the recipe's parameters and LOD_GEN. It rides the verdict stamp,
-// not the recipe: a tool bump in the recipe would rename every variant and make every client refetch bytes that are still
-// correct. Only refusals are re-asked (store-variants.ts verdictStands); a built variant stands under the tools that made it.
-// The tools: gltf-transform, meshoptimizer, draco3dgltf, gltf-transform's own sharp (or "absent"), and the KTX encoder binary
-// identified by basename + size + mtime, never by running it. No heavy imports (the route reads this on the sequencer thread);
-// memoised for a minute, so an encoder installed while the server runs is noticed.
-
 import { existsSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { sha256 } from "../shared/protocol/hash.js";
@@ -17,7 +9,6 @@ export function findKtx2Encoder(): string | null {
   if (env && existsSync(env)) return env;
   const which = Bun.which("toktx") ?? Bun.which("ktx");
   if (which) return which;
-  // a ~/.local/ktx install (docs/operator/KTX2-ENCODER.md's recipes use KTX2_TOKTX or PATH instead)
   const home = process.env.HOME ?? process.env.USERPROFILE ?? "";
   for (const p of [`${home}/.local/ktx/bin/toktx`, `${home}/.local/ktx/bin/ktx`])
     if (home && existsSync(p)) return p;
@@ -36,12 +27,11 @@ export function resolveNestedSharp(): string | null {
   }
 }
 
-/** The version in the nearest package.json named `name` above a resolved module file; "absent" when unresolvable. */
 function versionAbove(file: string | null, name: string): string {
   if (!file) return "absent";
   for (let d = dirname(file), i = 0; i < 8; d = dirname(d), i++) {
     const pj = join(d, "package.json");
-    try { const j = JSON.parse(readFileSync(pj, "utf8")); if (j?.name === name && typeof j.version === "string") return j.version; } catch { /* keep climbing */ }
+    try { const j = JSON.parse(readFileSync(pj, "utf8")); if (j?.name === name && typeof j.version === "string") return j.version; } catch { }
     if (dirname(d) === d) break;
   }
   return "absent";

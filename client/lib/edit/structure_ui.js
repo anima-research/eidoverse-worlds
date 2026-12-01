@@ -1,12 +1,3 @@
-// structure_ui — the griddled-building editor's client half (docs/research/griddled-structures.md).
-//
-// Every edit is a pure function in shared/structure-edit.js, so this file answers three questions: which building,
-// where on its grid, which tool. The preview draws the walls (sweeps) of the same plan that commits; its box parts
-// (floors) are not ghosted.
-//
-// One component carries a whole building, so an edit re-sends it whole as ONE request with `expect` on the building
-// as this viewer saw it: a concurrent change is refused (`changed`), never silently eaten. Undo is writes.js's.
-
 import * as OP from '../../../shared/requests.js';
 import { sendOps } from './writes.js';
 import { flashHint } from '../ui/ui.js';
@@ -20,7 +11,7 @@ import {
   drawRoom, eraseRoom, setTile, pickWalledEdge,
 } from '../../../shared/structure-edit.js';
 
-const TOOLS = [   // [key, label, hint, icon] — icons.js glyphs, no emoji
+const TOOLS = [
   ['room', 'room', 'drag a rectangle: floor and walls right round it', 'square'],
   ['wall', 'wall', 'click an edge — or the middle of a cell for a diagonal', 'brickWall'],
   ['door', 'door', 'click a wall', 'doorOpen'],
@@ -30,22 +21,18 @@ const TOOLS = [   // [key, label, hint, icon] — icons.js glyphs, no emoji
 ];
 
 let tool = null;
-let editing = null;          // entity id being edited
+let editing = null;
 let dragFrom = null;
-let dragOn = null;           // the building a room/erase drag started on: the stroke stays on it
-let selectedId = null;       // the editor's primary thing (edit/selection.js)
+let dragOn = null;
+let selectedId = null;
 let ghost = null;
 
-/** Every structure entity in the world. */
 const buildings = () => Object.entries(state.st.entities ?? {})
   .filter(([, e]) => e?.structure)
   .map(([id, e]) => ({ id, ent: e, data: e.structure }));
 
-/** The floor plane's height in the building's frame (planStructure's levels[0].y, without planning it: this runs per
- *  building per mousemove). */
 const floorOf = (g) => (Number.isFinite(g?.levels?.[0]?.y) ? g.levels[0].y : 0) + (Number.isFinite(g?.slabT) ? g.slabT : GRID_DEFAULTS.slabT);
 
-/** World ray → the grid-local point on a building's floor plane. */
 function hitGrid(ev, b) {
   const r = canvas.getBoundingClientRect();
   const ndc = new THREE.Vector2(
@@ -63,17 +50,13 @@ function hitGrid(ev, b) {
   return { lx, lz, world: hit };
 }
 
-const PAD = 3;                         // cells round a building's footprint that still edit it (room to extend it outwards)
-/** Does this grid-local point fall on the building's footprint, PAD cells out? (an empty building: PAD round its anchor) */
+const PAD = 3;
 function onFootprint(b, at) {
   const t = b.data?.tile ?? GRID_DEFAULTS.tile;
   let x0 = 0, x1 = 1, z0 = 0, z1 = 1;
   for (const [tx, tz] of b.data?.levels?.[0]?.tiles ?? []) { x0 = Math.min(x0, tx); x1 = Math.max(x1, tx + 1); z0 = Math.min(z0, tz); z1 = Math.max(z1, tz + 1); }
   return at.lx >= (x0 - PAD) * t && at.lx <= (x1 + PAD) * t && at.lz >= (z0 - PAD) * t && at.lz <= (z1 + PAD) * t;
 }
-/** The building to edit, never a guess among many:
- *  the selected building; else the one under the pointer (its footprint, PAD cells out; the nearest anchor if two
- *  overlap); else the one last edited here; else the world's only one. Null otherwise: the tool says to select one. */
 function target(ev = null) {
   const all = buildings();
   const sel = all.find((b) => b.id === selectedId); if (sel) return sel;
@@ -86,7 +69,6 @@ function target(ev = null) {
   return all.find((b) => b.id === editing) ?? (all.length === 1 ? all[0] : null);
 }
 
-/** Run a tool. `commit` false draws the ghost instead of sending. */
 function apply(b, at, commit, upTo = null) {
   const g = b.data;
   const cell = pickCell(g, at.lx, at.lz);
@@ -101,7 +83,6 @@ function apply(b, at, commit, upTo = null) {
     }
     case 'door':
     case 'window': {
-      // the nearest edge that HAS a wall (pickWalledEdge)
       const e = pickWalledEdge(g, at.lx, at.lz);
       next = e ? setAperture(g, e, tool) : null; break;
     }
@@ -110,15 +91,13 @@ function apply(b, at, commit, upTo = null) {
   if (!next) return;
   if (commit) {
     editing = b.id;
-    // expect: the building as this viewer saw it (sendOps reads it from the fold); one act, so one Ctrl+Z
     sendOps([OP.set(b.id, 'structure', next)], { what: `the building ${b.id}` });
-    setTimeout(refreshGrid, 60);       // the lattice follows the footprint out
+    setTimeout(refreshGrid, 60);
   } else {
     showGhost(b, next);
   }
 }
 
-/** Preview by drawing the result that would commit. */
 function showGhost(b, next) {
   clearGhost();
   try {
@@ -152,15 +131,11 @@ function clearGhost() {
   ghost = null;
 }
 
-/** The point a new building starts under: the event's, when it is ON the world (a click in the
- *  viewport), else the lower middle of the visible viewport — a button in a docked panel is not a place
- *  in the world (the edit workspace's columns publish the viewport's edges as CSS vars). */
 function aimPoint(ev) {
   if (ev && typeof document !== 'undefined' && document.elementFromPoint?.(ev.clientX, ev.clientY) === canvas) return ev;
   const cs = getComputedStyle(document.body);
   const left = parseFloat(cs.getPropertyValue('--edit-left-edge')) || 0;
   const right = document.body.classList.contains('edit-workspace') ? (parseFloat(cs.getPropertyValue('--edit-right-w')) || 0) : 0;
-  // lower middle: the ground is below the horizon
   return { clientX: left + (innerWidth - left - right) / 2, clientY: 40 + (innerHeight - 40) * 0.7 };
 }
 
@@ -176,10 +151,9 @@ export function newBuilding(ev) {
   ray.setFromCamera(ndc, camera);
   const hit = new THREE.Vector3();
   if (!ray.ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0, 1, 0), 0), hit)) return;
-  // the authority mints its id (writers never choose ids); the reply's ids map says what it became
   sendOps([OP.create('$house', { model: 'eidoverse/assets/models/crate_large_red.glb', transform: { pos: [Math.round(hit.x), 0, Math.round(hit.z)] },
     components: { structure: emptyStructure() } })], { what: 'a new building', expect: false }).then((r) => {
-    const id = r?.ids?.$house; if (id) { editing = id; selectedId = id; }   // the new building is the one the tools edit now (until something else is selected)
+    const id = r?.ids?.$house; if (id) { editing = id; selectedId = id; }
     setTimeout(refreshGrid, 120); });
 }
 
@@ -197,7 +171,6 @@ function onDown(ev) {
   apply(b, at, true);
 }
 
-/** The building a live room/erase stroke is on (it started there), else the one this pointer would edit. */
 const strokeTarget = (ev) => (dragOn ? buildings().find((b) => b.id === dragOn) ?? null : target(ev));
 
 function onMove(ev) {
@@ -220,7 +193,6 @@ function onUp(ev) {
 
 /** Which tool is live, for tests and for anything that wants to drive it. */
 export const currentTool = () => tool;
-/** The tools as data — the Create panel's tiles and the viewport strip read these (no second list). */
 export const structureTools = () => TOOLS.map(([k, label, hint, icon]) => ({ k, label, hint, icon }));
 export function setTool(t) {
   tool = TOOLS.some(([k]) => k === t) ? t : null;
@@ -228,10 +200,6 @@ export function setTool(t) {
   bus.emit('structure-tool', { tool });
   return tool;
 }
-
-// ---- the grid overlay -------------------------------------------------------
-// The lattice a click will actually land on, drawn in the building's own frame
-// (the grid may be rotated or diagonal to the world).
 
 let gridHelp = null;
 
@@ -264,7 +232,6 @@ function refreshGrid() {
 
 let active = false;
 
-/** Build mode owns the structure tools: they arrive and leave with it. Their buttons are the Build panel's (panels.js). */
 export function setStructureMode(on) {
   if (active === on) return active;
   active = !!on;
@@ -282,13 +249,9 @@ export function initStructureUI() {
   window.addEventListener('mousemove', onMove);
   window.addEventListener('mouseup', onUp);
   bus.on('world-reset', () => { editing = null; selectedId = null; clearGhost(); refreshGrid(); });
-  // the selected building is the one the tools edit (and its lattice is the one drawn)
   bus.on('selection', ({ ids, kind }) => { selectedId = kind === 'things' ? ids[0] ?? null : null; if (active) refreshGrid(); });
-  // the mode arrives and leaves with eidoverse's own build mode — B, or Esc
   bus.on('build-mode', (on) => setStructureMode(on));
-  // a building appearing or changing under us moves the lattice with it
   bus.on('entity', (ev) => { if (active && ev?.kind !== 'collider') refreshGrid(); });
 
-  // the tools' DOM is the Build panel (panels.js) and the viewport's armed-tool strip (layout.js): both read structureTools()
   return true;
 }
