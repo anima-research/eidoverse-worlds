@@ -1,12 +1,3 @@
-// mover — ONE locomotion integrator for every body, in every runtime: the agent's stride (mcpl/agent.ts), the human
-// client's (client/lib/player/controller.js) and the authority's plausibility track (shared/protocol/authority.js) all read it,
-// so they agree on a stride; the authority's track still caps how far one step may go (authority/bodyverbs.js "too-fast"),
-// so a step from an oversized dt can be refused. Pure, as shared/flight.js: no THREE,
-// no DOM, no clock; the caller owns every piece of state and the world comes in as `env` callbacks.
-//
-// MODES: `walk` is implemented here; `fly` is shared/flight.js's integrator; `swim` and `drive` are reserved names.
-// Stepping in a mode a body isn't in is a no-op with a reason, never a teleport.
-
 /** @typedef {[number, number, number]} P3 */
 /** @typedef {{min:P3, max:P3}} Box */
 /** @typedef {'walk'|'fly'|'swim'|'drive'} Mode */
@@ -16,49 +7,42 @@
  * }} MoverEnv */
 /** @typedef {{pos:P3, moved:number, blocked:null|{by:any, top?:number}}} StepResult */
 
-// ---------------------------------------------------------------- config
 export const MOVER = Object.freeze({
-  /** every mode this file knows; only `walk` steps here today (see MODES) */
   modes: Object.freeze(["walk", "fly", "swim", "drive"]),
   walk: Object.freeze({
-    speed: 1.55,   // m/s, a walk (the agent's WALK; the client's W; the VR stick at half deflection)
-    run: 4.0,      // m/s, a run (Shift; run: true; full stick)
-    creep: 0.55,   // m/s, the client's Alt: a slow walk for placing a chair exactly
-    ease: 10,      // 1/s: a client's speed eases toward its target at this rate (easeSpeed); an agent snaps
+    speed: 1.55,
+    run: 4.0,
+    creep: 0.55,
+    ease: 10,
   }),
   body: Object.freeze({
-    radius: 0.2,   // m, half the body's width: the walking capsule, the authority's box
-    height: 1.7,   // m, the body's height over its feet
-    step: 0.8,     // m, the highest ledge a body walks onto without a mantle; the authority's box starts here
+    radius: 0.2,
+    height: 1.7,
+    step: 0.8,
   }),
   track: Object.freeze({
-    speed: 6,      // m/s the authority lets a tracked body sustain (a run with latency to spare)
-    cap: 4,        // m it may cover in one step (the burst a token bucket holds)
-    spawnR: 2,     // m a visitor may arrive from @world.spawn when the world declares one
-    sweep: 0.05,   // m between the points at which a step is tested for solids
+    speed: 6,
+    cap: 4,
+    spawnR: 2,
+    sweep: 0.05,
   }),
   arrive: Object.freeze({
-    tolerance: 0.01,   // m: this close to the target is arrived (short positioning moves are honoured)
-    max: 0.4,          // m: the widest tolerance a caller may ask for
+    tolerance: 0.01,
+    max: 0.4,
   }),
-  // WATER: wading drags (knee-deep ~0.86 of the pace, chest-deep ~0.5); deeper than `at` of the body's height, the body
-  // floats at the chest and swims. A swimmer is never refused a step under water (a ledge there isn't a ledge); hauling
-  // out is, above `climb` (floorStep).
   swim: Object.freeze({
-    speed: 0.9,    // m/s, a steady stroke
-    run: 1.5,      // m/s, swimming hard
-    at: 0.75,      // of body height: the chest; deeper water at the feet floats the body
-    climb: 0.5,    // m above the SURFACE a swimmer can haul out onto (a quay, a pool's edge); higher is a wall from the water
-    // under the surface (stepSwim): a diver's stroke is `dive` × the stroke; Shift is `fast` × it
-    dive: 1.4,     // × speed: the stroke under a water level (WASD where you look, Space up, C / Ctrl down)
-    fast: 1.65,    // × the stroke while swimming hard under water
-    buoy: 0.16,    // m/s an idle swimmer drifts up toward the surface
-    latch: 0.12,   // m under the float line: a rising swimmer this close is back AT the surface (the float takes it)
-    ease: 5,       // 1/s: a swimmer's velocity eases toward what it asks for
-    deep: 1.3,     // of body height × at: deeper than this under the feet, a swimmer may dive (shallower is wading)
+    speed: 0.9,
+    run: 1.5,
+    at: 0.75,
+    climb: 0.5,
+    dive: 1.4,
+    fast: 1.65,
+    buoy: 0.16,
+    latch: 0.12,
+    ease: 5,
+    deep: 1.3,
   }),
 });
-/** The modes that step here (`fly` steps in shared/flight.js). */
 export const MODES = Object.freeze(["walk"]);
 
 /** The authority's name for the body's track numbers: the same numbers as MOVER, under the names authority.js uses. */
@@ -67,8 +51,6 @@ export const TRACK = Object.freeze({
   step: MOVER.body.step, radius: MOVER.body.radius, height: MOVER.body.height,
 });
 
-// ---------------------------------------------------------------- the body
-/** A size multiplier's clamp, the same as shared/presencewire.js's (0.5–2; a non-number is 1); restated so this file stays leaf-level. */
 const clampScale = (u) => (typeof u === "number" && Number.isFinite(u) ? Math.min(2, Math.max(0.5, u)) : 1);
 /** A body's size as every caller reads it (clamped to 0.5–2, the size slider's range; a non-number is 1). */
 export const bodyScale = clampScale;
@@ -115,22 +97,19 @@ export const floorOk = (y, top, scale = 1) => top <= y + MOVER.body.step * clamp
 /** A ledge a body can climb onto with a mantle (the client's jump-at-a-wall): above a step, up to its height. */
 export const canMantle = (reach, scale = 1) => { const s = clampScale(scale); return reach > MOVER.body.step * s && reach <= MOVER.body.height * s; };
 
-// ---------------------------------------------------------------- arrival
 /** This close to the target (in the ground plane) is arrived. */
 export function arrived(pos, target, tolerance = MOVER.arrive.tolerance) {
   return Math.hypot(target[0] - pos[0], target[1] - pos[2]) <= tolerance;
 }
-/** A caller's tolerance is a finite number from 0 to the mover's max; anything else is refused (null). */
 export function toleranceOf(t) {
   if (t === undefined || t === null) return MOVER.arrive.tolerance;
   return typeof t === "number" && Number.isFinite(t) && t >= 0 && t <= MOVER.arrive.max ? t : null;
 }
 
-// ---------------------------------------------------------------- the track (the authority's bucket)
 /** The metres a tracked body may cover now: its bucket refilled at the track's speed since its last accepted step,
  *  never over the cap. `prev` is the tokens it had (absent = full); `elapsedMs` since then; `factor` a speed volume's × the body's size (× both; the authority's move). */
 export function tokensAfter(prev, elapsedMs, factor = 1) {
-  const t = MOVER.track, k = Math.max(1, volumeFactor(factor));   // a speed volume that boosts widens the track; one that slows doesn't narrow it
+  const t = MOVER.track, k = Math.max(1, volumeFactor(factor));
   return Math.min(t.cap * k, (typeof prev === "number" ? prev : t.cap) + t.speed * k * Math.max(0, elapsedMs) / 1000);
 }
 /** The points at which a step from `from` to `to` is tested for solids: every `sweep` metres, ending at `to`
@@ -142,7 +121,6 @@ export function sweep(from, to, spacing = MOVER.track.sweep) {
   return out;
 }
 
-// ---------------------------------------------------------------- stepping
 const sm01 = (t) => (t <= 0 ? 0 : t >= 1 ? 1 : t * t * (3 - 2 * t));
 /** Where a body stands in water of surface `level` over ground `ground`: {y, depth, swimming, speedFactor}. speedFactor
  *  is the wading drag (1 dry, ~0.5 chest-deep); null when swimming (the stroke has its own speeds). `level` null = dry. */
@@ -195,7 +173,6 @@ export function waterCost(level, ground, height = MOVER.body.height) {
  *    on its feet: a floor up to a step above them (floorOk), else blocked {by: "ledge", top}. */
 export function floorStep({ y, ground0 = y, level0 = undefined, f, level1 = level0, height = undefined, scale = 1 }) {
   const s = clampScale(scale), H = typeof height === "number" && height > 0 ? height : MOVER.body.height * s;
-  // a stance is reported wherever the caller has a water law at all (level null there: dry), as stepWalk always did
   const st0 = level0 !== undefined ? waterStance(level0, ground0, H) : null, st = level1 !== undefined ? waterStance(level1, f, H) : null;
   if (st?.swimming) return { y: st.y, stance: st, swim: true, blocked: null, level: level1 };
   if (st0?.swimming) {
@@ -219,15 +196,13 @@ export function stepWalk({ pos, dir, dt, run = false, creep = false, scale = 1, 
   if (mode !== "walk") return { pos: here, moved: 0, blocked: { by: `mode:${mode}` }, stance: null };
   const len = Math.hypot(dir[0], dir[1]);
   if (!(len > 0) || !(dt > 0) || !(gain > 0)) return { pos: here, moved: 0, blocked: null, stance: null };
-  // the stance is judged where the body IS (for speed) and re-judged where it lands (for y)
   const H = typeof height === "number" && height > 0 ? height : MOVER.body.height * clampScale(scale);
   const ground0 = env.floorAt ? env.floorAt(pos[0], pos[2], pos[1]) : NaN, g0 = Number.isFinite(ground0) ? ground0 : pos[1];
   const level0 = env.waterAt ? env.waterAt(pos[0], pos[2]) : undefined;
   const st0 = env.waterAt ? waterStance(level0, g0, H) : null;
-  // swimming: the dry speed asked for maps onto the stroke (walk→stroke, run→hard), so a stick ramp never reverses
   const s = clampScale(scale), dry = walkSpeed({ run, creep, scale }) * gain;
   const stroke = (q) => (q <= MOVER.walk.speed ? MOVER.swim.speed * (q / MOVER.walk.speed) : MOVER.swim.speed + (MOVER.swim.run - MOVER.swim.speed) * Math.min(1, (q - MOVER.walk.speed) / (MOVER.walk.run - MOVER.walk.speed)));
-  const k = env.speedAt ? volumeFactor(env.speedAt(pos, st0?.swimming ? "swim" : "walk")) : 1;   // a physics-volume {kind: speed} here
+  const k = env.speedAt ? volumeFactor(env.speedAt(pos, st0?.swimming ? "swim" : "walk")) : 1;
   const d = Math.min(cap, (st0?.swimming ? stroke(dry / s) * s : dry * (st0?.speedFactor ?? 1)) * k * dt);
   if (!(d > 0)) return { pos: here, moved: 0, blocked: null, stance: st0 };
   const nx = pos[0] + (dir[0] / len) * d, nz = pos[2] + (dir[1] / len) * d;

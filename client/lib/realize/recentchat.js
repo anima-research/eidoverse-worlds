@@ -1,6 +1,3 @@
-// recentchat — puts the join snapshot's `state.st.recentChat` on screen. Kept apart from social.js (which imports
-// the engine via world.js) so the renderer-free client can reach it too. Current servers send it empty (speech is
-// arrival-only); the loop stays for older servers.
 import { state, onWorldChange } from '../state.js';
 import { logChat } from '../ui/chat.js';
 

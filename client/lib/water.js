@@ -1,26 +1,15 @@
-// water — a world's one water level, drawn (shared/terrainshape.js waterParams).
-//
-// A flat sheet at `level` over the terrain square. Every vertex carries the depth under it, its body's kind
-// (shared/waterkind.js: still, river, ocean), a river's flow and the sea's way to shore, baked once at build; the
-// material reads them for colour, waves, and foam. Triangles wholly over dry ground, past each kind's run-up (RUNUP),
-// are dropped, so the sheet costs what the lakes cost. Foam is made by water moving at the edge: the waterline's speed
-// up the beach, by wave size.
-//
-// Nothing here moves bodies: wading is the controller's (and the agents') rule, from the same level.
 import { THREE, scene, renderer, camera } from './core.js';
 import { attribute, mix, smoothstep, vec3, float, positionGeometry, uniform, sin, cos, max, normalize, color, transformNormalToView, faceDirection, positionWorld, cameraPosition } from 'three/tsl';
 import { OCEAN, RIVER, STILL, waveClock, cyc, surfaceOffset } from '../../shared/waves.js';
 import { setWaterField } from './terrain.js';
 import { onWorldChange } from './state.js';
-import { dryAt } from './realize/watervolumes.js';   // the dry boxes' mask (a cycle, used only at build time)
+import { dryAt } from './realize/watervolumes.js';
 import { waterParams } from '../../shared/terrainshape.js';
 import { analyzeWater, waterGridSeg } from '../../shared/waterkind.js';
 import { warm, P_AMBIENT } from './render/warmqueue.js';
 
-let current = null;   // { mesh, under, level }
+let current = null;
 
-// The wave clock (shared/waves.js): the surface runs on the world's synced time, so the swell a swimmer rises on is
-// the swell everyone sees. main.js hands in the synced clock; until then the page's own time stands in.
 const waveT = uniform(0);
 let clock = () => Date.now();
 /** Give the water the world's synced milliseconds (main.js, participants.serverNow). */
@@ -57,14 +46,11 @@ export function applyWater(args, heightAt) {
   const seg = waterGridSeg(size);
   // the analysis grid is the mesh's vertex grid: PlaneGeometry rotated flat lists vertices row by row, the order waterkind indexes
   const A =analyzeWater(heightAt, size, { level: W.level, kind: args.water?.kind, flow: args.water?.flow }, seg);
-  // the level stands whether or not the sheet shows: wading, depth and floating read it, not the mesh
   current = { mesh: null, level: W.level, analysis: A, color: W.color, size };
   setWaterField({ level: W.level, sample: (x, z) => A.sample(x, z), time: waveTime });
   const geo = new THREE.PlaneGeometry(size, size, seg, seg);
   geo.rotateX(-Math.PI / 2);
   const n = A.n, N = n * n, depth = A.depth;
-  // dry vertices near the water take their nearest water's kind, flow and way-to-shore (a multi-source walk out
-  // from the wet cells), so a wave has a beach to run up
   const src = new Int32Array(N).fill(-1), q = [];
   for (let k = 0; k < N; k++) if (depth[k] > 0) { src[k] = k; q.push(k); }
   const REACH = Math.ceil(8 / A.cell);
@@ -80,7 +66,6 @@ export function applyWater(args, heightAt) {
       src[m] = src[k]; hops[m] = hops[k] + 1; q.push(m);
     }
   }
-  // how far UP the shore each kind's water can reach: the sea's swash climbs; still water and rivers barely
   const RUNUP = [0.08, 0.1, 1.1];
   const runupAt = (k) => (src[k] >= 0 ? RUNUP[A.kind[src[k]]] : 0);
   const idx = geo.index.array, keep = [];
@@ -88,17 +73,14 @@ export function applyWater(args, heightAt) {
     const a = idx[t], b = idx[t + 1], c = idx[t + 2];
     if (depth[a] > -runupAt(a) || depth[b] > -runupAt(b) || depth[c] > -runupAt(c)) keep.push(a, b, c);
   }
-  if (!keep.length) return;   // no vertex is under water: nothing to draw (the level still stands)
+  if (!keep.length) return;
   geo.setIndex(keep);
   const kindw = new Float32Array(N * 3), flow = new Float32Array(N * 3), shore = new Float32Array(N * 3);
   for (let k = 0; k < N; k++) {
     const m = src[k] >= 0 ? src[k] : k;
     kindw[3 * k + A.kind[m]] = 1;
-    // the ripples' speed: one per river (its waveSpeed, rounded to wrap with the clock — waterkind.js)
     flow[3 * k] = A.flow[2 * m]; flow[3 * k + 1] = A.flow[2 * m + 1]; flow[3 * k + 2] = A.comp[m] >= 0 ? A.bodies[A.comp[m]].waveSpeed ?? 0 : 0;
     shore[3 * k] = A.toShore[2 * m]; shore[3 * k + 1] = A.toShore[2 * m + 1];
-    // the ground's slope here (rise per metre): a wave lifting the water by h moves the waterline h/slope
-    // across the beach — which is what foam follows
     const i = k % n, j = (k - i) / n;
     const dx = (depth[j * n + Math.min(n - 1, i + 1)] - depth[j * n + Math.max(0, i - 1)]) / (2 * A.cell);
     const dz = (depth[Math.min(n - 1, j + 1) * n + i] - depth[Math.max(0, j - 1) * n + i]) / (2 * A.cell);
@@ -109,46 +91,32 @@ export function applyWater(args, heightAt) {
   geo.setAttribute('wflow', new THREE.BufferAttribute(flow, 3));
   geo.setAttribute('wshore', new THREE.BufferAttribute(shore, 3));
 
-  // a swimmer looks UP at the same sheet: its underside is a second mesh, shown while a camera is near or under it (below)
   const mat = new THREE.MeshStandardNodeMaterial({ transparent: true, depthWrite: false, roughness: 0.08, metalness: 0, side: THREE.FrontSide });
   const d = attribute('depth'), K = attribute('wkind'), F = attribute('wflow'), S = attribute('wshore');
   const still = K.x, river = K.y, ocean = K.z;
-  // the raw vertex position (before the waves lift it), so both stages compute the same wave; the mesh sits at
-  // (0, level, 0) unrotated, so its x/z are world x/z
   const px = positionGeometry.x, pz = positionGeometry.z, t = waveT;
 
-  // ---- the surface's height above the level, and how fast it is rising, for each kind --------------
-  // STILL — a breath of wind, millimetres
   const sPh = px.mul(STILL.kx).add(pz.mul(STILL.kz)).sub(t.mul(STILL.w));
   const sAmp = float(STILL.amp);
-  // RIVER — standing chop carried down the channel: `a` runs along the flow, `c` across it
   const a = px.mul(F.x).add(pz.mul(F.y)), c = pz.mul(F.x).sub(px.mul(F.y));
-  // the cross train is the main one at 0.6 of its wavenumber, angled by `c`; both run whole cycles a period (waves.js)
   const ph1 = a.sub(t.mul(F.z)).mul(RIVER.k), ph2 = ph1.mul(0.6).add(c.mul(1.7));
   const rAmp = float(RIVER.amp);
-  // OCEAN — two swells rolling in along `o`, the way to shore (deep-water dispersion, ω = √(g·k)). Height grows
-  // offshore and keeps a share right up the beach: the swash that moves the waterline.
   const o =px.mul(S.x).add(pz.mul(S.y)), oc = pz.mul(S.x).sub(px.mul(S.y));
   const { k1, w1, k2, w2 } = OCEAN;
   const ow1 = o.mul(k1).sub(t.mul(w1)).add(sin(oc.mul(OCEAN.crestK)).mul(OCEAN.crestBend));
   const ow2 = o.mul(k2).add(oc.mul(OCEAN.across2)).sub(t.mul(w2));
-  // the same amplitude law shared/waves.js surfaceOffset floats bodies on
   const oAmp = smoothstep(OCEAN.ampFrom, OCEAN.ampTo, d).mul(OCEAN.ampDeep - OCEAN.ampShore).add(OCEAN.ampShore).mul(ocean);
-  // a peaked crest (a touch of second harmonic) — swell, not a sine
   const crest = (ph) => sin(ph).add(sin(ph.mul(2)).mul(OCEAN.harmonic));
   const dCrest = (ph) => cos(ph).add(cos(ph.mul(2)).mul(2 * OCEAN.harmonic));
   const disp = oAmp.mul(crest(ow1)).add(oAmp.mul(OCEAN.share2).mul(crest(ow2)))
     .add(river.mul(rAmp).mul(sin(ph1)))
     .add(still.mul(sAmp).mul(sin(sPh)));
-  // vertical speed of the surface (∂h/∂t) — how fast the waterline is driven up or down the beach
   const rise = oAmp.mul(dCrest(ow1)).mul(-w1).add(oAmp.mul(OCEAN.share2).mul(dCrest(ow2)).mul(-w2))
     .add(river.mul(rAmp).mul(cos(ph1)).mul(F.z.mul(-RIVER.k)))
     .add(still.mul(sAmp).mul(cos(sPh)).mul(-STILL.w));
   mat.positionNode = positionGeometry.add(vec3(0, disp, 0));
 
-  // ---- normals: the swell's slope, plus each kind's small ripples ---------------------------------
   const oSlope = oAmp.mul(dCrest(ow1)).mul(k1).add(oAmp.mul(OCEAN.share2).mul(dCrest(ow2)).mul(k2));
-  // (every time-driven term runs a whole number of cycles per wave period — cyc — so nothing jumps at the wrap)
   const sX = sin(px.mul(1.3).add(t.mul(cyc(0.5)))).mul(0.018).add(sin(pz.mul(2.1).sub(t.mul(cyc(0.4)))).mul(0.01));
   const sZ = cos(pz.mul(1.1).add(t.mul(cyc(0.45)))).mul(0.018).add(cos(px.mul(1.9).add(t.mul(cyc(0.35)))).mul(0.01));
   const along = cos(ph1).mul(0.085).add(cos(ph2).mul(0.04)), across = cos(ph2).mul(0.05);
@@ -157,55 +125,45 @@ export function applyWater(args, heightAt) {
   const nz = still.mul(sZ).add(river.mul(rZ.add(sZ.mul(0.5)))).add(ocean.mul(S.y.mul(oSlope).negate().add(sZ)));
   mat.normalNode = transformNormalToView(normalize(vec3(nx, float(1), nz)));
 
-  // ---- foam: made by water moving at the edge ---------------------------------------------------------
-  // `wet` = water standing here this instant (bed depth + wave). Foam is the uprush: the waterline's speed up the
-  // beach (rise over the ground's slope) weighted by wave size, so a pond's edge keeps only a faint rim (band × 0.08) and the sea throws surf.
   const wet = d.add(disp);
   const band = float(1).sub(smoothstep(0.0, 0.3, wet));
   const lineSpeed = max(rise, float(0)).div(max(S.z, float(0.04)));
   const waveSize = smoothstep(0.02, 0.25, oAmp.add(river.mul(rAmp)).add(still.mul(sAmp)));
   const uprush = smoothstep(0.15, 2.0, lineSpeed).mul(waveSize);
   const streak = smoothstep(0.86, 1.0, sin(c.mul(2.2).add(sin(a.mul(0.35)).mul(1.6))).mul(0.5).add(0.5))
-    .mul(smoothstep(0.55, 1.0, sin(ph1.mul(0.4)).mul(0.5).add(0.5)));   // 0.4: whole cycles a period (waves.js)
+    .mul(smoothstep(0.55, 1.0, sin(ph1.mul(0.4)).mul(0.5).add(0.5)));
   const foam = band.mul(float(0.08).add(uprush.mul(0.9)))
     .add(streak.mul(river).mul(0.22).mul(float(1).sub(smoothstep(0.5, 2.5, d).mul(0.6))))
     .clamp(0, 1);
 
-  // colour: the world's water colour, murkier and greener in a river, a deeper blue out at sea with
-  // turquoise in its shallows
-  const deep = smoothstep(0.0, 2.5, d);                    // 0 at the shore → 1 past 2.5 m
+  const deep = smoothstep(0.0, 2.5, d);
   const base = color(W.color);
   const deepCol = base.mul(still).add(mix(base, vec3(0.2, 0.3, 0.22), 0.25).mul(river)).add(mix(base, vec3(0.04, 0.2, 0.36), 0.55).mul(ocean));
   const shallowCol = base.mul(0.55).add(vec3(0.18, 0.24, 0.2)).mul(still.add(river)).add(vec3(0.22, 0.56, 0.56).mul(ocean));
   const aboveCol = mix(mix(shallowCol, deepCol, deep), vec3(0.9, 0.95, 0.94), foam);
-  // where the wave has drawn back the beach is dry: fade the last centimetres instead of shimmering against the sand
   const aboveOpacity = mix(float(0.38), float(W.opacity), deep).add(foam.mul(0.3)).mul(smoothstep(-0.02, 0.04, wet)).clamp(0, 1);
-  // ---- from below: Snell's window ----------------------------------------------------------------------
-  // the sky shows only inside a cone ~48.6° from straight up (cos ≈ 0.66); past it the surface mirrors the dim
-  // water below (total internal reflection)
   const up = normalize(positionWorld.sub(cameraPosition)).y;
   const snell = smoothstep(0.6, 0.72, up);
   const belowCol = mix(deepCol.mul(0.35), base.mul(1.15).add(vec3(0.08, 0.1, 0.1)), snell);
-  const belowOpacity = mix(float(0.92), float(0.5), snell).mul(smoothstep(-0.02, 0.04, wet));   // the window still tints the sky
+  const belowOpacity = mix(float(0.92), float(0.5), snell).mul(smoothstep(-0.02, 0.04, wet));
   // front (from above) = 1, back (from below) = 0, as arithmetic: a select() here mistyped the colour and the weather
   // wetness wrap then emitted invalid WGSL; keep the colour a vec3
   const front = faceDirection.mul(0.5).add(0.5);
   mat.colorNode = mix(belowCol, aboveCol, front);
-  // no water across the mouth of a dry shaft or room that reaches up through the surface
   mat.opacityNode = mix(belowOpacity, aboveOpacity, front).mul(float(1).sub(dryAt(positionWorld)));
 
   const mesh = new THREE.Mesh(geo, mat);
   mesh.name = 'water';
   mesh.position.y = W.level;
-  mesh.renderOrder = 2;   // after the opaque world: it is seen through
-  mesh.onBeforeRender = () => { waveT.value = waveTime(); };   // one synced wave time per frame
+  mesh.renderOrder = 2;
+  mesh.onBeforeRender = () => { waveT.value = waveTime(); };
   // the underside: the sheet's back faces, drawn just before its top; shown by .visible, never a side flip (a new pipeline, #306)
   const under = new THREE.Mesh(geo);
   under.name = 'water-underside';
   under.renderOrder = mesh.renderOrder - 0.5;
   under.visible = false;
-  under.userData.noWet = true; under.userData.noCloudShadow = true;   // it copies the top's wraps (dressUnderside), never takes its own
-  under.onBeforeRender = mesh.onBeforeRender;   // it draws first, so it sets this frame's wave time too
+  under.userData.noWet = true; under.userData.noCloudShadow = true;
+  under.onBeforeRender = mesh.onBeforeRender;
   mesh.add(under);
   mesh.userData.bodies = A.bodies.map((b) => ({ kind: b.kind, area: Math.round(b.area), width: +b.width.toFixed(1), length: +b.length.toFixed(1) }));
   scene.add(mesh);
@@ -213,16 +171,14 @@ export function applyWater(args, heightAt) {
   dressUnderside(current);
 }
 
-// The underside's material: a BackSide copy of the top's, re-copied when the top's changes (the sky's sweeps wrap it
-// after the build), and its pipeline warmed off the frame so the first dive doesn't build it (warmqueue.js)
 function dressUnderside(c) {
   const { under } = c, m = c.mesh.material.clone();
   m.side = THREE.BackSide;
   under.material?.dispose();
   under.material = m; c.underOf = c.mesh.material.version;
   warm('water underside', async () => {
-    await new Promise((r) => requestAnimationFrame(r));   // a frame on, the water's fog is installed (watervolumes.js updateWaterView)
-    if (current?.under !== under || under.material !== m) return;   // rebuilt or travelled meanwhile: that water is gone
+    await new Promise((r) => requestAnimationFrame(r));
+    if (current?.under !== under || under.material !== m) return;
     const { visible, frustumCulled } = under; let compiled;
     try { under.visible = true; under.frustumCulled = false; compiled = renderer.compileAsync(under, camera, scene); }
     finally { under.visible = visible; under.frustumCulled = frustumCulled; }
@@ -237,7 +193,6 @@ export function showUnderside(eyeY) {
   current.under.visible = eyeY < current.level + 1;
 }
 
-// a destination with no terrain never rebuilds the water, so the old level would follow: clear it with the world
 onWorldChange((ev) => { if (ev.type === 'reset') applyWater(null); });
 
 /** What kind of water is at a point, for the HUD and probes (shared/waterkind.js sample). */

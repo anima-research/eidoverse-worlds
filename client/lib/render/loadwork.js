@@ -1,21 +1,5 @@
-// loadwork — where load-time CPU goes, measured and spread.
-//
-//   MEASURE — every heavy materialization (a body, a spawned model) runs as a labelled work record with phases;
-//   the browser's long-task entries are attributed to whatever work is active when the observer runs (a record that
-//   already ended reads "(unattributed)").
-//
-//   SPREAD + SERIALIZE — heavy main-thread work yields to the frame loop on a per-frame budget, and materializations
-//   queue in lanes (the queue wait is its own phase, not masquerading as parse time).
-//
-// ⚠️ INVARIANT: serialize() is for LEAF operations only (one parse, one
-// compile). Never call serialize() from inside a serialized function and never
-// wrap a caller that itself awaits a serialized callee — that is a deadlock,
-// the chain waits on itself.
-
 import { bus } from '../base.js';
 import { nextFrame as budgetFrame, ask, spent, reportPending } from './framebudget.js';
-
-// ---- yields -----------------------------------------------------------------
 
 /** Wait for the next frame (framebudget: window rAF, which xr_frame_clock routes to the session clock in XR; a
  *  macrotask when the tab is hidden, where an avatar load must still finish; never longer than its watchdog). */
@@ -29,12 +13,7 @@ export const idleYield = () => new Promise((res) => {
   } else setTimeout(res, 32);
 });
 
-// The slice size is framebudget's: one budget per frame shared with the warm conductor and the sky (bigger bites
-// under the splash, a governor-set share of the frame once someone is walking around).
-
-// ---- work records -----------------------------------------------------------
-
-const active = new Set(); // in-flight records, for long-task attribution
+const active = new Set();
 const LOG_THRESHOLD_MS = 120;
 // Mirrors of the console lines, reachable from automation (Safari's console
 // can't be read over WebDriver) and from a quick `__loadJank` in any console.
@@ -57,7 +36,7 @@ export function beginWork(label) {
   let sliceStart = t0;
   let frames = 0;
   let ended = false;
-  let grant = null;   // this record's current framebudget grant (its hold is released when the slice reports)
+  let grant = null;
 
   const closePhase = () => {
     if (phaseName !== null) phases.push([phaseName, performance.now() - phaseStart]);
@@ -76,12 +55,11 @@ export function beginWork(label) {
       spent('load', now - sliceStart, sliceStart, grant);
       sliceStart = now;
       if ((grant = ask('load'))) return;
-      let waited = 0;   // aging is per record: one busy record cannot hold the others back
+      let waited = 0;
       do { frames++; waited++; await nextFrame(); } while (!(grant = ask('load', { waited })));
       sliceStart = performance.now();
     },
     async yield() {
-      // a whole frame, then the same grant as tick(): the work after a yield is budgeted like any other slice
       spent('load', performance.now() - sliceStart, sliceStart, grant);
       grant = null;
       let waited = 0;
@@ -91,7 +69,7 @@ export function beginWork(label) {
     end() {
       if (ended) return;
       ended = true;
-      spent('load', performance.now() - sliceStart, sliceStart, grant);   // the last slice, and its hold released
+      spent('load', performance.now() - sliceStart, sliceStart, grant);
       grant = null;
       closePhase();
       active.delete(rec);
@@ -103,7 +81,7 @@ export function beginWork(label) {
         .join(' · ');
       const line = `${label}: ${parts} — ${Math.round(total)}ms over ${frames + 1} frame(s)`;
       console.log(`[load] ${line}`);
-      if (loadLog.length < 300) loadLog.push(line); // reachable without a console (webdriver, evals)
+      if (loadLog.length < 300) loadLog.push(line);
     },
   };
   active.add(rec);
@@ -117,15 +95,12 @@ export function loadNote(line) {
   if (loadLog.length < 300) loadLog.push(line);
 }
 
-// ---- serialization ----------------------------------------------------------
-
 /** Queue heavy leaf work. LEAF OPERATIONS ONLY — see the invariant at the top of this file. Errors reach the caller;
  *  the lanes never break. Two lanes, two resources:
  *    cpu — parses and skeleton passes (main-thread work).
  *    gpu — pipeline compiles: frame-yielding codegen, then seconds of WAITING on the driver. Two in flight overlap
  *          the waits; the codegen slices still interleave through the frame loop.
  *  Priority: 2 = your own body, 1 = anyone's body, 0 = objects. Reorders WAITING work only. */
-// cpu at 2 as well: a parse's WALL time is mostly draco workers and image decode (awaits), so two overlap the waits.
 const lanes = {
   cpu: { jobs: [], running: 0, max: 2 },
   gpu: { jobs: [], running: 0, max: 2 },
@@ -162,7 +137,6 @@ export const laneStats = () => ({
   cpu: { running: lanes.cpu.running, queued: lanes.cpu.jobs.length, max: lanes.cpu.max },
   gpu: { running: lanes.gpu.running, queued: lanes.gpu.jobs.length, max: lanes.gpu.max },
 });
-// 'lanes-idle' fires when every queued load has finished (the generic "all loadwork settled" signal).
 function checkIdle() {
   if (!lanes.cpu.jobs.length && !lanes.gpu.jobs.length
     && !lanes.cpu.running && !lanes.gpu.running) {
@@ -174,9 +148,6 @@ export function serialize(fn, { urgent = false, lane = 'cpu', priority } = {}) {
   return enqueue(fn, { lane, priority: priority ?? (urgent ? 2 : 0) });
 }
 
-
-// ---- long-task attribution --------------------------------------------------
-// The browser measures every main-thread stall over 50ms; this says WHOSE each one of 90ms or more was (or "(unattributed)").
 
 const activeLabels = () => [...active]
   .map((w) => w.phaseName ? `${w.label}[${w.phaseName}]` : w.label)
@@ -222,7 +193,7 @@ function postPerf(mark) {
         load: loadLog.slice(0, 200),
       }),
     }).catch(() => {});
-  } catch { /* never let telemetry hurt the world */ }
+  } catch { }
 }
 bus.on('booted', (m) => { globalThis.__bootMarks = m; });
 setTimeout(() => postPerf('40s'), 40_000);

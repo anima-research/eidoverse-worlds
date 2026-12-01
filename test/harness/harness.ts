@@ -2,7 +2,7 @@
 import { existsSync, mkdtempSync, rmSync, appendFileSync, readFileSync, renameSync } from "node:fs";
 import { tmpdir, loadavg, cpus } from "node:os";
 import { join, resolve } from "node:path";
-import { chromeArgs, findChrome, cdpOn, type Cdp } from "../gate/chrome.ts";
+import { chromeArgs, findChrome, cdpOn, evaluateHeld, type Cdp } from "../gate/chrome.ts";
 import { MOVER, TRACK } from "../../shared/mover.js";
 import { idAliases } from "./idalias.ts";
 import { tryUntil, until, WAIT_SCALE } from "../gate/wait.ts";
@@ -291,7 +291,7 @@ export async function scratchBench(name: string, opts: ScratchOptions & { headed
   try { await until("the owned page has loaded", pagePoll, { ms: 20_000 }); }
   catch (e) { await die(2, `the owned page (${pageURL}) never finished loading: ${(e as Error).message}; the last poll saw ${seen}`); }
   const evalJson = async (expr: string) => {
-    const r = await cdp.send<any>("Runtime.evaluate", { expression: expr, returnByValue: true, awaitPromise: true });
+    const r = await evaluateHeld(cdp.send, { expression: expr });
     if (r.exceptionDetails) {
       record("browser.events.jsonl", { method: "Runtime.evaluate.exception", params: r.exceptionDetails });
       throw new Error(r.exceptionDetails.exception?.description ?? r.exceptionDetails.text);

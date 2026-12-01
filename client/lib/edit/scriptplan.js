@@ -1,13 +1,5 @@
-// scriptplan — plans the editor's "new script" (scriptcard.js draws the card): the SAME two requests an agent sends
-// (docs/guide/SCRIPTS.md, "the loop"):
-//   1. upload {text}                                     → {src}   (not an act: a blob in the world's store)
-//   2. one batch (one act, one Ctrl+Z):
-//        set {id, component: 'script:<name>', value: {src, scope, on, every?}}
-//        set {id, component: 'reactions', value: {<action>: {kind: 'script', script: <name>}}, merge: true}   (on use)
-// Pure: no DOM, no network. test/protocol/build-check.ts K runs these requests through the real authority.
 import { set } from "../../../shared/requests.js";
 
-/** A starting point that runs as it stands and shows the loop: use it, and it speaks. */
 export const TEMPLATES = Object.freeze({
   use: `// runs when someone uses this thing (its action in the inspector, /use, or an agent's use)
 world.on("use", (e) => {
@@ -29,15 +21,11 @@ world.on("tick", () => {
  *  registered component, so it carries a namespace (PROTOCOL §4): `local/` is the conventional one for a world's own. */
 export const TEMPLATE_SCOPE = Object.freeze({ use: { comps: ["local/counter"], say: true }, timer: { comps: ["local/counter"], say: false } });
 
-/** A script name the authority takes (script:<name>: a–z, 0–9 and '-', up to 64), from whatever was typed. */
 function scriptName(typed) {
   const s = String(typed ?? "").toLowerCase().normalize("NFKD").replace(/[^a-z0-9-]+/g, "-").replace(/^-+|-+$/g, "").replace(/-{2,}/g, "-").slice(0, 64);
   return s || null;
 }
 
-/** The reaction action a use-script answers: `use` when the thing has none by that name (or it already runs this
- *  script), else the script's name, else that name with -2, -3… : the first that's free or already this script's, so a
- *  thing's existing reaction (a door's toggle, another script's) is never overwritten. */
 function actionFor(reactions, name) {
   const r = reactions && typeof reactions === "object" ? reactions : {};
   const free = (a) => !Object.hasOwn(r, a) || (r[a]?.kind === "script" && r[a]?.script === name);

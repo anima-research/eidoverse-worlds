@@ -1,21 +1,3 @@
-// A tool, not a gate test: a compile-cost measurement in real three + Chromium; the module rules are xrpass-test.
-// Content that loads in ONE mode must not compile when you switch to the OTHER (client/lib/xr/xrwarm.js; the pattern
-// is BasisVR's warm-at-load — see that file's header). REAL three r186, WebGL backend, MSAA on like the client.
-//
-// Presenting is simulated the way three sees it: the output render target is set (XRManager does that), the XR
-// ArrayCamera holds two eyes, xr.enabled and xr.isPresenting are true and cameraAutoUpdate is off (xr.js turns it off too). So a
-// content warm with the main camera goes through three's own XR-camera swap, exactly as in a session.
-//
-//   boot      scene A, desktop frames; the stand-in pre-warm builds A's XR variants (the fixed warmXRPipelines)
-//   load B    on the desktop: a content warm (as assets.js does), then desktop frames
-//   enter     XR frames      → 'plain' compiles B's XR variants here; 'dual' warmed them at load
-//   load C    in VR: a content warm, then XR frames
-//   exit      desktop frames → 'plain' compiles C's desktop variants here; 'dual' warmed them at load
-//
-// Render-object births are counted per pass / camera / render context, which is what exposed three's post-frame
-// target leak (xrwarm.js: an in-VR compileAsync built into a context the headset's frames never use).
-//
-// Run: bun bench/xr-dual-warm-measure.mjs   (~40 s; run it under a memory guard)
 import { raw3Page, RAW3_IMPORTMAP } from '../test/harness/probe-harness.mjs';
 
 const N = 30, M = 20;

@@ -1,8 +1,3 @@
-// capture — the one framebuffer-readback primitive (docs/design/RENDERER-SEAM.md): the only module outside the presentation
-// layer allowed to say `renderer.render`, so swapping the renderer leaves frame capture as one function.
-// Deliberately NOT unified here: avatar-thumbnail.js's portrait pipeline, an offscreen-SUBJECT renderer (own RenderTarget,
-// isolated Scene, async reads, transparent background) rather than a capture of the live frame.
-
 import { THREE, renderer, scene, camera } from '../core.js';
 import { renderWorld } from './render.js';
 
@@ -13,7 +8,7 @@ import { renderWorld } from './render.js';
 export function captureFrame() {
   // a handled GPU loss: the canvas still holds the LAST frame, and a readback would pass it off as now
   if (globalThis.__gpuLost?.fired) throw new Error('GPU lost: no frame to capture');
-  renderWorld();   // completed frame, then read it
+  renderWorld();
   const url = renderer.domElement.toDataURL('image/png');
   if (url.length < 2000) throw new Error('empty frame readback');
   return url;

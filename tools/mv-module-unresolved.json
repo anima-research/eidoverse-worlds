@@ -1,5 +1,4 @@
 {
- "client/lib/avatar/bodyruntimes/claude_robot_dof.js ./bodyruntimes/claude_robot_dof.js": "a comment quoting bodyruntime.js's import (from client/lib/avatar/)",
  "mcpl/net-server.ts ./state.json": "runtime file, written beside the server",
  "mcpl/net-server.ts ./tokens.json": "runtime file, written beside the server",
  "services/voicebot/index.ts ./voices.json": "runtime file (VOICES_FILE's default)",

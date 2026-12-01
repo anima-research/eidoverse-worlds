@@ -197,7 +197,16 @@ console.log('MATERIALS — one mask node, marked');
   clone.colorNode = a.colorNode; clone.roughnessNode = a.roughnessNode;
   mats.prepareMaterial(clone);
   check('re-preparing a clone keeps the ONE node (never FADE.and(FADE))', clone.maskShadowNode === a.maskShadowNode, clone.maskShadowNode?.tag);
-  check('…and its wrapped colour and roughness are not wrapped again (house I173: wetness and cloud shade twice)', !!a.colorNode && clone.colorNode === a.colorNode && clone.roughnessNode === a.roughnessNode); }
+  check('…and its wrapped colour and roughness are not wrapped again (house I173: wetness and cloud shade twice)', !!a.colorNode && clone.colorNode === a.colorNode && clone.roughnessNode === a.roughnessNode);
+  // the toolkit's sweeps (sky_system wrapCloudShadows, weather_system wrapScene) skip a mesh by these markers alone: a
+  // mesh handed straight to prepareMaterial (models.js syncParts' mesh component part) must carry them, or both wrap it
+  // again (the 171 KB surface program; RESEARCH-surface-shader-size-2026-12-01)
+  const p = new THREE.NodeMaterial(); p.roughness = 0.5; p.metalness = 0;
+  const part = new THREE.Mesh(new THREE.BufferGeometry(), p), twin = new THREE.Mesh(new THREE.BufferGeometry(), p);
+  mats.prepareMaterial(p, part);
+  check('a mesh handed to prepareMaterial is marked for the toolkit sweeps to skip (noWet + noCloudShadow)', part.userData.noWet === true && part.userData.noCloudShadow === true, JSON.stringify(part.userData));
+  mats.prepareMaterial(p, twin);
+  check('…and so is a second mesh sharing the already-prepared material', twin.userData.noWet === true && twin.userData.noCloudShadow === true, JSON.stringify(twin.userData)); }
 
 // The toolkit's own sweeps (weather_system.js: the wetness wrap, then sky.wrapCloudShadows) wrap every PBR node material on
 // a mesh that is not marked userData.noWet / noCloudShadow. A mesh whose material the factory dressed must carry both
