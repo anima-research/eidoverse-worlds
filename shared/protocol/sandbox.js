@@ -356,6 +356,11 @@ function takeReady(until) {
 function pollReady() { for (const c of pool) if (!c.ready && lineOf(c, 0) !== null) c.ready = true; }
 /** Start the warm processes now (an authority that holds scripts calls this at load, so its first activation doesn't wait). */
 export function warm() { if (canIsolate()) { refill(); pollReady(); } }
+/** Wait up to `ms` for a warm sandbox process, and return true once one is ready (or when nothing here runs isolated).
+ *  Tools such as scripting/run.ts may take their time, and they import this directly: it isn't on SANDBOX, the object an
+ *  authority is handed. On a busy machine, a process can take longer than WARM_MS to load QuickJS. An authority never
+ *  calls this, because its thread waits at most WARM_MS and then refuses with "unavailable". */
+export function waitReady(ms) { return !canIsolate() || !!takeReady(performance.now() + ms); }
 /** A view for tests and status: is isolation on, how many processes were killed, how many were started. */
 export const isolationStats = () => (fsm && pollReady(), { isolated: canIsolate(), kills, spawned, warm: pool.filter((c) => c.ready || c.opened).length, next: pool.find((c) => c.ready || c.opened)?.proc.pid ?? null });
 if (globalThis.process?.on) process.on("exit", () => { for (const c of pool) closeChild(c, true); });
