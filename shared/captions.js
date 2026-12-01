@@ -195,10 +195,11 @@ export function describeCaptions(data) {
   return `a screen, ${showing}, ${clock(captions.mediaTime ?? last.t1)}, last line: ${line}`;
 }
 
-/** The `captions` detail level: the lines, oldest first, one each, at most
+/** The lines of a captions value, oldest first, one each, at most
  *  `lines` of them. A value holds its current line (an older one its window);
  *  `earlier` is the screen's earlier captions values, oldest first (the log's
- *  captions changes), for a reader that wants the lines before it. */
+ *  captions changes), for a reader that wants the lines before it. No agent tool asks for it yet (captions-test
+ *  runs it). */
 export function captionsDetail(data, lines = CAPTIONS_MAX_LINES, earlier = []) {
   const n = normalizeCaptions(data);
   if (!n.ok) return [];

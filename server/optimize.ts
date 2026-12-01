@@ -96,7 +96,8 @@ export async function optimizeGlb(bytes: Uint8Array): Promise<Uint8Array> {
 
 // ---- KTX2: the library variant diet ----------------------------------
 // GPU-native compressed textures: no createImageBitmap decode, no raw RGBA uploads, 4-8× less VRAM. The store recipe minus
-// webp plus a per-texture KTX2 pass before draco. Serves only on ?ktx2=1: KHR_texture_basisu is in extensionsRequired.
+// webp plus a per-texture KTX2 pass before draco. Serves only on ?ktx2=<the current key> (shared/ktx2.js): KHR_texture_basisu is
+// in extensionsRequired.
 
 // findKtx2Encoder lives in tools-stamp.ts (the verdict stamp names the encoder it finds)
 
@@ -574,12 +575,6 @@ export async function optimizeGlbLod(bytes: Uint8Array, encoder: string | null, 
   return { out: await io.writeBinary(doc), verdict: null, before, after, permissive, texOnly, texRatio, ...tally };
 }
 
-// ---- KTX2 for VRMs: the surgical container rewrite -------------------
-// gltf-transform drops unknown extensions on read, and a VRM is mostly unknown extensions, so a VRM never touches a
-// Document: the only mutations are image bytes → KTX2, the bufferView offsets that implies, and the JSON declaring them.
-// validateVrmRewrite checks the output and throws (CLI exit 1) rather than return anything questionable.
-
-
 // ---- output validation ------------------------------------------------------
 // An optimizer may give up, but may not emit bytes it has not checked: an intact GLB can still carry image bytes that
 // are not images (the two-libvips hazard, docs/research/optimize-design-notes.md#one-libvips-per-process), and every
@@ -618,6 +613,11 @@ export function findImageLies(bytes: Uint8Array): ImageLie[] {
   }
   return out;
 }
+
+// ---- KTX2 for VRMs: the surgical container rewrite -------------------
+// gltf-transform drops unknown extensions on read, and a VRM is mostly unknown extensions, so a VRM never touches a
+// Document: the only mutations are image bytes → KTX2, the bufferView offsets that implies, and the JSON declaring them.
+// validateVrmRewrite checks the output and throws (CLI exit 1) rather than return anything questionable.
 
 /** Slot classification from the JSON alone, folded onto IMAGES (textures sharing an image accumulate marks):
  *    - core glTF: baseColor/emissive = color; normal/occlusion/metallicRoughness = data.
@@ -848,7 +848,7 @@ export async function transcodeVrmKtx2(bytes: Uint8Array, encoder: string):
   for (const [i] of newImageBytes) { json.images[i].mimeType = "image/ktx2"; json.images[i].extras = { ...(json.images[i].extras ?? {}), [KTX2_TF_MARK]: "assigned" }; }
   for (const t of json.textures ?? []) {
     if (typeof t.source === "number" && newImageBytes.has(t.source)) {
-      // no raster fallback remains, so drop top-level `source` and require the extension (served only on ?ktx2=1)
+      // no raster fallback remains, so drop top-level `source` and require the extension (served only on ?ktx2=<the current key>)
       (t.extensions ??= {}).KHR_texture_basisu = { source: t.source };
       delete t.source;
     }
