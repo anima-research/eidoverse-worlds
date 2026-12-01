@@ -662,7 +662,6 @@ time.
 | vrmic-exec | browser | `test/client/vrmic-exec-test.mjs` | Chromium | 0.5 s | 180 s |
 | xr-nullfb | browser | `test/client/xr-nullfb-test.mjs` | Chromium | 0.3 s | 180 s |
 | point-shadow-leak | browser | `test/client/point-shadow-leak-test.mjs` | Chromium | ? | 300 s |
-| mesh-wrap-once | browser | `test/client/mesh-wrap-once-probe.mjs` | Chromium | 134 s | 670 s |
 | clone-discard | browser | `test/client/clone-discard-check.ts` | Chromium | ? | 300 s |
 | client-tools | browser | `test/harness/run-client.ts --import-only --skip-suites --strict-env` | Chromium | 202 s | 1010 s |
 <!-- END GENERATED -->

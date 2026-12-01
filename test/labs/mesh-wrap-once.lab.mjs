@@ -1,4 +1,11 @@
-// mesh-wrap-once-probe — a mesh component's part is dressed once, by us, and the toolkit's sweeps leave it alone.
+// mesh-wrap-once lab — a mesh component's part is dressed once, by us, and the toolkit's sweeps leave it alone.
+//
+// OPT-IN LAB, NOT A GATE SUITE. The gate's guard for this fix is the two unit rows in test/client/shadow-fade-test.mjs
+// (the marks, and the marks on an already-prepared material), which break both ways the fix can break in under a
+// second. This script is the end-to-end look behind them, for a person to run when the factory or the toolkit's sweeps
+// change: it boots a real client with the toolkit sky (~55 s of that on SwiftShader) and reads program sizes. It is
+// written for the WebGL backend (headless Linux): on a headless WebGPU (SwiftShader Vulkan) the device was lost before
+// any program was read (12-01), and probes launched this way don't boot on GitHub's Windows runner.
 //
 // The toolkit's sky and weather (sky_system.js wrapCloudShadows, weather_system.js wrapScene) sweep the scene and wrap
 // every mesh not marked userData.noCloudShadow / noWet. materials.js prepareMaterial dresses a mesh before its first
@@ -11,7 +18,7 @@
 // every mesh component already standing. This probe builds the part, then runs that same call (the library's own
 // api.wrapScene(), "call it again after adding geometry later"), so the order of sky arrival and entity arrival can't
 // decide the outcome. A plain unmarked mesh beside it is the control: the sweep must reach it, or the rows prove nothing.
-//   bun test/client/mesh-wrap-once-probe.mjs   (EIDOVERSE_DIR must point at the library)
+//   EIDOVERSE_DIR=<library> bun test/labs/mesh-wrap-once.lab.mjs   (~135 s on SwiftShader; prints backend and sizes last)
 import { launchBrowser, ownedWorld, checker, skyBoot } from '../harness/probe-harness.mjs';
 import { tryUntil } from '../gate/wait.ts';
 import * as OP from '../../shared/requests.js';
@@ -82,15 +89,16 @@ try {
   const b = await built(), backend = await pg.evaluate(async () => (await import('./lib/core.js')).backendName());
   const lit = b.filter((x) => x.who === 'part' && !/ShadowMaterial/.test(x.material)), depth = b.filter((x) => x.who === 'part' && /ShadowMaterial/.test(x.material));
   const ctl = b.filter((x) => x.who === 'control' && !/ShadowMaterial/.test(x.material));
-  console.log('   ', backend, JSON.stringify(r), 'part lit fs', lit.map((x) => x.fs), 'part depth fs', depth.map((x) => x.fs), 'control lit fs', ctl.map((x) => x.fs));
+  const sizes = { backend, lit: lit.map((x) => x.fs), depth: depth.map((x) => x.fs), control: ctl.map((x) => x.fs) };
   // both halves, each by a node only it replaces: the sky's cloud wrap sets colorNode at once, and only the weather's wetness
   // (drained a few materials a frame) replaces roughnessNode, so the 90 frames above had to be enough for it to arrive
   check('control: both sweeps reached an unmarked mesh beside the part (sky: colour, weather: roughness)', r.controlClouded === true && r.controlWetted === true, JSON.stringify(r));
   check('the part is marked for the toolkit sweeps to skip it (noWet + noCloudShadow)', r.marks.noWet === true && r.marks.noCloudShadow === true, JSON.stringify(r.marks));
   check('…and the sweep left its material as we dressed it (our wrap, once: colour, roughness, metalness unchanged)', r.envWrapped && r.partUntouched === true, JSON.stringify(r));
-  check(`its lit program is the marked size (every build < ${LIT_MAX} chars of fragment)`, lit.length > 0 && lit.every((x) => x.fs < LIT_MAX), JSON.stringify(lit.map((x) => x.fs)));
-  check(`its shadow-pass program carries no colour graph (every build < ${SHADOW_MAX} chars)`, depth.length > 0 && depth.every((x) => x.fs < SHADOW_MAX), JSON.stringify(depth.map((x) => x.fs)));
+  check(`its lit program is the marked size (every build read, 1000 < fs < ${LIT_MAX} chars)`, lit.length > 0 && lit.every((x) => x.fs > 1000 && x.fs < LIT_MAX), JSON.stringify(lit.map((x) => x.fs)));
+  check(`its shadow-pass program carries no colour graph (every build read, 1000 < fs < ${SHADOW_MAX} chars)`, depth.length > 0 && depth.every((x) => x.fs > 1000 && x.fs < SHADOW_MAX), JSON.stringify(depth.map((x) => x.fs)));
   check('no page errors', errs.length === 0, errs.slice(0, 3).join(' | '));
+  console.log(`[mesh-wrap-once] ${JSON.stringify({ ...sizes, ...r })}`);   // last before the tally, one line, so a pass keeps the numbers
 } catch (e) { check('probe ran', false, e.message); }
 finally { try { await browser.close(); } catch {} try { await world.close(); } catch {} }
 done();
