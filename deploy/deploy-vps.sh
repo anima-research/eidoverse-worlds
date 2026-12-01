@@ -16,11 +16,11 @@ before=$(git rev-parse --short HEAD)
 # so a retry after a failed install, or after an older script stopped partway, redoes them.
 done_at=$(cat .deploy-done 2>/dev/null || true)
 refuse() { echo "deploy: $*; nothing deployed (docs/operator/RUNNING-A-SERVER.md)" >&2; exit 1; }
-git fetch --force origin main refs/tags/deploy:refs/tags/deploy || {
-  # ls-remote --exit-code exits 2 when origin answers without the ref; anything else nonzero is git failing to ask
+git fetch --force origin main:refs/remotes/origin/main refs/tags/deploy:refs/tags/deploy || { fetched=$?
+  # ls-remote --exit-code exits 2 when origin answers without the ref
   tag=0; git ls-remote --exit-code origin refs/tags/deploy >/dev/null || tag=$?
   [ "$tag" = 2 ] && refuse "origin has no refs/tags/deploy"
-  refuse "could not fetch main and refs/tags/deploy from origin (git exit $tag: network or auth)"; }
+  refuse "git fetch of main and refs/tags/deploy from origin failed (exit $fetched; git's message is above)"; }
 deploying=$(git rev-parse --short "refs/tags/deploy^{commit}")
 git merge-base --is-ancestor refs/tags/deploy origin/main || refuse "refs/tags/deploy ($deploying) is not on origin/main"
 case "$(git show refs/tags/deploy:deploy/deploy-vps.sh)" in

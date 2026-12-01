@@ -72,7 +72,7 @@ alone never reaches the VPS:
 
 Write the ref out in full wherever git could read `deploy` as the `deploy/` directory (`git log refs/tags/deploy`,
 `git show refs/tags/deploy:<path>`). Before it changes anything, the script refuses, saying which, when origin has no
-`refs/tags/deploy`, when origin can't be read (network or auth), when the tagged commit is not on `origin/main` (the tag
+`refs/tags/deploy`, when the fetch from origin fails (git's own message says why), when the tagged commit is not on `origin/main` (the tag
 isn't protected the way main is), and when the tagged commit's own `deploy-vps.sh` predates the tag (deploying it would
 put back the script that deploys main, and the deploy after would ship main).
 
@@ -81,18 +81,19 @@ The first time, the tag and the box both start from scratch. Point `refs/tags/de
 the VPS take the script from main for the first run; it checks the tag itself:
 
     git fetch origin main
-    git checkout origin/main -- deploy/deploy-vps.sh
+    git checkout FETCH_HEAD -- deploy/deploy-vps.sh
     deploy/deploy-vps.sh
 
-Each deploy after that runs the script of the tag it last deployed (a change to the script takes effect one deploy later). The script then installs what changed since the last deploy that finished (`.deploy-done`, gitignored; with none, everything), re-installs each `deploy/*.service` the box already
+Each deploy after that runs the script the checkout was last reset to, by the run before, even one that failed after its reset (a change to the script takes effect one deploy later). The script then installs what changed since the last deploy that finished (`.deploy-done`, gitignored; with none, everything), re-installs each `deploy/*.service` the box already
 has in `/etc/systemd/system` when it differs (then `daemon-reload`), restarts `eidoverse` and `eidoverse-mcpl`, try-restarts the
 other installed units (one you stopped stays stopped) and exits nonzero if any unit that should be up is not running. A unit with secrets reads them from its `EnvironmentFile=` (`/etc/eidoverse/<unit>.env`; the MCPL template has none,
 its tokens are `mcpl/tokens.json`); a unit whose new version needs an env file the box lacks stops the deploy before the reset, so nothing changes. `deploy/eidoverse.service.template` and `deploy/eidoverse-mcpl.service.template` are
 written from this repo, not copied from the VPS: diff each against the installed unit before renaming it to `.service`.
 
-The first deploy after the repo reorganisation (#333) runs the old script, which stops after the reset because
-`tools/protocol/run.ts` moved to `test/gate/run.ts`. Run `deploy/deploy-vps.sh` again: it has no `.deploy-done` yet, so
-it installs everything and restarts the units. A Mac renderer's watchdog (`deploy/run-mac-renderer.sh`) probes the
+A box brought forward by the first-time steps above runs main's script and needs no second run. A script from before the
+repo reorganisation (#333), run on its own, stops after the reset because `tools/protocol/run.ts` moved to
+`test/gate/run.ts`; run `deploy/deploy-vps.sh` again: it has no `.deploy-done` yet, so it installs everything and
+restarts the units. A Mac renderer's watchdog (`deploy/run-mac-renderer.sh`) probes the
 client's capture module by path, and that moved too (`/lib/capture.js` → `/lib/render/capture.js`): pull and restart each
 Mac renderer in the same window, or its watchdog restarts healthy renderers. The bots moved from `tools/` to `services/`:
 a captionbot run from its own directory keeps unconfirmed captions in `./captionbot.spool.jsonl`, so move
