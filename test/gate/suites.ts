@@ -35,6 +35,7 @@ export const SUITES: [string, string, number][] = [ // name, file, tail lines to
   ["library-decode", "server/library-decode-test.ts", 1], // /library/ percent-decoding: spaces resolve, a literal %xx file is found
   ["idle-stall", "server/idle-stall-test.ts", 1], // a download whose reader stalls past Bun's idle timeout still arrives whole
   ["fetchbytes", "client/fetchbytes-test.mjs", 1], // fetchBytes retries 5xx and network failures, never a 4xx, and evicts a failure
+  ["vrm-license", "client/vrm-license-test.mjs", 1], // makeLoader loads a VRM 1.0 avatar under any declared license (CC-BY, CC0, none), and vrm.meta keeps it
   ["variant-status", "server/variant-status-test.ts", 1], // store-variants variantStatus/classifyVariant: every optimization's state for a model
   ["optimize-pump", "server/optimize-pump-test.ts", 1], // the optimizer pump with a fake child: estimate, defer, queue
   ["rebuild", "server/rebuild-test.ts", 1], // a Build card's rebuild: rebuildAsset reruns one object's KTX2 + LOD passes; POST /rebuild takes a sign-in, refuses a key in the URL, 4 per address per minute

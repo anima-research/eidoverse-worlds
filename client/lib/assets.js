@@ -16,7 +16,7 @@ import { versionReady } from './version.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
 import { KTX2Loader } from 'three/addons/loaders/KTX2Loader.js';
-import { VRMLoaderPlugin, VRMUtils } from '@pixiv/three-vrm';
+import { VRMLoaderPlugin, VRMMetaLoaderPlugin, VRMUtils } from '@pixiv/three-vrm';
 import { MToonMaterialLoaderPlugin } from '@pixiv/three-vrm-materials-mtoon';
 import { MToonNodeMaterial } from '@pixiv/three-vrm-materials-mtoon/nodes';
 import { parsePoseAnimation, retargetPoseAnimation } from './avatar/poseclips.js';
@@ -185,6 +185,8 @@ export function makeLoader(vrm = false) {   // exported for bench/glbperf-parity
   if (vrm) {
     l.register((p) => new VRMLoaderPlugin(p, {
       mtoonMaterialPlugin: new MToonMaterialLoaderPlugin(p, { materialType: MToonNodeMaterial }),
+      // three-vrm accepts only the VRM Public License by default; accept the one this avatar declares (CC-BY, CC0, ...), which stays on vrm.meta
+      metaPlugin: new VRMMetaLoaderPlugin(p, { acceptLicenseUrls: [p.json.extensions?.VRMC_vrm?.meta?.licenseUrl] }),
     }));
   }
   return l;
