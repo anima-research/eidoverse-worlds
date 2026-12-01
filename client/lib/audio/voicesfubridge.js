@@ -138,7 +138,7 @@ export function initVoiceSfu(name) {
   window.relayMic = () => sfuMic(true);
   window.relayPeerLevels = sfuPeerLevels;
   window.__sfuMicOn = sfuMicOn;             // cheap read for the HUD poll (sfuDiagClient() allocates)
-  window.__sfuMyLevel = sfuMyLevel;         // my mouth flap + 🎙 glyph (voicemouths.js)
+  window.__sfuMyLevel = sfuMyLevel;         // my mouth flap (voicemouths.js)
   window.sfuStats = sfuInboundStats;      // NetEq evidence for the spike report
   // the mic badge (mictoggle.js → micstate.js toggleMic) hands over to this. Set last, so it is
   // never visible before the bridge can honour it; returns the state read after the await.

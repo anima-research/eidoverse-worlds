@@ -316,7 +316,7 @@ async function sfuPublish() {
   bus.emit('sfu-want-negotiate', {});
 }
 
-/** My own level, for my mouth flap and the 🎙 glyph (voicemouths.js). */
+/** My own level, for my mouth flap (voicemouths.js); the 🎙 others see is micstate.js roomHears, not a level. */
 export function sfuMyLevel() {
   if (!micStream || !wantMic) return 0;
   try {

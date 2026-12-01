@@ -129,7 +129,7 @@ const synthTrack = { kind: 'audio', enabled: true, stop() {} };
 ms.gateFor({ synthetic: true, getTracks: () => [synthTrack], getAudioTracks: () => [synthTrack] });
 room = 0.01; await tryUntil('a quiet synth voice (-40 dBFS) raises the 🎙', () => cue());
 t('synth voice quiet (under the old 0.045): the room hears it, so 🎙', hears(true) && cue());
-room = 0; await tryUntil('a silent synth voice clears the 🎙', () => noCue());
+room = 0; await tryUntil('a silent synth voice clears the 🎙 once its hang ends', () => !ms.roomHears() && noCue());
 t('synth voice silent: no 🎙', hears(false) && noCue());
 // the mic off with a synth provider swaps to the synth lane and keeps publishing it (voicesfu.js sfuMic(false)): the
 // HUD glyph is gold there ("mic off — your synthesized voice is going out to the room"), so the 🎙 shows too
