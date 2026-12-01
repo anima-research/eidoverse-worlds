@@ -8,6 +8,7 @@
 // PG24: run-client's Ctrl+C (a real console Ctrl+C on Windows) ends its test's whole tree.
 // PG25–PG29: the gate's environment filter, the record a receipt hashes, and the manifest writer (review #375).
 // PG30: the at-exit wait through ps: a failed or stalled read is unknown, never "gone" (review #395).
+// PG31: the manifest's shape (no row numbers or totals, run order) and the refusal of a duplicate name, run in a scratch engine.
 //   bun test/protocol/procgroup-check.ts
 import { spawn, spawnSync } from "node:child_process";
 import { processTable, parsePsTable, parseWinTable, suiteMembers, killSuite } from "../gate/procgroup.ts";
@@ -376,5 +377,42 @@ for (const c of [g, g2]) try { process.kill(-c.pid, "SIGKILL"); } catch { /* gon
         && got.alive.left === 1 && got.alive.polls >= 2 && said(got.alive, new RegExp(`the ${got.alive.ms} ms wait ran out\\. The last successful read found members in 1 of 2 process groups: ${got.alive.group}\\.`)), got);
   }
 }
+
+{ // PG31 (11-30): the manifest has no row numbers or totals, so a new suite changes only its own row (PRs that add suites in
+  // different gaps of the table merge there). Its rows stay in run order (ORDER). Without the numbers nothing else would
+  // catch two PRs that add the same name, so the manifest commands and the preflight refuse a name a list holds twice (#399
+  // review 1-3). The refusals are run, not read: run.ts runs from a scratch copy of the engine whose suites.ts is broken.
+  const { SUITES, ORDER } = (await import("../gate/suites.ts")) as any, runTs = fileURLToPath(new URL("../gate/run.ts", import.meta.url));
+  const E = { encoding: "utf8" as const, timeout: 60_000, env: { ...process.env, BUN_RUNTIME_TRANSPILER_CACHE_PATH: "0" } };
+  const m = spawnSync(process.execPath, [runTs, "--manifest"], E);
+  const lines = (m.stdout ?? "").trim().split("\n"), names = lines.slice(2).map((l) => l.split(" | ")[0].replace(/^\| /, ""));
+  const ENG = path.resolve(path.dirname(runTs), "../.."), tmp = fs.mkdtempSync(path.join(os.tmpdir(), "pg31-"));
+  // the scratch engine: what run.ts reads at load. If run.ts comes to read more, the clean control run fails and says so
+  // a child's evidence, kept for the FAIL line: the scratch engine is gone by the time anyone reads it (Winifred, #399)
+  const ev = (r: ReturnType<typeof spawnSync>) => ({ status: r.status, signal: r.signal, err: String(r.stderr ?? "").trim().slice(-600), out: String(r.stdout ?? "").trim().slice(-400), ...(r.error ? { error: String(r.error) } : {}) });
+  let runs: Record<string, any> = {}, control: any = null;
+  try { for (const f of ["test/gate", "package.json", "mcpl/package.json", "services/captionbot/package.json", "docs/contributing/GATE-MANIFEST.md", "server/procgroup.ts"]) fs.cpSync(path.join(ENG, f), path.join(tmp, f), { recursive: true });
+  const suites = path.join(tmp, "test/gate/suites.ts"), doc = path.join(tmp, "docs/contributing/GATE-MANIFEST.md"), clean = fs.readFileSync(suites, "utf8"), docWas = fs.readFileSync(doc, "utf8");
+  const broken = (label: string, edit: (t: string) => string, args: string[][]) => { const t = edit(clean);
+    if (t === clean) return { [label]: { anchor: "the edit for this case matched nothing in suites.ts, so its anchor needs updating" } };
+    fs.writeFileSync(suites, t);
+    return Object.fromEntries(args.map((a) => { fs.writeFileSync(doc, docWas); const r = spawnSync(process.execPath, [path.join(tmp, "test/gate/run.ts"), ...a], E);
+      return [`${label} ${a.join(" ")}`, { ...ev(r), said: /more than once|more than one suite named/.test((r.stdout ?? "") + (r.stderr ?? "")), docSame: fs.readFileSync(doc, "utf8") === docWas }]; })); };
+  // a main-lane name twice with a DIFFERENT file (review 1): every manifest command and a partial run refuse, and nothing is written
+  runs = { ...broken("main", (t) => t.replace(/^(\s*\["rand", "shared\/rand-test\.ts", 1\],)/m, '$1\n  ["rand", "protocol/grab-check.ts", 1],'),
+      [["--manifest"], ["--write-manifest"], ["--check-manifest"], ["rand"]]),
+    // a name twice in CORE (review R1.3) or BROWSER, with SUITES itself unique
+    ...broken("core", (t) => t.replace('export const CORE = ["kernel", ', 'export const CORE = ["kernel", "kernel", '), [["--check-manifest"], ["kernel"]]),
+    ...broken("browser", (t) => t.replace('export const BROWSER = ["browser", ', 'export const BROWSER = ["browser", "browser", '), [["--check-manifest"]]) };
+  fs.writeFileSync(suites, clean); fs.writeFileSync(doc, docWas); control = ev(spawnSync(process.execPath, [path.join(tmp, "test/gate/run.ts"), "--check-manifest"], E));
+  } finally { try { fs.rmSync(tmp, { recursive: true, force: true }); } catch { /* left in tmp */ } }
+  const refused = (r: any) => r.status === 1 && r.said && r.docSame;
+  const got = { header: lines[0], rows: names.length, suites: SUITES.length, inOrder: JSON.stringify(names) === JSON.stringify(ORDER), extra: lines.filter((l) => !l.startsWith("|")),
+    // a passing child is "refused"; a failing one keeps its exit, signal and output tails
+    runs: Object.fromEntries(Object.entries(runs).map(([k, r]) => [k, refused(r) ? "refused" : r])), control: control?.status === 0 ? "clean" : control,
+    ...(m.status === 0 ? {} : { manifest: ev(m) }) };
+  check("PG31 --manifest prints one row per suite, in run order, with no # column and no totals line. A name listed twice in SUITES, CORE or BROWSER is refused, even with a different file in each row. All three manifest commands refuse it and write nothing, and so does a gate run",
+    m.status === 0 && got.header === "| suite | lane | file | needs | expected | timeout |" && got.rows === got.suites && got.inOrder && got.extra.length === 0
+      && got.control === "clean" && Object.keys(runs).length === 7 && Object.values(runs).every(refused), got); }
 
 done();

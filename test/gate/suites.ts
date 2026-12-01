@@ -251,7 +251,7 @@ export const SUITES: [string, string, number][] = [ // name, file, tail lines to
   ["editquad", "client/editquad-test.ts", 1], // 333-cm a9: the edit quad offers a padlock only where the viewer may lift it (r.lockable), and faces a range as the desktop does
   ["windows-guard", "client/windows-guard-test.ts", 1], // bot #578/#579: windows.js loads where storage throws; the painted min-width yields to a narrow viewport
   ["history-rows", "protocol/history-rows-check.ts", 1],   // the editor History never shows a refused attempt as done (Commons parity audit)
-  ["scale", "protocol/scale-check.ts", 1],       // the authority at scale: ten requests timed (best of up to 5 tries): growth 72 → 500/2 000 things, a 500 ms hang backstop; gates before work; capacity; indoors (review 10-06)
+  ["scale", "protocol/scale-check.ts", 1],       // the authority at scale: ten requests timed (best of up to 5 tries): growth 72 → 500 things, a 500 ms hang backstop; their counted work at 2 000 (ceilings, a 2 s backstop); gates before work; capacity; indoors (review 10-06)
   ["roles", "protocol/roles-check.ts", 1],       // roles + moderation (research roles 10-06): ranks, permissions, the grant rule, sanctions
   ["access", "protocol/access-check.ts", 1],     // who may come in (upstream #258/#259 in our terms): @world.access join/watch, per-caller /worlds and /access, the settle (4010), timed grants (expire-roles), reset keeps the door
   ["batch2", "protocol/batch2-check.ts", 1], // build mode v1 batch 2: story, text, picture, sound (+ where media may come from), look-at, Credits in History
@@ -496,6 +496,17 @@ export const BROWSER = ["browser", "clone-discard", "comps-parity", "world-card"
 export const laneOf = (name: string): Lane => (CORE.includes(name) ? "core" : BROWSER.includes(name) ? "browser" : "main");
 // the order the gate runs them: core (in CORE's order), then main, then browser
 export const ORDER = [...CORE, ...SUITES.map(([n]) => n).filter((n) => laneOf(n) === "main"), ...SUITES.map(([n]) => n).filter((n) => laneOf(n) === "browser")];
+/** Each name that `names` holds more than once, once each. */
+const repeated = (names: string[]) => [...new Set(names.filter((n, i) => names.indexOf(n) !== i))];
+/** What is wrong with the suite lists themselves: a name SUITES, CORE or BROWSER holds twice, or a lane naming no suite.
+ *  GATE-MANIFEST has no row numbers, so two PRs that add the same name would otherwise merge cleanly. The manifest
+ *  commands and the gate's preflight both refuse these (PG31). */
+export function shapeProblems(suites: [string, string, number][], core: string[], browser: string[]): string[] {
+  return [...repeated(suites.map(([n]) => n)).map((n) => `SUITES has more than one suite named "${n}". Give each suite its own name`),
+    ...repeated(core).map((n) => `CORE lists "${n}" more than once`), ...repeated(browser).map((n) => `BROWSER lists "${n}" more than once`),
+    ...core.filter((n) => !suites.some(([s]) => s === n)).map((n) => `CORE names "${n}", which is not a suite`),
+    ...browser.filter((n) => !suites.some(([s]) => s === n)).map((n) => `BROWSER names "${n}", which is not a suite`)];
+}
 
 /** The local files `f` imports, transitively, itself included (tools/ and test/ only; harness.ts is a door, not the suite's code).
  *  Separators are matched either way: on Windows a resolved path uses `\\`, and a `/`-only test stopped the walk there. */
