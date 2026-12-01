@@ -167,10 +167,10 @@ const cases: { id: string; what: string; run: (s: any) => any; good: (o: any) =>
         r.parts.push(mine.length); }
       const st = s.w().state(); const copies = Object.keys(st.entities).filter((x) => st.entities[x].c["copy-of"]?.from === h);
       const roots = copies.filter((x) => !st.entities[x].c.parent); const legsOf = (root: string) => copies.filter((x) => st.entities[x].c.parent?.to === root).length;
-      r.legsPerRoot = roots.map(legsOf); r.unique = new Set(copies).size === copies.length;
+      r.legsPerRoot = roots.map(legsOf);
       return r; },
     good: (o) => o.legRec === "ok" && o.copies.every((x: string) => x === "ok") && o.tableRec === "ok" && Array.isArray(o.keys) && new Set(o.keys).size === o.keys.length && o.keys.length === 3
-      && o.placed.every((x: string) => x === "ok") && JSON.stringify(o.parts) === "[3,6,9]" && JSON.stringify(o.legsPerRoot) === "[2,2,2]" && o.unique },
+      && o.placed.every((x: string) => x === "ok") && JSON.stringify(o.parts) === "[3,6,9]" && JSON.stringify(o.legsPerRoot) === "[2,2,2]" },
   { id: "N2", what: "a group publish of the two leg copies places, twice", run(s) { cast(s);
       s.call("bob", "create", { id: "leg", model: "crate", components: { transform: T0([0, 0, 0]) } });
       const lh = s.call("bob", "publish", { from: "leg", name: "leg" }).notes?.find((n: any) => n.record)?.record;

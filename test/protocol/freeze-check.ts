@@ -217,7 +217,6 @@ try {
     PERSON_ID.test(b32(20)) && PERSON_ID.test(b32(24)) && [19, 21, 22, 23, 25, 28, 32].every((n) => !PERSON_ID.test(b32(n))) && !PERSON_ID.test("u-" + "A".repeat(20)) && !PERSON_ID.test("u-" + "1".repeat(20))
     && (b32(24).match(ACTOR_ID) ?? [])[0] === b32(24) && (b32(20).match(ACTOR_ID) ?? [])[0] === b32(20) && (("x " + b32(22) + " y").match(ACTOR_ID) ?? []).length === 0);
   { const g = spawnSync("grep", ["-rlE", "u-\\[a-z2-7\\]\\{20\\}[$\\\\]", "shared", "server", "client/lib", "mcpl", "--include=*.js", "--include=*.ts"], { cwd: ENGINE, encoding: "utf8" });
-    const left = g.stdout.split("\n").filter(Boolean);
-    check("P3 no runtime person-shape site still reads a bare u-{20} (the class, not the six sites the design lists)", left.length === 0, left); }
+    check("P3 no runtime person-shape site still reads a bare u-{20} (the class, not the six sites the design lists)", g.status === 1, { status: g.status, error: g.error?.message, stderr: g.stderr, left: g.stdout }); }
 } finally { for (const p of procs) try { p.kill(); } catch {} fs.rmSync(S, { recursive: true, force: true }); }
 console.log(`[freeze-check] ${pass} passed, ${fail} failed`); process.exit(fail ? 1 : 0);
