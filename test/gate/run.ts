@@ -71,6 +71,7 @@ const EXPECT: Record<string, number> = {
   "shape-import": 0.4, "buildcheck": 18, "buildcheck-queue": 7.4, "buildcheck-route": 22, "client-tools": 202, "door-is-error": 280, "flight-exit": 3, "history-request": 0.3, "skystamp": 0.5, "normative": 0.2, "predict-pending": 0.5, "last-world": 0.6, "event-wire": 0.1, "setup": 3, "named-pose": 2.6, "net-send-shape": 1, "navgrid-rows": 6.3, "one-binding": 0.3, "blockers-mutants-a": 110, "blockers-mutants-b": 110, "blockers-mutants-c": 110, "blockers-mutants-d": 110, "blockers-mutants-e": 110, "screenshots": 9, "snapframe-render": 0.1, "anim-backpressure": 0.3,
   "remotes-lifecycle": 1,
   "bodygate": 0.5,
+  "vrm-license": 0.5,
   "anim-wire": 6,
   "lod-policy": 0.3, "lod-client": 20,
   "simmath": 1, "settled-pose": 0.5, "pose-provenance": 0.5,
