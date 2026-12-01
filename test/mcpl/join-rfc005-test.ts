@@ -738,7 +738,8 @@ async function shut(h: { ws: WebSocket }) {
     await shutter.request("channels/close", { channelId: "world:commons" });
     const delivered = (text: string) => shutter.inbound.some((m) => m.method === "channels/incoming" && m.params?.messages?.some((x: any) => JSON.stringify(x.content).includes(text)));
     const neighbour = await connectHost("free-token");
-    await neighbour.request("tools/call", { name: "say", arguments: { text: "chatter-in-commons" } });
+    const chatter = await neighbour.request("tools/call", { name: "say", arguments: { text: "chatter-in-commons" } });
+    check("(setup) the neighbour's chatter is said", !chatter.result?.isError, txt(chatter));
     await neighbour.request("tools/call", { name: "say", arguments: { text: "@Roamer knock-in-commons" } });
     await tryUntil("the knock reaches the shutter", () => delivered("knock-in-commons"), { ms: 5000, step: 25 });
     check("with its door closed, the shutter gets a knock in commons but not the chatter said before it",
@@ -747,7 +748,8 @@ async function shut(h: { ws: WebSocket }) {
     const moved2 = await shutter.request("tools/call", { name: "travel", arguments: { world: "annex" } });
     check("travel after closing the door still arrives", !moved2.result?.isError, txt(moved2));
     const speaker = await connectHost("roamer2-token", "&world=annex");
-    await speaker.request("tools/call", { name: "say", arguments: { text: "chatter-in-annex" } });
+    const annexChatter = await speaker.request("tools/call", { name: "say", arguments: { text: "chatter-in-annex" } });
+    check("(setup) chatter is said in annex", !annexChatter.result?.isError, txt(annexChatter));
     const heard = await tryUntil("the shutter hears chatter in annex", () => shutter.inbound.some((m) => m.method === "channels/incoming"
       && m.params?.messages?.some((x: any) => x.channelId === "world:annex" && JSON.stringify(x.content).includes("chatter-in-annex"))), { ms: 5000, step: 25 });
     check("…and the new world's door is OPEN, as its descriptor promised the host: chatter there is delivered unasked",
