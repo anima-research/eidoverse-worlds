@@ -14,7 +14,7 @@
  * Run: bun run test/server/seats-store-test.ts   (scratch dirs only)
  */
 
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, rmSync, appendFileSync as appendFileSyncReal } from "node:fs";
+import fs, { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, rmSync, appendFileSync as appendFileSyncReal } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -85,6 +85,33 @@ try {
     check("a second process cannot countersign from a stale snapshot", p2.ok && !clobber.ok && /re-list/.test(clobber.why));
     const honest = storeB.accept("seatdummy", "sitchair", "receipt2", "op", 3) as any;
     check("…and succeeds after re-reviewing the moved store", honest.ok && honest.rev === 4);
+  }
+
+  console.log("B3 — a landed write is synced: the receipt before the snapshot (G2-072)");
+  {
+    const real = fs.fsyncSync, kind = (fd: number) => { let p = ""; try { p = fs.readlinkSync(`/proc/self/fd/${fd}`); } catch { }
+      return p.endsWith("profiles.log.jsonl") ? "log" : p.endsWith(".tmp") ? "snapshot" : p === seatsDir ? "dir" : p ? "other" : "?"; };
+    const probeFd = fs.openSync(seatsDir, "r"), named = kind(probeFd) !== "?"; fs.closeSync(probeFd);
+    if (!named) check("(no /proc to name fds: the fsync order rows are skipped)", true);
+    else {
+      const store = new SeatStore(OPT, LIB), order: string[] = [];
+      (fs as any).fsyncSync = (fd: number) => { order.push(kind(fd)); return real(fd); };
+      let r: any; try { r = store.propose(profile("seatdummy"), "aid1:someone"); } finally { (fs as any).fsyncSync = real; }
+      check("a landed proposal fsyncs its log line, then its snapshot, then the snapshot's new name", r.ok
+        && order.indexOf("log") >= 0 && order.indexOf("log") < order.indexOf("snapshot")
+        && (process.platform === "win32" || order.lastIndexOf("dir") > order.indexOf("snapshot")), JSON.stringify({ r, order }));
+
+      const snapBefore = snapshotOf();
+      (fs as any).fsyncSync = (fd: number) => { if (kind(fd) === "log") { const e: any = new Error("EIO (injected)"); e.code = "EIO"; throw e; } return real(fd); };
+      let f: any; try { f = store.propose(profile("seatdummy"), "aid1:eio"); } finally { (fs as any).fsyncSync = real; }
+      check("a log fsync that fails refuses the write and leaves the snapshot as it was",
+        !f.ok && /not synced/.test(f.why) && snapshotOf() === snapBefore, JSON.stringify(f));
+      const folded: string[] = [];
+      (fs as any).fsyncSync = (fd: number) => { folded.push(kind(fd)); return real(fd); };
+      let again: SeatStore; try { again = new SeatStore(OPT, LIB); } finally { (fs as any).fsyncSync = real; }
+      check("…and the next load folds the receipt forward, syncing the log before the snapshot it rewrites",
+        again!.rev === store.rev + 1 && folded.includes("log") && folded.indexOf("log") < folded.indexOf("snapshot"), JSON.stringify({ rev: again!.rev, folded }));
+    }
   }
 
   console.log("B3 — injected faults leave no unreceipted state");

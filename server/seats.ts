@@ -5,6 +5,7 @@ import { OPT_DIR, LIBRARY_DIR, PATCH_DIR } from "./config.ts";
 import { worlds } from "./world.ts";
 import { sha256Bytes } from "../shared/protocol/hash.js";
 import { atomicWrite } from "./fsutil.ts";
+import { syncFile } from "./durable.ts";
 import { avatarDefs } from "./defs.ts";
 import { resolveLibFile } from "./libfile.ts";
 
@@ -189,7 +190,7 @@ export class SeatStore {
       }
       console.log(`[seats] snapshot lagged its log — receipted writes folded forward to rev ${snap.rev}`);
       this.store = snap;
-      try { this.persistSnapshotOnly(); } catch { }
+      try { syncFile(this.logFile); this.persistSnapshotOnly(); } catch { }
       return;
     }
     this.store = snap;
@@ -204,7 +205,7 @@ export class SeatStore {
 
   private persistSnapshotOnly() {
     mkdirSync(this.dir, { recursive: true });
-    atomicWrite(this.file, JSON.stringify(this.store), { fs: this.fs });
+    atomicWrite(this.file, JSON.stringify(this.store), { fs: this.fs, durable: true });
     try { this.fileMtime = statSync(this.file).mtimeMs; } catch { }
   }
 
@@ -221,10 +222,12 @@ export class SeatStore {
     } catch (e) {
       return { ok: false, why: `provenance append failed — nothing was written: ${(e as Error).message}` };
     }
+    try { syncFile(this.logFile); }
+    catch (e) { return { ok: false, why: `provenance append not synced — snapshot withheld; recovery will reconcile the receipt: ${(e as Error).message}` }; }
     if (!this.ownsLock())
       return { ok: false, why: "lock ownership lost after provenance append — snapshot withheld; recovery will reconcile the receipt" };
     try {
-      atomicWrite(this.file, JSON.stringify(next), { fs: this.fs });
+      atomicWrite(this.file, JSON.stringify(next), { fs: this.fs, durable: true });
     } catch (e) {
       return { ok: false, why: `snapshot write failed (receipted in the log; recovery will fold it forward): ${(e as Error).message}` };
     }
