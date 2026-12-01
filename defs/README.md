@@ -62,7 +62,7 @@ engine edit, no client edit, no deploy beyond the file.
   documented in its own `doc`) — each validated whole, skipped by the
   def-per-file loader. A logged `grass` bag naming a preset this instance
   lacks fails loudly, exactly like an unknown species.
-- **Hot reload:** the sequencer fingerprints this directory once a second
+- **Hot reload:** the world server fingerprints this directory once a second
   (the `defs-watch` tick system) and pushes `defs-updated` to every live
   client when it changes — clients re-hydrate and regrow what the changed
   content shapes. Editing a def under a running world is a live act.
@@ -81,5 +81,5 @@ diff, safe to hot-reload. Not everything data-shaped belongs here:
   is authorship, it's a def.
 - **World state** is the log's, always.
 
-`DEFS_DIR` env overrides the directory (scratch sequencers, tests) — same
+`DEFS_DIR` env overrides the directory (scratch world servers, tests) — same
 pattern as `WORLDS_DIR`.

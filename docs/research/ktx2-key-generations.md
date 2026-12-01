@@ -2,11 +2,11 @@
 
 ## Why the browser never reads the key from a file
 
-The sequencer imports shared/ktx2.js at boot. The browser once imported it too, off the sequencer's disk. In the
+The world server imports shared/ktx2.js at boot. The browser once imported it too, off the world server's disk. In the
 window between `git pull` and the restart, the old process was serving the new file: a client read key 2 off disk and
 asked a server that had never heard of it, which answered as if unflagged (webp, immutable), and nginx pinned that
 under ?ktx2=2. So the browser asks the RUNNING process (/version carries `ktx2Key`, no-store, resolved at that
-process's boot) and uses exactly what it was handed. No key handed (an older sequencer, a failed fetch) means no
+process's boot) and uses exactly what it was handed. No key handed (an older world server, a failed fetch) means no
 negotiation: an unflagged fetch is always the right answer for its URL, so nothing can be pinned wrong, on any
 deploy, in any order. The LOD recipe (`lodRecipe` on /version) follows the same rule: a bare `lod=1` under two
 recipes would be one immutable URL for two different byte-streams.

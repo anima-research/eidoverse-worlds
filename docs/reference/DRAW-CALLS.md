@@ -109,6 +109,6 @@ bun test/client/models-field-test.ts
 ```
 
 The GPU bench owns a temporary HTTP listener. The world probes own scratch
-sequencers; they do not join or restart a resident world. The full-client probe
+world servers; they do not join or restart a resident world. The full-client probe
 needs the normal asset library. `SFU_TEST_CHROME` selects the browser for the draw
 probes; otherwise they use installed macOS Chrome or Playwright's managed browser.

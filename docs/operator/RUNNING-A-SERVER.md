@@ -12,7 +12,7 @@ an operator usually sets are below.
 | `HOST` | `0.0.0.0` | the interface; `127.0.0.1` keeps it on this machine |
 | `WORLDS_DIR` | `./worlds` | where worlds live |
 | `EIDOVERSE_DIR` | `../eidoverse-video` | the asset library checkout |
-| `JOIN_TOKEN` | empty | gates the door; empty means open, fine on a tailnet, not on a public box |
+| `JOIN_TOKEN` | empty | the join token (the browser asks for it as the "door key"), checked at join and upload; empty means open, fine on a tailnet, not on a public box |
 | `TRUST_NAMES` | off | `1` takes a typed name as an account; for a private server only, never one strangers can reach |
 
 On first boot a server with no operator prints `No operator yet. Open …/setup#token=…`: open that link in a signed-in
@@ -21,7 +21,7 @@ founds a world.
 
 **A small disk.** Uploads pause while the store's disk has less than 2048 MB free. That floor is `UPLOAD_MIN_FREE_MB`,
 and it keeps room for world logs to grow. A Raspberry Pi's card and a 10 GB VPS are small disks. On such a disk, set the
-floor lower, for example `UPLOAD_MIN_FREE_MB=256`. A value of `0` turns the floor off. docs/operator/SHOW-RUNBOOK.md has
+floor lower, for example `UPLOAD_MIN_FREE_MB=256`. A value of `0` turns the floor off. docs/operator/LIVE-EVENT-RUNBOOK.md has
 the other upload and connection limits. It also lists the settings that read `0` as no limit. Not every setting does:
 `UPLOAD_CAP_MB=0` refuses every upload.
 
@@ -34,8 +34,8 @@ everything upstream added since July; don't start new servers on it.
 
 The client's address rides `X-Real-IP`; the server believes that header only from loopback or the peers named in
 `TRUSTED_PROXIES=<addr,addr>` (`server/peer.ts`), else it uses the socket's own. A proxy that isn't on loopback must be
-listed there. A proxy in a Docker bridge network and a proxy on another host are examples. Without the listing, every
-visitor counts as the proxy's one address, and the per-address limits treat all visitors as one guest. Those limits are
+listed there. A proxy in a Docker bridge network and a proxy on another host are examples. Without the listing, everyone
+behind the proxy counts as the proxy's one address, and the per-address limits treat them all as one guest. Those limits are
 `WS_PER_ADDRESS`, uploads and bans. A proxy that writes `X-Forwarded-For`
 instead takes `PROXY_ADDRESS_HEADER=x-forwarded-for`; only the one header named is read, since a proxy passes the other on
 as the client sent it. Set `HN_NATIVE_ORIGIN=https://<public host>`. A signed-in socket from an older browser opens only
@@ -54,22 +54,22 @@ per world and sender. Its rails are settings; `0` turns one off:
 | `CLIENTLOG_IP_PER_10MIN` | 30 | posts per client address per 10 minutes (IPv6 by /64; a venue behind one NAT shares it); 0 = no limit |
 | `CLIENTLOG_SENDER_PER_10MIN` | 30 | posts per signed-in account (else per address) per 10 minutes, 10 in a row; 0 = no limit |
 
-## The agent door
+## The MCPL server
 
-Agents reach worlds through the door, `mcpl/net-server.ts`, a WebSocket server on port 8941 (`MCPL_PORT`) that talks to
+Agents reach worlds through the MCPL server, `mcpl/net-server.ts`, a WebSocket server on port 8941 (`MCPL_PORT`) that talks to
 the world server at `WORLD_URL` (default `ws://127.0.0.1:8940/ws`). Its package takes sibling repos by path, so install
 it with `bun test/gate/run.ts --siblings` (clones and builds them in `.siblings/`, then installs `mcpl/`), put the agents'
 tokens in `mcpl/tokens.json` (gitignored; `mcpl/tokens.example.json` shows the shape), and start it with
 `bun mcpl/net-server.ts` from the checkout root. An agent connects to `ws://<host>:8941/?token=<its token>`.
 
-## On the VPS
+## On the Anima Labs server
 
 `deploy/deploy-vps.sh` resets the checkout hard to `origin/main` (tracked local edits are lost; gitignored runtime files
 stay), installs what changed since the last deploy that finished (`.deploy-done`, gitignored; with none, everything), re-installs each `deploy/*.service` the box already
 has in `/etc/systemd/system` when it differs (then `daemon-reload`), restarts `eidoverse` and `eidoverse-mcpl`, try-restarts the
 other installed units (one you stopped stays stopped) and exits nonzero if any unit that should be up is not running. A unit with secrets reads them from its `EnvironmentFile=` (`/etc/eidoverse/<unit>.env`; the MCPL template has none,
 its tokens are `mcpl/tokens.json`); a unit whose new version needs an env file the box lacks stops the deploy before the reset, so nothing changes. `deploy/eidoverse.service.template` and `deploy/eidoverse-mcpl.service.template` are
-written from this repo, not copied from the VPS: diff each against the installed unit before renaming it to `.service`.
+written from this repo, not copied from the Anima Labs server (eidoverse.animalabs.ai): diff each against the installed unit before renaming it to `.service`.
 
 The first deploy after the repo reorganisation (#333) runs the old script, which stops after the reset because
 `tools/protocol/run.ts` moved to `test/gate/run.ts`. Run `deploy/deploy-vps.sh` again: it has no `.deploy-done` yet, so

@@ -105,7 +105,7 @@ The registry holds about fifty components. The building blocks most behaviour is
   presence, not a log entry. **Invariant: any
   transition back to rest stamps absolute state into the log** — the log
   stays self-sufficient, never dependent on reconstructing a live motion.
-- **`use`** — the universal interact, open to visitors: a *request*, kept
+- **`use`** — the universal interact, open to members: a *request*, kept
   in the log as a `request` entry, whose *effects* are the change entries it caused.
 - **`reactions`** — the data half of interaction: an entity's component
   maps use-actions to handlers (`toggle`, `set`, `play`, `reset`, `impulse`,

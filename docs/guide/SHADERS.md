@@ -50,7 +50,7 @@ reads as `baseColor`, `baseRoughness`…
 ## The language
 
 It reads like GLSL, and it is small on purpose. The code is never run as code: the client reads it into a graph of
-pure expressions and builds the renderer's own shader from that, so a world's shader can't run anything in a visitor's
+pure expressions and builds the renderer's own shader from that, so a world's shader can't run anything in a participant's
 page, and the same code draws on WebGPU and WebGL 2.
 
 ```glsl
