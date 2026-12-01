@@ -460,6 +460,7 @@ bus.on('drag', ({ id, pos, yaw, q, scale, by, end }) => {
   if (Array.isArray(q) && q.length === 4) obj.quaternion.set(q[0], q[1], q[2], q[3]);   // the rotate gizmo's full turn
   else if (yaw != null) obj.rotation.y = yaw;
   reindexCollider(id);
+  bus.emit('selection-moved');   // a selected thing someone else drags keeps its box with it (panels.js), the ending sample too
   if (end) { endClaim(id); return; }
   if (typeof by === 'string' && by) { let c = claims.get(id); if (!c) { c = { by, at: 0, box: claimBox() }; claims.set(id, c); c.at = performance.now(); bus.emit('claims', claimsNow()); } c.at = performance.now(); c.by = by; c.box.box.setFromObject(obj); }
 });
