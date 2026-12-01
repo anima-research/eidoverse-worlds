@@ -112,7 +112,7 @@ let receipt: any = null;
   const toasts: string[] = [];
   ps.buildPerfPanel(stack, { toast: (m: string) => toasts.push(m) });
   const btn = [...stack.querySelectorAll('button')].find((b) => b.textContent === 'copy receipt') as HTMLElement;
-  const url0 = location.href; (window as any).happyDOM.setURL('http://localhost/world?join=secret-join-key');
+  const url0 = location.href; (window as any).happyDOM.setURL('http://localhost/world?join=secret-join-key&w=keep');
   check('setup: the page carries a join key in its query', location.search.includes('secret-join-key'), location.href);
   btn.click(); await tick(); await tick();
   (window as any).happyDOM.setURL(url0);
@@ -129,7 +129,7 @@ let receipt: any = null;
   check('crowd: 50 instances × 12 tris', sub('crowd')?.tris === 600 && sub('crowd')?.instances === 50, JSON.stringify(sub('crowd')));
   check('the label carries the model\'s word (shared/eido.js modelWord: its file name, no extension)', sub('fountain')?.label === 'fountain  (fountain)', sub('fountain')?.label);
   check('the mode select reflects the live mode', (stack.querySelector('select') as HTMLSelectElement).value === 'tex');
-  check('the receipt never carries the page query (join key)', receipt?.page && !String(receipt.page).includes('secret-join-key'), receipt?.page);
+  check('the receipt never carries the page query (join key)', receipt?.page && !String(receipt.page).includes('?'), receipt?.page);
 }
 
 // ============================================================ solid

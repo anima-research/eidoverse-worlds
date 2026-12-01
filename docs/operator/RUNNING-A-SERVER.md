@@ -64,10 +64,27 @@ tokens in `mcpl/tokens.json` (gitignored; `mcpl/tokens.example.json` shows the s
 
 ## On the VPS
 
-`deploy/deploy-vps.sh` resets the checkout hard to the tag `deploy`, not to main (tracked local edits are lost; gitignored
-runtime files stay). Whoever merges moves that tag to a main with no known temporary regression
-(`git tag -f deploy <sha>`, then `git push --force origin refs/tags/deploy`: a moved tag is a rewritten ref), so a merge alone never reaches the
-VPS. The script then installs what changed since the last deploy that finished (`.deploy-done`, gitignored; with none, everything), re-installs each `deploy/*.service` the box already
+`deploy/deploy-vps.sh` resets the checkout hard to `refs/tags/deploy`, not to main (tracked local edits are lost;
+gitignored runtime files stay). Whoever merges moves that tag to a main with no known temporary regression, so a merge
+alone never reaches the VPS:
+
+    git tag -f deploy <sha> && git push --force origin refs/tags/deploy
+
+Write the ref out in full wherever git could read `deploy` as the `deploy/` directory (`git log refs/tags/deploy`,
+`git show refs/tags/deploy:<path>`). Before it changes anything, the script refuses, saying which, when origin has no
+`refs/tags/deploy`, when origin can't be read (network or auth), when the tagged commit is not on `origin/main` (the tag
+isn't protected the way main is), and when the tagged commit's own `deploy-vps.sh` predates the tag (deploying it would
+put back the script that deploys main, and the deploy after would ship main).
+
+The first time, the tag and the box both start from scratch. Point `refs/tags/deploy` at the merge of #423 (which made
+`deploy-vps.sh` deploy the tag) or a later main, never before it. The box still has the old script, which resets to `origin/main`, so on
+the VPS take the new script from the tag before the first run:
+
+    git fetch --force origin refs/tags/deploy:refs/tags/deploy
+    git checkout refs/tags/deploy -- deploy/deploy-vps.sh
+    deploy/deploy-vps.sh
+
+Every deploy after that runs the tag's own script. The script then installs what changed since the last deploy that finished (`.deploy-done`, gitignored; with none, everything), re-installs each `deploy/*.service` the box already
 has in `/etc/systemd/system` when it differs (then `daemon-reload`), restarts `eidoverse` and `eidoverse-mcpl`, try-restarts the
 other installed units (one you stopped stays stopped) and exits nonzero if any unit that should be up is not running. A unit with secrets reads them from its `EnvironmentFile=` (`/etc/eidoverse/<unit>.env`; the MCPL template has none,
 its tokens are `mcpl/tokens.json`); a unit whose new version needs an env file the box lacks stops the deploy before the reset, so nothing changes. `deploy/eidoverse.service.template` and `deploy/eidoverse-mcpl.service.template` are

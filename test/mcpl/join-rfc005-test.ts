@@ -736,6 +736,14 @@ async function shut(h: { ws: WebSocket }) {
   {
     const shutter = await connectHost("roamer-token");
     await shutter.request("channels/close", { channelId: "world:commons" });
+    const delivered = (text: string) => shutter.inbound.some((m) => m.method === "channels/incoming" && m.params?.messages?.some((x: any) => JSON.stringify(x.content).includes(text)));
+    const neighbour = await connectHost("free-token");
+    await neighbour.request("tools/call", { name: "say", arguments: { text: "chatter-in-commons" } });
+    await neighbour.request("tools/call", { name: "say", arguments: { text: "@Roamer knock-in-commons" } });
+    await tryUntil("the knock reaches the shutter", () => delivered("knock-in-commons"), { ms: 5000, step: 25 });
+    check("with its door closed, the shutter gets a knock in commons but not the chatter said before it",
+      delivered("knock-in-commons") && !delivered("chatter-in-commons"), JSON.stringify(shutter.inbound.map((m) => m.method)));
+    await shut(neighbour);
     const moved2 = await shutter.request("tools/call", { name: "travel", arguments: { world: "annex" } });
     check("travel after closing the door still arrives", !moved2.result?.isError, txt(moved2));
     const speaker = await connectHost("roamer2-token", "&world=annex");
