@@ -22,6 +22,7 @@ import { simFold } from "../../shared/protocol/simlayer.js";
 import { translate, TRANSLATOR, translatorVersion, DROPPED, deferredFeatures, deferredRefusal, watchGrants, watchRefusal, accountIn, isAccount, isAccountName } from "./translate-v1.js";
 import { sha256 } from "../../shared/protocol/hash.js";
 import { jcs } from "../../shared/protocol/fold.js";
+import { idWithName } from "../../shared/protocol/names.js";
 import { putBlobFile } from "../../server/durable.ts";
 import { v1FoldBuild } from "./build.ts";
 import { provenanceAt } from "../../server/provenance.ts";
@@ -236,6 +237,9 @@ export function ownerWarning(world: string, people: Any[] = []): string | null {
   return owners.length ? `no owner of "${world}" is bound to an account: ${owners.map((p) => p.name).join(", ")}. Until one is, nobody who signs in is its owner; ${how}`
     : `"${world}" has no owner at all after the upgrade; ${how}`;
 }
+/** The owners' note names the things still guarded at the end (translate-v1 guardIds), an escaped id with its old name beside
+ *  it: all of five or fewer, else five, how many more, and where the rest are (#394 bot 5). "" for none. */
+export const guardsNamed = (ids: string[], rest: string) => (ids.length ? `: ${ids.slice(0, 5).map(idWithName).join(", ")}${ids.length > 5 ? ` and ${ids.length - 5} more (${rest})` : ""}` : "");
 /** Whether a claim applies: asked for, and no owner in the translated world (people). */
 const claims = (claim: unknown, people: Any[]) => !!claim && !people.some((p) => p.role === "owner");
 /** Every translation ends with an owner: world.ts translate refuses a world with none and no claim, naming the fix; else null. */
@@ -259,7 +263,8 @@ function reportOf(srcBytes: Buffer, world: string, unparsed: number, deferred: A
     entries: { old: r.stats.in, new: outLength, change: r.stats.change, divergences: r.stats.divergences },
     output,                      // the translated state's digest (outputOf): a pull or new model bytes between review and apply changes it
     actorsRenamed: r.stats.renamed, tsClamped: r.stats.tsClamped ?? 0,
-    guards: { becameLocks: r.stats.guards, stillGuardedAtEnd: r.stats.guardsLive },
+    // ids: those still guarded, sorted (translate-v1 guardIds); left out when none, so a guardless world's report hashes as before
+    guards: { becameLocks: r.stats.guards, stillGuardedAtEnd: r.stats.guardsLive, ...(r.stats.guardIds.length ? { ids: r.stats.guardIds } : {}) },
     ...(r.stats.launches !== undefined ? { physics: { launches: r.stats.launches, rests: r.stats.rests } } : {}),
     ...(r.stats.modelsHashed !== undefined ? { models: { hashed: r.stats.modelsHashed, unhashed: r.stats.modelsUnhashed } } : {}),
     dropped: DROPPED,            // what every translation drops or renames BY DESIGN (the translator's own table)

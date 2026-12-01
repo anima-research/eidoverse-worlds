@@ -1,8 +1,8 @@
 // captions — what the `caption` verb MEANS, and the bag it folds into. Shared
-// verbatim between the sequencer (validator + fold), the caption bot that
-// writes it (services/captionbot), the mcpl agent that reads it (text-tier
-// perception), and any client overlay, so no two of them can describe a
-// different screen.
+// verbatim between the authority (validator + fold: protocol/authority/verbs.js),
+// the caption bot that writes it (services/captionbot), the mcpl agent that reads
+// it (text-tier perception), and any client overlay, so no two of them can
+// describe a different screen.
 //
 //   caption {id, session, n, t0, t1, text, speaker?, title?}   # one line, once
 //   caption {id, session, end: true}                            # the screen goes quiet
@@ -18,7 +18,7 @@
 // Who may caption a screen: the ids in its `captioners` component, and anyone who may edit the screen.
 // Captions are durable world testimony like `say`; `end` clears current perception, not history.
 //
-// WHO IS THE CAPTIONER: the LIVE LEG. The sequencer stamps every caption entry with the writer's join generation
+// WHO IS THE CAPTIONER: the LIVE LEG. The server stamps every caption entry with the writer's join generation
 // (server/world.ts legGen: monotonic across restarts; a same-identity join is a takeover); a client cannot supply it.
 // The bag remembers the generation that wrote it: a lower one is refused as a superseded leg, a higher one takes over.
 // Supersession is thus the authority's fact, never a clock the bot claims. The owner's recovery is setting `captions` by
@@ -75,7 +75,7 @@ export function normalizeCaption(c) {
 
 /** The `caption` verb's args, shape-checked: `ok:false` carries WHY (the
  *  refusal the authority sends), `ok:true` the normalized args that become
- *  history. Pure — the sequencer's validator and the bot's own pre-check
+ *  history. Pure — the authority's validator and the bot's own pre-check
  *  are the same function. */
 export function normalizeCaptionArgs(a) {
   if (!a || typeof a !== 'object' || Array.isArray(a)) return { ok: false, why: 'caption wants {id, session, n, t0, t1, text, speaker?, title?} or {id, session, end: true}' };
@@ -107,7 +107,7 @@ export function normalizeCaptionArgs(a) {
  *  args, or null. Lives HERE, before append, so a refusal never becomes
  *  history: a superseded leg (a lower generation than the one that wrote
  *  the bag), a duplicate or old `n` in the bag's session, or an `end` for a
- *  session that is not the current one. `gen` is the sequencer's stamp
+ *  session that is not the current one. `gen` is the server's stamp
  *  (server/requestwire.ts); entries that predate it read as generation 0. */
 export function captionRefusal(bag, args) {
   const cur = bag && typeof bag === 'object' ? bag : null;

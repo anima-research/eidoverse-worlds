@@ -99,12 +99,28 @@ export function dec(s) {
   try { return new TextDecoder("utf-8", { fatal: true }).decode(new Uint8Array(hex.match(/../g).map((h) => parseInt(h, 16)))); }
   catch { return null; }
 }
+const unsafe = (c) => { const h = c.codePointAt(0).toString(16); return h.length > 4 ? `\\u{${h}}` : `\\u${h.padStart(4, "0")}`; };
+const quoted = (s) => JSON.stringify(s).replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, unsafe);
+/** Text for a person to read, as it is but with every control, format or line or paragraph separator shown as \uXXXX (no
+ *  quotes): for a message that holds old-world data, such as ownerWarning's, printed or shown. The data itself stays as written. */
+export const escapedText = (s) => String(s).replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, unsafe);
+/** An id with the name it escapes beside it, quoted, for a person to read: x--4d6964 → x--4d6964 ("Mid"); any other id as
+ *  it is. The name is old-world data, so it is quoted as JSON, and every control, format (bidi, zero-width, tag, a leading
+ *  U+FEFF) or line or paragraph separator shows as \uXXXX (\u{XXXXX} above U+FFFF): it can't break a line on a terminal,
+ *  colour it or reorder it. */
+export const idWithName = (id) => { const d = dec(id), n = d != null && /^x--efbbbf/.test(id) ? `\ufeff${d}` : d;   // dec drops a leading U+FEFF (main's reading); shown, it is kept
+  return n != null && n !== id ? `${id} (${quoted(n)})` : id; };
+/** A person's name, for a person to read: as it is when it is a letter or digit then letters, marks, digits, _ and - (no
+ *  blank Hangul filler), else quoted and escaped
+ *  as idWithName's, so a name can't break a line, pose as more of the line ("Zed: bound to …", "Bob, Carol") or vanish. */
+export const nameShown = (s) => (/^[\p{L}\p{N}][\p{L}\p{M}\p{N}_-]*$/u.test(String(s)) && !/[\u115f\u1160\u3164\uffa0]/u.test(String(s)) ? String(s) : quoted(String(s)));
 
 // ---- display names for actors ----
-// An actor is an opaque id, u- + 20 base32 (server/directory.ts). Its display name lives in the authority's
-// directory, outside the log (§2.3), and reaches clients beside the entries ({names: {id: name}}). Every client in a
-// process feeds this one registry (ids are random, so worlds and doors can't collide), and every place that shows a
-// person reads it: actorName(id) is the name, else an old escaped identity read back, else the id itself.
+// An actor is an opaque id, u- + 20 base32 (server/directory.ts) or 24 (reserved: docs/decisions/LOG-VOCABULARY.md P3).
+// Its display name lives in the authority's directory, outside the log (§2.3), and reaches clients beside the entries
+// ({names: {id: name}}). Every client in a process feeds this one registry (ids are random, so worlds and doors can't
+// collide), and every place that shows a person reads it: actorName(id) is the name, else an old escaped identity read
+// back, else the id itself.
 export const ACTOR_ID = /\bu-[a-z2-7]{20}(?:[a-z2-7]{4})?\b/g;
 const NAMES = Object.create(null);
 export function learnNames(o) { if (o && typeof o === "object") for (const [k, n] of Object.entries(o)) if (typeof n === "string" && n) NAMES[k] = n; }

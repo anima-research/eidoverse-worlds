@@ -79,7 +79,7 @@ onWorldChange((ev) => {
   if (ev.type === 'change' && holds[ev.id] && ['pose', 'parent', 'gone', 'born'].includes(ev.what)) { const { [ev.id]: _, ...rest } = holds; holds = rest; released(ev.id);
     if (ev.what === 'pose' || ev.what === 'parent') startSettle(ev.id); }
   else if (ev.type === 'change' && settles.has(ev.id)) { if (ev.what === 'pose' || ev.what === 'parent') startSettle(ev.id); else if (ev.what === 'gone' || ev.what === 'born') endSettle(ev.id, false); }
-  else if (ev.type === 'reset') { holds = {}; settles.clear(); }
+  else if (ev.type === 'reset') { forgetHolds(); for (const id of [...settles.keys()]) endSettle(id, false); }
 });
 // ---- settling: the way out of a hand (put, place, mount). The truth takes the rest at once (fold, transform, whereIs,
 // collider); what is DRAWN eases from the hand over SETTLE_MS, position and rotation (startPull in reverse). The next row
@@ -138,6 +138,9 @@ const myHolds = () => { const mine = Object.keys(holds).filter((id) => holds[id]
   for (const id of mine) if (!heldSeen.has(id)) heldSeen.set(id, ++heldN);
   for (const id of heldSeen.keys()) if (!mine.includes(id)) heldSeen.delete(id);
   return mine.sort((a, b) => heldSeen.get(b) - heldSeen.get(a)); };
+// a world switch or a fresh cut forgets every hold at once: each still ends its suspension, as a release would (the
+// realizer retires only the ids it tracks, and a hold can arrive before it reserves one)
+function forgetHolds() { const was = holds; holds = {}; for (const id of Object.keys(was)) released(id); }
 function released(id) {
   // the realizer re-asserts where the log has it on its next change; until the fold or the sim owns it again, the
   // last drawn pose stays (a put's change entry and a throw's launch both arrive BEFORE this message: server order)
@@ -155,7 +158,7 @@ let arrived = false, moving = null, lastTrack = 0, trackedAt = null, lastMove = 
 const feet = () => { const p = hooks?.myPos(); return p ? [p.x, p.y, p.z] : null; };
 const worldHasPhysics = () => { const es = replica.st?.entities; if (!es) return false; if (es['@world']?.c['physics-engine']) return true;
   for (const id in es) if (es[id].c.physics?.kind === 'dynamic' || es[id].c.grabbable) return true; return false; };
-bus.on('cut-adopted', () => { arrived = false; trackedAt = null; holds = {}; stuck = null; arriveFails = 0; });   // a fresh cut: try at once
+bus.on('cut-adopted', () => { arrived = false; trackedAt = null; forgetHolds(); stuck = null; arriveFails = 0; });   // a fresh cut: try at once
 // the authority can have no body for me while this client thinks it arrived: on that refusal, re-arrive once and resend.
 let lagMs = 0;   // lab knob (physicsApi.lag): delay a throw/drop/punt request by this much, as a slow round trip would
 // the authority judges my body with the height and scale my walker uses (controller.js hands stepWalk
@@ -421,7 +424,7 @@ function planRelease(id, pos, v, w) {
   return entry;
 }
 function predict(args) {
-  if (presV !== replica.simVersion || !pres) { pres = replica.simClone(); presV = replica.simVersion; tickSeen = -1; stats.clones++; if (!pres) return false; }
+  if (presV !== replica.simVersion || !pres) { takeCopy(serverNow()); if (!pres) return false; }
   const now = serverNow(); const ts = now + clockRtt() / 2 + pres.epoch.tickMs;
   pending.set(args.id, { ts, args, sentAt: now }); applyPending(args.id); return true;
 }
@@ -439,21 +442,30 @@ function unpredict(id) {
   presV = -1;   // the next frame takes a fresh copy of the truth, where it is still in the hand
 }
 const pendingNow = () => Object.fromEntries([...pending].map(([id, p]) => [id, { ts: p.ts, sentAt: p.sentAt }]));
+/** A fresh copy of the canonical sim replaces the drawn one. Both takers, the frame's swap and a throw's guess (predict),
+ *  come here, so neither skips a step: the drawn offsets, my guesses re-folded, and a body that left the copy back in the
+ *  walking grid (its rest is the fold's now; on main the next collider fit repaired a missed one, and since #400 it does not). */
+function takeCopy(wall) {
+  const was = pres ? Object.keys(pres.bodies) : [];
+  swapFrom.clear(); if (pres) for (const id of was) { const o = entities.get(id); if (o) { o.updateWorldMatrix(true, false); swapFrom.set(id, o.getWorldPosition(new THREE.Vector3())); } }
+  pres = replica.simClone(); presV = replica.simVersion; tickSeen = -1; stats.clones++;
+  // my predicted releases: the real launch folded is the truth (drop the guess); not yet, re-fold the guess into this copy
+  for (const [id, pd] of pending) { if (replica.sim?.launched?.[id] || wall - pd.sentAt > PENDING_MS) pending.delete(id); else applyPending(id); }
+  // spins goes too: a body that comes back is a new flight, and drawFlights suspends a body only when it has no spin
+  for (const id of was) if (!pres?.bodies[id]) { spins.delete(id); if (!holds[id]) suspendCollider(id, false); }
+}
 function drawFlights(wall, now) {
   replica.settleInputs();   // a late input (a heightmap's grid) landed: the canonical fold refolds before this frame copies it
   const canon = replica.sim;
-  if (!canon?.sim || canon.foreign) { if (pres) { for (const id of Object.keys(pres.bodies)) suspendCollider(id, false); } pres = null; prev.clear(); return; }
+  // no sim to draw (a foreign epoch, or none): every flight ends here, its spin too, so a body still flying when the sim
+  // comes back is suspended again
+  if (!canon?.sim || canon.foreign) { if (pres) { for (const id of Object.keys(pres.bodies)) if (!holds[id]) suspendCollider(id, false); } pres = null; prev.clear(); spins.clear(); return; }
   // while one of my releases is still a guess, keep this copy: a fresh canonical copy stands at the latest entry's tick,
   // which may be past the guess's, and re-folding the guess there would restart it from the hand
   for (const [id, pd] of pending) if (wall - pd.sentAt > PENDING_MS) unpredict(id);   // a guess nothing confirmed in time ends here, sim update or not (bot #575)
   const guessing = pres && presV !== -1 && pending.size > 0 && ![...pending].some(([id, pd]) => canon.launched[id] || wall - pd.sentAt > PENDING_MS);
   if (presV !== replica.simVersion && !guessing) {
-    const was = pres ? Object.keys(pres.bodies) : [];
-    swapFrom.clear(); if (pres) for (const id of was) { const o = entities.get(id); if (o) { o.updateWorldMatrix(true, false); swapFrom.set(id, o.getWorldPosition(new THREE.Vector3())); } }
-    pres = replica.simClone(); presV = replica.simVersion; tickSeen = -1; stats.clones++;
-    // my predicted releases: the real launch folded is the truth (drop the guess); not yet, re-fold the guess into this copy
-    for (const [id, pd] of pending) { if (canon.launched[id] || wall - pd.sentAt > PENDING_MS) pending.delete(id); else applyPending(id); }
-    for (const id of was) if (!pres.bodies[id] && !holds[id]) suspendCollider(id, false);   // its rest is the fold's now
+    takeCopy(wall);
   }
   // until every input the sim reads outside the log is here (siminputs.js: a heightmap's grid), hold the drawing and
   // catch up to the clock once they land; the replica refolds its canonical sim then too

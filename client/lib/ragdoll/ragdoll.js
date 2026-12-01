@@ -5,7 +5,8 @@
 // `pose` field (the channel a held pose already uses, so remotes need no new receiver code), and when it settles,
 // captures the final bones as a held pose, never a replay. A late joiner's snapshot has them dropped (server.ts
 // settledPose turns a `ragdoll` clip to idle); the owner's next presence packet brings them back. The server
-// never simulates and never sees a bone: it checks and relays the pose, keeping the last (server/messages.ts "pose").
+// never simulates: it checks and relays the pose, keeping the last (server/messages.ts "pose"), and what it remembers
+// for later (that snapshot, the log's rememberPose) never keeps a ragdoll's bones.
 //
 // The simulator is a Verlet particle skeleton with MASS (constraints split by inverse mass), VOLUME (bones are
 // capsules), HANDEDNESS (knees and elbows bend one way, from a body frame the particles supply: _frame) and a FIXED

@@ -530,7 +530,7 @@ export class WorldAgent {
     this.senses.forgetGround();
     // Take this world's floors out with us: the collider map is process state
     // (physics.ts), so a successor agent elsewhere would otherwise stand on them.
-    for (const id of [...this.ground.supportIds.keys()]) this.ground.dropSupport(id);
+    for (const id of this.ground.heldIds()) this.ground.dropSupport(id);
     this.ws?.close();
   }
 
@@ -610,7 +610,7 @@ export class WorldAgent {
         if ((ev as { code?: number } | undefined)?.code === 4006) {
           const wait = (this.removedUntil ?? 0) - Date.now();
           if (wait > 0 && wait <= 2 * 3600_000 && !this.closed) {
-            for (const id of [...this.ground.supportIds.keys()]) this.ground.dropSupport(id);
+            for (const id of this.ground.heldIds()) this.ground.dropSupport(id);
             this.removedUntil = null;
             setTimeout(() => { if (!this.closed) this.connect().catch(() => {}); }, wait + 1000);
             return;
@@ -790,8 +790,8 @@ export class WorldAgent {
             if (this.closed) { clearTimeout(timeout); reject(new Error("agent closed while it joined")); break; }   // bot #333 13
             // a thing removed while this body was away folds no "gone" (the cut is adopted from an empty view): let go of
             // the support of everything this cut doesn't hold
-            for (const id of [...this.ground.supportIds.keys()]) if (!this.entities.has(id)) this.ground.dropSupport(id);
-            void this.ground.supportReady(10_000).then(() => { this.feetSettling = false; });
+            for (const id of this.ground.heldIds()) if (!this.entities.has(id)) this.ground.dropSupport(id);
+            void this.ground.supportReady(10_000).then(() => { this.feetSettling = false; });   // no walk strides meanwhile (tickInWorld)
             if (typeof msg.throughSeq === "number") this.lastSeq = Math.max(this.lastSeq, msg.throughSeq);
             this.joined = true; this.redial.reset();
             this.resumeWalkGate();   // a walk carried across the rejoin
@@ -1430,8 +1430,10 @@ export class WorldAgent {
       const T = this.target, g = this.walkGate;
       // walk only as far as the authority has accepted (E1): the permit is a point on this leg it said yes to;
       // 'sync': the authority doesn't know where we stand yet
+      // a join holds the feet (feetSettling: no collider step below) until its floors are fitted: no stride meanwhile, from
+      // any walk (one asked now, one carried across the rejoin, a re-plan); it goes on when the hold ends
       let room = Infinity;
-      if (g?.mode === "sync") room = 0;
+      if (this.feetSettling || g?.mode === "sync") room = 0;
       else if (g?.mode === "tracked") {
         room = g.permit ? Math.hypot(g.permit[0] - this.pos.x, g.permit[2] - this.pos.z) : 0;
         if (!g.busy && !(g.hold! > 0) && room < PERMIT_AHEAD && !this.permitAtTarget(g) && !this.blockerHolds(g)) this.extendPermit(g);

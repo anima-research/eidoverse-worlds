@@ -14,10 +14,11 @@
 //
 // Measurements and the chest lamp's shadow tuning: docs/research/light-rig.md.
 
-import { THREE, scene, camera, renderer, sun } from '../core.js';
+import { THREE, TSL, scene, camera, renderer, sun } from '../core.js';
 import { CSMShadowNode } from 'three/addons/csm/CSMShadowNode.js';
 import { CONFIG, tee, bus } from '../base.js';
 import { warmDepth } from './warmqueue.js';
+import { leanPointShadow } from './pointshadow.js';
 
 // ---- the fixed inventory ----------------------------------------------------
 
@@ -64,6 +65,8 @@ for (let i = 0; i < N_SLOTS; i++) {
     // bias stays small and negative; normalBias (derived from the texel size) does the heavy lifting
     pl.shadow.bias = -0.0005;
     pl.shadow.normalBias = SHADOW_BIAS_TEXELS * shadowTexel();
+    const lean = leanPointShadow(THREE, TSL, pl);   // frees three r186's pinned builders (pointshadow.js)
+    if (lean) pl.shadow.shadowNode = lean;
   }
   slots.push(pl);
   rigGroup.add(pl);
