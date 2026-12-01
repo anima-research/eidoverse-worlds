@@ -1,21 +1,3 @@
-// hierarchy — the scene tree as a pure function of the fold (design §3
-// "Children", §5 "Left: Hierarchy"). Dependency-free beyond shared/rot.js;
-// read by the desktop Hierarchy panel, its VR quad, the inspector's Parent
-// field and the agent's `inspect` / `hierarchy` tools.
-//
-// `world` is the fold's entities map ({ id: record }) — state.st.entities in
-// the browser, the agent's folded records in mcpl. A record's `parent`
-// ({ to, slot?, offset?, yaw?, q? }, written by `mount`) is the only edge.
-//
-// A child's transform is LOCAL to its parent, exactly as the renderer
-// realizes it (client/lib/realize/models.js execMount): the child is added
-// to its carrier's Object3D, so
-//   position = parent.offset ?? socket.pos ?? [0,0,0]   (carrier frame)
-//   rotation = parent.q ?? R_y(parent.yaw ?? socket.yaw ?? 0)
-//   scale    = the child's own `scale` (the carrier's scale multiplies it)
-// and while mounted the fold's `pos`/`q` on the child are its pre-mount pose,
-// unused until a dismount stamps a new one.
-
 import { scale3, scaleWire, entScale } from './scale3.js';
 import { qNorm, qMul, qRotate, qFromYaw, qHeading } from './rot.js';
 
@@ -23,7 +5,6 @@ const conj = (q) => [-q[0], -q[1], -q[2], q[3]];
 const isLight = (ent) => ent?.kind === 'light';
 const r3 = (v) => +(+v).toFixed(4);
 const r9 = (v) => +(+v).toFixed(9);
-/** A pure turn about +Y (no tilt): such an orientation travels as a bare yaw. */
 const upright = (q) => Math.abs(q[0]) < 1e-9 && Math.abs(q[2]) < 1e-9;
 
 /** The socket a mount names, resolved on its carrier — or null. */
@@ -33,8 +14,6 @@ export function socketOf(world, rel) {
   return s && typeof s === 'object' ? s : null;
 }
 
-/** Is `rel.to` a carrier this record actually rides (present in the world)?
- *  The renderer leaves a child whose carrier is missing where the fold put it. */
 const ridden = (world, ent) => !!ent?.parent?.to && !!world?.[ent.parent.to];
 
 /** An entity's LOCAL transform: its own pose for a root, the mount's for a
@@ -75,14 +54,12 @@ export function worldPose(world, id) {
   const ent = world?.[id];
   if (!ent) return null;
   const chain = [id, ...ancestors(world, id)];
-  // the top of the chain is a root: its own pose IS its world pose
   let acc = null;
   for (let i = chain.length - 1; i >= 0; i--) {
     const e = world[chain[i]];
-    const L = localOf(e, i === chain.length - 1 ? {} : world);   // {} = "treat as root": no carrier lookups
+    const L = localOf(e, i === chain.length - 1 ? {} : world);
     const lq = L.q ?? qFromYaw(L.yaw);
     if (!acc) { acc = { pos: L.pos, q: lq, scale: L.scale }; continue; }
-    // a scale is one number or [x,y,z] (shared/scale3.js): the parent's scale applies in its own axes, before its turn
     const s = scale3(acc.scale), ls = scale3(L.scale);
     const p = qRotate(acc.q, [s[0] * L.pos[0], s[1] * L.pos[1], s[2] * L.pos[2]]);
     acc = { pos: [acc.pos[0] + p[0], acc.pos[1] + p[1], acc.pos[2] + p[2]], q: qNorm(qMul(acc.q, lq)), scale: scaleWire([s[0] * ls[0], s[1] * ls[1], s[2] * ls[2]]) };
@@ -187,12 +164,12 @@ export function parentVerbs(world, id, to, { mayAuthor, doorLocks = false } = {}
   const ent = world?.[id];
   if (!ent) return { verbs: [], inverses: [], errors: [`${id} is not in the world`] };
   to = to == null || to === '' ? null : String(to);
-  const was = ent.parent?.to ?? null;   // a carrier that is gone still counts: unparenting clears the dangling edge
+  const was = ent.parent?.to ?? null;
   if (to === was) return { verbs: [], inverses: [], errors: [to ? `${id} is already under ${to}` : `${id} already has no parent`] };
   if (to && !world[to]) return { verbs: [], inverses: [], errors: [`no ${to} here to parent under`] };
   const cyc = cycleRefusal(world, id, to);
   if (cyc) errors.push(cyc);
-  if (ent.comp?.lock && !doorLocks) errors.push(`${id} is locked — unlock it first to move it`);   // doorLocks (v4): the door asks
+  if (ent.comp?.lock && !doorLocks) errors.push(`${id} is locked — unlock it first to move it`);
   const guardedBy = (x) => world[x]?.comp?.guard && mayAuthor?.(x) === false ? (world[x].placer?.id ?? world[x].actor ?? 'its placer') : null;
   if (guardedBy(id)) errors.push(`${id} is guarded by ${guardedBy(id)} — only they or the world's owner can move it`);
   if (to && guardedBy(to)) errors.push(`${to} is guarded by ${guardedBy(to)} — only they or the world's owner can put things under it`);
@@ -215,8 +192,6 @@ export function parentVerbs(world, id, to, { mayAuthor, doorLocks = false } = {}
   const sameScale = scale3(scale).every((v, i) => Math.abs(v - scale3(ownScale)[i]) <= 1e-6);
   if (!isLight(ent) && !sameScale) verbs.push({ verb: 'place', args: { id, scale: scaleWire(scale3(scale).map(r3)) } });
 
-  // the way back: the old carrier with its old relation, or the stamp of the
-  // root pose it had (the fold keeps a root's pos/q current)
   const inverses = [];
   if (ent.parent) inverses.push({ verb: 'mount', args: { id, ...JSON.parse(JSON.stringify(ent.parent)) } });
   else inverses.push({ verb: 'dismount', args: { id, pos: [...(ent.pos ?? [0, 0, 0])], ...(ent.q ? { q: [...ent.q] } : {}), yaw: ent.yaw ?? 0 } });

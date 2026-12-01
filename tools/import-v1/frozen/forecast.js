@@ -1,35 +1,6 @@
-// forecast — the deterministic ambient-weather oracle, and the one sky fold
-// every plane shares.
-//
-// PURE and dependency-free ON PURPOSE: three species of runtime import this
-// file — the browser client (sky.js / world.js), the sequencer's fold
-// (server/server.ts), and embodied agents (mcpl/agent.ts). Shared facts (time
-// of day, weather state, transition phase) must be DERIVED identically
-// everywhere, so the derivation lives in exactly one place. No three, no DOM,
-// and no Date.now() of its own — callers pass `now`, tests pass whatever they
-// like.
-//
-// The shape (issue #29): a world's `sky` verb may carry a `forecast` policy —
-// seed, allowed states, dwell ranges, transition time. The POLICY is authored
-// (an actor, a log seq); every weather change derived from it is a
-// world-system realization of that policy, computed independently by each
-// client from (policy, epoch, now). No server simulation, no per-frame log
-// entries, no per-client randomness: late join, reconnect, and two
-// simultaneous clients all land on the same segment of the same forecast.
-
 export const WEATHERS = ['clear', 'fair', 'sunshower', 'overcast', 'rain', 'storm', 'cyclone', 'darkstorm'];
-// The cloud kinds the sky realizes (client/lib/sky.js re-exports this; the
-// world entity's Sky record names the same list).
 export const CLOUDS = ['clear', 'cumulus', 'stratus', 'cirrus'];
 
-// ---------------------------------------------------------------- day clock
-
-// Wall-clock mode: `sky {clock: "real", tz: "America/Los_Angeles"}` makes the
-// world's hour BE the named timezone's hour — noon in the world is noon on
-// that clock, DST included (Intl owns the tz database; ECMA-402, present in
-// every runtime that folds a sky). Formatters are cached per tz: hoursAt runs
-// per frame under the sun. An unknown tz caches null and the rated clock
-// takes over — a typo dims nothing.
 const _tzFmt = new Map();
 function tzFormatter(tz) {
   if (_tzFmt.has(tz)) return _tzFmt.get(tz);
@@ -38,7 +9,7 @@ function tzFormatter(tz) {
     f = new Intl.DateTimeFormat('en-US', {
       timeZone: tz, hour12: false, hour: 'numeric', minute: 'numeric', second: 'numeric',
     });
-  } catch { /* unknown tz — remembered as null */ }
+  } catch { }
   _tzFmt.set(tz, f);
   return f;
 }
@@ -56,11 +27,6 @@ export function hoursAt(sky, tMs) {
       const get = Object.fromEntries(f.formatToParts(new Date(tMs)).map((p) => [p.type, p.value]));
       return (Number(get.hour) % 24) + Number(get.minute) / 60 + Number(get.second) / 3600;
     }
-    // tz didn't resolve: the PARKED rated clock governs (#65). A normalized
-    // bag carries no top-level hours/rate — without this arm a typo'd tz on a
-    // normalized world would freeze the sun at the `?? 12` default forever.
-    // dormantRated anchors on its own ts (the parking moment), so later
-    // weather merges restamping sky.ts never snap the fallback day.
     const d = sky.dormantRated;
     if (d && typeof d === 'object') {
       return ((((d.hours ?? 12) + (d.rate ?? 0) * (tMs - (d.ts ?? sky.ts ?? tMs)) / 3600e3) % 24) + 24) % 24;
@@ -68,12 +34,6 @@ export function hoursAt(sky, tMs) {
   }
   return ((sky.hours ?? 12) + (sky.rate ?? 0) * (tMs - (sky.ts ?? tMs)) / 3600e3 + 24000) % 24;
 }
-
-// ---------------------------------------------------------------- rng
-// One independent draw stream per (seed, segment index): mulberry32 keyed by
-// mixing the index into the seed. Draw ORDER within a segment is part of the
-// wire contract (dwell, then state, then intensity) — reordering draws would
-// silently fork every deployed world's forecast.
 
 function hashSeed(seed) {
   const s = String(seed ?? 1);
@@ -96,12 +56,6 @@ function segRng(seed, idx) {
   };
 }
 
-// ---------------------------------------------------------------- policy
-
-// The dwell floor bounds two things at once: how often the sky may lurch
-// (a strobing forecast is a griefing vector, not a weather system) and how
-// long the late-join segment walk can get — at 60s minimum, a year-old
-// policy is ~525k iterations of cheap integer math, a few milliseconds once.
 const DWELL_FLOOR_S = 60;
 const DWELL_CAP_S = 6 * 3600;
 const clamp = (x, lo, hi) => Math.min(hi, Math.max(lo, Number.isFinite(x) ? x : lo));
@@ -130,19 +84,13 @@ export function normalizePolicy(f) {
     dwellMinMs: dwellMin * 1000,
     dwellMaxMs: dwellMax * 1000,
     kMin, kMax,
-    // a transition may never outlive the shortest segment — otherwise a new
-    // ease can begin before the previous one finishes, forever
     transitionSec: clamp(f.transitionSec ?? 30, 1, Math.min(600, dwellMin)),
-    epoch: Number.isFinite(f.epoch) ? f.epoch : 0,   // stamped at fold; 0 = never folded
+    epoch: Number.isFinite(f.epoch) ? f.epoch : 0,
     seq: f.seq, by: f.by,
   };
 }
 
-// ---------------------------------------------------------------- segments
-
 function pickState(states, prev, r) {
-  // never re-draw the state we're already in when there is anywhere else to
-  // go — a forecast whose transitions are invisible isn't one
   const pool = states.filter((s) => s.state !== prev);
   const use = pool.length ? pool : states;
   let x = r() * use.reduce((t, s) => t + s.weight, 0);
@@ -172,8 +120,6 @@ export function segmentAt(p, nowMs, cursor = null) {
   }
 }
 
-// ---------------------------------------------------------------- the answer
-
 /** What the sky should SHOW at `nowMs` — the one question client, agent, and
  *  tests all ask. Sources:
  *    'authored' — no active policy; the folded weather verb is the truth
@@ -194,8 +140,6 @@ export function effectiveSky(sky, nowMs, cursor = null) {
   if (!p || !p.epoch) return authored;
   const seg = segmentAt(p, Math.max(nowMs, p.epoch), cursor);
   const o = sky.override;
-  // an override governs from the moment it LANDED to the end of its segment —
-  // never earlier (a skewed clock must not see a "future" override in force)
   if (o && WEATHERS.includes(o.state) && nowMs >= o.ts && o.ts >= seg.startMs && o.ts < seg.endMs) {
     return {
       source: 'manual', weather: o.state, k: o.k ?? 1,
@@ -211,12 +155,6 @@ export function effectiveSky(sky, nowMs, cursor = null) {
   };
 }
 
-// ---------------------------------------------------------------- fold
-
-/** dormantRated is a CLOCK, not a grab-bag: {hours, rate, ts} — the rated
- *  clock parked when real mode took over, anchored at its own parking-moment
- *  ts. Shape-sanitize anything arriving from args or prior state: finite
- *  numbers only, no junk keys. Null when nothing usable remains. */
 function sanitizeDormant(d) {
   if (!d || typeof d !== 'object') return null;
   const s = {};
@@ -226,25 +164,6 @@ function sanitizeDormant(d) {
   return (s.hours != null || s.rate != null) ? s : null;
 }
 
-/** One clock may govern (issue #65). Whenever `clock:'real'` is authored,
- *  the rated fields `hours`/`rate` never remain as active-looking top-level
- *  state: they park under `dormantRated` — an explicitly-inactive clock a
- *  later return to rated mode restores from (the tuner prefills its sliders
- *  with it), and the one fallback source hoursAt/effectiveClock consult when
- *  the tz turns out not to resolve. Parking is UNCONDITIONAL on real mode —
- *  the fold never asks ICU anything, so the folded STATE is a pure function
- *  of the log on every runtime; only derived hours depend on the tz database
- *  (exactly as on the pre-contract fold). Outside real mode `dormantRated`
- *  is dropped: the top-level fields are the active clock again.
- *
- *  Newly-authored top-level fields win over the carried-forward park (and
- *  re-anchor its ts); a standing-bag re-issue with neither inherits `prior`
- *  untouched — that is how the wholesale sky fold carries the parked clock
- *  across mode flips without the fold holding any state of its own.
- *
- *  Runs on EVERY fold, synthetic replay included — config normalization, not
- *  provenance stamping: deterministic, idempotent, and it heals bags folded
- *  before the contract existed the next time a late join replays them. */
 function normalizeClock(out, prior) {
   delete out.dormantRated;
   if (out.clock === 'real') {
@@ -286,26 +205,17 @@ export function foldSkyEntry(prev, { verb, args = {}, ts, seq, actor }) {
       if (args.forecast && typeof args.forecast === 'object') {
         out.forecast = { ...args.forecast, epoch: ts, seq, by: actor };
       } else {
-        delete out.forecast;      // absent or null: forecast off, authored-only
+        delete out.forecast;
       }
       out.seq = seq; out.by = actor;
     }
-    // args.dormantRated is the standing-bag re-issue carrier (the wholesale
-    // fold has no prev to inherit from) — authored CONFIG at the same trust
-    // level as authoring hours/rate directly (same verb, same rank), but
-    // shape-sanitized so junk can never land in the fold
     return normalizeClock(out, sanitizeDormant(args.dormantRated));
   }
-  // weather — merges onto the standing sky (DESIGN.md: a thing that HAPPENS,
-  // not a property you set). `keepSky: false` discards the standing sky and
-  // starts fresh from this verb alone — the helper owns that semantic so the
-  // sequencer's fold and the live client can never disagree about it.
   const base = args.keepSky === false ? {} : (prev ?? {});
   const out = { ...base, ...args, ts };
-  delete out.keepSky;   // an instruction to the fold, not a sky property
+  delete out.keepSky;
   if ((base.rate ?? 0) !== 0 && args.hours == null) out.hours = hoursAt(base, ts);
   if (!synthetic) {
-    // a weather verb cannot author or clear policy — that is the sky verb's job
     if (base.forecast) out.forecast = base.forecast; else delete out.forecast;
     if (base.forecast && WEATHERS.includes(args.weather)) {
       out.override = {
@@ -315,15 +225,9 @@ export function foldSkyEntry(prev, { verb, args = {}, ts, seq, actor }) {
       };
     } else if (base.override) out.override = base.override;
     else delete out.override;
-    // nor can it claim authorship of the bag — seq/by stay the sky entry's
     if (base.seq != null) out.seq = base.seq; else delete out.seq;
     if (base.by != null) out.by = base.by; else delete out.by;
   }
-  // a weather verb can never author the parked clock — base's only. That
-  // includes the indirect route: while the standing clock is real, stray
-  // authored hours/rate on a weather verb must not reach the park (base
-  // carries no top-level rated fields under real mode, so anything here came
-  // from args). Same rank as sky either way — verb semantics, not rights.
   if (base.clock === 'real') { delete out.hours; delete out.rate; }
   return normalizeClock(out, sanitizeDormant(base.dormantRated));
 }
@@ -348,8 +252,6 @@ export function effectiveClock(sky, nowMs) {
   if (sky.clock === 'real') {
     const tz = sky.tz ?? 'America/Los_Angeles';
     if (tzFormatter(tz)) return { mode: 'real', tz, hour, ...prov };
-    // fallback mirrors hoursAt exactly: the parked clock on a normalized
-    // bag, the top-level fields on a bag that never folded (preview args)
     const rate = (sky.dormantRated && typeof sky.dormantRated === 'object')
       ? (sky.dormantRated.rate ?? 0) : (sky.rate ?? 0);
     return rate !== 0
@@ -360,8 +262,6 @@ export function effectiveClock(sky, nowMs) {
   return rate !== 0 ? { mode: 'rated', rate, hour, ...prov } : { mode: 'fixed', hour, ...prov };
 }
 
-/** Coarse day phase — the granularity ambient perception actually wants.
- *  Continuous hour updates would be spam; crossing dawn is an event. */
 export function dayPhase(hours) {
   if (hours >= 5 && hours < 8) return 'dawn';
   if (hours >= 8 && hours < 18) return 'day';
@@ -369,10 +269,6 @@ export function dayPhase(hours) {
   return 'night';
 }
 
-// ---------------------------------------------------------------- narration
-
-/** One legible line for text perception and debug output — who set the sky
- *  in motion, and what it is doing right now. */
 export function describeSky(sky, nowMs) {
   if (!sky) return null;
   const bits = [];

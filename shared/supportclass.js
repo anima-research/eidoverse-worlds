@@ -1,32 +1,20 @@
-// supportclass — one classifier for "can a box top be trusted as ground?"
-//
-// The browser's collider decide() and the headless support pipeline must
-// agree about which assets are floor-shaped with a lying box top, so the grid
-// arithmetic, the decision arithmetic and the constants live HERE,
-// dependency-free; colliders.js and server/geometry.ts are adapters that
-// gather vertices their own way and feed the same math.
-//
-// Over the survey's floor-shaped meshes (h ≤ 0.8 m, tighter than decide()'s 1.0 m), the 24×24 max-y grid's MEDIAN
-// top tracks the raycast median to 1.8cm worst case (tools/assets/collider-survey.ts): a per-mesh figure, not a
-// per-cell bound. The same grid doubles as the headless HEIGHTFIELD; per-cell trust is CERT_* below.
-
 export const TOPGRID_VERSION = 1;
-export const LIE_GRID = 24;              // cells per side
-export const SPARSE_MIN_CELLS = 8;       // a 4-corner quad covers 4: too sparse to accuse
-const ROOM_MIN_AREA = 16;         // m² (scaled) — decide()'s room-scale gate
-const ROOM_MIN_H = 2.2;           // m (scaled)
-const FLOOR_MIN_AREA = 2;         // m² (scaled) — smaller and nobody walks on it
-const FLOOR_MAX_H = 1.0;          // m (scaled) — decide()'s one movable line
-export const UNEVEN_MIN_LIE = 0.10;      // m (scaled) — below this a box is honest enough
-export const TOPGRID_MAX_JSON = 8192;    // hard cap on the serialized payload
+export const LIE_GRID = 24;
+export const SPARSE_MIN_CELLS = 8;
+const ROOM_MIN_AREA = 16;
+const ROOM_MIN_H = 2.2;
+const FLOOR_MIN_AREA = 2;
+const FLOOR_MAX_H = 1.0;
+export const UNEVEN_MIN_LIE = 0.10;
+export const TOPGRID_MAX_JSON = 8192;
 /** Per-cell certification: a cell is OFFERED as support only when a within-cell
  *  ray subsample (4×4, 8×8 for a rough cell: server/geometry.ts) finds its surface varies by no more than this
  *  (model metres; a gap between the rays goes unseen);
  *  uncertified cells serve as null. 0.03 keeps the world bound (0.05m) up to
  *  scale ~1.66; consumers must refuse grids their scale stretches. */
-export const CERT_SPREAD = 0.03;         // m, model frame — max within-cell surface spread
-export const CERT_MAX_WORLD = 0.05;      // m, world frame — the agreed per-cell truth bound
-export const CERT_SUBSAMPLE = 4;         // rays per cell axis (4×4 per cell)
+export const CERT_SPREAD = 0.03;
+export const CERT_MAX_WORLD = 0.05;
+export const CERT_SUBSAMPLE = 4;
 
 /** Bucket model-local vertices into a LIE_GRID² footprint grid, max-y per
  *  cell. Both adapters feed this: the browser walks THREE meshes, the
@@ -78,8 +66,6 @@ export function validTopGrid(g) {
   if (!Array.isArray(g.minXZ) || g.minXZ.length !== 2 || !g.minXZ.every(Number.isFinite)) return false;
   if (!Array.isArray(g.sizeXZ) || g.sizeXZ.length !== 2 || !g.sizeXZ.every((v) => Number.isFinite(v) && v > 0)) return false;
   if (!Number.isFinite(g.lie)) return false;
-  // certSpread declares the bound every offered cell was certified to; a
-  // grid without one (or claiming worse than the contract) is refused
   if (!Number.isFinite(g.certSpread) || g.certSpread <= 0 || g.certSpread > CERT_SPREAD) return false;
   if (!Array.isArray(g.cells) || g.cells.length !== LIE_GRID * LIE_GRID) return false;
   let occupied = 0;

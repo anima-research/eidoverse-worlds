@@ -57,7 +57,7 @@ const MUTANTS: [string, string, string | [string, string][], string, string[]][]
   ["a body is not found", "protocol/authority/bodyverbs.js", "const e = st.entities[a.id];\n    if (!e) refuse(\"not-found\", `no '${a.id}'`, \"look lists what's here\", { didYouMean: guess(a.id, Object.keys(st.entities)) });\n    notAThing(st, a.id, \"punted\")", "const e = st.entities[a.id];\n    if (false) refuse(\"not-found\", `no '${a.id}'`, \"look lists what's here\", { didYouMean: guess(a.id, Object.keys(st.entities)) });\n    notAThing(st, a.id, \"punted\")", ["S14"]],
   ["a socket is not a thing", "protocol/authority/bodyverbs.js", "notAThing(st, a.id, \"punted\"); offRefuse(st, a.id, \"punted\");", "offRefuse(st, a.id, \"punted\");", ["S20"]],
   ["the wall at the body's own size", "protocol/authority/manipulate.js", "const s = lawOf(me.size).scale;", "const s = 1;", ["S25"]],
-  ["CONTROL (no-op: must stay green)", "protocol/physconst.js", "// a contact push (shared/shove.js)", "//  a contact push (shared/shove.js)", []],
+  ["CONTROL (no-op: must stay green)", "protocol/physconst.js", "export const REACH = 1.5;", "export const  REACH = 1.5;", []],
 ];
 async function runSelf(tree: string, only: string[] | null) {
   const args = ["bun", path.join(ENGINE, "test/protocol/shove-check.ts"), "--tree", tree, ...(only ? ["--only", only.join(",")] : [])];

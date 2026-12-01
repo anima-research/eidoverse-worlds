@@ -1,23 +1,7 @@
-// shared/protocol/roles.js — who may do what in a world.
-// Pure data and pure functions: the authority (shared/protocol/authority.js) reads them to admit writes, the server reads them through
-// the authority to tell a client its rights, and the client reads them to draw badges, menus and the roles grid. No state
-// of its own, no clock, no imports but ./is.js (pure too): a browser and bun import the same file.
-//
-// THE SANCTIONED SOCIETY. A world's people stand on one ranked ladder, and the ladder is MEMBERSHIP only:
-//   member 0 · builder 100 · moderator 200 · owner 255, and an owner's custom roles at any free rank in between.
-// `member` is the base rung: you belong here, without building it. Guest (no account) is a different axis: a guest holds
-// a role like anyone else (default-role.guests).
-// "Below you" is a total order on it (ranks are unique), and every rank comparison compares two members.
-// Outside the ladder sit explicit UNRANKED states, never rungs: Banned (not in the world at all; the moderator log
-// holds it: reason, by, until), and the timed ones (muted, kicked). A state is never compared as a rank, and a rank can't
-// express a state: that is why banned is not "rank -5". There is no rung below member (a ban or a mute does that job),
-// so no gate can meet a sub-floor role.
 import { isObj } from "./is.js";
 
-// ---------------- four defaults (ruled by R 11-12; OWNERS_FLY is to flip off once owners get a button for it) ----------------
 /** Q1: caption is a property of the SCREEN it captions, not a role switch (true = off the role list). */
 export const CAPTION_ON_SCREENS = true;
-/** Q2: owners fly by default (the old protocol had flight off even for owners). */
 export const OWNERS_FLY = true;
 /** Q3: people without an account (guests) can't be set above the world's default role. */
 export const GUESTS_AT_MOST_DEFAULT = true;
@@ -25,16 +9,12 @@ export const GUESTS_AT_MOST_DEFAULT = true;
  *  The ground (the terrain, its named features, its sculpting) isn't among them: it takes build (antra 11-20; gate.js GROUND). */
 export const EDIT_WORLD_PERMISSION = true;
 
-// ---------------- the other caps ----------------
-export const MUTE_MAX_MIN = 7 * 24 * 60;        // a mute lasts at most 7 days
+export const MUTE_MAX_MIN = 7 * 24 * 60;
 export const REASON_MAX = 500;
 
 export const RANK = Object.freeze({ member: 0, builder: 100, moderator: 200, owner: 255 });
 /** What an id the world doesn't define stands at: below every rung, so it is never "more". Not a role. */
 export const BELOW = -1;
-// A lock is a soft barrier by rank: just `true`; its strength is the rank its
-// SETTER holds now, read from the log at check time (a setter who's demoted takes their locks down with them). Anyone at
-// that rank or above may act through it or lift it; the authority decides (gate.js), the padlock only asks.
 /** The words for a lock's strength: who may lift it, by the role at that rank here, else "rank N and up" (display only). */
 export const lockWord = (rank, wc = {}) => { if (rank >= RANK.owner) return "owners only";
   const r = rolesOf(wc).find((x) => x.rank === rank); return r ? `${r.name} and up` : `rank ${rank} and up`; };
@@ -44,8 +24,6 @@ export const RENAMED_ROLES = Object.freeze({ visitor: "member" });
 /** The refusal's words for an unknown role id that is an old name (or ""): a world's own role of that id is just its role. */
 export const renamedRole = (wc, id) => (typeof id === "string" && Object.hasOwn(RENAMED_ROLES, id) && !roleDef(wc, id) ? `; '${id}' is called ${RENAMED_ROLES[id]} now` : "");
 
-// ---------------- the closed permission list ----------------
-// [name, plain words (UI and help), needs]. The order is the order the grid shows.
 const LIST = [
   ["build", "make things, and change or delete what you made; shape the ground; publish the world's blueprints", []],
   ["editOthers", "change or delete things other people made (undo still goes only along rank)", ["build"]],
@@ -63,20 +41,15 @@ const LIST = [
 ];
 export const PERMISSIONS = Object.freeze(Object.fromEntries(LIST.map(([k, text, needs]) => [k, Object.freeze({ text, needs: Object.freeze(needs) })])));
 export const PERMISSION_NAMES = Object.freeze(LIST.map(([k]) => k));
-/** Owner-only powers go through this one test: a grant value or effective rights whose role is the built-in owner. */
 export const OWNER = "owner";
-/** The base rung, through one test like owner: "anyone here" for a who, the badge that isn't shown. */
 export const BASE = "member";
 export const isBase = (x) => (typeof x === "string" ? x : x?.role) === BASE;
-export const isOwner = (x) => (typeof x === "string" ? x : x?.role) === OWNER;   // a role string, a grant or effective rights
-/** The powers that act on people: holding any of them shows the Moderation panel and the moderation log. */
+export const isOwner = (x) => (typeof x === "string" ? x : x?.role) === OWNER;
 export const MOD_POWERS = Object.freeze(["mute", "kick", "ban", "pauseScripts"]);
 /** The powers that may warn (warn isn't a permission; the gentlest act comes with any of these). */
 export const WARN_POWERS = Object.freeze(["mute", "kick", "ban"]);
 
 const on = (...ks) => Object.freeze(Object.fromEntries(PERMISSION_NAMES.map((k) => [k, ks.includes(k)])));
-// The built-in roles. Their rank is fixed; an owner may edit member's, builder's and moderator's permissions (role-defs);
-// the owner column is locked: every permission, always (fly per OWNERS_FLY).
 export const BUILTIN = Object.freeze({
   member: Object.freeze({ name: "Member", rank: RANK.member, can: on() }),
   builder:   Object.freeze({ name: "Builder",   rank: RANK.builder,   can: on("build", "editOthers", "scripts") }),
@@ -85,7 +58,6 @@ export const BUILTIN = Object.freeze({
 });
 
 export const CUSTOM_ID = /^[a-z][a-z0-9-]{0,23}$/;
-// The list is the registry's (roles.vocab): a change to it is a trial break needing --ack.
 export const RESERVED_IDS = Object.freeze(new Set(["owner", "banned"]));
 /** A role a `who` may name: a built-in, or an id a world's owner could define (CUSTOM_ID, not a reserved word). Whether
  *  this world defines it is the authority's to say (roleDef). */
@@ -120,7 +92,6 @@ export function roleDef(wc, id) {
     const b = BUILTIN[id]; const can = { ...b.can, ...(isObj(d?.can) ? pickPermissions(d.can) : {}) };
     return { id, name: typeof d?.name === "string" ? d.name : b.name, rank: b.rank, can, builtin: true, ...(d?.note ? { note: d.note } : {}) };
   }
-  // a rank written around the authority (a hand-edited log, an old translation) is range-checked here too: never above the owner
   if (!d || !CUSTOM_ID.test(id) || !Number.isInteger(d.rank) || d.rank < 1 || d.rank > 254) return null;
   return { id, name: typeof d.name === "string" ? d.name : id, rank: d.rank, can: { ...on(), ...(isObj(d.can) ? pickPermissions(d.can) : {}) }, custom: true, ...(d.note ? { note: d.note } : {}) };
 }
@@ -240,7 +211,6 @@ export function guessSwitch(k) {
     .filter(([, d]) => d <= 2).sort((a, b) => a[1] - b[1]).slice(0, 3).map(([s]) => s);
 }
 
-// ---------------- what one person may do to another (the person menu; pure, unit-tested) ----------------
 /** The items of the person menu `me` sees for `them`. me/them: {id, rank, permissions: [..], role?, name?} (from
  *  effectiveOf); state: {muted?: bool, banned?: bool}. Returns [{id, label}] in menu order, plus
  *  {id: 'rank-line', label, dim: true} when rank is the only reason nothing more shows. Never yourself beyond Mention

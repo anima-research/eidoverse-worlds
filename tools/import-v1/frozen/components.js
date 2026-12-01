@@ -1,24 +1,3 @@
-// shared/components.js — the component library, engine rung (RFC #208 steps 3–4, data-only).
-//
-// An entity is a Transform plus a list of components. Each component type is an
-// immutable, content-addressed RECORD: a name, a parameter schema (type, default,
-// range, unit), what it needs, what an old client shows instead, and the line a
-// text-tier resident reads. No record carries code; the realizers that give the
-// built-ins behaviour are the engine's own.
-//
-// Every spelling the wire has ever had is an ALIAS here (design §2.4, §6):
-// the old ones (`lib`, `kind: "light"`, `collide`, `parent`, `comp.motion`
-// with its `type` enum, `comp.sockets`, …) and the step-2 ones (`comp.light`
-// on any entity, `comp.collider`, and the Empty — a spawn with no `lib`).
-// `componentsOf` reads any folded entity as a component list, and `entityOf`
-// writes a component list back to exactly those bytes; an instance's `key`
-// says which spelling it came from (a Light with no key is `kind: "light"`, a
-// Light with key "light" is `comp.light`). Nothing in an existing world is
-// rewritten (RFC: updates are offered, never applied);
-// tools/components-corpus-test.ts proves the round trip on every local world.
-//
-// Pure: no DOM, no three, no I/O. Server, browser, mcpl and tests import it.
-
 import { ROT_MODES } from './euler.js';
 import { WEATHERS, CLOUDS } from './forecast.js';
 
@@ -73,13 +52,6 @@ export function sha256hex(str) {
   return [...H].map((x) => x.toString(16).padStart(8, '0')).join('');
 }
 
-// ------------------------------------------------------------ the records
-// Param types: num (unit, min, max, softMax, deg), bool, vec3, color, text,
-// asset (a library path), ref (another entity's id), choice (a closed set that
-// IS a set — a particle preset, a loop mode — not a type switch), list, json.
-// `default` is the value the engine's realizer applies when the key is absent;
-// where today's code applies two different defaults by scope, the record says
-// both (`partDefault`) rather than pretending there is one (docs/COMPONENTS-TODAY.md §3).
 const deg = { t: 'num', deg: true, step: 5 };
 const axis = (d) => ({ t: 'choice', options: ['x', 'y', 'z', '-x', '-y', '-z'], default: d, custom: 'vec3' });
 const part = { t: 'text', default: null, hint: 'a named node of the model; empty = the whole thing' };
@@ -89,8 +61,6 @@ const DEFS = [
     params: { pos: { t: 'vec3', unit: 'm', default: [0, 0, 0] }, q: { t: 'quat', default: [0, 0, 0, 1], hint: 'full orientation (shared/rot.js); yaw is its friendly subset' }, yaw: { ...deg, default: 0 }, scale: { t: 'num', default: 1, min: 0.01, softMax: 12, step: 0.05 },
       rotOrder: { t: 'choice', options: ROT_MODES, default: 'XYZ', wire: 'comp.rotOrder', hint: 'how the Rotate channels read q (Maya\'s rotateOrder: XYZ = X applied first); quat = edit the quaternion. Never moves the thing' } },
     fallback: { text: 'at (x, y, z)' } },
-  // Pivot (research 52, Roblox's PivotOffset): where it turns and scales from, in its own frame before scale. It never
-  // moves the thing or changes how it draws: only the handles, the turn and the size go about it.
   { name: 'Pivot', category: 'Core', summary: 'where it turns and scales from (its own frame); never moves it',
     params: { pos: { t: 'vec3', unit: 'm', default: [0, 0, 0], hint: 'in its own frame, before scale: [0, 0, 0] is its origin' } },
     fallback: { text: 'turns about <pos>' } },
@@ -159,10 +129,6 @@ const DEFS = [
   { name: 'Stage', category: 'Media', summary: 'who is speaking (captionbot)', params: { speaker: { t: 'text', default: null } }, fallback: { text: 'components: stage' } },
   { name: 'Annotation', category: 'Data', summary: 'any other data a world invents (recipe, notice, story…)',
     params: { type: { t: 'text', default: null, required: true }, data: { t: 'json', default: null } }, fallback: { text: 'components: <type>' } },
-  // The world entity's components (design §3, shared/worldentity.js): `@world`
-  // is ONE entity whose bag is these four, aliased both ways onto the fold's
-  // state.sky / state.terrain / state.grass. `world: true` keeps them off every
-  // other entity's Add Component; the world has exactly one of each.
   { name: 'Sky', category: 'World', world: true, summary: 'the time of day, the clock, clouds and light',
     params: { hours: { t: 'num', unit: 'h', default: 12, min: 0, max: 24 }, rate: { t: 'num', default: 0, min: 0, softMax: 48, hint: 'world hours per real hour; 0 = the sun stands still' },
       clock: { t: 'choice', options: ['real'], default: null, hint: 'real = the hour IS a timezone\'s wall hour' }, tz: { t: 'text', default: null },
@@ -185,13 +151,6 @@ const DEFS = [
 ];
 
 function freeze(o) { if (o && typeof o === 'object') { Object.values(o).forEach(freeze); Object.freeze(o); } return o; }
-// A record's hash covers its MEANING, not its prose (design §6): `summary`,
-// `note`, every `hint` (on the record or any parameter) and `fallback.text`
-// are documentation, and rewording them must not mint a new version of the
-// component. Everything else — kind, v, name, params with their types,
-// defaults and ranges, needs, category, the fallback's visual — is hashed.
-// Exactly those places, so a parameter that happens to be NAMED note or hint
-// still counts.
 function meaningOf(rec) {
   const { summary: _s, note: _n, hint: _h, hash: _x, ...out } = rec;
   if (out.params) out.params = Object.fromEntries(Object.entries(out.params).map(([k, p]) => {
@@ -202,9 +161,6 @@ function meaningOf(rec) {
   if (out.fallback && typeof out.fallback === 'object') { const { text: _t, ...rest } = out.fallback; out.fallback = rest; }
   return out;
 }
-/** The content hash of a component record: SHA-256 of the canonical JSON of
- *  its meaning (meaningOf). Exported so a test can show what does and does
- *  not move it. */
 export const recordHash = (rec) => sha256hex(canon(meaningOf(rec)));
 export const RECORDS = freeze(Object.fromEntries(DEFS.map((d) => {
   const rec = { kind: 'eido.component', v: 1, rung: 'engine', ...d };
@@ -213,13 +169,9 @@ export const RECORDS = freeze(Object.fromEntries(DEFS.map((d) => {
 export const CATEGORIES = [...new Set(DEFS.map((d) => d.category))];
 export const recordFor = (name) => RECORDS[name] ?? null;
 
-// ------------------------------------------------------------ aliases: old spelling ⇄ components
 const MOTION = { pendulum: 'Pendulum', spin: 'Spin', orbit: 'Orbit', bob: 'Bob', path: 'Path' };
 const MOTION_TYPE = Object.fromEntries(Object.entries(MOTION).map(([k, v]) => [v, k]));
-// keys a motion bag may carry that are not parameters: who/when stamps the
-// fold or a reaction wrote. Kept so the round trip is byte-exact.
 const MOTION_STAMPS = ['t0', 'cause', 'by'];
-// keys of the record that are not components: who/when the sequencer stamped
 const STAMPS = ['placer', 'born', 'actor', 'ts', 'box'];
 const FLAG = { lock: 'Lock', guard: 'Guard' };
 
@@ -227,10 +179,6 @@ const pick = (o, keys) => Object.fromEntries(keys.filter((k) => o[k] !== undefin
 const omit = (o, keys) => Object.fromEntries(Object.entries(o).filter(([k]) => !keys.includes(k)));
 
 const isBag = (v) => v != null && typeof v === 'object' && !Array.isArray(v);
-// A comp-bag Light/Collider: the bag's keys map to the record's params by their
-// wire names (Light's `day: false` is the record's burnsAtNoon, as on the legacy
-// spelling); a `day` other than false is kept verbatim in `wire`, and keys the
-// record has no param for ride `extra.unknown`, so the bytes always come back.
 const COMP_WIRE = { Light: { color: 'color', intensity: 'intensity', range: 'range', keep: 'keep' }, Collider: { shape: 'shape' } };
 function compInstance(type, key, data) {
   const params = {}; const extra = {}; let wire;
@@ -259,9 +207,6 @@ export function componentsOf(ent) {
   if (!ent || typeof ent !== 'object') return { components: [], stamps: {} };
   const out = [];
   const tf = pick(ent, ['pos', 'q', 'yaw', 'scale']);
-  // rotOrder rides the comp bag (written by `comp`, so it folds blind on every
-  // client and replays; design §3) but belongs to the Transform: a valid one is
-  // read here, and anything else under that key stays an Annotation below
   const ro = ent.comp?.rotOrder;
   const hasOrder = typeof ro === 'string' && ROT_MODES.includes(ro);
   if (hasOrder) tf.rotOrder = ro;
@@ -270,7 +215,6 @@ export function componentsOf(ent) {
     const p = pick(ent, ['color', 'intensity', 'range']);
     if (ent.keep !== undefined) p.keep = ent.keep;
     if (ent.day === false) p.burnsAtNoon = true;
-    // the fold stores `day` only as false; any other stored value is kept as-is
     out.push({ type: 'Light', params: p, ...(ent.day !== undefined && ent.day !== false ? { wire: { day: ent.day } } : {}) });
   }
   if (ent.lib !== undefined) out.push({ type: 'Model', params: { lib: ent.lib } });
@@ -279,7 +223,7 @@ export function componentsOf(ent) {
   const c = ent.comp ?? {};
   for (const key of Object.keys(c)) {
     const data = c[key];
-    if (key === 'rotOrder' && hasOrder) continue;   // the Transform's (above)
+    if (key === 'rotOrder' && hasOrder) continue;
     if (key in FLAG) { out.push({ type: FLAG[key], key, params: {}, wire: { value: data } }); continue; }
     if (key === 'hidden') { out.push({ type: 'Hidden', key, params: {}, wire: { value: data } }); continue; }
     if (key === 'label') { out.push({ type: 'Label', key, params: { text: data } }); continue; }
@@ -301,9 +245,6 @@ export function componentsOf(ent) {
       out.push(inst);
       continue;
     }
-    // step 2 (design §6): a Light or a Collider as a component. Only a plain
-    // object is one; any other data under these keys predates the meaning
-    // (none in the corpus) and stays an Annotation, so its bytes still return.
     if ((key === 'light' || key === 'collider') && isBag(data)) { out.push(compInstance(key === 'light' ? 'Light' : 'Collider', key, data)); continue; }
     if (key === 'pivot' && isBag(data) && Array.isArray(data.pos) && data.pos.length === 3 && Object.keys(data).every((k) => k === 'pos')) { out.push({ type: 'Pivot', key, params: { pos: data.pos } }); continue; }
     const simple = { sockets: ['Seats', 'slots'], reactions: ['Reactions', 'actions'], structure: ['Structure', 'plan'], captions: ['Captions', 'feed'] };
@@ -342,7 +283,6 @@ export function entityOf({ components, stamps = {} }) {
         break;
       }
       case 'Light': {
-        // keyed = comp.light (step 2); keyless = the legacy kind:"light" entity
         if (inst.key != null) { comp[inst.key] = compBag(inst); break; }
         ent.kind = 'light';
         Object.assign(ent, pick(p, ['color', 'intensity', 'range']));
@@ -352,7 +292,6 @@ export function entityOf({ components, stamps = {} }) {
         break;
       }
       case 'Model': ent.lib = p.lib; break;
-      // keyed = comp.collider (step 2); keyless = the spawn verb's legacy `collide`
       case 'Collider': if (inst.key != null) comp[inst.key] = compBag(inst); else ent.collide = p.shape; break;
       case 'Parent': ent.parent = { ...p }; break;
       case 'Pivot': comp[inst.key ?? 'pivot'] = { pos: p.pos }; break;
@@ -391,7 +330,6 @@ export function entityOf({ components, stamps = {} }) {
   return { ...ent, ...stamps };
 }
 
-/** Canonical-JSON equality with key order ignored (the corpus test's oracle). */
 export const sameRecord = (a, b) => canon(a) === canon(b);
 
 /** The library, grouped for an "Add Component" menu: what may be added to
@@ -414,10 +352,6 @@ export function addable(components, { unmet = false, met = null } = {}) {
   return out;
 }
 
-// ------------------------------------------------------------ one reading, every surface
-// The browser, the text tier and the inspector each need to ask "is this a
-// light, and with what?" of an entity that may use either spelling. They ask
-// HERE, so the answer (and its defaults, which are the fold's) is written once.
 export const LIGHT_DEFAULTS = Object.freeze({ color: 0xffd9a0, intensity: 16, range: 10 });
 const finite = (v) => typeof v === 'number' && Number.isFinite(v);
 
