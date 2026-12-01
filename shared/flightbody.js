@@ -1,14 +1,3 @@
-// flightbody — what a body must HAVE to fly, checked by name and nothing else.
-//
-// Flight is bound to a NAMING CONTRACT, not an avatar hash: the rig pipeline recognises bones by name and nothing else.
-// Re-export the body with the same bone names and flight keeps working; rename them and this says so, loudly.
-//
-// It returns a CAPABILITY REPORT, not a boolean: a body with no wing bones still flies the physics (the integrator
-// moves a point and has never heard of a skeleton); it just can't ANIMATE the wings.
-//
-// PURE, per shared/README.md: no three, no DOM, no fetch. The caller passes a
-// list of bone names, however it happens to know them.
-
 /** The wing chains, as the rig authors them: <side>_Wing_<row> then _1, _2 outward. Two rows per side, three deep. */
 export const WING_RE = /^([LR])_Wing_(Upper|Lower)(?:_(\d+))?$/;
 
@@ -26,10 +15,9 @@ export function inspectBody(boneNames) {
   for (const n of names) {
     const m = WING_RE.exec(n);
     if (!m) continue;
-    const key = `${m[1]}_${m[2]}`;                 // L_Upper, R_Lower, ...
+    const key = `${m[1]}_${m[2]}`;
     (chains[key] ??= []).push(n);
   }
-  // Sort each chain root-first. The INDEX in the name is the depth (counting underscores would put _1 and _2 level).
   for (const k of Object.keys(chains)) {
     chains[k].sort((a, b) => depthOf(a) - depthOf(b));
   }
@@ -55,12 +43,11 @@ export function inspectBody(boneNames) {
         'expected 4 chains (L/R x Upper/Lower)');
   }
   if (missing.length) notes.push(`missing core bone(s): ${missing.join(', ')}`);
-  // Chains of differing depth are fine and worth SAYING.
   const depths = [...new Set(Object.values(chains).map(c => c.length))];
   if (depths.length > 1) notes.push(`wing chains have uneven depth (${depths.join('/')})`);
 
   return {
-    canFly: missing.length === 0,      // the integrator needs a root, not feathers
+    canFly: missing.length === 0,
     canAnimateWings,
     chains, wingCount, missing, notes,
   };

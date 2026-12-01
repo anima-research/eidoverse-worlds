@@ -1,7 +1,3 @@
-// The server's heartbeat (docs/design/OVERHAUL-CHARTER.md §4): one scheduler for the cadenced systems (the screenshot
-// sweep in server.ts and worldindex.ts's sweep keep their own timers). Each system is
-// named, error-isolated (a throw costs it one beat) and measured at GET /tick. Cadences are "at least everyMs apart", not a fixed timestep.
-
 export type TickSystem = {
   name: string;
   everyMs: number;
@@ -44,14 +40,12 @@ export function beat(now: number) {
     s.stat.runs++;
     s.stat.lastMs = ms;
     if (ms > s.stat.worstMs) s.stat.worstMs = ms;
-    // an overrun eats the next beat's budget: say so every 50th run
     if (ms > s.everyMs && s.stat.runs % 50 === 1) {
       console.warn(`[tick:${s.name}] ran ${ms.toFixed(1)}ms against a ${s.everyMs}ms cadence`);
     }
   }
 }
 
-/** The observability surface behind GET /tick. */
 export function tickStats() {
   return {
     baseMs,

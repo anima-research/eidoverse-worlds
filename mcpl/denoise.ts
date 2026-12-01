@@ -1,19 +1,3 @@
-// Event-stream denoiser for a WorldAgent's ambient narration.
-//
-// Noisiness is a property of an event's CONTEXT, not its type (the first
-// arrive of an identity is news, the fifteenth in ten minutes is a flap), so
-// the filter is stateful per identity, never a table of event types.
-//
-//  1. HOLD-AND-CANCEL for presence pairs: an arrive/leave is held briefly, and
-//     the opposite event for the same identity inside the window cancels both.
-//     Only the NARRATION is held; look() always shows who is present.
-//  2. DECAYING CHARGE + REFRACTORY for everything ambient: narrated presence
-//     charges an identity, the charge decays, and above the limit its
-//     arrive/leave narration drops until it cools. Acts repeat silently within
-//     a per-(identity, act) refractory window.
-//
-// Mentions and says are never gated here. (Self-echo is filtered in agent-senses.ts' hearSay.)
-
 export type GateEvent = { kind: "arrive" | "leave" | "act"; who: string; text?: string; ts: number };
 
 const env = (k: string, d: number) => {
@@ -57,16 +41,9 @@ export const APPROACH_DWELL_MS = env("EW_APPROACH_DWELL_SEC", 2.5) * 1000;
 export const APPROACH_STILL_MPS = (() => {
   const v = env("EW_APPROACH_STILL_MPS", 0.35);
   if (v > 0) return v;
-  // ≤ 0 would mean stillness never accumulates and every approach ships via max-wait.
   console.warn(`[denoise] EW_APPROACH_STILL_MPS=${v} rejected (must be > 0); using 0.35`);
   return 0.35;
 })();
-/** Someone who stays in the radius but never settles (pacing, fidgeting) has
- *  still approached: deliver anyway after this long. Also bounds pending state.
- *
- *  INVARIANT: a straight pass-through must never reach this hatch. The longest
- *  a moving body can stay inside on a straight path is
- *  (2 × APPROACH_RADIUS) / APPROACH_STILL_MPS, so the wait clamps to that bound. */
 export const APPROACH_SAFE_WAIT_MS = Math.ceil(((2 * APPROACH_RADIUS) / APPROACH_STILL_MPS) * 1000);
 export const APPROACH_MAX_WAIT_MS = (() => {
   const v = env("EW_APPROACH_MAX_WAIT_SEC", 20) * 1000;
@@ -98,7 +75,6 @@ type IdState = {
 export class NoiseGate {
   private ids = new Map<string, IdState>();
   private opts: typeof GATE_DEFAULTS;
-  /** what was collapsed/dropped, for debugging — silence should be auditable */
   stats = { flapsCollapsed: 0, presenceDropped: 0, actsDropped: 0 };
 
   constructor(
@@ -114,7 +90,6 @@ export class NoiseGate {
     return s;
   }
 
-  /** Decayed charge as of now; touches the bookkeeping. */
   private decayed(s: IdState, now: number): number {
     if (s.charge > 0 && s.chargedAt > 0) {
       s.charge *= Math.exp(-(now - s.chargedAt) / this.opts.presenceTauMs);
@@ -129,16 +104,13 @@ export class NoiseGate {
     const s = this.state(id);
     if (s.pending) {
       if (s.pending.kind !== kind) {
-        // flap: leave→arrive (reconnect) or arrive→leave (brief visit)
         clearTimeout(s.pending.timer);
         s.pending = null;
         this.stats.flapsCollapsed++;
-        // chronic flappers keep themselves warm even while fully collapsed
         this.decayed(s, ts);
         s.charge += 0.1;
         return;
       }
-      // duplicate same-direction event: keep the first
       return;
     }
     const hold = kind === "arrive" ? this.opts.arriveHoldMs : this.opts.leaveHoldMs;
@@ -147,7 +119,7 @@ export class NoiseGate {
       const charge = this.decayed(s, Date.now());
       if (charge >= this.opts.presenceLimit) {
         this.stats.presenceDropped++;
-        s.charge += 0.4; // being noisy while silenced extends the silence
+        s.charge += 0.4;
         return;
       }
       s.charge += 1;
@@ -164,8 +136,6 @@ export class NoiseGate {
     const last = s.lastAct.get(key) ?? 0;
     if (ts - last < this.opts.actRefractoryMs) {
       this.stats.actsDropped++;
-      // NOT refreshed on drop: a continuous burst still speaks once per
-      // window rather than being silenced forever by its own persistence.
       return;
     }
     s.lastAct.set(key, ts);

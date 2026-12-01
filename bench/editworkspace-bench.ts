@@ -1,21 +1,6 @@
-// editworkspace-bench — the edit WORKSPACE's own chrome, in a real browser.
-//
-//   bun bench/editworkspace-bench.ts        (the default ../eidoverse-video library)
-//
-//   the corner   the ∃ in the top-left cell, the mic / ear (/ goggles) folded to its right exactly as
-//                the HUD folds them, the menus after them, the glyphs in the editor's greys;
-//   the wrench   the way out: amber on purpose, titled "leave builder mode (B)", the only amber on the rail;
-//   Build        Build | Hierarchy tabs in the left column (the World section is worldentity-test's); the six
-//                building tools as tiles (structure_ui's TOOLS), "new building", "undo building edit"; the
-//                armed tool's strip across the top of the viewport and Esc to drop it; the Library (add light,
-//                search, the starters as picture tiles); and a VR body that says what it can't do;
-//   leaving      the workspace chrome is no longer PAINTED (not merely [hidden]) and the ∃ is home.
-//
-// Its own browser on purpose: a long headless bench sharing one renderer leaks heap and OOMs.
-
 import { scratchBench, mkCheck, sleep } from '../test/harness/harness.ts';
 
-const { cdp, evalJson, cleanup, die, BASE } = await scratchBench('editworkspace', { worlds: ['wsbench'], serverEnv: { SKIP_OPT_SWEEP: '1' } });   // joining never founds a world
+const { cdp, evalJson, cleanup, die, BASE } = await scratchBench('editworkspace', { worlds: ['wsbench'], serverEnv: { SKIP_OPT_SWEEP: '1' } });
 const { check, tally } = mkCheck();
 const waitFor = async (expr: string, ms = 6000) => {
   const t0 = Date.now();
@@ -37,7 +22,6 @@ await cdp.send('Page.navigate', { url: `${BASE}/?name=wsbot&world=wsbench` });
     if (secs < 4) await sleep(500);
   }
   check('client boots', secs >= 4, `${secs} sections`);
-  // the never-finishing boot splash steals elementFromPoint in headless
   await evalJson(`(() => { const s = document.querySelector('#splash'); if (s && !s.classList.contains('gone')) s.style.pointerEvents = 'none'; return true; })()`);
 }
 await waitFor(`import('/lib/edit/build.js').then((m) => m.mayEdit())`, 10000);
@@ -46,7 +30,7 @@ check('B opens the workspace', await waitFor(`!!document.querySelector('.edit-to
 
 console.log('\nthe corner (R, 09-30): ∃ top-left, mic / ear beside it as on the HUD, then the menus:');
 {
-  await sleep(1300);   // the corner spacer re-measures on a 1 s tick (and two frames after entry)
+  await sleep(1300);
   const R = (sel: string) => `(() => { const e = document.querySelector('${sel}'); if (!e || getComputedStyle(e).display === 'none') return null; const r = e.getBoundingClientRect(); return { l: r.left, r: r.right, t: r.top, b: r.bottom }; })()`;
   const geo = await evalJson(`({ hud: ${R('#hud')}, mic: ${R('#micbtn')}, ear: ${R('#earbtn')}, menus: ${R('.edit-menus')}, bar: ${R('.edit-top')}, rail: ${R('.edit-tools')}, wrench: ${R('#dock button[data-toggles="edit"]')} })`);
   const g = geo as any; const cy = (r: any) => (r.t + r.b) / 2;
@@ -59,8 +43,6 @@ console.log('\nthe corner (R, 09-30): ∃ top-left, mic / ear beside it as on th
   const below = await evalJson(`(() => { const d = [...document.querySelectorAll('#dock button[data-toggles]')].filter((b) => getComputedStyle(b).display !== 'none'); const t = document.querySelector('.edit-tool'); return { firstDock: d[0].getBoundingClientRect().top, ear: document.querySelector('#earbtn').getBoundingClientRect().bottom, lastDock: d.at(-1).getBoundingClientRect().bottom, tool: t.getBoundingClientRect().top }; })()`);
   check('…the panel buttons start under the bar, and the tools start below the wrench', (below as any).firstDock >= 40 && (below as any).tool >= (below as any).lastDock, below);
   check('the wrench closes the dock, in the column', !!g.wrench && g.wrench.t >= 40 && g.wrench.r <= 48, JSON.stringify(g.wrench));
-  // OFF = the editor's dim grey (not the HUD's); live = the brand teal; never the bar's text grey
-  // (mictoggle reads its inks off the button)
   const ink = await evalJson(`(() => { const s = (sel) => { const g = document.querySelector(sel + ' svg g'); return g ? getComputedStyle(g).stroke : null; }; const probe = document.createElement('i'); document.body.append(probe); const c = (v) => { probe.style.color = v; return getComputedStyle(probe).color; }; const out = { mic: s('#micbtn'), ear: s('#earbtn'), dim: c('#8e8e96'), text: c('#d8d8dc'), brand: c(getComputedStyle(document.documentElement).getPropertyValue('--brand').trim()) }; probe.remove(); return out; })()`);
   const k = ink as any;
   check('mic / ear ink: the editor grey when off, the brand when live — never the bar\'s text grey', [k.mic, k.ear].every((v) => v === k.dim || v === k.brand) && k.mic !== k.text, JSON.stringify(k));
@@ -109,7 +91,6 @@ console.log('\nthe wrench is the way out: amber on purpose, the only amber on th
 console.log('\nBuild — the building tools and the library, docked beside the Hierarchy:');
 {
   const create = `document.querySelector('[data-frame="build"]')`;
-  // the building tools' own row of tiles (Build's Tools section also holds the transform tiles and seat)
   const stiles = `[...([...${create}.querySelectorAll('.sp-tile')].find((t) => t.textContent.trim() === 'wall')?.closest('.sp-tiles')?.querySelectorAll('.sp-tile') ?? [])]`;
   const tab = (id: string) => `document.querySelector('.edit-tab[data-tab="${id}"]')`;
   const shown = (f: string) => `getComputedStyle(document.querySelector('[data-frame="${f}"]')).display !== 'none'`;
@@ -136,7 +117,6 @@ console.log('\nBuild — the building tools and the library, docked beside the H
   await waitFor(`import('/lib/edit/structure_ui.js').then((m) => m.currentTool() === 'door')`);
   await evalJson(`dispatchEvent(new KeyboardEvent('keydown', { code: 'Escape', key: 'Escape' })), true`);
   check('Esc drops an armed tool (and only that — build mode stays on)', await waitFor(`(async () => (await import('/lib/edit/structure_ui.js')).currentTool() === null && document.querySelector('.edit-toolstrip').hidden && (await import('/lib/edit/build.js')).isBuilding())()`), JSON.stringify(await evalJson(`import('/lib/edit/build.js').then((b) => b.isBuilding())`)));
-  // Library: what the World panel's build section offers, here
   check('Library: add light, the search box, the starter models as picture tiles', await evalJson(`!!${btn('add light')} && !!${create}.querySelector('.sp-text[placeholder^="search the library"]') && ${create}.querySelectorAll('.sp-tiles-img .sp-tile img').length >= 8`), await evalJson(`${create}.querySelectorAll('.sp-tiles-img .sp-tile').length`));
   await evalJson(`${btn('add light')}?.click(), true`);
   check('add light: a light in your hand', await waitFor(`import('/lib/edit/build.js').then((m) => m.hasGhost())`), JSON.stringify(await evalJson(`(window.__errs ?? []).filter((e) => /ghost|light/i.test(e)).slice(-3)`)));
@@ -154,7 +134,6 @@ await evalJson(`import('/lib/edit/build.js').then((m) => m.setBuildMode(false)),
 check('the workspace chrome is not painted any more (bar, rail, columns, tool strip)', await waitFor(`[...document.querySelectorAll('.edit-strip, .edit-col, .edit-split-v, .edit-toolstrip')].every((e) => getComputedStyle(e).display === 'none')`), JSON.stringify(await evalJson(`[...document.querySelectorAll('.edit-strip, .edit-col, .edit-split-v, .edit-toolstrip')].map((e) => e.className + ':' + getComputedStyle(e).display)`)));
 check('…the ∃ is back on the HUD, hit-testable, its glyphs beside it', await waitFor(`(() => { const h = document.querySelector('#hud').getBoundingClientRect(), m = document.querySelector('#micbtn').getBoundingClientRect(); const hit = document.elementFromPoint(h.left + h.width / 2, h.top + h.height / 2); return (hit === document.querySelector('#hud') || document.querySelector('#hud').contains(hit)) && m.left >= h.right && Math.abs((m.top + m.bottom) / 2 - (h.top + h.bottom) / 2) <= 2; })()`));
 check('…the glyphs wear the HUD ink again (not the editor grey)', await waitFor(`(() => { const g = document.querySelector('#micbtn svg g'); const p = document.createElement('i'); document.body.append(p); p.style.color = 'var(--dim)'; const dim = getComputedStyle(p).color; p.remove(); return !!g && getComputedStyle(g).stroke === dim; })()`, 3000));
-// plainly = as every dock button is titled on main (ui/ui-dock.js dockTitle: its name · its key)
 check('…and the wrench is titled plainly again', await waitFor(`document.querySelector('#dock button[data-toggles="edit"]')?.title === 'Builder mode · B'`, 3000), await evalJson(`document.querySelector('#dock button[data-toggles="edit"]')?.title`));
 
 const errs: string[] = (await evalJson(`window.__errs`)) ?? [];

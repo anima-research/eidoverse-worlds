@@ -24,6 +24,19 @@ That is a box without the units in `deploy/`. With them, the unit runs the seque
 | `EIDOVERSE_DIR` | eidoverse-video checkout (asset library). | box path |
 | `CSP_CONNECT_EXTRA` | Extra origins the page may connect to (space-separated `https://`/`wss://` origins: an external voice or TTS endpoint). Absent: the server's own origin, loopback, the orrery origin (`ORRERY_ORIGIN`) and, for captions, the portal (server/csp.ts). | unset unless voice runs off-box |
 | `SERVER_OPERATORS` | The server operators, by account (`human:discord:<id>`; `/whoami` shows yours), comma-separated. A bare name is refused loudly at boot (the server still starts with the rest, or with the setup link if none is left). Replaces `WORLD_ADMIN`, still read for one release with a boot warning: docs/operator/TRANSLATING-OLD-WORLDS.md "Upgrading a main-era server". | the show's operators |
+| `GZIP_CACHE_MB` / `GZIP_MAX_MB` | `GZIP_CACHE_MB` is the total size of the gzip copies that the server keeps in memory. The default is 256 MB, and the server drops the least recently served copy first. `GZIP_MAX_MB` is the largest file that the server gzips in-process. The default is 32 MB. The server serves a larger body uncompressed, and such a body is most often a big avatar. That is intended. The gzip would run on the serving thread, where a 40 MB body holds every visitor for most of a second. Packed avatars also shrink only about a quarter. The code is in server/gzcache.ts. | defaults |
+| `ANON_IDS_KEPT` | The server keeps the ids and names of departed guests in memory, and `ANON_IDS_KEPT` is the number of guests that it keeps. The default is 10000, which takes about a megabyte. Past that number, the server forgets the oldest guests, and their lines in history then show an id rather than a name. The server never forgets a connected guest. The code is in server/directory.ts. | default |
+| `JOIN_RATE` / `JOIN_BURST` / `WS_PER_ADDRESS` | `JOIN_BURST` and `JOIN_RATE` limit the joins that one connection may make. A connection may make `JOIN_BURST` joins at once, and the default is 5. After that, it may make `JOIN_RATE` joins a second, and the default is 1. Travel counts as a join too. A re-join is a join to the connection's own world, and an avatar change sends one. The server holds such a re-join until there is room, and it does not refuse it. A later re-join replaces one that is still held. `JOIN_BURST` has no off of its own, and `JOIN_RATE=0` turns join limiting off. `WS_PER_ADDRESS` is the number of open websockets that one address may hold. The default is 512, which is room for a venue behind one NAT. An IPv6 /64 counts as one address, and the box's own loopback is not counted. Everyone behind a proxy counts as the proxy's address, unless the proxy is on loopback or named in `TRUSTED_PROXIES`. Some proxies reach the server from another peer, for example from a Docker bridge or from a load balancer. Such a proxy must be listed in `TRUSTED_PROXIES`, or every visitor is one address. | defaults |
+| `UPLOAD_MB_PER_DAY` / `UPLOAD_MIN_FREE_MB` | `UPLOAD_MB_PER_DAY` limits the bytes that one uploader may store in a day. A refused upload costs nothing, and bytes that the store already holds cost nothing. The default is 2000 MB, which is twenty uploads at the 100 MB cap. An upload can prove an identity, and that identity is then the uploader. Otherwise the uploader is the address, and an IPv6 /64 counts as one address. `UPLOAD_MIN_FREE_MB` is the free disk space below which uploads pause. The default is 2048 MB, and that floor keeps room for world logs. The code is `uploadBudget` in server/upload.ts. | defaults |
+| `THUMBS_MAX` | `POST /thumb` keeps a portrait or measurements for an avatar name, and `THUMBS_MAX` is the number of distinct names that it keeps. The default is 5000, which is far more bodies than a server holds. A portrait is at most 400 KB. A name that is already held always updates, and the `UPLOAD_MIN_FREE_MB` floor also stops new names. | default |
+| `PERFLOG_MB` | `PERFLOG_MB` is the size limit of the load beacon's file, `worlds/.perflogs.jsonl`. Past this size, the server rotates the file to `.perflogs.1.jsonl`. The default is 5, and the server keeps one older file. | default |
+| `GEOM_PER_ADDRESS` / `GEOM_PER_MINUTE` | `GET /geom?lib=` starts a new parse for a model when the server has no cached answer for that model. The server parses a model again after its file changes, or after its answer leaves the cache. `GEOM_PER_ADDRESS` and `GEOM_PER_MINUTE` limit how many such parses may start in a minute. `GEOM_PER_ADDRESS` is the limit for one address, and the default is 60. `GEOM_PER_MINUTE` is the limit for all addresses together, and the default is 600. The server never refuses a cached answer. A request from the box's own loopback counts toward the total only, and the agent door sends its requests from there. | defaults |
+
+These settings, and only these, read `0` as no limit: `GZIP_CACHE_MB`, `GZIP_MAX_MB`, `ANON_IDS_KEPT`, `JOIN_RATE`, `WS_PER_ADDRESS`, `UPLOAD_MB_PER_DAY`, `UPLOAD_MIN_FREE_MB`, `THUMBS_MAX`, `PERFLOG_MB`, `GEOM_PER_ADDRESS`, `GEOM_PER_MINUTE`. The test in test/server/zero-off-test.ts keeps this sentence true.
+
+Elsewhere `0` does not mean "off". `UPLOAD_CAP_MB=0` refuses every upload, and `JOIN_BURST` must be at least 1. The server refuses `JOIN_BURST=0` at boot and keeps the default. `JOIN_RATE=0` is the way to turn join limiting off.
+
+The server refuses some uploads with 415, 413 or 401. Such an upload costs nothing against `UPLOAD_MB_PER_DAY`. The store may already hold the bytes of an upload, and those bytes cost nothing too. The cap of 30 uploads a minute still applies, and it bounds what an uploader can make the server read.
 
 ## URLs
 
@@ -39,6 +52,18 @@ Immutable (content-addressed / `?v=`) assets cache on the box; mutable `.vrm`
 avatars pass through with ETag revalidation, so live avatar updates still work.
 Verify with devtools: `X-Cache: HIT` on `/library/store/…` after first load.
 
+`deploy/deploy-vps.sh` never installs this file. When the file changes, carry the change to the box's copy by hand. A
+full re-copy loses certbot's edits. For #364, the change is the one `proxy_set_header X-Forwarded-Proto $scheme;` line
+in `location /`. Then run `sudo nginx -t && sudo systemctl reload nginx`.
+
+**This deploy note is for eidoverse-worlds#364, which puts native login on the server's own origin.** Do two things
+before you deploy it. First, set `HN_NATIVE_ORIGIN` to the public origin, as the table above describes. Second, add the
+one new line of `nginx-show.conf` to the box's site file, so that nginx sends `X-Forwarded-Proto`. The paragraph above
+names the line. With the setting unset, main fell back to the public show's origin, and the server now uses the
+request's own origin instead. Behind nginx, the request's own origin is `http://127.0.0.1:8940`. In that case, a browser
+that sends no `Sec-Fetch-Site` can't approve a pairing. Until nginx sends the scheme, the browser's `/auth` cookie stays
+without `Secure`.
+
 ## Load test (run against the REAL box before doors)
 
 ```sh
@@ -47,6 +72,11 @@ URL=wss://<host>/ws TOKEN=<door-key> WORLD=<show-world> PERFORMERS=24 SPECTATORS
 ```
 
 `WORLD` defaults to `loadtest`, which must already be founded; set it to the show world.
+
+All 200 sockets come from the one box that runs the test, and so do the sockets of the reconnect churn. The server
+therefore counts them as one address. The default `WS_PER_ADDRESS` is 512, which holds them with room. Raise the setting
+for a run only when the test uses more sockets than that. After that run, restart the server with the default settings
+before doors open.
 
 Gates: 200/200 join, join p95 < 3s, spectator frames ≥ 12/s median, frame
 latency p95 < 250ms, chat burst complete, reconnect churn survives.

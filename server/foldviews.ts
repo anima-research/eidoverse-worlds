@@ -1,5 +1,3 @@
-// server/foldviews.ts — the authority's log views, carried in the fold cache at its covered line so a boot never reads the prefix
-// (parity with main's seek). Only for a log with no purge and only no-op diagnostics; the re-derive rebuilds them from genesis.
 import { fold, cloneState, isE, opsQuiet } from "../shared/protocol/fold.js";
 import { worldOf } from "../shared/protocol/authority.js";
 import { actIndexOf, seedActIndex } from "../shared/protocol/authority/undo.js";
@@ -66,9 +64,6 @@ export function seedViews(w: Any, X: LogIndex, V: Any, st: Any) {
   w.__orphans = { n: V.orphans.n, lifted: new Map(V.orphans.lifted.map(([id, seq, by]: Any) => [id, { seq, by }])), parentOf: new Map(V.orphans.parentOf) };
 }
 
-/** A purge after a boot from carried views: the guests' scan, if nothing has read it since the boot, is rebuilt from the whole log
- *  (its creators' rights read the purge, as a scan made after it does). Every other view either rebuilds itself on a purge or
- *  doesn't read bodies. */
 export function viewsAfterPurge(w: Any) { if (w.__guests?.seeded) delete w.__guests; }
 
 /** The sim folder's start at coversIndex for a world with no engine: the fold itself, as the sim holds it (no world id; its

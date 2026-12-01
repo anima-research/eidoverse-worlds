@@ -1,15 +1,3 @@
-// Cold-boot benchmark.
-//
-//   bun bench/bootbench.ts                        # localhost, cold cache
-//   bun bench/bootbench.ts --mbit 5               # throttled to 5 Mbit
-//   URL=https://show.example bun bench/bootbench.ts --mbit 20 --runs 3
-//
-// Warm localhost numbers are close to meaningless for judging arrival — the
-// whole payload lands in a few hundred milliseconds and every asset is already
-// in the disk cache. This drives a REAL headless Chrome over CDP with the cache
-// disabled and the link throttled, and reads the client's own `[boot]` line, so
-// the phases it reports are the ones a person actually waits through.
-
 import { chromeArgs, findChrome } from "../test/gate/chrome.ts";
 
 const args = process.argv.slice(2);
@@ -17,7 +5,7 @@ const flag = (n: string, d: number) => {
   const i = args.indexOf(`--${n}`);
   return i >= 0 ? Number(args[i + 1]) : d;
 };
-const MBIT = flag("mbit", 0);            // 0 = unthrottled
+const MBIT = flag("mbit", 0);
 const RUNS = flag("runs", 1);
 const LATENCY = flag("latency", MBIT ? 40 : 0);
 const BASE = process.env.URL ?? "http://localhost:8941";
@@ -42,13 +30,12 @@ async function cdp<T = any>(ws: WebSocket, id: number, method: string, params: u
 }
 
 async function once(run: number): Promise<Boot> {
-  const PORT = PORT_BASE + run;   // a fresh port per run; the last Chrome may still be dying
+  const PORT = PORT_BASE + run;
   const profile = `/tmp/ew-bootbench-${Date.now()}-${run}`;
   const chrome = Bun.spawn([
     CHROME, ...chromeArgs({ port: PORT, profile, extra: ["--disable-gpu-shader-disk-cache"] }), "about:blank",
   ], { stdout: "ignore", stderr: "ignore" });
 
-  // wait for the debugger
   let target: any = null;
   for (let i = 0; i < 100; i++) {
     try {
@@ -56,7 +43,7 @@ async function once(run: number): Promise<Boot> {
       const list = await r.json();
       target = list.find((t: any) => t.type === "page");
       if (target) break;
-    } catch { /* not up */ }
+    } catch { }
     await new Promise((r) => setTimeout(r, 120));
   }
   if (!target) { chrome.kill(); throw new Error("chrome debugger never appeared"); }
@@ -68,8 +55,6 @@ async function once(run: number): Promise<Boot> {
   await cdp(ws, id++, "Runtime.enable");
   await cdp(ws, id++, "Network.enable");
   await cdp(ws, id++, "Page.enable");
-  // A cold arrival means an empty cache — otherwise this measures nothing but
-  // the disk.
   await cdp(ws, id++, "Network.setCacheDisabled", { cacheDisabled: true });
   if (MBIT > 0) {
     const bps = (MBIT * 1_000_000) / 8;

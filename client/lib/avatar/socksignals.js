@@ -1,23 +1,3 @@
-// socksignals — the signals a socket's pose blends by, computed the same way on every client.
-//
-// The closed set (shared/sockbody.js SIGNALS):
-//   speed  m/s   how fast the thing (its whole-motion transform) is moving
-//   turn   rad/s how fast it is turning about its up axis (+ = counter-clockwise seen from above)
-//   phase  0..1  where the motion that carries the socket is in its cycle (a swing's period, a wheel's turn, a path's run)
-//   swing  -1..1 a pendulum's angle over |amp| (damping included; cos(2π·phase), negated for a negative amp), an
-//                oscillate's offset over amp (cos(2π·phase))
-//                (a still swing — amp 0, or damped out — reads 0, and its phase stops: nothing pumps on a swing at rest)
-//   throttle, steer          -1..1  the occupant's movement input (input.move drive|walk), riding their presence
-//   aimYaw, aimPitch         rad    where the occupant looks, relative to the socket's forward (riding presence)
-//   param.<name>             the thing's `params` component (scripts write it)
-//
-// Every value is a closed form of data every client already has (the motion component, the server clock, the
-// occupant's presence), so two clients put the occupant's clip at the same frame, up to presence's own lag; an old
-// motion with no t0 anchors to each client's first sight of it (motioneval.js since), so there they can differ.
-// A thing moved by physics rather than a motion component reads speed/turn 0.
-//
-// Pure: imports only motioneval.js and names.js motionNode.
-
 import { evalWholeMotion, since, ampOf, rateOf } from '../../../shared/motioneval.js';
 import { motionNode } from '../../../shared/protocol/names.js';
 
@@ -25,13 +5,10 @@ const TAU = 2 * Math.PI;
 const frac = (x) => x - Math.floor(x);
 const fin = Number.isFinite;
 
-/** The motion that carries a socket: its part's (a `motion:<slot>` whose node it is, or an old `motion` naming that part) when it rides one,
- *  else the thing's whole motion. Null when nothing moves it. */
 function carrierMotion(comp, sock) {
   if (!comp) return null;
   const part = typeof sock?.part === 'string' ? sock.part : null;
   if (part) {
-    // the motion on that node: a keyed motion whose node it is (names.js motionNode: the value's `node`, never the key)
     const k = Object.keys(comp).find((x) => x.startsWith('motion:') && comp[x]?.type && motionNode(x, comp[x]) === part);
     const m = (k ? comp[k] : null) ?? (comp.motion?.part === part ? comp.motion : null);
     if (m?.type) return { m, part: true };
@@ -56,7 +33,6 @@ export function cycleOf(m, nowMs) {
     case 'pendulum': {
       const w0 = TAU / (m.period ?? 3.5), damp = m.damp ?? 0, amp = Math.abs(ampOf(m));
       if (amp < STILL) return { phase: frac((m.phase ?? 0) / TAU), swing: 0 };
-      // damped out: the phase stops where the swing fell below STILL (the same instant on every client)
       const tStill = damp > 0 ? Math.log(amp / STILL) / damp : Infinity;
       if (t >= tStill) return { phase: frac((w0 * tStill + (m.phase ?? 0)) / TAU), swing: 0 };
       const a = w0 * t + (m.phase ?? 0);
@@ -73,7 +49,7 @@ export function cycleOf(m, nowMs) {
     case 'oscillate': {
       if (Math.abs(ampOf(m, 0.3)) < STILL) return { phase: frac(((m.phase ?? 0) - Math.PI / 2) / TAU), swing: 0 };
       const a = (TAU / (m.period ?? 4)) * t + (m.phase ?? 0);
-      return { phase: frac((a - Math.PI / 2) / TAU), swing: Math.sin(a) };   // offset = amp·sin(a): its positive end is a = π/2
+      return { phase: frac((a - Math.PI / 2) / TAU), swing: Math.sin(a) };
     }
     case 'path': {
       const pts = m.points; if (!Array.isArray(pts) || pts.length < 2) return { phase: 0, swing: 0 };
@@ -89,7 +65,7 @@ export function cycleOf(m, nowMs) {
   }
 }
 
-const DT = 50;   // ms: the finite difference speed and turn are read over (every client uses the same)
+const DT = 50;
 /** speed (m/s) and turn (rad/s) of a thing's whole motion at nowMs, from the closed form at nowMs and nowMs - DT. */
 export function travelOf(base, m, nowMs) {
   if (!m?.type || typeof m.part === 'string' || !base?.pos) return { speed: 0, turn: 0 };

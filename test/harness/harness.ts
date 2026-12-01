@@ -2,10 +2,10 @@
 import { existsSync, mkdtempSync, rmSync, appendFileSync, readFileSync, renameSync } from "node:fs";
 import { tmpdir, loadavg, cpus } from "node:os";
 import { join, resolve } from "node:path";
-import { chromeArgs, findChrome, cdpOn, type Cdp } from "../gate/chrome.ts";
+import { chromeArgs, findChrome, cdpOn, evaluateHeld, type Cdp } from "../gate/chrome.ts";
 import { MOVER, TRACK } from "../../shared/mover.js";
 import { idAliases } from "./idalias.ts";
-import { tryUntil } from "../gate/wait.ts";
+import { tryUntil, until, WAIT_SCALE } from "../gate/wait.ts";
 export { cdpOn, type Cdp };
 
 export const ROOT = resolve(import.meta.dir, "..", "..");
@@ -275,8 +275,23 @@ export async function scratchBench(name: string, opts: ScratchOptions & { headed
   // the renderer stops (no leak), the page stays, and DOM/state probes run as before. Recovery itself is
   // gpulost-test.mjs (pure), which doesn't load this.
   await cdp.send("Page.addScriptToEvaluateOnNewDocument", { source: "try { if (!sessionStorage.getItem('ew-gpu-lost')) sessionStorage.setItem('ew-gpu-lost', JSON.stringify([Date.now()])); } catch {}" });
+  // The owned page's first load may still be in flight when its target appears (in three instrumented runs its request
+  // reached the server 2–33 ms before a probe's first evaluate). An evaluate before the commit runs in the initial blank document, which the commit then
+  // replaces: a timer set there never fires, and an evaluate during it finds no context ("Cannot find default execution
+  // context"). harness-test's sentinel rows lost theirs this way under load. The page is handed over once it has loaded.
+  // Each poll gets 2 s, scaled like the wait (a hung evaluate fails that poll, not 60 s of CDP_CALL_MS), so the wait ends
+  // within one poll of its 20 s; past it the last poll's error is said (a closed connection is named as one, not as a page
+  // that never loaded).
+  const POLL_MS = Math.round(2000 * WAIT_SCALE);
+  let seen = "nothing yet";   // what the last poll saw, so a wait that runs out says it
+  const pagePoll = () => new Promise<boolean>((res, no) => { const t = setTimeout(() => no(new Error(`Runtime.evaluate: no answer in ${POLL_MS} ms`)), POLL_MS);
+    cdp.send<any>("Runtime.evaluate", { expression: `[location.href, document.readyState]`, returnByValue: true, timeout: POLL_MS })
+      .then((r) => { const v = r?.result?.value; seen = r?.exceptionDetails ? `an exception: ${r.exceptionDetails.text}` : `href ${v?.[0]}, readyState ${v?.[1]}`;
+        res(Array.isArray(v) && v[0] === pageURL && v[1] === "complete"); }, no).finally(() => clearTimeout(t)); });
+  try { await until("the owned page has loaded", pagePoll, { ms: 20_000 }); }
+  catch (e) { await die(2, `the owned page (${pageURL}) never finished loading: ${(e as Error).message}; the last poll saw ${seen}`); }
   const evalJson = async (expr: string) => {
-    const r = await cdp.send<any>("Runtime.evaluate", { expression: expr, returnByValue: true, awaitPromise: true });
+    const r = await evaluateHeld(cdp.send, { expression: expr });
     if (r.exceptionDetails) {
       record("browser.events.jsonl", { method: "Runtime.evaluate.exception", params: r.exceptionDetails });
       throw new Error(r.exceptionDetails.exception?.description ?? r.exceptionDetails.text);

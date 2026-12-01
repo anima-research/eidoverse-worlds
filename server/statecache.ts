@@ -1,5 +1,3 @@
-// server/statecache.ts — a derived cache of a world's strict fold beside its log, so a boot folds only the tail. The log is
-// the truth: on any doubt the caller folds from genesis. Never served or carried by backups, forks, resets or rollbacks.
 import fs from "node:fs";
 import path from "node:path";
 import { REDACTED, checkEntry, opsOf, applyInPlace, cloneState, worldIdOf, jcs, sha256, isE } from "../shared/protocol/fold.js";
@@ -10,7 +8,7 @@ type Any = any;
 export const CACHE_FILE = "fold.cache.json";
 /** Is `f` (a name in a world's directory) the cache or a temp file of one? Rollback and backups skip these. */
 export const isCacheFile = (f: string) => f === CACHE_FILE || f.startsWith(`${CACHE_FILE}.`);
-const FORMAT = 2;   // this file's encoding (2: the views and byte offsets, server/foldviews.ts); also in the foldKey through these bytes
+const FORMAT = 2;
 
 let key: string | Error | null = null;
 /** fold.js and every module it imports, transitively (test/protocol/statecache-check.ts SC3c holds the list to the imports). */
@@ -45,7 +43,6 @@ function decodeState(o: Any) {
 }
 export const stateDigest = (encoded: Any) => sha256(jcs(encoded));
 
-/** Only a fold every line of which the strict reader took is cached: then its tail resumes exactly as the whole fold reads it. */
 const clean = (st: Any) => st?.status === "ok" && !st.diagnostics.some(([, c]: Any) => String(c).startsWith("malformed"));
 
 /** Where the covered line sits in the file: genesis ends at byte g; line coversIndex is [start, end) with its newline. */
@@ -54,12 +51,12 @@ export type At = { g: number; start: number; end: number };
  *  `views` + `bytes` (server/foldviews.ts captureViews, at the head only): a boot then reads only genesis and the tail. */
 export function writeCache(dir: string, entries: Any[], st: Any, at = entries.length - 1, extra: { views: Any; bytes: At } | null = null): boolean {
   const e = entries[at];
-  if (at < 1 || !clean(st) || !isE(e) || typeof e.head !== "string") return false;   // an unsigned log has no head to check at boot
+  if (at < 1 || !clean(st) || !isE(e) || typeof e.head !== "string") return false;
   const body = { format: FORMAT, foldKey: foldKey(), coversIndex: at, coversHead: e.head, ...(extra && extra.views.n === at + 1 ? { at: extra.bytes, views: extra.views } : {}), state: encodeState(st) };
   replaceDurable(path.join(dir, CACHE_FILE), JSON.stringify(body));
   return true;
 }
-export function dropCache(dir: string) { try { fs.unlinkSync(path.join(dir, CACHE_FILE)); } catch { /* none */ } }
+export function dropCache(dir: string) { try { fs.unlinkSync(path.join(dir, CACHE_FILE)); } catch { } }
 
 export type Hit = { base: Any; coversIndex: number; coversHead: string; digest: string; views: Any | null; at: At | null; viewsDigest: string | null };
 /** The cache file, if its format and foldKey are current (the line checks are checkCache's). */
@@ -89,7 +86,7 @@ export function checkCache(c: Any, entries: Any[], why: (s: string) => void): Hi
  *  Null (with `why`) on anything the whole fold must read: a malformed line, a genesis, a purge (retroactive, L1), a governance
  *  entry, another world's line, a ts that goes back, a value stripped to its commit. */
 export function resumeFold(hit: Hit, entries: Any[], why: (s: string) => void, snapAt?: number) {
-  const st = hit.base; let lastTs = entries[hit.coversIndex].ts, snap: Any = snapAt === hit.coversIndex ? cloneState(st) : null;   // clean log: the covered line's ts is the fold's last
+  const st = hit.base; let lastTs = entries[hit.coversIndex].ts, snap: Any = snapAt === hit.coversIndex ? cloneState(st) : null;
   for (let s = hit.coversIndex + 1; s < entries.length; s++) {
     const e = entries[s];
     if (!isE(e)) { why(`line ${s} is malformed`); return null; }

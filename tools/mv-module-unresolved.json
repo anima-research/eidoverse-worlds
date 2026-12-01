@@ -1,5 +1,4 @@
 {
- "client/lib/avatar/bodyruntimes/claude_robot_dof.js ./bodyruntimes/claude_robot_dof.js": "a comment quoting bodyruntime.js's import (from client/lib/avatar/)",
  "mcpl/net-server.ts ./state.json": "runtime file, written beside the server",
  "mcpl/net-server.ts ./tokens.json": "runtime file, written beside the server",
  "services/voicebot/index.ts ./voices.json": "runtime file (VOICES_FILE's default)",
@@ -30,7 +29,6 @@
  "test/protocol/modhole-check.ts ./engine-piper.js": "fixture source text",
  "test/protocol/modhole-check.ts ./modules/": "fixture source text",
  "test/protocol/modhole-check.ts ./phon.worker.js": "fixture source text",
- "test/protocol/statecache-check.ts ./x.js": "fixture source text",
  "test/server/object-lod-test.ts ./canned.ktx2": "a fake tool's source, written to scratch beside its canned output",
  "test/server/store-variants-test.ts ./canned.ktx2": "a fake tool's source, written to scratch beside its canned output",
  "test/stubs/recovery-avatar-stub.mjs ./avatar.js": "a comment naming avatar.js's importers' form",
