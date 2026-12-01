@@ -7,8 +7,9 @@
 // a file under it fails too until the baseline is lowered (`--write`, which refuses to raise anything, from an
 // emptied `{}` baseline too, and refuses a missing one). A file not in the baseline is allowed 0. So existing debt is visible and shrinking, and new debt can't land.
 //
-//   bare-wait     a fixed sleep (setTimeout-in-a-Promise, Bun.sleep, sleep()/delay(), waitForTimeout) in a suite. Wait on
-//                 the condition with wait.ts `until`; a wait where elapsed time IS the test uses `pause(why, ms)`.
+//   bare-wait     a fixed sleep (setTimeout-in-a-Promise, Bun.sleep, sleep()/delay(), waitForTimeout, and drawnFor() or
+//                 the page's __drawnFor(), a fixed time on a page's drawn clock) in a suite. Wait on the condition with
+//                 wait.ts `until`; a wait where elapsed time IS the test uses `pause(why, ms)`.
 //   own-until     a suite defining its own until/waitFor/poll loop instead of importing wait.ts (30 copies, none scaled).
 //   url-path      `new URL(…, import.meta.url).pathname` used as a file path: "/D:/…" on Windows. Use fileURLToPath.
 //   shell-interp  a value pasted into an `sh -c` script: a Windows path's backslashes are escapes. Pass it as an argument
@@ -63,7 +64,7 @@ import { SUITES, localImports, suitePath } from "./suites.ts";
 import { suite } from "./suite.ts";
 
 export const RULES: Record<string, RegExp> = {
-  "bare-wait": /new Promise\(\s*\(?\s*(?:r|res|resolve|ok|done)\s*\)?\s*=>\s*setTimeout\(\s*(?:r|res|resolve|ok|done)\b|\bBun\.sleep(?:Sync)?\(|\bawait\s+(?:sleep|delay|nap|snooze)\(|\.waitForTimeout\(/g,
+  "bare-wait": /new Promise\(\s*\(?\s*(?:r|res|resolve|ok|done|z)\s*\)?\s*=>\s*setTimeout\(\s*(?:r|res|resolve|ok|done|z)\b|\bBun\.sleep(?:Sync)?\(|\bawait\s+(?:sleep|delay|nap|snooze|drawnFor|__drawnFor)\(|\.waitForTimeout\(/g,
   "own-until": /(?:\bfunction\s+|\b(?:const|let)\s+)(?:until|waitFor|waitUntil|eventually|pollUntil)\b\s*(?:<[^>]*>)?\s*(?:\(|=\s*(?:async\b|\())/g,
   "url-path": /import\.meta\.url\s*\)\s*\.pathname/g,
   "shell-interp": /\[\s*["']sh["']\s*,\s*["']-c["']\s*,\s*`[^`]*\$\{/g,
@@ -228,7 +229,9 @@ if (import.meta.main) {
 
   // H1…: each rule catches the shape it names, and leaves the right way alone
   const bad: Record<string, string> = {
-    "bare-wait": "await new Promise((r) => setTimeout(r, 500)); await Bun.sleep(20); await sleep(100); await page.waitForTimeout(50);",
+    // Browser probes often write a sleep as (z) => setTimeout(z, …). The rule missed those (39 in shiplist-probe on main, 11-30).
+    // drawnFor and __drawnFor wait a fixed time on the page's drawn clock, so they count as fixed waits too.
+    "bare-wait": "await new Promise((r) => setTimeout(r, 500)); await new Promise((z) => setTimeout(z, 50)); await Bun.sleep(20); await sleep(100); await page.waitForTimeout(50); await drawnFor(500); await __drawnFor(500);",
     "own-until": "async function until(fn) {}  const waitFor = async (e) => {};",
     "url-path": 'const d = new URL("../fixtures/", import.meta.url).pathname;',
     "shell-interp": 'Bun.spawnSync(["sh", "-c", `git archive ${c} | tar -x -C ${d}`]);',
@@ -248,8 +251,8 @@ if (import.meta.main) {
     // the second is the tempting non-fix: windowsHide on a child with no console hides nothing
     "console-less": 'spawn(bun, [f], { detached: true, stdio: "ignore" });\nspawn(bun, [f], { detached: true, windowsHide: true });\nBun.spawn([bun, f], {\n  "detached": true,\n});',
   };
-  const want: Record<string, number> = { "bare-wait": 4, "own-until": 2, "url-path": 1, "shell-interp": 1, "raw-symlink": 1, "colon-list": 1, "version-regex": 1, "slash-path": 3, "chrome-flags": 2, "lab-clock": 3, "redaction-parse": 2, "playwright": 2, "agent-url": 3, "own-ok": 2, "posix-mode": 2, "console-less": 3 };
-  const good = 'const ALLOWED = ["mcpl/agent.ts"]; ALLOWED.includes(slashed(f));\nb.onLoad({ filter: new RegExp(pathEnd(m.file)) }, f);\n(/\\/client\\/lib\\/x\\.js$/.test(a.importer.replace(/\\\\/g, "/")));\nS.mode("W10 private", f, 0o600);\nok(WIN ? isFile : st.mode === 0o600);\nok(process.platform === "win32" || m === 0o600);\nawait until("the crate rests", () => crate.rest); await pause("the 2 s refractory window", 2000); const d = fileURLToPath(new URL("../f/", import.meta.url)); Bun.spawnSync(["sh", "-c", \'git archive "$1"\', "sh", c]); linkInto(t, at); if (/[\\\\/]tools[\\\\/]/.test(p)) walk(p); const poll = (p) => post("/native/poll", p); const r = pathList(process.env.PROTOCOL_WORLDS); ok(translatorVersion(TRANSLATOR) >= 14); Bun.spawn([CHROME, ...chromeArgs({ port, profile }), url]); const n = rows.filter((r) => /chrom(e|ium).*--headless/.test(r)); // a --headless Chrome clock.advance(100); pin(LAB_EPOCH); const t = pinned(); if (process.env.PROTOCOL_NOW === "1") unpinned(f); const { ok, done } = suite("x"); let pass = rows.length; new WorldAgent({ name: "a", url: noWorldUrl() }); new WorldAgent({ url, name }); new WorldAgent(opts); const red = redactionsIn(E); const body = redactedBodies(E, red); const values = Object.values(body);\nspawn(bun, [f], { detached: process.platform !== "win32", windowsHide: true }); spawn(bun, [f], { detached: !win });\nspawn(bun, [leaf], { detached: true });   // win32 too: a leaf, it starts nothing\nif (!WIN) spawn(bun, [f], { detached: true });';
+  const want: Record<string, number> = { "bare-wait": 7, "own-until": 2, "url-path": 1, "shell-interp": 1, "raw-symlink": 1, "colon-list": 1, "version-regex": 1, "slash-path": 3, "chrome-flags": 2, "lab-clock": 3, "redaction-parse": 2, "playwright": 2, "agent-url": 3, "own-ok": 2, "posix-mode": 2, "console-less": 3 };
+  const good = 'await untilDrawn("the pose", posed, 8000);\nconst ALLOWED = ["mcpl/agent.ts"]; ALLOWED.includes(slashed(f));\nb.onLoad({ filter: new RegExp(pathEnd(m.file)) }, f);\n(/\\/client\\/lib\\/x\\.js$/.test(a.importer.replace(/\\\\/g, "/")));\nS.mode("W10 private", f, 0o600);\nok(WIN ? isFile : st.mode === 0o600);\nok(process.platform === "win32" || m === 0o600);\nawait until("the crate rests", () => crate.rest); await pause("the 2 s refractory window", 2000); const d = fileURLToPath(new URL("../f/", import.meta.url)); Bun.spawnSync(["sh", "-c", \'git archive "$1"\', "sh", c]); linkInto(t, at); if (/[\\\\/]tools[\\\\/]/.test(p)) walk(p); const poll = (p) => post("/native/poll", p); const r = pathList(process.env.PROTOCOL_WORLDS); ok(translatorVersion(TRANSLATOR) >= 14); Bun.spawn([CHROME, ...chromeArgs({ port, profile }), url]); const n = rows.filter((r) => /chrom(e|ium).*--headless/.test(r)); // a --headless Chrome clock.advance(100); pin(LAB_EPOCH); const t = pinned(); if (process.env.PROTOCOL_NOW === "1") unpinned(f); const { ok, done } = suite("x"); let pass = rows.length; new WorldAgent({ name: "a", url: noWorldUrl() }); new WorldAgent({ url, name }); new WorldAgent(opts); const red = redactionsIn(E); const body = redactedBodies(E, red); const values = Object.values(body);\nspawn(bun, [f], { detached: process.platform !== "win32", windowsHide: true }); spawn(bun, [f], { detached: !win });\nspawn(bun, [leaf], { detached: true });   // win32 too: a leaf, it starts nothing\nif (!WIN) spawn(bun, [f], { detached: true });';
   let i = 1;
   for (const k of Object.keys(RULES)) check(`H${i++} ${k}: caught in its known-bad form (${want[k]}), and not in the right way`, (scan(bad[k])[k] ?? 0) === want[k] && !(scan(good)[k] ?? 0), { bad: scan(bad[k]), good: scan(good) });
   // own-until has one false friend in the tree ('const poll = (p: any) => post(...)', native-login-test): a request, not a

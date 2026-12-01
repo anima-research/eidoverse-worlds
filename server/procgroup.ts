@@ -9,14 +9,7 @@ export type Row = { pid: number; pgid: number; ppid: number; zombie: boolean };
 
 /** Every process on this machine, as far as this OS lets us see it. */
 export function processTable(platform: NodeJS.Platform = process.platform): Row[] {
-  if (platform === "linux" && fs.existsSync("/proc/self/stat")) {
-    return fs.readdirSync("/proc").filter((p) => /^\d+$/.test(p)).flatMap((p) => {
-      try {
-        const s = fs.readFileSync(`/proc/${p}/stat`, "utf8"); const f = s.slice(s.lastIndexOf(")") + 2).split(" ");
-        return [{ pid: Number(p), ppid: Number(f[1]), pgid: Number(f[2]), zombie: f[0] === "Z" }];
-      } catch { return []; }
-    });
-  }
+  const proc = platform === "linux" ? procTable() : null; if (proc) return proc;
   if (platform === "win32") {
     const r = spawnSync("powershell.exe", ["-NoProfile", "-Command",
       "Get-CimInstance Win32_Process | ForEach-Object { \"$($_.ProcessId) $($_.ParentProcessId)\" }"], { encoding: "utf8", timeout: 30_000 });
@@ -24,8 +17,23 @@ export function processTable(platform: NodeJS.Platform = process.platform): Row[
     if (r.error || r.status !== 0) console.error(`[procgroup] the Windows process table didn't answer (${r.error?.message ?? `exit ${r.status}`}); killing by tree only`);
     return parseWinTable(r.stdout ?? "");
   }
-  const r = spawnSync("ps", ["-A", "-o", "pid=,pgid=,ppid=,stat="], { encoding: "utf8", timeout: 30_000 });
-  return parsePsTable(r.stdout ?? "");
+  return psTable(30_000) ?? [];
+}
+/** Linux's table from /proc, or null when there is no /proc or it can't be listed (never throws: an exit handler reads it). */
+function procTable(): Row[] | null {
+  if (!fs.existsSync("/proc/self/stat")) return null;
+  let names: string[]; try { names = fs.readdirSync("/proc"); } catch { return null; }
+  return names.filter((p) => /^\d+$/.test(p)).flatMap((p) => {
+    try {
+      const s = fs.readFileSync(`/proc/${p}/stat`, "utf8"); const f = s.slice(s.lastIndexOf(")") + 2).split(" ");
+      return [{ pid: Number(p), ppid: Number(f[1]), pgid: Number(f[2]), zombie: f[0] === "Z" }];
+    } catch { return []; }
+  });
+}
+/** `ps`'s table, or null when it didn't answer within `ms` or failed: unknown, never an empty table. */
+function psTable(ms: number): Row[] | null {
+  const r = spawnSync("ps", ["-A", "-o", "pid=,pgid=,ppid=,stat="], { encoding: "utf8", timeout: ms, killSignal: "SIGKILL" });
+  return r.error || r.status !== 0 ? null : parsePsTable(r.stdout);
 }
 
 export function parsePsTable(out: string): Row[] {
@@ -109,15 +117,40 @@ export async function killSuiteAsync(root: number, sig: NodeJS.Signals, platform
   if (table === null) { if (!gone()) await taskkill(["/PID", String(root), "/T", "/F"]); return; }
   for (const pid of winKillPlan(root, table, gone())) await taskkill(["/PID", String(pid), "/F"]);
 }
-/** At exit, nothing async: signal each group (POSIX), or kill every still-running root's tree with one bounded synchronous
+/** What the POSIX at-exit wait saw: how many of its groups still had a member at its last answered read (0: all gone; null:
+ *  no read answered), after `polls` reads of the table. */
+export type AtExitWait = { left: number | null; polls: number };
+/** At exit, nothing async: signal each group and wait for it (POSIX), or kill every still-running root's tree with one bounded synchronous
  *  taskkill (Windows). It has to end before we do: a child spawned attached is in Bun's kill-on-close job and dies with us,
  *  and then /T finds nothing of what it started (a non-Bun grandchild, a detached leaf): a kill started and left running
  *  orphaned both (PG24). One taskkill names every root, so the wait is one bound, not one per root. On Windows the caller
  *  passes only roots it knows are still running (an exited root's id may be someone else's by now); on POSIX it may pass an
- *  exited leader too, since its group outlives it while a member runs (run-client). */
-export function killSuiteAtExit(roots: number | number[], platform: NodeJS.Platform = process.platform, ms = 5000): void {
+ *  exited leader too, since its group outlives it while a member runs (run-client). On POSIX a SIGKILL is only delivered,
+ *  not done: a member still runs until the kernel schedules its exit (a big heap takes ~100 ms a GB to free), so this waits,
+ *  up to `ms`, until no group has a member that isn't a zombie (PG24, CI run 46298736909: both grandchildren still up after
+ *  run-client exited); a `ps` that fails or doesn't answer in the time left counts as unknown, so the wait goes on (review
+ *  #395); when the bound runs out first, one line on stderr names the groups left, or all of them when no read answered.
+ *  A zombie is ps's sense of gone: on Linux a multithreaded process whose leading thread has exited reads as one while its
+ *  other threads still free its memory (cold read, 11-29). */
+export function killSuiteAtExit(roots: number | number[], platform: NodeJS.Platform = process.platform, ms = platform === "win32" ? 5000 : 2000): AtExitWait | undefined {
   const ids = [roots].flat();
-  if (platform !== "win32") { for (const r of ids) try { process.kill(-r, "SIGKILL"); } catch { /* gone */ } return; }
+  if (platform !== "win32") {
+    for (const r of ids) try { process.kill(-r, "SIGKILL"); } catch { /* gone */ }
+    const end = performance.now() + ms, nap = new Int32Array(new SharedArrayBuffer(4));
+    let live: number[] | null = ids.length ? null : [], polls = 0;
+    while (ids.length && performance.now() < end) {
+      // /proc where there is one, else `ps`, also on a Linux without /proc (review #395 r3 1). A failed or late `ps` is
+      // unknown, not gone: poll again until the bound; each call gets only the time that's left
+      const t = (platform === "linux" ? procTable() : null) ?? psTable(Math.max(1, Math.ceil(end - performance.now()))); polls++;
+      if (t) live = ids.filter((r) => suiteMembers(r, t, platform).length);
+      if (live?.length === 0) return { left: 0, polls };
+      Atomics.wait(nap, 0, 0, 10);   // synchronous on purpose: an "exit" handler has no event loop left, and the signal handlers call process.exit next
+    }
+    // the bound ran out: say so, with the group ids for `kill -9 -<id>`, or the exit looks like a clean one (review #395)
+    if (live?.length !== 0) console.error(live === null ? `[procgroup] the process table gave no answer in the ${ms} ms wait. Process groups ${ids.join(" ")} may still have members.`
+      : `[procgroup] the ${ms} ms wait ran out. The last successful read found members in ${live.length} of ${ids.length} process groups: ${live.join(" ")}.`);
+    return { left: live === null ? null : live.length, polls };
+  }
   if (!ids.length) return;
   try { spawnSync("taskkill", [...ids.flatMap((p) => ["/PID", String(p)]), "/T", "/F"], { stdio: "ignore", windowsHide: true, timeout: ms }); } catch { /* gone */ }
 }

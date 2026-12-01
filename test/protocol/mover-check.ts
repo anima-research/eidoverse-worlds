@@ -42,11 +42,14 @@ const src = (p) => fs.readFileSync(path.join(ENGINE, p), "utf8");
     authority: auth.match(/^const TRACK\s*=.*$/m)?.[0] ?? null,
     colliders: [coll.match(/^const STEP\s*=.*$/m)?.[0], coll.match(/^const TALL\s*=.*$/m)?.[0]].filter(Boolean),
     bodyscale: scale.match(/COLLIDER_R\s*=\s*[\d.]+/)?.[0] ?? null,
-    controller: ctrl.match(/running \? 4\.0 : 1\.55|addScaledVector\(_dir, myState\.speed \* dt\)/)?.[0] ?? null,
+    // the controller's pace and stride are the mover's calls, in its code (a comment naming them is not a call; stripping
+    // comments can only hide a call, so it can't make this pass)
+    controller: [...["walkSpeed(", "stickSpeed(", "stepWalk("].filter((f) => !ctrl.replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, "").includes(f)).map((f) => `no ${f}…) call`),
+      ...(ctrl.match(/running \? 4\.0 : 1\.55|addScaledVector\(_dir, myState\.speed \* dt\)/g) ?? [])],   // and main's old check: the inline table or its own stride beside the calls
   };
   const stepOf = { agent: own.agent ? "none (terrain only: no floors)" : "mover", authority: auth.match(/step:\s*([\d.]+)/)?.[1] ?? "mover", client: coll.match(/^const STEP\s*=\s*([\d.]+)/m)?.[1] ?? "mover" };
   const same = Object.values(own).every((v) => v === null || (Array.isArray(v) && v.length === 0));
-  ok(same, "D1 no walker carries its own locomotion numbers or stride (agent WALK/RUN/ARRIVE, authority TRACK, colliders STEP/TALL, bodyscale COLLIDER_R, controller's speed table and stride)", { own, "is a 0.7 m ledge a floor? step =": stepOf });
+  ok(same, "D1 no walker carries its own locomotion numbers or stride (agent WALK/RUN/ARRIVE, authority TRACK, colliders STEP/TALL, bodyscale COLLIDER_R), and the controller paces and strides through the mover (walkSpeed, stickSpeed, stepWalk)", { own, "is a 0.7 m ledge a floor? step =": stepOf });
   for (const [f, s] of [["mcpl/agent.ts", agent], ["shared/protocol/authority.js", auth], ["client/lib/player/controller.js", ctrl], ["client/lib/colliders.js", coll], ["shared/bodyscale.js", scale], ["client/lib/thingphysics.js", thing]])
     ok(/from ["'](\.\.?\/)+(shared\/)?mover\.js["']|from ["']\.\.\/mover\.js["']/.test(s), `D2 ${f} reads shared/mover.js`);
 }
