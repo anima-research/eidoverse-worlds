@@ -1,12 +1,3 @@
-// heightmap — terrain as an image, both directions (shared/terrainshape.js).
-//
-//   POST /upload?as=heightmap   a grayscale PNG (16-bit for smooth ground; 8-bit works, in 256 steps) →
-//                               store/heightmaps/<hash>.png (the original) + <hash>.json (the decoded grid)
-//   GET  /heightmap?world=W     the world's CURRENT ground (noise, heightmap and features together) as a
-//                               16-bit grayscale PNG, its height range in the headers and in a tEXt chunk
-//
-// The server decodes once and stores integers, so no two readers disagree about a pixel. The sim (shared/sim.js via
-// terrainmath.js) reads a grid synchronously while folding, so this module also gives it its disk loader.
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { PNG } from "pngjs";
@@ -42,10 +33,10 @@ function withTextChunk(png: Uint8Array, key: string, text: string): Uint8Array {
   const chunk = new Uint8Array(12 + data.length);
   const dv = new DataView(chunk.buffer);
   dv.setUint32(0, data.length);
-  chunk.set([0x74, 0x45, 0x58, 0x74], 4);               // "tEXt"
+  chunk.set([0x74, 0x45, 0x58, 0x74], 4);
   chunk.set(data, 8);
   dv.setUint32(8 + data.length, crc32(chunk.subarray(4, 8 + data.length)));
-  const at = 8 + 25;                                      // after the signature and IHDR
+  const at = 8 + 25;
   const out = new Uint8Array(png.length + chunk.length);
   out.set(png.subarray(0, at)); out.set(chunk, at); out.set(png.subarray(at), at + chunk.length);
   return out;
@@ -68,7 +59,6 @@ function readTextChunk(png: Uint8Array, key: string): string | null {
 /** Decode an uploaded PNG into a grid, and store both. */
 export function ingestHeightmap(body: Uint8Array, hash: string):
     { grid: string; png: string; w: number; h: number; bits: number; meta: HeightmapMeta | null } | { error: string; status: number } {
-  // dimensions from the IHDR before decoding (a few KB of PNG can claim a 60000² image): big-endian u32s at bytes 16 and 20
   if (body.length < 24 || String.fromCharCode(...body.subarray(12, 16)) !== "IHDR")
     return { error: "not a PNG with an image header", status: 415 };
   const dv = new DataView(body.buffer, body.byteOffset, body.byteLength);
@@ -94,7 +84,7 @@ export function ingestHeightmap(body: Uint8Array, hash: string):
   try {
     const t = readTextChunk(body, META_KEY);
     if (t) { const m = JSON.parse(t); if (Number.isFinite(m.min) && Number.isFinite(m.max)) meta = m; }
-  } catch { /* an editor rewrote the chunk: the caller supplies the range */ }
+  } catch { }
   const dir = join(OPT_DIR, "store", "heightmaps");
   mkdirSync(dir, { recursive: true });
   const png = `store/heightmaps/${hash}.png`, grid = `store/heightmaps/${hash}.json`;
@@ -103,15 +93,12 @@ export function ingestHeightmap(body: Uint8Array, hash: string):
   return { grid, png, w, h, bits: img.data instanceof Uint16Array ? 16 : img.depth, meta };
 }
 
-// Exports run on the thread that serves the worlds, so they are bounded before any work: at most EXPORT_MAX samples a side;
-// the last EXPORT_CACHE results kept by (terrain, resolution), a cached answer never refused; an uncached export first granted
-// a slot (EXPORT_PER_ADDRESS and EXPORT_PER_MINUTE a minute), one at a time.
 export const EXPORT_MAX = 513;
 export const EXPORT_CACHE = 6;
 export const EXPORT_PER_ADDRESS = 6;
 export const EXPORT_PER_MINUTE = 30;
 const exportCache = new Map<string, { png: Uint8Array; meta: HeightmapMeta }>();
-const exportGate = windowLimiter(EXPORT_PER_ADDRESS, EXPORT_PER_MINUTE);   // server/ratewindow.ts: the limiter /check uses too, each door its own budget
+const exportGate = windowLimiter(EXPORT_PER_ADDRESS, EXPORT_PER_MINUTE);
 let exporting = false;
 
 // the ground is the bag AND what shapes it from beside the bag (named features, the sculpted layer by its name), which
@@ -129,13 +116,11 @@ export function serveHeightmapExport(terrainArgs: Record<string, unknown>, res: 
   const n = clampRes(res), key = exportKey(terrainArgs, n, world);
   const hit = exportCache.get(key);
   if (hit) { exportCache.delete(key); exportCache.set(key, hit); return { ok: true, ...hit, cached: true }; }
-  // ---- the gate: nothing below it runs unless a slot is granted
   if (exporting) return { ok: false, status: 503, error: "another heightmap export is running — try again in a moment", retryAfter: 1 };
   const g = exportGate.grant(address, now);
   if (!g.ok) return { ok: false, status: 429, retryAfter: g.retryAfter, error: g.which === "address"
     ? `heightmap export rate limit (${EXPORT_PER_ADDRESS} new exports a minute)`
     : `the server is busy exporting heightmaps (${EXPORT_PER_MINUTE} a minute in all)` };
-  // ---- the work, under the slot
   exporting = true;
   try {
     const out = exportHeightmap(terrainArgs, n, world);
@@ -145,7 +130,6 @@ export function serveHeightmapExport(terrainArgs: Record<string, unknown>, res: 
   } finally { exporting = false; }
 }
 
-/** Tests: whether an export is cached, without touching the cache's order; and a clean slate. */
 export const exportIsCached = (terrainArgs: Record<string, unknown>, res: number, world?: string) => exportCache.has(exportKey(terrainArgs, clampRes(res), world));
 export function resetExportBudget() { exportCache.clear(); exportGate.reset(); exporting = false; }
 
@@ -161,7 +145,6 @@ export function heightRange(terrainArgs: Record<string, unknown>): HeightmapMeta
   return { min: lo, max: hi > lo ? hi : lo + 1, size: P.size };
 }
 
-/** Exports sampled in this process, so a test counts the work a refusal skipped (terrainshape-test). */
 export const exportStats = { made: 0 };
 /** A world's current ground, sampled into a 16-bit PNG. `res` samples a side, spanning the terrain's `size`
  *  square edge to edge — so a re-import at the same size lands every sample back where it was taken. */
@@ -178,7 +161,7 @@ export function exportHeightmap(terrainArgs: Record<string, unknown>, res: numbe
     const y = hf(x, z); hs[j * n + i] = y;
     if (y < lo) lo = y; if (y > hi) hi = y;
   }
-  if (!(hi > lo)) hi = lo + 1;                            // a flat world still maps to a real range
+  if (!(hi > lo)) hi = lo + 1;
   const img = new PNG({ width: n, height: n, bitDepth: 16, colorType: 0, inputColorType: 0, inputHasAlpha: false });
   const buf = Buffer.alloc(n * n * 2);
   for (let k = 0; k < n * n; k++) buf.writeUInt16LE(Math.round(((hs[k] - lo) / (hi - lo)) * 65535), k * 2);   // pngjs takes 16-bit input little-endian

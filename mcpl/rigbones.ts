@@ -1,5 +1,3 @@
-// The bones an avatar actually has, by name, for shared/humanoid.js validatePose `rig` (a pose naming a bone the rig
-// lacks silently does nothing). Read from the GLB's JSON chunk only, not the multi-megabyte body.
 import { glbJson, humanBones, stature, GLB_MAX_JSON } from "./rig.ts";
 import { nameFromAvatarPath } from "../shared/seatcore.js";
 import { setOwn } from "../shared/humanoid.js";
@@ -18,9 +16,6 @@ export type RigBones = {
  *  came from (physics.ts builds its stand-in skeleton from it: the skeleton is in the JSON, never in the BIN chunk). */
 type Reading = { rig: RigBones | null; height: number | null; gltf: any | null };
 const NOTHING: Reading = { rig: null, height: null, gltf: null };
-// per server, avatar path and version (its ?v=), the promise shared by concurrent calls. A failed download (a 5xx, the
-// deadline, a stream cut off) is dropped so the next call tries again; a file with nothing to read (404, 410, or no model)
-// is kept, as server/vrmheight.ts keeps its own.
 const readings = new Map<string, Promise<Reading>>();
 
 function readingOf(httpBase: string, avatarPath: string): Promise<Reading> {
@@ -31,9 +26,9 @@ function readingOf(httpBase: string, avatarPath: string): Promise<Reading> {
   if (!p) {
     const read = headerAndJson(`${httpBase}/library/${path}`).then((buf) => {
       let g: any = null;
-      try { g = buf && glbJson(buf); } catch { /* not a model */ }
-      if (!g || typeof g !== "object") return NOTHING;   // no model, or JSON that is a bare value
-      const or = <T,>(f: () => T) => { try { return f(); } catch { return null; } };   // one failing doesn't lose the other
+      try { g = buf && glbJson(buf); } catch { }
+      if (!g || typeof g !== "object") return NOTHING;
+      const or = <T,>(f: () => T) => { try { return f(); } catch { return null; } };
       return { rig: or(() => rigFromGltf(g)), height: or(() => stature(g)), gltf: g };
     });
     const settled: Promise<Reading> = read.catch((e) => { if (readings.get(key) === settled) readings.delete(key); throw e; });
@@ -66,8 +61,6 @@ export function rigBonesFor(httpBase: string, avatarPath: string): Promise<RigBo
 async function headerAndJson(url: string): Promise<Uint8Array | null> {
   const upTo = (end: number) => fetch(url, { headers: { Range: `bytes=0-${end}`, "Accept-Encoding": "identity" }, signal: AbortSignal.timeout(WORLD_READ_MS) });
   const head = await upTo(19);
-  // 404, 410 and 416 (an empty file) say there is no file to read: kept. Every other failure may pass (a 5xx, a 408, a 429,
-  // a refused credential): thrown, so the next call asks again. Neither body is read
   if (!head.ok) { letGo(head); if (head.status === 404 || head.status === 410 || head.status === 416) return null; throw new Error(`the world server answered ${head.status}`); }
   if (head.status !== 206) return prefixOf(head);
   const buf = new Uint8Array(await head.arrayBuffer());
@@ -78,9 +71,7 @@ async function headerAndJson(url: string): Promise<Uint8Array | null> {
   if (len > GLB_MAX_JSON) return null;
   const body = await upTo(19 + len);
   if (!body.ok) { letGo(body); throw new Error(`the world server answered ${body.status}`); }
-  // a 200 here (a proxy, or a server changed between the two reads) is read as a first one is: to the JSON's end
   const all = body.status === 206 ? new Uint8Array(await body.arrayBuffer()) : await prefixOf(body);
-  // a different header or fewer bytes: the file was replaced between the two reads, so read it again later
   if (!all || all.length < 20 + len || new DataView(all.buffer, all.byteOffset).getUint32(12, true) !== len) throw new Error("the model changed while it was read");
   return all;
 }
@@ -122,7 +113,6 @@ const concat = (parts: Uint8Array[], n: number) => {
   return out;
 };
 
-/** Exported for tests: the same reading over a parsed glTF. */
 export function rigFromGltf(g: any): RigBones | null {
   const nodes: any[] = g?.nodes ?? [];
   const hb = humanBones(g) ?? {};
@@ -136,7 +126,7 @@ export function rigFromGltf(g: any): RigBones | null {
   const parent = new Map<number, number>();
   nodes.forEach((n, i) => (n.children ?? []).forEach((c: number) => parent.set(c, i)));
   const aboveHips: string[] = [];
-  const seen = new Set<number>([hb.hips as number]);   // a malformed file's nodes may loop
+  const seen = new Set<number>([hb.hips as number]);
   for (let i = parent.get(hb.hips as number); i != null && !seen.has(i); i = parent.get(i)) {
     seen.add(i);
     if (nodes[i]?.name) aboveHips.push(nodes[i].name);
@@ -145,7 +135,6 @@ export function rigFromGltf(g: any): RigBones | null {
   return bones.length ? { bones: [...new Set(bones)], humanoidOf, aboveHips } : null;
 }
 
-// ---- stature ------------------------------------------------------------------
 /** A body's standing height in metres, shared/rig.js's stature() over the same header bytes: the
  *  rule the browser's Avatar.bodyHeight and the roster (server/vrmheight.ts) use. What water depth is
  *  measured against (shared/terrainshape.js waterStance). Null when the file has no humanoid head; rejects when

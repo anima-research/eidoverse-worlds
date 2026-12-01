@@ -1,5 +1,3 @@
-// Open websockets per address (config.ts WS_PER_ADDRESS): taken at the upgrade, given back when the socket closes. An
-// IPv6 address counts by its /64 (one host holds a whole /64); the box's own loopback is never counted.
 import { ipBucketKey } from "./clientlog.ts";
 
 const LOOPBACK = /^(127\.|::1$|::ffff:127\.)/;

@@ -9,7 +9,6 @@
 
 import { UdpTransport } from "werift";
 
-/** errno CODES a dead/unreachable UDP peer produces. Structured, never message text. */
 const BENIGN_CODES = new Set(["ECONNREFUSED", "ECONNRESET", "EHOSTUNREACH", "ENETUNREACH", "EPIPE"]);
 
 let installed = false;
@@ -20,7 +19,6 @@ function isBenignTransportError(err: unknown): boolean {
   if (!(err instanceof Error)) return false;
   const code = (err as NodeJS.ErrnoException).code;
   if (typeof code !== "string" || !BENIGN_CODES.has(code)) return false;
-  // a syscall is required: an application error with a benign code (fetch's ECONNREFUSED) must not be swallowed
   const syscall = (err as NodeJS.ErrnoException).syscall;
   return typeof syscall === "string" && /^(recv|send)/.test(syscall);
 }
@@ -31,7 +29,7 @@ function reportFatal(err: unknown, kind: string, onFatal?: (e: unknown, k: strin
   console.error(`\n[sfu] FATAL (${kind}):`);
   console.error(err instanceof Error && err.stack ? err.stack : err);
   fatals++;
-  try { onFatal?.(err, kind); } catch { /* a notifier that throws must not recurse */ }
+  try { onFatal?.(err, kind); } catch { }
   process.exit(1);
 }
 export const transportFatals = () => fatals;
@@ -68,13 +66,10 @@ export function installSfuTransportGuard(onFatal?: (err: unknown, kind: string) 
     return t;
   }) as UdpInit;
 
-  // process scope: pure fatal reporters, no benign branch
   process.on("uncaughtException", (err) => reportFatal(err, "uncaughtException", onFatal));
   process.on("unhandledRejection", (reason) => reportFatal(reason, "unhandledRejection", onFatal));
 }
 
-/** Surfaced in /relay-diag: a climbing count is normal churn; a spike is worth a look. */
 export function transportErrorsSwallowed() { return swallowed; }
 
-/** Exported for tests. */
 export const __isBenignTransportError = isBenignTransportError;

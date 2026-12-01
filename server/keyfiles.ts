@@ -1,8 +1,3 @@
-// server/keyfiles.ts — where a worlds dir keeps the files every world in it shares, outside every log: the authority's
-// governance keys (server/custody.ts) and its identity directory (server/directory.ts). Both are written 0600.
-//
-// A worlds dir holding only a file's old name (the protocol's number in it) has it renamed on first ask. If both names
-// exist, the current one wins and the old one is left (and said so): two files are never merged here.
 import fs from "node:fs";
 import path from "node:path";
 

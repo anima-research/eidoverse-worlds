@@ -1,10 +1,3 @@
-// servergate — the server's wire-contract battery, one command. Baseline it green before touching server.ts.
-//   bun tools/operator/servergate.ts             # the core battery
-//   bun tools/operator/servergate.ts --only auth-test,smoke
-// For each `server: true` row it boots a scratch sequencer (own WORLDS_DIR and port), runs the tool, kills the
-// sequencer's whole tree (procgroup.ts killChild) and prints a PASS/FAIL table. Self-booting suites just run.
-// The protocol suites live in the gate (bun run test:protocol), not here.
-
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -25,23 +18,20 @@ function freePort(from: number): number {
       const s = Bun.serve({ port: p, hostname: "127.0.0.1", fetch: () => new Response("") });
       s.stop(true);
       return p;
-    } catch { /* occupied */ }
+    } catch { }
   }
   throw new Error("no free port");
 }
 
 const reap = killChild;
 
-// the battery: `server: true` → a scratch sequencer, handed to the tool as WORLD_URL/JOIN_TOKEN/WORLD_TOKEN/WORLDS_DIR; `env` is the tool's header
-
 type Row = { name: string; tool: string; server?: boolean; serverEnv?: Record<string, string>; env?: Record<string, string>; timeoutMs?: number };
 const BATTERY: Row[] = [
-  { name: "smoke", tool: "tools/operator/smoke.ts" },   // its own free port (8987 is a live sequencer here)
-  { name: "auth-test", tool: "test/server/auth-test.ts" },   // its own free port (permtest merged into it)
-  { name: "support-lifecycle", tool: "test/server/support-lifecycle-test.ts", timeoutMs: 420_000 },   // its own free port (freePort): nothing to sweep
+  { name: "smoke", tool: "tools/operator/smoke.ts" },
+  { name: "auth-test", tool: "test/server/auth-test.ts" },
+  { name: "support-lifecycle", tool: "test/server/support-lifecycle-test.ts", timeoutMs: 420_000 },
 ];
 
-// an --only name the battery doesn't have (main's authtest/permtest became auth-test) is an error, not a quiet 0/0
 const unknown = only ? [...only].filter((n) => !BATTERY.some((r) => r.name === n)) : [];
 if (unknown.length) { console.error(`servergate: no row named ${unknown.join(", ")}; the rows are ${BATTERY.map((r) => r.name).join(", ")}`); process.exit(2); }
 const LOGDIR = mkdtempSync(join(tmpdir(), "ew-servergate-"));
@@ -100,7 +90,7 @@ for (const row of BATTERY) {
   } finally {
     reap(seq);
     await sleep(300);
-    if (scratch) { try { rmSync(scratch, { recursive: true, force: true, maxRetries: 3 }); } catch { /* locks */ } }
+    if (scratch) { try { rmSync(scratch, { recursive: true, force: true, maxRetries: 3 }); } catch { } }
   }
 }
 

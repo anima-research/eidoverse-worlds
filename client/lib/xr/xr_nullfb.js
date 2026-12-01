@@ -8,9 +8,9 @@ export function tolerateNullXRFramebuffer(renderer) {
   const state = renderer?.backend?.isWebGLBackend ? renderer.backend.state : null;
   const xr = renderer?.xr;
   if (!state || !xr || typeof state.drawBuffers !== 'function') return null;
-  const handle = { armed: true, installed: false, disarm() { handle.armed = false; } };   // disarm: the probe's --control
+  const handle = { armed: true, installed: false, disarm() { handle.armed = false; } };
   xr.addEventListener('sessionstart', () => {
-    if (!handle.armed || handle.installed || xr._glBaseLayer?.framebuffer !== null) return;   // undefined = no base layer (projection layers)
+    if (!handle.armed || handle.installed || xr._glBaseLayer?.framebuffer !== null) return;
     const drawBuffers = state.drawBuffers;
     state.drawBuffers = function (renderContext, framebuffer) {
       if (framebuffer === null && renderContext?.textures != null) return drawBuffers.call(this, { textures: null, renderTarget: renderContext.renderTarget }, null);

@@ -1,18 +1,3 @@
-// generate — the conjure (Orrery) panel: prompt → image candidates (you pick one) →
-// 3D mesh → into the world, with the queue and progress visible in-world.
-//
-// Orrery (orrery.animalabs.ai) is the multistage 3D prompting service (gpt-image turnarounds → Tripo mesh →
-// texture/rig, stored as a version tree). This panel drives its API directly, cross-origin with credentials (Orrery
-// ships CORS + a SameSite=None session for this, asset endpoint included). The heavy bytes NEVER pass through this
-// client: Orrery pushes finished GLBs to the sequencer's /upload, and we place the returned store path.
-//
-// Generating needs your Orrery identity (its own allowance metering); bringing the RESULT into the world is a set of
-// @world `assets:<path>`, which the authority gates on the generate permission (net.myRights.gen). Image approval is
-// Orrery's chain pause: clicking a thumbnail stars it and the chain resumes into mesh generation.
-//
-// ?orrery=<http(s) base: origin + path> (or localStorage ew-orrery-url) overrides the service for
-// dev — a MOCK_APIS Orrery instance makes the whole flow testable offline.
-
 import { enc } from '../../../shared/protocol/names.js';
 import * as OP from '../../../shared/requests.js';
 import { sendOps } from './writes.js';
@@ -24,13 +9,9 @@ import { holdGhost } from './build.js';
 import { logChat } from '../ui/chat.js';
 import { escapeHtml as esc } from '../ui/markup.js';
 
-// A self-hosted Orrery may be named by ?orrery= (remembered). Only an http(s) BASE is taken — origin plus a path of
-// plain segments, as the URL parser re-serialises them (no query, hash or credentials): the value is interpolated into
-// this panel's markup and into fetches, and a link someone sends you must not smuggle markup or a javascript: URL in
-// (a reflected XSS that would also persist via localStorage).
 export const originOf = (v) => {
   try { const u = new URL(String(v ?? '')); if (!/^https?:$/.test(u.protocol) || u.username || u.password) return null;
-    const path = u.pathname.replace(/\/$/, ''); return /^(\/[A-Za-z0-9._-]+)*$/.test(path) ? u.origin + path : u.origin; }   // a path of plain segments rides; anything else is dropped to the origin
+    const path = u.pathname.replace(/\/$/, ''); return /^(\/[A-Za-z0-9._-]+)*$/.test(path) ? u.origin + path : u.origin; }
   catch { return null; }
 };
 const asked = originOf(CONFIG.params.get('orrery'));
@@ -49,23 +30,17 @@ const api = async (path, opts = {}) => {
   return r.json();
 };
 
-// ---------------------------------------------------------------- job store
-// Jobs are Orrery chains; the list is local (your queue, not the world's) and survives reloads.
-
 const JOBS_KEY = 'ew-conjure-jobs';
 let jobs = [];
 try { jobs = JSON.parse(localStorage.getItem(JOBS_KEY) || '[]'); } catch { jobs = []; }
 const saveJobs = () => localStorage.setItem(JOBS_KEY, JSON.stringify(jobs.slice(-20)));
 
-// ---------------------------------------------------------------- polling
-
-let bodyEl = null;          // the section body while open
+let bodyEl = null;
 let timer = null;
 const active = (j) => !j.dismissed && !['completed', 'failed', 'cancelled'].includes(j.status ?? '');
 
 function schedule() {
   clearTimeout(timer);
-  // poll while the panel is open, or while anything is still cooking
   if (bodyEl || jobs.some(active)) timer = setTimeout(poll, 2500);
 }
 
@@ -98,9 +73,7 @@ async function poll() {
   schedule();
 }
 
-// ---------------------------------------------------------------- rendering
-
-let connected = null;      // null = unknown, false = needs login, object = me
+let connected = null;
 
 
 const STAGES = ['images', 'compose', 'mesh'];
@@ -110,7 +83,6 @@ function stageOf(j) {
   return STAGES[j.cursor ?? 0] ?? '…';
 }
 
-/** running-node progress for the current stage, 0-100 */
 function progressOf(j) {
   const running = (j.nodes ?? []).filter((n) => n.status === 'running');
   if (!running.length) return null;
@@ -126,8 +98,6 @@ function imageCandidates(j) {
     .filter((n) => n.op_type === 'image_gen' && n.status === 'completed')
     .map((n) => ({
       node: n,
-      // image_gen output is a 'grid' (the 2x2 turnaround); accept plain
-      // 'image' too so image_edit branches would render as well
       img: (n.assets ?? []).find((a) => a.kind === 'grid' || a.kind === 'image'),
     }))
     .filter((c) => c.img);
@@ -154,7 +124,6 @@ async function paint(body) {
         // under COOP `same-origin` a cross-origin popup can't postMessage back reliably (the message path stays as a
         // fast path): POLLING /api/auth/me is what completes sign-in
         let done = false;
-        // ONE idempotent teardown shared by every exit (success, timeout, abandon)
         const cleanup = () => {
           if (done) return false;
           done = true;
@@ -165,12 +134,12 @@ async function paint(body) {
         };
         const finish = () => {
           if (!cleanup()) return;
-          connected = null;                       // unknown → paint re-checks auth
+          connected = null;
           paint(body).catch((e) => report('conjure', e));
         };
         const abandon = (reason) => {
           if (!cleanup()) return;
-          connected = false;                      // retryable: the connect button paints again
+          connected = false;
           console.warn(`[conjure] orrery login ${reason}`);
           paint(body).catch((e) => report('conjure', e));
         };
@@ -180,12 +149,11 @@ async function paint(body) {
           if (ev.data === 'orrery:signed-in') finish();
         };
         addEventListener('message', onMsg);
-        // 90 s at 2 s intervals: long enough for a slow sign-in; an abandoned popup leaves no timer running
         let tries = 0;
         const poll = setInterval(async () => {
           if (done) return;
           if (++tries > 45) { abandon('timed out after 90s — connect again to retry'); return; }
-          try { await api('/api/auth/me'); finish(); } catch { /* not yet */ }
+          try { await api('/api/auth/me'); finish(); } catch { }
         }, 2000);
       } catch (e) { report('orrery login', e); }
     };
@@ -267,7 +235,7 @@ async function paint(body) {
   body.querySelectorAll('[data-cancel]').forEach((b) => {
     b.onclick = async () => {
       const j = jobs[Number(b.dataset.cancel)];
-      try { await api(`/api/chains/${j.chainId}/cancel`, { method: 'POST' }); } catch { /* already done */ }
+      try { await api(`/api/chains/${j.chainId}/cancel`, { method: 'POST' }); } catch { }
       j.dismissed = true; saveJobs(); paint(body).catch(() => {});
     };
   });
@@ -297,8 +265,6 @@ async function paint(body) {
   body.querySelectorAll('[data-avatar]').forEach((b) => { b.onclick = place(Number(b.dataset.avatar), true); });
 }
 
-// ---------------------------------------------------------------- section
-
 export function initConjure() {
   const style = document.createElement('style');
   style.textContent = `
@@ -324,5 +290,5 @@ export function initConjure() {
   }, { id: 'conjure' });
 
   bus.on('your-rights', () => { if (bodyEl) paint(bodyEl).catch(() => {}); });
-  schedule();   // resume polling for jobs left cooking before a reload
+  schedule();
 }

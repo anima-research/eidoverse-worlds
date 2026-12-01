@@ -1,27 +1,3 @@
-// places — named places on placed things, for walking to and for knowing where
-// you are.
-//
-// A place belongs to an entity and is written in that entity's MODEL frame (Y
-// up, metres, the frame sockets use), so it moves, turns and scales with the
-// thing. Two sources, the second overriding the first name by name:
-//
-//   1. the model's own description: a `building` object in a scene node's
-//      glTF extras (rooms, portals, seats, arrivals — the shape
-//      mythos-models/buildings writes). Defaults, shipped with the file.
-//   2. the entity's `places` component — anyone with builder rank can add,
-//      rename or retire places at any time, long after the thing was built:
-//
-//        set {id, component: "places", value: {
-//          balcony:  {at: [0, 3.15, 2.9], label: "the balcony"},
-//          upstairs: {min: [-2.2, 3.15, -2.2], max: [2.2, 5.8, 2.2], label: "the lookout room"},
-//          porch_bench: null,          // hides a place the model declares
-//        }}
-//
-//      `at` is a point to stand at (its y the floor there); `min`/`max` a
-//      region (a room: its min y is its floor). Either may carry `label`.
-//
-// Pure: callers hand in entities and their model metadata.
-
 import { isFiniteVec3 } from "./protocol/is.js";
 
 /** @typedef {[number, number, number]} Vec3 */
@@ -43,7 +19,6 @@ export function placesFromModel(meta) {
     if (typeof r?.id !== "string" || !isFiniteVec3(r.min) || !isFiniteVec3(r.max)) continue;
     const min = [Math.min(r.min[0], r.max[0]), Math.min(r.min[1], r.max[1]), Math.min(r.min[2], r.max[2])];
     const max = [Math.max(r.min[0], r.max[0]), Math.max(r.min[1], r.max[1]), Math.max(r.min[2], r.max[2])];
-    // a room's floor is its own min y; a declared level/floor wins when given
     const floor = typeof r.level === "string" && Array.isArray(meta.levels)
       ? meta.levels.find((l) => l?.id === r.level)?.floor : undefined;
     if (Number.isFinite(floor)) min[1] = floor;
@@ -73,7 +48,7 @@ export function placesFromComponent(data) {
     if (!NAME.test(name)) continue;
     if (v === null) { out.set(name, null); continue; }
     const label = typeof v?.label === "string" ? v.label.slice(0, 80) : undefined;
-    if (isFiniteVec3(v?.at)) out.set(name, { name, label, kind: "point", at: v.at, source: "component" });   // a stored `kind` is ignored
+    if (isFiniteVec3(v?.at)) out.set(name, { name, label, kind: "point", at: v.at, source: "component" });
     else if (isFiniteVec3(v?.min) && isFiniteVec3(v?.max)) {
       const min = [0, 1, 2].map((k) => Math.min(v.min[k], v.max[k]));
       const max = [0, 1, 2].map((k) => Math.max(v.min[k], v.max[k]));
@@ -95,7 +70,6 @@ export function placesOf(meta, comp) {
 
 const scale3 = (s) => Array.isArray(s) && s.length === 3 && s.every((x) => Number.isFinite(x) && x !== 0) ? [s[0], s[1], s[2]]
   : typeof s === "number" && s > 0 ? [s, s, s] : [1, 1, 1];
-/** The frame's stretch as sizes: a mirrored axis (negative) is drawn mirrored, but its lengths are positive. */
 const mag3 = (s) => scale3(s).map(Math.abs);
 /** How much a thing's frame scales a volume in it: the product of the axes its places are framed at (scale3), so a
  *  region's size in the world agrees with where inRegion finds it.
@@ -119,7 +93,7 @@ export function toLocal(e, w) {
  *  on or above the region's floor (a hand's width of slack) and below its top. */
 export function inRegion(e, p, w) {
   if (p.kind !== "region" || !p.min || !p.max) return false;
-  const l = toLocal(e, w), slack = 0.1 / mag3(e.scale)[1];   // a hand's width in metres, in the frame's height
+  const l = toLocal(e, w), slack = 0.1 / mag3(e.scale)[1];
   return l[0] >= p.min[0] && l[0] <= p.max[0] && l[2] >= p.min[2] && l[2] <= p.max[2]
     && l[1] >= p.min[1] - slack && l[1] < p.max[1];
 }
@@ -152,19 +126,16 @@ export const SEAT_STANDOFF = 0.7, SEAT_HALF = 0.3;
  *  mount); a door or point itself.
  *  @param {PlaceHolder} e @param {Place} p @returns {Destination} */
 export function destinationOf(e, p) {
-  const s = mag3(e.scale);   // per axis: a stretched thing's room and seat are stretched with it
+  const s = mag3(e.scale);
   const label = `${e.name ?? e.id}/${p.name}${p.label ? ` (${p.label})` : ""}`;
   if (p.kind === "region") {
     const mid = toWorld(e, [(p.min[0] + p.max[0]) / 2, p.min[1], (p.min[2] + p.max[2]) / 2]);
-    // reach covers the room's half-diagonal; `inside` keeps the search in the room, so any clear floor counts
     const half = Math.hypot((p.max[0] - p.min[0]) * s[0], (p.max[2] - p.min[2]) * s[2]) / 2;
     const room = { ...p, min: [p.min[0], -Infinity, p.min[2]], max: [p.max[0], Infinity, p.max[2]] };
     return { x: mid[0], y: mid[1], z: mid[2], reach: Math.max(0.6, half), label, above: ROOM_FLOOR_EPS, below: ROOM_FLOOR_EPS,
-      inside: (x, z) => inRegion(e, room, [x, mid[1], z]) };   // at the room's own floor height: a tilted frame turns y into local x/z (bot #463)
+      inside: (x, z) => inRegion(e, room, [x, mid[1], z]) };
   }
   const w = toWorld(e, p.at);
-  // a seat's point is where hips rest: aim at the nearest floor below, with a margin (model-scaled, >= 5cm)
-  // keeping the seat's own surface out; a stretched seat's half-width is the wider of its two
   if (p.kind === "seat") return { x: w[0], y: w[1] - 0.05 * Math.max(1, s[1]), z: w[2], reach: SEAT_STANDOFF + SEAT_HALF * Math.max(s[0], s[2]), label, above: 0 };
   return { x: w[0], y: w[1], z: w[2], reach: 0.6, label };
 }

@@ -1,7 +1,3 @@
-// VR keyboard — a frame, so it rides the same HTMLMesh quad + click-through as every other panel (domquad.js):
-// a trigger on a key is a DOM click on a real <button>. Keys type into the last-focused text input (default: the
-// chat line) and ⏎ is a synthetic Enter keydown on it, so chat's own handler sends. Hidden on the desktop; in VR
-// the quad shows while a text input has focus and hides when the line is sent.
 import { bus } from '../base.js';
 import { makeFrame } from '../ui/windows.js';
 import { isPresenting } from './xr.js';
@@ -62,7 +58,7 @@ function paint() {
 export function initXRKeyboard() {
   if (api) return api;
   api = makeFrame('keyboard', { title: 'keyboard', w: 440, h: 176, minW: 300, minH: 140, hidden: true, collapsible: false, resizable: false });
-  api.xr = true;   // domquad.js mounts every xr-flagged frame as a quad
+  api.xr = true;
   const css = document.createElement('style');
   css.textContent = `[data-frame=keyboard] .fr-body { padding: 4px; display: flex; flex-direction: column; gap: 3px; }
 .kb-row { display: flex; gap: 3px; justify-content: center; }
@@ -72,9 +68,7 @@ export function initXRKeyboard() {
   document.head.appendChild(css);
   keysEl = document.createElement('div'); keysEl.className = 'kb-keys'; api.body.appendChild(keysEl);
   paint();
-  // the last text input focused is what the keys type into (HTMLMesh focuses an <input> when its quad is clicked)
   document.addEventListener('focusin', (e) => { if (isText(e.target)) { target = e.target; if (isPresenting()) domQuadShow('keyboard', true); } });
-  // enter VR: the quad exists in the arc but stays hidden until a text input asks for it
   bus.on('xr:domquads', () => domQuadShow('keyboard', false));
   return api;
 }

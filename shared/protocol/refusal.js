@@ -1,18 +1,8 @@
-// shared/protocol/refusal.js — how an authority refusal reads, in one place, so someone in build mode and someone calling a tool
-// see the same words for the same refusal (PARITY: one text on every surface). The authority's reply is
-// {ok: false, refused: {code, reason, fix, …}}; `what` names the request ("place", "undo", "move crate-1").
-//
-// Names: an identity or id outside the §2.3 grammar ("Marigold", "Lamp") is stored escaped (x--5269…). These words are
-// read in the editor and through the tools (which take plain names), so an escaped name is read back as it is spelled. A
-// hashed name (h--) can't be read back and stays. The authority tool's raw JSON reply is untouched: its ids are the ones to
-// send back, and the authority says people's names readably itself (with the id in `by`).
 import { dec, actorName, ACTOR_ID } from "./names.js";
 
-// an actor id (u-…) reads as its display name (names.js registry); an escaped name reads back as spelled
 const readable0 = (s) => String(s).replace(ACTOR_ID, (m) => actorName(m)).replace(/\bx--(?:[0-9a-f]{2})+\b/g, (m) => dec(m) ?? m);
 const readable = readable0;
 
-// a write whose outcome nobody knows (a store's ambiguous transaction, or no answer: mayHaveLanded) is neither done nor refused
 const unsure = (reply) => reply?.txn === "ambiguous" || reply?.refused?.code === "ambiguous" || reply?.refused?.mayHaveLanded === true;
 export function refusalText(what, reply) {
   const r = reply?.refused ?? {};
@@ -20,9 +10,6 @@ export function refusalText(what, reply) {
   return readable(`${what} refused by the authority (${r.code ?? "refused"}): ${r.reason ?? ""}${r.fix ? ` — ${r.fix}` : ""}`);
 }
 
-// ---- for the editor's reader ----
-// A refusal in plain words: no code, no tool syntax (a fix is kept only when it's already plain), things by their labels.
-// `nameOf(id)` → that thing's label, or null when the word isn't an id. The tools (and the console) keep refusalText.
 const TOOLISH = /[{}[\]`]|=>|\w\s*\(|\b\w+:\s*['"\d[{tf]|throughLock|merge: true/;
 /** Ids in a sentence → names a person knows (a dotted path "lamp.light.intensity" → "Lamp's light intensity"). */
 export function namedFor(text, nameOf = () => null) {
@@ -30,7 +17,6 @@ export function namedFor(text, nameOf = () => null) {
     const n = nameOf(id); if (!n) return m;
     return path ? `${n}'s ${path.slice(1).split(".").join(" ")}` : n; });
 }
-// the fix's leading plain clauses (split at ". " / "; "), up to the first with tool syntax (a remedy is kept, not dropped whole)
 const plainFix = (fix) => { if (typeof fix !== "string" || !fix) return ""; const out = [];
   for (const c of fix.split(/(?<=[.;])\s+/)) { if (TOOLISH.test(c)) break; out.push(c); } return out.join(" ").replace(/[.;]$/, ""); };
 /** "Couldn't move the crate: …" — a refusal as a person reads it. */
@@ -56,14 +42,12 @@ export function lockVerb(req) {
   if (ops.some((o) => o?.verb === "place" || ((o?.verb === "set" || o?.verb === "delete") && ["transform", "parent"].includes(comp(o))))) return "Move";
   return "Change";
 }
-/** "This is locked. Move anyway?" */
 export const lockQuestion = (verb) => `This is locked. ${verb} anyway?`;
 /** The lock question's one line for a person: who locked it, and which thing when the lock is on a parent.
  *  The authority's full refusal (with its teaching for agents) stays in the log and the console. */
 export function lockBody(r, id, nameOf = null) {
   const k = r?.refused?.lock; const by = r?.refused?.by;
   const who = by ? ` by ${readable(by)}` : "";
-  // the locked thing by its label (nameOf), not its id; with no nameOf, readable(k) is the id
   return k && id && k !== id ? `It rides ${(nameOf && nameOf(k)) || readable(k)}, which is locked${who}.` : `Locked${who}.`;
 }
 /** The three answers, in order. `through` re-sends with throughLock (one act, the lock stays on); `cancel` writes
@@ -77,7 +61,7 @@ export const lockChoices = (verb) => [
 /** An authority warning ({id, kind, …}) as one sentence for a person or an agent. */
 export function warningText(w, nameOf = null) {
   if (!w || typeof w !== "object") return String(w);
-  const readable = (x) => (nameOf ? namedFor(x, nameOf) : readable0(x));   // a person's surface names things by label
+  const readable = (x) => (nameOf ? namedFor(x, nameOf) : readable0(x));
   const id = readable(w.id ?? "?");
   switch (w.kind) {
     case "overlap": return `${id} overlaps ${readable(w.with)} by ${w.by} m`;

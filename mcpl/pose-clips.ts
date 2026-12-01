@@ -27,7 +27,6 @@ export class PoseClips {
     return this.clips.get(path)!;
   }
 
-  // Evaluate the same retargeted Three tracks the browser mixer consumes.
   apply(animation: any, body: any, time: number, rigKey: object = body.av.vrm) {
     let bound = this.retargeted.get(rigKey);
     if (!bound) { bound = new Map(); this.retargeted.set(rigKey, bound); }

@@ -135,6 +135,14 @@ export function cdpOn(ws: WebSocket): Cdp {
   };
 }
 
+/** Runtime.evaluate awaited by value, in one command, with the page holding the expression's promise until a task after it
+ *  settles (the inspector's own hold is weak: git log -S evaluateHeld). The expression runs by indirect eval, as a script. */
+export function evaluateHeld(send: (method: string, params: Record<string, unknown>) => Promise<any>, params: Record<string, unknown>): Promise<any> {
+  const expression = `(() => { const v = (0, eval)(${JSON.stringify(String(params.expression))}); if (v instanceof Promise) { const held = (globalThis.__evaluateHeld ??= new Set()); held.add(v);
+    const drop = () => setTimeout(() => held.delete(v)); v.then(drop, drop); } return v; })()`;
+  return send("Runtime.evaluate", { ...params, expression, awaitPromise: true, returnByValue: true });
+}
+
 /** One headless page, driven over raw CDP on the runtime's own WebSocket: the way every browser suite drives Chrome.
  *  Not playwright: under Bun on Windows its launch (extra pipe descriptors Bun's spawn doesn't pass) and its connectOverCDP
  *  (its websocket transport) both hang to their timeouts (10-22, Burrow: the same launch took 112 ms under Node). The page
@@ -170,7 +178,7 @@ export async function cdpPage({ args = [] }: { args?: string[] } = {}) {
     const cdp = cdpOn(ws);
     await cdp.send("Runtime.enable"); await cdp.send("Page.enable");
     const evaluate = async (expression: string): Promise<any> => {
-      const r: any = await cdp.send("Runtime.evaluate", { expression, awaitPromise: true, returnByValue: true });
+      const r: any = await evaluateHeld(cdp.send, { expression });
       if (r.exceptionDetails) throw new Error(`evaluate: ${r.exceptionDetails.exception?.description ?? r.exceptionDetails.text}`);
       return r.result.value;
     };
