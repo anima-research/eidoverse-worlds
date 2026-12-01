@@ -1,9 +1,3 @@
-// The relay adapter's pure decision logic (admission refusals, incarnation rules), testable with no transport, sockets or clock.
-//   incarnation — the relay identity across restarts: a counter advanced at each boot + entropy, not an epoch (written
-//                 without fsync, so a power loss right after boot can repeat a count; the entropy still tells them apart)
-//   mediaGen — this participant's relay-leg generation (the credential names exactly one)
-//   nonce — a single-use credential id: a replayed bearer credential would re-admit a removed participant
-
 export interface RelayClaims {
   world: string;
   id: string;
@@ -15,11 +9,10 @@ export interface RelayClaims {
 
 export interface LiveLegState {
   world: string;
-  incarnation: string;           // the adapter's CURRENT incarnation
-  // the sequencer's live view of this identity, or undefined if absent:
-  primaryGen?: number;           // gen of the embodied world session
-  mediaGen?: number;             // gen of the CURRENT relay leg issued for id
-  usedNonces: Set<string>;       // nonces already admitted once
+  incarnation: string;
+  primaryGen?: number;
+  mediaGen?: number;
+  usedNonces: Set<string>;
 }
 
 export type Admission = { admit: true } | { admit: false; reason: string };
@@ -53,8 +46,8 @@ export function nextIncarnation(prev: string | null, entropy: string): string {
 
 /** May this listener's subscription to this speaker be active? Self-mute is pre-encode and not consulted. Fails closed. */
 export interface AudibilityState {
-  listenerConsent: boolean;      // listener-authored receive consent (default false)
-  moderatorMuted: boolean;       // global track mute (moderation)
+  listenerConsent: boolean;
+  moderatorMuted: boolean;
 }
 export const subscriptionActive = (s: AudibilityState) => s.listenerConsent && !s.moderatorMuted;
 

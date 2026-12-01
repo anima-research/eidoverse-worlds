@@ -1,8 +1,3 @@
-// server/procgroup.ts — a suite's processes, found and killed the same way on Linux, macOS and Windows.
-//   Linux:   /proc/<pid>/stat (no subprocess per suite)
-//   macOS and other POSIX: `ps -A -o pid=,pgid=,ppid=,stat=`
-//   Windows: no process groups, so a suite's processes are the tree under the pid it was started as, walked from the
-//            parent links in Win32_Process (they survive the parent's exit, so orphans still count); killed with taskkill.
 import fs from "node:fs"; import { spawn, spawnSync } from "node:child_process";
 
 export type Row = { pid: number; pgid: number; ppid: number; zombie: boolean };
@@ -13,13 +8,11 @@ export function processTable(platform: NodeJS.Platform = process.platform): Row[
   if (platform === "win32") {
     const r = spawnSync("powershell.exe", ["-NoProfile", "-Command",
       "Get-CimInstance Win32_Process | ForEach-Object { \"$($_.ProcessId) $($_.ParentProcessId)\" }"], { encoding: "utf8", timeout: 30_000 });
-    // bounded: the gate waits on this, and a stalled WMI query would freeze it
     if (r.error || r.status !== 0) console.error(`[procgroup] the Windows process table didn't answer (${r.error?.message ?? `exit ${r.status}`}); killing by tree only`);
     return parseWinTable(r.stdout ?? "");
   }
   return psTable(30_000) ?? [];
 }
-/** Linux's table from /proc, or null when there is no /proc or it can't be listed (never throws: an exit handler reads it). */
 function procTable(): Row[] | null {
   if (!fs.existsSync("/proc/self/stat")) return null;
   let names: string[]; try { names = fs.readdirSync("/proc"); } catch { return null; }
@@ -30,7 +23,6 @@ function procTable(): Row[] | null {
     } catch { return []; }
   });
 }
-/** `ps`'s table, or null when it didn't answer within `ms` or failed: unknown, never an empty table. */
 function psTable(ms: number): Row[] | null {
   const r = spawnSync("ps", ["-A", "-o", "pid=,pgid=,ppid=,stat="], { encoding: "utf8", timeout: ms, killSignal: "SIGKILL" });
   return r.error || r.status !== 0 ? null : parsePsTable(r.stdout);
@@ -57,7 +49,7 @@ export function suiteMembers(root: number, table: Row[] = processTable(), platfo
 
 /** Kill what a suite started (`root` and everything with it). Never throws: a gone process is the goal. */
 export function killSuite(root: number, sig: NodeJS.Signals, platform: NodeJS.Platform = process.platform): void {
-  if (platform !== "win32") { try { process.kill(-root, sig); } catch { /* gone */ } return; }
+  if (platform !== "win32") { try { process.kill(-root, sig); } catch { } return; }
   // Windows has no signals or groups: the root's tree first (/T), then each member by id (/T can't find orphans of a dead parent)
   const members = suiteMembers(root, processTable("win32"), "win32");
   for (const pid of (members.length ? members : [root]).reverse()) spawnSync("taskkill", ["/PID", String(pid), "/T", "/F"], { stdio: "ignore", timeout: 15_000 });
@@ -66,13 +58,12 @@ export function killSuite(root: number, sig: NodeJS.Signals, platform: NodeJS.Pl
 // ---- the gate's kill path, asynchronous end to end: on Windows a synchronous WMI query or taskkill can block forever when a
 // grandchild holds its pipe. Each child call here has a bound, past which we give up on the answer and say so.
 
-/** Run a command, give back its stdout, or null past `ms` (the command is killed and left behind; never waited on). */
 function outputOf(cmd: string, args: string[], ms: number): Promise<string | null> {
   return new Promise((res) => {
     let out = "", done = false; const end = (v: string | null) => { if (!done) { done = true; clearTimeout(t); res(v); } };
     let c: ReturnType<typeof spawn>;
     try { c = spawn(cmd, args, { stdio: ["ignore", "pipe", "ignore"], windowsHide: true }); } catch { return res(null); }
-    const t = setTimeout(() => { try { c.kill("SIGKILL"); } catch { /* gone */ } end(null); }, ms);
+    const t = setTimeout(() => { try { c.kill("SIGKILL"); } catch { } end(null); }, ms);
     c.stdout!.on("data", (b) => { out += b.toString(); });
     c.on("error", () => end(null)); c.on("exit", (code) => end(code === 0 ? out : null));
   });
@@ -83,9 +74,8 @@ const WIN_QUERY = ["-NoProfile", "-Command", "Get-CimInstance Win32_Process | Fo
 export async function processTableAsync(platform: NodeJS.Platform = process.platform, o: { ms?: number; query?: () => Promise<string | null> } = {}): Promise<Row[]> {
   return (await tableOrNull(platform, o)) ?? [];
 }
-/** The table, or null when it didn't answer in `ms` (killSuiteAsync then falls back to the root's tree). */
 async function tableOrNull(platform: NodeJS.Platform, { ms = 30_000, query }: { ms?: number; query?: () => Promise<string | null> } = {}): Promise<Row[] | null> {
-  if (platform === "linux" && !query) return processTable("linux");   // /proc reads are local files: they don't hang
+  if (platform === "linux" && !query) return processTable("linux");
   const ask = query ?? (() => platform === "win32" ? outputOf("powershell.exe", WIN_QUERY, ms) : outputOf("ps", ["-A", "-o", "pid=,pgid=,ppid=,stat="], ms));
   const out = await Promise.race([ask(), new Promise<null>((r) => setTimeout(() => r(null), ms))]);
   if (out === null) { if (platform === "win32") console.error("[procgroup] the Windows process table didn't answer in time; killing by tree only"); return null; }
@@ -111,9 +101,8 @@ export function winKillPlan(root: number, table: Row[], exited: boolean, self: n
 /** killSuite, without blocking: POSIX signals the group (a signal never blocks); Windows kills what winKillPlan finds,
  *  children first, each by its own id; only when the table doesn't answer, the still-running root's tree with taskkill /T. */
 export async function killSuiteAsync(root: number, sig: NodeJS.Signals, platform: NodeJS.Platform = process.platform, { exited = false, query, ms, taskkill = (a: string[]) => outputOf("taskkill", a, 15_000) }: { exited?: boolean | (() => boolean); query?: () => Promise<string | null>; ms?: number; taskkill?: (args: string[]) => Promise<unknown> } = {}): Promise<void> {
-  if (platform !== "win32") { try { process.kill(-root, sig); } catch { /* gone */ } return; }
+  if (platform !== "win32") { try { process.kill(-root, sig); } catch { } return; }
   const table = await tableOrNull("win32", { query, ms }), gone = () => (typeof exited === "function" ? exited() : exited);
-  // no table: the root's own tree, while the root still runs (its id is still its own; an exited root's may be someone's now)
   if (table === null) { if (!gone()) await taskkill(["/PID", String(root), "/T", "/F"]); return; }
   for (const pid of winKillPlan(root, table, gone())) await taskkill(["/PID", String(pid), "/F"]);
 }
@@ -135,29 +124,26 @@ export type AtExitWait = { left: number | null; polls: number };
 export function killSuiteAtExit(roots: number | number[], platform: NodeJS.Platform = process.platform, ms = platform === "win32" ? 5000 : 2000): AtExitWait | undefined {
   const ids = [roots].flat();
   if (platform !== "win32") {
-    for (const r of ids) try { process.kill(-r, "SIGKILL"); } catch { /* gone */ }
+    for (const r of ids) try { process.kill(-r, "SIGKILL"); } catch { }
     const end = performance.now() + ms, nap = new Int32Array(new SharedArrayBuffer(4));
     let live: number[] | null = ids.length ? null : [], polls = 0;
     while (ids.length && performance.now() < end) {
-      // /proc where there is one, else `ps`, also on a Linux without /proc (review #395 r3 1). A failed or late `ps` is
-      // unknown, not gone: poll again until the bound; each call gets only the time that's left
       const t = (platform === "linux" ? procTable() : null) ?? psTable(Math.max(1, Math.ceil(end - performance.now()))); polls++;
       if (t) live = ids.filter((r) => suiteMembers(r, t, platform).length);
       if (live?.length === 0) return { left: 0, polls };
       Atomics.wait(nap, 0, 0, 10);   // synchronous on purpose: an "exit" handler has no event loop left, and the signal handlers call process.exit next
     }
-    // the bound ran out: say so, with the group ids for `kill -9 -<id>`, or the exit looks like a clean one (review #395)
     if (live?.length !== 0) console.error(live === null ? `[procgroup] the process table gave no answer in the ${ms} ms wait. Process groups ${ids.join(" ")} may still have members.`
       : `[procgroup] the ${ms} ms wait ran out. The last successful read found members in ${live.length} of ${ids.length} process groups: ${live.join(" ")}.`);
     return { left: live === null ? null : live.length, polls };
   }
   if (!ids.length) return;
-  try { spawnSync("taskkill", [...ids.flatMap((p) => ["/PID", String(p)]), "/T", "/F"], { stdio: "ignore", windowsHide: true, timeout: ms }); } catch { /* gone */ }
+  try { spawnSync("taskkill", [...ids.flatMap((p) => ["/PID", String(p)]), "/T", "/F"], { stdio: "ignore", windowsHide: true, timeout: ms }); } catch { }
 }
 /** A child that isn't a group leader (spawned without `detached`): the child itself on POSIX, its whole tree on Windows,
  *  where a browser's or server's own children outlive a plain kill. Never blocks, and never aims at an exited child's id. */
 export function killChild(p: { pid?: number; exitCode?: number | null; signalCode?: string | null; kill(): void } | null): void {
   if (!p || p.exitCode != null || p.signalCode != null) return;
   if (process.platform === "win32" && typeof p.pid === "number") void killSuiteAsync(p.pid, "SIGKILL", "win32", { exited: () => p.exitCode != null || p.signalCode != null });
-  try { p.kill(); } catch { /* gone */ }
+  try { p.kill(); } catch { }
 }

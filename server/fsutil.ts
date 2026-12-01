@@ -1,6 +1,3 @@
-// Filesystem idioms: write-then-rename helpers (the fsynced replace is durable.ts replaceDurable). The fs is injectable so a
-// caller's crash atomicity is testable.
-
 import fs, { writeFileSync, renameSync } from "node:fs";
 import { dirname } from "node:path";
 import { randomBytes } from "node:crypto";
@@ -26,10 +23,10 @@ export function atomicWrite(
 /** A private file (0600), written atomically: a fresh random temp made with "wx" (a planted temp or symlink is never followed),
  *  and a symlink at the target refused rather than replaced. */
 export function writePrivate(path: string, data: string) {
-  let link = false; try { link = fs.lstatSync(path).isSymbolicLink(); } catch { /* absent: fine */ }
+  let link = false; try { link = fs.lstatSync(path).isSymbolicLink(); } catch { }
   if (link) throw new Error(`${path} is a symlink: refused (remove it, then try again)`);
   const tmp = `${path}.${randomBytes(8).toString("hex")}.tmp`, fd = fs.openSync(tmp, "wx", 0o600);
   try { writeAll(fd, Buffer.from(data, "utf8")); fs.fsyncSync(fd); fs.closeSync(fd); fs.renameSync(tmp, path); }
-  catch (e) { try { fs.closeSync(fd); } catch { /* closed */ } try { fs.unlinkSync(tmp); } catch { /* gone */ } throw e; }
+  catch (e) { try { fs.closeSync(fd); } catch { } try { fs.unlinkSync(tmp); } catch { } throw e; }
   syncDir(dirname(path));
 }

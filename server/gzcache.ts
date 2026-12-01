@@ -1,6 +1,3 @@
-// The gzip copies serveFrom (routes.ts) hands out, bounded: a byte budget for the copies kept (least recently served go
-// first) and a size past which a file is not gzipped in-process at all (the gzip runs on the serving thread).
-
 import { envNumber } from "./limits.ts";
 
 /** GZIP_CACHE_MB: gzip copies kept in memory, in MB (default 256: the client's code plus some fifty 10 MB avatars, gzipped).
@@ -12,7 +9,7 @@ export const gzConfig = {
   maxFile: envNumber("GZIP_MAX_MB", 32, (n) => n >= 0) * 1_000_000,
 };
 
-const cache = new Map<string, { mtime: number; gz: Uint8Array }>();   // insertion order = least recently served first
+const cache = new Map<string, { mtime: number; gz: Uint8Array }>();
 let held = 0;
 
 /** Whether a file of `size` bytes may be gzipped here at all. */
@@ -33,6 +30,5 @@ export function gzipOf(path: string, mtime: number, size: number, read: () => Ui
   return gz;
 }
 
-/** For tests and diagnostics. */
 export const gzStats = () => ({ entries: cache.size, bytes: held });
 export function gzReset() { cache.clear(); held = 0; }
