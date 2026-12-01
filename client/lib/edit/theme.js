@@ -1,29 +1,21 @@
-// theme — build mode's look: a dark-grey utilitarian editor (Blender / Godot / Maya family) where the
-// WORLD is the only colour. Colour in the chrome means exactly one of: selection/focus (accent), an axis (x/y/z),
-// danger, a driven value, or "only you" (mine).
-//
-// Two surfaces read these values: the desktop CSS (client/index.html, the `--e-*` block) carries them as literals —
-// test/client/edittheme-test.ts fails on any difference — and the VR painter (paint.js) imports them. Change a value
-// here and in the CSS block together.
-
 export const EDIT = Object.freeze({
-  bg0: '#161618',        // rails, top bar, the outermost chrome
-  bg1: '#1e1e21',        // panel body
-  bg2: '#26262a',        // section header bars
-  well: '#121214',       // input fields (sunken)
-  line: '#2f2f35',       // separators, field edges
-  hover: '#2c2c31',      // row / button hover
-  press: '#36363c',      // pressed button, active tool
-  text: '#d8d8dc',       // values, titles
-  dim: '#8e8e96',        // labels
-  faint: '#5e5e66',      // hints, placeholders, units
-  accent: '#4d8ae0',     // selection, focus ring, active toggle, checked box (NOT the HUD's teal)
-  accentBg: 'rgba(77,138,224,.18)',   // a selected row
-  x: '#e06a62', y: '#82c45e', z: '#5f95e8',   // axis labels; the gizmo agrees
-  danger: '#e07a72',     // destructive actions (quiet style)
-  driven: '#c9a24a',     // a value a motion comp drives (the rest pose is shown): the ~ marker
-  drivenEdge: 'rgba(201,162,74,.45)',   // …and the driven FIELD's edge — toned, so three driven axes don't out-shout their x/y/z labels
-  mine: '#b08ad8',       // "only you": a view switch nobody else sees (the eye), never a shared state
+  bg0: '#161618',
+  bg1: '#1e1e21',
+  bg2: '#26262a',
+  well: '#121214',
+  line: '#2f2f35',
+  hover: '#2c2c31',
+  press: '#36363c',
+  text: '#d8d8dc',
+  dim: '#8e8e96',
+  faint: '#5e5e66',
+  accent: '#4d8ae0',
+  accentBg: 'rgba(77,138,224,.18)',
+  x: '#e06a62', y: '#82c45e', z: '#5f95e8',
+  danger: '#e07a72',
+  driven: '#c9a24a',
+  drivenEdge: 'rgba(201,162,74,.45)',
+  mine: '#b08ad8',
 });
 
 /** The CSS custom property a token is written to: accentBg → --e-accent-bg. */
@@ -31,10 +23,10 @@ export const cssVar = (k) => `--e-${k.replace(/[A-Z]/g, (c) => '-' + c.toLowerCa
 
 /** The VR painter's floor: canvas px at 900 px/m. */
 export const EDIT_VR = Object.freeze({
-  rowH: 46,       // a painted row; its hit targets are >= minHit tall (the tree's disclosure and ☑ are narrower: widgets.js)
-  minHit: 34,     // ≈ 3.8 cm — a laser you can land
+  rowH: 46,
+  minHit: 34,
   minLine: 2,     // a 1-px line shimmers on a resampled quad
-  minText: 17,    // ≈ 1.9 cm, ~1.3° at arm's length
+  minText: 17,
   pad: 12,
   labelFrac: 0.38, labelMin: 72, labelMax: 170, gutter: 8,
 });

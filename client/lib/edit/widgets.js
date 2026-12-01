@@ -1,24 +1,10 @@
-// widgets — the ONE field → widget table every panel surface reads (fieldpanels.js declares the field specs).
-// Three surfaces draw a field: the desktop frame (DOM), the legacy VR quad (a canvas in the panels' skin) and build
-// mode's VR quad (a canvas under theme.js's VR floor). Every field type is ONE entry here:
-//
-//   WIDGETS[t] = { dom(f, D), legacy(f, P), edit(f, P), editH?(f, S), row? }
-//
-// dom builds the row's control into D.row and sets row.update; legacy and edit paint into P.g and push hit REGIONS
-// ({x, y, w, h, action, payload?, slider?}) that xrpanels.js dispatches as the DOM control does. D is the desktop
-// surface (row, label, edit(), the frame's stepper/pop/menu makers); P is a canvas surface (fieldpanels.js builds the
-// legacy one, paint.js the edit one). paintFields(fields, S) is the one canvas walk both share. The two canvas looks
-// differ in places (layout() below); kept, not reconciled. The facts a widget reads (step, dp, unit, deg, min, max,
-// options, def) come from the descriptor's `ui` facts (shared/descriptors.js) via editschema; FACTS reads them.
-// test/client/panels-schema-test.ts and test/client/edittheme-test.ts hold every surface to this table.
-
 import { svg as strokeSvg, rsvg, has as hasIcon, fsvg, hasFill, hasLine, stroke as strokeIcon } from '../ui/icons.js';
 import { EDIT as T, EDIT_VR as V, pictoRuns, hasPicto } from './theme.js';
 import { KEYHINTS, withKeys } from './keyhints.js';
 
 export const R2D = 180 / Math.PI;
 export const iconSvg = (name, size = 18) => (hasIcon(name) ? strokeSvg(name, size) : hasFill(name) ? fsvg(name, size) : '');
-const IN = (V.rowH - V.minHit) / 2;            // edit: a target's inset inside its row → exactly minHit tall
+const IN = (V.rowH - V.minHit) / 2;
 const hslInt = (h, s, l) => {
   const a = s * Math.min(l, 1 - l), f = (n) => { const k = (n + h / 30) % 12; return Math.round(255 * (l - a * Math.max(-1, Math.min(k - 3, 9 - k, 1)))); };
   return (f(0) << 16) | (f(8) << 8) | f(4);
@@ -39,15 +25,14 @@ function noteRecent(c) {
   recent = [c, ...recentColours().filter((x) => x !== c)].slice(0, RECENT_MAX);
   try { localStorage.setItem(RECENT_KEY, JSON.stringify(recent)); } catch {}
 }
-const PAL = [0xffffff, 0xffd9a0, 0xff8a5c, 0xe05a5a, 0x7cc47c, 0x5fa8ff, 0xb48cff, 0x202020];   // the keyboard-free colour picks, both canvas looks
-const ACTION_ICON = { '✕': 'x' };             // row-action labels that are glyphs → the icon set (edit)
-const TILE_COLS = 3;                           // edit: a tiles field three across (≈ 160 px each on a 522 quad)
+const PAL = [0xffffff, 0xffd9a0, 0xff8a5c, 0xe05a5a, 0x7cc47c, 0x5fa8ff, 0xb48cff, 0x202020];
+const ACTION_ICON = { '✕': 'x' };
+const TILE_COLS = 3;
 
 /** The descriptor facts every surface reads the same way (step/dp/unit/deg on a number, the slider's range, a colour's
  *  hex, a reference's face, a console's last line). The canvas painters and the DOM stepper all read through here, so a
  *  default (step 0.1, dp 2, a slider 0..1 by 0.01) is stated once. */
 export const FACTS = {
-  // a stepper's bump is on the WIRE scale (radians for a degree field): the dispatcher adds it to the current value
   delta: (f) => (f.deg ? (f.step ?? 1) / R2D : (f.step ?? 0.1)),
   range: (f) => ({ lo: f.min ?? 0, hi: f.max ?? 1, st: f.step ?? 0.01, dp: f.dp ?? 2, unit: f.unit ?? '' }),
   hex: (v) => '#' + (v ?? 0xffffff).toString(16).padStart(6, '0'),
@@ -83,18 +68,16 @@ export function trimNum(v, dp = 2) {
   return s === '-0' ? '0' : s;
 }
 
-const treeScroll = new Map();   // a tree field's scroll position, by its key, across rebuilds
-let treeDrag = null;   // the tree row being dragged (id), across the dragstart → drop pair
+const treeScroll = new Map();
+let treeDrag = null;
 
-// ---------------------------------------------------------------- a list / tree row, per canvas look
 const ROW = {
   legacy(r, parent, P) { const { g, regions, C, font, pad, width, rowH, y } = P;
     const tree = parent.t === 'tree';
     const ind = tree ? (r.depth ?? 0) * 18 : 0;
     g.fillStyle = r.active ? 'rgba(143,232,200,0.16)' : C.row;
     g.fillRect(pad, y + 2, width - pad * 2, rowH - 4);
-    const lx = pad + 10 + ind + (tree ? 26 : 0);   // a tree row's name starts after its enabled column
-    // the text stops short of the row's right-hand targets (the eye and the lock), however deep or long
+    const lx = pad + 10 + ind + (tree ? 26 : 0);
     const stop = tree ? width - pad - 34 - (r.mine != null ? 40 : 0) - 8 : width - pad;
     const fit = (t, w) => { t = String(t); if (w <= 0) return ''; if (g.measureText(t).width <= w) return t; while (t.length && g.measureText(t + '…').width > w) t = t.slice(0, -1); return t ? t + '…' : ''; };
     font(15, r.active ? 600 : 400); g.fillStyle = r.off ? C.label : C.text;
@@ -107,11 +90,11 @@ const ROW = {
       if (sub) g.fillText(sub, sx, y + rowH * 0.62);
     }
     regions.push({ x: pad, y, w: width * 0.6, h: rowH, action: parent.k ?? 'row', payload: r.id });
-    if (tree && r.kids) {   // a disclosure glyph, its own hit region ahead of the row's
+    if (tree && r.kids) {
       font(13); g.fillStyle = C.label; g.fillText(r.open === false ? '▸' : '▾', pad + ind - 4, y + rowH * 0.62);
       regions.unshift({ x: pad + ind - 8, y, w: 16, h: rowH, action: 'open', payload: r.id });
     }
-    if (tree && r.enabled != null) {   // ☑ ahead of the row's own region, like the disclosure
+    if (tree && r.enabled != null) {
       const s = 18, bx = pad + 10 + ind, by = y + (rowH - s) / 2;
       g.strokeStyle = C.label; g.lineWidth = 2; g.strokeRect(bx, by, s, s);
       if (r.enabled) { g.strokeStyle = C.accent; g.lineWidth = 3; g.beginPath(); g.moveTo(bx + s * 0.2, by + s * 0.55); g.lineTo(bx + s * 0.45, by + s * 0.8); g.lineTo(bx + s * 0.85, by + s * 0.2); g.stroke(); }
@@ -119,7 +102,7 @@ const ROW = {
     }
     if (tree) {
       const bw = 34, bx = width - pad - bw;
-      if (r.mine != null) {   // the eye, left of the lock: tinted when on, "only you"
+      if (r.mine != null) {
         const ex = bx - bw - 6;
         g.fillStyle = r.mine ? C.mine : '#2a3342'; g.fillRect(ex, y + 7, bw, rowH - 14);
         g.save(); g.translate(ex + bw / 2, y + rowH / 2); g.strokeStyle = r.mine ? '#14100c' : C.text; strokeIcon(g, r.mine ? 'eyeOff' : 'eye', 20, 2); g.restore();
@@ -148,13 +131,12 @@ const ROW = {
     const ind = tree ? (r.depth ?? 0) * 18 : 0;
     if (r.active) { fill(g, T.accentBg, 0, y, width, rowH); fill(g, T.accent, 0, y, 3, rowH); }
     else if (r.multi) fill(g, T.accentBg, 0, y, width, rowH);
-    if (tree) for (let d = 1; d <= (r.depth ?? 0); d++) fill(g, T.line, pad + d * 18 - 9, y, V.minLine, rowH);   // indent guides
-    const x0 = pad + ind + (tree ? 22 + 30 : 8);   // a tree row's name starts after its enabled column, box or not
+    if (tree) for (let d = 1; d <= (r.depth ?? 0); d++) fill(g, T.line, pad + d * 18 - 9, y, V.minLine, rowH);
+    const x0 = pad + ind + (tree ? 22 + 30 : 8);
     font(V.minText, r.active ? 600 : 400);
     const lockW = tree && r.locked != null ? V.minHit + 8 : 0;
     const eyeW = tree && r.mine != null ? V.minHit + 8 : 0;
     let right = width - pad - lockW - eyeW;
-    // row actions (lists): quiet buttons at the right end, full-height targets
     if (!tree) {
       for (const a of [...(r.actions ?? [])].reverse()) {
         const ic = ACTION_ICON[a.label];
@@ -171,32 +153,31 @@ const ROW = {
       font(V.minText); text(g, [r.sub, ...(r.badges ?? [])].filter(Boolean).join(' · '), x0 + lw + 10, y + rowH / 2, T.dim, right - (x0 + lw + 10) - 8);
     }
     regions.push({ x: pad, y, w: width * 0.6, h: rowH, action: parent.k ?? 'row', payload: r.id });
-    if (tree && r.kids) {   // the disclosure: its own target ahead of the row's (legacy order)
+    if (tree && r.kids) {
       icon(g, r.open === false ? 'chevronRight' : 'chevronDown', pad + ind + 9, y + rowH / 2, 18, T.dim);
       regions.unshift({ x: pad + ind - 8, y, w: Math.max(28, 16), h: rowH, action: 'open', payload: r.id });
     }
-    if (tree && r.enabled != null) {   // ☑ ahead of the row's own target (and after the disclosure's)
+    if (tree && r.enabled != null) {
       const s = 24, bx = pad + ind + 24, by = y + rowH / 2 - s / 2;
       if (r.enabled) { box(g, bx, by, s, s, T.accent, null, 4); icon(g, 'check', bx + s / 2, by + s / 2, 18, '#ffffff', 3); }
       else box(g, bx, by, s, s, T.well, T.dim, 4);
       if (r.offable !== false) regions.unshift({ x: bx - 4, y: y + IN, w: s + 8, h: V.minHit, action: 'enable', payload: { id: r.id, on: !r.enabled } });
     }
-    if (tree && r.mine != null) {   // the eye, left of the lock: tinted when on ("only you")
+    if (tree && r.mine != null) {
       const bx = width - pad - lockW - V.minHit, by = y + IN;
       if (r.mine) box(g, bx, by, V.minHit, V.minHit, T.press, null);
       icon(g, r.mine ? 'eyeOff' : 'eye', bx + V.minHit / 2, by + V.minHit / 2, 20, r.mine ? T.mine : T.dim);
       regions.push({ x: bx, y: by, w: V.minHit, h: V.minHit, action: 'myhide', payload: r.id });
     }
-    if (tree && r.locked != null) {   // always drawn in VR (no hover); ON = accent
+    if (tree && r.locked != null) {
       const bx = width - pad - V.minHit, by = y + IN;
       if (r.locked) box(g, bx, by, V.minHit, V.minHit, T.press, null);
       icon(g, r.locked ? 'lock' : 'lockOpen', bx + V.minHit / 2, by + V.minHit / 2, 20, r.locked ? T.accent : T.dim);
-      if (r.lockable !== false) regions.push({ x: bx, y: by, w: V.minHit, h: V.minHit, action: 'lock', payload: r.id });   // drawn, but not offered above my rank
+      if (r.lockable !== false) regions.push({ x: bx, y: by, w: V.minHit, h: V.minHit, action: 'lock', payload: r.id });
     }
   },
 };
 
-// ---------------------------------------------------------------- the table
 export const WIDGETS = {
   info: {
     dom(f, D) { const { row, setLabel, ro, el, put } = D;
@@ -217,7 +198,6 @@ export const WIDGETS = {
   },
   log: {
     dom(f, D) { const { row, el } = D;
-      // a scrolling monospace tail (a script console): follows the bottom unless you scrolled up to read
       const pre = el('pre', 'sp-log');
       const put = (nf) => {
         const atBottom = pre.scrollHeight - pre.scrollTop - pre.clientHeight < 8;
@@ -230,27 +210,23 @@ export const WIDGETS = {
       row.update = (nf) => put(nf);
     },
     legacy(f, P) { const { g, C, font, pad, rowH, y } = P;
-      font(13); g.fillStyle = C.label; g.fillText(FACTS.lastLine(f).slice(0, 44), pad, y + rowH * 0.6); // newest line only: a quad has no scrollback
+      font(13); g.fillStyle = C.label; g.fillText(FACTS.lastLine(f).slice(0, 44), pad, y + rowH * 0.6);
     },
     edit(f, P) { const { g, mid, pad, width, font, text } = P;
-      font(); text(g, FACTS.lastLine(f), pad, mid, T.dim, width - pad * 2); // newest line: a quad has no scrollback
+      font(); text(g, FACTS.lastLine(f), pad, mid, T.dim, width - pad * 2);
     },
   },
   num: {
     dom(f, D) { const { row, label, setLabel, edit, ro, el, stepper } = D;
       const st = stepper(f.value ?? 0, f, (v, o) => edit(f.k, v, null, o));
-      // driven: a `~` inside the field's left end (the label keeps its axis colour); click goes to the driver's card
       if (f.driven && ro.icons) { const d = el('span', 'sp-drv', '~'); d.title = `driven by ${f.drivenBy ? `its ${f.drivenBy} (${f.driven})` : f.driven} — click to go to its card`;
         d.style.cursor = 'pointer'; d.onpointerdown = (e) => e.stopPropagation(); d.onclick = (e) => { e.stopPropagation(); edit('goto', f.driven); }; st.prepend(d); }
       row.append(st); row._st = st;
       row.update = (nf) => { setLabel(nf); st.update(nf); };
-      if (label && ro.icons && !f.disabled) {   // edit chrome: the channel's name is a handle too
+      if (label && ro.icons && !f.disabled) {
         label.classList.add('sp-chan');
-        // a scrub on a selected channel moves every selected channel by the same amount (Maya's channel box)
         st.key = f.k; st.commitRun = (pairs) => edit('__run', pairs);
         st.peers = () => (row.classList.contains('chan-sel') ? [...(row.parentElement?.querySelectorAll('.sp-row.chan-sel') ?? [])].map((r) => r._st).filter((x) => x && x !== st) : []);
-        // selecting channels, as in Maya's channel box: a click selects one; Ctrl toggles one; Shift selects
-        // the run from the last one clicked
         const chans = () => [...(row.parentElement?.children ?? [])].filter((r) => r.classList?.contains('sp-row') && r.querySelector('.sp-chan'));
         const selectRun = (a, b, keep) => { const L = chans(); const i = L.indexOf(a), j = L.indexOf(b); if (i < 0 || j < 0) return;
           if (!keep) for (const r of L) r.classList.remove('chan-sel'); for (let k = Math.min(i, j); k <= Math.max(i, j); k++) L[k].classList.add('chan-sel'); };
@@ -263,9 +239,8 @@ export const WIDGETS = {
           if (!only) row.classList.add('chan-sel');
           if (row.parentElement) row.parentElement._chanAnchor = row;
         };
-        st.bindScrub(label, (e) => { if (label._ranged) { label._ranged = false; return; } selectKey(e); });   // a click on the name
-        st.onSelectKey = selectKey;   // Shift/Ctrl-click on the value box
-        // dragging UP or DOWN a name OR a value box selects the run under the pointer (sideways is still the scrub)
+        st.bindScrub(label, (e) => { if (label._ranged) { label._ranged = false; return; } selectKey(e); });
+        st.onSelectKey = selectKey;
         const rangeDrag = (src) => src.addEventListener('pointerdown', (e) => { if (e.button !== 0) return; const y0 = e.clientY, x0 = e.clientX, keep = e.ctrlKey || e.metaKey;   // keys: selectExtend
           const move = (ev) => { if (!src._ranging) { if (Math.abs(ev.clientY - y0) < 6 || Math.abs(ev.clientY - y0) < Math.abs(ev.clientX - x0)) return; src._ranging = true; src._ranged = true; src.blur?.(); }
             const over = document.elementFromPoint(x0, ev.clientY)?.closest?.('.sp-row'); if (over && chans().includes(over)) { selectRun(row, over, keep); row.parentElement._chanAnchor = row; } };
@@ -283,14 +258,12 @@ export const WIDGETS = {
   },
   range: {
     dom(f, D) { const { row, setLabel, edit, el } = D;
-      // the house <input type=range> (index.html styles it; --p drives the progress fill)
       const { lo, hi, st, dp } = FACTS.range(f);
       const sl = el('input', 'sp-range'); sl.type = 'range'; sl.min = lo; sl.max = hi; sl.step = st; sl.value = f.value ?? lo;
       const out = el('span', 'sp-range-val', `${trimNum(+sl.value, dp)}${f.unit ?? ''}`);
       const paint = () => sl.style.setProperty('--p', `${((sl.value - lo) / (hi - lo || 1)) * 100}%`);
       paint();
       const face = () => { paint(); out.textContent = `${trimNum(+sl.value, dp)}${f.unit ?? ''}`; };
-      // the panels contract: a drag PREVIEWS (opts.live), the release commits once
       sl.oninput = () => { face(); edit(f.k, +sl.value, null, { live: true }); };
       sl.onchange = () => { face(); edit(f.k, +sl.value); };
       row.update = (nf) => { setLabel(nf); if (document.activeElement !== sl) { sl.value = nf.value ?? lo; face(); } };
@@ -304,7 +277,6 @@ export const WIDGETS = {
       g.fillStyle = C.accent; roundRect(g, vx, ty - 4, Math.max(8, tw * frac), 8, 4); g.fill();
       g.beginPath(); g.arc(vx + tw * frac, ty, 9, 0, Math.PI * 2); g.fillStyle = C.text; g.fill();
       font(15); g.fillStyle = C.text; g.textAlign = 'right'; g.fillText(`${trimNum(v, dp)}${f.unit ?? ''}`, width - pad, y + rowH * 0.62); g.textAlign = 'left';
-      // one region for the whole track: the hit's fraction along it is the value
       regions.push({ x: vx - 6, y: y + 4, w: tw + 12, h: rowH - 8, action: f.k, slider: { lo, hi, st } });
     },
     edit(f, P) { const { g, regions, X, W, mid, y, pad, width, font, text, box } = P;
@@ -319,7 +291,7 @@ export const WIDGETS = {
     },
   },
   vec3: {
-    editH: (_f, S) => S.rowH * 3,                     // one line per axis, labelled x/y/z
+    editH: (_f, S) => S.rowH * 3,
     dom(f, D) { const { row, setLabel, edit, el, stepper } = D;
       const box = el('span', 'sp-vec');
       let cur = [...(f.value ?? [0, 0, 0])];
@@ -346,7 +318,7 @@ export const WIDGETS = {
     },
   },
   enum: {
-    editH: (f, S) => { S.font(); return S.rowH * S.enumLines(S.g, f, S.vw).length; },   // its pills wrap instead of falling off
+    editH: (f, S) => { S.font(); return S.rowH * S.enumLines(S.g, f, S.vw).length; },
     dom(f, D) { const { row, setLabel, edit, el } = D;
       const sel = el('select', 'sp-enum');
       sel.disabled = !!f.disabled;
@@ -417,7 +389,6 @@ export const WIDGETS = {
       g.fillStyle = FACTS.hex(f.value);
       g.fillRect(vx, y + 7, s * 1.6, s);
       g.strokeStyle = C.label; g.lineWidth = 1; g.strokeRect(vx, y + 7, s * 1.6, s);
-      // an 8-swatch palette: the keyboard-free way to pick a color
       let bx = vx + s * 1.6 + 8;
       for (const c of PAL) {
         g.fillStyle = FACTS.hex(c);
@@ -433,7 +404,7 @@ export const WIDGETS = {
       const cw = Math.max(20, Math.min(30, Math.floor((W - sw - 10) / PAL.length) - 4));
       for (const c of PAL) {
         box(g, bx, y + IN + (V.minHit - cw) / 2, cw, cw, FACTS.hex(c), c === f.value ? T.accent : T.line);
-        regions.push({ x: bx - 2, y: y + IN, w: cw + 4, h: V.minHit, action: f.k, payload: c });   // the target is the row's height, not the chip's
+        regions.push({ x: bx - 2, y: y + IN, w: cw + 4, h: V.minHit, action: f.k, payload: c });
         bx += cw + 4;
       }
     },
@@ -443,14 +414,11 @@ export const WIDGETS = {
       const inp = el('input');
       inp.type = 'checkbox';
       inp.checked = !!f.value;
-      inp.indeterminate = !!f.mixed;   // mixed: some of the selection are, some aren't (the box shows a dash)
+      inp.indeterminate = !!f.mixed;
       inp.disabled = !!f.disabled;
-      // a clicked box keeps what it was clicked to until the record agrees, `settle` bumps (its answer landed, a
-      // refusal too) or 3 s pass; else every repaint would put it back before the authority's answer folds in
       let pending = null, rec = !!f.value, settle = f.settle;
       inp.onchange = () => { inp.indeterminate = false; pending = { v: inp.checked, until: performance.now() + 3000 }; edit(f.k, inp.checked);
         setTimeout(() => { if (pending && performance.now() >= pending.until) { pending = null; inp.checked = rec; } }, 3050); };
-      // a mouse click must not leave focus here (a focused input holds the panel's repaint and stops the world's keys)
       inp.onmousedown = (e) => e.preventDefault();
       row.append(inp);
       row.update = (nf) => { setLabel(nf); const v = !!nf.value; rec = v;
@@ -481,13 +449,12 @@ export const WIDGETS = {
   },
   text: {
     dom(f, D) { const { row, setLabel, edit, el } = D;
-      // multiline (a sign's words): a textarea, committed on blur or Ctrl+Enter
       const inp = f.multiline ? el('textarea', 'sp-text sp-textarea') : el('input', 'sp-text');
       if (f.multiline) { inp.rows = 4; inp.style.cssText = 'width:100%;min-height:4.5em;resize:vertical;font:inherit;font-size:12px';
         inp.addEventListener('keydown', (e) => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { inp.blur(); e.stopPropagation(); } else if (e.key !== 'Escape') e.stopPropagation(); });   // keys: jsonCommit
         inp.title = withKeys(f.hint, 'jsonCommit'); }
       else if (f.hint) inp.title = f.hint;
-      let base = f.value ?? '';   // what Esc restores — the CURRENT value, refreshed by update() (the closure's f is the value at build time)
+      let base = f.value ?? '';
       inp.value = base;
       inp.disabled = !!f.disabled;
       if (f.placeholder) inp.placeholder = f.placeholder;
@@ -508,9 +475,6 @@ export const WIDGETS = {
   },
   json: {
     dom(f, D) { const { row, setLabel, edit, el } = D;
-      // a component as JSON: multi-line, checked as you type (red = won't commit), commits on
-      // blur or Ctrl/Cmd+Enter, Esc reverts. `collapsed` tucks it behind a { } toggle — the
-      // escape hatch under a typed group, for keys its fields don't speak for.
       const wrap = el('div', 'sp-json');
       const tog = el('button', 'sp-json-tog', '{ } JSON');
       const ta = el('textarea', 'sp-json-ta'); ta.spellcheck = false; ta.disabled = !!f.disabled; ta.title = withKeys(f.hint, 'jsonCommit');
@@ -545,14 +509,12 @@ export const WIDGETS = {
   },
   ref: {
     dom(f, D) { const { row, setLabel, edit, el } = D;
-      // a reference to another entity (its id, or null): the button arms a pick; the next thing clicked, a tree row or
-      // the thing in the world, becomes the target
       const wrap = el('div', 'sp-ref');
       const name = el('button', `sp-btn sp-ref-name${f.arming ? ' arming' : ''}`,
         FACTS.ref(f));
       name.disabled = !!f.disabled;
       name.title = f.value ? `target: ${f.value} — click to re-pick` : 'click, then click the target';
-      name.onclick = () => edit(f.k);                       // arm / cancel (panels.js toggles)
+      name.onclick = () => edit(f.k);
       wrap.append(name);
       if (f.value != null && !f.arming) {
         const clr = el('button', 'sp-btn sp-ref-clear', '✕');
@@ -569,7 +531,6 @@ export const WIDGETS = {
       };
     },
     legacy(f, P) { const { g, regions, C, font, vx, rowH, y } = P;
-      // the name box arms the laser-pick; the next thing selected names the target
       const txt = FACTS.ref(f);
       const bw = Math.max(120, txt.length * 8 + 24);
       g.fillStyle = f.arming ? C.accent : C.row;
@@ -577,7 +538,7 @@ export const WIDGETS = {
       font(15); g.fillStyle = f.arming ? '#14100c' : C.text;
       g.fillText(txt, vx + 10, y + rowH * 0.62);
       regions.push({ x: vx, y: y + 6, w: bw, h: rowH - 12, action: f.k });
-      if (f.value != null && !f.arming) {                 // a ✕ to clear
+      if (f.value != null && !f.arming) {
         const cx = vx + bw + 8;
         g.fillStyle = C.danger; font(15, 600);
         g.fillText('✕', cx, y + rowH * 0.62);
@@ -600,13 +561,12 @@ export const WIDGETS = {
   btn: {
     dom(f, D) { const { row, edit, el } = D;
       const b = el('button', `sp-btn${f.danger ? ' danger' : ''}${f.icon ? ' sp-btn-ico' : ''}`);
-      const txt = el('span', '', f.label); txt.hidden = !f.label;   // an icon-only button: no empty span to push the glyph off centre
+      const txt = el('span', '', f.label); txt.hidden = !f.label;
       let ico = f.icon ?? null; if (ico) b.innerHTML = iconSvg(ico, 14);
       b.append(txt);
       b.disabled = !!f.disabled; b.classList.toggle('on', !!f.on); if (!f.label && f.hint) b.title = f.hint;
       b.onclick = () => edit(f.k);
       row.append(b);
-      // an icon toggle (the eye, the padlock) must redraw its picture, not only its words
       row.update = (nf) => { txt.textContent = nf.label; txt.hidden = !nf.label; b.classList.toggle('on', !!nf.on); if (!nf.label && nf.hint) b.title = nf.hint;
         if ((nf.icon ?? null) !== ico) { ico = nf.icon ?? null; b.querySelector('svg')?.remove(); if (ico) b.insertAdjacentHTML('afterbegin', iconSvg(ico, 14)); } };
     },
@@ -634,8 +594,6 @@ export const WIDGETS = {
   },
   pop: {
     dom(f, D) { const { row, edit, el, openPop } = D;
-      // one button that opens a searchable list (Add Component): {label, items:[{k, label, category, hint, keywords,
-      // chip, disabled}], recentKey}. Typing filters on name, keywords and hint, Enter takes the first, Esc or a click outside closes.
       const b = el('button', `sp-btn sp-pop-btn${f.icon ? ' sp-btn-ico' : ''}`, f.label);
       if (f.icon) b.insertAdjacentHTML('afterbegin', iconSvg(f.icon, 14));
       b.title = f.hint ?? '';
@@ -665,7 +623,6 @@ export const WIDGETS = {
         box.append(b);
       }
       row.append(box);
-      // a hint is not shape (the station tile's names the selected thing): kept current in place
       row.update = (nf) => {
         const byV = new Map((nf.options ?? []).map((o) => [String(o.v), o]));
         for (const b of box.querySelectorAll('.sp-tile')) {
@@ -676,7 +633,6 @@ export const WIDGETS = {
       };
     },
     legacy(f, P) { const { g, regions, C, font, pad, width, rowH, y } = P;
-      // legacy quads: the tiles as one line of pills (edit chrome paints a grid)
       let bx = pad;
       for (const o of f.options ?? []) {
         const lab = String(o.label ?? o.v); const bw = Math.max(40, lab.length * 8 + 16);
@@ -691,7 +647,6 @@ export const WIDGETS = {
       }
     },
     edit(f, P) { const { g, regions, mid, y, pad, width, rowH, font, text, box, icon } = P;
-      // the grid the desktop draws, three across; armed = press fill + an accent glyph (the tool rail's look)
       const opts = f.options ?? [];
       if (!opts.length) { font(); text(g, f.empty ?? 'nothing here', pad, mid, T.dim, width - pad * 2); return; }
       const gap = 6, tw = Math.floor((width - pad * 2 - gap * (TILE_COLS - 1)) / TILE_COLS);
@@ -712,18 +667,15 @@ export const WIDGETS = {
   group: {
     dom(f, D) { const { row, edit, ro, el, put } = D;
       row.classList.add(f.open === false ? 'closed' : 'open');
-      // the card's title: the fold arrow, then its provenance pill at the FRONT (it matters more
-      // than the name), then the name
       const DOT = { draft: ['draft', 'a draft component: not part of the engine yet (it can still change); unproven: this client reads it, the engine doesn\'t'], trusted: ['trusted here', 'not engine-official, but used and trusted in this world (the owner\'s word); the engine still doesn\'t read it'], foreign: ['unknown', 'a component this client has no reader for: kept and replayed, not drawn'] };
       const head = (hh, ff) => { hh.textContent = ''; hh.append(document.createTextNode(`${ff.open === false ? '▸' : '▾'} `));
         if (ff.dot && DOT[ff.dot]) { const d = el('span', `sp-pill sp-pill-${ff.dot}`, DOT[ff.dot][0]); d.title = DOT[ff.dot][1]; hh.append(d); }
         hh.append(put(el('span', 'sp-group-name'), ff.label, ro.icons));
-        if (ff.sub) { const d = el('span', 'sp-group-sub', ` · ${ff.sub}`); if (ff.subHint) d.title = ff.subHint; hh.append(d); }   // dim, after the name (the Transform card's 'N m away')
+        if (ff.sub) { const d = el('span', 'sp-group-sub', ` · ${ff.sub}`); if (ff.subHint) d.title = ff.subHint; hh.append(d); }
         return hh; };
       const h = head(el('button', 'sp-group'), f);
       h.onclick = () => edit('fold', f.k);
       row.innerHTML = ''; row.append(h);
-      // a card's own actions on its title line, shown on hover; the VR quad keeps its remove row instead
       if (f.actions?.length) {
         const acts = el('span', 'sp-gacts');
         for (const a of f.actions) { const b = el('button', `sp-gact${a.danger ? ' danger' : ''}`); b.type = 'button'; b.title = a.title ?? a.label ?? ''; b.setAttribute('aria-label', b.title);
@@ -753,16 +705,16 @@ export const WIDGETS = {
       if (!f.rows?.length) box.append(el('div', 'sp-empty', f.empty ?? 'nothing here'));
       for (const r of f.rows ?? []) {
         const line = el('div', `sp-item${r.active ? ' active' : ''}${r.indent ? ' sp-item-sub-row' : ''}`);
-        if (r.id != null) line.dataset.id = String(r.id);   // a row is findable by what it IS, not by its label
+        if (r.id != null) line.dataset.id = String(r.id);
         const main = el('span', 'sp-item-main');
-        if (r.icon) {   // the World row: its glyph, its kind and its name on ONE line
-          const head = el('span', 'sp-item-head'), i = el('span', 'sp-ico'); i.innerHTML = (hasIcon(r.icon) ? iconSvg : hasLine(r.icon) || !hasFill(r.icon) ? rsvg : fsvg)(r.icon, 14);   // any of the three sets
+        if (r.icon) {
+          const head = el('span', 'sp-item-head'), i = el('span', 'sp-ico'); i.innerHTML = (hasIcon(r.icon) ? iconSvg : hasLine(r.icon) || !hasFill(r.icon) ? rsvg : fsvg)(r.icon, 14);
           const lab = el('span', 'sp-item-label'); if (r.kind) lab.append(el('span', 'sp-item-kind', r.kind)); lab.append(r.label);
           head.append(i, lab); main.append(head);
         } else main.append(el('span', 'sp-item-label', r.label));
         if (r.sub) main.append(el('span', 'sp-item-sub', r.sub));
         if (r.title) main.title = r.title;
-        main.onclick = () => edit(f.k ?? 'row', r.id);   // a keyed list routes its rows; unkeyed lists keep 'row'
+        main.onclick = () => edit(f.k ?? 'row', r.id);
         line.append(main);
         for (const a of r.actions ?? []) {
           const b = el('button', `sp-mini${a.danger ? ' danger' : ''}${a.hover ? ' sp-hov' : ''}`, a.label); if (a.title) b.title = a.title;
@@ -784,11 +736,11 @@ export const WIDGETS = {
       const dropOn = (onto) => (e) => { e.preventDefault(); e.stopPropagation(); box.querySelectorAll('.drop').forEach((x) => x.classList.remove('drop')); if (treeDrag && treeDrag !== onto) edit('drop', { id: treeDrag, onto }); treeDrag = null; };
       box.ondragover = (e) => { if (treeDrag) { e.preventDefault(); e.dataTransfer && (e.dataTransfer.dropEffect = 'move'); } };
       box.ondrop = dropOn(null);
-      const boxes = new Map();   // id → its row's ENABLED box: a same-shape repaint sets them from the record
+      const boxes = new Map();
       let settle = f.settle;
       for (const r of f.rows ?? []) {
         const line = el('div', `sp-item sp-tree-row${r.active ? ' active' : ''}${r.multi ? ' multi' : ''}`);
-        if (r.id != null) line.dataset.id = String(r.id);   // every row is findable by what it is (component rows too)
+        if (r.id != null) line.dataset.id = String(r.id);
         if (!r.noDrag) {
           line.draggable = true;
           line.ondragstart = (e) => { treeDrag = r.id; line.classList.add('dragging'); box.classList.add('dragging'); e.dataTransfer?.setData('text/plain', String(r.id)); };
@@ -798,23 +750,19 @@ export const WIDGETS = {
           line.ondrop = dropOn(r.id);
         }
         line.style.paddingLeft = `${4 + (r.depth ?? 0) * 14}px`;
-        line.style.setProperty('--d', String(r.depth ?? 0));   // edit chrome draws one indent guide per level
+        line.style.setProperty('--d', String(r.depth ?? 0));
         if (r.dim) line.classList.add('dim');
-        // disclosure: a row with children folds them (edit('open', id))
         const disc = el('button', `sp-disc${r.kids ? '' : ' none'}`, r.kids ? (r.open === false ? '▸' : '▾') : '');
         disc.tabIndex = -1;
-        // Shift- or Alt-click: this one and everything under it (Maya's and Blender's Shift, Unity's Alt)
         if (r.kids) disc.onclick = (e) => { e.stopPropagation(); edit('open', e.shiftKey || e.altKey ? { id: r.id, deep: true } : r.id); };   // keys: treeFold
         if (r.kids) disc.title = KEYHINTS.treeFold.before;
         line.append(disc);
-        // the row's columns, always in this order: [☑ enabled][name …][👁 only you][🔒]. A row without a box keeps
-        // its place, so every name starts at the same x for its depth
         if (r.enabled != null) {
           const on = el('input', 'sp-row-on'); on.type = 'checkbox'; on.checked = !!r.enabled; on.tabIndex = -1;
           on.disabled = r.offable === false;
           on.title = r.enabled ? 'enabled: untick to switch it off for everyone (it stays here as a link)' : 'switched off for everyone: tick to switch it back on';
           on.onclick = (e) => e.stopPropagation(); on.onpointerdown = (e) => e.stopPropagation();
-          on.onmousedown = (e) => { e.preventDefault(); e.stopPropagation(); };   // no focus from a click (the check widget's reason)
+          on.onmousedown = (e) => { e.preventDefault(); e.stopPropagation(); };
           on._rec = !!r.enabled; boxes.set(String(r.id), on);
           on.onchange = () => { on._pend = { v: on.checked, until: performance.now() + 3000, settle }; edit('enable', { id: r.id, on: on.checked });
             setTimeout(() => { if (on._pend && performance.now() >= on._pend.until) { on._pend = null; on.checked = on._rec; } }, 3050); };
@@ -824,12 +772,8 @@ export const WIDGETS = {
         const main = el('span', 'sp-item-main');
         main.append(put(el('span', 'sp-item-label'), r.label, ro.icons));
         if (r.sub || r.badges?.length) main.append(put(el('span', 'sp-item-sub'), [r.sub, ...(r.badges ?? [])].filter(Boolean).join(' · '), ro.icons));
-        // Ctrl/Cmd toggles one; Shift selects the run from the last row clicked (Ctrl+Shift adds the run); `extend` is either
         main.onclick = (e) => edit(f.k, r.id, f, { extend: e.shiftKey || e.ctrlKey || e.metaKey, toggle: e.ctrlKey || e.metaKey, range: e.shiftKey });   // keys: treeSelect
-        main.title = withKeys(r.title ?? (r.sub ? `${r.label} — ${r.sub}` : r.label), 'treeSelect');   // r.title: what the row left out (its id, its kind)
-        // inline rename (Godot F2 / Blender double-click): a row that carries `rename` (its
-        // current label) swaps the label for an input; Enter or blur commits
-        // edit('rename', id, f, {value}), Esc cancels. The panel holds repaints while it's focused.
+        main.title = withKeys(r.title ?? (r.sub ? `${r.label} — ${r.sub}` : r.label), 'treeSelect');
         let beginRename = null;
         if (r.rename != null) {
           const lab = main.querySelector('.sp-item-label');
@@ -854,7 +798,7 @@ export const WIDGETS = {
         const items = r.menu ?? f.menu;
         if (items?.length) line.oncontextmenu = (e) => { e.preventDefault(); contextMenu(e.clientX, e.clientY, items, (k) => (k === 'rename' && beginRename ? beginRename() : edit(k, r.id))); };
         line.append(main);
-        if (r.mine != null) {   // 👁: hidden in MY view only (myview.js), never the shared component; its tint says "only you"
+        if (r.mine != null) {
           const eye = el('button', `sp-mini sp-eye${r.mine ? ' on' : ''}`);
           eye.innerHTML = iconSvg(r.mine ? 'eyeOff' : 'eye', 14);
           eye.title = r.mine ? 'Only you: hidden in your view (not drawn, not clickable, still solid). Click to show it again.' : 'Only you: click to hide it in your view. Nobody else is affected.';
@@ -862,23 +806,19 @@ export const WIDGETS = {
           line.append(eye);
         }
         if (r.locked != null) {
-          // held: not locked itself, but it rides a locked thing, which holds it just the same (the authority's rule)
           const held = !r.locked && !!r.heldBy;
           const lock = el('button', `sp-mini sp-lock${r.locked ? ' on' : ''}${held ? ' inherited' : ''}`);
-          lock.innerHTML = iconSvg(r.locked || held ? 'lock' : 'lockOpen', 14);   // a glyph, not an emoji (the canvas trap; one icon set)
-          const lv = r.lockLevel ? ` (${r.lockLevel})` : '';   // the lock's strength: its setter's rank, in words
+          lock.innerHTML = iconSvg(r.locked || held ? 'lock' : 'lockOpen', 14);
+          const lv = r.lockLevel ? ` (${r.lockLevel})` : '';
           lock.title = r.locked ? `locked${lv} — click to unlock` : held ? `held by ${r.heldByLabel ?? r.heldBy}'s lock — it moves only with it; unlock that to move this on its own` : 'click to lock in place';
           if (held) lock.dataset.heldBy = r.heldBy;
-          // lockable: false = this viewer may not lift this lock (no build right, or a rank above theirs): the icon says, the click doesn't
           if (r.lockable === false) { lock.disabled = true; lock.title = r.locked ? `locked (${r.lockLevel ?? 'its setter\'s rank and up'} can unlock it)` : held ? lock.title : 'not locked (builders and owners can lock it)'; }
           lock.onclick = (e) => { e.stopPropagation(); if (lock.disabled) return; if (held) edit('find', r.heldBy); else edit('lock', r.id); };
           line.append(lock);
         }
-        if (items?.length) line.append(menuButton(line));   // the headset's ⋯ (hidden on desktop) closes the row, after its columns
+        if (items?.length) line.append(menuButton(line));
         box.append(line);
       }
-      // the root zone: a full tree has no empty space to drop on, so while a
-      // row is in flight a strip at its foot says "no parent" and takes the drop
       if (f.rootDrop && f.rows?.length) {
         const zone = el('div', 'sp-tree-root', f.rootDrop);
         zone.ondragover = (e) => { if (treeDrag) { e.preventDefault(); e.stopPropagation(); zone.classList.add('drop'); } };
@@ -887,12 +827,10 @@ export const WIDGETS = {
         box.append(zone);
       }
       row.append(box);
-      // a changed tree is rebuilt (rows are shape); the box keeps where it was scrolled to, by the field's key
       const tkey = f.k ?? 'tree';
       box.addEventListener('scroll', () => treeScroll.set(tkey, box.scrollTop), { passive: true });
       const back = () => { const y = treeScroll.get(tkey); if (y && box.isConnected) box.scrollTop = y; };
       queueMicrotask(back); requestAnimationFrame(back);
-      // a same-shape repaint (a refused switch leaves the rows as they were) still owes the boxes the record
       row.update = (nf) => { settle = nf.settle; for (const r of nf.rows ?? []) { const b = boxes.get(String(r.id)); if (!b || r.enabled == null) continue; b._rec = !!r.enabled;
         if (b._pend && b._pend.settle === nf.settle && performance.now() < b._pend.until) { b.checked = b._pend.v; continue; }
         b._pend = null; b.checked = !!r.enabled; } };
@@ -901,17 +839,12 @@ export const WIDGETS = {
   },
 };
 
-// ---------------------------------------------------------------- the one canvas walk
-/** What rows a canvas paints: group markers fold what follows; deskOnly fields are the desktop's; a list or tree
- *  becomes its rows. Each item is {f, h} or {row, parent, h}. The two looks differ in two places, kept as they were:
- *  the legacy quad gives a list/tree field a row of its own whether or not it has a label (its label paints there, or
- *  nothing); the edit quad gives it a header row only when labelled, and an `empty` line when it has no rows. */
 function layout(fields, S) {
   const items = [];
   let folded = false;
   for (const f of fields) {
     if (f.t === 'group') { folded = f.open === false; items.push({ f, h: S.rowH }); continue; }
-    if (folded || f.deskOnly) continue;   // deskOnly: a desktop pop-out the quad has its own rows for
+    if (folded || f.deskOnly) continue;
     if (f.t === 'list' || f.t === 'tree') {
       if (!S.edit || f.label) items.push({ f, h: S.rowH });
       if (S.edit && !(f.rows ?? []).length && f.empty) items.push({ f: { t: 'info', label: '', value: f.empty }, h: S.rowH });
@@ -933,8 +866,8 @@ export function paintFields(fields, S) {
     if (it.row) { WIDGETS[it.parent.t]?.row?.[S.kind]?.(it.row, it.parent, S.prep(null, y, it.h)); y += it.h; continue; }
     const f = it.f, W = WIDGETS[f.t];
     if (f.t === 'group') { W[S.kind](f, S.prep(null, y, it.h)); y += it.h; continue; }
-    const mark = S.regions.length;               // a disabled field paints but takes no hits
-    const P = S.prep(f, y, it.h);                // the label paints even where no widget follows (a list's header)
+    const mark = S.regions.length;
+    const P = S.prep(f, y, it.h);
     W?.[S.kind]?.(f, P);
     if (f.disabled) S.regions.length = mark;
     y += it.h;
