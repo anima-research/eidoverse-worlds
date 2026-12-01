@@ -1,6 +1,3 @@
-// bun tools/water/prepare.ts EXPORT_DIR OUTPUT_DIR [--right-handed]
-// Convert the exported scene to wire coordinates and write content-addressed GLBs and a manifest of create/set requests
-// (requests.js: the scene's records through the old-world translator's mapping). No sequencer or live world is modified.
 import {readFileSync,writeFileSync,mkdirSync} from 'node:fs';
 import {join,resolve} from 'node:path';
 import {NodeIO} from '@gltf-transform/core';
@@ -17,12 +14,11 @@ const ueLocal=(p:number[])=>convert([p[1]/100,p[2]/100,p[0]/100]);
 const corrected=process.argv.includes('--right-handed');
 const convert=(p:number[])=>corrected?[-p[0],p[1],p[2]]:p;
 const origins:any={terrain:[0,0,0],scenery:[0,0,0],habitat:[13,-30,80],submarine:[-26,-18,60],platform:[60,0,0]};
-const records:any[]=[],files:any[]=[];   // the scene in main's record shapes: requests.js's input, never sent
+const records:any[]=[],files:any[]=[];
 const io=new NodeIO().registerExtensions(ALL_EXTENSIONS);
 for(const name of Object.keys(meta.groups)){
  const file=name==='submarine'?'submarine-source.glb':name+'.glb';
  const doc=await io.read(join(source,file));
- // pool water is not a floor: carried as glTF extras so exact-collision consumers keep the moonpool open
  for(const node of doc.getRoot().listNodes())if(['PoolSurface','HatchSurface'].includes(node.getName()))node.setExtras({...node.getExtras(),collision:false});
  await doc.transform(dedup(),instance({min:2}));
  const raw=Buffer.from(await io.writeBinary(doc)),length=raw.readUInt32LE(12);

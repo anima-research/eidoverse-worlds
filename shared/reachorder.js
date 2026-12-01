@@ -1,4 +1,3 @@
-// reachorder — the order reaches are solved in when one body's hand targets a point another reach is moving.
 import { CONTACT_POINTS } from './contact.js';
 
 /** Which effector (hand or foot) moves a named contact point, or null for a point on the torso or head. */

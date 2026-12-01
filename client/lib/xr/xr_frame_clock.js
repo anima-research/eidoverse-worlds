@@ -14,7 +14,7 @@
 
 /** Save the window's own clock exactly once per page, never per entry. */
 export function captureNative(saved, win) {
-  if (saved) return saved;   // already ours: a second capture would save the SHIM as native
+  if (saved) return saved;
   return { raf: win.requestAnimationFrame.bind(win), caf: win.cancelAnimationFrame.bind(win) };
 }
 
@@ -45,12 +45,11 @@ export function makeFrameShim({ session, native, hasEnded, pending = null }) {
 export function makeCancelShim({ session, native, pending = null }) {
   return (id) => {
     pending?.delete(id);
-    try { session.cancelAnimationFrame(id); } catch { /* not the session's id, or it is gone */ }
-    try { native.caf(id); } catch { /* not the window's id */ }
+    try { session.cancelAnimationFrame(id); } catch { }
+    try { native.caf(id); } catch { }
   };
 }
 
-/** Is the desktop clock actually back (window.rAF is the function we saved)? */
 export function clockIsRestored(win, native) {
   return !!native && win.requestAnimationFrame === native.raf && win.cancelAnimationFrame === native.caf;
 }
@@ -64,23 +63,21 @@ export function clockIsRestored(win, native) {
  *  @param onEnd   extra teardown to run after the clock is restored
  *  @returns {{ native, installed, restore }} */
 export function installFrameClock({ win, session, saved, emulated = false, onEnd = null }) {
-  const native = captureNative(saved, win);   // save-once: a second capture would store the SHIM as native
+  const native = captureNative(saved, win);
   let ended = false, restored = false;
-  // a generation: only the latest install may hand the clock back, so a stale session's end can't take it from a live one
   const gen = (win.__xrClockGen = (win.__xrClockGen ?? 0) + 1);
-  const pending = new Map();   // session rAF id → callback the session has not called yet
+  const pending = new Map();
   // An ended session never calls what is still waiting on it, so each goes to whatever clock the window now has: the
   // native one, or a newer session's shim if one owns the clock. Its old id no longer cancels it.
   const handOn = () => {
     const cbs = [...pending.values()]; pending.clear();
-    // a refused callback's loop is dead from here: say so (a silent drop reads as a frozen UI with no cause)
     for (const cb of cbs) { try { win.requestAnimationFrame(cb); } catch (e) { console.warn('[xr] a frame callback waiting at the session\'s end could not be handed to the window clock; its loop has stopped', e); } }
   };
   const restore = () => {
     ended = true;
     if (restored) return false;
     restored = true;
-    if (win.__xrClockGen !== gen) { handOn(); return false; }   // superseded: a newer session owns the clock now
+    if (win.__xrClockGen !== gen) { handOn(); return false; }
     win.requestAnimationFrame = native.raf; win.cancelAnimationFrame = native.caf;
     handOn();
     return true;
@@ -96,9 +93,7 @@ export function installFrameClock({ win, session, saved, emulated = false, onEnd
   return { native, installed, restore };
 }
 
-/** What enterVR calls. Decides `emulated` here rather than at the call site, so a test can prove a real
- *  runtime gets a shim.
- *  @param globals where to look for an emulator (a test seam; the product never passes it) */
+/** @param globals where to look for an emulator (a test seam; the product never passes it) */
 export function installEntryClock({ win, session, saved, globals = globalThis, onEnd = null }) {
   const emulated = !!globals?.IWER;   // IWER drives the session clock ON window.rAF; shimming feeds it to itself
   return installFrameClock({ win, session, saved, emulated, onEnd });

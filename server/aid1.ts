@@ -1,6 +1,3 @@
-// aid1 verification: a self-contained copy of archipelago-home's verifier (src/token.ts + src/keys.ts; re-copy if the format
-// changes, never fork it). A credential is `aid1.<b64url payload>.<b64url ed25519 sig>`, the signature over the literal
-// `aid1.<payload>` bytes, verified offline against the issuer's pinned public key.
 import { createPublicKey, verify as cryptoVerify } from "node:crypto";
 
 export const TOKEN_PREFIX = "aid1";

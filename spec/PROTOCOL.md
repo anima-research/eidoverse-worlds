@@ -1278,7 +1278,11 @@ away from it.
   which may change. Ceilings are the server's policy, not the registry's
   ranges. A setting the owner writes is stored as written, even when it
   equals today's default, and settings are never written whole (a panel
-  writes only the field that changed).
+  writes only the field that changed). A policy number may be a client's to
+  enforce: `capacity.shaderKB` is read by each WebGL client, which draws a
+  thing whose generated shader stage is longer more simply instead of
+  compiling it; it has no ceiling, since it guards visitors' browsers, not
+  the server.
 - **No person data in values**: no account subjects, display names or
   contact details. Identity to person lives in the directory (§3.1).
 - **Every id field is a typed reference** (§4 "References are typed"): its

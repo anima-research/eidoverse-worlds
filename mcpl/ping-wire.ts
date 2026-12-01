@@ -1,9 +1,3 @@
-// ping-wire — the two renderings of a ping, kept out of net-server.ts (which listens at module load) so
-// test/mcpl/door-unit-test.ts can import them. Both servers consume these.
-//
-//  - pingLine:     the pending_pings queue line (plain-MCP hosts, server.ts)
-//  - pingDelivery: the channel frame (MCPL hosts, net-server.ts deliver())
-
 import { CHAT, EIDO, tags, senderFacet } from "./declaration.ts";
 
 export type WirePing = {
@@ -20,7 +14,7 @@ export function pingLine(p: WirePing): string {
     case "mention": return `@ ${p.who}: ${p.text}`;
     case "approach": return `≈ ${p.who} walked up to you`;
     case "depart": return `≈ ${p.who} ${p.text ?? "is no longer nearby"}`;
-    default: return `≈ ${p.who} ${p.text}`;   // reach / touch carry their own phrasing
+    default: return `≈ ${p.who} ${p.text}`;
   }
 }
 

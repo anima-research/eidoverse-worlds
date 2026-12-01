@@ -1,6 +1,3 @@
-// The agent's named places (shared/places.js): a thing's places, where they are, which ones it sees, `move {to}`'s aim, name_place.
-// Its public members are the body's (one-line delegates in agent.ts), and it calls them there (this.a.x), as before.
-
 import type { WorldAgent } from "./agent.ts";
 import { type ActResult, type Entity, done, refused, RAGDOLL_ROOT_DROP, PLACE_SIGHT_M, posePosition, offSwitches, switchedOff } from "./agent-result.ts";
 import { standOn, inWorld, lineOfSight } from "./physics.ts";
@@ -12,8 +9,6 @@ import { partHint } from "./effective.ts";
 import { footprint } from "../shared/shove.js";
 import { recordComponents } from "../shared/protocol/view.js";
 
-/** The world entity (places that belong to no thing live on it), and how many places look lists (only
- *  what you can see, nearest first; move {to: "?"} lists them all, nearest 200; "?<text>" narrows). */
 const WORLD_ENTITY = "@world", PLACE_LOOK_MAX = 12, PLACE_LIST_MAX = 200;
 /** A thing with no entrance is walked up to: stopped this far short of its origin (its footprint unknown) / out from its
  *  footprint's nearest point (metres; the body's own, not the thing's). */
@@ -22,23 +17,15 @@ export const THING_STOP = 0.8, THING_STANDOFF = 0.5;
 export class AgentPlaces {
   constructor(readonly a: WorldAgent) {}
 
-  // ---- named places (shared/places.js) ----------------------------------------
-
   /** A thing's named places: its model's own (rooms, doors, seats, arrivals),
    *  then its `places` component on top — which anyone with builder rank can
    *  change at any time. */
   placesOn(e: Entity): Place[] {
-    // a model's file may declare places; any thing's transform is a frame to hang named ones on (an Empty's included)
     return placesOf(e.model ? this.a.modelMetaOf(e.model) : undefined, recordComponents(e).places);
   }
 
-  /** Where a thing's places are right now: its effective transform (mount
-   *  chain, whole-entity motion) — its saved `pos` is where it was put, not
-   *  where a carried or moving thing is. Null when that cannot be resolved. */
   private placeHolder(e: Entity, nowMs = Date.now()): PlaceHolder | null {
     const f = this.a.eff(e.id, nowMs);
-    // its per-axis scale, so a place on a stretched thing is stretched with it, as the thing is drawn. places.js frames
-    // any non-zero axis, a mirrored one too
     const s3 = f.ok ? f.scale3 : undefined;
     const scale = Array.isArray(s3) && s3.every((v) => Number.isFinite(v) && v !== 0) ? s3 : f.ok ? f.scale : undefined;
     return f.ok ? { id: e.id, name: this.a.refName(e.id), pos: f.pos, yaw: f.yaw, q: f.quat, scale } : null;
@@ -50,9 +37,6 @@ export class AgentPlaces {
   }
   private static readonly WORLD_HOLDER: PlaceHolder = { id: WORLD_ENTITY, pos: [0, 0, 0], yaw: 0, scale: 1 };
 
-  /** Everything that holds named places, with where it is now: @world, then each placed model that has any. A thing
-   *  switched off (disabled, itself or up its chain) holds none: no client loads it (models_field offIn), as spawn.js
-   *  and zone.js skip it. */
   private placeHolders(nowMs = Date.now()): { id: string; h: PlaceHolder | null; ps: Place[]; e: Entity | null }[] {
     const out: { id: string; h: PlaceHolder | null; ps: Place[]; e: Entity | null }[] = [];
     const wp = this.a.worldPlaces();
@@ -94,7 +78,7 @@ export class AgentPlaces {
    *  and the terrain — within PLACE_SIGHT_M, nearest first, at most PLACE_LOOK_MAX. Before the collision modules have
    *  loaded, distance alone decides (and the line says so). */
   placesInSight(from: number[] = [this.a.pos.x, this.a.pos.y, this.a.pos.z]): { lines: string[]; more: number; byDistance: boolean } {
-    const eye = [from[0], from[1] + this.a.stature() * 0.93, from[2]];   // from where look has the body (a seat's resolution; bot #455)
+    const eye = [from[0], from[1] + this.a.stature() * 0.93, from[2]];
     const seen: string[] = []; let byDistance = false, total = 0;
     for (const x of this.a.placesNear(from)) {
       total++;
@@ -115,7 +99,7 @@ export class AgentPlaces {
     for (const { id, h, ps } of this.placeHolders(now)) {
       const e = { id };
       if (!h) continue;
-      const s3 = frameVolume(h);   // the thing's volume factor, as its places are framed
+      const s3 = frameVolume(h);
       for (const p of ps) {
         if (!inRegion(h, p, w)) continue;
         out.push({ entity: e, place: p, vol: s3 * (p.max![0] - p.min![0]) * (p.max![1] - p.min![1]) * (p.max![2] - p.min![2]) });
@@ -135,7 +119,7 @@ export class AgentPlaces {
     const ci = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
     const slash = q.indexOf("/");
     const ents = [...this.a.entities.values()].filter((e) => isFiniteVec3(e.pos));
-    if (slash > 0 && q.slice(0, slash) === WORLD_ENTITY) {   // a place that belongs to no thing
+    if (slash > 0 && q.slice(0, slash) === WORLD_ENTITY) {
       const name = q.slice(slash + 1), ps = this.a.worldPlaces(), p = ps.find((x) => names(x, name));
       return p ? destinationOf(AgentPlaces.WORLD_HOLDER, p) : { refusal: `@world has no place called "${name}"${ps.length ? ` — its places: ${ps.map((x) => x.name).join(", ")}` : ""}` };
     }
@@ -145,7 +129,7 @@ export class AgentPlaces {
       return h ? destinationOf(h, p) : { refusal: `where [${this.a.refName(e.id)}] is right now cannot be worked out (${why})${partHint(why)}` };
     };
     if (slash > 0) {
-      const tr = this.a.thingRef(q.slice(0, slash));   // its id, its label or a unique id prefix; a shared label is refused with the candidates
+      const tr = this.a.thingRef(q.slice(0, slash));
       if ("refusal" in tr) return tr;
       const e = ents.find((x) => "id" in tr && x.id === tr.id) ?? ents.find((x) => ci(x.id, q.slice(0, slash)));
       if (!e) return { refusal: `no thing called "${q.slice(0, slash)}" here` };
@@ -155,10 +139,8 @@ export class AgentPlaces {
       if (!p) return { refusal: `[${this.a.refName(e.id)}] has no place called "${name}"${ps.length ? ` — its places: ${ps.map((x) => x.name).join(", ")}` : " (it has no named places)"}` };
       return at(e, p);
     }
-    // a thing: its entrance, else its door, else walked up to and stood beside (one resolver for move: a person
-    // named like it never captures the walk, and of several, the nearest is taken)
     const thing = (x: Entity): Destination | { refusal: string } => {
-      const ps = switchedOff(this.a.entities, x.id) ? [] : this.a.placesOn(x);   // switched off: its places aren't there
+      const ps = switchedOff(this.a.entities, x.id) ? [] : this.a.placesOn(x);
       const p = ps.find((y) => y.name === "entrance") ?? ps.find((y) => y.kind === "door");
       return p ? at(x, p) : this.besideThing(x, now);
     };
@@ -172,21 +154,13 @@ export class AgentPlaces {
       if (!("refusal" in d)) hits.push(d);
     }
     if (hits.length) return hits.sort((a, b) => Math.hypot(a.x - me.x, a.z - me.z) - Math.hypot(b.x - me.x, b.z - me.z))[0];
-    // a thing by its label (a display name someone gave it) or a unique id prefix, before any person; a label two
-    // things share is refused with the candidates (label, what, where, handle), never resolved to the nearest
     { const tr = this.a.thingRef(q); if ("refusal" in tr) return tr;
       if ("id" in tr) { const x = ents.find((y) => y.id === tr.id); if (x) return thing(x); } }
-    // a person, last: a visitor who joins as "tower" must not capture every walk to the tower
     for (const p of this.a.people.values()) {
       if (!ci(p.id, q)) continue;
       const xyz = posePosition(p.pose);
       if (!xyz) return { refusal: `${p.id}'s position is not known yet` };
       const [x, root, z] = xyz, d = Math.hypot(me.x - x, me.z - z), back = d > 0.01 ? Math.min(0.9, d) / d : 0;
-      // Presence carries the root: standing (or a canned slump) has it on its
-      // floor; a sim-laid body has it about RAGDOLL_ROOT_DROP below the surface
-      // it lies on. So their floor may be up to that drop above the root: the
-      // navgrid takes the place to stand nearest the root within it, and a
-      // floor walk checks the floor their body is on (bodyAt).
       return { x: x + (me.x - x) * back, y: root, z: z + (me.z - z) * back, reach: 0.6, label: p.id,
         above: RAGDOLL_ROOT_DROP + 0.05, bodyAt: { x, z } };
     }
@@ -194,11 +168,8 @@ export class AgentPlaces {
     return { refusal: `nothing here is called "${q}"${known.length ? ` — named places: ${known.slice(0, 16).join(", ")}${known.length > 16 ? ` and ${known.length - 16} more (move {to: "?"} lists them all, nearest 200; "?<text>" narrows)` : ""}` : ""}` };
   }
 
-  /** A thing with no entrance or door, as a walk aims at it: up to it and beside it, on this body's side — THING_STANDOFF
-   *  out from the nearest point of its footprint (its origin where the footprint isn't known, THING_STOP short of it). */
   private besideThing(x: Entity, now = Date.now(), depth = 0): Destination | { refusal: string } {
     const me = this.a.pos, box = footprint(this.a.replica?.st, x.id), w = this.a.worldPointOf(x.id, now);
-    // where it stands: its effective point, else the middle of its footprint; never its saved pos, a child's offset
     const at = "pos" in w ? w.pos : box ? [(box.min[0] + box.max[0]) / 2, box.min[1], (box.min[2] + box.max[2]) / 2] : null;
     if (!at) return { refusal: `can't tell where [${this.a.refName(x.id)}] stands now — ${"why" in w ? `${w.why}${partHint(w.why)}` : "no frame"}` };
     let px = at[0], pz = at[2], off = THING_STOP;
@@ -208,16 +179,11 @@ export class AgentPlaces {
     }
     const d = Math.hypot(me.x - px, me.z - pz), back = d > 0.01 ? Math.min(off, d) / d : 0;
     const dest: Destination = { x: px + (me.x - px) * back, y: box ? box.min[1] : at[1], z: pz + (me.z - pz) * back, reach: 0.6, label: `[${this.a.refName(x.id)}]` };
-    // a thing standing on another (a cup on a table): the spot beside it may be on that other's top, where a walk can't
-    // climb — then the spot beside what holds it up, on ITS floor, is walked to instead
     const under = box && depth < 4 ? this.supportOf(x.id, box) : null;
     if (under) { const ob = this.besideThing(under, now, depth + 1); if (!("refusal" in ob)) dest.orBeside = { ...ob, label: dest.label }; }
     return dest;
   }
 
-  /** The placed thing a thing rests on: the highest top (its footprint's) under the thing's footprint, within a couple of
-   *  centimetres of its base — never the thing itself, anything riding on it, nor a thing switched off (it isn't
-   *  there). Null when it stands on the ground. */
   private supportOf(id: string, box: { min: number[]; max: number[] }): Entity | null {
     const st = this.a.replica?.st;
     const rides = (k: string) => { for (let c: string | undefined = k, n = 0; c && n < 33; n++) { if (c === id) return true; const p: unknown = st?.entities?.[c]?.c?.parent?.to; c = typeof p === "string" ? p : undefined; } return false; };
@@ -238,8 +204,6 @@ export class AgentPlaces {
     return f.ok ? { pos: f.pos } : { why: f.why };
   }
 
-  /** name_place edits, one at a time: each starts from the state the last
-   *  one's echo confirmed, so two in a row don't overwrite each other. */
   private placeEdits: Promise<unknown> = Promise.resolve();
 
   /** Name a spot (the body's own by default) as a place on a thing, in its
@@ -257,16 +221,12 @@ export class AgentPlaces {
     let w: number[];
     if (opts.at) {
       const { x, z } = opts.at;
-      // the floor there nearest the feet's height: a placed model's, a
-      // griddled storey's, or the terrain
       const feetY = this.a.feetY(this.a.isSlumped());
       const ground = (wx: number, wz: number) => this.a.groundAt(wx, wz, feetY);
       const y = opts.at.y ?? inWorld(this.a.world, () => standOn({ x, y: feetY, z }, ground)) ?? ground(x, z);
       w = [x, y, z];
     } else w = [this.a.pos.x, this.a.pos.y, this.a.pos.z];
     const now = Date.now();
-    // where the name hangs: a placed thing (in its frame, so it moves with it), or @world (world coordinates: a place
-    // that belongs to no thing — on: "@world", or a spot in a room @world declares)
     let target: { id: string; h: PlaceHolder | null; had: unknown } | null = null;
     const ofEntity = (e: Entity) => ({ id: e.id, h: this.placeHolder(e, now), had: recordComponents(e).places });
     const ofWorld = () => ({ id: WORLD_ENTITY, h: AgentPlaces.WORLD_HOLDER, had: this.a.replica?.st?.entities?.[WORLD_ENTITY]?.c?.places });
@@ -284,7 +244,6 @@ export class AgentPlaces {
       else {
         let best = Infinity;
         for (const x of this.a.entities.values()) {
-          // a switched-off thing isn't there (placesAt skips its rooms, as move skips its places): never the nearest
           if (!x.model || switchedOff(this.a.entities, x.id)) continue;
           const h = this.placeHolder(x, now);
           if (!h) continue;
@@ -302,12 +261,8 @@ export class AgentPlaces {
     let had = target.had, cur: Record<string, unknown> = {}, r: any, replace = false;
     for (let attempt = 0; ; attempt++) {
       cur = (had && typeof had === "object" && !Array.isArray(had)) ? { ...(had as Record<string, unknown>) } : {};
-      // re-pointing a name the bag already holds replaces its entry: a merge would keep a room's min and max beside the
-      // new point, a shape the authority refuses
       replace = !!opts.remove || Object.prototype.hasOwnProperty.call(cur, name);
       if (opts.remove) {
-        // always a hiding entry: whether the model declares the name is not
-        // known until its file has loaded, and a deleted entry would let it back
         cur[name] = null;
       } else {
         const l = toLocal(h, w).map((v) => Math.round(v * 1000) / 1000);
@@ -321,29 +276,22 @@ export class AgentPlaces {
       const pin = replace ? { expect: [{ id: op.args.id, component: op.args.component, ...(had !== undefined ? { value: had } : {}) }] } : {};
       r = await this.a.sendOps([op], pin);
       if (!(replace && r && !r.ok && r.refused?.code === "changed" && attempt < 4)) break;
-      // the other write's log reaches this replica before (or just after) the refusal: wait for the bag to move
       for (const until = Date.now() + 1000; Date.now() < until && JSON.stringify(placesNow()) === JSON.stringify(had);) await new Promise((res) => setTimeout(res, 50));
       had = placesNow();
     }
-    // no answer is not a refusal: the write may have landed
     if (r && !r.ok && (r.refused?.code === "timeout" || r.refused?.code === "no-answer"))
       return refused(`"${name}" was sent, but the world didn't answer, so whether it landed is unknown — look, or [${this.a.refName(id)}]'s places component, will show it`);
     if (r && !r.ok) return refused(`not named — the world refused: ${r.refused?.reason ?? r.refused?.code ?? JSON.stringify(r.refused ?? r)}`);
-    // the authority's answer is in; wait for this body's own fold of it, so a move {to} straight after finds the name
     for (const deadline = t0 + 3000; Date.now() < deadline;) {
       const got = id === WORLD_ENTITY ? this.a.replica?.st?.entities?.[WORLD_ENTITY]?.c?.places : recordComponents(this.a.entities.get(id) as Entity).places;
       if (JSON.stringify(got?.[name] ?? null) === JSON.stringify(cur[name] ?? null)) {
         { const nm = id === WORLD_ENTITY ? id : this.a.refName(id);
-          // whether move reaches the ref printed is asked of move's own resolver, not assumed (told `on` a switched-off thing, it
-          // doesn't yet). It checks the printed ref, not that it lands on this spot: a label shadowing the handle (refName), or
-          // a loose label match on another place, is an older gap (follow-up)
           const d = opts.remove ? null : this.destination(`${nm}/${name}`);
           return done(opts.remove ? `retired "${name}" on [${nm}]` : d && "refusal" in d ? `named this spot "${name}" on [${nm}], but move {to: "${nm}/${name}"} doesn't reach it now: ${d.refusal}`
             : `named this spot "${name}" on [${nm}] — move {to: "${nm}/${name}"} reaches it`); }
       }
       await new Promise((r) => setTimeout(r, 50));
     }
-    // Sent and not refused: whether it landed is for look to show.
     return done(`sent "${name}" to [${id}], but the world has not confirmed it yet — look will show it once it lands`);
   }
 }

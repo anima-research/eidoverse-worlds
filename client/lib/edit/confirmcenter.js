@@ -1,12 +1,4 @@
-// confirmcenter — a yes/no question in the middle of the screen (the browser's confirm() can't be styled and doesn't
-// exist in a headset).
-//
-//   confirmCenter({ title, body, ok = 'OK', cancel = 'Cancel' }) → Promise<boolean>
-//
-// OK, or Enter (unless Cancel has focus), says yes; Esc, Cancel or the backdrop says no. One at a time: a new ask answers the open one with its
-// cancel. No imports: the lite client and the boot path use this too.
-
-let open = null;   // { root, settle, cancel }
+let open = null;
 
 export function confirmCenter({ title, body = '', ok = 'OK', cancel = 'Cancel' } = {}) {
   if (typeof document === 'undefined') return Promise.resolve(false);
@@ -25,18 +17,16 @@ export function confirmCenter({ title, body = '', ok = 'OK', cancel = 'Cancel' }
     const okB = root.querySelector('.cc-ok'), noB = root.querySelector('.cc-no');
     const onKey = (e) => {
       if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); settle(false); }
-      // Enter on a focused button presses THAT button (Cancel included) — not "yes" whatever has focus
       else if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); e.stopPropagation(); settle(!e.target?.classList?.contains('cc-no')); }
-      // Tab stays between the two buttons: focus that wandered off the card would leave Enter meaning yes out of sight
       else if (e.key === 'Tab') { e.preventDefault(); e.stopPropagation(); (e.target === okB ? noB : okB).focus(); }
-      else e.stopPropagation();   // typing here is never walking or a hotkey
+      else e.stopPropagation();
     };
     function settle(v) {
       if (open?.root !== root) return;
       open = null;
       removeEventListener('keydown', onKey, true);
       root.remove();
-      try { before?.focus?.(); } catch { /* gone */ }
+      try { before?.focus?.(); } catch { }
       resolve(v);
     }
     root.addEventListener('pointerdown', (e) => { if (e.target === root) settle(false); });
@@ -44,7 +34,7 @@ export function confirmCenter({ title, body = '', ok = 'OK', cancel = 'Cancel' }
     root.querySelector('.cc-no').addEventListener('click', () => settle(false));
     addEventListener('keydown', onKey, true);
     document.body.appendChild(root);
-    open = { root, settle, cancel: false };   // cancel: what an interrupting ask answers it with
+    open = { root, settle, cancel: false };
     root.querySelector('.cc-ok').focus();
   });
 }
@@ -72,14 +62,14 @@ export function askCenter({ title, body = '', value = '', placeholder = '', ok =
     const onKey = (e) => {
       if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); settle(null); }
       else if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); e.stopPropagation(); settle(e.target === noB ? null : answer()); }
-      else e.stopPropagation();   // typing a name is never walking or a hotkey
+      else e.stopPropagation();
     };
     function settle(v) {
       if (open?.root !== root) return;
       open = null;
       removeEventListener('keydown', onKey, true);
       root.remove();
-      try { before?.focus?.(); } catch { /* gone */ }
+      try { before?.focus?.(); } catch { }
       resolve(v);
     }
     root.addEventListener('pointerdown', (e) => { if (e.target === root) settle(null); });
@@ -120,21 +110,20 @@ export function chooseCenter({ title, body = '', choices = [], cancel = null, fo
       if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); settle(cancel); }
       else if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); e.stopPropagation(); const i = btns.indexOf(e.target); settle(i >= 0 ? choices[i].v : cancel); }
       else if (e.key === 'Tab') { e.preventDefault(); e.stopPropagation(); const i = btns.indexOf(e.target); btns[(i + (e.shiftKey ? btns.length - 1 : 1)) % btns.length].focus(); }
-      else e.stopPropagation();   // typing here is never walking or a hotkey
+      else e.stopPropagation();
     };
     function settle(v) {
       if (open?.root !== root) return;
       open = null;
       removeEventListener('keydown', onKey, true);
       root.remove();
-      try { before?.focus?.(); } catch { /* gone */ }
+      try { before?.focus?.(); } catch { }
       resolve(v);
     }
     root.addEventListener('pointerdown', (e) => { if (e.target === root) settle(cancel); });
     addEventListener('keydown', onKey, true);
     document.body.appendChild(root);
     open = { root, settle, cancel };
-    // `focus`: the answer Enter gives at first — a destructive question focuses its safe answer
     const fi = focus != null ? choices.findIndex((c) => c.v === focus) : -1;
     btns[fi >= 0 ? fi : 0].focus();
   });

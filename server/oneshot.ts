@@ -12,7 +12,8 @@ import { heapStats } from "bun:jsc";
 import { processTableAsync, suiteMembers, suiteMembersAsync, killSuiteAsync } from "./procgroup.ts";
 
 // ---- the child's side --------------------------------------------------------------------------------------------------
-// The event-loop handles this process holds, as Bun's heap sees them (process.getActiveResourcesInfo is a stub in Bun). Not seen: fs.watch and Worker.
+// The event-loop handles this process holds, as Bun's heap sees them (process.getActiveResourcesInfo is a stub in Bun).
+// Not seen (checked, Bun 1.4.4 on Linux and Windows): fs.watch and Worker, so HANDLE's Watcher|Worker match nothing today.
 const HANDLE = /Timeout|Immediate|Listener|Socket|Server|Watcher|Subprocess|Worker/;
 export function openHandles(): string {
   const open = Object.entries(heapStats().protectedObjectTypeCounts).filter(([k, n]) => HANDLE.test(k) && n > 0);
@@ -25,16 +26,15 @@ export function frameAtExit(): void {
   if (NONCE.test(nonce)) process.on("exit", (code) => { const f = `\n[oneshot ${nonce}] answered (exit ${code}); open handles: ${openHandles()}\n`; fs.writeSync(1, f); fs.writeSync(2, f); });
 }
 
-// ---- the parent's side -------------------------------------------------------------------------------------------------
 export type OneShotEnd = "exited" | "forced process cleanup" | "timed out";
 export type OneShot = {
-  accepted: boolean; why: string | null;   // may the answer be read; if not, why
-  code: number | null;                     // its exit code (the frame's, on a forced cleanup)
-  out: string; err: string;                // its output, frames removed
+  accepted: boolean; why: string | null;
+  code: number | null;
+  out: string; err: string;
   end: OneShotEnd; framed: boolean; handles: string | null;
-  left: number[];                          // processes of its group still running at its end (or at the kill)
-  gone: boolean;                           // nothing of its group running when we returned
-  receipt: string | null;                  // the forced-cleanup line logged, if any
+  left: number[];
+  gone: boolean;
+  receipt: string | null;
   ms: number; group: "pgid" | "job" | "tree";
 };
 export type OneShotOpts = { cwd: string; env: Record<string, string | undefined>; guardMs: number; graceMs?: number; label: string };
@@ -63,9 +63,9 @@ export async function runOneShot(argv: string[], { cwd, env, guardMs, graceMs = 
     else if (left.length) { why = `a process of its group was still running at its end (${left.join(", ")})`; await g.kill(); }
   } else {
     end = first === "grace" ? "forced process cleanup" : "timed out";
-    const m = first === "grace" ? await g.members() : [];   // its descendants at the kill
+    const m = first === "grace" ? await g.members() : [];
     left = (m ?? []).filter((x) => x !== p.pid); if (m === null) why = "its group couldn't be read before the kill";
-    await g.kill(); try { p.kill(9); } catch { /* gone */ }
+    await g.kill(); try { p.kill(9); } catch { }
     await within(p.exited, 10_000, null); await within(read, 3_000, undefined);
     if (first === "guard") why = `no complete framed answer in ${Math.round(guardMs / 1000)} s`;
     else if (!why && left.length) why = `a process of its group was still running when it was killed (${left.join(", ")})`;
@@ -95,18 +95,16 @@ export async function runOneShot(argv: string[], { cwd, env, guardMs, graceMs = 
   return r;
 }
 
-// ---- its group ---------------------------------------------------------------------------------------------------------
 type Group = { kind: "pgid" | "job" | "tree"; members(): Promise<number[] | null>; kill(): Promise<void>; close(): void };
 function groupOf(pid: number): Group {
   if (process.platform !== "win32") return {
     kind: "pgid",
     members: async () => { try { process.kill(-pid, 0); } catch { return []; } return suiteMembers(pid, await processTableAsync()); },
-    kill: async () => { try { process.kill(-pid, "SIGKILL"); } catch { /* gone */ } },
+    kill: async () => { try { process.kill(-pid, "SIGKILL"); } catch { } },
     close: () => {},
   };
   const job = winJob(pid);
   if (job) return { kind: "job", members: async () => job.members(), kill: async () => job.kill(), close: () => job.close() };
-  // no job object (FFI unavailable): its process tree by parent links, as the gate walks a suite's
   return { kind: "tree", members: () => suiteMembersAsync(pid), kill: () => killSuiteAsync(pid, "SIGKILL"), close: () => {} };
 }
 
@@ -130,7 +128,7 @@ function winJob(pid: number) {
   const k = kernel32(); if (!k) return null;
   const { ptr } = require("bun:ffi");
   const job: bigint = k.CreateJobObjectW(null, null); if (!job) return null;
-  const h: bigint = k.OpenProcess(0x0101 /* TERMINATE | SET_QUOTA */, 0, pid);
+  const h: bigint = k.OpenProcess(0x0101, 0, pid);
   if (!h || !k.AssignProcessToJobObject(job, h)) { if (h) k.CloseHandle(h); k.CloseHandle(job); return null; }
   return {
     members(): number[] | null {   // JOBOBJECT_BASIC_PROCESS_ID_LIST: two DWORD counts, then ULONG_PTR ids

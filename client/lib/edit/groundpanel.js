@@ -1,10 +1,3 @@
-// groundpanel — the ground section of the world panel. Unlike the sky panel's live sliders, every control here is a
-// deliberate pick (terrain and grass are authored: they persist and fold). The grass pickers recommit at once only
-// after 🌱 grow on this page (st.grass, not read from the world); before that they wait for grow.
-//
-// The vocabulary (tints, shapes, grass dials, plantings) is a def (defs/ground/_palette.json): a pick writes concrete
-// verb args, so the log never stores a palette name. No fallback vocabulary: a world serving no palette says so.
-
 import { bus, report, CONFIG } from '../base.js';
 import { currentTerrainArgs, terrainEditBase, noteTerrainSent } from '../world.js';
 import { defsRegistry } from '../defs.js';
@@ -16,10 +9,8 @@ import { state, onWorldChange } from '../state.js';
 import { stateLines } from '../ui/statelines.js';
 import { getGrassQuality, getGrassShed, getGrassDensity } from '../terrain.js';
 
-// panel state, outside the paint: a defs push repaints the rows and must keep what the author dialed in
 const st = { tint: null, shape: null, seed: 7, density: null, grass: false, plant: null, height: null };
-let offNow = null, offBudget = null;   // the readout's subscriptions — one per paint
-// the ground is @world's terrain and grass components: a pick is a `set`, mow is a `delete`; one request, undoable
+let offNow = null, offBudget = null;
 const ground = (component, value) => sendRequest(value == null ? { verb: 'delete', args: { id: '@world', component } } : { verb: 'set', args: { id: '@world', component, value } }, { what: component });
 
 export function paintGround(body) {
@@ -32,7 +23,6 @@ export function paintGround(body) {
       body.innerHTML = '<div style="color:var(--dim);font-size:11px">this world serves no ground palette (defs/ground/_palette.json)</div>';
       return;
     }
-    // keep the author's dials across a defs push; fall back when the def dropped the option selected
     const def = paletteDefaults(pal);
     if (!pal.tints[st.tint]) st.tint = def.tint;
     if (pal.shapes[st.shape] == null) st.shape = def.shape;
@@ -40,36 +30,29 @@ export function paintGround(body) {
     if (pal.grassDensity[st.density] == null) st.density = def.density;
     if (!pal.plantings[st.plant]) st.plant = def.plant;
 
-    // the args are shared/grounddefs.js's (the Build tab's World section writes the same). Each control patches ITS
-    // key over the current terrain bag (terrainEditBase: a sent-but-unechoed edit counts, so quick clicks compose), so
-    // what the panel doesn't own (features, a heightmap) survives. A world with no terrain gets the default bag.
     const fresh = () => terrainArgs(pal, { seed: st.seed, shape: st.shape, tint: st.tint });
     const growTerrain = (patch = {}) => {
       const cur = terrainEditBase();
       ground('terrain', noteTerrainSent(cur ? { ...cur, ...patch } : { ...fresh(), ...patch }));
     };
-    // what "grow" plants: one grass bag from the def; blade plantings take the height dial and the tint's colour
     const growGrass = () => {
       const args = grassArgs(pal, st);
-      if (!args) { flashHint('nothing to grow: this ground palette has no plantings'); return; }   // null to ground() would be a mow
+      if (!args) { flashHint('nothing to grow: this ground palette has no plantings'); return; }
       st.grass = true;
       ground('grass', args); return true;
     };
     const isBlade = () => !!pal.plantings[st.plant]?.blade;
 
-    // terrain shape
     body.appendChild(btnRow(...Object.keys(pal.shapes).map((k) =>
       btn(k, () => { st.shape = k; growTerrain({ amplitude: pal.shapes[k] }); flashHint(`terrain: ${k}`); }))));
     body.appendChild(btnRow(btn('↻ reshuffle', () => { st.seed = Math.floor(Math.random() * 9999); growTerrain({ seed: st.seed }); })));
     body.appendChild(heightmapRow());
 
-    // water: one level for the world (@world's `water` component). The field starts at the current level, else a
-    // quarter of the way up the ground's range (a pond in the low places).
     {
       const lvl = document.createElement('input');
       lvl.type = 'number'; lvl.step = '0.25'; lvl.title = 'water level (m)';
       lvl.style.cssText = 'width:4.5em;font-size:11px';
-      const cur = (state.st?.water ?? currentTerrainArgs()?.water)?.level;   // water is its own component
+      const cur = (state.st?.water ?? currentTerrainArgs()?.water)?.level;
       if (Number.isFinite(cur)) lvl.value = String(cur);
       else fetch(`/heightmap?world=${encodeURIComponent(CONFIG.world)}&format=json`).then((r) => (r.ok ? r.json() : null))
         .then((m) => { if (m && !lvl.value) lvl.value = (m.min + (m.max - m.min) * 0.25).toFixed(1); }).catch(() => {});
@@ -88,8 +71,6 @@ export function paintGround(body) {
       ));
     }
 
-    // what the world has now, and what you're seeing instead (only while those differ): the dials below are a
-    // COMPOSER (what grow will plant) and would otherwise read as a report of the field
     const lines = stateLines();
     lines.el.classList.add('ground-now');
     const readNow = () => {
@@ -118,7 +99,6 @@ export function paintGround(body) {
     cap.textContent = 'below: what 🌱 grow plants';
     body.appendChild(cap);
 
-    // what to plant
     const plant = selectRow('plant', Object.keys(pal.plantings), st.plant, (v) => {
       st.plant = v;
       syncPlantControls();
@@ -126,7 +106,6 @@ export function paintGround(body) {
     });
     body.appendChild(plant.row);
 
-    // blade length — BLADE grass only: structural species carry their own size and ignore `height`, so the row hides
     const h = selectRow('height', Object.keys(pal.grassHeight), st.height, (v) => {
       st.height = v;
       if (st.grass && isBlade()) growGrass();
@@ -138,7 +117,6 @@ export function paintGround(body) {
       h.row.style.display = isBlade() ? '' : 'none';
     }
 
-    // grass
     const dens = selectRow('grass', Object.keys(pal.grassDensity), st.density, (v) => {
       st.density = v;
       if (st.grass) growGrass();
@@ -149,20 +127,14 @@ export function paintGround(body) {
       btn('mow', () => { st.grass = false; ground('grass', null); flashHint('field cleared'); }),
     ));
 
-    // tint drives both terrain layer and grass colour
     const tint = selectRow('tint', Object.keys(pal.tints), st.tint, (v) => {
       st.tint = v;
-      growTerrain({ layers: terrainArgs(pal, { tint: v }, terrainEditBase() ?? fresh()).layers });   // the recipe's layers: the first recoloured, the rest kept
+      growTerrain({ layers: terrainArgs(pal, { tint: v }, terrainEditBase() ?? fresh()).layers });
       if (st.grass) growGrass();
     });
     body.appendChild(tint.row);
   };
 
-  // heightmap: the ground as an image, out and back (server/heightmap.ts). Export samples the current ground into a
-  // 16-bit PNG carrying its height range: all of it, the bag's features, the named ones and the sculpting. Import makes
-  // one the ground and takes away everything that shaped the old one (the features list, each terrain-feature, each
-  // sculpted tile) in the same request, so no hill is counted twice. The low/high fields cover an image without a
-  // range chunk; they start at the current range.
   function heightmapRow() {
     const wrap = document.createElement('div');
     wrap.style.cssText = 'display:flex;flex-direction:column;gap:3px;padding:2px 0';
@@ -189,7 +161,7 @@ export function paintGround(body) {
       flashHint('uploading heightmap…');
       try {
         const q = new URLSearchParams({ as: 'heightmap', name: f.name });
-        const r = await fetch(`/upload?${q}`, { method: 'POST', body: f, headers: CONFIG.token ? { authorization: `Bearer ${CONFIG.token}` } : {} });   // the key rides a header, never the URL
+        const r = await fetch(`/upload?${q}`, { method: 'POST', body: f, headers: CONFIG.token ? { authorization: `Bearer ${CONFIG.token}` } : {} });
         if (!r.ok) throw new Error(await r.text());
         const up = await r.json();
         const min = up.meta?.min ?? Number(lo.value), max = up.meta?.max ?? Number(hi.value);
@@ -201,11 +173,9 @@ export function paintGround(body) {
         const cur = terrainEditBase() ?? { seed: st.seed, segments: 200, layers: terrainArgs(pal(), { tint: st.tint }).layers };
         const next = noteTerrainSent({
           ...cur, size: up.meta?.size ?? cur.size ?? 160,
-          // enough mesh to show the image's detail along its longer side
           segments: Math.max(cur.segments ?? 200, Math.min(512, Math.max(up.w, up.h) - 1)),
           heightmap: { grid: up.grid, min, max }, features: [],
         });
-        // what shapes the ground from beside the bag goes with the features list: the image already holds it
         const beside = [...Object.keys(state.st?.terrainFeatures ?? {}).map((k) => `terrain-feature:${k}`), ...Object.keys(state.st?.terrainTiles ?? {}).map((k) => `terrain-tile:${k}`)];
         if (!beside.length) ground('terrain', next);
         else sendRequest({ verb: 'batch', args: { requests: [{ verb: 'set', args: { id: '@world', component: 'terrain', value: next } },
