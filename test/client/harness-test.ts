@@ -17,10 +17,13 @@ const LISTEN = `(() => { window.__ur = []; addEventListener('unhandledrejection'
 const quietRejects = async (ev: (e: string) => Promise<any>, seen: () => string[]) => {
   await ev(LISTEN); const thrown = [];
   for (const e of REJECTS) thrown.push(await ev(e).then(() => 'returned', (x) => /rej-/.test(String(x?.message ?? x))));
-  await pause('a page error, if the evaluate raised one, has time to arrive', 500);
-  return { thrown, exceptionThrown: seen().filter((x) => x.includes('rej-')), unhandledrejection: await ev('__ur') };
+  // the barrier, and the control: a rejection nobody handles is reported after the three, so once both records hold it they're complete
+  await ev(`Promise.reject(new Error('barrier-unhandled')), true`);
+  const barrier = !!(await tryUntil('the unhandled barrier reaches the driver and the page', async () =>
+    seen().some((x) => x.includes('barrier-unhandled')) && (await ev('__ur')).includes('barrier-unhandled')));
+  return { thrown, barrier, exceptionThrown: seen().filter((x) => x.includes('rej-')), unhandledrejection: (await ev('__ur')).filter((x: string) => x.includes('rej-')) };
 };
-const quiet = (r: any) => r.thrown.every((t: any) => t === true) && !r.exceptionThrown.length && !r.unhandledrejection.length;
+const quiet = (r: any) => r.barrier && r.thrown.every((t: any) => t === true) && !r.exceptionThrown.length && !r.unhandledrejection.length;
 if (mode === 'assertion') {
   const { evalJson, cleanup, SCRATCH } = await scratchBench('harness-assertion', { portFrom: 9010 });
   const { check } = mkCheck();
@@ -119,8 +122,12 @@ else { // a closed terminal (SIGHUP) takes a probe's owned world with it, as Ctr
 { // cdpPage and cdp-pw keep the answer through a GC, as evalJson does (the 'assertion' child)
   const { cdpPage } = await import('../gate/chrome.ts'); const { launchCdp } = await import('../harness/cdp-pw.mjs');
   const said = (e: any) => String(e?.message ?? e);
-  const p = await cdpPage({ args: [GC_FLAG] }); let viaPage, viaPw, pageRej, pwRej;
-  try { viaPage = await p.evaluate(GAP).catch(said); pageRej = await quietRejects(p.evaluate, () => p.errors); } finally { await p.close(); }
+  const p = await cdpPage({ args: [GC_FLAG] }); let viaPage, viaPw, pageRej, pwRej, heldGone: any;
+  try { viaPage = await p.evaluate(GAP).catch(said); pageRej = await quietRejects(p.evaluate, () => p.errors);
+    // the page lets go of what it held: in the Set while it runs, gone by a later timer (review #406 11)
+    const during = await p.evaluate(`(async () => { await null; return globalThis.__evaluateHeld?.size; })()`);
+    const emptied = !!(await tryUntil('the held promise is let go', () => p.evaluate(`globalThis.__evaluateHeld?.size === 0`)));
+    heldGone = { during, emptied }; } finally { await p.close(); }
   const b = await launchCdp({ args: [GC_FLAG] });
   try { const pg = await b.page(), pe: string[] = []; pg.on('pageerror', (e: any) => pe.push(String(e?.message ?? e)));
     viaPw = await pg.evaluate(GAP).catch(said); pwRej = await quietRejects((e) => pg.evaluate(e), () => pe); } finally { await b.close(); }
@@ -128,6 +135,7 @@ else { // a closed terminal (SIGHUP) takes a probe's owned world with it, as Ctr
   check('cdp-pw evaluate returns the answer when a GC runs just after the page settles', viaPw === 42, String(viaPw));
   check('cdpPage.evaluate: a rejecting evaluate writes no page error', quiet(pageRej), JSON.stringify(pageRej));
   check('cdp-pw evaluate: a rejecting evaluate writes no page error', quiet(pwRej), JSON.stringify(pwRej));
+  check('evaluateHeld lets go of a settled promise', heldGone?.during >= 1 && heldGone?.emptied, JSON.stringify(heldGone));
 }
 { // cdp-pw (the probes' driver) gives a console message what playwright's does: type, text, location
   const { launchCdp } = await import('../harness/cdp-pw.mjs');
