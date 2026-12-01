@@ -559,7 +559,9 @@ time.
 | mictoggle-glyph | main | `test/client/mictoggle-glyph-test.mjs` | bun | 6.4 s | 180 s |
 | mic-meter-gate | main | `test/client/mic-meter-gate-test.mjs` | bun | 1.6 s | 180 s |
 | mic-room-hears | main | `test/client/mic-room-hears-test.mjs` | bun | ? | 300 s |
+| voicemouths-cue | main | `test/client/voicemouths-cue-test.mjs` | bun | ? | 300 s |
 | stt-ptt | main | `test/client/stt-ptt-test.mjs` | bun | ? | 300 s |
+| stt-mute | main | `test/client/stt-mute-test.mjs` | bun | ? | 300 s |
 | micstate | main | `test/client/micstate-test.mjs` | bun | 0.6 s | 180 s |
 | voice-wire | main | `test/shared/voice-wire-test.ts` | bun | 2 s | 180 s |
 | voice-wire-mutation | main | `test/server/voice-wire-mutation-test.ts` | bun | 10.5 s | 180 s |

@@ -226,26 +226,26 @@ t('in VR, muted while silent: the indicator repaints with the slash (key "muted"
 const tip = () => document.querySelector('#micbtn').title;
 t('muted, speech-to-text off: the tooltip says none of your voice goes out', /none of your voice goes out/.test(tip()) && !/caption/.test(tip()), tip());
 sttAv = true; vc.setSttConsent(true);
-t('muted, speech-to-text on: the tooltip says captions still post, not that none of it goes out',
-  !!(await tryUntil('the tooltip names captions', () => /captions still post/.test(tip()) && !/none of your voice/.test(tip()))), tip());
+// your own mute stops speech-to-text too (stt.js micIsLive; stt-mute-test runs it), so the tooltip names no captions
+t('muted, speech-to-text on: the tooltip says none of your voice goes out, captions included',
+  !!(await tryUntil('the tooltip drops the captions clause', () => /none of your voice goes out/.test(tip()) && !/caption/.test(tip()))), tip());
 vc.setPttMode(true);
-// stt.js keyAllows(): the held key (V, or A/X on a VR controller: both are setPttHeld) or the drain of a release
-t('muted, speech-to-text on, push-to-talk: the tooltip says captions post while the key is held and as a release drains (stt.js keyAllows; captions themselves are stt-ptt\'s)',
-  !!(await tryUntil('the tooltip names the key and the drain', () => /captions still post while you hold the push-to-talk key, and just after/.test(tip()))), tip());
+t('muted, speech-to-text on, push-to-talk: no captions clause either (the key does not reopen captions under a mute)',
+  !!(await tryUntil('the tooltip names no key and no captions', () => /none of your voice goes out/.test(tip()) && !/caption|push-to-talk/.test(tip()))), tip());
 
 vc.setPttMode(false);
 net.myRights = { role: 'member', muted: { channels: ['voice', 'chat'], until: null } }; bus.emit('your-rights', net.myRights);
 t('muted by a moderator in voice and chat, speech-to-text on: the tooltip says none of your voice goes out (say is refused; the refusal itself is the server\'s, not run here)',
   !!(await tryUntil('the tooltip drops the captions clause', () => /none of your voice goes out/.test(tip()) && !/caption/.test(tip()))), tip());
-// the mic off and muted: turning it on starts consented speech-to-text (stt.js syncSTT), so the tooltip can't promise
-// that nothing reaches the room
+// the mic off and self-muted: turning it on would not start speech-to-text while the mute holds (stt.js syncSTT reads
+// it), so nothing reaches the room
 net.myRights = { role: 'member' }; bus.emit('your-rights', net.myRights);
 await sfu.sfuMic(false);
-t('mic off and self-muted, speech-to-text on: turning the mic on won\'t let the room hear your voice, but captions would post',
-  !!(await tryUntil('mic off, self-muted tooltip', () => /^mic off, and muted — turning the mic on won't let the room hear your voice, but your speech-to-text captions would post\n/.test(tip()))), tip());
+t('mic off and self-muted, speech-to-text on: turning the mic on won\'t reach the room (no captions under your own mute)',
+  !!(await tryUntil('mic off, self-muted tooltip', () => /^mic off, and muted — turning the mic on won't reach the room\n/.test(tip()))), tip());
 vc.setPttMode(true);
-t('...and under push-to-talk, the clause names the key and the drain',
-  !!(await tryUntil('mic off, self-muted, PTT tooltip', () => /captions would post while you hold the push-to-talk key, and just after\n/.test(tip()))), tip());
+t('...and under push-to-talk, the same: no captions clause, no key',
+  !!(await tryUntil('mic off, self-muted, PTT tooltip', () => /^mic off, and muted — turning the mic on won't reach the room\n/.test(tip()))), tip());
 vc.setPttMode(false);
 ms.toggleMute(false);
 net.myRights = { role: 'member', muted: { channels: ['voice', 'chat'], until: null } }; bus.emit('your-rights', net.myRights);

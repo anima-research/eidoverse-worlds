@@ -68,20 +68,15 @@ t('VA mode: holding the key does not open the gate', gate(0));
 ms.setPttHeld(false);
 
 // ── PTT: the key IS the gate ───────────────────────────────────────────────
-// The announce assertions ride the FIRST press: the 🎙 shares its 1500ms
-// rate-limit with the onset watcher through _lastOnset, so any earlier press
-// in this file would eat the window and make "did it announce" untestable.
+// micstate never sends the 🎙 (voicemouths.js is its one writer: voicemouths-cue), so `typed` stays 0 throughout.
 vc.setPttMode(true);
 t('PTT armed: gate starts closed', gate(0));
 typed = 0;
 ms.setPttHeld(true);
 t('PTT: press opens', gate(1));
-t('press announces the 🎙 gesture', typed === 1);
+t('a press sends no 🎙 from micstate', typed === 0);
 ms.setPttHeld(false);
 t('PTT: release closes', gate(0));
-ms.setPttHeld(true);   // re-press inside the 1500ms window
-t('rapid re-press does not spam the announce', typed === 1);
-ms.setPttHeld(false);
 
 // ── mute outranks the key, exactly as it outranks speech ───────────────────
 ms.toggleMute(true);
@@ -117,14 +112,13 @@ t('mode exit closes the gate', gate(0));
 // ── the level side keeps running under PTT but must drive NOTHING ──────────
 // The onset machine (micgate.js makeOnsetGate) is ONE machine for both
 // regimes: the meter and noise floor learn either way, and the level's own
-// verdict — open the gate, fire the 🎙 — is what a held key replaces. Speech
-// next to an un-pressed key is exactly what the person who chose PTT does
-// not want the room to get; if the level's 🎙 fired, the pill over their
-// head would claim the room heard something it did not.
+// verdict (open the gate) is what a held key replaces. Speech next to an
+// un-pressed key is exactly what the person who chose PTT does not want the
+// room to get.
 //
 // The machine ticks on a real 20ms interval with a ~160 ms (8-tick)
 // learn-before-judge window, so these cases wait it out rather than poking its internals.
-const speak = async () => { room = 0.5; await pause('settle + 60 ms, past the 1.5 s rate limit the last press left', 2600); };   // past the rate limit, or a missing guard hides behind it
+const speak = async () => { room = 0.5; await pause('past the settle window, with the gate open well past its attack', 2600); };
 const hush  = async () => { room = 0;   await pause('past the 700 ms hang time', 900);  };
 // Re-arm the lane so the machine restarts its learn window on a quiet room.
 ms.gateRelease(); room = 0; ms.gateFor(stream);
@@ -132,7 +126,7 @@ vc.setPttMode(true);
 typed = 0;
 await speak();
 t('PTT: speech without the key does not open the gate', gate(0));
-t('PTT: speech without the key does not fire the 🎙', typed === 0);
+t('PTT: speech without the key sends no 🎙', typed === 0);
 t('PTT: info().speaking agrees with the audio (closed)', ms.micGateInfo().speaking === false);
 await hush();
 // The same room, the same machine, the level regime: proves the level side
@@ -142,7 +136,7 @@ vc.setPttMode(false);
 typed = 0;
 await speak();
 t('VA: the same speech opens the gate', gate(1));
-t('VA: the same speech fires the 🎙 once', typed === 1);
+t('VA: the open gate sends no 🎙 from micstate either', typed === 0);
 t('VA: info().speaking agrees with the audio (open)', ms.micGateInfo().speaking === true);
 await hush();
 t('VA: hush closes the gate after hang-time', gate(0));
