@@ -80,10 +80,15 @@ try {
   await cdp.send("Page.addScriptToEvaluateOnNewDocument", { source: `window.__errs = []; addEventListener('error', (e) => __errs.push('error: ' + e.message));
     window.__refused = []; import('/lib/base.js').then((m) => { m.bus.on('edit-refused', (e) => __refused.push(e)); });` });
   await cdp.send("Emulation.setDeviceMetricsOverride", { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
-  // WebGL 2 on Linux/macOS: the headless WebGPU path fails its buffers and climbs in memory there. NOT on Windows: with the
-  // runner's software flags (chrome.ts) a forced WebGL 2 context is null there and the page never boots, while
-  // WebGPU boots and passes. Cost: the forced-WebGL boot path has no Windows coverage in this suite.
-  const backend = process.platform === "win32" ? "" : "&webgl=1";
+  // WebGPU (the default) unless PARTY_SHOTS asks for pictures. Headless Chrome loses the WebGPU device ~1 s into the page
+  // and the harness's GPU guard (harness.ts) stops the renderer there instead of reloading, so the page draws nothing
+  // after boot while its frame loop still ticks every system at ~60 fps. No check reads a pixel (M3's frame-loop check
+  // still fails on a throwing remotes system), and the governor never sheds, so B1c's chip isn't taken down under it.
+  // Forced WebGL draws every frame in software, 3–5 fps here: the suite took ~255 s on the house host and ~720 s on
+  // ubuntu-latest that way, ~48 s on WebGPU (12-01). Screenshots need a renderer that keeps drawing: WebGL, but not on
+  // Windows, where with the runner's software flags (chrome.ts) a forced WebGL 2 context is null and the page never
+  // boots. Forced-WebGL boots stay covered in the browser lane by clone-discard and swim-lists.
+  const backend = shotDir && process.platform !== "win32" ? "&webgl=1" : "";
   await cdp.send("Page.navigate", { url: `${BASE}/?name=${ME}&world=${WORLD}${backend}` });
   let secs = 0; for (let i = 0; i < 160 && secs < 4; i++) { secs = (await evalJson(`document.querySelectorAll('.sec').length`).catch(() => 0)) ?? 0; if (secs < 4) await sleep(500); }
   check("boot: the client comes up", secs >= 4, `${secs} sections`);
