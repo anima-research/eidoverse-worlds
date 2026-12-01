@@ -686,6 +686,43 @@ try {
         !!at55 && moved && mid.boxes.length === 1 && near(mid.boxes[0], mid.tbl, 0.01), { at55, mid, T0 });
       if (myActs().length > n55) { await undo(); await waitDisk(() => near(pose("mm-box"), B0) && near(pose("mm-tbl"), T0)); }
       await onRecord("mm-box"); await onRecord("mm-tbl"); await frames(3); await settle(); }
+    // every selected thing's box moves with it during a group drag, the riders' too (the cold read of 2b97004ef): a rider is left out
+    // of the followers (it rides), so a redraw of the followers' boxes alone left its box behind. `boxAt(n)`: is some selection box
+    // drawn around `n` where it is now (the table's move is the gap a stale box shows)
+    const boxesMid = (n: string) => evalJson(`Promise.all([import('/lib/core.js'), import('/lib/world.js')]).then(([c, w]) => { const T = c.THREE;
+      const boxes = []; c.scene.traverse((o) => { if (o.type === 'BoxHelper' && o.material?.opacity === 0.55) { o.geometry.computeBoundingBox(); boxes.push(o.geometry.boundingBox.getCenter(new T.Vector3()).toArray()); } });
+      return { boxes, at: new T.Box3().setFromObject(w.entities.get('${n}')).getCenter(new T.Vector3()).toArray() }; })`);
+    const riderRow = async (label: string, sel: string[], lead: string, under: string | null, rider: string, moved: string) => {
+      // a press point whose first hit is the lead's own object (the nearest thing with an id, as build.js pickHit resolves a press), not a
+      // thing riding it (a press on the kid makes the kid the lead), over `under` when one is named: scanned over the lead's projected box
+      const at = await evalJson(`Promise.all([import('/lib/core.js'), import('/lib/world.js')]).then(([c, w]) => { const T = c.THREE, L = w.entities.get('${lead}'), b = new T.Box3().setFromObject(L);
+        const own = (x, y) => { const rc = new T.Raycaster(); rc.setFromCamera(new T.Vector2(x / innerWidth * 2 - 1, -(y / innerHeight) * 2 + 1), c.camera); const h = rc.intersectObjects([...w.entities.values()].filter(Boolean), true)[0];
+          let r = h?.object; while (r && !r.userData.entityId) r = r.parent; return r === L; };
+        const xs = [], ys = []; for (const x of [b.min.x, b.max.x]) for (const y of [b.min.y, b.max.y]) for (const z of [b.min.z, b.max.z]) { const s = new T.Vector3(x, y, z).project(c.camera); xs.push((s.x + 1) / 2 * innerWidth); ys.push((1 - s.y) / 2 * innerHeight); }
+        for (let y = Math.max(4, Math.round(Math.min(...ys))); y <= Math.min(innerHeight - 4, Math.max(...ys)); y += 4) for (let x = Math.max(4, Math.round(Math.min(...xs))); x <= Math.min(innerWidth - 4, Math.max(...xs)); x += 4) if (own(x, y) && __mmHit(x, y, '${lead}', ${under ? `'${under}'` : "null"}).onTop) return [x, y];
+        return null; })`);
+      await page(`(await import('/lib/edit/build.js')).setTool('move'); (await import('/lib/edit/selection.js')).set(${JSON.stringify(sel)}); return true;`); await frames(2);
+      const P0 = Object.fromEntries(sel.map((n) => [n, pose(n)])), M0 = (await localOf([moved]))?.[0], n0 = myActs().length; let mid: any = null, movedMid: any = null;
+      if (at) await gesture(at, [at[0] + 40, at[1] + 10], async () => { mid = await boxesMid(rider); movedMid = (await localOf([moved]))?.[0]; });
+      await frames(3); await caughtUp();
+      const why = at ? null : await evalJson(`Promise.all([import('/lib/core.js'), import('/lib/world.js')]).then(([c, w]) => { const T = c.THREE, L = w.entities.get('${lead}'); const s = new T.Box3().setFromObject(L).getCenter(new T.Vector3()).project(c.camera);
+        const x = (s.x + 1) / 2 * innerWidth, y = (1 - s.y) / 2 * innerHeight; const h = __mmHit(Math.round(x), Math.round(y), '${lead}', ${under ? `'${under}'` : "null"}); return { px: [Math.round(x), Math.round(y)], z: +s.z.toFixed(3), h, kidParent: w.entities.get('mm-kid')?.parent?.userData?.entityId ?? w.entities.get('mm-kid')?.parent?.type }; })`);
+      check(label, !!at && !!mid && !near(movedMid, M0) && mid.boxes.some((b: number[]) => near(b, mid.at, 0.01)), { at, why, mid, movedMid, M0 });
+      if (myActs().length > n0) { await undo(); await waitDisk(() => sel.every((n) => near(pose(n), P0[n]))); }
+      for (const n of sel) await onRecord(n); await frames(3); await settle();
+    };
+    // a selected thing riding a follower: the chair attached under the table (the cold read's row)
+    await page(`const w = await import('/lib/world.js'); w.entities.get('mm-tbl').attach(w.entities.get('mm-chair')); return true;`);
+    await riderRow("MM59 mid group drag, a selected thing riding a follower (the chair, under the table) has its box drawn where it now is", ["mm-box", "mm-tbl", "mm-chair"], "mm-box", "mm-tbl", "mm-chair", "mm-tbl");
+    await page(`const { scene } = await import('/lib/core.js'); const w = await import('/lib/world.js'); scene.attach(w.entities.get('mm-chair')); return true;`); await onRecord("mm-chair");
+    // a rider parented in the log: the kid back on its cart, as the fold has it (MM0 drew it off; it goes off again after, for MM44)
+    await page(`const w = await import('/lib/world.js'); w.entities.get('mm-cart').attach(w.entities.get('mm-kid')); return true;`);
+    await riderRow("MM60 mid group drag, the kid riding its cart (a follower, parented in the log) has its box drawn where it now is", ["mm-box", "mm-cart", "mm-kid"], "mm-box", "mm-tbl", "mm-kid", "mm-cart");
+    // a selected thing riding the lead, and nothing else following: the cart dragged with its kid
+    await frame("mm-cart", 2);
+    await riderRow("MM61 mid drag of the cart, its selected kid (riding the lead, no other follower) has its box drawn where it now is", ["mm-cart", "mm-kid"], "mm-cart", null, "mm-kid", "mm-cart");
+    await page(`const { scene } = await import('/lib/core.js'); const w = await import('/lib/world.js'); scene.attach(w.entities.get('mm-kid')); return true;`);
+    await frame("mm-tbl", 1.5);
     // a gizmo drag cancelled while the button is still down says so at once: the cancel's flash is not hidden under the drag's keys
     // until the release (bot #352, review of 400af0c51, `6`)
     { await page(`(await import('/lib/edit/build.js')).setTool('move'); (await import('/lib/edit/selection.js')).set(['mm-box', 'mm-tbl']); return true;`);

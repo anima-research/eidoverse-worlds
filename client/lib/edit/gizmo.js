@@ -143,6 +143,7 @@ function onChange() {
   }
   reindexCollider(attachedId); refreshOutline();
   if (multi) MM.apply(multi, gizmoGesture(), controls.space === 'local' ? 'local' : 'world');
+  bus.emit('selection-moved');   // the other selected things' boxes follow (panels.js)
   const now = performance.now();
   if (now - lastSent >= MM.RELAY_MS) {
     lastSent = now; const p = obj.position; const q = obj.quaternion;

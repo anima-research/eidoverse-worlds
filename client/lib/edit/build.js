@@ -419,6 +419,7 @@ export function updateBuild() {
       }
     }
     if (dragging.multi) MM.apply(dragging.multi, gesture === 'rotate' ? 'rotate' : gesture === 'scale' ? 'scale' : 'move');
+    bus.emit('selection-moved');   // the other selected things' boxes follow (panels.js)
   }
 }
 
