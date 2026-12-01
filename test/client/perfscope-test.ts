@@ -129,7 +129,7 @@ let receipt: any = null;
   check('crowd: 50 instances × 12 tris', sub('crowd')?.tris === 600 && sub('crowd')?.instances === 50, JSON.stringify(sub('crowd')));
   check('the label carries the model\'s word (shared/eido.js modelWord: its file name, no extension)', sub('fountain')?.label === 'fountain  (fountain)', sub('fountain')?.label);
   check('the mode select reflects the live mode', (stack.querySelector('select') as HTMLSelectElement).value === 'tex');
-  check('the receipt never carries the page query (join key)', receipt?.page && !String(receipt.page).includes('?'), receipt?.page);
+  check('the receipt\'s page is the origin and path alone: no query (join key)', receipt?.page === 'http://localhost/world', receipt?.page);
 }
 
 // ============================================================ solid

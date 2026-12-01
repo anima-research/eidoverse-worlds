@@ -24,7 +24,7 @@ ag.ground.meshFor = async () => null;
 console.log("a model swapped while its geometry is in flight:");
 ag.entities.set("t", { id: "t", model: "crate.glb", pos: [10, 0, 0], yaw: 0, actor: "x" });
 const first = ag.ground.syncSupport("t");
-await new Promise((r) => setTimeout(r, 0));
+await tryUntil("the crate's fetch is in flight", () => typeof held["crate.glb"] === "function", { ms: 3000 });
 check("setup: the crate's fetch is in flight", typeof held["crate.glb"] === "function", JSON.stringify(Object.keys(held)));
 ag.entities.set("t", { id: "t", model: "lamp.glb", pos: [10, 0, 0], yaw: 0, actor: "x" });   // same id, another thing
 held["crate.glb"]?.(deck);
@@ -36,7 +36,7 @@ check("the old fetch registers no support for the id", !ag.ground.supportIds.has
 ag.entities.set("u", { id: "u", model: "crate.glb", pos: [30, 0, 0], yaw: 0, actor: "x" });
 delete held["crate.glb"];
 const second = ag.ground.syncSupport("u");
-await new Promise((r) => setTimeout(r, 0));
+await tryUntil("the crate's fetch is in flight", () => typeof held["crate.glb"] === "function", { ms: 3000 });
 held["crate.glb"]?.(deck);
 await second;
 check("unswapped, the same fetch registers the crate's support", ag.ground.supportIds.has("u") && (await registered((ag.ground.supportIds.get("u") ?? [])[0] ?? "swap/u")), JSON.stringify([...ag.ground.supportIds.entries()]));
