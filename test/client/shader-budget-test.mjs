@@ -1,6 +1,6 @@
-// shaderbudget-test — the shader budget's rules and the gate's bookkeeping, headless, on a FAKE three backend (no GL, so
+// shader-budget-test — the shader budget's rules and the gate's bookkeeping, headless, on a FAKE three backend (no GL, so
 // no shader of any size is ever compiled here: the "sources" are strings of the right length).
-//   rule      shared/shaderbudget.js effectiveShaderKB: ?shaderkb= wins; the world's number, else 256; a safe boot ignores
+//   rule      shared/shader-budget.js effectiveShaderKB: ?shaderkb= wins; the world's number, else 256; a safe boot ignores
 //             only a RAISED world number
 //   gate      client/lib/render/syncgate.js: a stage over the budget never reaches the backend's createProgram (where
 //             three calls shaderSource + compileShader), a pipeline with one never reaches createRenderPipeline (where it
@@ -10,14 +10,14 @@
 //   recovery  an over-DEFAULT program the budget lets through is marked in sessionStorage while it links, and the mark
 //             goes when it lands; a context loss with a mark standing makes the next boot a safe one (the default, not
 //             the world's raise); without a mark the world's number stands; another page's marks are dropped later
-//   bun test/client/shaderbudget-test.mjs
+//   bun test/client/shader-budget-test.mjs
 import { suite } from '../gate/suite.ts';
-import { SHADER_KB, effectiveShaderKB } from '../../shared/shaderbudget.js';
+import { SHADER_KB, effectiveShaderKB } from '../../shared/shader-budget.js';
 import { installSyncGate, markInflight, clearInflight, noteContextLost, readSafeBoot, clearSafeBoot, pruneMarks, INFLIGHT_KEY, SAFE_KEY, STALE_MS } from '../../client/lib/render/syncgate.js';
 import { CAPACITY, CAPACITY_CEILING } from '../../shared/protocol/authority/capacity.js';
 import { COMPONENTS } from '../../shared/protocol/componentspec.js';
 
-const S = suite('shaderbudget');
+const S = suite('shader-budget');
 const ok = (n, c, d) => S.check(n, c, d);
 
 class Store { constructor() { this.m = new Map(); } getItem(k) { return this.m.has(k) ? this.m.get(k) : null; } setItem(k, v) { this.m.set(k, String(v)); } removeItem(k) { this.m.delete(k); } }
@@ -155,12 +155,23 @@ function rig({ budgetParam = null, store = new Store(), parallel = true } = {}) 
   r8.pending.forEach((f) => f()); await Promise.all(pr8); await Promise.resolve(); await Promise.resolve();
   ok('M8d a polled link that "completes" on a lost context keeps its mark too', r8.g.noteContextLost() === true);
   clearSafeBoot(store); store.removeItem(INFLIGHT_KEY);
+  // …and the render path's deferred link (the gate's own polling branch: promises === null, the extension present)
+  const r8b = rig({ store }); r8b.g.setWorldKB(1000); r8b.be.gl = { isContextLost: () => true };
+  r8b.build(r8b.object({ name: 'e2', type: 'T' }, 5, 300));
+  r8b.pending.forEach((f) => f()); await Promise.resolve(); await Promise.resolve(); await Promise.resolve();
+  ok('M8e a render-path deferred link that "completes" on a lost context keeps its mark too', r8b.calls.link === 1 && r8b.g.noteContextLost() === true);
+  clearSafeBoot(store); store.removeItem(INFLIGHT_KEY);
   // a safe boot that hydrates, loses its context again, then reconnects (hydrates again): the new flag must stand
   markInflight(store, 'x:1'); noteContextLost(store, 'x');
   const r9 = rig({ store }); r9.g.consumeSafe();   // hydrated
   markInflight(store, 'x:2'); r9.g.noteContextLost();   // lost again, a mark still counting
   r9.g.consumeSafe();   // the reconnect's hydrate
   ok('M4c a safe boot clears the flag once: a reconnect after its own marked loss doesn\'t clear the new one', readSafeBoot(store) === true);
+  clearSafeBoot(store); store.removeItem(INFLIGHT_KEY);
+  // a safe boot loses its context (a mark counting) BEFORE its first hydrate, in gpulost's 400 ms before the reload
+  markInflight(store, 'y:1'); noteContextLost(store, 'y');
+  const r10 = rig({ store }); markInflight(store, 'y:2'); r10.g.noteContextLost(); r10.g.consumeSafe();
+  ok('M4d a flag this page set again by its own marked loss survives its first hydrate', readSafeBoot(store) === true);
   clearSafeBoot(store); store.removeItem(INFLIGHT_KEY);
   // another page's mark: a refresh four minutes into a nine-minute link (the program was submitted long ago)
   const t = Date.now();
@@ -172,6 +183,9 @@ function rig({ budgetParam = null, store = new Store(), parallel = true } = {}) 
   ok('M9b …past STALE_MS after it was found it doesn\'t, and a boot then prunes it', noteContextLost(store, 'mine', t + STALE_MS) === false && pruneMarks(store, 'mine', t + STALE_MS) === 1 && store.getItem(INFLIGHT_KEY) === null);
   markInflight(store, 'other:2', t - 60000);
   ok('M9c a mark no boot has found yet (another live page\'s) counts', noteContextLost(store, 'mine', t) === true);
+  clearSafeBoot(store); store.removeItem(INFLIGHT_KEY);
+  markInflight(store, 'other:3', t); pruneMarks(store, 'mine', t);   // found at t; then the clock steps back an hour
+  ok('M9e a mark found "in the future" (the clock stepped back) doesn\'t count, and a boot prunes it', noteContextLost(store, 'mine', t - 3600000) === false && pruneMarks(store, 'mine', t - 3600000) === 1);
   clearSafeBoot(store); store.removeItem(INFLIGHT_KEY);
   markInflight(store, 'mine:1', t - 10 * STALE_MS); pruneMarks(store, 'mine', t + 10 * STALE_MS);
   ok('M9d this page\'s own mark counts however long its link has run (a cold link takes minutes), and no boot prunes it', noteContextLost(store, 'mine', t + 10 * STALE_MS) === true && store.getItem(INFLIGHT_KEY) !== null);

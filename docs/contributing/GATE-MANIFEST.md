@@ -360,7 +360,7 @@ time.
 | shader-emit | main | `test/client/shader-emit-test.ts` | bun | 0.6 s | 180 s |
 | instances | main | `test/shared/instances-test.ts` | bun | 0.3 s | 180 s |
 | gpulost | main | `test/client/gpulost-test.mjs` | bun | 0.3 s | 180 s |
-| shaderbudget | main | `test/client/shaderbudget-test.mjs` | bun | ? | 300 s |
+| shader-budget | main | `test/client/shader-budget-test.mjs` | bun | ? | 300 s |
 | shader-refused | main | `test/server/shader-refused-test.ts` | bun | ? | 300 s |
 | render-aside | main | `test/client/render-aside-test.mjs` | bun | 0.3 s | 180 s |
 | quadcolour | main | `test/client/quadcolour-test.mjs` | bun | 1.1 s | 180 s |
@@ -647,8 +647,8 @@ time.
 | level-dive | browser | `test/water/level-dive-check.ts` | Chromium | ? | 300 s |
 | water-cross | browser | `test/water/crossing-pipelines-check.ts` | Chromium | 60 s | 300 s |
 | browser | browser | `test/protocol/browser-check.ts` | Chromium | 1.5 s | 180 s |
-| shaderbudget-probe | browser | `test/client/shaderbudget-probe.mjs` | Chromium | ? | 300 s |
-| shaderbudget-sky-probe | browser | `test/client/shaderbudget-sky-probe.mjs` | Chromium | ? | 300 s |
+| shader-budget-probe | browser | `test/client/shader-budget-probe.mjs` | Chromium | ? | 300 s |
+| shader-budget-sky-probe | browser | `test/client/shader-budget-sky-probe.mjs` | Chromium | ? | 300 s |
 | client | browser | `test/protocol/client-check.ts` | Chromium | 60 s | 300 s |
 | refusedjoin | browser | `test/protocol/refusedjoin-check.ts` | Chromium | 150 s | 750 s |
 | harness | browser | `test/client/harness-test.ts` | Chromium | ? | 300 s |

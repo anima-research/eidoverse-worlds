@@ -22,7 +22,7 @@ import { initWorldQuad } from './lib/xr/worldquad.js';
 import { foldParity } from './lib/debug/parity.js';
 import { initModelsRealizer, reconcileModels, residencyDebug, setResidencyFocus, drainPromoteTail } from './lib/realize/models.js';
 import { initEnvironmentRealizer } from './lib/realize/environment.js';
-import { initShaderBudget } from './lib/realize/shaderbudget.js';
+import { initShaderBudget } from './lib/realize/shader-budget.js';
 import { initSocialRealizer } from './lib/realize/social.js';
 import { initStructureRealizer } from './lib/realize/structure.js';
 import { initStructureUI } from './lib/edit/structure_ui.js';
@@ -378,7 +378,8 @@ wireNet({
   onSnapshotDone: () => {},
 });
 
-bus.on('sky-degraded', ({ msg }) => toast(msg, 'warn', 12000));
+// the shader budget's sky fall is expected on WebGL and true for the whole visit: its chip says it, without a toast each visit
+bus.on('sky-degraded', ({ msg, shader }) => { if (!shader) toast(msg, 'warn', 12000); });
 
 initOccupants();   // seat-profile verdicts (#101): fetch on boot, refresh on the two update events
 

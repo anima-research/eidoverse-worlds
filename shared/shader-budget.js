@@ -1,4 +1,4 @@
-// shared/shaderbudget.js — the per-shader budget's number and the rule for which number is in force. Pure; imports nothing.
+// shared/shader-budget.js — the per-shader budget's number and the rule for which number is in force. Pure; imports nothing.
 //
 // On the WebGL backend a shader whose generated source is longer than the budget is never handed to the GL
 // (client/lib/render/syncgate.js): on Windows its link runs through FXC, a giant one takes minutes, and a page torn down

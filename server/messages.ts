@@ -20,6 +20,7 @@ import { REMOVED_VERBS } from "../shared/protocol/verbspec.js";
 import { serverBans, saveServerBans, banKey, ADDR_BAN_MS, bansLiftedBy, serverBansText, takePending, notPersisted } from "./moderation.ts";
 import { isOwner } from "../shared/protocol/roles.js";
 import { sha256 } from "../shared/protocol/hash.js";
+import { SHADER_KB } from "../shared/shader-budget.js";
 
 /** Who a presence message (puppet, bodydrag, typing) is for. A sender that knows the identity names it by its opaque actor id
  *  (`targetActor` / `toActor`); then that identity's embodied leg is the target whatever name anyone wears, and the name beside
@@ -69,23 +70,32 @@ export function relayLossy(w: Pick<World, "clients">, msg: unknown, except?: Cli
   const data = JSON.stringify(msg);
   for (const t of w.clients) if (t !== except && (t.ws.getBufferedAmount?.() ?? 0) <= FRAME_SKIP_BUFFERED) t.ws.send(data);
 }
-/** At most 32 shader-refused lines per connection, and 10 in any 10 s (a page sends one per refused material). */
-const shaderReports = new WeakMap<Client, { n: number; ts: number[] }>();
-function admitShaderReport(c: Client): boolean {
-  const now = Date.now(), r = shaderReports.get(c) ?? { n: 0, ts: [] };
-  r.ts = r.ts.filter((t) => now - t < 10_000);
-  if (r.n >= 32 || r.ts.length >= 10) { shaderReports.set(c, r); return false; }
-  r.n++; r.ts.push(now); shaderReports.set(c, r); return true;
+/** At most 10 shader-refused lines in any 10 s and 32 in any 10 minutes per identity per world (a page sends one per
+ *  refused material): by identity, so a reconnect buys no fresh allowance (a guest is a fresh identity per connection). */
+const SHADER_WINDOW_MS = 600_000, SHADER_KEYS_MAX = 1024;
+const shaderReports = new WeakMap<World, Map<string, number[]>>();
+function admitShaderReport(w: World, c: Client, now = Date.now()): boolean {
+  let m = shaderReports.get(w); if (!m) shaderReports.set(w, (m = new Map()));
+  const ts = (m.get(c.id) ?? []).filter((t) => now - t >= 0 && now - t < SHADER_WINDOW_MS);
+  m.delete(c.id);   // re-inserted below: the map stays in order of last use, so the oldest is the first to go
+  const ok = ts.filter((t) => now - t < 10_000).length < 10 && ts.length < 32;
+  if (ok) ts.push(now);
+  m.set(c.id, ts);
+  if (m.size > SHADER_KEYS_MAX) m.delete(m.keys().next().value!);
+  return ok;
 }
 /** …and the same shader once per world per 10 minutes, whoever reports it: every WebGL visitor meets the same refused
- *  sky, and the 300-entry ring is shared with the authority's own refusals. */
+ *  sky, and the 300-entry ring is shared with the authority's own refusals. At most SHADER_KEYS_MAX shaders are
+ *  remembered per world, the oldest dropped first (insertion order: no scan). */
 const shaderSeen = new WeakMap<World, Map<string, number>>();
-function shaderSeenRecently(w: World, key: string, now = Date.now()): boolean { const at = shaderSeen.get(w)?.get(key); return at != null && now - at < 600_000; }
+function shaderSeenRecently(w: World, key: string, now = Date.now()): boolean { const at = shaderSeen.get(w)?.get(key); return at != null && now - at >= 0 && now - at < SHADER_WINDOW_MS; }
 function markShaderSeen(w: World, key: string, now = Date.now()): void {
   let m = shaderSeen.get(w); if (!m) shaderSeen.set(w, (m = new Map()));
-  if (m.size > 512) for (const [k, t] of m) if (now - t >= 600_000) m.delete(k);
-  m.set(key, now);
+  m.delete(key); m.set(key, now);
+  if (m.size > SHADER_KEYS_MAX) m.delete(m.keys().next().value!);
 }
+/** Tests: how many shaders a world's seen-map holds. */
+export const shaderSeenSize = (w: World): number => shaderSeen.get(w)?.size ?? 0;
 export const MESSAGES: Record<string, (ctx: MsgCtx, msg: any) => void> = {
   "history": ({ c, ws, now, expel }, msg) => {
     // Speech is arrival-only: a page holds only lines said since its identity's earliest connection here arrived,
@@ -375,14 +385,16 @@ export const MESSAGES: Record<string, (ctx: MsgCtx, msg: any) => void> = {
     // no budget, or not over it: not a refusal
     if (budget < 1 || Math.max(fs, vs) <= budget * 1000) return;
     // seen is marked only once the line is recorded: a claim over its connection's allowance silences nobody
-    const key = `${sky ? "sky" : what}|${fs}|${vs}`;
-    if (shaderSeenRecently(c.world, key) || !admitShaderReport(c)) return;
+    const key = `${sky ? "sky" : `${id ?? ""}|${what}`}|${fs}|${vs}`;   // the thing is part of the shader's identity
+    if (shaderSeenRecently(c.world, key) || !admitShaderReport(c.world, c)) return;
     markShaderSeen(c.world, key);
     const size = kb(Math.max(fs, vs));
     // the sky is the engine's own: raising the limit would only bring the freeze back, so the line never suggests it
     c.world.debug("shader", { who: c.id, ...(id ? { id } : {}), fs, vs, budget, ...(sky ? { sky: true } : {}),
       line: sky
-        ? `${c.id}'s WebGL client drew the sky more simply. The engine's own sky shader is ${size} KB, over the WebGL budget of ${budget} KB per shader. It stays simple until a smaller sky ships with the engine, and nothing in this world needs to change.`
+        ? (budget < SHADER_KB
+          ? `${c.id}'s WebGL client drew the sky more simply. The engine's own sky shader is ${size} KB, over this world's WebGL budget of ${budget} KB per shader, which is below the engine's default of ${SHADER_KB} KB.`
+          : `${c.id}'s WebGL client drew the sky more simply. The engine's own sky shader is ${size} KB, over the WebGL budget of ${budget} KB per shader. It stays simple until a smaller sky ships with the engine, and nothing in this world needs to change.`)
         : `${c.id}'s WebGL client refused a shader over this world's budget. "${what}"${id ? ` (${id})` : ""} is ${size} KB, and the budget is ${budget} KB per shader, so it's drawn more simply for ${c.id}. A smaller shader fits. The owner could raise @world.capacity.shaderKB instead, but a larger shader can freeze WebGL visitors' browsers while it compiles.` });
   },
   "world-bans": ({ c, ws, now, expel }, msg) => {

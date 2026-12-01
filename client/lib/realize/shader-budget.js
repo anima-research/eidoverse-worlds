@@ -1,4 +1,4 @@
-// shaderbudget — the client half of @world.capacity.shaderKB (shared/shaderbudget.js says why the budget exists; the
+// shader-budget — the client half of @world.capacity.shaderKB (shared/shader-budget.js says why the budget exists; the
 // gate itself is render/syncgate.js, WebGL only).
 //
 // Three jobs, all inert on WebGPU (no gate there):
@@ -40,14 +40,22 @@ function worldKB() {
 const plain = new WeakMap();   // refused material → its flat stand-in
 const standsFor = new WeakMap();   // stand-in → the material it stands in for (never in userData: a clone would serialize it)
 function plainFor(src) {
-  let f = plain.get(src); if (f) return f;
-  f = new THREE.MeshBasicNodeMaterial({ color: src?.color?.isColor ? src.color.clone() : new THREE.Color(0x8a9099),   // the stand-in box's grey
-    side: src?.side ?? THREE.FrontSide, transparent: !!src?.transparent, opacity: src?.opacity ?? 1 });
-  f.name = `plain:${src?.name ?? ''}`.slice(0, 64);
-  f.userData.shaderFallback = true;
-  plain.set(src, f); standsFor.set(f, src);
+  let f = plain.get(src);
+  if (!f) {
+    f = new THREE.MeshBasicNodeMaterial();
+    f.name = `plain:${src?.name ?? ''}`.slice(0, 64);
+    f.userData.shaderFallback = true;
+    plain.set(src, f); standsFor.set(f, src);
+  }
+  // kept current with what it stands in for, each time it is asked for (an override's edit lands on the source): its
+  // colour, see-through and cut-out. The texture keeps a leaf card a leaf, not a rectangle; the program is still tiny.
+  f.color.copy(src?.color?.isColor ? src.color : _grey);
+  f.side = src?.side ?? THREE.FrontSide; f.opacity = src?.opacity ?? 1; f.transparent = !!src?.transparent;
+  const map = src?.map ?? null, alphaMap = src?.alphaMap ?? null, alphaTest = src?.alphaTest ?? 0;
+  if (f.map !== map || f.alphaMap !== alphaMap || f.alphaTest !== alphaTest) { f.map = map; f.alphaMap = alphaMap; f.alphaTest = alphaTest; f.needsUpdate = true; }
   return f;
 }
+const _grey = new THREE.Color(0x8a9099);   // the stand-in box's grey, for a material with no colour
 function swapPlain({ object: o, material: m }) {
   if (!o || !m || m.userData?.shaderFallback) return;   // the plain one refused too (a budget of a few KB): not drawn
   const swap = (x) => (x === m ? plainFor(m) : x);
@@ -96,25 +104,36 @@ export function initShaderBudget() {
   g.drawable = drawable; g.ownOf = ownOf;   // for material_draft.js and instances-draft.js, which reach them through the gate (importing this module would pull net.js into their tests)
   g.listeners.push((rec) => {
     const o = rec.object, m = rec.material;
-    const what = `${o?.type ?? '?'} ${o?.name || ''} ${m?.type ?? '?'}`.replace(/\s+/g, ' ').trim(), key = `${what}|${rec.vs}|${rec.fs}`;
+    const id = entityOf(o), what = `${o?.type ?? '?'} ${o?.name || ''} ${m?.type ?? '?'}`.replace(/\s+/g, ' ').trim(), key = `${id}|${what}|${rec.vs}|${rec.fs}`;
     // not a world's refusal when the page set its own budget (?shaderkb) or a safe boot overrode the world's: the
     // recorder would tell agents the world allows less than it does
-    // …nor before the world's own number is known (the default until then: the line would misstate the world's budget)
-    const own = g.budgetSource === 'param' || g.budgetSource === 'safe' || worldNow === null;
-    if (!own && !sentKeys.has(key) && sentKeys.size < 32) { sentKeys.add(key); unsent.push({ world: CONFIG.world, id: entityOf(o), what, vs: rec.vs, fs: rec.fs, budget: rec.budgetKB, sky: !!rec.sky }); }
+    const own = g.budgetSource === 'param' || g.budgetSource === 'safe';
+    const r = { key, id, what, vs: rec.vs, fs: rec.fs, budget: rec.budgetKB, sky: !!rec.sky };
+    // before the world's own number is known it waits: told once the world is known, if the world's number refuses it too
+    if (worldNow === null) { if (early.length < 32) early.push(r); }
+    else if (!own) queue(r);
     flush();
     announce();
   });
   const feed = () => { g.setWorldKB(worldKB()); announce(); };
+  const early = [];   // refusals heard before the first hydrate
+  const queue = (r) => { if (!sentKeys.has(r.key) && sentKeys.size < 32) { sentKeys.add(r.key); unsent.push({ ...r, world: CONFIG.world }); } };
   onWorldChange((ev) => {
     if (ev.type !== 'hydrated' && ev.type !== 'reset') return;
     // another world (a travel, a roaming renderer's rejoin): its refusals are its own, counted and told afresh
-    if (ev.type === 'hydrated' && worldNow !== null && worldNow !== CONFIG.world) { unsent.length = 0; sentKeys.clear(); g.refusals.length = 0; }
-    if (ev.type === 'hydrated') { worldNow = CONFIG.world; feed(); g.consumeSafe?.(); } else feed();
+    if (ev.type === 'hydrated' && worldNow !== null && worldNow !== CONFIG.world) { unsent.length = 0; g.refusals.length = 0; }
+    // every join (a reconnect too) is a fresh allowance at the server: the keys are per connection, like its cap
+    if (ev.type === 'hydrated') sentKeys.clear();
+    if (ev.type === 'hydrated') { worldNow = CONFIG.world; feed(); g.consumeSafe?.();
+      // the early ones: now told if the world's own number would refuse them as well
+      const own = g.budgetSource === 'param' || g.budgetSource === 'safe';
+      for (const r of early.splice(0)) if (!own && Math.max(r.vs, r.fs) > g.budgetKB * 1000) queue({ ...r, budget: g.budgetKB });
+      flush();
+    } else feed();
   });
   bus.on('log-applied', feed);
   bus.on('net', () => { if (net.joined) flush(); });
   feed();
-  tee(`[shaderbudget] on: ${g.budgetKB} KB per stage (${g.budgetSource})`);
+  tee(`[shader-budget] on: ${g.budgetKB} KB per stage (${g.budgetSource})`);
   return true;
 }

@@ -7,13 +7,13 @@ import { refuse } from "./refuse.js";
 import { isE, opsQuiet } from "./storage.js";
 import { SOCKETS_PER_HOST, isSocketC } from "./sockets.js";
 import { RESERVED, entryBy } from "./rights.js";
-import { SHADER_KB } from "../../shaderbudget.js";
+import { SHADER_KB } from "../../shader-budget.js";
 
 // How much a world holds: at most @world.capacity.entities entities (all but @world, sockets included), and the world's
 // account-less people TOGETHER at most capacity.guestEntities (a guest is a fresh identity per connection, so a
 // per-identity budget can't hold). Only a write that adds entities, or sockets past SOCKETS_PER_HOST to one host (a
 // reparent too), is refused (full). capacity.avatar isn't enforced. capacity.shaderKB isn't the authority's either: a
-// WebGL client refuses a shader over it before the GL sees it (client/lib/render/syncgate.js, shared/shaderbudget.js).
+// WebGL client refuses a shader over it before the GL sees it (client/lib/render/syncgate.js, shared/shader-budget.js).
 // CAPACITY is this server's default per absent field, CAPACITY_CEILING the most an owner may set: server policy
 // (PROTOCOL §9.2), reported by schema. entities 10 000 is what test/protocol/scale-check.ts fills under budget.
 // shaderKB has no ceiling (Rab, 2026-11-30: an owner may set what they like; it threatens visitors' browsers, never the server).

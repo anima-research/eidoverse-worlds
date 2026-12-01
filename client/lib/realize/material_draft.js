@@ -51,7 +51,7 @@ export function meshes(obj) {
   if (obj) walk(obj);
   return out;
 }
-// a plain stand-in (realize/shaderbudget.js) is never "the model's own": read through it to what it stands in for
+// a plain stand-in (realize/shader-budget.js) is never "the model's own": read through it to what it stands in for
 const ownOf = (m) => globalThis.__syncGate?.ownOf?.(m) ?? m;
 const origOf = (mesh) => (mesh.userData.__matOrig ??= (Array.isArray(mesh.material) ? mesh.material : [mesh.material]).map(ownOf));
 
@@ -111,7 +111,7 @@ function applyMaterials(id) {
       if (sh) writeShaderUniforms(c, sh, bag?.params);
       return c;
     });
-    const shown = next.map((x) => globalThis.__syncGate?.drawable?.(x) ?? x);   // one the shader budget refused stays plain (realize/shaderbudget.js)
+    const shown = next.map((x) => globalThis.__syncGate?.drawable?.(x) ?? x);   // one the shader budget refused stays plain (realize/shader-budget.js)
     mesh.material = Array.isArray(mesh.material) || shown.length > 1 ? shown : shown[0];
   }
   return n;

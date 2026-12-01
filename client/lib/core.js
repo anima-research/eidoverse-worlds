@@ -150,7 +150,7 @@ globalThis.__xrPassSplit = separateXRPass(renderer);
 // An emulator's null eye framebuffer is the default framebuffer, not a WeakMap key (xr_nullfb.js). Installs only for a session whose layer has one — never on hardware.
 globalThis.__xrNullFb = tolerateNullXRFramebuffer(renderer);
 // No pipeline links on the render path: a missed warm pops in late instead of freezing the browser (syncgate.js). ?syncgate=0 = census only.
-// The same hook refuses any shader over the budget before the GL sees it (shared/shaderbudget.js); ?shaderkb=N sets it for this page.
+// The same hook refuses any shader over the budget before the GL sees it (shared/shader-budget.js); ?shaderkb=N sets it for this page.
 globalThis.__syncGate = installSyncGate(renderer, { tee: (l, now) => (now ? teeNow(l) : tee(l)), gate: CONFIG.params.get('syncgate') !== '0', budgetParam: CONFIG.params.get('shaderkb') });
 // A lost context (GPU watchdog reset, driver crash) goes back to the live world instead of a black canvas (gpulost.js).
 // …and a loss while an over-default shader compiles makes the next boot use the default budget (syncgate.js RECOVERY).

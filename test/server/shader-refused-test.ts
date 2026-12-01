@@ -8,7 +8,8 @@ import { suite } from "../gate/suite.ts";
 const OWN_WORLDS = require('node:fs').mkdtempSync(require('node:path').join(require('node:os').tmpdir(), 'shader-refused-'));
 process.env.WORLDS_DIR = OWN_WORLDS;
 process.env.JOIN_TOKEN ??= 'test-door';
-const { MESSAGES } = await import('../../server/messages.ts');
+const MSG: any = await import('../../server/messages.ts');
+const { MESSAGES } = MSG;
 const S = suite("shader-refused");
 const check = (name: string, ok: unknown, detail?: unknown) => S.check(name, ok, detail);
 try {
@@ -64,6 +65,26 @@ try {
     send(e, { what: 'X', fs: 333333, vs: 1, budget: 256 });   // over e's allowance: not recorded…
     send(f, { what: 'X', fs: 333333, vs: 1, budget: 256 });   // …so f's honest report of it must be
     check('SR10 a report over its connection\'s allowance doesn\'t mark the shader as seen: another visitor\'s report of it is still recorded', rec.slice(n0).some((x) => x.who === 'u-f' && x.fs === 333333)); }
+  { // SR11: the seen-map stays bounded however many distinct shaders arrive inside 10 minutes
+    const w4 = mkWorld();
+    for (let i = 0; i < 400; i++) { const c = ctx(`u-s${i}`, w4); for (let j = 0; j < 10; j++) send(c, { what: 'q', fs: 500000 + i * 10 + j, vs: 1, budget: 256 }); }
+    const size = typeof MSG.shaderSeenSize === 'function' ? MSG.shaderSeenSize(w4) : null;
+    check('SR11 the seen-map holds at most 1024 recent shaders per world (4000 arrived in 10 minutes)', size !== null && size <= 1024, { size }); }
+  { // SR12: two things with same-sized shaders under the same names are two lines
+    const w5 = mkWorld(), n0 = rec.length;
+    send(ctx('u-t1', w5), { id: 'lamp-1', what: 'Mesh lamp MeshStandardNodeMaterial', fs: 300000, vs: 5000, budget: 256 });
+    send(ctx('u-t2', w5), { id: 'lamp-2', what: 'Mesh lamp MeshStandardNodeMaterial', fs: 300000, vs: 5000, budget: 256 });
+    check('SR12 the same names and sizes on two different things are two lines (the thing is part of the shader\'s identity)', rec.length - n0 === 2, rec.slice(n0).map((x) => x.id)); }
+  { // SR13: reconnecting doesn't buy a fresh allowance
+    const w6 = mkWorld(), n0 = rec.length;
+    for (let k = 0; k < 5; k++) { const c = ctx('u-again', w6); for (let j = 0; j < 10; j++) send(c, { what: 'r', fs: 700000 + k * 100 + j, vs: 1, budget: 256 }); }
+    check('SR13 one identity\'s reconnections share one allowance (10 in 10 s), not 10 each', rec.length - n0 === 10, { added: rec.length - n0 }); }
+  { // SR14: a world whose owner set the limit below the default: the sky's line promises nothing and says why
+    const w7 = mkWorld(), n0 = rec.length;
+    send(ctx('u-low', w7), { what: 'Mesh NodeMaterial', vs: 35733, fs: 97000, budget: 50, sky: true });
+    const l7 = rec.at(-1);
+    check('SR14 under a world limit below the default, the sky\'s line names this world\'s limit and the default, and neither promises a smaller sky nor says nothing needs changing',
+      rec.length === n0 + 1 && /^u-low's WebGL client drew the sky more simply\. The engine's own sky shader is 97 KB, over this world's WebGL budget of 50 KB per shader, which is below the engine's default of 256 KB\.$/.test(l7.line), l7); }
   const lost: any = { c: { id: 'u-c', world: null }, ws: { send() {} } };
   const n = rec.length; send(lost, { what: 'z', fs: 300000, budget: 256 });
   check('SR5 a connection not in a world records nothing', rec.length === n);
