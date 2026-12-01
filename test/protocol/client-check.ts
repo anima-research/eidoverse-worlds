@@ -263,10 +263,9 @@ try {
 
   // ---- D3: a late reply doesn't undo a newer pick. The copy is selected 400 ms after its reply; a person who has picked
   // something else by then keeps it ----
-  // D1's copy is selected 400 ms after ITS reply, and nothing has been picked since D1, so that select is still due; wait
-  // for it, or it lands inside D3 (after the crate is re-selected below, which is no change and leaves D1's mark standing)
-  { await waitFor(`import('/lib/scenegraph.js').then((m) => m.sceneSelected() === '${dup}')`);
-    await page(`(await import('/lib/scenegraph.js')).sceneSelect('${crate}'); return true;`);
+  // D1's copy is selected 400 ms after ITS reply, and nothing has been picked since D1, so that select may still be due.
+  // Re-selecting the crate alone is no change and leaves D1's mark standing; clear first (as CD3 does), so D1's select stands down
+  { await page(`(await import('/lib/edit/selection.js')).clear(); (await import('/lib/scenegraph.js')).sceneSelect('${crate}'); return true;`);
     // Alt+D and the pick in ONE page task: the duplicate's reply can't be handled before the task ends, so the pick is
     // always made while the request is in flight, before the copy's select is even armed. Sent as two evals, a slow page
     // could take the reply and run the 400 ms select between them, and the pick would land after it (CI, 3 of 48).
