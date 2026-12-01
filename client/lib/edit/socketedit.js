@@ -199,8 +199,8 @@ export function socketMouseDown(e) {
 /** A selected seat anchor holds the editing keys before things do: true whenever a seat is selected. */
 export function socketKeyDown(e) {
   if (!seatSel) return false;
-  if (e.code === 'KeyQ') turnSeat(e.shiftKey ? 0.02 : Math.PI / 12);
-  if (e.code === 'KeyE') turnSeat(e.shiftKey ? -0.02 : -Math.PI / 12);
+  if (e.code === 'KeyQ') turnSeat(e.shiftKey ? 0.02 : Math.PI / 12);   // keys: seatTurn
+  if (e.code === 'KeyE') turnSeat(e.shiftKey ? -0.02 : -Math.PI / 12);   // keys: seatTurn
   if (e.code === 'Delete' || e.code === 'Backspace') removeSeat();
   return true;
 }

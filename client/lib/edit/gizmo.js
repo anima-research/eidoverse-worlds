@@ -44,9 +44,9 @@ function ensure() {
   controls.addEventListener('dragging-changed', (e) => (e.value ? beginDrag() : endDrag()));
   controls.addEventListener('objectChange', onChange);
   setPointerVeto(() => !!controls?.axis || !!controls?.dragging);
-  addEventListener('keydown', (e) => { if (e.key === 'Control') {
+  addEventListener('keydown', (e) => { if (e.key === 'Control') {   // keys: gizmo
     controls.setTranslationSnap(0.1); controls.setRotationSnap(5 / R2D); controls.setScaleSnap(0.1); } });
-  addEventListener('keyup', (e) => { if (e.key === 'Control') {
+  addEventListener('keyup', (e) => { if (e.key === 'Control') {   // keys: gizmo
     controls.setTranslationSnap(null); controls.setRotationSnap(null); controls.setScaleSnap(null); } });
   return controls;
 }

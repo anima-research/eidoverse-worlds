@@ -1142,11 +1142,11 @@ export function initEditPanels() {
   bus.on('edit-find', () => findSelected());
   bus.on('edit-reset', (what) => resetTransform(what));
   bus.on('key', (e) => {   // Ctrl+D duplicates (Maya, Unity, Godot), Alt+D as well; preventDefault stops the bookmark
-    if (!shown || e.code !== 'KeyD' || !(e.ctrlKey || e.metaKey || e.altKey)) return;
+    if (!shown || e.code !== 'KeyD' || !(e.ctrlKey || e.metaKey || e.altKey)) return;   // keys: duplicate
     if (sceneSelected()) { e.preventDefault(); hierarchyDispatch('duplicate', sceneSelected()); }
   });
   bus.on('key', (e) => {
-    if (!shown || e.code !== 'KeyA' || !(e.altKey && e.shiftKey)) return;
+    if (!shown || e.code !== 'KeyA' || !(e.altKey && e.shiftKey)) return;   // keys: toggleEnabled
     const sel = Sel.selection();
     const ids = sel.kind === 'things' ? sel.ids.filter((id) => id !== WORLD_ID && state.st.entities[id]) : []; if (!ids.length) return;
     e.preventDefault();

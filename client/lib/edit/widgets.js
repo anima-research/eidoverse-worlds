@@ -232,8 +232,8 @@ export const WIDGETS = {
           if (!keep) for (const r of L) r.classList.remove('chan-sel'); for (let k = Math.min(i, j); k <= Math.max(i, j); k++) L[k].classList.add('chan-sel'); };
         const selectKey = (e) => {
           const sel = [...(row.parentElement?.querySelectorAll('.sp-row.chan-sel') ?? [])];
-          if (e.ctrlKey || e.metaKey) { row.classList.toggle('chan-sel'); row.parentElement._chanAnchor = row; return; }
-          if (e.shiftKey && row.parentElement?._chanAnchor?.isConnected) { selectRun(row.parentElement._chanAnchor, row, false); return; }
+          if (e.ctrlKey || e.metaKey) { row.classList.toggle('chan-sel'); row.parentElement._chanAnchor = row; return; }   // keys: selectExtend
+          if (e.shiftKey && row.parentElement?._chanAnchor?.isConnected) { selectRun(row.parentElement._chanAnchor, row, false); return; }   // keys: selectExtend
           const only = sel.length === 1 && sel[0] === row;
           for (const r of sel) r.classList.remove('chan-sel');
           if (!only) row.classList.add('chan-sel');
@@ -241,7 +241,7 @@ export const WIDGETS = {
         };
         st.bindScrub(label, (e) => { if (label._ranged) { label._ranged = false; return; } selectKey(e); });
         st.onSelectKey = selectKey;
-        const rangeDrag = (src) => src.addEventListener('pointerdown', (e) => { if (e.button !== 0) return; const y0 = e.clientY, x0 = e.clientX, keep = e.ctrlKey || e.metaKey;
+        const rangeDrag = (src) => src.addEventListener('pointerdown', (e) => { if (e.button !== 0) return; const y0 = e.clientY, x0 = e.clientX, keep = e.ctrlKey || e.metaKey;   // keys: selectExtend
           const move = (ev) => { if (!src._ranging) { if (Math.abs(ev.clientY - y0) < 6 || Math.abs(ev.clientY - y0) < Math.abs(ev.clientX - x0)) return; src._ranging = true; src._ranged = true; src.blur?.(); }
             const over = document.elementFromPoint(x0, ev.clientY)?.closest?.('.sp-row'); if (over && chans().includes(over)) { selectRun(row, over, keep); row.parentElement._chanAnchor = row; } };
           const up = () => { removeEventListener('pointermove', move, true); removeEventListener('pointerup', up, true); setTimeout(() => { src._ranging = false; src._ranged = false; }, 0); };
@@ -451,7 +451,7 @@ export const WIDGETS = {
     dom(f, D) { const { row, setLabel, edit, el } = D;
       const inp = f.multiline ? el('textarea', 'sp-text sp-textarea') : el('input', 'sp-text');
       if (f.multiline) { inp.rows = 4; inp.style.cssText = 'width:100%;min-height:4.5em;resize:vertical;font:inherit;font-size:12px';
-        inp.addEventListener('keydown', (e) => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { inp.blur(); e.stopPropagation(); } else if (e.key !== 'Escape') e.stopPropagation(); });
+        inp.addEventListener('keydown', (e) => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { inp.blur(); e.stopPropagation(); } else if (e.key !== 'Escape') e.stopPropagation(); });   // keys: jsonCommit
         inp.title = withKeys(f.hint, 'jsonCommit'); }
       else if (f.hint) inp.title = f.hint;
       let base = f.value ?? '';
@@ -492,7 +492,7 @@ export const WIDGETS = {
       ta.onblur = () => { if (ta.value !== base && valid()) edit(f.k, ta.value); };
       ta.onkeydown = (e) => {
         e.stopPropagation();
-        if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); ta.blur(); }
+        if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); ta.blur(); }   // keys: jsonCommit
         else if (e.key === 'Escape') { ta.value = base; valid(); size(); ta.blur(); }
       };
       if (f.collapsed) wrap.append(tog);
@@ -754,7 +754,7 @@ export const WIDGETS = {
         if (r.dim) line.classList.add('dim');
         const disc = el('button', `sp-disc${r.kids ? '' : ' none'}`, r.kids ? (r.open === false ? '▸' : '▾') : '');
         disc.tabIndex = -1;
-        if (r.kids) disc.onclick = (e) => { e.stopPropagation(); edit('open', e.shiftKey || e.altKey ? { id: r.id, deep: true } : r.id); };
+        if (r.kids) disc.onclick = (e) => { e.stopPropagation(); edit('open', e.shiftKey || e.altKey ? { id: r.id, deep: true } : r.id); };   // keys: treeFold
         if (r.kids) disc.title = KEYHINTS.treeFold.before;
         line.append(disc);
         if (r.enabled != null) {
@@ -772,7 +772,7 @@ export const WIDGETS = {
         const main = el('span', 'sp-item-main');
         main.append(put(el('span', 'sp-item-label'), r.label, ro.icons));
         if (r.sub || r.badges?.length) main.append(put(el('span', 'sp-item-sub'), [r.sub, ...(r.badges ?? [])].filter(Boolean).join(' · '), ro.icons));
-        main.onclick = (e) => edit(f.k, r.id, f, { extend: e.shiftKey || e.ctrlKey || e.metaKey, toggle: e.ctrlKey || e.metaKey, range: e.shiftKey });
+        main.onclick = (e) => edit(f.k, r.id, f, { extend: e.shiftKey || e.ctrlKey || e.metaKey, toggle: e.ctrlKey || e.metaKey, range: e.shiftKey });   // keys: treeSelect
         main.title = withKeys(r.title ?? (r.sub ? `${r.label} — ${r.sub}` : r.label), 'treeSelect');
         let beginRename = null;
         if (r.rename != null) {

@@ -234,7 +234,7 @@ register({ id: 'view:fullscreen', title: 'full screen', key: 'F11', group: 'view
 // F11 is taken here: the browser's own F11 full screen sets no fullscreenElement and Esc can't leave it; the page's is
 // the Fullscreen API's, which Esc leaves. Taken even in a field (F11 types nothing).
 addEventListener('keydown', (e) => {
-  if (e.key !== 'F11' || e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) return;
+  if (e.key !== 'F11' || e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) return;   // keys: fullscreen
   e.preventDefault();
   if (!e.repeat) toggleFullscreen();
 });

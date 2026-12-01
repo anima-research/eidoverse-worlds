@@ -248,8 +248,8 @@ const GHOST_TURN = Math.PI / 12, GHOST_TURN_FINE = Math.PI / 180, GHOST_SIZE = 1
 /** The thing in hand, for tests and the hint: {yaw, scale, lib} or null. */
 export const ghostPose = () => (ghost ? { yaw: ghost.yaw, scale: ghost.scale, lib: ghost.lib } : null);
 function ghostKey(e) {
-  if (!ghost || ghost.lib === '@light' || ghost.lib === '@empty' || e.ctrlKey || e.metaKey || e.altKey) return false;
-  const fine = !!e.shiftKey;
+  if (!ghost || ghost.lib === '@light' || ghost.lib === '@empty' || e.ctrlKey || e.metaKey || e.altKey) return false;   // keys: ghostKeys
+  const fine = !!e.shiftKey;   // keys: ghostKeys
   if (e.code === 'KeyQ' || e.code === 'KeyE') ghost.yaw += (e.code === 'KeyQ' ? 1 : -1) * (fine ? GHOST_TURN_FINE : GHOST_TURN);
   else if (e.code === 'Comma' || e.code === 'Period') { const k = fine ? GHOST_SIZE_FINE : GHOST_SIZE; ghost.scale = THREE.MathUtils.clamp(ghost.scale * (e.code === 'Period' ? k : 1 / k), 0.1, 12); }
   else return false;
@@ -450,13 +450,13 @@ function pickHit(nx, ny) {
 
 canvas.addEventListener('mousedown', (e) => {
   if (e.button !== 0 || !buildMode) return;
-  if (e.altKey) return;
+  if (e.altKey) return;   // keys: editCamera
   if (socketArmed()) { socketMouseDown(e); e.preventDefault(); return; }
   if (ghost) return;
   if (socketMouseDown(e)) { e.preventDefault(); return; }
   if (pointerVeto()) return;
   const hit = pickHit((e.clientX / innerWidth) * 2 - 1, -(e.clientY / innerHeight) * 2 + 1);
-  if (!hit && e.shiftKey) { const d = document.createElement('div');
+  if (!hit && e.shiftKey) { const d = document.createElement('div');   // keys: selectExtend
     d.className = 'edit-marquee'; d.style.display = 'none'; document.body.append(d);
     marquee = { x: e.clientX, y: e.clientY, el: d }; addEventListener('mousemove', marqueeMove); addEventListener('mouseup', marqueeEnd); e.preventDefault(); return; }
   if (!hit) { barePress = { x: e.clientX, y: e.clientY }; bus.emit('edit-bare-press'); return; }
@@ -465,8 +465,8 @@ canvas.addEventListener('mousedown', (e) => {
   while (root && !root.userData.entityId) root = root.parent;
   if (!root) return;
   const id = root.userData.entityId;
-  if (e.ctrlKey || e.metaKey) { bus.emit('edit-extend', id); e.preventDefault(); return; }
-  const shiftPick = e.shiftKey && !!primaryThing() && primaryThing() !== id;
+  if (e.ctrlKey || e.metaKey) { bus.emit('edit-extend', id); e.preventDefault(); return; }   // keys: selectExtend
+  const shiftPick = e.shiftKey && !!primaryThing() && primaryThing() !== id;   // keys: selectExtend
   if (!shiftPick) select(id);
   const aim = aimPoint(id);
   const world = true;
@@ -480,7 +480,7 @@ canvas.addEventListener('mousedown', (e) => {
     startX: e.clientX,
     startY: e.clientY,
     clientY: e.clientY,
-    vertical: e.shiftKey,
+    vertical: e.shiftKey,   // keys: meshMove
     shiftPick,
     clientX: e.clientX,
     startYaw: root.rotation.y,
@@ -545,16 +545,16 @@ bus.on('key', (e) => {
     else if (buildMode) setBuildMode(false);
     return;
   }
-  if ((e.ctrlKey || e.metaKey) && ((e.code === 'KeyZ' && e.shiftKey) || e.code === 'KeyY')) {
+  if ((e.ctrlKey || e.metaKey) && ((e.code === 'KeyZ' && e.shiftKey) || e.code === 'KeyY')) {   // keys: undo
     e.preventDefault?.(); Edits.redo(); return; }
-  if ((e.ctrlKey || e.metaKey) && e.code === 'KeyZ') { e.preventDefault(); undo(); return; }
+  if ((e.ctrlKey || e.metaKey) && e.code === 'KeyZ') { e.preventDefault(); undo(); return; }   // keys: undo
   if (!buildMode) return;
 
-  if (e.altKey && !e.ctrlKey && !e.metaKey && ['KeyG', 'KeyE', 'KeyR'].includes(e.code)) { e.preventDefault(); bus.emit('edit-reset', { KeyG: 'pos', KeyE: 'rot', KeyR: 'scale' }[e.code]); return; }
-  if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.code === 'KeyG') { e.preventDefault(); bus.emit('edit-reset', 'all'); return; }
+  if (e.altKey && !e.ctrlKey && !e.metaKey && ['KeyG', 'KeyE', 'KeyR'].includes(e.code)) { e.preventDefault(); bus.emit('edit-reset', { KeyG: 'pos', KeyE: 'rot', KeyR: 'scale' }[e.code]); return; }   // keys: resetTransform
+  if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.code === 'KeyG') { e.preventDefault(); bus.emit('edit-reset', 'all'); return; }   // keys: resetTransform
   if (ghostKey(e)) return;
   if (socketKeyDown(e)) return;
-  if (!e.ctrlKey && !e.metaKey && !e.altKey) {
+  if (!e.ctrlKey && !e.metaKey && !e.altKey) {   // keys: toolKeys
     const t = { KeyQ: 'select', KeyG: 'move', KeyE: 'rotate', KeyR: 'scale', KeyP: 'pivot' }[e.code];
     if (t) {
       if (t === getTool() && SPACES[t]?.length > 1) { const s = cycleSpace(t); flashHint(html`${t} in <b>${s}</b> axes · ${{ move: 'G', rotate: 'E' }[t]} again to switch`, 2200); return; }

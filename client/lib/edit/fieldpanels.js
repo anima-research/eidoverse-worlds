@@ -164,7 +164,7 @@ function stepper(value, f, commit) {
     else if (e.key === 'Enter') { e.preventDefault(); num.onchange(); }
     else if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
       e.preventDefault();
-      const d = (e.key === 'ArrowUp' ? 1 : -1) * cur.step * (e.shiftKey ? 10 : 1);
+      const d = (e.key === 'ArrowUp' ? 1 : -1) * cur.step * (e.shiftKey ? 10 : 1);   // keys: scrub
       send(toWire(+toFace(wire) + d));
     }
   };
@@ -188,14 +188,14 @@ function stepper(value, f, commit) {
   const bindScrub = (src, onClick) => {
   src.addEventListener('pointerdown', (e) => {
     if (disabled || e.button !== 0) return;
-    if ((e.shiftKey || e.ctrlKey || e.metaKey) && wrap.onSelectKey) { e.preventDefault(); wrap.onSelectKey(e); return; }
+    if ((e.shiftKey || e.ctrlKey || e.metaKey) && wrap.onSelectKey) { e.preventDefault(); wrap.onSelectKey(e); return; }   // keys: selectExtend
     drag = { id: e.pointerId, x0: e.clientX, lastX: e.clientX, w0: wire, face0: +toFace(wire), dist: 0, armed: false, src, onClick, peers: [] };
   });
   src.addEventListener('pointermove', (e) => {
     if (!drag || drag.src !== src) return;
     if (src._ranging) { drag = null; return; }
     const dx = e.clientX - drag.lastX; drag.lastX = e.clientX;
-    drag.dist += dx * (e.shiftKey ? 0.1 : 1);
+    drag.dist += dx * (e.shiftKey ? 0.1 : 1);   // keys: scrub
     if (!drag.armed) {
       if (Math.abs(e.clientX - drag.x0) < 4) return;
       drag.armed = true; drag.mixed = !!cur.mixed; cur.mixed = false;
@@ -207,12 +207,12 @@ function stepper(value, f, commit) {
       drag.peers = peersOf();
     }
     let face = drag.face0 + scrubTravel(drag.dist) * perPx();
-    if (e.ctrlKey || e.metaKey) face = Math.round(face);
+    if (e.ctrlKey || e.metaKey) face = Math.round(face);   // keys: scrub
     const w = soft(toWire(face));
     drag.cur = w; wire = w; show(w);
     commit(w, { live: true });
     drag.dFace = face - drag.face0;
-    for (const q of drag.peers) q.p.peer.to(e.ctrlKey || e.metaKey ? Math.round(q.face0 + drag.dFace) : q.face0 + drag.dFace, true);
+    for (const q of drag.peers) q.p.peer.to(e.ctrlKey || e.metaKey ? Math.round(q.face0 + drag.dFace) : q.face0 + drag.dFace, true);   // keys: scrub
   });
   const endDrag = (e) => {
     if (!drag || drag.src !== src) return;
