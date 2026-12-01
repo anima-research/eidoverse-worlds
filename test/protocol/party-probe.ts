@@ -100,26 +100,32 @@ try {
   // ---- B1: the status chips and the menu bar ----
   await stage("B1", async () => {
     // The governor owns the reduced-detail chip: on this headless page it has shed detail and posted the chip before B1
-    // starts, and it clears the chip the moment the frame rate recovers (ubuntu CI 11-30: B1c read no buttons, the chip
-    // gone). "Keep full detail" holds it still for the stage: everything shed comes back now (the governor's chip with it),
-    // nothing sheds, and the chip posted below is this stage's alone. Off again at the end, so the later stages run governed.
-    await evalJson(`import('/lib/render/governor.js').then((g) => (g.setFullDetail(true), true))`);
-    await page(`const s = await import('/lib/ui/statuschips.js'); const c = await import('/lib/ui/capnotice.js'); s.statusChip({ id: 'webgl', ...c.WEBGL, actions: [{ label: 'got it' }] }); const g = await import('/lib/render/governor.js'); s.statusChip(g.REDUCED_CHIP); return true;`);
-    await buildMode(true); await sleep(2200);   // the strip re-places on its slow tick too
-    const covered = await evalJson(`[...document.querySelectorAll('.edit-top .edit-btn, .edit-top .edit-vbtn')].filter((b) => b.getBoundingClientRect().width).map((b) => { const r = b.getBoundingClientRect(); const e = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return b.contains(e) ? null : (b.textContent.trim() || b.title) + ' ← ' + (e?.closest('.stchip')?.textContent ?? e?.className ?? '?'); }).filter(Boolean)`);
-    const chips = await evalJson(`[...document.querySelectorAll('.stchip')].map((c) => c.textContent.trim())`);
-    check("B1a with both chips up, every menu-bar button is the topmost thing at its own centre", chips.length >= 2 && covered.length === 0, { covered, chips });
-    await shot("B1-menubar");
-    await clickEl(`[...document.querySelectorAll('.edit-top .edit-btn')].find((b) => /^Edit/.test(b.textContent))`);
-    check("B1b a real click on Edit ▾ opens the Edit menu (not a chip's card)", await waitFor(`[...document.querySelectorAll('.edit-menu-pop')].some((p) => !p.hidden && /undo/.test(p.textContent))`, 2000), await evalJson(`document.getElementById('stpop')?.hidden`));
-    await press("Escape"); await sleep(300);
-    check("B1d Esc closes the menu and leaves you in builder mode", await evalJson(`![...document.querySelectorAll('.edit-menu-pop')].some((p) => !p.hidden) && document.body.classList.contains('build-mode')`));
-    await clickEl(`document.getElementById('stchip-quality-reduced')`);
-    const acts = await evalJson(`[...document.querySelectorAll('#stpop .st-btns button')].map((b) => b.textContent)`);
-    const hide = await clickEl(`[...document.querySelectorAll('#stpop .st-btns button')].find((b) => /hide|don/.test(b.textContent))`);
-    check("B1c the reduced-detail chip can be put away", hide && await waitFor(`!document.getElementById('stchip-quality-reduced')`, 2000), acts);
-    await page(`(await import('/lib/ui/statuschips.js')).clearStatusChip('webgl'); return true;`);
-    await evalJson(`import('/lib/render/governor.js').then((g) => (g.setFullDetail(false), true))`);
+    // starts, and it clears the chip once the frame rate has held up for a few seconds (ubuntu CI 11-30: B1c read no
+    // buttons, the click finding no chip). "Keep full detail" holds the governor still for the stage: everything it shed
+    // comes back now (its chip with it), nothing sheds, and the chip posted below is this stage's alone. The setting goes
+    // back as it was at the end.
+    const gov = `import('/lib/render/governor.js')`;
+    const fullDetail0 = await evalJson(`${gov}.then((g) => g.getFullDetail())`);
+    await evalJson(`${gov}.then((g) => (g.setFullDetail(true), true))`);
+    try {
+      await page(`const s = await import('/lib/ui/statuschips.js'); const c = await import('/lib/ui/capnotice.js'); s.statusChip({ id: 'webgl', ...c.WEBGL, actions: [{ label: 'got it' }] }); const g = await import('/lib/render/governor.js'); s.statusChip(g.REDUCED_CHIP); return true;`);
+      await buildMode(true); await sleep(2200);   // the strip re-places on its slow tick too
+      const covered = await evalJson(`[...document.querySelectorAll('.edit-top .edit-btn, .edit-top .edit-vbtn')].filter((b) => b.getBoundingClientRect().width).map((b) => { const r = b.getBoundingClientRect(); const e = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return b.contains(e) ? null : (b.textContent.trim() || b.title) + ' ← ' + (e?.closest('.stchip')?.textContent ?? e?.className ?? '?'); }).filter(Boolean)`);
+      const chips = await evalJson(`[...document.querySelectorAll('.stchip')].map((c) => c.textContent.trim())`);
+      check("B1a with both chips up, every menu-bar button is the topmost thing at its own centre", chips.length >= 2 && covered.length === 0, { covered, chips });
+      await shot("B1-menubar");
+      await clickEl(`[...document.querySelectorAll('.edit-top .edit-btn')].find((b) => /^Edit/.test(b.textContent))`);
+      check("B1b a real click on Edit ▾ opens the Edit menu (not a chip's card)", await waitFor(`[...document.querySelectorAll('.edit-menu-pop')].some((p) => !p.hidden && /undo/.test(p.textContent))`, 2000), await evalJson(`document.getElementById('stpop')?.hidden`));
+      await press("Escape"); await sleep(300);
+      check("B1d Esc closes the menu and leaves you in builder mode", await evalJson(`![...document.querySelectorAll('.edit-menu-pop')].some((p) => !p.hidden) && document.body.classList.contains('build-mode')`));
+      const chipBefore = !!(await centre(`document.getElementById('stchip-quality-reduced')`));   // for the detail: a red with no chip here is the chip gone, not the popover
+      await clickEl(`document.getElementById('stchip-quality-reduced')`);
+      const acts = await evalJson(`[...document.querySelectorAll('#stpop .st-btns button')].map((b) => b.textContent)`);
+      const hide = await clickEl(`[...document.querySelectorAll('#stpop .st-btns button')].find((b) => /hide|don/.test(b.textContent))`);
+      check("B1c the reduced-detail chip can be put away", hide && await waitFor(`!document.getElementById('stchip-quality-reduced')`, 2000),
+        { acts, chipBefore, governor: await evalJson(`${gov}.then((g) => g.governorDebug().history.slice(-6))`) });
+      await page(`(await import('/lib/ui/statuschips.js')).clearStatusChip('webgl'); return true;`);
+    } finally { await evalJson(`${gov}.then((g) => (g.setFullDetail(${fullDetail0}), true))`); }
   });
 
   // ---- B2: Enter in a number field ----
