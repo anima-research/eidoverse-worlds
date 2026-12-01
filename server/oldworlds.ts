@@ -1,14 +1,3 @@
-// server/oldworlds.ts — worlds saved in an old format, found and named. The server serves only worlds in this protocol;
-// a directory holding an old log is never opened. Instead:
-//   - the OPERATOR is told at boot, one block per world, with the exact command (bootNotice);
-//   - a VISITOR is told in plain words that the world is safe and needs a one-time conversion (visitorText).
-// Two kinds, never confused:
-//   translatable  a log.jsonl of the first protocol's verbs: tools/world.ts translate <name> translates it in
-//                 place (the world keeps its name; the old log is renamed log.original.jsonl beside it, never written);
-//   pre-names     a log of this protocol's family saved before the names pass (livehost isPreNamesDir): it
-//                 can't be translated as it stands; it's re-translated from its ORIGINAL old log, or refounded.
-// A world holding translation.lock (an in-place swap that stopped midway) is neither: never served, named at boot (interruptedSwapsIn).
-// Pure reads of the directory: nothing here writes, and nothing here loads the translator.
 import fs from "node:fs";
 import path from "node:path";
 import { isWorldDir, isPreNamesDir, isSwapUnfinished, swapRecovery } from "./livehost.ts";
@@ -40,7 +29,7 @@ export function noFoldRefusal(world: string, native: boolean): string {
     : `"${world}" needs a client that folds its log, and this one doesn't — reload the page for the current client, or update the agent`;
 }
 
-const NAME = /^[a-z0-9][a-z0-9_-]{0,63}$/i;   // stricter than WORLD_NAME_RE: a letter or digit first ("-x" would read as a flag to the CLI)
+const NAME = /^[a-z0-9][a-z0-9_-]{0,63}$/i;
 const TOOL = "bun tools/world.ts";
 export const HASH_PLACEHOLDER = "<the report hash the dry run printed>";
 /** Who claims a world with no owner (tools/world.ts --claim): the operator running the commands, as the browser path's upgrader does. */
@@ -53,7 +42,6 @@ const KEPT = "the original log is kept untouched; translate into a new name, the
 /** A shell word as typed (a directory with spaces or quotes is single-quoted). */
 export const shellWord = (s: string): string => (/^[\w/.,:@%+=~-]+$/.test(s) ? s : `'${s.replace(/'/g, `'\\''`)}'`);
 
-/** `<name>-2`, `-3`, …: the first that nothing on disk holds (an empty directory counts as taken), within the name grammar. */
 function freeName(dir: string, name: string): string {
   for (let k = 2; ; k++) {
     const tail = `-${k}`;
@@ -73,10 +61,10 @@ export function oldWorldAt(dir: string, name: string): OldWorld | null {
   if (!NAME.test(name)) return null;
   const d = path.join(dir, name);
   let st: fs.Stats; try { st = fs.lstatSync(d); } catch { return null; }
-  if (!st.isDirectory() || isWorldDir(d) || isSwapUnfinished(d)) return null;   // an unfinished swap is its own case (interruptedSwapsIn); lstat: a symlinked world dir is never followed
+  if (!st.isDirectory() || isWorldDir(d) || isSwapUnfinished(d)) return null;
   const suggestedName = freeName(dir, name);
   const head = `WORLDS_DIR=${shellWord(dir)} ${TOOL}`, claimHead = `${CLAIMER} ${head}`;
-  if (isPreNamesDir(d)) {   // checked first: such a log may be named log.jsonl too (an older file name)
+  if (isPreNamesDir(d)) {
     const file = fs.readdirSync(d).filter((f) => f.endsWith(".jsonl")).sort((a, b) => (a === "world.jsonl" ? -1 : b === "world.jsonl" ? 1 : a.localeCompare(b)))[0]!;
     return { name, kind: "pre-names", file: path.join(d, file), suggestedName,
       command: `${claimHead} translate <its-original-old-world> ${suggestedName} --dry-run --no-founder-key --claim`,
@@ -101,17 +89,15 @@ export function interruptedSwapsIn(dir: string): string[] {
   let names: string[]; try { names = fs.readdirSync(dir).sort(); } catch { return []; }
   return names.filter((n) => NAME.test(n) && isSwapUnfinished(path.join(dir, n)));
 }
-/** What a visitor is told about a world whose conversion was interrupted. */
 export const interruptedVisitorText = (name: string) => `"${name}" is in the middle of a one-time conversion that was interrupted, so it can't open yet. Whoever runs this server needs to finish it. Nothing is lost.`;
 
-/** What the server logs at boot about `dir`'s old worlds: one block per world and one summary line ("" when there are none). */
 export function bootNotice(dir: string): string {
   const half = interruptedSwapsIn(dir).map((n) => `[boot] world "${n}" is NOT being served: ${swapRecovery(n, `WORLDS_DIR=${shellWord(dir)} ${TOOL}`)}`).join("\n");
   const old = oldWorldsIn(dir);
   if (!old.length) return half;
   const blocks = old.map((o) => {
     const at = path.relative(dir, o.file).split(path.sep).join("/");
-    let link: string | null = null; try { link = o.kind === "translatable" ? notPlainIn(path.join(dir, o.name)) : null; } catch { /* unreadable: the upgrade says */ }
+    let link: string | null = null; try { link = o.kind === "translatable" ? notPlainIn(path.join(dir, o.name)) : null; } catch { }
     return o.kind === "translatable"
       ? [`[boot] old-format world "${o.name}" (${at}) is NOT being served.`,
          `  It was saved by an older version of Eidoverse (a log.jsonl of the first protocol). Translate it once, in place. First the dry run:`,

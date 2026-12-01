@@ -1,13 +1,3 @@
-// gripedit — the grip editor: position and pose how things are grabbed.
-//
-// Grips are data inside grabbable.grips. The editor draws a GHOST HAND at the selected grip with move / turn handles on
-// a local-only proxy (never an entity) and writes the whole grabbable once on release. Mirror writes the other hand's
-// grip; Try it puts the thing in my hand.
-//
-// The palm frame is shared/grab.js's (+Z out of the palm, +Y little→index). Its X differs by side (measured:
-// test/labs/palm-frame.lab.ts): the ghost's points are the right hand's, the left's negate x; a grip mirrored across
-// the thing's X plane is M·R·M (M = diag(-1, 1, 1)), which keeps the palm out and the index up.
-
 import { THREE, scene, camera, canvas } from '../core.js';
 import { bus } from '../base.js';
 import { entities } from '../world.js';
@@ -20,7 +10,6 @@ import { flashHint } from '../ui/ui.js';
 import { checkGrabbable, HANDS, ROLES, GRASPS } from '../../../shared/grab.js';
 import { TransformControls } from 'three/addons/controls/TransformControls.js';
 
-// the right hand's joints in its palm frame (metres), from a measured avatar; ring is between middle and little
 const R_PTS = {
   wrist: [0.122, -0.004, -0.041],
   thumb: [[0.082, 0.069, -0.016], [0.035, 0.096, -0.021], [-0.022, 0.115, -0.025]],
@@ -32,7 +21,7 @@ R_PTS.ring = R_PTS.middle.map((m, i) => m.map((x, k) => (x + R_PTS.little[i][k])
 const tip = (ch) => { const [, b, c] = ch; return c.map((x, k) => x + (x - b[k]) * 0.75); };
 const COLORS = { right: 0xff9a3c, left: 0x4fb3ff, either: 0xd8d8dc };
 
-let st = null;   // { id, name, proxy, ghost, controls, helper, panel }
+let st = null;
 const _q = new THREE.Quaternion(), _p = new THREE.Vector3(), _s = new THREE.Vector3(), _m = new THREE.Matrix4();
 
 export const gripEditing = () => st?.id ?? null;
@@ -46,7 +35,6 @@ function bone(a, b, r, mat) {
   m.position.copy(A).add(B).multiplyScalar(0.5); m.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), B.sub(A).normalize());
   return m;
 }
-/** A see-through hand in the palm frame: the right hand's measured joints (x negated for the left). */
 function ghostHand(side) {
   const g = new THREE.Group(); g.name = 'grip-ghost';
   const mat = new THREE.MeshBasicMaterial({ color: COLORS[side] ?? COLORS.either, transparent: true, opacity: 0.55, depthTest: false });
@@ -56,23 +44,20 @@ function ghostHand(side) {
     const path = [P(R_PTS.wrist), ...ch, t];
     for (let i = f === 'thumb' ? 0 : 1; i < path.length - 1; i++) { const b = bone(path[i], path[i + 1], f === 'thumb' ? 0.009 : 0.008, mat); if (b) g.add(b); }
   }
-  const palm = [R_PTS.index[0], R_PTS.little[0], R_PTS.wrist].map(P);   // the palm's edge, knuckles to wrist
+  const palm = [R_PTS.index[0], R_PTS.little[0], R_PTS.wrist].map(P);
   for (const [a, b] of [[0, 1], [1, 2], [2, 0]]) { const s = bone(palm[a], palm[b], 0.012, mat); if (s) g.add(s); }
-  // the palm frame's own marks: a dot at the grip point, and a short line out of the palm (+Z)
   const dot = new THREE.Mesh(new THREE.SphereGeometry(0.008, 10, 8), new THREE.MeshBasicMaterial({ color: 0xffffff, depthTest: false })); g.add(dot);
   const out = bone([0, 0, 0], [0, 0, 0.05], 0.003, new THREE.MeshBasicMaterial({ color: 0xffffff, depthTest: false })); if (out) g.add(out);
   g.traverse((o) => { o.renderOrder = 999; });
   return g;
 }
 
-/** Where the selected grip's palm is in the world: the thing's origin, then grip.pos (scaled by the thing), grip.q. */
 function placeProxy() {
   const obj = entities.get(st.id); const gp = gripsOf(st.id)[st.name]; if (!obj || !gp) return;
   obj.updateWorldMatrix(true, false); obj.matrixWorld.decompose(_p, _q, _s);
   st.proxy.position.copy(new THREE.Vector3(...gp.pos).multiply(_s).applyQuaternion(_q).add(_p));
   st.proxy.quaternion.copy(_q).multiply(new THREE.Quaternion(...(gp.q ?? [0, 0, 0, 1])));
 }
-/** The proxy's pose, back in the thing's frame (unscaled), as a grip's pos and q. */
 function proxyToGrip() {
   const obj = entities.get(st.id); obj.updateWorldMatrix(true, false); obj.matrixWorld.decompose(_p, _q, _s);
   const inv = _q.clone().invert();
@@ -188,6 +173,6 @@ export function initGripEdit() {
   bus.on('build-mode', (on) => { if (!on) closeGripEditor(); });
   bus.on('comp', () => { if (st && !st.controls.dragging) { if (!entities.get(st.id)) return closeGripEditor(); setGhost(); paint(); } });
   registerSystem('gripedit', () => { if (st && !st.controls.dragging) placeProxy(); }, { every: 2 });
-  globalThis.__gripeditTest = () => st && { proxy: st.proxy, controls: st.controls, panel: st.panel };   // harness: drive a drag
+  globalThis.__gripeditTest = () => st && { proxy: st.proxy, controls: st.controls, panel: st.panel };
   globalThis.__gripedit = () => (st ? { id: st.id, name: st.name, proxy: st.proxy.position.toArray(), q: st.proxy.quaternion.toArray(), ghost: !!st.ghost, mode: st.controls.mode } : null);
 }

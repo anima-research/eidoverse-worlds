@@ -1,27 +1,6 @@
-// motioneval — the whole-entity motion closed forms, as pure math.
-//
-// The browser render loop and the agent's text-tier perception must agree on
-// where a moving thing IS, so both evaluate this one file.
-// This module is deliberately dependency-free — no THREE, no DOM, no scene,
-// no clock (its imports are pure: shared/rot.js, the one set of quaternion functions): callers pass {base, motion, nowMs} in and get a transform out.
-// motion.js consumes it per frame; mcpl/effective.ts at read time. `since` is also imported by the native-renderer
-// bridge (outside this repo).
-//
-// Contract: evalWholeMotion returns a FINITE transform or an explicit
-// refusal ({ok:false, why}) — never a partially-composed number. Unknown
-// motion types are a refusal here even though the renderer quietly shows
-// such things at rest: a renderer that draws stillness is visibly guessing,
-// but a printed coordinate claims to be truth.
-//
-// Part-frame motion does not displace the entity's ROOT transform at all — those stay in motion.js, THREE-side. An
-// old `motion` carrying `part` reports the root unmoved here; a `motion:<slot>` key's node comes from its KEY
-// (shared/protocol/names.js motionNode), which this module never sees, so a caller keeps those away from it.
 import { rateOf } from './protocol/names.js';
 import { AXES } from './axes.js';
 import { qMul, qRotate as qApply, qAxisAngle as qAxisAngleUnit } from './rot.js';
-
-// ---- quaternions: shared/rot.js's -----------------------------------------
-// [x, y, z, w], same layout THREE uses. Right-handed, Y-up, radians.
 
 /** The rotation of `angle` radians about `axis`, which need not be unit length. */
 export const qAxisAngle = (axis, angle) => {
@@ -42,11 +21,6 @@ const yawQuat = (yaw) => qAxisAngle([0, 1, 0], yaw ?? 0);
 // the rest orientation motion composes on: the fold's full q when the thing is tilted (spec/PROTOCOL.md §9.1), else
 // its yaw
 const baseQuat = (base) => (Array.isArray(base?.q) && base.q.length === 4 ? base.q : yawQuat(base?.yaw));
-
-// ---- the generous reader ---------------------------------------------------
-// Text-tier authors improvise dialect: `amplitude` for amp, `axis: "x"` for
-// [1,0,0], no t0 at all. Parsing is where generosity lives; the closed form
-// stays exact.
 
 export { AXES };
 
@@ -74,7 +48,7 @@ export const since = (m, nowMs) => {
   return Math.max(0, (nowMs - t0) / 1000);
 };
 
-export { rateOf };   // shared/protocol/names.js: the one reading (renderer, part path, seat signals, agent, editor)
+export { rateOf };
 
 /** ⚠ MIRRORS the pendulum push in shared/protocol/authority/use.js — keep in sync, or a
  *  joiner's swing disagrees with the one being pushed.
@@ -84,20 +58,16 @@ export function pendulumTheta(m, t) {
   return ampOf(m) * Math.exp(-(m.damp ?? 0) * t) * Math.cos(w0 * t + (m.phase ?? 0));
 }
 
-/** rotateAtPivot, pure: rotate by `theta` about local `axis` at local point
- *  `pivot`, composed on the base pose. Returns {pos, quat}. */
 function rotateAtPivot(base, axis, pivot, theta) {
   const q = qAxisAngle(axis ?? [0, 1, 0], theta);
   const qy = baseQuat(base);
   const quat = qMul(qy, q);
   const pv = pivot ?? [0, 0, 0];
-  const rp = qApply(q, pv);                                  // pivot after rotation
+  const rp = qApply(q, pv);
   const shift = qApply(qy, [pv[0] - rp[0], pv[1] - rp[1], pv[2] - rp[2]]);
   return { pos: [base.pos[0] + shift[0], base.pos[1] + shift[1], base.pos[2] + shift[2]], quat };
 }
 
-// Path arc-length tables, cached per component object: a re-folded comp is a new object, so the cache invalidates
-// exactly when the points can change.
 const pathLen = new WeakMap();
 
 export function evalPath(m, t, base) {
@@ -105,7 +75,6 @@ export function evalPath(m, t, base) {
   if (!Array.isArray(pts) || pts.length < 2) return { ok: false, why: "path needs ≥ 2 points" };
   let len = pathLen.get(m);
   if (!len) {
-    // a malformed point is a refusal, not a TypeError; checked once per points, with the lengths
     if (!pts.every((p) => Array.isArray(p) && p.length >= 3 && Number.isFinite(p[0]) && Number.isFinite(p[1]) && Number.isFinite(p[2])))
       return { ok: false, why: "a path point must be [x, y, z], three finite numbers" };
     len = [0];
@@ -121,7 +90,7 @@ export function evalPath(m, t, base) {
   const loop = m.loop ?? 'loop';
   if (loop === 'loop') s %= total;
   else if (loop === 'pingpong') { s %= 2 * total; if (s > total) s = 2 * total - s; }
-  else s = Math.min(s, total);                               // 'once': arrive and stay
+  else s = Math.min(s, total);
   let i = 1;
   while (i < len.length - 1 && len[i] < s) i++;
   const seg = len[i] - len[i - 1] || 1;
@@ -154,7 +123,6 @@ export function evalPath(m, t, base) {
 export function evalWholeMotion(base, m, nowMs) {
   if (!m || typeof m.type !== "string") return { ok: false, why: "no motion type" };
   if (typeof m.part === "string") {
-    // animates ONE NAMED NODE of the model; the root transform is untouched
     return { ok: true, pos: [...base.pos], yaw: base.yaw ?? 0, quat: baseQuat(base), rot: false };
   }
   const t = since(m, nowMs);
@@ -162,10 +130,10 @@ export function evalWholeMotion(base, m, nowMs) {
   switch (m?.type) {
     case 'pendulum':
       r = { ok: true, rot: true, yaw: null,
-        ...rotateAtPivot(base, axisOf(m, [1, 0, 0]), m.pivot ?? base.pivot ?? [0, 0, 0], pendulumTheta(m, t)) };   // base.pivot: the entity's pivot component; absent, its origin (never a made-up default: a stored world's first load writes it as its pivot)
+        ...rotateAtPivot(base, axisOf(m, [1, 0, 0]), m.pivot ?? base.pivot ?? [0, 0, 0], pendulumTheta(m, t)) };
       break;
     case 'spin': {
-      const rate = rateOf(m, 36);   // degPerSec, else 360 / period, else rpm × 6
+      const rate = rateOf(m, 36);
       r = { ok: true, rot: true, yaw: null,
         ...rotateAtPivot(base, axisOf(m, [0, 1, 0]), m.pivot ?? base.pivot ?? [0, 0, 0],
           (m.phase ?? 0) + (rate * Math.PI / 180) * t) };
@@ -203,8 +171,7 @@ export function evalWholeMotion(base, m, nowMs) {
   return r;
 }
 
-// ---- openable: a door, a gate, a lid — the pure halves of client/lib/realize/openable.js ----------
-export const OPEN_DEFAULTS = Object.freeze({ angle: Math.PI / 2, time: 1 });   // a quarter turn; Roblox TweenInfo's 1 s
+export const OPEN_DEFAULTS = Object.freeze({ angle: Math.PI / 2, time: 1 });
 
 /** How open (0 shut … 1 open) a tween {from, to, t0, dur} is at `now` (ms). Smoothstep: it starts and stops softly. */
 export function openFraction(tw, now) {

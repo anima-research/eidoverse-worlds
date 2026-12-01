@@ -1,5 +1,3 @@
-// Comfort vignette: a soft dark ring on the camera that closes in while you move or smooth-turn on the stick (snap: no) and opens when
-// you stop. Off by default; Settings › VR.
 import { THREE, camera } from '../core.js';
 import { isPresenting, turnMagnitude } from './xr.js';
 import { xrPrefs } from './xr-prefs.js';
@@ -16,7 +14,7 @@ function ensure() {
   const tex = new THREE.CanvasTexture(c);
   mesh = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.MeshBasicMaterial({ map: tex, transparent: true, opacity: 0, depthTest: false, depthWrite: false }));
   mesh.renderOrder = 9999; mesh.frustumCulled = false; mesh.position.set(0, 0, -0.5);
-  mesh.scale.set(1.1, 1.1, 1);   // a hair past the view so the edge never shows
+  mesh.scale.set(1.1, 1.1, 1);
   camera.add(mesh);
   return mesh;
 }

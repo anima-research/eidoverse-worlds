@@ -1,6 +1,3 @@
-// debug — draw what the physics thinks the world is: the collider volumes as the solver reads them, and the ragdoll
-// as the solver reads it, not the meshes. Where the two disagree is the whole point.
-
 import { THREE, scene } from '../core.js';
 import { bus } from '../base.js';
 import { registerXRPanel, xrPanelOpen } from '../xr/xrpanels.js';
@@ -17,10 +14,6 @@ import { makeFrame } from '../ui/windows.js';
 import { sliderTable, checkRow, selectRow, btn, sectionHead } from '../edit/rows.js';
 import { toast, paintRangesIn } from '../ui/ui.js';
 
-// box    = an OBB, walkable on top, solid on the sides between min.y and max.y
-// pillar = a fitted box over 2.4 m tall (not exact, not a declared structure box: colliders.js), collapsed to a slim
-//          centre column so you can walk under a canopy
-// exact  = collides against its actual triangles, so the BVH is drawn
 const KIND_COLOR = { box: 0x4fd8ff, pillar: 0xffb347, exact: 0x8fe8c8 };
 const RAG_COLOR = { joint: 0xff8fb0, bone: 0xffd166, hit: 0xff3b3b };
 
@@ -32,15 +25,13 @@ const _q = new THREE.Quaternion();
 const _m = new THREE.Matrix4();
 const _pr = { s: 0, t: 0 };
 const _up = new THREE.Vector3(0, 1, 0);
-const _Y = new THREE.Vector3(0, 1, 0);   // CapsuleGeometry's own axis
+const _Y = new THREE.Vector3(0, 1, 0);
 
 let frame = null, providers = {}, statsEl = null, framePre = null, statsAt = 0, lastRun = null, lastRag = null;
 const on = { colliders: false, ragdoll: false };
 
-// ---- shared geometry/material, so N colliders cost N transforms ------------
 let unitBox = null, unitBall = null;
 const lineMats = new Map();
-// depthTest off: the capsules live inside the avatar mesh, so depth-testing would draw them only where they poke through
 const lineMat = (color) => {
   if (!lineMats.has(color)) {
     lineMats.set(color, new THREE.LineBasicMaterial({
@@ -52,7 +43,7 @@ const lineMat = (color) => {
 const onTop = (o) => { o.renderOrder = 999; o.frustumCulled = false; return o; };
 
 let collGroup = null, ragGroup = null;
-const collViews = new Map();   // entity id -> { kind, node }
+const collViews = new Map();
 let ragJoints = null, ragCaps = null;
 
 function ensureGroups() {
@@ -61,7 +52,7 @@ function ensureGroups() {
   if (!collGroup) {
     collGroup = new THREE.Group();
     collGroup.name = 'debug:colliders';
-    collGroup.userData.isDebug = true;   // the sky's scene-diff must not adopt it
+    collGroup.userData.isDebug = true;
     scene.add(collGroup);
   }
   if (!ragGroup) {
@@ -72,11 +63,8 @@ function ensureGroups() {
   }
 }
 
-// ---- collider volumes ------------------------------------------------------
-
 function kindOf(e) { return e.exact ? 'exact' : e.pillar ? 'pillar' : 'box'; }
 
-/** The BVH, not a box: an exact entity collides against its triangles. Falls back to a box if the helper can't build. */
 function exactView(entry) {
   try {
     const geo = entry.exact.bvh.geometry;
@@ -98,7 +86,7 @@ function exactView(entry) {
 function syncColliders() {
   const seen = new Set();
   for (const [id, e] of colliders) {
-    const F = frameOf(e); const kind = kindOf(F);   // what the walker reads: a lying thing as its turned box
+    const F = frameOf(e); const kind = kindOf(F);
     seen.add(id);
     let view = collViews.get(id);
     if (!view || view.kind !== kind) {
@@ -117,19 +105,16 @@ function syncColliders() {
     if (kind === 'exact') {
       const src = view.node.userData?.source;
       if (src) {
-        // drive the source mesh — the helper mirrors it (see exactView)
         src.position.copy(obj.position);
         src.quaternion.setFromAxisAngle(_up, F.yaw);
         src.scale.setScalar(s);
         src.updateMatrixWorld(true);
       } else {
-        // LineSegments fallback: an ordinary node, positioned directly
         view.node.position.copy(obj.position);
         view.node.scale.setScalar(s);
       }
       continue;
     }
-    // a pillar keeps its full height but only a slim centre footprint (local units, so it scales with the entity)
     const half = kind === 'pillar' ? 0.25 : null;
     const cx = (box.min.x + box.max.x) / 2, cz = (box.min.z + box.max.z) / 2;
     _c.set(half ? cx : cx, (box.min.y + box.max.y) / 2, half ? cz : cz)
@@ -148,11 +133,6 @@ function syncColliders() {
   }
 }
 
-// ---- the ragdoll's own idea of the body ------------------------------------
-// Joint spheres at their measured radii and the bone capsules between them: the model the solver integrates.
-
-/** Real capsules, not centre lines: thickness is what stops a forearm passing through a torso. Length and radius
- *  never change once a tumble starts, so each capsule's geometry is built once and only moved after. */
 function buildCapsules(rd) {
   disposeCapsules();
   const items = [];
@@ -172,7 +152,6 @@ function disposeCapsules() {
   ragCaps = null;
 }
 
-// box volumes: a unit cube built once and scaled per box
 let ragVols = null;
 function syncVolumes(vols) {
   if (!ragVols || ragVols.items.length !== vols.length) {
@@ -192,7 +171,6 @@ function syncVolumes(vols) {
   });
 }
 function disposeVolumes() {
-  // not m.geometry.dispose(): every box shares the one unit cube
   for (const m of ragVols?.items ?? []) ragGroup?.remove(m);
   ragVols = null;
 }
@@ -200,7 +178,6 @@ let _boxWire = null;
 const unitBoxWire = () => (_boxWire ??= new THREE.WireframeGeometry(new THREE.BoxGeometry(1, 1, 1)));
 
 function syncRagdoll(rd) {
-  // ---- joint spheres, at the radius the ground and props are tested against (per joint, not a bone's radius)
   const joints = Object.keys(rd.p);
   if (!ragJoints || ragJoints.count !== joints.length) {
     if (ragJoints) ragGroup.remove(ragJoints.mesh);
@@ -215,11 +192,9 @@ function syncRagdoll(rd) {
   });
   ragJoints.mesh.instanceMatrix.needsUpdate = true;
 
-  // ---- box volumes, for engines that hold boxes rather than capsules (the Bullet rig); the verlet answers with caps below
   const vols = rd.volumes?.() ?? [];
   if (vols.length) syncVolumes(vols); else disposeVolumes();
 
-  // ---- bone capsules
   if (!rd.caps) return;
   if (ragCaps?.rd !== rd) buildCapsules(rd);
   for (const it of ragCaps.items) {
@@ -230,7 +205,6 @@ function syncRagdoll(rd) {
     it.mesh.quaternion.setFromUnitVectors(_Y, _dir.divideScalar(len));
     it.hit = false;
   }
-  // ---- and which of them are currently inside each other
   for (const { A, B, min } of rd.pairs ?? []) {
     closestParams(rd.p[A.a], rd.p[A.b], rd.p[B.a], rd.p[B.b], _pr);
     _ca.copy(rd.p[A.a]).lerp(rd.p[A.b], _pr.s);
@@ -244,10 +218,6 @@ function syncRagdoll(rd) {
     it.mesh.material = lineMat(it.hit ? RAG_COLOR.hit : RAG_COLOR.bone);
   }
 }
-
-// ---- the knobs -------------------------------------------------------------
-// The solver's switches and dials, where someone can watch the body and turn them. Toggling a whole family off
-// mid-tumble is the fastest bisect.
 
 const SWITCHES = [
   ['ON_FLEX', 'spine/neck bend'], ['ON_CONE', 'shoulder/hip cone'],
@@ -265,11 +235,6 @@ const DIALS = [
 ];
 const DEFAULTS = {};
 
-// ---- joint limits ----------------------------------------------------------
-// How floppy a ragdoll should look inside a joint's range is a judgement: pick a joint, drag its ranges, watch the
-// body. retune() pushes the table into the running constraints, so a body already on the floor changes live.
-
-// what each spec exposes: directional joints carry flex/ext, the rest an x pair
 const LIMIT_FIELDS = [
   ['flex', 0, 180, 1], ['ext', 0, 180, 1],
   ['twist', 0, 90, 1],
@@ -284,10 +249,8 @@ const setF = (S, f, v) => {
   else S[f] = v;
 };
 
-/** The retune hook the live-tuning tables share: push the edited table into the running doll, if one exists. */
 const retune = (method) => () => { providers.ragdoll?.()?.[method]?.(); };
 
-/** Copy the tuned table to the clipboard. */
 function copyBtn(label, make) {
   return btn(label, async () => {
     const out = make();
@@ -297,7 +260,6 @@ function copyBtn(label, make) {
 }
 
 function buildJointPanel(stack) {
-  // one snapshot of the shipped table, so "reset" means the defaults
   const jointDefaults = JSON.parse(JSON.stringify(JOINT_SPECS));
   const apply = retune('retune');
 
@@ -331,21 +293,17 @@ function buildJointPanel(stack) {
   stack.append(head, table.el, btns);
 }
 
-// ---- blink and hair ---------------------------------------------------------
-// Which way an eyelid shuts depends on how its bone was rolled, so the sign is a dial. Rigs that export a Limit
-// Rotation constraint use their own value and ignore this one.
 const BLINK_FIELDS = [
-  ['closed', -2, 2, 0.02],   // upper lid
-  ['lower', -2, 2, 0.02],    // lower lid: an upper alone does not shut an eye
-  ['dur', 0.05, 0.8, 0.01],  // seconds for the whole close-and-open
+  ['closed', -2, 2, 0.02],
+  ['lower', -2, 2, 0.02],
+  ['dur', 0.05, 0.8, 0.01],
   ['hz', 0.2, 4, 0.1],
-  ['eyeMax', 0, 1.2, 0.02],  // 0 pins the eyeballs at rest: tells "rigged wrong" from "the gaze code turns them wrong"
-  ['axis', 0, 2, 1],          // 0=x 1=y 2=z: which way the lid hinges
+  ['eyeMax', 0, 1.2, 0.02],
+  ['axis', 0, 2, 1],
 ];
 
 const HAIR_FIELDS = [
   ['mass', 0.001, 0.05, 0.001],
-  // ranges where the hair actually responds (WING/HAIR_TUNING: 3 to 20 covers barely-moving to lively)
   ['tension', 0, 24, 0.25],
   ['damping', 0, 0.6, 0.01],
   ['gravity', 0, 1.5, 0.05],
@@ -362,11 +320,9 @@ function buildBlinkPanel(stack) {
   }).el);
 }
 
-// A limp body with no sim of its own falls back to three-vrm, whose springs are tuned for standing, so a body on its
-// side reads as gravity pulling the hair sideways. These two take effect on the next body to go limp.
 const LIMP_FIELDS = [
-  ['stiffness', 0, 1, 0.02],   // factor on whatever the rig declared
-  ['gravity', 0, 1.5, 0.05],   // floor, not a replacement
+  ['stiffness', 0, 1, 0.02],
+  ['gravity', 0, 1.5, 0.05],
 ];
 
 function buildLimpPanel(stack) {
@@ -375,7 +331,6 @@ function buildLimpPanel(stack) {
   }).el);
 }
 
-/** The tuning-table literal, ready to paste back into the source. */
 const tableLiteral = (name, o) => `export const ${name} = {\n`
   + Object.entries(o).map(([k, v]) => `  ${k}: ${v},`).join('\n') + '\n};';
 
@@ -396,17 +351,14 @@ function buildHairPanel(stack) {
   stack.append(table.el, btns);
 }
 
-// ---- wings ------------------------------------------------------------------
-// Two tables: WING_IDLE is the flap, read fresh every frame by avatar/wings.js, so its sliders bite instantly on a
-// standing body. WING_TUNING is the ragdoll's and needs retuneWings() to reach constraints that exist only while a body is limp.
 const WING_IDLE_FIELDS = [
-  ['deg', 0, 60, 1],        // half-amplitude at the shoulder
-  ['hz', 0, 3, 0.02],       // flaps per second
-  ['bias', -40, 40, 1],     // permanent lift, degrees
-  ['tip', 0, 1.5, 0.05],    // outer segment's share
-  ['lag', 0, 0.5, 0.01],    // cycles the tip trails the root
-  ['sweep', 0, 40, 1],      // fore/aft travel; 0 pins the tips to the frontal plane (the hinge look)
-  ['sweepPhase', 0, 0.5, 0.01],  // 0.25 opens the path into an ellipse; 0 or 0.5 collapses it to a tilted line
+  ['deg', 0, 60, 1],
+  ['hz', 0, 3, 0.02],
+  ['bias', -40, 40, 1],
+  ['tip', 0, 1.5, 0.05],
+  ['lag', 0, 0.5, 0.01],
+  ['sweep', 0, 40, 1],
+  ['sweepPhase', 0, 0.5, 0.01],
   ['recover', 0.05, 2, 0.05],
 ];
 const WING_SIM_FIELDS = [
@@ -422,10 +374,9 @@ function buildWingPanel(stack) {
   const idleDefaults = { ...WING_IDLE };
   const simDefaults = { ...WING_TUNING };
   const apply = retune('retuneWings');
-  // WING_IDLE needs no retune hook; WING_TUNING is pushed into the live constraints by `apply`
   const idle = sliderTable(WING_IDLE_FIELDS, WING_IDLE, {
     fmt: (f, v) => (f === 'deg' || f === 'bias' || f === 'sweep' ? `${v}°`
-      : f === 'hz' ? `${+(+v).toFixed(2)}Hz`   // the default is 1/3.4: unrounded it overflows the readout
+      : f === 'hz' ? `${+(+v).toFixed(2)}Hz`
         : f === 'recover' ? `${(v * 1000).toFixed(0)}ms` : String(+(+v).toFixed(3))),
   });
   const sim = sliderTable(WING_SIM_FIELDS, WING_TUNING, {
@@ -455,8 +406,6 @@ function buildWingPanel(stack) {
 
 const toastLike = (msg) => toast(msg);
 
-// ---- panel -----------------------------------------------------------------
-
 const viewRow = (label, key, onChange) => checkRow(label,
   () => on[key], (v) => { on[key] = v; onChange?.(v); }, { className: 'row dbg-row' });
 
@@ -464,20 +413,15 @@ const viewRow = (label, key, onChange) => checkRow(label,
 export function initDebug(p = {}) {
   providers = p;
   frame = makeFrame('debug', {
-    // second right column, bottom-anchored ABOVE the action row: gestures own the corner, world/settings the top
     title: 'debug', x: -270, y: -165, w: 250, h: 460, minW: 210, hidden: true,
   });
   const stack = document.createElement('div');
   stack.className = 'stack';
-  // the frame block is pinned above everything (flex:none), so scrolling the settings never hides it
   framePre = document.createElement('pre');
   framePre.className = 'dbg-stats';
   framePre.style.cssText = 'flex:none;margin:0 0 4px';
   stack.appendChild(framePre);
-  // tabs by job: physics = the ragdoll and its tuning, body = the secondary motion that rides a body (blink, hair,
-  // wings), perf = what the frame costs
   const tabs = dbgTabs(stack, ['physics', 'body', 'perf'], () => frame.visible);
-  // the remembered tab is chosen at boot with Debug closed: its groups wait until the panel is on screen
   frame.onShow(tabs.flush);
   const phys = tabs.pane('physics');
   phys.append(
@@ -488,7 +432,7 @@ export function initDebug(p = {}) {
   for (const [k] of SWITCHES) DEFAULTS[k] = TUNING[k];
 
   const btns = document.createElement('div');
-  btns.className = 'row btn-row';   // unified equal-width action-button row
+  btns.className = 'row btn-row';
   const mk = (label, fn) => {
     const b = document.createElement('button');
     b.textContent = label; b.onclick = fn;
@@ -509,7 +453,6 @@ export function initDebug(p = {}) {
   phys.appendChild(btns);
 
   const swBox = document.createElement('div');
-  // not .stack: that is flex:1 with its own scroller, and nested in the panel's stack it collapses to nothing
   swBox.style.cssText = 'display:flex;flex-direction:column;gap:3px';
   for (const [k, label] of SWITCHES) {
     swBox.appendChild(checkRow(label,
@@ -532,26 +475,23 @@ export function initDebug(p = {}) {
   tabs.group('body', 'hair (while ragdolled)', (body) => buildHairPanel(body));
   tabs.group('body', 'limp hair (no local sim)', (body) => buildLimpPanel(body));
   tabs.group('body', 'wings', (body) => buildWingPanel(body));
-  // perfscope's panel mounts after a dynamic import (its groups arrive late); a failure there is a silent no-op
   import('./perfscope.js').then((m) => m.mountPerfPanel(stack, { toast: toastLike, section: (_parent, title, build) => tabs.group('perf', title, build) })).catch(() => {});
 
-  // GPU time, measured by the GPU (gputime.js): the number a headless probe cannot give us
   tabs.group('perf', 'gpu timer', (body) => {
-    const row = document.createElement('label'); row.className = 'row dbg-row';   // the house check row, like every other switch here
+    const row = document.createElement('label'); row.className = 'row dbg-row';
     const cb = document.createElement('input'); cb.type = 'checkbox'; cb.checked = gpuTimerOn();
     row.append(cb, document.createTextNode('time the world pass on the GPU'));
     const btn = document.createElement('button'); btn.textContent = 'measure shadow pass';
-    const out = document.createElement('pre'); out.className = 'dbg-stats'; out.style.whiteSpace = 'pre-wrap';   // sentences, not columns: wrap rather than scroll sideways
+    const out = document.createElement('pre'); out.className = 'dbg-stats'; out.style.whiteSpace = 'pre-wrap';
     const paint = () => { out.textContent = [gpuLine(), shadowPassLine()].join('\n'); };
     cb.onchange = () => { setGpuTimer(cb.checked); paint(); };
     btn.onclick = () => { measureShadowPass().then((r) => { if (r?.error) toastLike(`gpu timer: ${r.error}`); cb.checked = gpuTimerOn(); paint(); }); paint(); };
     body.append(row, btn, out);
-    setInterval(() => { let x = false; try { x = xrPanelOpen('debug'); } catch { /* not presenting */ } if (body.isConnected && (body.offsetParent || x)) paint(); }, 1000);
+    setInterval(() => { let x = false; try { x = xrPanelOpen('debug'); } catch { } if (body.isConnected && (body.offsetParent || x)) paint(); }, 1000);
     if (!gpuTimerState().supported) { cb.disabled = true; btn.disabled = true; }
     paint();
   });
 
-  // the live bone readout: its own group, last in physics
   statsEl = document.createElement('pre');
   statsEl.className = 'dbg-stats';
   tabs.group('physics', 'ragdoll readout', (body) => body.appendChild(statsEl));
@@ -560,9 +500,6 @@ export function initDebug(p = {}) {
   return frame;
 }
 
-// Debug's text tabs (the profile's .pf-tabs recipe). A group inside a tab is a caption and a body; `build(body)`
-// runs once, lazily, the first time its tab is seen, so an unvisited tab costs nothing. A group added to the tab
-// already on screen (perfscope arrives by dynamic import) builds at once.
 function dbgTabs(parent, names, shown) {
   const LS = 'ew-tab-debug';
   const strip = document.createElement('div');
@@ -622,8 +559,7 @@ const fmt = (n, d = 2) => (Number.isFinite(n) ? n.toFixed(d) : '--');
 
 export function updateDebug(now = performance.now()) {
   if (!frame) return;
-  // F1 hides the UI for screenshots; debug lines are UI. Open in the VR ring counts as shown, or the quad's numbers freeze.
-  let inXR = false; try { inXR = xrPanelOpen('debug'); } catch { /* not presenting */ }
+  let inXR = false; try { inXR = xrPanelOpen('debug'); } catch { }
   const hidden = (!frame.visible && !inXR) || document.body.classList.contains('photo');
   ensureGroups();
   collGroup.visible = !hidden && on.colliders;
@@ -632,22 +568,19 @@ export function updateDebug(now = performance.now()) {
 
   if (on.colliders) syncColliders();
 
-  // the settled pose is the one worth inspecting, exactly when the ragdoll reference is dropped: hold the last
-  // skeleton while the body is still down
   const live = providers.ragdoll?.();
   if (live?.p) lastRag = live;
   if (!providers.downed?.()) lastRag = null;
   const rd = lastRag;
   if (on.ragdoll && rd?.p) syncRagdoll(rd); else if (!rd) clearRagdoll();
 
-  if (now - statsAt < 200) return;      // the panel is for reading, not for fps
+  if (now - statsAt < 200) return;
   statsAt = now;
   let box = 0, pillar = 0, exact = 0;
   for (const [, e] of colliders) {
     const k = kindOf(e);
     if (k === 'box') box++; else if (k === 'pillar') pillar++; else exact++;
   }
-  // the pinned frame block: fps + ms + worst-of-last-second, then the per-system bill (EWMA ms)
   const p = providers.perf?.();
   if (framePre && p) {
     const bill = (providers.bill?.() ?? [])
@@ -666,16 +599,13 @@ export function updateDebug(now = performance.now()) {
     `  pillar ${String(pillar).padStart(5)}   slim column, pass under`,
     `  exact  ${String(exact).padStart(5)}   trimesh (BVH)`,
   ];
-  // a tumble's numbers are most worth reading when it stops: keep the last set and say that it is the last one
   if (rd?.p) {
     lastRun = [
       `  speed  ${fmt(rd.maxV, 3).padStart(5)} m/s`,
       `  still  ${fmt(rd.settledFor, 2).padStart(5)} s`,
       `  age    ${fmt(rd.elapsed, 2).padStart(5)} s`,
-      // hipsOffset (render root below the hips) is a property of the rig: if it drifts, the body renders off the sim
       `  hipsΔ  ${fmt(rd.hipsOffset, 3).padStart(5)} m  (rig constant)`,
       `  rootY  ${fmt(rd.avatar?.root?.position?.y, 3).padStart(5)} m`,
-      // steps vs age separates "nobody is calling step()" from "step() called with dt 0"
       `  steps  ${String(rd.steps ?? 0).padStart(5)} / ${rd.frames ?? 0} substeps`,
       `  joints ${String(Object.keys(rd.p).length).padStart(5)}`,
       `  pairs  ${String(rd.pairs?.length ?? 0).padStart(5)}   capsule tests`,
@@ -684,7 +614,6 @@ export function updateDebug(now = performance.now()) {
   }
   if (lastRun) lines.push('', `ragdoll  ${rd?.p ? 'active' : 'settled (last)'}`, ...lastRun);
 
-  // per-bone twist, live: if a limb looks twisted and its row says 0°, the measurement is what is broken
   if (rd?.drive && rd.pose) {
     lines.push('', 'twist about each bone (deg)');
     for (const d of rd.drive) {
@@ -706,8 +635,6 @@ export function updateDebug(now = performance.now()) {
   statsEl.textContent = lines.join('\n');
 }
 
-// ---- the debug frame as a VR quad -------------------------------------------
-// The same sources as the desk (perf.js, render.js, perfscope.js), shown to the person wearing the headset.
 function debugFields() {
   const r = drawStats().render ?? {};
   const cur = activeMode();
@@ -731,5 +658,4 @@ function debugDispatch(k, v) {
   bus.emit('xr:repaint');
 }
 registerXRPanel({ id: 'debug', title: 'debug', fields: debugFields, dispatch: debugDispatch });
-// live numbers: one repaint a second while the quad is open
-setInterval(() => { try { if (xrPanelOpen('debug')) bus.emit('xr:repaint'); } catch { /* not presenting */ } }, 1000);
+setInterval(() => { try { if (xrPanelOpen('debug')) bus.emit('xr:repaint'); } catch { } }, 1000);

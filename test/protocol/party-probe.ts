@@ -80,10 +80,11 @@ try {
   await cdp.send("Page.addScriptToEvaluateOnNewDocument", { source: `window.__errs = []; addEventListener('error', (e) => __errs.push('error: ' + e.message));
     window.__refused = []; import('/lib/base.js').then((m) => { m.bus.on('edit-refused', (e) => __refused.push(e)); });` });
   await cdp.send("Emulation.setDeviceMetricsOverride", { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
-  // WebGL 2 on Linux/macOS: the headless WebGPU path fails its buffers and climbs in memory there. NOT on Windows: with the
-  // runner's software flags (chrome.ts) a forced WebGL 2 context is null there and the page never boots, while
-  // WebGPU boots and passes. Cost: the forced-WebGL boot path has no Windows coverage in this suite.
-  const backend = process.platform === "win32" ? "" : "&webgl=1";
+  // Headless Chrome loses the WebGPU device about 1 s into the page, and the harness's GPU guard then stops the
+  // renderer. Nothing draws after that, but the frame loop still runs. Screenshots need a renderer that keeps drawing,
+  // so PARTY_SHOTS forces WebGL, except on Windows. A forced WebGL 2 context is null under the Windows runner's flags
+  // (chrome.ts).
+  const backend = shotDir && process.platform !== "win32" ? "&webgl=1" : "";
   await cdp.send("Page.navigate", { url: `${BASE}/?name=${ME}&world=${WORLD}${backend}` });
   let secs = 0; for (let i = 0; i < 160 && secs < 4; i++) { secs = (await evalJson(`document.querySelectorAll('.sec').length`).catch(() => 0)) ?? 0; if (secs < 4) await sleep(500); }
   check("boot: the client comes up", secs >= 4, `${secs} sections`);
@@ -91,6 +92,14 @@ try {
   await evalJson(`(() => { const s = document.querySelector('#splash'); if (s) s.style.pointerEvents = 'none'; return true; })()`);
   check("boot: a world", await waitFor(`import('/lib/net.js').then((m) => m.replicaActive())`));
   await waitFor(`import('/lib/player/mybody.js').then((m) => !!m.getMe())`, 30000);
+  // Software WebGL draws every frame for the whole run, which takes about 720 s on ubuntu-latest, longer than the
+  // timeout. Stop here and name the device instead.
+  const gpu = await evalJson(`import('/lib/core.js').then((c) => { const gl = c.renderer.backend?.gl, ext = gl?.getExtension('WEBGL_debug_renderer_info');
+    return { backend: c.backendName(), device: ext ? String(gl.getParameter(ext.UNMASKED_RENDERER_WEBGL)) : null, stopped: !!globalThis.__gpuLost?.fired }; })`);
+  if (!shotDir && gpu?.backend === "webgl" && /swiftshader|llvmpipe|software/i.test(gpu.device ?? "")) {
+    check("(setup) the page isn't on software WebGL, which this suite's time budget can't absorb", false, gpu);
+    await die(1, `the page fell back to software WebGL (${gpu.device}): the run would outlast its timeout`);
+  }
   const T0 = Date.now();
   const ONLY = (process.env.PARTY_ONLY ?? '').split(',').filter(Boolean);   // PARTY_ONLY=B5,S4 runs just those (a re-check); a stage may need an earlier one's thing (B4 selects B2's box2)
   const stage = async (id: string, fn: () => Promise<void>) => { if (ONLY.length && !ONLY.includes(id)) return; console.log(`  · ${id} at ${((Date.now() - T0) / 1000).toFixed(0)} s`); try { await fn(); } catch (e) { check(`${id} (the stage threw)`, false, String(e?.message ?? e)); } };

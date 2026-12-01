@@ -35,6 +35,7 @@ export const SUITES: [string, string, number][] = [ // name, file, tail lines to
   ["library-decode", "server/library-decode-test.ts", 1], // /library/ percent-decoding: spaces resolve, a literal %xx file is found
   ["idle-stall", "server/idle-stall-test.ts", 1], // a download whose reader stalls past Bun's idle timeout still arrives whole
   ["fetchbytes", "client/fetchbytes-test.mjs", 1], // fetchBytes retries 5xx and network failures, never a 4xx, and evicts a failure
+  ["vrm-license", "client/vrm-license-test.mjs", 1], // makeLoader loads a VRM 1.0 avatar under any declared license (CC-BY, CC0, none), and vrm.meta keeps it
   ["variant-status", "server/variant-status-test.ts", 1], // store-variants variantStatus/classifyVariant: every optimization's state for a model
   ["store-variants", "server/store-variants-test.ts", 1], // the store's KTX2 shadow: helpers, the optimizer's refusal seams (a fake encoder), the real sequencer on a scratch OPT_DIR, the /version-key canary in a scratch tree
   ["object-lod", "server/object-lod-test.ts", 1], // object LODs: the reducer's refusals, the store door's recipe URL, the library sweep + mutable-source freshness, no-encoder survival, the recipe canary in a scratch tree
@@ -175,6 +176,8 @@ export const SUITES: [string, string, number][] = [ // name, file, tail lines to
   ["shader-emit", "client/shader-emit-test.ts", 1], // …and that graph as the renderer's nodes: one vocabulary with the language, every function in every argument form builds
   ["instances", "shared/instances-test.ts", 1], // the draft antra/instances: every viewer derives the same copies from the same value; each scatter shape; malformed is absent
   ["gpulost", "client/gpulost-test.mjs", 1], // after a lost GPU the page reloads once, never loops, and drops the XR boot flag (gpulost.js)
+  ["shaderbudget", "client/shaderbudget-test.mjs", 1],
+  ["shader-refused", "server/shader-refused-test.ts", 1],
   ["render-aside", "client/render-aside-test.mjs", 1], // renderAside: an off-eye render while presenting leaves the XR state as it was
   ["quadcolour", "client/quadcolour-test.mjs", 1], // the VR panel grade (quadgrade.js) as numbers: the JS twin of the shader
   ["headset-seen", "client/headset-seen-test.mjs", 1], // the stored headset bit is history, and says so (#197)

@@ -1,18 +1,8 @@
-// buoyancy — how a body floats on the water surface (shared/waves.js), for swimmers now and floating
-// ragdolls and objects next: the same law, per body or per part.
-//
-// A body is a COLUMN of height H that floats at rest with SWIM_AT·H of itself under water (the chest at
-// the surface). Buoyancy pushes in proportion to how much is submerged, gravity pulls, and water drag damps
-// the vertical motion — critically-ish (ζ ≈ 0.6). So a long, gentle swell lifts it nearly all the way, but
-// a short or steep wave arrives faster than the body can rise: the water climbs up the body before it
-// bobs up, and the body is still rising after the crest has passed. The surface is sampled over the
-// body's footprint, not at a point, so chop averages out instead of jolting it.
-
 import { SWIM_AT } from './terrainshape.js';
 
 const G = 9.8;
-export const FLOAT_ZETA = 0.6;      // damping ratio: settles in about one bob, without a long ring
-export const FOOTPRINT = 0.35;      // metres: the surface is averaged over the body's own width
+export const FLOAT_ZETA = 0.6;
+export const FOOTPRINT = 0.35;
 
 /** Surface height averaged over a body's footprint at (x, z), the centre counted twice: `surfaceAt(x, z)` is the surface there. */
 export function footprintSurface(surfaceAt, x, z, r = FOOTPRINT) {
@@ -37,17 +27,10 @@ export function floatStep(s, surfaceY, H, dt, floor = -Infinity) {
   return s;
 }
 
-// ---- floating bodies, part by part ------------------------------------------------
-// A ragdoll floats by the same law, applied to each of its parts (client/lib/ragdoll/ammodoll.js): every part
-// is buoyed in proportion to how much of it is under the surface, floating at rest with PART_FLOAT of
-// itself submerged (people float face near the surface), and dragged toward the WATER's own motion —
-// so a body drifts down a river with its current and is pushed in toward the shore by the surf.
-
 export const PART_FLOAT = 0.82;
-export const WATER_DRAG = 2.0;       // 1/s, on what is under water, relative to the water's motion
-export const WATER_DRAG2 = 1.6;      // 1/m: the quadratic part — water resists speed squared, so a body that
-                                     // drops in fast is stopped within half a metre, not carried two down
-export const WATER_ANG_DRAG = 3.0;   // 1/s, on spin
+export const WATER_DRAG = 2.0;
+export const WATER_DRAG2 = 1.6;
+export const WATER_ANG_DRAG = 3.0;
 
 /** The water's own horizontal motion where `w` (a shared/waterkind.js sample) was taken, m/s: a river's
  *  flow; the sea's drift in toward the shore, strongest in the surf; still water none. */

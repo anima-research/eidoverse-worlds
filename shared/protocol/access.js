@@ -1,22 +1,3 @@
-// shared/protocol/access.js — who may come INTO a world.
-//
-// Pure: no state, no clock, no imports but roles.js and is.js. The server's door (server/access.ts) asks it at every join, after any
-// change to the world's roles or access, and for every HTTP read of a world; the client's /access, /members and the World
-// panel read the same function, so "may I be here" never has two answers.
-//
-// The facts are the world's own components on @world (PROTOCOL §7 Roles, §4 access):
-//   access {join: anyone | signed-in | listed, watch?: "anyone", max?, soft?, minAccountDays?}
-//     join    who may come in with a body: anyone; people with an account; or only people LISTED here (a roles:<id> grant).
-//     watch   "anyone": whoever `join` turns away may still WATCH (a spectator: no body, no voice, nothing written). Absent,
-//             watching follows `join`: a listed-only world is then invisible to everyone it doesn't list.
-//   default-role {role}   the NEWCOMER role: what everyone without a grant holds once inside. Absent: member (older
-//             worlds keep that meaning); a newly founded world starts with builder (starter config).
-//   roles:<id> {role, can?, note?, until?}   `until` (epoch ms): when the grant ends. The authority writes its end
-//             (`expire-roles`, a system act) within a second of it, and warns the holder five minutes before.
-//
-// A rank is membership and entry is the world's `access` (roles.js: "a state is never a rank"); upstream's
-// below-visitor rungs (none, spectator) map onto these components exactly (DOORS below).
-
 import * as R from "./roles.js";
 import { isObj } from "./is.js";
 /** The four doors an owner picks between (upstream's World › access buttons), in this protocol's components. */
@@ -26,7 +7,7 @@ export const DOORS = Object.freeze({
   watch:         "anyone may watch; only people listed here may come in",
   "invite-only": "only people listed here may come in or watch; the world is invisible to everyone else",
 });
-export const ACCESS_WARN_MS = 5 * 60_000;   // a timed grant's holder is told this long before it ends
+export const ACCESS_WARN_MS = 5 * 60_000;
 
 const accessOf = (wc) => (isObj(wc?.access) ? wc.access : null);
 
@@ -55,7 +36,7 @@ export function doorOf(wc) {
  *  Bans, account age and capacity are the server's (they need its moderator log, its clock and who is here). */
 export function entryOf(wc, who = {}, worldName = "this world", now = null) {
   if (who.bypass) return { may: "embody" };
-  if (who.trustedRenderer) return { may: "watch" };   // the renderers' credential never embodies, whatever the door
+  if (who.trustedRenderer) return { may: "watch" };
   const a = accessOf(wc);
   const join = a?.join ?? "anyone";
   const w = `"${worldName}"`;

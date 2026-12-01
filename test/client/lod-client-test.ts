@@ -85,7 +85,8 @@ const check = (label: string, ok: boolean, detail?: string) => {
 };
 /** Let the scheduler's microtask pump and the stub loader run out (both are microtasks: a few loop turns, no timer). */
 const settle = async () => { for (let i = 0; i < 8; i++) await new Promise((r) => setImmediate(r)); };
-const { tryUntil } = await import('../gate/wait.ts');
+const { tryUntil, until } = await import('../gate/wait.ts');
+const { tracked } = await import('../../client/lib/realize/lifecycle.js');
 
 // ============================================================================
 console.log('\nlod-client — the realizer half (real models.js over a held loader)\n');
@@ -259,7 +260,13 @@ check('no realizer error was reported through the whole realizer half', stub.rep
 // (re-registered unwarmed: its shadow dropped and faded back) and lamps all re-made for identical geometry)
 console.log('\n  same-tier re-asks — the ask moves, the worn object stays\n');
 {
-  const { tracked } = await import('../../client/lib/realize/lifecycle.js');
+  // re-tiers the dial flips above left behind a Date.now() cooldown would otherwise land in a later row's beat
+  await until('earlier placements land their held-back re-tiers', async () => {
+    for (const t of tracked.values()) (t as any).retierAt = 0;
+    const n = res().retiers;
+    M.residencySweep(); await settle(); drain();
+    return res().retiers === n && ![...tracked.values()].some((t: any) => t.loading);
+  });
   const id = 'same';
   spawnAt(id, 70, false);   // far, no variant: asked lod, answered the original
   await settle(); drain();
@@ -306,7 +313,6 @@ console.log('\n  same-tier re-asks — the ask moves, the worn object stays\n');
 // the dial; and the drop sites that discard what they let go of (render/discard.js)
 console.log('\n  same-tier keeps — shared libs, in-flight interleavings, the pending tail, the drop sites\n');
 {
-  const { tracked } = await import('../../client/lib/realize/lifecycle.js');
   const cool = (id: string) => { const t: any = tracked.get(id); if (t) t.retierAt = 0; };
   const place = (id: string, z: number) => door('set', { id, component: 'transform', value: { pos: [0, 0, z] }, merge: true });
   const beat = async () => { M.residencySweep(); await settle(); };

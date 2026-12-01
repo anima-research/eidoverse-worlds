@@ -1,11 +1,3 @@
-// server/eidoindex.ts — which file on this host holds the bytes an eido:sha256/<hex> address names (spec/EIDO-URIS.md §2).
-//   - a store blob is named by the first 16 hex of its upload's sha256 (server/upload.ts): found by prefix, checked against the
-//     whole digest. A blob rewritten in place no longer hashes to its name; its real digest goes in the index (storeNameMatches
-//     lets the translator list them);
-//   - a library model's address is its original's (LIBRARY_DIR), never the optimized mirror's; the translator records it in
-//     OPT_DIR/eido-index.json, and the catalogue notes each one it hashes for this process (noteEido).
-// A model stored as its library path doesn't need this index; an address stored by translate-v1 @8–@11 does (a library model's
-// address is found only here), and so does /eido/sha256/<hex>. Not disposable.
 import fs from "node:fs";
 import path from "node:path";
 import { OPT_DIR, LIBRARY_DIR } from "./config.ts";
@@ -14,12 +6,11 @@ import { sha256Bytes } from "../shared/protocol/hash.js";
 const INDEX = path.join(OPT_DIR, "eido-index.json");
 let index: Record<string, string> | null = null, indexMtime = -1;
 function load(): Record<string, string> {
-  let m = -1; try { m = fs.statSync(INDEX).mtimeMs; } catch { /* no index yet */ }
+  let m = -1; try { m = fs.statSync(INDEX).mtimeMs; } catch { }
   if (index && m === indexMtime) return index;
   try { index = m >= 0 ? JSON.parse(fs.readFileSync(INDEX, "utf8")) : {}; } catch { index = {}; }
   indexMtime = m; return index!;
 }
-// a file's hash is remembered while its size and mtime stand (a public lookup must not re-hash a blob per request)
 const hashed = new Map<string, { size: number; mtimeMs: number; hex: string }>();
 const sha = (p: string) => { const st = fs.statSync(p), h = hashed.get(p);
   if (h && h.size === st.size && h.mtimeMs === st.mtimeMs) return h.hex;
@@ -47,7 +38,7 @@ export function recordEido(hex: string, rel: string) {
   const I = { ...load(), [hex]: rel }; fs.mkdirSync(OPT_DIR, { recursive: true });
   const tmp = `${INDEX}.${process.pid}.tmp`; fs.writeFileSync(tmp, JSON.stringify(I, null, 1)); fs.renameSync(tmp, INDEX); index = I; indexMtime = fs.statSync(INDEX).mtimeMs;
 }
-const checked = new Map<string, string | null>();   // hex → rel, verified against the bytes once per process
+const checked = new Map<string, string | null>();
 /** Remember, for this process, that `rel`'s original bytes hash to `hex` (the catalogue, having just hashed them at measure),
  *  so a model-hash's bytes are fetchable here by /eido/sha256/<hex>. Nothing is written to disk. */
 export function noteEido(hex: string, rel: string) { if (/^[0-9a-f]{64}$/.test(hex) && typeof rel === "string" && !checked.get(hex)) checked.set(hex, rel); }
@@ -57,7 +48,7 @@ export function eidoRel(hex: string): string | null {
   if (checked.has(hex)) return checked.get(hex)!;
   const cands = [load()[hex], ...["glb", "vrm"].map((x) => `store/${hex.slice(0, 16)}.${x}`)].filter((x): x is string => typeof x === "string");
   for (const rel of cands) if (contentAddressOf(rel) === hex) { checked.set(hex, rel); return rel; }
-  return null;   // not cached: a blob uploaded later may answer it
+  return null;
 }
 /** The file holding the bytes `hex` names, or null: verified once per process (a file replaced in place under the same
  *  name is served until restart; the store is content-addressed and only an operator writes over it). */
