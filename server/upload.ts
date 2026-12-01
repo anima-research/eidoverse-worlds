@@ -31,13 +31,16 @@ export const uploadBudget = {
 };
 const DAY_MS = 86_400_000;
 const uploadDay = new Map<string, { t: number; bytes: number }>();
-function freeBytes(): number | null {
-  try { mkdirSync(OPT_DIR, { recursive: true }); const f = statfsSync(OPT_DIR); return Number(f.bavail) * Number(f.bsize); } catch { return null; }
-}
+/** The store's disk: its free bytes, or null when they can't be read. */
+export const storeDisk = {
+  free(): number | null {
+    try { mkdirSync(OPT_DIR, { recursive: true }); const f = statfsSync(OPT_DIR); return Number(f.bavail) * Number(f.bsize); } catch { return null; }
+  },
+};
 /** Whether storing `need` more bytes would take the store's disk under UPLOAD_MIN_FREE_MB (false when that is off or unknown). */
 export function diskNearlyFull(need = 0): boolean {
   if (uploadBudget.minFreeBytes <= 0) return false;
-  const free = freeBytes(); return free !== null && free - need < uploadBudget.minFreeBytes;
+  const free = storeDisk.free(); return free !== null && free - need < uploadBudget.minFreeBytes;
 }
 function pruneWindows(now: number) {
   if (uploadWin.size > 10_000) for (const [k, w] of uploadWin) if (now - w.t >= 60_000) uploadWin.delete(k);
