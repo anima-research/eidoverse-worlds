@@ -135,18 +135,12 @@ export function cdpOn(ws: WebSocket): Cdp {
   };
 }
 
-/** Runtime.evaluate awaited by value, its promise held in an object group until its answer is read (the inspector's own hold is weak: git log -S evaluateHeld). */
-let heldGroups = 0;
-export async function evaluateHeld(send: (method: string, params: Record<string, unknown>) => Promise<any>, params: Record<string, unknown>): Promise<any> {
-  const objectGroup = `evaluate-held-${++heldGroups}`;
-  const r = await send("Runtime.evaluate", { ...params, objectGroup, awaitPromise: false, returnByValue: false });
-  const id = r.result?.objectId ?? r.exceptionDetails?.exception?.objectId;
-  if (!id) return r;   // a primitive or a bare throw: already by value, and nothing was put in the group
-  try {
-    if (r.exceptionDetails) return r;
-    // Promise.resolve of a promise is that promise, so the awaited one is the one the group holds
-    return await send("Runtime.callFunctionOn", { objectId: id, functionDeclaration: "function () { 'use strict'; return Promise.resolve(this); }", awaitPromise: true, returnByValue: true });
-  } finally { send("Runtime.releaseObjectGroup", { objectGroup }).catch(() => { /* the page or the connection is gone, and the group with it */ }); }
+/** Runtime.evaluate awaited by value, in one command, with the page holding the expression's promise until a task after it
+ *  settles (the inspector's own hold is weak: git log -S evaluateHeld). The expression runs by indirect eval, as a script. */
+export function evaluateHeld(send: (method: string, params: Record<string, unknown>) => Promise<any>, params: Record<string, unknown>): Promise<any> {
+  const expression = `(() => { const v = (0, eval)(${JSON.stringify(String(params.expression))}); if (v instanceof Promise) { const held = (globalThis.__evaluateHeld ??= new Set()); held.add(v);
+    const drop = () => setTimeout(() => held.delete(v)); v.then(drop, drop); } return v; })()`;
+  return send("Runtime.evaluate", { ...params, expression, awaitPromise: true, returnByValue: true });
 }
 
 /** One headless page, driven over raw CDP on the runtime's own WebSocket: the way every browser suite drives Chrome.

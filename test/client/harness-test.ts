@@ -8,8 +8,19 @@ import { until, tryUntil, pause } from '../gate/wait.ts';
 import { spawnSync } from 'node:child_process';
 const mode = process.argv[2];
 // an answer that settles, then a GC before the inspector's reaction runs: Chromium < 153 lost it as "Promise was collected" (git log -S evaluateHeld)
-const GAP = `(async () => { await new Promise((r) => requestAnimationFrame(r)); queueMicrotask(() => gc()); return 42; })()`;
+// …and only with a gc() to run: without --expose-gc (or with EIDO_CHROME_ARGS's own --js-flags in its place) the row says so and fails
+const GAP = `(async () => { if (typeof gc !== 'function') return 'no gc() in the page, so no collection ran'; await new Promise((r) => requestAnimationFrame(r)); queueMicrotask(() => gc()); return 42; })()`;
 const GC_FLAG = '--js-flags=--expose-gc';
+// a rejection the helper hands its caller is no page error: no exceptionThrown, no unhandledrejection (review #406 3)
+const REJECTS = [`Promise.reject(new Error('rej-now'))`, `(async () => { throw new Error('rej-before-await'); })()`, `(async () => { await 0; throw new Error('rej-after-await'); })()`];
+const LISTEN = `(() => { window.__ur = []; addEventListener('unhandledrejection', (e) => __ur.push(String(e.reason?.message ?? e.reason))); return true; })()`;
+const quietRejects = async (ev: (e: string) => Promise<any>, seen: () => string[]) => {
+  await ev(LISTEN); const thrown = [];
+  for (const e of REJECTS) thrown.push(await ev(e).then(() => 'returned', (x) => /rej-/.test(String(x?.message ?? x))));
+  await pause('a page error, if the evaluate raised one, has time to arrive', 500);
+  return { thrown, exceptionThrown: seen().filter((x) => x.includes('rej-')), unhandledrejection: await ev('__ur') };
+};
+const quiet = (r: any) => r.thrown.every((t: any) => t === true) && !r.exceptionThrown.length && !r.unhandledrejection.length;
 if (mode === 'assertion') {
   const { evalJson, cleanup, SCRATCH } = await scratchBench('harness-assertion', { portFrom: 9010 });
   const { check } = mkCheck();
@@ -20,6 +31,8 @@ if (mode === 'assertion') {
   check('evalJson surfaces exceptionDetails', caught);
   const viaEval = await evalJson(GAP).catch((e) => String(e?.message ?? e));
   check('evalJson returns the answer when a GC runs just after the page settles', viaEval === 42, String(viaEval));
+  const viaEvalRej = await quietRejects(evalJson, () => { try { return readFileSync(join(SCRATCH, 'browser.events.jsonl'), 'utf8').split('\n').filter((l) => l.includes('"Runtime.exceptionThrown"')); } catch { return []; } });
+  check('evalJson: a rejecting evaluate writes no page error', quiet(viaEvalRej), JSON.stringify(viaEvalRej));
   check('intentional assertion failure', false);
   await cleanup(); // must preserve evidence even on this ordinary path
   process.exit(1);
@@ -69,8 +82,9 @@ try {
         const events = readFileSync(join(dir, 'browser.events.jsonl'), 'utf8');
         check('browser process output is retained', existsSync(join(dir, 'browser.stderr.log')) && existsSync(join(dir, 'browser.log')));
         check('browser console, runtime and evaluate errors survive', ['retained-console-sentinel','retained-runtime-sentinel','retained-eval-sentinel'].every(s => events.includes(s)));
-        check('evaluate exceptions are thrown to the caller', out.includes('✓') && out.includes('evalJson surfaces exceptionDetails'));
+        check('evaluate exceptions are thrown to the caller', /✓[^\n]*evalJson surfaces exceptionDetails/.test(out));
         check('evalJson returns the answer when a GC runs just after the page settles', /✓[^\n]*evalJson returns the answer when/.test(out), out.split('\n').find((l) => l.includes('evalJson returns the answer')) ?? out.slice(-400));
+        check('evalJson: a rejecting evaluate writes no page error', /✓[^\n]*evalJson: a rejecting evaluate/.test(out), out.split('\n').find((l) => l.includes('evalJson: a rejecting evaluate')) ?? out.slice(-400));
       }
     } finally { try { rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 }); } catch { /* best effort: a Windows browser may still hold a log (EBUSY) */ } }
   }
@@ -105,12 +119,15 @@ else { // a closed terminal (SIGHUP) takes a probe's owned world with it, as Ctr
 { // cdpPage and cdp-pw keep the answer through a GC, as evalJson does (the 'assertion' child)
   const { cdpPage } = await import('../gate/chrome.ts'); const { launchCdp } = await import('../harness/cdp-pw.mjs');
   const said = (e: any) => String(e?.message ?? e);
-  const p = await cdpPage({ args: [GC_FLAG] }); let viaPage, viaPw;
-  try { viaPage = await p.evaluate(GAP).catch(said); } finally { await p.close(); }
+  const p = await cdpPage({ args: [GC_FLAG] }); let viaPage, viaPw, pageRej, pwRej;
+  try { viaPage = await p.evaluate(GAP).catch(said); pageRej = await quietRejects(p.evaluate, () => p.errors); } finally { await p.close(); }
   const b = await launchCdp({ args: [GC_FLAG] });
-  try { viaPw = await (await b.page()).evaluate(GAP).catch(said); } finally { await b.close(); }
+  try { const pg = await b.page(), pe: string[] = []; pg.on('pageerror', (e: any) => pe.push(String(e?.message ?? e)));
+    viaPw = await pg.evaluate(GAP).catch(said); pwRej = await quietRejects((e) => pg.evaluate(e), () => pe); } finally { await b.close(); }
   check('cdpPage.evaluate returns the answer when a GC runs just after the page settles', viaPage === 42, String(viaPage));
   check('cdp-pw evaluate returns the answer when a GC runs just after the page settles', viaPw === 42, String(viaPw));
+  check('cdpPage.evaluate: a rejecting evaluate writes no page error', quiet(pageRej), JSON.stringify(pageRej));
+  check('cdp-pw evaluate: a rejecting evaluate writes no page error', quiet(pwRej), JSON.stringify(pwRej));
 }
 { // cdp-pw (the probes' driver) gives a console message what playwright's does: type, text, location
   const { launchCdp } = await import('../harness/cdp-pw.mjs');
