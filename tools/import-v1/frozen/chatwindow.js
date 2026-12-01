@@ -1,3 +1,5 @@
+// shared/chatwindow.js — the recent-chat window a joiner is shown, in a v1 world or a v4 one. Pure.
+//   hear(st, line)    append {actor, text, ts, seq} to st.recentChat (the shape v1's fold keeps), count it, trim fairly
 export const RECENT_CHAT = 40;
 
 /** Make room in the recent-chat window WITHOUT letting one loud speaker erase
@@ -21,9 +23,9 @@ export function trimRecentChat(rc) {
     let worst = 1;
     for (let i = 0; i < rc.length; i++) {
       const n = counts.get(rc[i].actor);
-      if (n > worst) { worst = n; victim = i; }
+      if (n > worst) { worst = n; victim = i; }      // oldest line of the loudest
     }
-    rc.splice(victim >= 0 ? victim : 0, 1);
+    rc.splice(victim >= 0 ? victim : 0, 1);          // everyone tied at 1: oldest goes
   }
 }
 

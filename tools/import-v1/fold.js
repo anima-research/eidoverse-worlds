@@ -1,3 +1,11 @@
+// tools/protocol/import-v1/fold.js — the OLD (v1) fold, kept only so an old world's log can be read once and translated
+// into a v4 world (translate-v1.js, translate-d3.js beside it). Nothing at runtime imports this directory
+// (tools/protocol/nov1-check.ts enforces it): the server, the client and the agent run v4 only.
+//
+// Every timestamp comes off the entry, so a fold is a pure function of the log. The old protocol's spec
+// (spec/PROTOCOL.md, spec/fixtures/*) is what it was written against.
+
+// every module this fold reads is a frozen copy (./frozen/: shared/ as it stood at 6dab22f5, when the server stopped reading v1)
 import { foldSkyEntry } from './frozen/forecast.js';
 import { normalizeCaptionArgs, captionRefusal, foldCaption } from './frozen/captions.js';
 import { qNorm, qFromYaw, qMul, qRotate, qHeading, qWithHeading } from './frozen/rot.js';
@@ -14,10 +22,14 @@ function setQ(ent, q) {
   ent.q = n;
   ent.yaw = qHeading(n);
 }
+/** spawn: a fresh orientation from the verb */
 function orient(a) {
   const q = qNorm(a.q);
   return q ? { yaw: qHeading(q), q } : { yaw: a.yaw ?? 0 };
 }
+/** place / dismount: q replaces the orientation; a bare yaw turns the thing
+ *  about +Y and keeps any tilt it has (a yaw-only tool spins a toppled chair
+ *  where it lies instead of standing it up) */
 function reorient(ent, a) {
   if (qNorm(a.q)) return setQ(ent, a.q);
   if (a.yaw == null) return;
@@ -25,9 +37,18 @@ function reorient(ent, a) {
   ent.yaw = a.yaw;
 }
 
+/** An entity's CREATION GENERATION: the seq of the entry that made this
+ *  object, kept across updates of the same object (a partial re-light, a
+ *  same-id re-spawn of the same lib) and renewed when the id comes to mean a
+ *  different thing (a different lib, a different kind, or a spawn after a
+ *  remove). A deed that names an entity binds to this, not to the reusable
+ *  id, so a grant written for one screen cannot be spent on whatever later
+ *  wears its name (Mica, #187 review). */
 function bornOf(prev, kind, a, e) {
   const seq = e.seq ?? e.ts;
   if (!prev) return seq;
+  // an Empty has no lib on either side: (undefined ?? null) === (null ?? null),
+  // so re-spawning an Empty keeps its generation; every model compares as before
   const same = kind === "light" ? prev.kind === "light" : (prev.kind !== "light" && (prev.lib ?? null) === (a.lib ?? null));
   return same && prev.born != null ? prev.born : seq;
 }
@@ -150,12 +171,17 @@ function bornOf(prev, kind, a, e) {
  *  @type {Record<string, number>} */
 const ROLE_RANK = { none: -2, spectator: -1, visitor: 0, builder: 1, owner: 2 };
 
+/** The placer principal a creation carries: {id, sub?}, server-stamped
+ *  (verbs.ts / behaviors.ts). Folded as given, never derived here — the fold
+ *  is blind to identity policy; it only keeps what the entry said. */
 function placerOf(a) {
   const p = a?.placer;
   if (!p || typeof p !== "object" || typeof p.id !== "string" || !p.id) return undefined;
   return { id: p.id, ...(typeof p.sub === "string" && p.sub ? { sub: p.sub } : {}) };
 }
 
+/** The recent-chat window a fold maintains for arrivals. Implementation
+ *  policy, not conformance-scored (PROTOCOL.md §3 `say`). */
 import { trimRecentChat } from "./frozen/chatwindow.js";
 
 /** @returns {WorldState} */
@@ -163,6 +189,8 @@ export const emptyState = () => ({
   entities: {}, terrain: null, grass: null, sky: null, assets: [], recentChat: [], chatTotal: 0,
   roles: {}, bans: {},
 });
+
+// the window's rule is shared by v1 and v4 worlds (shared/chatwindow.js)
 
 /** Fold one entry into the running state. This is the ONLY place that knows how
  *  a verb changes the world's shape, and it must stay a pure function of the
@@ -173,17 +201,38 @@ export function foldEntry(st, e) {
   const a = /** @type {any} */ (e.args);
   switch (e.verb) {
     case "force":
+      // an instantaneous cause: no state to fold. Live clients react to the
+      // broadcast entry; a replay or a late join must never re-detonate.
       return;
     case "punt":
+      // same doctrine: the punt is history, the flight is presence (a lease
+      // some volunteer holds), the landing is the `place` that lease commits
       return;
     case "spawn": {
+      // An ABSENT lib (missing or null) is an Empty: an entity with nothing
+      // but a Transform — a pivot, a group parent, a spawn point (design §3,
+      // PROTOCOL §3.1). It used to fold to nothing; no log written before
+      // this rule carries a lib-less spawn (the whole local corpus was
+      // checked), so every old fold is byte-identical. A PRESENT but empty
+      // lib ("", 0, false) still folds to nothing, exactly as before.
       if (!a?.id || (a.lib != null && !a.lib)) return;
       const prev = st.entities[a.id];
       st.entities[a.id] = {
         ...(a.lib != null ? { lib: a.lib } : {}), pos: a.pos ?? [0, 0, 0], ...orient(a),
         ...(a.scale != null ? { scale: a.scale } : {}),
+        // scale3: a v4 world's per-axis scale, beside the one-number `scale` (shared/protocol/view.js); v1 never writes it
         ...(Array.isArray(a.scale3) && a.scale3.length === 3 && a.scale3.every(Number.isFinite) ? { scale3: a.scale3 } : {}),
+        // `collide` ("exact" | "box") is the spawner's override of the
+        // size-derived collider choice, and the fold used to drop it: the
+        // clients present at the spawn honoured it, and everyone who joined
+        // afterwards folded a snapshot that had never heard of it. The same
+        // object was walkable or solid depending on when you arrived — which
+        // is precisely the drift house rule 1 forbids. The LOG always kept it,
+        // so no world lost anything; it just never reached the snapshot.
         ...(a.collide != null ? { collide: a.collide } : {}),
+        // who placed it, as a PRINCIPAL (display id + durable subject when
+        // known) — immutable from here: the guard matches against this, not
+        // against whoever wears the name later (rights.ts placerOf/isPlacer)
         ...(placerOf(a) ? { placer: placerOf(a) } : {}),
         actor: e.actor, ts: e.ts, born: bornOf(prev, "spawn", a, e),
       };
@@ -192,14 +241,27 @@ export function foldEntry(st, e) {
     case "place": {
       const ent = st.entities[a?.id];
       if (!ent) return;
+      // finite-vec3 or nothing (§24k, upstreamed from the agent's #88 fix,
+      // where a malformed raw packet's pos walked into a support transform
+      // and crash-looped the door): a place with an unusable pos KEEPS the
+      // prior position — malformed shapes nothing, per §1's totality rule.
       if (Array.isArray(a.pos) && a.pos.length === 3 && a.pos.every(Number.isFinite)) ent.pos = a.pos;
       reorient(ent, a);
       if (a.scale != null) ent.scale = a.scale;
-      if (Array.isArray(a.scale3) && a.scale3.length === 3 && a.scale3.every(Number.isFinite)) ent.scale3 = a.scale3; else if (a.scale != null) delete ent.scale3;
+      if (Array.isArray(a.scale3) && a.scale3.length === 3 && a.scale3.every(Number.isFinite)) ent.scale3 = a.scale3; else if (a.scale != null) delete ent.scale3;   // a plain scale is uniform again
       return;
     }
     case "light": {
       if (!a?.id) return;
+      // Re-issuing `light` on an id that already folds as a light is a partial
+      // UPDATE: absent fields keep their prior value, so `{id, intensity: 40}`
+      // brightens without resetting color/range/pos. `keep: true` marks the
+      // light first-in-line for a casting slot and exempt from perf-governor
+      // shedding (keep: false clears it); `day: false` opts it out of the
+      // time-of-day cycle — the deliberate noon porch light (day: true, the
+      // default, clears it). Both stored only in their non-default state.
+      // A non-light already holding the id is replaced wholesale, same as
+      // before — the id namespace is flat. (PROTOCOL §3.1, fixture 05.)
       const prev = st.entities[a.id];
       const base = prev?.kind === "light" ? prev : null;
       const keep = a.keep ?? base?.keep;
@@ -211,20 +273,37 @@ export function foldEntry(st, e) {
         range: a.range ?? base?.range ?? 10,
         ...(keep ? { keep: true } : {}),
         ...(day === false ? { day: false } : {}),
+        // A partial update is not re-authoring (§3.1): what the merge doesn't
+        // author must survive it — the comp bag (§4: annotations are
+        // preserved), the parent attachment, and any yaw/scale a `place`
+        // stamped onto the light. Wholesale assignment here used to destroy
+        // all four on every re-light: brightening a comped, mounted lantern
+        // dismounted it for every joiner. A non-light base still carries
+        // nothing — replacement across kinds stays wholesale (fixture 04).
         ...(base?.comp ? { comp: base.comp } : {}),
         ...(base?.parent ? { parent: base.parent } : {}),
         ...(base?.yaw != null ? { yaw: base.yaw } : {}),
         ...(base?.q ? { q: base.q } : {}),
         ...(base?.scale != null ? { scale: base.scale } : {}),
         ...(base?.scale3 ? { scale3: base.scale3 } : {}),
+        // a re-light is a partial update, not a re-authoring: the FIRST
+        // placer stays (the #190 known edge — an owner brightening someone's
+        // guarded lamp used to become its placer through `actor`)
         ...((base?.placer ?? placerOf(a)) ? { placer: base?.placer ?? placerOf(a) } : {}),
         actor: e.actor, ts: e.ts, born: bornOf(prev, "light", a, e),
       };
       return;
     }
     case "caption": {
+      // One line of what a screen said, once. The bag it folds into is
+      // SERVER-WRITTEN (vComp refuses type "captions"); the dedupe and the
+      // session order are checked at the door before append, and checked
+      // again here so a hand-edited log stays total (a refused-shape entry
+      // folds to nothing, like every unknown verb).
       const n = normalizeCaptionArgs(a);
       if (!n.ok) return;
+      // the shape drops any `gen` a client sent; the ENTRY's gen is the
+      // sequencer's stamp (vCaption), so the fold reads it back from the log
       const args = { ...n.args, gen: Number(a.gen) || 0 };
       const ent = st.entities[args.id];
       if (!ent || captionRefusal(ent.comp?.captions, args)) return;
@@ -235,12 +314,16 @@ export function foldEntry(st, e) {
       return;
     }
     case "remove": {
+      // Anything riding the removed thing steps off with its absolute pose
+      // stamped — remove the truck, the cargo lands where the truck stood.
       const gone = st.entities[a?.id];
       if (gone) {
         for (const child of Object.values(st.entities)) {
           if (child.parent?.to !== a.id) continue;
           const off = child.parent.offset ?? [0, 0, 0];
           if (gone.q || child.parent.q) {
+            // full rotation: the offset turns with the carrier's whole
+            // orientation, and the occupant's own relative turn composes on it
             const qg = gone.q ?? qFromYaw(gone.yaw ?? 0);
             const r = qRotate(qg, [Number(off[0]) || 0, Number(off[1]) || 0, Number(off[2]) || 0]);
             child.pos = [gone.pos[0] + r[0], gone.pos[1] + r[1], gone.pos[2] + r[2]];
@@ -282,7 +365,10 @@ export function foldEntry(st, e) {
       return;
     }
     case "terrain": st.terrain = a; return;
-    case "grass": st.grass = a?.clear ? null : a; return;
+    case "grass": st.grass = a?.clear ? null : a; return;   // clear = mow, no field to replay
+    // Sky and weather fold through the shared module: forecast/override
+    // provenance is stamped from the ENTRY (spoof-proof), and a weather verb
+    // under a rated sky rebases `hours` so the day doesn't snap (issue #29).
     case "sky": st.sky = foldSkyEntry(null, { verb: "sky", args: a, ts: e.ts, seq: e.seq, actor: e.actor }); return;
     case "weather": st.sky = foldSkyEntry(st.sky, { verb: "weather", args: a, ts: e.ts, seq: e.seq, actor: e.actor }); return;
     case "asset":
@@ -291,6 +377,10 @@ export function foldEntry(st, e) {
       }
       return;
     case "blueprint": {
+      // {hash, record}: file the record under its hash when the hash is its
+      // own. {hash} alone (the door's idempotent re-publish) folds nothing
+      // new. The door checks shape and lineage; the fold checks only what
+      // keeps the store honest, and never throws (§1 totality).
       const rec = a?.record;
       if (!rec || typeof rec !== "object" || Array.isArray(rec) || typeof a.hash !== "string") return;
       let h;
@@ -307,26 +397,71 @@ export function foldEntry(st, e) {
       trimRecentChat(st.recentChat);
       return;
     case "grant": {
+      // {id, role?, gen?} — role change and/or gen-capability change. Roles
+      // are log entries so permission history is auditable and replays like
+      // everything else. (Snapshots from before this verb lack the map.)
       if (!a?.id) return;
       st.roles ??= {};
+      // {id, revoke: true, sub?} — the record goes, and its holder falls back
+      // to the wildcard. Every record carrying the same sub goes with it (a
+      // subject has one record; historical worlds can hold several). This is
+      // also how an expiry is SETTLED into history: the sequencer writes the
+      // revoke when `until` passes, so the log says when access ended.
       if (a.revoke === true) {
         const gone = st.roles[a.id];
         if (!(a.sub && gone?.sub && gone.sub !== a.sub)) delete st.roles[a.id];
         if (a.sub) for (const k of Object.keys(st.roles)) if (st.roles[k]?.sub === a.sub) delete st.roles[k];
         return;
       }
+      // A SUBJECT HAS ONE RECORD — a subject-keyed migration (Mica, #187
+      // rounds 3–4). A grant that knows its subject's sub:
+      //   · FAILS CLOSED when the target name already carries ANOTHER sub's
+      //     record: relabeling would hand that principal's role/gen/fly to
+      //     this subject. The door refuses it (vGrant); a replayed or
+      //     hand-written entry folds to nothing here. The owner moves or
+      //     revokes the occupant first.
+      //   · collects EVERY record carrying this sub (historical worlds can
+      //     hold several, written under successive names), continues the one
+      //     under the target name if that is the subject's, else the single
+      //     same-sub record if there is exactly one — and starts from the
+      //     default when history is ambiguous, rather than merging authority
+      //     from records that disagree;
+      //   · removes all of them and writes exactly one, under the target.
+      // rightsIn (shared/rightsfold.js) fails closed on the ambiguity this
+      // leaves behind until the next grant migrates it.
       const occupant = st.roles[a.id];
       if (a.sub && occupant?.sub && occupant.sub !== a.sub) return;
       const stale = a.sub ? Object.keys(st.roles).filter((k) => k !== a.id && st.roles[k]?.sub === a.sub) : [];
+      // default matches the owned-world default (builder), so `/grant bob
+      // +gen` on an unlisted id doesn't silently demote him to visitor
       const cur = occupant ?? (stale.length === 1 ? st.roles[stale[0]] : undefined) ?? { role: "builder" };
       for (const k of stale) delete st.roles[k];
       const role = ROLE_RANK[a.role] != null ? a.role : cur.role;
       const gen = a.gen != null ? Boolean(a.gen) : cur.gen;
+      // FLY is orthogonal like gen, and DEFAULT-OFF harder than gen is: an
+      // open world grants gen to everyone, and must not grant flight. A body
+      // being shaped like a flier is evidence that it COULD fly, never that
+      // its wearer MAY -- the collapse of those two questions is what made
+      // the previous cut default-on for any compatible wing rig.
       const fly = a.fly != null ? Boolean(a.fly) : cur.fly;
+      // The CAPTION DEED: authority to caption exactly one entity, bound to
+      // its creation generation (vGrant resolves `born` at grant time).
+      // `caption: null` revokes; absent keeps whatever was held.
       const caption = a.caption === null ? undefined
         : (a.caption && typeof a.caption === "object" && a.caption.id
           ? { id: String(a.caption.id), ...(a.caption.born != null ? { born: a.caption.born } : {}) }
           : cur.caption);
+      // Durable ink (Hesperus finding #1): when the grant was written while
+      // its subject's durable sub was KNOWN, the grant carries it — and only
+      // that sub can wear it. A display name is a nameplate, not a deed;
+      // before this, anyone reusing an offline owner's nick inherited the
+      // world. Grants without a sub (unauthenticated ids, pre-fix history)
+      // keep their old name-keyed meaning.
+      // TIME-LIMITED: `until` (epoch ms) ends the record; `until: null`
+      // clears an end; absent keeps whatever end the record had (adding gen
+      // to someone's two hours must not make them permanent). Ownership never
+      // expires, and neither does the wildcard: an expiring `*` would fall
+      // through to the default and silently open a closed world.
       const until = role === "owner" || a.id === "*" ? undefined
         : a.until === null ? undefined
           : (typeof a.until === "number" && Number.isFinite(a.until) ? a.until : cur.until);
@@ -336,6 +471,10 @@ export function foldEntry(st, e) {
       return;
     }
     case "ban": {
+      // {id, reason?, sub?} — the world's door closes for this identity. The
+      // fold only records the fact; disconnecting whoever matches RIGHT NOW is
+      // the verb handler's side effect (folds must stay pure — a replay must
+      // never kick anyone).
       if (!a?.id) return;
       st.bans ??= {};
       st.bans[String(a.id).toLowerCase()] = {
@@ -349,12 +488,22 @@ export function foldEntry(st, e) {
       if (!a?.id || !st.bans) return;
       const key = String(a.id).toLowerCase();
       delete st.bans[key];
+      // an unban by display name also lifts a ban filed under that identity's
+      // sub — forgiveness should not depend on knowing which handle was keyed
       for (const [k, b] of Object.entries(st.bans)) if (b.sub === a.id) delete st.bans[k];
       return;
     }
+    // `kick` deliberately has no case: like `use`, it is an ACT, not a state —
+    // it folds nothing, but the log keeps it (who removed whom is history).
+    // The removal itself is the verb handler's side effect.
     case "comp": {
+      // Generic component fold. Blind by design: `data` is opaque here, and
+      // stays whatever shape its author gave it. `data: null` removes.
       const ent = st.entities[a?.id];
       if (!ent || typeof a?.type !== "string") return;
+      // `captions` has one writer path — the `caption` verb — and the door
+      // refuses a comp of that type (vComp); the fold refuses it too, so a
+      // hand-edited log cannot overwrite what the sequencer folded.
       if (a.type === "captions") return;
       ent.comp ??= {};
       if (a.data == null) delete ent.comp[a.type]; else ent.comp[a.type] = a.data;
@@ -362,9 +511,16 @@ export function foldEntry(st, e) {
       return;
     }
     case "motion": {
+      // Sugar: motion is just the `motion` component, common enough to be a
+      // verb. The log stores FUNCTIONS OF TIME (pendulum params, a path, a
+      // spin rate), never frames — clients evaluate f(now - t0). One entry
+      // buys minutes of consistent, replayable movement. {type: null} = rest.
       const ent = st.entities[a?.id];
       if (!ent) return;
       const { id: _id, ...m } = a;
+      // A motion with no epoch starts when it was SPOKEN — stamp the entry's
+      // own ts, which is a pure function of the log, so every fold agrees.
+      // (Fable's first pendulum had no t0 and stood frozen at phase zero.)
       if (m.type != null && m.t0 == null) m.t0 = e.ts;
       ent.comp ??= {};
       if (m.type == null) delete ent.comp.motion; else ent.comp.motion = m;
@@ -382,7 +538,7 @@ export function foldEntry(st, e) {
       };
       const ent = st.entities[a.id];
       if (ent) ent.parent = rel;
-      else { st.mounts ??= {}; st.mounts[a.id] = rel; }
+      else { st.mounts ??= {}; st.mounts[a.id] = rel; }   // a body, not a thing
       return;
     }
     case "dismount": {
@@ -390,6 +546,9 @@ export function foldEntry(st, e) {
       const ent = st.entities[a.id];
       if (ent) {
         delete ent.parent;
+        // Plane-transition invariant: the verb STAMPS absolute pose. The log
+        // must never depend on reconstructing where the parent was. Finite
+        // or nothing, same rule as place (§24k).
         if (Array.isArray(a.pos) && a.pos.length === 3 && a.pos.every(Number.isFinite)) ent.pos = a.pos;
         reorient(ent, a);
       }
@@ -400,6 +559,8 @@ export function foldEntry(st, e) {
       return;
     }
     case "behavior": {
+      // Bind (or unbind) a runtime script. The entry is the BINDING; the
+      // code is content-addressed in the store, so this replays exactly.
       if (!a?.id) return;
       st.behaviors ??= {};
       if (a.remove) {
@@ -414,17 +575,25 @@ export function foldEntry(st, e) {
         ...(a.attach ? { attach: String(a.attach) } : {}),
         ...(a.caps ? { caps: a.caps } : {}),
         ...(a.knobs ? { knobs: a.knobs } : {}),
-        author: String(a.by ?? e.actor),
-        ...(typeof a.bySub === "string" && a.bySub ? { authorSub: a.bySub } : {}),
+        author: String(a.by ?? e.actor),   // by = the human/agent behind a bhv:-authored rebind
+        ...(typeof a.bySub === "string" && a.bySub ? { authorSub: a.bySub } : {}),   // the author's durable subject, server-stamped — frozen onto the script's creations
         ts: e.ts,
+        // a rebind keeps nothing: fresh code starts with fresh state unless
+        // the same id folds a later bstate
       };
       return;
     }
     case "bstate": {
+      // A script's persisted kv — server-authored (actor bhv:<id>), coalesced
+      // one-per-activation. Folding it here is what makes script state
+      // survive restarts, replays, and forks like everything else does.
       const rec = st.behaviors?.[a?.id];
       if (rec && a.data && typeof a.data === "object") rec.state = a.data;
       return;
     }
-    default: return;
+    // `use` deliberately has no case: it is a CAUSE, not an effect — it folds
+    // nothing, but the log keeps it (who pushed the swing is history). Effects
+    // are the reaction's own logged entries.
+    default: return;   // unknown verbs shape nothing; the log still keeps them
   }
 }

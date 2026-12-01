@@ -1,3 +1,36 @@
+// shared/blueprint.js — blueprints: the record, its hash, and the copy link as
+// pure functions (design §3 "Blueprints", §7 step 6a).
+//
+// A blueprint is the master design of a thing — an entity with its components
+// and children — saved as ONE immutable, content-hashed record:
+//
+//   { kind: "eido.blueprint", v: 1, name, parent?: <hash>, note?,
+//     root: { components: [...], children: [ { id, components, children }, … ] } }
+//
+// `components` are component instances exactly as shared/components.js reads
+// them (componentsOf / entityOf: `{ type, key?, params, wire?, extra? }`), so a
+// node expands to wire bytes with the same alias table every surface uses.
+// The root carries no placement: its Transform may say `scale` and `rotOrder`,
+// never `pos`/`q`/`yaw` (where a copy stands is the copy's). A child's
+// Transform is LOCAL to its parent node, as a child entity's is to its carrier
+// (design §3 "Children"); the nesting is the attachment, so no node carries an
+// Attachment. A child names itself with `id`, unique among its siblings — the
+// handle an update uses to find the same part in the next version.
+//
+// Editing a blueprint makes a NEW record naming the old one's hash as `parent`
+// (lineage). The hash covers meaning, not prose (design §6's rule for component
+// records): `note` is documentation and may be reworded without minting a new
+// version; everything else — `name` included, since it is what copies show — is
+// hashed.
+//
+// A COPY is an entity carrying `comp.blueprint = { hash, name }` and its full
+// expanded components (principle 1: every client renders it with no resolver).
+// overridesOf / rebase compare copies against records; placing copies (6b) and
+// offering updates (6c) build on these.
+//
+// Pure: no DOM, no I/O. The door (server/verbs.ts), the fold (shared/fold.js),
+// the agent and the editor all ask the same questions here.
+
 import { canon, sha256hex, entityOf, componentsOf, compRefusal, RECORDS } from './components.js';
 import { worldPose, childrenOf, socketOf } from './hierarchy.js';
 import { qNorm, qHeading } from './rot.js';
@@ -6,11 +39,11 @@ export const BLUEPRINT_KIND = 'eido.blueprint';
 /** What the door accepts. A component is written to the world as one `comp`
  *  (≤ 8 KB, PROTOCOL §3), so one instance may not exceed that either. */
 export const BLUEPRINT_LIMITS = Object.freeze({
-  BYTES: 65536,
-  NODES: 256,
-  DEPTH: 8,
-  COMPONENTS: 48,
-  COMPONENT_BYTES: 8192,
+  BYTES: 65536,          // the canonical record
+  NODES: 256,            // root + every child, at any depth
+  DEPTH: 8,              // root = depth 0
+  COMPONENTS: 48,        // per node
+  COMPONENT_BYTES: 8192, // per instance, canonical
   NAME: 64, ID: 64, KEY: 32, NOTE: 2000,
 });
 
@@ -20,12 +53,15 @@ const isBag = (v) => v != null && typeof v === 'object' && !Array.isArray(v);
 const RECORD_KEYS = new Set(['kind', 'v', 'name', 'parent', 'note', 'root']);
 const NODE_KEYS = new Set(['id', 'components', 'children']);
 const INST_KEYS = new Set(['type', 'key', 'params', 'wire', 'extra']);
+// Types a blueprint node may not hold: the nesting IS the attachment, captions
+// are server-written (the caption verb), and the world's records are the world's.
 const NOT_IN_A_BLUEPRINT = {
   Parent: 'a node is attached by nesting it under its parent, not by a Parent component',
   Captions: 'captions are written by the caption verb, never authored',
 };
 const PLACEMENT = ['pos', 'q', 'yaw'];
 
+/** A record's meaning: everything but its prose (`note`). */
 function meaningOf(rec) {
   const { note: _n, ...out } = rec;
   return out;
@@ -81,6 +117,7 @@ export function blueprintRefusal(rec) {
       seen.add(id);
       if (new TextEncoder().encode(canon(c)).length > BLUEPRINT_LIMITS.COMPONENT_BYTES) return `${at} is larger than a component may be (${BLUEPRINT_LIMITS.COMPONENT_BYTES} bytes)`;
     }
+    // it must expand: the alias table writes every node to wire bytes
     try { entityOf({ components: n.components }); } catch (e) { return `${where} does not expand: ${e.message}`; }
     const ids = new Set();
     for (const [i, k] of n.children.entries()) {
@@ -116,6 +153,7 @@ export function lineageOf(store, hash) {
   return out;
 }
 
+// ------------------------------------------------------------ the copy link
 const clone = (v) => (v === undefined ? undefined : JSON.parse(JSON.stringify(v)));
 
 /** A record's tree, expanded: each node's components (deep copies, safe to
@@ -131,6 +169,9 @@ export function expand(rec) {
   return node(rec.root);
 }
 
+// A node's components with what is not the design taken out: the root's
+// placement (pos/q/yaw), any Attachment (the world's parenting; nesting is the
+// design's), and the copy link itself. Returns { comps, placement }.
 function designOf(components, isRoot) {
   let placement = null;
   const comps = [];
@@ -149,10 +190,15 @@ function designOf(components, isRoot) {
   return { comps, placement };
 }
 
+// Flatten a tree to one map of addressable facts, so overrides and rebase are
+// a field-by-field comparison. Keys are JSON arrays: [path, compId?, field?]
+// where path is the child ids from the root ("" = root). A node's presence is
+// [path], a component's [path, compId], a field [path, compId, field]; fields
+// are params/<name>, key, wire and extra (wire/extra compared whole).
 const K = (...parts) => JSON.stringify(parts);
 function flatten(tree, isCopy) {
   const out = new Map();
-  const order = { nodes: new Map(), comps: new Map() };
+  const order = { nodes: new Map(), comps: new Map() };   // for rebuilding in a stable order
   let placement = null;
   const walk = (n, path) => {
     out.set(K(path), true);
@@ -225,12 +271,15 @@ export function rebase(copy, newRec, oldRec) {
     else { conflicts.push({ ...describe(k), ours: o, base: b, theirs: t }); continue; }
     if (v !== undefined) merged.set(k, v);
   }
+  // a fact that survived under a part or component that did not is an edit to
+  // something removed: the remover and the editor disagree
   for (const k of merged.keys()) {
     const [path, comp, field] = JSON.parse(k);
     const lost = (field !== undefined && !merged.has(K(path, comp))) || !nodeLives(merged, path);
     if (lost) conflicts.push({ ...describe(k), ours: O.facts.get(k), base: B.facts.get(k), theirs: T.facts.get(k) });
   }
   if (conflicts.length) return { ok: false, conflicts };
+  // rebuild, in the new version's order with the copy's additions after
   const nodeOrder = (path) => [...new Set([...(T.order.nodes.get(path) ?? []), ...(O.order.nodes.get(path) ?? [])])];
   const compOrder = (path) => [...new Set([...(T.order.comps.get(path) ?? []), ...(O.order.comps.get(path) ?? [])])];
   const build = (path) => {
@@ -242,7 +291,7 @@ export function rebase(copy, newRec, oldRec) {
       const key = merged.get(K(path, id, 'key'));
       if (key !== undefined) inst.key = key;
       inst.params = {};
-      const prefix = K(path, id, 'params/').slice(0, -2);
+      const prefix = K(path, id, 'params/').slice(0, -2);   // '["path","id","params/'
       for (const [k, v] of merged) if (k.startsWith(prefix)) inst.params[JSON.parse(k)[2].slice(7)] = clone(v);
       if (path === '' && type === 'Transform' && O.placement) Object.assign(inst.params, clone(O.placement));
       const wire = merged.get(K(path, id, 'wire')); if (wire !== undefined) inst.wire = clone(wire);
@@ -263,6 +312,11 @@ function nodeLives(merged, path) {
   return true;
 }
 
+// ------------------------------------------------------------ one spelling per meaning
+// The comp-bag key each type is written under when an instance names none —
+// entityOf's own defaults, plus Lock/Guard/Hidden, which entityOf writes
+// under whatever key the instance carries (a keyless one would land under
+// "undefined").
 const DEFAULT_KEY = {
   Lock: 'lock', Guard: 'guard', Hidden: 'hidden', Label: 'label',
   Pendulum: 'motion', Spin: 'motion', Orbit: 'motion', Bob: 'motion', Path: 'motion',
@@ -271,6 +325,19 @@ const DEFAULT_KEY = {
 };
 const COLLIDER_SHAPES = new Set(['exact', 'box']);
 
+/** A node's components in the spelling every NEW write uses (owner,
+ *  2026-10-02: "everything should go out under the new comp system"):
+ *  - a keyless Light (the legacy `kind:"light"` entity) becomes the Light
+ *    component `comp.light` — unless the part also holds one, when the two
+ *    spellings would collide (placeRefusal names it);
+ *  - a keyless Collider (the spawn verb's legacy `collide`) becomes
+ *    `comp.collider` when its shape is one the component speaks (exact | box);
+ *    any other shape stays the legacy argument, the only way to write it;
+ *  - every other comp-bag type with no key takes the key entityOf writes it
+ *    under (a hand-written record may leave keys out).
+ *  The same function decides what placement writes and what overridesOf /
+ *  rebase compare, so a copy placed from a legacy record reads back as that
+ *  record: one meaning, one identity, whatever the spelling it was saved in. */
 function dropRateKey(c) {
   const { rateKey: _r, ...extra } = c.extra;
   const { extra: _e, ...rest } = c;
@@ -280,6 +347,9 @@ export function modernize(components) {
   const list = components ?? [];
   const keyed = (type, key) => list.some((c) => c.type === type && c.key === key);
   return list.map((c0) => {
+    // a motion's rate written under the default key reads back naming it
+    // (componentsOf keeps extra.rateKey so `rpm` survives): the default is
+    // not a fact of the design, so it is left unsaid on both sides
     const c = c0?.extra?.rateKey === 'degPerSec' ? dropRateKey(c0) : c0;
     if (c.key != null || !c?.type) return c;
     if (c.type === 'Light') return keyed('Light', 'light') ? c : { ...c, key: 'light' };
@@ -289,8 +359,21 @@ export function modernize(components) {
   });
 }
 
+// ------------------------------------------------------------ placing a copy (6b)
+// A copy is placed as ORDINARY verbs (principle 1: the log records the result):
+// each part a `spawn` (an Empty when it has no Model), a child `mount`ed under
+// its parent at its LOCAL pose, every other component a `comp`, the link a
+// `comp blueprint`. Nothing on the wire is new except what the link says:
+//   root   comp.blueprint = { hash, name }   — this is a copy of record `hash`
+//   child  comp.blueprint = { part: <id> }   — this is the part `id` of the copy
+//                                              it rides (the record's child id)
+// The part marker is how a copy is read back as a tree whatever its entity ids
+// are (they are minted at placement), and how 6c's update finds "the bulb" in
+// the next version. It rides each part rather than a map on the root because a
+// comp is at most 8 KB and a record may hold 256 parts.
 export const LINK_KEY = 'blueprint';
 const isBagV = (v) => v != null && typeof v === 'object' && !Array.isArray(v);
+/** Is this comp.blueprint value a copy's link ({hash, name})? */
 export const isLink = (v) => isBagV(v) && typeof v.hash === 'string' && HEX64.test(v.hash);
 /** Is this comp.blueprint value a part marker ({part})? */
 export const isPartMarker = (v) => isBagV(v) && typeof v.part === 'string' && !!v.part && !isLink(v);
@@ -299,8 +382,9 @@ const r4 = (v) => +(+v).toFixed(4);
 const r9 = (v) => +(+v).toFixed(9);
 const upright = (q) => Math.abs(q[0]) < 1e-9 && Math.abs(q[2]) < 1e-9;
 const slug = (s) => String(s).replace(/[^A-Za-z0-9_.-]+/g, '_').slice(0, 24) || 'part';
+/** The comp entries a component writes, as `[key, data]` (entityOf's bytes). */
 const compEntries = (inst) => Object.entries(entityOf({ components: [inst] }).comp ?? {});
-const RULES = new Set(['lock', 'guard']);
+const RULES = new Set(['lock', 'guard']);   // written last: a lock refuses the mount; guard last for symmetry
 
 /** Why this record cannot be placed as ordinary verbs, or null. The shape is
  *  blueprintRefusal's; on top of it, what the door would refuse one verb at a
@@ -321,7 +405,7 @@ export function placeRefusal(rec) {
         continue;
       }
       if (c.type === 'Model') continue;
-      if (c.type === 'Collider' && c.key == null) continue;
+      if (c.type === 'Collider' && c.key == null) continue;   // the legacy collide, written by spawn
       let entries;
       try { entries = compEntries(c); } catch (e) { return `${where}: ${e.message}`; }
       for (const [key, data] of entries) {
@@ -366,6 +450,7 @@ export function placeVerbs(rec, at, { hash = null, taken = () => false } = {}) {
     used.add(id);
     return id;
   };
+  // the plan, parents first, with a synthetic fold to compose world poses from
   const plan = [];
   const world = {};
   const walk = (n, path, entId, parentEnt) => {
@@ -394,6 +479,9 @@ export function placeVerbs(rec, at, { hash = null, taken = () => false } = {}) {
     parts[path] = entId;
     const model = comps.find((c) => c.type === 'Model');
     const legacyCollide = comps.find((c) => c.type === 'Collider' && c.key == null);
+    // spawn where it will stand (a child at its composed world pose, so nothing
+    // jumps between its spawn and its mount); a child's own pos/q is then its
+    // pre-mount pose, unused until a dismount stamps a new one (hierarchy.js)
     const W = worldPose(world, entId);
     const pose = parentEnt == null
       ? { pos: [...pos], ...(world[entId].q ? { q: world[entId].q, yaw: world[entId].yaw } : { yaw: world[entId].yaw }) }
@@ -422,6 +510,7 @@ export function placeVerbs(rec, at, { hash = null, taken = () => false } = {}) {
   return { verbs, inverses, parts, errors: [] };
 }
 
+// ------------------------------------------------------------ reading a copy back (6b)
 /** The copy `id` belongs to: { root, path } where `root` is the entity holding
  *  the link and `path` the part ids from it down to `id` ([] = the root
  *  itself) — or null when `id` is not in a copy. Walks the fold's parent edges
@@ -485,7 +574,7 @@ export function copyTree(world, rootId, rec = null) {
     const named = [];
     const ids = new Set();
     for (const cid of childrenOf(world, entId)) {
-      if (seen.has(cid)) continue;
+      if (seen.has(cid)) continue;   // a hand-written cycle: never twice
       seen.add(cid);
       const ent = world[cid];
       const b = ent.comp?.[LINK_KEY];

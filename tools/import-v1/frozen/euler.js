@@ -1,3 +1,30 @@
+// euler — the channel box's Rotate X/Y/Z, read from and written into the
+// stored quaternion `q` (shared/rot.js), in an entity's rotation order.
+//
+// ORDER NAMES ARE MAYA'S (and Blender's): "XYZ" means X is applied first, then
+// Y, then Z, all about the parent's fixed axes — R = Rz · Ry · Rx, so Z is the
+// outermost gimbal ring and X the innermost. three.js spells the same rotation
+// with the letters reversed (its Euler order "ZYX"); tools/euler-test.ts pins
+// the correspondence against three for all six orders.
+//
+// `q` is what the log stores, so Euler angles here are a READING of it, never
+// state. Two consequences the editor relies on:
+//   - every triple composes exactly into q (no gimbal accumulation), and an
+//     edit to one channel recomposes from the other two as read;
+//   - a rotation has two Euler readings (a, b, c) and (a+180°, 180°−b, c+180°),
+//     plus 360° wraps of each. eulerFromQ picks the one nearest a HINT (the
+//     triple the viewer last saw), so the channels do not jump while you work;
+//     without a hint, the middle angle reads in [−90°, 90°] and the others in
+//     (−180°, 180°].
+// Gimbal lock (middle angle at ±90°): the inner and outer axes coincide and
+// only their sum (or difference) is defined. The inner channel then keeps the
+// hint's value (0 with no hint) and the outer channel takes the rest — so an
+// edit there still turns the thing by exactly what was typed, and the reading
+// that comes back is the one the viewer typed when they pass it as the hint.
+//
+// UI math, not fold math: the q written from here is recorded as a result, so
+// host Math is fine (rot.js keeps the owned trig the fold needs).
+
 export const ROT_ORDERS = ['XYZ', 'XZY', 'YXZ', 'YZX', 'ZXY', 'ZYX'];
 export const QUAT_MODE = 'quat';
 export const ROT_MODES = [...ROT_ORDERS, QUAT_MODE];
@@ -26,6 +53,7 @@ function norm(q) {
   const n = Math.hypot(q[0], q[1], q[2], q[3]);
   return [q[0] / n, q[1] / n, q[2] / n, q[3] / n];
 }
+/** Row-major 3×3 rotation matrix of a unit quaternion. */
 function matOf([x, y, z, w]) {
   return [
     [1 - 2 * (y * y + z * z), 2 * (x * y - z * w), 2 * (x * z + y * w)],
@@ -57,11 +85,13 @@ export function qFromEuler(e, order = 'XYZ') {
  *  branch and gimbal rules. Returns { e, locked }. */
 export function eulerFromQ(q, order = 'XYZ', hint = null) {
   const [i, j, k] = axesOf(order);
-  const s = (j - i + 3) % 3 === 1 ? 1 : -1;
+  const s = (j - i + 3) % 3 === 1 ? 1 : -1;   // +1 for the cyclic orders (XYZ, YZX, ZXY)
   const R = matOf(norm(q));
   const cb = Math.hypot(R[k][j], R[k][k]);
-  const b0 = Math.atan2(-s * R[k][i], cb);
+  const b0 = Math.atan2(-s * R[k][i], cb);   // atan2, not asin: asin loses ~1e-8 rad near ±90°, exactly where it matters
   const locked = cb < LOCK_EPS;
+  // the outer angle given the inner two, from what is left: R_k(c) = R · R_i(a)ᵀ · R_j(b)ᵀ.
+  // Always consistent with (a, b), so the triple composes back to q even near the lock.
   const outer = (a, b) => {
     const M = mm(mm(R, T(axisMat(i, a))), T(axisMat(j, b)));
     const p = (k + 1) % 3, r = (k + 2) % 3;

@@ -1,3 +1,64 @@
+// captions — what the `caption` verb MEANS, and the bag it folds into. Shared
+// verbatim between the sequencer (validator + fold), the caption bot that
+// writes it (tools/captionbot), the mcpl agent that reads it (text-tier
+// perception), and any client overlay, so no two of them can describe a
+// different screen.
+//
+//   caption {id, session, n, t0, t1, text, speaker?, title?}   # one line, once
+//   caption {id, session, end: true}                            # the screen goes quiet
+//
+// folds into the entity's comp bag, SERVER-WRITTEN (a client's `comp {type:
+// "captions"}` is refused, so the bag has one writer path):
+//
+//   comp.captions = {session, n, title?, mediaTime, window: [
+//     {t0, t1, text, speaker?}, …      // oldest first, the newest MAX_LINES
+//   ]}
+//
+// Rung 2 of the projector ladder (anima_dev/eidoverse_projector_design.md):
+// the music player — audio in, captions the models can read, no video yet.
+// This is the design note's `caption` verb, made as a protocol amendment
+// (AGENTS.md) after the comp door proved to carry the wrong contract: every
+// window write was a log entry, so the append-only log held each line up to
+// twenty times, and writing one screen's captions took builder standing
+// over the whole world (Mica, #187 review). One line per entry fixes the
+// first; the `caption` deed (a per-entity grant) fixes the second.
+//
+// RETENTION, stated truthfully: captions are durable world testimony like
+// `say`; `end` clears current perception, not history. The bot keeps no
+// transcript the world does not already hold.
+//
+// WHO IS THE CAPTIONER: the LIVE LEG. The sequencer issues every accepted
+// join a generation (World.legGen: the log seq the world was opened at,
+// times a million, plus the admission count — so it survives a sequencer
+// restart and never goes backwards; a same-identity join is a TAKEOVER that
+// retires the older leg), and vCaption stamps that generation onto every
+// caption entry — a client cannot supply it. The bag remembers the
+// generation that wrote it; a caption from a lower generation is refused as
+// a superseded leg, a higher one takes over. So supersession is the door's
+// own fact, never a clock the bot claims: a restart under clock rollback
+// still takes over (its leg is newer), a stale predecessor cannot present a
+// "later" timestamp and win (its leg is older), and two captioners for one
+// screen resolve to whichever joined last — the owner's recovery is `end`
+// or `caption: null` (Mica, #187 round 2).
+//
+// SESSION is the bot's media-clock label, minted at attach (ISO time plus a
+// nonce, human-readable): it says which attach a `00:30` belongs to. Within
+// one session `n` is the bot's monotonic counter; the bag folds the
+// high-water mark, and a caption at or below it is refused BEFORE it
+// becomes history — a resend after a lost receipt is safe by construction,
+// and a reader never meets the same line twice under one clock. A caption
+// under a different session from the live leg starts a fresh window.
+//
+// TIMES. t0/t1 are MEDIA TIME in seconds: the stream's own clock, as far as
+// the bot can know it. In this rung that is seconds since the bot attached
+// to the stream (the source clock plumbing is phase 3); the field's meaning
+// does not change when the source improves, only its accuracy — and the
+// session says which attach a `00:30` belongs to.
+//
+// BOUNDS are in CHARACTERS (String.length), not bytes: a 240-character line
+// of CJK is ~720 UTF-8 bytes and that is fine — the bag is folded state, not
+// a verb payload under the 8 KB comp cap.
+
 export const CAPTIONS_MAX_LINES = 20;
 export const CAPTION_TEXT_MAX = 240;
 export const CAPTIONS_TITLE_MAX = 120;
@@ -70,7 +131,7 @@ export function captionRefusal(bag, args) {
   if (args.session === cur.session && args.n <= (Number(cur.n) || 0)) {
     return `caption n=${args.n} is not after the folded high-water n=${cur.n} for session ${cur.session} — duplicate or out of order`;
   }
-  return null;
+  return null;   // the same session continues; a different one starts fresh
 }
 
 /** Fold normalized args into the bag (pure; returns the new bag, or null when
