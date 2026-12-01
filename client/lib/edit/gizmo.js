@@ -4,7 +4,7 @@
 
 import { THREE, scene, camera, canvas } from '../core.js';
 import { bus } from '../base.js';
-import { entities, bagOf } from '../world.js';
+import { entities, bagOf, onEditHold } from '../world.js';
 import { sendDrag } from '../net.js';
 import { registerSystem } from '../render/frameloop.js';
 import { sceneSelected } from '../scenegraph.js';
@@ -61,7 +61,7 @@ function ensure() {
   // while one is in flight), and the next press must not come before the four-frame sync with the new tool and the old seat,
   // a pivot drag on the thing itself measuring a proxy left elsewhere (bot #352 `41`)
   controls.addEventListener('dragging-changed', (e) => (e.value ? beginDrag() : (endDrag(), sync())));
-  controls.addEventListener('objectChange', onChange);
+  controls.addEventListener('objectChange', () => onChange(true));
   setPointerVeto(() => !!controls?.axis || !!controls?.dragging);
   // Ctrl held = snapping (Blender's Ctrl, Maya's grid): 10 cm, 5°, 0.1×
   addEventListener('keydown', (e) => { if (e.key === 'Control') {   // keys: gizmo
@@ -122,23 +122,28 @@ function beginDrag() {
     if (f.skipped.length) { left = MM.skippedHint(f.skipped.length, controls.mode); flashHint(left, 3500); }
   }
   engage('gizmo', left);
-  // on every other path, so no exit puts back by the previous drag's generation. The pivot tool's drag moves the pivot, never
-  // the thing, and its release writes no transform: it holds nothing (generation 0), so an older drag's refusal still puts
-  // the thing back (bot #352 `2`)
-  gen = dragTool === 'pivot' ? 0 : Edits.hold(MM.idsOf(attachedId, multi));
+  // nothing is held until the handle first moves the thing (onChange), as the mesh drag holds nothing until it arms: a press that
+  // never moves takes nothing from an older edit, puts nothing back and writes nothing (Winifred, review of aed2465c3). Set here on
+  // every path, so no exit puts back by the previous drag's generation. The pivot tool's drag moves the pivot, never the thing,
+  // and its release writes no transform: it never holds (bot #352 `2`)
+  gen = 0;
   // …and since an older refusal may then put the thing back mid-drag, the release measures where the proxy ended against the
   // frame the thing had at the press (where the proxy was seated), not where it stands at the release
   pivotFrame = null;
   if (dragTool === 'pivot') { const o = entities.get(attachedId); if (o) { o.updateWorldMatrix(true, false); pivotFrame = o.matrixWorld.clone(); } }
 }
 const gizmoGesture = () => ({ translate: 'move', rotate: 'rotate', scale: 'scale' }[controls?.mode] ?? 'move');
-function onChange() {
+/** `moved`: the handle moved it (objectChange), not the per-frame relay of a handle held still. */
+function onChange(moved = false) {
   const obj = attachedId && entities.get(attachedId); if (!obj) return;
   // a cancelled drag whose handle is still down holds the thing where it was left: after the put-back (cancelDrag), or where the
   // press found it (over the cap, which puts nothing back), and again wherever the log puts it meanwhile ('place', below: a
   // reset, an older edit's put-back). The handle moves nothing else (the followers aren't applied) and no geometry is touched
   if (cancelled) { if (pin) { obj.position.copy(pin.p); obj.quaternion.copy(pin.q); obj.scale.copy(pin.s); obj.updateMatrixWorld(true); reindexCollider(attachedId); refreshOutline(); } return; }
   if (dragTool === 'pivot') { refreshOutline(); return; }   // the pivot tool moves the pivot only: the thing stays
+  // the first move takes the lead and its followers from any older edit still out (a late refusal of it then puts back nothing);
+  // until then nothing is posed or relayed, so a put-back meanwhile stands (and cancels the drag: pose-revert, below)
+  if (!gen) { if (!moved) return; gen = Edits.hold(MM.idsOf(attachedId, multi)); }
   if (viaProxy && offset) {   // the thing follows the proxy: world = proxy × offset, then into its parent's frame
     proxy.updateMatrixWorld(true);
     _m.multiplyMatrices(proxy.matrixWorld, offset);
@@ -189,9 +194,9 @@ function endDrag() {
   if (cancelled) { cancelled = false; start = null; MM.end(m); return; }
   const id = attachedId; const obj = id && entities.get(id);
   if (!obj || !start?.rec) { abort(m, id); return; }
-  // a release where the press found it (the handle never moved) writes nothing and gives back what it held, as the mesh drag's
-  // does: an older edit's refused preview it stood on is not made durable (bot review of f60a13524, `4`)
-  if (pin && obj.position.distanceTo(pin.p) < 0.005 && obj.quaternion.angleTo(pin.q) < 1e-4 && obj.scale.distanceTo(pin.s) < 1e-6) { abort(m, id); return; }
+  // a press the handle never moved holds nothing and writes nothing: an older edit's preview it stood on stays that edit's, to be
+  // written or put back by its own answer (bot review of f60a13524, `4`; Winifred and the cold read of aed2465c3)
+  if (!gen) { start = null; return; }
   const rec = foldRecord(id) ?? start.rec;
   // only the fields this gesture moved and this thing HAS (shared/editschema.js poseEdits); editOps makes them one transform
   const mode = { translate: 'move', rotate: 'rotate', scale: 'scale' }[controls.mode];
@@ -203,7 +208,7 @@ function endDrag() {
   if (errors.length || !ops.length) { abort(m, id); return; }
   // the followers' writes ride the same request: each one's own fields (a turn about its pivot moves its origin too). Posed
   // once more first: a follower's object swapped since the last objectChange (a tier change, a demotion or a load finishing;
-  // realize/models.js exempts only what editHolds holds: the primary, this lead, a mesh drag's lead; build.js followSelection) stands at the fold's pose, and a gizmo held still sends no objectChange (#352 D2)
+  // realize/models.js exempts only what world.js isEditHeld says is held: the primary, the gizmo's lead, a drag's) stands at the fold's pose, and a gizmo held still sends no objectChange (#352 D2)
   if (m) MM.apply(m, gizmoGesture(), controls.space === 'local' ? 'local' : 'world');
   const more = MM.ops(m, (fid) => { const fr = foldRecord(fid); if (!fr) return null;   // gone from the fold: MM.ops says so (GONE)
     const o2 = entities.get(fid).quaternion; const fp = { pos: entities.get(fid).position.toArray(), q: [o2.x, o2.y, o2.z, o2.w], scale: entities.get(fid).scale.toArray() };
@@ -236,7 +241,16 @@ export function initGizmo() {
   // a drag in hand is posed and relayed every frame, as the mesh drag is (updateBuild): TransformControls sends objectChange
   // only when the pointer moves, and a handle held still must keep its claims (the lead's and the followers' round-robin)
   // fresh on everyone else's screen (bot #352 `3`)
-  registerSystem('gizmo-held', () => { if (start && !cancelled) onChange(); });
+  registerSystem('gizmo-held', () => { if (start && !cancelled) onChange(false); });
+  onEditHold((id) => !!start && id === attachedId);   // the thing a drag in flight moves is held from demotion, whatever the tool is now
+  // a put-back of the lead, a thing it rides or a follower between the press and the first move leaves the drag's start (the
+  // followers' matrices, the expect) behind the log: the drag is cancelled and holds where the put-back leaves it (repin, below),
+  // as the mesh drag drops such a press (build.js dragging.reverted). A put-back of the geometry alone moved nothing
+  bus.on('pose-revert', ({ id, only } = {}) => {
+    if (!start || gen || cancelled || dragTool === 'pivot' || only?.every((k) => k === 'mesh')) return;
+    let hit = MM.idsOf(attachedId, multi).includes(id);
+    for (let o = entities.get(attachedId)?.parent; o && !hit; o = o.parent) hit = o.userData?.entityId === id;
+    if (hit) { cancelled = true; pin = poseOf(entities.get(attachedId)); } });
   // a cancelled drag holds its thing where anything but the handle last drew it: a reset on the record (Winifred, review of
   // 400af0c51, 1), an older edit's put-back, someone else's move (realize/models.js says 'place' once it has set the pose; a thing
   // riding another takes its new pose from its mount, which says 'mount' after the 'place': Winifred, review of 1ca0564a5, `12`)

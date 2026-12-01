@@ -27,6 +27,8 @@ import { inspectSchema, fieldAt } from '../../../shared/editschema.js';
 const idOf = (o) => o?.userData?.entityId ?? null;
 /** Is any of `obj`'s ancestors one of `set`'s things? */
 function underAny(obj, set) { for (let o = obj?.parent; o; o = o.parent) { const id = idOf(o); if (id != null && set.has(id)) return true; } return false; }
+/** Does `id`'s record ride one of `set`'s things, up its fold parents? For a thing with no object yet (cold read of aed2465c3). */
+function ridesInFold(id, set) { for (let r = foldRecord(id), k = 0; r?.parent && k < 64; k++) { const p = r.parent.to ?? r.parent; if (set.has(p)) return true; r = foldRecord(p); } return false; }
 const pivotOf = (id) => { const p = bagOf(id)?.pivot?.pos; return Array.isArray(p) && p.length === 3 && p.every(Number.isFinite) ? p : [0, 0, 0]; };
 
 /** What a drag under `tool` that grabs `id` moves: the topmost selected thing `id` rides (anywhere up its chain) that can
@@ -55,7 +57,8 @@ export function followersOf(leadId, ok = () => true) {
   const moves = new Set([leadId]);
   const ids = [], skipped = [];
   for (const id of live) {
-    if (underAny(entities.get(id), moves)) continue;                  // it rides a thing that moves: that one carries it
+    const o = entities.get(id);
+    if (o ? underAny(o, moves) : ridesInFold(id, moves)) continue;   // it rides a thing that moves: that one carries it
     if (!ok(id)) { skipped.push(id); continue; }
     ids.push(id); moves.add(id);
   }

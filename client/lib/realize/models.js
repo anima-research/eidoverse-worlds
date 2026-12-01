@@ -23,7 +23,7 @@ import { colliders, fitCollider, removeCollider, reindexCollider, refitCollider 
 import { registerCaster, releaseCaster, requestLight, updateRequest, releaseLight } from '../render/lightrig.js';
 import { makeLightGizmo } from '../render/lightgizmo.js';
 import { lightOf, colliderOf } from '../../../shared/components.js';
-import { entities, bagOf, childrenOf, avatarMounts, findPart, editHolds } from '../world.js';
+import { entities, bagOf, childrenOf, avatarMounts, findPart, isEditHeld } from '../world.js';
 import { compKeys } from '../../../shared/protocol/view.js';
 import { encName } from '../../../shared/protocol/names.js';
 import { state, onWorldChange } from '../state.js';
@@ -861,7 +861,7 @@ function entDist(ent) {
 function canDemote(id, ent) {
   if (!ent || !modelOf(ent) || ent.parent) return false;   // only a model has a stand-in (a mesh has no bytes to shed); mounted children ride carriers
   const obj = entities.get(id);
-  if (!obj || isPlaceholder(obj) || editHolds.has(id)) return false;
+  if (!obj || isPlaceholder(obj) || isEditHeld(id)) return false;
   if (!libGeom.get(ent.model)?.bbox) return false;    // nothing honest to stand in
   // a carrier: cargo would need the step-off, which is semantically a removal (it re-stamps fold poses), so refuse.
   // Its own bare sockets don't count (demote moves them onto the stand-in) unless one rides a part or carries something.

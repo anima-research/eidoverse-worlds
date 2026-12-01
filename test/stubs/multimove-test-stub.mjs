@@ -11,4 +11,5 @@ export const reindexCollider = (id) => { reindexed.push(id); };
 export const compsOf = (id) => ({ id });
 export const sendOps = () => {};
 export const flashHint = () => {};
-export const foldRecord = () => null;
+export const records = new Map();   // id → a fold record (a row gives one with no object its parent)
+export const foldRecord = (id) => records.get(id) ?? null;

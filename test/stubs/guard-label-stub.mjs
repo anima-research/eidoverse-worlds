@@ -9,6 +9,8 @@ export const avatarMounts = new Map();
 // says Map, which build-gate-test never exercises); a local export shadows
 // the star re-export
 export const editHolds = new Set();
+export const onEditHold = () => {};   // build.js and gizmo.js register their hold probes (world.js)
+export const isEditHeld = (id) => editHolds.has(id);
 // scenegraph.js: inspect.js — no evaluator registered any editor here
 export const editorsFor = () => [];
 // pictures.js: inspect.js — its editor block registers at import; leg E

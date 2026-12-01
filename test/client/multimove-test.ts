@@ -40,6 +40,12 @@ check("a follower the gesture can't take is skipped and named", f.ids.join() ===
 Sel.set(["a", "b", "ghost"]);
 f = MM.followersOf("a", (id) => !!stub.entities.get(id));
 check("a selected thing with no object is skipped and named, not dropped", f.ids.join() === "b" && f.skipped.join() === "ghost", JSON.stringify(f));
+// …unless its record rides a thing that moves (not drawn yet, under the lead): it rides, as a drawn one would (cold read of aed2465c3)
+stub.records.set("unborn", { parent: { to: "b" } });
+Sel.set(["b", "unborn"]);
+f = MM.followersOf("b", (id) => !!stub.entities.get(id));
+check("a selected thing with no object whose record rides the lead rides it: neither a follower nor skipped", f.ids.length === 0 && f.skipped.length === 0, JSON.stringify(f));
+stub.records.delete("unborn");
 const ok = () => true;   // every carrier here can take the gesture (the real test, takes, reads the fold)
 // a thing grabbed with a selected ancestor doesn't lead: the topmost selected ancestor does, and the grabbed thing rides it,
 // whichever was selected first (Unity, Blender; Rab, #352: "if I select the chair THEN shift-select the table, it only moves the chair")

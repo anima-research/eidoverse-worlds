@@ -12,7 +12,7 @@ import { bus, report } from '../base.js';
 import { loadGLB, libLabels, modelName } from '../assets.js';
 import { makeLightGizmo } from '../render/lightgizmo.js';
 import { discardObject, discardNow } from '../render/discard.js';
-import { entities, metaOf, bagOf, editHolds } from '../world.js';
+import { entities, metaOf, bagOf, onEditHold } from '../world.js';
 import { reindexCollider } from '../colliders.js';
 import { heightAt } from '../terrain.js';
 import { net, sendDrag } from '../net.js';
@@ -209,27 +209,27 @@ export function refreshOutline() {
 }
 // ONE selection: edit/selection.js is the truth; `selected` is its primary resolved to an object, re-resolved on its
 // event and each edit-mode frame (a model swapped under it, a thing gone), the box re-measured. editHolds keeps the
-// residency sweep from demoting what someone is editing (id-based: promotion swaps the object): the primary, the lead the
-// gizmo's handles go on (MM.leadOf of it), and a mesh drag's lead, none of which need be the others (cold read of 9785e70c8)
+// residency sweep from demoting what someone is editing (id-based: promotion swaps the object). This surface holds, asked at that
+// moment: the primary, the lead the gizmo's handles go on under the tool now (MM.leadOf of it), and a mesh drag's lead, none of
+// which need be the others (cold reads of 9785e70c8 and aed2465c3); gizmo.js holds its own drag's lead
 /** Does the selection still hold the gesture: `first` (the pressed thing) first, and every one of `ids`? */
 function selectionHolds(first, ids) { const s = Sel.selection(); return s.kind === 'things' && s.ids[0] === first && ids.every((x) => s.ids.includes(x)); }
-let held = [];   // what this page holds in editHolds: each is let go only when it leaves the list
+onEditHold((id) => {
+  if (dragging?.id === id) return true;
+  const sid = buildMode ? primaryThing() : null;
+  return sid != null && (id === sid || id === MM.leadOf(sid, tool));
+});
 function followSelection() {
   // the drag never outlives its captured selection: one without the pressed thing first, or without its lead or a follower,
   // cancels it
   if (dragging?.armed && !selectionHolds(dragging.pressed, MM.idsOf(dragging.id, dragging.multi))) cancelDrag();
   const sid = buildMode ? primaryThing() : null; const obj = sid != null ? entities.get(sid) : null;
-  const keep = [...new Set([sid, sid != null ? MM.leadOf(sid, tool) : null, dragging?.id].filter((x) => x != null))];
-  for (const x of held) if (!keep.includes(x)) editHolds.delete(x);
-  for (const x of keep) editHolds.add(x);
-  held = keep;
   if (obj) {
     if (!selected || selected.id !== sid || selected.obj !== obj) selected = { id: sid, obj };
     obj.updateWorldMatrix(true, true); outline.box.setFromObject(obj); outline.visible = true;
   } else if (selected && !dragging) { selected = null; outline.visible = false; }
 }
 bus.on('selection', followSelection);
-bus.on('tool', followSelection);   // the gizmo's lead (MM.leadOf) depends on the tool: its hold follows
 // a press not yet armed whose lead, or a thing the lead rides, is put back (writes.js revertPose) can't start from what it read
 bus.on('pose-revert', ({ id, only } = {}) => { if (!dragging || dragging.gen) return;   // until the arm takes its generation, the Shift re-select included
   if (only?.every((k) => k === 'mesh')) return;   // the geometry alone moved nothing: the press's start still stands
@@ -440,7 +440,7 @@ export function updateBuild() {
 }
 
 const _w = new THREE.Vector3(), _fp = new THREE.Vector3();
-globalThis.__buildDrag = () => (dragging ? { id: dragging.id, armed: dragging.armed, world: !!dragging.world, tool, follow: dragging.follow, skipped: dragging.skipped } : null);   // harness window (test/protocol/client-check.ts F, build-probe.ts MM)
+globalThis.__buildDrag = () => (dragging ? { id: dragging.id, armed: dragging.armed, world: !!dragging.world, tool, mode: dragging.mode, multi: !!dragging.multi, gen: dragging.gen ?? 0, follow: dragging.follow, skipped: dragging.skipped } : null);   // harness window (test/protocol/client-check.ts F, build-probe.ts MM)
 /** Put an object at a WORLD position, whatever frame it is drawn in (a mounted child sits in its parent's). */
 function setWorldPosition(obj, w) {
   const p = obj.parent;

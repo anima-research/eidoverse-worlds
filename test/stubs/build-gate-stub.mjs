@@ -56,6 +56,8 @@ export const bagOf = (id) => comps.get(id) ?? null;
 export function* bags() { yield* comps; }
 export const metaOf = (id) => entityMeta.get(id) ?? null;
 export const editHolds = new Map();
+export const onEditHold = () => {};   // build.js and gizmo.js register their hold probes (world.js)
+export const isEditHeld = (id) => editHolds.has(id);
 export const reindexCollider = () => {};
 export const heightAt = () => 0;
 
