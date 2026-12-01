@@ -42,9 +42,6 @@ import { helloOf } from '../../shared/protocol/hello.js';
 const IDS = idAliases();
 const NAMES = ["cup", "tbl", "plinth", "pebble", "pv", "pt", "ststool", "ststool-seat", "bell", "msa", "msb", "msc", "msd", "mse", "hphull", "hphull-helm", "clrung"];
 const { cdp, evalJson: evalRaw, cleanup, die, BASE, SCRATCH } = await scratchBench("client", {
-  // one page drives a whole editing session on ONE connection; the meter is checked elsewhere (scale-check), so here its time cap
-  // is the operator knob for a slower host (server/readmeter.ts), not a test subject (unscaled, Windows CI ran over it and HT8 + GR1 were refused)
-  serverEnv: { EIDO_METER_SCALE: "3" },
   prepare: (scratch) => {
     worldsDir = path.join(scratch, "worlds"); fs.mkdirSync(worldsDir, { recursive: true });
     const r = Bun.spawnSync(["bun", "tools/world.ts", "found", WORLD, "--owner", ME, "--title", "client check"], { cwd: ENGINE, env: { ...process.env, WORLDS_DIR: worldsDir, BUN_RUNTIME_TRANSPILER_CACHE_PATH: "0" } });
