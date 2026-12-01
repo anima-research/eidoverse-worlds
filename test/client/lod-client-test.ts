@@ -264,7 +264,7 @@ console.log('\n  same-tier re-asks — the ask moves, the worn object stays\n');
     for (const t of tracked.values()) (t as any).retierAt = 0;
     const n = res().retiers;
     M.residencySweep(); await settle(); drain();
-    return res().retiers === n;
+    return res().retiers === n && ![...tracked.values()].some((t: any) => t.loading);
   });
   const id = 'same';
   spawnAt(id, 70, false);   // far, no variant: asked lod, answered the original
