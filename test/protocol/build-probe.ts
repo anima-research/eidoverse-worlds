@@ -39,7 +39,8 @@
 //       refused late while a group the gizmo moves holds its lead, writes what the screen showed (MM50); an older move refused
 //       mid mesh-scrub puts back the move, not the scrubbed geometry (MM52), and so does a cancelled gizmo drag's hold (MM53); a thing grabbed with a selected ancestor
 //       moves that ancestor, which carries it, whichever was selected first, by a mesh drag or a gizmo turn (MM69–MM71); a click that
-//       doesn't travel still selects, or Shift-toggles, the pressed thing (MM72, MM73)
+//       doesn't travel still selects, or Shift-toggles, the pressed thing (MM72, MM73); the
+//       primary stays the pressed thing through such a press and drag, never the ancestor (MM74, MM75); a gizmo move does as its turn (MM76)
 // The writes go through the real edit code (structure_ui.js, build.js, scriptcard.js, edit/panels.js); gestures are
 // driven at their seams (a mousedown on the canvas, synthetic keydowns, the card's own buttons), as client-check does.
 // @ts-nocheck
@@ -853,6 +854,47 @@ try {
       };
       await clickRow("MM72 the lamp selected, then its desk: a click on the lamp that doesn't travel selects just the lamp (not the desk its drag would move)", ["mm-lamp", "mm-desk"], false, ["mm-lamp"]);
       await clickRow("MM73 the desk selected, then its lamp: a Shift-click on the lamp that doesn't travel takes the lamp out of the selection", ["mm-desk", "mm-lamp"], true, ["mm-desk"]);
+      // the primary (the Inspector's thing) through a press led by an ancestor: every primary the selection had, in order. panels.js
+      // ends a pose scrub and drops a pending lock question on any change of it, so a switch to the desk and back is the bug, not
+      // only where it ends (the coordinator, on the cold read of f2998e2f3, `1`)
+      await page(`const { bus } = await import('/lib/base.js'); const { sceneSelected } = await import('/lib/scenegraph.js');
+        if (!globalThis.__primWatch) { globalThis.__primWatch = true; bus.on('selection', () => { if (globalThis.__prims) __prims.push(sceneSelected()); }); } return true;`);
+      const primsFrom = () => page(`globalThis.__prims = []; return true;`), primsSeen = (): Promise<string[]> => page(`const p = globalThis.__prims; globalThis.__prims = null; return p;`);
+      const primary = () => evalJson(`import('/lib/scenegraph.js').then((m) => m.sceneSelected())`);
+      { await frame("mm-desk", 3);
+        const at = rides ? await ownPress("mm-lamp", null) : null;
+        await page(`(await import('/lib/edit/build.js')).setTool('move'); (await import('/lib/edit/selection.js')).set(['mm-lamp', 'mm-desk']); return true;`); await frames(2);
+        await primsFrom();
+        if (at) await evalJson(`import('/lib/core.js').then((m) => (m.canvas.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button: 0, clientX: ${at[0]}, clientY: ${at[1]} })),
+          dispatchEvent(new MouseEvent('mouseup', { bubbles: true, clientX: ${at[0]}, clientY: ${at[1]} })), true))`);
+        await frames(3);
+        const seen = await primsSeen(), lamp = NODE.get("mm-lamp");
+        check("MM74 the lamp first, its desk selected too: a click on the lamp never makes the desk the primary, not even for a moment (no pose scrub or lock question ended by it)",
+          !!at && seen.length > 0 && seen.every((x) => x === lamp), { at, seen, lamp }); }
+      { await frame("mm-desk", 3);
+        const at = rides ? await ownPress("mm-lamp", null) : null;
+        await page(`(await import('/lib/edit/build.js')).setTool('move'); (await import('/lib/edit/selection.js')).set(['mm-lamp', 'mm-desk']); return true;`); await frames(2);
+        const D0 = pose("mm-desk"), L0 = pose("mm-lamp"), n0 = myActs().length;
+        await primsFrom();
+        let mid: any = null;
+        if (at) await gesture(at, [at[0] + 40, at[1] + 10], async () => { mid = await primary(); });
+        await waitDisk(() => myActs().length > n0, 4000); await frames(3); await caughtUp();
+        const seen = await primsSeen(), after = await primary(), lamp = NODE.get("mm-lamp");
+        check("MM75 a mesh drag of the lamp led by its desk keeps the lamp the primary (the Inspector's) during the drag and after it, while the desk moves",
+          !!at && mid === lamp && after === lamp && (seen ?? []).every((x) => x === lamp) && !near(pose("mm-desk"), D0) && near(pose("mm-lamp"), L0), { at, mid, after, seen, lamp, D0, D1: pose("mm-desk"), acts: actsSince(n0) });
+        await putBack(n0, D0, L0); }
+      { // the gizmo's move with the ancestor selected (MM71 is its turn): the handles' thing moved 0.5 m along x, held past two syncs
+        await page(`(await import('/lib/edit/build.js')).setTool('move'); (await import('/lib/edit/selection.js')).set(['mm-lamp', 'mm-desk']); return true;`);
+        const on = await waitFor(`globalThis.__gizmo?.().attached != null`); await frames(2);
+        const D0 = pose("mm-desk"), L0 = pose("mm-lamp"), LW0 = await worldOf("mm-lamp"), n0 = myActs().length;
+        await evalJson(`(() => { const c = globalThis.__gizmo().controls; c.dispatchEvent({ type: 'dragging-changed', value: true });
+          return import('/lib/world.js').then((m) => { const o = m.entities.get(globalThis.__gizmo().attached); o.position.x += 0.5; o.updateMatrixWorld(true); c.dispatchEvent({ type: 'objectChange' }); return true; }); })()`);
+        await frames(8); await gizmoUp(); await waitDisk(() => myActs().length > n0, 4000); await frames(3); await caughtUp(); await onRecord("mm-desk"); await onRecord("mm-lamp"); await frames(3);
+        const LW1 = await worldOf("mm-lamp"), D1 = pose("mm-desk"), ids = wroteIds(n0), prim = await primary();
+        check("MM76 the lamp selected, then its desk: a gizmo move moves the desk 0.5 m, and the lamp rides it (its own pose on the desk unchanged, its world moved the same); the lamp stays the primary",
+          on && !!D1 && Math.abs(D1[0] - D0[0] - 0.5) < 1e-3 && Math.abs(D1[2] - D0[2]) < 1e-3 && near(pose("mm-lamp"), L0) && near(sub(LW1.p, LW0.p), [0.5, 0, 0], 1e-3)
+            && ids.includes(NODE.get("mm-desk")) && !ids.includes(NODE.get("mm-lamp")) && prim === NODE.get("mm-lamp"), { on, D0, D1, L0, L1: pose("mm-lamp"), lampWorld: sub(LW1.p, LW0.p), prim, acts: actsSince(n0) });
+        await putBack(n0, D0, L0); }
     }
     await frame("mm-tbl", 1.5);
     // a put-back of the lead's geometry alone between the press and the arm moved nothing, so it doesn't drop the press (the press-drop

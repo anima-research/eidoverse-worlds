@@ -210,11 +210,11 @@ export function refreshOutline() {
 // ONE selection: edit/selection.js is the truth; `selected` is its primary resolved to an object, re-resolved on its
 // event and each edit-mode frame (a model swapped under it, a thing gone), the box re-measured. editHolds keeps the
 // residency sweep from demoting what someone is editing (id-based: promotion swaps the object).
-/** Does the selection still hold the gesture: `lead` first, and every one of `ids`? */
-function selectionHolds(lead, ids) { const s = Sel.selection(); return s.kind === 'things' && s.ids[0] === lead && ids.every((x) => s.ids.includes(x)); }
+/** Does the selection still hold the gesture: `first` (the pressed thing) first, and every one of `ids`? */
+function selectionHolds(first, ids) { const s = Sel.selection(); return s.kind === 'things' && s.ids[0] === first && ids.every((x) => s.ids.includes(x)); }
 function followSelection() {
   // the drag never outlives its captured lead: a selection without it first, or without a follower, cancels it
-  if (dragging?.armed && !selectionHolds(dragging.id, MM.idsOf(dragging.id, dragging.multi))) cancelDrag();
+  if (dragging?.armed && !selectionHolds(dragging.pressed, MM.idsOf(dragging.id, dragging.multi))) cancelDrag();
   const sid = buildMode ? primaryThing() : null; const obj = sid != null ? entities.get(sid) : null;
   if (obj) {
     if (!selected || selected.id !== sid || selected.obj !== obj) { if (selected && selected.id !== sid) editHolds.delete(selected.id); selected = { id: sid, obj }; editHolds.add(sid); }
@@ -368,16 +368,18 @@ export function updateBuild() {
       ghost.obj.scale.setScalar(ghost.scale);
     }
   }
-  if (dragging?.armed && selected) {
+  // the lead moves: the pressed thing, or the selected thing it rides (MM.leadOf), which needn't be the primary
+  const lead = dragging?.armed && selected ? entities.get(dragging.id) : null;
+  if (lead) {
     const gesture = dragging.mode;   // the tool at the press: a tool key during the drag changes the next one, not this
     if (gesture === 'rotate') {
       // ~0.7° per px, drag right = clockwise from above: a turn about world UP composed on the full orientation
       _turn.setFromAxisAngle(_up, -(dragging.clientX - dragging.startX) * 0.012);
-      selected.obj.quaternion.copy(_turn).multiply(dragging.startQuat);
-      reindexCollider(selected.id); refreshOutline(); relayDrag();
+      lead.quaternion.copy(_turn).multiply(dragging.startQuat);
+      reindexCollider(dragging.id); refreshOutline(); relayDrag();
     } else if (gesture === 'scale') {
-      { const k = Math.exp((dragging.clientX - dragging.startX) * 0.006); const sc = selected.obj.scale.copy(dragging.startScale).multiplyScalar(k); sc.set(...sc.toArray().map((v) => THREE.MathUtils.clamp(v, 0.1, 12))); }   // keeps a stretched thing's proportions
-      reindexCollider(selected.id); refreshOutline();
+      { const k = Math.exp((dragging.clientX - dragging.startX) * 0.006); const sc = lead.scale.copy(dragging.startScale).multiplyScalar(k); sc.set(...sc.toArray().map((v) => THREE.MathUtils.clamp(v, 0.1, 12))); }   // keeps a stretched thing's proportions
+      reindexCollider(dragging.id); refreshOutline();
     } else if (dragging.vertical) {
       // screen-vertical pixels → world metres at the object's depth, so a drag feels the same near or far
       const fov = camera.fov * Math.PI / 180;
@@ -389,9 +391,9 @@ export function updateBuild() {
       if (dragging.multi) least = Math.min(0, least);
       for (const f of dragging.multi?.followers ?? []) { if (f.gone) continue; _fp.setFromMatrixPosition(f.world); least = Math.max(least, Math.min(0, heightAt(_fp.x, _fp.z) - _fp.y)); }
       const y = dragging.startPos.y + Math.max(least, dy);
-      if (dragging.world) setWorldPosition(selected.obj, _w.set(dragging.startPos.x, y, dragging.startPos.z));
-      else selected.obj.position.set(dragging.startPos.x, y, dragging.startPos.z);
-      reindexCollider(selected.id);
+      if (dragging.world) setWorldPosition(lead, _w.set(dragging.startPos.x, y, dragging.startPos.z));
+      else lead.position.set(dragging.startPos.x, y, dragging.startPos.z);
+      reindexCollider(dragging.id);
       refreshOutline();
       relayDrag();
     } else if (dragging.multi) {
@@ -403,23 +405,23 @@ export function updateBuild() {
       raycaster.setFromCamera(mouse, camera);
       if (dragging.plane && raycaster.ray.intersectPlane(dragging.plane.at, _hit)) {
         _w.copy(_hit).add(dragging.plane.grab).sub(dragging.startPos).setY(0).clampLength(0, GROUP_REACH);
-        setWorldPosition(selected.obj, _w.add(dragging.startPos));
-        reindexCollider(selected.id); refreshOutline(); relayDrag();
+        setWorldPosition(lead, _w.add(dragging.startPos));
+        reindexCollider(dragging.id); refreshOutline(); relayDrag();
       }
     } else {
-      const aim = aimPoint(selected.id);
+      const aim = aimPoint(dragging.id);
       if (aim) {
         // keep the grab offset (you grabbed a crate by its corner, not its pivot); `onto` (rarely set: aimPoint) rests it ON the face
         if (dragging.world) {
           // WORLD points; a mounted child's position is local to its parent, so the target enters that frame last
           _w.copy(aim.point).add(dragging.grab);
           if (aim.onto) _w.y = aim.point.y;
-          setWorldPosition(selected.obj, _w);
+          setWorldPosition(lead, _w);
         } else {
-          selected.obj.position.copy(aim.point).add(dragging.grab);
-          if (aim.onto) selected.obj.position.y = aim.point.y;
+          lead.position.copy(aim.point).add(dragging.grab);
+          if (aim.onto) lead.position.y = aim.point.y;
         }
-        reindexCollider(selected.id);
+        reindexCollider(dragging.id);
         refreshOutline();
         relayDrag();
       }
@@ -444,8 +446,9 @@ function relayDrag() {
   const now = performance.now();
   if (now - (dragging.lastSent ?? 0) < MM.RELAY_MS) return;
   dragging.lastSent = now;
-  const p = selected.obj.position; const q = selected.obj.quaternion;
-  sendDrag(selected.id, [p.x, p.y, p.z], new THREE.Euler().setFromQuaternion(q, 'YXZ').y, [q.x, q.y, q.z, q.w]);
+  const o = entities.get(dragging.id); if (!o) return;
+  const p = o.position; const q = o.quaternion;
+  sendDrag(dragging.id, [p.x, p.y, p.z], new THREE.Euler().setFromQuaternion(q, 'YXZ').y, [q.x, q.y, q.z, q.w]);
 }
 
 // remote drags: applied transiently, no log involvement. A live drag is a CLAIM: while samples flow, `by` is editing
@@ -504,15 +507,13 @@ function selectWhenHere(id, ms = 3000) {
 
 // ---- lock: the `lock` component (writes.js lock) nails a thing down; the authority enforces it for everyone
 function isLocked(id) { return !!bagOf(id)?.lock; }
-function commitPlace(before, multi = null, gen = 0, mode = 'move') {
-  if (!selected) return;
-  const o = selected.obj;
+function commitPlace(id, before, multi = null, gen = 0, mode = 'move') {
+  const o = entities.get(id); if (!o) return;
   // the followers posed once more first, as the gizmo's release does: a follower's object swapped since the last frame (a tier
   // change, a load finishing) stands at the fold's pose, and would be written there (#352 D2)
   if (multi) MM.apply(multi, mode === 'rotate' ? 'rotate' : mode === 'scale' ? 'scale' : 'move');
   // the drag was presence; the release is ONE request (the whole transform, local for a child), expecting where it started —
   // every follower's transform in the same batch: one act, one Ctrl+Z, one lock question for the lot
-  const id = selected.id;
   const tf = (x, ob) => OP.setTransform(state.st.entities?.[x] ?? {}, x, { pos: [ob.position.x, ob.position.y, ob.position.z], q: ob.quaternion.toArray(), scale: scaleOf(ob) });
   const more = MM.ops(multi, (x, ob) => ({ ops: [tf(x, ob)] }));
   // a follower gone since the drag began: the lot goes back and nothing is written, as the gizmo's release does (bot #352 `1`)
@@ -616,17 +617,18 @@ canvas.addEventListener('mousedown', (e) => {
   // Shift: a click adds it to (or takes it from) the selection, as in the tree; a Shift press that TRAVELS is
   // still the vertical drag, so the thing is selected only once it starts to move
   const s0 = Sel.selection();
-  // a press on a thing that is already one of SEVERAL selected keeps them all (Unity, Blender: grab one, the lot moves): it
-  // leads, or the topmost selected thing it rides does (MM.leadOf: the chair grabbed with its table selected moves the table,
-  // and the chair rides it; Rab, #352), so the lead goes first; a click that never travels still selects just the pressed one
-  // (on release). The pivot tool's drag is one thing's, never a group's, and a press under select never moves
+  // a press on a thing that is already one of SEVERAL selected keeps them all (Unity, Blender: grab one, the lot moves), and
+  // it goes first (the Inspector's); a click that never travels still selects just it (on release). What moves is it, or the
+  // topmost selected thing it rides (MM.leadOf: the chair grabbed with its table selected moves the table, and the chair
+  // rides it; Rab, #352). That lead is never made the primary: Unity and Blender keep the active object, and a primary
+  // switched and back would end a pose scrub and drop a lock question (panels.js, on a new primary)
   const many0 = s0.kind === 'things' && s0.ids.length > 1 && s0.ids.includes(pressed);
   const id = many0 ? MM.leadOf(pressed, tool) : pressed;
   if (id !== pressed) root = entities.get(id);
   const shiftPick = e.shiftKey && !!primaryThing() && primaryThing() !== pressed;   // keys: selectExtend
   const keepMany = !shiftPick && many0;
-  if (keepMany) { Sel.set([id, ...s0.ids.filter((x) => x !== id)], 'things', Sel.active()); showInspector(id); }
-  else if (!shiftPick) select(id);
+  if (keepMany) { Sel.set([pressed, ...s0.ids.filter((x) => x !== pressed)], 'things', Sel.active()); showInspector(pressed); }
+  else if (!shiftPick) select(pressed);
   // the things that will move with it (none under the pivot tool, whose mesh drag drags one thing, never a group)
   const many = many0 ? s0.ids : null;
   const fol = many && tool !== 'pivot' ? MM.followersOf(id, (x) => MM.takes(x, tool)) : { ids: [], skipped: [] };
@@ -637,7 +639,7 @@ canvas.addEventListener('mousedown', (e) => {
   const at = root.getWorldPosition(new THREE.Vector3());
   dragging = {
     id,
-    pressed,   // a click (no travel) selects or toggles this one, not the lead
+    pressed,   // the selection's first (the Inspector's) for the whole drag; a click (no travel) selects or toggles it, not the lead
     world,
     // the components this gesture starts from: the release's `expect`
     before: { ...snapshotOf(root), comps: Edits.compsOf(id) },
@@ -696,14 +698,14 @@ addEventListener('mousemove', (e) => {
       // a selection changed meanwhile is dropped with the press, not overwritten by it (bot #352 `4`, cold read)
       const s = Sel.selection();
       if (dragging.many && !(s.ids?.length === dragging.many.length && selectionHolds(s.ids[0], dragging.many))) { dragging = null; return; }
-      if (dragging.many) { Sel.set([dragging.id, ...dragging.many.filter((x) => x !== dragging.id)], 'things', Sel.active()); showInspector(dragging.id); }
-      else select(dragging.id);
+      if (dragging.many) { Sel.set([dragging.pressed, ...dragging.many.filter((x) => x !== dragging.pressed)], 'things', Sel.active()); showInspector(dragging.pressed); }
+      else select(dragging.pressed);
       dragging.shiftPick = false;
     }
     // the selection must still hold the press: its thing first and every follower it picked. A selection changed under a press
     // not yet armed (a reply selecting what it placed, the Hierarchy) drops the press, by the check that cancels an armed drag
     // (followSelection); nothing has moved yet (bot #352 `4`)
-    if (selected?.id !== dragging.id || !selectionHolds(dragging.id, [dragging.id, ...dragging.follow])) { dragging = null; return; }
+    if (selected?.id !== dragging.pressed || !selectionHolds(dragging.pressed, [dragging.id, ...dragging.follow])) { dragging = null; return; }
     // …and nothing may have put the lead back since the press read its start (an older edit's refusal: pose-revert, below), or the
     // drag would start from a pose the log never had and the release write that offset too. The press is dropped, as for a
     // selection change; nothing has moved yet. Only a put-back counts: a thing that turns by its own motion, or one someone else
@@ -722,15 +724,15 @@ addEventListener('mouseup', () => {
   if (dragging && !dragging.armed && dragging.shiftPick) bus.emit('edit-extend', dragging.pressed);
   if (dragging && !dragging.armed && dragging.keepMany) select(dragging.pressed);   // a click, not a drag: just it
   if (dragging?.armed) release();
-  if (dragging?.armed && selected) {
-    const moved = dragging.before;
-    const o = selected.obj;
+  const lead = dragging?.armed && selected ? entities.get(dragging.id) : null;   // what moved: the lead, not the primary
+  if (lead) {
+    const moved = dragging.before, o = lead;
     const same = Math.abs(o.position.x - moved.pos[0]) < 0.005
       && Math.abs(o.position.y - moved.pos[1]) < 0.005
       && Math.abs(o.position.z - moved.pos[2]) < 0.005
       && o.quaternion.angleTo(_q.fromArray(moved.q)) < 1e-4
       && JSON.stringify(scaleOf(o)) === JSON.stringify(moved.scale);
-    if (!same) commitPlace(moved, dragging.multi, dragging.gen, dragging.mode);   // release commits ONE clean entry (the followers in it)
+    if (!same) commitPlace(dragging.id, moved, dragging.multi, dragging.gen, dragging.mode);   // release commits ONE clean entry (the followers in it)
     // nothing to write, but this drag took its things from any older gesture's refusal still in flight: it puts them back
     // where the log has them, as that refusal would have (a follower nudged under 5 mm with them) (#352 review, Fable)
     else Edits.putBack(dragging.gen, MM.idsOf(dragging.id, dragging.multi));
