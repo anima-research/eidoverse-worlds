@@ -1,6 +1,3 @@
-// shared/protocol/authority/manipulate.js — what a body does to a loose thing beyond the verbs themselves: the shove's own
-// gate, how a thing is held, the second hand, snap targets, returns home (after a release, by the system), homes stamped
-// and scaled, and a launch into the engine. The gate is above it, reached through UP.
 import { MOVER, bodyBox } from "../../mover.js";
 import { grabOf, homeOf, wantsHome, fitsSocket, socketRadius, pickGrip } from "../../grab.js";
 import { COMPONENTS, unitTransform } from "../componentspec.js";
@@ -21,15 +18,12 @@ import { actIndexOf } from "./undo.js";
 import { heldEvent } from "./scriptrun.js";
 import { occupiedRefuse, occupantOn } from "./occupants.js";
 import { body, dist, facingOf, gripPoint, gripOf, heldQ, lawOf, solidAt } from "./physics.js";
-// the layers above this one, reached through UP (ctx.js; a leaf may not import them: authority-layers-check)
 const actOf = (...a) => UP.actOf(...a);
 const admit = (...a) => UP.admit(...a);
 const changeEntry = (...a) => UP.changeEntry(...a);
 const guess = (...a) => UP.guess(...a);
 const lastTouch = (...a) => UP.lastTouch(...a);
 
-// The rests of the last minute, the last 8 rest entries (each one body's rest per transform in it), oldest first: what restsOf(w.entries) gives filtered to that window, read
-// from the act index's rest list backwards (ts never decreases along the log, so the window is a suffix).
 function recentRests(w, now) {
   const X = actIndexOf(w); const E = w.entries; const out = [];
   for (let k = X.rests.length - 1; k >= 0 && out.length < 8; k--) { const seq = X.rests[k]; const e = E[seq]; const when = e.ts ?? 0;
@@ -41,10 +35,6 @@ function recentRests(w, now) {
         ...(after?.verb === "return-lost" ? { lost: readback(w, ai)?.home === true ? "home" : "picked-up" } : {}), ...(after?.verb === "settle" ? { onto: readback(w, ai)?.onto } : {}) }); } }
   return out.reverse();
 }
-// the punt's reach, from where the body stands: a thing low beside it, or in the air beside it (a volley)
-// A contact push (punt {contact: true}; shared/shove.js) replaces the punt's reach with its own gate: a thing at rest,
-// from a body standing against its footprint (SHOVE.reach measured to its box), neither beneath the body nor over it,
-// pushed away along the ground at a walk's speed. Everything else is the punt's: physics.who, locks, a hand, the cap.
 function shoveGate(w, st, me, a, flying, actor) {
   if (a.contact !== true) refuse("shape", "contact is true or left out", "");
   if (!Array.isArray(a.v) || a.v.length !== 3 || a.v.some((n) => !Number.isFinite(n))) refuse("shape", "a contact push carries v: [x, y, z] in m/s (never power)", "e.g. punt {id, v: [1.5, 0.2, 0], contact: true}");
@@ -55,26 +45,17 @@ function shoveGate(w, st, me, a, flying, actor) {
   const f = me.at, b = aabb(st, a.id) ?? { min: worldT(st, a.id).pos, max: worldT(st, a.id).pos };
   if (b.max[1] <= f[1] + SHOVE.beneath) refuse("beneath", `${a.id} is beneath you; a body moves over it, it doesn't push it`, "move off it, or punt it (without contact)");
   if (b.min[1] >= f[1] + SHOVE.above) refuse("out-of-reach", `${a.id} is above you (${r3(b.min[1] - f[1])} m up); a contact push is from a body against it`, "stand where you can reach it, or punt it (without contact)");
-  // to its ORIENTED box (a rotated plank's axis-aligned box reaches metres past the plank)
   const ob = obbs(st, a.id); const R = ob.length ? reachTo(ob, f) : { d: 0, n: null, c: b.min.map((x, i) => (x + b.max[i]) / 2) };
   if (R.d > SHOVE.reach) refuse("out-of-reach", `${a.id} is ${r3(R.d)} m from you; a contact push comes from a body against it (${SHOVE.reach} m)`, "move up to it first");
   const dir = R.n ?? (() => { const cx = R.c[0] - f[0], cz = R.c[2] - f[2], l = Math.hypot(cx, cz); return l > 1e-6 ? [cx / l, cz / l] : null; })();
   if (!dir || vx * dir[0] + vz * dir[1] < 0.5 * vh) refuse("wrong-way", `that doesn't push ${a.id} away from your body; a contact push sends it within 60° of straight away`, `aim v away from your body, within 60° of the line from you to ${a.id}`);
-  // not through a wall: the body's way to the point it touches is clear of anything solid but the thing and what rides it,
-  // judged with this body's own box (its kept size, as its walk is). SHOVE.reach is already the largest
-  // body's radius plus the track's lag, so it stays one number.
   if (R.d > 0.05 && R.n) { const fam = new Set([a.id, ...descendants(st, a.id)]); const s = lawOf(me.size).scale;
     const L = Math.max(0, R.d - MOVER.body.radius * s), n = Math.ceil(L / 0.05);
     for (let k = 1; k <= n; k++) { const p = [f[0] + R.n[0] * L * k / n, f[1], f[2] + R.n[1] * L * k / n]; const hit = solidAt(w, st, p, fam, null, bodyBox(p, s));
       if (hit) refuse("out-of-reach", `${hit} is between you and ${a.id}`, "walk round to it"); } }
-  // never into someone: what it slides through until friction stops it is clear of every other body
   for (const [who, bd] of Object.entries(w.presence.bodies)) if (who !== actor && Array.isArray(bd?.at) && sweptCovers(b, a.v, bd.at))
     refuse("in-the-way", `${said(who)} is where ${a.id} would slide`, "push it another way, or wait till they move", { by: who });
 }
-// The hold record (presence): which hand, and by which grip (snapped to it: VRChat ExactGrip, Unity Attach
-// Transform) or at which offset (held where it was grabbed: Unreal Free, Unity dynamic attach). A thing with grips is held
-// by one; a named grip must exist and suit the hand. Every client derives where it's drawn from the holder's hand bone and
-// this record: nothing streams, nothing is logged.
 function gripHow(a, g) {
   const names = Object.keys(g.grips);
   if (a.grip !== undefined) {
@@ -87,9 +68,6 @@ function gripHow(a, g) {
   if (grip) return { hand, grip };
   return { hand, ...(a.offset ? { offset: { pos: a.offset.pos.map(r3), q: a.offset.q.map((n) => Math.round(n * 1e6) / 1e6) } } : {}) };
 }
-// Grabbing what you already hold with your OTHER hand: a two-handed thing takes it in both (the second hand on a
-// secondary grip steers it: Godot SECOND, Unity Multiple); anything else swaps hands (Godot SWAP). The same hand, or no
-// hand named, is a no-op.
 function secondGrip(w, actor, a, h, e) {
   const g = grabOf(e.c); const hand = a.hand;
   if (!g || hand === undefined || hand === h.hand || hand === h.second?.hand) return { ok: true, recorded: false, holding: a.id, inHandAt: h.pose.pos.map(r3), hand: h.hand, note: "you're already holding it" };
@@ -102,17 +80,12 @@ function secondGrip(w, actor, a, h, e) {
   const how = gripHow(a, g); delete h.grip; delete h.offset; delete h.second; Object.assign(h, how); w.savePresence();
   return { ok: true, recorded: false, holding: a.id, ...how, note: `moved to your ${hand} hand` };
 }
-// a release flies (a sim launch) only for a dynamic thing in a world that runs physics; anything else is set down
 const fliesIn = (st, id) => !!st.entities["@world"]?.c["physics-engine"] && st.entities[id]?.c.physics?.kind === "dynamic";
-// The socket a released thing snaps into (Resonite Snapper with XRI's radius): the nearest socket, on
-// anything but itself or what it carries, whose `accepts` shares a keyword with its grabbable.fits and whose world point
-// is within the socket's radius of where it's let go. A socket something already sits in, or one on a locked thing, is
-// passed over (and said so). put (bodyverbs.js) parents it to the socket entity, at the socket's own pose.
 function snapTarget(st, id, g, p, w = null) {
   const out = { to: null, notes: [] }; if (!g?.fits?.length || !Array.isArray(p) || p.length !== 3 || !p.every(Number.isFinite)) return out;
   const fam = new Set([id, ...descendants(st, id)]);
   for (const x of allSockets(st)) {
-    const at = x.id;   // a switched-off host (or socket) has nothing to snap into
+    const at = x.id;
     if (x.host === "@world" || fam.has(x.host) || fam.has(at) || offChain(st, at)) continue;
     const sk = x.sock;
     if (!fitsSocket(g, sk)) continue;
@@ -125,10 +98,6 @@ function snapTarget(st, id, g, p, w = null) {
   }
   return out;
 }
-// Home: where a returning thing goes. A system act (actor system, verb return-home) whose cause is the
-// release, then its change entry: the home transform (and the parent it had), at its home scale (homeScale: home.scale when
-// it has one, else its size in the world kept in the home parent's frame). Refused (a lock, a home parent that's gone) means
-// it stays where it is.
 function returnPlan(w, st, id, g) {
   const e = st.entities[id]; const hp = g.home.parent;
   if (hp && !st.entities[hp.to]) return { plan: null, why: `its home parent ${hp.to} is gone` };
@@ -140,8 +109,6 @@ function returnHome(w, id, plan, cause) {
   const act = w.append({ kind: "request", actor: "system", verb: "return-home", ...(cause !== undefined ? { cause } : {}), body: { id } });
   return { act, seq: changeEntry(w, plan, act) };
 }
-// What moved a thing last, when it was a hand or physics (a settlement, a punt, a rest, the authority's follow-up to one):
-// the entry and the release that caused it. An edit, a script or a return isn't one (they don't send it home).
 const MANIPULATE_VERBS = new Set(["put", "drop", "throw", "punt", "leave"]), SYSTEM_AFTER = new Set(["settle", "return-lost", "return-held"]);
 function lastRelease(w, id) {
   const lt = lastTouch(w, id, "transform"); if (!lt) return null;
@@ -152,44 +119,33 @@ function lastRelease(w, id) {
 const sameHome = (st, id, home) => { const e = st.entities[id]; const t = e?.c.transform; if (!t || !home) return false;
   const near = (a, b) => Array.isArray(a) && Array.isArray(b) && a.length === b.length && a.every((x, i) => Math.abs(x - b[i]) < 1e-3);
   return near(t.pos, home.pos) && near(t.q, home.q) && (e.c.parent?.to ?? null) === (home.parent?.to ?? null); };
-// returnAfter: at the first request after a thing has been unheld that long since a hand or physics last
-// moved it, the authority sends it home: the same kind of lazy write as a rest. Once: the return is the last thing that
-// moved it, and a return isn't a release.
-const RETURNERS = new WeakMap();   // a state's entities → the things in it whose grabbable returns, in key order
+const RETURNERS = new WeakMap();
 const returners = (st) => { let a = RETURNERS.get(st.entities); if (a) return a;
   a = Object.keys(st.entities).filter((id) => { const v = st.entities[id].c.grabbable; return v && typeof v === "object" && v.returnAfter > 0; });
   if (!VOLATILE.has(st.entities)) RETURNERS.set(st.entities, a); return a; };
 function returnDue(w) {
-  if (!holdsCustody(w)) return;   // a server that can't sign for the world doesn't write to it: its reads still work
+  if (!holdsCustody(w)) return;
   const st = w.state(); const now = w.now(); let sf = null; let warned = w.returnWarned;
-  if (warned) for (const id of warned.keys()) if (!st.entities[id]) warned.delete(id);   // forget things that are gone
+  if (warned) for (const id of warned.keys()) if (!st.entities[id]) warned.delete(id);
   for (const id of returners(st)) { const e = st.entities[id];
     const v = e.c.grabbable; if (!v || typeof v !== "object" || !(v.returnAfter > 0)) continue;
-    const g = grabOf(e.c); if (!g?.home || w.presence.holds[id] || lostPlace(st, id)) continue;   // where it is now is unknown: it stays
-    if (st.entities["@world"]?.c["physics-engine"]) { sf ??= w.sim(); if (sf.launched[id]) continue; }   // in flight, or its rest isn't logged yet
+    const g = grabOf(e.c); if (!g?.home || w.presence.holds[id] || lostPlace(st, id)) continue;
+    if (st.entities["@world"]?.c["physics-engine"]) { sf ??= w.sim(); if (sf.launched[id]) continue; }
     const r = lastRelease(w, id); if (!r || now - r.ts < g.returnAfter * 1000 || (sameHome(st, id, g.home) && atHomeScale(st, id, g.home))) continue;
     const { plan, why } = returnPlan(w, w.state(), id, g); if (plan) { returnHome(w, id, plan, r.release); warned?.delete(id); continue; }
-    // refused (as when its home parent now sits inside it): it stays, and is tried again at every request, so the operator is told
-    // once per thing and release, with the reason
     if ((warned ??= (w.returnWarned ??= new Map())).get(id) !== r.seq) { warned.set(id, r.seq);
       console.warn(`[authority] ${id} is due to go home (let go at seq ${r.release}) but its return is refused: ${why}; it stays where it is`); }
   }
 }
-// the scale a thing goes home at, in its home parent's frame (a settled crate's local scale is relative to the one under
-// it). Its size in the world is kept: its scale times every ancestor's now, divided by the home parent chain's.
 const vec3s = (v) => (typeof v === "number" ? [v, v, v] : Array.isArray(v) && v.length === 3 ? v : [1, 1, 1]);
 const chainScale = (st, id) => { let k = [1, 1, 1], p = id, n = 0; while (p && n++ < 33) { const c = st.entities[p]?.c; if (!c) break; const sc = vec3s(c.transform?.scale); k = k.map((x, i) => x * sc[i]); p = c.parent?.to; } return k; };
 const homeScale = (st, id, home) => { if (home.scale !== undefined) return vec3s(home.scale).slice();
   const world = chainScale(st, id), under = home.parent?.to ? chainScale(st, home.parent.to) : [1, 1, 1];
   return world.map((x, i) => +(x / (under[i] || 1)).toFixed(6)); };
-// a timed return also goes when the thing stands at home's pose at another scale than returnPlan would write (sameHome
-// is about place, as stamping a home reads it)
 const atHomeScale = (st, id, home) => { const s = vec3s(st.entities[id]?.c.transform?.scale), h = homeScale(st, id, home);
   return s.every((x, i) => Math.abs(x - h[i]) < 1e-3); };
 const homeHere = (st, id) => { const c = st.entities[id]?.c ?? {}; const t = { ...COMPONENTS.transform.defaults, ...(c.transform ?? {}) };
   return { pos: t.pos.slice(), q: t.q.slice(), ...(c.parent?.to ? { parent: { to: c.parent.to } } : {}) }; };
-// a reset handler being written: each target with no home of its own gets one where it stands now (it can be moved with
-// "set home here", i.e. a write of home). Not under a capability: a script or reaction writes only what it names.
 function stampResetHomes(ctx, ops) {
   if (ctx.cap || !ops.length) return ops;
   const resets = ops.filter((o) => o.op === "set" && o.comp === "reactions" && o.value && typeof o.value === "object").flatMap((o) => Object.values(o.value).filter((h) => h?.kind === "reset"));
@@ -200,14 +156,9 @@ function stampResetHomes(ctx, ops) {
     const home = homeHere(after, t); out.push(setOp(t, "home", home)); ctx.notes.push({ id: t, component: "home", kept: home, why: "stamped for the reset that names it: where it stands now" }); }
   return out;
 }
-// A home is stamped when a grabbable that returns is written without one (its transform and parent then), and an edit
-// that moves a thing whose home was where it stood carries the home with it. A builder may set home outright; one that
-// isn't where the thing stands is left alone.
-// a returning grabbable's home is its home component (grabbable.home is gone)
 function stampHomes(ctx, ops) {
   if (ctx.cap || !ops.length) return ops;
   const ids = new Set(ops.filter((o) => o.op === "create" || (o.op === "set" && ["grabbable", "transform", "parent"].includes(o.comp)) || (o.op === "delete" && o.comp === "parent")).map((o) => o.id));
-  // a thing's grabbable after the write is the one it has now unless an op makes it or writes its grabbable: none that wants a home, no copy of the world
   if (![...ids].some((id) => wantsHome(ctx.st.entities[id]?.c.grabbable) || ops.some((o) => o.id === id && (o.op === "create" || o.comp === undefined || o.comp === "grabbable")))) return ops;
   const after = scratch(ctx.st, ops); const out = ops.slice();
   for (const id of ids) {
@@ -215,7 +166,7 @@ function stampHomes(ctx, ops) {
     const setsH = ops.some((o) => o.comp === "home" && o.id === id);
     const h = homeOf(after.entities[id].c.home), was = homeOf(ctx.st.entities[id]?.c.home);
     let home = null;
-    const born = ops.some((o) => o.op === "create" && o.id === id);   // a copy or an instance goes home to where it was made, not to its source's home
+    const born = ops.some((o) => o.op === "create" && o.id === id);
     if (!h || (born && !sameHome(after, id, h))) home = homeHere(after, id);
     else if (!setsH && was && sameHome(ctx.st, id, was) && !sameHome(after, id, was)) home = homeHere(after, id);
     if (!home) continue;
@@ -230,22 +181,15 @@ function flyingWorld(st) {
   if (!spec) refuse("no-physics", "this world has no physics running, so nothing flies", "put it down instead (put {id}); the owner can turn physics on: set {id: '@world', component: 'physics-engine', value: {engine: 'eidosim@1.0.0'}}");
   if (!carried(spec)) refuse("foreign-engine", `this world runs ${spec.engine}, which this server doesn't carry`,
     `put it down instead; the owner can move the world to an engine this server carries: set {id: '@world', component: 'physics-engine', value: {engine: '${Object.keys(ENGINES)[0]}'}}`);
-  // the ground still loading (a heightmap whose grid isn't here): the engine would land it on the noise law's ground, and
-  // its rest is logged for good. Nothing flies until the ground is here: a throw, a drop, a punt, a shove.
-  if (!groundReady(st)) groundOf(st).height(0, 0);   // refuses ground-loading, in the ground's own words
+  if (!groundReady(st)) groundOf(st).height(0, 0);
   return spec;
 }
-// a thing with no stamped shape is no body in the engine (stampShapes): launched, it would never fly or rest
 function shaped(e, id, spec = null) {
-  // a rotating engine finds a thing's collider through its model (the epoch's boxes): with no model it would fly nothing
-  // and never rest. Today the shape check below refuses it anyway (a modelless thing keeps no
-  // measured shape; phys-check D6); this holds if a shape can ever be set without a model
   const bodied = typeof e.c.model === "string" || e.c.mesh !== undefined;
   if (spec && ENGINES[spec.engine]?.rotates && !bodied) refuse("no-shape", `${id} has no model or mesh, so ${spec.engine} has no collider to fly`, "put it down instead (put {id}); give it a model first");
-  if (spec && ENGINES[spec.engine]?.rotates && e.c.physics?.shape?.type === "sphere" && !shapeError(e.c.physics.shape)) return;   // a rigid engine flies a sphere
+  if (spec && ENGINES[spec.engine]?.rotates && e.c.physics?.shape?.type === "sphere" && !shapeError(e.c.physics.shape)) return;
   if (!isBoxShape(e.c.physics?.shape)) refuse("no-shape", `${id} has no measured shape${bodied ? "" : " (it has no model or mesh)"}, so physics can't fly it`, bodied ? `put it down instead; a builder can re-set its physics (set {id: '${id}', component: 'physics', value: {kind: 'dynamic'}}) and the authority measures it` : "put it down instead; give it a model first");
 }
-// where the hand lets go (a VR hand, or the desktop hand the person sees): within reach of the authority's track of the body
 function releasePos(me, pos) {
   if (!Array.isArray(pos) || pos.length !== 3 || pos.some((n) => !Number.isFinite(n))) refuse("shape", "pos is [x, y, z]: where your hand lets go", "");
   const d = dist(gripPoint(me), pos); if (d > REACH) refuse("out-of-reach", `[${pos.map(r3).join(", ")}] is ${r3(d)} m from your hand as the authority tracks your body; you can reach ${REACH} m`, "move first, or leave pos out");
@@ -265,27 +209,17 @@ function launch(w, actor, a, verb, g = null) {
   // bit for bit. A unit quaternion, else refused.
   if (a.q !== undefined) { if (!(Array.isArray(a.q) && a.q.length === 4 && a.q.every(Number.isFinite) && Math.abs(Math.hypot(...a.q) - 1) < 1e-3)) refuse("shape", "q is the thing's orientation as let go: a unit quaternion [x, y, z, w]", "leave it out to use the hold's");
     h.pose.q = a.q.map(noNeg0); }
-  else h.pose.q = heldQ(w, h);   // let go as it was carried: turned with the body since it was taken
-  // the rotation is now as of this facing (a refused launch leaves a hold that a later put must not turn twice)
+  else h.pose.q = heldQ(w, h);
   { const f = facingOf(w, actor); if (f !== null) h.facing = f; else delete h.facing; }
-  // the release point is judged before it is written: a refused launch leaves the hold where every client draws it
   const relPos = a.pos !== undefined ? releasePos(me, a.pos) : h.pose.pos;
-  // L7: a launch writes no state now, but it decides a write (its rest). Admit the write it releases, as put
-  // does: your role and its locks NOW, rate. The plan is a check only; the rest will be the engine's value.
   { const st = w.state(); const t = worldT(st, a.id);
     admit(w, st, { actor, cap: { kind: "handle", ids: [a.id], comps: ["transform", "parent"] } }, [...(st.entities[a.id].c.parent ? [delOp(a.id, "parent")] : []), setOp(a.id, "transform", { pos: relPos.map(r3), q: t.q, scale: t.scale })]); }
-  // one function with the predicting client (launchplan.js): the body it folds is this body, bit for bit
   const L = planLaunch({ id: a.id, p: relPos, q: h.pose.q, v: a.v, ...(a.w !== undefined ? { w: a.w } : {}) }, g, ENGINES[spec.engine].maxSpeed, verb); const { v, notes } = L;
-  h.pose.pos = relPos;   // admitted and planned: the hold now releases from here
+  h.pose.pos = relPos;
   const act = w.append(actOf(w, actor, verb, a, { handled: h.handled }));
   const seq = w.append({ kind: "physics", actor, cause: act, verb: "launch", body: { id: a.id, p: L.p, yaw: qYaw(h.pose.q), ...(ENGINES[spec.engine].rotates ? { q: L.q } : {}), v, ...(a.w !== undefined ? { w: L.w } : {}), handled: h.handled } });
-  // what rests on it (a tray's load) flies too, from where the hand has it, with the same velocity: left as children they
-  // would be carried rigidly by the thrown crate and sink with it into the ground
   const occupants = []; { const st = w.state(); const t = worldT(st, a.id);
     const at = scratch(st, [...(st.entities[a.id].c.parent ? [delOp(a.id, "parent")] : []), setOp(a.id, "transform", { pos: h.pose.pos.slice(), q: h.pose.q ?? t.q, scale: t.scale })]);
-    // each occupant leaves with the tray's velocity at ITS spot (v + w × r: the rim of a tumbling tray moves faster than its
-    // middle), plus a small scatter (6% of the speed per axis) for the flick. The scatter is a hash of the act and the id,
-    // and the launch carries the result, so every client folds the same spray.
     const sp = Math.hypot(...v), wv = Array.isArray(a.w) ? a.w : [0, 0, 0], o = h.pose.pos;
     const jit = (k, i) => { let x = 2166136261; for (const ch of `${act}:${k}:${i}`) x = Math.imul(x ^ ch.charCodeAt(0), 16777619); return ((x >>> 0) / 4294967295) * 2 - 1; };
     for (const k of descendants(st, a.id)) { if (st.entities[k]?.c.physics?.kind !== "dynamic" || w.presence.holds[k]) continue; const tk = worldT(at, k);

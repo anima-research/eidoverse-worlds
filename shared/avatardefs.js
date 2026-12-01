@@ -1,16 +1,3 @@
-// avatardefs — the avatar def contract, as one pure module (docs/design/OVERHAUL-CHARTER.md §3;
-// sibling of floradefs.js, same constraints: pure).
-//
-// Avatars keep their prized discovery behavior — drop a .vrm into the
-// library or the overlay and it IS an avatar, live, no manifest. A def in
-// defs/avatars/<name>.json is therefore an OVERLAY on the discovered
-// roster, never a gate:
-//   - a def whose name matches a discovered avatar overrides its metadata
-//     (height today; whatever else the roster grows tomorrow);
-//   - a def carrying `vrm` (a /library path) declares an avatar the scan
-//     would not find — a store upload, a subdirectory, a repointed name.
-//     Declared beats discovered: a def's `vrm` wins over a same-named scan.
-// Unknown keys are preserved (`doc` is the notes field), same rule as flora.
 import { isNum, isStr } from "./protocol/is.js";
 
 /** The body anyone wears who names none (or whose choice is not in the roster): one path for client, server and agent. */
@@ -35,9 +22,6 @@ export function validateAvatarDef(name, def) {
   if (d.height != null && !(isNum(d.height) && d.height > 0)) errs.push('height must be a positive number (metres)');
   if (d.tags != null && !(Array.isArray(d.tags) && d.tags.every(isStr))) errs.push('tags must be an array of strings');
   if (d.runtime != null) errs.push(...validateBodyRuntime(d.runtime));
-  // a body's glow is not always a lamp: indicator lights and a screen glow, they don't light a room. `lamps: false`
-  // keeps attachLamps off the body; `emissiveMax` caps its materials' emissive strength (a file authored for a film's
-  // bloom threshold glares under another renderer's)
   if (d.lamps != null && typeof d.lamps !== 'boolean') errs.push('lamps must be true or false');
   if (d.emissiveMax != null && !(isNum(d.emissiveMax) && d.emissiveMax >= 0)) errs.push('emissiveMax must be a number >= 0');
   return errs;

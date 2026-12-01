@@ -1,12 +1,3 @@
-/**
- * tts-chunk — the spoken form of an utterance, in synthesis-sized pieces.
- *
- * Batch port of the token-router's LiveSay aggregation. The constants are measured: a
- * 152-char sentence is ≈ 5s of unbroken speech, so clauses past 90 chars get a soft split.
- * Sanitization lives here too: markdown marks and pictographic emoji are dropped for the voice only
- * (piper reads emoji by name; skin tones go with them; a flag's regional-indicator letters survive); the say keeps its glyphs.
- */
-
 const ABBREVS = new Set([
   'mr', 'mrs', 'ms', 'dr', 'prof', 'sr', 'jr', 'st', 'mt', 'ft',
   'vs', 'etc', 'eg', 'e.g', 'ie', 'i.e', 'cf', 'ca', 'approx',
@@ -24,17 +15,17 @@ const SOFT_MIN = 35;
  *  they meant. Times (6:04) keep their colon. */
 export function spokenForm(text) {
   return text
-    .replace(/```[\s\S]*?(?:```|$)/g, ' ')                     // fenced code never speaks
-    .replace(/\[([^\]]{1,80})\]\((?:[^)]+)\)/g, '$1')           // [label](url) → label
-    .replace(/\bhttps?:\/\/\S+/gi, 'link')                     // bare URLs → "link"
+    .replace(/```[\s\S]*?(?:```|$)/g, ' ')
+    .replace(/\[([^\]]{1,80})\]\((?:[^)]+)\)/g, '$1')
+    .replace(/\bhttps?:\/\/\S+/gi, 'link')
     .replace(/[*_`#]+/g, '')
-    .replace(/[\p{Extended_Pictographic}\p{Emoji_Modifier}\u{FE0F}\u{200D}]/gu, '')   // a skin tone goes with its emoji
+    .replace(/[\p{Extended_Pictographic}\p{Emoji_Modifier}\u{FE0F}\u{200D}]/gu, '')
     .replace(/[→⇒↔▸▶◦‣·•]+/g, ', ')                            // glyphs espeak names aloud
-    .replace(/(?:->|=>|::)+/g, ', ')                           // ASCII arrows / double colon
-    .replace(/(?<=[a-zA-Z])[:](?=[a-zA-Z])/g, ', ')            // world:staging → pause, 6:04 untouched
-    .replace(/\s[|~]+\s/g, ', ')                               // separator pipes/tildes
+    .replace(/(?:->|=>|::)+/g, ', ')
+    .replace(/(?<=[a-zA-Z])[:](?=[a-zA-Z])/g, ', ')
+    .replace(/\s[|~]+\s/g, ', ')
     .replace(/\s{2,}/g, ' ')
-    .replace(/(?:, )+(?=, )/g, '')                             // collapse comma pileups
+    .replace(/(?:, )+(?=, )/g, '')
     .trim();
 }
 
@@ -42,7 +33,7 @@ function isRealBoundary(head) {
   const trimmed = head.replace(/\s+$/, '').replace(/[.!?…"')\]»]+$/, '');
   const last = trimmed.trim() ? trimmed.trim().split(/\s+/).pop() : '';
   if (ABBREVS.has(last.toLowerCase().replace(/\.+$/, ''))) return false;
-  if (last.length === 1 && /[A-Z]/.test(last)) return false;   // J. R. R. Tolkien
+  if (last.length === 1 && /[A-Z]/.test(last)) return false;
   return true;
 }
 
@@ -69,11 +60,9 @@ function splitLong(sentence) {
   return chunks;
 }
 
-const FIRST_MAX = 64;   // the opener: small enough that synth(first) is fast (research: 60-80)
+const FIRST_MAX = 64;
 const FIRST_MIN = 20;   // ...but never a comic stub (research: 20-25 floor for piper quality)
 
-/** Split the opening chunk aggressively: time-to-first-word is synth(chunk 1). Any soft boundary,
- *  then a word-boundary cap as the last resort. */
 function fastFirst(chunk) {
   if (chunk.length <= FIRST_MAX) return [chunk];
   let cut = -1;
@@ -103,7 +92,6 @@ function shapeContinuation(chunk) {
 export function ttsChunks(text) {
   const spoken = spokenForm(text);
   if (!spoken) return [];
-  // hard sentence boundaries with abbreviation/initial guards
   const sentences = [];
   let pos = 0;
   BOUNDARY.lastIndex = 0;
@@ -115,7 +103,6 @@ export function ttsChunks(text) {
     pos = end;
   }
   if (spoken.slice(pos).trim()) sentences.push(spoken.slice(pos).trim());
-  // glue fragments forward, then clause-split anything overlong
   const glued = [];
   for (const s of sentences) {
     if (glued.length && glued[glued.length - 1].length < MIN_LEN) glued[glued.length - 1] += ' ' + s;

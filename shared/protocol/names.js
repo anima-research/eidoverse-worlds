@@ -1,35 +1,7 @@
-// shared/protocol/names.js — the ONE mapping from an engine name (an actor, entity id, role key, component name) to the
-// §2.3 grammar, used by both the translator (old logs) and the live authority (server: who is asking). If the two ever
-// spelled one person differently, nobody in a translated world would match their own role.
-//
-//   enc(s)     an identity / entity id / key: [a-z0-9-]{1,64}. A name the grammar already accepts, and that doesn't
-//              start with an escape prefix, is kept as it is. Anything else becomes "x--" + hex(utf8) or, when that
-//              would pass 64 characters, "h--" + the first 61 hex of its sha256 (not invertible: decode says so).
-//              An id already in that hashed form is kept as it is: it's what readers hold and send back.
-//   encName(s) a component name: [a-z][a-z0-9-]* (+ domain/version/key per §2.3). A name the grammar accepts is
-//              kept; anything else is escaped the same way (x--/h--, which start with a letter), except the hashed form.
-//   dec(s)     the inverse of enc for x-- names, but for a lone surrogate (below), which comes back as U+FFFD; null for
-//              an h-- name (a hash can't be read back).
-//
-// Injective but for two cases: a kept name never starts with x--, and starts with h-- only in the hashed form; an escaped
-// one always starts with one or the other, and x-- names are distinct hex; h-- names collide only if sha256 does. The
-// cases: a literal name in the hashed form is kept, so it encodes to the same key as the name whose sha256 it prefixes
-// (HASHED, below); and a lone surrogate (half of a UTF-16 pair, with no other half) is written in UTF-8 as U+FFFD's
-// bytes, so names that differ only in which lone surrogate they hold escape alike. Import (translate-v1.js) maps an old
-// log's names with encRaw and encNameRaw (below), which escape a name in the hashed form like any other, so the first
-// case can't arise there. Nor can the second: a log holding a lone surrogate anywhere (an actor, an id, a key, any text)
-// is refused by translate itself before anything is mapped (translate-v1.js loneSurrogateIn, naming the entry), so
-// nothing is written.
-//
-// A component name the grammar refuses always takes the x-- form ("0abc" → "x--30616263"), never a letter prefix,
-// which would collide with a genuine name ("n0abc").
 import { sha256, utf8Hex } from "./hash.js";
 import { isComponent } from "./fold.js";
 
 const ESC = /^[xh]--/;
-// a hashed id is the one spelling the view can't decode (dec gives null), so readers hold it and send it back as it is:
-// enc keeps it. Anyone can compute a name's sha256 and write that spelling as a literal name, which then encodes to the
-// same key as the name it was computed from (what import does with both is above)
 const HASHED = /^h--[0-9a-f]{61}$/;
 const escape = (s) => { const hex = utf8Hex(s); return hex.length + 3 <= 64 ? `x--${hex}` : `h--${sha256(s).slice(0, 61)}`; };
 
@@ -70,10 +42,6 @@ export function partSlot(node) {
   const base = s.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 48).replace(/-+$/, "");
   return `${base || "node"}-${sha256(s).slice(0, 8)}`;
 }
-// The node a motion moves, by its key and value (a node's name is DATA): a keyed motion's `node`
-// (motion:<slot> {node}); a keyed one stored before the node was data, its key's tag (the maintenance command's
-// repair writes that down); a whole motion naming `part` (the first spelling, before that repair), that part. Null: the whole
-// thing. The one reading every reader shares (renderer, seat signals, editor, agent).
 /** @param {string} key @param {any} m @returns {string | null} */
 export function motionNode(key, m) {
   if (key === "motion") return m && typeof m.part === "string" && m.part ? m.part : null;
@@ -115,12 +83,6 @@ export const idWithName = (id) => { const d = dec(id), n = d != null && /^x--efb
  *  as idWithName's, so a name can't break a line, pose as more of the line ("Zed: bound to …", "Bob, Carol") or vanish. */
 export const nameShown = (s) => (/^[\p{L}\p{N}][\p{L}\p{M}\p{N}_-]*$/u.test(String(s)) && !/[\u115f\u1160\u3164\uffa0]/u.test(String(s)) ? String(s) : quoted(String(s)));
 
-// ---- display names for actors ----
-// An actor is an opaque id, u- + 20 base32 (server/directory.ts) or 24 (reserved: docs/decisions/LOG-VOCABULARY.md P3).
-// Its display name lives in the authority's directory, outside the log (§2.3), and reaches clients beside the entries
-// ({names: {id: name}}). Every client in a process feeds this one registry (ids are random, so worlds and doors can't
-// collide), and every place that shows a person reads it: actorName(id) is the name, else an old escaped identity read
-// back, else the id itself.
 export const ACTOR_ID = /\bu-[a-z2-7]{20}(?:[a-z2-7]{4})?\b/g;
 const NAMES = Object.create(null);
 export function learnNames(o) { if (o && typeof o === "object") for (const [k, n] of Object.entries(o)) if (typeof n === "string" && n) NAMES[k] = n; }

@@ -20,11 +20,10 @@ export function eventTags(kind: WireEventKind, opts: { declares?: string | null;
     case "act":
       return speechTags("act", opts.declares);
     case "activity":
-      // the door's own summary of nearby activity: a notice
       return tags(CHAT.ambient, CHAT.system, EIDO.activityDigest);
     case "weather":
       return tags(CHAT.ambient, CHAT.system, EIDO.weather);
-    case "world-change":   // an emitter, unless the event says the ground (agent-senses.ts noteGround)
+    case "world-change":
       return tags(CHAT.ambient, CHAT.system, EIDO.worldChange, opts.part === "ground" ? EIDO.ground : EIDO.particles);
     case "arrive":
     case "leave":

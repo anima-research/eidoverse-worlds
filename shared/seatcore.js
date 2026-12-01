@@ -1,48 +1,18 @@
-// seatcore — the seat-profile contract as pure functions (#101).
-//
-// A socket owns the WORLD ANCHOR of a seat; an avatar's seat profile owns
-// where that body's posed contact sits relative to its own root. This module
-// turns both into arithmetic: profile schema validation, the serve-time status
-// verdict, the runtime gate that decides whether a profile may move a body,
-// and the one subtraction that puts a pelvis on a cushion.
-//
-// Shared verbatim by three runtimes (the browser's mountTransform, the
-// sequencer's /avatars judgment, the mcpl agent's effective-transform seat
-// branch), so it stays dependency-free beyond rot.js's qRotate and clipdefs.js's
-// clip name: no THREE, no DOM, no clock, no fetch. Callers pass state in.
-//
-// Contract highlights:
-//  - in the renderer a profile applies ONLY behind the full gate (seatGate:
-//    authored surface socket ∧ countersigned profile ∧ the action that
-//    ACTUALLY ran ∧ exact clip bytes); the agent has no mixer and applies the
-//    contract half alone (seatGateCore, mcpl/effective.ts); everything else
-//    is a DECLARED approximation, never silence;
-//  - the correction subtracts along the body's actual up (world +Y), since
-//    mounted bodies render upright;
-//  - no minimum vertex is promoted to truth without its support patch (a
-//    skirt hem or loose accessory is an isolated, detectable winner);
-//  - a stale hash is never read as fresh, and an old fetch never overwrites a
-//    newer generation.
-
 import { qRotate as qApply } from "./rot.js";
-
-// ---- constants (versioned by derivation.toolVersion — change them, bump it) --
 
 export const SEAT_METHOD = "skinned-pelvis-contact-v1";
 import { SEAT_CLIP_FILE } from "./clipdefs.js";
 export { SEAT_CLIP_FILE };
-const CONTACT_MIN = 0.02;   // metres root-local; below this the "contact" is the root itself
-const CONTACT_MAX = 1.0;    // above this no humanoid sit pose is plausible
-export const MIN_PATCH_VERTS = 8;  // fewer neighbours than this = the winner sits alone
-export const MAX_PATCH_SPREAD_Y = 0.02; // a real pelvis underside clusters within 2cm
-const SCALE_UNIFORM_EPS = 1e-3;  // |sx−sy|,|sy−sz| beyond this = nonuniform, abstain
+const CONTACT_MIN = 0.02;
+const CONTACT_MAX = 1.0;
+export const MIN_PATCH_VERTS = 8;
+export const MAX_PATCH_SPREAD_Y = 0.02;
+const SCALE_UNIFORM_EPS = 1e-3;
 
 const HEX64 = /^[0-9a-f]{64}$/;
-const SAFE_NAME = /^[a-zA-Z0-9_-]{1,48}$/;   // roster-name syntax — also what keeps map keys inert
+const SAFE_NAME = /^[a-zA-Z0-9_-]{1,48}$/;
 const fin = Number.isFinite;
 const fin3 = (v) => Array.isArray(v) && v.length === 3 && v.every(fin);
-
-// ---- profile schema ---------------------------------------------------------
 
 /** Validate a seat-profile record (the shape POST /seat-profile accepts and
  *  profiles.json stores). Returns {ok:true, kind:"contact"|"unsupported"} or
@@ -53,9 +23,6 @@ const fin3 = (v) => Array.isArray(v) && v.length === 3 && v.every(fin);
  *  is a FINDING worth storing — it converts "missing" into a named reason). */
 export function validateProfile(p) {
   if (!p || typeof p !== "object") return { ok: false, why: "profile must be an object" };
-  // The store indexes maps with these two strings and a profile moves every
-  // wearer of an avatar: the name is roster syntax exactly (the class /avatars
-  // sanitizes to), and this slice supports ONE pose.
   if (typeof p.avatar !== "string" || !SAFE_NAME.test(p.avatar))
     return { ok: false, why: "avatar must be a roster name ([a-zA-Z0-9_-], ≤48 chars)" };
   // legal SYNTAX but reserved by the language: these index inherited slots on
@@ -85,14 +52,11 @@ export function validateProfile(p) {
   const w = d.winner;
   if (!w || typeof w.mesh !== "string" || !w.mesh || !Number.isInteger(w.vertexIndex) || w.vertexIndex < 0 || !fin3(w.rootLocal))
     return { ok: false, why: "derivation.winner must name mesh, vertexIndex, rootLocal" };
-  // The winner's own coordinate and the promoted value must be the same fact.
   if (Math.abs(w.rootLocal[1] - p.seatContactY) > 1e-6)
     return { ok: false, why: "winner.rootLocal[1] disagrees with seatContactY" };
   const sp = d.supportPatch;
   if (!sp || !Number.isInteger(sp.count) || !fin(sp.spreadY) || !fin(sp.radiusXZ) || sp.radiusXZ <= 0)
     return { ok: false, why: "derivation.supportPatch must carry count, spreadY, radiusXZ" };
-  // Placeholder-shaped evidence is invalid evidence: a measured patch is never
-  // empty and never zero-spread-with-one-vertex.
   if (sp.count < MIN_PATCH_VERTS)
     return { ok: false, why: `support patch too sparse (${sp.count} < ${MIN_PATCH_VERTS}) — winner may be a hem, accessory, or outlier` };
   if (sp.spreadY > MAX_PATCH_SPREAD_Y)
@@ -107,8 +71,6 @@ export function validateProfile(p) {
     return { ok: false, why: "accepted requires review.receipt and review.by" };
   return { ok: true, kind: "contact" };
 }
-
-// ---- serve-time status verdict ----------------------------------------------
 
 /** The server's judgment, computed against the CURRENT bytes on disk. One
  *  judge, three readers: consumers receive this verdict and never rehash.
@@ -125,20 +87,14 @@ export function profileStatus(profile, currentAvatarSha256, currentClipSha256) {
   return { status: "accepted", contactY: profile.seatContactY };
 }
 
-// ---- the socket's word -------------------------------------------------------
-
 /** Legacy sockets were authored under root-at-socket and may encode either a
  *  physical plane or a root target; nothing infers which. Only `anchor:
  *  'surface'` (D14: one enum, shared/sockbody.js ANCHORS) consumes a profile;
  *  everything else is legacy by construction. `sock` is the seat's station, or
  *  an older socket value (below). */
 export function socketAnchor(sock) {
-  // the seat's station (its anchor is top-level), or the older spelling a fixture or a lifted log may still hand in: a
-  // socket value with a body block
   return (sock?.anchor ?? sock?.body?.anchor) === "surface" ? "surface" : "legacy-root";
 }
-
-// ---- occupant scale ----------------------------------------------------------
 
 /** occupantEffectiveScale: the occupant avatar root's world scalar scale at
  *  compose time, times its chosen body size (occupants.js passes root scale ×
@@ -153,8 +109,6 @@ export function occupantScalar(scaleVec3) {
   return { ok: true, s: sy };
 }
 
-// ---- the gate ----------------------------------------------------------------
-
 /** The contract half of the gate: authored surface socket, countersigned
  *  fresh verdict, pose identity. Everything a consumer WITHOUT a mixer can
  *  check (the browser adds its runtime half in seatGate; parity between them
@@ -162,8 +116,6 @@ export function occupantScalar(scaleVec3) {
 export function seatGateCore({ sock, verdict, pose = "sitchair" }) {
   if (socketAnchor(sock) !== "surface") return { apply: false, reason: "legacy socket" };
   if (!verdict || verdict.status === "missing") return { apply: false, reason: "no profile" };
-  // an update event has landed and the fresh verdict hasn't: the held value
-  // stops moving bodies NOW
   if (verdict.status === "pending") return { apply: false, reason: "profile update pending" };
   if (verdict.status === "unsupported") return { apply: false, reason: `unsupported rig: ${verdict.refusal}` };
   if (verdict.status === "stale") return { apply: false, reason: `profile stale (${verdict.which} bytes changed)` };
@@ -197,8 +149,6 @@ export function nameFromAvatarPath(path) {
   return m ? m[1] : null;
 }
 
-// ---- the correction (world-up) ------------------------------------------------
-
 /** Place the profile's contact plane on the socket plane, along the mounted
  *  body's ACTUAL up: global +Y, since mounted avatars render upright
  *  (mountTransform yields yaw only). A tilted parent's normal would displace the
@@ -208,8 +158,6 @@ export function applySeatCorrection(socketPoint, contactY, occupantScale = 1) {
   return [socketPoint[0], socketPoint[1] - contactY * occupantScale, socketPoint[2]];
 }
 
-// ---- the passive instrument's seat claim ---------------------------------------
-
 /** The seat's own claim, as pure math: world position of the socket and the
  *  parent's yaw, from values the caller already resolved. Pure arguments
  *  cannot alias scratch registers (pinned by the nonzero-Y regression). */
@@ -218,8 +166,6 @@ export function seatClaim(socketWorld, parentQuat) {
   const f = qApply(parentQuat, [0, 0, 1]);
   return { seatY: socketWorld[1], parentYaw: Math.atan2(f[0], f[2]) };
 }
-
-// ---- fetch generations ---------------------------------------------------------
 
 /** Whole-request epoch guard for async profile fetches. Every bump advances
  *  one global epoch and records it against the name; a request stamps the
@@ -232,9 +178,9 @@ export function seatClaim(socketWorld, parentQuat) {
  *  monotonic, so a slow response can never roll an acceptance back. */
 export function makeGenerationGuard() {
   let epoch = 0;
-  const lastBump = new Map();  // name → epoch of its most recent bump
-  let heldRev = -1;            // highest revision actually applied
-  let floorRev = -1;           // highest revision ANNOUNCED by an event
+  const lastBump = new Map();
+  let heldRev = -1;
+  let floorRev = -1;
   return {
     /** stamp for a departing request */
     begin() { return epoch; },
@@ -251,15 +197,11 @@ export function makeGenerationGuard() {
         heldRev = Math.max(heldRev, rev);
         return true;
       }
-      // a response that cannot state its revision is refused once any event
-      // has announced one — it might predate the announcement
       return floorRev < 0;
     },
     rev() { return heldRev; },
   };
 }
-
-// ---- the verdict cache: ONE implementation for every consumer ---------------
 
 /** The seat-verdict cache the browser and the headless agent both run, once,
  *  here, where bun pins it. `fetchRoster` is the consumer's transport: an async
@@ -274,7 +216,7 @@ export function makeGenerationGuard() {
  *   4. names are independent by epoch: one avatar's update never discards another's slice; a newer announced
  *      revision (floorRev) does refuse an older response for every name. */
 export function makeVerdictCache(fetchRoster) {
-  const verdicts = new Map();  // name → served verdict (or {status:"pending"})
+  const verdicts = new Map();
   const guard = makeGenerationGuard();
   async function refetch() {
     const stamp = guard.begin();
@@ -282,7 +224,7 @@ export function makeVerdictCache(fetchRoster) {
       const { rev, entries } = await fetchRoster();
       for (const e of entries ?? [])
         if (guard.accept(e.name, stamp, rev)) verdicts.set(e.name, e.seat ?? { status: "missing" });
-    } catch { /* held state stays as marked (pending names stay pending); the next event or init retries */ }
+    } catch { }
   }
   return {
     get(name) { return verdicts.get(name); },

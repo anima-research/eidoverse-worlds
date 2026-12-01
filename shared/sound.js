@@ -1,22 +1,3 @@
-// sound — what a `sound` component means, shared by the browser (client/lib/realize/sounds.js) and the mcpl agent so the two
-// never describe different sounds.
-//
-//   set {id, component: "sound", value: {src, playing?, loop?, volume?, pitch?, near?, radius?, spatial?, t0?, description?}}
-//   delete {id, component: "sound"}               # silence it
-//
-// A sound is an audio file playing FROM an entity, positional, louder the closer you stand (spatial: false: no panning, and
-// one level inside its radius but for the edge taper). A captions component on the
-// same entity carries the words.
-//
-// SOURCE: a library-relative path under `eidoverse/assets/` (operator-placed) or `store/audio/` (POST /upload?as=audio,
-// sniffed by bytes), or an https link whose fetch rights shared/mediasrc.js decides.
-//
-// CLOCK: `t0` is the authority's epoch-ms when playback (re)started, so every listener and late joiner hears the same
-// place: playhead = ((serverNow − t0) × pitch) mod duration when looping (serverNow: client/lib/serverclock.js, or the
-// agent's own estimate in mcpl/agent.ts). The authority stamps it; without it each client starts from the top.
-//
-// DESCRIPTION: a text-tier resident cannot hear; `description` (≤200 chars) is what look() carries, with playing/paused.
-
 import { mediaTier } from './mediasrc.js';
 import { graphemes, graphemeList, quoted } from './text.js';
 
@@ -25,10 +6,8 @@ export const SOUND_STORE = 'store/audio/';
 export const SOUND_DIRS = Object.freeze([SOUND_DIR, SOUND_STORE]);
 const AUDIO_EXT = /\.(mp3|ogg|opus|wav|webm|m4a)$/i;
 export const SOUND_DESCRIPTION_MAX = 200;
-/** The description field's tooltip, in plain words. */
 export const SOUND_DESCRIPTION_HINT = 'Describes what is playing in words, for people who can\'t hear it and for agents';
-export const SOUND_MAX_RADIUS = 200;   // m; componentspec's sound ranges say the same
-// a placed sound plays (no start-paused); distance is what keeps it from covering the world
+export const SOUND_MAX_RADIUS = 200;
 export const SOUND_DEFAULTS = Object.freeze({ playing: true, loop: true, volume: 0.8, pitch: 1, near: 1.5, radius: 12, spatial: true });
 const KNOWN_KEYS = new Set(['src', 'playing', 'loop', 'volume', 'pitch', 'near', 'radius', 'spatial', 't0', 'description']);
 

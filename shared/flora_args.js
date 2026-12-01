@@ -1,14 +1,3 @@
-// flora_args — pure translation logic for the `grass` verb: legacy makeGrass
-// bags → createFlora options, and preset/variety stroke composition. No DOM,
-// no THREE — unit-tested in test/client/flora-test.ts. Shared: the
-// authority runs mapGrassArgs at write (shared/protocol/assetref.js) so a stored
-// grass holds one spelling, and checks a preset's name with presetStrokes; the
-// preset itself is stored by its name and composed here on read.
-
-// makeGrass's blade atlas replacement (the green atlas vegetation.js's grass colours multiply) has a known
-// opaque mean, 91/138/35. A legacy hex color maps to the multiplier that
-// carries the atlas mean to that hex — the same field intent, spoken in the
-// new system's terms.
 export const ATLAS_MEAN = [91, 138, 35];
 const LEGACY_KEYS = ['bladeHeight', 'spacing', 'perCell', 'colorTip',
   'windSpeed', 'lean', 'fade', 'fadeStart', 'fadeEnd', 'fadeColor', 'backlight'];
@@ -25,7 +14,6 @@ const splitHex = (h) => {
 export function hexToMultiplier(hex, tipHex) {
   const c = splitHex(hex);
   const t = tipHex !== undefined ? splitHex(tipHex) : c;
-  // blade color reads mostly at the lit tip half — bias the blend that way
   return c.map((v, i) => {
     const blended = v * 0.4 + t[i] * 0.6;
     return Math.min(2.5, Math.max(0.2, blended / ATLAS_MEAN[i]));
@@ -41,7 +29,6 @@ export function mapGrassArgs(a) {
     species: 'grass',
     width: a.width, depth: a.depth, size: a.size, center: a.center, seed: a.seed,
     height: a.bladeHeight ?? 0.42,
-    // legacy density knobs vs their own old defaults (spacing 0.26, perCell 4)
     density: Math.min(2.2, Math.max(0.25,
       ((0.26 / (a.spacing ?? 0.26)) ** 2) * ((a.perCell ?? 4) / 4))),
     wind: Math.min(2, Math.max(0, (a.wind ?? 0.24) / 0.24)),
@@ -51,26 +38,14 @@ export function mapGrassArgs(a) {
   return out;
 }
 
-// The `grass` verb is a world singleton, but a real biome is several strokes
-// (the engine's field-approved Mojave recipe is galleta + three shrubs at
-// de-centred organic stands + yucca). `preset` bags compose those strokes
-// client-side under ONE field object, so the verb model stays untouched.
 export function presetStrokes(args, presets = null) {
-  // stored strokes ARE the planting, drawn as they are (they win over a preset)
   if (Array.isArray(args.strokes) && args.strokes.length) return args.strokes.map((st) => ({ ...st }));
   const W = args.width ?? args.size ?? 80, D = args.depth ?? args.size ?? 70;
   const [cx, cz] = args.center ?? [0, 0];
   const seed = args.seed ?? 7;
   const sc = (f) => Math.round(f * Math.min(W, D));
-  // the caller's density is a FACTOR over each preset stroke's authored fullness
   const k = args.density ?? 1;
   if (args.preset != null) {
-    // named presets are DATA (defs/flora/_presets.json), composed
-    // here from a small template vocabulary — species/variant/… literal,
-    // density × the caller's factor, inset in metres off both extents,
-    // offset in min(W,D) fractions from the caller's center, seedAdd off
-    // the caller's seed. A preset this instance lacks fails LOUDLY: a
-    // logged bag's meaning must never silently drift into a default lawn.
     const p = presets?.[args.preset];
     if (!p?.strokes?.length) {
       throw new Error(`[flora] unknown preset '${args.preset}' — have: ${Object.keys(presets ?? {}).join(', ') || '(no presets hydrated)'}`);
@@ -87,10 +62,6 @@ export function presetStrokes(args, presets = null) {
     });
   }
   if (args.species === 'corn' && !args.rows?.stride) {
-    // Honest agriculture, and VARIETY: one stroke = one plant variant cloned
-    // field-wide (a single rng roll decides every stalk's ears). The engine's
-    // field-approved recipe interleaves seeds by row stride — four husked
-    // variants plus every 5th row rolled heavily open.
     const rows = { spacing: 0.9, plant: 0.26, ...(args.rows ?? {}) };
     const corn = args.corn ?? {};
     return [
@@ -104,10 +75,6 @@ export function presetStrokes(args, presets = null) {
     ];
   }
   if (args.species === 'sunflower' && !args.rows?.stride) {
-    // Same interleave trick, three plant variants through one grid. The
-    // shared `heading` is the signature look — a sunflower field faces one
-    // way together — and it must be identical across the strokes or the
-    // variants argue about where the sun is.
     const rows = { spacing: 0.85, plant: 0.5, ...(args.rows ?? {}) };
     const heading = args.heading ?? -0.6;
     return [0, 1, 2].map((phase, i) => ({

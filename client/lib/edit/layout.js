@@ -1,15 +1,3 @@
-// layout — build mode as a WORKSPACE (Blender's word): the same frames docked into columns while the mode is on,
-// floating again exactly where they were when it ends.
-//
-//   ∃ mic ear vr │ Edit Create Layout HUD Panels  undo  ⤢ ───────── tool name
-//   ───────┬─────────────────────────────────────────────────────────────
-//   🔧     │ Build|Hierarchy  │  [armed tool strip]        │ Inspector|Attributes|History
-//   tools  │ ───split───      │       viewport             │
-//          │ Chat             │                            │
-//
-// The corner matches the HUD (the ∃ with the mic / ear / goggles beside it: mictoggle.placeMic); the rail below holds
-// the wrench (the way out) and the tools. Every other window is one HUD Panels ▾ click away.
-
 import { worldEdgeWanted, setWorldEdgeShown } from '../edge.js';
 import { register } from '../ui/actions.js';
 import { bus } from '../base.js';
@@ -31,14 +19,13 @@ import { layerOn, setLayerOn } from './selectmask.js';
 import { isolating, setIsolate } from './myview.js';
 
 const LS = 'ew-edit-layout';
-// the left column's top pane is one frame at a time, picked by tab (tabs.js): Build the first time, then the last used
 const DEF = { leftW: 300, rightW: 320, leftSplit: 0.55, leftTab: 'build', rightTab: 'inspector' };
 let L = { ...DEF };
-try { const stored = JSON.parse(localStorage.getItem(LS) || 'null'); L = { ...DEF, ...(stored ?? {}), leftTab: openingTab(stored) }; } catch { /* defaults */ }
-const save = () => { try { localStorage.setItem(LS, JSON.stringify(L)); } catch { /* fine */ } };
+try { const stored = JSON.parse(localStorage.getItem(LS) || 'null'); L = { ...DEF, ...(stored ?? {}), leftTab: openingTab(stored) }; } catch { }
+const save = () => { try { localStorage.setItem(LS, JSON.stringify(L)); } catch { } };
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 
-const TOOLS = [   // every letter off the walking set: WASD walks here (Maya's W and Blender's S both collide)
+const TOOLS = [
   { id: 'select', icon: 'mousePointer2', key: 'Q', title: 'select (Q) — click picks, a drag never moves' },
   { id: 'move', icon: 'move', key: 'G', title: 'move (G) — drag moves; Shift+drag raises · G again or right-click: world / object axes' },
   { id: 'rotate', icon: 'rotateCw', key: 'E', title: 'rotate (E) — drag turns about up · E again or right-click: world / object axes' },
@@ -47,9 +34,9 @@ const TOOLS = [   // every letter off the walking set: WASD walks here (Maya's W
 ];
 
 const RTABS = [['inspector', 'Inspector'], ['attributes', 'Attributes'], ['history', 'History']];
-let els = null;          // { top, tools, left, right, split, lsplit, rsplit, tabs, rtabs, strip, vbar }
-let prevChat = null;     // chat's visibility before docking, restored on exit
-let prevWorld = null;    // the World panel's, likewise
+let els = null;
+let prevChat = null;
+let prevWorld = null;
 let on = false;
 
 function el(tag, cls, text) { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
@@ -60,12 +47,10 @@ function build() {
   const tools = el('div', 'edit-strip edit-tools');
   const left = el('div', 'edit-col edit-left');
   const right = el('div', 'edit-col edit-right');
-  const lsplit = el('div', 'edit-split edit-split-v');    // left column's right edge
-  const rsplit = el('div', 'edit-split edit-split-v');    // right column's left edge
-  const split = el('div', 'edit-split edit-split-h');     // between the top pane and chat
+  const lsplit = el('div', 'edit-split edit-split-v');
+  const rsplit = el('div', 'edit-split edit-split-v');
+  const split = el('div', 'edit-split edit-split-h');
   left.append(split);
-  // Build | Hierarchy: two docked frames sharing the column's top pane, picked by tab (the
-  // tab strip stands in for their title bars, so the pane reads as ONE panel with two pages)
   const tabs = el('div', 'edit-tabs');
   for (const [id, label] of TABS) {
     const b = el('button', 'edit-tab', label);
@@ -73,7 +58,6 @@ function build() {
     b.onclick = () => { L = useTab(L, id); save(); apply(); };
     tabs.append(b);
   }
-  // Inspector | Attributes | History: the right column's pages
   const rtabs = el('div', 'edit-tabs edit-rtabs');
   for (const [id, label] of RTABS) {
     const b = el('button', 'edit-tab', label);
@@ -82,23 +66,18 @@ function build() {
     rtabs.append(b);
   }
   bus.on('edit-righttab', (id) => { if (RTABS.some(([t]) => t === id)) { L = { ...L, rightTab: id }; save(); apply(); } });
-  // the armed building tool, named across the top of the viewport (it disappears with the tool)
   const strip = el('div', 'edit-toolstrip');
   for (const e of [top, tools, left, right, lsplit, rsplit, strip]) { e.hidden = true; document.body.append(e); }
   bus.on('structure-tool', paintStrip);
 
-  // ---- tools column
   for (const t of TOOLS) {
     const b = el('button', 'edit-tool');
-    b.innerHTML = iconSvg(t.icon, 21);   // one glyph set (icons.js), no emoji
-    if (t.key) b.append(el('kbd', 'edit-tool-key', t.key));   // the letter, so hands learn it
+    b.innerHTML = iconSvg(t.icon, 21);
+    if (t.key) b.append(el('kbd', 'edit-tool-key', t.key));
     b.dataset.tool = t.id; b.disabled = !!t.disabled;
-    // the tool's hidden keys, in its tooltip (keyhints.js): the gizmo's Ctrl-snap, select's Ctrl/Shift-click, all the letters
     b.title = withKeys(withKeys(t.title, { select: 'selectExtend', move: 'gizmo', rotate: 'gizmo', scale: 'gizmo', pivot: 'gizmo' }[t.id]), 'toolKeys');
-    // the select tool also says how the camera moves; the other tools say how to reset a transform
     b.title = withKeys(b.title, { select: 'editCamera', move: 'resetTransform', rotate: 'resetTransform', scale: 'resetTransform', pivot: 'resetTransform' }[t.id]);
     b.onclick = () => setTool(t.id);
-    // right-click: the tool's spaces (Maya's marking menu, as a plain menu): one click picks, the tool comes with it
     if (SPACES[t.id]?.length > 1) b.oncontextmenu = (e) => {
       e.preventDefault(); closeMenus();
       const pop = el('div', 'edit-menu-pop edit-space-pop');
@@ -116,7 +95,6 @@ function build() {
   }
   bus.on('tool', paintTools);
 
-  // ---- top strip: menus, undo, mode
   const menus = el('div', 'edit-menus');
   menus.append(
     menu('Edit', () => [
@@ -124,14 +102,12 @@ function build() {
       { label: 'redo\tCtrl+Shift+Z', run: redo, title: KEYHINTS.undo.before },
       { label: 'deselect\tEsc', run: deselectAll },
       { label: 'delete\tDel', run: removeKeyTargets },
-      // a reset button: select the button FIRST, then what it sends home (Ctrl/Shift-click)
       { label: 'make reset button (first selected resets the rest)', run: () => { const sel = selection(); if (sel.length < 2) return flashHint('select the button first, then Ctrl- or Shift-click what it should send home', 4200, 'attn'); void Edits.makeResetButton(sel[0], sel.slice(1)); },
         title: 'The first thing you selected becomes a button. Using it (click, or E) puts every other selected thing back where it stands right now.' },
       { label: 'set home here', run: () => { const sel = selection(); if (!sel.length) return flashHint('select something first', 3000, 'attn'); void Edits.setHomeHere(sel); },
         title: 'Where a reset button sends the selected things back to: where they stand now.' },
       { label: 'leave builder mode\tB', run: () => setBuildMode(false) },
     ]),
-    // CREATE: every item opens a path that already exists (build.js holdGhost, the Build tab, the World's cards)
     menu('Create', () => [
       { label: 'Empty', run: () => holdGhost('@empty', 'empty'), title: 'a bare entity: a place to parent things under (Unity\'s Create Empty)' },
       { label: 'Light', run: () => holdGhost('@light', 'light'), title: 'a point light, placed where you click' },
@@ -145,22 +121,17 @@ function build() {
       ...[['sky', 'Sky'], ['weather', 'Weather'], ['terrain', 'Terrain'], ['grass', 'Grass']].map(([k, lab]) => ({ label: `   ${lab}`, run: () => { L = useTab(L, 'build'); save(); apply(); openWorldCard(k); },
         title: `the world's ${lab.toLowerCase()}: its card in the Inspector, its presets in Build ▸ World` })),
     ]),
-    menu('Layout', () => [   // says what it holds: the workspace's own arrangement
+    menu('Layout', () => [
       { label: 'reset workspace layout', run: () => { L = { ...DEF }; save(); apply(); } },
       { label: `${getFrame('chat')?.visible ? 'hide' : 'show'} chat`, run: () => { getFrame('chat')?.toggle(); apply(); } },
       { label: `${getFrame('console')?.visible ? 'hide' : 'show'} console (scripts)`, run: () => getFrame('console')?.toggle() },
     ]),
-    // every HUD panel (the dock folds what doesn't fit under ⋯; this always has them all); a floating frame renders
-    // under the columns, so one opened from here comes up over them
     menu('HUD Panels', () => allFrames().filter((f) => !f.docked && !f.el.classList.contains('edit')).map((f) => ({
       label: `${f.visible ? '● ' : '○ '}${panelName(f.id)}`, run: () => { f.toggle(); if (f.visible) f.el.style.zIndex = '30'; },
     }))),
   );
   const undoBtn = el('button', 'edit-btn'); undoBtn.innerHTML = `${iconSvg('undo2', 14)}<span>undo</span>`; undoBtn.title = 'Ctrl+Z'; undoBtn.onclick = undo;
-  // viewport buttons: what the render does, not what the world is
   const view = el('div', 'edit-viewbtns');
-  // VIEWPORT menu: what MY render shows; nothing in the world changes. Shading and isolate reset on exit; the world
-  // edge is a remembered preference (edge.js).
   const tick = (on) => (on ? '✓ ' : '   ');   // a plain check mark: ☑ draws as a colour emoji on some systems
   const vmenu = menu('Viewport', () => [
     { label: `${tick(isolating())}isolate selected`, title: 'show only what is selected (with what it rides and what rides it), in your view only', run: () => toggleIsolate() },
@@ -170,8 +141,6 @@ function build() {
     { label: `${tick(worldEdgeWanted())}world edge`, title: 'draw the world\'s bounds as a fence (things are kept in either way)', run: () => setWorldEdgeShown(!worldEdgeWanted()) },
   ]);
   vmenu.dataset.menu = 'viewport';
-  // SELECT menu (selection layers): which kinds of thing MY viewport clicks can land on. Per viewer; the
-  // Hierarchy still selects anything. Each thing's layer is its Layer row in Attributes (or a default by kind).
   const smenu = menu('Select', () => LAYERS.map((ly) => ({ label: `${tick(layerOn(ly))}${ly}`, title: `${LAYER_HINT[ly]}: click to ${layerOn(ly) ? 'stop clicks landing on' : 'let clicks land on'} these (in your view only)`, run: () => setLayerOn(ly, !layerOn(ly)) })));
   smenu.dataset.menu = 'select';
   const wire = el('button', 'edit-vbtn'); wire.innerHTML = iconSvg('box', 16); wire.title = 'wireframe'; wire.dataset.view = 'wire';
@@ -180,7 +149,6 @@ function build() {
   const full = el('button', 'edit-vbtn'); full.innerHTML = iconSvg('maximize', 16); full.title = KEYHINTS.fullscreen.before; full.dataset.view = 'full';
   full.onclick = toggleFullscreen;
   document.addEventListener('fullscreenchange', () => full.classList.toggle('on', !!document.fullscreenElement));
-  // Body | Free: whose camera this is (controller.js FREE CAMERA)
   const camSw = el('span', 'edit-camsw');
   for (const [k, label, title] of [['body', 'Body', 'the camera orbits your body; WASD walks'], ['free', 'Free', 'the camera is on its own: WASD flies it, your body waits where it stood. B steps back into your body and keeps this spot; Body resets it']]) {
     const b = el('button', 'edit-btn edit-cam', label); b.dataset.cam = k; b.title = title;
@@ -189,20 +157,15 @@ function build() {
   }
   const paintCam = () => { for (const b of camSw.children) b.classList.toggle('on', (b.dataset.cam === 'free') === freeCamState().on); };
   bus.on('edit-freecam', paintCam); paintCam();
-  // the VIEWPORT BAR: what pertains to the view sits ON the view, a small floating bar at its top-left (Blender's
-  // way). Full screen stays in the top bar (it is the window's, not the viewport's).
   const vbar = el('div', 'edit-viewbar'); vbar.hidden = true; document.body.append(vbar);
-  vbar.append(vmenu, camSw, wire, smenu);   // 'Viewport ▾' first, almost a title
+  vbar.append(vmenu, camSw, wire, smenu);
   view.append(full);
   const mode = el('span', 'build-mode-label');
-  // the corner (∃ + mic / ear / goggles) is placed by its own modules (ui.js, mictoggle.placeMic); this spacer keeps
-  // the menus clear of it, sized to where they landed (fitSeat)
   const seat = el('span', 'edit-seat');
   top.append(seat, menus, undoBtn, view, mode);
   bus.on('tool', () => { mode.textContent = getTool(); });
   mode.textContent = getTool();
 
-  // ---- splitters
   dragSplit(lsplit, (dx) => { L.leftW = clamp(L.leftW + dx, 200, innerWidth * 0.45); });
   dragSplit(rsplit, (dx) => { L.rightW = clamp(L.rightW - dx, 220, innerWidth * 0.45); });
   dragSplit(split, (_dx, dy) => { L.leftSplit = clamp(L.leftSplit + dy / left.clientHeight, 0.15, 0.85); });
@@ -213,8 +176,6 @@ function build() {
   return els;
 }
 
-/** The corner spacer: as wide as the ∃ and whichever glyphs are pinned beside it. Re-measured on every layout pass
- *  and on a slow tick (a glyph pinned later moves them; its module doesn't tell us). */
 function fitSeat() {
   if (!els || !on) return;
   const seat = els.top.firstElementChild;
@@ -231,7 +192,6 @@ function fitSeat() {
   if (seat.style.width !== w) seat.style.width = w;
 }
 
-/** The viewport strip: which building tool is armed, its hint (structure_ui's TOOLS), and the way out. */
 function paintStrip() {
   if (!els) return;
   const t = structureTool();
@@ -247,8 +207,6 @@ function paintStrip() {
   els.strip.lastChild.append(el('kbd', '', 'Esc'), document.createTextNode(' to drop'));
 }
 
-// shading = one override material on the scene; the renderer draws every mesh with it and nothing in the world is
-// touched. 'shaded' is the world as it is.
 let shade = 'shaded', shadeBtn = null;
 const shadeMats = {};
 function setShade(v) {
@@ -269,8 +227,6 @@ function toggleIsolate() {
   flashHint(`isolated: ${n} thing${n === 1 ? '' : 's'} shown, in your view only — Viewport ▸ isolate selected again shows the rest`, 4000);
 }
 
-/** full screen, on or off: the top bar's ⛶, F11, and the ∃ menu's "full screen" (a clean frame for recording).
- *  Esc leaves it (the browser's own rule). */
 function toggleFullscreen() { if (document.fullscreenElement) document.exitFullscreen?.(); else document.documentElement.requestFullscreen?.(); }
 register({ id: 'view:fullscreen', title: 'full screen', key: 'F11', group: 'view',
   keywords: ['fullscreen', 'full screen', 'video', 'record', 'hide browser', 'kiosk'],
@@ -278,9 +234,9 @@ register({ id: 'view:fullscreen', title: 'full screen', key: 'F11', group: 'view
 // F11 is taken here: the browser's own F11 full screen sets no fullscreenElement and Esc can't leave it; the page's is
 // the Fullscreen API's, which Esc leaves. Taken even in a field (F11 types nothing).
 addEventListener('keydown', (e) => {
-  if (e.key !== 'F11' || e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) return;   // keys: fullscreen (a modified F11 is the browser's, not ours)
+  if (e.key !== 'F11' || e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) return;   // keys: fullscreen
   e.preventDefault();
-  if (!e.repeat) toggleFullscreen();   // a held F11 is one toggle
+  if (!e.repeat) toggleFullscreen();
 });
 
 const PANEL_NAMES = { world: 'World (catalog · ground · sky)', profile: 'Profile', actions: 'Action bar', debug: 'Debug', settings: 'Settings', console: 'Console (scripts)', chat: 'Chat' };
@@ -311,7 +267,6 @@ function menu(label, items) {
 }
 function closeMenus() { for (const p of document.querySelectorAll('.edit-menu-pop')) p.hidden = true; for (const p of document.querySelectorAll('.edit-space-pop')) p.remove(); }
 addEventListener('pointerdown', (e) => { if (!(e.target instanceof Element && e.target.closest('.edit-menu, .edit-space-pop'))) closeMenus(); }, true);
-// Esc with a menu open closes the menu and goes no further (build.js's Esc ladder would leave builder mode)
 const menuOpen = () => [...document.querySelectorAll('.edit-menu-pop')].some((p) => !p.hidden) || !!document.querySelector('.edit-space-pop');
 addEventListener('keydown', (e) => { if (e.key !== 'Escape' || !menuOpen()) return; closeMenus(); e.preventDefault(); e.stopImmediatePropagation(); }, true);
 
@@ -319,7 +274,7 @@ function dragSplit(handle, onDelta) {
   handle.addEventListener('pointerdown', (e) => {
     e.preventDefault();
     let lx = e.clientX, ly = e.clientY;
-    try { handle.setPointerCapture(e.pointerId); } catch { /* fine */ }
+    try { handle.setPointerCapture(e.pointerId); } catch { }
     const move = (ev) => { onDelta(ev.clientX - lx, ev.clientY - ly); lx = ev.clientX; ly = ev.clientY; apply(); };
     const up = () => { handle.removeEventListener('pointermove', move); handle.removeEventListener('pointerup', up); save(); };
     handle.addEventListener('pointermove', move); handle.addEventListener('pointerup', up);
@@ -331,20 +286,17 @@ function paintTools() {
   for (const b of els.tools.querySelectorAll('.edit-tool')) b.classList.toggle('on', b.dataset.tool === getTool());
 }
 
-/** The dock in builder mode: folded (the default) it shows the ∃, the ⋯ and the wrench; open, every panel button that
- *  fits above the tools (HUD Panels ▾ has them all). Returns the dock's bottom edge. */
 const TOOLS_H = () => TOOLS.length * 36 + 16;
 let dockOpen = false;
-try { dockOpen = localStorage.getItem('ew.edit.dock') === 'open'; } catch { /* no storage: folded */ }
+try { dockOpen = localStorage.getItem('ew.edit.dock') === 'open'; } catch { }
 function fitDock(TOP) {
   const dock = document.getElementById('dock'); if (!dock) return TOP;
   const wrench = dock.querySelector('button[data-toggles="edit"]');
   let more = dock.querySelector('.dock-more');
   if (!more) {
-    // three dots, drawn (a glyph's ⋯ is a few pixels tall)
     more = document.createElement('button'); more.className = 'dock-more'; more.title = 'more panels';
     more.innerHTML = '<svg width="20" height="6" viewBox="0 0 20 6" aria-hidden="true"><circle cx="3" cy="3" r="2.4" fill="currentColor"/><circle cx="10" cy="3" r="2.4" fill="currentColor"/><circle cx="17" cy="3" r="2.4" fill="currentColor"/></svg>';
-    more.onclick = (e) => { e.stopPropagation(); dockOpen = !dockOpen; try { localStorage.setItem('ew.edit.dock', dockOpen ? 'open' : 'folded'); } catch { /* no storage */ } apply(); };
+    more.onclick = (e) => { e.stopPropagation(); dockOpen = !dockOpen; try { localStorage.setItem('ew.edit.dock', dockOpen ? 'open' : 'folded'); } catch { } apply(); };
     dock.insertBefore(more, wrench ?? dock.querySelector('.dock-grip'));
   }
   for (const b of dock.querySelectorAll('.edit-overflow')) b.classList.remove('edit-overflow');
@@ -366,7 +318,6 @@ function unfitDock() {
   for (const b of document.querySelectorAll('#dock .edit-overflow')) b.classList.remove('edit-overflow');
 }
 
-/** Lay the columns out from L; called on enter, on every splitter move, on resize. */
 function apply() {
   if (!els || !on) return;
   const { top, tools, left, right, split, lsplit, rsplit, tabs, rtabs, strip } = els;
@@ -375,23 +326,20 @@ function apply() {
   for (const b of rtabs.children) b.classList.toggle('on', b.dataset.tab === rtab);
   for (const [id] of RTABS) { const f = getFrame(id); if (f) f.el.style.flex = id === rtab ? '1 1 0' : ''; }
   const TOP = 40, RAIL = 48;
-  // the bar runs the full width; the rail starts under it, with the tools below the dock (fold what doesn't fit, then measure)
   top.style.cssText = `left:0; right:0; top:0; height:${TOP}px`;
   const dockBottom = fitDock(TOP);
   tools.style.cssText = `left:0; top:${TOP}px; bottom:0; width:${RAIL}px; padding-top:${Math.max(46, Math.round(dockBottom - TOP + 8))}px`;
   strip.style.cssText = `left:${RAIL + Math.round(L.leftW)}px; right:${Math.round(L.rightW)}px; top:${TOP}px`;
-  els.vbar.style.cssText = `left:${RAIL + Math.round(L.leftW) + 8}px; top:${TOP + 8 + (els.strip.hidden ? 0 : 30)}px`;   // under the armed-tool strip when one shows
+  els.vbar.style.cssText = `left:${RAIL + Math.round(L.leftW) + 8}px; top:${TOP + 8 + (els.strip.hidden ? 0 : 30)}px`;
   const leftW = Math.round(L.leftW), rightW = Math.round(L.rightW);
   left.style.cssText = `left:${RAIL}px; top:${TOP}px; bottom:0; width:${leftW}px`;
   right.style.cssText = `right:0; top:${TOP}px; bottom:0; width:${rightW}px`;
   lsplit.style.cssText = `left:${RAIL + leftW - 3}px; top:${TOP}px; bottom:0`;
   rsplit.style.cssText = `right:${rightW - 3}px; top:${TOP}px; bottom:0`;
-  // fixed chrome outside the columns (toasts, the hint bar) reads the viewport's edges from these
   document.body.style.setProperty('--edit-left-edge', `${RAIL + leftW}px`);
   document.body.style.setProperty('--edit-right-w', `${rightW}px`);
   const chat = getFrame('chat');
   const chatOn = !!chat?.visible;
-  // the top pane (tabs + the picked frame) takes leftSplit of the column when chat shows, all of it otherwise
   const tab = TABS.some(([id]) => id === L.leftTab) && getFrame(L.leftTab) ? L.leftTab : 'build';
   left.dataset.tab = tab;
   for (const b of tabs.children) b.classList.toggle('on', b.dataset.tab === tab);
@@ -404,38 +352,34 @@ function apply() {
 }
 
 let seatTimer = 0;
-// the HUD's own panels, not the workspace's columns (those dock into it) nor the World panel (parked separately)
 const WORKSPACE_OWN = new Set(['build', 'hierarchy', 'inspector', 'attributes', 'history', 'chat', 'world']);
 const loosePanels = () => allFrames().filter((f) => f?.id && !WORKSPACE_OWN.has(f.id) && typeof f.show === 'function');
 let playPanels = null;
 const PANELS_KEY = 'ew.edit.panels';
 function readPanels() { try { const v = JSON.parse(localStorage.getItem(PANELS_KEY) ?? '[]'); return Array.isArray(v) ? v.filter((x) => typeof x === 'string') : []; } catch { return []; } }
-function savePanels(ids) { try { localStorage.setItem(PANELS_KEY, JSON.stringify(ids)); } catch { /* private window: build mode starts bare next time */ } }
+function savePanels(ids) { try { localStorage.setItem(PANELS_KEY, JSON.stringify(ids)); } catch { } }
 function enter() {
   const { top, tools, left, right, lsplit, rsplit, tabs, rtabs } = build();
   on = true;
   for (const e of [top, tools, left, right, lsplit, rsplit]) e.hidden = false;
   els.vbar.hidden = false;
   document.body.classList.add('edit-workspace');
-  bus.emit('dock-moved');   // the ∃ just moved into the corner: re-seat its glyphs now (mictoggle.placeMic listens)
+  bus.emit('dock-moved');
   const bd = getFrame('build'), h = getFrame('hierarchy'), i = getFrame('inspector'), c = getFrame('chat');
   bd?.dock(left); h?.dock(left);
-  left.prepend(tabs, ...[bd?.el, h?.el].filter(Boolean));   // tabs, then both pages, above the splitter
+  left.prepend(tabs, ...[bd?.el, h?.el].filter(Boolean));
   const hs = getFrame('history'), at = getFrame('attributes');
   i?.dock(right); at?.dock(right); hs?.dock(right);
-  right.prepend(rtabs, ...[i?.el, at?.el, hs?.el].filter(Boolean));   // tabs, then the pages
+  right.prepend(rtabs, ...[i?.el, at?.el, hs?.el].filter(Boolean));
   if (c) { prevChat = c.visible; c.dock(left); if (!c.visible) c.show(); }
-  // each mode keeps its own open panels (Blender's workspaces): play's are put away and remembered, edit's last set comes back
   playPanels = loosePanels().filter((f) => f.visible).map((f) => f.id);
   for (const f of loosePanels()) if (f.visible) f.hide();
   for (const id of readPanels()) getFrame(id)?.show();
-  // the World panel floats where the Inspector column now is: park it, exit restores it
   const w = getFrame('world');
   prevWorld = !!w?.visible;
   if (w?.visible) w.hide();
   apply();
-  // the glyphs re-seat on the next frame (mictoggle hears build-mode too); measure once they have
-  requestAnimationFrame(() => requestAnimationFrame(() => { fitSeat(); placeStatusChips(); }));   // the chips continue past the menus
+  requestAnimationFrame(() => requestAnimationFrame(() => { fitSeat(); placeStatusChips(); }));
   clearInterval(seatTimer); seatTimer = setInterval(() => { fitSeat(); apply(); }, 1000);
 }
 function exit() {
@@ -447,12 +391,12 @@ function exit() {
   els.vbar.hidden = true;
   document.body.classList.remove('edit-workspace');
   unfitDock();
-  bus.emit('dock-moved');   // …and back beside the HUD's ∃
+  bus.emit('dock-moved');
   setShade('shaded');
-  if (isolating()) setIsolate(null, (id) => replica.st?.entities?.[id]?.c?.parent?.to ?? null, Object.keys(replica.st?.entities ?? {}));   // the view is whole again outside build mode
+  if (isolating()) setIsolate(null, (id) => replica.st?.entities?.[id]?.c?.parent?.to ?? null, Object.keys(replica.st?.entities ?? {}));
   const c = getFrame('chat');
   for (const f of [getFrame('build'), getFrame('hierarchy'), getFrame('inspector'), getFrame('attributes'), getFrame('history'), c]) { if (f) { f.el.style.flex = ''; f.undock(); } }
-  if (c && prevChat != null) c[prevChat ? 'show' : 'hide']();   // exactly as it was before the workspace
+  if (c && prevChat != null) c[prevChat ? 'show' : 'hide']();
   savePanels(loosePanels().filter((f) => f.visible).map((f) => f.id));
   for (const f of loosePanels()) if (f.visible) f.hide();
   for (const id of playPanels ?? []) getFrame(id)?.show();
@@ -460,15 +404,13 @@ function exit() {
   if (prevWorld) getFrame('world')?.show();
   prevChat = prevWorld = null;
   closeMenus();
-  placeStatusChips();   // back beside the HUD's ∃
+  placeStatusChips();
 }
 
 export function initEditLayout() {
   bus.on('build-mode', (v) => (v ? enter() : exit()));
-  // tool hotkeys live in build.js's key router
   return { apply, isOn: () => on };
 }
 
-/** harness window */
 export const editLayoutDebug = () => ({ on, layout: { ...L }, tool: getTool(), tab: els?.left.dataset.tab ?? null,
   docked: allFrames().filter((f) => f.docked).map((f) => f.id) });

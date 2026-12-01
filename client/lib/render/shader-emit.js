@@ -1,19 +1,11 @@
-// shader-emit — a checked shader graph (shared/shaderlang.js compileShader) as the renderer's nodes. One node per graph
-// node, nothing else: every type is already settled by the checker, so what is built here is valid on WebGPU and WebGL 2
-// alike. Takes TSL and THREE as arguments (no import of core.js), so test/client/shader-emit-test.ts builds every
-// function headlessly. The reader that puts the result on a material is ../realize/shader-draft.js.
-
 const BIN = { '+': 'add', '-': 'sub', '*': 'mul', '/': 'div', '%': 'mod', '<': 'lessThan', '>': 'greaterThan', '<=': 'lessThanEqual',
   '>=': 'greaterThanEqual', '==': 'equal', '!=': 'notEqual', '&&': 'and', '||': 'or' };
-// the functions that are the renderer's own, by its name for them
 const SAME = ['sin', 'cos', 'tan', 'asin', 'acos', 'exp', 'exp2', 'log', 'log2', 'sqrt', 'abs', 'sign', 'floor', 'ceil', 'round', 'trunc', 'fract',
   'radians', 'degrees', 'saturate', 'atan', 'pow', 'mod', 'min', 'max', 'step', 'clamp', 'mix', 'smoothstep', 'length', 'distance', 'normalize',
   'cross', 'reflect', 'refract', 'dFdx', 'dFdy', 'fwidth', 'luminance'];
 
-/** The functions, each as (T, args, argTypes) → node. Exported so the tests can hold it to shaderlang's list. */
 export function shaderFunctions(T) {
   const { float, vec2, vec3, vec4 } = T;
-  // a noise field is read at a 2D or 3D point: a single number walks along x
   const pt = (a, t) => (t === 'float' ? vec2(a, 0) : a);
   const pt3 = (a, t) => (t === 'float' ? vec3(a, 0, 0) : t === 'vec2' ? vec3(a, 0) : a);
   const K = { float: 127.1, vec2: vec2(127.1, 311.7), vec3: vec3(127.1, 311.7, 74.7), vec4: vec4(127.1, 311.7, 74.7, 269.5) };
@@ -26,11 +18,9 @@ export function shaderFunctions(T) {
     worley: ([a], [t]) => T.mx_worley_noise_float(pt(a, t)),
     fbm: ([a, octaves, lacunarity, gain], [t]) => T.mx_fractal_noise_float(pt3(a, t), octaves ?? 4, lacunarity ?? 2, gain ?? 0.5),
     hash: ([a], [t]) => T.fract(T.sin(t === 'float' ? a.mul(K.float) : T.dot(a, K[t])).mul(43758.5453)),
-    // hsv(h, s, v) or hsv(vec3): hue 0…1 round the wheel
     hsv: (a) => { const [h, s, v] = a.length === 1 ? [a[0].x, a[0].y, a[0].z] : a;
       return T.mix(vec3(1), T.clamp(T.abs(T.fract(vec3(h).add(vec3(1, 2 / 3, 1 / 3))).mul(6).sub(3)).sub(1), 0, 1), s).mul(v); },
     rotate: ([p, a]) => { const c = T.cos(a), s = T.sin(a); return vec2(p.x.mul(c).sub(p.y.mul(s)), p.x.mul(s).add(p.y.mul(c))); },
-    // the rim: 0 facing the eye, 1 edge-on, sharpened by the power (5 when none is given)
     fresnel: ([power]) => T.pow(float(1).sub(T.saturate(T.dot(T.normalView, T.positionViewDirection))), power ?? 5),
   };
 }

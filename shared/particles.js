@@ -1,13 +1,9 @@
-// particles — how a `particles` component READS: the prose line a text-tier resident gets for an emitter, and the
-// begin / change / end narration of a live change. What a value MEANS is shared/particle_effects.js; the simulation is
-// shared/particlesim.js. Pure; shared by mcpl/agent-senses.ts and shared/a11y.js. Tests: test/client/particles-test.ts.
 import { ESSENTIALS, ESSENTIAL_NAMES, instanceOf, effectBlobName, effectFor, hashSeed, QUALITY_TIERS, essentialNameOf } from './particle_effects.js';
 import { quoted } from './text.js';
 
 export { hashSeed, QUALITY_TIERS };
-/** The Essentials and how each reads (the first protocol's presets, now documents). */
 export const PARTICLE_PRESETS = Object.freeze(Object.fromEntries(ESSENTIAL_NAMES.map((k) => [k, { count: ESSENTIALS[k].emitters[0].spawn.amount, reads: ESSENTIALS[k].reads }])));
-export const PARTICLE_MAX_COUNT = 4000;   // EFFECT_LIMITS.amount: main's motes (3,000) fit
+export const PARTICLE_MAX_COUNT = 4000;
 
 export { mulberry32 } from './rand.js';
 /** The emitter's seed: the authored one, else derived from the entity id and the effect (so every client and replay agrees). */
@@ -24,8 +20,6 @@ export function drawnCount(amount, ratio = 1, tier = 'auto') {
 }
 
 const short = (addr) => `${addr.replace(/^eido:sha256\//, 'sha256:').slice(0, 19)}…`;
-/** What an effect reads as: an Essential's own words; a stored document's `reads` (author text, quoted as data) when the
- *  reader has it; else its address, shortened. */
 function readsAs(effect, lookup) {
   if (typeof effect !== 'string' || !effect) return 'something';
   const ess = essentialNameOf(effect); if (ess) return ESSENTIALS[ess].reads;
@@ -47,7 +41,6 @@ export function describeParticles(data, { lookup = () => null } = {}) {
   const o = Array.isArray(inst.at) && inst.at.length === 3 && inst.at.every((n) => typeof n === 'number' && Number.isFinite(n)) ? inst.at : null;
   bits.push(`local origin [${(o ?? [0, 0, 0]).join(', ')}]`);
   if (typeof inst.part === 'string') bits.push(`on its ${quoted(inst.part, 64)}`);
-  // a scaled emitter says so (a candle flame is not a bonfire); at its own size nothing is claimed
   if (typeof inst.scale === 'number' && Number.isFinite(inst.scale) && inst.scale !== 1) bits.push(`scale ${+inst.scale.toPrecision(3)}`);
   if (!known && !effectBlobName(inst.effect)) bits.push('effect unknown to this client');
   bits.push(inst.playing === false ? 'stopped' : 'active');

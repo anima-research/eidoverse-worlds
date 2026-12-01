@@ -1,16 +1,11 @@
-// hiddenbump — what my body bumps that I hid with the eye. A thing hidden in my view is not drawn and not
-// pickable, but it stays SOLID: my body still collides with it. So walking into it is never a mystery: while my body
-// touches one, a hazy outline of its collider fades in with a crossed-out eye over it ("you hid this"), and it fades out
-// after the contact ends. Mine only: nothing here is sent or logged, and its sound is not touched.
 import { THREE, scene } from '../core.js';
 import { stroke as strokeIcon } from '../ui/icons.js';
 import { frameOf } from '../colliders.js';
 import { outOfMyView } from '../edit/myview.js';
 
-const FADE_IN = 0.25, HOLD = 0.6, FADE_OUT = 0.8;   // seconds
-const TINT = 0xb08ad8;   // edit/theme.js's `mine`: the colour of "only you"
+const FADE_IN = 0.25, HOLD = 0.6, FADE_OUT = 0.8;
+const TINT = 0xb08ad8;
 
-/** One step of a mark's opacity: touching, it rises to 1 over FADE_IN; untouched, it holds HOLD s, then falls over FADE_OUT. */
 function stepMark(m, touching, dt) {
   if (touching) { m.since = 0; m.a = Math.min(1, m.a + dt / FADE_IN); }
   else { m.since += dt; if (m.since > HOLD) m.a = Math.max(0, m.a - dt / FADE_OUT); }
@@ -23,7 +18,7 @@ function eyeTexture() {
   const c = document.createElement('canvas'); c.width = c.height = 128;
   const g = c.getContext('2d');
   g.translate(64, 64);
-  g.strokeStyle = 'rgba(10,8,16,0.85)'; strokeIcon(g, 'eyeOff', 96, 14);   // a dark halo, so it reads on sky and on snow
+  g.strokeStyle = 'rgba(10,8,16,0.85)'; strokeIcon(g, 'eyeOff', 96, 14);
   g.strokeStyle = '#ffffff'; strokeIcon(g, 'eyeOff', 96, 7);
   eyeTex = new THREE.CanvasTexture(c); eyeTex.colorSpace = THREE.SRGBColorSpace;
   return eyeTex;
@@ -34,7 +29,7 @@ const EDGES = new THREE.EdgesGeometry(UNIT);
 function makeMark() {
   const group = new THREE.Group(); group.name = 'hidden-bump'; group.renderOrder = 999;
   const shell = new THREE.Group(); group.add(shell);
-  const lines = [1, 1.04, 1.08].map((k, i) => {   // three nested edges, each fainter: a haze, not a wireframe
+  const lines = [1, 1.04, 1.08].map((k, i) => {
     const l = new THREE.LineSegments(EDGES, new THREE.LineBasicMaterial({ color: TINT, transparent: true, opacity: 0, depthWrite: false }));
     l.scale.setScalar(k); l.userData.peak = [0.85, 0.4, 0.18][i]; shell.add(l); return l; });
   const fill = new THREE.Mesh(UNIT, new THREE.MeshBasicMaterial({ color: TINT, transparent: true, opacity: 0, depthWrite: false, side: THREE.DoubleSide }));
@@ -54,7 +49,7 @@ function place(m, entry) {
   m.eye.position.set(m.shell.position.x, max.y * s + 0.3, m.shell.position.z);
 }
 
-const marks = new Map();   // collider entry → its mark
+const marks = new Map();
 /** Each frame, after my body's collision: `touched` is colliders.lastContacts(). */
 export function bumpTick(touched, dt) {
   const now = new Set();
