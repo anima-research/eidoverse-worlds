@@ -52,7 +52,7 @@ export function meshes(obj) {
   return out;
 }
 // a plain stand-in (realize/shaderbudget.js) is never "the model's own": read through it to what it stands in for
-const ownOf = (m) => m?.userData?.shaderFallbackOf ?? m;
+const ownOf = (m) => globalThis.__syncGate?.ownOf?.(m) ?? m;
 const origOf = (mesh) => (mesh.userData.__matOrig ??= (Array.isArray(mesh.material) ? mesh.material : [mesh.material]).map(ownOf));
 
 // one slot name per distinct original material, in first-seen order; two with one name are numbered (the card and the

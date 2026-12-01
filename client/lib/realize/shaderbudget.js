@@ -13,7 +13,7 @@
 //      refused material to the world's flight recorder, where an agent reads it (world_debug) — parity with the chip.
 
 import { THREE } from '../core.js';
-import { bus, tee } from '../base.js';
+import { bus, tee, CONFIG } from '../base.js';
 import { net, replica, sendShaderRefused } from '../net.js';
 import { onWorldChange } from '../state.js';
 import { resolveVersioned } from '../../../shared/protocol/componentspec.js';
@@ -24,8 +24,11 @@ const gate = () => globalThis.__syncGate ?? null;
 export function shaderBudgetState() {
   const g = gate(); if (!g) return null;
   const refused = g.refusals;
+  const plainOnes = refused.filter((r) => !r.sky);
+  // plainKB: the budget the last of them was refused under (a later raise doesn't redraw them: the chip says the limit of then)
   return { kb: g.budgetKB, source: g.budgetSource, defaultKB: g.defaultKB, worldKB: g.worldKB(), safeBoot: g.safeBoot,
-    refused: refused.length, sky: refused.filter((r) => r.sky).length, largestKB: Math.ceil(Math.max(0, ...refused.map((r) => Math.max(r.vs, r.fs))) / 1000) };
+    refused: refused.length, sky: refused.length - plainOnes.length, plainKB: plainOnes.at(-1)?.budgetKB ?? g.budgetKB,
+    skyKB: refused.filter((r) => r.sky).at(-1)?.budgetKB ?? g.budgetKB };
 }
 
 function worldKB() {
@@ -35,14 +38,14 @@ function worldKB() {
 
 // ---- 2. the plain fallback
 const plain = new WeakMap();   // refused material → its flat stand-in
+const standsFor = new WeakMap();   // stand-in → the material it stands in for (never in userData: a clone would serialize it)
 function plainFor(src) {
   let f = plain.get(src); if (f) return f;
   f = new THREE.MeshBasicNodeMaterial({ color: src?.color?.isColor ? src.color.clone() : new THREE.Color(0x8a9099),   // the stand-in box's grey
     side: src?.side ?? THREE.FrontSide, transparent: !!src?.transparent, opacity: src?.opacity ?? 1 });
   f.name = `plain:${src?.name ?? ''}`.slice(0, 64);
   f.userData.shaderFallback = true;
-  f.userData.shaderFallbackOf = src;   // what it stands in for: a reader of "the model's own material" reads through it
-  plain.set(src, f);
+  plain.set(src, f); standsFor.set(f, src);
   return f;
 }
 function swapPlain({ object: o, material: m }) {
@@ -59,13 +62,18 @@ function swapPlain({ object: o, material: m }) {
  *  material that may have been refused maps it through this (material_draft.js applyMaterials), or the object would
  *  meet three's cached dead render object and never be drawn. */
 export const drawable = (mat) => (mat && !mat.userData?.shaderFallback && gate()?.isRefused?.(mat) ? plainFor(mat) : mat);
+/** A reader of "the model's own material" reads through a stand-in to what it stands in for; anything else is itself. */
+export const ownOf = (mat) => standsFor.get(mat) ?? mat;
 
 // ---- 3. the agent's half: one line per refused material in the world's flight recorder
 const entityOf = (o) => { for (let n = o, d = 0; n && d < 32; n = n.parent, d++) if (n.userData?.entityId != null) return n.userData.entityId; return null; };
-// paced at one a second (the server records at most 10 in 10 s and 32 a connection), the same shader on many things once
+// paced at one a second (the server records at most 10 in 10 s and 32 a connection), the same shader on many things once.
+// Each is tagged with the world it happened in: one still queued when the page travels is dropped, never told to the next.
 const unsent = [], sentKeys = new Set();
+let worldNow = null;
 let pacing = null;
 function flush() {
+  while (unsent.length && unsent[0].world !== CONFIG.world) unsent.shift();
   if (pacing || !unsent.length) return;
   if (!sendShaderRefused(unsent[0])) return;   // not joined: the 'net' event retries
   unsent.shift();
@@ -84,16 +92,24 @@ function announce() {
 export function initShaderBudget() {
   const g = gate(); if (!g) return false;   // WebGPU: nothing is gated
   g.fallback = swapPlain;
-  g.drawable = drawable;   // for material_draft.js, which reaches it through the gate (importing this module would pull net.js into its tests)
+  g.drawable = drawable; g.ownOf = ownOf;   // for material_draft.js and instances-draft.js, which reach them through the gate (importing this module would pull net.js into their tests)
   g.listeners.push((rec) => {
     const o = rec.object, m = rec.material;
     const what = `${o?.type ?? '?'} ${o?.name || ''} ${m?.type ?? '?'}`.replace(/\s+/g, ' ').trim(), key = `${what}|${rec.vs}|${rec.fs}`;
-    if (!sentKeys.has(key) && sentKeys.size < 32) { sentKeys.add(key); unsent.push({ id: entityOf(o), what, vs: rec.vs, fs: rec.fs, budget: rec.budgetKB }); }
+    // not a world's refusal when the page set its own budget (?shaderkb) or a safe boot overrode the world's: the
+    // recorder would tell agents the world allows less than it does
+    const own = g.budgetSource === 'param' || g.budgetSource === 'safe';
+    if (!own && !sentKeys.has(key) && sentKeys.size < 32) { sentKeys.add(key); unsent.push({ world: CONFIG.world, id: entityOf(o), what, vs: rec.vs, fs: rec.fs, budget: rec.budgetKB, sky: !!rec.sky }); }
     flush();
     announce();
   });
   const feed = () => { g.setWorldKB(worldKB()); announce(); };
-  onWorldChange((ev) => { if (ev.type === 'reset') unsent.length = 0; if (ev.type === 'hydrated' || ev.type === 'reset') feed(); });   // a line never lands in the next world's recorder
+  onWorldChange((ev) => {
+    if (ev.type !== 'hydrated' && ev.type !== 'reset') return;
+    // another world (a travel, a roaming renderer's rejoin): its refusals are its own, counted and told afresh
+    if (ev.type === 'hydrated' && worldNow !== null && worldNow !== CONFIG.world) { unsent.length = 0; sentKeys.clear(); g.refusals.length = 0; }
+    if (ev.type === 'hydrated') { worldNow = CONFIG.world; feed(); g.consumeSafe?.(); } else feed();
+  });
   bus.on('log-applied', feed);
   bus.on('net', () => { if (net.joined) flush(); });
   feed();

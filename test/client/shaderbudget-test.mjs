@@ -13,7 +13,7 @@
 //   bun test/client/shaderbudget-test.mjs
 import { suite } from '../gate/suite.ts';
 import { SHADER_KB, effectiveShaderKB } from '../../shared/shaderbudget.js';
-import { installSyncGate, markInflight, clearInflight, noteContextLost, takeSafeBoot, pruneMarks, INFLIGHT_KEY, SAFE_KEY, STALE_MS } from '../../client/lib/render/syncgate.js';
+import { installSyncGate, markInflight, clearInflight, noteContextLost, readSafeBoot, clearSafeBoot, pruneMarks, INFLIGHT_KEY, SAFE_KEY, STALE_MS } from '../../client/lib/render/syncgate.js';
 import { CAPACITY, CAPACITY_CEILING } from '../../shared/protocol/authority/capacity.js';
 import { COMPONENTS } from '../../shared/protocol/componentspec.js';
 
@@ -108,6 +108,7 @@ function rig({ budgetParam = null, store = new Store(), parallel = true } = {}) 
   const ro2 = { object: { type: 'Mesh', name: 'later', userData: {} }, material: { name: 'other', type: 'T' }, pipeline: { cacheKey: 'k2', vertexProgram: ro.pipeline.vertexProgram, fragmentProgram: ro.pipeline.fragmentProgram } };
   r.build(ro2);
   ok('W5 a stage refused before a raise stays refused (three cached it with no GL shader): its next pipeline is refused, not linked', r.calls.link === 0 && r.g.isRefused(ro2.material), r.calls);
+  ok('W6 …and is told under the budget it was refused at (256), not the new 1000 (a report against 1000 would not be a refusal)', r.g.refusedOf(ro2.material)?.budgetKB === 256, r.g.refusedOf(ro2.material));
 }
 { // M: recovery marks
   const store = new Store();
@@ -124,8 +125,11 @@ function rig({ budgetParam = null, store = new Store(), parallel = true } = {}) 
   // the next boot: installs on the same tab's storage, the world still asks 1000
   const r2 = rig({ store }); r2.g.setWorldKB(1000);
   ok('M4 that boot uses the default, not the world\'s 1000, and says why', r2.g.safeBoot === true && r2.g.budgetKB === 256 && r2.g.budgetSource === 'safe' && r2.lines.some((l) => /last graphics reset hit while a shader over 256 KB compiled/.test(l)), { kb: r2.g.budgetKB, src: r2.g.budgetSource, lines: r2.lines });
+  const r2b = rig({ store });
+  ok('M4b a recovery page that dies before it learns the world\'s number leaves the next boot safe too', r2b.g.safeBoot === true);
+  r2b.g.setWorldKB(1000); r2b.g.consumeSafe();   // hydrated: the world's number is known
   const r3 = rig({ store }); r3.g.setWorldKB(1000);
-  ok('M5 …once: the boot after it uses the world\'s number again', r3.g.safeBoot === false && r3.g.budgetKB === 1000 && r3.g.budgetSource === 'world');
+  ok('M5 …once it has: the boot after it uses the world\'s number again', r3.g.safeBoot === false && r3.g.budgetKB === 1000 && r3.g.budgetSource === 'world');
   const small = { name: 'small', type: 'T' };
   r3.build(r3.object(small, 5, 200));
   ok('M6 a program under the default is never marked; a loss without a mark changes nothing', store.getItem(INFLIGHT_KEY) === null && noteContextLost(store) === false && store.getItem(SAFE_KEY) === null);
@@ -138,17 +142,34 @@ function rig({ budgetParam = null, store = new Store(), parallel = true } = {}) 
   // …unless it returned because the context died under it ('webglcontextlost' comes a task later, and must find the mark)
   const r6 = rig({ store, parallel: false }); r6.g.setWorldKB(1000); r6.be.gl = { isContextLost: () => true };
   r6.build(r6.object({ name: 'c', type: 'T' }, 5, 300));
-  ok('M8b a blocking link cut short by a lost context keeps its mark, so the loss is blamed on it', r6.g.noteContextLost() === true && takeSafeBoot(store) === true);
-  store.removeItem(INFLIGHT_KEY);
-  // another page's marks (a refresh mid-link): they count for STALE_MS after they were set, then not, and boot prunes them
+  ok('M8b a blocking link cut short by a lost context keeps its mark, so the loss is blamed on it', r6.g.noteContextLost() === true && readSafeBoot(store) === true);
+  clearSafeBoot(store); store.removeItem(INFLIGHT_KEY);
+  // …and the same through compileAsync with no extension (three links in place and adds no promise)
+  const r7 = rig({ store, parallel: false }); r7.g.setWorldKB(1000); r7.be.gl = { isContextLost: () => true };
+  r7.build(r7.object({ name: 'd', type: 'T' }, 5, 300), []);
+  ok('M8c a compileAsync link cut short by a lost context keeps its mark too', r7.g.noteContextLost() === true);
+  clearSafeBoot(store); store.removeItem(INFLIGHT_KEY);
+  // another page's mark: a refresh four minutes into a nine-minute link (the program was submitted long ago)
   const t = Date.now();
-  markInflight(store, 'other:1', t - 1000);
-  ok('M9 another page\'s fresh mark explains a loss here (a refresh mid-link)', noteContextLost(store, 'mine', t) === true && takeSafeBoot(store));
-  ok('M9b …an old one does not, and boot prunes it', noteContextLost(store, 'mine', t + STALE_MS) === false && pruneMarks(store, t + STALE_MS) === 1 && store.getItem(INFLIGHT_KEY) === null);
-  markInflight(store, 'mine:1', t - 10 * STALE_MS);
-  ok('M9c this page\'s own mark counts however long its link has run (a cold link takes minutes)', noteContextLost(store, 'mine', t) === true && takeSafeBoot(store));
-  clearInflight(store, 'mine:1');
+  markInflight(store, 'other:1', t - 4 * 60000);
+  pruneMarks(store, 'mine', t);   // this boot finds it
+  ok('M9 another page\'s mark counts from when this boot found it, not from when its compile began: a loss 95 s in is blamed on it',
+    noteContextLost(store, 'mine', t + 95000) === true && readSafeBoot(store));
+  clearSafeBoot(store);
+  ok('M9b …past STALE_MS after it was found it doesn\'t, and a boot then prunes it', noteContextLost(store, 'mine', t + STALE_MS) === false && pruneMarks(store, 'mine', t + STALE_MS) === 1 && store.getItem(INFLIGHT_KEY) === null);
+  markInflight(store, 'other:2', t - 60000);
+  ok('M9c a mark no boot has found yet (another live page\'s) counts', noteContextLost(store, 'mine', t) === true);
+  clearSafeBoot(store); store.removeItem(INFLIGHT_KEY);
+  markInflight(store, 'mine:1', t - 10 * STALE_MS); pruneMarks(store, 'mine', t + 10 * STALE_MS);
+  ok('M9d this page\'s own mark counts however long its link has run (a cold link takes minutes), and no boot prunes it', noteContextLost(store, 'mine', t + 10 * STALE_MS) === true && store.getItem(INFLIGHT_KEY) !== null);
+  clearSafeBoot(store); clearInflight(store, 'mine:1');
   ok('M10 storage that throws costs only the hint, never the page', (() => { const bad = { getItem() { throw new Error('x'); }, setItem() { throw new Error('x'); }, removeItem() { throw new Error('x'); } };
-    markInflight(bad, 'a'); clearInflight(bad, 'a'); return noteContextLost(bad) === false && takeSafeBoot(bad) === false; })());
+    markInflight(bad, 'a'); clearInflight(bad, 'a'); pruneMarks(bad); return noteContextLost(bad) === false && readSafeBoot(bad) === false; })());
+  const full = new Store(); markInflight(full, 'p:1'); full.setItem = () => {};   // a quota-full store: the write is dropped
+  ok('M10b a safe flag that couldn\'t be written is not reported as written', noteContextLost(full, 'p') === false);
+  ok('M10c a page whose sessionStorage access throws still gets the gate', (() => { const d = Object.getOwnPropertyDescriptor(globalThis, 'sessionStorage');
+    Object.defineProperty(globalThis, 'sessionStorage', { configurable: true, get() { throw new Error('SecurityError'); } });
+    try { const g = installSyncGate({ backend: { createProgram() {}, createRenderPipeline() {} }, getRenderTarget: () => null }, {}); return !!g && g.budgetKB === 256; }
+    catch { return false; } finally { if (d) Object.defineProperty(globalThis, 'sessionStorage', d); else delete globalThis.sessionStorage; } })());
 }
 S.done();

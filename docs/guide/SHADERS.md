@@ -198,8 +198,8 @@ over the world's limit doesn't compile it: a giant shader can take minutes to co
 meanwhile freezes the whole browser. The limit is `@world.capacity.shaderKB`, in KB of the source the renderer
 generates for one stage (vertex or fragment), not the length of your `code`; absent, it is the engine's default
 (256 KB, which `schema` reports). A thing whose shader is refused shows its own material, as it does for code that
-doesn't compile; anything else refused is drawn with a plain colour. The viewer's status chip says so, and each refusal
+doesn't compile; anything else refused is drawn with a plain colour. The viewer's status chip says so, and the refusal
 is a `shader` line in the flight recorder (`world_debug {kinds: ['shader']}`), naming whose client, the thing and the
-size. The owner may raise the limit, with no ceiling (`set {id: '@world', component: 'capacity', value: {shaderKB: n},
+size. The same shader is recorded once per world every 10 minutes, whoever's client refused it. The owner may raise the limit, with no ceiling (`set {id: '@world', component: 'capacity', value: {shaderKB: n},
 merge: true}`, or World Settings › World › Capacity); a raised limit lets the shader compile again, and its risk, on
 every WebGL visitor's machine. A change applies to shaders built after it, so reload to see it. WebGPU isn't limited.

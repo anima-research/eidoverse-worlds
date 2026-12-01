@@ -561,6 +561,7 @@ async function finishSky(api) {
     try { await ensureSkyBake(); } catch (e) { report('sky bake', e); } finally { late.end(); }
     if (bakedActive()) await whenBakeReady();
     if (skyApi !== api) return;
+    if (refusedBuild === api) return keepRefusedRung(api);   // the late bake refused: the fall owns the sky
   }
   if (!bakedActive()) releaseLiveDomes();   // compiled above: safe to show
   interimFor = null;
@@ -866,14 +867,16 @@ function onShaderRefused(rec) {
   const kb = Math.ceil(Math.max(rec.vs, rec.fs) / 1000), lim = rec.budgetKB;
   if (cloudQuality !== 'off') {
     refusedRung = 'cloudless';
+    // the VR cap's pending flip and its restore at exit would only bring the refused tiers back
+    clearCapWait(); heldQuality = null; if (xrCappedFrom) { xrCappedFrom = null; bus.emit('cloud-cap', null); }
     teeNow(`[sky] the ${cloudQuality} cloud shader (${kb} KB) is over this world's shader budget (${lim} KB, WebGL): cloudless for this visit`);
-    bus.emit('sky-degraded', { msg: `Clouds are off on this visit: the cloud shader is ${kb} KB, and this world allows ${lim} KB per shader on WebGL.`, shader: true });
+    bus.emit('sky-degraded', { msg: `Clouds are off on this visit. The engine's own cloud shader is ${kb} KB, over the WebGL limit of ${lim} KB per shader. The clouds come back when a smaller sky ships with the engine.`, shader: true });
     // capFlip: in a headset too (held until exit, the sky would stay undrawn meanwhile)
     setTimeout(() => { if (skyApi === api) setCloudQuality('off', { persist: false, capFlip: true }).catch((e) => report('sky cloudless (shader budget)', e)); }, 0);
   } else {
     refusedRung = 'gradient';
     teeNow(`[sky] the cloudless sky's shader (${kb} KB) is over this world's shader budget (${lim} KB, WebGL): the plain gradient stands in`);
-    bus.emit('sky-degraded', { msg: `The sky is a plain gradient on this visit: its shader is ${kb} KB, and this world allows ${lim} KB per shader on WebGL.`, shader: true });
+    bus.emit('sky-degraded', { msg: `The sky is a plain gradient on this visit. The engine's own sky shader is ${kb} KB, over the WebGL limit of ${lim} KB per shader.`, shader: true });
     showInterimSky(skyInner?.uniforms);
   }
   return true;
@@ -1012,7 +1015,7 @@ async function runEnvBake() {
   let called = false;
   const adopt = ({ ok }) => {
     if (called) return; called = true;
-    if (!ok) return;
+    if (!ok || refusedBuild === api) return;   // refused over the shader budget: its target was never painted
     api.enableReflections?.({});   // the engine rebaked into its own target: re-point, then re-adopt
     adoptEnvironment();
   };

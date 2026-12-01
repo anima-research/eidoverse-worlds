@@ -2,7 +2,8 @@
 // call is counted by an init script on WebGL2RenderingContext.prototype, before any client code: shaderSource with each
 // source's length, compileShader, linkProgram.
 //
-//   plain     ?shaderkb=50: a lit thing and a second thing sharing its material are refused. No source over 50 KB ever
+//   plain     the world's capacity.shaderKB = 50 (the owner sets it; the page reloads under it): a lit thing and a second
+//             thing sharing its material are refused. No source over 50 KB ever
 //             reaches shaderSource (so neither compileShader nor linkProgram sees one); both wear the plain fallback, and
 //             the fallback DRAWS (a pixel of the thing's own red, unlit); the status chip says "graphics simplified"; the
 //             world's flight recorder holds a `shader` line naming the thing (what an agent reads with world_debug).
@@ -20,11 +21,14 @@
 //
 //   bun test/client/shaderbudget-probe.mjs [--mutate-no-fall]   (run under a memory guard: headless Chromium renders on the CPU)
 //   --mutate-no-fall: the sky's responder is removed before boot, so a refused sky never falls: the sky rows go red.
-import { launchBrowser, ownedWorld, checker, waitJoined, drawn } from '../harness/probe-harness.mjs';
+import { launchBrowser, ownedWorld, waitJoined, drawn } from '../harness/probe-harness.mjs';
+import { suite } from '../gate/suite.ts';
 import { tryUntil } from '../gate/wait.ts';
 
-const { check, done } = checker();
+const S = suite('probe');
+const check = (name, ok, extra = '') => S.check(name, ok, extra);
 const MUTATE_NO_FALL = process.argv.includes('--mutate-no-fall');
+const ARMS = new Set((process.env.SB_ARMS ?? 'plain,sky,recovery').split(','));   // SB_ARMS=plain: one arm, for a quick red/green
 // The pin is the measured size of a correctly marked lit material plus 5%: a material change that grows ordinary
 // programs shows up here, in review, long before it nears the 256 KB default. Measured 2026-12-01: 137,675 chars, the
 // same marked or not (the library's rewrap never reaches a mesh added this way); its size is its three maps, shadow
@@ -51,7 +55,8 @@ async function boot(name, { query = '', guardKB = 0, cloud = 'off', init = null 
   pg.on('pageerror', (e) => errs.push(String(e?.message ?? e)));
   await pg.addInitScript(spy, [guardKB, cloud]);
   if (init) await pg.addInitScript(init);
-  await pg.goto(`${world.origin}/?world=staging&name=${name}&key=${world.key}&lite=0${query}`, { waitUntil: 'domcontentloaded', timeout: 60000 });
+  // &webgl=1: the budget is WebGL's, and macOS's headless Chromium would otherwise take WebGPU (CI 142593234139: no GL call at all)
+  await pg.goto(`${world.origin}/?world=staging&name=${name}&key=${world.key}&lite=0&webgl=1${query}`, { waitUntil: 'domcontentloaded', timeout: 60000 });
   const reloads = await waitJoined(pg, { timeout: 120000 });
   await drawn(pg, 30);
   return { pg, errs, reloads };
@@ -60,10 +65,22 @@ const chip = (pg) => pg.evaluate(() => { const c = document.getElementById('stch
 const chipBody = (pg) => pg.evaluate(async () => { const c = document.getElementById('stchip-sky'); if (!c) return null; c.click(); await new Promise(requestAnimationFrame); const t = document.getElementById('stpop')?.textContent ?? ''; c.click(); return t; });
 const recorder = (pg) => pg.evaluate(async () => (await (await import('/lib/net.js')).requestDebug({ kinds: ['shader'] })).events ?? []);
 
+// a host whose Chromium gives no WebGL 2 context (the Windows runner's software flags: party-probe.ts says the same, and
+// CI 142593234266 waited 120 s for an engine that never came up) has nothing here to check: every row is n/a, said so
+const ROWS = ['P1', 'P2', 'P3', 'P4', 'P5', 'P6', 'P7', 'I1', 'F1', 'P8', 'S1', 'S2', 'S3', 'S4', 'S5', 'S6', 'S7', 'S8', 'RC1', 'RC2', 'RC3', 'RC4', 'RC5'];
+const webgl2 = await (async () => { const pg = await page(); try { return await pg.evaluate(() => !!document.createElement('canvas').getContext('webgl2')); } finally { await pg.close(); } })();
+
 let fatal = null;
-try {
+if (!webgl2) for (const id of ROWS) S.na(`${id} (WebGL only)`, 'this host\'s Chromium gives no WebGL 2 context, and the shader budget applies only to WebGL');
+else try {
   // ---------------------------------------------------------------- plain
-  { const { pg, errs } = await boot('sbplain', { query: '&shaderkb=50' });
+  // the plain arm runs on the WORLD's number (an owner's capacity.shaderKB = 50, the page reloaded under it): a page's own
+  // ?shaderkb is a lab knob, and its refusals are not reported to the world's recorder
+  if (ARMS.has('plain')) { const { pg, errs } = await boot(OWNER);
+    const set50 = await pg.evaluate(async () => (await import('/lib/net.js')).sendRequest('set', { id: '@world', component: 'capacity', value: { shaderKB: 50 }, merge: true }));
+    if (!set50?.ok) throw new Error(`capacity.shaderKB 50 refused: ${JSON.stringify(set50?.refused ?? set50)}`);
+    await pg.reload({ waitUntil: 'domcontentloaded', timeout: 60000 }); await waitJoined(pg, { timeout: 120000 }); await drawn(pg, 30);
+    await tryUntil('the world\'s 50 reached the gate', () => pg.evaluate(() => (globalThis.__syncGate?.budgetKB === 50 ? true : null)), { ms: 30000, step: 200 });
     const r = await pg.evaluate(async () => {
       const { THREE, scene, camera, renderer } = await import('/lib/core.js');
       const g = globalThis.__syncGate, G = globalThis.__glSpy, s0 = G.sources.length;
@@ -87,21 +104,50 @@ try {
         px, maxSource: Math.max(0, ...G.sources), newMax: Math.max(0, ...newSrc), compiles: G.compiles, links: G.links };
     });
     console.log('  plain:', JSON.stringify(r));
-    check('P1 ?shaderkb=50 is in force on this page', r.budget === 50 && r.source === 'param', r);
+    check('P1 the world\'s capacity.shaderKB = 50 is in force on this page', r.budget === 50 && r.source === 'world', r);
     check('P2 the lit material is refused, recorded with its sizes', r.refused && r.rec?.fs > 50000 && r.rec?.kb === 50, r.rec);
-    check('P3 no source over 50 KB ever reached shaderSource, so neither compileShader nor linkProgram had one to work on', r.maxSource <= 50000 && r.compiles > 0 && r.links > 0, { maxSource: r.maxSource, compiles: r.compiles, links: r.links });
+    // (before the join the page runs on the default: the world's number applies to what is built once it is known)
+    check('P3 once the world\'s 50 was known, no source over 50 KB reached shaderSource, so neither compileShader nor linkProgram had one to work on', r.newMax <= 50000 && r.compiles > 0 && r.links > 0, { newMax: r.newMax, compiles: r.compiles, links: r.links });
     check('P4 the thing and the thing sharing its material both wear the plain fallback (one material between them)', r.aPlain && r.bPlain && r.shared, r);
     check('P5 the fallback draws: the thing\'s own red, unlit', r.px[0] > 245 && r.px[1] < 40 && r.px[2] < 40, r.px);   // unlit: full red (a lit draw of it reads ~216, as main showed)
     const c = await tryUntil('the graphics chip', () => chip(pg).then((x) => (x?.label === 'graphics simplified' ? x : null)), { ms: 30000, step: 250 }).catch(() => null);
     const body = c ? await chipBody(pg) : null;
-    check('P6 the viewer is told: one amber chip, "graphics simplified", saying the limit and that WebGPU has none', c?.level === 'attn' && /too big for this world's WebGL limit of 50 KB per shader/.test(body ?? '') && /WebGPU has no such limit/.test(body ?? ''), { c, body });
-    const ev = (await tryUntil('a shader line in the flight recorder', () => recorder(pg).then((e) => (e.some((x) => /sbplain's WebGL client refused a shader over this world's budget\./.test(x.line ?? '')) ? e : null)), { ms: 20000, step: 500 })) ?? [];
+    check('P6 the viewer is told: one amber chip, "graphics simplified", saying the limit and that WebGPU has none; the owner hears a smaller shader first, and a raise only with its cost', c?.level === 'attn' && /too big for this world's WebGL limit of 50 KB per shader/.test(body ?? '') && /WebGPU has no such limit/.test(body ?? '') && /A smaller shader fits\. You can raise the limit in World Settings › World › Capacity, but a larger shader can freeze WebGL visitors' browsers while it compiles\./.test(body ?? ''), { c, body });
+    const ev = (await tryUntil('a shader line in the flight recorder', () => recorder(pg).then((e) => (e.some((x) => /sbowner's WebGL client refused a shader over this world's budget\./.test(x.line ?? '')) ? e : null)), { ms: 20000, step: 500 })) ?? [];
     check('P7 an agent is told: the world\'s flight recorder (world_debug) has a `shader` line with whose client, the size and the budget', ev.some((x) => x.kind === 'shader' && x.who && x.budget === 50 && x.fs > 50000), ev.slice(-2));
+    // the copies of an antra/instances thing that hides its original: the hidden source is never drawn (never refused) and
+    // keeps its lit material, while each frame's follower copies the source's material onto the copies
+    const inst = await pg.evaluate(async () => {
+      const { sendRequest } = await import('/lib/net.js'); const { camera, THREE, scene } = await import('/lib/core.js');
+      const dir = new THREE.Vector3(); camera.getWorldDirection(dir); const at = camera.getWorldPosition(new THREE.Vector3()).addScaledVector(dir, 4);
+      const r = await sendRequest('create', { id: '$sbcopies', components: { mesh: { shape: 'box', size: [0.4, 0.4, 0.4] }, transform: { pos: [at.x, at.y, at.z], q: [0, 0, 0, 1], scale: [1, 1, 1] },
+        'antra/instances': { at: [[0, 0, 0], [0.8, 0, 0], [-0.8, 0, 0]], original: false } } });
+      const copies = () => scene.children.filter((c) => c.isInstancedMesh && c.userData?.instancesOf != null);
+      const frames = async (n) => { for (let i = 0; i < n; i++) await new Promise(requestAnimationFrame); };
+      for (let i = 0; i < 300 && !copies().some((c) => c.material?.userData?.shaderFallback); i++) await frames(1);
+      const seen = [];
+      for (let i = 0; i < 20; i++) { await frames(1); const c = copies()[0]; seen.push(!!c?.material?.userData?.shaderFallback); }
+      return { ok: r?.ok === true ? true : JSON.stringify(r?.refused ?? r), copies: copies().length, plainEveryFrame: seen.length === 20 && seen.every(Boolean), seen: seen.map(Number).join('') };
+    });
+    check('I1 the copies of an antra/instances thing (original: false) whose material is refused keep the stand-in, frame after frame', inst.ok === true && inst.copies > 0 && inst.plainEveryFrame, inst);
+    // a stand-in cloned (a material component dresses a clone of what a mesh wears) carries no copy of the original
+    const fb = await pg.evaluate(async () => { const { THREE } = await import('/lib/core.js'); const g = globalThis.__syncGate;
+      const m = new THREE.MeshStandardNodeMaterial({ color: 0x3060ff }); m.name = 'sb-clone-src';
+      g.fallback({ object: null, material: m });   // no object: nothing swapped, the stand-in not made yet
+      const f = g.drawable?.(m) === m ? null : g.drawable?.(m);   // not refused: drawable gives it back
+      const r = { object: new THREE.Mesh(new THREE.BoxGeometry(), m), material: m }; g.fallback(r);
+      const plain = r.object.material, c = plain.clone();
+      return { swapped: plain !== m && !!plain.userData?.shaderFallback, cloneData: JSON.stringify(c.userData).length, cloneHasSource: 'shaderFallbackOf' in c.userData,
+        ownOfPlain: g.ownOf ? g.ownOf(plain) === m : null, ownOfClone: g.ownOf ? g.ownOf(c) === c : null, f: f === null };
+    });
+    check('F1 a stand-in\'s clone carries no serialized copy of the original material, and reading "its own" maps the stand-in to the original, a clone to itself',
+      fb.swapped && !fb.cloneHasSource && fb.cloneData < 200 && fb.ownOfPlain === true && fb.ownOfClone === true, fb);
     check('P8 no page errors', errs.length === 0, errs.slice(0, 2));
+    await pg.evaluate(async () => (await import('/lib/net.js')).sendRequest('delete', { id: '@world', component: 'capacity' }));   // the default again, for the arms after
     await pg.close(); }
 
   // ---------------------------------------------------------------- sky + headroom (the default budget)
-  { const { pg, errs } = await boot('sbsky', { guardKB: 256, cloud: 'medium', init: MUTATE_NO_FALL ? () => { Object.defineProperty(globalThis, '__syncGate', { configurable: true, set(v) { if (v) { const p = v.responders.push.bind(v.responders); v.responders.push = (fn) => (fn.name === 'onShaderRefused' ? 0 : p(fn)); } Object.defineProperty(globalThis, '__syncGate', { value: v, writable: true, configurable: true }); } }); } : null });
+  if (ARMS.has('sky')) { const { pg, errs } = await boot('sbsky', { guardKB: 256, cloud: 'medium', init: MUTATE_NO_FALL ? () => { Object.defineProperty(globalThis, '__syncGate', { configurable: true, set(v) { if (v) { const p = v.responders.push.bind(v.responders); v.responders.push = (fn) => (fn.name === 'onShaderRefused' ? 0 : p(fn)); } Object.defineProperty(globalThis, '__syncGate', { value: v, writable: true, configurable: true }); } }); } : null });
     const sky = await tryUntil('the sky has fallen to cloudless and baked', () => pg.evaluate(async () => {
       const S = await import('/lib/sky/sky.js'), B = await import('/lib/sky/sky_baked.js');
       return S.skyShaderRefusal?.()?.rung === 'cloudless' && S.getCloudQuality() === 'off' && B.bakedActive() ? true : null;
@@ -122,9 +168,9 @@ try {
     check('S4 the cloudless baked dome is up and its bake is painted, not black', r.baked && Array.isArray(r.px) && r.px[0] + r.px[1] + r.px[2] > 0.02, r.px);
     const c = await tryUntil('the sky chip', () => chip(pg).then((x) => (x?.label === 'sky simplified' ? x : null)), { ms: 30000, step: 250 }).catch(() => null);
     const body = c ? await chipBody(pg) : null;
-    check('S5 the viewer is told: "sky simplified", the cloud shader\'s size and the limit', /Clouds are off on this visit: the cloud shader is \d+ KB, and this world allows 256 KB per shader on WebGL/.test(body ?? ''), { c, body });
-    const ev = (await tryUntil('the sky\'s shader line', () => recorder(pg).then((e) => (e.some((x) => /sbsky's WebGL client refused/.test(x.line ?? '')) ? e : null)), { ms: 20000, step: 500 })) ?? [];
-    check('S6 an agent is told about the sky\'s refusal too', ev.some((x) => x.kind === 'shader' && x.budget === 256 && x.fs > 256000), ev.slice(-1));
+    check('S5 the viewer is told: "sky simplified", the engine\'s own cloud shader\'s size and the limit, and never to raise it', !/raise/i.test(body ?? '') && /Clouds are off on this visit\. The engine's own cloud shader is \d+ KB, over the WebGL limit of 256 KB per shader\./.test(body ?? ''), { c, body });
+    const ev = (await tryUntil('the sky\'s shader line', () => recorder(pg).then((e) => (e.some((x) => /sbsky's WebGL client drew the sky more simply/.test(x.line ?? '')) ? e : null)), { ms: 20000, step: 500 })) ?? [];
+    check('S6 an agent is told about the sky\'s refusal too', ev.some((x) => x.kind === 'shader' && x.sky === true && x.budget === 256 && x.fs > 256000 && !/raise/.test(x.line)), ev.slice(-1));
     // headroom: an ordinary lit material as every world mesh gets it (marked, wrapped once by the factory), with 24 lamps
     const h = await pg.evaluate(async () => {
       const { THREE, scene, camera, renderer } = await import('/lib/core.js'); const { prepareMaterial } = await import('/lib/render/materials.js');
@@ -156,7 +202,7 @@ try {
     await pg.close(); }
 
   // ---------------------------------------------------------------- recovery (and the owner's raise, told quietly)
-  { const { pg, errs } = await boot(OWNER);
+  if (ARMS.has('recovery')) { const { pg, errs } = await boot(OWNER);
     const set = await pg.evaluate(async () => (await import('/lib/net.js')).sendRequest('set', { id: '@world', component: 'capacity', value: { shaderKB: 400 }, merge: true }));
     const raised = await tryUntil('the gate reads the world\'s 400', () => pg.evaluate(() => (globalThis.__syncGate?.budgetKB === 400 ? globalThis.__syncGate.budgetSource : null)), { ms: 15000, step: 200 }).catch(() => null);
     const c = await tryUntil('the raised-limit chip', () => chip(pg).then((x) => (x?.label === 'shader limit raised' ? x : null)), { ms: 30000, step: 250 }).catch(() => null);
@@ -189,4 +235,4 @@ finally {
   await browser.close();
   await world.close();
 }
-done();
+S.done();

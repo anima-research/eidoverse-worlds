@@ -153,7 +153,7 @@ export function sendAnim(data) {
  *  world_debug; realize/shaderbudget.js). Service lane: never logged. Returns whether it went. */
 export function sendShaderRefused(r) {
   if (!(net.joined && net.ws?.readyState === 1)) return false;
-  net.ws.send(JSON.stringify({ type: 'shader-refused', ...(r.id != null ? { id: String(r.id) } : {}), what: String(r.what ?? '').slice(0, 80), vs: r.vs | 0, fs: r.fs | 0, budget: r.budget | 0 }));
+  net.ws.send(JSON.stringify({ type: 'shader-refused', ...(r.id != null ? { id: String(r.id) } : {}), what: String(r.what ?? '').slice(0, 80), vs: r.vs | 0, fs: r.fs | 0, budget: r.budget | 0, ...(r.sky ? { sky: true } : {}) }));
   return true;
 }
 /** Ask another body to hold a pose or play an animation. `merge`: pose only the bones sent (a null bone releases

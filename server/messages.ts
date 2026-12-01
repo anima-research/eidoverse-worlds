@@ -77,6 +77,15 @@ function admitShaderReport(c: Client): boolean {
   if (r.n >= 32 || r.ts.length >= 10) { shaderReports.set(c, r); return false; }
   r.n++; r.ts.push(now); shaderReports.set(c, r); return true;
 }
+/** …and the same shader once per world per 10 minutes, whoever reports it: every WebGL visitor meets the same refused
+ *  sky, and the 300-entry ring is shared with the authority's own refusals. */
+const shaderSeen = new WeakMap<World, Map<string, number>>();
+function firstShaderReport(w: World, key: string): boolean {
+  const now = Date.now(); let m = shaderSeen.get(w); if (!m) shaderSeen.set(w, (m = new Map()));
+  const at = m.get(key); if (at != null && now - at < 600_000) return false;
+  if (m.size > 512) for (const [k, t] of m) if (now - t >= 600_000) m.delete(k);
+  m.set(key, now); return true;
+}
 export const MESSAGES: Record<string, (ctx: MsgCtx, msg: any) => void> = {
   "history": ({ c, ws, now, expel }, msg) => {
     // Speech is arrival-only: a page holds only lines said since its identity's earliest connection here arrived,
@@ -362,10 +371,16 @@ export const MESSAGES: Record<string, (ctx: MsgCtx, msg: any) => void> = {
     const kb = (chars: number) => Math.ceil(chars / 1000);
     const id = typeof msg.id === "string" && /^[\w:@./%-]{1,64}$/.test(msg.id) ? msg.id : null;   // % : an escaped id (shared/protocol/names.js)
     const what = String(msg.what ?? "").replace(/[^\w .:/-]/g, "").replace(/\s+/g, " ").trim().slice(0, 80) || "a shader";
-    const fs = n(msg.fs, 1e9), vs = n(msg.vs, 1e9), budget = n(msg.budget, 1e9);
-    if (Math.max(fs, vs) <= budget * 1000 || !admitShaderReport(c)) return;   // not over its own budget: not a refusal
-    c.world.debug("shader", { who: c.id, ...(id ? { id } : {}), fs, vs, budget,
-      line: `${c.id}'s WebGL client refused a shader over this world's budget. "${what}"${id ? ` (${id})` : ""} is ${kb(Math.max(fs, vs))} KB, and the budget is ${budget} KB per shader, so it's drawn more simply for ${c.id}. A smaller shader fits, or the owner can raise @world.capacity.shaderKB.` });
+    const fs = n(msg.fs, 1e9), vs = n(msg.vs, 1e9), budget = n(msg.budget, 1e9), sky = msg.sky === true;
+    // no budget, or not over it: not a refusal
+    if (budget < 1 || Math.max(fs, vs) <= budget * 1000) return;
+    if (!firstShaderReport(c.world, `${sky ? "sky" : what}|${fs}|${vs}`) || !admitShaderReport(c)) return;
+    const size = kb(Math.max(fs, vs));
+    // the sky is the engine's own: raising the limit would only bring the freeze back, so the line never suggests it
+    c.world.debug("shader", { who: c.id, ...(id ? { id } : {}), fs, vs, budget, ...(sky ? { sky: true } : {}),
+      line: sky
+        ? `${c.id}'s WebGL client drew the sky more simply. The engine's own sky shader is ${size} KB, over the WebGL budget of ${budget} KB per shader. It stays simple until a smaller sky ships with the engine, and nothing in this world needs to change.`
+        : `${c.id}'s WebGL client refused a shader over this world's budget. "${what}"${id ? ` (${id})` : ""} is ${size} KB, and the budget is ${budget} KB per shader, so it's drawn more simply for ${c.id}. A smaller shader fits. The owner could raise @world.capacity.shaderKB instead, but a larger shader can freeze WebGL visitors' browsers while it compiles.` });
   },
   "world-bans": ({ c, ws, now, expel }, msg) => {
     // Who is banned from this world: for people holding a moderation power here (PROTOCOL §7); ended bans aren't listed.
