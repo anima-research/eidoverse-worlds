@@ -723,6 +723,16 @@ try {
     await riderRow("MM61 mid drag of the cart, its selected kid (riding the lead, no other follower) has its box drawn where it now is", ["mm-cart", "mm-kid"], "mm-cart", null, "mm-kid", "mm-cart");
     await page(`const { scene } = await import('/lib/core.js'); const w = await import('/lib/world.js'); scene.attach(w.entities.get('mm-kid')); return true;`);
     await frame("mm-tbl", 1.5);
+    // a put-back of the lead's geometry alone between the press and the arm moved nothing, so it doesn't drop the press (the press-drop
+    // is for a put-back of the pose: the cold read of 2b97004ef)
+    { const at62 = await evalJson(`__mmPress('mm-box', 'mm-tbl')`);
+      await page(`(await import('/lib/edit/build.js')).setTool('move'); (await import('/lib/edit/selection.js')).set(['mm-box', 'mm-tbl']); return true;`); await frames(2);
+      const B0 = pose("mm-box"), T0 = pose("mm-tbl"), n62 = myActs().length;
+      const d62 = at62 ? await gesture(at62, [at62[0] + 30, at62[1] + 10], undefined, { preArm: () => page(`(await import('/lib/base.js')).bus.emit('pose-revert', { id: 'mm-box', only: ['mesh'] }); return true;`) }) : null;
+      await frames(3); await caughtUp();
+      check("MM62 a put-back of the lead's geometry alone between the press and the arm doesn't drop the press: it arms", !!at62 && d62?.armed === true, { at62, d62 });
+      if (myActs().length > n62) { await undo(); await waitDisk(() => near(pose("mm-box"), B0) && near(pose("mm-tbl"), T0)); }
+      await onRecord("mm-box"); await onRecord("mm-tbl"); await frames(3); await settle(); }
     // a gizmo drag cancelled while the button is still down says so at once: the cancel's flash is not hidden under the drag's keys
     // until the release (bot #352, review of 400af0c51, `6`)
     { await page(`(await import('/lib/edit/build.js')).setTool('move'); (await import('/lib/edit/selection.js')).set(['mm-box', 'mm-tbl']); return true;`);

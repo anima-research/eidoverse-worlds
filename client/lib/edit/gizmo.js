@@ -12,7 +12,7 @@ import { getTool, getSpace, isBuilding, refreshOutline, setPointerVeto, setEscap
 import * as Edits from './writes.js';
 import { reindexCollider } from '../colliders.js';
 import { engage, release } from './keyhints.js';
-import { flashHint } from '../ui/ui.js';
+import { flashHint, html } from '../ui/ui.js';
 import { boxOf } from '../realize/models.js';
 import { foldRecord } from './inspect.js';
 import { editOps, poseEdits } from '../../../shared/editschema.js';
@@ -112,10 +112,10 @@ function beginDrag() {
     // over the cap the drag doesn't start: held where the log has it (as Esc holds it), nothing written. It holds nothing
     // either (generation 0 is no gesture's), so an older drag's refusal still puts its things back; and it claims no key
     // hints, which would outrank the flash saying why (#352 review, Fable)
-    if (1 + f.ids.length > MM.MAX_GROUP) { gen = 0; cancelled = true; import('../ui/ui.js').then((m) => m.flashHint(MM.tooManyHint(1 + f.ids.length), 6000)); return; }
+    if (1 + f.ids.length > MM.MAX_GROUP) { gen = 0; cancelled = true; flashHint(MM.tooManyHint(1 + f.ids.length), 6000); return; }
     multi = MM.begin(attachedId, f.ids);
     // a follower left out is said beside the keys for the whole drag (the flash is for after a short one: the keys outrank it)
-    if (f.skipped.length) { left = MM.skippedHint(f.skipped.length, controls.mode); import('../ui/ui.js').then((m) => m.flashHint(left, 3500)); }
+    if (f.skipped.length) { left = MM.skippedHint(f.skipped.length, controls.mode); flashHint(left, 3500); }
   }
   engage('gizmo', left);
   // on every other path, so no exit puts back by the previous drag's generation. The pivot tool's drag moves the pivot, never
@@ -173,7 +173,7 @@ function endPivotDrag() {
     if (best) { p = best.h.map((v) => Math.round(v * 1e4) / 1e4); snapped = best.name; } }
   const data = p.every((v) => v === 0) ? null : { pos: p };   // back at the origin = no pivot
   Edits.sendOps([data ? OP.set(id, 'pivot', data) : OP.unset(id, 'pivot')], { what: `pivot of ${id}`, expect: false });
-  import('../ui/ui.js').then((m) => m.flashHint(snapped ? m.html`pivot → <b>${snapped}</b>` : data ? 'pivot moved — the thing stays where it is' : 'pivot back at the origin', 2200));
+  flashHint(snapped ? html`pivot → <b>${snapped}</b>` : data ? 'pivot moved — the thing stays where it is' : 'pivot back at the origin', 2200);
   bus.emit('pivot-set', { id, pos: p, snapped });
 }
 /** A release that writes nothing: the lead and every follower go back where the log has it, together (architecture read D6). */
@@ -201,7 +201,7 @@ function endDrag() {
   const more = MM.ops(m, (fid) => { const fr = foldRecord(fid); if (!fr) return null;   // gone from the fold: MM.ops says so (GONE)
     const o2 = entities.get(fid).quaternion; const fp = { pos: entities.get(fid).position.toArray(), q: [o2.x, o2.y, o2.z, o2.w], scale: entities.get(fid).scale.toArray() };
     return editOps(fr, fid, mode === 'move' ? poseEdits(fr, fid, 'move', fp) : { ...poseEdits(fr, fid, 'move', fp), ...poseEdits(fr, fid, mode, fp) }); });
-  if (more.errors.length) { abort(m, id); import('../ui/ui.js').then((u) => u.flashHint(more.errors.join(' · '), 5000)); return; }
+  if (more.errors.length) { abort(m, id); flashHint(more.errors.join(' · '), 5000); return; }
   const all = [...ops, ...more.ops];
   // the drag was presence; the release is ONE request (one act, one Ctrl+Z, one lock question for the lot), expecting where the drag started
   const n = 1 + (m?.followers.length ?? 0);

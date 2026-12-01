@@ -218,7 +218,8 @@ function followSelection() {
 }
 bus.on('selection', followSelection);
 // a press not yet armed whose lead, or a thing the lead rides, is put back (writes.js revertPose) can't start from what it read
-bus.on('pose-revert', ({ id } = {}) => { if (!dragging || dragging.armed) return;
+bus.on('pose-revert', ({ id, only } = {}) => { if (!dragging || dragging.gen) return;   // until the arm takes its generation, the Shift re-select included
+  if (only?.every((k) => k === 'mesh')) return;   // the geometry alone moved nothing: the press's start still stands
   for (let o = entities.get(dragging.id); o; o = o.parent) if (o.userData?.entityId === id) { dragging.reverted = true; return; } });
 pushHostHook(followSelection);
 /** For probes: what the viewport shows as selected (its outline box). */
