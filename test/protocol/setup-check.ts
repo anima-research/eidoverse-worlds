@@ -210,8 +210,9 @@ for (const [tag, cred, account] of [["w3", mint(), "aid1:id.test:agent:quill@hom
   const before = await operatorAtJoin(a.port, { agentToken: cred === "tok-rowan" ? cred : mint() });
   const claim = await post(a.port, { token: t }, bearer), j = JSON.parse(claim.text || "{}");
   const after = await operatorAtJoin(a.port, { agentToken: cred === "tok-rowan" ? cred : mint() });
-  ok(viaQuery === 403 && claim.status === 200 && j.account === account && JSON.stringify(stored(W)?.list) === JSON.stringify([account]) && before === false && after === true,
-    `SU6 an agent (${tag === "w3" ? "aid1" : "enrolled"}) claims with its Bearer: stored as ${account}, the account its ws join proves (operator at that join, no restart)`, { claim, before, after, viaQuery });
+  ok(viaQuery === 403 && claim.status === 200 && j.account === account && JSON.stringify(stored(W)?.list) === JSON.stringify([account]) && before === false && after === true
+      && !claim.text.includes(t) && !claim.text.includes(cred),   // the reply carries neither the link's token nor the Bearer
+    `SU6 an agent (${tag === "w3" ? "aid1" : "enrolled"}) claims with its Bearer: stored as ${account}, the account its ws join proves (operator at that join, no restart); the reply echoes no secret`, { claim, before, after, viaQuery });
   await a.stop();
 }
 
