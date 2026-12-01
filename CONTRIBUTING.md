@@ -84,7 +84,7 @@ Questions to ask in review, never thresholds:
 - a suffix that says what changes together (`-policy` for pure rules, `-effects`, `-panel`, `-wire`, `-codec`, ...);
 - the import path names the folder (`xr/keyboard.js`); repeat its word only where a name is ambiguous;
 - split on a seam (pure vs DOM, a part most importers don't need, parts that change for different reasons), not a
-  size; a long file you touch gets a section map;
+  size;
 - in `client/`, a tiny file with one importer usually folds back, since every file is a request without a build step;
 - a folder is a family of files that import each other, not a shared prefix.
 
