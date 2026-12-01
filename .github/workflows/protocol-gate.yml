@@ -144,3 +144,4 @@ jobs:
           name: gate-receipt-${{ matrix.os }}
           path: gate-receipt-${{ matrix.os }}.json
           if-no-files-found: warn
+          overwrite: true
