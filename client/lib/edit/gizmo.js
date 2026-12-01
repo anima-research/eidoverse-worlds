@@ -115,7 +115,7 @@ function beginDrag() {
     if (1 + f.ids.length > MM.MAX_GROUP) { gen = 0; cancelled = true; flashHint(MM.tooManyHint(1 + f.ids.length), 6000); return; }
     multi = MM.begin(attachedId, f.ids);
     // a follower left out is said beside the keys for the whole drag (the flash is for after a short one: the keys outrank it)
-    if (f.skipped.length) { left = MM.skippedHint(f.skipped.length, controls.mode); flashHint(left, 3500); }
+    if (f.skipped.length) { left = MM.skippedHint(f.skipped.length, controls.mode, f.carried.length); flashHint(left, 3500); }
   }
   engage('gizmo', left);
   // on every other path, so no exit puts back by the previous drag's generation. The pivot tool's drag moves the pivot, never
@@ -231,8 +231,11 @@ export function initGizmo() {
   // fresh on everyone else's screen (bot #352 `3`)
   registerSystem('gizmo-held', () => { if (start && !cancelled) onChange(); });
   // a cancelled drag holds its thing where anything but the handle last drew it: a reset on the record (Winifred, review of
-  // 400af0c51, 1), an older edit's put-back, someone else's move (realize/models.js says 'place' once it has set the pose)
-  bus.on('entity', ({ id, kind }) => { if (kind === 'place' && start && cancelled && id === attachedId) pin = poseOf(entities.get(id)) ?? pin; });
+  // 400af0c51, 1), an older edit's put-back, someone else's move (realize/models.js says 'place' once it has set the pose; a thing
+  // riding another takes its new pose from its mount, which says 'mount' after the 'place': Winifred, review of 1ca0564a5, `12`)
+  const repin = (id) => { if (start && cancelled && id === attachedId) pin = poseOf(entities.get(id)) ?? pin; };
+  bus.on('entity', ({ id, kind }) => { if (kind === 'place') repin(id); });
+  bus.on('mount', ({ id }) => repin(id));
   bus.on('tool', sync); bus.on('tool-space', sync); bus.on('selection', sync); bus.on('build-mode', sync); bus.on('comp', sync); bus.on('grip-edit', sync);
   globalThis.__gizmo = () => ({ attached: attachedId, viaProxy, proxyPos: proxy.position.toArray(), mode: controls?.mode ?? null, showX: controls?.showX, showZ: controls?.showZ, controls });   // harness window
 }

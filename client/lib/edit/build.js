@@ -460,6 +460,9 @@ bus.on('drag', ({ id, pos, yaw, q, scale, by, end }) => {
   if (Array.isArray(q) && q.length === 4) obj.quaternion.set(q[0], q[1], q[2], q[3]);   // the rotate gizmo's full turn
   else if (yaw != null) obj.rotation.y = yaw;
   reindexCollider(id);
+  // the world matrices first (as followSelection does), the things riding it too: their boxes are measured from them (Winifred,
+  // review of 1ca0564a5, `15`)
+  obj.updateWorldMatrix(true, true);
   bus.emit('selection-moved');   // a selected thing someone else drags keeps its box with it (panels.js), the ending sample too
   if (end) { endClaim(id); return; }
   if (typeof by === 'string' && by) { let c = claims.get(id); if (!c) { c = { by, at: 0, box: claimBox() }; claims.set(id, c); c.at = performance.now(); bus.emit('claims', claimsNow()); } c.at = performance.now(); c.by = by; c.box.box.setFromObject(obj); }
@@ -614,7 +617,7 @@ canvas.addEventListener('mousedown', (e) => {
   else if (!shiftPick) select(id);
   // the things that will move with it (none under the pivot tool, whose mesh drag drags one thing, never a group)
   const many = s0.kind === 'things' && s0.ids.length > 1 && s0.ids.includes(id) ? s0.ids : null;
-  const fol = many && tool !== 'pivot' ? MM.followersOf(id, (x) => MM.takes(x, tool)) : { ids: [], skipped: [] };
+  const fol = many && tool !== 'pivot' ? MM.followersOf(id, (x) => MM.takes(x, tool)) : { ids: [], skipped: [], carried: [] };
   // a press is a SELECT; it becomes a drag once the pointer travels (DRAG_SLOP)
   const aim = aimPoint(id);
   // the drag reckons in WORLD space (a mounted child's object position is in its parent's frame)
@@ -636,7 +639,7 @@ canvas.addEventListener('mousedown', (e) => {
     keepMany,
     // a Shift-travel on one of several selected things is a vertical drag of the lot, led by it (a Shift click still toggles it)
     many,
-    follow: fol.ids, skipped: fol.skipped.length,
+    follow: fol.ids, skipped: fol.skipped.length, carried: fol.carried.length,
     multi: null,   // edit/multimove.js: the followers' start, once it arms
     clientX: e.clientX,
     startYaw: root.rotation.y,
@@ -696,7 +699,7 @@ addEventListener('mousemove', (e) => {
     dragging.multi = MM.begin(dragging.id, dragging.follow);
     dragging.gen = Edits.hold(MM.idsOf(dragging.id, dragging.multi));   // a late refusal of an older drag leaves these to this one
     // a follower left out is said beside the keys for the whole drag (the flash is for after a short one: the keys outrank it)
-    const left = dragging.skipped ? MM.skippedHint(dragging.skipped, dragging.mode) : null;
+    const left = dragging.skipped ? MM.skippedHint(dragging.skipped, dragging.mode, dragging.carried) : null;
     if (left) flashHint(left, 3500);
     engage('meshMove', left);
   }

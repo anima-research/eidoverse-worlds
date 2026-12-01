@@ -37,7 +37,11 @@ f = MM.followersOf("a", (id) => id !== "c");
 check("a follower the gesture can't take is skipped and named", f.ids.join() === "b" && f.skipped.join() === "c", JSON.stringify(f));
 check("the lead's own ancestor is not its follower", (Sel.set(["rider", "b"]), MM.followersOf("rider").ids.length === 0));
 f = (Sel.set(["rider", "b"]), MM.followersOf("rider"));
-check("…but a selected ancestor the lead rides stays where it is, so it is named as skipped and the hint says so (bot #352, review of 400af0c51, `7`)", f.skipped.join() === "b", JSON.stringify(f));
+check("…but a selected ancestor the lead rides stays where it is, so it is named as skipped (bot #352, review of 400af0c51, `7`)", f.skipped.join() === "b" && f.carried?.join() === "b", JSON.stringify(f));
+// the hint gives each its own reason: an ancestor stays because the dragged thing rides on it, not because it can't move (Winifred, review of 1ca0564a5, `16`)
+check("…and the hint says why: the dragged thing rides on it", MM.skippedHint(1, "translate", 1) === "1 selected thing stays where it is, because the dragged thing rides on it.", MM.skippedHint(1, "translate", 1));
+check("…beside the reason for one the gesture can't take", MM.skippedHint(3, "rotate", 2) === "2 selected things stay where they are, because the dragged thing rides on them. 1 selected thing can't rotate this way, so it stays where it is.", MM.skippedHint(3, "rotate", 2));
+check("…and a skip with no ancestor reads as before", MM.skippedHint(2, "scale") === "2 selected things can't resize this way, so they stay where they are.", MM.skippedHint(2, "scale"));
 const rider2 = thing("rider2", [0, 2, 0], b);
 Sel.set(["b", "rider", "rider2"]);
 f = MM.followersOf("rider");
