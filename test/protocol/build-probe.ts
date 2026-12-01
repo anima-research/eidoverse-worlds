@@ -429,11 +429,15 @@ try {
       // a tool key between the press and the arm: the press's tool decides both the gesture and who follows
       const at5 = (await evalJson(`__mmPress('mm-box', 'mm-tbl')`)) ?? at;
       await page(`(await import('/lib/edit/selection.js')).set(['mm-box', 'mm-tbl']); return true;`);
-      n0 = myActs().length;
-      await gesture(at5, [at5[0] + 30, at5[1] + 10], undefined, { preArm: () => page(`(await import('/lib/edit/build.js')).setTool('rotate'); return true;`) });
+      n0 = myActs().length; await watchBar();
+      // what the press became (armed, and with whom) and what the status bar said, so a red says which way it failed: no arm, a
+      // dropped press or a cancel (CI Windows at 9785e70c8, job 142489567528: nothing moved, nothing written, and nothing more known)
+      const d5 = await gesture(at5, [at5[0] + 30, at5[1] + 10], undefined, { preArm: () => page(`(await import('/lib/edit/build.js')).setTool('rotate'); return true;`) });
       await waitDisk(() => myActs().length === n0 + 1, 4000); await waitDisk(() => JSON.stringify(pose("mm-tbl")) !== JSON.stringify(T0), 3000);
       const T5 = pose("mm-tbl"), B5 = pose("mm-box");
-      check("MM9 a switch to rotate between the press and the arm (setTool) doesn't change the drag: the table still moves with the box", myActs().length === n0 + 1 && sameMove(T0, T5, B0, B5), { T0, T5, B0, B5, acts: actsSince(n0) });
+      const bar5 = await barSaw();
+      check("MM9 a switch to rotate between the press and the arm (setTool) doesn't change the drag: the table still moves with the box", myActs().length === n0 + 1 && sameMove(T0, T5, B0, B5),
+        { T0, T5, B0, B5, acts: actsSince(n0), at5, d5, bar: bar5.slice(-4), refused: await evalJson(`__refused.slice(-2).map((r) => r.text)`) });
       await page(`(await import('/lib/edit/build.js')).setTool('move'); return true;`);
       if (myActs().length === n0 + 1) { await undo(); await waitDisk(() => JSON.stringify(pose("mm-tbl")) === JSON.stringify(T0)); }
       await onRecord("mm-tbl"); await onRecord("mm-box"); await frames(3); await settle();
