@@ -62,6 +62,7 @@ const world = DRY_RUN ? null : new WorldClient({
   actor: env('ACTOR', 'captioner'), screenId: SCREEN_ID, title: env('TITLE') || undefined,
   spool: spool || undefined, spoolBestEffort: env('SPOOL_BEST_EFFORT') === '1',
   maxPending: Number(env('MAX_PENDING', '600')), log,
+  onRefused: () => { if (!spool) process.exit(78); log(`captions go on into ${spool}, for a bot this server will take`); },   // 78: EX_CONFIG
 });
 world?.connect();
 if (world) log(`session ${world.session}; spool ${spool ? `${spool} (${env('SPOOL_BEST_EFFORT') === '1' ? 'best effort' : 'fail-closed'})` : '(none)'}`);

@@ -1,4 +1,4 @@
-import { helloOf } from "../../shared/protocol/hello.js";
+import { helloOf, refusalWords } from "../../shared/protocol/hello.js";
 // Chat bridge: mirrors a world's spoken chat into one Discord text channel,
 // and carries that channel's messages back in as speech.
 //
@@ -175,10 +175,12 @@ const names: Record<string, string> = {}; // identity → display name (the door
 function connectWorld() {
   const ws = new WebSocket(WORLD_URL);
   worldWs = ws;
+  let refusedWith: string | null = null;
   ws.onopen = () =>
     ws.send(JSON.stringify({ type: "join", hello: helloOf(), world: WORLD_NAME, id: BRIDGE_ID, token: WORLD_TOKEN, replica: true }));
   ws.onclose = () => {
     joined = false;
+    if (refusedWith) { log(`world refused the join: ${refusedWith} — not redialing`); process.exit(78); }   // 78: EX_CONFIG
     log("world socket closed — reconnecting in 1.5s");
     setTimeout(connectWorld, 1500);
   };
@@ -186,6 +188,7 @@ function connectWorld() {
     let msg: any;
     try { msg = JSON.parse(String(ev.data)); } catch { return; }
     if (msg.type === "error") { log(`world says: ${msg.error}`); return; }
+    if (msg.type === "refused") { refusedWith = refusalWords(msg); return; }
     if (msg.type === "reply") {
       const line = inFlight.get(msg.id); inFlight.delete(msg.id);
       const refused = msg.reply?.refused;

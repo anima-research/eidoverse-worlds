@@ -67,6 +67,8 @@ export interface WorldOptions {
   onSend?: (key: string) => void;
   /** Declare itself an agent at join (PROTOCOL §6a; default true; tests join undeclared). */
   agent?: boolean;
+  /** The server refused this build's hello: called with its words, and that connection is not redialed. */
+  onRefused?: (why: string) => void;
 }
 
 type Args = { id: string; session: string; n?: number; end?: true; t0?: number; t1?: number; text?: string; speaker?: string; title?: string };
@@ -123,6 +125,7 @@ export class WorldClient {
   connect(): void {
     const ws = new WebSocket(this.opts.url);
     this.ws = ws;
+    let refusedWith: string | null = null;
     ws.onopen = () => {
       ws.send(JSON.stringify({ type: 'join', world: this.opts.world, id: this.opts.actor, avatar: '', replica: true, hello: helloOf(), ...(this.opts.agent === false ? {} : { declares: 'agent' }), token: this.opts.token, ...(this.opts.agentToken ? { agentToken: this.opts.agentToken } : {}) }));
     };
@@ -131,6 +134,7 @@ export class WorldClient {
       // whatever was in flight is unconfirmed: back to the head of the queue
       if (this.inflight) { this.pending.unshift(this.inflight); this.inflight = null; }
       if (this.ackTimer) { clearTimeout(this.ackTimer); this.ackTimer = null; }
+      if (refusedWith) { this.log(`world refused the join: ${refusedWith} — not redialing`); this.opts.onRefused?.(refusedWith); return; }
       this.log('world socket closed — reconnecting');
       setTimeout(() => this.connect(), 1500);
     };
@@ -147,7 +151,8 @@ export class WorldClient {
       } else if (msg.type === 'error') {
         this.onError(String(msg.error ?? ''));
       } else if (msg.type === 'refused') {
-        this.onError(refusalWords(msg));
+        refusedWith = refusalWords(msg);
+        this.onError(refusedWith);
       } else if (msg.type === 'log') {
         const r = this.replica.ingest(msg.entries ?? [], msg.from ?? -1, msg.names);
         if (r.resync) { this.ws?.close(); return; }   // a gap: rejoin for a fresh cut (onclose reconnects)
