@@ -17,7 +17,7 @@
 // sequencer (a probed port: nothing answered HTTP there within 400 ms; fixture-as-nonce ownership).
 
 import { existsSync, mkdtempSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync, rmdirSync, chmodSync } from "node:fs";
-import { spawn, type ChildProcess } from "node:child_process";
+import { startServer as startServerIn } from "../harness/harness.ts";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Document, NodeIO } from "@gltf-transform/core";
@@ -444,7 +444,7 @@ const mine = new Set<string>();   // hashes this run put in the store
 const shadowsOf = (hash: string) => [
   join(STORE, `${hash}.glb`), join(STORE, `${hash}.glb.ktx2.glb`), join(STORE, `${hash}.glb.ktx2.glb.failed`),
   join(STORE, `${hash}.glb.ktx2.glb.tmp`), join(STORE_MIN, `${hash}.glb`), join(STORE_MIN, `${hash}.glb.failed`), join(STORE_MIN, `${hash}.glb.tmp`)];
-let live: ChildProcess | null = null;
+let live: { kill(): void } | null = null;
 const cleanup = () => {
   try { live?.kill(); } catch { /* gone */ }
   for (const h of mine) for (const p of shadowsOf(h)) try { rmSync(p, { force: true }); } catch { /* best effort */ }
@@ -464,29 +464,14 @@ const cleanup = () => {
 };
 process.on("exit", cleanup);
 
-async function freePort(): Promise<number> {
-  for (let i = 0; i < 20; i++) {
-    const cand = 20000 + Math.floor(Math.random() * 20000);
-    try { await fetch(`http://127.0.0.1:${cand}/`, { signal: AbortSignal.timeout(400) }); }
-    catch { return cand; }
-  }
-  throw new Error("no free port in 20 tries");
-}
 /** Spawn the sequencer with `extra` in its environment (the optimize subprocesses inherit it: how the fake encoder's mode
  *  reaches them). Returns the door, the log so far, and a stop. */
 async function startServer(extra: Record<string, string | undefined>) {
-  const PORT = await freePort();
-  const env: Record<string, string | undefined> = { ...process.env, PORT: String(PORT), JOIN_TOKEN: DOOR,
-    WORLDS_DIR: mkdtempSync(join(tmpdir(), "ew-store-serve-")), EIDOVERSE_DIR: EMPTY_LIB, ...extra };
-  const proc = spawn(process.execPath, [join(ROOT, "server", "server.ts")], { env, stdio: ["ignore", "pipe", "pipe"] });
+  const s = await startServerIn({ ...process.env, JOIN_TOKEN: DOOR, WORLDS_DIR: mkdtempSync(join(tmpdir(), "ew-store-serve-")), EIDOVERSE_DIR: EMPTY_LIB, ...extra },
+    mkdtempSync(join(tmpdir(), "ew-store-log-")), { from: 20000, ms: 15_000 });
+  const proc = s.proc, PORT = s.port, up = !s.dead;
   live = proc;
-  let log = "";
-  proc.stdout!.on("data", (d) => { log += d; });
-  proc.stderr!.on("data", (d) => { log += d; });
-  let up = false;
-  for (let i = 0; i < 60 && !up; i++) {
-    try { await fetch(`http://127.0.0.1:${PORT}/`); up = true; } catch { await sleep(250); }
-  }
+  const read = (f: string) => { try { return readFileSync(f, "utf8"); } catch { return ""; } }, log = () => read(s.log) + read(s.log + ".err");
   const base = `http://127.0.0.1:${PORT}`;
   const get = async (rel: string, headers: Record<string, string> = {}) => {
     const res = await fetch(`${base}/library/${rel}`, { headers });
@@ -500,7 +485,7 @@ async function startServer(extra: Record<string, string | undefined>) {
   const stop = async () => { try { proc.kill(); } catch { /* gone */ } live = null; await sleep(300); };
   // the key THIS child publishes — what a browser would use (assets.js)
   const key = up ? keyFromVersion(await fetch(`${base}/version`).then((r) => r.json()).catch(() => null)) : null;
-  return { up, PORT, base, get, upload, stop, log: () => log, key };
+  return { up, PORT, base, get, upload, stop, log, key };
 }
 const same = (a: Uint8Array, b: Uint8Array) => a.length === b.length && a.every((v, i) => v === b[i]);
 const whichFile = (b: Uint8Array) => { try { return String(glbJson(b).nodes?.[0]?.name ?? "?").split("-")[0]; } catch { return "unparseable"; } };

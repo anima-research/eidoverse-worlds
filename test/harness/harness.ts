@@ -38,14 +38,26 @@ export function freePort(from: number, tries = 40, start = from + Math.floor(Mat
   }
   throw new Error(`no free port in ${start}..${start + tries}`);
 }
-/** A scratch `bun server/server.ts` on a free port: env is the whole environment (PORT is added), logs go to
- *  <logDir>/srv-<port>.log(.err). Resolves once `probe` answers 200, or with `dead` if it exits or never does. */
-export async function startServer(env: Record<string, string | undefined>, logDir: string, opts: { from?: number; probe?: string; ms?: number } = {}) {
-  const port = freePort(opts.from ?? 9300), log = join(logDir, `srv-${port}.log`);
-  const proc = Bun.spawn(["bun", "server/server.ts"], { cwd: ROOT, env: { ...env, PORT: String(port) }, stdout: Bun.file(log), stderr: Bun.file(log + ".err") });
-  const up = await tryUntil(`the server on ${port} answers ${opts.probe ?? "/version"}`, async () => proc.exitCode != null
-    || (await fetch(`http://127.0.0.1:${port}${opts.probe ?? "/version"}`, { signal: AbortSignal.timeout(800) })).ok, { ms: opts.ms ?? 76_000, step: 150 });
-  return { port, proc, log, dead: !up || proc.exitCode != null };
+/** A scratch `bun [args] server/server.ts` (from `cwd`, default this checkout) on a free port: env is the whole environment
+ *  (PORT is added), logs go to <logDir>/<tag or srv-<port>>.log(.err). Resolves once `probe` answers 200 from this child,
+ *  or with `dead` if it exits or never does. A port another process took before the child bound it (the child can't bind,
+ *  or /health answers another nonce) is given up for a fresh one, at most twice. */
+export async function startServer(env: Record<string, string | undefined>, logDir: string,
+  opts: { from?: number; probe?: string; ms?: number; cwd?: string; args?: string[]; tag?: string } = {}) {
+  for (let attempt = 1; ; attempt++) {
+    const port = freePort(opts.from ?? 9300), log = join(logDir, `${opts.tag ?? `srv-${port}`}.log`), nonce = crypto.randomUUID();
+    const proc = Bun.spawn([process.execPath, ...(opts.args ?? []), "server/server.ts"], { cwd: opts.cwd ?? ROOT, env: { ...env, PORT: String(port), BENCH_NONCE: nonce },
+      stdout: Bun.file(log), stderr: Bun.file(log + ".err") });
+    let taken = false;
+    const up = await tryUntil(`the server on ${port} answers ${opts.probe ?? "/version"}`, async () => {
+      if (proc.exitCode != null) { let err = ""; try { err = readFileSync(log + ".err", "utf8"); } catch { /* none */ }
+        if (/EADDRINUSE|address already in use|port \d+ in use/i.test(err)) taken = true; return true; }
+      const h = await (await fetch(`http://127.0.0.1:${port}/health`, { signal: AbortSignal.timeout(800) })).json() as { nonce?: string };
+      if (h.nonce !== nonce) return (taken = true);
+      return (await fetch(`http://127.0.0.1:${port}${opts.probe ?? "/version"}`, { signal: AbortSignal.timeout(800) })).ok; }, { ms: opts.ms ?? 76_000, step: 150 });
+    if (taken && attempt < 3) { proc.kill(); await proc.exited; continue; }
+    return { port, proc, log, dead: !up || taken || proc.exitCode != null };
+  }
 }
 
 /** Found worlds in a scratch WORLDS_DIR before a server serves it. The server never founds a world on join (RFC-005
