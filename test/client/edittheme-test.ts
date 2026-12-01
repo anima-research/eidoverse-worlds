@@ -3,7 +3,7 @@
 //   bun test/client/edittheme-test.ts
 //
 // What this binds, all headless (a recording 2D context; three's non-GPU build via the core stub):
-//   A. ONE source of tokens: the `--e-*` block in client/index.html equals client/lib/edit/theme.js,
+//   A. one set of tokens, kept twice: the `--e-*` block in client/index.html equals client/lib/edit/theme.js,
 //      key for key — change one without the other and this goes red.
 //   B. The VR painter (edit/fieldpanels.js renderCanvas, theme 'edit' → edit/paint.js) keeps the VR floor:
 //      every hit target >= 34 canvas px tall; no line < 2 px (stroke width after the transform, and
@@ -67,7 +67,7 @@ const S = suite("edittheme");
 const check = (name: string, ok: unknown, detail?: unknown) => S.check(name, ok, detail);
 const PICTO = /\p{Extended_Pictographic}/u;
 
-console.log("\nA. one source of tokens (index.html's --e-* block ≡ edit/theme.js):");
+console.log("\nA. one set of tokens, kept twice (index.html's --e-* block ≡ edit/theme.js):");
 {
   const html = readFileSync(here("../../client/index.html"), "utf8");
   const m = /body\.edit-workspace,\s*\.frame\.edit\s*\{([^}]*)\}/.exec(html);

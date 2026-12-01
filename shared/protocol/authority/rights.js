@@ -50,7 +50,6 @@ const isScriptActor = (a) => typeof a === "string" && a.startsWith("script:");
 // Every record since the last LIFT of its kind (unban, unmute) that is still in force counts, and the STRONGEST
 // wins: a weaker record never cancels a stronger one (a short ban never replaces a permanent one). Lifting goes
 // through personLift.
-const latestOf = (w, who, verbs) => { let r = null; for (const m of w.mod) if (m.who === who && verbs.includes(m.verb)) r = m; return r; };
 const inForce = (w, m) => !!m && (m.until === undefined || m.until > w.now());
 const sinceLift = (recs, verb, lifts) => { let out = []; for (const m of recs) { if (lifts.includes(m.verb)) out = []; else if (m.verb === verb) out.push(m); } return out; };
 const strongest = (a) => a.reduce((x, m) => (!x ? m : x.until === undefined ? x : m.until === undefined || m.until > x.until ? m : x), null);
@@ -138,8 +137,8 @@ export function lastSetterOf(w, id, comp) {
       return { ...entryBy(w, e), deleted: o.op === "delete" }; } }
   return null;
 }
-/** A lock's strength: the rank its setter holds NOW, at least builder; a lock nobody set by hand (translated, or its setter
- *  unknown) is builder-strength. A world with no owner caps it at member, the rank everyone holds there (§7: no lockout). */
+/** A lock's strength: the rank its setter holds NOW, at least builder (a translated lock's setter is the person whose old
+ *  entry last wrote `lock` in the translation); a lock with no known setter (the system's, say) is builder-strength. A world with no owner caps it at member, the rank everyone holds there (§7: no lockout). */
 export function lockStrength(w, st, id) { const by = lastSetterOf(w, id, "lock"); const s = by && !by.deleted && by.rights ? Math.max(R.RANK.builder, rankOf(st, by.rights)) : R.RANK.builder;
   return ownersOf(st).length ? s : R.RANK.member; }
 // Who made a thing: the view inspect shows (no stored `placer`).
@@ -148,4 +147,4 @@ const madeBy = (w, id) => creatorOf(w, id)?.by ?? null;
 // read by request, undo and the hands' returns
 const RESERVED = new Set(["system", "sim", "world"]); // the authority's own identities: a request can never be stamped as one
 
-export { RANK, RESERVED, admits, backward, banFrom, effective, entryBy, inForce, isScriptActor, latestOf, madeBy, may, modHolder, muteFrom, ownersOf, rankOf, recsOf, roleOf, sinceLift, strongest, wcOf, whoRank };
+export { RANK, RESERVED, admits, backward, banFrom, effective, entryBy, inForce, isScriptActor, madeBy, may, modHolder, muteFrom, ownersOf, rankOf, recsOf, roleOf, sinceLift, strongest, wcOf, whoRank };

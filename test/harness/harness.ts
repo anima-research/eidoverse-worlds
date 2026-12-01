@@ -5,7 +5,7 @@ import { join, resolve } from "node:path";
 import { chromeArgs, findChrome, cdpOn, type Cdp } from "../gate/chrome.ts";
 import { MOVER, TRACK } from "../../shared/mover.js";
 import { idAliases } from "./idalias.ts";
-import { tryUntil } from "../gate/wait.ts";
+import { tryUntil, until, WAIT_SCALE } from "../gate/wait.ts";
 export { cdpOn, type Cdp };
 
 export const ROOT = resolve(import.meta.dir, "..", "..");
@@ -101,7 +101,7 @@ function foreignHeadless(): number {
   } catch { return -1; }
 }
 export function mkCheck() {
-  const t = { passed: 0, failed: 0, load0: loadavg()[0], foreign0: foreignHeadless(), note: () => "" };
+  const t = { passed: 0, failed: 0, nas: 0, load0: loadavg()[0], foreign0: foreignHeadless(), note: () => "" };
   const check = (name: string, ok: boolean, detail = "") => {
     console.log(`  ${ok ? "\x1b[32m✓\x1b[0m" : "\x1b[31m✗\x1b[0m"} ${name}${detail ? dim(`  ${detail}`) : ""}`);
     if (ok) t.passed++; else { t.failed++; failedChecks++; }
@@ -109,7 +109,9 @@ export function mkCheck() {
   // "· load 1.2→9.4 (16 cores) · 2 foreign headless chromes" — the box's state at start→end, so a red can be read as load without a re-run
   t.note = () => { const l1 = loadavg()[0], f1 = foreignHeadless(), cores = cpus().length, hot = Math.max(t.load0, l1) > cores || Math.max(t.foreign0, f1) > 0;
     return ` · load ${t.load0.toFixed(1)}→${l1.toFixed(1)} (${cores} cores) · ${Math.max(t.foreign0, f1)} foreign headless chrome${Math.max(t.foreign0, f1) === 1 ? "" : "s"}${hot ? " · UNDER LOAD: a red here may be timing" : ""}`; };
-  return { check, tally: t };
+  // a check that can't apply on this host: printed and counted as not applicable, never as a pass (as suite.ts's na)
+  const na = (name: string, why: string) => { t.nas++; console.log(`  n/a ${name}${dim(`  ${why}`)}`); };
+  return { check, na, tally: t };
 }
 
 type ScratchOptions = {
@@ -273,6 +275,21 @@ export async function scratchBench(name: string, opts: ScratchOptions & { headed
   // the renderer stops (no leak), the page stays, and DOM/state probes run as before. Recovery itself is
   // gpulost-test.mjs (pure), which doesn't load this.
   await cdp.send("Page.addScriptToEvaluateOnNewDocument", { source: "try { if (!sessionStorage.getItem('ew-gpu-lost')) sessionStorage.setItem('ew-gpu-lost', JSON.stringify([Date.now()])); } catch {}" });
+  // The owned page's first load may still be in flight when its target appears (in three instrumented runs its request
+  // reached the server 2–33 ms before a probe's first evaluate). An evaluate before the commit runs in the initial blank document, which the commit then
+  // replaces: a timer set there never fires, and an evaluate during it finds no context ("Cannot find default execution
+  // context"). harness-test's sentinel rows lost theirs this way under load. The page is handed over once it has loaded.
+  // Each poll gets 2 s, scaled like the wait (a hung evaluate fails that poll, not 60 s of CDP_CALL_MS), so the wait ends
+  // within one poll of its 20 s; past it the last poll's error is said (a closed connection is named as one, not as a page
+  // that never loaded).
+  const POLL_MS = Math.round(2000 * WAIT_SCALE);
+  let seen = "nothing yet";   // what the last poll saw, so a wait that runs out says it
+  const pagePoll = () => new Promise<boolean>((res, no) => { const t = setTimeout(() => no(new Error(`Runtime.evaluate: no answer in ${POLL_MS} ms`)), POLL_MS);
+    cdp.send<any>("Runtime.evaluate", { expression: `[location.href, document.readyState]`, returnByValue: true, timeout: POLL_MS })
+      .then((r) => { const v = r?.result?.value; seen = r?.exceptionDetails ? `an exception: ${r.exceptionDetails.text}` : `href ${v?.[0]}, readyState ${v?.[1]}`;
+        res(Array.isArray(v) && v[0] === pageURL && v[1] === "complete"); }, no).finally(() => clearTimeout(t)); });
+  try { await until("the owned page has loaded", pagePoll, { ms: 20_000 }); }
+  catch (e) { await die(2, `the owned page (${pageURL}) never finished loading: ${(e as Error).message}; the last poll saw ${seen}`); }
   const evalJson = async (expr: string) => {
     const r = await cdp.send<any>("Runtime.evaluate", { expression: expr, returnByValue: true, awaitPromise: true });
     if (r.exceptionDetails) {

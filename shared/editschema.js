@@ -345,7 +345,7 @@ export function inspectSchema(ent, id, live = {}) {
   const mounted = !!ent.parent;
   const locked = !!c.lock;
   // a lock doesn't make the pose read-only here: the authority refuses the move, and anyone who may lift the lock
-  // is asked "This is locked. Move anyway?" — or answers it with throughLock (PROTOCOL §5). Same for every surface.
+  // is asked "This is locked. Move anyway?" — or answers it with throughLock (PROTOCOL §7 Locks). Same for every surface.
   // the pose the channel box shows and edits: a child's is LOCAL to its parent
   // — the mount's offset and relative q, as the renderer realizes
   // it — never the fold's pre-mount pos, which nothing draws while it rides
@@ -358,7 +358,7 @@ export function inspectSchema(ent, id, live = {}) {
   // stays the child's own, so it is still a `place`). Only a part socket's
   // occupant is read-only: its pose is baked at the moving part's phase.
   const partRide = mounted && L.part;
-  const tf = { disabled: !!partRide, hint: locked ? 'locked — moving it asks first' : partRide ? `rides ${ent.parent.to}'s moving part ${L.part} — its pose is set where it mounted; unparent and parent it again to move it` : undefined };
+  const tf = { disabled: !!partRide, hint: partRide ? `rides ${ent.parent.to}'s moving part ${L.part} — its pose is set where it mounted; unparent and parent it again to move it` : locked ? 'locked — moving it asks first' : undefined };
   const pos = pv.pos ?? [0, 0, 0];
   const transform = [
     { t: 'num', k: 'x', label: 'translate x', value: round(pos[0]), def: 0, step: 0.1, dp: 2, unit: 'm', ...tf },
@@ -1304,7 +1304,7 @@ export function editOps(ent, id, edits, live = {}) {
     // Sockets card, which refuses it: a socket is a thing of its own), a picture or sound being made
     const known = f || group === 'parent' || (group === 'pivot' && ['x', 'y', 'z', 'centre', 'base', 'reset'].includes(k)) || (group === 'comp' && k) || (group === 'sockets' && (k === 'del' || k.includes('|')))
       || ((group === 'picture' || group === 'sound') && !['upload'].includes(k));   // creation needs no row
-    if (key === 'flags.guard') { errors.push('flags.guard: `guard` is merged into `lock` (PROTOCOL §5): set flags.lock'); return; }   // an old habit, taught
+    if (key === 'flags.guard') { errors.push('flags.guard: the guard flag no longer exists: when an old world is translated, each guard is merged into `lock`. To protect a thing now, set flags.lock (PROTOCOL §7 Locks)'); return; }   // an old habit, taught
     if (!known) { errors.push(`${key}: no such field on ${id}`); return; }
     if (f?.disabled) { errors.push(`${key}: ${f.hint ?? 'read-only'}`); return; }
     if (f?.client) { errors.push(`${key}: a viewport gesture, not a value — set the fields it would have set`); return; }

@@ -161,13 +161,15 @@ These are the built-in defaults: an owner may switch any permission of member, b
 
 The rule is keyed on *what changes*, not on which request carried it
 (the rights table in `shared/protocol/authority/gate.js`), and what a write
-needs is a permission, not a rank (rank still gates grants and locks: lifting
-one takes its setter's rank, §5): a thing needs `build` (or `editOthers`
-if someone else made it); `@world.blueprints:*` needs `build`, and so does
+needs is a permission, not a rank (rank still gates grants and locks, §7 Locks):
+a thing needs `build` (or `editOthers` if someone
+else made it); `@world.blueprints:*` needs `build`, and so does
 the ground (`terrain`, `terrain-feature:*`, `terrain-tile:*`); `assets:*`
 needs `generate`, the world's look (sky, grass, water, bounds,
 spawn, about) needs `editWorld`; `roles:*` follows the grant rule (an owner,
 or `grantRoles` below your rank); the rest of `@world` is owner-only.
+To lift a lock, you need at least the rank of whoever set it. In a world that
+has an owner, you must also be a builder or higher.
 Server operators (`SERVER_OPERATORS`) sit outside the roles ladder: they get
 past every world's door (`server/access.ts`) and can ban server-wide.
 An owner changes someone's role with an ordinary write:
@@ -368,9 +370,12 @@ for any component no group speaks for; `comp.+` adds one) · `parent.to` /
 angles are typed in degrees. A child's transform is LOCAL to its parent.
 **The world itself is `@world`**: `inspect {id: "@world"}` shows its Sky,
 Weather, Terrain and Grass, and `edit` writes `sky.tz sky.hours sky.clouds
-weather.state terrain.amplitude grass.density …` (the `editWorld` permission; `terrain.*` takes `build`). A locked thing's
-pose is read-only and `inspect` says why; `dry: true` shows the request
-without sending it. `measure` (below) is geometry; `inspect` is state.
+weather.state terrain.amplitude grass.density …` (the `editWorld` permission; `terrain.*` takes `build`).
+In `inspect`, a locked thing's pose stays editable. The authority refuses an edit
+to a locked thing and says why. Someone who may lift the lock can still
+send the edit with `throughLock: true`. With `dry: true`, the authority
+checks the edit without writing it. `measure` (below) is geometry;
+`inspect` is state.
 
 ### Components
 
@@ -467,11 +472,12 @@ locker and owners included: no authoring write may touch it or anything
 attached to it — no component set, added or removed, no move, reparent,
 new model or removal. Using it stays open: a handler's own writes may
 change its state (a door's `open`, a label) but never move, re-parent,
-swap or remove it. A lock **prevents accidents, not disputes**: anyone at
-its setter's rank or above may lift it (`delete {id, component:
-"lock"}`) or act through it with `throughLock: true`, and history shows
-who did. A lock binds authoring, not motion: a swinging locked thing keeps
-swinging. Browser builders have the same as a 🔒 checkbox on the
+swap or remove it. A lock **prevents accidents, not disputes**. To lift a
+lock (`delete {id, component: "lock"}`) or act through it with
+`throughLock: true`, you need the right to edit the thing. In a world with an
+owner, you also need a rank of at least builder and at least the lock
+setter's. History shows who did it. A lock binds authoring,
+not motion: a swinging locked thing keeps swinging. Browser builders have the same as a 🔒 checkbox on the
 inspector. (Worlds translated from the old protocol carry their `guard`s
 as locks.)
 
