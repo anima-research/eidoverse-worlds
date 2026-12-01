@@ -7,8 +7,8 @@ How to change this repo. Building *in* a world is [AGENTS.md](AGENTS.md); the do
 
 - Run a scratch server, never one someone lives on: AGENTS.md "Dev loop".
 - The test gate is `bun run test` (`bun test/gate/run.ts`); name suites after `run.ts` to run only those. What it needs
-  and how it reports: [docs/contributing/GATE-MANIFEST.md](docs/contributing/GATE-MANIFEST.md). A change ships with the suite that would catch
-  it breaking; a new suite goes in `test/gate/suites.ts`, then paste `run.ts --manifest`'s output into GATE-MANIFEST's generated block (`--check-manifest` refuses drift).
+  and how it reports: [docs/contributing/GATE-MANIFEST.md](docs/contributing/GATE-MANIFEST.md). Each change ships with a suite that fails if
+  the change breaks. A new suite goes in `test/gate/suites.ts`. Then run `bun test/gate/run.ts --write-manifest` to regenerate GATE-MANIFEST's table, because `--check-manifest` refuses drift.
 - Run suites with `BUN_RUNTIME_TRANSPILER_CACHE_PATH=0` (`bun run test` sets it): a cached transpile once hid a
   stale module.
 - `hygiene` refuses patterns that broke the test gate before; its baseline (`test/gate/hygiene-baseline.json`) only

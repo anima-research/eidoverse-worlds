@@ -2,10 +2,8 @@
 // real door: what a hand may pick up, how it holds it, where it goes when let go, and what using it while held does.
 //   bun test/protocol/grab-check.ts                 every case
 //   bun test/protocol/grab-check.ts --only G2,G4    just those
-//   bun test/protocol/grab-check.ts --tree <dir>    run the cases against another checkout's shared/ (a mutant, a base)
-//   bun test/protocol/grab-check.ts --control       the base commit (7a3d8435, before grabbable): every NEW case must be red
-//                                              there and every MIGRATION case green (today's behaviour, kept). Broken
-//                                              today: the base predates shared/protocol/, so it reports "no case ran"
+//   bun test/protocol/grab-check.ts --tree <dir>    run the cases against another checkout's shared/ (a mutant)
+//   (a whole-suite --control against 7a3d8435, before grabbable, ran until the 10-07 authority move; see the commit)
 //   bun test/protocol/grab-check.ts --mutants       remove each gate in turn (a copy of the tree): its cases must go red; a
 //                                              no-op control mutation must stay green. The migration mutant (no physics
 //                                              fallback) also runs phys-check and physlive-check in the copy: they must
@@ -28,7 +26,7 @@ import "../harness/fixture-ids.ts";   // fixtures seed the ids they read (R 10-1
 import fs from "node:fs";
 import { ENGINES } from "../../shared/protocol/simlayer.js";
 import path from "node:path";
-import { ENGINE, scratch, copyTree, archiveTo, linkInto } from "../gate/common.ts";
+import { ENGINE, scratch, copyTree, linkInto } from "../gate/common.ts";
 import { readLogBytes, appendDurable, putBlobFile } from "../../server/durable.ts";
 import { custodyAt, modLogAt } from "../../server/custody.ts";
 import { labClock, pinned } from "../gate/clock.ts";
@@ -37,10 +35,11 @@ import { runMutants, type Mutant } from "../gate/mutants.ts";
 import { LAB_CATALOGUE, MODELS as LAB_MODELS } from "../harness/labmodels.js";
 
 const argv = process.argv.slice(2);
+// --control was retired (the header says why); refuse it, so a caller asking for it never reads an ordinary green run as one
+if (argv.includes("--control")) { console.log("FAIL --control was retired (see this file's header); --mutants gives the per-gate red evidence"); process.exit(1); }
 const opt = (k: string) => { const i = argv.indexOf(`--${k}`); return i >= 0 ? argv[i + 1] : undefined; };
-const BASE = "7a3d8435";
 
-// ---------------- the mutation and control drivers (they re-run this file as child processes) ----------------
+// ---------------- the mutation driver (it re-runs this file as child processes) ----------------
 // [name, file (under shared/), find, replace, cases that must turn red]. Applied as an exact text replacement; a mutation
 // whose text isn't found exactly once is itself a failure (the gate moved: update the list).
 // find may be [find, replace, file?][] for a gate held in two places (file: another one under shared/)
@@ -144,34 +143,21 @@ const migrationProof = ([, , , , cases]: Mutant, d: string) => {
   return { good: !reds.some((x) => x.code === 0 || x.fails === 0), note: reds.map((x) => `${x.s}: exit ${x.code}, ${x.fails} FAIL`).join(", ") };
 };
 if (argv.includes("--mutants")) await runMutants("grab-check", MUTANTS, { base: "shared", tree: () => mutantTree("gmut"), run: runSelf, also: migrationProof });
-if (argv.includes("--control")) {
-  // the base commit's shared/ (the authority before grabbable): every NEW case must be red there, every M case green
-  const d = scratch("gctl"); const r0 = archiveTo(ENGINE, BASE, ["shared", "server/posecheck.ts"], d);
-  if (r0.exitCode !== 0) { console.log(`FAIL can't extract ${BASE}: ${r0.stderr}`); process.exit(1); }
-  const r = await runSelf(d, null, ["--expect-absent"]);
-  const lines = r.out.split("\n").filter((l) => /^(ok|FAIL) /.test(l));
-  if (!lines.length) { console.log(`FAIL [grab-check --control] no case ran at ${BASE} (exit ${r.code}): ${r.out.trim().split("\n").slice(-3).join(" | ").slice(0, 300)}`); process.exit(1); }   // an empty control is not a green one (bot review #355)
-  const wrong = lines.filter((l) => { const id = l.slice(5).trim().split(/\s/)[0]; const mig = id.startsWith("M"); return mig ? l.startsWith("FAIL") : l.startsWith("ok "); });
-  console.log(lines.map((l) => { const id = l.slice(5).trim().split(/\s/)[0]; const mig = id.startsWith("M");
-    return `${(mig ? l.startsWith("ok ") : l.startsWith("FAIL")) ? (mig ? "kept at base:  " : "red at base:   ") : "WRONG AT BASE: "}${l.slice(0, 130)}`; }).join("\n"));
-  console.log(`[grab-check --control] at ${BASE}: ${lines.length} cases, ${wrong.length} wrong (new cases must be red there, migration cases green)`);
-  process.exit(wrong.length ? 1 : 0);
-}
 
 // ---------------- the authority, from a tree (this checkout unless --tree) ----------------
 const TREE = path.resolve(opt("tree") ?? ENGINE) + "/";
 const D = await import(TREE + "shared/protocol/authority.js");
-// fixture-ids.ts opened the fixture seam on ENGINE's authority; a --tree run (mutants, control) imports another instance
+// fixture-ids.ts opened the fixture seam on ENGINE's authority; a --tree run (a mutant) imports another instance
 D.fixtureIds?.(true);
 const F = await import(TREE + "shared/protocol/fold.js");
 const SL = await import(TREE + "shared/protocol/simlayer.js");
 const { MODELS: LABM } = await import(ENGINE + "test/harness/labmodels.js");
 const { KILL_MARGIN = 0 } = await import(TREE + "shared/protocol/physconst.js");
-const G = await import(TREE + "shared/grab.js").catch(() => ({}));   // absent at the base commit (--control)
+const G = await import(TREE + "shared/grab.js");
 const SB = await import(TREE + "shared/protocol/sandbox.js");
 const ST = await import(TREE + "shared/protocol/authority/storage.js");
 const ES = await import(TREE + "shared/editschema.js");
-const PC = await import(TREE + "server/posecheck.ts").catch(() => import(ENGINE + "server/posecheck.ts"));
+const PC = await import(TREE + "server/posecheck.ts");
 const ONLY = opt("only")?.split(",") ?? null;
 const root = scratch("grab");
 
@@ -238,7 +224,7 @@ const carrier = (s: any) => { const v = SL.simFold(s.entries(), clock.t + 1e9, {
 
 type Case = { id: string; what: string; run: (s: any) => any; good: (o: any) => boolean };
 const cases: Case[] = [
-  // ---------------- M: migration (green at base AND now) ----------------
+  // ---------------- M: migration (what held before grabbable, unchanged) ----------------
   { id: "M1", what: "a dynamic thing with no grabbable is picked up by physics.who, carried, put down and thrown, as before", run(s) { cast(s, true);
       s.call("olive", "create", { id: "ball", model: "ball", components: { physics: { kind: "dynamic", who: "member" } }, place: { at: [0, 0] } });
       s.call("vic", "move", { to: [0, 0, 0.5] });
