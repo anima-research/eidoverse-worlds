@@ -136,7 +136,6 @@
   "own-ok": 1
  },
  "test/mcpl/support-swap-test.ts": {
-  "bare-wait": 2,
   "own-ok": 1
  },
  "test/protocol/access-check.ts": {

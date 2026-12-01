@@ -216,9 +216,12 @@ console.log('ACTIONBAR — B2: a clamp that cannot help stands down (antra-tess 
   for (const el of made) if (!el.isConnected) document.body.append(el);
 
   // a hand-placed bar is never measured against chrome at all
+  document.body.innerHTML = '';
+  const binding = mk('#dock', 0, 1141, 10, 304);
   f._state.w = 352; f._state.h = ROW_H; (f as any)._placed = true; f.show();
   check('a hand-placed bar is exempt from the clamp with the obstacle present',
-    f._state.w === 352 && f._state.h === ROW_H, `w=${f._state.w} h=${f._state.h}`);
+    f._state.w === 352 && f._state.h === ROW_H, `w=${f._state.w} h=${f._state.h} — the rail clamps an unplaced bar to <= 123`);
+  binding.remove();
 
   for (const el of made) el.remove();
   (window as any).innerWidth = vw0;

@@ -25,7 +25,7 @@ for (let i = 0; i < 5; i++) st.push((await ask(`m${i}`, "198.51.100.20")).status
 S.check("G1 an address asking for more new parses than GEOM_PER_ADDRESS (3) a minute is refused 429 past them", st.slice(0, 3).every((s) => s === 200) && st.slice(3).every((s) => s === 429), st);
 S.check("G1b ...an answer already cached is never refused", (await ask("m0", "198.51.100.20")).status === 200);
 S.check("G1c ...another address has its own", (await ask("m5", "198.51.100.21")).status === 200);
-const local: number[] = []; for (const i of [6, 7]) local.push((await ask(`m${i}`, "127.0.0.1")).status);
+const local: number[] = []; for (const i of [3, 4, 6, 7]) local.push((await ask(`m${i}`, "127.0.0.1")).status);
 S.check("G1d ...and the box's own loopback (the agent door) is not limited per address", local.every((s) => s === 200), local);
 
 // G2: a model that fails to parse is parsed once per version, not on every ask
