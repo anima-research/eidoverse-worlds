@@ -75,13 +75,17 @@ const MODE = { move: 'translate', rotate: 'rotate', scale: 'scale', pivot: 'tran
 /** Can this thing take THIS gesture? A thing riding a part socket can't be dragged. A lock doesn't stop the drag: the
  *  release asks the authority, which asks a person who may lift it. */
 const editable = MM.takes;   // the gesture test the followers share (edit/multimove.js)
+/** The thing the handles go on under `tool`: the selection's first, or the topmost selected thing it rides, which is what
+ *  moves (MM.leadOf: the chair selected with its table moves the table, and the chair rides it; Rab, #352). The pivot tool
+ *  moves one thing's pivot: always the first's. */
+const target = (tool) => { const id = sceneSelected(); return id && tool !== 'pivot' && MODE[tool] ? MM.leadOf(id, (x) => editable(x, MODE[tool])) : id; };
 
 function sync() {
   // a drag in flight keeps its handles even if a lock lands meanwhile: the release asks the authority. Leaving build mode, or
   // a selection without its thing first or without one of its followers, cancels it as Esc does, as the mesh drag's does
   // (build.js followSelection; #352 review 8d7c6b9, points 2, 3)
-  if (start) { if (!cancelled && (!isBuilding() || sceneSelected() !== attachedId || !MM.idsOf(attachedId, multi).every((x) => Sel.selection().ids?.includes(x)))) cancelDrag(); return; }
-  const id = sceneSelected();
+  if (start) { if (!cancelled && (!isBuilding() || target(dragTool) !== attachedId || !MM.idsOf(attachedId, multi).every((x) => Sel.selection().ids?.includes(x)))) cancelDrag(); return; }
+  const id = target(getTool());
   const want = isBuilding() && !gripEditing() && id && MODE[getTool()] && editable(id, MODE[getTool()]) ? id : null;   // the grip editor's handles replace these
   if (!want) { if (attachedId) { controls?.detach(); attachedId = null; viaProxy = false; } return; }
   const c = ensure();
@@ -115,7 +119,7 @@ function beginDrag() {
     if (1 + f.ids.length > MM.MAX_GROUP) { gen = 0; cancelled = true; flashHint(MM.tooManyHint(1 + f.ids.length), 6000); return; }
     multi = MM.begin(attachedId, f.ids);
     // a follower left out is said beside the keys for the whole drag (the flash is for after a short one: the keys outrank it)
-    if (f.skipped.length) { left = MM.skippedHint(f.skipped.length, controls.mode, f.carried.length); flashHint(left, 3500); }
+    if (f.skipped.length) { left = MM.skippedHint(f.skipped.length, controls.mode); flashHint(left, 3500); }
   }
   engage('gizmo', left);
   // on every other path, so no exit puts back by the previous drag's generation. The pivot tool's drag moves the pivot, never

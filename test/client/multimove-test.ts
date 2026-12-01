@@ -35,17 +35,24 @@ check("one thing selected: no followers", (Sel.set(["a"]), MM.followersOf("a").i
 Sel.set(["a", "b", "c"]);
 f = MM.followersOf("a", (id) => id !== "c");
 check("a follower the gesture can't take is skipped and named", f.ids.join() === "b" && f.skipped.join() === "c", JSON.stringify(f));
-check("the lead's own ancestor is not its follower", (Sel.set(["rider", "b"]), MM.followersOf("rider").ids.length === 0));
-f = (Sel.set(["rider", "b"]), MM.followersOf("rider"));
-check("…but a selected ancestor the lead rides stays where it is, so it is named as skipped (bot #352, review of 400af0c51, `7`)", f.skipped.join() === "b" && f.carried?.join() === "b", JSON.stringify(f));
-// the hint gives each its own reason: an ancestor stays because the dragged thing rides on it, not because it can't move (Winifred, review of 1ca0564a5, `16`)
-check("…and the hint says why: the dragged thing rides on it", MM.skippedHint(1, "translate", 1) === "1 selected thing stays where it is, because the dragged thing rides on it.", MM.skippedHint(1, "translate", 1));
-check("…beside the reason for one the gesture can't take", MM.skippedHint(3, "rotate", 2) === "2 selected things stay where they are, because the dragged thing rides on them. 1 selected thing can't rotate this way, so it stays where it is.", MM.skippedHint(3, "rotate", 2));
-check("…and a skip with no ancestor reads as before", MM.skippedHint(2, "scale") === "2 selected things can't resize this way, so they stay where they are.", MM.skippedHint(2, "scale"));
+// a thing grabbed with a selected ancestor doesn't lead: the topmost selected ancestor does, and the grabbed thing rides it,
+// whichever was selected first (Unity, Blender; Rab, #352: "if I select the chair THEN shift-select the table, it only moves the chair")
+check("the rider grabbed with its carrier selected after it: the carrier leads", (Sel.set(["rider", "b"]), MM.leadOf("rider")) === "b", MM.leadOf("rider"));
+check("…and with the carrier selected first, the same", (Sel.set(["b", "rider"]), MM.leadOf("rider")) === "b", MM.leadOf("rider"));
+f = (Sel.set(["rider", "b"]), MM.followersOf(MM.leadOf("rider")));
+check("…and the rider follows by riding it: no follower moved on its own, nothing skipped", f.ids.length === 0 && f.skipped.length === 0, JSON.stringify(f));
+check("…but a carrier the gesture can't take doesn't lead: the grabbed thing does, and the carrier is skipped and named", (Sel.set(["rider", "b"]), MM.leadOf("rider", (id) => id !== "b")) === "rider"
+  && JSON.stringify(MM.followersOf("rider", (id) => id !== "b")) === JSON.stringify({ ids: [], skipped: ["b"] }), JSON.stringify(MM.followersOf("rider", (id) => id !== "b")));
+check("a thing with no selected ancestor leads itself", (Sel.set(["a", "rider"]), MM.leadOf("rider")) === "rider" && MM.leadOf("a") === "a");
+check("the hint for a skip names the gesture", MM.skippedHint(1, "rotate") === "1 selected thing can't rotate this way, so it stays where it is.", MM.skippedHint(1, "rotate"));
+check("…and a skip of several reads in the plural", MM.skippedHint(2, "scale") === "2 selected things can't resize this way, so they stay where they are.", MM.skippedHint(2, "scale"));
 const rider2 = thing("rider2", [0, 2, 0], b);
-Sel.set(["b", "rider", "rider2"]);
-f = MM.followersOf("rider");
-check("...and a sibling under that ancestor (which stays put) follows on its own", f.ids.join() === "rider2", JSON.stringify(f));
+const deep = thing("deep", [0, 1, 0], rider);
+Sel.set(["deep", "rider", "b", "rider2"]);
+check("the TOPMOST selected ancestor leads (a thing two deep, its parent and grandparent selected): the grandparent", MM.leadOf("deep") === "b", MM.leadOf("deep"));
+f = MM.followersOf(MM.leadOf("deep"));
+check("...and everything under it rides it: no follower moved on its own", f.ids.length === 0, JSON.stringify(f));
+rider.remove(deep); stub.entities.delete("deep");
 Sel.set(["a", "b", "rider"]);
 f = MM.followersOf("a", (id) => id !== "b");
 check("a thing under a selected carrier the gesture can't take follows on its own", f.ids.join() === "rider" && f.skipped.join() === "b", JSON.stringify(f));

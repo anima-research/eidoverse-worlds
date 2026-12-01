@@ -11,9 +11,10 @@
 //   rotate, world axes: each follower turns by the lead's world turn Δ about its own pivot point
 //   rotate, own axes:   each turns by the lead's LOCAL turn, about its own axes
 //   scale:              each follower's scale × the lead's per-axis ratio, in its own axes, about its own pivot
-// A follower whose parent (anywhere up its chain) also moves rides that parent and is left out: never moved twice.
-// So is an ancestor of the lead (the lead moves as dragged). Things are drawn in three's tree as they ride (realize/
-// models.js), so ancestry is read off the objects.
+// A follower whose parent (anywhere up its chain) also moves rides that parent and is left out: never moved twice. A
+// thing grabbed with one of its ancestors also selected doesn't lead: the topmost selected ancestor does, and the grabbed
+// thing rides it (leadOf; Unity, Blender; Rab, #352: "if I select the chair THEN shift-select the table, it only moves the
+// chair"). Things are drawn in three's tree as they ride (realize/models.js), so ancestry is read off the objects.
 import { THREE } from '../core.js';
 import { entities, bagOf } from '../world.js';
 import { sendDrag } from '../net.js';
@@ -28,27 +29,33 @@ const idOf = (o) => o?.userData?.entityId ?? null;
 function underAny(obj, set) { for (let o = obj?.parent; o; o = o.parent) { const id = idOf(o); if (id != null && set.has(id)) return true; } return false; }
 const pivotOf = (id) => { const p = bagOf(id)?.pivot?.pos; return Array.isArray(p) && p.length === 3 && p.every(Number.isFinite) ? p : [0, 0, 0]; };
 
-/** The selected things that follow `leadId`: every other live selected thing, minus those riding a thing that moves (the
- *  lead or a follower), minus the lead's own ancestors. `ok(id)` may refuse one (a gesture it can't take): it is skipped,
- *  and named in `.skipped`. A selected ancestor of the lead stays where it is because the lead rides it: it is named in `.skipped`
- *  and in `.carried`, for the hint's reason. Ancestors are decided first, so a thing under one that stays put follows on its own. */
+/** What a drag that grabs `id` moves: the topmost selected thing `id` rides (anywhere up its chain) that can take the
+ *  gesture (`ok`), or `id` itself. Every surface that drags a group asks this first, so the grabbed thing rides its
+ *  selected ancestor whichever of the two was selected first. */
+export function leadOf(id, ok = () => true) {
+  const s = Sel.selection(); if (s.kind !== 'things' || !s.ids.includes(id)) return id;
+  let lead = id;
+  for (let o = entities.get(id)?.parent; o; o = o.parent) { const a = idOf(o); if (a != null && s.ids.includes(a) && ok(a)) lead = a; }
+  return lead;
+}
+
+/** The selected things that follow `leadId` (a lead from leadOf: none of its ancestors is selected and can move): every
+ *  other live selected thing, minus those riding a thing that moves (the lead or a follower). `ok(id)` may refuse one (a
+ *  gesture it can't take): it is skipped, and named in `.skipped`. Shallowest first, so a thing under a refused one follows
+ *  on its own. */
 export function followersOf(leadId, ok = () => true) {
   const s = Sel.selection();
-  if (s.kind !== 'things' || !s.ids.includes(leadId) || s.ids.length < 2) return { ids: [], skipped: [], carried: [] };
+  if (s.kind !== 'things' || !s.ids.includes(leadId) || s.ids.length < 2) return { ids: [], skipped: [] };
   const depth = (o) => { let d = 0; for (let p = o?.parent; p; p = p.parent) d++; return d; };
   const live = s.ids.filter((id) => id !== leadId && entities.get(id)).sort((x, y) => depth(entities.get(x)) - depth(entities.get(y)));
   const moves = new Set([leadId]);
-  const lead = entities.get(leadId);
-  const ids = [], skipped = [], carried = [];
+  const ids = [], skipped = [];
   for (const id of live) {
-    const o = entities.get(id);
-    if (underAny(o, moves)) continue;                                 // it rides a thing that moves: that one carries it
-    let anc = false; for (let p = lead?.parent; p; p = p.parent) if (p === o) anc = true;
-    if (anc) { skipped.push(id); carried.push(id); continue; }        // the lead rides IT, so it stays where it is: said, with that reason (bot #352 `7`; Winifred, review of 1ca0564a5, `16`)
+    if (underAny(entities.get(id), moves)) continue;                  // it rides a thing that moves: that one carries it
     if (!ok(id)) { skipped.push(id); continue; }
     ids.push(id); moves.add(id);
   }
-  return { ids, skipped, carried };
+  return { ids, skipped };
 }
 
 /** Can `id` take this gesture (mode: 'move' | 'translate' | 'rotate' | 'scale')? The gizmo's attach test and both
@@ -61,13 +68,10 @@ export function takes(id, mode) {
   const f = fieldAt(inspectSchema(rec, id), mode === 'rotate' ? 'rot.qw' : mode === 'scale' ? 'pos.scale' : 'pos.x');
   return !!f && !f.disabled;
 }
-/** The hint for the `n` selected things a drag left out: `carried` of them because the dragged thing rides on them, the rest
- *  because `takes` refused them. */
-export function skippedHint(n, mode, carried = 0) {
-  const verb = mode === 'rotate' ? 'rotate' : mode === 'scale' ? 'resize' : 'move', k = n - carried;
-  const rides = carried ? `${carried} selected ${carried === 1 ? 'thing stays where it is, because the dragged thing rides on it' : 'things stay where they are, because the dragged thing rides on them'}.` : '';
-  const cant = k ? `${k} selected ${k === 1 ? "thing can't" : "things can't"} ${verb} this way, so ${k === 1 ? 'it stays where it is' : 'they stay where they are'}.` : '';
-  return [rides, cant].filter(Boolean).join(' ');
+/** The hint for the `n` selected things a drag left out because `takes` refused them. */
+export function skippedHint(n, mode) {
+  const verb = mode === 'rotate' ? 'rotate' : mode === 'scale' ? 'resize' : 'move';
+  return `${n} selected ${n === 1 ? "thing can't" : "things can't"} ${verb} this way, so ${n === 1 ? 'it stays where it is' : 'they stay where they are'}.`;
 }
 
 export const RELAY_PER_TICK = 1, RELAY_MS = 66;   // at 15 Hz: lead + pose + 1 follower ≈ 45 msg/s, under server/config.ts MSG_RATE (60)

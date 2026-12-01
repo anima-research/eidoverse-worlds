@@ -610,21 +610,26 @@ canvas.addEventListener('mousedown', (e) => {
   let root = hit.object;
   while (root && !root.userData.entityId) root = root.parent;
   if (!root) return;
-  const id = root.userData.entityId;
+  const pressed = root.userData.entityId;
   // Ctrl-click EXTENDS the selection (panels.js); no drag starts from an extend
-  if (e.ctrlKey || e.metaKey) { bus.emit('edit-extend', id); e.preventDefault(); return; }   // keys: selectExtend
+  if (e.ctrlKey || e.metaKey) { bus.emit('edit-extend', pressed); e.preventDefault(); return; }   // keys: selectExtend
   // Shift: a click adds it to (or takes it from) the selection, as in the tree; a Shift press that TRAVELS is
   // still the vertical drag, so the thing is selected only once it starts to move
-  const shiftPick = e.shiftKey && !!primaryThing() && primaryThing() !== id;   // keys: selectExtend
-  // a press on a thing that is already one of SEVERAL selected keeps them all (Unity, Blender: grab one, the lot moves): it
-  // leads, so it goes first; a click that never travels still selects just it (on release)
   const s0 = Sel.selection();
+  // a press on a thing that is already one of SEVERAL selected keeps them all (Unity, Blender: grab one, the lot moves): it
+  // leads, or the topmost selected thing it rides does (MM.leadOf: the chair grabbed with its table selected moves the table,
+  // and the chair rides it; Rab, #352), so the lead goes first; a click that never travels still selects just the pressed one
+  // (on release). The pivot tool's drag is one thing's, never a group's, and a press under select never moves
+  const many0 = s0.kind === 'things' && s0.ids.length > 1 && s0.ids.includes(pressed);
+  const id = many0 && tool !== 'pivot' && tool !== 'select' ? MM.leadOf(pressed, (x) => MM.takes(x, tool)) : pressed;
+  if (id !== pressed) root = entities.get(id);
+  const shiftPick = e.shiftKey && !!primaryThing() && primaryThing() !== pressed;   // keys: selectExtend
   const keepMany = !shiftPick && s0.kind === 'things' && s0.ids.length > 1 && s0.ids.includes(id);
   if (keepMany) { Sel.set([id, ...s0.ids.filter((x) => x !== id)], 'things', Sel.active()); showInspector(id); }
   else if (!shiftPick) select(id);
   // the things that will move with it (none under the pivot tool, whose mesh drag drags one thing, never a group)
-  const many = s0.kind === 'things' && s0.ids.length > 1 && s0.ids.includes(id) ? s0.ids : null;
-  const fol = many && tool !== 'pivot' ? MM.followersOf(id, (x) => MM.takes(x, tool)) : { ids: [], skipped: [], carried: [] };
+  const many = many0 ? s0.ids : null;
+  const fol = many && tool !== 'pivot' ? MM.followersOf(id, (x) => MM.takes(x, tool)) : { ids: [], skipped: [] };
   // a press is a SELECT; it becomes a drag once the pointer travels (DRAG_SLOP)
   const aim = aimPoint(id);
   // the drag reckons in WORLD space (a mounted child's object position is in its parent's frame)
@@ -632,6 +637,7 @@ canvas.addEventListener('mousedown', (e) => {
   const at = root.getWorldPosition(new THREE.Vector3());
   dragging = {
     id,
+    pressed,   // a click (no travel) selects or toggles this one, not the lead
     world,
     // the components this gesture starts from: the release's `expect`
     before: { ...snapshotOf(root), comps: Edits.compsOf(id) },
@@ -646,7 +652,7 @@ canvas.addEventListener('mousedown', (e) => {
     keepMany,
     // a Shift-travel on one of several selected things is a vertical drag of the lot, led by it (a Shift click still toggles it)
     many,
-    follow: fol.ids, skipped: fol.skipped.length, carried: fol.carried.length,
+    follow: fol.ids, skipped: fol.skipped.length,
     multi: null,   // edit/multimove.js: the followers' start, once it arms
     clientX: e.clientX,
     startYaw: root.rotation.y,
@@ -706,15 +712,15 @@ addEventListener('mousemove', (e) => {
     dragging.multi = MM.begin(dragging.id, dragging.follow);
     dragging.gen = Edits.hold(MM.idsOf(dragging.id, dragging.multi));   // a late refusal of an older drag leaves these to this one
     // a follower left out is said beside the keys for the whole drag (the flash is for after a short one: the keys outrank it)
-    const left = dragging.skipped ? MM.skippedHint(dragging.skipped, dragging.mode, dragging.carried) : null;
+    const left = dragging.skipped ? MM.skippedHint(dragging.skipped, dragging.mode) : null;
     if (left) flashHint(left, 3500);
     engage('meshMove', left);
   }
 });
 
 addEventListener('mouseup', () => {
-  if (dragging && !dragging.armed && dragging.shiftPick) bus.emit('edit-extend', dragging.id);
-  if (dragging && !dragging.armed && dragging.keepMany) select(dragging.id);   // a click, not a drag: just it
+  if (dragging && !dragging.armed && dragging.shiftPick) bus.emit('edit-extend', dragging.pressed);
+  if (dragging && !dragging.armed && dragging.keepMany) select(dragging.pressed);   // a click, not a drag: just it
   if (dragging?.armed) release();
   if (dragging?.armed && selected) {
     const moved = dragging.before;
