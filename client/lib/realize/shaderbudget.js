@@ -61,7 +61,8 @@ function swapPlain({ object: o, material: m }) {
 /** What to put on a mesh for `mat`: the plain stand-in when the gate refused it, else `mat`. Anyone who (re)assigns a
  *  material that may have been refused maps it through this (material_draft.js applyMaterials), or the object would
  *  meet three's cached dead render object and never be drawn. */
-export const drawable = (mat) => (mat && !mat.userData?.shaderFallback && gate()?.isRefused?.(mat) ? plainFor(mat) : mat);
+export const drawable = (mat) => (Array.isArray(mat) ? (mat.some((m) => gate()?.isRefused?.(m) && !m.userData?.shaderFallback) ? mat.map(drawable) : mat)
+  : mat && !mat.userData?.shaderFallback && gate()?.isRefused?.(mat) ? plainFor(mat) : mat);
 /** A reader of "the model's own material" reads through a stand-in to what it stands in for; anything else is itself. */
 export const ownOf = (mat) => standsFor.get(mat) ?? mat;
 
@@ -98,7 +99,8 @@ export function initShaderBudget() {
     const what = `${o?.type ?? '?'} ${o?.name || ''} ${m?.type ?? '?'}`.replace(/\s+/g, ' ').trim(), key = `${what}|${rec.vs}|${rec.fs}`;
     // not a world's refusal when the page set its own budget (?shaderkb) or a safe boot overrode the world's: the
     // recorder would tell agents the world allows less than it does
-    const own = g.budgetSource === 'param' || g.budgetSource === 'safe';
+    // …nor before the world's own number is known (the default until then: the line would misstate the world's budget)
+    const own = g.budgetSource === 'param' || g.budgetSource === 'safe' || worldNow === null;
     if (!own && !sentKeys.has(key) && sentKeys.size < 32) { sentKeys.add(key); unsent.push({ world: CONFIG.world, id: entityOf(o), what, vs: rec.vs, fs: rec.fs, budget: rec.budgetKB, sky: !!rec.sky }); }
     flush();
     announce();

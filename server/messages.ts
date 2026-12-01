@@ -80,11 +80,11 @@ function admitShaderReport(c: Client): boolean {
 /** …and the same shader once per world per 10 minutes, whoever reports it: every WebGL visitor meets the same refused
  *  sky, and the 300-entry ring is shared with the authority's own refusals. */
 const shaderSeen = new WeakMap<World, Map<string, number>>();
-function firstShaderReport(w: World, key: string): boolean {
-  const now = Date.now(); let m = shaderSeen.get(w); if (!m) shaderSeen.set(w, (m = new Map()));
-  const at = m.get(key); if (at != null && now - at < 600_000) return false;
+function shaderSeenRecently(w: World, key: string, now = Date.now()): boolean { const at = shaderSeen.get(w)?.get(key); return at != null && now - at < 600_000; }
+function markShaderSeen(w: World, key: string, now = Date.now()): void {
+  let m = shaderSeen.get(w); if (!m) shaderSeen.set(w, (m = new Map()));
   if (m.size > 512) for (const [k, t] of m) if (now - t >= 600_000) m.delete(k);
-  m.set(key, now); return true;
+  m.set(key, now);
 }
 export const MESSAGES: Record<string, (ctx: MsgCtx, msg: any) => void> = {
   "history": ({ c, ws, now, expel }, msg) => {
@@ -374,7 +374,10 @@ export const MESSAGES: Record<string, (ctx: MsgCtx, msg: any) => void> = {
     const fs = n(msg.fs, 1e9), vs = n(msg.vs, 1e9), budget = n(msg.budget, 1e9), sky = msg.sky === true;
     // no budget, or not over it: not a refusal
     if (budget < 1 || Math.max(fs, vs) <= budget * 1000) return;
-    if (!firstShaderReport(c.world, `${sky ? "sky" : what}|${fs}|${vs}`) || !admitShaderReport(c)) return;
+    // seen is marked only once the line is recorded: a claim over its connection's allowance silences nobody
+    const key = `${sky ? "sky" : what}|${fs}|${vs}`;
+    if (shaderSeenRecently(c.world, key) || !admitShaderReport(c)) return;
+    markShaderSeen(c.world, key);
     const size = kb(Math.max(fs, vs));
     // the sky is the engine's own: raising the limit would only bring the freeze back, so the line never suggests it
     c.world.debug("shader", { who: c.id, ...(id ? { id } : {}), fs, vs, budget, ...(sky ? { sky: true } : {}),

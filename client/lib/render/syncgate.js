@@ -86,7 +86,9 @@ export function installSyncGate(renderer, { tee = () => {}, gate = true, budgetP
   stats.safeBoot = readSafeBoot(store);
   pruneMarks(store, page);
   /** Called once the world's own number is known (hydrated): the safe boot has done its work. */
-  stats.consumeSafe = () => { if (stats.safeBoot) clearSafeBoot(store); };
+  // once per boot: a reconnect's hydrate must not clear a flag this page's own marked loss has just set again
+  let safeConsumed = false;
+  stats.consumeSafe = () => { if (stats.safeBoot && !safeConsumed) { safeConsumed = true; clearSafeBoot(store); } };
   let worldKB = null;
   const apply = () => { const e = effectiveShaderKB({ param: budgetParam, world: worldKB, safe: stats.safeBoot }); stats.budgetKB = e.kb; stats.budgetSource = e.source; return e; };
   apply();
@@ -154,8 +156,10 @@ export function installSyncGate(renderer, { tee = () => {}, gate = true, budgetP
   };
   const build = (renderObject, promises, done) => {
     // done (an over-default program's mark): cleared when its link lands; a blocking build has linked on return
-    // a link cut short by a lost context returns early, before 'webglcontextlost' is dispatched: its mark stays for it
-    const settle = (list) => { if (!done) return; if (list?.length) Promise.all(list).then(done, done); else if (!be.gl?.isContextLost?.()) done(); };
+    // a link cut short by a lost context returns early (or, polled, reads COMPLETION_STATUS true) before 'webglcontextlost'
+    // is dispatched: its mark stays for it, on every path
+    const clear = () => { if (!be.gl?.isContextLost?.()) done(); };
+    const settle = (list) => { if (!done) return; if (list?.length) Promise.all(list).then(clear, clear); else clear(); };
     if (promises != null) {                                              // compileAsync: three polls already
       const n0 = promises.length;
       const r = buildAsync(renderObject, promises);

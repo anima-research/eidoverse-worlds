@@ -129,7 +129,8 @@ export function initMaterialOverrides() {
   globalThis.__syncGate?.responders.push((rec) => {
     const code = rec.material?.__code; if (typeof code !== 'string') return false;
     refuseShaderCode(code);
-    let id = null; for (let n = rec.object, d = 0; n && d < 32 && id == null; n = n.parent, d++) id = n.userData?.entityId ?? null;
+    // an antra/instances copy hangs in the scene, not under its thing: it names it as instancesOf
+    let id = null; for (let n = rec.object, d = 0; n && d < 32 && id == null; n = n.parent, d++) id = n.userData?.entityId ?? n.userData?.instancesOf ?? null;
     if (id == null) return false;   // nothing to re-apply: the plain stand-in, not an invisible thing
     requestAnimationFrame(() => applyMaterials(id));
     return true;

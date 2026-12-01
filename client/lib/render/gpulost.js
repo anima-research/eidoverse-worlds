@@ -39,7 +39,7 @@ export function recoveryUrl(href) {
 
 export function installGpuLostRecovery({ canvas, renderer, tee = () => {}, onStop = () => {}, onLost = () => {}, win = globalThis }) {
   let handled = false;
-  const store = win.sessionStorage;
+  const store = (() => { try { return win.sessionStorage; } catch { return null; } })();   // a page whose storage access throws still recovers
   const handle = (why) => {
     if (handled) return;
     handled = true;

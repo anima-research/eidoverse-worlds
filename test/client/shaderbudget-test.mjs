@@ -149,6 +149,19 @@ function rig({ budgetParam = null, store = new Store(), parallel = true } = {}) 
   r7.build(r7.object({ name: 'd', type: 'T' }, 5, 300), []);
   ok('M8c a compileAsync link cut short by a lost context keeps its mark too', r7.g.noteContextLost() === true);
   clearSafeBoot(store); store.removeItem(INFLIGHT_KEY);
+  // …and the polled link (three's normal path): on a lost context COMPLETION_STATUS reads true, its promise lands
+  const r8 = rig({ store }); r8.g.setWorldKB(1000); r8.be.gl = { isContextLost: () => true };
+  const pr8 = []; r8.build(r8.object({ name: 'e', type: 'T' }, 5, 300), pr8);
+  r8.pending.forEach((f) => f()); await Promise.all(pr8); await Promise.resolve(); await Promise.resolve();
+  ok('M8d a polled link that "completes" on a lost context keeps its mark too', r8.g.noteContextLost() === true);
+  clearSafeBoot(store); store.removeItem(INFLIGHT_KEY);
+  // a safe boot that hydrates, loses its context again, then reconnects (hydrates again): the new flag must stand
+  markInflight(store, 'x:1'); noteContextLost(store, 'x');
+  const r9 = rig({ store }); r9.g.consumeSafe();   // hydrated
+  markInflight(store, 'x:2'); r9.g.noteContextLost();   // lost again, a mark still counting
+  r9.g.consumeSafe();   // the reconnect's hydrate
+  ok('M4c a safe boot clears the flag once: a reconnect after its own marked loss doesn\'t clear the new one', readSafeBoot(store) === true);
+  clearSafeBoot(store); store.removeItem(INFLIGHT_KEY);
   // another page's mark: a refresh four minutes into a nine-minute link (the program was submitted long ago)
   const t = Date.now();
   markInflight(store, 'other:1', t - 4 * 60000);

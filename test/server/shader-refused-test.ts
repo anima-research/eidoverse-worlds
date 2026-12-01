@@ -58,6 +58,12 @@ try {
     const realNow = Date.now; const t = realNow() + 601_000; Date.now = () => t;
     try { send(ctx('u-v9', w2), { what: 'Mesh NodeMaterial', vs: 35733, fs: 1757399, budget: 256, sky: true }); } finally { Date.now = realNow; }
     check('SR9b …and after 10 minutes it is recorded again', rec.length === n0 + 2 && rec.at(-1).who === 'u-v9'); }
+  { // SR10: a capped connection's claim doesn't silence that shader for everyone else
+    const w3 = mkWorld(), e = ctx('u-e', w3), f = ctx('u-f', w3), n0 = rec.length;
+    for (let i = 0; i < 10; i++) send(e, { what: 'filler', fs: fsN++, vs: 1, budget: 256 });
+    send(e, { what: 'X', fs: 333333, vs: 1, budget: 256 });   // over e's allowance: not recorded…
+    send(f, { what: 'X', fs: 333333, vs: 1, budget: 256 });   // …so f's honest report of it must be
+    check('SR10 a report over its connection\'s allowance doesn\'t mark the shader as seen: another visitor\'s report of it is still recorded', rec.slice(n0).some((x) => x.who === 'u-f' && x.fs === 333333)); }
   const lost: any = { c: { id: 'u-c', world: null }, ws: { send() {} } };
   const n = rec.length; send(lost, { what: 'z', fs: 300000, budget: 256 });
   check('SR5 a connection not in a world records nothing', rec.length === n);
