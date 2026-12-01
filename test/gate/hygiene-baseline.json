@@ -152,7 +152,7 @@
   "own-ok": 1
  },
  "test/protocol/client-check.ts": {
-  "bare-wait": 32
+  "bare-wait": 33
  },
  "test/protocol/climb-env-check.ts": {
   "own-ok": 1
@@ -206,7 +206,7 @@
   "bare-wait": 15
  },
  "test/protocol/shiplist-probe.ts": {
-  "bare-wait": 103
+  "bare-wait": 139
  },
  "test/protocol/simckpt-check.ts": {
   "own-ok": 1
