@@ -27,8 +27,6 @@ import { makeFrame } from './ui/windows.js';
 import { logChat } from './ui/chat.js';
 import { escapeHtml as esc } from './ui/markup.js';
 
-// ---------------------------------------------------------------- storage
-
 const DB = 'ew-mods';
 let db = null;
 function idb() {
@@ -53,9 +51,6 @@ const listScripts = () => tx('readonly', (s) => s.getAll()).then((r) => r ?? [])
 const putScript = (rec) => tx('readwrite', (s) => s.put(rec));
 const delScript = (name) => tx('readwrite', (s) => s.delete(name));
 
-// ---------------------------------------------------------------- runtime
-
-// name -> { ticks: [], disposers: [], sections: [], frames: [], errors, dead }
 const running = new Map();
 
 function makeCtx(name) {
@@ -78,7 +73,7 @@ function makeCtx(name) {
 }
 
 async function runSource(name, source) {
-  stopMod(name);                       // re-run = fresh registrations
+  stopMod(name);
   const ctx = makeCtx(name);
   const url = URL.createObjectURL(new Blob([source], { type: 'text/javascript' }));
   try {
@@ -99,8 +94,8 @@ function stopMod(name) {
   if (!inst) return;
   running.delete(name);
   for (const fn of inst.disposers) { try { fn(); } catch (e) { report(`mod ${name} dispose`, e); } }
-  for (const s of inst.sections) s.remove?.();   // the tab, its pane and its lantern action
-  for (const f of inst.frames) { try { f.hide?.(); f.el?.remove(); } catch { /* gone */ } }
+  for (const s of inst.sections) s.remove?.();
+  for (const f of inst.frames) { try { f.hide?.(); f.el?.remove(); } catch { } }
 }
 
 export function tickMods(dt, now) {
@@ -119,8 +114,6 @@ export function tickMods(dt, now) {
     }
   }
 }
-
-// ---------------------------------------------------------------- the panel
 
 let paint = null;
 
@@ -157,10 +150,9 @@ export const modsApi = {
 
 export function initMods() {
   makeSection('🧩 mods', async (body) => {
-    let editing = null;      // name being edited, '' = new
+    let editing = null;
     const render = async () => {
       const mine = await listScripts();
-      // every entry is one .mod-row (name, a quiet note, controls), grouped under the pane's captions
       const rows = mine.map((s) => {
         const on = running.has(s.name);
         return `<div class="mod-row stacked">
@@ -196,15 +188,13 @@ export function initMods() {
         const b = e.target.closest('button');
         if (!b) return;
         const d = b.dataset;
-        // The built-in toggles answer BEFORE any await: a listScripts() rejection
-        // in this uncaught async handler would otherwise kill them too.
         if (d.bodyeng) {
           const names = listBodyEngines();
           setBodyEngine(names[(names.indexOf(currentBodyEngine()) + 1) % names.length]);
           flashHint(`body engine: ${bodyEngine()} — takes effect on your next fall`);
           return render();
         }
-        if (d.corephys) {   // thingphysics.js setPhysicsEnabled
+        if (d.corephys) {
           setPhysicsEnabled(!physicsEnabled());
           flashHint(`object physics ${physicsEnabled() ? 'on' : 'off: things stand where the world last logged them'}`);
           return render();
@@ -240,7 +230,6 @@ export function initMods() {
     await render();
   }, { id: 'mods' });
 
-  // autoruns: local mods marked auto
   bus.on('hydrated', async () => {
     for (const s of await listScripts()) if (s.auto && !running.has(s.name)) runSource(s.name, s.source);
   });

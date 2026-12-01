@@ -34,7 +34,6 @@ export async function setEndpointVoice(url, label) {
       for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
       r({ pcm: new Int16Array(bytes.buffer), sampleRate: m.sampleRate || 22050 });
     };
-    // a synthesizer that goes away surfaces as a failed utterance, never a caller left hanging
     ws.onclose = () => { for (const [, r] of pending) r({ pcm: new Int16Array(0), sampleRate: 22050 }); pending.clear(); };
     setTtsSource((text) => new Promise((resolve) => {
       if (ws.readyState !== 1) return resolve({ pcm: new Int16Array(0), sampleRate: 22050 });
@@ -46,13 +45,11 @@ export async function setEndpointVoice(url, label) {
     return true;
   }
 
-  // HTTP: POST {text} → wav/mp3 bytes — the dumbest possible contract, so anything fits.
   const probe = await fetch(url, {
     method: 'POST', headers: { 'content-type': 'application/json' },
     body: JSON.stringify({ text: 'test' }),
   }).catch(() => null);
   if (!probe?.ok) return false;
-  // ONE AudioContext per page (audioctx.js); decodeAudioData works on the shared context even suspended.
   const { audioContext } = await import('./audioctx.js');
   const ctx = audioContext();
   setTtsSource(async (text) => {
@@ -70,5 +67,3 @@ export async function setEndpointVoice(url, label) {
   }, label || `endpoint: ${new URL(url).host}`);
   return true;
 }
-
-// A raw .onnx voice model from disk is the Piper engine plugin's (engine-piper.js, with its phonemizer piperphon.js), not this file's.

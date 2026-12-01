@@ -1,18 +1,3 @@
-// material_draft — the reader for the DRAFT component `hesperus/material` (docs/contributing/COMPONENT-LADDER.md, rung 1).
-//
-// Absent, a thing shows its model's own materials. Present, the value
-// overrides fields of them: {color?, roughness?, metalness?, emissive?, emissiveStrength?, opacity?} (glTF PBR terms).
-// `hesperus/material` applies to every material slot (an instanced mesh's shared material excepted);
-// `hesperus/material:<slot>` to one (the slot is the model's material name, slotKey'd). A field absent = the model's
-// own value. A malformed value or field is ignored, never thrown. (A `surface` link to physics waits for promotion.)
-//
-// Models share materials across instances, so an override is a per-mesh CLONE, built once and prepared like every
-// world material (materials.js prepareMaterial: the node graph's shape is fixed before its first compile); later edits
-// are uniform writes. Removing the override puts the model's own material back.
-//
-// The draft `antra/shader` (shader-draft.js) rides the same clone: a slot with a shader gets a copy drawn by its code,
-// rebuilt only when the code changes, and an override's fields are that copy's base values (the shader's baseColor).
-
 import { THREE } from '../core.js';
 import { bus } from '../base.js';
 import { entities, bagOf } from '../world.js';
@@ -22,7 +7,6 @@ import { shaderFor, dressShader, writeShaderUniforms, isShaderKey, refuseShaderC
 import { entityOf } from '../render/syncgate.js';
 
 export const MAT = 'hesperus/material';
-// Add Component offers it where this reader applies (every thing with meshes), as a draft or, once trusted here, in the main list
 registerDraft(MAT, { title: 'Material', summary: "override its look: colour, roughness, metalness, glow, opacity (a draft this client reads)", category: 'Look', blank: {}, applies: (ent) => ent?.model != null || (ent?.mesh && typeof ent.mesh === 'object') });
 const slotKey = (name, i = 0) => {
   const k = String(name ?? '').toLowerCase().replace(/[^a-z0-9-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 48);
@@ -30,7 +14,6 @@ const slotKey = (name, i = 0) => {
 };
 const U = (v) => typeof v === 'number' && Number.isFinite(v) && v >= 0 && v <= 1;
 const HEX = (v) => Number.isInteger(v) && v >= 0 && v <= 0xffffff;
-/** The fields of a value that a reader may use (anything else is ignored). */
 function readMaterial(v) {
   if (!v || typeof v !== 'object' || Array.isArray(v)) return null;
   const o = {};
@@ -43,7 +26,6 @@ function readMaterial(v) {
   return Object.keys(o).length ? o : null;
 }
 
-// its own meshes only: a child THING (parented, or settled onto it) is its own entity with its own materials
 export function meshes(obj) {
   const out = []; const id = obj?.userData?.entityId;
   const walk = (o) => { if (o !== obj && o.userData?.entityId && o.userData.entityId !== id) return;
@@ -55,14 +37,12 @@ export function meshes(obj) {
 const ownOf = (m) => globalThis.__syncGate?.ownOf?.(m) ?? m;
 const origOf = (mesh) => (mesh.userData.__matOrig ??= (Array.isArray(mesh.material) ? mesh.material : [mesh.material]).map(ownOf));
 
-// one slot name per distinct original material, in first-seen order; two with one name are numbered (the card and the
-// reader both use this, so a key always means the same slot)
 function slotsOf(obj) {
   const slot = new Map(); const used = new Map();
   for (const m of meshes(obj)) origOf(m).forEach((mat) => {
     if (!mat || slot.has(mat)) return;
     const base = slotKey(mat.name, slot.size); const c = (used.get(base) ?? 0) + 1; used.set(base, c);
-    slot.set(mat, c > 1 ? `${base.slice(0, 47 - String(c).length)}-${c}` : base);   // the number survives the 48 cap
+    slot.set(mat, c > 1 ? `${base.slice(0, 47 - String(c).length)}-${c}` : base);
   });
   return slot;
 }
@@ -87,7 +67,6 @@ function write(clone, orig, o) {
   const op = o.opacity ?? orig.opacity; clone.opacity = op; clone.transparent = orig.transparent || op < 1;
 }
 
-/** Make a thing's meshes show its override (or their own materials again). Returns how many slots carry one. */
 function applyMaterials(id) {
   const obj = entities.get(id); if (!obj) return 0;
   const bag = bagOf(id); let n = 0; const slots = slotsOf(obj);
@@ -102,11 +81,9 @@ function applyMaterials(id) {
       if (!c || c.__from !== mat || c.__code !== (sh?.code ?? null)) {
         c?.dispose();
         c = (sh && dressShader(mat, sh, mesh)) || mat.clone(); c.__from = mat; c.__code = sh?.code ?? null; c.name = mat.name;
-        if (mat.isNodeMaterial) prepareMaterial(c, mesh);   // a model's classic material never went through the factory: neither does its copy
+        if (mat.isNodeMaterial) prepareMaterial(c, mesh);
         clones[i] = c;
       }
-      // the override's fields, or the model's own back when an override has gone; a copy made for a shader alone keeps the
-      // model's values as copied (write would also decide `transparent` from the opacity, which is the override's to say)
       if (o || c.__overridden) { write(c, mat, o ?? {}); c.__overridden = !!o; }
       if (sh) writeShaderUniforms(c, sh, bag?.params);
       return c;
@@ -120,9 +97,7 @@ function applyMaterials(id) {
 export function initMaterialOverrides() {
   const mine = (k) => k === MAT || String(k).startsWith(`${MAT}:`) || isShaderKey(k);
   bus.on('comp', ({ id, type }) => { if (mine(type)) applyMaterials(id); });
-  // a model that arrives (or is swapped in by residency) after its component: the bag is re-announced, but be sure
   bus.on('entity', ({ id, kind }) => { if (kind === 'spawn' || kind === 'place') { const bag = bagOf(id); if (bag && Object.keys(bag).some(mine)) requestAnimationFrame(() => applyMaterials(id)); } });
-  // a deleted override: nothing announces a deleted type by name, so re-read on any comp change of a thing that had one
   bus.on('comp', ({ id }) => { const obj = entities.get(id); if (obj && meshes(obj).some((m) => m.userData.__matClones?.some(Boolean))) applyMaterials(id); });
   globalThis.__syncGate?.responders.push((rec) => {
     const code = rec.material?.__code; if (typeof code !== 'string') return false;

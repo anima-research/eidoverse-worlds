@@ -1,64 +1,3 @@
-// fieldpanels — schema-driven edit surfaces. A panel is a FRAME on desktop and a laser-clickable QUAD in VR because it
-// never owns bespoke DOM: it declares FIELDS (a serializable schema) and a renderer builds them (the widgets are
-// widgets.js's WIDGETS table):
-//
-//   renderDOM(body, fields, edit)              → frame body (desktop)
-//   renderCanvas(canvas, fields) → hit regions → quad texture (VR); a laser UV-hit resolves to a region
-//     (hitRegion) and dispatches the SAME edit(action, payload)
-//
-// Every field is operable with no keyboard: numbers are steppers, actions are buttons, lists are rows. Free text
-// (rename, comp JSON) is desktop-only and display-only in VR.
-//
-// field specs (plain JSON, no closures — actions are string keys):
-//   { t:'info',   label, value }
-//   { t:'num',    k, label, value, step=0.1, dp=2, min?, max?, softMin?, softMax?,
-//                 unit?, deg?, compact?, drag? }                  → edit(k, newValue)
-//   { t:'vec3',   k, label, value:[x,y,z], step=0.1, dp=2, link? } → edit(k, [x,y,z], axis|null)
-//   { t:'text',   k, label, value, placeholder? }                 → edit(k, string)  [desktop only]
-//   { t:'ref',    k, label, value:id|null, arming?, filter? }      → edit(k) to arm the pick;
-//                 the next thing clicked (a tree row or the thing in the world) names the
-//                 target and commits edit(k, id). value shows the current target or '—'.
-//                 A ✕ on a filled ref clears it: edit(k, null).
-//   { t:'btn',    k, label, danger?, icon?, on? }                 → edit(k)   (icon: an icons.js glyph before the label)
-//   { t:'pop',    k, label, icon?, items:[{k, label, category?, hint?, keywords?, disabled?}], recentKey?, plain? }
-//                 one button opening a searchable list (Add Component) → edit(item.k)   [desktop only]
-//   { t:'tiles',  k, value, options:[{v, label, icon?, img?, hint?}], empty? }
-//                 a grid of tiles — an icon or a picture over a short label; the tile whose v is
-//                 `value` reads as armed. Clicking dispatches edit(k, v) (the owner decides
-//                 whether clicking the armed one disarms it)        → edit(k, v)
-//   { t:'json',   k, label, value:string, collapsed? }            → edit(k, jsonText)  [desktop; the quad shows a one-line summary]
-//   { t:'log',    lines:[string], empty? }   a scrolling console tail; the VR quad shows the newest line
-//   { t:'range',  k, label, value, min=0, max=1, step=0.01, dp=2, unit? } → edit(k, number)  [a slider on BOTH renderers]
-//   { t:'list',   k?, label, empty?, rows:[{ id, label, sub?, active?,
-//                 actions:[{k, label, danger?}] }] }              → edit(a.k, rowId) / edit(k ?? 'row', rowId)
-//   { t:'check',  k, label, value, hint? }                        → edit(k, bool)
-//   { t:'enum',   k, label, value, options:[{v,label}] }          → edit(k, v)
-//   { t:'color',  k, label, value:0xRRGGBB }                      → edit(k, int)
-//   { t:'group',  k, label, open? }   marker: rows until the next marker belong to it;
-//                 collapsed groups skip their rows                → edit('fold', k)
-//   { t:'tree',   k, rows:[{ id, label, sub?, depth, active?, multi?, badges?:[], locked?, menu?, kids?, open?, dim? }],
-//                 a Shift/Ctrl-click row dispatches edit(k, id, f, {extend:true}); dragging a row onto
-//                 another dispatches edit('drop', {id, onto}) — onto empty tree space: {onto: null};
-//                 rootDrop?: a label for a strip at the tree's foot, shown while a row is dragged, that drops {onto: null}
-//                 menu?:[{k, label, danger?}] }   right-click a row → its menu (row.menu wins)
-//                 rename?: current label — double-click / menu 'rename' edits it inline → edit('rename', id, f, {value})
-//                 kids>0 draws a disclosure → edit('open', id)   → edit(k, id) / edit('lock', id) / edit(item.k, id)
-// Every field also takes { disabled?, driven?, hint?, vrOnly?, def? }. def: the value ↺ reverts to. vrOnly: painted on
-// the VR quad, skipped on desktop (a button standing in for a key a headset lacks). disabled draws it read-only (a
-// locked thing's pose). driven names what owns the value (a motion comp composes onto this rest pose) and marks the
-// FIELD: edit chrome draws an amber edge and a `~` on the value, so an axis label keeps its x/y/z colour.
-//
-// The dispatcher is edit(k, value, field?, opts?). `field` is an axis index for vec3, so a multi-select can set one
-// component. `opts.live` is true while a drag is in progress: PREVIEW locally, no log traffic; a call without it is
-// the gesture ending: commit ONE request.
-//
-// num entry (desktop): drag the number to scrub (Godot's EditorSpinSlider shape): the value is start + perPx × travel
-// (perPx: the field's `drag`, else step × 0.2). Travel sums each move, Shift weighting it 0.1×, then goes through the
-// viewer's scrub feel (scrubTravel), so a drag that wanders comes back to where it began only with the same modifiers.
-// Ctrl = whole units, Esc mid-drag restores the start. A click without travel focuses the box to type; typed entry
-// takes relative math: `+=2`, `-=.5`, `*=-1`, `/=2`, `+=10%`. Soft limits bound the drag; hard limits bound the drag and
-// the stepper (typed values go as typed: editOps refuses).
-
 import { makeFrame } from '../ui/windows.js';
 import { parseEntry } from '../../../shared/editschema.js';
 import { paintEdit } from './paint.js';
@@ -67,36 +6,27 @@ export { trimNum, WIDGETS } from './widgets.js';
 import { KEYHINTS, engage, release } from './keyhints.js';
 export { parseEntry };
 
-// ---------------------------------------------------------------- DOM renderer
-
 export function makeSchemaFrame(key, opts) {
   const frame = makeFrame(key, opts);
   frame.body.classList.add('schema-panel');
-  const ro = { icons: /\bedit\b/.test(opts?.className ?? '') };   // edit chrome draws pictographs as icons.js glyphs (theme.js PICTO_ICON)
-  // inner scroller (.schema-scroll in index.html): a scrollbar on the body itself would steal the edge-resize band
+  const ro = { icons: /\bedit\b/.test(opts?.className ?? '') };
   const scroll = document.createElement('div');
   scroll.className = 'schema-scroll';
   frame.body.append(scroll);
   guardActions(scroll);
-  let live = null;                 // { key, rows, box } of the current paint
+  let live = null;
   let lastFields = null, pendingWhileFocused = false;
 
   function set(fields, edit) {
     lastFields = { fields, edit };
-    // same shape as what is on screen → update values in place: no node destroyed, hover and scroll hold
     const key = shapeKey(fields);
     if (live && live.key === key) {
       live.box.edit = edit;
-      // a hint is not shape either: provenance (who set it, when) arrives a moment after the paint and must reach the tooltip
       fields.forEach((f, i) => { const r = live.rows[i]; r?.update?.(f); if (r && f.t === 'group' && (r.title ?? '') !== (f.hint ?? '')) r.title = f.hint ?? ''; });
-      // a focused input's update() skips itself (caret safety): repaint it once focus leaves
       holdUntilBlur();
       return;
     }
-    // rebuilding under a focused input eats the caret: hold the refresh until focus leaves the panel
     if (holdUntilBlur()) return;
-    // keep what is in view where it is (a line added above the rows must not make every row jump):
-    // the first row in view, by its id, sits at the same height
     const top = scroll.getBoundingClientRect().top; let anchor = null;
     if (scroll.scrollTop > 0) for (const e of scroll.querySelectorAll('[data-id]')) { const t = e.getBoundingClientRect().top; if (t >= top) { anchor = { id: e.dataset.id, at: t }; break; } }
     live = { key, ...renderDOM(scroll, fields, edit, ro) };
@@ -128,14 +58,12 @@ export function shapeKey(fields) {
     f.t === 'group' ? (f.open !== false ? 'o' : 'c') : '',
     f.t === 'enum' ? JSON.stringify(f.options ?? []) : '',
     f.t === 'tiles' ? JSON.stringify((f.options ?? []).map((o) => [o.v, o.label, o.img ?? '', o.icon ?? ''])) : '',
-    (f.t === 'tree' || f.t === 'list') ? JSON.stringify(f.rows ?? []) + (f.t === 'list' ? `|${f.empty ?? ''}` : '') : '',   // a list has no update(): its empty text is shape
+    (f.t === 'tree' || f.t === 'list') ? JSON.stringify(f.rows ?? []) + (f.t === 'list' ? `|${f.empty ?? ''}` : '') : '',
     f.t === 'vec3' ? (f.link ? 'L' : '') : '',
     f.t === 'ref' ? ((f.value == null ? '0' : '1') + (f.arming ? 'A' : '')) : '',
   ].join('|')).join('\n');
 }
 
-/** A drag that BEGINS on a button must scroll, never fire the button: a click that travelled since pointerdown is
- *  swallowed at capture. */
 function guardActions(root) {
   let down = null;
   root.addEventListener('pointerdown', (e) => { down = { x: e.clientX, y: e.clientY }; }, true);
@@ -149,7 +77,7 @@ function guardActions(root) {
   }, true);
 }
 
-let fieldClip = null;   // { value } — a copied field value, pasted by type (the OS clipboard gets a copy too)
+let fieldClip = null;
 
 export function renderDOM(body, fields, edit, ro = {}) {
   body.innerHTML = '';
@@ -159,8 +87,8 @@ export function renderDOM(body, fields, edit, ro = {}) {
   let folded = false;
   for (const f of fields) {
     let row = null;
-    if (f.t === 'group') { folded = f.open === false || !!f.vrOnly; row = f.vrOnly ? null : fieldDOM(f, via, ro); }   // a vrOnly group hides its rows too
-    else if ((!folded || f.unfold) && !f.vrOnly) row = fieldDOM(f, via, ro);   // vrOnly: the quad's stand-in for a key the desktop has; unfold: shown even under a folded card (the Add Component bar)
+    if (f.t === 'group') { folded = f.open === false || !!f.vrOnly; row = f.vrOnly ? null : fieldDOM(f, via, ro); }
+    else if ((!folded || f.unfold) && !f.vrOnly) row = fieldDOM(f, via, ro);
     rows.push(row);
     if (row) body.append(row);
   }
@@ -173,7 +101,7 @@ export function contextMenu(x, y, items, pick) {
   const m = el('div', 'sp-ctx');
   for (const it of items) {
     const b = el('button', `sp-ctx-item${it.danger ? ' danger' : ''}`, it.label);
-    if (Array.isArray(it.parts)) { b.textContent = ''; b.append(it.parts[0], el('span', 'sp-ctx-name', it.parts[1]), it.parts[2] ?? ''); }   // a thing's name, in the accent colour
+    if (Array.isArray(it.parts)) { b.textContent = ''; b.append(it.parts[0], el('span', 'sp-ctx-name', it.parts[1]), it.parts[2] ?? ''); }
     if (it.title) b.title = it.title;
     b.onclick = () => { closeContextMenu(); pick(it.k); };
     m.append(b);
@@ -195,79 +123,64 @@ export function closeContextMenu() {
 }
 
 
-// scrub feel (Maya's Channel Box): how dragging a number feels, per viewer. speed: slow / medium / fast; accel: the
-// further you drag the faster it goes (the default). The modifiers are said in every number's tooltip (keyhints.js).
 export const SCRUB_SPEEDS = { slow: 0.3, medium: 1, fast: 3 };
 let scrubFeel = { speed: 'medium', accel: true };
-try { scrubFeel = { ...scrubFeel, ...JSON.parse(localStorage.getItem('ew-scrub-feel') ?? '{}') }; } catch { /* defaults */ }
+try { scrubFeel = { ...scrubFeel, ...JSON.parse(localStorage.getItem('ew-scrub-feel') ?? '{}') }; } catch { }
 export const getScrubFeel = () => ({ ...scrubFeel });
-export function setScrubFeel(next) { scrubFeel = { ...scrubFeel, ...next }; try { localStorage.setItem('ew-scrub-feel', JSON.stringify(scrubFeel)); } catch { /* fine */ } return getScrubFeel(); }
+export function setScrubFeel(next) { scrubFeel = { ...scrubFeel, ...next }; try { localStorage.setItem('ew-scrub-feel', JSON.stringify(scrubFeel)); } catch { } return getScrubFeel(); }
 /** pixels dragged → effective pixels of travel (speed, and acceleration when on); the caller multiplies by perPx */
 export const scrubTravel = (px) => { const k = SCRUB_SPEEDS[scrubFeel.speed] ?? 1; return scrubFeel.accel ? px * k * (1 + Math.abs(px) / 120) : px * k; };
 const SCRUB_TIP = KEYHINTS.scrub.before;
-// while scrubbing, the keys go on the status line (keyhints.js); the speed rides along
 function scrubHint(on) { if (on) engage('scrub'); else release(); }
 
 function stepper(value, f, commit) {
-  const cur = { step: 0.1, dp: 2, ...f };   // options are LIVE: update() refreshes them (a typed value past softMax raises the next drag's cap)
+  const cur = { step: 0.1, dp: 2, ...f };
   const { unit, deg, compact, disabled } = cur;
   const wrap = el('span', `sp-step${compact ? ' compact' : ''}`);
   const num = el('input', 'sp-num');
   num.type = 'text'; num.inputMode = 'decimal'; num.autocomplete = 'off'; num.spellcheck = false;
   if (disabled) num.disabled = true;
-  // a value finer than the row's dp (a typed 0.5 m in a whole-metre row) shows as it is, not rounded to what it isn't
   const toFace = (w) => { const v = deg ? w * R2D : w, dp = deg ? 0 : cur.dp; return trimNum(v, Math.abs(v - +v.toFixed(dp)) > 1e-9 ? Math.max(dp, 3) : dp); };
   const toWire = (face) => (deg ? face / R2D : face);
   const hard = (w) => Math.min(cur.max ?? Infinity, Math.max(cur.min ?? -Infinity, w));
   const soft = (w) => Math.min(cur.softMax ?? cur.max ?? Infinity, Math.max(cur.softMin ?? cur.min ?? -Infinity, w));
   let wire = +value;
-  let shownFace = '';   // the text show() last put in the field (onchange: the same text is no edit)
-  // mixed: the selection disagrees on this value, so the field says — (Unity's multi-object convention)
-  // until an edit makes them one; a drag or an arrow starts from the value shown on the active thing
+  let shownFace = '';
   const show = (w) => { num.value = cur.mixed ? '—' : toFace(w); shownFace = num.value; };
   show(wire);
   const send = (w, o) => { cur.mixed = false; wire = hard(w); show(wire); commit(wire, o); };
-  // typed: written AS TYPED, unclamped: editschema editOps refuses what the authority would and says why
-  // (test/shared/editor-range-test.ts)
   const sendTyped = (w) => { cur.mixed = false; wire = w; show(wire); commit(wire); };
 
-  // typed entry: relative math against the current face value. ONE commit per typing: Enter commits and blurs, and
-  // the blur's own `change` must not commit again (a change whose text is what the field last showed is no edit)
   num.onchange = () => {
     if (num.value === shownFace) return;
     const face = parseEntry(num.value, +toFace(wire));
     if (face == null) { show(wire); return; }
-    if (face === +toFace(wire) && !cur.mixed) { show(wire); num.blur(); return; }   // the value it already has: nothing to write (a mixed one: it makes them one)
+    if (face === +toFace(wire) && !cur.mixed) { show(wire); num.blur(); return; }
     sendTyped(toWire(face));
-    num.blur();   // release focus so held repaints resume
+    num.blur();
   };
   num.onkeydown = (e) => {
     if (e.key === 'Escape') { show(wire); num.blur(); e.stopPropagation(); }
     else if (e.key === 'Enter') { e.preventDefault(); num.onchange(); }
     else if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
       e.preventDefault();
-      const d = (e.key === 'ArrowUp' ? 1 : -1) * cur.step * (e.shiftKey ? 10 : 1);   // keys: scrub
+      const d = (e.key === 'ArrowUp' ? 1 : -1) * cur.step * (e.shiftKey ? 10 : 1);
       send(toWire(+toFace(wire) + d));
     }
   };
 
-  // drag-to-scrub: absolute from origin, on the FACE scale, soft limits
   const perPx = () => cur.drag ?? cur.step * 0.2;
   let drag = null;
-  // Esc while scrubbing: the input was blurred when the drag armed, so the key lands on the document; listen there
-  const onDragKey = (e) => { if (e.key === 'Escape' && drag?.armed) { e.stopImmediatePropagation(); e.preventDefault(); cancelDrag(); } };   // immediate: the global key router (controller.js) must not also see it and deselect
+  const onDragKey = (e) => { if (e.key === 'Escape' && drag?.armed) { e.stopImmediatePropagation(); e.preventDefault(); cancelDrag(); } };
   const cancelDrag = () => {
     if (!drag) return;
     const d = drag; drag = null;
     document.removeEventListener('keydown', onDragKey, true);
     num.classList.remove('scrub');
-    try { (d.src ?? num).releasePointerCapture(d.id); } catch { /* already released */ }
+    try { (d.src ?? num).releasePointerCapture(d.id); } catch { }
     scrubHint(false);
     if (d.armed) { cur.mixed = d.mixed; show(d.w0); commit(d.w0, { live: true }); wire = d.w0; for (const q of d.peers ?? []) q.p.peer.restore(q.w0); }
   };
-  // the same drag from the value box and from the channel's NAME (Maya's channel box)
-  // a peer is another selected channel's stepper: it begins where it stands, follows the same face delta, and commits
-  // or restores with the leader
   wrap.peer = { begin: () => ({ w0: wire, face0: +toFace(wire) }),
     to: (face, live) => { cur.mixed = false; const w = soft(toWire(face)); wire = w; show(w); commit(w, live ? { live: true } : undefined); },
     restore: (w0) => { show(w0); commit(w0, { live: true }); wire = w0; } };
@@ -275,20 +188,18 @@ function stepper(value, f, commit) {
   const bindScrub = (src, onClick) => {
   src.addEventListener('pointerdown', (e) => {
     if (disabled || e.button !== 0) return;
-    if ((e.shiftKey || e.ctrlKey || e.metaKey) && wrap.onSelectKey) { e.preventDefault(); wrap.onSelectKey(e); return; }   // keys: selectExtend — Shift/Ctrl-click a value box: select, as on its name
+    if ((e.shiftKey || e.ctrlKey || e.metaKey) && wrap.onSelectKey) { e.preventDefault(); wrap.onSelectKey(e); return; }
     drag = { id: e.pointerId, x0: e.clientX, lastX: e.clientX, w0: wire, face0: +toFace(wire), dist: 0, armed: false, src, onClick, peers: [] };
   });
   src.addEventListener('pointermove', (e) => {
     if (!drag || drag.src !== src) return;
-    if (src._ranging) { drag = null; return; }   // a channel name dragged UP/DOWN selects channels (widgets.js), never scrubs
+    if (src._ranging) { drag = null; return; }
     const dx = e.clientX - drag.lastX; drag.lastX = e.clientX;
-    // accumulate BEFORE the arm check: the pixels inside the click slop still count, or a drag that wanders back
-    // lands short of where it began
-    drag.dist += dx * (e.shiftKey ? 0.1 : 1);   // keys: scrub
+    drag.dist += dx * (e.shiftKey ? 0.1 : 1);
     if (!drag.armed) {
-      if (Math.abs(e.clientX - drag.x0) < 4) return;           // click-vs-drag slop
-      drag.armed = true; drag.mixed = !!cur.mixed; cur.mixed = false;   // a scrub shows numbers; Esc puts the — back
-      try { src.setPointerCapture(drag.id); } catch { /* no capture here */ }
+      if (Math.abs(e.clientX - drag.x0) < 4) return;
+      drag.armed = true; drag.mixed = !!cur.mixed; cur.mixed = false;
+      try { src.setPointerCapture(drag.id); } catch { }
       num.classList.add('scrub');
       num.blur();
       scrubHint(true);
@@ -296,12 +207,12 @@ function stepper(value, f, commit) {
       drag.peers = peersOf();
     }
     let face = drag.face0 + scrubTravel(drag.dist) * perPx();
-    if (e.ctrlKey || e.metaKey) face = Math.round(face);   // keys: scrub
+    if (e.ctrlKey || e.metaKey) face = Math.round(face);
     const w = soft(toWire(face));
     drag.cur = w; wire = w; show(w);
     commit(w, { live: true });
     drag.dFace = face - drag.face0;
-    for (const q of drag.peers) q.p.peer.to(e.ctrlKey || e.metaKey ? Math.round(q.face0 + drag.dFace) : q.face0 + drag.dFace, true);   // keys: scrub (the peers round with the leader)
+    for (const q of drag.peers) q.p.peer.to(e.ctrlKey || e.metaKey ? Math.round(q.face0 + drag.dFace) : q.face0 + drag.dFace, true);
   });
   const endDrag = (e) => {
     if (!drag || drag.src !== src) return;
@@ -310,9 +221,8 @@ function stepper(value, f, commit) {
       document.removeEventListener('keydown', onDragKey, true);
       num.classList.remove('scrub');
       scrubHint(false);
-      try { src.releasePointerCapture(d.id); } catch { /* fine */ }
+      try { src.releasePointerCapture(d.id); } catch { }
       if (d.cur != null && d.cur !== d.w0 && d.peers?.length && wrap.commitRun && wrap.key) {
-        // the run commits as ONE edit (one request, one Ctrl+Z): every peer shows its final face and the leader carries them all
         const pairs = { [wrap.key]: +toFace(d.cur) };
         for (const q of d.peers) { const face = q.face0 + (d.dFace ?? 0); q.p.peer.to(face, true); if (q.p.key) pairs[q.p.key] = face; }
         wrap.commitRun(pairs);
@@ -320,7 +230,7 @@ function stepper(value, f, commit) {
         if (d.cur != null && d.cur !== d.w0) commit(d.cur); else if (d.cur != null) commit(d.w0, { live: true });
         for (const q of d.peers ?? []) { if (d.cur != null && d.cur !== d.w0) q.p.peer.to(q.face0 + (d.dFace ?? 0), false); else q.p.peer.restore(q.w0); }
       }
-    } else if (e.type === 'pointerup') { if (d.onClick) d.onClick(e); else { num.focus(); num.select(); } }   // a click: type (the box), select (the name)
+    } else if (e.type === 'pointerup') { if (d.onClick) d.onClick(e); else { num.focus(); num.select(); } }
   };
   src.addEventListener('pointerup', endDrag);
   src.addEventListener('pointercancel', endDrag);
@@ -339,9 +249,8 @@ function stepper(value, f, commit) {
   } else wrap.append(num);
   if (unit || deg) wrap.append(el('span', 'sp-unit', deg ? '°' : unit));
 
-  // in-place update from a repaint: never under a caret or a drag
   wrap.update = (nf) => {
-    Object.assign(cur, nf); cur.mixed = !!nf.mixed;   // a field that stopped differing must stop saying —
+    Object.assign(cur, nf); cur.mixed = !!nf.mixed;
     if (drag || document.activeElement === num) return;
     wire = +nf.value; show(wire);
   };
@@ -352,25 +261,23 @@ let popOpen = null;
 function openPop(anchor, f, pick) {
   popOpen?.close();
   const LS = `ew-recent-${f.recentKey ?? 'pop'}`;
-  let recent = []; if (!f.plain) try { recent = JSON.parse(localStorage.getItem(LS) ?? '[]'); } catch { /* none */ }   // plain: a short menu of switches, no search box, no recents
-  // opaque, inside the viewport, one row lit. Its look is index.html's .sp-pop rules.
+  let recent = []; if (!f.plain) try { recent = JSON.parse(localStorage.getItem(LS) ?? '[]'); } catch { }
   const box = el('div', 'sp-pop');
   const W = 260, H = 360, M = 8;
   Object.assign(box.style, { position: 'fixed', zIndex: 10000, width: `${W}px`, maxHeight: `${Math.min(H, innerHeight - 2 * M)}px`, boxSizing: 'border-box', display: 'flex', flexDirection: 'column' });
   const r = anchor.getBoundingClientRect();
   const h = Math.min(H, innerHeight - 2 * M);
   box.style.left = `${Math.round(Math.max(M, Math.min(r.left, innerWidth - W - M)))}px`;
-  // below the button when it fits, else above it, else as low as the viewport allows
   const top = r.bottom + 4 + h <= innerHeight - M ? r.bottom + 4 : r.top - 4 - h >= M ? r.top - 4 - h : innerHeight - M - h;
   box.style.top = `${Math.round(Math.max(M, top))}px`;
   const inp = el('input', 'sp-pop-search'); inp.type = 'search'; inp.placeholder = f.placeholder ?? 'search components…';
   const list = el('div', 'sp-pop-list');
-  if (f.plain) { inp.style.cssText = 'position:absolute;opacity:0;height:0;border:0;padding:0;pointer-events:none'; box.style.width = '190px'; }   // kept for the keys (↑↓ Enter Esc), unseen
+  if (f.plain) { inp.style.cssText = 'position:absolute;opacity:0;height:0;border:0;padding:0;pointer-events:none'; box.style.width = '190px'; }
   box.append(inp, list);
   const items = f.items ?? [];
   const take = (it) => {
     if (it.disabled) return;
-    if (!f.plain) try { localStorage.setItem(LS, JSON.stringify([it.k, ...recent.filter((k) => k !== it.k)].slice(0, 5))); } catch { /* fine */ }
+    if (!f.plain) try { localStorage.setItem(LS, JSON.stringify([it.k, ...recent.filter((k) => k !== it.k)].slice(0, 5))); } catch { }
     close(); pick(it.k);
   };
   let shown = [], active = 0, rows = [];
@@ -380,7 +287,6 @@ function openPop(anchor, f, pick) {
     list.textContent = ''; rows = [];
     const word = (it) => (it.keywords ?? []).some((k) => k.toLowerCase().startsWith(q) || q.startsWith(k.toLowerCase()));
     const hit = (it) => !q || it.label.toLowerCase().includes(q) || word(it) || String(it.hint ?? '').toLowerCase().includes(q);
-    // a name hit ranks above a search word ("seat" → Sockets), which ranks above a description hit ("swi" finds Pendulum by its "swings")
     const rank = (it) => (!q ? 0 : it.label.toLowerCase().includes(q) ? 2 : word(it) ? 1 : 0);
     const ranked = items.filter(hit).sort((a, b) => rank(b) - rank(a));
     const groups = [];
@@ -405,7 +311,7 @@ function openPop(anchor, f, pick) {
   const close = () => { box.remove(); document.removeEventListener('pointerdown', onDoc, true); if (popOpen?.box === box) popOpen = null; };
   inp.oninput = paint;
   inp.onkeydown = (e) => {
-    e.stopPropagation();   // typing here is not a shortcut (G/E/R, Delete…)
+    e.stopPropagation();
     if (e.key === 'Escape') close();
     else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); if (rows.length) { active = (active + (e.key === 'ArrowDown' ? 1 : rows.length - 1)) % rows.length; light(); } }
     else if (e.key === 'Enter') { const row = rows[active]; if (row && !row.disabled) row.click(); else { const first = shown.find((x) => !x.disabled); if (first) take(first); } }
@@ -421,35 +327,32 @@ function openPop(anchor, f, pick) {
  *  (#xr-stage: domquad.js), so the desktop row is unchanged. */
 function menuButton(row) {
   const b = el('button', 'sp-ctxbtn', '⋯'); b.tabIndex = -1; b.title = 'menu'; b.setAttribute('aria-label', 'menu for this row');
-  b.onpointerdown = (e) => e.stopPropagation();   // not a scrub, not a drag of the row
+  b.onpointerdown = (e) => e.stopPropagation();
   b.onclick = (e) => { e.stopPropagation(); const r = b.getBoundingClientRect();
     row.oncontextmenu?.(new MouseEvent('contextmenu', { bubbles: false, cancelable: true, clientX: r.left, clientY: r.bottom })); };
   return b;
 }
 function fieldDOM(f, edit, ro = {}) {
-  const row = el('div', `sp-row sp-f-${f.t}${f.bar ? ' sp-bar' : ''}${f.cls ? ' ' + f.cls : ''}`);   // cls: a field's own look (the Inspector's name line)   // sp-f- prefix: never collide with element classes; sp-bar: side by side
-  const ax = /(?:^|:)(?:pos|rot|scale)\.s?([xyz])$/.exec(f.k ?? '');   // pos.x, rot.y, pos.sz (scale's channels)
-  if (ax) row.dataset.axis = ax[1];   // the channel's axis: edit chrome colours its label x/y/z
+  const row = el('div', `sp-row sp-f-${f.t}${f.bar ? ' sp-bar' : ''}${f.cls ? ' ' + f.cls : ''}`);
+  const ax = /(?:^|:)(?:pos|rot|scale)\.s?([xyz])$/.exec(f.k ?? '');
+  if (ax) row.dataset.axis = ax[1];
   if (f.disabled) row.classList.add('disabled');
-  if (f.dim) { row.style.opacity = '0.55'; row.style.fontSize = '0.9em'; }   // secondary: an id beside its name
+  if (f.dim) { row.style.opacity = '0.55'; row.style.fontSize = '0.9em'; }
   if (f.driven) { row.classList.add('driven'); row.title = `driven by ${f.driven} — editing moves its rest pose`; }
   else if (f.hint) row.title = f.hint;
-  if (f.t === 'num' && !f.disabled) row.title = row.title ? `${row.title}\n${SCRUB_TIP}` : SCRUB_TIP;   // the modifiers, where the hand is
+  if (f.t === 'num' && !f.disabled) row.title = row.title ? `${row.title}\n${SCRUB_TIP}` : SCRUB_TIP;
   let label = null;
-  if (f.label != null && f.t !== 'btn' && f.t !== 'group' && f.t !== 'pop') { label = el('label', 'sp-label', f.label); row.append(label); }   // a pop's label is its button's face
+  if (f.label != null && f.t !== 'btn' && f.t !== 'group' && f.t !== 'pop') { label = el('label', 'sp-label', f.label); row.append(label); }
   if (label && ro.icons) put(label, f.label, true);
   const setLabel = (nf) => { if (label && nf.label != null) put(label, nf.label, ro.icons); };
   WIDGETS[f.t]?.dom?.(f, { row, label, setLabel, edit, ro, el, put, stepper, openPop, contextMenu, menuButton });
-  // right-click a value field → copy value / paste value / copy path / reset to default. Reads
-  // the LIVE field (update() keeps it current: the closure's f is the value at build time).
   if (f.k != null && ['num', 'text', 'enum', 'check', 'color', 'range', 'json'].includes(f.t)) {
     let live = f;
     const upd = row.update;
     row.update = (nf) => { live = nf; upd?.(nf); };
-    // a selected channel resets with the others (dry: would it change anything?)
     row._reset = (dry = false) => { const can = live.def !== undefined && live.value !== live.def && !live.disabled; if (can && !dry) edit(live.k, live.def); return can; };
     row.oncontextmenu = (e) => {
-      if (/INPUT|TEXTAREA|SELECT/.test(e.target?.tagName ?? '') && e.target.type !== 'checkbox' && e.target.type !== 'color') return;   // keep the native text menu in a text box
+      if (/INPUT|TEXTAREA|SELECT/.test(e.target?.tagName ?? '') && e.target.type !== 'checkbox' && e.target.type !== 'color') return;
       e.preventDefault();
       const canPaste = fieldClip != null && typeof fieldClip.value === typeof live.value && !live.disabled;
       const items = [
@@ -460,13 +363,11 @@ function fieldDOM(f, edit, ro = {}) {
           return many.length > 1 ? [{ k: 'resetsel', label: `reset the ${many.length} selected channels` }] : live.def !== undefined && live.value !== live.def && !live.disabled ? [{ k: 'reset', label: 'reset to default' }] : []; })()),
       ];
       contextMenu(e.clientX, e.clientY, items, (k) => {
-        if (k === 'copy') { fieldClip = { value: live.value }; try { navigator.clipboard?.writeText?.(typeof live.value === 'string' ? live.value : JSON.stringify(live.value)); } catch { /* the in-page clip is enough */ } }
+        if (k === 'copy') { fieldClip = { value: live.value }; try { navigator.clipboard?.writeText?.(typeof live.value === 'string' ? live.value : JSON.stringify(live.value)); } catch { } }
         else if (k === 'paste') edit(live.k, fieldClip.value);
-        else if (k === 'path') { fieldClip = { value: live.path }; try { navigator.clipboard?.writeText?.(live.path); } catch { /* ok */ } }
+        else if (k === 'path') { fieldClip = { value: live.path }; try { navigator.clipboard?.writeText?.(live.path); } catch { } }
         else if (k === 'reset') edit(live.k, live.def);
         else if (k === 'resetsel') void (async () => {
-          // one after another: each write names the value it replaces, so the next must see the last one land (two at once
-          // and the authority refuses the second as 'changed')
           for (const r of [...(row.parentElement?.querySelectorAll('.sp-row.chan-sel') ?? [])]) {
             if (!r._reset?.()) continue;
             for (let t = 0; t < 30 && r._reset?.(true); t++) await new Promise((z) => setTimeout(z, 50));
@@ -476,9 +377,6 @@ function fieldDOM(f, edit, ro = {}) {
     };
     row.append(menuButton(row));
   }
-  // revert-to-default (Godot's ↺ / Blender's Backspace): a field that declares `def` grows a
-  // small ↺ while its value differs; clicking commits the default through the same edit path
-  // …except pos/rot channels: their reset lives in the right-click menu
   if (f.def !== undefined && ['num', 'enum', 'color', 'range'].includes(f.t) && !/(?:^|:)(?:pos|rot)\./.test(f.k ?? '')) {
     const same = (a, b) => (typeof a === 'number' && typeof b === 'number' ? Math.abs(a - b) <= 1e-6 * Math.max(1, Math.abs(b)) : a === b);
     const face = f.t === 'color' ? FACTS.hex(+f.def) : f.deg ? `${Math.round(f.def * R2D)}°` : String(f.def);
@@ -492,15 +390,9 @@ function fieldDOM(f, edit, ro = {}) {
   return row;
 }
 
-// ---------------------------------------------------------------- canvas renderer
-// The VR seam: the same fields painted to a 2D canvas, returning hit REGIONS in canvas pixels so xrpanels.js can turn
-// a laser UV-hit into the same edit() call. Text fields are display-only here.
-
-// The legacy quad wears the panels' skin: the desktop frames' tokens, read at paint time; a quad has no alpha, so the
-// ground is the solid --panel-rgb. Fallbacks keep a headless page painting.
 function tokens() {
   let cs = null;
-  try { cs = getComputedStyle(document.documentElement); } catch { /* no DOM */ }
+  try { cs = getComputedStyle(document.documentElement); } catch { }
   const t = (n, fb) => { const v = cs?.getPropertyValue(n)?.trim(); return v || fb; };
   const rgb = t('--panel-rgb', '16 19 24').split(/[ ,]+/).map(Number);
   const bg = `rgb(${rgb[0] ?? 16}, ${rgb[1] ?? 19}, ${rgb[2] ?? 24})`;
@@ -512,7 +404,7 @@ function tokens() {
   };
 }
 export function renderCanvas(canvas, fields, { width = 512, rowH = 44, pad = 12, title = '', theme = null } = {}) {
-  if (theme === 'edit') return paintEdit(canvas, fields, { width, title });   // build mode's frames: their own look, under the VR floor (paint.js)
+  if (theme === 'edit') return paintEdit(canvas, fields, { width, title });
   const C = tokens();
   const g = canvas.getContext('2d');
   const regions = [];
@@ -522,7 +414,7 @@ export function renderCanvas(canvas, fields, { width = 512, rowH = 44, pad = 12,
     paintStepper: (f, val, x, y, k, axis, dp, w) => paintStepper(g, regions, C, f, val, x, y, rowH, k, axis, dp, w),
     roundRect,
     begin(items) {
-      const HEAD = title ? 30 : 0;                       // the frame's small always-on header
+      const HEAD = title ? 30 : 0;
       const H = HEAD + items.length * rowH + pad * 2;
       canvas.width = width; canvas.height = H;
       g.fillStyle = C.bg; g.fillRect(0, 0, width, H);
@@ -537,7 +429,7 @@ export function renderCanvas(canvas, fields, { width = 512, rowH = 44, pad = 12,
       return y + pad;
     },
     prep(f, y, h) {
-      const lab = f?.vrLabel ?? f?.label;   // vrLabel: the word a quad paints where the desktop row shows none (the header's box, its name)
+      const lab = f?.vrLabel ?? f?.label;
       if (f && lab != null) { font(13); g.fillStyle = f.driven ? C.driven : C.label; g.fillText(lab, pad, y + rowH * 0.6); }
       return { ...S, y, h };
     },
@@ -555,7 +447,7 @@ function paintStepper(g, regions, C, f, val, x, y, rowH, k, axis, dp = 2, w = 15
   g.fillText('−', x + 8, y + rowH * 0.62);
   g.fillText('+', x + bump + mid + 7, y + rowH * 0.62);
   g.font = '500 14px system-ui';
-  const face = f.mixed ? '—' : f.deg ? `${Math.round(val * R2D)}°` : trimNum(val, dp) + (f.unit ? ` ${f.unit}` : '');   // mixed: the selection differs
+  const face = f.mixed ? '—' : f.deg ? `${Math.round(val * R2D)}°` : trimNum(val, dp) + (f.unit ? ` ${f.unit}` : '');
   g.fillText(face, x + bump + 8, y + rowH * 0.62);
   const d = FACTS.delta(f);
   regions.push({ x, y: y + 7, w: bump, h: rowH - 14, action: k, payload: { axis, delta: -d } });
@@ -592,7 +484,6 @@ export function hitRegion(regions, canvas, u, v) {
   const x = u * canvas.width, y = v * canvas.height;
   const r = regions.find((r) => x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h) ?? null;
   if (r?.slider) {
-    // a slider's payload is WHERE you clicked along the track, snapped to step
     const { lo, hi, st } = r.slider;
     const frac = Math.min(1, Math.max(0, (x - (r.x + 6)) / Math.max(1, r.w - 12)));
     const raw = lo + frac * (hi - lo);
