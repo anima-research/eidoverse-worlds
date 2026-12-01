@@ -1,5 +1,3 @@
-// videopanel — the graphics dials in Settings. Every row is local: a preference about this machine, never shared
-// with the world. Renderer backend and antialiasing apply on reload (construction-time choices in core.js) and say so.
 import { makeSection, flashHint } from './ui.js';
 import { RENDER_SCALES, getRenderScale, setRenderScale,
   PARTICLE_TIERS, getParticleTier, setParticleTier,
@@ -17,8 +15,6 @@ import { myShadowPref, setMyShadowPref } from '../render/materials.js';
 const lsGet = (k) => { try { return localStorage.getItem(k); } catch { return null; } };
 const lsSet = (k, v) => { try { localStorage.setItem(k, v); } catch { /* private mode */ } };
 const lsDel = (k) => { try { localStorage.removeItem(k); } catch { /* private mode */ } };
-// same markup contract as the audio section (label right-aligned in the left column, control left-aligned beside it —
-// index.html owns .row.wide / .nm / .ctl)
 function selectRow(label, hint, options, value, onChange) {
   const row = document.createElement('div');
   row.className = 'row wide';
@@ -42,8 +38,7 @@ function checkRow(label, hint, checked, onChange) {
   row.append(nm, ctl);
   return row;
 }
-// a control that only applies next load grows a house button to do it now
-function needsReload(row, override) {   // override: the address parameter that beats this row's stored choice
+function needsReload(row, override) {
   if (row.querySelector('.reload')) return;
   const b = document.createElement('button');
   b.className = 'reload'; b.textContent = 'reload';
@@ -51,14 +46,11 @@ function needsReload(row, override) {   // override: the address parameter that 
   b.style.padding = '2px 7px';
   b.onclick = () => location.reload();
   const ctl = row.querySelector('.ctl');
-  ctl.style.flexWrap = 'wrap';   // the frame is narrow; the button drops under a wide select rather than off the edge
+  ctl.style.flexWrap = 'wrap';
   ctl.appendChild(b);
 }
 const pct = (v) => v === 'auto' ? 'auto (adaptive)' : `${Math.round(v * 100)}%`;
 
-// The same dials as a VR quad (rail id 'settings'), through the same getters and setters the desk's rows call; all but
-// the renderer choice, which applies on reload and stays on the desk.
-// Discrete choices are list rows with a 'use' action: 'auto' appears in four of the lists, so a bare row click is ambiguous.
 function videoFields() {
   const pick = (k, values, cur, label) => ({ t: 'list', label,
     rows: values.map((v) => ({ id: String(v), label: String(v), active: String(v) === String(cur),
@@ -74,7 +66,6 @@ function videoFields() {
     pick('foliage', FOLIAGE_MODES, getFoliageMode(), 'textured transparency'),
     pick('detail', Object.keys(AVATAR_DETAILS), getAvatarDetail(), 'avatar detail'),
     { t: 'check', k: 'msaa', label: 'antialiasing (on reload)', value: msaaOn },
-    // the safety row rides the same VR quad (the desk has its own 🛡 safety section, below)
     { t: 'check', k: 'untrusted', label: UNTRUSTED_WORDS.label.toLowerCase(), value: allowUntrusted(), hint: UNTRUSTED_WORDS.hint },
   ];
 }
@@ -100,8 +91,6 @@ export function initVideoPanel() {
     if (body.dataset.init) return;
     body.dataset.init = '1';
 
-    // renderer: one control. auto matches the backend to what VR will use so entry never reloads; force WebGPU /
-    // force WebGL override. Force-WebGPU is warned when a headset was used here without WebGPU-XR, disabled without WebGPU.
     const backend = backendName();
     const forced = CONFIG.params.has('webgl') || CONFIG.params.has('webgpu');
     const rpref = lsGet(PREF_BACKEND) || 'auto';
@@ -130,7 +119,6 @@ export function initVideoPanel() {
           row.appendChild(warn);
         }
       });
-    // gray out force-WebGPU when the machine has no WebGPU at all
     if (!WEBGPU_POSSIBLE) { const o = rrow.querySelector('select option[value=webgpu]'); if (o) { o.disabled = true; o.text = 'force WebGPU (unavailable)'; } }
     body.appendChild(rrow);
 
@@ -185,15 +173,12 @@ export function initVideoPanel() {
         + (CONFIG.params.has('msaa') ? ' (this page’s ?msaa= overrides it until you drop it from the address).' : '.'),
       msaaOn, (on, row) => { lsSet(PREF_MSAA, on ? '1' : '0'); needsReload(row, '?msaa='); }));
   }, { id: 'video', host: 'settings' });
-  // 🛡 safety: what this browser may fetch from other websites. One row, off by default: VRChat's
-  // "Allow Untrusted URLs" (Comfort & Safety). Its own section so it can't be mistaken for a graphics dial.
   makeSection('🛡 safety', (body) => {
     if (body.dataset.init) return;
     body.dataset.init = '1';
     body.appendChild(checkRow(UNTRUSTED_WORDS.label, UNTRUSTED_WORDS.hint, allowUntrusted(), (on) => {
-      setAllowUntrusted(on); flashHint(on ? 'links from any site play for you now' : 'only this server\'s files and trusted hosts play for you');   // no emoji outside Chat and the action bar
+      setAllowUntrusted(on); flashHint(on ? 'links from any site play for you now' : 'only this server\'s files and trusted hosts play for you');
     }));
-    // the explanation runs the panel's full width, not squeezed into the label column
     const p = document.createElement('div'); p.style.cssText = 'display:block;width:100%;box-sizing:border-box;padding:2px 8px 6px;font-size:11px;color:var(--dim);line-height:1.4';
     p.textContent = UNTRUSTED_WORDS.hint; body.appendChild(p);
   }, { id: 'safety', host: 'settings' });

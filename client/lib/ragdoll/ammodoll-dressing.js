@@ -1,19 +1,12 @@
-// ammodoll-dressing — the Bullet hair and wing chains on a doll: thin boxes on a kinematic anchor, one-way, local
-// dressing. The doll calls buildHair and buildWings at the same two points of its constructor, with its kit;
-// nothing here imports ammodoll.js.
 import { THREE } from '../core.js';
 import { AMMO, _bv1, _bv2, _bt1 } from './ammo-load.js';
 import { DEG, HAIR_TUNING, WING_TUNING, G_STATIC, G_FINGER, CF_KINEMATIC, DISABLE_DEACTIVATION } from './ammodoll-tuning.js';
 
-/** Per-bone mesh extents in each bone's own bind frame, read off the skin once per avatar (and per `key`: hair and
- *  wings match different bones). A bone's length is a fine proxy for a limb but not for a wing membrane or a leaf
- *  bone. Vertices go to the bone that weights them decisively. Returns Map(boneName -> {c, he}); empty when there
- *  is no skinned mesh (headless rigs), and the caller keeps its bone-length path. */
 function boneMeshExtents(avatar, key, match) {
   const cache = avatar.__boneExt ??= new Map();
   if (cache.has(key)) return cache.get(key);
   const out = new Map();
-  const acc = new Map();      // bone name -> {lo, hi}
+  const acc = new Map();
   const v = new THREE.Vector3();
   const m = new THREE.Matrix4();
   avatar.root?.traverse?.((o) => {
@@ -22,7 +15,6 @@ function boneMeshExtents(avatar, key, match) {
     const si = o.geometry?.attributes?.skinIndex;
     const sw = o.geometry?.attributes?.skinWeight;
     if (!pos || !si || !sw) return;
-    // which of this skeleton's bones are we being asked about
     const want = new Map();
     o.skeleton.bones.forEach((b, i) => { if (match(b.name)) want.set(i, b.name); });
     if (!want.size) return;
@@ -32,7 +24,6 @@ function boneMeshExtents(avatar, key, match) {
         const w = sw.getComponent(k, c);
         if (w > bw) { bw = w; bi = si.getComponent(k, c); }
       }
-      // below 0.4 the vertex straddles a joint and would stretch both boxes
       if (bw < 0.4 || !want.has(bi)) continue;
       const name = want.get(bi);
       m.multiplyMatrices(o.skeleton.boneInverses[bi], o.bindMatrix);
@@ -43,7 +34,7 @@ function boneMeshExtents(avatar, key, match) {
     }
   });
   for (const [name, a] of acc) {
-    if (a.n < 24) continue;   // a handful of stray vertices is not a shape
+    if (a.n < 24) continue;
     out.set(name, {
       c: a.lo.clone().add(a.hi).multiplyScalar(0.5),
       he: a.hi.clone().sub(a.lo).multiplyScalar(0.5),
@@ -53,9 +44,6 @@ function boneMeshExtents(avatar, key, match) {
   return out;
 }
 
-/** A bone's mesh extent carried to world by its live matrix: the box centre and one child box oriented with the
- *  bone; null when nothing was measured. `floor` is the minimum half-extent (a zero-depth box has no inertia about
- *  two of its axes). */
 function extBox(nd, ext, floor = 0.01) {
   if (!ext) return null;
   nd.updateWorldMatrix(true, false);
@@ -89,8 +77,6 @@ export function buildHair(doll, avatar, { H, keep, localOf, mkBody, boxFor }) {
       chains.get(m[1]).push({ i: Number(m[2]), node: nd });
     }
     if (headSeg && chains.size) {
-      // the combed pose, captured once per avatar (every drag release rebuilds the doll, and a rig rebuilt from a
-      // simulated pose would ratchet a crumple in)
       if (!avatar.__hairRest) {
         const rest = new Map();
         for (const [, list0] of chains) {
@@ -106,7 +92,7 @@ export function buildHair(doll, avatar, { H, keep, localOf, mkBody, boxFor }) {
       const headGroup = doll._groupOf.get(headSeg.body) ?? G_STATIC;
       const R = Math.max(0.004 * H, 0.004);
       const hairExt = boneMeshExtents(avatar, 'hair', (n) => /^Hair_\d+_\d+$/.test(n));
-      const HT = HAIR_TUNING;      // live: retuneHair()
+      const HT = HAIR_TUNING;
       const HAIR_LIM = HT.limit * DEG, HAIR_ROOT = HT.rootExp;
       const HAIR_GRAV = HT.gravity, HAIR_MASS = HT.mass;
       const HAIR_TENS = HT.tension, HAIR_DAMP = HT.damping;
@@ -114,8 +100,6 @@ export function buildHair(doll, avatar, { H, keep, localOf, mkBody, boxFor }) {
       doll._hairAnchors = [];
       for (const [, list] of chains) {
         list.sort((x2, y2) => x2.i - y2.i);
-        // a kinematic anchor per lock, re-driven from the head before each step: one-way, so lock torques never
-        // feed back into the head
         const rootW = list[0].node.getWorldPosition(new THREE.Vector3());
         const aShape = keep(new AMMO.btBoxShape(keep(new AMMO.btVector3(R, R, R))));
         _bt1.setIdentity();
@@ -126,9 +110,9 @@ export function buildHair(doll, avatar, { H, keep, localOf, mkBody, boxFor }) {
         const anchor = keep(new AMMO.btRigidBody(aCi));
         anchor.setCollisionFlags(anchor.getCollisionFlags() | CF_KINEMATIC);
         anchor.setActivationState(DISABLE_DEACTIVATION);
-        doll.world.addRigidBody(anchor, G_FINGER, 0);   // mask 0: touches nothing
+        doll.world.addRigidBody(anchor, G_FINGER, 0);
         doll._bodies.push(anchor);
-        doll._hairAnchors.push({   // where the anchor sits in the head's frame, so it can be carried
+        doll._hairAnchors.push({
           anchor, head: headSeg.body, local: localOf(headSeg.body, rootW),
         });
         let parentBody = anchor;
@@ -142,19 +126,17 @@ export function buildHair(doll, avatar, { H, keep, localOf, mkBody, boxFor }) {
           const len = Math.max(aW.distanceTo(bW), 0.015);
           prevLen = len;
           const mid = aW.clone().add(bW).multiplyScalar(0.5);
-          // the lock's own mesh extents when the mesh offers them, the bone spacing otherwise
           const hx = extBox(nd, hairExt.get(nd.name), 0.004);
           const body = hx
             ? mkBody(HAIR_MASS, hx.center, new THREE.Quaternion(), hx.boxes, true)
             : mkBody(HAIR_MASS, mid, new THREE.Quaternion(),
               [boxFor(mid, aW, bW, R, R, len)], true);
-          body.setDamping(0.25, HAIR_DAMP);   // hair that cannot carry a swing reads as rigid
-          body.setFriction(0.3);              // the limb defaults give stick-slip chatter on the scalp
+          body.setDamping(0.25, HAIR_DAMP);
+          body.setFriction(0.3);
           body.setRestitution(0.0);
           body.setRollingFriction(0.0);
           body.setCcdMotionThreshold(len * 0.5);
           body.setCcdSweptSphereRadius(R * 0.9);
-          // the root segment is born inside the head box, and a contact born penetrating becomes kinetic energy
           doll.world.addRigidBody(body, G_FINGER,
             j2 === 0 ? G_STATIC : (G_STATIC | headGroup));
           _bv1.setValue(0, -9.81 * HAIR_GRAV, 0);
@@ -184,25 +166,21 @@ export function buildHair(doll, avatar, { H, keep, localOf, mkBody, boxFor }) {
           doll._hairSegs.push({
             body, node: nd, parent: nd.parent,
             restWorldQ: nd.getWorldQuaternion(new THREE.Quaternion()),
-            con, j: j2, n: list.length,   // retuneHair() re-derives the ramp
+            con, j: j2, n: list.length,
           });
           parentBody = body;
           built++;
         }
       }
       if (built) {
-        avatar.__simHair = true;   // claim the hair from three-vrm's springbones while this doll lives (avatar.js)
+        avatar.__simHair = true;
         console.log(`[ammodoll] bullet hair: ${chains.size} locks, ${built} segments`);
       }
     }
   }
 }
 
-/** The constructor's wing stage, right after the hair's (same kit). */
 export function buildWings(doll, avatar, { H, keep, localOf, mkBody, boxFor }) {
-  // ---- Bullet wings: the hair's shape (box chains on a kinematic anchor, one-way, local dressing), not its code,
-  // since every parameter differs. While the body is alive avatar/wings.js drives the wings (WING_IDLE); once it goes
-  // limp these chains take the same bones over.
   doll._wingSegs = [];
   doll._wingAnchors = [];
   {
@@ -213,20 +191,18 @@ export function buildWings(doll, avatar, { H, keep, localOf, mkBody, boxFor }) {
     });
     const wchains = new Map();
     for (const nd of wingNodes) {
-      // The index in the name IS the position in the chain (counting underscores would tie _1 and _2).
       const m = nd.name.match(/^([LR]_Wing_(?:Upper|Lower))(?:_(\d+))?$/);
       if (!wchains.has(m[1])) wchains.set(m[1], []);
       wchains.get(m[1]).push({ i: m[2] ? Number(m[2]) : 0, node: nd });
     }
     if (chestSeg && wchains.size) {
-      // the authored pose, captured by avatar/wings.js _findWings before the flap ever ran
       if (!avatar.__wingRest) {
         const rest = new Map();
         for (const [, l0] of wchains) for (const it of l0) rest.set(it.node, it.node.quaternion.clone());
         avatar.__wingRest = rest;
       }
       for (const [nd0, q0] of avatar.__wingRest) {
-        nd0.quaternion.copy(q0); nd0.updateMatrix();   // harmless when auto is on
+        nd0.quaternion.copy(q0); nd0.updateMatrix();
       }
       avatar.root.updateMatrixWorld(true);
       const WT = WING_TUNING;
@@ -245,7 +221,7 @@ export function buildWings(doll, avatar, { H, keep, localOf, mkBody, boxFor }) {
         const anchor = keep(new AMMO.btRigidBody(aCi));
         anchor.setCollisionFlags(anchor.getCollisionFlags() | CF_KINEMATIC);
         anchor.setActivationState(DISABLE_DEACTIVATION);
-        doll.world.addRigidBody(anchor, G_FINGER, 0);   // mask 0: touches nothing
+        doll.world.addRigidBody(anchor, G_FINGER, 0);
         doll._bodies.push(anchor);
         doll._wingAnchors.push({
           anchor, head: chestSeg.body, local: localOf(chestSeg.body, rootW),
@@ -261,7 +237,6 @@ export function buildWings(doll, avatar, { H, keep, localOf, mkBody, boxFor }) {
           const len = Math.max(aW.distanceTo(bW), 0.03);
           prevLen = len;
           const mid = aW.clone().add(bW).multiplyScalar(0.5);
-          // the mesh's own extents when the rig has them (boneMeshExtents); a bone-length plate otherwise
           const ext = wingExt.get(nd.name);
           let center = mid, boxes;
           if (ext) {
@@ -280,13 +255,12 @@ export function buildWings(doll, avatar, { H, keep, localOf, mkBody, boxFor }) {
           }
           const body = mkBody(WT.mass, center, new THREE.Quaternion(), boxes, true);
           body.setDamping(0.35, WT.damping);
-          body.setFriction(0.6);        // wings drag on the floor, not slide
+          body.setFriction(0.6);
           body.setRestitution(0.0);
           body.setRollingFriction(0.0);
-          // statics only: the root is born inside the torso box, and a folded wing wraps that side's arm and leg
           doll.world.addRigidBody(body, G_FINGER, G_STATIC);
           _bv1.setValue(0, -9.81 * WT.gravity, 0);
-          body.setGravity(_bv1);       // after addRigidBody
+          body.setGravity(_bv1);
           const lim = WING_LIM * Math.pow((j2 + 1) / list.length, WT.rootExp);
           const mkF = (bdy) => {
             const tr = keep(new AMMO.btTransform());
@@ -306,7 +280,7 @@ export function buildWings(doll, avatar, { H, keep, localOf, mkBody, boxFor }) {
             con.setStiffness(ax, WT.tension);
             con.setDamping(ax, WT.damping);
           }
-          con.setEquilibriumPoint();   // the authored pose, by the reset above
+          con.setEquilibriumPoint();
           doll.world.addConstraint(con, true);
           doll._constraints.push(con);
           doll._wingSegs.push({
@@ -319,7 +293,7 @@ export function buildWings(doll, avatar, { H, keep, localOf, mkBody, boxFor }) {
         }
       }
       if (built) {
-        avatar.__simHair = true;   // wings are springbone chains too (tools/assets/import-tripo-avatar.ts)
+        avatar.__simHair = true;
         console.log(`[ammodoll] bullet wings: ${wchains.size} chains, ${built} segments`);
       }
     }

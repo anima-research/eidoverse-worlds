@@ -1,10 +1,7 @@
-// ui-door — the front door: the overlay that asks your name and avatar (and a door key or a sign-in) before you enter.
 import { CONFIG, setName, setToken } from '../base.js';
 import { escapeHtml } from './markup.js';
 import { closeOverlay, el, openOverlay, sheet } from './ui.js';
 const $ = (id) => document.getElementById(id);
-
-// ---- the front door --------------------------------------------------------
 
 export function openDoor({ roster = [], needsKey = false, login = null, onEnter }) {
   const s = sheet(el.door);
@@ -30,7 +27,6 @@ export function openDoor({ roster = [], needsKey = false, login = null, onEnter 
 
   let chosen = localStorage.getItem('ew-avatar-name') || 'claude';
   const grid = s.querySelector('#d-roster');
-  // the button says what you are about to do: enter as WHO, wearing WHAT
   const goBtn = s.querySelector('#d-go');
   const sayGo = () => {
     const nm = CONFIG.authed ? CONFIG.name : (s.querySelector('#d-name')?.value.trim() || '…');
@@ -43,8 +39,6 @@ export function openDoor({ roster = [], needsKey = false, login = null, onEnter 
     for (const a of roster) {
       const c = document.createElement('button');
       c.className = `card panel ${a.name === chosen ? 'on' : ''}`;
-      // Bodies nobody has worn yet have no portrait — say so with a placeholder
-      // rather than an empty box that reads as a broken image.
       c.innerHTML = `<img alt="" loading="lazy" src="/thumb/${encodeURIComponent(a.name)}.png">
          <div class="ph">🧍</div><span>${escapeHtml(a.name)}</span>`;
       // a JS listener, not an inline onerror= (inline handlers never run here)
@@ -57,8 +51,6 @@ export function openDoor({ roster = [], needsKey = false, login = null, onEnter 
   paint();
 
   const go = () => {
-    // A verified identity owns the name — the server would ignore an edit
-    // anyway, so don't offer one.
     let name = CONFIG.name;
     if (!CONFIG.authed) {
       name = s.querySelector('#d-name').value.trim().slice(0, 48);
@@ -73,7 +65,6 @@ export function openDoor({ roster = [], needsKey = false, login = null, onEnter 
     onEnter({ name, avatar: pick?.path, avatarName: pick?.name });
   };
   s.querySelector('#d-go').onclick = go;
-  // #d-name doesn't exist for a verified arrival — the name isn't editable.
   s.querySelector('#d-name')?.addEventListener('keydown', (e) => {
     e.stopPropagation();
     if (e.key === 'Enter') go();

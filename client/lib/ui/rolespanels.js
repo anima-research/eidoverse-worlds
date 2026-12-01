@@ -8,10 +8,10 @@ import { net, sendRequest, replica, identities, personName } from '../net.js';
 import { makeSection, moderationFrame, worldSettingsFrame, toast } from './ui.js';
 import { setDockEntry } from './ui-dock.js';
 import * as R from '../../../shared/protocol/roles.js';
-import { refusalText } from '../../../shared/protocol/refusal.js';   // a label `what` ("door: invite-only"): the door's words, code and fix
+import { refusalText } from '../../../shared/protocol/refusal.js';
 import { DOORS, doorOf, doorWrites, leftWords, listedIn } from '../../../shared/protocol/access.js';
 import { paintListed } from './accesspanel.js';
-import { serverNow, serverUntil } from '../serverclock.js';   // straight from the clock: via remotes.js this closes an import cycle and the re-export is unbound at load
+import { serverNow, serverUntil } from '../serverclock.js';
 import { COMPONENTS, resolveVersioned, rangeWords, outOfRange } from '../../../shared/protocol/componentspec.js';
 import { SIM_ID } from '../../../shared/sim.js';
 import { escapeHtml as esc } from './markup.js';
@@ -29,10 +29,8 @@ async function act(verb, args, what, refresh) {
   if (r?.ok) toast(`${what}: done`, 'info'); else toast(r?.refused ? refusalText(what, r) : `${what}: refused`, 'warn', 8000);
   await refresh?.(); return r;
 }
-/** May I lift this record? (the authority's rule, mirrored for drawing the button; the authority decides) */
 const mayLift = (rec, power, strict = true) => { if (!has(power)) return false; if (isOwner() || rec.actor === me().id) return true; const a = rankOfId(rec.actor); return strict ? me().rank > a : me().rank >= a; };
 
-// ---------------------------------------------------------------- Moderation
 const sections = {};
 let modWho = null, modVerbs = new Set(), modBefore = null;
 export function openModeration({ tab = 'log', who = null } = {}) { modWho = who; const s = sections[tab]; if (s) s.toggle(true).catch((e) => report('moderation', e)); }
@@ -41,7 +39,6 @@ async function paintBans(body) {
   const r = await sendRequest('bans', {});
   if (!r?.ok) { body.innerHTML = `<p class="rp-note">${esc(r?.refused?.reason ?? "couldn't read the ban list")}</p>`; return; }
   const now = r.now ?? [];
-  // names from the authority's reply (its directory knows absent people; this page knows only who is here)
   const named = new Map([...now.map((x) => [x.who, x.name]), ...(r.ended ?? []).map((m) => [m.who, m.name])]);
   const nm = (id) => named.get(id) ?? personName(id);
   const row = (who, rec, kind, lift) => `<div class="rp-row" data-who="${esc(who)}"><div class="rp-main"><b>${esc(nm(who))}</b>${badge(who)} <span class="rp-dim">${esc(kind)}</span></div>`
@@ -80,7 +77,6 @@ async function paintScripts(body) {
   const r = await sendRequest('scripts', {});
   if (!r?.ok) { body.innerHTML = `<p class="rp-note">${esc(r?.refused?.reason ?? "couldn't read the scripts")}</p>`; return; }
   const rows = (r.scripts ?? []).map((x) => {
-    // paused by someone or by the world itself (an auto-pause has no pausedBy): either way it is offered Resume
     const paused = x.status === 'paused'; const mine = x.sponsor === me().id;
     const may = isOwner() || mine || (has('pauseScripts') && x.sponsor && rankOfId(x.sponsor) < me().rank);
     const blocked = paused && !!x.pausedBy && x.pausedBy !== me().id && rankOfId(x.pausedBy) > me().rank;
@@ -91,12 +87,10 @@ async function paintScripts(body) {
   body.innerHTML = rows || '<p class="rp-note">no scripts here</p>';
   body.querySelectorAll('button[data-s]').forEach((b) => { b.onclick = () => act('set', { id: b.dataset.id, component: b.dataset.s, value: { paused: b.dataset.p === '1' }, merge: true }, `${b.dataset.p === '1' ? 'pause' : 'resume'} ${b.dataset.id}`, () => paintScripts(body)); });
 }
-// which Moderation tabs you see: Bans (ban), Log (any moderation power), Scripts (pauseScripts) — a tab whose power you
-// lack isn't shown, and the whole panel and its dock entry go when the last power does
 function syncModeration() {
   const want = { bans: has('ban'), log: R.MOD_POWERS.some(has), scripts: has('pauseScripts') };
   const any = Object.values(want).some(Boolean);
-  setDockEntry({ id: 'moderation', icon: 'shield', always: true }, any);   // there whenever you hold a power that uses it
+  setDockEntry({ id: 'moderation', icon: 'shield', always: true }, any);
   if (!any) { for (const k of Object.keys(sections)) { sections[k].remove(); delete sections[k]; } return; }
   moderationFrame();
   const make = { bans: () => makeSection('Bans', (b) => paintBans(b), { id: 'mod-bans', host: 'moderation' }),
@@ -105,9 +99,8 @@ function syncModeration() {
   for (const k of ['bans', 'log', 'scripts']) { if (want[k] && !sections[k]) sections[k] = make[k](); else if (!want[k] && sections[k]) { sections[k].remove(); delete sections[k]; } }
 }
 
-// ---------------------------------------------------------------- World Settings
 const ro = (what = 'the owner') => `<p class="rp-ro">only ${what} changes this</p>`;
-const narrow = (body) => (body.closest('.frame')?.clientWidth ?? innerWidth) < 440;   // the grid needs ~440 px for four columns; under that, one role at a time
+const narrow = (body) => (body.closest('.frame')?.clientWidth ?? innerWidth) < 440;
 let gridRole = null;
 function defsValue() { const d = wc()['role-defs']; return d && typeof d === 'object' ? JSON.parse(JSON.stringify(d)) : {}; }
 async function writeDefs(next, what) { return act('set', { id: '@world', component: 'role-defs', value: next }, what); }
@@ -125,15 +118,13 @@ function paintRoles(body) {
     + (edit && r.custom ? `<select class="rp-above" data-r="${esc(r.id)}" title="place it above…">${roles.filter((x) => x.id !== r.id && x.id !== 'owner').map((x) => `<option value="${esc(x.id)}" ${R.rolesOf(wc()).find((y) => y.rank < r.rank)?.id === x.id ? 'selected' : ''}>above ${esc(x.name)}</option>`).join('')}</select><button type="button" class="rp-x" data-del="${esc(r.id)}" title="delete ${esc(r.name)}">×</button>` : '') + '</th>';
   const holders = (r) => { const ids = holdersOf(r.id); if (!ids.length) return '';
     return `<div class="rp-holders"><b>${esc(r.name)}</b>: ${ids.map((id) => `<span class="rp-holder">${esc(personName(id))}${grant && (isOwner() || (rankOfId(id) < me().rank && r.rank < me().rank)) && r.id !== 'owner' ? ` <select class="rp-change" data-who="${esc(id)}"><option value="">change ▸</option>${R.grantableRoles(wc(), { ...me(), permissions: me().permissions }).filter((x) => x.id !== r.id && x.id !== 'owner').map((x) => `<option value="${esc(x.id)}">${esc(x.name)}</option>`).join('')}<option value="::remove">remove (default role)</option></select>` : ''}${timeOf(id, r, grant)}</span>`).join(' · ')}</div>`; };
-  // a timed grant: picking a time restarts it from now, "no end" makes it permanent; ownership never ends
   const timeOf = (id, r, may) => { const u = wc()[`roles:${id}`]?.until; const left = Number.isSafeInteger(u) ? ` <span class="rp-dim">(${esc(leftWords(u, serverNow()))})</span>` : '';
     if (!may || r.id === 'owner' || !(isOwner() || (rankOfId(id) < me().rank && r.rank < me().rank))) return left;
     return `${left} <select class="rp-until" data-who="${esc(id)}"><option value="">ends ▸</option><option value="never">no end</option><option value="3600000">in 1 hour</option><option value="86400000">in 1 day</option><option value="604800000">in 1 week</option></select>`; };
   let html;
-  if (narrow(body)) {   // one role at a time (phone, VR, a squeezed panel)
+  if (narrow(body)) {
     if (!roles.some((r) => r.id === gridRole)) gridRole = roles[0]?.id;
     const r = roles.find((x) => x.id === gridRole);
-    // the role's own header (holders, reorder, delete) above its one column, as the wide grid shows it
     html = `<label class="rp-field">role <select class="rp-pick">${roles.map((x) => `<option value="${esc(x.id)}" ${x.id === gridRole ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</select></label>`
       + `<table class="rp-grid rp-one"><thead><tr><th></th>${head(r)}</tr></thead><tbody>${R.PERMISSION_NAMES.map((k) => `<tr><th scope="row"><b>${k}</b><div class="rp-dim">${esc(R.PERMISSIONS[k].text)}</div></th>${cell(r, k)}</tr>`).join('')}</tbody></table>${holders(r)}`;
   } else {
@@ -146,7 +137,7 @@ function paintRoles(body) {
   body.querySelectorAll('input[type=checkbox][data-k]').forEach((cb) => { cb.onchange = () => {
     const rid = cb.dataset.r, k = cb.dataset.k; const r = R.roleDef(wc(), rid); const d = defsValue();
     const can = { ...r.can, [k]: cb.checked };
-    if (!cb.checked) for (const x of R.PERMISSION_NAMES) if (R.PERMISSIONS[x].needs.includes(k)) can[x] = false;   // turning a need off turns off what needs it
+    if (!cb.checked) for (const x of R.PERMISSION_NAMES) if (R.PERMISSIONS[x].needs.includes(k)) can[x] = false;
     d[rid] = { ...(d[rid] ?? {}), ...(r.custom ? { name: r.name, rank: r.rank } : {}), can };
     writeDefs(d, `${r.name}: ${k} ${cb.checked ? 'on' : 'off'}`).then(() => paintRoles(body)); }; });
   body.querySelectorAll('select.rp-above').forEach((s) => { s.onchange = () => {
@@ -171,8 +162,6 @@ function addRole(body) {
   box.querySelector('.pm-cancel').onclick = () => box.remove();
   box.querySelector('.pm-go').onclick = () => {
     const name = inp.value.trim(); if (!name) return inp.focus();
-    // an id of its own: a name that slugs like an existing role's (or two names with no Latin letters) must never land on
-    // that role's key and overwrite its permissions
     const base = name.toLowerCase().replace(/[^a-z0-9-]+/g, '-').replace(/^-+|-+$/g, '').replace(/^[^a-z]+/, '').slice(0, 20) || 'role';
     const defs = defsValue(); const taken = (x) => R.BUILTIN_IDS.includes(x) || !R.isRoleId(x) || Object.hasOwn(defs, x);
     let id = base; for (let n = 2; taken(id); n++) id = `${base}-${n}`;
@@ -185,14 +174,13 @@ function addRole(body) {
 function deleteRole(rid, body) {
   const ids = holdersOf(rid); const d = defsValue(); delete d[rid];
   if (!ids.length && wc()['default-role']?.role !== rid) return writeDefs(d, `delete ${rid}`).then(() => paintRoles(body));
-  // a held role (or the newcomers' default): move its people to another role, repoint the default, and delete it, as one act
   const box = document.createElement('div'); box.className = 'pm-form';
   const others = R.rolesOf(wc()).filter((r) => r.id !== rid && r.id !== 'owner');
   box.innerHTML = `<p>${ids.length} ${ids.length === 1 ? 'person holds' : 'people hold'} ${esc(rid)}. Move them to <select>${others.map((r) => `<option value="${esc(r.id)}">${esc(r.name)}</option>`).join('')}</select> and delete it?</p><div class="pm-btns"><button type="button" class="pm-cancel">Cancel</button><button type="button" class="pm-go danger">Move and delete</button></div>`;
   body.querySelector('.rp-actions').before(box);
   box.querySelector('.pm-cancel').onclick = () => box.remove();
   box.querySelector('.pm-go').onclick = () => { const to = box.querySelector('select').value;
-    const ops = [...ids.map((id) => ({ verb: 'set', args: { id: '@world', component: `roles:${id}`, value: { role: to }, merge: true } })),   // they hold the role, so each entry exists: keep its exceptions
+    const ops = [...ids.map((id) => ({ verb: 'set', args: { id: '@world', component: `roles:${id}`, value: { role: to }, merge: true } })),
       ...(wc()['default-role']?.role === rid ? [{ verb: 'set', args: { id: '@world', component: 'default-role', value: { ...wc()['default-role'], role: to } } }] : []),
       { verb: 'set', args: { id: '@world', component: 'role-defs', value: d } }];
     act('batch', { requests: ops, label: `delete role ${rid}` }, `move ${ids.length} to ${to} and delete ${rid}`).then(() => paintRoles(body)); };
@@ -203,8 +191,6 @@ function paintAccess(body) {
   const def = R.roleDef(wc(), dr.role ?? 'member');
   const warn = def && (R.MOD_POWERS.some((k) => def.can[k]) || def.can.generate || dr.can?.generate) ? `<p class="rp-warn">Everyone who arrives is ${esc(def.name)}: they ${R.MOD_POWERS.some((k) => def.can[k]) ? 'may moderate people ranked below them (guests and visitors)' : ''}${R.MOD_POWERS.some((k) => def.can[k]) && (def.can.generate || dr.can?.generate) ? ' and ' : ''}${def.can.generate || dr.can?.generate ? "spend the world's generation credit" : ''}.</p>` : '';
   const sel = (k, opts, v) => `<select data-k="${k}" ${edit ? '' : 'disabled'}>${opts.map(([x, l]) => `<option value="${esc(x)}" ${x === v ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select>`;
-  // the four doors (shared/protocol/access.js DOORS), the current one marked; closing while people with no role are
-  // here asks first and says how many will have to leave
   const door = doorOf(wc());
   body.innerHTML = `<div class="rp-actions rp-doors">${Object.keys(DOORS).map((d) => `<button type="button" class="rp-btn${d === door ? ' rp-on' : ''}" data-door="${d}" title="${esc(DOORS[d])}" ${edit ? '' : 'disabled'}>${d === 'watch' ? 'watch only' : d}</button>`).join('')}</div>`
     + `<p class="rp-dim">${esc(door === 'signed-in' ? 'anyone signed in may come in' : DOORS[door])}</p>`
@@ -229,22 +215,20 @@ function paintAccess(body) {
       else if (k === 'watch') { if (x.value) v.watch = x.value; else delete v.watch; }
       else { v[k] = x.value; if (k === 'join' && x.value !== 'listed') delete v.watch; }
       act('set', { id: '@world', component: 'access', value: v }, 'access').then(() => paintAccess(body)); } }; });
-  const listed = document.createElement('div'); listed.className = 'ap-listed'; body.append(listed); paintListed(listed);   // who is listed, and adding someone (accesspanel.js)
+  const listed = document.createElement('div'); listed.className = 'ap-listed'; body.append(listed); paintListed(listed);
 }
 // World: the owner's dials over @world components (capacity, physics-engine). Write only on an explicit edit, never
 // on open, and only the field that changed: an absent capacity field is this server's current default (PROTOCOL
 // §9.2), and writing the others too would freeze today's defaults into the log.
-const CAP = 'capacity', CAP_FIELDS = ['entities', 'guestEntities', 'avatar'];
-const CAP_WORDS = { entities: 'Entities in this world', guestEntities: "Guests' entities, together", avatar: 'Largest avatar (entities)' };
-const CAP_DOCS = COMPONENTS[CAP].docs ?? {};   // each says per what first: the whole world's, all account-less people's together, one worn avatar's
-// this server's policy numbers ({defaults, ceilings}), asked of the server once (schema): never the registry's
+const CAP = 'capacity', CAP_FIELDS = ['entities', 'guestEntities', 'avatar', 'shaderKB'];
+const CAP_WORDS = { entities: 'Entities in this world', guestEntities: "Guests' entities, together", avatar: 'Largest avatar (entities)', shaderKB: 'Largest shader (KB, WebGL)' };
+const CAP_DOCS = COMPONENTS[CAP].docs ?? {};
 let serverPolicy = null, askingPolicy = false;
 function policy(repaint) {
   if (!serverPolicy && !askingPolicy) { askingPolicy = true;
     sendRequest('schema', { component: CAP }).then((r) => { askingPolicy = false; if (r?.server) { serverPolicy = r.server; repaint?.(); } }).catch(() => { askingPolicy = false; }); }
   return serverPolicy;
 }
-/** the numbers in force (its reader: what is written, else this server's default); the authority enforces all but `avatar` */
 function effectiveCapacity(repaint) { const { name, value } = resolveVersioned(wc(), 'capacity'); const P = policy(repaint);
   const ok = (x) => Number.isInteger(x) && x >= 0;
   return { name, written: value, eff: Object.fromEntries(CAP_FIELDS.map((k) => [k, ok(value?.[k]) ? value[k] : P?.defaults?.capacity?.[k] ?? null])),
@@ -268,11 +252,10 @@ function paintWorld(body) {
   body.querySelectorAll('input').forEach((x) => x.addEventListener('keydown', (e) => e.stopPropagation()));
   body.querySelectorAll('input[data-cap]').forEach((x) => { x.onchange = () => {
     const k = x.dataset.cap; const raw = x.value.trim();
-    if (raw === '') { say(''); x.value = wc()[CAP]?.[k] ?? ''; return; }   // emptied: nothing to say; the field goes back to what is written
+    if (raw === '') { say(''); x.value = wc()[CAP]?.[k] ?? ''; return; }
     const n = Number(raw); const r = effectiveCapacity().range[k];
     if (!Number.isInteger(n) || outOfRange(r, n)) { say(`${CAP_WORDS[k]}: ${raw} isn't allowed; it must be a whole number ${rangeWords(r)}. Nothing was changed.`); toast(`${CAP_WORDS[k]}: must be ${rangeWords(r)}`, 'warn', 8000); x.value = wc()[CAP]?.[k] ?? ''; return; }
     say('');
-    // ONLY the field that changed, merged: the others stay what is written, or absent (this server's default as it is then)
     act('set', { id: '@world', component: CAP, value: { [k]: n }, merge: true }, `${CAP_WORDS[k]}: ${n}`).then((r) => { paintWorld(body);
       if (r && !r.ok) { const n2 = body.querySelector('.rp-cap-note'); n2.textContent = `${CAP_WORDS[k]}: ${r.refused?.reason ?? 'refused'}`; n2.hidden = false; } }); }; });
   body.querySelector('[data-phys]').onchange = () => { const on = body.querySelector('[data-phys]').checked;
@@ -295,8 +278,6 @@ function paintPlaces(body) {
     + `<h4 class="rp-h">Bounds</h4><label class="rp-field">min ${v3('min', bd?.min)}</label><label class="rp-field">max ${v3('max', bd?.max)}</label>`
     + (edit ? '<button type="button" class="rp-btn" data-save>Save</button>' : ro('the owner (or someone with editWorld)'));
   body.querySelectorAll('input').forEach((x) => x.addEventListener('keydown', (e) => e.stopPropagation()));
-  // A section is written only when it's filled in (a blank read as 0 would save a zero-size box that refuses every
-  // move). A half-filled one is said, not guessed.
   const raw = (k) => [0, 1, 2].map((i) => body.querySelector(`[data-k=${k}][data-i="${i}"]`).value.trim());
   const read = (k) => { const v = raw(k); if (v.every((x) => x === '')) return null; if (v.some((x) => x === '')) return 'partial'; return v.map(Number); };
   body.querySelector('[data-save]')?.addEventListener('click', () => {
@@ -306,14 +287,13 @@ function paintPlaces(body) {
     if (pos === null && radius !== '') return toast('Spawn: a radius needs a place (x, y, z)', 'warn');
     const ops = [];
     if (pos) ops.push({ verb: 'set', args: { id: '@world', component: 'spawn', value: { pos, radius: radius !== '' ? Number(radius) : null }, merge: true } });
-    else if (sp) ops.push({ verb: 'delete', args: { id: '@world', component: 'spawn' } });   // emptied: no spawn
+    else if (sp) ops.push({ verb: 'delete', args: { id: '@world', component: 'spawn' } });
     if (min) ops.push({ verb: 'set', args: { id: '@world', component: 'bounds', value: { min, max } } });
-    else if (bd) ops.push({ verb: 'delete', args: { id: '@world', component: 'bounds' } });   // emptied: no bounds, as the toast says
+    else if (bd) ops.push({ verb: 'delete', args: { id: '@world', component: 'bounds' } });
     if (!ops.length) return toast('Places: nothing to save', 'info');
     act('batch', { requests: ops, label: 'places' }, 'places', () => paintPlaces(body));
   });
 }
-// what translation carried from an older world: imported:<k> (an old sim epoch is imported:epoch), imported-behavior:<k>, imported-bans:<id>
 const IMPORTED = /^imported(?:-[a-z]+)?(?::|$)/;
 function paintOld(body) {
   const st = replica.st?.entities ?? {}; const c = wc(); const edit = isOwner();
@@ -327,8 +307,6 @@ function paintOld(body) {
   body.querySelectorAll('[data-rm]').forEach((b) => { b.onclick = () => act('delete', { id: '@world', component: b.dataset.rm }, `remove ${b.dataset.rm}`, () => paintOld(body)); });
 }
 
-// A section made of parts, each painting into its own box (so a part's own repaint only touches itself). The Old-world
-// part shows only when a translation left something behind.
 function parts(...ps) { return (body) => {
   if (body.childElementCount !== ps.length || [...body.children].some((d) => !d.classList.contains('rp-part'))) {
     body.innerHTML = ''; for (let k = 0; k < ps.length; k++) { const d = document.createElement('div'); d.className = 'rp-part'; body.appendChild(d); } }
@@ -342,15 +320,12 @@ const paintWorldAll = parts([null, paintWorld], ['Carried over from the old worl
 let built = false;
 export function initRolesPanels() {
   if (built) return; built = true;
-  // World Settings: everyone's (read), the owner's (edit)
   worldSettingsFrame();
   setDockEntry({ id: 'world-settings', icon: 'flag', pinOnce: true }, true);
   const ws = [makeSection('People & roles', (b) => paintPeople(b), { id: 'ws-people', host: 'world-settings' }),
     makeSection('World', (b) => paintWorldAll(b), { id: 'ws-world', host: 'world-settings' }),
     makeSection('Card', (b) => paintCard(b), { id: 'ws-card', host: 'world-settings' }), makeSection('Places', (b) => paintPlaces(b), { id: 'ws-places', host: 'world-settings' })];
   const PAINT = { 'ws-people': paintPeople, 'ws-world': paintWorldAll, 'ws-card': paintCard, 'ws-places': paintPlaces };
-  // a role or a setting changed (anyone's write lands in the fold): repaint what's open, unless someone is typing in it,
-  // or the Card holds a draft (edited since painted: unsaved, or kept by a refusal) that a repaint from the fold would erase
   const cardDraft = (b) => [...b.querySelectorAll('[data-k]')].some((x) => x.value !== x.defaultValue);
   let t = 0; const repaint = () => { clearTimeout(t); t = setTimeout(() => {
     for (const s of ws) if (s.isOpen && !s.body.contains(document.activeElement) && !(s.key === 'ws-card' && cardDraft(s.body))) PAINT[s.key]?.(s.body);

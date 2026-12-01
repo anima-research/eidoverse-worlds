@@ -42,6 +42,9 @@ logSky({ hours: 18.5, rate: 0, weather: "clear" });   // no clouds authored: the
 paintSky(body);
 check("a log with no clouds reads as the cumulus the detailed sky draws", world() === "world: 18:30 · clear · clouds cumulus", world());
 check("...and clouds⚙ off says so against it", /no clouds \(your clouds⚙ is off\)/.test(you()), you());
+S.cloudsOffByBudget = true; bus.emit("sky-state");
+check("...but clouds turned off by the shader limit say that, not the viewer's choice", /no clouds \(the shader limit: see the sky chip\)/.test(you()) && !/your clouds⚙ is off/.test(you()), you());
+S.cloudsOffByBudget = false; bus.emit("sky-state");
 logSky({ hours: 18.5, rate: 0, weather: "clear", clouds: "nimbus" });
 check("an unknown clouds value reads as cumulus too", world() === "world: 18:30 · clear · clouds cumulus", world());
 logSky({ hours: 18.5, rate: 0, weather: "clear", system: "skymesh" });

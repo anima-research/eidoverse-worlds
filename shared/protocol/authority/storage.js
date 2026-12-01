@@ -1,7 +1,3 @@
-// shared/protocol/authority/storage.js — a world over injected storage, the chain, ops and previews. A leaf below math
-// and the spatial index (qr3 is the rotation a log takes; scratch is the preview the index files). VOLATILE (the
-// spatial index's "indexed whole" mark) lives here, beside scratch which propagates it; opsQuiet (fold.js's quiet
-// opsOf, for the rights views) is re-exported.
 import { readLog, fold, opsOf, cascadeOf, applyInPlace, cloneState, cowState, applyCow, checkEntry, jcs, sha256, utf8Len, worldIdOf, Malformed, REDACTED, redactedBodies, isE, opsQuiet } from "../fold.js";
 import { sha256Bytes, hexBytes } from "../hash.js";
 import * as R from "../roles.js";
@@ -9,8 +5,6 @@ import { simFold } from "../simlayer.js";
 import { r3 } from "../round.js";
 import { refuse } from "./refuse.js";
 import { migratePresence } from "../consent.js";
-// a state that is changed in place after it's read (a batch's working copy, and previews of it): indexed whole, never
-// derived from or kept as the last (a derivation compares entity objects, which such a state changes under them)
 const VOLATILE = new WeakSet();
 const CHANGE = Symbol("admitted change write");
 export const posAt = (e, i) => { if (e && typeof e === "object") Object.defineProperty(e, "seq", { value: i, enumerable: false, configurable: true }); return e; };
@@ -28,37 +22,24 @@ export const posAt = (e, i) => { if (e && typeof e === "object") Object.definePr
 export function worldOf(io) {
   const { name, entries, getBlob, putBlob } = io;
   const w = { name, entries, getBlob, putBlob, exists: entries.length > 0, catalogue: io.catalogue ?? null };
-  const simModels = io.simModels ?? {};   // the sim's measured boxes by model name (a host's own; none: models fly unmeasured)
+  const simModels = io.simModels ?? {};
   w.worldId = entries[0] && !(entries[0] instanceof Malformed) ? worldIdOf(entries[0]) : null;
   w.random = io.random ?? null;
-  w.kindOf = io.kindOf ?? null; // id → account|anon|imported (the directory: about the account, never what holds it, §6a); only "anon" is read (a guest gets a smaller budget)
-  w.nameOf = io.nameOf ?? null; // id → display name (the authority's directory, §2.3); null = old escaped ids only
+  w.kindOf = io.kindOf ?? null;
+  w.nameOf = io.nameOf ?? null;
   w.now = io.now;
-  w.rate = io.rate ?? null; // the act rate (gate.js rateCheck): a server's policy, injected; null = gate.js RATE_DEFAULT
-  // presence pacing (the speed track): a clock of elapsed ms that no wall-clock step moves; null = pace by w.now
+  w.rate = io.rate ?? null;
   w.pace = io.pace ?? null;
-  // scripts: the sandbox is injected ({run, checkSyntax, available}: shared/protocol/sandbox.js), never imported
-  // here (browsers import this file). No sandbox: scripts install, and every activation says "unavailable".
   w.scripts = io.scripts ?? null;
-  // who is present beyond the authority's own bodies (a server's connected people): () => [{id, at: [x,y,z] | null}]
   w.present = io.present ?? null;
-  // speech is arrival-only: the newest seq at or below which this asker may NOT read a say's body, from the host
-  // (a server knows when each person arrived and who its admins are): () => number | null. null = no floor (an admin, or a
-  // host with no presence of its own: a lab, a replay). The log keeps every say; this only gates who READS one back.
   w.sayFloor = io.sayFloor ?? null;
-  // the presence plane: bodies and holds. Transient, never logged (P1, P2)
   w.presence = io.presence ?? { bodies: {}, holds: {} };
-  // an older presence file named who occupies what `seats`: read it as `occupants`, keep only the new key
   if (w.presence.seats && !w.presence.occupants) w.presence.occupants = w.presence.seats;
   delete w.presence.seats;
-  // …and consent tables in an older shape (cells per tier, or one switch): read them, rewrite them as two
-  // gates and two lists (consent.js migratePresence: once, marked in the plane)
   if (migratePresence(w.presence)) w.presenceDirty = true;
   w.savePresence = () => io.savePresence?.(w.presence);
-  // Governance keys (§2.4) live outside the log. Custody is authority practice (§5 identity), injected like storage:
-  // io.custody = { sequencer() → "ed25519:…", keyOf(who, make?) → "ed25519:…" | null } (the host keeps the keys: server/livehost.ts, test/harness/filehost.ts).
   w.custody = () => io.custody ?? null;
-  if (io.provenance) w.provenance = io.provenance;   // () → the writer's provenance genesis records (§F F-2; server/livehost.ts)
+  if (io.provenance) w.provenance = io.provenance;
   // §2.1: moderation lives in a SEPARATE moderator log with the authority's enforcement, never in the world log
   w.mod = io.mod ?? [];
   // Persist before publishing: a line reaches memory only after durable storage took it. A failed write may have left part
@@ -66,14 +47,10 @@ export function worldOf(io) {
   // disk. Each file wedges on its own. wedgedAt: the seq whose disk state is unknown (txnOutcome reports it as `from`).
   w.wedged = {}; w.wedgedAt = null;
   const durably = (what, write) => {
-    // the wedge's own refusal says which file it is (`wedged`), so the reply can tell it from any other throw (txnOutcome)
     if (w.wedged[what]) throw Object.assign(new Error(`storage: ${name}'s ${what} is not written: an earlier write failed (${w.wedged[what]}), so what is on disk is unknown; reopen the world from disk`), { wedged: what });
     try { write(); } catch (x) { w.wedged[what] = String(x?.message ?? x); if (what === "log") w.wedgedAt = entries.length; throw x; } };
   w.appendMod = (e) => { const r = { ts: Math.floor(w.now()), ...e }; durably("moderator log", () => io.appendMod?.(r)); w.mod.push(r); };
-  let cache = null; // the folded state is a view, rebuilt when the log grows (callers never mutate it)
-  // incremental when the new lines are plain entries this server wrote (change/request/physics/say): clone + apply their ops, which
-  // is what the fold does for them; anything else (a purge, a governance entry, a malformed line, or a value stripped to its
-  // commit, which only the whole log's purges can read) re-folds from scratch
+  let cache = null;
   w.state = () => { if (cache?.n === entries.length) return cache.st;
     const fresh = entries.slice(cache?.n ?? 0);
     if (cache && cache.st.status === "ok" && fresh.every((e) => isE(e) && ["change", "request", "physics", "say"].includes(e.kind))) {
@@ -90,9 +67,9 @@ export function worldOf(io) {
   w.headAt = (seq) => { if (seq < 0) return null; if (seq < hb) return lowHeads()[seq] ?? null;
     for (let i = hb + heads.length; i <= seq && i < entries.length; i++) { const e = entries[i], prev = i === 0 ? "00".repeat(32) : heads[i - 1 - hb];
       heads[i - hb] = isE(e) && prev ? chainStep(prev, e) : null; } return heads[seq - hb] ?? null; };
-  w.seedHead = (seq, head) => { low = null; heads.length = 0; if (seq < 0) hb = 0; else { hb = seq; heads.push(head); } };   // seq < 0: unseeded
+  w.seedHead = (seq, head) => { low = null; heads.length = 0; if (seq < 0) hb = 0; else { hb = seq; heads.push(head); } };
   // §3d H7: every id this world has ever created (a log view, kept incrementally): an id is never reused
-  const ever = { n: 0, ids: new Set() }; w.__ever = ever;   // a host seeds it from its fold cache (server/foldviews.ts)
+  const ever = { n: 0, ids: new Set() }; w.__ever = ever;
   w.everIds = () => { for (; ever.n < entries.length; ever.n++) { const e = entries[ever.n]; if (isE(e) && e.kind === "change") for (const o of opsQuiet(e)) if (o.op === "create") ever.ids.add(o.id); } return ever.ids; };
   w.sim = () => simFold(entries, w.now(), { models: simModels });
   w.stateAt = (seq) => fold(entries, { until: seq });
@@ -112,8 +89,6 @@ export function worldOf(io) {
     if (io.custody?.sign && ["request", "say", "physics"].includes(e.kind) && obj.body && typeof obj.body === "object" && !Array.isArray(obj.body) && !("salt" in obj.body))
       obj.body = { ...obj.body, salt: nonce16(w) };
     if (chained && e.kind !== "genesis" && io.custody?.sign && w.worldId) {
-      // "size": the line as it will be written, for fits(): a later entry's head can't be known before the earlier ones are
-      // written, but a head is always 64 hex and a signature always its scheme's length, so the bytes are the same
       const head = chained === "size" ? "0".repeat(64) : chainStep(seq === 0 ? "00".repeat(32) : w.headAt(seq - 1), obj);
       obj.head = head; obj.sig = io.custody.sign(`eidoverse-head:${w.worldId}:${seq}:${head}`); }
     const line = JSON.stringify(obj);
@@ -121,9 +96,7 @@ export function worldOf(io) {
     if (!bad) try { checkEntry(parsed, seq); } catch (x) { bad = x; }
     return { line, parsed, bad };
   };
-  // Would these entries, appended in this order, all be lines a reader accepts? Checked BEFORE any line is written, so
-  // a cap refuses the whole request (an act is never left without its result); a throw between lines is `ambiguous`.
-  w.fits = (...es) => { for (const [k, e] of es.entries()) { const { bad } = render(e, entries.length + k, "size"); if (!bad) continue;   // with the chain fields append adds
+  w.fits = (...es) => { for (const [k, e] of es.entries()) { const { bad } = render(e, entries.length + k, "size"); if (!bad) continue;
     if (/^cap-/.test(bad.code)) refuse("too-big", `that would be a ${bad.code === "cap-size" ? `${bad.detail}-byte` : "too deeply nested"} ${e.kind} entry; a log line is at most 1 MiB, 64 deep (§1)`, "split it into smaller requests, or put big data in a blob and store its hash");
     throw new Error(`authority bug: would write a malformed entry (${bad.code} ${bad.detail})`); } };
   w.append = (e, token) => {
@@ -133,8 +106,8 @@ export function worldOf(io) {
     if (e.kind !== "genesis" && io.custody?.sign && entries.length && io.custody.sequencer() !== entries[0]?.body?.sequencer)
       refuse("custody", "this server doesn't hold the key that signs this world's log, so it can't write to it", "only this server's operator can fix this, by restoring the world's signing key or handing the world over to this server; asking again won't change it, and reads still work");
     w.fits(e); const { line, parsed, bad } = render(e, entries.length, true); const seq = entries.length;
-    if (bad) throw new Error(`authority bug: would write a malformed entry (${bad.code} ${bad.detail})`); // e.g. the chain fields tipped it over a cap
-    durably("log", () => io.writeLine(line));   // on disk first; only then the live chain and fold see it
+    if (bad) throw new Error(`authority bug: would write a malformed entry (${bad.code} ${bad.detail})`);
+    durably("log", () => io.writeLine(line));
     entries.push(posAt(parsed, seq)); Object.defineProperty(parsed, "bytes", { value: utf8Len(line), enumerable: false });
     if (e.kind === "genesis") w.worldId = worldIdOf(parsed);
     w.exists = true; return seq;
@@ -167,7 +140,6 @@ export function txnOutcome(w, from, { threw = false, error = null, refused = fal
   const now = wedgedOf(w), newLog = now.log && !wedgedBefore.log, newMod = now.mod && !wedgedBefore.mod;
   if (newLog || newMod) return { outcome: "ambiguous", from: newLog ? w.wedgedAt ?? w.entries.length : w.entries.length, wedged: true, ...(newLog ? {} : { file: "moderator log" }) };
   if (grew) return { outcome: "ambiguous", from: w.entries.length, wedged: anyWedged(w) };
-  // wedged: the throw was the old wedge's own refusal (durably), naming its file; any other throw is a plain failure
   const wedge = error && typeof error === "object" ? error.wedged : undefined;
   return { outcome: "rolled-back", ...(wedge ? { wedged: true, ...(wedge === "log" ? {} : { file: wedge }) } : {}) };
 }
@@ -179,8 +151,6 @@ export function txnRefusal(o) {
     ? (o.file === "moderator log" ? { code: "ambiguous", reason: `the write's result is unknown: storage failed while writing the moderator log, so whether the record is on disk isn't known; this world refuses moderation writes until it is reopened from disk`, fix: `only whoever runs this server can reopen it from disk, and asking again won't change that until they do; once it is reopened, the moderator log says what stands` }
       : { code: "ambiguous", reason: `the write's result is unknown: storage failed while writing it, so whether line ${o.from} is on disk isn't known; this world refuses writes until it is reopened from disk`, fix: `only whoever runs this server can reopen it from disk, and asking again won't change that until they do; once it is reopened, history from seq ${o.from} says what stands` })
     : { code: "ambiguous", reason: `the request was cut off after part of it was written: lines before ${o.from} stand, the rest was not written`, fix: `history from seq ${o.from} says what stands; send what is missing again` } };
-  // an earlier write wedged a file (its disk state unknown): this one was refused before any byte, and every write after it will
-  // be too, until whoever runs the server reopens the world. Sending it again can't help, so the reply doesn't say to
   if (o.wedged) return { ok: false, txn: "rolled-back", refused: { code: "server-error", reason: `nothing it asked for was written: an earlier write to this world's ${o.file ?? "log"} failed, so what is on disk is unknown, and the world refuses ${o.file ? "moderation writes" : "writes"} until it is reopened from disk (reads still work)`, fix: REOPEN_FIX } };
   return { ok: false, txn: "rolled-back", refused: { code: "server-error", reason: "the server failed while handling the request; nothing it asked for was written", fix: "send it again; if it keeps failing, whoever runs this server can find why in its log" } };
 }
@@ -190,25 +160,23 @@ export function txnRefusal(o) {
 // null when it is purged — named by a purge entry later in the log (the authority's in-memory entry still holds it), or
 // already rewritten to its {commitment} stub on disk. Null is UNKNOWN, and each reader says what unknown means for it (never
 // "the default": a purged cause act must not make an owner's chosen build look stamped, or a handler's write the visitor's).
-const purgeIx = new WeakMap();   // entries array → {n, seqs}: purge targets whose whole body is gone, kept incrementally
+const purgeIx = new WeakMap();
 /** Seed the purge index for a log whose first n lines hold no purge (server/foldviews.ts). */
 export const seedPurgedSeqs = (w, n) => { purgeIx.set(w.entries, { n, seqs: new Set() }); };
 export function purgedSeqs(w) {
   const E = w.entries; let c = purgeIx.get(E); if (!c) purgeIx.set(E, (c = { n: 0, seqs: new Set() }));
   let fresh = false; for (; c.n < E.length; c.n++) if (isE(E[c.n]) && E[c.n].kind === "redaction") fresh = true;
-  if (fresh) c.seqs = redactedBodies(E);   // a redaction is rare and retroactive: read the whole log as the fold does
+  if (fresh) c.seqs = redactedBodies(E);
   return c.seqs;
 }
-const isCommitStub = (b) => !!b && typeof b === "object" && !Array.isArray(b) && Object.keys(b).length === 1 && "commitment" in b;   // {commitment} exactly (N4)
+const isCommitStub = (b) => !!b && typeof b === "object" && !Array.isArray(b) && Object.keys(b).length === 1 && "commitment" in b;
 /** An old entry's body as the authority may read it back, or null when it is purged (unknown). */
 export function readback(w, seq) {
   const e = w.entries[seq]; if (!isE(e) || !e.body || typeof e.body !== "object") return null;
-  if (!["request", "say", "physics"].includes(e.kind)) return e.body;   // a change's ops and genesis are never purged whole
+  if (!["request", "say", "physics"].includes(e.kind)) return e.body;
   if (purgedSeqs(w).has(seq)) return null;
   return isCommitStub(e.body) ? null : e.body;
 }
-// 16 random bytes as base64url (a genesis nonce, a set's salt). io.random(n) → Uint8Array may be injected (a test that
-// compares two runs byte for byte seeds both alike); otherwise Web Crypto, in bun and browsers alike.
 const nonce16 = (w) => { const b = w?.random ? w.random(16) : globalThis.crypto.getRandomValues(new Uint8Array(16)); let s = ""; for (const x of b) s += String.fromCharCode(x); return btoa(s).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, ""); };
 // §2.4 "The chain": the skeleton keeps each set's value and salt only as commitment = sha256(salt ‖ JCS(value)), and a
 // request/say/physics body only as {commitment}; a body or op already {commitment} is purged and stays as it is.
@@ -254,25 +222,17 @@ function versionSeq(w, v, what) {
 }
 const versionOf = (w, seq) => (seq === undefined || seq === null ? null : { seq, head: w.headAt(seq) });
 const clone = (v) => (v === undefined ? undefined : JSON.parse(JSON.stringify(v)));
-// PROTOCOL §5: a lock is on when its value is truthy; the authority stores `true` (an old log's {rank} still reads as on;
+// PROTOCOL §7 Locks: a lock is on when its value is truthy; the authority stores `true` (an old log's {rank} still reads as on;
 // strength is the setter's rank, rights.js lockStrength). A purged value is absent, not a lock.
 const lockedC = (c) => { const v = c?.lock; return v !== undefined && v !== REDACTED && !!v; };
-// a rotation written to the log: rounded like a position, then made unit again (0.707 per axis is not a unit quaternion,
-// and a reader composing it through a parent drifts off unit)
 const qr3 = (q) => { const r = q.map(r3); const n = Math.hypot(r[0], r[1], r[2], r[3]); return n > 0 ? r.map((v) => v / n) : [0, 0, 0, 1]; };
 const setOp = (id, comp, value) => ({ op: "set", id, comp, value });
-const IMPORTED_ONLY = (comp) => typeof comp === "string" && /^imported(?:-(?:behavior|bans))?(?::|$)/.test(comp);   // imported-epoch is imported:epoch
+const IMPORTED_ONLY = (comp) => typeof comp === "string" && /^imported(?:-(?:behavior|bans))?(?::|$)/.test(comp);
 const delOp = (id, comp) => (comp === undefined ? { op: "delete", id } : { op: "delete", id, comp });
 const createOps = (id, comps) => [{ op: "create", id }, ...Object.entries(comps).map(([k, v]) => setOp(id, k, v))];
-// a preview of ops on st: copy-on-write (the same state applyOps gives, sharing every entity the ops don't touch; values
-// are never mutated in place, as a live world's states already share them), never a deep copy per preview.
 const scratch = (st, ops) => { const s = applyCow(cowState(st), ops); if (VOLATILE.has(st.entities)) VOLATILE.add(s.entities); return s; };
 const slug = (s) => String(s).toLowerCase().replace(/[^a-z0-9-]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40) || "thing";
 
-// The authority's own follow-up ops inside a person's write (clearing references to what a delete removed; an undo putting
-// them back), marked on the op object (a request's JSON can't carry a symbol) and admitted like its other follow-ups: no
-// rights, key, lock or scope check, so a third party's reference or lock can't veto your delete. Shape and value checks
-// still apply. Here, not in the gate, because a leaf can't reach the gate.
 const FOLLOW_UP = Symbol("follow-up");
 const followUp = (o) => { o[FOLLOW_UP] = true; return o; };
 export { cascadeOf };

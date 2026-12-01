@@ -1,17 +1,3 @@
-// writes — build mode's writes.
-//
-// Every edit is a REQUEST, the same request an agent sends ({type: 'request', verb, args}), and the person waits for
-// the authority's answer: an act number to undo by, or a refusal in the same words an agent gets (shared/protocol/refusal.js).
-//
-//   send(req, opts)        one request; on a `locked` refusal, someone who may lift the lock is asked and may re-send
-//                          the SAME request with throughLock: true (the lock stays on). A refusal runs the caller's
-//                          `revert`, when it passed one (the sky panel passes none).
-//   sendOps(ops, opts)     an edit's ops (shared/requests.js) as ONE request (a tool, or a batch): one act, one Ctrl+Z.
-//   expectOf(ids, comps)   the values a gesture started from, as `expect`: the release is refused `changed` if anyone
-//                          wrote those since.
-//   undo() / redo()        Ctrl+Z is the authority's `undo {act}` of MY last act; redo is `undo` of my undo. The authority
-//                          redoes what's untouched and says what it skipped (shared/protocol/authority/undo.js).
-//   del(ids), duplicate(id), lock(id, on), publish(ids, name), copyBlueprint(hash, at)
 import { bus } from '../base.js';
 import { net, sendRequest, replica, replicaActive, sendDrag } from '../net.js';
 import { entities } from '../world.js';
@@ -28,13 +14,12 @@ import { isOwner } from '../../../shared/protocol/roles.js';
 export { replicaActive };
 const clone = (v) => (v === undefined ? undefined : JSON.parse(JSON.stringify(v)));
 const idIn = (id) => enc(String(id));
-export { idOut };   // shared/protocol/view.js
+export { idOut };
 /** a person's display name for an actor id (the authority directory's, via names.js; never the log's) */
 export const nameOf = (id) => actorName(id);
 
-// ---- my acts: what Ctrl+Z and redo walk (seeded at join from the server's act index, so it survives a reload) ----
-const undoStack = [];   // my act seqs, newest last
-const redoStack = [];   // my undo acts, newest last
+const undoStack = [];
+const redoStack = [];
 bus.on('my-acts', (m) => { undoStack.splice(0, undoStack.length, ...(Array.isArray(m) ? m : [])); redoStack.length = 0; });
 export const stacks = () => ({ undo: [...undoStack], redo: [...redoStack] });
 
@@ -77,17 +62,15 @@ export function showRefusal(what, r) {
   bus.emit('edit-refused', { what, refused: r.refused, text, agentText });
   return text;
 }
-/** Show the authority's warnings on a write that went through (it overlaps, it floats…): they were only ever shown to agents. */
 export function showWarnings(what, r) {
   const ws = Array.isArray(r?.warnings) ? r.warnings.filter((w) => w && w.kind !== 'unchecked') : [];
   if (!ws.length) return null;
   const text = `Done, but ${ws.slice(0, 3).map(warnPlain).join('; ')}${ws.length > 3 ? ` (and ${ws.length - 3} more)` : ''}`;
-  claimStatus('warn', { priority: 3, content: text, ttl: 6000 });   // on the one status bar, not a toast
+  claimStatus('warn', { priority: 3, content: text, ttl: 6000 });
   bus.emit('edit-warned', { what, warnings: ws, text });
   return text;
 }
 
-// writes still waiting for the authority: Ctrl+Z waits for them (a release's act isn't on the stack until its reply)
 const inflight = new Set();
 const settled = () => Promise.allSettled([...inflight]);
 /** One request, waiting for the authority. opts: {what, revert(), record = true}. Returns the final reply. */
@@ -100,17 +83,9 @@ const remember = (act) => { undoStack.push(act); if (undoStack.length > 200) und
 async function sendNow(req, { what = req.verb, revert = null, record = true } = {}) {
   bus.emit('edit-sending', { req, what });
   let r = await sendRequest(req.verb, req.args);
-  // A lock: someone who may lift it is asked "This is locked. Move anyway?"
-  //   through: the SAME request with throughLock (one act, the lock stays on);
-  //   cancel:  the edit is not written, the thing goes back (revert); a lock this edit already lifted stays lifted
-  //            (the hint says so);
-  //   unlock:  delete the lock, then the request as it was (two acts, so Ctrl+Z undoes the edit first); not offered
-  //            to undo/redo, whose act isn't mine to stack under an unlock.
-  // A refusal with mayLift: false (a lock above your rank) shows as words, no buttons. Another lock further up asks again.
-  let cancelled = false, lifted = 0;   // lifted: the unlocks already written when a later lock's question is cancelled
+  let cancelled = false, lifted = 0;
   for (let round = 0; round < 8 && !r.ok && r.refused?.code === 'locked' && r.refused?.mayLift !== false && req.args?.throughLock !== true && mayLift(); round++) {
     const verb = lockVerb(req);
-    // a delete or a replace through a lock is destructive: styled so, and not the answer Enter gives
     const destructive = verb === 'Delete' || verb === 'Replace';
     const choices = lockChoices(verb).filter((c) => record || c.v !== 'unlock').map((c) => (destructive && c.v === 'through' ? { ...c, danger: true } : c));
     console.info('[editwrites] lock:', refusalText(what, r));
@@ -149,7 +124,6 @@ export async function sendOps(ops, { what, base = null, expect = true, revert = 
   return send(req, { what, revert });
 }
 
-// ---- undo / redo: the authority's undo-by-act, of my own acts only; one press at a time ----
 let turn = Promise.resolve();
 const inTurn = (fn) => { const r = turn.then(fn, fn); turn = r.catch(() => {}); return r; };
 export function undo() { return inTurn(undo1); }
@@ -159,10 +133,7 @@ async function undo1() {
   const act = undoStack.at(-1);
   if (act === undefined) { flashHint('nothing of yours to undo here'); return { ok: false, refused: { code: 'nothing' } }; }
   const r = await send({ verb: 'undo', args: { act } }, { what: 'undo', record: false });
-  // by value, not the top: an edit sent while this undo was in flight may have pushed its act above this one
   if (r.ok) { dropAct(undoStack, act); redoStack.push(r.act); flashHint(`undid your act ${act}${r.notes?.some((n) => n.skipped) ? ' (some of it had been changed since: kept theirs)' : ''}`); }
-  // a refusal that can never change (already undone, or everything changed since) drops it, so the next Ctrl+Z reaches
-  // the act before it; a lock or a rate limit leaves it for another try
   else if (['nothing', 'conflict', 'physical', 'founding'].includes(r.refused?.code) && undoStack.at(-1) === act) undoStack.pop();
   return r;
 }
@@ -176,7 +147,6 @@ async function redo1() {
   return r;
 }
 
-// ---- the whole-thing edits ----
 /** Delete things: one id is `delete`, several are one `batch` (one act, one undo). A thing whose ancestor is also
  *  going is left out: the authority takes children with their parent. */
 export function del(ids) {
@@ -187,11 +157,9 @@ export function del(ids) {
   const req = go.length === 1 ? { verb: 'delete', args: { id: go[0] } } : { verb: 'batch', args: { requests: go.map((id) => ({ verb: 'delete', args: { id } })) } };
   return send(req, { what: go.length === 1 ? `delete ${idOut(go[0])}` : `delete ${go.length} things` });
 }
-/** Duplicate: create {from: <the thing>} (the authority copies it and what's attached to it; 0.5 m along x). */
 export function duplicate(id, at = undefined) {
   return send({ verb: 'create', args: { from: idIn(id), ...(at ? { at } : {}) } }, { what: `duplicate ${id}` });
 }
-/** Lock or unlock: `set lock true` / `delete lock`. */
 export function lock(id, on) {
   return send(on ? { verb: 'set', args: { id: idIn(id), component: 'lock', value: true } } : { verb: 'delete', args: { id: idIn(id), component: 'lock' } },
     { what: on ? `lock ${id}` : `unlock ${id}` });
@@ -201,7 +169,6 @@ export function publish(ids, name) {
   const from = ids.length === 1 ? idIn(ids[0]) : ids.map(idIn);
   return send({ verb: 'publish', args: { from, ...(name ? { name } : {}) } }, { what: `save ${ids.length === 1 ? ids[0] : `${ids.length} things`} as a blueprint` });
 }
-/** Place a copy of one of this world's blueprints: create {from: hash, at}. */
 export function copyBlueprint(hash, at) {
   return send({ verb: 'create', args: { from: hash, ...(at ? { at } : {}) } }, { what: 'place a copy' });
 }
@@ -211,7 +178,6 @@ export function blueprints() {
   return Object.keys(c).filter((k) => k.startsWith('blueprints:')).map((k) => ({ hash: `sha256:${k.slice('blueprints:'.length)}`, ...(c[k] && typeof c[k] === 'object' ? c[k] : {}) }));
 }
 
-// harness window: the stacks and whether the replica is active, for the suites (test/protocol/client-check.ts)
 globalThis.__editWrites = () => ({ undo: [...undoStack], redo: [...redoStack], active: replicaActive() });
 
 /** Set home here: where each selected thing goes back to when a reset sends it home: where it stands now. */

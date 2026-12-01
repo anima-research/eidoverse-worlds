@@ -1,9 +1,3 @@
-// ground-words — what changed in the ground between two views of a world, and the one line that tells a body near it.
-//
-// The ground is @world's terrain, its named features (terrain-feature:<name>) and its sculpted tiles
-// (terrain-tile:<i>-<j>); shared/terrainshape.js is the law. A body's own feet follow the ground without a word, so when
-// someone ELSE reshapes it nearby the body is told: who, where from where it stands, how much, and how far the ground
-// under its own feet moved. Pure: two views in, words out (agent-senses.ts decides when to speak).
 import { SCULPT, tileIndex, shapeable } from "../shared/terrainshape.js";
 import { compass } from "../shared/waterkind.js";
 
@@ -42,10 +36,8 @@ export function groundChange(prev: View, next: View): GroundChange | null {
 
 const m2 = (v: number) => (Math.round(v * 100) / 100).toFixed(2);
 const m1 = (v: number) => String(Math.round(v * 10) / 10);
-/** Where a spot is from a body: "under you" within half a metre, else how far and which way. */
 const whereFrom = (me: { x: number; z: number }, x: number, z: number, d = Math.hypot(x - me.x, z - me.z)) =>
   (d <= 0.5 ? "under you" : `${Math.max(1, Math.round(d))} m ${compass(x - me.x, z - me.z)} of you`);
-/** A named feature as a thing in the ground, and how big: "a hill" / "a pit" / "a ridge" / "a valley" / "a levelled pad". */
 function shapeWords(f: any): { a: string; the: string; size: string; at: [number, number]; reach: number } | null {
   if (!f || typeof f !== "object") return null;
   const r = Number(f.radius) || 0, h = Number(f.height) || 0;
@@ -67,7 +59,7 @@ export function groundLine(who: string, c: GroundChange, me: { x: number; z: num
   }
   const parts: string[] = [];
   if (c.sculpt) { const [x0, z0, x1, z1] = c.sculpt.box, { up, down } = c.sculpt;
-    const nx = Math.min(Math.max(me.x, x0), x1), nz = Math.min(Math.max(me.z, z0), z1), d = Math.hypot(nx - me.x, nz - me.z);   // the nearest of it
+    const nx = Math.min(Math.max(me.x, x0), x1), nz = Math.min(Math.max(me.z, z0), z1), d = Math.hypot(nx - me.x, nz - me.z);
     if (d <= radius) { const across = Math.max(1, Math.round(Math.max(x1 - x0, z1 - z0) + SCULPT.spacing));
       const where = d <= 0.5 ? "under you" : whereFrom(me, (x0 + x1) / 2, (z0 + z1) / 2, d);
       parts.push(up && down ? `reshaped the ground ${where} (up to ${m2(up / 1000)} m up and ${m2(down / 1000)} m down), across about ${across} m`

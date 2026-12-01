@@ -1,14 +1,9 @@
-// avatar-thumbnail — a body's roster portrait and perf stamp, made from the VRM already in memory.
-// Takes a vrm, not an Avatar: nothing here imports avatar.js.
 import { THREE, renderer, backendName } from '../core.js';
 import { bus, tee } from '../base.js';
 import { clipFor } from '../assets.js';
 import { beginWork, enqueue } from '../render/loadwork.js';
 import { renderAside } from '../render/render.js';
 
-// Contributed roster art: whoever wears a body renders one portrait off the VRM already in memory and posts it
-// back (POST /thumb), once per body. The body's perf numbers as loaded (perfscope.js statsOf) ride the same door,
-// once per body version per browser (server/routes.ts avatarRoster). The door key rides a header, never the URL.
 const thumbAuth = (token) => (token ? { authorization: `Bearer ${token}` } : {});
 
 async function stampAvatarPerf(name, vrm, token, path) {
@@ -20,9 +15,8 @@ async function stampAvatarPerf(name, vrm, token, path) {
   const s = statsOf(vrm.scene, name);
   const q = new URLSearchParams({ name, v, perf: JSON.stringify({ tris: s.tris, draws: s.draws, mats: s.mats, alpha: s.alpha, bones: s.bones, texMB: s.texMB }) });
   const r = await fetch(`/thumb?${q}`, { method: 'POST', headers: thumbAuth(token) });
-  // only a server that says it stored the stamp burns the once-per-version flag (an older server drops `perf`)
   const j = r.ok ? await r.json().catch(() => null) : null;
-  if (j?.perf === true) { localStorage.setItem(key, '1'); bus.emit('avatar-perf', { name }); }   // the avatar cards repaint
+  if (j?.perf === true) { localStorage.setItem(key, '1'); bus.emit('avatar-perf', { name }); }
 }
 
 /** @returns {Promise<boolean>} true when the server holds a portrait after this call (found, or posted); false when it skipped (#225) */
@@ -30,7 +24,7 @@ export async function contributeThumbnail(name, vrm, token = '', { force = false
   try {
     if (!name) return false;
     try { await stampAvatarPerf(name, vrm, token, path); } catch (e) { console.warn('avatar perf stamp skipped', e); }
-    if (!force && localStorage.getItem(`ew-thumb2-${name}`)) return false;   // we already tried
+    if (!force && localStorage.getItem(`ew-thumb2-${name}`)) return false;
     if (!force) {
       const head = await fetch(`/thumb/${encodeURIComponent(name)}.png`, { method: 'HEAD' });
       if (head.ok) { localStorage.setItem(`ew-thumb2-${name}`, '1'); return true; }
@@ -54,12 +48,12 @@ export async function contributeThumbnail(name, vrm, token = '', { force = false
       poseMixer = new THREE.AnimationMixer(vrm.scene);
       const act = poseMixer.clipAction(clip);
       act.play();
-      poseMixer.update(0.6);        // a little way in, past the settling frames
+      poseMixer.update(0.6);
       vrm.update(0.6);
       const arm = vrm.humanoid.getRawBoneNode('leftUpperArm');
       const deg = arm ? Math.round(arm.quaternion.angleTo(new THREE.Quaternion()) * 180 / Math.PI) : -1;
       tee(`[thumb] ${name}: posed (${clip.tracks.length} tracks, raw arm ${deg}°, autoUpdate ${vrm.humanoid.autoUpdateHumanBones})`);
-    } catch (e) { tee(`[thumb] ${name}: pose failed — ${e?.message ?? e}`); /* T-pose is survivable; a missing portrait is worse */ }
+    } catch (e) { tee(`[thumb] ${name}: pose failed — ${e?.message ?? e}`); }
 
     // precompile the portrait's pipelines before borrowing the body (a new pipeline context; compiling inside the
     // synchronous render() is a seconds-long stall). compileAsync captures its render context synchronously.
@@ -74,7 +68,7 @@ export async function contributeThumbnail(name, vrm, token = '', { force = false
           const compiled = renderer.compileAsync(vrm.scene, cam, sub);
           renderer.setRenderTarget(prev);
           return compiled.catch(() => {});
-        }, { lane: 'gpu', priority: 0 }); // a portrait never outranks a person
+        }, { lane: 'gpu', priority: 0 });
       } finally { work.end(); }
     }
 
@@ -85,22 +79,17 @@ export async function contributeThumbnail(name, vrm, token = '', { force = false
     const keptPos = vrm.scene.position.clone();
     const keptRot = vrm.scene.rotation.clone();
 
-    // frame the whole figure, identically for every body
     const bbox = new THREE.Box3().setFromObject(vrm.scene);
-    const dims = new THREE.Vector3();     // not `size`: that is the pixel size
+    const dims = new THREE.Vector3();
     bbox.getSize(dims);
-    // stature from the skeleton, not the bounding box (hair, capes and particle shells inflate it); also reported,
-    // so catalogs draw the roster to a common scale
     let height = dims.y;
     try {
       const rootY = vrm.scene.getWorldPosition(new THREE.Vector3()).y;
       const headY = vrm.humanoid.getNormalizedBoneNode('head').getWorldPosition(new THREE.Vector3()).y;
-      const stature = headY - rootY + 0.13; // crown ≈ head joint + a forehead
-      // unless the mesh really does go higher: the bbox may raise the top by up to 60% of stature
+      const stature = headY - rootY + 0.13;
       if (stature > 0.2) height = Math.min(Math.max(stature, dims.y), stature * 1.6);
-    } catch { /* bbox fallback */ }
+    } catch { }
     const fov = 30;
-    // fit the taller of (height, width) into a square frame, with headroom
     const extent = Math.max(height, dims.x, 0.4) * 0.55;
     const dist = (extent / Math.tan((fov * Math.PI / 180) / 2)) * 1.0;
     cam.fov = fov;
@@ -122,7 +111,6 @@ export async function contributeThumbnail(name, vrm, token = '', { force = false
       vrm.scene.rotation.copy(keptRot);
       if (home) {
         home.add(vrm.scene);
-        // restore draw order
         if (homeIndex >= 0 && homeIndex < home.children.length - 1) {
           home.children.splice(home.children.indexOf(vrm.scene), 1);
           home.children.splice(homeIndex, 0, vrm.scene);
@@ -131,7 +119,6 @@ export async function contributeThumbnail(name, vrm, token = '', { force = false
     }
 
     const buf = await renderer.readRenderTargetPixelsAsync(rt, 0, 0, size, size);
-    // a blank readback must never become a portrait: below 2% opaque, skip the POST
     { let opaque = 0; for (let i = 3; i < size * size * 4; i += 16) if (buf[i] > 10) opaque++;
       const frac = opaque / (size * size / 4);
       if (frac < 0.02) { tee(`[thumb] blank readback (${backendName()}) for ${name} — not posted`); rt.dispose(); return false; } }
@@ -156,7 +143,7 @@ export async function contributeThumbnail(name, vrm, token = '', { force = false
     const blob = await new Promise((res) => c.toBlob(res, 'image/png'));
     if (!blob) return false;
     const q = new URLSearchParams({ name, height: height.toFixed(2) });
-    if (force) q.set('force', '1'); // a re-mint pass really does replace
+    if (force) q.set('force', '1');
     const res = await fetch(`/thumb?${q}`, { method: 'POST', body: blob, headers: thumbAuth(token) });
     localStorage.setItem(`ew-thumb2-${name}`, '1');
     if (!res.ok) tee(`[thumb] ${name} refused (${res.status})`);

@@ -1,7 +1,3 @@
-// shared/protocol/authority/moderation.js — acting on a person: the rule every person-act shares (personAct), lifting a
-// sanction (personLift), and the moderation verbs (warn, mute/unmute, kick, ban/unban, modlog, bans) as
-// MOD_VERBS, which authority.js spreads into VERBS. Moderation is the separate moderator log (§2.1): nothing here writes
-// the world log.
 import { isIdentity } from "../fold.js";
 import * as R from "../roles.js";
 import { CTX } from "./ctx.js";
@@ -9,17 +5,13 @@ import { refuse, said } from "./refuse.js";
 import { isE, opsQuiet } from "./storage.js";
 import { banOf, effective, entryBy, inForceOf, may, modHolder, rankOf, roleOf, sanctionsNow, wcOf } from "./rights.js";
 
-// ---------- acting on a person ----------
 const reasonOf = (a) => (typeof a.reason === "string" && a.reason.trim() ? { reason: a.reason.slice(0, R.REASON_MAX) } : {});
-/** A duration in minutes → until (the authority's ms). Capped below owner at `cap`. */
 function minutesUntil(w, actor, minutes, { cap, what, required = false }) {
   if (minutes === undefined) { if (required) refuse("shape", `${what} needs minutes (how long)`, `e.g. minutes: 5, 60 or 1440 (at most ${cap})`); return undefined; }
   if (!(typeof minutes === "number" && Number.isFinite(minutes) && minutes > 0)) refuse("shape", `${what}: minutes is a number above 0`, "");
   if (minutes > cap && roleOf(w.state(), actor) !== "owner") refuse("bounds", `${what} lasts at most ${cap} minutes (owners may go longer)`, `minutes: ${cap} or less`);
   return Math.floor(w.now() + minutes * 60000);
 }
-/** The rule every person-act shares: the switch (one of `powers`), an identity, someone ranked strictly below you.
- *  Returns {target: {role, rank}} for the reply. `noOwner`: this act refuses owners outright, with today's words. */
 function personAct(w, actor, a, verb, powers, { noOwner } = {}) {
   const st = w.state();
   if (!isIdentity(a.who)) refuse("shape", `${verb} {who}: an identity (u-…); whois {name} finds it`, "", {});
@@ -33,15 +25,10 @@ function personAct(w, actor, a, verb, powers, { noOwner } = {}) {
   if (a.reason !== undefined && (typeof a.reason !== "string" || a.reason.length > R.REASON_MAX)) refuse("shape", `reason is text, up to ${R.REASON_MAX} characters`, "");
   return { target: { role: them, rank: tr } };
 }
-/** Lifting a sanction (unban, unmute): the permission, and the record's rule: an owner, its author, or someone
- *  who outranks its author (strict: unban, unmute). */
 function personLift(w, actor, a, verb, recs, { strict, power = verb }) {
   const st = w.state(); if (!isIdentity(a.who)) refuse("shape", `un${verb} {who}`, "");
   if (!may(st, actor, power) && roleOf(st, actor) !== "owner") refuse("rights", `lifting a ${verb} needs ${power}; you are ${roleOf(st, actor)}`, "ask a moderator or an owner", { needs: power });
   if (a.who === actor) refuse("rank", `you can't lift a ${verb} on yourself`, "ask someone ranked above whoever made it");
-  // a lift ends every record of its kind in force, so it must be allowed over each one (stacked sanctions);
-  // with none in force (never made, or already ended) it answers ok and changes nothing: no record is logged, and nobody is
-  // told. Returns whether any was in force
   const inForce = Array.isArray(recs) ? recs : recs ? [recs] : [];
   for (const rec of inForce) {
   if (roleOf(st, actor) === "owner" || rec.actor === actor) continue;
@@ -51,10 +38,6 @@ function personLift(w, actor, a, verb, recs, { strict, power = verb }) {
   return inForce.length > 0;
 }
 const MOD_VERBS = {
-  // moderation (§2.1): a separate log, enforced by the authority; never a world entry. Every act on a person needs its
-  // permission and a target ranked strictly below you (never yourself, never your equal, never an owner; a lift, unmute or
-  // unban, is ranked against whoever made the record: personLift);
-  // a ban is until lifted or up to 3650 days, for anyone who may ban (no lower cap below owner); its record names identities. Expiry is the authority's clock (the sanction views: rights.js).
   warn: (w, actor, a) => { const t = personAct(w, actor, a, "warn", R.WARN_POWERS);
     if (typeof a.reason !== "string" || !a.reason.trim()) refuse("shape", "warn {who, reason}: a warning says why", "e.g. warn {who, reason: 'please keep it friendly'}");
     w.appendMod({ actor, verb: "warn", who: a.who, reason: a.reason.slice(0, R.REASON_MAX) }); return { ok: true, warned: a.who, ...t, logged: "moderator log" }; },
@@ -65,8 +48,6 @@ const MOD_VERBS = {
     w.appendMod({ actor, verb: "mute", who: a.who, channels: ch, until, ...reasonOf(a) }); return { ok: true, muted: a.who, channels: ch, until, ...t, logged: "moderator log" }; },
   unmute: (w, actor, a) => { if (!personLift(w, actor, a, "mute", inForceOf(w, a.who, "mute"), { strict: true })) return { ok: true, unmuted: a.who, recorded: false, note: `${said(a.who)} has no mute in force here: there was nothing to lift` };
     w.appendMod({ actor, verb: "unmute", who: a.who }); return { ok: true, unmuted: a.who }; },
-  // a kick removes a live session now (the server does the removing on this reply) and they may come straight back: the
-  // conventional kick; a timed exclusion is a ban {days}
   kick: (w, actor, a) => { const t = personAct(w, actor, a, "kick", ["kick"], { noOwner: "kicked" });
     if (a.minutes !== undefined) refuse("shape", "a kick has no length: it removes them now and they may come back at once", "to keep them out for a while, ban {who, days, reason}");
     w.appendMod({ actor, verb: "kick", who: a.who, ...reasonOf(a) }); return { ok: true, kicked: a.who, ...t, logged: "moderator log" }; },
@@ -75,28 +56,22 @@ const MOD_VERBS = {
     const until = a.days === undefined ? undefined : Math.floor(w.now() + a.days * 86400000);
     w.appendMod({ actor, verb: "ban", who: a.who, ...(until !== undefined ? { until } : {}), ...reasonOf(a) }); return { ok: true, banned: a.who, ...(until !== undefined ? { until } : { until: null }), ...t, logged: "moderator log" }; },
   unban: (w, actor, a) => { if (!isIdentity(a.who)) refuse("shape", "unban {who}", "");
-    // an operator's recorded repair lifts any ban here, their own included (authority.js operatorRepair), and says so
     const op = !!CTX.operator && CTX.operator === actor;
     if (!op && !personLift(w, actor, a, "ban", inForceOf(w, a.who, "ban"), { strict: true })) return { ok: true, unbanned: a.who, recorded: false, note: `${said(a.who)} has no ban in force here: there was nothing to lift` };
     w.appendMod({ actor, verb: "unban", who: a.who, ...(op ? { operator: true } : {}) }); return { ok: true, unbanned: a.who, ...(op ? { operator: true } : {}) }; },
-  // the moderation log (read by anyone holding a moderation power): newest first, merged with role changes
-  // from the world log (roles:* writes, read-only) and the authority's automatic cool-downs
   modlog: (w, actor, a) => { const st = w.state(); if (!modHolder(st, actor) && roleOf(st, actor) !== "owner") refuse("rights", "the moderation log is for people who hold a moderation power (mute, kick, ban or pauseScripts)", "ask a moderator", { needs: "mute|kick|ban|pauseScripts" });
     const lim = Math.max(1, Math.min(200, a.limit ?? 50)); const before = a.before ?? Infinity;
     const rows = w.mod.map((m, i) => ({ ...m, at: i, src: "mod" }));
-    const atWorld = w.touching ? w.touching("@world") : null;   // a live world's index: @world's own changes, not the whole log
+    const atWorld = w.touching ? w.touching("@world") : null;
     for (let k = 0, n = atWorld ? atWorld.length : w.entries.length; k < n; k++) { const i = atWorld ? atWorld[k] : k; const e = w.entries[i]; if (!isE(e) || e.kind !== "change") continue;
       for (const o of opsQuiet(e)) if (o.id === "@world" && String(o.comp ?? "").startsWith("roles:")) rows.push({ ts: e.ts, actor: entryBy(w, e).by, verb: "role", who: o.comp.slice(6), role: o.op === "delete" ? null : o.value?.role ?? null, ...(o.value?.can ? { can: o.value.can } : {}), seq: i, src: "log" }); }
     const all = rows.filter((r) => (a.who === undefined || r.who === a.who) && r.ts < before).sort((x, y) => y.ts - x.ts || (y.at ?? y.seq) - (x.at ?? x.seq));
-    // the cursor is a time (the next page is what came before it), and many records share one (every op of one change entry
-    // takes its ts): a page never ends inside a group of them. It stops before a group the limit would split, or, when the page
-    // is that one group, takes all of it
     let page = all.slice(0, lim);
     if (all.length > lim && all[lim].ts === all[lim - 1].ts) { const t = all[lim - 1].ts, k = page.findIndex((r) => r.ts === t); page = k > 0 ? page.slice(0, k) : all.filter((r) => r.ts === t); }
     const out = page.map((r) => ({ ...r, by: said(r.actor), name: typeof r.who === "string" ? said(r.who) : undefined, ...(r.until !== undefined ? { inForce: r.until > w.now() } : {}) }));
     return { ok: true, records: out, ...(all.length > page.length ? { next: out.at(-1).ts, more: "send before: next for older" } : {}) }; },
   bans: (w, actor) => { const st = w.state(); if (!modHolder(st, actor) && roleOf(st, actor) !== "owner") refuse("rights", "the ban list is for people who hold a moderation power", "ask a moderator", { needs: "mute|kick|ban|pauseScripts" });
-    const byName = (m) => (m && m.actor ? { ...m, by: said(m.actor) } : m);   // the author by name: the asker's page may not know an absent moderator
+    const byName = (m) => (m && m.actor ? { ...m, by: said(m.actor) } : m);
     const now = Object.entries(sanctionsNow(w)).map(([who, x]) => ({ who, name: said(who), role: roleOf(st, who), ...Object.fromEntries(Object.entries(x).map(([k, m]) => [k, byName(m)])) }));
     const ended = []; const seen = new Set(); for (let i = w.mod.length - 1; i >= 0; i--) { const m = w.mod[i]; if (m.verb !== "ban" || seen.has(m.who)) continue; seen.add(m.who); if (!banOf(w, m.who)) ended.push({ ...byName(m), name: said(m.who) }); }
     return { ok: true, now, ended: ended.slice(0, 100) }; },

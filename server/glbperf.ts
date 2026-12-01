@@ -1,9 +1,3 @@
-// glbperf — a model's loupe rank read from its GLB, without rendering it (library cards). Mirrors the client: each triangle
-// primitive of each mesh-bearing node in the default scene is one Mesh (EXT_mesh_gpu_instancing → `count` instances), billed as
-// perfscope does (tris, draws, unique materials, alpha, textures at w×h×4 ×4/3 with mips, bones = the largest skin used).
-// The rule and thresholds are shared/perfrank.js.
-// Approximations, disclosed on the card: KTX2 images are billed at 1 byte/texel (the desktop worst case); an image this can't
-// size is billed 0 and counted in `unsizedImages`. The catalog ranks the file a viewer is served (routes.ts perfPair) and the original.
 import { closeSync, openSync, readSync, statSync } from "node:fs";
 import { parseGlb, rasterDims, GLB_MAGIC, CHUNK_JSON, CHUNK_BIN } from "./glbparse.ts";
 import { rankOf, TIER_NAMES } from "../shared/perfrank.js";
@@ -36,11 +30,8 @@ function ktx2Info(b: Uint8Array, bptc = true): { dims: [number, number]; bpp: nu
   return { dims, bpp: supercompression === 1 && !bptc ? (samples > 1 ? 1 : 0.5) : 1 };
 }
 
-/** The first `max` bytes of a bufferView (null = out of range). The ranker only needs image HEADERS, so the file path
- *  reads those by offset instead of the whole GLB (the catalog route runs on the sequencer thread). */
 type ViewReader = (bv: any, max: number) => Uint8Array | null;
 const IMAGE_HEAD = 65536;   // PNG/WebP/KTX2 headers are < 1 KB; only a JPEG's SOF can sit past this (it retries, bounded)
-// the JPEG retry's ceiling: a SOF behind big EXIF/ICC blocks is found, but a hostile upload can't make a catalog request read a whole image. Past it: billed unsized.
 const JPEG_RETRY_MAX = 1 << 20;
 
 export function glbPerf(bytes: Uint8Array, opts: { bptc?: boolean } = {}): GlbPerf {
@@ -149,7 +140,7 @@ function glbPerfByOffsets(path: string, size: number): GlbPerf {
     const h = new DataView(at(0, 20).buffer);
     if (h.getUint32(0, true) !== GLB_MAGIC || h.getUint32(4, true) !== 2) throw new Error("not a GLB 2 container");
     const total = h.getUint32(8, true), jsonLen = h.getUint32(12, true);
-    if (total > size) throw new Error("declared length exceeds file");   // as parseGlb: a truncated upload has no rank
+    if (total > size) throw new Error("declared length exceeds file");
     if (h.getUint32(16, true) !== CHUNK_JSON || 20 + jsonLen > total) throw new Error("first chunk is not JSON");
     const json = JSON.parse(new TextDecoder().decode(at(20, jsonLen)));
     let binStart = -1, binLen = 0;

@@ -1,15 +1,10 @@
-// xrask — the centre card's questions (edit/confirmcenter.js), inside a headset. A DOM card isn't drawn in an immersive
-// session, and an unanswered question holds every later undo (edit/writes.js settled()). In VR the question rides a quad:
-// by default a hidden xr-flagged DOM frame that domquad.js mirrors, or on the canvas path (?canvasquads=1) a schema panel
-// in xrpanels.js; showXRPanel picks whichever is live. Refusals (toasts on the desk) and warnings (the desk's status bar)
-// show here too.
 import { renderer } from '../core.js';
 import { bus } from '../base.js';
 import { registerXRPanel, showXRPanel } from './xrpanels.js';
 import { makeFrame } from '../ui/windows.js';
 
-let pending = null;   // {title, body, choices: [{v, label}], cancel, resolve}
-let api = null;       // the DOM frame the default VR path mirrors onto a quad (domquad.js mounts every xr-flagged frame)
+let pending = null;
+let api = null;
 export const xrActive = () => !!renderer?.xr?.isPresenting;
 function paintFrame() {
   if (!api) return;
@@ -35,10 +30,8 @@ function settle(v) {
   pending = null; showXRPanel('ask', false); repaint(); p.resolve(v);
 }
 function dispatch(action) { if (typeof action === 'string' && action.startsWith('c:')) settle(action.slice(2)); }
-registerXRPanel({ id: 'ask', title: 'question', fields, dispatch });   // the canvas-quad path (?canvasquads=1)
-// leaving the headset answers the open question with its cancel (nobody can see it now; see the header)
+registerXRPanel({ id: 'ask', title: 'question', fields, dispatch });
 bus.on('xr:state', (on) => { if (!on && pending) settle(pending.cancel); });
-/** the default path's frame: hidden on the desk (the centre card asks there), a quad in a headset */
 export function initXRAsk() {
   if (api) return api;
   api = makeFrame('ask', { title: 'question', w: 380, h: 170, minW: 280, minH: 120, hidden: true, resizable: false });
@@ -47,7 +40,7 @@ export function initXRAsk() {
   css.textContent = `[data-frame=ask] .fr-body { padding: 8px; display: flex; flex-direction: column; gap: 6px; }
 .ask-title { font-weight: 600; flex: none; } .ask-body { flex: 1; min-height: 0; overflow: auto; } .ask-row { flex: none; display: flex; gap: 6px; flex-wrap: wrap; } .ask-row button { flex: 1 1 0; min-height: 34px; }`;
   document.head.appendChild(css);
-  bus.on('xr:domquads', () => { if (!pending) showXRPanel('ask', false); });   // entering VR: present but hidden until asked
+  bus.on('xr:domquads', () => { if (!pending) showXRPanel('ask', false); });
   return api;
 }
 
@@ -59,14 +52,11 @@ export function chooseXR({ title, body = '', choices = [], cancel = null } = {})
   return new Promise((resolve) => { pending = { title, body, choices, cancel, resolve }; showXRPanel('ask', true); repaint(); });
 }
 
-// a refusal in a headset: the toast's words, on the quad, until OK (never on top of an open question)
 bus.on('edit-refused', ({ text }) => {
   if (!xrActive() || pending) return;
   chooseXR({ title: 'refused — nothing changed', body: text, choices: [{ v: 'ok', label: 'OK' }], cancel: 'ok' });
 });
 
-// a physics act refused (grab, put, throw…): the desk says it in chat, which a headset person seldom has open. The card goes by
-// itself after PLAY_CARD_MS; OK only puts it away sooner. A timed-out or offline request may yet land, and says so.
 const PLAY_CARD_MS = 4000;
 bus.on('thingphysics-refused', ({ text, refused: x }) => {
   if (!xrActive() || pending || !text) return;
@@ -75,7 +65,6 @@ bus.on('thingphysics-refused', ({ text, refused: x }) => {
   const mine = pending; setTimeout(() => { if (pending === mine) settle('ok'); }, PLAY_CARD_MS);
 });
 
-// a warning on a write that went through, likewise (the desk shows it on the status bar: writes.js showWarnings)
 bus.on('edit-warned', ({ text }) => {
   if (!xrActive() || pending) return;
   chooseXR({ title: 'done — with a warning', body: text, choices: [{ v: 'ok', label: 'OK' }], cancel: 'ok' });

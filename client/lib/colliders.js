@@ -1,13 +1,3 @@
-// colliders — the physical reading of placed geometry.
-//
-// Every spawned object gets a box fit from its own geometry: an OBB (local AABB + the entity's yaw). Boxy things
-// block movement and their tops are walkable ground. Tall SMALL-footprint things (streetlights, signs) collide as a
-// slim centre pillar, so you can walk under what they carry. Anything room-sized collides against its real triangles,
-// so you can walk into it. Why the rules are what they are: docs/research/collider-heuristics.md.
-//
-// This is also where Layer-0 affordances come from: a fitted box's walkable top is, by the same data, sittable when it is
-// seat height above you (findSeat: a 0.25–0.85 m rise; exact and heightfield surfaces aren't) and placeable-on. Nobody authors that.
-
 import { THREE } from './core.js';
 import { MOVER } from '../../shared/mover.js';
 import { bus } from './base.js';
@@ -16,17 +6,10 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { gridAccumulator, decideSupportClass, validTopGrid } from '../../shared/supportclass.js';
 
 const UP = new THREE.Vector3(0, 1, 0);
-export const colliders = new Map(); // entity id -> { obj, box, pillar, exact?, interior, cells }
+export const colliders = new Map();
 
-// ---- exact (trimesh) colliders ----------------------------------------------
-// Room-scale things (shared/supportclass.js decides; the collider component can force "exact" | "box") collide
-// against their actual triangles via a BVH, since the avatar is inside them: floor = downward raycast (step-up
-// capped), walls = closest-point at hip height. The body's size is the mover's (shared/mover.js MOVER.body), the one
-// set the agent and the authority read too; only the wall-probe height is this file's.
-const HIP = 0.95;    // wall-probe height: floors stay > r away, walls don't
+const HIP = 0.95;
 
-// a model whose every mesh opts out of collision (glTF extras collision:false) is not solid, distinct from "no exact
-// collider available", which falls back to a box/pillar
 const NON_SOLID = Object.freeze({ nonSolid: true });
 function buildExact(obj) {
   obj.updateMatrixWorld(true);
@@ -36,7 +19,6 @@ function buildExact(obj) {
   obj.traverse((o) => {
     if (!o.isMesh || !o.geometry?.attributes?.position) return;
     meshes++;
-    // glTF extras mark non-solid panes, pool surfaces and decorative parts
     for(let parent=o;parent&&parent!==obj.parent;parent=parent.parent)
       if(parent.userData?.collision===false)return;
     const relative = new THREE.Matrix4().multiplyMatrices(inv,o.matrixWorld);
@@ -55,13 +37,7 @@ function buildExact(obj) {
   return { bvh: new MeshBVH(mergeGeometries(geoms, false)) };
 }
 
-// ---- per-lib shared derivations ----------------------------------------------
-// buildExact and topLie work in the entity's root-local frame (every query transforms into it), so the merged
-// geometry, BVH, lie scalar and hasFloor verdict are identical for every clone of a lib at any uniform scale, keyed
-// by lib path alone. Sharing is only sound for a pristine clone: models.js passes `lib` only for the untouched clone
-// at promote time; every other fit keeps a per-entity build. Cache writes come only from pristine fits; refit-time
-// reads are safe. CPU heap only, refcounted by the entries wearing it, dropped at zero refs.
-const libCache = new Map(); // lib -> { refs, lie?, exact?: {bvh, interior} }
+const libCache = new Map();
 
 /** CPU bytes and refcounts per cached lib (the debug surface). */
 export const colliderCacheStats = () => {
@@ -69,7 +45,7 @@ export const colliderCacheStats = () => {
   let bytes = 0;
   for (const [lib, c] of libCache) {
     let b = 0;
-    if (c.exact) { try { b = estimateMemoryInBytes(c.exact.bvh); } catch { /* debug util, best-effort */ } }
+    if (c.exact) { try { b = estimateMemoryInBytes(c.exact.bvh); } catch { } }
     bytes += b;
     libs.push({ lib, refs: c.refs, exact: !!c.exact, lie: c.lie ?? null, bytes: b });
   }
@@ -79,8 +55,6 @@ export const colliderCacheStats = () => {
 const _lbInv = new THREE.Matrix4();
 const _lbRel = new THREE.Matrix4();
 const _lbBox = new THREE.Box3();
-/** The entity-root-local bounding box at ANY current transform (inv(root) folds the pose out): every consumer treats
- *  `box` as root-local, and the promote tail fits after the spawn transform lands. */
 function localBox(obj) {
   obj.updateMatrixWorld(true);
   _lbInv.copy(obj.matrixWorld).invert();
@@ -101,17 +75,13 @@ function localBox(obj) {
   return box;
 }
 
-// ---- spatial hash -----------------------------------------------------------
-// Objects are bucketed by world-space cell; a point query tests the 3×3 neighbourhood around it, nearColliders and
-// raySegment every cell their radius or segment spans.
-const CELL = 8; // metres
+const CELL = 8;
 const buckets = new Map();
 const cellKey = (x, z) => `${Math.floor(x / CELL)},${Math.floor(z / CELL)}`;
 
 function bucketAdd(id, entry) {
-  // an OBB can straddle cells — register in every cell its footprint touches
-  const { obj } = entry; const { box } = frameOf(entry);   // a thing lying down is filed by its true footprint
-  const s = obj.scale?.x || 1; // imports land wrong-sized and get resized in-world
+  const { obj } = entry; const { box } = frameOf(entry);
+  const s = obj.scale?.x || 1;
   const r = Math.max(
     Math.abs(box.min.x), Math.abs(box.max.x),
     Math.abs(box.min.z), Math.abs(box.max.z),
@@ -119,8 +89,6 @@ function bucketAdd(id, entry) {
   entry.cells = [];
   const x0 = Math.floor((obj.position.x - r) / CELL), x1 = Math.floor((obj.position.x + r) / CELL);
   const z0 = Math.floor((obj.position.z - r) / CELL), z1 = Math.floor((obj.position.z + r) / CELL);
-  // a box whose cell span is absurd (misread scale, corrupt bbox) would fill memory with cells: refuse the box,
-  // keep the process. Same bucketRemove contract as a normal entry (no cells).
   const spanX = x1 - x0 + 1, spanZ = z1 - z0 + 1;
   if (spanX * spanZ > 4096) {
     console.error(`[colliders] bucketAdd ${id} abstained — footprint ${spanX}x${spanZ} cells (r=${r.toFixed(1)}m s=${s})`);
@@ -144,21 +112,17 @@ function bucketRemove(id, entry) {
 }
 
 const _fray = new THREE.Ray();
-// Does this thing contain its OWN floor? Rays down from mid-height: a pavilion hits its deck, a tree hits air. Not a
-// walkability test (size decides that, see decide): it answers the grass mask's "should the meadow not grow here?"
 function hasFloor(bvh, box, s) {
   const midY = (box.min.y + box.max.y) / 2;
   const w = box.max.x - box.min.x, d = box.max.z - box.min.z;
   let hits = 0, n = 0;
   for (let i = 0; i < 4; i++) {
     for (let j = 0; j < 4; j++) {
-      // inset to 20%..80% of the footprint: samples hugging the walls would count the walls themselves
       _fray.origin.set(box.min.x + w * (0.2 + 0.2 * i), midY, box.min.z + d * (0.2 + 0.2 * j));
       _fray.direction.set(0, -1, 0);
       n++;
       const hit = bvh.raycastFirst(_fray, THREE.DoubleSide);
       if (!hit) continue;
-      // horizontal-ish surfaces only (sign ignored: back-faces of a deck point down)
       const ny = hit.face?.normal?.y;
       if (ny == null || Math.abs(ny) > 0.5) hits++;
     }
@@ -166,12 +130,6 @@ function hasFloor(bvh, box, s) {
   return hits / n >= 0.35;
 }
 
-// ---- the uneven-top probe ---------------------------------------------------
-// A box's top face is the only ground it can report, so a box is as honest as the thing's top is flat: a blanket with
-// cushions reads ground at its tallest cushion. The probe buckets every vertex into a 24×24 grid, keeps the highest y
-// per cell, and calls the lie the gap between the bbox top and the median cell top (no BVH: the BVH is what decide()
-// is pricing). The grid math lives in shared/supportclass.js so the headless pipeline classifies the same; this
-// adapter only walks loaded THREE meshes. Survey: docs/research/collider-heuristics.md.
 export function topLie(obj, box) {
   const w = box.max.x - box.min.x, d = box.max.z - box.min.z;
   const acc = gridAccumulator(box.min.x, box.min.z, w, d);
@@ -192,19 +150,11 @@ export function topLie(obj, box) {
   return acc.finish(box.max.y).lie;
 }
 
-/** `fresh` marks a pristine-clone fit (see the lib-cache header): only those may write the shared derivations;
- *  refits and step-out re-fits read only. */
 function decide(entry, s, fresh = false) {
   const { box, pref } = entry;
-  // Size decides walkability, with one exception below; a per-object `collide` override wins over all of it (why
-  // there is no "hollow" probe: docs/research/collider-heuristics.md). The gates and their numbers are the shared
-  // classifier's (shared/supportclass.js).
   const w = (box.max.x - box.min.x) * s, d = (box.max.z - box.min.z) * s;
   const h = (box.max.y - box.min.y) * s;
   const { roomScale } = decideSupportClass({ w, d, h });
-  // the exception: floor-shaped things whose box top is a lie (a blanket, a rug) collide exact. The lie probe is
-  // local-space and scale-free (the gate applies `s`), so it shares per lib; nothing pays for it unless the shape
-  // gate consults it.
   const { floorShaped } = decideSupportClass({ w, d, h });
   const shared = entry.cacheKey ? libCache.get(entry.cacheKey) : null;
   if (floorShaped && entry.lie == null) {
@@ -223,18 +173,15 @@ function decide(entry, s, fresh = false) {
       const built = buildExact(entry.obj);
       if (built === NON_SOLID) { if (shared && fresh) shared.exact = built; }
       else if (built) {
-        // hasFloor reads only the local bvh + box, so the verdict rides the shared product
         built.interior = hasFloor(built.bvh, box, s);
         if (shared && fresh) shared.exact = built;
       }
       entry.exact = built;
     }
   }
-  entry.nonSolid = exact && entry.exact === NON_SOLID;   // every mesh opted out: nothing to stand on or bump
-  if (!exact || entry.nonSolid) entry.exact = null;         // small/solid: use pillar/box, no trimesh
+  entry.nonSolid = exact && entry.exact === NON_SOLID;
+  if (!exact || entry.nonSolid) entry.exact = null;
   entry.pillar = !entry.exact && (box.max.y - box.min.y) * s > 2.4;
-  // clearing is a separate question from collision: a palm is exact (walk under the fronds, bump the trunk), but
-  // its canopy must not bald the grass; only things with a real floor suppress the meadow
   entry.interior = entry.exact ? entry.exact.interior : false;
 }
 
@@ -244,22 +191,21 @@ function decide(entry, s, fresh = false) {
 export function fitCollider(id, obj, { collide, scale = 1, lib = null, localFrame = false } = {}) {
   const box = localFrame ? localBox(obj) : new THREE.Box3().setFromObject(obj);
   if (box.isEmpty()) return;
-  removeCollider(id);   // a re-fit replaces: drop the old entry's bucket cells + lib ref
-  // camGhost hoisted from userData so the camera query never touches the object graph
+  removeCollider(id);
   const entry = { obj, box, pref: collide, pillar: false, exact: null, cells: [],
-    camGhost: !!obj.userData?.noCamCollide, cacheKey: lib };   // the libCache key (the model's path), not a record field
+    camGhost: !!obj.userData?.noCamCollide, cacheKey: lib };
   if (lib) {
     const c = libCache.get(lib) ?? { refs: 0 };
     c.refs++;
     libCache.set(lib, c);
   }
   decide(entry, scale, Boolean(lib));
-  if (entry.nonSolid) {   // decorative throughout: register nothing (and give back the lib ref taken above)
+  if (entry.nonSolid) {
     if (lib) { const c = libCache.get(lib); if (c && --c.refs <= 0) libCache.delete(lib); }
     return;
   }
   colliders.set(id, entry);
-  bucketAdd(id, entry);
+  if (!suspended.has(id)) bucketAdd(id, entry);
 }
 
 /** Register a support collider from data rather than a loaded mesh: the headless door for a model an agent process
@@ -278,9 +224,8 @@ export function fitSupportBox(id, min, max, { position, yaw = 0, scale = 1 } = {
     scale: new THREE.Vector3(scale, scale, scale),
   };
   const entry = { obj, box, pref: 'box', exact: null, interior: false, cells: [] };
-  // the same rule decide() applies to non-exact entries: tall small-footprint things collide as a slim centre pillar
   entry.pillar = (box.max.y - box.min.y) * scale > 2.4;
-  bucketRemove(id, colliders.get(id));   // a re-fit releases the old entry's cells first
+  bucketRemove(id, colliders.get(id));
   colliders.set(id, entry);
   bucketAdd(id, entry);
 }
@@ -307,18 +252,13 @@ export function fitSupportGrid(id, topGrid, { position, yaw = 0, scale = 1 } = {
   };
   const entry = { obj, box, pref: 'box', exact: null, interior: false, pillar: false, cells: [],
     grid: { n: topGrid.n, minX, minZ, w, d, tops: topGrid.cells } };
-  bucketRemove(id, colliders.get(id));   // re-fit releases the old cells (same rule as fitSupportBox)
+  bucketRemove(id, colliders.get(id));
   colliders.set(id, entry);
-  bucketAdd(id, entry);   // radial footprint: the world bounds follow yaw and scale
+  bucketAdd(id, entry);
   return true;
 }
 
-// ---- declared structure boxes -----------------------------------------------
-// A griddled building (shared/structure.js plans it, realize/structure.js declares its boxes) has its collider
-// declared, not inferred: decide() never runs. Not fitSupportBox: the pillar rule (a 2.8 m wall is not a post) and
-// `interior` (the ragdoll engines skip interior entries, so bodies would fall through) don't apply. The grass mask
-// gets its own footprint entry carrying `mask`, which every query path skips and only flora consumes.
-const structureIds = new Map(); // owner entity id -> synthetic collider ids
+const structureIds = new Map();
 
 /** Register a building's boxes. `boxes` are grid-local metres (the entity's own frame, like every other collider's
  *  box); the entity transform composes at query time. Each box is its own entry so the spatial hash keeps doing real
@@ -328,9 +268,6 @@ export function fitStructureBoxes(ownerId, boxes, { position, yaw = 0, scale = 1
   if (!Array.isArray(boxes) || !boxes.length) return 0;
   if (!Array.isArray(position) || position.length !== 3 || !position.every(Number.isFinite)) return 0;
   if (!Number.isFinite(yaw) || !Number.isFinite(scale) || scale === 0) return 0;
-  // per-axis scale (a negative one mirrors, as structuretf.js draws it) is folded into the boxes; a whole rotation
-  // rides as a quaternion that frameOf reads as one yaw per building, so a tilt collides as the yaw-framed bounding
-  // box, not the drawn TRS
   const s3 = Array.isArray(scale3) && scale3.length === 3 && scale3.every((x) => Number.isFinite(x) && x !== 0) ? scale3 : [scale, scale, scale];
   const quat = Array.isArray(q) && q.length === 4 && q.every(Number.isFinite) && Math.hypot(...q) > 1e-6 ? new THREE.Quaternion(...q).normalize() : null;
   const obj = {
@@ -353,16 +290,13 @@ export function fitStructureBoxes(ownerId, boxes, { position, yaw = 0, scale = 1
     hi = hi ? hi.max(box.max) : box.max.clone();
     if (!solid) continue;
     const id = `${ownerId}#s${ids.length}`;
-    // `structOwner` keeps the entity recoverable from a synthetic id without parsing the key
     const kind = b.kind ?? 'wall';
     const entry = { obj, box, pref: 'box', exact: null, interior: false, pillar: false,
-      // floors hold you up; they never push you sideways (see resolveColliders)
       support: kind === 'floor', cells: [], structOwner: ownerId, structKind: kind };
     colliders.set(id, entry);
     bucketAdd(id, entry);
     ids.push(id);
   }
-  // the grass mask: one rectangular, non-colliding footprint entry (an L-shaped building clears a little extra meadow)
   if (lo && hi) {
     const id = `${ownerId}#mask`;
     const entry = { obj, box: new THREE.Box3(lo, hi), pref: 'box', exact: null,
@@ -395,27 +329,26 @@ export function refitCollider(id) {
   decide(e, e.obj.scale?.x || 1);
   if (!suspended.has(id)) bucketAdd(id, e);
 }
-// the realizer's word that a realized object is going (realize/lifecycle.js): its collider goes with it
-bus.on('realized', ({ id }) => removeCollider(id));
+bus.on('realized', ({ id, phase }) => { removeCollider(id); if (phase === 'retire') suspended.delete(id); });
 export function removeCollider(id) {
-  suspended.delete(id);
   const e = colliders.get(id);
   if (e) {
     bucketRemove(id, e);
     if (e.cacheKey) {
       const c = libCache.get(e.cacheKey);
-      // zero refs: no resident entity wears this lib's derivations; drop the geometry + BVH for GC
       if (c && --c.refs <= 0) libCache.delete(e.cacheKey);
     }
   }
   colliders.delete(id);
 }
 /** A thing in a hand or in the air (thingphysics.js) isn't where its collider was: take it out of the walking world's grid
- *  while it is (on = true), and put it back where it is now (on = false). The entry itself is kept. */
+ *  while it is (on = true), and put it back where it is now (on = false). The entry itself is kept. The suspension is the
+ *  id's, not the entry's: a thing grabbed before its model is realized has no entry yet, and the fit that comes later
+ *  (or a re-fit, or a tier swap) leaves it out of the grid until the release. */
 const suspended = new Set();
 export function suspendCollider(id, on) {
   const e = colliders.get(id);
-  if (on) { if (!e || suspended.has(id)) return; bucketRemove(id, e); e.cells = []; suspended.add(id); return; }
+  if (on) { if (suspended.has(id)) return; suspended.add(id); if (e) { bucketRemove(id, e); e.cells = []; } return; }
   if (!suspended.delete(id) || !e) return;
   bucketAdd(id, e);
 }
@@ -443,9 +376,6 @@ export function entityWorldCenter(id, out = new THREE.Vector3()) {
   return out;
 }
 
-// ---- scope: whose world a query is about -----------------------------------
-// A browser holds one world's colliders; an agent process can hold several, so its entries carry `entry.scope`
-// (mcpl/physics.ts) and while a scope is active queries see only that world's entries and unscoped ones.
 let activeScope = null;
 export function setColliderScope(s) { activeScope = s ?? null; }
 export const colliderScope = () => activeScope;
@@ -486,11 +416,6 @@ export function* nearColliders(x, z, r = CELL) {
   }
 }
 
-// ---- camera segment query ---------------------------------------------------
-// How far back may the follow camera sit, answered from the grid: candidate ids from the cells the segment overlaps,
-// then a slab test against each OBB, except exact entries, which raycast their BVH (the camera slides through a
-// doorway), and pillars, which test the walking post (a tree's canopy box doesn't yank the camera).
-
 const _rsO = new THREE.Vector3();
 const _rsD = new THREE.Vector3();
 const _rsRay = new THREE.Ray();
@@ -512,7 +437,7 @@ function slabT(o, d, box, far) {
     if (b < t1) t1 = b;
     if (t0 > t1) return null;
   }
-  return t0;   // 0 when the origin starts inside: a solid box is solid
+  return t0;
 }
 
 /** Nearest blocking distance along origin+dir, within `far`; null = clear.
@@ -564,8 +489,6 @@ export function raySegment(origin, dir, far, ignoreId = null) {
   return bestT === Infinity ? null : bestT;
 }
 
-// ---- resolution -------------------------------------------------------------
-
 let blockedTop = null;
 export const lastBlockedTop = () => blockedTop;
 const touched = new Set();
@@ -583,23 +506,17 @@ const _ray = new THREE.Ray();
 const _hip = new THREE.Vector3();
 const _cp = {};
 
-// ---- a thing's frame for the yaw-only readers below ----------------------------
-// Every reader here works "root-local, yaw only", exact while a thing stands. A tumbled thing can't be read through
-// rotation.y (three's XYZ Euler flips past 90°), so its frame is the true yaw of its horizontal axes plus its box
-// turned into that frame: exact lying on a face, the bounding box on an edge. Tumbled, it collides as that box.
 const UPRIGHT = Math.cos(10 * Math.PI / 180);
 const _fm = new THREE.Matrix4(), _fy = new THREE.Matrix4();
 export function frameOf(e) {
   const o = e.obj, r = o.rotation, f = (e._f ??= { yaw: 0, box: e.box, exact: e.exact, pillar: e.pillar, grid: e.grid, qx: NaN, qy: NaN, qz: NaN, qw: NaN });
   if (!r || (!r.x && !r.z) || !o.quaternion) { f.yaw = r?.y ?? 0; f.box = e.box; f.exact = e.exact; f.pillar = e.pillar; f.grid = e.grid; f.qx = NaN; return f; }
   const q = o.quaternion;
-  // keyed on everything a refit (decide) may change in place: the box, its exactness, its pillar and grid readings
   if (q.x === f.qx && q.y === f.qy && q.z === f.qz && q.w === f.qw && f.src === e.box && f.ex === e.exact && f.pi === e.pillar && f.gr === e.grid) return f;
-  const te = _fm.makeRotationFromQuaternion(q).elements;   // column k (a local axis in the world) = te[4k..4k+2]
+  const te = _fm.makeRotationFromQuaternion(q).elements;
   const ups = [te[1], te[5], te[9]].map(Math.abs); const k = ups.indexOf(Math.max(...ups)); const j = k === 0 ? 1 : 0;
   f.yaw = Math.atan2(-te[4 * j + 2], te[4 * j]);
   const standing = k === 1 && te[5] > UPRIGHT;
-  // lying, it is its box: no trimesh, no slim post (a fallen tree is a log), no heightfield (measured upright)
   if (standing) { f.box = e.box; f.exact = e.exact; f.pillar = e.pillar; f.grid = e.grid; }
   else { f.box = e.box.clone().applyMatrix4(_fy.makeRotationY(-f.yaw).multiply(_fm)); f.exact = null; f.pillar = false; f.grid = null; }
   f.qx = q.x; f.qy = q.y; f.qz = q.z; f.qw = q.w; f.src = e.box; f.ex = e.exact; f.pi = e.pillar; f.gr = e.grid;
@@ -615,17 +532,13 @@ export function frameOf(e) {
 export function resolveColliders(pos, terrainAt, r = MOVER.body.radius, tall = MOVER.body.height, climbs = tall >= MOVER.body.height) {
   blockedTop = null; touched.clear();
   let ground = terrainAt(pos.x, pos.z);
-  // one routine serves a 1.7 m avatar and a 3 cm ragdoll bead, so the vertical numbers scale with `tall`; a climbing
-  // body's step is the mover's, in proportion to its size, and a ragdoll joint does not climb stairs
   const step = climbs ? MOVER.body.step * (tall / MOVER.body.height) : Math.min(MOVER.body.step, tall * 0.3);
-  const probeY = Math.min(HIP, tall * 0.5);  // mid-body, not "hip"
-  const spanY = Math.max(r, tall * 0.26);    // how far up/down a wall hit counts
+  const probeY = Math.min(HIP, tall * 0.5);
+  const spanY = Math.max(r, tall * 0.26);
   for (const e0 of cellsNear(pos.x, pos.z)) {
     const { obj, mask, support } = e0; const { yaw, box, exact, pillar, grid } = frameOf(e0);
-    if (mask) continue;   // a grass-mask footprint is not a solid (see fitStructureBoxes)
+    if (mask) continue;
     if (support) {
-      // a declared floor is support, never an obstacle (as the heightfield branch below): the generic box path counts
-      // a box as floor only within 8 cm of its top, which would make a 10 cm foundation slab a wall
       const ss = obj.scale?.x || 1;
       _local.set(pos.x - obj.position.x, 0, pos.z - obj.position.z)
         .applyAxisAngle(UP, -yaw).divideScalar(ss);
@@ -637,8 +550,6 @@ export function resolveColliders(pos, terrainAt, r = MOVER.body.radius, tall = M
       continue;
     }
     if (grid) {
-      // heightfield support: the containing cell's max-y is the ground, piecewise-constant. An empty cell offers
-      // nothing (interpolation would manufacture floors over air).
       const gs = obj.scale?.x || 1;
       _local.set(pos.x - obj.position.x, 0, pos.z - obj.position.z)
         .applyAxisAngle(UP, -yaw).divideScalar(gs);
@@ -651,15 +562,13 @@ export function resolveColliders(pos, terrainAt, r = MOVER.body.radius, tall = M
           if (gy <= pos.y + step && gy > ground) { ground = gy; touched.add(e0); }
         }
       }
-      continue; // support only: never box-test a grid entry (no false walls)
+      continue;
     }
     if (exact) {
-      // work in entity-local space (yaw-only rotation, uniform scale)
       const s = obj.scale.x || 1;
       _local.set(pos.x - obj.position.x, 0, pos.z - obj.position.z)
         .applyAxisAngle(UP, -yaw).divideScalar(s);
       const localY = (pos.y - obj.position.y) / s;
-      // floor: nearest surface below the feet (+step allowance) IS the ground
       _ray.origin.set(_local.x, localY + step / s, _local.z);
       _ray.direction.set(0, -1, 0);
       const hit = exact.bvh.raycastFirst(_ray, THREE.DoubleSide);
@@ -667,7 +576,6 @@ export function resolveColliders(pos, terrainAt, r = MOVER.body.radius, tall = M
         const gy = obj.position.y + hit.point.y * s;
         if (gy <= pos.y + step && gy > ground) { ground = gy; touched.add(e0); }
       }
-      // walls: closest triangle to a mid-body probe pushes the capsule out
       _hip.set(_local.x, localY + probeY / s, _local.z);
       const res = exact.bvh.closestPointToPoint(_hip, _cp);
       if (res) {
@@ -680,7 +588,7 @@ export function resolveColliders(pos, terrainAt, r = MOVER.body.radius, tall = M
           pos.x += _push.x; pos.z += _push.z; touched.add(e0);
         }
       }
-      continue; // never box-test an exact entity: that would seal interiors
+      continue;
     }
     const bs = obj.scale?.x || 1;
     _local.set(pos.x - obj.position.x, 0, pos.z - obj.position.z)
@@ -693,54 +601,42 @@ export function resolveColliders(pos, terrainAt, r = MOVER.body.radius, tall = M
     }
     if (_local.x < minX - br || _local.x > maxX + br || _local.z < minZ - br || _local.z > maxZ + br) continue;
     const topY = obj.position.y + box.max.y * bs;
-    // are we under it? Without box.min.y every box is an infinite column (docs/research/collider-heuristics.md)
     const bottomY = obj.position.y + box.min.y * bs;
     if (pos.y + tall <= bottomY) continue;
     if (pos.y >= topY - 0.08) {
-      // at/above the top: the box is floor, not wall
       if (_local.x > minX && _local.x < maxX && _local.z > minZ && _local.z < maxZ) {
         ground = Math.max(ground, topY); touched.add(e0);
       }
       continue;
     }
-    // inside the (radius-expanded) footprint below the top: push out the nearest face
     _exits[0].d = (maxX + br) - _local.x;
     _exits[1].d = _local.x - (minX - br);
     _exits[2].d = (maxZ + br) - _local.z;
     _exits[3].d = _local.z - (minZ - br);
     let best = _exits[0];
     for (let i = 1; i < 4; i++) if (_exits[i].d < best.d) best = _exits[i];
-    // grazing the underside of an overhang is not walking into its side: decline the push only if there is a gap
-    // below (a crate on the floor still pushes) and the overlap is a graze, not "I don't fit" (a waist-high counter
-    // must not phase through). docs/research/collider-heuristics.md.
     if (bottomY > ground + 0.05
         && (pos.y + tall) - bottomY <= Math.max(0.05, tall * 0.08)) continue;
     _push.set(best.x, 0, best.z).applyAxisAngle(UP, yaw).multiplyScalar(best.d * bs);
     pos.x += _push.x; pos.z += _push.z; touched.add(e0);
-    // pillars aren't mantleable, and nothing is to a body that can't climb (the ragdoll runs this per joint and must
-    // not leave the controller's mantle probe holding whichever wrist last brushed a crate)
     if (!pillar && climbs) blockedTop = topY;
   }
   return ground;
 }
 
-// ---- Layer-0 affordances ----------------------------------------------------
-
 /** Nearest sittable surface to a point: a horizontal top at chair-ish height within `range`. DESIGN.md's geometry affordances:
  *  no authoring, the geometry is the affordance. Returns {y, x, z, yaw, id} or null. */
-export function findSeat(pos, range = 1.2, skip = null) {   // skip(entry): a surface the caller won't offer
+export function findSeat(pos, range = 1.2, skip = null) {
   let best = null;
-  // grid-bounded: a chair within `range` has its footprint cells inside the query disc
   for (const [id, e0] of nearColliders(pos.x, pos.z, range)) {
     const { obj, mask } = e0; const { yaw, box, exact, pillar, grid } = frameOf(e0);
     if (mask || skip?.(e0)) continue;
-    if (pillar || exact) continue; // interiors aren't chairs; furniture inside them is
-    if (grid) continue; // a heightfield's box top is a lie: no phantom seat offers
+    if (pillar || exact) continue;
+    if (grid) continue;
     const sc = obj.scale?.x || 1;
     const topY = obj.position.y + box.max.y * sc;
     const rise = topY - pos.y;
-    if (rise < 0.25 || rise > 0.85) continue;            // not seat height
-    // centre of the top face, in world space
+    if (rise < 0.25 || rise > 0.85) continue;
     _local.set((box.min.x + box.max.x) / 2 * sc, 0, (box.min.z + box.max.z) / 2 * sc)
       .applyAxisAngle(UP, yaw);
     const cx = obj.position.x + _local.x, cz = obj.position.z + _local.z;
@@ -755,12 +651,10 @@ export function findSeat(pos, range = 1.2, skip = null) {   // skip(entry): a su
 export function surfaceUnder(x, z, terrainAt, maxY = Infinity, skipId = null) {
   let y = terrainAt(x, z);
   let onto = null;
-  // a surface under the point has its footprint over the point: the point's own cell holds every such entry
   for (const [id, e0] of nearColliders(x, z, 0.5)) {
     const { obj, mask } = e0; const { yaw, box, exact, pillar } = frameOf(e0);
     if (pillar || mask || id === skipId) continue;
     if (exact) {
-      // dropped things land on the actual surface (stair tread, mezzanine)
       const s = obj.scale.x || 1;
       _local.set(x - obj.position.x, 0, z - obj.position.z)
         .applyAxisAngle(UP, -yaw).divideScalar(s);
@@ -785,6 +679,7 @@ export function surfaceUnder(x, z, terrainAt, maxY = Infinity, skipId = null) {
 
 export function clearColliders() {
   colliders.clear();
+  suspended.clear();
   buckets.clear();
   libCache.clear();
 }

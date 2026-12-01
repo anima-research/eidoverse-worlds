@@ -7,16 +7,25 @@
 //   K3  bellkeeper: a ring swings the bell (a pendulum motion), says who rang it, and world.use()s its lamp
 //   K4  lighthouse: a sweep says the nearest soul and how far (world.nearby); with nobody near it says nothing
 //   K5  the runner's command line prints the writes and the console
+//   K6  the runner waits when its sandbox process is slow to start: its command line still runs the event, and a bare
+//       SANDBOX.run with the same late start refuses "unavailable" (the control: the delay really is past the server's wait)
 // @ts-nocheck
 import fs from "node:fs";
 import path from "node:path";
 import { ENGINE } from "../gate/common.ts";
+import { suite } from "../gate/suite.ts";
 
 const KIT = path.join(ENGINE, "scripting");
 const exists = (f: string) => fs.existsSync(path.join(KIT, f));
 const RUN = exists("run.ts") ? await import(path.join(KIT, "run.ts")) : null;
 const SB = await import(path.join(ENGINE, "shared/protocol/sandbox.js"));
 const example = (n: string) => fs.readFileSync(path.join(KIT, "examples", n), "utf8");
+
+// sandbox-child.js's test setting: here each sandbox process waits 1000 ms before it says it's ready. A world's server
+// waits only 300 ms for a sandbox process (sandbox.js WARM_MS)
+const LATE = { ...process.env, BUN_RUNTIME_TRANSPILER_CACHE_PATH: "0", EIDO_SANDBOX_TEST_DELAY: "1000" };
+const LATER = { ...LATE, EIDO_SANDBOX_TEST_DELAY: "10000" };   // K6's bare control: far past the 300 ms bound, so a paused runner can't let the process become ready in time
+const out = (r: any) => r.stdout.toString() + r.stderr.toString();
 
 type Case = { id: string; what: string; run: () => any; good: (o: any) => boolean };
 const cases: Case[] = [
@@ -48,14 +57,21 @@ const cases: Case[] = [
       const ref = RUN?.runEvents(example("bellkeeper.js"), { self: "bell1", knobs: { lamp: "lamp1" }, events: [{ on: "use", action: "ring", by: "you" }] });   // what it must print, from the runner itself
       return { code: r.exitCode, out: r.stdout.toString() + r.stderr.toString(), says: ref?.says ?? [], console: ref?.console ?? [] }; },
     good: (o) => o.code === 0 && /set bell1 motion .*pendulum/.test(o.out) && o.says.length === 1 && o.console.length === 1 && o.says.every((t: string) => o.out.includes(`  say ${JSON.stringify(t)}`)) && o.console.every((t: string) => o.out.includes(`  console ${t}`)) && /use lamp1 toggle/.test(o.out) },   // each under its label: speech and console told apart
+  { id: "K6", what: "the runner waits when its sandbox process is slow to start, so the first event still runs on a busy machine", run() {
+      if (!SB.SANDBOX.isolated()) return { na: "scripts run in-process on this host (no sandbox process to wait for)" };
+      const cli = Bun.spawnSync(["bun", path.join(KIT, "run.ts"), path.join(KIT, "examples/bellkeeper.js"), "--self", "bell1", "--use", '{"action":"ring","by":"you"}'], { cwd: ENGINE, env: LATE });
+      const bare = Bun.spawnSync(["bun", "-e", `const { SANDBOX } = await import(${JSON.stringify(path.join(ENGINE, "shared/protocol/sandbox.js"))});
+        const r = SANDBOX.run({ text: "", self: "k", key: "script:k", event: { on: "load" }, now: 0, seed: "0".repeat(64), st: { entities: { k: { born: 0, c: {} } } } });
+        console.log(JSON.stringify({ ok: r.ok, code: r.code ?? null }));`], { cwd: ENGINE, env: LATER });
+      return { code: cli.exitCode, out: out(cli), bare: bare.stdout.toString().trim().split("\n").pop() }; },
+    good: (o) => o.code === 0 && /set bell1 motion .*pendulum/.test(o.out) && !/failed/.test(o.out) && o.bare === '{"ok":false,"code":"unavailable"}' },
 ];
 
-let pass = 0, fail = 0;
+const S = suite("scripting-check", { cap: 700 });
 for (const c of cases) {
+  if (!S.runs(c.id)) continue;
   let o: any, good = false;
-  try { o = c.run(); good = !o?.absent && !!c.good(o); } catch (e: any) { o = { threw: `${e?.constructor?.name}: ${e?.message}`.slice(0, 300) }; }
-  if (good) pass++; else fail++;
-  console.log(`${good ? "ok  " : "FAIL"} ${c.id.padEnd(3)} ${c.what}${good ? "" : `\n       ${JSON.stringify(o).slice(0, 700)}`}`);
+  try { o = c.run(); good = !o?.absent && !o?.na && !!c.good(o); } catch (e: any) { o = { threw: `${e?.constructor?.name}: ${e?.message}`.slice(0, 300) }; }
+  if (o?.na) S.na(`${c.id} ${c.what}`, o.na); else S.check(`${c.id} ${c.what}`, good, o);
 }
-console.log(`[scripting-check] ${pass} passed, ${fail} failed`);
-process.exit(fail ? 1 : 0);
+S.done();

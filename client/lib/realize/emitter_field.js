@@ -1,10 +1,3 @@
-// emitter_field — the `particles` component's lifecycle, DOM- and THREE-free (test/client/particles-test.ts).
-//
-// A built emitter adds a mesh to the scene and a hook to the shared per-frame array (autohooks.js), and only its
-// owner's dispose() takes them back out; this registry owns every emitter so a replacement retires the old one
-// instead of stacking a second system. Idempotent: the same state twice is a no-op, and a build that finishes after its entity was replaced
-// retires itself.
-
 import { releaseHook } from '../render/autohooks.js';
 
 /** Retire one built emitter: unhook its per-frame update, release its GPU resources, detach its mesh. Safe to call
@@ -16,7 +9,7 @@ export function retireEmitter(handle, autos) {
   for (const h of hooks) releaseHook(h, autos);
   try {
     handle.dispose?.();
-  } catch { /* a failed teardown must not strand the registry entry */ }
+  } catch { }
 }
 
 /** The world's emitter registry. `build(emitter, {id})` is the host's (THREE-bound) half: it returns, or resolves
@@ -24,7 +17,6 @@ export function retireEmitter(handle, autos) {
  *  `apply(id, emitter)` is the only entry point the fold uses: the normalized emitter to attach or replace, `null`
  *  to end it. */
 export function makeEmitterRegistry({ autos, build, onError } = {}) {
-  /** id -> { gen, key, handle|null, emitter } — one live emitter per entity. */
   const live = new Map();
   let gen = 0;
 
@@ -33,11 +25,9 @@ export function makeEmitterRegistry({ autos, build, onError } = {}) {
   async function apply(id, emitter) {
     const key = keyOf(emitter);
     const cur = live.get(id);
-    // the identical bag (a replay, a snapshot) must not churn GPU resources or re-register a hook
     if (cur && cur.key === key) return cur.handle;
 
     const mine = ++gen;
-    // retire the old one first: never two emitters overlapping across the await
     if (cur) {
       retireEmitter(cur.handle, autos);
       live.delete(id);
@@ -54,7 +44,6 @@ export function makeEmitterRegistry({ autos, build, onError } = {}) {
       onError?.(e, id);
       return null;
     }
-    // Replaced, removed or cleared while building: retire it, or it is a mesh with no entry to reach it by.
     if (live.get(id) !== slot) {
       retireEmitter(handle, autos);
       return null;
@@ -66,8 +55,8 @@ export function makeEmitterRegistry({ autos, build, onError } = {}) {
   function retire(id) {
     const cur = live.get(id);
     if (!cur) return false;
-    live.delete(id);           // delete BEFORE retiring: an in-flight build
-    retireEmitter(cur.handle, autos);  // sees the slot is gone and retires itself
+    live.delete(id);
+    retireEmitter(cur.handle, autos);
     return true;
   }
 

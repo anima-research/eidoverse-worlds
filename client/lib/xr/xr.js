@@ -1,10 +1,3 @@
-// xr — the door into the headset, and everything your hands do inside it.
-//
-// Owns the session and rig, and the hands: stick locomotion only fills xrIntent (the controller does the moving),
-// either hand's ray feeds sceneSelect (the xr:select event, main.js), with or without the other controller connected,
-// grip alone grabs a panel by its background or title (never by a control),
-// and the radial menu opens panels and local acts (recentre, ears, mic, leave). Never navigate mid-session.
-
 import { confirmCenter } from '../edit/confirmcenter.js';
 import { outOfMyView } from '../edit/myview.js';
 import { installRenderListTolerance, THREE, renderer, camera, scene, XR_BOOT, PREF_HEADSET_SEEN, xrPixelRatio, DESKTOP_FOV } from '../core.js';
@@ -22,21 +15,21 @@ import { TEXT_SEL, domQuadsScroll, domQuadResizeBegin, domQuadResizeMove, domQua
 import { myState, xrIntent, camYaw, setCamYaw, setXrProbe } from '../player/controller.js';
 import { ringActionEntries } from '../ui/actionbar.js';
 import { entities, bagOf, socketsOn } from '../world.js';
-import { xrHand as grabHand, bindPresenting as bindGrabPresenting } from '../thingphysics.js';   // the grabbable component's VR hands
+import { xrHand as grabHand, bindPresenting as bindGrabPresenting } from '../thingphysics.js';
 import { flashHint, toast } from '../ui/ui.js';
 import { vrMicPreflight } from './vrmic.js';
 import { makePointerLine, makeSurfaceDot, placeSurfaceDot, hideSurfaceDot, setSurfaceDotKind } from './pointer.js';
 import { markXrAbsent, registerXrGlyph, micGlyph, earGlyph, xrGlyph, micLive, earOn, flipEar } from '../audio/mictoggle.js';
 import { setPttHeld } from '../audio/micstate.js';
 import { pttMode } from '../audio/voiceconsent.js';
-import './xrmicicon.js';   // the mic icon in view while presenting
+import './xrmicicon.js';
 import { markActive } from '../ui/presence.js';
-import { platePick, aimPlate, platePress } from '../avatar/platecard.js';   // a laser resting on a nameplate opens its card
+import { platePick, aimPlate, platePress } from '../avatar/platecard.js';
 import { makeDwell } from '../ui/dwell.js';
 import { showXRTip, hideXRTip, dropXRTip, tipTextFor } from './xrtip.js';
-import { pointerVisible, dotVisible, looksAtWorld, interactable, smoothPose, stickStep, angleTo, rayMatrixTo } from './xrpointer.js';   // the laser's policy
+import { pointerVisible, dotVisible, looksAtWorld, interactable, smoothPose, stickStep, angleTo, rayMatrixTo } from './xrpointer.js';
 import { dockPins } from '../ui/ui-dock.js';
-import { xrScales, toRigLocal } from '../../../shared/bodyscale.js';   // the chosen size composes with the device fit (rig = u, body = u/k)
+import { xrScales, toRigLocal } from '../../../shared/bodyscale.js';
 import { perf } from '../render/perf.js';
 import { renderCensusTake, renderCensusTick, renderCensusPeek, setXRCurtain, drawStats } from '../render/render.js';
 import { warm, P_AMBIENT } from '../render/warmqueue.js';
@@ -44,21 +37,20 @@ import { xrPrefs, xrResScale } from './xr-prefs.js';
 import { CURL_PROBE, curlProbeTake, sampleFingerCurl, bindCurlSource } from './xr-fingercurl.js';
 import { scaleState, puppetScale, avatarEyeY, loadSavedScale, sampleDeviceScale, bindScaleHost } from './xr-scale.js';
 
-// ---- self-body in first person: hide your own head and label, keep the body ---------------
 let getSelf = () => null;
 export const bindXRSelf = (fn) => { getSelf = fn; };
 const FP_LAYER = 9, TP_LAYER = 10;
-let fpVrm = null;   // which vrm the head-chop is applied to — re-applied after an avatar swap
+let fpVrm = null;
 // head chop (Basis ScaleHeadToZero): the raw head bone scales to ~0 while presenting; three-vrm only copies rotations raw←normalized
 const HEAD_CHOP = 0.0001;
-let choppedHead = null;   // { bone, scale: Vector3 }
+let choppedHead = null;
 function selfFirstPerson(on) {
   const av = getSelf();
   if (!av?.vrm) return;
-  av.hideLabel = !!on;   // the nameplate sits on the root above the chopped head; avatar.js reads this per frame
+  av.hideLabel = !!on;
   const raw = av.vrm.humanoid?.getRawBoneNode?.('head');
   if (on && raw && (fpVrm !== av.vrm || choppedHead?.bone !== raw)) {
-    if (choppedHead) choppedHead.bone.scale.copy(choppedHead.scale);   // a swap: restore the old body's head first
+    if (choppedHead) choppedHead.bone.scale.copy(choppedHead.scale);
     choppedHead = { bone: raw, scale: raw.scale.clone() };
     raw.scale.setScalar(HEAD_CHOP);
     fpVrm = av.vrm;
@@ -73,7 +65,6 @@ export function withHeadShown(fn) {
   b.scale.copy(choppedHead.scale);
   try { return fn(); } finally { b.scale.copy(kept); }
 }
-// how many of my meshes the renderer drew this frame (all eyes), for the flight recorder
 let selfDrawn = 0, selfDrawnLast = 0, drawHookVrm = null;
 function hookSelfDraws() {
   const av = getSelf(); const vrm = av?.vrm; if (!vrm || drawHookVrm === vrm) return;
@@ -83,12 +74,11 @@ function hookSelfDraws() {
 
 const lastGood = new THREE.Vector3();
 const rig = new THREE.Group();
-export const xrRig = () => rig;   // xrbody.js scales tracked targets about it
-export const xrHands = () => hands;   // { left, right }: { grip, ray, … } — xrbody.js reads grip world poses for arm IK
-bindCurlSource(sourceFor);   // the finger curl (xr-fingercurl.js) reads the gamepads through the hands' sourceFor
+export const xrRig = () => rig;
+export const xrHands = () => hands;
+bindCurlSource(sourceFor);
 rig.name = 'xr-rig';
 let presenting = false;
-// ?vrprobe=1: one tee line per 5 s while presenting. cpu near 1000/fps = CPU-bound; low fps, small cpu = GPU/compositor
 const VRPROBE = CONFIG.params.has('vrprobe');
 let vrprobeTimer = null, vrprobeLast = null, vrprobeT0 = 0;
 function vrprobeLine() {
@@ -98,7 +88,7 @@ function vrprobeLine() {
     const top = sys.sort((a, b) => b[1] - a[1]).slice(0, 5).map(([n, m]) => `${n}:${m.toFixed(2)}`).join(' ');
     const r = drawStats().render ?? {}; const mem = renderer.info.memory ?? {};
     const heap = performance.memory ? (performance.memory.usedJSHeapSize / 1048576).toFixed(0) : 'n/a';
-    const cam = renderer.xr.getCamera(); const eyes = (cam.cameras ?? []).map((c) => `x${c.viewport?.x ?? '?'}:${c.viewport?.z ?? '?'}x${c.viewport?.w ?? '?'}`).join('|');   // read BETWEEN frames (under the emulator: 'x0:1280x720|x?:0x720') — split vision would show a real eye with a wrong x or width
+    const cam = renderer.xr.getCamera(); const eyes = (cam.cameras ?? []).map((c) => `x${c.viewport?.x ?? '?'}:${c.viewport?.z ?? '?'}x${c.viewport?.w ?? '?'}`).join('|');
     tee(`[vrprobe] t+${((performance.now() - vrprobeT0) / 1000).toFixed(0)}s fps ${perf.fps} worst ${(perf.worst ?? 0).toFixed(1)}ms doubled ${perf.doubled} spikes ${perf.spikes} ` +
         `cpu ${cpu.toFixed(2)}ms of ${(1000 / Math.max(1, perf.fps)).toFixed(1)} | ${top} | draws ${r.drawCalls ?? '?'} passes ${r.passes ?? '?'} tris ${r.triangles ?? '?'} ` +
         `| geo ${mem.geometries ?? '?'} tex ${mem.textures ?? '?'} heap ${heap}MB eyes ${eyes}`);
@@ -108,7 +98,6 @@ function vrprobeLine() {
     vrprobeLast = now;
   } catch (e) { tee(`[vrprobe] failed: ${e?.message ?? e}`); }
 }
-// the desktop half: a heartbeat every 10 s, and a frame counter stuck for 3 s tees a STALL line
 if (VRPROBE) {
   let f0 = -1, still = 0, hb = 0, stalled = false;
   setInterval(() => {
@@ -127,19 +116,19 @@ function vrprobe(on) {
   if (on) { vrprobeT0 = performance.now(); vrprobeLast = null; vrprobeTimer = setInterval(vrprobeLine, 5000); tee('[vrprobe] armed (5 s)'); }
   else { vrprobeLine(); tee('[vrprobe] disarmed (session ended)'); }
 }
-let nativeRAF = null, nativeCAF = null;   // window.rAF/cAF saved while the in-session shim is installed
+let nativeRAF = null, nativeCAF = null;
 let sessionEnded = false;
-let frameClock = null;   // the owned clock takeover for the live session
+let frameClock = null;
 let exitVeil = null;
-let floorSpace = null;              // 'local-floor' | 'bounded-floor' | null (fell back to 'local')
+let floorSpace = null;
 
-bindScaleHost({ presenting: () => presenting, self: () => getSelf() });   // what the device scale (xr-scale.js) reads of the session
+bindScaleHost({ presenting: () => presenting, self: () => getSelf() });
 let session = null;
 export const isPresenting = () => presenting;
 
 const DEADZONE = 0.18;
 const SNAP_DEG = 30;
-const SMOOTH_TURN_RAD_S = 2.2;   // ~126°/s at full deflection
+const SMOOTH_TURN_RAD_S = 2.2;
 const snapState = { cooling: false };
 const dead = (v, dz = DEADZONE) => {
   if (!Number.isFinite(v)) return 0;   // a NaN axis (a controller waking) must read as centred, not poison the walk
@@ -148,8 +137,7 @@ const dead = (v, dz = DEADZONE) => {
 };
 const pickAxis = (a, b) => (typeof a === 'number' && a !== 0 ? a : (b ?? 0));
 
-// ---- controllers -----------------------------------------------------------
-const hands = { left: null, right: null };   // {grip, ray, laser, …} by handedness
+const hands = { left: null, right: null };
 // three's controller slots 0/1 are enumeration order, not left/right: each files itself on 'connected'; until then a guess
 const slots = [null, null];
 function fileHand(slotIdx, handedness) {
@@ -167,16 +155,13 @@ function makeHand(i) {
   const ray = renderer.xr.getController(i);
   grip.addEventListener('connected', (e) => { tee(`[xr] slot ${i} grip connected handedness=${e.data?.handedness} profiles=${JSON.stringify(e.data?.profiles ?? [])}`); fileHand(i, e.data?.handedness); });
   ray.addEventListener('connected', (e) => fileHand(i, e.data?.handedness));
-  // visible hand: a knuckle-box only until a body owns the hands; the tick hides it then
   const box = new THREE.Mesh(
     new THREE.BoxGeometry(0.05, 0.035, 0.09),
     new THREE.MeshStandardMaterial({ color: 0xe8c9a0, roughness: 0.8 }));
   grip.add(box);
-  // the beam lives in world space along the smoothed pick ray (placeLaser): under the rig its length would scale with the body size
   const laser = makePointerLine();
   laser.visible = false;
-  const aim = new THREE.Object3D(); aim.name = 'xr-aim';   // the target ray low-passed in rig space (xrpointer.js)
-  // the surface dot (pointer.js), parked under the rig so the hands' warm compiles it; first placement moves it to the scene
+  const aim = new THREE.Object3D(); aim.name = 'xr-aim';
   const dot = makeSurfaceDot();
   rig.add(grip); rig.add(ray); rig.add(aim); rig.add(dot);
   return { grip, ray, aim, smooth: { init: false }, laser, dot, box };
@@ -190,11 +175,9 @@ export function targetKind({ panel = null, plateDist = null, hit = null } = {}) 
     if (RESIZE_KIND[panel.zone]) return RESIZE_KIND[panel.zone];
     return panel.zone === 'move' || !panel.scroll ? 'move' : 'scroll';
   }
-  if (plateDist != null) return 'dot';   // a nameplate: resting there is the action
+  if (plateDist != null) return 'dot';
   return hit?.interactable ? 'click' : 'dot';
 }
-/** The dot on the hand's target (a panel hit, a plate at `plateDist` along the ray, an entity hit), or hidden. Plates
- *  are camera-facing sprites: the dot faces the eye there. */
 function placeDot(hand, ray, eye, { panel = null, plateDist = null, hit = null } = {}) {
   const dot = hand.dot;
   if (!panel && plateDist == null && !hit) { hideSurfaceDot(dot); return; }
@@ -209,13 +192,11 @@ function placeDot(hand, ray, eye, { panel = null, plateDist = null, hit = null }
   } else placeSurfaceDot(dot, hit.point, hit.normal ?? _dotN.set(0, 0, 0), _eyeP);
 }
 const _lp = new THREE.Vector3(), _ls = new THREE.Vector3();
-/** The beam along a pick ray (a world matrix, −Z forward), `len` metres long. */
 function placeLaser(laser, m, len) {
   if (laser.parent !== scene) scene.add(laser);
   m.decompose(_lp, laser.quaternion, _ls); laser.position.copy(_lp);
   laser.scale.set(1, 1, len);
 }
-/** This frame's aim for a hand: the raw target ray, low-passed (xrpointer.smoothPose). Returns the aim object. */
 function steerAim(hand, dtSec) {
   smoothPose(hand.aim, hand.ray, dtSec, hand.smooth);
   hand.aim.updateMatrixWorld(true);
@@ -228,7 +209,7 @@ export function haptic(hand, val = 0.4, ms = 24) {
     if (!session) return;
     for (const src of session.inputSources)
       if (src.handedness === hand) src.gamepad?.hapticActuators?.[0]?.pulse(val, ms);
-  } catch { /* never let feedback break the frame */ }
+  } catch { }
 }
 
 function sourceFor(hand) {
@@ -237,7 +218,6 @@ function sourceFor(hand) {
   return null;
 }
 
-// ---- pointer: a hand's ray → entity, trigger selects ------------------------
 const _rc = new THREE.Raycaster();
 function rayHitEntity(handRay, far = 24) {
   _m.identity().extractRotation(handRay.matrixWorld);
@@ -245,26 +225,22 @@ function rayHitEntity(handRay, far = 24) {
   _rc.ray.direction.set(0, 0, -1).applyMatrix4(_m);
   _rc.far = far;
   const roots = [...entities.values()].filter(Boolean);
-  const hit = _rc.intersectObjects(roots, true).find((h) => !outOfMyView(h.object));   // what isn't drawn for me isn't pointed at
+  const hit = _rc.intersectObjects(roots, true).find((h) => !outOfMyView(h.object));
   let n = hit?.object;
   while (n && !n.userData.entityId) n = n.parent;
-  const normal = hit?.face ? hit.face.normal.clone().transformDirection(hit.object.matrixWorld) : null;   // for the surface dot
+  const normal = hit?.face ? hit.face.normal.clone().transformDirection(hit.object.matrixWorld) : null;
   return n ? { id: n.userData.entityId, dist: hit.distance, point: hit.point, normal, interactable: interactable(bagOf(n.userData.entityId), socketsOn(n.userData.entityId).length) } : null;
 }
 
 
-// ---- stickiness (xrpointer.js) -----------------------------------------------------------------------------------
-// per hand, the held target as a point local to its thing; no bending during a press or while this hand holds a panel
-const sticky = { left: null, right: null };   // {kind: 'panel'|'plate', key, obj, local: Vector3}
-const pickState = { left: { bent: false, kind: null }, right: { bent: false, kind: null } };   // probe window
+const sticky = { left: null, right: null };
+const pickState = { left: { bent: false, kind: null }, right: { bent: false, kind: null } };
 const dwells = { left: makeDwell(), right: makeDwell() };
-const entSeen = { left: null, right: null };   // probe window: the entity under each laser, {id, interactable}
+const entSeen = { left: null, right: null };
 const bentRay = { left: { matrixWorld: new THREE.Matrix4() }, right: { matrixWorld: new THREE.Matrix4() } };
 const _sp = new THREE.Vector3(), _so = new THREE.Vector3(), _sd = new THREE.Vector3();
 const stickAlive = (h) => !!h.obj?.parent && h.obj.visible && (h.obj.material?.opacity ?? 1) >= 0.1 && !h.obj.userData?.occluded
   && (typeof h.key === 'string' || h.key?.isConnected !== false);
-/** What a ray is on: the panel (claims first; {dist, point, normal, mesh, control}) or a plate ({id, dist, obj}) that
- *  nothing in the world stands in front of — the beam stops at the first thing. */
 function rayTargets(ray, eye) {
   const panel = xrPanelsAt(ray);
   const seen = panel == null ? platePick(ray, eye) : null;
@@ -285,28 +261,26 @@ function stickTo(side, aim, eye, hold) {
   sticky[side] = step.held === now ? keep(now) : step.held;
   ps.bent = step.bend; ps.kind = sticky[side]?.kind ?? null;
   if (!step.bend) return { ray: aim, ...raw };
-  const ray = bentRay[side]; rayMatrixTo(ray.matrixWorld, o, _sp);   // _sp: the held point, world
+  const ray = bentRay[side]; rayMatrixTo(ray.matrixWorld, o, _sp);
   return { ray, ...rayTargets(ray, eye) };
 }
 
-// ---- panel grab: grip takes a quad to reposition it (over a control it does nothing). Panels are UI: no verb, no undo.
-let held = null;   // {quad, hand}
-let resizing = null;   // a grip on a panel's corner or edge: {hand, drag} (domquad.js does the geometry)
+let held = null;
+let resizing = null;
 function tryGrab(hand, ray) {
   const h = hands[hand];
   const at = xrPanelsAt(ray);
   if (at?.control) { tee(`[xr] grip on a control of the ${at.id} panel: not grabbed (grab it by its background or title)`); return; }
-  if (at?.zone?.startsWith('resize-')) {   // a corner or an edge: the grip resizes
+  if (at?.zone?.startsWith('resize-')) {
     const drag = domQuadResizeBegin(at);
     if (drag) { resizing = { hand, drag }; haptic(hand, 0.4, 30); }
     return;
   }
-  const q = xrPanelsGrab(ray);   // refuses a control too, for any other caller
+  const q = xrPanelsGrab(ray);
   if (!q) return;
   held = { quad: q, hand }; haptic(hand, 0.4, 30); h.grip.attach(q.mesh); flashHint(`holding the ${q.id} panel — trigger + stick to push or pull it, release grip to place it`);
 }
-// push / pull: holding hand + trigger, stick forward/back moves the panel along the laser, clamped
-const PUSH_RATE = 1.6;              // 1/s at full deflection: ≈5× farther per second
+const PUSH_RATE = 1.6;
 const PUSH_MIN_M = 0.25, PUSH_MAX_M = 3.0;
 const _pp = new THREE.Vector3(), _po = new THREE.Vector3(), _pd = new THREE.Vector3();
 function pushPull(hand, aim, stickY, dt) {
@@ -314,10 +288,10 @@ function pushPull(hand, aim, stickY, dt) {
   const mesh = held.quad.mesh;
   _po.setFromMatrixPosition(aim.matrixWorld); _pd.set(0, 0, -1).transformDirection(aim.matrixWorld);
   mesh.getWorldPosition(_pp);
-  const along = _pp.sub(_po).dot(_pd);                                     // the panel's distance out along the laser
+  const along = _pp.sub(_po).dot(_pd);
   const want = THREE.MathUtils.clamp(along * Math.exp(PUSH_RATE * d * dt), PUSH_MIN_M, PUSH_MAX_M);
   if (Math.abs(want - along) < 1e-5) return;
-  mesh.getWorldPosition(_pp).addScaledVector(_pd, want - along);           // slide along the laser only
+  mesh.getWorldPosition(_pp).addScaledVector(_pd, want - along);
   mesh.parent.updateMatrixWorld(true); mesh.position.copy(mesh.parent.worldToLocal(_pp));
 }
 function endResize() {
@@ -333,16 +307,12 @@ function releaseGrab() {
   held = null;
 }
 
-// ---- radial menu: right-stick click opens, stick aims, trigger / flick / quick release commits -----
-/** The ring is the dock, radially: same pins and order, rebuilt per open. A frame with no VR surface is a dim slot. */
-let ringLevel = 'root';   // 'root' | 'actions' — the sub-wheel in view
+let ringLevel = 'root';
 const SPACER = { spacer: true, has: false, label: '', on: () => false, act: () => {} };
 const BACK_SVG = '<svg xmlns="http://www.w3.org/2000/svg" width="52" height="52" viewBox="0 0 26 26" fill="none" stroke="#f2f7f5" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M15 6l-7 7 7 7"/></svg>';
-// The wheel: 12 o'clock = panels menu, 6 = leave VR, pins on the right, mic/headphones/recentre left, a spacer
-// keeps the count even. 'actions' is a sub-wheel with back at 6. Toggles stay open; the rest close on activation.
-export function radialEntries() {   // exported with makeRadial for the headless ring screenshot
+export function radialEntries() {
   if (ringLevel === 'actions') {
-    const e = ringActionEntries();                    // postures + gestures, bar order, 12 o'clock first
+    const e = ringActionEntries();
     const back = { svg: BACK_SVG, label: 'back', on: () => false, sub: 'root', act: () => {} };
     const half = Math.ceil(e.length / 2);
     const out = [...e.slice(0, half), back, ...e.slice(half)];
@@ -350,42 +320,36 @@ export function radialEntries() {   // exported with makeRadial for the headless
     return out;
   }
   const panels = { svg: '<svg xmlns="http://www.w3.org/2000/svg" width="52" height="52" viewBox="0 0 26 26"><text x="13" y="19.5" font-family="system-ui, sans-serif" font-size="19" font-weight="700" text-anchor="middle" fill="#f2f7f5">∃</text></svg>', label: 'panels', on: () => xrPanelsShown(), act: ringPanelsAct };
-  const leave = { svg: xrGlyph(52), label: 'leave VR', on: () => true, close: true, guard: true, act: () => leaveVR('ring') };   // guard: trigger only, so a stick brush toward 6 o'clock can't throw you out
-  // gestures is its own strip on the desk, not a dock panel — a fixed slot, first on the right (1 o'clock)
+  const leave = { svg: xrGlyph(52), label: 'leave VR', on: () => true, close: true, guard: true, act: () => leaveVR('ring') };
   const right = [{ icon: 'hand-waving', label: 'actions', sub: 'actions', on: () => false, act: () => {} }];
   for (const e of dockPins()) {
-    if (e.id === 'actions') continue;   // the sub-wheel slot above IS gestures
+    if (e.id === 'actions') continue;
     const has = xrPanelHas(e.id);
     right.push({ icon: e.icon, label: e.id, has, on: () => xrPanelOpen(e.id), close: true,
       act: () => { if (has) showXRPanel(e.id); else tee(`[xr] ring: ${e.id} has no VR surface yet`); } });
   }
   const left = [
     { svg: RECENTRE_SVG, label: 'recentre', on: () => false, close: true, act: () => recentreXR('ring') },
-    { svg: () => earGlyph(52), label: 'headphones', on: earOn, act: () => flipEar() },   // svg as a FUNCTION: the slash follows the live state on every repaint
+    { svg: () => earGlyph(52), label: 'headphones', on: earOn, act: () => flipEar() },
     { svg: () => micGlyph(52), label: 'mic', on: micLive, act: () => bus.emit('xr:mic') },
   ];
-  // balance: the same count each side (move dock pins over, then pad) so 'leave' lands on 6 o'clock
   while (right.length > left.length + 1) left.unshift(right.pop());
   while (right.length < left.length) right.push(SPACER);
   if (right.length > left.length) left.unshift(SPACER);
-  return [panels, ...right, leave, ...left];   // clockwise from the top: right side descends 1→5, left ascends 7→11
+  return [panels, ...right, leave, ...left];
 }
 const RECENTRE_SVG = '<svg xmlns="http://www.w3.org/2000/svg" width="52" height="52" viewBox="0 0 26 26" fill="none" stroke="#f2f7f5" stroke-width="1.6" stroke-linecap="round"><circle cx="13" cy="13" r="7"/><circle cx="13" cy="13" r="1.6" fill="#f2f7f5"/><path d="M13 2v4M13 20v4M2 13h4M20 13h4"/></svg>';
-// The ring rides the right grip over the thumb, billboarded to the eyes; icons drawn over the world, focus scales
-// 1.4× with a label pill. Ink from the page's tokens.
 const RING_R = 0.075, RING_ICON = 0.05, RING_ANCHOR = { x: 0, y: 0.05, z: 0.01 };
 const INK = { brand: '#8fe8c8', fg: '#ebebe9', dim: 'rgba(235,235,233,.42)', panel: 'rgb(5, 20, 20)', rule: 'rgba(143,232,200,.45)' };
-let radial = null;   // {group, slots[], entries[], sel, label:{mesh,cv,tx}}
+let radial = null;
 function ringIconTexture(s, focused) {
   const cv = document.createElement('canvas'); cv.width = cv.height = 128;
   const g = cv.getContext('2d'); const tex = new THREE.CanvasTexture(cv); tex.anisotropy = 4;
-  // a panel disc so glyphs read against any world; brand ring when focused/on
   g.beginPath(); g.arc(64, 64, 58, 0, Math.PI * 2); g.fillStyle = INK.panel; g.fill();
   g.lineWidth = focused ? 6 : 3; g.strokeStyle = focused ? INK.brand : INK.rule; g.stroke();
   const on = !!s.on?.();
   const ink = s.has === false ? INK.dim : (focused || on ? INK.brand : INK.fg);
   g.save(); g.translate(64, 64); g.fillStyle = ink; g.strokeStyle = ink;
-  // drawn glyphs, never fillText(emoji) (icons.js); SVGs load via an Image, so the texture updates async
   if (s.svg) {
     const img = new Image();
     img.onload = () => { g.save(); g.translate(64, 64); g.drawImage(img, -30, -30, 60, 60); g.restore(); tex.needsUpdate = true; };
@@ -414,19 +378,17 @@ function setRingLabel(text) {
   }
   l.mesh.visible = !!text; l.tx.needsUpdate = true;
 }
-export function makeRadial(entries) {   // exported for the headless ring screenshot (smoke) — the ring is plain meshes
+export function makeRadial(entries) {
   const group = new THREE.Group();
   const N = Math.max(1, entries.length);
-  // the radius grows with the count so discs never overlap, and every slot has a stable renderOrder (equal orders flicker)
   const R = Math.max(RING_R, (N * RING_ICON * 1.15) / (2 * Math.PI));
   const slots = entries.map((s, i) => {
-    const a = -Math.PI / 2 + i * (2 * Math.PI / N);   // -π/2 first (top), then clockwise, placed at (cos a, −sin a)
+    const a = -Math.PI / 2 + i * (2 * Math.PI / N);
     const m = new THREE.Mesh(new THREE.PlaneGeometry(RING_ICON, RING_ICON), new THREE.MeshBasicMaterial({ map: ringIconTexture(s, false), transparent: true, depthTest: false }));
     m.renderOrder = 1000 + i; m.userData.order = 1000 + i; m.position.set(Math.cos(a) * R, -Math.sin(a) * R, 0); m.userData.ring = a;
-    if (s.spacer) m.visible = false;   // the balance spacer keeps the verticals true but must not read as a broken icon
+    if (s.spacer) m.visible = false;
     group.add(m); return m;
   });
-  // the focus label sits in the ring's empty centre and draws AFTER every slot, never under an icon
   const label = ringLabel(); label.mesh.position.set(0, 0, 0.001); label.mesh.renderOrder = 1001 + N; group.add(label.mesh);
   return { group, slots, entries, sel: -1, label };
 }
@@ -438,9 +400,9 @@ function disposeRadial() {
 }
 function openRadial() {
   ringLevel = 'root';
-  disposeRadial();                       // rebuilt every open: the rail is the source of truth and it changes
+  disposeRadial();
   radial = makeRadial(radialEntries());
-  if (!hands.right?.grip) return;   // a right-stick click before the grip is filed
+  if (!hands.right?.grip) return;
   hands.right.grip.add(radial.group);
   radial.group.position.set(RING_ANCHOR.x, RING_ANCHOR.y, RING_ANCHOR.z);
   radial.group.quaternion.identity();
@@ -451,23 +413,22 @@ function closeRing(cause) { const sel = radial?.sel ?? -1; const label = sel >= 
 function activateRing(cause) {
   if (!radial || radial.sel < 0) return;
   const nowMs = performance.now();
-  if (nowMs - ring.actedAt < 250) return;          // one activation per gesture
+  if (nowMs - ring.actedAt < 250) return;
   const e = radial.entries[radial.sel];
   if (e.guard && cause !== 'trigger') { tee(`[xr] ring: ${e.label} needs the trigger (${cause} ignored)`); return; }
   ring.actedAt = nowMs;
   tee(`[xr] ring act → ${e.label} (${cause})`);
   haptic('right', 0.3, 20);
   try { e.act(); } catch (err) { tee(`[xr] ring act failed: ${err?.message ?? err}`); }
-  if (!radialOpen || !radial) return;              // the act may have closed it (leave VR)
+  if (!radialOpen || !radial) return;
   if (e.sub && hands.right?.grip) { ringLevel = e.sub; const sel = radial.sel; disposeRadial(); radial = makeRadial(radialEntries()); hands.right.grip.add(radial.group); radial.group.position.set(RING_ANCHOR.x, RING_ANCHOR.y, RING_ANCHOR.z); tickRadial(); tee(`[xr] ring → ${e.sub}`); return; }
   if (e.close) { closeRing('act'); return; }
-  repaintRing();                                    // a toggle: show its new state, stay open
+  repaintRing();
 }
 function repaintRing() {
   if (!radial) return;
   radial.slots.forEach((m, i) => { m.material.map?.dispose(); m.material.map = ringIconTexture(radial.entries[i], i === radial.sel); m.material.needsUpdate = true; });
 }
-// the ring's mic slot draws the HUD glyph (gold, a mute): repaint it as that changes, not only on a selection or an act
 bus.on('mic:indicator', () => { if (radialOpen && radial) repaintRing(); });
 function closeRadial(commit) {
   ringLevel = 'root';
@@ -477,17 +438,16 @@ function closeRadial(commit) {
   if (act) act();
 }
 const _rc1 = new THREE.Vector3(), _rc2 = new THREE.Vector3(), _rq1 = new THREE.Quaternion(), _rq2 = new THREE.Quaternion(), _rm = new THREE.Matrix4();
-/** per frame while open: top-up billboard to the eyes, de-rolled from the grip */
 function tickRadial() {
   if (!radial) return;
   const grip = hands.right?.grip; if (!grip) return;
   if (radial.group.parent !== grip) { grip.add(radial.group); radial.group.position.set(RING_ANCHOR.x, RING_ANCHOR.y, RING_ANCHOR.z); }
   const xc = renderer.xr.getCamera();
-  _rc1.setFromMatrixPosition(xc.matrixWorld);                       // the eyes
+  _rc1.setFromMatrixPosition(xc.matrixWorld);
   radial.group.getWorldPosition(_rc2);
   _rq1.setFromRotationMatrix(xc.matrixWorld);
   const headUp = _v2.set(0, 1, 0).applyQuaternion(_rq1);
-  _rm.lookAt(_rc1, _rc2, headUp); _rq1.setFromRotationMatrix(_rm);   // eye=camera, target=group: the known-good order
+  _rm.lookAt(_rc1, _rc2, headUp); _rq1.setFromRotationMatrix(_rm);
   grip.getWorldQuaternion(_rq2).invert();
   radial.group.quaternion.copy(_rq2.multiply(_rq1));
 }
@@ -496,10 +456,9 @@ function aimRadial(x, y) {
   const mag = Math.hypot(x, y);
   let best = -1;
   if (mag > 0.5) {
-    // stick angle atan2(y, x) against each slot's ring angle (gamepad y is inverted, matching the −sin placement)
     const a = Math.atan2(y, x); let bd = 9;
     radial.slots.forEach((m, i) => { if (radial.entries[i].spacer) return; const d = Math.abs(Math.atan2(Math.sin(a - m.userData.ring), Math.cos(a - m.userData.ring))); if (d < bd) { bd = d; best = i; } });
-  } else if (mag >= 0.35) best = radial.sel;   // hysteresis band: keep the selection, don't commit yet
+  } else if (mag >= 0.35) best = radial.sel;
   if (best !== radial.sel) {
     radial.slots.forEach((m, i) => { const foc = i === best; m.scale.setScalar(foc ? 1.4 : 1); m.renderOrder = foc ? 1000 + radial.slots.length + 1 : m.userData.order; m.material.map?.dispose(); m.material.map = ringIconTexture(radial.entries[i], foc); m.material.needsUpdate = true; });
     radial.sel = best;
@@ -509,32 +468,29 @@ function aimRadial(x, y) {
 }
 let radialOpen = false, stickPressWas = false, menuBtnWas = false, muteBtnWas = false, pttFromX = false;
 const triggerWas = { left: false, right: false }, gripWas = { left: false, right: false };
-const panelPress = { left: null, right: null };   // a trigger press on a panel, pending drag-or-click
+const panelPress = { left: null, right: null };
 // buttons are not trusted for 700 ms after an input source appears (first frames report pressed=true garbage)
 let inputsSettledAt = 0;
 const buttonsTrusted = () => performance.now() > inputsSettledAt;
 
-// ---- session ---------------------------------------------------------------
-let sessionNo = 0;   // per page; every entry tee line carries it (tee() folds byte-identical lines)
+let sessionNo = 0;
 const ringPanelsAct = () => { bus.emit('xr:panels'); tee('[xr] panels toggled (ring)'); };
-globalThis.__xrRingPanels = ringPanelsAct;   // harness: the ring's 'panels' slot
-let entering = false;   // requestSession → setSession is ~1–3 s; enter and leave are refused while in flight
-// the busy-session retry belongs to the intent that scheduled it (xr_entry_effects.js); a later click or a leave cancels it
+globalThis.__xrRingPanels = ringPanelsAct;
+let entering = false;
 const entryEffects = makeEntryEffects({
   setTimer: (fn, ms) => setTimeout(fn, ms), clearTimer: (t) => clearTimeout(t),
   tee: (m) => tee(m), toast: (m, kind, ms) => toast(m, kind, ms),
   enter: (o) => enterVR(o), markAbsent: (v) => markXrAbsent(v),
 });
-let entryNo = 0;           // per entry intent, not per request: a retry inherits its parent's
+let entryNo = 0;
 const cancelBusyRetry = (why) => entryEffects.cancel(why);
 async function enterVR({ retryOf = null } = {}) {
   if (entering) { tee(`[xr] enter refused: a session request is already in flight`); return; }
   if (session && presenting) { tee(`[xr] enter refused: already presenting`); return; }
-  // a fresh click is a new intent with a fresh retry budget; a retry carries its parent's number
   const myEntry = retryOf ?? ++entryNo;
   if (retryOf === null) cancelBusyRetry('a new entry intent');
   entering = true;
-  xrVeilShow(true, 'entering VR');   // from the click: requestSession + setSession is 1–3 s of nothing otherwise
+  xrVeilShow(true, 'entering VR');
   toast('entering VR…', 'info', 6000);
   try {
     // let the veil paint first: two frames (capped, as rAF stops in a hidden tab)
@@ -545,31 +501,29 @@ async function enterVR({ retryOf = null } = {}) {
     tee(`[xr] enter #${sessionNo}: requesting session (${gpu ? 'WebGPU' : 'WebGL'}; renderer.xr.enabled=${renderer.xr.enabled}; presenting=${renderer.xr.isPresenting})`);
     const optionalFeatures = ['local-floor', 'bounded-floor', 'hand-tracking'];
     try {
-      installRenderListTolerance();   // only now that a session is about to exist
+      installRenderListTolerance();
       session = await navigator.xr.requestSession('immersive-vr',
         gpu ? { requiredFeatures: ['webgpu'], optionalFeatures } : { optionalFeatures });
     } catch (e) {
-      // handleEntryFailure (xr_entry_effects.js) is the tested seam: nothing here may bypass it
       const next = handleEntryFailure({ effects: entryEffects, decide: decideEntryFailure,
                                         error: e, intent: myEntry, retryOf, gpu });
       if (next === 'handled') return;
-      if (next === 'throw') throw e;   // the outer catch posts the one toast
-      // 'reload': the effect already teed and toasted; only the navigation lives here
+      if (next === 'throw') throw e;
       const u = new URL(location.href); u.searchParams.set('webgl', '1'); u.searchParams.set('xr', '1'); u.searchParams.set('why', 'vr-webgl');
       setTimeout(() => { location.href = u; }, 1200);
       return;
     }
-    try { localStorage.setItem(PREF_HEADSET_SEEN, String(Date.now())); } catch {}   // a real session, not a capability answer; the time, so it expires
+    try { localStorage.setItem(PREF_HEADSET_SEEN, String(Date.now())); } catch {}
     tee(`[xr] enter #${sessionNo}: session granted (${session.enabledFeatures?.length ?? '?'} features)`); markXrAbsent(false);
     renderer.xr.enabled = true;
     // the floor reference space (three defaults to 'local', eye-level); before setSession
     const feats = session.enabledFeatures ?? [];
     const floor = feats.includes('local-floor') ? 'local-floor' : feats.includes('bounded-floor') ? 'bounded-floor' : null;
     try { renderer.xr.setReferenceSpaceType(floor ?? 'local'); } catch (e) { report('xr ref space', e); }
-    try { renderer.xr.setFramebufferScaleFactor(xrResScale()); } catch (e) { report('xr res scale', e); }   // also before setSession
+    try { renderer.xr.setFramebufferScaleFactor(xrResScale()); } catch (e) { report('xr res scale', e); }
     floorSpace = floor;
     scaleState.samples.length = 0; scaleState.locked = false; scaleState.firstAt = 0; scaleState.k = 1; scaleState.source = 'fallback'; loadSavedScale();
-    bus.emit('xr:loop');   // frameloop.js hands the loop to three before setSession wraps it
+    bus.emit('xr:loop');
     const tReq = performance.now();
     // the window.rAF shim (xr_frame_clock.js): installed before setSession so its restore runs ahead of three's 'end';
     // `saved` is the page's first capture, re-passed every entry (test/client/xr-session-lifecycle-test.mjs)
@@ -584,49 +538,44 @@ async function enterVR({ retryOf = null } = {}) {
     { const t = renderer.xr._xrRenderTarget; const fb = renderer._frameBufferTargets;
       tee(`[xr] enter #${sessionNo}: xrTarget ${t ? `${t.width}x${t.height} samples=${t.samples} type=${t.texture?.type} fmt=${t.texture?.format} cs=${t.texture?.colorSpace} multiview=${!!t.multiview}` : 'none'} renderer.samples=${renderer.samples}/${renderer._samples} fbts=${fb?.constructor?.name}:${fb?.size ?? '?'} layers=${renderer.xr._layers?.length ?? '?'} usesLayers=${renderer.xr._sessionUsesLayers}`); }
     { const gl = renderer.backend?.gl; let mv = 'n/a';
-      try { const ex = gl?.getSupportedExtensions?.() ?? []; mv = ['OVR_multiview2', 'OCULUS_multiview'].filter((e) => ex.includes(e)).join('+') || 'none'; } catch { /* context lost */ }
+      try { const ex = gl?.getSupportedExtensions?.() ?? []; mv = ['OVR_multiview2', 'OCULUS_multiview'].filter((e) => ex.includes(e)).join('+') || 'none'; } catch { }
       tee(`[xr] enter #${sessionNo}: projLayer=${!!renderer.xr._glProjLayer} baseLayer=${!!renderer.xr._glBaseLayer} foveation=${renderer.xr.getFoveation?.() ?? '?'} scale=${renderer.xr.getFramebufferScaleFactor?.() ?? '?'} target=${renderer.xr._xrRenderTarget?.width ?? '?'}x${renderer.xr._xrRenderTarget?.height ?? '?'} multiviewExt=${mv} outputPass=${renderer.needsFrameBufferTarget}`); }
     entryClock = { t0: performance.now(), setSessionMs: +(performance.now() - tReq).toFixed(0), frames: [], last: 0, programs: 0, programMs: 0, pipelines: 0 };
-    // entry probe: count + time every program/pipeline built while the entry clock runs
     { const be = renderer.backend; if (be && !be.__entryProbe) { be.__entryProbe = true;
         for (const [k, field] of [['createProgram', 'programs'], ['createRenderPipeline', 'pipelines']]) { const orig = be[k]?.bind(be); if (!orig) continue;
           be[k] = (...a) => { const t = performance.now(); try { return orig(...a); } finally { buildTotals[field]++; if (field === 'programs') buildTotals.programMs += performance.now() - t; if (field === 'pipelines' && a[1] == null) { buildTotals.syncPipelines++; const ms = performance.now() - t; buildTotals.syncMs += ms; if (ms > 30) { const ro = a[0]; const nm = ro?.material?.name || ro?.material?.type || '?', ob = ro?.object?.name || ro?.object?.type || '?'; tee(`[xr] sync pipeline ${ms.toFixed(0)} ms: ${nm} on ${ob}${ro?.context?.material?.isShadowMaterial || ro?.material?.isDepthMaterial ? ' [shadow/depth]' : ''}`); } } if (entryClock) { entryClock[field]++; if (field === 'programs') entryClock.programMs += performance.now() - t; } } }; } } }
-    // a cheap curtain while the scene compiles against the real XR camera + target (15 s cap; dropped in updateXR)
     setXRCurtain(true); curtainState = { armed: true, t0: performance.now() };
     if (!floor) tee('[xr] NO floor reference space granted — using local (eye-level origin); floor height is a guess');
     const onLine = `[xr] session on ${renderer.backend?.isWebGPUBackend ? 'WebGPU' : 'WebGL'} refspace=${floor ?? 'local'} features=${JSON.stringify(session.enabledFeatures ?? [])} xrctx=${JSON.stringify(globalThis.__xrCtx ?? 'default')}`;
     console.log(onLine); tee(onLine);
-    // fixed foveation (Basis's split): 1 standalone, 0 on PC where the periphery blur shows; ?fov=0..1 overrides
     { const standalone = /OculusBrowser|Quest|Pico|Wolvic|Android/i.test(navigator.userAgent) && !/Windows|Macintosh|Linux x86/i.test(navigator.userAgent);
       const fov = CONFIG.params.has('fov') ? THREE.MathUtils.clamp(+CONFIG.params.get('fov') || 0, 0, 1) : (standalone ? 1 : 0);
-      try { renderer.xr.setFoveation(fov); tee(`[xr] foveation ${fov} (${standalone ? 'standalone' : 'pc'}${CONFIG.params.has('fov') ? ', ?fov' : ''})`); } catch { /* not all runtimes */ } }
+      try { renderer.xr.setFoveation(fov); tee(`[xr] foveation ${fov} (${standalone ? 'standalone' : 'pc'}${CONFIG.params.has('fov') ? ', ?fov' : ''})`); } catch { } }
     rig.position.set(myState.pos.x, myState.pos.y, myState.pos.z);
-    recentre.x = recentre.z = recentre.y = 0; recentre.pending = true;   // fold the head's playspace pose in on the first tracked frame
-    rig.rotation.y = wrapPi(myState.yaw);   // headset-forward = body-forward at entry
+    recentre.x = recentre.z = recentre.y = 0; recentre.pending = true;
+    rig.rotation.y = wrapPi(myState.yaw);
     scene.add(rig);
     rig.add(camera);
     slots[0] ??= makeHand(0); slots[1] ??= makeHand(1);
-    hands.left ??= slots[0]; hands.right ??= slots[1];   // guess until 'connected' files them by handedness
+    hands.left ??= slots[0]; hands.right ??= slots[1];
     presenting = true; bus.emit('xr:state', true); xrVeilShow(false); vrprobe(true);
-    try { localStorage.setItem(PREF_HEADSET_SEEN, String(Date.now())); } catch { /* private mode */ }   // on auto, a next boot that can't present VR from WebGPU picks WebGL up front (backend_choice.js)
+    try { localStorage.setItem(PREF_HEADSET_SEEN, String(Date.now())); } catch { }
     // a switched-off headset still grants a session: no viewer pose for 2.5 s → say so, mark absent, leave
     hadPose = false;
     const thisSession = sessionNo;
     setTimeout(() => {
-      if (sessionNo !== thisSession || !presenting || hadPose) return;   // a later session is not this timer's to judge
+      if (sessionNo !== thisSession || !presenting || hadPose) return;
       tee('[xr] no viewer pose 2.5 s after the session was granted — no headset; leaving');
       markXrAbsent(true); toast('no headset detected — put it on (or wake it) and click the visor again', 'warn', 8000);
       leaveVR('no-headset');
     }, 2500);
-    // a material failing in the eye context draws black and only console.error()s: tee the first 6
     if (!consoleTapped) { consoleTapped = true; for (const k of ['error', 'warn']) { const orig = console[k].bind(console);
       console[k] = (...a) => { try { const m = a.map((x) => (typeof x === 'string' ? x : x?.message ?? '')).join(' '); if (presenting && shaderTees < 6 && /shader|program|link|compile|GLSL|uniform|invalid/i.test(m)) { shaderTees++; tee(`[xr] console.${k}: ${m.slice(0, 300)}`); } } catch {} orig(...a); }; } }
-    renderer.xr.cameraAutoUpdate = false;   // render.js owns the stereo camera update
+    renderer.xr.cameraAutoUpdate = false;
     xrIntent.active = true;
     selfFirstPerson(true);
     { const t = performance.now(); xrPanelsEnter(rig); tee(`[xr] panels enter ${(performance.now() - t).toFixed(1)} ms`); }
     session.addEventListener('end', () => {
-      // no clock restore here: xr_frame_clock.js owns it, generation-checked
       exitVeilShow(true);
       tee('[xr] session end — teardown begins');
       try {
@@ -636,9 +585,9 @@ async function enterVR({ retryOf = null } = {}) {
       if (radialOpen) closeRadial(false);
       resetFingers(getSelf()?.vrm);
       selfFirstPerson(false);
-      { const av = getSelf(), v = av?.vrm; if (v) { if (av.setPuppetScale) av.setPuppetScale(1); else v.scene.scale.setScalar(1); v.scene.position.set(0, 0, 0); v.scene.updateMatrixWorld(true); if (v.userData) { v.userData.ankleH = null; v.userData._gait = null; } } }   // the puppet scale and the eye-anchor offset, or the feet sink on the desktop
-      releaseGrab();      // before the quads are disposed, or a dead mesh stays in the rig
-      endResize();        // commits as it stands
+      { const av = getSelf(), v = av?.vrm; if (v) { if (av.setPuppetScale) av.setPuppetScale(1); else v.scene.scale.setScalar(1); v.scene.position.set(0, 0, 0); v.scene.updateMatrixWorld(true); if (v.userData) { v.userData.ankleH = null; v.userData._gait = null; } } }
+      releaseGrab();
+      endResize();
       sticky.left = sticky.right = null; dwells.left.reset(); dwells.right.reset(); dropXRTip();
       for (const h of [hands.left, hands.right]) if (h) { h.laser.visible = false; h.laser.removeFromParent(); hideSurfaceDot(h.dot); rig.add(h.dot); h.smooth.init = false; }
       { const t = performance.now(); xrPanelsExit(rig); tee(`[xr] panels exit ${(performance.now() - t).toFixed(1)} ms`); }
@@ -650,20 +599,16 @@ async function enterVR({ retryOf = null } = {}) {
       // WebXR overwrote the projection with the HMD's matrices
       camera.fov = DESKTOP_FOV; camera.aspect = innerWidth / innerHeight; camera.zoom = 1;
       camera.updateProjectionMatrix();
-      // the canvas back to the window's size; a pixel ratio the guard deferred (xrpixelratio.js) lands now
       try { renderer.setPixelRatio(xrPixelRatio?.takeDeferred() ?? Math.min(devicePixelRatio, 2)); renderer.setSize(innerWidth, innerHeight); bus.emit('xr:exit-resized'); } catch (e) { report('xr exit resize', e); }
       // three's WebGL backend keeps the last XR frame's `_currentContext` after the session ends, and every desktop
       // finishRender then throws: drop it
       try { const be = renderer.backend; if (be && be._currentContext && be._currentContext !== null) { const rt = be._currentContext.renderTarget; tee(`[xr] exit: dropping stale backend context (${rt?.isXRRenderTarget ? 'XR' : rt?.constructor?.name ?? 'canvas'})`); be._currentContext = null; }
         renderer.setRenderTarget(null);
       } catch (e) { report('xr exit context', e); }
-      camera.quaternion.identity(); camera.scale.setScalar(1); camera.updateMatrixWorld(true);   // pos+quat went NaN after exit without this
-      // after-exit probe at +0.5 s and +3 s: the loop, camera, canvas size, a real centre pixel, programs/pipelines built
-      // since teardown began, and `held` = how late each timer fired
+      camera.quaternion.identity(); camera.scale.setScalar(1); camera.updateMatrixWorld(true);
       const f0 = perf.frameNo ?? 0;
       const tExit = performance.now(); const c0 = { ...buildTotals };
       const probe = (tag, due) => {
-        // the veil drops when desktop frames flow; a loop still dead at +3 s is re-armed once, and at +6 s it drops anyway (logged 'STILL dead')
         const flowing = ((perf.frameNo ?? 0) - f0) > 0;
         if (flowing) exitVeilShow(false);
         else if (tag === '+3s') { tee('[xr] after-exit: loop DEAD (frames+0 at +3 s) — re-arming'); bus.emit('xr:rearm'); setTimeout(() => probe('+6s', 6000), 3000); }
@@ -680,7 +625,6 @@ async function enterVR({ retryOf = null } = {}) {
       setTimeout(() => probe('+0.5s', 500), 500); setTimeout(() => probe('+3s', 3000), 3000);
       } catch (e) { tee(`[xr] session end teardown THREW: ${e?.message ?? e} @ ${e?.stack?.split('\n')[1]?.trim() ?? '?'}`); report('xr end', e); }
     });
-    // controller census: each input source's profiles + layout, once (unregistered devices still speak xr-standard)
     session.addEventListener('inputsourceschange', (ev) => {
       if (ev.added?.length) inputsSettledAt = performance.now() + 700;
       for (const src of ev.added ?? []) {
@@ -692,8 +636,7 @@ async function enterVR({ retryOf = null } = {}) {
   } catch (e) {
     report('enter VR', e);
     // a granted session whose setSession failed is alive and ours: end it, or every later request is 'already active'
-    if (session && !presenting) { try { session.end(); } catch { /* already ending */ } session = null; renderer.xr.enabled = false; }
-    // a long toast (30 s) with the actual message; 8 s when the policy supplied a userMessage
+    if (session && !presenting) { try { session.end(); } catch { } session = null; renderer.xr.enabled = false; }
     toast(e?.userMessage ?? `VR failed to start: ${e?.message ?? e}`, e?.userMessage ? 'warn' : 'err', e?.userMessage ? 8000 : 30000);
     tee(`[xr] ENTER FAILED: ${e?.name ?? ''} ${e?.message ?? e}`);
   } finally { entering = false; if (!presenting) xrVeilShow(false); }
@@ -703,8 +646,6 @@ async function enterVR({ retryOf = null } = {}) {
  *  the head/arm solve, or grips and camera lag the body a frame. */
 export function syncRigToBody() {
   if (!presenting) return;
-  // the chosen size scales the tracking space (bodyscale.js xrScales: rig = u, body = u/k); recentre is measured
-  // rig-local, so it goes back out × u here
   const u = xrScales(getSelf()?.userScale ?? 1, scaleState.k).rig;
   if (rig.scale.x !== u) rig.scale.setScalar(u);
   const c = Math.cos(rig.rotation.y), sn = Math.sin(rig.rotation.y);
@@ -712,10 +653,8 @@ export function syncRigToBody() {
   rig.updateMatrixWorld(true);
   renderer.xr.updateCamera(camera);
 }
-/** Apply the turn before the body solve, or the body is solved against last frame's yaw while the eyes render this
- *  one's. xrbody calls this ahead of syncRigToBody. */
 let turnEarlyFrame = -1;
-let hadPose = false;   // a viewer pose has arrived this session: the headset is on someone's head
+let hadPose = false;
 export function applyTurnEarly(dtSec) {
   if (!presenting || radialOpen || !buttonsTrusted()) return;
   const R = sourceFor('right')?.gamepad; if (!R) return;
@@ -728,7 +667,6 @@ export function applyTurnEarly(dtSec) {
     turnTraceArm('smooth'); turnTraceInput(d, dtSec);
     return;
   }
-  // snap
   if (Math.abs(rx) > 0.6 && !snapState.cooling) {
     rig.rotation.y = wrapPi(rig.rotation.y - Math.sign(rx) * (SNAP_DEG * Math.PI) / 180);
     snapState.cooling = true;
@@ -736,7 +674,6 @@ export function applyTurnEarly(dtSec) {
     turnTraceArm('snap');
   } else if (Math.abs(rx) < 0.3) snapState.cooling = false;
 }
-// turn trace: armed by a stick turn, 60 frames of rig/hips yaw and root/head/rig xz tee as one line, then it retires for 10 s
 let turnTrace = null, turnTraceLast = 0;
 function turnTraceArm(kind) { if (turnTrace || performance.now() - turnTraceLast < 10000) return; turnTrace = { kind, rows: [], d: 0, dt: null }; }
 function turnTraceInput(d, dt) { if (turnTrace) { turnTrace.d = d; turnTrace.dt = dt; } }
@@ -746,19 +683,14 @@ function turnTraceTick() {
   const hy = hips ? Math.atan2(hips.getWorldDirection(_v).x, hips.getWorldDirection(_v).z) : 0;
   const rp = root ? root.getWorldPosition(_v2) : _v2.set(0, 0, 0);
   const hp = renderer.xr.getCamera().matrixWorld.elements;
-  // right hand bone vs grip, world, mm
   let hd = 'u';
   { const g = hands.right?.grip, hb = av?.vrm?.humanoid?.getNormalizedBoneNode('rightHand');
     if (g && hb) { g.getWorldPosition(_v); hb.getWorldPosition(_v2); _v2.sub(_v); hd = `${Math.round(_v2.x * 1000)}:${Math.round(_v2.y * 1000)}:${Math.round(_v2.z * 1000)}`; } }
   turnTrace.rows.push(`${Math.round(rig.rotation.y * 100)},${Math.round(camYawWorld() * 100)},${Math.round((turnTrace.d || 0) * 100)},${turnTrace.dt == null ? 'u' : Math.round(turnTrace.dt * 1000)},${Math.round(hy * 100)},${Math.round(rp.x * 100)},${Math.round(rp.z * 100)},${Math.round(hp[12] * 100)},${Math.round(hp[14] * 100)},${Math.round(rig.position.x * 100)},${Math.round(rig.position.z * 100)},${hd}`);
   if (turnTrace.rows.length >= 60) { try { const sys = (Array.isArray(frameDebug?.()) ? frameDebug() : (frameDebug?.()?.systems ?? [])).map((x) => [x.name, +(x.ms ?? 0).toFixed(2)]).sort((a, b) => b[1] - a[1]).slice(0, 6); tee(`[xr] turn-trace systems (rolling ms, top 6): ${sys.map(([n, m]) => `${n}=${m}`).join(' ')} draws=${renderer.info.render.calls}`); } catch {} tee(`[xr] turn-trace ${turnTrace.kind} (rigYaw,camYaw,stick×100,dtMs|u,hipsYaw,rootX,rootZ,headX,headZ,rigX,rigZ,handΔx:y:z mm; angles×100, m×100): ${turnTrace.rows.join(' ')}`); turnTrace = null; turnTraceLast = performance.now(); }
 }
-function camYawWorld() { const e = renderer.xr.getCamera().matrixWorld.elements; return Math.atan2(-e[8], -e[10]); }   // world yaw of the HMD's -Z
-const wrapPi = (a) => Math.atan2(Math.sin(a), Math.cos(a));   // every yaw write wraps, or a body yaw against a camera yaw pops a full turn
-// ---- recentre / seated ----------
-// Measure the head's rig-local pose once and fold it into the rig every frame, so head xz lands on myState.pos;
-// seated lifts the rig to standing eye height. Never yaw the rig for a body: the camera is its child, so that spins
-// the world (only the stick turns the tracking space).
+function camYawWorld() { const e = renderer.xr.getCamera().matrixWorld.elements; return Math.atan2(-e[8], -e[10]); }
+const wrapPi = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 const recentre = { x: 0, y: 0, z: 0, pending: false };
 /** @returns {{x,z,y}} rig-local head xz to fold in; y lift (seated only). No yaw: the rig is stick-only. */
 function recentreSolve({ headLocal, seated, standingEyeY }) {
@@ -770,10 +702,8 @@ export function recentreXR(why = 'verb') {
   if (!presenting) return false;
   const cam = renderer.xr.getCamera();
   _hl.setFromMatrixPosition(cam.matrixWorld);
-  rig.updateMatrixWorld(true); rig.worldToLocal(_hl);           // head in rig space == the playspace
+  rig.updateMatrixWorld(true); rig.worldToLocal(_hl);
   if (![_hl.x, _hl.y, _hl.z].every(Number.isFinite)) return false;
-  // a tracked head is ~0.3–3 m up and within 10 m of the origin; the first presenting frames have no pose: refuse,
-  // and on the entry pass retry next frame
   if (_hl.y < 0.3 || _hl.y > 3 || Math.hypot(_hl.x, _hl.z) > 10) {
     if (why === 'entry') recentre.pending = true;
     else tee(`[xr] recentre (${why}) refused: head at playspace ${_hl.x.toFixed(2)},${_hl.y.toFixed(2)},${_hl.z.toFixed(2)} is not a tracked pose`);
@@ -786,35 +716,31 @@ export function recentreXR(why = 'verb') {
   bus.emit('xr:recentre', { ...r, why });
   return true;
 }
-/** The one exit. Every path (visor glyph, ring, the no-headset timeout) ends here and says so. */
 let lastLeaveAt = -1e9;
 export function leaveVR(why = 'verb') {
   if (entering) { tee(`[xr] leave (${why}) refused: enter still in flight`); return false; }
-  // before the `!session` return: a pending busy-retry has no session yet, and a leave must still cancel it
   if (entryEffects.hasPending) { cancelBusyRetry(`leave (${why})`); return true; }
   if (!session) { tee(`[xr] leave (${why}): no session`); return false; }
   tee(`[xr] leave (${why})`);
   lastLeaveAt = performance.now();
   toast('leaving VR…', 'info', 6000);
-  exitVeilShow(true);   // from the click, not 'end': session.end() takes a moment
+  exitVeilShow(true);
   try { const p = session.end(); p?.catch?.((e) => tee(`[xr] leave (${why}) rejected: ${e?.message ?? e}`)); } catch (e) { tee(`[xr] leave (${why}) threw: ${e?.message ?? e}`); }
   return true;
 }
-// entry clock: setSession → first presenting frame, then seven more frame gaps; one tee line, then it retires
 let entryClock = null;
-const buildTotals = { programs: 0, programMs: 0, pipelines: 0, syncPipelines: 0, syncMs: 0 };   // lifetime totals the exit probe reads deltas off; sync = a blocking link on a render frame
-let skyArriving = false;   // sky.js 'sky-busy': a tier swap is compiling or baking
+const buildTotals = { programs: 0, programMs: 0, pipelines: 0, syncPipelines: 0, syncMs: 0 };
+let skyArriving = false;
 bus.on('sky-busy', (b) => { skyArriving = !!b; });
-let curtainState = null;   // { armed, t0 } — the compile kicks off on the first presenting frame
+let curtainState = null;
 let eyeBase = null;
 let consoleTapped = false, shaderTees = 0;
-let turnMag = 0;                    // |stick-X| while smooth-turning — the vignette reads it
+let turnMag = 0;
 export const turnMagnitude = () => turnMag;
 /** Per frame while presenting: read hands → fill intent (controller.updateMe moves the body) → rig follows body. */
 export function updateXR(dtSec = 1 / 72) {
   if (!presenting) { turnMag = 0; if (pttFromX) { setPttHeld(false); pttFromX = false; } muteBtnWas = false; return; }
   renderCensusTick();
-  // eye watch: an eye whose vertical fov moves > 5° or whose viewport changes shape tees one line, re-armed on return
   { const cams = renderer.xr.getCamera().cameras ?? [];
     if (cams.length && !hadPose) { hadPose = true; markXrAbsent(false); }
     if (cams.length === 2) {
@@ -828,20 +754,17 @@ export function updateXR(dtSec = 1 / 72) {
       }
     } }
   if (curtainState?.armed) { curtainState.armed = false;
-    // the curtain holds until the entry compileAsync resolves (cap 15 s); it drops once it has shown (≥3 frames) and the sky has arrived
     const t0 = performance.now(); const f0 = perf.frameNo ?? 0; const clock = entryClock;
     curtainState = { down: false, resolved: false, t0, f0, clock };
     { let ticks = 0; const tw = performance.now(); const tick = () => { ticks++; if (performance.now() - tw < 3000) requestAnimationFrame(tick); }; requestAnimationFrame(tick);
-      const tc = performance.now(), mine = sessionNo; const pr = compileEverything(renderer.xr.getCamera());   // tagged: session N must not drop session N+1's curtain
+      const tc = performance.now(), mine = sessionNo; const pr = compileEverything(renderer.xr.getCamera());
       pr.then(() => { tee(`[xr] entry compile resolved ${(performance.now() - tc).toFixed(0)} ms after arm (presenting=${presenting})`); if (curtainState && sessionNo === mine) curtainState.resolved = true; })
         .catch((e) => { report('xr entry compile', e); if (curtainState && sessionNo === mine) curtainState.resolved = true; });
       setTimeout(() => tee(`[xr] window.rAF in-session: ${ticks} ticks in 3 s; sync pipelines ${buildTotals.syncPipelines} (${buildTotals.syncMs.toFixed(0)} ms)`), 3200); }
   }
   if (curtainState && !curtainState.armed && !curtainState.down) {
     const frames = (perf.frameNo ?? 0) - curtainState.f0, ms = performance.now() - curtainState.t0;
-    // the curtain is on screen: the sky's entry swap waits for this before its heavy work
     if (frames >= 3 && !curtainState.shown) { curtainState.shown = true; bus.emit('xr:curtain-shown'); }
-    // the curtain covers the whole transition, the sky's arrival included; still capped at 15 s
     if ((curtainState.resolved && frames >= 2 && curtainState.shown && !skyArriving) || ms > 15000) {
       curtainState.down = true; setXRCurtain(false);
       const clock = curtainState.clock;
@@ -851,7 +774,7 @@ export function updateXR(dtSec = 1 / 72) {
   if (entryClock) { const now = performance.now(); entryClock.frames.push(+(now - (entryClock.last || entryClock.t0)).toFixed(0)); entryClock.last = now;
     if (entryClock.frames.length === 8) { tee(`[xr] entry: setSession ${entryClock.setSessionMs} ms; first frame +${entryClock.frames[0]} ms; next gaps ${entryClock.frames.slice(1).join(',')} ms; programs so far ${entryClock.programs} (${entryClock.programMs.toFixed(0)} ms), pipelines ${entryClock.pipelines}; sync pipelines total ${buildTotals.syncPipelines} (${buildTotals.syncMs.toFixed(0)} ms)`); } }
   if (entryClock && (entryClock.frames.length > 120 || performance.now() - entryClock.t0 > 12000)) entryClock = null;
-  if (!xrPrefs.seated) { const e = renderer.xr.getCamera().matrixWorld.elements; const hy = toRigLocal(e[13] - rig.position.y, rig.scale.y); if (Number.isFinite(hy)) sampleDeviceScale(hy); }   // rig-local: k is your real height; seated suppresses capture
+  if (!xrPrefs.seated) { const e = renderer.xr.getCamera().matrixWorld.elements; const hy = toRigLocal(e[13] - rig.position.y, rig.scale.y); if (Number.isFinite(hy)) sampleDeviceScale(hy); }
   sampleFingerCurl();
   if (recentre.pending) { recentre.pending = false; recentreXR('entry'); }
 
@@ -862,39 +785,32 @@ export function updateXR(dtSec = 1 / 72) {
   // a momentarily NaN XR matrix (tracking loss) must not poison the move vector: keep the last good yaw
   const yaw = Math.atan2(_v.x, _v.z) + Math.PI;
   if (Number.isFinite(yaw) && _v.lengthSq() > 1e-6) {
-    setCamYaw(yaw);   // orbit yaw for the walk direction only; the body's yaw is not driven from here
+    setCamYaw(yaw);
   }
 
-  // a NaN in the body goes back to the last good spot before it poisons every matrix downstream
   if (Number.isFinite(myState.pos.x) && Number.isFinite(myState.pos.z)) lastGood.copy(myState.pos);
   else { tee(`[xr] myState.pos NaN — restored to ${lastGood.x.toFixed(1)},${lastGood.z.toFixed(1)} (speed ${myState.speed}, camYaw ${camYaw}, intent ${xrIntent.fwd},${xrIntent.strafe})`); myState.pos.copy(lastGood); }
-  // speed is a lerp accumulator: one NaN in it is permanent
   if (!Number.isFinite(myState.speed)) myState.speed = 0;
   if (!Number.isFinite(camYaw)) setCamYaw(0);
 
-  // the head's pitch (+ looking down) — swimming goes where the headset looks
   { const e = renderer.xr.getCamera().matrixWorld.elements; const pd = Math.asin(Math.max(-1, Math.min(1, e[9])));
     xrIntent.pitchDown = Number.isFinite(pd) ? pd : 0; }
-  // sticks → intent
   const L = sourceFor('left')?.gamepad, R = sourceFor('right')?.gamepad;
   if (L) {
     xrIntent.fwd = dead(-pickAxis(L.axes[3], L.axes[1]));
     xrIntent.strafe = dead(pickAxis(L.axes[2], L.axes[0]));
-    // jump = the right A, as VRChat; the left A/X is the mic (below)
     xrIntent.jump = !!R?.buttons[4]?.pressed;
-    if (held?.hand === 'left' && L.buttons[0]?.pressed) xrIntent.fwd = 0;   // trigger + stick on the holding hand reels the panel, not a step
+    if (held?.hand === 'left' && L.buttons[0]?.pressed) xrIntent.fwd = 0;
   } else { xrIntent.fwd = 0; xrIntent.strafe = 0; xrIntent.jump = !!R?.buttons[4]?.pressed; }
-  // left A/X = the mic, as the desktop V: a press flips it in voice activation, hold-to-talk in push-to-talk
   { const x = buttonsTrusted() && !!L?.buttons[4]?.pressed;
     if (x && !muteBtnWas) {
       if (pttMode()) { if (micLive()) { setPttHeld(true); pttFromX = true; } }
       else { bus.emit('xr:mic'); haptic('left', 0.3, 20); tee('[xr] mic toggled (left A/X)'); }
     } else if (!x && muteBtnWas && pttFromX) { setPttHeld(false); pttFromX = false; }
     muteBtnWas = x; }
-  // B or Y = the quick hide (VRChat's quick-menu button, either hand): every open panel away, the next press brings them back
   { const by = !!L?.buttons[5]?.pressed || !!R?.buttons[5]?.pressed;
     if (by && !menuBtnWas && buttonsTrusted()) {
-      if (held) releaseGrab(); if (resizing) endResize();   // a carried or resizing panel is put down first
+      if (held) releaseGrab(); if (resizing) endResize();
       const hid = xrPanelsHideToggle(); haptic('left', 0.3, 20); haptic('right', 0.3, 20); tee(`[xr] panels ${hid ? 'hidden' : 'shown'} (B/Y)`);
     }
     menuBtnWas = by; }
@@ -903,10 +819,7 @@ export function updateXR(dtSec = 1 / 72) {
   if (R) {
     const rx = dead(pickAxis(R.axes[2], R.axes[0]));
     ry = dead(pickAxis(R.axes[3], R.axes[1]));
-    const pressed = !!R.buttons[3]?.pressed;              // thumbstick click
-    // CLICK / LATCH / TRIGGER: stick click opens and closes; grip cancels; 12 s idle closes (each close tees its
-    // cause). Aim latches (deflect > 0.5) and stays when the stick springs back; trigger activates; a flick (back
-    // within 220 ms) activates too; releasing the click while deflected within 700 ms commits (hold-aim-release).
+    const pressed = !!R.buttons[3]?.pressed;
     const gripNow = !!R.buttons[1]?.pressed;
     const trigNow = !!R.buttons[0]?.pressed;
     const magNow = Math.hypot(rx, ry);
@@ -918,9 +831,8 @@ export function updateXR(dtSec = 1 / 72) {
       if (gripNow) closeRing('grip');
       else {
         if (magNow > 0.35 || trigNow) ring.lastInput = nowMs;
-        if (magNow > 0.35) { if (!ring.leftCentreAt) { ring.leftCentreAt = nowMs; ring.peak = 0; } ring.peak = Math.max(ring.peak, magNow); aimRadial(rx, ry); }   // below the band aimRadial is NOT called: the latch holds
+        if (magNow > 0.35) { if (!ring.leftCentreAt) { ring.leftCentreAt = nowMs; ring.peak = 0; } ring.peak = Math.max(ring.peak, magNow); aimRadial(rx, ry); }
         else if (ring.leftCentreAt) {
-          // a FLICK is a full, quick excursion: peak ≥ 0.85, out for 60–220 ms. A brush of the stick is not a choice.
           const out = nowMs - ring.leftCentreAt;
           const flick = ring.peak >= 0.85 && out >= 60 && out < 220 && (radial?.sel ?? -1) >= 0;
           ring.leftCentreAt = 0;
@@ -933,96 +845,78 @@ export function updateXR(dtSec = 1 / 72) {
     }
     ring.trigWas = trigNow;
     turnMag = 0;
-    if (radialOpen) { /* the ring owns the stick */ }
+    if (radialOpen) { }
     else if (xrPrefs.turn === 'smooth') {
-      // smooth turn: the rig yaws continuously with the stick
       const d = dead(rx);
-      if (d && turnEarlyFrame !== (perf.frameNo ?? -2)) { rig.rotation.y = wrapPi(rig.rotation.y - d * SMOOTH_TURN_RAD_S * (dtSec ?? 1 / 72)); turnTraceArm('smooth'); turnTraceInput(d, dtSec); }   // applied early this frame (applyTurnEarly) → no second step
+      if (d && turnEarlyFrame !== (perf.frameNo ?? -2)) { rig.rotation.y = wrapPi(rig.rotation.y - d * SMOOTH_TURN_RAD_S * (dtSec ?? 1 / 72)); turnTraceArm('smooth'); turnTraceInput(d, dtSec); }
       turnMag = Math.abs(d);
     }
     else if (Math.abs(rx) > 0.6 && !snapState.cooling && turnEarlyFrame !== (perf.frameNo ?? -2)) {
-      // snap turns the RIG; the head's world yaw inherits it via the camera (normally applied early by
-      // applyTurnEarly; this is the no-body path)
       rig.rotation.y = wrapPi(rig.rotation.y - Math.sign(rx) * (SNAP_DEG * Math.PI) / 180);
       snapState.cooling = true;
       turnTraceArm('snap');
     } else if (Math.abs(rx) < 0.3) snapState.cooling = false;
     stickPressWas = pressed;
-    if (xrIntent.fwd || xrIntent.strafe || turnMag || pressed) markActive();   // sticks are input too: a presenting person is not 'away' (presence.js listens to DOM events only)
+    if (xrIntent.fwd || xrIntent.strafe || turnMag || pressed) markActive();
   }
   {
-    // pointer + grab chord on BOTH hands (either may be the only one connected), one thing held at a time; the ring stays on the right
     const eye = renderer.xr.getCamera();
     for (const side of ['right', 'left']) {
       const G = side === 'right' ? R : L; const hand = hands[side];
       if (!G || !hand) { panelPress[side] = null; sticky[side] = null; dwells[side].reset(); if (hand) { hand.laser.visible = false; hideSurfaceDot(hand.dot); }
-        if (held?.hand === side) releaseGrab(); if (resizing?.hand === side) endResize();   // a lost hand lets go: put down where it is
-        continue; }   // a controller dropped mid-press: forget it
+        if (held?.hand === side) releaseGrab(); if (resizing?.hand === side) endResize();
+        continue; }
       const grip = !!G.buttons[1]?.pressed, trig = !!G.buttons[0]?.pressed;
-      // the ray every pick below uses, and the beam is drawn along: the controller's, low-passed (xrpointer.js), then
-      // bent onto the target it holds while the hand drifts a little off it (stickTo)
       const aim = steerAim(hand, dtSec ?? 1 / 72);
-      // panels claim the laser first; a plate counts only if nothing nearer is on it, decided before the trust gate
       const { ray, panel: panelAt, plate } = stickTo(side, aim, eye, !panelPress[side] && held?.hand !== side && resizing?.hand !== side);
       const panelNow = panelAt?.dist ?? null;
-      // the whole world is cast, not just the interactable part: the beam stops at the first thing (a wall hides a chair)
       const ent = panelAt == null && plate == null ? rayHitEntity(ray, 40) : null;
       entSeen[side] = ent && { id: ent.id, interactable: ent.interactable };
-      // the dwell's key: what the laser holds (a panel control, a plate) — else, on a panel, its zone (domquad.js)
       const dw = dwells[side].step(sticky[side]?.key ?? (panelAt ? `panel:${panelAt.id}:${panelAt.zone ?? 'body'}` : null));
       aimPlate(side, plate?.id, dw.since);
-      // pointer visibility only hides the BEAM: the click, plate hover and stick scroll run either way
       hand.laser.visible = pointerVisible(xrPrefs.pointerVisibility, { target: panelNow != null || plate != null || !!ent?.interactable, grip, trig });
-      hand.box.visible = !getSelf()?.vrm;   // a body owns the hands → no test box
+      hand.box.visible = !getSelf()?.vrm;
       if (!buttonsTrusted()) { triggerWas[side] = trig; gripWas[side] = grip; if (hand.laser.visible) placeLaser(hand.laser, ray.matrixWorld, panelNow ?? plate?.dist ?? (ent?.interactable ? ent.dist : 1.8));
         if (dotVisible(xrPrefs.dotVisibility, { target: panelNow != null || plate != null || !!ent?.interactable, surface: !!ent })) placeDot(hand, ray, eye, { panel: panelAt, plateDist: panelAt ? null : plate?.dist ?? null, hit: ent }); else hideSurfaceDot(hand.dot);
         continue; }
-      // GRIP: at a panel, takes the PANEL (tryGrab); elsewhere a grabbable THING (thingphysics.js xrHand)
-      // a hand holding a thing is busy — no beam, no dot, no panel chord; its trigger uses the thing
       { const gh = grabHand(side, { pos: hand.grip.getWorldPosition(_v), grip, mayTake: panelNow == null && !held && !resizing, trig, pick: () => rayHitEntity(ray, 10), scale: getSelf()?.userScale ?? 1, haptic: (v, ms) => haptic(side, v, ms) });
         if (gh.holding || gh.took) { hand.laser.visible = false; hideSurfaceDot(hand.dot); triggerWas[side] = trig; gripWas[side] = grip; continue; } }
-      if (grip && !gripWas[side] && !held && !resizing && !(side === 'right' && ringOpenAtStart)) tryGrab(side, ray);   // grip alone; panels only (a thing was taken above)
+      if (grip && !gripWas[side] && !held && !resizing && !(side === 'right' && ringOpenAtStart)) tryGrab(side, ray);
       if (!grip && held?.hand === side) releaseGrab();
-      if (resizing?.hand === side) { if (grip) domQuadResizeMove(resizing.drag, aim); else endResize(); }   // the raw aim: a resize must not bend onto a control
-      if (held?.hand === side && trig) pushPull(side, aim, -pickAxis(G.axes[3], G.axes[1]), dtSec ?? 1 / 72);   // trigger + stick: the reel
+      if (resizing?.hand === side) { if (grip) domQuadResizeMove(resizing.drag, aim); else endResize(); }
+      if (held?.hand === side && trig) pushPull(side, aim, -pickAxis(G.axes[3], G.axes[1]), dtSec ?? 1 / 72);
       const holding = held?.hand === side || resizing?.hand === side;
       if (trig && !triggerWas[side] && !holding && !(radialOpen && side === 'right')) {
-        // panels claim the laser first: a click meant for a stepper must never select the mountain behind it
         const pr = xrPanelsPress(ray);
         const panelDist = pr?.dist ?? null;
         if (pr?.press) panelPress[side] = pr.press;
-        if (panelDist != null) haptic(side, 0.3, 18);   // a button, felt
-        const cardDist = panelDist == null ? platePress(ray) : null;   // a nameplate's open card (its buttons): before the world
+        if (panelDist != null) haptic(side, 0.3, 18);
+        const cardDist = panelDist == null ? platePress(ray) : null;
         if (cardDist != null) haptic(side, 0.3, 18);
-        if (panelDist == null && cardDist == null && !panelAt?.handle) {   // (the handle bar is a panel's, not the world's)
+        if (panelDist == null && cardDist == null && !panelAt?.handle) {
           const hit = rayHitEntity(ray);
           if (hit) { bus.emit('xr:select', hit.id); flashHint(`→ ${hit.id}`); }
         }
       }
       if (panelPress[side]) {
-        // a press on a panel: held, it drags the panel's scroll; released, it clicks unless it dragged; a grab cancels it
         if (trig && !holding) xrPanelsDrag(ray, panelPress[side]);
         else { xrPanelsReleasePress(panelPress[side], holding); panelPress[side] = null; }
       }
       {
-        const panelHit = xrPanelsAt(ray), panelDist = panelHit?.dist ?? null;   // again: a click above may have hidden or moved it
-        if (side === 'right' && panelDist != null && !radialOpen && !holding && Math.abs(ry) > 0.3) domQuadsScroll(ray, ry * 900 * (dtSec ?? 1 / 72));   // stick Y scrolls the panel under the laser (beam hidden too)
+        const panelHit = xrPanelsAt(ray), panelDist = panelHit?.dist ?? null;
+        if (side === 'right' && panelDist != null && !radialOpen && !holding && Math.abs(ry) > 0.3) domQuadsScroll(ray, ry * 900 * (dtSec ?? 1 / 72));
         const plateDist = panelDist == null && plate ? plate.dist : null;
-        const seen = panelDist == null && plateDist == null ? ent : null;   // (a click above may have shown a panel in front of it)
+        const seen = panelDist == null && plateDist == null ? ent : null;
         const hit = seen && (seen.interactable || looksAtWorld(xrPrefs.pointerVisibility, { grip, trig })) ? seen : null;
-        // short and faint at idle; something you can act on draws it out to the hit at full strength
         const target = panelDist ?? plateDist ?? hit?.dist ?? null;
         if (hand.laser.visible) placeLaser(hand.laser, ray.matrixWorld, target ?? 1.8);
         hand.laser.userData.opacity.value = target != null ? 0.85 : 0.4;
-        // the dot follows ITS OWN setting (Settings › VR › surface dot visibility), not the beam's — and never marks the
-        // panel this hand is holding: that panel is not a target, it is in your hand
         const dPanel = holding ? null : panelHit;
         if (dotVisible(xrPrefs.dotVisibility, { target: !!dPanel || plateDist != null || !!seen?.interactable, surface: !!seen })) placeDot(hand, ray, eye, { panel: dPanel, plateDist, hit: dPanel || plateDist != null ? null : seen });
         else hideSurfaceDot(hand.dot);
       }
       triggerWas[side] = trig; gripWas[side] = grip;
     }
-    // THE TOOLTIP: a laser DWELLED on a control shows its desktop tooltip (xrtip.js), right hand first; never on a held panel
     let tipShown = false;
     for (const side of ['right', 'left']) {
       const st = sticky[side], key = dwells[side].ripeKey();
@@ -1031,33 +925,27 @@ export function updateXR(dtSec = 1 / 72) {
       if (text) { showXRTip(st.obj, root, key, text); tipShown = true; }
     }
     if (!tipShown) hideXRTip();
-    // THE HANDLES: move strip and resize corners/edges show only once dwelled on (domquad.js); a resize keeps its own
     const reveal = [];
     for (const side of ['right', 'left']) {
       const k = dwells[side].ripeKey(), m = typeof k === 'string' && k.match(/^panel:(.+):(move|resize-[a-z]+)$/);
       if (m) { const mesh = domQuadMesh(m[1]); if (mesh) reveal.push({ mesh, zone: m[2] }); }
     }
     if (resizing) reveal.push({ mesh: resizing.drag.q.mesh, zone: `resize-${resizing.drag.z}` });
-    if (held?.quad?.mesh) reveal.push({ mesh: held.quad.mesh, zone: 'move' });   // the bar of a carried panel, at full
+    if (held?.quad?.mesh) reveal.push({ mesh: held.quad.mesh, zone: 'move' });
     domQuadsRevealOnly(reveal);
   }
 
-  if (fpVrm !== getSelf()?.vrm) selfFirstPerson(true);   // avatar swapped mid-session → chop the new head
+  if (fpVrm !== getSelf()?.vrm) selfFirstPerson(true);
   hookSelfDraws(); selfDrawnLast = selfDrawn; selfDrawn = 0;
 
-  // the rig is stick-only: per frame nothing reads the head and writes the rig or the body root (xrbody.js chases the
-  // head); recentre (recentreXR, at entry or asked) is the one head reading folded into the rig
-  syncRigToBody();   // (again, after a snap/smooth turn above changed rig.rotation)
-  // — three's XRManager builds cameraXR from camera.parent.matrixWorld
+  syncRigToBody();
   turnTraceTick();
 
-  // a non-finite camera.near/far throws inside render and freezes the headset: restore sane planes, record what was found
   if (!Number.isFinite(camera.near) || !Number.isFinite(camera.far) || camera.far <= camera.near) {
     tee(`[xr] camera planes non-finite: near=${camera.near} far=${camera.far} — restored`);
     camera.near = 0.15; camera.far = 20000; camera.updateProjectionMatrix();
   }
 
-  // FLIGHT RECORDER: one line every 5 s while presenting — numbers where a headset gives adjectives
   const now = performance.now();
   if (now - recAt > 5000) {
     recAt = now;
@@ -1067,31 +955,30 @@ export function updateXR(dtSec = 1 / 72) {
       fps: perf.fps, ms: +perf.ms.toFixed(1), worst: +perf.worst.toFixed(0), spikes: perf.spikes,
       body: av ? (av.vrm?.scene?.visible ? 'visible' : 'HIDDEN') : 'NONE',
       fp: !!fpVrm, headChop: !!choppedHead, selfDrawn: selfDrawnLast, camMask: camera.layers.mask,
-      eyeMasks: (renderer.xr.getCamera().cameras ?? []).map((c) => c.layers.mask),   // what each eye may SEE
-      eyeFov: (renderer.xr.getCamera().cameras ?? []).map((c) => +(2 * Math.atan(1 / c.projectionMatrix.elements[5]) * 180 / Math.PI).toFixed(1)),   // vertical fov per eye from the projection — a fisheye is a number here
+      eyeMasks: (renderer.xr.getCamera().cameras ?? []).map((c) => c.layers.mask),
+      eyeFov: (renderer.xr.getCamera().cameras ?? []).map((c) => +(2 * Math.atan(1 / c.projectionMatrix.elements[5]) * 180 / Math.PI).toFixed(1)),
       eyeVp: (renderer.xr.getCamera().cameras ?? []).map((c) => c.viewport ? [c.viewport.x, c.viewport.y, c.viewport.z, c.viewport.w].map((v) => +v.toFixed(0)) : null),
-      renders: renderCensusTake(),   // max renderer.render() calls in one frame since the last line + the last foreign camera
-      // 'pitch black' as numbers: my body's materials and the lights that should be lighting them
-      mats: (() => { const out = {}; av?.vrm?.scene?.traverse((o) => { if (!o.isMesh || !o.visible) return; for (const m of [].concat(o.material ?? [])) { const k = `${m.constructor?.name ?? m.type}${m.isOutline ? ':outline' : ''}`; const e = out[k] ||= { n: 0, tex: 0, opaque: 0, needsUpdate: 0 }; e.n++; if (m.map) e.tex++; if (!m.transparent || m.opacity >= 0.99) e.opaque++; if (m.needsUpdate) e.needsUpdate++; } }); return out; })(),   // arrays flattened (multi-material bodies)
+      renders: renderCensusTake(),
+      mats: (() => { const out = {}; av?.vrm?.scene?.traverse((o) => { if (!o.isMesh || !o.visible) return; for (const m of [].concat(o.material ?? [])) { const k = `${m.constructor?.name ?? m.type}${m.isOutline ? ':outline' : ''}`; const e = out[k] ||= { n: 0, tex: 0, opaque: 0, needsUpdate: 0 }; e.n++; if (m.map) e.tex++; if (!m.transparent || m.opacity >= 0.99) e.opaque++; if (m.needsUpdate) e.needsUpdate++; } }); return out; })(),
       lights: (() => { const l = []; scene.traverse((o) => { if (o.isLight) l.push(`${o.type.replace('Light', '')}:${+o.intensity.toFixed(2)}${o.visible ? '' : ':hidden'}`); }); return l.slice(0, 8); })(),
       env: !!scene.environment,
-      fpSplit: (() => { const n = { fp: 0, tp: 0, both: 0, base: 0 }; av?.vrm?.scene?.traverse((o) => { if (!o.isMesh && !o.isSkinnedMesh) return; const f = o.layers.isEnabled(FP_LAYER), t = o.layers.isEnabled(TP_LAYER); n[f && t ? 'both' : f ? 'fp' : t ? 'tp' : 'base']++; }); return n; })(),   // a body whose meshes are ALL tp is invisible in FP by spec
-      controllers: { L: !!sourceFor('left'), R: !!sourceFor('right'), trusted: buttonsTrusted(), bits: ['left', 'right'].map((h) => (sourceFor(h)?.gamepad?.buttons ?? []).map((b) => +!!b.pressed).join('')) },   // raw pressed bits per hand: a stuck-true button is visible here
+      fpSplit: (() => { const n = { fp: 0, tp: 0, both: 0, base: 0 }; av?.vrm?.scene?.traverse((o) => { if (!o.isMesh && !o.isSkinnedMesh) return; const f = o.layers.isEnabled(FP_LAYER), t = o.layers.isEnabled(TP_LAYER); n[f && t ? 'both' : f ? 'fp' : t ? 'tp' : 'base']++; }); return n; })(),
+      controllers: { L: !!sourceFor('left'), R: !!sourceFor('right'), trusted: buttonsTrusted(), bits: ['left', 'right'].map((h) => (sourceFor(h)?.gamepad?.buttons ?? []).map((b) => +!!b.pressed).join('')) },
       rig: [+rig.position.x.toFixed(1), +rig.position.y.toFixed(1), +rig.position.z.toFixed(1)],
       hands: { L: !!sourceFor('left'), R: !!sourceFor('right') }, held: held?.quad?.id ?? null,
       me: [+myState.pos.x.toFixed(1), +myState.pos.y.toFixed(1), +myState.pos.z.toFixed(1)], clip: myState.clip, seat: myState.seat?.id ?? null, ring: radialOpen,
       yaw: { cam: +camYawWorld().toFixed(2), rig: +rig.rotation.y.toFixed(2), root: +(av?.root?.rotation.y ?? 0).toFixed(2) },
-      headLocal: [+camera.position.x.toFixed(2), +camera.position.y.toFixed(2), +camera.position.z.toFixed(2)],   // the HMD in rig space: a pop is a number here
-      hips: { yaw: +(xrBodyDebug().hipsYaw ?? 0).toFixed(2), follow: +(xrBodyDebug().follow ?? 0).toFixed(2) },   // Basis latch state on the hips bone
-      mirror: xrPrefs.mirror,   // is the desktop mirror pass running this session?
+      headLocal: [+camera.position.x.toFixed(2), +camera.position.y.toFixed(2), +camera.position.z.toFixed(2)],
+      hips: { yaw: +(xrBodyDebug().hipsYaw ?? 0).toFixed(2), follow: +(xrBodyDebug().follow ?? 0).toFixed(2) },
+      mirror: xrPrefs.mirror,
       vignette: xrPrefs.vignette,
-      rigWorld: (() => { const e = rig.matrixWorld.elements; return [+e[12].toFixed(2), +e[13].toFixed(2), +e[14].toFixed(2)]; })(), rigAuto: rig.matrixAutoUpdate, rigWAuto: rig.matrixWorldAutoUpdate, sceneWAuto: scene.matrixWorldAutoUpdate,   // is the rig's WORLD matrix ever computed?
-      eyes: (() => { const xc = renderer.xr.getCamera(); return (xc.cameras ?? []).map((c) => { const e = c.matrixWorld.elements; return [+e[12].toFixed(2), +e[13].toFixed(2), +e[14].toFixed(2)]; }); })(),   // PER-EYE world positions — what actually renders
+      rigWorld: (() => { const e = rig.matrixWorld.elements; return [+e[12].toFixed(2), +e[13].toFixed(2), +e[14].toFixed(2)]; })(), rigAuto: rig.matrixAutoUpdate, rigWAuto: rig.matrixWorldAutoUpdate, sceneWAuto: scene.matrixWorldAutoUpdate,
+      eyes: (() => { const xc = renderer.xr.getCamera(); return (xc.cameras ?? []).map((c) => { const e = c.matrixWorld.elements; return [+e[12].toFixed(2), +e[13].toFixed(2), +e[14].toFixed(2)]; }); })(),
       baseCam: (() => { const e = camera.matrixWorld.elements; return [+e[12].toFixed(2), +e[13].toFixed(2), +e[14].toFixed(2)]; })(),
-      pitch: +(() => { const e = renderer.xr.getCamera().matrixWorld.elements; return Math.asin(Math.max(-1, Math.min(1, -e[9]))); })().toFixed(2),   // HMD pitch (rad), + = looking up
-      camWorld: (() => { const e = renderer.xr.getCamera().matrixWorld.elements; return [+e[12].toFixed(2), +e[13].toFixed(2), +e[14].toFixed(2)]; })(),   // the EYES in world space — a 'pop to origin' that the rig doesn't show
+      pitch: +(() => { const e = renderer.xr.getCamera().matrixWorld.elements; return Math.asin(Math.max(-1, Math.min(1, -e[9]))); })().toFixed(2),
+      camWorld: (() => { const e = renderer.xr.getCamera().matrixWorld.elements; return [+e[12].toFixed(2), +e[13].toFixed(2), +e[14].toFixed(2)]; })(),
       rootPos: av ? [+av.root.position.x.toFixed(2), +av.root.position.y.toFixed(2), +av.root.position.z.toFixed(2)] : null,
-      vrmOff: av?.vrm ? [+av.vrm.scene.position.x.toFixed(2), +av.vrm.scene.position.y.toFixed(2), +av.vrm.scene.position.z.toFixed(2)] : null,   // the eye anchor's offset inside the root
+      vrmOff: av?.vrm ? [+av.vrm.scene.position.x.toFixed(2), +av.vrm.scene.position.y.toFixed(2), +av.vrm.scene.position.z.toFixed(2)] : null,
     });
     console.log('[xr:rec]', rec); tee(`[xr:rec] ${rec}`);
     if (CURL_PROBE) { const cp = curlProbeTake(); if (Object.keys(cp).length) tee(`[xr:curl] raw jitter peak/mean/n per finger: ${JSON.stringify(cp)}`); }
@@ -1108,10 +995,9 @@ async function compileEverything(cam) {
 }
 let xrWarmed = false, headsetHere = false;
 function warmXRPipelines() {
-  if (xrWarmed || !(XR_BOOT || headsetHere) || presenting || !getSelf()?.vrm) return;   // any boot with a headset present warms, not only ?xr=1
+  if (xrWarmed || !(XR_BOOT || headsetHere) || presenting || !getSelf()?.vrm) return;
   xrWarmed = true;
   warm('xr pipelines', async () => {
-    // one compile through three's own eyes (xrpass.js withXREyes), no target bound: it lands in the render context the headset uses
     const t0 = performance.now();
     try { await withXREyes(renderer, (eyes) => compileEverything(eyes)); }
     catch (e) { report('xr pipeline warm', e); }
@@ -1119,7 +1005,7 @@ function warmXRPipelines() {
   }, { p: P_AMBIENT });
 }
 export async function initXR() {
-  bindGrabPresenting(() => presenting);   // a tracked body holds with its own hands: no desktop hold pose on the arms (at init: never at module load, where an import cycle could find thingphysics unevaluated)
+  bindGrabPresenting(() => presenting);
   if (!navigator.xr) return;
   let supported = false;
   try { supported = await navigator.xr.isSessionSupported('immersive-vr'); }
@@ -1127,23 +1013,19 @@ export async function initXR() {
   if (!supported) return;
   // never write the headset-seen pref here: isSessionSupported is true with any XR runtime, headset or not
   headsetHere = true;
-  // from here every content warm also builds the other mode's variant (xrwarm.js)
   if (renderer.backend?.isWebGLBackend) globalThis.__xrDualWarm = installDualWarm({ THREE, renderer, camera, presenting: () => presenting });
 
-  // pre-warm the hand meshes, parked under the rig, so their first draw isn't a ~0.5 s compile spike
   slots[0] ??= makeHand(0); slots[1] ??= makeHand(1);
   hands.left ??= slots[0]; hands.right ??= slots[1];
   warm('xr hands', async () => {
-    // frustumCulled off so a parked mesh isn't culled out of the compile walk; the dot and a textured icon are shown for the compile only
     const dots = [hands.left?.dot, hands.right?.dot].filter(Boolean);
     for (const d of dots) { d.visible = true; setSurfaceDotKind(d, 'click'); d.userData.parts.rim.visible = d.userData.parts.core.visible = true; }
     const meshes = []; rig.traverse((o) => { if (o.isMesh) meshes.push(o); });
-    try { for (const m of meshes) { m.frustumCulled = false; try { await renderer.compileAsync(m, camera, scene); } catch { /* fine */ } } }
+    try { for (const m of meshes) { m.frustumCulled = false; try { await renderer.compileAsync(m, camera, scene); } catch { } } }
     finally { for (const d of dots) { setSurfaceDotKind(d, 'dot'); if (d.parent === rig) d.visible = false; } }
   }, { p: P_AMBIENT });
 
-  { let tries = 0; const iv = setInterval(() => { warmXRPipelines(); if (xrWarmed || ++tries > 240) clearInterval(iv); }, 500); }   // poll until the body is in; give up after 2 min (a viewer page has no body)
-  // the third glyph of the mic/ear trio; exists only where a headset can present
+  { let tries = 0; const iv = setInterval(() => { warmXRPipelines(); if (xrWarmed || ++tries > 240) clearInterval(iv); }, 500); }
   registerXrGlyph({
     // core.js picks the backend that can present (WebGL until Chrome's WebGPU-XR ships unflagged)
     onclick: () => {
@@ -1155,12 +1037,9 @@ export async function initXR() {
     },
     live: () => presenting,
   });
-  // the visor's entry proper — straight from the press, or from the fresh click on the mic step
   function visorEnter() {
     if (XR_BOOT) { enterVR(); return; }
-    // already on WebGL: enter in place, no page reload
     if (!renderer.backend?.isWebGPUBackend) { tee('[xr] visor: enter in place (WebGL, no reload)'); enterVR(); return; }
-    // on WebGPU, entering VR means RELOADING onto WebGL 2: ask first, in the middle of the screen
     tee('[xr] visor: WebGPU backend — asking before the reload onto WebGL');
     confirmCenter({
       title: 'Restart the page for VR?',
@@ -1177,7 +1056,6 @@ export async function initXR() {
   setXrProbe(() => presenting);
 }
 
-/** harness window: the pointer, per hand — the beam as drawn, what the laser holds, whether the ray is bent onto it */
 export const xrPointerDebug = () => Object.fromEntries(['left', 'right'].map((side) => {
   const h = hands[side], st = sticky[side];
   return [side, h && { laser: { visible: h.laser.visible, len: +h.laser.scale.z.toFixed(4), opacity: +h.laser.userData.opacity.value.toFixed(2), inScene: h.laser.parent === scene },
@@ -1189,7 +1067,6 @@ export const xrPointerDebug = () => Object.fromEntries(['left', 'right'].map((si
     dwell: { key: typeof dwells[side].key === 'string' || dwells[side].key == null ? dwells[side].key : 'el', since: dwells[side].since, ripe: dwells[side].ripe() } }];
 }));
 
-/** harness window */
 export const xrDebug = () => {
   const ring = radialEntries().map((e) => ({ label: e.label, has: e.has !== false, on: !!e.on?.() }));
   const gp = new THREE.Vector3();
@@ -1204,14 +1081,11 @@ export const xrDebug = () => {
 };
 
 
-// The veil, both ways: the splash's mark and a phase line, from the visor click until the session is set up
-// (presenting = true, which can come before its first frame), and
-// from the leave click until desktop frames flow again (or the +6 s exit probe gives up).
 function xrVeilShow(on, phase = 'leaving VR') {
   if (!exitVeil) {
     exitVeil = document.createElement('div'); exitVeil.className = 'xr-veil'; exitVeil.setAttribute('aria-live', 'polite');
     const logo = document.querySelector('#splash .sp-logo-wrap');
-    if (logo) { const c = logo.cloneNode(true); c.querySelectorAll('[id]').forEach((n) => n.removeAttribute('id')); exitVeil.appendChild(c); }   // the mark at rest; its travel clip's id stays the splash's alone
+    if (logo) { const c = logo.cloneNode(true); c.querySelectorAll('[id]').forEach((n) => n.removeAttribute('id')); exitVeil.appendChild(c); }
     for (const [cls, txt] of [['sp-mark', 'eidoverse'], ['sp-mark-sub', 'worlds'], ['sp-phase xr-veil-phase', phase]]) {
       const d = document.createElement('div'); d.className = cls; d.textContent = txt; exitVeil.appendChild(d); }
     document.body.appendChild(exitVeil);
@@ -1219,7 +1093,6 @@ function xrVeilShow(on, phase = 'leaving VR') {
   const ph = exitVeil.querySelector('.xr-veil-phase'); if (ph && ph.textContent !== phase) ph.textContent = phase;
   exitVeil.classList.toggle('on', !!on);
 }
-function exitVeilShow(on) { if (!on && entering) return; xrVeilShow(on, 'leaving VR'); }   // an after-exit probe never hides the veil of an enter #2 already in flight
+function exitVeilShow(on) { if (!on && entering) return; xrVeilShow(on, 'leaving VR'); }
 
-// a press still pending when a session ends must not click a hidden panel on the next entry
 bus.on('xr:state', (on) => { if (!on) { panelPress.left = null; panelPress.right = null; } });

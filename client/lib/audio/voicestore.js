@@ -46,17 +46,15 @@ export async function voiceIdentity(onnxFile, cfgFile) {
   try {
     const cfg = JSON.parse(await cfgFile.text());
     sampleRate = cfg?.audio?.sample_rate ?? null;
-    params = cfg?.inference ?? null;   // noise_scale / length_scale / noise_w
-  } catch { /* config unreadable: identity still stands on the digests */ }
+    params = cfg?.inference ?? null;
+  } catch { }
   return {
-    // same model + different config is a different voice, so both digests carry
     id: `sha256:${modelSha256.slice(0, 16)}+${configSha256.slice(0, 16)}`,
     modelSha256, configSha256, sampleRate, params,
     engine: 'piper-tts-web', engineVersion: PIPER_WEB_VERSION,
     modelBytes: onnxFile.size, configBytes: cfgFile.size,
   };
 }
-// pinned in client/package.json; identity records name the runtime, not just the model
 const PIPER_WEB_VERSION = '1.0.4';
 
 /** Everything remembered, newest first: [{id, name, handles, identity}]. */
@@ -94,7 +92,7 @@ export async function voiceReadable(entry) {
     if (typeof h?.queryPermission !== 'function') return 'gone';
     let st;
     try { st = await h.queryPermission({ mode: 'read' }); }
-    catch { return 'gone'; }            // handle outlived its origin/file
+    catch { return 'gone'; }
     if (st === 'denied') return 'denied';
     if (st !== 'granted') return 'prompt';
   }

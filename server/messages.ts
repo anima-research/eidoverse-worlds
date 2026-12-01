@@ -1,7 +1,3 @@
-// The ws message table: one handler per message type. Never imports server.ts (what lives with the session, `expel`,
-// arrives through the ctx). The per-message preamble (rate cap, superseded unmap, never-throw envelope) and `join`
-// stay in server.ts.
-
 import { WORLDS_DIR, FRAME_SKIP_BUFFERED } from "./config.ts";
 import { LIMITS } from "./limits.ts";
 import { sanePose } from "./posecheck.ts";
@@ -20,16 +16,10 @@ import { REMOVED_VERBS } from "../shared/protocol/verbspec.js";
 import { serverBans, saveServerBans, banKey, ADDR_BAN_MS, bansLiftedBy, serverBansText, takePending, notPersisted } from "./moderation.ts";
 import { isOwner } from "../shared/protocol/roles.js";
 import { sha256 } from "../shared/protocol/hash.js";
+import { SHADER_KB } from "../shared/shaderbudget.js";
 
-/** Who a presence message (puppet, bodydrag, typing) is for. A sender that knows the identity names it by its opaque actor id
- *  (`targetActor` / `toActor`); then that identity's embodied leg is the target whatever name anyone wears, and the name beside
- *  it is not a fallback. A sender with no actor id (an agent, an older client) still reaches by name, which is unique among
- *  the people here. A display name can't be shaped like an actor id (refused at join). */
 const ACTOR_ID = /^u-[a-z2-7]{20}(?:[a-z2-7]{4})?$/;
-/** The world's body-default as it stands now ({} when unset): the relay never reads the authority's synced copy. */
 const liveBodyDefault = (live: any) => live.state?.()?.entities?.["@world"]?.c?.["body-default"] ?? {};
-/** A drag is one pair of sessions (dragger leg, target leg, by gen): begun by a forwarded grab, kept by a forwarded pose
- *  sample, gone after DRAG_SILENCE_MS, at an end or a break, and with either session (a takeover, a rejoin, travel). */
 const dragOf = (a: Client, b: Client, now: number) => { const d = b.gen != null ? a.drags?.get(b.gen) : undefined;
   return d && d.by === a.gen && now - d.at <= DRAG_SILENCE_MS ? d : null; };
 const dragEnd = (a: Client, b: Client) => { if (b.gen != null) a.drags?.delete(b.gen); if (a.gen != null) b.drags?.delete(a.gen); };
@@ -38,13 +28,12 @@ const dragEnd = (a: Client, b: Client) => { if (b.gen != null) a.drags?.delete(b
  *  table (shared/protocol/consent.js) and the world's range BEFORE it's forwarded; the target's client still has the
  *  last word. Returns the refusal, or null to forward. */
 function bodyRefusal(c: Client, tc: Client, cls: "shove" | "pose" | "displace"): string | null {
-  if (c.actorId && c.actorId === tc.actorId) return null;            // your own body
+  if (c.actorId && c.actorId === tc.actorId) return null;
   const live = c.world?.log?.live;
   if (!live || !c.actorId || !tc.actorId) return `${tc.id}'s body isn't taking ${cls} right now`;
-  // range before consent: out of range reads the same whatever their gates (reachgate.ts rangeRefusal)
   const far = rangeRefusal(c, c.lastPose?.p, tc); if (far) return far;
   const d = consentDecide(live.presence, c.actorId, tc.actorId, cls, liveBodyDefault(live));
-  if (d.mode === "deny") { c.world.log?.noteRefused(c.actorId, tc.actorId, cls); return refusalWords(tc.id, cls); }   // one sentence whatever the cause: the real cause is the target's; they are told (once per asker per cooldown)
+  if (d.mode === "deny") { c.world.log?.noteRefused(c.actorId, tc.actorId, cls); return refusalWords(tc.id, cls); }
   return null;
 }
 function presenceTarget(w: World, actor: unknown, name: string, embodied = true): { tc: Client | null; byActor: boolean; actor: string | null } {
@@ -60,8 +49,6 @@ export type MsgCtx = {
   expel: (w: World, target: Client, why: string) => void;
 };
 
-/** A page size asked for on the wire: a whole number from 1 to PAGE_MAX, else the default (NaN or 1.5 never equals a
- *  page's length, so readHistory's ceiling would never stop it). */
 const pageLimit = (v: unknown): number => { const n = Number(v ?? LIMITS.PAGE_DEFAULT); return Number.isInteger(n) && n >= 1 ? Math.min(LIMITS.PAGE_MAX, n) : LIMITS.PAGE_DEFAULT; };
 
 /** A moment, not a fact: a socket still holding a backlog skips it rather than queueing another 64 KB. */
@@ -69,10 +56,29 @@ export function relayLossy(w: Pick<World, "clients">, msg: unknown, except?: Cli
   const data = JSON.stringify(msg);
   for (const t of w.clients) if (t !== except && (t.ws.getBufferedAmount?.() ?? 0) <= FRAME_SKIP_BUFFERED) t.ws.send(data);
 }
+const SHADER_WINDOW_MS = 600_000, SHADER_KEYS_MAX = 512;
+const shaderReports = new WeakMap<World, Map<string, number[]>>();
+function admitShaderReport(w: World, c: Client, now = Date.now()): boolean {
+  let m = shaderReports.get(w); if (!m) shaderReports.set(w, (m = new Map()));
+  const ts = (m.get(c.id) ?? []).filter((t) => now - t >= 0 && now - t < SHADER_WINDOW_MS);
+  m.delete(c.id);
+  const ok = ts.filter((t) => now - t < 10_000).length < 10 && ts.length < 32;
+  if (ok) ts.push(now);
+  m.set(c.id, ts);
+  if (m.size > SHADER_KEYS_MAX) m.delete(m.keys().next().value!);
+  return ok;
+}
+const shaderSeen = new WeakMap<World, Map<string, number>>();
+function shaderSeenRecently(w: World, key: string, now = Date.now()): boolean { const at = shaderSeen.get(w)?.get(key); return at != null && now - at >= 0 && now - at < SHADER_WINDOW_MS; }
+function markShaderSeen(w: World, key: string, now = Date.now()): void {
+  let m = shaderSeen.get(w); if (!m) shaderSeen.set(w, (m = new Map()));
+  m.delete(key); m.set(key, now);
+  if (m.size > SHADER_KEYS_MAX) m.delete(m.keys().next().value!);
+}
+/** How many recently seen shaders a world remembers (at most SHADER_KEYS_MAX). */
+export const shaderSeenSize = (w: World): number => shaderSeen.get(w)?.size ?? 0;
 export const MESSAGES: Record<string, (ctx: MsgCtx, msg: any) => void> = {
   "history": ({ c, ws, now, expel }, msg) => {
-    // Speech is arrival-only: a page holds only lines said since its identity's earliest connection here arrived,
-    // unless it's an admin's (world.ts sayFloorFor).
     if (!c.world) return;
     const r = c.world.readHistory({
       before: typeof msg.before === "number" ? msg.before : Infinity,
@@ -84,19 +90,17 @@ export const MESSAGES: Record<string, (ctx: MsgCtx, msg: any) => void> = {
     ws.send(JSON.stringify({ type: "history", reqId: msg.reqId ?? null, ...r }));
   },
   "debug": ({ c, ws, now, expel }, msg) => {
-    // The flight recorder (World.debugLog): why things bounced. Open to spectators, like the public log.
     if (!c.world) return;
     const limit = pageLimit(msg.limit);
     if (msg.script != null) {
-      // one script's own log ring + status — the author's console
-      const b = c.world.scripts.inspect(String(msg.script), c.world.sayFloorFor(c));   // a say from before the asker came stays out
+      const b = c.world.scripts.inspect(String(msg.script), c.world.sayFloorFor(c));
       ws.send(JSON.stringify({ type: "debug", reqId: msg.reqId ?? null,
         script: String(msg.script),
         status: b?.status ?? "no such script",
         events: (b?.ring ?? []).slice(-limit).map((r) => ({ ts: r.ts, kind: "script-log", line: r.line })) }));
       return;
     }
-    if (msg.scripts) {   // the roster: what runs here, and is it alive
+    if (msg.scripts) {
       ws.send(JSON.stringify({ type: "debug", reqId: msg.reqId ?? null,
         events: c.world.scripts.list().map((b) => ({ ts: 0, kind: "script", ...b })) }));
       return;
@@ -107,53 +111,37 @@ export const MESSAGES: Record<string, (ctx: MsgCtx, msg: any) => void> = {
       .slice(-limit);
     ws.send(JSON.stringify({ type: "debug", reqId: msg.reqId ?? null, events }));
   },
-  // whisper was removed (REMOVED_VERBS): the sender is told so; its text is not delivered, held, or logged.
   "whisper": ({ ws }, msg) => {
     const r = REMOVED_VERBS.whisper;
     ws.send(JSON.stringify({ type: "error", error: `whisper was removed: ${r.why}`, about: "whisper", refused: { code: "removed", reason: `whisper was removed: ${r.why}`, fix: r.fix }, ...(msg?.reqId !== undefined ? { reqId: msg.reqId } : {}) }));
   },
   "anim": ({ c, ws, now, expel }, msg) => {
-    // A one-off animation: presence, relayed once and never logged; too big for the 15 Hz pose stream.
     if (!c.world || c.spectator) return;
-    // {stop: true}: every animation this body is playing fades out, back to what it holds beneath
     if (msg.stop === true) { c.world.broadcast({ type: "anim", id: c.id, stop: true }, c); return; }
     if (typeof msg.dur !== "number" || typeof msg.tracks !== "object") return;
-    // one guard against a pathological payload — poses are tiny, so
-    // anything approaching a real asset is a mistake or an attack
     if (JSON.stringify(msg.tracks).length > LIMITS.ANIM_TRACKS_BYTES) {
       ws.send(JSON.stringify({ type: "error", error: "animation too large — keep custom clips small and sparse" }));
       return;
     }
-    // a packet without replace REPLACES the previous animation (legacy); a merge must say replace: false
     relayLossy(c.world, { type: "anim", id: c.id, dur: msg.dur, tracks: msg.tracks, loop: !!msg.loop, replace: msg.replace !== false }, c);
   },
   "puppet": ({ c, ws, now, expel }, msg) => {
-    // Ask another body to pose or animate: ROUTED to the target, not broadcast — each client owns its avatar
-    // (DESIGN.md), so a puppet is a request the target may honour.
     if (!c.world || c.spectator) return;
     const to = String(msg.target ?? "").slice(0, LIMITS.ID_LEN);
-    const { tc } = presenceTarget(c.world, msg.targetActor, to);   // the identity named, or the name
+    const { tc } = presenceTarget(c.world, msg.targetActor, to);
     if (!tc) { ws.send(JSON.stringify({ type: "error", error: `${to || "target"} isn't here to ${msg.ragdoll ? "shove" : "pose"}` })); return; }
-    // ragdoll rides as `true` (undirected knock-over, the old wire) or
-    // {lean:[x,y,z]} m/s — which way the shove sends them. Sanitize to
-    // exactly those two shapes; the receiver caps magnitude for itself.
     let rag: true | { lean: number[] } | null = null;
     if (msg.ragdoll === true) rag = true;
     else if (msg.ragdoll && Array.isArray((msg.ragdoll as { lean?: unknown }).lean)) {
       const lean = ((msg.ragdoll as { lean: unknown[] }).lean).map(Number);
       if (lean.length === 3 && lean.every(Number.isFinite)) rag = { lean };
     }
-    // consent and range at the server: a knock-over is a shove, a pose or an animation is a pose
     const why = (rag ? bodyRefusal(c, tc, "shove") : null) ?? (msg.pose || msg.anim ? bodyRefusal(c, tc, "pose") : null);
     if (why) { ws.send(JSON.stringify({ type: "error", error: why })); return; }
-    // merge: pose only the bones sent, over what the target already holds.
-    // Absent means replace — what every sender meant before the flag existed.
     tc.ws.send(JSON.stringify({ type: "puppet", by: c.id, ...(c.actorId ? { byActor: c.actorId } : {}), pose: msg.pose ?? null, merge: msg.merge === true,
       anim: msg.anim ? { ...msg.anim, replace: msg.anim.replace !== false } : null, ragdoll: rag }));
   },
   "bc": ({ c, ws, now, expel }, msg) => {
-    // dev crash forensics: keep the client's last N breadcrumbs in
-    // memory, printed on disconnect (see close). Never persisted.
     const ring = (c.bcRing ??= []);
     ring.push(String(msg.tag ?? "").slice(0, LIMITS.ID_LEN));
     if (ring.length > LIMITS.BC_RING) ring.shift();
@@ -162,7 +150,6 @@ export const MESSAGES: Record<string, (ctx: MsgCtx, msg: any) => void> = {
   "bodydrag": ({ c, ws, now, expel }, msg) => {
     const okSim = (v: any) => {
       if (!v || typeof v !== "object") return false;
-      // snapshot() (client/lib/ragdoll/ammodoll.js, or the verlet ragdoll.js) hands over {j, p, v}: joint names, positions, velocities (no quats).
       const { j, p, v: vel } = { j: v.j, p: v.p, v: v.v };
       if (!Array.isArray(j) || j.length === 0 || j.length > 24) return false;
       if (!Array.isArray(p) || !Array.isArray(vel)) return false;
@@ -171,42 +158,33 @@ export const MESSAGES: Record<string, (ctx: MsgCtx, msg: any) => void> = {
         && p.every((n: unknown) => Number.isFinite(n))
         && vel.every((n: unknown) => Number.isFinite(n));
     };
-    // Interactive ragdoll drag: the dragger runs the body's sim and streams it to the owner, who applies and
-    // rebroadcasts it. Targeted like puppet, never logged; grab, stream and release are all requests the OWNER may refuse.
     if (!c.world || c.spectator) return;
     const raw = String(msg.pose ? JSON.stringify(msg.pose) : "");
-    if (raw.length > LIMITS.BODYDRAG_POSE_BYTES) return;      // a pose is tiny; anything else is an attack
+    if (raw.length > LIMITS.BODYDRAG_POSE_BYTES) return;
     const to = String(msg.target ?? "").slice(0, LIMITS.ID_LEN);
-    const { tc } = presenceTarget(c.world, msg.targetActor, to, false);   // the identity named, or the name
+    const { tc } = presenceTarget(c.world, msg.targetActor, to, false);
     if (process.env.BD_DEBUG) console.log(`[bd] ${c.id} -> ${to} (${msg.grab ? "grab" : msg.end ? "end" : "sample"}) ${tc ? "relayed" : `NO TARGET among [${[...c.world.clients].map((o) => o.id).join(",")}]`}`);
-    if (!tc) return;                       // dragging the departed: silently moot
+    if (!tc) return;
     const addressed = { type: "bodydrag", by: c.id, ...(c.actorId ? { byActor: c.actorId } : {}) };
-    // a grab takes someone's body (displace): their consent and range, at the server; the owner decides whether to accept it
     if (msg.grab != null) { const why = bodyRefusal(c, tc, "displace"); if (why) { ws.send(JSON.stringify({ type: "error", error: why })); return; }
       if (tc.actorId && tc.actorId !== c.actorId && tc.gen != null && c.gen != null) {
         const m = (c.drags ??= new Map()); for (const [g, d] of m) if (now - d.at > DRAG_SILENCE_MS) m.delete(g);
         m.set(tc.gen, { by: c.gen, at: now }); } }
-    // a non-grab release ends the drag even after move consent closes; its final sample and nails need range and live
-    // displace consent, so a refused release carries only the end
     else if (!(c.actorId && c.actorId === tc.actorId)) {
       const nail = msg.unpin != null || msg.pinAt != null || msg.pins != null;
       const endAlone = () => { if (msg.end != null) tc.ws.send(JSON.stringify({ ...addressed, end: true })); };
-      // fails closed as bodyRefusal does: with no live log or no identity on either side, nothing can say yes
       const live = c.world.log?.live;
       if (!live || !c.actorId || !tc.actorId) {
         if (nail) ws.send(JSON.stringify({ type: "error", error: `${tc.id}'s body isn't taking displace right now` }));
         endAlone(); return;
       }
-      const mine = dragOf(c, tc, now), theirs = mine ? null : dragOf(tc, c, now), held = !!(mine ?? theirs);   // the dragger's messages or the owner's replies
-      const reply = !!theirs && Object.keys(msg).every((k) => ["type", "target", "targetActor", "pins", "end"].includes(k));   // pins and/or end only
-      if (msg.end != null) dragEnd(c, tc);   // either side's end ends it
-      // range before consent, as bodyRefusal; a drag under way follows out to the break distance, and past it both are told it ended
+      const mine = dragOf(c, tc, now), theirs = mine ? null : dragOf(tc, c, now), held = !!(mine ?? theirs);
+      const reply = !!theirs && Object.keys(msg).every((k) => ["type", "target", "targetActor", "pins", "end"].includes(k));
+      if (msg.end != null) dragEnd(c, tc);
       const far = rangeRefusal(c, c.lastPose?.p, tc, held);
       if (far && held) { dragEnd(c, tc); const why = { end: true, reason: "out-of-reach" };
         tc.ws.send(JSON.stringify({ ...addressed, ...why }));
         ws.send(JSON.stringify({ type: "bodydrag", by: tc.id, byActor: tc.actorId, ...why })); return; }
-      // the owner's pins/end belong to its own dragged-body session: the dragger's gate isn't asked (it would answer for the wrong body);
-      // anything else the owner sends acts on the dragger's body, and that gate decides
       const d = far || reply ? null : consentDecide(live.presence, c.actorId, tc.actorId, "displace", liveBodyDefault(live));
       if (far || d?.mode === "deny") {
         if (nail) ws.send(JSON.stringify({ type: "error", error: far ?? refusalWords(tc.id, "displace") }));
@@ -221,8 +199,6 @@ export const MESSAGES: Record<string, (ctx: MsgCtx, msg: any) => void> = {
       ...(msg.pose != null ? { pose: msg.pose } : {}),
       ...(Array.isArray(msg.p) ? { p: (msg.p as unknown[]).slice(0, 3).map(Number) } : {}),
       ...(msg.yaw != null ? { yaw: Number(msg.yaw) } : {}),
-      // sim: the handover state so the receiver continues the sim (bounded by okSim); then the pins: nail-here,
-      // pull-this-nail, and the owner's pin set (sent on grab accept)
       ...(okSim(msg.sim) ? { sim: msg.sim } : {}),
       ...(msg.pinAt != null ? { pinAt: msg.pinAt } : {}),
       ...(msg.unpin != null ? { unpin: msg.unpin } : {}),
@@ -230,8 +206,6 @@ export const MESSAGES: Record<string, (ctx: MsgCtx, msg: any) => void> = {
     }));
   },
   "caption": ({ c, ws, now, expel }, msg) => {
-    // Live speech pacing: streamed sentences ride presence (never persisted); the whole utterance lands as ONE say.
-    // The bound voice leg owns the audio clock, so it may send this (same admission as attest); other aux legs stay mute.
     const voiceLeg = c.surface === "voice" && c.auxBound === true;
     if (!c.world || (c.spectator && !voiceLeg)) return;
     const capText = String(msg.text ?? "").slice(0, LIMITS.CAPTION_LEN);
@@ -240,12 +214,8 @@ export const MESSAGES: Record<string, (ctx: MsgCtx, msg: any) => void> = {
     c.world.broadcast({ type: "caption", id: c.id, text: capText,
       utt: Number.isSafeInteger(capUtt) && capUtt >= 0 ? capUtt : 0 }, c);
   },
-  // no SFU or voice handlers here (sfu-*, relay-cred, voice-*): that signalling lives in server.ts's switch.
   "attest": ({ c, ws, now, expel }, msg) => {
-    // The per-utterance performance receipt, for the leg's own identity's says. Verified, then broadcast as
-    // `performed` (unlogged); listeners holding local TTS for it skip, and a timeout recovers the fallback.
     if (!c.world) return;
-    // only the voice surface, bound to the identity (token bearer OR the primary's login sub — not tokenVerified alone)
     if (c.surface !== "voice" || c.auxBound !== true) {
       ws.send(JSON.stringify({ type: "error", error: "attest is for the identity's bound voice leg" }));
       return;
@@ -253,19 +223,16 @@ export const MESSAGES: Record<string, (ctx: MsgCtx, msg: any) => void> = {
     const seq = Number(msg.seq);
     const digest = String(msg.digest ?? "").slice(0, 64);
     if (!Number.isSafeInteger(seq) || !digest) return;
-    // attest under the generation the leg holds now, so a retired leg's receipt isn't relabelled as the live one
     if (msg.gen !== c.gen) {
       ws.send(JSON.stringify({ type: "error", error: "attest surface-generation mismatch" }));
       return;
     }
-    // the say must exist, be recent, and be THIS identity's — looked up in recentSays (survives a fold); a miss
-    // answers with an error frame so the leg can detect it
     const e = c.world.recentSays.find((x) => x.seq === seq);
     if (!e || e.verb !== "say" || e.actor !== c.id) {
       ws.send(JSON.stringify({ type: "error", error: "attest names no recent say of yours" }));
       return;
     }
-    if (Date.now() - (e.ts ?? 0) > LIMITS.ATTEST_FRESH_MS) {   // stale receipt: refused, and said
+    if (Date.now() - (e.ts ?? 0) > LIMITS.ATTEST_FRESH_MS) {
       ws.send(JSON.stringify({ type: "error", error: "attest is stale (too long after the say)" }));
       return;
     }
@@ -275,7 +242,6 @@ export const MESSAGES: Record<string, (ctx: MsgCtx, msg: any) => void> = {
       ws.send(JSON.stringify({ type: "error", error: "attest digest mismatch" }));
       return;
     }
-    // `rung`: this proves only that an AUTHORIZED LEG CLAIMED the performance, never that it was heard.
     const performed = JSON.stringify({ type: "performed",
       rung: "authorized-claim",
       incarnation: currentIncarnation(),
@@ -284,29 +250,21 @@ export const MESSAGES: Record<string, (ctx: MsgCtx, msg: any) => void> = {
     return;
   },
   "typing": ({ c, ws, now, expel }, msg) => {
-    // Pure presence: who is composing, right now. The bound voice leg may send it (see caption).
     const voiceLeg = c.surface === "voice" && c.auxBound === true;
     if (!c.world || (c.spectator && !voiceLeg)) return;
-    // state: an allow-listed glyph — ear (I hear you), think (composing), tool (working), mic (live voice)
     const st = typeof msg.state === "string" && ["ear", "think", "tool", "mic"].includes(msg.state) ? msg.state : null;
-    // `to` names someone present, or nobody: by identity when the sender names one (toActor), else by name
     const tt = presenceTarget(c.world, msg.toActor, typeof msg.to === "string" ? msg.to : "", false).tc;
     c.world.broadcast({ type: "typing", id: c.id, to: tt?.id ?? null, ...(tt?.actorId ? { toActor: tt.actorId } : {}), ...(st ? { state: st } : {}) }, c);
   },
   "drag": ({ c, ws, now, expel }, msg) => {
-    // Transient build feedback: presence, never persisted; only the release (`place`) commits (DESIGN.md).
     if (!c.world || c.spectator) return;
-    // the live drag needs the same build right the release does
-    if (!c.world.log!.rightsOf(actorIdOf(c)).can.build) return;   // the person's directory identity, never their name
-    // q: the rotate gizmo turns about any axis; relayed only when
-    // it is a usable quaternion (normalized), so a malformed one is never seen
+    if (!c.world.log!.rightsOf(actorIdOf(c)).can.build) return;
     const q = qNorm(msg.q);
     // `end: true` is the last sample of a drag: receivers drop the claim it carried (docs/reference/WIRE.md: a live drag is a claim)
-    const scale = Array.isArray(msg.scale) && msg.scale.length === 3 && msg.scale.every((n: unknown) => typeof n === "number" && Number.isFinite(n) && n > 0 && n < 1000) ? msg.scale : null;   // a scrubbed size
+    const scale = Array.isArray(msg.scale) && msg.scale.length === 3 && msg.scale.every((n: unknown) => typeof n === "number" && Number.isFinite(n) && n > 0 && n < 1000) ? msg.scale : null;
     c.world.broadcast({ type: "drag", id: msg.id, pos: msg.pos, yaw: msg.yaw, ...(q ? { q } : {}), ...(scale ? { scale } : {}), ...(msg.end === true ? { end: true } : {}), by: c.id }, c);
   },
   "drive": ({ c, ws }, msg) => {
-    // a hull's pose from its helm: presence like drag, gated on sitting at the helm (never on build rights); the authority checks it (shared/protocol/authority/drive.js)
     if (!c.world || c.spectator || typeof msg.id !== "string") return;
     const r: any = c.world.log!.requestSync(actorIdOf(c), "drive", { id: msg.id, pos: msg.pos, q: msg.q });
     if (r?.ok) c.world.broadcast({ type: "drive", id: msg.id, pos: r.pose.pos, q: r.pose.q, by: c.id }, c);
@@ -329,24 +287,39 @@ export const MESSAGES: Record<string, (ctx: MsgCtx, msg: any) => void> = {
   "pose": ({ c, ws, now, expel }, msg) => {
     if (!c.world || c.spectator) return;
     const pose = sanePose(msg.pose);
-    if (!pose) {                                  // non-finite / malformed: never relayed (posecheck.ts)
+    if (!pose) {
       const cc = c as Client & { badPose?: number };
       cc.badPose = (cc.badPose ?? 0) + 1;
       if (cc.badPose === 1 || cc.badPose % 600 === 0)
         console.log(`[world:${c.world.name}] dropped non-finite pose from ${c.id} (×${cc.badPose})`);
       return;
     }
-    gateReach(c, pose);                           // a hand on another body relays only with their consent (reachgate.ts)
+    gateReach(c, pose);
     c.lastPose = pose;
-    // presence: batched into stage frames by the tick loop, never persisted
     c.world.dirty.set(c.id, pose);
   },
-  // a renderer (or an opt-in native donor) says what it can capture, and answers a `capture` request (server/screenshots.ts,
-  // the broker: roaming renderers, PNG validation, the generation check)
   "capture-capabilities": ({ c }, msg) => { if (c.world) screenshots.configure(c, msg.capture); },
   "capture-result": ({ c }, msg) => { screenshots.receive(c, msg); },
+  "shader-refused": ({ c }, msg) => {
+    if (!c.world) return;
+    const n = (v: unknown, top: number) => { const x = Number(v); return Number.isFinite(x) && x >= 0 ? Math.min(Math.round(x), top) : 0; };
+    const kb = (chars: number) => Math.ceil(chars / 1000);
+    const id = typeof msg.id === "string" && /^[\w:@./%-]{1,64}$/.test(msg.id) ? msg.id : null;
+    const what = String(msg.what ?? "").replace(/[^\w .:/-]/g, "").replace(/\s+/g, " ").trim().slice(0, 80) || "a shader";
+    const fs = n(msg.fs, 1e9), vs = n(msg.vs, 1e9), budget = n(msg.budget, 1e9), sky = msg.sky === true;
+    if (budget < 1 || Math.max(fs, vs) <= budget * 1000) return;
+    const key = `${sky ? "sky" : `${id ?? ""}|${what}`}|${fs}|${vs}`;
+    if (shaderSeenRecently(c.world, key) || !admitShaderReport(c.world, c)) return;
+    markShaderSeen(c.world, key);
+    const size = kb(Math.max(fs, vs));
+    c.world.debug("shader", { who: c.id, ...(id ? { id } : {}), fs, vs, budget, ...(sky ? { sky: true } : {}),
+      line: sky
+        ? (budget < SHADER_KB
+          ? `${c.id}'s WebGL client drew the sky more simply. The engine's own sky shader is ${size} KB, over this world's WebGL budget of ${budget} KB per shader. That budget is below the engine's default of ${SHADER_KB} KB.`
+          : `${c.id}'s WebGL client drew the sky more simply. The engine's own sky shader is ${size} KB, over the WebGL budget of ${budget} KB per shader. It stays simple until a smaller sky ships with the engine, and nothing in this world needs to change.`)
+        : `${c.id}'s WebGL client refused a shader over this world's budget. "${what}"${id ? ` (${id})` : ""} is ${size} KB, and the budget is ${budget} KB per shader, so it's drawn more simply for ${c.id}. A smaller shader fits. The owner could raise @world.capacity.shaderKB instead, but a larger shader can freeze WebGL visitors' browsers while it compiles.` });
+  },
   "world-bans": ({ c, ws, now, expel }, msg) => {
-    // Who is banned from this world: for people holding a moderation power here (PROTOCOL §7); ended bans aren't listed.
     if (!c.world) return;
     if (c.world.log) { const e = c.actorId ? c.world.log.rightsOf(c.actorId) : null;
       if (!e || !(isOwner(e) || ["mute", "kick", "ban", "pauseScripts"].some((k) => e.permissions.includes(k)))) { ws.send(JSON.stringify({ type: "error", error: "the ban list is for people who hold a moderation power here" })); return; } }
@@ -359,19 +332,14 @@ export const MESSAGES: Record<string, (ctx: MsgCtx, msg: any) => void> = {
       : `nobody is banned from "${c.world.name}"` }));
   },
   "server-mod": ({ c, ws, now, expel }, msg) => {
-    // Server-wide moderation. Not world verbs — there is no server-wide log
-    // — so these are messages, gated on SERVER_OPERATORS and persisted in
-    // .bans.json (same posture as .sessions.json). Replies come back as
-    // `mod` messages; refusals as `error`, like everything else.
-    if (!isOperator(c.account)) {   // SERVER_OPERATORS names accounts, never a typed name
+    if (!isOperator(c.account)) {
       ws.send(JSON.stringify({ type: "error", error: "server moderation is for this server's operators (SERVER_OPERATORS) — per-world /ban is for any role with the ban power (moderators and owners by default)" }));
       return;
     }
     if (msg.type === "server-bans") {
-      ws.send(JSON.stringify({ type: "mod", text: serverBansText() }));   // pre-account bans listed too (moderation.ts restoreBans)
+      ws.send(JSON.stringify({ type: "mod", text: serverBansText() }));
       return;
     }
-    // an account selector keeps its whole length (an aid1 account carries its issuer's URL); a name is cut to ID_LEN
     const raw = String(msg.id ?? "").trim(), id = /^(human|agent|aid1|local):/.test(raw) ? raw.slice(0, 512) : raw.slice(0, LIMITS.ID_LEN);
     if (!id || id === "*") {
       ws.send(JSON.stringify({ type: "error", error: `${msg.type} wants {id, reason?} — a specific participant, not everyone` }));
@@ -380,21 +348,17 @@ export const MESSAGES: Record<string, (ctx: MsgCtx, msg: any) => void> = {
     const fold = (x: string) => foldName(x);
     const dir = directoryFor(WORLDS_DIR);
     if (msg.type === "server-unban") {
-      // by the name it was filed under, by the account named, or by an account wearing that name here
       const accts = new Set([id, ...dir.accountsNamed(id), ...(isMinted(id) ? dir.entry(id)?.subs ?? [] : [])]);
       const gone = bansLiftedBy(serverBans, id, accts, fold);
       for (const k of gone) delete serverBans[k];
       gone.push(...takePending(id, fold));
-      const unsaved = saveServerBans();   // the lift holds in memory only when the file wasn't written: said
+      const unsaved = saveServerBans();
       console.log(`[mod] ${c.id} lifted server ban on ${id}${gone.length ? ` (${gone.length} record(s))` : " (was not banned)"}`);
       ws.send(JSON.stringify({ type: "mod", text: (gone.length ? `${id} is no longer banned server-wide` : `${id} was not banned server-wide`) + (unsaved ? ` (${notPersisted(unsaved)})` : "") }));
       return;
     }
-    // server-ban: filed against what the door checks (the target's proven account, or a guest's hashed address), never a display
-    // name alone. Present anywhere: their account (a guest: their address); absent: every account the directory knows under
-    // that name. Nothing to bind → refused, said plainly.
-    const named = dir.accountsNamed(id);   // reads the directory fresh: a bind another writer made since is seen
-    const byIdentity = isMinted(id) ? dir.entry(id)?.subs ?? [] : [];   // a u- identity (whois) binds its accounts
+    const named = dir.accountsNamed(id);
+    const byIdentity = isMinted(id) ? dir.entry(id)?.subs ?? [] : [];
     const present = [...worlds.values()].flatMap((w) => [...w.clients]).filter((o) => fold(o.id) === fold(id) || (typeof msg.id === "string" && o.account === msg.id) || (isMinted(id) && o.actorId === id));
     if (present.some((o) => isOperator(o.account))) {
       ws.send(JSON.stringify({ type: "error", error: `${id} is a server operator — remove them from SERVER_OPERATORS first` }));
@@ -405,7 +369,6 @@ export const MESSAGES: Record<string, (ctx: MsgCtx, msg: any) => void> = {
       return;
     }
     const reason = msg.reason != null ? String(msg.reason).slice(0, LIMITS.BAN_REASON_LEN) : undefined;
-    // days, as a world's ban takes it (authority/moderation.js): absent = until lifted
     if (msg.days !== undefined && !(typeof msg.days === "number" && msg.days > 0 && msg.days <= 3650)) { ws.send(JSON.stringify({ type: "error", error: "server-ban days is a number of days (more than 0, at most 3650); leave it out for a ban until lifted" })); return; }
     const accounts = new Set<string>([...present.map((o) => o.account).filter((a): a is string => !!a), ...named, ...byIdentity, ...(/^(human|agent|aid1|local):/.test(id) ? [id] : [])]);
     if ([...accounts].some((a) => isOperator(a))) { ws.send(JSON.stringify({ type: "error", error: `${id} is a server operator — remove them from SERVER_OPERATORS first` })); return; }
@@ -416,9 +379,9 @@ export const MESSAGES: Record<string, (ctx: MsgCtx, msg: any) => void> = {
     }
     const ts = Date.now(), until = msg.days !== undefined ? Math.floor(ts + msg.days * 86400000) : undefined;
     for (const account of accounts) serverBans[banKey(account)] = { by: c.id, ts, name: id, account, ...(until ? { until } : {}), ...(reason ? { reason } : {}) };
-    if (accounts.size) takePending(id, fold);   // a pre-account ban under this name is bound to a person now
+    if (accounts.size) takePending(id, fold);
     for (const addr of guestAddrs) serverBans[banKey(null, addr)] = { by: c.id, ts, name: id, addr, until: Math.min(ts + ADDR_BAN_MS, until ?? Infinity), ...(reason ? { reason } : {}) };
-    const unsaved = saveServerBans();   // the ban holds in memory only when the file wasn't written: said in the reply
+    const unsaved = saveServerBans();
     let expelled = 0;
     for (const w2 of worlds.values()) {
       for (const other of [...w2.clients]) {
@@ -435,7 +398,6 @@ export const MESSAGES: Record<string, (ctx: MsgCtx, msg: any) => void> = {
   }
 };
 
-// the three server-moderation labels share one body that branches on msg.type
 MESSAGES["server-ban"] = MESSAGES["server-mod"];
 MESSAGES["server-unban"] = MESSAGES["server-mod"];
 MESSAGES["server-bans"] = MESSAGES["server-mod"];
