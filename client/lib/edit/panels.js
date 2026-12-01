@@ -1327,7 +1327,7 @@ export function initEditPanels() {
   });
   bus.on('entity', () => { if (outlines.size) syncOutlines(); });
   // a drag frame (build.js, gizmo.js) moves selected things without a selection or an entity event: every selected box is redrawn,
-  // the riders' too, which follow no apply of their own (Winifred, review of 400af0c51, 3; its cold read). A handful of boxes
+  // things riding another included, which follow no apply of their own (Winifred, review of 400af0c51, 3; its cold read). A handful of boxes
   bus.on('selection-moved', () => { if (outlines.size) syncOutlines(); });
   bus.on('disabled-changed', () => repaintAll());   // switched off or on: the Inspector and the Hierarchy say so at once
   // leaving build mode keeps the primary thing (the look-mode scene panel shows it) and drops the rest
