@@ -87,12 +87,15 @@ carried = false; await tryUntil('the transport stops carrying the lane: the 🎙
 t('the transport not carrying the lane (no connected sender), the gate open: no 🎙', ms.micGateInfo().speaking === true && hears(false) && noCue());
 carried = true; await tryUntil('carried again: the 🎙 is back', () => cue());
 
-// remotes drop a 'mic' 4 s after the last one (nameplate.js setTyping), so a long utterance must keep re-sending it
+// remotes drop a 'mic' 4 s after the last one (nameplate.js setTyping), so a long utterance must keep re-sending it:
+// wait for three re-sends (under a cap well past three expiries), and hold every gap, the first from the clock's start,
+// to that 4 s expiry
 micSends.length = 0;
-await pause('5 s of unbroken speech, longer than the remotes\' 4 s expiry', 5000);
-const gaps = micSends.slice(1).map((x, i) => x - micSends[i]);
-t('a 5 s utterance re-sends the 🎙 every ~1.5 s, inside the remotes\' 4 s expiry',
-  micSends.length >= 3 && Math.max(...gaps) < 2000 && cue());
+const sendFrom = performance.now();
+await tryUntil('three re-sends of the 🎙 through unbroken speech', () => micSends.length >= 3, { ms: 20000 });
+const gaps = micSends.map((x, i) => x - (i ? micSends[i - 1] : sendFrom));
+t('unbroken speech re-sends the 🎙, each inside the remotes\' 4 s expiry',
+  micSends.length >= 3 && Math.max(...gaps) < 4000 && cue());
 ms.setMicLive(false); await tryUntil('the transport turning the device off clears the 🎙', () => noCue());
 await pause('device off, loud room: time to raise the 🎙', 400);
 t('gated device lane, device off, loud room: no 🎙', hears(false) && noCue());
@@ -138,7 +141,8 @@ await tryUntil('a playing synth voice with the transport mic off, the lane carri
 t('synth voice playing, transport mic off, its track on and carried: the room hears it, so 🎙 (as the gold glyph)', hears(true) && cue());
 ms.setLaneEnabled(false); await tryUntil('the transport turns the synth lane off: the 🎙 clears', () => noCue());
 t('synth voice playing, the transport turned its track off: no 🎙', synthTrack.enabled === false && hears(false) && noCue());
-ms.setLaneEnabled(true);
+ms.setLaneEnabled(true); await tryUntil('the synth lane back on: the 🎙 is back', () => cue());
+t('setup: the synth voice raises the 🎙 again before the mute', hears(true) && cue());
 ms.toggleMute(true); await tryUntil('a muted synth voice clears the 🎙', () => noCue());
 t('synth voice playing, muted: no 🎙', hears(false) && noCue());
 ms.toggleMute(false);
