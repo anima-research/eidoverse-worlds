@@ -43,6 +43,7 @@ check("unswapped, the same fetch registers the crate's support", ag.ground.suppo
 // a body closed while its geometry is in flight registers nothing afterwards (close dropped the holder's supports)
 console.log("a body closed while its geometry is in flight:");
 ag.entities.set("c", { id: "c", model: "crate.glb", pos: [50, 0, 0], yaw: 0, actor: "x" });
+delete held["crate.glb"];
 const third = ag.ground.syncSupport("c");
 await tryUntil("the crate's fetch is in flight", () => typeof held["crate.glb"] === "function", { ms: 3000 });
 check("setup: the crate's fetch is in flight", typeof held["crate.glb"] === "function");

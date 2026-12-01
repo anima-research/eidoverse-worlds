@@ -43,8 +43,9 @@ for (let i = 0; i < SHIPPED.length; i++)
 // is allowed to carry spares, but ICON_FOR (nameplate.js) may only name real ones
 const avatarSrc = await Bun.file(new URL("../../client/lib/avatar/nameplate.js", import.meta.url)).text();
 const iconFor = avatarSrc.match(/ICON_FOR = \{([^}]*)\}/)?.[1] ?? "";
-for (const m of iconFor.matchAll(/:\s*'(\w+)'/g))
-  check(`ICON_FOR '${m[1]}' resolves in the registry`, has(m[1]));
+const named = [...iconFor.matchAll(/:\s*'(\w+)'/g)].map((m) => m[1]);
+check("setup: ICON_FOR's glyph names are read from nameplate.js (one per typing state)", named.length >= 4, iconFor);
+for (const n of named) check(`ICON_FOR '${n}' resolves in the registry`, has(n));
 
 // every fill-set entry renders through fsvg (each is an array of paths; a bare string throws in d.map: 333-cm a10)
 const iconsSrc = await Bun.file(new URL("../../client/lib/ui/icons.js", import.meta.url)).text();

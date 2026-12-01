@@ -81,10 +81,7 @@ console.log("\n— OPFS refusal: storage failure is a truthful error, not a read
   check("quota failure rejects the load (no silent success)", /Quota exceeded/.test(String(err)) && result === null,
     err ? String(err).slice(0, 60) : "resolved?!");
   const tts = await import("../../client/lib/audio/tts.js");
-  const vsrc = await import("../../client/lib/audio/voicesource.js");
-  check("failed load leaves NO engine selected (provider unavailable)",
-    !vsrc.synthProvider()?.available?.());
-  void tts;
+  check("failed load leaves NO engine selected (provider unavailable)", !tts.ttsAvailable(), tts.ttsVoiceName());
   Object.defineProperty(navigator, "storage", { value: realStorage, configurable: true });
 }
 
