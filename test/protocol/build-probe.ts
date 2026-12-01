@@ -232,17 +232,19 @@ try {
   { const thing = myActs().at(-1)?.e.body?.args?.id;
     await page(`(await import('/lib/scenegraph.js')).sceneSelect('${thing}'); return true;`);
     const btn = `[...document.querySelectorAll('[data-frame="inspector"] button')].find((b) => /Add Script/.test(b.textContent))`;
-    const inspectorShowsThing = `import('/lib/state.js').then((s) => import('/shared/thingref.js').then((t) => document.querySelector('[data-frame="inspector"] .sp-handle')?.textContent.trim() === '#' + t.handleOf('${thing}', Object.keys(s.state.st.entities).filter((k) => k !== '@world'))))`;
+    const inspectorShowsThing = `Promise.all([import('/lib/scenegraph.js'), import('/lib/state.js'), import('/shared/thingref.js')]).then(([g, s, t]) => g.sceneSelected() === '${thing}'
+      && document.querySelector('[data-frame="inspector"] .sp-handle')?.textContent.trim() === '#' + t.handleOf('${thing}', Object.keys(s.state.st.entities).filter((k) => k !== '@world')))`;
     check("SC1 the Inspector offers 'Add Script…' on the selected thing", await waitFor(`${inspectorShowsThing}.then((shown) => shown && !!(${btn}) && !(${btn}).disabled)`), await evalJson(`[...document.querySelectorAll('[data-frame="inspector"] button')].map((b) => b.textContent).slice(0, 30)`));
     await evalJson(`(${btn})?.click(), true`);
-    check("SC2 …it opens the card, a template that runs as it stands already in it", await waitFor(`!!document.querySelector('#script-new .sn-src') && /world\\.on\\("use"/.test(document.querySelector('#script-new .sn-src').value)`));
+    const cardOpened = await waitFor(`!!document.querySelector('#script-new .sn-src') && /world\\.on\\("use"/.test(document.querySelector('#script-new .sn-src').value)`);
+    check("SC2 …it opens the card, a template that runs as it stands already in it", cardOpened);
     const n0 = myActs().length;
     await evalJson(`(() => { const n = document.querySelector('#script-new .sn-name'); if (!n) return false; n.value = 'Greeter'; document.querySelector('#script-new .sn-ok').click(); return true; })()`);
     const made = await waitDisk(() => myActs().length === n0 + 1);
     const b = myActs().at(-1)?.e; const ops = b?.body?.args?.requests ?? [];
     check("SC3 Create: ONE act, script:greeter + its use reaction (the upload isn't an act)", made && b.verb === "batch" && ops.some((o: any) => o.args?.component === "script:greeter") && ops.some((o: any) => o.args?.component === "reactions"),
       { acts: myActs().slice(n0).map((x) => x.e.verb), refused: await evalJson(`__refused.map((r) => r.text)`), card: await evalJson(`document.querySelector('#script-new .sn-err')?.textContent ?? null`) });
-    check("SC4 …and the card closes", await waitFor(`!document.querySelector('#script-new')`));
+    check("SC4 …and the card closes", cardOpened && await waitFor(`!document.querySelector('#script-new')`));
     const used = await bobReq("use", { id: thing });
     check("SC5 another builder's use runs it (Bob's): the counter it keeps is on the record, and it spoke", used.ok && await waitDisk(() => disk().entities[thing]?.c["local/counter"]?.n === 1) && entries().some((e) => e.kind === "say" && /used me \(1\)/.test(e.body?.text ?? "")), [used.refused, disk().entities[thing]?.c["local/counter"]]);
     check("SC6 the Inspector lists it under Scripts", await waitFor(`[...document.querySelectorAll('[data-frame="inspector"]')].some((f) => /greeter/.test(f.textContent))`, 6000));
