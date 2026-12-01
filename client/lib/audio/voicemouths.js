@@ -1,8 +1,8 @@
-// voicemouths — live voice as presence: mouths driven by real amplitude, 🎙 glyph while you
-// speak. STT stays on the log plane and lands afterward as an ordinary say.
+// voicemouths — live voice as presence: mouths driven by real amplitude, 🎙 glyph while the
+// room hears you. STT stays on the log plane and lands afterward as an ordinary say.
 
 import { CONFIG, bus } from '../base.js';
-import { micOn as meshMicOn, isMuted, micAnalyserLevel as meshMicLevel } from './micstate.js';
+import { micOn as meshMicOn, isMuted, micAnalyserLevel as meshMicLevel, roomHears } from './micstate.js';
 
 import { remotes, noteSpeaking } from '../player/remotes.js';
 import { sendTyping } from '../net.js';
@@ -29,26 +29,26 @@ const allPeerLevels = () => {
   } catch { return new Map(); }
 };
 
-const VOICE_GATE = 0.045;        // below this is room tone, not speech
-let _micGlyphOn = false, _micGlyphAt = 0, _micTail = 0;
+const VOICE_GATE = 0.045;        // below this is room tone, not speech (remote speakers' mouths only)
+
+// The 🎙 everyone sees over your head has one writer, here, and it is micstate.js roomHears(): the HUD glyph's gold, so
+// the two never disagree. It runs on its own timer, not the frame loop, because rAF stops in a hidden tab while the gate
+// keeps sending.
+let _micGlyphOn = false, _micGlyphAt = 0;
+function updateSpeakCue(now) {
+  const show = roomHears();
+  if (show !== _micGlyphOn || (show && now - _micGlyphAt > 1500)) {   // re-sent inside the remotes' 4 s expiry (nameplate.js)
+    _micGlyphOn = show; _micGlyphAt = now;
+    sendTyping(null, show ? 'mic' : null);
+    getMe()?.setTyping(show ? 'mic' : null);
+  }
+}
+setInterval(() => updateSpeakCue(performance.now()), 100);
 
 export function updateVoiceMouths(now) {
-  // mine: local analyser, no round trip
+  // mine: local analyser, no round trip (my own mouth, on my own screen: others' mouths move from the audio they receive)
   const me = getMe();
-  if (me) {
-    const live = micIsOn() && !isMuted();
-    me.voiceLevel = live ? myLevel() : null;
-    // 🎙 tracks actual speech, not "mic on", with a short tail so pauses don't strobe it
-    const speaking = live && me.voiceLevel > VOICE_GATE;
-    if (speaking) _micTail = now + 900;
-    const show = now < _micTail;
-    if (show !== _micGlyphOn || (show && now - _micGlyphAt > 1500)) {
-      _micGlyphOn = show; _micGlyphAt = now;
-      sendTyping(null, show ? 'mic' : null);
-      me.setTyping(show ? 'mic' : null);
-    }
-    if (speaking) me.speakUntil = now + 400;   // keeps head/gaze life going
-  }
+  if (me) me.voiceLevel = micIsOn() && !isMuted() ? myLevel() : null;
   // theirs: one analyser per inbound stream
   const levels = allPeerLevels();
   for (const [id, r] of remotes) {

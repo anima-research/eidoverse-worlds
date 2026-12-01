@@ -12,10 +12,12 @@ import { flashHint } from '../ui/ui.js';
 // import drags core.js into every headless test that mocks core.
 const logChat = (who, text) => import('../ui/chat.js').then((m) => m.logChat(who, text)).catch(() => {});
 // the mic's real state: this module's capture must never outlive it. SFU first (its bridge
-// installs __sfuMicOn only once that transport initialised), then micstate.
-import { micOn as meshMicOn, pttHeld } from './micstate.js';
+// installs __sfuMicOn only once that transport initialised), then micstate. Your own mute outranks both (__sfuMicOn
+// ignores it); a moderator's voice mute doesn't: captions are says, which their chat mute governs.
+import { micOn as meshMicOn, pttHeld, isMuted } from './micstate.js';
 function micIsLive() {
   try {
+    if (isMuted()) return false;
     if (typeof window.__sfuMicOn === 'function') return !!window.__sfuMicOn();
     return !!meshMicOn();
   } catch { return false; }   // unreadable state = not live = stay silent
@@ -152,10 +154,11 @@ function pttSync() {
 bus.on('audio:ptt', pttSync);
 bus.on('audio:ptt-held', pttSync);
 
-// running STT is derived state: consent AND a live mic AND a recognizer, re-evaluated on both events
+// running STT is derived state: consent AND a live, unmuted mic AND a recognizer, re-evaluated on each event
 function syncSTT() {
   const want = sttConsented() && micIsLive() && sttAvailable();
   if (want !== wanted) setSTT(want);
 }
 bus.on('audio:mic', syncSTT);
+bus.on('audio:mute', syncSTT);
 bus.on('audio:stt-consent', syncSTT);

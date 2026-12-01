@@ -133,11 +133,12 @@ function paint() {
   micHot = hot; micMuted = reason;   // the poll repaints when the live state leaves what was drawn
   micBtn.innerHTML = MIC_SVG(on, hot, !!muted, synth);
   micBtn.style.opacity = deaf ? '0.55' : '1';
-  // speech-to-text doesn't read a voice mute yet, so while it is on a muted mic still posts captions (as say, which a
-  // moderator's chat mute refuses), and under push-to-talk only while the key is held (V, or A/X on a VR controller)
-  // and as a release drains what was heard (stt.js keyAllows): say exactly that. With the mic off it would start on the
-  // mic's turning on (stt.js syncSTT), so the mic-off tooltips say the same of turning it on.
-  const captionsPost = sttConsented() && sttAvailable() && !chatMuted();
+  // speech-to-text stops under your own mute (stt.js micIsLive), but not under a moderator's voice mute: there, while it
+  // is on, captions still post (as say, which a moderator's chat mute refuses), and under push-to-talk only while the
+  // key is held (V, or A/X on a VR controller) and as a release drains what was heard (stt.js keyAllows): say exactly
+  // that. With the mic off it would start on the mic's turning on (stt.js syncSTT), so the mic-off tooltips say the
+  // same of turning it on.
+  const captionsPost = sttConsented() && sttAvailable() && !chatMuted() && reason !== 'self';
   const whileKey = pttMode() ? ' while you hold the push-to-talk key, and just after' : '';
   const muteTail = !captionsPost ? ' — none of your voice goes out to the room'
     : ' — the room doesn\'t hear your voice, but your speech-to-text captions still post' + whileKey;

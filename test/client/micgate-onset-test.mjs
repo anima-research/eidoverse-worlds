@@ -14,7 +14,7 @@ let clock = 1_000_000, tick = null, lv = 0.001;
 const realNow = Date.now, realSI = globalThis.setInterval;
 Date.now = () => clock;
 globalThis.setInterval = (fn) => { tick = fn; return 1; };
-const g = makeOnsetGate({ level: () => lv, threshold: () => 0.25, drive() {}, announce() {} });
+const g = makeOnsetGate({ level: () => lv, threshold: () => 0.25, drive() {} });
 g.start();
 t('setup: start() handed us its tick', typeof tick === 'function');
 const step = (level, n = 1) => { for (let i = 0; i < n; i++) { lv = level; clock += 20; tick(); } };

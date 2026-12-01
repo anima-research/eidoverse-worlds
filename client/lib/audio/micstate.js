@@ -9,7 +9,6 @@
 import { bus } from '../base.js';
 // tone 'attn': a press that did not turn the mic on is "something you asked for didn't happen, and why" (ui.js flashHint)
 const flashHint = (msg) => import('../ui/ui.js').then((u) => u.flashHint(msg, 4000, 'attn')).catch(() => {});
-import { sendTyping } from '../net.js';
 import { gateThreshold, pttMode } from './voiceconsent.js';
 import { gateStream, attachSource, detachSource, driveGate, driveRawTracks, setMonitor, monitoring,
          gateUnavailable, ungatedConsent, onUngatedConsent, gateSending, gateRunning, gateTailLeft,
@@ -76,9 +75,6 @@ export function setPttHeld(on) {
   if (next === _pttHeld) return;
   _pttHeld = next;
   const now = Date.now();
-  // The press is a gesture: announce the 🎙 on it, through the machine's
-  // once-per-1.5s rate limit.
-  if (next && pttMode() && micOn()) _onset.press(now);
   gateAudio(now);   // apply immediately — a 20ms tick is an audible latency here
   bus.emit('audio:ptt-held', next);   // stt.js: captions follow the key
   watchTail();
@@ -140,7 +136,6 @@ const _onset = makeOnsetGate({
     // The transport's own off (setLaneEnabled) holds here too, or a tick would reopen a track it closed.
     if (gateUnavailable()) driveRawTracks(_laneOn && ungatedConsent() && (pttMode() ? want : micOn()));
   },
-  announce: () => sendTyping(null, 'mic'),
   // PTT hands the machine a held answer; null means "decide by level".
   held: () => (pttMode() ? _pttHeld : null),
 });

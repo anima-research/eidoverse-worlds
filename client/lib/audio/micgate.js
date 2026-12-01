@@ -370,27 +370,25 @@ export const HANG_MS = 700;
  *  pacer records when the generator last took a frame over this (audibleAt). */
 export const SYNTH_AUDIBLE = 1e-5;
 
-/** The speech-onset gate: a block-minima noise floor, a fixed threshold with ~3 dB hysteresis and 700 ms hang-time,
- *  and the once-per-utterance 🎙 announcement. `drive(open)` is the transport's gain hand (it applies its own
- *  lane/mute authority first); `level()` returning 0 means muted: close, drop the speaking latch, learn nothing.
+/** The speech-onset gate: a block-minima noise floor, a fixed threshold with ~3 dB hysteresis and 700 ms hang-time.
+ *  It sends no 🎙 (voicemouths.js, the cue's one writer, reads micstate.js roomHears). `drive(open)` is the
+ *  transport's gain hand (it applies its own lane/mute authority first); `level()` returning 0 means muted: close,
+ *  drop the speaking latch, learn nothing.
  *
  *  Invariants:
  *  - drive the gate before any early return;
- *  - learn before judging (~160 ms settle window: 8 ticks; or a loud room fires the 🎙 at itself);
+ *  - learn before judging (~160 ms settle window: 8 ticks; or a loud room opens the gate on itself);
  *  - the floor is min-of-block-minima (6 × 0.4 s), so speech shorter than that 2.4 s window can't raise it;
- *  - announce only after the gate has been open 60 ms, max once per 1.5 s, so the pill and the audio agree;
  *  - `speaking` reports threshold plus hang-time, or the bar flickers through pauses;
  *  - 20 ms tick: the interval is the worst-case clip on a word's attack. */
-export function makeOnsetGate({ level, threshold, drive, announce, held = () => null }) {
-  let _timer = null, _above = false, _lastOnset = 0, _openUntil = 0;
-  let _openedAt = 0, _announced = false;
+export function makeOnsetGate({ level, threshold, drive, held = () => null }) {
+  let _timer = null, _above = false, _openUntil = 0;
   let _noise = 0.01, _settle = 0;
   let _blocks = new Array(6).fill(Infinity), _blockIdx = 0, _blocksFilled = 0,
       _blockMin = Infinity, _blockStart = 0;
 
   // Push-to-talk is a mode of this machine: `held()` returns null when the level decides, else the key's boolean.
-  // The level side keeps running (meter, noise floor), but under a held answer it never fires the 🎙; press()
-  // announces instead, through the same rate limit.
+  // The level side keeps running (meter, noise floor), but under a held answer it never opens the gate.
   const decide = (now) => { const h = held(); return h === null ? (_above || now <= _openUntil) : h; };
   const apply = (now) => drive(decide(now));
 
@@ -425,10 +423,7 @@ export function makeOnsetGate({ level, threshold, drive, announce, held = () => 
     const now = Date.now();
     if (lv >= on) {
       _openUntil = now + HANG_MS;            // hang-time
-      if (!_above) { _above = true; _openedAt = now; _announced = false; }
-      if (held() === null && !_announced && now - _openedAt >= 60 && now - _lastOnset > 1500) {
-        _announced = true; _lastOnset = now; announce();
-      }
+      _above = true;
     } else if (_above && lv < off && now > _openUntil) _above = false;
     apply(now);
   }
@@ -451,11 +446,6 @@ export function makeOnsetGate({ level, threshold, drive, announce, held = () => 
     apply,
     /** Drop the speaking latch without stopping the watch: unmute hands control back to the gate. */
     dropLatch() { _above = false; _openUntil = 0; },
-    /** A push-to-talk press: announce the 🎙, under the same once-per-1.5 s limit as a level onset. The caller
-     *  applies the gate. */
-    press(now = Date.now()) {
-      if (now - _lastOnset > 1500) { _lastOnset = now; announce(); }
-    },
     /** `speaking` is what the room is getting: the held answer when there is one, else threshold plus hang-time. */
     // the level read is guarded here as in tick(): a throw would make every reader (roomHears, the glyph) fail toward
     // not gold while the gate, the held key, a raw lane or a synth voice still sends
