@@ -407,7 +407,6 @@ const cases: Case[] = [
       && o.low === "bounds" && o.high === "bounds" && o.builder === "rights" && o.gone !== "ok" && o.kept === 3000 && JSON.stringify(o.stored) === '["avatar"]' && !COMPONENTS.capacity.defaults },
   { id: "C2s", what: `capacity.shaderKB (Rab 12-01: one shader stage's generated source at most, in KB; a WebGL client draws a longer one plain): unset it reads ${CAPACITY.shaderKB}, the engine's default (shared/shaderbudget.js), which schema reports; the owner sets any whole number from 1 up, with NO ceiling (100000 is admitted); 0 is refused (bounds); a builder may not; only that field is stored; its docs say per what first`, run(s) { cast(s);
       const cap = () => s.w().state().entities["@world"]?.c.capacity;
-      // a world that stored capacity before this field existed ({entities} only) reads shaderKB as absent: the default
       const old = s.call("olive", "set", { id: "@world", component: "capacity", value: { entities: 12000 } }, 20000);
       const unset = cap()?.shaderKB ?? null, oldKept = cap()?.entities;
       const big = s.call("olive", "set", { id: "@world", component: "capacity", value: { shaderKB: 100000 }, merge: true }, 20000); const after = cap();

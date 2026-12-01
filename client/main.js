@@ -161,7 +161,7 @@ setSnapReadiness(async (follow) => {
 });
 // The realizers project folded state into the scene; wired before connect() so the first snapshot's hydrated event
 // finds them listening. livechat.js takes the fold-inert live verbs off the 'live-entry' bus.
-initShaderBudget();   // @world.capacity.shaderKB → the WebGL gate (render/syncgate.js), its plain fallback, and who is told
+initShaderBudget();
 initModelsRealizer();
 initEnvironmentRealizer();
 initSocialRealizer();
@@ -378,7 +378,6 @@ wireNet({
   onSnapshotDone: () => {},
 });
 
-// the shader budget's sky fall is expected on WebGL and true for the whole visit: its chip says it, without a toast each visit
 bus.on('sky-degraded', ({ msg, shader }) => { if (!shader) toast(msg, 'warn', 12000); });
 
 initOccupants();   // seat-profile verdicts (#101): fetch on boot, refresh on the two update events

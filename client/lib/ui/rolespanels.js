@@ -235,7 +235,6 @@ function paintAccess(body) {
 // on open, and only the field that changed: an absent capacity field is this server's current default (PROTOCOL
 // §9.2), and writing the others too would freeze today's defaults into the log.
 const CAP = 'capacity', CAP_FIELDS = ['entities', 'guestEntities', 'avatar', 'shaderKB'];
-// shaderKB: no ceiling (an owner's call); its default is the engine's (shared/shaderbudget.js), which schema reports
 const CAP_WORDS = { entities: 'Entities in this world', guestEntities: "Guests' entities, together", avatar: 'Largest avatar (entities)', shaderKB: 'Largest shader (KB, WebGL)' };
 const CAP_DOCS = COMPONENTS[CAP].docs ?? {};   // each says per what first: the whole world's, all account-less people's together, one worn avatar's
 // this server's policy numbers ({defaults, ceilings}), asked of the server once (schema): never the registry's
@@ -245,7 +244,7 @@ function policy(repaint) {
     sendRequest('schema', { component: CAP }).then((r) => { askingPolicy = false; if (r?.server) { serverPolicy = r.server; repaint?.(); } }).catch(() => { askingPolicy = false; }); }
   return serverPolicy;
 }
-/** the numbers in force (its reader: what is written, else this server's default); the authority enforces all but `avatar` and `shaderKB` (a WebGL client's: render/syncgate.js) */
+/** the numbers in force (its reader: what is written, else this server's default); the authority enforces all but `avatar` */
 function effectiveCapacity(repaint) { const { name, value } = resolveVersioned(wc(), 'capacity'); const P = policy(repaint);
   const ok = (x) => Number.isInteger(x) && x >= 0;
   return { name, written: value, eff: Object.fromEntries(CAP_FIELDS.map((k) => [k, ok(value?.[k]) ? value[k] : P?.defaults?.capacity?.[k] ?? null])),

@@ -11,50 +11,39 @@
 //
 // The census tees every render-path build that took ≥ SLOW_MS, naming object, material and shader sizes.
 //
-// THE SHADER BUDGET (shared/shaderbudget.js): a stage whose generated source is over the budget is never created
-// (createProgram: no shaderSource, no compileShader), and a pipeline with such a stage is never linked
-// (createRenderPipeline). three then treats it as a program still linking (Pipelines.isReady is false) and skips the
-// draw; compileAsync gets no promise for it and resolves. The refused pipeline is dropped from three's cache, so every
-// render object that shares the material meets the gate too. Each refusal goes to the responders (the sky, a draft
-// shader, then the plain fallback: shaderbudget.js) and is told once per material in the clientlog. Not hooked:
-// createComputePipeline (client/lib dispatches no compute, and antra/shader can't reach it) and splashrays.worker.js
-// (its own fixed program). WebGPU is not gated (installSyncGate returns early there): the freeze is FXC's.
-//
-// RECOVERY: before an over-DEFAULT program is submitted (a world raised its budget), a mark goes into sessionStorage;
-// its link clears it. A context loss with a mark standing sets SAFE_KEY, and the next boot uses the default budget
-// instead of the world's raised one (Rab, 2026-12-01: "only if a big shader was the cause").
+// three r186: a pipeline whose backend createRenderPipeline returns without a GL program is treated as still linking
+// (Pipelines.isReady is false), so its draw is skipped and compileAsync resolves without a promise for it. ANGLE on
+// D3D11 compiles through FXC, where a giant shader's link takes minutes and a page torn down mid-link stalls the GPU
+// process; WebGPU (DXC) is not gated. createComputePipeline is not hooked.
 import { SHADER_KB, effectiveShaderKB } from '../../../shared/shaderbudget.js';
 
-export const INFLIGHT_KEY = 'ew-shader-inflight';   // sessionStorage: {token: {t, seen?}} for over-default programs not yet linked
-export const SAFE_KEY = 'ew-shader-safe';           // sessionStorage: '1' = the next boot ignores a raised world budget
-export const STALE_MS = 180000;                     // another page's mark counts this long after a boot first saw it (the watchdog's ~100 s fits)
+/** sessionStorage: {token: {t, seen?}}, one per over-default program not yet linked. */
+export const INFLIGHT_KEY = 'ew-shader-inflight';
+/** sessionStorage: '1' while the next boot is to use the default budget instead of a raised world budget. */
+export const SAFE_KEY = 'ew-shader-safe';
+/** How long another page's mark counts after a boot first saw it. Chrome's GPU watchdog fires about 100 s into a stalled teardown. */
+export const STALE_MS = 180000;
 
-// A mark is {t: when its program was submitted, seen: when a LATER page first found it}. Its own page's mark counts for
-// as long as it stands (a cold link runs for minutes). Another page's is a refresh mid-link: its compile died with that
-// page, and the GPU process may still be stuck tearing it down, so it counts for STALE_MS from when a boot saw it.
 const readMarks = (store) => { try { const m = JSON.parse(store?.getItem(INFLIGHT_KEY) || '{}'); if (!m || typeof m !== 'object' || Array.isArray(m)) return {};
   for (const [k, v] of Object.entries(m)) if (typeof v === 'number') m[k] = { t: v }; else if (!v || typeof v !== 'object') delete m[k];
   return m; } catch { return {}; } };
 const writeMarks = (store, m) => { try { if (Object.keys(m).length) store?.setItem(INFLIGHT_KEY, JSON.stringify(m)); else store?.removeItem(INFLIGHT_KEY); } catch { /* storage off: no recovery hint */ } };
 const mine = (k, page) => !!page && k.startsWith(`${page}:`);
-/** Pure over a Storage: put a mark up before an over-default program is submitted. */
+/** Put a mark up before an over-default program is submitted. */
 export function markInflight(store, token, now = Date.now()) { const m = readMarks(store); m[token] = { t: now }; writeMarks(store, m); }
-/** …and take it down when it links (or its link fails: either way it is no longer in flight). */
+/** Take a mark down: its program linked or failed to. */
 export function clearInflight(store, token) { const m = readMarks(store); if (token in m) { delete m[token]; writeMarks(store, m); } }
-/** A context loss: if a mark counts (this page's; another page's not yet seen by a boot, or seen less than STALE_MS
- *  ago: a refresh mid-link), the next boot is a safe one. Returns whether the safe flag was set. */
+/** On a context loss: sets SAFE_KEY if a mark counts (this page's, or another page's unseen or seen less than STALE_MS
+ *  ago) and returns whether the flag was written. */
 export function noteContextLost(store, page = '', now = Date.now()) {
-  // a mark found "in the future" (the clock stepped back) counts for nothing
   const any = Object.entries(readMarks(store)).some(([k, v]) => mine(k, page) || v.seen == null || (now >= v.seen && now - v.seen < STALE_MS));
   if (!any) return false;
   try { store?.setItem(SAFE_KEY, '1'); return store?.getItem(SAFE_KEY) === '1'; } catch { return false; }
 }
-/** Read by a boot: was the last loss a big shader's? Kept until clearSafeBoot (once the world's number is known), so a
- *  recovery page that dies before it learns the world's raise still leaves the next boot safe. */
+/** Whether SAFE_KEY is set. It stays set until clearSafeBoot. */
 export function readSafeBoot(store) { try { return store?.getItem(SAFE_KEY) === '1'; } catch { return false; } }
 export function clearSafeBoot(store) { try { store?.removeItem(SAFE_KEY); } catch { /* nothing to keep */ } }
-/** At boot: another page's marks are stamped `seen` now, and dropped STALE_MS after they were first seen (a restored
- *  tab's, a page long closed), so storage doesn't grow and an old mark can't blame a later loss. */
+/** Stamps other pages' unseen marks `seen` at `now` and drops those seen STALE_MS ago or later. Returns how many were dropped. */
 export function pruneMarks(store, page = '', now = Date.now()) {
   const m = readMarks(store); let n = 0, dirty = false;
   for (const [k, v] of Object.entries(m)) { if (mine(k, page)) continue;
@@ -62,7 +51,7 @@ export function pruneMarks(store, page = '', now = Date.now()) {
   if (dirty) writeMarks(store, m);
   return n;
 }
-const session = () => { try { return globalThis.sessionStorage ?? null; } catch { return null; } };   // a page whose storage access throws (SecurityError) still gets the gate
+const session = () => { try { return globalThis.sessionStorage ?? null; } catch { return null; } };
 
 const SLOW_MS = 250;
 const GIANT_FS = 400000;   // chars of fragment source: only the sky's cloud programs are this big
@@ -81,14 +70,11 @@ export function installSyncGate(renderer, { tee = () => {}, gate = true, budgetP
   be.__syncGate = stats;
   const pendingGiant = new Set();
 
-  // ---- the budget ----
   const page = Math.random().toString(36).slice(2, 10);
   let marks = 0;
   stats.safeBoot = readSafeBoot(store);
   pruneMarks(store, page);
-  /** Called once the world's own number is known (hydrated): the safe boot has done its work. */
-  // once per boot: a reconnect's hydrate must not clear a flag this page's own marked loss has just set again
-  // …nor one it set itself (a marked loss before its first hydrate, in the 400 ms before gpulost's reload)
+  /** Call once the world's own number is known. Clears SAFE_KEY once per boot, unless this page set it again. */
   let safeConsumed = false, lostHere = false;
   stats.consumeSafe = () => { if (stats.safeBoot && !safeConsumed && !lostHere) { safeConsumed = true; clearSafeBoot(store); } };
   let worldKB = null;
@@ -100,32 +86,33 @@ export function installSyncGate(renderer, { tee = () => {}, gate = true, budgetP
     if (e.kb !== was || e.source === 'safe') tee(`[syncgate] shader budget ${e.kb} KB (${e.source}${e.source === 'safe' ? `: the world asks ${e.world} KB, but the last graphics reset hit while a shader over ${SHADER_KB} KB compiled` : ''})`); };
   stats.worldKB = () => worldKB;
   const limit = () => stats.budgetKB * 1000;
-  const refusedStages = new WeakMap();   // stage → the budget (KB) it was refused under: it stays refused (three keeps it)
-  // weakly by material (a refused sky's disposed bake graph must not be pinned for the visit), plus one plain summary each
-  const refusedMats = new WeakMap();   // material → its summary
-  stats.refusals = [];              // {what, vs, fs, budgetKB, sky}: one per refused material, no object kept
+  // three caches a stage by its source, so a refused stage is met again by every pipeline that uses it
+  const refusedStageBudget = new WeakMap();
+  const refusedMats = new WeakMap();
+  /** One summary per refused material: {what, vs, fs, budgetKB, sky}. */
+  stats.refusals = [];
   stats.refusedPipelines = 0;
   stats.isRefused = (m) => !!m && refusedMats.has(m);
   stats.refusedOf = (m) => (m && refusedMats.get(m)) ?? null;
-  stats.responders = [];            // (rec) => true when handled; most specific first. stats.fallback runs when none did.
+  /** (rec) => true when it handled the refusal; tried in order, then stats.fallback if none did. */
+  stats.responders = [];
   stats.fallback = null;
-  stats.listeners = [];             // (rec) => void, once per newly refused material (the chip, the agent report)
+  /** (rec) => void, called once per newly refused material. */
+  stats.listeners = [];
   stats.noteContextLost = () => { const set = noteContextLost(store, page); if (set) lostHere = true; return set; };
 
   const origCP = be.createProgram?.bind(be);
   if (origCP) be.createProgram = (program) => {
-    if ((program?.code?.length ?? 0) > limit()) { refusedStages.set(program, stats.budgetKB); return; }   // never reaches shaderSource
+    if ((program?.code?.length ?? 0) > limit()) { refusedStageBudget.set(program, stats.budgetKB); return; }
     return origCP(program);
   };
-  const over = (st) => refusedStages.has(st) || (st?.code?.length ?? 0) > limit();
+  const over = (st) => refusedStageBudget.has(st) || (st?.code?.length ?? 0) > limit();
   function refuse(renderObject) {
     const o = renderObject.object, m = renderObject.material, p = renderObject.pipeline;
     stats.refusedPipelines++;
-    // a sharer must meet the gate too (else it hits this pipeline in three's cache, is never drawn and never swapped)
+    // three caches pipelines by key: left there, a mesh sharing the material would reuse it and never reach this hook
     try { if (p?.cacheKey != null && renderer._pipelines?.caches?.get?.(p.cacheKey) === p) renderer._pipelines.caches.delete(p.cacheKey); } catch { /* three moved */ }
-    // rec: for the responders and listeners, now; only its plain summary is kept
-    // the budget it is refused under: a stage refused earlier stays refused under the budget of then
-    const was = [p?.vertexProgram, p?.fragmentProgram].map((st) => refusedStages.get(st)).filter((x) => x != null);
+    const was = [p?.vertexProgram, p?.fragmentProgram].map((st) => refusedStageBudget.get(st)).filter((x) => x != null);
     const rec = { object: o, material: m, vs: p?.vertexProgram?.code?.length ?? 0, fs: p?.fragmentProgram?.code?.length ?? 0, budgetKB: was.length ? Math.min(...was) : stats.budgetKB, sky: false };
     const first = !refusedMats.has(m);
     const what = `${o?.type ?? '?'}:${named(o)} ${m?.type ?? '?'}:${m?.name || ''}`;
@@ -139,7 +126,6 @@ export function installSyncGate(renderer, { tee = () => {}, gate = true, budgetP
     stats.refusals.push(summary);
     for (const l of stats.listeners) { try { l(rec); } catch { /* a listener never breaks the frame */ } }
   }
-  // an over-DEFAULT program the budget let through: marked while it is in flight (RECOVERY above)
   const overDefault = (p) => Math.max(p?.vertexProgram?.code?.length ?? 0, p?.fragmentProgram?.code?.length ?? 0) > SHADER_KB * 1000;
   const inFlight = (renderObject, run) => {
     if (!overDefault(renderObject.pipeline)) return run(null);
@@ -157,9 +143,8 @@ export function installSyncGate(renderer, { tee = () => {}, gate = true, budgetP
     return inFlight(renderObject, (done) => build(renderObject, promises, done));
   };
   const build = (renderObject, promises, done) => {
-    // done (an over-default program's mark): cleared when its link lands; a blocking build has linked on return
-    // a link cut short by a lost context returns early (or, polled, reads COMPLETION_STATUS true) before 'webglcontextlost'
-    // is dispatched: its mark stays for it, on every path
+    // on a lost context a blocking link returns early and COMPLETION_STATUS_KHR reads true, both before
+    // 'webglcontextlost' is dispatched
     const clear = () => { if (!be.gl?.isContextLost?.()) done(); };
     const settle = (list) => { if (!done) return; if (list?.length) Promise.all(list).then(clear, clear); else clear(); };
     if (promises != null) {                                              // compileAsync: three polls already

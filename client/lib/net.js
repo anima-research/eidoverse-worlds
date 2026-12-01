@@ -149,8 +149,8 @@ export function sendAnim(data) {
     net.ws.send(JSON.stringify({ type: 'anim', ...data }));
   }
 }
-/** Tell the world's flight recorder that this WebGL client refused a shader over the world's budget (agents read it with
- *  world_debug; realize/shaderbudget.js). Service lane: never logged. Returns whether it went. */
+/** Reports a shader this client refused over the world's budget to the world's flight recorder (`shader-refused`, a
+ *  service-lane message, never logged). Returns whether it was sent. */
 export function sendShaderRefused(r) {
   if (!(net.joined && net.ws?.readyState === 1)) return false;
   net.ws.send(JSON.stringify({ type: 'shader-refused', ...(r.id != null ? { id: String(r.id) } : {}), what: String(r.what ?? '').slice(0, 80), vs: r.vs | 0, fs: r.fs | 0, budget: r.budget | 0, ...(r.sky ? { sky: true } : {}) }));

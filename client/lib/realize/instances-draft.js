@@ -18,8 +18,6 @@ import { meshes } from './material_draft.js';
 registerDraft(INSTANCES, { title: 'Instances', summary: 'draw it many times: copies placed by hand, or scattered by a seed (a draft this client reads)', category: 'Look',
   blank: { scatter: { count: 12, shape: 'ring', radius: 4 } }, applies: (ent) => ent?.model != null || (ent?.mesh && typeof ent.mesh === 'object') });
 
-// the material a copy wears: the source's, or its plain stand-in when the shader budget refused it (the hidden source of
-// `original: false` is never drawn, so it never meets the gate and keeps the refused material; realize/shaderbudget.js)
 const drawn_ = (m) => globalThis.__syncGate?.drawable?.(m) ?? m;
 const drawn = new Map();   // id → {obj, spec, value, parts: [{inst, src, rel}], hid: [mesh], at: Matrix4 (where the ground was read), groundAt}
 const _m = new THREE.Matrix4(), _inv = new THREE.Matrix4(), _p = new THREE.Vector3(), _q = new THREE.Quaternion(), _s = new THREE.Vector3(), _t = new THREE.Matrix4();

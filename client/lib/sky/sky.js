@@ -528,7 +528,7 @@ async function renderEidoverse(a) {
   try { await ensureSkyBake(); } finally { bake.end(); }
   phase('bake');
   if (bakedActive()) await whenBakeReady();
-  if (fresh && refusedBuild !== skyApi) hideInterimSky();   // fresh only: a 1 Hz re-apply must not hide a size swap's gradient (nor the stand-in for a refused build)
+  if (fresh && refusedBuild !== skyApi) hideInterimSky();   // fresh only: a 1 Hz re-apply must not hide a size swap's gradient
   resolveSkyWarm();
 }
 
@@ -561,7 +561,7 @@ async function finishSky(api) {
     try { await ensureSkyBake(); } catch (e) { report('sky bake', e); } finally { late.end(); }
     if (bakedActive()) await whenBakeReady();
     if (skyApi !== api) return;
-    if (refusedBuild === api) return keepRefusedRung(api);   // the late bake refused: the fall owns the sky
+    if (refusedBuild === api) return keepRefusedRung(api);
   }
   if (!bakedActive()) releaseLiveDomes();   // compiled above: safe to show
   interimFor = null;
@@ -571,8 +571,6 @@ async function finishSky(api) {
   if (!BAKED_TIERS[cloudQuality] && capPrebuiltFor !== api) prebuildCapBakeWhenHeadset(api);   // a build that wasn't under the splash
 }
 
-// a build the shader budget refused: falling to cloudless, the gradient stays up until the rebuild replaces it; on the
-// gradient rung it stays for the visit, and the sky counts as arrived
 function keepRefusedRung(api) {
   if (refusedRung !== 'gradient' || skyApi !== api) return;
   interimFor = null;
@@ -657,7 +655,6 @@ async function worldSettled() {
 // xr.js's entry curtain and by `arriving` above.
 let swapping = 0, busyShown = false;
 function announceBusy() {
-  // the gradient as the shader budget's last rung is the sky, not a sky still arriving
   const b = (interimSkyShown() && !(refusedRung === 'gradient' && refusedBuild === skyApi)) || swapping > 0 || bakedRefreshing();
   if (b !== busyShown) { busyShown = b; bus.emit('sky-busy', b); }
 }
@@ -710,7 +707,7 @@ async function swapTierInner(from, to) {
     bakePending = true;
     try { await ensureSkyBake(); } catch (e) { report('sky tier swap', e); }
     if (bakedActive()) await whenBakeReady();
-    if (refusedBuild === api) return false;   // over the shader budget: the fall to cloudless owns the sky (keep the gradient up)
+    if (refusedBuild === api) return false;
     // a newer choice arrived while this baked: the queued swap owns the sky now, so leave the gradient/hold up for it
     if (skyApi !== api) return false;
     if (cloudQuality !== to) return 'superseded';
@@ -730,7 +727,7 @@ async function swapTierInner(from, to) {
     bakePending = true;
     try { await ensureSkyBake(); } catch (e) { report('sky tier swap', e); }
     if (bakedActive()) await whenBakeReady();
-    if (refusedBuild === api) return false;   // over the shader budget: the fall to cloudless owns the sky
+    if (refusedBuild === api) return false;
     if (skyApi !== api) return false;
     if (cloudQuality !== to) return 'superseded';
     if (!bakedActive()) releaseLiveDomes();
@@ -840,14 +837,8 @@ async function buildSky(a, world, wantAudio) {
 
 }
 
-// ---------------------------------------------------------------- the shader budget (WebGL: render/syncgate.js)
-// The sky is refused like any shader (Rab, 2026-12-01: "just set the budget, this will fail, and it will pass when it
-// gets fixed"). Refused, a clouded tier falls to cloudless for this visit (the user's saved choice stays), and a
-// refused cloudless bake falls to the interim gradient, which always fits. Never a black dome: a refused bake throws
-// before it draws (sky_baked.js), and nothing attaches or adopts a target it didn't paint. When the library's sky
-// shrinks under the budget, the same code keeps the clouds, with nothing to undo.
-let refusedBuild = null;   // the sky build (skyApi) one of whose programs the budget refused
-let refusedRung = null;    // what it fell to: 'cloudless' | 'gradient'
+let refusedBuild = null;
+let refusedRung = null;
 function skyRoleOf(mat) {
   const s = skyInner; if (!s || !mat) return null;
   if (s._envBake?.scene?.children?.[0]?.material === mat || bakedDomeObject()?.material === mat) return 'bake';
@@ -858,27 +849,21 @@ function skyRoleOf(mat) {
 function onShaderRefused(rec) {
   const role = skyRoleOf(rec.material); if (!role) return false;
   rec.sky = true;
-  // a small part of the sky (stars, the gradient itself), or a live dome on the cloudless tier (its bake is the sky):
-  // not drawn, and no plain stand-in
   if (role === 'other' || (role === 'dome' && cloudQuality === 'off')) return true;
   const api = skyApi;
   if (refusedBuild === api) return true;
   refusedBuild = api;
   const kb = Math.ceil(Math.max(rec.vs, rec.fs) / 1000), lim = rec.budgetKB;
-  // the world's owner set the limit below the engine's default: a smaller engine sky may still not fit, so no promise
-  // …or the page set its own with ?shaderkb (a lab knob): then that is the limit to name
   const g = globalThis.__syncGate, def = g?.defaultKB ?? 256, lowered = lim < def, pageOwn = g?.budgetSource === 'param';
   const whose = pageOwn ? `this page's WebGL limit of ${lim} KB per shader, set with ?shaderkb` : `this world's WebGL limit of ${lim} KB per shader, which its owner set below the engine's default of ${def} KB`;
   if (cloudQuality !== 'off') {
     refusedRung = 'cloudless';
-    // the VR cap's pending flip and its restore at exit would only bring the refused tiers back
     clearCapWait(); heldQuality = null; if (xrCappedFrom) { xrCappedFrom = null; bus.emit('cloud-cap', null); }
     teeNow(`[sky] the ${cloudQuality} cloud shader (${kb} KB) is over this world's shader budget (${lim} KB, WebGL): cloudless for this visit`);
     cloudsOffByLimit = true;
     bus.emit('sky-degraded', { msg: lowered || pageOwn
       ? `Clouds are off on this visit. The cloud shader is ${kb} KB, over ${whose}.`
       : `Clouds are off on this visit. The engine's own cloud shader is ${kb} KB, over the WebGL limit of ${lim} KB per shader. The clouds come back when a smaller sky ships with the engine.`, shader: true });
-    // capFlip: in a headset too (held until exit, the sky would stay undrawn meanwhile)
     setTimeout(() => { if (skyApi === api) setCloudQuality('off', { persist: false, capFlip: true }).catch((e) => report('sky cloudless (shader budget)', e)); }, 0);
   } else {
     refusedRung = 'gradient';
@@ -891,11 +876,10 @@ function onShaderRefused(rec) {
   return true;
 }
 globalThis.__syncGate?.responders?.push(onShaderRefused);
-/** Probes: what the budget did to the sky, or null. */
-/** The sky panel: the clouds are off because the shader budget refused them, not by the viewer's choice (on the gradient
- *  rung too, where the cloudless sky was refused as well). */
 let cloudsOffByLimit = false;
+/** Whether the clouds are off because the shader budget refused them. */
 export const cloudsOffByBudget = () => cloudsOffByLimit && cloudQuality === 'off';
+/** What the shader budget did to the sky: {rung: 'cloudless' | 'gradient', current}, or null. */
 export const skyShaderRefusal = () => (refusedBuild ? { rung: refusedRung, current: refusedBuild === skyApi } : null);
 
 // Once per build, after the log's sky verb has been applied: bake the environment (on baked tiers this same bake is
@@ -912,7 +896,6 @@ async function ensureSkyBake() {
   let posted = false, baked = false;
   const post = ({ ok }) => {
     if (posted) return; posted = true;
-    // refused over the shader budget: the target was never painted; the fall (onShaderRefused) owns the sky now
     if (refusedBuild === api) { tee(`[sky] bake for ${tier} not attached: its shader was refused (${refusedRung === 'gradient' ? 'the gradient stands in' : 'falling to cloudless'})`); return; }
     if (ok) {
       lastBakeHours = nowHours();
@@ -1028,7 +1011,7 @@ async function runEnvBake() {
   let called = false;
   const adopt = ({ ok }) => {
     if (called) return; called = true;
-    if (!ok || refusedBuild === api) return;   // refused over the shader budget: its target was never painted
+    if (!ok || refusedBuild === api) return;
     api.enableReflections?.({});   // the engine rebaked into its own target: re-point, then re-adopt
     adoptEnvironment();
   };

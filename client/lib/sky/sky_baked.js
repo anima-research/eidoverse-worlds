@@ -219,7 +219,6 @@ export async function bandedBakeRender(r, bakeScene, bakeCam, target, { cloudPas
       // and linked: a giant program syncgate.js deferred may still be linking, and drawing now would leave the dome black
       const tl = performance.now();
       await globalThis.__syncGate?.whenGiantLinked?.();
-      // refused over the shader budget (render/syncgate.js): its draws would be skipped and the target left black
       if (globalThis.__syncGate?.isRefused?.(bakeMat)) throw Object.assign(new Error('the bake shader is over the shader budget (not drawn)'), { shaderRefused: true });
       const waited = performance.now() - tl;
       tee(`[sky] band bake: compiled in ${(performance.now() - tc).toFixed(0)} ms${waited > 50 ? ` (waited ${waited.toFixed(0)} ms for a deferred link)` : ''}, ${meshes.length} bands to draw`); }

@@ -1,10 +1,4 @@
 import { suite } from "../gate/suite.ts";
-// shader-refused-test — the REAL "shader-refused" handler (server/messages.ts): a WebGL client that refused a shader over
-// the world's budget (@world.capacity.shaderKB) puts one `shader` line in the world's flight recorder, which is what an
-// agent reads with world_debug. The client's claim is cut to numbers and a sanitized, quoted name; a claim with no budget
-// or not over it is dropped; the same shader is recorded once per world per 10 minutes; each connection is capped. The
-// sky's line never suggests raising the limit (a raise is what brings the freeze back).
-//   BUN_RUNTIME_TRANSPILER_CACHE_PATH=0 bun test/server/shader-refused-test.ts
 const OWN_WORLDS = require('node:fs').mkdtempSync(require('node:path').join(require('node:os').tmpdir(), 'shader-refused-'));
 process.env.WORLDS_DIR = OWN_WORLDS;
 process.env.JOIN_TOKEN ??= 'test-door';
@@ -18,7 +12,7 @@ try {
   const world = mkWorld();
   const ctx = (id: string, w = world): any => ({ c: { id, world: w, spectator: false }, ws: { send() {} }, now: Date.now(), expel() {} });
   const send = (c: any, m: any) => MESSAGES['shader-refused'](c, { type: 'shader-refused', ...m });
-  let fsN = 400000;   // a distinct shader each time, where a row isn't about the dedup
+  let distinctFs = 400000;
   const a = ctx('u-a');
   send(a, { id: 'crate-1', what: 'Mesh lamp MeshStandardNodeMaterial', vs: 5200, fs: 312345, budget: 256 });
   const l = rec.at(-1);
@@ -37,15 +31,15 @@ try {
   send(a, { id: 'w%3Ax', what: 'escaped', vs: 1000, fs: 300002, budget: 256 });
   check('SR6 a claim its own numbers don\'t support (under its budget, or no budget at all) is not recorded; an escaped id is kept', rec.length === k + 1 && rec.at(-1).id === 'w%3Ax', rec.slice(k));
   const before = rec.length;
-  for (let i = 0; i < 20; i++) send(a, { what: 'x', fs: fsN++, vs: 1, budget: 256 });
+  for (let i = 0; i < 20; i++) send(a, { what: 'x', fs: distinctFs++, vs: 1, budget: 256 });
   check('SR3 at most 10 lines in any 10 s per connection', rec.length - before === 7, { added: rec.length - before });
   const b = ctx('u-b');
-  for (let i = 0; i < 40; i++) send(b, { what: "y", fs: fsN++, vs: 1, budget: 256 });
+  for (let i = 0; i < 40; i++) send(b, { what: "y", fs: distinctFs++, vs: 1, budget: 256 });
   check('SR4 another connection has its own allowance', rec.filter((x) => x.who === 'u-b').length === 10);
   { // SR7: 32 a connection in all, however slowly they come
     const realNow = Date.now; let t = realNow();
     Date.now = () => t;
-    try { const d = ctx('u-d'); for (let i = 0; i < 50; i++) { t += 2000; send(d, { what: 'z', fs: fsN++, vs: 1, budget: 256 }); }
+    try { const d = ctx('u-d'); for (let i = 0; i < 50; i++) { t += 2000; send(d, { what: 'z', fs: distinctFs++, vs: 1, budget: 256 }); }
       check('SR7 at most 32 lines per connection, however slowly they come', rec.filter((x) => x.who === 'u-d').length === 32); }
     finally { Date.now = realNow; } }
   { // SR8–SR9: the sky, as every WebGL visitor meets it
@@ -61,9 +55,9 @@ try {
     check('SR9b …and after 10 minutes it is recorded again', rec.length === n0 + 2 && rec.at(-1).who === 'u-v9'); }
   { // SR10: a capped connection's claim doesn't silence that shader for everyone else
     const w3 = mkWorld(), e = ctx('u-e', w3), f = ctx('u-f', w3), n0 = rec.length;
-    for (let i = 0; i < 10; i++) send(e, { what: 'filler', fs: fsN++, vs: 1, budget: 256 });
-    send(e, { what: 'X', fs: 333333, vs: 1, budget: 256 });   // over e's allowance: not recorded…
-    send(f, { what: 'X', fs: 333333, vs: 1, budget: 256 });   // …so f's honest report of it must be
+    for (let i = 0; i < 10; i++) send(e, { what: 'filler', fs: distinctFs++, vs: 1, budget: 256 });
+    send(e, { what: 'X', fs: 333333, vs: 1, budget: 256 });
+    send(f, { what: 'X', fs: 333333, vs: 1, budget: 256 });
     check('SR10 a report over its connection\'s allowance doesn\'t mark the shader as seen: another visitor\'s report of it is still recorded', rec.slice(n0).some((x) => x.who === 'u-f' && x.fs === 333333)); }
   { // SR11: the seen-map stays bounded however many distinct shaders arrive inside 10 minutes
     const w4 = mkWorld();

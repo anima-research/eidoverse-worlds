@@ -26,7 +26,7 @@ export const skyPreviewing = () => S.previewing;
 export const skyRendering = () => S.rendering;
 export const skyDegraded = () => S.degraded;
 export const getCloudQuality = () => S.cloudQuality;
-export const cloudsOffByBudget = () => S.cloudsOffByBudget ?? false;   // the shader budget refused the clouds (sky.js)
+export const cloudsOffByBudget = () => S.cloudsOffByBudget ?? false;
 export const getCloudChoice = () => S.choice ?? S.cloudQuality;
 export const setCloudQuality = (v) => { S.cloudQuality = v; S.choice = null; };
 export const cloudCap = () => S.cap;

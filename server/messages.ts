@@ -70,23 +70,18 @@ export function relayLossy(w: Pick<World, "clients">, msg: unknown, except?: Cli
   const data = JSON.stringify(msg);
   for (const t of w.clients) if (t !== except && (t.ws.getBufferedAmount?.() ?? 0) <= FRAME_SKIP_BUFFERED) t.ws.send(data);
 }
-/** At most 10 shader-refused lines in any 10 s and 32 in any 10 minutes per identity per world (a page sends one per
- *  refused material): by identity, so a reconnect buys no fresh allowance (a guest is a fresh identity per connection). */
 const SHADER_WINDOW_MS = 600_000, SHADER_KEYS_MAX = 512;
 const shaderReports = new WeakMap<World, Map<string, number[]>>();
 function admitShaderReport(w: World, c: Client, now = Date.now()): boolean {
   let m = shaderReports.get(w); if (!m) shaderReports.set(w, (m = new Map()));
   const ts = (m.get(c.id) ?? []).filter((t) => now - t >= 0 && now - t < SHADER_WINDOW_MS);
-  m.delete(c.id);   // re-inserted below: the map stays in order of last use, so the oldest is the first to go
+  m.delete(c.id);
   const ok = ts.filter((t) => now - t < 10_000).length < 10 && ts.length < 32;
   if (ok) ts.push(now);
   m.set(c.id, ts);
   if (m.size > SHADER_KEYS_MAX) m.delete(m.keys().next().value!);
   return ok;
 }
-/** …and the same shader once per world per 10 minutes, whoever reports it: every WebGL visitor meets the same refused
- *  sky, and the 300-entry ring is shared with the authority's own refusals. At most SHADER_KEYS_MAX shaders are
- *  remembered per world, the oldest dropped first (insertion order: no scan). */
 const shaderSeen = new WeakMap<World, Map<string, number>>();
 function shaderSeenRecently(w: World, key: string, now = Date.now()): boolean { const at = shaderSeen.get(w)?.get(key); return at != null && now - at >= 0 && now - at < SHADER_WINDOW_MS; }
 function markShaderSeen(w: World, key: string, now = Date.now()): void {
@@ -94,7 +89,7 @@ function markShaderSeen(w: World, key: string, now = Date.now()): void {
   m.delete(key); m.set(key, now);
   if (m.size > SHADER_KEYS_MAX) m.delete(m.keys().next().value!);
 }
-/** Tests: how many shaders a world's seen-map holds. */
+/** How many recently seen shaders a world remembers (at most SHADER_KEYS_MAX). */
 export const shaderSeenSize = (w: World): number => shaderSeen.get(w)?.size ?? 0;
 export const MESSAGES: Record<string, (ctx: MsgCtx, msg: any) => void> = {
   "history": ({ c, ws, now, expel }, msg) => {
@@ -372,24 +367,18 @@ export const MESSAGES: Record<string, (ctx: MsgCtx, msg: any) => void> = {
   // the broker: roaming renderers, PNG validation, the generation check)
   "capture-capabilities": ({ c }, msg) => { if (c.world) screenshots.configure(c, msg.capture); },
   "capture-result": ({ c }, msg) => { screenshots.receive(c, msg); },
-  // a WebGL client refused a shader over the world's shader budget (@world.capacity.shaderKB; client/lib/render/syncgate.js):
-  // one line in the flight recorder, so an agent learns it as a viewer does from their chip (world_debug, kind 'shader').
-  // The client's claim, never logged; numbers and a sanitized name only, and capped per identity per world.
   "shader-refused": ({ c }, msg) => {
     if (!c.world) return;
     const n = (v: unknown, top: number) => { const x = Number(v); return Number.isFinite(x) && x >= 0 ? Math.min(Math.round(x), top) : 0; };
     const kb = (chars: number) => Math.ceil(chars / 1000);
-    const id = typeof msg.id === "string" && /^[\w:@./%-]{1,64}$/.test(msg.id) ? msg.id : null;   // % : an escaped id (shared/protocol/names.js)
+    const id = typeof msg.id === "string" && /^[\w:@./%-]{1,64}$/.test(msg.id) ? msg.id : null;   // %: an escaped id (shared/protocol/names.js)
     const what = String(msg.what ?? "").replace(/[^\w .:/-]/g, "").replace(/\s+/g, " ").trim().slice(0, 80) || "a shader";
     const fs = n(msg.fs, 1e9), vs = n(msg.vs, 1e9), budget = n(msg.budget, 1e9), sky = msg.sky === true;
-    // no budget, or not over it: not a refusal
     if (budget < 1 || Math.max(fs, vs) <= budget * 1000) return;
-    // seen is marked only once the line is recorded: a claim over its connection's allowance silences nobody
-    const key = `${sky ? "sky" : `${id ?? ""}|${what}`}|${fs}|${vs}`;   // the thing is part of the shader's identity
+    const key = `${sky ? "sky" : `${id ?? ""}|${what}`}|${fs}|${vs}`;
     if (shaderSeenRecently(c.world, key) || !admitShaderReport(c.world, c)) return;
     markShaderSeen(c.world, key);
     const size = kb(Math.max(fs, vs));
-    // the sky is the engine's own: raising the limit would only bring the freeze back, so the line never suggests it
     c.world.debug("shader", { who: c.id, ...(id ? { id } : {}), fs, vs, budget, ...(sky ? { sky: true } : {}),
       line: sky
         ? (budget < SHADER_KB
