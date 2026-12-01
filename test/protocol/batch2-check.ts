@@ -75,7 +75,7 @@ const MUTANTS: [string, string, string, string, string[]][] = [
   ["credits count change entries, not acts (a refused act changed nothing)", "shared/credits.js", "const ops = caused.get(e.seq); if (!ops) continue;", "const ops = caused.get(e.seq) ?? (e.body?.refused ? [{ verb: e.verb, id, comp: \"label\" }] : null); if (!ops) continue;", ["C2"]],
   ["credits: play isn't authorship", "shared/credits.js", "if (!BUILDING.has(verb)) continue;", "", ["C3"]],
   ["credits: moves group into sessions", "shared/credits.js", "if (last && last.by === by && last.what === what && ts - last.at < SESSION_MS) { last.at = ts; continue; }", "", ["C1"]],
-  ["CONTROL (no-op: must stay green)", "shared/says.js", "// says — what", "//  says — what", []],
+  ["CONTROL (no-op: must stay green)", "shared/says.js", "export const STORY_LOOK_MAX = 160;", "export const  STORY_LOOK_MAX = 160;", []],
 ];
 async function runSelf(tree: string, only: string[] | null, extra: string[] = []) {
   const args = ["bun", path.join(ENGINE, "test/protocol/batch2-check.ts"), "--tree", tree, ...(only ? ["--only", only.join(",")] : []), ...extra];

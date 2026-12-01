@@ -44,7 +44,7 @@ import { suite } from "../gate/suite.ts";
 import { helloOf } from "../../shared/protocol/hello.js";
 
 const root = scratch("access");
-const { ok, na, done } = suite("access-check", { quiet: true });
+const { ok, na, done, runs } = suite("access-check", { quiet: true });   // runs(ids…): --only runs just the blocks holding the rows it names
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 const W = path.join(root, "w"); fs.mkdirSync(W, { recursive: true });
@@ -118,7 +118,7 @@ ok(close.ok && removed && bob.closed === 4010 && bob.msgs.some((m) => m.type ===
   "A4 closing the door removes Bob (4010, in the door's words); the owner stays", [close.ok, bob.closed, bob.msgs.filter((m) => m.type === "error").map((m) => m.error), own.closed]);
 
 // ---- A1: invite-only ----
-{ const c = await sock(srv.port); const j = await c.join("keep", "Carl");
+if (runs("A1")) { const c = await sock(srv.port); const j = await c.join("keep", "Carl");
   ok(!j.snapshot && c.closed === 4005 && j.errors.join(" ") === "No accessible world named keep.",
     "A1 someone not listed is refused as for no world at all: world-unavailable (4005), words that say nothing more (§F F-3)", [j.errors, c.closed]); c.close();
   const r = await sock(srv.port); const jr = await r.join("keep", "Rowan", { agentToken: "tok-rowan" });
@@ -127,7 +127,7 @@ ok(close.ok && removed && bob.closed === 4010 && bob.msgs.some((m) => m.type ===
   ok(!jw.snapshot && w.closed === 4011, "A1 …and in an invite-only world the stranger can't even watch (world-unavailable: a watcher's close, as for no world)", [jw.errors, w.closed]); w.close(); }
 
 // ---- A3: per-caller visibility ----
-{ const anon = await worldsAs(srv.port), stranger = await worldsAs(srv.port, "tok-moss"), member = await worldsAs(srv.port, "tok-rowan");
+if (runs("A3")) { const anon = await worldsAs(srv.port), stranger = await worldsAs(srv.port, "tok-moss"), member = await worldsAs(srv.port, "tok-rowan");
   const geom = await fetch(`http://127.0.0.1:${srv.port}/geom?world=keep`);
   const mine = member.find((x) => x.name === "keep");
   ok(!anon.some((x) => x.name === "keep") && !stranger.some((x) => x.name === "keep") && geom.status === 404 && mine?.access === "invite-only" && mine?.you === "enter",
@@ -136,7 +136,7 @@ ok(close.ok && removed && bob.closed === 4010 && bob.msgs.some((m) => m.type ===
   ok(a0.status === 401 && a1.status === 404 && a1.body?.code === "world-unavailable" && a2.body?.you === "enter" && a3.status === 404 && a3.body?.code === "world-unavailable",
     "A3 /access: 401 anonymously; world-unavailable (404) for a stranger, as for a name with no world; enter for a member", [a0.status, a1.body, a2.body, a3.body]); }
 // ---- F23 no existence oracle: one discoverability predicate (access.ts discoverable) behind /worlds, the join, /access and redial ----
-{ // the raw bytes of a join: every message as sent, then the close code and reason; the world's name stands as <name>
+if (runs("F23-O1", "F23-O2", "F23-O3", "F23-O4", "F23-O5")) { // the raw bytes of a join: every message as sent, then the close code and reason; the world's name stands as <name>
   const rawJoin = async (world, extra = {}) => (await transcript(`ws://127.0.0.1:${srv.port}/ws`,
     (ws) => ws.send(JSON.stringify({ type: "join", hello: helloOf(), world, id: "Moss", agentToken: "tok-moss", avatar: "", replica: true, ...extra })))).join("\n").split(world).join("<name>");
   const rawAccess = async (world, bearer?) => { const r = await fetch(`http://127.0.0.1:${srv.port}/access?world=${world}`, bearer ? { headers: { authorization: `Bearer ${bearer}` } } : {});
@@ -164,7 +164,7 @@ ok(close.ok && removed && bob.closed === 4010 && bob.msgs.some((m) => m.type ===
 // F23-O7–O9 (Mica 11-05, #23 ruling 4): an interrupted conversion and an old-format world are unavailable states too. To a
 // stranger every one is a missing world's bytes (join, a watcher's redial, /access, the reads, /worlds, the upgrade request);
 // only the operator, and an old world's recognised owner, are told the specific state. Its own server, with an operator (Ivy)
-{ const attic = path.join(W, "attic"); fs.mkdirSync(attic, { recursive: true });   // a first-protocol log; Fen owns it (by name)
+if (runs("F23-O7", "F23-O8", "F23-O9", "F23-O10", "F23-O11")) { const attic = path.join(W, "attic"); fs.mkdirSync(attic, { recursive: true });   // a first-protocol log; Fen owns it (by name)
   fs.writeFileSync(path.join(attic, "log.jsonl"), [{ seq: 0, ts: 1_700_000_000_000, actor: "world", verb: "grant", args: { id: "Fen", role: "owner" } },
     { seq: 1, ts: 1_700_000_001_000, actor: "Fen", verb: "say", args: { text: "mine" } }].map((e) => JSON.stringify(e)).join("\n") + "\n");
   ok(tool(["found", "halfway", "--owner", "Ann"]).code === 0, "(F23-O7 setup) found halfway, then mark it mid-swap");
@@ -226,14 +226,14 @@ ok(close.ok && removed && bob.closed === 4010 && bob.msgs.some((m) => m.type ===
 // the old split (hidden → 4010 "isn't open to you", missing → 4005/4011 "no such world"), turns F23-O1 red
 // A3b: an unloaded world is read in its own case only, as the join door reads it (world.ts worldDirNamed); the variant
 // is only a finding on a case-insensitive filesystem (Windows, macOS): elsewhere the stat misses on its own
-{ const code = `const { doorFor } = await import(${JSON.stringify(new URL("../../server/access.ts", import.meta.url).href)});
+if (runs("A3b")) { const code = `const { doorFor } = await import(${JSON.stringify(new URL("../../server/access.ts", import.meta.url).href)});
     const fs = await import("node:fs"); const ci = fs.existsSync(${JSON.stringify(path.join(W, "KEEP"))});
     console.log(JSON.stringify({ exact: doorFor("keep") !== null, variant: doorFor("Keep") !== null || doorFor("KEEP") !== null, ci }));`;
   const r = Bun.spawnSync(["bun", "-e", code], { env: env(), timeout: 30_000, stdout: "pipe", stderr: "pipe" }); let j: any = null; try { j = JSON.parse(r.stdout.toString().trim()); } catch {}
   ok(!!j && j.exact && !j.variant, `A3b the unloaded door reader answers for a world's name in its own case only, never a case variant of it${j?.ci ? "" : " (case-sensitive filesystem here: the variant misses on its own)"}`, j ?? r.stderr.toString().slice(0, 300)); }
 
 // ---- A2: watch only ----
-{ ok((await own.req("set", { id: "@world", component: "access", value: { join: "listed", watch: "anyone" } })).ok, "(A2 setup) the door: watch only");
+if (runs("A2")) { ok((await own.req("set", { id: "@world", component: "access", value: { join: "listed", watch: "anyone" } })).ok, "(A2 setup) the door: watch only");
   const w = await sock(srv.port); const jw = await w.join("keep", "Carl", { spectate: true });
   const b = await sock(srv.port); const jb2 = await b.join("keep", "Carl");
   const list = (await worldsAs(srv.port)).find((x) => x.name === "keep");
@@ -243,13 +243,13 @@ ok(close.ok && removed && bob.closed === 4010 && bob.msgs.some((m) => m.type ===
   await own.req("set", { id: "@world", component: "access", value: { join: "listed" } }); }
 
 // ---- A6: until's rules ----
-{ const past = await own.req("set", { id: "@world", component: `roles:${ids.Pip}`, value: { role: "member", until: Date.now() - 1000 } });
+if (runs("A6")) { const past = await own.req("set", { id: "@world", component: `roles:${ids.Pip}`, value: { role: "member", until: Date.now() - 1000 } });
   const onOwner = await own.req("set", { id: "@world", component: `roles:${ids.Pip}`, value: { role: "owner", until: Date.now() + 60_000 } });
   ok(!past.ok && past.refused?.code === "bounds" && !onOwner.ok && /ownership never expires/.test(onOwner.refused?.reason ?? ""),
     "A6 until is refused in the past, and on an owner", [past.refused, onOwner.refused]); }
 
 // ---- A5: a timed grant ----
-{ // G6-091: Pip is listed and in before the grant is timed, so a slow join can't spend its window. (#376 review 17) The window
+if (runs("A5")) { // G6-091: Pip is listed and in before the grant is timed, so a slow join can't spend its window. (#376 review 17) The window
   // is 5 s, scaled: the sweep (every 250 ms here) warns only before the end, so one stalled past it skips the warning, rightly
   const GRANT_MS = 5000 * WAIT_SCALE;
   const pre = await own.req("set", { id: "@world", component: `roles:${ids.Pip}`, value: { role: "member" } });
@@ -264,7 +264,7 @@ ok(close.ok && removed && bob.closed === 4010 && bob.msgs.some((m) => m.type ===
     [pre.ok, set.ok, jp.errors, told, p.closed, ended?.body, p.msgs.filter((m) => m.type === "notice" || m.type === "error").map((m) => m.text ?? m.error)]); }
 
 // ---- A7: a reset keeps an invite-only world's door and the people it lists ----
-{ const first = () => fs.readFileSync(path.join(W, "keep", "world.jsonl"), "utf8").split("\n")[0];   // the genesis: a reset writes a new one
+if (runs("A7", "A7b")) { const first = () => fs.readFileSync(path.join(W, "keep", "world.jsonl"), "utf8").split("\n")[0];   // the genesis: a reset writes a new one
   const g0 = first(), k0 = own.msgs.length; own.raw({ type: "world-reset", name: "keep" });
   await tryUntil("the reset answers (or the owner's socket closes)", () => own.closed != null || own.msgs.slice(k0).some((m) => m.type === "world-reset" || m.type === "error"), { ms: 6000, step: 50 });
   await sleep(400);
@@ -288,9 +288,9 @@ ok(close.ok && removed && bob.closed === 4010 && bob.msgs.some((m) => m.type ===
   const back = await own.req("set", { id: "@world", component: "access", value: access });
   ok(back?.ok, "(A7b) keep's invite-only door is put back for what follows", back?.refused); }
 
-// ---- A8 (setup, loaded): Moss and Wren are listed; Moss is banned, Wren kicked (R 10-28: a kick bars nothing) ----
+// ---- A8 (setup, loaded; A11 and A12 read it too): Moss and Wren are listed; Moss is banned, Wren kicked (R 10-28: a kick bars nothing) ----
 const geomAs = async (port, world, bearer) => (await fetch(`http://127.0.0.1:${port}/geom?world=${world}`, { headers: { authorization: `Bearer ${bearer}` } })).status;
-{ const lm = await own.req("set", { id: "@world", component: `roles:${ids.Moss}`, value: { role: "member" } });
+if (runs("A8", "A11", "A12", "A12b")) { const lm = await own.req("set", { id: "@world", component: `roles:${ids.Moss}`, value: { role: "member" } });
   const lw = await own.req("set", { id: "@world", component: `roles:${ids.Wren}`, value: { role: "member" } });
   const bm = await own.req("ban", { who: ids.Moss, reason: "A8" }), kw = await own.req("kick", { who: ids.Wren, reason: "A8" });
   const gm = await geomAs(srv.port, "keep", "tok-moss"), gw = await geomAs(srv.port, "keep", "tok-wren"), gr = await geomAs(srv.port, "keep", "tok-rowan");
@@ -299,7 +299,7 @@ const geomAs = async (port, world, bearer) => (await fetch(`http://127.0.0.1:${p
 
 // (A14 setup) Fen is listed for 2.5 s; the server is stopped BEFORE that ends, so no sweep can write the end: the log keeps the grant
 const fenUntil = Date.now() + 2500;
-{ const r = await own.req("set", { id: "@world", component: `roles:${ids.Fen}`, value: { role: "member", until: fenUntil } }); ok(r.ok, "(A14 setup) Fen holds a timed grant", r.refused); }
+if (runs("A14")) { const r = await own.req("set", { id: "@world", component: `roles:${ids.Fen}`, value: { role: "member", until: fenUntil } }); ok(r.ok, "(A14 setup) Fen holds a timed grant", r.refused); }
 own.close();
 try { srv.proc.kill(); await srv.proc.exited; } catch {}
 
@@ -312,7 +312,7 @@ const SID_NATIVE = "a".repeat(64), SID_FULL = "b".repeat(64);
 fs.writeFileSync(path.join(root, "sessions.json"), JSON.stringify({
   [SID_NATIVE]: { sub: "human:test:rowan", name: "Rowan", scopes: ["worlds:join"], exp: Date.now() + 3600_000, nativeWorld: "water" },
   [SID_FULL]: { sub: "human:test:rowan", name: "Rowan", scopes: ["worlds:join"], exp: Date.now() + 3600_000 } }));
-{ const s2 = await start();
+if (runs("A3", "A14", "A8", "A10")) { const s2 = await start();
   const anon = await worldsAs(s2.port), member = (await worldsAs(s2.port, "tok-rowan")).find((x) => x.name === "keep");
   const a1 = await accessAs(s2.port, "keep", "tok-ivy");   // a stranger (Moss is listed by now, for A8; Fen holds A14's timed grant)
   ok(!s2.dead && !anon.some((x) => x.name === "keep") && member?.loaded === false && member?.access === "invite-only" && member?.you === "enter" && a1.body?.code === "world-unavailable",
@@ -352,7 +352,7 @@ fs.writeFileSync(path.join(root, "sessions.json"), JSON.stringify({
       "A10 an old native session (nativeWorld water) reads another world as its account does (/geom 200, on /worlds, /access enter): no per-world fence",
       { geom: [gN, gF], map: [mapN.map((x) => x.name), mapF.map((x) => x.name)], access: [aN, aF] }); }
   try { s2.proc.kill(); await s2.proc.exited; } catch {} }
-{ // A11 (review of PR #260; server/requestwire.ts operator-repair): a server operator (SERVER_OPERATORS) has a NARROW, RECORDED repair capability through the
+if (runs("A11", "A11b", "A12", "A12b", "A12c")) { // A11 (review of PR #260; server/requestwire.ts operator-repair): a server operator (SERVER_OPERATORS) has a NARROW, RECORDED repair capability through the
   // authority: Fen, an operator not listed in the invite-only world, gets in (the bypass) but an ordinary write is still the
   // world's to judge; operator-repair lifts Moss's ban and lists Fen, each the operator's own act / record marked operator;
   // a non-operator's operator-repair is refused
@@ -421,7 +421,7 @@ fs.writeFileSync(path.join(root, "sessions.json"), JSON.stringify({
     { heard: heard.map((m: any) => m.type + ":" + String(m.error ?? m.text).slice(0, 60)) });
   fen.close(); row.close(); try { s3.proc.kill(); await s3.proc.exited; } catch {} }
 // ---- A13 (security review 10-18 H2): the client's address, from a trusted proxy only (pure) ----
-{ const { clientAddress } = await import("../../server/peer.ts");
+if (runs("A13", "A13b")) { const { clientAddress } = await import("../../server/peer.ts");
   const hdr = (h) => ({ headers: { get: (k) => h[k.toLowerCase()] ?? null } });
   const trusted = new Set(["127.0.0.1", "10.0.0.9"]);
   const fromProxy = clientAddress(hdr({ "x-real-ip": "203.0.113.7" }), "127.0.0.1", trusted), fromProxy2 = clientAddress(hdr({ "x-forwarded-for": "203.0.113.8, 10.0.0.9" }), "10.0.0.9", trusted, "x-forwarded-for");
@@ -439,7 +439,7 @@ fs.writeFileSync(path.join(root, "sessions.json"), JSON.stringify({
     "A13b only the header the proxy writes is read: behind an X-Forwarded-For proxy, a client's own X-Real-IP or left-hand hop is never taken; behind an X-Real-IP proxy, a client's X-Forwarded-For isn't either", { forged, chained, realThrough, xffThrough }); }
 // ---- A13e (house 6340433633): PROXY_ADDRESS_HEADER itself picks the header the routes read: the rows above name the header
 // as an argument, so nothing went through the setting. addressOf (what routes.ts and upload.ts call) in a fresh process per value
-{ const peerTs = new URL("../../server/peer.ts", import.meta.url).href;   // a file URL: a pathname is "/D:/…" on Windows
+if (runs("A13e")) { const peerTs = new URL("../../server/peer.ts", import.meta.url).href;   // a file URL: a pathname is "/D:/…" on Windows
   const probe = (env) => { const code = `const { addressOf } = await import(${JSON.stringify(peerTs)});
     const req = new Request("http://x/", { headers: { "x-real-ip": "203.0.113.7", "x-forwarded-for": "198.51.100.66, 203.0.113.8" } });
     console.log(addressOf(req, { requestIP: () => ({ address: "127.0.0.1" }) }));`;
@@ -449,7 +449,7 @@ fs.writeFileSync(path.join(root, "sessions.json"), JSON.stringify({
   ok(unset === "203.0.113.7" && xff === "203.0.113.8" && real === "203.0.113.7",
     "A13e the setting picks the header the routes read: unset or x-real-ip reads X-Real-IP, X-Forwarded-For (any case) reads its rightmost untrusted hop", { unset, xff, real }); }
 // ---- A13m: a damaged ban or sanction file is kept as it was: a later ban or mute never saves over it ----
-{ const modTs = new URL("../../server/moderation.ts", import.meta.url).href, D = fs.mkdtempSync(path.join(scratch("a13m"), "w-"));
+if (runs("A13m", "A13m2")) { const modTs = new URL("../../server/moderation.ts", import.meta.url).href, D = fs.mkdtempSync(path.join(scratch("a13m"), "w-"));
   const bans = path.join(D, ".bans.json"), sanc = path.join(D, ".addr-sanctions.json"), torn = '{"acct:u-aaaaaaaaaaaaaaaaaaaa": {"by": "op", "ts": 1, "acc';
   fs.writeFileSync(bans, torn); fs.writeFileSync(sanc, torn);
   const code = `const M = await import(${JSON.stringify(modTs)});
@@ -466,7 +466,7 @@ fs.writeFileSync(path.join(root, "sessions.json"), JSON.stringify({
   ok(r2.exitCode === 0 && /^LOCKED/m.test(out2) && fs.readFileSync(bans, "utf8") === "[]" && fs.readFileSync(sanc, "utf8") === "false",
     "A13m2 a ban or sanction file of the wrong shape (an array, a boolean) locks the door like a torn one and is kept as it was", { exit: r2.exitCode, out: out2.slice(0, 400) }); }
 // ---- A13c (review of #260): a server ban made before accounts, on an aid1 agent's bare sub, still holds (pure) ----
-{ const { restoreBans, findBan } = await import("../../server/moderation.ts");
+if (runs("A13c")) { const { restoreBans, findBan } = await import("../../server/moderation.ts");
   const was = { "old-agent": { by: "op", ts: 1, sub: "agent-7f3a" }, "old-person": { by: "op", ts: 1, sub: "discord|123" }, "namesake": { by: "op", ts: 1, name: "bob" } };
   const R = restoreBans ? restoreBans(was) : Object.fromEntries(Object.entries(was).filter(([, b]) => b.sub).map(([k, b]) => [k, { ...b, account: b.sub }]));
   const agent = findBan(R, "aid1:https://id.example.org:agent-7f3a"), person = findBan(R, "discord|123");
@@ -483,7 +483,7 @@ fs.writeFileSync(path.join(root, "sessions.json"), JSON.stringify({
 // it holds against, and by a name that account wears here; a third ban stays ----
 // ---- D12 (door, review of #260, server I14): a spectator's first sight under a 64-character name another account wears
 // is recorded as that name cut to keep a tag from its own account, never as the other account's name ----
-{ fs.writeFileSync(path.join(W, ".bans.json"), JSON.stringify({ "old-a": { by: "op", ts: 1, sub: "agent-7f3a" }, "old-b": { by: "op", ts: 1, sub: "agent-9c1d" }, "old-c": { by: "op", ts: 1, sub: "agent-5e2b" } }));
+if (runs("D12", "A13c")) { fs.writeFileSync(path.join(W, ".bans.json"), JSON.stringify({ "old-a": { by: "op", ts: 1, sub: "agent-7f3a" }, "old-b": { by: "op", ts: 1, sub: "agent-9c1d" }, "old-c": { by: "op", ts: 1, sub: "agent-5e2b" } }));
   const { directoryFor } = await import("../../server/directory.ts");
   directoryFor(W).resolve({ sub: "aid1:https://id.example.org:agent-9c1d", name: "Nine" });
   ok(tool(["found", "d12", "--owner", "Ann"]).code === 0, "(D12 setup) found d12");
@@ -506,7 +506,7 @@ fs.writeFileSync(path.join(root, "sessions.json"), JSON.stringify({
     { joins: [jb.errors, jw.errors], snapshots: [!!jb.snapshot, !!jw.snapshot], theirs, seen });
   body.close(); watch.close(); op.close(); try { s.proc.kill(); await s.proc.exited; } catch {} fs.rmSync(path.join(W, ".bans.json"), { force: true }); }
 // ---- A13d (review of #260, server I5): two worlds opening the same keys file keep each other's keys ----
-{ const { custodyAt } = await import("../../server/custody.ts");
+if (runs("A13d")) { const { custodyAt } = await import("../../server/custody.ts");
   const f = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "custody-")), "keys", "custody.json");
   const one = custodyAt(f), two = custodyAt(f);   // as livehost does, once per world, before either has minted
   const a = one.keyOf("u-aaaaaaaaaaaaaaaaaaaa", true), b = two.keyOf("u-bbbbbbbbbbbbbbbbbbbb", true), s1 = one.sequencer(), s2 = two.sequencer();
@@ -560,10 +560,10 @@ const besideKeys = (f) => fs.readdirSync(path.dirname(f)).filter((n) => n !== pa
 const scratchKeys = () => { const dir = fs.mkdtempSync(path.join(os.tmpdir(), "custody-")), f = path.join(dir, "keys", "custody.json");
   fs.mkdirSync(path.dirname(f), { recursive: true }); return { dir, f, lock: `${f}.lock`, go: path.join(dir, "go") }; };
 // A13g's child starts first, since it waits out the lock: one this process holds the whole time
-const T = scratchKeys(); holdLock(T.lock); fs.writeFileSync(T.go, "");
-const tKid = minter(T.dir, T.f, T.go, 0, 1), timedOut = resultOf(tKid);
+const T = runs("A13g") ? scratchKeys() : null; if (T) { holdLock(T.lock); fs.writeFileSync(T.go, ""); }
+const tKid = T && minter(T.dir, T.f, T.go, 0, 1), timedOut = tKid && resultOf(tKid);
 // ---- A13h: while a live process holds the lock no one mints; released, six processes minting into one keys file at once keep every key ----
-{ const { dir, f, lock, go } = scratchKeys(), N = 6, EACH = 8; holdLock(lock);
+if (runs("A13h")) { const { dir, f, lock, go } = scratchKeys(), N = 6, EACH = 8; holdLock(lock);
   const kids = Array.from({ length: N }, (_, i) => minter(dir, f, go, i, EACH, { waitMs: 120_000 }));   // held until all six start: slower than 10 s on a slow runner (Windows CI 41003901034)
   const ready = !!(await tryUntil("every minter has its handle open", () => marks(dir, "ready") === N, { ms: 60_000, step: 50 })); fs.writeFileSync(go, "");
   const met = !!(await tryUntil("every minter meets the held lock", () => marks(dir, "met-lock") === N, { ms: 60_000, step: 50 }));   // each child's own sign: it met the held lock
@@ -581,7 +581,7 @@ const tKid = minter(T.dir, T.f, T.go, 0, 1), timedOut = resultOf(tKid);
 const gonePid = await exitedPid();
 // while another (live) holds the right, the waiter leaves the stale lock; once that other has put a live lock in its place
 // (one step) and given the right back, the waiter leaves the live lock too, and mints when it's released
-{ const { dir, f, lock, go } = scratchKeys(); const stale = holdLock(lock, gonePid); holdLock(`${lock}.${stale}`);
+if (runs("A13f")) { const { dir, f, lock, go } = scratchKeys(); const stale = holdLock(lock, gonePid); holdLock(`${lock}.${stale}`);
   fs.writeFileSync(go, ""); const kid = minter(dir, f, go, 0, 1);
   const metRight = !!(await tryUntil("the waiter finds the removal right held", () => marks(dir, "met-right") === 1, { ms: 60_000, step: 50 }));   // its own sign: it found the right held
   const kept = textOf(lock).endsWith(stale), waited = kid.exitCode === null;
@@ -593,7 +593,7 @@ const gonePid = await exitedPid();
     "A13f a waiter leaves a stale lock while another holds the right to remove it, then leaves the live lock put in its place, and mints once that's released; nothing is left beside the file",
     { metRight, kept, waited, tried, live, stillWaiting, got, left: besideKeys(f) }); }
 // the waiter holds the right, and the stale lock is replaced before it removes it: the nonce it rechecks stops the removal
-{ const { dir, f, lock, go } = scratchKeys(); const stale = holdLock(lock, gonePid);
+if (runs("A13f")) { const { dir, f, lock, go } = scratchKeys(); const stale = holdLock(lock, gonePid);
   fs.writeFileSync(go, ""); const kid = minter(dir, f, go, 0, 1, { pause: true });
   const holds = !!(await tryUntil("the waiter holds the right to remove the stale lock", () => marks(dir, "holds-right") === 1, { ms: 60_000, step: 50 }));   // it holds the right to remove the stale lock, paused
   const mine = replaceLock(lock); const n0 = triesOf(dir, 0); fs.writeFileSync(path.join(dir, "resume-0"), "");
@@ -605,7 +605,7 @@ const gonePid = await exitedPid();
     { holds, tried, live, rightGone, stillWaiting, got, left: besideKeys(f) }); }
 // a stale lock whose removal right was left by a process that exited too, and a stale lock alone: a mint clears each without
 // waiting out the lock's 10 s, and leaves nothing beside the file
-{ const { custodyAt } = await import(custodyTs);
+if (runs("A13f")) { const { custodyAt } = await import(custodyTs);
   const mint = (f) => { const t0 = Date.now(); try { return { key: custodyAt(f).keyOf("u-again", true), ms: Date.now() - t0 }; } catch (e) { return { error: String(e?.message ?? e), ms: Date.now() - t0 }; } };
   const A = scratchKeys(); const stale = holdLock(A.lock, gonePid); holdLock(`${A.lock}.${stale}`, gonePid); const a = mint(A.f);
   const B = scratchKeys(); holdLock(B.lock, gonePid); const b = mint(B.f);
@@ -616,13 +616,13 @@ const gonePid = await exitedPid();
   const C = scratchKeys(); holdLock(C.lock, process.pid); const c = mint(C.f);
   ok(good(c, C), "A13f a lock naming this process, which none of its calls holds (a restart got its old pid back), is taken over without the 10 s wait", { ...c, left: besideKeys(C.f) }); }
 // ---- A13g: …the refusal that ends the wait: after its 10 s by the child's own clock, naming the lock and its holder ----
-{ const met = !!(await tryUntil("A13g's child meets the held lock", () => marks(T.dir, "met-lock") === 1, { ms: 60_000, step: 50 })), metAt = met ? fs.statSync(path.join(T.dir, "met-lock-0")).mtimeMs : Date.now();
+if (runs("A13g")) { const met = !!(await tryUntil("A13g's child meets the held lock", () => marks(T.dir, "met-lock") === 1, { ms: 60_000, step: 50 })), metAt = met ? fs.statSync(path.join(T.dir, "met-lock-0")).mtimeMs : Date.now();
   const got = await Promise.race([timedOut, sleep(Math.max(0, metAt + 30_000 - Date.now())).then(() => ({ hung: true }))]);
   if (got.hung) tKid.kill();
   ok(met && typeof got.error === "string" && got.error.includes(T.lock) && got.error.includes(`by process ${process.pid}`) && /held .* for 10 s/.test(got.error) && got.ms >= 9_500 && !keysIn(T.f).holders,
     "A13g a mint that waits on a lock a live process holds gives up after its 10 s, naming the lock and its holder, and mints nothing", { met, got });
   fs.rmSync(T.lock, { force: true }); }
-{ // A9 (final review M1): an invite-only door is not opened by default-role / role-defs powers handed to everyone
+if (runs("A9")) { // A9 (final review M1): an invite-only door is not opened by default-role / role-defs powers handed to everyone
   const { entryFor } = await import(path.join(ENGINE, "server/access.ts"));
   const { effectiveOf } = await import(path.join(ENGINE, "shared/protocol/roles.js"));
   // an owner, or roleIdOf caps everyone at member; the stranger holds the world's default role
@@ -642,7 +642,7 @@ const gonePid = await exitedPid();
 }
 // ---- A15–A17 (docs/decisions/WORLD-ACCESS.md, "Review (independent, 2026-10-17)"): the three bypasses that review reproduced,
 // on this protocol. A world of their own (door) and an open one (yard), on a fresh server.
-{ ok(tool(["found", "door", "--owner", "Ann"]).code === 0 && tool(["found", "yard", "--owner", "Ann"]).code === 0, "(A15 setup) found door and yard, Ann owns both");
+if (runs("A15", "A16", "A17", "B5", "B12", "B16")) { ok(tool(["found", "door", "--owner", "Ann"]).code === 0 && tool(["found", "yard", "--owner", "Ann"]).code === 0, "(A15 setup) found door and yard, Ann owns both");
   const s4 = await start();
   const ann = await sock(s4.port); const ja = await ann.join("door", "Ann");
   const who: Record<string, string> = {};
@@ -698,7 +698,7 @@ const gonePid = await exitedPid();
 //   B5  a guest's address ban holds at the reads: from the banned address /geom, /heightmap and /worlds answer as for no world
 //   B12 a person's aid1 token is no Bearer for the reads (it signs in at /auth); an agent's is
 //   B16 /library-list stays inside its directories: a sibling sharing the opt directory's name as a prefix lists nothing
-{ const pair = crypto.generateKeyPairSync("ed25519"), spki = pair.publicKey.export({ type: "spki", format: "der" });
+if (runs("B5", "B12", "B16")) { const pair = crypto.generateKeyPairSync("ed25519"), spki = pair.publicKey.export({ type: "spki", format: "der" });
   const ISSUER = `ed25519:${spki.subarray(spki.length - 32).toString("base64url")}`;
   const mint = (over) => { const now = Math.floor(Date.now() / 1000);
     const seg = Buffer.from(JSON.stringify({ v: 1, iss: "id.test", sub: "agent:quill@home.test", kind: "agent", name: "Quill", aud: "eidoverse", scopes: ["worlds:join"], iat: now, exp: now + 600, jti: crypto.randomUUID(), ...over })).toString("base64url");
@@ -728,7 +728,7 @@ const gonePid = await exitedPid();
 //   B7  an unloaded world's door leaves out a torn last line (no newline), as the log's reader does
 //   B14 a timed grant that has ended in a world that can't log the end (no custody) still removes its holder at the sweep
 //   B17 a world is served in its own case only: on a case-insensitive filesystem "KEEP" is not "keep" (a second authority)
-{ const P = fs.mkdtempSync(path.join(root, "pure-")), PW = path.join(P, "worlds");
+if (runs("B7", "B14", "B17", "B17u")) { const P = fs.mkdtempSync(path.join(root, "pure-")), PW = path.join(P, "worlds");
   const line = (join) => JSON.stringify({ kind: "change", op: "set", body: { id: "@world", comp: "access", value: { join } } });
   // a world's genesis first: a directory with none is no saved world, and has no door (access.ts doorFor, F23 11-05)
   const GENESIS = JSON.stringify({ kind: "genesis", actor: "system", ts: 1, body: { dialect: "eidoverse-log", v: 4, nonce: "b7", owners: [[], []], sequencer: "ed25519:b7" } });
@@ -770,7 +770,7 @@ const gonePid = await exitedPid();
     "B17u with node:fs folding case (as on Windows/macOS: existsSync finds keep/ for KEEP), worldDirNamed and worldExists answer for keep in its own case only", { u, exit: ru.exitCode, err: ru.stderr.toString().slice(-300) }); }
 // ---- A13n (R 11-03 "b"): a ban or sanction file the server can't read LOCKS the door: the owner, an operator
 // and a role holder still join; a stranger and an unlisted account are refused with the plain reason; the operator's list says LOCKED
-{ const BJ = path.join(W, ".bans.json"), SJ = path.join(W, ".addr-sanctions.json"), torn = '{"acct:u-aaaaaaaaaaaaaaaaaaaa": {"by": "op", "ts": 1, "acc';
+if (runs("A13n")) { const BJ = path.join(W, ".bans.json"), SJ = path.join(W, ".addr-sanctions.json"), torn = '{"acct:u-aaaaaaaaaaaaaaaaaaaa": {"by": "op", "ts": 1, "acc';
   ok(tool(["found", "lockt", "--owner", "Ann"]).code === 0, "(A13n setup) found lockt, Ann owns it, open to anyone");
   const LOCKED = /can't read its ban list right now/;
   const run = async (which) => {

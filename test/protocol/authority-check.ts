@@ -44,7 +44,7 @@ import { addSocket } from "../../shared/requests.js";
 const root = scratch("door");
 // lab worlds name people by bare test names; the directory a real server has would know them (roles:<key> checks it)
 const LABKIND = (_id: string) => "human";
-const { ok, done } = suite("authority-check", { quiet: true });
+const { ok, done, runs } = suite("authority-check", { quiet: true });   // runs(ids…): --only runs just the blocks holding the rows it names
 const code = (r: any) => r?.refused?.code;
 const clock = labClock();
 const callAt = (world: string) => (actor, verb, args = {}) => { clock.advance(100); return request(openWorld(root, world), actor, verb, args); };
@@ -56,14 +56,14 @@ const DOORKEYS = () => { const cu = custodyAt(root + "keys/custody.json"); retur
 // ---- N: names ----
 ok(encName("0abc") !== encName("n0abc"), "N1 encName('0abc') and encName('n0abc') differ (the lab gave both 'n0abc')", [encName("0abc"), encName("n0abc")]);
 ok(encName("n0abc") === "n0abc" && encName("0abc").startsWith("x--"), "N2 a valid component name is kept; an invalid one is always escaped", [encName("n0abc"), encName("0abc")]);
-for (const s of ["Hesperus", "anon-3", "x--41", "h--zz", "é☃", "0abc", "a".repeat(64), "a".repeat(65), "Marigold Thorne", "__proto__"])
+if (runs("N3")) for (const s of ["Hesperus", "anon-3", "x--41", "h--zz", "é☃", "0abc", "a".repeat(64), "a".repeat(65), "Marigold Thorne", "__proto__"])
   ok(dec(enc(s)) === s || (enc(s).startsWith("h--") && dec(enc(s)) === null), `N3 dec(enc(${JSON.stringify(s).slice(0, 20)})) gives it back (or says it was hashed)`, [enc(s), dec(enc(s))]);
 // N3b: an id the view can't decode (h--, a hash) is what the reader holds and sends back: encoding it again must give it
 // unchanged, or a thing with a long imported name can't be addressed from what the view shows
-{ const long = "Ω".repeat(40), id = enc(long);
+if (runs("N3b")) { const long = "Ω".repeat(40), id = enc(long);
   ok(id.startsWith("h--") && enc(id) === id && encName(encName("Ω".repeat(40))) === encName("Ω".repeat(40)) && enc("h--zz") !== "h--zz" && enc("h--" + "a".repeat(60)) !== "h--" + "a".repeat(60),
     "N3b enc keeps a hashed id (h-- and 61 hex) as it is; other h--/x-- spellings are still escaped", [id, enc(id)]); }
-{ const seen = new Map(); let clash = null;
+if (runs("N4")) { const seen = new Map(); let clash = null;
   for (let i = 0; i < 3000 && !clash; i++) { const s = (i % 3 ? String.fromCharCode(48 + (i % 75)) : "x--") + i.toString(36) + (i % 7 ? "" : "Z");
     for (const f of [enc, encName]) { const k = `${f.name}:${f(s)}`; if (seen.has(k) && seen.get(k) !== s) clash = [s, seen.get(k), f(s)]; seen.set(k, s); } }
   ok(!clash, "N4 enc and encName are injective on 3,000 awkward names", clash); }
@@ -71,7 +71,7 @@ ok(enc("anon-3") === "anon-3" && enc("Marigold").startsWith("x--"), "N5 identiti
 
 // ---- T: the translator's name and stamp ----
 ok(TRANSLATOR !== "translate-v1@0.3" && /^eidoverse\//.test(TRANSLATOR), "T1 the engine translator has its own name (not the lab's)", TRANSLATOR);
-{ const old = [{ seq: 0, ts: 1, actor: "world", verb: "genesis", args: { v: 2, dialect: "eidoverse-log", roles: { Marigold: { role: "owner" } } } },
+if (runs("T2", "T2b", "T3", "T4", "T5")) { const old = [{ seq: 0, ts: 1, actor: "world", verb: "genesis", args: { v: 2, dialect: "eidoverse-log", roles: { Marigold: { role: "owner" } } } },
     { seq: 1, ts: 2, actor: "Marigold", verb: "spawn", args: { id: "lamp_1", lib: "a.glb", pos: [1, 0, 1] } },
     { seq: 2, ts: 3, actor: "Marigold", verb: "comp", args: { id: "lamp_1", type: "0abc", data: 1 } },
     { seq: 3, ts: 4, actor: "Marigold", verb: "comp", args: { id: "lamp_1", type: "n0abc", data: 2 } }];
@@ -89,7 +89,7 @@ ok(TRANSLATOR !== "translate-v1@0.3" && /^eidoverse\//.test(TRANSLATOR), "T1 the
 
 // ---- P: locks (PROTOCOL §7): a lock refuses every write to the thing and what's attached, for everyone, its locker
 // included; use stays open; throughLock: true lets whoever may remove it act through it ----
-{ const name = "locks";
+if (runs("P0", "P1", "P2", "P3", "P4", "P5", "P6", "P7", "P8", "P9", "P10", "P11", "P12", "P13", "P14", "P14b", "P15", "P15b", "P16", "P17", "P18", "P19", "P20", "P21", "P22", "P23", "P24", "P25", "P26", "P27", "P28", "P29", "P30", "P31", "P32", "P33", "P34", "P35", "P36", "P37", "P37b", "P37c", "P37d", "P37e", "P37f", "P37g", "P37h", "P37i", "P37j", "P42", "P43", "P44", "TR1", "TR2", "TR3", "TR4", "TR5", "TR6", "TR7", "P38", "P39", "P40", "P41", "TA1")) { const name = "locks";
   const call = callAt(name);
   const W = () => openWorld(root, name);
   call("olive", "create-world", { title: "locks" });
@@ -279,7 +279,7 @@ ok(TRANSLATOR !== "translate-v1@0.3" && /^eidoverse\//.test(TRANSLATOR), "T1 the
 // ---- NR: people's names in refusals (polish for R's first test, research 44 #3) ----
 // A name outside the identity grammar ("Marigold": capitals) is stored escaped (x--5269…). A refusal is read by a person
 // or an agent, so it says the name as the person spells it, and carries the id as a field for whoever needs to match it.
-{ const name = "names";
+if (runs("NR1", "NR2", "NR3", "NR4", "NR5", "NR6", "NR7", "NR8")) { const name = "names";
   const R = enc("Marigold");
   const call = callAt(name);
   call(R, "create-world", { title: "names" });
@@ -315,7 +315,7 @@ ok(TRANSLATOR !== "translate-v1@0.3" && /^eidoverse\//.test(TRANSLATOR), "T1 the
 // ---- UM: undo of an imported act the translation's lift-sockets rewrote (Mica 11-05, #23 ruling 1) ----
 // the whole request refuses (undo-unavailable, cause migration-transformed, naming the act and its ops) and writes no change;
 // a mixed batch never undoes its untouched ops alone; an imported act the lift left alone undoes as before
-{ const old = [{ seq: 0, ts: 1, actor: "world", verb: "genesis", args: { v: 2, dialect: "eidoverse-log" } },
+if (runs("UM0", "UM1", "UM2", "UM3", "UM4", "UM5", "UM6")) { const old = [{ seq: 0, ts: 1, actor: "world", verb: "genesis", args: { v: 2, dialect: "eidoverse-log" } },
     { seq: 1, ts: 2, actor: "ann", verb: "grant", args: { id: "ann", role: "owner" } },
     { seq: 2, ts: 3, actor: "ann", verb: "spawn", args: { id: "tbl", lib: "table", pos: [2, 0, 3] } },
     { seq: 3, ts: 4, actor: "ann", verb: "comp", args: { id: "tbl", type: "sockets", data: { perch: { pos: [0.45, 0.75, 0.25], yaw: 1.2 }, other: { pos: [-0.4, 0.75, 0] } } } },
@@ -356,7 +356,7 @@ ok(TRANSLATOR !== "translate-v1@0.3" && /^eidoverse\//.test(TRANSLATOR), "T1 the
 // ---- M: translated mounts in the authority's shape (research 37, slice 3 #3) ----
 // the authority reads transform as LOCAL to its parent: it must see a riding thing where v1 draws it, not at its unused
 // pre-mount pos
-{ const old = [{ seq: 0, ts: 1, actor: "world", verb: "genesis", args: { v: 2, dialect: "eidoverse-log" } },
+if (runs("M1", "M2", "M2b", "M3", "M4", "M5", "M6")) { const old = [{ seq: 0, ts: 1, actor: "world", verb: "genesis", args: { v: 2, dialect: "eidoverse-log" } },
     { seq: 1, ts: 2, actor: "ann", verb: "grant", args: { id: "ann", role: "owner" } },
     { seq: 2, ts: 3, actor: "ann", verb: "spawn", args: { id: "tbl", lib: "table", pos: [2, 0, 3] } },
     { seq: 2, ts: 3, actor: "ann", verb: "spawn", args: { id: "rack", lib: "table", pos: [-3, 0, 2], yaw: 0.5 } },
@@ -389,7 +389,7 @@ ok(TRANSLATOR !== "translate-v1@0.3" && /^eidoverse\//.test(TRANSLATOR), "T1 the
   ok(chk.filter((x) => x.kind === "floating" && ["box", "bell", "jar"].includes(x.id)).length === 0, "M6 …nor calls a riding thing floating", chk); }
 
 // ---- L: live world vs whole-log re-read ----
-{ const dir = root + "live/"; clock.t += 1000; let now = clock.t;
+if (runs()) { const dir = root + "live/"; clock.t += 1000; let now = clock.t;
   const w = openLive(dir, "live", { kindOf: LABKIND, now: () => now, simModels: MODELS });
   const call = (actor, verb, args = {}, step = 100) => { now += step; const r = request(w, actor, verb, args); same(`after ${verb}`); return r; };   // every request (the header's claim)
   const same = (what) => {
@@ -418,7 +418,7 @@ ok(TRANSLATOR !== "translate-v1@0.3" && /^eidoverse\//.test(TRANSLATOR), "T1 the
   ok(held === st.entities["table-1"] && !("label" in held.c), "L a state a caller holds never changes under it (copy on write)"); same("after a label"); }
 
 // ---- U: the act index (research 37, slice 3 #5): undo and wait without scanning the log ----
-{ const dir = root + "undo/"; let now = clock.t + 3000;
+if (runs("U1", "U2", "U3", "U4", "U5", "U6", "U7", "U8", "U9")) { const dir = root + "undo/"; let now = clock.t + 3000;
   const w = openLive(dir, "undo", { kindOf: LABKIND, now: () => now });
   const call = (actor, verb, args = {}) => { now += 100; return request(w, actor, verb, args); };
   const flat = (x) => JSON.stringify(Object.fromEntries(Object.entries(x).filter(([k]) => !["entries", "bad", "pt"].includes(k)).map(([k, v]) => [k, v instanceof Map ? [...v].sort((a, b) => String(a[0]).localeCompare(String(b[0]))) : v instanceof Set ? [...v].sort() : v])));
@@ -465,7 +465,7 @@ ok(TRANSLATOR !== "translate-v1@0.3" && /^eidoverse\//.test(TRANSLATOR), "T1 the
   { const X = actIndexOf(w); ok(X.purged.has(b1.act) && X.purgedOps.size === 2, "U9 the index knows both purges (an act body and a set value)", [[...X.purged], [...X.purgedOps]]); } }
 
 // ---- E: expect (§3a: a gesture settles as one act with expect on its starting values), duplicate, redo ----
-{ const dir = root + "expect/"; let now = clock.t + 6000;
+if (runs("E1", "E2", "E3", "E4", "E4b", "E5", "E6", "D1", "D2", "D3", "D4", "D5", "CA1", "CA2", "CA3", "CA4", "CA5", "CA6", "CA7", "R1", "R2", "R3")) { const dir = root + "expect/"; let now = clock.t + 6000;
   const w = openLive(dir, "expect", { kindOf: LABKIND, now: () => now });
   const call = (actor, verb, args = {}) => { now += 100; return request(w, actor, verb, args); };
   const n = () => w.entries.length;
@@ -552,11 +552,11 @@ ok(TRANSLATOR !== "translate-v1@0.3" && /^eidoverse\//.test(TRANSLATOR), "T1 the
 // ---- K: the client's own fold (shared/protocol/replica.js): adopt a cut, ingest the authority's entries; the state equals the
 // server's after every request, and the VIEW the renderer draws is recomputed from it (no v1 verbs) ----
 // review of #260: the view diff compares a timestamp exactly, and tells an absent world key from an empty one
-{ const { diffView } = await import("../../shared/viewdiff.js");
+if (runs("VD1")) { const { diffView } = await import("../../shared/viewdiff.js");
   const t0 = 1800000000000, thing = (ts) => ({ entities: { s1: { model: "crate", pos: [0, 0, 0], sound: { clip: "bell", at: ts } } } });
   const restart = diffView(thing(t0), thing(t0 + 500)), grass = diffView({ entities: {} }, { entities: {}, grass: {} });
   ok(restart.things.some((x) => x.id === "s1" && x.comp === "sound") && grass.world.includes("grass"), "VD1 a sound restamped 500 ms later is a change, and grass going from absent to {} (the default lawn) is one", { restart, grass }); }
-{ const { viewState } = await import("../../shared/protocol/view.js"); const { diffView } = await import("../../shared/viewdiff.js");
+if (runs("K1", "K2", "K7", "K3", "K4", "K5", "K6")) { const { viewState } = await import("../../shared/protocol/view.js"); const { diffView } = await import("../../shared/viewdiff.js");
   let now = clock.t + 12000; const w = openLive(root + "client/", "client", { kindOf: LABKIND, now: () => now });
   const call = (actor, verb, args = {}) => { now += 100; return request(w, actor, verb, args); };
   call("ann", "create-world", { title: "client" }); call("ann", "create", { id: "tbl", model: "table", place: { at: [0, 3] } });
@@ -595,7 +595,7 @@ ok(TRANSLATOR !== "translate-v1@0.3" && /^eidoverse\//.test(TRANSLATOR), "T1 the
   ok(digest(sv) === digest(w.state()) && sv.entities["gap-1"]?.c.label === REDACTED, "K6 wireState survives the wire both ways, a purged value still purged (not a value)", sv.entities["gap-1"]?.c); }
 
 // ---- E: a handler whose author a purge erased acts for nobody (house 6340433633 Q2) ----
-{ let now = clock.t + 7000; const w = openLive(root + "erased/", "erased", { kindOf: LABKIND, now: () => now });
+if (runs("EV1")) { let now = clock.t + 7000; const w = openLive(root + "erased/", "erased", { kindOf: LABKIND, now: () => now });
   const call = (actor, verb, args = {}) => { now += 100; return request(w, actor, verb, args); };
   call("ann", "create-world", { title: "erased" });   // a new world: newcomers build
   call("bob", "create", { id: "box", model: "crate", place: { at: [3, 3] } });
@@ -609,7 +609,7 @@ ok(TRANSLATOR !== "translate-v1@0.3" && /^eidoverse\//.test(TRANSLATOR), "T1 the
     "EV1 the purge erased whose rights installed tag: it acts for nobody (not as a newcomer, which here builds), and says why", r); }
 
 // ---- R: a per-op redaction reaches undo (review 11-05 B1: undo read the pre-rename `op` key and wrote the value back) ----
-{ let now = clock.t + 7500; const w = openLive(root + "redact-undo/", "redact-undo", { kindOf: LABKIND, now: () => now, catalogue: LAB_CATALOGUE });
+if (runs("RD1")) { let now = clock.t + 7500; const w = openLive(root + "redact-undo/", "redact-undo", { kindOf: LABKIND, now: () => now, catalogue: LAB_CATALOGUE });
   const call = (actor, verb, args = {}) => { now += 100; return request(w, actor, verb, args); };
   call("ann", "create-world", { title: "redact-undo" });
   const c = call("ann", "create", { model: "crate", place: { at: [3, 3] }, components: { label: "my phone number" } });
@@ -622,7 +622,7 @@ ok(TRANSLATOR !== "translate-v1@0.3" && /^eidoverse\//.test(TRANSLATOR), "T1 the
     "RD1 undoing the edit after a redacted value never writes that value back: the undo is refused conflict, its label skipped as purged, and 'safe' stands", { set: set.ok, u: u.refused, label: w.state().entities[id]?.c.label }); }
 
 // ---- C: an off-centre catalogue box and measured surfaces ----
-{ const cat = { get: (n) => ({ "lib/desk.glb": { label: "desk", box: [[-0.5, -0.4, -0.3], [0.7, 0.35, 0.5]], size: [1.2, 0.75, 0.8], surfaces: [{ y: 0.35, x: [-0.4, 0.6], z: [-0.2, 0.4] }] },
+if (runs("C1", "C2", "C3", "C4", "C5", "C6", "C7", "C8", "C9", "C10", "C11", "C12")) { const cat = { get: (n) => ({ "lib/desk.glb": { label: "desk", box: [[-0.5, -0.4, -0.3], [0.7, 0.35, 0.5]], size: [1.2, 0.75, 0.8], surfaces: [{ y: 0.35, x: [-0.4, 0.6], z: [-0.2, 0.4] }] },
       "lib/cup.glb": { label: "cup", box: [[-0.05, 0, -0.05], [0.05, 0.1, 0.05]], size: [0.1, 0.1, 0.1], surfaces: [] }, "lib/ghost.glb": { label: "ghost", surfaces: [] } } as any)[n], list: () => [] };
   let now = clock.t + 5000; const w = openLive(root + "cat/", "cat", { kindOf: LABKIND, now: () => now, catalogue: cat });
   const call = (actor, verb, args = {}) => { now += 100; return request(w, actor, verb, args); };
@@ -664,7 +664,7 @@ ok(TRANSLATOR !== "translate-v1@0.3" && /^eidoverse\//.test(TRANSLATOR), "T1 the
   ok(sw.ok && swp && Math.abs(swp[0] - (gt[0] + 5)) < 0.05, "C12 hang from an off-origin frame: the seat hangs under the beam's middle, not the frame's origin", { swp, beamMid: gt[0] + 5, r: sw.refused }); }
 
 // ---- SKY (review of #260): a merge that sets the sky's hours or rate restarts its clock at the merge ----
-{ const { ratedHoursAt } = await import("../../shared/forecast.js");
+if (runs("SKY1")) { const { ratedHoursAt } = await import("../../shared/forecast.js");
   let now = clock.t + 9000; const w = openLive(root + "skymerge/", "skymerge", { kindOf: LABKIND, now: () => now });
   request(w, "ann", "create-world", { title: "skymerge" });
   const sky = () => w.state().entities["@world"].c.sky; const at = () => Math.round(ratedHoursAt(sky(), now) * 1000) / 1000;
@@ -678,7 +678,7 @@ ok(TRANSLATOR !== "translate-v1@0.3" && /^eidoverse\//.test(TRANSLATOR), "T1 the
     "SKY1 a merged sky hour holds from the merge (9 then, 15 a quarter hour on at 24×), and a merged rate keeps the hour it shows (15, standing still at rate 0)", { half, afterHours, later, afterRate, stood, sky: sky() }); }
 
 // ---- V: what changed, said in the protocol's terms (the renderer reacts to these, not to v1 verbs) ----
-{ const { viewState } = await import("../../shared/protocol/view.js"); const { diffView } = await import("../../shared/viewdiff.js");
+if (runs("V1", "V2", "V3", "V4", "V5", "V6", "V7", "V8", "V9", "V10")) { const { viewState } = await import("../../shared/protocol/view.js"); const { diffView } = await import("../../shared/viewdiff.js");
   let now = clock.t + 9500; const w = openLive(root + "vdiff/", "vdiff", { kindOf: LABKIND, now: () => now });
   let held = viewState(w.state());
   const step = (actor, verb, args) => { now += 100; const r = request(w, actor, verb, args); const next = viewState(w.state()); const d = diffView(held, next); held = next; return { r, d,
@@ -706,7 +706,7 @@ ok(TRANSLATOR !== "translate-v1@0.3" && /^eidoverse\//.test(TRANSLATOR), "T1 the
   ok(diffView(held, viewState(w.state())).things.length === 0 && !diffView(held, viewState(w.state())).world.length, "V10 nothing changed says nothing"); }
 
 // ---- S3: a stretched thing in the view (R 10-04 three-axis scale; Wren's agent-lab `look` failure); S3d on: imported:<name> leftovers ----
-{ const { viewOf } = await import("../../shared/protocol/view.js");
+if (runs("S3a", "S3b", "S3c", "S3d", "S3e", "S3f", "S3g", "S3h")) { const { viewOf } = await import("../../shared/protocol/view.js");
   const { effectiveWorldTransform } = await import("../../mcpl/effective.ts");
   const rec = viewOf("bench", { model: "x.glb", transform: { pos: [1, 0, 2], q: [0, 0, 0, 1], scale: [2, 0.4, 0.4] } });
   ok(typeof rec.scale === "number" && JSON.stringify(rec.scale3) === "[2,0.4,0.4]", "S3a a stretched thing's view has `scale` as ONE number (every older reader) and scale3 beside it", rec);
@@ -808,7 +808,7 @@ ok(TRANSLATOR !== "translate-v1@0.3" && /^eidoverse\//.test(TRANSLATOR), "T1 the
 }
 
 // ---- P: the pivot component (research 52: Roblox's PivotOffset; where it turns and scales from, never moves it) ----
-{ const { editOps, inspectSchema, addOps } = await import("../../shared/editschema.js");
+if (runs("PV1", "PV2", "PV3", "PV4", "PV5", "PV6", "PV7", "PV8", "PV9", "PV10", "PV11", "PV12", "PV13", "PV14", "PV15")) { const { editOps, inspectSchema, addOps } = await import("../../shared/editschema.js");
   // the planner's ops: a set's value / a delete of the component
   const val = (r) => r.ops[0]?.verb === "set" ? r.ops[0].args.value : r.ops[0]?.verb === "delete" ? null : undefined;
   const { componentsOf, entityOf } = await import("../../shared/components.js");
@@ -851,7 +851,7 @@ ok(TRANSLATOR !== "translate-v1@0.3" && /^eidoverse\//.test(TRANSLATOR), "T1 the
   ok(r4 && r4.pos[0] === 10 && r4.pos[2] === 10, "PV15 …and with no pivot, a turn stays about the origin, as before", r4); }
 
 // ---- TN: turn {id, axis, deg, space, about} — the gizmo's rotate for agents (agent lab: Juniper #3) ----
-{ const tw = callAt("turns");
+if (runs("TN1", "TN2", "TN3", "TN4", "TN7", "TN8", "TN5", "TN6")) { const tw = callAt("turns");
   const qm = (a, b) => [a[3] * b[0] + a[0] * b[3] + a[1] * b[2] - a[2] * b[1], a[3] * b[1] - a[0] * b[2] + a[1] * b[3] + a[2] * b[0], a[3] * b[2] + a[0] * b[1] - a[1] * b[0] + a[2] * b[3], a[3] * b[3] - a[0] * b[0] - a[1] * b[1] - a[2] * b[2]];
   const aa = (x, y, z, deg) => { const h = deg * Math.PI / 360; return [x * Math.sin(h), y * Math.sin(h), z * Math.sin(h), Math.cos(h)]; };
   const same = (a, b) => Math.abs(Math.abs(a[0] * b[0] + a[1] * b[1] + a[2] * b[2] + a[3] * b[3]) - 1) < 1e-6;
@@ -875,7 +875,7 @@ ok(TRANSLATOR !== "translate-v1@0.3" && /^eidoverse\//.test(TRANSLATOR), "T1 the
   ok(code(tw("ann", "turn", { id: "plank", axis: "sideways", deg: 10 })) === "shape" && code(tw("ann", "turn", { id: "plank", axis: "x", deg: 10, space: "screen" })) === "shape" && code(tw("ann", "turn", { id: "plank", axis: "x", deg: 10, about: "pivot" })) === "shape", "TN6 a bad axis, space, or about-pivot without one is refused, naming the fix"); }
 
 // ---- UR: undo after a redo, and an undo that says what it undid (agent lab round 2, Hazel #1) ----
-{ const uw = callAt("undoredo");
+if (runs("UR1", "UR2", "UR3", "UR4", "UR5")) { const uw = callAt("undoredo");
   const px = () => openWorld(root, "undoredo").state().entities.box?.c.transform.pos[0];
   uw("ann", "create-world", { title: "undoredo" });
   uw("ann", "create", { id: "box", model: "crate", components: { transform: { pos: [0, 0, 0], q: [0, 0, 0, 1], scale: [1, 1, 1] } } });
@@ -891,7 +891,7 @@ ok(TRANSLATOR !== "translate-v1@0.3" && /^eidoverse\//.test(TRANSLATOR), "T1 the
   const again = uw("ann", "undo", { act: mv.act });
   ok(again.refused?.code === "nothing" && /already undone \(by undo \d+, then redo \d+, then undo \d+\)/.test(again.refused.reason), "UR5 undo {act} of something already undone names the chain", again.refused); }
 // UR6 (review 2.20): an act whose ops changed nothing isn't undoable: a bare undo steps over it to the act before, undo {act} of it says so
-{ const nw = callAt("noopundo"); nw("ann", "create-world", { title: "noopundo" });
+if (runs("UR6")) { const nw = callAt("noopundo"); nw("ann", "create-world", { title: "noopundo" });
   const mk = nw("ann", "create", { id: "box", model: "crate", components: { transform: { pos: [0, 0, 0], q: [0, 0, 0, 1], scale: [1, 1, 1] } } });
   const nop = nw("ann", "batch", { requests: [{ verb: "set", args: { id: "box", component: "label", value: "x" } }, { verb: "delete", args: { id: "box", component: "label" } }] });
   const u = nw("ann", "undo", {}), direct = nw("ann", "undo", { act: nop.act });
@@ -899,7 +899,7 @@ ok(TRANSLATOR !== "translate-v1@0.3" && /^eidoverse\//.test(TRANSLATOR), "T1 the
     "UR6 a request whose ops changed nothing (set + delete of a component the thing lacked) is stepped over by a bare undo, which undoes the act before; undo {act} of it says it changed nothing", { nop: nop.act, u: u.undid ?? u.refused, direct: direct.refused }); }
 
 // ---- HG: a hung thing swings from the underside of what's above it, and everyone reads the same hinge (Rowan) ----
-{ const hw = callAt("hinge");
+if (runs("HG1", "HG2", "HG3", "HG4")) { const hw = callAt("hinge");
   const { evalWholeMotion, qApply } = await import("../../shared/motioneval.js");
   hw("ann", "create-world", { title: "hinge" });
   hw("ann", "create", { id: "frame", model: "swing-frame", components: { transform: { pos: [0, 0, 0], q: [0, 0, 0, 1], scale: [1, 1, 1] } } });
@@ -922,7 +922,7 @@ ok(TRANSLATOR !== "translate-v1@0.3" && /^eidoverse\//.test(TRANSLATOR), "T1 the
 
 // ---- SW: a push (old-vs-new review 10-06 #5) — the impulse kind, reserved at the shape audit (10-16) and open again since
 // Mica 10-31 (decision row 19): a builder writes it, use swings the seat, and the v1 mapping a translated world carries ----
-{ const sw = callAt("swingpush");
+if (runs("SW1", "SW1b", "SW1c", "SW4")) { const sw = callAt("swingpush");
   sw("ann", "create-world", { title: "swingpush" });
   sw("ann", "create", { id: "frame", model: "swing-frame", components: { transform: { pos: [0, 0, 0], q: [0, 0, 0, 1], scale: [1, 1, 1] } } });
   sw("ann", "create", { id: "seat", model: "swing-seat", place: { hang: "frame", height: 0.45 } });
@@ -941,7 +941,7 @@ ok(TRANSLATOR !== "translate-v1@0.3" && /^eidoverse\//.test(TRANSLATOR), "T1 the
 
 // ---- DU: disk practice (platforms review 10-06 #5): a torn last line is cut at open, not kept as a malformed entry
 // forever; a blob whose bytes don't match its name is rewritten, not skipped forever ----
-{ const du = callAt("durable");
+if (runs("DU1", "DU2", "DU3")) { const du = callAt("durable");
   du("ann", "create-world", { title: "durable" });
   du("ann", "create", { id: "box", model: "crate", components: { transform: { pos: [1, 0, 1], q: [0, 0, 0, 1], scale: [1, 1, 1] } } });
   const lp = root + "worlds/durable.jsonl"; const n0 = openWorld(root, "durable").entries.length;
@@ -958,7 +958,7 @@ ok(TRANSLATOR !== "translate-v1@0.3" && /^eidoverse\//.test(TRANSLATOR), "T1 the
   ok(good, "DU3 putting a blob whose stored copy is torn rewrites it (it used to be skipped because the name existed)", fs.readFileSync(bf, "utf8")); }
 
 // ---- WT: a warning as a sentence (agent lab: out-of-bounds "doesn't say out of what") ----
-{ const { warningText } = await import("../../shared/protocol/refusal.js");
+if (runs("WT1", "WT2", "WT3", "WT4")) { const { warningText } = await import("../../shared/protocol/refusal.js");
   ok(warningText({ id: "box", kind: "out-of-bounds", bounds: { min: [-20, 0, -20], max: [20, 12, 20] } }) === "box is outside the world's bounds (x -20…20, y 0…12, z -20…20 m)", "WT1 out-of-bounds says which bounds");
   ok(warningText({ id: "cup", kind: "overlap", with: "x--4d617269676f6c64", by: 0.1 }) === "cup overlaps Marigold by 0.1 m", "WT2 an overlap reads as a sentence, names decoded");
   const ww = callAt("warnwords");
@@ -973,7 +973,7 @@ ok(TRANSLATOR !== "translate-v1@0.3" && /^eidoverse\//.test(TRANSLATOR), "T1 the
   ok(nt && /this is Hazel's/.test(nt.why), "WT4 the 'this is X's' note names a person, not an encoded id (x--48617a656c)", nt); }
 
 // ---- HS: where a value came from, and one thing's history (R 10-04: recent by default, deeper on request) ----
-{ const { enc } = await import("../../shared/protocol/names.js");
+if (runs("HS1", "HS1b", "HS2", "HS3", "HS4", "HS5a", "HS5", "HS6")) { const { enc } = await import("../../shared/protocol/names.js");
   const hw = callAt("histw");
   hw("ann", "create-world", { title: "histw" });
   hw("ann", "set", { id: "@world", component: "roles:" + enc("Rowan"), value: { role: "builder" } });
@@ -997,7 +997,7 @@ ok(TRANSLATOR !== "translate-v1@0.3" && /^eidoverse\//.test(TRANSLATOR), "T1 the
   ok(far.some((x) => x.by === enc("Rowan") && x.changed.includes("transform")), "HS6 …and the deep search (history paging) still finds the transform change behind the horizon", far.length); }
 
 // ---- H7 (review F3, 2026-10-05): an id is never reused by a NEW thing, but undo brings back the same thing ----
-{ let now = clock.t + 40000; const w = openLive(root + "h7/", "h7", { kindOf: LABKIND, now: () => now });
+if (runs("H7a", "H7b", "H7c", "H7d")) { let now = clock.t + 40000; const w = openLive(root + "h7/", "h7", { kindOf: LABKIND, now: () => now });
   const call = (actor, verb, args = {}) => { now += 100; return request(w, actor, verb, args); };
   call("ann", "create-world", { title: "h7" }); call("ann", "create", { id: "desk", model: "table", place: { at: [0, 3] } });
   call("ann", "create", { id: "mug", model: "crate", place: { on: "desk" } });
@@ -1011,7 +1011,7 @@ ok(TRANSLATOR !== "translate-v1@0.3" && /^eidoverse\//.test(TRANSLATOR), "T1 the
   ok(call("bob", "create", { id: "mug", model: "crate", place: { at: [6, 3] } }).refused?.code === "reused", "H7d …and after a second delete a stranger's create of a child's id is still refused"); }
 
 // LT: the light every engine shares — a spot's cone (half-angles, rad), and bounds the authority holds for any component
-{ clock.advance(100); const L = (a) => request(openWorld(root, "lights"), "ann", "set", { id: "lamp", component: "light", value: a });
+if (runs("LT1", "LT2")) { clock.advance(100); const L = (a) => request(openWorld(root, "lights"), "ann", "set", { id: "lamp", component: "light", value: a });
   request(openWorld(root, "lights"), "ann", "create-world", { title: "lights" });
   request(openWorld(root, "lights"), "ann", "create", { id: "lamp", components: { label: "lamp" } });
   ok(L({ kind: "spot", angle: 0.5, inner: 0.3, range: 8, intensity: 20 }).ok, "LT1 a spot light with its cone (glTF/Godot half-angles) is taken");
@@ -1021,7 +1021,7 @@ ok(TRANSLATOR !== "translate-v1@0.3" && /^eidoverse\//.test(TRANSLATOR), "T1 the
   ok(L({ kind: "point", color: 0x1000000 }).refused?.code === "bounds", "LT2 a color past 0xffffff is refused"); }
 // SK: sockets — a named attachment point; with a station, a person attaches by using it (chair, swing, saddle, car seat).
 // Sockets are child entities (seats: one batch of creates, [name, pos, station?] each); `sockets` names nothing (schema)
-{ clock.advance(100); const R = (actor, verb, args) => request(openWorld(root, "sockets"), actor, verb, args);
+if (runs("SK1a", "SK0", "SK1", "SK2a", "SK2", "SK3", "SK3b", "SK3c", "SK5", "SK6", "SK6b", "SK7", "SK8", "SS4", "SS5", "SS6", "SS7", "SS9", "SS8")) { clock.advance(100); const R = (actor, verb, args) => request(openWorld(root, "sockets"), actor, verb, args);
   const S = () => openWorld(root, "sockets").state();
   const seats = (actor, host, list) => R(actor, "batch", { requests: list.map(([name, pos, station]) => addSocket(host, { name }, { pos, station })) });
   const kidOf = (host, name) => Object.keys(S().entities).find((k) => S().entities[k].c.parent?.to === host && S().entities[k].c.socket?.name === name);
@@ -1098,7 +1098,7 @@ ok(TRANSLATOR !== "translate-v1@0.3" && /^eidoverse\//.test(TRANSLATOR), "T1 the
   ok(att?.anchor === "hips" && att.leaveBy === "jump" && att.pose?.by === "speed", "SS8 use {ride} answers attach with what the station does there", att); }
 const w0 = () => openWorld(root, "tier0");
 // T0 (component review, tier 0): values that would freeze or break every visitor, or wedge the world, are refused
-{ clock.advance(100); const R = (verb, args) => request(openWorld(root, "tier0"), "ann", verb, args);
+if (runs("T0a", "T0b", "T0c", "T0d", "T0e")) { clock.advance(100); const R = (verb, args) => request(openWorld(root, "tier0"), "ann", verb, args);
   R("create-world", { title: "tier0" }); R("create", { id: "hearth", model: "crate" });
   const S = (id, comp, value) => R("set", { id, component: comp, value }).refused?.code;
   ok(S("@world", "terrain", { kind: "noise", segments: 100000 }) === "bounds", "T0a terrain segments past 512 (10^10 vertices on every client) is refused");
@@ -1134,7 +1134,7 @@ const w0 = () => openWorld(root, "tier0");
   const q = w0().state().entities.hearth?.c.transform?.q;
   ok(nq.ok && Math.abs(Math.hypot(...q) - 1) < 1e-9, "T0e a non-unit quaternion is stored normalized (the authority and the renderer then agree)", q); }
 // T1 (component review, tier 1): components say what they are, where they go, and nothing the renderer reads is refused
-{ clock.advance(100); const R = (verb, args) => request(openWorld(root, "tier1"), "ann", verb, args);
+if (runs("T1a", "T1b", "T1d", "T1e")) { clock.advance(100); const R = (verb, args) => request(openWorld(root, "tier1"), "ann", verb, args);
   R("create-world", { title: "tier1" }); R("create", { id: "chair", model: "crate" });
   const S = (id, comp, value) => R("set", { id, component: comp, value });
   for (const [comp, value] of [["about", { name: "x" }], ["spawn", { pos: [0, 0, 0], radius: 2 }], ["roles:u-aaaaaaaaaaaaaaaaaaaa", { role: "builder" }], ["blueprints:foo", { name: "f" }], ["sky", { hours: 7 }]])
@@ -1146,7 +1146,7 @@ const w0 = () => openWorld(root, "tier0");
   ok(S("chair", "particles", { effect: "dust", params: { area: [2, 0.5, 2] } }).ok && S("chair", "particles", { effect: "dust", params: { area: [2, 99, 2] } }).refused?.code === "bounds", "T1e particles' area param [x,y,z] is taken, and bounded per axis");
   ok(S("chair", "particles", { effect: "fire", params: { texture: "../../etc/x.png" } }).refused?.code === "shape", "T1e a texture outside the particle library is refused"); }
 // CP (Commons parity audit (old world → new), 10-06): use with no action, the whole log's history paged and filtered, the spoken trio
-{ const R = callAt("cp");
+if (runs("CP1", "CP2", "CP3", "CP4", "CP5", "CP6", "CP7", "CP8")) { const R = callAt("cp");
   R("ann", "create-world", { title: "cp" }); R("ann", "set", { id: "@world", component: "roles:vic", value: { role: "member" } });   // vic plays, can't build (R 10-21: newcomers build in a new world)
   R("ann", "create", { id: "rock", model: "crate" });
   const u0 = R("ann", "use", { id: "rock" });
@@ -1200,7 +1200,7 @@ const w0 = () => openWorld(root, "tier0");
   ok(got?.spoken === true && got.utt === 3 && got.t0 === now - 1000, "CP8 …and a client's fold hands it on with the chat line", got); }
 // ---- CA: captions (one line of what a screen said). The rights live on the SCREEN (captioners {ids}); the tool writes
 // the bag by shared/captions.js's rules; nobody forges the bag with a plain set ----
-{ const cw = callAt("captions");
+if (runs("CC1", "CC2", "CC3", "CC4", "CC5", "CC6", "CC7", "CC8", "CC9", "CC10")) { const cw = callAt("captions");
   cw("ann", "create-world", { title: "captions" }); cw("ann", "set", { id: "@world", component: "roles:bob", value: { role: "builder" } });
   cw("ann", "set", { id: "@world", component: "roles:vic", value: { role: "member" } });   // vic plays (R 10-21: a new world's newcomers build)
   cw("ann", "create", { id: "screen", model: "crate", place: { at: [0, 0] } });
@@ -1227,7 +1227,7 @@ const w0 = () => openWorld(root, "tier0");
 
 // ---- IM: an imported world's records are carried, written by hand by an owner only (review 10-07 M1: a request could plant a guard,
 // imported-bans:<id>, imported-behavior:<name> or imported:* and wake readers that no longer mean anything) ----
-{ const iw = callAt("imported");
+if (runs("IM1", "IM1b", "IM2", "IM3")) { const iw = callAt("imported");
   iw("ann", "create-world", { title: "imported" }); iw("ann", "set", { id: "@world", component: "roles:bob", value: { role: "builder" } });
   iw("ann", "create", { id: "box", model: "crate", place: { at: [0, 0] } });
   const tries = [["box", "imported:kind", "light"], ["@world", "imported-behavior:x", { src: "store/scripts/x.js" }], ["@world", "imported-bans:u-aaaaaaaaaaaaaaaaaaaa", { reason: "x" }], ["@world", "imported:epoch", { sim: "eidosim@1.0.0" }]];
@@ -1242,7 +1242,7 @@ const w0 = () => openWorld(root, "tier0");
 
 // BZ: bounds must enclose a volume. World Settings › Places once saved {min:[0,0,0],max:[0,0,0]} on a world with none
 // (every translated world): accepted, it refused every agent move and sent every landing throw back as "lost" (audit 10-09 A).
-{ const name = "bounds-zero";
+if (runs("BZ1", "BZ2", "BZ3")) { const name = "bounds-zero";
   const call = callAt(name);
   call("olive", "create-world", { title: "bounds" });
 ok(code(call("olive", "set", { id: "@world", component: "bounds", value: { min: [0, 0, 0], max: [0, 0, 0] } })) === "shape", "BZ1 a zero-size bounds box is refused");
@@ -1251,7 +1251,7 @@ ok(call("olive", "set", { id: "@world", component: "bounds", value: { min: [-50,
 
 // ---- MS: mesh (R 10-12, primitives): a registered parametric body; it composes with a model and a light (Mica 11-04); on a
 // model-less thing it has a size to place and stack on; its physics shape is stamped from the component and re-stamped on resize
-{ const name = "mesh"; clock.t += 1000;
+if (runs("MS1", "MS2", "MS3", "MS4", "MS4b", "MS5", "MS6", "MS7", "MS8", "MS8b", "MS8c", "MS9")) { const name = "mesh"; clock.t += 1000;
   const call = callAt(name);
   const W = () => openWorld(root, name); const E = (id) => W().state().entities[id]?.c;
   call("rowan", "create-world", { title: name }); call("rowan", "set", { id: "@world", component: "roles:bob", value: { role: "builder" } });
@@ -1285,7 +1285,7 @@ ok(call("olive", "set", { id: "@world", component: "bounds", value: { min: [-50,
 }
 // ---- MS (no engine): a resized host sets its resting occupants down from above its new top (r2 S1.1: a grown host buried them);
 // a host that loses its body frees them (r2 S2.3); a socketed child is never an occupant (r2 S2.2); a no-op write re-drops nothing (r2 S2.1)
-{ const name = "mesh-noeng"; clock.t += 1000;
+if (runs("MS10", "MS10a", "MS10b", "MS10c", "MS10d", "MS10e")) { const name = "mesh-noeng"; clock.t += 1000;
   const call = callAt(name);
   const W = () => openWorld(root, name); const E = (id) => W().state().entities[id]?.c; const wy = (id) => call("bob", "measure", { id }).bounds?.min?.[1];
   call("rowan", "create-world", { title: name }); call("rowan", "set", { id: "@world", component: "roles:bob", value: { role: "builder" } });
@@ -1307,7 +1307,7 @@ ok(call("olive", "set", { id: "@world", component: "bounds", value: { min: [-50,
 }
 
 // SKE: a socket is a child entity {transform, parent: {to: host}, socket: {name, …}} (PLAN-sockets-entities 2026-10-12 §1)
-{ clock.advance(100); const R = (actor, verb, args) => request(openWorld(root, "socketents"), actor, verb, args);
+if (runs("SKE1", "SKE2", "SKE3", "SKE4", "SKE5", "SKE6")) { clock.advance(100); const R = (actor, verb, args) => request(openWorld(root, "socketents"), actor, verb, args);
   const E = (id) => openWorld(root, "socketents").state().entities[id]?.c;
   R("ann", "create-world", { title: "socketents" });
   R("ann", "create", { id: "bench", model: "crate" });
@@ -1332,7 +1332,7 @@ ok(call("olive", "set", { id: "@world", component: "bounds", value: { min: [-50,
 }
 
 // SKE8-10: the verbs read socket children (socketsOf): use, look, inspect; and a socket is never a thing a hand takes
-{ clock.advance(100); const R = (actor, verb, args) => request(openWorld(root, "socketuse"), actor, verb, args);
+if (runs("SKE8", "SKE9", "SKE10")) { clock.advance(100); const R = (actor, verb, args) => request(openWorld(root, "socketuse"), actor, verb, args);
   R("ann", "create-world", { title: "socketuse" }); R("ann", "set", { id: "@world", component: "roles:bob", value: { role: "builder" } });
   R("ann", "create", { id: "sofa", model: "crate" });
   R("ann", "create", { id: "sofa-l", components: { parent: { to: "sofa" }, transform: { pos: [-0.4, 0.5, 0] }, socket: { name: "left" }, station: { action: "sit", anchor: "hips" } } });
@@ -1356,7 +1356,7 @@ ok(call("olive", "set", { id: "@world", component: "bounds", value: { min: [-50,
 
 // LK122: a lock refusal says whether the asker may lift it (the padlock's buttons ride on mayLift: true): a
 // builder without editOthers, at the locker's rank, may not delete another's lock; the owner may
-{ clock.advance(100); const W = () => openWorld(root, "lk122");
+if (runs("LK122", "LK122b")) { clock.advance(100); const W = () => openWorld(root, "lk122");
   const R = (actor, verb, args) => { clock.advance(2000); return request(W(), actor, verb, args); };
   R("ann", "create-world", { title: "lk122" });
   R("ann", "set", { id: "@world", component: "role-defs", value: { builder: { can: { editOthers: false } } } });
@@ -1370,7 +1370,7 @@ ok(call("olive", "set", { id: "@world", component: "bounds", value: { min: [-50,
     "LK122b …and its advice names what that builder lacks (editOthers), not the build permission or a rank they already hold, in the words the browser keeps too", [b.refused?.fix, plainRefusal("move it", b)]); }
 // LK122c: an asker below the lock's strength is told the strength by its name and asked to find someone at or above it who
 // may edit the thing (not "who may build"), in words the browser keeps (the request comes after them)
-{ clock.advance(100); const W = () => openWorld(root, "lk122c");
+if (runs("LK122c")) { clock.advance(100); const W = () => openWorld(root, "lk122c");
   const R = (actor, verb, args) => { clock.advance(2000); return request(W(), actor, verb, args); };
   R("ann", "create-world", { title: "lk122c" });
   R("ann", "set", { id: "@world", component: "role-defs", value: { member: { can: { build: true, editOthers: true } } } });
@@ -1386,7 +1386,7 @@ ok(call("olive", "set", { id: "@world", component: "bounds", value: { min: [-50,
 // SR1 (review 10-12 S1-1): a socket child is part of its host. Creating one, re-parenting one, or setting its socket or
 // transform is an edit of the host's seats: the host's rights (a builder without editOthers can't seat ann's car) and the
 // locks over the host's chain, whether sent alone or in a batch.
-{ clock.advance(100); const W = () => openWorld(root, "seatrights");
+if (runs("SR1a", "SR1b", "SR1c", "SR1d", "SR1e")) { clock.advance(100); const W = () => openWorld(root, "seatrights");
   const R = (actor, verb, args) => { clock.advance(2000); return request(W(), actor, verb, args); };
   const E = (id) => W().state().entities[id]?.c;
   R("ann", "create-world", { title: "seatrights" });
@@ -1438,7 +1438,7 @@ ok(call("olive", "set", { id: "@world", component: "bounds", value: { min: [-50,
 
 // review of #260: the byte limits count the UTF-8 bytes the log stores, not JavaScript's UTF-16 string length, so a value
 // whose characters take two bytes each meets the same cap as ASCII
-{ const W = () => openWorld(root, "utf8cap"); const R = (actor, verb, args) => { clock.advance(20000); const w = W(); w.kindOf = (id) => (id.startsWith("g") ? "anon" : "human"); return request(w, actor, verb, args); };
+if (runs("UB1")) { const W = () => openWorld(root, "utf8cap"); const R = (actor, verb, args) => { clock.advance(20000); const w = W(); w.kindOf = (id) => (id.startsWith("g") ? "anon" : "human"); return request(w, actor, verb, args); };
   R("ann", "create-world", { title: "utf8cap" }); R("ann", "set", { id: "@world", component: "default-role", value: { role: "builder", guests: "builder" } });
   R("ann", "create", { id: "u1", model: "crate" });
   const big = R("ann", "set", { id: "u1", component: "t/note", value: "é".repeat(40000) });   // 40 000 characters, 80 000 bytes: over the 64 KiB value cap
@@ -1450,12 +1450,12 @@ ok(call("olive", "set", { id: "@world", component: "bounds", value: { min: [-50,
   ok(code(big) === "too-big" && /80\d{3} bytes/.test(big.refused?.reason ?? "") && ascii.ok && code(guest) === "rate" && gAscii.ok,
     "UB1 a value's 64 KiB and a guest's 32 KiB a window are counted in UTF-8 bytes: two-byte characters reach them at half the length ASCII does", { big: big.refused ?? big.ok, ascii: ascii.ok ?? ascii.refused, guest: guest.refused ?? guest.ok, gAscii: gAscii.ok ?? gAscii.refused }); }
 // review of #260: the index audit expects a switched-off thing to be out of the index, as buildIx leaves it
-{ const R = (actor, verb, args) => { clock.advance(1000); return request(openWorld(root, "ixoff"), actor, verb, args); };
+if (runs("IX1")) { const R = (actor, verb, args) => { clock.advance(1000); return request(openWorld(root, "ixoff"), actor, verb, args); };
   R("ann", "create-world", { title: "ixoff" }); R("ann", "create", { id: "box1", model: "crate" }); const off = R("ann", "set", { id: "box1", component: "disabled", value: true });
   const audit = AUTH.indexAudit(openWorld(root, "ixoff"));
   ok(off.ok && Array.isArray(audit) && audit.length === 0, "IX1 a switched-off thing isn't an index defect", audit); }
 // review of #260: following the full refusal's fix raises the one limit and keeps the others
-{ const W = () => openWorld(root, "capfix"); const R = (actor, verb, args) => { clock.advance(2000); return request(W(), actor, verb, args); };
+if (runs("SR0")) { const W = () => openWorld(root, "capfix"); const R = (actor, verb, args) => { clock.advance(2000); return request(W(), actor, verb, args); };
   R("ann", "create-world", { title: "capfix" }); R("ann", "set", { id: "@world", component: "capacity", value: { entities: 2, guestEntities: 7 } });
   R("ann", "create", { id: "c1", model: "crate" }); R("ann", "create", { id: "c2", model: "crate" }); const full = R("ann", "create", { id: "c3", model: "crate" });
   const m = /set (\{.*\})/.exec(full.refused?.fix ?? ""); const args = m ? Function(`return (${m[1].replace("<n>", "5")})`)() : null;
@@ -1464,7 +1464,7 @@ ok(call("olive", "set", { id: "@world", component: "bounds", value: { min: [-50,
 // SR2 (review 10-12 S1-2, re-cut by R 10-15 22:48): a socket is an entity, so it meets the one entity budget like any
 // other: capacity.entities for the world, capacity.guestEntities for all account-less people together (a guest is a fresh
 // identity per connection), and at most SOCKETS_PER_HOST on one host. Only a write that adds is refused (full).
-{ const W = () => openWorld(root, "sockcap"); const R = (actor, verb, args) => { clock.advance(2000); const w = W(); w.kindOf = (id) => (id.startsWith("g") ? "anon" : "human"); return request(w, actor, verb, args); };
+if (runs("SR2a", "SR2b", "SR2c", "SR2d", "SR2e")) { const W = () => openWorld(root, "sockcap"); const R = (actor, verb, args) => { clock.advance(2000); const w = W(); w.kindOf = (id) => (id.startsWith("g") ? "anon" : "human"); return request(w, actor, verb, args); };
   const nSock = () => Object.values(W().state().entities).filter((e) => e.c.socket).length;
   const nEnt = () => Object.keys(W().state().entities).length - 1;
   R("ann", "create-world", { title: "sockcap" }); R("ann", "set", { id: "@world", component: "default-role", value: { role: "builder", guests: "builder" } });
@@ -1525,7 +1525,7 @@ ok(call("olive", "set", { id: "@world", component: "bounds", value: { min: [-50,
 // LG1 (a grep-pin, as nonumber-check is): past the door nothing reads the old spelling. The authority's state readers name
 // socket children (isSocketC); only authority/sockets.js may read the old spelling, and the door's legacy refusal (refuse("legacy", …)) names
 // the old spelling only to turn it away
-{ const dir = fileURLToPath(new URL("../../shared/protocol/", import.meta.url));
+if (runs("LG1")) { const dir = fileURLToPath(new URL("../../shared/protocol/", import.meta.url));
   const files = ["authority.js", ...fs.readdirSync(dir + "authority").filter((f) => f.endsWith(".js") && f !== "sockets.js").map((f) => `authority/${f}`)];
   const OLD = /\bc\??\.sockets\b|\bparent\??\.socket\b|\bhome\??\.parent\??\.socket\b|\.sockets\?\.\[|modelOf\([^)]*\)\??\.sockets\b|\bm\??\.sockets\b/;
   const hits = files.flatMap((f) => fs.readFileSync(dir + f, "utf8").split("\n").map((l, i) => [f, i + 1, l.replace(/^\s*\/\/.*$/, "").replace(/\s\/\/ .*$/, "")]).filter(([, , l]) => OLD.test(l) && !/refuse\("legacy"/.test(l)));
@@ -1533,7 +1533,7 @@ ok(call("olive", "set", { id: "@world", component: "bounds", value: { min: [-50,
 // LG1b (review 10-12 S3-4): …nor anywhere a client, an agent or a shared reader looks: shared/, client/lib, mcpl. The few
 // that read a map on purpose are named, each with why: hierarchy.js socketOf/localOf read a record in the old spelling
 // (a v1 fold's: sweep.ts draws v1 by it); the door's legacy refusal names the old spelling only to turn it away
-{ const root = fileURLToPath(new URL("../../", import.meta.url));
+if (runs("LG1b")) { const root = fileURLToPath(new URL("../../", import.meta.url));
   const walk = (d) => fs.readdirSync(root + d, { withFileTypes: true }).flatMap((x) => x.isDirectory() ? (x.name === "node_modules" || x.name === "vendor" ? [] : walk(`${d}/${x.name}`)) : /\.(js|mjs|ts)$/.test(x.name) ? [`${d}/${x.name}`] : []);
   const files = [...walk("shared"), ...walk("client/lib"), ...walk("mcpl")].filter((f) => f !== "shared/protocol/authority/sockets.js");
   const OLD = /\b(c|comp|m)\??\.sockets\b|\.sockets\?\.\[|modelOf\([^)]*\)\??\.sockets\b|\b(parent|rel)\??\.socket\b|\bhome\??\.parent\??\.socket\b/;
@@ -1545,7 +1545,7 @@ ok(call("olive", "set", { id: "@world", component: "bounds", value: { min: [-50,
 // ---- TC: training-consent is gone (R 10-16 14:16: what a server may do with a world's log is that server's terms, not a
 // component). The name is refused like any unregistered bare name, keyed or bare, for everyone; an owner's rollback of a
 // person takes back all of their work (no own-word skip remains); what others changed since still stands (undo.js).
-{ const name = "trainconsent";
+if (runs("TC1", "TC2")) { const name = "trainconsent";
   const call = callAt(name);
   const c = () => openWorld(root, name).state().entities["@world"]?.c ?? {};
   call("olive", "create-world", { title: "consent" });
@@ -1564,7 +1564,7 @@ ok(call("olive", "set", { id: "@world", component: "bounds", value: { min: [-50,
 
 // ---- BT: a batch checks every child request against its verb's arguments before building anything (review of PR #260;
 // Antra's repro): a delete with a misspelt `componnent` was ok:true and deleted the whole entity, children too
-{ const name = "batchtypo";
+if (runs("BT1", "BT2", "BT3", "BT4", "BT4b", "BT6", "BT5")) { const name = "batchtypo";
   const call = callAt(name);
   const ents = () => openWorld(root, name).state().entities;
   call("olive", "create-world", { title: "batch typo" });
@@ -1607,7 +1607,7 @@ ok(call("olive", "set", { id: "@world", component: "bounds", value: { min: [-50,
   ok(JSON.stringify(named) === JSON.stringify(WANT) && !turnedAway.length, "BT5 batch's help names exactly create, set, delete, place, turn, sky, weather, and each goes in a batch, dry, as it goes alone (a builder for each)", { named, turnedAway: turnedAway.map((v) => [v, alone[v]?.refused ?? alone[v]?.ok, inBatch[v]?.refused ?? inBatch[v]?.ok]) }); }
 
 // ---- RA (review of #260): a log changed outside the purge rule reads as unknown and the fold names the line (commitment-unredacted); writes, reads and the operator's repair go on ----
-{ const name = "altered"; const file = `${root}worlds/${name}.jsonl`;
+if (runs("RA1")) { const name = "altered"; const file = `${root}worlds/${name}.jsonl`;
   const call = callAt(name);
   const opr = (actor, verb, args = {}) => { clock.advance(100); return operatorRepair(openWorld(root, name), actor, verb, args); };
   call("olive", "create-world", { title: "altered" }); call("olive", "set", { id: "@world", component: "roles:bob", value: { role: "owner" } });
@@ -1625,7 +1625,7 @@ ok(call("olive", "set", { id: "@world", component: "bounds", value: { min: [-50,
     "RA1 a value stripped to its commit with no purge reads as unknown and the fold names the line (commitment-unredacted); writes and reads go on, and so does the operator's repair", { role, before, write: write.refused, read: read.ok, op: op.ok ?? op.refused, k }); }
 // ---- RA2 (review of #260): a state view that already folded the log meets a new line holding a value stripped to its
 // commit: it reads the whole log again, as the fold reads such a line, rather than throwing out of the state getter ----
-{ const name = "altered-live";
+if (runs("RA2")) { const name = "altered-live";
   const call = callAt(name);
   call("olive", "create-world", { title: name }); call("olive", "create", { id: "sign", model: "crate", components: { label: "hello" } });
   const w = openWorld(root, name); w.state();   // folded once: the next new plain lines are applied incrementally
@@ -1640,7 +1640,7 @@ ok(call("olive", "set", { id: "@world", component: "bounds", value: { min: [-50,
 // ---- OP: a server operator's recorded repair (review of PR #260: a server operator entered but could mend nothing).
 // operatorRepair is NARROW (@world's roles/access/default-role/role-defs, unban) and RECORDED (the operator's act, body
 // operator: true; the moderator-log record likewise); the operator's ordinary requests stay what their role here allows.
-{ const name = "oprepair";
+if (runs("OP1", "OP2", "OP3", "OP4", "OP5")) { const name = "oprepair";
   const call = callAt(name);
   const opr = (actor, verb, args = {}) => { clock.advance(100); return operatorRepair(openWorld(root, name), actor, verb, args); };
   const wc = () => openWorld(root, name).state().entities["@world"]?.c ?? {};
@@ -1671,7 +1671,7 @@ ok(call("olive", "set", { id: "@world", component: "bounds", value: { min: [-50,
 // ---- ST: persist before publishing (review of PR #260; Antra's repro): a line whose durable write throws
 // never reaches memory (the live chain never runs ahead of the disk), and the file, its state now unknown, takes no more
 // writes until it is reopened. The moderator log likewise.
-{ let failing = true; const lines: string[] = [], mods: object[] = [];
+if (runs("ST1", "ST2", "ST3")) { let failing = true; const lines: string[] = [], mods: object[] = [];
   const w = worldOf({ name: "st", entries: [], custody: custodyAt(root + "keys/custody.json"), getBlob: () => { throw new Error("no blobs"); }, putBlob: () => "sha256:" + "0".repeat(64), now: () => clock.t,
     writeLine: (l: string) => { if (failing) throw new Error("EIO: disk gone"); lines.push(l); },
     appendMod: (r: object) => { if (failing) throw new Error("EIO: disk gone"); mods.push(r); } });
@@ -1683,7 +1683,7 @@ ok(call("olive", "set", { id: "@world", component: "bounds", value: { min: [-50,
   ok(mthrew && w.mod.length === 0, "ST3 a moderator-log write that throws never reaches the live moderation list", [String(mthrew?.message), w.mod.length]); }
 // ST4 (r14 M2, 10-18): the transaction outcome reads the MODERATOR log's wedge too: a ban/mute/kick writes world.mod.jsonl only, so a
 // throw from that durable write is ambiguous (its bytes may be on disk), never "rolled-back"
-{ const { txnOutcome, txnRefusal } = await import("../../shared/protocol/authority/storage.js");
+if (runs("ST4", "ST4b")) { const { txnOutcome, txnRefusal } = await import("../../shared/protocol/authority/storage.js");
   let failing = false; const lines: string[] = [];
   const w = worldOf({ name: "st4", entries: [], custody: custodyAt(root + "keys/custody.json"), getBlob: () => { throw new Error("no blobs"); }, putBlob: () => "sha256:" + "0".repeat(64), now: () => clock.t,
     writeLine: (l: string) => { lines.push(l); }, appendMod: () => { if (failing) throw new Error("EIO: disk gone"); } });
@@ -1704,7 +1704,7 @@ ok(call("olive", "set", { id: "@world", component: "bounds", value: { min: [-50,
     "ST4b the moderator log's wedge refusal is answered as the wedge (who can reopen it); another throw while it is wedged is a plain failure", { oW, w: rW.refused, oX, x: rX.refused }); }
 // ST5: which file was wedged matters: with the moderator log wedged before the request, a world-log write that throws in it
 // is ambiguous, not the old wedge's rolled-back refusal
-{ const { txnOutcome, wedgedOf } = await import("../../shared/protocol/authority/storage.js");
+if (runs("ST5")) { const { txnOutcome, wedgedOf } = await import("../../shared/protocol/authority/storage.js");
   let modFails = false, logFails = false;
   const w = worldOf({ name: "st5", entries: [], custody: custodyAt(root + "keys/custody.json"), getBlob: () => { throw new Error("no blobs"); }, putBlob: () => "sha256:" + "0".repeat(64), now: () => clock.t,
     writeLine: () => { if (logFails) throw new Error("EIO: disk gone"); }, appendMod: () => { if (modFails) throw new Error("EIO: disk gone"); } });
@@ -1716,12 +1716,12 @@ ok(call("olive", "set", { id: "@world", component: "bounds", value: { min: [-50,
   ok(o.outcome === "ambiguous" && o.wedged === true && o.file === undefined, "ST5 a world-log failure while only the moderator log was wedged is ambiguous, and names the world log", { o, threw: String(threw) }); }
 
 // RF1: a reactions key that is itself "*" is a key, not a second wildcard: refsOf names both handlers' targets and ends
-{ const { refsOf } = await import("../../shared/protocol/componentspec.js"); let refs: any = null, threw: any = null;
+if (runs("RF1")) { const { refsOf } = await import("../../shared/protocol/componentspec.js"); let refs: any = null, threw: any = null;
   try { refs = refsOf("reactions", { "*": { kind: "set", targets: ["lamp"] }, ring: { kind: "set", targets: ["bell"] } }); } catch (x) { threw = String(x).slice(0, 80); }
   ok(!threw && JSON.stringify(refs?.map((r: any) => r.id).sort()) === '["bell","lamp"]', "RF1 refsOf reads a handler keyed \"*\" as that key, and ends", { refs, threw }); }
 // RF2: …reached from requests: a handler keyed "*", set by request, that resets a ball, then the ball's delete, whose follow-ups read
 // every reference to it
-{ const name = "rf2";
+if (runs("RF2")) { const name = "rf2";
   const call = callAt(name);
   call("olive", "create-world", { title: "rf2" }); call("olive", "create", { id: "box", model: "crate", place: { at: [1, 1] } }); call("olive", "create", { id: "ball", model: "crate", place: { at: [2, 2] } });
   const set = call("olive", "set", { id: "box", component: "reactions", value: { "*": { kind: "reset", targets: ["ball"] } } }); let del: any = null, threw: any = null;
@@ -1729,7 +1729,7 @@ ok(call("olive", "set", { id: "@world", component: "bounds", value: { min: [-50,
   ok(set.ok && !threw && del?.ok, "RF2 deleting a thing a handler keyed \"*\" names is answered", { set: set.ok, del: del?.ok ?? del, threw }); }
 // RX1: a refusal's remedy is one the asker can follow: a dynamic thing's look-at names a kind of body that may turn to
 // face something (a part's look-at is refused alike, so "put it on a part" was no remedy)
-{ const name = "rx1";
+if (runs("RX1")) { const name = "rx1";
   const call = callAt(name);
   call("olive", "create-world", { title: "rx1" }); call("olive", "create", { id: "ball", model: "crate", components: { physics: { kind: "dynamic" } }, place: { at: [1, 1] } });
   const look = call("olive", "set", { id: "ball", component: "look-at", value: { target: "@viewer" } });
@@ -1738,7 +1738,7 @@ ok(call("olive", "set", { id: "@world", component: "bounds", value: { min: [-50,
     "RX1 the dynamic look-at refusal names static or kinematic, and a kinematic one may look", { look: look?.refused, kin: kin.ok, look2: look2.ok ? "ok" : look2.refused }); }
 // TC: the ground is clay, and a builder's. Named features (terrain-feature:<name>) change one at a time; sculpt is one
 // brush stroke the authority works out and writes as whole tiles (terrain-tile:<i>-<j>); the terrain itself needs build.
-{ const { groundArgs, SCULPT } = await import("../../shared/terrainshape.js"); const { terrainParams, makeHeightField } = await import("../../shared/terrainmath.js");
+if (runs("TC1", "TC2", "TC3", "TC4", "TC5", "TC19", "TC20", "TC6", "TC7", "TC8", "TC8b", "TC9", "TC10", "TC10b", "TC11", "TC12", "TC13", "TC14", "TC15", "TC16", "TC17", "TC18")) { const { groundArgs, SCULPT } = await import("../../shared/terrainshape.js"); const { terrainParams, makeHeightField } = await import("../../shared/terrainmath.js");
   const name = "tc"; const call = callAt(name);
   const wc = () => openWorld(root, name).state().entities["@world"].c;
   const H = () => makeHeightField(terrainParams(groundArgs(wc()) ?? { amplitude: 0 }));
@@ -1853,7 +1853,7 @@ ok(call("olive", "set", { id: "@world", component: "bounds", value: { min: [-50,
     ok(s9.ok && JSON.stringify(d.world) === '["terrainTiles"]' && JSON.stringify(d.ids.terrainTiles) === '["129-126"]' && v1.terrainFeatures.cove?.height === 3 && Array.isArray(v1.terrainTiles["129-126"]) && near(fromView(30, -30), H()(30, -30)) && !diffView(v1, viewState(openWorld(root, name).state())).world.length,
       "TC18 the view carries the ground's named features and tiles; a stroke shows as the one tile it changed; the ground built from the view is the authority's", { world: d.world, ids: d.ids, h: fromView(30, -30), want: H()(30, -30) }); } }
 // CAR: a captioner's lines are its own requests, charged to it like any write: past the entries cap in the window, refused rate
-{ const name = "car";
+if (runs()) { const name = "car";
   const cw = callAt(name);
   cw("ann", "create-world", { title: "car" }); cw("ann", "create", { id: "screen", model: "crate", place: { at: [0, 0] } });
   cw("ann", "set", { id: "screen", component: "captioners", value: { ids: ["vic"] } });
@@ -1864,7 +1864,7 @@ ok(call("olive", "set", { id: "@world", component: "bounds", value: { min: [-50,
   ok(first?.code === "rate" && first.n <= 601, "CAR a captioner past the entries cap in the window is refused rate", first); }
 // SP1: a thing so far out that its cells aren't safe integers goes on the big list, not into a loop that can't advance
 // (x++ at 2^53 stays put), nor under a key that collides (cellKey covers ±1e6 cells)
-{ const { cellsOf } = await import("../../shared/protocol/authority/spatial.js");
+if (runs("SP1")) { const { cellsOf } = await import("../../shared/protocol/authority/spatial.js");
   const far = cellsOf({ q: { min: [1e17, 0, 0], max: [1e17 + 64, 0, 1] } }), out = cellsOf({ q: { min: [4e7, 0, 0], max: [4e7 + 1, 0, 1] } }), here = cellsOf({ q: { min: [0, 0, 0], max: [1, 0, 1] } });
   const { near } = await import("../../shared/protocol/authority/spatial.js");
   const st = { entities: Object.create(null) } as any; const found = near(st, [1e17, 0, 0], [1e17 + 64, 1, 1]);
@@ -1873,14 +1873,14 @@ ok(call("olive", "set", { id: "@world", component: "bounds", value: { min: [-50,
 // The row compares answers: a near id after the first 80 characters changes nothing, and 80,000 characters answer as 80
 // do. It doesn't count what a guess reads (a guess that scanned it all and answered from the prefix would pass but for
 // the clock, a coarse backstop: the whole name took 15 s), nor pin 80 exactly (character 81 here is a space)
-{ const { UP } = await import("../../shared/protocol/authority/ctx.js");
+if (runs("G1")) { const { UP } = await import("../../shared/protocol/authority/ctx.js");
   const ids = Array.from({ length: 2000 }, (_, i) => `thing-${i}`); const t0 = performance.now();
   const near = UP.guess("x".repeat(80000), ids), ms = performance.now() - t0;
   const bare = UP.guess("x".repeat(80), ids), tail = UP.guess("x".repeat(80) + " thing-12", ids);
   ok(JSON.stringify(tail) === JSON.stringify(bare) && JSON.stringify(near) === JSON.stringify(bare) && ms < 10_000 && UP.guess("thing-12x", ids).includes("thing-12"),
     "G1 a guess answers from the first 80 characters of an unknown name: a near id after them changes nothing, 80,000 characters guess as 80 do, and a near name still finds its match", { tail, bare, near, ms: Math.round(ms) }); }
 // SRU3: undoing a host's creation leaves a socket someone else made under it since: their work, so the undo skips
-{ const name = "sru3";
+if (runs("SRU3")) { const name = "sru3";
   const call = callAt(name);
   call("olive", "create-world", { title: "sru3" });
   for (const who of ["ann", "bob"]) call("olive", "set", { id: "@world", component: `roles:${who}`, value: { role: "builder" } });
@@ -1890,7 +1890,7 @@ ok(call("olive", "set", { id: "@world", component: "bounds", value: { min: [-50,
   ok(mk.ok && hook.ok && u.refused?.code === "conflict" && !!st.entities.bobhook && !!st.entities.shelf, "SRU3 undoing ann's shelf leaves bob's socket on it, and the shelf with it", { mk: mk.ok, hook, u, shelf: !!st.entities.shelf, bobhook: !!st.entities.bobhook }); }
 // SRU3b: the same when bob's socket is made in two writes: a child under the shelf, then its socket component, or (SRU3c)
 // a socket made on another thing, then hung on the shelf, or (SRU3d) both in one batch
-for (const [name, steps] of [
+if (runs("SRU3B", "SRU3C", "SRU3D")) for (const [name, steps] of [
   ["sru3b", [["create", { id: "bobhook", components: { parent: { to: "shelf" }, transform: { pos: [0, 1, 0] } } }], ["set", { id: "bobhook", component: "socket", value: { name: "hook" } }]]],
   ["sru3c", [["create", { id: "post", model: "crate", place: { at: [5, 5] } }], ["create", { id: "bobhook", components: { parent: { to: "post" }, transform: { pos: [0, 1, 0] }, socket: { name: "hook" } } }],
     ["set", { id: "bobhook", component: "parent", value: { to: "shelf" } }]]],
@@ -1910,7 +1910,7 @@ for (const [name, steps] of [
   ok(mk.ok && made.every((r) => r.ok) && skip && !!st.entities.bobhook && !!st.entities.shelf, `${name.toUpperCase()} undoing ann's shelf leaves bob's socket on it, made in two writes or one batch, and the shelf with it: the undo skips it for bob's work`, { mk: mk.ok, made, u, shelf: !!st.entities.shelf, bobhook: !!st.entities.bobhook }); }
 // SRU3e: the control: one batch makes a socket under the shelf and hangs it on another thing before it ends. The change
 // leaves no socket under the shelf, so it's no work on the shelf, and ann's undo removes the shelf, the socket staying put
-{ const name = "sru3e";
+if (runs("SRU3E")) { const name = "sru3e";
   const call = callAt(name);
   call("olive", "create-world", { title: name });
   for (const who of ["ann", "bob"]) call("olive", "set", { id: "@world", component: `roles:${who}`, value: { role: "builder" } });
@@ -1922,13 +1922,13 @@ for (const [name, steps] of [
   ok(mk.ok && made.every((r) => r.ok) && u.ok && !st.entities.shelf && st.entities.bobhook?.c.parent?.to === "post",
     "SRU3E a socket made under the shelf and hung elsewhere in the same batch is no work on the shelf: ann's undo removes the shelf, and the socket stays on its new host", { mk: mk.ok, made: made.map((r) => r.ok ?? r.refused), u: u.ok ?? u.refused, shelf: !!st.entities.shelf, parent: st.entities.bobhook?.c.parent }); }
 // F1: a founding the authority refuses leaves no world behind: the name can still be founded, and its founder owns it
-{ const name = "refused-founding";
+if (runs("F1")) { const name = "refused-founding";
   const call = callAt(name);
   const bad = call("olive", "create-world", { title: "x".repeat(5000) });
   const again = call("olive", "create-world", { title: "second try" });
   ok(bad?.ok === false && again?.ok === true && again.you === "owner", "F1 a refused founding leaves nothing: the next founding of that name succeeds", { bad, again }); }
 // RP1 (R 10-28): the act rate is the host's policy (io.rate; server/config.ts RATE_POLICY), gate.js RATE_DEFAULT without one
-{ const R = (rate) => (actor, verb, args) => { clock.advance(100); const w = openWorld(root, "ratepol"); if (rate) w.rate = rate; const r = request(w, actor, verb, args); return r.ok ? "ok" : r.refused?.code; };
+if (runs("RP1")) { const R = (rate) => (actor, verb, args) => { clock.advance(100); const w = openWorld(root, "ratepol"); if (rate) w.rate = rate; const r = request(w, actor, verb, args); return r.ok ? "ok" : r.refused?.code; };
   const P = { n: 3, says: 2, ms: 10000, bytes: 256 * 1024, anonBytes: 32 * 1024 };
   R(null)("ann", "create-world", { title: "ratepol" }); clock.advance(20000);
   const def = []; for (let i = 0; i < 8; i++) def.push(R(null)("ann", "create", { id: `rd${i}`, model: "crate" })); clock.advance(20000);
@@ -1938,7 +1938,7 @@ for (const [name, steps] of [
   const bytes = R({ ...P, bytes: 1024 })("ann", "create", { id: "rb", model: "crate", components: { "t/note": "x".repeat(2000) } });
   ok(def.every((x) => x === "ok") && acts.join() === "ok,ok,ok,rate" && says.join() === "ok,ok,rate" && win.join() === "ok,ok,ok,rate,ok" && bytes === "rate",
     "RP1 the host's rate is the one met: its acts, says, window and bytes (8 acts pass on the defaults)", { def, acts, says, win, bytes }); }
-{ const R = (rate) => (actor, verb, args) => { clock.advance(100); const w = openWorld(root, "ratesay"); if (rate) w.rate = rate; const r = request(w, actor, verb, args); return r.ok ? "ok" : r.refused?.code; };
+if (runs("RP2")) { const R = (rate) => (actor, verb, args) => { clock.advance(100); const w = openWorld(root, "ratesay"); if (rate) w.rate = rate; const r = request(w, actor, verb, args); return r.ok ? "ok" : r.refused?.code; };
   const P = { n: 60, says: 20, ms: 10000, bytes: 1024, anonBytes: 1024 };
   R(null)("ann", "create-world", { title: "ratesay" }); clock.advance(20000);
   const ascii = R(P)("ann", "say", { text: "a".repeat(400) }); clock.advance(20000);

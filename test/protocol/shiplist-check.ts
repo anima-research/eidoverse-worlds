@@ -68,7 +68,7 @@ const MUTANTS: [string, string, string | [string, string, string?][], string, st
   ["an open door is out of the way", "shared/protocol/authority/physics.js", "except.has(id) || openNow(st, id)) continue;", "except.has(id)) continue;", ["O8"]],
   ["a person's refusal drops tool syntax", "shared/protocol/refusal.js", "const fix = plainFix(r.fix);", "const fix = r.fix ?? \"\";", ["P1"]],
   ["a person's refusal names things", "shared/protocol/refusal.js", "const n = nameOf(id); if (!n) return m;", "const n = null; if (!n) return m;", ["P1", "P2"]],
-  ["CONTROL (no-op: must stay green)", "shared/protocol/refusal.js", "// ---- for the editor's reader ----", "// ----  for the editor's reader ----", []],
+  ["CONTROL (no-op: must stay green)", "shared/protocol/refusal.js", "export function refusalText(what, reply) {", "export function  refusalText(what, reply) {", []],
 ];
 async function runSelf(tree: string, only: string[] | null) {
   const r = Bun.spawnSync(["bun", path.join(ENGINE, "test/protocol/shiplist-check.ts"), "--tree", tree, ...(only ? ["--only", only.join(",")] : [])], { cwd: ENGINE, env: { ...process.env, BUN_RUNTIME_TRANSPILER_CACHE_PATH: "0" } });

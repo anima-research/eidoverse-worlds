@@ -1,6 +1,3 @@
-// The one resolver from a library path (a model's lib) to a file on disk: exactly what /library would serve (routes.ts), the
-// same ladder in the same order, the first rung holding the name deciding (a directory shadows a file below it). Refuses
-// anything that isn't a .glb/.vrm or walks out of the library.
 import { statSync } from "node:fs";
 import { join, normalize, sep } from "node:path";
 import { LADDER } from "./config.ts";
@@ -39,19 +36,18 @@ export function libraryFile(lib: unknown, extension: RegExp): string | null {
   if (rel === null || !extension.test(rel)) return null;
   for (const base of LADDER) {
     const p = normalize(join(base, rel));
-    if (!p.startsWith(base + sep)) return null;   // normalized out of its base: the route would never serve it
+    if (!p.startsWith(base + sep)) return null;
     let st; try { st = statSync(p); } catch (e: any) {
-      if (e?.code === "ENOENT") continue;         // nothing on this rung: the next one may hold it
-      return null;                                // a path through a file (ENOTDIR), a name too long: no file, not a throw
+      if (e?.code === "ENOENT") continue;
+      return null;
     }
-    return st.isFile() ? p : null;                // the first entry decides; a directory is no model (and shadows lower rungs)
+    return st.isFile() ? p : null;
   }
   return null;
 }
 
 export function resolveLibFile(lib: string): string | null {
   if (typeof lib !== "string") return null;
-  // a content address (eido:sha256/<hex>): the original bytes it names, wherever this host keeps them
   const hex = eidoHex(lib); if (hex) return eidoFile(hex);
   return libraryFile(lib, /\.(glb|vrm)$/i);
 }

@@ -119,7 +119,7 @@ const MUTANTS: [string, string, string | [string, string, string?][], string, st
   ["putyaw: a drop's launch starts as carried", "protocol/authority/manipulate.js", "else h.pose.q = heldQ(w, h);", "else;", ["Y2"]],
   ["putyaw: a taker's hold starts as the giver's hand turned it", "protocol/authority/bodyverbs.js", ": prev ? heldQ(w, prev) : t.q;", ": t.q;", ["Y3"]],
   ["putyaw: a launch re-bases the hold's facing (a refused one isn't turned twice)", "protocol/authority/manipulate.js", "{ const f = facingOf(w, actor); if (f !== null) h.facing = f; else delete h.facing; }", "", ["Y4"]],
-  ["CONTROL (no-op: must stay green)", "grab.js", "// ---------------------------------------------------------------- reading", "// ----------------------------------------------------------------  reading", []],
+  ["CONTROL (no-op: must stay green)", "grab.js", "export const WHO = BUILTIN_IDS;", "export const  WHO = BUILTIN_IDS;", []],
 ];
 async function runSelf(tree: string, only: string[] | null, extra: string[] = []) {
   const args = ["bun", path.join(ENGINE, "test/protocol/grab-check.ts"), "--tree", tree, ...(only ? ["--only", only.join(",")] : []), ...extra];

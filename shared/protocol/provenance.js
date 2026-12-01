@@ -1,6 +1,3 @@
-// shared/protocol/provenance.js — writer provenance (docs/decisions/LOG-VOCABULARY.md §F F-2): the object genesis.body.provenance and a
-// repair request's body carry; its builder and readback. Pure: the writer side (tree hash, revision) is server/provenance.ts.
-
 export const WRITER_NAME = /^[a-z][a-z0-9-]{0,47}$/;
 export const SOURCE_REVISION = /^git:(?:sha1:[0-9a-f]{40}|sha256:[0-9a-f]{64})$/;
 const HEX64 = /^[0-9a-f]{64}$/;

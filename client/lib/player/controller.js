@@ -1,17 +1,10 @@
-// controller — input to embodiment. Owns my body's state, my camera, and the keyboard/mouse/touch surface that
-// drives both. The camera gets collision (its target stays out of walls and hillsides; the eye eases there, so after a
-// jump it can sit inside one for a few frames), a shoulder offset (your body doesn't occlude your aim), and a
-// continuous zoom that passes through into first person.
-
 import { THREE, camera, canvas, DESKTOP_FOV } from '../core.js';
 import { CONFIG, angleDelta, bus } from '../base.js';
 import { heightAt } from '../terrain.js';
 import { resolveColliders, lastBlockedTop, lastContacts, findSeat, raySegment } from '../colliders.js';
 import { bumpTick } from './hiddenbump.js';
 import { outOfMyView } from '../edit/myview.js';
-import { colliderFor, deskEyeY, canMantle, mantleStep } from '../../../shared/bodyscale.js';   // this body's chosen size: capsule, eye, mantle
-// one walker (shared/mover.js) for the person, the agent and the authority: stride, speeds, body size and water
-// stance are the mover's; this file keeps the keys, the camera and the collider pass
+import { colliderFor, deskEyeY, canMantle, mantleStep } from '../../../shared/bodyscale.js';
 import { walkSpeed, stickSpeed, easeSpeed, stepWalk, waterStance, floatDepth, MOVER } from '../../../shared/mover.js';
 import { waterLevel, waterAt, waveTime } from '../water.js';
 import { surfaceOffset } from '../../../shared/waves.js';
@@ -21,7 +14,6 @@ import { chat } from '../ui/chat.js';
 import { isOverlayOpen, flashHint, html } from '../ui/ui.js';
 import { selectClip, AIRBORNE_GRACE } from '../avatar/locomotion_clip.js';
 import { bodyModeOf } from '../../../shared/bodymode.js';
-// the 3D swim: under a water level, and in authored water volumes
 import { waterAt as volumeAt, waterTime, levelAt, speedAt } from '../realize/watervolumes.js';
 import { swimStep, waveHeight } from '../../../shared/water.js';
 import { register as registerAction } from '../ui/actions.js';
@@ -29,9 +21,6 @@ import {
   resolveFirstPersonAnchor, FP_FORWARD, FP_EYE_LIFT, FP_GAZE_AHEAD, FP_GAZE_DROP,
 } from '../avatar/fp_view.js';
 
-// ---------------------------------------------------------------- flight
-// The same integrator an agent flies (shared/flight.js). Off by default: F toggles it, only with the world's fly right;
-// wings aren't needed, only flapped (shared/flightcap.js).
 import {
   makeConfig as flightConfig, initialState as flightState, step as flightStep,
   takeOff as flightTakeOff, bestGlide, bodyDown as flightDown,
@@ -40,12 +29,12 @@ import { pilotInput } from '../../../shared/flightpilot.js';
 import { worldFlightProvider, resolveFlight } from '../../../shared/flightcap.js';
 import { FOLD_RELEASED, inspectBody } from '../../../shared/flightbody.js';
 import { applyOwnedWingFold } from '../../../shared/wingpresence.js';
-import { nearbyClimb, startClimb, stepOnClimb, climbing, cancelClimb, climbPresence } from './climb.js';   // climb routes (componentspec climb)
+import { nearbyClimb, startClimb, stepOnClimb, climbing, cancelClimb, climbPresence } from './climb.js';
 import { spawnOf, fallBackOf, belowWorld, FELL } from '../../../shared/spawn.js';
-import { groundStep } from './groundstep.js';   // one frame of height over the ground, with floor snap
+import { groundStep } from './groundstep.js';
 
 let flight = null, flightCfg = null, flightProv = null;
-let lastFlightEnd = null;   // why the last flight ended (flightReport)
+let lastFlightEnd = null;
 let flightBones = null;
 
 /** Called once the body is known. The grant is the server's `yourRights.fly`, never the rig itself: a body with no
@@ -69,43 +58,31 @@ export function armFlightForBody(av, identity = 'me') {
   return armFlight(names, identity) && av ? 'flight available on this body — press F' : '';
 }
 
-/** Hand the wings back to the idle; every exit from flight goes through here. */
 function releaseWings() {
   const me = meRef();
   if (me) me.wingEffort = 0;
 }
 
-// The world's grant and my body, read through hooks main.js wires (mybody.js imports this module, so the arrow
-// cannot point back; net.js is not imported here). The default null grounds the body: a forgotten wiring is never a permission.
 let myRights = () => null;
 export function setRightsHook(fn) { myRights = typeof fn === 'function' ? fn : (() => null); }
 let meRef = () => null;
 export function setMeHook(fn) { meRef = typeof fn === 'function' ? fn : (() => null); }
 
-// Flight and take-off measure the ground as walking does (resolveColliders), or a flier launched from a deck is
-// airborne by one measure and buried by the other. Probe with a scratch vector: resolveColliders mutates x/z and
-// resets `blockedTop`.
 const _gp = new THREE.Vector3();
-const _float = { on: false, y: 0, vy: 0, at: 0 };   // the swimmer's buoyant column (shared/buoyancy.js)
+const _float = { on: false, y: 0, vy: 0, at: 0 };
 function groundUnder(pos, cap = null) {
   _gp.set(pos.x, pos.y, pos.z);
-  // with a capsule: probe as the move itself will (a small body steps up less than the default one)
   return cap ? resolveColliders(_gp, heightAt, cap.r, cap.tall, true) : resolveColliders(_gp, heightAt);
 }
-/** groundY(x, z) for the integrator, probed from the flier's own altitude (which decides whether a box is floor or
- *  wall). */
 function flightGround(x, z) {
   _gp.set(x, flight?.pos?.y ?? myState.pos.y, z);
   return resolveColliders(_gp, heightAt);
 }
 
 export const flying = () => !!flight;
-// a shove spent my momentum (thingphysics.js, shared/shove.js keptOf): for a moment my speed is at most what I kept
 let speedCap = null;
 export function capSpeed(v, ms) { if (Number.isFinite(v) && ms > 0) speedCap = { v: Math.max(0, v), until: performance.now() + ms }; }
 
-// The folded-wing posture is controller state, not `flight`'s: folding is done standing, and takeOff refuses while
-// folded.
 let wingsFolded = false;
 export const folded = () => wingsFolded;
 export function setFolded(fold, me = meRef()) {
@@ -116,7 +93,6 @@ export function setFolded(fold, me = meRef()) {
 
 function toggleFold(me) {
   if (flight) return 'you are flying — land first';
-  // folding needs wing chains, not a flight grant; releasing is always possible (even after a swap into a wingless body)
   const winged = inspectBody(flightBones ?? []).canAnimateWings;
   if (!wingsFolded && !winged) return null;
   setFolded(!wingsFolded, me);
@@ -139,7 +115,7 @@ export function flightReport() {
            `y=${flight.pos.y.toFixed(2)} (ground ${flightGround(flight.pos.x, flight.pos.z).toFixed(2)})`);
     L.push(`speed: ${flight.airspeed.toFixed(1)} m/s air · vy=${flight.vel.y.toFixed(2)} · ` +
            `wings ${flight.wings} · stamina ${Math.round(flight.stamina)}`);
-    if (flight.phase === 'GROUND') L.push('!! GROUND while held — this is the freeze bug; press F');   // see updateMe
+    if (flight.phase === 'GROUND') L.push('!! GROUND while held — this is the freeze bug; press F');
   } else {
     L.push('state: not flying' + (lastFlightEnd
       ? ` · last flight ended ${lastFlightEnd.phase} at t=${lastFlightEnd.t}s, ` +
@@ -148,7 +124,6 @@ export function flightReport() {
   }
   return L.join('\n');
 }
-// console probe: "F did nothing" is no provider, no grant, or a toggle the movement loop overwrote
 if (typeof globalThis !== 'undefined') {
   globalThis.__flightDebug = () => ({
     armed: !!flightProv, bones: flightBones?.length ?? 0,
@@ -165,27 +140,24 @@ if (typeof globalThis !== 'undefined') {
 }
 
 function toggleFlight() {
-  if (flight) { flight = null; releaseWings(); return 'landed'; }   // landing mid-flap must not leave wingEffort stuck
+  if (flight) { flight = null; releaseWings(); return 'landed'; }
   if (!flightProv) return 'flight not armed for this body';
   if (wingsFolded) return flightBones ? 'wings are folded — press G to unfold first'   // takeOff would refuse anyway; this names the key
     : "a fold is held — press G to unfold first (this body's wings weren't read)";
   const r = resolveFlight(flightProv, { identity: 'me' });
   if (!r.enabled) return `no: ${r.reason}`;
   flightCfg ??= flightConfig();
-  // build in a local, publish once: a GROUND state left in `flight` by a throw or a refusal is truthy, and the
-  // movement loop would hand it the body and freeze the person
   let next;
   try {
     next = flightState({
       phase: 'GROUND',
       pos: { x: myState.pos.x, y: myState.pos.y, z: myState.pos.z },
-      yaw: Math.PI / 2 - myState.yaw,   // world yaw is atan2(dx,dz), the integrator's atan2(dz,dx); converted here and on exit only
+      yaw: Math.PI / 2 - myState.yaw,
     }, flightCfg);
-    next = flightTakeOff(flightCfg, next, { groundY: groundUnder(myState.pos) });   // the floor walking stands on, not pos.y (off mid-jump)
+    next = flightTakeOff(flightCfg, next, { groundY: groundUnder(myState.pos) });
   } catch (e) {
     return `flight failed to start: ${e?.message ?? e}`;
   }
-  // a refusal is a `takeoff.refused` event and the phase it was given, never a throw
   if (next.phase !== 'PILOT') {
     const why = next.events?.find(ev => ev.kind === 'takeoff.refused')?.reason ?? next.phase;
     return `cannot take off: ${why}`;
@@ -197,38 +169,31 @@ function toggleFlight() {
 export const myState = {
   pos: new THREE.Vector3(0, 0, 0),
   yaw: 0,
-  pitch: 0,          // head pitch, mirrored from the camera
+  pitch: 0,
   speed: 0,
   clip: 'idle',
-  anim: null,        // an anim played once: rides one pose packet, cleared after it has been sent
-  pose: undefined,   // held custom bone override (null clears); presence only
-  wingsFolded: false, // semantic body posture; each rig renders its own fold
-  bodyMode: 'stand',  // what the body is doing as a whole (shared/bodymode.js): published as presence bodyMode
-  q: undefined,        // full-body orientation while swimming (docs/reference/UNDERWATER-PRESENCE.md); undefined = upright, by yaw
-  locomotion: undefined, // {mode, medium, body} while swimming: presence, descriptive only
-  seat: null,        // { id, chair } while seated on something
-  floor: undefined,  // while lying settled: { y, root } — the floor the body lies on and where its root was (getup.js) — presence, so a rejoin stands there
+  anim: null,
+  pose: undefined,
+  wingsFolded: false,
+  bodyMode: 'stand',
+  q: undefined,
+  locomotion: undefined,
+  seat: null,
+  floor: undefined,
 };
 
 export const keys = new Set();
-// XR intent: xr.js fills this per frame while presenting (a thumbstick is a keyboard that reports fractions); the
-// same movement code below does the moving
-export const xrIntent = { fwd: 0, strafe: 0, yawDelta: 0, jump: false, active: false, pitchDown: 0 };   // pitchDown: the head's, radians (+ looking down)
-// while an XR session presents the headset owns the camera (xr.js rig); the follow-cam stands down
+export const xrIntent = { fwd: 0, strafe: 0, yawDelta: 0, jump: false, active: false, pitchDown: 0 };
 let xrPresenting = () => false;
 export function setXrProbe(fn) { xrPresenting = fn; }
-let posture = null;              // 'sit' | 'lie' | null ('stand', from a dismount, reads as null)
+let posture = null;
 let vy = 0, grounded = true, mantle = null, airborneFor = 0, jumped = false, wantMove = false;
 
-// camera
 export let camYaw = 0, camPitch = 0.32, camDist = 4.2;
 const _lastFinitePos = new THREE.Vector3();
 let dragging = false, dragBtn = 0, dragMode = 'orbit';
-// edit camera: in build mode the orbit's centre may leave the body (pan, frame) and pull far back. The offset is
-// from the body, so walking carries the view along; leaving build mode drops it.
 export const editPan = new THREE.Vector3();
 const EDIT_DIST = 80, PLAY_DIST = 16;
-// the authority refuses every move outside @world.bounds, so the body stops there as at a wall and says so once
 let boundsSrc = () => null, edgeSaidAt = 0;
 export function setBoundsHook(fn) { boundsSrc = typeof fn === 'function' ? fn : () => null; }
 export function worldBounds() { const B = boundsSrc(); const ok = (a) => Array.isArray(a) && a.length === 3 && a.every(Number.isFinite);
@@ -247,8 +212,6 @@ export function walkTo(x, z, { until = null, ms = 12000 } = {}) {
 }
 function endAutoWalk(why) { const a = autoWalk; if (!a) return; autoWalk = null; a.done(why); }
 export const isAutoWalking = () => !!autoWalk;
-// free camera (edit mode only): the orbit's centre is a point in the world, WASD flies it, the body stays put, walls
-// don't push the eye. Leaving edit mode (B) returns to the body and keeps the spot; B again returns to it.
 const freeCam = { on: false, focus: new THREE.Vector3(), dist: 6, yaw: 0, pitch: 0.32, saved: false };
 export const isFreeCam = () => freeCam.on && buildingNow();
 export const freeCamState = () => ({ on: freeCam.on, focus: freeCam.focus.toArray(), dist: freeCam.dist });
@@ -272,11 +235,8 @@ const MOVE_KEYS = {
 };
 const held = (list) => list.some((k) => keys.has(k));
 
-// set by build.js while a ghost or a drag owns the pointer, so the camera doesn't also spin
 let pointerClaimed = () => false;
 export function setPointerClaim(fn) { pointerClaimed = fn; }
-
-// ---------------------------------------------------------------- keyboard
 
 const typing = () => document.activeElement?.tagName === 'INPUT'
   || document.activeElement?.tagName === 'TEXTAREA';
@@ -285,7 +245,6 @@ addEventListener('keydown', (e) => {
   if (typing() || isOverlayOpen()) return;
   if (e.key === 'Enter') { chat.open(); e.preventDefault(); return; }
   if (e.code === 'Space') e.preventDefault();      // space scrolls the page otherwise
-  // keys: toolKeys — a chord (Ctrl+D duplicates, Ctrl+Z undoes) never walks the body; Ctrl itself is held (dive: I97)
   if (!(e.ctrlKey || e.metaKey) || e.code === 'ControlLeft' || e.code === 'ControlRight') keys.add(e.code);   // keys: toolKeys
   bus.emit('key', e);
 });
@@ -296,9 +255,8 @@ bus.on('key', (e) => {
   // every binding here is a toggle, so autorepeat is not a press (a held F would take off and land at the OS repeat
   // rate). Guarded here, not on the emit: build.js nudges on held keys.
   if (e.repeat) return;
-  if (buildingNow?.()) return;   // X/F/G are the editor's in build mode
+  if (buildingNow?.()) return;
   if (e.ctrlKey || e.metaKey) return;   // keys: none — the walk's keys, outside build mode (a chord is the browser's)
-  // E boards the nearest climb route's end, or lets go (upstream main #248); the use prompt then stands aside (worldHandled)
   if (e.code === 'KeyE' && !e.altKey && !CONFIG.spectate && !photoMode && !myState.seat && myState.locomotion?.mode !== 'pilot') {   // keys: none — outside build mode
     if (climbing()) { cancelClimb(); e.worldHandled = true; }
     else if (startClimb(myState.pos)) { e.worldHandled = true; flashHint('climbing — E to let go'); }
@@ -306,7 +264,6 @@ bus.on('key', (e) => {
   BODY_KEYS.find((k) => k.code === e.code)?.run();
 });
 
-// the body's keys as data: the handler dispatches from this table and actions.js lists it
 const BODY_KEYS = [
   { code: 'KeyX', key: 'X', id: 'sit', title: 'sit / stand', icon: 'armchair', keywords: ['seat', 'chair', 'posture'], run: () => toggleSit() },
   { code: 'KeyF', key: 'F', id: 'fly', title: 'fly', keywords: ['flight', 'wings', 'land'], run: () => { const m = toggleFlight(); if (m) flashHint?.(m); } },
@@ -315,15 +272,12 @@ const BODY_KEYS = [
 ];
 for (const { code, ...a } of BODY_KEYS) registerAction({ ...a, id: `body:${a.id}`, group: 'body' });
 
-// declared seats (sockets with a body block) live in localbody.js; its hook gets first claim on X, and a mounted body's X
-// means "get up". True when the hook consumed the press.
 let occupyHook = () => false;
 export function setOccupyHook(fn) { occupyHook = fn; }
 
 function toggleSit() {
   if (occupyHook()) return;
   if (posture === 'sit') { posture = null; myState.seat = null; return; }
-  // a real seat pan within reach: sit on it (the geometry is the affordance). A surface I hid is no seat offer.
   const seat = findSeat(myState.pos, undefined, (e) => !!outOfMyView(e.obj));
   if (seat) {
     myState.pos.set(seat.x, seat.y, seat.z);
@@ -337,15 +291,8 @@ function toggleSit() {
   posture = 'sit';
 }
 
-// ---------------------------------------------------------------- mouse
-// Everything here is gated on the event actually being on the canvas (a sky-slider drag must not spin the camera).
-
 canvas.addEventListener('mousedown', (e) => {
   if (pointerClaimed()) return;
-  // Outside edit mode either button orbits. In edit mode a left-drag belongs to the object under it, so the camera
-  // has an editor's controls:
-  //   Alt+left  orbit (over anything)      middle, or Alt+middle  pan      Alt+right  dolly      right  orbit
-  //   left on bare space  orbit (build.js: 'edit-bare-press')       wheel  dolly      F  frame the selection
   if (buildingNow()) {
     if (e.button === 1) { e.preventDefault(); dragging = true; dragMode = 'pan'; }
     else if (e.altKey) { e.preventDefault(); dragging = true; dragMode = e.button === 2 ? 'dolly' : 'orbit'; }   // keys: editCamera
@@ -355,10 +302,9 @@ canvas.addEventListener('mousedown', (e) => {
   }
   if (e.button === 2 || e.button === 0) { dragging = true; dragBtn = e.button; dragMode = 'orbit'; }
 });
-bus.on('edit-bare-press', () => { dragging = true; dragBtn = 0; dragMode = 'orbit'; });   // a left press on nothing, in build mode
+bus.on('edit-bare-press', () => { dragging = true; dragBtn = 0; dragMode = 'orbit'; });
 addEventListener('keyup', (e) => { if (e.key === 'Alt' && buildingNow()) e.preventDefault(); });   // keys: editCamera — a bare Alt release would focus the browser's menu bar mid-edit
 canvas.addEventListener('auxclick', (e) => { if (e.button === 1) e.preventDefault(); });   // no autoscroll / paste on a middle press
-// set by build.js (build imports us)
 let buildingNow = () => false;
 export function setBuildingProbe(fn) { buildingNow = fn; }
 addEventListener('mouseup', () => { dragging = false; });
@@ -378,9 +324,9 @@ document.addEventListener('pointerlockchange', () => {
 bus.on('build-mode', (on) => { if (on && locked) document.exitPointerLock(); });
 bus.on('build-mode', (on) => {
   if (!on) {
-    if (freeCam.on) { Object.assign(freeCam, { dist: camDist, yaw: camYaw, pitch: camPitch, saved: true }); bus.emit('edit-freecam', false); }   // B: back in my body, the spot kept
+    if (freeCam.on) { Object.assign(freeCam, { dist: camDist, yaw: camYaw, pitch: camPitch, saved: true }); bus.emit('edit-freecam', false); }
     editPan.set(0, 0, 0); camDist = Math.min(camDist, PLAY_DIST); camPitch = THREE.MathUtils.clamp(camPitch, -0.9, 1.2);
-  } else if (freeCam.on && freeCam.saved) { camDist = freeCam.dist; camYaw = freeCam.yaw; camPitch = freeCam.pitch; freeCam.saved = false; bus.emit('edit-freecam', true); }   // B again: where I left the camera
+  } else if (freeCam.on && freeCam.saved) { camDist = freeCam.dist; camYaw = freeCam.yaw; camPitch = freeCam.pitch; freeCam.saved = false; bus.emit('edit-freecam', true); }
 });
 /** Frame a point (F on a selection): the orbit centres on it, far enough back to see `radius` of it. Build mode only. */
 export function frameOn(point, radius = 1) {
@@ -402,14 +348,13 @@ addEventListener('keydown', (e) => {
 // Chrome wants requestPointerLock from a focused target, and an Esc unlock leaves the canvas unfocused: focus first
 function relock() {
   if (document.pointerLockElement === canvas) return;
-  try { canvas.focus?.({ preventScroll: true }); } catch { /* not focusable, fine */ }
+  try { canvas.focus?.({ preventScroll: true }); } catch { }
   const p = canvas.requestPointerLock();
   p?.catch?.(() => flashHint(html`press <kbd>M</kbd> again to look`));
 }
 
 addEventListener('mousemove', (e) => {
   if (dragging && dragMode === 'pan') {
-    // along the view's own right and up, a screen's worth per screen at this distance
     camera.matrixWorld.extractBasis(_panR, _panU, _dir);
     const k = Math.max(camDist, 1) * 0.0016;
     (freeCam.on ? freeCam.focus : editPan).addScaledVector(_panR, -e.movementX * k).addScaledVector(_panU, e.movementY * k);
@@ -421,19 +366,14 @@ addEventListener('mousemove', (e) => {
   }
   if (!locked) mouse.set((e.clientX / innerWidth) * 2 - 1, -(e.clientY / innerHeight) * 2 + 1);
 });
-canvas.addEventListener('contextmenu', (e) => e.preventDefault()); // right-drag orbit
+canvas.addEventListener('contextmenu', (e) => e.preventDefault());
 canvas.addEventListener('wheel', (e) => {
   e.preventDefault();
-  // in build mode the wheel is proportional (a step far out covers more ground) and reaches further
   camDist = buildingNow() ? THREE.MathUtils.clamp(camDist * Math.exp(e.deltaY * 0.0012), 0.8, EDIT_DIST) : THREE.MathUtils.clamp(camDist + e.deltaY * 0.004, 0.0, PLAY_DIST);
   const wasFP = firstPerson;
-  // hysteresis: enter first person under 0.4m, leave past 0.7m (one threshold flickers at the boundary)
   firstPerson = wasFP ? camDist < 0.7 : camDist < 0.4;
   if (firstPerson !== wasFP) flashHint(firstPerson ? 'first person' : 'third person');
 }, { passive: false });
-
-// ---------------------------------------------------------------- touch
-// a left thumbstick plus look-drag on the rest of the screen: the minimum that makes a body usable on a phone
 
 const touchState = { moveX: 0, moveZ: 0, lookId: null, lastX: 0, lastY: 0 };
 function enableTouch() {
@@ -479,7 +419,6 @@ function enableTouch() {
   canvas.addEventListener('pointerup', lookEnd);
   canvas.addEventListener('pointercancel', lookEnd);
 
-  // jump and sink only: chat is one tap (the rail) away
   const btns = document.getElementById('touchbtns');
   for (const [label, code] of [['⤒', 'Space'], ['⤓', 'KeyC']]) {
     const b = document.createElement('button');
@@ -494,10 +433,8 @@ function enableTouch() {
 }
 if (matchMedia('(pointer: coarse)').matches) enableTouch();
 
-// ---------------------------------------------------------------- movement
-
 const _dir = new THREE.Vector3();
-const _wp = new THREE.Vector3();   // a probe point for the mover's floorAt in water
+const _wp = new THREE.Vector3();
 const _eye = new THREE.Vector3();
 const _facing = new THREE.Vector3();
 const UP = new THREE.Vector3(0, 1, 0);
@@ -509,16 +446,11 @@ const _swimQ = new THREE.Quaternion(), _swimTilt = new THREE.Quaternion();
 export function constrainMovement(pos) {
   const [x, z] = clampToBounds(pos.x, pos.z); pos.x = x; pos.z = z;
 }
-// Diving in the world's water level (water.js). Swimming there is a surface float (updateMe); diving takes the body
-// under into the same 3D swim the authored volumes use, and surfacing hands it back to the float.
 let levelDiving = false;
-// the world's level where my feet are: none while flying or in a dry pocket below it (watervolumes levelAt: mediumOf)
 const levelHere = () => { const wl = flight ? null : waterLevel(); return wl == null ? null : levelAt(myState.pos, wl); };
 const levelDiveKeys = () => keys.has('KeyC') || keys.has('ControlLeft') || keys.has('ControlRight');
-// the swim keys, said once a session the first time the body is in water: afloat on a lake or swimming in a volume
 let swimHinted = false;
 const swimHint = () => { if (swimHinted) return; swimHinted = true; flashHint('swimming — WASD where you look (look down to dive), Space rise, C / Ctrl sink, Shift faster', 6000); };
-// pushing forward while looking down is diving, on a desk as in a headset (Minecraft's rule)
 const headingDown = (fwd) => fwd * Math.sin(xrIntent.active ? xrIntent.pitchDown : camPitch - .32) > .3;
 function levelDiveWater(me, fwd) {
   const wl = levelHere();
@@ -526,12 +458,8 @@ function levelDiveWater(me, fwd) {
   if (!w) { levelDiving = false; return null; }
   const stature = deskEyeY(me?.userScale) / deskEyeY(1);
   if (!levelDiving) {
-    // only from a swim (deep enough to float: MOVER.swim.deep of the float depth), and only when asked: C / Ctrl, or a
-    // headset heading down
     const wantDive = levelDiveKeys() || headingDown(fwd);
     if (!wantDive || !(w.depth > MOVER.swim.deep * floatDepth(MOVER.body.height * stature))) return null;
-    // only from IN the water: falling over a lake with C held must not start a swim in mid-air —
-    // the body is at least half under its float line (afloat, its feet ride floatDepth under the surface)
     const top = wl + surfaceOffset(w, myState.pos.x, myState.pos.z, waveTime());
     if (!(myState.pos.y < top - 0.5 * floatDepth(MOVER.body.height * stature))) return null;
     levelDiving = true; swimVelocity = [0, -0.6, 0];
@@ -539,32 +467,29 @@ function levelDiveWater(me, fwd) {
   return { level: true, top: wl + surfaceOffset(w, myState.pos.x, myState.pos.z, waveTime()), waves: [],
     speed: MOVER.swim.speed * MOVER.swim.dive * (me?.userScale ?? 1) };
 }
-export const isLevelDiving = () => levelDiving;   // probes and tests
+export const isLevelDiving = () => levelDiving;
 function updateSwimming(dt, me, fwd, strafe) {
   _swimProbe.copy(myState.pos); _swimProbe.y += .7;
   const water = volumeAt(_swimProbe) ?? levelDiveWater(me, fwd);
   if (!water || myState.seat) { swimVelocity=[0,0,0];levelDiving=false;return false; }
   _swimProbe.copy(myState.pos);
   const floor = resolveColliders(_swimProbe,heightAt);
-  // a headset swims where it looks: its jump rises, looking down while pushing forward dives (no VR twin of C/Ctrl)
   const xr=xrIntent.active;
   const rise=keys.has('Space')||(xr&&xrIntent.jump), dive=keys.has('KeyC')||keys.has('ControlLeft')||keys.has('ControlRight');
-  // Wading is still walking. At a deep shoreline gravity hands over to swim.
-  const stature=deskEyeY(me?.userScale)/deskEyeY(1);   // this body's size: float depth, handover and head sweep follow it
+  const stature=deskEyeY(me?.userScale)/deskEyeY(1);
   if(floor >= waveHeight(water,myState.pos.x,myState.pos.z,waterTime())-floatDepth(MOVER.body.height*stature) && !rise) { levelDiving=false; return false; }
   if(flight){flight=null;releaseWings();}
   swimHint();
   mantle=null;posture=null;grounded=false;vy=0;airborneFor=0;
   _dir.set(strafe,0,-fwd).applyAxisAngle(UP,camYaw);
   _dir.y = Number(rise)-Number(dive)-fwd*Math.sin(xr?xrIntent.pitchDown:camPitch-.32);
-  const lookDive=!rise&&headingDown(fwd);   // heading down releases the surface latch; an explicit rise wins
+  const lookDive=!rise&&headingDown(fwd);
   const input={direction:_dir.toArray(),rise,dive:dive||lookDive,fast:keys.has('ShiftLeft')||keys.has('ShiftRight'),stature,factor:speedAt(myState.pos,'swim')};
   let mode='swim';const steps=Math.max(1,Math.ceil(dt/(1/60)));
   for(let i=0;i<steps;i++){
     _swimOld.copy(myState.pos);
     const next=swimStep(myState.pos.toArray(),swimVelocity,input,water,dt/steps,waterTime());
     myState.pos.fromArray(next.pos);swimVelocity=next.velocity;mode=next.mode;
-    // sweep torso and head before resolving support (stops swimming up through a ceiling, which the floor probe cannot)
     _dir.copy(myState.pos).sub(_swimOld);const distance=_dir.length();
     if(distance>.00001){_dir.divideScalar(distance);
       for(const h of [.3*stature,1.1*stature]){
@@ -577,7 +502,6 @@ function updateSwimming(dt, me, fwd, strafe) {
     if(myState.pos.y<bottom){myState.pos.y=bottom;swimVelocity[1]=Math.max(0,swimVelocity[1]);}
     constrainMovement(myState.pos);
   }
-  // back at the level's surface and not diving: the float (updateMe) takes the body from here
   if(water.level&&mode==='surface'&&!input.dive){levelDiving=false;}
   const horizontal=Math.hypot(swimVelocity[0],swimVelocity[2]);
   if(horizontal>.05)myState.yaw+=angleDelta(myState.yaw,Math.atan2(swimVelocity[0],swimVelocity[2]))*Math.min(1,dt*8);
@@ -593,7 +517,7 @@ function updateSwimming(dt, me, fwd, strafe) {
 
 export function updateMe(dt, me) {
   if (!me) return;
-  if (photoMode) { updatePhotoCamera(dt); bumpTick(null, dt); return; }   // no body moving: a mark already up still fades
+  if (photoMode) { updatePhotoCamera(dt); bumpTick(null, dt); return; }
 
   let fwd = Number(held(MOVE_KEYS.fwd)) - Number(held(MOVE_KEYS.back));
   let strafe = Number(held(MOVE_KEYS.right)) - Number(held(MOVE_KEYS.left));
@@ -607,8 +531,6 @@ export function updateMe(dt, me) {
   if (!Number.isFinite(myState.speed)) myState.speed = 0;
   if (!Number.isFinite(camYaw)) camYaw = 0;
   if (!(Number.isFinite(myState.pos.x) && Number.isFinite(myState.pos.y) && Number.isFinite(myState.pos.z))) myState.pos.copy(_lastFinitePos); else _lastFinitePos.copy(myState.pos);
-  // on a climb route (climb.js) the route owns the body; receivers place it by presence's {host, progress} (p and yaw
-  // still ride along)
   const climb = stepOnClimb(dt);
   myState.climb = climbPresence() ?? undefined;
   if (climb) {
@@ -619,12 +541,10 @@ export function updateMe(dt, me) {
     me.locomotion = null; me.root.position.copy(myState.pos); me.root.rotation.set(0, myState.yaw, 0); me.setClip('climb', climb.speed);
     updateFollowCamera(dt, me); return;
   }
-  // kill-Z (shared/spawn.js): fallen more than KILL_MARGIN below @world.bounds.min.y, back to an arrival place; the authority records why
   { const fold = worldFold(); if (fold && belowWorld(fold, myState.pos.toArray(), { riding: !!myState.seat || mountedHook() })) respawnMe(fold, FELL); }
   { const near = nearbyClimb(myState.pos), hint = near ? `${near.host}/${near.dir}` : null;
     if (hint && hint !== lastClimbHint) flashHint(`E — ${near.dir < 0 ? 'climb down' : 'climb up'} ${near.name}`);
     lastClimbHint = hint; }
-  // auto-walk (click something out of reach) feeds the same inputs held keys would; see walkTo for how it ends
   if (autoWalk) {
     const a = autoWalk, dx = a.x - myState.pos.x, dz = a.z - myState.pos.z, d = Math.hypot(dx, dz), now = performance.now();
     if (Math.abs(fwd) > 0.08 || Math.abs(strafe) > 0.08 || buildingNow()) endAutoWalk('cancelled');
@@ -635,13 +555,12 @@ export function updateMe(dt, me) {
       else { _autoV.set(dx / d, 0, dz / d).applyAxisAngle(UP, -camYaw); strafe = _autoV.x; fwd = -_autoV.z; } }
   }
   if (isFreeCam()) {
-    // WASD flies the camera's centre where it looks; speed grows with the pull-back, Shift is 3×
     if (Math.abs(fwd) > 0.08 || Math.abs(strafe) > 0.08) {
       camera.matrixWorld.extractBasis(_panR, _panU, _flyF);
       const sp = Math.max(camDist, 3) * 1.1 * (keys.has('ShiftLeft') || keys.has('ShiftRight') ? 3 : 1) * dt;
       freeCam.focus.addScaledVector(_flyF, -fwd * sp).addScaledVector(_panR, strafe * sp);
     }
-    fwd = 0; strafe = 0;   // the body stays where it stood
+    fwd = 0; strafe = 0;
   }
   if (updateSwimming(dt, me, fwd, strafe)) return;
   myState.q = undefined;
@@ -649,65 +568,50 @@ export function updateMe(dt, me) {
   me.locomotion = null;
   me.root.rotation.set(0, myState.yaw, 0);
   const moving = Math.abs(fwd) > 0.08 || Math.abs(strafe) > 0.08;
-  wantMove = moving;   // intent, for the clip choice: the walk→idle blend starts on key release, not when the coast ends
-  // walking brings the edit camera home: the pan eases out and a far pull-back comes in
+  wantMove = moving;
   if (moving && buildingNow() && (editPan.lengthSq() > 0 || camDist > PLAY_DIST)) {
     const k = Math.exp(-dt / 0.12);
     editPan.multiplyScalar(k); if (editPan.lengthSq() < 1e-4) editPan.set(0, 0, 0);
     if (camDist > PLAY_DIST) camDist = Math.max(PLAY_DIST, PLAY_DIST + (camDist - PLAY_DIST) * k - 0.01);
   }
-  const running = keys.has('ShiftLeft') || keys.has('ShiftRight') || !!autoWalk?.run;   // a long auto-walk runs
-  const creeping = keys.has('AltLeft') || keys.has('AltRight');   // a slow walk for precise placing
+  const running = keys.has('ShiftLeft') || keys.has('ShiftRight') || !!autoWalk?.run;
+  const creeping = keys.has('AltLeft') || keys.has('AltRight');
   const mag = Math.min(1, Math.hypot(fwd, strafe));
-  // VR stick: half deflection walks, full sprints (stickSpeed); desktop keeps shift/alt (walkSpeed). The body's size
-  // scales the stride.
   const fast = xrIntent.active ? mag > 0.5 : running;
-  const full = walkSpeed({ run: fast, creep: creeping, scale: me.userScale });   // the mover's speed for these keys
+  const full = walkSpeed({ run: fast, creep: creeping, scale: me.userScale });
   const target = moving ? (xrIntent.active ? stickSpeed(mag, me.userScale) : full * mag) : 0;
   myState.speed = easeSpeed(myState.speed, target, dt);
   if (speedCap && performance.now() < speedCap.until) myState.speed = Math.min(myState.speed, speedCap.v); else speedCap = null;
-  // the world's water level, none while flying: the mover's stance decides the pace (wading drags, past the chest the
-  // body swims), measured against this body's own stature
   const wl = levelHere();
   const wadeH = wl == null ? 0 : me.bodyHeight?.() ?? colliderFor(me.userScale).tall;
 
-  // first person: the body faces where I look, standing still too (what I throw "ahead" goes where my eyes are)
   if (firstPerson && !moving && !myState.seat && !isFreeCam()) { myState.yaw += angleDelta(myState.yaw, camYaw + Math.PI) * Math.min(1, 12 * dt); myState.yaw = Math.atan2(Math.sin(myState.yaw), Math.cos(myState.yaw)); }
-  const x0 = myState.pos.x, z0 = myState.pos.z;   // where the feet started: the snap reaches by the ground actually covered
+  const x0 = myState.pos.x, z0 = myState.pos.z;
   if (moving) {
     _dir.set(strafe, 0, -fwd).normalize().applyAxisAngle(UP, camYaw);
     const targetYaw = Math.atan2(_dir.x, _dir.z);
-    myState.yaw += angleDelta(myState.yaw, targetYaw) * Math.min(1, 12 * dt); myState.yaw = Math.atan2(Math.sin(myState.yaw), Math.cos(myState.yaw));   // the accumulator wraps too
-    // the stride is the mover's (gain = my eased speed over its full one), so metres per frame match an agent's
-    // tick and the authority's track. In water the mover also needs the floor; dry, the collider pass below is it.
+    myState.yaw += angleDelta(myState.yaw, targetYaw) * Math.min(1, 12 * dt); myState.yaw = Math.atan2(Math.sin(myState.yaw), Math.cos(myState.yaw));
     const wcap = wl == null ? null : colliderFor(me.userScale);
     const groundHere = wl == null ? Infinity : groundUnder(myState.pos, wcap);
     const stride = stepWalk({ pos: [myState.pos.x, myState.pos.y, myState.pos.z], dir: [_dir.x, _dir.z], dt, run: fast, creep: creeping, scale: me.userScale, gain: myState.speed / full, height: wadeH || undefined },
-      // the mover's floor only where the stride touches water, so a pond somewhere never changes how a hill walks
       wl == null ? { speedAt } : { speedAt, floorAt: (x, z, y) => { const g = groundUnder(_wp.set(x, y, z), wcap); return g < wl || groundHere < wl ? g : NaN; }, waterAt: () => wl });
     myState.pos.x = stride.pos[0]; myState.pos.z = stride.pos[2];
     keepInBounds();
   }
 
-  // ---- vertical
-  const cap = colliderFor(me.userScale);   // the walking capsule grows and shrinks with the body; it still climbs
+  const cap = colliderFor(me.userScale);
   const ground = resolveColliders(myState.pos, heightAt, cap.r, cap.tall, true);
-  // what the feet rest on: the ground, or past the chest in water the floating depth (a fall into deep water lands
-  // you swimming)
   const wst = wl != null ? waterStance(wl, ground, wadeH) : null;
   const support = wst ? wst.y : ground;
   const swimming = !!wst?.swimming;
   const blockedTop = lastBlockedTop();
-  bumpTick(lastContacts(), dt);   // a thing I hid stays solid: bumping it shows its outline (hiddenbump.js)
-  // flight owns the body while it lasts (position, heading, clip), as a mantle or a ragdoll does
+  bumpTick(lastContacts(), dt);
   if (flight) {
-    // a GROUND state integrates nothing and would freeze the person; toggleFlight never publishes one, this is the second lock
     if (flight.phase === 'GROUND') {
       flashHint?.('flight did not start — released');
       flight = null; grounded = true; vy = 0;
     }
   }
-  // the grant is re-resolved every frame: a revoked one hands the body to the leaf (a visible descent, not a teleport)
   if (flight && flight.phase !== 'RAGDOLL') {
     const still = resolveFlight(flightProv, { identity: 'me' });
     if (!still.enabled) {
@@ -717,18 +621,15 @@ export function updateMe(dt, me) {
   }
   if (flight) {
     const input = pilotInput(keys, flight, dt);
-    flight = flightStep(flightCfg, flight, dt, { groundY: flightGround, input, box: worldBounds() });   // @world.bounds fences flight
-    // the bounds hold in the air too: clamp the flight state itself, or the next step carries on from outside
+    flight = flightStep(flightCfg, flight, dt, { groundY: flightGround, input, box: worldBounds() });
     const [fx, fz] = clampToBounds(flight.pos.x, flight.pos.z);
     if (fx !== flight.pos.x || fz !== flight.pos.z) flight = { ...flight, pos: { ...flight.pos, x: fx, z: fz } };
     myState.pos.set(flight.pos.x, flight.pos.y, flight.pos.z);
-    myState.yaw = Math.PI / 2 - flight.yaw;          // back to world convention
+    myState.yaw = Math.PI / 2 - flight.yaw;
     myState.speed = Math.hypot(flight.vel.x, flight.vel.z);
     myState.clip = flight.wings === 'LIMP' ? 'ragdoll'
       : (input.flap ? 'fly' : 'soar');
-    myState.bodyMode = flight.wings === 'LIMP' ? 'fall' : 'fly';   // the mover's flight state, reported (shared/bodymode.js)
-    // wing effort is read off the flight state, not a timer: the take-off impulse's envelope (launchNow, normalised
-    // against the config's launch boost), or full power while Space flaps
+    myState.bodyMode = flight.wings === 'LIMP' ? 'fall' : 'fly';
     const boost = flightCfg.pilot?.launchBoost ?? 9.0;
     const fromLaunch = Math.min(1, (flight.launchNow ?? 0) / (boost * 0.55));
     me.wingEffort = input.flap ? 1 : fromLaunch;
@@ -737,7 +638,6 @@ export function updateMe(dt, me) {
       lastFlightEnd = { phase: flight.phase, y: +flight.pos.y.toFixed(2),
                         ground: +flightGround(flight.pos.x, flight.pos.z).toFixed(2),
                         t: endedAt };
-      // a flight that ends before the launch finished spooling is a bug reporting itself: say so with its numbers
       if (endedAt < 1.5) {
         flashHint?.(`flight ended after ${endedAt}s — landed at y=${lastFlightEnd.y}, ` +
                     `ground ${lastFlightEnd.ground}`, 6000);
@@ -747,7 +647,6 @@ export function updateMe(dt, me) {
       me.wingEffort = 0;
       releaseWings();
     }
-    // the lines that make the body visible (clip, root, camera) live past the `return` below, so flight drives them here
     me.setClip(myState.clip, myState.speed);
     me.root.position.copy(myState.pos);
     me.root.rotation.y = myState.yaw;
@@ -755,14 +654,14 @@ export function updateMe(dt, me) {
     updateFollowCamera(dt, me);
     return;
   }
-  if (me.wingEffort) me.wingEffort = 0;   // not flying means not working the wings, whatever the exit was
+  if (me.wingEffort) me.wingEffort = 0;
   if (mantle) {
     mantle.t += dt / 0.55;
     const k = Math.min(1, mantle.t), e = k * k * (3 - 2 * k);
     myState.pos.lerpVectors(mantle.from, mantle.to, e);
     if (k >= 1) { mantle = null; grounded = true; vy = 0; }
   } else {
-    if (grounded && !swimming && (keys.has('Space') || (xrIntent.active && xrIntent.jump))) {   // nothing to push off from, swimming
+    if (grounded && !swimming && (keys.has('Space') || (xrIntent.active && xrIntent.jump))) {
       posture = null; myState.seat = null;
       const reach = blockedTop !== null ? blockedTop - myState.pos.y : 0;
       if (blockedTop !== null && canMantle(reach, me.userScale)) {
@@ -771,20 +670,14 @@ export function updateMe(dt, me) {
         to.y = blockedTop;
         mantle = { from: myState.pos.clone(), to, t: 0 };
         grounded = false;
-      } else { vy = 5.6; grounded = false; jumped = true; }   // a DELIBERATE jump: the clip may start this frame, no airborne grace
+      } else { vy = 5.6; grounded = false; jumped = true; }
     }
     if (!mantle && heightHeld(myState.pos)) {
-      // just restored, and the building under the body is still arriving
-      // (arrivalhold.js): keep its height until it is solid
       vy = 0; grounded = true;
     } else if (!mantle) {
-      // reaching the water starts the float (a body walking off a high bank falls first, then dunks). A float not
-      // stepped for 250 ms is stale: something else (a ragdoll, a mantle, a flight) moved the body.
       const nowMs = performance.now();
       const afloat = _float.on && nowMs - _float.at <= 250;
       if (swimming && (afloat || myState.pos.y <= support + 0.3)) {
-        // floating (shared/buoyancy.js): a buoyant column on the moving surface, ahead of the falling branch so a
-        // crest lifting the swimmer isn't mistaken for a fall
         if (!afloat) { _float.on = true; _float.y = myState.pos.y; _float.vy = vy; swimHint(); }
         _float.at = nowMs;
         const t = waveTime();
@@ -792,8 +685,7 @@ export function updateMe(dt, me) {
         floatStep(_float, surf, wadeH, dt, ground);
         myState.pos.y = _float.y; vy = 0; grounded = true;
       } else {
-        // into deep water the fall goes on below the floating depth (the float takes it next frame); the bed is the floor
-        const walked = Math.hypot(myState.pos.x - x0, myState.pos.z - z0);   // after the bounds clamp and the collider pushes
+        const walked = Math.hypot(myState.pos.x - x0, myState.pos.z - z0);
         const s = groundStep({ y: myState.pos.y, vy, grounded }, support, dt, walked, { floor: swimming ? ground : support });
         myState.pos.y = s.y; vy = s.vy; grounded = s.grounded;
       }
@@ -803,50 +695,40 @@ export function updateMe(dt, me) {
   airborneFor = grounded || mantle ? 0 : airborneFor + dt;
   if (grounded || mantle) jumped = false;
   if (myState.speed >= 0.05) {
-    posture = null; myState.seat = null; // standing up is just walking away
-    if (myState.pose) myState.pose = null;   // ...and so is leaving a held pose (one applied from outside this session has no other exit)
+    posture = null; myState.seat = null;
+    if (myState.pose) myState.pose = null;
   }
 
-  // the clip policy is locomotion_clip.js's; flight picks its own clip and returned above
-  if (swimming) { posture = null; myState.seat = null; }   // you cannot sit down in deep water
+  if (swimming) { posture = null; myState.seat = null; }
   const sel = selectClip({ mantle, jumped, airborneFor, wantMove, speed: myState.speed, scale: me.userScale, posture, seat: myState.seat });
-  // swimming's clips are procedural (avatar.js _swimLayer), so every client draws them from the name alone
   myState.clip = swimming && grounded ? (wantMove || myState.speed > 0.15 ? 'swim' : 'tread') : sel.clip;
-  // published bodyMode (shared/bodymode.js): the mover's states (swimming, falling) over the chosen posture
   myState.bodyMode = bodyModeOf({ swimming: swimming && grounded, falling: !grounded && !mantle && airborneFor > AIRBORNE_GRACE, chosen: posture ?? (myState.seat ? 'sit' : 'stand') });
 
   me.setClip(myState.clip, myState.speed, sel.opts);
   me.root.position.copy(myState.pos);
   me.root.rotation.y = myState.yaw;
-  // the head follows the camera
   myState.pitch = THREE.MathUtils.clamp(camPitch - 0.32, -0.45, 0.55);
   me.pitch = firstPerson ? 0 : myState.pitch;
 
   updateFollowCamera(dt, me);
 }
 
-// ---------------------------------------------------------------- camera
-
-// clips whose head sits at the fixed standing height; any other (sit, lie, a socket's pose) moves it
 const STANDING_CLIPS = new Set(['idle', 'walk', 'run', 'jump', 'climb']);
 const _headWp = new THREE.Vector3();
 
 export function updateFollowCamera(dt, me) {
-  if (xrPresenting()) return;   // the rig carries the camera; the body stays visible (own head hidden by layers)
-  const headY = deskEyeY(me?.userScale);   // 1.45 m for a 100% body; the chosen size lifts or lowers the eye
+  if (xrPresenting()) return;
+  const headY = deskEyeY(me?.userScale);
   const focus = _eye.set(myState.pos.x, myState.pos.y + headY, myState.pos.z);
   const free = isFreeCam();
   if (free) focus.copy(freeCam.focus); else
-  if (buildingNow() && !firstPerson) focus.add(editPan);   // the edit camera's centre (pan, frame)
+  if (buildingNow() && !firstPerson) focus.add(editPan);
 
   if (firstPerson) {
-    // seated, lying or posed: anchor on the live head bone (the mixer runs while the mesh is hidden). Standing
-    // keeps the fixed height, or the walk cycle's head bob would ride every step.
     if (me && (myState.pose || !STANDING_CLIPS.has(myState.clip))) {
       const hp = me.headWorldPosition(_headWp);
       if (hp) focus.set(hp.x, hp.y + FP_EYE_LIFT, hp.z);
     }
-    // eye slightly forward of the head joint so the face doesn't clip the near plane
     _facing.set(Math.sin(camYaw), 0, Math.cos(camYaw));
     camera.position.copy(focus).addScaledVector(_facing, 0.16);
     _dir.set(
@@ -856,12 +738,11 @@ export function updateFollowCamera(dt, me) {
     ).normalize();
     camera.lookAt(
       camera.position.x + _dir.x, camera.position.y + _dir.y, camera.position.z + _dir.z);
-    if (me) { me.vrm.scene.visible = false; me.firstPersonView = true; }   // not the inside of your own head, nor your own name over it
+    if (me) { me.vrm.scene.visible = false; me.firstPersonView = true; }
     return;
   }
   if (me) { me.vrm.scene.visible = true; me.firstPersonView = false; }
 
-  // desired eye, with a shoulder offset so the body doesn't sit dead-centre over the aim
   const dirX = Math.sin(camYaw) * Math.cos(camPitch);
   const dirY = Math.sin(camPitch);
   const dirZ = Math.cos(camYaw) * Math.cos(camPitch);
@@ -869,38 +750,29 @@ export function updateFollowCamera(dt, me) {
     .multiplyScalar(THREE.MathUtils.clamp(camDist * 0.16, 0, 0.62));
   const want = _camWant.set(dirX, dirY, dirZ).multiplyScalar(camDist).add(focus).add(shoulder);
 
-  // collision: pull the eye's target in so orbiting into a wall or hillside never aims the camera inside the world
   const farD = focus.distanceTo(want);
   _cdir.copy(want).sub(focus).normalize();
-  // the free camera passes through walls; so does the body camera once its centre has left the body (F, a pan),
-  // since the centre is then inside the framed thing
   const off = free || (buildingNow() && editPan.lengthSq() > 1e-6);
   const hitT = off ? null : raySegment(focus, _cdir, farD);
   const allowed = hitT !== null ? Math.min(farD, hitT - 0.22) : farD;
   if (allowed < farD) {
     want.copy(focus).addScaledVector(_cdir, Math.max(0.35, allowed));
   }
-  // never let the eye go under the floor
   if (!off) want.y = Math.max(want.y, heightAt(want.x, want.z) + 0.35);
 
   camera.position.lerp(want, 1 - Math.exp(-(allowed < farD ? 26 : 14) * dt));
   camera.lookAt(focus.x + shoulder.x * 0.5, focus.y - 0.1, focus.z + shoulder.z * 0.5);
 }
 const _shoulder = new THREE.Vector3();
-const _camWant = new THREE.Vector3();   // _want is photo mode's, below
+const _camWant = new THREE.Vector3();
 const _cdir = new THREE.Vector3();
 
-// ---- photo mode: a free camera, UI hide and a screenshot key ------------------
-
-// everything eases with an exponential time constant: frame-rate independent and unable to overshoot
-const MOVE_TAU = 0.22;   // dolly weight: pushes off, glides to a stop
-const LOOK_TAU = 0.09;   // pans settle instead of snapping; short enough to not feel laggy
-const FOV_TAU = 0.16;    // the lens breathes
-// Alt is fine adjust: a walking-pace dolly and heavier look damping
+const MOVE_TAU = 0.22;
+const LOOK_TAU = 0.09;
+const FOV_TAU = 0.16;
 const LOOK_TAU_FINE = 0.5;
-const FINE_MPS = 2.5;    // m/s, absolute
+const FINE_MPS = 2.5;
 const damp = (cur, target, tau, dt) => target + (cur - target) * Math.exp(-dt / tau);
-/** Same, over the shortest arc. */
 function dampAngle(cur, target, tau, dt) {
   let d = (target - cur) % (Math.PI * 2);
   if (d > Math.PI) d -= Math.PI * 2;
@@ -918,7 +790,7 @@ export function togglePhotoMode() {
   if (photoMode) {
     photo.pos.copy(camera.position);
     photo.yaw = camYaw; photo.pitch = camPitch;
-    photo.vel.set(0, 0, 0);          // enter at rest — no inherited drift
+    photo.vel.set(0, 0, 0);
     photo.fov = camera.fov;
     flashHint(html`photo mode — <kbd>WASD</kbd>+<kbd>QE</kbd> fly · <kbd>[</kbd><kbd>]</kbd> lens · <kbd>F1</kbd> hide UI · <kbd>F2</kbd> save · <kbd>P</kbd> exit`, 6000);
   } else {
@@ -928,8 +800,7 @@ export function togglePhotoMode() {
   return photoMode;
 }
 function updatePhotoCamera(dt) {
-  if (dragging) { /* handled by the shared mousemove */ }
-  // the mouse sets a target orientation the camera chases; the fly keys steer by the damped look
+  if (dragging) { }
   const fine = keys.has('AltLeft');
   const lookTau = fine ? LOOK_TAU_FINE : LOOK_TAU;
   photo.yaw = dampAngle(photo.yaw, camYaw, lookTau, dt);
@@ -946,10 +817,9 @@ function updatePhotoCamera(dt) {
   if (held(MOVE_KEYS.left)) _want.sub(_right);
   if (keys.has('KeyE')) _want.y += 1;
   if (keys.has('KeyQ')) _want.y -= 1;
-  if (_want.lengthSq() > 1) _want.normalize();   // diagonals no faster than cardinals
+  if (_want.lengthSq() > 1) _want.normalize();
   _want.multiplyScalar(photo.speed * boost);
 
-  // velocity chases the intent: a keypress accelerates, a release coasts
   const k = 1 - Math.exp(-dt / MOVE_TAU);
   photo.vel.addScaledVector(_want.sub(photo.vel), k);
   photo.pos.addScaledVector(photo.vel, dt);
@@ -960,11 +830,9 @@ function updatePhotoCamera(dt) {
   if (Math.abs(fov - camera.fov) > 1e-4) { camera.fov = fov; camera.updateProjectionMatrix(); }
 
   camera.position.copy(photo.pos);
-  camera.lookAt(_f.add(photo.pos));   // _f is spent here — recomputed next frame
+  camera.lookAt(_f.add(photo.pos));
 }
 
-/** Spectator/retina camera: first person from a followed body's head (the live head bone, or bounds when the rig has
- *  none); the followed body is hidden. */
 const _specHead = new THREE.Vector3();
 const _specBox = new THREE.Box3();
 export function updateSpectator(dt, remote) {
@@ -980,7 +848,7 @@ export function updateSpectator(dt, remote) {
       name: remote.id,
     });
   } catch {
-    return;   // rig offers no anchor (still materializing) — hold the frame
+    return;
   }
   root.visible = false;
   _facing.set(Math.sin(root.rotation.y), 0, Math.cos(root.rotation.y));
@@ -989,15 +857,11 @@ export function updateSpectator(dt, remote) {
   camera.lookAt(eye.clone().addScaledVector(_facing, FP_GAZE_AHEAD).add(new THREE.Vector3(0, -FP_GAZE_DROP, 0)));
 }
 
-export function setCamYaw(v) { camYaw = Math.atan2(Math.sin(v), Math.cos(v)); }   // wrapped: the body's yaw must never carry a full turn
-export function setCamPitch(v) { camPitch = THREE.MathUtils.clamp(v, -0.9, 1.2); }   // probes: the same clamp as the mouse
+export function setCamYaw(v) { camYaw = Math.atan2(Math.sin(v), Math.cos(v)); }
+export function setCamPitch(v) { camPitch = THREE.MathUtils.clamp(v, -0.9, 1.2); }
 export function setPosture(p) { posture = p; }
-// the action bar's posture tiles (actionbar.js): sit runs the same seat search as X, stand leaves seat and posture.
-// A declared-seat mount (localbody.js) is neither, so the tiles ask first: on a swing, 'sit' is a no-op and 'stand'
-// dismounts.
 let mountedHook = () => false;
 export function setMountedHook(fn) { if (typeof fn === 'function') mountedHook = fn; }
-// the world fold and the request a respawn sends (thingphysics.js requestWithBody), injected by main.js
 let worldFold = () => null, respawnSend = () => {};
 export function setRespawnHooks({ fold, send } = {}) { if (typeof fold === 'function') worldFold = fold; if (typeof send === 'function') respawnSend = send; }
 /** Put my body at the world's arrival place, if any (shared/spawn.js spawnOf; after a fall, fallBackOf), facing its yaw; with a reason, the authority records it. */

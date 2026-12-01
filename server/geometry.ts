@@ -1,15 +1,8 @@
-// geometry — reads the GLBs clients render and reports shape as DATA for agents: bounding boxes, up-facing flat
-// zones (seat/table candidates), named parts, the box-top lie grid, and collision triangles. Parsing only (nothing
-// simulates or renders), cached. Raw bytes stay at GET /library/<lib>.
-
 import { statSync } from "node:fs";
 import { solidsFromTriangles } from "./solids.ts";
-// the support classifier both runtimes share; this file only supplies vertices
 import { gridAccumulator, SPARSE_MIN_CELLS, TOPGRID_VERSION, TOPGRID_MAX_JSON, LIE_GRID,
   CERT_SPREAD, CERT_SUBSAMPLE } from "../shared/supportclass.js";
 
-// Ray certification needs a BVH, loaded lazily and optionally: without it the summary still carries `lie` but no
-// topGrid (the consumer abstains).
 let bvhP: Promise<{ THREE: any; MeshBVH: any } | null> | null = null;
 async function getBVH() {
   bvhP ??= (async () => {
@@ -25,7 +18,6 @@ async function getBVH() {
   return bvhP;
 }
 
-// gltf-transform loads lazily and optionally: the server must boot without it.
 let ioP: Promise<any> | null = null;
 async function getIO(): Promise<any | null> {
   ioP ??= (async () => {
@@ -90,18 +82,17 @@ const cache = new Map<string, { mtime: number; sum: GeomSummary; solids?: boolea
 /** Parsed models kept (least recently used out first): 256, a world's worth of distinct models with room, each summary a
  *  few KB. A model evicted is parsed again, on the serving thread and against GEOM_PER_ADDRESS. */
 export const geomCacheConfig = { max: 256 };
-// files that failed to parse, by the mtime that failed: not parsed again until they change (the last FAILED_MAX of them)
 const failed = new Map<string, number>();
 const FAILED_MAX = 256;
 /** Whether summarizeGlb would answer `absPath` without parsing it (a summary or a failure remembered for its mtime). */
 export function geomCached(absPath: string, opts: { solids?: boolean } = {}): boolean {
   let mtime = 0;
-  try { mtime = statSync(absPath).mtimeMs; } catch { return true; }   // no file: answered at once
+  try { mtime = statSync(absPath).mtimeMs; } catch { return true; }
   const hit = cache.get(absPath);
   return (!!hit && hit.mtime === mtime && (!!hit.solids || !opts.solids)) || failed.get(absPath) === mtime;
 }
 const SAMPLE_ABOVE_TRIS = 500_000;
-const SOLIDS_MAX_TRIS = 200_000;   // past this the bbox stands as the model's solid (measuring would hold the thread too long)
+const SOLIDS_MAX_TRIS = 200_000;
 
 /** Summarize one GLB file. Returns null when parsing is unavailable/fails. `solids`: also measure its solid parts
  *  (server/solids.ts; only the door's catalogue asks: it costs the thread, so no other caller pays for it). */
@@ -109,14 +100,13 @@ export async function summarizeGlb(absPath: string, opts: { solids?: boolean } =
   let mtime = 0;
   try { mtime = statSync(absPath).mtimeMs; } catch { return null; }
   const hit = cache.get(absPath);
-  if (hit && hit.mtime === mtime && (hit.solids || !opts.solids)) { cache.delete(absPath); cache.set(absPath, hit); return hit.sum; }   // most recently used last
+  if (hit && hit.mtime === mtime && (hit.solids || !opts.solids)) { cache.delete(absPath); cache.set(absPath, hit); return hit.sum; }
   if (failed.get(absPath) === mtime) return null;
   const io = await getIO();
   if (!io) return null;
   let doc: any;
   try { doc = await io.read(absPath); } catch (err) {
     console.warn(`[geometry] unreadable ${absPath}:`, String(err).slice(0, 200));
-    // remembered only when the FILE is at fault: a system error (EMFILE, EACCES, a missing .bin: it has a code) may pass
     if (typeof (err as { code?: unknown })?.code !== "string") {
       failed.delete(absPath); failed.set(absPath, mtime);
       if (failed.size > FAILED_MAX) failed.delete(failed.keys().next().value!);
@@ -124,8 +114,6 @@ export async function summarizeGlb(absPath: string, opts: { solids?: boolean } =
     return null;
   }
 
-  // ONLY scene-reachable nodes exist for the world: a node in ANY scene counts (three.js renders only the default one);
-  // orphan nodes are listed separately as the file defect they are, so no motion aims at one.
   const inScene = new Set<any>();
   for (const scene of doc.getRoot().listScenes()) {
     scene.traverse((n: any) => inScene.add(n));
@@ -139,7 +127,6 @@ export async function summarizeGlb(absPath: string, opts: { solids?: boolean } =
 
   const min = [Infinity, Infinity, Infinity], max = [-Infinity, -Infinity, -Infinity];
   let tris = 0;
-  // first pass: count triangles so sampling is decided before the walk
   for (const node of doc.getRoot().listNodes()) {
     if (!inScene.has(node)) continue;
     const mesh = node.getMesh();
@@ -153,9 +140,7 @@ export async function summarizeGlb(absPath: string, opts: { solids?: boolean } =
   }
   const stride = tris > SAMPLE_ABOVE_TRIS ? Math.ceil(tris / SAMPLE_ABOVE_TRIS) : 1;
 
-  // the triangles in the model frame, for its solid parts (server/solids.ts), when the mesh is walked whole
   const soup = opts.solids && tris <= SOLIDS_MAX_TRIS ? new Float32Array(tris * 9) : null; let soupN = 0;
-  // Flat zones bucketed by height (2.5cm) — up-facing triangles only.
   const buckets = new Map<number, { area: number; x: [number, number]; z: [number, number]; ySum: number; n: number }>();
   const nodes: GeomSummary["nodes"] = []; let nodesMore = 0;
   const va = [0, 0, 0], vb = [0, 0, 0], vc = [0, 0, 0];
@@ -167,12 +152,11 @@ export async function summarizeGlb(absPath: string, opts: { solids?: boolean } =
   };
 
   for (const node of doc.getRoot().listNodes()) {
-    if (!inScene.has(node)) continue;   // orphans are not part of the world
+    if (!inScene.has(node)) continue;
     const mesh = node.getMesh();
     if (!mesh) continue;
     const m = node.getWorldMatrix();
     const nMin = [Infinity, Infinity, Infinity], nMax = [-Infinity, -Infinity, -Infinity];
-    // the part's own frame — raw vertex coords, before any node transform
     const lMin = [Infinity, Infinity, Infinity], lMax = [-Infinity, -Infinity, -Infinity];
     let nTris = 0;
     for (const prim of mesh.listPrimitives()) {
@@ -200,7 +184,6 @@ export async function summarizeGlb(absPath: string, opts: { solids?: boolean } =
           }
         }
         if (soup && soupN + 9 <= soup.length) { soup.set(va, soupN); soup.set(vb, soupN + 3); soup.set(vc, soupN + 6); soupN += 9; }
-        // up-facing? cross(ab, ac).y dominant and positive
         const abx = vb[0] - va[0], aby = vb[1] - va[1], abz = vb[2] - va[2];
         const acx = vc[0] - va[0], acy = vc[1] - va[1], acz = vc[2] - va[2];
         const cx = aby * acz - abz * acy;
@@ -208,7 +191,7 @@ export async function summarizeGlb(absPath: string, opts: { solids?: boolean } =
         const cz = abx * acy - aby * acx;
         const len = Math.hypot(cx, cy, cz);
         if (len < 1e-9 || cy / len < 0.8) continue;
-        const area = (len / 2) * stride;   // sampled tris stand in for their neighbours
+        const area = (len / 2) * stride;
         const yc = (va[1] + vb[1] + vc[1]) / 3;
         const key = Math.round(yc / 0.025);
         const b = buckets.get(key) ?? { area: 0, x: [Infinity, -Infinity], z: [Infinity, -Infinity], ySum: 0, n: 0 };
@@ -251,9 +234,6 @@ export async function summarizeGlb(absPath: string, opts: { solids?: boolean } =
 
   const ok = Number.isFinite(min[0]);
 
-  // ---- the box-top lie probe -----------------------------------
-  // Same math as the browser's collider decide(), over EVERY vertex (sampling would change the verdict); only for
-  // shapes that could be floor-shaped at some in-world scale.
   let lie: number | undefined;
   let topGrid: GeomSummary["topGrid"];
   if (ok) {
@@ -280,13 +260,9 @@ export async function summarizeGlb(absPath: string, opts: { solids?: boolean } =
         }
         const fin = acc.finish(max[1]);
         if (fin.occupied >= SPARSE_MIN_CELLS) {
-          // FULL precision: the browser's topLie is unrounded and its 0.10 m gate strict, so rounding flips verdicts.
           lie = fin.lie;
 
-          // ---- per-cell ray certification ----------------
-          // A body may stand ANYWHERE in a cell, so each offered cell samples its surface: CERT_SUBSAMPLE² rays (rough cells
-          // re-sample on 8×8); any miss or spread beyond CERT_SPREAD serves null. A hole between the rays goes unseen.
-          const bvhMod = tris <= SAMPLE_ABOVE_TRIS ? await getBVH() : null;   // a sampled-scale mesh gets no certification, hence no grid
+          const bvhMod = tris <= SAMPLE_ABOVE_TRIS ? await getBVH() : null;
           if (bvhMod) {
             const soup: number[] = [];
             const pv = [0, 0, 0], pw = [0, 0, 0];
@@ -334,11 +310,8 @@ export async function summarizeGlb(absPath: string, opts: { solids?: boolean } =
                     if (hit.point.y > hi) hi = hit.point.y;
                   }
                 }
-                // OFFERED top = max(ray max, vertex max): covers peaks between rays (a piecewise-linear surface can't
-                // exceed its vertices). The spread check runs against the offered value.
                 let top = Math.max(hi, vertMax);
                 if (misses || top - lo > CERT_SPREAD) { cells.push(null); continue; }
-                // a ROUGH cell (spread in the upper half of the band) re-proves on an 8×8 lattice, catching crevices.
                 if (top - lo > CERT_SPREAD * 0.5) {
                   const RE = 8;
                   for (let sz = 0; sz < RE && !misses; sz++) {
@@ -366,8 +339,6 @@ export async function summarizeGlb(absPath: string, opts: { solids?: boolean } =
                 minXZ: [+min[0].toFixed(3), +min[2].toFixed(3)] as [number, number],
                 sizeXZ: [+w.toFixed(3), +d.toFixed(3)] as [number, number],
                 lie, certSpread: CERT_SPREAD, cells };
-              // the hard payload cap is part of the contract — an oversized
-              // grid is dropped here and the consumer abstains, never box-tops
               if (JSON.stringify(g).length <= TOPGRID_MAX_JSON) topGrid = g;
             }
           }
@@ -422,7 +393,7 @@ export async function collisionTriangles(bytes: Uint8Array): Promise<{ positions
     if (!mesh) continue;
     const m = node.getWorldMatrix();
     for (const prim of mesh.listPrimitives()) {
-      if (prim.getMode() !== 4) continue;                       // TRIANGLES
+      if (prim.getMode() !== 4) continue;
       const posAcc = prim.getAttribute("POSITION");
       if (!posAcc) continue;
       const base = pos.length / 3;
@@ -444,7 +415,7 @@ export async function collisionTriangles(bytes: Uint8Array): Promise<{ positions
   for (const node of inScene) {
     const b = node.getExtras?.()?.building;
     if (b == null) continue;
-    try { building = typeof b === "string" ? JSON.parse(b) : b; } catch { /* not ours to repair */ }
+    try { building = typeof b === "string" ? JSON.parse(b) : b; } catch { }
     if (building) break;
   }
   return { positions: new Float32Array(pos), indices: new Uint32Array(idx), ...(building ? { building } : {}) };

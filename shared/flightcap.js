@@ -1,18 +1,3 @@
-// flightcap — the capability boundary: may this identity fly here? Default deny; the answer is the world's fly right.
-//
-// mica's shape, adopted verbatim in intent:
-//
-//     flightCapability({ identity, avatar, world }) -> { enabled:false, reason } | { enabled:true, source }
-//
-// DEFAULT DENY. A missing provider is not "no opinion", it is "no". The export
-// that costs nothing to reach is the one that refuses; enabling flight takes a
-// deliberate act by a caller who had to construct something.
-//
-// CHECKED AT ACTION TIME, not at construction: grants change live, so every entry point re-resolves when it acts.
-//
-// THE BODY IS NOT ASKED. Flight is a property of the avatar's rights, not of its shape (R 11-12: "clouds, asian
-// dragons, psychic masters"); wings, if a body has them, only decide whether they flap (shared/flightbody.js).
-
 /** @typedef {{enabled:false, reason:string}} Denied */
 /** @typedef {{enabled:true, source:string}} Granted */
 
@@ -66,12 +51,10 @@ export function worldFlightProvider({ rights = null, label = 'world-grant' } = {
     name: label,
     flightCapability() {
       const r = read() ?? null;
-      // A MISSING RIGHTS OBJECT IS A NO (not yet joined, an older server, a dropped snapshot).
       if (!r) {
         return { enabled: false, reason: "your rights in this world haven't arrived, which counts as no: if you're still joining, try again once you've joined; if they never arrive, this server may not send them (an older version), so ask whoever runs it" };
       }
       if (r.fly !== true) {
-        // flight is a role's fly permission (server rightsFor), so the fix this names is a roles:<id> set
         return {
           enabled: false,
           reason: "this world hasn't given you flight; flight comes with a role's fly permission, which the world's owner " +

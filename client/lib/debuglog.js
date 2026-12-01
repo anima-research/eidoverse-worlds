@@ -1,17 +1,6 @@
-// debuglog — the "name which guard refused" channel, shared.
-//
-// A predicate that can decline for five reasons and returns a bare false costs a debugging round per guess. Instead a
-// subsystem narrates its decisions with `why(topic, message)`, and anyone — /audio, the console, a probe — reads the
-// recent history back per topic.
-//
-// Deliberately dependency-free and try/catch-free: nothing here can throw (strings, arrays, Date.now), so call sites
-// stay one line.
-
 const RING = 5;
-const topics = new Map();            // topic → [{ t, msg }] newest-last
+const topics = new Map();
 
-/** Narrate a decision. Cheap enough to leave in shipped code: one array push
- *  when nobody is looking. */
 export function why(topic, msg) {
   let ring = topics.get(topic);
   if (!ring) { ring = []; topics.set(topic, ring); }
@@ -26,8 +15,6 @@ export function lastWhy(topic) {
   return ring?.length ? ring[ring.length - 1].msg : '(nothing logged)';
 }
 
-// Console affordance: __why() lists topics, __why('tts-list') prints its ring with ages. Installed unconditionally:
-// it IS the discoverability.
 if (typeof window !== 'undefined') {
   window.__why = (topic) => {
     if (!topic) return [...topics.keys()];

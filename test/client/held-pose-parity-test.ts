@@ -20,7 +20,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import * as THREE from "../../client/node_modules/three/build/three.module.js";
 import { GLTFLoader } from "../../client/node_modules/three/examples/jsm/loaders/GLTFLoader.js";
-import { VRMLoaderPlugin, VRMUtils } from "../../client/node_modules/@pixiv/three-vrm/lib/three-vrm.module.js";
+import { VRMLoaderPlugin, VRMMetaLoaderPlugin, VRMUtils } from "../../client/node_modules/@pixiv/three-vrm/lib/three-vrm.module.js";
 import { poseChannels } from "../../shared/humanoid.js";
 import { parsePoseAnimation, retargetPoseAnimation } from "../../client/lib/avatar/poseclips.js";
 import { BodyStateReader } from "../../mcpl/body-state.ts";
@@ -66,7 +66,9 @@ const base = `http://127.0.0.1:${server.port}`;
 
 async function loadVrm(bytes: Uint8Array) {
   const loader = new GLTFLoader();
-  loader.register((p: any) => new VRMLoaderPlugin(p));
+  loader.register((p: any) => new VRMLoaderPlugin(p, {   // assets.js makeLoader: any declared license loads
+    metaPlugin: new VRMMetaLoaderPlugin(p, { acceptLicenseUrls: [p.json.extensions?.VRMC_vrm?.meta?.licenseUrl] }),
+  }));
   loader.register(() => ({ name: "no-texture-upload", loadTexture: async () => new THREE.Texture() }));
   const gltf: any = await new Promise((res, rej) => loader.parse(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength), "", res, rej));
   const vrm = gltf.userData.vrm;

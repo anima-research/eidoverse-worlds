@@ -1,13 +1,3 @@
-// flightbody — which wings a body can ANIMATE, checked by name and nothing else. It never decides whether a body may fly
-// (that is the world's fly right, shared/flightcap.js); it decides whether wings flap and fold.
-//
-// Wings are bound to a NAMING CONTRACT, which is the same contract hair and wings already flow through in this
-// project (rigtest/EIDOVERSE-DEPLOY.md: "the pipeline recognises bones by NAME and nothing else"). Re-export the body
-// with the same bone names and the wings keep moving; rename them and they stay still (the body still flies).
-//
-// PURE, per shared/README.md: no three, no DOM, no fetch. The caller passes a
-// list of bone names, however it happens to know them.
-
 /** The wing chains, as the rig authors them: <side>_Wing_<row> then _1, _2 outward. Two rows per side, three deep. */
 export const WING_RE = /^([LR])_Wing_(Upper|Lower)(?:_(\d+))?$/;
 
@@ -23,10 +13,9 @@ export function inspectBody(boneNames) {
   for (const n of names) {
     const m = WING_RE.exec(n);
     if (!m) continue;
-    const key = `${m[1]}_${m[2]}`;                 // L_Upper, R_Lower, ...
+    const key = `${m[1]}_${m[2]}`;
     (chains[key] ??= []).push(n);
   }
-  // Sort each chain root-first. The INDEX in the name is the depth (counting underscores would put _1 and _2 level).
   for (const k of Object.keys(chains)) {
     chains[k].sort((a, b) => depthOf(a) - depthOf(b));
   }
@@ -35,8 +24,6 @@ export function inspectBody(boneNames) {
   const notes = [];
   const canAnimateWings = wingCount > 0;
   if (!canAnimateWings) notes.push('no [LR]_Wing_Upper / [LR]_Wing_Lower[_n] bones: wings will not animate');
-  // Chains of differing depth are fine and worth SAYING: the wings grew from
-  // two bones to three on 2026-08-17 and nothing in the pipeline counted them.
   const depths = [...new Set(Object.values(chains).map(c => c.length))];
   if (depths.length > 1) notes.push(`wing chains have uneven depth (${depths.join('/')})`);
 

@@ -26,7 +26,6 @@ export class TypingRelay {
   constructor(
     private readonly reassertMs = TYPING_REASSERT_MS,
     private readonly overdueMs = TYPING_OVERDUE_MS,
-    // monotonic, so a wall-clock step back can't hold off the overdue stop
     private readonly now: () => number = () => performance.now(),
   ) {}
 
