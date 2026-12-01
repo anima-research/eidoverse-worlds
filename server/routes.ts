@@ -1091,7 +1091,8 @@ const ROUTES: Route[] = [
         const min = normalize(join(OPT_DIR, minRel));
         if (min.startsWith(OPT_DIR) && existsSync(min)) return serveFrom(OPT_DIR, minRel, true, req, true, provisional, { headers: deepHeader });
       }
-      // the optimized mirror (draco+webp): same path, ~30x smaller
+      // OPT_DIR at the same path: the optimized mirror of a library model (draco+webp, ~30x smaller), or an upload as it was
+      // uploaded (a store/ model with no store-min shadow, the store's images and audio, an avatar VRM; server/upload.ts)
       const opt = normalize(join(OPT_DIR, rel));
       if (opt.startsWith(OPT_DIR) && existsSync(opt)) return serveFrom(OPT_DIR, rel, true, req, versioned, provisional, { headers: deepHeader });
       return serveFrom(LIBRARY_DIR, rel, true, req, versioned, provisional, { headers: deepHeader });

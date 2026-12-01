@@ -262,8 +262,9 @@ export class WorldLog {
     }
     for (const who of this.inboxSent.keys()) if (!box[who]) this.inboxSent.delete(who);   // drained by `inbox`: what comes next is all new
   }
-  /** Who holds what (the authority's presence plane): {id: {by}}. Never logged; every client draws a held thing
-   *  in its holder's hand, so it is sent whenever it changes, and in every join cut. */
+  /** Who holds what (the authority's presence plane): {id: {by, hand?, grip? or offset?, second?}} (shared/grab.js
+   *  holdWire). Never logged; every client draws a held thing in its holder's hand, so it is sent whenever it changes,
+   *  and in every join cut. */
   holds(): Record<string, { by: string }> {
     const out: Record<string, { by: string }> = {};
     // the hold record (shared/grab.js holdWire): by, hand, grip or offset, second: every client draws it from these
