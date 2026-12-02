@@ -5,7 +5,7 @@
 //       kinds: something the authority fills in or stamps when a value is written (a home elsewhere, a reset target with
 //       no home, a playing sound, a motion a reaction started, a sky, a model measured since, a value a reaction wrote
 //       without its defaults, a rest pose the engine left unrounded); a script the copy's own changes would wake
-//       (changed:<comp>); a founding default the source deleted (bounds, default-role); a blurb; a $word a script stored
+//       (changed:<comp>); a founding default the source deleted (bounds, default-role, about); a blurb; a $word a script stored
 //       under a ref key. Eleven refused a fork on main, and main's fork dropped the blurb. The sky and the model guard
 //       the per-site exceptions the seam replaced
 //   FC2 a world stamped with an engine version the server no longer carries, big enough to copy in several acts, forks
@@ -103,6 +103,7 @@ const KINDS = {
     const u = c("upload", { text: `world.on("changed:label", () => world.set("self", "example.org/x", { to: "$nope", ids: ["$5"] }));\n` });
     c("set", { id: "ec", component: "script:mark", value: { src: u.src, scope: { ids: ["self"], comps: ["example.org/x"] }, on: ["changed:label"] } });
     c("set", { id: "ec", component: "label", value: "c2" }); },
+  "a world whose about was deleted (a founding default the source lacks)": (c) => c("delete", { id: "@world", component: "about" }),
 };
 const SCRIPTED = new Set(["a script that answers changed:label (drainAll inside the copy)", "a script's value holding a $word under a ref key (placeholder substitution)"]);
 const PLANT = {   // a source as an older server stored it (holding)
@@ -122,7 +123,7 @@ for (const [kind, build] of Object.entries(KINDS)) {
     shape: !!st(8)["k-1"]?.c.physics?.shape && /^sha256:/.test(st(8)["k-1"]?.c["model-hash"] ?? "") && st(8)["k-2"]?.c.physics?.kind === "kinematic",
     rest: (st(9)["p-1"]?.c.transform?.pos ?? []).some((x) => Math.round(x * 1000) / 1000 !== x), script: st(10)["ea"]?.c["t/n"] === 1,
     bounds: !st(11)["@world"]?.c.bounds, role: !st(12)["@world"]?.c["default-role"], blurb: st(13)["@world"]?.c.about?.text === "a quiet place",
-    word: JSON.stringify(st(14)["ec"]?.c["example.org/x"]) === '{"to":"$nope","ids":["$5"]}' };
+    word: JSON.stringify(st(14)["ec"]?.c["example.org/x"]) === '{"to":"$nope","ids":["$5"]}', noAbout: !!st(15)["@world"] && !st(15)["@world"].c.about };
   ok(Object.values(has).every(Boolean) && Object.values(fc1).every((x) => !x.setup.length), "FC1 (setup) each source holds its kind, built by ordinary requests", { has, setup: Object.fromEntries(Object.entries(fc1).map(([k, x]) => [k, x.setup])) }); }
 const bad = Object.entries(fc1).filter(([, x]) => x.fork !== "ok" || x.differences?.length);
 ok(!bad.length, "FC1 a world holding any kind the authority fills in or stamps on a write forks, and the fork holds exactly what its source does", Object.fromEntries(bad));
