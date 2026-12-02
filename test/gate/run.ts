@@ -283,7 +283,6 @@ let LIBRARY: string | null = null, LIBRARY_HEAD: string | null = null;
 // suites outside the browser lane that read the asset library, read-only: knockdown's ragdoll needs a real rig (with none
 // it falls back to the canned slump, which is what its rows reject); scale's I4 walks two of its GLBs
 const READS_LIBRARY = new Set(["knockdown", "body-runtime", "scale"]);
-// scale's Q4/Q4b/Q4c test the server-time meters as shipped; elsewhere 10× their caps, more than one connection can spend in 10 s
 const METER_SUITES = new Set(["scale"]);
 if (SUITES.some(([n]) => selected(n) && (laneOf(n) === "browser" || READS_LIBRARY.has(n)))) {
   const want = process.env.EIDOVERSE_DIR;

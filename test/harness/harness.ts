@@ -38,10 +38,10 @@ export function freePort(from: number, tries = 40, start = from + Math.floor(Mat
   }
   throw new Error(`no free port in ${start}..${start + tries}`);
 }
-/** A scratch `bun [args] server/server.ts` (from `cwd`, default this checkout) on a free port: env is the whole environment
- *  (PORT is added), logs go to <logDir>/<tag or srv-<port>>.log(.err). Resolves once `probe` answers 200 from this child,
- *  or with `dead` if it exits or never does. A port another process took before the child bound it (the child can't bind,
- *  or /health answers another nonce) is given up for a fresh one, at most twice. */
+/** Starts a scratch `bun [args] server/server.ts` (from `cwd`, default this checkout) on a free port. The env given is the
+ *  whole environment, and PORT is added to it. Logs go to <logDir>/<tag or srv-<port>>.log(.err). The promise resolves when
+ *  this child answers `probe` with 200. It resolves with `dead` when the child exits or never answers. Another process may
+ *  take the port before the child binds it. Then the child is stopped and a fresh port is tried, at most twice. */
 export async function startServer(env: Record<string, string | undefined>, logDir: string,
   opts: { from?: number; probe?: string; ms?: number; cwd?: string; args?: string[]; tag?: string } = {}) {
   for (let attempt = 1; ; attempt++) {

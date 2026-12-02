@@ -31,7 +31,7 @@ export const uploadBudget = {
 };
 const DAY_MS = 86_400_000;
 const uploadDay = new Map<string, { t: number; bytes: number }>();
-/** The store's disk: its free bytes, or null when they can't be read. */
+/** The number of free bytes on the store's disk, or null when it can't be read. */
 export const storeDisk = {
   free(): number | null {
     try { mkdirSync(OPT_DIR, { recursive: true }); const f = statfsSync(OPT_DIR); return Number(f.bavail) * Number(f.bsize); } catch { return null; }

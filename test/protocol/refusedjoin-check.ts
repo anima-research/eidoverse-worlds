@@ -53,7 +53,7 @@ const { evalJson, cdp, cleanup, die, BASE, SCRATCH } = await scratchBench("refus
 const { check: check0, tally } = mkCheck();
 const check = (name: string, ok: any, detail?: any) => check0(name, !!ok, detail === undefined ? "" : typeof detail === "string" ? detail.slice(0, 500) : (JSON.stringify(detail) ?? "").slice(0, 500));
 
-const answered = (tag: string, url: string) => tryUntil(`${tag}: the page's join is answered`, () => evalJson(`location.href === ${JSON.stringify(url)}
+const answered = (tag: string, url: string) => tryUntil(`${tag}: the server has accepted or refused the page's join`, () => evalJson(`location.href === ${JSON.stringify(url)}
   && import('/lib/net.js').then((m) => m.net.status === 'rejected' || m.net.joined)`).catch(() => false), { ms: 120_000, step: 250 });
 // what the server says to a joiner of each world (a plain socket: the source of truth for the words)
 const serverSays = (world: string) => new Promise<{ error: string; code: number; reason: string }>((res) => {

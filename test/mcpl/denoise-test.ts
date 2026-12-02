@@ -394,7 +394,6 @@ console.log("\n━━ approach knobs: the max wait clamps to 2·APPROACH_RADIUS 
   }
 }
 
-// the activity sense runs on a stood-in clock: its timer is stopped and each window is run by hand
 const realNow = Date.now; let now = realNow(); Date.now = () => now;
 function activityOf(agent: any) {
   const pulses: string[] = [], senses = agent.senses;
@@ -435,7 +434,6 @@ console.log("\n━━ agent: recurrence is not novelty — ambient scenery dedup
   np(10); np(11.5);
   window();
   check("travel makes an ambient pulse", pulses.length === 1 && pulses[0].includes("digi moving about"), JSON.stringify(pulses));
-  // digi keeps pacing, one stride a window: every window before the refresh horizon is held, the one at it re-confirms
   const counts: number[] = []; let x = 11.5;
   for (let t = ACTIVITY_PULSE_MS; t <= ACTIVITY_REFRESH_MS; t += ACTIVITY_PULSE_MS) { np(x = x === 10 ? 11.5 : 10); window(); counts.push(pulses.length); }
   check("same movers again → suppressed (scenery, not news)", counts.length > 1 && counts.slice(0, -1).every((n) => n === 1), JSON.stringify(counts));
@@ -475,7 +473,7 @@ console.log("\n━━ agent: activity dial — the sense is the agent's own to t
   cur = agent.setActivity({ pulseSec: 30 });
   cur = agent.setActivity({ pulseSec: 0, radiusM: 50 });
   check("pulse_sec 0 turns the sense off", cur.pulseSec === 0 && cur.radiusM === 50, JSON.stringify(cur));
-  check("off means off — no window is left to run", (agent as any).senses.activityTimer === null);
+  check("off means off: no timer is left to run", (agent as any).senses.activityTimer === null);
   cur = agent.setActivity({ pulseSec: 3 });
   check("re-enabling clamps to the 10s floor", cur.pulseSec === 10 && (agent as any).senses.activityTimer !== null, String(cur.pulseSec));
   agent.close();

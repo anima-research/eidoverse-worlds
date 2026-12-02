@@ -84,8 +84,8 @@ const MUTANTS: [string, string, string | [string, string, string?][], string, st
   ["reads per connection: how long", "server/readmeter.ts", "if (ms >= limits.ms) return", "if (false) return", ["Q4"]],
   ["a derived index re-files what rides on a change", "shared/protocol/authority/spatial.js", "for (const k of pk.get(t) ?? []) if (!touched.has(k)) todo.push(k);", "", ["G2"]],
   ["the work meter stays a count: spend(Infinity) refuses without adding to it", "shared/protocol/authority/spatial.js", "if (Number.isFinite(n)) WORK_METER.units += n;", "WORK_METER.units += n;", ["Q2b"]],
-  ["the busy meter refuses a connection's requests", "server/requestwire.ts", "?? busy.check(c, Date.now()); if (no)", "?? null; if (no)", ["Q4c"]],
-  ["the busy meter is charged each request's authority time", "server/requestwire.ts", "if (mark) mark.ms = ms; spent.ms = ms;", "if (mark) mark.ms = ms;", ["Q4c"]],
+  ["the busy meter checks each request", "server/requestwire.ts", "?? busy.check(c, Date.now()); if (no)", "?? null; if (no)", ["Q4c"]],
+  ["the busy meter is told how long each request took", "server/requestwire.ts", "if (mark) mark.ms = ms; spent.ms = ms;", "if (mark) mark.ms = ms;", ["Q4c"]],
   ["reads per connection: a read is charged when it answers", "server/readmeter.ts", "set ms(v: number) { this.#ms = v; this.t = this.clock(); }", "set ms(v: number) { this.#ms = v; }", ["Q4b"]],
   ["capacity: an owner's value at or below this server's ceiling", "shared/protocol/authority/checks.js", "if (Number.isFinite(v[k]) && v[k] > n) refuse(\"bounds\"", "if (false) refuse(\"bounds\"", ["C2", "C2a"]],
   ["the index looks in every cell the query's box spans", "shared/protocol/authority/spatial.js", "const x0 = cellOf(min[0]), x1 = cellOf(max[0]),", "const x0 = cellOf(min[0]), x1 = cellOf(min[0]),", ["G3"]],
@@ -354,11 +354,11 @@ const cases: Case[] = [
       const k = m.record(a, clock); clock += RM.READ.window + 1000; k.ms = RM.READ.ms + 100;   // answered 11 s after it arrived
       return { then: m.check(a, clock + 1)?.code ?? "ok", gone: m.check(a, clock + RM.READ.window + 1)?.code ?? "ok" }; },
     good: (o) => o.then === "rate" && o.gone === "ok" },
-  { id: "Q4c", what: "the busy meter through the request door (server/requestwire.ts), as shipped: requests that took 3 s of the authority's time in 10 s, then the next is refused rate", async run() {
+  { id: "Q4c", what: "each connection may use 3 s of the authority's time in 10 s. After that, its next request is refused with \"rate\"", async run() {
       const RW = await imp1("server/requestwire.ts").catch(() => null); if (!RM?.authorityTime || !RW) return { missing: true };
       const me: any = { id: "me", actorId: "u-meterbusymeterbusyme" };
       const w: any = { name: "meter", clients: new Set([me]), debug: () => {}, log: { roleOf: () => null, bannedHere: () => false, mutedHere: () => false,
-        request: async () => { const r = { ok: true }; RM.authorityTime.set(r, 1000); return r; } } }; me.world = w;   // each request took 1 s of the authority
+        request: async () => { const r = { ok: true }; RM.authorityTime.set(r, 1000); return r; } } }; me.world = w;
       const ask = () => new Promise<any>((res) => RW.REQUEST_MESSAGES.request({ c: me, ws: { send: (d: string) => res(JSON.parse(d)) }, expel: () => {}, sweep: () => {} },
         { type: "request", id: 1, verb: "set", args: { id: "@world", component: "note", value: 1 } }));
       const got: string[] = [], why: string[] = [];
