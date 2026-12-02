@@ -142,6 +142,8 @@ mock.module(lib('assets.js'), () => ({
 }));
 
 localStorage.setItem('ew-cloud-quality', 'medium');
+const refusals = [];
+globalThis.__syncGate = { responders: refusals };
 const skyModule = await import('../../client/lib/sky/sky.js');
 const sky = new Proxy(skyModule, { get(m, k) {
   const v = m[k];
@@ -323,9 +325,11 @@ try {
     // (b) capped session, a deliberate choice made in the headset replaces the cap's memory; exit applies it once
     await freshSky('high');
     enter(); curtain(); await settle();
+    capTold.length = 0;
     await sky.setCloudQuality('low');
     const heldC = sky.skyHeld(), capC = sky.cloudCap();
     leave(); await settle();
+    check('…the panel is told the cap ended when the choice replaced it, and nothing more at exit', JSON.stringify(capTold) === '[null]', capTold);
     check('capped + a choice in the headset: the choice is held and the cap forgotten', heldC?.quality === 'low' && !capC, { heldC, capC });
     check('…exit applies it once: low, baked', sky.getCloudQuality() === 'low' && !!SB.baked && !sky.skyHeld(), sky.getCloudQuality());
 
@@ -410,6 +414,18 @@ try {
     si.hideInterimSky(); const down = { busy: sky.skyBusy(), rendering: sky.skyRendering() }; off();
     check('the stand-in gradient: skyBusy and skyRendering at once, the panel told', up.busy && up.rendering && up.told === true, up);
     check('…and both clear when it goes', !down.busy && !down.rendering, down);
+  }
+  // ---- 7. A SHADER OVER THE BUDGET WHILE CAPPED: cloudless for the visit, and the cap is over (last: the refusal sticks)
+  {
+    await freshSky('high');
+    enter(); curtain(); await settle();
+    const capped = sky.cloudCap();
+    capTold.length = 0;
+    const took = refusals.map((r) => r({ material: domes()[0]?.material, vs: 300_000, fs: 300_000, budgetKB: 256 }));
+    await settle();
+    check('a refused cloud shader in a capped session: (setup) capped, and sky.js took the refusal', capped?.from === 'high' && took.includes(true), { capped, took });
+    check('…the cap is over and the panel is told so, once', !sky.cloudCap() && JSON.stringify(capTold) === '[null]', { cap: sky.cloudCap(), capTold });
+    leave(); await settle();
   }
   check('no reported errors', reports.length === 0, reports.slice(0, 3));
 } catch (e) { check('ran', false, e?.stack ?? String(e)); }
