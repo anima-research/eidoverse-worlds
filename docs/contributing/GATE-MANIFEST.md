@@ -572,6 +572,7 @@ time.
 | relay-decision | main | `test/server/relay-decision-test.ts` | bun | 0.2 s | 180 s |
 | sfu-mic-intent-race | main | `test/client/sfu-mic-intent-race-test.mjs` | bun | 0.3 s | 180 s |
 | voicesfu-devtrack | main | `test/client/voicesfu-devtrack-test.mjs` | bun | 0.3 s | 180 s |
+| voicesfu-recovery | main | `test/client/voicesfu-recovery-test.mjs` | bun | 0.3 s | 180 s |
 | sfu-mic-gated | main | `test/client/sfu-mic-gated-test.mjs` | bun | 0.3 s | 180 s |
 | mic-ptt | main | `test/client/mic-ptt-test.mjs` | bun | 7.2 s | 180 s |
 | micgate-onset | main | `test/client/micgate-onset-test.mjs` | bun | 0.1 s | 180 s |

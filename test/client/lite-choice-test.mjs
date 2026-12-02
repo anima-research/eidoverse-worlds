@@ -3,18 +3,12 @@
 // test extracts it from the served HTML rather than keeping a second copy here. A copy
 // would drift, and this decision is exactly the kind that gets silently broken: every
 // branch below is a device that either gets in or doesn't.
-import { readFileSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
-import { dirname, join } from 'node:path';
 import { suite } from "../gate/suite.ts";
-
-const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
-const html = readFileSync(join(ROOT, 'client/index.html'), 'utf8');
+import { inlineScript, runInPage } from "../harness/inline-script.ts";
 
 // Pull the decision script out by its test seam, then run it with a stubbed globalThis.
-const m = html.match(/<script>\s*\n\s*\/\/ decideLite[\s\S]*?<\/script>/);
-if (!m) { console.log('FAIL  could not find the decideLite script in client/index.html'); process.exit(1); }
-const src = m[0].replace(/^<script>/, '').replace(/<\/script>$/, '');
+const src = inlineScript(/<script>\s*\n\s*\/\/ decideLite[\s\S]*?<\/script>/);
+if (!src) { console.log('FAIL  The test could not find the decideLite script in client/index.html.'); process.exit(1); }
 
 // storage and events are real enough to watch the tripwire's lifecycle, not just the decision
 const store = new Map(), listeners = {};
@@ -29,9 +23,7 @@ const g = {
   console: { log: () => {} },
   URLSearchParams,
 };
-g.globalThis = g;
-new Function('globalThis', 'navigator', 'location', 'localStorage', 'document', 'console', 'URLSearchParams', 'addEventListener', src)
-  .call(g, g, g.navigator, g.location, g.localStorage, g.document, g.console, URLSearchParams, g.addEventListener);
+runInPage(src, g);
 
 const decide = g.__ewDecideLite;
 if (typeof decide !== 'function') { console.log('FAIL  decideLite was not exposed'); process.exit(1); }
@@ -121,9 +113,7 @@ const runPage = ({ search = '', nav = {}, st = new Map() } = {}) => {
   const h = { ...g, location: { search }, navigator: { gpu: {}, ...nav },
     localStorage: { getItem: (k) => (st.has(k) ? st.get(k) : null), setItem: (k, v) => st.set(k, String(v)), removeItem: (k) => st.delete(k) },
     addEventListener: () => {} };
-  h.globalThis = h;
-  new Function('globalThis', 'navigator', 'location', 'localStorage', 'document', 'console', 'URLSearchParams', 'addEventListener', src)
-    .call(h, h, h.navigator, h.location, h.localStorage, h.document, h.console, URLSearchParams, h.addEventListener);
+  runInPage(src, h);
   return { lite: h.__ewLite, why: h.__ewLiteWhy, keys: [...st.keys()] };
 };
 const boot = (nav, tripped) => runPage({ nav, st: new Map(tripped ? [['ew-boot-attempt:default', '1']] : []) });
@@ -146,9 +136,7 @@ console.log('  -- the tripwire is per world: capability is a property of the (de
     const ls = {}; const h = { ...g, location: { search: world ? `?world=${world}` : '' }, navigator: { gpu: {}, ...nav }, __ewWorld: remembered ? { world: remembered } : undefined,
       localStorage: { getItem: (k) => (st.has(k) ? st.get(k) : null), setItem: (k, v) => st.set(k, String(v)), removeItem: (k) => st.delete(k) },
       addEventListener: (t, f) => (ls[t] ??= []).push(f) };
-    h.globalThis = h;
-    new Function('globalThis', 'navigator', 'location', 'localStorage', 'document', 'console', 'URLSearchParams', 'addEventListener', src)
-      .call(h, h, h.navigator, h.location, h.localStorage, h.document, h.console, URLSearchParams, h.addEventListener);
+    runInPage(src, h);
     return { lite: h.__ewLite, why: h.__ewLiteWhy, leave: () => (ls.pagehide ?? []).forEach((f) => f({ persisted: false })) };
   };
   const st = new Map([['ew-boot-attempt:alpha', '1']]);
