@@ -1,5 +1,7 @@
 // test/gate/vtimers.ts — a virtual clock for a suite that drives product timers itself: setTimeout, clearTimeout and
 // (optionally) performance.now read it once installed, and nothing fires until the suite steps it.
+import { WAIT_SCALE } from "./wait.ts";
+
 const realSetTimeout = globalThis.setTimeout.bind(globalThis);
 const realClearTimeout = globalThis.clearTimeout.bind(globalThis);
 
@@ -7,10 +9,13 @@ export class NeverSettles extends Error {}
 
 type Timer = { at: number; id: number; fn: (...a: unknown[]) => unknown; a: unknown[] };
 
-/** `stallMs`: a real-time watchdog, re-armed at every step; a step that takes longer prints `FAIL <name>: …` and exits 1.
- *  `capMs`: how far one runUntil or drive may move the clock before it gives up. */
-export function virtualTimers({ name = "virtual clock", performanceNow = true, stallMs = 3000, capMs = 600_000 } = {}) {
-  let now = 0, nextId = 0, step = "installing the clock";
+/** `stallMs`: a real-time watchdog (times PROTOCOL_TIMEOUT_SCALE), armed at the first step and re-armed at every step; a step
+ *  that takes longer prints `FAIL <name>: …` and exits 1.
+ *  `capMs`: how far one runUntil or drive may move the clock before it gives up.
+ *  `maxFires`: how many timers one elapse, runUntil or drive may fire before it gives up. */
+export function virtualTimers({ name = "virtual clock", performanceNow = true, stallMs = 15_000, capMs = 600_000, maxFires = 10_000 } = {}) {
+  stallMs *= WAIT_SCALE;
+  let now = 0, nextId = 0, step = "", stopped = "";
   const timers = new Map<number, Timer>();
   let onStep: () => void = () => {};
   let dog: ReturnType<typeof setTimeout> | null = null;
@@ -38,8 +43,12 @@ export function virtualTimers({ name = "virtual clock", performanceNow = true, s
   async function until(pred: () => boolean, limit = capMs): Promise<boolean> {
     const end = now + limit;
     await settle("waiting for a condition");
-    while (!pred() && await fireNext(end));
-    return !!pred();
+    let fired = 0;
+    while (!pred() && fired < maxFires && await fireNext(end)) fired++;
+    if (pred()) return true;
+    stopped = fired >= maxFires ? `a timer kept re-arming itself until ${maxFires} timers had fired`
+      : timers.size ? `it was still waiting after ${limit} ms of virtual time` : "no timer was left to run";
+    return false;
   }
 
   return {
@@ -51,18 +60,24 @@ export function virtualTimers({ name = "virtual clock", performanceNow = true, s
       }) as unknown as typeof setTimeout;
       globalThis.clearTimeout = ((id: number) => { timers.delete(id); }) as typeof clearTimeout;
       if (performanceNow) performance.now = () => now;
-      kick("a step of the suite's own");
     },
     /** Called after every step, between tasks (a frame sampler hangs here). */
     onStep(fn: () => void) { onStep = fn; },
     /** Moves the clock `ms`: each timer due by then fires in order, with a few real tasks after each for its promise chains. */
-    async elapse(ms: number) { const end = now + ms; await settle(`elapsing ${ms} ms`); while (await fireNext(end)); now = end; await settle(`elapsing ${ms} ms`); },
-    /** Steps timer by timer until `pred` holds; false when no timer is left or `limit` ms of clock have passed. */
+    async elapse(ms: number) {
+      const end = now + ms;
+      await settle(`elapsing ${ms} ms`);
+      let fired = 0;
+      while (await fireNext(end)) if (++fired >= maxFires) throw new NeverSettles(`Elapsing ${ms} ms stopped after ${maxFires} timers, because a timer keeps re-arming itself (virtual time ${now} ms).`);
+      now = end;
+      await settle(`elapsing ${ms} ms`);
+    },
+    /** Steps timer by timer until `pred` holds; false when no timer is left, `limit` ms of clock have passed, or `maxFires` timers have fired. */
     runUntil: until,
     /** Steps the clock until `p` settles, then returns it; throws NeverSettles when it can't. */
     async drive<T>(p: Promise<T>, what = "A promise"): Promise<T> {
       let done = false; p.then(() => { done = true; }, () => { done = true; });
-      if (!await until(() => done)) throw new NeverSettles(`${what} never finished, ${timers.size ? `and was still waiting after ${capMs} ms of virtual time` : "because no timer was left to run"} (virtual time ${now} ms).`);
+      if (!await until(() => done)) throw new NeverSettles(`${what} never finished, because ${stopped} (virtual time ${now} ms).`);
       return p;
     },
     /** Stops the watchdog (a suite calls this before its summary). */
