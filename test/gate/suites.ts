@@ -291,8 +291,10 @@ export const SUITES: [string, string, number][] = [ // name, file, tail lines to
   ["sky-bakelock", "client/sky-bakelock-test.mjs", 1], // the sky's one-bake-at-a-time lock (sky_bakelock.js): a queued prebuild waits, BAKE_AFTER runs inside the lock, no deadlock
   ["sky-env-upright", "client/sky-env-upright-test.mjs", 1], // scene.environment is the right way up: the env blit copies the bake upright for three's equirect lookup (v = 1 at the zenith), on both backends
   ["sky-swapchain", "client/sky-swapchain-test.mjs", 1], // the sky's tier swaps (sky_swapchain.js): a superseded swap records nothing shown, a return after one acts, a stand-down keeps the dome
-  ["sky-lifecycle", "client/sky-lifecycle-test.mjs", 1], // the sky's quality lifecycle on a scaled clock: held in the headset and applied once at exit, the cap takes the pending choice, a failed bake puts the live clouds back
+  ["sky-lifecycle", "client/sky-lifecycle-test.mjs", 1], // This test runs the sky's real cloud-quality logic for a headset, on a virtual clock. It checks that choices made in the headset wait until exit, that the cap takes a pending choice, and that a failed bake brings back the live clouds.
   ["sky-degrade", "client/sky-degrade-test.mjs", 1], // 333-cm b2: a storage-texture build failure retries with the light cache off (degrade 1), even at quality high
+  ["sky-domes", "client/sky-domes-test.mjs", 1], // This test runs the real sky_baked.js and sky_interim.js. It checks that the live cloud domes are held and released correctly, and that the stand-in gradient sends its events once each.
+  ["sky-bands", "client/sky-bands-test.mjs", 1], // This test checks how sky_bands.js cuts the sky into bands. The bands cover the sky in order, on texel rows, with no empty band and about equal cost.
   ["forecast", "client/forecast-test.ts", 1], // the deterministic weather forecast: late joiner, override, provenance
   ["physics-off", "client/physics-off-test.ts", 1], // the per-client object-physics switch: off, no flights folded or drawn, committed poses
   ["predict-pending", "client/predict-pending-test.ts", 1], // bot #574/#575: a predicted release is presentation only: whereIs never reads the guess; a guess no entry confirms in PENDING_MS is dropped without a sim update
@@ -376,7 +378,7 @@ export const SUITES: [string, string, number][] = [ // name, file, tail lines to
   ["anim-wire", "mcpl/anim-wire-test.ts", 1], // an anim's replace flag through the relay: legacy replaces, an explicit merge merges, a puppet's owner rebroadcasts it as sent
   ["panels", "client/panels-test.ts", 1], // steppers per thing, focus keeps the panel, Tab adds to the hidden set
   ["panels-schema", "client/panels-schema-test.ts", 1], // the schema panels (edit/fieldpanels.js): rows, lists, row actions; a refresh held while an input is focused paints a tick after it blurs
-  ["dock", "client/dock-test.ts", 1], // ui.js on the real module: the dock rail, the menu, pins, the waterfall's dismiss rules, the registerPanel seam
+  ["dock", "client/dock-test.ts", 1], // ui.js runs as the real module and covers the dock rail, the menu, pins, the waterfall dismiss rules and the registerPanel seam; dragging the grip sends dock-moved
   ["perfscope", "client/perfscope-test.ts", 1], // the viewer-local cost overlay (perfscope.js) with real three: modes, solid vs overlay, hull and veil
   ["clickuse", "client/clickuse-test.ts", 1], // the mouse on things while holding one: the held thing offers put down, not pick up; a surface offers put here
   ["bodies-wear", "client/bodies-wear-test.mjs", 1], // the Profile's body rows: a failed body keeps its wear action; the size and nameplate sliders write once, at rest, under the body dragged (#196, #212)
@@ -386,11 +388,11 @@ export const SUITES: [string, string, number][] = [ // name, file, tail lines to
   ["mention-regex", "mcpl/mention-regex-test.mjs", 1], // the mention pattern built from a body's id and display name
   ["icons", "client/icons-test.ts", 1], // the attention glyphs are real, distinct path data
   ["dwell", "client/dwell-test.mjs", 1], // one dwell mechanism for the nameplate card, VR tooltips and VR handles
-  ["bus-events", "client/bus-events-test.ts", 1], // the dock's move, the lantern's open/close and a gesture's key hint ride the module bus
+  ["bus-events", "client/bus-events-test.ts", 1], // the lantern sends its open and close events on the module bus, and so does the key hint for a gesture
   ["actions", "client/actions-test.mjs", 1], // the action registry's ranking tiers and merge on re-register
   ["edittheme", "client/edittheme-test.ts", 1], // edit mode's look keeps its design-spec promises
   ["components-inspector", "shared/components-inspector-test.ts", 1], // the Inspector's component cards (schema.sections) over the real corpus
-  ["chat-resync-wire", "client/chat-resync-wire-test.ts", 1], // a re-join asks chat for what it missed, through the real net.js
+  ["chat-resync-wire", "client/chat-resync-wire-test.ts", 1], // with the real net.js, a rejoin asks the chat for missed lines; a warning from a moderator shows with its header and no links
   ["chat-log", "client/chat-log-test.ts", 1], // the chat log: the spoken-utterance merge and unread accounting
   ["chat-scrollback", "client/chat-scrollback-test.ts", 1], // scrolling up through chat history: pages in world order, every line once, a re-join's hole caught up, the 1,000-line cap
   ["attention", "client/attention-test.ts", 1], // the attention gate (attention-policy.js) and the real chat.js attention prefs
@@ -399,8 +401,9 @@ export const SUITES: [string, string, number][] = [ // name, file, tail lines to
   ["relay-decision", "server/relay-decision-test.ts", 1], // relay incarnation and consent rules (#104 amendments 2, 3)
   ["sfu-mic-intent-race", "client/sfu-mic-intent-race-test.mjs", 1], // the SFU transport executed: mic intent that changes while an acquisition is in flight ends where the latest intent says (#148)
   ["voicesfu-devtrack", "client/voicesfu-devtrack-test.mjs", 1], // the mic device stops whenever voicesfu lets go of it: a reconnect, a swap to synth, a gate-unavailable refusal, a superseded acquisition (which touches nothing the live session owns)
+  ["voicesfu-recovery", "client/voicesfu-recovery-test.mjs", 1], // when ICE fails, or stalls for 8 s, a fresh credential brings voice back. There are at most three tries, 2, 8 and 20 s apart. A live path resets the count.
   ["sfu-mic-gated", "client/sfu-mic-gated-test.mjs", 1], // the SFU transport publishes the gated stream, never the raw device: each sender path executed on the gated lane
-  ["mic-ptt", "client/mic-ptt-test.mjs", 1], // push-to-talk: the gate decision executed under both regimes, the hang time and the rate limit
+  ["mic-ptt", "client/mic-ptt-test.mjs", 1], // push-to-talk runs the real gate decision in both modes; the test moves the clock to pin the onset age, the hang time and the rate limit
   ["micgate-onset", "client/micgate-onset-test.mjs", 1], // the onset gate on a held clock: one tick opens, the hang holds and ends (a wall-clock step does not move it), a restarted gate starts closed
   ["mic-gate-envelope", "client/mic-gate-envelope-test.mjs", 1], // the gate's gain on an AudioParam that keeps time: a release's tail, a re-press or a mute inside it, a press and release in one render quantum, push-to-talk turned off in the tail, a late statechange, a refused ramp
   ["mictoggle-glyph", "client/mictoggle-glyph-test.mjs", 3], // the HUD glyph is gold on micstate roomHears (the gate's side here): the line, the hang, PTT, a consented raw lane, a synth voice

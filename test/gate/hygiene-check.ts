@@ -85,7 +85,7 @@ export const RULES: Record<string, RegExp> = {
   "console-less": /^(?![^\n]*(?:win32|\bwin\b|\bWIN\b))[^\n]*\bdetached["']?\s*:\s*true\b[^\n]*/gm,
 };
 const SELF = "test/gate/hygiene-check.ts";   // its fixtures are the bad shapes on purpose
-const EXEMPT: Record<string, string[]> = { "chrome-flags": ["test/gate/chrome.ts"], "raw-symlink": ["test/gate/common.ts"], "bare-wait": ["test/gate/wait.ts"], "own-until": ["test/gate/wait.ts"], "lab-clock": ["test/gate/clock.ts"], "own-ok": ["test/gate/suite.ts"], "agent-url": ["test/harness/dummy.ts"], "redaction-parse": ["shared/protocol/fold.js"] };   // dummy is the show host's service: WORLD_URL is how it is told where to connect
+const EXEMPT: Record<string, string[]> = { "chrome-flags": ["test/gate/chrome.ts"], "raw-symlink": ["test/gate/common.ts"], "bare-wait": ["test/gate/wait.ts"], "own-until": ["test/gate/wait.ts", "test/gate/vtimers.ts"], "lab-clock": ["test/gate/clock.ts"], "own-ok": ["test/gate/suite.ts"], "agent-url": ["test/harness/dummy.ts"], "redaction-parse": ["shared/protocol/fold.js"] };   // dummy is the show host's service: WORLD_URL is how it is told where to connect
 const SUITE_ONLY = new Set(["bare-wait", "own-until", "playwright", "own-ok", "posix-mode"]);   // the waiting rules are about tests; server code may wait on purpose
 const ALL_TOOLS = new Set(["chrome-flags", "agent-url", "slash-path", "console-less"]);   // slash-path: a --preload file is no import, so the gate set misses it
 const TOOLS_ONLY = new Set(["agent-url"]);   // mcpl/ has its own owner and its server builds its agent from the env on purpose

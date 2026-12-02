@@ -63,6 +63,19 @@ if (mode === 'collision') {
 const { check, na, tally } = mkCheck();
 const scratch = mkdtempSync(join(tmpdir(), 'ew-harness-test-'));
 try {
+  { // probe-harness proveOwned: only a responder echoing the nonce we gave our child is ours; anything else is refused before a probe judges it
+    const { proveOwned } = await import('../harness/probe-harness.mjs');
+    const serve = (version: Record<string, unknown>) => Bun.serve({ port: 0, hostname: '127.0.0.1', fetch: (req) => new URL(req.url).pathname === '/version' ? Response.json(version) : new Response('Unsupported method', { status: 501 }) });
+    const ours = serve({ version: 'ours', nonce: 'the-nonce-we-gave' }), impostor = serve({ version: 'impostor', nonce: 'not-ours' }), stale = serve({ version: 'stale' });
+    const at = (s: { port: number }) => `http://127.0.0.1:${s.port}`;
+    const v = { ours: await proveOwned(at(ours), 'the-nonce-we-gave', { attempts: 3 }), wrong: await proveOwned(at(impostor), 'the-nonce-we-gave', { attempts: 3 }),
+      stale: await proveOwned(at(stale), 'any', { attempts: 3 }), dead: await proveOwned(at(ours), 'the-nonce-we-gave', { attempts: 3, alive: () => 'our child exited (1)' }) };
+    ours.stop(true); impostor.stop(true); stale.stop(true);
+    check('proveOwned accepts a server that sends back our own nonce.', v.ours.ours === true, JSON.stringify(v.ours));
+    check('proveOwned refuses a server that answers with a different nonce.', v.wrong.ours === false && /wrong nonce/.test(v.wrong.reason), JSON.stringify(v.wrong));
+    check('proveOwned refuses a server whose answer has no nonce field, because that is an old listener.', v.stale.ours === false && /no nonce field/.test(v.stale.reason), JSON.stringify(v.stale));
+    check('proveOwned refuses a child that has exited, even when some other server answers on its port.', v.dead.ours === false && v.dead.reason === 'our child exited (1)', JSON.stringify(v.dead));
+  }
   const preload = join(scratch, 'foreign.ts');
   writeFileSync(preload, `process.env.BENCH_NONCE = 'another-child';\n`);
   {
