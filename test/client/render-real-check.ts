@@ -8,7 +8,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { PNG } from "pngjs";
 import { scratchBench, mkCheck } from "../harness/harness.ts";
-import { until } from "../gate/wait.ts";
+import { until, WAIT_SCALE } from "../gate/wait.ts";
 import { beyondGpuNoise } from "../harness/gpu-noise.ts";
 import { pixelVerdict, liveVerdict, unseen, type Seen, type Verdict } from "./render-real-verdict.ts";
 import { WorldAgent } from "../../mcpl/agent.ts";
@@ -65,12 +65,13 @@ try {
   const noon = await js(`return await (await import('/lib/net.js')).sendRequest('set', { id: '@world', component: 'sky', value: { hours: 12, rate: 0, weather: 'clear' }, merge: true });`);
   check("(setup) The test world's sky is set to a clear noon.", noon?.ok, JSON.stringify(noon));
   // N real frames, then until nothing new has been made for 30 more (a program links when a draw first needs it)
+  const FRAME_MS = Math.round(10000 * WAIT_SCALE);
   const settle = async (what: string, min: number) => {
     await js(`const g = globalThis; g.__s = { f0: g.__frames, last: g.__made.gl + g.__made.gpu, quiet: g.__frames }; return true;`);
     for (;;) {
       const r = await js(`const g = globalThis, s = g.__s, made = () => g.__made.gl + g.__made.gpu;
         for (let i = 0; i < 10; i++) {
-          await Promise.race([new Promise((r) => requestAnimationFrame(r)), new Promise((_, no) => setTimeout(() => no(new Error('the page drew no frame for 10 seconds.')), 10000))]);
+          await Promise.race([new Promise((r) => requestAnimationFrame(r)), new Promise((_, no) => setTimeout(() => no(new Error('the page drew no frame for ${FRAME_MS / 1000} seconds.')), ${FRAME_MS}))]);
           if (made() !== s.last) { s.last = made(); s.quiet = g.__frames; } }
         const n = g.__frames - s.f0; return n > 3000 ? 'the page was still compiling shader programs after 3000 frames.' : n >= ${min} && g.__frames - s.quiet >= 30 ? n : null;`).catch((e) => String((e as Error)?.message ?? e));
       if (typeof r === "string") throw new Error(`Waiting for ${what} to settle: ${r}`);
@@ -114,7 +115,7 @@ try {
   const fb = await fallback(), seen = (phases: (typeof on1)[]): Seen => ({ windows: WINDOWS, gpuGone: phases.some((x) => x.gone), fallback: fb, ref: phases.at(-1)!.lit });
   const ev = JSON.stringify({ on1, off, on2 }), s1 = seen([on1]), s2 = seen([on1, off]), s3 = seen([off, on2]), shGone = on1.gone || off.gone || on2.gone;
   row("SH1", "With shadows on, the spot under the box's shadow is darker than the floor beside it.", pixelVerdict(on1.g < 0.95 * on1.l, s1), unseen(s1), ev);
-  row("SH2", "With shadows off, that spot is as bright as the floor beside it.", pixelVerdict(off.g > 0.95 * off.l && off.g > 1.15 * on1.g, s2), unseen(s2), ev);
+  row("SH2", "With shadows off, that spot is as bright as the floor beside it.", pixelVerdict(Math.abs(off.g - off.l) <= 0.05 * off.l && off.g > 1.15 * on1.g, s2), unseen(s2), ev);
   row("SH3", "With shadows on again, the dark spot comes back.", pixelVerdict(on2.g < 0.95 * on2.l && on2.g < 0.87 * off.g, s3), unseen(s3), ev);
   row("SH4", "Switching shadows off and on compiles no new shader program.",
     liveVerdict(on2.made === on1.made && (on1.renderPath === null || on2.renderPath === on1.renderPath), shGone, WINDOWS), shGone ? "the page lost its graphics device, so its shader counters stopped" : null,
