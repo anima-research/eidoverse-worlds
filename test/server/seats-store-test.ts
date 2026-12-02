@@ -114,7 +114,7 @@ try {
       (fs as any).fsyncSync = (fd: number) => { if (kind(fd) === "log") { const e: any = new Error("EIO (injected)"); e.code = "EIO"; throw e; } return real(fd); };
       let f: any; try { f = store.propose(profile("seatdummy"), "aid1:eio"); } finally { (fs as any).fsyncSync = real; }
       check("a log fsync that fails refuses the write and leaves the snapshot as it was",
-        !f.ok && /not synced/.test(f.why) && snapshotOf() === snapBefore, JSON.stringify(f));
+        !f.ok && /failed to sync seat log/.test(f.why) && snapshotOf() === snapBefore, JSON.stringify(f));
       const folded: string[] = [];
       (fs as any).fsyncSync = (fd: number) => { folded.push(kind(fd)); return real(fd); };
       let again: SeatStore; try { again = new SeatStore(OPT, LIB); } finally { (fs as any).fsyncSync = real; }

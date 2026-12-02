@@ -29,7 +29,7 @@ ok(sent.length === 0, "the pose handler answers nothing on the socket");
   for (const bad of [{ seq: 7.5, digest: "0".repeat(64) }, { seq: "x", digest: "0".repeat(64) }, { seq: 7, digest: "" }]) {
     sent.length = 0;
     MESSAGES["attest"]({ ...ctx, c: v }, { type: "attest", gen: 3, ...bad });
-    ok(sent.length === 1 && /"type":"error"/.test(sent[0]) && /malformed/.test(sent[0]), `malformed attest ${JSON.stringify(bad)}: an error frame, not silence (got ${JSON.stringify(sent)})`);
+    ok(sent.length === 1 && /"type":"error"/.test(sent[0]) && /invalid attest/.test(sent[0]), `malformed attest ${JSON.stringify(bad)}: an error frame, not silence (got ${JSON.stringify(sent)})`);
   }
   sent.length = 0; }
 
