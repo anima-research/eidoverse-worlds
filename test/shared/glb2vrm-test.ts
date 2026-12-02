@@ -99,7 +99,7 @@ console.log("--measure on a VRM 1.0 without toe bones (optional in VRM 1.0) stil
   const p = join(dir, "toeless.vrm");
   writeFileSync(p, glbOf({ asset: { version: "2.0" }, nodes, scenes: [{ nodes: nodes.map((_, i) => i) }], extensions: { VRMC_vrm: { humanoid: { humanBones } } } }));
   const m = await run(p, "--measure");
-  check("G2-090 --measure on a toeless VRM 1.0 exits 0 and says the facing is unmeasured", m.code === 0 && /forward .*n\/a/.test(m.out) && /head Y 1\.60\s+hips Y 1\.00/.test(m.out), m.out.trim() + m.err.trim());
+  check("G2-090 --measure on a toeless VRM 1.0 exits 0 and says the facing is unmeasured", m.code === 0 && /forward .*not measured/.test(m.out) && /head Y 1\.60\s+hips Y 1\.00/.test(m.out), m.out.trim() + m.err.trim());
 }
 
 console.log("prefix variants still identify as mixamo");
