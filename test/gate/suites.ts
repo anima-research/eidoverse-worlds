@@ -400,7 +400,7 @@ export const SUITES: [string, string, number][] = [ // name, file, tail lines to
   ["voicesfu-devtrack", "client/voicesfu-devtrack-test.mjs", 1], // the mic device stops whenever voicesfu lets go of it: a reconnect, a swap to synth, a gate-unavailable refusal, a superseded acquisition (which touches nothing the live session owns)
   ["voicesfu-recovery", "client/voicesfu-recovery-test.mjs", 1], // a dead voice media path (ICE failed, or stalled 8 s) is recovered with a fresh credential, at most three times 2/8/20 s apart; a live path resets the count
   ["sfu-mic-gated", "client/sfu-mic-gated-test.mjs", 1], // the SFU transport publishes the gated stream, never the raw device: each sender path executed on the gated lane
-  ["mic-ptt", "client/mic-ptt-test.mjs", 1], // push-to-talk: the gate decision executed under both regimes, the hang time and the rate limit
+  ["mic-ptt", "client/mic-ptt-test.mjs", 1], // push-to-talk: the gate decision executed under both regimes; the onset age, the hang time and the rate limit on a clock the test moves
   ["micgate-onset", "client/micgate-onset-test.mjs", 1], // the onset gate on a held clock: one tick opens, the hang holds and ends, a restarted gate starts closed
   ["mictoggle-glyph", "client/mictoggle-glyph-test.mjs", 3], // the HUD glyph is gold on micstate roomHears (the gate's side here): the line, the hang, PTT, a consented raw lane, a synth voice
   ["mic-meter-gate", "client/mic-meter-gate-test.mjs", 1], // the sensitivity bar is gold on the gate's decision (its threshold and hang, a synth voice), still moves while muted, and is empty with the mic off

@@ -126,14 +126,15 @@ t('mode exit closes the gate', gate(0));
 // The machine ticks on a real 20 ms interval and judges by Date.now(): it learns for 8 ticks, opens on the next, and
 // sends the 🎙 once the opening is 60 ms old and 1.5 s past the last press. `speak` counts the ticks and moves the
 // machine's clock past both, so the VA leg's fire and the PTT leg's silence are read after the same wait.
-const realNow = Date.now;
+const realNow = Date.now, base = realNow();
 let skew = 0;
-Date.now = () => realNow() + skew;
+Date.now = () => base + skew;
 const ticks = (n, what) => { const from = reads; return until(`${n} onset ticks: ${what}`, () => reads >= from + n); };
-const speak = async () => {
+const speak = async (between = () => {}) => {
   room = 0.5;
   skew += 1600;
   await ticks(10, 'the 8-tick learn window, then a judged tick');
+  between();
   skew += 100;
   await ticks(2, 'judged with the opening 100 ms old');
 };
@@ -158,12 +159,27 @@ await hush();
 // the mode, not a dead meter.
 vc.setPttMode(false);
 typed = 0;
-await speak();
+await speak(() => t('VA: the gate opens first, and an opening younger than 60 ms sends no 🎙', gate(1) && typed === 0));
 t('VA: the same speech opens the gate', gate(1));
-t('VA: the same speech fires the 🎙 once', typed === 1);
+t('VA: the same speech fires the 🎙 once the opening is 60 ms old', typed === 1);
 t('VA: info().speaking agrees with the audio (open)', ms.micGateInfo().speaking === true);
+room = 0.01;
+skew += 600;
+await ticks(3, 'a level under the threshold, 600 ms into the hang');
+t('VA: a level under the threshold holds the gate open through the 700 ms hang', gate(1));
+skew += 200;
+await ticks(2, 'the hang over');
+t('VA: …and the gate closes once the hang is over', gate(0));
 await hush();
-t('VA: hush closes the gate after hang-time', gate(0));
+typed = 0;
+room = 0.5;
+await ticks(2, 'an opening inside the rate limit');
+skew += 100;
+await ticks(2, 'the opening 100 ms old');
+t('VA: a second opening inside the 1.5 s rate limit opens the gate and sends no 🎙', gate(1) && typed === 0);
+await hush();
+t('VA: silence closes the gate at once (micgate reads a level of 0 as muted)', gate(0));
+Date.now = realNow;
 
 // ── the stuck-key class: a key-up and a window blur both drop the hold ─────
 // EXECUTED against the real mictoggle.js (#260 house I247: these were regexes over its source): its window listeners are
