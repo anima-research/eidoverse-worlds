@@ -463,7 +463,7 @@ class Session {
     if (sinceSeq != null) this.agent.skipInboxThrough(sinceSeq);
     if (sinceSeq != null) {
       const { said, failed } = await this.agent.missedSince(sinceSeq);
-      if (this.conn.isClosed) { console.log(`[${ts()}] [mcpl:${this.auth.id}] session closed during the catch-up read: the prelude stops`); return; }
+      if (this.conn.isClosed) { console.log(`[${ts()}] [mcpl:${this.auth.id}] session closed during catch-up read; stopping prelude`); return; }
       const notice = missedReadNotice(failed, sinceSeq);
       if (notice) this.deliver(notice, { id: "world", name: this.agent.world }, { tags: catchupHeaderTags() });
       const missedSeq = said.filter((m) => m.who !== this.auth.id && this.agent.mentionsMe(m.text));

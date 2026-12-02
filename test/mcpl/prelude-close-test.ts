@@ -81,7 +81,7 @@ try {
   // the held read gives up after 8 s (agent.ts history). Waited for, not slept through: the prelude logs that it stopped,
   // and a mutant that doesn't stop writes instead (bot #392 7). Then five seen-timer intervals, which a timer the closed
   // prelude still started would write in (bot #392 8)
-  await until("the prelude's read ended (it logs that it stopped, or it wrote)", () => /the prelude stops/.test(doorLog()) || seen() !== atClose, { ms: 20_000 });
+  await until("the prelude's read ended (it logs that it stopped, or it wrote)", () => /stopping prelude/.test(doorLog()) || seen() !== atClose, { ms: 20_000 });
   await pause("five seen-timer intervals", SEEN_MS * 5);
   const after = seen();
   ok(after === atClose, "G2-059 a session closed during the prelude's history read: nothing writes after its finally (the prelude stops)", { atClose, after });

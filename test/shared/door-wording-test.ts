@@ -265,8 +265,8 @@ try {
   const worldsDown = said(await call("worlds"));
   check("worlds names the server's status", /^worlds: the world server answered 500, so the list isn't known/.test(worldsDown), worldsDown);
   const notGeometry = said(await call("measure", { id: "x" }));
-  check("measure says the server's answer wasn't geometry, with its status",
-    notGeometry === "measure: the world server answered 200 with something that isn't geometry, so nothing was measured", notGeometry);
+  check("measure says the server's answer wasn't JSON, with its status",
+    notGeometry === "measure: server returned 200 with invalid JSON", notGeometry);
   const geomError = said(await call("measure", { id: "err" }));
   check("measure gives the server's status and its error, with no quotes nested in ours",
     geomError === `measure: the world server answered 404 (no entity "err" in w), so nothing was measured`, geomError);

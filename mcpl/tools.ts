@@ -1020,11 +1020,11 @@ export const HANDLERS: Record<string, ToolHandler> = {
       // the body read has the same bound as the headers: a stall or a body that isn't JSON is an unknown list (door-unit-test)
       let body: { worlds?: { name: string; loaded?: boolean; access?: string; you?: string; people?: ({ id: string; declares?: string } | string)[]; agents?: string[] }[] } | null;
       try { body = await r.json(); }
-      catch (e) { const n = (e as Error)?.name; return { content: [{ type: "text", text: n === "TimeoutError" ? `worlds: the world server didn't send the list within ${WORLDS_MS / 1000} s, so the list isn't known; try again in a moment`
-        : n === "SyntaxError" ? "worlds: the world server answered with something that isn't JSON, so the list isn't known"
-          : `worlds: the world server stopped sending the list (${(e as Error)?.message || "no reason given"}), so the list isn't known; try again in a moment` }], isError: true }; }
+      catch (e) { const n = (e as Error)?.name; return { content: [{ type: "text", text: n === "TimeoutError" ? `worlds: timed out after ${WORLDS_MS / 1000}s reading server response; try again shortly`
+        : n === "SyntaxError" ? "worlds: server returned invalid JSON; could not load world list"
+          : `worlds: connection closed while reading world list (${(e as Error)?.message || "unknown error"}); try again shortly` }], isError: true }; }
       // JSON with no list in it (null, an array, an object without worlds) is no answer either, not a known empty map
-      if (!Array.isArray(body?.worlds)) return { content: [{ type: "text", text: "worlds: the world server's answer has no list of worlds in it, so the list isn't known" }], isError: true };
+      if (!Array.isArray(body?.worlds)) return { content: [{ type: "text", text: "worlds: server response is missing the worlds list" }], isError: true };
       const list = body.worlds;
       if (!list.some((w) => w.name === ag.world)) list.push({ name: ag.world, loaded: true, people: [] });
       list.sort((x, y) => (x.name === ag.world ? -1 : y.name === ag.world ? 1 : x.name.localeCompare(y.name)));
@@ -1059,8 +1059,8 @@ export const HANDLERS: Record<string, ToolHandler> = {
       try { const r = await fetch(`${base}/geom?${q}`, { headers: ag.readHeaders, ...READ() }); status = r.status;
         if (r.status === 401 || r.status === 403) return fail(`measure: nothing was measured; ${keyRefused(r.status)}`);
         try { d = await r.json(); } catch (e) { const n = (e as Error)?.name; return fail(n === "TimeoutError" ? `measure: nothing was measured; ${readWhy(e, "the geometry")}`
-          : n === "SyntaxError" ? `measure: the world server answered ${r.status} with something that isn't geometry, so nothing was measured`
-            : `measure: nothing was measured; the world server stopped sending the geometry (${(e as Error)?.message || "no reason given"}); try again in a moment`); } }
+          : n === "SyntaxError" ? `measure: server returned ${r.status} with invalid JSON`
+            : `measure: connection closed while reading geometry (${(e as Error)?.message || "unknown error"}); try again shortly`); } }
       catch (e) { return fail((e as Error)?.name === "TimeoutError" ? `measure: nothing was measured; ${readWhy(e, "the geometry")}` : `measure: the world server didn't answer (${String((e as Error)?.message ?? e)}), so nothing was measured; try again in a moment`); }
       if (d.error || status < 200 || status > 299) return fail(`measure: the world server answered ${status}${d.error ? ` (${d.error})` : ""}, so nothing was measured${status === 429 && Number(d.retryAfter) > 0 ? `; try again in ${Number(d.retryAfter)}s` : ""}`);
       const g = d.geometry ?? d;

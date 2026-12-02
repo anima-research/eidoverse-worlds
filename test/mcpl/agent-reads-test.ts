@@ -168,7 +168,7 @@ try {
       try { answer = async () => new Response("busy", { status: 503 }); await HeadlessBody.create("http://skel.test", "store/once.vrm"); }
       finally { console.error = realError; answer = async () => new Response(vrm); }
       const lines = logged.filter((l) => l.includes("store/once.vrm"));
-      check("a skeleton read the server answered 503 is logged once, not also as a body that will slump (#392 r2 3)", lines.length === 1 && !/slump/.test(lines[0]), JSON.stringify(logged)); }
+      check("a skeleton read the server answered 503 is logged once, not also as a body that will slump (#392 r2 3)", lines.length === 1 && /will retry next fall/.test(lines[0]), JSON.stringify(logged)); }
     // G2-061: the skeleton is the server's file at that version: another server's file of the same path is read from
     // that server, and an avatar-updated event (invalidateBodyAsset) has it read again
     seen.length = 0;
@@ -383,7 +383,7 @@ try {
       console.error = (...a: unknown[]) => { logged.push(a.map(String).join(" ")); };
       try { answer = async () => new Response("<html><body>a page, not a model</body></html>"); await HeadlessBody.create("http://page.test", "store/page.vrm"); }
       finally { console.error = realError; }
-      check("a body whose file isn't a model logs that it will slump, naming the file (bot #392 11)", logged.some((l) => l.includes("page.test/library/store/page.vrm") && /slump/.test(l)), JSON.stringify(logged));
+      check("a body whose file isn't a model logs that it will slump, naming the file (bot #392 11)", logged.some((l) => l.includes("page.test/library/store/page.vrm") && /has no readable GLB\/VRM skeleton; falling back to slump/.test(l)), JSON.stringify(logged));
     } finally { AbortSignal.timeout = ((ms: number) => { const sig = realTimeout(ms); timed.set(sig, ms); return sig; }) as typeof AbortSignal.timeout; } }
 
   // G6-034: a posture clip roster (/animations) that failed to load isn't kept as empty for the body's life: the next

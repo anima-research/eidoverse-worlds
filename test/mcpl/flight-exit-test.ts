@@ -685,12 +685,12 @@ console.log('\nthe 2026-11-23 sweep');
   down.joined = false; down.ws = { readyState: 0, send() {} };
   const d = await down.takeOff();
   check('...and so is one asked while the link is down and the body redialling, saying it is reconnecting', !d.ok && down.flight == null && /reconnecting/.test(d.text), `${d.text}; flight ${down.flight?.phase ?? 'none'}`);
-  // the body redialled and rejoined during the read: the flight the old link had was ended, so it says to take off again
+  // the body redialled and rejoined during the read: the flight the old link had was ended, so it says to try again
   const redial = bench('redial-launch');
   redial.ws = { readyState: 1, send() {} };
   redial.loadBodyBones = async () => { redial.ws = { readyState: 1, send() {} }; return WINGED; };
   const rd = await redial.takeOff();
-  check('...and so is one whose body redialled during the read, told to take off again', !rd.ok && redial.flight == null && /take off again/.test(rd.text), `${rd.text}; flight ${redial.flight?.phase ?? 'none'}`);
+  check('...and so is one whose body redialled during the read, told to try again', !rd.ok && redial.flight == null && /reconnected while preparing flight; try again/.test(rd.text), `${rd.text}; flight ${redial.flight?.phase ?? 'none'}`);
 }
 
 for (const a of agents) { try { a.close(); } catch {} }

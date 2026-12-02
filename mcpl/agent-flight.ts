@@ -178,9 +178,9 @@ export class AgentFlight {
     await this.a.loadBodyBones();
     // the body closed, its link is down, or it redialled during the read: a flight installed on a link that dropped
     // would have nothing ticking it (#300), and the one the old link had was ended with it
-    if (this.a.closed) return refused("still standing — this body's connection to the world has ended");
-    if (live && !this.a.joined) return refused("still standing — this body is reconnecting to the world; take off once it has rejoined");
-    if (live && this.a.ws !== ws) return refused("still standing — this body reconnected to the world while it got ready to take off; take off again");
+    if (this.a.closed) return refused("cannot take off — disconnected from the world");
+    if (live && !this.a.joined) return refused("cannot take off — reconnecting to the world; try again once connected");
+    if (live && this.a.ws !== ws) return refused("cannot take off — reconnected while preparing flight; try again");
     const cap = this.flightAllowed();
     if (!cap.ok) return refused(`you cannot fly here — ${cap.why}`);
     if (this.a.wingsFolded) return refused(`still standing — your wings are folded; open them first (anim {stop: "wings-folded"})`);
