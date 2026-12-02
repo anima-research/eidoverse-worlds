@@ -158,7 +158,7 @@ On a host with its own guards (a flock that keeps headless Chromes one at a time
 ## Operating systems and receipts
 
 The gate is meant to run the same on **Linux, macOS and Windows**. A suite's leftover processes are found and killed per
-OS (`server/procgroup.ts`: `/proc` on Linux, `ps` on macOS, the process tree on Windows), and PATH is searched
+OS (`server/procgroup.ts`: `/proc` on Linux, `ps` on macOS, the suite's job object on Windows), and PATH is searched
 with the OS's own separator. The script sandbox tells a starved process from a stuck script with `/proc` CPU time on
 Linux and, where there is no `/proc`, by whether the process ever took the job (scripts-check I8 and I8n).
 
@@ -223,6 +223,7 @@ time.
 | libfile | main | `test/protocol/libfile-check.ts` | bun | 0.1 s | 180 s |
 | library-decode | main | `test/server/library-decode-test.ts` | bun | 2.6 s | 180 s |
 | idle-stall | main | `test/server/idle-stall-test.ts` | bun | 22.8 s | 180 s |
+| join-canary | main | `test/server/join-canary-test.ts` | bun | ? | 300 s |
 | fetchbytes | main | `test/client/fetchbytes-test.mjs` | bun | 0.5 s | 180 s |
 | vrm-license | main | `test/client/vrm-license-test.mjs` | bun | 0.5 s | 180 s |
 | variant-status | main | `test/server/variant-status-test.ts` | bun | 0.2 s | 180 s |
@@ -475,6 +476,7 @@ time.
 | agent-reads | main | `test/mcpl/agent-reads-test.ts` | bun | ? | 300 s |
 | route-shape | main | `test/shared/route-shape-test.ts` | bun | 1.2 s | 180 s |
 | door-unit | main | `test/mcpl/door-unit-test.ts` | bun | ? | 300 s |
+| prelude-close | main | `test/mcpl/prelude-close-test.ts` | bun | ? | 300 s |
 | manifest | main | `test/mcpl/manifest-test.ts` | bun | 0.2 s | 180 s |
 | token-registry | main | `test/mcpl/token-registry-test.ts` | bun | 0.2 s | 180 s |
 | door-media-whitelist | main | `test/mcpl/door-media-whitelist-test.mjs` | bun | 0.2 s | 180 s |
@@ -490,6 +492,7 @@ time.
 | body-state | main | `test/mcpl/body-state-test.ts` | bun | 8 s | 180 s |
 | body-runtime | main | `test/client/body-runtime-test.ts` | bun | 0.5 s | 180 s |
 | glb2vrm | main | `test/shared/glb2vrm-test.ts` | bun | 1 s | 180 s |
+| import-tripo-avatar | main | `test/shared/import-tripo-avatar-test.ts` | bun | ? | 300 s |
 | vrmheight | main | `test/server/vrmheight-test.ts` | bun | 0.6 s | 180 s |
 | shape-attach | main | `test/shared/shape-attach-test.ts` | bun | 0.7 s | 180 s |
 | shape-physics | main | `test/shared/shape-physics-test.ts` | bun | 0.7 s | 180 s |

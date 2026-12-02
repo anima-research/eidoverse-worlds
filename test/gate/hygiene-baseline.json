@@ -139,7 +139,7 @@
   "own-ok": 1
  },
  "test/protocol/access-check.ts": {
-  "bare-wait": 6
+  "bare-wait": 5
  },
  "test/protocol/batch2-probe.ts": {
   "bare-wait": 6

@@ -7,6 +7,7 @@ import { clampBodyScale } from "../shared/presencewire.js";
 import { canonicalLimb, normalizeReachTarget, normalizeReachBag, describeTarget, diffReach, TOUCH_GAP, sameReach } from "../shared/reachwire.js";
 import { shown } from "../shared/shown.js";
 import { DEFAULT_BODY } from "../shared/avatardefs.js";
+import { qConj, qNorm, qRotate } from "../shared/rot.js";
 
 const unknownLimb = (raw: unknown, done: string) =>
   `there's no limb called ${shown(raw)}, so nothing was ${done}; limb takes leftHand, rightHand, leftFoot or rightFoot`;
@@ -51,8 +52,9 @@ export class AgentReach {
     for (const [name, person] of this.a.people) {
       const at = (person.pose as any)?.p;
       if (name === this.a.name || !Array.isArray(at) || at.length !== 3 || !at.every(Number.isFinite)) continue;
-      const sc = clampBodyScale((person.pose as any)?.scale);
-      const cls = pointClass([0, 0, 0], [(pt[0] - at[0]) / sc, (pt[1] - at[1]) / sc, (pt[2] - at[2]) / sc]);
+      const sc = clampBodyScale((person.pose as any)?.scale), q = qNorm((person.pose as any)?.q);
+      const d = [pt[0] - at[0], pt[1] - at[1], pt[2] - at[2]], l = q ? qRotate(qConj(q), d) : d;   // into their frame (reachgate unturn)
+      const cls = pointClass([0, 0, 0], [l[0] / sc, l[1] / sc, l[2] / sc]);
       if (cls) out.push({ name, cls });
     }
     return out;
@@ -210,9 +212,9 @@ export class AgentReach {
       if (refused) {
         if (this.a.reaches.get(limb) === entry) this.a.reaches.delete(limb);
         const { r } = refused, ago = Math.round((Date.now() - r.ts) / 1000);
-        return { ok: false, text: `${limbW} toward ${what}: not shown to anyone — ${refused.by}'s consent refused it (class ${r.cls}): ${String(r.why).replace(String(r.to), refused.by)}${r.fix ? ` — ${r.fix}` : ""}. `
+        return { ok: false, text: `${limbW} toward ${what}: ${refused.fresh ? "not shown to anyone — " : ""}${refused.by}'s consent refused it (class ${r.cls}): ${String(r.why).replace(String(r.to), refused.by)}${r.fix ? ` — ${r.fix}` : ""}. `
           + (refused.fresh ? "The reach is withdrawn; nobody saw your hand there."
-            : `That was said ${ago}s ago, and the world says it once per ${REACH_NOTE_MS / 1000}s, so the reach is withdrawn; it may have shown for a moment while this was checked. If they have changed their table since, reach again in ${Math.max(1, Math.ceil((REACH_NOTE_MS - (Date.now() - r.ts)) / 1000))}s.`) };
+            : `That refusal was logged ${ago}s ago (rate-limited to once per ${REACH_NOTE_MS / 1000}s), so the reach is withdrawn; it may have appeared briefly while checked. If their consent changed since, try again in ${Math.max(1, Math.ceil((REACH_NOTE_MS - (Date.now() - r.ts)) / 1000))}s.`) };
       }
     }
     if (res.state !== "ok") {

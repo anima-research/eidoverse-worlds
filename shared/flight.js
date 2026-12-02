@@ -18,7 +18,8 @@
  *   groundY?:(x:number,z:number)=>number,
  *   lift?:(x:number,y:number,z:number)=>number,
  *   input?:{bank?:number,pitch?:number,yawRate?:number,flap?:boolean,spoil?:boolean},
- *   consent?:{canLandAt:(flier:any,target:any)=>boolean}
+ *   consent?:{canLandAt:(flier:any,target:any)=>boolean},
+ *   box?:{min:number[],max:number[]}|null
  * }} FlightEnv */
 
 export { BREATH } from './breath.js';
@@ -78,8 +79,9 @@ export const DEFAULT_CONFIG = {
 };
 
 /** Named leaf characters, so "too slow" is a word rather than a patch. `spec` is the authored default; `heavy` is a
- *  real-weight fall that still wanders and rolls; `brisk` sits between. The period shortens as the fall speeds up (at
- *  12 m/s a 3.4 s swing is barely one and a half from 30 m): the one place the body isn't on the breath. */
+ *  real-weight fall that still wanders and rolls; `brisk` sits between. The period shortens as the fall speeds up (from
+ *  30 m a 12 m/s fall lasts 2.5 s, under one 3.4 s swing; heavy's 1.5 s gives it one and a half): the one place the
+ *  body isn't on the breath. */
 export const LEAF_PRESETS = {
   spec:  { terminalV: 2.5,  period: BREATH, lateralAmplitudeM: 0.8, bankAmplitudeDeg: 35, spinUpTime: 0.9 },
   brisk: { terminalV: 6.5,  period: 2.2,    lateralAmplitudeM: 1.1, bankAmplitudeDeg: 40, spinUpTime: 0.8 },
@@ -176,9 +178,8 @@ export function airspeedAfter(cfg, airspeed, pitch, dt) {
   return clamp(v, p.minSpeed * 0.6, p.maxSpeed);
 }
 
-/** How far this altitude can carry you at best glide, in metres: `glide_to` beyond range lands SHORT of the target
- *  (T2), never rubber-banded to it. The agent passes its y (mcpl/agent-flight.ts), not its height over the ground, so
- *  over ground below 0 the real reach is longer than this says. */
+/** How far this altitude (height over the ground) can carry you at best glide, in metres: `glide_to` beyond range
+ *  lands SHORT of the target (T2), never rubber-banded to it. */
 export function glideRange(cfg, altitude) {
   return Math.max(0, altitude) * bestGlide(cfg).ratio;
 }

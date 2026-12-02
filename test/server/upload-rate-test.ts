@@ -18,7 +18,7 @@ Object.assign(process.env, {
   SKIP_OPT_SWEEP: "1", WORLDS_DIR: join(root, "worlds"), OPT_DIR: OPT, EIDOVERSE_DIR: join(root, "lib"), JOIN_TOKEN: "door-key",
   AGENT_TOKENS_PATH: tokensPath, SESSIONS_PATH: join(root, "sessions.json"), KTX2_TOKTX: "",
 });
-const { handleUpload, UPLOADS_PER_MINUTE, uploadBudget } = await import("../../server/upload.ts");
+const { handleUpload, UPLOADS_PER_MINUTE, uploadBudget, storeDisk } = await import("../../server/upload.ts");
 const { hnSessions } = await import("../../server/auth.ts");
 
 // a 2×2 grayscale PNG: the image door stores it as is, with no optimize pass and no build check; `seed` makes other bytes
@@ -118,20 +118,18 @@ const three = [pngOf(1), pngOf(2), pngOf(3)], threeBytes = three.reduce((n, b) =
   uploadBudget.minFreeBytes = was; }
 // ...and an upload that states no length (a stream) is held to the floor once its bytes are read: the check before the
 // body saw 0 bytes. A 16 MB picture (stored, not deflated: fast to make), the floor set half of it under the free space
-{ const was = uploadBudget.minFreeBytes;
+{ const was = uploadBudget.minFreeBytes, free = storeDisk.free;
   const { PNG } = require("pngjs");
   const p = new PNG({ width: 2048, height: 2048 }); for (let i = 0; i < p.data.length; i++) p.data[i] = (i * 2654435761) >>> 24;
   const big = new Uint8Array(PNG.sync.write(p, { deflateLevel: 0 }));
-  const { statfsSync } = await import("node:fs");
-  const free = () => { const f = statfsSync(OPT); return Number(f.bavail) * Number(f.bsize); };
   const url = new URL("http://x/upload?as=image&name=big.png"), before = stored();
   const log = console.log; console.log = () => {};
   let status = 0, text = "";
-  try { uploadBudget.minFreeBytes = free() - Math.floor(big.length / 2);
+  try { storeDisk.free = () => 1e12; uploadBudget.minFreeBytes = 1e12 - Math.floor(big.length / 2);
     const body = new ReadableStream({ start(c) { c.enqueue(big); c.close(); } });
     const r = await handleUpload(new Request(url, { method: "POST", headers: { authorization: "Bearer rate-bearer-pine" }, body }), url, { requestIP: () => ({ address: "192.0.2.85" }) });
     status = r.status; text = await r.text(); }
-  finally { console.log = log; uploadBudget.minFreeBytes = was; }
+  finally { console.log = log; uploadBudget.minFreeBytes = was; storeDisk.free = free; }
   check("B3c a streamed upload with no Content-Length that would take the disk under the floor is refused 507 once read, and not stored", status === 507 && /disk/.test(text) && stored() === before, { bytes: big.length, status, text: text.slice(0, 80), stored: stored() - before }); }
 const fdNamed = (() => { const fs = require("node:fs"), fd = fs.openSync(OPT, "r"); try { return !!fs.readlinkSync(`/proc/self/fd/${fd}`); } catch { return false; } finally { fs.closeSync(fd); } })();
 if (!fdNamed) check("(no /proc to name fds: the G3-088 rows are skipped)", true);

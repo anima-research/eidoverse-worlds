@@ -265,8 +265,8 @@ try {
   const worldsDown = said(await call("worlds"));
   check("worlds names the server's status", /^worlds: the world server answered 500, so the list isn't known/.test(worldsDown), worldsDown);
   const notGeometry = said(await call("measure", { id: "x" }));
-  check("measure says the server's answer wasn't geometry, with its status",
-    notGeometry === "measure: the world server answered 200 with something that isn't geometry, so nothing was measured", notGeometry);
+  check("measure says the server's answer wasn't JSON, with its status",
+    notGeometry === "measure: server returned 200 with invalid JSON", notGeometry);
   const geomError = said(await call("measure", { id: "err" }));
   check("measure gives the server's status and its error, with no quotes nested in ours",
     geomError === `measure: the world server answered 404 (no entity "err" in w), so nothing was measured`, geomError);
@@ -749,6 +749,12 @@ try {
       ws.send(snapshot()); setTimeout(() => ws.close(1001, "restarting"), 300);
     },
     grounded: (ws) => ws.send(snapshot({ yourRights: { role: "builder", fly: false } })),
+    // a ban refused before the join (no until): its words, then moderation's close (G2-058)
+    "banned-at-join": (ws) => { ws.send(JSON.stringify({ type: "error", error: "you are banned from this world." })); ws.close(4006, "banned"); },
+    // a moderator's warning, after the join (G3-070)
+    warned: (ws) => { ws.send(snapshot()); setTimeout(() => ws.send(JSON.stringify({ type: "warned", by: "Mod", reason: "mind the language" })), 100); },
+    "warned-blank": (ws) => { ws.send(snapshot()); setTimeout(() => ws.send(JSON.stringify({ type: "warned", by: "Mod", reason: "" })), 100); },
+    full: (ws) => ws.close(4005, "full"),
   };
   const wsWorld = Bun.serve({
     hostname: "127.0.0.1", port: 0,
@@ -778,6 +784,34 @@ try {
     const a = body(name);
     const got = await outcome(a.connect());
     check(`a join the world refuses says so, in its words if it gave any (${name})`, got === want && a.closed === true, got);
+  }
+  {
+    // G2-058: a 4006 close before the join answers the join with moderation's words at once, not at the 8 s timer
+    const t0 = Date.now(), a = body("banned-at-join");
+    const got = await outcome(a.connect()), took = Date.now() - t0;
+    check("a join refused by moderation (4006, no until) is answered at once, in the world's words (G2-058)",
+      got === "the world refused the join: you are banned from this world" && took < 3000 && a.closed === true, `${got} after ${took} ms, closed ${a.closed}`);
+  }
+  {
+    // G3-070: a moderator's warning reaches the agent: in the inbox, for its next look
+    const a = body("warned");
+    await outcome(a.connect());
+    const w = await tryUntil("the warning lands in the inbox", () => a.inbox.find((m: any) => /warned you/.test(m.text ?? "")), { ms: 3000 }).catch(() => null);
+    check("a moderator's warning lands in the agent's inbox, saying who warned it and why (G3-070)",
+      `* ${w?.who} ${w?.text}` === "* Mod warned you: mind the language", JSON.stringify(w ?? a.inbox));
+    const b = body("warned-blank");
+    await outcome(b.connect());
+    const wb = await tryUntil("the blank warning lands in the inbox", () => b.inbox.find((m: any) => /warned you/.test(m.text ?? "")), { ms: 3000 }).catch(() => null);
+    check("...and one given no reason says only that it warned you", `* ${wb?.who} ${wb?.text}` === "* Mod warned you", JSON.stringify(wb ?? b.inbox));
+  }
+  {
+    // G2-057: a full world's rejection keeps the world's words apart from the body's own "trying again" clause, so a door
+    // that closes the body on it (travel) can say the words without promising a wait it is ending
+    const a = body("full");
+    const err: any = await a.connect().then(() => null, (e: unknown) => e);
+    a.close();
+    check("a full world's rejection says the body tries again while kept, and carries the world's words alone (G2-057)",
+      /trying again by itself while this body is kept open/.test(err?.message ?? "") && err?.refusal === "the world is full", `${err?.message} / refusal ${JSON.stringify(err?.refusal)}`);
   }
   const kicked = body("kicked");
   const kickedJoin = await outcome(kicked.connect());

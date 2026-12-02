@@ -3,6 +3,7 @@ import fs from "node:fs";
 import crypto from "node:crypto";
 import path from "node:path";
 import { TRUST_NAMES } from "../../server/config.ts";
+import { OPERATOR_BIND } from "../../server/oldworlds.ts";
 import { directoryFor, foldName, idOfBytes, ACCOUNT_SHAPE, type Entry } from "../../server/directory.ts";
 import { mainKnowledge, type Known } from "../../server/mainknew.ts";
 import { recogniseOwner } from "../../server/ownerrecognise.ts";
@@ -156,7 +157,7 @@ export const CLAIM = "this world has no owner: whoever performs this upgrade bec
 
 const watchOf = (old: Any[]) => { const st: Any = v1Empty(); for (const e of old) if (e?.verb !== "genesis") foldEntry(st, e); return watchGrants(st, Date.now()); };
 const hostContent = (p: string) => { const h = contentAddressOf(p); return h ? `sha256:${h}` : null; };
-const bindAdvice = (world: string, id: string) => `bun tools/operator/operator-repair.ts bind ${world} ${id} <their account>`;
+const bindAdvice = (world: string, id: string) => `${OPERATOR_BIND}${world} ${id} <their account>`;
 export function peopleOf(world: string, r: Any, describe: (id: string) => Any) {
   const rank = (x: string) => ["owner", "moderator", "builder", "member"].indexOf(x) >>> 0;
   const out = Object.entries<Any>(r.final?.translated?.["@world"] ?? {}).filter(([k]) => k.startsWith("roles:")).map(([k, v]) => {
@@ -174,15 +175,14 @@ export function bansOf(world: string, r: Any, describe: (id: string) => Any) {
       : { name, id, account: null, why: d?.why ?? "not in the directory", bind: bindAdvice(world, id) }; })
     .sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
 }
-/** The upgrade's safety net (R 10-27 "don't lock anyone out of their worlds"): words when no owner of the translated world is
- *  bound to an account, naming them, else null. A warning, never a refusal: an old-format world admits nobody until it is
- *  upgraded, and after it a server operator enters every world and can bind its owner (operator-repair bind) or set one. */
+/** The upgrade's safety net (R 10-27 "don't lock anyone out of their worlds"): words when the translated world has owners
+ *  and none is bound to an account, naming them, else null. A warning, never a refusal: an old-format world admits nobody until
+ *  it is upgraded, and after it a server operator enters every world and can bind its owner (operator-repair bind) or set one. */
 export function ownerWarning(world: string, people: Any[] = []): string | null {
   const owners = people.filter((p) => p.role === "owner");
-  if (owners.some((p) => p.account)) return null;
-  const how = `a server operator still enters it and can bind them (bun tools/operator/operator-repair.ts bind ${world} <name> <their account>) or give it to someone with operator-repair set (docs/operator/TRANSLATING-OLD-WORLDS.md)`;
-  return owners.length ? `no owner of "${world}" is bound to an account: ${owners.map((p) => p.name).join(", ")}. Until one is, nobody who signs in is its owner; ${how}`
-    : `"${world}" has no owner at all after the upgrade; ${how}`;
+  if (!owners.length || owners.some((p) => p.account)) return null;
+  return `no owner of "${world}" is bound to an account: ${owners.map((p) => p.name).join(", ")}. Until one is, nobody who signs in is its owner; `
+    + `a server operator still enters it and can bind them (${owners.map((p) => bindAdvice(world, p.id)).join("; ")}) or give it to someone with operator-repair set (docs/operator/TRANSLATING-OLD-WORLDS.md)`;
 }
 /** The owners' note names the things still guarded at the end (translate-v1 guardIds), an escaped id with its old name beside
  *  it: all of five or fewer, else five, how many more, and where the rest are (#394 bot 5). "" for none. */
