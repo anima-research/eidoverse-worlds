@@ -249,7 +249,7 @@ if (has("measure")) {
   const hipsY = posOf(W[node("hips")]).y;
   const lHand = posOf(W[node("leftHand")]);
   console.log(`${basename(input)}  vrm1=${!!v1}`);
-  console.log(fwd ? `  forward (foot→toe): [${fwd.toArray().map((x) => x.toFixed(2))}]` : "  forward (foot→toe): not measured, as there are no toe bones (VRM 1.0 faces +Z by spec)");
+  console.log(fwd ? `  forward (foot→toe): [${fwd.toArray().map((x) => x.toFixed(2))}]` : "  forward (foot→toe): not measured without both toe bones (VRM 1.0 faces +Z by spec)");
   console.log(`  head Y ${headY.toFixed(2)}  hips Y ${hipsY.toFixed(2)}  leftHand [${lHand.toArray().map((x) => x.toFixed(2))}]`);
   process.exit(0);
 }
