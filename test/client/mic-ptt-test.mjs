@@ -15,7 +15,7 @@
 import { fileURLToPath } from "node:url";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { mock } from "bun:test";
-import { pause } from "../gate/wait.ts";
+import { until } from "../gate/wait.ts";
 GlobalRegistrator.register({ url: "http://localhost/?world=t&name=p" });
 
 // The bus is the REAL one (base.js), deliberately: micstate subscribes to
@@ -34,10 +34,11 @@ mock.module(fileURLToPath(new URL('../../client/lib/net.js', import.meta.url)), 
 // The analyser reports a level WE set, so the level side of the machine can
 // be driven: `room` is the RMS the "microphone" hears right now.
 let room = 0, sourceThrows = false;   // sourceThrows: the graph's build fails part-way (a device Web Audio can't read)
+let reads = 0;   // the onset machine reads the level once per 20 ms tick, so this counts its ticks
 mock.module(fileURLToPath(new URL('../../client/lib/audio/audioctx.js', import.meta.url)), () => ({
   audioContext: () => ({
     currentTime: 0, sampleRate: 48000, state: 'running',
-    createAnalyser: () => ({ fftSize: 0, getFloatTimeDomainData(buf) { buf.fill(room); }, connect() {}, disconnect() {} }),
+    createAnalyser: () => ({ fftSize: 0, getFloatTimeDomainData(buf) { reads++; buf.fill(room); }, connect() {}, disconnect() {} }),
     createMediaStreamSource: () => { if (sourceThrows) throw new Error('no source'); return { connect() {}, disconnect() {} }; },
     createGain: () => ({ gain: { value: 0, setTargetAtTime(v) { this.value = v; } }, connect() {}, disconnect() {} }),
     createMediaStreamDestination: () => ({ stream: { getTracks: () => [], getAudioTracks: () => [] } }),
@@ -122,15 +123,28 @@ t('mode exit closes the gate', gate(0));
 // not want the room to get; if the level's 🎙 fired, the pill over their
 // head would claim the room heard something it did not.
 //
-// The machine ticks on a real 20ms interval with a ~160 ms (8-tick)
-// learn-before-judge window, so these cases wait it out rather than poking its internals.
-const speak = async () => { room = 0.5; await pause('settle + 60 ms, past the 1.5 s rate limit the last press left', 2600); };   // past the rate limit, or a missing guard hides behind it
-const hush  = async () => { room = 0;   await pause('past the 700 ms hang time', 900);  };
+// The machine ticks on a real 20 ms interval and judges by Date.now(): it learns for 8 ticks, opens on the next, and
+// sends the 🎙 once the opening is 60 ms old and 1.5 s past the last press. `speak` counts the ticks and moves the
+// machine's clock past both, so the VA leg's fire and the PTT leg's silence are read after the same wait.
+const realNow = Date.now;
+let skew = 0;
+Date.now = () => realNow() + skew;
+const ticks = (n, what) => { const from = reads; return until(`${n} onset ticks: ${what}`, () => reads >= from + n); };
+const speak = async () => {
+  room = 0.5;
+  skew += 1600;
+  await ticks(10, 'the 8-tick learn window, then a judged tick');
+  skew += 100;
+  await ticks(2, 'judged with the opening 100 ms old');
+};
+const hush = async () => { room = 0; await until('a silent level closes the gate (micgate reads 0 as muted)', () => gate(0)); };
 // Re-arm the lane so the machine restarts its learn window on a quiet room.
 ms.gateRelease(); room = 0; ms.gateFor(stream);
 vc.setPttMode(true);
 typed = 0;
 await speak();
+{ const i = ms.micGateInfo();
+  t('setup: under PTT the level side judged the speech (past its learn window its floor is the level it hears, over the threshold)', i.noise === i.level && i.level >= i.on); }
 t('PTT: speech without the key does not open the gate', gate(0));
 t('PTT: speech without the key does not fire the 🎙', typed === 0);
 t('PTT: info().speaking agrees with the audio (closed)', ms.micGateInfo().speaking === false);
