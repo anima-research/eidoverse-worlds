@@ -22,10 +22,9 @@ const check = (name: string, ok: unknown, extra?: unknown) => S.check(name, ok, 
 
 // Child diagnostics preserved: piped, tails printed on any fatal.
 // freePort's port is free when it looks, not when the child binds: under a loaded gate a neighbour's server can win it
-// first. Then our child exits (EADDRINUSE) and the neighbour answers in its place: this suite once read another
-// world's says ("2 says", "not in a world"). So readiness is identity (each child echoes NONCE, new for each try), and a
-// child that exits before it is owned saying its port is taken lost it: both are respawned on fresh ports, as the bench
-// harness does. Any other early exit fails at once, with the child's stderr.
+// first, our child exits (EADDRINUSE) and the neighbour answers in its place. So readiness is identity (each child echoes
+// NONCE, new for each try), and a child that exits before it is owned saying its port is taken lost it: both are
+// respawned on fresh ports. Any other early exit fails at once, with the child's stderr.
 let WPORT = 0, MPORT = 0, NONCE = NONCE0, tries = 0;
 let world!: ReturnType<typeof Bun.spawn>, mcpl!: ReturnType<typeof Bun.spawn>;
 const gone = (p: ReturnType<typeof Bun.spawn>) => p.exitCode != null || p.signalCode != null;   // a signal leaves exitCode null
