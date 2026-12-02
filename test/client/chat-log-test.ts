@@ -310,15 +310,15 @@ console.log("\nCHAT — a mod's markup carrying the public classes is never mist
   delete w.__voiceTransport;
   const line = document.querySelector("#chatline") as HTMLInputElement;
   const reports = () => [...log().querySelectorAll("*")].map((e) => e.textContent ?? "").filter((x) => x.startsWith("audio ▸"));
-  const before = reports().length;
+  const before = reports().length, saidBefore = says.length;
   const enter = () => line.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
   line.focus(); line.value = "/audio"; line.dispatchEvent(new Event("input", { bubbles: true }));
   enter();
-  check("After you type /audio, the first Enter only takes the completion from the command list and sends nothing.", line.value === "/audio " && reports().length === before, JSON.stringify({ line: line.value, reports: reports().length - before }));
+  check("After you type /audio, the first Enter only takes the completion from the command list and sends nothing.", line.value === "/audio " && reports().length === before && says.length === saidBefore, JSON.stringify({ line: line.value, reports: reports().length - before, said: says.slice(saidBefore) }));
   enter();
   const typed = reports().slice(before);
   check("The second Enter sends the command, one report comes back with every probe answered, and the chat line is cleared.",
-    typed.length === 1 && /transport: /.test(typed[0]) && /mic: /.test(typed[0]) && /build: /.test(typed[0]) && line.value === "", JSON.stringify({ typed, line: line.value }));
+    typed.length === 1 && /transport: /.test(typed[0]) && /mic: /.test(typed[0]) && /build: /.test(typed[0]) && line.value === "" && says.length === saidBefore, JSON.stringify({ typed, line: line.value, said: says.slice(saidBefore) }));
 }
 
 // ============================================================ markdown, the quad tail, account(), side swap (from chat-markdown-test)
