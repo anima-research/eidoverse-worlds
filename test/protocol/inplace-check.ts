@@ -59,6 +59,7 @@
 //   IP33 the two-name form's advice (no approval; the dry run's to-translate line) names old and new, and the command works as printed;
 //        the advice's steps 1 and 3 are whole commands, with this run's WORLDS_DIR (and the claimer's account, with --claim)
 //   IP33b …and so does the refusal for a missing --operator-only-no-owner, and its command runs as printed
+//   IP33c with --claim and EIDO_UPGRADER_NAME, the to-translate line has the name's slot too, and filled in it runs as printed
 //   IP38 a log the translator can't import (a lone surrogate) is refused by the dry run in words, never as a stack trace
 //   IP39 a poses.json that can't be read is said in the translation's report (no place carried over)
 //   IP40 a recovery with a file in its way exits 2 (never "refused") and keeps the source record; cleared, the next run finishes
@@ -717,6 +718,14 @@ if (runs("IP33")) { const src = "advised", dest = "advised-new"; oldWorld(src);
   const head = `WORLDS_DIR=${shellWord(W)} bun tools/world.ts translate ${src} ${dest}`, steps = (out: string, lead: string) => [1, 3].every((n) => out.includes(`\n  ${n}. ${lead}${head} --`));
   ok(/translate advised advised-new --dry-run/.test(bare.out) && steps(bare.out, "") && steps(claimed.out, "EIDO_UPGRADER_ACCOUNT=<your-account> ") && !claimed.out.includes("human:test:ip33") && said?.dir === W && said.args.slice(1, 3).join(" ") === `${src} ${dest}` && r.code === 0 && isWorldDir(path.join(W, dest)) && !isWorldDir(path.join(W, src)),
     "IP33 `translate old new`: the approval refusal and the dry run's 'to translate' line both name old and new, and the advised command translates old into new", { advice: said, code: r.code, out: r.out.slice(-300), bare: bare.out.slice(0, 600), claimed: claimed.out.slice(0, 600) }); }
+// IP33c --claim with EIDO_UPGRADER_NAME set: the dry run's to-translate line has the name's slot, so filled in it runs as printed
+if (runs("IP33c")) { const name = "advised3"; oldWorld(name); const env = { EIDO_UPGRADER_ACCOUNT: "human:test:ip33c", EIDO_UPGRADER_NAME: "ann" };   // ann: by name, the old world's owner Ann
+  const dr = await tool(["translate", name, "--dry-run", "--no-founder-key", "--claim"], env);
+  const line = /^to translate: approve exactly this report\. (.+?)   \(/m.exec(dr.out)?.[1] ?? "";
+  const filled = Object.fromEntries([...line.matchAll(/\b(EIDO_UPGRADER_\w+)=(\S+)/g)].map(([, k, v]) => [k, v.replace("<your-account>", env.EIDO_UPGRADER_ACCOUNT).replace("<your-name>", env.EIDO_UPGRADER_NAME)]));
+  const r = await runPrinted(printed(line)[0], filled);
+  ok(r.code === 0 && isWorldDir(path.join(W, name)) && line.includes("EIDO_UPGRADER_NAME=<your-name>") && !dr.out.includes("human:test:ip33c"),
+    "IP33c --claim with EIDO_UPGRADER_NAME: the to-translate line carries both claimer slots (never their values), and filled in it translates", { line, filled, code: r.code, out: r.out.slice(-300) }); }
 // IP33b the missing --operator-only-no-owner refusal names both worlds too
 if (runs("IP33b")) { const src = "advised2", dest = "advised2-new"; oldWorld(src); const h = await dryHash([src, dest]);
   const r = await tool(["translate", src, dest, "--no-founder-key", "--approved", h]), cmd = printed(r.out)[0], r2 = await runPrinted(cmd);

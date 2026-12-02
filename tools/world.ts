@@ -44,7 +44,8 @@ const APPROVAL_TEXT = "approval";
 const hostContent = (p: string) => { const h = contentAddressOf(p); return h ? `sha256:${h}` : null; };
 const CLAIM = rest.includes("--claim") ? { account: process.env.EIDO_UPGRADER_ACCOUNT ?? "", name: process.env.EIDO_UPGRADER_NAME ?? "" } : undefined;
 const cli = (args: string) => `WORLDS_DIR=${shellWord(WORLDS_DIR)} bun tools/world.ts ${args}`;
-const translateCli = (args: string) => `${CLAIM ? `${CLAIMER} ` : ""}${cli(`translate ${args}${CLAIM ? " --claim" : ""}`)}`;
+const claimer = !CLAIM ? "" : `${CLAIMER} ${CLAIM.name ? "EIDO_UPGRADER_NAME=<your-name> " : ""}`;
+const translateCli = (args: string) => `${claimer}${cli(`translate ${args}${CLAIM ? " --claim" : ""}`)}`;
 if (CLAIM && !CLAIM.account) die("--claim needs EIDO_UPGRADER_ACCOUNT (the account that becomes the owner of a world that has none). Nothing was changed.");
 const reportNow = (D: string, name: string) => { try { return reportV1World(D, { name, content: hostContent, claim: CLAIM }); }
   catch (x) { die(`refused: the report of "${name}" can't be made: ${(x as Error).message}. Nothing was changed.`); throw 0; } };
