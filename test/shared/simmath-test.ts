@@ -68,6 +68,13 @@ console.log("\nedges and identities:");
   check("expT(-∞)=0, expT(∞)=∞, overflow→∞, underflow→0",
     expT(-Infinity) === 0 && expT(Infinity) === Infinity
     && expT(710) === Infinity && expT(-746) === 0);
+  const bits = (x: number) => { const b = new Float64Array([expT(x)]); return "0x" + new BigUint64Array(b.buffer)[0].toString(16); };
+  const EDGES: [number, string][] = [
+    [709.78, "0x7fefe9ce5c4c52b4"], [709.782712893384, "0x7fefffffffffff2a"], [709.7827128933841, "0x7ff0000000000000"],
+    [710, "0x7ff0000000000000"], [-745, "0x1"], [-745.1332191019411, "0x1"], [-745.2, "0x0"], [-745.3, "0x0"],
+  ];
+  const off = EDGES.filter(([x, want]) => bits(x) !== want).map(([x, want]) => `expT(${x}) ${bits(x)}, want ${want}`);
+  check("expT's bits at its overflow and underflow cutoffs", off.length === 0, off.join("; "));
   check("NaN in → NaN out", Number.isNaN(sinT(NaN)) && Number.isNaN(cosT(Infinity)) && Number.isNaN(atan2T(NaN, 1)));
   check("atan2T quadrants: (1,1)=π/4-ish, (0,-1)=π, (-1,0)=-π/2-ish, origin=0",
     Math.abs(atan2T(1, 1) - PI / 4) < 1e-15 && atan2T(0, -1) === PI
