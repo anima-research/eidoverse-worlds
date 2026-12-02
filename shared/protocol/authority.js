@@ -243,8 +243,8 @@ const VERBS = {
 };
 /** Every verb the authority answers (VERBSPEC must have a row for each: scars-check's verb-row check). */
 export const VERB_NAMES = Object.freeze(Object.keys(VERBS));
-/** The fork's copy acts (server/worldlog.ts copyInto): the batch request, logged as verb fork-copy. */
-export function forkCopy(w, actor, args) { CTX.forking = true; try { return request(w, actor, "fork-copy", args); } finally { CTX.forking = false; } }
+/** Sends one act of a fork's copy (server/worldlog.ts copyInto), as create, set and delete requests. It is logged as the verb fork-copy. */
+export function forkCopy(w, actor, args) { const prev = CTX.forking; CTX.forking = true; try { return request(w, actor, "fork-copy", args); } finally { CTX.forking = prev; } }
 /** A server operator's recorded repair. NARROW: set / delete of @world's door components (roles:<id>, access,
  *  default-role, role-defs) and unban; everything else is refused before the authority is entered.
  *  RECORDED: the act is the operator's own, its body carries `operator: true`. Not god mode: shape, value, roles and

@@ -99,6 +99,9 @@ const BATCH_VERBS = {
     return commit(w, actor, "fork-copy", a, () => a.requests.flatMap((q, i) => {
       const { verb, args: x } = q && typeof q === "object" ? q : {};
       if (!x || typeof x !== "object" || Array.isArray(x)) refuse("shape", `request ${i} of the fork's copy has no args object, and each request needs one`, "give each request its args object");
+      if (verb === "create" && x.components !== undefined && (!x.components || typeof x.components !== "object" || Array.isArray(x.components)))
+        refuse("shape", `request ${i} of the fork's copy is a create, and its components must be an object`, "give the components as an object of names and values");
+      if (verb === "delete" && !(typeof x.component === "string" && x.component)) refuse("shape", `request ${i} of the fork's copy is a delete that names no component`, "name the component that the delete removes");
       return verb === "create" ? createOps(x.id, { ...x.components, ...(x.model !== undefined ? { model: x.model } : {}) })
         : verb === "set" ? [setOp(x.id, x.component, x.value)]
           : verb === "delete" ? [delOp(x.id, x.component)]
