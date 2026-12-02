@@ -219,10 +219,11 @@ mica?.dispatchEvent(new Event("dblclick", { bubbles: true }));
 check("double-clicking a name puts a mention of them in the compose box, and opens no tab", inpM.value === "@mica " && tabLabels().join("|") === "all|mentions|system", JSON.stringify({ v: inpM.value, tabs: tabLabels() }));
 
 // ...but not your own row
-const selfRow = rows2().find((r: any) => r.classList.contains("self")) as HTMLElement;
+const selfRow = rows2().find((r: any) => r.dataset.name === "me") as HTMLElement;
+check("Setup: your own row is in the list, and it is marked as yours.", !!selfRow && selfRow.classList.contains("self"), selfRow?.className ?? "no row named me");
 inpM.value = "";
 selfRow?.dispatchEvent(new Event("dblclick", { bubbles: true }));
-check("double-clicking YOURSELF does nothing", inpM.value === "", JSON.stringify(inpM.value));
+check("Double-clicking your own row does nothing.", !!selfRow && inpM.value === "", JSON.stringify(inpM.value));
 
 // SORTING: `mentions` shows the lines that name you; `all` shows the room
 const visible = () => [...log().children].filter((l: any) => !l.classList.contains("filtered"));
@@ -307,6 +308,17 @@ console.log("\nCHAT — a mod's markup carrying the public classes is never mist
   check("/audio: a throwing probe is said unreadable once and the rest still answer",
     (d.match(/unreadable/g) ?? []).length === 1 && /transport: unreadable \(boom\)/.test(d) && /mic: unknown/.test(d) && /build: /.test(d), d);
   delete w.__voiceTransport;
+  const line = document.querySelector("#chatline") as HTMLInputElement;
+  const reports = () => [...log().querySelectorAll("*")].map((e) => e.textContent ?? "").filter((x) => x.startsWith("audio ▸"));
+  const before = reports().length, saidBefore = says.length;
+  const enter = () => line.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+  line.focus(); line.value = "/audio"; line.dispatchEvent(new Event("input", { bubbles: true }));
+  enter();
+  check("After you type /audio, the first Enter only takes the completion from the command list and sends nothing.", line.value === "/audio " && reports().length === before && says.length === saidBefore, JSON.stringify({ line: line.value, reports: reports().length - before, said: says.slice(saidBefore) }));
+  enter();
+  const typed = reports().slice(before);
+  check("The second Enter sends the command, one report comes back with every probe answered, and the chat line is cleared.",
+    typed.length === 1 && /transport: /.test(typed[0]) && /mic: /.test(typed[0]) && /build: /.test(typed[0]) && line.value === "" && says.length === saidBefore, JSON.stringify({ typed, line: line.value, said: says.slice(saidBefore) }));
 }
 
 // ============================================================ markdown, the quad tail, account(), side swap (from chat-markdown-test)

@@ -64,6 +64,30 @@ const rowsOf = (logEl: HTMLElement) => [...logEl.children].filter((c) => !c.clas
 const shownIn = (logEl: HTMLElement) => rowsOf(logEl).map((c) => c.querySelector(".body")?.textContent ?? "");
 const num = (t: string) => +t.slice(1);
 const isSorted = (xs: string[]) => xs.every((x, i) => !i || num(xs[i - 1]) < num(x));
+// happy-dom has no layout, so give a log one: every row 20px tall, stacked in DOM order, the log a `view`-px window at
+// viewport y=LOG_TOP scrolled by scrollTop, clamped to its content as a browser does when `clamp`. offsetTop stays 0 (as
+// in happy-dom): measuring with it is the bug. Each call layers over the getBoundingClientRect before it; restore() puts
+// that one back. `scroll` sets the position without the clamp, as a reader's own scrolling would land.
+const LOG_TOP = 100, ROW = 20;
+function fakeLayout(el: HTMLElement, view: number, { clamp = false } = {}) {
+  const height = () => el.children.length * ROW;
+  let scroll = 0;
+  Object.defineProperty(el, "scrollTop", { get: () => scroll,
+    set: (v) => { scroll = clamp ? Math.max(0, Math.min(v, height() - view)) : v; }, configurable: true });
+  Object.defineProperty(el, "scrollHeight", { get: height, configurable: true });
+  Object.defineProperty(el, "clientHeight", { get: () => view, configurable: true });
+  const under = Element.prototype.getBoundingClientRect;
+  Element.prototype.getBoundingClientRect = function (this: Element) {
+    if (this === el) return { top: LOG_TOP, bottom: LOG_TOP + view, height: view } as DOMRect;
+    if (this.parentElement === el) {
+      const top = LOG_TOP + [...el.children].indexOf(this) * ROW - scroll;
+      return { top, bottom: top + ROW, height: ROW } as DOMRect;
+    }
+    return under.call(this);
+  };
+  return { get scroll() { return scroll; }, set scroll(v: number) { scroll = v; },
+    restore: () => { Element.prototype.getBoundingClientRect = under; } };
+}
 const settle = async () => { for (let i = 0; i < 8; i++) await new Promise((r) => setImmediate(r)); };   // the stub answers at once; let the async pass finish
 const scrollUp = async (logEl: HTMLElement) => { logEl.dispatchEvent(new Event("scroll")); await settle(); };
 const scrollToTop = async (logEl: HTMLElement) => {
@@ -148,33 +172,15 @@ console.log("a spoken row moved by t0 does not scramble the fill");
 
 console.log("the reader's view holds still while rows land above it");
 {
-  // happy-dom has no layout, so give it one: every row 20px tall, stacked in
-  // DOM order, the log a 200px window at viewport y=100 scrolled by scrollTop.
-  // offsetTop stays 0 (as in happy-dom) — measuring with it is the bug.
   const { logChat, logEl } = await freshChat();
-  let scroll = 0;
-  Object.defineProperty(logEl, "scrollTop", { get: () => scroll, set: (v) => { scroll = v; }, configurable: true });
-  const LOG_TOP = 100, ROW = 20;
-  // and a height: happy-dom's 0/0 would read as "following the bottom"
-  Object.defineProperty(logEl, "scrollHeight", { get: () => logEl.children.length * ROW, configurable: true });
-  Object.defineProperty(logEl, "clientHeight", { get: () => 200, configurable: true });
-  const realRect = Element.prototype.getBoundingClientRect;
-  Element.prototype.getBoundingClientRect = function (this: Element) {
-    if (this === logEl) return { top: LOG_TOP, bottom: LOG_TOP + 200, height: 200 } as DOMRect;
-    if (this.parentElement === logEl) {
-      const i = [...logEl.children].indexOf(this);
-      const top = LOG_TOP + i * ROW - scroll;
-      return { top, bottom: top + ROW, height: ROW } as DOMRect;
-    }
-    return realRect.call(this);
-  };
+  const lay = fakeLayout(logEl, 200);
   try {
     const win = windowOf(day);
     setLog(day);
     for (const m of win) logChat(m.actor, m.text, "", { seq: m.seq, ts: m.ts });
     // scrolled a little: rows #21 and #23 are above the view, the reader is
     // looking at the third row; the first page lands between #23 and it
-    scroll = 50;
+    lay.scroll = 50;
     const reading = rowsOf(logEl)[2];
     const was = reading.getBoundingClientRect().top;
     await scrollUp(logEl);
@@ -183,7 +189,7 @@ console.log("the reader's view holds still while rows land above it");
       added > 0 && [...logEl.children].indexOf(reading) > 2, `${added} added`);
     check("the row being read did not move on screen",
       reading.getBoundingClientRect().top === was, `${was} → ${reading.getBoundingClientRect().top}`);
-  } finally { Element.prototype.getBoundingClientRect = realRect; }
+  } finally { lay.restore(); }
 }
 
 console.log("a reconnect's new window does not leave a hole");
@@ -278,29 +284,14 @@ console.log("a trim after paging does not strand the walk below a new hole");
 
 console.log("a reader following the bottom keeps following through a re-join fill");
 {
-  // the same fixed layout as above, with scrollHeight/clientHeight and a
-  // browser's clamping: a 60-row view (1200px) over 20px rows. The reader is
+  // the same fixed layout with a browser's clamping: a 60-row view (1200px) over 20px rows. The reader is
   // at the end when the socket drops; the re-join's resync lands rows BELOW
   // the first visible row, which the pin holds still — pushing the newest
   // lines below the fold. A reader who was following must still be.
   const { logChat, logEl, resyncChatAfter } = await freshChat();
-  const LOG_TOP = 100, ROW = 20, VIEW = 1200;
-  const height = () => logEl.children.length * ROW;
-  let scroll = 0;
-  Object.defineProperty(logEl, "scrollTop", { get: () => scroll,
-    set: (v) => { scroll = Math.max(0, Math.min(v, height() - VIEW)); }, configurable: true });
-  Object.defineProperty(logEl, "scrollHeight", { get: height, configurable: true });
-  Object.defineProperty(logEl, "clientHeight", { get: () => VIEW, configurable: true });
-  const realRect = Element.prototype.getBoundingClientRect;
-  Element.prototype.getBoundingClientRect = function (this: Element) {
-    if (this === logEl) return { top: LOG_TOP, bottom: LOG_TOP + VIEW, height: VIEW } as DOMRect;
-    if (this.parentElement === logEl) {
-      const i = [...logEl.children].indexOf(this);
-      const top = LOG_TOP + i * ROW - scroll;
-      return { top, bottom: top + ROW, height: ROW } as DOMRect;
-    }
-    return realRect.call(this);
-  };
+  const VIEW = 1200;
+  const lay = fakeLayout(logEl, VIEW, { clamp: true });
+  let lay2: ReturnType<typeof fakeLayout> | undefined;
   try {
     const t0 = Date.now() - 3_600_000;
     const log: any[] = [];
@@ -316,29 +307,15 @@ console.log("a reader following the bottom keeps following through a re-join fil
 
     // …and a reader who had scrolled away is NOT yanked down
     const { logChat: lc2, logEl: el2, resyncChatAfter: r2 } = await freshChat();
-    let scroll2 = 0;
-    const h2 = () => el2.children.length * ROW;
-    Object.defineProperty(el2, "scrollTop", { get: () => scroll2,
-      set: (v) => { scroll2 = Math.max(0, Math.min(v, h2() - VIEW)); }, configurable: true });
-    Object.defineProperty(el2, "scrollHeight", { get: h2, configurable: true });
-    Object.defineProperty(el2, "clientHeight", { get: () => VIEW, configurable: true });
-    Element.prototype.getBoundingClientRect = function (this: Element) {
-      if (this === el2) return { top: LOG_TOP, bottom: LOG_TOP + VIEW, height: VIEW } as DOMRect;
-      if (this.parentElement === el2) {
-        const i = [...el2.children].indexOf(this);
-        const top = LOG_TOP + i * ROW - scroll2;
-        return { top, bottom: top + ROW, height: ROW } as DOMRect;
-      }
-      return realRect.call(this);
-    };
+    lay2 = fakeLayout(el2, VIEW, { clamp: true });
     for (const e of log.slice(0, 200)) lc2(e.actor, e.args.text, "", { seq: e.seq, ts: e.ts });
-    scroll2 = 1000;                                  // reading mid-log
+    lay2.scroll = 1000;                              // reading mid-log
     const reading = rowsOf(el2).find((c) => c.getBoundingClientRect().bottom > LOG_TOP)!;
     const was = reading.getBoundingClientRect().top;
     await r2(200); await settle();
     check("a reader scrolled up stays on the row they were reading",
-      reading.getBoundingClientRect().top === was && scroll2 === 1000, `${was} → ${reading.getBoundingClientRect().top}`);
-  } finally { Element.prototype.getBoundingClientRect = realRect; }
+      reading.getBoundingClientRect().top === was && lay2.scroll === 1000, `${was} → ${reading.getBoundingClientRect().top}`);
+  } finally { lay2?.restore(); lay.restore(); }
 }
 
 const voices = ["cairn", "mythos", "apricot"];

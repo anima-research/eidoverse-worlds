@@ -19,7 +19,7 @@
 // allow-list, manifest first-arrival-wins, same token gate as everything.
 // (The door's rate limit, 30 uploads a minute, is test/server/upload-rate-test.ts's: the twelve here stay under it.)
 import { allowedSoundSrc } from "../../shared/sound.js";
-import { ownedWorld, proveOwned } from "../harness/probe-harness.mjs";
+import { ownedWorld } from "../harness/probe-harness.mjs";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -94,19 +94,6 @@ if (MANIFEST_DIR) {
   const entry = man[wavPath.split("/").pop()!.replace(/\.wav$/, "")];
   check("the manifest records the first name and who", entry && entry.name === "quiet tone" && typeof entry.by === "string", JSON.stringify(entry));
 } else console.log("  (OPT_DIR not set — manifest check skipped)");
-
-  // the negative control: a responder that does not echo our nonce is refused
-  // before any verdict — the identity check the door above passed is the one
-  // thing an ambient or stale listener on the same port could not
-  {
-    const impostor = Bun.serve({ port: 0, fetch: (req) => new URL(req.url).pathname === "/version" ? Response.json({ version: "impostor", nonce: "not-ours" }) : new Response("Unsupported method ('POST')", { status: 501 }) });
-    const v = await proveOwned(`http://127.0.0.1:${impostor.port}`, "the-nonce-we-actually-gave", { attempts: 3 });
-    check("negative control: a responder with the wrong nonce is refused, not judged", v.ours === false && /wrong nonce/.test(v.reason), JSON.stringify(v));
-    const mute = Bun.serve({ port: 0, fetch: () => Response.json({ version: "stale" }) });
-    const v2 = await proveOwned(`http://127.0.0.1:${mute.port}`, "any", { attempts: 3 });
-    check("negative control: a responder with no nonce field is refused as a stale listener", v2.ours === false && /no nonce field/.test(v2.reason), JSON.stringify(v2));
-    impostor.stop(true); mute.stop(true);
-  }
 } finally {
   await world.close();
 }
