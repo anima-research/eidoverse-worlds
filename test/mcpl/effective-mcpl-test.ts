@@ -107,7 +107,7 @@ console.log("an open door (DESIGN-pivot-as-parent §8, PR 0)");
   const pivotDoor = at("door", view({ door: { pos: [10, 0, 0], yaw: 0, pivot: { pos: [-0.5, 0, 0] }, openable: OPEN } }));
   check("a door open a quarter turn about its pivot is where the swing puts it", pivotDoor.ok && near3(pivotDoor.pos, [9.5, 0, -0.5]) && near(pivotDoor.yaw, Math.PI / 2), show(pivotDoor));
   const hinge = at("hinge", view({ hinge: { pos: [9.5, 0, 0], yaw: 0, openable: OPEN } }));
-  check("an open hinge is turned a quarter turn", hinge.ok && near(hinge.yaw, Math.PI / 2), show(hinge));
+  check("an open hinge is turned a quarter turn where it stands", hinge.ok && near3(hinge.pos, [9.5, 0, 0]) && near(hinge.yaw, Math.PI / 2), show(hinge));
   const leaf = at("leaf", view({ hinge: { pos: [9.5, 0, 0], yaw: 0, openable: OPEN }, leaf: { pos: [0, 0, 0], yaw: 0 } }, { leaf: { to: "hinge", offset: [0.5, 0, 0] } }));
   check("a leaf under an open hinge is where the swing puts it", leaf.ok && near3(leaf.pos, [9.5, 0, -0.5]) && near(leaf.yaw, Math.PI / 2), show(leaf));
 }
