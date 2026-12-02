@@ -842,7 +842,8 @@ async function shut(h: { ws: WebSocket }) {
   // No -1 watermark reaches disk. WorldAgent.lastSeq is -1 until the first snapshot lands, and joinWorld assigns
   // this.agent before awaiting connect(): a 60 s tick or the disconnect path landing in that window must not persist
   // it, since a stored -1 replays a world's whole history as mentions on the next connect. The suite has travelled
-  // many times by now, and every version of the state file the door wrote was read as it landed.
+  // many times by now, and the state file was read each time the door replaced it; a version replaced again before
+  // the read is missed.
   {
     stateWatch.close();
     // The watermarks are persisted under `__seq` (persistState, mcpl/net-server.ts). The non-emptiness row guards the
@@ -854,7 +855,7 @@ async function shut(h: { ws: WebSocket }) {
       Object.keys(seqs).length > 0,
       `state file keys: ${JSON.stringify(Object.keys(persisted))}`);
     const negatives = [seqs, ...seqsWritten].flatMap((s) => Object.entries(s).filter(([, v]) => typeof v === "number" && v < 0));
-    check("no unsynced (-1) watermark was persisted for any world, in any version of the state file",
+    check("no unsynced (-1) watermark was persisted for any world, in any read of the state file as the door replaced it",
       seqsWritten.length > 1 && negatives.length === 0,
       `${seqsWritten.length} versions read; negatives: ${JSON.stringify(negatives.slice(0, 5))} | last: ${JSON.stringify(seqs)}`);
   }
