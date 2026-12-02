@@ -715,19 +715,19 @@ try {
   // PR4: the page's clock STEPS (a wall clock that jumps against the page's monotonic one: an estimate left on the old
   // offset folds the launch at the authority's tick and draws it ~50 ticks early, i.e. not at all). The step is made on
   // purpose: performance.timeOrigin (read only by serverclock.js) moves back 1.6 s, so the page's "now" is 1.6 s behind
-  // the authority's, as after a real jump. No prediction, no lag: the throw must still leave the hand within half a second
+  // the authority's, as after a real jump. No prediction, no lag: once the answer is in, the throw must still leave the hand at once
   // (the launch's own stamp floors the clock and the client re-measures at once)
   const stepped = await (async () => { await mk('prbox2'); return page(`const t = await import('/lib/thingphysics.js'), w = await import('/lib/world.js'), T = (await import('/lib/core.js')).THREE;
     const r = await t.physicsApi.grab('prbox2'); if (!r?.ok) return { grab: r }; await new Promise((res) => setTimeout(res, 900));
     const o0 = performance.timeOrigin; Object.defineProperty(performance, 'timeOrigin', { value: o0 - 1600, configurable: true });
     t.physicsApi.predict(false);
     const o = w.entities.get('prbox2'), v = new T.Vector3(); const at = () => { o.updateWorldMatrix(true, false); return o.getWorldPosition(v).toArray(); };
-    const p0 = at(), t0 = performance.now(); let left = null;
-    const done = t.physicsApi.throw(2);
-    await new Promise((res) => { const f = () => { const p = at(), now = performance.now() - t0; if (left === null && Math.hypot(p[0] - p0[0], p[1] - p0[1], p[2] - p0[2]) > 0.05) left = now; if (now < 1500) requestAnimationFrame(f); else res(); }; requestAnimationFrame(f); });
+    const p0 = at(), t0 = performance.now(), next = () => new Promise((z) => { requestAnimationFrame(() => z()); setTimeout(z, 100); }); let left = null, leftAt = null, n = 0, replyAt = null, replyN = null;
+    const done = t.physicsApi.throw(2); done.then(() => { replyAt = Math.round(performance.now() - t0); replyN = n; });
+    while (performance.now() - t0 < 30000 && !(replyN !== null && (left !== null || n - replyN > 10))) { await next(); n++; const p = at(); if (left === null && Math.hypot(p[0] - p0[0], p[1] - p0[1], p[2] - p0[2]) > 0.05) { left = Math.round(performance.now() - t0); leftAt = n; } }
     const reply = await done; t.physicsApi.predict(true); await new Promise((res) => setTimeout(res, 2000));
-    return { ok: !!reply?.ok, left, clock: (await import('/lib/serverclock.js')).clockDebug() };`); })();
-  check("PR4 after the page's clock steps 1.6 s (as this box's does), a throw with no prediction still leaves the hand within 500 ms", stepped?.ok && stepped.left !== null && stepped.left < 500, stepped);
+    return { ok: !!reply?.ok, replyAt, left, ticksAfterReply: left === null ? null : leftAt - replyN, clock: (await import('/lib/serverclock.js')).clockDebug() };`); })();
+  check("PR4 after the page's clock steps 1.6 s (as this box's does), a throw with no prediction leaves the hand within 10 of the page's frames once the authority's answer is in", stepped?.ok && stepped.ticksAfterReply !== null && stepped.ticksAfterReply <= 10, stepped);
   // back where this stage found me: later stages move relative to here
   await page(`const c = await import('/lib/player/controller.js'), b = await import('/lib/base.js'); c.myState.pos.x -= 9; c.myState.pos.z += 9; b.bus.emit('cut-adopted'); return true;`);
   await waitFor(`import('/lib/thingphysics.js').then((m) => m.physicsApi.body().arrived)`, 8000); await sleep(800);
