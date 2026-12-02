@@ -476,6 +476,7 @@ time.
 | agent-reads | main | `test/mcpl/agent-reads-test.ts` | bun | ? | 300 s |
 | route-shape | main | `test/shared/route-shape-test.ts` | bun | 1.2 s | 180 s |
 | door-unit | main | `test/mcpl/door-unit-test.ts` | bun | ? | 300 s |
+| prelude-close | main | `test/mcpl/prelude-close-test.ts` | bun | ? | 300 s |
 | manifest | main | `test/mcpl/manifest-test.ts` | bun | 0.2 s | 180 s |
 | token-registry | main | `test/mcpl/token-registry-test.ts` | bun | 0.2 s | 180 s |
 | door-media-whitelist | main | `test/mcpl/door-media-whitelist-test.mjs` | bun | 0.2 s | 180 s |

@@ -463,6 +463,7 @@ class Session {
     if (sinceSeq != null) this.agent.skipInboxThrough(sinceSeq);
     if (sinceSeq != null) {
       const { said, failed } = await this.agent.missedSince(sinceSeq);
+      if (this.conn.isClosed) { console.log(`[${ts()}] [mcpl:${this.auth.id}] session closed during catch-up read; stopping prelude`); return; }
       const notice = missedReadNotice(failed, sinceSeq);
       if (notice) this.deliver(notice, { id: "world", name: this.agent.world }, { tags: catchupHeaderTags() });
       const missedSeq = said.filter((m) => m.who !== this.auth.id && this.agent.mentionsMe(m.text));
@@ -494,7 +495,7 @@ class Session {
         lastSeenSeq[seqKey(this.auth.id, this.agent.world)] = this.agent.lastSeq;
       }
       persistState();
-    }, 60_000);
+    }, SEEN_MS);
     };
     prelude().catch((e) => console.error(`[${ts()}] [mcpl:${this.auth.id}] prelude failed: ${(e as Error).message?.slice(0, 160)}`));
 
@@ -573,7 +574,7 @@ class Session {
               }
               this.channelOpen = true;
               const limit = Math.min(Math.max(p.history?.limit ?? 0, 0), 100);
-              const says = this.agent.inbox.filter((m) => m.kind === "say").slice(-limit);
+              const { says, truncated } = this.agent.sayHistory(limit);
               this.conn.sendResponse(req.id, {
                 channel: this.channelDescriptors()[0],
                 ...(limit ? {
@@ -584,7 +585,7 @@ class Session {
                     timestamp: new Date(m.ts).toISOString(),
                     content: [{ type: "text", text: wire.renderLine(authorOf(m.who), m.text ?? "") }],
                   })),
-                  historyTruncated: this.agent.inbox.filter((m) => m.kind === "say").length > limit,
+                  historyTruncated: truncated,
                 } : {}),
               });
               break;
@@ -709,7 +710,7 @@ class Session {
     const text = (t: string) => ({ content: [{ type: "text" as const, text: t }] });
     const stayed = `travel refused, so you're still in "${this.agent.world}": `;
     if (!WORLD_NAME_RE.test(target))
-      return { content: [{ type: "text", text: `${stayed}${shown(target)} isn't a valid world name; a name is 1 to 64 lowercase letters, digits, _ or -` }], isError: true };
+      return { content: [{ type: "text", text: `${stayed}${shown(target)} isn't a valid world name; a name is 1 to 64 letters, digits, _ or -` }], isError: true };
     if (target === this.agent.world) return text(`Already in "${target}".`);
     const gate = await this.travelGate(target);
     if (!gate.ok) return { content: [{ type: "text", text: `${stayed}${gate.why}` }], isError: true };
@@ -719,7 +720,7 @@ class Session {
       const f = this.classifyJoinFailure(e);
       if (f.fatal) this.finishFatalJoin();
       return { content: [{ type: "text", text: f.fatal
-        ? `travel failed past the point of no return: ${f.why}. Your old body was already released, so this connection is now CLOSED; your host has to reconnect to the door for a new body.`
+        ? `travel failed past the point of no return: ${typeof (e as { refusal?: unknown })?.refusal === "string" ? (e as { refusal: string }).refusal : f.why}. Your old body was already released, so this connection is now CLOSED; your host has to reconnect to the door for a new body.`
         : `${stayed}${f.why}` }], isError: true };
     }
     return text(
@@ -770,6 +771,8 @@ class JoinDeclined extends Error {}
 const LIFECYCLE_NOT_GRANTED = "your host hasn't granted this door channels.lifecycle, so no channel was opened or closed, and calling again won't change that; if you need it, ask whoever runs your host";
 
 type AccessAnswer = { exists: boolean; you: "enter" | "watch" | "none"; why?: string; found?: { ok: boolean; why?: string } };
+/** How often a session writes its seen-time and watermark to state.json. A setting: prelude-close-test runs it fast. */
+const SEEN_MS = ((n) => (Number.isFinite(n) && n > 0 ? n : 60_000))(Number(process.env.MCPL_SEEN_MS || 60_000));
 const ACCESS_PROBE_MS = Number(process.env.MCPL_ACCESS_PROBE_MS ?? 2_000);
 async function accessProbe(name: string, token: string): Promise<AccessAnswer | null> {
   const u = new URL(process.env.WORLD_URL ?? DEFAULT_WORLD_URL);
