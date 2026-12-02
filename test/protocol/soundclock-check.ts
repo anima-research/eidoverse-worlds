@@ -25,11 +25,12 @@ if (CLK && S.playheadOf) {
   const real = performance.now, p = real.call(performance); performance.now = () => p;
   try {
     // this client's clock runs 60 s behind the server's: the server's `t` in a frame is 60 s ahead of our own
-    for (let i = 0; i < 40; i++) CLK.noteServerTime(performance.timeOrigin + p + 60_000);
-    const t0 = CLK.serverNow() - 5_000;   // the authority started the loop 5 s ago, by its clock
+    const server = performance.timeOrigin + p + 60_000;
+    for (let i = 0; i < 40; i++) CLK.noteServerTime(server);
+    const t0 = server - 5_000;   // the authority started the loop 5 s ago, by its clock
     const at = S.playheadOf({ t0, loop: true, pitch: 1 }, 100);
     ok("K1", Math.abs(at - 5) < 1e-6, "a looping sound started 5 s ago (server clock) plays at 5 s on a client 60 s behind", at);
-    const once = S.playheadOf({ t0: CLK.serverNow() - 3_000, loop: false }, 10);
+    const once = S.playheadOf({ t0: server - 3_000, loop: false }, 10);
     ok("K2", once !== null && Math.abs(once - 3) < 1e-6, "a one-shot started 3 s ago is 3 s in, not finished", once);
   } finally { performance.now = real; }
   const src = fs.readFileSync(path.join(ENGINE, "client/lib/realize/sounds.js"), "utf8");   // a module compared to itself proved nothing
