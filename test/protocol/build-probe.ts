@@ -197,7 +197,8 @@ try {
     check("GH2 …and E didn't switch the tool under it (the edit tool is unchanged)", (await evalJson(`import('/lib/edit/build.js').then((m) => m.getTool())`)) === tool0);
     check("GH3 the status line names the keys while it's in hand", await evalJson(`__hints.some((h) => h != null && /turn/.test(String(h)) && /size/.test(String(h)))`), await evalJson(`__hints`));
     const n0 = myActs().length;
-    await cdp.send("Input.dispatchMouseEvent", { type: "mouseMoved", x: SX - 120, y: SY + 40 }); await sleep(200);
+    await cdp.send("Input.dispatchMouseEvent", { type: "mouseMoved", x: SX - 120, y: SY + 40 });
+    await evalJson(`new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => r(true))))`);   // the aim follows the pointer
     await evalJson(`import('/lib/core.js').then((m) => (m.canvas.dispatchEvent(new MouseEvent('click', { bubbles: true, clientX: ${SX - 120}, clientY: ${SY + 40} })), true))`);
     const placed = await waitDisk(() => myActs().length === n0 + 1 && myActs().at(-1).e.verb === "create");
     const t = myActs().at(-1)?.e.body?.args?.components?.transform;
@@ -208,15 +209,19 @@ try {
 
   const ghThing = myActs().at(-1)?.e.body?.args?.id;   // GH's crate: SC's subject, taken before SD writes its own acts
   // ---- SD: a scale drag streams to the others, as a move or a turn does (G3-029) ----
-  // Its own subject: a box made for it 4.5 m ahead of the camera, nearer than anything the earlier sections built. Two drags: the gizmo's
+  // Its own subject: a box made for it 4.5 m ahead of this viewer's body. Two drags: the gizmo's
   // scale (gizmo.js, driven at its controls as client-check G does) and the mesh drag (build.js, a real press on the box
   // where no gizmo handle is hot: a hot handle owns the press).
   { const seen: any[] = []; const onDrag = (ev: any) => { const m = JSON.parse(String(ev.data)); if (m.type === "drag") seen.push(m); };
     bob.addEventListener("message", onDrag);
     const frame = () => evalJson(`new Promise((r) => requestAnimationFrame(() => r(true)))`);   // one frame: the build loop reads the pointer
+    const still = () => evalJson(`import('/lib/core.js').then((c) => new Promise((r) => { const t0 = performance.now(); let last = '', same = 0;
+      const tick = () => { const now = c.camera.matrixWorld.elements.map((v) => v.toFixed(4)).join(); same = now === last ? same + 1 : 0; last = now;
+        if (same >= 5) r(true); else if (performance.now() - t0 > 20000) r(false); else requestAnimationFrame(tick); }; requestAnimationFrame(tick); }))`);
+    check("SD (setup) the view holds still for 5 frames before the box is placed ahead of it", await still());
     const made = await page(`const c = await import('/lib/core.js'), T = c.THREE; const f = c.camera.getWorldDirection(new T.Vector3()); f.y = 0; f.normalize();
-      const o = c.camera.getWorldPosition(new T.Vector3()); const g = (await import('/lib/terrain.js')).heightAt?.(o.x + f.x * 4.5, o.z + f.z * 4.5) ?? 0;
-      const r = await (await import('/lib/net.js')).sendRequest('create', { id: '$new', components: { transform: { pos: [o.x + f.x * 4.5, g, o.z + f.z * 4.5], q: [0, 0, 0, 1], scale: [1, 1, 1] }, mesh: { shape: 'box', size: [1.6, 1.6, 1.6] }, label: 'sd-box' } });
+      const o = (await import('/lib/player/controller.js')).myState.pos; const x = o.x + f.x * 4.5, z = o.z + f.z * 4.5; const g = (await import('/lib/terrain.js')).heightAt?.(x, z) ?? 0;
+      const r = await (await import('/lib/net.js')).sendRequest('create', { id: '$new', components: { transform: { pos: [x, g, z], q: [0, 0, 0, 1], scale: [1, 1, 1] }, mesh: { shape: 'box', size: [1.6, 1.6, 1.6] }, label: 'sd-box' } });
       return r.ok ? r.ids?.['$new'] ?? null : JSON.stringify(r.refused);`);
     const box = typeof made === "string" && !made.startsWith("{") ? made : null;
     check("SD (setup) a box for SD is made and drawn", !!box && await waitFor(`import('/lib/world.js').then((m) => !!m.entities.get('${box}'))`, 12000), made);
@@ -233,15 +238,16 @@ try {
     check("SD-G2 …its release is ONE set of the box's transform", await waitDisk(() => myActs().length === n0 + 1 && myActs().at(-1).e.verb === "set" && myActs().at(-1).e.body?.args?.id === box), myActs().slice(n0).map((x) => x.e.body?.args));
 
     // SD-M: the mesh drag. The box alone is in this viewer's view for it (myview.js isolate: the others aren't drawn or
-    // clickable, so the press can land only on the box), at a point on its mesh with no gizmo handle hot
+    // clickable, so the press can land only on the box), at a point on its mesh, on the canvas, with no gizmo handle hot
     await evalJson(`Promise.all([import('/lib/edit/myview.js'), import('/lib/world.js')]).then(([v, w]) => (v.setIsolate(['${box}'], () => null, [...w.entities.keys()]), true))`);
+    check("SD (setup) the view holds still for 5 frames before the press is aimed", await still());
     const cands = await evalJson(`Promise.all([import('/lib/core.js'), import('/lib/world.js')]).then(([c, w]) => { const T = c.THREE, o = w.entities.get('${box}');
       const b = new T.Box3().setFromObject(o), out = [], rc = new T.Raycaster(), targets = [o];
       for (const u of [0.15, 0.85, 0.3, 0.7]) for (const v of [0.2, 0.8, 0.5]) {
         const p = new T.Vector3(b.min.x + (b.max.x - b.min.x) * u, b.min.y + (b.max.y - b.min.y) * v, b.min.z + (b.max.z - b.min.z) * (1 - u)).project(c.camera);
         rc.setFromCamera(new T.Vector2(p.x, p.y), c.camera); const h = rc.intersectObjects(targets, true)[0]; let r = h?.object; while (r && !r.userData.entityId) r = r.parent;
         const x = Math.round((p.x + 1) / 2 * innerWidth), y = Math.round((1 - p.y) / 2 * innerHeight);
-        if (r?.userData.entityId === '${box}' && x > 8 && y > 8 && x < innerWidth - 8 && y < innerHeight - 8) out.push({ x, y }); }
+        if (r?.userData.entityId === '${box}' && document.elementFromPoint(x, y) === c.canvas) out.push({ x, y }); }
       return out; })`) ?? [];
     let at: any = null;
     for (const p of cands) { await cdp.send("Input.dispatchMouseEvent", { type: "mouseMoved", ...p }); await frame(); await frame();
