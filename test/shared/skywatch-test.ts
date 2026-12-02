@@ -74,7 +74,7 @@ for (const src of SOURCES) {
   }
 }
 
-// ---------------------------------------------------------------- D: static skies stay silent
+// ---------------------------------------------------------------- static skies stay silent
 
 {
   const { ag, events } = await rig({ hours: 12, rate: 0, weather: "rain" });
@@ -102,7 +102,7 @@ for (const src of SOURCES) {
   check("late join initializes the watch silently", events.length === 0);
 }
 
-// ---------------------------------------------------------------- E: two agents, one boundary id
+// ---------------------------------------------------------------- two agents, one boundary id
 
 {
   const args = { hours: 12, rate: 0, forecast: policyArgs };
@@ -121,7 +121,7 @@ for (const src of SOURCES) {
   check("their narrated states agree", a.events[0]?.text === b.events[0]?.text, `${a.events[0]?.text} vs ${b.events[0]?.text}`);
 }
 
-// ---------------------------------------------------------------- F: look()'s World.sky stays a structured object
+// ---------------------------------------------------------------- look()'s World.sky stays a structured object
 // folded fields preserved; currentHour/currentWeather/source/description ADDED alongside, never instead
 
 {
@@ -149,7 +149,7 @@ for (const src of SOURCES) {
     JSON.stringify(ps));
 }
 
-// ---------------------------------------------------------------- F: clock contract in look() (#65)
+// ---------------------------------------------------------------- clock contract in look() (#65)
 // look() serializes the normalized bag plus the canonical effectiveClock (hours/rate stay beside it as the rated fallback), and
 // ambient day-phase perception works with no top-level rate
 
