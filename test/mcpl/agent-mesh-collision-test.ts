@@ -7,7 +7,7 @@
 // person's. This checks:
 //   1. collisionTriangles: node transforms applied, orphans excluded, and a
 //      draco-compressed copy (what /library usually serves) decodes to as
-//      many triangles over the same height (count and y extent, not each vertex);
+//      the same triangles (each vertex within 1 cm);
 //   2. against an isolated sequencer, a real WorldAgent in a two-storey
 //      building — standing on a raised floor, climbing a stair to the upper
 //      floor and back down, staying downstairs under the upper floor,
@@ -43,11 +43,21 @@ console.log("collisionTriangles:");
     Math.abs(mn[1] - 2) < 1e-6 && Math.abs(mx[1] - 8.3) < 1e-6 && Math.abs(mn[0] + 2.5) < 1e-6 && Math.abs(mx[0] - 3.5) < 1e-6,
     `y ${mn[1]}..${mx[1]}`);
   check("leaves out mesh nodes no scene reaches", mx[0] < 10, `max x ${mx[0]}`);
-  const dr = await collisionTriangles(await buildGlb(boxes, { draco: true }));
-  const [dmn, dmx] = dr ? bounds(dr.positions) : [[NaN], [NaN]];
-  check("decodes a draco-compressed copy to as many triangles over the same height",
-    !!dr && dr.indices.length === raw!.indices.length && Math.abs(dmn[1]) < 0.01 && Math.abs(dmx[1] - 6.3) < 0.01,
-    dr ? `${dr.indices.length / 3} tris, y ${dmn[1]}..${dmx[1]}` : "null");
+  const plain = await collisionTriangles(await buildGlb(boxes)), dr = await collisionTriangles(await buildGlb(boxes, { draco: true }));
+  const tris = (m: { positions: Float32Array; indices: Uint32Array }) => Array.from({ length: m.indices.length / 3 }, (_, t) =>
+    [0, 1, 2].map((k) => Array.from(m.positions.subarray(m.indices[3 * t + k] * 3, m.indices[3 * t + k] * 3 + 3))));
+  const unmatched = (a: number[][][], b: number[][][]) => {
+    const used = new Set<number>();
+    return a.filter((ta) => {
+      const j = b.findIndex((tb, i) => !used.has(i) && ta.every((v) => tb.some((w) => Math.hypot(v[0] - w[0], v[1] - w[1], v[2] - w[2]) < 0.01)));
+      if (j >= 0) used.add(j);
+      return j < 0;
+    });
+  };
+  const missed = dr && plain ? unmatched(tris(dr), tris(plain)) : null;
+  check("decodes a draco-compressed copy to the same triangles, each vertex within 1 cm",
+    !!missed && dr!.indices.length === plain!.indices.length && missed.length === 0,
+    missed ? `${dr!.indices.length / 3} tris (uncompressed ${plain!.indices.length / 3}), ${missed.length} unmatched, first ${JSON.stringify(missed[0])}` : "null");
   check("answers null for bytes that are not a GLB", (await collisionTriangles(new Uint8Array([1, 2, 3]))) === null);
   {
     // a second scene the browser never shows: its wall must not become solid
