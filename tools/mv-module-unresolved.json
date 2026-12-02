@@ -11,6 +11,7 @@
  "test/gate/mv-module-test.ts ./gone.js": "its scratch trees' fixture text",
  "test/gate/mv-module-test.ts ./lib/render/core.js": "its scratch trees' fixture text",
  "test/gate/mv-module-test.ts ./server/s.ts": "its scratch trees' fixture text",
+ "test/gate/mv-module-test.ts ./user's-gone.js": "its scratch trees' fixture text",
  "test/mcpl/door-cap-gate-live-test.mjs ../../mcpl/state.json": "mcpl's runtime state file",
  "test/mcpl/join-rfc005-test.ts ../../mcpl/state.json": "mcpl's runtime state file",
  "test/protocol/authority-layers-check.ts ../authority.js": "a comment's example",

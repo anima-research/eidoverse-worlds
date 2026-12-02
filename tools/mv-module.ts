@@ -13,7 +13,7 @@ const tracked = () => git("ls-files", "-z").split("\0").filter(Boolean);
 const HISTORY = [/^docs\/history\//, /^spec\/history\//, /CHANGELOG[^/]*\.md$/];
 const TEXT = /\.(md|ts|js|mjs|cjs|json|jsonl|sh|html|css|ya?ml|txt|toml)$/;
 const CODE = /\.(ts|js|mjs|cjs|html)$/;
-const specOf = (q: string) => new RegExp(String.raw`(\bfrom\s*|\bimport\s*\(\s*|\bimport\s+|\bexport\s*\*\s*from\s*|\brequire\s*\(\s*|new\s+URL\s*\(\s*|import\.meta\.resolve\s*\(\s*)([${q}])(\.\.?\/[^${q}\n]*)\2`, "g");
+const specOf = (q: string) => new RegExp(String.raw`(\bfrom\s*|\bimport\s*\(\s*|\bimport\s+|\bexport\s*\*\s*from\s*|\brequire\s*\(\s*|new\s+URL\s*\(\s*|import\.meta\.resolve\s*\(\s*)([${q}])(\.\.?\/(?:(?!\2)[^\n])*)\2`, "g");
 const SPEC = specOf(`'"`), CHECK_SPEC = specOf("'\"`");
 const esc = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 const exists = (p: string) => [""].concat(".ts", ".js", ".mjs").some((e) => fs.existsSync(path.join(ROOT, p + e)));
