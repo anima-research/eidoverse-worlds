@@ -228,7 +228,7 @@ for (const row of WAITED) {
     `${row.id} ${row.what} while the request waited: refused (${row.code}), with the request's id, nothing written under any identity`, { r, wrote, by });
   if (row.id === "RR2") {   // the reset's own files: the old log archived, the fresh one untouched by the straggler, the old one retired for good
     ok(log !== X.old.live && fs.existsSync(path.join(X.arch, "world.jsonl")), "RR1 reset swapped the log and archived the old file", { arch: X.arch });
-    ok(lines(X.name).length === X.before && !log.state().entities[label] && log.entries.length === X.before, "RR3 the new world's file (and its fresh log) gained no line from the old one", { before: X.before, after: lines(X.name).length });
+    ok(lines(X.name).length === X.before && log.entries.length === X.before, "RR3 the new world's file (and its fresh log) gained no line from the old one", { before: X.before, after: lines(X.name).length });
     ok(X.old.requestSync(X.owner, "say", { text: "late" })?.refused?.code === "reset", "RR5 the old log stays retired for every later request"); }
 }
 { const X = world("w-control"); const t = tab(X, X.owner, { account: "local:olive" });

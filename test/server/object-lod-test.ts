@@ -33,7 +33,8 @@
 // encoder; the one real-encoder receipt runs when the box has one.
 
 import { existsSync, mkdtempSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync, rmdirSync, chmodSync, utimesSync, cpSync, statSync, unlinkSync, lstatSync } from "node:fs";
-import { spawn, type ChildProcess } from "node:child_process";
+import { spawn } from "node:child_process";
+import { startServer as startServerIn } from "../harness/harness.ts";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Document, NodeIO } from "@gltf-transform/core";
@@ -43,7 +44,6 @@ import { isLodVariant, isServingArtifact, isStoreOriginal, lodVariantPath, ktx2V
 import { lodExclusion, findKtx2Encoder, optimizeGlbLod, lodNodesSig, lodMatsSig } from "../../server/optimize.ts";
 import { toolsStamp, toolsDigest, toolVersions } from "../../server/tools-stamp.ts";
 import { lodFromVersion, withLod, keyFromVersion, negotiate } from "../../shared/ktx2.js";
-import { freePort } from "../harness/harness.ts";
 import { linkInto } from "../gate/common.ts";
 import { tryUntil, pause } from "../gate/wait.ts";
 
@@ -232,6 +232,7 @@ if (process.platform === "win32") {
   chmodSync(FAKE_TOKTX, 0o755);
 }
 const NOWHERE = mkdtempSync(join(tmpdir(), "ew-lod-nowhere-"));
+const LOGS = mkdtempSync(join(tmpdir(), "ew-lod-log-"));
 const NO_ENCODER = { KTX2_TOKTX: join(NOWHERE, "no-such"), PATH: NOWHERE, HOME: NOWHERE, USERPROFILE: NOWHERE };
 async function runLod(src: string, dest: string, env: Record<string, string> = {}) {
   const proc = Bun.spawn([process.execPath, "run", OPTIMIZE, "--lod", src, dest],
@@ -390,12 +391,12 @@ const VARIANT_CC = "public, max-age=60, stale-while-revalidate=300";
 const scratch: string[] = [];   // the children's WORLDS_DIRs and default libraries, and section 7's tree
 const links: string[] = [];     // section 7's links INTO this checkout: unlinked first, so no recursive rm can walk through one
 const mk = (prefix: string) => { const d = mkdtempSync(join(tmpdir(), prefix)); scratch.push(d); return d; };
-let live: ChildProcess | null = null;
+let live: { kill(): void } | null = null;
 const cleanup = () => {
   try { live?.kill(); } catch { /* gone */ }
   for (const l of links) try { unlinkSync(l); } catch { try { rmdirSync(l); } catch { /* best effort */ } }
   const linked = links.some((l) => { try { lstatSync(l); return true; } catch { return false; } });   // a link survived: keep its tree
-  for (const d of [OPT, FAKE_DIR, NOWHERE, ...scratch]) {
+  for (const d of [OPT, FAKE_DIR, NOWHERE, LOGS, ...scratch]) {
     if (linked && links.some((l) => l.startsWith(d))) continue;
     try { rmSync(d, { recursive: true, force: true }); } catch { /* best effort */ }
   }
@@ -410,34 +411,22 @@ const ownedBy = (version: any, nonce: string) => version != null && typeof versi
 /** Spawn the sequencer PROCESS-OWNED (re-review blocker 2): a per-run
  *  WORLD_INSTANCE_NONCE goes INTO the child and must come back on /version
  *  before anything counts as up — readiness and identity are one check, so a
- *  foreign responder on the probed port never greens a claim. Logs piped (a
+ *  foreign responder on the probed port never greens a claim. Logs to files (a
  *  failed boot prints its tail); stop() is the one cleanup owner and every
  *  section holds it in a finally. */
 async function startServer(extra: Record<string, string | undefined>, lib?: string, root = ROOT) {
-  const PORT = freePort(20000 + Math.floor(Math.random() * 18000));   // a bind-and-close probe (G4-191's class: a fetch probe called a silent listener free)
   const nonce = crypto.randomUUID();
-  const env: Record<string, string | undefined> = { ...process.env, PORT: String(PORT), JOIN_TOKEN: DOOR,
-    WORLD_INSTANCE_NONCE: nonce,
-    WORLDS_DIR: mk("ew-lod-w-"), OPT_DIR: OPT, RELAY_STATE_DIR: OPT,   // the incarnation too: an inherited RELAY_STATE_DIR may be a live server's
+  const s = await startServerIn({ ...process.env, JOIN_TOKEN: DOOR, WORLD_INSTANCE_NONCE: nonce,
+    WORLDS_DIR: mk("ew-lod-w-"), OPT_DIR: OPT,
     SKIP_OPT_SWEEP: "",   // the boot sweeps are under test here: the gate sets SKIP_OPT_SWEEP=1 for every suite (run.ts)
-    EIDOVERSE_DIR: lib ?? mk("ew-lod-lib-"), ...extra };
-  const proc = spawn(process.execPath, [join(root, "server", "server.ts")], { env, stdio: ["ignore", "pipe", "pipe"] });
+    EIDOVERSE_DIR: lib ?? mk("ew-lod-lib-"), ...extra },
+    LOGS, { from: 20000, ms: 30_000, cwd: root });   // a cold transpile can eat 15s before the first log line
+  const proc = s.proc, PORT = s.port;
   live = proc;
-  let log = "";
-  proc.stdout!.on("data", (d) => { log += d; });
-  proc.stderr!.on("data", (d) => { log += d; });
-  let version: any = null, foreign = false;
-  // a cold transpile can eat 15s before the first log line; settles early when the child died at boot (the tail says why)
-  // or someone else answers here (refuse, do not retry into their world)
-  await settled(async () => {
-    if (proc.exitCode != null) return true;
-    try { version = await fetch(`http://127.0.0.1:${PORT}/version`, { signal: AbortSignal.timeout(1000) }).then((r) => r.json()); }
-    catch { return false; }
-    if (!ownedBy(version, nonce)) foreign = true;
-    return true;
-  }, 30_000);
-  const up = proc.exitCode == null && !foreign && ownedBy(version, nonce);   // OUR child, not merely A server
-  if (!up) console.log(`      child did not come up OWNED — log tail:\n      ${log.split("\n").slice(-6).join("\n      ")}`);
+  const read = (f: string) => { try { return readFileSync(f, "utf8"); } catch { return ""; } }, log = () => read(s.log) + read(s.log + ".err");
+  const version: any = s.dead ? null : await fetch(`http://127.0.0.1:${PORT}/version`).then((r) => r.json()).catch(() => null);
+  const up = ownedBy(version, nonce);
+  if (!up) console.log(`      child did not come up OWNED — log tail:\n      ${log().split("\n").slice(-6).join("\n      ")}`);
   const base = `http://127.0.0.1:${PORT}`;
   // a child still alive after its stop would sweep and write into the OPT_DIR the next section's child starts on: TERM,
   // then KILL, and a (setup) row if even that left it running (`live` keeps it for cleanup until it is gone)
@@ -451,7 +440,7 @@ async function startServer(extra: Record<string, string | undefined>, lib?: stri
   // the optimizer has nothing queued or running (/version's opt: upload.ts optStatus) — "nothing more will happen"
   const drained = () => settled(() => fetch(`${base}/version`, { signal: AbortSignal.timeout(1000) }).then((r) => r.json())
     .then((v) => v?.opt?.queued === 0 && v?.opt?.running === false), 45_000);
-  return { up, PORT, base, stop, drained, log: () => log, version, nonce,
+  return { up, PORT, base, stop, drained, log, version, nonce,
     key: keyFromVersion(version), lod: lodFromVersion(version),
     get: async (rel: string, headers: Record<string, string> = {}) => {
       const res = await fetch(`${base}/library/${rel}`, { headers });

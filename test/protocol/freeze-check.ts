@@ -15,7 +15,7 @@ import { PERSON_ID } from "../../shared/protocol/ids.js";
 import { ACTOR_ID } from "../../shared/protocol/names.js";
 import { custodyVerdict, readOnlyCustody, backupManifestOf, checkBackupManifest, MANIFEST } from "../../server/custodycheck.ts";
 import { openLive } from "../harness/labhost.ts";
-import { scratchState } from "../harness/harness.ts";
+import { startServer as startServerIn } from "../harness/harness.ts";
 import { backupWorld } from "../../server/backups.ts";
 import { foundWorld } from "../../server/worldlog.ts";
 import { request } from "../../shared/protocol/authority.js";
@@ -98,13 +98,12 @@ try {
   check("F23 (pure) unsupported-feature names the missing ids only; nothing missing is no refusal", missingFeatures(["a:b@1", "c:d@1"], ["c:d@1"])?.need.join() === "a:b@1" && Object.keys(missingFeatures(["a:b@1"], [])).sort().join() === "code,need,type" && missingFeatures(["a:b@1"], ["a:b@1"]) === null && missingFeatures([], undefined) === null);
 
   // ---- F-3 on the server: the hello before any world lookup; F26: a key is not admission ----
-  const freePort = async (from: number) => { for (let p = from; p < from + 200; p++) { const ok = await new Promise((res) => { try { const s = Bun.listen({ hostname: "0.0.0.0", port: p, socket: { data() {} } }); s.stop(true); res(true); } catch { res(false); } }); if (ok) return p; } throw new Error("no free port"); };
   const startServer = async (worlds: string, tag: string, env: Record<string, string>, pre: string[] = []) => {
-    const port = await freePort(9100 + procs.length * 7); const logf = path.join(S, `${tag}.log`);
-    const p = Bun.spawn([process.execPath, ...pre, "server/server.ts"], { cwd: ENGINE, env: { ...process.env, ...scratchState(), PORT: String(port), WORLDS_DIR: worlds, SKIP_OPT_SWEEP: "1", TRUST_NAMES: "1", JOIN_TOKEN: "", SERVER_OPERATORS: "", BUN_RUNTIME_TRANSPILER_CACHE_PATH: "0", ...env }, stdout: Bun.file(logf), stderr: Bun.file(logf + ".err") });
-    procs.push(p);
-    if (!(await tryUntil(`the ${tag} server answers /worlds`, async () => (await fetch(`http://127.0.0.1:${port}/worlds`, { signal: AbortSignal.timeout(1000) })).status > 0, { ms: 115_000, step: 150 }))) throw new Error(`${tag} server didn't come up: ${fs.existsSync(logf + ".err") ? fs.readFileSync(logf + ".err", "utf8").slice(-800) : ""}`);
-    return port;
+    const s = await startServerIn({ ...process.env, WORLDS_DIR: worlds, SKIP_OPT_SWEEP: "1", TRUST_NAMES: "1", JOIN_TOKEN: "", SERVER_OPERATORS: "", BUN_RUNTIME_TRANSPILER_CACHE_PATH: "0", ...env },
+      S, { from: 9100, probe: "/health", ms: 115_000, args: pre, tag });
+    procs.push(s.proc);
+    if (s.dead) throw new Error(`${tag} server didn't come up: ${fs.existsSync(s.log + ".err") ? fs.readFileSync(s.log + ".err", "utf8").slice(-800) : ""}`);
+    return s.port;
   };
   /** One join; resolves with every message received and the close code. */
   const join = (port: number, msg: any) => new Promise<{ msgs: any[]; close: number }>((res) => {
@@ -218,7 +217,6 @@ try {
     PERSON_ID.test(b32(20)) && PERSON_ID.test(b32(24)) && [19, 21, 22, 23, 25, 28, 32].every((n) => !PERSON_ID.test(b32(n))) && !PERSON_ID.test("u-" + "A".repeat(20)) && !PERSON_ID.test("u-" + "1".repeat(20))
     && (b32(24).match(ACTOR_ID) ?? [])[0] === b32(24) && (b32(20).match(ACTOR_ID) ?? [])[0] === b32(20) && (("x " + b32(22) + " y").match(ACTOR_ID) ?? []).length === 0);
   { const g = spawnSync("grep", ["-rlE", "u-\\[a-z2-7\\]\\{20\\}[$\\\\]", "shared", "server", "client/lib", "mcpl", "--include=*.js", "--include=*.ts"], { cwd: ENGINE, encoding: "utf8" });
-    const left = g.stdout.split("\n").filter(Boolean);
-    check("P3 no runtime person-shape site still reads a bare u-{20} (the class, not the six sites the design lists)", left.length === 0, left); }
+    check("P3 no runtime person-shape site still reads a bare u-{20} (the class, not the six sites the design lists)", g.status === 1, { status: g.status, error: g.error?.message, stderr: g.stderr, left: g.stdout }); }
 } finally { for (const p of procs) try { p.kill(); } catch {} fs.rmSync(S, { recursive: true, force: true }); }
 console.log(`[freeze-check] ${pass} passed, ${fail} failed`); process.exit(fail ? 1 : 0);

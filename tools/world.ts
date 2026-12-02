@@ -15,7 +15,7 @@ import { digest, keyOk } from "../shared/protocol/fold.js";
 import { ENGINE_CATALOGUE } from "../server/modelcatalogue.ts";
 import { backupWorld, type Backup } from "../server/backups.ts";
 import { isCacheFile } from "../server/statecache.ts";
-import { shellWord } from "../server/oldworlds.ts";
+import { shellWord, forOperator, CLAIMER } from "../server/oldworlds.ts";
 import { frameAtExit } from "../server/oneshot.ts";
 
 const [cmd, ...argv0] = process.argv.slice(2);
@@ -43,6 +43,9 @@ const MANIFEST = "translation.json";
 const APPROVAL_TEXT = "approval";
 const hostContent = (p: string) => { const h = contentAddressOf(p); return h ? `sha256:${h}` : null; };
 const CLAIM = rest.includes("--claim") ? { account: process.env.EIDO_UPGRADER_ACCOUNT ?? "", name: process.env.EIDO_UPGRADER_NAME ?? "" } : undefined;
+const cli = (args: string) => `WORLDS_DIR=${shellWord(WORLDS_DIR)} bun tools/world.ts ${args}`;
+const claimer = !CLAIM ? "" : `${CLAIMER} ${CLAIM.name ? "EIDO_UPGRADER_NAME=<your-name> " : ""}`;
+const translateCli = (args: string) => `${claimer}${cli(`translate ${args}${CLAIM ? " --claim" : ""}`)}`;
 if (CLAIM && !CLAIM.account) die("--claim needs EIDO_UPGRADER_ACCOUNT (the account that becomes the owner of a world that has none). Nothing was changed.");
 const reportNow = (D: string, name: string) => { try { return reportV1World(D, { name, content: hostContent, claim: CLAIM }); }
   catch (x) { die(`refused: the report of "${name}" can't be made: ${(x as Error).message}. Nothing was changed.`); throw 0; } };
@@ -54,9 +57,9 @@ const reportNow = (D: string, name: string) => { try { return reportV1World(D, {
 function approvalFor(D: string, name: string, words = name): { approval: Approval; source: { size: number; sha256: string } } {
   const approved = flag("approved"), noOwner = rest.includes("--operator-only-no-owner");
   if (!approved) die(`translating "${name}" needs the operator's approval of its dry-run report first:
-  1. bun tools/world.ts translate ${words} --dry-run --no-founder-key${CLAIM ? " --claim" : ""}   (writes no world, only this host's custody key on first use; prints the report and its hash)
+  1. ${translateCli(`${words} --dry-run --no-founder-key`)}   (writes no world, only this host's custody key on first use; prints the report and its hash)
   2. read it: what is dropped by design, what would be refused, how many entries, guards, models
-  3. translate ${words} --no-founder-key --approved <hash> --operator-only-no-owner${CLAIM ? " --claim" : ""}   (no owner can sign: ${NO_FOUNDER}; this host's custody operator key countersigns, and the act records that no owner was attested)
+  3. ${translateCli(`${words} --no-founder-key --approved <hash> --operator-only-no-owner`)}   (no owner can sign: ${NO_FOUNDER}; this host's custody operator key countersigns, and the act records that no owner was attested)
 Nothing was changed.`);
   if (!/^[0-9a-f]{64}$/.test(approved!)) die(`--approved ${approved}: not a report hash (64 hex, as --dry-run prints it). Nothing was changed.`);
   const { report, hash } = reportNow(D, name);
@@ -66,7 +69,7 @@ Nothing was changed.`);
     + `(${report.source.size} bytes, sha256 ${report.source.sha256.slice(0, 16)}…; translator ${report.translator}, fold ${report.fold}). `
     + `The old log, the tool or the model bytes changed since it was read, so what would be written (the report's output digest) isn't what was approved: a report reviewed under an earlier translator than ${report.translator} is never approvable (each version translates differently). Run --dry-run again, read the new report, and approve THAT hash. If log.jsonl is still being written to (an old server running), stop it first. Nothing was changed.`);
   if (!noOwner) die(`"${name}": ${NO_FOUNDER}, so no owner can sign this approval. A translation runs on the operator's countersignature alone, and only when you say so: `
-    + `translate ${words} --no-founder-key --approved ${approved} --operator-only-no-owner${CLAIM ? " --claim" : ""}. The act will record that no owner was attested. Nothing was changed.`);
+    + `${translateCli(`${words} --no-founder-key --approved ${approved} --operator-only-no-owner`)}. The act will record that no owner was attested. Nothing was changed.`);
   const cust = custodyAt(custodyFileIn(WORLDS_DIR));
   const approval = makeApproval(name, approved!, { operator: { key: cust.operator(), sign: (m) => cust.signOperator(m) } });
   const bad = approvalProblem(name, approval); if (bad) die(`the approval is refused: ${bad}. Nothing was changed.`);
@@ -80,19 +83,19 @@ const sha = (f: string): string => fs.statSync(f).isDirectory()
   : crypto.createHash("sha256").update(fs.readFileSync(f)).digest("hex");
 function sayPeople(people: any[] = []) {
   for (const p of people) console.log(p.account ? `${p.role} ${nameShown(p.name)}: bound to their account (${p.account}:…, from ${p.from})`
-    : `${p.role} ${nameShown(p.name)} has no account yet (${p.why}): bind with ${p.bind}`);
+    : `${p.role} ${nameShown(p.name)} has no account yet (${p.why}): bind with ${forOperator(p.bind, WORLDS_DIR)}`);
 }
 function dryRun(D: string, name: string, words = name) {
   const { report, hash } = reportNow(D, name);
   console.log(`dry-run report of "${name}" (nothing written to the world; this host's custody key is minted on first use, and a key file still under its pre-2026-10-07 name is renamed once):`); console.log(JSON.stringify(report, null, 1));
   console.log(`trial period: ${report.trial}`);
   sayPeople(report.people);
-  for (const b of report.bans ?? []) console.log(b.account ? `banned ${b.name}: holds against their account (${b.account}:…, from ${b.from})${b.check ? `; check it: ${b.check}` : ""}` : `banned ${b.name} has no account yet (${b.why}), so the ban holds against no one who signs in: bind with ${b.bind}`);
-  if (report.ownerWarning) console.log(`WARNING: ${escapedText(report.ownerWarning)}`);
+  for (const b of report.bans ?? []) console.log(b.account ? `banned ${b.name}: holds against their account (${b.account}:…, from ${b.from})${b.check ? `; check it: ${b.check}` : ""}` : `banned ${b.name} has no account yet (${b.why}), so the ban holds against no one who signs in: bind with ${forOperator(b.bind, WORLDS_DIR)}`);
+  if (report.ownerWarning) console.log(`WARNING: ${forOperator(escapedText(report.ownerWarning), WORLDS_DIR)}`);
   console.log(`report-hash ${hash}`);
   if (rest.includes("--json")) console.log(`report-json ${JSON.stringify({ report, hash })}`);
   if (report.refused) { console.error(report.refused); process.exit(1); }
-  console.log(`to translate: approve exactly this report. translate ${words} --no-founder-key --approved ${hash} --operator-only-no-owner${CLAIM ? " --claim" : ""}   (no owner can sign: ${NO_FOUNDER}; this host's operator key countersigns, the act records that no owner was attested, and tier 0 stays empty)`);
+  console.log(`to translate: approve exactly this report. ${translateCli(`${words} --no-founder-key --approved ${hash} --operator-only-no-owner`)}   (no owner can sign: ${NO_FOUNDER}; this host's operator key countersigns, the act records that no owner was attested, and tier 0 stays empty)`);
 }
 const sourceOf = (f: string) => { const b = fs.readFileSync(f); return { size: b.length, sha256: crypto.createHash("sha256").update(b).digest("hex") }; };
 const sourceChanged = (f: string, was: { size: number; sha256: string }) => { const now = sourceOf(f); return now.size !== was.size || now.sha256 !== was.sha256 ? now : null; };
@@ -107,7 +110,7 @@ function report(src: string, dest: string, r: ReturnType<typeof translateV1World
   if (r.sim) console.log(`physics: ${r.sim.engine?.engine ?? "the epoch was left"} — ${r.sim.launches} punt(s) set a body flying (each kept as its imported act; no launch is written), ${r.sim.rests} rest(s) logged where her sim rests them; the authority's sim layer re-checked ${r.sim.agree}/${r.sim.rests}`);
   sayPeople(r.people);
   if (r.claimed) console.log(`claimed: "${dest}" had no owner; ${r.claimed.name} (${r.claimed.account}:…), who upgraded it, is now its owner`);
-  { const w = ownerWarning(dest, r.people); if (w) console.log(`WARNING: ${escapedText(w)}`); }
+  { const w = ownerWarning(dest, r.people); if (w) console.log(`WARNING: ${forOperator(escapedText(w), WORLDS_DIR)}`); }
   if (r.stats.guards) { const g = r.stats.guards, live = r.stats.guardsLive;
     console.log(`NOTE for the owners: the old world had ${g === 1 ? "1 guarded entity, and the translation turned its guard" : `${g} guarded entities, and the translation turned each guard`} into a lock.`
       + (live ? ` ${live === 1 && g === 1 ? "That entity" : `${live} of those entities`} ended with only a guard${guardsNamed(r.stats.guardIds, where)}.` : " No guarded entity ended with only a guard, so there is no list.")
@@ -193,14 +196,14 @@ function translateInPlace(name: string, approval: Approval, approvedSource: { si
     + `(${after.size} bytes, mtime unchanged: ${before.mtimeMs === after.mtimeMs && before.size === after.size && before.ino === after.ino})`
     + `${fs.existsSync(path.join(D, ORIGINAL.snapshot)) ? `, and the old snapshot as ${ORIGINAL.snapshot}` : ""}; ${r!.poses} remembered place(s) carried over by identity`);
   console.log(`approval: report ${approval.report} ${approvalWords(approval)}, recorded in world.jsonl as the system's translation-approved act. `
-    + `${MANIFEST} records what the swap did; \`rollback ${name}\` undoes it.`);
+    + `${MANIFEST} records what the swap did; \`${cli(`rollback ${name}`)}\` undoes it.`);
   console.log(`backup: ${backup!.dir} (${backup!.files} file(s), ${backup!.bytes} bytes, each verified against its SHA256SUMS before anything moved; nothing writes to it again, and rollback leaves it)`);
-  if (rest.includes("--json")) console.log(`result-json ${JSON.stringify({ world: name, backup: backup!.dir, report: approval.report, people: r!.people, ownerWarning: ownerWarning(name, r!.people), ...(r!.claimed ? { claimed: { name: r!.claimed.name, account: r!.claimed.account } } : {}), rollback: `WORLDS_DIR=${shellWord(WORLDS_DIR)} bun tools/world.ts rollback ${name}` })}`);
+  if (rest.includes("--json")) console.log(`result-json ${JSON.stringify({ world: name, backup: backup!.dir, report: approval.report, people: r!.people, ownerWarning: ownerWarning(name, r!.people), ...(r!.claimed ? { claimed: { name: r!.claimed.name, account: r!.claimed.account } } : {}), rollback: cli(`rollback ${name}`) })}`);
 }
 
 function rollback(name: string) {
   const D = path.join(WORLDS_DIR, name), mf = path.join(D, MANIFEST);
-  if (isSwapUnfinished(D)) die(`"${name}"'s in-place translation was interrupted mid-swap (${SWAP_MARKER} is there): finish it first (translate ${name} --no-founder-key), then roll it back. Nothing was changed.`);
+  if (isSwapUnfinished(D)) die(`"${name}"'s in-place translation was interrupted mid-swap (${SWAP_MARKER} is there): finish it first (${translateCli(`${name} --no-founder-key`)}), then roll it back. Nothing was changed.`);
   if (!fs.existsSync(mf)) die(`"${name}" holds no ${MANIFEST}: it wasn't translated in place by this tool (or the manifest is gone), so there is nothing here to roll back. Nothing was changed.`
     + (fs.existsSync(path.join(D, ORIGINAL.log)) ? ` (${ORIGINAL.log} is there: an older translation kept it, without a manifest; put it back by hand: rename it to log.jsonl and remove world.jsonl.)` : ""));
   let m: any; try { m = JSON.parse(fs.readFileSync(mf, "utf8")); } catch (x) { die(`${mf} doesn't parse: ${(x as Error).message}. Nothing was changed.`); }
@@ -217,7 +220,7 @@ function rollback(name: string) {
   const known = new Set([...Object.keys(m.made), ...m.renamed.flat(), ...(m.present ?? []), MANIFEST]);
   const since = fs.readdirSync(D).filter((f) => !known.has(f) && !isCacheFile(f));
   if ((changed.length || since.length) && !discard) die(`can't roll back "${name}" without losing history: ${[...changed.map((f) => `${f} changed since the translation made it`), ...since.map((f) => `${f} was made since the translation${f === "world.mod.jsonl" ? " (the moderator log: bans, mutes, kicks were filed)" : ""}`)].join("; ")} `
-    + `(the server has written to the translated world: acts, places, bans). Rolling back deletes that; if that is what you want, say so: rollback ${name} --discard-changes. Nothing was changed.`);
+    + `(the server has written to the translated world: acts, places, bans). Rolling back deletes that; if that is what you want, say so: ${cli(`rollback ${name} --discard-changes`)}. Nothing was changed.`);
   const did: string[] = [];
   for (const f of Object.keys(m.made)) if (f !== MANIFEST && !isBack(f) && fs.existsSync(path.join(D, f))) { fs.rmSync(path.join(D, f), { recursive: true }); did.push(`removed ${f}${changed.includes(f) ? " (its changes since the translation discarded)" : ""}`); }
   for (const f of since) { fs.rmSync(path.join(D, f), { recursive: true, force: true }); did.push(`removed ${f} (made by the server since the translation; discarded)`); }

@@ -14,10 +14,10 @@
 //   · the texel budget (1024², capTexels → toktx --resize); a size verdict carries its recipe (verdictStands)
 //   · a flagged fetch answered by the webp shadow is PROVISIONAL: no-cache, never immutable
 // A FAKE toktx (FAKE_TOKTX_MODE) covers the seams; the real encoder runs if present (a small source, then the 2048² budget). Sections 4-8 spawn the real
-// sequencer (a port a bind-and-close probe found free; up means OUR child: it echoes this run's WORLD_INSTANCE_NONCE) on a scratch OPT_DIR.
+// sequencer (up means OUR child: it echoes this run's WORLD_INSTANCE_NONCE) on a scratch OPT_DIR.
 
 import { existsSync, mkdtempSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync, chmodSync, cpSync, statSync, unlinkSync, rmdirSync, lstatSync, realpathSync } from "node:fs";
-import { spawn, type ChildProcess } from "node:child_process";
+import { startServer as startServerIn } from "../harness/harness.ts";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { Document, NodeIO } from "@gltf-transform/core";
@@ -28,7 +28,6 @@ import { isStoreOriginal, isKtx2Variant, isServingArtifact, ktx2VariantPath, sto
 import { findKtx2Encoder, isKtx2Container, lodGpuRefusal } from "../../server/optimize.ts";
 import { toolsStamp, toolsDigest, toolVersions, currentToolsDigest, hasToolsStamp } from "../../server/tools-stamp.ts";
 import { KTX2_KEY, KTX2_QUERY, wantsKtx2, withKtx2, keyFromVersion, negotiate } from "../../shared/ktx2.js";
-import { freePort } from "../harness/harness.ts";
 import { linkInto } from "../gate/common.ts";
 import { tryUntil } from "../gate/wait.ts";
 
@@ -439,16 +438,17 @@ const EMPTY_LIB = mkdtempSync(join(tmpdir(), "ew-empty-lib-"));
 // "no encoder" must be TRUE for the child: Bun.which("toktx") finds toktx.cmd through PATHEXT on Windows, so PATH and
 // HOME (the ~/.local/ktx fallback) point at an empty dir
 const NOWHERE = mkdtempSync(join(tmpdir(), "ew-nowhere-"));
+const LOGS = mkdtempSync(join(tmpdir(), "ew-store-log-"));
 const NO_ENCODER = { KTX2_TOKTX: join(NOWHERE, "no-such-toktx"), PATH: NOWHERE, HOME: NOWHERE, USERPROFILE: NOWHERE };
 const DOOR = "test-door";
 const scratch: string[] = [];   // the children's WORLDS_DIRs and section 8's tree
 const links: string[] = [];     // section 8's links INTO this checkout: unlinked first, so no recursive rm can walk through one
-let live: ChildProcess | null = null;
+let live: { kill(): void } | null = null;
 const cleanup = () => {
   try { live?.kill(); } catch { /* gone */ }
   for (const l of links) try { unlinkSync(l); } catch { try { rmdirSync(l); } catch { /* best effort */ } }
   const linked = links.some((l) => { try { lstatSync(l); return true; } catch { return false; } });   // a link survived: keep its tree
-  for (const d of [OPT, FAKE_DIR, EMPTY_LIB, NOWHERE, ...scratch]) {
+  for (const d of [OPT, FAKE_DIR, EMPTY_LIB, NOWHERE, LOGS, ...scratch]) {
     if (linked && links.some((l) => l.startsWith(d))) continue;
     try { rmSync(d, { recursive: true, force: true }); } catch { /* best effort */ }
   }
@@ -458,18 +458,15 @@ process.on("exit", cleanup);
 /** Spawn the sequencer with `extra` in its environment (the optimize subprocesses inherit it: how the fake encoder's mode
  *  reaches them). Returns the door, the log so far, and a stop. */
 async function startServer(extra: Record<string, string | undefined>, root = ROOT) {
-  const PORT = freePort(20000 + Math.floor(Math.random() * 18000));   // a bind-and-close probe (G4-191: a fetch probe called a silent listener free)
   const worlds = mkdtempSync(join(tmpdir(), "ew-store-serve-")); scratch.push(worlds);
-  const nonce = crypto.randomUUID();   // only our child is handed it: a squatter on the port can't echo it (#381 review 20)
-  const env: Record<string, string | undefined> = { ...process.env, PORT: String(PORT), JOIN_TOKEN: DOOR, WORLD_INSTANCE_NONCE: nonce,
-    WORLDS_DIR: worlds, OPT_DIR: OPT, RELAY_STATE_DIR: OPT,   // the incarnation too: an inherited RELAY_STATE_DIR may be a live server's
+  const nonce = crypto.randomUUID();   // only our child is handed it: a squatter on the port can't echo it
+  const s = await startServerIn({ ...process.env, JOIN_TOKEN: DOOR, WORLD_INSTANCE_NONCE: nonce, WORLDS_DIR: worlds, OPT_DIR: OPT,
     SKIP_OPT_SWEEP: "",   // the boot sweeps are under test here: the gate sets SKIP_OPT_SWEEP=1 for every suite (run.ts)
-    EIDOVERSE_DIR: EMPTY_LIB, ...extra };
-  const proc = spawn(process.execPath, [join(root, "server", "server.ts")], { env, stdio: ["ignore", "pipe", "pipe"] });
+    EIDOVERSE_DIR: EMPTY_LIB, ...extra },
+    LOGS, { from: 20000, ms: 15_000, cwd: root });
+  const proc = s.proc, PORT = s.port;
   live = proc;
-  let log = "";
-  proc.stdout!.on("data", (d) => { log += d; });
-  proc.stderr!.on("data", (d) => { log += d; });
+  const read = (f: string) => { try { return readFileSync(f, "utf8"); } catch { return ""; } }, log = () => read(s.log) + read(s.log + ".err");
   const base = `http://127.0.0.1:${PORT}`;
   // readiness IS identity: up only when /version carries this run's nonce, so nothing below reaches a foreign listener
   let version: any = null;
@@ -502,7 +499,7 @@ async function startServer(extra: Record<string, string | undefined>, root = ROO
     .then((v) => v?.opt?.queued === 0 && v?.opt?.running === false), 40_000);
   // the key THIS child publishes — what a browser would use (assets.js)
   const key = up ? keyFromVersion(version) : null;
-  return { up, PORT, base, get, upload, stop, drained, log: () => log, key };
+  return { up, PORT, base, get, upload, stop, drained, log, key };
 }
 const same = (a: Uint8Array, b: Uint8Array) => a.length === b.length && a.every((v, i) => v === b[i]);
 const whichFile = (b: Uint8Array) => { try { return String(glbJson(b).nodes?.[0]?.name ?? "?").split("-")[0]; } catch { return "unparseable"; } };

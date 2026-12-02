@@ -30,10 +30,10 @@ import { viewState } from "../../shared/protocol/view.js";
 import { enc } from "../../shared/protocol/names.js";
 import { worldPose } from "../../shared/hierarchy.js";
 import { idAliases } from "../harness/idalias.ts";
+import { scratchState, startServer as startServerIn } from "../harness/harness.ts";
 import { shellWord } from "../../server/oldworlds.ts";
 import { suite } from "../gate/suite.ts";
 import { helloOf } from "../../shared/protocol/hello.js";
-import { scratchState } from "../harness/harness.ts";
 const IDS = idAliases();
 
 
@@ -61,9 +61,6 @@ async function writeBoxGlb(file: string, [sx, sy, sz]: number[]) {
 }
 
 // ---- servers ----
-// callers start at a random port in a 2,000-port window: suites run side by side raced for the same first one (probe, release, bind)
-async function freePort(from: number) { for (let p = from; p < from + 200; p++) { if (p === 8968 || p === 8970) continue;
-  const ok2 = await new Promise((res) => { try { const s = Bun.listen({ hostname: "0.0.0.0", port: p, socket: { data() {} } }); s.stop(true); res(true); } catch { res(false); } }); if (ok2) return p; } throw new Error("no free port"); }
 const procs: any[] = [];
 // (#376 review 14) a throw before S* skips it: the servers' logs are still read at exit, so their failures are said
 let sReached = false;
@@ -72,20 +69,15 @@ process.on("exit", () => { for (const p of procs) try { p.kill(); } catch {}
 // S6's operator (an enrolled agent): an old-format world is said only to the operator and its owner (F23, Mica 11-05)
 const OPTOK = path.join(root, "op-tokens.json"); fs.writeFileSync(OPTOK, JSON.stringify({ "tok-opal": { id: "Opal" } }));
 async function startServer(tree: string, worlds: string, opt: string, tag: string) {
-  const port = await freePort(8990 + procs.length * 7 + Math.floor(Math.random() * 2000));
-  const logf = path.join(root, `${tag}.log`);
-  const p = Bun.spawn(["bun", "server/server.ts"], { cwd: tree, env: { ...process.env, PORT: String(port), WORLDS_DIR: worlds, ...scratchState(opt), SKIP_OPT_SWEEP: "1", TRUST_NAMES: "1", RENAME_COOLDOWN_DAYS: "0.001",
-    BUN_RUNTIME_TRANSPILER_CACHE_PATH: "0", JOIN_TOKEN: "", SERVER_OPERATORS: "agent:token:opal", AGENT_TOKENS_PATH: OPTOK, EIDO_FLIGHT_REHEARSAL: "" }, stdout: Bun.file(logf), stderr: Bun.file(logf + ".err") });
+  const s = await startServerIn({ ...process.env, WORLDS_DIR: worlds, OPT_DIR: opt, SKIP_OPT_SWEEP: "1", TRUST_NAMES: "1", RENAME_COOLDOWN_DAYS: "0.001",
+    BUN_RUNTIME_TRANSPILER_CACHE_PATH: "0", JOIN_TOKEN: "", SERVER_OPERATORS: "agent:token:opal", AGENT_TOKENS_PATH: OPTOK, EIDO_FLIGHT_REHEARSAL: "" },
+    root, { from: 8990, probe: "/worlds", ms: 115_000, cwd: tree, tag });
+  const p: any = s.proc;
   { const k = p.kill.bind(p); p.kill = (...a: any[]) => { p.signalled = true; return k(...a); }; }   // S*: a second SIGTERM cuts a shutdown short
-  procs.push(p); started.push({ tag, log: logf });
-  // G4-165: ready is OUR child answering: still running, its own log naming this port, and /worlds ok (another server on the
-  // port would answer /worlds too)
-  const ours = () => p.exitCode === null && fs.existsSync(logf) && new RegExp(`sequencer on http://\\S+:${port}\\s`).test(fs.readFileSync(logf, "utf8"));
-  const up = await tryUntil(`the ${tag} server (our child, on :${port}) answers /worlds`, async () => p.exitCode !== null ? "exited"   // bounded: on this host a closed local port can drop the SYN instead of refusing it
-    : ours() && (await fetch(`http://127.0.0.1:${port}/worlds`, { signal: AbortSignal.timeout(1000) })).ok && ours() ? "up" : null, { ms: 115_000, step: 150 });
-  if (up === "up") return { port, proc: p, log: logf };
+  procs.push(p); started.push({ tag, log: s.log });
+  if (!s.dead) return { port: s.port, proc: p, log: s.log };
   const tail = (f: string) => (fs.existsSync(f) ? fs.readFileSync(f, "utf8").slice(-600) : "");
-  throw new Error(`${tag} server didn't come up (${up ?? "no answer"}, exit ${p.exitCode}): ${tail(logf + ".err")}${tail(logf)}`);
+  throw new Error(`${tag} server didn't come up (exit ${p.exitCode}): ${tail(s.log + ".err")}${tail(s.log)}`);
 }
 
 // G4-130: every server this suite starts; S* reads all their logs at the end (server.ts and requestwire.ts say "failed server-side")

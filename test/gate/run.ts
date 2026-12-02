@@ -283,8 +283,9 @@ if (SUITES.some(([n]) => selected(n) && laneOf(n) === "browser")) {
 }
 let LIBRARY: string | null = null, LIBRARY_HEAD: string | null = null;
 // suites outside the browser lane that read the asset library, read-only: knockdown's ragdoll needs a real rig (with none
-// it falls back to the canned slump, which is what its rows reject)
-const READS_LIBRARY = new Set(["knockdown", "body-runtime"]);
+// it falls back to the canned slump, which is what its rows reject); scale's I4 walks two of its GLBs
+const READS_LIBRARY = new Set(["knockdown", "body-runtime", "scale"]);
+const METER_SUITES = new Set(["scale"]);
 if (SUITES.some(([n]) => selected(n) && (laneOf(n) === "browser" || READS_LIBRARY.has(n)))) {
   const want = process.env.EIDOVERSE_DIR;
   const fix = `bun test/gate/run.ts --library <dir>, then EIDOVERSE_DIR=<dir>`;
@@ -341,6 +342,7 @@ async function run(name: string, file: string): Promise<{ code: number | null; s
   if (PY) env.PYTHON = PY;
   if (CHROME) env.CHROME = CHROME;
   if (LIBRARY && (laneOf(name) === "browser" || READS_LIBRARY.has(name))) env.EIDOVERSE_DIR = LIBRARY;   // read-only use; every other suite keeps its empty library
+  if (METER_SUITES.has(name)) delete env.EIDO_METER_SCALE; else env.EIDO_METER_SCALE = "10";
   const [script, ...args] = file.split(" ");
   let cmd = [process.execPath, suitePath(script), ...args];
   const lock = process.env.PROTOCOL_HEADLESS_LOCK, guard = process.env.PROTOCOL_PERF_GUARD;
