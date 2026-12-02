@@ -5,6 +5,7 @@
 //       itself left out of the frame, and the body is drawn again after
 //   bun test/client/render-real-check.ts   (SHOT_DIR=<dir> keeps the frames)
 import fs from "node:fs";
+import path from "node:path";
 import { PNG } from "pngjs";
 import { scratchBench, mkCheck } from "../harness/harness.ts";
 import { until } from "../gate/wait.ts";
@@ -122,6 +123,8 @@ try {
 
   // ---- FP: another body, a red marker 3 m ahead of its eyes and a green one 3 m behind; a yellow card 1 m in front of
   // its face, carried by the body itself, which a first-person frame must leave out ----
+  const vrm = path.join(bench.EIDOVERSE_DIR, AVATAR);
+  check(`(setup) the library has ${AVATAR}`, fs.existsSync(vrm), vrm);
   agent = new WorldAgent({ name: BODY, avatar: AVATAR, world: WORLD, url: BASE.replace("http", "ws") + "/ws" });
   await agent.connect();
   await until(`${BODY}'s body is drawn on the page (its VRM loaded)`, () => js(`const r = (await import('/lib/player/remotes.js')).remotes.get('${BODY}'); return !!r?.avatar?.root && !!r.avatar.headWorldPosition?.(new (await import('/lib/core.js')).THREE.Vector3());`), { ms: 90000 });
