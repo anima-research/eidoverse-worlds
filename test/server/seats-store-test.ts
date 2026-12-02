@@ -315,6 +315,13 @@ try {
       sy.ok === true && lockSynced.some((p) => p === join(seatsDir, ".write-lock") || p.startsWith("fd ")), JSON.stringify({ sy, lockSynced }));
     clearLock();
 
+    writeFileSync(join(seatsDir, ".write-lock"), JSON.stringify({ pid: 999_999_999, ts: Date.now() }));
+    const nameless = onClaim((lock) => writeFileSync(lock, ""));
+    const nn = new SeatStore(OPT, LIB, {}, { lockTimeoutMs: 1500, lockFs: { renameSync: nameless.renameSync } }).propose(profile("seatdummy"), "nonceless") as any;
+    check("#426 R2-2 a dead writer's lock with no nonce never lets a claim unlink the unwritten lock it catches",
+      !nn.ok && existsSync(join(seatsDir, ".write-lock")) && tombs().length === 0, JSON.stringify({ nn, fired: nameless.fired(), files: fs.readdirSync(seatsDir) }));
+    clearLock();
+
     // #105 round 3 — release-safety + commit gate: the lock is swapped to a
     // successor's mid-transaction (inside A's provenance append, after the
     // first gate). A must ABORT at the second gate — snapshot withheld, its

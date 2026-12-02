@@ -101,7 +101,7 @@ export class SeatStore {
         return true;
       } catch {
         const holder = this.readLockRecord();
-        if (holder && Number.isInteger(holder.pid) && !SeatStore.pidAlive(holder.pid!)) {
+        if (holder && Number.isInteger(holder.pid) && typeof holder.nonce === "string" && !SeatStore.pidAlive(holder.pid!)) {
           const tomb = `${this.lockFile}.tomb-${nonce}`;
           try {
             this.lockFs.renameSync(this.lockFile, tomb);
