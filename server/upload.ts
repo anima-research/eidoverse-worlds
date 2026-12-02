@@ -7,7 +7,7 @@ import { isStoreOriginal, ktx2VariantPath, lodVariantPath, storeShadowsMissing, 
 import { agentTokens, aid1JoinIdentity, sessionOfRequest } from "./auth.ts";
 import { worlds } from "./world.ts";
 import { atomicWrite } from "./fsutil.ts";
-import { storeNew, mkdirDurable, replaceDurable } from "./durable.ts";
+import { storeNew, mkdirDurable, replaceDurable, syncFile, syncDir } from "./durable.ts";
 import { ingestHeightmap } from "./heightmap.ts";
 import { readCappedBytes } from "./request-body.ts";
 import { checkFile } from "./buildcheck-queue.ts";
@@ -508,7 +508,9 @@ async function uploadBy(req: Request, url: URL, srv: UploadSrv): Promise<Respons
           return new Response(`tripo import failed verification — not installed:\n${log.slice(-800)}`,
             { status: 422 });
         }
+        syncFile(join(OPT_DIR, `${name}.vrm`));
         renameSync(join(OPT_DIR, `${name}.vrm`), join(dir, `${name}.vrm`));
+        syncDir(dir);
         charge();
         console.log(`[upload] tripo→vrm "${name}" imported by ${upBy}\n${log.split("\n").slice(-8).join("\n")}`);
       } finally { tripoImportBusy = false; }

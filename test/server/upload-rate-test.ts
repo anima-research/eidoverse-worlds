@@ -162,6 +162,23 @@ else { const fs = require("node:fs"), real = fs.fsyncSync, synced: string[] = []
     && !synced.includes(avatar) && require("node:fs").readFileSync(avatar, "utf8").includes('"two"'), { av1, av2, synced });
   check("G3-088 …and the store directories made for the first sound and heightmap are named durably: store/ is synced",
     synced.includes(join(OPT, "store")), synced);
+  // a tripo rig (no VRM extension, its Hip/L_Thigh/L_Upperarm nodes) goes to the import tool; a stand-in writes its .vrm
+  const vrms = join(OPT, "eidoverse/assets/vrms"), made = join(OPT, "tripo2.vrm"), dest = join(vrms, "tripo2.vrm");
+  const json = Buffer.from(JSON.stringify({ asset: { version: "2.0" }, nodes: [{ name: "Hip" }, { name: "L_Thigh" }, { name: "L_Upperarm" }] }).padEnd(96, " "));
+  const tripo = Buffer.alloc(20 + json.length); tripo.writeUInt32LE(0x46546c67, 0); tripo.writeUInt32LE(2, 4); tripo.writeUInt32LE(tripo.length, 8);
+  tripo.writeUInt32LE(json.length, 12); tripo.writeUInt32LE(0x4e4f534a, 16); json.copy(tripo, 20);
+  const spawn = Bun.spawn, seen: { path: string; landed: boolean }[] = [];
+  (Bun as any).spawn = () => { fs.writeFileSync(made, "a converted vrm");
+    return { exited: Promise.resolve(0), stdout: new Response("").body, stderr: new Response("").body, kill() {} }; };
+  fs.fsyncSync = (fd: number) => { seen.push({ path: fs.readlinkSync(`/proc/self/fd/${fd}`), landed: fs.existsSync(dest) }); return real(fd); };
+  let tr: any;
+  console.log = () => {};
+  try { const url = new URL("http://x/upload?as=avatar&name=tripo2");
+    const r = await handleUpload(new Request(url, { method: "POST", headers: key, body: new Uint8Array(tripo) }), url, { requestIP: () => ({ address: "198.51.100.87" }) });
+    tr = { status: r.status, body: await r.text() };
+  } finally { console.log = log; fs.fsyncSync = real; (Bun as any).spawn = spawn; }
+  check("#426 R2-4 a tripo import's converted avatar is synced before its rename and its directory after, as an uploaded one is",
+    tr.status === 200 && fs.existsSync(dest) && seen.some((s) => s.path === made && !s.landed) && seen.some((s) => s.path === vrms && s.landed), { tr, seen });
 }
 { const first = await upload(key, "198.51.100.89", pngOf(90)), path = first.status === 200 ? JSON.parse(first.text).path : "";
   const file = join(OPT, path), past = new Date(Date.UTC(2020, 0, 1));
