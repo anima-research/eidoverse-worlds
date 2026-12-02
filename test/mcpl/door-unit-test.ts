@@ -79,16 +79,16 @@ for (const dur of [2, undefined]) {
   const calls: string[] = [];
   const ag: any = { anims: [{ name: "live", kind: "track" }], endTrackLoop: (why: string) => calls.push(`end:${why}`), animate: () => calls.push("animate"),
     animBegan: () => calls.push("began") };
-  await handleTool({ agent: ag } as any, "anim", { tracks: { hips: [{ t: 0, q: [0, 0, 0, 1] }, { t: 1, q: [0, 0, 0, 1] }] }, mode: "loop", dur });
-  ok(dur ? calls.join(",") === "end:replaced,animate,began" : !calls.includes("end:replaced"),
-    dur ? "a new loop ends the earlier one first, then plays" : "a loop refused for want of dur leaves the earlier one playing", calls);
+  const out: any = await handleTool({ agent: ag } as any, "anim", { tracks: { hips: [{ t: 0, q: [0, 0, 0, 1] }, { t: 1, q: [0, 0, 0, 1] }] }, mode: "loop", dur });
+  ok(dur ? !out.isError && calls.join(",") === "end:replaced,animate,began" : out.isError && /needs dur/.test(out.content[0].text) && calls.length === 0,
+    dur ? "a new loop ends the earlier one first, then plays" : "a loop refused for want of dur leaves the earlier one playing", { calls, out });
 }
 // house 6340433633: the other refusal, a loop with dur but no usable track (every bone unknown), leaves it playing too
 { const calls: string[] = [];
   const ag: any = { anims: [{ name: "live", kind: "track" }], endTrackLoop: (why: string) => calls.push(`end:${why}`), animate: () => calls.push("animate"),
     animBegan: () => calls.push("began") };
-  await handleTool({ agent: ag } as any, "anim", { tracks: { notABone: [{ t: 0, q: [0, 0, 0, 1] }, { t: 1, q: [0, 0, 0, 1] }] }, mode: "loop", dur: 2 });
-  ok(!calls.includes("end:replaced"), "a loop refused for want of a usable track leaves the earlier one playing", calls); }
+  const out: any = await handleTool({ agent: ag } as any, "anim", { tracks: { notABone: [{ t: 0, q: [0, 0, 0, 1] }, { t: 1, q: [0, 0, 0, 1] }] }, mode: "loop", dur: 2 });
+  ok(out.isError && /no usable tracks/.test(out.content[0].text) && calls.length === 0, "a loop refused for want of a usable track leaves the earlier one playing", { calls, out }); }
 
 // house 6340433633: the replacement through the agent's own endTrackLoop (it was stubbed): the renderers are sent the
 // stop before the new loop, and only the tracks layer ends: a clip playing beside it goes on
