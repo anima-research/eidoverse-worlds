@@ -8,12 +8,11 @@
 // (how a walk ends).
 import { strict as assert } from "node:assert";
 import { planStructure, prepareRouteLocal } from "../../shared/structure.js";
-import { NON_FINITE_ENDPOINT, ROUTE_MAX_CELLS } from "../../shared/structure-route.js";
+import { NON_FINITE_ENDPOINT, ROUTE_MAX_CELLS, ROUTE_STEP_METRES, prepareWallCheck, routeGeometryFor, routeLevel, terrainCells } from "../../shared/structure-route.js";
 let checks = 0;
 function check(ok: unknown, name: string) { assert.ok(ok, name); checks++; console.log("✓ " + name); }
 
 import { valid, house, sealed, sparse, type P } from "./structure-oracle.ts";
-import { WAIT_SCALE } from "../gate/wait.ts";   // a wall-clock bound stretches with PROTOCOL_TIMEOUT_SCALE (bot #333 187, 218)
 
 const terrain = (heightAt: (x: number, z: number) => number = () => 0, step = .5) => ({ kind: "terrain", heightAt, step });
 const flat = (h = 0) => terrain(() => h);
@@ -154,11 +153,24 @@ for (let x = 0; x < 126; x += 2) for (let z = 0; z < 126; z += 2) field.push([0,
 field.push([0, 63, 63], [0, 63, 64], [1, 63, 63], [1, 64, 63], [1, 125, 125]);
 const fieldPlan = planStructure({ levels: [{ y: 0, tiles: [], walls: field, apertures: [] }] });
 check(paddedCells(fieldPlan) === ROUTE_MAX_CELLS, "the worst-case field is padded to exactly the limit");
-const worstFrom = performance.now();
 const worst = prepareRouteLocal(fieldPlan, flat()).route(-.5, -.5, 63.5, 63.5);
-const worstMs = performance.now() - worstFrom;
-check(worst.kind === "blocked" && NO_PATH.test(worst.reason) && worst.reason.endsWith("pick a destination you can reach through an opening") && worstMs < 2000 * WAIT_SCALE,
-  `a search of every cell at the limit, among ${field.length} walls, finishes in ${worstMs.toFixed(0)} ms (bound ${2000 * WAIT_SCALE}; PROTOCOL_TIMEOUT_SCALE stretches it)`);
+check(worst.kind === "blocked" && NO_PATH.test(worst.reason) && worst.reason.endsWith("pick a destination you can reach through an opening"),
+  `a search of every cell at the limit, among ${field.length} walls, is refused as no path: ${worst.reason}`);
+{
+  const wallCheck = prepareWallCheck(fieldPlan, flat());
+  let clears = 0, examined = 0;
+  for (const span of routeGeometryFor(fieldPlan).spans) {
+    let seen = span.seen;
+    Object.defineProperty(span, "seen", { get: () => seen, set: (v) => { examined++; seen = v; } });
+  }
+  const counted = (a: P, b: P) => { clears++; return wallCheck(a, b); };
+  const cells = terrainCells(fieldPlan, flat().heightAt, ROUTE_STEP_METRES);
+  const again = routeLevel(cells, fieldPlan.grid, [-.5, -.5], [63.5, 63.5], true, counted, { bounds: routeGeometryFor(fieldPlan).bounds });
+  check(again.reason === worst.reason && clears > ROUTE_MAX_CELLS && clears <= 10 * ROUTE_MAX_CELLS,
+    `that search tests at most ten wall crossings per cell at the limit: ${clears} for ${ROUTE_MAX_CELLS} cells`);
+  check(examined > 0 && examined <= 4 * clears,
+    `...and each crossing examines the few walls near it, not all ${field.length}: ${examined} wall examinations for ${clears} crossings`);
+}
 
 // ---- 3. support bases: the crossing height is the terrain AT the crossing, and the band is the feet-to-step band
 console.log("3. support bases");
