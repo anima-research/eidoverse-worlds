@@ -112,6 +112,22 @@ console.log("an open door (DESIGN-pivot-as-parent §8, PR 0)");
   check("a leaf under an open hinge is where the swing puts it", leaf.ok && near3(leaf.pos, [9.5, 0, -0.5]) && near(leaf.yaw, Math.PI / 2), show(leaf));
 }
 
+console.log("a mounted link's own motion and openable, in its parent's frame");
+{
+  const sameTurn = (q: number[], e: number[]) => near(Math.abs(q[0] * e[0] + q[1] * e[1] + q[2] * e[2] + q[3] * e[3]), 1);
+  const OPEN = { open: true, angle: Math.PI / 2 }, SHUT = { open: false, angle: Math.PI / 2 };
+  const frame = { pos: [10, 0, 0], yaw: -Math.PI / 2 }, inFrame = { door: { to: "frame", offset: [1, 0, 0] } };
+  const shut = at("door", view({ frame, door: { pos: [0, 0, 0], yaw: 0, pivot: { pos: [-0.5, 0, 0] }, openable: SHUT } }, inFrame));
+  check("control: a shut door mounted in a turned frame stands 1 m along the frame's +X", shut.ok && near3(shut.pos, [10, 0, 1]) && near(shut.yaw, -Math.PI / 2), show(shut));
+  const open = at("door", view({ frame, door: { pos: [0, 0, 0], yaw: 0, pivot: { pos: [-0.5, 0, 0] }, openable: OPEN } }, inFrame));
+  check("an open door mounted in a turned frame swings about its pivot in the frame's frame", open.ok && near3(open.pos, [10.5, 0, 0.5]) && near(open.yaw, 0), show(open));
+  const spin = { type: "spin", degPerSec: 90, t0: 0 };
+  const rider = effectiveWorldTransform("spinner", view({ carrier: { pos: [0, 0, 0], yaw: 0, motion: spin }, spinner: { pos: [0, 0, 0], yaw: 0, motion: spin } }, { spinner: { to: "carrier", offset: [2, 0, 0] } }), 1000);
+  check("a spinner on a spinning carrier is carried a quarter turn and spins a quarter turn more on it", rider.ok && near3(rider.pos, [0, 0, -2]) && sameTurn(rider.quat, [0, 1, 0, 0]) && rider.moving === "spin", show(rider));
+  const both = effectiveWorldTransform("link", view({ frame: { pos: [0, 0, 0], yaw: 0 }, link: { pos: [0, 0, 0], yaw: 0, motion: spin, openable: { open: true, angle: -Math.PI / 2 } } }, { link: { to: "frame", offset: [2, 0, 0] } }), 1000);
+  check("a mounted link with motion and an open openable follows its motion, as the client draws it", both.ok && near3(both.pos, [2, 0, 0]) && near(both.yaw, Math.PI / 2) && both.moving === "spin", show(both));
+}
+
 console.log("refusals (nesting and a cycle: effective-test)");
 {
   const r = at("nobody", view({}));
