@@ -3,7 +3,6 @@
 //   bun test/protocol/scripts-check.ts                 every case (the server cases start a scratch sequencer)
 //   bun test/protocol/scripts-check.ts --only B2,B5    just those
 //   bun test/protocol/scripts-check.ts --tree <dir>    run the authority cases against another checkout's shared/ (a mutant, a base)
-//   (a --control against bbc9ac22, before scripts, ran until the authority moved to shared/protocol/; see the commit)
 //   bun test/protocol/scripts-check.ts --mutants       remove each gate in turn (a copy of shared/): its cases must go red; a
 //                                                 no-op control mutation must stay green
 // Cases:
@@ -31,7 +30,7 @@ import { LAB_CATALOGUE, MODELS as LAB_MODELS } from "../harness/labmodels.js";
 import { helloOf } from "../../shared/protocol/hello.js";
 
 const argv = process.argv.slice(2);
-if (argv.includes("--control")) { console.log("FAIL --control was retired (see this file's header); --mutants gives the per-gate red evidence"); process.exit(1); }
+if (argv.includes("--control")) { console.log("FAIL --control was retired; use --mutants"); process.exit(1); }
 // an act as text for "never names who": without its salts and seal, whose random base64 can spell a name
 const actText = (acts: any[]) => JSON.stringify(acts, (k, v) => (["salt", "sig", "head", "commitment"].includes(k) ? undefined : v));
 const opt = (k: string) => { const i = argv.indexOf(`--${k}`); return i >= 0 ? argv[i + 1] : undefined; };
