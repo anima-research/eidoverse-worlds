@@ -172,9 +172,16 @@ export class AgentFlight {
   /** take_off (spec §1). Refuses folded wings, a limp body, or no capability. A fold the body's read released is said
    *  in the answer, whatever it is. */
   async takeOff(): Promise<ActResult> {
+    // a body with a link, up or redialling (a bench has none, and flies)
+    const live = this.a.joined || this.a.ws != null, ws = this.a.ws;
     // only a fold waits on the body's bones (it may not fit), and only once per body: after a failed read (a stalled
     // library) the read runs alongside, as it does with no fold. Bounded (WORLD_READ_MS) and cached once read.
     if (this.a.wingsFolded && this.a.bodyBonesFailedFor !== this.a.avatar) await this.a.loadBodyBones(); else void this.a.loadBodyBones();
+    // the body closed, its link is down, or it redialled during the read: a flight installed on a link that dropped
+    // would have nothing ticking it (#300), and the one the old link had was ended with it
+    if (this.a.closed) return this.withRelease(refused("cannot take off — disconnected from the world"));
+    if (live && !this.a.joined) return this.withRelease(refused("cannot take off — reconnecting to the world; try again once connected"));
+    if (live && this.a.ws !== ws) return this.withRelease(refused("cannot take off — reconnected while preparing flight; try again"));
     return this.withRelease(this.takeOffNow());
   }
 
@@ -266,7 +273,7 @@ export class AgentFlight {
     }
     if (isDown(this.a.flight.phase)) return refused(downRefusal(this.a.flight));
     const f = this.a.flight;
-    const reach = glideRange(this.a.flightCfg, f.pos.y);
+    const up = f.pos.y - this.a.heightAt(f.pos.x, f.pos.z), reach = glideRange(this.a.flightCfg, up);   // height over the ground, not y
     const need = Math.hypot(x - f.pos.x, z - f.pos.z);
     f.phase = "PILOT"; f.mode = "live";
     f.airspeed = bestGlide(this.a.flightCfg).speed;
@@ -293,7 +300,7 @@ export class AgentFlight {
     if (arrived === "landed") {
       const short = Math.hypot(x - p.x, z - p.z);
       return refused(`landed short at ${here} — ${short.toFixed(1)}m short. `
-        + `From ${f.pos.y.toFixed(1)}m best glide reaches ${reach.toFixed(0)}m; you needed ${need.toFixed(0)}m.`);
+        + `From ${up.toFixed(1)}m over the ground best glide reaches ${reach.toFixed(0)}m; you needed ${need.toFixed(0)}m.`);
     }
     if (arrived === "taken over") return refused(`taken over at ${here} by a later call`);
     if (arrived === "timed out aloft" && this.a.flight?.course?.id === id) {
@@ -408,7 +415,7 @@ export class AgentFlight {
 
   private async flightRagdoll() {
     const epoch = ++this.a.bodyEpoch;
-    const body = await this.a.ensureBody();
+    const body = await this.a.ensureBody(epoch);
     if (this.a.bodyEpoch !== epoch || !body) return;
     await setHeightField((x, z) => this.a.heightAt(x, z)); await setWaterField(this.a.waterFieldNow());
     if (this.a.bodyEpoch !== epoch) return;
@@ -441,10 +448,11 @@ export class AgentFlight {
     if (!this.a.flight) return this.a.aloft() ? `falling at ${at}, ${this.a.pos.y.toFixed(1)}m` : `on the ground at ${at}`;
     const f = this.a.flight, cfg = this.a.flightCfg;
     const bg = bestGlide(cfg);
+    // heading: a compass bearing (0 north, -z; 90 east, +x), from the integrator's yaw (forward = (cos, sin) in x, z)
     return [
-      `${f.phase.toLowerCase()} at ${f.pos.y.toFixed(1)}m, heading ${((f.yaw * 180 / Math.PI + 360) % 360).toFixed(0)}deg, ${f.airspeed.toFixed(1)} m/s`,
+      `${f.phase.toLowerCase()} at ${f.pos.y.toFixed(1)}m, heading ${Math.round(((f.yaw + Math.PI / 2) * 180 / Math.PI % 360 + 360) % 360) % 360}deg, ${f.airspeed.toFixed(1)} m/s`,
       `stamina ${f.stamina.toFixed(0)}/100 (refills on the ground: ${cfg.stamina.refillGroundPerSec}/s; perches are not implemented)`,
-      `from here best glide reaches ${glideRange(cfg, f.pos.y).toFixed(0)}m at ${bg.speed.toFixed(1)} m/s`,
+      `from here best glide reaches ${glideRange(cfg, f.pos.y - this.a.heightAt(f.pos.x, f.pos.z)).toFixed(0)}m at ${bg.speed.toFixed(1)} m/s`,
       // a body known to have no wings isn't told their state, nor one whose bones aren't read (as take_off's refusal)
       `${this.a.bodyBoneNames && inspectBody(this.a.bodyBoneNames).canAnimateWings ? `wings ${f.wings} - ` : ""}mode ${f.mode}`,
     ].join("\n");
