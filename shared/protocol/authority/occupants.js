@@ -38,7 +38,7 @@ function occupant(w, st, id, actor) {
   for (const [who, b] of Object.entries(w.presence.bodies)) if (who !== actor && Array.isArray(b?.at) && boxes.some((x) => feetOn(x, b.at))) return { who, how: "is standing on" };
   return null;
 }
-const MOVES_BODIES = (comp) => comp === "transform" || comp === "parent" || registered(baseOf(comp)) === "motion";
+const MOVES_BODIES = (comp) => { const name = registered(baseOf(comp)); return name === "transform" || name === "parent" || name === "motion"; };
 function vacatesFor(w, st, who, norm) {
   const cap = who.cap; if (cap && ["rest", "system", "handle"].includes(cap.kind)) return [];
   const occupants = Object.keys(w.presence.occupants ?? {}).filter((k) => k !== who.actor); if (!occupants.length) return [];

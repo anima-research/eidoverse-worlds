@@ -846,6 +846,15 @@ await C("DF15", "a keyed motion's bad node is refused with a fix that names wher
   const W = world(); mk(W); const r = W.call("set", { id: "box", component: "motion:arm", value: { type: "spin", axis: [0, 1, 0], degPerSec: 10, node: "n".repeat(300) } });
   const fix = r.refused?.fix ?? "";
   return [!r.ok && r.refused.code === "shape" && /measure tool/.test(fix) && fix.includes("GET /geom?world=<world>&id=<id>") && !/measure \{id\}/.test(fix), { r: why(r), fix }]; });
+await C("DF16", "an edit of a seat's host by transform's alias lets its occupant go, as one by transform does (vacated in their inbox, no longer seated)", () => spelled(() => {
+  const out: any = {};
+  for (const c of ["transform", "example.org/transform"]) {
+    const W = world(); mk(W, "chair"); const sk = W.call("create", { id: "seat-1", components: { parent: { to: "chair" }, socket: { name: "a" } } });
+    const w = W.world(); w.presence.occupants = { vic: { to: "seat-1", since: W.entries().length } };
+    const r = W.call("set", { id: "chair", component: c, value: { pos: [3, 0, 0], q: [0, 0, 0, 1], scale: [1, 1, 1] } });
+    const told = (w.presence.inbox?.vic ?? []).some((m: any) => m.type === "vacated" && m.socket === "seat-1");
+    out[c] = { seat: why(sk), r: why(r), told, seated: !!w.presence.occupants?.vic, pass: sk.ok && r.ok && told && !w.presence.occupants?.vic }; }
+  return [Object.values(out).every((x: any) => x.pass), failing(out)]; }, { transform: ["example.org/transform"] }));
 await C("DF9", "M0: a mis-keyed picture, sound or material with a link nobody may fetch, or a mis-keyed transform the door would rewrite, is refused first for its key, in the same words as schemaRefusal", () => {
   const W = world(); mk(W); const out: any = {};
   for (const [c, value] of [["picture:x", { src: BAD_IMG }], ["sound:x", { src: "https://192.168.1.1/a.ogg" }], ["material:x", { node: "a", texture: BAD_IMG }], ["transform:x", { pos: "a" }]] as const) {
