@@ -101,11 +101,11 @@ try {
     const asks = Array.from({ length: 11 }, (_, i) => fetch(`${h.BASE}${up.check}&scale=${(0.3 + i * 0.01).toFixed(2)}`, { headers: { "x-real-ip": "10.7.7.7" }, signal: burst.signal }));
     const quick: Response[] = [];
     asks.forEach((p) => p.then((res) => quick.push(res), () => { /* aborted at the end, or the server went first */ }));
-    await tryUntil("a refusal and the first finished check of the burst", () => quick.some((res) => res.status === 429) && quick.some((res) => res.status === 200), { ms: 60_000, step: 20 });
+    const settled = await tryUntil("a refusal and the first finished check of the burst", () => quick.some((res) => res.status === 429) && quick.some((res) => res.status === 200), { ms: 60_000, step: 20 });
     const limited = quick.filter((res) => res.status === 429);
     const body = limited[0] ? await limited[0].json() as any : null;
     check("GET /check: a burst of new checks from one address is refused 429 past the limit, in words, with retry-after",
-      limited.length === 1 && /rate limit/.test(body?.error ?? "") && Number(limited[0].headers.get("retry-after")) > 0, JSON.stringify({ statuses: quick.map((x) => x.status), body }));
+      settled !== undefined && limited.length === 1 && /rate limit/.test(body?.error ?? "") && Number(limited[0].headers.get("retry-after")) > 0, JSON.stringify({ statuses: quick.map((x) => x.status), body }));
     const cachedAsk = await fetch(`${h.BASE}${up.check}`, { headers: { "x-real-ip": "10.7.7.7" } });
     check("...and that address is still answered at once from the cache", cachedAsk.status === 200, String(cachedAsk.status));
     burst.abort(); await Promise.allSettled(asks);
