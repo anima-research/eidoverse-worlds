@@ -339,6 +339,7 @@ export const SUITES: [string, string, number][] = [ // name, file, tail lines to
   ["stretched-places", "mcpl/stretched-places-test.ts", 1], // a named place on a stretched thing is stretched with it; a region's floor slack stays 0.1 m
   ["door-body", "mcpl/door-body-test.ts", 1], // the door's own body state on a bare agent: a tracks loop, a reach held to several bodies, a walk across a rejoin
   ["body-state", "mcpl/body-state-test.ts", 1], // body_state geometry on an owned sequencer: FK round trip, contacts, kneel, seated geometry withheld, a swimmer's stroke, body size end to end
+  ["body-state-mutants", "mcpl/body-state-mutation-test.ts", 1], // body-state's rows are not vacuous: each named mutation of the reader turns a named row red
   ["body-state-rigs", "mcpl/body-state-rigs-test.ts", 1], // body_state reads every avatar in the asset library: finite joints, and contacts on the body's surface
   ["modclose-support", "mcpl/modclose-support-test.ts", 1], // #83: a kick or ban releases every support holder the closed instance owns, as a close() does
   ["body-runtime", "client/body-runtime-test.ts", 1], // a body that brings its own runtime (§24 avatar defs `runtime`, #309): the def contract and the frame order the avatar runs it in
