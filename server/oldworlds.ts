@@ -45,7 +45,7 @@ export const shellWord = (s: string): string => (/^[\w/.,:@%+=~-]+$/.test(s) ? s
 /** The head of every operator-repair bind command an upgrade report advises. */
 export const OPERATOR_BIND = "bun tools/operator/operator-repair.ts bind ";
 /** Report text as printed for this host's operator: each bind command leads with the WORLDS_DIR operator-repair reads. */
-export const forOperator = (s: string, worldsDir: string) => s.replaceAll(OPERATOR_BIND, `WORLDS_DIR=${shellWord(worldsDir)} ${OPERATOR_BIND}`);
+export const forOperator = (s: string, worldsDir: string) => s.replaceAll(OPERATOR_BIND, () => `WORLDS_DIR=${shellWord(worldsDir)} ${OPERATOR_BIND}`);
 
 function freeName(dir: string, name: string): string {
   for (let k = 2; ; k++) {
