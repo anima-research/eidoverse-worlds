@@ -15,7 +15,7 @@ import { digest, keyOk } from "../shared/protocol/fold.js";
 import { ENGINE_CATALOGUE } from "../server/modelcatalogue.ts";
 import { backupWorld, type Backup } from "../server/backups.ts";
 import { isCacheFile } from "../server/statecache.ts";
-import { shellWord, forOperator } from "../server/oldworlds.ts";
+import { shellWord, forOperator, CLAIMER } from "../server/oldworlds.ts";
 import { frameAtExit } from "../server/oneshot.ts";
 
 const [cmd, ...argv0] = process.argv.slice(2);
@@ -53,10 +53,11 @@ const reportNow = (D: string, name: string) => { try { return reportV1World(D, {
  *  attested. A report that refuses (deferred features) can't be approved. */
 function approvalFor(D: string, name: string, words = name): { approval: Approval; source: { size: number; sha256: string } } {
   const approved = flag("approved"), noOwner = rest.includes("--operator-only-no-owner");
+  const again = `${CLAIM ? `${CLAIMER} ` : ""}WORLDS_DIR=${shellWord(WORLDS_DIR)} bun tools/world.ts translate ${words}`;
   if (!approved) die(`translating "${name}" needs the operator's approval of its dry-run report first:
-  1. bun tools/world.ts translate ${words} --dry-run --no-founder-key${CLAIM ? " --claim" : ""}   (writes no world, only this host's custody key on first use; prints the report and its hash)
+  1. ${again} --dry-run --no-founder-key${CLAIM ? " --claim" : ""}   (writes no world, only this host's custody key on first use; prints the report and its hash)
   2. read it: what is dropped by design, what would be refused, how many entries, guards, models
-  3. bun tools/world.ts translate ${words} --no-founder-key --approved <hash> --operator-only-no-owner${CLAIM ? " --claim" : ""}   (no owner can sign: ${NO_FOUNDER}; this host's custody operator key countersigns, and the act records that no owner was attested)
+  3. ${again} --no-founder-key --approved <hash> --operator-only-no-owner${CLAIM ? " --claim" : ""}   (no owner can sign: ${NO_FOUNDER}; this host's custody operator key countersigns, and the act records that no owner was attested)
 Nothing was changed.`);
   if (!/^[0-9a-f]{64}$/.test(approved!)) die(`--approved ${approved}: not a report hash (64 hex, as --dry-run prints it). Nothing was changed.`);
   const { report, hash } = reportNow(D, name);

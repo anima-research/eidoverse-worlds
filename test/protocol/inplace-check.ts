@@ -56,7 +56,7 @@
 //   IP31 FOUNDING a brand-new world is a different path: create-world still takes the founder's own ownerKey for tier 0, and
 //        `world.ts found` still founds
 //   IP33 the two-name form's advice (no approval; the dry run's to-translate line) names old and new, and the command works as printed;
-//        the advice's step 3 is a whole command (bun tools/world.ts translate …), as step 1 is
+//        the advice's steps 1 and 3 are whole commands, with this run's WORLDS_DIR (and the claimer's account, with --claim)
 //   IP33b …and so does the refusal for a missing --operator-only-no-owner
 //   IP38 a log the translator can't import (a lone surrogate) is refused by the dry run in words, never as a stack trace
 //   IP39 a poses.json that can't be read is said in the translation's report (no place carried over)
@@ -703,11 +703,13 @@ if (runs("IP32b")) { const src = "durable2", dest = "durable2-new"; oldWorld(src
     "IP32b `translate old new`: world.jsonl and .identities.json are fsynced in the temporary sibling before the move into the new name", { code: r.code, out: r.out.slice(-300), move, T, synced, head: L.slice(0, 12) }); }
 // IP33 the two-name form's advice names both worlds: the printed command, run as printed, translates old into new
 if (runs("IP33")) { const src = "advised", dest = "advised-new"; oldWorld(src);
-  const bare = await tool(["translate", src, dest, "--no-founder-key"]), dr = await tool(["translate", src, dest, "--dry-run", "--no-founder-key"]);
+  const bare = await tool(["translate", src, dest, "--no-founder-key"]), claimed = await tool(["translate", src, dest, "--no-founder-key", "--claim"], { EIDO_UPGRADER_ACCOUNT: "human:test:ip33" });
+  const dr = await tool(["translate", src, dest, "--dry-run", "--no-founder-key"]);
   const said = /^to translate: approve exactly this report\. translate (.+?) (--no-founder-key --approved [0-9a-f]{64} --operator-only-no-owner)/m.exec(dr.out);
   const r = said ? await tool(["translate", ...said[1].split(" "), ...said[2].split(" ")]) : { code: -1, out: "no advice line" };
-  ok(/translate advised advised-new --dry-run/.test(bare.out) && /^\s*3\. bun tools\/world\.ts translate advised advised-new --no-founder-key --approved <hash>/m.test(bare.out) && said?.[1] === `${src} ${dest}` && r.code === 0 && isWorldDir(path.join(W, dest)) && !isWorldDir(path.join(W, src)),
-    "IP33 `translate old new`: the approval refusal and the dry run's 'to translate' line both name old and new, and the advised command translates old into new", { advice: said?.[0], code: r.code, out: r.out.slice(-300), bare: bare.out.slice(0, 200) }); }
+  const head = `WORLDS_DIR=${shellWord(W)} bun tools/world.ts translate ${src} ${dest}`, steps = (out: string, lead: string) => [1, 3].every((n) => out.includes(`\n  ${n}. ${lead}${head} --`));
+  ok(/translate advised advised-new --dry-run/.test(bare.out) && steps(bare.out, "") && steps(claimed.out, "EIDO_UPGRADER_ACCOUNT=<your-account> ") && !claimed.out.includes("human:test:ip33") && said?.[1] === `${src} ${dest}` && r.code === 0 && isWorldDir(path.join(W, dest)) && !isWorldDir(path.join(W, src)),
+    "IP33 `translate old new`: the approval refusal and the dry run's 'to translate' line both name old and new, and the advised command translates old into new", { advice: said?.[0], code: r.code, out: r.out.slice(-300), bare: bare.out.slice(0, 600), claimed: claimed.out.slice(0, 600) }); }
 // IP33b the missing --operator-only-no-owner refusal names both worlds too
 if (runs("IP33b")) { const src = "advised2", dest = "advised2-new"; oldWorld(src); const h = await dryHash([src, dest]);
   const r = await tool(["translate", src, dest, "--no-founder-key", "--approved", h]);
