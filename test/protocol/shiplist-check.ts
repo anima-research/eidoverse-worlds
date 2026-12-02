@@ -205,6 +205,7 @@ await C("R1", "every entry Add Component offers (a modelled thing; a swinging on
     for (const a of sc.sections.add) { if (a.blocked) continue;
       const v = a.name === "Annotation" ? "local/recipe" : a.name === "Label" ? "x" : value;
       const r0 = ES.addOps(ent, "thing", a.name, v); if (r0.choice || r0.errors.length) { skipped.push(`${label}/${a.name}`); continue; }
+      if (!r0.ops?.length) { out.push(`${label}/${a.name}: planned no ops`); continue; }
       tried++; const W = world("r1"); const made = W.call("create", { id: "thing", model: "crate", components: Object.fromEntries(Object.entries(recordComponents(ent)).filter(([k]) => k !== "pos")), place: { at: [0, 0] } });
       const r = W.sendAll(r0.ops); if (!r.ok) out.push(`${label}/${a.name}: ${why(r)}`); }
   }
