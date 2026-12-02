@@ -103,7 +103,7 @@ try {
       const st = await evalJson(`import('/lib/net.js').then((m) => ({ status: m.net.status, joined: m.net.joined, joins: window.__joins,
         toasts: [...document.querySelectorAll('.toast')].map((t) => t.textContent.slice(0, 160)),
         badLink: /is not a valid world name/.test(document.body.innerText) }))`).catch((e) => ({ err: String(e) }));
-      check(`W1 ${tag}: the refusal is on screen, and still there 6 s later`, seen && stays, { replied: !!replied, seen, stays, ...st });
+      check(`W1 ${tag}: the join is answered, and the refusal is on screen and still there 6 s later`, !!replied && seen && stays, { replied: !!replied, seen, stays, ...st });
       check(`W2 ${tag}: no "not a valid world name" (the link is fine)`, st.badLink === false, st);
       check(`W3 ${tag}: the client is refused (status 'rejected'), never joined`, st.status === "rejected" && st.joined === false, st);
       check(`W4 ${tag}: no redial (one join sent)`, st.joins === 1, st);
@@ -198,8 +198,8 @@ try {
     const probe = `(() => { const s = document.getElementById('splash'); return { text: document.body.innerText, doc: !!s?.querySelector('a.sp-up-doc'), review: !!s?.querySelector('.sp-up-review'), who: !!s?.querySelector('.sp-up-who') }; })()`;
     const replied = await answered("W10 old-x as a guest", url);
     const st: any = await tryUntil("the guest's refusal is shown", async () => { const v = await evalJson(probe).catch(() => null); return v?.text?.includes(old.error) ? v : null; }, { ms: 20000, step: 250 });
-    check("W10 old-x as a guest: the server answers as for nope (world-unavailable, the same words and close but the name), and the page shows that sentence with no old-format splash, doc link or Upgrade world…",
-      old.error === none.error.replace("nope", "old-x") && old.code === none.code && old.reason === none.reason && /No accessible world named old-x\./.test(old.error)
+    check("W10 old-x as a guest: the join is answered; the server answers as for nope (world-unavailable, the same words and close but the name), and the page shows that sentence with no old-format splash, doc link or Upgrade world…",
+      !!replied && old.error === none.error.replace("nope", "old-x") && old.code === none.code && old.reason === none.reason && /No accessible world named old-x\./.test(old.error)
       && !!st && !st.text.includes(OLD_FORMAT_SPLASH) && !st.doc && !st.review && !st.who, { replied: !!replied, old, none, st: st && { ...st, text: st.text.slice(0, 200) } });
     // W10b: the splash's "if you run this server" line (IF_YOU_RUN_IT) was for a guest; no one who is told a world is old-format
     // lacks the way in now. The doc still opens with those two lines (R 10-28)
