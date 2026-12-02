@@ -232,6 +232,23 @@ console.log("an open door");
   await tryUntil("the ground over the opened leaf reads 2 m", () => near(g2 = groundAt(79.5, 2.05, -0.8), 2), { ms: 1000, step: 10 });
   const left = groundAt(80.3, 2.05, 0);
   check("a door opened while the agent watches moves its support with it", near(g2, 2) && near(left, 0), `leaf ${g2}, shut spot ${left}`);
+  // its hinge moved to the +X edge, the open door stands at (80.5, 0, 0.5): x 80.3–80.7, z 0–1
+  const hinged = ag.entities.get("door");
+  ag.entities.set("door", { ...hinged, pivot: { pos: [0.5, 0, 0] } });
+  ag.onThingChange({ id: "door", what: "comp", comp: "pivot" }, hinged, true, "x", 0);
+  let g3: number | null = null;
+  await tryUntil("the ground over the rehinged leaf reads 2 m", () => near(g3 = groundAt(80.5, 2.05, 0.8), 2), { ms: 1000, step: 10 });
+  const old = groundAt(79.5, 2.05, -0.8);
+  check("an open door whose hinge moves refits its support at the new swing", near(g3, 2) && near(old, 0), `new leaf ${g3}, old leaf ${old}`);
+  // its pivot deleted, it turns about its origin: (80, 0, 0), x 79.8–80.2, z -0.5–0.5
+  const rehinged = ag.entities.get("door");
+  const { pivot: _gone, ...unpivoted } = rehinged;
+  ag.entities.set("door", unpivoted);
+  ag.onThingChange({ id: "door", what: "comp", comp: "pivot" }, rehinged, true, "x", 0);
+  let g4: number | null = null;
+  await tryUntil("the ground over the unpivoted leaf reads 2 m", () => near(g4 = groundAt(80, 2.05, 0.4), 2), { ms: 1000, step: 10 });
+  const stale = groundAt(80.5, 2.05, 0.8);
+  check("...and one whose pivot is deleted refits it about its origin", near(g4, 2) && near(stale, 0), `origin leaf ${g4}, last leaf ${stale}`);
   ag.ground.dropSupport("door");
 }
 
