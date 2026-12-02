@@ -79,11 +79,12 @@ export const SUITES: [string, string, number][] = [ // name, file, tail lines to
   ["reach", "shared/reach-test.ts", 1], // two-bone IK geometry: no rig, no renderer, no server
   ["text", "shared/text-test.ts", 1], // shared/text.js directionOf: a paragraph's direction is its first strong character's, R/AL exactly, L a letter (the neutrals, numbers and marks between are skipped: G2-082, #377); one with none keeps the direction before it
   ["posture-tiles", "client/posture-tiles-test.ts", 1], // the action bar's posture tiles drive controller.js sitHere/standUp/getPosture
-  ["poseclip-parity", "mcpl/poseclip-parity-test.ts", 1], // headless pose-clip joints equal the browser mixer's on the committed fixture
+  ["poseclip-parity", "mcpl/poseclip-parity-test.ts", 1], // headless pose-clip joints equal the browser mixer's on the committed fixture and on library bodies with the library's clips
   ["pose-handler", "server/pose-handler-test.ts", 1], // the pose fence is the real "pose" handler's: non-finite and oversized poses dropped; #274: a lying body's `floor` only if finite
   ["plateanchor", "client/plateanchor-test.ts", 1], // where a nameplate hangs (plateanchor.js, as avatar.js calls it)
   ["flight", "client/flight-test.ts", 1], // flight T1–T8's physical portions and the determinism proof
   ["firstperson-plate", "client/firstperson-plate-test.ts", 1], // first person hides your own nameplate
+  ["typing-pill", "client/typing-pill-test.ts", 1], // a relayed typing frame puts the pill over that body for its window (net.js → nameplate.js)
   ["bodyscale", "client/bodyscale-test.ts", 1], // a body's chosen size and nameplate lift: the wire, receipt clamps, the server fence, the avatar's plate
   ["worn-name", "client/worn-name-test.mjs", 1], // an avatar-worn payload names the same body in both its shapes (wornNameOf)
   ["avatar-perf", "server/avatar-perf-test.ts", 1], // the avatar loupe rank's server half: POST /thumb?perf= validates, re-ranks, merges meta.json; the roster withholds a stale version
@@ -135,7 +136,8 @@ export const SUITES: [string, string, number][] = [ // name, file, tail lines to
   ["scheduler", "client/scheduler-test.ts", 1], // the one loader (scheduler.js): lanes, priorities, a slow cosmetic job never blocks the rest
   ["editor-range", "shared/editor-range-test.ts", 1], // D4a: the editor writes what was typed inside the door's range, and refuses outside it with nothing sent
   ["editschema", "shared/editschema-test.ts", 1], // the Inspector's schema: rows, edit ops, locks; it sat outside the gate and a stale lock expectation hid there since recut B2 (found 10-21)
-  ["worldentity", "shared/worldentity-test.ts", 1], // the world entity @world (worldentity.js) and the Build tab's memory (edit/tabs.js)
+  ["worldentity", "shared/worldentity-test.ts", 1], // the world entity @world (worldentity.js)
+  ["edit-tabs", "client/edit-tabs-test.ts", 1], // the Build tab's memory (edit/tabs.js): Build the first time, then the tab last used
   ["layers", "shared/layers-test.ts", 1], // a thing's selection layer (shared/layers.js), by default and by a builder's word
   ["selection", "client/selection-test.ts", 1], // one selection store (edit/selection.js) and its listener
   ["parts", "client/parts-test.ts", 1], // sub-object motion: motion.js's part tier
@@ -255,7 +257,7 @@ export const SUITES: [string, string, number][] = [ // name, file, tail lines to
   ["editquad", "client/editquad-test.ts", 1], // 333-cm a9: the edit quad offers a padlock only where the viewer may lift it (r.lockable), and faces a range as the desktop does
   ["windows-guard", "client/windows-guard-test.ts", 1], // bot #578/#579: windows.js loads where storage throws; the painted min-width yields to a narrow viewport
   ["history-rows", "protocol/history-rows-check.ts", 1],   // the editor History never shows a refused attempt as done (Commons parity audit)
-  ["scale", "protocol/scale-check.ts", 1],       // the authority at scale: ten requests timed (best of up to 5 tries): growth 72 → 500 things, a 500 ms hang backstop; their counted work at 2 000 (ceilings, a 2 s backstop); gates before work; capacity; indoors (review 10-06)
+  ["scale", "protocol/scale-check.ts", 1],       // the authority at scale: ten requests, each once, at 72 things (their replies) and at 2 000 (counted work against ceilings); look, rotated furniture and a step, counted too; one 2 s hang bound; gates before work; capacity; indoors (review 10-06)
   ["roles", "protocol/roles-check.ts", 1],       // roles + moderation (research roles 10-06): ranks, permissions, the grant rule, sanctions
   ["access", "protocol/access-check.ts", 1],     // who may come in (upstream #258/#259 in our terms): @world.access join/watch, per-caller /worlds and /access, the settle (4010), timed grants (expire-roles), reset keeps the door
   ["batch2", "protocol/batch2-check.ts", 1], // build mode v1 batch 2: story, text, picture, sound (+ where media may come from), look-at, Credits in History
@@ -315,6 +317,7 @@ export const SUITES: [string, string, number][] = [ // name, file, tail lines to
   ["agent-reads", "mcpl/agent-reads-test.ts", 1], // every read the agent makes of the world server has a deadline; a geometry read that timed out is asked again
   ["route-shape", "shared/route-shape-test.ts", 1], // GET /geom ships the view record (viewOf) verbatim (C7a)
   ["door-unit", "mcpl/door-unit-test.ts", 0.5],   // the agent door's units: loops, stops, part refusals, speech tags
+  ["prelude-close", "mcpl/prelude-close-test.ts", 1], // a session closed while the door's catch-up prelude reads history: the prelude stops, no later watermark or seen-timer (G2-059)
   ["manifest", "mcpl/manifest-test.ts", 1], // §17.2 manifest digest against the frozen 25-vector corpus; an own manifest's revision excludes itself
   ["token-registry", "mcpl/token-registry-test.ts", 1], // the agent token registry fails closed: missing or malformed files authorize nobody, the tracked example credential is refused, no prototype keys
   ["door-media-whitelist", "mcpl/door-media-whitelist-test.mjs", 1], // the door's media lane to a voice sidecar is a whitelist (sfu-answer, sfu-ice, …), never a pipe (#100)

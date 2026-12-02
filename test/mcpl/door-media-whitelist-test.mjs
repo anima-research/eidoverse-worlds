@@ -24,21 +24,23 @@ for (const allowed of ['sfu-answer', 'sfu-ice', 'sfu-want-negotiate', 'sfu-pos',
 // 🔴 The point of the whitelist: a sidecar must NOT be able to author world
 // state or moderate. If any of these ever appear here, that is the finding.
 // (`request` is the message every write is; the rest are the old protocol's verbs and moderation frames)
+const names = (block, frame) => block.includes(`"${frame}"`);
 for (const forbidden of ['request', 'say', 'spawn', 'place', 'remove', 'kick', 'ban',
                          'voice-moderate', 'grant', 'terrain', 'attest']) {
-  check(`outbound REFUSES ${forbidden}`, !guard.includes(`"${forbidden}"`));
+  check(`outbound REFUSES ${forbidden}`, !names(guard, forbidden));
 }
 check('outbound refusal is logged, not silent', /refusing to forward non-media frame/.test(guard));
 check('outbound refusal returns before the send', /refusing to forward non-media frame[^\n]*\n\s*return;/.test(guard));
 
 // ---- INBOUND (world → sidecar): dropping is silent, so absence is invisible ----
 const inbound = src.slice(src.indexOf('case "relay-cred":'), src.indexOf('case "snapshot":'));
+const forwards = (block, frame) => block.includes(`case "${frame}":`);
 for (const fwd of ['relay-cred', 'sfu-offer', 'sfu-ice', 'sfu-route',
                    'voice-consent', 'surface-transition',
                    // the server sends voice-service to every client, voice-moderated
                    // to every client of that world: without them an agent can't learn its voice has degraded or that it was muted
                    'voice-service', 'voice-moderated']) {
-  check(`inbound forwards ${fwd}`, inbound.includes(`case "${fwd}":`));
+  check(`inbound forwards ${fwd}`, forwards(inbound, fwd));
 }
 check('inbound hands the frames to the sidecar', /this\.onMedia\?\.\(msg\);\s*break;/.test(inbound));
 
@@ -51,8 +53,8 @@ check('control: both extraction anchors were actually found',
   && src.indexOf('case "snapshot":') > src.indexOf('case "relay-cred":')
   && guard.length > 40 && inbound.length > 40);
 check('control: the forbidden-matcher detects "say" injected into the real guard',
-  !guard.includes('"say"') && guard.replace('"sfu-answer"', '"sfu-answer" || t === "say"').includes('"say"'));
+  !names(guard, 'say') && names(guard.replace('"sfu-answer"', '"sfu-answer" || t === "say"'), 'say'));
 check('control: the inbound-matcher detects a case removed from the real block',
-  inbound.includes('case "voice-service":') && !inbound.replace(/case "voice-service":/g, '').includes('case "voice-service":'));
+  forwards(inbound, 'voice-service') && !forwards(inbound.replace(/case "voice-service":/g, ''), 'voice-service'));
 
 S.done();

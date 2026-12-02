@@ -118,9 +118,6 @@
  "test/harness/inspectharness.ts": {
   "bare-wait": 1
  },
- "test/mcpl/buildcheck-route-test.ts": {
-  "bare-wait": 1
- },
  "test/mcpl/consent-replay-test.ts": {
   "bare-wait": 2,
   "own-ok": 1
@@ -205,7 +202,7 @@
   "bare-wait": 15
  },
  "test/protocol/shiplist-probe.ts": {
-  "bare-wait": 139
+  "bare-wait": 138
  },
  "test/protocol/simckpt-check.ts": {
   "own-ok": 1

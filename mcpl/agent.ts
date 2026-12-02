@@ -170,7 +170,10 @@ export class WorldAgent {
   draggedBy: string | null = null;
   dragAt = 0;
   pins = new Map<string, number[]>();
-  body: HeadlessBody | null | undefined = undefined;
+  body: HeadlessBody | null = null;
+  /** The file `body` was built from, `rev:path` (bodyFileRev counts the worn avatar's avatar-updated events). */
+  private bodyBuiltFor: string | null = null;
+  private bodyFileRev = 0;
   simTicker: ReturnType<typeof setInterval> | null = null;
   private walkDone: ((arrived: boolean) => void) | null = null;
   private trackArrived = false;
@@ -441,13 +444,16 @@ export class WorldAgent {
             setTimeout(() => { if (!this.closed) this.connect().catch(() => {}); }, wait + 1000);
             return;
           }
+          // a join still waiting hears moderation's words now, not at the 8 s timer (a join already answered ignores it)
+          clearTimeout(timeout); reject(new Error(this.joinRefused ?? "the world's moderation removed this body before its join finished")); this.joinRefused = null;
           this.close(); return;
         }
         const code = (ev as { code?: number } | undefined)?.code, why = String((ev as { reason?: string } | undefined)?.reason ?? "");
         const refused = this.joinRefused; this.joinRefused = null;
         if (code === 4005 && why === "full" && !this.closed) {
           clearTimeout(timeout);
-          reject(new Error(`${refused ?? "the world is full"} — trying again by itself while this body is kept open (closing it gives up the wait)`));
+          const words = refused ?? "the world is full";
+          reject(Object.assign(new Error(`${words} — trying again by itself while this body is kept open (closing it gives up the wait)`), { refusal: words }));
           setTimeout(() => { if (!this.closed && !this.joined) this.connect().catch(() => {}); }, this.redial.next(REDIAL.full));
           return;
         }
@@ -489,6 +495,9 @@ export class WorldAgent {
             break;
           case "moderated":
             this.inbox.push({ ts: Date.now(), kind: "act", who: "world", text: String(msg.text ?? "") });
+            break;
+          case "warned":
+            this.inbox.push({ ts: Date.now(), kind: "act", who: String(msg.by ?? "a moderator"), text: String(msg.reason ?? "").trim() ? `warned you: ${String(msg.reason).trim()}` : "warned you" });
             break;
           case "relay-cred": case "sfu-offer": case "sfu-ice": case "sfu-route":
           case "voice-consent":
@@ -699,7 +708,10 @@ export class WorldAgent {
   }
 
   private invalidateBodyAsset(name: string) {
-    forgetReadings(this.httpBase, name);
+    forgetReadings(this.httpBase, name);   // the rig, stature and skeleton all come from that one read
+    // the next fall's body is built afresh, whichever avatar it was built for: one worn before may be worn again (the
+    // worn one's reading is still cached, so that costs no request)
+    this.bodyFileRev++;
     if (nameFromAvatarPath(this.avatar) === name) {
       this.selfBodyGeneration = ++this.bodyGenerationCounter;
       this.bodyReader?.forget(this.name);
@@ -844,13 +856,16 @@ export class WorldAgent {
     try {
       const reground = ["terrain", "water", "terrainFeatures", "terrainTiles"].some((k) => d.world.includes(k));
       const feet = reground ? this.ground.heightAt(this.pos.x, this.pos.z) : 0;
+      let built = true;
+      // a build that fails (terrain.js unread: the tick asks again, agent-ground terrainRetry) doesn't cost this view its sky
+      // and grass below
       if (reground && W.terrain) { const g = withShaping(W.terrain, W.terrainFeatures, W.terrainTiles);
-        await this.ground.buildTerrain(W.water ? { ...g, water: W.water } : g); }
-      else if (d.world.includes("terrain")) this.ground.dropTerrain();
-      if (live && reground) this.senses.noteGround(actor ?? "world", prev, W, this.ground.heightAt(this.pos.x, this.pos.z) - feet, ts ?? this.serverNow());
-      if (d.world.includes("terrain")) { if (W.terrain) this.worldInfo.terrain = { seed: W.terrain.seed, size: W.terrain.size, amplitude: W.terrain.amplitude, flatRadius: W.terrain.flatRadius }; else delete this.worldInfo.terrain; }
-      if (d.world.includes("sky")) this.senses.skyState = W.sky as typeof this.senses.skyState;
-      if (d.world.includes("grass")) { if (W.grass) this.worldInfo.grass = this.grassInfo(W.grass); else delete this.worldInfo.grass; }
+        await this.ground.buildTerrain(W.water ? { ...g, water: W.water } : g).catch((e) => { built = false; console.error("[agent] terrain:", (e as Error)?.message ?? e); }); }
+      else if (d.world.includes("terrain") || (!live && !W.terrain)) this.ground.dropTerrain();
+      if (live && reground && built) this.senses.noteGround(actor ?? "world", prev, W, this.ground.heightAt(this.pos.x, this.pos.z) - feet, ts ?? this.serverNow());
+      if (!live || d.world.includes("terrain")) { if (W.terrain) this.worldInfo.terrain = { seed: W.terrain.seed, size: W.terrain.size, amplitude: W.terrain.amplitude, flatRadius: W.terrain.flatRadius }; else delete this.worldInfo.terrain; }
+      if (!live || d.world.includes("sky")) this.senses.skyState = W.sky as typeof this.senses.skyState;
+      if (!live || d.world.includes("grass")) { if (W.grass) this.worldInfo.grass = this.grassInfo(W.grass); else delete this.worldInfo.grass; }
     } catch (e) { console.error("[agent] world change:", e); }
   }
   private grassInfo(args: any) {
@@ -883,7 +898,7 @@ export class WorldAgent {
           if (fx.ok) this.senses.noteEmitter(actor, id, was?.particles ?? null, now?.particles ?? null, fx.pos, ts);
           else this.noteEffGap(id, fx.why);
         }
-        if (comp === "motion" || comp?.startsWith("motion:") || comp === "collider" || comp === "structure" || comp === "disabled") this.ground.trackSupport(this.ground.syncSupport(id));
+        if (comp === "motion" || comp?.startsWith("motion:") || comp === "openable" || comp === "pivot" || comp === "collider" || comp === "structure" || comp === "disabled") this.ground.trackSupport(this.ground.syncSupport(id));
         break;
     }
   }
@@ -1006,6 +1021,7 @@ export class WorldAgent {
   }
   private tickInWorld() {
     this.watchAnim();
+    this.senses.trimInbox();
     if (!this.joined) return;
     const dt = TICK_MS / 1000;
     const pend = this.ground.pendingTerrain;
@@ -1013,6 +1029,11 @@ export class WorldAgent {
       void requestGrid(pend.grid).then((g) => {
         if (g && this.ground.pendingTerrain === pend && pend.rev === this.ground.terrainRev) { this.ground.pendingTerrain = null; void this.ground.buildTerrain(pend.args); }
       });
+    }
+    const retry = this.ground.terrainRetry;
+    if (retry && retry.rev === this.ground.terrainRev && Date.now() >= retry.at) {
+      retry.at = Infinity;
+      void this.ground.buildTerrain(retry.args).catch((e) => console.error(`[agent ${this.name}] terrain.js still unread (asked again in ${Math.round((this.ground.terrainRetry?.wait ?? 0) / 1000)} s):`, (e as Error)?.message ?? e));
     }
     const simShape = this.replica?.sim?.sim?.terrain?.shape;
     const simReady = shapeReady(simShape);
@@ -1163,19 +1184,30 @@ export class WorldAgent {
     void this.tumble(lean, held);
   }
 
-  async ensureBody(): Promise<HeadlessBody | null> {
-    if (this.body !== undefined) return this.body;
-    this.body = await HeadlessBody.create(this.httpBase, this.avatar);
-    if (this.body) this.body.waterSource = () => this.waterFieldNow();
-    if (this.body) this.body.scope = this.world;
-    return this.body;
+  /** The body for the avatar worn now, at its current bytes: built once and kept. A read that failed builds nothing, so
+   *  the next fall asks again (physics.ts keeps no failure either), and one whose avatar changed while it read is read
+   *  again. A call whose `epoch` is no longer `bodyEpoch` once its read ends gets null and leaves the body as it is,
+   *  and a failed read for a changed avatar stops the old avatar's body. */
+  async ensureBody(epoch = this.bodyEpoch): Promise<HeadlessBody | null> {
+    const key = `${this.bodyFileRev}:${this.avatar}`;
+    if (this.body && this.bodyBuiltFor === key) return this.body;
+    const b = await HeadlessBody.create(this.httpBase, this.avatar);
+    if (this.bodyEpoch !== epoch) return null;
+    if (`${this.bodyFileRev}:${this.avatar}` !== key) return this.ensureBody(epoch);
+    if (this.body && this.bodyBuiltFor === key) return this.body;
+    if (!b) { this.body?.stop(); this.body = null; this.bodyBuiltFor = null; return null; }
+    b.waterSource = () => this.waterFieldNow();
+    b.scope = this.world;
+    this.body?.stop();
+    this.body = b; this.bodyBuiltFor = key;
+    return b;
   }
 
   bodyEpoch = 0;
 
   private async tumble(lean: number[] | null, held: Record<string, PoseValue> | null = null) {
     const epoch = ++this.bodyEpoch;
-    const body = await this.ensureBody();
+    const body = await this.ensureBody(epoch);
     if (this.bodyEpoch !== epoch) return;
     if (!body) {
       if (Array.isArray(lean) && lean.length === 3 && lean.every(Number.isFinite)) {
@@ -1209,7 +1241,7 @@ export class WorldAgent {
 
   private async settleFromDrag(pose: Record<string, PoseValue> | null, sim?: any) {
     const epoch = ++this.bodyEpoch;
-    const body = await this.ensureBody();
+    const body = await this.ensureBody(epoch);
     if (this.bodyEpoch !== epoch) return;
     if (!body) { this.heldPose = pose ?? this.heldPose ?? DOWNED_POSE; this.heldPoseAuthored = false; this.clip = "ragdoll"; return; }
     if (this.draggedBy) return;
@@ -2146,6 +2178,7 @@ export class WorldAgent {
   ping(p: { ts: number; kind: "mention" | "approach" | "depart" | "reach" | "touch"; who: string; text?: string }) { return this.senses.ping(p); }
   takePings() { return this.senses.takePings(); }
   skipInboxThrough(seq: number) { return this.senses.skipInboxThrough(seq); }
+  sayHistory(limit: number) { return this.senses.sayHistory(limit); }
   missedSince(...a: Parameters<AgentSenses["missedSince"]>) { return this.senses.missedSince(...a); }
   firstSaidSince(seq: number, limit: number) { return this.senses.firstSaidSince(seq, limit); }
   myPlace(...a: Parameters<AgentSenses["myPlace"]>) { return this.senses.myPlace(...a); }
