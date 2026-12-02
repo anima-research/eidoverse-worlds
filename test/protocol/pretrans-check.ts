@@ -520,6 +520,19 @@ await C("K22", "a ban's key, which the old fold lowercased, is the person it nam
     && named("kit").length === 1 && !named("Kit").length && !named("KIT").length && w[`imported-bans:${named("kit")[0]}`] !== undefined
     && Object.keys(r.planned).length === 5,
     { planned: r.planned, bans: Object.keys(w).filter((k) => k.startsWith("imported-bans:")), ban: ids("ban"), unban: ids("unban") }]; });
+await C("K22b", "an account granted with its durable subject and later banned by name alone (no sub, as the old fold banned) is one identity: the grant's role and the ban land on the same id, the one holding that subject (IM-I6, lost in the #333 trim)", async () => {
+  const { translateV1World } = await imp("tools/import-v1/world.ts");
+  const W = scratch("k22b"), src = path.join(W, "old"); fs.mkdirSync(src, { recursive: true });
+  fs.writeFileSync(path.join(src, "log.jsonl"), [{ seq: 0, ts: 1, actor: "world", verb: "genesis", args: { v: 2, dialect: "eidoverse-log" } },
+    { seq: 1, ts: 2, actor: "world", verb: "grant", args: { id: "Zed", role: "builder", sub: "human:discord:9" } },
+    { seq: 2, ts: 3, actor: "Zed", verb: "spawn", args: { id: "box", lib: "b.glb", pos: [0, 0, 0] } },
+    { seq: 3, ts: 4, actor: "world", verb: "ban", args: { id: "Zed", reason: "spam" } }].map((e) => JSON.stringify(e)).join("\n") + "\n");
+  const r = translateV1World(src, path.join(W, "new"));
+  const text = fs.readFileSync(path.join(W, "new", "world.jsonl"), "utf8");
+  const w = FOLD.fold(FOLD.readLog(text)).entities?.["@world"]?.c ?? {};
+  const role = Object.keys(w).filter((k) => k.startsWith("roles:")).map((k) => k.slice(6)), ban = Object.keys(w).filter((k) => k.startsWith("imported-bans:")).map((k) => k.slice(14));
+  return [Object.keys(r.planned).length === 1 && role.length === 1 && ban.length === 1 && role[0] === ban[0] && (r.planned[role[0]]?.subs ?? []).includes("human:discord:9") && !/human:discord/.test(text),
+    { planned: r.planned, role, ban }]; });
 await C("K23", "the snapshot oracle reads the translated world's people as the importer filed them (snapshot-oracle.ts whoFrom): a lowered ban key that is an account finds the account filed in its case; a person named 'local:ann' is the person of that name, not the local:ann account; and an account seen alone takes no name, so that person is their own identity", async () => {
   const { translateV1World } = await imp("tools/import-v1/world.ts"); const OR = await imp("tools/import-v1/snapshot-oracle.ts");
   const W = scratch("k23"), src = path.join(W, "worlds", "old"); fs.mkdirSync(src, { recursive: true });
