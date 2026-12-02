@@ -122,14 +122,17 @@ fitSupportBox('deck', [-3, 1.85, -3], [3, 2, 3], { position: [0, 0, 0] });
 // The old sim ran ground-at-zero and shifted seeds by -groundY; a seed now
 // arrives in world y and must land exactly where the other machine had it.
 {
-  const av = synth([0, 2.6, 0]);
+  const av = synth([0, 0, 0]);
   const names = JOINTS.filter((j: string) => WORLD[j]);
   const p: number[] = [], v: number[] = [];
-  for (const j of names) {                // the dragger's sim: body at 2.6 over the deck, drifting +x
+  for (const j of names) {
     const w = WORLD[j];
-    p.push(w[0], w[1] + 1.6, w[2]);       // its joints, lifted to world height
+    p.push(w[0], w[1] + 2.6, w[2]);
     v.push(0.5, 0, 0);
   }
+  const seeded: any = new Ragdoll(av, null, av.restBonePositions(), { j: names, p, v });
+  check('the handover seed is where the sim starts, in world y', names.every((j: string, i: number) =>
+    Math.abs(seeded.p[j].y - p[i * 3 + 1]) < 1e-9), `hips y=${seeded.p.hips?.y}`);
   const rd = run(av, null, { j: names, p, v });
   const low = lowest(rd);
   check('a handover seed in world y settles onto the deck, not through it', low > 1.9,
