@@ -377,7 +377,7 @@ export const SUITES: [string, string, number][] = [ // name, file, tail lines to
   ["anim-wire", "mcpl/anim-wire-test.ts", 1], // an anim's replace flag through the relay: legacy replaces, an explicit merge merges, a puppet's owner rebroadcasts it as sent
   ["panels", "client/panels-test.ts", 1], // steppers per thing, focus keeps the panel, Tab adds to the hidden set
   ["panels-schema", "client/panels-schema-test.ts", 1], // the schema panels (edit/fieldpanels.js): rows, lists, row actions; a refresh held while an input is focused paints a tick after it blurs
-  ["dock", "client/dock-test.ts", 1], // ui.js on the real module: the dock rail, the menu, pins, the waterfall's dismiss rules, the registerPanel seam
+  ["dock", "client/dock-test.ts", 1], // ui.js runs as the real module and covers the dock rail, the menu, pins, the waterfall dismiss rules and the registerPanel seam; dragging the grip sends dock-moved
   ["perfscope", "client/perfscope-test.ts", 1], // the viewer-local cost overlay (perfscope.js) with real three: modes, solid vs overlay, hull and veil
   ["clickuse", "client/clickuse-test.ts", 1], // the mouse on things while holding one: the held thing offers put down, not pick up; a surface offers put here
   ["bodies-wear", "client/bodies-wear-test.mjs", 1], // the Profile's body rows: a failed body keeps its wear action; the size and nameplate sliders write once, at rest, under the body dragged (#196, #212)
@@ -387,11 +387,11 @@ export const SUITES: [string, string, number][] = [ // name, file, tail lines to
   ["mention-regex", "mcpl/mention-regex-test.mjs", 1], // the mention pattern built from a body's id and display name
   ["icons", "client/icons-test.ts", 1], // the attention glyphs are real, distinct path data
   ["dwell", "client/dwell-test.mjs", 1], // one dwell mechanism for the nameplate card, VR tooltips and VR handles
-  ["bus-events", "client/bus-events-test.ts", 1], // the dock's move, the lantern's open/close and a gesture's key hint ride the module bus
+  ["bus-events", "client/bus-events-test.ts", 1], // the lantern sends its open and close events on the module bus, and so does the key hint for a gesture
   ["actions", "client/actions-test.mjs", 1], // the action registry's ranking tiers and merge on re-register
   ["edittheme", "client/edittheme-test.ts", 1], // edit mode's look keeps its design-spec promises
   ["components-inspector", "shared/components-inspector-test.ts", 1], // the Inspector's component cards (schema.sections) over the real corpus
-  ["chat-resync-wire", "client/chat-resync-wire-test.ts", 1], // a re-join asks chat for what it missed, through the real net.js
+  ["chat-resync-wire", "client/chat-resync-wire-test.ts", 1], // with the real net.js, a rejoin asks the chat for missed lines; a warning from a moderator shows with its header and no links
   ["chat-log", "client/chat-log-test.ts", 1], // the chat log: the spoken-utterance merge and unread accounting
   ["chat-scrollback", "client/chat-scrollback-test.ts", 1], // scrolling up through chat history: pages in world order, every line once, a re-join's hole caught up, the 1,000-line cap
   ["attention", "client/attention-test.ts", 1], // the attention gate (attention-policy.js) and the real chat.js attention prefs
@@ -400,8 +400,9 @@ export const SUITES: [string, string, number][] = [ // name, file, tail lines to
   ["relay-decision", "server/relay-decision-test.ts", 1], // relay incarnation and consent rules (#104 amendments 2, 3)
   ["sfu-mic-intent-race", "client/sfu-mic-intent-race-test.mjs", 1], // the SFU transport executed: mic intent that changes while an acquisition is in flight ends where the latest intent says (#148)
   ["voicesfu-devtrack", "client/voicesfu-devtrack-test.mjs", 1], // the mic device stops whenever voicesfu lets go of it: a reconnect, a swap to synth, a gate-unavailable refusal, a superseded acquisition (which touches nothing the live session owns)
+  ["voicesfu-recovery", "client/voicesfu-recovery-test.mjs", 1], // when ICE fails, or stalls for 8 s, a fresh credential brings voice back. There are at most three tries, 2, 8 and 20 s apart. A live path resets the count.
   ["sfu-mic-gated", "client/sfu-mic-gated-test.mjs", 1], // the SFU transport publishes the gated stream, never the raw device: each sender path executed on the gated lane
-  ["mic-ptt", "client/mic-ptt-test.mjs", 1], // push-to-talk: the gate decision executed under both regimes, the hang time and the rate limit
+  ["mic-ptt", "client/mic-ptt-test.mjs", 1], // push-to-talk runs the real gate decision in both modes; the test moves the clock to pin the onset age, the hang time and the rate limit
   ["micgate-onset", "client/micgate-onset-test.mjs", 1], // the onset gate on a held clock: one tick opens, the hang holds and ends, a restarted gate starts closed
   ["mictoggle-glyph", "client/mictoggle-glyph-test.mjs", 3], // the HUD glyph is gold on micstate roomHears (the gate's side here): the line, the hang, PTT, a consented raw lane, a synth voice
   ["mic-meter-gate", "client/mic-meter-gate-test.mjs", 1], // the sensitivity bar is gold on the gate's decision (its threshold and hang, a synth voice), still moves while muted, and is empty with the mic off

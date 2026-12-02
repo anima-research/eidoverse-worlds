@@ -17,6 +17,8 @@ type Row = { name: string; file: string; scope?: (s: string) => string; must?: R
 const fnBody = (sig: string) => (s: string) => { const a = s.indexOf(sig); return a < 0 ? "" : s.slice(a, s.indexOf("\n}", a) + 2); };
 const after = (anchor: string, len: number) => (s: string) => { const a = s.indexOf(anchor); return a < 0 ? "" : s.slice(a, a + len); };
 const between = (a: string, b: string) => (s: string) => { const i = s.indexOf(a), j = s.indexOf(b, i); return i < 0 || j < 0 ? "" : s.slice(i, j); };
+const IMG = /<img\b(?:"[^"]*"|'[^']*'|\$\{[^}]*\}|\$(?!\{)|[^>"'$])*>/g;
+const orreryImgs = (s: string) => (s.match(IMG) ?? []).filter((t) => /ORRERY\)?\}\/api\/assets\//.test(t)).map((t) => t.replace(/\s+/g, " ")).join("\n");
 
 const ROWS: Row[] = [
   // headset-seen: the copy claims only what is known, and the stamp is a time
@@ -50,8 +52,10 @@ const ROWS: Row[] = [
     must: [/tries > 45\) \{ abandon\(/], not: [[/tries > 45\) \{ clearInterval/, "if (++tries > 45) { clearInterval(poll); return; }"]] },
   { name: "login: abandon restores a retryable state, and messages are checked against the Orrery's origin", file: "client/lib/edit/generate.js", scope: between("let done = false", "} catch (e) { report('orrery login'"),
     must: [/const abandon[\s\S]*?connected = false/, /ev\.origin !== new URL\(ORRERY\)\.origin/] },
-  { name: "the Orrery candidate <img> sends credentials (without, a cross-origin thumbnail 401s and the picker is blank)", file: "client/lib/edit/generate.js",
-    must: [/<img crossorigin="use-credentials"\s+src="\$\{esc\(ORRERY\)\}\/api\/assets\//] },
+  { name: "every Orrery asset <img> sends credentials (without, a cross-origin thumbnail 401s and the picker is blank)", file: "client/lib/edit/generate.js", scope: orreryImgs,
+    must: [/^<img crossorigin="use-credentials" src="\$\{esc\(ORRERY\)\}\/api\/assets\//m],
+    not: [[/^(?!.*crossorigin="use-credentials").*ORRERY\)?\}\/api\/assets\//m, '<img src="${ORRERY}/api/assets/${id}/file" alt="">'],
+      [/^(?!.*crossorigin="use-credentials").*ORRERY\)?\}\/api\/assets\//m, '<img title="a > b" src="${esc(ORRERY)}/api/assets/${esc(id)}/file">']] },
   // channel-cap-gate: typing is a notification, gated before the relay starts, handled in one place
   { name: "channels/typing is gated on channelsTyping before the relay starts", file: "mcpl/net-server.ts", scope: after("private onTyping(", 1400), before: ["capAllowed(CAP.channelsTyping)", "this.typing.start("] },
   { name: "the typing signal is handled once, in the notification listener; nothing acts on a stream chunk", file: "mcpl/net-server.ts", count: [/method\.CHANNELS_TYPING/g, 1],

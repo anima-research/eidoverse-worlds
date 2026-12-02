@@ -2,7 +2,7 @@
   "test/client/held-pose-parity-test.ts": "needs the host's optimized avatar store (assets/opt/…/vrms); no rig-fixture fallback yet",
   "test/mcpl/modclose-support-test.ts": "red: the shared platform's support holders read empty ({}); passed on 10-29, so load- or order-sensitive (still red alone, 11-16)",
  "test/mcpl/reach-test.ts": "needs the host's optimized avatar store (assets/opt/eidoverse/assets/vrms); no committed rig-fixture fallback yet",
- "test/client/audio-upload-test.ts": "green (21 ok, 11-23; no browser, no fixed wait) but needs its own pass/fail count moved onto suite.ts before it can be a row",
+ "test/client/audio-upload-test.ts": "green (19 ok, 12-02; no browser, no fixed wait) but needs its own pass/fail count moved onto suite.ts before it can be a row",
  "test/client/avatar-perf-probe.mjs": "Chromium probe: 8 fixed waits to turn into conditions",
  "test/mcpl/body-state-mutation-test.ts": "MERGE into body-state as --mutants pending (its baseline is green again since body-state's touch-gate fix)",
  "test/mcpl/body-state-rigs-test.ts": "needs EIDOVERSE_DIR (a source avatar library: eidoverse/assets/vrms and an idle.vrma); MERGE into body-state as a corpus section pending",

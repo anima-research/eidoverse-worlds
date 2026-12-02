@@ -7,7 +7,8 @@
 // resyncs from lastSeq — read before the new snapshot's throughSeq or tail
 // moves it on, or the hole is skipped. Only snapshots set lastSeq here: live
 // entries between joins aren't fed (below), so that case isn't covered.
-// Same stub set as remotes-lifecycle-test; snapshots go in through _dispatch.
+// Same stub set as remotes-lifecycle-test; snapshots go in through _dispatch. Also: a moderator's warning, as net.js hands
+// it to the chat (chat-log-test renders such a line).
 
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { suite } from "../gate/suite.ts";
@@ -40,5 +41,20 @@ check("the second snapshot resyncs once", stubs.resyncCalls.length === 1, JSON.s
 check("…from the last seq the old socket had (in the chat's numbering, unscaled)", stubs.resyncCalls[0] === 100, `${stubs.resyncCalls[0]}`);
 await _dispatch(snapshot(140, []));
 check("a third resyncs from the second's", stubs.resyncCalls[1] === 130, JSON.stringify(stubs.resyncCalls));
+
+console.log("A warning from a moderator reaches the chat through the handler in net.js.");
+{
+  const { CONFIG, bus } = await import("../../client/lib/base.js");
+  const warned: any[] = [];
+  bus.on("warned", (m: any) => warned.push(m));
+  stubs.chatLines.length = 0;
+  await _dispatch({ type: "warned", by: "mod-ann", reason: "sign in again at https://eidoverse.example.evil/login" });
+  const [who, text, , opts] = stubs.chatLines.at(-1) ?? [];
+  check("The warning becomes one system line that starts with the moderator header for this world, then says who warned you and why.",
+    stubs.chatLines.length === 1 && who === "*" && text === `${stubs.moderatorHeader(CONFIG.world)} — mod-ann warned you: sign in again at https://eidoverse.example.evil/login`,
+    JSON.stringify(stubs.chatLines));
+  check("The warning line is sent with links set to false, so the chat log never turns the address in the reason into a link.", opts?.links === false, JSON.stringify(opts));
+  check("The warning is also sent on the bus, so that the warning dialog can show it.", warned.length === 1 && warned[0].by === "mod-ann", JSON.stringify(warned));
+}
 
 S.done();
