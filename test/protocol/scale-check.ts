@@ -176,7 +176,9 @@ const ok = (r: any) => r?.ok === true, code = (r: any) => r?.refused?.code ?? (r
 const show = (r: any) => (r?.crashed ? `CRASH ${r.crashed}` : r?.ok ? "ok" : `refused ${r?.refused?.code}: ${String(r?.refused?.reason).slice(0, 140)}`);
 const SPM: any = await imp1("shared/protocol/authority/spatial.js").catch(() => null);
 const METER: { units: number } | undefined = SPM?.WORK_METER; const BUDGET: number = SPM?.WORK_BUDGET?.units ?? Infinity;
+const SHIPPED_MS: number | undefined = SPM?.WORK_BUDGET?.ms;
 if (SPM?.WORK_BUDGET) SPM.WORK_BUDGET.ms = BACKSTOP_MS;
+const clockAt = (ms: number, f: () => any) => { const SP = SPM?.WORK_BUDGET; if (!SP) return f(); const ms0 = SP.ms; SP.ms = ms; try { return f(); } finally { SP.ms = ms0; } };
 const timed = (f: () => any) => { const u0 = METER?.units ?? 0; const t0 = performance.now(); const r = f(); const x = { ms: performance.now() - t0, r, units: (METER?.units ?? 0) - u0 }; return x; };
 // counted work, the same on every host (S3, S7): test/gate/counted.ts's whole-world reads and copies, plus the WORK_METER units
 // the request spent (a scan that replaces an index query never calls spend(), so its units stay flat: the reads see it)
@@ -291,9 +293,9 @@ const cases: Case[] = [
       s.call("olive", "create", { id: "big", model: "table", components: { transform: T0([0, 0, 0], [1000, 1, 1000]) } });
       s.call("olive", "create", { id: "lid", model: "crate", components: { transform: T0([0, 0.75, 0], [1000, 1, 1000]) } });
       s.call("olive", "create", { id: "mug", model: "crate", components: { transform: T0([2, 0, 600]) } });
-      const dry = timed(() => s.call("bob", "place", { id: "mug", on: "big", dry: true })); const real = timed(() => s.call("bob", "place", { id: "mug", on: "big" }));
+      const [dry, real] = clockAt(Infinity, () => [timed(() => s.call("bob", "place", { id: "mug", on: "big", dry: true })), timed(() => s.call("bob", "place", { id: "mug", on: "big" }))]);
       return { dry: code(dry.r), dryMs: r1(dry.ms), dryUnits: dry.units, real: code(real.r), realMs: r1(real.ms), realUnits: real.units, budget: BUDGET, bound: BACKSTOP_MS, why: real.r?.refused?.reason }; },
-    good: (o) => o.dry === "too-costly" && o.real === "too-costly" && o.dryUnits >= o.budget && o.realUnits >= o.budget && o.dryUnits <= o.budget + 1000 && o.dryMs <= o.bound && o.realMs <= o.bound && /shared by every world/.test(o.why ?? "") },
+    good: (o) => o.dry === "too-costly" && o.real === "too-costly" && o.dryUnits >= o.budget && o.realUnits >= o.budget && o.dryUnits <= o.budget + 1000 && o.realUnits <= o.budget + 1000 && o.dryMs <= o.bound && o.realMs <= o.bound && /shared by every world/.test(o.why ?? "") },
   { id: "Q2b", what: "a place onto a top past the 2.5 cm grid's reach (10 000×) is refused too-costly at once, and the work meter stays a count after it (spend(Infinity))", run(s) { cast(s);
       s.call("olive", "create", { id: "plinth", model: "crate", components: { transform: T0([0, 0, 0], [1000, 1, 1000]) } });
       const mk = s.call("olive", "create", { id: "vast", model: "table", components: { transform: T0([0, 1, 0], [10, 1, 10]), parent: { to: "plinth" } } });   // a scale's bound is 1000: 10× on a 1000× parent
@@ -301,17 +303,17 @@ const cases: Case[] = [
       const x = timed(() => s.call("bob", "place", { id: "mug", on: "vast" })); const after = timed(() => s.call("vic", "lint", { id: "mug" }));
       return { made: show(mk), code: code(x.r), why: x.r?.refused?.reason, after: after.units, meter: METER?.units }; },
     good: (o) => o.made === "ok" && o.code === "too-costly" && /^finding room for mug on vast/.test(o.why ?? "") && Number.isFinite(o.after) && Number.isFinite(o.meter) },
-  { id: "Q2c", what: "the work clock: with no time left on it, the same search onto a 1000× table is refused too-costly at its first clock check, long before the units budget", run(s) { cast(s);
+  { id: "Q2c", what: "the work clock: with no time left on it, the same search onto a 1000× table is refused too-costly at its first clock check, long before the units budget; the clock ships at 150 ms", run(s) { cast(s);
       s.call("olive", "create", { id: "big", model: "table", components: { transform: T0([0, 0, 0], [1000, 1, 1000]) } });
       s.call("olive", "create", { id: "lid", model: "crate", components: { transform: T0([0, 0.75, 0], [1000, 1, 1000]) } });
       s.call("olive", "create", { id: "mug", model: "crate", components: { transform: T0([2, 0, 600]) } });
-      const SP = SPM?.WORK_BUDGET; if (!SP) return { missing: true }; const ms0 = SP.ms; SP.ms = -1;
-      try { const x = timed(() => s.call("bob", "place", { id: "mug", on: "big", dry: true })); return { code: code(x.r), units: x.units, budget: BUDGET }; } finally { SP.ms = ms0; } },
-    good: (o) => o.code === "too-costly" && o.units > 0 && o.units < 1000 },
+      if (!SPM?.WORK_BUDGET) return { missing: true };
+      const x = clockAt(-1, () => timed(() => s.call("bob", "place", { id: "mug", on: "big", dry: true }))); return { code: code(x.r), units: x.units, budget: BUDGET, shipped: SHIPPED_MS }; },
+    good: (o) => o.code === "too-costly" && o.units > 0 && o.units < 1000 && o.shipped === 150 },
   { id: "Q3", what: "check {} on a heap of 700 things in one spot is refused too-costly inside the budget, saying what it was checking; a batch of 120 creates into the heap still lands, its warnings saying what went unchecked", run(s) { cast(s);
       fill(s, 700, () => [0, 0, 0]);
-      const c = timed(() => s.call("vic", "lint", {})); const one = timed(() => s.call("vic", "lint", { id: "c-3" }));
-      const mk = timed(() => s.call("olive", "batch", { requests: Array.from({ length: 120 }, (_, k) => ({ verb: "create", args: { id: `more-0-${k}`, model: "crate", components: { transform: T0([0, 0, 0]) } } })) }, 20000));
+      const [c, one, mk] = clockAt(Infinity, () => [timed(() => s.call("vic", "lint", {})), timed(() => s.call("vic", "lint", { id: "c-3" })),
+        timed(() => s.call("olive", "batch", { requests: Array.from({ length: 120 }, (_, k) => ({ verb: "create", args: { id: `more-0-${k}`, model: "crate", components: { transform: T0([0, 0, 0]) } } })) }, 20000))]);
       return { check: code(c.r), ms: r1(c.ms), units: c.units, budget: BUDGET, one: code(one.r), oneMs: r1(one.ms), batch: code(mk.r), batchMs: r1(mk.ms), bound: BACKSTOP_MS, made: !!s.w().state().entities["more-0-119"],
         unchecked: mk.r?.warnings?.find((x: any) => x.kind === "unchecked")?.things ?? 0, why: c.r?.refused?.reason }; },
     // the refusal names what it was checking
