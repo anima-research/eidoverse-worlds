@@ -20,8 +20,9 @@ const check = (name, ok, detail = "") => {
 const ROOT = path.resolve(fileURLToPath(new URL("../../", import.meta.url)));
 const entry = path.join(ROOT, "client/lite.js");
 const RE = /(?:^|\n)\s*(?:import|export)\s+(?:[^'"]*?\s+from\s+)?['"]([^'"]+)['"]/g;
-const DYN = /\bimport\(\s*(['"])?([^'")]*)/g;   // a literal path, or the start of whatever expression it is given
-const parent = new Map([[entry, null]]), bare = [], computed = [];
+const DYN = /\bimport\s*\(\s*(['"])?([^'")]*)/g;   // a literal path, or the start of whatever expression it is given
+const PACKAGE = /^(@[\w.-]+\/)?[\w.-]+(\/[\w.\/-]*)?$/;
+const parent = new Map([[entry, null]]), bare = [], computed = [], unwalked = [];
 const q = [entry];
 while (q.length) {
   const f = q.shift();
@@ -29,7 +30,10 @@ while (q.length) {
   const dyn = [];
   for (const m of src.matchAll(DYN)) if (m[1]) dyn.push(m[2]); else computed.push(`import(${m[2]}…) in ${path.relative(ROOT, f)}`);
   for (const sp of [...[...src.matchAll(RE)].map((m) => m[1]), ...dyn]) {
-    if (!sp.startsWith(".")) { bare.push(`${sp} (from ${path.relative(ROOT, f)})`); continue; }
+    if (!sp.startsWith("./") && !sp.startsWith("../")) {
+      (PACKAGE.test(sp) ? bare : unwalked).push(`${sp} (from ${path.relative(ROOT, f)})`);
+      continue;
+    }
     const r = path.resolve(path.dirname(f), sp);
     if (!parent.has(r)) { parent.set(r, f); q.push(r); }
   }
@@ -41,6 +45,7 @@ for (const bad of ["client/lib/core.js", "client/lib/world.js"]) {
   check(`lite never imports ${bad}`, !parent.has(f), parent.has(f) ? chain(f) : "");
 }
 check("every import() in lite's graph names a literal path the walk follows", computed.length === 0, computed.join(", "));
+check("every specifier in lite's graph is ./-relative or a bare package name (an absolute or URL path is not walked)", unwalked.length === 0, unwalked.join(", "));
 const engine = bare.filter((b) => /^three(\/|\s|$)|three-vrm|three-mesh-bvh/.test(b));   // bare holds "spec (from file)"
 check("lite imports no three / three-vrm module", engine.length === 0, engine.join(", "));
 // index.html's boot: a lite page returns before the modulepreload loop, so it never fetches the renderer's bytes
