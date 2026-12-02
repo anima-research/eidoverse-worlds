@@ -25,7 +25,8 @@
 //        directory and finishes the swap, saying so (review r11 L4)
 //   IP13s a half-swapped world (marked translation.lock) is never served, banned account included; boot names the recovery;
 //        a stranger's join is a missing world's bytes, the operator's join and /access say it was interrupted (F23)
-//   IP13z a death before the first rename: the re-run clears the marker; rollback of a marked world refuses
+//   IP13z a death before the first rename: the re-run clears the marker; rollback of a marked world refuses, and its finish
+//        command runs as printed
 //   IP14 an old log written to during the translation (a server still running): the swap refuses and moves nothing
 //   IP15 a write that slips in mid-swap (injected: WORLD_TS_TOUCH_SOURCE_AT_STEP) undoes the swap
 //   IP16 finishing an interrupted swap refuses when the old log changed since the translation read it
@@ -57,7 +58,7 @@
 //        `world.ts found` still founds
 //   IP33 the two-name form's advice (no approval; the dry run's to-translate line) names old and new, and the command works as printed;
 //        the advice's steps 1 and 3 are whole commands, with this run's WORLDS_DIR (and the claimer's account, with --claim)
-//   IP33b …and so does the refusal for a missing --operator-only-no-owner
+//   IP33b …and so does the refusal for a missing --operator-only-no-owner, and its command runs as printed
 //   IP38 a log the translator can't import (a lone surrogate) is refused by the dry run in words, never as a stack trace
 //   IP39 a poses.json that can't be read is said in the translation's report (no place carried over)
 //   IP40 a recovery with a file in its way exits 2 (never "refused") and keeps the source record; cleared, the next run finishes
@@ -76,7 +77,8 @@
 //        made files (world.jsonl, poses.json, world.mod.jsonl, translation.json) removed, the minted identities forgotten: the
 //        world directory and the shared directory are byte-identical to before the translation, and it translates again
 //   IP25 a rollback that would lose history (the server wrote to world.jsonl since) refuses unless --discard-changes; a
-//        directory with no manifest refuses with that reason
+//        directory with no manifest refuses with that reason; the --discard-changes command and the translation's rollback
+//        command are whole commands, and the first runs as printed
 //   —— item 7: truthful refusals ——
 //   IP26 a world using a feature this protocol doesn't carry yet (an air box on @world: no frame to hold it) is REFUSED, naming each feature and where it was used (seq, entity, actor); the dry run lists them under
 //        `deferred`, and an approval of that report can't override the refusal; nothing is written. The world's water
@@ -132,6 +134,11 @@ const tool = (args: string[], env: Record<string, string> = {}) => runWorld([], 
 const dryHash = async (words: string[], env: Record<string, string> = {}) => { const r = await tool(["translate", ...words, "--dry-run", "--no-founder-key"], env); return /^report-hash ([0-9a-f]{64})$/m.exec(r.out)?.[1] ?? "no-hash"; };
 /** `translate <words…> --no-founder-key`, approved: the dry run first, its hash typed back (the operator's act). */
 const xlate = async (words: string[], env: Record<string, string> = {}) => tool(["translate", ...words, "--no-founder-key", "--operator-only-no-owner", "--approved", await dryHash(words, env)], env);
+/** Each whole world.ts command in the CLI's words (this host's WORLDS_DIR in front; a placeholder such as <hash> is not a whole command). */
+const printed = (out: string) => [...out.matchAll(/(?:EIDO_UPGRADER_ACCOUNT=\S+ )?WORLDS_DIR=('(?:[^']|'\\'')*'|[^\s']+) bun tools\/world\.ts ((?:translate|rollback)(?: [\w-]+)+)(?=$|\s\s|[).`])/gm)]
+  .map((m) => ({ dir: m[1].replace(/^'(.*)'$/s, "$1").replace(/'\\''/g, "'"), args: m[2].split(" ") }));
+/** Run a printed command as printed: its own WORLDS_DIR, its own words. */
+const runPrinted = (c: { dir: string; args: string[] } | undefined, env: Record<string, string> = {}) => (c ? tool(c.args, { ...env, WORLDS_DIR: c.dir }) : Promise.resolve({ code: -1, out: "no whole command printed" }));
 const MANIFEST = "translation.json";
 const dirf = path.join(W, ".directory.json");   // the shared identity directory
 
@@ -363,8 +370,8 @@ if (runs("IP24", "IP24c", "IP25")) { const name = "undo"; const d = oldWorld(nam
   fs.appendFileSync(path.join(d, "world.jsonl"), "\n");
   const keep = fingerprint(d); const r2 = await tool(["rollback", name]);
   ok(r2.code !== 0 && /without losing history: world\.jsonl changed since/.test(r2.out) && /--discard-changes/.test(r2.out) && same(fingerprint(d), keep) && isWorldDir(d), "IP25 a rollback that would lose history refuses, names the file, and offers --discard-changes; nothing changed", r2.out.slice(-500));
-  const r3 = await tool(["rollback", name, "--discard-changes"]);
-  ok(r3.code === 0 && same(fingerprint(d), fp) && /changes since the translation discarded/.test(r3.out), "IP25 --discard-changes rolls back anyway, saying what was discarded; the directory is byte-identical to the original again", r3.out.slice(-400));
+  const r3 = await runPrinted(printed(r2.out).find((c) => c.args.includes("--discard-changes")));
+  ok(r3.code === 0 && same(fingerprint(d), fp) && /changes since the translation discarded/.test(r3.out) && printed(again.out).some((c) => c.dir === W && c.args.join(" ") === `rollback ${name}`), "IP25 the refusal's --discard-changes command, run as printed, rolls back anyway, saying what was discarded; the directory is byte-identical to the original again", r3.out.slice(-400));
   const r4 = await tool(["rollback", name]);
   ok(r4.code !== 0 && /holds no translation\.json/.test(r4.out) && /Nothing was changed/.test(r4.out) && same(fingerprint(d), fp), "IP25 a directory with no manifest refuses with that reason", r4.out.slice(-300)); }
 // ================= IP24b: rollback keeps an identity another world's translation reused =================
@@ -575,8 +582,9 @@ if (runs("IP13z")) { const name = "halfzero"; const d = oldWorld(name); const fp
   ok(died.code !== 0 && !!mid[SWAP_MARKER] && !mid["world.jsonl"] && r.code === 0 && /nothing had moved/.test(r.out) && same(fingerprint(d), fp) && !temps().some((t) => t.includes(name)),
     "IP13z a death before the first rename: the marker is there; the re-run clears it and the temporary directory, and the old world is exactly as it was", { died: died.code, mid: Object.keys(mid), out: r.out.slice(-300) });
   const name1 = "halfroll"; const d1 = oldWorld(name1); await xlate([name1], { WORLD_TS_DIE_AT_STEP: "1" }); const m1 = fingerprint(d1);
-  const rb = await tool(["rollback", name1]);
-  ok(rb.code !== 0 && /interrupted mid-swap/.test(rb.out) && rb.out.includes(`translate ${name1}`) && same(fingerprint(d1), m1), "IP13z `rollback` of a half-swapped world refuses, says to finish it first, and changes nothing", rb.out.slice(-300)); }
+  const rb = await tool(["rollback", name1]); const refused = same(fingerprint(d1), m1), fin = await runPrinted(printed(rb.out)[0]);
+  ok(rb.code !== 0 && /interrupted mid-swap/.test(rb.out) && rb.out.includes(`translate ${name1}`) && refused && fin.code === 0 && !fs.existsSync(path.join(d1, SWAP_MARKER)),
+    "IP13z `rollback` of a half-swapped world refuses, says to finish it first, and changes nothing; its finish command, run as printed, clears the marker", { out: rb.out.slice(-300), fin: fin.out.slice(-300) }); }
 
 // ================= IP14–IP16: the old log must not change under the translation (review of PR #260, world.ts:99) =================
 // IP14 a writer (an old server still running) appends to log.jsonl the whole time the translation runs: the swap refuses
@@ -705,16 +713,15 @@ if (runs("IP32b")) { const src = "durable2", dest = "durable2-new"; oldWorld(src
 if (runs("IP33")) { const src = "advised", dest = "advised-new"; oldWorld(src);
   const bare = await tool(["translate", src, dest, "--no-founder-key"]), claimed = await tool(["translate", src, dest, "--no-founder-key", "--claim"], { EIDO_UPGRADER_ACCOUNT: "human:test:ip33" });
   const dr = await tool(["translate", src, dest, "--dry-run", "--no-founder-key"]);
-  const said = /^to translate: approve exactly this report\. translate (.+?) (--no-founder-key --approved [0-9a-f]{64} --operator-only-no-owner)/m.exec(dr.out);
-  const r = said ? await tool(["translate", ...said[1].split(" "), ...said[2].split(" ")]) : { code: -1, out: "no advice line" };
+  const said = printed(dr.out).find((c) => c.args.includes("--approved")), r = await runPrinted(said);
   const head = `WORLDS_DIR=${shellWord(W)} bun tools/world.ts translate ${src} ${dest}`, steps = (out: string, lead: string) => [1, 3].every((n) => out.includes(`\n  ${n}. ${lead}${head} --`));
-  ok(/translate advised advised-new --dry-run/.test(bare.out) && steps(bare.out, "") && steps(claimed.out, "EIDO_UPGRADER_ACCOUNT=<your-account> ") && !claimed.out.includes("human:test:ip33") && said?.[1] === `${src} ${dest}` && r.code === 0 && isWorldDir(path.join(W, dest)) && !isWorldDir(path.join(W, src)),
-    "IP33 `translate old new`: the approval refusal and the dry run's 'to translate' line both name old and new, and the advised command translates old into new", { advice: said?.[0], code: r.code, out: r.out.slice(-300), bare: bare.out.slice(0, 600), claimed: claimed.out.slice(0, 600) }); }
+  ok(/translate advised advised-new --dry-run/.test(bare.out) && steps(bare.out, "") && steps(claimed.out, "EIDO_UPGRADER_ACCOUNT=<your-account> ") && !claimed.out.includes("human:test:ip33") && said?.dir === W && said.args.slice(1, 3).join(" ") === `${src} ${dest}` && r.code === 0 && isWorldDir(path.join(W, dest)) && !isWorldDir(path.join(W, src)),
+    "IP33 `translate old new`: the approval refusal and the dry run's 'to translate' line both name old and new, and the advised command translates old into new", { advice: said, code: r.code, out: r.out.slice(-300), bare: bare.out.slice(0, 600), claimed: claimed.out.slice(0, 600) }); }
 // IP33b the missing --operator-only-no-owner refusal names both worlds too
 if (runs("IP33b")) { const src = "advised2", dest = "advised2-new"; oldWorld(src); const h = await dryHash([src, dest]);
-  const r = await tool(["translate", src, dest, "--no-founder-key", "--approved", h]);
-  ok(r.code !== 0 && r.out.includes(`translate ${src} ${dest} --no-founder-key --approved ${h} --operator-only-no-owner`) && !isWorldDir(path.join(W, dest)),
-    "IP33b `translate old new --approved` without --operator-only-no-owner: the refusal's command names old and new", r.out.slice(-300)); }
+  const r = await tool(["translate", src, dest, "--no-founder-key", "--approved", h]), cmd = printed(r.out)[0], r2 = await runPrinted(cmd);
+  ok(r.code !== 0 && r.out.includes(`translate ${src} ${dest} --no-founder-key --approved ${h} --operator-only-no-owner`) && cmd?.dir === W && r2.code === 0 && isWorldDir(path.join(W, dest)),
+    "IP33b `translate old new --approved` without --operator-only-no-owner: the refusal's command names old and new, and run as printed it translates", { out: r.out.slice(-300), cmd, ran: r2.out.slice(-300) }); }
 // IP38 a lone surrogate in the old log: the translator refuses it, and the CLI says so in its own words
 if (runs("IP38")) { const name = "lone"; oldWorld(name, { extra: [{ actor: "Bob", verb: "say", args: { text: "half a pair \ud800 here" } }] });
   const r = await tool(["translate", name, "--dry-run", "--no-founder-key"]);
