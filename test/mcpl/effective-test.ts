@@ -1,7 +1,7 @@
 /**
  * Effective-transform test — #82: agent perception must report mounted cargo
  * (and moving things) where they ACTUALLY are, or refuse to give a number.
- * No servers needed; time is injected, except B1's skew, which reads the host clock (Date.now).
+ * No servers needed; time is injected.
  *
  * Run: bun test/mcpl/effective-test.ts
  *
@@ -347,11 +347,11 @@ console.log("\n━━ B1: sequencer-relative clock ━━");
   // the embodied plane's frame stamps say the sequencer is 7s AHEAD of this
   // host; the motion's t0 is in the host's present — so the true phase is
   // t ≈ 7s, and a host-clock evaluation reads t ≈ 0 instead
-  const skew = 7000;
+  const skew = 7000, t0 = Date.now();
+  (a as any).localNow = () => t0;
   // optional-called so a pre-revision head FAILS the checks below by phase
   // rather than crashing the file — the control stays a control
-  for (let i = 0; i < 3; i++) (a as any).noteServerTime?.(Date.now() + skew);
-  const t0 = Date.now();
+  for (let i = 0; i < 3; i++) (a as any).noteServerTime?.(t0 + skew);
   await fold(a, { verb: "spawn", args: { id: "swing1", lib: "models/bench.glb", pos: [10, 0, 10], yaw: 0 } });
   await fold(a, { verb: "comp", args: { id: "swing1", type: "sockets", data: { seat: { pos: [0, 0.55, 0] } } } });
   await fold(a, { verb: "motion", args: { id: "swing1", type: "pendulum", axis: "x", pivot: [0, 2, 0], amp: 1, period: 20, damp: 0, t0 } });
@@ -361,7 +361,7 @@ console.log("\n━━ B1: sequencer-relative clock ━━");
   // → (10.0, 0.8, 10.8).  A host-clock evaluation gives θ(0) = 1 → (10.0, 1.2, 8.8).
   const def = crateLine(a.look());
   check("default look() evaluates on sequencer time", def.includes("at (10.0, 0.8, 10.8)"), def);
-  const explicit = crateLine(a.look(Date.now()));
+  const explicit = crateLine(a.look(t0));
   check("explicit nowMs is still honored verbatim", explicit.includes("at (10.0, 1.2, 8.8)"), explicit);
   a.close();
 }
