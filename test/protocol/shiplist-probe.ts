@@ -323,14 +323,14 @@ try {
   await needModel(`import('/lib/world.js').then((m) => !!m.entities.get('cuball'))`, 'cuball');
   await drawnFor(600);
   // where it is on screen, and a real press there (down and up on the canvas, no travel)
-  const click = (button: number, dx = 0) => page(`const c = await import('/lib/core.js'), w = await import('/lib/world.js'), T = c.THREE;
+  const click = (button: number, dx = 0, press = true) => page(`const c = await import('/lib/core.js'), w = await import('/lib/world.js'), T = c.THREE;
     const o = w.entities.get('cuball'); o.updateWorldMatrix(true, true); const b = new T.Box3().setFromObject(o), p = b.getCenter(new T.Vector3()).project(c.camera);
     const r = c.canvas.getBoundingClientRect(); let x = r.left + (p.x + 1) / 2 * r.width, y = r.top + (1 - p.y) / 2 * r.height;
     // the bench has other usable things about (a gate): take a pixel near its centre where IT is what the pointer is on
     const cu = await import('/lib/player/clickuse.js'); let found = cu.thingAt(x, y) === 'cuball';
     for (let k = 1; k <= 12 && !found; k++) for (const [ax, ay] of [[0, -1], [0, 1], [-1, 0], [1, 0]]) { const xx = x + ax * k * 6, yy = y + ay * k * 6; if (cu.thingAt(xx, yy) === 'cuball') { x = xx; y = yy; found = true; break; } }
     const ev = (t, xx) => new MouseEvent(t, { bubbles: true, cancelable: true, button: ${button}, buttons: 0, clientX: xx, clientY: y });
-    c.canvas.dispatchEvent(ev('mousedown', x)); c.canvas.dispatchEvent(ev('mouseup', x + ${dx}));
+    if (${press}) { c.canvas.dispatchEvent(ev('mousedown', x)); c.canvas.dispatchEvent(ev('mouseup', x + ${dx})); }
     return { x, y, onScreen: found };`);
   const holds = () => evalJson(`import('/lib/thingphysics.js').then((m) => m.physicsApi.mine())`);
   const at0 = await click(0, 60);
@@ -361,8 +361,9 @@ try {
   await click(0);
   const again = await holding("cuball") && await waitFor(`/holding/.test(document.getElementById('hintbar').textContent)`, 3000);
   check("CU7a a left-click on it picks it up again (and the hint bar says I hold it)", again, { holds: await holds(), hint: await evalJson(`document.getElementById('hintbar').textContent`) });
+  const seen7 = await untilDrawn("a pixel of the held crate is under the pointer", () => click(0, 0, false).then((r) => r?.onScreen), 3000);
   const at7 = await click(0);
-  check("CU7 …and so does a left-click on the thing itself", again && at7?.onScreen && await waitFor(`import('/lib/thingphysics.js').then((m) => !m.physicsApi.mine().includes('cuball'))`, 4000), { at7, holds: await holds() });
+  check("CU7 …and so does a left-click on the thing itself", again && await waitFor(`import('/lib/thingphysics.js').then((m) => !m.physicsApi.mine().includes('cuball'))`, 4000), { seen7: !!seen7, at7, holds: await holds() });
   });
   // ---- FL: flights are drawn on the page's OWN frames (R, 10-10: "object location updates every few seconds", a domino
   // "stuck in this tilted position"). Every other check hands the applier a wall clock; this one doesn't, on purpose. ----
