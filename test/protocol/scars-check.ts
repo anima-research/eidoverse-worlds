@@ -47,6 +47,7 @@ const MUTANTS: [string, string, string, string, string[]][] = [
   ["restamp reads a purged cause act", "protocol/authority/physics.js", "const b = readback(w, e.cause); if (b === null) return \"named\";", "const b = readback(w, e.cause); if (b === null) return \"stamped\";", ["Q1"]],
   ["entryBy reads a purged cause act", "protocol/authority/rights.js", "if (b === null) return { seq: e.seq, by, rights: null };", "if (b === null) return { seq: e.seq, by, rights: by };", ["Q2"]],
   ["readback ignores the purge index", "protocol/authority/storage.js", "if (purgedSeqs(w).has(seq)) return null;", "", ["Q3"]],
+  ["undo's act index reads a purged body", "protocol/authority/undo.js", "const b = x.purged.has(i) ? null : e.body;", "const b = e.body;", ["Q3"]],
   ["an unregistered refusal code", "protocol/authority/scriptrun.js", "refuse(\"stale\", `${a.id}.${key}", "refuse(\"stale-x\", `${a.id}.${key}", ["G1"]],
   ["an unregistered single-quoted code on a path the suite never runs", "protocol/authority/gate.js", "export function seniorOwnerOf(w) { const st = w.state(); let best = null, at = Infinity;", "if (globalThis.__never) refuse('zz-unregistered', 'x');\nexport function seniorOwnerOf(w) { const st = w.state(); let best = null, at = Infinity;", ["G1"]],
   ["a verb without a row", "protocol/verbspec.js", "  inbox: {", "  inbox_gone: {", ["V1"]],
@@ -277,16 +278,17 @@ const cases: Case[] = [
       const idx = D.creatorOf(s.w(), "lamp", "t/lit");
       return { u: show(u), before, stub: stub ? stub.rights : "none", idx: idx ? idx.rights : "none" }; },
     good: (o) => o.u === "ok" && o.before === "bob" && o.stub === null && o.idx === null },
-  { id: "Q3", what: "undo after an undo's body is purged: no crash, and the chain reads the purged undo as unknown, the same way the index does", run(s) { cast(s);
-      s.call("bob", "create", { id: "lamp", model: "crate", place: { at: [0, 0] } });
-      s.call("bob", "set", { id: "lamp", component: "label", value: "one" });
-      const u1 = s.call("bob", "undo", {}); const uSeq = s.entries().findLastIndex((e: any) => e.kind === "request" && e.verb === "undo");
-      const w = s.w(); clock.advance(100); w.append({ kind: "redaction", actor: "system", body: { values: [{ seq: uSeq }] } });
-      const mem = s.call("bob", "undo", {}); const after1 = s.w().state().entities.lamp?.c.label ?? null;
-      const w2 = s.reopen(); w2.entries[uSeq].body = { commitment: "0".repeat(64) };
-      const stub = s.call("bob", "undo", {});
-      return { u1: show(u1), mem: show(mem), stub: show(stub), after1, readback: D.readback ? [D.readback(s.w(), uSeq), D.readback(w, uSeq)] : "absent" }; },
-    good: (o) => o.u1 === "ok" && !/CRASH/.test(o.mem) && !/CRASH/.test(o.stub) && Array.isArray(o.readback) && o.readback[0] === null && o.readback[1] === null },
+  { id: "Q3", what: "undo after an undo's body is purged: no crash, and the chain reads the purged undo as unknown, the same way the index does: a world whose undo is purged by the redaction index and one whose undo body is a stub on reload answer the next undo alike and leave the lamp alike", run() {
+      const one = (stubbed: boolean) => { const s = session(); cast(s);
+        s.call("bob", "create", { id: "lamp", model: "crate", place: { at: [0, 0] } });
+        s.call("bob", "set", { id: "lamp", component: "label", value: "one" });
+        const u1 = s.call("bob", "undo", {}); const uSeq = s.entries().findLastIndex((e: any) => e.kind === "request" && e.verb === "undo");
+        const w = s.w(); clock.advance(100);
+        if (stubbed) s.reopen().entries[uSeq].body = { commitment: "0".repeat(64) }; else w.append({ kind: "redaction", actor: "system", body: { values: [{ seq: uSeq }] } });
+        const u2 = s.call("bob", "undo", {});
+        return { u1: show(u1), u2: show(u2), label: s.w().state().entities.lamp?.c.label ?? null, readback: D.readback ? D.readback(s.w(), uSeq) : "absent" }; };
+      return { mem: one(false), stub: one(true) }; },
+    good: (o) => [o.mem, o.stub].every((x) => x.u1 === "ok" && !/CRASH/.test(x.u2) && x.readback === null) && o.mem.u2 === o.stub.u2 && o.mem.label === o.stub.label },
   // ---------------- G: refusal codes ----------------
   { id: "G1", what: "every code the authority refuses with is registered (REFUSAL_CODES: code, meaning, when), every registered code not marked reserved is used, and no request in this suite met an unregistered one", run: () => ({}), good: () => false },
   // ---------------- V: verbs ----------------
