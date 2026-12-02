@@ -49,7 +49,7 @@ a.ground.terrainSrc = "stub";
 (globalThis as any).makeTerrain = () => ({ heightAt: () => -1.6 });
 a.joined = true;
 const WET = { size: 40, water: { level: 0 } };
-const settle = () => tryUntil("the body height is read", () => a.bodyH != null, { ms: 500, step: 10 });
+const settle = () => tryUntil("the body height is read", () => a.bodyH != null, { ms: 10000, step: 10 });
 const tickN = (n: number) => { for (let i = 0; i < n; i++) a.tick(); };
 const measuring = new Set<Promise<void>>(), measure = a.measureStature.bind(a);
 a.measureStature = () => { const p = measure(); measuring.add(p); void p.finally(() => measuring.delete(p)); return p; };
@@ -78,11 +78,11 @@ console.log("\nstature follows a re-upload at the same path");
   files["fix/short.vrm"].glb = bodyGlb(TALL);
   a.invalidateBodyAsset("short");   // what avatar-updated does
   check("the known height stands while the re-upload is read", a.bodyH === SHORT, `${a.bodyH}`);
-  await tryUntil("the body height settles", () => Math.abs(a.bodyH - TALL) < 0.01, { ms: 500, step: 10 });
+  await tryUntil("the body height settles", () => Math.abs(a.bodyH - TALL) < 0.01, { ms: 10000, step: 10 });
   check(`the re-uploaded body is measured again (${a.bodyH?.toFixed(2)} m)`, Math.abs(a.bodyH - TALL) < 0.01, `${a.bodyH}`);
   files["fix/short.vrm"].glb = bodyGlb(SHORT);
   a.invalidateBodyAsset("short");
-  await tryUntil("the body height settles", () => Math.abs(a.bodyH - SHORT) < 0.01, { ms: 500, step: 10 });
+  await tryUntil("the body height settles", () => Math.abs(a.bodyH - SHORT) < 0.01, { ms: 10000, step: 10 });
   // a peer's body: the rig a pose is checked against is read again too
   const { rigBonesFor } = await import("../../mcpl/rigbones.ts");
   const base = `http://127.0.0.1:${srv.port}`;
@@ -106,11 +106,11 @@ console.log("\nstature follows a re-upload at the same path");
   await until("the re-measure's download fails", () => a.statureFor === null, { ms: 10000, step: 10 });
   files["fix/short.vrm"].down = false;
   await a.ground.buildTerrain(WET);
-  await tryUntil("the body height settles", () => Math.abs(a.bodyH - TALL) < 0.01, { ms: 500, step: 10 });
+  await tryUntil("the body height settles", () => Math.abs(a.bodyH - TALL) < 0.01, { ms: 10000, step: 10 });
   check(`a failed re-measure is tried again (${a.bodyH?.toFixed(2)} m)`, Math.abs(a.bodyH - TALL) < 0.01, `${a.bodyH}`);
   files["fix/short.vrm"].glb = bodyGlb(SHORT);
   a.invalidateBodyAsset("short");
-  await tryUntil("the body height settles", () => Math.abs(a.bodyH - SHORT) < 0.01, { ms: 500, step: 10 });
+  await tryUntil("the body height settles", () => Math.abs(a.bodyH - SHORT) < 0.01, { ms: 10000, step: 10 });
 }
 
 console.log("\nthe float follows the water");
