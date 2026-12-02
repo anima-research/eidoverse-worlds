@@ -134,7 +134,15 @@ const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "shard-check-"));
   { const tw = { linux: { [a]: 1 }, darwin: {}, win32: {} }; fs.writeFileSync(f, JSON.stringify(tw));
     const only = path.join(tmp, "only-darwin-fail"); fs.mkdirSync(only); fs.writeFileSync(path.join(only, "d.json"), JSON.stringify(rec("darwin", [[a, "fail", 1]])));
     const l = ((): string[] => { try { return (S as any).writeTimes([only], f); } catch (e) { return [`threw ${(e as Error).message}`]; } })();
-    ok(/^linux .*kept: no receipt from this OS/.test(l.find((x) => /^linux/.test(x)) ?? "") && /^darwin .*kept: no suite passed/.test(l.find((x) => /^darwin/.test(x)) ?? ""), "T5b …\"no receipt from this OS\" is said only of an OS no receipt names", l); } }
+    ok(/^linux .*kept: no receipt from this OS/.test(l.find((x) => /^linux/.test(x)) ?? "") && /^darwin .*kept: no suite passed/.test(l.find((x) => /^darwin/.test(x)) ?? ""), "T5b …\"no receipt from this OS\" is said only of an OS no receipt names", l); }
+  { const r8 = path.join(tmp, "t8"); fs.mkdirSync(r8); fs.writeFileSync(path.join(r8, "l.json"), JSON.stringify(rec("linux", [[a, "pass", 2000]])));
+    const tried = (file: string) => { try { (S as any).writeTimes([r8], file); return ""; } catch (e) { return (e as Error).message; } };
+    const bad = path.join(tmp, "t8-cut.json"), cutText = "{\"linux\": {\"" + a + "\": 1}, \"win32\": {"; fs.writeFileSync(bad, cutText);
+    const cut = tried(bad), cutKept = fs.readFileSync(bad, "utf8") === cutText;
+    const none = path.join(tmp, "t8-none.json"), absent = tried(none), made = fs.existsSync(none) ? JSON.parse(fs.readFileSync(none, "utf8")) : null;
+    ok(/t8-cut\.json/.test(cut) && cutKept && absent === "" && made?.linux?.[a] === 2 && JSON.stringify(made?.win32) === "{}",
+      "T8 writeTimes over a suite-times.json that is not JSON refuses by name and leaves it as it was (never other OSes' tables overwritten with {} and called kept); a file that is not there is written fresh", { cut, cutKept, absent, made }); }
+}
 { // T6: --fetch-times reads its count, and says so when gh isn't there. PATH is an empty directory, so no gh can be found and nothing here
   // reaches the network or the checked-in table (an empty PATH would not do: bun then looks in /usr/bin and /bin, where CI keeps gh)
   const nobin = path.join(tmp, "nobin"); fs.mkdirSync(nobin);

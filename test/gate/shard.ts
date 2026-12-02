@@ -139,7 +139,9 @@ export function timesFrom(inputs: string[], names = NAMES()): Record<string, Rec
 /** Write suite-times.json from `inputs`, whole or not at all; an OS they give no passing time for keeps the table it had.
  *  Says what each OS's table covers, and names any receipt OS the gate doesn't run on (its times go nowhere). */
 export function writeTimes(inputs: string[], file = TIMES_FILE): string[] {
-  const t = timesFrom(inputs), old = (() => { try { return JSON.parse(fs.readFileSync(file, "utf8")); } catch { return {}; } })();
+  const t = timesFrom(inputs), old = (() => {
+    let text: string; try { text = fs.readFileSync(file, "utf8"); } catch (e) { if ((e as NodeJS.ErrnoException).code === "ENOENT") return {}; throw new Error(`${file}: unreadable (${(e as Error).message}); nothing written`); }
+    try { return JSON.parse(text); } catch { throw new Error(`${file}: not JSON; nothing written (fix or delete it: its other OSes' tables would be lost)`); } })();
   const fresh = (p: string) => !!t[p] && Object.keys(t[p]).length > 0;
   const out = Object.fromEntries(PLATFORMS.map((p) => [p, fresh(p) ? t[p] : old?.[p] ?? {}]));
   const part = `${file}.${process.pid}.part`;   // written beside, then renamed over: a write cut short (a full disk) leaves the old file as it was
