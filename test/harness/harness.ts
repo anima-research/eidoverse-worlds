@@ -41,7 +41,7 @@ export function freePort(from: number, tries = 40, start = from + Math.floor(Mat
 /** Starts a scratch `bun [args] server/server.ts` (from `cwd`, default this checkout) on a free port. The env given is the
  *  whole environment, and PORT is added to it. Logs go to <logDir>/<tag or srv-<port>>.log(.err). The promise resolves when
  *  this child answers `probe` with 200. It resolves with `dead` when the child exits or never answers. Another process may
- *  take the port before the child binds it. Then the child is stopped and a fresh port is tried, at most twice. */
+ *  take the port before the child binds it. Then the child is stopped and a fresh port is tried, at most twice; after that it throws. */
 export async function startServer(env: Record<string, string | undefined>, logDir: string,
   opts: { from?: number; probe?: string; ms?: number; cwd?: string; args?: string[]; tag?: string } = {}) {
   for (let attempt = 1; ; attempt++) {
@@ -56,8 +56,8 @@ export async function startServer(env: Record<string, string | undefined>, logDi
       let h: { nonce?: string } = {}; try { h = JSON.parse(health); } catch { /* not a server of ours */ }
       if (h.nonce !== nonce) return (taken = true);
       return (await fetch(`http://127.0.0.1:${port}${opts.probe ?? "/version"}`, { signal: AbortSignal.timeout(800) })).ok; }, { ms: opts.ms ?? 76_000, step: 150 });
-    if (taken && attempt < 3) { proc.kill(); await proc.exited; continue; }
-    return { port, proc, log, dead: !up || taken || proc.exitCode != null };
+    if (taken) { proc.kill(); await proc.exited; if (attempt < 3) continue; throw new Error(`another server held each of 3 ports in turn, the last ${port}`); }
+    return { port, proc, log, dead: !up || proc.exitCode != null };
   }
 }
 

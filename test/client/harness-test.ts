@@ -84,6 +84,10 @@ try {
         squat(answer, 1); const s = await startServer(env, scratch, opts);
         check(`startServer: ${kind} on its port, and our own child comes up on a fresh port`, !s.dead && s.port !== held.at(-1).port, JSON.stringify({ dead: s.dead, port: s.port, squatted: held.at(-1).port }));
         s.proc.kill(); await s.proc.exited; }
+      squat(() => Response.json({ ok: true, nonce: 'squatter' }), 3);
+      const threw = await startServer(env, scratch, opts).then((s) => `returned port ${s.port}, dead ${s.dead}`, (e) => e);
+      const running = kids.filter((k) => k.exitCode == null && k.signalCode == null).length;
+      check('startServer: three ports taken in turn, so it throws and leaves none of its children running', threw instanceof Error && running === 0, JSON.stringify({ threw: String(threw), running }));
     } finally { (Bun as any).spawn = realSpawn; for (const h of held) h.stop(true); for (const k of kids) try { k.kill(); } catch { /* gone */ } }
   }
   for (const scenario of ['nonce', 'assertion']) {
