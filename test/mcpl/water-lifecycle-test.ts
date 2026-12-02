@@ -1,4 +1,4 @@
-import { tryUntil, pause } from "../gate/wait.ts";
+import { until, tryUntil, pause } from "../gate/wait.ts";
 // water lifecycle — an agent's stature and its float belong to the CURRENT body and the CURRENT water.
 // A body swap re-measures (and a late answer for the old body cannot land); draining, refilling or moving
 // the water ends the float, so no position or velocity crosses from one water to the next.
@@ -51,6 +51,8 @@ a.joined = true;
 const WET = { size: 40, water: { level: 0 } };
 const settle = () => tryUntil("the body height is read", () => a.bodyH != null, { ms: 500, step: 10 });
 const tickN = (n: number) => { for (let i = 0; i < n; i++) a.tick(); };
+const measuring = new Set<Promise<void>>(), measure = a.measureStature.bind(a);
+a.measureStature = () => { const p = measure(); measuring.add(p); void p.finally(() => measuring.delete(p)); return p; };
 
 console.log("\nstature follows the body");
 {
@@ -67,8 +69,7 @@ console.log("\nstature follows the body");
   a.setAvatar("fix/slow.vrm");
   a.setAvatar("fix/short.vrm");
   await settle();
-  await tryUntil("the slow body's two 400 ms reads, however long load makes them", () => slowServed >= 2, { ms: 10000, step: 10 });
-  await pause("…and the answer handed back", 100);
+  await until("every height read the agent began is handed back", () => measuring.size === 0, { ms: 10000, step: 10 });
   check("a late answer for a replaced body does not overwrite the current one", slowServed === 2 && Math.abs(a.bodyH - SHORT) < 0.01, `${slowServed} answers, ${a.bodyH}`);
 }
 
