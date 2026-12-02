@@ -153,6 +153,19 @@ for (const [name, st, wantNote, wantDim] of [
   t('list: rows expected but none carry data-id → rebuilt with the rows', rows().map((r) => r.dataset.id).join() === 'x' && host.querySelector('.vl-pane') !== pane);
   t('list: …and the rebuild says so, not "empty list"', /no data-id rows, but 1 item/.test(String(lastWhy('tts-list'))), String(lastWhy('tts-list')));
 }
+{ // an empty list gains a loading row (a first voice importing) and loses it again: neither repaint is "in place"
+  const { renderVoiceList } = await import(M('audio/ttslist.js'));
+  const el = document.createElement('div'); document.body.append(el);
+  const draw = (loading) => renderVoiceList(el, { items: [], selected: null, on: {}, loading });
+  draw(null);
+  const pane = el.querySelector('.vl-pane');
+  draw({ id: 'file:first', name: 'first', since: Date.now() });
+  t('list: an empty list that starts loading a voice shows the loading row', !!el.querySelector('.vl-loading') && el.querySelector('.vl-loading .vl-name')?.textContent === 'first' && el.querySelector('.vl-pane') !== pane,
+    String(lastWhy('tts-list')));
+  draw(null);
+  t('list: …and the row goes when the load ends with the list still empty', !el.querySelector('.vl-loading'), String(lastWhy('tts-list')));
+  el.remove();
+}
 
 // ── adding a file: the matching FILE is asked for first; the folder only after a decline; a pending row resumes ──
 {
