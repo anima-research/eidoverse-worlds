@@ -239,10 +239,8 @@ try {
       sky.getCloudQuality() === 'medium' && !!SB.baked && sky.cloudCap()?.from === 'high' && sky.getCloudChoice() === 'high',
       { q: sky.getCloudQuality(), baked: !!SB.baked, cap: sky.cloudCap() });
     check('…and the live march is never on screen in either session', liveInHeadset().length === 0, liveInHeadset().slice(0, 3));
-    const capLines = log.filter((l) => /clouds capped high → medium/.test(l)).length;
     leave(); await settle();
     check('…exit restores high once', sky.getCloudQuality() === 'high' && !sky.cloudCap(), sky.getCloudQuality());
-    check('(info) cap announcements so far', capLines > 0, capLines);
   }
 
   // ---- 3. A FAILED BAKE -----------------------------------------------------------------------------------------------

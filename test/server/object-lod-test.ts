@@ -33,7 +33,8 @@
 // encoder; the one real-encoder receipt runs when the box has one.
 
 import { existsSync, mkdtempSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync, rmdirSync, chmodSync, utimesSync } from "node:fs";
-import { spawn, type ChildProcess } from "node:child_process";
+import { spawn } from "node:child_process";
+import { startServer as startServerIn } from "../harness/harness.ts";
 import { tmpdir } from "node:os";
 import { join, dirname } from "node:path";
 import { Document, NodeIO } from "@gltf-transform/core";
@@ -233,6 +234,7 @@ if (process.platform === "win32") {
   chmodSync(FAKE_TOKTX, 0o755);
 }
 const NOWHERE = mkdtempSync(join(tmpdir(), "ew-lod-nowhere-"));
+const LOGS = mkdtempSync(join(tmpdir(), "ew-lod-log-"));
 const NO_ENCODER = { KTX2_TOKTX: join(NOWHERE, "no-such"), PATH: NOWHERE, HOME: NOWHERE, USERPROFILE: NOWHERE };
 async function runLod(src: string, dest: string, env: Record<string, string> = {}) {
   const proc = Bun.spawn([process.execPath, "run", OPTIMIZE, "--lod", src, dest],
@@ -389,7 +391,7 @@ const DOOR = "test-door";
 const VARIANT_CC = "public, max-age=60, stale-while-revalidate=300";
 const mine = new Set<string>();          // store hashes this run created
 const mineOpt: string[] = [];            // OPT_DIR-relative files the library sweep created for us
-let live: ChildProcess | null = null;
+let live: { kill(): void } | null = null;
 const cleanup = () => {
   try { live?.kill(); } catch { /* gone */ }
   for (const h of mine) {
@@ -410,17 +412,10 @@ const cleanup = () => {
   } catch { /* best effort */ }
   if (madeStore) try { rmdirSync(STORE); } catch { /* not empty */ }
   if (madeMin) try { rmdirSync(STORE_MIN); } catch { /* same */ }
-  for (const d of [FAKE_DIR, NOWHERE]) try { rmSync(d, { recursive: true, force: true }); } catch { /* best effort */ }
+  for (const d of [FAKE_DIR, NOWHERE, LOGS]) try { rmSync(d, { recursive: true, force: true }); } catch { /* best effort */ }
 };
 process.on("exit", cleanup);
 
-async function freePort(): Promise<number> {
-  for (let i = 0; i < 20; i++) {
-    const cand = 20000 + Math.floor(Math.random() * 20000);
-    try { await fetch(`http://127.0.0.1:${cand}/`, { signal: AbortSignal.timeout(400) }); } catch { return cand; }
-  }
-  throw new Error("no free port in 20 tries");
-}
 /** Is this /version body the child WE spawned? Nonce-bound: nothing but our
  *  child was handed this run's WORLD_INSTANCE_NONCE, so no squatter, stale
  *  server, or TOCTOU winner on the probed port can answer with it. */
@@ -429,34 +424,23 @@ const ownedBy = (version: any, nonce: string) => version != null && typeof versi
 /** Spawn the sequencer PROCESS-OWNED (re-review blocker 2): a per-run
  *  WORLD_INSTANCE_NONCE goes INTO the child and must come back on /version
  *  before anything counts as up — readiness and identity are one check, so a
- *  foreign responder on the probed port never greens a claim. Logs piped (a
+ *  foreign responder on the probed port never greens a claim. Logs to files (a
  *  failed boot prints its tail); stop() is the one cleanup owner and every
  *  section holds it in a finally. */
 async function startServer(extra: Record<string, string | undefined>, lib?: string) {
-  const PORT = await freePort();
   const nonce = crypto.randomUUID();
-  const env: Record<string, string | undefined> = { ...process.env, PORT: String(PORT), JOIN_TOKEN: DOOR,
-    WORLD_INSTANCE_NONCE: nonce,
-    WORLDS_DIR: mkdtempSync(join(tmpdir(), "ew-lod-w-")), EIDOVERSE_DIR: lib ?? mkdtempSync(join(tmpdir(), "ew-lod-lib-")), ...extra };
-  const proc = spawn(process.execPath, [join(ROOT, "server", "server.ts")], { env, stdio: ["ignore", "pipe", "pipe"] });
+  const s = await startServerIn({ ...process.env, JOIN_TOKEN: DOOR, WORLD_INSTANCE_NONCE: nonce,
+    WORLDS_DIR: mkdtempSync(join(tmpdir(), "ew-lod-w-")), EIDOVERSE_DIR: lib ?? mkdtempSync(join(tmpdir(), "ew-lod-lib-")), ...extra },
+    LOGS, { from: 20000, ms: 30_000 });   // a cold transpile can eat 15s before the first log line
+  const proc = s.proc, PORT = s.port;
   live = proc;
-  let log = "";
-  proc.stdout!.on("data", (d) => { log += d; });
-  proc.stderr!.on("data", (d) => { log += d; });
-  let up = false;
-  let version: any = null;
-  for (let i = 0; i < 120 && !up; i++) {   // a cold transpile can eat 15s before the first log line
-    if (proc.exitCode != null) break;   // died at boot — the tail says why
-    try {
-      version = await fetch(`http://127.0.0.1:${PORT}/version`).then((r) => r.json());
-      if (ownedBy(version, nonce)) up = true;            // OUR child, not merely A server
-      else break;                                        // someone else answers here — refuse, do not retry into their world
-    } catch { await sleep(250); }
-  }
-  if (!up) console.log(`      child did not come up OWNED — log tail:\n      ${log.split("\n").slice(-6).join("\n      ")}`);
+  const read = (f: string) => { try { return readFileSync(f, "utf8"); } catch { return ""; } }, log = () => read(s.log) + read(s.log + ".err");
+  const version: any = s.dead ? null : await fetch(`http://127.0.0.1:${PORT}/version`).then((r) => r.json()).catch(() => null);
+  const up = ownedBy(version, nonce);
+  if (!up) console.log(`      child did not come up OWNED — log tail:\n      ${log().split("\n").slice(-6).join("\n      ")}`);
   const base = `http://127.0.0.1:${PORT}`;
   const stop = async () => { try { proc.kill(); } catch { /* gone */ } live = null; await sleep(300); };
-  return { up, PORT, base, stop, log: () => log, version, nonce,
+  return { up, PORT, base, stop, log, version, nonce,
     key: keyFromVersion(version), lod: lodFromVersion(version),
     get: async (rel: string, headers: Record<string, string> = {}) => {
       const res = await fetch(`${base}/library/${rel}`, { headers });
