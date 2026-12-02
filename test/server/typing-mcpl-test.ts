@@ -6,8 +6,9 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { foundWorlds, saysIn } from "../harness/harness.ts";
-import { createServer } from "node:net";
+import { createServer, connect } from "node:net";
 import { helloOf } from "../../shared/protocol/hello.js";
+import { until } from "../gate/wait.ts";
 
 // kernel-handed ports: two runs on one machine rarely share one (a released port can be handed out again before the
 // sequencer binds it)
@@ -58,8 +59,13 @@ const mcpl = Bun.spawn([process.execPath, "mcpl/net-server.ts"], {
   stdout: "ignore", stderr: "ignore",
 });
 
+const listening = (port: number) => new Promise<boolean>((res) => {
+  const s = connect(port, "127.0.0.1"); s.on("connect", () => { s.destroy(); res(true); }); s.on("error", () => res(false));
+});
+
 try {
-  await sleep(2500);
+  await until("the world serves", () => fetch(`http://127.0.0.1:${WPORT}/`).then(() => true, () => false), { ms: 20_000 });
+  await until("the MCPL door listens", () => listening(MPORT), { ms: 20_000 });
 
   // a raw world-WS watcher, present in the world, listening for typing relays
   const seen: any[] = [], all: any[] = [];   // all: never cleared, so the stream's names (sent once per actor) stay read
