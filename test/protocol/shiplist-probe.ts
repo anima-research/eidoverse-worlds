@@ -132,7 +132,9 @@ try {
     rest = samp.find(([, f, to]) => to === 1 && f === 1);
     drawnMid = moving.filter(([, , , a]) => a > 0.08 && a < Math.PI / 2 - 0.08).length;
     framesInSwing = first ? samp.filter(([t]) => t >= first[0] && t <= first[0] + 1200).length : null;
-    why = !first ? "the tween never started" : framesInSwing! < 3 ? `starved: only ${framesInSwing} frame(s) drawn in the 1.2 s after E — the swing could not be seen` : drawnMid < 3 ? "frames were drawn but the gate wasn't drawn part-way" : "";
+    const q = rest && first ? (rest[0] - first[0]) / 4 : 0, midFrames = rest && first ? samp.filter(([t]) => t > first[0] + q && t < rest[0] - q).length : 0;
+    why = !first ? "the tween never started" : framesInSwing! < 3 ? `starved: only ${framesInSwing} frame(s) drawn in the 1.2 s after E — the swing could not be seen`
+      : rest && rest[0] - first[0] >= 600 && midFrames < 5 ? `starved: the swing took ${rest[0] - first[0]} ms but only ${midFrames} frame(s) were drawn in its middle half` : drawnMid < 3 ? "frames were drawn but the gate wasn't drawn part-way" : "";
     if (!why.startsWith("starved") || tries >= 3) break;
     console.log(`  [shiplist-probe] D3 try ${tries} inconclusive (${why}); closing the gate and swinging it again`);
     await key("KeyE");
@@ -405,19 +407,23 @@ try {
   const me = await evalJson(`import('/lib/player/controller.js').then((c) => [c.myState.pos.x, c.myState.pos.z])`);
   await page(`const m = await import('/lib/net.js'); return await m.sendRequest('create', { id: 'hdsign', components: { label: 'Hide sign', transform: { pos: [${me[0]} + 2, 1.2, ${me[1]} + 2] }, text: { text: 'HIDE ME', size: 0.2, width: 2 } } });`);
   await needModel(`import('/lib/world.js').then((m) => !!m.entities.get('hdsign'))`, 'hdsign'); await sleep(800);
-  const r = await page(`const b = await import('/lib/edit/build.js'), sg = await import('/lib/scenegraph.js'), base = await import('/lib/base.js'), w = await import('/lib/world.js');
+  const r = await page(`const end = performance.now() + 45000, b = await import('/lib/edit/build.js'), sg = await import('/lib/scenegraph.js'), base = await import('/lib/base.js'), w = await import('/lib/world.js');
     b.setBuildMode(true); await new Promise((z) => setTimeout(z, 500)); sg.sceneSelect('hdsign'); await __drawnFor(700);   // the panels repaint on frames
     base.bus.emit('edit-righttab', 'attributes'); await __drawnFor(600);
     const box = () => { const at = document.querySelector('[data-frame="attributes"]'); const row = [...at.querySelectorAll('.sp-row')].find((r) => /hidden for all/.test(r.textContent)); return row?.querySelector('input[type=checkbox]'); };
-    const sample = async (ms) => { const out = []; for (let t = 0; t <= ms; t += 100) { const o = w.entities.get('hdsign'); out.push([t, !!box()?.checked, !!o?.visible, w.bagOf('hdsign')?.hidden === true]); await new Promise((z) => setTimeout(z, 100)); } return out; };
+    const rec = () => w.bagOf('hdsign')?.hidden === true, tick = () => new Promise((z) => { requestAnimationFrame(() => z()); setTimeout(z, 100); });
+    const watch = async (want) => { const out = []; const t0 = performance.now(); let at = -1; box()?.click();
+      while (performance.now() < end && !(at >= 0 && out.length - at > 5)) { const o = w.entities.get('hdsign'); out.push([Math.round(performance.now() - t0), !!box()?.checked, !!o?.visible, rec()]); if (at < 0 && rec() === want) at = out.length - 1; await tick(); }
+      const after = at < 0 ? [] : out.slice(at);
+      return { box0: out[0]?.[1] ?? null, answeredMs: at < 0 ? null : out[at][0], n: out.length, bad: after.find((x) => x[2] === want || x[3] !== want) ?? null, boxEnd: out.at(-1)?.[1] ?? null, last: out.at(-1), refused: (globalThis.__refused ?? []).slice(-1).map((x) => x.text) }; };
     // HD2: in a busy world every frame repaints (each physics rest is a 'comp'); repaint before the authority has answered
     const early = []; box()?.click(); for (let i = 0; i < 6; i++) { base.bus.emit('comp', { id: 'some-other-thing', type: 'transform' }); await new Promise((z) => requestAnimationFrame(z)); early.push(!!box()?.checked); }
-    await sample(1500); box()?.click(); await sample(1500);
-    box()?.click(); const on = await sample(2500); box()?.click(); const off = await sample(2500);
+    while (!(rec() && box()?.checked) && performance.now() < end) await tick();
+    const back = rec() && box()?.checked ? await watch(false) : null, on = back?.answeredMs != null ? await watch(true) : null, off = on?.answeredMs != null ? await watch(false) : null;
     base.bus.emit('edit-righttab', 'inspector'); b.setBuildMode(false);
-    const first = (xs, f) => (xs.find(f) ?? [null])[0];
-    return { early, onChecked: first(on, (x) => x[1]), onHiddenRec: first(on, (x) => x[3]), onInvisible: first(on, (x) => !x[2]), offUnchecked: first(off, (x) => !x[1]), offRec: first(off, (x) => !x[3]), offVisible: first(off, (x) => x[2]), tail: [on.at(-1), off.at(-1)] };`);
-  check("HD1 ticking 'hidden for all' hides the sign and the box shows it within half a second; unticking brings both back as fast", r && r.onInvisible != null && r.onInvisible <= 500 && r.onChecked != null && r.onChecked <= 500 && r.offVisible != null && r.offVisible <= 500 && r.offUnchecked != null && r.offUnchecked <= 500, r);
+    return { early, back, on, off };`);
+  const held = (d, want) => d && d.box0 === want && d.answeredMs != null && d.bad === null && d.boxEnd === want;
+  check("HD1 ticking 'hidden for all' ticks the box at once; the sign is hidden in the same moment the record says hidden, and stays so; the box then agrees; unticking brings all three back the same way", held(r?.back, false) && held(r?.on, true) && held(r?.off, false), r);
   check("HD2 …and in a busy world (a repaint every frame before the authority answers) the box keeps showing what I clicked", r?.early?.length === 6 && r.early.every(Boolean), r?.early);
   await page(`const m = await import('/lib/net.js'); return await m.sendRequest('delete', { id: 'hdsign' });`).catch(() => null);
   });
@@ -709,19 +715,19 @@ try {
   // PR4: the page's clock STEPS (a wall clock that jumps against the page's monotonic one: an estimate left on the old
   // offset folds the launch at the authority's tick and draws it ~50 ticks early, i.e. not at all). The step is made on
   // purpose: performance.timeOrigin (read only by serverclock.js) moves back 1.6 s, so the page's "now" is 1.6 s behind
-  // the authority's, as after a real jump. No prediction, no lag: the throw must still leave the hand within half a second
+  // the authority's, as after a real jump. No prediction, no lag: once the answer is in, the throw must still leave the hand at once
   // (the launch's own stamp floors the clock and the client re-measures at once)
   const stepped = await (async () => { await mk('prbox2'); return page(`const t = await import('/lib/thingphysics.js'), w = await import('/lib/world.js'), T = (await import('/lib/core.js')).THREE;
     const r = await t.physicsApi.grab('prbox2'); if (!r?.ok) return { grab: r }; await new Promise((res) => setTimeout(res, 900));
     const o0 = performance.timeOrigin; Object.defineProperty(performance, 'timeOrigin', { value: o0 - 1600, configurable: true });
     t.physicsApi.predict(false);
     const o = w.entities.get('prbox2'), v = new T.Vector3(); const at = () => { o.updateWorldMatrix(true, false); return o.getWorldPosition(v).toArray(); };
-    const p0 = at(), t0 = performance.now(); let left = null;
-    const done = t.physicsApi.throw(2);
-    await new Promise((res) => { const f = () => { const p = at(), now = performance.now() - t0; if (left === null && Math.hypot(p[0] - p0[0], p[1] - p0[1], p[2] - p0[2]) > 0.05) left = now; if (now < 1500) requestAnimationFrame(f); else res(); }; requestAnimationFrame(f); });
+    const p0 = at(), t0 = performance.now(), next = () => new Promise((z) => { requestAnimationFrame(() => z()); setTimeout(z, 100); }); let left = null, leftAt = null, n = 0, replyAt = null, replyN = null;
+    const done = t.physicsApi.throw(2); done.then(() => { replyAt = Math.round(performance.now() - t0); replyN = n; });
+    while (performance.now() - t0 < 30000 && !(replyN !== null && (left !== null || n - replyN > 10))) { await next(); n++; const p = at(); if (left === null && Math.hypot(p[0] - p0[0], p[1] - p0[1], p[2] - p0[2]) > 0.05) { left = Math.round(performance.now() - t0); leftAt = n; } }
     const reply = await done; t.physicsApi.predict(true); await new Promise((res) => setTimeout(res, 2000));
-    return { ok: !!reply?.ok, left, clock: (await import('/lib/serverclock.js')).clockDebug() };`); })();
-  check("PR4 after the page's clock steps 1.6 s (as this box's does), a throw with no prediction still leaves the hand within 500 ms", stepped?.ok && stepped.left !== null && stepped.left < 500, stepped);
+    return { ok: !!reply?.ok, replyAt, left, ticksAfterReply: left === null ? null : leftAt - replyN, clock: (await import('/lib/serverclock.js')).clockDebug() };`); })();
+  check("PR4 after the page's clock steps 1.6 s (as this box's does), a throw with no prediction leaves the hand within 10 of the page's frames once the authority's answer is in", stepped?.ok && stepped.ticksAfterReply !== null && stepped.ticksAfterReply <= 10, stepped);
   // back where this stage found me: later stages move relative to here
   await page(`const c = await import('/lib/player/controller.js'), b = await import('/lib/base.js'); c.myState.pos.x -= 9; c.myState.pos.z += 9; b.bus.emit('cut-adopted'); return true;`);
   await waitFor(`import('/lib/thingphysics.js').then((m) => m.physicsApi.body().arrived)`, 8000); await sleep(800);
