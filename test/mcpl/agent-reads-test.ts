@@ -163,6 +163,12 @@ try {
     answer = async () => new Response(vrm);
     const after = await HeadlessBody.create("http://skel.test", "store/slow.vrm");
     check("...and nor is one that timed out", slow === null && after !== null, `${slow} then ${after}`);
+    { const logged: string[] = [], realError = console.error;
+      console.error = (...a: unknown[]) => { logged.push(a.map(String).join(" ")); };
+      try { answer = async () => new Response("busy", { status: 503 }); await HeadlessBody.create("http://skel.test", "store/once.vrm"); }
+      finally { console.error = realError; answer = async () => new Response(vrm); }
+      const lines = logged.filter((l) => l.includes("store/once.vrm"));
+      check("a skeleton read the server answered 503 is logged once, not also as a body that will slump (#392 r2 3)", lines.length === 1 && !/slump/.test(lines[0]), JSON.stringify(logged)); }
     // G2-061: the skeleton is the server's file at that version: another server's file of the same path is read from
     // that server, and an avatar-updated event (invalidateBodyAsset) has it read again
     seen.length = 0;

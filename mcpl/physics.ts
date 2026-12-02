@@ -302,10 +302,12 @@ const skeletons = new WeakMap<object, Promise<Record<string, any> | null>>();
 
 async function skeletonFor(httpBase: string, avatarPath: string): Promise<Record<string, any> | null> {
   const key = `${httpBase}/library/${avatarPath}`;
-  const g = await gltfFor(httpBase, avatarPath).catch((e) => {
+  let g;
+  try { g = await gltfFor(httpBase, avatarPath); }
+  catch (e) {
     console.error(`[physics] couldn't read ${key} for its skeleton (asked again next time):`, (e as Error).message);
     return null;
-  });
+  }
   if (!g) { console.error(`[physics] ${key} has no model this door can read a skeleton from (no such file, or not a GLB) — this body will slump`); return null; }
   let P = skeletons.get(g);
   if (!P) skeletons.set(g, P = skeletonOf(g, key));
