@@ -135,6 +135,8 @@ console.log("a mounted link's own motion and openable, in its parent's frame");
   check("an open sliding door mounted in a turned frame slides along the frame's axes", slidIn.ok && near3(slidIn.pos, [8, 0, 1]) && near(slidIn.yaw, -Math.PI / 2), show(slidIn));
   const lid = at("chest", view({ chest: { pos: [10, 0, 0], yaw: 0, pivot: { pos: [-0.5, 0, 0] }, openable: { open: true, angle: Math.PI / 2, part: "lid" } } }));
   check("an openable that moves a part of the model leaves the thing where it stands", lid.ok && near3(lid.pos, [10, 0, 0]) && near(lid.yaw, 0), show(lid));
+  const blank = at("door", view({ door: { pos: [10, 0, 0], yaw: 0, pivot: { pos: [-0.5, 0, 0] }, openable: { open: true, angle: Math.PI / 2, part: "" } } }));
+  check("an openable with an empty part name opens the whole thing, as the browser reads it", blank.ok && near3(blank.pos, [9.5, 0, -0.5]) && near(blank.yaw, Math.PI / 2), show(blank));
   const bob = effectiveWorldTransform("bob", view({ frame: { pos: [0, 0, 0], yaw: 0 }, bob: { pos: [0, 0, 0], yaw: 0, motion: { type: "oscillate", axis: [0, 1, 0], amp: 0.5, period: 4, t0: 0 } } }, { bob: { to: "frame", offset: [1, 0, 0], q: qX90 } }), 1000);
   check("a motion that doesn't turn keeps a pitched mount's rotation", bob.ok && near3(bob.pos, [1, 0.5, 0]) && sameTurn(bob.quat, qX90), show(bob));
 }

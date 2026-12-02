@@ -291,7 +291,7 @@ export class AgentGround {
 
   private openPosed(id: string, e: Entity | undefined): Entity | undefined {
     const o = (e as any)?.openable;
-    if (!e || !o || typeof o !== "object" || o.open !== true || typeof o.part === "string" || this.a.mounts.has(id)) return e;
+    if (!e || !o || typeof o !== "object" || o.open !== true || o.part || this.a.mounts.has(id)) return e;
     const f = this.a.eff(id, this.a.serverNow());
     return f.ok ? { ...e, pos: f.pos, yaw: f.yaw, q: f.quat } : e;
   }

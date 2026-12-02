@@ -63,7 +63,7 @@ const ownSwing = (e: any, base: { pos: number[]; yaw: number; q?: number[] }, s3
     return { ok: true, pos: r.pos, quat: r.quat, yaw: r.yaw, moving: typeof motion.part !== "string" ? String(motion.type) : null };
   }
   const o = e?.openable;
-  if (!o || typeof o !== "object" || Array.isArray(o) || o.open !== true || typeof o.part === "string" || e.livePose) return null;
+  if (!o || typeof o !== "object" || Array.isArray(o) || o.open !== true || o.part || e.livePose) return null;
   const p = openPose(base, o, 1, pivot ?? [0, 0, 0], s3);
   if (!fin3(p.pos) || !fin4(p.q)) return { ok: false, why: "openable produced a non-finite transform" };
   return { ok: true, pos: p.pos, quat: p.q, yaw: yawOfQuat(p.q), moving: null };
