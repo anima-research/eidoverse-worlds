@@ -401,6 +401,17 @@ try {
     answer = async (u) => u.endsWith("/animations") ? Response.json({ clips: [] }) : new Response("no", { status: 404 });
     await clips.load("sit").catch(() => {}); await clips.load("lie").catch(() => {});
     check("a clip roster answered with JSON that isn't a list is kept as empty: asked once for two clips (bot #392 28)", seen.filter((x) => x.url.endsWith("/animations")).length === 1, JSON.stringify(seen.map((x) => x.url))); }
+  for (const status of [408, 429]) {
+    const { PoseClips } = await import("../../mcpl/pose-clips.ts");
+    const clips = new PoseClips(`http://roster${status}.test`);
+    seen.length = 0;
+    answer = async (u) => u.endsWith("/animations") ? new Response("later", { status }) : new Response("no", { status: 404 });
+    await clips.load("sit").catch(() => {});
+    answer = async (u) => u.endsWith("/animations") ? Response.json([{ name: "sit_laying_on_ground", path: "custom/lie.vrma" }]) : new Response("no", { status: 404 });
+    await clips.load("lie").catch(() => {});
+    check(`a clip roster answered ${status} is asked again by the next clip, which reads the world's path for it (#392 r2 2)`,
+      seen.filter((x) => x.url.endsWith("/animations")).length === 2 && seen.some((x) => x.url.endsWith("/library/custom/lie.vrma")), JSON.stringify(seen.map((x) => x.url)));
+  }
 } finally {
   globalThis.fetch = realFetch;
 }
