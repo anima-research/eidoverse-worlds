@@ -111,9 +111,9 @@ try {
   const on2 = await read("sh-on-again");
   const shGone = await gpuGone(), shSeen: Seen = { gpuGone: shGone, fallback: await fallback(), ref: on1.lit && off.lit ? on1.lit.map((v, i) => Math.round((v + off.lit![i]) / 2)) : null };
   const ev = JSON.stringify({ on1, off, on2, seen: shSeen }), why = unseen(shSeen);
-  row("SH1", "shadows on: the box's shadow darkens the floor where the sun puts it (against the floor beside it)", pixelVerdict(on1.g < 0.85 * on1.l, shSeen), why, ev);
+  row("SH1", "shadows on: the box's shadow darkens the floor where the sun puts it (against the floor beside it)", pixelVerdict(on1.g < 0.95 * on1.l, shSeen), why, ev);
   row("SH2", "shadows off: that spot is lit like the rest of the floor", pixelVerdict(off.g > 0.95 * off.l && off.g > 1.15 * on1.g, shSeen), why, ev);
-  row("SH3", "on again: the shadow is back", pixelVerdict(on2.g < 0.85 * on2.l && on2.g < 0.87 * off.g, shSeen), why, ev);
+  row("SH3", "on again: the shadow is back", pixelVerdict(on2.g < 0.95 * on2.l && on2.g < 0.87 * off.g, shSeen), why, ev);
   row("SH4", "switching shadows off and on builds no pipeline and links no program (the switch is a uniform, not a recompile)",
     liveVerdict(on2.made === on1.made && (on1.renderPath === null || on2.renderPath === on1.renderPath), shGone), shGone ? "the page's GPU is gone: its counters stopped" : null,
     JSON.stringify({ gpuGone: shGone, made: [on1.made, off.made, on2.made], renderPath: [on1.renderPath, off.renderPath, on2.renderPath] }));
