@@ -622,6 +622,13 @@ try {
   check("...and someone else's says only that nothing was read",
     perched.error === "nothing of perch's body was read, since their seat can't be placed: unknown id (not a thing, and not mounted)", perched.error);
   rider.close();
+  { const fake = Bun.serve({ port: 0, fetch: (req, s) => (s.upgrade(req) ? undefined : new Response("ws only", { status: 400 })),
+      websocket: { message(ws) { ws.send(JSON.stringify({ type: "warned", by: "fern", reason: "mind the language" })); } } });
+    const moss: any = new WorldAgent({ url: `ws://127.0.0.1:${fake.port}/ws`, name: "moss", world: "w" });
+    moss.connect().catch(() => {});
+    const warned = await tryUntil("the warning reaches the inbox", () => moss.inbox.some((i: any) => `${i.who} ${i.text}` === "fern warned you: mind the language"), { ms: 3000 });
+    moss.close(); fake.stop(true);
+    check("a moderator's warning reaches an agent's inbox, by whom and why", !!warned, JSON.stringify(moss.inbox)); }
 
   console.log("\nREACH");
   check("reach with no target shows the forms",
