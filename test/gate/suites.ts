@@ -71,6 +71,7 @@ export const SUITES: [string, string, number][] = [ // name, file, tail lines to
   ["water-preview", "water/preview-check.ts", 1], // preview.ts uploads the manifest's effects before its batch, as import.ts --apply does
   ["level-dive", "water/level-dive-check.ts", 1], // a real browser in the lake: C dives, looking down with W dives, surfacing hands back to the float
   ["water-cross", "water/crossing-pipelines-check.ts", 1], // #306: crossing the water level makes no new render pipeline after the first time (band, fog, background), and the sky's fog still reaches above it
+  ["render-real", "client/render-real-check.ts", 1], // in headless Chromium: shadows off and on take a real shadow off the floor and back and build nothing; a first-person snapshot looks from another body's eyes, its own body left out
   ["toast-group", "client/toast-group-test.ts", 1],   // load failures of one kind are one toast counting the things; dismissed, that kind stays quiet (happy-dom)
   ["avatar", "client/avatar-test.ts", 1], // the avatar rig: clip timing, seat-blend slot, a lowering clip under a limp body (upstream #282/#283)
   ["locomotion-clip", "client/locomotion-clip-test.mjs", 1], // the controller's clip-selection policy (#196), on the real module
@@ -426,6 +427,7 @@ export const SUITES: [string, string, number][] = [ // name, file, tail lines to
   ["lamp-skin", "client/lamp-skin-test.mjs", 1], // a lamp inside a skinned body is located through the skeleton
   ["point-shadow-leak", "client/point-shadow-leak-test.mjs", 1], // the casting lamp's shadow frees its NodeBuilders (three r186 pins them) and draws the same shadow (pointshadow.js)
   ["transmission", "client/transmission-test.mjs", 1], // a transmissive glTF material becomes a node material with its transmission, ior and thickness; nothing else is upgraded
+  ["avatar-lamp", "client/avatar-lamp-test.mjs", 1], // a body's lamp: one owner per body across a swap, dispose restores the authored glow (an authored 0 too), only a tier patch dirties slot assignment
   ["body-shadow-gate", "client/body-shadow-gate-test.mjs", 1], // only a lamped body (or the own-body pref) casts and receives; a remote never casts
   ["frames-layout", "client/frames-layout-test.ts", 1], // the frames and panels layout
   ["lantern", "client/lantern-test.ts", 1], // the lantern (commandbar.js): the keys' contract on the real module and the real action registry
@@ -466,6 +468,7 @@ export const SUITES: [string, string, number][] = [ // name, file, tail lines to
   ["door-admit-revoke", "mcpl/door-admit-revoke-test.ts", 1], // the MCPL door's admit() asks for the credential again: a token revoked, expired or narrowed while the dial waits on /access admits nobody and takes over no session
   ["mutant-anchors", "gate/mutant-anchors-check.ts", 1], // every mutant table's find text occurs exactly once in its file (static: reads the tables, runs no mutant; #333 H1)
   ["wp5-verdict", "water/wp5-verdict-test.ts", 1], // water-cross's WP5 verdict on synthetic evidence: its negative controls, no browser
+  ["render-real-verdict", "client/render-real-verdict-test.ts", 1], // render-real's verdicts on synthetic evidence: "not observable" only on a gone GPU or a fallback adapter's black reference, never a pass
   ["actionbar", "client/actionbar-test.ts", 1], // the action bar (actionbar.js): nine tiles, whole-tile snapping, postures on the desktop body and at VR entry
   ["aux-binding", "server/aux-binding-test.ts", 1], // B1 (#57): an aux leg binds to the primary's identity authority, or it does not attach
   ["keepalive", "server/keepalive-test.ts", 1], // the MCPL door's keepalive tolerates a thinking agent: missed pongs survive, a reap only after the full grace
@@ -502,7 +505,7 @@ export const CORE = ["kernel", "trig", "laws", "engine", "normative", "gov-reser
 // every suite that launches a Chromium (directly, through playwright, or through test/harness/harness.ts scratchBench). The
 // gate checks this list against the files themselves (browserLauncher), so a new browser suite can't hide in MAIN:
 // a host without Chromium would fail it there, and a host with one would run Chromes it didn't budget for.
-export const BROWSER = ["browser", "clone-discard", "comps-parity", "world-card", "level-dive", "water-cross", "client", "refusedjoin", "client-b2", "build-client", "access-panel", "lock-strength", "swim-lists", "shiplist-probe", "xss-probe", "party-probe", "colour-picker", "vrmic-exec", "xr-nullfb", "client-tools", "harness", "point-shadow-leak"];
+export const BROWSER = ["browser", "clone-discard", "comps-parity", "world-card", "level-dive", "water-cross", "render-real", "client", "refusedjoin", "client-b2", "build-client", "access-panel", "lock-strength", "swim-lists", "shiplist-probe", "xss-probe", "party-probe", "colour-picker", "vrmic-exec", "xr-nullfb", "client-tools", "harness", "point-shadow-leak"];
 export const laneOf = (name: string): Lane => (CORE.includes(name) ? "core" : BROWSER.includes(name) ? "browser" : "main");
 // the order the gate runs them: core (in CORE's order), then main, then browser
 export const ORDER = [...CORE, ...SUITES.map(([n]) => n).filter((n) => laneOf(n) === "main"), ...SUITES.map(([n]) => n).filter((n) => laneOf(n) === "browser")];

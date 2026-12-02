@@ -202,7 +202,7 @@
   "bare-wait": 15
  },
  "test/protocol/shiplist-probe.ts": {
-  "bare-wait": 138
+  "bare-wait": 119
  },
  "test/protocol/simckpt-check.ts": {
   "own-ok": 1

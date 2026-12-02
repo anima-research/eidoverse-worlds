@@ -587,6 +587,7 @@ time.
 | lamp-slot-policy | main | `test/client/lamp-slot-policy-test.mjs` | bun | 0.5 s | 180 s |
 | lamp-skin | main | `test/client/lamp-skin-test.mjs` | bun | 0.3 s | 180 s |
 | transmission | main | `test/client/transmission-test.mjs` | bun | 0.5 s | 180 s |
+| avatar-lamp | main | `test/client/avatar-lamp-test.mjs` | bun | 0.3 s | 180 s |
 | body-shadow-gate | main | `test/client/body-shadow-gate-test.mjs` | bun | 0.3 s | 180 s |
 | frames-layout | main | `test/client/frames-layout-test.ts` | bun | 1 s | 180 s |
 | lantern | main | `test/client/lantern-test.ts` | bun | 1 s | 180 s |
@@ -625,6 +626,7 @@ time.
 | door-admit-revoke | main | `test/mcpl/door-admit-revoke-test.ts` | bun | ? | 300 s |
 | mutant-anchors | main | `test/gate/mutant-anchors-check.ts` | bun | ? | 300 s |
 | wp5-verdict | main | `test/water/wp5-verdict-test.ts` | bun | ? | 300 s |
+| render-real-verdict | main | `test/client/render-real-verdict-test.ts` | bun | 0.2 s | 180 s |
 | actionbar | main | `test/client/actionbar-test.ts` | bun | ? | 300 s |
 | aux-binding | main | `test/server/aux-binding-test.ts` | bun | ? | 300 s |
 | keepalive | main | `test/server/keepalive-test.ts` | bun | 15 s | 180 s |
@@ -654,6 +656,7 @@ time.
 | gpu-noise | main | `test/harness/gpu-noise-test.ts` | bun | ? | 300 s |
 | level-dive | browser | `test/water/level-dive-check.ts` | Chromium | ? | 300 s |
 | water-cross | browser | `test/water/crossing-pipelines-check.ts` | Chromium | 60 s | 300 s |
+| render-real | browser | `test/client/render-real-check.ts` | Chromium | 60 s | 300 s |
 | browser | browser | `test/protocol/browser-check.ts` | Chromium | 1.5 s | 180 s |
 | client | browser | `test/protocol/client-check.ts` | Chromium | 60 s | 300 s |
 | refusedjoin | browser | `test/protocol/refusedjoin-check.ts` | Chromium | 150 s | 750 s |
