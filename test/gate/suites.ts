@@ -135,7 +135,8 @@ export const SUITES: [string, string, number][] = [ // name, file, tail lines to
   ["scheduler", "client/scheduler-test.ts", 1], // the one loader (scheduler.js): lanes, priorities, a slow cosmetic job never blocks the rest
   ["editor-range", "shared/editor-range-test.ts", 1], // D4a: the editor writes what was typed inside the door's range, and refuses outside it with nothing sent
   ["editschema", "shared/editschema-test.ts", 1], // the Inspector's schema: rows, edit ops, locks; it sat outside the gate and a stale lock expectation hid there since recut B2 (found 10-21)
-  ["worldentity", "shared/worldentity-test.ts", 1], // the world entity @world (worldentity.js) and the Build tab's memory (edit/tabs.js)
+  ["worldentity", "shared/worldentity-test.ts", 1], // the world entity @world (worldentity.js)
+  ["edit-tabs", "client/edit-tabs-test.ts", 1], // the Build tab's memory (edit/tabs.js): Build the first time, then the tab last used
   ["layers", "shared/layers-test.ts", 1], // a thing's selection layer (shared/layers.js), by default and by a builder's word
   ["selection", "client/selection-test.ts", 1], // one selection store (edit/selection.js) and its listener
   ["parts", "client/parts-test.ts", 1], // sub-object motion: motion.js's part tier

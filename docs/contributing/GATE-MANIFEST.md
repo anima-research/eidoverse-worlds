@@ -322,6 +322,7 @@ time.
 | editor-range | main | `test/shared/editor-range-test.ts` | bun | 0.3 s | 180 s |
 | editschema | main | `test/shared/editschema-test.ts` | bun | 0.5 s | 180 s |
 | worldentity | main | `test/shared/worldentity-test.ts` | bun | 1.4 s | 180 s |
+| edit-tabs | main | `test/client/edit-tabs-test.ts` | bun | ? | 300 s |
 | layers | main | `test/shared/layers-test.ts` | bun | 0.2 s | 180 s |
 | selection | main | `test/client/selection-test.ts` | bun | 0.2 s | 180 s |
 | parts | main | `test/client/parts-test.ts` | bun | 0.2 s | 180 s |
