@@ -259,6 +259,16 @@ try {
       !st.ok && st.status === 503 && lateTries === 0, JSON.stringify({ st, lateTries, ms: Date.now() - t0 }));
     clearLock();
 
+    writeFileSync(join(seatsDir, ".write-lock"), JSON.stringify({ pid: process.pid, nonce: "held-live", ts: Date.now() }));
+    const wall = Date.now, live = new SeatStore(OPT, LIB, {}, { lockTimeoutMs: 200 }); let calls = 0;
+    Date.now = () => wall() - (calls++ ? 3000 : 0);
+    const w0 = performance.now(); let back: any;
+    try { back = live.propose(profile("seatdummy"), "clock-stepped"); } finally { Date.now = wall; }
+    const waited = performance.now() - w0;
+    check("G2-074 a wall clock stepped back 3 s while a live holder keeps the lock doesn't stretch the 200 ms wait",
+      !back.ok && back.status === 503 && waited < 2000, JSON.stringify({ back, waited: Math.round(waited) }));
+    clearLock();
+
     corpse("corpse-2");
     let raced = false;
     const pb = new SeatStore(OPT, LIB, {}, { lockTimeoutMs: 200, lockFs: { renameSync: (from: any, to: any) => {

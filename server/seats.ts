@@ -89,7 +89,7 @@ export class SeatStore {
   }
 
   private acquireLock(): boolean {
-    const deadline = Date.now() + this.lockTimeoutMs;
+    const deadline = performance.now() + this.lockTimeoutMs;
     const nonce = `${process.pid}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
     mkdirDurable(this.dir);
     for (;;) {
@@ -114,7 +114,7 @@ export class SeatStore {
             this.putBack(tomb);
           } catch { }
         }
-        if (Date.now() >= deadline) return false;
+        if (performance.now() >= deadline) return false;
         Bun.sleepSync(25);
       }
     }
