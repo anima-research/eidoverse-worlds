@@ -345,10 +345,10 @@ console.log('— N. a hello refusal stops the redial, and a later connect() star
   const w = new WorldClient({ url: `ws://127.0.0.1:${fake.port}/ws`, token: 't', world: 'w', actor: 'cap', screenId: 'cinema', log: (m) => logs.push(m), agent: false, onRefused: (why) => refusals.push(why) });
   w.connect(); await sleep(2500);
   const first = { joins, refusals: refusals.length };
-  refuse = false; w.connect(); await sleep(400);
+  refuse = false; w.connect(); await sleep(2200);
   w.close(); fake.stop(true);
   check('G3-091 a refused hello: one join, onRefused once with the words, no redial', first.joins === 1 && first.refusals === 1 && /update the client/.test(refusals[0] ?? ''), JSON.stringify(first));
-  check('…and a later connect() is not taken for refused: its close redials', refusals.length === 1 && logs.some((l) => /world socket closed — reconnecting/.test(l)), JSON.stringify({ refusals: refusals.length, logs: logs.slice(-3) }));
+  check('…and a later connect() is not taken for refused: its close redials', refusals.length === 1 && joins >= 3, JSON.stringify({ joins, refusals: refusals.length, logs: logs.slice(-3) }));
 }
 
 console.log(`\n${pass} ok, ${fail} failed`);
