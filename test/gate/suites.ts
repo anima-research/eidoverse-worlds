@@ -84,6 +84,7 @@ export const SUITES: [string, string, number][] = [ // name, file, tail lines to
   ["plateanchor", "client/plateanchor-test.ts", 1], // where a nameplate hangs (plateanchor.js, as avatar.js calls it)
   ["flight", "client/flight-test.ts", 1], // flight T1–T8's physical portions and the determinism proof
   ["firstperson-plate", "client/firstperson-plate-test.ts", 1], // first person hides your own nameplate
+  ["typing-pill", "client/typing-pill-test.ts", 1], // a relayed typing frame puts the pill over that body for its window (net.js → nameplate.js)
   ["bodyscale", "client/bodyscale-test.ts", 1], // a body's chosen size and nameplate lift: the wire, receipt clamps, the server fence, the avatar's plate
   ["worn-name", "client/worn-name-test.mjs", 1], // an avatar-worn payload names the same body in both its shapes (wornNameOf)
   ["avatar-perf", "server/avatar-perf-test.ts", 1], // the avatar loupe rank's server half: POST /thumb?perf= validates, re-ranks, merges meta.json; the roster withholds a stale version

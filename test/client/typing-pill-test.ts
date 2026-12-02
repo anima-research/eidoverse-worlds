@@ -1,0 +1,61 @@
+// typing-pill-test — a relayed typing frame reaches the page's pill: net.js's dispatch of {type: "typing", id} sets the
+// remote body's nameplate (avatar.js setTyping → nameplate.js setTyping), and the plate's per-frame step draws the pill
+// for that window and takes it down after. The door's side (mcpl/typing-relay.ts) is typing-relay-test's.
+//
+//   BUN_RUNTIME_TRANSPILER_CACHE_PATH=0 bun test/client/typing-pill-test.ts
+import { fileURLToPath } from "node:url";
+import { plugin } from "bun";
+import { stubResolve } from "../harness/stub.ts";
+const here = (f: string) => fileURLToPath(new URL(f, import.meta.url));
+plugin({
+  name: "typing-pill-stubs",
+  setup(b) {
+    stubResolve(b, /^(\.\.?\/)+core\.js$/, () => ({ path: here("../stubs/core-stub.mjs") }));
+    stubResolve(b, /^(\.\.?\/)+assets\.js$/, () => ({ path: here("../stubs/assets-stub.mjs") }));
+    stubResolve(b, /^(\.\.?\/)+(render\/)?loadwork\.js$/, () => ({ path: here("../stubs/loadwork-stub.mjs") }));
+  },
+});
+import { GlobalRegistrator } from "@happy-dom/global-registrator";
+import { suite } from "../gate/suite.ts";
+GlobalRegistrator.register();
+globalThis.fetch = (() => new Promise(() => {})) as any;
+const ctx2d = new Proxy({}, { get: () => () => {} });
+(HTMLCanvasElement.prototype as any).getContext = () => ctx2d;
+
+const { THREE } = await import("../stubs/core-stub.mjs") as any;
+const { Avatar } = await import("../../client/lib/avatar/avatar.js");
+const { Nameplate } = await import("../../client/lib/avatar/nameplate.js");
+const net: any = await import("../../client/lib/net.js");
+
+const S = suite("typing-pill");
+const check = (name: string, ok: unknown, detail?: unknown) => S.check(name, ok, detail);
+
+// a remote body: the real Avatar's setTyping and the real Nameplate's, on a plate whose placement (measured against a
+// rig, plateanchor-test's) is held still
+const remoteBody = (id: string) => {
+  const a: any = Object.assign(Object.create(Avatar.prototype), { id, root: new THREE.Object3D() });
+  const label = new THREE.Sprite(new THREE.SpriteMaterial());
+  a.plate = Object.assign(Object.create(Nameplate.prototype), { a, label, bubble: null, typing: null, _typingUntil: 0, _typingDrawAt: 0, _ownClear: 0,
+    _placePlate() {}, _liftPlateForView() {} });
+  a.root.add(label);
+  return a;
+};
+const bo = remoteBody("bo"), mine = remoteBody("me");
+const remotes = new Map<string, any>([["bo", { avatar: bo }], ["me", { avatar: mine }]]);
+net.wireNet({ participants: { remotes } });
+net.net.myId = "me";
+const pill = (a: any, now: number) => { a.plate.update(1 / 60, now); return !!a.plate.typing?.visible; };
+
+const t0 = performance.now();
+check("(setup) no frame yet: no pill", !pill(bo, t0));
+net._dispatch({ type: "typing", id: "bo", to: null });
+const t1 = performance.now();
+check("a relayed typing frame puts the pill up over that body", pill(bo, t1), JSON.stringify({ until: bo.plate._typingUntil, typing: !!bo.plate.typing }));
+check("…and keeps it up for the frame's window (4 s)", pill(bo, t1 + 3900));
+check("…then takes it down when no frame renews it", !pill(bo, t1 + 4100));
+net._dispatch({ type: "typing", id: "bo", to: null, state: "mic" });
+check("a frame with state mic shows the mic pill", pill(bo, performance.now()) && bo.plate._typingState === "mic", bo.plate._typingState);
+net._dispatch({ type: "typing", id: "me", to: null });
+check("your own relayed frame draws no pill over your body (the world echoes it)", !pill(mine, performance.now()) && mine.plate._typingUntil === 0, String(mine.plate._typingUntil));
+
+S.done();
