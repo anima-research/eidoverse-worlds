@@ -841,6 +841,11 @@ await C("DF14", "inside valueCheck and resolve an alias is its name throughout: 
     const note = (r.notes ?? []).find((x: any) => x.field === "t0");
     out.t0note = { r: why(r), note, pass: r.ok && note?.component === "example.org/sound" }; }
   return [Object.values(out).every((x: any) => x.pass), failing(out)]; }, { "terrain-feature": ["example.org/terrain-feature"], grass: ["example.org/grass"], transform: ["example.org/transform"], sound: ["example.org/sound"] }));
+// the protocol's measure verb gives a thing's size only; the parts list is the agent's measure tool, or /geom (bot #388 3)
+await C("DF15", "a keyed motion's bad node is refused with a fix that names where the parts list is (the agent's measure tool, GET /geom), not the measure verb", () => {
+  const W = world(); mk(W); const r = W.call("set", { id: "box", component: "motion:arm", value: { type: "spin", axis: [0, 1, 0], degPerSec: 10, node: "n".repeat(300) } });
+  const fix = r.refused?.fix ?? "";
+  return [!r.ok && r.refused.code === "shape" && /measure tool/.test(fix) && fix.includes("GET /geom?world=<world>&id=<id>") && !/measure \{id\}/.test(fix), { r: why(r), fix }]; });
 await C("DF9", "M0: a mis-keyed picture, sound or material with a link nobody may fetch, or a mis-keyed transform the door would rewrite, is refused first for its key, in the same words as schemaRefusal", () => {
   const W = world(); mk(W); const out: any = {};
   for (const [c, value] of [["picture:x", { src: BAD_IMG }], ["sound:x", { src: "https://192.168.1.1/a.ogg" }], ["material:x", { node: "a", texture: BAD_IMG }], ["transform:x", { pos: "a" }]] as const) {
