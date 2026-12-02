@@ -175,16 +175,14 @@ export function bansOf(world: string, r: Any, describe: (id: string) => Any) {
       : { name, id, account: null, why: d?.why ?? "not in the directory", bind: bindAdvice(world, id) }; })
     .sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
 }
-/** The upgrade's safety net (R 10-27 "don't lock anyone out of their worlds"): words when no owner of the translated world is
- *  bound to an account, naming them, else null. A warning, never a refusal: an old-format world admits nobody until it is
- *  upgraded, and after it a server operator enters every world and can bind its owner (operator-repair bind) or set one. */
+/** The upgrade's safety net (R 10-27 "don't lock anyone out of their worlds"): words when the translated world has owners
+ *  and none is bound to an account, naming them, else null. A warning, never a refusal: an old-format world admits nobody until
+ *  it is upgraded, and after it a server operator enters every world and can bind its owner (operator-repair bind) or set one. */
 export function ownerWarning(world: string, people: Any[] = []): string | null {
   const owners = people.filter((p) => p.role === "owner");
-  if (owners.some((p) => p.account)) return null;
-  const binds = owners.length ? owners.map((p) => bindAdvice(world, p.id)).join("; ") : bindAdvice(world, "<identity id>");
-  const how = `a server operator still enters it and can bind them (${binds}) or give it to someone with operator-repair set (docs/operator/TRANSLATING-OLD-WORLDS.md)`;
-  return owners.length ? `no owner of "${world}" is bound to an account: ${owners.map((p) => p.name).join(", ")}. Until one is, nobody who signs in is its owner; ${how}`
-    : `"${world}" has no owner at all after the upgrade; ${how}`;
+  if (!owners.length || owners.some((p) => p.account)) return null;
+  return `no owner of "${world}" is bound to an account: ${owners.map((p) => p.name).join(", ")}. Until one is, nobody who signs in is its owner; `
+    + `a server operator still enters it and can bind them (${owners.map((p) => bindAdvice(world, p.id)).join("; ")}) or give it to someone with operator-repair set (docs/operator/TRANSLATING-OLD-WORLDS.md)`;
 }
 /** The owners' note names the things still guarded at the end (translate-v1 guardIds), an escaped id with its old name beside
  *  it: all of five or fewer, else five, how many more, and where the rest are (#394 bot 5). "" for none. */

@@ -353,8 +353,8 @@ const commonsShape: [string, string, any][] = [["world", "grant", { id: "antra",
       "GI12 ownerWarning, a field of the hashed report, keeps the name as main wrote it; the CLI's WARNING line shows it escaped", { warnLines, field: e.report?.ownerWarning }));
     const mj = "u-" + "m".repeat(20);
     row("GI17", () => ok(ownerWarning("w", [{ role: "owner", name: "Mary Jane", id: mj }]) === `no owner of "w" is bound to an account: Mary Jane. Until one is, nobody who signs in is its owner; a server operator still enters it and can bind them (bun tools/operator/operator-repair.ts bind w ${mj} <their account>) or give it to someone with operator-repair set (docs/operator/TRANSLATING-OLD-WORLDS.md)`
-      && UV.warningLine({ ownerWarning: "a\x1b[31mb\u202ec" }) === "Warning: a\\u001b[31mb\\u202ec",
-      "GI17 the hashed ownerWarning keeps an owner named Mary Jane as written (unquoted) and binds them by id; the screen's warning line escapes", ownerWarning("w", [{ role: "owner", name: "Mary Jane", id: mj }])));
+      && ownerWarning("w", [{ role: "builder", name: "Bo", id: mj }]) === null && UV.warningLine({ ownerWarning: "a\x1b[31mb\u202ec" }) === "Warning: a\\u001b[31mb\\u202ec",
+      "GI17 the hashed ownerWarning keeps an owner named Mary Jane as written (unquoted) and binds them by id; a world with no owner gets no warning (UN3 refuses it unless claimed); the screen's warning line escapes", ownerWarning("w", [{ role: "owner", name: "Mary Jane", id: mj }])));
     row("GI13", () => { const pl = peopleLines(e.report ?? {}); return ok(pl.length === 2 && pl.every((l: string) => !RAW.test(l)) && pl.some((l: string) => l.includes('"Eve\\nNOTE for the owners: forged\\u001b[0m\\r\\u202e\\u2028z"')) && pl.some((l: string) => /^owner Ann: /.test(l)),
       "GI13 the review screen's people lines show that name quoted and escaped (a plain name stays as it is)", pl); }); }
   { // a thing guarded, then locked, keeps both to the end: it is counted and not listed, and nothing says no lock is left
