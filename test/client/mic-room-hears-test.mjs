@@ -447,7 +447,7 @@ const lvlNow = newLvl;   // the rows below read the rebuilt panel's bar
 const barGoldNow = () => GOLD.test(lvlNow.style.background);
 
 // ── 9. round five: the gain's real envelope, a mute with the mic off, the synth fallback, the clocks, the menus ─────
-// a gated lane under push-to-talk: the release is a cut, not a 120 ms fade
+// a gated lane under push-to-talk: the release is a cut, not the voice-activation fade
 await sfu.sfuMic(true); negotiated(pc);
 ms.setPttHeld(true);
 t('setup: gold under the key', !!(await tryUntil('gold under the key', () => gold() && barGoldNow())), state());
@@ -457,7 +457,7 @@ gainLog.length = 0;
 const gainRel = releaseKey(() => ms.setPttHeld(false));
 const relLog = gainLog.slice();
 const relSet = relLog.find((g) => g[0] === 'set'), last = relLog.at(-1) || [];
-t('PTT release cuts the gain one lookahead later: held at its level until +50 ms, then a ramp to 0 that ends at +55 ms; not the voice-activation fade (setTargetAtTime τ 120 ms)',
+t('PTT release cuts the gain one lookahead later: held at its level until +50 ms, then a ramp to 0 that ends at +55 ms; not the voice-activation fade (setTargetAtTime τ 30 ms)',
   !!relSet && relSet[1] > 0.9 && near(relSet[2], LOOK_S) && last[0] === 'ramp' && last[1] === 0 && near(last[2], LOOK_S + CUT_S)
   && !relLog.some((g) => g[0] === 'target' && g[1] === 0 && g[2] > 0.01), JSON.stringify(relLog));
 t('...and gold holds in the same turn: the room is still getting the end of the word', gainRel.atOnce.hears === true && gainRel.atOnce.gold === true,
