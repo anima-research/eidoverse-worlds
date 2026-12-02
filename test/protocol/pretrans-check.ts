@@ -222,17 +222,20 @@ await C("K8", "no account subject is written wherever it sits (PROTOCOL §9.2): 
     && TV1.accountIn(plain.out) === null && TV1.accountIn(mapped.out) === null && TV1.accountIn(log.map((e) => ({ kind: "request", verb: "imported", body: { verb: e.verb, args: e.args } })))?.path === "body.args.sub"
     && signKept(plain) && signKept(mapped) && !asked.some((s) => [SIGN.sub, SIGN.menuSub].includes(s)),
     { plain: { leaked: leaked(plain), placer: pp, binding: pb, sign: sign(plain) }, mapped: { leaked: leaked(mapped), placer: mp, binding: mb, grant: act(mapped, "grant", "janus"), janus, sign: sign(mapped) }, asked, accountIn: typeof TV1.accountIn }]; });
-await C("K9", "K8 through the writer with the real identity mapper (translateV1World): the written log carries no account, the one person the log knows by an account is one identity holding it (their grant's role, their placer, their binding's author), the sign's sub is kept, and no identity is minted from it", async () => {
+const translated = async (tag: string, rows: any[], { roles, under = "" }: { roles?: any; under?: string } = {}) => {
   const { translateV1World } = await imp("tools/import-v1/world.ts");
-  const W = scratch("k9"), src = path.join(W, "old"); fs.mkdirSync(src, { recursive: true });
+  const W = scratch(tag), src = path.join(W, under, "old"); fs.mkdirSync(src, { recursive: true });
+  fs.writeFileSync(path.join(src, "log.jsonl"), [{ seq: 0, ts: 1, actor: "world", verb: "genesis", args: { v: 2, dialect: "eidoverse-log", ...(roles && { roles }) } }, ...rows].map((e) => JSON.stringify(e)).join("\n") + "\n");
+  const r = translateV1World(src, path.join(W, under, "new"));
+  const text = fs.readFileSync(path.join(W, under, "new", "world.jsonl"), "utf8");
+  return { W, r, text, lines: text.split("\n").filter(Boolean).map((l: string) => JSON.parse(l)) };
+};
+await C("K9", "K8 through the writer with the real identity mapper (translateV1World): the written log carries no account, the one person the log knows by an account is one identity holding it (their grant's role, their placer, their binding's author), the sign's sub is kept, and no identity is minted from it", async () => {
   const SRC = "sha256:" + "d".repeat(64), SIGN = { title: "The Inn", sub: "rooms upstairs", menuSub: "soup today" };
-  fs.writeFileSync(path.join(src, "log.jsonl"), [{ seq: 0, ts: 1, actor: "world", verb: "genesis", args: { v: 2, dialect: "eidoverse-log" } },
-    { seq: 1, ts: 2, actor: "world", verb: "grant", args: { id: "Ann", role: "owner", gen: true, sub: "human:discord:42" } },
+  const { r, text, lines } = await translated("k9", [{ seq: 1, ts: 2, actor: "world", verb: "grant", args: { id: "Ann", role: "owner", gen: true, sub: "human:discord:42" } },
     { seq: 2, ts: 3, actor: "Ann", verb: "spawn", args: { id: "lamp_1", lib: "a.glb", pos: [1, 0, 1], placer: { id: "Ann", sub: "human:discord:42" } } },
     { seq: 3, ts: 4, actor: "Ann", verb: "behavior", args: { id: "bell", src: SRC, bySub: "human:discord:42" } },
-    { seq: 4, ts: 5, actor: "Ann", verb: "comp", args: { id: "lamp_1", type: "sign", data: SIGN } }].map((e) => JSON.stringify(e)).join("\n") + "\n");
-  const r = translateV1World(src, path.join(W, "new"));
-  const text = fs.readFileSync(path.join(W, "new", "world.jsonl"), "utf8"); const lines = text.split("\n").filter(Boolean).map((l: string) => JSON.parse(l));
+    { seq: 4, ts: 5, actor: "Ann", verb: "comp", args: { id: "lamp_1", type: "sign", data: SIGN } }]);
   const ann = Object.entries<any>(r.planned).filter(([, e]) => (e.subs ?? []).includes("human:discord:42")).map(([id]) => id);
   const minted = Object.values<any>(r.planned).filter((e) => (e.subs ?? []).some((s: string) => [SIGN.sub, SIGN.menuSub].includes(s)));
   const args = (verb: string) => lines.find((e: any) => e.kind === "request" && e.verb === "imported" && e.body?.verb === verb)?.body?.args;
@@ -243,17 +246,13 @@ await C("K9", "K8 through the writer with the real identity mapper (translateV1W
     && binding?.author === ann[0] && JSON.stringify(args("comp")?.data) === JSON.stringify(SIGN) && JSON.stringify(signed) === JSON.stringify(SIGN) && !minted.length,
     { ann, planned: r.planned, placer: args("spawn")?.placer, bySub: args("behavior")?.bySub, binding, sign: [args("comp")?.data, signed], leaked: /human:discord/.test(text) }]; });
 await C("K10", "an account in a value that nothing beside it names is resolved by the account alone (translateV1World's mapper): a sign of antra's naming someone else's account moves neither antra's later acts nor antra's role to that person, and the other person's identity takes no name from antra", async () => {
-  const { translateV1World } = await imp("tools/import-v1/world.ts");
-  const W = scratch("k10"), src = path.join(W, "old"); fs.mkdirSync(src, { recursive: true });
-  fs.writeFileSync(path.join(src, "log.jsonl"), [{ seq: 0, ts: 1, actor: "world", verb: "genesis", args: { v: 2, dialect: "eidoverse-log" } },
+  const { r, text, lines } = await translated("k10", [
     // antra is known by name only (no account in this log), so nothing but her name joins her acts and her role
     { seq: 1, ts: 2, actor: "world", verb: "grant", args: { id: "antra", role: "owner", gen: true } },
     { seq: 2, ts: 3, actor: "antra", verb: "spawn", args: { id: "board_1", lib: "a.glb", pos: [0, 0, 0] } },
     // a guestbook line: whose account it holds isn't the writer's, and nothing beside it says whose
     { seq: 3, ts: 4, actor: "antra", verb: "comp", args: { id: "board_1", type: "guestbook", data: { line: "thanks for visiting", ownerSub: "human:discord:9" } } },
-    { seq: 4, ts: 5, actor: "antra", verb: "spawn", args: { id: "lamp_1", lib: "a.glb", pos: [1, 0, 1] } }].map((e) => JSON.stringify(e)).join("\n") + "\n");
-  const r = translateV1World(src, path.join(W, "new"));
-  const text = fs.readFileSync(path.join(W, "new", "world.jsonl"), "utf8"); const lines = text.split("\n").filter(Boolean).map((l: string) => JSON.parse(l));
+    { seq: 4, ts: 5, actor: "antra", verb: "spawn", args: { id: "lamp_1", lib: "a.glb", pos: [1, 0, 1] } }]);
   const idHolding = (s: string) => Object.entries<any>(r.planned).filter(([, e]) => (e.subs ?? []).includes(s)).map(([id]) => id);
   const antra = Object.entries<any>(r.planned).filter(([, e]) => e.name === "antra").map(([id]) => id), other = idHolding("human:discord:9");
   const after = lines.find((e: any) => e.kind === "request" && e.verb === "imported" && e.body?.verb === "spawn" && e.body.args?.id === "lamp_1");
@@ -263,10 +262,8 @@ await C("K10", "an account in a value that nothing beside it names is resolved b
     { antra, other, after: after?.actor, planned: r.planned, roles: Object.keys(w).filter((k) => k.startsWith("roles:")) }]; });
 
 await C("K11", "a name is joined to an account only where v1's server wrote the pair: a builder's data pairing the owner's name with the builder's account, and a behaviour whose own `by` names the owner, move neither the owner's later acts nor the owner's role, and the builder's identity takes no name from them; the builder's placer and both bindings, one sent with by: door, are the builder's", async () => {
-  const { translateV1World } = await imp("tools/import-v1/world.ts");
-  const W = scratch("k11"), src = path.join(W, "old"); fs.mkdirSync(src, { recursive: true });
   const BOB = "human:discord:77", SRC = "sha256:" + "e".repeat(64);
-  fs.writeFileSync(path.join(src, "log.jsonl"), [{ seq: 0, ts: 1, actor: "world", verb: "genesis", args: { v: 2, dialect: "eidoverse-log" } },
+  const { r, text, lines } = await translated("k11", [
     // Ann is known by name only: nothing in this log gives her an account
     { seq: 1, ts: 2, actor: "world", verb: "grant", args: { id: "Ann", role: "owner", gen: true } },
     { seq: 2, ts: 3, actor: "world", verb: "grant", args: { id: "bob", role: "builder", gen: true, sub: BOB } },
@@ -277,9 +274,7 @@ await C("K11", "a name is joined to an account only where v1's server wrote the 
     { seq: 5, ts: 6, actor: "bob", verb: "behavior", args: { id: "bell", src: SRC, by: "Ann", bySub: BOB } },
     { seq: 6, ts: 6, actor: "bob", verb: "behavior", args: { id: "gong", src: SRC, by: "door", bySub: BOB } },
     { seq: 7, ts: 7, actor: "Ann", verb: "spawn", args: { id: "lamp_1", lib: "a.glb", pos: [1, 0, 1] } },
-    { seq: 8, ts: 8, actor: "world", verb: "grant", args: { id: "Ann", role: "owner", gen: true } }].map((e) => JSON.stringify(e)).join("\n") + "\n");
-  const r = translateV1World(src, path.join(W, "new"));
-  const text = fs.readFileSync(path.join(W, "new", "world.jsonl"), "utf8"); const lines = text.split("\n").filter(Boolean).map((l: string) => JSON.parse(l));
+    { seq: 8, ts: 8, actor: "world", verb: "grant", args: { id: "Ann", role: "owner", gen: true } }]);
   const ann = Object.entries<any>(r.planned).filter(([, e]) => e.name === "Ann").map(([id]) => id);
   const bob = Object.entries<any>(r.planned).filter(([, e]) => (e.subs ?? []).includes(BOB)).map(([id]) => id);
   const spawn = (id: string) => lines.find((e: any) => e.kind === "request" && e.verb === "imported" && e.body?.verb === "spawn" && e.body.args?.id === id);
@@ -294,15 +289,9 @@ await C("K11", "a name is joined to an account only where v1's server wrote the 
     { ann, bob, planned: r.planned, lamp: spawn("lamp_1")?.actor, placer: spawn("board_1")?.body?.args?.placer, authors, roles: Object.fromEntries(Object.entries<any>(w).filter(([k]) => k.startsWith("roles:")).map(([k, v]) => [k, v?.role])), roleDeletes }]; });
 
 await C("K12", "an old genesis whose roles carry an account translates (translateV1World): the translated act's copy of it holds the person's id where the account was, and the role and the person's acts are that one identity", async () => {
-  const { translateV1World } = await imp("tools/import-v1/world.ts");
-  const W = scratch("k12"), src = path.join(W, "old"); fs.mkdirSync(src, { recursive: true });
   const ANN = "human:discord:42";
-  fs.writeFileSync(path.join(src, "log.jsonl"), [{ seq: 0, ts: 1, actor: "world", verb: "genesis", args: { v: 2, dialect: "eidoverse-log", roles: { Ann: { role: "owner", sub: ANN } } } },
-    { seq: 1, ts: 2, actor: "Ann", verb: "spawn", args: { id: "lamp_1", lib: "a.glb", pos: [1, 0, 1] } }].map((e) => JSON.stringify(e)).join("\n") + "\n");
-  let r: any, threw: string | null = null;
-  try { r = translateV1World(src, path.join(W, "new")); } catch (e: any) { threw = String(e?.message ?? e); }
+  const { r, text, lines, threw } = await translated("k12", [{ seq: 1, ts: 2, actor: "Ann", verb: "spawn", args: { id: "lamp_1", lib: "a.glb", pos: [1, 0, 1] } }], { roles: { Ann: { role: "owner", sub: ANN } } }).catch((e: any) => ({ threw: String(e?.message ?? e) }));
   if (threw) return [false, { threw }];
-  const text = fs.readFileSync(path.join(W, "new", "world.jsonl"), "utf8"); const lines = text.split("\n").filter(Boolean).map((l: string) => JSON.parse(l));
   const ann = Object.entries<any>(r.planned).filter(([, e]) => (e.subs ?? []).includes(ANN)).map(([id]) => id);
   const from = lines.find((e: any) => e.kind === "request" && e.verb === "translated")?.body?.from;
   const spawn = lines.find((e: any) => e.kind === "request" && e.verb === "imported" && e.body?.verb === "spawn");
@@ -311,18 +300,14 @@ await C("K12", "an old genesis whose roles carry an account translates (translat
     { ann, from: from?.roles, spawn: spawn?.actor, planned: r.planned, leaked: /human:discord/.test(text) }]; });
 
 await C("K13", "a component named as an account is (ownerSub) whose whole value is an account (translateV1World): the account reaches neither the state nor the old comp request, and the writer's check reads a change's op and an old comp request of that shape", async () => {
-  const { translateV1World } = await imp("tools/import-v1/world.ts");
-  const W = scratch("k13"), src = path.join(W, "old"); fs.mkdirSync(src, { recursive: true });
   const ANN = "human:discord:42";
-  fs.writeFileSync(path.join(src, "log.jsonl"), [{ seq: 0, ts: 1, actor: "world", verb: "genesis", args: { v: 2, dialect: "eidoverse-log" } },
-    { seq: 1, ts: 2, actor: "world", verb: "grant", args: { id: "Ann", role: "owner", gen: true, sub: ANN } },
+  const { r, text, lines, threw } = await translated("k13", [{ seq: 1, ts: 2, actor: "world", verb: "grant", args: { id: "Ann", role: "owner", gen: true, sub: ANN } },
     { seq: 2, ts: 3, actor: "Ann", verb: "spawn", args: { id: "lamp_1", lib: "a.glb", pos: [1, 0, 1] } },
     { seq: 3, ts: 4, actor: "Ann", verb: "comp", args: { id: "lamp_1", type: "ownerSub", data: ANN } },
     { seq: 4, ts: 5, actor: "Ann", verb: "comp", args: { id: "lamp_1", type: "menuSub", data: "soup today" } },
     // a v1 name that is itself an escape (x-- and ownerSub's hex): read the one way the writer's check reads it, so dropped, not refused
-    { seq: 5, ts: 6, actor: "Ann", verb: "comp", args: { id: "lamp_1", type: "x--" + Buffer.from("ownerSub", "utf8").toString("hex"), data: ANN } }].map((e) => JSON.stringify(e)).join("\n") + "\n");
-  let r: any; try { r = translateV1World(src, path.join(W, "new")); } catch (e: any) { return [false, { threw: String(e?.message ?? e).slice(0, 300) }]; }
-  const text = fs.readFileSync(path.join(W, "new", "world.jsonl"), "utf8"); const lines = text.split("\n").filter(Boolean).map((l: string) => JSON.parse(l));
+    { seq: 5, ts: 6, actor: "Ann", verb: "comp", args: { id: "lamp_1", type: "x--" + Buffer.from("ownerSub", "utf8").toString("hex"), data: ANN } }]).catch((e: any) => ({ threw: String(e?.message ?? e) }));
+  if (threw) return [false, { threw: threw.slice(0, 300) }];
   const ann = Object.entries<any>(r.planned).filter(([, e]) => (e.subs ?? []).includes(ANN)).map(([id]) => id);
   const comps = lines.filter((e: any) => e.kind === "request" && e.verb === "imported" && e.body?.verb === "comp").map((e: any) => e.body.args);
   const lamp = FOLD.fold(FOLD.readLog(text)).entities?.[TV1.enc("lamp_1")]?.c ?? {};
@@ -340,26 +325,16 @@ await C("K13", "a component named as an account is (ownerSub) whose whole value 
     { ann, comps, lamp: Object.keys(lamp), names, seen, leaked: /human:discord/.test(text) }]; });
 
 await C("K14", "a private server's local: account is an account (translateV1World): a placer's local: sub reaches no value, and is its person's identity", async () => {
-  const { translateV1World } = await imp("tools/import-v1/world.ts");
-  const W = scratch("k14"), src = path.join(W, "old"); fs.mkdirSync(src, { recursive: true });
-  fs.writeFileSync(path.join(src, "log.jsonl"), [{ seq: 0, ts: 1, actor: "world", verb: "genesis", args: { v: 2, dialect: "eidoverse-log" } },
-    { seq: 1, ts: 2, actor: "Ann", verb: "spawn", args: { id: "lamp_1", lib: "a.glb", pos: [0, 0, 0], placer: { id: "Ann", sub: "local:ann" } } }].map((e) => JSON.stringify(e)).join("\n") + "\n");
-  const r = translateV1World(src, path.join(W, "new"));
-  const text = fs.readFileSync(path.join(W, "new", "world.jsonl"), "utf8"); const lines = text.split("\n").filter(Boolean).map((l: string) => JSON.parse(l));
+  const { r, text, lines } = await translated("k14", [{ seq: 1, ts: 2, actor: "Ann", verb: "spawn", args: { id: "lamp_1", lib: "a.glb", pos: [0, 0, 0], placer: { id: "Ann", sub: "local:ann" } } }]);
   const ann = Object.entries<any>(r.planned).filter(([, e]) => (e.subs ?? []).includes("local:ann")).map(([id]) => id);
   const spawn = lines.find((e: any) => e.kind === "request" && e.verb === "imported" && e.body?.verb === "spawn");
   return [ann.length === 1 && spawn?.body?.args?.placer?.sub === ann[0] && !/local:ann/.test(text) && TV1.accountIn([{ seq: 3, args: { placer: { id: "x", sub: "local:x" } } }])?.seq === 3,
     { ann, placer: spawn?.body?.args?.placer, planned: r.planned, leaked: /local:ann/.test(text) }]; });
 
 await C("K15", "a person v1 knew by an aid1 account is one identity (translateV1World): a genesis role keyed by the account, and acts whose placer the server stamped with it, land on the one id, and no copy keeps the account, as a key or a value", async () => {
-  const { translateV1World } = await imp("tools/import-v1/world.ts");
-  const W = scratch("k15"), src = path.join(W, "old"); fs.mkdirSync(src, { recursive: true });
   const ZED = "aid1:iss:zed";
-  fs.writeFileSync(path.join(src, "log.jsonl"), [{ seq: 0, ts: 1, actor: "world", verb: "genesis", args: { v: 2, dialect: "eidoverse-log", roles: { [ZED]: { role: "builder" } } } },
-    { seq: 1, ts: 2, actor: "zed", verb: "spawn", args: { id: "lamp_1", lib: "a.glb", pos: [0, 0, 0], placer: { id: "zed", sub: ZED } } },
-    { seq: 2, ts: 3, actor: "zed", verb: "spawn", args: { id: "lamp_2", lib: "a.glb", pos: [1, 0, 0] } }].map((e) => JSON.stringify(e)).join("\n") + "\n");
-  const r = translateV1World(src, path.join(W, "new"));
-  const text = fs.readFileSync(path.join(W, "new", "world.jsonl"), "utf8"); const lines = text.split("\n").filter(Boolean).map((l: string) => JSON.parse(l));
+  const { r, text, lines } = await translated("k15", [{ seq: 1, ts: 2, actor: "zed", verb: "spawn", args: { id: "lamp_1", lib: "a.glb", pos: [0, 0, 0], placer: { id: "zed", sub: ZED } } },
+    { seq: 2, ts: 3, actor: "zed", verb: "spawn", args: { id: "lamp_2", lib: "a.glb", pos: [1, 0, 0] } }], { roles: { [ZED]: { role: "builder" } } });
   const zeds = Object.entries<any>(r.planned).filter(([, e]) => e.name === "zed" || (e.subs ?? []).includes(ZED)).map(([id]) => id);
   const spawns = lines.filter((e: any) => e.kind === "request" && e.verb === "imported" && e.body?.verb === "spawn").map((e: any) => e.actor);
   const from = lines.find((e: any) => e.kind === "request" && e.verb === "translated")?.body?.from;
@@ -368,17 +343,12 @@ await C("K15", "a person v1 knew by an aid1 account is one identity (translateV1
     { zeds, planned: r.planned, spawns, from: from?.roles, leaked: text.includes(ZED) }]; });
 
 await C("K16", "a ban keyed by an account that the old fold lowercased is that account's person (translateV1World): a role and a ban keyed by aid1:issuer:Alice are one identity, its case restored, and a ban's own {id, sub} joins the banned name to its account before any act is read", async () => {
-  const { translateV1World } = await imp("tools/import-v1/world.ts");
-  const W = scratch("k16"), src = path.join(W, "old"); fs.mkdirSync(src, { recursive: true });
   const ALICE = "aid1:issuer:Alice", CAROL = "human:discord:55";
-  fs.writeFileSync(path.join(src, "log.jsonl"), [{ seq: 0, ts: 1, actor: "world", verb: "genesis", args: { v: 2, dialect: "eidoverse-log" } },
-    { seq: 1, ts: 2, actor: "world", verb: "grant", args: { id: ALICE, role: "builder", gen: true } },
+  const { r, text, lines } = await translated("k16", [{ seq: 1, ts: 2, actor: "world", verb: "grant", args: { id: ALICE, role: "builder", gen: true } },
     { seq: 2, ts: 3, actor: "world", verb: "ban", args: { id: ALICE, reason: "spam" } },
     // Carol acts before the ban the server filed with her account: her acts and the ban are one identity
     { seq: 3, ts: 4, actor: "Carol", verb: "spawn", args: { id: "lamp_1", lib: "a.glb", pos: [0, 0, 0] } },
-    { seq: 4, ts: 5, actor: "world", verb: "ban", args: { id: "Carol", sub: CAROL } }].map((e) => JSON.stringify(e)).join("\n") + "\n");
-  const r = translateV1World(src, path.join(W, "new"));
-  const text = fs.readFileSync(path.join(W, "new", "world.jsonl"), "utf8"); const lines = text.split("\n").filter(Boolean).map((l: string) => JSON.parse(l));
+    { seq: 4, ts: 5, actor: "world", verb: "ban", args: { id: "Carol", sub: CAROL } }]);
   const holding = (s: string) => Object.entries<any>(r.planned).filter(([, e]) => (e.subs ?? []).includes(s)).map(([id]) => id);
   const alice = holding(ALICE), carol = holding(CAROL), lower = holding(ALICE.toLowerCase());
   const w = FOLD.fold(FOLD.readLog(text)).entities?.["@world"]?.c ?? {};
@@ -388,20 +358,15 @@ await C("K16", "a ban keyed by an account that the old fold lowercased is that a
     { alice, lower, carol, planned: r.planned, spawn: spawn?.actor, keys: Object.keys(w).filter((k) => /roles:|bans:/.test(k)) }]; });
 
 await C("K17", "an old request names a person by their account (translateV1World): a grant, ban and unban keyed by an account carry the person's id, not the account, and a top-level sub joins its id only on a grant or a ban: a comp sent with {id: <someone's name>, sub: <own account>} moves no one", async () => {
-  const { translateV1World } = await imp("tools/import-v1/world.ts");
-  const W = scratch("k17"), src = path.join(W, "old"); fs.mkdirSync(src, { recursive: true });
   const ZOE = "human:discord:61", BOB = "human:discord:77";
-  fs.writeFileSync(path.join(src, "log.jsonl"), [{ seq: 0, ts: 1, actor: "world", verb: "genesis", args: { v: 2, dialect: "eidoverse-log" } },
-    { seq: 1, ts: 2, actor: "world", verb: "grant", args: { id: "Ann", role: "owner", gen: true } },
+  const { r, text, lines } = await translated("k17", [{ seq: 1, ts: 2, actor: "world", verb: "grant", args: { id: "Ann", role: "owner", gen: true } },
     { seq: 2, ts: 3, actor: "world", verb: "grant", args: { id: ZOE, role: "builder", gen: true } },
     { seq: 3, ts: 4, actor: "world", verb: "ban", args: { id: ZOE, reason: "spam" } },
     { seq: 4, ts: 5, actor: "world", verb: "unban", args: { id: ZOE } },
     { seq: 5, ts: 6, actor: "world", verb: "grant", args: { id: "bob", role: "builder", gen: true, sub: BOB } },
     { seq: 6, ts: 7, actor: "bob", verb: "spawn", args: { id: "board_1", lib: "a.glb", pos: [0, 0, 0] } },
     { seq: 7, ts: 8, actor: "bob", verb: "comp", args: { id: "Ann", sub: BOB, type: "guestbook", data: { line: "hi" } } },
-    { seq: 8, ts: 9, actor: "Ann", verb: "spawn", args: { id: "lamp_1", lib: "a.glb", pos: [1, 0, 1] } }].map((e) => JSON.stringify(e)).join("\n") + "\n");
-  const r = translateV1World(src, path.join(W, "new"));
-  const text = fs.readFileSync(path.join(W, "new", "world.jsonl"), "utf8"); const lines = text.split("\n").filter(Boolean).map((l: string) => JSON.parse(l));
+    { seq: 8, ts: 9, actor: "Ann", verb: "spawn", args: { id: "lamp_1", lib: "a.glb", pos: [1, 0, 1] } }]);
   const holding = (a: string) => Object.entries<any>(r.planned).filter(([, e]) => (e.subs ?? []).includes(a)).map(([id]) => id);
   const zoe = holding(ZOE), bob = holding(BOB), ann = Object.entries<any>(r.planned).filter(([, e]) => e.name === "Ann").map(([id]) => id);
   const acts = (verb: string) => lines.filter((e: any) => e.kind === "request" && e.verb === "imported" && e.body?.verb === verb);
@@ -411,14 +376,9 @@ await C("K17", "an old request names a person by their account (translateV1World
     && !/human:discord/.test(text) && TV1.accountIn([{ seq: 9, body: { verb: "grant", args: { id: ZOE } } }])?.path === "body.args.id",
     { zoe, ann, bob, planned: r.planned, ids: ["grant", "ban", "unban"].map((v) => acts(v).map((e: any) => e.body.args?.id)), lamp: lamp?.actor, comp: acts("comp")[0]?.body?.args }]; });
 await C("K18", "the pairs v1's server stamped join a name to its account before any act is read (translateV1World): acts by a name before the light that carries its account, its only stamp, are that one identity", async () => {
-  const { translateV1World } = await imp("tools/import-v1/world.ts");
-  const W = scratch("k18"), src = path.join(W, "old"); fs.mkdirSync(src, { recursive: true });
   const DEE = "human:discord:88";
-  fs.writeFileSync(path.join(src, "log.jsonl"), [{ seq: 0, ts: 1, actor: "world", verb: "genesis", args: { v: 2, dialect: "eidoverse-log" } },
-    { seq: 1, ts: 2, actor: "dee", verb: "spawn", args: { id: "lamp_1", lib: "a.glb", pos: [0, 0, 0] } },
-    { seq: 2, ts: 3, actor: "dee", verb: "light", args: { id: "glow_1", pos: [1, 2, 1], color: "#ffcc88", placer: { id: "dee", sub: DEE } } }].map((e) => JSON.stringify(e)).join("\n") + "\n");
-  const r = translateV1World(src, path.join(W, "new"));
-  const text = fs.readFileSync(path.join(W, "new", "world.jsonl"), "utf8"); const lines = text.split("\n").filter(Boolean).map((l: string) => JSON.parse(l));
+  const { r, text, lines } = await translated("k18", [{ seq: 1, ts: 2, actor: "dee", verb: "spawn", args: { id: "lamp_1", lib: "a.glb", pos: [0, 0, 0] } },
+    { seq: 2, ts: 3, actor: "dee", verb: "light", args: { id: "glow_1", pos: [1, 2, 1], color: "#ffcc88", placer: { id: "dee", sub: DEE } } }]);
   const dee = Object.entries<any>(r.planned).filter(([, e]) => e.name === "dee" || (e.subs ?? []).includes(DEE)).map(([id]) => id);
   const actors = lines.filter((e: any) => e.kind === "request" && e.verb === "imported").map((e: any) => e.actor);
   const light = lines.find((e: any) => e.kind === "request" && e.verb === "imported" && e.body?.verb === "light");
@@ -450,13 +410,8 @@ await C("K19", "with no identity mapper (the pure translation), every account is
     && from?.roles?.Ann?.sub === ID && from?.roles?.[ID]?.role === "builder" && !Object.keys(from?.roles ?? {}).includes(ANN),
     { leaked: ptext.split("\n").filter((l: string) => l.includes(ANN)).map((l: string) => l.slice(0, 200)), personArgs, ledger, lamp: Object.keys(lamp), both, from: from?.roles }]; });
 await C("K20", "a person whose name begins local: is a name, not an account (translateV1World): a private server's local: account is one only where an account sits (a sub), so 'local:ann' keeps their acts on one named identity with no account", async () => {
-  const { translateV1World } = await imp("tools/import-v1/world.ts");
-  const W = scratch("k20"), src = path.join(W, "old"); fs.mkdirSync(src, { recursive: true });
-  fs.writeFileSync(path.join(src, "log.jsonl"), [{ seq: 0, ts: 1, actor: "world", verb: "genesis", args: { v: 2, dialect: "eidoverse-log" } },
-    { seq: 1, ts: 2, actor: "world", verb: "grant", args: { id: "local:ann", role: "builder", gen: true } },
-    { seq: 2, ts: 3, actor: "local:ann", verb: "spawn", args: { id: "lamp_1", lib: "a.glb", pos: [0, 0, 0] } }].map((e) => JSON.stringify(e)).join("\n") + "\n");
-  const r = translateV1World(src, path.join(W, "new"));
-  const text = fs.readFileSync(path.join(W, "new", "world.jsonl"), "utf8"); const lines = text.split("\n").filter(Boolean).map((l: string) => JSON.parse(l));
+  const { r, text, lines } = await translated("k20", [{ seq: 1, ts: 2, actor: "world", verb: "grant", args: { id: "local:ann", role: "builder", gen: true } },
+    { seq: 2, ts: 3, actor: "local:ann", verb: "spawn", args: { id: "lamp_1", lib: "a.glb", pos: [0, 0, 0] } }]);
   const ann = Object.entries<any>(r.planned).filter(([, e]) => e.name === "local:ann").map(([id]) => id);
   const w = FOLD.fold(FOLD.readLog(text)).entities?.["@world"]?.c ?? {};
   const spawn = lines.find((e: any) => e.kind === "request" && e.verb === "imported" && e.body?.verb === "spawn");
@@ -491,11 +446,8 @@ await C("K21", "the sweep's independent reading agrees with the translator on ac
   return [p.status === 0 && counted && / lossy 0,/.test(out) && !fails.length && ann.length === 1 && got === ann[0], { status: p.status, counted, fails: fails.slice(0, 4), tail: out.slice(-400), ann, got }]; });
 
 await C("K22", "a ban's key, which the old fold lowercased, is the person it names whatever case its sender typed (translateV1World): 'ann' banned after 'Ann' was granted bans Ann, an account granted as written and banned and unbanned in lowercase is one identity, a name only its ban gives keeps its case, as does an account only an unban names, and a name two bans spell differently is neither spelling", async () => {
-  const { translateV1World } = await imp("tools/import-v1/world.ts");
-  const W = scratch("k22"), src = path.join(W, "old"); fs.mkdirSync(src, { recursive: true });
   const ALICE = "aid1:issuer:Alice";
-  fs.writeFileSync(path.join(src, "log.jsonl"), [{ seq: 0, ts: 1, actor: "world", verb: "genesis", args: { v: 2, dialect: "eidoverse-log" } },
-    { seq: 1, ts: 2, actor: "world", verb: "grant", args: { id: "Ann", role: "owner", gen: true } },
+  const { r, text, lines } = await translated("k22", [{ seq: 1, ts: 2, actor: "world", verb: "grant", args: { id: "Ann", role: "owner", gen: true } },
     { seq: 2, ts: 3, actor: "Ann", verb: "spawn", args: { id: "lamp_1", lib: "a.glb", pos: [0, 0, 0] } },
     { seq: 3, ts: 4, actor: "world", verb: "ban", args: { id: "ann", reason: "spam" } },
     { seq: 4, ts: 5, actor: "world", verb: "grant", args: { id: ALICE, role: "builder", gen: true } },
@@ -505,9 +457,7 @@ await C("K22", "a ban's key, which the old fold lowercased, is the person it nam
     // an account only an unban names keeps its case; a name two bans spell differently is neither spelling
     { seq: 8, ts: 9, actor: "world", verb: "unban", args: { id: "aid1:issuer:Bob" } },
     { seq: 9, ts: 10, actor: "world", verb: "ban", args: { id: "Kit", reason: "spam" } },
-    { seq: 10, ts: 11, actor: "world", verb: "ban", args: { id: "KIT", reason: "spam" } }].map((e) => JSON.stringify(e)).join("\n") + "\n");
-  const r = translateV1World(src, path.join(W, "new"));
-  const text = fs.readFileSync(path.join(W, "new", "world.jsonl"), "utf8"); const lines = text.split("\n").filter(Boolean).map((l: string) => JSON.parse(l));
+    { seq: 10, ts: 11, actor: "world", verb: "ban", args: { id: "KIT", reason: "spam" } }]);
   const named = (n: string) => Object.entries<any>(r.planned).filter(([, e]) => e.name === n).map(([id]) => id);
   const holding = (a: string) => Object.entries<any>(r.planned).filter(([, e]) => (e.subs ?? []).includes(a)).map(([id]) => id);
   const ann = named("Ann"), alice = holding(ALICE), zed = named("Zed");
@@ -521,32 +471,23 @@ await C("K22", "a ban's key, which the old fold lowercased, is the person it nam
     && Object.keys(r.planned).length === 5,
     { planned: r.planned, bans: Object.keys(w).filter((k) => k.startsWith("imported-bans:")), ban: ids("ban"), unban: ids("unban") }]; });
 await C("K22b", "an account granted with its durable subject and later banned by name alone (no sub, as the old fold banned) is one identity: the grant's role and the ban land on the same id, the one holding that subject (IM-I6, lost in the #333 trim)", async () => {
-  const { translateV1World } = await imp("tools/import-v1/world.ts");
-  const W = scratch("k22b"), src = path.join(W, "old"); fs.mkdirSync(src, { recursive: true });
-  fs.writeFileSync(path.join(src, "log.jsonl"), [{ seq: 0, ts: 1, actor: "world", verb: "genesis", args: { v: 2, dialect: "eidoverse-log" } },
-    { seq: 1, ts: 2, actor: "world", verb: "grant", args: { id: "Zed", role: "builder", sub: "human:discord:9" } },
+  const { r, text } = await translated("k22b", [{ seq: 1, ts: 2, actor: "world", verb: "grant", args: { id: "Zed", role: "builder", sub: "human:discord:9" } },
     { seq: 2, ts: 3, actor: "Zed", verb: "spawn", args: { id: "box", lib: "b.glb", pos: [0, 0, 0] } },
-    { seq: 3, ts: 4, actor: "world", verb: "ban", args: { id: "Zed", reason: "spam" } }].map((e) => JSON.stringify(e)).join("\n") + "\n");
-  const r = translateV1World(src, path.join(W, "new"));
-  const text = fs.readFileSync(path.join(W, "new", "world.jsonl"), "utf8");
+    { seq: 3, ts: 4, actor: "world", verb: "ban", args: { id: "Zed", reason: "spam" } }]);
   const w = FOLD.fold(FOLD.readLog(text)).entities?.["@world"]?.c ?? {};
   const role = Object.keys(w).filter((k) => k.startsWith("roles:")).map((k) => k.slice(6)), ban = Object.keys(w).filter((k) => k.startsWith("imported-bans:")).map((k) => k.slice(14));
   return [Object.keys(r.planned).length === 1 && role.length === 1 && ban.length === 1 && role[0] === ban[0] && (r.planned[role[0]]?.subs ?? []).includes("human:discord:9") && !/human:discord/.test(text),
     { planned: r.planned, role, ban }]; });
 await C("K23", "the snapshot oracle reads the translated world's people as the importer filed them (snapshot-oracle.ts whoFrom): a lowered ban key that is an account finds the account filed in its case; a person named 'local:ann' is the person of that name, not the local:ann account; and an account seen alone takes no name, so that person is their own identity", async () => {
-  const { translateV1World } = await imp("tools/import-v1/world.ts"); const OR = await imp("tools/import-v1/snapshot-oracle.ts");
-  const W = scratch("k23"), src = path.join(W, "worlds", "old"); fs.mkdirSync(src, { recursive: true });
+  const OR = await imp("tools/import-v1/snapshot-oracle.ts");
   const ALICE = "aid1:issuer:Alice";
-  fs.writeFileSync(path.join(src, "log.jsonl"), [{ seq: 0, ts: 1, actor: "world", verb: "genesis", args: { v: 2, dialect: "eidoverse-log" } },
-    { seq: 1, ts: 2, actor: "world", verb: "grant", args: { id: ALICE, role: "builder", gen: true } },
+  const { r, text, lines, W } = await translated("k23", [{ seq: 1, ts: 2, actor: "world", verb: "grant", args: { id: ALICE, role: "builder", gen: true } },
     { seq: 2, ts: 3, actor: "world", verb: "ban", args: { id: ALICE, reason: "spam" } },
     { seq: 3, ts: 4, actor: "Bea", verb: "spawn", args: { id: "lamp_1", lib: "a.glb", pos: [0, 0, 0] } },
     // the local:ann account, alone: a component that names it, with no name beside it
     { seq: 4, ts: 5, actor: "Bea", verb: "comp", args: { id: "lamp_1", type: "ownerSub", data: "local:ann" } },
     // someone whose name is local:ann
-    { seq: 5, ts: 6, actor: "local:ann", verb: "spawn", args: { id: "lamp_2", lib: "a.glb", pos: [1, 0, 0] } }].map((e) => JSON.stringify(e)).join("\n") + "\n");
-  const r = translateV1World(src, path.join(W, "worlds", "new"));
-  const text = fs.readFileSync(path.join(W, "worlds", "new", "world.jsonl"), "utf8"); const lines = text.split("\n").filter(Boolean).map((l: string) => JSON.parse(l));
+    { seq: 5, ts: 6, actor: "local:ann", verb: "spawn", args: { id: "lamp_2", lib: "a.glb", pos: [1, 0, 0] } }], { under: "worlds" });
   const holding = (a: string) => Object.entries<any>(r.planned).filter(([, e]) => (e.subs ?? []).includes(a)).map(([id]) => id);
   const alice = holding(ALICE), acct = holding("local:ann"), named = Object.entries<any>(r.planned).filter(([, e]) => e.name === "local:ann").map(([id]) => id);
   const lamp2 = lines.find((e: any) => e.kind === "request" && e.verb === "imported" && e.body?.verb === "spawn" && e.body.args?.id === "lamp_2");
@@ -583,27 +524,20 @@ await C("K24", "an account's place in a request is read as the scrub reads it (t
     { a, placer: act("spawn", "lamp_1")?.body?.args?.placer, light: act("light", "glow_1")?.body?.args?.placer, purePlacers, guest: comps[0], sub: [act("spawn", "board_1")?.body?.args?.sub, pure?.body?.args?.sub], ledger }]; });
 
 await C("K25", "the snapshot oracle's case fallback for a lowered account ban key takes only a single match and only a key with no sub of its own (snapshot-oracle.ts whoFrom): two accounts that differ only in case leave it unresolved, and an explicit sub is looked up as given", async () => {
-  const { translateV1World } = await imp("tools/import-v1/world.ts"); const OR = await imp("tools/import-v1/snapshot-oracle.ts");
-  const W = scratch("k25"), src = path.join(W, "worlds", "old"); fs.mkdirSync(src, { recursive: true });
-  fs.writeFileSync(path.join(src, "log.jsonl"), [{ seq: 0, ts: 1, actor: "world", verb: "genesis", args: { v: 2, dialect: "eidoverse-log" } },
-    { seq: 1, ts: 2, actor: "world", verb: "grant", args: { id: "aid1:issuer:Alice", role: "builder", gen: true } },
+  const OR = await imp("tools/import-v1/snapshot-oracle.ts");
+  const { r, W } = await translated("k25", [{ seq: 1, ts: 2, actor: "world", verb: "grant", args: { id: "aid1:issuer:Alice", role: "builder", gen: true } },
     { seq: 2, ts: 3, actor: "world", verb: "grant", args: { id: "aid1:issuer:ALICE", role: "builder", gen: true } },
-    { seq: 3, ts: 4, actor: "world", verb: "grant", args: { id: "aid1:issuer:Carol", role: "builder", gen: true } }].map((e) => JSON.stringify(e)).join("\n") + "\n");
-  const r = translateV1World(src, path.join(W, "worlds", "new"));
+    { seq: 3, ts: 4, actor: "world", verb: "grant", args: { id: "aid1:issuer:Carol", role: "builder", gen: true } }], { under: "worlds" });
   const o = OR.whoFrom(path.join(W, "worlds"));
   const got = { both: o.who("aid1:issuer:alice", { lowered: true }), given: o.who("someone", { sub: "aid1:issuer:carol", lowered: true }), carol: o.who("aid1:issuer:carol", { lowered: true }) };
   const carol = Object.entries<any>(r.planned).filter(([, e]) => (e.subs ?? []).includes("aid1:issuer:Carol")).map(([id]) => id);
   return [Object.keys(r.planned).length === 3 && /^\?unresolved:/.test(got.both) && /^\?unresolved:/.test(got.given) && carol.length === 1 && got.carol === carol[0] && o.unresolved.length === 2,
     { got, unresolved: o.unresolved, planned: r.planned }]; });
 await C("K26", "a grant and a ban keyed by an account beside the sub the server stamped, and a ban by someone named by their account (translateV1World): the grant's and ban's id is the person's id, as their sub is, and the ban's `by` is the banner's id; no account reaches the log", async () => {
-  const { translateV1World } = await imp("tools/import-v1/world.ts");
-  const W = scratch("k26"), src = path.join(W, "old"); fs.mkdirSync(src, { recursive: true });
   const A = "human:discord:42", B = "human:discord:44";
-  fs.writeFileSync(path.join(src, "log.jsonl"), [{ seq: 0, ts: 1, actor: "world", verb: "genesis", args: { v: 2, dialect: "eidoverse-log" } },
-    { seq: 1, ts: 2, actor: "world", verb: "grant", args: { id: A, role: "owner", gen: true, sub: A } },
-    { seq: 2, ts: 3, actor: A, verb: "ban", args: { id: B, reason: "spam", sub: B } }].map((e) => JSON.stringify(e)).join("\n") + "\n");
-  let r: any; try { r = translateV1World(src, path.join(W, "new")); } catch (e: any) { return [false, { threw: String(e?.message ?? e).slice(0, 300) }]; }
-  const text = fs.readFileSync(path.join(W, "new", "world.jsonl"), "utf8"); const lines = text.split("\n").filter(Boolean).map((l: string) => JSON.parse(l));
+  const { r, text, lines, threw } = await translated("k26", [{ seq: 1, ts: 2, actor: "world", verb: "grant", args: { id: A, role: "owner", gen: true, sub: A } },
+    { seq: 2, ts: 3, actor: A, verb: "ban", args: { id: B, reason: "spam", sub: B } }]).catch((e: any) => ({ threw: String(e?.message ?? e) }));
+  if (threw) return [false, { threw: threw.slice(0, 300) }];
   const holding = (s: string) => Object.entries<any>(r.planned).filter(([, e]) => (e.subs ?? []).includes(s)).map(([id]) => id);
   const a = holding(A), b = holding(B);
   const args = (verb: string) => lines.find((e: any) => e.kind === "request" && e.verb === "imported" && e.body?.verb === verb)?.body?.args;
