@@ -43,7 +43,6 @@ import { tryUntil, pause } from '../gate/wait.ts';
 
 const S = suite('captionbot');
 const check = (name: string, ok: boolean, detail = '') => S.check(name, ok, detail || undefined);
-const settle = (ms: number) => pause('The captioner works on its own 30 ms clock, so the rows wait out this window before they read its output.', ms);
 const RATE = 16_000;
 
 // ── the fake provider: one session per segment; commit() → a final ────────
@@ -86,7 +85,7 @@ async function run(script: (n: number, emit: (t: SttTranscript) => void) => void
   const f = framer(tap);
   for (const a of audio) f.write(a);
   f.end();
-  await settle((opts.settleMs ?? 30) * 6);
+  await tryUntil('The run\'s STT sessions are all committed and closed.', () => provider.sessions.length > 0 && provider.sessions.every((s) => s.committed && s.closed));
   return { out, provider, cap, tap };
 }
 
@@ -112,7 +111,7 @@ console.log('— B. revision doctrine —');
     setTimeout(() => emit({ utteranceId: `u${n}`, text: 'partial text, revised final, settled', final: true }), 5);   // before settle: replaces
     setTimeout(() => emit({ utteranceId: `u${n}`, text: 'too late', final: true }), 120);                              // after emission: dropped
   }, [tone(400), silence(600)], { settleMs: 30 });
-  await settle(200);
+  await tryUntil('A revision after emission counts as late.', () => cap.lateRevisions >= 1);
   check('a partial never becomes a caption; the settled final does', out.length === 1 && out[0].text === 'partial text, revised final, settled', JSON.stringify(out));
   check('a revision after emission is counted and dropped', cap.lateRevisions === 1 && out.length === 1, String(cap.lateRevisions));
 }
@@ -124,7 +123,6 @@ console.log('— B. revision doctrine —');
     emit({ utteranceId: `u${n}`, text: 'a partial that', final: false });
     emit({ utteranceId: `u${n}`, text: 'a partial that never lands', final: false });
   }, [tone(400), silence(600)], { settleMs: 30 });
-  await settle(150);
   check('partials with no final behind them never become a caption', out.length === 0, JSON.stringify(out));
 }
 
@@ -134,10 +132,12 @@ console.log('— B. revision doctrine —');
   const out: Caption[] = []; cap.onCaption((c) => out.push(c)); tap.attach(cap);
   const f = framer(tap); f.write(tone(400));
   const say = (t: SttTranscript) => provider.sessions[0]?.fns.forEach((fn) => fn(t));
-  say({ utteranceId: 'u1', text: 'first words', final: true }); await settle(90);
-  say({ utteranceId: 'u1', text: 'first words, revised', final: true }); await settle(90);
+  say({ utteranceId: 'u1', text: 'first words', final: true });
+  await tryUntil('The captioner turns the first final transcript into a caption.', () => out.length >= 1);
+  say({ utteranceId: 'u1', text: 'first words, revised', final: true });
+  await tryUntil('A revision of an emitted line counts as late.', () => cap.lateRevisions >= 1);
   const open = (cap as any).segment !== null;
-  f.write(silence(600)); f.end(); await settle(60);
+  f.write(silence(600)); f.end(); await tryUntil('The speech-to-text session for this test segment is closed.', () => provider.sessions[0]?.closed);
   check('G2-077 a revision of an emitted line while its segment is still open is counted and dropped, never a second caption', open && out.length === 1 && out[0].text === 'first words' && cap.lateRevisions === 1, `open ${open}, ${JSON.stringify(out)}, ${cap.lateRevisions} late`);
 }
 
@@ -147,9 +147,11 @@ console.log('— B. revision doctrine —');
   const out: Caption[] = []; cap.onCaption((c) => out.push(c)); tap.attach(cap);
   const f = framer(tap); f.write(tone(400));
   const say = (t: SttTranscript) => provider.sessions[0]?.fns.forEach((fn) => fn(t));
-  say({ utteranceId: 'u1', text: '  ', final: true }); await settle(90);
-  say({ utteranceId: 'u1', text: 'the words after all', final: true }); await settle(90);
-  f.write(silence(600)); f.end(); await settle(60);
+  say({ utteranceId: 'u1', text: '  ', final: true });
+  await tryUntil('An empty final transcript settles without producing a caption.', () => !(cap as any).segment?.pending.has('u1'));
+  say({ utteranceId: 'u1', text: 'the words after all', final: true });
+  await tryUntil('The final transcript with real words in it becomes a caption.', () => out.length >= 1);
+  f.write(silence(600)); f.end(); await tryUntil('The speech-to-text session for this test segment is closed.', () => provider.sessions[0]?.closed);
   check('an empty final that settles is no caption, and a later final of the same utterance with words still is one', out.length === 1 && out[0].text === 'the words after all' && cap.lateRevisions === 0, `${JSON.stringify(out)}, ${cap.lateRevisions} late`);
 }
 
@@ -170,10 +172,10 @@ console.log('— D. sealing —');
   // sealed) a revision of the same utterance and a brand-new final
   let late: ((t: SttTranscript) => void) | null = null;
   const { out, cap } = await run((n, emit) => { emit({ utteranceId: `u${n}`, text: 'first words', final: true }); late = emit; }, [tone(400), silence(600)], { settleMs: 30 });
-  await settle(30 * 10);   // past 8× settle: sealed
+  await pause('A segment seals itself 8 settle windows after it ends, and the test has no way to poll for that.', 30 * 10);
   late!({ utteranceId: 'u1', text: 'first words, revised', final: true });
   late!({ utteranceId: 'u1-b', text: 'a brand new final', final: true });
-  await settle(60);
+  await tryUntil('Both transcripts that arrive after the seal count as late.', () => cap.lateRevisions >= 2);
   check('one caption from the burst; a revision AND a new final after sealing are counted, never emitted', out.length === 1 && out[0].text === 'first words' && cap.lateRevisions === 2, `${out.length} captions, ${cap.lateRevisions} late`);
   check('the sealed segment holds nothing (its pending map and emitted set are cleared)', (cap as any).segment === null);
 }
@@ -207,7 +209,7 @@ console.log('— G. source loss is owned —');
   tap.attach({ onPcm() {}, onEnd() { ends++; } });
   const logs: string[] = [];
   const src = ffmpegSource('rtsp://nowhere/screen', tap, (m) => logs.push(m), { spawnFn, onReattach: () => reattaches++, minBackoffMs: 20, maxBackoffMs: 40 });
-  await tryUntil('The fake ffmpeg exits twice, so the source reattaches twice and its third child feeds the tap.', () => reattaches >= 2 && children.length >= 3 && tap.mediaTime > 0, { ms: 5000 });
+  await tryUntil('The audio source reattaches after both ffmpeg exits. Then the third ffmpeg process sends audio into the tap.', () => reattaches >= 2 && children.length >= 3 && tap.mediaTime > 0, { ms: 5000 });
   check('two unasked exits → two reattaches, each flushing the tap and resetting its clock', reattaches === 2 && ends === 2 && children.length === 3 && tap.mediaTime > 0 && tap.mediaTime < 0.1, `reattaches=${reattaches} ends=${ends} spawns=${children.length} mediaTime=${tap.mediaTime}`);
   check('…said out loud with the backoff', logs.filter((l) => /source lost; reattaching in/.test(l)).length === 2, JSON.stringify(logs));
   const before = children.length;
