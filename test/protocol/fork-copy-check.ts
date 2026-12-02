@@ -11,6 +11,7 @@
 //       with the version it holds: no restamp runs between the copy's acts (it runs at the fork's first act after)
 //   FC3 every act of the copy is fork-copy, and its change ops are the source's components exactly
 //   FC4 a world main stored with a keyed motion's node beside a look-at on that node (main compared keys) still forks
+//   FC5 a legacy world whose parent holds order (dropped: today's door strips it) forks with it
 // @ts-nocheck
 import "../harness/fixture-ids.ts";   // fixtures seed the ids they read (R 10-17: writers never choose ids)
 import fs from "node:fs";
@@ -153,6 +154,17 @@ ok(!bad.length, "FC1 a world holding any kind the authority fills in or stamps o
   ok(!refused.length && held["motion:foo"]?.node === "bar" && !!held["look-at:bar"] && r.ok && !differences(src.state(), copy.state()).length,
     "FC4 a world holding motion:foo {node: 'bar'} and look-at:bar (main's check compared keys) forks, and the fork holds what its source does",
     { refused, fork: r.ok ? "ok" : r.err, differences: copy ? differences(src.state(), copy.state()) : null }); }
+
+// ---- FC5 ----
+{ const { w, call, refused } = world("fc5");
+  call("create", { id: "h-1", components: { label: "host" } }); call("create", { id: "c-1", components: { label: "child", parent: { to: "h-1" } } });
+  const src = holding(w, (st) => { st.entities["c-1"].c.parent = { ...st.entities["c-1"].c.parent, order: "a0" }; });
+  const { r, copy } = fork("fc5", src);
+  const live = call("set", { id: "c-1", component: "parent", value: { to: "h-1", order: "a0" } }), stored = w.state().entities["c-1"]?.c.parent;
+  ok(!refused.length && src.state().entities["c-1"]?.c.parent?.order === "a0" && r.ok && copy.state().entities["c-1"]?.c.parent?.order === "a0" && !differences(src.state(), copy.state()).length
+    && live.ok && JSON.stringify(stored) === '{"to":"h-1"}',
+    "FC5 a legacy world whose parent holds order forks, and the fork holds the parent as its source does; an ordinary set still drops order",
+    { refused, fork: r.ok ? "ok" : r.err, differences: copy ? differences(src.state(), copy.state()) : null, stored }); }
 
 fs.rmSync(root, { recursive: true, force: true });
 done();
