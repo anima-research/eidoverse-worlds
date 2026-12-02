@@ -98,8 +98,9 @@ try {
       const store = new SeatStore(OPT, LIB), order: string[] = [];
       (fs as any).fsyncSync = (fd: number) => { order.push(kind(fd)); return real(fd); };
       let r: any; try { r = store.propose(profile("seatdummy"), "aid1:someone"); } finally { (fs as any).fsyncSync = real; }
-      check("a landed proposal fsyncs its log line, then its snapshot, then the snapshot's new name", r.ok
+      check("a landed proposal fsyncs its log line and the log's name, then its snapshot, then the snapshot's new name", r.ok
         && order.indexOf("log") >= 0 && order.indexOf("log") < order.indexOf("snapshot")
+        && (process.platform === "win32" || order.slice(order.indexOf("log"), order.indexOf("snapshot")).includes("dir"))
         && (process.platform === "win32" || order.lastIndexOf("dir") > order.indexOf("snapshot")), JSON.stringify({ r, order }));
 
       const snapBefore = snapshotOf();
@@ -110,8 +111,9 @@ try {
       const folded: string[] = [];
       (fs as any).fsyncSync = (fd: number) => { folded.push(kind(fd)); return real(fd); };
       let again: SeatStore; try { again = new SeatStore(OPT, LIB); } finally { (fs as any).fsyncSync = real; }
-      check("…and the next load folds the receipt forward, syncing the log before the snapshot it rewrites",
-        again!.rev === store.rev + 1 && folded.includes("log") && folded.indexOf("log") < folded.indexOf("snapshot"), JSON.stringify({ rev: again!.rev, folded }));
+      check("…and the next load folds the receipt forward, syncing the log and its name before the snapshot it rewrites",
+        again!.rev === store.rev + 1 && folded.includes("log") && folded.indexOf("log") < folded.indexOf("snapshot")
+        && (process.platform === "win32" || folded.slice(folded.indexOf("log"), folded.indexOf("snapshot")).includes("dir")), JSON.stringify({ rev: again!.rev, folded }));
     }
   }
 

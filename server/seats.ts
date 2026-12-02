@@ -5,7 +5,7 @@ import { OPT_DIR, LIBRARY_DIR, PATCH_DIR } from "./config.ts";
 import { worlds } from "./world.ts";
 import { sha256Bytes } from "../shared/protocol/hash.js";
 import { atomicWrite } from "./fsutil.ts";
-import { syncFile } from "./durable.ts";
+import { syncFile, syncDir } from "./durable.ts";
 import { avatarDefs } from "./defs.ts";
 import { resolveLibFile } from "./libfile.ts";
 
@@ -198,7 +198,7 @@ export class SeatStore {
       }
       console.log(`[seats] snapshot lagged its log — receipted writes folded forward to rev ${snap.rev}`);
       this.store = snap;
-      try { syncFile(this.logFile); this.persistSnapshotOnly(); } catch { }
+      try { this.syncLog(); this.persistSnapshotOnly(); } catch { }
       return;
     }
     this.store = snap;
@@ -209,6 +209,11 @@ export class SeatStore {
     const slot = ((s.profiles[e.name] ??= Object.create(null))[e.pose] ??= {});
     if (e.action === "propose") slot.proposed = e.record;
     else if (e.action === "accept") { slot.accepted = e.record; delete slot.proposed; }
+  }
+
+  private syncLog() {
+    syncFile(this.logFile);
+    syncDir(this.dir);
   }
 
   private persistSnapshotOnly() {
@@ -230,7 +235,7 @@ export class SeatStore {
     } catch (e) {
       return { ok: false, why: `provenance append failed — nothing was written: ${(e as Error).message}` };
     }
-    try { syncFile(this.logFile); }
+    try { this.syncLog(); }
     catch (e) { return { ok: false, why: `The provenance line was not synced to disk (${(e as Error).message}), so the snapshot was not written. The next load will fold the receipt forward.` }; }
     if (!this.ownsLock())
       return { ok: false, why: "lock ownership lost after provenance append — snapshot withheld; recovery will reconcile the receipt" };

@@ -24,8 +24,9 @@ The design behind `server/seats.ts` (the server side of seat profiles; see also 
   after both, and no caller reports success (or broadcasts) before the swap. A crash between log and snapshot leaves the
   log AHEAD, and startup folds it forward. A snapshot ahead of its log is a state with no receipt: quarantined, served as
   missing, said loudly. Provenance is always a superset of applied state. The same order holds across a power cut: the
-  log line is fsynced before the snapshot's temp is, and the directory after its rename; a log that won't sync withholds
-  the snapshot, and a fold-forward syncs the log before it rewrites the snapshot.
+  log line and the directory holding the log's name are fsynced before the snapshot's temp is, and the directory again
+  after the rename; a log that won't sync withholds the snapshot, and a fold-forward syncs the log the same way before it
+  rewrites the snapshot.
 - Two records at one revision in the log mean a forked history (a pre-lock writer or a hand edit). No fold order is
   defensible, so the store is quarantined until the operator reconciles.
 
