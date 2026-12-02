@@ -16,6 +16,8 @@
 
 import { WorldAgent } from "../../mcpl/agent.ts";
 import { emptyState, foldEntry } from "../../tools/import-v1/fold.js";
+import { diffView } from "../../shared/viewdiff.js";
+import { emptyView } from "../../shared/protocol/view.js";
 
 let failures = 0;
 const check = (label: string, ok: boolean, detail?: string) => {
@@ -66,14 +68,13 @@ const fold = (a: WorldAgent, entry: { verb: string; args: any; actor?: string },
   const A = a as any;
   // a body sitting is presence, never the fold: the agent's own seat (a socket child's id)
   if ((entry.verb === "mount" || entry.verb === "dismount") && entry.args?.id === A.name) { A.setOccupant(entry.verb === "mount" ? { to: entry.args.slot ? SID(entry.args.to, entry.args.slot) : entry.args.to } : null); A.reconcileFromFold(); return; }
-  const was = entry.args?.id != null ? A.entities.get(entry.args.id) : undefined;
+  const prev = A.st, was = new Map(A.entities);
   const st = scenes.get(a); foldEntry(st, { seq: ++seqN, ts: T0, actor: entry.actor ?? "t", ...entry });
   A.st = { ...A.st, entities: liftV1(structuredClone(st.entities)) };
   A.reconcileFromFold();
   for (const id of Object.keys(st.entities)) A.ground.trackSupport?.(A.ground.syncSupport?.(id));
-  // a change seen live: the agent's own change handler (what a door write it watched would run)
-  if (live && entry.verb === "comp") A.onThingChange({ id: entry.args.id, what: "comp", comp: entry.args.type }, was, true, entry.actor ?? "t", T0);
-  if (live && (entry.verb === "mount" || entry.verb === "dismount")) A.onThingChange({ id: entry.args.id, what: "parent" }, was, true, entry.actor ?? "t", T0);
+  // the changes the agent's applyView would hand its handler: live from the last state, a join's replay from nothing
+  for (const c of diffView(live ? prev : emptyView(), A.st).things) A.onThingChange(c, was.get(c.id), live, entry.actor ?? "t", T0);
 };
 
 // A fake view for the pure module — plain data, no agent.
