@@ -170,7 +170,7 @@ const commonsShape: [string, string, any][] = [["world", "grant", { id: "antra",
   row("UN3", () => ok(s.dry.code !== 0 && no(s.dry.out) && s.up.code !== 0 && no(s.up.out) && !fs.existsSync(path.join(W, "shed", "world.jsonl")) && fs.existsSync(path.join(W, "shed", "log.jsonl")),
     "UN3 a world with no owner and no --claim: the dry run and the upgrade refuse, naming --claim and EIDO_UPGRADER_ACCOUNT; nothing is written", { dry: s.dry.out.slice(-300), up: s.up.out.slice(-300), code: s.up.code }));
   v1(W, "loft", [["world", "grant", { id: "fable", role: "owner" }], ["fable", "grant", { id: "Nemo", role: "builder" }], ["fable", "say", { text: "hi" }]]);
-  const alias = path.join(root, "alias $&"); linkInto(W, alias);
+  const alias = path.join(root, "alias $&\u2028"); linkInto(W, alias);
   const d1 = tool(root, ["translate", "--dry-run", "--no-founder-key", "--json", "--", "loft"]), d2 = tool(root, ["translate", "--dry-run", "--no-founder-key", "--json", "--", "loft"], { WORLDS_DIR: alias });
   const j1 = tagged(d1.out, "report-json"), j2 = tagged(d2.out, "report-json");
   row("UN4", () => ok(j1?.hash && j1.hash === j2?.hash && !JSON.stringify(j1.report).includes(root) && j1.report.ownerWarning?.includes("bun tools/operator/operator-repair.ts bind loft u-")

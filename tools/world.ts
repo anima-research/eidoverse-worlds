@@ -88,7 +88,7 @@ function dryRun(D: string, name: string, words = name) {
   console.log(`trial period: ${report.trial}`);
   sayPeople(report.people);
   for (const b of report.bans ?? []) console.log(b.account ? `banned ${b.name}: holds against their account (${b.account}:…, from ${b.from})${b.check ? `; check it: ${b.check}` : ""}` : `banned ${b.name} has no account yet (${b.why}), so the ban holds against no one who signs in: bind with ${forOperator(b.bind, WORLDS_DIR)}`);
-  if (report.ownerWarning) console.log(`WARNING: ${escapedText(forOperator(report.ownerWarning, WORLDS_DIR))}`);
+  if (report.ownerWarning) console.log(`WARNING: ${forOperator(escapedText(report.ownerWarning), WORLDS_DIR)}`);
   console.log(`report-hash ${hash}`);
   if (rest.includes("--json")) console.log(`report-json ${JSON.stringify({ report, hash })}`);
   if (report.refused) { console.error(report.refused); process.exit(1); }
@@ -107,7 +107,7 @@ function report(src: string, dest: string, r: ReturnType<typeof translateV1World
   if (r.sim) console.log(`physics: ${r.sim.engine?.engine ?? "the epoch was left"} — ${r.sim.launches} punt(s) set a body flying (each kept as its imported act; no launch is written), ${r.sim.rests} rest(s) logged where her sim rests them; the authority's sim layer re-checked ${r.sim.agree}/${r.sim.rests}`);
   sayPeople(r.people);
   if (r.claimed) console.log(`claimed: "${dest}" had no owner; ${r.claimed.name} (${r.claimed.account}:…), who upgraded it, is now its owner`);
-  { const w = ownerWarning(dest, r.people); if (w) console.log(`WARNING: ${escapedText(forOperator(w, WORLDS_DIR))}`); }
+  { const w = ownerWarning(dest, r.people); if (w) console.log(`WARNING: ${forOperator(escapedText(w), WORLDS_DIR)}`); }
   if (r.stats.guards) { const g = r.stats.guards, live = r.stats.guardsLive;
     console.log(`NOTE for the owners: the old world had ${g === 1 ? "1 guarded entity, and the translation turned its guard" : `${g} guarded entities, and the translation turned each guard`} into a lock.`
       + (live ? ` ${live === 1 && g === 1 ? "That entity" : `${live} of those entities`} ended with only a guard${guardsNamed(r.stats.guardIds, where)}.` : " No guarded entity ended with only a guard, so there is no list.")
