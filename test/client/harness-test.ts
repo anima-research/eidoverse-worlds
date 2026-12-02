@@ -3,7 +3,7 @@
 import { mkdtempSync, writeFileSync, readFileSync, existsSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { scratchBench, scratchSequencer, mkCheck, ROOT } from '../harness/harness.ts';
+import { scratchBench, scratchSequencer, startServer, mkCheck, ROOT } from '../harness/harness.ts';
 import { until, tryUntil, pause } from '../gate/wait.ts';
 import { spawnSync } from 'node:child_process';
 const mode = process.argv[2];
@@ -69,6 +69,22 @@ try {
     const p = Bun.spawn([process.execPath, import.meta.path, 'collision'], { cwd: ROOT, stdout: 'pipe', stderr: 'pipe' });
     const [out, err, code] = await Promise.all([new Response(p.stdout).text(), new Response(p.stderr).text(), p.exited]);
     check('a squatter on our port moves readiness to a fresh port', code === 0, code === 0 ? '' : out + err);
+  }
+  {
+    const realSpawn = Bun.spawn, slow = join(scratch, 'slow.ts'), held: any[] = [], kids: any[] = [];
+    writeFileSync(slow, `if (process.env.SQUATTED) await new Promise(() => {});\n`);
+    const env = { ...process.env, WORLDS_DIR: mkdtempSync(join(scratch, 'w-')), OPT_DIR: mkdtempSync(join(scratch, 'opt-')), SKIP_OPT_SWEEP: '1', BUN_RUNTIME_TRANSPILER_CACHE_PATH: '0' };
+    const opts = { args: ['--preload', slow], ms: 30_000 };
+    const squat = (answer: () => Response, times: number) => { let n = 0;
+      (Bun as any).spawn = (cmd: string[], o: any) => {
+        const squatted = n++ < times; if (squatted) held.push(Bun.serve({ port: Number(o.env.PORT), hostname: '127.0.0.1', fetch: answer }));
+        const p = realSpawn(cmd, { ...o, env: squatted ? { ...o.env, SQUATTED: '1' } : o.env }); kids.push(p); return p; }; };
+    try {
+      for (const [kind, answer] of [['another server', () => Response.json({ ok: true, nonce: 'squatter' })], ['a page that is not JSON', () => new Response('<html></html>')]] as const) {
+        squat(answer, 1); const s = await startServer(env, scratch, opts);
+        check(`startServer: ${kind} on its port, and our own child comes up on a fresh port`, !s.dead && s.port !== held.at(-1).port, JSON.stringify({ dead: s.dead, port: s.port, squatted: held.at(-1).port }));
+        s.proc.kill(); await s.proc.exited; }
+    } finally { (Bun as any).spawn = realSpawn; for (const h of held) h.stop(true); for (const k of kids) try { k.kill(); } catch { /* gone */ } }
   }
   for (const scenario of ['nonce', 'assertion']) {
     const p = Bun.spawn([process.execPath, import.meta.path, scenario, preload], { cwd: ROOT, stdout: 'pipe', stderr: 'pipe', env: { ...process.env, EIDO_CHROME_ARGS: `${process.env.EIDO_CHROME_ARGS ?? ''} ${GC_FLAG}` } });
