@@ -355,7 +355,7 @@ const cases: Case[] = [
       const k = m.record(a, clock); clock += RM.READ.window + 1000; k.ms = RM.READ.ms + 100;   // answered 11 s after it arrived
       return { then: m.check(a, clock + 1)?.code ?? "ok", gone: m.check(a, clock + RM.READ.window + 1)?.code ?? "ok" }; },
     good: (o) => o.then === "rate" && o.gone === "ok" },
-  { id: "Q4c", what: "each connection may use 3 s of the authority's time in 10 s (times EIDO_METER_SCALE). After that, its next request is refused with \"rate\"", async run() {
+  { id: "Q4c", what: "each connection may use 3 s of the authority's time in 10 s, the shipped cap (EIDO_METER_SCALE 1). After that, its next request is refused with \"rate\"", async run() {
       const RW = await imp1("server/requestwire.ts").catch(() => null); if (!RM?.authorityTime || !RW) return { missing: true };
       const me: any = { id: "me", actorId: "u-meterbusymeterbusyme" };
       const w: any = { name: "meter", clients: new Set([me]), debug: () => {}, log: { roleOf: () => null, bannedHere: () => false, mutedHere: () => false,
@@ -366,8 +366,8 @@ const cases: Case[] = [
       Date.now = () => t0;
       try { for (let i = 0; i < 4; i++) { const r = await ask(); got.push(r.reply?.refused?.code ?? (r.ok ? "ok" : "no")); why.push(r.reply?.refused?.reason ?? ""); } }
       finally { Date.now = realNow; }
-      return { got, why: why[3], cap: 3000 * RM.METER_SCALE }; },
-    good: (o) => o.got?.join() === "ok,ok,ok,rate" && (o.why ?? "").includes(`took ${o.cap} ms of the server's time in 10 s (at most ${o.cap};`) },
+      return { got, why: why[3], scale: RM.METER_SCALE, cap: 3000 * RM.METER_SCALE }; },
+    good: (o) => o.scale === 1 && o.cap === 3000 && o.got?.join() === "ok,ok,ok,rate" && (o.why ?? "").includes(`took ${o.cap} ms of the server's time in 10 s (at most ${o.cap};`) },
   { id: "Q5", what: "settling orphaned holds at load is bounded: 400 holders left by a crash end quickly, the first ≤16 settled, the rest said to wait (counts and time only; how each is put down is grab-check's)", run(s) { cast(s);
       const holds: any = {}, bodies: any = {};
       for (let made = 0; made < 400;) { const ops = []; for (let k = 0; k < 50; k++, made++) ops.push({ verb: "create", args: { id: `g-${made}`, model: "book", components: { transform: T0([made % 20, 0, Math.floor(made / 20)]), grabbable: { who: "member" } } } });
