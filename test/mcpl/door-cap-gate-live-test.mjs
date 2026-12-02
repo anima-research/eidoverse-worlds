@@ -230,7 +230,7 @@ try {
   const seen = [], names = {};
   const typings = [];
   // the door body's arrivals, and whether it has posed since the latest one (a body that is in the world and ticking)
-  let arrivals = 0, posedSinceArrival = false, obsJoined = false;
+  let arrivals = 0, posedSinceArrival = false, obsJoined = false, animStops = 0;
   obs = new WebSocket(`ws://127.0.0.1:${SEQ_PORT}/ws`);
   {
     obs.onopen = () => obs.send(JSON.stringify({ type: "join", hello: helloOf(), world: "commons", id: "observer", token: JOIN, replica: true, declares: "agent" }));
@@ -244,6 +244,7 @@ try {
       if (m.type === "log") { Object.assign(names, m.names ?? {});
         for (const e of m.entries ?? []) if (e?.kind === "say") seen.push({ who: names[e.actor] ?? e.actor, text: e.body?.text }); }
       if (m.type === "typing" && m.id === "claude") typings.push(Date.now());
+      if (m.type === "anim" && m.id === "claude" && m.stop === true) animStops++;
     };
   }
   const signalled = async (before, ms) => !!(await tryUntil("a typing signal from the door's body", () => typings.length > before, { ms, step: 50 }));
@@ -261,6 +262,10 @@ try {
     const r = await rpc.request("channels/publish", { channelId: "world:commons", content: [{ type: "text", text }] });
     return r.result?.delivered === true && !!(await tryUntil(`the door's say "${text}" reaches the observer`,
       () => seen.some((s) => s.who === "claude" && s.text === text), { ms: 6000, step: 50 }));
+  };
+  const stoppedAfter = async (rpc) => {
+    const n = animStops, r = await rpc.request("tools/call", { name: "anim", arguments: { stop: true } });
+    return !r.result?.isError && !!(await tryUntil("the door body's anim stop reaches the observer", () => animStops > n, { ms: 6000, step: 50 }));
   };
   await until("the observer joins the world", () => obsJoined, { ms: 8000 });
 
@@ -406,10 +411,10 @@ try {
   check("a grant that withdraws channels.typing is accepted, eidoverse.typing unavailable",
     r.result?.accepted === true && r.result?.unavailableFeatures?.some((u) => u.featureSet === "eidoverse.typing"),
     JSON.stringify(r).slice(0, 200));
-  await pause("a signal already in flight lands", 1000);
+  const sentBefore = await stoppedAfter(full);
   before = typings.length;
   await pause("5.5 s spans the body's typing refresh: no new signal in it IS the row", 5500);
-  check("…and the dots it was keeping up get no new signal", typings.length === before,
+  check("…and the dots it was keeping up get no new signal", sentBefore && typings.length === before,
     `typing signals after the grant changed: ${typings.length - before}`);
   // Granted again for the rest of the run.
   r = await full.request("featureSets/update", {
