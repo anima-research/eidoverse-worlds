@@ -9,6 +9,7 @@ import { foundWorlds, saysIn } from "../harness/harness.ts";
 import { createServer, connect } from "node:net";
 import { helloOf } from "../../shared/protocol/hello.js";
 import { until } from "../gate/wait.ts";
+import { TYPING_OVERDUE_MS } from "../../mcpl/typing-relay.ts";
 
 // kernel-handed ports: two runs on one machine rarely share one (a released port can be handed out again before the
 // sequencer binds it)
@@ -82,7 +83,7 @@ try {
   // a raw MCP host connecting to the MCPL door as the "claude" agent
   const host = new WebSocket(`ws://127.0.0.1:${MPORT}/?token=typing-test-token`);
   // each response the door sends, by request id
-  const responses = new Map<number, any>();
+  const responses = new Map<number, any>(), answeredAt = new Map<number, number>();
   const rpc = (obj: any) => host.send(JSON.stringify(obj));
   await new Promise<void>((res, rej) => {
     const t = setTimeout(() => rej(new Error("mcpl init timeout")), 6000);
@@ -90,7 +91,7 @@ try {
       params: { protocolVersion: "2024-11-05", capabilities: { experimental: { mcpl: {} } }, clientInfo: { name: "test", version: "0" } } });
     host.onmessage = (ev) => {
       const m = JSON.parse(String(ev.data));
-      if (m.id !== undefined && ("result" in m || "error" in m)) responses.set(m.id, m);
+      if (m.id !== undefined && ("result" in m || "error" in m)) { responses.set(m.id, m); answeredAt.set(m.id, Date.now()); }
       if (m.id === 1) { rpc({ jsonrpc: "2.0", method: "notifications/initialized" }); clearTimeout(t); res(); }
     };
   });
@@ -208,24 +209,28 @@ try {
   await throttleClear();
   await control("after a chunk");
 
-  // a long tool call: walk_to answers only on arrival, so the host's refreshes arrive mid-walk and must keep the dots up
+  // a long tool call: move answers only on arrival, so the host's refreshes arrive mid-walk and must keep the dots up
   // past the overdue window, not wait unread
+  let walkFrom: number[] = [0, 0, 0];
+  const movedFrom = (p: number[]) => Math.hypot(...p.map((v, k) => v - (walkFrom[k] ?? 0))) > 0.5;
+  const walkingFrom = (from: number) => all.slice(from).some((m) => m.type === "frame" && m.poses?.claude?.p && movedFrom(m.poses.claude.p));
+  const posNow = () => { for (let k = all.length - 1; k >= 0; k--) { const p = all[k].type === "frame" ? all[k].poses?.claude?.p : undefined; if (p) return p as number[]; } return [0, 0, 0]; };
   await throttleClear();
   seen.length = 0;
-  typingFor("world:commons", "start");
+  typingFor("world:commons", "start"); const walkStart = Date.now();
   check("the dots are up as a long walk begins", await waitUntil(() => typingSeen() >= 1, 3000));
   const walkId = nextId++;
-  // (the world's bounds are ±20 m here, so the long walk is the diagonal, ~25 m at a walk)
-  rpc({ jsonrpc: "2.0", id: walkId, method: "tools/call", params: { name: "walk_to", arguments: { x: 18, z: 18 } } });
+  // (the world's bounds are ±20 m here, so the long walk is the diagonal, ~25 m: about 17 s)
+  walkFrom = posNow(); let at = all.length;
+  rpc({ jsonrpc: "2.0", id: walkId, method: "tools/call", params: { name: "move", arguments: { to: [18, 18] } } });
+  check("the walk gets under way", await waitUntil(() => walkingFrom(at), 5000) && !responses.has(walkId), JSON.stringify(responses.get(walkId)?.result ?? null));
   // the host refreshes its start every 7 s while the turn runs; every 4 s here
   const refresher = setInterval(() => typingFor("world:commons", "start"), 4000);
-  await sleep(13_000);
-  seen.length = 0;
-  await sleep(2_500);
-  check("the walk is still under way 15 s in", !responses.has(walkId));
-  check("…and the host's refreshes keep the dots up past the overdue window during it",
-    typingSeen() >= 1, `typing signals 13–15.5 s into the walk: ${typingSeen()}`);
+  const pastOverdue = walkStart + TYPING_OVERDUE_MS + 1000;
+  const keptUp = await waitUntil(() => frames.some((t) => t > pastOverdue && t < (answeredAt.get(walkId) ?? Infinity)), TYPING_OVERDUE_MS + 6000);
   clearInterval(refresher);
+  check("…and the host's refreshes keep the dots up past the overdue window during it", keptUp,
+    `last frame ${Math.max(...frames) - walkStart} ms after the start; the walk ${responses.has(walkId) ? `answered at ${answeredAt.get(walkId)! - walkStart} ms` : "still under way"}`);
   typingFor("world:commons", "stop");
   check("the walk ends", await waitUntil(() => responses.has(walkId), 30_000));
 
@@ -235,9 +240,9 @@ try {
   typingFor("world:commons", "start");
   check("the dots are up as a second walk begins", await waitUntil(() => typingSeen() >= 1, 3000));
   const backWalk = nextId++;
-  rpc({ jsonrpc: "2.0", id: backWalk, method: "tools/call", params: { name: "walk_to", arguments: { x: 0, z: 0 } } });
-  await sleep(500);
-  check("the walk back is still under way when the host disconnects", !responses.has(backWalk));
+  walkFrom = posNow(); at = all.length;
+  rpc({ jsonrpc: "2.0", id: backWalk, method: "tools/call", params: { name: "move", arguments: { to: [0, 0] } } });
+  check("the walk back is under way when the host disconnects", await waitUntil(() => walkingFrom(at), 5000) && !responses.has(backWalk), JSON.stringify(responses.get(backWalk)?.result ?? null));
   host.close();
   await sleep(1000);
   seen.length = 0;
