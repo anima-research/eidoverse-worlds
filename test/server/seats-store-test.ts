@@ -333,6 +333,15 @@ try {
       Object.values(unwedged).every((u) => u.ok === true && u.ms >= 900 && u.tombs === 0), JSON.stringify(unwedged));
     clearLock();
 
+    const revTorn = new SeatStore(OPT, LIB).rev;
+    appendFileSyncReal(join(seatsDir, "profiles.log.jsonl"), `{"ts":${Date.now()},"rev":${revTorn + 1},"action":"propo`);
+    const afterTear = new SeatStore(OPT, LIB).propose(profile("seatdummy"), "after-tear") as any;
+    const reborn = new SeatStore(OPT, LIB);
+    const tornLines = logOf()!.trimEnd().split("\n").filter((l) => { try { JSON.parse(l); return false; } catch { return true; } });
+    check("#426 R2-2 a torn last log line is cut before the next receipt is appended: the receipt stays whole and the next load isn't quarantined",
+      afterTear.ok === true && reborn.quarantineReason === null && reborn.rev === revTorn + 1 && tornLines.length === 0,
+      JSON.stringify({ afterTear, quarantine: reborn.quarantineReason, rev: reborn.rev, revTorn, tornLines }));
+
     // #105 round 3 — release-safety + commit gate: the lock is swapped to a
     // successor's mid-transaction (inside A's provenance append, after the
     // first gate). A must ABORT at the second gate — snapshot withheld, its

@@ -5,7 +5,7 @@ import { OPT_DIR, LIBRARY_DIR, PATCH_DIR } from "./config.ts";
 import { worlds } from "./world.ts";
 import { sha256Bytes } from "../shared/protocol/hash.js";
 import { atomicWrite } from "./fsutil.ts";
-import { syncFile, syncDir, mkdirDurable } from "./durable.ts";
+import { syncFile, syncDir, mkdirDurable, readLogBytes } from "./durable.ts";
 import { avatarDefs } from "./defs.ts";
 import { resolveLibFile } from "./libfile.ts";
 
@@ -256,6 +256,7 @@ export class SeatStore {
     if (!this.ownsLock())
       return { ok: false, why: "lock ownership lost before commit — nothing was written; retry" };
     try {
+      readLogBytes(this.logFile);
       this.fs.appendFileSync(this.logFile,
         JSON.stringify({ ts: Date.now(), rev: next.rev, action, actor, name, pose, record, prior }) + "\n");
     } catch (e) {
