@@ -421,7 +421,9 @@ function parentsFirst(st: Any): string[] {
 }
 function copyInto(w: Any, actor: string, st: Any, skipWorld: (k: string) => boolean) {
   const reqs: Any[] = [], late: Any[] = [];
-  for (const [k, v] of Object.entries<Any>(st.entities["@world"]?.c ?? {})) if (!skipWorld(k)) reqs.push({ verb: "set", args: { id: "@world", component: k, value: v } });
+  const held = st.entities["@world"]?.c ?? {};
+  for (const [k, v] of Object.entries<Any>(held)) if (!skipWorld(k)) reqs.push({ verb: "set", args: { id: "@world", component: k, value: v } });
+  for (const k of Object.keys(w.state().entities["@world"]?.c ?? {})) if (!skipWorld(k) && !Object.hasOwn(held, k)) reqs.push({ verb: "delete", args: { id: "@world", component: k } });
   for (const id of parentsFirst(st)) {
     const { model, lock, ...comps } = st.entities[id].c;
     reqs.push({ verb: "create", args: { id, ...(model !== undefined ? { model } : {}), components: comps } });

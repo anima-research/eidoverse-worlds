@@ -98,7 +98,8 @@ const BATCH_VERBS = {
     return commit(w, actor, "fork-copy", a, () => (a.requests ?? []).flatMap(({ verb, args: x } = {}, i) =>
       verb === "create" ? createOps(x.id, { ...x.components, ...(x.model !== undefined ? { model: x.model } : {}) })
         : verb === "set" ? [setOp(x.id, x.component, x.value)]
-          : refuse("shape", `each fork-copy request must be a create or a set, but request ${i} was ${JSON.stringify(verb)}`, "copy each thing with a create and each world value with a set")));
+          : verb === "delete" ? [delOp(x.id, x.component)]
+          : refuse("shape", `each fork-copy request must be a create, a set or a delete, but request ${i} was ${JSON.stringify(verb)}`, "copy each thing with a create and each world value with a set")));
   },
 };
 function buildBatch(ctx, a, w) { {
