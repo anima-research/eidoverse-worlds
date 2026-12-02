@@ -16,8 +16,8 @@
 // in the same order.
 //
 // Not covered here (disclosed): the prebuild under the splash (navigator.xr is absent, so headsetPresent() is false);
-// banded bakes (bandCuts is faked to one band); how the real sky_baked parks domes;
-// anything visual. Those are the fakes' contracts, stated beside each fake.
+// banded bakes (bandCuts is faked to one band; the real cuts: test/client/sky-bands-test.mjs); how the real sky_baked
+// holds and parks domes (the hold: test/client/sky-domes-test.mjs); anything visual. Those are the fakes' contracts, stated beside each fake.
 //
 //   bun test/client/sky-lifecycle-test.mjs
 import { fileURLToPath } from "node:url";
@@ -389,27 +389,6 @@ try {
   }
   check('no reported errors', reports.length === 0, reports.slice(0, 3));
 } catch (e) { check('ran', false, e?.stack ?? String(e)); }
-
-// the baked sky's strips (sky_bands.js bandCuts): every band has width, bands cut on texel rows, cover [0,1] in order,
-// cost about the same
-{
-  const { bandCuts } = await import('../../client/lib/sky/sky_bands.js');
-  // the same row weight bandCuts uses (the march's chord estimate), to measure each band's cost
-  const weight = (v) => { const lat = (0.5 - v) * Math.PI; return 0.05 + (lat <= 0 ? 0.05 : Math.min(1 / Math.max(Math.sin(lat), 0.03), 30)); };
-  for (const [W, H, P, B] of [[4096, 2048, 8, 0.4e6], [2048, 1024, 8, 0.4e6], [1024, 512, 4, 0.4e6], [4096, 2048, 8, 1.5e6], [64, 8, 8, 1]]) {
-    const tag = `bands ${W}x${H}x${P}@${B}`;
-    const cuts = bandCuts(W, H, P, B);
-    check(`${tag}: starts at 0, ends at 1`, cuts[0] === 0 && cuts.at(-1) === 1);
-    check(`${tag}: strictly increasing (no zero-width band)`, cuts.every((v, i) => i === 0 || v > cuts[i - 1]), JSON.stringify(cuts.slice(0, 12)));
-    check(`${tag}: every edge on a texel row`, cuts.every((v) => Math.abs(v * H - Math.round(v * H)) < 1e-6));
-    check(`${tag}: no more bands than rows`, cuts.length - 1 <= H);
-    const costs = [];
-    for (let i = 0; i < cuts.length - 1; i++) { let c = 0; for (let r = Math.round(cuts[i] * H); r < Math.round(cuts[i + 1] * H); r++) c += weight((r + 0.5) / H); costs.push(c); }
-    const mean = costs.reduce((a, b) => a + b, 0) / costs.length;
-    if (H >= 512) check(`${tag}: the heaviest band ≤ 1.6× the mean (one horizon row is the floor)`, Math.max(...costs) / mean <= 1.6, (Math.max(...costs) / mean).toFixed(2));
-    if (H >= 512) check(`${tag}: at least 90% of the bands asked for`, cuts.length - 1 >= 0.9 * Math.min(H, Math.ceil(W * H * P / B)), `${cuts.length - 1}`);
-  }
-}
 
 if (S.fail) { console.log('\n  last sky lines:'); for (const l of log.slice(-25)) console.log(`    ${l.slice(0, 170)}`); }
 S.done();
