@@ -126,7 +126,7 @@ const mt = await import(lib('audio/mictoggle.js'));
 const { initAudioPanel } = await import(lib('audio/audiopanel.js'));
 initAudioPanel();
 // before the mic has ever been on there is no gate, so the panel can't know yet whether a release will have a tail
-const pttHintBeforeGate = [...document.querySelectorAll('#sec-audio [title]')].map((e) => e.title).find((x) => /transmit only while the push-to-talk key/.test(x)) || '';
+const pttHintBeforeGate = [...document.querySelectorAll('#sec-audio [title]')].map((e) => e.title).find((x) => /^Transmit only while holding V/.test(x)) || '';
 await import(lib('xr/xrmicicon.js'));
 bus.emit('xr:state', true);   // in VR: the indicator ticks at the HUD's cadence
 
@@ -356,12 +356,12 @@ t('setup: the device lane is gold under the held key, on the HUD and in VR',
 const keyUp = releaseKey(() => window.dispatchEvent(new KeyboardEvent('keyup', { code: 'KeyV' })));
 t('PTT keyup: still gold in the same turn, because the last 50 ms said under the key is still going out',
   keyUp.atOnce.hears === true && keyUp.atOnce.gold === true, `${JSON.stringify(keyUp.atOnce)} ${state()}`);
-t('...and the tooltip says so: the key is up and the end of the word is going out, not "hold V to speak" beside a gold glyph',
-  /^push-to-talk: the key is up — the end of your last word is still going out/.test(keyUp.atOnce.title) && !/hold V/.test(keyUp.atOnce.title), keyUp.atOnce.title);
+t('...and the tooltip says so: released, the end of the word still being sent, not "hold V to speak" beside a gold glyph',
+  /^You let go of push-to-talk, and the end of your last word is still being sent\./.test(keyUp.atOnce.title) && !/hold V/.test(keyUp.atOnce.title), keyUp.atOnce.title);
 const keyUpClosed = await keyUp.closed();
 t(`...and dark as the cut closes (${TAIL_MS} ms after the keyup, before a ${TAIL_LATE_MS} ms timer armed at the release), painted by the close itself, not the last poll`,
   closedOnTime(keyUpClosed) && keyUpClosed.hears === false && keyUpClosed.gold === false
-  && /^push-to-talk armed — hold V to speak \(X on the left VR controller\)/.test(keyUpClosed.title), `${JSON.stringify(keyUpClosed)} ${state()}`);
+  && /^Push-to-talk is ready: hold V \(or X on the left VR controller\) to speak\./.test(keyUpClosed.title), `${JSON.stringify(keyUpClosed)} ${state()}`);
 ms.setPttHeld(true);
 await tryUntil('gold again under the key, in VR too', () => gold() && xrShows() && xrGold());
 // the left XR controller's X release (xr.js): setPttHeld alone, no key event
@@ -393,19 +393,19 @@ t('the transport turns the mic off with no event: the bar goes dark',
   !!(await tryUntil('dark bar', () => /107, 95, 66|#6b5f42/i.test(lvl.style.background))), state());
 
 // ── 8. airtight: one read per VR paint, a throwing answer, the bar's loop across a VR exit, the panel rebuilt ────────
-const pttHint = [...document.querySelectorAll('#sec-audio [title]')].map((e) => e.title).find((x) => /transmit only while the push-to-talk key/.test(x)) || '';
-t('the push-to-talk hint says the end of the last word still goes out and the mic cuts off 50 ms after the release, in 5 ms, and that a synth voice is not keyed by it',
-  /Release the key and the end of your last word still goes out: your mic cuts off 50 ms later \(your voice is sent 50 ms behind you\), within 5 ms, and the gold goes with it\./.test(pttHint)
-  && !/at once|after a short fade|fades out/.test(pttHint) && /synthesized voice is not keyed by it/.test(pttHint), pttHint);
+const pttHint = [...document.querySelectorAll('#sec-audio [title]')].map((e) => e.title).find((x) => /^Transmit only while holding V/.test(x)) || '';
+t('the push-to-talk hint says the mic and the gold cut off after a ~50 ms tail that keeps the end of the word, and that it does not control a synth voice',
+  /When you let go, your mic and the gold bar turn off after a short ~50 ms tail, so your last word is not cut short\./.test(pttHint)
+  && !/at once|If this device|fades out/.test(pttHint) && /It does not control a synthesized voice\./.test(pttHint), pttHint);
 t('...and before any gate was built it promised neither: 50 ms later where the device can hold the voice back, at once where it can\'t',
-  /cuts off, and the gold goes with it: 50 ms later where this device can send your voice 50 ms behind you .* at once where it can't\./.test(pttHintBeforeGate)
-  && !/still goes out: your mic cuts off 50 ms later/.test(pttHintBeforeGate), pttHintBeforeGate);
+  /When you let go, your mic and the gold bar turn off\. If this device supports it, they first wait a short ~50 ms tail/.test(pttHintBeforeGate)
+  && !/turn off after a short ~50 ms tail|at once/.test(pttHintBeforeGate), pttHintBeforeGate);
 // xr.js reads the left controller's X (buttons[4]) for the key; the right's A, the same index, is jump
 t('...and names the key as it is held: V, or X on the left VR controller (not V alone, and not A, which is jump)',
-  /^transmit only while the push-to-talk key is held down \(V, or X on the left VR controller\)/.test(pttHint) && !/\bA\//.test(pttHint), pttHint);
-const floorHint = [...document.querySelectorAll('#sec-audio [title]')].map((e) => e.title).find((x) => /voice-activation threshold/.test(x)) || '';
+  /^Transmit only while holding V \(or X on the left VR controller\)/.test(pttHint) && !/\bA\//.test(pttHint), pttHint);
+const floorHint = [...document.querySelectorAll('#sec-audio [title]')].map((e) => e.title).find((x) => /^Voice activation threshold/.test(x)) || '';
 t('the sensitivity hint says speech-to-text, when on, still hears what the marker keeps from the room (as main\'s did)',
-  /sound under it the rest of the time is not sent as voice \(speech-to-text, when on, still hears it\)/.test(floorHint), floorHint);
+  /Quieter sound is not sent as voice, though speech-to-text still hears it when it is on\./.test(floorHint), floorHint);
 await sfu.sfuMic(true);
 negotiated(pc);
 ms.setPttHeld(true);
@@ -494,7 +494,7 @@ await sfu.sfuMic(true); negotiated(pc);
 ms.setPttHeld(true);
 t('setup: gold under the key', !!(await tryUntil('gold under the key', () => gold() && barGoldNow())), state());
 t('held, the tooltip names the push-to-talk key, not V alone (X on the left VR controller holds it too)',
-  /^push-to-talk: key held \(release it to stop\)/.test(tipNow()) && !/V held/.test(tipNow()), tipNow());
+  /^Push-to-talk: you are holding the key, so your mic is on\. Let go of it to stop\./.test(tipNow()) && !/V held|go of V/.test(tipNow()), tipNow());
 gainLog.length = 0;
 const gainRel = releaseKey(() => ms.setPttHeld(false));
 const relLog = gainLog.slice();
@@ -628,7 +628,7 @@ const fallback = await tryUntil('the synth fallback is on the sender', () => pc.
 negotiated(pc);
 t('synth fallback under PTT, key up, silent: the tooltip says no microphone is open and V does not key the synth voice (not "hold V to speak")',
   !!fallback && !!(await tryUntil('the quiet fallback tooltip', () => !gold()
-    && /^mic on, but no microphone is open: a synthesized voice stands in for it, and V does not key it — gold while your voice is going out to the room\n/.test(tip()))), `${state()}`);
+    && /^Your mic is on, but no microphone is open\. A synthesized voice speaks for you instead \(V does not control it\)\. This icon turns gold while your voice is going out to the room\.\n/.test(tip()))), `${state()}`);
 // what reaches the room is the gold's to say: with the transport down the words still hold
 pc.connectionState = 'disconnected';
 await pause('the transport down under the quiet fallback: a glyph poll', 200);
@@ -640,18 +640,18 @@ const recv0 = vc.receivingVoice();
 vc.setReceiveVoice(false);
 t('the synth fallback while not hearing the room: the tooltip says that too',
   !!(await tryUntil('the tooltip names the deafness', () => /no microphone is open/.test(tip())
-    && /\nyou are not hearing the room \(click the headphones to listen\)\n/.test(tip()), { ms: 2000 })), tip());
+    && /\nYou cannot hear the room \(click the headphones to listen\)\.\n/.test(tip()), { ms: 2000 })), tip());
 vc.setReceiveVoice(true);
-t('...and not once you are', /no microphone is open/.test(tip()) && !/not hearing the room/.test(tip()), tip());
+t('...and not once you are', /no microphone is open/.test(tip()) && !/cannot hear the room/.test(tip()), tip());
 // hushed is not hearing either: the voices arrive and none is played (finding 2 of #383's review)
 vc.setHush(true);
 t('the headphones hushed (voices still received): the tooltip says you are not hearing the room, as it does with none received',
   vc.receivingVoice() === true && !!(await tryUntil('the tooltip names the hush', () => /no microphone is open/.test(tip())
-    && /\nyou are not hearing the room \(click the headphones to listen\)\n/.test(tip()), { ms: 2000 })), tip());
+    && /\nYou cannot hear the room \(click the headphones to listen\)\.\n/.test(tip()), { ms: 2000 })), tip());
 t('...and the glyph is dimmed with those words, hushed as with none received', document.querySelector('#micbtn').style.opacity === '0.55', document.querySelector('#micbtn').style.opacity);
 vc.setHush(false);
 t('...undimmed once unhushed', document.querySelector('#micbtn').style.opacity === '1', document.querySelector('#micbtn').style.opacity);
-t('...and not once unhushed', !!(await tryUntil('the tooltip drops it', () => /no microphone is open/.test(tip()) && !/not hearing the room/.test(tip()), { ms: 2000 })), tip());
+t('...and not once unhushed', !!(await tryUntil('the tooltip drops it', () => /no microphone is open/.test(tip()) && !/cannot hear the room/.test(tip()), { ms: 2000 })), tip());
 vc.setReceiveVoice(recv0);
 playing = true;
 t('synth fallback under PTT, key up, speaking: gold, with the waves, and the tooltip says it is going out (not "hold V")',
@@ -1071,36 +1071,39 @@ vc.setPttMode(false);
 // (1, 5) a device that cannot build the gate: the sensitivity and push-to-talk hints say what the raw lane does
 const hintOf = (re) => [...document.querySelectorAll('#sec-audio [title]')].map((e) => e.title).find((x) => re.test(x)) || '';
 const floorTip = () => document.querySelector('#sec-audio [data-meter]')?.title || '';
-const pttTip = () => hintOf(/^transmit only while the push-to-talk key/);
+const pttTip = () => hintOf(/^Transmit only while holding V/);
 const ungatedBox = [...document.querySelectorAll('#sec-audio .sp-row')].find((r) => /transmit UNGATED/.test(r.textContent))?.querySelector('input');
 synthOn = true; await sfu.sfuMic(false);   // onto the synth lane, so the next mic-on builds a lane afresh
 noGate = true; synthOn = false;
 await sfu.sfuMic(true);                    // the gate cannot be built, and nothing was consented: refused
 t('the gate cannot be built, nothing consented: the sensitivity hint says the marker is not in use and the mic sends nothing until "transmit UNGATED" is ticked',
-  !!(await tryUntil('the refused-gate hint', () => ms.gateIsUnavailable() && /could not be built on this device, so the white marker is not in use and your microphone sends nothing unless you tick/.test(floorTip()), { ms: 3000 }))
+  !!(await tryUntil('the refused-gate hint', () => ms.gateIsUnavailable() && /^Voice gate unavailable on this device, so the white marker is not used\. Your mic will not transmit until you tick/.test(floorTip()), { ms: 3000 }))
   && !/opens your mic/.test(floorTip()), floorTip());
 // the refused attempt turned the mic off, so the tick alone would send nothing (finding 6 of #383's review)
 t('...and that the tick is not all: the refused attempt left the mic off, and the hint says to turn it on again after ticking',
-  mt.micLive() === false && /unless you tick ‘transmit UNGATED’ below, and then turn the microphone on again \(the attempt that could not build the gate left it off\); /.test(floorTip()), `micLive=${mt.micLive()} ${floorTip()}`);
+  mt.micLive() === false && /until you tick ‘transmit UNGATED’ below and turn your mic back on\.$/.test(floorTip()), `micLive=${mt.micLive()} ${floorTip()}`);
 ungatedBox.checked = true; ungatedBox.dispatchEvent(new Event('change'));   // the person's own tick
 t('"transmit UNGATED" ticked: the hint changes in that turn, and no longer says sound under the marker is not sent',
-  ms.ungatedAllowed() === true && /you chose to transmit ungated: the white marker holds nothing back, so everything your microphone picks up is sent while the mic is on/.test(floorTip())
+  ms.ungatedAllowed() === true && /Ungated transmission is on, so the white marker is not used\. Your raw mic audio, room noise included, is sent whenever the mic is on\. With push-to-talk, it is sent only while you hold the key\./.test(floorTip())
   && !/is not sent as voice|opens your mic/.test(floorTip()), floorTip());
+// the tick does not turn the mic back on: the refused attempt's off still holds, so the hint keeps the step (auto-review 7 of #383 at e4a8736fe)
+t('...and, ticked with the mic still off, it keeps the step of turning the mic back on',
+  mt.micLive() === false && /Your mic is off: turn it back on to transmit\./.test(floorTip()), `micLive=${mt.micLive()} ${floorTip()}`);
 await sfu.sfuMic(true); negotiated(pc);
 room = 1e-4;   // far under the marker
 t('...and it is true: on the consented raw lane, sound far under the marker is going out (gold), which is what the hint now says',
-  !!(await tryUntil('the raw lane goes gold under the line', () => gold() && barGoldNow())) && /holds nothing back/.test(floorTip()), `${state()} ${floorTip()}`);
+  !!(await tryUntil('the raw lane goes gold under the line', () => gold() && barGoldNow())) && /raw mic audio, room noise included, is sent/.test(floorTip()) && !/Your mic is off/.test(floorTip()), `${state()} ${floorTip()}`);
 t('...and the push-to-talk hint promises no 50 ms tail there: the raw track is switched off at once',
-  !!(await tryUntil('the raw lane\'s push-to-talk hint', () => /Release the key and your mic cuts off at once \(this device has no lookahead/.test(pttTip()), { ms: 2000 }))
+  !!(await tryUntil('the raw lane\'s push-to-talk hint', () => /When you let go, your mic and the gold bar turn off at once\./.test(pttTip()), { ms: 2000 }))
   && !/50 ms/.test(pttTip()), pttTip());
 // back to a device that can build the gate: the words follow the lane, with no event of their own
 ungatedBox.checked = false; ungatedBox.dispatchEvent(new Event('change'));
 t('the tick taken back with the mic still on: the hint asks for the tick alone (the mic is on already)',
-  mt.micLive() === true && /sends nothing unless you tick ‘transmit UNGATED’ below; /.test(floorTip()), `micLive=${mt.micLive()} ${floorTip()}`);
+  mt.micLive() === true && /Your mic will not transmit until you tick ‘transmit UNGATED’ below\.$/.test(floorTip()), `micLive=${mt.micLive()} ${floorTip()}`);
 synthOn = true; await sfu.sfuMic(false); noGate = false; synthOn = false;
 await sfu.sfuMic(true); negotiated(pc);
 t('the gate built again: both hints are the gated lane\'s again (the marker keeps quiet sound in; a release has its 50 ms tail)',
-  !!(await tryUntil('the gated hints', () => /sound under it the rest of the time is not sent as voice/.test(floorTip()) && /cuts off 50 ms later/.test(pttTip()), { ms: 3000 })),
+  !!(await tryUntil('the gated hints', () => /Quieter sound is not sent as voice/.test(floorTip()) && /turn off after a short ~50 ms tail, so your last word/.test(pttTip()), { ms: 3000 })),
   `${floorTip()} | ${pttTip()}`);
 room = 0;
 // (10) the lane swapped for a quiet synth one with nothing else changing (no event, mic intent still on, not gold before or
@@ -1109,7 +1112,7 @@ await tryUntil('quiet, mic on: the plain words', () => /^mic on \(V to turn off\
 { const quiet = new FakeStream([mkTrack('quiet-synth')]); quiet.synthetic = true; quiet.audibleAt = () => 0;
   ms.gateFor(quiet);
   t('a quiet device lane replaced by a quiet synth lane, no event: the tooltip is repainted to say no microphone is open',
-    !!(await tryUntil('the swapped lane\'s tooltip', () => /^mic on, but no microphone is open/.test(tip()), { ms: 2000 })), tip()); }
+    !!(await tryUntil('the swapped lane\'s tooltip', () => /^Your mic is on, but no microphone is open/.test(tip()), { ms: 2000 })), tip()); }
 
 console.log(`\n${ok} ok, ${bad} failed`);
 process.exit(bad ? 1 : 0);

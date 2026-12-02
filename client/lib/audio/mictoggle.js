@@ -85,7 +85,7 @@ const micIsOn = () => {
   } catch { return micOn(); }
 };
 const SHARED = '\nmic and hearing on/off are visible to everyone in this world';
-const GOLD_NOTE = ' — gold while your voice is going out to the room';
+const GOLD_NOTE = '. This icon turns gold while your voice is going out to the room.';
 let _indKey = null;
 function announceIndicator() {
   let k;
@@ -107,14 +107,14 @@ function micTip({ on, hot, reason, synth, muted }) {
       : reason ? 'mic off, and muted — ' + offTail('your voice')
       : pttMode() ? 'mic off (click to arm push-to-talk)' : 'mic off (V to talk)')
     : synth ? (hot ? 'mic on, but no microphone is open: your synthesized voice is going out to the room'
-      : 'mic on, but no microphone is open: a synthesized voice stands in for it, and V does not key it' + GOLD_NOTE)
-    : pttMode() ? (pttHeld() ? 'push-to-talk: key held (release it to stop)' + GOLD_NOTE
+      : 'Your mic is on, but no microphone is open. A synthesized voice speaks for you instead (V does not control it)' + GOLD_NOTE)
+    : pttMode() ? (pttHeld() ? 'Push-to-talk: you are holding the key, so your mic is on. Let go of it to stop' + GOLD_NOTE
       // the key up and still gold: the release's tail (micgate.js), so "hold V to speak" would deny what is going out
-      : hot ? 'push-to-talk: the key is up — the end of your last word is still going out'
-      : 'push-to-talk armed — hold V to speak (X on the left VR controller)')
-    : 'mic on (V to turn off)' + GOLD_NOTE;
+      : hot ? 'You let go of push-to-talk, and the end of your last word is still being sent.'
+      : 'Push-to-talk is ready: hold V (or X on the left VR controller) to speak.')
+    : 'Your mic is on (V turns it off)' + GOLD_NOTE;
   // not hearing the room is true beside every mic-on state (a synth stand-in and push-to-talk too), so it is added, not a branch
-  return tip + (deaf ? '\nyou are not hearing the room (click the headphones to listen)' : '') + SHARED;
+  return tip + (deaf ? '\nYou cannot hear the room (click the headphones to listen).' : '') + SHARED;
 }
 function paint() {
   announceIndicator();

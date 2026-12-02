@@ -53,29 +53,28 @@ const LVL_LIVE = '#ffd66b';
 const LVL_WARM = '#9a8a5e';
 const LVL_DARK = '#6b5f42';
 
-const BAR_NOTE = 'the bar shows your live mic level, gold while your voice is going out to the room';
+// gold is what the code knows: your voice is going out to the server; who listens is not counted (mic-room-hears §1)
+const BAR_NOTE = 'The bar turns gold while your voice is going out to the room.';
+// the hints sit in title="…" attributes built as HTML: no straight double quotes in them
 const floorHint = () => !gateUnavailable()
-  ? 'voice-activation threshold: sound over the white marker opens your mic, and it stays open ' +
-    'for a moment after you drop below it, so quieter sound right after speech is sent too; sound under it the rest ' +
-    'of the time is not sent as voice (speech-to-text, when on, still hears it) — raise it if typing ' +
-    'opens the mic; ' + BAR_NOTE
+  ? 'Voice activation threshold: sound above the white marker opens your mic and keeps it open briefly after you ' +
+    'stop speaking. Quieter sound is not sent as voice, though speech-to-text still hears it when it is on. Raise ' +
+    'the marker if typing opens your mic. ' + BAR_NOTE
   : ungatedConsent()
-    ? 'the voice gate could not be built on this device and you chose to transmit ungated: the white marker holds ' +
-      'nothing back, so everything your microphone picks up is sent while the mic is on, typing and room noise ' +
-      'included, wherever the marker is set (push-to-talk, or turning the mic off, still stops it); ' + BAR_NOTE
-    : 'the voice gate could not be built on this device, so the white marker is not in use and your microphone sends ' +
-      'nothing unless you tick ‘transmit UNGATED’ below' + (micLive() ? '' : ', and then turn the microphone on again ' +
-      '(the attempt that could not build the gate left it off)') + '; ' + BAR_NOTE;
-const PTT_KEY = 'transmit only while the push-to-talk key is held down (V, or X on the left VR controller) — replaces voice ' +
-  'activation, so the sensitivity floor below is not used while this is on. ';
+    ? 'Voice gate unavailable on this device. Ungated transmission is on, so the white marker is not used. Your raw ' +
+      'mic audio, room noise included, is sent whenever the mic is on. With push-to-talk, it is sent only while you ' +
+      'hold the key. ' + (micLive() ? '' : 'Your mic is off: turn it back on to transmit. ') + BAR_NOTE
+    : 'Voice gate unavailable on this device, so the white marker is not used. Your mic will not transmit until you ' +
+      'tick ‘transmit UNGATED’ below' + (micLive() ? '.' : ' and turn your mic back on.');
+const PTT_KEY = 'Transmit only while holding V (or X on the left VR controller). This turns off voice activation, so ' +
+  'the sensitivity marker below is not used. ';
+// the tail is micgate.js LOOKAHEAD (50 ms) and a 5 ms cut; with no graph yet (null) the device's lookahead isn't known
 const pttHint = () => PTT_KEY + (gateUnavailable() || gateLookahead() === false
-  ? 'Release the key and your mic cuts off at once (this device has no lookahead, so nothing is sent behind you), ' +
-    'and the gold goes with it.'
-  : gateLookahead() === null ? 'Release the key and your mic cuts off, and the gold goes with it: 50 ms later where ' +
-    'this device can send your voice 50 ms behind you (the end of your last word still goes out), at once where it can\'t.'
-  : 'Release the key and the end of your last word still goes ' +
-    'out: your mic cuts off 50 ms later (your voice is sent 50 ms behind you), within 5 ms, and the gold goes with ' +
-    'it.') + ' A synthesized voice is not keyed by it.';
+  ? 'When you let go, your mic and the gold bar turn off at once.'
+  : gateLookahead() === null ? 'When you let go, your mic and the gold bar turn off. If this device supports it, ' +
+    'they first wait a short ~50 ms tail, so your last word is not cut short.'
+  : 'When you let go, your mic and the gold bar turn off after a short ~50 ms tail, so your last word is not cut ' +
+    'short.') + ' It does not control a synthesized voice.';
 const setHint = (row, hint) => { for (const el of row.querySelectorAll('[title]')) if (el.title !== hint) el.title = hint; };
 
 function micFloorRow(onLook = () => {}) {
