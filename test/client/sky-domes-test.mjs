@@ -50,8 +50,8 @@ console.log('In a headset, sky_baked.js hides the live cloud domes until the bak
 
   sb.holdLiveDomes(api);
   const taken = sb.takeHeldDomes();
-  check('Taking the held cloud domes returns them without adding them to the scene', taken.length === 2 && taken.every((d) => domes.includes(d))
-    && domes.every((d) => !d.parent) && !sb.liveDomesHeld(), { taken: taken.length });
+  check('Taking the held cloud domes returns them without adding them to the scene', taken.length === 2 && domes.every((d) => taken.includes(d))
+    && domes.every((d) => !d.parent) && !sb.liveDomesHeld(), { taken: taken.length, distinct: new Set(taken).size });
   parent.add(domes[0]); other.add(domes[1]);
 
   parent.remove(domes[0]); other.remove(domes[1]);
