@@ -49,9 +49,13 @@ every row n/a.
 
 ## Manual checks
 
-Two checks need things that a gate host lacks, so they live in `test/labs/` and someone runs them by hand.
+Three checks need things that a gate host lacks, so they live in `test/labs/` and someone runs them by hand.
 
 - `test/labs/sfu-browser.lab.mjs` sends two real Chromium bodies through the SFU. A pass on localhost proves nothing
   about WebRTC, as its header explains. Point it at a running `VOICE_TRANSPORT=sfu` server with `BASE=<url> KEY=<token>`.
 - `test/labs/water-gpu.lab.ts` draws the water optics on WebGPU and on WebGL in Chrome itself. It needs a running water
   preview at `WATER_PREVIEW_URL` (see tools/water/README.md), because a headless shell has no WebGPU device.
+- `test/labs/level-underwater.lab.ts` dives below a world's water level on both backends, using the same water
+  preview. It checks the underwater state, the dry pocket, the fog, and that a reset clears the level. Its harness is stale: it folds v1
+  verbs through `st.foldLive`, which the client no longer has. Port its four `foldLive` calls and its `fold()` helper
+  to `applyView` before running it.
