@@ -90,7 +90,8 @@ try {
   console.log("B3 — a landed write is synced: the receipt before the snapshot (G2-072)");
   {
     const real = fs.fsyncSync, kind = (fd: number) => { let p = ""; try { p = fs.readlinkSync(`/proc/self/fd/${fd}`); } catch { }
-      return p.endsWith("profiles.log.jsonl") ? "log" : p.endsWith(".tmp") ? "snapshot" : p === seatsDir ? "dir" : p ? "other" : "?"; };
+      return p.endsWith("profiles.log.jsonl") ? "log" : p.endsWith(".tmp") ? "snapshot"
+        : p === seatsDir ? (existsSync(join(seatsDir, "profiles.json.tmp")) ? "dir, before the rename" : "dir") : p ? "other" : "?"; };
     const probeFd = fs.openSync(seatsDir, "r"), named = kind(probeFd) !== "?"; fs.closeSync(probeFd);
     if (!named) check("(no /proc to name fds: the fsync order rows are skipped)", true);
     else {

@@ -28,12 +28,12 @@ t("lost-file restart cannot equal prev (entropy differs)",
 {
   const dir = fs.mkdtempSync(join(tmpdir(), "incarnation-")), file = join(dir, "relay-incarnation");
   const real = fs.fsyncSync, synced: string[] = [];
-  (fs as any).fsyncSync = (fd: number) => { let p = "?"; try { p = fs.readlinkSync(`/proc/self/fd/${fd}`); } catch { } synced.push(p); return real(fd); };
+  (fs as any).fsyncSync = (fd: number) => { let p = "?"; try { p = fs.readlinkSync(`/proc/self/fd/${fd}`); } catch { } synced.push(p === dir && fs.existsSync(`${file}.tmp`) ? "dir, before the rename" : p); return real(fd); };
   try {
     const a = bootIncarnation(dir), b = bootIncarnation(dir);
     t("boot advances the kept incarnation", [fs.readFileSync(file, "utf8"), /^i2-/.test(b), /^i1-/.test(a)], [b, true, true]);
     const named = !synced.includes("?");
-    S.check("G2-076 the advance is fsynced before its rename (the temp, then the directory), not only renamed",
+    S.check("G2-076 the advance is fsynced: the temp before its rename, the directory after it",
       named ? synced.filter((p) => p === `${file}.tmp`).length === 2 && (process.platform === "win32" || synced.filter((p) => p === dir).length === 2)
         : synced.length >= 2 * (process.platform === "win32" ? 1 : 2), synced);
   } finally { (fs as any).fsyncSync = real; fs.rmSync(dir, { recursive: true, force: true }); }
