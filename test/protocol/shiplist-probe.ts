@@ -1063,7 +1063,8 @@ try {
   await page(`const c = await import('/lib/player/controller.js'), b = await import('/lib/base.js'); c.myState.pos.x += 20; c.myState.pos.z += 20; b.bus.emit('cut-adopted'); return true;`);
   await waitFor(`import('/lib/thingphysics.js').then((m) => m.physicsApi.body().arrived)`, 8000); await drawnFor(1500);   // the camera glides after my body on frames
   const put = await page(`const c = await import('/lib/player/controller.js'), k = await import('/lib/core.js'), n = await import('/lib/net.js'); const d = k.camera.getWorldDirection(new k.THREE.Vector3()); const h = Math.hypot(d.x, d.z) || 1;
-    const r = await n.sendRequest('set', { id: 'cuball', component: 'transform', value: { pos: [c.myState.pos.x + d.x / h * 1.5, 0, c.myState.pos.z + d.z / h * 1.5], scale: [0.3, 0.3, 0.3] } }); return { ok: !!r?.ok, code: r?.refused?.code ?? null, dir: [d.x, d.y, d.z], to: [c.myState.pos.x + d.x / h * 1.5, c.myState.pos.z + d.z / h * 1.5] };`);
+    const to = [c.myState.pos.x + d.x / h * 1.5, c.myState.pos.z + d.z / h * 1.5];
+    const r = await n.sendRequest('set', { id: 'cuball', component: 'transform', value: { pos: [to[0], 0, to[1]], scale: [0.3, 0.3, 0.3] } }); return { ok: !!r?.ok, code: r?.refused?.code ?? null, dir: [d.x, d.y, d.z], to };`);
   const shown = put?.ok && await waitFor(`import('/lib/world.js').then((w) => { const o = w.entities.get('cuball'); o.updateWorldMatrix(true, false); const p = o.getWorldPosition(o.position.clone()); return Math.hypot(p.x - (${put?.to?.[0] ?? 0}), p.z - (${put?.to?.[1] ?? 0})) < 0.05; })`, 8000);
   check("(setup) the crate is back in view, on clear ground", put?.ok && shown, { put, shown });
   await evalJson(`import('/lib/edit/build.js').then((m) => (m.setBuildMode(true), true))`);
