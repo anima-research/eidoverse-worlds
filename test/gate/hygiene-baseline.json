@@ -99,7 +99,7 @@
   "own-ok": 1
  },
  "test/client/skypanel-state-test.ts": {
-  "bare-wait": 2,
+  "bare-wait": 1,
   "own-ok": 1
  },
  "test/client/sound-editor-test.ts": {
