@@ -166,7 +166,6 @@ t('VA: hush closes the gate after hang-time', gate(0));
 // the shipped ones, driven with real events. Alt-tab with the key down is how every PTT implementation ships an open mic
 // that says it is closed.
 import { readFileSync } from 'fs';
-const mt = readFileSync(new URL('../../client/lib/audio/mictoggle.js', import.meta.url), 'utf8');
 // ui.js (reached through mictoggle's graph) takes its HUD elements at load: the page's shell, empty
 for (const id of ['hud', 'loading', 'toasts', 'hintbar', 'door', 'help', 'dock', 'touch']) { const d = document.createElement('div'); d.id = id; document.body.append(d); }
 const MT = await import('../../client/lib/audio/mictoggle.js');
@@ -185,12 +184,25 @@ key('keydown');
 const heldAgain = ms.pttHeld() === true;
 window.dispatchEvent(new Event('blur'));
 t('mictoggle: window blur releases the hold', heldAgain && ms.pttHeld() === false && gate(0));
-vc.setPttMode(false);
 // A focused CHECKBOX is not typing. The panel's push-to-talk box keeps focus
 // after the click, so a guard that skips V for any INPUT eats the first press
-// of the mode you just enabled (found by ear 2026-09-10). The guard must be
-// type-aware: text-like inputs and editable regions only.
-t('mictoggle: V guard is typing-aware, not any-INPUT', !/\['INPUT', 'TEXTAREA'\]\.includes\(document\.activeElement/.test(mt) && /typingTarget\(\)/.test(mt) && /checkbox|TEXT_INPUT/.test(mt));
+// of the mode you just enabled (found by ear 2026-09-10). Text-like inputs and
+// editable regions are typing.
+for (const [what, make, typing] of [
+  ['the push-to-talk checkbox', () => Object.assign(document.createElement('input'), { type: 'checkbox' }), false],
+  ['a range slider', () => Object.assign(document.createElement('input'), { type: 'range' }), false],
+  ['a text input', () => Object.assign(document.createElement('input'), { type: 'text' }), true],
+  ['an input with no type', () => document.createElement('input'), true],
+  ['a textarea', () => document.createElement('textarea'), true],
+  ['a contenteditable region', () => Object.assign(document.createElement('div'), { contentEditable: 'true', tabIndex: 0 }), true],
+]) {
+  const el = make(); document.body.append(el); el.focus();
+  const focused = document.activeElement === el;
+  key('keydown');
+  t(`mictoggle: V with ${what} focused ${typing ? 'is typing: the key is not held' : 'holds the key'}`, focused && ms.pttHeld() === !typing);
+  key('keyup'); el.blur(); el.remove();
+}
+vc.setPttMode(false);
 const ap = readFileSync(new URL('../../client/lib/audio/audiopanel.js', import.meta.url), 'utf8');
 t('audiopanel: sensitivity row dims under PTT (no control that lies)', /audio:ptt.*dimFloor|dimFloor[\s\S]{0,400}audio:ptt/.test(ap.replace(/\n/g, ' ')) || (/dimFloor/.test(ap) && /bus\.on\('audio:ptt', dimFloor\)/.test(ap)));
 
