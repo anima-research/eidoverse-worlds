@@ -19,7 +19,9 @@ import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { suite } from "../gate/suite.ts";
 GlobalRegistrator.register();
 globalThis.fetch = (() => new Promise(() => {})) as any;
-const ctx2d = new Proxy({}, { get: () => () => {} });
+(globalThis as any).Path2D ??= class Path2D { constructor(public d?: string) {} roundRect() {} };
+const drawn: [string, any[]][] = [];
+const ctx2d = new Proxy({}, { get: (_, k) => (...a: any[]) => { drawn.push([String(k), a]); } });
 (HTMLCanvasElement.prototype as any).getContext = () => ctx2d;
 
 const { THREE } = await import("../stubs/core-stub.mjs") as any;
@@ -54,8 +56,12 @@ try { net._dispatch({ type: "typing", id: "bo", to: null }); } finally { perform
 check("a relayed typing frame puts the pill up over that body", pill(bo, t1), JSON.stringify({ until: bo.plate._typingUntil, typing: !!bo.plate.typing }));
 check("…and keeps it up for the frame's window (4 s)", pill(bo, t1 + 3999), bo.plate._typingUntil - t1);
 check("…then takes it down when no frame renews it", !pill(bo, t1 + 4000), bo.plate._typingUntil - t1);
-net._dispatch({ type: "typing", id: "bo", to: null, state: "mic" });
-check("a frame with state mic shows the mic pill", pill(bo, performance.now()) && bo.plate._typingState === "mic", bo.plate._typingState);
+const t2 = t1 + 5000; drawn.length = 0;
+performance.now = () => t2;
+try { net._dispatch({ type: "typing", id: "bo", to: null, state: "mic" }); } finally { performance.now = clock; }
+const micUp = pill(bo, t2);
+const waves = drawn.filter(([k, a]) => k === "arc" && a[0] === 2 && a[1] === 0).map(([, a]) => a[2]), dots = drawn.filter(([k, a]) => k === "arc" && a[1] === 28 && a[2] === 5).length, icon = drawn.filter(([k, a]) => k === "stroke" && a[0] instanceof Path2D).length;
+check("a frame with state mic shows the mic pill", micUp && bo.plate._typingState === "mic" && icon > 0 && JSON.stringify(waves) === "[15,20]" && dots === 0, JSON.stringify({ state: bo.plate._typingState, icon, waves, dots }));
 net._dispatch({ type: "typing", id: "me", to: null });
 check("your own relayed frame draws no pill over your body (the world echoes it)", !pill(mine, performance.now()) && mine.plate._typingUntil === 0, String(mine.plate._typingUntil));
 
