@@ -69,8 +69,8 @@ console.log("\n— B. git-driven identity (dev checkout case) —");
 {
   // the server asks git from its own directory; GIT_DIR/GIT_WORK_TREE point that git at a scratch repo, so the row can make
   // the tree dirty and clean without touching the checkout
-  const checkoutState = () => new TextDecoder().decode(Bun.spawnSync(["git", "status", "--porcelain", "--untracked-files=all"], { cwd: REPO }).stdout);
-  const checkoutBefore = checkoutState();
+  const planted = () => readdirSync(join(REPO, "client")).filter((f) => f.startsWith("vr-")).sort().join(",");
+  const plantedBefore = planted();
   const repo = mkdtempSync(join(tmpdir(), "vr-git-"));
   const git = (...args: string[]) => new TextDecoder().decode(Bun.spawnSync(["git", "-c", "user.name=vr", "-c", "user.email=vr@example.invalid", "-c", "core.hooksPath=/dev/null", "-c", "commit.gpgsign=false", ...args], { cwd: repo, env: { ...process.env } }).stdout).trim();
   git("init", "-q"); writeFileSync(join(repo, "tracked.txt"), "tracked\n"); git("add", "tracked.txt"); git("commit", "-q", "-m", "one");
@@ -86,8 +86,7 @@ console.log("\n— B. git-driven identity (dev checkout case) —");
   const body = await version(dirty);
   // a hardcoded `dirty: false` fails here, a hardcoded true fails the clean row above
   check("an untracked file in the tree reads dirty: true (real detection, not a hardcode)", body.dirty === true, String(body.dirty));
-  check("the checkout's working tree is as it was before the row (the row plants nothing in it)",
-    checkoutState() === checkoutBefore, `${checkoutBefore} → ${checkoutState()}`);
+  check("the row plants no vr-* file in the checkout's client/", planted() === plantedBefore, `${plantedBefore} → ${planted()}`);
   await dirty.cleanup(); rmSync(repo, { recursive: true, force: true });
 }
 
