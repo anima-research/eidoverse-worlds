@@ -140,5 +140,30 @@ const stall2 = waiting().find((h) => h.ms === 8000);
 pc.ice('connected');
 t('checking that connects in time cancels the stall timer', !!stall2 && stall2.cleared && waiting().length === 0, show());
 
+// ── a replaced connection's stall timer, and the other ends of the ICE watch ──────────────────────────────────────────
+pc.ice('checking');
+const stale = waiting().find((h) => h.ms === 8000);
+pc = await credential('turn:replacement');
+const said0 = said.length;
+fire(stale);
+t('a replaced connection\'s stall timer, run after the reconnect, reports nothing dead', !!stale && waiting().length === 0 && said.length === said0, show());
+pc.ice('failed');
+fire(waiting()[0]); pc = await credential('turn:completed');
+pc.ice('completed');
+pc.ice('failed');
+t('ICE completed is a live path too: the next failure is a first recovery (2 s)', waiting().map((h) => h.ms).join() === '2000', show());
+fire(waiting()[0]); pc = await credential('turn:new'); pc.ice('connected');
+pc.ice('checking');
+const backToNew = waiting().find((h) => h.ms === 8000);
+pc.iceConnectionState = 'new';
+fire(backToNew);
+t('a connection back in new when the 8 s are up is stalled too', waiting().map((h) => h.ms).join() === '2000' && /ice-stalled/.test(said.at(-1)), show());
+pc.ice('connected');
+pc.ice('checking');
+const beforeFail = waiting().find((h) => h.ms === 8000);
+pc.ice('failed');
+t('ICE failed while checking cancels the stall timer: one dead report, one recovery', !!beforeFail && beforeFail.cleared && waiting().map((h) => h.ms).join() === '2000', show());
+pc.ice('connected');
+
 console.log(`\n${ok} ok, ${bad} failed`);
 process.exit(bad ? 1 : 0);
