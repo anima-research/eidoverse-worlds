@@ -355,7 +355,7 @@ async function run(name: string, file: string): Promise<{ code: number | null; s
   const child = spawn(cmd[0], cmd.slice(1), { cwd: ENGINE, env, detached: process.platform !== "win32", windowsHide: true, stdio: ["ignore", "pipe", "pipe"] });
   const job = process.platform === "win32" && child.pid ? winJob(child.pid, { killOnClose: true }) : null;   // null: the walk by parent ids from the suite's id, as before
   currentJob = job;
-  if (!job && process.platform === "win32" && child.pid) console.log(`[gate] ${name}: no job object could be made for it (procgroup.ts winJob says when): its processes are found and killed by parent ids from ${child.pid}, as on main`);
+  if (!job && process.platform === "win32" && child.pid) console.log(`[gate] ${name}: could not create Windows job object; falling back to parent-PID cleanup`);
   current = child as unknown as { pid: number; exitCode: number | null; signalCode: string | null };
   let timedOut = false; const kept = outputKeeper(); const keep = (b: Buffer) => kept.add(b.toString());   // the tail, and every verdict line the cut dropped (suites.ts outputKeeper)
   child.stdout!.on("data", keep); child.stderr!.on("data", keep);

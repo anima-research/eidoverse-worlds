@@ -548,7 +548,7 @@ if (win) { // PG40: the real run.ts on a stand-in suite (top of this file) whose
     const left = Number(fs.existsSync(out) ? fs.readFileSync(out, "utf8") : NaN), line = said.split("\n").find((l) => /^== procgroup /.test(l))?.trim() ?? said.slice(-300);
     const gone = Number.isFinite(left) && !!(await tryUntil("what the stand-in left is gone once its gate has ended", () => !running(left), { ms: 5000, step: 100 }));
     if (Number.isFinite(left) && !gone) spawnSync("taskkill", ["/PID", String(left), "/F"], { stdio: "ignore" });   // the row has failed; nothing of it outlives the suite
-    return { code, left, gone, line, counted: Number(line.match(/killed (\d+) leftover/)?.[1] ?? 0), noJob: /no job object could be made/.test(said) };
+    return { code, left, gone, line, counted: Number(line.match(/killed (\d+) leftover/)?.[1] ?? 0), noJob: /could not create Windows job object/.test(said) };
   };
   const ended = await gate("exit"), hung = await gate("hang"), bystanderAlive = running(bystander);
   if (Number.isFinite(bystander) && bystanderAlive) spawnSync("taskkill", ["/PID", String(bystander), "/F"], { stdio: "ignore" });   // only while it lives: a dead id may already be someone else's
@@ -561,7 +561,7 @@ if (win) { // PG40: the real run.ts on a stand-in suite (top of this file) whose
   const rs = text("../gate/run.ts"), pg = text("../../server/procgroup.ts"), os1 = text("../../server/oneshot.ts");
   const pins: [string, boolean][] = [
     ["the job is made right after the spawn (Windows, killOnClose)", /const child = spawn\([^\n]*\n\s*const job = process\.platform === "win32" && child\.pid \? winJob\(child\.pid, \{ killOnClose: true \}\) : null;/.test(rs)],
-    ["a suite with no job says so", rs.split("no job object could be made").length === 2 && /\n  currentJob = job;\n  if \(!job && process\.platform === "win32" && child\.pid\) console\.log\(`\[gate\] \$\{name\}: no job object could be made/.test(rs)],
+    ["a suite with no job says so", rs.split("could not create Windows job object").length === 2 && /\n  currentJob = job;\n  if \(!job && process\.platform === "win32" && child\.pid\) console\.log\(`\[gate\] \$\{name\}: could not create Windows job object/.test(rs)],
     ["the timeout's kill is the job's, and only with no job the walk's", /setTimeout\(\(\) => \{ timedOut = true; if \(job\) return job\.kill\(\); void killGroup\(child\.pid!, "SIGTERM", \{ exited: gone \}\);/.test(rs)],
     ["the gate's own exit kills the job, and only with no job starts a kill by the suite's id", /const c = current; current = null; if \(c && c\.exitCode == null && c\.signalCode == null\) \{ if \(currentJob\) currentJob\.kill\(\); else killSuiteAtExit\(c\.pid\); \}/.test(rs)],
     ["the leftovers are the job's members, and only with no job the walk's", /const left = !child\.pid \? \[\] : job \? await stillRunning\(\(\) => job\.members\(\)\) : await stillRunning\(\(\) => suiteMembersAsync\(child\.pid!\), /.test(rs)],

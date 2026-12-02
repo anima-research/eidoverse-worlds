@@ -21,7 +21,7 @@ export function toolhelpTable(): Row[] | null {
       const h = FFIType.u64, sym = dlopen("kernel32.dll", { CreateToolhelp32Snapshot: { args: [FFIType.u32, FFIType.u32], returns: h },
         Process32FirstW: { args: [h, FFIType.ptr], returns: FFIType.i32 }, Process32NextW: { args: [h, FFIType.ptr], returns: FFIType.i32 }, CloseHandle: { args: [h], returns: FFIType.i32 }, GetLastError: { args: [], returns: FFIType.u32 } }).symbols as K32;
       k32 = { sym, ptr };
-    } catch (e) { k32 = null; console.error(`[procgroup] no in-process Windows process table (${(e as Error).message}); asking PowerShell`); }
+    } catch (e) { k32 = null; console.error(`[procgroup] in-process Windows process table unavailable (${(e as Error).message}); falling back to PowerShell`); }
   }
   if (!k32) return null;
   const snap = k32.sym.CreateToolhelp32Snapshot(0x2 /* TH32CS_SNAPPROCESS */, 0);
@@ -44,7 +44,7 @@ export function walkSnapshot(first: () => number, next: () => number, lastError:
 }
 let warned = false;
 /** Said once per process: a snapshot that fails here is asked of PowerShell from then on, read by read, as before. */
-function snapshotFailed(why: string) { if (!warned) { warned = true; console.error(`[procgroup] the in-process Windows process table failed (${why}); asking PowerShell`); } }
+function snapshotFailed(why: string) { if (!warned) { warned = true; console.error(`[procgroup] in-process Windows process table unavailable (${why}); falling back to PowerShell`); } }
 
 /** Every process on this machine, as far as this OS lets us see it. */
 export function processTable(platform: NodeJS.Platform = process.platform): Row[] {
