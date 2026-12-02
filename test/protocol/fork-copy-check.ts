@@ -14,6 +14,7 @@
 //   FC5 a legacy world whose parent holds order (dropped: today's door strips it) forks with it
 //   FC6 a copy act refused for a reason that names no thing (the byte rate) says which act of how many it was, and the
 //       thing it began with when that isn't the world's own values
+//   FC7 a malformed fork-copy request (null, no args, another verb, not a list) is refused, never thrown
 // @ts-nocheck
 import "../harness/fixture-ids.ts";   // fixtures seed the ids they read (R 10-17: writers never choose ids)
 import fs from "node:fs";
@@ -25,7 +26,7 @@ const root = scratch("forkcopy");
 const W = path.join(root, "worlds"); fs.mkdirSync(W, { recursive: true });
 Object.assign(process.env, { WORLDS_DIR: W, OPT_DIR: path.join(root, "opt"), EIDOVERSE_DIR: path.join(root, "library"), SKIP_OPT_SWEEP: "1" });
 for (const d of ["opt", "library"]) { fs.mkdirSync(path.join(root, d, "props"), { recursive: true }); fs.copyFileSync(path.join(import.meta.dir, "../fixtures/props/ball.glb"), path.join(root, d, "props", "ball.glb")); }
-const { request } = await import("../../shared/protocol/authority.js");
+const { request, forkCopy } = await import("../../shared/protocol/authority.js");
 const { opsQuiet } = await import("../../shared/protocol/authority/storage.js");
 const { ENGINES } = await import("../../shared/protocol/simlayer.js");
 const { openLive } = await import("../../server/livehost.ts");
@@ -175,6 +176,15 @@ ok(!bad.length, "FC1 a world holding any kind the authority fills in or stamps o
   const { r } = fork("fc6w", w); const err = r.ok ? "" : r.err;
   ok(!refused.length && !r.ok && /\brate\b/.test(err) && /\bact \d+ of \d+\b/.test(err) && !err.includes('"@world"'),
     "FC6 an act of the world's own values that is refused says which act, and doesn't name @world as if it were at fault", { refused, fork: r.ok ? "ok" : r.err }); }
+
+// ---- FC7 ----
+{ const { w } = world("fc7");
+  const CASES = { "a null request": [null], "a create without args": [{ verb: "create" }], "a set without args": [{ verb: "set" }],
+    "a delete with args null": [{ verb: "delete", args: null }], "a verb it doesn't copy": [{ verb: "move", args: { to: [0, 0, 0] } }], "requests that aren't a list": "x" };
+  const out = {};
+  for (const [k, requests] of Object.entries(CASES)) { let r; try { r = forkCopy(w, "rowan", { requests, throughLock: true }); } catch (e) { r = { threw: String(e) }; }
+    out[k] = r.threw ?? (r.ok ? "ok" : `${r.refused?.code}: ${r.refused?.reason}`); }
+  ok(Object.values(out).every((x) => x.startsWith("shape: ")), "FC7 a malformed fork-copy request is refused as shape, never thrown", out); }
 
 fs.rmSync(root, { recursive: true, force: true });
 done();

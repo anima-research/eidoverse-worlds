@@ -95,11 +95,14 @@ const BATCH_VERBS = {
   // time or sets a home. Only forkCopy (authority.js) reaches this verb, and no request word does.
   "fork-copy"(w, actor, a) {
     if (!CTX.forking) refuse("rights", "fork-copy is the server's own copy of a world into its fork; it isn't a request", "fork a world with the fork request (an owner of the source)");
-    return commit(w, actor, "fork-copy", a, () => (a.requests ?? []).flatMap(({ verb, args: x } = {}, i) =>
-      verb === "create" ? createOps(x.id, { ...x.components, ...(x.model !== undefined ? { model: x.model } : {}) })
+    if (!Array.isArray(a.requests)) refuse("shape", "fork-copy takes its requests as a list, each one {verb, args}", "send the requests as a list of {verb, args} objects");
+    return commit(w, actor, "fork-copy", a, () => a.requests.flatMap((q, i) => {
+      const { verb, args: x } = q && typeof q === "object" ? q : {};
+      if (!x || typeof x !== "object" || Array.isArray(x)) refuse("shape", `request ${i} of the fork's copy has no args object, and each request needs one`, "give each request its args object");
+      return verb === "create" ? createOps(x.id, { ...x.components, ...(x.model !== undefined ? { model: x.model } : {}) })
         : verb === "set" ? [setOp(x.id, x.component, x.value)]
           : verb === "delete" ? [delOp(x.id, x.component)]
-          : refuse("shape", `each fork-copy request must be a create, a set or a delete, but request ${i} was ${JSON.stringify(verb)}`, "copy each thing with a create and each world value with a set")));
+            : refuse("shape", `each fork-copy request must be a create, a set or a delete, but request ${i} was ${JSON.stringify(verb)}`, "copy each thing with a create, and each world value with a set or a delete"); }));
   },
 };
 function buildBatch(ctx, a, w) { {
