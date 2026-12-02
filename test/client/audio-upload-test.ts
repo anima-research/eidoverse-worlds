@@ -19,7 +19,8 @@
 // allow-list, manifest first-arrival-wins, same token gate as everything.
 // (The door's rate limit, 30 uploads a minute, is test/server/upload-rate-test.ts's: the twelve here stay under it.)
 import { allowedSoundSrc } from "../../shared/sound.js";
-import { ownedWorld, proveOwned } from "../harness/probe-harness.mjs";
+import { ownedWorld, proveOwned } from "../harness/owned-world.mjs";
+import { suite } from "../gate/suite.ts";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -30,8 +31,8 @@ const world = process.env.WORLD_URL
   : await ownedWorld({ key: "test-door", env: { OPT_DIR: OPT } });
 const HTTP = world.origin;
 const TOKEN = world.key;
-let passed = 0, failed = 0;
-function check(name: string, ok: boolean, detail = "") { if (ok) { passed++; console.log(`  ✓ ${name}`); } else { failed++; console.log(`  ✗ ${name}${detail ? ` — ${detail}` : ""}`); } }
+const S = suite("audio-upload");
+const check = (name: string, ok: boolean, detail = "") => S.check(name, ok, detail || undefined);
 
 import { wavBytes } from "../fixtures/wav-fixture.ts";
 const WAV = wavBytes();
@@ -110,5 +111,4 @@ if (MANIFEST_DIR) {
 } finally {
   await world.close();
 }
-console.log(`\n${passed} passed, ${failed} failed\n`);
-process.exit(failed ? 1 : 0);
+S.done();
