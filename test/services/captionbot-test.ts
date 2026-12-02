@@ -207,7 +207,7 @@ console.log('— G. source loss is owned —');
   tap.attach({ onPcm() {}, onEnd() { ends++; } });
   const logs: string[] = [];
   const src = ffmpegSource('rtsp://nowhere/screen', tap, (m) => logs.push(m), { spawnFn, onReattach: () => reattaches++, minBackoffMs: 20, maxBackoffMs: 40 });
-  await tryUntil('The fake ffmpeg exits twice, so the source should reattach twice and spawn a third child.', () => reattaches >= 2 && children.length >= 3, { ms: 5000 });
+  await tryUntil('The fake ffmpeg exits twice, so the source reattaches twice and its third child feeds the tap.', () => reattaches >= 2 && children.length >= 3 && tap.mediaTime > 0, { ms: 5000 });
   check('two unasked exits → two reattaches, each flushing the tap and resetting its clock', reattaches === 2 && ends === 2 && children.length === 3 && tap.mediaTime > 0 && tap.mediaTime < 0.1, `reattaches=${reattaches} ends=${ends} spawns=${children.length} mediaTime=${tap.mediaTime}`);
   check('…said out loud with the backoff', logs.filter((l) => /source lost; reattaching in/.test(l)).length === 2, JSON.stringify(logs));
   const before = children.length;
