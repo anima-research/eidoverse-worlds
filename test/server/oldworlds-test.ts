@@ -10,6 +10,7 @@
 //          and one summary line
 //   O7     what a visitor is told, for both kinds: plain words, no command line
 //   O8     an ownerless world's printed commands claim it for the operator who runs them (EIDO_UPGRADER_ACCOUNT, --claim)
+//   O9     shellWord: bash reads each word back as it was (no ~ expansion)
 // usage: BUN_RUNTIME_TRANSPILER_CACHE_PATH=0 bun test/server/oldworlds-test.ts
 // @ts-nocheck
 import fs from "node:fs";
@@ -127,6 +128,11 @@ const asRun = (cmd: string, account = "human:test:op") => { const argv = cmd.rep
   ok(/^claimed: "barn" had no owner/m.test(out) && isWorldDir(path.join(W, "barn")), "O8 an ownerless world's printed commands, run with the operator's account filled in, make that operator its owner (the browser path's claim)", out.slice(-500)); }
 
 
+// ---- O9: a shell word reads back as itself, with or without a tilde ----
+if (process.platform === "win32") console.log("  n/a O9 a shell word reads back as itself (bash runs it; not on Windows)");
+else { const words = ["/srv/worlds", "/srv/worlds:~/old", "~/worlds", "a=~/b", "/srv/my worlds", "/srv/it's"];
+  const back = words.map((w) => Bun.spawnSync(["bash", "-c", `WORLDS_DIR=${shellWord(w)}; printf '%s|' "$WORLDS_DIR" ${shellWord(w)}`], { env: { ...process.env, HOME: "/home/someone" } }).stdout.toString());
+  ok(back.every((b, i) => b === `${words[i]}|${words[i]}|`), "O9 shellWord: bash reads each word back unchanged, as an argument and as WORLDS_DIR=<word> (no ~ is expanded)", words.map((w, i) => `${shellWord(w)} -> ${back[i]}`)); }
 
 console.log(`oldworlds: ${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

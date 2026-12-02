@@ -44,6 +44,11 @@ const read = (dir: string, f: string) => fs.readFileSync(path.join(dir, f), "utf
   const r3 = run(d, ["--check"]);
   check("MV2c a known row that resolves now fails as stale", r3.status === 1 && r3.out.includes("STALE b.ts ./gone.js"), r3.out); }
 
+{ const d = tree("tpl", { "b.ts": "await import(`./gone.js`);\nawait import(`./x/${name}.js`);\nawait import(`./user's-gone.js`);\nimport './a`gone.js';\n" });
+  const r = run(d, ["--check"]);
+  check("MV10 a template specifier that names nothing fails --check; an interpolated one is not accused; a quote that isn't the delimiter is part of the path", r.status === 1 && r.out.includes("UNRESOLVED b.ts:1 ./gone.js") && !r.out.includes("b.ts:2")
+    && r.out.includes("UNRESOLVED b.ts:3 ./user's-gone.js") && r.out.includes("UNRESOLVED b.ts:4 ./a`gone.js"), r.out); }
+
 // MV9: a specifier that leaves the checkout is unresolved even when the file exists beside it (a sibling library is on
 // one machine and not another), so it must be listed
 { const d = tree("outside", { "a/b.ts": `import "../../outside-mv9.js";\n` });
@@ -77,6 +82,10 @@ const read = (dir: string, f: string) => fs.readFileSync(path.join(dir, f), "utf
   check("MV6 a directory-qualified lib-relative string (L + \"ui/x.js\") is a READ row", r3.out.includes("READ  lib-relative x.js  tools/u.ts:1"), r3.out);
   const r4 = run(d, ["client/lib/a.js", "client/xr/a.js"]);
   check("MV7 a file moved out of /lib/ leaves its old URL as a READ row, not rewritten", r4.out.includes("READ  served URL /lib/a.js  test/url-probe.mjs:1") && read(d, "test/url-probe.mjs").includes("'/lib/a.js'"), r4.out); }
+
+{ const d = tree("quote", { "a/dep.js": "export {};\n", "a/b.ts": `const s = "import './"; import './dep.js';\n` }, { "a/b.ts ./\"; import ": "fixture" });
+  const r = run(d, ["a/dep.js", "c/dep.js"]);
+  check("MV11 the mover's specifier stops at either quote: an import-like string can't swallow the next import's quote", r.status === 0 && read(d, "a/b.ts").includes(`import '../c/dep.js'`), r.out + read(d, "a/b.ts")); }
 
 // MV5: a git killed part way (status null) is fatal; the old `if (r.status)` read its partial stdout as the whole tree
 if (process.platform === "win32") na("MV5 a git killed after a partial file list is fatal", "the fake git is a POSIX shell script");

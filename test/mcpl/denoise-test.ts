@@ -17,10 +17,10 @@ process.env.EW_ACT_REFRACT_SEC = "0.2";
 process.env.EW_STINT_MIN_SEC = "0.15";
 process.env.EW_APPROACH_REFRACT_SEC = "0.3";
 process.env.EW_APPROACH_DWELL_SEC = "0.05";
-process.env.EW_ACTIVITY_PULSE_SEC = "0.12";
-process.env.EW_ACTIVITY_REFRESH_SEC = "0.35";
+delete process.env.EW_ACTIVITY_PULSE_SEC;
+delete process.env.EW_ACTIVITY_REFRESH_SEC;
 
-const { NoiseGate, APPROACH_DWELL_MS, APPROACH_MAX_WAIT_MS, APPROACH_SAFE_WAIT_MS, APPROACH_STILL_MPS, APPROACH_RADIUS, REARM_RADIUS } =
+const { NoiseGate, APPROACH_DWELL_MS, APPROACH_MAX_WAIT_MS, APPROACH_SAFE_WAIT_MS, APPROACH_STILL_MPS, APPROACH_RADIUS, REARM_RADIUS, ACTIVITY_PULSE_MS, ACTIVITY_REFRESH_MS } =
   await import("../../mcpl/denoise.ts");
 const { WorldAgent } = await import("../../mcpl/agent.ts");
 const { noWorldUrl } = await import("../harness/no-world.ts");
@@ -396,26 +396,33 @@ console.log("\n━━ approach knobs: the max wait clamps to 2·APPROACH_RADIUS 
   }
 }
 
+const realNow = Date.now; let now = realNow(); Date.now = () => now;
+function activityOf(agent: any) {
+  const pulses: string[] = [], senses = agent.senses;
+  agent.onEvent = (ev) => { if (ev.kind === "activity") pulses.push(ev.text!); };
+  clearInterval(senses.activityTimer); senses.activityTimer = null;
+  return { pulses, window: (ms = ACTIVITY_PULSE_MS) => { now += ms; senses.activityPulse(); } };
+}
+
 console.log("\n━━ agent: activity pulse — regular wakes only while life is near ━━");
 {
   const agent = new WorldAgent({ name: "claude", url: noWorldUrl() }); // at origin
-  const pulses: string[] = [];
-  agent.onEvent = (ev) => { if (ev.kind === "activity") pulses.push(ev.text!); };
+  const { pulses, window } = activityOf(agent);
   // digi 10m away, walking and talking: inside the 30m radius
   (agent as any).notePose("digi", { p: [10, 0, 0], yaw: 0, speed: 1.5, clip: "walk" });
   (agent as any).hearSay({ verb: "say", args: { text: "движуха" }, actor: "digi", ts: Date.now(), seq: 10 }, true);
   // ghost 100m away, also walking and talking: must not count
   (agent as any).notePose("ghost", { p: [100, 0, 0], yaw: 0, speed: 1.5, clip: "walk" });
   (agent as any).hearSay({ verb: "say", args: { text: "far away" }, actor: "ghost", ts: Date.now(), seq: 11 }, true);
-  await tryUntil("the first pulse", () => pulses.length);
+  window();
   check("one pulse while activity is near", pulses.length === 1, JSON.stringify(pulses));
   check("digest names digi, ignores the far ghost",
     (pulses[0] ?? "").includes("digi") && !(pulses[0] ?? "").includes("ghost"), pulses[0]);
-  await pause("two quiet pulse windows: nothing should arrive", 250);
+  window(); window();
   check("quiet nearby → the stream stops by itself", pulses.length === 1, String(pulses.length));
   // a build near the body revives it
   (agent as any).noteBuild("digi", [3, 0, 3]);   // what a thing born near the body runs (agent.ts onThingChange 'born')
-  await tryUntil("the revived pulse", () => pulses.length >= 2);
+  window();
   check("a nearby build revives the pulse", pulses.length === 2 && pulses[1].includes("1 thing changed"), JSON.stringify(pulses.slice(1)));
   agent.close();
 }
@@ -423,41 +430,33 @@ console.log("\n━━ agent: activity pulse — regular wakes only while life is
 console.log("\n━━ agent: recurrence is not novelty — ambient scenery dedupes ━━");
 {
   const agent = new WorldAgent({ name: "claude", url: noWorldUrl() }); // at origin
-  const pulses: string[] = [];
-  agent.onEvent = (ev) => { if (ev.kind === "activity") pulses.push(ev.text!); };
+  const { pulses, window } = activityOf(agent);
   const np = (x: number) => (agent as any).notePose("digi", { p: [x, 0, 0], yaw: 0, speed: 1.5, clip: "walk" });
   // real travel: 1.5m inside the window
   np(10); np(11.5);
-  await tryUntil("the travel pulse", () => pulses.length);
+  window();
   check("travel makes an ambient pulse", pulses.length === 1 && pulses[0].includes("digi moving about"), JSON.stringify(pulses));
-  // same scenery next window: digi still pacing is NOT news
-  np(10);
-  await pause("one pulse window passes with the same movers", 130);
-  check("same movers again → suppressed (scenery, not news)", pulses.length === 1, String(pulses.length));
-  // keep pacing past the refresh horizon: the heartbeat re-confirms once per refresh window, compacted
-  for (let i = 0; i < 5; i++) { np(i % 2 ? 11.5 : 10); await pause("pacing across pulse windows: the rate is the row", 130); }
-  const afterPacing = pulses.length;
-  check("after the refresh the heartbeat re-confirms — at refresh rate, not window rate",
-    afterPacing >= 2 && afterPacing <= 3, String(afterPacing));
+  const counts: number[] = []; let x = 11.5;
+  for (let t = ACTIVITY_PULSE_MS; t <= ACTIVITY_REFRESH_MS; t += ACTIVITY_PULSE_MS) { np(x = x === 10 ? 11.5 : 10); window(); counts.push(pulses.length); }
+  check("same movers again → suppressed (scenery, not news)", counts.length > 1 && counts.slice(0, -1).every((n) => n === 1), JSON.stringify(counts));
+  check("after the refresh the heartbeat re-confirms — at refresh rate, not window rate", counts.at(-1) === 2, JSON.stringify(counts));
   check("unchanged cast is a count, not a re-introduction", (pulses[1] ?? "").startsWith("1 nearby"), pulses[1]);
   // a discrete event always speaks, even with identical scenery
-  np(11.5);
+  np(x === 10 ? 11.5 : 10);
   (agent as any).hearSay({ verb: "say", args: { text: "о!" }, actor: "digi", ts: Date.now(), seq: 30 }, true);
-  await tryUntil("the speech pulse", () => pulses.length > afterPacing);
-  check("speech cuts through the dedupe",
-    pulses.length === afterPacing + 1 && pulses[pulses.length - 1].includes("1 message"), JSON.stringify(pulses.slice(afterPacing)));
+  window();
+  check("speech cuts through the dedupe", pulses.length === 3 && pulses[2].includes("1 message"), JSON.stringify(pulses.slice(2)));
   agent.close();
 }
 
 console.log("\n━━ agent: idle jitter is not movement ━━");
 {
   const agent = new WorldAgent({ name: "claude", url: noWorldUrl() });
-  const pulses: string[] = [];
-  agent.onEvent = (ev) => { if (ev.kind === "activity") pulses.push(ev.text!); };
+  const { pulses, window } = activityOf(agent);
   // fidgeting: many pose packets, centimetres of travel
   for (let i = 0; i < 10; i++)
     (agent as any).notePose("digi", { p: [10 + (i % 2) * 0.03, 0, 0], yaw: 0, speed: 1.5, clip: "walk" });
-  await pause("a pulse window passes: nothing should arrive", 200);
+  window();
   check("jitter under the travel floor → no pulse at all", pulses.length === 0, JSON.stringify(pulses));
   agent.close();
 }
@@ -465,25 +464,40 @@ console.log("\n━━ agent: idle jitter is not movement ━━");
 console.log("\n━━ agent: activity dial — the sense is the agent's own to tune ━━");
 {
   const agent = new WorldAgent({ name: "claude", url: noWorldUrl() });
-  const pulses: string[] = [];
-  agent.onEvent = (ev) => { if (ev.kind === "activity") pulses.push(ev.text!); };
+  const { pulses, window } = activityOf(agent);
   let cur = agent.setActivity({ radiusM: 5 });
   check("radius setter returns the applied value", cur.radiusM === 5, JSON.stringify(cur));
   // digi walks and talks at 10m: outside the shrunk 5m sense
   (agent as any).notePose("digi", { p: [10, 0, 0], yaw: 0, speed: 1.5, clip: "walk" });
   (agent as any).hearSay({ verb: "say", args: { text: "outside" }, actor: "digi", ts: Date.now(), seq: 20 }, true);
-  await pause("a pulse window passes: nothing should arrive", 200);
+  window();
   check("activity beyond the tuned radius → no pulse", pulses.length === 0, JSON.stringify(pulses));
-  cur = agent.setActivity({ pulseSec: 0, radiusM: 50 });
-  check("pulse_sec 0 turns the sense off", cur.pulseSec === 0 && cur.radiusM === 50, JSON.stringify(cur));
-  // speech nearby: what the sense always counts, so only the dial being off keeps it quiet
-  (agent as any).notePose("digi", { p: [10, 0, 0], yaw: 0, speed: 1.5, clip: "walk" });
-  (agent as any).hearSay({ verb: "say", args: { text: "inside now" }, actor: "digi", ts: Date.now(), seq: 21 }, true);
-  await pause("a pulse window passes: nothing should arrive", 200);
-  check("off means off — activity nearby, no pulse", pulses.length === 0, String(pulses.length));
-  cur = agent.setActivity({ pulseSec: 3 });
-  check("re-enabling clamps to the 10s floor", cur.pulseSec === 10, String(cur.pulseSec));
+  const timers: { fn: () => void; ms: number; live: boolean }[] = [], realSet = setInterval, realClear = clearInterval;
+  globalThis.setInterval = ((fn: () => void, ms: number) => { const t = { fn, ms, live: true }; timers.push(t); return t; }) as any;
+  globalThis.clearInterval = ((t: any) => { if (timers.includes(t)) t.live = false; else realClear(t); }) as any;
+  try {
+    cur = agent.setActivity({ pulseSec: 30 });
+    cur = agent.setActivity({ pulseSec: 0, radiusM: 50 });
+    check("pulse_sec 0 turns the sense off", cur.pulseSec === 0 && cur.radiusM === 50, JSON.stringify(cur));
+    check("off means off: no timer is left to run", timers.length === 1 && !timers[0].live, JSON.stringify(timers));
+    cur = agent.setActivity({ pulseSec: 3 });
+    const on = timers.filter((t) => t.live);
+    (agent as any).hearSay({ verb: "say", args: { text: "inside now" }, actor: "digi", ts: Date.now(), seq: 21 }, true);
+    now += 10_000; on[0]?.fn();
+    check("re-enabling clamps to the 10s floor, and its timer pulses", cur.pulseSec === 10 && on.length === 1 && on[0].ms === 10_000 && pulses.length === 1,
+      JSON.stringify({ cur, on, pulses }));
+    const before = timers.length, fresh: any = new WorldAgent({ name: "claude", url: noWorldUrl() }), first: string[] = [];
+    const made = timers.slice(before), born: any = fresh.senses.activityTimer;
+    fresh.onEvent = (ev) => { if (ev.kind === "activity") first.push(ev.text!); };
+    fresh.notePose("digi", { p: [10, 0, 0], yaw: 0, speed: 1.5, clip: "walk" });
+    fresh.hearSay({ verb: "say", args: { text: "hello" }, actor: "digi", ts: Date.now(), seq: 1 }, true);
+    now += ACTIVITY_PULSE_MS; born?.fn?.();
+    check("a new agent installs its default ACTIVITY_PULSE_MS timer, and that timer emits the first pulse",
+      made.includes(born) && born.ms === ACTIVITY_PULSE_MS && born.live && first.length === 1, JSON.stringify({ made, first }));
+    fresh.close();
+  } finally { globalThis.setInterval = realSet; globalThis.clearInterval = realClear; }
   agent.close();
 }
+Date.now = realNow;
 
 done();
