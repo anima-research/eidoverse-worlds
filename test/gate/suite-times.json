@@ -478,7 +478,19 @@
   "zero-off": 2,
   "geom-retry": 20.7,
   "gz-stall": 0.3,
-  "gpu-noise": 0
+  "gpu-noise": 0,
+  "image-upload": 2,
+  "audio-upload": 2,
+  "xrpanels-contract": 0.5,
+  "underwater-wire": 1,
+  "captionbot": 5,
+  "captionbot-cli": 25,
+  "held-pose-parity": 3,
+  "body-state-rigs": 1,
+  "modclose-support": 3,
+  "store-variants": 28,
+  "object-lod": 52,
+  "body-state-mutants": 140
  },
  "darwin": {
   "kernel": 0.2,
@@ -1440,6 +1452,18 @@
   "zero-off": 3.6,
   "geom-retry": 21.5,
   "gz-stall": 1.8,
-  "gpu-noise": 0.7
+  "gpu-noise": 0.7,
+  "image-upload": 2.0,
+  "audio-upload": 1.9,
+  "xrpanels-contract": 0.4,
+  "underwater-wire": 1.9,
+  "captionbot": 6.8,
+  "captionbot-cli": 25.0,
+  "held-pose-parity": 2.9,
+  "body-state-rigs": 0.7,
+  "modclose-support": 1.8,
+  "store-variants": 37.9,
+  "object-lod": 49.9,
+  "body-state-mutants": 144.0
  }
 }
