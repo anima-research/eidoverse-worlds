@@ -16,5 +16,6 @@ check('a layout saved before Build existed (leftTab hierarchy or the retired cre
 const used = useTab({ leftW: 280, leftTab: 'build' }, 'hierarchy');
 check('after the viewer picks Hierarchy, that is what opens next time (the rest of the layout kept)', openingTab(JSON.parse(JSON.stringify(used))) === 'hierarchy' && used.leftW === 280 && used.tabV === TAB_V);
 check('…and Build again after picking Build', openingTab(useTab(used, 'build')) === 'build');
-check('an unknown tab changes nothing; a stored unknown tab opens on Build', canon(useTab(used, 'create')) === canon(used) && openingTab({ leftTab: 'create', tabV: TAB_V }) === 'build');
+const before = canon(used);
+check('an unknown tab changes nothing; a stored unknown tab opens on Build', canon(useTab(used, 'create')) === before && canon(used) === before && openingTab({ leftTab: 'create', tabV: TAB_V }) === 'build');
 S.done();
