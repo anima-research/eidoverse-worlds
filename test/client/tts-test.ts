@@ -395,22 +395,22 @@ console.log("\n— sidetone: the tts slider moves only what you hear of yourself
   vc.setVolume("tts", 1);
 }
 
-console.log("\n— negative control: a disconnected feature must FAIL this suite —");
+console.log("\n— negative control: the speech read the rows above use can read false —");
 {
-  // If tts.js stopped registering its provider, or speak() stopped writing to
-  // the generator, the checks above go red. This proves the harness sees the
-  // wire and that the provider can be unset; it does not rerun any check with it
-  // unset, so it doesn't show the suite going red.
-  written.length = 0;
-  const before = written.length;
-  await tts.speak("control");
-  await tryUntil("the control line played out", drained);
-  void before;
-  check("control: harness observes real SPEECH on the real wire", speechFrames() > 0, `${speechFrames()}`);
-  const spGone = vsrc.setSynthProvider(null);
-  check("control: provider CAN be disconnected (and this suite would notice)",
-    spGone === null && vsrc.synthProvider() === null);
-  // restore for any later block
+  // The pacer writes frames all the time (silence between lines), so a read that counted writes would always pass. The
+  // same read, run on a line the engine renders as silence, must find frames written and no speech in them.
+  const playOut = async (line: string) => {
+    written.length = 0;
+    const queued = await tts.speak(line);
+    await until(`the "${line}" line played out`, () => tts.mouthInfo().queued === 0 && written.length > 0);
+    return { queued, frames: written.length, speech: speechFrames() };
+  };
+  const voiced = await playOut("control");
+  check("control: a voiced line reads as speech on the wire", voiced.queued === true && voiced.speech > 0, JSON.stringify(voiced));
+  tts.setTtsSource(async () => ({ pcm: new Int16Array(1000), sampleRate: 22050 }), "silent-engine");
+  const silent = await playOut("silent control");
+  check("control: a line rendered as silence is played and written, and reads as no speech",
+    silent.queued === true && silent.frames > 0 && silent.speech === 0, JSON.stringify(silent));
   tts.setTtsSource(engine, "fake-engine"); tts.setTtsEnabled(true);
 }
 
