@@ -409,7 +409,16 @@ async function browserOwnerPart() {
   arm({ vrm: { scene: { traverse() { throw new Error("unreadable"); } } } });
   check("a body whose skeleton read throws is unknown: the fold is kept", controller.folded() === true);
   arm({});
-  check("a body with no vrm scene (a capsule) is unknown: the fold is kept", controller.folded() === true);
+  check("a body with no vrm scene is unknown: the fold is kept", controller.folded() === true);
+  // makeCapsuleAvatar (avatar.js) is a real Avatar over a synthetic vrm: it has a scene, with a skeleton and no wings
+  const capsuleScene = bodyOf(["hips", "spine", "chest", "neck", "head"]).vrm.scene;
+  const refold = () => { arm(bodyOf(WING_BONES)); if (!controller.folded()) pressG(); };
+  refold();
+  arm({ isCapsule: true, vrm: { scene: capsuleScene } });
+  check("the capsule a failed load falls back to is unknown, though its vrm has a scene: the fold is kept", controller.folded() === true);
+  refold();
+  arm({ vrm: { isCapsuleBody: true, scene: capsuleScene } });
+  check("...and so is a capsule vrm by its own flag (capsulebody.js isCapsuleBody)", controller.folded() === true);
   check("/flight on an unread body doesn't count wing bones it hasn't read", /bones not read/.test(controller.flightReport()) && !/\(0 wing bones\)/.test(controller.flightReport()), controller.flightReport().split("\n")[0]);
   bus.emit("key", { code: "KeyF", repeat: false });
   check("F with a fold held on an unread body doesn't claim wings it hasn't read", /a fold is held/.test(hints.at(-1) ?? "") && /weren't read/.test(hints.at(-1) ?? "") && !/wings are folded/.test(hints.at(-1) ?? ""), hints.at(-1));

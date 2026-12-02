@@ -53,7 +53,7 @@ const knownWingless = () => Array.isArray(flightBones) && !inspectBody(flightBon
  *  that throws. Returns the toast to show. */
 export function armFlightForBody(av, identity = 'me') {
   let names = null;
-  try { if (av?.vrm?.scene) { names = []; av.vrm.scene.traverse((o) => { if (o.name) names.push(o.name); }); } }
+  try { if (av && !av.isCapsule && !av.vrm?.isCapsuleBody && av.vrm?.scene) { names = []; av.vrm.scene.traverse((o) => { if (o.name) names.push(o.name); }); } }
   catch { names = null; }
   return armFlight(names, identity) && av ? 'flight available on this body — press F' : '';
 }
