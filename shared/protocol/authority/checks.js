@@ -114,7 +114,7 @@ function valueCheck(s, { id, comp, value: v }, { carry = false, now = null } = {
       if (h.kind === "impulse") for (const f of ["strength", "angular"]) if (h[f] !== undefined && !(typeof h[f] === "number" && Number.isFinite(h[f]))) refuse("shape", `reactions.${act}.${f} is a number`, "e.g. {push: {kind: 'impulse', strength: 0.5}}");
       if (h.kind === "script" && !(typeof h.script === "string" && isComponent(`script:${h.script}`))) refuse("shape", `reactions.${act} (script) names the script: {kind: 'script', script: '<name>'} for the script:<name> on this thing`, "e.g. {ring: {kind: 'script', script: 'bell'}}");
       handlerCheck(at, act, h); effectCheck(s, id, act, h); } }
-  mediaCheck(s, id, comp, v, at, obj);
+  mediaCheck(s, id, comp, v, at, obj, carry);
   if (name === "terrain" && obj && v.kind === "flat") { const extra = Object.keys(v).filter((k) => k !== "kind" && k !== "height" && v[k] != null);
     if (extra.length) refuse("shape", `${at} is flat: {kind: 'flat', height} takes no ${extra.join(", ")}`, "terrain {kind: 'flat', height: <m>}; shaped ground is kind noise (features, heightmap)"); }
   if (name === "terrain" && obj && !carry && Object.hasOwn(COMPONENTS.terrain.reservedKinds, v.kind)) refuse("reserved", `${at}.kind '${v.kind}' is reserved: ${COMPONENTS.terrain.reservedKinds[v.kind]}`, "terrain {kind: 'noise', seed, size, amplitude, …}; an image as the base is heightmap {grid, min, max}", { status: "reserved" });
@@ -144,7 +144,7 @@ const LOOK_WORDS = ["@viewer", "@nearest"];
 const ROTATING = new Set(["pendulum", "spin"]);
 const nodeOf = (k, v) => { const tag = k.includes(":") ? k.slice(k.indexOf(":")) : "";
   return registered(baseOf(k)) === "motion" ? motionNode(`motion${tag}`, v) : tag ? tag.slice(1) : null; };
-function mediaCheck(s, id, comp, v, at, obj) {
+function mediaCheck(s, id, comp, v, at, obj, carry = false) {
   const base = baseOf(comp), name = registered(base), def = name ? COMPONENTS[name] : undefined;
   if (obj) for (const [f, kind] of Object.entries(def?.media ?? {})) if (v[f] !== undefined) { const t = mediaTier(v[f], kind);
     if (t.tier === "bad") refuse("shape", `${at}.${f}: ${t.why}`, t.fix); }
@@ -168,7 +168,7 @@ function mediaCheck(s, id, comp, v, at, obj) {
   if ((name === "look-at" || name === "motion") && obj) {
     const e = s.entities[id]; const node = nodeOf(comp, v), look = name === "look-at";
     if (look && e?.c.physics?.kind === "dynamic") refuse("conflict", `${id} is dynamic: physics turns it, so it can't also turn to face something`, "make it static or kinematic (physics {kind: 'static'} or {kind: 'kinematic'}): only a dynamic body is turned by physics");
-    if (!look && !ROTATING.has(v.type)) return;
+    if (carry || (!look && !ROTATING.has(v.type))) return;
     for (const [k, x] of Object.entries(e?.c ?? {})) { const kn = registered(baseOf(k));
       if (k !== comp && (look ? kn === "motion" && ROTATING.has(x?.type) : kn === "look-at") && nodeOf(k, x) === node)
         refuse("conflict", `${node ? `${id}'s ${node}` : id} already turns by ${kn === "look-at" ? k : `${x.type} (${k})`}; one thing turns a node at a time`, `remove ${k} first, or put ${base} on another part`); } }
