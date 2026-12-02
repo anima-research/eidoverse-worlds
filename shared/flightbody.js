@@ -23,16 +23,19 @@ export function inspectBody(boneNames) {
 
   const notes = [];
   const canAnimateWings = wingCount > 0;
-  if (!canAnimateWings) notes.push('no [LR]_Wing_Upper / [LR]_Wing_Lower[_n] bones: wings will not animate');
+  if (!canAnimateWings) notes.push(`No wing nodes found, so wings will not animate. ${WING_NAMES}`);
   const depths = [...new Set(Object.values(chains).map(c => c.length))];
   if (depths.length > 1) notes.push(`wing chains have uneven depth (${depths.join('/')})`);
 
   return { canAnimateWings, chains, wingCount, notes };
 }
 
-/** Why a fold was released on a body: said the same way by the agent and the browser. It names the convention rather
- *  than claiming the body is wingless, since its wings may just be named otherwise. */
-export const FOLD_RELEASED = 'folded-wing posture released — this body has no bones named L_Wing_Upper / L_Wing_Lower or R_Wing_Upper / R_Wing_Lower (then _1, _2 outward) for the fold to move';
+/** Why a fold was released on a body: said the same way by the agent and the browser, short enough for a one-line hint.
+ *  The naming convention is WING_NAMES: inspectBody's notes, which /flight shows, and the agent's refused fold. */
+export const FOLD_RELEASED = 'Wing fold cleared — this avatar has no foldable wing bones.';
+
+/** How the renderer finds wings (WING_RE): its exact names, since a body's wings may just be named otherwise. */
+export const WING_NAMES = 'To flap and fold, wing nodes must be named L_Wing_Upper, L_Wing_Lower, R_Wing_Upper or R_Wing_Lower (then _1, _2 outward).';
 
 function depthOf(name) {
   const m = WING_RE.exec(name);

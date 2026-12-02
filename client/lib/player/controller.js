@@ -97,7 +97,7 @@ function toggleFold(me) {
   if (!wingsFolded && !winged) return null;
   setFolded(!wingsFolded, me);
   if (wingsFolded) return 'wings folded — the vigil posture costs the sky (G to unfold)';
-  if (!winged) return flightBones ? FOLD_RELEASED : "folded-wing posture released — this body's bones aren't known";
+  if (!winged) return flightBones ? FOLD_RELEASED : "Wing fold cleared (could not read this avatar's bones).";
   const cap = flightProv && resolveFlight(flightProv, { identity: 'me' });
   return cap?.enabled ? 'wings open' : 'wings open — propulsion is still not granted here';
 }
@@ -110,6 +110,7 @@ export function flightReport() {
   const L = [];
   L.push(`rig: ${flightBones ? `${flightBones.length} nodes` : 'bones not read'}, ` +
          (v.enabled ? `granted (${flightBones ? `${inspectBody(flightBones).wingCount} wing bones` : 'wing bones not read'})` : `DENIED — ${v.reason}`));
+  if (knownWingless()) L.push(...inspectBody(flightBones).notes);
   if (flight) {
     L.push(`state: ${flight.phase} · t=${flight.t.toFixed(1)}s · ` +
            `y=${flight.pos.y.toFixed(2)} (ground ${flightGround(flight.pos.x, flight.pos.z).toFixed(2)})`);
@@ -143,7 +144,7 @@ function toggleFlight() {
   if (flight) { flight = null; releaseWings(); return 'landed'; }
   if (!flightProv) return 'flight not armed for this body';
   if (wingsFolded) return flightBones ? 'wings are folded — press G to unfold first'   // takeOff would refuse anyway; this names the key
-    : "a fold is held — press G to unfold first (this body's wings weren't read)";
+    : 'Wing fold is on — press G to unfold first (could not read wing bones).';
   const r = resolveFlight(flightProv, { identity: 'me' });
   if (!r.enabled) return `no: ${r.reason}`;
   flightCfg ??= flightConfig();

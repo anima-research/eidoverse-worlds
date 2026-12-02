@@ -11,7 +11,7 @@
 import { noWorldUrl } from '../harness/no-world.ts';
 import { WorldAgent } from '../../mcpl/agent.ts';
 import { devFlightProvider } from '../../shared/flightcap.js';
-import { FOLD_RELEASED } from '../../shared/flightbody.js';
+import { FOLD_RELEASED, WING_NAMES } from '../../shared/flightbody.js';
 import { rigBonesFor, bodyHeightFor } from '../../mcpl/rigbones.ts';
 import { suite } from "../gate/suite.ts";
 import { tryUntil } from "../gate/wait.ts";
@@ -78,7 +78,7 @@ r = await bare.takeOff();
 check('an empty list read from the model is kept, and the body takes off with the grant (no skeleton is asked for)',
   Array.isArray(bare.bodyBoneNames) && bare.bodyBoneNames.length === 0 && /took off/.test(text(r)), text(r));
 r = await bare.foldWings(true);
-check('fold_wings on a body read as empty says it has no wings', text(r) === 'this body has no animatable wings to fold', text(r));
+check('fold_wings on a body read as empty says it has no wings, and how wings must be named', text(r) === `this body has no animatable wings to fold. ${WING_NAMES}`, text(r));
 
 console.log('\nA FOLDED BODY CAN ALWAYS UNFOLD');
 const vigil: any = new WorldAgent({ url: noWorldUrl(), name: 'vigil', world: 'bone-bench' });
@@ -145,7 +145,7 @@ vig.setAvatar('wingless.vrm');
 await vig.loadBodyBones();
 check('a swap to a wingless body releases the fold once its bones are read', vig.wingsFolded === false);
 r = await vig.takeOff();
-check("...so take_off isn't refused for wings it doesn't have (and says the swap released the fold)", /^took off/.test(text(r)) && !/wings are folded|fold is held/.test(text(r)) && /posture released/.test(text(r)), text(r));
+check("...so take_off isn't refused for wings it doesn't have (and says the swap released the fold)", /^took off/.test(text(r)) && !/wings are folded|fold is on/.test(text(r)) && text(r).includes(FOLD_RELEASED), text(r));
 const keep: any = new WorldAgent({ url: noWorldUrl(), name: 'keep', world: 'bone-bench' });
 keep.avatar = 'mythos-wings.vrm';
 serve = async () => new Response(glb(WINGED));
@@ -168,10 +168,10 @@ shut.avatar = 'stalled.vrm'; shut.myRights = { role: 'builder', fly: true }; shu
 const t0 = Date.now();
 r = await within(shut.takeOff(), 15000);
 check("a folded one answers once the read times out, keeping the fold it can't check, and not claiming wings it hasn't read",
-  /a fold is held/.test(text(r)) && /weren't read/.test(text(r)) && !/your wings are folded/.test(text(r)) && shut.wingsFolded === true && Date.now() - t0 < 12000, `${Date.now() - t0} ms: ${text(r)}`);
+  text(r) === `Cannot take off while the wing fold is on. To unfold, use anim {stop: "wings-folded"}. This avatar's wing bones could not be read.` && shut.wingsFolded === true && Date.now() - t0 < 12000, `${Date.now() - t0} ms: ${text(r)}`);
 before = fetches;
 r = await within(shut.takeOff(), 1000);
-check("...and the next take_off doesn't wait on the library again (its read runs alongside), still keeping the fold", /a fold is held/.test(text(r)) && shut.wingsFolded === true && fetches > before, `${fetches - before} more: ${text(r)}`);
+check("...and the next take_off doesn't wait on the library again (its read runs alongside), still keeping the fold", /wing fold is on/.test(text(r)) && shut.wingsFolded === true && fetches > before, `${fetches - before} more: ${text(r)}`);
 
 console.log('\nA SWAP RELEASES A FOLD WITHOUT BEING ASKED');
 const kick: any = new WorldAgent({ url: noWorldUrl(), name: 'kick', world: 'bone-bench' });
@@ -240,11 +240,11 @@ serve = async () => new Response(glb(['Hips', 'Spine', 'Head']));
 raced.setAvatar('wingless.vrm');
 await tryUntil("the swap's own read releases the fold", () => raced.wingsFolded === false, { ms: 2000, step: 5 });
 r = await raced.takeOff();
-check("a take_off after the swap's read already released the fold still says the release", /^took off/.test(text(r)) && /folded-wing posture released/.test(text(r)), text(r));
+check("a take_off after the swap's read already released the fold still says the release", /^took off/.test(text(r)) && text(r).includes(FOLD_RELEASED), text(r));
 const nogrant: any = new WorldAgent({ url: noWorldUrl(), name: 'nogrant', world: 'bone-bench' });
 nogrant.avatar = 'wingless.vrm'; nogrant.myRights = { role: 'builder', fly: false }; nogrant.wingsFolded = true;
 r = await nogrant.takeOff();
-check('a take_off refused after its read released a fold says the release too', /cannot fly here/.test(text(r)) && /folded-wing posture released/.test(text(r)) && nogrant.wingsFolded === false, text(r));
+check('a take_off refused after its read released a fold says the release too', /cannot fly here/.test(text(r)) && text(r).includes(FOLD_RELEASED) && nogrant.wingsFolded === false, text(r));
 
 console.log('\nA TAKE-OFF THAT RELEASES A FOLD SAYS SO');
 const said_: any = new WorldAgent({ url: noWorldUrl(), name: 'said', world: 'bone-bench' });
@@ -252,7 +252,7 @@ said_.avatar = 'wingless.vrm'; said_.myRights = { role: 'builder', fly: true }; 
 serve = async () => new Response(glb(['Hips', 'Spine', 'Head']));
 r = await said_.takeOff();
 check('take_off on a wingless body carrying a fold flies, and says the fold was released, as the browser does',
-  /^took off/.test(text(r)) && text(r).includes(FOLD_RELEASED) && said_.wingsFolded === false, text(r));
+  /^took off — .*\. Wing fold cleared — this avatar has no foldable wing bones\.$/.test(text(r)) && said_.wingsFolded === false, text(r));
 check("flight_status of a wingless flier doesn't report wings it hasn't got", !/\bwings (OPEN|FOLDED|LIMP)\b/.test(said_.flightStatus()), said_.flightStatus());
 r = await said_.takeOff();
 check('...and a second take_off says no release: the first one said it', !/released/.test(text(r)), text(r));
@@ -280,13 +280,13 @@ refold.avatar = 'wingless.vrm'; refold.wingsFolded = true;
 serve = async () => new Response(glb(['Hips', 'Spine', 'Head']));
 await refold.loadBodyBones();   // the read releases the fold
 r = await refold.foldWings(true);
-check("a refused fold_wings says the release it takes over saying", /no animatable wings/.test(text(r)) && /posture released/.test(text(r)), text(r));
+check("a refused fold_wings says the release it takes over saying", text(r) === `this body has no animatable wings to fold. ${WING_NAMES} ${FOLD_RELEASED}`, text(r));
 const same: any = new WorldAgent({ url: noWorldUrl(), name: 'same', world: 'bone-bench' });
 same.avatar = 'wingless.vrm'; same.myRights = { role: 'builder', fly: true }; same.wingsFolded = true;
 await same.loadBodyBones();   // the read releases the fold
 same.setAvatar('wingless.vrm');   // set_avatar naming the body already worn
 r = await same.takeOff();
-check('re-selecting the worn body keeps its unsaid release: take_off says it', /^took off/.test(text(r)) && /posture released/.test(text(r)), text(r));
+check('re-selecting the worn body keeps its unsaid release: take_off says it', /^took off/.test(text(r)) && text(r).includes(FOLD_RELEASED), text(r));
 console.log('\nONE WING NODE IS A WING (the renderer, wings.js _findWings, moves any node WING_RE matches: [LR]_Wing_(Upper|Lower)[_n])');
 const one: any = new WorldAgent({ url: noWorldUrl(), name: 'one', world: 'bone-bench' });
 one.avatar = 'one-wing.vrm';

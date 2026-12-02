@@ -16,6 +16,7 @@
 // act, and FLIGHT THROUGH THE DOOR checks the door's own calls.
 import { tryUntil } from '../gate/wait.ts';
 import { noWorldUrl } from '../harness/no-world.ts';
+import { WING_NAMES } from '../../shared/flightbody.js';
 const { WorldAgent, GLIDE_ARRIVE_M } = await import('../../mcpl/agent.ts');
 const { handleTool, TOOL_FOLDS, TOOL_REMOVED } = await import('../../mcpl/tools.ts');
 
@@ -764,7 +765,7 @@ check('a fold while the bones are unknown is failed', failed(r) && /^wings uncha
 unread.wingsFolded = true;
 r = await callU('fold_wings');
 check('a fold of wings already folded, while the bones are unknown, changes nothing, and is done',
-  ok(r) && said(r) === "a fold is already held (this body's wings weren't read)", said(r));
+  ok(r) && said(r) === "The wing fold is already on (avatar wing bones could not be read).", said(r));
 r = await callU('unfold_wings');
 check('releasing a folded posture while the bones are unknown is done',
   ok(r) && /^folded-wing posture released — /.test(said(r)) && unread.wingsFolded === false, said(r));
@@ -853,7 +854,7 @@ console.log('\nFLIGHT THROUGH THE DOOR');
   bare.loadBodyBones = async () => bare.bodyBoneNames;
   r = await settle(handleTool({ agent: bare } as any, 'anim', { name: 'wings-folded' }));
   check('anim {name: "wings-folded"} on a wingless body is failed, in the fold\'s words, and holds nothing',
-    failed(r) && said(r) === 'this body has no animatable wings to fold' && !(bare.anims ?? []).some((x: any) => x.name === 'wings-folded'), said(r));
+    failed(r) && said(r) === `this body has no animatable wings to fold. ${WING_NAMES}` && !(bare.anims ?? []).some((x: any) => x.name === 'wings-folded'), said(r));
 }
 
 console.log('\nOTHER TOOLS');

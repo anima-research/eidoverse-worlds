@@ -37,7 +37,7 @@ import {
   takeOff, LEAF_PRESETS, foldDown, unfold,
 } from '../../shared/flight.js';
 import { pilotInput, pilotHelp, DEFAULT_BINDS, DEFAULT_AUTHORITY } from '../../shared/flightpilot.js';
-import { inspectBody, WING_RE, FOLD_RELEASED } from '../../shared/flightbody.js';
+import { inspectBody, WING_RE, WING_NAMES } from '../../shared/flightbody.js';
 import { denyAllFlight, devFlightProvider, worldFlightProvider, resolveFlight } from '../../shared/flightcap.js';
 import { readFileSync } from 'node:fs';
 import { suite } from "../gate/suite.ts";
@@ -1086,11 +1086,12 @@ console.log('\nISOLATION -- only the gated entry points (and physics.ts below th
     check('KNOWN ASYMMETRY: an all-lowercase wing rig is not found to flap', !lower.canAnimateWings);
     check('one wing node is a wing: the renderer moves any node WING_RE matches (wings.js _findWings)',
           inspectBody(['Hips', 'L_Wing_Upper']).canAnimateWings && inspectBody(['Hips', 'L_Wing_Upper']).wingCount === 1);
-    // the release names the renderer's exact names, so a body with L_Wing_Tip isn't told it has none (#365 review)
-    const named = FOLD_RELEASED.match(/[LR]_Wing_[A-Za-z]+/g) ?? [];
-    check('FOLD_RELEASED names the four chain roots WING_RE matches, and no wildcard',
+    // the naming note gives the renderer's exact names, so a body with L_Wing_Tip isn't told it has none (#365 review)
+    const named = String(WING_NAMES).match(/[LR]_Wing_[A-Za-z]+/g) ?? [];
+    check('WING_NAMES names the four chain roots WING_RE matches, and no wildcard',
           ['L_Wing_Upper', 'L_Wing_Lower', 'R_Wing_Upper', 'R_Wing_Lower'].every(n => named.includes(n))
-          && named.every(n => WING_RE.test(n)) && !/_Wing_\*/.test(FOLD_RELEASED), FOLD_RELEASED);
+          && named.every(n => WING_RE.test(n)) && !/_Wing_\*/.test(String(WING_NAMES)), WING_NAMES);
+    check("a body with no wing nodes is told, in inspectBody's notes, how wings must be named", inspectBody(['Hips']).notes.some(n => n.includes(WING_NAMES)) && !inspectBody(proper).notes.some(n => n.includes(WING_NAMES)), inspectBody(['Hips']).notes);
   }
 
   // 6. And the whole reason this took three rounds: every report was a

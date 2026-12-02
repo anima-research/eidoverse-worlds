@@ -8,7 +8,7 @@ import {
   bestGlide, glideRange, ceilingOf,
 } from "../shared/flight.js";
 import { resolveFlight, worldFlightProvider } from "../shared/flightcap.js";
-import { FOLD_RELEASED, inspectBody } from "../shared/flightbody.js";
+import { FOLD_RELEASED, WING_NAMES, inspectBody } from "../shared/flightbody.js";
 
 const legWaitMs = (legS: number) => Math.round((legS * 1.5 + 8) * 1000);
 /** A glide arrives, in the air or touching down, within this many metres of its target, or at its closest approach
@@ -188,7 +188,7 @@ export class AgentFlight {
   /** An answer that also says a fold release a bone read made and no answer has said yet (fitFold), whatever it is. */
   private withRelease(r: ActResult): ActResult {
     const released = this.a.foldReleaseUnsaid; this.a.foldReleaseUnsaid = false;
-    return released ? { ...r, text: `${r.text}; ${FOLD_RELEASED}` } : r;
+    return released ? { ...r, text: `${r.text}${/[.!?]$/.test(r.text) ? " " : ". "}${FOLD_RELEASED}` } : r;
   }
 
   private takeOffNow(): ActResult {
@@ -196,7 +196,7 @@ export class AgentFlight {
     if (!cap.ok) return refused(`you cannot fly here — ${cap.why}`);
     if (this.a.wingsFolded) return refused(this.a.bodyBoneNames
       ? `still standing — your wings are folded; open them first (anim {stop: "wings-folded"})`
-      : `still standing — a fold is held; unfold to fly (anim {stop: "wings-folded"}; this body's wings weren't read)`);
+      : `Cannot take off while the wing fold is on. To unfold, use anim {stop: "wings-folded"}. This avatar's wing bones could not be read.`);
     if (this.a.flight?.phase === "LEAF") return refused(downRefusal(this.a.flight));
     if (this.a.airborne() && !isDown(this.a.flight.phase)) return refused(`already airborne (${this.a.flight.phase.toLowerCase()})`);
     if (!this.a.flight && !this.a.grounded && !this.a.myOccupancy && !this.a.draggedBy && this.a.feetOffGround()) return refused('already airborne (falling) — move {mode: "fly"} once you are on the ground');
@@ -226,12 +226,12 @@ export class AgentFlight {
         this.a.wingsFolded = true;
         // on the ground it is only the posture that is known to be folded: this body's wings weren't read
         return done(changed ? `wings are already folded; the posture now shows them folded`
-          : this.a.flight ? `wings are already folded` : `a fold is already held (this body's wings weren't read)`);
+          : this.a.flight ? `wings are already folded` : `The wing fold is already on (avatar wing bones could not be read).`);
       }
       return refused(`wings unchanged — ${BONES_NOT_KNOWN}; calling again reads the model again`);
     }
     const body = inspectBody(bones ?? []);
-    if (fold && !body.canAnimateWings) return refused(`this body has no animatable wings to fold`);
+    if (fold && !body.canAnimateWings) return refused(`this body has no animatable wings to fold. ${WING_NAMES}`);
     if (!fold && bones != null && !body.canAnimateWings && !this.a.wingsFolded) {
       if (this.a.foldReleaseUnsaid) { this.a.foldReleaseUnsaid = false; return done(FOLD_RELEASED); }
       return done(`this body has no folded-wing posture to release`);

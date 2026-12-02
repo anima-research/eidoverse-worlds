@@ -1,6 +1,7 @@
 // named-pose-test: every registered pose name (plus a synthetic one on the wire rows) through every owner and reader; shared/wingpresence.js.
 // Run: BUN_RUNTIME_TRANSPILER_CACHE_PATH=0 bun test/client/named-pose-test.ts (the browser parts re-run this file with --part, for their own mocks)
 import { noWorldUrl } from "../harness/no-world.ts";
+import { FOLD_RELEASED, WING_NAMES } from "../../shared/flightbody.js";
 import { join } from "node:path";
 import { readFileSync } from "node:fs";
 import { helloOf } from "../../shared/protocol/hello.js";
@@ -132,7 +133,7 @@ async function wirePart() {
   check("a wingless rig fails honestly", !winglessFold.ok && /no animatable wings/.test(winglessFold.text), winglessFold.text);
   wingless.wingsFolded = true;
   const released = await wingless.foldWings(false);
-  check("a wingless swap can always release a carried folded posture", released.ok && /posture released/.test(released.text) && wingless.wingsFolded === false, released.text);
+  check("a wingless swap can always release a carried folded posture", released.ok && released.text === FOLD_RELEASED && wingless.wingsFolded === false, released.text);
   const foldActs: string[] = [];
   const watcher: any = new WorldAgent({ url: noWorldUrl(), name: "watcher", world: "pose-bench" });
   watcher.gate = { act: (_id: string, key: string) => foldActs.push(key) };
@@ -375,13 +376,13 @@ async function browserOwnerPart() {
   controller.armFlight([], "owner");   // a body with no authored wing chains
   const rel = packet();
   check("a wingless swap releases a carried posture, on the wire too", controller.myState.wingsFolded === false && Array.isArray(rel?.poses) && !rel.poses.includes(WINGS_FOLDED));
-  check("the wingless release is said, in the words G used to say it", hints.at(-1) === "folded-wing posture released — this body has no bones named L_Wing_Upper / L_Wing_Lower or R_Wing_Upper / R_Wing_Lower (then _1, _2 outward) for the fold to move", hints.at(-1));
+  check("the wingless release is said, in the words G used to say it", hints.at(-1) === "Wing fold cleared — this avatar has no foldable wing bones.", hints.at(-1));
   let said = hints.length;
   pressG();
   check("G on the wingless body then has nothing to fold or release", hints.length === said && controller.folded() === false, hints.at(-1));
   controller.setFolded(true);   // a fold restored on rejoin (main.js) onto the wingless body
   check("a fold restored onto a known wingless body is released where it is set, and says so", controller.folded() === false && owner.wingsFolded === false &&
-    hints.at(-1) === "folded-wing posture released — this body has no bones named L_Wing_Upper / L_Wing_Lower or R_Wing_Upper / R_Wing_Lower (then _1, _2 outward) for the fold to move", hints.at(-1));
+    hints.at(-1) === "Wing fold cleared — this avatar has no foldable wing bones.", hints.at(-1));
   controller.armFlight(WING_BONES, "owner");
   pressG();
   check("G on a winged body folds again", controller.folded() === true && /wings folded/.test(hints.at(-1) ?? ""), hints.at(-1));
@@ -420,14 +421,18 @@ async function browserOwnerPart() {
   refold();
   arm({ vrm: { isCapsuleBody: true, scene: capsuleScene } });
   check("...and so is a capsule vrm by its own flag (capsulebody.js isCapsuleBody)", controller.folded() === true);
-  check("/flight on an unread body doesn't count wing bones it hasn't read", /bones not read/.test(controller.flightReport()) && !/\(0 wing bones\)/.test(controller.flightReport()), controller.flightReport().split("\n")[0]);
+  check("/flight on an unread body doesn't count wing bones it hasn't read, nor say none were found", /bones not read/.test(controller.flightReport()) && !/\(0 wing bones\)/.test(controller.flightReport()) && !/No wing nodes found/.test(controller.flightReport()), controller.flightReport());
   bus.emit("key", { code: "KeyF", repeat: false });
-  check("F with a fold held on an unread body doesn't claim wings it hasn't read", /a fold is held/.test(hints.at(-1) ?? "") && /weren't read/.test(hints.at(-1) ?? "") && !/wings are folded/.test(hints.at(-1) ?? ""), hints.at(-1));
+  check("F with a fold held on an unread body doesn't claim wings it hasn't read", hints.at(-1) === "Wing fold is on — press G to unfold first (could not read wing bones).", hints.at(-1));
+  pressG();
+  check("G on an unread body clears the fold, and says the bones weren't read", controller.folded() === false && hints.at(-1) === "Wing fold cleared (could not read this avatar's bones).", hints.at(-1));
+  refold(); arm({ isCapsule: true, vrm: { scene: capsuleScene } });   // unread again, the fold held
   const nodes = (names: string[]) => ({ vrm: { scene: { traverse: (f: Function) => names.forEach((name) => f({ isBone: false, name })) } } });
   arm(nodes(WING_BONES));
   check("wing nodes that aren't Bones are wings, as the renderer and the agent read them: the fold is kept", controller.folded() === true);
   arm(bodyOf(["Hips", "Spine", "Head"]));
-  check("a read wingless body releases the fold", controller.folded() === false && /posture released — this body has no bones named L_Wing_Upper \/ L_Wing_Lower or R_Wing_Upper \/ R_Wing_Lower \(then _1, _2 outward\)/.test(hints.at(-1) ?? ""), hints.at(-1));
+  check("a read wingless body releases the fold", controller.folded() === false && hints.at(-1) === FOLD_RELEASED, hints.at(-1));
+  check("/flight on a read wingless body says no wings were found, and how wings must be named", controller.flightReport().includes(`No wing nodes found, so wings will not animate. ${WING_NAMES}`), controller.flightReport());
   const beeSay = arm(bodyOf(["Hips", "Spine", "Head", "Wings", "Wing_Left_High_Base", "Wing_Left_High1"]));
   check("a mis-named wing rig flies with the grant; the toast is the plain one", beeSay === ARMED, String(beeSay));
   bus.emit("key", { code: "KeyF", repeat: false });
