@@ -478,10 +478,11 @@ console.log("\n— negative control: the speech read the rows above use can read
   };
   const voiced = await playOut("control");
   check("control: a voiced line reads as speech on the wire", voiced.queued === true && voiced.speech > 0, JSON.stringify(voiced));
-  tts.setTtsSource(async () => ({ pcm: new Int16Array(1000), sampleRate: 22050 }), "silent-engine");
+  const silentAsked: string[] = [];
+  tts.setTtsSource(async (text: string) => { silentAsked.push(text); return { pcm: new Int16Array(1000), sampleRate: 22050 }; }, "silent-engine");
   const silent = await playOut("silent control");
-  check("control: a line rendered as silence is played and written, and reads as no speech",
-    silent.queued === true && silent.frames > 0 && silent.speech === 0, JSON.stringify(silent));
+  check("control: a line the engine renders as silence is synthesized, played and written, and reads as no speech",
+    silentAsked.join() === "silent control" && silent.queued === true && silent.frames > 0 && silent.speech === 0, JSON.stringify({ ...silent, silentAsked }));
   tts.setTtsSource(engine, "fake-engine"); tts.setTtsEnabled(true);
 }
 
