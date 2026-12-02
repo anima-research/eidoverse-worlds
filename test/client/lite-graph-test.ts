@@ -20,15 +20,38 @@ const check = (name, ok, detail = "") => {
 const ROOT = path.resolve(fileURLToPath(new URL("../../", import.meta.url)));
 const entry = path.join(ROOT, "client/lite.js");
 const RE = /(?:^|\n)\s*(?:import|export)\s+(?:[^'"]*?\s+from\s+)?['"]([^'"]+)['"]/g;
-const DYN = /\bimport\s*\(\s*(['"])?([^'")]*)/g;   // a literal path, or the start of whatever expression it is given
+const DYN = /\bimport\s*\(\s*(?:(['"])([^'"\n]*)\1\s*\)|([^)\n]*))/g;
+// JavaScript source with its comments blanked: strings, template literals and regex literals are kept as they are
+const stripComments = (s) => {
+  let out = "", prev = "";
+  for (let i = 0; i < s.length; i++) {
+    const c = s[i];
+    if (c === "/" && s[i + 1] === "/") { while (i < s.length && s[i] !== "\n") i++; out += "\n"; continue; }
+    if (c === "/" && s[i + 1] === "*") { const e = s.indexOf("*/", i + 2); i = e < 0 ? s.length : e + 1; out += " "; continue; }
+    const regex = c === "/" && (prev === "" || "(,=:[!&|?{};+-*%<>~^".includes(prev) || /\b(return|typeof|case|in|of|void)$/.test(out));
+    if (c === "'" || c === '"' || c === "`" || regex) {
+      let j = i + 1, cls = false;
+      for (; j < s.length; j++) {
+        if (s[j] === "\\") { j++; continue; }
+        if (regex && s[j] === "[") cls = true; else if (regex && s[j] === "]") cls = false;
+        else if (s[j] === c && !cls) break;
+        else if (c !== "`" && s[j] === "\n") break;
+      }
+      out += s.slice(i, j + 1); i = j; prev = c; continue;
+    }
+    out += c;
+    if (!/\s/.test(c)) prev = c;
+  }
+  return out;
+};
 const PACKAGE = /^(@[\w.-]+\/)?[\w.-]+(\/[\w.\/-]*)?$/;
 const parent = new Map([[entry, null]]), bare = [], computed = [], unwalked = [];
 const q = [entry];
 while (q.length) {
   const f = q.shift();
-  const src = fs.readFileSync(f, "utf8");
+  const src = stripComments(fs.readFileSync(f, "utf8"));
   const dyn = [];
-  for (const m of src.matchAll(DYN)) if (m[1]) dyn.push(m[2]); else computed.push(`import(${m[2]}…) in ${path.relative(ROOT, f)}`);
+  for (const m of src.matchAll(DYN)) if (m[1]) dyn.push(m[2]); else computed.push(`import(${m[3]}) in ${path.relative(ROOT, f)}`);
   for (const sp of [...[...src.matchAll(RE)].map((m) => m[1]), ...dyn]) {
     if (!sp.startsWith("./") && !sp.startsWith("../")) {
       (PACKAGE.test(sp) ? bare : unwalked).push(`${sp} (from ${path.relative(ROOT, f)})`);
