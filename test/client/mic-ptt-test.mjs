@@ -2,9 +2,9 @@
 // grep — the stubs stop at the browser boundary (AudioContext, bus, net) and
 // the code under test is the shipped code, same doctrine as
 // micstate-test.mjs and for the same reason: every prior mic defect in
-// this repo passed source-level checks and failed only when run. (Three rows
-// at the end still read source: the badge's gold, V's typing guard, the
-// panel's dimmed sensitivity row.)
+// this repo passed source-level checks and failed only when run. The panel's
+// dimmed sensitivity row under PTT is mic-meter-gate-test.mjs's, which builds
+// the panel.
 //
 // The observable is micgate's gateOpenness() — the gate's INTENT, the same
 // value the "am I being heard" indicator trusts — and gateGainNow(), the gain
@@ -165,7 +165,6 @@ t('VA: hush closes the gate after hang-time', gate(0));
 // EXECUTED against the real mictoggle.js (#260 house I247: these were regexes over its source): its window listeners are
 // the shipped ones, driven with real events. Alt-tab with the key down is how every PTT implementation ships an open mic
 // that says it is closed.
-import { readFileSync } from 'fs';
 // ui.js (reached through mictoggle's graph) takes its HUD elements at load: the page's shell, empty
 for (const id of ['hud', 'loading', 'toasts', 'hintbar', 'door', 'help', 'dock', 'touch']) { const d = document.createElement('div'); d.id = id; document.body.append(d); }
 const MT = await import('../../client/lib/audio/mictoggle.js');
@@ -203,8 +202,6 @@ for (const [what, make, typing] of [
   key('keyup'); el.blur(); el.remove();
 }
 vc.setPttMode(false);
-const ap = readFileSync(new URL('../../client/lib/audio/audiopanel.js', import.meta.url), 'utf8');
-t('audiopanel: sensitivity row dims under PTT (no control that lies)', /audio:ptt.*dimFloor|dimFloor[\s\S]{0,400}audio:ptt/.test(ap.replace(/\n/g, ' ')) || (/dimFloor/.test(ap) && /bus\.on\('audio:ptt', dimFloor\)/.test(ap)));
 
 // ── the graph fails part-way and the person allowed ungated voice: PTT still closes the raw track ──
 { const raw = { kind: 'audio', enabled: true, stop() {} }, rs = { getTracks: () => [raw], getAudioTracks: () => [raw] };
