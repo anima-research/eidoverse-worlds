@@ -263,7 +263,7 @@ try {
     const r0 = BAKE.runs.length, a0 = SB.attaches.length;
     BAKE.fail = 1;
     const flip = sky.setCloudQuality('low');                    // medium → low: a baked → baked swap, a new bake
-    await runUntil(() => bakesSince(r0)[0]?.ok === false);
+    check('failed bake: (setup) the first bake ran and failed', await runUntil(() => bakesSince(r0)[0]?.ok === false), bakesSince(r0));
     const afterFail = { live: domes().some((d) => d.parent), baked: !!SB.baked, runs: bakesSince(r0).map((r) => r.ok) };
     await flip; await elapse("past the 10 s retry", 15000); await settle();              // past the 10 s retry
     const runs = bakesSince(r0).map((r) => r.ok);
@@ -290,7 +290,9 @@ try {
     enter(); await elapse("the product's timers run", 50);
     const atEntry = { bakingC, live: domes().some((d) => d.parent), baked: !!SB.baked, held: !!SB.held };
     release(); BAKE.gate = null;
-    await runUntil(() => bakesSince(r2)[0]?.ok === false); await flipC;
+    check('in a headset: (setup) released inside the session, the bake ran and failed',
+      await runUntil(() => bakesSince(r2)[0]?.ok === false), bakesSince(r2));
+    await flipC;
     const inXR = { live: domes().some((d) => d.parent), baked: !!SB.baked, interim, presenting: renderer.xr.isPresenting };
     await sky.applySky({ ...ARGS, ts: T });                     // the product's periodic re-apply (holdLiveInHeadset runs)
     await elapse("the product's timers run", 50);
