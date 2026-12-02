@@ -28,7 +28,8 @@ const { loadGLB } = await import('../../client/lib/assets.js');
 setTimeout(() => { console.log('  FAIL  a gate wait or a load hung past 8 s\n\nHUNG'); process.exit(1); }, 8000).unref?.();
 const { check, done } = suite('bodygate');
 const NOW = Symbol('pending');
-const settledNow = (p) => Promise.race([p, new Promise((r) => setTimeout(() => r(NOW), 0))]);
+const settledNow = (p) => Promise.race([p, Promise.resolve().then(() => NOW)]);
+const settledByNextTimer = (p) => Promise.race([p, new Promise((r) => setTimeout(() => r(NOW), 0))]);
 const show = (v) => (v === NOW ? 'still pending' : String(v));
 const phasesOf = (name) => works.find((w) => w.label === `glb ${name}`)?.phases ?? [];   // the label is the model's word (assets.js modelName)
 
@@ -47,9 +48,9 @@ check('armBodyGate arms', bodyGateArmed() && !bodyGateOpen());
   globalThis.setTimeout = (fn, ms) => { asked.push({ fn, ms }); return 0; };
   const p = awaitBodyGate(120);
   globalThis.setTimeout = real;
-  const before = await settledNow(p);
+  const before = await settledByNextTimer(p);
   asked.forEach((t) => t.fn());
-  const v = await settledNow(p);
+  const v = await settledByNextTimer(p);
   check('If an armed body gate never opens, each wait on it runs to its time limit',
     asked.length === 1 && asked[0].ms === 120 && before === NOW && v === 'timeout',
     `timers asked ${asked.map((t) => t.ms).join(',') || 'none'}; before the cap: ${show(before)}; at the cap: ${show(v)}`); }
@@ -58,7 +59,7 @@ const held = loadGLB('eidoverse/assets/models/armed.glb');
 await tryUntil('the armed load reaches a phase past download', () => phasesOf('armed').some((p) => p !== 'download'), { ms: 4000 });
 const before = phasesOf('armed').slice();
 check('bytes arrived, parse is HELD in body-first', before.includes('body-first') && !before.includes('parse') && !before.includes('queued'), before.join('>'));
-{ const p = awaitBodyGate(5000); const before = await settledNow(p); releaseBodyGate('test'); const v = await settledNow(p);
+{ const p = awaitBodyGate(5000); const before = await settledByNextTimer(p); releaseBodyGate('test'); const v = await settledByNextTimer(p);
   check('Opening the body gate ends any wait that is still pending on it', before === NOW && v === 'open', `before release: ${show(before)}; after: ${show(v)}`); }
 { const scene = await held; const after = phasesOf('armed');
   check('release lets the held parse proceed and the model resolve', !!scene?.isObject3D && after.indexOf('body-first') < after.indexOf('parse'), after.join('>')); }
