@@ -65,13 +65,13 @@ class FakeAudioCtx {
   createAnalyser() { return { fftSize: 0, connect() {}, disconnect() {}, getFloatTimeDomainData(b: Float32Array) { b.fill(0); } }; }
   // the sidetone: each scheduled chunk records the gain it plays through
   currentTime = 0; destination = {};
-  createBuffer(_c: number, n: number, sr: number) { const d = new Float32Array(n); return { duration: n / sr, getChannelData: () => d }; }
+  createBuffer(_c: number, n: number, sr: number) { buffered.push(n); const d = new Float32Array(n); return { duration: n / sr, getChannelData: () => d }; }
   createBufferSource() {
     let to: { gain?: { value: number } } = {};
     return { connect(g: typeof to) { to = g; }, start() { monitored.push(to.gain?.value ?? NaN); }, stop() {} };
   }
 }
-const monitored: number[] = [];
+const monitored: number[] = [], buffered: number[] = [];
 (globalThis as Record<string, unknown>).AudioContext = FakeAudioCtx;
 class FakePC {
   senders: { track: { kind: string; id: string } | null; replaceTrack(t: unknown): Promise<void> }[] = [];
@@ -380,12 +380,13 @@ console.log("\n— voicestore: remember, list, open and forget run on a stand-in
   // The browser boundary: an IndexedDB with object stores keyed by explicit keys, whose open request and transactions
   // complete on a later task, as the real ones do. `refuse` makes open() throw, as a private-browsing profile's does.
   const dbs = new Map<string, Map<string, Map<unknown, unknown>>>();
-  let refuse = false;
+  let refuse = false, failOpen = false;
   const later = (f: () => void) => setTimeout(f, 0);
   (globalThis as Record<string, unknown>).indexedDB = {
     open(name: string) {
       if (refuse) throw new Error("IndexedDB refused");
       const req: Record<string, any> = {};
+      if (failOpen) { later(() => { req.error = new Error("the open request failed"); req.onerror?.(); }); return req; }
       later(() => {
         const fresh = !dbs.has(name); if (fresh) dbs.set(name, new Map());
         const stores = dbs.get(name)!;
@@ -418,30 +419,39 @@ console.log("\n— voicestore: remember, list, open and forget run on a stand-in
   const handle = (name: string, state = "granted") => ({ name, queryPermission: async () => state, getFile: async () => new File(["x"], name) });
   const realNow = Date.now;
   let clock = 1_000; Date.now = () => clock;
-  const savedA = await store.rememberVoice("id-a", "amy", [handle("amy.onnx"), handle("amy.onnx.json")], { id: "id-a" });
-  clock = 2_000;
-  const savedB = await store.rememberVoice("id-b", "ben", [handle("ben.onnx"), handle("ben.onnx.json")]);
-  const two = await store.listVoices();
-  check("Two remembered voices are listed newest first, with their names, file handles and identity.",
-    savedA === true && savedB === true && two.map((v: { id: string }) => v.id).join() === "id-b,id-a" && two[1].name === "amy" && two[1].handles.length === 2 && two[1].identity?.id === "id-a",
-    JSON.stringify(two.map((v: { id: string; name: string }) => [v.id, v.name])));
-  const files = await store.openVoice(two[1]);
-  check("With read permission, opening a remembered voice gives back its files.", files.map((f: File) => f.name).join() === "amy.onnx,amy.onnx.json", files.map((f: File) => f.name).join());
-  clock = 3_000;
-  await store.rememberVoice("id-a", "amy renamed", [handle("amy.onnx"), handle("amy.onnx.json")]);
-  const again = await store.listVoices();
-  check("Remembering the same id again replaces the old entry, and it becomes the newest.", again.map((v: { id: string }) => v.id).join() === "id-a,id-b" && again[0].name === "amy renamed",
-    JSON.stringify(again.map((v: { id: string; name: string }) => [v.id, v.name])));
-  check("A voice with no file handles is not stored.", (await store.rememberVoice("id-c", "cal", [])) === false && (await store.listVoices()).length === 2);
-  const forgot = await store.forgetVoice("id-a");
-  const left = await store.listVoices();
-  check("Forgetting a voice removes it and keeps the other one.", forgot === true && left.map((v: { id: string }) => v.id).join() === "id-b", JSON.stringify(left.map((v: { id: string }) => v.id)));
-  Date.now = realNow;
+  try {
+    const savedA = await store.rememberVoice("id-a", "amy", [handle("amy.onnx"), handle("amy.onnx.json")], { id: "id-a" });
+    clock = 2_000;
+    const savedB = await store.rememberVoice("id-b", "ben", [handle("ben.onnx"), handle("ben.onnx.json")]);
+    const two = await store.listVoices();
+    check("Two remembered voices are listed newest first, with their names, file handles and identity.",
+      savedA === true && savedB === true && two.map((v: { id: string }) => v.id).join() === "id-b,id-a" && two[1].name === "amy" && two[1].handles.length === 2 && two[1].identity?.id === "id-a",
+      JSON.stringify(two.map((v: { id: string; name: string }) => [v.id, v.name])));
+    const files = await store.openVoice(two[1]);
+    check("With read permission, opening a remembered voice gives back its files.", files.map((f: File) => f.name).join() === "amy.onnx,amy.onnx.json", files.map((f: File) => f.name).join());
+    clock = 3_000;
+    await store.rememberVoice("id-a", "amy renamed", [handle("amy.onnx"), handle("amy.onnx.json")]);
+    const again = await store.listVoices();
+    check("Remembering the same id again replaces the old entry, and it becomes the newest.", again.map((v: { id: string }) => v.id).join() === "id-a,id-b" && again[0].name === "amy renamed",
+      JSON.stringify(again.map((v: { id: string; name: string }) => [v.id, v.name])));
+    check("A voice with no file handles is not stored.", (await store.rememberVoice("id-c", "cal", [])) === false && (await store.listVoices()).length === 2);
+    const forgot = await store.forgetVoice("id-a");
+    const left = await store.listVoices();
+    check("Forgetting a voice removes it and keeps the other one.", forgot === true && left.map((v: { id: string }) => v.id).join() === "id-b", JSON.stringify(left.map((v: { id: string }) => v.id)));
+  } finally { Date.now = realNow; }
   refuse = true;
   const warn = console.warn; console.warn = () => {};
   const refused = { remember: await store.rememberVoice("id-d", "dee", [handle("d.onnx")]), forget: await store.forgetVoice("id-b") };
   console.warn = warn;
   check("When IndexedDB refuses to open, remember and forget return false and do not throw.", refused.remember === false && refused.forget === false, JSON.stringify(refused));
+  refuse = false; failOpen = true;
+  const settled: Record<string, unknown> = {};
+  console.warn = () => {};
+  void store.rememberVoice("id-e", "eve", [handle("e.onnx")]).then((v: unknown) => { settled.remember = v; });
+  void store.forgetVoice("id-b").then((v: unknown) => { settled.forget = v; });
+  await tryUntil("remember and forget settle after the open request fails", () => "remember" in settled && "forget" in settled);
+  console.warn = warn; failOpen = false;
+  check("When the open request fails later, remember and forget still finish, and both return false.", settled.remember === false && settled.forget === false, JSON.stringify(settled));
   delete (globalThis as Record<string, unknown>).indexedDB;
   delete (window as Record<string, unknown>).showOpenFilePicker;
 }
@@ -477,10 +487,13 @@ console.log("\n— negative control: the speech check used above can also come o
   const voiced = await playOut("control");
   check("Control: for a voiced line, the check finds speech on the wire.", voiced.queued === true && voiced.speech > 0, JSON.stringify(voiced));
   const silentAsked: string[] = [];
+  tts.sidetone(true);
+  const buffered0 = buffered.length;
   tts.setTtsSource(async (text: string) => { silentAsked.push(text); return { pcm: new Int16Array(1000), sampleRate: 22050 }; }, "silent-engine");
   const silent = await playOut("silent control");
   check("Control: the silent engine renders a line, the line is played and written, and the check finds no speech in it.",
     silentAsked.join() === "silent control" && silent.queued === true && silent.frames > 0 && silent.speech === 0, JSON.stringify({ ...silent, silentAsked }));
+  check("Control: the 1000 silent samples the engine returned are handed to the pacer.", buffered.slice(buffered0).includes(1000), JSON.stringify(buffered.slice(buffered0)));
   tts.setTtsSource(engine, "fake-engine"); tts.setTtsEnabled(true);
 }
 
