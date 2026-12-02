@@ -230,7 +230,7 @@ console.log('\n— 5. THE SEAM, executed: decide → act → what the caller mus
       `first pending=${r.eff.hasPending} retry pending=${r2.eff.hasPending}`); }
 }
 
-console.log('\n— 5. the PRODUCT uses this owner (the wiring the reviewer broke) —');
+console.log('\n— 6. The product itself uses this owner, so this tests the wiring that the reviewer broke —');
 {
   const xr = readFileSync(new URL('../../client/lib/xr/xr.js', import.meta.url), 'utf8');
   check('xr.js imports the effect owner and the seam',

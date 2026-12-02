@@ -16,6 +16,7 @@ const { scratchSequencer, mkCheck, sleep, legacyVerb, sceneId, trackTicks } = aw
 const { tryUntil } = await import("../gate/wait.ts");
 const { check, tally } = mkCheck();
 const OPEN_PROBES = 1000, LONG_PROBES = 10_000;   // ~5× the probes these plans make (195, 1906 on 11-16): a plan doing 5× the work is a finding
+const OPEN_READS = 6000, LONG_READS = 175_000;     // the same for the collider entries those probes read (1224, 34664 on 12-02)
 
 const h = await scratchSequencer("navgrid", { serverEnv: { SKIP_OPT_SWEEP: "1", TRUST_NAMES: "1" }, worlds: ["navgrid"], owner: "router", portFrom: 9460 });
 const { WorldAgent } = await import("../../mcpl/agent.ts");
@@ -38,6 +39,12 @@ try {
   await tryUntil("the tower's and vault's supports are registered", () => a.ground.supportIds?.get(sceneId(a, "tower")) && a.ground.supportIds?.get(sceneId(a, "vault")), { ms: 5000, step: 50 });
   await a.ground.supportReady();
   await sleep(300);
+  const { colliders } = await import("../../client/lib/colliders.js");
+  let touches = 0;
+  for (const e of colliders.values()) {
+    let obj = e.obj;
+    Object.defineProperty(e, "obj", { configurable: true, get: () => { touches++; return obj; }, set: (v) => { obj = v; } });
+  }
 
   // each destination is ONE walk_to; the planner finds the way
   const go = async (x: number, z: number, y?: number) => {
@@ -104,22 +111,24 @@ try {
   }
   {
     await go(0, 6, 0);
-    const t0 = performance.now(), n0 = navStats.probes;
+    const t0 = performance.now(), n0 = navStats.probes, c0 = touches;
     const p = a.walkTo(6, 10, true);
     const legs = [a.target, ...a.legs].filter(Boolean);
-    const planMs = performance.now() - t0, probes = navStats.probes - n0;
+    const planMs = performance.now() - t0, probes = navStats.probes - n0, tested = touches - c0;
     check("open ground keeps the single straight leg walk_to always walked", legs.length === 1, JSON.stringify(legs));
     check("...and planning it is cheap (few probes of the colliders)", probes < OPEN_PROBES, `${probes} probes, ${planMs.toFixed(0)}ms`);
+    check("On the walk across open ground, each probe reads only a few collider entries", tested > 0 && tested < OPEN_READS, `${tested} reads for ${probes} probes`);
     await p;
   }
   {
     await go(0, 6, 0);
-    const t0 = performance.now(), n0 = navStats.probes;
+    const t0 = performance.now(), n0 = navStats.probes, c0 = touches;
     const p = a.walkTo(-1.5, -2.2, true, 60_000, 0.01, UPPER);
-    const planMs = performance.now() - t0, probes = navStats.probes - n0;
+    const planMs = performance.now() - t0, probes = navStats.probes - n0, tested = touches - c0;
     // what one plan holds the process's event loop for (every agent in it waits), counted in probes of the colliders
     check("planning the longest route here (outside → door → stair → upper floor) is a bounded search, far inside the refusal budget",
       probes < LONG_PROBES && probes < NAV_MAX_PROBES, `${probes} probes, ${planMs.toFixed(0)}ms`);
+    check("On the long route, the probes read a limited number of collider entries in total", tested > 0 && tested < LONG_READS, `${tested} reads for ${probes} probes`);
     const legs = [a.target, ...a.legs].filter(Boolean);
     check("...and is a handful of legs, not a cell-by-cell staircase", legs.length >= 3 && legs.length <= 12, `${legs.length} legs`);
     await p;
