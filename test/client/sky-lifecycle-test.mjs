@@ -60,6 +60,9 @@ const bus = {
   on(ev, fn) { if (!handlers.has(ev)) handlers.set(ev, new Set()); handlers.get(ev).add(fn); return () => handlers.get(ev)?.delete(fn); },
   emit(ev, v) { for (const fn of [...(handlers.get(ev) ?? [])]) fn(v); },
 };
+const capTold = [];
+bus.on('cloud-cap', (v) => capTold.push(v));
+const CAPPED = JSON.stringify([{ from: 'high', to: 'medium' }, null]);
 const log = [];
 const tee = (l) => log.push(String(l));
 const reports = [];
@@ -204,6 +207,7 @@ try {
     const arriving = interim;
     await sky.setCloudQuality('high');                          // queued: pendingTier = high
     startFrames();
+    capTold.length = 0;
     enter();
     const cap = sky.cloudCap(), choice = sky.getCloudChoice();
     curtain();
@@ -217,6 +221,7 @@ try {
       liveInHeadset().length === 0 && frames.some((f) => f.xr), { bad: liveInHeadset().slice(0, 3), n: frames.length });
     leave(); await settle();
     check('…exit restores the choice: high (the live tier)', sky.getCloudQuality() === 'high' && !sky.cloudCap(), sky.getCloudQuality());
+    check('…the panel is told: the cap high → medium at entry, cleared at exit, once each', JSON.stringify(capTold) === CAPPED, capTold);
   }
 
   // ---- 2. QUICK EXIT / RE-ENTRY DURING THE CAP -----------------------------------------------------------------------
@@ -391,11 +396,14 @@ try {
       await freshSky('medium');
       enter(); curtain(); await settle();
       const b0 = BAKE.builds;
+      capTold.length = 0;
       await act(); await settle();
       const inSession = { q: sky.getCloudQuality(), builds: BAKE.builds - b0, held: sky.skyHeld(), cap: sky.cloudCap() };
       const ok = inSession.q === 'medium' && inSession.builds === 0 && heldOk();
       leave(); await settle(); await settle();
       check(`${name}: in the session nothing builds, the quality stays, the change is held (and saved)`, ok, inSession);
+      check(`${name}: the panel is told of a cap only when there is one, and of its end`,
+        JSON.stringify(capTold) === (name.includes('the cap') ? CAPPED : '[]'), capTold);
       check(`${name}: at exit it applies once, and nothing is left held`, exitOk(b0) && !sky.skyHeld() && BAKE.builds - b0 <= 1,
         { q: sky.getCloudQuality(), builds: BAKE.builds - b0, held: sky.skyHeld() });
     }
