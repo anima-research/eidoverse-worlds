@@ -234,7 +234,7 @@ export class SeatStore {
       return { ok: false, why: `provenance append failed — nothing was written: ${(e as Error).message}` };
     }
     try { syncFile(this.logFile); }
-    catch (e) { return { ok: false, why: `provenance append not synced — snapshot withheld; recovery will reconcile the receipt: ${(e as Error).message}` }; }
+    catch (e) { return { ok: false, why: `The provenance line was not synced to disk (${(e as Error).message}), so the snapshot was not written. The next load will fold the receipt forward.` }; }
     if (!this.ownsLock())
       return { ok: false, why: "lock ownership lost after provenance append — snapshot withheld; recovery will reconcile the receipt" };
     try {

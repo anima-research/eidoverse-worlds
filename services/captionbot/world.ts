@@ -134,7 +134,7 @@ export class WorldClient {
       // whatever was in flight is unconfirmed: back to the head of the queue
       if (this.inflight) { this.pending.unshift(this.inflight); this.inflight = null; }
       if (this.ackTimer) { clearTimeout(this.ackTimer); this.ackTimer = null; }
-      if (refusedWith) { this.log(`world refused the join: ${refusedWith} — not redialing`); this.opts.onRefused?.(refusedWith); return; }
+      if (refusedWith) { this.log(`The world refused this bot's join, and the bot will not redial. It was told: ${refusedWith}`); this.opts.onRefused?.(refusedWith); return; }
       this.log('world socket closed — reconnecting');
       setTimeout(() => this.connect(), 1500);
     };
