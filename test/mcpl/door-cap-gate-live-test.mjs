@@ -257,6 +257,11 @@ try {
     rpc.notify("channels/typing", { channelId: "world:commons", op: "stop" });
     return raised;
   };
+  const saidAfter = async (rpc, text) => {
+    const r = await rpc.request("channels/publish", { channelId: "world:commons", content: [{ type: "text", text }] });
+    return r.result?.delivered === true && !!(await tryUntil(`the door's say "${text}" reaches the observer`,
+      () => seen.some((s) => s.who === "claude" && s.text === text), { ms: 6000, step: 50 }));
+  };
   await until("the observer joins the world", () => obsJoined, { ms: 8000 });
 
   // ---- a minimal newline-JSON-RPC MCPL client over ws ----------------------
@@ -374,8 +379,12 @@ try {
     JSON.stringify(r).slice(0, 240));
   // the takeover from phase 1's dead session: the new body is in the world and ticking before "no dots" can mean anything
   await until("the door's new body arrives and poses", () => arrivals > arrivedBefore && posedSinceArrival);
+  let before = typings.length;
+  full.notify("channels/typing", { channelId: "world:commons", op: "start" });
+  const heardFirst = await saidAfter(full, "a say sent after the ungranted typing start");
+  full.notify("channels/typing", { channelId: "world:commons", op: "stop" });
   check("…and channels/typing from that host raises no dots (dropped at the grant gate)",
-    !(await typingRaised(full, 1500)));
+    heardFirst && typings.length === before, `typing signals: ${typings.length - before}`);
   // Then the grant a host gives this door now: everything it advertises.
   r = await full.request("featureSets/update", {
     effectiveCapabilities: ["tools", "channels.register", "channels.lifecycle",
@@ -388,7 +397,7 @@ try {
   // A grant that withdraws channels.typing while the dots are up ends them:
   // after a moment for a signal already in flight, no new one arrives.
   await pause("the body's one-a-second typing throttle", 1200);
-  let before = typings.length;
+  before = typings.length;
   full.notify("channels/typing", { channelId: "world:commons", op: "start" });
   check("…and they're up again before the grant changes", await signalled(before, 3000));
   r = await full.request("featureSets/update", {
@@ -420,7 +429,6 @@ try {
   check("nothing leaked: the observer saw NO say from the gated session (read past the granted say)",
     landed && !seen.some((s) => String(s.text).includes("LEAK")), JSON.stringify(seen).slice(0, 160));
   // a publish is cut as the say tool cuts (tools.ts cutSpeech): never in half of a surrogate pair
-  await pause("the say rate between two says", 1500);
   const long = "y".repeat(3999) + "\u{1F600}";
   r = await full.request("channels/publish", { channelId: "world:commons", content: [{ type: "text", text: long }] });
   const cut = await tryUntil("the long say lands", () => seen.find((s) => s.who === "claude" && String(s.text).startsWith("yyyy")), { ms: 6000, step: 200 });
