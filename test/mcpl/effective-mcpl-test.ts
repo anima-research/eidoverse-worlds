@@ -126,6 +126,17 @@ console.log("a mounted link's own motion and openable, in its parent's frame");
   check("a spinner on a spinning carrier is carried a quarter turn and spins a quarter turn more on it", rider.ok && near3(rider.pos, [0, 0, -2]) && sameTurn(rider.quat, [0, 1, 0, 0]) && rider.moving === "spin", show(rider));
   const both = effectiveWorldTransform("link", view({ frame: { pos: [0, 0, 0], yaw: 0 }, link: { pos: [0, 0, 0], yaw: 0, motion: spin, openable: { open: true, angle: -Math.PI / 2 } } }, { link: { to: "frame", offset: [2, 0, 0] } }), 1000);
   check("a mounted link with motion and an open openable follows its motion, as the client draws it", both.ok && near3(both.pos, [2, 0, 0]) && near(both.yaw, Math.PI / 2) && both.moving === "spin", show(both));
+  // own scale 2 makes the pivot [-1, 0, 0] in the frame's units: local (0, 0, -1), and the frame's ×3 makes it -3 m
+  const big = at("door", view({ frame: { pos: [10, 0, 0], yaw: 0, scale: 3 }, door: { pos: [0, 0, 0], yaw: 0, scale: 2, pivot: { pos: [-0.5, 0, 0] }, openable: OPEN } }, inFrame));
+  check("a scaled door in a scaled frame swings about its pivot scaled by its own size only", big.ok && near3(big.pos, [10, 0, -3]) && near(big.yaw, Math.PI / 2), show(big));
+  const slid = at("door", view({ door: { pos: [10, 0, 0], yaw: Math.PI / 2, openable: { open: true, slide: [1, 0, 0] } } }));
+  check("an open sliding door moves along its own +X and keeps its turn", slid.ok && near3(slid.pos, [10, 0, -1]) && near(slid.yaw, Math.PI / 2), show(slid));
+  const slidIn = at("door", view({ frame, door: { pos: [0, 0, 0], yaw: 0, openable: { open: true, slide: [0, 0, 2] } } }, inFrame));
+  check("an open sliding door mounted in a turned frame slides along the frame's axes", slidIn.ok && near3(slidIn.pos, [8, 0, 1]) && near(slidIn.yaw, -Math.PI / 2), show(slidIn));
+  const lid = at("chest", view({ chest: { pos: [10, 0, 0], yaw: 0, pivot: { pos: [-0.5, 0, 0] }, openable: { open: true, angle: Math.PI / 2, part: "lid" } } }));
+  check("an openable that moves a part of the model leaves the thing where it stands", lid.ok && near3(lid.pos, [10, 0, 0]) && near(lid.yaw, 0), show(lid));
+  const bob = effectiveWorldTransform("bob", view({ frame: { pos: [0, 0, 0], yaw: 0 }, bob: { pos: [0, 0, 0], yaw: 0, motion: { type: "oscillate", axis: [0, 1, 0], amp: 0.5, period: 4, t0: 0 } } }, { bob: { to: "frame", offset: [1, 0, 0], q: qX90 } }), 1000);
+  check("a motion that doesn't turn keeps a pitched mount's rotation", bob.ok && near3(bob.pos, [1, 0.5, 0]) && sameTurn(bob.quat, qX90), show(bob));
 }
 
 console.log("refusals (nesting and a cycle: effective-test)");

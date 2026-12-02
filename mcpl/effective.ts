@@ -53,20 +53,20 @@ export const partHint = (why: string) => (why.includes(PART_UNAVAILABLE)
 const socketOf = (e: { comp?: Record<string, any> } | undefined) => {
   const s = e?.socket; return s && typeof s === "object" && !Array.isArray(s) ? s : undefined; };
 
-type Swing = { ok: true; pos: number[]; quat: number[]; yaw: number; rot: boolean; moving: string | null } | { ok: false; why: string };
+type Swing = { ok: true; pos: number[]; quat: number[]; yaw: number; moving: string | null } | { ok: false; why: string };
 const ownSwing = (e: any, base: { pos: number[]; yaw: number; q?: number[] }, s3: number[], nowMs: number): Swing | null => {
   const pv = e?.pivot?.pos; const pivot = Array.isArray(pv) && pv.length === 3 ? pv : null;
   const motion = e?.motion;
   if (motion && motion.type != null) {
     const r = evalWholeMotion({ ...base, ...(pivot ? { pivot: pivot.map((v: number, i: number) => v * s3[i]) } : {}) }, motion, nowMs);
     if (!r.ok) return { ok: false, why: r.why };
-    return { ok: true, pos: r.pos, quat: r.quat, yaw: r.yaw, rot: !!r.rot, moving: typeof motion.part !== "string" ? String(motion.type) : null };
+    return { ok: true, pos: r.pos, quat: r.quat, yaw: r.yaw, moving: typeof motion.part !== "string" ? String(motion.type) : null };
   }
   const o = e?.openable;
   if (!o || typeof o !== "object" || Array.isArray(o) || o.open !== true || typeof o.part === "string" || e.livePose) return null;
   const p = openPose(base, o, 1, pivot ?? [0, 0, 0], s3);
   if (!fin3(p.pos) || !fin4(p.q)) return { ok: false, why: "openable produced a non-finite transform" };
-  return { ok: true, pos: p.pos, quat: p.q, yaw: yawOfQuat(p.q), rot: true, moving: null };
+  return { ok: true, pos: p.pos, quat: p.q, yaw: yawOfQuat(p.q), moving: null };
 };
 
 export function effectiveWorldTransform(
@@ -107,7 +107,7 @@ function resolve(id: string, view: EffectiveView, nowMs: number, depth: number, 
     if (!isBody) {
       const sw = ownSwing(e, { pos: rawOff, yaw: rawYaw, q: localQ }, own3, nowMs);
       if (sw && !sw.ok) return { ok: false, why: sw.why, link: id };
-      if (sw) { off = sw.pos; if (sw.rot) localQ = sw.quat; moving = sw.moving ?? parent.moving; }
+      if (sw) { off = sw.pos; localQ = sw.quat; moving = sw.moving ?? parent.moving; }
     }
 
     const PL = parent.lin ?? linQS(parent.quat, parent.scale3);
