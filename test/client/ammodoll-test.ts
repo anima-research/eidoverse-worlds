@@ -582,6 +582,7 @@ console.log('\nsloped terrain (the ground follows the field):');
   setTerrain({ heightAt: (x: number, z: number) => 0.4 * x + 0.15 * Math.sin(z) });
   const rig: any = FLEET[0];
   const bad: string[] = [];
+  const fell: string[] = [];
   for (const yaw of [0, Math.PI / 2]) {
     const av = makeAvatar(rig.P, { realParent: rig.realParent });
     av.root.rotation.y = yaw;
@@ -590,6 +591,12 @@ console.log('\nsloped terrain (the ground follows the field):');
     const rd: any = new AmmoRagdoll(av, toppleLean(yaw, 6), av.restBonePositions());
     let steps = 0;
     while (!rd.done && steps < 900) { rd.step(1 / 60); steps++; }
+    const tag = yaw ? 'E' : 'N';
+    const standHips = rig.P.hips.y - Math.min(rig.P.leftFoot.y, rig.P.rightFoot.y);
+    const hipsUp = rd.p.hips.y - heightAt(rd.p.hips.x, rd.p.hips.z);
+    const touch = Math.min(...Object.values(rd.p).map((p: any) => p.y - heightAt(p.x, p.z)));
+    fell.push(`${tag}: settled ${rd.done && rd.settledFor > 0}, hips ${hipsUp.toFixed(2)}m of ${standHips.toFixed(2)}, nearest ${(touch * 100).toFixed(0)}cm`);
+    if (!(rd.done && rd.settledFor > 0 && hipsUp < standHips * 0.5 && touch < 0.15)) fell.push('^ not down');
     for (const [j, p] of Object.entries(rd.p) as any) {
       const under = heightAt(p.x, p.z) - p.y;
       // tolerance = a box half-width of grazing; the flat-cuboid bug buried
@@ -598,6 +605,7 @@ console.log('\nsloped terrain (the ground follows the field):');
     }
   }
   setTerrain(null);
+  check('each sloped-field doll settled lying on the grade', !fell.includes('^ not down'), fell.join(' | '));
   check('no joint rests buried in a sloped field', bad.length === 0, bad.slice(0, 6).join(' '));
 }
 
@@ -611,6 +619,7 @@ console.log('\nsloped terrain (the ground follows the field):');
 console.log('\nface-plant (the skull keeps the face out of the floor):');
 {
   const bad: string[] = [];
+  const notProne: string[] = [];
   for (const rig of FLEET.slice(0, 5)) {
     const P: any = rig.P;
     const up = (P.neck ?? P.chest).clone().sub(P.hips).normalize();
@@ -626,8 +635,14 @@ console.log('\nface-plant (the skull keeps the face out of the floor):');
     // up — small rigs have proportionally small heads
     const H = (P.head.y - Math.min(P.leftFoot?.y ?? 0, P.rightFoot?.y ?? 0)) * 1.12;
     const clear = rd.p.head?.y ?? 0;   // flat world: ground is y=0
+    const torso = (rd.p.neck ?? rd.p.chest).clone().sub(rd.p.hips);
+    const lying = Math.abs(torso.y) / torso.length();
+    const ahead = rd.p.head.clone().sub(rd.p.hips).dot(fwd.clone().normalize()) / torso.length();
+    if (!(rd.done && rd.settledFor > 0 && rd.p.hips.y < H * 0.25 && lying < 0.5 && ahead > 0.5))
+      notProne.push(`${rig.name}(settled ${rd.done && rd.settledFor > 0}, hips ${(rd.p.hips.y * 100).toFixed(0)}cm, torso rise ${lying.toFixed(2)}, head ahead ${ahead.toFixed(2)})`);
     if (clear < H * 0.045) bad.push(`${rig.name}(head at ${(clear * 100).toFixed(1)}cm, bar ${(H * 4.5).toFixed(1)}cm)`);
   }
+  check('each face-first doll settled lying down', notProne.length === 0, notProne.join(' '));
   check('a face-first fall rests the head clear of the floor', bad.length === 0, bad.join(' '));
 }
 
