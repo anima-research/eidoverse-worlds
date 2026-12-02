@@ -103,7 +103,7 @@ console.log("\nstature follows a re-upload at the same path");
   // a re-measure that fails to download is tried again when the terrain next settles
   Object.assign(files["fix/short.vrm"], { glb: bodyGlb(TALL), down: true });
   a.invalidateBodyAsset("short");
-  await pause("the re-measure's download fails first", 100);
+  await until("the re-measure's download fails", () => a.statureFor === null, { ms: 10000, step: 10 });
   files["fix/short.vrm"].down = false;
   await a.ground.buildTerrain(WET);
   await tryUntil("the body height settles", () => Math.abs(a.bodyH - TALL) < 0.01, { ms: 500, step: 10 });
