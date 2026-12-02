@@ -280,15 +280,15 @@ const cases: Case[] = [
     good: (o) => o.u === "ok" && o.before === "bob" && o.stub === null && o.idx === null },
   { id: "Q3", what: "undo after an undo's body is purged: no crash, and the chain reads the purged undo as unknown, the same way the index does: a world whose undo is purged by the redaction index and one whose undo body is a stub on reload answer the next undo alike and leave the lamp alike", run() {
       const one = (stubbed: boolean) => { const s = session(); cast(s);
-        s.call("bob", "create", { id: "lamp", model: "crate", place: { at: [0, 0] } });
-        s.call("bob", "set", { id: "lamp", component: "label", value: "one" });
+        const mk = s.call("bob", "create", { id: "lamp", model: "crate", place: { at: [0, 0] } });
+        const set = s.call("bob", "set", { id: "lamp", component: "label", value: "one" });
         const u1 = s.call("bob", "undo", {}); const uSeq = s.entries().findLastIndex((e: any) => e.kind === "request" && e.verb === "undo");
         const w = s.w(); clock.advance(100);
         if (stubbed) s.reopen().entries[uSeq].body = { commitment: "0".repeat(64) }; else w.append({ kind: "redaction", actor: "system", body: { values: [{ seq: uSeq }] } });
         const u2 = s.call("bob", "undo", {});
-        return { u1: show(u1), u2: show(u2), label: s.w().state().entities.lamp?.c.label ?? null, readback: D.readback ? D.readback(s.w(), uSeq) : "absent" }; };
+        return { mk: show(mk), set: show(set), u1: show(u1), u2: show(u2), label: s.w().state().entities.lamp?.c.label ?? null, readback: D.readback ? D.readback(s.w(), uSeq) : "absent" }; };
       return { mem: one(false), stub: one(true) }; },
-    good: (o) => [o.mem, o.stub].every((x) => x.u1 === "ok" && !/CRASH/.test(x.u2) && x.readback === null) && o.mem.u2 === o.stub.u2 && o.mem.label === o.stub.label },
+    good: (o) => [o.mem, o.stub].every((x) => x.mk === "ok" && x.set === "ok" && x.u1 === "ok" && !/CRASH/.test(x.u2) && x.readback === null) && o.mem.u2 === o.stub.u2 && o.mem.label === o.stub.label },
   // ---------------- G: refusal codes ----------------
   { id: "G1", what: "every code the authority refuses with is registered (REFUSAL_CODES: code, meaning, when), every registered code not marked reserved is used, and no request in this suite met an unregistered one", run: () => ({}), good: () => false },
   // ---------------- V: verbs ----------------
