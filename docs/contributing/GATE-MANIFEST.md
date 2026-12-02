@@ -459,6 +459,7 @@ time.
 | sky-swapchain | main | `test/client/sky-swapchain-test.mjs` | bun | 0.3 s | 180 s |
 | sky-lifecycle | main | `test/client/sky-lifecycle-test.mjs` | bun | 5.2 s | 180 s |
 | sky-degrade | main | `test/client/sky-degrade-test.mjs` | bun | ? | 300 s |
+| sky-domes | main | `test/client/sky-domes-test.mjs` | bun | ? | 300 s |
 | forecast | main | `test/client/forecast-test.ts` | bun | 0.2 s | 180 s |
 | physics-off | main | `test/client/physics-off-test.ts` | bun | ? | 300 s |
 | predict-pending | main | `test/client/predict-pending-test.ts` | bun | 0.5 s | 180 s |
