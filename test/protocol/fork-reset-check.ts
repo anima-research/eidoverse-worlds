@@ -174,14 +174,15 @@ ok((await ann.req("set", { id: "@world", component: `roles:${bobId}`, value: { r
 
 // ---- FL ----
 ok(["fl-src", "fl-rate"].every((n) => tool(["found", n, "--owner", "Fay"]).code === 0), "(FL setup) found fl-src and fl-rate, Fay owns them");
-{ const P = await start({ ACT_RATE: "5" });
+{ const P = await start({ ACT_RATE: "5", RATE_WINDOW_SEC: "3600" });
   const fay = await sock(P.port); const jf = await fay.join("fl-src", "Fay");
   const six = []; for (let i = 1; i <= 6; i++) six.push(await fay.raw({ type: "world-fork", to: `fl-free${i}` }, "world-forked", 8000));
-  ok(!!jf.snapshot && six.every((m) => m?.type === "world-forked"), "FL1 with the server's fork defaults (only ACT_RATE lowered, for FL2), six copies back to back all happen (no fork limits)", six.map((m) => m?.error ?? m?.type));
+  ok(!!jf.snapshot && six.every((m) => m?.type === "world-forked"), "FL1 with the server's fork defaults (only ACT_RATE and its window changed, for FL2), six copies back to back all happen (no fork limits)", six.map((m) => m?.error ?? m?.type));
   const fr = await sock(P.port); await fr.join("fl-rate", "Fay");
+  const fayId = founding("fl-rate")?.actor, before = logOf("fl-rate").filter((e) => e.kind === "request" && e.actor === fayId).length;
   const made = []; for (let i = 0; i < 8; i++) { const r = await fr.req("create", { id: `fl${i}`, model: MODEL }); made.push(r.ok ? "ok" : r.refused?.code); }
-  const firstRate = made.indexOf("rate");
-  ok(made[0] === "ok" && firstRate > 0 && firstRate <= 5 && made.slice(firstRate).every((x) => x === "rate"), "FL2 ACT_RATE=5 reaches the world's authority: by the sixth act in the window creates are refused rate, and stay refused", made);
+  const want = Array.from({ length: 8 }, (_, i) => (i < 5 - before ? "ok" : "rate"));
+  ok(!!fayId && before >= 1 && before < 5 && made.join() === want.join(), "FL2 ACT_RATE=5 reaches the world's authority: Fay's requests already in the log and her creates together make five acts in the window, and every create after those is refused rate", { made, before });
   fay.close(); fr.close(); P.proc.kill(); }
 
 ann.close(); bob.close(); S.proc.kill();
