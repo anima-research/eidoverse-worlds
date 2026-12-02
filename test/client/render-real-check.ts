@@ -62,18 +62,22 @@ try {
   const backend = WINDOWS ? "" : "&webgl=1";   // as water-cross: Windows runners get no forced WebGL 2 context
   await cdp.send("Page.navigate", { url: `${BASE}/?world=${WORLD}&name=${OWNER}${backend}` });
   await until("The test page has joined the test world.", () => js("return (await import('/lib/net.js')).replicaActive() && (await import('/lib/state.js')).state.hydrated;").catch(() => false), { ms: 60000 });
+  await until("The client has finished loading the world.", () => js("return (await import('/lib/boot.js')).bootDone();").catch(() => false), { ms: 90000 });
   const noon = await js(`return await (await import('/lib/net.js')).sendRequest('set', { id: '@world', component: 'sky', value: { hours: 12, rate: 0, weather: 'clear' }, merge: true });`);
   check("(setup) The test world's sky is set to a clear noon.", noon?.ok, JSON.stringify(noon));
-  // N real frames, then until nothing new has been made for 30 more (a program links when a draw first needs it)
+  // N real frames, then until nothing new has been made for 30 more (a program links when a draw first needs it), with the
+  // warm queue, the work lanes and the sky idle: warm work waits on downloads, so it can start well after a quiet stretch
   const FRAME_MS = Math.round(10000 * WAIT_SCALE);
   const settle = async (what: string, min: number) => {
-    await js(`const g = globalThis; g.__s = { f0: g.__frames, last: g.__made.gl + g.__made.gpu, quiet: g.__frames }; return true;`);
+    await js(`const g = globalThis, [w, l, k] = await Promise.all([import('/lib/render/warmqueue.js'), import('/lib/render/loadwork.js'), import('/lib/sky/sky.js')]);
+      g.__busy = () => { const s = w.warmStats(); return s.pending > 0 || s.running || l.laneBusy() || k.skyBusy(); };
+      g.__s = { f0: g.__frames, last: g.__made.gl + g.__made.gpu, quiet: g.__frames }; return true;`);
     for (;;) {
       const r = await js(`const g = globalThis, s = g.__s, made = () => g.__made.gl + g.__made.gpu;
         for (let i = 0; i < 10; i++) {
           await Promise.race([new Promise((r) => requestAnimationFrame(r)), new Promise((_, no) => setTimeout(() => no(new Error('the page drew no frame for ${FRAME_MS / 1000} seconds.')), ${FRAME_MS}))]);
-          if (made() !== s.last) { s.last = made(); s.quiet = g.__frames; } }
-        const n = g.__frames - s.f0; return n > 3000 ? 'the page was still compiling shader programs after 3000 frames.' : n >= ${min} && g.__frames - s.quiet >= 30 ? n : null;`).catch((e) => String((e as Error)?.message ?? e));
+          if (made() !== s.last || g.__busy()) { s.last = made(); s.quiet = g.__frames; } }
+        const n = g.__frames - s.f0; return n > 3000 ? 'the page was still compiling shaders or warming up after 3000 frames.' : n >= ${min} && g.__frames - s.quiet >= 30 ? n : null;`).catch((e) => String((e as Error)?.message ?? e));
       if (typeof r === "string") throw new Error(`Waiting for ${what} to settle: ${r}`);
       if (r !== null) return r;
     }
