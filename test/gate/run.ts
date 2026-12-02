@@ -282,7 +282,7 @@ if (SUITES.some(([n]) => selected(n) && laneOf(n) === "browser")) {
 let LIBRARY: string | null = null, LIBRARY_HEAD: string | null = null;
 // suites outside the browser lane that read the asset library, read-only: knockdown's ragdoll needs a real rig (with none
 // it falls back to the canned slump, which is what its rows reject); scale's I4 walks two of its GLBs
-const READS_LIBRARY = new Set(["knockdown", "body-runtime", "scale"]);
+const READS_LIBRARY = new Set(["knockdown", "body-runtime", "scale", "poseclip-parity"]);
 const METER_SUITES = new Set(["scale"]);
 if (SUITES.some(([n]) => selected(n) && (laneOf(n) === "browser" || READS_LIBRARY.has(n)))) {
   const want = process.env.EIDOVERSE_DIR;
