@@ -111,6 +111,18 @@ try {
     params: { channelId: "world:commons", content: [{ type: "text", text }] } });
   // the body sends at most one typing signal a second: before a check that expects none, wait it out
   const throttleClear = () => sleep(1200);
+  // a say clears that throttle and ends the dots, and it is a marker: the door takes a host's messages in order and the
+  // body's socket keeps them in order, so a typing frame raised by anything the host sent before a say reaches the
+  // watcher ahead of that say
+  let marksSaid = 0;
+  const sayAt = (text: string, from: number) => all.findIndex((m, k) => k >= from && m.type === "log" && (m.entries ?? []).some((e: any) => e?.kind === "say" && e.body?.text === text));
+  const mark = async () => {
+    const text = `typing-test mark ${++marksSaid}`, from = all.length;
+    sayInWorld(text);
+    await until(`the say "${text}" reaches the world`, () => sayAt(text, from) >= 0, { ms: 5000 });
+    return sayAt(text, from);
+  };
+  const framesIn = (from: number, to: number) => all.slice(from, to).filter((m) => m.type === "typing" && m.id === "claude").length;
   // after a no-dots check, the host's start must raise them: the door handles notifications in order, so the one before
   // was taken and ignored, not lost
   const control = async (what: string) => {
@@ -181,32 +193,26 @@ try {
   typingFor("world:commons", "stop");
 
   // an op other than start or stop is ignored, not taken as a start
-  await throttleClear();
-  seen.length = 0;
+  let from = await mark();
   rpc({ jsonrpc: "2.0", method: "channels/typing", params: { channelId: "world:commons", op: "end" } });
-  await sleep(600);
-  check("a typing signal with an unknown op raises no dots", typingSeen() === 0);
-  await throttleClear();
+  let to = await mark();
+  check("a typing signal with an unknown op raises no dots", framesIn(from, to) === 0, `typing signals before the next say: ${framesIn(from, to)}`);
   await control("after an unknown op");
 
   // typing for a DIFFERENT channel must not light up this world
-  await throttleClear();
-  seen.length = 0;
+  from = await mark();
   typingFor("dm:someone", "start");
-  await sleep(600);
-  check("typing for another channel does not type in this world", typingSeen() === 0);
+  to = await mark();
+  check("typing for another channel does not type in this world", framesIn(from, to) === 0, `typing signals before the next say: ${framesIn(from, to)}`);
   typingFor("dm:someone", "stop");
-  await throttleClear();
   await control("after another channel's start");
 
   // the generation stream draws no dots: a host may hold it back until it publishes, and dots would mean "published"
-  await throttleClear();
-  seen.length = 0;
+  from = await mark();
   rpc({ jsonrpc: "2.0", method: "channels/outgoing/chunk",
     params: { inferenceId: "inf1", conversationId: "c1", channelId: "world:commons", index: 0, delta: "Hel" } });
-  await sleep(600);
-  check("a chunk of the generation stream does not type in this world", typingSeen() === 0);
-  await throttleClear();
+  to = await mark();
+  check("a chunk of the generation stream does not type in this world", framesIn(from, to) === 0, `typing signals before the next say: ${framesIn(from, to)}`);
   await control("after a chunk");
 
   // a long tool call: move answers only on arrival, so the host's refreshes arrive mid-walk and must keep the dots up
