@@ -29,7 +29,7 @@ async function rig(path: string, opts: { hair: boolean; wings: boolean }) {
   const doc = new Document();
   doc.createBuffer();
   const all = [...bones, ...(opts.wings ? WINGS : []),
-    ...(opts.hair ? [["Hair_0_0", [0, 1.7, -0.05]], ["Hair_0_1", [0, 1.6, -0.1]]] as [string, number[]][] : [])];
+    ...(opts.hair ? [["Hair_0_0", [0, 1.7, -0.05]], ["Hair_0_1", [0, 1.62, -0.07]]] as [string, number[]][] : [])];
   const root = doc.createNode("Armature");
   const joints = all.map(([name, t]) => { const n = doc.createNode(name).setTranslation(t as [number, number, number]); root.addChild(n); return n; });
   const skin = doc.createSkin("skin");
@@ -53,15 +53,17 @@ async function springsOf(label: string, opts: { hair: boolean; wings: boolean },
   const p = Bun.spawn(["bun", TOOL, inp, "--name", label, "--out", dir, "--donor", join(dir, "none.glb"), ...flags], { stdout: "pipe", stderr: "pipe" });
   const [out, err] = [await new Response(p.stdout).text(), await new Response(p.stderr).text()];
   const passed = await p.exited === 0;
-  let names: string[] = [], wrote = false, ext = false;
+  let names: string[] = [], wrote = false, ext = false, colliders = 0, radius: number | undefined;
   try {
     const buf = readFileSync(join(dir, `${label}.vrm`));
     const g = JSON.parse(buf.subarray(20, 20 + buf.readUInt32LE(12)).toString());
     wrote = true;
     ext = !!g.extensions?.VRMC_springBone;
     names = (g.extensions?.VRMC_springBone?.springs ?? []).map((s: { name: string }) => s.name);
+    colliders = g.extensions?.VRMC_springBone?.colliders?.length ?? 0;
+    radius = g.extensions?.VRMC_springBone?.colliders?.[0]?.shape?.sphere?.radius;
   } catch { }
-  return { passed, names, wrote, ext, log: (out + err).trim().split("\n").slice(-6).join(" | ") };
+  return { passed, names, wrote, ext, colliders, radius, log: (out + err).trim().split("\n").slice(-6).join(" | ") };
 }
 
 console.log("wing springs are written with or without hair");
@@ -76,6 +78,14 @@ console.log("wing springs are written with or without hair");
   check("--no-hair-springs on a haired winged rig keeps the wing spring and drops the hair", noHair.passed && noHair.names.includes("wing_L_Wing_Upper") && !noHair.names.includes("hair_0"), `${noHair.names} ${noHair.log}`);
   const noWing = await springsOf("nowing", { hair: true, wings: true }, ["--no-wing-springs"]);
   check("--no-wing-springs keeps the hair and drops the wing", noWing.passed && noWing.names.includes("hair_0") && !noWing.names.includes("wing_L_Wing_Upper"), `${noWing.names} ${noWing.log}`);
+}
+
+console.log("the head collider is hair's alone");
+{
+  const winged = await springsOf("winged-c", { hair: false, wings: true });
+  check("a wings-only rig gets no head collider", winged.passed && winged.ext && winged.colliders === 0, `${winged.colliders} colliders ${winged.log}`);
+  const hair = await springsOf("hair-c", { hair: true, wings: false }), both = await springsOf("both-c", { hair: true, wings: true });
+  check("wings beside hair leave the fitted head radius where hair alone puts it", hair.passed && both.passed && hair.radius !== undefined && both.radius === hair.radius, `hair r=${hair.radius}, hair+wings r=${both.radius}`);
 }
 
 rmSync(dir, { recursive: true, force: true });

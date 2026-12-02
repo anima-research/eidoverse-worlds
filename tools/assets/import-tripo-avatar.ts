@@ -280,17 +280,20 @@ say(`vrmified: ${Object.keys(humanBones).length} humanoid bones`);
       wingSprings++;
     }
   }
-  if (hairOn || wingSprings) {
+  const hairSprings = springs.length - wingSprings;
+  if (springs.length > 0) {
     g.extensionsUsed = [...new Set([...(g.extensionsUsed ?? []), 'VRMC_springBone'])];
     g.extensions.VRMC_springBone = {
       specVersion: '1.0',
-      // placeholder radius: stage 5b re-fits it after the scale bake
-      colliders: [{ node: need('Head'), shape: { sphere: { offset: [0, 0.05, 0.01], radius: 0.095 } } }],
-      colliderGroups: [{ name: 'head', colliders: [0] }],
+      ...(hairSprings > 0 && {
+        // placeholder radius: stage 5b re-fits it after the scale bake
+        colliders: [{ node: need('Head'), shape: { sphere: { offset: [0, 0.05, 0.01], radius: 0.095 } } }],
+        colliderGroups: [{ name: 'head', colliders: [0] }],
+      }),
       springs,
     };
-    say(`springbones: ${springs.length - wingSprings} hair chains`
-      + `${wingSprings ? ` + ${wingSprings} wing chains` : ''} declared (+head collider)`);
+    say(`springbones: ${hairSprings} hair chains`
+      + `${wingSprings ? ` + ${wingSprings} wing chains` : ''} declared${hairSprings ? ' (+head collider)' : ''}`);
   }
 }
 
@@ -429,7 +432,7 @@ for (const sk of g.skins ?? []) {
     const hp = wp(hi), off = qrot(wq(hi), sph.offset ?? [0, 0, 0]);
     const c = [hp[0] + off[0], hp[1] + off[1], hp[2] + off[2]];
     let minD = Infinity, hit = 0.012;
-    for (const s of sb.springs) {
+    for (const s of sb.springs.filter((s: any) => s.colliderGroups)) {
       for (let i = 1; i < s.joints.length; i++) {   // joint i is joint i-1's tail
         const t = wp(s.joints[i].node);
         minD = Math.min(minD, Math.hypot(t[0] - c[0], t[1] - c[1], t[2] - c[2]));
