@@ -1,5 +1,6 @@
-// ttsrow-test: the audio panel's TTS section, executed headlessly (client/lib/audio/ttsrow.js + ttslist.js, tts.js, micstate.js
-// shipped). Stubbed: the browser's file pickers, net.js, and the voice store / engine modules behind a dynamic import.
+// ttsrow-test: the audio panel's TTS section, executed headlessly (client/lib/audio/ttsrow.js + ttslist.js, tts.js, micstate.js,
+// voiceengines.js and engine-piper.js's file matching shipped). Stubbed: the browser's file pickers and storage, net.js,
+// the voice store, and the Piper engine's load.
 //   bun test/client/ttsrow-test.mjs
 import { fileURLToPath } from 'node:url';
 import { GlobalRegistrator } from '@happy-dom/global-registrator';
@@ -27,20 +28,23 @@ mock.module(M('audio/voicestore.js'), () => ({
   rememberVoice: async (id, name) => { voices.push({ id, name }); },
   forgetVoice: async (id) => { voices = voices.filter((v) => v.id !== id); },
 }));
-mock.module(M('audio/voiceengines.js'), () => ({
-  matchEngine: (files) => files.some((f) => /\.onnx$/.test(f.name)) && files.some((f) => /\.json$/.test(f.name)),
-  loadFromFiles: async (files, onProgress) => {
-    loaded.push(files.map((f) => f.name).join('+'));
-    report = onProgress;
-    if (gate) await gate.promise;
-    if (loadFails) throw new Error('engine refused');
-    tts.setTtsSource(async () => ({ pcm: new Int16Array(1), sampleRate: 22050 }), files[0].name.replace(/\.onnx$/, ''));
-  },
-}));
-mock.module(M('audio/engines.js'), () => ({}));
+// Piper registers only where the page has WebAssembly and an origin-private file system (engine-piper.js supported)
+Object.defineProperty(navigator, 'storage', { configurable: true, value: { getDirectory: async () => { throw new Error('no OPFS in this test'); } } });
 mock.module(M('audio/browservoice.js'), () => ({ setEndpointVoice: async () => {} }));
 
 tts = await import('../../client/lib/audio/tts.js');
+// the shipped engine registry and Piper's own file matching; only the load (the runtime, the OPFS copy) is replaced
+const engines = await import('../../client/lib/audio/voiceengines.js');
+await import('../../client/lib/audio/engines.js');
+const piper = engines.matchEngine([new File(['m'], 'p.onnx'), new File(['{}'], 'p.onnx.json')]);
+engines.registerEngine({ ...piper, load: async (files, onProgress) => {
+  loaded.push(files.map((f) => f.name).join('+'));
+  report = onProgress;
+  if (gate) await gate.promise;
+  if (loadFails) throw new Error('engine refused');
+  tts.setTtsSource(async () => ({ pcm: new Int16Array(1), sampleRate: 22050 }), files[0].name.replace(/\.onnx$/, ''));
+  return {};
+} });
 const { bus } = await import('../../client/lib/base.js');
 const { ttsSection } = await import('../../client/lib/audio/ttsrow.js');
 const { lastWhy } = await import('../../client/lib/debuglog.js');
@@ -67,6 +71,7 @@ const reset = async ({ list = [], source = false, enabled = false, mic = false }
 
 ttsSection(host);
 await flush();
+t('setup: the shipped registry matched a .onnx and its .onnx.json to Piper', piper?.id === 'piper', String(piper?.id));
 t('first paint of an empty list draws the pane and the add-verbs', !!host.querySelector('.vl-pane') && host.querySelectorAll('.vl-add').length === 2);
 
 // ── the header: what it says and whether it greys; a live mic outranks TTS and is SAID ──
@@ -190,6 +195,16 @@ for (const [name, st, wantNote, wantDim] of [
   answers = [[handle('piper.onnx.json')]];
   row('__pending').click(); await flush(12);
   t('select __pending resumes the import whatever the enable state', calls.join() === 'file' && loaded.at(-1) === 'piper.onnx+piper.onnx.json', `${calls} / ${loaded}`);
+  // a .json first, then a resume pick with no model in it: Piper does not recognise the pair, so nothing loads
+  calls.length = 0; voices = [];
+  await reset({});
+  answers = [[handle('cfg.onnx.json')], null];
+  add().click(); await flush(12);
+  const loads = loaded.length;
+  answers = [[handle('notes.txt')]];
+  row('__pending').click(); await flush(12);
+  t('resume: a pick Piper does not recognise with the pending .json loads nothing and asks again', loaded.length === loads && /that was not a \.onnx — try again/.test(note()) && !!row('__pending'),
+    `loads ${loads} → ${loaded.length}, note="${note()}"`);
 }
 
 { // a loading row's clock ticks on its own (it was cleared on its first tick, run before the row was in the page)
