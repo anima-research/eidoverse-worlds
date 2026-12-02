@@ -142,9 +142,9 @@ try {
   // 10 MiB a line, closes the transport for good on a longer one). These bytes are no model, so the world's store
   // refuses them in its own words and keeps nothing
   const { UPLOAD_DATA_BYTES } = await import('../../mcpl/tools.ts');
-  const long = rpc('tools/call', { name: 'upload', arguments: { data: Buffer.alloc(UPLOAD_DATA_BYTES, 0x61).toString('base64') } }, 60000);
+  const long = rpc('tools/call', { name: 'upload', arguments: { data: Buffer.alloc(UPLOAD_DATA_BYTES, 0x61).toString('base64') } }, 60000).catch((e) => ({ error: String(e) }));
   await child.stdin.flush();
-  const big = await long.catch((e) => ({ error: String(e) }));
+  const big = await long;
   check(`a tool call as long as upload's largest file (${(UPLOAD_DATA_BYTES / 1e6).toFixed(1)} MB, base64 in one line) is read and answered, in the store's words`,
     big.result?.isError === true && /not a GLB container/.test(toolText(big)), JSON.stringify(big).slice(0, 200));
   const still = await rpc('tools/call', { name: 'look', arguments: {} }).catch((e) => ({ error: String(e) }));
