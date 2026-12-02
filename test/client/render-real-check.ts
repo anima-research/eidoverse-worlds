@@ -56,12 +56,15 @@ try {
   const noon = await js(`return await (await import('/lib/net.js')).sendRequest('set', { id: '@world', component: 'sky', value: { hours: 12, rate: 0, weather: 'clear' }, merge: true });`);
   check("(setup) the sky held at a clear noon", noon?.ok, JSON.stringify(noon));
   // N real frames, then until nothing new has been made for 30 more (a program links when a draw first needs it)
-  const settle = async (min: number) => {
+  const settle = async (what: string, min: number) => {
     await js(`const g = globalThis; g.__s = { f0: g.__frames, last: g.__made.gl + g.__made.gpu, quiet: g.__frames }; return true;`);
     for (;;) {
       const r = await js(`const g = globalThis, s = g.__s, made = () => g.__made.gl + g.__made.gpu;
-        for (let i = 0; i < 10; i++) { await new Promise((r) => requestAnimationFrame(r)); if (made() !== s.last) { s.last = made(); s.quiet = g.__frames; } }
-        const n = g.__frames - s.f0; return n > 3000 ? false : n >= ${min} && g.__frames - s.quiet >= 30 ? n : null;`);
+        for (let i = 0; i < 10; i++) {
+          await Promise.race([new Promise((r) => requestAnimationFrame(r)), new Promise((_, no) => setTimeout(() => no(new Error('the page drew no frame in 10 s')), 10000))]);
+          if (made() !== s.last) { s.last = made(); s.quiet = g.__frames; } }
+        const n = g.__frames - s.f0; return n > 3000 ? 'still linking programs after 3000 frames' : n >= ${min} && g.__frames - s.quiet >= 30 ? n : null;`).catch((e) => String((e as Error)?.message ?? e));
+      if (typeof r === "string") throw new Error(`settle (${what}): ${r}`);
       if (r !== null) return r;
     }
   };
@@ -88,12 +91,12 @@ try {
     const at = { shadow: px(shadow), lit: px(lit) }, r = rigDebug().shadows;   // projected before any await: the client's next frame moves the camera
     return { url, ...at, sunCasting: r.sunCasting, pref: r.pref, renderPath: globalThis.__syncGate?.renderPath ?? null, made: globalThis.__made.gl + globalThis.__made.gpu };`);
   const setShadows = (on: boolean) => js(`(await import('/lib/render/lightrig.js')).setShadows(${on}); return true;`);
-  await setShadows(true); await settle(60); await shShot("sh-warm"); await settle(30);
+  await setShadows(true); await settle("the shadow scene", 60); await shShot("sh-warm"); await settle("the first shadow shot", 30);
   const read = async (name: string) => { const r = await shShot(name), img = shot(r.url, name); return { ...r, url: undefined, g: lum(patch(img, r.shadow[0], r.shadow[1])), l: lum(patch(img, r.lit[0], r.lit[1])) }; };
   const on1 = await read("sh-on");
-  await setShadows(false); await settle(30);
+  await setShadows(false); await settle("shadows off", 30);
   const off = await read("sh-off");
-  await setShadows(true); await settle(30);
+  await setShadows(true); await settle("shadows on again", 30);
   const on2 = await read("sh-on-again");
   const ev = { on1, off, on2 };
   check("SH1 shadows on: the box's shadow darkens the floor where the sun puts it (against the floor beside it)", on1.g < 0.85 * on1.l, JSON.stringify(ev));
@@ -116,7 +119,7 @@ try {
     red.position.copy(head).addScaledVector(f, 3); green.position.copy(head).addScaledVector(f, -3); scene.add(red, green);
     root.add(yellow); yellow.position.copy(root.worldToLocal(head.clone().addScaledVector(f, 1)));
     globalThis.__fp = { red, green, y0: y }; return true;`);
-  await settle(30);
+  await settle("the markers", 30);
   const first = () => js(`const { capture } = await import('/lib/render/net_capture.js'), r = (await import('/lib/player/remotes.js')).remotes.get('${BODY}');
     const out = await capture({ follow: '${BODY}', view: 'first', frame: { pitch: 0 } }); return { ...out, visible: r.avatar.root.visible, yaw: r.avatar.root.rotation.y };`);
   const a = await first();
@@ -128,7 +131,7 @@ try {
   agent.yaw += Math.PI;
   await until(`${BODY} has turned round on the page`, () => js(`const r = (await import('/lib/player/remotes.js')).remotes.get('${BODY}'), d = r.avatar.root.rotation.y - globalThis.__fp.y0 - Math.PI;
     return Math.abs(Math.atan2(Math.sin(d), Math.cos(d))) < 0.05;`), { ms: 20000 });
-  await settle(10);
+  await settle("the turned body", 10);
   const b = await first();
   const bImg = b.dataUrl ? shot(b.dataUrl, "fp-turned") : null, bC = bImg ? centre(bImg) : null;
   check("FP4 turned round, its first-person snapshot looks the new way: the green marker that was behind it", bC && is(bC, "green"), JSON.stringify({ centre: bC, error: b.error ?? null }));
