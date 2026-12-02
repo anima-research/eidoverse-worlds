@@ -280,14 +280,15 @@ try {
       hold();
       await legacyVerb(a, "spawn", { id: "wall", lib: wallLib, pos: [21, wy, 10], yaw: 0, collide: "mesh" });
       await tryUntil("the agent holds the wall", () => a.entities.get(sceneId(a, "wall")), { ms: 1000, step: 25 });
+      const wallId = sceneId(a, "wall"), penFitted = () => supportShape(`${a.world}/${wallId}`);
       await downloading();
       const crossing = walk(21, 10); release();
-      const crossed = await crossing;
+      const crossed = await crossing, penFit = penFitted();
       check("a pen spawned just now, its shape still downloading: a walk into it waits for it, then is refused — never passes through its wall",
         // (the protocol merge: the authority walks this body too, and its own solids stop a walk at the pen's wall either
         // way — so the walk must be refused by its PLAN, before a step, from the pen's fitted shape: the barrier's work)
-        !crossed && a.pos.x > 19 - 0.15 && a.pos.x < 19.9 && delayed > 0 && /no walkable way|nowhere to stand|still loading/.test(a.walkRefusal ?? "") && !a.lastWalkRefusal,
-        `ended at x ${a.pos.x.toFixed(2)}, ${delayed} delayed fetch(es), plan: ${a.walkRefusal}, authority: ${JSON.stringify(a.lastWalkRefusal)}`);
+        !crossed && a.pos.x > 19 - 0.15 && a.pos.x < 19.9 && delayed > 0 && penFit === "exact" && /no walkable way|nowhere to stand/.test(a.walkRefusal ?? "") && !a.lastWalkRefusal,
+        `ended at x ${a.pos.x.toFixed(2)}, ${delayed} delayed fetch(es), pen: ${penFit}, plan: ${a.walkRefusal}, authority: ${JSON.stringify(a.lastWalkRefusal)}`);
 
       // a cold join: a body that left beside the wall comes back, and its
       // first walk is through the wall while the wall's shape is downloading
@@ -300,10 +301,10 @@ try {
       await downloading();
       const pending = a.ground.supportPending.size, from = a.pos.x;
       const going = walk(21, 10); release();
-      const back = await going;
+      const back = await going, penBack = penFitted();
       check("rejoining beside it and walking into it at once: refused too",
-        Math.abs(from - 19.3) < 0.7 && !back && a.pos.x < 19.9 && delayed > 0 && /no walkable way|nowhere to stand|still loading/.test(a.walkRefusal ?? "") && !a.lastWalkRefusal,
-        `ended at x ${a.pos.x.toFixed(2)}, ${pending} syncs pending at the first walk, ${delayed} delayed, plan: ${a.walkRefusal}, authority: ${JSON.stringify(a.lastWalkRefusal)}`);
+        Math.abs(from - 19.3) < 0.7 && !back && a.pos.x < 19.9 && delayed > 0 && penBack === "exact" && /no walkable way|nowhere to stand/.test(a.walkRefusal ?? "") && !a.lastWalkRefusal,
+        `ended at x ${a.pos.x.toFixed(2)}, ${pending} syncs pending at the first walk, ${delayed} delayed, pen: ${penBack}, plan: ${a.walkRefusal}, authority: ${JSON.stringify(a.lastWalkRefusal)}`);
     } finally { release(); globalThis.fetch = realFetch; }
   }
   // M-hold: a walk never strides while a join holds the feet (feetSettling: the tick moves x and z without the collider
