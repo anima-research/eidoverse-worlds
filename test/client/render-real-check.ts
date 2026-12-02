@@ -138,23 +138,26 @@ try {
     root.add(yellow); yellow.position.copy(root.worldToLocal(head.clone().addScaledVector(f, 1)));
     globalThis.__fp = { red, green, y0: y }; return true;`);
   await settle("the markers", 30);
-  const first = () => js(`const { capture } = await import('/lib/render/net_capture.js'), r = (await import('/lib/player/remotes.js')).remotes.get('${BODY}');
-    const out = await capture({ follow: '${BODY}', view: 'first', frame: { pitch: 0 } }), { renderer } = await import('/lib/core.js');
-    return { ...out, gone: !!(globalThis.__gpuLost?.fired || renderer._isDeviceLost), visible: r.avatar.root.visible, yaw: r.avatar.root.rotation.y };`);
+  const first = () => js(`const { capture } = await import('/lib/render/net_capture.js'), r = (await import('/lib/player/remotes.js')).remotes.get('${BODY}'), { renderer } = await import('/lib/core.js');
+    const root = r.avatar.root, shown = []; let v = root.visible;
+    Object.defineProperty(root, 'visible', { configurable: true, get: () => v, set: (x) => { shown.push(x); v = x; } });
+    let out; try { out = await capture({ follow: '${BODY}', view: 'first', frame: { pitch: 0 } }); } finally { delete root.visible; root.visible = v; }
+    return { ...out, gone: !!(globalThis.__gpuLost?.fired || renderer._isDeviceLost), shown, visible: root.visible, yaw: root.rotation.y };`);
   const a = await first();
   const aImg = a.dataUrl ? shot(a.dataUrl, "fp-ahead") : null, aC = aImg ? centre(aImg) : null;
-  const fpSeen: Seen = { windows: WINDOWS, gpuGone: a.gone, fallback: await fallback(), ref: aImg ? patch(aImg, aImg.width / 2, aImg.height / 8) : null }, fpWhy = unseen(fpSeen);
+  const fpSeen: Seen = { windows: WINDOWS, gpuGone: a.gone, fallback: await fallback(), ref: null }, fpWhy = unseen(fpSeen);
   row("FP1", "A first-person snapshot of the other avatar comes back as a picture.", pixelVerdict(!!aImg, fpSeen), fpWhy, JSON.stringify({ error: a.error ?? null, seen: fpSeen }));
   row("FP2", "The middle of that snapshot shows the red marker in front of the avatar, not the yellow card it carries.",
     pixelVerdict(!!aC && is(aC, "red"), fpSeen), fpWhy, JSON.stringify({ centre: aC, seen: fpSeen }));
-  check("FP3 The avatar is visible again after the snapshot.", a.visible === true, JSON.stringify({ visible: a.visible }));
+  check("FP3 The snapshot hides the avatar while it draws, and the avatar is visible again afterwards.", a.shown.includes(false) && a.shown.at(-1) === true && a.visible === true,
+    JSON.stringify({ shown: a.shown, visible: a.visible, error: a.error ?? null }));
   agent.yaw += Math.PI;
   await until("The other avatar has turned round on the page.", () => js(`const r = (await import('/lib/player/remotes.js')).remotes.get('${BODY}'), d = r.avatar.root.rotation.y - globalThis.__fp.y0 - Math.PI;
     return Math.abs(Math.atan2(Math.sin(d), Math.cos(d))) < 0.05;`), { ms: 20000 });
   await settle("the turned body", 10);
   const b = await first();
   const bImg = b.dataUrl ? shot(b.dataUrl, "fp-turned") : null, bC = bImg ? centre(bImg) : null;
-  const bSeen: Seen = { windows: WINDOWS, gpuGone: b.gone, fallback: fpSeen.fallback, ref: bImg ? patch(bImg, bImg.width / 2, bImg.height / 8) : fpSeen.ref };
+  const bSeen: Seen = { windows: WINDOWS, gpuGone: b.gone, fallback: fpSeen.fallback, ref: null };
   row("FP4", "After the avatar turns round, its snapshot shows the green marker in the middle.", pixelVerdict(!!bC && is(bC, "green"), bSeen), unseen(bSeen), JSON.stringify({ centre: bC, error: b.error ?? null, seen: bSeen }));
 
   const { real, gpuGone: gone, dropped, note } = await beyondGpuNoise(await evalJson(`window.__errs`), evalJson); gpuNote = note;
