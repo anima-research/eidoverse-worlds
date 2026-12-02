@@ -2,7 +2,7 @@ import { audioContext } from './audioctx.js';
 import { report } from '../base.js';
 
 const ATTACK_TAU = 0.008;
-const RELEASE_TAU = 0.12;
+const RELEASE_TAU = 0.03;
 const LOOKAHEAD = 0.05;
 const CUT_S = 0.005;
 const GAIN_CLOSED = 0.001;

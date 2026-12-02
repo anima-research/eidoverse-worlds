@@ -63,8 +63,14 @@ room = 0.08; await pause('a level over the old 0.045 but under the 0.25 line has
 t('under the sensitivity line: the room hears nothing and sees no 🎙', hears(false) && noCue());
 room = 0.5; await tryUntil('the gate opens for a loud room', () => ms.roomHears() && cue());
 t('over the line: the room hears you and sees 🎙', hears(true) && cue());
-room = 0.001; await tryUntil('the gate closes after its hang', () => noCue());
+// how long the 🎙 outlasts the voice: the hang, then the release fade down to the -60 dB line, then the cue's next poll
+room = 0.001; const quietAt = performance.now();
+await until('the 🎙 clears after the hang and the fade', () => noCue(), { step: 5 });
+const offMs = Math.round(performance.now() - quietAt);
+console.log(`     the 🎙 cleared ${offMs} ms after the last loud sample (hang ${mg.HANG_MS} ms)`);
 t('back to quiet: the 🎙 clears once the gate closes', hears(false) && noCue());
+t(`the fade after the hang is short: the 🎙 cleared ${offMs - mg.HANG_MS} ms after the hang (≤ 350: fade + one cue poll)`,
+  offMs - mg.HANG_MS <= 350);
 
 vc.setPttMode(true); room = 0.5; await pause('PTT key up: a loud room has had time to raise the 🎙', 400);
 t('PTT, key up: loud input raises no 🎙 (the room hears nothing)', hears(false) && noCue());

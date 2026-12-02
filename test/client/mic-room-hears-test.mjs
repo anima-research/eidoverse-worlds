@@ -459,7 +459,7 @@ const relLog = gainLog.slice();
 const relSet = relLog.find((g) => g[0] === 'set'), last = relLog.at(-1) || [];
 t('PTT release cuts the gain one lookahead later: held at its level until +50 ms, then a ramp to 0 that ends at +55 ms; not the voice-activation fade (setTargetAtTime τ 120 ms)',
   !!relSet && relSet[1] > 0.9 && near(relSet[2], LOOK_S) && last[0] === 'ramp' && last[1] === 0 && near(last[2], LOOK_S + CUT_S)
-  && !relLog.some((g) => g[0] === 'target' && g[1] === 0 && g[2] >= 0.1), JSON.stringify(relLog));
+  && !relLog.some((g) => g[0] === 'target' && g[1] === 0 && g[2] > 0.01), JSON.stringify(relLog));
 t('...and gold holds in the same turn: the room is still getting the end of the word', gainRel.atOnce.hears === true && gainRel.atOnce.gold === true,
   `${JSON.stringify(gainRel.atOnce)} ${state()}`);
 const gainClosed = await gainRel.closed();
@@ -520,22 +520,22 @@ ms.setPttHeld(true);
 await tryUntil('gold under the key again', () => gold());
 ms.setPttHeld(false);
 await tryUntil('key up: the gold goes out', () => !gold());
-// voice activation: after the hang the gain fades over ~0.83 s (to -60 dB), and sound in the fade is sent: gold holds
+// voice activation: after the hang the gain fades over ~0.21 s (to -60 dB), and sound in the fade is sent: gold holds
 vc.setPttMode(false);
 room = 0.3;
 t('setup: voice activation, speaking: gold', !!(await tryUntil('gold by level', () => gold())), state());
 gainLog.length = 0;
 room = 1e-4;   // under the line, not muted (0 reads as muted)
 // anchored on the event, not a fixed pause (a loaded host stretches timers): the hang has ended when the gate schedules
-// its release fade
+// its release fade (a target of 0 at the release tau, longer than the attack's 8 ms)
 const fadeBegan = await tryUntil('the hang ends and the release fade is scheduled',
-  () => gainLog.some((g) => g[0] === 'target' && g[1] === 0 && g[2] >= 0.1) && performance.now(), { ms: 3000 });
+  () => gainLog.some((g) => g[0] === 'target' && g[1] === 0 && g[2] > 0.01) && performance.now(), { ms: 3000 });
 const sendingAtFade = ms.roomHears();
 t('voice activation: as the release fade begins (the hang over), the lane still counts as sending (sound is still going out)',
   !!fadeBegan && sendingAtFade === true, `fade=${!!fadeBegan} roomHears=${sendingAtFade} gain=${JSON.stringify(gainLog.slice(-2))}`);
-const closedAt = await tryUntil('the fade closes', () => !gold() && ms.roomHears() === false && performance.now(), { ms: 4000 });
-t('...and gold ends only once the gain has closed (-60 dB, ~0.83 s into the fade: at least 0.6 s after it began)',
-  !!closedAt && !!fadeBegan && closedAt - fadeBegan >= 600, `closed ${closedAt && fadeBegan ? Math.round(closedAt - fadeBegan) : '?'} ms into the fade`);
+const closedAt = await tryUntil('the fade closes', () => !gold() && ms.roomHears() === false && performance.now(), { ms: 4000, step: 5 });
+t('...and gold ends only once the gain has closed (-60 dB, ~0.21 s into the fade: at least 0.15 s after it began)',
+  !!closedAt && !!fadeBegan && closedAt - fadeBegan >= 150, `closed ${closedAt && fadeBegan ? Math.round(closedAt - fadeBegan) : '?'} ms into the fade`);
 // arming push-to-talk is a deliberate close (a cut), and under push-to-talk a cut carries a release's tail; but arming while
 // silent has no word in the lookahead to let out: the gain is already shut, so the cut is not a tail and nothing is gold
 await pause('well past the fade: the gain is shut', 300);
@@ -750,7 +750,7 @@ ms.setPttHeld(false); vc.setPttMode(false);
 room = 0.3;
 t('setup: the gate open by level (for the suspend)', !!(await tryUntil('the gate open by level', () => gold())), state());
 gainLog.length = 0; room = 1e-4;
-t('setup: the release fade begins', !!(await tryUntil('the fade is scheduled', () => gainLog.some((g) => g[0] === 'target' && g[1] === 0 && g[2] >= 0.1), { ms: 3000 })));
+t('setup: the release fade begins', !!(await tryUntil('the fade is scheduled', () => gainLog.some((g) => g[0] === 'target' && g[1] === 0 && g[2] > 0.01), { ms: 3000 })));
 ctxState = 'suspended';
 await pause('suspended past the whole fade on the wall clock', 1000);
 // where the audio clock left the gain (the reviewer's measurement); set here because this stub's automation lands at
