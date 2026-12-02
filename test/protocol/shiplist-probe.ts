@@ -132,7 +132,8 @@ try {
     rest = samp.find(([, f, to]) => to === 1 && f === 1);
     drawnMid = moving.filter(([, , , a]) => a > 0.08 && a < Math.PI / 2 - 0.08).length;
     framesInSwing = first ? samp.filter(([t]) => t >= first[0] && t <= first[0] + 1200).length : null;
-    why = !first ? "the tween never started" : framesInSwing! < 3 ? `starved: only ${framesInSwing} frame(s) drawn in the 1.2 s after E — the swing could not be seen` : drawnMid < 3 ? "frames were drawn but the gate wasn't drawn part-way" : "";
+    why = !first ? "the tween never started" : framesInSwing! < 3 ? `starved: only ${framesInSwing} frame(s) drawn in the 1.2 s after E — the swing could not be seen`
+      : moving.length < 5 && rest && rest[0] - first[0] >= 600 ? `starved: the swing took ${rest[0] - first[0]} ms but only ${moving.length} frame(s) were drawn while it was part-way` : drawnMid < 3 ? "frames were drawn but the gate wasn't drawn part-way" : "";
     if (!why.startsWith("starved") || tries >= 3) break;
     console.log(`  [shiplist-probe] D3 try ${tries} inconclusive (${why}); closing the gate and swinging it again`);
     await key("KeyE");
