@@ -30,15 +30,16 @@ let dragTool = null;
 let lastSent = 0;
 const proxy = new THREE.Object3D(); proxy.name = 'edit-gizmo-pivot';
 let viaProxy = false, offset = null;
+let groupSeat = false;
 let pivotFrame = null;   // a pivot drag's thing's world matrix at the press: the release measures the proxy against it
 let pin = null;          // a cancelled drag's thing, held here while the handle is still down (its pose after the put-back, or at the press)
 const _m = new THREE.Matrix4(), _pq = new THREE.Quaternion(), _pp = new THREE.Vector3(), _ps = new THREE.Vector3();
 const poseOf = (o) => (o ? { p: o.position.clone(), q: o.quaternion.clone(), s: o.scale.clone() } : null);
 const pivotOf = (id) => { const p = bagOf(id)?.pivot?.pos; return Array.isArray(p) && p.length === 3 && p.every(Number.isFinite) ? p : null; };
-function seatProxy(obj, piv) {
+function seatProxy(obj, piv, at = null) {
   obj.updateWorldMatrix(true, false);
   obj.matrixWorld.decompose(_pp, _pq, _ps);
-  proxy.position.copy(new THREE.Vector3(...piv).applyMatrix4(obj.matrixWorld));
+  proxy.position.copy(at ?? new THREE.Vector3(...piv).applyMatrix4(obj.matrixWorld));
   proxy.quaternion.copy(_pq); proxy.scale.set(1, 1, 1);
   proxy.updateMatrixWorld(true);
 }
@@ -71,6 +72,10 @@ const editable = MM.takes;
  *  moves (MM.leadOf: the chair selected with its table moves the table, and the chair rides it; Rab, #352). The pivot tool
  *  moves one thing's pivot: always the first's. */
 const target = (tool) => { const id = sceneSelected(); return id && MM.leadOf(id, tool); };
+function groupAbout(id) {
+  const f = MM.followersOf(id, (x) => editable(x, 'rotate'));
+  return f.ids.length && 1 + f.ids.length <= MM.MAX_GROUP ? MM.turnAbout(id, f.ids, getSpace('rotate'), false) : null;
+}
 
 function sync() {
   if (start) { if (!cancelled && (!isBuilding() || target(dragTool) !== attachedId || !MM.idsOf(attachedId, multi).every((x) => Sel.selection().ids?.includes(x)))) cancelDrag(); return; }
@@ -78,9 +83,12 @@ function sync() {
   const want = isBuilding() && !gripEditing() && id && MODE[getTool()] && editable(id, MODE[getTool()]) ? id : null;
   if (!want) { if (attachedId) { controls?.detach(); attachedId = null; viaProxy = false; } return; }
   const c = ensure();
-  const obj = entities.get(want); const piv = pivotOf(want) ?? (getTool() === 'pivot' ? [0, 0, 0] : null);
-  if (piv && !controls?.dragging) { if (!proxy.parent) scene.add(proxy); seatProxy(obj, piv); }
-  if (attachedId !== want || viaProxy !== !!piv) { c.attach(piv ? proxy : obj); attachedId = want; viaProxy = !!piv; }
+  const obj = entities.get(want); const about = getTool() === 'rotate' ? groupAbout(want) : null;
+  const piv = about ? null : pivotOf(want) ?? (getTool() === 'pivot' ? [0, 0, 0] : null);
+  const via = !!(about || piv);
+  if (via && !controls?.dragging) { if (!proxy.parent) scene.add(proxy); seatProxy(obj, piv, about); }
+  groupSeat = !!about;
+  if (attachedId !== want || viaProxy !== via) { c.attach(via ? proxy : obj); attachedId = want; viaProxy = via; }
   const mode = MODE[getTool()];
   if (c.mode !== mode) c.setMode(mode);
   const sp = getSpace(getTool()) === 'object' ? 'local' : 'world';
@@ -105,7 +113,7 @@ function beginDrag() {
     // either (generation 0 is no gesture's), so an older drag's refusal still puts its things back; and it claims no key
     // hints, which would outrank the flash saying why (#352 review, Fable)
     if (1 + f.ids.length > MM.MAX_GROUP) { gen = 0; cancelled = true; flashHint(MM.tooManyHint(1 + f.ids.length), 6000); return; }
-    multi = MM.begin(attachedId, f.ids);
+    multi = MM.begin(attachedId, f.ids, groupSeat && controls.mode === 'rotate' ? proxy.position : null);
     // a follower left out is said beside the keys for the whole drag (the flash is for after a short one: the keys outrank it)
     if (f.skipped.length) { left = MM.skippedHint(f.skipped.length, controls.mode); flashHint(left, 3500); }
   }
@@ -225,5 +233,5 @@ export function initGizmo() {
   bus.on('entity', ({ id, kind }) => { if (kind === 'place') repin(id); });
   bus.on('mount', ({ id }) => repin(id));
   bus.on('tool', sync); bus.on('tool-space', sync); bus.on('selection', sync); bus.on('build-mode', sync); bus.on('comp', sync); bus.on('grip-edit', sync);
-  globalThis.__gizmo = () => ({ attached: attachedId, viaProxy, proxyPos: proxy.position.toArray(), mode: controls?.mode ?? null, showX: controls?.showX, showZ: controls?.showZ, controls });
+  globalThis.__gizmo = () => ({ attached: attachedId, viaProxy, groupSeat, proxyPos: proxy.position.toArray(), mode: controls?.mode ?? null, showX: controls?.showX, showZ: controls?.showZ, controls });
 }

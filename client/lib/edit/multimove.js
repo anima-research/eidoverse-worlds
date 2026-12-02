@@ -5,10 +5,10 @@
 // gizmo's, or the mesh you grabbed) is the LEAD; each other selected thing is a FOLLOWER, and on release the lead's write
 // and the followers' go out as ONE request (a batch): one act, one Ctrl+Z, and Move anyway answers a lock for the lot (Unlock asks once per locked thing).
 //
-// The convention for a turn or a size is the multi-selection Inspector's (editpanels multiFields: typing a channel sets
-// it on EACH thing, in its own frame): each follower turns or sizes about ITS OWN pivot (its `pivot` comp; else its
-// origin) — Unity's Pivot mode, Blender's Individual Origins. A move is the lead's world delta, added to each.
-//   rotate, world axes: each follower turns by the lead's world turn Δ about its own pivot point
+// A move is the lead's world delta, added to each. A world-axes turn turns the group as one about a shared centre, as most
+// editors do by default (Godot, Blender, Unity; anima-research/eidoverse-worlds#352); otherwise each follower turns or sizes
+// about ITS OWN pivot (its `pivot` comp; else its origin), as typing in the multi-selection Inspector does:
+//   rotate, world axes: each follower turns by the lead's world turn Δ about `about` (turnAbout), or its own pivot point
 //   rotate, own axes:   each turns by the lead's LOCAL turn, about its own axes
 //   scale:              each follower's scale × the lead's per-axis ratio, in its own axes, about its own pivot
 // A follower whose parent (anywhere up its chain) also moves rides that parent and is left out: never moved twice. A
@@ -93,13 +93,27 @@ export const MAX_GROUP = 1 + Math.floor(CLAIM_MS / (1.5 * RELAY_MS)) * RELAY_PER
 export const tooManyHint = (n) => `This drag would move ${n} things, but one drag moves at most ${MAX_GROUP}, so that everyone watching can see each one move. Nothing was moved.`;
 const _p = new THREE.Vector3(), _q = new THREE.Quaternion(), _s = new THREE.Vector3(), _m = new THREE.Matrix4();
 
+/** The world point a turn of `leadId` and `ids` goes about: in world axes, unless `individual`, the average of their pivot
+ *  points (each one's `pivot` comp, else its origin; Godot's rule, Blender's Median Point). Else null: each about its own. */
+export function turnAbout(leadId, ids, space, individual) {
+  if (space !== 'world' || individual || !ids.length) return null;
+  const c = new THREE.Vector3(); let n = 0;
+  for (const id of [leadId, ...ids]) {
+    const o = entities.get(id); if (!o) continue;
+    o.updateWorldMatrix(true, false);
+    c.add(new THREE.Vector3(...pivotOf(id)).applyMatrix4(o.matrixWorld)); n++;
+  }
+  return n ? c.divideScalar(n) : null;
+}
+
 /** Take the start: the lead's world turn and local scale, each follower's world matrix and pivot. A follower whose object
- *  is gone already stays in, marked gone: the release then writes none of the group, as it does for one gone later (ops). */
-export function begin(leadId, ids) {
+ *  is gone already stays in, marked gone: the release then writes none of the group, as it does for one gone later (ops).
+ *  `about`: the world point a world-axes turn goes about (turnAbout), or null for each follower's own pivot. */
+export function begin(leadId, ids, about = null) {
   const lead = entities.get(leadId); if (!lead || !ids.length) return null;
   lead.updateWorldMatrix(true, false);
   lead.matrixWorld.decompose(_p, _q, _s);
-  const st = { leadId, leadPos: _p.clone(), leadQ: _q.clone(), leadScale: lead.scale.clone(), lastSent: 0, cursor: 0, followers: [] };
+  const st = { leadId, leadPos: _p.clone(), leadQ: _q.clone(), leadScale: lead.scale.clone(), about: about?.clone() ?? null, lastSent: 0, cursor: 0, followers: [] };
   for (const id of ids) {
     const o = entities.get(id); if (!o) { st.followers.push({ id, gone: true }); continue; }
     o.updateWorldMatrix(true, false);
@@ -132,10 +146,9 @@ export function apply(st, mode, space = 'world') {
     const toPiv = new THREE.Matrix4().makeTranslation(f.pivot.x, f.pivot.y, f.pivot.z), fromPiv = new THREE.Matrix4().makeTranslation(-f.pivot.x, -f.pivot.y, -f.pivot.z);
     if (mode === 'move') W.premultiply(_m.makeTranslation(dPos.x, dPos.y, dPos.z));
     else if (mode === 'rotate') {
-      // a world turn about the follower's pivot point P (its pivot through its start matrix); own axes: the lead's local
-      // turn carried into the follower's frame, q Δl q⁻¹ (in world terms, so a stretched thing never shears)
+      // own axes: the lead's local turn carried into the follower's frame, q Δl q⁻¹ (in world terms, so a stretched thing never shears)
       const dq = space === 'local' ? f.q.clone().multiply(dLocal).multiply(f.q.clone().invert()) : dWorld;
-      const P = f.pivot.clone().applyMatrix4(f.world);
+      const P = space !== 'local' && st.about ? st.about : f.pivot.clone().applyMatrix4(f.world);
       W.premultiply(new THREE.Matrix4().makeTranslation(P.x, P.y, P.z).multiply(_m.makeRotationFromQuaternion(dq)).multiply(new THREE.Matrix4().makeTranslation(-P.x, -P.y, -P.z)));
     } else if (mode === 'scale') W.multiply(toPiv.clone().multiply(_m.makeScale(ratio.x, ratio.y, ratio.z)).multiply(fromPiv));
     if (o.parent) { o.parent.updateWorldMatrix(true, false); W.premultiply(_m.copy(o.parent.matrixWorld).invert()); }

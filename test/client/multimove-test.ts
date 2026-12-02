@@ -114,7 +114,61 @@ st = MM.begin("a", ["b", "c"]);
 a.quaternion.setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.PI / 2); a.updateMatrixWorld(true);
 MM.apply(st, "rotate", "world");
 const yaw = (o: THREE.Object3D) => new THREE.Euler().setFromQuaternion(o.quaternion, "YXZ").y;
-check("rotate: each follower turns by the lead's turn about its own origin, staying where it is", near(b.position.toArray(), [5, 0, 0]) && Math.abs(yaw(b) - Math.PI / 2) < 1e-6, JSON.stringify({ p: b.position, yaw: yaw(b) }));
+check("rotate, no shared centre (individual origins): each follower turns by the lead's turn about its own origin, staying where it is", near(b.position.toArray(), [5, 0, 0]) && Math.abs(yaw(b) - Math.PI / 2) < 1e-6, JSON.stringify({ p: b.position, yaw: yaw(b) }));
+
+// a world-axes group turn goes about ONE shared centre, the average of the things' pivot points (Godot, Blender Median Point,
+// Unity Center: the default nearly everywhere; Rab, #352), and the lead and every follower turn as one rigid body
+{
+  const Y = new THREE.Vector3(0, 1, 0), R = new THREE.Quaternion().setFromAxisAngle(Y, Math.PI / 2);
+  const reset = () => { a.position.set(0, 0, 0); b.position.set(5, 0, 0); c.position.set(0, 0, 5); [a, b, c].forEach((o) => { o.quaternion.identity(); o.updateMatrixWorld(true); }); };
+  reset();
+  const C = new THREE.Vector3(5 / 3, 0, 5 / 3);
+  const centre = MM.turnAbout?.("a", ["b", "c"], "world", false);
+  check("turnAbout: a world-axes group turn goes about the average of the things' pivot points", !!centre && near(centre.toArray(), C.toArray()), JSON.stringify(centre));
+  const pv2 = thing("pv2", [5, 0, 0]); stub.bags.set("pv2", { pivot: { pos: [1, 0, 0] } });
+  const withPiv = MM.turnAbout?.("a", ["pv2"], "world", false);
+  check("…a thing's pivot comp counts, not its origin (a at 0,0,0; pv2's pivot at 6,0,0: centre 3,0,0)", !!withPiv && near(withPiv.toArray(), [3, 0, 0]), JSON.stringify(withPiv));
+  stub.bags.delete("pv2"); scene.remove(pv2); stub.entities.delete("pv2");
+  check("…and with individual origins on, or in object axes, there is no shared centre: each turns about its own",
+    !!MM.turnAbout && MM.turnAbout("a", ["b", "c"], "world", true) === null && MM.turnAbout("a", ["b", "c"], "object", false) === null);
+
+  const orbit = (p: number[]) => new THREE.Vector3(...p).sub(C).applyQuaternion(R).add(C).toArray();
+  const g = MM.begin("a", ["b", "c"], C);
+  a.position.sub(C).applyQuaternion(R).add(C); a.quaternion.premultiply(R); a.updateMatrixWorld(true);
+  MM.apply(g, "rotate", "world");
+  check("rotate, world axes, about the shared centre: each follower orbits it with the lead and turns by the same Δ",
+    near(b.position.toArray(), orbit([5, 0, 0])) && near(c.position.toArray(), orbit([0, 0, 5])) && Math.abs(yaw(b) - Math.PI / 2) < 1e-6 && Math.abs(yaw(c) - Math.PI / 2) < 1e-6,
+    JSON.stringify({ b: b.position, c: c.position, want: [orbit([5, 0, 0]), orbit([0, 0, 5])] }));
+  const off = (p: THREE.Object3D, q: THREE.Object3D) => p.position.clone().sub(q.position).toArray();
+  const turned = (v: number[]) => new THREE.Vector3(...v).applyQuaternion(R).toArray();
+  check("…so the group keeps its shape: every offset between two of them is the start offset, turned",
+    near(off(b, a), turned([5, 0, 0])) && near(off(c, a), turned([0, 0, 5])) && near(off(c, b), turned([-5, 0, 5])), JSON.stringify({ ba: off(b, a), ca: off(c, a), cb: off(c, b) }));
+  // what other viewers get: each follower's last relayed sample, and the write its release sends, carry that orbited pose
+  stub.drags.length = 0; MM.end(g);
+  const last = (id: string) => stub.drags.find((d: any[]) => d[0] === id);
+  const wrote = MM.ops(g, (id: string, o: THREE.Object3D) => ({ ops: [{ id, pos: o.position.toArray(), q: o.quaternion.toArray() }] }));
+  const w = (id: string) => wrote.ops.find((x: any) => x.id === id);
+  check("…and others see the same: each follower's last relayed sample and its write carry the orbited pose and the turn",
+    near(last("b")?.[1] ?? [NaN], orbit([5, 0, 0])) && near(last("c")?.[1] ?? [NaN], orbit([0, 0, 5])) && near(last("b")?.[3] ?? [NaN], R.toArray())
+      && near(w("b")?.pos ?? [NaN], orbit([5, 0, 0])) && near(w("c")?.pos ?? [NaN], orbit([0, 0, 5])) && near(w("c")?.q ?? [NaN], R.toArray()),
+    JSON.stringify({ drags: stub.drags, wrote: wrote.ops }));
+  stub.drags.length = 0;
+
+  reset();
+  const lg = MM.begin("a", ["b", "c"], C);
+  a.quaternion.copy(R); a.updateMatrixWorld(true);
+  MM.apply(lg, "rotate", "local");
+  check("rotate, own axes, a shared centre given: each follower still turns in place about its own axes (Godot's local space)",
+    near(b.position.toArray(), [5, 0, 0]) && near(c.position.toArray(), [0, 0, 5]) && Math.abs(yaw(b) - Math.PI / 2) < 1e-6, JSON.stringify({ b: b.position, c: c.position }));
+  reset();
+  const sg = MM.begin("a", ["b"], C);
+  a.scale.set(2, 2, 2); a.updateMatrixWorld(true);
+  MM.apply(sg, "scale");
+  check("scale, a shared centre given: each follower still sizes about its own pivot (a group scale is out of scope)", near(b.position.toArray(), [5, 0, 0]) && near(b.scale.toArray(), [2, 2, 2]), JSON.stringify({ p: b.position, s: b.scale }));
+  a.scale.set(1, 1, 1); b.scale.set(1, 1, 1);
+  reset();
+  b.quaternion.setFromAxisAngle(Y, Math.PI / 2); b.updateMatrixWorld(true); c.quaternion.setFromAxisAngle(Y, Math.PI / 2); c.updateMatrixWorld(true);
+}
 
 // scale: × the lead's ratio, about its own origin
 [a, b].forEach((o) => { o.quaternion.identity(); o.scale.set(1, 1, 1); o.updateMatrixWorld(true); });

@@ -42,7 +42,8 @@
 //       moves that ancestor, which carries it, whichever was selected first, by a mesh drag or a gizmo turn (MM69–MM71); a click that
 //       doesn't travel still selects, or Shift-toggles, the pressed thing (MM72, MM73), and leaves a selection made before its release (MM81); the
 //       primary stays the pressed thing through such a press and drag, never the ancestor (MM74, MM75); a gizmo move does as its turn (MM76); the gizmo's lead is held
-//       from demotion (MM77); a mesh rotate led by the ancestor turns it (MM78), and Esc puts it back (MM79)
+//       from demotion (MM77); a mesh rotate led by the ancestor turns it (MM78), and Esc puts it back (MM79); a gizmo turn of two things
+//       in world axes turns them as one about their shared centre, for Bob too (MM86)
 // The writes go through the real edit code (structure_ui.js, build.js, scriptcard.js, edit/panels.js); gestures are
 // driven at their seams (a mousedown on the canvas, synthetic keydowns, the card's own buttons), as client-check does.
 // @ts-nocheck
@@ -853,6 +854,28 @@ try {
         await page(`(await import('/lib/edit/build.js')).setTool('move'); return true;`);
         await putBack(n0, D0, L0);
       }
+      const groupTurn = async (label: string, own: boolean) => {
+        await page(`(await import('/lib/edit/build.js')).setTool('rotate'); (await import('/lib/edit/selection.js')).set(['mm-chair', 'mm-plat']); return true;`);
+        const on = await waitFor(`globalThis.__gizmo?.().attached === 'mm-chair'`); await frames(6);
+        const H0 = pose("mm-chair"), P0 = pose("mm-plat"), Hq0 = qOf("mm-chair"), Pq0 = qOf("mm-plat"), n0 = myActs().length, d0 = bobDrags.length;
+        const seat = await evalJson(`globalThis.__gizmo().proxyPos`);
+        await evalJson(`(() => { const c = globalThis.__gizmo().controls; c.dispatchEvent({ type: 'dragging-changed', value: true });
+          return import('/lib/core.js').then((k) => { const o = c.object, T = k.THREE;
+            o.quaternion.premultiply(new T.Quaternion().setFromAxisAngle(new T.Vector3(0, 1, 0), Math.PI / 2)); o.updateMatrixWorld(true); c.dispatchEvent({ type: 'objectChange' }); return true; }); })()`);
+        await frames(3); await gizmoUp(); await waitDisk(() => myActs().length > n0, 4000); await frames(3); await caughtUp(); await onRecord("mm-chair"); await onRecord("mm-plat");
+        const H1 = pose("mm-chair"), P1 = pose("mm-plat"), C = H0.map((v: number, i: number) => (v + P0[i]) / 2);
+        const orbit = (p: number[]) => [C[0] + (p[2] - C[2]), p[1], C[2] - (p[0] - C[0])];
+        const wantH = own ? H0 : orbit(H0), wantP = own ? P0 : orbit(P0);
+        const seen = (n: string) => bobDrags.slice(d0).filter((m) => m.id === NODE.get(n)).at(-1);
+        check(label, on && myActs().length === n0 + 1 && near(H1, wantH) && near(P1, wantP) && (own || near(seat, C))
+            && Math.abs(turnOf(qOf("mm-chair"), Hq0) - Math.PI / 2) < 1e-3 && Math.abs(turnOf(qOf("mm-plat"), Pq0) - Math.PI / 2) < 1e-3
+            && near(seen("mm-chair")?.pos, wantH) && near(seen("mm-plat")?.pos, wantP),
+          { on, seat, C, H0, H1, wantH, P0, P1, wantP, bob: [seen("mm-chair"), seen("mm-plat")], acts: actsSince(n0) });
+        if (myActs().length > n0) { await undo(); await waitDisk(() => near(pose("mm-chair"), H0) && near(pose("mm-plat"), P0)); }
+        await page(`(await import('/lib/edit/build.js')).setTool('move'); return true;`);
+        await onRecord("mm-chair"); await onRecord("mm-plat"); await frames(3);
+      };
+      await groupTurn("MM86 the chair and the platform, a gizmo turn in world axes: they turn as one about their shared centre (the handles there), one act, and Bob's last samples say the same", false);
       // a click that never travels acts on the pressed thing, not on the ancestor that would have led its drag (the cold read, `3`)
       const clickRow = async (label: string, sel: string[], shift: boolean, want: string[]) => {
         await frame("mm-desk", 3);
