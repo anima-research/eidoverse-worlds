@@ -114,5 +114,19 @@ t('setup: the recognizer restarted after its session ended', rec.running && rec.
 rec.final('next session unheard');
 t('the latch resets when a session ends: an unheard result in the next one is NOT posted', !posted('next session unheard'));
 
+// a push-to-talk press shorter than any timer's turn: the key opens the gate, the room hears the word, and Chrome
+// finalizes it as the release stops the recognizer
+vc.setPttMode(true);
+t('setup: PTT armed, key up: the room hears nothing and the recognizer is idle', !ms.roomHears() && !rec.running);
+ms.setPttHeld(true);
+const heldWhile = ms.roomHears();
+const upAt = performance.now() + 30;
+while (performance.now() < upAt) { /* the key held 30 ms, with no turn of the event loop */ }
+rec.flush = () => rec.final('a quick press');
+ms.setPttHeld(false);
+t('a word spoken in a press with no timer turn in it, finalized on the release: the room heard it, so it posts',
+  heldWhile && posted('a quick press'));
+vc.setPttMode(false);
+
 console.log(`\n${ok} ok, ${bad} failed`);
 process.exit(bad ? 1 : 0);

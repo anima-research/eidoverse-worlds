@@ -3,7 +3,7 @@ import { report, bus } from '../base.js';
 import { sttConsented, pttMode } from './voiceconsent.js';
 import { flashHint } from '../ui/ui.js';
 const logChat = (who, text) => import('../ui/chat.js').then((m) => m.logChat(who, text)).catch(() => {});
-import { micOn as meshMicOn, pttHeld, isMuted, roomHearsDespiteModerator } from './micstate.js';
+import { micOn as meshMicOn, pttHeld, isMuted, roomHearsDespiteModerator, afterGate } from './micstate.js';
 function micIsLive() {
   try {
     if (isMuted()) return false;
@@ -20,8 +20,9 @@ let draining = false, listening = false;
 const keyAllows = () => !pttMode() || pttHeld() || draining;
 // the recognizer hears speech below the voice gate, which the room never does: a final result posts only if the room
 // heard you at some point since the last one (or since the session began)
-let heard = false, heardPoll = null;
+let heard = false;
 const listenForRoom = () => { heard ||= roomHearsDespiteModerator(); };
+afterGate(() => { if (wanted) listenForRoom(); });
 try { window.__sttOn = () => wanted; } catch { }
 
 const tally = Object.create(null);
@@ -46,13 +47,11 @@ export function setSTT(on) {
   if (!on) {
     try { rec?.stop(); } catch { }
     rec = null; listening = draining = heard = false;
-    clearInterval(heardPoll); heardPoll = null;
     return;
   }
   const SR = window.SpeechRecognition ?? window.webkitSpeechRecognition;
   if (!SR) { const m = 'no speech recognition in this browser — voice works, captions don’t'; flashHint(m); logChat('*', m); wanted = false; return; }
   rec = new SR();
-  heardPoll ??= setInterval(() => { if (wanted) listenForRoom(); else { clearInterval(heardPoll); heardPoll = null; } }, 100);
   rec.continuous = true;
   rec.interimResults = false;
   rec.lang = navigator.language || 'en-US';

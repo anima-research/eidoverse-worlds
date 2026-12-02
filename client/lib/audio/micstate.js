@@ -84,9 +84,14 @@ const _onset = makeOnsetGate({
     const want = micOn() ? open : false;
     driveGate(want, { cut: !want && (pttMode() || !micOn()), tail: !want && pttMode() && micOn() });
     if (gateUnavailable()) driveRawTracks(_laneOn && ungatedConsent() && (pttMode() ? want : micOn()));
+    _afterGate?.();
   },
   held: () => (pttMode() ? _pttHeld : null),
 });
+let _afterGate = null;
+/** Run `fn` after each decision the voice gate applies: every tick while it watches a device lane, and at once on a
+ *  push-to-talk press or release, a mute, or a consent change. A synth lane has no gate and never calls it. */
+export const afterGate = (fn) => { _afterGate = fn; };
 const gateAudio = (now) => _onset.apply(now);
 const startOnsetWatch = () => _onset.start();
 const stopOnsetWatch = () => _onset.stop();
