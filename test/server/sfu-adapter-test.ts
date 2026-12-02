@@ -148,7 +148,7 @@ check("retirement clears the leg's moderator mute", (sfuDiag(W) as any).moderato
     s2.standingConsent.get("lis") === false);
   mintSfuCredential(W2, "late-speaker", 3, 4);             // joins AFTER the refused revoke
   check("…and a speaker joining later is NOT consented to the revoked listener",
-    !s2.sfu.diag().consent?.["lis"]?.includes?.("late-speaker"));
+    (s2.sfu as unknown as { allows(a: string, b: string): boolean }).allows("lis", "late-speaker") === false);
 
   // #2 a re-mint is a retirement first: no inherited consent, admission, or mute
   const W3 = "rev-remint";

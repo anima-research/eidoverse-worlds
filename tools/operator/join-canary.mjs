@@ -3,7 +3,7 @@ const [,, URL, WORLD, KEY] = process.argv;
 if (!URL || !WORLD || !KEY) { console.error('usage: bun tools/operator/join-canary.mjs <http(s)-url> <world> <good-key>'); process.exit(2); }
 
 const attempt = (key) => new Promise((resolve) => {
-  const ws = new WebSocket(`${URL.replace(/^http/, 'ws')}/ws`);
+  const ws = new WebSocket(`${URL.replace(/\/+$/, '').replace(/^http/, 'ws')}/ws`);
   const seen = []; let over = false;
   const end = (r) => { if (over) return; over = true; clearTimeout(timer); try { ws.close(); } catch { } resolve({ ...r, seen }); };
   const timer = setTimeout(() => end({ verdict: 'no answer in 6 s' }), 6000);

@@ -53,6 +53,8 @@ const { evalJson, cdp, cleanup, die, BASE, SCRATCH } = await scratchBench("refus
 const { check: check0, tally } = mkCheck();
 const check = (name: string, ok: any, detail?: any) => check0(name, !!ok, detail === undefined ? "" : typeof detail === "string" ? detail.slice(0, 500) : (JSON.stringify(detail) ?? "").slice(0, 500));
 
+const answered = (tag: string, url: string) => tryUntil(`${tag}: the server has accepted or refused the page's join`, () => evalJson(`location.href === ${JSON.stringify(url)}
+  && import('/lib/net.js').then((m) => m.net.status === 'rejected' || m.net.joined)`).catch(() => false), { ms: 120_000, step: 250 });
 // what the server says to a joiner of each world (a plain socket: the source of truth for the words)
 const serverSays = (world: string) => new Promise<{ error: string; code: number; reason: string }>((res) => {
   const ws = new WebSocket(BASE.replace("http", "ws") + "/ws"); let error = "";
@@ -84,7 +86,8 @@ try {
       const tag = `${world} ${early ? "early socket" : "fresh connect"}`;
       if (world === "old-x") await cdp.send("Network.setCookie", { name: "ew_sess", value: OP_SID, url: BASE });
       else await cdp.send("Network.deleteCookies", { name: "ew_sess", url: BASE });
-      await cdp.send("Page.navigate", { url: `${BASE}/?world=${world}&name=${world === "old-x" ? "Opal" : "T"}${early ? "" : "&earlysock=0"}${world === "old-x" && early ? "&w5=1" : ""}` });
+      const url = `${BASE}/?world=${world}&name=${world === "old-x" ? "Opal" : "T"}${early ? "" : "&earlysock=0"}${world === "old-x" && early ? "&w5=1" : ""}`;
+      await cdp.send("Page.navigate", { url });
       // on screen = in the page's text AND the topmost thing where it is drawn (a toast UNDER the splash is in the text
       // and invisible: that was the bug)
       const visible = `(() => { const want = ${JSON.stringify(world === "old-x" ? OLD_FORMAT_SPLASH : said.error)};
@@ -93,13 +96,14 @@ try {
           if (r.width < 1 || r.height < 1 || getComputedStyle(host).visibility === 'hidden') continue;
           const top = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2); if (top && (host === top || host.contains(top) || top.contains(host))) return true; }
         return false; })()`;
+      const replied = await answered(tag, url);
       const seen = !!(await tryUntil(`${tag}: the refusal is on screen`, () => evalJson(visible).catch(() => false), { ms: 20000, step: 250 }));
       await pause("the refusal must outlast a toast's life on screen", 6000);
       const stays = !!(await evalJson(visible).catch(() => false));
       const st = await evalJson(`import('/lib/net.js').then((m) => ({ status: m.net.status, joined: m.net.joined, joins: window.__joins,
         toasts: [...document.querySelectorAll('.toast')].map((t) => t.textContent.slice(0, 160)),
         badLink: /is not a valid world name/.test(document.body.innerText) }))`).catch((e) => ({ err: String(e) }));
-      check(`W1 ${tag}: the refusal is on screen, and still there 6 s later`, seen && stays, { seen, stays, ...st });
+      check(`W1 ${tag}: the join is answered, and the refusal is on screen and still there 6 s later`, !!replied && seen && stays, { replied: !!replied, seen, stays, ...st });
       check(`W2 ${tag}: no "not a valid world name" (the link is fine)`, st.badLink === false, st);
       check(`W3 ${tag}: the client is refused (status 'rejected'), never joined`, st.status === "rejected" && st.joined === false, st);
       check(`W4 ${tag}: no redial (one join sent)`, st.joins === 1, st);
@@ -189,12 +193,14 @@ try {
   // same as nope's, and the page shows that sentence, with no old-format splash, doc link or Upgrade world…
   {
     const old = await serverSays("old-x"), none = await serverSays("nope");
-    await cdp.send("Page.navigate", { url: `${BASE}/?world=old-x&name=T10&earlysock=0` });
+    const url = `${BASE}/?world=old-x&name=T10&earlysock=0`;
+    await cdp.send("Page.navigate", { url });
     const probe = `(() => { const s = document.getElementById('splash'); return { text: document.body.innerText, doc: !!s?.querySelector('a.sp-up-doc'), review: !!s?.querySelector('.sp-up-review'), who: !!s?.querySelector('.sp-up-who') }; })()`;
+    const replied = await answered("W10 old-x as a guest", url);
     const st: any = await tryUntil("the guest's refusal is shown", async () => { const v = await evalJson(probe).catch(() => null); return v?.text?.includes(old.error) ? v : null; }, { ms: 20000, step: 250 });
-    check("W10 old-x as a guest: the server answers as for nope (world-unavailable, the same words and close but the name), and the page shows that sentence with no old-format splash, doc link or Upgrade world…",
-      old.error === none.error.replace("nope", "old-x") && old.code === none.code && old.reason === none.reason && /No accessible world named old-x\./.test(old.error)
-      && !!st && !st.text.includes(OLD_FORMAT_SPLASH) && !st.doc && !st.review && !st.who, { old, none, st: st && { ...st, text: st.text.slice(0, 200) } });
+    check("W10 old-x as a guest: the join is answered; the server answers as for nope (world-unavailable, the same words and close but the name), and the page shows that sentence with no old-format splash, doc link or Upgrade world…",
+      !!replied && old.error === none.error.replace("nope", "old-x") && old.code === none.code && old.reason === none.reason && /No accessible world named old-x\./.test(old.error)
+      && !!st && !st.text.includes(OLD_FORMAT_SPLASH) && !st.doc && !st.review && !st.who, { replied: !!replied, old, none, st: st && { ...st, text: st.text.slice(0, 200) } });
     // W10b: the splash's "if you run this server" line (IF_YOU_RUN_IT) was for a guest; no one who is told a world is old-format
     // lacks the way in now. The doc still opens with those two lines (R 10-28)
     const doc = await fetch(new URL("/docs/TRANSLATING-OLD-WORLDS.md", BASE)).then(async (r) => ({ status: r.status, text: (await r.text()).slice(0, 400) })).catch((e) => ({ err: String(e) }));

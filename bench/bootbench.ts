@@ -8,7 +8,7 @@ const flag = (n: string, d: number) => {
 const MBIT = flag("mbit", 0);
 const RUNS = flag("runs", 1);
 const LATENCY = flag("latency", MBIT ? 40 : 0);
-const BASE = process.env.URL ?? "http://localhost:8941";
+const BASE = process.env.URL ?? "http://localhost:8940";
 const WORLD = process.env.WORLD ?? "scene1";
 const CHROME = findChrome() ?? "";
 if (!CHROME) { console.error("no Chromium found (set CHROME=/path/to/chrome)"); process.exit(2); }
