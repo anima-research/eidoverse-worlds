@@ -26,27 +26,16 @@ import { fileURLToPath } from "node:url";
 import { GlobalRegistrator } from '@happy-dom/global-registrator';
 import { mock } from 'bun:test';
 import { suite } from "../gate/suite.ts";
+import { virtualTimers } from "../gate/vtimers.ts";
 GlobalRegistrator.register({ url: 'http://localhost/?world=t&name=p' });
 
-let vnow = 0, nextId = 0;
-const timers = new Map();
-globalThis.setTimeout = (fn, ms = 0, ...a) => { const id = ++nextId; timers.set(id, { at: vnow + Math.max(0, Number(ms) || 0), id, fn, a }); return id; };
-globalThis.clearTimeout = (id) => { timers.delete(id); };
-performance.now = () => vnow;
-const drain = async () => { for (let i = 0; i < 3; i++) await new Promise((r) => setImmediate(r)); };
+const vt = virtualTimers({ name: 'sky-lifecycle' });
+vt.install();
 let sample = () => {};
-async function fireNext(end = Infinity) {
-  let t = null;
-  for (const x of timers.values()) if (!t || x.at < t.at || (x.at === t.at && x.id < t.id)) t = x;
-  if (!t || t.at > end) return false;
-  timers.delete(t.id); vnow = Math.max(vnow, t.at);
-  t.fn(...t.a);
-  await drain(); sample();
-  return true;
-}
-const elapse = async (_why, ms) => { const end = vnow + ms; await drain(); sample(); while (await fireNext(end)); vnow = end; await drain(); sample(); };
-const runUntil = async (pred) => { await drain(); sample(); while (!pred() && await fireNext()); return !!pred(); };
-const drive = async (p) => { let done = false; p.then(() => { done = true; }, () => { done = true; }); await runUntil(() => done); return p; };
+vt.onStep(() => sample());
+const elapse = (_why, ms) => vt.elapse(ms);
+const runUntil = (pred) => vt.runUntil(pred);
+const drive = (p) => vt.drive(p, 'a sky call the test awaits');
 
 const S = suite("sky-lifecycle");
 const check = (n, ok, d) => S.check(n, ok, d);
@@ -424,4 +413,5 @@ try {
 } catch (e) { check('ran', false, e?.stack ?? String(e)); }
 
 if (S.fail) { console.log('\n  last sky lines:'); for (const l of log.slice(-25)) console.log(`    ${l.slice(0, 170)}`); }
+vt.stop();
 S.done();
