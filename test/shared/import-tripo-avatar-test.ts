@@ -52,7 +52,7 @@ async function springsOf(label: string, opts: { hair: boolean; wings: boolean },
   await rig(inp, opts);
   const p = Bun.spawn(["bun", TOOL, inp, "--name", label, "--out", dir, "--donor", join(dir, "none.glb"), ...flags], { stdout: "pipe", stderr: "pipe" });
   const [out, err] = [await new Response(p.stdout).text(), await new Response(p.stderr).text()];
-  await p.exited;
+  const passed = await p.exited === 0;
   let names: string[] = [], wrote = false, ext = false;
   try {
     const buf = readFileSync(join(dir, `${label}.vrm`));
@@ -61,21 +61,21 @@ async function springsOf(label: string, opts: { hair: boolean; wings: boolean },
     ext = !!g.extensions?.VRMC_springBone;
     names = (g.extensions?.VRMC_springBone?.springs ?? []).map((s: { name: string }) => s.name);
   } catch { }
-  return { names, wrote, ext, log: (out + err).trim().split("\n").slice(-6).join(" | ") };
+  return { passed, names, wrote, ext, log: (out + err).trim().split("\n").slice(-6).join(" | ") };
 }
 
 console.log("wing springs are written with or without hair");
 {
   const winged = await springsOf("winged", { hair: false, wings: true });
-  check("G2-091 a hairless winged rig gets its wing spring", winged.names.includes("wing_L_Wing_Upper"), `${winged.names} ${winged.log}`);
+  check("G2-091 a hairless winged rig gets its wing spring", winged.passed && winged.names.includes("wing_L_Wing_Upper"), `${winged.names} ${winged.log}`);
   const both = await springsOf("both", { hair: true, wings: true });
-  check("a haired winged rig gets both", both.names.includes("wing_L_Wing_Upper") && both.names.includes("hair_0"), `${both.names} ${both.log}`);
+  check("a haired winged rig gets both", both.passed && both.names.includes("wing_L_Wing_Upper") && both.names.includes("hair_0"), `${both.names} ${both.log}`);
   const bare = await springsOf("bare", { hair: false, wings: false });
-  check("a rig with neither writes no VRMC_springBone", bare.wrote && !bare.ext, `${bare.names} ${bare.log}`);
+  check("a rig with neither writes no VRMC_springBone", bare.passed && bare.wrote && !bare.ext, `${bare.names} ${bare.log}`);
   const noHair = await springsOf("nohair", { hair: true, wings: true }, ["--no-hair-springs"]);
-  check("--no-hair-springs on a haired winged rig keeps the wing spring and drops the hair", noHair.names.includes("wing_L_Wing_Upper") && !noHair.names.includes("hair_0"), `${noHair.names} ${noHair.log}`);
+  check("--no-hair-springs on a haired winged rig keeps the wing spring and drops the hair", noHair.passed && noHair.names.includes("wing_L_Wing_Upper") && !noHair.names.includes("hair_0"), `${noHair.names} ${noHair.log}`);
   const noWing = await springsOf("nowing", { hair: true, wings: true }, ["--no-wing-springs"]);
-  check("--no-wing-springs keeps the hair and drops the wing", noWing.names.includes("hair_0") && !noWing.names.includes("wing_L_Wing_Upper"), `${noWing.names} ${noWing.log}`);
+  check("--no-wing-springs keeps the hair and drops the wing", noWing.passed && noWing.names.includes("hair_0") && !noWing.names.includes("wing_L_Wing_Upper"), `${noWing.names} ${noWing.log}`);
 }
 
 rmSync(dir, { recursive: true, force: true });
