@@ -468,8 +468,6 @@ console.log("\n— sidetone: the tts slider moves only what you hear of yourself
 
 console.log("\n— negative control: the speech read the rows above use can read false —");
 {
-  // The pacer writes frames all the time (silence between lines), so a read that counted writes would always pass. The
-  // same read, run on a line the engine renders as silence, must find frames written and no speech in them.
   const playOut = async (line: string) => {
     written.length = 0;
     const queued = await tts.speak(line);

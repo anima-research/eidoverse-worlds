@@ -67,8 +67,6 @@ console.log("\n— A2. env-driven dirty=true (a modified deploy must say so) —
 
 console.log("\n— B. git-driven identity (dev checkout case) —");
 {
-  // the server asks git from its own directory; GIT_DIR/GIT_WORK_TREE point that git at a scratch repo, so the row can make
-  // the tree dirty and clean without touching the checkout
   const planted = () => readdirSync(join(REPO, "client")).filter((f) => f.startsWith("vr-")).sort().join(",");
   const plantedBefore = planted();
   const repo = mkdtempSync(join(tmpdir(), "vr-git-"));
@@ -84,7 +82,6 @@ console.log("\n— B. git-driven identity (dev checkout case) —");
   writeFileSync(join(repo, "untracked.txt"), "untracked");
   const dirty = await serve("b-dirty", gitEnv);
   const body = await version(dirty);
-  // a hardcoded `dirty: false` fails here, a hardcoded true fails the clean row above
   check("an untracked file in the tree reads dirty: true (real detection, not a hardcode)", body.dirty === true, String(body.dirty));
   check("the row plants no vr-* file in the checkout's client/", planted() === plantedBefore, `${plantedBefore} → ${planted()}`);
   await dirty.cleanup(); rmSync(repo, { recursive: true, force: true });

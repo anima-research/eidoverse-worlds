@@ -308,8 +308,6 @@ console.log("\nCHAT — a mod's markup carrying the public classes is never mist
   check("/audio: a throwing probe is said unreadable once and the rest still answer",
     (d.match(/unreadable/g) ?? []).length === 1 && /transport: unreadable \(boom\)/.test(d) && /mic: unknown/.test(d) && /build: /.test(d), d);
   delete w.__voiceTransport;
-  // typed into the chat line as a person does, not handed to chat.submit: typing opens the command list, the first Enter
-  // takes its completion, the second sends the line
   const line = document.querySelector("#chatline") as HTMLInputElement;
   const reports = () => [...log().querySelectorAll("*")].map((e) => e.textContent ?? "").filter((x) => x.startsWith("audio ▸"));
   const before = reports().length;

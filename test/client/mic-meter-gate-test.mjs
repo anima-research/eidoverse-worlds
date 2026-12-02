@@ -97,8 +97,6 @@ level = 0.3;
 await tryUntil('a playing synth voice reads live', () => GOLD.test(lvl.style.background));
 t('synth voice playing: the bar is gold, agreeing with the glyph', GOLD.test(lvl.style.background) && ms.micGateInfo().speaking === true, lvl.style.background);
 
-// push-to-talk replaces voice activation, so the sensitivity row it no longer uses dims and takes no input, and comes back
-// when the mode is left
 { const row = lvl.closest('.sp-row');
   const dimmed = () => row.style.opacity === '0.45' && row.style.pointerEvents === 'none';
   t('setup: the sensitivity row is live in voice activation', !!row && row.style.opacity === '' && row.style.pointerEvents === '', `${row?.style.opacity} ${row?.style.pointerEvents}`);

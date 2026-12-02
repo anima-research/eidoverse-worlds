@@ -52,7 +52,6 @@ for (const s of SENDERS) {
 }
 
 // say: `extra` × connection → pending (queued) | refused offline | the args on the wire
-// what a promise has settled to once the microtasks queued so far have run; "pending" if nothing yet
 const settledNow = async (p: Promise<any>) => { let v: any = "pending"; p.then((x) => { v = x; }); for (let i = 0; i < 5; i++) await Promise.resolve(); return v; };
 const SPOKEN = { spoken: true, utt: 4, t0: 1234, live: true };
 const SAYS: { name: string; extra?: any; state: "online" | "offline"; expect: "pending" | "offline" | ((args: any) => boolean) }[] = [

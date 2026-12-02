@@ -123,9 +123,6 @@ t('mode exit closes the gate', gate(0));
 // not want the room to get; if the level's 🎙 fired, the pill over their
 // head would claim the room heard something it did not.
 //
-// The machine ticks on a real 20 ms interval and judges by Date.now(): it learns for 8 ticks, opens on the next, and
-// sends the 🎙 once the opening is 60 ms old and 1.5 s past the last press. `speak` counts the ticks and moves the
-// machine's clock past both, so the VA leg's fire and the PTT leg's silence are read after the same wait.
 const realNow = Date.now, base = realNow();
 let skew = 0;
 Date.now = () => base + skew;
