@@ -156,6 +156,9 @@ fs.rmSync(tmp, { recursive: true, force: true });
   ok(bare.status === 2 && /--plan goes with --shard/.test(bare.stdout) && r.status === 0 && at?.[1] === mine && at?.[2] === process.platform && r.stdout.includes(`  suites    ${bins[0].join(" ")}\n`) && !/^(?:== |-- start |runtimes)/m.test(r.stdout),
     `P7 run.ts --shard 1/6 --plan names this OS's (${process.platform}) split and its suites, and stops there: exit 0, no runtime looked for, no suite started; --plan with no --shard is refused, never a run (its hash tells it from ${other.join(", ") || "no other OS's today: their tables split alike"})`,
     { bare: [bare.status, bare.stdout.trim().slice(0, 80)], status: r.status, secs: +secs.toFixed(1), at: at?.slice(1) ?? r.stdout.split("\n").filter((l) => /shard|FAILED/.test(l)).slice(0, 3) }); }
+{ const d = fs.mkdtempSync(path.join(os.tmpdir(), "shard-plan-")), f = path.join(d, "receipt.json"); fs.writeFileSync(f, "{\"kept\":1}\n");
+  const r = run("--shard", "1/6", "--plan", "--receipt", f), kept = fs.existsSync(f) ? fs.readFileSync(f, "utf8") : null; fs.rmSync(d, { recursive: true, force: true });
+  ok(r.status === 0 && kept === "{\"kept\":1}\n", "P8 run.ts --shard 1/6 --plan --receipt <file> leaves a receipt already at <file> as it was: a plan runs nothing, so it writes and deletes nothing", { status: r.status, kept }); }
 
 // ---- W: the workflow runs each OS's whole split and merges it with the same N ----
 // GitHub's expansion: the lists' product, less `exclude`; then each `include` row adds its keys to every combination it doesn't
