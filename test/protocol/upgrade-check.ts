@@ -13,7 +13,7 @@
 //        session; a visitor and a guest get a missing world's world-unavailable (F23, Mica 11-05: only the operator and its owner are told)
 //   US2  world-upgrade-review / world-upgrade from someone who is neither an operator nor its owner: refused as for no world (world-unavailable), nothing written
 //   US3  world-upgrade-review → the dry-run report and its hash (the CLI's), nothing written
-//   US4  world-upgrade with a stale hash is refused (both hashes), nothing written
+//   US4  world-upgrade with a stale hash is refused (both hashes, and the browser's remedy: review again), nothing written
 //   US5  world-upgrade with the reviewed hash: a verified backup, the CLI's translation bound to it, the world joinable at once; the result names the backup and the hash
 //   US6  operator requests are rate-limited (a fresh account: RATE_N taken, the next refused)
 //   US7  an agent (mcpl/agent.ts; the operator's) refused at an old-format world says, in words, who can upgrade it and where the doc is
@@ -187,8 +187,8 @@ let reviewed = "";
     "US3 world-upgrade-review (the operator): the CLI's dry-run report and its hash (the same hash the CLI prints under the server's TRUST_NAMES: the report says who is bound), nothing written", { ok: r.ok, hash: r.hash, refused: r.refused, keys: Object.keys(r.report ?? {}) });
 }
 { const stale = await ask(OP, "world-upgrade", { world: "attic", approved: "1".repeat(64) });
-  ok(stale.ok === false && stale.refused?.code === "stale" && stale.refused.reason.includes("1".repeat(64)) && stale.refused.reason.includes(reviewed) && same(tree(attic), atticBefore) && backupsOf("attic").length === 0 && !isWorldDir(attic),
-    "US4 world-upgrade with a hash that isn't the report's: refused as stale, both hashes named, nothing written", stale);
+  ok(stale.ok === false && stale.refused?.code === "stale" && stale.refused.reason.includes("1".repeat(64)) && stale.refused.reason.includes(reviewed) && /review the upgrade again/.test(stale.refused.fix ?? "") && same(tree(attic), atticBefore) && backupsOf("attic").length === 0 && !isWorldDir(attic),
+    "US4 world-upgrade with a hash that isn't the report's: refused as stale, both hashes named, the browser's remedy given (review again), nothing written", stale);
 }
 { const r = await ask(OP, "world-upgrade", { world: "attic", approved: reviewed }, 120_000);
   const b = backupsOf("attic")[0]; const m = JSON.parse(fs.existsSync(path.join(attic, "translation.json")) ? fs.readFileSync(path.join(attic, "translation.json"), "utf8") : "{}");
