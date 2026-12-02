@@ -262,12 +262,13 @@ try {
   }
   {
     // a server that takes the request and never answers: the backstop ends the call, and says what happened
-    const backstops: number[] = [], realTimeout = AbortSignal.timeout;
-    AbortSignal.timeout = (ms: number) => { backstops.push(ms); return realTimeout.call(AbortSignal, ms); };
-    const r = await screenshotTool({ ...agent, name: "hang" }, "first", undefined, "auto", {}, { budgetMs: 1_000, noAnswerGraceMs: 500 }).finally(() => { AbortSignal.timeout = realTimeout; });
+    const backstops: number[] = [], realTimeout = AbortSignal.timeout, realNow = Date.now, frozen = realNow(); let fired = 0;
+    Date.now = () => frozen + fired;
+    AbortSignal.timeout = (ms: number) => { backstops.push(ms); const s = realTimeout.call(AbortSignal, ms); s.addEventListener("abort", () => { fired = ms; }); return s; };
+    const r = await screenshotTool({ ...agent, name: "hang" }, "first", undefined, "auto", {}, { budgetMs: 1_000, noAnswerGraceMs: 500 }).finally(() => { AbortSignal.timeout = realTimeout; Date.now = realNow; });
     const waited = Number(/gave no answer in (\d+) s;/.exec(said(r))?.[1]);
     check("a server that never answers is reported as giving no answer (it may still be taking the picture), not as unreachable",
-      r.isError === true && /^screenshot: the world server gave no answer in \d+ s; it may still be taking the picture, so try again in a few seconds$/.test(said(r)) && waited >= 2, said(r));
+      r.isError === true && /^screenshot: the world server gave no answer in \d+ s; it may still be taking the picture, so try again in a few seconds$/.test(said(r)) && waited === 2, said(r));
     await tryUntil("the server sees the call give up", () => snapTries.get("hang-aborted") === 1, { ms: 3000 });
     check("…the call asked once and gave up after its budget plus the grace (1.5 s), closing the request it sent",
       snapTries.get("hang") === 1 && JSON.stringify(backstops) === "[1500]" && snapTries.get("hang-aborted") === 1,
