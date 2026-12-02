@@ -64,7 +64,7 @@ for (const name of Object.keys(golden)) {
   const { tick: _t, ...norm } = eidosim.simSnapshot(s0) as Record<string, unknown>;
   check(`${name}: her sim golden reproduces`, sha256(JSON.stringify(norm)).slice(0, 16) === golden[name].simDigest);
   const instant = v1Empty(); for (const e of old) foldEntry(instant, e); for (const x of Object.values<any>(instant.entities)) delete x.born;
-  check(`${name}: her instant-fold golden reproduces (without \`born\`, which the fold has added since)`, sha256(c(instant)).slice(0, 16) === golden[name].digest);
+  check(`${name}: her instant-fold golden reproduces (without \`born\`)`, sha256(c(instant)).slice(0, 16) === golden[name].digest);
   const r = translateD3(old), r2 = translateD3(old);
   check(`${name}: 0 divergences (world ${r.stats.worldDivergences})`, !r.stats.worldDivergences, JSON.stringify(r.stats.first));
   check(`${name}: every flight of hers (a punt) rests on the record`, r.stats.launches > 0 && r.stats.launches === r.stats.rests, `${r.stats.launches}/${r.stats.rests}`);

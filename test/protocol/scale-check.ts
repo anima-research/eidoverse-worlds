@@ -530,12 +530,6 @@ const cases: Case[] = [
       const x = counted(2000, () => s.call("vic", "look", {}));
       return { work: [x.units, x.reads, x.copies], ceil: S4_CEIL, ms: r1(x.ms), bound: BACKSTOP_MS, n: x.r.things?.length, total: x.r.total, first: x.r.things?.slice(0, 40).map((t: any) => `${t.id}@${t.depth}`), where: x.where }; },
     good: (o) => o.ms <= o.bound && within(o.work, S4_CEIL) && o.n === 40 && o.total === 2003 && JSON.stringify(o.first) === JSON.stringify(["c-0@0", "kid-0@1", "kid-1@1", "kid-2@1", ...Array.from({ length: 36 }, (_, i) => `c-${i + 1}@0`)]) },
-  // S7: S3's place grew 0.8 → 1.8 ms from 72 to 2 000 things (CI 3.2–3.4×)
-  // through whole-world passes a place onto one known table never needed. A pass and a copy are test/gate/counted.ts's
-  // (a read of the whole world; an Object.assign, JSON.stringify or structuredClone of one): machine-free.
-  // Left: the derived index's walk of the keys (deriveIx), its children map (rebuilt: the place re-parents the crate), admit's
-  // working copies; and planResettle's occupant scan (re-parenting re-expresses the crate's local scale, which geomKey reads as
-  // a reshape)
   { id: "S7", what: "a dry place onto one known table at 2 000 things reads the whole world at most 3 times (the derived index, its children map, the reshape's occupant scan) and copies it at most 3 (admit's two working copies, the search's preview); main read it 7 times (also the return-home scan, two socket-rule child maps, place's descendants) and copied it 5 (also shapes' and homes' previews, made when no op could stamp anything)", run(s) { cast(s);
       s.call("olive", "set", { id: "@world", component: "capacity", value: { entities: 2400 } });
       const f = fill(s, 2000); if (!ok(f)) return { fill: show(f) };

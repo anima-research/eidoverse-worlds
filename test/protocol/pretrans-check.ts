@@ -470,7 +470,7 @@ await C("K22", "a ban's key, which the old fold lowercased, is the person it nam
     && named("kit").length === 1 && !named("Kit").length && !named("KIT").length && w[`imported-bans:${named("kit")[0]}`] !== undefined
     && Object.keys(r.planned).length === 5,
     { planned: r.planned, bans: Object.keys(w).filter((k) => k.startsWith("imported-bans:")), ban: ids("ban"), unban: ids("unban") }]; });
-await C("K22b", "an account granted with its durable subject and later banned by name alone (no sub, as the old fold banned) is one identity: the grant's role and the ban land on the same id, the one holding that subject (IM-I6, lost in the #333 trim)", async () => {
+await C("K22b", "an account granted with its durable subject and later banned by name alone (no sub, as the old fold banned) is one identity: the grant's role and the ban land on the same id, the one holding that subject", async () => {
   const { r, text } = await translated("k22b", [{ seq: 1, ts: 2, actor: "world", verb: "grant", args: { id: "Zed", role: "builder", sub: "human:discord:9" } },
     { seq: 2, ts: 3, actor: "Zed", verb: "spawn", args: { id: "box", lib: "b.glb", pos: [0, 0, 0] } },
     { seq: 3, ts: 4, actor: "world", verb: "ban", args: { id: "Zed", reason: "spam" } }]);
