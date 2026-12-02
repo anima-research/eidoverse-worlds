@@ -80,14 +80,16 @@ try {
         const squatted = n++ < times; if (squatted) held.push(Bun.serve({ port: Number(o.env.PORT), hostname: '127.0.0.1', fetch: answer }));
         const p = realSpawn(cmd, { ...o, env: squatted ? { ...o.env, SQUATTED: '1' } : o.env }); kids.push(p); return p; }; };
     try {
-      for (const [kind, answer] of [['another server', () => Response.json({ ok: true, nonce: 'squatter' })], ['a page that is not JSON', () => new Response('<html></html>')]] as const) {
+      for (const [kind, answer] of [['another server', () => Response.json({ ok: true, nonce: 'squatter' })], ['a page that is not JSON', () => new Response('<html></html>')], ['a JSON null', () => new Response('null')]] as const) {
         squat(answer, 1); const s = await startServer(env, scratch, opts);
         check(`startServer: ${kind} on its port, and our own child comes up on a fresh port`, !s.dead && s.port !== held.at(-1).port, JSON.stringify({ dead: s.dead, port: s.port, squatted: held.at(-1).port }));
         s.proc.kill(); await s.proc.exited; }
       squat(() => Response.json({ ok: true, nonce: 'squatter' }), 3);
-      const threw = await startServer(env, scratch, opts).then((s) => `returned port ${s.port}, dead ${s.dead}`, (e) => e);
+      const threw = await startServer(env, scratch, { ...opts, tag: 'retry' }).then((s) => `returned port ${s.port}, dead ${s.dead}`, (e) => e);
       const running = kids.filter((k) => k.exitCode == null && k.signalCode == null).length;
       check('startServer: three ports taken in turn, so it throws and leaves none of its children running', threw instanceof Error && running === 0, JSON.stringify({ threw: String(threw), running }));
+      const logs = ['retry.log', 'retry-2.log', 'retry-3.log'].map((f) => existsSync(join(scratch, f)));
+      check('startServer: a tagged retry writes its own log, not the attempt before\'s', logs.every(Boolean), JSON.stringify(logs));
     } finally { (Bun as any).spawn = realSpawn; for (const h of held) h.stop(true); for (const k of kids) try { k.kill(); } catch { /* gone */ } }
   }
   for (const scenario of ['nonce', 'assertion']) {
