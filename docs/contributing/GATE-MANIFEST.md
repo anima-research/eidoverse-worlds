@@ -223,6 +223,7 @@ time.
 | libfile | main | `test/protocol/libfile-check.ts` | bun | 0.1 s | 180 s |
 | library-decode | main | `test/server/library-decode-test.ts` | bun | 2.6 s | 180 s |
 | idle-stall | main | `test/server/idle-stall-test.ts` | bun | 22.8 s | 180 s |
+| join-canary | main | `test/server/join-canary-test.ts` | bun | ? | 300 s |
 | fetchbytes | main | `test/client/fetchbytes-test.mjs` | bun | 0.5 s | 180 s |
 | vrm-license | main | `test/client/vrm-license-test.mjs` | bun | 0.5 s | 180 s |
 | variant-status | main | `test/server/variant-status-test.ts` | bun | 0.2 s | 180 s |
@@ -490,6 +491,7 @@ time.
 | body-state | main | `test/mcpl/body-state-test.ts` | bun | 8 s | 180 s |
 | body-runtime | main | `test/client/body-runtime-test.ts` | bun | 0.5 s | 180 s |
 | glb2vrm | main | `test/shared/glb2vrm-test.ts` | bun | 1 s | 180 s |
+| import-tripo-avatar | main | `test/shared/import-tripo-avatar-test.ts` | bun | ? | 300 s |
 | vrmheight | main | `test/server/vrmheight-test.ts` | bun | 0.6 s | 180 s |
 | shape-attach | main | `test/shared/shape-attach-test.ts` | bun | 0.7 s | 180 s |
 | shape-physics | main | `test/shared/shape-physics-test.ts` | bun | 0.7 s | 180 s |
