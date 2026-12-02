@@ -83,6 +83,10 @@ const read = (dir: string, f: string) => fs.readFileSync(path.join(dir, f), "utf
   const r4 = run(d, ["client/lib/a.js", "client/xr/a.js"]);
   check("MV7 a file moved out of /lib/ leaves its old URL as a READ row, not rewritten", r4.out.includes("READ  served URL /lib/a.js  test/url-probe.mjs:1") && read(d, "test/url-probe.mjs").includes("'/lib/a.js'"), r4.out); }
 
+{ const d = tree("quote", { "a/dep.js": "export {};\n", "a/b.ts": `const s = "import './"; import './dep.js';\n` }, { "a/b.ts ./\"; import ": "fixture" });
+  const r = run(d, ["a/dep.js", "c/dep.js"]);
+  check("MV11 the mover's specifier stops at either quote: an import-like string can't swallow the next import's quote", r.status === 0 && read(d, "a/b.ts").includes(`import '../c/dep.js'`), r.out + read(d, "a/b.ts")); }
+
 // MV5: a git killed part way (status null) is fatal; the old `if (r.status)` read its partial stdout as the whole tree
 if (process.platform === "win32") na("MV5 a git killed after a partial file list is fatal", "the fake git is a POSIX shell script");
 else {
