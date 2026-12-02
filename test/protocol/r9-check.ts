@@ -37,7 +37,7 @@ const MUTANTS: [string, string, string, string, string[]][] = [
   ["undo marks any ref restore as a follow-up", "shared/protocol/authority/undo.js", "if (!goneHere.size || !fuHere.has(o) ||", "if (!goneHere.size ||", ["H5"]],
   ["the fold takes any cascade", "shared/protocol/fold.js", "if (\"cascade\" in body) cascadeCheck(body.cascade, body.ops.length);", "", ["H6"]],
   ["the exemption ignores when the occupant sat", "shared/protocol/authority/occupants.js", "if (own && rootOf(s.to) === own && unchangedSinceSat(s.since)) continue;", "if (own && rootOf(s.to) === own) continue;", ["M1", "M2"]],
-  ["only bare and keyed motion moves a seat", "shared/protocol/authority/occupants.js", 'registered(baseOf(comp)) === "motion";', 'baseOf(comp) === "motion";', ["M3"]],
+  ["only bare and keyed spellings move a seat", "shared/protocol/authority/occupants.js", "const name = registered(baseOf(comp));", "const name = baseOf(comp);", ["M3"]],
   ["no escape from a script seat", "shared/sockbody.js", "if (kind === 'script' || kind === 'escape') return true;", "if (kind === 'script') return true;", ["E1", "E2"]],
   ["the auditor skips every arrival mismatch", "shared/protocol/scriptaudit.js", "if (!parts.length) { skipped.push(", "if (true) { skipped.push(", ["A1"]],
   ["the agent ignores unseated", "mcpl/agent.ts", "if (vacatedFromMine(m, this.myOccupancy)) {", "if (false) {", ["U1"]],
