@@ -4,10 +4,12 @@
 //
 // A puppet, bodydrag or typing names its person by identity (targetActor / toActor) or is not sent: without one the server
 // routes by name (server/messages.ts presenceTarget), and a name is whatever someone chose to wear. A spoken say carries
-// spoken/utt/t0 and nothing of `live`; a plain one carries none; offline a typed say queues and a live one is refused.
+// spoken/utt/t0 and nothing of `live`; a plain one carries none; offline a typed say queues and a live one is refused,
+// and the queued one goes out on the re-join and settles to the authority's answer.
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 GlobalRegistrator.register();
 import { mkCheck } from "../harness/harness.ts";
+import { DIALECT, VERSION } from "../../shared/protocol/fold.js";
 
 const { check, tally } = mkCheck();
 const stubs: any = await import("../stubs/remotes-stubs.mjs");
@@ -15,7 +17,7 @@ const { mock } = await import("bun:test");
 for (const m of ["core", "assets", "world", "ui/chat", "avatar/fp_view", "boot", "ui/ui", "avatar/avatar", "xr/xrbody"]) {
   mock.module(`${import.meta.dir}/../../client/lib/${m}.js`, () => stubs);
 }
-const { net, identities, say, sendPuppet, sendBodyDrag, sendTyping, sendJoined } = (await import("../../client/lib/net.js")) as any;
+const { net, identities, say, sendPuppet, sendBodyDrag, sendTyping, sendJoined, _dispatch } = (await import("../../client/lib/net.js")) as any;
 const sent: any[] = [];
 const online = () => { net.joined = true; net.status = "connected"; net.ws = { readyState: 1, send: (s: string) => sent.push(JSON.parse(s)) }; };
 const offline = () => { net.joined = false; net.status = "reconnecting"; net.ws = null; };
@@ -50,7 +52,8 @@ for (const s of SENDERS) {
 }
 
 // say: `extra` × connection → pending (queued) | refused offline | the args on the wire
-const within = (p: Promise<any>, ms = 50) => Promise.race([p, new Promise((r) => setTimeout(() => r("pending"), ms))]);
+// what a promise has settled to once the microtasks queued so far have run; "pending" if nothing yet
+const settledNow = async (p: Promise<any>) => { let v: any = "pending"; p.then((x) => { v = x; }); for (let i = 0; i < 5; i++) await Promise.resolve(); return v; };
 const SPOKEN = { spoken: true, utt: 4, t0: 1234, live: true };
 const SAYS: { name: string; extra?: any; state: "online" | "offline"; expect: "pending" | "offline" | ((args: any) => boolean) }[] = [
   { name: "a typed say while down is queued (still pending)", state: "offline", expect: "pending" },
@@ -62,11 +65,24 @@ const SAYS: { name: string; extra?: any; state: "online" | "offline"; expect: "p
 for (const [i, r] of SAYS.entries()) {
   (r.state === "online" ? online : offline)(); sent.length = 0;
   const text = `say ${i}`;
-  const res = await within(say(text, r.extra));
+  const res = await settledNow(say(text, r.extra));
   if (r.expect === "pending") check(r.name, res === "pending", JSON.stringify(res));
   else if (r.expect === "offline") check(r.name, res !== "pending" && res?.ok === false && res?.refused?.code === "offline", JSON.stringify(res));
   else { const m = sent.find((x) => x.type === "request" && x.verb === "say" && x.args.text === text); check(r.name, !!m && r.expect(m.args), JSON.stringify(m?.args)); }
 }
+
+// a typed say queued while down goes out when the world is back, and its promise settles to the authority's answer
+{ offline(); sent.length = 0;
+  const held = say("held while down");
+  check("queued: nothing goes out while down, and the say is still pending", sent.length === 0 && (await settledNow(held)) === "pending", JSON.stringify(sent));
+  online();
+  await _dispatch({ type: "snapshot", you: "tester", yourRights: { role: "member" }, present: [], state: {}, dialect: DIALECT, v: VERSION, entries: [], throughSeq: 0 });
+  const m = sent.find((x) => x.type === "request" && x.verb === "say" && x.args.text === "held while down");
+  check("the re-join's snapshot sends the queued say", !!m, JSON.stringify(sent));
+  await _dispatch({ type: "reply", id: m?.id, reply: { ok: true, seq: 7 } });
+  const res = await settledNow(held);
+  check("…and the say's promise settles to the authority's answer", res?.ok === true && res?.seq === 7, JSON.stringify(res));
+  offline(); }
 
 console.log(`\n${tally.passed} passed, ${tally.failed} failed\n`);
 process.exit(tally.failed ? 1 : 0);
