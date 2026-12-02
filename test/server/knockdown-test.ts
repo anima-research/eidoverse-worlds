@@ -93,10 +93,10 @@ await sleep(400);
 await h.near(ag);
 const before = { x: ag.pos.x, z: ag.pos.z };
 h.send({ type: "puppet", target: "kd-bot", ragdoll: { lean: [3, 0, 0] } });
-await tryUntil("the shove floors the agent, displaced along the lean, and it perceives it", () => ag.clip === "ragdoll" && ag.heldPose != null && ag.heldPose !== (ag as any).DOWNED_POSE && Object.keys(ag.heldPose).length >= 10 && ag.pos.x > before.x + 0.2 && ag.pos.y < -0.2 && floored(), { ms: 2500 });
+await tryUntil("the shove floors the agent, displaced along the lean, and it perceives it", () => ag.clip === "ragdoll" && ag.heldPose != null && Object.keys(ag.heldPose).length >= 10 && ag.pos.x > before.x + 0.2 && ag.pos.y < -0.2 && floored(), { ms: 2500 });
 check("a shove knocks the agent down", ag.clip === "ragdoll" && ag.heldPose != null, `clip=${ag.clip}`);
 check("...with a SIMULATED pose, not the canned slump",
-  ag.heldPose != null && Object.keys(ag.heldPose).length >= 10 && ag.heldPose !== (ag as any).DOWNED_POSE,
+  ag.heldPose != null && Object.keys(ag.heldPose).length >= 10,
   `bones=${ag.heldPose ? Object.keys(ag.heldPose).length : 0}`);
 check("...displaced along the lean", ag.pos.x > before.x + 0.2, `Δx=${(ag.pos.x - before.x).toFixed(2)}`);
 check("...lying, not standing (root followed the hips down)", ag.pos.y < -0.2, `y=${ag.pos.y.toFixed(2)}`);

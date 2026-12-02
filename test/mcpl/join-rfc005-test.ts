@@ -746,14 +746,25 @@ async function shut(h: { ws: WebSocket }) {
   {
     const shutter = await connectHost("roamer-token");
     await shutter.request("channels/close", { channelId: "world:commons" });
+    const delivered = (text: string) => shutter.inbound.some((m) => m.method === "channels/incoming" && m.params?.messages?.some((x: any) => JSON.stringify(x.content).includes(text)));
+    const neighbour = await connectHost("free-token");
+    const chatter = await neighbour.request("tools/call", { name: "say", arguments: { text: "chatter-in-commons" } });
+    check("(setup) the neighbour's chatter is said", !chatter.result?.isError, txt(chatter));
+    await neighbour.request("tools/call", { name: "say", arguments: { text: "@Roamer knock-in-commons" } });
+    await tryUntil("the knock reaches the shutter", () => delivered("knock-in-commons"), { ms: 5000, step: 25 });
+    check("with its door closed, the shutter gets a knock in commons but not the chatter said before it",
+      delivered("knock-in-commons") && !delivered("chatter-in-commons"), JSON.stringify(shutter.inbound.map((m) => m.method)));
+    await shut(neighbour);
     const moved2 = await shutter.request("tools/call", { name: "travel", arguments: { world: "annex" } });
     check("travel after closing the door still arrives", !moved2.result?.isError, txt(moved2));
-    // The door being open again is observable: a plain re-open of the CURRENT
-    // channel succeeds and reports the channel the host was promised.
-    const reopened = await shutter.request("channels/open", { type: "world", address: { world: "annex" } });
-    check("…and the new world's door is OPEN, as its descriptor promised the host",
-      reopened.result?.channel?.id === "world:annex" && reopened.result?.channel?.initiallyOpen === true,
-      JSON.stringify(reopened.result?.channel));
+    const speaker = await connectHost("roamer2-token", "&world=annex");
+    const annexChatter = await speaker.request("tools/call", { name: "say", arguments: { text: "chatter-in-annex" } });
+    check("(setup) chatter is said in annex", !annexChatter.result?.isError, txt(annexChatter));
+    const heard = await tryUntil("the shutter hears chatter in annex", () => shutter.inbound.some((m) => m.method === "channels/incoming"
+      && m.params?.messages?.some((x: any) => x.channelId === "world:annex" && JSON.stringify(x.content).includes("chatter-in-annex"))), { ms: 5000, step: 25 });
+    check("…and the new world's door is OPEN, as its descriptor promised the host: chatter there is delivered unasked",
+      !!heard, JSON.stringify(shutter.inbound.map((m) => m.method)));
+    await shut(speaker);
     // The world it left is no longer this connection's channel, and the
     // refusals say which one is.
     const stalePublish = await shutter.request("channels/publish", { channelId: "world:commons", content: [{ type: "text", text: "hello" }] });
