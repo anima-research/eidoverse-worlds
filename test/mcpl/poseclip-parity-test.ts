@@ -9,7 +9,7 @@ import {glbJson,humanBones,worldPositions} from '../../mcpl/rig.ts';
 import {fixture,postureFixture} from '../fixtures/body-fixture.ts';
 import * as THREE from '../../client/node_modules/three/build/three.module.js';
 import {existsSync,readFileSync} from 'node:fs';
-import {join} from 'node:path';
+import {join,relative,resolve,sep} from 'node:path';
 let fail=0;const check=(s:string,v:boolean)=>{console.log(v?'PASS':'FAIL',s);if(!v)fail++;};
 const parity=async(label:string,g:any,vrm0:boolean,animation:any,apply:(animation:any,body:any,time:number)=>void)=>{
  const bones=humanBones(g),wp=worldPositions(g),P:any={};
@@ -34,12 +34,16 @@ for(const vrm0 of [false,true])for(const slot of ['idle','sit','sitchair','lie']
 const library=process.env.EIDOVERSE_DIR;
 check('EIDOVERSE_DIR names the asset library',!!library&&existsSync(join(library,'eidoverse/assets/vrms')));
 if(library){
+ const clipRoot=resolve(library,'eidoverse/assets/animations');
  const served=Bun.serve({port:0,hostname:'127.0.0.1',fetch(req){
-  const path=decodeURIComponent(new URL(req.url).pathname).replace(/^\/library\//,'');
-  const file=join(library,path);
-  return path.startsWith('eidoverse/assets/animations/')&&existsSync(file)?new Response(readFileSync(file)):new Response('missing',{status:404});
+  const file=resolve(library,decodeURIComponent(new URL(req.url).pathname).replace(/^\/library\//,''));
+  if(!file.startsWith(clipRoot+sep))return new Response('outside the clip folder',{status:403});
+  return existsSync(file)?new Response(readFileSync(file)):new Response('missing',{status:404});
  }});
  try{
+  const escape='eidoverse/assets/animations/'+relative(clipRoot,import.meta.path).split(sep).join('/');
+  const outside=await fetch(`http://127.0.0.1:${served.port}/library/${escape.replaceAll('/','%2F')}`);
+  check('the clip server refuses a path that climbs out of the library with ../',outside.status===403);
   const real=new PoseClips(`http://127.0.0.1:${served.port}`);
   for(const vrm of ['claude.vrm','aporia.vrm'])for(const slot of ['idle','sit','sitchair','lie'] as const)
    await parity(`library ${vrm} ${slot}`,glbJson(readFileSync(join(library,'eidoverse/assets/vrms',vrm))),false,await real.load(slot),(an,body,t)=>real.apply(an,body,t));
