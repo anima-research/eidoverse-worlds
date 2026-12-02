@@ -1,4 +1,4 @@
-import { existsSync, readFileSync, writeFileSync, renameSync, appendFileSync, statSync, openSync, closeSync, writeSync, unlinkSync, linkSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync, renameSync, appendFileSync, statSync, openSync, closeSync, writeSync, fsyncSync, unlinkSync, linkSync } from "node:fs";
 import { join } from "node:path";
 import { validateProfile, profileStatus } from "../shared/seatcore.js";
 import { OPT_DIR, LIBRARY_DIR, PATCH_DIR } from "./config.ts";
@@ -21,8 +21,8 @@ export type SeatFs = {
   writeFileSync: typeof writeFileSync; renameSync: typeof renameSync;
   appendFileSync: typeof appendFileSync;
 };
-/** The lock's own rename and link, injectable apart from SeatFs (a race test's hook). */
-export type LockFs = { renameSync: typeof renameSync; linkSync: typeof linkSync };
+/** The lock's own rename, link and sync, injectable apart from SeatFs (a race test's hook). */
+export type LockFs = { renameSync: typeof renameSync; linkSync: typeof linkSync; fsyncSync: typeof fsyncSync };
 
 export type SeatVerdict = {
   pose: string; status: string;
@@ -72,7 +72,7 @@ export class SeatStore {
     this.clipBases = [patchDir, optDir, libraryDir].filter(Boolean).map((d) => join(d!, CLIP_REL));
     this.vrmDirs = [patchDir, optDir, libraryDir].filter(Boolean).map((d) => join(d!, "eidoverse/assets/vrms"));
     this.fs = { writeFileSync, renameSync, appendFileSync, ...fsOverride };
-    this.lockFs = { renameSync, linkSync, ...lockFs };
+    this.lockFs = { renameSync, linkSync, fsyncSync, ...lockFs };
     this.lockTimeoutMs = lockTimeoutMs;
     this.reload();
   }
@@ -95,8 +95,8 @@ export class SeatStore {
     for (;;) {
       try {
         const fd = openSync(this.lockFile, "wx");
-        writeSync(fd, JSON.stringify({ pid: process.pid, nonce, ts: Date.now() }));
-        closeSync(fd);
+        try { writeSync(fd, JSON.stringify({ pid: process.pid, nonce, ts: Date.now() })); this.lockFs.fsyncSync(fd); }
+        finally { closeSync(fd); }
         this.lockNonce = nonce;
         return true;
       } catch {

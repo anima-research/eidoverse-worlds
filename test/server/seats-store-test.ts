@@ -307,6 +307,14 @@ try {
       JSON.stringify({ bl, files: fs.readdirSync(seatsDir) }));
     clearLock();
 
+    const lockSynced: string[] = [];
+    const sy = new SeatStore(OPT, LIB, {}, { lockFs: { fsyncSync: (fd: number) => {
+      try { lockSynced.push(fs.readlinkSync(`/proc/self/fd/${fd}`)); } catch { lockSynced.push(`fd ${fd}`); }
+      return fs.fsyncSync(fd); } } as any }).propose(profile("seatdummy"), "synced-lock") as any;
+    check("#426 R2-2 the lock's record is synced before its descriptor closes (no lock that names nobody after a power cut)",
+      sy.ok === true && lockSynced.some((p) => p === join(seatsDir, ".write-lock") || p.startsWith("fd ")), JSON.stringify({ sy, lockSynced }));
+    clearLock();
+
     // #105 round 3 — release-safety + commit gate: the lock is swapped to a
     // successor's mid-transaction (inside A's provenance append, after the
     // first gate). A must ABORT at the second gate — snapshot withheld, its
