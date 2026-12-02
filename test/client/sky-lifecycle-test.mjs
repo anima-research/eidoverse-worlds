@@ -159,15 +159,15 @@ const sky = new Proxy(skyModule, { get(m, k) {
 SB.tierAtAttach = () => sky.getCloudQuality();
 
 // ---- the frame sampler: what a person in the headset would SEE ----------------------------------------------------
-let frames = [];
+let frames = [], session = 0;
 const domes = () => sky.skyForProbe().sys?.domes ?? [];
 const startFrames = () => {
   frames = [];
-  sample = () => frames.push({ xr: renderer.xr.isPresenting, live: domes().some((d) => d.parent), baked: !!SB.baked, tier: sky.getCloudQuality(), interim });
+  sample = () => frames.push({ xr: renderer.xr.isPresenting, session, live: domes().some((d) => d.parent), baked: !!SB.baked, tier: sky.getCloudQuality(), interim });
 };
 const stopFrames = () => { sample = () => {}; };
 const liveInHeadset = () => frames.filter((f) => f.xr && f.live && !f.baked);
-const enter = () => { renderer.xr.isPresenting = true; bus.emit('xr:state', true); };
+const enter = () => { session++; renderer.xr.isPresenting = true; bus.emit('xr:state', true); };
 const leave = () => { renderer.xr.isPresenting = false; bus.emit('xr:state', false); };
 const curtain = () => bus.emit('xr:curtain-shown');
 const settle = () => elapse("finishSky's 1 s settle, swaps, bakes", 3000);
@@ -244,6 +244,7 @@ try {
     let open; BAKE.gate = new Promise((r) => { open = r; });
     startFrames();
     enter(); curtain();
+    const first = session;
     const bakingInFirst = await runUntil(() => bakesSince(r0).length > 0);
     leave(); await elapse("the product's timers run", 300);
     enter(); curtain(); await elapse("the product's timers run", 300);
@@ -254,6 +255,8 @@ try {
     check('…the second session ends capped: medium, baked, choice high',
       sky.getCloudQuality() === 'medium' && !!SB.baked && sky.cloudCap()?.from === 'high' && sky.getCloudChoice() === 'high',
       { q: sky.getCloudQuality(), baked: !!SB.baked, cap: sky.cloudCap() });
+    const seen = [first, first + 1].map((n) => frames.filter((f) => f.xr && f.session === n).length);
+    check('…frames were sampled while presenting in both sessions', seen.every((n) => n > 0), { seen });
     check('…and the live march is never on screen in either session', liveInHeadset().length === 0, liveInHeadset().slice(0, 3));
     leave(); await settle();
     check('…exit restores high once', sky.getCloudQuality() === 'high' && !sky.cloudCap(), sky.getCloudQuality());
