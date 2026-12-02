@@ -9,13 +9,14 @@ import path from "node:path";
 import { PNG } from "pngjs";
 import { scratchBench, mkCheck } from "../harness/harness.ts";
 import { until } from "../gate/wait.ts";
-import { beyondGpuNoise, GPU_GONE_EXPR } from "../harness/gpu-noise.ts";
+import { beyondGpuNoise } from "../harness/gpu-noise.ts";
 import { pixelVerdict, liveVerdict, unseen, type Seen, type Verdict } from "./render-real-verdict.ts";
 import { WorldAgent } from "../../mcpl/agent.ts";
 
 process.env.TRUST_NAMES = "1";
 const WORLD = "render-real", OWNER = "owner", BODY = "seen";
 const AVATAR = "eidoverse/assets/vrms/claude.vrm";
+const WINDOWS = process.platform === "win32";
 const bench = await scratchBench("render-real", { worlds: [WORLD], owner: OWNER });
 const { cdp, evalJson, BASE } = bench;
 const { check, tally } = mkCheck();
@@ -58,7 +59,7 @@ try {
     g.__frames = 0; const tick = () => { g.__frames++; requestAnimationFrame(tick); }; requestAnimationFrame(tick);
   })();` });
   await cdp.send("Emulation.setDeviceMetricsOverride", { width: 480, height: 270, deviceScaleFactor: 1, mobile: false });   // SwiftShader draws every pixel on the CPU
-  const backend = process.platform === "win32" ? "" : "&webgl=1";   // as water-cross: Windows runners get no forced WebGL 2 context
+  const backend = WINDOWS ? "" : "&webgl=1";   // as water-cross: Windows runners get no forced WebGL 2 context
   await cdp.send("Page.navigate", { url: `${BASE}/?world=${WORLD}&name=${OWNER}${backend}` });
   await until("The test page has joined the test world.", () => js("return (await import('/lib/net.js')).replicaActive() && (await import('/lib/state.js')).state.hydrated;").catch(() => false), { ms: 60000 });
   const noon = await js(`return await (await import('/lib/net.js')).sendRequest('set', { id: '@world', component: 'sky', value: { hours: 12, rate: 0, weather: 'clear' }, merge: true });`);
@@ -76,7 +77,6 @@ try {
       if (r !== null) return r;
     }
   };
-  const gpuGone = async () => !!(await evalJson(GPU_GONE_EXPR).catch(() => false));
   const fallback = () => js(`const be = (await import('/lib/core.js')).renderer.backend; return be.isWebGLBackend ? null : (be.device?.adapterInfo?.isFallbackAdapter ?? be.adapter?.info?.isFallbackAdapter ?? be.adapter?.isFallbackAdapter ?? null);`).catch(() => null);
 
   // ---- SH: a half-metre box 2.5 m over a grey floor, 4 m to my side, seen from straight over the spot its shadow falls
@@ -99,7 +99,8 @@ try {
     let url = null, error = null; try { url = captureFrom(shadow.clone().add(new THREE.Vector3(0.01, 6, 0)), shadow); } catch (e) { error = e.message; }
     const W = renderer.domElement.width, H = renderer.domElement.height, px = (v) => { const p = v.clone().project(camera); return [(p.x + 1) / 2 * W, (1 - p.y) / 2 * H]; };
     const at = { shadow: px(shadow), lit: px(lit) }, r = rigDebug().shadows;   // projected before any await: the client's next frame moves the camera
-    return { url, error, ...at, sunCasting: r.sunCasting, pref: r.pref, renderPath: globalThis.__syncGate?.renderPath ?? null, made: globalThis.__made.gl + globalThis.__made.gpu };`);
+    const gone = !!(globalThis.__gpuLost?.fired || renderer._isDeviceLost);
+    return { url, error, gone, ...at, sunCasting: r.sunCasting, pref: r.pref, renderPath: globalThis.__syncGate?.renderPath ?? null, made: globalThis.__made.gl + globalThis.__made.gpu };`);
   const setShadows = (on: boolean) => js(`(await import('/lib/render/lightrig.js')).setShadows(${on}); return true;`);
   await setShadows(true); await settle("the shadow scene", 60); await shShot("sh-warm"); await settle("the first shadow shot", 30);
   const read = async (name: string) => { const r = await shShot(name), img = r.url ? shot(r.url, name) : null;
@@ -110,14 +111,14 @@ try {
   const off = await read("sh-off");
   await setShadows(true); await settle("shadows on again", 30);
   const on2 = await read("sh-on-again");
-  const shGone = await gpuGone(), shSeen: Seen = { gpuGone: shGone, fallback: await fallback(), ref: on1.lit && off.lit ? on1.lit.map((v, i) => Math.round((v + off.lit![i]) / 2)) : null };
-  const ev = JSON.stringify({ on1, off, on2, seen: shSeen }), why = unseen(shSeen);
-  row("SH1", "With shadows on, the spot under the box's shadow is darker than the floor beside it.", pixelVerdict(on1.g < 0.95 * on1.l, shSeen), why, ev);
-  row("SH2", "With shadows off, that spot is as bright as the floor beside it.", pixelVerdict(off.g > 0.95 * off.l && off.g > 1.15 * on1.g, shSeen), why, ev);
-  row("SH3", "With shadows on again, the dark spot comes back.", pixelVerdict(on2.g < 0.95 * on2.l && on2.g < 0.87 * off.g, shSeen), why, ev);
+  const fb = await fallback(), seen = (phases: (typeof on1)[]): Seen => ({ windows: WINDOWS, gpuGone: phases.some((x) => x.gone), fallback: fb, ref: phases.at(-1)!.lit });
+  const ev = JSON.stringify({ on1, off, on2 }), s1 = seen([on1]), s2 = seen([on1, off]), s3 = seen([off, on2]), shGone = on1.gone || off.gone || on2.gone;
+  row("SH1", "With shadows on, the spot under the box's shadow is darker than the floor beside it.", pixelVerdict(on1.g < 0.95 * on1.l, s1), unseen(s1), ev);
+  row("SH2", "With shadows off, that spot is as bright as the floor beside it.", pixelVerdict(off.g > 0.95 * off.l && off.g > 1.15 * on1.g, s2), unseen(s2), ev);
+  row("SH3", "With shadows on again, the dark spot comes back.", pixelVerdict(on2.g < 0.95 * on2.l && on2.g < 0.87 * off.g, s3), unseen(s3), ev);
   row("SH4", "Switching shadows off and on compiles no new shader program.",
-    liveVerdict(on2.made === on1.made && (on1.renderPath === null || on2.renderPath === on1.renderPath), shGone), shGone ? "the page lost its graphics device, so its shader counters stopped" : null,
-    JSON.stringify({ gpuGone: shGone, made: [on1.made, off.made, on2.made], renderPath: [on1.renderPath, off.renderPath, on2.renderPath] }));
+    liveVerdict(on2.made === on1.made && (on1.renderPath === null || on2.renderPath === on1.renderPath), shGone, WINDOWS), shGone ? "the page lost its graphics device, so its shader counters stopped" : null,
+    JSON.stringify({ gone: [on1.gone, off.gone, on2.gone], made: [on1.made, off.made, on2.made], renderPath: [on1.renderPath, off.renderPath, on2.renderPath] }));
   check("SH5 The light rig reports the sun casting, then not casting, then casting again.", on1.sunCasting === true && off.sunCasting === false && on2.sunCasting === true && off.pref === false, ev);
   await js(`const { scene } = await import('/lib/core.js'), { floor, box } = globalThis.__sh; scene.remove(floor, box); return true;`);
 
@@ -137,10 +138,11 @@ try {
     globalThis.__fp = { red, green, y0: y }; return true;`);
   await settle("the markers", 30);
   const first = () => js(`const { capture } = await import('/lib/render/net_capture.js'), r = (await import('/lib/player/remotes.js')).remotes.get('${BODY}');
-    const out = await capture({ follow: '${BODY}', view: 'first', frame: { pitch: 0 } }); return { ...out, visible: r.avatar.root.visible, yaw: r.avatar.root.rotation.y };`);
+    const out = await capture({ follow: '${BODY}', view: 'first', frame: { pitch: 0 } }), { renderer } = await import('/lib/core.js');
+    return { ...out, gone: !!(globalThis.__gpuLost?.fired || renderer._isDeviceLost), visible: r.avatar.root.visible, yaw: r.avatar.root.rotation.y };`);
   const a = await first();
   const aImg = a.dataUrl ? shot(a.dataUrl, "fp-ahead") : null, aC = aImg ? centre(aImg) : null;
-  const fpSeen: Seen = { gpuGone: await gpuGone(), fallback: await fallback(), ref: aImg ? patch(aImg, aImg.width / 2, aImg.height / 8) : null }, fpWhy = unseen(fpSeen);
+  const fpSeen: Seen = { windows: WINDOWS, gpuGone: a.gone, fallback: await fallback(), ref: aImg ? patch(aImg, aImg.width / 2, aImg.height / 8) : null }, fpWhy = unseen(fpSeen);
   row("FP1", "A first-person snapshot of the other avatar comes back as a picture.", pixelVerdict(!!aImg, fpSeen), fpWhy, JSON.stringify({ error: a.error ?? null, seen: fpSeen }));
   row("FP2", "The middle of that snapshot shows the red marker in front of the avatar, not the yellow card it carries.",
     pixelVerdict(!!aC && is(aC, "red"), fpSeen), fpWhy, JSON.stringify({ centre: aC, seen: fpSeen }));
@@ -151,7 +153,7 @@ try {
   await settle("the turned body", 10);
   const b = await first();
   const bImg = b.dataUrl ? shot(b.dataUrl, "fp-turned") : null, bC = bImg ? centre(bImg) : null;
-  const bSeen: Seen = { gpuGone: await gpuGone(), fallback: fpSeen.fallback, ref: bImg ? patch(bImg, bImg.width / 2, bImg.height / 8) : fpSeen.ref };
+  const bSeen: Seen = { windows: WINDOWS, gpuGone: b.gone, fallback: fpSeen.fallback, ref: bImg ? patch(bImg, bImg.width / 2, bImg.height / 8) : fpSeen.ref };
   row("FP4", "After the avatar turns round, its snapshot shows the green marker in the middle.", pixelVerdict(!!bC && is(bC, "green"), bSeen), unseen(bSeen), JSON.stringify({ centre: bC, error: b.error ?? null, seen: bSeen }));
 
   const { real, gpuGone: gone, dropped, note } = await beyondGpuNoise(await evalJson(`window.__errs`), evalJson); gpuNote = note;
