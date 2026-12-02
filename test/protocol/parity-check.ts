@@ -38,6 +38,7 @@ const MUTANTS: [string, string, string, string, string[]][] = [
   ["the enrolment declares a person", "server/server.ts", "c.tokenVerified = true; }", "c.tokenVerified = true; c.declares = c.declares ?? \"person\"; }", ["D1", "D2"]],
   ["any value is a declaration", "server/server.ts", "return typeof v === \"string\" && /^[a-z][a-z0-9-]{0,31}$/.test(v) ? v : null;", "return v == null ? null : String(v);", ["D3"]],
   ["a say carries its sender's declaration into the log", "server/requestwire.ts", "const r = await w.log.request(cap.actorId, verb, args, () => { if", "const r = await w.log.request(cap.actorId, verb, verb === \"say\" && c.declares ? { ...args, text: `${args.text} ${JSON.stringify({ declares: c.declares })}` } : args, () => { if", ["D7"]],
+  ["a say carries its sender's agent flag into the log", "server/requestwire.ts", "const r = await w.log.request(cap.actorId, verb, args, () => { if", "const r = await w.log.request(cap.actorId, verb, verb === \"say\" && c.declares ? { ...args, text: `${args.text} ${JSON.stringify({ agent: true })}` } : args, () => { if", ["D7"]],
   ["the old agent key declares", "server/server.ts", "c.declares = declarationOf(msg.declares) ?? undefined;", "c.declares = declarationOf(msg.declares) ?? (msg.agent ? \"agent\" : undefined);", ["D5"]],
   ["arrive drops the declaration", "server/server.ts", "...(c.declares ? { declares: c.declares } : {}), session: presenceSession(c),", "session: presenceSession(c),", ["D3", "D4"]],
   ["present drops the declaration", "server/server.ts", "pose: settledPose(o.lastPose), ...(o.declares ? { declares: o.declares } : {}),", "pose: settledPose(o.lastPose),", ["D3", "D4"]],
@@ -217,7 +218,7 @@ const cases: Case[] = [
       const { port } = await server(); const s = await sock(port); const j = await s.join("Dee", { declares: "agent", agent: true });
       const said = await s.req("say", { text: "d7-said-this" }); s.close();
       const t = fs.readFileSync(path.join(W, "glade", "world.jsonl"), "utf8");
-      return { joined: !!j.snapshot, said: said?.ok === true ? "ok" : said, logged: t.includes("d7-said-this"), declares: /declares/.test(t), agent: /"agent":\s*(true|false)/.test(t) }; },
+      return { joined: !!j.snapshot, said: said?.ok === true ? "ok" : said, logged: t.includes("d7-said-this"), declares: /declares/.test(t), agent: /"agent\\*":\s*(true|false)/.test(t) }; },
     good: (o) => o.joined && o.said === "ok" && o.logged && !o.declares && !o.agent },
   { id: "D8", what: "the agent harness declares (\"agent\" by default, nothing when told \"\"), sends no `agent` key, and keeps others' `declares` as sent (review r11 L2: never compared to a word)", async run() {
       const A = await import(TREE + "mcpl/agent.ts"); const a = new A.WorldAgent({ name: "x", world: "glade", declares: undefined }); const b = new A.WorldAgent({ name: "y", world: "glade", declares: "" });
