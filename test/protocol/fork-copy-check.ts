@@ -10,6 +10,7 @@
 //   FC2 a world stamped with an engine version the server no longer carries, big enough to copy in several acts, forks
 //       with the version it holds: no restamp runs between the copy's acts (it runs at the fork's first act after)
 //   FC3 every act of the copy is fork-copy, and its change ops are the source's components exactly
+//   FC5 a legacy world whose parent holds order (dropped: today's door strips it) forks with it
 // @ts-nocheck
 import "../harness/fixture-ids.ts";   // fixtures seed the ids they read (R 10-17: writers never choose ids)
 import fs from "node:fs";
@@ -50,6 +51,8 @@ function differences(a, b) {
       if (x !== y) out.push({ at: `${id}.${k}`, source: x?.slice(0, 160), fork: y?.slice(0, 160) }); }
   return out;
 }
+const holding = (w, plant) => new Proxy(w, { get: (t, k) => k === "state" ? () => { const st = structuredClone(t.state()); plant(st); return st; }
+  : typeof t[k] === "function" ? t[k].bind(t) : t[k] });
 const fork = (name, w) => { const r = forkWorld({ name, live: w }, `${name}-fork`, "rowan");
   const copy = r.ok ? openLive(path.join(W, `${name}-fork`), `${name}-fork`, { now: () => now, custodyFile: path.join(W, ".custody.json"), scripts: null, catalogue: ENGINE_CATALOGUE }) : null;
   return { r, copy }; };
@@ -130,6 +133,17 @@ ok(!bad.length, "FC1 a world holding any kind the authority fills in or stamps o
   const missing = Object.entries(st).flatMap(([id, e]) => Object.keys(e.c).filter((k) => !skip(id, k) && !written.some((o) => o.id === id && o.comp === k)).map((k) => `${id}.${k}`));
   ok(changes.length > 0 && E.filter((e) => e.kind === "request" && e.actor !== "system").slice(1).every((e) => e.verb === "fork-copy") && !off.length && !missing.length,
     "FC3 the copy's acts are fork-copy, and what they wrote is each source component as it stands, no more and no less", { changes: changes.length, off, missing }); }
+
+// ---- FC5 ----
+{ const { w, call, refused } = world("fc5");
+  call("create", { id: "h-1", components: { label: "host" } }); call("create", { id: "c-1", components: { label: "child", parent: { to: "h-1" } } });
+  const src = holding(w, (st) => { st.entities["c-1"].c.parent = { ...st.entities["c-1"].c.parent, order: "a0" }; });
+  const { r, copy } = fork("fc5", src);
+  const live = call("set", { id: "c-1", component: "parent", value: { to: "h-1", order: "a0" } }), stored = w.state().entities["c-1"]?.c.parent;
+  ok(!refused.length && src.state().entities["c-1"]?.c.parent?.order === "a0" && r.ok && copy.state().entities["c-1"]?.c.parent?.order === "a0" && !differences(src.state(), copy.state()).length
+    && live.ok && JSON.stringify(stored) === '{"to":"h-1"}',
+    "FC5 a legacy world whose parent holds order forks, and the fork holds the parent as its source does; an ordinary set still drops order",
+    { refused, fork: r.ok ? "ok" : r.err, differences: copy ? differences(src.state(), copy.state()) : null, stored }); }
 
 fs.rmSync(root, { recursive: true, force: true });
 done();
