@@ -393,4 +393,14 @@ const creator = (reply: any = { ok: true, after: {} }) => { const sent: any[] = 
     await handleTool(ctxOf(mk()), "anim", { tracks: { hips: [{ t: 0, q: [0, 0, 0, 1] }] }, dur: 1, target: "Moss" })];
   ok(outs.every((r) => r?.isError === true && /refused/.test(textOf(r))), "462 stop, ragdoll and tracks on a target each report its refusal", outs.map(textOf)); }
 
+// G5-017: act's force text says which bodies a blast gates (its push at least BLAST.min, not every body in radius)
+{ const { TOOLS } = await import("../../mcpl/tools.ts"); const { BLAST } = await import("../../shared/protocol/physconst.js");
+  const force = (TOOLS.find((t) => t.name === "act")?.description ?? "").match(/force \{at[^|]*/)?.[0] ?? "";
+  ok(!/each body in radius/.test(force) && force.includes(`${BLAST.min} m/s`) && force.includes(`nearest ${BLAST.things}`), "G5-017 act's force text names the push floor and the loose-thing cap", force);
+  // ...and the other gates bodyverbs.js force applies: the world's body range from the caster, a world that runs physics,
+  // and punt's own gates on each of the nearest things, none further off taking a refused one's place (bot #392 4)
+  const { bodyRangeWords } = await import("../../shared/protocol/physconst.js");
+  ok(force.includes(bodyRangeWords()) && /runs physics/.test(force) && /punt's own gates/.test(force) && /none further off/.test(force),
+    "act's force text names the body range, the physics gate, punt's gates and that the cap is counted before them (bot #392 4)", force); }
+
 console.log(`tool-replies-test: ${fails ? `${fails} failed` : "all ok"}`); process.exit(fails ? 1 : 0);

@@ -648,5 +648,53 @@ console.log('\nreview 2026-11-10: with the colliders loaded (last: once loaded t
   await removeSupport('flight-exit-test', `${W}/deck`);
 }
 
+console.log('\nthe 2026-11-23 sweep');
+{
+  // G2-004: best glide reaches as far as the height over the ground under the body, not its y: over a valley below 0
+  // a body at y 10 is 60 m over the floor
+  const ag = bench('valley');
+  ag.ground.terrain = { heightAt: () => -50 };
+  await ag.takeOff(); toAir(ag, 10);
+  const { bestGlide, glideRange } = await import('../../shared/flight.js');
+  const want = glideRange(ag.flightCfg, 60).toFixed(0), said = /best glide reaches (\d+)m/.exec(ag.flightStatus())?.[1];
+  check('flight_status reckons best glide from the height over the ground, not y (G2-004)', said === want, `${said} m, want ${want} (from y: ${(10 * bestGlide(ag.flightCfg).ratio).toFixed(0)})`);
+  const far = answerOf(ag.glideTo(ag.flight.pos.x + 2000, ag.flight.pos.z));
+  for (let i = 0; i < 3000 && far.r == null; i++) await tick(ag);
+  check('...and so does a glide that lands short, from the height it set out at', /From 60\.0m over the ground best glide reaches/.test(far.r?.text) && new RegExp(`reaches ${want}m`).test(far.r?.text), far.r?.text ?? 'no answer');
+}
+{
+  // G3-063: flight_status's heading is a compass bearing (0 = north, -z; 90 = east, +x), as body_state promises
+  const ag = bench('compass');
+  await ag.takeOff(); toAir(ag, 20);
+  const { intYaw } = await import('../../mcpl/agent-result.ts');
+  const headingOf = (worldYaw: number) => { ag.flight.yaw = intYaw(worldYaw); return /heading (\d+)deg/.exec(ag.flightStatus())?.[1]; };
+  const got = [Math.PI, Math.PI / 2, 0, -Math.PI / 2].map(headingOf);   // world yaw atan2(dx, dz): facing -z, +x, +z, -x
+  check('flight_status says a heading as a compass bearing: north 0, east 90, south 180, west 270 (G3-063)', got.join() === '0,90,180,270', got.join());
+  check('...and a heading a hair west of north reads 0, not 360', headingOf(Math.PI + 0.005) === '0', String(headingOf(Math.PI + 0.005)));
+}
+{
+  // G6-036: the link drops while take_off reads the bones: no flight is installed on a body nothing ticks
+  const ag = bench('dropped-launch');
+  ag.ws = { readyState: 1, send() {} };
+  ag.loadBodyBones = async () => { ag.joined = false; ag.ws = null; return WINGED; };
+  const r = await ag.takeOff();
+  check('a take_off whose link dropped during the bone read is refused, and installs no flight (G6-036)', !r.ok && ag.flight == null && /reconnecting/.test(r.text), `${r.text}; flight ${ag.flight?.phase ?? 'none'}`);
+  const closing = bench('closed-launch');
+  closing.loadBodyBones = async () => { closing.close(); return WINGED; };
+  const c = await closing.takeOff();
+  check('...and so is one whose body closed meanwhile', !c.ok && closing.flight == null, `${c.text}; flight ${closing.flight?.phase ?? 'none'}`);
+  // the link already down when take_off is asked (a redial window: joined false, the socket still set)
+  const down = bench('down-launch');
+  down.joined = false; down.ws = { readyState: 0, send() {} };
+  const d = await down.takeOff();
+  check('...and so is one asked while the link is down and the body redialling, saying it is reconnecting', !d.ok && down.flight == null && /reconnecting/.test(d.text), `${d.text}; flight ${down.flight?.phase ?? 'none'}`);
+  // the body redialled and rejoined during the read: the flight the old link had was ended, so it says to try again
+  const redial = bench('redial-launch');
+  redial.ws = { readyState: 1, send() {} };
+  redial.loadBodyBones = async () => { redial.ws = { readyState: 1, send() {} }; return WINGED; };
+  const rd = await redial.takeOff();
+  check('...and so is one whose body redialled during the read, told to try again', !rd.ok && redial.flight == null && /reconnected while preparing flight; try again/.test(rd.text), `${rd.text}; flight ${redial.flight?.phase ?? 'none'}`);
+}
+
 for (const a of agents) { try { a.close(); } catch {} }
 done();

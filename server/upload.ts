@@ -7,6 +7,7 @@ import { isStoreOriginal, ktx2VariantPath, lodVariantPath, storeShadowsMissing, 
 import { agentTokens, aid1JoinIdentity, sessionOfRequest } from "./auth.ts";
 import { worlds } from "./world.ts";
 import { atomicWrite } from "./fsutil.ts";
+import { storeNew, mkdirDurable, replaceDurable, syncFile, syncDir } from "./durable.ts";
 import { ingestHeightmap } from "./heightmap.ts";
 import { readCappedBytes } from "./request-body.ts";
 import { checkFile } from "./buildcheck-queue.ts";
@@ -420,9 +421,9 @@ async function uploadBy(req: Request, url: URL, srv: UploadSrv): Promise<Respons
     { const no = imageSizeRefusal(body, kind); if (no) return new Response(no.why, { status: no.status }); }
     const ihash = sha256Bytes(body).slice(0, 16);
     const idir = join(OPT_DIR, "store", "images");
-    mkdirSync(idir, { recursive: true });
+    mkdirDurable(idir);
     const irel = `store/images/${ihash}.${kind}`;
-    if (!existsSync(join(OPT_DIR, irel))) { writeFileSync(join(OPT_DIR, irel), body); charge(); }
+    if (storeNew(join(OPT_DIR, irel), body)) charge();
     const iname = (url.searchParams.get("name") ?? "").replace(/\.[a-z0-9]+$/i, "").replace(/[^a-zA-Z0-9 _-]/g, "").slice(0, 64).trim();
     {
       const mp = join(idir, "manifest.json");
@@ -452,9 +453,9 @@ async function uploadBy(req: Request, url: URL, srv: UploadSrv): Promise<Respons
     if (!kind) return new Response("not an MP3, Ogg, WAV, WebM or M4A audio file (judged by content, not by name)", { status: 415 });
     const ahash = sha256Bytes(body).slice(0, 16);
     const adir = join(OPT_DIR, "store", "audio");
-    mkdirSync(adir, { recursive: true });
+    mkdirDurable(adir);
     const arel = `store/audio/${ahash}.${kind}`;
-    if (!existsSync(join(OPT_DIR, arel))) { writeFileSync(join(OPT_DIR, arel), body); charge(); }
+    if (storeNew(join(OPT_DIR, arel), body)) charge();
     const aname = (url.searchParams.get("name") ?? "").replace(/\.[a-z0-9]+$/i, "").replace(/[^a-zA-Z0-9 _-]/g, "").slice(0, 64).trim();
     {
       const mp = join(adir, "manifest.json");
@@ -479,7 +480,7 @@ async function uploadBy(req: Request, url: URL, srv: UploadSrv): Promise<Respons
     if (def && resolveLibFile(def))
       return new Response(`"${name}" is declared by a def (defs/avatars/${name}.json → ${def}), which wins over uploads, so this one would never be served. Upload it under another name.`, { status: 409 });
     const dir = join(OPT_DIR, "eidoverse/assets/vrms");
-    mkdirSync(dir, { recursive: true });
+    mkdirDurable(dir);
     let gjson: any = null;
     try {
       const dv = new DataView(body.buffer, body.byteOffset);
@@ -510,12 +511,14 @@ async function uploadBy(req: Request, url: URL, srv: UploadSrv): Promise<Respons
           return new Response(`tripo import failed verification — not installed:\n${log.slice(-800)}`,
             { status: 422 });
         }
+        syncFile(join(OPT_DIR, `${name}.vrm`));
         renameSync(join(OPT_DIR, `${name}.vrm`), join(dir, `${name}.vrm`));
+        syncDir(dir);
         charge();
         console.log(`[upload] tripo→vrm "${name}" imported by ${upBy}\n${log.split("\n").slice(-8).join("\n")}`);
       } finally { tripoImportBusy = false; }
     } else {
-      writeFileSync(join(dir, `${name}.vrm`), body); charge();
+      replaceDurable(join(dir, `${name}.vrm`), body); charge();
       console.log(`[upload] avatar "${name}" (${(body.length / 1e6).toFixed(1)}MB) by ${upBy}`);
     }
     const rel = `eidoverse/assets/vrms/${name}.vrm`;
@@ -528,10 +531,10 @@ async function uploadBy(req: Request, url: URL, srv: UploadSrv): Promise<Respons
   }
   const hash = sha256Bytes(body).slice(0, 16);
   const dir = join(OPT_DIR, "store");
-  mkdirSync(dir, { recursive: true });
+  mkdirDurable(dir);
   const rel = `store/${hash}.glb`;
-  const fresh = !existsSync(join(OPT_DIR, rel));
-  if (fresh) { writeFileSync(join(OPT_DIR, rel), body); charge(); }
+  const fresh = storeNew(join(OPT_DIR, rel), body);
+  if (fresh) charge();
   queueOptimize(join(OPT_DIR, rel));
   const upName = (url.searchParams.get("name") ?? "").replace(/\.glb$/i, "").replace(/[^a-zA-Z0-9 _-]/g, "").slice(0, 64).trim();
   const forCatalog = !/^(0|false|no)$/i.test(url.searchParams.get("catalog") ?? "");

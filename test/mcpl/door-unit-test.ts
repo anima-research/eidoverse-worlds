@@ -268,4 +268,35 @@ for (const [status, err] of [["ran", false], ["nothing", false], ["would-run", f
     hung.stop(true); slow.stop(true);
   } finally { AbortSignal.timeout = timeout; } }
 
+// worlds: a list whose body stalls after the headers, or isn't JSON, is said as such (G2-063), not
+// as the bare timeout or parse error the generic catch would pass on
+{ const stalled = Bun.serve({ port: 0, fetch: () => new Response(new ReadableStream({ start(c) { c.enqueue(new TextEncoder().encode("{")); } }), { headers: { "content-type": "application/json" } }) });
+  const html = Bun.serve({ port: 0, fetch: () => new Response("<html>sign in</html>", { headers: { "content-type": "text/html" } }) });
+  const agOf = (s: { port: number }): any => ({ httpBase: `http://127.0.0.1:${s.port}`, readHeaders: {}, world: "w" });
+  const [st, ht]: any[] = await Promise.all([handleTool({ agent: agOf(stalled) } as any, "worlds", {}), handleTool({ agent: agOf(html) } as any, "worlds", {})]);
+  stalled.stop(true); html.stop(true);
+  ok(st?.isError && st.content[0].text === "worlds: timed out after 4s reading server response; try again shortly", "worlds whose body stalls after the headers says it timed out reading the response (not the bare timeout)", st?.content?.[0]?.text);
+  ok(ht?.isError && ht.content[0].text === "worlds: server returned invalid JSON; could not load world list", "worlds whose body isn't JSON says so (not the bare parse error, nor a stopped read: bot #392 32)", ht?.content?.[0]?.text);
+  // JSON with no worlds list in it (null, an array, an object without `worlds`) is no answer either: not a known empty map
+  // with only this world on it (bot #392 27)
+  for (const [what, body] of [["null", "null"], ["an array", "[]"], ["an object without worlds", "{}"]] as const) {
+    const odd = Bun.serve({ port: 0, fetch: () => new Response(body, { headers: { "content-type": "application/json" } }) });
+    const o: any = await handleTool({ agent: agOf(odd) } as any, "worlds", {});
+    odd.stop(true);
+    ok(o?.isError && o.content?.[0]?.text === "worlds: server response is missing the worlds list", `worlds whose answer is ${what} says the list is missing (bot #392 27)`, o?.content?.[0]?.text);
+  } }
+
+// a server that resets mid-body (headers sent, then the socket destroyed) is a read cut off, not a body that isn't
+// JSON or geometry: worlds and measure say the connection closed and that a retry may work
+{ const { createServer } = await import("node:net");
+  const cut = createServer((c) => c.once("data", (d) => { const geom = String(d).startsWith("GET /geom");
+    c.write(`HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: 1000\r\n\r\n${geom ? '{"bbox":' : '{"worlds":['}`); setTimeout(() => c.destroy(), 50); }));
+  await new Promise<void>((r) => cut.listen(0, "127.0.0.1", r));
+  const ag: any = { httpBase: `http://127.0.0.1:${(cut.address() as any).port}`, readHeaders: {}, world: "w", entities: new Map() };
+  const [w, m]: any[] = await Promise.all([handleTool({ agent: ag } as any, "worlds", {}), handleTool({ agent: ag } as any, "measure", { lib: "x.glb" })]);
+  cut.close();
+  const t = (o: any) => String(o?.content?.[0]?.text ?? "");
+  ok(w?.isError && /^worlds: connection closed while reading world list \(.+\); try again shortly$/.test(t(w)), "worlds whose body is cut off mid-stream says the connection closed and to try again (not 'isn't JSON')", t(w));
+  ok(m?.isError && /^measure: connection closed while reading geometry \(.+\); try again shortly$/.test(t(m)), "measure whose body is cut off mid-stream says the connection closed and to try again (not 'isn't geometry')", t(m)); }
+
 console.log(`door-unit-test: ${fails ? `${fails} failed` : "all ok"}`); process.exit(fails ? 1 : 0);
