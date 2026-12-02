@@ -39,7 +39,7 @@ import os from "node:os";
 import crypto from "node:crypto";
 import { ENGINE, scratch } from "../gate/common.ts";
 import { tryUntil, pause, WAIT_SCALE } from "../gate/wait.ts";
-import { freePort } from "../harness/harness.ts";
+import { startServer } from "../harness/harness.ts";
 import { suite } from "../gate/suite.ts";
 import { helloOf } from "../../shared/protocol/hello.js";
 
@@ -57,14 +57,7 @@ const env = (extra = {}) => ({ ...process.env, WORLDS_DIR: W, OPT_DIR: path.join
 const TOOL_MS = 60_000 * WAIT_SCALE;
 const tool = (args) => { const r = Bun.spawnSync(["bun", "tools/world.ts", ...args], { cwd: ENGINE, env: env(), timeout: TOOL_MS });
   return { code: r.exitCode, out: r.stdout.toString() + r.stderr.toString() + (r.exitedDueToTimeout ? `\n(tools/world.ts ${args[0]}: no exit within ${TOOL_MS} ms, killed)` : "") }; };
-async function start(extra = {}) {
-  const port = freePort(9410);   // the shared picker: a fixed port races a parallel shard
-  const logf = path.join(root, `srv-${port}.log`);
-  const p = Bun.spawn(["bun", "server/server.ts"], { cwd: ENGINE, env: env({ PORT: String(port), ...extra }), stdout: Bun.file(logf), stderr: Bun.file(logf + ".err") });
-  for (let i = 0; i < 80; i++) { await sleep(150); if (p.exitCode != null) return { port, proc: p, dead: true, log: logf };
-    try { if ((await fetch(`http://127.0.0.1:${port}/version`, { signal: AbortSignal.timeout(800) })).ok) return { port, proc: p, log: logf }; } catch {} }
-  return { port, proc: p, dead: true, log: logf };
-}
+const start = (extra = {}) => startServer(env(extra), root, { from: 9410 });
 // G4-128: every socket here is bounded, so a server that never opens or never closes one fails a row instead of hanging the suite
 const SOCK_MS = 8000 * WAIT_SCALE;   // scaled as every other wait is (#376 review 16)
 const settleWithin = <T,>(what: string, p: Promise<T>, onLate: () => void, ms = SOCK_MS): Promise<T> => { let t; return Promise.race([p,

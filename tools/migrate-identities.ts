@@ -3,7 +3,7 @@ import path from "node:path";
 import { readLog, fold, digest } from "../shared/protocol/fold.js";
 import { seal } from "../shared/protocol/authority.js";
 import { dec } from "../shared/protocol/names.js";
-import { directoryFor, mintId, type Entry } from "../server/directory.ts";
+import { directoryFor, mintId, isMinted, type Entry } from "../server/directory.ts";
 import { custodyAt, modLogAt } from "../server/custody.ts";
 import { custodyFileIn } from "../server/keyfiles.ts";
 import { agentTokens } from "../server/auth.ts";
@@ -13,7 +13,6 @@ import { ENGINE } from "../test/gate/common.ts";
 const apply = process.argv.includes("--apply"), trust = process.argv.includes("--trust-names");
 const dirs = process.argv.slice(2).filter((a) => !a.startsWith("--"));
 const SYSTEM = new Set(["system", "world", "sim"]);
-const isMinted = (s: string) => /^u-[a-z2-7]{20}$/.test(s);
 const keeps = (s: string) => SYSTEM.has(s) || isMinted(s) || s.startsWith("script:") || s.startsWith("addr:");
 const PERSON_KEY = /^(roles|imported-bans):(.+)$/;
 const agents = agentTokens().names;
@@ -61,7 +60,7 @@ for (const dir of dirs) {
   const sealed = seal(next, { sign: (m: string) => cust.sign(m) });
   const text = sealed.map((e: any) => JSON.stringify(e)).join("\n") + "\n";
   const newSt = fold(readLog(text));
-  const leftAlone = (s: string) => /^(system|world|sim)$|^u-[a-z2-7]{20}$|^script:|^addr:/.test(s);
+  const leftAlone = (s: string) => /^(system|world|sim)$|^script:|^addr:/.test(s) || isMinted(s);
   const pairs = new Map<string, string>(); const problems: string[] = [];
   const pair = (a: unknown, b: unknown, where: string) => { if (typeof a !== "string") return; if (typeof b !== "string") { problems.push(`${where}: ${a} became ${JSON.stringify(b)}`); return; }
     const was = pairs.get(a); if (was !== undefined && was !== b) problems.push(`${a} became two ids (${was}, ${b}) (${where})`); else pairs.set(a, b); };
@@ -76,7 +75,7 @@ for (const dir of dirs) {
   oldMod.forEach((m, k) => { pair(m.who, nextMod[k].who, `moderator record ${k} who`); pair(m.actor, nextMod[k].actor, `moderator record ${k} actor`); });
   for (const [a, b] of pairs) {
     if (leftAlone(a) && a !== b) problems.push(`${a} should have been left as it was but became ${b}`);
-    if (!leftAlone(a) && !/^u-[a-z2-7]{20}$/.test(b)) problems.push(`${a} is still named by a legacy identity (${b})`); }
+    if (!leftAlone(a) && !isMinted(b)) problems.push(`${a} is still named by a legacy identity (${b})`); }
   for (const [c, v] of Object.entries<any>(oldSt.entities["@world"]?.c ?? {})) { const m = /^roles:(.+)$/.exec(c); if (!m || typeof v?.sub !== "string") continue;
     const id = pairs.get(m[1]); const holds = id && (planned[id]?.subs.includes(v.sub) || directory.idOfSub(v.sub) === id);
     if (!holds) problems.push(`roles:${m[1]}'s account ${v.sub} isn't held by its new id ${id}`); }
