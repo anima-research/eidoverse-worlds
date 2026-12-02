@@ -423,6 +423,7 @@ export const SUITES: [string, string, number][] = [ // name, file, tail lines to
   ["lamp-skin", "client/lamp-skin-test.mjs", 1], // a lamp inside a skinned body is located through the skeleton
   ["point-shadow-leak", "client/point-shadow-leak-test.mjs", 1], // the casting lamp's shadow frees its NodeBuilders (three r186 pins them) and draws the same shadow (pointshadow.js)
   ["transmission", "client/transmission-test.mjs", 1], // a transmissive glTF material becomes a node material with its transmission, ior and thickness; nothing else is upgraded
+  ["avatar-lamp", "client/avatar-lamp-test.mjs", 1], // a body's lamp: one owner per body across a swap, dispose restores the authored glow (an authored 0 too), only a tier patch dirties slot assignment
   ["body-shadow-gate", "client/body-shadow-gate-test.mjs", 1], // only a lamped body (or the own-body pref) casts and receives; a remote never casts
   ["frames-layout", "client/frames-layout-test.ts", 1], // the frames and panels layout
   ["lantern", "client/lantern-test.ts", 1], // the lantern (commandbar.js): the keys' contract on the real module and the real action registry
