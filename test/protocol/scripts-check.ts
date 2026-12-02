@@ -3,7 +3,7 @@
 //   bun test/protocol/scripts-check.ts                 every case (the server cases start a scratch sequencer)
 //   bun test/protocol/scripts-check.ts --only B2,B5    just those
 //   bun test/protocol/scripts-check.ts --tree <dir>    run the authority cases against another checkout's shared/ (a mutant, a base)
-//   bun test/protocol/scripts-check.ts --control       the base commit (bbc9ac22, before scripts): every authority case must FAIL there (it runs --no-server)
+//   (a --control against bbc9ac22, before scripts, ran until the authority moved to shared/protocol/; see the commit)
 //   bun test/protocol/scripts-check.ts --mutants       remove each gate in turn (a copy of shared/): its cases must go red; a
 //                                                 no-op control mutation must stay green
 // Cases:
@@ -18,7 +18,7 @@
 // @ts-nocheck
 import fs from "node:fs";
 import path from "node:path";
-import { ENGINE, scratch, archiveTo, readLF } from "../gate/common.ts";
+import { ENGINE, scratch, readLF } from "../gate/common.ts";
 import { readLogBytes, appendDurable, putBlobFile } from "../../server/durable.ts";
 import { custodyAt, modLogAt } from "../../server/custody.ts";
 import { idAliases } from "../harness/idalias.ts";
@@ -31,12 +31,12 @@ import { LAB_CATALOGUE, MODELS as LAB_MODELS } from "../harness/labmodels.js";
 import { helloOf } from "../../shared/protocol/hello.js";
 
 const argv = process.argv.slice(2);
+if (argv.includes("--control")) { console.log("FAIL --control was retired (see this file's header); --mutants gives the per-gate red evidence"); process.exit(1); }
 // an act as text for "never names who": without its salts and seal, whose random base64 can spell a name
 const actText = (acts: any[]) => JSON.stringify(acts, (k, v) => (["salt", "sig", "head", "commitment"].includes(k) ? undefined : v));
 const opt = (k: string) => { const i = argv.indexOf(`--${k}`); return i >= 0 ? argv[i + 1] : undefined; };
-const BASE = "bbc9ac22";
 
-// ---------------- the mutation and control drivers (they re-run this file as child processes) ----------------
+// ---------------- the mutation driver (it re-runs this file as child processes) ----------------
 // each mutation removes ONE gate from a copy of shared/ and names the cases that must turn red, as an exact text
 // replacement; a mutation whose text isn't found is itself a failure (the gate moved: update the list)
 const MUTANTS: [string, string, string | [string, string, string?][], string, string[]][] = [
@@ -173,36 +173,16 @@ if (argv.includes("--mutants")) {
   }
   console.log(`[scripts-check --mutants] ${ran} mutations run, ${bad} wrong (each must turn its cases red; the control must stay green)`); process.exit(bad ? 1 : 0);
 }
-if (argv.includes("--control")) {
-  // the base commit's shared/ (default: the authority before scripts, where every authority case must FAIL). --control <commit>
-  // runs against a later base (a round's start) and lists what is red there, with --want <ids> naming what must be
-  const at = opt("control") && !opt("control")!.startsWith("--") ? opt("control")! : BASE; const want = opt("want")?.split(",") ?? null;
-  const d = scratch("ctl"); const r0 = archiveTo(ENGINE, at, ["shared"], d);
-  if (r0.exitCode !== 0) { console.log(`FAIL can't extract ${at}: ${r0.stderr}`); process.exit(1); }
-  const r = await runSelf(d, null, ["--expect-absent"]);
-  const lines = r.out.split("\n").filter((l) => /^(ok|FAIL) /.test(l));
-  // no case ran (the base couldn't load this suite's imports) is no evidence: say so and fail
-  if (!lines.length) { console.log(`FAIL [scripts-check --control] at ${at}: no case ran there\n${r.out.slice(-600)}`); process.exit(1); }
-  const red = lines.filter((l) => l.startsWith("FAIL")).map((l) => l.split(/\s+/)[1]);
-  if (want) { const bad = want.filter((x) => !red.includes(x)); console.log(`red at ${at}: ${red.join(",")}`);
-    console.log(`[scripts-check --control ${at}] ${bad.length ? `NOT red there: ${bad.join(",")}` : `every one of ${want.join(",")} is red there`}`); process.exit(bad.length ? 1 : 0); }
-  const passing = lines.filter((l) => l.startsWith("ok "));
-  console.log(lines.map((l) => (l.startsWith("ok ") ? "UNEXPECTED PASS AT BASE " : "red at base: ") + l.slice(0, 140)).join("\n"));
-  console.log(`[scripts-check --control] at ${at}: ${lines.length - passing.length} of ${lines.length} cases red, ${passing.length} passed`);
-  process.exit(passing.length ? 1 : 0);
-}
-
 // ---------------- the authority, from a tree (this checkout unless --tree) ----------------
 const TREE = path.resolve(opt("tree") ?? ENGINE) + "/";
-const tryImport = async (p: string) => { try { return await import(p); } catch (e) { if (!argv.includes("--expect-absent")) throw e; return null; } };
 const D = await import(TREE + "shared/protocol/authority.js");
 const SD = await import(TREE + "shared/protocol/authority/scripts.js");   // the duty log and constants (I7 calibrates from them)
 const SR = await import(TREE + "shared/protocol/scriptrules.js");   // the caps an activation runs under (R5b stands at their edge)
 D.fixtureIds?.(true);   // the fixtures below seed the ids they read (a writer never chooses one; ids-check covers the refusal)
 const F = await import(TREE + "shared/protocol/fold.js");
 const STOR = await import(TREE + "shared/protocol/authority/storage.js");   // B25 stores an old spelling as an old log holds it
-const SB = await tryImport(TREE + "shared/protocol/sandbox.js");
-const AU = await tryImport(TREE + "shared/protocol/scriptaudit.js");
+const SB = await import(TREE + "shared/protocol/sandbox.js");
+const AU = await import(TREE + "shared/protocol/scriptaudit.js");
 const ONLY = opt("only")?.split(",") ?? null;
 // the edit UI's schema and the view record it reads (shared code: from the same tree as the authority, so a mutant reaches it)
 const await_ES = await import(TREE + "shared/editschema.js"), await_RV = await import(TREE + "shared/protocol/view.js");
