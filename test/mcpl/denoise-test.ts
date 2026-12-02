@@ -470,12 +470,21 @@ console.log("\n━━ agent: activity dial — the sense is the agent's own to t
   (agent as any).hearSay({ verb: "say", args: { text: "outside" }, actor: "digi", ts: Date.now(), seq: 20 }, true);
   window();
   check("activity beyond the tuned radius → no pulse", pulses.length === 0, JSON.stringify(pulses));
-  cur = agent.setActivity({ pulseSec: 30 });
-  cur = agent.setActivity({ pulseSec: 0, radiusM: 50 });
-  check("pulse_sec 0 turns the sense off", cur.pulseSec === 0 && cur.radiusM === 50, JSON.stringify(cur));
-  check("off means off: no timer is left to run", (agent as any).senses.activityTimer === null);
-  cur = agent.setActivity({ pulseSec: 3 });
-  check("re-enabling clamps to the 10s floor", cur.pulseSec === 10 && (agent as any).senses.activityTimer !== null, String(cur.pulseSec));
+  const timers: { fn: () => void; ms: number; live: boolean }[] = [], realSet = setInterval, realClear = clearInterval;
+  globalThis.setInterval = ((fn: () => void, ms: number) => { const t = { fn, ms, live: true }; timers.push(t); return t; }) as any;
+  globalThis.clearInterval = ((t: any) => { if (timers.includes(t)) t.live = false; else realClear(t); }) as any;
+  try {
+    cur = agent.setActivity({ pulseSec: 30 });
+    cur = agent.setActivity({ pulseSec: 0, radiusM: 50 });
+    check("pulse_sec 0 turns the sense off", cur.pulseSec === 0 && cur.radiusM === 50, JSON.stringify(cur));
+    check("off means off: no timer is left to run", timers.length === 1 && !timers[0].live, JSON.stringify(timers));
+    cur = agent.setActivity({ pulseSec: 3 });
+    const on = timers.filter((t) => t.live);
+    (agent as any).hearSay({ verb: "say", args: { text: "inside now" }, actor: "digi", ts: Date.now(), seq: 21 }, true);
+    now += 10_000; on[0]?.fn();
+    check("re-enabling clamps to the 10s floor, and its timer pulses", cur.pulseSec === 10 && on.length === 1 && on[0].ms === 10_000 && pulses.length === 1,
+      JSON.stringify({ cur, on, pulses }));
+  } finally { globalThis.setInterval = realSet; globalThis.clearInterval = realClear; }
   agent.close();
 }
 Date.now = realNow;
