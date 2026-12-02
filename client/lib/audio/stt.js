@@ -51,12 +51,13 @@ export function setSTT(on) {
   }
   const SR = window.SpeechRecognition ?? window.webkitSpeechRecognition;
   if (!SR) { const m = 'no speech recognition in this browser — voice works, captions don’t'; flashHint(m); logChat('*', m); wanted = false; return; }
-  rec = new SR();
+  const self = rec = new SR();
   rec.continuous = true;
   rec.interimResults = false;
   rec.lang = navigator.language || 'en-US';
   try { window.__sttLang = rec.lang; } catch { }
   rec.onresult = (e) => {
+    if (self !== rec) return;
     // count interims too: a stream that never finalizes (Android) looks like silence from outside
     let fin = 0, interim = 0;
     for (let i = e.resultIndex; i < e.results.length; i++) {
@@ -80,6 +81,7 @@ export function setSTT(on) {
   // Chrome ends recognition on silence: restart while wanted AND the mic is live
   // (SpeechRecognition holds its own capture, so the mic toggle must govern it; fails closed).
   rec.onend = () => {
+    if (self !== rec) return;
     listening = heard = false;
     const secs = ((performance.now() - firstStart) / 1000).toFixed(0);
     draining = false;
@@ -119,6 +121,7 @@ export function setSTT(on) {
     }
   };
   rec.onerror = (e) => {
+    if (self !== rec) return;
     mark(`error: ${e.error}`, `err:${e.error}`);
     if (e.error === 'no-speech' || e.error === 'aborted') return;
     report('stt', e.error);

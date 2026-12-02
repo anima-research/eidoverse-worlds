@@ -48,7 +48,7 @@ window.__sfuMicOn = () => true;   // the transport's answer ignores mute: the de
 localStorage.clear();
 const vc = await import(lib('audio/voiceconsent.js'));
 const ms = await import(lib('audio/micstate.js'));
-await import(lib('audio/stt.js'));
+const { setSTT } = await import(lib('audio/stt.js'));
 const { bus } = await import(lib('base.js'));
 
 vc.setMicFloor(0.16);   // the line at ≈ 0.25 RMS
@@ -127,6 +127,24 @@ ms.setPttHeld(false);
 t('a word spoken in a press with no timer turn in it, finalized on the release: the room heard it, so it posts',
   heldWhile && posted('a quick press'));
 vc.setPttMode(false);
+
+// the mic off and on again (mictoggle.js flipMic, V) before the old recognizer has finished stopping: Chrome delivers
+// its last result and its end after the new one has started
+const old = rec;
+old.stop = function () { this.running = false; };   // ends later, not inside stop()
+setSTT(false); setSTT(true);
+const fresh = rec, freshStarts = fresh.starts;
+t('setup: the mic back on built a new recognizer, listening', fresh !== old && fresh.running);
+await speak();
+await hush();
+old.final('said before the mic went off');
+old.onerror?.({ error: 'network' });
+old.onend?.();
+t('the old recognizer\'s late result is NOT posted (the mic went off after it was spoken)', !posted('said before the mic went off'));
+t('...and its late error and end leave the new one alone: no error reported, still listening, not restarted, no failed restart',
+  !/err:network/.test(window.__sttTally()) && fresh.running && fresh.starts === freshStarts && !/restart failed/.test(window.__sttLast));
+fresh.final('the new session, heard');
+t('...and the new session keeps what the room heard: its final posts', posted('the new session, heard'));
 
 console.log(`\n${ok} ok, ${bad} failed`);
 process.exit(bad ? 1 : 0);
