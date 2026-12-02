@@ -93,8 +93,13 @@ const KINDS = {
   "a world whose bounds were deleted (a founding default the source lacks)": (c) => c("delete", { id: "@world", component: "bounds" }),
   "a world whose default-role was deleted (a founding default the source lacks)": (c) => c("delete", { id: "@world", component: "default-role" }),
   "a world with a blurb (about.text)": (c) => c("set", { id: "@world", component: "about", value: { name: "fc1-13", text: "a quiet place" } }),
+  "a script's value holding a $word under a ref key (placeholder substitution)": (c) => {
+    c("create", { id: "ec", components: { label: "c" } });
+    const u = c("upload", { text: `world.on("changed:label", () => world.set("self", "example.org/x", { to: "$nope", ids: ["$5"] }));\n` });
+    c("set", { id: "ec", component: "script:mark", value: { src: u.src, scope: { ids: ["self"], comps: ["example.org/x"] }, on: ["changed:label"] } });
+    c("set", { id: "ec", component: "label", value: "c2" }); },
 };
-const SCRIPTED = new Set(["a script that answers changed:label (drainAll inside the copy)"]);
+const SCRIPTED = new Set(["a script that answers changed:label (drainAll inside the copy)", "a script's value holding a $word under a ref key (placeholder substitution)"]);
 const fc1 = {}; let n = 0;
 for (const [kind, build] of Object.entries(KINDS)) {
   const name = `fc1-${++n}`; const { w, call, refused } = world(name, SCRIPTED.has(kind)); await build(call);
@@ -108,7 +113,8 @@ for (const [kind, build] of Object.entries(KINDS)) {
     bare: JSON.stringify(st(7)["l-1"]?.c.light) === '{"kind":"point"}',
     shape: !!st(8)["k-1"]?.c.physics?.shape && /^sha256:/.test(st(8)["k-1"]?.c["model-hash"] ?? "") && st(8)["k-2"]?.c.physics?.kind === "kinematic",
     rest: (st(9)["p-1"]?.c.transform?.pos ?? []).some((x) => Math.round(x * 1000) / 1000 !== x), script: st(10)["ea"]?.c["t/n"] === 1,
-    bounds: !st(11)["@world"]?.c.bounds, role: !st(12)["@world"]?.c["default-role"], blurb: st(13)["@world"]?.c.about?.text === "a quiet place" };
+    bounds: !st(11)["@world"]?.c.bounds, role: !st(12)["@world"]?.c["default-role"], blurb: st(13)["@world"]?.c.about?.text === "a quiet place",
+    word: JSON.stringify(st(14)["ec"]?.c["example.org/x"]) === '{"to":"$nope","ids":["$5"]}' };
   ok(Object.values(has).every(Boolean) && Object.values(fc1).every((x) => !x.setup.length), "FC1 (setup) each source holds its kind, built by ordinary requests", { has, setup: Object.fromEntries(Object.entries(fc1).map(([k, x]) => [k, x.setup])) }); }
 const bad = Object.entries(fc1).filter(([, x]) => x.fork !== "ok" || x.differences?.length);
 ok(!bad.length, "FC1 a world holding any kind the authority fills in or stamps on a write forks, and the fork holds exactly what its source does", Object.fromEntries(bad));

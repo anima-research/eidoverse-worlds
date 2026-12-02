@@ -111,7 +111,7 @@ export function request(w, actor, verb, args = {}) {
     const own = !CTX.forking;
     if (h && w.exists && own) { CTX.work = { left: Infinity, until: Infinity, k: 0 }; restampEngine(w); settleSim(w); returnDue(w); CTX.work = { left: WORK_BUDGET.units, until: clockMs() + WORK_BUDGET.ms, k: 0 }; }
     args = wire(args);
-    const minted = h && w.exists ? placeholders(w, verb, args) : null; if (minted) args = minted.args;
+    const minted = h && w.exists && own ? placeholders(w, verb, args) : null; if (minted) args = minted.args;
     const { throughLock, expect, ...plain } = args;
     if (throughLock !== undefined && typeof throughLock !== "boolean") refuse("shape", `throughLock is true or false, got ${JSON.stringify(throughLock)}`, "send throughLock: true to act through a lock you may remove");
     CTX.through = throughLock === true;
@@ -141,10 +141,10 @@ const REF_KEYS = new Set(["id", "to", "on", "beside", "hang", "against", "near",
 const REF_LISTS = new Set(["targets", "marks", "ids", "refs"]);
 function placeholders(w, verb, args) {
   const creates = verb === "create" ? [[null, args]]
-    : (verb === "batch" || verb === "fork-copy") && Array.isArray(args?.requests) ? args.requests.map((o, i) => [i, o && o.verb === "create" && o.args && typeof o.args === "object" ? o.args : null]).filter(([, a]) => a) : [];
+    : verb === "batch" && Array.isArray(args?.requests) ? args.requests.map((o, i) => [i, o && o.verb === "create" && o.args && typeof o.args === "object" ? o.args : null]).filter(([, a]) => a) : [];
   const at = (i) => (i === null ? "" : `batch request ${i}: `);
   const no = (reason, fix) => { try { refuse("shape", reason, fix); } catch (e) { UNLOGGED_REFUSALS.add(e); throw e; } };
-  const keep = CTX.forking || FIXTURE_IDS; const ids = {};
+  const keep = FIXTURE_IDS; const ids = {};
   const anyPh = creates.some(([, a]) => isPlaceholder(a.id));
   for (const [i, a] of creates) { if (a.id === undefined || a.id === null) continue;
     if (isPlaceholder(a.id)) { if (a.id in ids) no(`${at(i)}the placeholder '${a.id}' is defined twice in one request`, `each placeholder names one new thing: give the other create its own ('${a.id}-2'), and refer to either by its name elsewhere in the request`); ids[a.id] = null; continue; }
