@@ -100,27 +100,16 @@ console.log("mounted things");
 }
 
 console.log("an open door (DESIGN-pivot-as-parent §8, PR 0)");
-const GAPS: Record<string, string> = {
-  "open-pivot": "effective.ts reads motion, never openable: an open door reports its shut pose",
-  "open-hinge": "the same on an open hinge empty",
-  "open-leaf": "so a leaf under an open hinge reports the shut leaf's pose",
-};
-const gapSeen = new Set<string>();
-const row = (key: string, label: string, ok: boolean, detail?: string) => {
-  if (!GAPS[key]) return check(label, ok, detail);
-  gapSeen.add(key); check(`gap, still open: ${key}: ${GAPS[key]}`, !ok, `it is fixed: drop its GAPS entry (${label})`);
-};
 {
   const OPEN = { open: true, angle: Math.PI / 2 }, SHUT = { open: false, angle: Math.PI / 2 };
   const shutLeaf = at("leaf", view({ hinge: { pos: [9.5, 0, 0], yaw: 0, openable: SHUT }, leaf: { pos: [0, 0, 0], yaw: 0 } }, { leaf: { to: "hinge", offset: [0.5, 0, 0] } }));
   check("control: a leaf under a shut hinge stands 0.5 m out along the hinge's +X", shutLeaf.ok && near3(shutLeaf.pos, [10, 0, 0]) && near(shutLeaf.yaw, 0), show(shutLeaf));
   const pivotDoor = at("door", view({ door: { pos: [10, 0, 0], yaw: 0, pivot: { pos: [-0.5, 0, 0] }, openable: OPEN } }));
-  row("open-pivot", "a door open a quarter turn about its pivot is where the swing puts it", pivotDoor.ok && near3(pivotDoor.pos, [9.5, 0, -0.5]) && near(pivotDoor.yaw, Math.PI / 2), show(pivotDoor));
+  check("a door open a quarter turn about its pivot is where the swing puts it", pivotDoor.ok && near3(pivotDoor.pos, [9.5, 0, -0.5]) && near(pivotDoor.yaw, Math.PI / 2), show(pivotDoor));
   const hinge = at("hinge", view({ hinge: { pos: [9.5, 0, 0], yaw: 0, openable: OPEN } }));
-  row("open-hinge", "an open hinge is turned a quarter turn", hinge.ok && near(hinge.yaw, Math.PI / 2), show(hinge));
+  check("an open hinge is turned a quarter turn", hinge.ok && near(hinge.yaw, Math.PI / 2), show(hinge));
   const leaf = at("leaf", view({ hinge: { pos: [9.5, 0, 0], yaw: 0, openable: OPEN }, leaf: { pos: [0, 0, 0], yaw: 0 } }, { leaf: { to: "hinge", offset: [0.5, 0, 0] } }));
-  row("open-leaf", "a leaf under an open hinge is where the swing puts it", leaf.ok && near3(leaf.pos, [9.5, 0, -0.5]) && near(leaf.yaw, Math.PI / 2), show(leaf));
-  for (const k of Object.keys(GAPS)) check(`the gap ${k} was checked`, gapSeen.has(k));
+  check("a leaf under an open hinge is where the swing puts it", leaf.ok && near3(leaf.pos, [9.5, 0, -0.5]) && near(leaf.yaw, Math.PI / 2), show(leaf));
 }
 
 console.log("refusals (nesting and a cycle: effective-test)");

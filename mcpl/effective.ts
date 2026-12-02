@@ -1,4 +1,4 @@
-import { evalWholeMotion, qMul, qApply, qAxisAngle, yawOfQuat } from "../shared/motioneval.js";
+import { evalWholeMotion, openPose, qMul, qApply, qAxisAngle, yawOfQuat } from "../shared/motioneval.js";
 import { seatGateCore, applySeatCorrection } from "../shared/seatcore.js";
 
 export type EffectiveView = {
@@ -133,6 +133,14 @@ function resolve(id: string, view: EffectiveView, nowMs: number, depth: number, 
     return { ok: true, pos: r.pos as [number, number, number], yaw: r.yaw,
       quat: r.quat as [number, number, number, number], scale, scale3,
       moving: rootMoved ? String(motion.type) : null };
+  }
+
+  const o = (e as any).openable;
+  if (o && typeof o === "object" && !Array.isArray(o) && o.open === true && typeof o.part !== "string" && !e.livePose) {
+    const pv = (e as any)?.pivot?.pos;
+    const p = openPose({ pos: e.pos, yaw: yaw0, ...(fin4(e.q) ? { q: e.q } : {}) }, o, 1, Array.isArray(pv) && pv.length === 3 ? pv : [0, 0, 0], scale3);
+    if (!fin3(p.pos) || !fin4(p.q)) return { ok: false, why: "openable produced a non-finite transform", link: id };
+    return { ok: true, pos: p.pos as [number, number, number], yaw: yawOfQuat(p.q), quat: p.q as [number, number, number, number], scale, scale3, moving: null };
   }
 
   const leased = fin4(e.livePose?.q) ? e.livePose.q as [number, number, number, number] : null;
