@@ -623,6 +623,7 @@ time.
 | door-admit-revoke | main | `test/mcpl/door-admit-revoke-test.ts` | bun | ? | 300 s |
 | mutant-anchors | main | `test/gate/mutant-anchors-check.ts` | bun | ? | 300 s |
 | wp5-verdict | main | `test/water/wp5-verdict-test.ts` | bun | ? | 300 s |
+| render-real-verdict | main | `test/client/render-real-verdict-test.ts` | bun | 0.2 s | 180 s |
 | actionbar | main | `test/client/actionbar-test.ts` | bun | ? | 300 s |
 | aux-binding | main | `test/server/aux-binding-test.ts` | bun | ? | 300 s |
 | keepalive | main | `test/server/keepalive-test.ts` | bun | 15 s | 180 s |
