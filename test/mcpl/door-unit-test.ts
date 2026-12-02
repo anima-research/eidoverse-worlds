@@ -15,7 +15,7 @@ const ok = (c: boolean, what: string, got?: unknown) => { if (!c) { fails++; con
 for (const refused of [true, false]) {
   const ended: string[] = []; let asked: unknown = null;
   const ag: any = { name: "me", lastRefusal: null as any, animEnded: (why: string) => ended.push(why), knockDown: () => ended.push("(fell)"),
-    puppet: (to: string, p: unknown) => { asked = { to, p }; if (refused) ag.lastRefusal = { ts: Date.now(), text: "u-other said no" }; } };
+    puppet: (to: string, p: unknown) => { asked = { to, p }; if (refused) setTimeout(() => { ag.lastRefusal = { ts: Date.now(), text: "u-other said no" }; }, 0); } };
   const out: any = await handleTool({ agent: ag } as any, "anim", { ragdoll: true, target: "u-other" });
   ok(JSON.stringify(asked) === JSON.stringify({ to: "u-other", p: { ragdoll: true } }) && ended.length === 0 && !!out.isError === refused,
     `anim {ragdoll, target} ${refused ? "refused" : "passed on"}: your own anims go on`, { ended, out });
