@@ -210,9 +210,8 @@ console.log('MATERIALS — one mask node, marked');
 
 // The toolkit's own sweeps (weather_system.js: the wetness wrap, then sky.wrapCloudShadows) wrap every PBR node material on
 // a mesh that is not marked userData.noWet / noCloudShadow. A mesh whose material the factory dressed must carry both
-// marks, whichever door it came through: prepareObject marked its meshes, prepareMaterial(mat, receiver) did not, so a
-// `mesh` component's part (realize/models.js syncParts) and a material override's mesh were swept on top of the factory's
-// wraps: the toolkit's full cloud march in the lit shader AND in the shadow depth pass, and wetness and cloud shade twice.
+// marks, whichever door it came through (prepareObject, or prepareMaterial(mat, receiver) for a `mesh` component's part
+// and a material override's mesh), or it gets the toolkit's cloud march and wetness on top of the factory's own.
 console.log('MATERIALS — the mesh a material was prepared for is marked, so the toolkit\'s sweeps skip it');
 { const swept = (o) => !(o.userData.noWet && o.userData.noCloudShadow);   // either sweep would still wrap it
   const mk = () => { const m = new THREE.NodeMaterial(); m.roughness = 0.5; m.metalness = 0; return m; };
