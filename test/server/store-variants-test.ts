@@ -35,7 +35,7 @@ const check = (label: string, ok: boolean, detail?: string) => {
   console.log(`  ${ok ? "\x1b[32m✓\x1b[0m" : "\x1b[31m✗\x1b[0m"} ${label}${!ok && detail ? `\n      ${detail}` : ""}`);
   if (!ok) failures++;
 };
-const within = async (pred: () => boolean, ms: number, step = 250) => (await tryUntil("a file the pump writes", pred, { ms, step })) !== undefined || pred();
+const within = async (pred: () => boolean, ms: number, step = 250) => (await tryUntil("The test waits for the optimizer pump to write a variant or a marker file.", pred, { ms, step })) !== undefined || pred();
 const ROOT = join(import.meta.dir, "..", "..");
 const OPTIMIZE = join(ROOT, "server", "optimize.ts");
 
@@ -604,7 +604,7 @@ console.log("\n  the boot sweep — a stale size verdict is re-measured, a curre
     await within(() => existsSync(variant) && !existsSync(`${variant}.failed`), 40_000);
     check("the stale verdict was re-measured: its variant landed", existsSync(variant));
     check("…and the old verdict is gone (a landed variant retires it)", !existsSync(`${variant}.failed`));
-    await pause("nothing more is written within 1.5 s: the rows below check what did not happen", 1500);
+    await pause("The rows below check that nothing more is written in the next 1.5 seconds.", 1500);
     check("the current verdict stands: no variant, marker intact", !existsSync(ktx2VariantPath(join(STORE, `${hc}.glb`))) && existsSync(`${ktx2VariantPath(join(STORE, `${hc}.glb`))}.failed`));
     const flagged = await S.get(negotiate(`store/${hs}.glb`, S.key));
     check("…and the re-measured one now serves its variant", flagged.status === 200 && isKtx2Glb(flagged.bytes));
@@ -628,7 +628,7 @@ console.log("\n  no encoder on the box — exit 3, once, and no marker:");
     const h2 = hashOf(glb2); mine.add(h2);
     await S.upload(glb2, "noenc-upload");
     await within(() => existsSync(join(STORE_MIN, `${h2}.glb`)) || existsSync(join(STORE_MIN, `${h2}.glb.failed`)), 30_000);
-    await pause("nothing more is written within 1.5 s: the rows below check what did not happen", 1500);
+    await pause("The rows below check that nothing more is written in the next 1.5 seconds.", 1500);
     const noEncoderLines = S.log().split("\n").filter((l) => l.includes("no encoder")).length;
     check("a later upload does not re-spawn an exit-3 pass — ktx2Skip held (the line appears exactly once)", noEncoderLines === 1, `${noEncoderLines} line(s)`);
     check("…and got no marker either", !existsSync(join(STORE, `${h2}.glb.ktx2.glb.failed`)));

@@ -43,7 +43,7 @@ import { tryUntil, pause } from '../gate/wait.ts';
 
 const S = suite('captionbot');
 const check = (name: string, ok: boolean, detail = '') => S.check(name, ok, detail || undefined);
-const settle = (ms: number) => pause('the captioner settles, seals and drops on its own clock (settleMs 30): the rows read what it did within this window', ms);
+const settle = (ms: number) => pause('The captioner works on its own 30 ms clock, so the rows wait out this window before they read its output.', ms);
 const RATE = 16_000;
 
 // ── the fake provider: one session per segment; commit() → a final ────────
@@ -207,12 +207,12 @@ console.log('— G. source loss is owned —');
   tap.attach({ onPcm() {}, onEnd() { ends++; } });
   const logs: string[] = [];
   const src = ffmpegSource('rtsp://nowhere/screen', tap, (m) => logs.push(m), { spawnFn, onReattach: () => reattaches++, minBackoffMs: 20, maxBackoffMs: 40 });
-  await tryUntil('two reattaches and a third spawn', () => reattaches >= 2 && children.length >= 3, { ms: 5000 });
+  await tryUntil('The fake ffmpeg exits twice, so the source should reattach twice and spawn a third child.', () => reattaches >= 2 && children.length >= 3, { ms: 5000 });
   check('two unasked exits → two reattaches, each flushing the tap and resetting its clock', reattaches === 2 && ends === 2 && children.length === 3 && tap.mediaTime > 0 && tap.mediaTime < 0.1, `reattaches=${reattaches} ends=${ends} spawns=${children.length} mediaTime=${tap.mediaTime}`);
   check('…said out loud with the backoff', logs.filter((l) => /source lost; reattaching in/.test(l)).length === 2, JSON.stringify(logs));
   const before = children.length;
   src.close();
-  await pause('a closed source respawns nothing: past the 40 ms backoff cap, no child appears', 80);
+  await pause('After close(), no new ffmpeg child should appear, even past the 40 ms backoff limit.', 80);
   check('close() ends it for good: the child is killed and nothing respawns', children[before - 1].killed && children.length === before && src.attempts === 3, `spawns=${children.length} attempts=${src.attempts}`);
 }
 
@@ -345,10 +345,10 @@ console.log('— N. a hello refusal stops the redial, and a later connect() star
     websocket: { message(ws, m) { if (JSON.parse(String(m))?.type !== 'join') return; joins++;
       if (refuse) ws.send(JSON.stringify({ type: 'refused', code: 'update-required', need: { dialect: 'eidoverse', v: 999 } })); ws.close(4005, 'bye'); } } });
   const w = new WorldClient({ url: `ws://127.0.0.1:${fake.port}/ws`, token: 't', world: 'w', actor: 'cap', screenId: 'cinema', log: (m) => logs.push(m), agent: false, onRefused: (why) => refusals.push(why) });
-  w.connect(); await tryUntil('the refusal reaches onRefused', () => refusals.length >= 1, { ms: 5000 });
-  await pause('a refused hello dials no more: no second join within the redial backoff', 2500);
+  w.connect(); await tryUntil('The refusal from the server reaches the onRefused handler.', () => refusals.length >= 1, { ms: 5000 });
+  await pause('After a refused hello the client should not dial again, so no second join arrives within the backoff.', 2500);
   const first = { joins, refusals: refusals.length };
-  refuse = false; w.connect(); await tryUntil('a later connect redials after its close', () => joins >= 3, { ms: 10000 });
+  refuse = false; w.connect(); await tryUntil('A later connect() redials once its socket closes.', () => joins >= 3, { ms: 10000 });
   w.close(); fake.stop(true);
   check('G3-091 a refused hello: one join, onRefused once with the words, no redial', first.joins === 1 && first.refusals === 1 && /update the client/.test(refusals[0] ?? ''), JSON.stringify(first));
   check('…and a later connect() is not taken for refused: its close redials', refusals.length === 1 && joins >= 3, JSON.stringify({ joins, refusals: refusals.length, logs: logs.slice(-3) }));

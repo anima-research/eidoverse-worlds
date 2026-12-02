@@ -101,7 +101,7 @@ console.log('\nâ€” E. the spool goes after the lines are on it, before the end â
   for (let attempt = 1; attempt <= 3 && !caught; attempt++) {
     rmSync(spool, { recursive: true, force: true }); rmSync(`${spool}.lines`, { force: true });
     const proc = Bun.spawn(['bun', CLI], { env: envFor({ SPOOL: spool }), stdout: 'pipe', stderr: 'pipe' });
-    rows = (await tryUntil('both lines\' rows in the spool', () => rowsIn(spool) >= 2 && rowsIn(spool), { ms: 30_000, step: 10 })) ?? rowsIn(spool);
+    rows = (await tryUntil('The spool holds the rows for both caption lines.', () => rowsIn(spool) >= 2 && rowsIn(spool), { ms: 30_000, step: 10 })) ?? rowsIn(spool);
     if (rows === 2) { renameSync(spool, `${spool}.lines`); mkdirSync(spool); }
     else proc.kill();
     code = await proc.exited;

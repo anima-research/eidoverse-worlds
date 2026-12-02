@@ -11,7 +11,7 @@ const library = process.env.EIDOVERSE_DIR;
 if (!library) throw new Error("set EIDOVERSE_DIR to the avatar library");
 const dir = join(library, "eidoverse/assets/vrms");
 const paths = readdirSync(dir).filter(n => n.endsWith(".vrm") && !n.endsWith(".ktx2.vrm")).sort();
-S.check("R0 the library holds avatars to read", paths.length > 0, dir);
+S.check("R0 The asset library holds avatars for body_state to read.", paths.length > 0, dir);
 const files = new Map(paths.map(n => ["/library/" + n, readFileSync(join(dir, n))]));
 const clipBytes = readFileSync(join(process.env.EIDOVERSE_ANIMATION_DIR ?? join(library, "eidoverse/assets/animations"), "idle.vrma"));
 files.set("/library/__corpus/idle.vrma", clipBytes);
@@ -35,8 +35,8 @@ try {
     const result = await reader.read(path, "all", ASKED, () => ({ ...o, receivedAt: Date.now() }));
     const failsBefore = S.fail;
     const joints = Object.values(result.joints ?? {}) as any[], contacts = result.contacts ?? {};
-    S.check(`R1 ${path}: read, with a head and every joint finite`, result.ok && !!result.joints?.head && joints.every((j) => j.position.every(Number.isFinite)), result.geometry);
-    S.check(`R2 ${path}: every asked contact is there, on the body, finite, with a unit normal`,
+    S.check(`R1 ${path}: body_state reads this avatar's head and gives a finite position for every joint.`, result.ok && !!result.joints?.head && joints.every((j) => j.position.every(Number.isFinite)), result.geometry);
+    S.check(`R2 ${path}: body_state places every contact we asked for on this avatar's body, with finite numbers and a unit normal.`,
       ASKED.every((k) => contacts[k]) && Object.values(contacts).every((c: any) => c.quality === "anatomical_estimate" && c.position.every(Number.isFinite) && Math.abs(Math.hypot(...c.normal) - 1) < 1e-6),
       Object.keys(contacts));
     if (S.fail === failsBefore) passed++;

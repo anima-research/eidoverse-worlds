@@ -51,7 +51,7 @@ const check = (label: string, ok: boolean, detail?: string) => {
   console.log(`  ${ok ? "\x1b[32m✓\x1b[0m" : "\x1b[31m✗\x1b[0m"} ${label}${!ok && detail ? `\n      ${detail}` : ""}`);
   if (!ok) failures++;
 };
-const within = async (pred: () => boolean, ms: number, step = 250) => (await tryUntil("a file the pump writes", pred, { ms, step })) !== undefined || pred();
+const within = async (pred: () => boolean, ms: number, step = 250) => (await tryUntil("The test waits for the optimizer pump to write a variant or a marker file.", pred, { ms, step })) !== undefined || pred();
 const ROOT = join(import.meta.dir, "..", "..");
 const OPTIMIZE = join(ROOT, "server", "optimize.ts");
 
@@ -608,7 +608,7 @@ console.log("\n  the library arm — the sweep queues LODs, and mutable sources 
         const cat1: { path: string; opt?: { lod?: { state: string } } }[] = await fetch(`${S.base}/library-models?q=lod_probe_light`).then((r) => r.json());
         check("…and its catalog card reads the same verdict: LOD not needed (lodVerdictKind light)", cat1.find((h) => h.path === REL2)?.opt?.lod?.state === "not-needed",
           cat1.find((h) => h.path === REL2)?.opt);
-        await pause("a strictly newer mtime, beyond timestamp granularity", 1100);
+        await pause("The next write must get a later file time than the last one.", 1100);
         const t2 = new Date(); utimesSync(join(LIB, REL2), t2, t2);   // the SOURCE mutates: the verdict is older than it now
         const f2 = await S.get(withLod(negotiate(REL2, S.key), S.lod));
         check("source newer than the verdict → a question again: provisional, unnamed verdict", f2.cc === "no-cache" && f2.lod === "provisional", `cc=${f2.cc} lod=${f2.lod}`);
@@ -636,7 +636,7 @@ console.log("\n  the library arm — the sweep queues LODs, and mutable sources 
         `original×${catalog.filter((h) => h.path === REL).length}, leaked: ${leaked.slice(0, 2).join(" | ") || "none"}`);
       // the source mutates (a library file is MUTABLE): the old variant must
       // never serve under the new source — provisional until rebuilt
-      await pause("a strictly newer mtime, beyond timestamp granularity", 1100);
+      await pause("The next write must get a later file time than the last one.", 1100);
       const libGlb2 = await gridGlb("library-v2", 160, true);
       writeFileSync(join(LIB, REL), libGlb2);
       const now = new Date();
@@ -672,7 +672,7 @@ console.log("\n  the library arm — the sweep queues LODs, and mutable sources 
           // a FRESH verdict over a STALE ktx2 variant (the source re-exported, the ktx2 rebuild not yet run — or refused):
           // the unflagged answer tolerates that window; a FINAL answer must not serve yesterday's bytes for a day
           if (remeasured) {
-            await pause("a strictly newer mtime, beyond timestamp granularity", 1100);
+            await pause("The next write must get a later file time than the last one.", 1100);
             const t3 = new Date(); utimesSync(join(LIB, REL2), t3, t3);                                   // source newer than the ktx2 variant…
             // …but the verdict re-measured over THIS source (it records the identity it judged — freshOver; touching the
             // marker's mtime no longer makes it fresh, only a recorded identity equal to the source's does)
@@ -709,7 +709,7 @@ console.log("\n  no encoder — geometry work is not the encoder's hostage:");
     check("the UNTEXTURED upload got its LOD — ktx2Skip no longer deletes valid geometry work", landed,
       S.log().split("\n").filter((l) => l.includes("lod") || l.includes("encoder")).slice(-4).join(" | "));
     await within(() => existsSync(join(STORE_MIN, `${th}.glb`)) || existsSync(join(STORE_MIN, `${th}.glb.failed`)), 45_000);
-    await pause("nothing more is written within 1.5 s: the rows below check what did not happen", 1500);
+    await pause("The rows below check that nothing more is written in the next 1.5 seconds.", 1500);
     check("the TEXTURED upload kept its original: no variant, NO marker (environmental)",
       !existsSync(lodVariantPath(join(STORE, `${th}.glb`))) && !existsSync(`${lodVariantPath(join(STORE, `${th}.glb`))}.failed`));
     check("…with the --lod arm's own once-per-boot note, and no ktx2Skip purge of lod items",
