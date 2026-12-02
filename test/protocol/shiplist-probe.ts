@@ -879,9 +879,11 @@ try {
       + 'if (fract(uv.x * 7.0) > 0.92) discard;');
     const bad = progs.map((code, i) => [i, L.shaderProblem(code)]).filter(([, e]) => e);
     const ids = [];
-    for (let i = 0; i < progs.length; i++) ids.push((await n.sendRequest('create', { components: { mesh: { shape: i % 2 ? 'sphere' : 'box', size: [0.6, 0.6, 0.6] },
-      transform: { pos: [${me[0]} - 5 + (i % 8) * 1.2, 1.5 + Math.floor(i / 8), ${me[1]} - 6] }, 'antra/shader': { code: progs[i] } } })).refs?.[0]?.id ?? null);
-    window.__shIds = ids; return { calls: calls.length, shaders: progs.length, bad, made: ids.filter(Boolean).length };`);
+    const refused = [];   // a create that made nothing says why (a refusal's code and reason), so a red names its cause
+    for (let i = 0; i < progs.length; i++) { const r = await n.sendRequest('create', { components: { mesh: { shape: i % 2 ? 'sphere' : 'box', size: [0.6, 0.6, 0.6] },
+      transform: { pos: [${me[0]} - 5 + (i % 8) * 1.2, 1.5 + Math.floor(i / 8), ${me[1]} - 6] }, 'antra/shader': { code: progs[i] } } });
+      ids.push(r?.refs?.[0]?.id ?? null); if (!r?.refs?.[0]?.id) refused.push([i, r?.refused?.code ?? r?.error ?? null, String(r?.refused?.reason ?? '').slice(0, 120)]); }
+    window.__shIds = ids; return { calls: calls.length, shaders: progs.length, bad, made: ids.filter(Boolean).length, refused: refused.slice(0, 4) };`);
   const dressed = `import('/lib/world.js').then((w) => window.__shIds.every((id) => { let m = null; w.entities.get(id)?.traverse((o) => { if (o.isMesh && !m) m = o.material; }); return !!m?.__uniforms; }))`;
   const allDressed = await waitFor(dressed, 45000);
   // a shader is only built when its mesh is DRAWN: count each sweep mesh's own draws (the renderer calls onAfterRender
