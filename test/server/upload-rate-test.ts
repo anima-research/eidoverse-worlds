@@ -2,7 +2,7 @@
 // upload stands on (an agent's bearer, a person's sign-in), whatever address it comes from, and for the address when it
 // proves none (the door key everyone shares). The agent tool server posts every agent's upload from one address, so a
 // window per address would be one window for all of them. In-process: handleUpload with a stand-in for Bun's server.
-import { mkdtempSync, mkdirSync, writeFileSync, readdirSync, rmSync } from "node:fs";
+import { mkdtempSync, mkdirSync, writeFileSync, readdirSync, rmSync, statSync, utimesSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { suite } from "../gate/suite.ts";
@@ -141,19 +141,23 @@ else { const fs = require("node:fs"), real = fs.fsyncSync, synced: string[] = []
     const r = await handleUpload(new Request(url, { method: "POST", headers: key, body }), url, { requestIP: () => ({ address: "198.51.100.88" }) });
     return { status: r.status, body: r.status === 200 ? await r.json() : await r.text() }; };
   const log = console.log; console.log = () => {};
-  let img: any, aud: any, hm: any, again: any, n0 = 0;
+  let img: any, aud: any, hm: any;
   try {
     img = await blob("image", pngOf(88));
     aud = await blob("audio", new TextEncoder().encode("ID3 g3088 not really an mp3"));
     hm = await blob("heightmap", pngOf(89));
-    n0 = synced.length; again = await blob("image", pngOf(88));
   } finally { console.log = log; fs.fsyncSync = real; }
-  const viaTemp = (rel: string) => synced.slice(0, n0).some((p) => p.includes(rel) && p.endsWith(".tmp"));
+  const viaTemp = (rel: string) => synced.some((p) => p.includes(rel) && p.endsWith(".tmp"));
   check("G3-088 a new image, sound and heightmap (picture and grid) are each written to a synced temp, then renamed to their name",
     img.status === 200 && aud.status === 200 && hm.status === 200
     && viaTemp(img.body.path) && viaTemp(aud.body.path) && viaTemp(hm.body.png) && viaTemp(hm.body.grid), { img, aud, hm, synced });
   check("G3-088 …and the store directories made for the first sound and heightmap are named durably: store/ is synced",
-    synced.slice(0, n0).includes(join(OPT, "store")), synced.slice(0, n0));
-  check("G3-088 …and an image already stored isn't written again", again.status === 200 && again.body.path === img.body.path
-    && !synced.slice(n0).some((p) => p.includes(img.body.path)), synced.slice(n0)); }
+    synced.includes(join(OPT, "store")), synced);
+}
+{ const first = await upload(key, "198.51.100.89", pngOf(90)), path = first.status === 200 ? JSON.parse(first.text).path : "";
+  const file = join(OPT, path), past = new Date(Date.UTC(2020, 0, 1));
+  if (path) utimesSync(file, past, past);
+  const again = await upload(key, "198.51.100.89", pngOf(90));
+  check("G3-088 an image already stored isn't written again: its file keeps its old mtime", first.status === 200 && again.status === 200
+    && JSON.parse(again.text).path === path && statSync(file).mtimeMs === past.getTime(), { first: first.status, again: again.status, mtime: path && statSync(file).mtimeMs }); }
 S.done();
