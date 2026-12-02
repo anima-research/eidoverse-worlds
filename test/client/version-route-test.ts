@@ -14,8 +14,10 @@ import { pause } from "../gate/wait.ts";
 import { mkCheck, scratchSequencer, ROOT as REPO } from "../harness/harness.ts";
 
 const { check, tally } = mkCheck();
-// the env-less rows mean no BUILD_* at all, whatever the caller's shell carries
+// the env-less rows mean no BUILD_* at all, and git answers from the directory each row names, whatever the caller's
+// shell or a git hook exports (GIT_DIR, GIT_INDEX_FILE, …)
 for (const k of ["BUILD_SHA", "BUILD_TIME", "BUILD_DIRTY"]) delete process.env[k];
+for (const k of Object.keys(process.env)) if (k.startsWith("GIT_")) delete process.env[k];
 const serve = (name: string, env: Record<string, string> = {}, worlds: string[] = []) =>
   scratchSequencer(`vr-${name}`, { serverEnv: { SKIP_OPT_SWEEP: "1", ...env }, worlds });
 const version = async (s: { BASE: string }) => (await fetch(`${s.BASE}/version`)).json();
@@ -70,7 +72,7 @@ console.log("\n— B. git-driven identity (dev checkout case) —");
   const checkoutState = () => new TextDecoder().decode(Bun.spawnSync(["git", "status", "--porcelain", "--untracked-files=all"], { cwd: REPO }).stdout);
   const checkoutBefore = checkoutState();
   const repo = mkdtempSync(join(tmpdir(), "vr-git-"));
-  const git = (...args: string[]) => new TextDecoder().decode(Bun.spawnSync(["git", "-c", "user.name=vr", "-c", "user.email=vr@example.invalid", ...args], { cwd: repo }).stdout).trim();
+  const git = (...args: string[]) => new TextDecoder().decode(Bun.spawnSync(["git", "-c", "user.name=vr", "-c", "user.email=vr@example.invalid", "-c", "core.hooksPath=/dev/null", "-c", "commit.gpgsign=false", ...args], { cwd: repo, env: { ...process.env } }).stdout).trim();
   git("init", "-q"); writeFileSync(join(repo, "tracked.txt"), "tracked\n"); git("add", "tracked.txt"); git("commit", "-q", "-m", "one");
   const head = git("rev-parse", "HEAD"), headTime = git("show", "-s", "--format=%cI", "HEAD");
   const gitEnv = { GIT_DIR: join(repo, ".git"), GIT_WORK_TREE: repo };
