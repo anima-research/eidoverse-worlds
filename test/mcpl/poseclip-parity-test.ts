@@ -1,6 +1,6 @@
 // test/mcpl/poseclip-parity-test.ts — a headless body's pose clips land every joint where the browser's mixer puts it (within
-// 1e-6 m, VRM 0 and 1, idle/sit/sitchair/lie at three times; on the committed fixture and on library bodies with the library's
-// clips), and syncClipPhase follows a remote clip's phase, pause and slot.
+// 1e-6 m, idle/sit/sitchair/lie at three times; on the committed fixture as VRM 0 and VRM 1, and on two VRM 1 library bodies
+// with the library's clips), and syncClipPhase follows a remote clip's phase, pause and slot.
 //   EIDOVERSE_DIR=<library checkout> BUN_RUNTIME_TRANSPILER_CACHE_PATH=0 bun test/mcpl/poseclip-parity-test.ts
 import {PoseClips} from '../../mcpl/pose-clips.ts';
 import {parsePoseAnimation,retargetPoseAnimation,syncClipPhase} from '../../client/lib/avatar/poseclips.js';
