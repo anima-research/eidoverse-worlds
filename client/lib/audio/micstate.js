@@ -136,15 +136,19 @@ export const laneCarried = () => { try { return !!_lane && !!_carrier?.(_lane); 
  *  the server: the SFU forwards only to listeners who consented to hear voices, and distance fades it, so whether
  *  anyone hears it (consent, distance, an empty room) is not counted. Every indicator that goes gold asks here. */
 let _hearsWarnAt = -Infinity;
-export const roomHears = () => {
+const hears = (despiteModerator) => {
   try {
-    return !!_lane && !_modMuted && someTrackOn(laneTracks()) && laneCarried() && !!micGateInfo().speaking;
+    return !!_lane && (despiteModerator || !_modMuted) && someTrackOn(laneTracks()) && laneCarried() && !!micGateInfo().speaking;
   } catch (e) {
     const t = performance.now();
     if (t - _hearsWarnAt >= 60000) { _hearsWarnAt = t; console.warn('[mic] roomHears() threw; the indicators read it as not sending', e); }
     return false;
   }
 };
+export const roomHears = () => hears(false);
+/** roomHears() but for a moderator's voice mute: the voice reaches the server, which drops it. Captions are says,
+ *  which the moderator's chat mute governs, so stt.js asks here. */
+export const roomHearsDespiteModerator = () => hears(true);
 
 /** Live mic level 0..1 for UI. */
 export function micAnalyserLevel() { return _meter(); }

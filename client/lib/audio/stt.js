@@ -3,7 +3,7 @@ import { report, bus } from '../base.js';
 import { sttConsented, pttMode } from './voiceconsent.js';
 import { flashHint } from '../ui/ui.js';
 const logChat = (who, text) => import('../ui/chat.js').then((m) => m.logChat(who, text)).catch(() => {});
-import { micOn as meshMicOn, pttHeld, isMuted } from './micstate.js';
+import { micOn as meshMicOn, pttHeld, isMuted, roomHearsDespiteModerator } from './micstate.js';
 function micIsLive() {
   try {
     if (isMuted()) return false;
@@ -18,6 +18,10 @@ let uttSeq = 0;
 // under PTT the key is the gate for captions too; `draining` = stop() flushing what was heard while held
 let draining = false, listening = false;
 const keyAllows = () => !pttMode() || pttHeld() || draining;
+// the recognizer hears speech below the voice gate, which the room never does: a final result posts only if the room
+// heard you at some point since the last one (or since the session began)
+let heard = false, heardPoll = null;
+const listenForRoom = () => { heard ||= roomHearsDespiteModerator(); };
 try { window.__sttOn = () => wanted; } catch { }
 
 const tally = Object.create(null);
@@ -39,10 +43,16 @@ export const sttAvailable = () => !!(window.SpeechRecognition ?? window.webkitSp
 export function setSTT(on) {
   if (on && wanted && rec) return;
   wanted = on;
-  if (!on) { try { rec?.stop(); } catch { } rec = null; listening = draining = false; return; }
+  if (!on) {
+    try { rec?.stop(); } catch { }
+    rec = null; listening = draining = heard = false;
+    clearInterval(heardPoll); heardPoll = null;
+    return;
+  }
   const SR = window.SpeechRecognition ?? window.webkitSpeechRecognition;
   if (!SR) { const m = 'no speech recognition in this browser — voice works, captions don’t'; flashHint(m); logChat('*', m); wanted = false; return; }
   rec = new SR();
+  heardPoll ??= setInterval(() => { if (wanted) listenForRoom(); else { clearInterval(heardPoll); heardPoll = null; } }, 100);
   rec.continuous = true;
   rec.interimResults = false;
   rec.lang = navigator.language || 'en-US';
@@ -58,17 +68,20 @@ export function setSTT(on) {
         + (fin === 0 && interim > 0 ? '  ← hearing you, never finalizing' : ''),
         fin ? 'result:final' : 'result:interim');
     } catch { }
+    listenForRoom();
     for (let i = e.resultIndex; i < e.results.length; i++) {
       if (!e.results[i].isFinal) continue;
       const text = e.results[i][0].transcript.trim();
-      if (!wanted || !micIsLive() || !keyAllows()) continue;
-      if (text) { ++uttSeq; say(`🎙 ${text}`, { spoken: true, utt: uttSeq, live: true }); }
+      if (!text || !wanted || !micIsLive() || !keyAllows()) continue;
+      if (!heard) { mark('dropped a caption the room never heard (below the voice gate)', 'drop:unheard'); continue; }
+      ++uttSeq; say(`🎙 ${text}`, { spoken: true, utt: uttSeq, live: true });
     }
+    if (fin) heard = false;
   };
   // Chrome ends recognition on silence: restart while wanted AND the mic is live
   // (SpeechRecognition holds its own capture, so the mic toggle must govern it; fails closed).
   rec.onend = () => {
-    listening = false;
+    listening = heard = false;
     const secs = ((performance.now() - firstStart) / 1000).toFixed(0);
     draining = false;
     if (wanted && micIsLive() && !keyAllows()) mark('idle: push-to-talk key up');
