@@ -403,7 +403,8 @@ async function browserOwnerPart() {
   const bodyOf = (bones: string[]) => ({ vrm: { scene: { traverse: (f: Function) => bones.forEach((name) => f({ isBone: true, name })) } } });
   const arm = (av: any) => controller.armFlightForBody?.(av);
   const firstSay = arm(bodyOf(WING_BONES));
-  check("arming a body with the grant says flight is available", firstSay === "flight available on this body — press F", String(firstSay));
+  const ARMED = "You can fly in this world — press F to take off";   // the grant is the world's (yourRights.fly), not the body's
+  check("arming a body with the grant says flight is available", firstSay === ARMED, String(firstSay));
   pressG();
   check("(setup) the winged body folds", controller.folded() === true);
   arm({ vrm: { scene: { traverse() { throw new Error("unreadable"); } } } });
@@ -428,7 +429,15 @@ async function browserOwnerPart() {
   arm(bodyOf(["Hips", "Spine", "Head"]));
   check("a read wingless body releases the fold", controller.folded() === false && /posture released — this body has no bones named L_Wing_Upper \/ L_Wing_Lower or R_Wing_Upper \/ R_Wing_Lower \(then _1, _2 outward\)/.test(hints.at(-1) ?? ""), hints.at(-1));
   const beeSay = arm(bodyOf(["Hips", "Spine", "Head", "Wings", "Wing_Left_High_Base", "Wing_Left_High1"]));
-  check("a mis-named wing rig flies with the grant; the toast is the plain one", beeSay === "flight available on this body — press F", String(beeSay));
+  check("a mis-named wing rig flies with the grant; the toast is the plain one", beeSay === ARMED, String(beeSay));
+  bus.emit("key", { code: "KeyF", repeat: false });
+  const midAir = controller.flying() ? arm(bodyOf(WING_BONES)) : "(setup: F didn't take off)";
+  check("a swap mid-flight doesn't toast \"press F\" (F would land)", midAir === "" && controller.flying(), String(midAir));
+  bus.emit("key", { code: "KeyF", repeat: false });   // land
+  pressG();
+  const whileFolded = controller.folded() ? arm(bodyOf(WING_BONES)) : "(setup: G didn't fold)";
+  check("a swap with a fold held doesn't toast \"press F\" (F would refuse)", whileFolded === "" && controller.folded(), String(whileFolded));
+  pressG();
 }
 
 // ---------------------------------------------------------------- the remote renderer: mounted and not

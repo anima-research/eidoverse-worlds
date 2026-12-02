@@ -50,12 +50,12 @@ const knownWingless = () => Array.isArray(flightBones) && !inspectBody(flightBon
 
 /** Arm flight for the body on screen (mybody.js setMe, every swap): its node names (the renderer moves any node named
  *  [LR]_Wing_(Upper|Lower)[_n], wings.js _findWings, and the agent reads every glTF node), or null (unknown) for a capsule or a read
- *  that throws. Returns the toast to show. */
+ *  that throws. Returns the toast to show: none while flying (F lands) or folded (F refuses). */
 export function armFlightForBody(av, identity = 'me') {
   let names = null;
   try { if (av && !av.isCapsule && !av.vrm?.isCapsuleBody && av.vrm?.scene) { names = []; av.vrm.scene.traverse((o) => { if (o.name) names.push(o.name); }); } }
   catch { names = null; }
-  return armFlight(names, identity) && av ? 'flight available on this body — press F' : '';
+  return armFlight(names, identity) && av && !flight && !wingsFolded ? 'You can fly in this world — press F to take off' : '';
 }
 
 function releaseWings() {
