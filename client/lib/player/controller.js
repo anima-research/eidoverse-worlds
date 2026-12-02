@@ -115,7 +115,8 @@ export function flightReport() {
     L.push(`state: ${flight.phase} · t=${flight.t.toFixed(1)}s · ` +
            `y=${flight.pos.y.toFixed(2)} (ground ${flightGround(flight.pos.x, flight.pos.z).toFixed(2)})`);
     L.push(`speed: ${flight.airspeed.toFixed(1)} m/s air · vy=${flight.vel.y.toFixed(2)} · ` +
-           `wings ${flight.wings} · stamina ${Math.round(flight.stamina)}`);
+           // a body known to have no wings isn't told their state, nor one whose bones aren't read (agent-flight.ts flightStatus)
+           (flightBones && inspectBody(flightBones).canAnimateWings ? `wings ${flight.wings} · ` : '') + `stamina ${Math.round(flight.stamina)}`);
     if (flight.phase === 'GROUND') L.push('!! GROUND while held — this is the freeze bug; press F');
   } else {
     L.push('state: not flying' + (lastFlightEnd

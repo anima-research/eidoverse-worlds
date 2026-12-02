@@ -64,10 +64,10 @@ for (const why of ["superseded by a newer walk or a stop", "no route: the way th
 { const calls: string[] = [];
   const ag: any = { anims: [{ name: "dance", kind: "clip" }], clip: "dance", myOccupancy: null, target: null, heldPose: null,
     restClip: () => "sit", bodyModeNow: () => ag.bodyMode, stopAnims: async (w: unknown) => { calls.push(`stop:${w}:${ag.bodyMode}`); ag.anims = []; return ["dance"]; },
-    animEnded: (why: string) => calls.push(`ended:${why}`), knockDown: () => calls.push(`fell:${ag.bodyMode}`) };
-  await handleTool({ agent: ag } as any, "anim", { bodyMode: "sit", stop: true });
+    animEnded: (why: string) => calls.push(`ended:${why}`), knockDown: () => calls.push(`fell:${ag.bodyMode}`), withFoldRelease: (t: string) => t };
+  const stopOut: any = await handleTool({ agent: ag } as any, "anim", { bodyMode: "sit", stop: true });
   await handleTool({ agent: ag } as any, "anim", { bodyMode: "sit", ragdoll: true });
-  ok(ag.bodyMode === "sit" && calls.includes("stop:null:sit") && calls.includes("fell:sit"), "bodyMode with stop stops, and with ragdoll falls, each after the mode is declared", calls); }
+  ok(ag.bodyMode === "sit" && calls.includes("stop:null:sit") && calls.includes("fell:sit") && !stopOut.isError, "bodyMode with stop stops, and with ragdoll falls, each after the mode is declared", [calls, stopOut.content?.[0]?.text]); }
 
 // a held frame says what validation left out, as animate does
 { const ag: any = { anims: [], setPose: () => {}, animBegan: () => {}, animEnded: () => {} };

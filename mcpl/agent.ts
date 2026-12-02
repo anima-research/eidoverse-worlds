@@ -991,7 +991,8 @@ export class WorldAgent {
   /** anim {stop}. which null: every anim this body plays or holds, each layer, and any held pose; then the CURRENT
    *  body-mode's own resting anim plays (restClip; never the bind pose) and the body-mode is unchanged (to stand up,
    *  declare stand or walk). A name: only that layer; "live" names every ad-libbed one (joints, tracks). Returns what
-   *  was stopped (empty: nothing by that name was playing, which is a note, not an error). */
+   *  was stopped (empty: nothing by that name was playing, which is a note, not an error). A fold release the unfold
+   *  makes is left in foldReleaseUnsaid for the caller's answer to say. */
   async stopAnims(which: string | null): Promise<string[]> {
     const hit = this.anims.filter((a) => which == null || a.name === which);
     this.animEnded("stopped", (a) => hit.includes(a));
@@ -999,7 +1000,10 @@ export class WorldAgent {
     if (which == null || kinds.has("live")) { if (this.heldPose && (which == null || this.heldPoseAuthored)) this.setPose(null); }
     if ((which == null || kinds.has("track")) && this.joined && this.ws?.readyState === 1) this.ws.send(JSON.stringify({ type: "anim", stop: true }));
     const epoch = this.bodyEpoch, before = new Set(this.anims);
-    if ((which == null || kinds.has("pose")) && this.wingsFolded) await this.foldWings(false);
+    if ((which == null || kinds.has("pose")) && this.wingsFolded) {
+      // its answer isn't the stop's: a release it said is unsaid again, for the stop's answer (tools.ts anim) to say
+      if ((await this.foldWings(false)).text.includes(FOLD_RELEASED)) this.foldReleaseUnsaid = true;
+    }
     const newer = this.bodyEpoch !== epoch || this.anims.some((a) => !before.has(a) && a.kind !== "track");
     if ((which == null || kinds.has("clip")) && !newer) {
       if (this.clip === "ragdoll") this.setPose(null);
@@ -1339,6 +1343,8 @@ export class WorldAgent {
   endFlight(why: FlightEnd) { return this.flying.endFlight(why); }
   takeOff() { return this.flying.takeOff(); }
   foldWings(fold: boolean) { return this.flying.foldWings(fold); }
+  /** An answer's text, with a fold release no answer has said yet (fitFold, stopAnims), if there is one. */
+  withFoldRelease(text: string) { return this.flying.withRelease({ ok: true, text }).text; }
   glideTo(x: number, z: number, took?: { course?: number; got?: string }) { return this.flying.glideTo(x, z, took); }
   climbTo(alt: number) { return this.flying.climbTo(alt); }
   landAt(x: number, z: number) { return this.flying.landAt(x, z); }

@@ -398,6 +398,7 @@ async function browserOwnerPart() {
   const state = controller.flightReport();
   check("a swap never ends a flight (lead 11-12): the wingless body flies on, frames later, still piloting",
     up === true && /state: PILOT/.test(state) && !hints.slice(said).some((h) => /withdrawn/.test(h)), `took off ${up}; ${state.split("\n")[1]}; ${hints.slice(said)}`);
+  check("/flight on a wingless flier doesn't give a wing state, as the agent's flight_status doesn't", !/\bwings (OPEN|FOLDED|LIMP)\b/.test(state), state);
   bus.emit("key", { code: "KeyF", repeat: false });   // land
 
   console.log("\nWINGS: ARMING FROM THE BODY ON SCREEN (mybody.js setMe -> controller.armFlightForBody)");
@@ -438,6 +439,10 @@ async function browserOwnerPart() {
   bus.emit("key", { code: "KeyF", repeat: false });
   const midAir = controller.flying() ? arm(bodyOf(WING_BONES)) : "(setup: F didn't take off)";
   check("a swap mid-flight doesn't toast \"press F\" (F would land)", midAir === "" && controller.flying(), String(midAir));
+  check("/flight on a winged flier gives its wing state", /\bwings OPEN\b/.test(controller.flightReport()), controller.flightReport());
+  controller.armFlight(null, "owner");
+  check("...and on a flier whose bones weren't read, none", controller.flying() && !/\bwings (OPEN|FOLDED|LIMP)\b/.test(controller.flightReport()), controller.flightReport());
+  controller.armFlight(WING_BONES, "owner");
   bus.emit("key", { code: "KeyF", repeat: false });   // land
   pressG();
   const whileFolded = controller.folded() ? arm(bodyOf(WING_BONES)) : "(setup: G didn't fold)";

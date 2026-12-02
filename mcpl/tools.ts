@@ -1294,7 +1294,7 @@ HANDLERS.anim = async (ag, a, ctx, name) => {
     const left = ag.anims.map((x: any) => x.name);
     if (which != null && !stopped.length) return text(`not playing "${which}" — nothing stopped (playing: ${left.join(", ") || "nothing"})`);
     const mode = ag.bodyModeNow();
-    return text(`${stopped.length ? `stopped ${stopped.join(", ")}` : "nothing was playing; released any held pose"}${which == null ? ` — resting as ${mode} (${ag.clip}); body-mode ${mode} is unchanged` : left.length ? ` — still playing ${left.join(", ")}` : ""}`);
+    return text(ag.withFoldRelease(`${stopped.length ? `stopped ${stopped.join(", ")}` : "nothing was playing; released any held pose"}${which == null ? ` — resting as ${mode} (${ag.clip}); body-mode ${mode} is unchanged` : left.length ? ` — still playing ${left.join(", ")}` : ""}`));
   }
   if (a.ragdoll === true) { if (!a.target) ag.animEnded("knocked over"); return LEGACY.pose(ag, { ragdoll: true, ...(a.target ? { target: a.target } : {}) }, ctx, "pose"); }
   if (a.joints != null && typeof a.joints === "object" && !Object.keys(a.joints).length) return LEGACY.pose(ag, { ...(a.target ? { target: a.target } : {}) }, ctx, "pose");

@@ -287,6 +287,17 @@ await same.loadBodyBones();   // the read releases the fold
 same.setAvatar('wingless.vrm');   // set_avatar naming the body already worn
 r = await same.takeOff();
 check('re-selecting the worn body keeps its unsaid release: take_off says it', /^took off/.test(text(r)) && text(r).includes(FOLD_RELEASED), text(r));
+{
+  const { handleTool } = await import('../../mcpl/tools.ts');
+  const stopper: any = new WorldAgent({ url: noWorldUrl(), name: 'stopper', world: 'bone-bench' });
+  stopper.avatar = 'wingless.vrm'; stopper.myRights = { role: 'builder', fly: true }; stopper.wingsFolded = true;
+  serve = async () => new Response(glb(['Hips', 'Spine', 'Head']));
+  const out: any = await handleTool({ agent: stopper } as any, 'anim', { stop: true });   // stopAnims unfolds; its read releases
+  const said = String(out?.content?.[0]?.text ?? '');
+  check('anim {stop: true} whose read releases a held fold says the release, once', stopper.wingsFolded === false && said.split(FOLD_RELEASED).length === 2, said);
+  r = await stopper.takeOff();
+  check('...and the take_off after it does not say it again', /^took off/.test(text(r)) && !text(r).includes(FOLD_RELEASED), text(r));
+}
 console.log('\nONE WING NODE IS A WING (the renderer, wings.js _findWings, moves any node WING_RE matches: [LR]_Wing_(Upper|Lower)[_n])');
 const one: any = new WorldAgent({ url: noWorldUrl(), name: 'one', world: 'bone-bench' });
 one.avatar = 'one-wing.vrm';

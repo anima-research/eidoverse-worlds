@@ -186,7 +186,7 @@ export class AgentFlight {
   }
 
   /** An answer that also says a fold release a bone read made and no answer has said yet (fitFold), whatever it is. */
-  private withRelease(r: ActResult): ActResult {
+  withRelease(r: ActResult): ActResult {
     const released = this.a.foldReleaseUnsaid; this.a.foldReleaseUnsaid = false;
     return released ? { ...r, text: `${r.text}${/[.!?]$/.test(r.text) ? " " : ". "}${FOLD_RELEASED}` } : r;
   }
