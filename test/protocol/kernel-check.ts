@@ -164,16 +164,21 @@ async function companionsHold(pin: any, log: string) {
   return [line && tr && vec && scope && trim && (changed || !!c.scope || !!c.trim), { line, tr, vec, scope: c.scope ?? null, trim: c.trim ?? null, vectors: r.ran ?? r.why }];
 }
 await C("K3", "the pin's recorded companions hold: the first deployed kernel's (Mica 11-05: its changelog line is in REGISTRY-CHANGELOG.md, and its synthetic fixtures still give the deployed reader's verdicts, a clean control among them), or a later change's (its changelog line, the translator moved, the vectors red on the old reader and green on the new). A pin with no companions is red", () => companionsHold(pin, read(CHANGELOG)));
-// K3b tampers the first-deploy pin only: after a change's re-pin (companions, no firstDeploy) it is red until it learns that shape
-await C("K3b", "…and K3 is red when the pin is absent or tampered: no pin, its companions dropped, its changelog line gone, a fixture's recorded verdict changed, a fixture named that isn't there, or the fixtures dir renamed", async () => {
-  const log = read(CHANGELOG); const fd = pin?.companions?.firstDeploy; if (!fd) return [false, "the pin isn't the first-deploy ceremony's"];
+await C("K3b", "…and K3 is red when the pin is absent or tampered, whichever companions it records: no pin, its companions dropped, its changelog line gone; a first deploy's fixture verdict changed, a fixture named that isn't there, or its fixtures dir renamed; a change's vectors naming one that isn't there or their dir renamed, its translator not moved, or its scope naming a component outside the kernel", async () => {
+  const log = read(CHANGELOG); const c = pin?.companions; if (!c) return [false, "no pin, or a pin with no companions"];
   const t = (f: (p: any) => void) => { const p = JSON.parse(JSON.stringify(pin)); f(p); return p; };
-  const cases: [string, any, string][] = [["absent", null, log], ["no companions", t((p) => { p.companions = null; }), log], ["line gone", pin, log.replace(`- ${pin.companions.changelog}`, "")],
-    ["name added", t((p) => { p.companions.firstDeploy.vectors.names.push("never-written"); }), log], ["dir renamed", t((p) => { p.companions.firstDeploy.vectors.dir = "no-such-dir"; }), log]];
+  const cases: [string, any, string][] = [["absent", null, log], ["no companions", t((p) => { p.companions = null; }), log], ["line gone", pin, log.replace(`- ${c.changelog}`, "")]];
+  let flipped: boolean | null = null;
+  if (c.firstDeploy) {
+    cases.push(["name added", t((p) => { p.companions.firstDeploy.vectors.names.push("never-written"); }), log], ["dir renamed", t((p) => { p.companions.firstDeploy.vectors.dir = "no-such-dir"; }), log]);
+    const r = runFixtures(c.firstDeploy.vectors.dir); flipped = r.ran ? fixturesHold(r.ran.map((x: any, i: number) => (i === 1 ? { ...x, want: "ok" } : x))) : true;
+  } else {
+    if (c.vectors) cases.push(["name added", t((p) => { p.companions.vectors.names = [...(p.companions.vectors.names ?? []), "never-written"]; }), log], ["dir renamed", t((p) => { p.companions.vectors.dir = "no-such-dir"; }), log]);
+    if (c.translator) cases.push(["translator not moved", t((p) => { p.companions.translator = { from: p.companions.translator.from, to: p.companions.translator.from }; }), log]);
+    if (c.scope) cases.push(["scope outside the kernel", t((p) => { p.companions.scope.names = ["no-such-component"]; }), log]);
+  }
   const got = await Promise.all(cases.map(async ([k, p, l]) => [k, (await companionsHold(p, l))[0]]));
-  // a recorded verdict changed: the same check over the fixtures with one expectation flipped
-  const r = runFixtures(fd.vectors.dir); const flipped = r.ran ? fixturesHold(r.ran.map((x: any, i: number) => (i === 1 ? { ...x, want: "ok" } : x))) : true;
-  return [!!(await companionsHold(pin, log))[0] && got.every(([, ok]) => ok === false) && flipped === false, { got, flipped }]; });
+  return [!!(await companionsHold(pin, log))[0] && got.every(([, ok]) => ok === false) && flipped !== true, { got, flipped }]; });
 
 // ---- the verdict itself, on a mutated kernel (the proof the gate carries: red without the companions, green with them) ----
 const mutated = () => { const now = KS.kernelPinOf(); now.envelope.fields = [...now.envelope.fields, "note"].sort(); return now; };
