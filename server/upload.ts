@@ -7,7 +7,7 @@ import { isStoreOriginal, ktx2VariantPath, lodVariantPath, storeShadowsMissing, 
 import { agentTokens, aid1JoinIdentity, sessionOfRequest } from "./auth.ts";
 import { worlds } from "./world.ts";
 import { atomicWrite } from "./fsutil.ts";
-import { storeNew, mkdirDurable } from "./durable.ts";
+import { storeNew, mkdirDurable, replaceDurable } from "./durable.ts";
 import { ingestHeightmap } from "./heightmap.ts";
 import { readCappedBytes } from "./request-body.ts";
 import { checkFile } from "./buildcheck-queue.ts";
@@ -477,7 +477,7 @@ async function uploadBy(req: Request, url: URL, srv: UploadSrv): Promise<Respons
     if (def && resolveLibFile(def))
       return new Response(`"${name}" is declared by a def (defs/avatars/${name}.json → ${def}), which wins over uploads, so this one would never be served. Upload it under another name.`, { status: 409 });
     const dir = join(OPT_DIR, "eidoverse/assets/vrms");
-    mkdirSync(dir, { recursive: true });
+    mkdirDurable(dir);
     let gjson: any = null;
     try {
       const dv = new DataView(body.buffer, body.byteOffset);
@@ -513,7 +513,7 @@ async function uploadBy(req: Request, url: URL, srv: UploadSrv): Promise<Respons
         console.log(`[upload] tripo→vrm "${name}" imported by ${upBy}\n${log.split("\n").slice(-8).join("\n")}`);
       } finally { tripoImportBusy = false; }
     } else {
-      writeFileSync(join(dir, `${name}.vrm`), body); charge();
+      replaceDurable(join(dir, `${name}.vrm`), body); charge();
       console.log(`[upload] avatar "${name}" (${(body.length / 1e6).toFixed(1)}MB) by ${upBy}`);
     }
     const rel = `eidoverse/assets/vrms/${name}.vrm`;

@@ -141,16 +141,25 @@ else { const fs = require("node:fs"), real = fs.fsyncSync, synced: string[] = []
     const r = await handleUpload(new Request(url, { method: "POST", headers: key, body }), url, { requestIP: () => ({ address: "198.51.100.88" }) });
     return { status: r.status, body: r.status === 200 ? await r.json() : await r.text() }; };
   const log = console.log; console.log = () => {};
-  let img: any, aud: any, hm: any;
+  let img: any, aud: any, hm: any, av1: any, av2: any;
+  const glbOf = (tag: string) => { const json = Buffer.from(JSON.stringify({ asset: { version: "2.0", generator: tag } }).padEnd(48, " "));
+    const out = Buffer.alloc(20 + json.length); out.writeUInt32LE(0x46546c67, 0); out.writeUInt32LE(2, 4); out.writeUInt32LE(out.length, 8);
+    out.writeUInt32LE(json.length, 12); out.writeUInt32LE(0x4e4f534a, 16); json.copy(out, 20); return new Uint8Array(out); };
   try {
     img = await blob("image", pngOf(88));
     aud = await blob("audio", new TextEncoder().encode("ID3 g3088 not really an mp3"));
     hm = await blob("heightmap", pngOf(89));
+    av1 = await blob("avatar", glbOf("one"));
+    av2 = await blob("avatar", glbOf("two"));
   } finally { console.log = log; fs.fsyncSync = real; }
   const viaTemp = (rel: string) => synced.some((p) => p.includes(rel) && p.endsWith(".tmp"));
   check("G3-088 a new image, sound and heightmap (picture and grid) are each written to a synced temp, then renamed to their name",
     img.status === 200 && aud.status === 200 && hm.status === 200
     && viaTemp(img.body.path) && viaTemp(aud.body.path) && viaTemp(hm.body.png) && viaTemp(hm.body.grid), { img, aud, hm, synced });
+  const avatar = join(OPT, "eidoverse/assets/vrms/g3088.vrm");
+  check("G3-088 an avatar uploaded over one of the same name is written to a synced temp and renamed, never written in place",
+    av1.status === 200 && av2.status === 200 && synced.filter((p) => p.startsWith(`${avatar}.`) && p.endsWith(".tmp")).length === 2
+    && !synced.includes(avatar) && require("node:fs").readFileSync(avatar, "utf8").includes('"two"'), { av1, av2, synced });
   check("G3-088 …and the store directories made for the first sound and heightmap are named durably: store/ is synced",
     synced.includes(join(OPT, "store")), synced);
 }
