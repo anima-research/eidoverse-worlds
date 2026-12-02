@@ -10,7 +10,7 @@
 // spawned (a per-run nonce, plus OS port ownership on Linux), and the door's state goes to a temp file, never the
 // repository's mcpl/state.json. A green row then means the code under test did it.
 import { fileURLToPath } from "node:url";
-import { mkdtempSync, writeFileSync, existsSync, rmSync, statSync, readFileSync } from "node:fs";
+import { mkdtempSync, writeFileSync, existsSync, rmSync, statSync, readFileSync, watch } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { foundWorlds, freePort } from "../harness/harness.ts";
@@ -73,6 +73,11 @@ const world = spawnChild([process.execPath, "server/server.ts"], {
 // Seed a stale tmp, as a previous incarnation killed between write and rename leaves: the door must sweep it at boot,
 // so the "no temp file" rows exercise the cleanup on every run.
 writeFileSync(`${statePath}.tmp`, "");
+const seqsWritten: Record<string, number>[] = [];
+const stateWatch = watch(worldsDir, (_, file) => {
+  if (file !== "state.json") return;
+  try { seqsWritten.push(JSON.parse(readFileSync(statePath, "utf8")).__seq ?? {}); } catch { /* replaced again as it was read */ }
+});
 const doorEnv = {
   MCPL_PORT: String(MPORT), WORLD_URL: `ws://127.0.0.1:${WPORT}/ws`,
   MCPL_TOKENS: tokensPath, MCPL_STATE: statePath, MCPL_INSTANCE_NONCE: NONCE,
@@ -837,8 +842,9 @@ async function shut(h: { ws: WebSocket }) {
   // No -1 watermark reaches disk. WorldAgent.lastSeq is -1 until the first snapshot lands, and joinWorld assigns
   // this.agent before awaiting connect(): a 60 s tick or the disconnect path landing in that window must not persist
   // it, since a stored -1 replays a world's whole history as mentions on the next connect. The suite has travelled
-  // many times by now, so any such write would be on disk here.
+  // many times by now, and every version of the state file the door wrote was read as it landed.
   {
+    stateWatch.close();
     // The watermarks are persisted under `__seq` (persistState, mcpl/net-server.ts). The non-emptiness row guards the
     // read: the suite has travelled, so an empty map means the check is reading the wrong key.
     const persisted = JSON.parse(readFileSync(statePath, "utf8")) as
@@ -847,10 +853,10 @@ async function shut(h: { ws: WebSocket }) {
     check("watermarks were actually persisted (the check is reading the live key)",
       Object.keys(seqs).length > 0,
       `state file keys: ${JSON.stringify(Object.keys(persisted))}`);
-    const negatives = Object.entries(seqs).filter(([, v]) => typeof v === "number" && v < 0);
-    check("no unsynced (-1) watermark was persisted for any world",
-      negatives.length === 0,
-      `negatives: ${JSON.stringify(negatives)} | all: ${JSON.stringify(seqs)}`);
+    const negatives = [seqs, ...seqsWritten].flatMap((s) => Object.entries(s).filter(([, v]) => typeof v === "number" && v < 0));
+    check("no unsynced (-1) watermark was persisted for any world, in any version of the state file",
+      seqsWritten.length > 1 && negatives.length === 0,
+      `${seqsWritten.length} versions read; negatives: ${JSON.stringify(negatives.slice(0, 5))} | last: ${JSON.stringify(seqs)}`);
   }
 
   try { rmSync(worldsDir, { recursive: true, force: true }); } catch { /* best effort */ }
