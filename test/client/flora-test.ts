@@ -95,7 +95,7 @@ console.log("\npreset + variety strokes (one verb, several strokes)");
     const f = fields[species] = presetStrokes({ species, width, depth });
     check(`A ${species} field is planted as ${n} interleaved variants.`, f.length === n, String(f.length));
     check(`Every ${species} stroke is planted in every ${n === 3 ? "3rd" : `${n}th`} row.`, f.every((s: any) => s.rows?.stride === n), JSON.stringify(f.map((s: any) => s.rows?.stride)));
-    check(`The ${species} strokes fill the row grid without overlapping.`, new Set(f.map((s: any) => s.rows?.phase)).size === n);
+    check(`The ${species} strokes fill the row grid without overlapping.`, new Set(f.map((s: any) => ((s.rows?.phase % n) + n) % n)).size === n);
     check(`Each ${species} variant has its own seed.`, new Set(f.map((s: any) => s.seed)).size === n);
   }
   const corn = fields.corn, sun = fields.sunflower;
