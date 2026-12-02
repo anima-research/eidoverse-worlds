@@ -429,14 +429,14 @@ function copyInto(w: Any, actor: string, st: Any, skipWorld: (k: string) => bool
     reqs.push({ verb: "create", args: { id, ...(model !== undefined ? { model } : {}), components: comps } });
     if (lock !== undefined) late.push({ verb: "set", args: { id, component: "lock", value: lock } });
   }
-  const all = [...reqs, ...late]; let batch: Any[] = [], size = 0, acts = 0;
-  const flush = () => { if (!batch.length) return; const r = forkCopy(w, actor, { requests: batch, throughLock: true });
-    if (!r.ok) { const first = batch[0]?.args?.id;
-      throw new Error(`the copy was refused${first !== undefined ? ` at the part that starts with ${JSON.stringify(first)}` : ""} (${r.refused?.code}). ${r.refused?.reason}`); }
-    acts++; batch = []; size = 0; };
-  for (const q of all) { const n = JSON.stringify(q).length; if (size + n > 400_000) flush(); batch.push(q); size += n; }
-  flush();
-  return acts;
+  const acts: Any[][] = []; let batch: Any[] = [], size = 0;
+  for (const q of [...reqs, ...late]) { const n = JSON.stringify(q).length; if (batch.length && size + n > 400_000) { acts.push(batch); batch = []; size = 0; } batch.push(q); size += n; }
+  if (batch.length) acts.push(batch);
+  acts.forEach((b, i) => { const r = forkCopy(w, actor, { requests: b, throughLock: true });
+    if (r.ok) return;
+    const first = b[0]?.args?.id;
+    throw new Error(`copying stopped at act ${i + 1} of ${acts.length}${first !== "@world" && first !== undefined ? ` (the act that begins with ${JSON.stringify(first)})` : ""}. ${r.refused?.code}: ${r.refused?.reason}`); });
+  return acts.length;
 }
 const canonOf = (st: Any, skipWorld: (k: string) => boolean) => JSON.stringify(Object.keys(st.entities).sort().map((id) => [id,
   Object.keys(st.entities[id].c).filter((k) => id !== "@world" || !skipWorld(k)).sort().map((k) => [k, st.entities[id].c[k]])]));

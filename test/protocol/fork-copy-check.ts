@@ -12,7 +12,8 @@
 //       with the version it holds: no restamp runs between the copy's acts (it runs at the fork's first act after)
 //   FC3 every act of the copy is fork-copy, and its change ops are the source's components exactly
 //   FC5 a legacy world whose parent holds order (dropped: today's door strips it) forks with it
-//   FC6 a copy act refused for a reason that names no thing (the byte rate) still says where the copy stopped
+//   FC6 a copy act refused for a reason that names no thing (the byte rate) says which act of how many it was, and the
+//       thing it began with when that isn't the world's own values
 // @ts-nocheck
 import "../harness/fixture-ids.ts";   // fixtures seed the ids they read (R 10-17: writers never choose ids)
 import fs from "node:fs";
@@ -165,9 +166,15 @@ ok(!bad.length, "FC1 a world holding any kind the authority fills in or stamps o
 // ---- FC6 ----
 { const { w, call, refused } = world("fc6");
   for (let i = 0; i < 50; i++) { now += 1000; call("create", { id: `big6-${i}`, components: { label: "x", "example.org/note": { text: "y".repeat(30000) } } }); }
-  const { r } = fork("fc6", w); const at = /"(big6-\d+)"/.exec(r.ok ? "" : r.err)?.[1];
-  ok(!refused.length && !r.ok && /\brate\b/.test(r.err) && !!at && !!w.state().entities[at],
-    "FC6 a copy act refused for the byte rate (a reason that names no thing) says which thing its act began with", { refused, fork: r.ok ? "ok" : r.err, at }); }
+  const { r } = fork("fc6", w); const err = r.ok ? "" : r.err;
+  const act = /\bact (\d+) of (\d+)\b/.exec(err), at = /"(big6-\d+)"/.exec(err)?.[1];
+  ok(!refused.length && !r.ok && /\brate\b/.test(err) && !!act && +act[1] > 1 && +act[1] <= +act[2] && !!at && !!w.state().entities[at],
+    "FC6 a copy act refused for the byte rate (a reason that names no thing) says which act of how many, and the thing it began with", { refused, fork: r.ok ? "ok" : r.err }); }
+{ const { w, call, refused } = world("fc6w");
+  for (let i = 0; i < 50; i++) { now += 1000; call("set", { id: "@world", component: `example.org/note:n${i}`, value: { text: "y".repeat(30000) } }); }
+  const { r } = fork("fc6w", w); const err = r.ok ? "" : r.err;
+  ok(!refused.length && !r.ok && /\brate\b/.test(err) && /\bact \d+ of \d+\b/.test(err) && !err.includes('"@world"'),
+    "FC6 an act of the world's own values that is refused says which act, and doesn't name @world as if it were at fault", { refused, fork: r.ok ? "ok" : r.err }); }
 
 fs.rmSync(root, { recursive: true, force: true });
 done();
