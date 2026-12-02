@@ -364,7 +364,7 @@ try {
   check("CU7a A left-click on the crate picks it up again, and the hint bar says I hold it.", again, { holds: await holds(), hint: await evalJson(`document.getElementById('hintbar').textContent`) });
   const seen7 = await untilDrawn("A pixel of the held crate is under the pointer.", () => click(0, 0, false).then((r) => r?.onScreen), 3000);
   const at7 = await click(0);
-  check("CU7 …and so does a left-click on the thing itself", again && await waitFor(`import('/lib/thingphysics.js').then((m) => !m.physicsApi.mine().includes('cuball'))`, 4000), { seen7: !!seen7, at7, holds: await holds() });
+  check("CU7 …and so does a left-click on the thing itself", again && !!seen7 && at7?.onScreen && await waitFor(`import('/lib/thingphysics.js').then((m) => !m.physicsApi.mine().includes('cuball'))`, 4000), { seen7: !!seen7, at7, holds: await holds() });
   });
   // ---- FL: flights are drawn on the page's OWN frames (R, 10-10: "object location updates every few seconds", a domino
   // "stuck in this tilted position"). Every other check hands the applier a wall clock; this one doesn't, on purpose. ----
