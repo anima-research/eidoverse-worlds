@@ -72,9 +72,10 @@ const caughtUp = async (before: string) => {
   if (!(await waitFor(`import('/lib/net.js').then((m) => m.replica.seq >= ${last})`, 8000))) console.log(`  [shiplist-probe] ${before} waited 8 s for the page to catch up with the disk, and it still hadn't.`);
 };
 // A thing put down, thrown or punted lands over frames. It is at rest once the authority's sim no longer moves it, the page
-// has finished drawing it down, I don't hold it, and no act on it is waiting for its answer.
+// shows it resting (or no longer simulates it), the page has finished drawing it down, I don't hold it, and no act on it is
+// waiting for its answer.
 const atRest = async (id: string, what: string) => {
-  if (!(await waitFor(`Promise.all([import('/lib/net.js'), import('/lib/thingphysics.js')]).then(([n, t]) => !n.replica.sim?.sim?.bodies?.['${id}'] && !t.physicsApi.settling().includes('${id}') && !t.physicsApi.mine().includes('${id}') && !('${id}' in t.physicsApi.pending()))`, 15000)))
+  if (!(await waitFor(`Promise.all([import('/lib/net.js'), import('/lib/thingphysics.js')]).then(([n, t]) => { const shown = t.physicsApi.shown()?.bodies?.['${id}']; return !n.replica.sim?.sim?.bodies?.['${id}'] && (!shown || shown.resting) && !t.physicsApi.settling().includes('${id}') && !t.physicsApi.mine().includes('${id}') && !('${id}' in t.physicsApi.pending()); })`, 15000)))
     throw new Error(`${what} was not at rest after 15 seconds.`);
 };
 const holding = (id: string) => waitFor(`import('/lib/thingphysics.js').then((m) => m.physicsApi.mine().includes('${id}'))`, 4000);
