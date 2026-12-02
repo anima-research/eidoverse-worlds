@@ -61,122 +61,133 @@ const t = (n, cond) => { cond ? ok++ : bad++; console.log(`${cond ? 'ok  ' : 'FA
 // never happened shows here even when the intent says it should have
 const gate = (v) => mg.gateOpenness() === v && mg.gateGainNow() === v;
 
-ms.gateFor(stream);   // lane up, device live — the state every case below assumes
-
-// ── voice activation (the default): the key is NOT the gate ────────────────
-ms.setPttHeld(true);
-t('VA mode: holding the key does not open the gate', gate(0));
-ms.setPttHeld(false);
-
-// ── PTT: the key IS the gate ───────────────────────────────────────────────
-// The announce assertions ride the FIRST press: the 🎙 shares its 1500ms
-// rate-limit with the onset watcher through _lastOnset, so any earlier press
-// in this file would eat the window and make "did it announce" untestable.
-vc.setPttMode(true);
-t('PTT armed: gate starts closed', gate(0));
-typed = 0;
-ms.setPttHeld(true);
-t('PTT: press opens', gate(1));
-t('press announces the 🎙 gesture', typed === 1);
-ms.setPttHeld(false);
-t('PTT: release closes', gate(0));
-ms.setPttHeld(true);   // re-press inside the 1500ms window
-t('rapid re-press does not spam the announce', typed === 1);
-ms.setPttHeld(false);
-
-// ── mute outranks the key, exactly as it outranks speech ───────────────────
-ms.toggleMute(true);
-ms.setPttHeld(true);
-t('PTT: mute is authoritative over a held key', gate(0));
-// The pill must not lie: held + muted is NOT speaking, whatever the key says.
-t('PTT: held+muted reports speaking:false (agrees with the gate at 0)', ms.micGateInfo().speaking === false);
-ms.toggleMute(false);
-ms.setPttHeld(false); ms.setPttHeld(true);   // re-press now that mute is off
-t('PTT: unmuted re-press opens again', gate(1));
-t('PTT: unmuted+held reports speaking:true', ms.micGateInfo().speaking === true);
-
-// ── the transport's mic OFF outranks the key, exactly as mute does ─────────
-// setMicLive is how a transport reports device liveness (voicesfu.js sfuMic).
-// The lane is retained across OFF, so `_lane && !_muted` alone kept saying
-// "on": a held key drove the gain open over a device the transport had
-// disabled, and the pill said speaking:true (Mica, #148 round 3). Liveness is
-// the third leg of micOn() and the gate's authority must be the same answer.
-ms.setMicLive(false);
-t('PTT: held → mic OFF closes the gate', gate(0));
-t('PTT: held → mic OFF reports speaking:false', ms.micGateInfo().speaking === false);
-ms.setPttHeld(false); ms.setPttHeld(true);
-t('PTT: a fresh press while the mic is OFF does not open', gate(0));
-ms.setMicLive(true);
-t('PTT: mic ON while held reopens — the regime is restored on the report, not on the next tick', gate(1));
-t('PTT: …and reports speaking:true again', ms.micGateInfo().speaking === true);
-
-// ── leaving the mode must not leave a phantom finger on the gate ───────────
-vc.setPttMode(false);
-t('mode exit drops the held key', ms.pttHeld() === false);
-t('mode exit closes the gate', gate(0));
-
-// ── the level side keeps running under PTT but must drive NOTHING ──────────
-// The onset machine (micgate.js makeOnsetGate) is ONE machine for both
-// regimes: the meter and noise floor learn either way, and the level's own
-// verdict — open the gate, fire the 🎙 — is what a held key replaces. Speech
-// next to an un-pressed key is exactly what the person who chose PTT does
-// not want the room to get; if the level's 🎙 fired, the pill over their
-// head would claim the room heard something it did not.
-//
-const realNow = Date.now, base = realNow();
+const realNow = Date.now, base = realNow() - 60_000;
 let skew = 0;
 Date.now = () => base + skew;
-const ticks = (n, what) => { const from = reads; return until(`waiting for ${n} onset ticks: ${what}`, () => reads >= from + n); };
-const speak = async (between = () => {}) => {
-  room = 0.5;
-  skew += 1600;
-  await ticks(10, 'The machine learns the room for 8 ticks, and then judges the level on the next tick.');
-  between();
+try {
+  ms.gateFor(stream);   // lane up, device live — the state every case below assumes
+
+  // ── voice activation (the default): the key is NOT the gate ────────────────
+  ms.setPttHeld(true);
+  t('VA mode: holding the key does not open the gate', gate(0));
+  ms.setPttHeld(false);
+
+  // ── PTT: the key IS the gate ───────────────────────────────────────────────
+  // The announce assertions ride the FIRST press: the 🎙 shares its 1500ms
+  // rate-limit with the onset watcher through _lastOnset, so any earlier press
+  // in this file would eat the window and make "did it announce" untestable.
+  vc.setPttMode(true);
+  t('PTT armed: gate starts closed', gate(0));
+  typed = 0;
+  ms.setPttHeld(true);
+  t('PTT: press opens', gate(1));
+  t('press announces the 🎙 gesture', typed === 1);
+  ms.setPttHeld(false);
+  t('PTT: release closes', gate(0));
+  ms.setPttHeld(true);   // re-press inside the 1500ms window
+  t('rapid re-press does not spam the announce', typed === 1);
+  ms.setPttHeld(false);
+
+  // ── mute outranks the key, exactly as it outranks speech ───────────────────
+  ms.toggleMute(true);
+  ms.setPttHeld(true);
+  t('PTT: mute is authoritative over a held key', gate(0));
+  // The pill must not lie: held + muted is NOT speaking, whatever the key says.
+  t('PTT: held+muted reports speaking:false (agrees with the gate at 0)', ms.micGateInfo().speaking === false);
+  ms.toggleMute(false);
+  ms.setPttHeld(false); ms.setPttHeld(true);   // re-press now that mute is off
+  t('PTT: unmuted re-press opens again', gate(1));
+  t('PTT: unmuted+held reports speaking:true', ms.micGateInfo().speaking === true);
+
+  // ── the transport's mic OFF outranks the key, exactly as mute does ─────────
+  // setMicLive is how a transport reports device liveness (voicesfu.js sfuMic).
+  // The lane is retained across OFF, so `_lane && !_muted` alone kept saying
+  // "on": a held key drove the gain open over a device the transport had
+  // disabled, and the pill said speaking:true (Mica, #148 round 3). Liveness is
+  // the third leg of micOn() and the gate's authority must be the same answer.
+  ms.setMicLive(false);
+  t('PTT: held → mic OFF closes the gate', gate(0));
+  t('PTT: held → mic OFF reports speaking:false', ms.micGateInfo().speaking === false);
+  ms.setPttHeld(false); ms.setPttHeld(true);
+  t('PTT: a fresh press while the mic is OFF does not open', gate(0));
+  ms.setMicLive(true);
+  t('PTT: mic ON while held reopens — the regime is restored on the report, not on the next tick', gate(1));
+  t('PTT: …and reports speaking:true again', ms.micGateInfo().speaking === true);
+
+  // ── leaving the mode must not leave a phantom finger on the gate ───────────
+  vc.setPttMode(false);
+  t('mode exit drops the held key', ms.pttHeld() === false);
+  t('mode exit closes the gate', gate(0));
+
+  // ── the level side keeps running under PTT but must drive NOTHING ──────────
+  // The onset machine (micgate.js makeOnsetGate) is ONE machine for both
+  // regimes: the meter and noise floor learn either way, and the level's own
+  // verdict — open the gate, fire the 🎙 — is what a held key replaces. Speech
+  // next to an un-pressed key is exactly what the person who chose PTT does
+  // not want the room to get; if the level's 🎙 fired, the pill over their
+  // head would claim the room heard something it did not.
+  //
+  const ticks = (n, what) => { const from = reads; return until(`waiting for ${n} onset ticks: ${what}`, () => reads >= from + n); };
+  const speak = async () => {
+    room = 0.5;
+    skew += 1600;
+    await ticks(10, 'The machine learns the room for 8 ticks, and then judges the level on the next tick.');
+  };
+  const hush = async () => {
+    room = 0;
+    await ticks(1, 'A silent tick runs, and it clears the onset state.');
+    await until('Silence closes the gate, because micgate reads a level of 0 as muted.', () => gate(0));
+  };
+  // Re-arm the lane so the machine restarts its learn window on a quiet room.
+  ms.gateRelease(); room = 0; ms.gateFor(stream);
+  vc.setPttMode(true);
+  typed = 0;
+  await speak();
   skew += 100;
   await ticks(2, 'The machine judges the level again when the opening is 100 ms old.');
-};
-const hush = async () => {
-  room = 0;
-  await ticks(1, 'A silent tick runs, and it clears the onset state.');
-  await until('Silence closes the gate, because micgate reads a level of 0 as muted.', () => gate(0));
-};
-// Re-arm the lane so the machine restarts its learn window on a quiet room.
-ms.gateRelease(); room = 0; ms.gateFor(stream);
-vc.setPttMode(true);
-typed = 0;
-await speak();
-{ const i = ms.micGateInfo();
-  t('Setup: under push-to-talk, the machine has judged the speech. Its noise floor now equals the level it hears, and that level is over the threshold.', i.noise === i.level && i.level >= i.on); }
-t('PTT: speech without the key does not open the gate', gate(0));
-t('PTT: speech without the key does not fire the 🎙', typed === 0);
-t('PTT: info().speaking agrees with the audio (closed)', ms.micGateInfo().speaking === false);
-await hush();
-// The same room, the same machine, the level regime: proves the level side
-// was alive under PTT (its floor was learning) and that the guard above is
-// the mode, not a dead meter.
-vc.setPttMode(false);
-typed = 0;
-await speak(() => t('In voice activation, the gate opens first, and no 🎙 is sent while the opening is younger than 60 ms.', gate(1) && typed === 0));
-t('VA: the same speech opens the gate', gate(1));
-t('In voice activation, the 🎙 waits until the gate has been open for 60 ms.', typed === 1);
-t('VA: info().speaking agrees with the audio (open)', ms.micGateInfo().speaking === true);
-room = 0.01;
-skew += 600;
-await ticks(3, 'A level under the threshold arrives, and the clock moves 600 ms into the hang.');
-t('In voice activation, a level under the threshold keeps the gate open through the 700 ms hang.', gate(1));
-skew += 200;
-await ticks(2, 'The test moves the clock past the end of the hang.');
-t('In voice activation, the gate closes once the hang is over.', gate(0));
-await hush();
-typed = 0;
-room = 0.5;
-await ticks(2, 'The gate opens again while the rate limit is still running.');
-skew += 100;
-await ticks(2, 'The clock moves on until the new opening is 100 ms old.');
-t('In voice activation, a second opening within the 1.5 s rate limit opens the gate but sends no 🎙.', gate(1) && typed === 0);
-await hush();
-t('In voice activation, silence closes the gate at once, because micgate reads a level of 0 as muted.', gate(0));
-Date.now = realNow;
+  { const i = ms.micGateInfo();
+    t('Setup: under push-to-talk, the machine has judged the speech. Its noise floor now equals the level it hears, and that level is over the threshold.', i.noise === i.level && i.level >= i.on); }
+  t('PTT: speech without the key does not open the gate', gate(0));
+  t('PTT: speech without the key does not fire the 🎙', typed === 0);
+  t('PTT: info().speaking agrees with the audio (closed)', ms.micGateInfo().speaking === false);
+  await hush();
+  // The same room, the same machine, the level regime: proves the level side
+  // was alive under PTT (its floor was learning) and that the guard above is
+  // the mode, not a dead meter.
+  vc.setPttMode(false);
+  typed = 0;
+  await speak();
+  t('VA: the same speech opens the gate', gate(1));
+  skew += 59;
+  await ticks(2, 'The gate has now been open for 59 ms.');
+  t('In voice activation, no 🎙 is sent while the gate has been open for only 59 ms.', gate(1) && typed === 0);
+  skew += 1;
+  await ticks(2, 'The gate has now been open for 60 ms.');
+  t('In voice activation, the 🎙 is sent once the gate has been open for 60 ms.', typed === 1);
+  const firedAt = Date.now();
+  t('VA: info().speaking agrees with the audio (open)', ms.micGateInfo().speaking === true);
+  room = 0.01;
+  await ticks(2, 'A level under the threshold arrives.');
+  skew += 700;
+  await ticks(2, 'The clock is now 700 ms past the last loud tick.');
+  t('In voice activation, a level under the threshold keeps the gate open for the whole 700 ms hang.', gate(1));
+  skew += 1;
+  await ticks(2, 'The clock is now 701 ms past the last loud tick.');
+  t('In voice activation, the gate closes 1 ms after the hang ends.', gate(0));
+  await hush();
+  typed = 0;
+  room = 0.5;
+  await ticks(2, 'The gate opens again while the rate limit is still running.');
+  skew += firedAt + 1500 - Date.now();
+  await ticks(2, 'The clock is now exactly 1.5 s after the last 🎙.');
+  t('In voice activation, an opening judged exactly 1.5 s after the last 🎙 opens the gate but sends no 🎙.', gate(1) && typed === 0);
+  skew += 1;
+  await ticks(2, 'The clock is now 1 ms past the rate limit.');
+  t('In voice activation, the 🎙 is sent 1 ms after the rate limit ends.', typed === 1);
+  await hush();
+  t('In voice activation, silence closes the gate at once, because micgate reads a level of 0 as muted.', gate(0));
+} finally { Date.now = realNow; }
+t('With the real clock back, every time the onset machine stamped is in the past.', base + skew < Date.now());
 
 // ── the stuck-key class: a key-up and a window blur both drop the hold ─────
 // EXECUTED against the real mictoggle.js (#260 house I247: these were regexes over its source): its window listeners are
