@@ -144,10 +144,10 @@ console.log('\n— H. a server that refuses the hello: said, never redialed; wit
     return { code, joins: f.joins, out: await new Response(p.stdout).text() };
   };
   const bare = await runAgainst('');
-  check('G3-091 with no spool, a hello refusal stops the bot: one join, the words, how many captions are lost, exit 78 (EX_CONFIG)', bare.code === 78 && bare.joins === 1 && /update the client/.test(bare.out) && /will not redial/.test(bare.out) && /no spool, so \d+ unsent captions? (is|are) lost/.test(bare.out), `exit=${bare.code}, ${bare.joins} joins: ${bare.out.slice(-300)}`);
+  check('G3-091 with no spool, a hello refusal stops the bot: one join, the words, how many captions are lost, exit 78 (EX_CONFIG)', bare.code === 78 && bare.joins === 1 && /update the client/.test(bare.out) && /stopping reconnects/.test(bare.out) && /no spool configured; exiting with \d+ unsent captions? dropped/.test(bare.out), `exit=${bare.code}, ${bare.joins} joins: ${bare.out.slice(-300)}`);
   const spooled = join(dir, 'spool-refused.jsonl'), kept = await runAgainst(spooled);
   const queued = existsSync(spooled) ? readFileSync(spooled, 'utf8').trim().split('\n').map((l) => JSON.parse(l)).filter((r) => r.state === 'queued').length : 0;
-  check('G3-091 …with a spool, it never redials and the run goes on: one join, the overflow bound said, both lines kept in the spool, the run ends', kept.code === 0 && kept.joins === 1 && /will not redial/.test(kept.out) && /except any dropped as overflow: only the newest 600 are kept/.test(kept.out) && queued >= 2 && /2 lines.*unconfirmed \(in the spool\)/.test(kept.out), `exit=${kept.code}, ${kept.joins} joins, ${queued} queued: ${kept.out.slice(-300)}`);
+  check('G3-091 …with a spool, it never redials and the run goes on: one join, the overflow bound said, both lines kept in the spool, the run ends', kept.code === 0 && kept.joins === 1 && /stopping reconnects/.test(kept.out) && /in-memory queue capped at 600/.test(kept.out) && queued >= 2 && /2 lines.*unconfirmed \(in the spool\)/.test(kept.out), `exit=${kept.code}, ${kept.joins} joins, ${queued} queued: ${kept.out.slice(-300)}`);
 }
 
 rmSync(dir, { recursive: true, force: true });

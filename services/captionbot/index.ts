@@ -58,9 +58,9 @@ if (!env('ELEVEN_KEY') && !env('ASSEMBLYAI_KEY')) log('⚠ no STT key — sessio
 
 const spool = env('SPOOL', './captionbot.spool.jsonl'), maxPending = Number(env('MAX_PENDING', '600'));
 const refused = () => {
-  if (spool) { log(`Captions still go to ${spool}. A bot that this server accepts can send them later, except any dropped as overflow: only the newest ${maxPending} are kept.`); return; }
+  if (spool) { log(`continuing to spool captions to ${spool} (in-memory queue capped at ${maxPending}); restart with a compatible build to deliver`); return; }
   const n = world!.pendingCount;
-  log(`There is no spool, so ${n} unsent caption${n === 1 ? ' is' : 's are'} lost.`);
+  log(`no spool configured; exiting with ${n} unsent caption${n === 1 ? '' : 's'} dropped`);
   process.exit(78);   // 78: EX_CONFIG
 };
 const world = DRY_RUN ? null : new WorldClient({

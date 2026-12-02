@@ -72,14 +72,14 @@ try {
   check("(the 0.45m-doored hall at its own size: no problems)", /No problems found/.test(plain), plain.slice(0, 300));
   const saidSmall = await tool("measure", { check: true,  id: "small" });
   check("measure {check: true} on that hall placed at 0.6× checks it at 0.6×: its doorway is now narrower than a body",
-    /\[small\] .* at scale 0.6: walk-in/.test(saidSmall) && /narrower than a body/.test(saidSmall) && !/No problems found/.test(saidSmall), saidSmall.slice(0, 500));
+    /\[small\] .* at scale 0.6: walk-in/.test(saidSmall) && /passage narrower than [\d.]+m/.test(saidSmall) && !/No problems found/.test(saidSmall), saidSmall.slice(0, 500));
   const slimPlain = await tool("measure", { check: true,  lib: slim.path });
-  check("(the 0.25m-doored hall at its own size: too narrow)", /narrower than a body/.test(slimPlain), slimPlain.slice(0, 300));
+  check("(the 0.25m-doored hall at its own size: too narrow)", /passage narrower than [\d.]+m/.test(slimPlain), slimPlain.slice(0, 300));
   const saidBig = await tool("measure", { check: true,  id: "big" });
   check("...and the 0.25m-doored hall placed at 1.6× gets in: no narrow passage, every floor reachable",
-    /at scale 1.6: walk-in/.test(saidBig) && !/narrower than a body/.test(saidBig) && /No problems found/.test(saidBig), saidBig.slice(0, 500));
+    /at scale 1.6: walk-in/.test(saidBig) && !/passage narrower than [\d.]+m/.test(saidBig) && /No problems found/.test(saidBig), saidBig.slice(0, 500));
   const viaLib = await tool("measure", { check: true,  lib: wide.path, scale: 0.6 });
-  check("measure {check: true, lib, scale} is the same check before placing", /at scale 0.6/.test(viaLib) && /narrower than a body/.test(viaLib), viaLib.slice(0, 300));
+  check("measure {check: true, lib, scale} is the same check before placing", /at scale 0.6/.test(viaLib) && /passage narrower than [\d.]+m/.test(viaLib), viaLib.slice(0, 300));
   const r6 = await (await fetch(`${h.BASE}${up.check}&scale=1.5`)).json() as any;
   const r1 = await (await fetch(`${h.BASE}${up.check}`)).json() as any;
   const room = (r: any) => Object.values(r.suggested.places).find((p: any) => p.min) as any;
@@ -92,7 +92,7 @@ try {
   const advised = [...saidForced.matchAll(/"collider\.shape": "(\w+)"/g)].map((m) => m[1]);
   check("...and the edit it advises sets a shape the authority takes (#368)", advised.length > 0 && advised.every((s) => COMPONENTS.collider.enums.shape.includes(s)), advised);
   const saidBad = await tool("measure", { check: true,  lib: bad.path });
-  check("...and the problems, for a library path", /Problems:\n  - .*narrower than a body/.test(saidBad), saidBad.slice(0, 400));
+  check("...and the problems, for a library path", /Problems:\n  - .*passage narrower than [\d.]+m/.test(saidBad), saidBad.slice(0, 400));
   // the door is public, so new work is rate-limited per address (a cached answer never is)
   {
     // the burst is aborted and settled before the server goes: on a slow runner most of these checks are still running at

@@ -201,8 +201,7 @@ export async function checkModel(file: string, C: any, THREE: any, { scale = 1 }
         break;
       }
       const at = narrow.length ? centroid(narrow, body) : c;
-      warnings.push({ kind: "narrow", at, message: `${where} can only be reached through a passage narrower than a body, near (${at[0]}, ${at[2]}) at ${at[1]}m. `
-        + `A body needs more than ${r2(2 * (BODY_R - NUDGE))}m clear: its radius is ${BODY_R}m, and it may brush each wall by ${NUDGE}m. 1m is comfortable.` });
+      warnings.push({ kind: "narrow", at, message: `${where} is only reachable through a passage narrower than ${r2(2 * (BODY_R - NUDGE))}m near (${at[0]}, ${at[2]}) at ${at[1]}m; 1m is recommended.` });
       continue;
     }
     let blocked: N | null = null, rise: { n: N; dy: number } | null = null;

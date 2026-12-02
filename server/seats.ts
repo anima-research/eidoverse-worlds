@@ -130,7 +130,7 @@ export class SeatStore {
               this.lockFs.renameSync(this.lockFile, tomb);
               const claimed = SeatStore.sighting(tomb);
               if (claimed?.ino === nameless.ino && claimed.raw === nameless.raw) {
-                console.error(`[seats] breaking a write lock that has named no writer for ${SeatStore.NAMELESS_LOCK_GRACE_MS}ms`);
+                console.error(`[seats] breaking empty/unreadable write lock after ${SeatStore.NAMELESS_LOCK_GRACE_MS}ms`);
                 unlinkSync(tomb);
                 nameless = null;
                 continue;
@@ -263,7 +263,7 @@ export class SeatStore {
       return { ok: false, why: `provenance append failed — nothing was written: ${(e as Error).message}` };
     }
     try { this.syncLog(); }
-    catch (e) { return { ok: false, why: `The provenance line was not synced to disk (${(e as Error).message}), so the snapshot was not written. The next load will fold the receipt forward.` }; }
+    catch (e) { return { ok: false, why: `failed to sync seat log (${(e as Error).message}) — snapshot skipped; recovery will fold it forward on next load` }; }
     if (!this.ownsLock())
       return { ok: false, why: "lock ownership lost after provenance append — snapshot withheld; recovery will reconcile the receipt" };
     try {

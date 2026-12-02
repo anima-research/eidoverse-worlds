@@ -155,7 +155,7 @@ export const REQUEST_MESSAGES: Record<string, (ctx: Ctx, msg: Any) => void> = {
         let told = 0;
         if (notice) for (const t of w.clients) if (t.actorId === who) { try { t.ws.send(JSON.stringify(notice)); told++; } catch { } }
         if (verb === "warn") try { ws.send(JSON.stringify({ type: "moderated", verb, by: c.id,
-          text: modLine(w, c.id, verb, who) + (told ? "" : ", but they aren't here: the warning is logged, not delivered") })); } catch { } }
+          text: modLine(w, c.id, verb, who) + (told ? "" : " (offline; saved to mod log only)") })); } catch { } }
       if (r?.ok && (verb === "ban" || verb === "kick" || verb === "unban" || verb === "mute" || verb === "unmute") && typeof args.who === "string") {
         const who = String(args.who);
         const happened = verb === "kick" || verb === "mute" || verb === "unmute" ? [...w.clients].some((t) => t.actorId === who && !t.spectator) : wasBanned !== isBanned(w.log.live, who);

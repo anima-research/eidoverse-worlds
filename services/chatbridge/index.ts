@@ -180,7 +180,7 @@ function connectWorld() {
     ws.send(JSON.stringify({ type: "join", hello: helloOf(), world: WORLD_NAME, id: BRIDGE_ID, token: WORLD_TOKEN, replica: true }));
   ws.onclose = () => {
     joined = false;
-    if (refusedWith) { log(`The world refused this bot's join, and the bot will not redial. It was told: ${refusedWith}`); process.exit(78); }   // 78: EX_CONFIG
+    if (refusedWith) { log(`join refused (${refusedWith}); stopping reconnects`); process.exit(78); }   // 78: EX_CONFIG
     log("world socket closed — reconnecting in 1.5s");
     setTimeout(connectWorld, 1500);
   };

@@ -87,6 +87,6 @@ check("G2-079 while the world is down, 60 Discord lines leave 50 queued: the 10 
   let said = ""; (async () => { for await (const c of p.stdout) said += Buffer.from(c).toString(); })();
   await tryUntil("the refused bot stops", () => p.exitCode !== null, { ms: 5000 });
   const stopped = p.exitCode !== null; try { p.kill(); } catch {} fake.stop(true);
-  check("G3-091 a hello refusal is said and the bot stops with 78 (EX_CONFIG): one join, no redial", stopped && p.exitCode === 78 && joins === 1 && /update the client/.test(said) && /will not redial/.test(said), `exited ${stopped} (${p.exitCode}), ${joins} joins: ${said.slice(-300)}`); }
+  check("G3-091 a hello refusal is said and the bot stops with 78 (EX_CONFIG): one join, no redial", stopped && p.exitCode === 78 && joins === 1 && /update the client/.test(said) && /stopping reconnects/.test(said), `exited ${stopped} (${p.exitCode}), ${joins} joins: ${said.slice(-300)}`); }
 cleanup();
 S.done();

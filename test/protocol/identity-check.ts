@@ -416,8 +416,8 @@ if (runs("RS1", "RS2", "RS2b", "RS2c", "RS3", "RS5", "RS5c", "RS5b", "RS5d", "RS
       "RS5b the moderator's /warn is confirmed to the moderator alone", [toldWarn(fern), toldWarn(own).length, toldWarn(rejoin).length]);
     { const k = fern.msgs.length; const wa = await fern.req("warn", { who: "u-nobody-here", reason: "for the record" });
       const line = await tryUntil("the absent warning's line reaches its moderator", () => fern.msgs.slice(k).find((m) => m.type === "moderated" && m.verb === "warn"), { ms: 3000, step: 20 });
-      ok(wa.ok && /not delivered/.test(line?.text ?? "") && !/not delivered/.test(toldWarn(fern)[0].text ?? ""),
-        "RS5d a /warn for someone absent is confirmed as logged but not delivered; one for someone present isn't", [wa, line, toldWarn(fern)[0]]); }
+      ok(wa.ok && /offline; saved to mod log only/.test(line?.text ?? "") && !/offline; saved to mod log only/.test(toldWarn(fern)[0].text ?? ""),
+        "RS5d a /warn for someone absent is confirmed as offline, saved to the mod log only; one for someone present isn't", [wa, line, toldWarn(fern)[0]]); }
     // RS6: access: 'listed' admits only people with a role here; a moderator gets in past max
     await own.req("set", { id: "@world", component: "access", value: { join: "listed" } });
     const st = await sock(S4.port); const js = await st.join("heath", "Stranger", { agentToken: mint({ kind: "agent", name: "Stranger", sub: "agent:stranger@home.test" }) });
