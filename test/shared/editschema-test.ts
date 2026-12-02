@@ -474,16 +474,18 @@ console.log("\ntrusted drafts (the ladder's second rung):");
       const ui = fd.ui; if (fd.path == null || !ui || !BAD[ui.t]) continue;
       if (ui.own || (ui.t === "enum" && !ui.closed)) { skipped.push(`${card}.${fd.k}`); continue; }   // the row's own widget, or an open enum: nothing to refuse
       const v = materializedOf(card); if (card === "Path") v.points = [[0, 0, 0], [0, 0, 4]];
-      const ent = { model: "crate.glb", pos: [0, 0, 0], yaw: 0, actor: "r", ts: 1, [d.key]: v };
-      const g = inspectSchema(ent, "x").groups.find((gr: any) => gr.group !== "pos" && gr.fields.some((x: any) => x.k === fd.k && x.t === ui.t));
+      if (card === "Path" && fd.k === "duration") delete v.speed;   // a path shows duration only when it has no speed
+      if (ui.def === false && v[fd.path] === undefined) v[fd.path] = ui.t === "color" ? 0 : (ui.softMin ?? ui.min ?? 0) + 1;   // a def:false field has a row only once it has a value
+      const ent = { ...(d.key === "mesh" ? {} : { model: "crate.glb" }), pos: [0, 0, 0], yaw: 0, actor: "r", ts: 1, [d.key]: v };
+      const g = inspectSchema(ent, "x").groups.find((gr: any) => gr.group !== "pos" && gr.fields.some((x: any) => x.k === fd.k && (x.t === ui.t || (ui.t === "num" && x.t === "range"))));
       if (!g) { rowless.push(`${card}.${fd.k}`); continue; }
       const r = editOps(ent, "x", { [`${g.group}.${fd.k}`]: BAD[ui.t] });
       tried.push(`${g.group}.${fd.k}`);
       if (r.ops.length || !r.errors.length) wrong.push(`${card}.${fd.k}: ${JSON.stringify(r)}`);
     }
   }
-  check(`F2a every typed, non-own descriptor field refuses a bad value with an error and NO op (${tried.length} tried; ${skipped.length} skipped as own/open: ${skipped.join(", ") || "none"}; no row on a bare seed: ${rowless.join(", ") || "none"})`,
-    tried.length >= 30 && !wrong.length, wrong.join("\n      "));
+  check(`F2a every typed, non-own descriptor field refuses a bad value with an error and NO op (${tried.length} tried; ${skipped.length} skipped as own/open: ${skipped.join(", ") || "none"})`,
+    tried.length >= 30 && !wrong.length && !rowless.length, [...wrong, ...rowless.map((k) => `${k}: no row on its seed, so never tried`)].join("\n      "));
   const both = editOps(lamp, "l", { "light.color": "zz", "light.intensity": 5 });
   check("F2b a refused field drops alone: the valid field in the same edit still commits, the old colour untouched",
     both.errors.length === 1 && sets(both, "light").length === 1 && val(both, "light").intensity === 5 && val(both, "light").color === 0xff8800, JSON.stringify(both));
