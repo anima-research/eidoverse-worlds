@@ -12,15 +12,15 @@
 import { fileURLToPath } from "node:url";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { mock } from "bun:test";
-import { until } from "../gate/wait.ts";
+import { until, tryUntil } from "../gate/wait.ts";
 GlobalRegistrator.register({ url: "http://localhost/?world=t&name=p" });
 const M = (p) => fileURLToPath(new URL(`../../client/lib/${p}`, import.meta.url));
 
 const net = { joined: true, myRights: null };
 let credAsks = 0;
-const consents = [];
+const consents = [], relayed = [];
 mock.module(M('net.js'), () => ({
-  net, sendRelayCredRequest: () => { credAsks++; }, sendVoiceConsent: (on) => { consents.push(on); }, sendJoined: () => {},
+  net, sendRelayCredRequest: () => { credAsks++; }, sendVoiceConsent: (on) => { consents.push(on); }, sendJoined: (m) => { relayed.push(m.type); },
   sendTyping: () => {}, requestHistory: () => {},
 }));
 mock.module(M('ui/chat.js'), () => ({ logChat: () => {} }));
@@ -33,14 +33,19 @@ mock.module(M('audio/audioctx.js'), () => ({
     currentTime: 0, sampleRate: 48000, state: 'running', destination: node(),
     createAnalyser: () => ({ ...node(), fftSize: 0, getFloatTimeDomainData() {} }),
     createMediaStreamSource: () => node(),
+    createGain: () => ({ ...node(), gain: { value: 0, setTargetAtTime(v) { this.value = v; } } }),
+    createDelay: () => ({ ...node(), delayTime: { value: 0, setTargetAtTime() {} } }),
+    createMediaStreamDestination: () => ({ ...node(), stream: stream('gated') }),
   }),
 }));
+function stream(label) { const track = { kind: 'audio', label, enabled: true, readyState: 'live', stop() { this.readyState = 'ended'; } }; return { getTracks: () => [track], getAudioTracks: () => [track] }; }
+Object.defineProperty(navigator, 'mediaDevices', { configurable: true, value: { getUserMedia: async () => stream('device') } });
 const pcs = [];
 globalThis.RTCPeerConnection = class {
   constructor(config) { this.config = config; this.connectionState = 'new'; this.iceConnectionState = 'new'; this.closed = false; pcs.push(this); }
   ice(state) { this.iceConnectionState = state; this.oniceconnectionstatechange?.(); }
   getTransceivers() { return []; }
-  addTrack() {}
+  addTrack(track) { (this.added ??= []).push(track); }
   close() { this.closed = true; }
 };
 
@@ -64,6 +69,8 @@ for (const level of ['warn', 'error']) {
 
 const { bus } = await import('../../client/lib/base.js');
 const { initVoiceSfu } = await import('../../client/lib/audio/voicesfubridge.js');
+const { sfuMic } = await import('../../client/lib/audio/voicesfu.js');
+const { receivingVoice, setReceiveVoice } = await import('../../client/lib/audio/voiceconsent.js');
 
 let ok = 0, bad = 0;
 const t = (n, cond, detail = '') => { cond ? ok++ : bad++; console.log(`${cond ? 'ok  ' : 'FAIL'} ${n}${cond || !detail ? '' : ` — ${detail}`}`); };
@@ -82,6 +89,9 @@ t('Setup: after it joins a world, the page asks for one credential.', credAsks =
 let pc = await credential('stun:first');
 t('Setup: the connection uses the ICE servers from the credential.', servers(pc) === 'stun:first', servers(pc));
 pc.ice('connected');
+setReceiveVoice(true);
+await sfuMic(true);
+t('Setup: the microphone is published on the first connection.', pc.added?.[0]?.label === 'gated', JSON.stringify(pc.added?.map((x) => x.label)));
 
 // ── ICE fails: one recovery, after 2 s, with a fresh credential ─────────────────────────────────────────────────────────
 pc.ice('failed');
@@ -91,17 +101,29 @@ t('A second dead report does not start a second recovery.', waiting().length ===
 const consents0 = consents.length;
 fire(waiting()[0]);
 t('The recovery asks for a fresh credential and sends the voice consent again.', credAsks === 2 && consents.length === consents0 + 1, show());
+t('The consent it sends is the page\'s own: voice is received.', receivingVoice() === true && consents.at(-1) === true, JSON.stringify(consents.slice(consents0)));
 const old = pc;
 pc = await credential('turn:second');
 t('The fresh credential builds a new connection with its own ICE servers, and the dead connection is closed.', pc !== old && servers(pc) === 'turn:second' && old.closed, servers(pc));
+const republished = await tryUntil('the microphone is published on the new connection', () => pc.added?.length > 0);
+t('The microphone is published again on the new connection.', !!republished && pc.added[0].label === 'gated' && pc.added[0].readyState === 'live', JSON.stringify(pc.added?.map((x) => x.label)));
 
 // ── no live path between: 8 s, then 20 s, then it stops ─────────────────────────────────────────────────────────────────
 pc.ice('failed');
 t('After a second failure in a row, the recovery waits 8 s.', waiting().map((h) => h.ms).join() === '8000', show());
-fire(waiting()[0]); pc = await credential('turn:third');
+setReceiveVoice(false);
+const consentsOff = consents.length;
+fire(waiting()[0]);
+t('With voice turned off, the recovery sends that consent: voice is not received.', receivingVoice() === false && consents.length === consentsOff + 1 && consents.at(-1) === false, JSON.stringify(consents.slice(consentsOff)));
+setReceiveVoice(true);
+pc = await credential('turn:third');
 pc.ice('failed');
 t('After a third failure in a row, the recovery waits 20 s.', waiting().map((h) => h.ms).join() === '20000', show());
+await sfuMic(false);
+const relayed0 = relayed.length;
 fire(waiting()[0]); pc = await credential('turn:fourth');
+await tryUntil('the bridge asks the server to negotiate', () => relayed.length > relayed0);
+t('With the microphone off, the recovery still asks the server to negotiate the new connection, and publishes no track.', relayed.slice(relayed0).includes('sfu-want-negotiate') && !pc.added, JSON.stringify({ relayed: relayed.slice(relayed0), added: pc.added?.length ?? 0 }));
 t('Each of the three recoveries asked for a fresh credential.', credAsks === 4, show());
 pc.ice('failed');
 t('A fourth failure schedules nothing and asks for nothing, and the console says that recovery gave up.', waiting().length === 0 && credAsks === 4 && /giving up after 3 recovery attempts/.test(said.at(-1)), show());
