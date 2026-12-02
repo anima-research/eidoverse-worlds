@@ -435,7 +435,7 @@ function copyInto(w: Any, actor: string, st: Any, skipWorld: (k: string) => bool
   acts.forEach((b, i) => { const r = forkCopy(w, actor, { requests: b, throughLock: true });
     if (r.ok) return;
     const first = b[0]?.args?.id;
-    throw new Error(`copying stopped at act ${i + 1} of ${acts.length}${first !== "@world" && first !== undefined ? ` (the act that begins with ${JSON.stringify(first)})` : ""}. ${r.refused?.code}: ${r.refused?.reason}`); });
+    throw new Error(`the fork failed at step ${i + 1} of ${acts.length}${first !== "@world" && first !== undefined ? ` (starting at ${JSON.stringify(first)})` : ""}, and no fork was created. ${r.refused?.code}: ${r.refused?.reason}`); });
   return acts.length;
 }
 const canonOf = (st: Any, skipWorld: (k: string) => boolean) => JSON.stringify(Object.keys(st.entities).sort().map((id) => [id,

@@ -12,8 +12,8 @@
 //       with the version it holds: no restamp runs between the copy's acts (it runs at the fork's first act after)
 //   FC3 every act of the copy is fork-copy, and its change ops are the source's components exactly
 //   FC5 a legacy world whose parent holds order (dropped: today's door strips it) forks with it
-//   FC6 a copy act refused for a reason that names no thing (the byte rate) says which act of how many it was, and the
-//       thing it began with when that isn't the world's own values
+//   FC6 a copy refused for a reason that names no thing (the byte rate) says which step of how many it was, the thing
+//       it began with when that isn't the world's own values, and that no fork was created (none is left behind)
 //   FC7 a malformed fork-copy request (null, no args, another verb, not a list, components not an object, a delete with
 //       no component) is refused, never thrown, and changes nothing; forkCopy leaves CTX.forking as it found it
 // @ts-nocheck
@@ -168,17 +168,18 @@ ok(!bad.length, "FC1 a world holding any kind the authority fills in or stamps o
     { refused, fork: r.ok ? "ok" : r.err, differences: copy ? differences(src.state(), copy.state()) : null, stored }); }
 
 // ---- FC6 ----
+const leftover = (name) => fs.existsSync(path.join(W, `${name}-fork`)) || fs.readdirSync(W).some((d) => d.startsWith(`.forking-${name}-fork-`));
 { const { w, call, refused } = world("fc6");
   for (let i = 0; i < 50; i++) { now += 1000; call("create", { id: `big6-${i}`, components: { label: "x", "example.org/note": { text: "y".repeat(30000) } } }); }
   const { r } = fork("fc6", w); const err = r.ok ? "" : r.err;
-  const act = /\bact (\d+) of (\d+)\b/.exec(err), at = /"(big6-\d+)"/.exec(err)?.[1];
-  ok(!refused.length && !r.ok && /\brate\b/.test(err) && !!act && +act[1] > 1 && +act[1] <= +act[2] && !!at && !!w.state().entities[at],
-    "FC6 a copy act refused for the byte rate (a reason that names no thing) says which act of how many, and the thing it began with", { refused, fork: r.ok ? "ok" : r.err }); }
+  const step = /\bstep (\d+) of (\d+)\b/.exec(err), at = /starting at "(big6-\d+)"/.exec(err)?.[1];
+  ok(!refused.length && !r.ok && /\brate\b/.test(err) && /no fork was created/.test(err) && !leftover("fc6") && !!step && +step[1] > 1 && +step[1] <= +step[2] && !!at && !!w.state().entities[at],
+    "FC6 a copy refused for the byte rate (a reason that names no thing) says which step of how many, the thing it began with, and that no fork was created; none was", { refused, fork: r.ok ? "ok" : r.err }); }
 { const { w, call, refused } = world("fc6w");
   for (let i = 0; i < 50; i++) { now += 1000; call("set", { id: "@world", component: `example.org/note:n${i}`, value: { text: "y".repeat(30000) } }); }
   const { r } = fork("fc6w", w); const err = r.ok ? "" : r.err;
-  ok(!refused.length && !r.ok && /\brate\b/.test(err) && /\bact \d+ of \d+\b/.test(err) && !err.includes('"@world"'),
-    "FC6 an act of the world's own values that is refused says which act, and doesn't name @world as if it were at fault", { refused, fork: r.ok ? "ok" : r.err }); }
+  ok(!refused.length && !r.ok && /\brate\b/.test(err) && /\bstep \d+ of \d+\b/.test(err) && /no fork was created/.test(err) && !leftover("fc6w") && !err.includes('"@world"'),
+    "FC6 a step of the world's own values that is refused says which step, and doesn't name @world as if it were at fault", { refused, fork: r.ok ? "ok" : r.err }); }
 
 // ---- FC7 ----
 { const { w, call } = world("fc7"); call("create", { id: "keep-1", components: { label: "kept" } });
