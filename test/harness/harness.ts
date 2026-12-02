@@ -53,7 +53,7 @@ export async function startServer(env: Record<string, string | undefined>, logDi
       if (proc.exitCode != null) { let err = ""; try { err = readFileSync(log + ".err", "utf8"); } catch { /* none */ }
         if (/EADDRINUSE|address already in use|port \d+ in use/i.test(err)) taken = true; return true; }
       const health = await (await fetch(`http://127.0.0.1:${port}/health`, { signal: AbortSignal.timeout(800) })).text();
-      let h: { nonce?: string } = {}; try { h = JSON.parse(health); } catch { /* not a server of ours */ }
+      let h: { nonce?: string } = {}; try { h = JSON.parse(health); } catch {}
       if (h.nonce !== nonce) return (taken = true);
       return (await fetch(`http://127.0.0.1:${port}${opts.probe ?? "/version"}`, { signal: AbortSignal.timeout(800) })).ok; }, { ms: opts.ms ?? 76_000, step: 150 });
     if (taken) { proc.kill(); await proc.exited; if (attempt < 3) continue; throw new Error(`another server held each of 3 ports in turn, the last ${port}`); }
