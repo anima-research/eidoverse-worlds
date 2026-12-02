@@ -50,7 +50,6 @@
  "test/server/vrm-ktx2-mark-test.ts": "needs a KTX2 encoder (toktx/ktx), which the gate hosts lack",
  "test/client/vrmic-probe.mjs": "Chromium probe: 10 fixed waits to turn into conditions; red on the CDP harness: FAIL in VR: given up after the 6000 ms try, not before — {\"settledAfter\":58534} || FAIL in VR: a head-locked note says permission is needed and when i",
  "test/water/fog-mask-check.ts": "Chromium probe: 1 fixed waits to turn into conditions",
- "test/water/gpu-test.ts": "Chromium probe: 1 fixed waits to turn into conditions; imports playwright itself with channel 'chrome' (the gate refuses it); MERGE into test/water/level-dive-check.ts",
  "test/water/level-underwater-check.ts": "Chromium probe: 5 fixed waits to turn into conditions; imports playwright itself with channel 'chrome' (the gate refuses it); MERGE into test/water/level-dive-check.ts",
  "test/client/xr-dropdown-probe.mjs": "Chromium probe: 6 fixed waits to turn into conditions",
  "test/client/xr-mirror-probe.mjs": "Chromium probe: red on the CDP harness: exit TIMEOUT",
@@ -69,7 +68,6 @@
  "test/client/sky-bake-time-probe.mjs": "red on windows-latest in #333's CI; green on Linux and macOS. Gate it again once a Windows lane is green.",
  "test/client/xr-debug-live-probe.mjs": "red on windows-latest in #333's CI (no WebGL context through launchBrowser); green on Linux and macOS. Gate it again once a Windows lane is green.",
  "test/client/htmlmesh-pick-probe.mjs": "red on windows-latest in #333's CI (no WebGL context through launchBrowser); green on Linux and macOS. Gate it again once a Windows lane is green.",
- "test/server/sfu-browser-probe.mjs": "a manual check over a real network (its header): needs BASE= a running server with VOICE_TRANSPORT=sfu and two real Chromium bodies; not a gate row",
  "test/server/object-lod-test.ts": "green (0 failed in 76 s, no encoder needed) but 8 fixed waits and 1 own poll loop to move onto wait.ts before it can be a row (#333 trim: hygiene counts them once gated)",
  "test/server/store-variants-test.ts": "green (0 failed in 30 s, no encoder needed) but 6 fixed waits and 1 own poll loop to move onto wait.ts before it can be a row (#333 trim)"
 }

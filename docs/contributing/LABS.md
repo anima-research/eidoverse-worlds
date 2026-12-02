@@ -46,3 +46,12 @@ SB_ARMS=sky bun test/labs/shaderbudget.lab.mjs --mutate-no-fall   # the sky's re
 
 Run it under a memory guard: headless Chromium renders on the CPU. A host whose Chromium has no WebGL 2 context marks
 every row n/a.
+
+## Manual checks
+
+Two checks need what a gate host doesn't have, so they live here and are run by hand:
+
+- `test/labs/sfu-browser.lab.mjs`: two real Chromium bodies through the SFU. It proves something only over a real
+  network (its header says why), so point it at a running `VOICE_TRANSPORT=sfu` server with `BASE=<url> KEY=<token>`.
+- `test/labs/water-gpu.lab.ts`: the water optics on WebGPU and WebGL in Chrome itself, against a water preview
+  (`WATER_PREVIEW_URL`, tools/water/README.md). A headless shell has no WebGPU device.
