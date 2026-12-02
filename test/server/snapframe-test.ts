@@ -75,7 +75,10 @@ const LOGS = mkdtempSync(join(tmpdir(), "snapframe-logs-"));
 const { port: PORT, proc: seq, dead, log: seqLog } = await startServer({ ...process.env, JOIN_TOKEN: TOKEN, SKIP_OPT_SWEEP: "1", WORLDS_DIR: WORLDS }, LOGS, { from: 8000 });
 let mcp: ReturnType<typeof Bun.spawn> | null = null;
 process.on("exit", () => { try { mcp?.kill(); } catch {} seq.kill(); });
-if (dead) { console.error(`FATAL: scratch sequencer never came up (its log: ${seqLog}.err)`); process.exit(2); }
+if (dead) {
+  const tail = (f: string) => { try { return readFileSync(f, "utf8").trim().split("\n").slice(-20).join("\n"); } catch { return ""; } };
+  console.error(`FATAL: scratch sequencer never came up. The end of its log:\n${tail(`${seqLog}.err`)}\n${tail(seqLog)}`); process.exit(2);
+}
 
 // fake renderer legs: each answers every snap with a 1×1 PNG. They record each
 // snap's view and frame, and any framing value also copied to the message's top
