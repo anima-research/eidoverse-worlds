@@ -35,7 +35,7 @@ const opt = (k: string) => { const i = argv.indexOf(`--${k}`); return i >= 0 ? a
 
 // [name, file (from the tree root), find, replace, cases that must turn red]
 const MUTANTS: [string, string, string, string, string[]][] = [
-  ["the authority checks a picture's or sound's src", "shared/protocol/authority/checks.js", 'if (t.tier === "bad") refuse("shape", `${at}.src: ${t.why}`, t.fix); }', "}", ["P2", "S1"]],
+  ["the authority checks a picture's or sound's src", "shared/protocol/authority/checks.js", 'if (t.tier === "bad") refuse("shape", `${at}.${f}: ${t.why}`, t.fix); }', "}", ["P2", "S1"]],
   ["a link must be https", "shared/mediasrc.js", "if (u.protocol !== 'https:') return", "if (false) return", ["P2", "M1"]],
   ["a link may not name an address or a local host", "shared/mediasrc.js", "if (/^\\[|^\\d+(\\.\\d+){3}$|^\\d+$|^0x/i.test(host) || !host.includes('.') || LOCAL.test(host) || /(^|[^0-9])\\d{1,3}([.-]\\d{1,3}){3}([^0-9]|$)/.test(host))", "if (false)", ["P2", "M1"]],
   ["an untrusted link is fetched only with the viewer's opt-in", "shared/mediasrc.js", "(t.tier === 'link' && allowUntrusted === true)", "(t.tier === 'link')", ["M2"]],
@@ -53,7 +53,7 @@ const MUTANTS: [string, string, string, string, string[]][] = [
   ["quoted escapes « »", "shared/text.js", ".replace(/«/g, '‹‹').replace(/»/g, '››')", "", ["W9"]],
   ["the translator maps practice into text", "tools/import-v1/translate-v1.js", "if (typeof v.practice === \"string\" && v.practice.trim()) out.text =", "if (false) out.text =", ["T1"]],
   ["the translator maps markedEntity into marks", "tools/import-v1/translate-v1.js", "if (typeof v.markedEntity === \"string\" && v.markedEntity) out.marks =", "if (false) out.marks =", ["T1"]],
-  ["the authority stamps a sound's t0", "shared/protocol/authority/followups.js", "const t0 = ctx.w.now(); ctx.notes.push({ id: o.id, component: \"sound\", field: \"t0\"", "return o; const t0 = ctx.w.now(); ctx.notes.push({ id: o.id, component: \"sound\", field: \"t0\"", ["S2", "S3", "S4"]],
+  ["the authority stamps a sound's t0", "shared/protocol/authority/followups.js", "const t0 = ctx.w.now(); ctx.notes.push({ id: o.id, component: o.comp, field: \"t0\"", "return o; const t0 = ctx.w.now(); ctx.notes.push({ id: o.id, component: o.comp, field: \"t0\"", ["S2", "S3", "S4"]],
   ["a resume restamps", "shared/protocol/authority/followups.js", "if (p && p.playing !== false && p.src === v.src && v.t0 !== undefined) return o;", "if (p && p.src === v.src && v.t0 !== undefined) return o;", ["S3"]],
   ["the play reaction", "shared/protocol/authority/use.js", "if (h?.kind === \"play\") { const cur = e.c.sound;", "if (false) { const cur = e.c.sound;", ["S4"]],
   ["near ≤ radius", "shared/protocol/authority/checks.js", "v.near > v.radius) refuse(\"bounds\"", "false) refuse(\"bounds\"", ["S5"]],
@@ -66,7 +66,7 @@ const MUTANTS: [string, string, string, string, string[]][] = [
   ["look-at's @-words are a closed list", "shared/protocol/authority/checks.js", "if (typeof T === \"string\" && T.startsWith(\"@\") && !LOOK_WORDS.includes(T)) refuse(", "if (false) refuse(", ["L2"]],
   ["look-at can't face itself or what rides it", "shared/protocol/authority/checks.js", "if (T === id || ancestors(s, T).includes(id)) refuse(\"loop\"", "if (false) refuse(\"loop\"", ["L2"]],
   ["one driver per node", "shared/protocol/authority/checks.js", "refuse(\"conflict\", `${node ? `${id}'s ${node}` : id} already turns by", "void (\"conflict\", `${node ? `${id}'s ${node}` : id} already turns by", ["L3"]],
-  ["a dynamic thing can't look-at", "shared/protocol/authority/checks.js", "if (isLookAt(comp) && e?.c.physics?.kind === \"dynamic\") refuse(\"conflict\"", "if (false) refuse(\"conflict\"", ["L3"]],
+  ["a dynamic thing can't look-at", "shared/protocol/authority/checks.js", "if (look && e?.c.physics?.kind === \"dynamic\") refuse(\"conflict\"", "if (false) refuse(\"conflict\"", ["L3"]],
   ["evalLookAt clamps to its limits", "shared/lookat.js", "const clamp = (x, lim) => (Array.isArray(lim) && lim.length === 2 ? Math.min(lim[1], Math.max(lim[0], x)) : x);", "const clamp = (x) => x;", ["L6"]],
   ["evalLookAt slews at speed", "shared/lookat.js", "const ang = qangle(from, want), step = Math.min(speed, 20 * Math.PI) * Math.max(0, dt);", "const ang = qangle(from, want), step = Infinity;", ["L6"]],
   ["evalLookAt: no heading straight above", "shared/lookat.js", "if (h < 1e-6) {", "if (false) {", ["L6"]],

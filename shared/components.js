@@ -28,7 +28,7 @@ export function canon(v) {
 import { sha256hex, sha256hexBytes } from './sha256.js';
 export { sha256hex, sha256hexBytes };
 
-const UNIT_OF = { vec3: 'vec3', bool: 'bool', number: 'num', int: 'num', string: 'text', array: 'json', object: 'json', ref: 'ref', refs: 'list', target: 'ref', axis: 'choice', any: 'json', people: 'list', person: 'ref' };
+const UNIT_OF = { vec2: 'json', vec3: 'vec3', bool: 'bool', number: 'num', int: 'num', string: 'text', array: 'json', object: 'json', ref: 'ref', refs: 'list', target: 'ref', axis: 'choice', any: 'json', people: 'list', person: 'ref' };
 const WIDGET_OF = { color: 'color', check: 'bool', enum: 'choice', ref: 'ref', text: 'text', num: 'num' };
 const AXIS_LETTERS = Object.keys(AXES);
 function paramsOf(card, hand = {}) {

@@ -62,7 +62,7 @@ import { DRIVE_VERBS } from "./authority/drive.js";
 export { drives, hullHit } from "./authority/drive.js";
 import { CAPACITY, CAPACITY_CEILING, capacityCheck } from "./authority/capacity.js";
 export { CAPACITY, CAPACITY_CEILING } from "./authority/capacity.js";
-import { isLookAt, isNum, nearMiss, restCheck, unknownKeys, valueCheck } from "./authority/checks.js";
+import { isNum, nearMiss, restCheck, unknownKeys, valueCheck } from "./authority/checks.js";
 export { schemaRefusal } from "./authority/checks.js";
 import { Admitted, REPAIR_COMP, SAY_MAX, admit, lacks, lockCheck, needWords, rateCheck, spokenOf } from "./authority/gate.js";
 export { keyKind, seniorOwnerOf } from "./authority/gate.js";
@@ -108,7 +108,8 @@ export function request(w, actor, verb, args = {}) {
       refuse("unsupported-feature", `'${verb}' belongs to the feature ${FEATURE_VERBS.get(verb)}, which this world hasn't declared`, "a world declares a feature in its genesis requires, or later by a governance requiresAdd; never after its first use");
     if (w.exists && verb !== "help" && verb !== "leave" && CTX.operator !== actor && isBanned(w, actor)) refuse("banned", `${said(actor)} is banned from this world`, "the moderator log says so; ask a moderator");
     w.changedQ = []; w.sayQ = []; w.heldQ = [];
-    if (h && w.exists) { CTX.work = { left: Infinity, until: Infinity, k: 0 }; restampEngine(w); settleSim(w); returnDue(w); CTX.work = { left: WORK_BUDGET.units, until: clockMs() + WORK_BUDGET.ms, k: 0 }; }
+    const own = !CTX.forking;
+    if (h && w.exists && own) { CTX.work = { left: Infinity, until: Infinity, k: 0 }; restampEngine(w); settleSim(w); returnDue(w); CTX.work = { left: WORK_BUDGET.units, until: clockMs() + WORK_BUDGET.ms, k: 0 }; }
     args = wire(args);
     const minted = h && w.exists ? placeholders(w, verb, args) : null; if (minted) args = minted.args;
     const { throughLock, expect, ...plain } = args;
@@ -119,7 +120,7 @@ export function request(w, actor, verb, args = {}) {
     if (verb === "create" && args.place) { const b2 = validate("place", { ...args.place, id: "x" }); if (b2) { const { code, reason, fix, ...rest } = b2; refuse(code, `place: ${reason}`, fix, rest); } }
     const r = h(w, actor, args);
     if (minted && r && (r.ok || r.dry)) r.ids = minted.ids;
-    drainAll(w);
+    if (own) drainAll(w);
     if (w.presenceDirty) { w.savePresence(); w.presenceDirty = false; }
     if (r && r.refused && !r.refused.fix) r.refused.fix = verbHelp(verb) ? `help {verb: '${verb}'} shows its arguments with examples` : "help lists every verb";
     if (r && r.refused) noteCode(r.refused.code);

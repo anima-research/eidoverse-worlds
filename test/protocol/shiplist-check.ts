@@ -59,7 +59,7 @@ const MUTANTS: [string, string, string | [string, string, string?][], string, st
   ["motion: rpm is taught", "shared/protocol/authority/checks.js", "if (\"rpm\" in v) refuse(\"schema\"", "if (false) refuse(\"schema\"", ["M2"]],
   ["motion: one speed", "shared/protocol/authority/checks.js", "if ((v.type === \"spin\" || v.type === \"orbit\") && v.degPerSec !== undefined && v.period !== undefined) refuse(", "if (false) refuse(", ["M2"]],
   ["motion: a path's points", "shared/protocol/authority/checks.js", "if (v.type === \"path\" && !(Array.isArray(v.points)", "if (false && !(Array.isArray(v.points)", ["M2"]],
-  ["motion: a part's enums", "shared/protocol/authority/checks.js", "for (const [f, allowed] of Object.entries(COMPONENTS[comp.split(\":\")[0]]?.enums ?? {})) if (obj", "for (const [f, allowed] of Object.entries(COMPONENTS[comp]?.enums ?? {})) if (obj", ["M2"]],
+  ["motion: a part's enums", "shared/protocol/authority/checks.js", "for (const [f, allowed] of Object.entries(def?.enums ?? {})) if (obj", "for (const [f, allowed] of Object.entries(COMPONENTS[comp]?.enums ?? {})) if (obj", ["M2"]],
   ["the orbit's period (the one rateOf the evaluator and the editor share)", "shared/protocol/names.js", "if (Number.isFinite(m?.period) && m.period > 0) return 360 / m.period;", "", ["M3"]],
   ["the importer: rpm → degPerSec", "tools/import-v1/translate-v1.js", "k === \"motion\" ? newMotion(v) : k === \"captions\"", "k === \"motion\" ? v : k === \"captions\"", ["M4"]],
   ["the editor's rate drops the period", "shared/descriptors.js", "clears: ['rpm', 'period']", "clears: ['rpm']", ["M5"]],
