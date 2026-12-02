@@ -48,11 +48,12 @@ const pill = (a: any, now: number) => { a.plate.update(1 / 60, now); return !!a.
 
 const t0 = performance.now();
 check("(setup) no frame yet: no pill", !pill(bo, t0));
-net._dispatch({ type: "typing", id: "bo", to: null });
-const t1 = performance.now();
+const t1 = performance.now(), clock = performance.now;
+performance.now = () => t1;
+try { net._dispatch({ type: "typing", id: "bo", to: null }); } finally { performance.now = clock; }
 check("a relayed typing frame puts the pill up over that body", pill(bo, t1), JSON.stringify({ until: bo.plate._typingUntil, typing: !!bo.plate.typing }));
-check("…and keeps it up for the frame's window (4 s)", pill(bo, t1 + 3900));
-check("…then takes it down when no frame renews it", !pill(bo, t1 + 4100));
+check("…and keeps it up for the frame's window (4 s)", pill(bo, t1 + 3999), bo.plate._typingUntil - t1);
+check("…then takes it down when no frame renews it", !pill(bo, t1 + 4000), bo.plate._typingUntil - t1);
 net._dispatch({ type: "typing", id: "bo", to: null, state: "mic" });
 check("a frame with state mic shows the mic pill", pill(bo, performance.now()) && bo.plate._typingState === "mic", bo.plate._typingState);
 net._dispatch({ type: "typing", id: "me", to: null });
