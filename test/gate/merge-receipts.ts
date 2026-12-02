@@ -1,6 +1,6 @@
 // test/gate/merge-receipts.ts — N shard receipts → one gate receipt, or a FAIL naming why they aren't the gate (a shard
 // missing or refused, a suite missing, twice or red, mixed heads). The rules are shard.ts merge; shard-check.ts holds the rows.
-//   bun test/gate/merge-receipts.ts --of 4 --out gate-receipt-<os>.json <receipt.json | dir>…
+//   bun test/gate/merge-receipts.ts --of N --out gate-receipt-<os>.json <receipt.json | dir>…
 import fs from "node:fs";
 import path from "node:path";
 import { spawnSync } from "node:child_process";

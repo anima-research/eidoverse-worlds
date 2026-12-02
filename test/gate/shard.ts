@@ -1,6 +1,6 @@
 // test/gate/shard.ts — the gate split over N CI jobs: which suites shard I/N runs (1-based: 1/6 … 6/6), and whether
 // N shard receipts add up to the gate (merge-receipts.ts). Suites are LPT bin-packed by suite-times.json, by the times of the
-// OS the shard runs on (party-probe is ~11 min on Linux and ~50 s on Windows); a time only moves a suite between shards,
+// OS the shard runs on (water-cross is ~4 min on Linux and ~17 s on Windows); a time only moves a suite between shards,
 // never in or out of the gate. shard-check.ts holds the rows.
 //   bun test/gate/shard.ts --times <receipt.json | dir>…   rewrite suite-times.json from shard receipts (a dir is walked for *.json): each OS's median of each suite that passed
 //   bun test/gate/shard.ts --fetch-times [runs]           the same from the shard receipts of the last [8] green protocol-gate runs upstream (gh)

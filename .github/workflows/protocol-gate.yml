@@ -26,8 +26,8 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, macos-latest, windows-latest]
-        # `of` shards per OS, from each OS's own suite work (green runs 11-26: Windows ~68 min, Linux ~56, macOS ~49): the
-        # slowest shard is then ~12 min on each, and stays above the longest suite (Linux's party-probe, ~11 min). macOS
+        # `of` shards per OS, from each OS's own suite work (main at 9e5b7375a: Windows ~56 min, macOS ~43, Linux ~40): the
+        # slowest shard is then ~9, ~11 and ~7 min, and stays above the longest suite (shiplist-probe, ~4 min). macOS
         # stays at 4 of a free plan's 5 concurrent macOS jobs; 16 jobs in all, under its 20. `of` is also the gate job's
         # below and --of there: shard-check W1 holds the two matrices to each other, and a mismatch fails the merge anyway
         shard: [1, 2, 3, 4, 5, 6]
