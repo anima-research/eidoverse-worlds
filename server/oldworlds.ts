@@ -39,8 +39,8 @@ const APPROVAL = "The dry run writes nothing: it prints what the translation wou
 const KEPT_IN_PLACE = "It keeps its name, so links to it keep working; the original log is kept untouched beside it as log.original.jsonl.";
 const KEPT = "the original log is kept untouched; translate into a new name, then point links at it (or rename the directories)";
 
-/** A shell word as typed (a directory with spaces or quotes is single-quoted). */
-export const shellWord = (s: string): string => (/^[\w/.,:@%+=~-]+$/.test(s) ? s : `'${s.replace(/'/g, `'\\''`)}'`);
+/** A shell word as typed (a directory with spaces, quotes or a ~ is single-quoted). */
+export const shellWord = (s: string): string => (/^[\w/.,:@%+=-]+$/.test(s) ? s : `'${s.replace(/'/g, `'\\''`)}'`);
 
 /** The head of every operator-repair bind command an upgrade report advises. */
 export const OPERATOR_BIND = "bun tools/operator/operator-repair.ts bind ";
