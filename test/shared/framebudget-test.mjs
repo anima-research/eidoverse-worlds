@@ -150,7 +150,8 @@ delete globalThis.requestAnimationFrame;
   fb.tick(990000); await fb.nextFrame();
   ok('hidden + live loop: nextFrame rides rAF (the session clock)', rafCalls === 1, String(rafCalls));
   const realNow = performance.now; const aMinuteSinceTheLastTick = () => realNow.call(performance) + 60_000;
-  performance.now = aMinuteSinceTheLastTick; rafCalls = 0; await fb.nextFrame(); performance.now = realNow;
+  performance.now = aMinuteSinceTheLastTick; rafCalls = 0;
+  try { await fb.nextFrame(); } finally { performance.now = realNow; }
   ok('hidden + stopped loop: a timeout stands in (rAF is suspended in a hidden tab)', rafCalls === 0, String(rafCalls));
   delete globalThis.document; delete globalThis.requestAnimationFrame; }
 
