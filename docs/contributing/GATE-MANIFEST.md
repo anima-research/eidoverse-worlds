@@ -490,6 +490,7 @@ time.
 | body-state | main | `test/mcpl/body-state-test.ts` | bun | 8 s | 180 s |
 | body-runtime | main | `test/client/body-runtime-test.ts` | bun | 0.5 s | 180 s |
 | glb2vrm | main | `test/shared/glb2vrm-test.ts` | bun | 1 s | 180 s |
+| import-tripo-avatar | main | `test/shared/import-tripo-avatar-test.ts` | bun | ? | 300 s |
 | vrmheight | main | `test/server/vrmheight-test.ts` | bun | 0.6 s | 180 s |
 | shape-attach | main | `test/shared/shape-attach-test.ts` | bun | 0.7 s | 180 s |
 | shape-physics | main | `test/shared/shape-physics-test.ts` | bun | 0.7 s | 180 s |
