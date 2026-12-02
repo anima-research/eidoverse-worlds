@@ -219,10 +219,11 @@ mica?.dispatchEvent(new Event("dblclick", { bubbles: true }));
 check("double-clicking a name puts a mention of them in the compose box, and opens no tab", inpM.value === "@mica " && tabLabels().join("|") === "all|mentions|system", JSON.stringify({ v: inpM.value, tabs: tabLabels() }));
 
 // ...but not your own row
-const selfRow = rows2().find((r: any) => r.classList.contains("self")) as HTMLElement;
+const selfRow = rows2().find((r: any) => r.dataset.name === "me") as HTMLElement;
+check("the setup: your own row is listed and marked as yours", !!selfRow && selfRow.classList.contains("self"), selfRow?.className ?? "no row named me");
 inpM.value = "";
 selfRow?.dispatchEvent(new Event("dblclick", { bubbles: true }));
-check("double-clicking YOURSELF does nothing", inpM.value === "", JSON.stringify(inpM.value));
+check("double-clicking YOURSELF does nothing", !!selfRow && inpM.value === "", JSON.stringify(inpM.value));
 
 // SORTING: `mentions` shows the lines that name you; `all` shows the room
 const visible = () => [...log().children].filter((l: any) => !l.classList.contains("filtered"));
