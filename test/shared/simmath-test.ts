@@ -74,7 +74,7 @@ console.log("\nedges and identities:");
     [710, "0x7ff0000000000000"], [-745, "0x1"], [-745.1332191019411, "0x1"], [-745.2, "0x0"], [-745.3, "0x0"],
   ];
   const off = EDGES.filter(([x, want]) => bits(x) !== want).map(([x, want]) => `expT(${x}) ${bits(x)}, want ${want}`);
-  check("expT's bits at its overflow and underflow cutoffs", off.length === 0, off.join("; "));
+  check("expT returns exactly the pinned bits at its overflow and underflow cutoffs", off.length === 0, off.join("; "));
   check("NaN in → NaN out", Number.isNaN(sinT(NaN)) && Number.isNaN(cosT(Infinity)) && Number.isNaN(atan2T(NaN, 1)));
   check("atan2T quadrants: (1,1)=π/4-ish, (0,-1)=π, (-1,0)=-π/2-ish, origin=0",
     Math.abs(atan2T(1, 1) - PI / 4) < 1e-15 && atan2T(0, -1) === PI

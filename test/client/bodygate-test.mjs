@@ -34,7 +34,7 @@ const phasesOf = (name) => works.find((w) => w.label === `glb ${name}`)?.phases 
 
 console.log('UNARMED');
 check('starts unarmed and closed', !bodyGateArmed() && !bodyGateOpen());
-{ const v = await settledNow(awaitBodyGate(5000)); check('unarmed: the wait resolves at once', v === 'unarmed', show(v)); }
+{ const v = await settledNow(awaitBodyGate(5000)); check('When the body gate is not armed, a wait on it ends at once', v === 'unarmed', show(v)); }
 { const scene = await loadGLB('eidoverse/assets/models/unarmed.glb');
   check('the model loads', !!scene?.isObject3D, String(scene));
   const ph = phasesOf('unarmed');
@@ -50,7 +50,7 @@ check('armBodyGate arms', bodyGateArmed() && !bodyGateOpen());
   const before = await settledNow(p);
   asked.forEach((t) => t.fn());
   const v = await settledNow(p);
-  check('armed + stuck: the wait times out at its cap, not before',
+  check('If an armed body gate never opens, each wait on it runs to its time limit',
     asked.length === 1 && asked[0].ms === 120 && before === NOW && v === 'timeout',
     `timers asked ${asked.map((t) => t.ms).join(',') || 'none'}; before the cap: ${show(before)}; at the cap: ${show(v)}`); }
 check('a timed-out wait does not open the gate', !bodyGateOpen());
@@ -59,14 +59,14 @@ await tryUntil('the armed load reaches a phase past download', () => phasesOf('a
 const before = phasesOf('armed').slice();
 check('bytes arrived, parse is HELD in body-first', before.includes('body-first') && !before.includes('parse') && !before.includes('queued'), before.join('>'));
 { const p = awaitBodyGate(5000); const before = await settledNow(p); releaseBodyGate('test'); const v = await settledNow(p);
-  check('release resolves a pending wait as open', before === NOW && v === 'open', `before release: ${show(before)}; after: ${show(v)}`); }
+  check('Opening the body gate ends any wait that is still pending on it', before === NOW && v === 'open', `before release: ${show(before)}; after: ${show(v)}`); }
 { const scene = await held; const after = phasesOf('armed');
   check('release lets the held parse proceed and the model resolve', !!scene?.isObject3D && after.indexOf('body-first') < after.indexOf('parse'), after.join('>')); }
 
 console.log('OPEN');
 check('released once → open', bodyGateOpen());
 releaseBodyGate('again'); check('a second release is a no-op', bodyGateOpen());
-{ const v = await settledNow(awaitBodyGate(5000)); check('open: later waits resolve at once', v === 'open', show(v)); }
+{ const v = await settledNow(awaitBodyGate(5000)); check('Once the body gate is open, every later wait on it ends at once', v === 'open', show(v)); }
 { const scene = await loadGLB('eidoverse/assets/models/open.glb');
   check('an open gate is not waited on', !!scene?.isObject3D && !phasesOf('open').includes('body-first'), phasesOf('open').join('>')); }
 

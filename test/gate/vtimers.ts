@@ -10,7 +10,7 @@ type Timer = { at: number; id: number; fn: (...a: unknown[]) => unknown; a: unkn
 /** `stallMs`: a real-time watchdog, re-armed at every step; a step that takes longer prints `FAIL <name>: …` and exits 1.
  *  `capMs`: how far one runUntil or drive may move the clock before it gives up. */
 export function virtualTimers({ name = "virtual clock", performanceNow = true, stallMs = 3000, capMs = 600_000 } = {}) {
-  let now = 0, nextId = 0, step = "installing";
+  let now = 0, nextId = 0, step = "installing the clock";
   const timers = new Map<number, Timer>();
   let onStep: () => void = () => {};
   let dog: ReturnType<typeof setTimeout> | null = null;
@@ -18,7 +18,7 @@ export function virtualTimers({ name = "virtual clock", performanceNow = true, s
     step = what;
     if (dog) realClearTimeout(dog);
     dog = realSetTimeout(() => {
-      console.log(`  FAIL ${name}: no progress for ${stallMs} ms of real time since ${step} (virtual t=${now} ms)\n\nHUNG`);
+      console.log(`  FAIL ${name}: the test made no progress for ${stallMs} ms of real time. Its last step was ${step}, at virtual time ${now} ms.\n\nHUNG`);
       process.exit(1);
     }, stallMs);
     (dog as { unref?: () => void }).unref?.();
@@ -32,12 +32,12 @@ export function virtualTimers({ name = "virtual clock", performanceNow = true, s
     if (!t || t.at > end) return false;
     timers.delete(t.id); now = Math.max(now, t.at);
     t.fn(...t.a);
-    await settle(`a timer due at ${t.at} ms ran`);
+    await settle(`running a timer due at ${t.at} ms`);
     return true;
   }
   async function until(pred: () => boolean, limit = capMs): Promise<boolean> {
     const end = now + limit;
-    await settle("waiting on a condition");
+    await settle("waiting for a condition");
     while (!pred() && await fireNext(end));
     return !!pred();
   }
@@ -51,7 +51,7 @@ export function virtualTimers({ name = "virtual clock", performanceNow = true, s
       }) as unknown as typeof setTimeout;
       globalThis.clearTimeout = ((id: number) => { timers.delete(id); }) as typeof clearTimeout;
       if (performanceNow) performance.now = () => now;
-      kick("the suite's own steps");
+      kick("a step of the suite's own");
     },
     /** Called after every step, between tasks (a frame sampler hangs here). */
     onStep(fn: () => void) { onStep = fn; },
@@ -60,9 +60,9 @@ export function virtualTimers({ name = "virtual clock", performanceNow = true, s
     /** Steps timer by timer until `pred` holds; false when no timer is left or `limit` ms of clock have passed. */
     runUntil: until,
     /** Steps the clock until `p` settles, then returns it; throws NeverSettles when it can't. */
-    async drive<T>(p: Promise<T>, what = "a promise"): Promise<T> {
+    async drive<T>(p: Promise<T>, what = "A promise"): Promise<T> {
       let done = false; p.then(() => { done = true; }, () => { done = true; });
-      if (!await until(() => done)) throw new NeverSettles(`${what} never settles: ${timers.size ? `still pending after ${capMs} ms of clock` : "no timer is left to run"} (t=${now} ms)`);
+      if (!await until(() => done)) throw new NeverSettles(`${what} never finished, ${timers.size ? `and was still waiting after ${capMs} ms of virtual time` : "because no timer was left to run"} (virtual time ${now} ms).`);
       return p;
     },
     /** Stops the watchdog (a suite calls this before its summary). */

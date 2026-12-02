@@ -102,7 +102,7 @@ console.log("socket anchor (B1)");
   check("absent → legacy-root", socketAnchor({ name: "seat", body: {} }) === "legacy-root");
   check("another anchor (hips) → legacy-root", socketAnchor({ name: "seat", body: { anchor: "hips" } }) === "legacy-root");
   check("body.anchor surface → surface (D14: the anchor enum, one field)", socketAnchor({ name: "seat", body: { anchor: "surface" } }) === "surface");
-  check("a station's own anchor surface → surface", socketAnchor({ anchor: "surface" }) === "surface" && socketAnchor({ anchor: "hips" }) === "legacy-root");
+  check("A seat station can set its own anchor. If it sets surface, the seat uses the surface anchor, and if it sets hips, the seat uses legacy-root", socketAnchor({ anchor: "surface" }) === "surface" && socketAnchor({ anchor: "hips" }) === "legacy-root");
   check("typo/nonsense never becomes surface", socketAnchor({ body: { anchor: "Surface" } }) === "legacy-root" && socketAnchor({ body: { anchor: 1 as any } }) === "legacy-root");
   check("the old sibling spelling (seatAnchor) is not read: one field, never two", socketAnchor({ seatAnchor: "surface", body: {} } as any) === "legacy-root");
   check("no socket at all → legacy-root", socketAnchor(undefined) === "legacy-root");

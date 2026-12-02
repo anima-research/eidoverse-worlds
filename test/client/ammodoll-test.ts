@@ -605,7 +605,7 @@ console.log('\nsloped terrain (the ground follows the field):');
     }
   }
   setTerrain(null);
-  check('each sloped-field doll settled lying on the grade', !fell.includes('^ not down'), fell.join(' | '));
+  check('A doll dropped on the slope comes to rest lying on the ground', !fell.includes('^ not down'), fell.join(' | '));
   check('no joint rests buried in a sloped field', bad.length === 0, bad.slice(0, 6).join(' '));
 }
 
@@ -642,7 +642,7 @@ console.log('\nface-plant (the skull keeps the face out of the floor):');
       notProne.push(`${rig.name}(settled ${rd.done && rd.settledFor > 0}, hips ${(rd.p.hips.y * 100).toFixed(0)}cm, torso rise ${lying.toFixed(2)}, head ahead ${ahead.toFixed(2)})`);
     if (clear < H * 0.045) bad.push(`${rig.name}(head at ${(clear * 100).toFixed(1)}cm, bar ${(H * 4.5).toFixed(1)}cm)`);
   }
-  check('each face-first doll settled lying down', notProne.length === 0, notProne.join(' '));
+  check('A doll shoved onto its face comes to rest lying down', notProne.length === 0, notProne.join(' '));
   check('a face-first fall rests the head clear of the floor', bad.length === 0, bad.join(' '));
 }
 

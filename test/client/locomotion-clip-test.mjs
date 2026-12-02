@@ -102,7 +102,7 @@ check('nothing claims the body → idle', selectClip({}).clip === 'idle');
         posture: pose === 'lie' ? 'lie' : pose ? 'sit' : null, seat: pose === 'sitchair' ? { chair: true } : pose ? {} : null }).clip;
       if (got !== want) wrong.push(`${claims.filter(Boolean).join('+')} → ${got}, want ${want}`);
     }
-  check('every combination of claims goes to the highest-ranked one', wrong.length === 0, wrong.slice(0, 4).join('; '));
+  check('For every combination of claims, the avatar plays the clip of the highest-ranked claim', wrong.length === 0, wrong.slice(0, 4).join('; '));
 }
 
 // ---- a sized body: the controller scales the stride (shared/mover.js walkSpeed: walk 1.55·u, run 4.0·u), so the walk/run split is in

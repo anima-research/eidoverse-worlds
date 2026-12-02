@@ -117,7 +117,7 @@ try {
     const planMs = performance.now() - t0, probes = navStats.probes - n0, tested = touches - c0;
     check("open ground keeps the single straight leg walk_to always walked", legs.length === 1, JSON.stringify(legs));
     check("...and planning it is cheap (few probes of the colliders)", probes < OPEN_PROBES, `${probes} probes, ${planMs.toFixed(0)}ms`);
-    check("...each probe cheap too (few collider entries read)", tested > 0 && tested < OPEN_READS, `${tested} reads for ${probes} probes`);
+    check("On the walk across open ground, each probe reads only a few collider entries", tested > 0 && tested < OPEN_READS, `${tested} reads for ${probes} probes`);
     await p;
   }
   {
@@ -128,7 +128,7 @@ try {
     // what one plan holds the process's event loop for (every agent in it waits), counted in probes of the colliders
     check("planning the longest route here (outside → door → stair → upper floor) is a bounded search, far inside the refusal budget",
       probes < LONG_PROBES && probes < NAV_MAX_PROBES, `${probes} probes, ${planMs.toFixed(0)}ms`);
-    check("...and those probes read a bounded number of collider entries", tested > 0 && tested < LONG_READS, `${tested} reads for ${probes} probes`);
+    check("On the long route, the probes read a limited number of collider entries in total", tested > 0 && tested < LONG_READS, `${tested} reads for ${probes} probes`);
     const legs = [a.target, ...a.legs].filter(Boolean);
     check("...and is a handful of legs, not a cell-by-cell staircase", legs.length >= 3 && legs.length <= 12, `${legs.length} legs`);
     await p;

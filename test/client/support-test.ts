@@ -131,7 +131,7 @@ fitSupportBox('deck', [-3, 1.85, -3], [3, 2, 3], { position: [0, 0, 0] });
     v.push(0.5, 0, 0);
   }
   const seeded: any = new Ragdoll(av, null, av.restBonePositions(), { j: names, p, v });
-  check('the handover seed is where the sim starts, in world y', names.every((j: string, i: number) =>
+  check('The ragdoll starts where the handover seed puts it, at the seed\'s own height', names.every((j: string, i: number) =>
     Math.abs(seeded.p[j].y - p[i * 3 + 1]) < 1e-9), `hips y=${seeded.p.hips?.y}`);
   const rd = run(av, null, { j: names, p, v });
   const low = lowest(rd);

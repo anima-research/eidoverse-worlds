@@ -237,7 +237,7 @@ function transformS(e:any,x:number,z:number):[number,number] {
   const b=agent(); b.entities.set("sealed",entity(sealed,"sealed")); b.pos={x:.5,y:0,z:-3};
   const old=b.walkTo(-3,-3,true);
   const first=(b as any).target;
-  check(first?.x===-3&&first?.z===-3,"(setup) the first walk is under way when the sealed one replaces it",first);
+  check(first?.x===-3&&first?.z===-3,"Setup: the first walk is already heading for its target when the sealed walk replaces it",first);
   const result=await walk(b,[3.5,.5]);
   check(!result.arrived && !(await old) && !(b as any).target && !(b as any).legs.length,"refused replacement settles both walks and clears old target/legs");
   const before=[b.pos.x,b.pos.z]; (b as any).tick();

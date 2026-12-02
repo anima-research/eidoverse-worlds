@@ -25,7 +25,7 @@ mock.module(lib('render/framebudget.js'), () => ({ ask: () => true, spent() {}, 
 const sb = await import('../../client/lib/sky/sky_baked.js');
 const si = await import('../../client/lib/sky/sky_interim.js');
 
-console.log('the live domes held out of the scene (sky_baked.js)');
+console.log('In a headset, sky_baked.js hides the live cloud domes until the baked sky is ready.');
 {
   const parent = new THREE.Group(); scene.add(parent);
   const other = new THREE.Group(); scene.add(other);
@@ -35,47 +35,47 @@ console.log('the live domes held out of the scene (sky_baked.js)');
   const home = () => domes[0].parent === parent && domes[1].parent === other;
 
   const held = sb.holdLiveDomes(api);
-  check('a hold takes every live dome out of the scene', held === true && domes.every((d) => !d.parent) && sb.liveDomesHeld(),
+  check('A hold removes every live cloud dome from the scene', held === true && domes.every((d) => !d.parent) && sb.liveDomesHeld(),
     { held, parents: domes.map((d) => d.parent?.uuid ?? null), flag: sb.liveDomesHeld() });
-  check('holding twice is a no-op', sb.holdLiveDomes(api) === false && domes.every((d) => !d.parent));
+  check('Holding the cloud domes again has no further effect', sb.holdLiveDomes(api) === false && domes.every((d) => !d.parent));
   sb.releaseLiveDomes();
-  check('release puts every dome back, each under its own parent', home() && !sb.liveDomesHeld(),
+  check('A release puts each cloud dome back under its old parent object', home() && !sb.liveDomesHeld(),
     { parents: domes.map((d) => d.parent === parent ? 'parent' : d.parent === other ? 'other' : d.parent?.type ?? null) });
   sb.releaseLiveDomes();
-  check('…exactly once (a second release adds nothing)', parent.children.length === 1 && other.children.length === 1,
+  check('After a second release, each cloud dome is still in the scene only once', parent.children.length === 1 && other.children.length === 1,
     { parent: parent.children.length, other: other.children.length });
 
   sb.holdLiveDomes(api); sb.detachBakedDome();
-  check('a teardown while held restores them, so the disposal pass finds them', home() && !sb.liveDomesHeld());
+  check('Tearing down the sky returns any held cloud domes, so the teardown can dispose of them', home() && !sb.liveDomesHeld());
 
   sb.holdLiveDomes(api);
   const taken = sb.takeHeldDomes();
-  check('taking the held domes hands them back without re-adding them', taken.length === 2 && taken.every((d) => domes.includes(d))
+  check('Taking the held cloud domes returns them without adding them to the scene', taken.length === 2 && taken.every((d) => domes.includes(d))
     && domes.every((d) => !d.parent) && !sb.liveDomesHeld(), { taken: taken.length });
   parent.add(domes[0]); other.add(domes[1]);
 
   parent.remove(domes[0]); other.remove(domes[1]);
-  check('nothing live to hold: the hold declines', sb.holdLiveDomes(api) === false && !sb.liveDomesHeld());
+  check('When no live cloud dome is in the scene, there is nothing to hold, and the hold does nothing', sb.holdLiveDomes(api) === false && !sb.liveDomesHeld());
   parent.removeFromParent(); other.removeFromParent();
 }
 
-console.log('the stand-in gradient announces itself (sky_interim.js)');
+console.log('The stand-in gradient sky in sky_interim.js announces when it shows and hides.');
 {
   const told = () => events.filter(([ev]) => ev === 'sky-interim').map(([, v]) => v);
   events.length = 0;
   si.hideInterimSky();
-  check('hiding a gradient never shown says nothing', told().length === 0, told());
+  check('Hiding the gradient before it was ever shown sends no event', told().length === 0, told());
   const zen = new THREE.Vector3(0.1, 0.2, 0.6), hor = new THREE.Vector3(0.7, 0.7, 0.8);
   si.showInterimSky({ zenith: { value: zen }, horizon: { value: hor } });
   const mesh = si.interimSkyObject();
-  check('show puts the gradient in the scene and announces true', si.interimSkyShown() && mesh?.parent === scene
+  check('Showing the gradient adds it to the scene and sends the event true', si.interimSkyShown() && mesh?.parent === scene
     && JSON.stringify(told()) === '[true]', told());
   si.showInterimSky({ zenith: { value: zen }, horizon: { value: hor } });
-  check('…once (a second show while up says nothing more)', JSON.stringify(told()) === '[true]', told());
+  check('Showing the gradient again sends no second event', JSON.stringify(told()) === '[true]', told());
   si.hideInterimSky();
-  check('hide takes it out and announces false', !si.interimSkyShown() && !mesh.parent && JSON.stringify(told()) === '[true,false]', told());
+  check('Hiding the gradient removes it from the scene and sends the event false', !si.interimSkyShown() && !mesh.parent && JSON.stringify(told()) === '[true,false]', told());
   si.hideInterimSky();
-  check('…once (a second hide says nothing more)', JSON.stringify(told()) === '[true,false]', told());
+  check('Hiding the gradient again sends no second event', JSON.stringify(told()) === '[true,false]', told());
 }
 
 S.done();

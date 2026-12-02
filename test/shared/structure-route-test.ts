@@ -106,9 +106,9 @@ const ROWS: Row[] = [
     return { name: `axis ${axis} ${kind ?? "solid"}: ${open ? "passable" : "refused"}`, ...t, expect: open ? "route" : { blocked: NO_PATH } };
   })),
 ];
-console.log("0. the oracle");
-check(!valid(wall, [[1, .2], [1, .8]]) && !valid(wall, [[1, -1], [1, 2]]), "a leg along a wall's line, through its span, crosses it");
-check(valid(wall, [[1, 1], [1, 1.5]]) && valid(wall, [[1, -.5], [1, 0]]), "a leg along a wall's line that only touches its end does not");
+console.log("0. These rows test the route checker.");
+check(!valid(wall, [[1, .2], [1, .8]]) && !valid(wall, [[1, -1], [1, 2]]), "If a path runs along a wall's line and overlaps the wall, it crosses the wall");
+check(valid(wall, [[1, 1], [1, 1.5]]) && valid(wall, [[1, -.5], [1, 0]]), "If a path runs along a wall's line and only meets the wall's end, it does not cross the wall");
 console.log("1. the route table");
 for (const row of ROWS) {
   const ctx = prepareRouteLocal(planStructure(row.data), row.basis ?? flat());
@@ -158,7 +158,7 @@ const fieldPlan = planStructure({ levels: [{ y: 0, tiles: [], walls: field, aper
 check(paddedCells(fieldPlan) === ROUTE_MAX_CELLS, "the worst-case field is padded to exactly the limit");
 const worst = prepareRouteLocal(fieldPlan, flat()).route(-.5, -.5, 63.5, 63.5);
 check(worst.kind === "blocked" && NO_PATH.test(worst.reason) && worst.reason.endsWith("pick a destination you can reach through an opening"),
-  `a search of every cell at the limit, among ${field.length} walls, is refused as no path: ${worst.reason}`);
+  `With ${field.length} walls, a search of all ${ROUTE_MAX_CELLS} cells at the limit finds no path: ${worst.reason}`);
 {
   const wallCheck = prepareWallCheck(fieldPlan, flat());
   let clears = 0, examined = 0;
@@ -170,9 +170,9 @@ check(worst.kind === "blocked" && NO_PATH.test(worst.reason) && worst.reason.end
   const cells = terrainCells(fieldPlan, flat().heightAt, ROUTE_STEP_METRES);
   const again = routeLevel(cells, fieldPlan.grid, [-.5, -.5], [63.5, 63.5], true, counted, { bounds: routeGeometryFor(fieldPlan).bounds });
   check(again.reason === worst.reason && clears > ROUTE_MAX_CELLS && clears <= 10 * ROUTE_MAX_CELLS,
-    `that search tests at most ten wall crossings per cell at the limit: ${clears} for ${ROUTE_MAX_CELLS} cells`);
+    `At the limit, the search tests at most ten wall crossings per cell: ${clears} for ${ROUTE_MAX_CELLS} cells`);
   check(examined > 0 && examined <= 4 * clears,
-    `...and each crossing examines the few walls near it, not all ${field.length}: ${examined} wall examinations for ${clears} crossings`);
+    `Each crossing looks at the few walls near it, not all ${field.length}: ${examined} wall checks for ${clears} crossings`);
 }
 
 // ---- 3. support bases: the crossing height is the terrain AT the crossing, and the band is the feet-to-step band
