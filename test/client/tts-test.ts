@@ -349,7 +349,7 @@ console.log("\n— a burst: twelve lines queued at once all drain —");
   synthDelay = 5;
 }
 
-console.log("\n— voicestore: identity is digests —");
+console.log("\n— voicestore: a voice is known by the digests of its files —");
 {
   const store = await import("../../client/lib/audio/voicestore.js");
   const onnx = new File([new Uint8Array(1024).fill(1)], "voice.onnx");
@@ -375,7 +375,7 @@ console.log("\n— voicestore: identity is digests —");
     idA.id !== idC.id && idA.modelSha256 === idC.modelSha256 && idA.configSha256 !== idC.configSha256);
 }
 
-console.log("\n— voicestore: remember, list, open and forget, on an IndexedDB stub —");
+console.log("\n— voicestore: remember, list, open and forget run on a stand-in for IndexedDB —");
 {
   // The browser boundary: an IndexedDB with object stores keyed by explicit keys, whose open request and transactions
   // complete on a later task, as the real ones do. `refuse` makes open() throw, as a private-browsing profile's does.
@@ -412,9 +412,9 @@ console.log("\n— voicestore: remember, list, open and forget, on an IndexedDB 
     },
   };
   const store = await import("../../client/lib/audio/voicestore.js");
-  check("canRemember: no file picker here, so nothing to remember", store.canRemember() === false);
+  check("canRemember is false here, because this page has no file picker.", store.canRemember() === false);
   (window as Record<string, unknown>).showOpenFilePicker = async () => [];
-  check("canRemember: IndexedDB and a file picker", store.canRemember() === true);
+  check("canRemember is true once the page has IndexedDB and a file picker.", store.canRemember() === true);
   const handle = (name: string, state = "granted") => ({ name, queryPermission: async () => state, getFile: async () => new File(["x"], name) });
   const realNow = Date.now;
   let clock = 1_000; Date.now = () => clock;
@@ -422,26 +422,26 @@ console.log("\n— voicestore: remember, list, open and forget, on an IndexedDB 
   clock = 2_000;
   const savedB = await store.rememberVoice("id-b", "ben", [handle("ben.onnx"), handle("ben.onnx.json")]);
   const two = await store.listVoices();
-  check("remember: two voices stored, listed newest first with their names, handles and identity",
+  check("Two remembered voices are listed newest first, with their names, file handles and identity.",
     savedA === true && savedB === true && two.map((v: { id: string }) => v.id).join() === "id-b,id-a" && two[1].name === "amy" && two[1].handles.length === 2 && two[1].identity?.id === "id-a",
     JSON.stringify(two.map((v: { id: string; name: string }) => [v.id, v.name])));
   const files = await store.openVoice(two[1]);
-  check("open: a remembered voice with read permission opens as its files", files.map((f: File) => f.name).join() === "amy.onnx,amy.onnx.json", files.map((f: File) => f.name).join());
+  check("With read permission, opening a remembered voice gives back its files.", files.map((f: File) => f.name).join() === "amy.onnx,amy.onnx.json", files.map((f: File) => f.name).join());
   clock = 3_000;
   await store.rememberVoice("id-a", "amy renamed", [handle("amy.onnx"), handle("amy.onnx.json")]);
   const again = await store.listVoices();
-  check("remember: the same id again replaces its entry (and is now the newest)", again.map((v: { id: string }) => v.id).join() === "id-a,id-b" && again[0].name === "amy renamed",
+  check("Remembering the same id again replaces the old entry, and it becomes the newest.", again.map((v: { id: string }) => v.id).join() === "id-a,id-b" && again[0].name === "amy renamed",
     JSON.stringify(again.map((v: { id: string; name: string }) => [v.id, v.name])));
-  check("remember: no handles stores nothing", (await store.rememberVoice("id-c", "cal", [])) === false && (await store.listVoices()).length === 2);
+  check("A voice with no file handles is not stored.", (await store.rememberVoice("id-c", "cal", [])) === false && (await store.listVoices()).length === 2);
   const forgot = await store.forgetVoice("id-a");
   const left = await store.listVoices();
-  check("forget: the voice is gone and the other stays", forgot === true && left.map((v: { id: string }) => v.id).join() === "id-b", JSON.stringify(left.map((v: { id: string }) => v.id)));
+  check("Forgetting a voice removes it and keeps the other one.", forgot === true && left.map((v: { id: string }) => v.id).join() === "id-b", JSON.stringify(left.map((v: { id: string }) => v.id)));
   Date.now = realNow;
   refuse = true;
   const warn = console.warn; console.warn = () => {};
   const refused = { remember: await store.rememberVoice("id-d", "dee", [handle("d.onnx")]), forget: await store.forgetVoice("id-b") };
   console.warn = warn;
-  check("an IndexedDB that refuses: remember and forget answer false and do not throw", refused.remember === false && refused.forget === false, JSON.stringify(refused));
+  check("When IndexedDB refuses to open, remember and forget return false and do not throw.", refused.remember === false && refused.forget === false, JSON.stringify(refused));
   delete (globalThis as Record<string, unknown>).indexedDB;
   delete (window as Record<string, unknown>).showOpenFilePicker;
 }
@@ -466,7 +466,7 @@ console.log("\n— sidetone: the tts slider moves only what you hear of yourself
   vc.setVolume("tts", 1);
 }
 
-console.log("\n— negative control: the speech read the rows above use can read false —");
+console.log("\n— negative control: the speech check used above can also come out false —");
 {
   const playOut = async (line: string) => {
     written.length = 0;
@@ -475,11 +475,11 @@ console.log("\n— negative control: the speech read the rows above use can read
     return { queued, frames: written.length, speech: speechFrames() };
   };
   const voiced = await playOut("control");
-  check("control: a voiced line reads as speech on the wire", voiced.queued === true && voiced.speech > 0, JSON.stringify(voiced));
+  check("Control: for a voiced line, the check finds speech on the wire.", voiced.queued === true && voiced.speech > 0, JSON.stringify(voiced));
   const silentAsked: string[] = [];
   tts.setTtsSource(async (text: string) => { silentAsked.push(text); return { pcm: new Int16Array(1000), sampleRate: 22050 }; }, "silent-engine");
   const silent = await playOut("silent control");
-  check("control: a line the engine renders as silence is synthesized, played and written, and reads as no speech",
+  check("Control: the silent engine renders a line, the line is played and written, and the check finds no speech in it.",
     silentAsked.join() === "silent control" && silent.queued === true && silent.frames > 0 && silent.speech === 0, JSON.stringify({ ...silent, silentAsked }));
   tts.setTtsSource(engine, "fake-engine"); tts.setTtsEnabled(true);
 }

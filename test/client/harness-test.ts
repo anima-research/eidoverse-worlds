@@ -71,10 +71,10 @@ try {
     const v = { ours: await proveOwned(at(ours), 'the-nonce-we-gave', { attempts: 3 }), wrong: await proveOwned(at(impostor), 'the-nonce-we-gave', { attempts: 3 }),
       stale: await proveOwned(at(stale), 'any', { attempts: 3 }), dead: await proveOwned(at(ours), 'the-nonce-we-gave', { attempts: 3, alive: () => 'our child exited (1)' }) };
     ours.stop(true); impostor.stop(true); stale.stop(true);
-    check('proveOwned: the responder echoing our nonce is ours', v.ours.ours === true, JSON.stringify(v.ours));
-    check('proveOwned: a responder with the wrong nonce is refused', v.wrong.ours === false && /wrong nonce/.test(v.wrong.reason), JSON.stringify(v.wrong));
-    check('proveOwned: a responder with no nonce field is refused as a stale listener', v.stale.ours === false && /no nonce field/.test(v.stale.reason), JSON.stringify(v.stale));
-    check('proveOwned: a child that has exited is not ours, whoever answers its port', v.dead.ours === false && v.dead.reason === 'our child exited (1)', JSON.stringify(v.dead));
+    check('proveOwned accepts a server that sends back our own nonce.', v.ours.ours === true, JSON.stringify(v.ours));
+    check('proveOwned refuses a server that answers with a different nonce.', v.wrong.ours === false && /wrong nonce/.test(v.wrong.reason), JSON.stringify(v.wrong));
+    check('proveOwned refuses a server whose answer has no nonce field, because that is an old listener.', v.stale.ours === false && /no nonce field/.test(v.stale.reason), JSON.stringify(v.stale));
+    check('proveOwned refuses a child that has exited, even when some other server answers on its port.', v.dead.ours === false && v.dead.reason === 'our child exited (1)', JSON.stringify(v.dead));
   }
   const preload = join(scratch, 'foreign.ts');
   writeFileSync(preload, `process.env.BENCH_NONCE = 'another-child';\n`);

@@ -76,14 +76,14 @@ console.log("\n— B. git-driven identity (dev checkout case) —");
   const gitEnv = { GIT_DIR: join(repo, ".git"), GIT_WORK_TREE: repo };
   const clean = await serve("b-clean", gitEnv);
   const cleanBody = await version(clean); await clean.cleanup();
-  check("sha is the repo's HEAD, from git", head.length === 40 && head.startsWith(cleanBody.sha) && cleanBody.sha.length >= 7, `${cleanBody.sha} vs ${head}`);
-  check("commitTime is HEAD's commit time, from git", cleanBody.commitTime === headTime, `${cleanBody.commitTime} vs ${headTime}`);
-  check("a clean tree reads dirty: false", cleanBody.dirty === false, String(cleanBody.dirty));
+  check("The sha is the HEAD of the scratch repo, read from git.", head.length === 40 && head.startsWith(cleanBody.sha) && cleanBody.sha.length >= 7, `${cleanBody.sha} vs ${head}`);
+  check("The commit time is the time of the HEAD commit, read from git.", cleanBody.commitTime === headTime, `${cleanBody.commitTime} vs ${headTime}`);
+  check("With a clean tree, the server reports dirty as false.", cleanBody.dirty === false, String(cleanBody.dirty));
   writeFileSync(join(repo, "untracked.txt"), "untracked");
   const dirty = await serve("b-dirty", gitEnv);
   const body = await version(dirty);
-  check("an untracked file in the tree reads dirty: true (real detection, not a hardcode)", body.dirty === true, String(body.dirty));
-  check("the row plants no vr-* file in the checkout's client/", planted() === plantedBefore, `${plantedBefore} → ${planted()}`);
+  check("With an untracked file in the tree, the server really detects it and reports dirty as true.", body.dirty === true, String(body.dirty));
+  check("The test leaves no vr-* file behind in the client folder of the checkout.", planted() === plantedBefore, `${plantedBefore} → ${planted()}`);
   await dirty.cleanup(); rmSync(repo, { recursive: true, force: true });
 }
 

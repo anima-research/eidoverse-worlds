@@ -71,7 +71,7 @@ const reset = async ({ list = [], source = false, enabled = false, mic = false }
 
 ttsSection(host);
 await flush();
-t('setup: the shipped registry matched a .onnx and its .onnx.json to Piper', piper?.id === 'piper', String(piper?.id));
+t('Setup: the shipped engine registry matches a .onnx file and its .onnx.json file to Piper.', piper?.id === 'piper', String(piper?.id));
 t('first paint of an empty list draws the pane and the add-verbs', !!host.querySelector('.vl-pane') && host.querySelectorAll('.vl-add').length === 2);
 
 // ── the header: what it says and whether it greys; a live mic outranks TTS and is SAID ──
@@ -165,10 +165,10 @@ for (const [name, st, wantNote, wantDim] of [
   draw(null);
   const pane = el.querySelector('.vl-pane');
   draw({ id: 'file:first', name: 'first', since: Date.now() });
-  t('list: an empty list that starts loading a voice shows the loading row', !!el.querySelector('.vl-loading') && el.querySelector('.vl-loading .vl-name')?.textContent === 'first' && el.querySelector('.vl-pane') !== pane,
+  t('When an empty voice list starts loading a voice, the loading row appears.', !!el.querySelector('.vl-loading') && el.querySelector('.vl-loading .vl-name')?.textContent === 'first' && el.querySelector('.vl-pane') !== pane,
     String(lastWhy('tts-list')));
   draw(null);
-  t('list: …and the row goes when the load ends with the list still empty', !el.querySelector('.vl-loading'), String(lastWhy('tts-list')));
+  t('When the load ends and the list is still empty, the loading row goes away.', !el.querySelector('.vl-loading'), String(lastWhy('tts-list')));
   el.remove();
 }
 
@@ -203,7 +203,7 @@ for (const [name, st, wantNote, wantDim] of [
   const loads = loaded.length;
   answers = [[handle('notes.txt')]];
   row('__pending').click(); await flush(12);
-  t('resume: a pick Piper does not recognise with the pending .json loads nothing and asks again', loaded.length === loads && /that was not a \.onnx — try again/.test(note()) && !!row('__pending'),
+  t('A .json file is pending, and then you pick a file that Piper does not recognise. Nothing loads, and the panel asks you again.', loaded.length === loads && /that was not a \.onnx — try again/.test(note()) && !!row('__pending'),
     `loads ${loads} → ${loaded.length}, note="${note()}"`);
 }
 

@@ -72,73 +72,73 @@ const show = () => JSON.stringify({ credAsks, waiting: waiting().map((h) => h.ms
 async function credential(urls) {
   const n = pcs.length;
   bus.emit('relay-cred', { iceServers: [{ urls }] });
-  await until('the bridge connects with the new credential', () => pcs.length === n + 1);
+  await until('the bridge uses the new credential to connect again', () => pcs.length === n + 1);
   return pcs.at(-1);
 }
 const servers = (pc) => pc.config.iceServers.map((s) => s.urls).join();
 
 initVoiceSfu('p');
-t('setup: a joined page asks for one credential', credAsks === 1, show());
+t('Setup: after it joins a world, the page asks for one credential.', credAsks === 1, show());
 let pc = await credential('stun:first');
-t('setup: the credential\'s ICE servers are the connection\'s', servers(pc) === 'stun:first', servers(pc));
+t('Setup: the connection uses the ICE servers from the credential.', servers(pc) === 'stun:first', servers(pc));
 pc.ice('connected');
 
 // ── ICE fails: one recovery, after 2 s, with a fresh credential ─────────────────────────────────────────────────────────
 pc.ice('failed');
-t('ICE failed: a recovery waits 2 s, and nothing is asked yet', waiting().map((h) => h.ms).join() === '2000' && credAsks === 1, show());
+t('When ICE fails, a recovery waits 2 s, and no credential is asked for yet.', waiting().map((h) => h.ms).join() === '2000' && credAsks === 1, show());
 bus.emit('sfu-media-dead', { reason: 'ice-failed' });
-t('a second dead report while one recovery waits adds none', waiting().length === 1, show());
+t('A second dead report does not start a second recovery.', waiting().length === 1, show());
 const consents0 = consents.length;
 fire(waiting()[0]);
-t('the recovery asks for a fresh credential and re-sends voice consent', credAsks === 2 && consents.length === consents0 + 1, show());
+t('The recovery asks for a fresh credential and sends the voice consent again.', credAsks === 2 && consents.length === consents0 + 1, show());
 const old = pc;
 pc = await credential('turn:second');
-t('the fresh credential is a new connection with its ICE servers; the dead one is closed', pc !== old && servers(pc) === 'turn:second' && old.closed, servers(pc));
+t('The fresh credential builds a new connection with its own ICE servers, and the dead connection is closed.', pc !== old && servers(pc) === 'turn:second' && old.closed, servers(pc));
 
 // ── no live path between: 8 s, then 20 s, then it stops ─────────────────────────────────────────────────────────────────
 pc.ice('failed');
-t('a second failure in a row waits 8 s', waiting().map((h) => h.ms).join() === '8000', show());
+t('After a second failure in a row, the recovery waits 8 s.', waiting().map((h) => h.ms).join() === '8000', show());
 fire(waiting()[0]); pc = await credential('turn:third');
 pc.ice('failed');
-t('a third waits 20 s', waiting().map((h) => h.ms).join() === '20000', show());
+t('After a third failure in a row, the recovery waits 20 s.', waiting().map((h) => h.ms).join() === '20000', show());
 fire(waiting()[0]); pc = await credential('turn:fourth');
-t('three recoveries asked three fresh credentials', credAsks === 4, show());
+t('Each of the three recoveries asked for a fresh credential.', credAsks === 4, show());
 pc.ice('failed');
-t('a fourth failure schedules nothing and asks nothing: it gives up and says so', waiting().length === 0 && credAsks === 4 && /giving up after 3 recovery attempts/.test(said.at(-1)), show());
+t('A fourth failure schedules nothing and asks for nothing, and the console says that recovery gave up.', waiting().length === 0 && credAsks === 4 && /giving up after 3 recovery attempts/.test(said.at(-1)), show());
 
 // ── a live path resets the count ────────────────────────────────────────────────────────────────────────────────────────
 pc.ice('connected');
 pc.ice('failed');
-t('after a live media path, a failure is a first recovery again (2 s)', waiting().map((h) => h.ms).join() === '2000' && /attempt 1\/3/.test(said.at(-1)), show());
+t('Once the media path has been live, the count starts over, and the next recovery waits 2 s.', waiting().map((h) => h.ms).join() === '2000' && /attempt 1\/3/.test(said.at(-1)), show());
 const cancelled = waiting()[0];
 pc.ice('connected');
-t('the path coming back live cancels the waiting recovery', cancelled.cleared && waiting().length === 0, show());
+t('When the path comes back live, the waiting recovery is cancelled.', cancelled.cleared && waiting().length === 0, show());
 
 // ── a page that has left the world does not recover ────────────────────────────────────────────────────────────────────
 net.joined = false;
 pc.ice('failed');
-t('not joined: a failure schedules nothing', waiting().length === 0 && credAsks === 4, show());
+t('If the page has not joined a world yet, an ICE failure does not start a recovery.', waiting().length === 0 && credAsks === 4, show());
 net.joined = true;
 pc.ice('connected');
 pc.ice('failed');
 net.joined = false;
 fire(waiting()[0]);
-t('left the world while a recovery waited: it asks nothing when it runs', credAsks === 4, show());
+t('If the page leaves before the recovery runs, the recovery asks for no credential.', credAsks === 4, show());
 net.joined = true;
 
 // ── ICE stalled in checking for 8 s is dead too ─────────────────────────────────────────────────────────────────────────
 pc.ice('connected');
 pc.ice('checking');
 const stall = waiting().find((h) => h.ms === 8000);
-t('checking: voicesfu holds an 8 s stall timer', !!stall && waiting().length === 1, show());
+t('While ICE is checking, voicesfu holds an 8 s stall timer.', !!stall && waiting().length === 1, show());
 fire(stall);
-t('still checking after 8 s: the path is dead and a recovery waits 2 s', waiting().map((h) => h.ms).join() === '2000' && /ice-stalled/.test(said.at(-1)), show());
+t('If ICE is still checking after 8 s, the path counts as dead, and a recovery waits 2 s.', waiting().map((h) => h.ms).join() === '2000' && /ice-stalled/.test(said.at(-1)), show());
 fire(waiting()[0]); pc = await credential('turn:after-stall');
-t('…and it asks for a fresh credential', credAsks === 5, show());
+t('That recovery then asks for a fresh credential.', credAsks === 5, show());
 pc.ice('checking');
 const stall2 = waiting().find((h) => h.ms === 8000);
 pc.ice('connected');
-t('checking that connects in time cancels the stall timer', !!stall2 && stall2.cleared && waiting().length === 0, show());
+t('If checking connects in time, the stall timer is cancelled.', !!stall2 && stall2.cleared && waiting().length === 0, show());
 
 // ── a replaced connection's stall timer, and the other ends of the ICE watch ──────────────────────────────────────────
 pc.ice('checking');
@@ -146,23 +146,23 @@ const stale = waiting().find((h) => h.ms === 8000);
 pc = await credential('turn:replacement');
 const said0 = said.length;
 fire(stale);
-t('a replaced connection\'s stall timer, run after the reconnect, reports nothing dead', !!stale && waiting().length === 0 && said.length === said0, show());
+t('After a reconnect, the stall timer of the replaced connection runs and reports nothing dead.', !!stale && waiting().length === 0 && said.length === said0, show());
 pc.ice('failed');
 fire(waiting()[0]); pc = await credential('turn:completed');
 pc.ice('completed');
 pc.ice('failed');
-t('ICE completed is a live path too: the next failure is a first recovery (2 s)', waiting().map((h) => h.ms).join() === '2000', show());
+t('The completed state also counts as a live path, so the count starts over at 2 s.', waiting().map((h) => h.ms).join() === '2000', show());
 fire(waiting()[0]); pc = await credential('turn:new'); pc.ice('connected');
 pc.ice('checking');
 const backToNew = waiting().find((h) => h.ms === 8000);
 pc.iceConnectionState = 'new';
 fire(backToNew);
-t('a connection back in new when the 8 s are up is stalled too', waiting().map((h) => h.ms).join() === '2000' && /ice-stalled/.test(said.at(-1)), show());
+t('A connection that is back in the new state after 8 s also counts as stalled.', waiting().map((h) => h.ms).join() === '2000' && /ice-stalled/.test(said.at(-1)), show());
 pc.ice('connected');
 pc.ice('checking');
 const beforeFail = waiting().find((h) => h.ms === 8000);
 pc.ice('failed');
-t('ICE failed while checking cancels the stall timer: one dead report, one recovery', !!beforeFail && beforeFail.cleared && waiting().map((h) => h.ms).join() === '2000', show());
+t('A failure during checking cancels the stall timer, so there is one dead report and one recovery.', !!beforeFail && beforeFail.cleared && waiting().map((h) => h.ms).join() === '2000', show());
 pc.ice('connected');
 
 console.log(`\n${ok} ok, ${bad} failed`);

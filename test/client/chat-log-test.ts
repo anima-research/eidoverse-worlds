@@ -220,10 +220,10 @@ check("double-clicking a name puts a mention of them in the compose box, and ope
 
 // ...but not your own row
 const selfRow = rows2().find((r: any) => r.dataset.name === "me") as HTMLElement;
-check("the setup: your own row is listed and marked as yours", !!selfRow && selfRow.classList.contains("self"), selfRow?.className ?? "no row named me");
+check("Setup: your own row is in the list, and it is marked as yours.", !!selfRow && selfRow.classList.contains("self"), selfRow?.className ?? "no row named me");
 inpM.value = "";
 selfRow?.dispatchEvent(new Event("dblclick", { bubbles: true }));
-check("double-clicking YOURSELF does nothing", !!selfRow && inpM.value === "", JSON.stringify(inpM.value));
+check("Double-clicking your own row does nothing.", !!selfRow && inpM.value === "", JSON.stringify(inpM.value));
 
 // SORTING: `mentions` shows the lines that name you; `all` shows the room
 const visible = () => [...log().children].filter((l: any) => !l.classList.contains("filtered"));
@@ -314,10 +314,10 @@ console.log("\nCHAT — a mod's markup carrying the public classes is never mist
   const enter = () => line.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
   line.focus(); line.value = "/audio"; line.dispatchEvent(new Event("input", { bubbles: true }));
   enter();
-  check("/audio typed: the first Enter takes the command list's completion and sends nothing", line.value === "/audio " && reports().length === before, JSON.stringify({ line: line.value, reports: reports().length - before }));
+  check("After you type /audio, the first Enter only takes the completion from the command list and sends nothing.", line.value === "/audio " && reports().length === before, JSON.stringify({ line: line.value, reports: reports().length - before }));
   enter();
   const typed = reports().slice(before);
-  check("…the second sends it: one report, with every probe answered, and the line is cleared",
+  check("The second Enter sends the command, one report comes back with every probe answered, and the chat line is cleared.",
     typed.length === 1 && /transport: /.test(typed[0]) && /mic: /.test(typed[0]) && /build: /.test(typed[0]) && line.value === "", JSON.stringify({ typed, line: line.value }));
 }
 

@@ -214,7 +214,7 @@ console.log("DOCK — the rail clears the joystick (mobile landscape)");
   setVp(vw0, vh0);
 }
 
-console.log("DOCK — dragging the grip moves the dock and says 'dock-moved' on the bus");
+console.log("DOCK: dragging the grip moves the dock, and the dock then sends dock-moved on the bus.");
 {
   const moved: string[] = [];
   bus.on("dock-moved", () => moved.push(dock().dataset.edge ?? ""));
@@ -222,10 +222,10 @@ console.log("DOCK — dragging the grip moves the dock and says 'dock-moved' on 
   const at = (type: string, x: number, y: number) => new PointerEvent(type, { clientX: x, clientY: y, bubbles: true });
   grip.dispatchEvent(at("pointerdown", 10, innerHeight / 2));
   window.dispatchEvent(at("pointermove", innerWidth - 5, innerHeight / 2));
-  check("a drag to the right edge puts the dock there and says so once, after the move", moved.length === 1 && moved[0] === "right", JSON.stringify(moved));
+  check("Dragging the dock to the right edge moves it there, and dock-moved is sent once, after the move.", moved.length === 1 && moved[0] === "right", JSON.stringify(moved));
   window.dispatchEvent(at("pointerup", innerWidth - 5, innerHeight / 2));
   window.dispatchEvent(at("pointermove", 5, innerHeight / 2));
-  check("after the release, a pointer move neither moves the dock nor says anything", moved.length === 1 && dock().dataset.edge === "right", JSON.stringify({ moved, edge: dock().dataset.edge }));
+  check("After the grip is released, moving the pointer neither moves the dock nor sends an event.", moved.length === 1 && dock().dataset.edge === "right", JSON.stringify({ moved, edge: dock().dataset.edge }));
   localStorage.removeItem("ew-dock-pos");
   window.dispatchEvent(new Event("resize"));
 }

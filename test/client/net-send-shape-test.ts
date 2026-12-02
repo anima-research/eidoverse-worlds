@@ -73,14 +73,14 @@ for (const [i, r] of SAYS.entries()) {
 // a typed say queued while down goes out when the world is back, and its promise settles to the authority's answer
 { offline(); sent.length = 0;
   const held = say("held while down");
-  check("queued: nothing goes out while down, and the say is still pending", sent.length === 0 && (await settledNow(held)) === "pending", JSON.stringify(sent));
+  check("While the connection is down, nothing is sent, and the queued message is still pending.", sent.length === 0 && (await settledNow(held)) === "pending", JSON.stringify(sent));
   online();
   await _dispatch({ type: "snapshot", you: "tester", yourRights: { role: "member" }, present: [], state: {}, dialect: DIALECT, v: VERSION, entries: [], throughSeq: 0 });
   const m = sent.find((x) => x.type === "request" && x.verb === "say" && x.args.text === "held while down");
-  check("the re-join's snapshot sends the queued say", !!m, JSON.stringify(sent));
+  check("When the page rejoins, the snapshot makes it send the queued message.", !!m, JSON.stringify(sent));
   await _dispatch({ type: "reply", id: m?.id, reply: { ok: true, seq: 7 } });
   const res = await settledNow(held);
-  check("…and the say's promise settles to the authority's answer", res?.ok === true && res?.seq === 7, JSON.stringify(res));
+  check("The queued message then gets the answer from the server.", res?.ok === true && res?.seq === 7, JSON.stringify(res));
   offline(); }
 
 console.log(`\n${tally.passed} passed, ${tally.failed} failed\n`);

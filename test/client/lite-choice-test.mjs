@@ -8,7 +8,7 @@ import { inlineScript, runInPage } from "../harness/inline-script.ts";
 
 // Pull the decision script out by its test seam, then run it with a stubbed globalThis.
 const src = inlineScript(/<script>\s*\n\s*\/\/ decideLite[\s\S]*?<\/script>/);
-if (!src) { console.log('FAIL  could not find the decideLite script in client/index.html'); process.exit(1); }
+if (!src) { console.log('FAIL  The test could not find the decideLite script in client/index.html.'); process.exit(1); }
 
 // storage and events are real enough to watch the tripwire's lifecycle, not just the decision
 const store = new Map(), listeners = {};

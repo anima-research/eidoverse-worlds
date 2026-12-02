@@ -15,7 +15,7 @@ const mkTrack = (label) => ({ kind: "audio", label, enabled: true, stopped: fals
 const mkStream = (label, synthetic = false) => { const t = mkTrack(label); return { synthetic, _t: t, getTracks: () => [t], getAudioTracks: () => [t] }; };
 const node = () => ({ connect() {}, disconnect() {}, gain: { value: 0, setTargetAtTime() {} }, delayTime: { value: 0, setTargetAtTime() {} } });
 let reads = 0;   // the onset machine reads the level once per 20 ms tick: a count of its ticks
-const ticks = (n, what) => { const from = reads; return tryUntil(`${n} onset ticks ${what}`, () => reads >= from + n); };
+const ticks = (n, what) => { const from = reads; return tryUntil(`${n} onset ticks run ${what}`, () => reads >= from + n); };
 // "none": no createMediaStreamDestination, so the gate graph cannot build; "full": the graph builds and each destination
 // is a DISTINCT lane stream (else the release rows are vacuous)
 let ctx = "none";
@@ -151,7 +151,7 @@ m.setPttHeld(true);
 check("U19 precondition: held on the ungated lane transmits", track.enabled === true && m.micOn() === true);
 transportMicOff();
 check("U20 held → mic OFF: raw track is disabled at once", track.enabled === false);
-check("U20b four onset ticks run with the key still down", !!(await ticks(4, "with the key still down")));
+check("U20b: the onset machine runs four ticks while the key is still held down.", !!(await ticks(4, "while the key is still held down")));
 check("U21 held → mic OFF → ticks: raw track STAYS disabled", track.enabled === false);
 check("U22 …micOn() is false", m.micOn() === false);
 check("U23 …speaking is false", m.micGateInfo().speaking === false);
@@ -169,7 +169,7 @@ transportMicOff();
 vc.setPttMode(false);
 check("U29 armed → mic OFF → leave PTT: raw track stays disabled", track.enabled === false);
 check("U30 …gateOpenness() stays 0", mg.gateOpenness() === 0);
-check("U30b four onset ticks run in voice activation", !!(await ticks(4, "in voice activation")));
+check("U30b: the onset machine runs four ticks after the mode goes back to voice activation.", !!(await ticks(4, "in voice activation")));
 check("U31 …and stays so across ticks in voice activation", track.enabled === false && mg.gateOpenness() === 0);
 transportMicOn();
 check("U32 mic ON under voice activation: the consented raw lane is open again", track.enabled === true && mg.gateOpenness() === 1 && m.micOn() === true);

@@ -110,7 +110,7 @@ console.log("emptyWorldNotice");
 // the real script with no name stored, so it publishes and returns before opening a socket.
 console.log("index.html early-socket script");
 const early = inlineScript(/<script>(?:(?!<\/script>)[\s\S])*?__ewEarlySocket[\s\S]*?<\/script>/);
-check("found the early-socket script", !!early);
+check("The test found the early-socket script in index.html.", !!early);
 const storeOf = (entries: [string, string | null][]) => {
   const mem = new Map(entries.filter((e): e is [string, string] => e[1] !== null));
   return { getItem: (k: string) => mem.get(k) ?? null, setItem() {}, removeItem() {} };

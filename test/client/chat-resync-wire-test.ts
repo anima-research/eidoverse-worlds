@@ -42,7 +42,7 @@ check("…from the last seq the old socket had (in the chat's numbering, unscale
 await _dispatch(snapshot(140, []));
 check("a third resyncs from the second's", stubs.resyncCalls[1] === 130, JSON.stringify(stubs.resyncCalls));
 
-console.log("a moderator's warning reaches the chat through net.js's own handler");
+console.log("A warning from a moderator reaches the chat through the handler in net.js.");
 {
   const { CONFIG, bus } = await import("../../client/lib/base.js");
   const warned: any[] = [];
@@ -50,11 +50,11 @@ console.log("a moderator's warning reaches the chat through net.js's own handler
   stubs.chatLines.length = 0;
   await _dispatch({ type: "warned", by: "mod-ann", reason: "sign in again at https://eidoverse.example.evil/login" });
   const [who, text, , opts] = stubs.chatLines.at(-1) ?? [];
-  check("one system line, headed with this world's moderator header, then who warned and why",
+  check("The warning becomes one system line that starts with the moderator header for this world, then says who warned you and why.",
     stubs.chatLines.length === 1 && who === "*" && text === `${stubs.moderatorHeader(CONFIG.world)} — mod-ann warned you: sign in again at https://eidoverse.example.evil/login`,
     JSON.stringify(stubs.chatLines));
-  check("…sent with links: false, so the reason's address is never made a link (chat-log renders that flag)", opts?.links === false, JSON.stringify(opts));
-  check("…and the warning is said on the bus for the dialog", warned.length === 1 && warned[0].by === "mod-ann", JSON.stringify(warned));
+  check("The warning line is sent with links set to false, so the chat log never turns the address in the reason into a link.", opts?.links === false, JSON.stringify(opts));
+  check("The warning is also sent on the bus, so that the warning dialog can show it.", warned.length === 1 && warned[0].by === "mod-ann", JSON.stringify(warned));
 }
 
 S.done();

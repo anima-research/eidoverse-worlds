@@ -126,19 +126,19 @@ t('mode exit closes the gate', gate(0));
 const realNow = Date.now, base = realNow();
 let skew = 0;
 Date.now = () => base + skew;
-const ticks = (n, what) => { const from = reads; return until(`${n} onset ticks: ${what}`, () => reads >= from + n); };
+const ticks = (n, what) => { const from = reads; return until(`waiting for ${n} onset ticks: ${what}`, () => reads >= from + n); };
 const speak = async (between = () => {}) => {
   room = 0.5;
   skew += 1600;
-  await ticks(10, 'the 8-tick learn window, then a judged tick');
+  await ticks(10, 'The machine learns the room for 8 ticks, and then judges the level on the next tick.');
   between();
   skew += 100;
-  await ticks(2, 'judged with the opening 100 ms old');
+  await ticks(2, 'The machine judges the level again when the opening is 100 ms old.');
 };
 const hush = async () => {
   room = 0;
-  await ticks(1, 'a silent tick, which drops the onset latch');
-  await until('a silent level closes the gate (micgate reads 0 as muted)', () => gate(0));
+  await ticks(1, 'A silent tick runs, and it clears the onset state.');
+  await until('Silence closes the gate, because micgate reads a level of 0 as muted.', () => gate(0));
 };
 // Re-arm the lane so the machine restarts its learn window on a quiet room.
 ms.gateRelease(); room = 0; ms.gateFor(stream);
@@ -146,7 +146,7 @@ vc.setPttMode(true);
 typed = 0;
 await speak();
 { const i = ms.micGateInfo();
-  t('setup: under PTT the level side judged the speech (past its learn window its floor is the level it hears, over the threshold)', i.noise === i.level && i.level >= i.on); }
+  t('Setup: under push-to-talk, the machine has judged the speech. Its noise floor now equals the level it hears, and that level is over the threshold.', i.noise === i.level && i.level >= i.on); }
 t('PTT: speech without the key does not open the gate', gate(0));
 t('PTT: speech without the key does not fire the 🎙', typed === 0);
 t('PTT: info().speaking agrees with the audio (closed)', ms.micGateInfo().speaking === false);
@@ -156,26 +156,26 @@ await hush();
 // the mode, not a dead meter.
 vc.setPttMode(false);
 typed = 0;
-await speak(() => t('VA: the gate opens first, and an opening younger than 60 ms sends no 🎙', gate(1) && typed === 0));
+await speak(() => t('In voice activation, the gate opens first, and no 🎙 is sent while the opening is younger than 60 ms.', gate(1) && typed === 0));
 t('VA: the same speech opens the gate', gate(1));
-t('VA: the same speech fires the 🎙 once the opening is 60 ms old', typed === 1);
+t('In voice activation, the 🎙 waits until the gate has been open for 60 ms.', typed === 1);
 t('VA: info().speaking agrees with the audio (open)', ms.micGateInfo().speaking === true);
 room = 0.01;
 skew += 600;
-await ticks(3, 'a level under the threshold, 600 ms into the hang');
-t('VA: a level under the threshold holds the gate open through the 700 ms hang', gate(1));
+await ticks(3, 'A level under the threshold arrives, and the clock moves 600 ms into the hang.');
+t('In voice activation, a level under the threshold keeps the gate open through the 700 ms hang.', gate(1));
 skew += 200;
-await ticks(2, 'the hang over');
-t('VA: …and the gate closes once the hang is over', gate(0));
+await ticks(2, 'The test moves the clock past the end of the hang.');
+t('In voice activation, the gate closes once the hang is over.', gate(0));
 await hush();
 typed = 0;
 room = 0.5;
-await ticks(2, 'an opening inside the rate limit');
+await ticks(2, 'The gate opens again while the rate limit is still running.');
 skew += 100;
-await ticks(2, 'the opening 100 ms old');
-t('VA: a second opening inside the 1.5 s rate limit opens the gate and sends no 🎙', gate(1) && typed === 0);
+await ticks(2, 'The clock moves on until the new opening is 100 ms old.');
+t('In voice activation, a second opening within the 1.5 s rate limit opens the gate but sends no 🎙.', gate(1) && typed === 0);
 await hush();
-t('VA: silence closes the gate at once (micgate reads a level of 0 as muted)', gate(0));
+t('In voice activation, silence closes the gate at once, because micgate reads a level of 0 as muted.', gate(0));
 Date.now = realNow;
 
 // ── the stuck-key class: a key-up and a window blur both drop the hold ─────
@@ -215,7 +215,7 @@ for (const [what, make, typing] of [
   const el = make(); document.body.append(el); el.focus();
   const focused = document.activeElement === el;
   key('keydown');
-  t(`mictoggle: V with ${what} focused ${typing ? 'is typing: the key is not held' : 'holds the key'}`, focused && ms.pttHeld() === !typing);
+  t(`mictoggle: with ${what} focused, pressing V ${typing ? 'counts as typing, so the key is not held' : 'holds the push-to-talk key'}.`, focused && ms.pttHeld() === !typing);
   key('keyup'); el.blur(); el.remove();
 }
 vc.setPttMode(false);

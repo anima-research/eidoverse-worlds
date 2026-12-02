@@ -44,8 +44,8 @@ for (const bad of ["client/lib/core.js", "client/lib/world.js"]) {
   const f = path.join(ROOT, bad);
   check(`lite never imports ${bad}`, !parent.has(f), parent.has(f) ? chain(f) : "");
 }
-check("every import() in lite's graph names a literal path the walk follows", computed.length === 0, computed.join(", "));
-check("every specifier in lite's graph is ./-relative or a bare package name (an absolute or URL path is not walked)", unwalked.length === 0, unwalked.join(", "));
+check("Every import() in the lite graph names a literal path that the walk can follow.", computed.length === 0, computed.join(", "));
+check("Every import path in the lite graph starts with ./ or ../, or is a bare package name, because the walk cannot follow an absolute path or a URL.", unwalked.length === 0, unwalked.join(", "));
 const engine = bare.filter((b) => /^three(\/|\s|$)|three-vrm|three-mesh-bvh/.test(b));   // bare holds "spec (from file)"
 check("lite imports no three / three-vrm module", engine.length === 0, engine.join(", "));
 // index.html's boot: a lite page returns before the modulepreload loop, so it never fetches the renderer's bytes
