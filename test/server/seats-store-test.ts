@@ -271,10 +271,12 @@ try {
 
     corpse("corpse-5");
     const noLinks = onClaim((lock) => writeFileSync(lock, JSON.stringify({ pid: process.pid, nonce: "newer", ts: Date.now() })));
-    const nl = new SeatStore(OPT, LIB, {}, { lockTimeoutMs: 200, lockFs: { renameSync: noLinks.renameSync,
+    const nl = new SeatStore(OPT, LIB, {}, { lockTimeoutMs: 200, lockFs: {
+      renameSync: (from: any, to: any) => { noLinks.renameSync(from, to);
+        if (String(to).includes(".tomb-")) writeFileSync(from, JSON.stringify({ pid: process.pid, nonce: "newcomer", ts: Date.now() })); },
       linkSync: () => { const e: any = new Error("EPERM (injected: no hard links here)"); e.code = "EPERM"; throw e; } } }).propose(profile("seatdummy"), "no-links") as any;
-    check("…and on a filesystem with no hard links, the caught lock is put back by rename",
-      noLinks.fired() && !nl.ok && lockNonce() === "newer" && tombs().length === 0, JSON.stringify({ nl, lock: lockNonce(), tombs: tombs() }));
+    check("…and where the link fails another way (EPERM: no hard links here), the tomb is dropped, never renamed over a lock taken since",
+      noLinks.fired() && !nl.ok && lockNonce() === "newcomer" && tombs().length === 0, JSON.stringify({ nl, lock: lockNonce(), tombs: tombs() }));
     clearLock();
 
     corpse("corpse-4");

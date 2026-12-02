@@ -47,7 +47,8 @@ precondition re-check, provenance append, snapshot rename, in-memory swap, relea
   put back and the breaker retries. A tomb that won't parse (a lock caught between its create and its write) is put back
   too. The put-back is a link, which refuses to replace a lock another writer minted in the gap (that newer lock's owner
   then finds it gone and its commit gates refuse), so exclusion still rests on the commit gates below, not on the break
-  alone (server/seats.ts putBack). A filesystem with no hard links falls back to the rename.
+  alone (server/seats.ts putBack). A link that fails any other way (a filesystem with no hard links) drops the tomb too:
+  a rename there could replace a newer lock, and the caught lock's owner is refused by its gates either way.
 - **Acquisition is a bounded spin**, whether the holder is live or a dead lock that can't be claimed: timing out is an
   answer (the caller refuses with no state touched), not a hang.
 - **The lock rides the real fs** even under fault injection: injected faults are the transaction's to survive, not the

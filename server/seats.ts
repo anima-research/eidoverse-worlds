@@ -121,10 +121,7 @@ export class SeatStore {
   }
 
   private putBack(tomb: string) {
-    try { this.lockFs.linkSync(tomb, this.lockFile); }
-    catch (e: any) {
-      if (e?.code !== "EEXIST") { try { this.lockFs.renameSync(tomb, this.lockFile); return; } catch { } }
-    }
+    try { this.lockFs.linkSync(tomb, this.lockFile); } catch { }
     try { unlinkSync(tomb); } catch { }
   }
 
