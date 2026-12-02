@@ -438,6 +438,7 @@ const EMPTY_LIB = mkdtempSync(join(tmpdir(), "ew-empty-lib-"));
 // "no encoder" must be TRUE for the child: Bun.which("toktx") finds toktx.cmd through PATHEXT on Windows, so PATH and
 // HOME (the ~/.local/ktx fallback) point at an empty dir
 const NOWHERE = mkdtempSync(join(tmpdir(), "ew-nowhere-"));
+const LOGS = mkdtempSync(join(tmpdir(), "ew-store-log-"));
 const NO_ENCODER = { KTX2_TOKTX: join(NOWHERE, "no-such-toktx"), PATH: NOWHERE, HOME: NOWHERE, USERPROFILE: NOWHERE };
 const DOOR = "test-door";
 const mine = new Set<string>();   // hashes this run put in the store
@@ -461,6 +462,7 @@ const cleanup = () => {
   try { rmSync(FAKE_DIR, { recursive: true, force: true }); } catch { /* best effort */ }
   try { rmSync(EMPTY_LIB, { recursive: true, force: true }); } catch { /* best effort */ }
   try { rmSync(NOWHERE, { recursive: true, force: true }); } catch { /* best effort */ }
+  try { rmSync(LOGS, { recursive: true, force: true }); } catch { /* best effort */ }
 };
 process.on("exit", cleanup);
 
@@ -468,7 +470,7 @@ process.on("exit", cleanup);
  *  reaches them). Returns the door, the log so far, and a stop. */
 async function startServer(extra: Record<string, string | undefined>) {
   const s = await startServerIn({ ...process.env, JOIN_TOKEN: DOOR, WORLDS_DIR: mkdtempSync(join(tmpdir(), "ew-store-serve-")), EIDOVERSE_DIR: EMPTY_LIB, ...extra },
-    mkdtempSync(join(tmpdir(), "ew-store-log-")), { from: 20000, ms: 15_000 });
+    LOGS, { from: 20000, ms: 15_000 });
   const proc = s.proc, PORT = s.port, up = !s.dead;
   live = proc;
   const read = (f: string) => { try { return readFileSync(f, "utf8"); } catch { return ""; } }, log = () => read(s.log) + read(s.log + ".err");

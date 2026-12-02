@@ -234,6 +234,7 @@ if (process.platform === "win32") {
   chmodSync(FAKE_TOKTX, 0o755);
 }
 const NOWHERE = mkdtempSync(join(tmpdir(), "ew-lod-nowhere-"));
+const LOGS = mkdtempSync(join(tmpdir(), "ew-lod-log-"));
 const NO_ENCODER = { KTX2_TOKTX: join(NOWHERE, "no-such"), PATH: NOWHERE, HOME: NOWHERE, USERPROFILE: NOWHERE };
 async function runLod(src: string, dest: string, env: Record<string, string> = {}) {
   const proc = Bun.spawn([process.execPath, "run", OPTIMIZE, "--lod", src, dest],
@@ -411,7 +412,7 @@ const cleanup = () => {
   } catch { /* best effort */ }
   if (madeStore) try { rmdirSync(STORE); } catch { /* not empty */ }
   if (madeMin) try { rmdirSync(STORE_MIN); } catch { /* same */ }
-  for (const d of [FAKE_DIR, NOWHERE]) try { rmSync(d, { recursive: true, force: true }); } catch { /* best effort */ }
+  for (const d of [FAKE_DIR, NOWHERE, LOGS]) try { rmSync(d, { recursive: true, force: true }); } catch { /* best effort */ }
 };
 process.on("exit", cleanup);
 
@@ -430,7 +431,7 @@ async function startServer(extra: Record<string, string | undefined>, lib?: stri
   const nonce = crypto.randomUUID();
   const s = await startServerIn({ ...process.env, JOIN_TOKEN: DOOR, WORLD_INSTANCE_NONCE: nonce,
     WORLDS_DIR: mkdtempSync(join(tmpdir(), "ew-lod-w-")), EIDOVERSE_DIR: lib ?? mkdtempSync(join(tmpdir(), "ew-lod-lib-")), ...extra },
-    mkdtempSync(join(tmpdir(), "ew-lod-log-")), { from: 20000, ms: 30_000 });   // a cold transpile can eat 15s before the first log line
+    LOGS, { from: 20000, ms: 30_000 });   // a cold transpile can eat 15s before the first log line
   const proc = s.proc, PORT = s.port;
   live = proc;
   const read = (f: string) => { try { return readFileSync(f, "utf8"); } catch { return ""; } }, log = () => read(s.log) + read(s.log + ".err");
