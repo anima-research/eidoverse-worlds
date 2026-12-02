@@ -139,6 +139,18 @@ console.log('— B. revision doctrine —');
   check('G2-077 a revision of an emitted line while its segment is still open is counted and dropped, never a second caption', open && out.length === 1 && out[0].text === 'first words' && cap.lateRevisions === 1, `open ${open}, ${JSON.stringify(out)}, ${cap.lateRevisions} late`);
 }
 
+{
+  const tap = new AudioTap(RATE), provider = new FakeProvider(() => {});
+  const cap = new Captioner({ rateHz: RATE, provider, settleMs: 30, hangoverMs: 300, onsetMs: 60 });
+  const out: Caption[] = []; cap.onCaption((c) => out.push(c)); tap.attach(cap);
+  const f = framer(tap); f.write(tone(400));
+  const say = (t: SttTranscript) => provider.sessions[0]?.fns.forEach((fn) => fn(t));
+  say({ utteranceId: 'u1', text: '  ', final: true }); await sleep(90);
+  say({ utteranceId: 'u1', text: 'the words after all', final: true }); await sleep(90);
+  f.write(silence(600)); f.end(); await sleep(60);
+  check('an empty final that settles is no caption, and a later final of the same utterance with words still is one', out.length === 1 && out[0].text === 'the words after all' && cap.lateRevisions === 0, `${JSON.stringify(out)}, ${cap.lateRevisions} late`);
+}
+
 console.log('— C. the stage cue —');
 {
   // The operator cues "Ra" at media time 0.9 s — after the first burst ended

@@ -118,9 +118,9 @@ export class Captioner implements PcmConsumer {
       const latest = seg.pending.get(t.utteranceId);
       if (!latest || !latest.t.final) return;
       seg.pending.delete(t.utteranceId);
-      seg.emitted.add(t.utteranceId);
       const text = latest.t.text.trim();
       if (!text) return;
+      seg.emitted.add(t.utteranceId);
       const c: Caption = { t0: seg.t0, t1: seg.t1 ?? this.lastFrameTime, text };
       const who = seg.speaker ?? latest.t.speaker;
       if (who) c.speaker = who;
