@@ -490,6 +490,9 @@ export class WorldAgent {
           case "moderated":
             this.inbox.push({ ts: Date.now(), kind: "act", who: "world", text: String(msg.text ?? "") });
             break;
+          case "warned":
+            this.inbox.push({ ts: Date.now(), kind: "act", who: String(msg.by ?? "a moderator"), text: `warned you: ${String(msg.reason ?? "")}` });
+            break;
           case "relay-cred": case "sfu-offer": case "sfu-ice": case "sfu-route":
           case "voice-consent":
           // A speaker's voice leg was (re)born: the media half must restate
