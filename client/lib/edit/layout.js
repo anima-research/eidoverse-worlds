@@ -2,7 +2,7 @@ import { worldEdgeWanted, setWorldEdgeShown } from '../edge.js';
 import { register } from '../ui/actions.js';
 import { bus } from '../base.js';
 import { getFrame, allFrames } from '../ui/windows.js';
-import { setTool, getTool, undo, redo, deselectAll, setBuildMode, removeKeyTargets, SPACES, getSpace, setSpace, holdGhost, holdPicture } from './build.js';
+import { setTool, getTool, undo, redo, deselectAll, setBuildMode, removeKeyTargets, SPACES, getSpace, setSpace, getOwnOrigins, setOwnOrigins, holdGhost, holdPicture } from './build.js';
 import { THREE, scene } from '../core.js';
 import { svg as iconSvg } from '../ui/icons.js';
 import { withKeys, KEYHINTS } from './keyhints.js';
@@ -85,6 +85,13 @@ function build() {
         const row = el('button', 'edit-menu-item');
         row.append(el('span', '', `${getSpace(t.id) === sp ? '● ' : '○ '}${sp} axes`));
         row.onclick = () => { pop.remove(); setSpace(t.id, sp); setTool(t.id); };
+        pop.append(row);
+      }
+      if (t.id === 'rotate') {
+        const row = el('button', 'edit-menu-item');
+        row.append(el('span', '', `${getOwnOrigins() ? '● ' : '○ '}individual origins`));
+        row.title = 'With several things selected, a turn in world axes turns each about its own pivot instead of turning them together about their shared centre.';
+        row.onclick = () => { pop.remove(); setOwnOrigins(!getOwnOrigins()); setTool(t.id); };
         pop.append(row);
       }
       const r = b.getBoundingClientRect();

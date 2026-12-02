@@ -87,6 +87,14 @@ export function setSpace(t, s) {
   bus.emit('tool-space', { tool: t, space: s });
   return s;
 }
+let ownOrigins = (() => { try { return localStorage.getItem('ew-own-origins') === '1'; } catch { return false; } })();
+/** Individual origins: a world-axes group turn turns each thing about its own pivot, not the group's shared centre. Viewer state. */
+export const getOwnOrigins = () => ownOrigins;
+export function setOwnOrigins(on) {
+  ownOrigins = !!on; try { localStorage.setItem('ew-own-origins', ownOrigins ? '1' : '0'); } catch { }
+  bus.emit('tool-space', { tool: 'rotate', space: getSpace('rotate') });
+  return ownOrigins;
+}
 function cycleSpace(t = tool) {
   const list = SPACES[t]; if (!list || list.length < 2) return getSpace(t);
   return setSpace(t, list[(list.indexOf(getSpace(t)) + 1) % list.length]);

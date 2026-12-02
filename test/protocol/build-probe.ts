@@ -43,7 +43,8 @@
 //       doesn't travel still selects, or Shift-toggles, the pressed thing (MM72, MM73), and leaves a selection made before its release (MM81); the
 //       primary stays the pressed thing through such a press and drag, never the ancestor (MM74, MM75); a gizmo move does as its turn (MM76); the gizmo's lead is held
 //       from demotion (MM77); a mesh rotate led by the ancestor turns it (MM78), and Esc puts it back (MM79); a gizmo turn of two things
-//       in world axes turns them as one about their shared centre, for Bob too (MM86)
+//       in world axes turns them as one about their shared centre, for Bob too (MM86), and with individual origins picked from the
+//       rotate tool's right-click menu (MM87) each turns in place (MM88)
 // The writes go through the real edit code (structure_ui.js, build.js, scriptcard.js, edit/panels.js); gestures are
 // driven at their seams (a mousedown on the canvas, synthetic keydowns, the card's own buttons), as client-check does.
 // @ts-nocheck
@@ -876,6 +877,12 @@ try {
         await onRecord("mm-chair"); await onRecord("mm-plat"); await frames(3);
       };
       await groupTurn("MM86 the chair and the platform, a gizmo turn in world axes: they turn as one about their shared centre (the handles there), one act, and Bob's last samples say the same", false);
+      const menuPick = await page(`(await import('/lib/edit/build.js')).setTool('rotate'); document.querySelector('.edit-tool[data-tool="rotate"]').dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }));
+        const row = [...document.querySelectorAll('.edit-space-pop .edit-menu-item')].find((b) => /individual origins/.test(b.textContent)); row?.click();
+        return { row: !!row, on: (await import('/lib/edit/build.js')).getOwnOrigins?.() ?? null };`);
+      check("MM87 the rotate tool's right-click menu offers individual origins, and picking it turns it on", menuPick?.row === true && menuPick?.on === true, menuPick);
+      await groupTurn("MM88 …and with it on, the same turn turns each in place about its own origin", true);
+      await page(`(await import('/lib/edit/build.js')).setOwnOrigins?.(false); return true;`);
       // a click that never travels acts on the pressed thing, not on the ancestor that would have led its drag (the cold read, `3`)
       const clickRow = async (label: string, sel: string[], shift: boolean, want: string[]) => {
         await frame("mm-desk", 3);

@@ -4,7 +4,7 @@ import { entities, bagOf, onEditHold } from '../world.js';
 import { sendDrag } from '../net.js';
 import { registerSystem } from '../render/frameloop.js';
 import { sceneSelected } from '../scenegraph.js';
-import { getTool, getSpace, isBuilding, refreshOutline, setPointerVeto, setEscapeHook, onDragCancel } from './build.js';
+import { getTool, getSpace, getOwnOrigins, isBuilding, refreshOutline, setPointerVeto, setEscapeHook, onDragCancel } from './build.js';
 import * as Edits from './writes.js';
 import { reindexCollider } from '../colliders.js';
 import { engage, release } from './keyhints.js';
@@ -74,7 +74,7 @@ const editable = MM.takes;
 const target = (tool) => { const id = sceneSelected(); return id && MM.leadOf(id, tool); };
 function groupAbout(id) {
   const f = MM.followersOf(id, (x) => editable(x, 'rotate'));
-  return f.ids.length && 1 + f.ids.length <= MM.MAX_GROUP ? MM.turnAbout(id, f.ids, getSpace('rotate'), false) : null;
+  return f.ids.length && 1 + f.ids.length <= MM.MAX_GROUP ? MM.turnAbout(id, f.ids, getSpace('rotate'), getOwnOrigins()) : null;
 }
 
 function sync() {
