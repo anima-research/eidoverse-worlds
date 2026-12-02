@@ -10,9 +10,14 @@ import { fileURLToPath } from 'node:url';
 import { pause, until, tryUntil } from '../gate/wait.ts';
 GlobalRegistrator.register({ url: "http://localhost/?world=t&name=p" });
 
+// a controlled clock: `skew` moves performance.now on, so a row can stand at a moment past a pause with no waiting
+const realNow = performance.now.bind(performance);
+let skew = 0;
+performance.now = () => realNow() + skew;
 const lib = (p) => fileURLToPath(new URL(`../../client/lib/${p}`, import.meta.url));
 let room = 0;   // the RMS the stub "microphone" hears right now
 let noGraph = false;   // true: this device can't build the gate graph
+const targets = [];    // each [value, τ in s] the gate scheduled on its gain
 const analyser = () => ({ fftSize: 0, getFloatTimeDomainData(buf) { buf.fill(room); }, connect() {}, disconnect() {} });
 mock.module(lib('audio/audioctx.js'), () => ({
   audioContext: () => noGraph ? { currentTime: 0, sampleRate: 48000, state: 'running',
@@ -20,7 +25,7 @@ mock.module(lib('audio/audioctx.js'), () => ({
     currentTime: 0, sampleRate: 48000, state: 'running',
     createAnalyser: analyser,
     createMediaStreamSource: () => ({ connect() {}, disconnect() {} }),
-    createGain: () => ({ gain: { value: 0, setTargetAtTime(v) { this.value = v; } }, connect() {}, disconnect() {} }),
+    createGain: () => ({ gain: { value: 0, setTargetAtTime(v, _t, tau) { this.value = v; targets.push([v, tau]); } }, connect() {}, disconnect() {} }),
     createMediaStreamDestination: () => { const tr = { kind: 'audio', enabled: true, stop() {} }; return { stream: { getTracks: () => [tr], getAudioTracks: () => [tr] } }; },
     createDelay: () => ({ delayTime: { value: 0, setTargetAtTime() {} }, connect() {}, disconnect() {} }),
   }),
@@ -63,16 +68,18 @@ room = 0.08; await pause('a level over the old 0.045 but under the 0.25 line has
 t('under the sensitivity line: the room hears nothing and sees no 🎙', hears(false) && noCue());
 room = 0.5; await tryUntil('the gate opens for a loud room', () => ms.roomHears() && cue());
 t('over the line: the room hears you and sees 🎙', hears(true) && cue());
-// how long the 🎙 outlasts the voice: the hang, then the release fade down to the -60 dB line, then the cue's next poll
-room = 0.001; const quietAt = performance.now();
+// how long the 🎙 outlasts the voice: the hang, then the release fade down to the -60 dB line, then the cue's next poll.
+// The fade is read from the τ the gate scheduled on its gain, not from the wall clock
+room = 0.001; targets.length = 0; const quietAt = performance.now();
 await until('the 🎙 clears after the hang and the fade', () => noCue(), { step: 5 });
-const offMs = Math.round(performance.now() - quietAt);
-console.log(`     the 🎙 cleared ${offMs} ms after the last loud sample (hang ${mg.HANG_MS} ms)`);
+console.log(`     the 🎙 cleared ${Math.round(performance.now() - quietAt)} ms after the last loud sample on this run's clock (hang ${mg.HANG_MS} ms)`);
 t('back to quiet: the 🎙 clears once the gate closes', hears(false) && noCue());
-t(`the fade after the hang is short: the 🎙 cleared ${offMs - mg.HANG_MS} ms after the hang (≤ 350: fade + one cue poll)`,
-  offMs - mg.HANG_MS <= 350);
-t(`the 🎙 clears soon after the voice stops: ${offMs} ms after the last loud sample (≤ 650: hang, fade, one cue poll)`,
-  offMs <= 650);
+const releaseTau = targets.find(([v]) => v === 0)?.[1];
+const fadeMs = Math.round(Math.log(1000) * releaseTau * 1000);   // e-folds of τ down to -60 dB, where the lane stops sending
+t(`the fade after the hang is short: τ ${releaseTau} s, ${fadeMs} ms to -60 dB (≤ 350 with one 100 ms cue poll)`,
+  fadeMs + 100 <= 350);
+t(`the 🎙 clears soon after the voice stops: hang ${mg.HANG_MS} + fade ${fadeMs} + one 100 ms cue poll (≤ 650)`,
+  mg.HANG_MS + fadeMs + 100 <= 650);
 
 vc.setPttMode(true); room = 0.5; await pause('PTT key up: a loud room has had time to raise the 🎙', 400);
 t('PTT, key up: loud input raises no 🎙 (the room hears nothing)', hears(false) && noCue());
@@ -142,11 +149,12 @@ room = 0.01; await tryUntil('a quiet synth voice (-40 dBFS) raises the 🎙', ()
 t('synth voice quiet (under the old 0.045): the room hears it, so 🎙', hears(true) && cue());
 // a synth voice is silent only between chunks, while the next sentence is still being synthesized (tts.js speakChunked);
 // it holds longer than the mic's gate, so that dead air doesn't blink the 🎙 mid-utterance
-room = 0; const gapFrom = performance.now();
-await pause('dead air between two synthesized sentences, longer than the mic gate\'s hang', 500);
-const gapMs = Math.round(performance.now() - gapFrom), heldThrough = cue();
-t(`synth voice, ${gapMs} ms of dead air between sentences (hold ${mg.SYNTH_HANG_MS} ms, the mic's ${mg.HANG_MS}): the 🎙 stays`,
-  heldThrough && gapMs < mg.SYNTH_HANG_MS);
+ms.roomHears(); room = 0;   // the last audible sample is now
+skew += 500;
+t(`synth voice, 500 ms of dead air between sentences (hold ${mg.SYNTH_HANG_MS} ms, the mic's ${mg.HANG_MS}): still heard, so the 🎙 stays`,
+  hears(true));
+skew += mg.SYNTH_HANG_MS - 500 + 50;
+t(`...and ${mg.SYNTH_HANG_MS + 50} ms of it is past the hold: not heard`, hears(false));
 room = 0.01; await tryUntil('the next sentence plays', () => cue());
 room = 0; await tryUntil('a silent synth voice clears the 🎙 once its hang ends', () => !ms.roomHears() && noCue());
 t('synth voice silent: no 🎙', hears(false) && noCue());
