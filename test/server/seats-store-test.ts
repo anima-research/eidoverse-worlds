@@ -103,6 +103,13 @@ try {
         && (process.platform === "win32" || order.slice(order.indexOf("log"), order.indexOf("snapshot")).includes("dir"))
         && (process.platform === "win32" || order.lastIndexOf("dir") > order.indexOf("snapshot")), JSON.stringify({ r, order }));
 
+      const fresh = mkdtempSync(join(tmpdir(), "seatstore-new-")), named: string[] = [];
+      (fs as any).fsyncSync = (fd: number) => { try { named.push(fs.readlinkSync(`/proc/self/fd/${fd}`)); } catch { } return real(fd); };
+      let first: any; try { first = new SeatStore(fresh, LIB).propose(profile("seatdummy"), "aid1:first", { allowUnrostered: true }); } finally { (fs as any).fsyncSync = real; }
+      check("a first write, into a store with no seats directory yet, syncs the new directory's name in its parent",
+        first.ok && named.includes(fresh), JSON.stringify({ first, named }));
+      rmSync(fresh, { recursive: true, force: true });
+
       const snapBefore = snapshotOf();
       (fs as any).fsyncSync = (fd: number) => { if (kind(fd) === "log") { const e: any = new Error("EIO (injected)"); e.code = "EIO"; throw e; } return real(fd); };
       let f: any; try { f = store.propose(profile("seatdummy"), "aid1:eio"); } finally { (fs as any).fsyncSync = real; }

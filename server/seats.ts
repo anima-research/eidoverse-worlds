@@ -1,11 +1,11 @@
-import { mkdirSync, existsSync, readFileSync, writeFileSync, renameSync, appendFileSync, statSync, openSync, closeSync, writeSync, unlinkSync, linkSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync, renameSync, appendFileSync, statSync, openSync, closeSync, writeSync, unlinkSync, linkSync } from "node:fs";
 import { join } from "node:path";
 import { validateProfile, profileStatus } from "../shared/seatcore.js";
 import { OPT_DIR, LIBRARY_DIR, PATCH_DIR } from "./config.ts";
 import { worlds } from "./world.ts";
 import { sha256Bytes } from "../shared/protocol/hash.js";
 import { atomicWrite } from "./fsutil.ts";
-import { syncFile, syncDir } from "./durable.ts";
+import { syncFile, syncDir, mkdirDurable } from "./durable.ts";
 import { avatarDefs } from "./defs.ts";
 import { resolveLibFile } from "./libfile.ts";
 
@@ -91,7 +91,7 @@ export class SeatStore {
   private acquireLock(): boolean {
     const deadline = Date.now() + this.lockTimeoutMs;
     const nonce = `${process.pid}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
-    mkdirSync(this.dir, { recursive: true });
+    mkdirDurable(this.dir);
     for (;;) {
       try {
         const fd = openSync(this.lockFile, "wx");
@@ -217,7 +217,7 @@ export class SeatStore {
   }
 
   private persistSnapshotOnly() {
-    mkdirSync(this.dir, { recursive: true });
+    mkdirDurable(this.dir);
     atomicWrite(this.file, JSON.stringify(this.store), { fs: this.fs, durable: true });
     try { this.fileMtime = statSync(this.file).mtimeMs; } catch { }
   }
@@ -226,7 +226,7 @@ export class SeatStore {
     mutate: (s: Store) => void): { ok: true; rev: number } | { ok: false; why: string } {
     const next: Store = { rev: this.store.rev + 1, profiles: inertProfiles(JSON.parse(JSON.stringify(this.store.profiles))) };
     mutate(next);
-    mkdirSync(this.dir, { recursive: true });
+    mkdirDurable(this.dir);
     if (!this.ownsLock())
       return { ok: false, why: "lock ownership lost before commit — nothing was written; retry" };
     try {

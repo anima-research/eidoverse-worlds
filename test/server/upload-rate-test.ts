@@ -152,6 +152,8 @@ else { const fs = require("node:fs"), real = fs.fsyncSync, synced: string[] = []
   check("G3-088 a new image, sound and heightmap (picture and grid) are each written to a synced temp, then renamed to their name",
     img.status === 200 && aud.status === 200 && hm.status === 200
     && viaTemp(img.body.path) && viaTemp(aud.body.path) && viaTemp(hm.body.png) && viaTemp(hm.body.grid), { img, aud, hm, synced });
+  check("G3-088 …and the store directories made for the first sound and heightmap are named durably: store/ is synced",
+    synced.slice(0, n0).includes(join(OPT, "store")), synced.slice(0, n0));
   check("G3-088 …and an image already stored isn't written again", again.status === 200 && again.body.path === img.body.path
     && !synced.slice(n0).some((p) => p.includes(img.body.path)), synced.slice(n0)); }
 S.done();

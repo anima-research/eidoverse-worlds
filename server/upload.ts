@@ -7,7 +7,7 @@ import { isStoreOriginal, ktx2VariantPath, lodVariantPath, storeShadowsMissing, 
 import { agentTokens, aid1JoinIdentity, sessionOfRequest } from "./auth.ts";
 import { worlds } from "./world.ts";
 import { atomicWrite } from "./fsutil.ts";
-import { storeNew } from "./durable.ts";
+import { storeNew, mkdirDurable } from "./durable.ts";
 import { ingestHeightmap } from "./heightmap.ts";
 import { readCappedBytes } from "./request-body.ts";
 import { checkFile } from "./buildcheck-queue.ts";
@@ -418,7 +418,7 @@ async function uploadBy(req: Request, url: URL, srv: UploadSrv): Promise<Respons
     { const no = imageSizeRefusal(body, kind); if (no) return new Response(no.why, { status: no.status }); }
     const ihash = sha256Bytes(body).slice(0, 16);
     const idir = join(OPT_DIR, "store", "images");
-    mkdirSync(idir, { recursive: true });
+    mkdirDurable(idir);
     const irel = `store/images/${ihash}.${kind}`;
     if (storeNew(join(OPT_DIR, irel), body)) charge();
     const iname = (url.searchParams.get("name") ?? "").replace(/\.[a-z0-9]+$/i, "").replace(/[^a-zA-Z0-9 _-]/g, "").slice(0, 64).trim();
@@ -450,7 +450,7 @@ async function uploadBy(req: Request, url: URL, srv: UploadSrv): Promise<Respons
     if (!kind) return new Response("not an MP3, Ogg, WAV, WebM or M4A audio file (judged by content, not by name)", { status: 415 });
     const ahash = sha256Bytes(body).slice(0, 16);
     const adir = join(OPT_DIR, "store", "audio");
-    mkdirSync(adir, { recursive: true });
+    mkdirDurable(adir);
     const arel = `store/audio/${ahash}.${kind}`;
     if (storeNew(join(OPT_DIR, arel), body)) charge();
     const aname = (url.searchParams.get("name") ?? "").replace(/\.[a-z0-9]+$/i, "").replace(/[^a-zA-Z0-9 _-]/g, "").slice(0, 64).trim();
@@ -526,7 +526,7 @@ async function uploadBy(req: Request, url: URL, srv: UploadSrv): Promise<Respons
   }
   const hash = sha256Bytes(body).slice(0, 16);
   const dir = join(OPT_DIR, "store");
-  mkdirSync(dir, { recursive: true });
+  mkdirDurable(dir);
   const rel = `store/${hash}.glb`;
   const fresh = storeNew(join(OPT_DIR, rel), body);
   if (fresh) charge();
