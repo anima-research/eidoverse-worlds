@@ -19,9 +19,10 @@ let uttSeq = 0;
 let draining = false, listening = false;
 const keyAllows = () => !pttMode() || pttHeld() || draining;
 // the recognizer hears speech below the voice gate, which the room never does: a final result posts only if the room
-// heard you at some point since the last one (or since the session began)
-let heard = false;
-const listenForRoom = () => { heard ||= roomHearsDespiteModerator(); };
+// heard you within HEARD_MS before it, and since the last one (or since the session began)
+const HEARD_MS = 5000;
+let heardAt = -Infinity;
+const listenForRoom = () => { if (roomHearsDespiteModerator()) heardAt = performance.now(); };
 afterGate(() => { if (wanted) listenForRoom(); });
 try { window.__sttOn = () => wanted; } catch { }
 
@@ -46,7 +47,7 @@ export function setSTT(on) {
   wanted = on;
   if (!on) {
     try { rec?.stop(); } catch { }
-    rec = null; listening = draining = heard = false;
+    rec = null; listening = draining = false; heardAt = -Infinity;
     return;
   }
   const SR = window.SpeechRecognition ?? window.webkitSpeechRecognition;
@@ -73,16 +74,16 @@ export function setSTT(on) {
       if (!e.results[i].isFinal) continue;
       const text = e.results[i][0].transcript.trim();
       if (!text || !wanted || !micIsLive() || !keyAllows()) continue;
-      if (!heard) { mark('dropped a caption the room never heard (below the voice gate)', 'drop:unheard'); continue; }
+      if (performance.now() - heardAt > HEARD_MS) { mark('dropped a caption the room never heard (below the voice gate)', 'drop:unheard'); continue; }
       ++uttSeq; say(`🎙 ${text}`, { spoken: true, utt: uttSeq, live: true });
     }
-    if (fin) heard = false;
+    if (fin) heardAt = -Infinity;
   };
   // Chrome ends recognition on silence: restart while wanted AND the mic is live
   // (SpeechRecognition holds its own capture, so the mic toggle must govern it; fails closed).
   rec.onend = () => {
     if (self !== rec) return;
-    listening = heard = false;
+    listening = false; heardAt = -Infinity;
     const secs = ((performance.now() - firstStart) / 1000).toFixed(0);
     draining = false;
     if (wanted && micIsLive() && !keyAllows()) mark('idle: push-to-talk key up');

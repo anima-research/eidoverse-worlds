@@ -13,6 +13,10 @@ import { mock } from "bun:test";
 import { until } from '../gate/wait.ts';
 GlobalRegistrator.register({ url: "http://localhost/?world=t&name=p" });
 
+// a controlled clock: `skew` moves performance.now (the latch's clock) on, while the gate is closed, with no waiting
+const realNow = performance.now.bind(performance);
+let skew = 0;
+performance.now = () => realNow() + skew;
 const lib = (p) => fileURLToPath(new URL(`../../client/lib/${p}`, import.meta.url));
 const said = [];
 mock.module(lib('net.js'), () => ({
@@ -113,6 +117,18 @@ rec.stop();
 t('setup: the recognizer restarted after its session ended', rec.running && rec.starts === before + 1);
 rec.final('next session unheard');
 t('the latch resets when a session ends: an unheard result in the next one is NOT posted', !posted('next session unheard'));
+
+// the room heard something (a noise, say) that never became a result: it vouches for a final only for a while
+await speak();
+await hush();
+skew += 4000;
+rec.final('four seconds on');
+t('a final 4 s after the room last heard you posts (a final lands a while after the speech it ends)', posted('four seconds on'));
+await speak();
+await hush();
+skew += 6000;
+rec.final('six seconds on');
+t('a final 6 s after the room last heard you, with nothing heard since, is NOT posted', !posted('six seconds on'));
 
 // a push-to-talk press shorter than any timer's turn: the key opens the gate, the room hears the word, and Chrome
 // finalizes it as the release stops the recognizer
