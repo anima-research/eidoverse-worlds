@@ -222,7 +222,10 @@ export const MESSAGES: Record<string, (ctx: MsgCtx, msg: any) => void> = {
     }
     const seq = Number(msg.seq);
     const digest = String(msg.digest ?? "").slice(0, 64);
-    if (!Number.isSafeInteger(seq) || !digest) return;
+    if (!Number.isSafeInteger(seq) || !digest) {
+      ws.send(JSON.stringify({ type: "error", error: "invalid attest: integer seq and non-empty digest required" }));
+      return;
+    }
     if (msg.gen !== c.gen) {
       ws.send(JSON.stringify({ type: "error", error: "attest surface-generation mismatch" }));
       return;

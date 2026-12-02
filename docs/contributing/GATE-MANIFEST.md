@@ -158,7 +158,7 @@ On a host with its own guards (a flock that keeps headless Chromes one at a time
 ## Operating systems and receipts
 
 The gate is meant to run the same on **Linux, macOS and Windows**. A suite's leftover processes are found and killed per
-OS (`server/procgroup.ts`: `/proc` on Linux, `ps` on macOS, the process tree on Windows), and PATH is searched
+OS (`server/procgroup.ts`: `/proc` on Linux, `ps` on macOS, the suite's job object on Windows), and PATH is searched
 with the OS's own separator. The script sandbox tells a starved process from a stuck script with `/proc` CPU time on
 Linux and, where there is no `/proc`, by whether the process ever took the job (scripts-check I8 and I8n).
 
@@ -476,6 +476,7 @@ time.
 | agent-reads | main | `test/mcpl/agent-reads-test.ts` | bun | ? | 300 s |
 | route-shape | main | `test/shared/route-shape-test.ts` | bun | 1.2 s | 180 s |
 | door-unit | main | `test/mcpl/door-unit-test.ts` | bun | ? | 300 s |
+| prelude-close | main | `test/mcpl/prelude-close-test.ts` | bun | ? | 300 s |
 | manifest | main | `test/mcpl/manifest-test.ts` | bun | 0.2 s | 180 s |
 | token-registry | main | `test/mcpl/token-registry-test.ts` | bun | 0.2 s | 180 s |
 | door-media-whitelist | main | `test/mcpl/door-media-whitelist-test.mjs` | bun | 0.2 s | 180 s |

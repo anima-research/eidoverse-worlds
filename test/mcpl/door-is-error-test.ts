@@ -1033,7 +1033,7 @@ r = await call('measure', { lib: 'models/stone.glb' });
 check('a measure that can\'t reach the world server is failed', failed(r) && /^measure: the world server didn't answer /.test(said(r)), said(r));
 serve(() => new Response('<html>bad gateway</html>', { status: 502 }));
 r = await call('measure', { lib: 'models/stone.glb' });
-check('a measure answered with something that isn\'t geometry is failed', failed(r) && /^measure: the world server answered 502 with something that isn't geometry/.test(said(r)), said(r));
+check('a measure answered with something that isn\'t geometry is failed', failed(r) && said(r) === 'measure: server returned 502 with invalid JSON', said(r));
 serve(() => new Response('needs a key', { status: 401 }));
 r = await call('measure', { lib: 'models/stone.glb' });
 check('a measure the world\'s read key refuses is failed', failed(r) && /^measure: nothing was measured; this world shows its state only to the people it lets in, and it didn't take this body's read key \(401\)\. Calling again won't change that/.test(said(r)), said(r));

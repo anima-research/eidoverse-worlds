@@ -1,4 +1,4 @@
-import { helloOf } from "../../shared/protocol/hello.js";
+import { helloOf, refusalWords } from "../../shared/protocol/hello.js";
 // Chat bridge: mirrors a world's spoken chat into one Discord text channel,
 // and carries that channel's messages back in as speech.
 //
@@ -22,8 +22,9 @@ import { helloOf } from "../../shared/protocol/hello.js";
 //   world → Discord: entries whose actor is the bridge's own identity (the
 //     snapshot's `actor`) are skipped — that covers the echo of every line it
 //     just spoke.
-//   Discord → world: messages from bots/webhooks are skipped — that covers
-//     the bridge's own posts (and any other bot; humans only by default).
+//   Discord → world: the bridge's own posts (its webhook, or its bot account)
+//     are always skipped; other bots/webhooks too unless ALLOW_BOTS (humans
+//     only by default).
 //
 // Env:
 //   WORLD_URL      ws(s)://host/ws            (default ws://127.0.0.1:8940/ws)
@@ -32,8 +33,8 @@ import { helloOf } from "../../shared/protocol/hello.js";
 //   BRIDGE_ID      in-world identity           (default "discord")
 //   DISCORD_TOKEN  bot token                   (omit with DRY_RUN=1)
 //   CHANNEL_ID     the mirrored text channel
-//   ALLOW_BOTS=1   relay other bots' Discord messages too (default: humans only); with no
-//                  webhook this relays the bridge's own posts back too (an echo loop)
+//   ALLOW_BOTS=1   relay other bots' Discord messages too (default: humans only); never
+//                  the bridge's own posts
 //   DRY_RUN=1      no Discord: world lines print to stdout, stdin lines of the
 //                  form "Name: text" play the part of Discord messages — lets
 //                  the world half be rehearsed before bot credentials exist
@@ -148,11 +149,11 @@ async function pumpWorld() {
   if (speaking) return;
   speaking = true;
   while (toWorld.length) {
-    if (!joined || worldWs?.readyState !== WebSocket.OPEN) break; // flushed on rejoin
     while (toWorld.length > MAX_BACKLOG) {
       const d = toWorld.shift()!;
       log(`⏭ world backlog — dropped "${d.author}: ${d.text.slice(0, 40)}…"`);
     }
+    if (!joined || worldWs?.readyState !== WebSocket.OPEN) break; // flushed on rejoin
     if (Date.now() < holdUntil) { await new Promise((r) => setTimeout(r, holdUntil - Date.now())); continue; }
     const m = toWorld.shift()!;
     let text = `${m.author}: ${m.text}`;
@@ -174,10 +175,12 @@ const names: Record<string, string> = {}; // identity → display name (the door
 function connectWorld() {
   const ws = new WebSocket(WORLD_URL);
   worldWs = ws;
+  let refusedWith: string | null = null;
   ws.onopen = () =>
     ws.send(JSON.stringify({ type: "join", hello: helloOf(), world: WORLD_NAME, id: BRIDGE_ID, token: WORLD_TOKEN, replica: true }));
   ws.onclose = () => {
     joined = false;
+    if (refusedWith) { log(`join refused (${refusedWith}); stopping reconnects`); process.exit(78); }   // 78: EX_CONFIG
     log("world socket closed — reconnecting in 1.5s");
     setTimeout(connectWorld, 1500);
   };
@@ -185,6 +188,7 @@ function connectWorld() {
     let msg: any;
     try { msg = JSON.parse(String(ev.data)); } catch { return; }
     if (msg.type === "error") { log(`world says: ${msg.error}`); return; }
+    if (msg.type === "refused") { refusedWith = refusalWords(msg); return; }
     if (msg.type === "reply") {
       const line = inFlight.get(msg.id); inFlight.delete(msg.id);
       const refused = msg.reply?.refused;
@@ -225,6 +229,12 @@ function connectWorld() {
 }
 
 // ---------------------------------------------------------------- discord
+
+/** The Discord → world loop gate: our own posts always (the webhook mirror, or the bot account's plain posts); other
+ *  bots and webhooks unless ALLOW_BOTS. */
+export const skipFromDiscord = (m: any, own: { hookId?: string | null; selfId?: string | null }, allowBots = ALLOW_BOTS) =>
+  (!!m.webhookId && m.webhookId === own.hookId) || (!!m.author?.id && m.author.id === own.selfId)
+  || (!!(m.author?.bot || m.webhookId) && !allowBots);
 
 async function connectDiscord() {
   if (DRY_RUN) {
@@ -268,8 +278,7 @@ async function connectDiscord() {
 
   client.on("messageCreate", (m: any) => {
     if (m.channelId !== CHANNEL_ID) return;
-    if (m.webhookId && m.webhookId === (postHook as any)?.id) return; // our own webhook mirror, always (posted as the bot, only the bot gate below skips it)
-    if ((m.author?.bot || m.webhookId) && !ALLOW_BOTS) return; // loop gate + bot hygiene
+    if (skipFromDiscord(m, { hookId: (postHook as any)?.id, selfId: client.user?.id })) return;
     let text = String(m.content ?? "").replace(/[\u0000-\u0009\u000b-\u001f\u007f]/g, "").trim();
     const files = [...(m.attachments?.values?.() ?? [])].map((a: any) => a.url).filter(Boolean);
     if (files.length) text = [text, ...files].filter(Boolean).join(" ");
@@ -280,6 +289,8 @@ async function connectDiscord() {
   });
 }
 
-await connectDiscord();
-connectWorld();
-log(`bridging world "${WORLD_NAME}" (${WORLD_URL}) as "${BRIDGE_ID}" — ${DRY_RUN ? "DRY RUN" : `channel ${CHANNEL_ID}`}`);
+if (import.meta.main) {
+  await connectDiscord();
+  connectWorld();
+  log(`bridging world "${WORLD_NAME}" (${WORLD_URL}) as "${BRIDGE_ID}" — ${DRY_RUN ? "DRY RUN" : `channel ${CHANNEL_ID}`}`);
+}
