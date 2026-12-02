@@ -19,11 +19,19 @@
 // E3/E4: drop `!e.repeat` from Escape in confirmCenter's onKey (E3) and from the quad buttons' Escape (E4).
 // DS–DS4 (Space held from before a desk card): in confirmcenter.js arm()'s `spaced`, return on a repeat first.
 // XT (the question on the quad's texture before its arm time): in xrask.js show(), showXRPanel('ask', true) before repaint().
-import { launchBrowser, ownedWorld, checker, iwerInit, visorShown, enterVR, exitVR } from '../harness/probe-harness.mjs';
+import { launchBrowser, ownedWorld, checker, iwerInit, visorShown, enterVR, exitVR, noWebGL2 } from '../harness/probe-harness.mjs';
 import { until, pause } from '../gate/wait.ts';
-const { check, done } = checker();
+const { check, na, done } = checker();
+// ?xr=1 forces WebGL, software-rendered on a GPU-less host: every pixel costs, and no row reads one
+const { browser, page } = await launchBrowser({ viewport: { width: 320, height: 180 } });
+const noGL = await noWebGL2(page);
+if (noGL) {
+  na('xr-confirm (every row: an ?xr=1 boot)', `${noGL}: an ?xr=1 boot forces WebGL 2, so nothing here can run`);
+  console.log(`OPTIONAL xr-confirm: n/a: ${noGL}`);   // run.ts lists it under "optional, not run"
+  await browser.close(); done(` (${noGL})`);
+}
 const world = await ownedWorld({ owner: 'askprobe', env: { TRUST_NAMES: '1' } });   // the page owns staging: it may build, lock and close the door
-const { browser, page } = await launchBrowser(); const pg = await page();
+const pg = await page();
 await iwerInit(pg, { cloud: 'off' });   // the sky guard: no cloud bake, whose shaders stall a software-rendered loop for minutes
 const errs = [], dialogs = [];
 pg.on('pageerror', (e) => errs.push(String(e)));
