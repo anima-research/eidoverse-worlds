@@ -17,7 +17,9 @@
 //      same body's dots rise (observer sees the typing signal).
 //   5. live mention routing: the observer says "@claude …" in-world and the
 //      granted host receives channels/incoming tagged chat:mention with
-//      metadata.mentioned — the mentionRegexFor path end to end.
+//      metadata.mentioned — the mentionRegexFor path end to end; the observer
+//      declared "agent", so the frame also carries chat:from-agent and
+//      metadata.declares.
 //
 // The harness owns its ports, its state and its children, the pattern of test/mcpl/join-rfc005-test.ts: free ports
 // (harness kernelPort here; racy, so readiness checks ownership), a per-run nonce both children echo, OS port
@@ -231,7 +233,7 @@ try {
   let arrivals = 0, posedSinceArrival = false, obsJoined = false;
   obs = new WebSocket(`ws://127.0.0.1:${SEQ_PORT}/ws`);
   {
-    obs.onopen = () => obs.send(JSON.stringify({ type: "join", hello: helloOf(), world: "commons", id: "observer", token: JOIN, replica: true }));
+    obs.onopen = () => obs.send(JSON.stringify({ type: "join", hello: helloOf(), world: "commons", id: "observer", token: JOIN, replica: true, declares: "agent" }));
     obs.onmessage = (ev) => {
       const m = JSON.parse(String(ev.data));
       if (m.type === "snapshot") obsJoined = true;
@@ -438,6 +440,8 @@ try {
     const msg = mention.params?.messages?.[0] ?? {};
     check("…tagged chat:mention", Array.isArray(msg.tags) && msg.tags.includes("chat:mention"), JSON.stringify(msg.tags));
     check("…with metadata.mentioned (transition shim)", msg.metadata?.mentioned === true, JSON.stringify(msg.metadata));
+    check("…and, from a body that declared \"agent\", tagged chat:from-agent with the word as metadata.declares",
+      msg.tags?.includes("chat:from-agent") && msg.metadata?.declares === "agent", JSON.stringify({ tags: msg.tags, metadata: msg.metadata }));
   }
 
   // ── NEGATIVE CONTROL 2: the state override actually took. The door has
