@@ -42,8 +42,8 @@ const centre = (img: PNG) => patch(img, img.width / 2, img.height / 2);
 /** a row with a verdict: "n/a" passes under its own name, never the row's, and leaves an OPTIONAL line for the gate's tally */
 const row = (id: string, title: string, v: Verdict, why: string | null, detail: string) => {
   if (v !== "n/a") return check(`${id} ${title}`, v === "pass", detail);
-  check(`${id} N/A: not observable here (${why}); this is not a pass of "${title}"`, true, detail);
-  console.log(`OPTIONAL render-real-${id}: not observable (${why}): ${detail.slice(0, 300)}`);
+  check(`${id} could not be checked here, because ${why}. This is not a pass.`, true, `${title} ${detail}`);
+  console.log(`OPTIONAL render-real-${id}: not checked, because ${why}: ${detail.slice(0, 300)}`);
 };
 const is = (c: number[], hue: "red" | "green") => hue === "red" ? c[0] > c[1] + 100 && c[0] > c[2] + 100 : c[1] > c[0] + 50 && c[1] > c[2] + 50;
 
@@ -60,19 +60,19 @@ try {
   await cdp.send("Emulation.setDeviceMetricsOverride", { width: 480, height: 270, deviceScaleFactor: 1, mobile: false });   // SwiftShader draws every pixel on the CPU
   const backend = process.platform === "win32" ? "" : "&webgl=1";   // as water-cross: Windows runners get no forced WebGL 2 context
   await cdp.send("Page.navigate", { url: `${BASE}/?world=${WORLD}&name=${OWNER}${backend}` });
-  await until("the page joined its world", () => js("return (await import('/lib/net.js')).replicaActive() && (await import('/lib/state.js')).state.hydrated;").catch(() => false), { ms: 60000 });
+  await until("The test page has joined the test world.", () => js("return (await import('/lib/net.js')).replicaActive() && (await import('/lib/state.js')).state.hydrated;").catch(() => false), { ms: 60000 });
   const noon = await js(`return await (await import('/lib/net.js')).sendRequest('set', { id: '@world', component: 'sky', value: { hours: 12, rate: 0, weather: 'clear' }, merge: true });`);
-  check("(setup) the sky held at a clear noon", noon?.ok, JSON.stringify(noon));
+  check("(setup) The test world's sky is set to a clear noon.", noon?.ok, JSON.stringify(noon));
   // N real frames, then until nothing new has been made for 30 more (a program links when a draw first needs it)
   const settle = async (what: string, min: number) => {
     await js(`const g = globalThis; g.__s = { f0: g.__frames, last: g.__made.gl + g.__made.gpu, quiet: g.__frames }; return true;`);
     for (;;) {
       const r = await js(`const g = globalThis, s = g.__s, made = () => g.__made.gl + g.__made.gpu;
         for (let i = 0; i < 10; i++) {
-          await Promise.race([new Promise((r) => requestAnimationFrame(r)), new Promise((_, no) => setTimeout(() => no(new Error('the page drew no frame in 10 s')), 10000))]);
+          await Promise.race([new Promise((r) => requestAnimationFrame(r)), new Promise((_, no) => setTimeout(() => no(new Error('the page drew no frame for 10 seconds.')), 10000))]);
           if (made() !== s.last) { s.last = made(); s.quiet = g.__frames; } }
-        const n = g.__frames - s.f0; return n > 3000 ? 'still linking programs after 3000 frames' : n >= ${min} && g.__frames - s.quiet >= 30 ? n : null;`).catch((e) => String((e as Error)?.message ?? e));
-      if (typeof r === "string") throw new Error(`settle (${what}): ${r}`);
+        const n = g.__frames - s.f0; return n > 3000 ? 'the page was still compiling shader programs after 3000 frames.' : n >= ${min} && g.__frames - s.quiet >= 30 ? n : null;`).catch((e) => String((e as Error)?.message ?? e));
+      if (typeof r === "string") throw new Error(`Waiting for ${what} to settle: ${r}`);
       if (r !== null) return r;
     }
   };
@@ -88,7 +88,7 @@ try {
     const box = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.5, 0.5), new THREE.MeshStandardNodeMaterial({ color: 0x806040 }));
     box.position.set(S.x, 2.5, S.z); box.castShadow = true;
     scene.add(floor, box); g.__sh = { S, floor, box }; return [S.x, S.z];`);
-  await until("the sun is high (the noon sky applied)", () => js(`const { sun } = await import('/lib/core.js'); sun.updateMatrixWorld(); sun.target.updateMatrixWorld();
+  await until("The sun is high in the sky, as it should be at noon.", () => js(`const { sun } = await import('/lib/core.js'); sun.updateMatrixWorld(); sun.target.updateMatrixWorld();
     const d = sun.getWorldPosition(new sun.position.constructor()).sub(sun.target.getWorldPosition(new sun.position.constructor())).normalize(); return d.y > 0.5;`), { ms: 30000 });
   // one shot: the camera 6 m over the shadow spot, and where the shadow spot and the lit spot land in the frame
   const shShot = (name: string) => js(`const { THREE, sun, renderer, camera } = await import('/lib/core.js'), { captureFrom } = await import('/lib/render/capture.js'), { rigDebug } = await import('/lib/render/lightrig.js'), { S, box } = globalThis.__sh;
@@ -112,22 +112,22 @@ try {
   const on2 = await read("sh-on-again");
   const shGone = await gpuGone(), shSeen: Seen = { gpuGone: shGone, fallback: await fallback(), ref: on1.lit && off.lit ? on1.lit.map((v, i) => Math.round((v + off.lit![i]) / 2)) : null };
   const ev = JSON.stringify({ on1, off, on2, seen: shSeen }), why = unseen(shSeen);
-  row("SH1", "shadows on: the box's shadow darkens the floor where the sun puts it (against the floor beside it)", pixelVerdict(on1.g < 0.95 * on1.l, shSeen), why, ev);
-  row("SH2", "shadows off: that spot is lit like the rest of the floor", pixelVerdict(off.g > 0.95 * off.l && off.g > 1.15 * on1.g, shSeen), why, ev);
-  row("SH3", "on again: the shadow is back", pixelVerdict(on2.g < 0.95 * on2.l && on2.g < 0.87 * off.g, shSeen), why, ev);
-  row("SH4", "switching shadows off and on builds no pipeline and links no program (the switch is a uniform, not a recompile)",
-    liveVerdict(on2.made === on1.made && (on1.renderPath === null || on2.renderPath === on1.renderPath), shGone), shGone ? "the page's GPU is gone: its counters stopped" : null,
+  row("SH1", "With shadows on, the spot under the box's shadow is darker than the floor beside it.", pixelVerdict(on1.g < 0.95 * on1.l, shSeen), why, ev);
+  row("SH2", "With shadows off, that spot is as bright as the floor beside it.", pixelVerdict(off.g > 0.95 * off.l && off.g > 1.15 * on1.g, shSeen), why, ev);
+  row("SH3", "With shadows on again, the dark spot comes back.", pixelVerdict(on2.g < 0.95 * on2.l && on2.g < 0.87 * off.g, shSeen), why, ev);
+  row("SH4", "Switching shadows off and on compiles no new shader program.",
+    liveVerdict(on2.made === on1.made && (on1.renderPath === null || on2.renderPath === on1.renderPath), shGone), shGone ? "the page lost its graphics device, so its shader counters stopped" : null,
     JSON.stringify({ gpuGone: shGone, made: [on1.made, off.made, on2.made], renderPath: [on1.renderPath, off.renderPath, on2.renderPath] }));
-  check("SH5 the rig says so both ways (the sun casts, then doesn't, then does)", on1.sunCasting === true && off.sunCasting === false && on2.sunCasting === true && off.pref === false, ev);
+  check("SH5 The light rig reports the sun casting, then not casting, then casting again.", on1.sunCasting === true && off.sunCasting === false && on2.sunCasting === true && off.pref === false, ev);
   await js(`const { scene } = await import('/lib/core.js'), { floor, box } = globalThis.__sh; scene.remove(floor, box); return true;`);
 
   // ---- FP: another body, a red marker 3 m ahead of its eyes and a green one 3 m behind; a yellow card 1 m in front of
   // its face, carried by the body itself, which a first-person frame must leave out ----
   const vrm = path.join(bench.EIDOVERSE_DIR, AVATAR);
-  check(`(setup) the library has ${AVATAR}`, fs.existsSync(vrm), vrm);
+  check(`(setup) The library has the avatar file ${AVATAR}.`, fs.existsSync(vrm), vrm);
   agent = new WorldAgent({ name: BODY, avatar: AVATAR, world: WORLD, url: BASE.replace("http", "ws") + "/ws" });
   await agent.connect();
-  await until(`${BODY}'s body is drawn on the page (its VRM loaded)`, () => js(`const r = (await import('/lib/player/remotes.js')).remotes.get('${BODY}'); return !!r?.avatar?.root && !!r.avatar.headWorldPosition?.(new (await import('/lib/core.js')).THREE.Vector3());`), { ms: 90000 });
+  await until("The other avatar is drawn on the page, with its model loaded.", () => js(`const r = (await import('/lib/player/remotes.js')).remotes.get('${BODY}'); return !!r?.avatar?.root && !!r.avatar.headWorldPosition?.(new (await import('/lib/core.js')).THREE.Vector3());`), { ms: 90000 });
   await js(`const { THREE, scene } = await import('/lib/core.js'), r = (await import('/lib/player/remotes.js')).remotes.get('${BODY}'), root = r.avatar.root;
     root.updateWorldMatrix(true, true); const head = r.avatar.headWorldPosition(new THREE.Vector3()), y = root.rotation.y, f = new THREE.Vector3(Math.sin(y), 0, Math.cos(y));
     const card = (hex, size) => { const m = new THREE.MeshBasicNodeMaterial({ color: hex }); m.toneMapped = false; m.fog = false; return new THREE.Mesh(new THREE.BoxGeometry(size, size, size), m); };
@@ -141,23 +141,23 @@ try {
   const a = await first();
   const aImg = a.dataUrl ? shot(a.dataUrl, "fp-ahead") : null, aC = aImg ? centre(aImg) : null;
   const fpSeen: Seen = { gpuGone: await gpuGone(), fallback: await fallback(), ref: aImg ? patch(aImg, aImg.width / 2, aImg.height / 8) : null }, fpWhy = unseen(fpSeen);
-  row("FP1", "a first-person snapshot of the body comes back as a picture", pixelVerdict(!!aImg, fpSeen), fpWhy, JSON.stringify({ error: a.error ?? null, seen: fpSeen }));
-  row("FP2", "…looking from its eyes the way it faces: the red marker ahead of its eyes fills the middle, not the yellow card its own body carries in front of its face",
+  row("FP1", "A first-person snapshot of the other avatar comes back as a picture.", pixelVerdict(!!aImg, fpSeen), fpWhy, JSON.stringify({ error: a.error ?? null, seen: fpSeen }));
+  row("FP2", "The middle of that snapshot shows the red marker in front of the avatar, not the yellow card it carries.",
     pixelVerdict(!!aC && is(aC, "red"), fpSeen), fpWhy, JSON.stringify({ centre: aC, seen: fpSeen }));
-  check("FP3 …and the body is drawn again after the snapshot", a.visible === true, JSON.stringify({ visible: a.visible }));
+  check("FP3 The avatar is visible again after the snapshot.", a.visible === true, JSON.stringify({ visible: a.visible }));
   agent.yaw += Math.PI;
-  await until(`${BODY} has turned round on the page`, () => js(`const r = (await import('/lib/player/remotes.js')).remotes.get('${BODY}'), d = r.avatar.root.rotation.y - globalThis.__fp.y0 - Math.PI;
+  await until("The other avatar has turned round on the page.", () => js(`const r = (await import('/lib/player/remotes.js')).remotes.get('${BODY}'), d = r.avatar.root.rotation.y - globalThis.__fp.y0 - Math.PI;
     return Math.abs(Math.atan2(Math.sin(d), Math.cos(d))) < 0.05;`), { ms: 20000 });
   await settle("the turned body", 10);
   const b = await first();
   const bImg = b.dataUrl ? shot(b.dataUrl, "fp-turned") : null, bC = bImg ? centre(bImg) : null;
   const bSeen: Seen = { gpuGone: await gpuGone(), fallback: fpSeen.fallback, ref: bImg ? patch(bImg, bImg.width / 2, bImg.height / 8) : fpSeen.ref };
-  row("FP4", "turned round, its first-person snapshot looks the new way: the green marker that was behind it", pixelVerdict(!!bC && is(bC, "green"), bSeen), unseen(bSeen), JSON.stringify({ centre: bC, error: b.error ?? null, seen: bSeen }));
+  row("FP4", "After the avatar turns round, its snapshot shows the green marker in the middle.", pixelVerdict(!!bC && is(bC, "green"), bSeen), unseen(bSeen), JSON.stringify({ centre: bC, error: b.error ?? null, seen: bSeen }));
 
   const { real, gpuGone: gone, dropped, note } = await beyondGpuNoise(await evalJson(`window.__errs`), evalJson); gpuNote = note;
-  check("RR no page errors", real.length === 0, JSON.stringify({ gpuGone: gone, dropped, real: real.slice(0, 4) }));
+  check("RR The page reported no errors.", real.length === 0, JSON.stringify({ gpuGone: gone, dropped, real: real.slice(0, 4) }));
 } catch (e) {
-  check("render-real ran to the end", false, String((e as Error)?.stack ?? e).slice(0, 900));
+  check("The render-real test ran all the way to the end.", false, String((e as Error)?.stack ?? e).slice(0, 900));
 }
 try { agent?.close(); } catch { /* gone */ }
 console.log(`[render-real-check] ${tally.passed} passed, ${tally.failed} failed${gpuNote}${tally.note()}`);

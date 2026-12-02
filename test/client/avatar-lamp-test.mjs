@@ -90,8 +90,8 @@ console.log('\nAUTHORED ZERO -- a lamp glass written dark stays dark');
   body.update(1 / 60, 250);
   const breathed = v.mat.emissiveIntensity;
   body.dispose();
-  check('a lamp glass authored at emissiveIntensity 0 breathes at 0', breathed === 0, `breathed at ${breathed}`);
-  check('...and dispose puts it back at 0, not 1', v.mat.emissiveIntensity === 0, `left at ${v.mat.emissiveIntensity}`);
+  check('A lamp glass that starts at brightness 0 is still at 0 after one breath.', breathed === 0, `breathed at ${breathed}`);
+  check('Disposing the avatar leaves that brightness at 0, not 1.', v.mat.emissiveIntensity === 0, `left at ${v.mat.emissiveIntensity}`);
 }
 
 console.log('\nLAMP LIFECYCLE -- the rig\'s own contract');

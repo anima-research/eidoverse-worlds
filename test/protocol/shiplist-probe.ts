@@ -75,7 +75,7 @@ const caughtUp = async (before: string) => {
 // has finished drawing it down, I don't hold it, and no act on it is waiting for its answer.
 const atRest = async (id: string, what: string) => {
   if (!(await waitFor(`Promise.all([import('/lib/net.js'), import('/lib/thingphysics.js')]).then(([n, t]) => !n.replica.sim?.sim?.bodies?.['${id}'] && !t.physicsApi.settling().includes('${id}') && !t.physicsApi.mine().includes('${id}') && !('${id}' in t.physicsApi.pending()))`, 15000)))
-    throw new Error(`${what} never came to rest in 15 s`);
+    throw new Error(`${what} was not at rest after 15 seconds.`);
 };
 const holding = (id: string) => waitFor(`import('/lib/thingphysics.js').then((m) => m.physicsApi.mine().includes('${id}'))`, 4000);
 const key = (code: string) => evalJson(`dispatchEvent(new KeyboardEvent('keydown', { code: '${code}', key: '${code}', bubbles: true })), dispatchEvent(new KeyboardEvent('keyup', { code: '${code}', key: '${code}', bubbles: true })), true`);
@@ -334,7 +334,7 @@ try {
     return { x, y, onScreen: found };`);
   const holds = () => evalJson(`import('/lib/thingphysics.js').then((m) => m.physicsApi.mine())`);
   const at0 = await click(0, 60);
-  await pause("a drag must not pick it up: as long as a click's pickup takes to show", 700);
+  await pause("A drag must not pick the crate up. This pause lasts as long as a pickup takes to show.", 700);
   check("CU1 a press that travels 60 px is a drag (the camera's), not a click: nothing is picked up", at0?.onScreen && !(await holds())?.includes(N("cuball")), { at0, holds: await holds() });
   await click(2);
   const menu = await waitFor(`!!document.querySelector('.sp-ctx')`, 2000), items = await evalJson(`[...document.querySelectorAll('.sp-ctx-item')].map((b) => b.textContent)`);
@@ -342,7 +342,7 @@ try {
   await evalJson(`(document.querySelector('.sp-ctx-item')?.click(), true)`);
   check("CU3 …and choosing 'pick up' there picks it up", await waitFor(`import('/lib/thingphysics.js').then((m) => m.physicsApi.mine().includes('cuball'))`, 4000), { holds: await holds(), said: await evalJson(`__phys.slice(-2)`) });
   await page(`const m = await import('/lib/thingphysics.js'); await m.physicsApi.put('cuball'); return true;`);
-  await atRest("cuball", "the crate put down after CU3");
+  await atRest("cuball", "CU3's crate");
   await click(0);
   check("CU4 left-click on it is its primary use: I hold it", await waitFor(`import('/lib/thingphysics.js').then((m) => m.physicsApi.mine().includes('cuball'))`, 4000), await holds());
   // letting go (R, holding the wrecking ball: "left-click doesn't drop it and there's no help option to assist me")
@@ -355,20 +355,20 @@ try {
     const ev = (t) => new MouseEvent(t, { bubbles: true, cancelable: true, button: 0, clientX: at[0], clientY: at[1] });
     c.canvas.dispatchEvent(ev('mousedown')); c.canvas.dispatchEvent(ev('mouseup')); return { at, spot };`);
   const put6 = bare && await waitFor(`import('/lib/thingphysics.js').then((m) => !m.physicsApi.mine().includes('cuball'))`, 4000);
-  if (put6) await atRest("cuball", "the crate CU6 set down");
+  if (put6) await atRest("cuball", "CU6's crate");
   const at6 = await page(`const w = await import('/lib/world.js'); const o = w.entities.get('cuball'); o.updateWorldMatrix(true, false); return o.getWorldPosition(new (await import('/lib/core.js')).THREE.Vector3()).toArray();`);
   check("CU6 holding it, a left-click on a bare spot within reach sets it down at that spot", put6 && Math.hypot(at6[0] - bare.spot[0], at6[2] - bare.spot[2]) < 0.3, { bare, at6, holds: await holds() });
   await click(0);
   const again = await holding("cuball") && await waitFor(`/holding/.test(document.getElementById('hintbar').textContent)`, 3000);
-  check("CU7a a left-click on it picks it up again (and the hint bar says I hold it)", again, { holds: await holds(), hint: await evalJson(`document.getElementById('hintbar').textContent`) });
-  const seen7 = await untilDrawn("a pixel of the held crate is under the pointer", () => click(0, 0, false).then((r) => r?.onScreen), 3000);
+  check("CU7a A left-click on the crate picks it up again, and the hint bar says I hold it.", again, { holds: await holds(), hint: await evalJson(`document.getElementById('hintbar').textContent`) });
+  const seen7 = await untilDrawn("A pixel of the held crate is under the pointer.", () => click(0, 0, false).then((r) => r?.onScreen), 3000);
   const at7 = await click(0);
   check("CU7 …and so does a left-click on the thing itself", again && await waitFor(`import('/lib/thingphysics.js').then((m) => !m.physicsApi.mine().includes('cuball'))`, 4000), { seen7: !!seen7, at7, holds: await holds() });
   });
   // ---- FL: flights are drawn on the page's OWN frames (R, 10-10: "object location updates every few seconds", a domino
   // "stuck in this tilted position"). Every other check hands the applier a wall clock; this one doesn't, on purpose. ----
   await stage("FL", async () => {
-  await page(`const t = await import('/lib/thingphysics.js'); if (t.physicsApi.mine().length) await t.physicsApi.put(); return true;`); await atRest("cuball", "the crate before FL's punt");
+  await page(`const t = await import('/lib/thingphysics.js'); if (t.physicsApi.mine().length) await t.physicsApi.put(); return true;`); await atRest("cuball", "FL's crate");
   // look every 50 ms for a second, in the page (a round trip per look is slower than the flight)
   const seen = await page(`const t = await import('/lib/thingphysics.js'), w = await import('/lib/world.js'), T = (await import('/lib/core.js')).THREE; const o = w.entities.get('cuball'), v = new T.Vector3(), out = [];
     const r = await t.physicsApi.punt('cuball 6');
@@ -376,7 +376,7 @@ try {
     return { ok: !!r?.ok, code: r?.refused?.code ?? null, out };`);
   const ticks = (seen?.out?.at(-1)?.tick ?? 0) - (seen?.out?.[0]?.tick ?? 0), places = new Set(seen?.out?.map((x: any) => x.p)).size;
   check("FL1 a punted thing moves on the page's own frames: over 20 looks 50 ms apart the displayed sim's clock runs (about 30 ticks a second) and it is seen in at least six places", seen?.ok && ticks >= 20 && places >= 6, { ok: seen?.ok, code: seen?.code, ticks, places, path: seen?.out?.map((x: any) => x.p).filter((p: string, i: number, a: string[]) => p !== a[i - 1]).slice(0, 8) });
-  await atRest("cuball", "the crate FL punted");
+  await atRest("cuball", "FL's punted crate");
   });
   // ---- HP: holding and putting down something big whose origin is its centre (R's gym, 10-10: the wrecking ball
   // was held around her body, sat half in the floor when put down, and putting it down shoved her and the camera) ----
@@ -659,7 +659,7 @@ try {
   check("(setup) a small crate beside me", made?.ok, made);
   await needModel(`import('/lib/world.js').then((m) => !!m.entities.get('acbox'))`, 'acbox');
   await page(`const t = await import('/lib/thingphysics.js'); await t.physicsApi.grab('acbox'); return true;`);
-  check("(setup) I hold it", await holding("acbox"));
+  check("(setup) I hold the crate.", await holding("acbox"));
   // the pixel where a ground point shows: project it, then a real click there
   const clickGround = (wx: number, wz: number) => page(`const c = await import('/lib/core.js'), T = c.THREE; const p = new T.Vector3(${wx}, 0, ${wz}).project(c.camera), r = c.canvas.getBoundingClientRect(), x = r.left + (p.x + 1) / 2 * r.width, y = r.top + (1 - p.y) / 2 * r.height;
     const cu = await import('/lib/player/clickuse.js'); const aim = cu.clickUseApi.aimPoint(x, y), over = cu.thingAt(x, y);
@@ -670,12 +670,12 @@ try {
   const cg = await clickGround(spot[0], spot[1]);
   // the walk there and the setting down happen on frames
   const down = await untilDrawn("I walk over and set it down", () => evalJson(`import('/lib/thingphysics.js').then((m) => !m.physicsApi.mine().includes('acbox'))`), 9000);
-  if (down) await atRest("acbox", "the crate AC1 set down");
+  if (down) await atRest("acbox", "AC1's crate");
   const at = await where();
   check("AC1 holding it, a click on a spot 3.7 m away walks me over and sets it down THERE (within 0.4 m), not at my feet", cg?.on && !cg.over && down && Math.hypot(at[0] - spot[0], at[2] - spot[1]) < 0.4, { cg, spot, at });
   // Q throws at the spot under the cursor
   await page(`const t = await import('/lib/thingphysics.js'); await t.physicsApi.grab('acbox'); return true;`);
-  check("(setup) I hold it again", await holding("acbox"));
+  check("(setup) I hold the crate again.", await holding("acbox"));
   const me2 = await evalJson(`import('/lib/player/controller.js').then((c) => [c.myState.pos.x, c.myState.pos.z])`);
   const tgt = [me2[0] + dir[0] * 5 - dir[1] * 2, me2[1] + dir[1] * 5 + dir[0] * 2];
   const mv = await page(`const c = await import('/lib/core.js'), T = c.THREE; const p = new T.Vector3(${tgt[0]}, 0, ${tgt[1]}).project(c.camera), r = c.canvas.getBoundingClientRect(), x = r.left + (p.x + 1) / 2 * r.width, y = r.top + (1 - p.y) / 2 * r.height;
@@ -685,7 +685,7 @@ try {
   const land = await page(`const w = await import('/lib/world.js'), T = (await import('/lib/core.js')).THREE; const o = w.entities.get('acbox'), v = new T.Vector3(); let up = false, hit = null;
     for (let i = 0; i < 80 && !hit; i++) { o.updateWorldMatrix(true, false); o.getWorldPosition(v); const lo = new T.Box3().setFromObject(o).min.y; if (v.y > 0.5) up = true; else if (up && (lo < 0.06 || v.y < 0.12)) hit = [v.x, lo, v.z]; await new Promise((z) => setTimeout(z, 33)); } return { up, hit };`);
   check("AC2 Q throws it at the spot under the cursor: it rises, and first comes down within 0.9 m of that spot (5.4 m away, off to one side)", mv && land?.up && land.hit && Math.hypot(land.hit[0] - tgt[0], land.hit[2] - tgt[1]) < 0.9, { aim: mv, tgt, land });
-  await atRest("acbox", "the crate AC2 threw");
+  await atRest("acbox", "AC2's thrown crate");
   // the menu: the name bare, in its own span
   await page(`const c = await import('/lib/core.js'), cu = await import('/lib/player/clickuse.js'), w = await import('/lib/world.js'), T = c.THREE; const o = w.entities.get('acbox'); o.updateWorldMatrix(true, true);
     const p = new T.Box3().setFromObject(o).getCenter(new T.Vector3()).project(c.camera), r = c.canvas.getBoundingClientRect(); let x = r.left + (p.x + 1) / 2 * r.width, y = r.top + (1 - p.y) / 2 * r.height;
@@ -1261,7 +1261,7 @@ try {
   const posed = (limbs: any) => !!(limbs && limbs.leftHand.fwd > 0.35 && limbs.rightHand.fwd > 0.35 && limbs.palmOut[0] > 0.6 && limbs.palmOut[1] > 0.6 && limbs.leftHand.up > 0.05 && limbs.leftHand.up < limbs.leftShoulder.up && limbs.rightHand.up < limbs.leftShoulder.up && limbs.leftHand.side > 0 && limbs.rightHand.side < 0);
   // The pose eases in only on drawn frames. Wait up to 8 s of drawn time for it, then read it. (A loaded runner once drew nothing for 11 s.)
   const limbs = (await untilDrawn("my body has eased into the working pose", async () => { const l = await measure(); return posed(l) ? l : null; }, 8000)) ?? await measure();
-  check("FC1b the working pose (a mage casting): both hands well out in front, below the shoulders, each on its own side (the left hand to my left), palms facing out", posed(limbs), limbs);
+  check("FC1b In the working pose, like a mage casting, both hands are well out in front and below the shoulders. Each hand is on its own side, and both palms face out.", posed(limbs), limbs);
   check("FC1 the Free switch: the camera is its own, the switch shows it, and my body holds a pose", s0.sw.join() === "body" && s1.free && s1.sw.join() === "free" && s1.pose && !s0.pose, { s0, s1 });
   // hold W until the camera's centre has flown > 1 m (it moves per frame: a fixed hold measured the frame rate, not the flight)
   await evalJson(`(window.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyW', bubbles: true })), true)`);

@@ -7,8 +7,8 @@ const nearBlack = (c: number[]) => Math.max(...c) < 30;
 
 /** why a frame can't be read here, or null when it can */
 export function unseen(e: Seen): string | null {
-  if (e.gpuGone) return "the page's GPU is gone";
-  if (e.fallback === true && e.ref && nearBlack(e.ref)) return "a fallback adapter drew the lit reference near-black";
+  if (e.gpuGone) return "the page lost its graphics device";
+  if (e.fallback === true && e.ref && nearBlack(e.ref)) return "a software graphics adapter drew the lit floor almost black";
   return null;
 }
 /** a row read from pixels */

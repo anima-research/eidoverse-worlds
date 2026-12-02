@@ -93,10 +93,10 @@ console.log("\npreset + variety strokes (one verb, several strokes)");
   const fields: Record<string, any[]> = {};
   for (const [species, n, width, depth] of [["corn", 5, 40, 30], ["sunflower", 3, 34, 26]] as const) {
     const f = fields[species] = presetStrokes({ species, width, depth });
-    check(`a ${species} field interleaves ${n} variants`, f.length === n, String(f.length));
-    check(`every ${species} stroke is row-planted, one row in ${n}`, f.every((s: any) => s.rows?.stride === n), JSON.stringify(f.map((s: any) => s.rows?.stride)));
-    check(`the ${species} strokes tile the row grid without collision`, new Set(f.map((s: any) => s.rows?.phase)).size === n);
-    check(`${species} variants differ by seed`, new Set(f.map((s: any) => s.seed)).size === n);
+    check(`A ${species} field is planted as ${n} interleaved variants.`, f.length === n, String(f.length));
+    check(`Every ${species} stroke is planted in every ${n === 3 ? "3rd" : `${n}th`} row.`, f.every((s: any) => s.rows?.stride === n), JSON.stringify(f.map((s: any) => s.rows?.stride)));
+    check(`The ${species} strokes fill the row grid without overlapping.`, new Set(f.map((s: any) => s.rows?.phase)).size === n);
+    check(`Each ${species} variant has its own seed.`, new Set(f.map((s: any) => s.seed)).size === n);
   }
   const corn = fields.corn, sun = fields.sunflower;
   check("one row in five is the opened-ear variant",
