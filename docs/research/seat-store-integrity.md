@@ -26,7 +26,8 @@ The design behind `server/seats.ts` (the server side of seat profiles; see also 
   missing, said loudly. Provenance is always a superset of applied state. The same order holds across a power cut: the
   log line and the directory holding the log's name are fsynced before the snapshot's temp is, and the directory again
   after the rename; a log that won't sync withholds the snapshot, and a fold-forward syncs the log the same way before it
-  rewrites the snapshot.
+  rewrites the snapshot. A torn last line (an append cut off before its newline) is cut from the log under the write
+  lock before the next append, so a whole receipt is never glued onto a fragment that won't parse.
 - Two records at one revision in the log mean a forked history (a pre-lock writer or a hand edit). No fold order is
   defensible, so the store is quarantined until the operator reconciles.
 
@@ -37,7 +38,8 @@ interleavable. So every mutation runs whole under one shared on-disk lock: acqui
 precondition re-check, provenance append, snapshot rename, in-memory swap, release in `finally`.
 
 - **The atom** is exclusive create: `openSync(…, "wx")` mints the lock file or throws EEXIST, on Windows and POSIX
-  alike. The file carries `{pid, nonce, ts}`; ownership is the nonce, never the path.
+  alike. The file carries `{pid, nonce, ts}`, fsynced before its descriptor closes; ownership is the nonce, never the
+  path.
 - **Liveness is PID-verified, never inferred from age.** A live writer delayed past an age threshold would have its lock
   stolen and history forked. `process.kill(pid, 0)` answers on this single-host design: ESRCH means the lock is
   orphaned; anything else (alive, or EPERM) is a holder to WAIT for, however old its stamp. When liveness is unknown the
@@ -50,10 +52,14 @@ precondition re-check, provenance append, snapshot rename, in-memory swap, relea
   then finds it gone and its commit gates refuse), so exclusion still rests on the commit gates below, not on the break
   alone (server/seats.ts putBack). A link that fails any other way (a filesystem with no hard links) drops the tomb too:
   a rename there could replace a newer lock, and the caught lock's owner is refused by its gates either way.
+- **A lock that names no writer** (empty after a power cut, unparseable, or a record without a pid and a nonce) has no
+  holder to verify. Once the same file (inode and bytes) has stayed that way for 1 s it is claimed with the same
+  rename-steal, and broken only if the tomb is still that file. A writer between its create and its write changes the
+  bytes well inside the grace; one stalled there past it loses the lock and is refused by its commit gates.
 - **Acquisition is a bounded spin**, whether the holder is live or a dead lock that can't be claimed: timing out is an
   answer (the caller refuses with no state touched), not a hang.
 - **The lock rides the real fs** even under fault injection: injected faults are the transaction's to survive, not the
-  lock's. Only a race test's explicit `lockFs` reaches the lock's rename and link.
+  lock's. Only a race test's explicit `lockFs` reaches the lock's rename, link and sync.
 - **Commit gates.** Immediately before each irreversible step (the log append, the snapshot rename) the writer checks the
   on-disk lock is still the one it minted. A liveness-verified lock cannot be stolen from a live holder, but if any path
   ever takes it anyway the transaction aborts. The check and the step are separate calls, so this narrows a breach to
