@@ -29,9 +29,6 @@ import { pageWaiter, tryUntil } from "../gate/wait.ts";
 const NAMES = ["mta", "mtb", "prbox0", "prbox1", "prbox2", "acbox", "anchor", "atbox", "box1", "clbox", "cloud", "ctbox", "cuball", "gate", "getool", "hdsign", "hpball", "htcrate", "hysign", "nhball", "nlbox", "pobase", "potop", "rbbtn", "rbtgt", "slcrate", "slfloor", "sthigh", "stlow", "syb", "syorb", "wbcrate", "wgcrate", "sba", "sbb", "crate-2", "crate-3"];
 const NODE = new Map<string, string>(); const N = (n: string) => NODE.get(n) ?? n;
 const { cdp, evalJson: evalRaw, cleanup, die, BASE, SCRATCH } = await scratchBench("shiplist", {
-  // one page drives a whole editing session on one connection, as in client-check; unscaled, early-shard Windows runners went over
-  // the 3000 ms cap and the probe's own writes were refused 'rate' (CI 46139259247, 46055310133)
-  serverEnv: { EIDO_METER_SCALE: "3" },
   prepare: (scratch) => {
     worldsDir = path.join(scratch, "worlds"); fs.mkdirSync(worldsDir, { recursive: true });
     // standalone, the store is the checkout's assets/opt, which lacks the prop fixtures (HP's props/ball.glb): seed a scratch
