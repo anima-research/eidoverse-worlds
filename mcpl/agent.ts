@@ -32,6 +32,7 @@ import { makeNavGrid, NAV_SUBSTEP, NAV_NUDGE, NAV_STEP, type NavProbe, type NavT
 import { names } from "../shared/places.js";
 import { colliderOf } from "../shared/components.js";
 import { MOVER, TRACK, walkToward, toleranceOf, waterStance } from "../shared/mover.js";
+import { FOLD_RELEASED, inspectBody } from "../shared/flightbody.js";
 import { foldedIn, wingFoldPresence } from "../shared/wingpresence.js";
 import { bodyModeTracker, isBodyMode, readBodyMode } from "../shared/bodymode.js";
 import { clampBodyScale } from "../shared/presencewire.js";
@@ -535,6 +536,8 @@ export class WorldAgent {
               if (msg.restore.clip && msg.restore.clip !== "ragdoll") this.clip = msg.restore.clip;
               if (msg.restore.pose && msg.restore.clip !== "ragdoll") { this.heldPose = msg.restore.pose; this.heldPoseAuthored = true; }
               this.wingsFolded = foldedIn(msg.restore) === true;
+              this.fitFold();
+              if (this.wingsFolded) void this.loadBodyBones();
               this.bodyMode = readBodyMode(msg.restore);
             }
             this.restoredPose = true;
@@ -988,7 +991,8 @@ export class WorldAgent {
   /** anim {stop}. which null: every anim this body plays or holds, each layer, and any held pose; then the CURRENT
    *  body-mode's own resting anim plays (restClip; never the bind pose) and the body-mode is unchanged (to stand up,
    *  declare stand or walk). A name: only that layer; "live" names every ad-libbed one (joints, tracks). Returns what
-   *  was stopped (empty: nothing by that name was playing, which is a note, not an error). */
+   *  was stopped (empty: nothing by that name was playing, which is a note, not an error). A fold release the unfold
+   *  makes is left in foldReleaseUnsaid for the caller's answer to say. */
   async stopAnims(which: string | null): Promise<string[]> {
     const hit = this.anims.filter((a) => which == null || a.name === which);
     this.animEnded("stopped", (a) => hit.includes(a));
@@ -996,7 +1000,10 @@ export class WorldAgent {
     if (which == null || kinds.has("live")) { if (this.heldPose && (which == null || this.heldPoseAuthored)) this.setPose(null); }
     if ((which == null || kinds.has("track")) && this.joined && this.ws?.readyState === 1) this.ws.send(JSON.stringify({ type: "anim", stop: true }));
     const epoch = this.bodyEpoch, before = new Set(this.anims);
-    if ((which == null || kinds.has("pose")) && this.wingsFolded) await this.foldWings(false);
+    if ((which == null || kinds.has("pose")) && this.wingsFolded) {
+      // its answer isn't the stop's: a release it said is unsaid again, for the stop's answer (tools.ts anim) to say
+      if ((await this.foldWings(false)).text.includes(FOLD_RELEASED)) this.foldReleaseUnsaid = true;
+    }
     const newer = this.bodyEpoch !== epoch || this.anims.some((a) => !before.has(a) && a.kind !== "track");
     if ((which == null || kinds.has("clip")) && !newer) {
       if (this.clip === "ragdoll") this.setPose(null);
@@ -1295,6 +1302,16 @@ export class WorldAgent {
 
   bodyBoneNames: string[] | null = null;
   private bodyBonesFor: string | null = null;
+  bodyBonesFailedFor: string | null = null;
+  foldReleaseUnsaid = false;
+
+  private fitFold() {
+    const known = this.bodyBoneNames && this.bodyBonesFor === this.avatar;
+    if (!this.wingsFolded || !known || inspectBody(this.bodyBoneNames!).canAnimateWings) return;
+    this.wingsFolded = false; this.foldReleaseUnsaid = true;
+    const said = { ts: Date.now(), kind: "act" as const, who: this.name, text: FOLD_RELEASED };
+    this.inbox.push(said); this.onEvent?.(said);
+  }
 
   async loadBodyBones(): Promise<string[] | null> {
     const avatar = this.avatar;
@@ -1310,8 +1327,11 @@ export class WorldAgent {
       if (this.avatar === avatar) {
         this.bodyBoneNames = names;
         this.bodyBonesFor = avatar;
+        this.bodyBonesFailedFor = null;
+        this.fitFold();
       }
     } catch (e) {
+      if (this.avatar === avatar && this.bodyBonesFor !== avatar) this.bodyBonesFailedFor = avatar;
       console.warn(`[door] couldn't read the bones of ${avatar}: ${(e as Error).message}`);
     }
     return this.bodyBoneNames;
@@ -1323,6 +1343,8 @@ export class WorldAgent {
   endFlight(why: FlightEnd) { return this.flying.endFlight(why); }
   takeOff() { return this.flying.takeOff(); }
   foldWings(fold: boolean) { return this.flying.foldWings(fold); }
+  /** An answer's text, with a fold release no answer has said yet (fitFold, stopAnims), if there is one. */
+  withFoldRelease(text: string) { return this.flying.withRelease({ ok: true, text }).text; }
   glideTo(x: number, z: number, took?: { course?: number; got?: string }) { return this.flying.glideTo(x, z, took); }
   climbTo(alt: number) { return this.flying.climbTo(alt); }
   landAt(x: number, z: number) { return this.flying.landAt(x, z); }
@@ -2079,10 +2101,12 @@ export class WorldAgent {
    *  with the new path and every client rebuilds this remote. Position, held
    *  pose, and identity all carry over; only the body changes. */
   setAvatar(path: string) {
-    if (this.flight) this.endFlight("avatar");
+    if (path !== this.avatar) this.foldReleaseUnsaid = false;
     this.avatar = path;
     this.bodyBoneNames = null;
     this.bodyBonesFor = null;
+    this.bodyBonesFailedFor = null;
+    if (this.wingsFolded) void this.loadBodyBones();
     this.selfBodyGeneration = ++this.bodyGenerationCounter;
     this.bodyReader?.forget(this.name);
     this.endFloat();

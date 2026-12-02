@@ -1,7 +1,7 @@
 import { CONFIG, bus, report, tee } from '../base.js';
 import { DEFAULT_BODY } from '../../../shared/avatardefs.js';
 import { releaseBodyGate } from '../render/bodygate.js';
-import { armFlight, folded } from './controller.js';
+import { armFlightForBody, folded } from './controller.js';
 import { makeAvatar } from '../avatar/avatar.js';
 import { contributeThumbnail } from '../avatar/avatar-thumbnail.js';
 import { setMyAvatarPath, wireAvatarSwitch } from '../edit/catalog.js';
@@ -105,13 +105,8 @@ export function setMe(av) {
 }
 
 function armFlightFor(av) {
-  try {
-    if (!av?.vrm?.scene) return;
-    const bones = [];
-    av.vrm.scene.traverse((o) => { if (o.isBone && o.name) bones.push(o.name); });
-    const ok = armFlight(bones, 'me');
-    if (ok) toast?.('flight available on this body — press F');
-  } catch { }
+  const say = armFlightForBody(av, 'me');
+  if (say) toast?.(say);
 }
 
 wireAvatarSwitch(async (path, name) => {
