@@ -648,9 +648,10 @@ const MAT_ALIAS = "example.org/material";
 const failing = (out: any) => Object.fromEntries(Object.entries(out).filter(([, x]: any) => !x.pass));   // a row's detail: what didn't hold
 function spelled<T>(fn: () => T, more: Record<string, string[]> = {}): T {   // material keyed + aliased, and any `more` aliases, then put back
   const undo: (() => void)[] = []; const put = (d: any, k: string, v: any) => { const had = Object.hasOwn(d, k), was = d[k]; d[k] = v; undo.push(() => { if (had) d[k] = was; else delete d[k]; }); };
-  const m = CAT.COMPONENTS.material; put(m, "keyed", "optional"); put(m, "aliases", [MAT_ALIAS]);
-  for (const [n, al] of Object.entries(more)) put(CAT.COMPONENTS[n], "aliases", al);
-  try { return fn(); } finally { for (const u of undo.reverse()) u(); } }
+  try { const m = CAT.COMPONENTS.material; put(m, "keyed", "optional"); put(m, "aliases", [MAT_ALIAS]);
+    for (const [n, al] of Object.entries(more)) put(CAT.COMPONENTS[n], "aliases", al);
+    return fn(); }
+  finally { for (const u of undo.reverse()) u(); } }
 const SPELLINGS = ["material", "material:x", MAT_ALIAS, `${MAT_ALIAS}:x`];
 const BAD_IMG = "https://192.168.1.1/a.png", GOOD_IMG = "https://example.org/a.png";
 await C("DF1", "M0 R1: a keyed or an alias material with an image nobody may fetch is refused as the bare one is (shape, .texture); a fetchable one is taken on every spelling", () => spelled(() => {
@@ -855,6 +856,13 @@ await C("DF16", "an edit of a seat's host by transform's alias lets its occupant
     const told = (w.presence.inbox?.vic ?? []).some((m: any) => m.type === "vacated" && m.socket === "seat-1");
     out[c] = { seat: why(sk), r: why(r), told, seated: !!w.presence.occupants?.vic, pass: sk.ok && r.ok && told && !w.presence.occupants?.vic }; }
   return [Object.values(out).every((x: any) => x.pass), failing(out)]; }, { transform: ["example.org/transform"] }));
+await C("DF17", "spelled() puts the registry back when its own setup throws (an alias asked for a name the registry doesn't hold)", () => {
+  const m = CAT.COMPONENTS.material; const own = (k: string) => (Object.hasOwn(m, k) ? JSON.stringify(m[k]) : "absent");
+  const was = { keyed: own("keyed"), aliases: own("aliases") }; const W0 = { keyed: m.keyed, aliases: m.aliases };
+  let threw = false; try { spelled(() => 0, { "no-such-component": ["example.org/no-such-component"] }); } catch { threw = true; }
+  const now = { keyed: own("keyed"), aliases: own("aliases") };
+  for (const k of ["keyed", "aliases"] as const) if (now[k] !== was[k]) { if (was[k] === "absent") delete m[k]; else m[k] = W0[k]; }
+  return [threw && JSON.stringify(now) === JSON.stringify(was), { threw, was, now }]; });
 await C("DF9", "M0: a mis-keyed picture, sound or material with a link nobody may fetch, or a mis-keyed transform the door would rewrite, is refused first for its key, in the same words as schemaRefusal", () => {
   const W = world(); mk(W); const out: any = {};
   for (const [c, value] of [["picture:x", { src: BAD_IMG }], ["sound:x", { src: "https://192.168.1.1/a.ogg" }], ["material:x", { node: "a", texture: BAD_IMG }], ["transform:x", { pos: "a" }]] as const) {
