@@ -467,7 +467,7 @@ console.log("\ntrusted drafts (the ladder's second rung):");
 // alone; the others still commit (an agent's multi-field edit keeps what was right).
 {
   const { DESCRIPTORS, materializedOf } = await import("../../shared/descriptors.js");
-  const BAD: Record<string, string> = { num: "zz", color: "zz", enum: "no-such-option" };
+  const BAD: Record<string, string> = { num: "zz", range: "zz", color: "zz", enum: "no-such-option" };
   const tried: string[] = [], rowless: string[] = [], wrong: string[] = [], skipped: string[] = [];
   for (const [card, d] of Object.entries<any>(DESCRIPTORS)) {
     for (const fd of d.fields) {
