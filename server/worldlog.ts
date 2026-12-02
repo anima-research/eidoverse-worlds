@@ -461,7 +461,7 @@ export function forkWorld(src: WorldLog, to: string, forker: string): { ok: true
     const at = src.live.entries.length - 1;   // genesis.parent {world, seq, head}: the merge base (PROTOCOL §13)
     const r0 = authorityRequest(w, forker, "create-world", { title, from: { world: src.live.worldId, name: src.name, seq: at, head: src.live.headAt(at) } });
     if (!r0.ok) throw new Error(`founding refused: ${r0.refused?.reason}`);
-    const skip = (k: string) => k === "about" || k === `roles:${forker}`;
+    const skip = (k: string) => k === `roles:${forker}`;
     const acts = copyInto(w, forker, st, skip);
     const back = w.state();
     if (canonOf(back, skip) !== canonOf(st, skip)) throw new Error("the copy doesn't match the source (nothing was kept)");

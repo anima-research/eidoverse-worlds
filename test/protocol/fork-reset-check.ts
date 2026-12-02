@@ -1,7 +1,7 @@
 // test/protocol/fork-reset-check.ts — world fork and reset, against a real sequencer (scratch port and WORLDS_DIR).
 // usage: BUN_RUNTIME_TRANSPILER_CACHE_PATH=0 bun test/protocol/fork-reset-check.ts
 //   FK  fork: owner-only; a NEW world (its own id) whose founding act names the source {world, name, head}; the copy's
-//       things and @world equal the source's (aside: about keeps only its title, and the forker's own role is the founding act's {role: owner}); roles travel; chat does not; bad/taken names refused
+//       things and @world equal the source's (aside: the forker's own role is the founding act's {role: owner}); roles travel; chat does not; bad/taken names refused
 //   RS  reset: owner-only and name-confirmed; the old log is archived beside it; a fresh genesis whose founding act
 //       names the world it replaced; every owner is still an owner; the people present are told
 //   FD  found (ship list 10-07): a signed-in person founds a new, empty world they own, through the authority's founding act;
@@ -89,7 +89,7 @@ ok(fk?.type === "world-forked" && fk.to === "copy", "FK3 the owner copies it", f
   const f = founding("copy"); const srcGen = logOf("src")[0];
   ok(cp.worldId && cp.worldId !== fold(logOf("src")).worldId, "FK4 the copy is a NEW world (its own genesis, its own id)", [cp.worldId]);
   ok(f?.body?.args?.from?.world === fold(logOf("src")).worldId && f.body.args.from.name === "src" && /^[0-9a-f]{64}$/.test(f.body.args.from.head), "FK4 its founding act names where it came from {world, name, head}", f?.body);
-  const a = thingsOf(src), b = thingsOf(cp); delete a["@world"].about; delete b["@world"].about;
+  const a = thingsOf(src), b = thingsOf(cp);
   ok(JSON.stringify(Object.keys(a).sort()) === JSON.stringify(Object.keys(b).sort()) && ["table1", "lamp1", "chair1", "chair1-seat"].map((n) => IDS.of(n)).every((id) => a[id] !== undefined && canon(a[id]) === canon(b[id])),
     "FK5 every thing is copied (the same ids), and these component for component: the parent, the locked child, the spot light, the chair's socket child", [Object.keys(b)]);
   ok(b["@world"][`roles:${bobId}`]?.role === "builder" && b["@world"]["default-role"]?.role === "member", "FK5 roles and the default role travel", b["@world"]);
