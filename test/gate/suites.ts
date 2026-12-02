@@ -290,7 +290,7 @@ export const SUITES: [string, string, number][] = [ // name, file, tail lines to
   ["sky-bakelock", "client/sky-bakelock-test.mjs", 1], // the sky's one-bake-at-a-time lock (sky_bakelock.js): a queued prebuild waits, BAKE_AFTER runs inside the lock, no deadlock
   ["sky-env-upright", "client/sky-env-upright-test.mjs", 1], // scene.environment is the right way up: the env blit copies the bake upright for three's equirect lookup (v = 1 at the zenith), on both backends
   ["sky-swapchain", "client/sky-swapchain-test.mjs", 1], // the sky's tier swaps (sky_swapchain.js): a superseded swap records nothing shown, a return after one acts, a stand-down keeps the dome
-  ["sky-lifecycle", "client/sky-lifecycle-test.mjs", 1], // the sky's quality lifecycle on a scaled clock: held in the headset and applied once at exit, the cap takes the pending choice, a failed bake puts the live clouds back
+  ["sky-lifecycle", "client/sky-lifecycle-test.mjs", 1], // the sky's quality lifecycle on a virtual clock: held in the headset and applied once at exit, the cap takes the pending choice, a failed bake puts the live clouds back
   ["sky-degrade", "client/sky-degrade-test.mjs", 1], // 333-cm b2: a storage-texture build failure retries with the light cache off (degrade 1), even at quality high
   ["sky-domes", "client/sky-domes-test.mjs", 1], // the real sky_baked.js live-dome hold (out, back under each own parent once, restored at teardown) and the real sky_interim.js gradient announcing true and false once each
   ["sky-bands", "client/sky-bands-test.mjs", 1], // the baked sky's strips (sky_bands.js bandCuts): cover [0,1] in order on texel rows, no empty band, about equal cost
