@@ -58,10 +58,11 @@ t('a level that opens the gate reads live (gold)', GOLD.test(lvl.style.backgroun
 t('...and its bar reaches past the marker', pct(lvl.style.width) > pct(thr.style.left), `${lvl.style.width} vs ${thr.style.left}`);
 // hold the clock inside the gate's 700ms hang, so a loaded host can't run the row past it
 const realNow = Date.now, held = Date.now(); Date.now = () => held;
+const realPerf = performance.now.bind(performance), heldPerf = performance.now(); performance.now = () => heldPerf;
 level = g * 0.5;   // under the gate
 await pause('under the gate, the clock held inside its hang: many frames', 300);
 t("through the gate's hang the bar stays live (gold), as the gate does", GOLD.test(lvl.style.background) && ms.micGateInfo().speaking === true, lvl.style.background);
-Date.now = realNow;
+Date.now = realNow; performance.now = realPerf;
 await until('the hang ends once the clock runs again', () => !ms.micGateInfo().speaking);
 await tryUntil('the bar repaints off gold', () => !GOLD.test(lvl.style.background));
 t('a level under the gate is not live: warm (live, but the room is not getting it)', WARM.test(lvl.style.background), lvl.style.background);
