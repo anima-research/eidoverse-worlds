@@ -106,6 +106,9 @@ const ROWS: Row[] = [
     return { name: `axis ${axis} ${kind ?? "solid"}: ${open ? "passable" : "refused"}`, ...t, expect: open ? "route" : { blocked: NO_PATH } };
   })),
 ];
+console.log("0. the oracle");
+check(!valid(wall, [[1, .2], [1, .8]]) && !valid(wall, [[1, -1], [1, 2]]), "a leg along a wall's line, through its span, crosses it");
+check(valid(wall, [[1, 1], [1, 1.5]]) && valid(wall, [[1, -.5], [1, 0]]), "a leg along a wall's line that only touches its end does not");
 console.log("1. the route table");
 for (const row of ROWS) {
   const ctx = prepareRouteLocal(planStructure(row.data), row.basis ?? flat());
