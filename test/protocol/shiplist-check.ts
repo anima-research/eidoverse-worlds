@@ -36,6 +36,7 @@ const MUTANTS: [string, string, string | [string, string, string?][], string, st
   ["a named openable toggles open", "shared/protocol/authority/sockets.js", "field: h.field ?? (comp === \"openable\" ? \"open\" : undefined)", "field: h.field ?? (h.component === undefined ? \"open\" : undefined)", ["R3b"]],
   // R3 sees a default of door only once door itself is taken again (its refusal names openable too)
   ["toggle's default is openable", "shared/protocol/authority/sockets.js", [["const comp = h.component ?? \"openable\"; return", "const comp = h.component ?? \"door\"; return"], ["if (name === \"door\") refuse(", "if (false) refuse(", "shared/protocol/authority/checks.js"]], "", ["O3", "R3"]],
+  ["Add Component plans what it offers (every plan an error: R1 would check nothing)", "shared/editschema.js", "  const own = addOwnOps(ent, id, name, np.ops.length ? undefined : value);", "  const own = { ops: [], errors: [\"mutant\"] };", ["R1"]],
   ["openable: angle or slide", "shared/protocol/authority/checks.js", "if (v.angle !== undefined && v.slide !== undefined) refuse(", "if (false) refuse(", ["O2"]],
   // the write check and the catalogue's slide range both bound a slide
   ["openable: slide bounds", "shared/protocol/authority/checks.js", [["if (v.slide !== undefined && !nums(v.slide, 3, 10)) refuse(", "if (false) refuse("], [", slide: { min: -10, max: 10 } },", " },", "shared/protocol/componentspec.js"]], "", ["O2"]],
@@ -197,17 +198,18 @@ await C("O8", "a body walks through an open door, not a shut one (the authority'
 });
 
 // ---- R: reactions ----
-await C("R1", "every entry Add Component offers (a modelled thing; a swinging one) and plans without a choice or an error is one the authority takes", () => {
-  const out: any[] = [];
+await C("R1", "every entry Add Component offers (a modelled thing; a swinging one) and plans without a choice or an error is one the authority takes; the ones it can't plan are exactly the three added by a gesture and, on the swinging thing, the five other motions", () => {
+  const out: any[] = [], skipped: string[] = []; let tried = 0;
   for (const [label, ent, value] of [["plain", { model: "crate", pos: [0, 0, 0] }, undefined], ["swing", { model: "crate", pos: [0, 0, 0], motion: { type: "pendulum", amp: 0, period: 3.5 } }, undefined]] as any) {
     const sc = ES.inspectSchema(ent, "thing", { box: [[-0.3, 0, -0.3], [0.3, 0.6, 0.3]], parts: ["lid"] });
     for (const a of sc.sections.add) { if (a.blocked) continue;
       const v = a.name === "Annotation" ? "local/recipe" : a.name === "Label" ? "x" : value;
-      const r0 = ES.addOps(ent, "thing", a.name, a.asks ? (a.asks === "Pendulum" ? "replace" : v) : v); if (r0.choice || r0.errors.length) continue;
-      const W = world("r1"); const made = W.call("create", { id: "thing", model: "crate", components: Object.fromEntries(Object.entries(recordComponents(ent)).filter(([k]) => k !== "pos")), place: { at: [0, 0] } });
+      const r0 = ES.addOps(ent, "thing", a.name, a.asks ? (a.asks === "Pendulum" ? "replace" : v) : v); if (r0.choice || r0.errors.length) { skipped.push(`${label}/${a.name}`); continue; }
+      tried++; const W = world("r1"); const made = W.call("create", { id: "thing", model: "crate", components: Object.fromEntries(Object.entries(recordComponents(ent)).filter(([k]) => k !== "pos")), place: { at: [0, 0] } });
       const r = W.sendAll(r0.ops); if (!r.ok) out.push(`${label}/${a.name}: ${why(r)}`); }
   }
-  return [!out.length, out];
+  const gesture = ["Sockets", "Picture", "Sound"], want = [...gesture.map((n) => `plain/${n}`), ...["Pendulum", "Spin", "Orbit", "Oscillate", "Path", ...gesture].map((n) => `swing/${n}`)];
+  return [!out.length && tried > 0 && [...skipped].sort().join() === [...want].sort().join(), { out, tried, skipped }];
 });
 await C("R2", "a set handler whose value the authority would refuse is refused when it's written, in plain terms", () => {
   const W = world(); W.call("create", { id: "lamp", components: { label: "lamp", light: { intensity: 4 }, transform: { pos: [0, 0, 0] } } });
