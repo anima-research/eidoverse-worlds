@@ -1,12 +1,13 @@
 // test/protocol/fork-copy-check.ts — a fork copies its source's state; it never re-authors it (server/worldlog.ts forkWorld,
 // verbs.js fork-copy). In-process, against the real forkWorld and the engine's catalogue.
 // usage: BUN_RUNTIME_TRANSPILER_CACHE_PATH=0 bun test/protocol/fork-copy-check.ts
-//   FC1 a world holding one of everything the authority fills in or stamps when a value is WRITTEN (a home elsewhere, a
-//       reset target with no home, a playing sound, a motion, a sky, a measured collider and model hash, a value a
-//       reaction wrote without its defaults, a rest pose the engine left unrounded), or a script the copy's own changes would
-//       wake (changed:<comp>), forks, and the fork's state is the
-//       source's, component for component. Seven kinds refused a fork on main (homes, reset homes, both sounds, a
-//       reaction's bare value, a rest pose, the script); the other three guard the per-site exceptions the seam replaced
+//   FC1 a world holding one of each kind below forks, and the fork's state is the source's, component for component. The
+//       kinds: something the authority fills in or stamps when a value is written (a home elsewhere, a reset target with
+//       no home, a playing sound, a motion a reaction started, a sky, a model measured since, a value a reaction wrote
+//       without its defaults, a rest pose the engine left unrounded); a script the copy's own changes would wake
+//       (changed:<comp>); a founding default the source deleted (bounds, default-role); a blurb; a $word a script stored
+//       under a ref key. Eleven refused a fork on main, and main's fork dropped the blurb. The sky and the model guard
+//       the per-site exceptions the seam replaced
 //   FC2 a world stamped with an engine version the server no longer carries, big enough to copy in several acts, forks
 //       with the version it holds: no restamp runs between the copy's acts (it runs at the fork's first act after)
 //   FC3 every act of the copy is fork-copy, and its change ops are the source's components exactly
@@ -71,12 +72,14 @@ const KINDS = {
   "a sound a reaction started (the play handler's t0)": (c) => {
     c("create", { id: "s-2", components: { sound: { src: "https://example.org/a.ogg", playing: false }, reactions: { ring: { kind: "play" } } } });
     c("use", { id: "s-2", action: "ring" }); },
-  "a motion (its stamped t0 and filled defaults)": (c) => c("create", { id: "m-1", components: { motion: { type: "spin", axis: "y", degPerSec: 10 } } }),
+  "a motion a reaction started, stored without a t0 (resolve's stamp)": (c) => {
+    c("create", { id: "m-1", components: { label: "fan", reactions: { go: { kind: "set", component: "motion", value: { type: "spin", axis: [0, 1, 0], degPerSec: 10 } } } } });
+    c("use", { id: "m-1", action: "go" }); },
   "a sky (its stamped ts)": (c) => c("sky", { hours: 9, rate: 1 }),
   "a value a reaction wrote without its defaults (resolve's materialize)": (c) => {
     c("create", { id: "l-1", components: { label: "lamp", reactions: { flip: { kind: "set", component: "light", value: { kind: "point" } } } } });
     c("use", { id: "l-1", action: "flip" }); },
-  "a measured collider and its model's hash, under a running engine (stampShapes, stampModelHash)": (c) => {
+  "a model the catalogue measured after it was stored, under a running engine (stampModelHash)": (c) => {
     c("set", { id: "@world", component: "physics-engine", value: { engine: "eidosim" } });
     c("create", { id: "k-1", model: MODEL, place: { at: [3, 3] } });
     c("create", { id: "k-2", components: { mesh: { shape: "box" }, motion: { type: "spin", axis: "y", degPerSec: 5 } }, place: { at: [-3, 3] } }); },
@@ -100,16 +103,19 @@ const KINDS = {
     c("set", { id: "ec", component: "label", value: "c2" }); },
 };
 const SCRIPTED = new Set(["a script that answers changed:label (drainAll inside the copy)", "a script's value holding a $word under a ref key (placeholder substitution)"]);
+const PLANT = {   // a source as an older server stored it (holding)
+  ["a model the catalogue measured after it was stored, under a running engine (stampModelHash)"]: (st) => { delete st.entities["k-1"].c["model-hash"]; },
+};
 const fc1 = {}; let n = 0;
 for (const [kind, build] of Object.entries(KINDS)) {
   const name = `fc1-${++n}`; const { w, call, refused } = world(name, SCRIPTED.has(kind)); await build(call);
-  const { r, copy } = fork(name, w);
-  fc1[kind] = { setup: refused, fork: r.ok ? "ok" : r.err, differences: copy ? differences(w.state(), copy.state()) : null };
+  const src = PLANT[kind] ? holding(w, PLANT[kind]) : w; const { r, copy } = fork(name, src);
+  fc1[kind] = { setup: refused, fork: r.ok ? "ok" : r.err, differences: copy ? differences(src.state(), copy.state()) : null };
 }
 { const st = (i) => openLive(path.join(W, `fc1-${i}`), `fc1-${i}`, { now: () => now, custodyFile: path.join(W, ".custody.json"), scripts: null, catalogue: ENGINE_CATALOGUE }).state().entities;
   const has = { home: JSON.stringify(st(1)["g-1"]?.c.home?.pos) === "[5,0,5]", reset: !st(2)["t-1"]?.c.home && !!st(2)["b-1"]?.c.reactions,
     sound: typeof st(3)["s-1"]?.c.sound?.t0 === "number", play: st(4)["s-2"]?.c.sound?.playing === true && typeof st(4)["s-2"]?.c.sound?.t0 === "number",
-    motion: typeof st(5)["m-1"]?.c.motion?.t0 === "number", sky: typeof st(6)["@world"]?.c.sky?.ts === "number",
+    motion: !!st(5)["m-1"]?.c.motion && st(5)["m-1"].c.motion.t0 === undefined, sky: typeof st(6)["@world"]?.c.sky?.ts === "number",
     bare: JSON.stringify(st(7)["l-1"]?.c.light) === '{"kind":"point"}',
     shape: !!st(8)["k-1"]?.c.physics?.shape && /^sha256:/.test(st(8)["k-1"]?.c["model-hash"] ?? "") && st(8)["k-2"]?.c.physics?.kind === "kinematic",
     rest: (st(9)["p-1"]?.c.transform?.pos ?? []).some((x) => Math.round(x * 1000) / 1000 !== x), script: st(10)["ea"]?.c["t/n"] === 1,
@@ -139,7 +145,7 @@ ok(!bad.length, "FC1 a world holding any kind the authority fills in or stamps o
   const copy = openLive(path.join(W, `${name}-fork`), `${name}-fork`, { now: () => now, custodyFile: path.join(W, ".custody.json"), scripts: null, catalogue: ENGINE_CATALOGUE });
   const E = copy.entries; const changes = E.filter((e) => e.kind === "change" && E[e.cause]?.verb === "fork-copy");
   const written = changes.flatMap((e) => opsQuiet(e)).filter((o) => o.op === "set");
-  const st = src.state().entities;
+  const held = structuredClone(src.state()); PLANT["a model the catalogue measured after it was stored, under a running engine (stampModelHash)"](held); const st = held.entities;
   const off = written.filter((o) => JSON.stringify(st[o.id]?.c[o.comp]) !== JSON.stringify(o.value)).map((o) => `${o.id}.${o.comp}`);
   const missing = Object.entries(st).flatMap(([id, e]) => Object.keys(e.c).filter((k) => !skip(id, k) && !written.some((o) => o.id === id && o.comp === k)).map((k) => `${id}.${k}`));
   ok(changes.length > 0 && E.filter((e) => e.kind === "request" && e.actor !== "system").slice(1).every((e) => e.verb === "fork-copy") && !off.length && !missing.length,
