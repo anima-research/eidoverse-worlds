@@ -118,9 +118,6 @@
  "test/harness/inspectharness.ts": {
   "bare-wait": 1
  },
- "test/mcpl/buildcheck-route-test.ts": {
-  "bare-wait": 1
- },
  "test/mcpl/consent-replay-test.ts": {
   "bare-wait": 2,
   "own-ok": 1
