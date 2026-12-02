@@ -578,7 +578,7 @@ export class AgentSenses {
       const extra = Object.keys(c).filter((k) => !spoken.includes(k));
       if (extra.length) aff.push(`components: ${extra.join(", ")}`);
       const mnt = this.a.mounts.get(e.id);
-      if (mnt) aff.push(`mounted on ${this.a.socketName(mnt.to)}${f.ok && f.moving ? ` (carried by its ${f.moving})` : ""}`);
+      if (mnt) { const by = this.a.eff(mnt.to, nowMs); aff.push(`mounted on ${this.a.socketName(mnt.to)}${by.ok && by.moving ? ` (carried by its ${by.moving})` : ""}`); }
       const sockIds = new Set(socks.map((x) => x.id));
       const occupants = [...this.a.mounts.entries()].filter(([oid, m]) => !sockIds.has(oid) && (m.to === e.id || sockIds.has(m.to))).map(([oid, m]) => `${oid}${sockIds.has(m.to) ? ` (${this.a.socketRec(m.to)?.name})` : ""}`);
       if (occupants.length) aff.push(`carrying: ${occupants.join(", ")}`);

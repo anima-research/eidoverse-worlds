@@ -413,8 +413,8 @@ console.log("\n━━ B2: no stale fallbacks ━━");
   a.close();
 }
 
-// ---- #92 review, precision: cargo's own root motion is inert while mounted -
-console.log("\n━━ precision: mount chain wins over own motion ━━");
+// ---- cargo's own root motion runs in its seat's frame while mounted, as the renderer draws it (I37)
+console.log("\n━━ precision: own motion rides the mount chain ━━");
 {
   const a = offlineAgent();
   await fold(a, { verb: "spawn", args: { id: "swing1", lib: "models/bench.glb", pos: [10, 0, 10], yaw: 0 } });
@@ -422,14 +422,26 @@ console.log("\n━━ precision: mount chain wins over own motion ━━");
   await fold(a, { verb: "spawn", args: { id: "crate1", lib: "models/crate.glb", pos: [3, 0, 3], yaw: 0 } });
   await fold(a, { verb: "motion", args: { id: "crate1", type: "orbit", center: [3, 0, 3], radius: 4, degPerSec: 90, t0: T0 - 60_000 } });
   await fold(a, { verb: "mount", args: { id: "crate1", to: "swing1", slot: "seat" } });
-  // effective.ts holds a mounted entity's own root motion inert (the mount chain
-  // wins): the seat, not the orbit, is where it is reported
+  // 90°/s for 60 s = 15 turns, a ≡ 0: the orbit puts it at (3+0, 0, 3+4) in the seat's frame, and the bench (10, 0, 10)
+  // with the seat 0.55 up carries that to (13, 0.55, 17)
   const line = crateLine(a.look(T0));
-  check("own root motion is inert while mounted (matches the renderer)", line.includes("at (10.0, 0.6, 10.0)"), line);
+  check("own root motion runs in the seat's frame while mounted (matches the renderer)", line.includes("at (13.0, 0.6, 17.0)"), line);
+  check("a still seat isn't said to carry it on its own orbit", line.includes("mounted on swing1") && !line.includes("carried by"), line);
   await fold(a, { verb: "dismount", args: { id: "crate1", pos: [3, 0, 3], yaw: 0 } });
   const after = crateLine(a.look(T0 + 1000));
   // dismounted, the orbit resumes: a = 90°/s · 61s = 5490° ≡ 90° → (3+4, 0, 3+0)
   check("own motion resumes on dismount", after.includes("at (7.0, 0.0, 3.0)"), after);
+  a.close();
+}
+{
+  const a = offlineAgent();
+  await fold(a, { verb: "spawn", args: { id: "swing1", lib: "models/bench.glb", pos: [10, 0, 10], yaw: 0 } });
+  await fold(a, { verb: "comp", args: { id: "swing1", type: "sockets", data: { seat: { pos: [0, 0.55, 0] } } } });
+  await fold(a, { verb: "motion", args: { id: "swing1", type: "spin", degPerSec: 90, t0: T0 - 1000 } });
+  await fold(a, { verb: "spawn", args: { id: "crate1", lib: "models/crate.glb", pos: [3, 0, 3], yaw: 0 } });
+  await fold(a, { verb: "mount", args: { id: "crate1", to: "swing1", slot: "seat" } });
+  const line = crateLine(a.look(T0));
+  check("a crate on a spinning seat is said to be carried by its spin", line.includes("(carried by its spin)"), line);
   a.close();
 }
 

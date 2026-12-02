@@ -289,6 +289,13 @@ export class AgentGround {
     void p.finally(() => this.supportPending.delete(p));
   }
 
+  private openPosed(id: string, e: Entity | undefined): Entity | undefined {
+    const o = (e as any)?.openable;
+    if (!e || !o || typeof o !== "object" || o.open !== true || o.part || this.a.mounts.has(id)) return e;
+    const f = this.a.eff(id, this.a.serverNow());
+    return f.ok ? { ...e, pos: f.pos, yaw: f.yaw, q: f.quat } : e;
+  }
+
   private hasActiveMotion(e: Entity | undefined): boolean {
     if (!e) return false;
     for (const [k, v] of Object.entries(recordComponents(e))) {
@@ -355,7 +362,7 @@ export class AgentGround {
     if (this.hasActiveMotion(before) || this.a.mounts.has(id)) { this.dropSupport(id); return; }
     if (collisionElsewhere(before)) { this.dropSupport(id); await this.meshFor(before.model); return; }
     const [g, mesh] = await Promise.all([this.geomFor(before.model), this.meshFor(before.model)]);
-    const e = this.a.entities.get(id);
+    const e = this.openPosed(id, this.a.entities.get(id));
     const askAgain = () => { if (!g && this.geomRefused.has(before.model)) this.retrySupport(id, before.model, tries); };
     if (!e || e.model !== before.model || this.a.closed) return;
     if (!g && !mesh) { const had = this.supportFit.get(id); if (had?.model !== e.model || had.place !== placeKey(e)) this.dropSupport(id); askAgain(); return; }
