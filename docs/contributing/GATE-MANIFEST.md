@@ -271,6 +271,7 @@ time.
 | plateanchor | main | `test/client/plateanchor-test.ts` | bun | 0.3 s | 180 s |
 | flight | main | `test/client/flight-test.ts` | bun | 0.5 s | 180 s |
 | firstperson-plate | main | `test/client/firstperson-plate-test.ts` | bun | 0.5 s | 180 s |
+| typing-pill | main | `test/client/typing-pill-test.ts` | bun | 0.4 s | 180 s |
 | bodyscale | main | `test/client/bodyscale-test.ts` | bun | 0.7 s | 180 s |
 | worn-name | main | `test/client/worn-name-test.mjs` | bun | 0.1 s | 180 s |
 | avatar-perf | main | `test/server/avatar-perf-test.ts` | bun | 0.5 s | 180 s |
@@ -322,6 +323,7 @@ time.
 | editor-range | main | `test/shared/editor-range-test.ts` | bun | 0.3 s | 180 s |
 | editschema | main | `test/shared/editschema-test.ts` | bun | 0.5 s | 180 s |
 | worldentity | main | `test/shared/worldentity-test.ts` | bun | 1.4 s | 180 s |
+| edit-tabs | main | `test/client/edit-tabs-test.ts` | bun | 0.1 s | 180 s |
 | layers | main | `test/shared/layers-test.ts` | bun | 0.2 s | 180 s |
 | selection | main | `test/client/selection-test.ts` | bun | 0.2 s | 180 s |
 | parts | main | `test/client/parts-test.ts` | bun | 0.2 s | 180 s |

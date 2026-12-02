@@ -1,5 +1,4 @@
-// worldentity-test — the world entity `@world` (shared/worldentity.js)
-// and the Build tab's memory (client/lib/edit/tabs.js).
+// worldentity-test — the world entity `@world` (shared/worldentity.js).
 //
 //   BUN_RUNTIME_TRANSPILER_CACHE_PATH=0 bun test/shared/worldentity-test.ts
 //
@@ -12,9 +11,7 @@
 // 3. edits: every card field address resolves; a representative edit per card commits as the door
 //    requests (the sky and weather tools, set/delete @world terrain|grass) and reads back as typed;
 //    the door's undo puts the world back; the owner gate
-// 4. the tab memory: Build the first time (and for a pre-Build layout), then
-//    whatever was used last
-// 5. the text tier: inspect / edit / hierarchy speak @world (the agent's edit sent to a real door)
+// 4. the text tier: inspect / edit / hierarchy speak @world (the agent's edit sent to a real door)
 //
 // the world is read from the view (shared/protocol/view.js viewState); results and `undo` are the door's
 // (test/harness/scratchworld.ts).
@@ -26,7 +23,6 @@ import { canon, RECORDS, addable, componentsOf } from '../../shared/components.j
 import { fieldAt, describeSchema } from '../../shared/editschema.js';
 import { terrainArgs, grassArgs, paletteDefaults } from '../../shared/grounddefs.js';
 import { WORLD_ID, worldComponents, worldOf, worldState, worldSchema, worldEditOps, worldPick, worldChoice, skyPresetOf, pickSky } from '../../shared/worldentity.js';
-import { TABS, openingTab, useTab, TAB_V } from '../../client/lib/edit/tabs.js';
 import { viewState, emptyView } from '../../shared/protocol/view.js';
 import { translate } from '../../tools/import-v1/translate-v1.js';
 import { emptyState, applyInPlace, opsOf } from '../../shared/protocol/fold.js';
@@ -241,20 +237,8 @@ console.log('\n3. the cards: their fields commit as door requests and read back 
     && /Build ▸ World/.test(empty.sections.list.find((s: any) => s.type === 'Terrain').info[0][1]));
 }
 
-// ------------------------------------------------------------ 4. the tab memory
-console.log('\n4. the left column\'s tab memory (edit/tabs.js):');
-{
-  check('two tabs, Build first', canon(TABS.map(([id]) => id)) === canon(['build', 'hierarchy']));
-  check('nothing stored: B opens on Build', openingTab(null) === 'build' && openingTab(undefined) === 'build');
-  check('a layout saved before Build existed (leftTab hierarchy or the retired create, no tabV) opens on Build once', openingTab({ leftW: 280, leftTab: 'hierarchy' }) === 'build' && openingTab({ leftTab: 'create' }) === 'build');
-  const used = useTab({ leftW: 280, leftTab: 'build' }, 'hierarchy');
-  check('after the viewer picks Hierarchy, that is what opens next time (the rest of the layout kept)', openingTab(JSON.parse(JSON.stringify(used))) === 'hierarchy' && used.leftW === 280 && used.tabV === TAB_V);
-  check('…and Build again after picking Build', openingTab(useTab(used, 'build')) === 'build');
-  check('an unknown tab changes nothing; a stored unknown tab opens on Build', canon(useTab(used, 'create')) === canon(used) && openingTab({ leftTab: 'create', tabV: TAB_V }) === 'build');
-}
-
-// ------------------------------------------------------------ 5. the text tier
-console.log('\n5. the text tier (mcpl/tools.ts): inspect, edit and hierarchy speak @world:');
+// ------------------------------------------------------------ 4. the text tier
+console.log('\n4. the text tier (mcpl/tools.ts): inspect, edit and hierarchy speak @world:');
 {
   const { WorldAgent } = await import('../../mcpl/agent.ts');
   const { HANDLERS } = await import('../../mcpl/tools.ts');

@@ -79,7 +79,9 @@ for (const src of SOURCES) {
 {
   const { ag, events } = await rig({ hours: 12, rate: 0, weather: "rain" });
   for (let i = 0; i < 10; i++) ag.checkSky(T0 + i * 10 * MIN);
-  check("authored-only static sky never speaks", events.length === 0);
+  check("authored-only static sky never speaks: the watcher holds it (rain, fixed clock) and stays silent",
+    ag.senses.skyState?.weather === "rain" && ag.senses.skyState?.rate === 0 && ag.senses.lastSkyKey === "authored:-:rain" && events.length === 0,
+    JSON.stringify({ sky: ag.senses.skyState, key: ag.senses.lastSkyKey, events: events.map((e: any) => e.text) }));
 
   const agNone = new WorldAgent({ url: noWorldUrl(), name: "skywatch-none" }) as any;
   let boomed = false;
