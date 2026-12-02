@@ -449,9 +449,9 @@ console.log("\n— voicestore: remember, list, open and forget run on a stand-in
   console.warn = () => {};
   void store.rememberVoice("id-e", "eve", [handle("e.onnx")]).then((v: unknown) => { settled.remember = v; });
   void store.forgetVoice("id-b").then((v: unknown) => { settled.forget = v; });
-  await tryUntil("remember and forget settle after the open request fails", () => "remember" in settled && "forget" in settled);
+  await tryUntil("remember and forget finish after the open request fails", () => "remember" in settled && "forget" in settled);
   console.warn = warn; failOpen = false;
-  check("When the open request fails later, remember and forget still finish, and both return false.", settled.remember === false && settled.forget === false, JSON.stringify(settled));
+  check("When the open request fails later, remember returns false, and forget returns false too.", settled.remember === false && settled.forget === false, JSON.stringify(settled));
   delete (globalThis as Record<string, unknown>).indexedDB;
   delete (window as Record<string, unknown>).showOpenFilePicker;
 }
@@ -493,7 +493,7 @@ console.log("\n— negative control: the speech check used above can also come o
   const silent = await playOut("silent control");
   check("Control: the silent engine renders a line, the line is played and written, and the check finds no speech in it.",
     silentAsked.join() === "silent control" && silent.queued === true && silent.frames > 0 && silent.speech === 0, JSON.stringify({ ...silent, silentAsked }));
-  check("Control: the 1000 silent samples the engine returned are handed to the pacer.", buffered.slice(buffered0).includes(1000), JSON.stringify(buffered.slice(buffered0)));
+  check("Control: the engine's 1000 silent samples are handed to the pacer.", buffered.slice(buffered0).includes(1000), JSON.stringify(buffered.slice(buffered0)));
   tts.setTtsSource(engine, "fake-engine"); tts.setTtsEnabled(true);
 }
 

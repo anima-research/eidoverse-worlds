@@ -160,7 +160,7 @@ try {
   t('VA: the same speech opens the gate', gate(1));
   skew += 59;
   await ticks(2, 'The gate has now been open for 59 ms.');
-  t('In voice activation, no 🎙 is sent while the gate has been open for only 59 ms.', gate(1) && typed === 0);
+  t('At 59 ms after the gate opens, the 🎙 has not been sent yet.', gate(1) && typed === 0);
   skew += 1;
   await ticks(2, 'The gate has now been open for 60 ms.');
   t('In voice activation, the 🎙 is sent once the gate has been open for 60 ms.', typed === 1);
@@ -180,14 +180,14 @@ try {
   await ticks(2, 'The gate opens again while the rate limit is still running.');
   skew += firedAt + 1500 - Date.now();
   await ticks(2, 'The clock is now exactly 1.5 s after the last 🎙.');
-  t('In voice activation, an opening judged exactly 1.5 s after the last 🎙 opens the gate but sends no 🎙.', gate(1) && typed === 0);
+  t('At exactly 1.5 s after the last 🎙, the open gate still sends no new 🎙.', gate(1) && typed === 0);
   skew += 1;
   await ticks(2, 'The clock is now 1 ms past the rate limit.');
   t('In voice activation, the 🎙 is sent 1 ms after the rate limit ends.', typed === 1);
   await hush();
   t('In voice activation, silence closes the gate at once, because micgate reads a level of 0 as muted.', gate(0));
 } finally { Date.now = realNow; }
-t('With the real clock back, every time the onset machine stamped is in the past.', base + skew < Date.now());
+t('After the test restores the real clock, the onset machine has no time stamps in the future.', base + skew < Date.now());
 
 // ── the stuck-key class: a key-up and a window blur both drop the hold ─────
 // EXECUTED against the real mictoggle.js (#260 house I247: these were regexes over its source): its window listeners are

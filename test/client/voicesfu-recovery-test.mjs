@@ -101,12 +101,12 @@ t('A second dead report does not start a second recovery.', waiting().length ===
 const consents0 = consents.length;
 fire(waiting()[0]);
 t('The recovery asks for a fresh credential and sends the voice consent again.', credAsks === 2 && consents.length === consents0 + 1, show());
-t('The consent it sends is the page\'s own: voice is received.', receivingVoice() === true && consents.at(-1) === true, JSON.stringify(consents.slice(consents0)));
+t('After recovery, the page tells the server again that it wants to receive voice.', receivingVoice() === true && consents.at(-1) === true, JSON.stringify(consents.slice(consents0)));
 const old = pc;
 pc = await credential('turn:second');
 t('The fresh credential builds a new connection with its own ICE servers, and the dead connection is closed.', pc !== old && servers(pc) === 'turn:second' && old.closed, servers(pc));
-const republished = await tryUntil('the microphone is published on the new connection', () => pc.added?.length > 0);
-t('The microphone is published again on the new connection.', !!republished && pc.added[0].label === 'gated' && pc.added[0].readyState === 'live', JSON.stringify(pc.added?.map((x) => x.label)));
+const republished = await tryUntil('the new connection receives the microphone track', () => pc.added?.length > 0);
+t('After recovery, the new connection receives the microphone track again.', !!republished && pc.added[0].label === 'gated' && pc.added[0].readyState === 'live', JSON.stringify(pc.added?.map((x) => x.label)));
 
 // ── no live path between: 8 s, then 20 s, then it stops ─────────────────────────────────────────────────────────────────
 pc.ice('failed');
@@ -114,7 +114,7 @@ t('After a second failure in a row, the recovery waits 8 s.', waiting().map((h) 
 setReceiveVoice(false);
 const consentsOff = consents.length;
 fire(waiting()[0]);
-t('With voice turned off, the recovery sends that consent: voice is not received.', receivingVoice() === false && consents.length === consentsOff + 1 && consents.at(-1) === false, JSON.stringify(consents.slice(consentsOff)));
+t('With voice turned off, the recovery sends false as the consent.', receivingVoice() === false && consents.length === consentsOff + 1 && consents.at(-1) === false, JSON.stringify(consents.slice(consentsOff)));
 setReceiveVoice(true);
 pc = await credential('turn:third');
 pc.ice('failed');
