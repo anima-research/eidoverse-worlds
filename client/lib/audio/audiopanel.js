@@ -66,7 +66,7 @@ const floorHint = () => !gateUnavailable()
     : 'the voice gate could not be built on this device, so the white marker is not in use and your microphone sends ' +
       'nothing unless you tick ‘transmit UNGATED’ below' + (micLive() ? '' : ', and then turn the microphone on again ' +
       '(the attempt that could not build the gate left it off)') + '; ' + BAR_NOTE;
-const PTT_KEY = 'transmit only while the push-to-talk key is held down (V, or A/X on a VR controller) — replaces voice ' +
+const PTT_KEY = 'transmit only while the push-to-talk key is held down (V, or X on the left VR controller) — replaces voice ' +
   'activation, so the sensitivity floor below is not used while this is on. ';
 const pttHint = () => PTT_KEY + (gateUnavailable() || gateLookahead() === false
   ? 'Release the key and your mic cuts off at once (this device has no lookahead, so nothing is sent behind you), ' +

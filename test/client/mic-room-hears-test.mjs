@@ -361,10 +361,10 @@ t('...and the tooltip says so: the key is up and the end of the word is going ou
 const keyUpClosed = await keyUp.closed();
 t(`...and dark as the cut closes (${TAIL_MS} ms after the keyup, before a ${TAIL_LATE_MS} ms timer armed at the release), painted by the close itself, not the last poll`,
   closedOnTime(keyUpClosed) && keyUpClosed.hears === false && keyUpClosed.gold === false
-  && /^push-to-talk armed — hold V to speak \(A\/X on a VR controller\)/.test(keyUpClosed.title), `${JSON.stringify(keyUpClosed)} ${state()}`);
+  && /^push-to-talk armed — hold V to speak \(X on the left VR controller\)/.test(keyUpClosed.title), `${JSON.stringify(keyUpClosed)} ${state()}`);
 ms.setPttHeld(true);
 await tryUntil('gold again under the key, in VR too', () => gold() && xrShows() && xrGold());
-// the XR controller's A/X release (xr.js): setPttHeld alone, no key event
+// the left XR controller's X release (xr.js): setPttHeld alone, no key event
 const vrRel = releaseKey(() => ms.setPttHeld(false));
 t('VR controller release: the HUD and the indicator stay gold while the last 50 ms goes out',
   vrRel.atOnce.gold === true && vrRel.atOnce.xrKey === 'hot', `${JSON.stringify(vrRel.atOnce)} ${xrState()}`);
@@ -400,8 +400,9 @@ t('the push-to-talk hint says the end of the last word still goes out and the mi
 t('...and before any gate was built it promised neither: 50 ms later where the device can hold the voice back, at once where it can\'t',
   /cuts off, and the gold goes with it: 50 ms later where this device can send your voice 50 ms behind you .* at once where it can't\./.test(pttHintBeforeGate)
   && !/still goes out: your mic cuts off 50 ms later/.test(pttHintBeforeGate), pttHintBeforeGate);
-t('...and names the key as it is held: V, or A/X on a VR controller (not V alone)',
-  /^transmit only while the push-to-talk key is held down \(V, or A\/X on a VR controller\)/.test(pttHint), pttHint);
+// xr.js reads the left controller's X (buttons[4]) for the key; the right's A, the same index, is jump
+t('...and names the key as it is held: V, or X on the left VR controller (not V alone, and not A, which is jump)',
+  /^transmit only while the push-to-talk key is held down \(V, or X on the left VR controller\)/.test(pttHint) && !/\bA\//.test(pttHint), pttHint);
 const floorHint = [...document.querySelectorAll('#sec-audio [title]')].map((e) => e.title).find((x) => /voice-activation threshold/.test(x)) || '';
 t('the sensitivity hint says speech-to-text, when on, still hears what the marker keeps from the room (as main\'s did)',
   /sound under it the rest of the time is not sent as voice \(speech-to-text, when on, still hears it\)/.test(floorHint), floorHint);
@@ -492,7 +493,7 @@ const barGoldNow = () => GOLD.test(lvlNow.style.background);
 await sfu.sfuMic(true); negotiated(pc);
 ms.setPttHeld(true);
 t('setup: gold under the key', !!(await tryUntil('gold under the key', () => gold() && barGoldNow())), state());
-t('held, the tooltip names the push-to-talk key, not V alone (A/X on a VR controller hold it too)',
+t('held, the tooltip names the push-to-talk key, not V alone (X on the left VR controller holds it too)',
   /^push-to-talk: key held \(release it to stop\)/.test(tipNow()) && !/V held/.test(tipNow()), tipNow());
 gainLog.length = 0;
 const gainRel = releaseKey(() => ms.setPttHeld(false));

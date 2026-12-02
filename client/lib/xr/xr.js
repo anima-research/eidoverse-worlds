@@ -803,7 +803,7 @@ export function updateXR(dtSec = 1 / 72) {
   { const x = buttonsTrusted() && !!L?.buttons[4]?.pressed;
     if (x && !muteBtnWas) {
       if (pttMode()) { if (micLive()) { setPttHeld(true); pttFromX = true; } }
-      else { bus.emit('xr:mic'); haptic('left', 0.3, 20); tee('[xr] mic toggled (left A/X)'); }
+      else { bus.emit('xr:mic'); haptic('left', 0.3, 20); tee('[xr] mic toggled (left X)'); }
     } else if (!x && muteBtnWas && pttFromX) { setPttHeld(false); pttFromX = false; }
     muteBtnWas = x; }
   { const by = !!L?.buttons[5]?.pressed || !!R?.buttons[5]?.pressed;

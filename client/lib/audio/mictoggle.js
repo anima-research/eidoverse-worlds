@@ -111,7 +111,7 @@ function micTip({ on, hot, reason, synth, muted }) {
     : pttMode() ? (pttHeld() ? 'push-to-talk: key held (release it to stop)' + GOLD_NOTE
       // the key up and still gold: the release's tail (micgate.js), so "hold V to speak" would deny what is going out
       : hot ? 'push-to-talk: the key is up — the end of your last word is still going out'
-      : 'push-to-talk armed — hold V to speak (A/X on a VR controller)')
+      : 'push-to-talk armed — hold V to speak (X on the left VR controller)')
     : 'mic on (V to turn off)' + GOLD_NOTE;
   // not hearing the room is true beside every mic-on state (a synth stand-in and push-to-talk too), so it is added, not a branch
   return tip + (deaf ? '\nyou are not hearing the room (click the headphones to listen)' : '') + SHARED;
