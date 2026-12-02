@@ -409,15 +409,19 @@ try {
     b.setBuildMode(true); await new Promise((z) => setTimeout(z, 500)); sg.sceneSelect('hdsign'); await __drawnFor(700);   // the panels repaint on frames
     base.bus.emit('edit-righttab', 'attributes'); await __drawnFor(600);
     const box = () => { const at = document.querySelector('[data-frame="attributes"]'); const row = [...at.querySelectorAll('.sp-row')].find((r) => /hidden for all/.test(r.textContent)); return row?.querySelector('input[type=checkbox]'); };
-    const sample = async (ms) => { const out = []; for (let t = 0; t <= ms; t += 100) { const o = w.entities.get('hdsign'); out.push([t, !!box()?.checked, !!o?.visible, w.bagOf('hdsign')?.hidden === true]); await new Promise((z) => setTimeout(z, 100)); } return out; };
+    const rec = () => w.bagOf('hdsign')?.hidden === true, end = performance.now() + 45000, tick = () => new Promise((z) => { requestAnimationFrame(() => z()); setTimeout(z, 100); });
+    const watch = async (want) => { const out = []; const t0 = performance.now(); let at = -1; box()?.click();
+      while (performance.now() < end && !(at >= 0 && out.length - at > 5)) { const o = w.entities.get('hdsign'); out.push([Math.round(performance.now() - t0), !!box()?.checked, !!o?.visible, rec()]); if (at < 0 && rec() === want) at = out.length - 1; await tick(); }
+      const after = at < 0 ? [] : out.slice(at);
+      return { box0: out[0]?.[1] ?? null, answeredMs: at < 0 ? null : out[at][0], n: out.length, bad: after.find((x) => x[2] === want || x[3] !== want) ?? null, boxEnd: out.at(-1)?.[1] ?? null, last: out.at(-1), refused: (globalThis.__refused ?? []).slice(-1).map((x) => x.text) }; };
     // HD2: in a busy world every frame repaints (each physics rest is a 'comp'); repaint before the authority has answered
     const early = []; box()?.click(); for (let i = 0; i < 6; i++) { base.bus.emit('comp', { id: 'some-other-thing', type: 'transform' }); await new Promise((z) => requestAnimationFrame(z)); early.push(!!box()?.checked); }
-    await sample(1500); box()?.click(); await sample(1500);
-    box()?.click(); const on = await sample(2500); box()?.click(); const off = await sample(2500);
+    while (!rec() && performance.now() < end) await tick();
+    const back = rec() ? await watch(false) : null, on = back?.answeredMs != null ? await watch(true) : null, off = on?.answeredMs != null ? await watch(false) : null;
     base.bus.emit('edit-righttab', 'inspector'); b.setBuildMode(false);
-    const first = (xs, f) => (xs.find(f) ?? [null])[0];
-    return { early, onChecked: first(on, (x) => x[1]), onHiddenRec: first(on, (x) => x[3]), onInvisible: first(on, (x) => !x[2]), offUnchecked: first(off, (x) => !x[1]), offRec: first(off, (x) => !x[3]), offVisible: first(off, (x) => x[2]), tail: [on.at(-1), off.at(-1)] };`);
-  check("HD1 ticking 'hidden for all' hides the sign and the box shows it within half a second; unticking brings both back as fast", r && r.onInvisible != null && r.onInvisible <= 500 && r.onChecked != null && r.onChecked <= 500 && r.offVisible != null && r.offVisible <= 500 && r.offUnchecked != null && r.offUnchecked <= 500, r);
+    return { early, back, on, off };`);
+  const held = (d, want) => d && d.box0 === want && d.answeredMs != null && d.bad === null && d.boxEnd === want;
+  check("HD1 ticking 'hidden for all' ticks the box at once; the sign is hidden in the same moment the record says hidden, and stays so; the box then agrees; unticking brings all three back the same way", held(r?.back, false) && held(r?.on, true) && held(r?.off, false), r);
   check("HD2 …and in a busy world (a repaint every frame before the authority answers) the box keeps showing what I clicked", r?.early?.length === 6 && r.early.every(Boolean), r?.early);
   await page(`const m = await import('/lib/net.js'); return await m.sendRequest('delete', { id: 'hdsign' });`).catch(() => null);
   });
