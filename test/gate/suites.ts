@@ -34,6 +34,7 @@ export const SUITES: [string, string, number][] = [ // name, file, tail lines to
   ["libfile", "protocol/libfile-check.ts", 2],  // #213 port: the resolver walks /library's own ladder and answers what the route serves
   ["library-decode", "server/library-decode-test.ts", 1], // /library/ percent-decoding: spaces resolve, a literal %xx file is found
   ["idle-stall", "server/idle-stall-test.ts", 1], // a download whose reader stalls past Bun's idle timeout still arrives whole
+  ["join-canary", "server/join-canary-test.ts", 1], // tools/operator/join-canary.mjs against a stub /ws: passes on a good key and a 4003 refusal, with or without a trailing slash
   ["fetchbytes", "client/fetchbytes-test.mjs", 1], // fetchBytes retries 5xx and network failures, never a 4xx, and evicts a failure
   ["vrm-license", "client/vrm-license-test.mjs", 1], // makeLoader loads a VRM 1.0 avatar under any declared license (CC-BY, CC0, none), and vrm.meta keeps it
   ["variant-status", "server/variant-status-test.ts", 1], // store-variants variantStatus/classifyVariant: every optimization's state for a model
