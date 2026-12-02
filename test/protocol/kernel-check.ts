@@ -164,7 +164,7 @@ async function companionsHold(pin: any, log: string) {
   return [line && tr && vec && scope && trim && (changed || !!c.scope || !!c.trim), { line, tr, vec, scope: c.scope ?? null, trim: c.trim ?? null, vectors: r.ran ?? r.why }];
 }
 await C("K3", "the pin's recorded companions hold: the first deployed kernel's (Mica 11-05: its changelog line is in REGISTRY-CHANGELOG.md, and its synthetic fixtures still give the deployed reader's verdicts, a clean control among them), or a later change's (its changelog line, the translator moved, the vectors red on the old reader and green on the new). A pin with no companions is red", () => companionsHold(pin, read(CHANGELOG)));
-await C("K3b", "…and K3 is red when the pin is absent or tampered, whichever companions it records: no pin, its companions dropped, its changelog line gone; a first deploy's fixture verdict changed, a fixture named that isn't there, or its fixtures dir renamed; a change's vectors naming one that isn't there or their dir renamed, its translator not moved, or its scope naming a component outside the kernel", async () => {
+await C("K3b", "…and K3 is red when the pin is absent or tampered, whichever companions it records: no pin, its companions dropped, its changelog line gone; a first deploy's fixture verdict changed, a fixture named that isn't there, or its fixtures dir renamed; a change's vectors naming one that isn't there or their dir renamed, its translator not moved, its scope naming a component outside the kernel, or its trim dropping a path the kernel still has", async () => {
   const log = read(CHANGELOG); const c = pin?.companions; if (!c) return [false, "no pin, or a pin with no companions"];
   const t = (f: (p: any) => void) => { const p = JSON.parse(JSON.stringify(pin)); f(p); return p; };
   const cases: [string, any, string][] = [["absent", null, log], ["no companions", t((p) => { p.companions = null; }), log], ["line gone", pin, log.replace(`- ${c.changelog}`, "")]];
@@ -176,6 +176,7 @@ await C("K3b", "…and K3 is red when the pin is absent or tampered, whichever c
     if (c.vectors) cases.push(["name added", t((p) => { p.companions.vectors.names = [...(p.companions.vectors.names ?? []), "never-written"]; }), log], ["dir renamed", t((p) => { p.companions.vectors.dir = "no-such-dir"; }), log]);
     if (c.translator) cases.push(["translator not moved", t((p) => { p.companions.translator = { from: p.companions.translator.from, to: p.companions.translator.from }; }), log]);
     if (c.scope) cases.push(["scope outside the kernel", t((p) => { p.companions.scope.names = ["no-such-component"]; }), log]);
+    if (c.trim) cases.push(["trim dropping a path still in the kernel", t((p) => { p.companions.trim.dropped = { ...(p.companions.trim.dropped ?? {}), envelope: "tampered" }; }), log]);
   }
   const got = await Promise.all(cases.map(async ([k, p, l]) => [k, (await companionsHold(p, l))[0]]));
   return [!!(await companionsHold(pin, log))[0] && got.every(([, ok]) => ok === false) && flipped !== true, { got, flipped }]; });
