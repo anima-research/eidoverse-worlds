@@ -137,7 +137,11 @@ const speak = async () => {
   skew += 100;
   await ticks(2, 'judged with the opening 100 ms old');
 };
-const hush = async () => { room = 0; await until('a silent level closes the gate (micgate reads 0 as muted)', () => gate(0)); };
+const hush = async () => {
+  room = 0;
+  await ticks(1, 'a silent tick, which drops the onset latch');
+  await until('a silent level closes the gate (micgate reads 0 as muted)', () => gate(0));
+};
 // Re-arm the lane so the machine restarts its learn window on a quiet room.
 ms.gateRelease(); room = 0; ms.gateFor(stream);
 vc.setPttMode(true);
