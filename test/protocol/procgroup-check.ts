@@ -550,7 +550,8 @@ if (win) { // PG40: the real run.ts on a stand-in suite (top of this file) whose
 } else na("PG40 the real run.ts counts and kills a leftover through the suite's job", "Windows only; PG39 checks run.ts's text here");
 
 { // PG39: run.ts keeps each suite in a job on Windows, and with no job does what main does. Each pin is a whole statement, so one left in a dead branch doesn't pass
-  const rs = fs.readFileSync(new URL("../gate/run.ts", import.meta.url), "utf8"), pg = fs.readFileSync(new URL("../../server/procgroup.ts", import.meta.url), "utf8"), os1 = fs.readFileSync(new URL("../../server/oneshot.ts", import.meta.url), "utf8");
+  const text = (rel: string) => fs.readFileSync(new URL(rel, import.meta.url), "utf8").replace(/\r\n/g, "\n");   // a Windows checkout may carry CRLF
+  const rs = text("../gate/run.ts"), pg = text("../../server/procgroup.ts"), os1 = text("../../server/oneshot.ts");
   const pins: [string, boolean][] = [
     ["the job is made right after the spawn (Windows, killOnClose)", /const child = spawn\([^\n]*\n\s*const job = process\.platform === "win32" && child\.pid \? winJob\(child\.pid, \{ killOnClose: true \}\) : null;/.test(rs)],
     ["a suite with no job says so", rs.split("no job object could be made").length === 2 && /\n  currentJob = job;\n  if \(!job && process\.platform === "win32" && child\.pid\) console\.log\(`\[gate\] \$\{name\}: no job object could be made/.test(rs)],
