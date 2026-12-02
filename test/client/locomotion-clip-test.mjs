@@ -91,6 +91,19 @@ check('a seat with no chair gives sit',
 check('lie posture',
   selectClip({ posture: 'lie' }).clip === 'lie');
 check('nothing claims the body → idle', selectClip({}).clip === 'idle');
+{
+  const RANK = ['climb', 'jump', 'run', 'walk', 'sitchair', 'sit', 'lie', 'idle'];
+  const wrong = [];
+  for (const mantle of [false, true]) for (const jumped of [false, true]) for (const airborneFor of [0, 1])
+    for (const move of [null, 1.2, 3]) for (const pose of [null, 'sitchair', 'sit', 'lie']) {
+      const claims = [mantle && 'climb', (jumped || airborneFor) && 'jump', move === 3 && 'run', move === 1.2 && 'walk', pose, 'idle'];
+      const want = RANK.find((c) => claims.includes(c));
+      const got = selectClip({ mantle, jumped, airborneFor, wantMove: move !== null, speed: move ?? 0,
+        posture: pose === 'lie' ? 'lie' : pose ? 'sit' : null, seat: pose === 'sitchair' ? { chair: true } : pose ? {} : null }).clip;
+      if (got !== want) wrong.push(`${claims.filter(Boolean).join('+')} → ${got}, want ${want}`);
+    }
+  check('every combination of claims goes to the highest-ranked one', wrong.length === 0, wrong.slice(0, 4).join('; '));
+}
 
 // ---- a sized body: the controller scales the stride (shared/mover.js walkSpeed: walk 1.55·u, run 4.0·u), so the walk/run split is in
 //      BODY lengths: a 200% body walking isn't running, a 50% body running is
