@@ -289,15 +289,21 @@ try {
       { runs2, attached: SB.attaches.length - a1 });
     // (c) in the headset: a failed bake releases the held march (a costly sky beats no clouds) and the hold stands down
     await sky.setCloudQuality('medium'); await settle();
-    enter(); await settle();
-    BAKE.fail = 1;
-    leave(); await sky.setCloudQuality('low'); enter();        // (a swap only runs outside a session: set it up, re-enter)
-    await elapse("the product's timers run", 200);
-    const inXR = { live: domes().some((d) => d.parent), baked: !!SB.baked, interim };
+    const r2 = BAKE.runs.length;
+    let release; BAKE.gate = new Promise((r) => { release = r; }); BAKE.fail = 1;
+    const flipC = sky.setCloudQuality('low');
+    const bakingC = await runUntil(() => bakesSince(r2).length > 0);
+    enter(); await elapse("the product's timers run", 50);
+    const atEntry = { bakingC, live: domes().some((d) => d.parent), baked: !!SB.baked, held: !!SB.held };
+    release(); BAKE.gate = null;
+    await runUntil(() => bakesSince(r2)[0]?.ok === false); await flipC;
+    const inXR = { live: domes().some((d) => d.parent), baked: !!SB.baked, interim, presenting: renderer.xr.isPresenting };
     await sky.applySky({ ...ARGS, ts: T });                     // the product's periodic re-apply (holdLiveInHeadset runs)
     await elapse("the product's timers run", 50);
+    check('in a headset: (setup) the failing bake was still running at entry, the live march held out',
+      atEntry.bakingC && atEntry.held && !atEntry.live && !atEntry.baked, atEntry);
     check('in a headset, a failed bake puts the live clouds back rather than leave the sky black',
-      inXR.live && !inXR.baked, inXR);
+      inXR.presenting && inXR.live && !inXR.baked, inXR);
     check('…and a re-apply does not hold them out again (attachFailedFor)', domes().some((d) => d.parent) || !!SB.baked,
       { live: domes().some((d) => d.parent), baked: !!SB.baked });
     await elapse("the product's timers run", 15000); await settle();
