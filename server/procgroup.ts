@@ -137,10 +137,12 @@ export async function suiteMembersAsync(root: number, platform: NodeJS.Platform 
  *  process of its own; a child goes with its parent a moment after it), and a read that takes microseconds sees that. So a
  *  process counts only if it is still running `ms` later. POSIX passes ms 0: the first reading stands, as it always has. */
 export async function stillRunning(read: () => number[] | null | Promise<number[] | null>, { ms = 1000, step = 50 }: { ms?: number; step?: number } = {}): Promise<number[]> {
-  let m = (await read()) ?? [];
-  for (const end = performance.now() + ms; m.length && performance.now() < end; m = (await read()) ?? []) await new Promise((r) => setTimeout(r, step));
+  const listed = async () => { const m = await read(); if (m === null && !unlistedSaid) { unlistedSaid = true; console.error("[procgroup] a suite's processes could not be listed (a Windows job of over 1,024 processes, or its query failed); its leftovers count as none"); } return m ?? []; };
+  let m = await listed();
+  for (const end = performance.now() + ms; m.length && performance.now() < end; m = await listed()) await new Promise((r) => setTimeout(r, step));
   return m;
 }
+let unlistedSaid = false;
 
 // ---- Windows: a job object. A process id and a parent id are not proof of ancestry there: ids are reused and a parent id is
 // never updated, so a walk from a suite's id can claim processes that ran long before it (CI run 46055310133: 127 of them,

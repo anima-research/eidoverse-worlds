@@ -470,6 +470,13 @@ if (win) { // PG32: the in-process snapshot is what answers on Windows, and it s
   check("PG34 a suite's leftovers are read again until none is left or the wait is up: a process on its way out as the suite ends is not one, a process that stays is; a suite that left nothing is asked once, a group that can't be read counts none, and with no wait (POSIX) the first reading stands",
     a?.length === 0 && going.n() === 3 && aMs < 1000 && JSON.stringify(b) === "[9]" && bMs >= 150 && c?.length === 0 && clean.n() === 1 && d?.length === 0 && unread.n() === 1 && JSON.stringify(once) === "[7,8]",
     { a, asked: going.n(), aMs: Math.round(aMs), b, bMs: Math.round(bMs), cleanAsked: clean.n(), d, once }); }
+{ // PG42: a leftover read that gives null (a job too big or too broken to list) counts none, and says so once on stderr
+  const mod = fileURLToPath(new URL("../../server/procgroup.ts", import.meta.url));
+  const src = `const P=require(${JSON.stringify(mod)}); (async()=>{ const a=await P.stillRunning(()=>[],{ms:0}); const b=await P.stillRunning(()=>null,{ms:0}); const c=await P.stillRunning(()=>null,{ms:0}); console.log(JSON.stringify([a,b,c])); })();`;
+  const r = spawnSync(process.execPath, ["-e", src], { encoding: "utf8", env: { ...process.env, BUN_RUNTIME_TRANSPILER_CACHE_PATH: "0" }, timeout: 30_000 });
+  const said = (r.stderr ?? "").split("\n").filter((l) => l.startsWith("[procgroup]"));
+  check("PG42 a suite's processes that can't be listed count as none and say so on stderr, once per process; a list that reads empty says nothing",
+    r.status === 0 && r.stdout.trim() === "[[],[],[]]" && said.length === 1 && /could not be listed/.test(said[0]), { status: r.status, out: r.stdout.trim(), said }); }
 
 // ---- PG35–PG39: the job object, on real Windows processes ----
 const J = (PG as any).winJob as undefined | ((pid: number, o?: { killOnClose?: boolean }) => null | { members(): number[] | null; kill(): void; close(): void });
