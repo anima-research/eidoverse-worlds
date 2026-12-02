@@ -11,6 +11,7 @@
 //       with the version it holds: no restamp runs between the copy's acts (it runs at the fork's first act after)
 //   FC3 every act of the copy is fork-copy, and its change ops are the source's components exactly
 //   FC5 a legacy world whose parent holds order (dropped: today's door strips it) forks with it
+//   FC6 a copy act refused for a reason that names no thing (the byte rate) still says where the copy stopped
 // @ts-nocheck
 import "../harness/fixture-ids.ts";   // fixtures seed the ids they read (R 10-17: writers never choose ids)
 import fs from "node:fs";
@@ -144,6 +145,13 @@ ok(!bad.length, "FC1 a world holding any kind the authority fills in or stamps o
     && live.ok && JSON.stringify(stored) === '{"to":"h-1"}',
     "FC5 a legacy world whose parent holds order forks, and the fork holds the parent as its source does; an ordinary set still drops order",
     { refused, fork: r.ok ? "ok" : r.err, differences: copy ? differences(src.state(), copy.state()) : null, stored }); }
+
+// ---- FC6 ----
+{ const { w, call, refused } = world("fc6");
+  for (let i = 0; i < 50; i++) { now += 1000; call("create", { id: `big6-${i}`, components: { label: "x", "example.org/note": { text: "y".repeat(30000) } } }); }
+  const { r } = fork("fc6", w); const at = /"(big6-\d+)"/.exec(r.ok ? "" : r.err)?.[1];
+  ok(!refused.length && !r.ok && /\brate\b/.test(r.err) && !!at && !!w.state().entities[at],
+    "FC6 a copy act refused for the byte rate (a reason that names no thing) says which thing its act began with", { refused, fork: r.ok ? "ok" : r.err, at }); }
 
 fs.rmSync(root, { recursive: true, force: true });
 done();
