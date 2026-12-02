@@ -15,7 +15,7 @@ import { digest, keyOk } from "../shared/protocol/fold.js";
 import { ENGINE_CATALOGUE } from "../server/modelcatalogue.ts";
 import { backupWorld, type Backup } from "../server/backups.ts";
 import { isCacheFile } from "../server/statecache.ts";
-import { shellWord } from "../server/oldworlds.ts";
+import { shellWord, forOperator } from "../server/oldworlds.ts";
 import { frameAtExit } from "../server/oneshot.ts";
 
 const [cmd, ...argv0] = process.argv.slice(2);
@@ -80,15 +80,15 @@ const sha = (f: string): string => fs.statSync(f).isDirectory()
   : crypto.createHash("sha256").update(fs.readFileSync(f)).digest("hex");
 function sayPeople(people: any[] = []) {
   for (const p of people) console.log(p.account ? `${p.role} ${nameShown(p.name)}: bound to their account (${p.account}:…, from ${p.from})`
-    : `${p.role} ${nameShown(p.name)} has no account yet (${p.why}): bind with ${p.bind}`);
+    : `${p.role} ${nameShown(p.name)} has no account yet (${p.why}): bind with ${forOperator(p.bind, WORLDS_DIR)}`);
 }
 function dryRun(D: string, name: string, words = name) {
   const { report, hash } = reportNow(D, name);
   console.log(`dry-run report of "${name}" (nothing written to the world; this host's custody key is minted on first use, and a key file still under its pre-2026-10-07 name is renamed once):`); console.log(JSON.stringify(report, null, 1));
   console.log(`trial period: ${report.trial}`);
   sayPeople(report.people);
-  for (const b of report.bans ?? []) console.log(b.account ? `banned ${b.name}: holds against their account (${b.account}:…, from ${b.from})${b.check ? `; check it: ${b.check}` : ""}` : `banned ${b.name} has no account yet (${b.why}), so the ban holds against no one who signs in: bind with ${b.bind}`);
-  if (report.ownerWarning) console.log(`WARNING: ${escapedText(report.ownerWarning)}`);
+  for (const b of report.bans ?? []) console.log(b.account ? `banned ${b.name}: holds against their account (${b.account}:…, from ${b.from})${b.check ? `; check it: ${b.check}` : ""}` : `banned ${b.name} has no account yet (${b.why}), so the ban holds against no one who signs in: bind with ${forOperator(b.bind, WORLDS_DIR)}`);
+  if (report.ownerWarning) console.log(`WARNING: ${escapedText(forOperator(report.ownerWarning, WORLDS_DIR))}`);
   console.log(`report-hash ${hash}`);
   if (rest.includes("--json")) console.log(`report-json ${JSON.stringify({ report, hash })}`);
   if (report.refused) { console.error(report.refused); process.exit(1); }
@@ -107,7 +107,7 @@ function report(src: string, dest: string, r: ReturnType<typeof translateV1World
   if (r.sim) console.log(`physics: ${r.sim.engine?.engine ?? "the epoch was left"} — ${r.sim.launches} punt(s) set a body flying (each kept as its imported act; no launch is written), ${r.sim.rests} rest(s) logged where her sim rests them; the authority's sim layer re-checked ${r.sim.agree}/${r.sim.rests}`);
   sayPeople(r.people);
   if (r.claimed) console.log(`claimed: "${dest}" had no owner; ${r.claimed.name} (${r.claimed.account}:…), who upgraded it, is now its owner`);
-  { const w = ownerWarning(dest, r.people); if (w) console.log(`WARNING: ${escapedText(w)}`); }
+  { const w = ownerWarning(dest, r.people); if (w) console.log(`WARNING: ${escapedText(forOperator(w, WORLDS_DIR))}`); }
   if (r.stats.guards) { const g = r.stats.guards, live = r.stats.guardsLive;
     console.log(`NOTE for the owners: the old world had ${g === 1 ? "1 guarded entity, and the translation turned its guard" : `${g} guarded entities, and the translation turned each guard`} into a lock.`
       + (live ? ` ${live === 1 && g === 1 ? "That entity" : `${live} of those entities`} ended with only a guard${guardsNamed(r.stats.guardIds, where)}.` : " No guarded entity ended with only a guard, so there is no list.")
