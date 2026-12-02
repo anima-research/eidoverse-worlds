@@ -119,6 +119,8 @@ console.log("\nEsc mid-drag restores the start and commits nothing:");
   const calls: any[] = [];
   renderDOM(host, [{ t: "num", k: "px", value: 2, step: 0.1, dp: 2 }], (...a: any[]) => calls.push(a));
   const inp = host.querySelector(".sp-num") as HTMLInputElement;
+  document.body.append(host); inp.focus();
+  check("setup: the input has focus before the drag", document.activeElement === inp);
   inp.dispatchEvent(pe("pointerdown", 100));
   inp.dispatchEvent(pe("pointermove", 160));
   check("previewed away from start", inp.value === "3.2", inp.value);
@@ -137,6 +139,7 @@ console.log("\nEsc mid-drag restores the start and commits nothing:");
   inp.value = "+=1"; inp.dispatchEvent(new Event("change"));
   const typed = calls[calls.length - 1];
   check("a relative edit after Esc computes from the restored value (2+1)", !typed[3]?.live && near(typed[1], 3), String(typed?.[1]));
+  host.remove();
 }
 
 // every exit of a scrub that writes nothing says so ({live, end}): a scrub holds its thing from the start (edit/writes.js hold) and

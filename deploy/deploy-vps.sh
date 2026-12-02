@@ -3,7 +3,7 @@
 # Run ON the VPS:   ~/eidoverse-worlds/deploy/deploy-vps.sh
 # Or from anywhere: ssh ubuntu@eidoverse.animalabs.ai eidoverse-worlds/deploy/deploy-vps.sh
 #
-# Code comes from git (origin/main). Everything the working tree accumulates
+# Code comes from git: the tag `deploy` (docs/operator/RUNNING-A-SERVER.md). Everything the working tree accumulates
 # at runtime — worlds/, mcpl/tokens.json, mcpl/state.json, assets/ — is
 # gitignored and survives untouched. Assets travel by rsync, not git.
 set -euo pipefail
@@ -15,21 +15,32 @@ before=$(git rev-parse --short HEAD)
 # Installs are keyed to the last deploy that finished (.deploy-done, gitignored), not to the pre-reset HEAD,
 # so a retry after a failed install, or after an older script stopped partway, redoes them.
 done_at=$(cat .deploy-done 2>/dev/null || true)
-git fetch origin main
+refuse() { echo "deploy: $*; nothing deployed (docs/operator/RUNNING-A-SERVER.md)" >&2; exit 1; }
+git fetch --force origin main:refs/remotes/origin/main refs/tags/deploy:refs/tags/deploy || { fetched=$?
+  # ls-remote --exit-code exits 2 when origin answers without the ref
+  tag=0; git ls-remote --exit-code origin refs/tags/deploy >/dev/null || tag=$?
+  [ "$tag" = 2 ] && refuse "origin has no refs/tags/deploy"
+  refuse "git fetch of main and refs/tags/deploy from origin failed (exit $fetched; git's message is above)"; }
+deploying=$(git rev-parse --short "refs/tags/deploy^{commit}")
+git merge-base --is-ancestor refs/tags/deploy origin/main || refuse "refs/tags/deploy ($deploying) is not on origin/main"
+case "$(git show refs/tags/deploy:deploy/deploy-vps.sh)" in
+  *refs/tags/deploy*) ;;
+  *) refuse "refs/tags/deploy ($deploying) predates the tag deploy: its deploy-vps.sh would deploy main next time" ;;
+esac
 # An installed unit whose new version needs an EnvironmentFile the box lacks stops the deploy
 # here, before the reset, so the old unit still finds the code it points at.
-for unit in $(git ls-tree --name-only origin/main deploy/ | grep '\.service$'); do
+for unit in $(git ls-tree --name-only refs/tags/deploy deploy/ | grep '\.service$'); do
   name=$(basename "$unit" .service); dest=/etc/systemd/system/$name.service
   [ -f "$dest" ] || continue
-  git show "origin/main:$unit" | cmp -s - "$dest" && continue
+  git show "refs/tags/deploy:$unit" | cmp -s - "$dest" && continue
   # plain EnvironmentFile=<path> lines only: a "-" prefix, quotes or several paths on one line are not parsed
-  for env in $(git show "origin/main:$unit" | sed -n 's/^EnvironmentFile=//p'); do
+  for env in $(git show "refs/tags/deploy:$unit" | sed -n 's/^EnvironmentFile=//p'); do
     sudo test -f "$env" || { echo "unit: $name.service needs $env (its header says what goes in it); nothing deployed" >&2; exit 1; }
   done
 done
-git reset --hard origin/main
+git reset --hard refs/tags/deploy
 after=$(git rev-parse --short HEAD)
-echo "code: $before -> $after"
+echo "code: $before -> $after (tag deploy)"
 # true when these paths moved since the last finished deploy, or there is none to compare with
 changed() { [ -n "$done_at" ] && git diff --quiet "$done_at" "$after" -- "$@" 2>/dev/null && return 1; return 0; }
 
@@ -86,4 +97,4 @@ sleep 2
 # one unit at a time: `is-active a b` exits 0 when any one of them is up
 for name in "${units[@]}"; do systemctl is-active --quiet "$name" || { echo "deploy: $name is not running after the restart (journalctl -u $name)" >&2; exit 1; }; done
 git rev-parse --short HEAD > .deploy-done
-echo "deployed $after"
+echo "deployed $after (tag deploy): $(git log -1 --format=%s HEAD)"

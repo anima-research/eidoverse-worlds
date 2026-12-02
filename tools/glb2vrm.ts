@@ -6,7 +6,7 @@
 //  3. Facing: VRM avatars face +Z; forward is measured from foot→toe and a yaw baked on the Armature if needed.
 // Usage:
 //   bun tools/glb2vrm.ts input.glb --name cosplay [--height 1.65] [--head-pitch -20] [--out path]
-//   bun tools/glb2vrm.ts <input.glb or input.vrm> --measure   # just report pose/facing (a Tripo rig, or a VRM 1.0 with toe bones)
+//   bun tools/glb2vrm.ts <input.glb or input.vrm> --measure   # just report pose/facing (a Tripo rig, or a VRM 1.0)
 // Bone names are Tripo's (Hip/Pelvis/Spine01/L_Upperarm/...). Another generator needs more than TRIPO_MAP: the forward
 // measure, T-pose chains and head pitch below name Tripo bones directly.
 
@@ -242,13 +242,14 @@ if (has("measure")) {
   const v1 = g.extensions?.VRMC_vrm;
   const bones = v1?.humanoid?.humanBones;
   const node = (k: string) => (bones ? bones[k].node as number : nodeByName(g, TRIPO_MAP[k]));
-  const fwd = measureForward(g, node("leftFoot"), node("leftToes"), node("rightFoot"), node("rightToes"));
+  const toeless = !!bones && !(bones.leftToes && bones.rightToes);
+  const fwd = toeless ? null : measureForward(g, node("leftFoot"), node("leftToes"), node("rightFoot"), node("rightToes"));
   const W = worldMatrices(g);
   const headY = posOf(W[node("head")]).y;
   const hipsY = posOf(W[node("hips")]).y;
   const lHand = posOf(W[node("leftHand")]);
   console.log(`${basename(input)}  vrm1=${!!v1}`);
-  console.log(`  forward (foot→toe): [${fwd.toArray().map((x) => x.toFixed(2))}]`);
+  console.log(fwd ? `  forward (foot→toe): [${fwd.toArray().map((x) => x.toFixed(2))}]` : "  forward (foot→toe): not measured without both toe bones (VRM 1.0 faces +Z by spec)");
   console.log(`  head Y ${headY.toFixed(2)}  hips Y ${hipsY.toFixed(2)}  leftHand [${lHand.toArray().map((x) => x.toFixed(2))}]`);
   process.exit(0);
 }

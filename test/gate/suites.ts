@@ -34,6 +34,7 @@ export const SUITES: [string, string, number][] = [ // name, file, tail lines to
   ["libfile", "protocol/libfile-check.ts", 2],  // #213 port: the resolver walks /library's own ladder and answers what the route serves
   ["library-decode", "server/library-decode-test.ts", 1], // /library/ percent-decoding: spaces resolve, a literal %xx file is found
   ["idle-stall", "server/idle-stall-test.ts", 1], // a download whose reader stalls past Bun's idle timeout still arrives whole
+  ["join-canary", "server/join-canary-test.ts", 1], // tools/operator/join-canary.mjs against a stub /ws: passes on a good key and a 4003 refusal, with or without a trailing slash
   ["fetchbytes", "client/fetchbytes-test.mjs", 1], // fetchBytes retries 5xx and network failures, never a 4xx, and evicts a failure
   ["vrm-license", "client/vrm-license-test.mjs", 1], // makeLoader loads a VRM 1.0 avatar under any declared license (CC-BY, CC0, none), and vrm.meta keeps it
   ["variant-status", "server/variant-status-test.ts", 1], // store-variants variantStatus/classifyVariant: every optimization's state for a model
@@ -314,6 +315,7 @@ export const SUITES: [string, string, number][] = [ // name, file, tail lines to
   ["agent-reads", "mcpl/agent-reads-test.ts", 1], // every read the agent makes of the world server has a deadline; a geometry read that timed out is asked again
   ["route-shape", "shared/route-shape-test.ts", 1], // GET /geom ships the view record (viewOf) verbatim (C7a)
   ["door-unit", "mcpl/door-unit-test.ts", 0.5],   // the agent door's units: loops, stops, part refusals, speech tags
+  ["prelude-close", "mcpl/prelude-close-test.ts", 1], // a session closed while the door's catch-up prelude reads history: the prelude stops, no later watermark or seen-timer (G2-059)
   ["manifest", "mcpl/manifest-test.ts", 1], // §17.2 manifest digest against the frozen 25-vector corpus; an own manifest's revision excludes itself
   ["token-registry", "mcpl/token-registry-test.ts", 1], // the agent token registry fails closed: missing or malformed files authorize nobody, the tracked example credential is refused, no prototype keys
   ["door-media-whitelist", "mcpl/door-media-whitelist-test.mjs", 1], // the door's media lane to a voice sidecar is a whitelist (sfu-answer, sfu-ice, …), never a pipe (#100)
@@ -329,6 +331,7 @@ export const SUITES: [string, string, number][] = [ // name, file, tail lines to
   ["body-state", "mcpl/body-state-test.ts", 1], // body_state geometry on an owned sequencer: FK round trip, contacts, kneel, seated geometry withheld, a swimmer's stroke, body size end to end
   ["body-runtime", "client/body-runtime-test.ts", 1], // a body that brings its own runtime (§24 avatar defs `runtime`, #309): the def contract and the frame order the avatar runs it in
   ["glb2vrm", "shared/glb2vrm-test.ts", 1], // glb2vrm's rig-family gate (#123, #137): a Mixamo or unknown rig is refused by name, a Tripo-named one gets past the gate
+  ["import-tripo-avatar", "shared/import-tripo-avatar-test.ts", 1], // tools/assets/import-tripo-avatar.ts springs on a synthetic Tripo rig: wing chains get springs with or without hair
   ["vrmheight", "server/vrmheight-test.ts", 1], // a body's stature read from its VRM (vrmheight.ts via rig.js stature), the door's bodyHeightFor agreeing
   ["shape-attach", "shared/shape-attach-test.ts", 1], // shape audit 10-16 wave 2: socket/station, one action namespace, one home, grabbable registered, reactions frozen, look-at radians, places closed, spawn, lock, reserved names
   ["shape-physics", "shared/shape-physics-test.ts", 1], // shape audit 10-16 wave 2: transform pinned (glTF rule), parent −order, pivot {pos}, motion trims + repair, physics kind/reserved/kinematic, physics-engine, collider mesh, physics-joint + joint, structure, surface, stage
