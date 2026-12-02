@@ -17,6 +17,8 @@ process.env.EW_ACT_REFRACT_SEC = "0.2";
 process.env.EW_STINT_MIN_SEC = "0.15";
 process.env.EW_APPROACH_REFRACT_SEC = "0.3";
 process.env.EW_APPROACH_DWELL_SEC = "0.05";
+delete process.env.EW_ACTIVITY_PULSE_SEC;
+delete process.env.EW_ACTIVITY_REFRESH_SEC;
 
 const { NoiseGate, APPROACH_DWELL_MS, APPROACH_MAX_WAIT_MS, APPROACH_SAFE_WAIT_MS, APPROACH_STILL_MPS, APPROACH_RADIUS, REARM_RADIUS, ACTIVITY_PULSE_MS, ACTIVITY_REFRESH_MS } =
   await import("../../mcpl/denoise.ts");
@@ -484,6 +486,15 @@ console.log("\n━━ agent: activity dial — the sense is the agent's own to t
     now += 10_000; on[0]?.fn();
     check("re-enabling clamps to the 10s floor, and its timer pulses", cur.pulseSec === 10 && on.length === 1 && on[0].ms === 10_000 && pulses.length === 1,
       JSON.stringify({ cur, on, pulses }));
+    const before = timers.length, fresh: any = new WorldAgent({ name: "claude", url: noWorldUrl() }), first: string[] = [];
+    const made = timers.slice(before), born: any = fresh.senses.activityTimer;
+    fresh.onEvent = (ev) => { if (ev.kind === "activity") first.push(ev.text!); };
+    fresh.notePose("digi", { p: [10, 0, 0], yaw: 0, speed: 1.5, clip: "walk" });
+    fresh.hearSay({ verb: "say", args: { text: "hello" }, actor: "digi", ts: Date.now(), seq: 1 }, true);
+    now += ACTIVITY_PULSE_MS; born?.fn?.();
+    check("a new agent installs its default ACTIVITY_PULSE_MS timer, and that timer emits the first pulse",
+      made.includes(born) && born.ms === ACTIVITY_PULSE_MS && born.live && first.length === 1, JSON.stringify({ made, first }));
+    fresh.close();
   } finally { globalThis.setInterval = realSet; globalThis.clearInterval = realClear; }
   agent.close();
 }
