@@ -13,7 +13,8 @@ const tracked = () => git("ls-files", "-z").split("\0").filter(Boolean);
 const HISTORY = [/^docs\/history\//, /^spec\/history\//, /CHANGELOG[^/]*\.md$/];
 const TEXT = /\.(md|ts|js|mjs|cjs|json|jsonl|sh|html|css|ya?ml|txt|toml)$/;
 const CODE = /\.(ts|js|mjs|cjs|html)$/;
-const SPEC = /(\bfrom\s*|\bimport\s*\(\s*|\bimport\s+|\bexport\s*\*\s*from\s*|\brequire\s*\(\s*|new\s+URL\s*\(\s*|import\.meta\.resolve\s*\(\s*)(['"])(\.\.?\/[^'"\n]*)\2/g;
+const specOf = (q: string) => new RegExp(String.raw`(\bfrom\s*|\bimport\s*\(\s*|\bimport\s+|\bexport\s*\*\s*from\s*|\brequire\s*\(\s*|new\s+URL\s*\(\s*|import\.meta\.resolve\s*\(\s*)([${q}])(\.\.?\/[^${q}\n]*)\2`, "g");
+const SPEC = specOf(`'"`), CHECK_SPEC = specOf("'\"`");
 const esc = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 const exists = (p: string) => [""].concat(".ts", ".js", ".mjs").some((e) => fs.existsSync(path.join(ROOT, p + e)));
 function base(f: string, bare: string): "file" | "page" | "root" | null {
@@ -123,7 +124,7 @@ function check(): boolean {
   for (const f of tracked()) {
     if (!CODE.test(f) || /(^|\/)node_modules\//.test(f)) continue;
     let s: string; try { s = fs.readFileSync(path.join(ROOT, f), "utf8"); } catch { continue; }
-    for (const m of s.matchAll(SPEC)) {
+    for (const m of s.matchAll(CHECK_SPEC)) {
       if (/^new/.test(m[1]) && !/^\s*,\s*import\.meta\.url/.test(s.slice(m.index! + m[0].length))) continue;
       const bare = m[3].replace(/[?#].*$/, "");
       if (/\$\{|\*|<|…/.test(bare) || base(f, bare)) continue;
