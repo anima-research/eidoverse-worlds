@@ -163,8 +163,9 @@ try {
   await control("after a say");
 
   // the same for a say sent as a raw world verb, the other route to speech
+  const beforeRaw = await mark();
   typingFor("world:commons", "start");
-  check("the dots are up again before the raw say", await waitUntil(() => typingSeen() >= 1, 3000));
+  check("the dots are up again before the raw say", await waitUntil(() => framesIn(beforeRaw, all.length) >= 1, 3000));
   rpc({ jsonrpc: "2.0", id: nextId++, method: "tools/call",
     params: { name: "act", arguments: { verb: "say", args: { text: "a raw say from the typing test" } } } });   // (the general request tool; there is no raw world_verb)
   check("the raw say reaches the world", await waitUntil(() => saidSeen("a raw say from the typing test"), 5000));
