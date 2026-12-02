@@ -1,5 +1,5 @@
 // import-tripo-avatar — a Blender export of a Tripo-rigged character becomes a wearable VRM, in one command.
-//   bun tools/assets/import-tripo-avatar.ts <in.glb> --name mythos_paint3 [--donor path.glb] [--max-verts 200000] [--height 1.7] [--out dir]
+//   bun tools/assets/import-tripo-avatar.ts <in.glb> --name mythos_paint3 [--donor path.glb] [--max-verts 200000] [--height 1.7] [--out dir] [--no-hair-springs] [--no-wing-springs]
 // Stages, each detect-and-repair (a clean export passes through untouched):
 //   1. STRIP: the BODY_PROXY collision hull some exports carry.
 //   2. MATERIALS: tripo_* materials that lost their textures get a known-good donor's set (same mesh, UVs hold);
@@ -32,7 +32,7 @@ const opt = (k: string, d: string | null = null) => {
   return i >= 0 ? args[i + 1] : d;
 };
 if (!input || !opt('name')) {
-  console.error('usage: bun tools/assets/import-tripo-avatar.ts <in.glb> --name <avatar_name> [--donor glb] [--max-verts N] [--height M] [--out dir]');
+  console.error('usage: bun tools/assets/import-tripo-avatar.ts <in.glb> --name <avatar_name> [--donor glb] [--max-verts N] [--height M] [--out dir] [--no-hair-springs] [--no-wing-springs]');
   process.exit(2);
 }
 const NAME = opt('name')!;

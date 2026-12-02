@@ -88,5 +88,10 @@ console.log("the head collider is hair's alone");
   check("wings beside hair leave the fitted head radius where hair alone puts it", hair.passed && both.passed && hair.radius !== undefined && both.radius === hair.radius, `hair r=${hair.radius}, hair+wings r=${both.radius}`);
 }
 
+{
+  const p = Bun.spawnSync(["bun", TOOL], { stderr: "pipe" }), usage = p.stderr.toString();
+  check("the usage lists --no-hair-springs and --no-wing-springs", p.exitCode === 2 && usage.includes("--no-hair-springs") && usage.includes("--no-wing-springs"), usage);
+}
+
 rmSync(dir, { recursive: true, force: true });
 done();
