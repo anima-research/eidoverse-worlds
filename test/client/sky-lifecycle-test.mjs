@@ -8,12 +8,14 @@
 // it composes run for real: sky_swapchain (one swap at a time, latest wins), sky_bakelock (one bake at a time, the
 // post-bake step inside the lock), shared/forecast.
 //
-// "The live march is visible in the headset" is measured the way a person would see it: a FRAME sampler (every few ms
-// of scaled time, i.e. between tasks, never mid-function) records any frame where the session is presenting, a live dome
-// is in the scene, and no baked dome is attached. Synchronous hold/release flips inside one task are never a frame.
+// "The live march is visible in the headset" is measured the way a person would see it: a FRAME is sampled between
+// tasks (after every product timer, never mid-function), and a bad one is presenting, a live dome in the scene, and no
+// baked dome attached. Synchronous hold/release flips inside one task are never a frame.
 //
-// Timers are scaled 1/TS so the cap's 4 s wait, the 1 s settle and the failed bake's 10 s retry run in milliseconds,
-// in the same order.
+// The product's timers run on a virtual clock (setTimeout, clearTimeout and performance.now): elapse(ms) fires each
+// timer due by then in order, with a real task between each so its promise chains run, so the cap's 4 s wait, the 1 s
+// settle and the failed bake's 10 s retry keep their order on any runner. A sky call the test awaits is driven the same
+// way, timer by timer, until it settles.
 //
 // Not covered here (disclosed): the prebuild under the splash (navigator.xr is absent, so headsetPresent() is false);
 // banded bakes (bandCuts is faked to one band; the real cuts: test/client/sky-bands-test.mjs); how the real sky_baked
@@ -23,15 +25,28 @@
 import { fileURLToPath } from "node:url";
 import { GlobalRegistrator } from '@happy-dom/global-registrator';
 import { mock } from 'bun:test';
-import { pause, tryUntil } from '../gate/wait.ts';
 import { suite } from "../gate/suite.ts";
 GlobalRegistrator.register({ url: 'http://localhost/?world=t&name=p' });
 
-const TS = 50;
-const realST = globalThis.setTimeout.bind(globalThis), realCT = globalThis.clearTimeout.bind(globalThis);
-globalThis.setTimeout = (fn, ms = 0, ...a) => realST(fn, Math.max(0, ms / TS), ...a);
-globalThis.clearTimeout = (h) => realCT(h);
-const elapse = (why, ms) => pause(why, ms);   // SCALED ms (the patched setTimeout above scales it), like the product's own timers: elapsed time is what's tested
+let vnow = 0, nextId = 0;
+const timers = new Map();
+globalThis.setTimeout = (fn, ms = 0, ...a) => { const id = ++nextId; timers.set(id, { at: vnow + Math.max(0, Number(ms) || 0), id, fn, a }); return id; };
+globalThis.clearTimeout = (id) => { timers.delete(id); };
+performance.now = () => vnow;
+const drain = async () => { for (let i = 0; i < 3; i++) await new Promise((r) => setImmediate(r)); };
+let sample = () => {};
+async function fireNext(end = Infinity) {
+  let t = null;
+  for (const x of timers.values()) if (!t || x.at < t.at || (x.at === t.at && x.id < t.id)) t = x;
+  if (!t || t.at > end) return false;
+  timers.delete(t.id); vnow = Math.max(vnow, t.at);
+  t.fn(...t.a);
+  await drain(); sample();
+  return true;
+}
+const elapse = async (_why, ms) => { const end = vnow + ms; await drain(); sample(); while (await fireNext(end)); vnow = end; await drain(); sample(); };
+const runUntil = async (pred) => { await drain(); sample(); while (!pred() && await fireNext()); return !!pred(); };
+const drive = async (p) => { let done = false; p.then(() => { done = true; }, () => { done = true; }); await runUntil(() => done); return p; };
 
 const S = suite("sky-lifecycle");
 const check = (n, ok, d) => S.check(n, ok, d);
@@ -135,26 +150,27 @@ mock.module(lib('assets.js'), () => ({
 }));
 
 localStorage.setItem('ew-cloud-quality', 'medium');
-const sky = await import('../../client/lib/sky/sky.js');
+const skyModule = await import('../../client/lib/sky/sky.js');
+const sky = new Proxy(skyModule, { get(m, k) {
+  const v = m[k];
+  if (typeof v !== 'function') return v;
+  return (...a) => { const r = v(...a); return r instanceof Promise ? { then: (ok, no) => drive(r).then(ok, no) } : r; };
+} });
 SB.tierAtAttach = () => sky.getCloudQuality();
 
 // ---- the frame sampler: what a person in the headset would SEE ----------------------------------------------------
-let frames = [], sampling = null;
+let frames = [];
 const domes = () => sky.skyForProbe().sys?.domes ?? [];
-function startFrames() {
+const startFrames = () => {
   frames = [];
-  sampling = setInterval(() => {
-    const live = domes().some((d) => d.parent);
-    frames.push({ xr: renderer.xr.isPresenting, live, baked: !!SB.baked, tier: sky.getCloudQuality(), interim });
-  }, 1);
-}
-const stopFrames = () => { clearInterval(sampling); sampling = null; };
+  sample = () => frames.push({ xr: renderer.xr.isPresenting, live: domes().some((d) => d.parent), baked: !!SB.baked, tier: sky.getCloudQuality(), interim });
+};
+const stopFrames = () => { sample = () => {}; };
 const liveInHeadset = () => frames.filter((f) => f.xr && f.live && !f.baked);
 const enter = () => { renderer.xr.isPresenting = true; bus.emit('xr:state', true); };
 const leave = () => { renderer.xr.isPresenting = false; bus.emit('xr:state', false); };
 const curtain = () => bus.emit('xr:curtain-shown');
-const reached = async (p, ms = 60000) => !!(await tryUntil('the sky condition', p, { ms: ms / TS, step: 10 }));
-const settle = () => elapse("finishSky's 1 s settle, swaps, bakes", 3000);   // a few scaled seconds
+const settle = () => elapse("finishSky's 1 s settle, swaps, bakes", 3000);
 const bakesSince = (i) => BAKE.runs.slice(i);
 let T = 0;
 const ARGS = { system: 'eidoverse', world: 'earth', clouds: 'cumulus', weather: 'clear' };
@@ -184,7 +200,7 @@ try {
     await freshSky('low');
     await sky.setCloudQuality('off'); await settle();          // arrive fresh: an off → low rebuild, caught mid-arrival
     const p = sky.setCloudQuality('low');                       // rebuild starts; the sky is ARRIVING (gradient up)
-    await elapse("the product's scaled timers run", 20);
+    await elapse("the product's timers run", 20);
     const arriving = interim;
     await sky.setCloudQuality('high');                          // queued: pendingTier = high
     startFrames();
@@ -214,7 +230,7 @@ try {
     // (a2) exit and re-enter INSIDE the first timer's window, no curtain yet: at the moment the FIRST session's 4 s timer
     //      would fire, the second session must still be waiting on its own curtain (review 10b L1: the old timer applied
     //      the cap early, its bake taking the GPU before the headset's first frames)
-    enter(); await elapse("the product's scaled timers run", 2500); leave(); enter();
+    enter(); await elapse("the product's timers run", 2500); leave(); enter();
     await elapse("4.5 s after the FIRST entry, 2 s after the second", 2000);                                          // 4.5 s after the FIRST entry, 2 s after the second
     const early = sky.getCloudQuality();
     await elapse("the second session's own fallback timer", 3000); await settle();                          // the second session's own fallback timer
@@ -227,10 +243,10 @@ try {
     const r0 = BAKE.runs.length;
     let open; BAKE.gate = new Promise((r) => { open = r; });
     startFrames();
-    enter(); curtain(); await elapse("the cap's swap is baking (gated)", 300);                       // the cap's swap is baking (gated)
-    const bakingInFirst = bakesSince(r0).length > 0;
-    leave(); await elapse("the product's scaled timers run", 300);
-    enter(); curtain(); await elapse("the product's scaled timers run", 300);
+    enter(); curtain();
+    const bakingInFirst = await runUntil(() => bakesSince(r0).length > 0);
+    leave(); await elapse("the product's timers run", 300);
+    enter(); curtain(); await elapse("the product's timers run", 300);
     open(); BAKE.gate = null;
     await settle();
     stopFrames();
@@ -250,7 +266,7 @@ try {
     const r0 = BAKE.runs.length, a0 = SB.attaches.length;
     BAKE.fail = 1;
     const flip = sky.setCloudQuality('low');                    // medium → low: a baked → baked swap, a new bake
-    await elapse("the product's scaled timers run", 200);
+    await runUntil(() => bakesSince(r0)[0]?.ok === false);
     const afterFail = { live: domes().some((d) => d.parent), baked: !!SB.baked, runs: bakesSince(r0).map((r) => r.ok) };
     await flip; await elapse("past the 10 s retry", 15000); await settle();              // past the 10 s retry
     const runs = bakesSince(r0).map((r) => r.ok);
@@ -263,7 +279,7 @@ try {
     const r1 = BAKE.runs.length, a1 = SB.attaches.length;
     BAKE.fail = 2;
     await sky.setCloudQuality('low');
-    await elapse("the product's scaled timers run", 30000); await settle();
+    await elapse("the product's timers run", 30000); await settle();
     const runs2 = bakesSince(r1).map((r) => r.ok);
     check('two failures: exactly one retry (two bakes, not three), no dome attached, the live clouds stay',
       JSON.stringify(runs2) === '[false,false]' && SB.attaches.length === a1 && !SB.baked && domes().some((d) => d.parent),
@@ -273,15 +289,15 @@ try {
     enter(); await settle();
     BAKE.fail = 1;
     leave(); await sky.setCloudQuality('low'); enter();        // (a swap only runs outside a session: set it up, re-enter)
-    await elapse("the product's scaled timers run", 200);
+    await elapse("the product's timers run", 200);
     const inXR = { live: domes().some((d) => d.parent), baked: !!SB.baked, interim };
     await sky.applySky({ ...ARGS, ts: T });                     // the product's periodic re-apply (holdLiveInHeadset runs)
-    await elapse("the product's scaled timers run", 50);
+    await elapse("the product's timers run", 50);
     check('in a headset, a failed bake puts the live clouds back rather than leave the sky black',
       inXR.live && !inXR.baked, inXR);
     check('…and a re-apply does not hold them out again (attachFailedFor)', domes().some((d) => d.parent) || !!SB.baked,
       { live: domes().some((d) => d.parent), baked: !!SB.baked });
-    await elapse("the product's scaled timers run", 15000); await settle();
+    await elapse("the product's timers run", 15000); await settle();
     leave(); await settle();
   }
 
