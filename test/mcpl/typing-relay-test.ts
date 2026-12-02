@@ -66,20 +66,20 @@ check("and leaves a re-assert's worth of margin over it", TYPING_OVERDUE_MS - 70
   const realSetInterval = globalThis.setInterval;
   globalThis.setInterval = ((...a: Parameters<typeof setInterval>) => { timers++; return realSetInterval(...a); }) as typeof setInterval;
   const r = new TypingRelay(REASSERT, WIDE, () => t), b = body();
-  let lapsed = false, steps = 0;
+  let lapsed = false, ran = true, steps = 0;
   try {
     r.start(b);
     for (; t < WIDE * 1.5; steps++) {
       t += REFRESH;
       const before = b.signals;
-      await came("the relay's timer runs", () => b.signals > before || !r.active, DEADLINE);
+      if (!(ran = await came("the relay's timer runs", () => b.signals > before || !r.active, DEADLINE))) break;
       if (!r.active) lapsed = true;
       r.start(b);
     }
   } finally {
     globalThis.setInterval = realSetInterval;
   }
-  check("a host that keeps refreshing keeps it up past the overdue window, without a lapse", !lapsed && steps === 15, `lapsed ${lapsed} after ${steps} refreshes`);
+  check("a host that keeps refreshing keeps it up past the overdue window, without a lapse", ran && !lapsed && steps === 15, ran ? `lapsed ${lapsed} after ${steps} refreshes` : `the relay's timer didn't run after refresh ${steps + 1}`);
   check("a start while it runs adds no second timer", timers === 1, `timers=${timers}`);
   r.stop();
 }
