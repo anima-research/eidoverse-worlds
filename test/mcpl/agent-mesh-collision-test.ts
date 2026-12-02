@@ -242,7 +242,7 @@ try {
   console.log("\nwalking while a placed thing's shape is still loading:");
   {
     const { forgetMeshCache } = await import("../../mcpl/agent.ts");
-    // a closed pen 2m across, its model download held up 2.5s: there is no
+    // a closed pen 2m across, its model download held up until the walk is asked: there is no
     // way into it, so a walk planned against it is refused — and one planned
     // before it exists here walks straight in
     const penGlb = await buildGlb([
@@ -254,9 +254,11 @@ try {
     const wallHex = new Bun.CryptoHasher("sha256").update(penGlb as any).digest("hex");
     const isWallFetch = (u: string) => u.includes(`/library/${wallLib}`) || (u.includes("/library/") && u.includes(wallHex));
     const realFetch = globalThis.fetch;
-    let delayed = 0;
+    let delayed = 0, release = () => {}, held = Promise.resolve();
+    const hold = () => { held = new Promise<void>((r) => { release = r; }); };
+    const downloading = () => until("the pen's shape is downloading", () => delayed > 0 && a.ground.supportPending.size > 0, { ms: 10_000, step: 10 });
     globalThis.fetch = (async (u: any, o?: any) => {
-      if (isWallFetch(String(u))) { delayed++; await pause("the pen's model download, held up", 2500); }
+      if (isWallFetch(String(u))) { delayed++; await held; }
       return realFetch(u, o);
     }) as typeof fetch;
     try {
@@ -264,9 +266,12 @@ try {
       const there = await walk(-6, 0) && await walk(-6, 10) && await walk(19, 10);
       check("(at the test ground, x 19)", there && Math.abs(a.pos.x - 19) < 0.15, `at (${a.pos.x.toFixed(2)}, ${a.pos.z.toFixed(2)})`);
       const wy = a.heightAt(20, 10);
+      hold();
       await legacyVerb(a, "spawn", { id: "wall", lib: wallLib, pos: [21, wy, 10], yaw: 0, collide: "mesh" });
       await tryUntil("the agent holds the wall", () => a.entities.get(sceneId(a, "wall")), { ms: 1000, step: 25 });
-      const crossed = await walk(21, 10);
+      await downloading();
+      const crossing = walk(21, 10); release();
+      const crossed = await crossing;
       check("a pen spawned just now, its shape still downloading: a walk into it waits for it, then is refused — never passes through its wall",
         // (the protocol merge: the authority walks this body too, and its own solids stop a walk at the pen's wall either
         // way — so the walk must be refused by its PLAN, before a step, from the pen's fitted shape: the barrier's work)
@@ -278,15 +283,17 @@ try {
       await poseLanded();
       await leave();
       forgetMeshCache();
-      delayed = 0;
+      delayed = 0; hold();
       a = new WorldAgent({ name: "walker", world: "meshcollide", url: URL_, tickEveryMs: trackTicks() });
       await a.connect();
+      await downloading();
       const pending = a.ground.supportPending.size, from = a.pos.x;
-      const back = await walk(21, 10);
+      const going = walk(21, 10); release();
+      const back = await going;
       check("rejoining beside it and walking into it at once: refused too",
         Math.abs(from - 19.3) < 0.7 && !back && a.pos.x < 19.9 && delayed > 0 && /no walkable way|nowhere to stand|still loading/.test(a.walkRefusal ?? "") && !a.lastWalkRefusal,
         `ended at x ${a.pos.x.toFixed(2)}, ${pending} syncs pending at the first walk, ${delayed} delayed, plan: ${a.walkRefusal}, authority: ${JSON.stringify(a.lastWalkRefusal)}`);
-    } finally { globalThis.fetch = realFetch; }
+    } finally { release(); globalThis.fetch = realFetch; }
   }
   // M-hold: a walk never strides while a join holds the feet (feetSettling: the tick moves x and z without the collider
   // step, agent.ts). At 6eedbd7bc the hold waited on a 429's retry and the walk's gate didn't, so a walk asked at once
