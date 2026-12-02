@@ -1,4 +1,4 @@
-import { existsSync, readFileSync, writeFileSync, renameSync, appendFileSync, statSync, openSync, closeSync, writeSync, fsyncSync, unlinkSync, linkSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync, renameSync, appendFileSync, statSync, openSync, closeSync, writeSync, fsyncSync, fstatSync, unlinkSync, linkSync } from "node:fs";
 import { join } from "node:path";
 import { validateProfile, profileStatus } from "../shared/seatcore.js";
 import { OPT_DIR, LIBRARY_DIR, PATCH_DIR } from "./config.ts";
@@ -78,6 +78,7 @@ export class SeatStore {
   }
 
   private lockNonce: string | null = null;
+  private static readonly NAMELESS_LOCK_GRACE_MS = 1000;
 
   private static pidAlive(pid: number): boolean {
     try { process.kill(pid, 0); return true; }
@@ -88,9 +89,15 @@ export class SeatStore {
     try { return JSON.parse(readFileSync(this.lockFile, "utf8")); } catch { return null; }
   }
 
+  private static sighting(path: string): { ino: number; raw: string } | null {
+    let fd: number; try { fd = openSync(path, "r"); } catch { return null; }
+    try { return { ino: fstatSync(fd).ino, raw: readFileSync(fd, "utf8") }; } catch { return null; } finally { closeSync(fd); }
+  }
+
   private acquireLock(): boolean {
     const deadline = performance.now() + this.lockTimeoutMs;
     const nonce = `${process.pid}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+    let nameless: { ino: number; raw: string; since: number } | null = null;
     mkdirDurable(this.dir);
     for (;;) {
       try {
@@ -113,6 +120,25 @@ export class SeatStore {
             }
             this.putBack(tomb);
           } catch { }
+        } else if (!(holder && Number.isInteger(holder.pid) && typeof holder.nonce === "string")) {
+          const seen = SeatStore.sighting(this.lockFile);
+          if (!seen) nameless = null;
+          else if (nameless?.ino !== seen.ino || nameless.raw !== seen.raw) nameless = { ...seen, since: performance.now() };
+          else if (performance.now() - nameless.since >= SeatStore.NAMELESS_LOCK_GRACE_MS) {
+            const tomb = `${this.lockFile}.tomb-${nonce}`;
+            try {
+              this.lockFs.renameSync(this.lockFile, tomb);
+              const claimed = SeatStore.sighting(tomb);
+              if (claimed?.ino === nameless.ino && claimed.raw === nameless.raw) {
+                console.error(`[seats] breaking a write lock that has named no writer for ${SeatStore.NAMELESS_LOCK_GRACE_MS}ms`);
+                unlinkSync(tomb);
+                nameless = null;
+                continue;
+              }
+              this.putBack(tomb);
+            } catch { }
+            nameless = null;
+          }
         }
         if (performance.now() >= deadline) return false;
         Bun.sleepSync(25);

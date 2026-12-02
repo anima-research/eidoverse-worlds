@@ -322,6 +322,17 @@ try {
       !nn.ok && existsSync(join(seatsDir, ".write-lock")) && tombs().length === 0, JSON.stringify({ nn, fired: nameless.fired(), files: fs.readdirSync(seatsDir) }));
     clearLock();
 
+    const unwedged: Record<string, any> = {};
+    for (const [what, bytes] of [["empty", ""], ["nonceless", JSON.stringify({ pid: 999_999_999 })]]) {
+      writeFileSync(join(seatsDir, ".write-lock"), bytes);
+      const e0 = performance.now();
+      const r = new SeatStore(OPT, LIB, {}, { lockTimeoutMs: 3000 }).propose(profile("seatdummy"), `after-${what}`) as any;
+      unwedged[what] = { ok: r.ok, why: r.why, ms: Math.round(performance.now() - e0), tombs: tombs().length };
+    }
+    check("#426 R2-2 a lock that names no writer (empty after a power cut, or no nonce) is broken after its grace, not held to 503 forever",
+      Object.values(unwedged).every((u) => u.ok === true && u.ms >= 900 && u.tombs === 0), JSON.stringify(unwedged));
+    clearLock();
+
     // #105 round 3 — release-safety + commit gate: the lock is swapped to a
     // successor's mid-transaction (inside A's provenance append, after the
     // first gate). A must ABORT at the second gate — snapshot withheld, its
