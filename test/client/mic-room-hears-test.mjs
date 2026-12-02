@@ -288,7 +288,7 @@ t('in VR, a synth voice going out with the mic off: its own key ("hot-off"), and
 t('...and every glyph the indicator drew is well-formed XML (it loads as an image in the headset)',
   xrPaints.length > 0 && xrPaints.every(xmlAttrsOk), xrPaints.filter((x) => !xmlAttrsOk(x)).map((x) => x.match(/<[^>]*data-[^>]*>/)?.[0]).join(' | '));
 room = 0;   // the analyser hears nothing (a stalled headless clock) while the generator keeps sending speech
-await pause(`the analyser silent past the 700 ms hang while the provider still writes speech: ${POLLS}`, 1000);
+await pause(`the analyser silent past the synth hang while the provider still writes speech: ${POLLS}`, 1000);
 t('analyser silent, provider writing speech: still gold (the provider\'s record, not the analyser)', gold() && barGold(), state());
 playing = false;
 t('the provider falls silent: the gold goes out after the hang', !!(await tryUntil('silent synth leaves gold', () => !gold() && !barGold())), state());

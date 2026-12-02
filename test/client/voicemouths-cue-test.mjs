@@ -71,6 +71,8 @@ console.log(`     the 🎙 cleared ${offMs} ms after the last loud sample (hang 
 t('back to quiet: the 🎙 clears once the gate closes', hears(false) && noCue());
 t(`the fade after the hang is short: the 🎙 cleared ${offMs - mg.HANG_MS} ms after the hang (≤ 350: fade + one cue poll)`,
   offMs - mg.HANG_MS <= 350);
+t(`the 🎙 clears soon after the voice stops: ${offMs} ms after the last loud sample (≤ 650: hang, fade, one cue poll)`,
+  offMs <= 650);
 
 vc.setPttMode(true); room = 0.5; await pause('PTT key up: a loud room has had time to raise the 🎙', 400);
 t('PTT, key up: loud input raises no 🎙 (the room hears nothing)', hears(false) && noCue());
@@ -138,6 +140,14 @@ const synthTrack = { kind: 'audio', enabled: true, stop() {} };
 ms.gateFor({ synthetic: true, getTracks: () => [synthTrack], getAudioTracks: () => [synthTrack] });
 room = 0.01; await tryUntil('a quiet synth voice (-40 dBFS) raises the 🎙', () => cue());
 t('synth voice quiet (under the old 0.045): the room hears it, so 🎙', hears(true) && cue());
+// a synth voice is silent only between chunks, while the next sentence is still being synthesized (tts.js speakChunked);
+// it holds longer than the mic's gate, so that dead air doesn't blink the 🎙 mid-utterance
+room = 0; const gapFrom = performance.now();
+await pause('dead air between two synthesized sentences, longer than the mic gate\'s hang', 500);
+const gapMs = Math.round(performance.now() - gapFrom), heldThrough = cue();
+t(`synth voice, ${gapMs} ms of dead air between sentences (hold ${mg.SYNTH_HANG_MS} ms, the mic's ${mg.HANG_MS}): the 🎙 stays`,
+  heldThrough && gapMs < mg.SYNTH_HANG_MS);
+room = 0.01; await tryUntil('the next sentence plays', () => cue());
 room = 0; await tryUntil('a silent synth voice clears the 🎙 once its hang ends', () => !ms.roomHears() && noCue());
 t('synth voice silent: no 🎙', hears(false) && noCue());
 // the mic off with a synth provider swaps to the synth lane and keeps publishing it (voicesfu.js sfuMic(false)): the

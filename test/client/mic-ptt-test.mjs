@@ -119,7 +119,7 @@ t('mode exit closes the gate', gate(0));
 // The machine ticks on a real 20ms interval with a ~160 ms (8-tick)
 // learn-before-judge window, so these cases wait it out rather than poking its internals.
 const speak = async () => { room = 0.5; await pause('past the settle window, with the gate open well past its attack', 2600); };
-const hush  = async () => { room = 0;   await pause('past the 700 ms hang time', 900);  };
+const hush  = async () => { room = 0;   await pause('past the hang time', 900);  };
 // Re-arm the lane so the machine restarts its learn window on a quiet room.
 ms.gateRelease(); room = 0; ms.gateFor(stream);
 vc.setPttMode(true);

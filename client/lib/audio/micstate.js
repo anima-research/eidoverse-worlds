@@ -3,7 +3,7 @@ const flashHint = (msg) => import('../ui/ui.js').then((u) => u.flashHint(msg, 40
 import { gateThreshold, pttMode } from './voiceconsent.js';
 import { gateStream, attachSource, detachSource, driveGate, driveRawTracks, setMonitor, monitoring,
          gateUnavailable, ungatedConsent, onUngatedConsent, gateSending, gateRunning, gateTailLeft,
-         makeOnsetGate, makeLevelMeter, HANG_MS, SYNTH_AUDIBLE } from './micgate.js';
+         makeOnsetGate, makeLevelMeter, SYNTH_HANG_MS, SYNTH_AUDIBLE } from './micgate.js';
 import { audioContext } from './audioctx.js';
 
 let _lane = null;
@@ -93,8 +93,8 @@ const stopOnsetWatch = () => _onset.stop();
 
 onUngatedConsent(() => gateAudio(Date.now()));
 
-// A synth voice has no gate (gateFor passes it through): audible is speaking, held through the gaps between words
-// for the onset gate's own hang (micgate.js HANG_MS). When it was last audible is the source's own record where it
+// A synth voice has no gate (gateFor passes it through): audible is speaking, held through the gaps between sentences
+// for SYNTH_HANG_MS (micgate.js), longer than the mic gate's hang. When it was last audible is the source's own record where it
 // keeps one (tts.js's pacer: `audibleAt` on the synthetic stream, voicesource.js), because the generator reaches WebRTC
 // without the AudioContext, whose clock can stall while it plays. A source without one is sampled through the analyser
 // on each read. Only sound after _synthFrom counts: a mute or a new synth lane starts the hang afresh (strictly after,
@@ -116,7 +116,7 @@ export const micGateInfo = () => {
   const info = _onset.info();
   if (_lane?.synthetic) {
     const now = performance.now(), at = synthHeardAt(info.level);
-    return { ...info, speaking: !_muted && at > _synthFrom && now - at <= HANG_MS };
+    return { ...info, speaking: !_muted && at > _synthFrom && now - at <= SYNTH_HANG_MS };
   }
   if (!micOn()) return { ...info, speaking: false };
   if (gateUnavailable()) return { ...info, speaking: ungatedConsent() && someTrackOn(_raw?.getAudioTracks?.() ?? []) };

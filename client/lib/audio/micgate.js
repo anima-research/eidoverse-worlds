@@ -295,14 +295,18 @@ export function makeLevelMeter(getMeasured) {
   };
 }
 
-/** The gate's hang-time: it holds open this long after the last tick over the line. */
-export const HANG_MS = 700;
+/** The gate's hang-time: it holds open this long after the last tick over the line. Long enough for the quiet gaps
+ *  inside a word; pauses between phrases close it. */
+export const HANG_MS = 300;
+/** How long a synth voice counts as speaking after its last audible frame. Longer than HANG_MS: a synth voice is
+ *  silent only between chunks, while the next sentence is synthesized, and that dead air is mid-utterance. */
+export const SYNTH_HANG_MS = 700;
 /** A synth frame is sound, not silence, above this RMS (-100 dBFS). A synth lane has no gate, so every frame that isn't
- *  silence is sent however quiet it is; micstate.js reports it speaking while it sends sound, held for HANG_MS, and tts.js's
+ *  silence is sent however quiet it is; micstate.js reports it speaking while it sends sound, held for SYNTH_HANG_MS, and tts.js's
  *  pacer records when the generator last took a frame over this (audibleAt). */
 export const SYNTH_AUDIBLE = 1e-5;
 
-/** The speech-onset gate: a block-minima noise floor, a fixed threshold with ~3 dB hysteresis and 700 ms hang-time.
+/** The speech-onset gate: a block-minima noise floor, a fixed threshold with ~3 dB hysteresis and a HANG_MS hang-time.
  *  It sends no 🎙 (voicemouths.js, the cue's one writer, reads micstate.js roomHears). `drive(open)` is the
  *  transport's gain hand (it applies its own lane/mute authority first); `level()` returning 0 means muted: close,
  *  drop the speaking latch, learn nothing.

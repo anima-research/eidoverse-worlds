@@ -9,7 +9,7 @@ const lib = (p) => fileURLToPath(new URL(`../../client/lib/${p}`, import.meta.ur
 let ok = 0, bad = 0;
 const t = (n, cond) => { cond ? ok++ : bad++; console.log(`${cond ? 'ok  ' : 'FAIL'} ${n}`); };
 
-const { makeOnsetGate } = await import(lib('audio/micgate.js'));
+const { makeOnsetGate, HANG_MS } = await import(lib('audio/micgate.js'));
 let clock = 1_000_000, tick = null, lv = 0.001;
 const realNow = Date.now, realSI = globalThis.setInterval;
 Date.now = () => clock;
@@ -22,14 +22,14 @@ step(0.001, 40);                                   // settle + learn a quiet roo
 t('setup: a quiet room is closed', g.info().speaking === false);
 step(0.4, 1);
 t('one tick over the line opens it (the deliberate one-tick open)', g.info().speaking === true);
-step(0.001, 20);                                   // 400ms of quiet: inside the 700ms hang
+step(0.001, (HANG_MS - 100) / 20);                 // quiet for 100ms less than the hang
 t('the hang still holds through a pause', g.info().speaking === true);
-step(0.001, 30);
+step(0.001, 10);                                   // 100ms past it
 t('and it closes after the hang', g.info().speaking === false);
 step(0.001, 40);
 step(0.4, 2);
 t('setup: open before the restart', g.info().speaking === true);
-g.stop(); g.start();                               // release + reacquire inside the 700ms hang
+g.stop(); g.start();                               // release + reacquire inside the hang
 t('a restarted gate starts closed, not inside the old hang', g.info().speaking === false);
 Date.now = realNow; globalThis.setInterval = realSI; g.stop();
 console.log(`${ok} ok, ${bad} failed`);

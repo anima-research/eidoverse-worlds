@@ -56,7 +56,7 @@ level = (g + vc.micFloor()) / 2;   // opens the gate, under the old linear marke
 await tryUntil('the bar goes live when the gate opens', () => GOLD.test(lvl.style.background));
 t('a level that opens the gate reads live (gold)', GOLD.test(lvl.style.background), lvl.style.background);
 t('...and its bar reaches past the marker', pct(lvl.style.width) > pct(thr.style.left), `${lvl.style.width} vs ${thr.style.left}`);
-// hold the clock inside the gate's 700ms hang, so a loaded host can't run the row past it
+// hold the clock inside the gate's hang, so a loaded host can't run the row past it
 const realNow = Date.now, held = Date.now(); Date.now = () => held;
 level = g * 0.5;   // under the gate
 await pause('under the gate, the clock held inside its hang: many frames', 300);
