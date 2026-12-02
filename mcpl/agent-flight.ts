@@ -397,7 +397,7 @@ export class AgentFlight {
 
   private async flightRagdoll() {
     const epoch = ++this.a.bodyEpoch;
-    const body = await this.a.ensureBody();
+    const body = await this.a.ensureBody(epoch);
     if (this.a.bodyEpoch !== epoch || !body) return;
     await setHeightField((x, z) => this.a.heightAt(x, z)); await setWaterField(this.a.waterFieldNow());
     if (this.a.bodyEpoch !== epoch) return;

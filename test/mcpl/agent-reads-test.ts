@@ -235,6 +235,39 @@ try {
       const a2 = await ag7.ensureBody();
       check("...nor one built for an avatar whose bytes changed while another was worn", a1 !== null && a2 !== null && a2 !== a1 && reads("fallA.vrm") === 2, `${reads("fallA.vrm")} read(s), same ${a2 === a1}`);
       ag7.close(); }
+    { const ag8: any = new WorldAgent({ name: "racer", world: "reads-bench", url: "ws://127.0.0.1:1/ws" });
+      const spied = (b: any) => { if (b) { const stop = b.stop.bind(b); b.stops = 0; b.stop = () => { b.stops++; stop(); }; } return b; };
+      seen.length = 0;
+      let go!: () => void; const gate = new Promise<void>((r) => { go = r; });
+      answer = async (u) => { if (u.includes("raceX.vrm")) await gate; return new Response(vrm); };
+      ag8.avatar = "store/raceX.vrm";
+      const stale = ag8.ensureBody(++ag8.bodyEpoch);
+      await tryUntil("the stale fall's skeleton read is under way", () => seen.some((x) => x.url.includes("raceX.vrm")), { ms: 3000 });
+      ag8.setAvatar("store/raceY.vrm");
+      const newer = spied(await ag8.ensureBody(++ag8.bodyEpoch));
+      ag8.invalidateBodyAsset("raceY");
+      go(); await stale;
+      check("a stale fall's body read that ends after a newer fall began on a changed avatar leaves the newer fall's body running (#392 r2 1)",
+        newer !== null && newer.stops === 0 && ag8.body === newer, `${newer?.stops} stop(s), kept ${ag8.body === newer}`);
+      answer = async () => new Response(vrm);
+      ag8.setAvatar("store/raceP.vrm");
+      const old = spied(await ag8.ensureBody());
+      ag8.setAvatar("store/raceQ.vrm");
+      answer = async () => new Response("busy", { status: 503 });
+      const none = await ag8.ensureBody();
+      check("a rebuild for a changed avatar that read nothing stops and drops the old avatar's body (#392 r2 1)",
+        old !== null && none === null && old.stops === 1 && ag8.body === null, `${none}, ${old?.stops} stop(s), body kept ${ag8.body !== null}`);
+      seen.length = 0;
+      let open!: () => void; const both = new Promise<void>((r) => { open = r; });
+      answer = async () => { await both; return new Response(vrm); };
+      ag8.setAvatar("store/raceR.vrm");
+      const one = ag8.ensureBody(), two = ag8.ensureBody();
+      await tryUntil("the racing falls' skeleton read is under way", () => seen.some((x) => x.url.includes("raceR.vrm")), { ms: 3000 });
+      open();
+      const [b1, b2] = await Promise.all([one, two]);
+      check("two falls reading the same avatar at once end on one body, the first built (#392 r2 1)",
+        b1 !== null && b1 === b2 && ag8.body === b1 && (await ag8.ensureBody()) === b1, `same ${b1 === b2}, kept ${ag8.body === b1}`);
+      ag8.close(); }
     // A VRM is many megabytes, and the skeleton, like the rig, is in its JSON chunk alone: a server that ignores Range
     // (200, the whole file) is read only up to the end of that chunk, and the stream is cancelled. Here the rest of the
     // file never arrives, as on a link too slow to finish it, and every timeout runs at 1/20 (the door's 10 s is 0.5 s)

@@ -1186,14 +1186,16 @@ export class WorldAgent {
 
   /** The body for the avatar worn now, at its current bytes: built once and kept. A read that failed builds nothing, so
    *  the next fall asks again (physics.ts keeps no failure either), and one whose avatar changed while it read is read
-   *  again. */
-  async ensureBody(): Promise<HeadlessBody | null> {
+   *  again. A call whose `epoch` is no longer `bodyEpoch` once its read ends gets null and leaves the body as it is,
+   *  and a failed read for a changed avatar stops the old avatar's body. */
+  async ensureBody(epoch = this.bodyEpoch): Promise<HeadlessBody | null> {
     const key = `${this.bodyFileRev}:${this.avatar}`;
     if (this.body && this.bodyBuiltFor === key) return this.body;
     const b = await HeadlessBody.create(this.httpBase, this.avatar);
-    if (`${this.bodyFileRev}:${this.avatar}` !== key) return this.ensureBody();
+    if (this.bodyEpoch !== epoch) return null;
+    if (`${this.bodyFileRev}:${this.avatar}` !== key) return this.ensureBody(epoch);
     if (this.body && this.bodyBuiltFor === key) return this.body;
-    if (!b) return null;
+    if (!b) { this.body?.stop(); this.body = null; this.bodyBuiltFor = null; return null; }
     b.waterSource = () => this.waterFieldNow();
     b.scope = this.world;
     this.body?.stop();
@@ -1205,7 +1207,7 @@ export class WorldAgent {
 
   private async tumble(lean: number[] | null, held: Record<string, PoseValue> | null = null) {
     const epoch = ++this.bodyEpoch;
-    const body = await this.ensureBody();
+    const body = await this.ensureBody(epoch);
     if (this.bodyEpoch !== epoch) return;
     if (!body) {
       if (Array.isArray(lean) && lean.length === 3 && lean.every(Number.isFinite)) {
@@ -1239,7 +1241,7 @@ export class WorldAgent {
 
   private async settleFromDrag(pose: Record<string, PoseValue> | null, sim?: any) {
     const epoch = ++this.bodyEpoch;
-    const body = await this.ensureBody();
+    const body = await this.ensureBody(epoch);
     if (this.bodyEpoch !== epoch) return;
     if (!body) { this.heldPose = pose ?? this.heldPose ?? DOWNED_POSE; this.heldPoseAuthored = false; this.clip = "ragdoll"; return; }
     if (this.draggedBy) return;
