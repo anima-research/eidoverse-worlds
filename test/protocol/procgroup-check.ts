@@ -423,11 +423,11 @@ for (const c of [g, g2]) try { process.kill(-c.pid, "SIGKILL"); } catch { /* gon
     m.status === 0 && got.header === "| suite | lane | file | needs | expected | timeout |" && got.rows === got.suites && got.inOrder && got.extra.length === 0
       && got.control === "clean" && Object.keys(runs).length === 7 && Object.values(runs).every(refused), got); }
 
-{ // PG31: a PROCESSENTRY32W is read at the documented offsets (pid 8, parent 32), whatever the fields around them hold
+{ // PG41: a PROCESSENTRY32W is read at the documented offsets (pid 8, parent 32), whatever the fields around them hold
   const dv = new DataView(new ArrayBuffer(568)); dv.setUint32(0, 568, true);
   for (const [at, v] of [[4, 11], [8, 4242], [16, 13], [24, 17], [28, 19], [32, 777], [36, 23], [40, 29]] as const) dv.setUint32(at, v, true);
   const r = (PG as any).decodeEntry?.(dv);
-  check("PG31 a Windows snapshot entry (PROCESSENTRY32W, 568 bytes) is read as its own pid (offset 8) and parent (offset 32), not a neighbouring field",
+  check("PG41 a Windows snapshot entry (PROCESSENTRY32W, 568 bytes) is read as its own pid (offset 8) and parent (offset 32), not a neighbouring field",
     (PG as any).PE32W?.size === 568 && r?.pid === 4242 && r?.ppid === 777, r); }
 { // PG33: a snapshot walk that stops on an error other than ERROR_NO_MORE_FILES is no table (the caller then asks PowerShell), never a short one
   const walk = (PG as any).walkSnapshot, fake = (n: number, err: number) => { let i = 0; return walk(() => (i++ < n ? 1 : 0), () => (i++ < n ? 1 : 0), () => err, () => ({ pid: i, ppid: 0, pgid: 0, zombie: false })); };
@@ -458,7 +458,7 @@ if (win) { // PG32: the in-process snapshot is what answers on Windows, and it s
   check("PG32 (win32) the process table is the kernel's snapshot, read in process (not PowerShell); it finds a suite's whole tree as Win32_Process does (snapshot ⊆ WMI ⊆ the next snapshot), and the kill it drives leaves none of it in a snapshot that answered",
     source === "toolhelp32" && viaSnap.includes(child.pid!) && viaSnap.includes(grand) && within(viaSnap, viaWmi) && within(viaWmi, later) && me?.ppid === process.ppid && after !== null && (after as number[]).length === 0,
     { source, ms: Math.round(ms), grand, viaSnap, viaWmi, later, after, me, ppid: process.ppid });
-} else na("PG32 the Windows process table read in process", "Windows only; PG31 checks the entry's layout here");
+} else na("PG32 the Windows process table read in process", "Windows only; PG41 checks the entry's layout here");
 
 { // PG34: what a suite left running is asked again until it is gone or `ms` is up (a process still leaving is not a leftover)
   const S = (PG as any).stillRunning as undefined | ((read: () => number[] | null | Promise<number[] | null>, o?: { ms?: number; step?: number }) => Promise<number[]>);
