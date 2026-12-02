@@ -349,7 +349,7 @@ console.log("\n— a burst: twelve lines queued at once all drain —");
   synthDelay = 5;
 }
 
-console.log("\n— voicestore: identity is digests (remember/forget, IndexedDB, is not run here) —");
+console.log("\n— voicestore: identity is digests —");
 {
   const store = await import("../../client/lib/audio/voicestore.js");
   const onnx = new File([new Uint8Array(1024).fill(1)], "voice.onnx");
@@ -373,6 +373,77 @@ console.log("\n— voicestore: identity is digests (remember/forget, IndexedDB, 
   // distinct ids, so remembering both side by side can't clobber (rememberVoice itself is not run here)
   check("model+cfgA and model+cfgB get distinct ids (same model digest, different config digest)",
     idA.id !== idC.id && idA.modelSha256 === idC.modelSha256 && idA.configSha256 !== idC.configSha256);
+}
+
+console.log("\n— voicestore: remember, list, open and forget, on an IndexedDB stub —");
+{
+  // The browser boundary: an IndexedDB with object stores keyed by explicit keys, whose open request and transactions
+  // complete on a later task, as the real ones do. `refuse` makes open() throw, as a private-browsing profile's does.
+  const dbs = new Map<string, Map<string, Map<unknown, unknown>>>();
+  let refuse = false;
+  const later = (f: () => void) => setTimeout(f, 0);
+  (globalThis as Record<string, unknown>).indexedDB = {
+    open(name: string) {
+      if (refuse) throw new Error("IndexedDB refused");
+      const req: Record<string, any> = {};
+      later(() => {
+        const fresh = !dbs.has(name); if (fresh) dbs.set(name, new Map());
+        const stores = dbs.get(name)!;
+        req.result = {
+          objectStoreNames: { contains: (n: string) => stores.has(n) },
+          createObjectStore: (n: string) => { stores.set(n, new Map()); },
+          close() {},
+          transaction(n: string, mode: string) {
+            const data = stores.get(n)!, t: Record<string, any> = {};
+            const write = (f: () => unknown) => { if (mode !== "readwrite") throw new Error("ReadOnlyError"); return { result: f() }; };
+            t.objectStore = () => ({
+              put: (v: unknown, k: unknown) => write(() => { data.set(k, v); return k; }),
+              delete: (k: unknown) => write(() => { data.delete(k); return undefined; }),
+              getAll: () => ({ result: [...data.values()] }),
+            });
+            later(() => t.oncomplete?.());
+            return t;
+          },
+        };
+        if (fresh) req.onupgradeneeded?.();
+        req.onsuccess?.();
+      });
+      return req;
+    },
+  };
+  const store = await import("../../client/lib/audio/voicestore.js");
+  check("canRemember: no file picker here, so nothing to remember", store.canRemember() === false);
+  (window as Record<string, unknown>).showOpenFilePicker = async () => [];
+  check("canRemember: IndexedDB and a file picker", store.canRemember() === true);
+  const handle = (name: string, state = "granted") => ({ name, queryPermission: async () => state, getFile: async () => new File(["x"], name) });
+  const realNow = Date.now;
+  let clock = 1_000; Date.now = () => clock;
+  const savedA = await store.rememberVoice("id-a", "amy", [handle("amy.onnx"), handle("amy.onnx.json")], { id: "id-a" });
+  clock = 2_000;
+  const savedB = await store.rememberVoice("id-b", "ben", [handle("ben.onnx"), handle("ben.onnx.json")]);
+  const two = await store.listVoices();
+  check("remember: two voices stored, listed newest first with their names, handles and identity",
+    savedA === true && savedB === true && two.map((v: { id: string }) => v.id).join() === "id-b,id-a" && two[1].name === "amy" && two[1].handles.length === 2 && two[1].identity?.id === "id-a",
+    JSON.stringify(two.map((v: { id: string; name: string }) => [v.id, v.name])));
+  const files = await store.openVoice(two[1]);
+  check("open: a remembered voice with read permission opens as its files", files.map((f: File) => f.name).join() === "amy.onnx,amy.onnx.json", files.map((f: File) => f.name).join());
+  clock = 3_000;
+  await store.rememberVoice("id-a", "amy renamed", [handle("amy.onnx"), handle("amy.onnx.json")]);
+  const again = await store.listVoices();
+  check("remember: the same id again replaces its entry (and is now the newest)", again.map((v: { id: string }) => v.id).join() === "id-a,id-b" && again[0].name === "amy renamed",
+    JSON.stringify(again.map((v: { id: string; name: string }) => [v.id, v.name])));
+  check("remember: no handles stores nothing", (await store.rememberVoice("id-c", "cal", [])) === false && (await store.listVoices()).length === 2);
+  const forgot = await store.forgetVoice("id-a");
+  const left = await store.listVoices();
+  check("forget: the voice is gone and the other stays", forgot === true && left.map((v: { id: string }) => v.id).join() === "id-b", JSON.stringify(left.map((v: { id: string }) => v.id)));
+  Date.now = realNow;
+  refuse = true;
+  const warn = console.warn; console.warn = () => {};
+  const refused = { remember: await store.rememberVoice("id-d", "dee", [handle("d.onnx")]), forget: await store.forgetVoice("id-b") };
+  console.warn = warn;
+  check("an IndexedDB that refuses: remember and forget answer false and do not throw", refused.remember === false && refused.forget === false, JSON.stringify(refused));
+  delete (globalThis as Record<string, unknown>).indexedDB;
+  delete (window as Record<string, unknown>).showOpenFilePicker;
 }
 
 console.log("\n— sidetone: the tts slider moves only what you hear of yourself, never the wire —");
