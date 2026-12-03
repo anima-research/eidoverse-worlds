@@ -579,6 +579,18 @@ const parts = {
     check('L1h a cancelled multi-select edit that wrote only some of its selection: a thing a newer drag took stays under the hand even outside the write; the untaken one goes back',
       l1h.third && l1h.moved === false && l1h.putBack.includes('third') && !l1h.putBack.includes('held') && !l1h.putBack.includes('mate'), JSON.stringify(l1h));
 
+    // L1x (auto-review 1): a newer drag sent while the locked reply is still on its way, then the question cancelled. The
+    // drag goes out from the write's own edit-sending, a microtask later: the request is on the wire, its reply is not back
+    await pg.evaluate(async () => { const { bus } = await import('./lib/base.js'), N = await import('./lib/net.js'); globalThis.__l1x = 'armed';
+      if (!globalThis.__l1xOn) { globalThis.__l1xOn = true; bus.on('edit-sending', () => { if (globalThis.__l1x !== 'armed') return; globalThis.__l1x = 'sent'; queueMicrotask(() => N.sendDrag(globalThis.__lk, [5, 0, 3], 0)); }); }
+      return true; });
+    await move('m1x', 4);
+    await asked(/locked/, 'L1x: the lock question is asked').catch(() => {});
+    await pg.evaluate(() => globalThis.__px.press(/cancel/i));
+    await settledR('m1x', 'L1x: the move settled').catch(() => {});
+    const l1x = { drag: await pg.evaluate(() => globalThis.__l1x), moved: await R('m1x'), reverts: await pg.evaluate(() => globalThis.__reverts) };
+    check('L1x a drag of the thing sent while the locked reply was on its way is newer than the write: the question cancelled, the thing is left to that drag (no revert)', l1x.drag === 'sent' && l1x.moved === false && l1x.reverts === 0, JSON.stringify(l1x));
+
     // L2 (15): while the question waits, the lock it names is lifted and a new one set: 🔓 Unlock must not lift the new one
     await blocker('b2'); await asked(/Blocking/, 'L2: the blocking question is open').catch(async (e) => { throw new Error(`${e.message}; on the quad: ${await onQuad()}`); });
     await move('m2', 4); await inLine().catch(() => {});

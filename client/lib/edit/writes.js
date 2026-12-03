@@ -83,10 +83,11 @@ export function send(req, opts = {}) {
 const dropAct = (stack, act) => { const i = stack.lastIndexOf(act); if (i >= 0) stack.splice(i, 1); };
 const remember = (act) => { undoStack.push(act); if (undoStack.length > 200) undoStack.shift(); redoStack.length = 0; };
 async function sendNow(req, { what = req.verb, revert = null, record = true } = {}) {
+  const drags0 = dragsSnapshot();
   bus.emit('edit-sending', { req, what });
   let r = await sendRequest(req.verb, req.args);
   let cancelled = false, lifted = 0;
-  const mine = [...new Set(writesOf(req).map(([i]) => i))], drags0 = dragsSnapshot();
+  const mine = [...new Set(writesOf(req).map(([i]) => i))];
   const takenSince = (id) => dragsOf(id) !== (drags0.get(id) ?? 0);
   for (let round = 0; round < 8 && !r.ok && r.refused?.code === 'locked' && r.refused?.mayLift !== false && req.args?.throughLock !== true && mayLift(); round++) {
     const verb = lockVerb(req);
