@@ -11,7 +11,6 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync, statSync } from "no
 import { join } from "node:path";
 import { scratchSequencer } from "../harness/harness.ts";
 import { suite } from "../gate/suite.ts";
-import { MAX_PROPOSAL_BYTES } from "../../server/seats.ts";
 
 const S = suite("request-body-cap"), { check } = S;
 const KEY = "test-door", AGENT = "cap-agent-token";
@@ -20,6 +19,10 @@ const door = await scratchSequencer("bodycap", { serverEnv: env, prepare: (scrat
   env.OPT_DIR = join(scratch, "opt"); mkdirSync(env.OPT_DIR);
   env.AGENT_TOKENS_PATH = join(scratch, "tokens.json"); writeFileSync(env.AGENT_TOKENS_PATH, JSON.stringify({ [AGENT]: { id: "cap-agent" } }));
 } });
+// seats.ts loads server/config.ts, which makes OPT_DIR (the checkout's assets/opt when unset): imported only once this
+// process names the scratch store (house review 1, wf-56868)
+process.env.OPT_DIR = env.OPT_DIR;
+const { MAX_PROPOSAL_BYTES } = await import("../../server/seats.ts");
 const post = async (path: string, body: Uint8Array | ReadableStream<Uint8Array>, bearer: string) => {
   const res = await fetch(`${door.BASE}${path}`, { method: "POST", body, headers: { authorization: `Bearer ${bearer}` } });
   return { status: res.status, text: await res.text() };
