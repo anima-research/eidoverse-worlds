@@ -41,7 +41,6 @@
  "test/server/support-lifecycle-test.ts": "needs claude.vrm from the library and red on its own (12/22 heights 0.00, docs/decisions/PATHFINDING-ACCEPTANCE.md); times out at 150 s",
  "test/client/syncgate-probe.mjs": "Chromium probe, green 12-02 (357 s at load ~40), unique (render-path links defer and drain; a one-shot render is not deferred)",
  "test/server/typing-mcpl-test.ts": "green 12-02 (25 rows, 45 s), with live rows typing-relay lacks (a say ends the dots, an unknown op, a refresh through a long walk, a disconnect mid-walk); 10 fixed waits set by the relay's clocks to move onto wait.ts, then gate",
- "test/client/uneven-support-test.ts": "needs EIDOVERSE_DIR and BLANKET_GLB: a copy of the commons' blanket (store/9a9d0239eca609b3.glb), which neither the repo nor the pinned library holds",
  "test/server/vrm-ktx2-mark-test.ts": "needs a KTX2 encoder (toktx/ktx), which the gate hosts lack",
  "test/client/vrmic-probe.mjs": "Chromium probe: red 12-02 (6 of 31 rows); the gated vrmic-exec covers the decision table; unique: the real IWER session and where the head-locked note sits",
  "test/water/fog-mask-check.ts": "Chromium probe, green 12-02 (45 s, WebGL): the GPU half of zone-water's Z10 combine law; 1 fixed wait; tools/water/README.md runs it by hand; gating it is a browser-lane PR, proved on the Windows lane",
