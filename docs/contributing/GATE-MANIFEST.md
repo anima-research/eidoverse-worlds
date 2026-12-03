@@ -350,6 +350,7 @@ time.
 | debug-tabs | main | `test/client/debug-tabs-test.ts` | bun | 0.3 s | 180 s |
 | governor-xr | main | `test/client/governor-xr-test.ts` | bun | 0.2 s | 180 s |
 | xr-entry-effects | main | `test/client/xr-entry-effects-test.mjs` | bun | 0.2 s | 180 s |
+| xr-ring-repaint | main | `test/client/xr-ring-repaint-test.mjs` | bun | ? | 300 s |
 | xr-session-lifecycle | main | `test/client/xr-session-lifecycle-test.mjs` | bun | 0.2 s | 180 s |
 | xrpanels | main | `test/client/xrpanels-test.ts` | bun | 0.3 s | 180 s |
 | xrpass | main | `test/client/xrpass-test.mjs` | bun | 0.3 s | 180 s |
@@ -566,6 +567,7 @@ time.
 | sfu-mic-gated | main | `test/client/sfu-mic-gated-test.mjs` | bun | 0.3 s | 180 s |
 | mic-ptt | main | `test/client/mic-ptt-test.mjs` | bun | 7.2 s | 180 s |
 | micgate-onset | main | `test/client/micgate-onset-test.mjs` | bun | 0.1 s | 180 s |
+| mic-gate-envelope | main | `test/client/mic-gate-envelope-test.mjs` | bun | ? | 300 s |
 | mictoggle-glyph | main | `test/client/mictoggle-glyph-test.mjs` | bun | 6.4 s | 180 s |
 | mic-meter-gate | main | `test/client/mic-meter-gate-test.mjs` | bun | 1.6 s | 180 s |
 | mic-room-hears | main | `test/client/mic-room-hears-test.mjs` | bun | ? | 300 s |

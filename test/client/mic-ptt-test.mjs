@@ -6,10 +6,11 @@
 // dimmed sensitivity row under PTT is mic-meter-gate-test.mjs's, which builds
 // the panel.
 //
-// The observable is micgate's gateOpenness() — the gate's INTENT, the same
-// value the "am I being heard" indicator trusts — and gateGainNow(), the gain
-// node's value, which says the decision was written. If these tests and that
-// indicator ever disagree, believe neither and go listen.
+// The observable is micgate's gateOpenness() — the gate's INTENT — and
+// gateGainNow(), the gain node's value, which says the decision was written.
+// The indicators ("is my voice going out") read micstate.js roomHears(), which
+// adds the gain's envelope, the lane's track and the transport: that is
+// mic-room-hears-test.mjs's and mic-gate-envelope-test.mjs's to run.
 //
 // Run: bun test/client/mic-ptt-test.mjs
 import { fileURLToPath } from "node:url";
@@ -61,9 +62,13 @@ const t = (n, cond) => { cond ? ok++ : bad++; console.log(`${cond ? 'ok  ' : 'FA
 // never happened shows here even when the intent says it should have
 const gate = (v) => mg.gateOpenness() === v && mg.gateGainNow() === v;
 
+// the onset gate times its onset age, hang and rate limit on performance.now (micgate.js makeOnsetGate), so both
+// clocks move together, each starting 60 s behind its real reading
 const realNow = Date.now, base = realNow() - 60_000;
+const realPerf = performance.now.bind(performance), perfBase = realPerf() - 60_000;
 let skew = 0;
 Date.now = () => base + skew;
+performance.now = () => perfBase + skew;
 try {
   ms.gateFor(stream);   // lane up, device live — the state every case below assumes
 
@@ -186,8 +191,8 @@ try {
   t('In voice activation, the 🎙 is sent 1 ms after the rate limit ends.', typed === 1);
   await hush();
   t('In voice activation, silence closes the gate at once, because micgate reads a level of 0 as muted.', gate(0));
-} finally { Date.now = realNow; }
-t('After the test restores the real clock, the onset machine has no time stamps in the future.', base + skew < Date.now());
+} finally { Date.now = realNow; performance.now = realPerf; }
+t('After the test restores both real clocks, the onset machine has no time stamps in the future.', base + skew < Date.now() && perfBase + skew < performance.now());
 
 // ── the stuck-key class: a key-up and a window blur both drop the hold ─────
 // EXECUTED against the real mictoggle.js (#260 house I247: these were regexes over its source): its window listeners are
