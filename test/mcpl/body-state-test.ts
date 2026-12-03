@@ -434,6 +434,9 @@ try {
       const tip = solo.reaching.reachTargetPoint({ who: "tilted", point: "hand_r" });
       check("unjoined path: a tilted body's contact target is its level one turned by q about its root",
         !!flat?.pos && close(tip?.pos, turn(flat.pos)), show({ flat: flat?.pos, tilted: tip?.pos, want: flat?.pos && turn(flat.pos) }));
+      const again = solo.reaching.reachTargetPoint({ who: "level", point: "hand_r" });
+      check("unjoined path: the shared stand-in posed tilted, then for a level body, is level again (no tilt left over)",
+        close(again?.pos, flat?.pos), show({ flat: flat?.pos, again: again?.pos }));
       const fp = solo.reaching.reachTargetPoint({ p: [.3, 1.2, .2], space: "tilted" });
       check("unjoined path: a point in a tilted body's frame is placed turned by q", close(fp?.pos, turn([.3, 1.2, .2])), show(fp)); }
     const shared = solo.reaching.reachBodySync(AVATAR);
