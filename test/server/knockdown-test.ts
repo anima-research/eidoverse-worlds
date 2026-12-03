@@ -31,6 +31,7 @@ if (process.env.__EIDO_TEST_CACHE_OFF !== '1') {
 
 const { WorldAgent } = await import("../../mcpl/agent.ts");
 const { tryUntil, pause } = await import("../gate/wait.ts");
+const { DRAG_SILENCE_MS } = await import("../../shared/protocol/physconst.js");
 
 const W = process.env.WORLD ?? `kd-${Math.random().toString(36).slice(2, 8)}`;   // WORLD: the door's own world (bot #318)
 console.log(`[knockdown] world ${W}${process.env.WORLD_URL ? ` at ${process.env.WORLD_URL}` : " (scratch sequencer)"}`);
@@ -224,6 +225,24 @@ check("...and applies the release yaw", Math.abs(ag4.yaw - 0.7) < 1e-6, `yaw=${a
 check("...and an empty release pose does not wipe the last real pose",
   JSON.stringify(ag4.heldPose) === JSON.stringify(held), `pose=${JSON.stringify(ag4.heldPose)}`);
 ag4.close?.();
+
+// 8. a dragger who goes quiet: the body takes itself back after DRAG_SILENCE_MS and settles from where it was left
+const ag6 = new WorldAgent({ url: URL, name: "kd-bot6", world: W });
+await ag6.connect();
+await h.near(ag6);
+h.send({ type: "puppet", target: "kd-bot6", ragdoll: { lean: [2, 0, 0] } });
+await grabbed(h, ag6, "kd-bot6");
+let settled: { at: number; pose: unknown } | null = null;
+(ag6 as any).settleFromDrag = async (pose: unknown) => { settled = { at: Date.now(), pose }; };
+const quietPose = { head: [0, 0, 0, 1] };
+h.send({ type: "bodydrag", target: "kd-bot6", pose: quietPose, p: [ag6.pos.x, -0.31, ag6.pos.z], yaw: 0 });
+await tryUntil("the last drag sample lands", () => JSON.stringify(ag6.heldPose) === JSON.stringify(quietPose), { ms: 3000 });
+const lastSample = (ag6 as any).dragAt as number;
+await tryUntil("the silent drag lets go", () => settled !== null, { ms: DRAG_SILENCE_MS + 5000 });
+check("a dragger silent past DRAG_SILENCE_MS lets go: the body is no longer held, and settles from where it was left",
+  !!settled && (ag6 as any).draggedBy == null && settled.pose === null && settled.at - lastSample >= DRAG_SILENCE_MS,
+  `settled=${JSON.stringify(settled)} after ${settled ? settled.at - lastSample : "-"} ms (silence ${DRAG_SILENCE_MS} ms) draggedBy=${(ag6 as any).draggedBy}`);
+ag6.close?.();
 
 h.close();
 console.log(`\n${passed} passed, ${failed} failed`);
