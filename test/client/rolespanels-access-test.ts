@@ -1,6 +1,7 @@
 // rolespanels-access-test — World Settings › People & roles, painted under happy-dom with net/ui mocked (333-cm bugs a1, a2).
 //   BUN_RUNTIME_TRANSPILER_CACHE_PATH=0 bun test/client/rolespanels-access-test.ts
-// Mutations (must go red): in client/lib/ui/rolespanels.js paintAccess, send the door batch as `{ ops }`; read `dr.gen` in the warning.
+// Mutations (must go red): in client/lib/ui/rolespanels.js paintAccess, send the door batch as `{ ops }`; read `dr.gen` in the warning;
+// in refreshCard, compare each field with its defaultValue even after a Save (not with what was sent).
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { suite } from "../gate/suite.ts";
 import { pause } from "../gate/wait.ts";
@@ -57,15 +58,15 @@ for (const door of ["open", "public"]) {
   const n2 = b.querySelector("[data-k=name]") as any, t2 = b.querySelector("[data-k=text]") as any;
   check("G2-047 a refused save keeps the draft in both fields", sent.length === 1 && n2.value === "Draft name" && t2.value === "é".repeat(2001), JSON.stringify({ sent: sent.length, name: n2.value, text: t2.value.length }));
   reply = { ok: true };
-  // …and an accepted save repaints from the fold: new nodes showing what the authority now holds
+  // …and an accepted save shows what the authority now holds
   replica.st.entities["@world"].c = { about: { name: "Folded name", text: "folded blurb" } };
   (b.querySelector("[data-save]") as any).click(); await settle();
   const n3 = b.querySelector("[data-k=name]") as any, t3 = b.querySelector("[data-k=text]") as any;
-  check("G2-047 an accepted save repaints the card from the fold", n3 !== n2 && t3 !== t2 && n3.value === "Folded name" && t3.value === "folded blurb", JSON.stringify({ fresh: n3 !== n2, name: n3?.value, text: t3?.value }));
+  check("G2-047 an accepted save shows the card from the fold", n3.value === "Folded name" && t3.value === "folded blurb", JSON.stringify({ name: n3?.value, text: t3?.value }));
   b.remove();
 }
-// G2-047 (bot #391 3): a world log entry repaints the open Card only while nothing in it is unsaved. Typing focus was
-// the only guard, so a kept draft (a refusal, then a click elsewhere) was painted over by the next entry from anyone
+// G2-047 (bot #391 3, and bots 1 and 6 of cad74b399's review): a world log entry, or a Save's ok, puts the fold into
+// each Card field nobody has typed in since, and leaves a field with unsaved text alone
 {
   const { initRolesPanels } = await import(L + "ui/rolespanels.js");
   initRolesPanels();
@@ -83,7 +84,27 @@ for (const door of ["open", "public"]) {
   (document.activeElement as any)?.blur?.();   // a click elsewhere: nothing in the Card has focus
   replica.st.entities["@world"].c = { about: { name: "Later", text: "a later write" } };
   await fire();
-  check("G2-047 a draft kept after a refusal survives the next log entry, focused or not", field("text") === "my draft" && field("name") === "Theirs", JSON.stringify({ name: field("name"), text: field("text") }));
+  check("G2-047 a draft kept after a refusal survives the next log entry, focused or not, and the untouched name follows the fold (bot 1)", field("text") === "my draft" && field("name") === "Later", JSON.stringify({ name: field("name"), text: field("text") }));
+  reply = { ok: true };
+  _test.paintCard(card.body);
+  // bot 1's case: only the name is edited, then someone else writes the description; Save sends theirs, not the one painted
+  (card.body.querySelector("[data-k=name]") as any).value = "My name"; (document.activeElement as any)?.blur?.();
+  replica.st.entities["@world"].c = { about: { name: "Later", text: "their new blurb" } };
+  await fire(); sent.length = 0;
+  (card.body.querySelector("[data-save]") as any).click(); await settle();
+  check("bot 1 Save after someone else's description sends their description with my name", sent[0]?.args?.value?.name === "My name" && sent[0]?.args?.value?.text === "their new blurb", JSON.stringify(sent[0]?.args?.value));
+  // bot 6: the ok of a Save arrives after more typing; the reply is held until the typing is done
+  replica.st.entities["@world"].c = { about: { name: "My name", text: "their new blurb" } }; _test.paintCard(card.body);
+  let answer: (r: unknown) => void = () => {}; reply = new Promise((r) => { answer = r; });
+  (card.body.querySelector("[data-k=text]") as any).value = "saved blurb";
+  (card.body.querySelector("[data-save]") as any).click(); await settle();
+  (card.body.querySelector("[data-k=name]") as any).value = "Typed in flight";
+  replica.st.entities["@world"].c = { about: { name: "My name", text: "saved blurb" } };
+  answer({ ok: true }); await settle();
+  check("bot 6 an ok reply keeps what was typed while the Save was in flight, and shows the saved field from the fold", field("name") === "Typed in flight" && field("text") === "saved blurb", JSON.stringify({ name: field("name"), text: field("text") }));
+  replica.st.entities["@world"].c = { about: { name: "My name", text: "a newer blurb" } };
+  await fire();
+  check("bot 6 …and the next log entry keeps it too, while the saved description follows the fold", field("name") === "Typed in flight" && field("text") === "a newer blurb", JSON.stringify({ name: field("name"), text: field("text") }));
   reply = { ok: true };
   card.body.remove();
 }

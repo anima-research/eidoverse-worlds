@@ -269,7 +269,15 @@ function paintCard(body) {
   // what was painted, as the field holds it (an input drops a newline its attribute kept): the repaint's draft test reads this
   body.querySelectorAll('[data-k]').forEach((x) => { x.defaultValue = x.value; });
   body.querySelectorAll('input,textarea').forEach((x) => x.addEventListener('keydown', (e) => e.stopPropagation()));
-  body.querySelector('[data-save]')?.addEventListener('click', () => act('set', { id: '@world', component: 'about', value: { name: body.querySelector('[data-k=name]').value, text: body.querySelector('[data-k=text]').value } }, 'the card').then((r) => { if (r?.ok) paintCard(body); }));   // a refusal keeps the draft (G2-047)
+  body.querySelector('[data-save]')?.addEventListener('click', () => {
+    const sent = { name: body.querySelector('[data-k=name]').value, text: body.querySelector('[data-k=text]').value };
+    act('set', { id: '@world', component: 'about', value: sent }, 'the card').then((r) => { if (r?.ok) refreshCard(body, sent); });   // a refusal keeps the draft (G2-047)
+  });
+}
+function refreshCard(body, sent = null) {
+  const xs = [...body.querySelectorAll('[data-k]')]; if (!xs.length) { paintCard(body); return; }
+  const ab = wc().about ?? {};
+  for (const x of xs) if (x.value === (sent ? sent[x.dataset.k] : x.defaultValue)) { x.value = ab[x.dataset.k] ?? ''; x.defaultValue = x.value; }
 }
 function paintPlaces(body) {
   const sp = wc().spawn ?? null, bd = wc().bounds ?? null; const edit = has('editWorld');
@@ -328,7 +336,10 @@ export function initRolesPanels() {
   const PAINT = { 'ws-people': paintPeople, 'ws-world': paintWorldAll, 'ws-card': paintCard, 'ws-places': paintPlaces };
   const cardDraft = (b) => [...b.querySelectorAll('[data-k]')].some((x) => x.value !== x.defaultValue);
   let t = 0; const repaint = () => { clearTimeout(t); t = setTimeout(() => {
-    for (const s of ws) if (s.isOpen && !s.body.contains(document.activeElement) && !(s.key === 'ws-card' && cardDraft(s.body))) PAINT[s.key]?.(s.body);
+    for (const s of ws) if (s.isOpen) {
+      if (s.key === 'ws-card' && (cardDraft(s.body) || s.body.contains(document.activeElement))) refreshCard(s.body);
+      else if (!s.body.contains(document.activeElement)) PAINT[s.key]?.(s.body);
+    }
     if (sections.bans?.isOpen) paintBans(sections.bans.body); }, 150); };
   bus.on('log-applied', repaint);
   bus.on('your-rights', () => { syncModeration(); repaint(); });
