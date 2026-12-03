@@ -58,8 +58,8 @@ try {
   const hintAfloat = await js("return __hints.some((t) => /look down to dive/.test(t));");
   // the clip while afloat holds steady (tread idle, swim moving), not flipping frame to frame: sampled every frame for 1.5 s
   const clips = () => js(`const c = ${C}, seen = [], t0 = performance.now();
-    while (performance.now() - t0 < 1500) { seen.push(c.myState.clip); await new Promise((r) => requestAnimationFrame(r)); }
-    let flips = 0; for (let i = 1; i < seen.length; i++) if (seen[i] !== seen[i - 1]) flips++; return { flips, frames: seen.length, clips: [...new Set(seen)] };`);
+    while ((performance.now() - t0 < 1500 || seen.length < 30) && performance.now() - t0 < 30000) { seen.push(c.myState.clip); await new Promise((r) => requestAnimationFrame(r)); }
+    let flips = 0; for (let i = 1; i < seen.length; i++) if (seen[i] !== seen[i - 1]) flips++; return { flips, frames: seen.length, ms: Math.round(performance.now() - t0), clips: [...new Set(seen)] };`);
   const idleClips = await clips();
   await key("add", "KeyW"); await pause("W held: swimming at the surface", 400); const swimClips = await clips(); await key("delete", "KeyW");
   await put(-1.1); await pause("the float settles", 1200);
@@ -104,7 +104,7 @@ try {
   check("LD3 holding C in deep level water dives a metre and more under, in the water medium", dive.diving === true && dive.y < floating.y - 1 && dive.medium === "water", JSON.stringify({ floating, dive }));
   check("LD4 back at the surface the float takes the body again, at the floating depth", surfaced.diving === false && Math.abs(surfaced.y - floating.y) < 0.6, JSON.stringify({ floating, surfaced }));
   check("LD5 looking down with W held dives, no key (R 10-28)", lookDive.diving === true && lookDive.y < floating.y - 1, JSON.stringify({ floating, lookDive }));
-  check("LD6 the floating clip holds steady, idle and swimming (at most one change in 1.5 s)", idleClips.flips <= 1 && swimClips.flips <= 1 && idleClips.frames > 10, JSON.stringify({ idleClips, swimClips }));
+  check("LD6 the floating clip holds steady, idle and swimming (at most one change across at least 1.5 s and 30 frames)", idleClips.flips <= 1 && swimClips.flips <= 1 && idleClips.frames >= 30 && swimClips.frames >= 30, JSON.stringify({ idleClips, swimClips }));
   check("LD9 holding a thing afloat, holding C sinks me and keeps it in my hand (C is down, never throw)", made?.ok && heldAfloat === true && afterC.held === true && afterC.y < y0 - 0.3, JSON.stringify({ made: made?.ok ? true : made, crate, heldAfloat, afterC }));
   check("LD10 …and Q throws it (the throw/punt key; the direct throw API never had to)", afterC.held === true && afterQ.held === false && afterQ.direct === null, JSON.stringify({ afterC, afterQ }));
   check("LD11 a world with no bounds has no edge: walking 84 m from the origin stays out there (no 78 m stage island)", unboundOk && far.bounds === null && far.r > 80, JSON.stringify({ unbound: unboundOk || unbound, far }));

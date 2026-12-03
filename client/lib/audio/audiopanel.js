@@ -2,13 +2,13 @@ import { makeSection } from '../ui/ui.js';
 import { audioPrefs, setVolume, receivingVoice, setReceiveVoice,
   sttConsented, setSttConsent, isHushed, setHush,
   micFloor, setMicFloor, pttMode, setPttMode } from './voiceconsent.js';
-import { gateUnavailable, ungatedConsent, allowUngated } from './micgate.js';
+import { gateUnavailable, ungatedConsent, allowUngated, gateLookahead } from './micgate.js';
 import { selfMonitor, selfMonitoring } from './micstate.js';
 import { why } from '../debuglog.js';
 const micLive = () => {
   try { return window.relayDiag?.().micPublished ?? micOn(); } catch { return micOn(); }
 };
-import { bus } from '../base.js';
+import { bus, warnRarely } from '../base.js';
 import { ttsSection } from './ttsrow.js';
 import { micOn, toggleMic, roomHears, micDeviceLevel, muteReason } from './micstate.js';
 import { CONFIG } from '../base.js';
@@ -53,13 +53,34 @@ const LVL_LIVE = '#ffd66b';
 const LVL_WARM = '#9a8a5e';
 const LVL_DARK = '#6b5f42';
 
-function micFloorRow() {
+// gold is what the code knows: your voice is going out to the server; who listens is not counted (mic-room-hears §1)
+const BAR_NOTE = 'The bar turns gold while your voice is going out to the room.';
+// the hints sit in title="…" attributes built as HTML: no straight double quotes in them
+const floorHint = () => !gateUnavailable()
+  ? 'Voice activation threshold: sound above the white marker opens your mic and keeps it open briefly after you ' +
+    'stop speaking. Quieter sound is not sent as voice, though speech-to-text still hears it when it is on. Raise ' +
+    'the marker if typing opens your mic. ' + BAR_NOTE
+  : ungatedConsent()
+    ? 'Voice gate unavailable on this device. Ungated transmission is on, so the white marker is not used. Your raw ' +
+      'mic audio, room noise included, is sent whenever the mic is on. With push-to-talk, it is sent only while you ' +
+      'hold the key. ' + (micLive() ? '' : 'Your mic is off: turn it back on to transmit. ') + BAR_NOTE
+    : 'Voice gate unavailable on this device, so the white marker is not used. Your mic will not transmit until you ' +
+      'tick ‘transmit UNGATED’ below' + (micLive() ? '.' : ' and turn your mic back on.');
+const PTT_KEY = 'Transmit only while holding V (or X on the left VR controller). This turns off voice activation, so ' +
+  'the sensitivity marker below is not used. ';
+// the tail is micgate.js LOOKAHEAD (50 ms) and a 5 ms cut; with no graph yet (null) the device's lookahead isn't known
+const pttHint = () => PTT_KEY + (gateUnavailable() || gateLookahead() === false
+  ? 'When you let go, your mic and the gold bar turn off at once.'
+  : gateLookahead() === null ? 'When you let go, your mic and the gold bar turn off. If this device supports it, ' +
+    'they first wait a short ~50 ms tail, so your last word is not cut short.'
+  : 'When you let go, your mic and the gold bar turn off after a short ~50 ms tail, so your last word is not cut ' +
+    'short.') + ' It does not control a synthesized voice.';
+const setHint = (row, hint) => { for (const el of row.querySelectorAll('[title]')) if (el.title !== hint) el.title = hint; };
+
+function micFloorRow(onLook = () => {}) {
   const row = document.createElement('div');
   row.className = 'sp-row row wide';
-  const hint = 'voice-activation threshold: sound over the white marker opens your mic, and it stays open ' +
-    'for a moment after you drop below it, so quieter sound right after speech is sent too; sound under it the rest ' +
-    'of the time is not sent as voice (speech-to-text, when on, still hears it) — raise it if typing ' +
-    'opens the mic; the bar shows your live mic level, gold while your voice is going out to the room';
+  const hint = floorHint();
   const FS = 0.2;
   row.innerHTML =
     `<span class="nm" title="${hint}">mic sensitivity</span>` +
@@ -75,15 +96,19 @@ function micFloorRow() {
   const out = row.querySelector('[data-out]');
   const lvl = row.querySelector('[data-lvl]');
   const thr = row.querySelector('[data-thr]');
-  let hot = false, lookAt = 0, bgNow = null;
+  let hot = roomHears(), lookAt = 0, bgNow = null;
   const micIsLive = micLive;
   const paintLive = () => {
     const bg = hot ? LVL_LIVE : (!micIsLive() || muteReason()) ? LVL_DARK : LVL_WARM;
     if (bg !== bgNow) { bgNow = bg; lvl.style.background = bg; }
+    setHint(row, floorHint()); onLook();   // the lane can change under the words with no event (a gate that fails to build)
   };
   paintLive();
+  const look = () => { const next = roomHears(); if (next !== hot) { hot = next; paintLive(); } };
   row._unsubs = [bus.on('audio:mic', paintLive), bus.on('audio:mute', paintLive),
-    bus.on('audio:micfloor', () => paintLive())];
+    bus.on('audio:micfloor', () => paintLive()),
+    bus.on('mic:indicator', look)];
+  bus.emit('mic:hears', hot);
   const paintThr = () => {
     thr.style.left = `calc(${Math.min(100, (micFloor() / FS) * 100)}% - 1px)`;
     out.textContent = `${Math.round(micFloor() * 500)}%`;
@@ -96,23 +121,23 @@ function micFloorRow() {
   };
   meter.onpointerdown = (ev) => { meter.setPointerCapture(ev.pointerId); setFromX(ev); };
   meter.onpointermove = (ev) => { if (meter.hasPointerCapture?.(ev.pointerId)) setFromX(ev); };
-  let beatWarnAt = -Infinity;
   const beat = () => {
     if (!row.isConnected) { for (const off of row._unsubs.splice(0)) off(); return; }
     if (row.checkVisibility && !row.checkVisibility()) { setTimeout(() => requestAnimationFrame(beat), 250); return; }
     requestAnimationFrame(beat);
     try { sample(); } catch (e) {
-      const t = performance.now();
-      if (t - beatWarnAt >= 60000) { beatWarnAt = t; console.warn('[audio panel] the mic meter threw; it reads not gold', e); }
+      warnRarely('mic-meter', '[audio panel] the mic meter threw; it reads not gold', e);
       if (hot) { hot = false; paintLive(); }
     }
   };
   const sample = () => {
-    const level = micDeviceLevel();
+    let level = 0;
+    try { level = micDeviceLevel(); } catch (e) { warnRarely('mic-meter-level', '[audio panel] the mic level could not be read; the bar is empty', e); }
     lvl.style.width = `${Math.min(100, Math.max(0, (20 * Math.log10(Math.max(level, 1e-6)) + 60) / 60 * 100))}%`;
     const next = roomHears();
     const now = performance.now();
-    if (next !== hot) { hot = next; paintLive(); }
+    // a change seen here first is told (mictoggle.js repaints the glyph, and through it the menus and the VR indicator)
+    if (next !== hot) { hot = next; paintLive(); bus.emit('mic:hears', next); }
     else if (now - lookAt >= 125) { lookAt = now; paintLive(); }
   };
   requestAnimationFrame(beat);
@@ -146,13 +171,9 @@ function paint(body) {
     });
   _sync.mic = micRow.querySelector('input');
   body_.append(micRow);
-  body_.append(checkRow('push-to-talk',
-    'transmit only while V is held down — replaces voice activation, so the ' +
-    'sensitivity floor below is not used while this is on. Release V and the end of your last word still goes ' +
-    'out: your mic cuts off 50 ms later (your voice is sent 50 ms behind you), within 5 ms, and the gold goes with ' +
-    'it. A synthesized voice is not keyed by V.',
-    pttMode(), (on) => setPttMode(on)));
-  const floorRow = micFloorRow();
+  const pttRow = checkRow('push-to-talk', pttHint(), pttMode(), (on) => setPttMode(on));
+  body_.append(pttRow);
+  const floorRow = micFloorRow(() => setHint(pttRow, pttHint()));
   body_.append(floorRow);
   const dimFloor = () => {
     const off = pttMode();
@@ -192,7 +213,7 @@ function paint(body) {
   {
     const row = checkRow('transmit UNGATED (voice gate unavailable)',
       'the noise gate could not be built on this device — checking this transmits your raw microphone, room noise and all',
-      ungatedConsent(), (on) => allowUngated(on));
+      ungatedConsent(), (on) => { allowUngated(on); setHint(floorRow, floorHint()); });
     row.style.display = gateUnavailable() ? '' : 'none';
     row.style.color = '#fa5';
     bus.on('voice-gate-unavailable', () => { row.style.display = ''; });

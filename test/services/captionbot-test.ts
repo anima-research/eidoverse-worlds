@@ -5,8 +5,8 @@
 //   A. segmentation — one caption per burst, t0/t1 on the burst's edges
 //      (media time), finals only;
 //   B. revision doctrine — a partial never becomes a caption; a revision
-//      before settle replaces; one after emission, once the segment has
-//      ended, is counted and dropped;
+//      before settle replaces; one after emission, segment open or ended,
+//      is counted and dropped;
 //   C. the stage cue labels the NEXT caption, not the ones already written;
 //   D. a segment is SEALED once its finals settle: a revision after that is
 //      counted and dropped, never a second caption, and the segment's own
@@ -33,6 +33,7 @@ import { framer } from '../../services/captionbot/sources.ts';
 import { Captioner, type Caption } from '../../services/captionbot/captioner.ts';
 import { ffmpegSource } from '../../services/captionbot/sources.ts';
 import { WorldClient } from '../../services/captionbot/world.ts';
+import { mintSession } from '../../shared/captions.js';
 import { EventEmitter } from 'node:events';
 import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -125,6 +126,31 @@ console.log('— B. revision doctrine —');
   check('partials with no final behind them never become a caption', out.length === 0, JSON.stringify(out));
 }
 
+{
+  const tap = new AudioTap(RATE), provider = new FakeProvider(() => {});
+  const cap = new Captioner({ rateHz: RATE, provider, settleMs: 30, hangoverMs: 300, onsetMs: 60 });
+  const out: Caption[] = []; cap.onCaption((c) => out.push(c)); tap.attach(cap);
+  const f = framer(tap); f.write(tone(400));
+  const say = (t: SttTranscript) => provider.sessions[0]?.fns.forEach((fn) => fn(t));
+  say({ utteranceId: 'u1', text: 'first words', final: true }); await sleep(90);
+  say({ utteranceId: 'u1', text: 'first words, revised', final: true }); await sleep(90);
+  const open = (cap as any).segment !== null;
+  f.write(silence(600)); f.end(); await sleep(60);
+  check('G2-077 a revision of an emitted line while its segment is still open is counted and dropped, never a second caption', open && out.length === 1 && out[0].text === 'first words' && cap.lateRevisions === 1, `open ${open}, ${JSON.stringify(out)}, ${cap.lateRevisions} late`);
+}
+
+{
+  const tap = new AudioTap(RATE), provider = new FakeProvider(() => {});
+  const cap = new Captioner({ rateHz: RATE, provider, settleMs: 30, hangoverMs: 300, onsetMs: 60 });
+  const out: Caption[] = []; cap.onCaption((c) => out.push(c)); tap.attach(cap);
+  const f = framer(tap); f.write(tone(400));
+  const say = (t: SttTranscript) => provider.sessions[0]?.fns.forEach((fn) => fn(t));
+  say({ utteranceId: 'u1', text: '  ', final: true }); await sleep(90);
+  say({ utteranceId: 'u1', text: 'the words after all', final: true }); await sleep(90);
+  f.write(silence(600)); f.end(); await sleep(60);
+  check('an empty final that settles is no caption, and a later final of the same utterance with words still is one', out.length === 1 && out[0].text === 'the words after all' && cap.lateRevisions === 0, `${JSON.stringify(out)}, ${cap.lateRevisions} late`);
+}
+
 console.log('— C. the stage cue —');
 {
   // The operator cues "Ra" at media time 0.9 s — after the first burst ended
@@ -193,7 +219,7 @@ console.log('— H. the world client, offline —');
   const dir = mkdtempSync(join(tmpdir(), 'captionbot-spool-'));
   const spool = join(dir, 'spool.jsonl');
   const logs: string[] = [];
-  const w = new WorldClient({ url: 'ws://127.0.0.1:1/ws', token: 't', world: 'w', actor: 'cap', screenId: 'cinema', spool, maxPending: 3, log: (m) => logs.push(m), agent: false });
+  const w = new WorldClient({ url: 'ws://127.0.0.1:1/ws', token: 't', world: 'w', actor: 'cap', screenId: 'cinema', spool, maxPending: 3, log: (m) => logs.push(m), agent: false, session: mintSession(new Date(Date.now() - 1000)) });
   for (let i = 1; i <= 5; i++) w.caption({ t0: i, t1: i + 0.5, text: `line ${i}` });
   check('the queue is bounded: 5 queued into a bound of 3 keeps the newest 3', w.pendingCount === 3 && w.overflow === 2, `pending=${w.pendingCount} overflow=${w.overflow}`);
   check('…out loud', logs.some((l) => /overflow: dropped the 1 oldest/.test(l)) && logs.filter((l) => /overflow/.test(l)).length === 2, JSON.stringify(logs));
@@ -308,6 +334,21 @@ console.log('— M. the join line: the captioners hint keeps the screen\'s exist
   const joined = logs.find((l) => /^joined/.test(l)) ?? '';
   check('not a captioner yet: the hint lists the existing captioner AND me, so the set keeps the first', /value: \{ids: \["keeper", "cap-1"\]\}/.test(joined) && /NOT one of cinema's captioners/.test(joined) && /screen cinema present/.test(joined), joined);
   (w as any).halted = 'x';
+}
+
+console.log('— N. a hello refusal stops the redial, and a later connect() starts fresh —');
+{
+  let refuse = true, joins = 0; const logs: string[] = []; const refusals: string[] = [];
+  const fake = Bun.serve({ port: 0, fetch: (req, s) => (s.upgrade(req) ? undefined : new Response('ws only', { status: 400 })),
+    websocket: { message(ws, m) { if (JSON.parse(String(m))?.type !== 'join') return; joins++;
+      if (refuse) ws.send(JSON.stringify({ type: 'refused', code: 'update-required', need: { dialect: 'eidoverse', v: 999 } })); ws.close(4005, 'bye'); } } });
+  const w = new WorldClient({ url: `ws://127.0.0.1:${fake.port}/ws`, token: 't', world: 'w', actor: 'cap', screenId: 'cinema', log: (m) => logs.push(m), agent: false, onRefused: (why) => refusals.push(why) });
+  w.connect(); await sleep(2500);
+  const first = { joins, refusals: refusals.length };
+  refuse = false; w.connect(); await sleep(2200);
+  w.close(); fake.stop(true);
+  check('G3-091 a refused hello: one join, onRefused once with the words, no redial', first.joins === 1 && first.refusals === 1 && /update the client/.test(refusals[0] ?? ''), JSON.stringify(first));
+  check('…and a later connect() is not taken for refused: its close redials', refusals.length === 1 && joins >= 3, JSON.stringify({ joins, refusals: refusals.length, logs: logs.slice(-3) }));
 }
 
 console.log(`\n${pass} ok, ${fail} failed`);

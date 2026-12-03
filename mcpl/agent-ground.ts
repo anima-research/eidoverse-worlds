@@ -73,14 +73,20 @@ export class AgentGround {
   terrainRev = 0;
   navTerrainRev = 0;
   pendingTerrain: { args: any; rev: number; grid: string } | null = null;
+  /** A terrain whose terrain.js read failed: tick() builds it again at `at`, the wait doubling to a minute. */
+  terrainRetry: { args: any; rev: number; at: number; wait: number } | null = null;
   async buildTerrain(args: any) {
     const rev = ++this.terrainRev;
-    if (!this.terrainSrc) {
+    if (!this.terrainSrc) try {
       const r = await fetch(`${this.a.httpBase}/library/eidoverse/terrain.js`, { signal: AbortSignal.timeout(WORLD_READ_MS) });
       if (!r.ok) throw new Error(`terrain.js: HTTP ${r.status}`);
       const src = await r.text();
       (0, eval)(src);
       this.terrainSrc = src;
+    } catch (e) {
+      const wait = Math.min(60_000, (this.terrainRetry?.wait ?? 1000) * 2);
+      if (rev === this.terrainRev) this.terrainRetry = { args, rev, at: Date.now() + wait, wait };
+      throw e;
     }
     const shape = shapeParams(args);
     if (shape?.heightmap) {
@@ -98,7 +104,7 @@ export class AgentGround {
     }
     if (rev !== this.terrainRev) return;
     if (this.a.closed) return;
-    this.pendingTerrain = null;
+    this.pendingTerrain = null; this.terrainRetry = null;
     const flat = flatHeightOf(args);
     const t = flat !== null ? { heightAt: () => flat } : (globalThis as any).makeTerrain({ ...args, layers: [] });
     this.terrain = shape ? { heightAt: shapedHeightAt(t.heightAt, args) } : t;
@@ -121,7 +127,7 @@ export class AgentGround {
   }
   /** The world's terrain is gone: back on the level floor. A build still on its way commits nothing. */
   dropTerrain() {
-    this.terrainRev++; this.pendingTerrain = null;
+    this.terrainRev++; this.pendingTerrain = null; this.terrainRetry = null;
     if (!this.terrain) return;
     this.terrain = null; this.navTerrainRev++;
     void setHeightField((x, z) => this.a.heightAt(x, z));
@@ -283,6 +289,13 @@ export class AgentGround {
     void p.finally(() => this.supportPending.delete(p));
   }
 
+  private openPosed(id: string, e: Entity | undefined): Entity | undefined {
+    const o = (e as any)?.openable;
+    if (!e || !o || typeof o !== "object" || o.open !== true || o.part || this.a.mounts.has(id)) return e;
+    const f = this.a.eff(id, this.a.serverNow());
+    return f.ok ? { ...e, pos: f.pos, yaw: f.yaw, q: f.quat } : e;
+  }
+
   private hasActiveMotion(e: Entity | undefined): boolean {
     if (!e) return false;
     for (const [k, v] of Object.entries(recordComponents(e))) {
@@ -349,7 +362,7 @@ export class AgentGround {
     if (this.hasActiveMotion(before) || this.a.mounts.has(id)) { this.dropSupport(id); return; }
     if (collisionElsewhere(before)) { this.dropSupport(id); await this.meshFor(before.model); return; }
     const [g, mesh] = await Promise.all([this.geomFor(before.model), this.meshFor(before.model)]);
-    const e = this.a.entities.get(id);
+    const e = this.openPosed(id, this.a.entities.get(id));
     const askAgain = () => { if (!g && this.geomRefused.has(before.model)) this.retrySupport(id, before.model, tries); };
     if (!e || e.model !== before.model || this.a.closed) return;
     if (!g && !mesh) { const had = this.supportFit.get(id); if (had?.model !== e.model || had.place !== placeKey(e)) this.dropSupport(id); askAgain(); return; }

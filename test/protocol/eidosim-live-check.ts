@@ -97,7 +97,7 @@ function shoot(W, who = "vic", v = [0, -1, 6]) {   // a visitor throws crate-1 a
   ok(made.every(Boolean) && onDoor.ok && onWall.ok && Array.isArray(ballS) && ballS.length === 0,
     "K7 a door or a wall laid flat has its top as a surface (a bell goes on it); a ball on its side still offers none", { made, door: onDoor.ok ?? onDoor.refused, wall: onWall.ok ?? onWall.refused, ball: ballS }); }
 // K8, K9 (review r6): a socket's rotation is written unit (it was rounded only: 0.707); a thing laid down offers its
-// levels bottom to top with no face buried under its own parts, so the default (the last) is its top and has room
+// levels bottom to top, so the default (the last) is its top
 { const root4 = fs.mkdtempSync(root + "/r6-") + "/"; let now = 1800000000000; const dir = root4 + "w/"; fs.mkdirSync(dir);
   const w = openLive(dir, "w", { now: () => now, custodyFile: root4 + "custody.json", nameOf: () => null, kindOf: () => "human" });
   const c = (a, v, args = {}, step = 1000) => { now += step; return request(w, a, v, args); };

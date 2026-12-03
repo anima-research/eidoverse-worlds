@@ -1,4 +1,4 @@
-import { evalWholeMotion, qMul, qApply, qAxisAngle, yawOfQuat } from "../shared/motioneval.js";
+import { evalWholeMotion, openPose, qMul, qApply, qAxisAngle, yawOfQuat } from "../shared/motioneval.js";
 import { seatGateCore, applySeatCorrection } from "../shared/seatcore.js";
 
 export type EffectiveView = {
@@ -53,6 +53,22 @@ export const partHint = (why: string) => (why.includes(PART_UNAVAILABLE)
 const socketOf = (e: { comp?: Record<string, any> } | undefined) => {
   const s = e?.socket; return s && typeof s === "object" && !Array.isArray(s) ? s : undefined; };
 
+type Swing = { ok: true; pos: number[]; quat: number[]; yaw: number; moving: string | null } | { ok: false; why: string };
+const ownSwing = (e: any, base: { pos: number[]; yaw: number; q?: number[] }, s3: number[], nowMs: number): Swing | null => {
+  const pv = e?.pivot?.pos; const pivot = Array.isArray(pv) && pv.length === 3 ? pv : null;
+  const motion = e?.motion;
+  if (motion && motion.type != null) {
+    const r = evalWholeMotion({ ...base, ...(pivot ? { pivot: pivot.map((v: number, i: number) => v * s3[i]) } : {}) }, motion, nowMs);
+    if (!r.ok) return { ok: false, why: r.why };
+    return { ok: true, pos: r.pos, quat: r.quat, yaw: r.yaw, moving: typeof motion.part !== "string" ? String(motion.type) : null };
+  }
+  const o = e?.openable;
+  if (!o || typeof o !== "object" || Array.isArray(o) || o.open !== true || o.part || e.livePose) return null;
+  const p = openPose(base, o, 1, pivot ?? [0, 0, 0], s3);
+  if (!fin3(p.pos) || !fin4(p.q)) return { ok: false, why: "openable produced a non-finite transform" };
+  return { ok: true, pos: p.pos, quat: p.q, yaw: yawOfQuat(p.q), moving: null };
+};
+
 export function effectiveWorldTransform(
   id: string, view: EffectiveView, nowMs: number, maxDepth = 8,
 ): Effective {
@@ -86,9 +102,16 @@ function resolve(id: string, view: EffectiveView, nowMs: number, depth: number, 
     if (rawQ && !rawQ.every(Number.isFinite)) return { ok: false, why: "non-finite mount rotation", link: id };
     const ownScale = e?.scale ?? 1;
     if (!Number.isFinite(ownScale)) return { ok: false, why: "non-finite scale", link: id };
+    const own3 = e ? scale3Of(e, ownScale) : [1, 1, 1];
+    let off: number[] = rawOff, localQ = rawQ ?? qAxisAngle([0, 1, 0], rawYaw), moving = parent.moving;
+    if (!isBody) {
+      const sw = ownSwing(e, { pos: rawOff, yaw: rawYaw, q: localQ }, own3, nowMs);
+      if (sw && !sw.ok) return { ok: false, why: sw.why, link: id };
+      if (sw) { off = sw.pos; localQ = sw.quat; moving = sw.moving ?? parent.moving; }
+    }
 
     const PL = parent.lin ?? linQS(parent.quat, parent.scale3);
-    const d = applyM(PL, rawOff);
+    const d = applyM(PL, off);
     let pos: [number, number, number] = [parent.pos[0] + d[0], parent.pos[1] + d[1], parent.pos[2] + d[2]];
     let seat: { state: "profiled" | "approximate"; reason?: string } | undefined;
     if (isBody) {
@@ -101,7 +124,6 @@ function resolve(id: string, view: EffectiveView, nowMs: number, depth: number, 
         else seat = { state: "approximate", reason: "non-finite correction" };
       } else seat = { state: "approximate", reason: g.reason };
     }
-    const localQ = rawQ ?? qAxisAngle([0, 1, 0], rawYaw);
     const quat = qMul(parent.quat, localQ) as [number, number, number, number];
     const yaw = yawOfQuat(quat);
     if (!fin3(pos) || !Number.isFinite(yaw)) return { ok: false, why: "composed transform is non-finite", link: id };
@@ -109,11 +131,10 @@ function resolve(id: string, view: EffectiveView, nowMs: number, depth: number, 
     const sp = (i: number, j: number) => ax[i][0] * ax[j][0] * parent.scale3[0] + ax[i][1] * ax[j][1] * parent.scale3[1] + ax[i][2] * ax[j][2] * parent.scale3[2];
     const big = Math.max(...parent.scale3.map(Math.abs));
     const sheared = !!e && [[0, 1], [0, 2], [1, 2]].some(([i, j]) => Math.abs(sp(i, j)) > 1e-6 * big);
-    const own3 = e ? scale3Of(e, ownScale) : [1, 1, 1];
     const scale3: [number, number, number] = [sp(0, 0) * own3[0], sp(1, 1) * own3[1], sp(2, 2) * own3[2]];
     if (!fin3(scale3)) return { ok: false, why: "non-finite scale", link: id };
     const lin = mulM(PL, linQS(localQ, own3));
-    return { ok: true, pos, yaw, quat, scale: parent.scale * ownScale, scale3, moving: parent.moving, ...(seat ? { seat } : {}), ...(sheared || parent.sheared ? { sheared: true } : {}), lin };
+    return { ok: true, pos, yaw, quat, scale: parent.scale * ownScale, scale3, moving, ...(seat ? { seat } : {}), ...(sheared || parent.sheared ? { sheared: true } : {}), lin };
   }
 
   if (!e) return { ok: false, why: "unknown id (not a thing, and not mounted)", link: id };
@@ -124,16 +145,10 @@ function resolve(id: string, view: EffectiveView, nowMs: number, depth: number, 
   const scale3 = scale3Of(e, scale);
   if (!fin3(scale3)) return { ok: false, why: "non-finite folded transform", link: id };
 
-  const motion = e?.motion;
-  if (motion && motion.type != null) {
-    const pv = (e as any)?.pivot?.pos; const s3 = Array.isArray((e as any).scale3) ? (e as any).scale3 : [scale, scale, scale];
-    const r = evalWholeMotion({ pos: e.pos, yaw: yaw0, ...(fin4(e.q) ? { q: e.q } : {}), ...(Array.isArray(pv) && pv.length === 3 ? { pivot: pv.map((v: number, i: number) => v * s3[i]) } : {}) }, motion, nowMs);
-    if (!r.ok) return { ok: false, why: r.why, link: id };
-    const rootMoved = typeof motion.part !== "string";
-    return { ok: true, pos: r.pos as [number, number, number], yaw: r.yaw,
-      quat: r.quat as [number, number, number, number], scale, scale3,
-      moving: rootMoved ? String(motion.type) : null };
-  }
+  const sw = ownSwing(e, { pos: e.pos, yaw: yaw0, ...(fin4(e.q) ? { q: e.q } : {}) }, scale3, nowMs);
+  if (sw && !sw.ok) return { ok: false, why: sw.why, link: id };
+  if (sw) return { ok: true, pos: sw.pos as [number, number, number], yaw: sw.yaw,
+    quat: sw.quat as [number, number, number, number], scale, scale3, moving: sw.moving };
 
   const leased = fin4(e.livePose?.q) ? e.livePose.q as [number, number, number, number] : null;
   const stored = fin4(e.q) ? [e.q[0], e.q[1], e.q[2], e.q[3]] as [number, number, number, number] : null;
