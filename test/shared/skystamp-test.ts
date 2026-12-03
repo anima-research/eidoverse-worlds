@@ -9,6 +9,8 @@ import "../harness/fixture-ids.ts";
 import { scratchWorld } from "../harness/scratchworld.ts";
 import { makeReplica, wireState } from "../../shared/protocol/replica.js";
 import { effectiveSky } from "../../shared/forecast.js";
+import { WorldAgent } from "../../mcpl/agent.ts";
+import { noWorldUrl } from "../harness/no-world.ts";
 
 let pass = 0, fail = 0;
 const check = (name: string, ok: boolean, detail: unknown = "") => {
@@ -35,6 +37,29 @@ check("the forecast is live from that value (so the stamp is what names it)", ef
   const wetGot = r.ingest(JSON.parse(JSON.stringify(W.entries().slice(at2))), at2);
   check("a clock write is named as both the sky's and the clock's last change", set?.ok === true && !!setGot.clock && setGot.clock?.seq === setGot.sky?.seq, setGot);
   check("a weather write is the sky's last writer but not the clock's", wet?.ok === true && Number.isInteger(wetGot.sky?.seq) && wetGot.clock === undefined, wetGot); }
+// G3-003 on the agent's own wiring (mcpl/agent.ts: its snapshot and its log messages, through its socket handler): a weather
+// write after a clock with an uneven rate and hours leaves look()'s effectiveClock naming the clock's entry
+{ const RealWS = globalThis.WebSocket;
+  class FakeWS { readyState = 1; onopen: any; onclose: any; onmessage: any; onerror: any; send() {} close() {} }
+  (globalThis as any).WebSocket = FakeWS;
+  const ag: any = new WorldAgent({ url: noWorldUrl(), name: "watcher", world: "skystamp" });
+  ag.connect().catch(() => {});
+  (globalThis as any).WebSocket = RealWS;
+  const base = W.entries().length - 1;
+  await ag.ws.onmessage({ data: JSON.stringify({ type: "snapshot", present: [], dialect: "eidoverse-log", v: 4, state: wireState(W.state()), seq: base }) });
+  const deliver = async (from: number) => { await ag.ws.onmessage({ data: JSON.stringify({ type: "log", from, entries: W.entries().slice(from) }) }); };
+  const c0 = W.entries().length;
+  const set = W.send({ verb: "sky", args: { hours: 6.37, rate: 17.5 } });
+  await deliver(c0);
+  const w0 = W.entries().length;
+  const wet = W.send({ verb: "weather", args: { weather: "rain" } });
+  await deliver(w0);
+  ag.look();
+  const ck = ag.worldInfo?.sky?.effectiveClock;
+  check("the agent's own log handling: after a weather write, look()'s effectiveClock names the clock's entry (rate 17.5, hours 6.37)",
+    set?.ok === true && wet?.ok === true && ag.replica?.active && ck?.mode === "rated" && ck?.rate === 17.5 && ck?.seq >= c0 && ck?.seq < w0 && ag.senses.skyStamp?.seq >= w0,
+    { ck, stamp: ag.senses.skyStamp, c0, w0 });
+  ag.close?.(); }
 // SWEEP-3 S1: the sky stores its system (the basic sky for weak GPUs) and its colours again; an unknown system is refused
 { const sk = W.send({ verb: "sky", args: { system: "skymesh", colors: { cloud: [1, 0.72, 0.55], star: [1, 0.8, 0.6] } } });
   const c = W.state().entities["@world"]?.c.sky;
