@@ -25,11 +25,14 @@ const { check, na, done } = checker();
 // ?xr=1 forces WebGL, software-rendered on a GPU-less host: every pixel costs, and no row reads one
 const { browser, page } = await launchBrowser({ viewport: { width: 320, height: 180 } });
 const noGL = await noWebGL2(page);
-if (noGL) {
+if (noGL && process.platform === 'win32') {   // windows-latest's gap, as in xr-headset-entry-probe: every row is n/a, with the reason
   na('xr-confirm (every row: an ?xr=1 boot)', `${noGL}: an ?xr=1 boot forces WebGL 2, so nothing here can run`);
   console.log(`OPTIONAL xr-confirm: n/a: ${noGL}`);   // run.ts lists it under "optional, not run"
   await browser.close(); done(` (${noGL})`);
 }
+// Linux and macOS have the context: losing it there is a FAIL, so the gate can't pass this suite with zero rows
+check('H0 precondition: this host gives a page the WebGL 2 context an ?xr=1 boot forces', !noGL, noGL);
+if (noGL) { await browser.close(); done(); }
 const world = await ownedWorld({ owner: 'askprobe', env: { TRUST_NAMES: '1' } });   // the page owns staging: it may build, lock and close the door
 const pg = await page();
 await iwerInit(pg, { cloud: 'off' });   // the sky guard: no cloud bake, whose shaders stall a software-rendered loop for minutes
