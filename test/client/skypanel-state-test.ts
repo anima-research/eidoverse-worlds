@@ -247,6 +247,23 @@ S.reply = { ok: true };
   b.remove();
 }
 S.reply = { ok: true };
+// bot 7 of cad74b399's review: only the latest write's reply may label ✓. Each reply is held, then answered in the order named
+for (const [what, order] of [["an earlier write's ok while the later one is still in flight", "A"], ["an earlier write's ok after the later one's refusal", "BA"]] as const) {
+  const b = fresh();
+  const sl = b.querySelector('input[type="range"]') as HTMLInputElement;
+  const held: Record<string, (r: unknown) => void> = {};
+  const hold = (k: string) => new Promise((r) => { held[k] = r; });
+  sl.value = "4"; sl.dispatchEvent(new Event("input"));
+  const btn = b.querySelector("button.dirty") as HTMLButtonElement;
+  S.reply = hold("A"); btn.click();
+  sl.value = "6"; sl.dispatchEvent(new Event("input")); S.reply = hold("B"); btn.click();
+  const answer = { A: { ok: true, act: 1 }, B: { ok: false, refused: { code: "rights", reason: "no" } } } as Record<string, unknown>;
+  for (const k of order) { held[k](answer[k]); await pause("one macrotask: that reply's handler", 0); }
+  check(`bot 7 ${what} doesn't read ✓ logged`, btn.textContent !== "✓ logged" && (order === "A" || btn.classList.contains("dirty")), `${btn.textContent} dirty=${btn.classList.contains("dirty")}`);
+  held.B?.(answer.B); await pause("one macrotask", 0);
+  b.remove();
+}
+S.reply = { ok: true };
 
 console.log(`\n${pass} passed, ${fail} failed\n`);
 process.exit(fail ? 1 : 0);
