@@ -462,8 +462,10 @@ const forkersCopying = new Set<string>();
  *  ({world, name, seq, head}), holding a copy of the source's current state. Built in a hidden directory and renamed into
  *  place only once its state equals the source's, so a failed fork leaves nothing. Chat history isn't copied: the
  *  source's log stays the record, and the fork links to it. Resolves, never rejects; it yields to the event loop between
- *  acts, so the copy is of the source as it stood when the fork began. One fork at a time per forker. */
-export async function forkWorld(src: WorldLog, to: string, forker: string): Promise<{ ok: true; worldId: string; things: number; acts: number; importedRoles: number } | { ok: false; err: string }> {
+ *  acts, so the copy is of the source as it stood when the fork began. One fork at a time per forker.
+ *  `stillMay`: the caller's own re-check, asked just before the rename (the world-fork handler's: the world wasn't reset, and
+ *  the forker still owns it and isn't banned from it or from the server); "reset" or "denied" refuses the fork. */
+export async function forkWorld(src: WorldLog, to: string, forker: string, opts: { stillMay?: () => "reset" | "denied" | null } = {}): Promise<{ ok: true; worldId: string; things: number; acts: number; importedRoles: number } | { ok: false; err: string }> {
   if (!WORLD_NAME_RE.test(to)) return { ok: false, err: `bad world name "${to}" — letters, digits, - and _ only` };
   if (to === src.name) return { ok: false, err: "a world can't be copied onto itself" };
   const dest = path.join(WORLDS_DIR, to);
@@ -489,7 +491,9 @@ export async function forkWorld(src: WorldLog, to: string, forker: string): Prom
     if (!(await sameState(w.state(), st, skip))) throw new Error("the copy doesn't match the source (nothing was kept)");
     if (src.live.entries.slice(at + 1).some((e: Any) => e?.kind === "redaction"))
       throw new Error("this world had something redacted while the fork was copying it. No fork was created, because the fork would still hold the redacted content. Fork the world again");
-    if (!isOwner(roleIn(src.live.state(), forker, { anon: directoryFor(WORLDS_DIR).entry(forker)?.kind === "anon" })) || isBanned(src.live, forker))
+    const gone = opts.stillMay?.() ?? null;
+    if (gone === "reset") throw new Error("this world was reset while it was being copied, so no fork was created");
+    if (gone === "denied" || !isOwner(roleIn(src.live.state(), forker, { anon: directoryFor(WORLDS_DIR).entry(forker)?.kind === "anon" })) || isBanned(src.live, forker))
       throw new Error("while this world was being copied, you stopped being one of its owners. Only an owner can fork a world, so no fork was created");
     if (fs.existsSync(dest)) throw new Error(`the name "${to}" was taken during the copy, so no fork was created. Pick another name`);
     fs.renameSync(tmp, dest); syncDir(WORLDS_DIR);
