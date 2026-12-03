@@ -11,7 +11,6 @@ const micLive = () => {
 import { bus, warnRarely } from '../base.js';
 import { ttsSection } from './ttsrow.js';
 import { micOn, toggleMic, roomHears, micDeviceLevel, muteReason } from './micstate.js';
-import { CONFIG } from '../base.js';
 
 function ensureCss() { }
 
@@ -166,7 +165,7 @@ function paint(body) {
   const micRow = checkRow('microphone',
     'transmit your voice — the mic glyph beside the HUD is this same switch',
     micLive(), async () => {
-      const on = await toggleMic(CONFIG.name);
+      const on = await toggleMic();
       bus.emit('audio:mic', on);
     });
   _sync.mic = micRow.querySelector('input');

@@ -534,7 +534,7 @@ if (typeof window !== 'undefined') window.setVoice = setVoice;
         if (typeof window.__sfuMic === 'function') {
           if (!window.__sfuMicOn?.()) await window.__sfuMic();
         } else if (!micOn()) {
-          await toggleMic(CONFIG.name);
+          await toggleMic();
         }
         console.log('[voice] TTS wiring complete');
       })
