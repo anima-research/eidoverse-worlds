@@ -139,6 +139,11 @@ function armed({ live = () => true, visible = () => true } = {}) {
 { const r = armed({ visible: (dt) => dt > 60000 });   // a hidden session's frames keep coming: the backstop doesn't fire, the frames don't count
   r.run(60000, 100);
   check("B3c a hidden session with frames: no leave by either path while it is hidden (60 s)", r.leaves.length === 0, r.leaves); }
+{ const r = armed({ visible: (dt) => dt > 60000 });   // hidden at the monitor, on a runtime that draws no frames while hidden
+  r.run(60000);
+  check("B3d a hidden session with no frames at all: the backstop doesn't leave while it is hidden (60 s)…", r.leaves.length === 0 && r.timers.size === 1, r.leaves);
+  r.run(24900);
+  check("B3e …and once visible, still no frame: it leaves by the backstop, 25 s after it became visible", r.leaves.length === 0 && (r.run(100), r.leaves.length === 1) && r.leaves[0].how === 'stalled' && r.leaves[0].s === 85, r.leaves); }
 { const t0 = 1e6, w = makePoseWatch({ t0 });   // the reviewer's simulation: one poseless frame, then a 26 s main-thread block
   w.tick(false, t0 + 100);
   const v1 = w.stalled(t0 + 26100);            // the overdue interval runs first, before any frame
