@@ -393,6 +393,17 @@ const parts = {
     await settledR('a5', 'A5: the text question answered').catch(() => {});
     check('A5 a headset text question with max 3: four VR keys type three letters, and the answer is those', a5typed === 'hix' && (await R('a5')) === 'hix', JSON.stringify({ typed: a5typed, words: await R('a5') }));
 
+    // A6 (#386 review, auto-review 4): Escape on a keyboard in the headset question's text field (focused as it opens) is
+    // the question's Cancel, as Escape on its buttons is; held in the field, it was swallowed and the question stayed
+    await pg.evaluate(async () => globalThis.__px.track('a6', (await import('./lib/edit/confirmcenter.js')).askCenter({ title: 'Escape me', value: 'kept' })));
+    await asked(/Escape me/, 'A6: the text question is on the ask quad');
+    await S('A6: its field has the focus', () => document.activeElement === globalThis.__px.input());
+    await pg.keyboard.press('Escape');
+    const a6 = await settledR('a6', 'A6: Escape answers the text question').then(() => R('a6'), () => 'unsettled');
+    const a6open = await askTitle();
+    if (a6 === 'unsettled') { await pg.evaluate(() => globalThis.__px.press(/^cancel$/i)); await settledR('a6', 'A6: answered by its Cancel').catch(() => {}); }
+    check('A6 Escape in the headset text field dismisses the question (null), as its Cancel does', a6 === null && a6open === null, JSON.stringify({ a6, a6open }));
+
     // Q1 (review #359 17): a headset chooseCenter answers with the choice's own value, as the desk card does (1, not "1")
     await pg.evaluate(async () => globalThis.__px.track('q1', (await import('./lib/edit/confirmcenter.js')).chooseCenter({ title: 'Which kind', choices: [{ v: 1, label: 'one' }, { v: true, label: 'yes' }], cancel: 0 })));
     await asked(/Which kind/, 'Q1: the question is on the ask quad');

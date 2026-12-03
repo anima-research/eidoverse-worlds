@@ -24,7 +24,9 @@ function paintFrame() {
     if (q.input.max != null) inp.maxLength = q.input.max;   // null: no limit
     inp.placeholder = q.input.placeholder; inp.value = q.input.value;
     inp.addEventListener('input', () => { q.input.value = inp.value; });
-    inp.addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); if (!e.repeat) answer(q, q.choices.findIndex((c) => c.v === 'ok'), e); } });
+    inp.addEventListener('keydown', (e) => { e.stopPropagation();
+      if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); if (!e.repeat) answer(q, q.choices.findIndex((c) => c.v === 'ok'), e); }
+      else if (e.key === 'Escape') { e.preventDefault(); if (!e.repeat && pending === q) settle(q.cancel); } });
     api.body.appendChild(inp);
   }
   const row = document.createElement('div'); row.className = 'ask-row';
