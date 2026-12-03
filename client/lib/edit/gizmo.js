@@ -98,11 +98,12 @@ function onChange() {
   }
   reindexCollider(attachedId); refreshOutline();
   const now = performance.now();
-  if (now - lastSent >= 66) {
-    lastSent = now; const p = obj.position; const q = obj.quaternion;
-    // yaw for older peers (the heading), q for everyone who reads it
-    sendDrag(attachedId, [p.x, p.y, p.z], new THREE.Euler().setFromQuaternion(q, 'YXZ').y, [q.x, q.y, q.z, q.w], { scale: obj.scale.toArray() });   // the scale tool's size too (G3-029)
-  }
+  if (now - lastSent >= 66) { lastSent = now; streamPose(attachedId, obj); }
+}
+function streamPose(id, obj, end = false) {
+  const p = obj.position; const q = obj.quaternion;
+  // yaw for older peers (the heading), q for everyone who reads it
+  sendDrag(id, [p.x, p.y, p.z], new THREE.Euler().setFromQuaternion(q, 'YXZ').y, [q.x, q.y, q.z, q.w], { scale: obj.scale.toArray(), end });   // the scale tool's size too (G3-029)
 }
 function hotspots(box) {
   const [lo, hi] = box; const mid = [0, 1, 2].map((i) => (lo[i] + hi[i]) / 2); const out = [['centre', mid]];
@@ -137,7 +138,8 @@ function endDrag() {
   const pose = { pos: obj.position.toArray(), q: [o.x, o.y, o.z, o.w], scale: obj.scale.toArray() };
   const set = viaProxy && mode !== 'move' ? { ...poseEdits(rec, id, 'move', pose), ...poseEdits(rec, id, mode, pose) } : poseEdits(rec, id, mode, pose);
   const { ops, errors } = editOps(rec, id, set);
-  if (errors.length || !ops.length) { start = null; return; }
+  if (errors.length || !ops.length) { start = null; bus.emit('pose-revert', { id }); streamPose(id, obj, true); return; }
+  streamPose(id, obj, true);
   const what = `${controls.mode === 'translate' ? 'move' : controls.mode === 'rotate' ? 'turn' : 'size'} ${id}`;
   const base = start.comps ? { [id]: start.comps } : null; start = null;
   bus.emit('gizmo-release', { id, ops });

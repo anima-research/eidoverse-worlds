@@ -236,6 +236,22 @@ try {
       await waitDisk(() => seen.some((m) => m.id === box && !m.end && Array.isArray(m.scale) && Math.abs(m.scale[0] - 1.5) < 1e-3), 3000), seen.slice(-2));
     await evalJson(`(() => { globalThis.__gizmo().controls.dispatchEvent({ type: 'dragging-changed', value: false }); return true; })()`);
     check("SD-G2 …its release is ONE set of the box's transform", await waitDisk(() => myActs().length === n0 + 1 && myActs().at(-1).e.verb === "set" && myActs().at(-1).e.body?.args?.id === box), myActs().slice(n0).map((x) => x.e.body?.args));
+    const logged = () => evalJson(`import('/lib/edit/inspect.js').then((m) => [].concat(m.foldRecord('${box}')?.scale ?? null)[0])`);
+    check("SD-G3 (setup) this viewer has folded the ×1.5", await waitFor(`import('/lib/edit/inspect.js').then((m) => Math.abs([].concat(m.foldRecord('${box}')?.scale)[0] - 1.5) < 1e-3)`), await logged());
+    n0 = myActs().length; seen.length = 0;
+    await evalJson(`(() => { const c = globalThis.__gizmo().controls; c.dispatchEvent({ type: 'dragging-changed', value: true });
+      c.object.scale.multiplyScalar(1.5); c.dispatchEvent({ type: 'objectChange' }); c.object.scale.divideScalar(1.5); c.dispatchEvent({ type: 'objectChange' });
+      c.dispatchEvent({ type: 'dragging-changed', value: false }); return true; })()`);
+    const lastOf = () => seen.filter((m) => m.id === box).at(-1);
+    check("SD-G3 (setup) Bob saw the mid-drag ×2.25", await waitDisk(() => seen.some((m) => m.id === box && Math.abs(m.scale?.[0] - 2.25) < 1e-3), 3000), seen.slice(-2));
+    check("SD-G3 a drag back to the logged size inside the 66 ms throttle ends with Bob at ×1.5 (the release's own sample: setting the unchanged transform repaints nothing)",
+      await waitDisk(() => lastOf()?.end === true && Math.abs(lastOf().scale?.[0] - 1.5) < 1e-3, 3000), { last: lastOf(), acts: myActs().slice(n0).map((x) => x.e.body?.args) });
+    n0 = myActs().length; seen.length = 0;
+    await evalJson(`(() => { const c = globalThis.__gizmo().controls; c.dispatchEvent({ type: 'dragging-changed', value: true });
+      c.object.scale.multiplyScalar(NaN); c.dispatchEvent({ type: 'objectChange' }); c.dispatchEvent({ type: 'dragging-changed', value: false }); return true; })()`);
+    check("SD-G4 a drag that can't be written (a size that isn't a number) ends with Bob and this viewer back at ×1.5, and writes nothing",
+      await waitDisk(() => lastOf()?.end === true && Math.abs(lastOf().scale?.[0] - 1.5) < 1e-3, 3000) && Math.abs((await sx()) - 1.5) < 1e-3 && myActs().length === n0,
+      { last: lastOf(), here: await sx(), acts: myActs().slice(n0).map((x) => x.e.body?.args) });
 
     // SD-M: the mesh drag. The box alone is in this viewer's view for it (myview.js isolate: the others aren't drawn or
     // clickable, so the press can land only on the box), at a point on its mesh, on the canvas, with no gizmo handle hot
