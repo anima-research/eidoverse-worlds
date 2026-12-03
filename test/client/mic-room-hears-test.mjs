@@ -278,7 +278,7 @@ net.myRights = { role: 'member', muted: { channels: ['voice'], until: null } }; 
 t('mic off under a moderator\'s voice mute, speech-to-text on: turning the mic on won\'t let the room hear it, but captions would post',
   !!(await tryUntil('mic off, voice-muted tooltip', () => /^mic off — and a moderator has muted your voice here: turning the mic on won't let the room hear it, but your speech-to-text captions would post\n/.test(tip()))), tip());
 t('the mic tooltip says mic and hearing on/off are visible to everyone in this world, on and off (docs/reference/POSE-WIRE.md)',
-  /visible to everyone in this world/.test(micTitle) && /visible to everyone in this world/.test(tip()), `on="${micTitle}" off="${tip()}"`);
+  /mic and hearing on\/off are visible to everyone in this world/.test(micTitle) && /mic and hearing on\/off are visible to everyone in this world/.test(tip()), `on="${micTitle}" off="${tip()}"`);
 net.myRights = { role: 'member' }; bus.emit('your-rights', net.myRights);
 document.querySelector('#micbtn').click();
 const clickedOn = !!(await tryUntil('a click on the HUD mic turns it on', () => !slashed() && !/^mic off/.test(tip())));
