@@ -1119,6 +1119,18 @@ t('the gate built again: both hints are the gated lane\'s again (the marker keep
   md.getUserMedia = gum;
   t('the synth fallback\'s generator rebuilt with the mic still wanted: the new synth track is published, the mic intent stays on, and the device is not asked for again',
     !!first && !!next && sfu.sfuMicWanted() === true && asks === 0, `first=${!!first} next=${!!next} wanted=${sfu.sfuMicWanted()} asks=${asks}`);
+  // #440 round 2 (bot 1): rebuilt again while that republish is still putting its track on the sender: the newest track wins
+  const sender = pc.tx[0].sender, replace = sender.replaceTrack;
+  let letGo; const gate = new Promise((r) => { letGo = r; });
+  sender.replaceTrack = async function (t) { await gate; return replace.call(this, t); };
+  vsrc.notifySynthTrackChanged(mkTrack('ignored'));
+  await tryUntil('the republish is waiting on the sender', () => synthTracks.at(-1) !== next || undefined, { ms: 3000 });
+  vsrc.notifySynthTrackChanged(mkTrack('ignored'));
+  sender.replaceTrack = replace; letGo();
+  const newest = await tryUntil('the newest synth track is on the sender', () => (synthTracks.length && sender.track === synthTracks.at(-1) && synthTracks.at(-1) !== next) ? synthTracks.at(-1) : undefined, { ms: 3000 });
+  const published = await tryUntil('a track published for each rebuild', () => (synthTracks.length - 1 - synthTracks.indexOf(next) >= 2 && sender.track === synthTracks.at(-1)) || undefined, { ms: 3000 });
+  t('the synth rebuilt twice, the second time during the first republish: each rebuild is published and the sender ends on the newest',
+    !!newest && !!published && sfu.sfuMicWanted() === true, `after next: ${synthTracks.length - 1 - synthTracks.indexOf(next)} new tracks, on sender #${synthTracks.indexOf(sender.track)}`);
   synthOn = false; gumFails = false;
   await sfu.sfuMic(true); negotiated(pc);
 }
