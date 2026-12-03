@@ -1,15 +1,20 @@
 import { bus } from '../base.js';
+import { chooseCenter } from '../edit/confirmcenter.js';   // the house question: the centre card, or the ask quad in a headset
 
 const KEY = 'eido.audio.prefs';
 const DEFAULTS = { recvVoice: false, volVoices: 1, volWorld: 1, volTts: 1, sttConsent: null,
   micFloor: 0.12,
   pttMode: false };
 
-let prefs = { ...DEFAULTS };
-try {
-  const raw = localStorage.getItem(KEY);
-  if (raw) prefs = { ...DEFAULTS, ...JSON.parse(raw) };
-} catch { }
+// a stored false without sttAnswered is from before #386, when a dismissal was saved as false too: not an answer
+const answered = (p) => (p.sttConsent === false && !p.sttAnswered ? { ...p, sttConsent: null } : p);
+const read = () => { try { const raw = localStorage.getItem(KEY); return answered({ ...DEFAULTS, ...(raw ? JSON.parse(raw) : {}) }); } catch { return { ...DEFAULTS }; } };
+let prefs = read();
+if (typeof addEventListener === 'function') addEventListener('storage', (e) => {   // another tab's change
+  if (e.key !== KEY && e.key !== null) return;
+  const was = prefs.sttConsent; prefs.sttConsent = read().sttConsent;
+  if (prefs.sttConsent !== was) bus.emit('audio:stt-consent', prefs.sttConsent);
+});
 
 const save = () => { try { localStorage.setItem(KEY, JSON.stringify(prefs)); } catch { /* private mode */ } };
 
@@ -71,28 +76,42 @@ export function setMicFloor(v) {
 export const sttConsented = () => prefs.sttConsent === true;
 const sttAsked = () => prefs.sttConsent !== null && prefs.sttConsent !== undefined;
 export function setSttConsent(on) {
-  prefs.sttConsent = !!on; save();
+  prefs.sttConsent = !!on; prefs.sttAnswered = true; save();
   bus.emit('audio:stt-consent', prefs.sttConsent);
   return prefs.sttConsent;
 }
 
 /** Ask once; a remembered answer, yes or no, is returned without asking again (the audio panel
- *  is where it changes). */
-export async function ensureSttConsent(ask = defaultAsk) {
-  if (sttAsked()) return prefs.sttConsent === true;
-  const yes = await ask();
-  setSttConsent(yes);
-  return prefs.sttConsent === true;
+ *  is where it changes). Only a pressed answer is remembered: `ask` resolves true (yes), false (no), or anything else
+ *  for a question nobody answered (Esc, the backdrop, another question replacing it, leaving the headset). That one
+ *  says no for now and saves nothing, so the next mic-on asks again. Asked again while the question is open, it
+ *  returns the open question's answer (asking it once). */
+let asking = null;   // the question in flight: a second ask while it is open (mic on → off → on) shares its answer
+export function ensureSttConsent(ask = defaultAsk) {
+  if (sttAsked()) return Promise.resolve(prefs.sttConsent === true);
+  // one question, one answer: a second copy would be asked again after the first was answered, and its answer would
+  // overwrite the one the person just gave
+  if (asking) return asking;
+  asking = (async () => {
+    const yes = await ask();
+    if (yes !== true && yes !== false) return false;   // dismissed: not an answer
+    setSttConsent(yes);
+    return prefs.sttConsent === true;
+  })().finally(() => { asking = null; });
+  return asking;
 }
 
 function defaultAsk() {
-  return Promise.resolve(confirm(
-    'Turn on speech-to-text?\n\n' +
-    'Your microphone audio will be sent to your browser vendor\'s speech ' +
-    'service (a third party outside this world) to be transcribed. The text ' +
-    'is then posted as your chat message and stored in the world log.\n\n' +
-    'Voice chat itself does NOT require this — you can talk without it.',
-  ));
+  // its own dismissal value: confirmCenter folds "dismissed" into "no", and a remembered no would never ask again
+  return chooseCenter({
+    title: 'Turn on speech-to-text?',
+    body: 'Your microphone audio will be sent to your browser vendor\'s speech ' +
+      'service (a third party outside this world) to be transcribed. The text ' +
+      'is then posted as your chat message and stored in the world log. ' +
+      'Voice chat itself does NOT require this — you can talk without it. ' +
+      'Either answer is remembered: change it any time in settings → audio → speech-to-text.',
+    choices: [{ v: 'yes', label: 'Turn on' }, { v: 'no', label: 'Keep it off' }], cancel: 'dismissed', focus: 'no',
+  }).then((v) => (v === 'yes' ? true : v === 'no' ? false : null));
 }
 
 const gateThresholdDb = () => -60 + Math.min(1, Math.max(0, prefs.micFloor / 0.2)) * 60;

@@ -211,6 +211,11 @@ const UNHURRIED = SB?.SANDBOX ? { ...SB.SANDBOX, run: (x: any) => SB.SANDBOX.run
 // wall-clock bound only ends a hang, so it sits where a regression lands (a kill that never comes: the builtin's own seconds;
 // I3's warm wait outlasting its 3 s slow spares), not just above a healthy run (CI took 725, 837 and 1497 ms against 700 and 1000)
 const BACK_MS = 2500;
+function timedUse(s: any, actor: string, args: any, step?: number) {
+  const seen = new Set(s.w().presence.scriptRuns ?? []); const t0 = performance.now();
+  const r = s.call(actor, "use", args, step); const ms = performance.now() - t0;
+  const runs = (s.w().presence.scriptRuns ?? []).filter((x: any) => !seen.has(x));
+  return { r, ms, runs: runs.length, act: runs.length === 1 ? runs[0].ms : null }; }
 const root = scratch("scripts");
 
 // a world on disk over THIS tree's door (as test/harness/filehost.ts does with the checkout's)
@@ -762,7 +767,7 @@ console.log(JSON.stringify(r.ops?.[0]?.value ?? r)); process.exit(0);\n`);   // 
       return { atW, n, overW, after, atR, overR, ops: SR.LIMITS.ops, calls: SR.LIMITS.calls }; },
     good: (o: any) => o.ops === 256 && o.calls === 256 && o.atW === "ran" && o.n === 255 && o.overW === "failed too-big" && o.after === 255 && o.atR === "ran" && o.overR === "failed calls" },
   // ---------------- I: isolation (a killable sandbox process per activation's VM side) ----------------
-  { id: "I1", what: "isolation: a script stuck in a slow native builtin (indexOf on crafted text, a huge BigInt power, out of memory inside Array.fill) is stopped at its deadline and its process killed (a hang bound of 2.5 s on the whole use); another world still answers after it, and the run is counted against its sponsor",
+  { id: "I1", what: "isolation: a script stuck in a slow native builtin (indexOf on crafted text, a huge BigInt power, out of memory inside Array.fill) is stopped at its deadline and its process killed (a hang bound of 2.5 s on the activation); another world still answers after it, and the run is counted against its sponsor",
     run(s) { cast(s); const s2 = session(); cast(s2); s2.call("olive", "create", { id: "cup", model: "crate", place: { at: [0, 0] } });
       if (!SB?.isolationStats) return { absent: true };
       s.call("bob", "create", { id: "box", model: "crate", place: { at: [0, 0] } });
@@ -774,16 +779,16 @@ console.log(JSON.stringify(r.ops?.[0]?.value ?? r)); process.exit(0);\n`);   // 
       // spaced as the process's script duty spaces them in a door (I2 tests the duty): a killed process's spare is warm again
       // a run the host starved (unavailable) is stopped at the same deadline but says nothing about the builtin: asked again
       // (bounded), and every attempt must still be back within the deadline with the other world answering
-      for (const k of Object.keys(HOSTILE)) for (let a = 0; a <= UNAVAILABLE_RETRIES; a++) { Bun.sleepSync(800); warmUp(); const t0 = performance.now(); const r = s.call("vic", "use", { id: "box", action: k }); const ms = performance.now() - t0;
+      for (const k of Object.keys(HOSTILE)) for (let a = 0; a <= UNAVAILABLE_RETRIES; a++) { Bun.sleepSync(800); warmUp(); const { r, ms, act } = timedUse(s, "vic", { id: "box", action: k });
         const t1 = performance.now(); const other = s2.call("olive", "inspect", { id: "cup" }); const otherMs = performance.now() - t1;
-        const run = { k, r: st(s, r), why: r.script?.why, ms: Math.round(ms), other: other.ok, otherMs: Math.round(otherMs) };
+        const run = { k, r: st(s, r), why: r.script?.why, ms: Math.round(ms), act, other: other.ok, otherMs: Math.round(otherMs) };
         if (run.r === "unavailable unavailable" && a < UNAVAILABLE_RETRIES) { starved.push(run); continue; } runs.push(run); break; }
       const counted = (s.w().presence.scriptRuns ?? []).filter((x: any) => x.sponsor === "bob").map((x: any) => x.ms);
       s.advance(61000);   // a fresh minute of the sponsor's CPU: three ~500 ms kills sit at its edge (on a loaded host, past it: refused budget)
       const after = useSteady(s, "vic", { id: "box", action: "idx" }); // the 4th failure in a row is still counted, never a hang (a starved run isn't a failure: asked again)
-      const brief = (x: any) => ({ k: x.k, r: x.r, ms: x.ms, other: x.other, otherMs: x.otherMs, killed: /killed/.test(x.why ?? "") });
+      const brief = (x: any) => ({ k: x.k, r: x.r, act: x.act, ms: x.ms, other: x.other, otherMs: x.otherMs, killed: /killed/.test(x.why ?? "") });
       return { fails: s.w().presence.scripts?.["box|idx"]?.fails, kills: SB.isolationStats().kills - k0, counted, after: st(s, after), starved: starved.map(brief), runs: runs.map(brief) }; },
-    good: (o) => o.runs.every((x: any) => x.r === "failed time" && x.killed && x.ms < BACK_MS && x.other && x.otherMs < BACK_MS) && o.starved.every((x: any) => x.ms < BACK_MS && x.other && x.otherMs < BACK_MS)
+    good: (o) => o.runs.every((x: any) => x.r === "failed time" && x.killed && x.act !== null && x.act < BACK_MS && x.other && x.otherMs < BACK_MS) && o.starved.every((x: any) => x.act !== null && x.act < BACK_MS && x.other && x.otherMs < BACK_MS)
       && o.kills >= 3 && o.counted.length >= 3 && o.counted.every((ms: number) => ms >= 250) && o.fails === 2 },
   { id: "I3", what: `isolation, back to back (duty opened, no spacing): scripts are killed faster than spare processes can start. Each use still ends as "time" or "unavailable", after the warm-process wait and the deadline (300 + 500 ms). No use waits out a spare's slow start (bound ${BACK_MS} ms)`, run(s) { cast(s);
       if (!SB?.isolationStats) return { absent: true };
@@ -792,12 +797,14 @@ console.log(JSON.stringify(r.ops?.[0]?.value ?? r)); process.exit(0);\n`);   // 
       install(s, "bob", "box", "idx", onUse(`const n = 8e4; const t = "a".repeat(2 * n); t.indexOf("a".repeat(n) + "b");`), { scope: { ids: "self", comps: ["t/n"] }, on: ["use"] });
       s.call("bob", "set", { id: "box", component: "reactions", value: { idx: { kind: "script", script: "idx" } } });
       process.env.EIDO_SANDBOX_TEST_DELAY = "3000"; // the spares started from here on are slow to start (a loaded host)
-      const runs: string[] = []; let worst = 0;
-      const each: number[] = [];
-      for (let i = 0; i < 6; i++) { const t0 = performance.now(); const r = s.call("vic", "use", { id: "box", action: "idx" }, 11000); const ms = performance.now() - t0; each.push(Math.round(ms)); worst = Math.max(worst, ms); runs.push(st(s, r)); }
+      const runs: string[] = []; let worst = 0, mismatch = 0;
+      const each: (number | null)[] = [], whole: number[] = [], records: number[] = [];
+      for (let i = 0; i < 6; i++) { const u = timedUse(s, "vic", { id: "box", action: "idx" }, 11000); const r = st(s, u.r);
+        each.push(u.act); whole.push(Math.round(u.ms)); records.push(u.runs); if (u.runs !== (["paused", "refused budget"].includes(r) ? 0 : 1)) mismatch++;
+        worst = Math.max(worst, u.act ?? 0); runs.push(r); }
       delete process.env.EIDO_SANDBOX_TEST_DELAY; Bun.sleepSync(3300); // let the slow spares finish starting before the next case
-      return { runs, worst: Math.round(worst), each }; },
-    good: (o) => o.worst < BACK_MS && o.runs.every((x: string) => ["failed time", "unavailable unavailable", "paused", "refused budget"].includes(x)) && o.runs.includes("failed time") && o.runs.includes("unavailable unavailable") },
+      return { runs, worst, mismatch, records, each, whole }; },
+    good: (o) => o.worst < BACK_MS && o.mismatch === 0 && o.runs.every((x: string) => ["failed time", "unavailable unavailable", "paused", "refused budget"].includes(x)) && o.runs.includes("failed time") && o.runs.includes("unavailable unavailable") },
   { id: "I4", what: "review r2 #1: dry runs spend the authority's thread too: a visitor's 12 back-to-back dry uses of a hostile script are held to the duty and a dry-run rate (they used to run unmetered, 6 s)", run(s) { cast(s);
       if (!D.setScriptDuty) return { absent: true };
       warmUp();
@@ -835,9 +842,9 @@ console.log(JSON.stringify(r.ops?.[0]?.value ?? r)); process.exit(0);\n`);   // 
       s.call("bob", "set", { id: "box", component: "reactions", value: { go: { kind: "script", script: "long" } } });
       const pid = SB.isolationStats().next; if (!pid) return { pid: null };
       Bun.spawn(["sh", "-c", 'sleep 0.12; kill -9 "$1"', "sh", String(pid)]); // someone else kills it (another process: s.call below blocks this thread); (an OOM killer, an operator)
-      const t0 = performance.now(); const r = s.call("vic", "use", { id: "box", action: "go" }); const ms = performance.now() - t0;
-      return { r: st(s, r), why: r.script?.why, ms: Math.round(ms) }; },
-    good: (o) => o.r === "failed sandbox" && /died/.test(o.why) && o.ms < 400 },
+      const { r, ms, act } = timedUse(s, "vic", { id: "box", action: "go" });
+      return { r: st(s, r), why: r.script?.why, act, ms: Math.round(ms) }; },
+    good: (o) => o.r === "failed sandbox" && /died/.test(o.why) && o.act !== null && o.act < 400 },
   { id: "I7", what: "review r2 (design note): fairness between worlds: one world's storm of short activations stops at its share of the authority's second, so another world's script still runs in that second", run(s) { cast(s, [["cat", "builder"]]); const s2 = session(); cast(s2);
       if (!D.setScriptDuty) return { absent: true };
       warmUp();
@@ -870,11 +877,11 @@ console.log(JSON.stringify(r.ops?.[0]?.value ?? r)); process.exit(0);\n`);   // 
       s.call("bob", "set", { id: "box", component: "reactions", value: { go: { kind: "script", script: "calm" } } });
       const pid = SB.isolationStats().next; if (!pid) return { pid: null };
       process.kill(pid, "SIGSTOP"); Bun.sleepSync(100);
-      const t0 = performance.now(); const r = s.call("vic", "use", { id: "box", action: "go" }); const ms = performance.now() - t0;
+      const { r, ms, act } = timedUse(s, "vic", { id: "box", action: "go" });
       const fails = s.w().presence.scripts?.["box|calm"]?.fails ?? 0;   // before `next`: a run that succeeds resets it (scriptrun.js)
       const next = s.call("vic", "use", { id: "box", action: "go" }, 2000);
-      return { r: st(s, r), why: r.script?.why, ms: Math.round(ms), fails, next: st(s, next) }; },
-    good: (o) => o.r === "unavailable unavailable" && /too busy/.test(o.why) && o.ms < BACK_MS && o.fails === 0 && o.next === "ran" },
+      return { r: st(s, r), why: r.script?.why, act, ms: Math.round(ms), fails, next: st(s, next) }; },
+    good: (o) => o.r === "unavailable unavailable" && /too busy/.test(o.why) && o.act !== null && o.act < BACK_MS && o.fails === 0 && o.next === "ran" },
   { id: "I8n", what: "review #260 rereview (macOS red): the same starved process on a host with no /proc (macOS, Windows: no CPU reading) still reads 'too busy', from the job never being taken (`go`), while a script that took its job and stuck in a slow builtin is still its own failure (`time`)", run(s) { cast(s); process.env.EIDO_SANDBOX_CPU = "none"; try {
       if (!SB?.isolationStats) return { absent: true };
       warmUp();
@@ -883,7 +890,7 @@ console.log(JSON.stringify(r.ops?.[0]?.value ?? r)); process.exit(0);\n`);   // 
       s.call("bob", "set", { id: "box", component: "reactions", value: { go: { kind: "script", script: "calm" } } });
       const pid = SB.isolationStats().next; if (!pid) return { pid: null };
       process.kill(pid, "SIGSTOP"); Bun.sleepSync(100);
-      const t0 = performance.now(); const r = s.call("vic", "use", { id: "box", action: "go" }); const ms = performance.now() - t0;
+      const { r, ms, act } = timedUse(s, "vic", { id: "box", action: "go" });
       const fails = s.w().presence.scripts?.["box|calm"]?.fails ?? 0;   // before `next`: a run that succeeds resets it (scriptrun.js)
       const next = s.call("vic", "use", { id: "box", action: "go" }, 2000);
       s.call("bob", "create", { id: "spin", model: "crate", place: { at: [2, 0] } });
@@ -891,8 +898,8 @@ console.log(JSON.stringify(r.ops?.[0]?.value ?? r)); process.exit(0);\n`);   // 
       s.call("bob", "set", { id: "spin", component: "reactions", value: { go: { kind: "script", script: "loop" } } });
       Bun.sleepSync(800); warmUp(); // a fresh warm process (the starved one was killed), as I1 spaces its runs
       const busy = st(s, s.call("vic", "use", { id: "spin", action: "go" }));
-      return { r: st(s, r), why: r.script?.why, ms: Math.round(ms), fails, next: st(s, next), busy };  } finally { delete process.env.EIDO_SANDBOX_CPU; } },
-    good: (o) => o.r === "unavailable unavailable" && /too busy/.test(o.why) && o.ms < BACK_MS && o.fails === 0 && o.next === "ran" && o.busy === "failed time" },
+      return { r: st(s, r), why: r.script?.why, act, ms: Math.round(ms), fails, next: st(s, next), busy };  } finally { delete process.env.EIDO_SANDBOX_CPU; } },
+    good: (o) => o.r === "unavailable unavailable" && /too busy/.test(o.why) && o.act !== null && o.act < BACK_MS && o.fails === 0 && o.next === "ran" && o.busy === "failed time" },
   { id: "I9", what: "re-review: reads that keep the AUTHORITY busy (a slow answer, 64 times) can't outlast the deadline by more than one answer (it's checked between answers) and count as the script's own time, never as a starved host", opts: { nameOf: (id: string) => { const t = performance.now(); while (performance.now() - t < 30) { /* a slow directory */ } return id; } },
     run(s) { cast(s);
       if (!SB?.isolationStats) return { absent: true };
@@ -900,9 +907,9 @@ console.log(JSON.stringify(r.ops?.[0]?.value ?? r)); process.exit(0);\n`);   // 
       s.call("bob", "create", { id: "box", model: "crate", place: { at: [0, 0] } });
       install(s, "bob", "box", "ask", onUse(`for (let i = 0; i < 64; i++) world.name("vic");`), { scope: { ids: "self", comps: ["t/n"] }, on: ["use"] });
       s.call("bob", "set", { id: "box", component: "reactions", value: { go: { kind: "script", script: "ask" } } });
-      const t0 = performance.now(); const r = s.call("vic", "use", { id: "box", action: "go" }); const ms = performance.now() - t0;
-      return { r: st(s, r), why: r.script?.why, ms: Math.round(ms), fails: s.w().presence.scripts?.["box|ask"]?.fails ?? 0 }; },
-    good: (o) => o.r === "failed time" && o.ms < 650 && o.fails === 1 },
+      const { r, ms, act } = timedUse(s, "vic", { id: "box", action: "go" });
+      return { r: st(s, r), why: r.script?.why, act, ms: Math.round(ms), fails: s.w().presence.scripts?.["box|ask"]?.fails ?? 0 }; },
+    good: (o) => o.r === "failed time" && o.act !== null && o.act < 650 && o.fails === 1 },
   { id: "I2", what: "isolation, a whole request: one say wakes 12 hostile listeners; the authority's script time is capped per second for the process (DUTY), so the request returns within about DUTY + one deadline, the rest are refused busy (not failures), and another world still answers after it",
     run(s) { cast(s, [["cat", "builder"]]); const s2 = session(); cast(s2); s2.call("olive", "create", { id: "cup", model: "crate", place: { at: [0, 0] } });
       if (!D.setScriptDuty) return { absent: true };
