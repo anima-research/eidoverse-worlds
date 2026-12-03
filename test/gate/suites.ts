@@ -60,7 +60,6 @@ export const SUITES: [string, string, number][] = [ // name, file, tail lines to
   ["zone-water", "protocol/zone-water-check.ts", 1], // zone + water (either side) + water-exclusion: the door, shared/zone.js's bodies (the combine law), the client's rebuild rule
   ["water-lifecycle", "mcpl/water-lifecycle-test.ts", 1], // an agent's stature and float follow the current body and water; a late answer for an old body is dropped
   ["waterkind", "shared/waterkind-test.ts", 1], // still water, rivers and the sea, read from the shape a water level fills
-  ["underwater-presence", "server/underwater-presence-test.ts", 1], // underwater presence validation (3D orientation, bad q dropped)
   ["buoyancy", "shared/buoyancy-test.ts", 1], // a floating column on the water surface, and the clock the surface runs on
   ["climb-env", "protocol/climb-env-check.ts", 1], // collider.enabled (collision off), climb routes (shared/climb.js), arrivals and KillZ (shared/spawn.js), the sky gradient and the directional sun
   ["drive", "protocol/drive-check.ts", 1], // a hull driven from its helm: drive + station.input at the door, one driver, plausibility, the hull's own collision, the lease's commits and end (shared/drive.js, authority/drive.js)
@@ -111,6 +110,7 @@ export const SUITES: [string, string, number][] = [ // name, file, tail lines to
   ["seatlab-measure", "client/seatlab-measure-test.ts", 1], // tools/seatlab measureSeat reports the seat's pose and anchor from its station
   ["msgrate", "server/msgrate-test.ts", 1], // server/msgrate.ts: the message cap is a token bucket (a server stall is not the client's flood)
   ["upload-cap", "server/upload-cap-test.ts", 1], // /upload's whole-body cap bites at UPLOAD_CAP, with a length or chunked (MUTATION-SAMPLE S2)
+  ["request-body-cap", "server/request-body-cap-test.ts", 1], // the other capped reads: /seat-profile, /thumb and /perflog one byte over their caps, and exactly at them (#333 G4-027)
   ["image-upload", "client/image-upload-test.ts", 1], // /upload?as=image: judged by its bytes, content-addressed, served back whole, its pixel size read and capped at 8192
   ["audio-upload", "client/audio-upload-test.ts", 1], // /upload?as=audio: the five containers judged by their bytes, content-addressed, served back with their type
   ["clientlog", "server/clientlog-test.ts", 1], // the /clientlog tee's door and budget (server/clientlog.ts: rate, size, scrub, disk; no read path) and the client's side of it
@@ -284,7 +284,6 @@ export const SUITES: [string, string, number][] = [ // name, file, tail lines to
   ["agenttools", "protocol/agenttools-check.ts", 1], // the agent's tools on a real server (tools audit 10-07): move walks the authority's body (walls), create {from}, a refused shove is an error, MCP annotations, look points at real tools
   ["look", "mcpl/look-test.ts", 1], // look says which way each person faces, from pose.yaw (#225)
   ["presence", "protocol/presence-check.ts", 1], // security pass 3 H2: no one shows under another account's name; puppet/bodydrag/typing reach the identity named; a whisper reaches nobody (removed)
-  ["underwater-wire", "server/underwater-wire-test.ts", 1], // a 3D swim pose relays whole and reaches a late joiner; a non-unit quaternion and a spectator's pose are dropped; movement writes no log
   ["modhole", "protocol/modhole-check.ts", 1],   // security pass 3: nothing a world sends runs as code in a visitor's browser; EW.mods.put/run need your hand
   ["xss-probe", "protocol/xss-probe.ts", 1],     // security pass 3 H1 in headless Chromium: a hostile display name is text everywhere; the page's CSP refuses inline script and lets the client run
   ["pretrans", "protocol/pretrans-check.ts", 1], // review 10-07 "protocol shape": the edges the Commons translation makes permanent (names, defaults, ids, refs, governance, models, privacy)

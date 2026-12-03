@@ -42,7 +42,8 @@ const envFor = (extra: Record<string, string>) => ({
   ...extra,
 });
 function run(extra: Record<string, string>) {
-  const r = Bun.spawnSync(['bun', CLI], { env: envFor(extra), stdout: 'pipe', stderr: 'pipe' });
+  const r = Bun.spawnSync([process.execPath, CLI],   // this bun, not PATH's (G2-089)
+    { env: envFor(extra), stdout: 'pipe', stderr: 'pipe' });
   return { code: r.exitCode, out: r.stdout.toString() + r.stderr.toString() };
 }
 
@@ -96,17 +97,28 @@ console.log('\n— E. the spool goes after the lines are on it, before the end �
   // lines' rows are on disk, a directory takes the spool's place, so the
   // end's append is the first write to fail. A process stalled past those
   // 2 s misses the window (the end's row lands first), which says nothing
-  // about the CLI, so that attempt is run again, up to three times.
+  // about the CLI, so that attempt is run again, up to three times. The
+  // directory is made beside the spool and renamed onto its path: if the
+  // end's row recreated the file after the spool was moved, that rename
+  // fails, and it is a missed window too, not an aborted suite (#381 bot
+  // review 14). The 2 s itself is the CLI's own fixed wait: holding it
+  // would need a seam in the CLI (review 13), which this test does not add.
   let rows = 0, caught = false, code: number | null = null, out = '';
   for (let attempt = 1; attempt <= 3 && !caught; attempt++) {
     rmSync(spool, { recursive: true, force: true }); rmSync(`${spool}.lines`, { force: true });
-    const proc = Bun.spawn(['bun', CLI], { env: envFor({ SPOOL: spool }), stdout: 'pipe', stderr: 'pipe' });
+    const proc = Bun.spawn([process.execPath, CLI], { env: envFor({ SPOOL: spool }), stdout: 'pipe', stderr: 'pipe' });
+    // polled every 10 ms: the window is the CLI's 2 s
     rows = (await tryUntil('The spool holds the rows for both caption lines.', () => rowsIn(spool) >= 2 && rowsIn(spool), { ms: 30_000, step: 10 })) ?? rowsIn(spool);
-    if (rows === 2) { renameSync(spool, `${spool}.lines`); mkdirSync(spool); }
-    else proc.kill();
+    let swapped = false;
+    if (rows === 2) {
+      mkdirSync(`${spool}.dir`, { recursive: true });
+      renameSync(spool, `${spool}.lines`);
+      try { renameSync(`${spool}.dir`, spool); swapped = true; } catch { /* the end's row made a new file first: missed */ }
+    } else proc.kill();
     code = await proc.exited;
     out = (await new Response(proc.stdout).text()) + (await new Response(proc.stderr).text());
-    caught = rows === 2 && rowsIn(`${spool}.lines`) === 2;
+    caught = swapped && rowsIn(`${spool}.lines`) === 2;
+    rmSync(`${spool}.dir`, { recursive: true, force: true });
   }
   check('the spool held both lines, and only them, before it went', caught, `rows=${rows}`);
   check('the end\'s failed write is said', /session's end queues anyway/.test(out), out.slice(-400));
@@ -136,7 +148,7 @@ console.log('\n— H. a server that refuses the hello: said, never redialed; wit
       ws.send(JSON.stringify({ type: 'refused', code: 'update-required', need: { dialect: 'eidoverse', v: 999 } })); ws.close(4005, 'update-required'); } } }) }; return f; };
   const runAgainst = async (spool: string) => {
     const f = refuser();
-    const p = Bun.spawn(['bun', CLI], { env: envFor({ SPOOL: spool, WORLD_URL: `ws://127.0.0.1:${f.srv.port}/ws` }), stdout: 'pipe', stderr: 'pipe' });
+    const p = Bun.spawn([process.execPath, CLI], { env: envFor({ SPOOL: spool, WORLD_URL: `ws://127.0.0.1:${f.srv.port}/ws` }), stdout: 'pipe', stderr: 'pipe' });
     const code = await Promise.race([p.exited, new Promise((r) => setTimeout(() => r('still running'), 10000))]);
     try { p.kill(); } catch {} f.srv.stop(true);
     return { code, joins: f.joins, out: await new Response(p.stdout).text() };
