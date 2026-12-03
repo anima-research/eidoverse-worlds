@@ -258,6 +258,21 @@ const settledOn = (voice, why) => tryUntil(why, () => (tts.isTtsEnabled() && tts
     !!ok && loaded.indexOf('sb.onnx+sb.onnx.json') > loaded.indexOf('imx.onnx+imx.onnx.json'), JSON.stringify({ voice: tts.ttsVoiceName(), loaded }));
 }
 
+// ── #440 round 3 ──
+{ // bot 1: a failed load falls back only to a voice the engine still has, so the loop stops
+  await reset({ list: ['fa', 'fb'] });
+  localStorage.setItem('eido.tts.lastVoice', 'fa');
+  await tick(true); await settledOn('fa', 'fa speaking');
+  tts.setTtsSource(async () => ({ pcm: new Int16Array(1), sampleRate: 22050 }), 'outside');   // a source set from outside the row
+  loadFails = true;
+  const before = loaded.length;
+  row('fb').click();
+  await pause('long enough for a loop that keeps retrying to load again and again', 600);
+  loadFails = false;
+  t('a failed load with the row\'s old voice gone from the engine stops on the engine\'s voice instead of retrying',
+    loaded.length - before === 1 && tts.isTtsEnabled() && tts.ttsVoiceName() === 'outside', JSON.stringify({ loads: loaded.length - before, voice: tts.ttsVoiceName() }));
+}
+
 // ── G2-014: whatever load is running, an untick made during it is the last word ──
 {
   const handle = (name) => ({ getFile: async () => new File(['x'], name) });

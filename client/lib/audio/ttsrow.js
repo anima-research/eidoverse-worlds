@@ -103,7 +103,7 @@ export function ttsSection(host, onPaint = () => {}) {
     const marked = items.some((i) => i.id === _want.voice) ? _want.voice : null;
     const target = marked ?? (ttsAvailable() ? null : shownVoice(items));
     if (!wantSpeech()) return true;
-    if (target && !loadedIs(target)) { await loadVoice(target, items); return true; }
+    if (target && !loadedIs(target)) return loadVoice(target, items);
     if (!target && !ttsAvailable()) { _want.speech = null; needVoice(); return false; }
     _needVoice = false;
     if (!isTtsEnabled()) setTtsEnabled(true);
@@ -130,10 +130,12 @@ export function ttsSection(host, onPaint = () => {}) {
       _loaded = id; _loadedName = ttsVoiceName();
       try { localStorage.setItem('eido.tts.lastVoice', id); } catch { /* private mode */ }
       _busy = null;
+      return true;
     } catch (e) {
-      if (_want.voice === id) _want.voice = ttsAvailable() ? _loaded : null;
+      if (_want.voice === id) _want.voice = loadedIs(_loaded) ? _loaded : null;
       if (!ttsAvailable()) _want.speech = false;
       failed(e, 2500);
+      return false;
     } finally {
       _loadingId = null;
     }
