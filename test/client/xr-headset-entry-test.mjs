@@ -179,8 +179,11 @@ check('W3 updateXR ticks the watch with the real pose signal, on a session frame
 check("W5 enterVR arms the watch per entry, tied to this session and its visibility, leaving through noHeadset",
   /poseWatch = armPoseWatch\(\{ now: \(\) => performance\.now\(\), every: \(f, ms\) => setInterval\(f, ms\), cancel: \(t\) => clearInterval\(t\),\s*live: \(\) => presenting && sessionNo === mine, visible: \(\) => \(session\.visibilityState \?\? 'visible'\) === 'visible', onLeave: noHeadset \}\)/.test(enter) && /const mine = sessionNo;/.test(enter));
 { const nh = fnBody('noHeadset');
-  check("W6 noHeadset marks the headset absent, says so in a toast, and calls leaveVR('no-headset')",
-    /markXrAbsent\(true\)/.test(nh) && /toast\('no headset detected — put it on \(or wake it\) and click the visor again', 'warn', 8000\)/.test(nh) && /\n\s*leaveVR\('no-headset'\);/.test(nh)); }
+  check("W6 noHeadset marks the headset absent, keeps why for the veil and the toast after it, and calls leaveVR('no-headset') (refused: the toast at once)",
+    /markXrAbsent\(true\)/.test(nh) && /const why = 'no headset detected — put it on \(or wake it\) and click the visor again';/.test(nh) && /exitNote = why;/.test(nh)
+    && /if \(!leaveVR\('no-headset'\)\) \{ exitNote = null; toast\(why, 'warn', 8000\); \}/.test(nh)); }
+check('W6b the veil says why while it is up, and the warning toast comes as it goes (probe C3)',
+  /xrVeilShow\(on, \(on && exitNote\) \|\| 'leaving VR'\);/.test(fnBody('exitVeilShow')) && /if \(!on && exitNote\) \{ toast\(exitNote, 'warn', 8000\); exitNote = null; \}/.test(fnBody('exitVeilShow')));
 check('W7 the entry compile and curtain clock start on the first posed frame (eyes present), not the first presenting frame',
   /\n\s*if \(curtainState\?\.armed && renderer\.xr\.getCamera\(\)\.cameras\.length > 0\) \{ curtainState\.armed = false;/.test(update));
 check('W8 the ambient XR pipeline warm skips when a session started while it was queued (withXREyes would skip it anyway)',

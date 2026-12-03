@@ -9,7 +9,8 @@
 //      once the pose comes; the entry compile waits for the pose (B4: eyes=2 on its line). Each frame counts ≤250 ms, so
 //      12 s at ≤2.5 fps is ≤7.5 s of poseless time (at 3.3 fps it would reach 10 s: B sits under that, with margin).
 //   C, D, E, F time the leave by the client's own line (seconds from the watch's arm), not from the grant.
-//   C  no pose ever (a switched-off headset): the session is ended, not before 10 s, and the "no headset" toast shows.
+//   C  no pose ever (a switched-off headset): the session is ended, not before 10 s, and the "no headset" toast shows
+//      once the leaving veil is gone.
 //   D  C as a re-entry: a posed session, exit, then a second with no pose. three keeps the first session's eyes, so a
 //      check reading them as the pose never calls it (main has that hole too).
 //   E  a granted session whose frames never come: the wall-clock backstop ends it, after ≥25 s.
@@ -156,7 +157,7 @@ const cases = {
     row('C1 no pose ever: the session was ended, as no-headset', s.ended === 1 && s.poses === 0 && s.tees.some((l) => /leave \(no-headset\)|no viewer pose/.test(l)), JSON.stringify({ ended: s.ended, poses: s.poses, tees: s.tees }));
     const lv = leaveOf(s.tees);
     row('C2 …not before 10 s from the watch\'s arm, though ≥10 presenting frames came far sooner', lv && lv.s >= 10 && lv.frames >= 10 && s.frames >= 10, JSON.stringify({ leave: lv, frames: s.frames, endAfter: s.endAfter }));
-    row('C3 …and the page says so: the "no headset detected" warning toast', s.toasts.some((t) => /\bwarn\b.*no headset detected — put it on \(or wake it\) and click the visor again/.test(t.text)), JSON.stringify(s.toasts));
+    row('C3 …and the page says so: the "no headset detected" warning toast, raised once the leaving veil is gone (under it, nobody reads it)', s.toasts.some((t) => !t.veil && /\bwarn\b.*no headset detected — put it on \(or wake it\) and click the visor again/.test(t.text)), JSON.stringify(s.toasts));
   },
   async D(row) {   // the same, as a re-entry after a posed session
     const { pg, state, teed, close } = await entry('reoff', {});

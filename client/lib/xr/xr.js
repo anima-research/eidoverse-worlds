@@ -124,6 +124,7 @@ let nativeRAF = null, nativeCAF = null;
 let sessionEnded = false;
 let frameClock = null;
 let exitVeil = null;
+let exitNote = null;   // why the session was left: the veil's line, then a toast once the veil is gone
 let floorSpace = null;
 
 bindScaleHost({ presenting: () => presenting, self: () => getSelf() });
@@ -658,8 +659,10 @@ let hadPose = false;
 let poseWatch = null;
 function noHeadset({ how, frames, s, poselessS }) {
   tee(`[xr] no viewer pose #${sessionNo} after ${frames} presenting frames / ${s.toFixed(1)} s (${poselessS.toFixed(1)} s poseless)${how === 'stalled' ? ' (frames stalled)' : ''} — no headset; leaving`);
-  markXrAbsent(true); toast('no headset detected — put it on (or wake it) and click the visor again', 'warn', 8000);
-  leaveVR('no-headset');
+  markXrAbsent(true);
+  const why = 'no headset detected — put it on (or wake it) and click the visor again';
+  exitNote = why;
+  if (!leaveVR('no-headset')) { exitNote = null; toast(why, 'warn', 8000); }
 }
 export function applyTurnEarly(dtSec) {
   if (!presenting || radialOpen || !buttonsTrusted()) return;
@@ -1103,6 +1106,10 @@ function xrVeilShow(on, phase = 'leaving VR') {
   const ph = exitVeil.querySelector('.xr-veil-phase'); if (ph && ph.textContent !== phase) ph.textContent = phase;
   exitVeil.classList.toggle('on', !!on);
 }
-function exitVeilShow(on) { if (!on && entering) return; xrVeilShow(on, 'leaving VR'); }
+function exitVeilShow(on) {
+  if (!on && entering) return;
+  xrVeilShow(on, (on && exitNote) || 'leaving VR');
+  if (!on && exitNote) { toast(exitNote, 'warn', 8000); exitNote = null; }
+}
 
 bus.on('xr:state', (on) => { if (!on) { panelPress.left = null; panelPress.right = null; } });
