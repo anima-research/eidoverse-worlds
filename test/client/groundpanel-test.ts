@@ -20,7 +20,8 @@ mock.module(L + "defs.js", () => ({ defsRegistry: async () => reg }));
 mock.module(L + "edit/writes.js", () => ({ send: async (r: any) => { sent.push(r); return { ok: true }; } }));
 mock.module(L + "ui/ui.js", () => ({ flashHint: (s: string) => hints.push(s) }));
 const world: any = { st: { entities: {} } };
-mock.module(L + "state.js", () => ({ state: world, onWorldChange: () => () => {} }));
+const worldListeners = new Set<() => void>();
+mock.module(L + "state.js", () => ({ state: world, onWorldChange: (f: () => void) => { worldListeners.add(f); return () => worldListeners.delete(f); } }));
 const draw: any = { quality: "high", shed: 0, eff: 1, applied: { field: false, status: "no-field", strokes: [] } };
 mock.module(L + "terrain.js", () => ({ getGrassQuality: () => draw.quality, getGrassShed: () => draw.shed, getGrassDensity: () => draw.eff,
   getGrassApplied: () => draw.applied }));
@@ -84,6 +85,37 @@ for (const drop of ["grassHeight", "grassDensity"]) {
   const b = await mount(PAL); sent.length = 0;
   ([...b.querySelectorAll("button")].find((x) => /grow/.test(x.textContent ?? "")) as any)?.click(); await settle();
   check("control: grow with a planting sends set @world grass", sent.length === 1 && sent[0].verb === "set" && sent[0].args.component === "grass", JSON.stringify(sent));
+  b.remove();
+}
+// the "world:" line says what the world has, above the composer's dials, and follows the log
+{
+  const pal = { ...PAL, plantings: { ...PAL.plantings, tufts: { args: { species: "galleta_dry" } } } };
+  world.st = { entities: {} };
+  const b = await mount(pal);
+  const line = () => b.querySelector(".ground-now .state-world")?.textContent ?? "";
+  const change = (grass: any) => { world.st = { ...world.st, grass }; for (const f of worldListeners) f(); return line(); };
+  check("GN1 an empty world: \"world: no grass\"", /^world: no grass$/.test(line()), line());
+  const tufts = change({ species: "galleta_dry", width: 40, depth: 40, center: [0, 0], height: 0.42, density: 0.5 });
+  check("GN2 a planting reads by the palette's name for its species, with its numbers", /^world: tufts \(galleta_dry\) · density 0\.5 · height 0\.42$/.test(tufts), tufts);
+  const meadow = change({ species: "grass", width: 40, depth: 40, center: [0, 0], height: 0.6, density: 0.8 });
+  check("GN3 the line follows a new planting", /^world: grass · density 0\.8 · height 0\.6$/.test(meadow), meadow);
+  let n = 0; const mo = new MutationObserver((l) => { n += l.length; }); mo.observe(b, { childList: true, characterData: true, subtree: true });
+  for (const f of worldListeners) f();
+  await settle(); mo.disconnect();
+  check("GN4 a change to the log that leaves the grass alone leaves the line untouched (no DOM mutation: in VR the panel re-rasterises on each)", n === 0, `${n} mutations`);
+  const you = () => { const y = b.querySelector(".ground-now .state-you") as HTMLElement | null; return y && !y.hidden ? y.textContent ?? "" : null; };
+  Object.assign(draw, { quality: "full", shed: 1, eff: 1 }); for (const f of worldListeners) f();
+  const full = you();
+  Object.assign(draw, { quality: "low", shed: 1, eff: 0.5, applied: { field: true, status: "applied", strokes: [] } }); for (const f of worldListeners) f();
+  const low = you();
+  Object.assign(draw, { quality: "off", eff: 0 }); for (const f of worldListeners) f();
+  const off = you();
+  check("GN5 \"you:\" is absent while this client draws all the world has, names your grass⚙ when it caps it, and says when it draws none",
+    full === null && /^you: drawing ×0\.5 of it \(your grass⚙ low\)$/.test(low ?? "") && /^you: no grass drawn/.test(off ?? ""), JSON.stringify({ full, low, off }));
+  const mown = change(null);
+  check("GN6 a mow (grass null) reads \"world: no grass\", and \"you:\" goes", /^world: no grass$/.test(mown) && you() === null, JSON.stringify({ mown, you: you() }));
+  Object.assign(draw, { quality: "high", shed: 0, eff: 1, applied: { field: false, status: "no-field", strokes: [] } });
+  world.st = { entities: {} };
   b.remove();
 }
 S.done();
