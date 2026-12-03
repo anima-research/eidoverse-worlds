@@ -234,7 +234,7 @@ const TOO_BIG = { text: "z".repeat(70000) };   // over the gate's 64 KiB a value
   for (let i = 0; i < 50; i++) { now += 1000; call("create", { id: `big10-${i}`, components: { label: "x", "example.org/note": { text: "y".repeat(30000) } } }); }
   const first = forkWorld({ name: "fc10", live: w }, "fc10-a", "rowan");
   const second = await forkWorld({ name: "fc10", live: w }, "fc10-b", "rowan");
-  const other = await forkWorld({ name: "fc10", live: w }, "fc10-c", "sam");   // another forker isn't held up by rowan's fork (sam's copy is refused here for a reason of its own, not the guard's)
+  const other = await forkWorld({ name: "fc10", live: w }, "fc10-c", "sam");   // another forker isn't held up by rowan's fork (sam's copy gets past the guard and runs, then is refused for a reason of its own)
   const a = await first;
   const afterOk = await forkWorld({ name: "fc10", live: w }, "fc10-d", "rowan");
   const afterRefused = await forkWorld({ name: "fc10", live: holding(w, (st) => { st.entities["big10-40"].c["example.org/note"] = TOO_BIG; }) }, "fc10-e", "rowan");
@@ -242,7 +242,7 @@ const TOO_BIG = { text: "z".repeat(70000) };   // over the gate's 64 KiB a value
   const last = await forkWorld({ name: "fc10", live: w }, "fc10-g", "rowan");
   const said = (r) => (r.ok ? "ok" : r.err);
   ok(!refused.length && a.ok && !second.ok && /already copying a world/.test(second.err) && !fs.existsSync(path.join(W, "fc10-b")) && !fs.readdirSync(W).some((d) => d.startsWith(".forking-fc10-b-"))
-    && !/already copying/.test(said(other)),
+    && /\bstep \d+ of \d+\b/.test(said(other)),
     "FC10 a second fork by the same forker while the first runs is refused, and leaves nothing; another forker isn't held up by it", { first: said(a), second: said(second), other: said(other) });
   ok(afterOk.ok && !afterRefused.ok && /too-big/.test(afterRefused.err) && !afterThrow.ok && /no state today/.test(afterThrow.err) && last.ok,
     "FC10 the guard is let go after a fork that succeeds, one that is refused, and one that throws", { afterOk: said(afterOk), afterRefused: said(afterRefused), afterThrow: said(afterThrow), last: said(last) }); }
