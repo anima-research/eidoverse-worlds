@@ -105,8 +105,8 @@ await make("cloth1", cloth.lib, B);
 await make("dome1", dome.lib, D);
 await make("crate1", crate.lib, { pos: [40, 0, 40], yaw: 0, scale: 1 });
 await until("the cloth, the dome and the crate hold support", () => ["cloth1", "dome1", "crate1"].every((id) => supportHolders()[bid(id)]), { ms: 15_000 });
-// once the agent's sim has loaded, its plugin routes client/lib/core.js to the stub: the colliders it fills are these
-colliders = await import("../../client/lib/colliders.js"); ({ THREE } = await import("../stubs/core-stub.mjs"));
+// once the agent's sim has loaded, its plugin routes client/lib/core.js to mcpl/headless-core.mjs: the colliders it fills are these
+colliders = await import("../../client/lib/colliders.js"); ({ THREE } = await import("../../mcpl/headless-core.mjs"));
 
 {
   const g = cloth.sum.topGrid;
