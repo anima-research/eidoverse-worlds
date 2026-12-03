@@ -16,7 +16,7 @@
 import { THREE, frameBody, frame } from '../fixtures/reach-frame-fixture.ts';
 const { suiteRigs, makeAvatar } = await import('../../tools/assets/rig-load.mjs');
 const { measureChain, solveChain } = await import('../../client/lib/avatar/reachbone.js');
-const { solveTwoBone, penetration, clipGuardNear } = await import('../../shared/reach.js');
+const { solveTwoBone, penetration, clipGuardNear, CONTACT } = await import('../../shared/reach.js');
 const { mulberry32 } = await import('../../shared/rand.js');
 
 let failures = 0;
@@ -250,7 +250,7 @@ console.log("\nnot through your own body");
         a: g.na.getWorldPosition(new THREE.Vector3()).toArray(),
         b: g.nb.getWorldPosition(new THREE.Vector3()).toArray(), r: g.r,
         ...(g.warpK ? { warp: { r: chain.right, u: chain.up, f: chain.fwd, k: g.warpK } } : {}),
-      })).flatMap((g: any) => clipGuardNear(g, t, g.r + chain.rLower * 0.25));
+      })).flatMap((g: any) => clipGuardNear(g, t, g.r + chain.rLower * CONTACT));
       const naive: any = solveTwoBone({
         root: sh.toArray(), target: t, L1: chain.L1, L2: chain.L2,
         pole: chain.dRestU, fwd: chain.fwd, coneAxis: chain.coneAxis,
@@ -504,7 +504,7 @@ console.log("\nthe forearm, crossing the body");
     for (const g of chain.guards ?? []) {
       const A = g.na.getWorldPosition(new THREE.Vector3());
       const B = g.nb.getWorldPosition(new THREE.Vector3());
-      const req = g.r + chain.rLower * 0.25;
+      const req = g.r + chain.rLower * CONTACT;
       const d = segDist(el, hd, A, B);
       // the guard nearest the TARGET is clipped on purpose — the hand has to
       // arrive somewhere — so only count the torso the hand is not reaching for
