@@ -163,6 +163,8 @@ function copyTree(tag: string) {
 // a run's row lines, any verdict (BY_LABEL counts them in CLEAN), and its red ones
 const rowLines = (out: string) => out.replace(/\x1b\[[0-9;]*m/g, "").split("\n").filter((l) => /^\s*(?:ok|PASS|FAIL|✓|✗)\s/.test(l));
 const redLines = (out: string) => rowLines(out).filter((l) => /^\s*(?:FAIL|✗)\s/.test(l));
+// a row line's label: its verdict mark off, and the detail after " — " (suite.ts, reachlive) cut
+const labelOf = (line: string) => line.replace(/^\s*(?:ok|PASS|FAIL|✓|✗)\s+/, "").split(" — ")[0];
 // the red rows of a run: `FAIL <id> …` (suite.ts, reset-race-check), `✗ <id> …` (dismount-height-test, which paints it)
 const redRows = (out: string) => [...new Set([...out.replace(/\x1b\[[0-9;]*m/g, "").matchAll(/^\s*(?:FAIL|✗)\s+(\S+)/gm)].map((m) => m[1].replace(/[:,]$/, "")))];   // colours stripped first
 
@@ -190,8 +192,8 @@ for (const m of todo) {
   const out = r.stdout.toString() + r.stderr.toString(); const red = redRows(out);
   const cleanOk = clean.get(key) !== false;
   // a label must turn red on EVERY row that carries it (R2's label is on 4 rows, R3's on 2), counted in CLEAN
-  const carry = (x: string) => rowLines(cleanOut.get(key) ?? "").filter((l) => l.includes(x)).length;
-  const redOf = (x: string) => redLines(out).filter((l) => l.includes(x)).length;
+  const carry = (x: string) => rowLines(cleanOut.get(key) ?? "").filter((l) => labelOf(l).includes(x)).length;
+  const redOf = (x: string) => redLines(out).filter((l) => labelOf(l).includes(x)).length;
   const hit = (x: string) => (BY_LABEL.has(m.suite) ? carry(x) > 0 && redOf(x) === carry(x) : red.includes(x));
   const seen = BY_LABEL.has(m.suite) ? m.rows.map((x) => `${redOf(x)}/${carry(x)} rows '${x}'`).join("; ") : red.join(",");
   const good = cleanOk && (m.rows.length ? r.exitCode !== 0 && m.rows.every(hit) : r.exitCode === 0 && !red.length);
