@@ -426,6 +426,16 @@ try {
     const surf1 = sub(legacy1.pos, mul(legacy1.normal, .02));
     check("unjoined path: a 2× body's contact target scales about its root, standoff absolute",
       close(legacy2?.pos, add(add([1, 0, 0], mul(sub(surf1, [1, 0, 0]), 2)), mul(legacy1.normal, .02))), show({ legacy1, legacy2 }));
+    // a body on a tilted seat publishes q beside its yaw; q is its orientation (the yaw is not composed onto it)
+    { const sq = Math.SQRT1_2, turn = (v: number[]) => [1 + v[0], -v[2], v[1]];
+      solo.people.set("level", { id: "level", avatar: AVATAR, pose: { p: [0, 0, 0], yaw: 0, speed: 0, clip: "idle" } });
+      solo.people.set("tilted", { id: "tilted", avatar: AVATAR, pose: { p: [1, 0, 0], yaw: 0.7, speed: 0, clip: "idle", q: [sq, 0, 0, sq] } });
+      const flat = solo.reaching.reachTargetPoint({ who: "level", point: "hand_r" });
+      const tip = solo.reaching.reachTargetPoint({ who: "tilted", point: "hand_r" });
+      check("unjoined path: a tilted body's contact target is its level one turned by q about its root",
+        !!flat?.pos && close(tip?.pos, turn(flat.pos)), show({ flat: flat?.pos, tilted: tip?.pos, want: flat?.pos && turn(flat.pos) }));
+      const fp = solo.reaching.reachTargetPoint({ p: [.3, 1.2, .2], space: "tilted" });
+      check("unjoined path: a point in a tilted body's frame is placed turned by q", close(fp?.pos, turn([.3, 1.2, .2])), show(fp)); }
     const shared = solo.reaching.reachBodySync(AVATAR);
     shared.poseAt([0, 0, 0], 0, null, 1); const arm1 = shared.armLength("rightHand");
     shared.poseAt([0, 0, 0], 0, null, 2); const arm2 = shared.armLength("rightHand");
