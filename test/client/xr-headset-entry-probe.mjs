@@ -89,7 +89,8 @@ const rig = ({ fakeProj, holdMs, withholdMs, ua, dropFrames, hiddenMs }) => {
 const leaveOf = (tees, n = '\\d+') => { const re = new RegExp(`no viewer pose #${n} after (\\d+) presenting frames / ([\\d.]+) s`); for (const l of tees) { const m = l.match(re); if (m) return { frames: +m[1], s: +m[2] }; } return null; };
 const WIN = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36';
 async function entry(tag, { fakeProj = false, holdMs = 0, withholdMs = 0, ua = null, dropFrames = false, hiddenMs = 0 }) {
-  const pg = await page();
+  const own = await launchBrowser({ viewport: { width: 320, height: 180 } });   // its own GPU process: one browser's pages share one, and their frames queue
+  const pg = await own.page();
   await iwerInit(pg, { cloud: 'off' });   // no cloud bake: its shaders stall a software-rendered loop, and no row reads the sky
   await pg.addInitScript(rig, { fakeProj, holdMs, withholdMs, ua, dropFrames, hiddenMs });
   const errs = []; pg.on('pageerror', (e) => errs.push(String(e)));
@@ -107,7 +108,7 @@ async function entry(tag, { fakeProj = false, holdMs = 0, withholdMs = 0, ua = n
   // the client batches its log lines (base.js tee, every 10 s): send the queue now, then look for `re` among them
   const teed = (what, re, ms = 30000) => until(`${tag}: ${what}`, () => pg.evaluate(async (src) => { (await import('/lib/base.js')).teeOnHide();
     return window.__P.tees.some((l) => new RegExp(src).test(l)); }, re.source), { ms, step: 250 }).catch(() => {});
-  const close = async () => { try { await pg.close(); } catch {} };
+  const close = async () => { try { await own.close(); } catch {} };
   return { pg, state, errs, teed, close };
 }
 
