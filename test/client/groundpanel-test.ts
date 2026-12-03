@@ -18,8 +18,21 @@ let reg: any = {};
 mock.module(L + "base.js", () => ({ bus: { on() {}, emit() {} }, report: (...a: any[]) => reports.push(a), CONFIG: { world: "w" } }));
 mock.module(L + "world.js", () => ({ currentTerrainArgs: () => null, terrainEditBase: () => null, noteTerrainSent: (x: any) => x }));
 mock.module(L + "defs.js", () => ({ defsRegistry: async () => reg }));
-let reply: any = { ok: true };   // what the next writes answer
-mock.module(L + "edit/writes.js", () => ({ send: async (r: any) => { sent.push(r); return reply; } }));
+// a write as the server orders it: the log entry (the echo) reaches the writer before the reply, so an accepted grass write is
+// in the world when its reply resolves. `hold` keeps the next write in flight until it resolves; `normalize` stands for
+// the authority rewriting a grass bag.
+let reply: any = { ok: true }, hold: Promise<unknown> | null = null, normalize: ((g: any) => any) | null = null;
+mock.module(L + "edit/writes.js", () => ({ send: async (r: any) => {
+  sent.push(r);
+  if (hold) { const h = hold; hold = null; await h; }
+  const answer = reply;
+  if (answer.ok && r.args?.component === "grass") {
+    const { grass: _, ...rest } = world.st;
+    world.st = r.verb === "delete" ? rest : { ...rest, grass: normalize ? normalize(r.args.value) : r.args.value };
+    worldChanged();
+  }
+  return answer;
+} }));
 mock.module(L + "ui/ui.js", () => ({ flashHint: (s: string) => hints.push(s) }));
 const world: any = { st: { entities: {} } };
 const worldCbs = new Set<() => void>();
@@ -116,19 +129,23 @@ for (const drop of ["grassHeight", "grassDensity"]) {
   b.remove();
 
   b = await fresh(null);
+  let release!: () => void; hold = new Promise<void>((r) => { release = r; });
   button(b, /grow/)?.click(); await settle();
-  worldChanged();   // an unrelated change lands before the grow's echo: the world still has no grass
-  sent.length = 0;
+  worldChanged();   // an unrelated change lands while the grow is in flight: the world still has no grass
   pick(b, "grass", "thick"); await settle();
-  check("G2-023 guard: a grow here survives an unrelated world change before its echo (the density pick regrows)", grassSends().length === 1 && grassSends()[0].density === 2, JSON.stringify(sent));
+  release(); await settle(); await settle();
+  check("G2-023 guard: a grow here survives an unrelated world change while it is in flight (the density pick regrows after it)",
+    grassSends().length === 2 && grassSends()[1].density === 2, JSON.stringify(sent));
   b.remove();
 
   b = await fresh(CORN);
+  hold = new Promise<void>((r) => { release = r; });
   button(b, /mow/)?.click(); await settle();
-  worldChanged();   // the world still shows the corn: the mow's echo hasn't landed
-  sent.length = 0;
+  worldChanged();   // the world still shows the corn: the mow is in flight
   pick(b, "grass", "normal"); await settle();
-  check("G2-023 guard: a mow here survives an unrelated world change before its echo (the pick waits for grow)", grassSends().length === 0, JSON.stringify(sent));
+  release(); await settle(); await settle();
+  check("G2-023 guard: a mow here survives an unrelated world change while it is in flight (the pick waits for grow)",
+    grassSends().length === 0 && sent.some((r) => r.verb === "delete"), JSON.stringify(sent));
   b.remove();
 
   b = await fresh(CORN);
@@ -153,15 +170,16 @@ for (const drop of ["grassHeight", "grassDensity"]) {
 
   // two picks before the world confirms the first: the second builds on the first (it was sent), not on the world's older bag
   b = await fresh({ kind: "blades", height: 0.4, density: 1, width: 150 });
+  hold = new Promise<void>((r) => { release = r; });
   pick(b, "grass", "thick"); await settle();
   pick(b, "tint", "dusk"); await settle();
+  release(); await settle(); await settle();
   const two = grassSends();
-  check("G2-023 a density pick then a tint pick before any echo: the tint is sent with density 2 (the first pick isn't lost)",
+  check("G2-023 a density pick then a tint pick while the first is in flight: the tint is sent with density 2 (the first pick isn't lost)",
     two.length === 2 && two[1].density === 2 && two[1].color === "#556677" && two[1].width === 150, JSON.stringify(two));
-  world.st = { entities: {}, grass: two[0] }; worldChanged();   // the first pick's echo lands; the second is still in flight
   pick(b, "height", "tall"); await settle();
   const three = grassSends()[2] ?? {};
-  check("G2-023 …and a third pick after only the first echo still keeps the second pick's colour",
+  check("G2-023 …and a third pick after both keeps both",
     three.height === 0.8 && three.density === 2 && three.color === "#556677", JSON.stringify(grassSends()));
   world.st = { entities: {}, grass: { kind: "blades", height: 0.4, density: 1, width: 60 } }; worldChanged();   // someone else regrows
   sent.length = 0;
@@ -212,5 +230,70 @@ const MEADOW = { species: "grass", width: 90, depth: 80, center: [0, 0], height:
   const after = grassOut()[1] ?? {};
   check("#440 2: a refused density pick leaves nothing behind: the next pick builds on the world's grass (density 1, straw)",
     grassOut().length === 2 && after.density === 1 && after.color === "straw", JSON.stringify(grassOut()));
+  b.remove(); world.st = { entities: {} }; }
+// #440 round 2, on the shipped palette: one grass write in flight; a refusal puts the pickers back to the world's grass
+const held = () => { let release!: () => void; hold = new Promise<void>((r) => { release = r; }); return () => release(); };
+{ // bot 4: a pick made while a refused write is in flight is not sent on its back
+  const b = await openR({ ...MEADOW });
+  const release = held();
+  reply = { ok: false, refused: { code: "denied", reason: "no" } };
+  pickR(b, "grass", "lush"); await settle();
+  pickR(b, "tint", "arid"); await settle();
+  release(); await settle(); await settle();
+  reply = { ok: true };
+  check("#440 r2 4: when the write in flight is refused, the pick made during it isn't sent with the refused density, and the pickers show the world again",
+    grassOut().length === 1 && shownR(b, "grass") === "normal" && shownR(b, "tint") === "meadow", JSON.stringify({ out: grassOut(), grass: shownR(b, "grass"), tint: shownR(b, "tint") }));
+  b.remove(); world.st = { entities: {} }; }
+{ // bot 6: an earlier write's echo doesn't move the pickers while a later pick is still to be written
+  const b = await openR({ ...MEADOW });
+  const release = held();
+  pickR(b, "grass", "lush"); await settle();
+  pickR(b, "tint", "arid"); await settle();
+  const release2 = held();
+  release(); await settle(); await settle();
+  const mid = shownR(b, "tint");
+  release2(); await settle(); await settle();
+  check("#440 r2 6: while the second write is in flight, the first one's echo leaves the tint picker on arid",
+    mid === "arid" && grassOut().length === 2 && grassOut()[1].color === "straw" && grassOut()[1].density === 1.4, JSON.stringify({ mid, out: grassOut() }));
+  b.remove(); world.st = { entities: {} }; }
+{ // bot 7: a refused density pick doesn't come back inside a later plant pick
+  const b = await openR({ ...MEADOW });
+  reply = { ok: false, refused: { code: "denied", reason: "no" } };
+  pickR(b, "grass", "lush"); await settle(); await settle();
+  reply = { ok: true };
+  pickR(b, "plant", "corn field"); await settle(); await settle();
+  const corn = grassOut()[1] ?? {};
+  check("#440 r2 7: after a refused density pick the picker shows the world's density again, and a plant pick uses it",
+    shownR(b, "grass") === "normal" && corn.species === "corn" && corn.density === 1, JSON.stringify(grassOut()));
+  b.remove(); world.st = { entities: {} }; }
+{ // bot 8: a refused mow leaves the grass the pickers' to edit
+  const b = await openR({ species: "corn", width: 40, depth: 30, center: [0, 0], density: 1 });
+  reply = { ok: false, refused: { code: "denied", reason: "no" } };
+  ([...b.querySelectorAll("button")].find((x: any) => /mow/.test(x.textContent ?? "")) as any).click(); await settle(); await settle();
+  reply = { ok: true };
+  pickR(b, "grass", "lush"); await settle(); await settle();
+  check("#440 r2 8: a refused mow leaves the corn growing, and a density pick still edits it",
+    grassOut().length === 1 && grassOut()[0].species === "corn" && grassOut()[0].density === 1.4, JSON.stringify(sent));
+  b.remove(); world.st = { entities: {} }; }
+{ // bot 9: grass whose colour no tint names leaves the tint picker empty, not on an earlier world's tint
+  let b = await openR({ ...MEADOW, color: "straw" });
+  const before = shownR(b, "tint");
+  b.remove();
+  b = await openR({ species: "galleta_dry", width: 80, depth: 70, center: [0, 0], height: 0.42, density: 1 });
+  check("#440 r2 9: on uncoloured tufts (no tint has a null tufts colour) the tint picker shows no tint, not arid from before",
+    before === "arid" && shownR(b, "plant") === "tufts" && shownR(b, "tint") === "", JSON.stringify({ before, now: shownR(b, "tint") }));
+  b.remove(); world.st = { entities: {} }; }
+{ // bot 15: an echo the authority rewrote is the base for the next pick (no matching of sent bags against echoes)
+  const b = await openR({ ...MEADOW });
+  normalize = (g) => ({ ...g, spelled: "flora" });
+  const release = held();
+  pickR(b, "grass", "lush"); await settle();
+  pickR(b, "tint", "arid"); await settle();
+  release(); await settle(); await settle(); await settle();
+  pickR(b, "height", "tall"); await settle(); await settle();
+  normalize = null;
+  const last = grassOut().at(-1) ?? {};
+  check("#440 r2 15: with the authority rewriting each grass write, two picks made during one write and a third after keep all three",
+    last.spelled === "flora" && last.density === 1.4 && last.color === "straw" && last.height === 0.7, JSON.stringify(grassOut()));
   b.remove(); world.st = { entities: {} }; }
 S.done();
