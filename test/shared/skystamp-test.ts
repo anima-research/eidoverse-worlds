@@ -57,8 +57,15 @@ check("the forecast is live from that value (so the stamp is what names it)", ef
   ag.look();
   const ck = ag.worldInfo?.sky?.effectiveClock;
   check("the agent's own log handling: after a weather write, look()'s effectiveClock names the clock's entry (rate 17.5, hours 6.37)",
-    set?.ok === true && wet?.ok === true && ag.replica?.active && ck?.mode === "rated" && ck?.rate === 17.5 && ck?.seq >= c0 && ck?.seq < w0 && ag.senses.skyStamp?.seq >= w0,
+    set?.ok === true && wet?.ok === true && ag.replica?.active && ck?.mode === "rated" && ck?.rate === 17.5 && ck?.seq >= c0 && ck?.seq < w0 && typeof ck?.by === "string" && ck.by.length > 0 && ag.senses.skyStamp?.seq >= w0,
     { ck, stamp: ag.senses.skyStamp, c0, w0 });
+  // a fresh snapshot (a travel, or a resync after a disconnect) starts the stamps over: they named entries of the old view
+  await ag.ws.onmessage({ data: JSON.stringify({ type: "snapshot", present: [], dialect: "eidoverse-log", v: 4, state: wireState(W.state()), seq: W.entries().length - 1 }) });
+  ag.look();
+  const fresh = ag.worldInfo?.sky?.effectiveClock;
+  check("a fresh snapshot clears the clock and sky stamps: look() names no clock editor it didn't see in this view (#440 review 17)",
+    fresh?.mode === "rated" && fresh?.seq === undefined && fresh?.by === undefined && ag.senses.skyStamp === null && ag.senses.clockStamp === null,
+    { fresh, sky: ag.senses.skyStamp, clock: ag.senses.clockStamp });
   ag.close?.(); }
 // SWEEP-3 S1: the sky stores its system (the basic sky for weak GPUs) and its colours again; an unknown system is refused
 { const sk = W.send({ verb: "sky", args: { system: "skymesh", colors: { cloud: [1, 0.72, 0.55], star: [1, 0.8, 0.6] } } });
