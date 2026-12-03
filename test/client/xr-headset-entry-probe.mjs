@@ -217,5 +217,7 @@ async function h1() {
   try { const pg = await nb.page(); await iwerInit(pg, { cloud: 'off' }); await pg.goto(`${world.origin}/?world=staging&name=xrnogl&key=${world.key}&xr=1`, { waitUntil: 'domcontentloaded', timeout: 60000 });
     await visorShown(pg, { timeout: 120000 }); } catch (e) { err = e; } finally { try { await nb.browser.close(); } catch {} }
   // the null-context message comes only from visorShown's own check, not from its timeout ("never shown")
-  return [['H1 no WebGL: visorShown fails on the null context, not at its timeout, and names it', !!err && /WebGL 2 context is null/.test(err.message) && !/never shown/.test(err.message), String(err?.message ?? err).slice(0, 300)]];
+  return [['H1 no WebGL: visorShown fails on the null context, not at its timeout, and names it', !!err && /WebGL 2 context is null/.test(err.message) && !/never shown/.test(err.message), String(err?.message ?? err).slice(0, 300)],
+    // a live server's join key rides the page's query: a failure printed into CI output must not carry it
+    ['H1b …and its diagnostic names the page without its query (the join key)', !!err && /"url":"http[^"?]*"/.test(err.message) && !/[?&]key=/.test(err.message), String(err?.message ?? err).match(/"url":"[^"]*"/)?.[0] ?? 'no url']];
 }

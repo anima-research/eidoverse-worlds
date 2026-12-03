@@ -112,14 +112,14 @@ export async function visorShown(pg, { timeout = 90000, me = false } = {}) {
   } finally { pg.off?.('pageerror', onErr); }
 }
 
-/** What a page that never booted was doing: its backend, core.js's __xrCtx, the visor, a fresh canvas's WebGL 2 renderer,
+/** What a page that never booted was doing: its address without the query (a live server's join key rides it), its backend, core.js's __xrCtx, the visor, a fresh canvas's WebGL 2 renderer,
  *  IWER, navigator.xr's immersive-vr answer, the signed-in player, the splash and its page errors (capped at 5 s:
  *  a page whose main thread is stuck can't answer, and that is said too). */
 async function pageState(pg, errs = []) {
   let to; const s = await Promise.race([pg.evaluate(async () => {
     let xr = null; try { xr = navigator.xr ? await Promise.race([navigator.xr.isSessionSupported('immersive-vr'), new Promise((r) => setTimeout(() => r('pending'), 2000))]) : 'no navigator.xr'; } catch (err) { xr = `threw ${err}`; }
     let gl = null; try { const c = document.createElement('canvas').getContext('webgl2'); if (!c) gl = 'null context'; else { const dbg = c.getExtension('WEBGL_debug_renderer_info'); gl = (dbg ? c.getParameter(dbg.UNMASKED_RENDERER_WEBGL) : c.getParameter(c.RENDERER)) ?? 'webgl2'; } } catch (err) { gl = `threw ${err}`; }
-    return { url: location.href, ready: document.readyState, backend: globalThis.EW?.renderer?.backend?.constructor?.name ?? null,
+    return { url: location.origin + location.pathname, ready: document.readyState, backend: globalThis.EW?.renderer?.backend?.constructor?.name ?? null,
       xrCtx: globalThis.__xrCtx ?? null, visor: (() => { const b = document.querySelector('#xrbtn'); return b ? getComputedStyle(b).display : 'absent'; })(),
       gl, iwer: !!globalThis.__iwerDevice, xr, me: !!globalThis.EW?.me?.(), splash: document.querySelector('#splash, .splash')?.textContent?.trim().slice(0, 120) ?? null };
   }).catch((e) => `evaluate failed: ${String(e).slice(0, 120)}`),
