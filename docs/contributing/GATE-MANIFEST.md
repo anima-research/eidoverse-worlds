@@ -437,6 +437,7 @@ doesn't pay for its time (nissa, 2026-12-02).
 | consent-client | main | `test/client/consent-client-test.ts` | bun | 0.2 s | 180 s |
 | media-trust-tabs | main | `test/client/media-trust-tabs-test.ts` | bun | 0.1 s | 180 s |
 | confirmcenter | main | `test/client/confirmcenter-test.ts` | bun | 0.5 s | 180 s |
+| voiceconsent | main | `test/client/voiceconsent-test.mjs` | bun | 0.3 s | 180 s |
 | rolespanels-access | main | `test/client/rolespanels-access-test.ts` | bun | ? | 300 s |
 | groundpanel | main | `test/client/groundpanel-test.ts` | bun | ? | 300 s |
 | editquad | main | `test/client/editquad-test.ts` | bun | ? | 300 s |

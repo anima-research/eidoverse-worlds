@@ -6,11 +6,13 @@ const DEFAULTS = { recvVoice: false, volVoices: 1, volWorld: 1, volTts: 1, sttCo
   micFloor: 0.12,
   pttMode: false };
 
-let prefs = { ...DEFAULTS };
-try {
-  const raw = localStorage.getItem(KEY);
-  if (raw) prefs = { ...DEFAULTS, ...JSON.parse(raw) };
-} catch { }
+const read = () => { try { const raw = localStorage.getItem(KEY); return { ...DEFAULTS, ...(raw ? JSON.parse(raw) : {}) }; } catch { return { ...DEFAULTS }; } };
+let prefs = read();
+if (typeof addEventListener === 'function') addEventListener('storage', (e) => {   // another tab's change
+  if (e.key !== KEY && e.key !== null) return;
+  const was = prefs.sttConsent; prefs.sttConsent = read().sttConsent;
+  if (prefs.sttConsent !== was) bus.emit('audio:stt-consent', prefs.sttConsent);
+});
 
 const save = () => { try { localStorage.setItem(KEY, JSON.stringify(prefs)); } catch { /* private mode */ } };
 
