@@ -26,6 +26,7 @@ let worldsDir = "";
 import { inPage } from "../harness/idalias.ts";
 import { pageWaiter } from "../gate/wait.ts";
 import { helloOf } from "../../shared/protocol/hello.js";
+import { READ_VERBS } from "../../shared/protocol/authority/reads.js";
 // R 10-17: the page names what it makes with placeholders (test/harness/idalias.ts pageIds); NODE holds the minted ids
 // once read back, so node-side checks and later page code use them
 const NODE = new Map<string, string>(); const NAMES = ["house-a", "house-b"];
@@ -229,29 +230,60 @@ try {
     check("SD (setup) the scale gizmo is on the box", await waitFor(`globalThis.__gizmo?.().attached === '${box}' && globalThis.__gizmo?.().mode === 'scale'`), await evalJson(`({ attached: globalThis.__gizmo?.().attached, mode: globalThis.__gizmo?.().mode })`));
     const sx = () => evalJson(`import('/lib/world.js').then((m) => m.entities.get('${box}')?.scale.x ?? null)`);
 
-    // SD-G: the gizmo's scale drag
+    // SD-G: the gizmo's scale drag. gizmo.js sends at most one sample per 66 ms, timed from the last sample of ANY drag,
+    // so whether a given sample leaves depends on how fast the rows before it ran (12-02 CI: a fast runner's G3 came
+    // within 66 ms of G1's sample and its ×2.25 never left). The rows read what this page sent (a tap on its socket)
+    // instead of assuming: a held drag fires objectChange each frame, as a held pointer does, until a sample leaves.
+    await evalJson(`import('/lib/net.js').then(({ net }) => { const ws = net.ws, send0 = ws.send, out = [], replies = new Map();
+      ws.send = function (d) { try { out.push(JSON.parse(d)); } catch { /* not a frame this tap reads */ } return send0.call(this, d); };
+      const onMsg = (ev) => { try { const m = JSON.parse(ev.data); if (m.type === 'reply') replies.set(m.id, !!m.reply?.ok); } catch { /* binary */ } };
+      ws.addEventListener('message', onMsg);
+      globalThis.__sdTap = { out, replies, off: () => { delete ws.send; ws.removeEventListener('message', onMsg); } }; return true; })`);
+    // press, size ×k, and hold until a sample leaves (600 frames at most); `then` runs in that same task, and `after` is
+    // what the page sent from then on
+    const drag = (k: string, then = "") => evalJson(`new Promise((done) => { const c = globalThis.__gizmo().controls, tap = globalThis.__sdTap, k0 = tap.out.length; let f = 0;
+      c.dispatchEvent({ type: 'dragging-changed', value: true }); c.object.scale.multiplyScalar(${k});
+      const tick = () => { c.dispatchEvent({ type: 'objectChange' }); const s = tap.out.slice(k0).find((m) => m.type === 'drag' && !m.end && m.id === '${box}');
+        if (!s && ++f < 600) { requestAnimationFrame(tick); return; }
+        const k1 = tap.out.length; ${then}; done({ sample: s?.scale ?? null, frames: f, after: tap.out.slice(k1) }); };
+      tick(); })`);
+    const release = `c.dispatchEvent({ type: 'dragging-changed', value: false })`;
+    const writing = (m: any) => m?.type === "request" && !Object.hasOwn(READ_VERBS, m.verb);   // the page reads too (inspect, history). Keyed off the read list: a read it lacks is a false red, never a missed write
     let n0 = myActs().length; seen.length = 0;
-    await evalJson(`(() => { const c = globalThis.__gizmo().controls; c.dispatchEvent({ type: 'dragging-changed', value: true }); c.object.scale.multiplyScalar(1.5); c.dispatchEvent({ type: 'objectChange' }); return true; })()`);
+    const g1 = await drag("1.5");
     check("SD-G1 the gizmo's scale drag streams the size to the others (Bob sees ×1.5 before the release)",
-      await waitDisk(() => seen.some((m) => m.id === box && !m.end && Array.isArray(m.scale) && Math.abs(m.scale[0] - 1.5) < 1e-3), 3000), seen.slice(-2));
-    await evalJson(`(() => { globalThis.__gizmo().controls.dispatchEvent({ type: 'dragging-changed', value: false }); return true; })()`);
+      Math.abs(g1?.sample?.[0] - 1.5) < 1e-3 && await waitDisk(() => seen.some((m) => m.id === box && !m.end && Array.isArray(m.scale) && Math.abs(m.scale[0] - 1.5) < 1e-3)), { sent: g1, seen: seen.slice(-2) });
+    await evalJson(`(() => { const c = globalThis.__gizmo().controls; ${release}; return true; })()`);
     check("SD-G2 …its release is ONE set of the box's transform", await waitDisk(() => myActs().length === n0 + 1 && myActs().at(-1).e.verb === "set" && myActs().at(-1).e.body?.args?.id === box), myActs().slice(n0).map((x) => x.e.body?.args));
     const logged = () => evalJson(`import('/lib/edit/inspect.js').then((m) => [].concat(m.foldRecord('${box}')?.scale ?? null)[0])`);
     check("SD-G3 (setup) this viewer has folded the ×1.5", await waitFor(`import('/lib/edit/inspect.js').then((m) => Math.abs([].concat(m.foldRecord('${box}')?.scale)[0] - 1.5) < 1e-3)`), await logged());
     n0 = myActs().length; seen.length = 0;
-    await evalJson(`(() => { const c = globalThis.__gizmo().controls; c.dispatchEvent({ type: 'dragging-changed', value: true });
-      c.object.scale.multiplyScalar(1.5); c.dispatchEvent({ type: 'objectChange' }); c.object.scale.divideScalar(1.5); c.dispatchEvent({ type: 'objectChange' });
-      c.dispatchEvent({ type: 'dragging-changed', value: false }); return true; })()`);
+    // the drag back runs in the task that sent the ×2.25, so it is inside the throttle on any runner. That is G3's
+    // precondition, not its property: with no sample of its own, only the end sample can put Bob back at ×1.5
+    const g3 = await drag("1.5", `c.object.scale.divideScalar(1.5); c.dispatchEvent({ type: 'objectChange' }); ${release}`);
+    const g3back = (g3?.after ?? []).filter((m: any) => m.type === "drag" && !m.end);
+    check("SD-G3 (setup) the page sent the ×2.25 sample; the 66 ms throttle held back the drag back to ×1.5",
+      Math.abs(g3?.sample?.[0] - 2.25) < 1e-3 && g3back.length === 0, { sample: g3?.sample, frames: g3?.frames, back: g3back });
     const lastOf = () => seen.filter((m) => m.id === box).at(-1);
-    check("SD-G3 (setup) Bob saw the mid-drag ×2.25", await waitDisk(() => seen.some((m) => m.id === box && Math.abs(m.scale?.[0] - 2.25) < 1e-3), 3000), seen.slice(-2));
+    check("SD-G3 (setup) Bob saw the mid-drag ×2.25", await waitDisk(() => seen.some((m) => m.id === box && !m.end && Math.abs(m.scale?.[0] - 2.25) < 1e-3)), seen.slice(-2));
     check("SD-G3 a drag back to the logged size inside the 66 ms throttle ends with Bob at ×1.5 (the release's own sample: setting the unchanged transform repaints nothing)",
-      await waitDisk(() => lastOf()?.end === true && Math.abs(lastOf().scale?.[0] - 1.5) < 1e-3, 3000), { last: lastOf(), acts: myActs().slice(n0).map((x) => x.e.body?.args) });
+      await waitDisk(() => lastOf()?.end === true && Math.abs(lastOf().scale?.[0] - 1.5) < 1e-3), { last: lastOf(), acts: myActs().slice(n0).map((x) => x.e.body?.args) });
+    // what G3's release wrote (an unchanged set) is answered and on disk before G4 counts: on a slow authority it landed
+    // inside G4's window and was read as G4's write (12-02 CI)
+    const g3req = JSON.stringify((g3?.after ?? []).filter(writing).map((m: any) => m.id));
+    const g3ok = await waitFor(`${g3req}.every((id) => globalThis.__sdTap.replies.has(id))`) ? await evalJson(`${g3req}.filter((id) => globalThis.__sdTap.replies.get(id)).length`) : null;
+    check("SD-G3 (setup) the server answers the write from this drag and saves it", g3ok != null && await waitDisk(() => myActs().length === n0 + g3ok),
+      { requests: g3req, ok: g3ok, acts: myActs().slice(n0).map((x) => x.e.body?.args) });
     n0 = myActs().length; seen.length = 0;
-    await evalJson(`(() => { const c = globalThis.__gizmo().controls; c.dispatchEvent({ type: 'dragging-changed', value: true });
-      c.object.scale.multiplyScalar(NaN); c.dispatchEvent({ type: 'objectChange' }); c.dispatchEvent({ type: 'dragging-changed', value: false }); return true; })()`);
+    const g4 = await evalJson(`(() => { const c = globalThis.__gizmo().controls, tap = globalThis.__sdTap, k0 = tap.out.length; c.dispatchEvent({ type: 'dragging-changed', value: true });
+      c.object.scale.multiplyScalar(NaN); c.dispatchEvent({ type: 'objectChange' }); ${release};
+      const sent = tap.out.slice(k0); return { k: tap.out.length, ends: sent.filter((m) => m.type === 'drag' && m.end).length, requests: sent.filter((m) => m.type === 'request') }; })()`);
+    const g4writes = (g4?.requests ?? []).filter(writing).map((m: any) => m.verb);
+    // "writes nothing", read where the write would leave: the release sent no write (the tap was live: it saw the
+    // release's own end sample), and none is on disk
     check("SD-G4 a drag that can't be written (a size that isn't a number) ends with Bob and this viewer back at ×1.5, and writes nothing",
-      await waitDisk(() => lastOf()?.end === true && Math.abs(lastOf().scale?.[0] - 1.5) < 1e-3, 3000) && Math.abs((await sx()) - 1.5) < 1e-3 && myActs().length === n0,
-      { last: lastOf(), here: await sx(), acts: myActs().slice(n0).map((x) => x.e.body?.args) });
+      await waitDisk(() => lastOf()?.end === true && Math.abs(lastOf().scale?.[0] - 1.5) < 1e-3) && Math.abs((await sx()) - 1.5) < 1e-3 && g4?.ends === 1 && g4writes.length === 0 && myActs().length === n0,
+      { last: lastOf(), here: await sx(), ends: g4?.ends, writes: g4writes, acts: myActs().slice(n0).map((x) => x.e.body?.args) });
 
     // SD-M: the mesh drag. The box alone is in this viewer's view for it (myview.js isolate: the others aren't drawn or
     // clickable, so the press can land only on the box), at a point on its mesh, on the canvas, with no gizmo handle hot
@@ -269,6 +301,8 @@ try {
     for (const p of cands) { await cdp.send("Input.dispatchMouseEvent", { type: "mouseMoved", ...p }); await frame(); await frame();
       if (!(await evalJson(`globalThis.__gizmo?.().controls?.axis ?? null`))) { at = p; break; } }
     check("SD (setup) a point on the box clear of the gizmo's handles", !!at, { cands });
+    const g4late = await evalJson(`globalThis.__sdTap.out.slice(${g4?.k ?? 0}).filter((m) => m.type === 'request')`);
+    check("SD-G4 the refused drag still sends no write when the mesh drag starts", g4 != null && Array.isArray(g4late) && !g4late.some(writing), (g4late ?? []).map((m: any) => m.verb));
     const s0 = await sx(); n0 = myActs().length; seen.length = 0;
     if (at) {
       await cdp.send("Input.dispatchMouseEvent", { type: "mousePressed", ...at, button: "left", clickCount: 1 });
@@ -286,6 +320,7 @@ try {
     const fin = await sx();
     check("SD3 …and the drag's last sample (end) carries the size it ended at", fin != null && await waitDisk(() => seen.some((m) => m.id === box && m.end && Array.isArray(m.scale) && Math.abs(m.scale[0] - fin) < 1e-3), 3000), { fin, last: seen.slice(-2) });
     bob.removeEventListener("message", onDrag);
+    await evalJson(`(globalThis.__sdTap?.off(), true)`);
     // off WITH every id, as the product's own turn-off does (layout.js): without them only the kept box is re-shown
     await evalJson(`Promise.all([import('/lib/edit/myview.js'), import('/lib/world.js')]).then(([v, w]) => (v.setIsolate(null, () => null, [...w.entities.keys()]), true))`);
     check("SD (teardown) the isolate is off: nothing is left hidden in this view", await waitFor(`import('/lib/world.js').then((m) => [...m.entities.values()].every((o) => !o || o.visible))`, 3000),
