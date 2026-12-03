@@ -13,7 +13,9 @@
 // Mutations (must go red): in client/lib/edit/confirmcenter.js confirmCenter, drop the `headset?.active()` branch;
 // in audio/voiceconsent.js ensureSttConsent, save a dismissal as false; in xr/xrask.js, settle the open question
 // instead of queueing (S2); drop the xr:state(true) closeCenter() (S3a, alone: S3's later rows stay green, a headset
-// question closing the card too) and the desk card's aimedElsewhere guard (S3).
+// question closing the card too). The desk card's aimedElsewhere guard is NOT pinned here: dropped, S3 stays green
+// (askCenter's headset branch closes the desk card before the VR keyboard's ⏎ arrives). test/client/confirmcenter-test.ts
+// pins it ("…and reaches the field it was aimed at" goes red).
 // XH/DH (a press counts from when it began): in xr/xrask.js `pressedAt` returns inputAt(e) (XH, XH2); in
 // edit/confirmcenter.js arm()'s `clicked` returns armed(e) (DH, DH2). XS: in xrask.js show(), stamp shownAt = performance.now().
 // E3/E4: drop `!e.repeat` from Escape in confirmCenter's onKey (E3) and from the quad buttons' Escape (E4).
