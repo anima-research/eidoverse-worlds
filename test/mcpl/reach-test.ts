@@ -20,10 +20,10 @@ const check = (label: string, ok: boolean, detail?: string) => {
   if (!ok) failures++;
 };
 
-// A VRM1 optimized rig for both bodies (the ragdoll suites' stand-in door).
-const { rigs } = await import("../../tools/assets/rig-load.mjs");
-const rig: any = rigs().find((r: any) => !r.err && !r.vrm0);
-check("a VRM1 rig is available for the stand-ins", !!rig, "assets/opt missing?");
+// A VRM1 rig for both bodies: the library's first (rig-load.mjs suiteRigs).
+const { suiteRigs } = await import("../../tools/assets/rig-load.mjs");
+const rig: any = suiteRigs().find((r: any) => !r.err && !r.vrm0);
+check("a VRM1 rig is available for the stand-ins", !!rig, "EIDOVERSE_DIR unset?");
 if (!rig) process.exit(1);
 
 const DEFAULT_BODY = "eidoverse/assets/vrms/claude.vrm";
@@ -77,8 +77,9 @@ console.log("\na landmark on another body, from streamed presence");
 {
   const ag = await mkAgent();
   ag.pos = { x: 0, y: 0, z: 0 }; ag.yaw = 0;
-  // digi stands half a metre in front, facing us (yaw π) — shoulder in range
-  ag.people.set("digi", { id: "digi", avatar: "", pose: { p: [0, 0, 0.55], yaw: Math.PI, speed: 0, clip: "idle" } });
+  // digi stands in front at 0.8 of the stand-in's arm, facing us (yaw π) — shoulder in range
+  const arm = rig.P.rightUpperArm.distanceTo(rig.P.rightLowerArm) + rig.P.rightLowerArm.distanceTo(rig.P.rightHand);
+  ag.people.set("digi", { id: "digi", avatar: "", pose: { p: [0, 0, 0.8 * arm], yaw: Math.PI, speed: 0, clip: "idle" } });
   const r = await ag.reach("rightHand", { who: "digi", point: "shoulder_l" });
   check("reach accepted", r.ok, r.text);
   check("the target is named as theirs", r.text.includes("digi's shoulder_l"), r.text);

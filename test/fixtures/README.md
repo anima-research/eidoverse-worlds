@@ -20,3 +20,6 @@ Inputs the gate's suites read. `v1-worlds/` are old-protocol worlds (its README 
 - `claude_suit-rig.json`: the same extraction for that avatar (`bun test/fixtures/rig-fixture.mjs claude_suit.vrm`).
 - `mythos-wings-rig.json`: a different shape (hash, size, bone names), read by `test/client/flight-test.ts`; only
   `bun test/fixtures/flight-fixture.ts` writes it.
+- `fake-ktx2.ts` and `fake-ktx2-encoder.ts`: a stand-in KTX2 encoder, run as `toktx` or `ktx`. It writes a real KTX2
+  container (4×4, 506 bytes, made by toktx v4.4.2) with its header set to the size it was asked for, and can log its
+  argv. Suites that test the code around the encoder use it: store-variants, ktx2-resize, vrm-ktx2-mark and lod-budget.

@@ -77,6 +77,10 @@ export const SUITES: [string, string, number][] = [ // name, file, tail lines to
   ["fp-view", "client/fp-view-test.ts", 1], // the first-person eye and exclusion contract (#75)
   ["reachwire", "shared/reachwire-test.ts", 1], // the reach descriptor grammar and its event edges
   ["reach", "shared/reach-test.ts", 1], // two-bone IK geometry: no rig, no renderer, no server
+  ["ragdoll", "client/ragdoll-test.ts", 1], // the Verlet ragdoll on the library's rigs and a VRM 0.x stand-in: settles, keeps its bones, limits, pins, shoves
+  ["agent-reach", "mcpl/reach-test.ts", 1], // an agent's reach tool: refusals, the solve against a stand-in, attestation, reach and touch knocks
+  ["landmarks", "client/landmarks-test.ts", 1], // contact landmarks from real raycasts; the palm anchor lands a reach within 5 mm on the library's rigs
+  ["reachlive", "client/reachlive-test.ts", 1], // the reach solver on real bone nodes of the library's rigs and a VRM 0.x stand-in: hand on target, limits, no self-intersection
   ["text", "shared/text-test.ts", 1], // shared/text.js directionOf: a paragraph's direction is its first strong character's, R/AL exactly, L a letter (the neutrals, numbers and marks between are skipped: G2-082, #377); one with none keeps the direction before it
   ["posture-tiles", "client/posture-tiles-test.ts", 1], // the action bar's posture tiles drive controller.js sitHere/standUp/getPosture
   ["poseclip-parity", "mcpl/poseclip-parity-test.ts", 1], // headless pose-clip joints equal the browser mixer's on the committed fixture and on library bodies with the library's clips
@@ -192,7 +196,7 @@ export const SUITES: [string, string, number][] = [ // name, file, tail lines to
   ["finger-curl", "client/finger-curl-test.mjs", 1], // the analog finger-curl filter (xr-fingercurl.js sampleFingerCurl)
   ["backend-choice", "client/backend-choice-test.mjs", 1], // the renderer choice (backend_choice.js) as a pure matrix; ?xr=0 is not an XR boot
   ["unknown-comp", "client/unknown-comp-test.ts", 1], // an unknown component blocks nothing, from the door to the realizer to the inspector (revived D6)
-  ["reach-order", "client/reach-order-test.ts", 1], // reach chains solve in dependency order, cycles refuse and release cleanly (revived D6; needs the avatar corpus at assets/opt/eidoverse)
+  ["reach-order", "client/reach-order-test.ts", 1], // reach chains solve in dependency order, cycles refuse and release cleanly (revived D6; claude_suit from the library, else its skeleton fixture)
   ["editcommit", "client/editcommit-test.ts", 1], // inspect.js commitEdit against the real authority: a live call previews, the final one sends ONE request (revived by D2)
   ["hierarchy-commit", "client/hierarchy-commit-test.ts", 1], // a Hierarchy drag is ONE undo step, through commitEdit and the door, and Ctrl+Z takes it back (revived by D2)
   ["hierarchy", "shared/hierarchy-test.ts", 1], // the Hierarchy's tree over 657 door cases: parenting, ordering by name with numbers as numbers, what a drag may do
@@ -235,6 +239,7 @@ export const SUITES: [string, string, number][] = [ // name, file, tail lines to
   ["blockers-mutants-c", "protocol/blockers-mutants.ts --group c", 1], // blockers-mutants' piece c
   ["blockers-mutants-d", "protocol/blockers-mutants.ts --group d", 1], // blockers-mutants' piece d
   ["blockers-mutants-e", "protocol/blockers-mutants.ts --group e", 1], // blockers-mutants' piece e
+  ["blockers-mutants-f", "protocol/blockers-mutants.ts --group f", 1], // blockers-mutants' piece f: the reach solver's mutants, on reach-order and reachlive
   ["scripts", "protocol/scripts-check.ts", 1],   // research 41: scripts in QuickJS on sponsor rights; use → script; a timer through a real server
   ["scripting", "protocol/scripting-check.ts", 1], // the script kit (scripting/): world.d.ts = the sandbox's API; each example through the local runner
   ["grab", "protocol/grab-check.ts", 1],         // grabbable (research grab 10-06): the gate, release modes, the hold record, use while held
@@ -513,6 +518,10 @@ export const SUITES: [string, string, number][] = [ // name, file, tail lines to
   ["gpu-noise", "harness/gpu-noise-test.ts", 1], // test/harness/gpu-noise.ts: the two headless GPU noise texts dropped only when the page says its GPU is gone; every other text kept; a page that can't answer is live (#380)
   ["xr-headset-entry", "client/xr-headset-entry-test.mjs", 1], // Chrome on Windows: on desktop the classic XRWebGLLayer, by the UA test alone (a standalone headset keeps three's projection layer); "no headset" at 10 s of poseless frames (each counts its gap, at most 250 ms; none while the session is hidden), or by a 25 s backstop when no frame comes
   ["xr-headset-entry-probe", "client/xr-headset-entry-probe.mjs", 1], // …bound in a real browser, one session (IWER, the real visor and enterVR): a Windows UA gets the classic layer, and no pose ever is ended as no-headset after 10 s, its toast once the veil is gone; the whole matrix is test/labs/xr-headset-entry.lab.mjs. On Windows without WebGL 2 the W rows are n/a and H1 still runs; on any other OS a missing WebGL 2 context fails row H0
+  // retiring ungated.json, step 3: KTX2 suites on the stand-in encoder (test/fixtures/fake-ktx2.ts)
+  ["ktx2-resize", "server/ktx2-resize-test.ts", 1], // what optimize.ts asks a KTX2 encoder for, on the stand-in: sharp keeps the 1024² cap for `ktx create`, no sharp skips, data maps assign linear (both encoders' flags)
+  ["vrm-ktx2-mark", "server/vrm-ktx2-mark-test.ts", 1], // the avatar arm (transcodeVrmKtx2) converts an image and stamps KTX2_TF_MARK on it, on the stand-in encoder
+  ["lod-budget", "server/lod-budget-test.ts", 1], // the LOD's screen-space budget: geometry error, texel caps, the bounds gate, texture-only LODs whose capped maps reach the file
   // retiring ungated.json, step 2 (nissa's ruling 12-02): canaries that pull on a copy of the engine, never the checkout
   ["store-variants", "server/store-variants-test.ts", 1], // the store's KTX2 shadow: the refusal seams, upload → variant → served, and a pull under a running sequencer (on an engineCopy) can't poison the key
   ["object-lod", "server/object-lod-test.ts", 1], // object LODs: the recipe in the URL and filename, the library sweep, no encoder sparing geometry work, and a recipe pull under a running sequencer (on an engineCopy) can't pin
