@@ -275,7 +275,14 @@ t('mic off under a moderator\'s voice and chat mute, speech-to-text on: turning 
 net.myRights = { role: 'member', muted: { channels: ['voice'], until: null } }; bus.emit('your-rights', net.myRights);
 t('mic off under a moderator\'s voice mute, speech-to-text on: turning the mic on won\'t let the room hear it, but captions would post',
   !!(await tryUntil('mic off, voice-muted tooltip', () => /^mic off — and a moderator has muted your voice here: turning the mic on won't let the room hear it, but your speech-to-text captions would post\n/.test(tip()))), tip());
+t('the mic tooltip says mic and hearing on/off are visible to everyone in this world, on and off (docs/reference/POSE-WIRE.md)',
+  /visible to everyone in this world/.test(micTitle) && /visible to everyone in this world/.test(tip()), `on="${micTitle}" off="${tip()}"`);
 net.myRights = { role: 'member' }; bus.emit('your-rights', net.myRights);
+document.querySelector('#micbtn').click();
+const clickedOn = !!(await tryUntil('a click on the HUD mic turns it on', () => !slashed() && !/^mic off/.test(tip())));
+document.querySelector('#micbtn').click();
+const clickedOff = !!(await tryUntil('a second click turns it off', () => slashed() && /^mic off/.test(tip())));
+t('a click on the HUD mic turns it on (the slash goes), and a second click turns it off (the slash is back)', clickedOn && clickedOff, state());
 ms.toggleMute(true);
 await sfu.sfuMic(true); negotiated(pc);
 await tryUntil('the mic back on, muted', () => mt.micLive() && slashed());
