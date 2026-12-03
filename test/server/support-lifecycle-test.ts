@@ -52,7 +52,7 @@ if (process.env.__EIDO_TEST_CACHE_OFF !== '1') {
 
 const { WorldAgent } = await import("../../mcpl/agent.ts");
 const { tryUntil } = await import("../gate/wait.ts");
-const { supportShape } = await import("../../mcpl/physics.ts");
+const { supportShape, supportHolders } = await import("../../mcpl/physics.ts");
 
 const PORT = process.env.PORT ? Number(process.env.PORT) : freePort(9480);   // a free port, never a fixed default
 const URL_ = `ws://127.0.0.1:${PORT}/ws`;
@@ -329,7 +329,11 @@ try {
     const held = await tryUntil("leak-a has registered the deck", () => supportShape(`${W1}/${IDS.of("deck")}`) != null, { ms: 8000 });
     check("(setup) the first world's agent registered the deck", !!held, JSON.stringify((a1 as any).ground.supportIds.get(IDS.of("deck"))));
     h1.close(); a1.close?.();                           // ...and it leaves
-    await sleep(500);
+    // the registry itself: W2 never reads W1's colliders, so the row below can't see a leak there (house review 2)
+    const deck1 = `${W1}/${IDS.of("deck")}`;
+    const released = await tryUntil("leak-a's departure releases the first world's deck", () => supportShape(deck1) == null && !supportHolders()[deck1] ? true : null, { ms: 8000 });
+    check("a departing agent's support leaves the registry with it: no collider and no holder for the first world's deck", !!released,
+      JSON.stringify({ shape: supportShape(deck1), holders: supportHolders()[deck1] ?? null }));
 
     // a different world, no platform anywhere in its log
     const W2 = `sup-leak-b-${Date.now().toString(36)}`;
@@ -433,7 +437,10 @@ try {
     const stays = new WorldAgent({ url: URL_, name: "stays", world: W });
     const leaves = new WorldAgent({ url: URL_, name: "leaves", world: W });
     await stays.connect(); await leaves.connect();
-    await sleep(1800);                       // both have registered the deck
+    // both hold the deck before one leaves, or the row below passes on a claim never made (house review 3)
+    const deck = `${W}/${IDS.of("deck")}`;
+    check("(setup) both co-residents hold the shared deck", !!(await tryUntil("both agents hold the deck", () => (supportHolders()[deck]?.length ?? 0) >= 2 || null, { ms: 8000 })),
+      JSON.stringify(supportHolders()[deck] ?? null));
     leaves.close?.();                        // ...and one walks out
     await sleep(600);
 
