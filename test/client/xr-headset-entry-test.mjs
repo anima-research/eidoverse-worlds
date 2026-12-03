@@ -25,7 +25,7 @@
 //   stalled(): the late skip taken twice in a row (`&& !checkSkipped` dropped) → B8
 //   xr.js: chooseXRLayer call commented out / tick(false, …) / watch never armed, or armed without the session's visibility
 //          / leaveVR or the "no headset" toast dropped from noHeadset → W1 / W3 / W5 / W6
-//   xr.js: the getFrame() guard dropped → W3; the curtain armed on any frame → W7; main.js's updateXR system removed → W9
+//   xr.js: foveation back to its own UA regex → W10; the getFrame() guard dropped → W3; the curtain armed on any frame → W7; main.js's updateXR system removed → W9
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { chooseXRLayer, layerOverride, standaloneUA } from '../../client/lib/xr/xr-layer-choice.js';
@@ -180,6 +180,8 @@ check('W7 the entry compile and curtain clock start on the first posed frame (ey
   /\n\s*if \(curtainState\?\.armed && renderer\.xr\.getCamera\(\)\.cameras\.length > 0\) \{ curtainState\.armed = false;/.test(update));
 check('W8 the ambient XR pipeline warm skips when a session started while it was queued (withXREyes would skip it anyway)',
   /warm\('xr pipelines', async \(\) => \{\s*if \(presenting\) \{ tee\(/.test(fnBody('warmXRPipelines')));
+check('W10 the foveation choice uses the same standalone test as the layer (standaloneUA), so the two cannot disagree',
+  /\n\s*\{ const standalone = standaloneUA\(navigator\.userAgent\);\s*\n\s*const fov = CONFIG\.params\.has\('fov'\)/.test(enter) && (enter.match(/standaloneUA\(navigator\.userAgent\)/g) ?? []).length === 2);
 { const mainSrc = readFileSync(fileURLToPath(new URL('../../client/main.js', import.meta.url)), 'utf8').split('\n').filter((l) => !/^\s*\/\//.test(l)).join('\n');
   check("W9 main.js runs updateXR as a frame system (the watch's only ticks come from it)", /\n\s*registerSystem\('xr', \(dt\) => updateXR\(dt\)\);/.test(mainSrc)); }
 
