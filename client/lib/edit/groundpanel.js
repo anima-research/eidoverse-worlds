@@ -45,6 +45,7 @@ export function paintGround(body) {
         args = dial === 'plant' ? { ...have, ...full } : { ...have };
         const key = { height: 'height', density: 'density', tint: 'color' }[dial];
         if (key && key in full) args[key] = full[key];
+        else if (dial === 'tint' && isBlade()) delete args.color;
         if (JSON.stringify(args) === JSON.stringify(have)) return true;
       }
       st.grass = true;

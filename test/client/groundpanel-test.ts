@@ -189,4 +189,11 @@ const MEADOW = { species: "grass", width: 90, depth: 80, center: [0, 0], height:
   const b = await openR({ ...MEADOW, color: "straw" });
   check("#440 1: on meadow grass coloured straw, the tint picker shows arid (the tint whose grass colour that is)", shownR(b, "tint") === "arid", shownR(b, "tint"));
   b.remove(); world.st = { entities: {} }; }
+{ // #440 7: a tint whose grass colour is none takes the old colour off
+  const b = await openR({ ...MEADOW, color: "straw" });
+  pickR(b, "tint", "meadow"); await settle();
+  const back = grassOut()[0] ?? {};
+  check("#440 7: picking the meadow tint (its grass colour is none) on straw grass takes the straw off and keeps the rest",
+    grassOut().length === 1 && !("color" in back) && back.species === "grass" && back.density === 1 && back.width === 90, JSON.stringify(grassOut()));
+  b.remove(); world.st = { entities: {} }; }
 S.done();
