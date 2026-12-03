@@ -273,6 +273,19 @@ const settledOn = (voice, why) => tryUntil(why, () => (tts.isTtsEnabled() && tts
     loaded.length - before === 1 && tts.isTtsEnabled() && tts.ttsVoiceName() === 'outside', JSON.stringify({ loads: loaded.length - before, voice: tts.ttsVoiceName() }));
 }
 
+{ // bot 2: a failed import doesn't turn on the voice that was already there
+  const handle = (name) => ({ getFile: async () => new File(['x'], name) });
+  let answers = [[handle('broken.onnx'), handle('broken.onnx.json')]];
+  window.showOpenFilePicker = async () => answers.shift() ?? null;
+  await reset({ source: true });
+  loadFails = true;
+  host.querySelector('.vl-add').click();
+  await tryUntil('the broken import was tried and has finished', () => (loaded.includes('broken.onnx+broken.onnx.json') && !host.querySelector('.vl-loading')) || undefined);
+  loadFails = false;
+  await flush(20);
+  t('import: an import that fails leaves speech off, even with another voice loaded', !tts.isTtsEnabled() && !box().checked, JSON.stringify({ on: tts.isTtsEnabled(), checked: box().checked }));
+}
+
 // ── G2-014: whatever load is running, an untick made during it is the last word ──
 {
   const handle = (name) => ({ getFile: async () => new File(['x'], name) });

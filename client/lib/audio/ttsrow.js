@@ -166,7 +166,7 @@ export function ttsSection(host, onPaint = () => {}) {
       if (_want.voice === markedBefore) _want.voice = id;
       _busy = null;
     } catch (e) {
-      if (_want.speech && !ttsAvailable()) _want.speech = null;
+      _want.speech = null;
       failed(e, 3000);
     } finally {
       _loadingId = null;
