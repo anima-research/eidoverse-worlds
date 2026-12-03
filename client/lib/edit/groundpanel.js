@@ -4,13 +4,13 @@ import { defsRegistry } from '../defs.js';
 import { send as sendRequest } from './writes.js';
 import { flashHint } from '../ui/ui.js';
 import { selectRow, btn, btnRow } from './rows.js';
-import { paletteDefaults, terrainArgs, grassArgs } from '../../../shared/grounddefs.js';
+import { paletteDefaults, terrainArgs, grassArgs, groundChoice } from '../../../shared/grounddefs.js';
 import { state, onWorldChange } from '../state.js';
 import { stateLines } from '../ui/statelines.js';
 import { getGrassQuality, getGrassShed, getGrassDensity, getGrassApplied } from '../terrain.js';
 
 const st = { tint: null, shape: null, seed: 7, density: null, grass: false, plant: null, height: null };
-let offNow = null, offBudget = null;
+let offNow = null, offBudget = null, offSeed = null, seenGrass;
 const ground = (component, value) => sendRequest(value == null ? { verb: 'delete', args: { id: '@world', component } } : { verb: 'set', args: { id: '@world', component, value } }, { what: component });
 
 export function paintGround(body) {
@@ -125,12 +125,26 @@ export function paintGround(body) {
     function syncPlantControls() {
       h.row.style.display = isBlade() ? '' : 'none';
     }
+    const seed = () => {
+      const g = state.st?.grass ?? null, sig = JSON.stringify(g);
+      if (sig === seenGrass) return;
+      seenGrass = sig;
+      const c = g && !g.clear ? groundChoice(pal, null, g) : null;
+      st.grass = !!c?.plant;
+      if (!c?.plant) return;
+      st.plant = plant.select.value = c.plant;
+      if (c.height) st.height = h.select.value = c.height;
+      if (c.density) st.density = dens.select.value = c.density;
+      syncPlantControls();
+    };
 
     const dens = selectRow('grass', Object.keys(pal.grassDensity), st.density, (v) => {
       st.density = v;
       if (st.grass) growGrass();
     });
     body.appendChild(dens.row);
+    seenGrass = undefined; seed();
+    offSeed?.(); offSeed = onWorldChange(seed);
     body.appendChild(btnRow(
       btn('🌱 grow', () => { if (growGrass()) flashHint(`${st.plant} growing`); }),
       btn('mow', () => { st.grass = false; ground('grass', null); flashHint('field cleared'); }),

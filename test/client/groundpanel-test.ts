@@ -20,7 +20,9 @@ mock.module(L + "defs.js", () => ({ defsRegistry: async () => reg }));
 mock.module(L + "edit/writes.js", () => ({ send: async (r: any) => { sent.push(r); return { ok: true }; } }));
 mock.module(L + "ui/ui.js", () => ({ flashHint: (s: string) => hints.push(s) }));
 const world: any = { st: { entities: {} } };
-mock.module(L + "state.js", () => ({ state: world, onWorldChange: () => () => {} }));
+const worldCbs = new Set<() => void>();
+const worldChanged = () => { for (const f of [...worldCbs]) f(); };
+mock.module(L + "state.js", () => ({ state: world, onWorldChange: (f: () => void) => { worldCbs.add(f); return () => worldCbs.delete(f); } }));
 const draw: any = { quality: "high", shed: 0, eff: 1, applied: { field: false, status: "no-field", strokes: [] } };
 mock.module(L + "terrain.js", () => ({ getGrassQuality: () => draw.quality, getGrassShed: () => draw.shed, getGrassDensity: () => draw.eff,
   getGrassApplied: () => draw.applied }));
@@ -85,5 +87,58 @@ for (const drop of ["grassHeight", "grassDensity"]) {
   ([...b.querySelectorAll("button")].find((x) => /grow/.test(x.textContent ?? "")) as any)?.click(); await settle();
   check("control: grow with a planting sends set @world grass", sent.length === 1 && sent[0].verb === "set" && sent[0].args.component === "grass", JSON.stringify(sent));
   b.remove();
+}
+// G2-023: the grass pickers follow the world's planting. They recommit at once while the world grows a planting the
+// palette names, seeded from it (groundChoice), and re-seed only when the world's grass itself changes
+{
+  const PAL2 = { tints: { meadow: { layer: "#557744", grass: "#88aa55" }, dusk: { layer: "#445566", grass: "#556677" } }, shapes: { hills: 4 },
+    grassHeight: { meadow: 0.4, tall: 0.8 }, grassDensity: { normal: 1, thick: 2 },
+    plantings: { meadow: { args: { kind: "blades" }, blade: true, tint: "grass" }, corn: { args: { species: "corn" } } } };
+  const pick = (b: any, label: string, value: string) => { const row = [...b.querySelectorAll(".row")].find((r: any) => r.querySelector(".nm")?.textContent === label) as any;
+    const sel = row?.querySelector("select"); if (sel) { sel.value = value; sel.onchange?.(); } return !!sel; };
+  const button = (b: any, re: RegExp) => ([...b.querySelectorAll("button")].find((x: any) => re.test(x.textContent ?? "")) as any);
+  const grassSends = () => sent.filter((r) => r.verb === "set" && r.args.component === "grass").map((r) => r.args.value);
+  const CORN = { species: "corn", density: 2 };
+  const fresh = async (grass: any) => { world.st = { entities: {}, ...(grass ? { grass } : {}) }; worldCbs.clear(); const b = await mount(PAL2); sent.length = 0; return b; };
+
+  let b = await fresh(CORN);
+  const shown = (label: string) => ([...b.querySelectorAll(".row")].find((r: any) => r.querySelector(".nm")?.textContent === label) as any)?.querySelector("select")?.value;
+  check("G2-023 the pickers show the world's planting and density (corn, thick), not the panel's defaults", shown("plant") === "corn" && shown("grass") === "thick",
+    JSON.stringify({ plant: shown("plant"), grass: shown("grass") }));
+  pick(b, "tint", "dusk"); await settle();
+  check("G2-023 a tint pick on a world growing thick corn regrows corn at its density (never the default meadow)",
+    grassSends().length === 1 && grassSends()[0].species === "corn" && grassSends()[0].density === 2, JSON.stringify(sent));
+  sent.length = 0;
+  pick(b, "grass", "normal"); await settle();
+  check("G2-023 a density pick on that world regrows corn at the new density", grassSends().length === 1 && grassSends()[0].species === "corn" && grassSends()[0].density === 1, JSON.stringify(sent));
+  b.remove();
+
+  b = await fresh(null);
+  button(b, /grow/)?.click(); await settle();
+  worldChanged();   // an unrelated change lands before the grow's echo: the world still has no grass
+  sent.length = 0;
+  pick(b, "grass", "thick"); await settle();
+  check("G2-023 guard: a grow here survives an unrelated world change before its echo (the density pick regrows)", grassSends().length === 1 && grassSends()[0].density === 2, JSON.stringify(sent));
+  b.remove();
+
+  b = await fresh(CORN);
+  button(b, /mow/)?.click(); await settle();
+  worldChanged();   // the world still shows the corn: the mow's echo hasn't landed
+  sent.length = 0;
+  pick(b, "grass", "normal"); await settle();
+  check("G2-023 guard: a mow here survives an unrelated world change before its echo (the pick waits for grow)", grassSends().length === 0, JSON.stringify(sent));
+  b.remove();
+
+  b = await fresh(CORN);
+  world.st = { entities: {} }; worldChanged();   // someone else mowed
+  pick(b, "grass", "thick"); await settle();
+  check("G2-023 guard: once the world's grass is mown elsewhere, a pick waits for grow", grassSends().length === 0, JSON.stringify(sent));
+  b.remove();
+
+  b = await fresh({ species: "moss", density: 1 });
+  pick(b, "grass", "thick"); await settle();
+  check("G2-023 guard: grass the palette doesn't name is never replaced by a pick (it waits for grow)", grassSends().length === 0, JSON.stringify(sent));
+  b.remove();
+  world.st = { entities: {} };
 }
 S.done();
