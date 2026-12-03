@@ -149,6 +149,26 @@ for (const drop of ["grassHeight", "grassDensity"]) {
     grassSends().length === 1 && g2.color === "#556677" && g2.height === 0.8 && g2.width === 150 && g2.depth === 120 && g2.density === 1, JSON.stringify(sent));
   b.remove();
 
+  // two picks before the world confirms the first: the second builds on the first (it was sent), not on the world's older bag
+  b = await fresh({ kind: "blades", height: 0.4, density: 1, width: 150 });
+  pick(b, "grass", "thick"); await settle();
+  pick(b, "tint", "dusk"); await settle();
+  const two = grassSends();
+  check("G2-023 a density pick then a tint pick before any echo: the tint is sent with density 2 (the first pick isn't lost)",
+    two.length === 2 && two[1].density === 2 && two[1].color === "#556677" && two[1].width === 150, JSON.stringify(two));
+  world.st = { entities: {}, grass: two[0] }; worldChanged();   // the first pick's echo lands; the second is still in flight
+  pick(b, "height", "tall"); await settle();
+  const three = grassSends()[2] ?? {};
+  check("G2-023 …and a third pick after only the first echo still keeps the second pick's colour",
+    three.height === 0.8 && three.density === 2 && three.color === "#556677", JSON.stringify(grassSends()));
+  world.st = { entities: {}, grass: { kind: "blades", height: 0.4, density: 1, width: 60 } }; worldChanged();   // someone else regrows
+  sent.length = 0;
+  pick(b, "grass", "thick"); await settle();
+  const after = grassSends()[0] ?? {};
+  check("G2-023 …and a change that isn't ours drops what was in flight: the next pick builds on the world's grass",
+    after.width === 60 && after.density === 2 && after.color === undefined, JSON.stringify(grassSends()));
+  b.remove();
+
   b = await fresh({ species: "moss", density: 1 });
   pick(b, "grass", "thick"); await settle();
   check("G2-023 guard: grass the palette doesn't name is never replaced by a pick (it waits for grow)", grassSends().length === 0, JSON.stringify(sent));
