@@ -700,5 +700,5 @@ doesn't pay for its time (nissa, 2026-12-02).
 | point-shadow-leak | browser | `test/client/point-shadow-leak-test.mjs` | Chromium | ? | 300 s |
 | clone-discard | browser | `test/client/clone-discard-check.ts` | Chromium | ? | 300 s |
 | client-tools | browser | `test/harness/run-client.ts --import-only --skip-suites --strict-env` | Chromium | 202 s | 1010 s |
-| xr-headset-entry-probe | browser | `test/client/xr-headset-entry-probe.mjs` | Chromium | 45 s | 225 s |
+| xr-headset-entry-probe | browser | `test/client/xr-headset-entry-probe.mjs` | Chromium | 20 s | 180 s |
 <!-- END GENERATED -->
