@@ -86,7 +86,7 @@ as its own process group, with this environment:
 |---|---|---|
 | `HOME` | `<suite dir>/home` (empty) | nothing in `~` is read: no playwright cache, no `~/eido`, no dotfiles |
 | `TMPDIR`, `PROTOCOL_SCRATCH` | `<suite dir>` | every `mkdtemp`, scratch world, sandbox FIFO and Chromium profile lands here |
-| `EIDOVERSE_DIR` | `<suite dir>/library` (empty) for core and main; **the browser lane requires it** | the asset library is a separate public repo, `SkyeShark/eidoverse-video`, pinned at `9acc1528b2febac11338107645ef500a95985ca5`. Set `EIDOVERSE_DIR` to a checkout of it; without one the gate fails before any suite runs, naming the clone command. Only browser suites, `knockdown` (its ragdoll needs a real rig), `body-runtime`, `scale` (I4 walks two of its GLBs), `poseclip-parity` (two of its bodies and its posture clips), `held-pose-parity` and `body-state-rigs` (its avatars) and `modclose-support` (support boxes from its GLBs) see it, read-only (run.ts `READS_LIBRARY`), and those seven need it set too |
+| `EIDOVERSE_DIR` | `<suite dir>/library` (empty) for core and main; **the browser lane requires it** | the asset library is a separate public repo, `SkyeShark/eidoverse-video`, pinned at `9acc1528b2febac11338107645ef500a95985ca5`. Set `EIDOVERSE_DIR` to a checkout of it; without one the gate fails before any suite runs, naming the clone command. Only browser suites, `knockdown` (its ragdoll needs a real rig), `body-runtime`, `scale` (I4 walks two of its GLBs), `poseclip-parity` (two of its bodies and its posture clips), `held-pose-parity` and `body-state-rigs` (its avatars), `modclose-support` (support boxes from its GLBs) and `seat-lifecycle` (two avatars and the sitting clip) see it, read-only (run.ts `READS_LIBRARY`), and those eight need it set too |
 | `OPT_DIR`, `WORLDS_DIR`, `PATCH_DIR` | `<suite dir>/{opt,worlds,patched}`; `opt` is seeded with the files git tracks under `test/fixtures/props/` (today `ball.glb`, served as `props/ball.glb`) | nothing writes into the checkout's `assets/opt`, `worlds/` or `patched/`; no host cache is visible, but the repo's own committed fixtures are |
 | `PATH` | the gate's bun directory, then the host's PATH | a nested `bun` is the declared bun |
 | `BUN_RUNTIME_TRANSPILER_CACHE_PATH` | `0` | a cached transpile once hid a stale module |
@@ -186,6 +186,9 @@ Don't edit it by hand.
 The expected times come from the reference host (WSL2, 16 threads, 7 GB, 2026-10-18), with one suite running at a
 time.
 
+A newly gated suite should take about 30–60 s at most; over that, fold it into an existing suite, slim it, or cut what
+doesn't pay for its time (nissa, 2026-12-02).
+
 <!-- BEGIN GENERATED: bun test/gate/run.ts --manifest -->
 | suite | lane | file | needs | expected | timeout |
 |---|---|---|---|---|---|
@@ -227,7 +230,7 @@ time.
 | fetchbytes | main | `test/client/fetchbytes-test.mjs` | bun | 0.5 s | 180 s |
 | vrm-license | main | `test/client/vrm-license-test.mjs` | bun | 0.5 s | 180 s |
 | variant-status | main | `test/server/variant-status-test.ts` | bun | 0.2 s | 180 s |
-| optimize-pump | main | `test/server/optimize-pump-test.ts` | bun | 1 s | 180 s |
+| optimize-pump | main | `test/server/optimize-pump-test.ts` | bun | 11.5 s | 180 s |
 | rebuild | main | `test/server/rebuild-test.ts` | bun | 1 s | 180 s |
 | ktx2-tf-purge | main | `test/server/ktx2-tf-purge-test.ts` | bun | 0.3 s | 180 s |
 | image-lie | main | `test/server/image-lie-test.ts` | bun | 0.2 s | 180 s |
@@ -266,8 +269,8 @@ time.
 | reach | main | `test/shared/reach-test.ts` | bun | 0.2 s | 180 s |
 | text | main | `test/shared/text-test.ts` | bun | ? | 300 s |
 | posture-tiles | main | `test/client/posture-tiles-test.ts` | bun | 0.5 s | 180 s |
-| poseclip-parity | main | `test/mcpl/poseclip-parity-test.ts` | bun | 0.2 s | 180 s |
-| held-pose-parity | main | `test/client/held-pose-parity-test.ts` | bun | 3 s | 180 s |
+| poseclip-parity | main | `test/mcpl/poseclip-parity-test.ts` | EIDOVERSE_DIR | 0.2 s | 180 s |
+| held-pose-parity | main | `test/client/held-pose-parity-test.ts` | EIDOVERSE_DIR | 3 s | 180 s |
 | pose-handler | main | `test/server/pose-handler-test.ts` | bun | 0.2 s | 180 s |
 | plateanchor | main | `test/client/plateanchor-test.ts` | bun | 0.3 s | 180 s |
 | flight | main | `test/client/flight-test.ts` | bun | 0.5 s | 180 s |
@@ -290,7 +293,7 @@ time.
 | collider-off-bodies | main | `test/client/collider-off-bodies-test.ts` | bun | 2 s | 180 s |
 | agent-ground-anchor | main | `test/mcpl/agent-ground-anchor-test.ts` | bun | ? | 300 s |
 | support-swap | main | `test/mcpl/support-swap-test.ts` | bun | ? | 300 s |
-| knockdown | main | `test/server/knockdown-test.ts` | bun | ? | 300 s |
+| knockdown | main | `test/server/knockdown-test.ts` | EIDOVERSE_DIR | ? | 300 s |
 | sockets | main | `test/shared/sockets-test.ts` | bun | ? | 300 s |
 | seats-store | main | `test/server/seats-store-test.ts` | bun | 0.9 s | 180 s |
 | seatcore | main | `test/client/seatcore-test.ts` | bun | 0.3 s | 180 s |
@@ -439,7 +442,7 @@ time.
 | editquad | main | `test/client/editquad-test.ts` | bun | ? | 300 s |
 | windows-guard | main | `test/client/windows-guard-test.ts` | bun | 0.5 s | 180 s |
 | history-rows | main | `test/protocol/history-rows-check.ts` | bun | 0.6 s | 180 s |
-| scale | main | `test/protocol/scale-check.ts` | bun | 125 s | 625 s |
+| scale | main | `test/protocol/scale-check.ts` | EIDOVERSE_DIR | 125 s | 625 s |
 | roles | main | `test/protocol/roles-check.ts` | bun | 3.1 s | 180 s |
 | batch2 | main | `test/protocol/batch2-check.ts` | bun | 1.9 s | 180 s |
 | describe-particles | main | `test/protocol/describe-particles-check.ts` | bun | 1.1 s | 180 s |
@@ -501,9 +504,9 @@ time.
 | stretched-places | main | `test/mcpl/stretched-places-test.ts` | bun | ? | 300 s |
 | door-body | main | `test/mcpl/door-body-test.ts` | bun | ? | 300 s |
 | body-state | main | `test/mcpl/body-state-test.ts` | bun | 8 s | 180 s |
-| body-state-rigs | main | `test/mcpl/body-state-rigs-test.ts` | bun | 1 s | 180 s |
-| modclose-support | main | `test/mcpl/modclose-support-test.ts` | bun | 3 s | 180 s |
-| body-runtime | main | `test/client/body-runtime-test.ts` | bun | 0.5 s | 180 s |
+| body-state-rigs | main | `test/mcpl/body-state-rigs-test.ts` | EIDOVERSE_DIR | 1 s | 180 s |
+| modclose-support | main | `test/mcpl/modclose-support-test.ts` | EIDOVERSE_DIR | 3 s | 180 s |
+| body-runtime | main | `test/client/body-runtime-test.ts` | EIDOVERSE_DIR | 0.5 s | 180 s |
 | glb2vrm | main | `test/shared/glb2vrm-test.ts` | bun | 1 s | 180 s |
 | import-tripo-avatar | main | `test/shared/import-tripo-avatar-test.ts` | bun | ? | 300 s |
 | vrmheight | main | `test/server/vrmheight-test.ts` | bun | 0.6 s | 180 s |
@@ -666,6 +669,10 @@ time.
 | geom-retry | main | `test/mcpl/geom-retry-test.ts` | bun | ? | 300 s |
 | gz-stall | main | `test/server/gz-stall-test.ts` | bun | ? | 300 s |
 | gpu-noise | main | `test/harness/gpu-noise-test.ts` | bun | ? | 300 s |
+| store-variants | main | `test/server/store-variants-test.ts` | bun | 33 s | 180 s |
+| object-lod | main | `test/server/object-lod-test.ts` | bun | 55 s | 275 s |
+| seat-lifecycle | main | `test/server/seat-lifecycle-test.ts` | EIDOVERSE_DIR | 16 s | 180 s |
+| name-snowball | main | `test/client/name-snowball-test.ts` | bun | 0.3 s | 180 s |
 | level-dive | browser | `test/water/level-dive-check.ts` | Chromium | ? | 300 s |
 | water-cross | browser | `test/water/crossing-pipelines-check.ts` | Chromium | 60 s | 300 s |
 | render-real | browser | `test/client/render-real-check.ts` | Chromium | 60 s | 300 s |
