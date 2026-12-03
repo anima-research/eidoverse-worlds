@@ -200,8 +200,8 @@ export async function sfuMic(on = true) {
   return sfuPublish();
 }
 
-/** The synth stand-in for a mic that could not be opened, published again from the synth provider (its generator was
- *  rebuilt). The mic stays wanted and the device is not asked for. A no-op unless the published lane is synthetic. */
+/** When no microphone could be opened, a synthesized voice is sent in its place. When that voice is rebuilt, this sends its
+ *  new track. The mic stays on, and the browser does not ask for the microphone again. A real microphone's track is left alone. */
 export async function sfuRepublishSynth() {
   if (!pc || !micStream?.synthetic) return;
   return sfuPublish({ synthOnly: true });

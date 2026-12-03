@@ -386,7 +386,7 @@ export const SUITES: [string, string, number][] = [ // name, file, tail lines to
   ["anim-backpressure", "server/anim-backpressure-test.ts", 1], // an anim skips a socket holding a backlog; a stop never does
   ["anim-wire", "mcpl/anim-wire-test.ts", 1], // an anim's replace flag through the relay: legacy replaces, an explicit merge merges, a puppet's owner rebroadcasts it as sent
   ["panels", "client/panels-test.ts", 1], // steppers per thing, focus keeps the panel, Tab adds to the hidden set
-  ["panels-history", "client/panels-history-test.ts", 1], // the History panel retries a failed read by itself, for the whole world as for a thing, refused or thrown (G2-024)
+  ["panels-history", "client/panels-history-test.ts", 1], // when a read of the History panel fails, the panel tries again on its own, for the whole world and for a single thing, whether the server refused the read or never answered (G2-024)
   ["panels-schema", "client/panels-schema-test.ts", 1], // the schema panels (edit/fieldpanels.js): rows, lists, row actions; a refresh held while an input is focused paints a tick after it blurs
   ["dock", "client/dock-test.ts", 1], // ui.js runs as the real module and covers the dock rail, the menu, pins, the waterfall dismiss rules and the registerPanel seam; dragging the grip sends dock-moved
   ["perfscope", "client/perfscope-test.ts", 1], // the viewer-local cost overlay (perfscope.js) with real three: modes, solid vs overlay, hull and veil

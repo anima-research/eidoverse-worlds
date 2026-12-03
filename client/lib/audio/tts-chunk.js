@@ -11,9 +11,9 @@ const MIN_LEN = 20;
 const SOFT_LEN = 90;
 const SOFT_MIN = 35;
 
-/** Text → what the larynx gets. Fenced code is dropped: a ``` fence through its close or the end of the text, a ~~~ fence
- *  only whole, from its opening line through a closing line of at least as many tildes (a ~~~ with no closing line is
- *  spoken, as chat uses it for waves). URLs become "link" (espeak spells
+/** Text → what the larynx gets. Code in a ``` fence is dropped, up to its closing fence or the end of the text. A ~~~ fence
+ *  is dropped only when its closing line has at least as many tildes. Tildes with no closing line are spoken, since people
+ *  also type them in chat as waves. URLs become "link" (espeak spells
  *  them out) and [label](url) keeps its label; symbols espeak would name aloud become the pause
  *  they meant. Times (6:04) keep their colon. */
 export function spokenForm(text) {

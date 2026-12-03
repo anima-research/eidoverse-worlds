@@ -227,7 +227,7 @@ async function loadOlder() {
     if (noMoreHistory) {
       endMarker = document.createElement('div');
       endMarker.className = 'line sys';
-      endMarker.textContent = floored ? '— the start of what you can read here: speech from before you arrived isn\'t shown —' : '— the beginning of this world —';
+      endMarker.textContent = floored ? '— this is where you arrived. Earlier speech isn\'t shown. —' : '— the beginning of this world —';
       logEl.prepend(endMarker);
     }
   } catch {

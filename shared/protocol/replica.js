@@ -94,8 +94,8 @@ export function makeReplica({ freeze = true } = {}) {
   };
   /** The view the renderer and panels read, carrying a chat window (chat isn't in the fold). */
   v.view = (chat) => viewState(v.st, { recentChat: chat?.recentChat ?? [], chatTotal: chat?.chatTotal ?? 0 });
-  /** Fold the authority's fresh entries. Returns {changed, says: [chat lines], resync, why?, ts?, actor?, sky?, clock?}: `sky` names
-   *  the last entry that wrote the sky, `clock` the last one that changed its effective clock. */
+  /** Fold the authority's fresh entries. Returns {changed, says: [chat lines], resync, why?, ts?, actor?, sky?, clock?}. `sky`
+   *  names the last entry that wrote the sky, and `clock` names the last entry that changed the time of day. */
   v.ingest = (entries, from, names) => {
     learn(names);
     if (!v.active) return { changed: false, says: [], resync: false };

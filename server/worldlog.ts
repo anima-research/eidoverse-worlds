@@ -291,8 +291,9 @@ export class WorldLog {
   }
 
   /** A page of chat history, paged back from `before`, each page oldest first (the whole log is in memory: every line ever said here). `floor`:
-   *  speech is arrival-only, so a say at or below this log seq isn't read back (null = an admin: every say). `floored` says
-   *  whether this reader has a floor; it is the same on every page, so it says nothing about speech from before they arrived. */
+   *  speech is arrival-only, so a say at or below this log seq isn't read back (null = an admin: every say). `floored` is true
+   *  when this reader can't read speech from before they arrived. It is the same on every page, so it says nothing about what
+   *  was said before then. */
   readHistory({ before = Infinity, after = -Infinity, limit = 50, verbs = null as Set<string> | null, floor = Infinity as number | null }) {
     if (verbs && !verbs.has("say")) return { entries: [], oldestSeq: null, hasMore: false, floored: floor !== null };
     const out: ChatLine[] = []; let more = false; const E = this.live.entries, S: number[] = this.live.saySeqs();
