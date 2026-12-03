@@ -1,6 +1,6 @@
 // test/protocol/blockers-mutants.ts — the RED side of every blocker's row, run (review of PR #260, 2026-10-18: "red mutations").
 // For each of the reviewer's blockers (B1–B10 but B3, whose per-world fence main's #255 removed: 7d3050686), the architecture note's items that have code (M1–M8), review r14's three
-// (M1–M3) and the security review's four (H1, H2, M6, L11), ONE mutation of the fix's code — a text find/replace applied to a scratch copy of the tree, the mechanism
+// (M1–M3), the security review's four (H1, H2, M6, L11) and the reach solver's six (R1–R6), ONE mutation of the fix's code — a text find/replace applied to a scratch copy of the tree, the mechanism
 // txn-check --mutants and r10/r11-check MUTANTS use — and the ONE suite whose named row(s) it must turn red. Plus a no-op control
 // that must stay green. Each find text must occur exactly once at HEAD (a fix that moved is a FAIL here, not a silent skip).
 // This suite's output is the PR's red/green table: `id → mutant → row turned red`.
@@ -24,8 +24,10 @@ const SUITE_FILE: Record<string, string> = {
   r10: "test/protocol/r10-check.ts", "dismount-height": "test/client/dismount-height-test.ts", inplace: "test/protocol/inplace-check.ts",
   settle: "test/protocol/settle-check.ts", txn: "test/protocol/txn-check.ts", identity: "test/protocol/identity-check.ts",
   kernel: "test/protocol/kernel-check.ts", "gov-reserved": "test/protocol/gov-reserved-check.ts",
+  "reach-order": "test/client/reach-order-test.ts", reachlive: "test/client/reachlive-test.ts",
 };
-const NO_ONLY = new Set(["reset-race", "dismount-height"]);   // their own counters, no --only: each whole suite runs (about a second)
+const NO_ONLY = new Set(["reset-race", "dismount-height", "reach-order", "reachlive"]);   // their own counters, no --only: each whole suite runs (about a second)
+const BY_LABEL = new Set(["reach-order", "reachlive"]);   // they print no row ids: a row is named by its label, and CLEAN runs the whole suite
 const onlyOf = (suite: string, rows: string[]) => (rows.length && !NO_ONLY.has(suite) ? ["--only", rows.join(",")] : []);
 
 const M: Mutant[] = [
@@ -93,6 +95,19 @@ const M: Mutant[] = [
     find: "  return !(now != null && Number.isSafeInteger(r.until) && r.until <= now);", repl: "  return true;", suite: "access", rows: ["A14"], expect: 12 },
   { id: "sec-L11", what: "a reserved agent name matched exact-lowercase only (\"Wre n\" gets through)", file: "server/server.ts",
     find: "      const reservedAs = [...at.names].find((n) => foldName(n) === foldName(c.id)) ?? null;", repl: "      const reservedAs = [...at.names].find((n) => n === c.id.toLowerCase()) ?? null;", suite: "identity", rows: ["C2f"], expect: 42 },
+  // ---- the reach solver (R1–R6): the reach order and the frame-to-frame continuity of a live reach ----
+  { id: "R1", what: "reaches solve in insertion order, not dependency order", file: "client/lib/avatar/avatar.js",
+    find: "for (const { limb: key, reach: r } of plan.order)", repl: "for (const { limb: key, reach: r } of [...this._reach].map(([limb, reach]) => ({ limb, reach })))", suite: "reach-order", rows: ["follower-first: target is the producer"], expect: 1 },
+  { id: "R2", what: "a released cyclic reach never retires", file: "client/lib/avatar/avatar.js",
+    find: "if (r.wantWeight === 0 && r.weight < 0.02) {", repl: "if (r.wantWeight === 0 && r.weight < 0.02 && !r.bound.includes('cyclic-reach')) {", suite: "reach-order", rows: ["cycle: release removes private entry and unblocks survivor"], expect: 1 },
+  { id: "R3", what: "a retarget forgets the bones the previous reach wrote", file: "client/lib/avatar/avatar.js",
+    find: "_nu: prev?._nu, _nl: prev?._nl, _nh: prev?._nh,", repl: "", suite: "reach-order", rows: ["cyclic retarget restores the paused clip base"], expect: 1 },
+  { id: "R4", what: "the elbow loses its physical incumbent", file: "shared/reach.js",
+    find: "if (Number.isFinite(o.lastGap) &&", repl: "if (false &&", suite: "reachlive", rows: ["lateral bend basis crossing does not snap the elbow"], expect: 1 },
+  { id: "R5", what: "the palm twist loses its continuity", file: "shared/reach.js",
+    find: "if (Number.isFinite(o.lastTwist)) {", repl: "if (false) {", suite: "reachlive", rows: ["palm twist turns through its antipode without a flip"], expect: 1 },
+  { id: "R6", what: "the wrist loses its rate bound", file: "shared/reach.js",
+    find: "if (o.lastWrist && Number.isFinite(o.dt)) handLocal", repl: "if (false) handLocal", suite: "reachlive", rows: ["wrist orientation changes stay bounded"], expect: 1 },
   // ---- the control: a comment changed, nothing else; its suite must stay green ----
   { id: "CONTROL", what: "no-op (a comment): must stay green", file: "shared/protocol/authority/storage.js",
     find: "// Persist before publishing: a line reaches memory", repl: "// Persist before publishing:  a line reaches memory", suite: "reset-race", rows: [], expect: 1 },
@@ -111,6 +126,7 @@ const GROUPS: Record<string, string[]> = {
   c: ["r14-M3", "M4", "sec-L11", "B4", "M1", "M2", "r14-M1", "B6", "B7", "B10", "M5", "M8"], // inplace, identity, the quick suites
   e: ["M6f", "M6c", "M7"],                                                                    // inplace
   d: ["B1", "B2", "B5", "M3", "r14-M2", "sec-H1", "sec-H2", "sec-M6"],                       // authority, access
+  f: ["R1", "R2", "R3", "R4", "R5", "R6"],                                                    // reach-order, reachlive (read the library: EIDOVERSE_DIR)
 };
 const argv = process.argv.slice(2);
 const onlyI = argv.indexOf("--only"); const only = onlyI >= 0 ? new Set(argv[onlyI + 1].split(",")) : null;
@@ -145,6 +161,7 @@ function copyTree(tag: string) {
   return d;
 }
 // the red rows of a run: `FAIL <id> …` (suite.ts, reset-race-check), `✗ <id> …` (dismount-height-test, which paints it)
+const redLines = (out: string) => out.replace(/\x1b\[[0-9;]*m/g, "").split("\n").filter((l) => /^\s*(?:FAIL|✗)\s/.test(l));
 const redRows = (out: string) => [...new Set([...out.replace(/\x1b\[[0-9;]*m/g, "").matchAll(/^\s*(?:FAIL|✗)\s+(\S+)/gm)].map((m) => m[1].replace(/[:,]$/, "")))];   // colours stripped first
 
 let bad = 0; const table: string[] = [];
@@ -159,22 +176,23 @@ for (const m of todo) {
     return Bun.spawnSync(["bun", path.join(d, SUITE_FILE[m.suite]), ...onlyOf(m.suite, m.rows)], { cwd: d, env: { ...process.env, BUN_RUNTIME_TRANSPILER_CACHE_PATH: "0", PROTOCOL_SCRATCH: path.join(d, scr) }, timeout: Math.max(180, m.expect * 6) * 1000 }); };
   // CLEAN: as this mutant runs (its rows alone), before the mutation, the rows pass: a red row below is the mutant's, never a
   // skipped block's setup. A mutant whose CLEAN failed is WRONG, whatever its own run shows
-  const key = `${m.suite} ${m.rows.join(",")}`;
-  if (onlyOf(m.suite, m.rows).length && !clean.has(key)) {
+  const key = BY_LABEL.has(m.suite) ? m.suite : `${m.suite} ${m.rows.join(",")}`;
+  if ((onlyOf(m.suite, m.rows).length || BY_LABEL.has(m.suite)) && !clean.has(key)) {
     const c = run(".scratch-clean"), cout = c.stdout.toString() + c.stderr.toString(), cred = redRows(cout), green = c.exitCode === 0 && !cred.length;
     clean.set(key, green);
-    console.log(`${green ? "ok  " : "FAIL"} CLEAN ${m.suite} --only ${m.rows.join(",")}: exit ${c.exitCode}, red ${cred.join(",") || "(none)"} (want green: the rows' setup is all there)`);
+    console.log(`${green ? "ok  " : "FAIL"} CLEAN ${m.suite}${BY_LABEL.has(m.suite) ? " (whole suite)" : ` --only ${m.rows.join(",")}`}: exit ${c.exitCode}, red ${cred.join(",") || "(none)"} (want green: the rows' setup is all there)`);
     if (!green) console.log(cout.split("\n").filter(Boolean).slice(-12).map((l) => `      ${l.slice(0, 240)}`).join("\n")); }
   const f = path.join(d, m.file); fs.writeFileSync(f, readLF(f).replace(m.find, m.repl));
   const r = run(".scratch");
   const out = r.stdout.toString() + r.stderr.toString(); const red = redRows(out);
   const cleanOk = clean.get(key) !== false;
-  const good = cleanOk && (m.rows.length ? r.exitCode !== 0 && m.rows.every((x) => red.includes(x)) : r.exitCode === 0 && !red.length);
+  const hit = (x: string) => (BY_LABEL.has(m.suite) ? redLines(out).some((l) => l.includes(x)) : red.includes(x));
+  const good = cleanOk && (m.rows.length ? r.exitCode !== 0 && m.rows.every(hit) : r.exitCode === 0 && !red.length);
   if (!good) bad++;
   const s = ((performance.now() - t0) / 1000).toFixed(1);
   console.log(`${good ? "ok  " : "FAIL"} ${m.id} '${m.what}' → ${m.suite}: exit ${r.exitCode}, red ${red.join(",") || "(none)"} (want ${m.rows.join(",") || "green"})${cleanOk ? "" : ", but its CLEAN was red"} ${s}s`);
   if (!good) console.log(out.split("\n").filter(Boolean).slice(-12).map((l) => `      ${l.slice(0, 240)}`).join("\n"));   // the suite's tail, so a wrong mutant says why
-  table.push(`| ${m.id} | ${m.file} — ${m.what} | ${m.suite} | ${m.rows.join(", ") || "(control)"} | ${good ? (m.rows.length ? `red: ${red.filter((x) => m.rows.includes(x)).join(", ")}` : "green") : `WRONG (${cleanOk ? "" : "CLEAN red; "}exit ${r.exitCode}, red ${red.join(",") || "none"})`} |`);
+  table.push(`| ${m.id} | ${m.file} — ${m.what} | ${m.suite} | ${m.rows.join(", ") || "(control)"} | ${good ? (m.rows.length ? `red: ${m.rows.filter(hit).join(", ")}` : "green") : `WRONG (${cleanOk ? "" : "CLEAN red; "}exit ${r.exitCode}, red ${red.join(",") || "none"})`} |`);
   fs.rmSync(d, { recursive: true, force: true });
 }
 if (!only) {   // --only refuses an id with no row (B3 ran nothing and exited 0)

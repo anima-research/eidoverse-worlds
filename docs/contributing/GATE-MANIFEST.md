@@ -415,6 +415,7 @@ doesn't pay for its time (nissa, 2026-12-02).
 | blockers-mutants-c | main | `test/protocol/blockers-mutants.ts --group c` | bun | 110 s | 550 s |
 | blockers-mutants-d | main | `test/protocol/blockers-mutants.ts --group d` | bun | 110 s | 550 s |
 | blockers-mutants-e | main | `test/protocol/blockers-mutants.ts --group e` | bun | 110 s | 550 s |
+| blockers-mutants-f | main | `test/protocol/blockers-mutants.ts --group f` | EIDOVERSE_DIR | ? | 300 s |
 | scripts | main | `test/protocol/scripts-check.ts` | bun | 48 s | 240 s |
 | scripting | main | `test/protocol/scripting-check.ts` | bun | 2 s | 180 s |
 | grab | main | `test/protocol/grab-check.ts` | bun | 3.8 s | 180 s |

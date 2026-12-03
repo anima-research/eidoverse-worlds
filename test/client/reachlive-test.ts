@@ -14,13 +14,7 @@
  * it is the one a scene graph can answer and arithmetic cannot.
  */
 
-import { plugin } from 'bun';
-import { stubResolve } from '../harness/stub.ts';
-import { fileURLToPath } from 'node:url';
-const STUB = fileURLToPath(new URL('../stubs/core-stub.mjs', import.meta.url));
-plugin({ name: 'core-stub', setup(b) { stubResolve(b, /^(\.\.?\/)+core\.js$/, () => ({ path: STUB })); } });
-
-const { THREE } = await import('../stubs/core-stub.mjs');
+import { THREE, frameBody, frame } from '../fixtures/reach-frame-fixture.ts';
 const { suiteRigs, makeAvatar } = await import('../../tools/assets/rig-load.mjs');
 const { measureChain, solveChain } = await import('../../client/lib/avatar/reachbone.js');
 const { solveTwoBone, penetration, clipGuardNear } = await import('../../shared/reach.js');
@@ -629,6 +623,60 @@ console.log("\nno flicker between two poses");
   check(`a breathing body does not make the elbow jump (worst ${worstMM.toFixed(1)}mm${worstRig ? ` on ${worstRig}` : ''})`,
     worstMM < 5);
   check('...and it ran on every rig', tested === good.length, `${tested} of ${good.length}`);
+}
+
+console.log("\ncontinuity from frame to frame, through Avatar's own reach");
+{
+  const at = (n: any) => n.getWorldPosition(new THREE.Vector3());
+  let maxJump = 0, maxGap = 0, maxTwist = 0, flips = 0, maxWristStep = 0, maxWristAngle = 0;
+  for (const rig of good) {
+    for (const limb of ['leftHand', 'rightHand']) for (const fraction of [0.6, 0.95, 0.995]) {
+      const av = frameBody(rig), ch = av._measureChain(limb);
+      const base = at(ch.nodes.upper).addScaledVector(new THREE.Vector3(...ch.dRestU), (ch.L1 + ch.L2) * fraction);
+      let f = 0, last: any = null;
+      av.setReach(limb, () => [base.x, base.y, base.z + 0.002 * Math.sin(f / 9)]);
+      for (f = 0; f < 240; f++) {
+        frame(av, f);
+        const el = at(ch.nodes.lower);
+        if (last && f > 60) { maxJump = Math.max(maxJump, el.distanceTo(last)); maxGap = Math.max(maxGap, av._reach.get(limb).gap ?? 0); }
+        last = el;
+      }
+    }
+    const front = (ch: any) => at(ch.nodes.upper).add(new THREE.Vector3(0, -0.1, (ch.L1 + ch.L2) * 0.6)).toArray();
+    {
+      const av = frameBody(rig), ch = av._measureChain('rightHand'), pos = front(ch);
+      let want = [0, 0, 1], last: any = null;
+      av.setReach('rightHand', () => ({ pos, normal: want }));
+      frame(av, 0);
+      const axis = at(ch.nodes.end).sub(at(ch.nodes.lower)).normalize();
+      const perp = new THREE.Vector3(0, 1, 0).projectOnPlane(axis).normalize();
+      for (let f = 0; f < 300; f++) {
+        want = perp.clone().applyAxisAngle(axis, Math.max(0, f - 60) * 2 * Math.PI / 240).toArray();
+        for (const n of Object.values(av.nodes) as any[]) n.quaternion.identity();
+        av.nodes.chest.rotation.x = 0.02 * Math.sin(f / 9); av.root.updateMatrixWorld(true);
+        av._applyReach(1 / 60, f * 1000 / 60); av.root.updateMatrixWorld(true);
+        const q = ch.nodes.lower.quaternion.clone();
+        if (last && f > 60) { const d = q.angleTo(last) * 180 / Math.PI; maxTwist = Math.max(maxTwist, d); if (d > 20) flips++; }
+        last = q;
+      }
+    }
+    {
+      const av = frameBody(rig), ch = av._measureChain('rightHand'), pos = front(ch);
+      let f = 0, previous: any = null;
+      av.setReach('rightHand', () => ({ pos, normal: f < 100 ? [0, 0, 1] : [0, 0, -1] }));
+      for (f = 0; f < 180; f++) {
+        frame(av, f);
+        const q = ch.nodes.end.quaternion.clone();
+        if (previous && f > 60) maxWristStep = Math.max(maxWristStep, q.angleTo(previous) * 180 / Math.PI);
+        maxWristAngle = Math.max(maxWristAngle, q.angleTo(new THREE.Quaternion()) * 180 / Math.PI);
+        previous = q;
+      }
+    }
+  }
+  check(`lateral bend basis crossing does not snap the elbow (worst ${(maxJump * 1000).toFixed(2)}mm)`, maxJump < 0.005);
+  check('continuity preserves the endpoint', maxGap < 1e-4, `${maxGap}`);
+  check(`palm twist turns through its antipode without a flip (worst ${maxTwist.toFixed(1)}°/frame)`, maxTwist < 5 && flips === 0, `${flips} flips`);
+  check('wrist orientation changes stay bounded in time and range', maxWristStep < 3.01 && maxWristAngle < 50.01, `step ${maxWristStep.toFixed(2)}°, angle ${maxWristAngle.toFixed(1)}°`);
 }
 
 console.log(failures ? `\n\x1b[31m${failures} failed\x1b[0m\n` : "\n\x1b[32mall passed\x1b[0m\n");

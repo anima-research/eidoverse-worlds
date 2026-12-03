@@ -236,6 +236,7 @@ export const SUITES: [string, string, number][] = [ // name, file, tail lines to
   ["blockers-mutants-c", "protocol/blockers-mutants.ts --group c", 1], // blockers-mutants' piece c
   ["blockers-mutants-d", "protocol/blockers-mutants.ts --group d", 1], // blockers-mutants' piece d
   ["blockers-mutants-e", "protocol/blockers-mutants.ts --group e", 1], // blockers-mutants' piece e
+  ["blockers-mutants-f", "protocol/blockers-mutants.ts --group f", 1], // blockers-mutants' piece f: the reach solver's mutants, on reach-order and reachlive
   ["scripts", "protocol/scripts-check.ts", 1],   // research 41: scripts in QuickJS on sponsor rights; use → script; a timer through a real server
   ["scripting", "protocol/scripting-check.ts", 1], // the script kit (scripting/): world.d.ts = the sandbox's API; each example through the local runner
   ["grab", "protocol/grab-check.ts", 1],         // grabbable (research grab 10-06): the gate, release modes, the hold record, use while held
