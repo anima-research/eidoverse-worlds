@@ -13,6 +13,17 @@ import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, basename, dirname } from "node:path";
 import { sha256Bytes } from "../shared/protocol/hash.js";
+import { killSuite } from "./procgroup.ts";
+
+// the encoders this process has running, so that a stop (OPT_PARENT_PIPE below) can end them before it exits. On Windows a
+// stop kills each one's tree: an encoder can be a .cmd wrapper (findKtx2Encoder finds toktx.cmd through PATHEXT), and
+// killing cmd.exe leaves what it started running
+const encoders = new Set<{ pid: number; kill(signal?: number | NodeJS.Signals): void }>();
+function spawnEncoder(args: string[]) {
+  const proc = Bun.spawn(args, { stdout: "ignore", stderr: "pipe" });
+  encoders.add(proc); proc.exited.finally(() => encoders.delete(proc));
+  return proc;
+}
 
 // ---- ONE libvips per process ------------------------------------------------
 // Never import "sharp" by bare specifier here: a second libvips in-process corrupts encoder output into bytes that
@@ -164,7 +175,7 @@ async function ktx2CompressTextures(doc: Document, encoder: string, caps?: Map<T
       }
       const outPath = join(tmp, `${i}.ktx2`);
       const args = ktx2EncodeArgs(encoder, isToktx, srgb, uastc, inPath, outPath, isToktx ? resize : null);
-      const proc = Bun.spawn(args, { stdout: "ignore", stderr: "pipe" });
+      const proc = spawnEncoder(args);
       const code = await proc.exited;
       const err = (await new Response(proc.stderr).text()).trim();
       if (code !== 0 || !existsSync(outPath)) {
@@ -714,7 +725,7 @@ export async function transcodeVrmKtx2(bytes: Uint8Array, encoder: string):
         continue;
       }
       const outPath = join(tmp, `${i}.ktx2`);
-      const proc = Bun.spawn(ktx2EncodeArgs(encoder, isToktx, srgb, uastc, inPath, outPath), { stdout: "ignore", stderr: "pipe" });
+      const proc = spawnEncoder(ktx2EncodeArgs(encoder, isToktx, srgb, uastc, inPath, outPath));
       const code = await proc.exited;
       const err = (await new Response(proc.stderr).text()).trim();
       if (code !== 0 || !existsSync(outPath)) {
@@ -846,7 +857,7 @@ export async function transcodeImageKtx2(src: Uint8Array, srcPath: string, encod
     await Bun.write(inPath, pngBytes);
     const outPath = join(tmp, "out.ktx2");
     const isToktx = basename(encoder).toLowerCase().includes("toktx");
-    const proc = Bun.spawn(ktx2EncodeArgs(encoder, isToktx, cls.srgb, cls.uastc, inPath, outPath), { stdout: "ignore", stderr: "pipe" });
+    const proc = spawnEncoder(ktx2EncodeArgs(encoder, isToktx, cls.srgb, cls.uastc, inPath, outPath));
     const code = await proc.exited;
     const err = (await new Response(proc.stderr).text()).trim();
     if (code !== 0 || !existsSync(outPath))
@@ -856,6 +867,16 @@ export async function transcodeImageKtx2(src: Uint8Array, srcPath: string, encod
 }
 
 if (import.meta.main) {
+  // OPT_PARENT_PIPE=1: the server (upload.ts) holds this process's stdin open for as long as it wants the pass. EOF means
+  // the server is gone, however it ended (a SIGKILL included), or that it asked this pass to stop at its child timeout.
+  // Either way the encoder is ended first, then this process, so neither keeps writing after the server. A hand run
+  // doesn't set it. On Windows Bun ends a dead parent's children itself, so this matters for the timeout's stop there.
+  if (process.env.OPT_PARENT_PIPE === "1") (async () => {
+    try { for await (const _ of Bun.stdin.stream()) { /* nothing is sent: only EOF is read */ } } catch { /* EOF either way */ }
+    for (const p of encoders) try { if (process.platform === "win32") killSuite(p.pid, "SIGKILL", "win32"); else p.kill("SIGKILL"); } catch { /* gone */ }
+    console.error("[optimize] stopped: the server closed this pass's pipe (it exited, or the pass timed out); nothing written");
+    process.exit(6);
+  })();
   const argv = process.argv.slice(2);
   const mode = argv.includes("--ktx2-img") ? "--ktx2-img"
     : argv.includes("--ktx2-vrm") ? "--ktx2-vrm"

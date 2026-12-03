@@ -89,12 +89,12 @@ if (process.platform === "linux") {
 //     killed at OPT_CHILD_TIMEOUT_MS and deferred; one whose grandchild keeps its stderr open is read up to a grace past
 //     its exit; one that cannot start marks nothing. Each settles, and the item queued behind it runs.
 const settles = async () => { let t: any; const r = await Promise.race([optIdle().then(() => true), new Promise<boolean>((res) => { t = setTimeout(() => res(false), 30_000); })]); clearTimeout(t); return r; };
-{ process.env.OPT_CHILD_TIMEOUT_MS = "1500";
+{ process.env.OPT_CHILD_TIMEOUT_MS = "1500"; process.env.OPT_STOP_GRACE_MS = "200";   // the fake ignores its pipe: SIGKILL ends it
   const s9 = src("s9.glb", 1000, "hang"), s10 = src("s10.glb", 1000, "0"); queueOptimize(s9); queueOptimize(s10);
   ok(await settles(), "a child that never answers: optIdle still resolves");
   ok(existsSync(storeDest(s9) + ".deferred") && /no answer/.test(readFileSync(storeDest(s9) + ".deferred", "utf8")) && !existsSync(storeDest(s9) + ".failed"), "…it is killed and deferred (no verdict)");
   ok(existsSync(storeDest(s10)), "…and the item behind it ran");
-  delete process.env.OPT_CHILD_TIMEOUT_MS; }
+  delete process.env.OPT_CHILD_TIMEOUT_MS; delete process.env.OPT_STOP_GRACE_MS; }
 { const s11 = src("s11.glb", 1000, "orphan"), s12 = src("s12.glb", 1000, "0"); queueOptimize(s11); queueOptimize(s12);
   const t0 = Date.now(), settled = await settles();
   try { process.kill(Number(readFileSync(s11 + ".orphan", "utf8"))); } catch { /* gone */ }
