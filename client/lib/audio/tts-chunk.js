@@ -6,7 +6,7 @@ const ABBREVS = new Set([
 ]);
 const BOUNDARY = /[.!?…]+["'’”)\]»]*\s/g;
 const SOFT = /(?:[,;:—–]["'’”)\]»]*\s)|(?:\s(?=(?:and|but|so|or|yet|because|which|while|though|although)\s))/g;
-const FENCE = /```[\s\S]*?(?:```|$)|(^|\n) {0,3}(~{3,})[^\n]*\n(?:[\s\S]*?\n)? {0,3}\2~*[ \t]*\r?(?=\n|$)/g;
+const FENCE = /```[\s\S]*?(?:```|$)|(^|\n) {0,3}(~{3,})(?!~)[^\n]*\n(?:[\s\S]*?\n)? {0,3}\2~*[ \t]*\r?(?=\n|$)/g;
 const MIN_LEN = 20;
 const SOFT_LEN = 90;
 const SOFT_MIN = 35;
