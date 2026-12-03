@@ -13,7 +13,7 @@ let _busy = null;
 let _loadingId = null, _loadingName = null, _loadingSince = 0;
 let _tickPending = false;
 let _wantSpeech = false;
-let _inFlight = null;
+let _inFlight = null, _inFlightDone = null;
 let _pending = null;
 let _loadGen = 0;
 async function collectVoices() {
@@ -64,10 +64,11 @@ export function ttsSection(host, onPaint = () => {}) {
       if (id === '__pending') return resumePending();
       if (id === _selected && ttsAvailable() && id !== _swapTo) return true;
       if (_inFlight) {
-        console.log(`[voice] already loading ${_inFlight}; ignoring ${id}`);
-        return false;
+        const after = _inFlightDone;
+        return after.then(() => pick(id));
       }
       _inFlight = id;
+      let landed; _inFlightDone = new Promise((r) => { landed = r; });
       _loadGen++; _busy = null;   // this load owns the status now
       _loadingId = id;
       _loadingName = id.replace(/^file:/, '').replace(/^ep:/, '');
@@ -80,7 +81,7 @@ export function ttsSection(host, onPaint = () => {}) {
       try {
         return await pickInner(id);
       } finally {
-        _inFlight = null; _loadingId = null; _busy = null;
+        _inFlight = null; _loadingId = null; _busy = null; _inFlightDone = null; landed();
         repaint();
       }
     }
@@ -102,8 +103,11 @@ export function ttsSection(host, onPaint = () => {}) {
         if (!liveStatus(_busy)) build();
       });
       }
-      _selected = id; _swapTo = null; _loaded = id;
-    try { localStorage.setItem('eido.tts.lastVoice', id); } catch { /* private mode */ }
+      _loaded = id;
+      if (_swapTo == null || _swapTo === id) {
+        _selected = id; _swapTo = null;
+        try { localStorage.setItem('eido.tts.lastVoice', id); } catch { /* private mode */ }
+      }
     _needVoice = false;
       if (wantedSpeech && (_offGen === offAt || _wantSpeech)) setTtsEnabled(true);
     } catch (e) {

@@ -162,6 +162,19 @@ for (const [name, st, wantNote, wantDim] of [
     tts.isTtsEnabled() && tts.ttsVoiceName() === 'la' && loaded.length === 1, JSON.stringify({ loaded, voice: tts.ttsVoiceName() }));
 }
 
+{ // #440 review 3: a voice marked while another loads is the one that ends up speaking
+  await reset({ list: ['ma', 'mb'] });
+  tts.setTtsSource(async () => ({ pcm: new Int16Array(1), sampleRate: 22050 }), 'm0'); tts.setTtsEnabled(true);
+  gate = deferred();
+  row('ma').click(); await flush();
+  await tick(false);
+  row('mb').click(); await flush();
+  const p = tick(true);
+  gate.resolve(); gate = null; await p; await flush(20);
+  t('switch: start loading ma, untick, mark mb, tick again: mb loads and speaks once ma lands',
+    tts.isTtsEnabled() && tts.ttsVoiceName() === 'mb' && opened.includes('mb'), JSON.stringify({ voice: tts.ttsVoiceName(), on: tts.isTtsEnabled(), opened }));
+}
+
 // ── G2-014: whatever load is running, an untick made during it is the last word ──
 {
   const handle = (name) => ({ getFile: async () => new File(['x'], name) });
