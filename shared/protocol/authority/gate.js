@@ -43,7 +43,8 @@ function rateCheck(w, actor, kind = "act", extra = 0) {
   if (kind === "say" ? r.says >= RATE.says : r.acts >= RATE.n) refuse("rate", `${said(actor)} has made ${kind === "say" ? r.says : r.acts} ${kind === "say" ? "says" : "entries"} in ${RATE.ms / 1000} s`, kind === "say" ? "slow down" : `wait until the oldest of them is ${RATE.ms / 1000} s old (a batch is refused until then too); after that a batch {requests} counts as one`);
   if (r.bytes + extra > cap) refuse("rate", `${said(actor)} has written ${Math.round(r.bytes / 1024)} KiB in ${RATE.ms / 1000} s${extra ? `, and this would make it ${Math.round((r.bytes + extra) / 1024)} KiB` : ""} (at most ${cap / 1024} KiB)`, "slow down; keep values small (a script's source or an effect goes through upload {text|effect})");
 }
-const copiedByFork = (w, e) => (e.kind === "request" && e.verb === "fork-copy") || (e.kind === "change" && w.entries[e.cause]?.verb === "fork-copy");
+const forkCopyAct = (e) => e?.kind === "request" && e.verb === "fork-copy" && !e.body?.refused;
+const copiedByFork = (w, e) => forkCopyAct(e) || (e.kind === "change" && forkCopyAct(w.entries[e.cause]));
 function writeRateOf(w, actor, ms) {
   const now = w.now(); let acts = 0, says = 0, bytes = 0;
   for (let i = w.entries.length - 1; i >= 0; i--) { const e = w.entries[i];

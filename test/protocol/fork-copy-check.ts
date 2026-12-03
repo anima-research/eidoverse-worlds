@@ -25,6 +25,8 @@
 //   FC11 a world whose state is over the server's fork cap (FORK_MAX_MB, 4 here) is refused before anything is copied, in
 //       words that say how big it is, what the limit is, and that the operator can raise it; none is left behind
 //   FC12 a forker who stops being an owner of the source while the copy runs gets no fork, and none is left behind
+//   FC13 a person's refused fork-copy requests count toward their act rate like any other refused request: only the
+//       server's accepted copy and the changes it caused are left out of it
 // @ts-nocheck
 import "../harness/fixture-ids.ts";   // fixtures seed the ids they read (R 10-17: writers never choose ids)
 import fs from "node:fs";
@@ -38,6 +40,7 @@ Object.assign(process.env, { WORLDS_DIR: W, OPT_DIR: path.join(root, "opt"), EID
 for (const d of ["opt", "library"]) { fs.mkdirSync(path.join(root, d, "props"), { recursive: true }); fs.copyFileSync(path.join(import.meta.dir, "../fixtures/props/ball.glb"), path.join(root, d, "props", "ball.glb")); }
 const { request, forkCopy } = await import("../../shared/protocol/authority.js");
 const { CTX } = await import("../../shared/protocol/authority/ctx.js");
+const { RATE_DEFAULT } = await import("../../shared/protocol/authority/gate.js");
 const { opsQuiet } = await import("../../shared/protocol/authority/storage.js");
 const { ENGINES } = await import("../../shared/protocol/simlayer.js");
 const { openLive } = await import("../../server/livehost.ts");
@@ -266,6 +269,15 @@ const TOO_BIG = { text: "z".repeat(70000) };   // over the gate's 64 KiB a value
   const r = await pending;
   ok(!refused.length && midway && down.ok && !r.ok && /\bowner\b/.test(r.err) && /no fork was created/i.test(r.err) && !leftover("fc12"),
     "FC12 a forker who stops being an owner of the source while the copy runs gets no fork; none is left behind", { refused, midway, fork: r.ok ? "ok" : r.err }); }
+
+// ---- FC13 ----
+{ const { w, call, refused } = world("fc13"); w.rate = { ...RATE_DEFAULT, n: 5 };
+  const sent = []; for (let i = 0; i < 8; i++) { const r = call("fork-copy", { requests: [{ verb: "create", args: { id: `spam-${i}`, components: { label: "x" } } }] }); sent.push(r.ok ? "ok" : r.refused?.code); }
+  refused.length = 0;
+  const logged = w.entries.filter((e) => e.kind === "request" && e.verb === "fork-copy").length;
+  const after = call("create", { id: "after-13", components: { label: "y" } });
+  ok(sent.every((x) => x === "rights" || x === "rate") && logged >= 1 && !after.ok && after.refused?.code === "rate",
+    "FC13 refused fork-copy requests count toward the sender's act rate: after them, an ordinary create is refused rate", { sent, logged, after: after.ok ? "ok" : after.refused }); }
 
 fs.rmSync(root, { recursive: true, force: true });
 done();
