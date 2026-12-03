@@ -46,7 +46,7 @@ export async function startServer(env: Record<string, string | undefined>, logDi
   opts: { from?: number; probe?: string; ms?: number; cwd?: string; args?: string[]; tag?: string } = {}) {
   for (let attempt = 1; ; attempt++) {
     const port = freePort(opts.from ?? 9300), log = join(logDir, `${opts.tag ? (attempt > 1 ? `${opts.tag}-${attempt}` : opts.tag) : `srv-${port}`}.log`), nonce = crypto.randomUUID();
-    const proc = ownChild(Bun.spawn([process.execPath, ...(opts.args ?? []), "server/server.ts"], { cwd: opts.cwd ?? ROOT, env: { ...env, ...scratchState(env.OPT_DIR), PORT: String(port), BENCH_NONCE: nonce },
+    const proc = ownChild(Bun.spawn([process.execPath, ...(opts.args ?? []), "server/server.ts"], { cwd: opts.cwd ?? ROOT, env: { ...env, ...scratchState(env.OPT_DIR, env.RELAY_STATE_DIR), PORT: String(port), BENCH_NONCE: nonce },
       stdout: Bun.file(log), stderr: Bun.file(log + ".err") }));
     let taken = false;
     const up = await tryUntil(`the server on ${port} answers ${opts.probe ?? "/version"}`, async () => {
@@ -70,6 +70,7 @@ export async function startServer(env: Record<string, string | undefined>, logDi
  *  - otherwise one store per test process, shared by every child it starts (a restarted server finds its store). It is
  *    made under PROTOCOL_SCRATCH when there is one (the gate removes that after ending the suite's processes), else in the
  *    temp dir, removed at exit once the children registered with ownChild are killed.
+ *  RELAY_STATE_DIR follows OPT_DIR unless the caller names its own (`relay`, again not just the inherited one handed back).
  *  Spread it where a child's env names its OPT_DIR, in place of OPT_DIR itself. */
 let stateDir: string | undefined;
 const children = new Set<{ kill(signal?: number | NodeJS.Signals): unknown }>();
@@ -80,7 +81,7 @@ const inGateScratch = (dir: string) => {
   const rel = relative(resolve(gate), resolve(dir));
   return rel !== "" && !rel.startsWith("..") && !isAbsolute(rel);
 };
-export function scratchState(opt?: string): { OPT_DIR: string; RELAY_STATE_DIR: string } {
+export function scratchState(opt?: string, relay?: string): { OPT_DIR: string; RELAY_STATE_DIR: string } {
   const inherited = process.env.OPT_DIR;
   let OPT_DIR = opt && opt !== inherited ? opt : inherited && inGateScratch(inherited) ? inherited : stateDir;
   if (!OPT_DIR) {
@@ -90,7 +91,7 @@ export function scratchState(opt?: string): { OPT_DIR: string; RELAY_STATE_DIR: 
       if (!process.env.PROTOCOL_KEEP) try { rmSync(d, { recursive: true, force: true }); } catch { /* best effort */ }
     });
   }
-  return { OPT_DIR, RELAY_STATE_DIR: OPT_DIR };
+  return { OPT_DIR, RELAY_STATE_DIR: relay && relay !== process.env.RELAY_STATE_DIR ? relay : OPT_DIR };
 }
 
 /** Found worlds in a scratch WORLDS_DIR before a server serves it. The server never founds a world on join (RFC-005

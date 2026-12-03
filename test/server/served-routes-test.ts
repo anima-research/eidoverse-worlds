@@ -41,8 +41,8 @@ if (!up) { console.log("\n  refusing to test an unowned server\n"); process.exit
 // inherited from the shell may be a live server's, so it is kept only inside the gate's scratch; a store the test names is its own
 {
   const HARNESS = join(import.meta.dir, "..", "harness", "harness.ts");
-  const stateIn = (env: Record<string, string | undefined>, opt?: string) => {
-    const r = Bun.spawnSync([process.execPath, "-e", `const { scratchState } = await import(${JSON.stringify(HARNESS)}); console.log(JSON.stringify(scratchState(${opt ? JSON.stringify(opt) : ""})))`],
+  const stateIn = (env: Record<string, string | undefined>, opt?: string, relay?: string) => {
+    const r = Bun.spawnSync([process.execPath, "-e", `const { scratchState } = await import(${JSON.stringify(HARNESS)}); console.log(JSON.stringify(scratchState(${JSON.stringify(opt ?? null)} ?? undefined, ${JSON.stringify(relay ?? null)} ?? undefined)))`],
       { env: { ...process.env, PROTOCOL_SCRATCH: undefined, OPT_DIR: undefined, RELAY_STATE_DIR: undefined, ...env } });
     try { return JSON.parse(r.stdout.toString().trim().split("\n").pop()!); } catch { return { err: r.stderr.toString().slice(-300) }; }
   };
@@ -54,6 +54,9 @@ if (!up) { console.log("\n  refusing to test an unowned server\n"); process.exit
   check("…the gate's own OPT_DIR, inside its PROTOCOL_SCRATCH, is kept (it holds the seeded prop fixtures)", fromGate.OPT_DIR === join(gate, "opt"), fromGate);
   const named = stateIn({ OPT_DIR: live }, join(box, "mine"));
   check("…and a store the test names itself is used, whatever the shell exported", named.OPT_DIR === join(box, "mine"), named);
+  const relayed = stateIn({ OPT_DIR: live, RELAY_STATE_DIR: join(box, "shell-relay") }, undefined, join(box, "my-relay")), inheritedRelay = stateIn({ RELAY_STATE_DIR: join(box, "shell-relay") }, undefined, join(box, "shell-relay"));
+  check("…a relay dir the test names is kept; one merely inherited from the shell follows the scratch store",
+    relayed.RELAY_STATE_DIR === join(box, "my-relay") && inheritedRelay.RELAY_STATE_DIR === inheritedRelay.OPT_DIR && !inheritedRelay.OPT_DIR?.startsWith(box), { relayed, inheritedRelay });
   try { rmSync(box, { recursive: true, force: true }); } catch { /* best effort */ }
 }
 
