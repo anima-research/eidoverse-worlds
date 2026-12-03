@@ -122,7 +122,7 @@ export function setSTT(on) {
     }
   };
   rec.onerror = (e) => {
-    if (rec !== me) return;
+    if (rec && rec !== me) return;   // replaced by a newer recognizer: its stale error is not this session's (captions off, `rec` null: still said)
     mark(`error: ${e.error}`, `err:${e.error}`);
     if (e.error === 'no-speech' || e.error === 'aborted') return;
     report('stt', e.error);
