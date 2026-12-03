@@ -464,8 +464,11 @@ async function startServer(extra: Record<string, string | undefined>, cwd?: stri
   live = proc;
   const read = (f: string) => { try { return readFileSync(f, "utf8"); } catch { return ""; } }, log = () => read(s.log) + read(s.log + ".err");
   const base = `http://127.0.0.1:${PORT}`;
-  // readiness is identity: up only when /version carries this run's nonce, so nothing below reaches a foreign listener
-  const version = s.dead ? null : await fetch(`${base}/version`, { signal: AbortSignal.timeout(5000) }).then((r) => r.json()).catch(() => null);
+  // readiness is identity: up only when /version carries this run's nonce, so nothing below reaches a foreign listener.
+  // Asked until it answers, within a readiness bound (one slow answer is not a dead child, #381 bot review 15); a child
+  // that exits ends the wait
+  const version = s.dead ? null : (await tryUntil("the child's /version answers", () => proc.exitCode != null ? { exited: proc.exitCode }
+    : fetch(`${base}/version`, { signal: AbortSignal.timeout(1000) }).then((r) => r.json()), { ms: 15_000 })) ?? null;
   const up = !s.dead && version?.instance === nonce;
   const get = async (rel: string, headers: Record<string, string> = {}) => {
     const res = await fetch(`${base}/library/${rel}`, { headers });
