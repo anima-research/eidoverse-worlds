@@ -267,6 +267,7 @@ doesn't pay for its time (nissa, 2026-12-02).
 | fp-view | main | `test/client/fp-view-test.ts` | bun | 0.2 s | 180 s |
 | reachwire | main | `test/shared/reachwire-test.ts` | bun | 0.2 s | 180 s |
 | reach | main | `test/shared/reach-test.ts` | bun | 0.2 s | 180 s |
+| reachlive | main | `test/client/reachlive-test.ts` | EIDOVERSE_DIR | ? | 300 s |
 | text | main | `test/shared/text-test.ts` | bun | ? | 300 s |
 | posture-tiles | main | `test/client/posture-tiles-test.ts` | bun | 0.5 s | 180 s |
 | poseclip-parity | main | `test/mcpl/poseclip-parity-test.ts` | EIDOVERSE_DIR | 0.2 s | 180 s |

@@ -2,15 +2,12 @@
  * Live reach test — the solver driving REAL bone nodes on the shipped rigs,
  * frame after frame, with the target moving under it.
  *
- *   EIDOVERSE_DIR=~/connectome-local/eidoverse-video bun test/client/reachlive-test.ts
+ *   EIDOVERSE_DIR=<the pinned library> bun test/client/reachlive-test.ts
  *
- * EIDOVERSE_DIR is not optional in a worktree: without it the library rigs
- * (claude, claude_suit, aletheia, aporia — claude is the DEFAULT body) do not
- * load and the suite silently drops to the 14 optimized ones (the host's store, assets/opt/eidoverse/assets/vrms:
- * without it the rig listing throws ENOENT before any rig loads).
+ * The rigs are rig-load.mjs suiteRigs(): the library's (claude, the DEFAULT body, among them), a VRM 0.x stand-in,
+ * and the optimized store's when it is on disk.
  *
- * test/shared/reach-test.ts checks the geometry and test/shared/reachrig-test.ts checks
- * the conversion against rig data. Neither writes a bone. This one does: it
+ * test/shared/reach-test.ts checks the geometry and writes no bone. This one does: it
  * puts the produced quaternions onto a real three.js hierarchy built from each
  * shipped rig, calls updateMatrixWorld the way a frame would, and then asks
  * the HAND NODE where it ended up. That is the only question that matters, and
@@ -24,9 +21,9 @@ const STUB = fileURLToPath(new URL('../stubs/core-stub.mjs', import.meta.url));
 plugin({ name: 'core-stub', setup(b) { stubResolve(b, /^(\.\.?\/)+core\.js$/, () => ({ path: STUB })); } });
 
 const { THREE } = await import('../stubs/core-stub.mjs');
-const { rigs, libraryRigs, makeAvatar } = await import('../../tools/assets/rig-load.mjs');
+const { suiteRigs, makeAvatar } = await import('../../tools/assets/rig-load.mjs');
 const { measureChain, solveChain } = await import('../../client/lib/avatar/reachbone.js');
-const { solveTwoBone, penetration } = await import('../../shared/reach.js');
+const { solveTwoBone, penetration, clipGuardNear } = await import('../../shared/reach.js');
 const { mulberry32 } = await import('../../shared/rand.js');
 
 let failures = 0;
@@ -47,7 +44,7 @@ function step(chain: any, av: any, target: number[], pole: number[] | null) {
 const handAt = (chain: any) => chain.nodes.end.getWorldPosition(new THREE.Vector3());
 const D = (a: any, b: number[]) => a.distanceTo(new THREE.Vector3(b[0], b[1], b[2]));
 
-const good = [...rigs(), ...libraryRigs()].filter((r: any) => !r.err);
+const good = suiteRigs().filter((r: any) => !r.err);
 console.log(`\n${good.length} rigs`);
 
 console.log("\na hand goes where it is sent");
@@ -202,6 +199,32 @@ console.log("\nthe limits hold on live bones");
   check(`out-of-range targets are reported, not faked (${reported} bound)`, reported > 0);
 }
 
+console.log("\nthe shoulder's stops bind on live bones");
+{
+  let bound = 0, n = 0, worstFwd = 1, worstCone = 1;
+  const dot = (a: number[], b: number[]) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+  for (const rig of good) {
+    const av = makeAvatar(rig.P, { realParent: rig.realParent, vrm0: rig.vrm0 });
+    const chain: any = measureChain(av, "leftHand");
+    if (!chain) continue;
+    const sh = chain.nodes.upper.getWorldPosition(new THREE.Vector3()), R = chain.L1 + chain.L2;
+    const back: any = step(chain, av, [0, 1, 2].map((k) => sh.getComponent(k) - chain.fwd[k] * R * 0.95), null);
+    if (back.ok && back.res.bound.length) bound++;
+    const rnd = mulberry32(99);
+    for (let i = 0; i < 400; i++) {
+      const out: any = step(chain, av, [sh.x + (rnd() - 0.5) * 2, sh.y + (rnd() - 0.5) * 2, sh.z + (rnd() - 0.5) * 2], null);
+      if (!out.ok) continue;
+      n++;
+      const u = chain.nodes.lower.getWorldPosition(new THREE.Vector3()).sub(sh).normalize().toArray();
+      worstFwd = Math.min(worstFwd, dot(u, chain.fwd)); worstCone = Math.min(worstCone, dot(u, chain.coneAxis));
+    }
+  }
+  check(`reaching straight out the back binds a stop on every rig (${bound}/${good.length})`, bound === good.length);
+  check("no reach puts the upper arm further back than the 65° stop", worstFwd >= -Math.sin(65 * Math.PI / 180) - 1e-6, `worst forward component ${worstFwd.toFixed(6)}`);
+  check("no reach leaves the shoulder cone at its widest (135° across the body)", worstCone >= Math.cos(135 * Math.PI / 180) - 1e-6, `worst cone dot ${worstCone.toFixed(6)}`);
+  check("...and those reaches ran on every rig", n > 300 * good.length, `${n} on ${good.length} rigs`);
+}
+
 console.log("\nnot through your own body");
 {
   // antra, looking at it: "heavy self-intersection, arms passing through torso".
@@ -228,7 +251,8 @@ console.log("\nnot through your own body");
       const guards = (chain.guards ?? []).map((g: any) => ({
         a: g.na.getWorldPosition(new THREE.Vector3()).toArray(),
         b: g.nb.getWorldPosition(new THREE.Vector3()).toArray(), r: g.r,
-      }));
+        ...(g.warpK ? { warp: { r: chain.right, u: chain.up, f: chain.fwd, k: g.warpK } } : {}),
+      })).flatMap((g: any) => clipGuardNear(g, t, g.r + chain.rLower * 0.25));
       const naive: any = solveTwoBone({
         root: sh.toArray(), target: t, L1: chain.L1, L2: chain.L2,
         pole: chain.dRestU, fwd: chain.fwd, coneAxis: chain.coneAxis,
@@ -240,7 +264,8 @@ console.log("\nnot through your own body");
 
       const out: any = step(chain, av, t, null);
       if (!out.ok) continue;
-      const pen = out.penetration ?? 0;
+      const pen = penetration(sh.toArray(), chain.nodes.lower.getWorldPosition(new THREE.Vector3()).toArray(), handAt(chain).toArray(),
+        chain.rUpper, chain.rLower, guards);
       after += pen; worstAfter = Math.max(worstAfter, pen);
       if (pen <= 0) cleared++;
       if (!out.res.bound.length) gapWorst = Math.max(gapWorst, D(handAt(chain), t));
@@ -250,8 +275,8 @@ console.log("\nnot through your own body");
   console.log(`  ${cases} across-body targets: penetration ${(before * 100).toFixed(1)}cm -> ${(after * 100).toFixed(1)}cm total`);
   check(`the baseline actually penetrated (else this proves nothing)`, before > 0.05, `${before.toFixed(4)}m`);
   check(`self-intersection drops by >90% (${(drop * 100).toFixed(1)}%)`, drop > 0.9);
-  check(`most targets come out completely clear (${cleared}/${cases})`, cleared / Math.max(1, cases) > 0.9);
-  check(`worst remaining overlap is small (${(worstAfter * 1000).toFixed(1)}mm)`, worstAfter < 0.02);
+  check(`most targets come out completely clear (${cleared}/${cases})`, cleared / Math.max(1, cases) >= 0.99);
+  check(`worst remaining overlap is small (${(worstAfter * 1000).toFixed(1)}mm)`, worstAfter < 0.002);
   check(`and the hand still lands on target (${(gapWorst * 1000).toFixed(3)}mm)`, gapWorst < 1e-4);
 }
 
@@ -298,7 +323,7 @@ console.log("\nself-touch does not hunt");
   }
   check(`a static self-touch settles on ONE arm and stays there (${tested} rigs, worst ${worstFlips} flips${worstRig ? ` on ${worstRig}` : ''})`,
     worstFlips === 0);
-  check("...and it actually ran on every rig", tested >= 14, `${tested}`);
+  check("...and it actually ran on every rig", tested === good.length, `${tested} of ${good.length}`);
 }
 
 console.log("\nthe elbow does not sweep as the body turns");
@@ -378,7 +403,7 @@ console.log("\nthe elbow does not sweep as the body turns");
   // cannot get worse while it is still wrong.
   check(`elbow sweep does not worsen (${tested} rigs, worst max/p99 ${spike.toFixed(2)}x on ${spikeRig})`,
     spike <= 64);
-  check("...and the sweep actually ran", tested >= 14, `${tested}`);
+  check("...and the sweep actually ran", tested === good.length, `${tested} of ${good.length}`);
 }
 
 console.log("\nelbows bend the way elbows bend (where that is knowable)");
@@ -437,7 +462,7 @@ console.log("\nelbows bend the way elbows bend (where that is knowable)");
   // the objective does. Until then this guards against getting WORSE.
   check(`no elbow bends backwards where the rule applies (${inverted}/${checked}, ${skipped} adducted and skipped)`,
     inverted === 0);
-  check("...and the sweep actually ran", checked > 500, `${checked}`);
+  check("...and the sweep actually ran", checked > 50 * good.length, `${checked} on ${good.length} rigs`);
 }
 
 console.log("\nthe forearm, crossing the body");
@@ -496,7 +521,7 @@ console.log("\nthe forearm, crossing the body");
   // elbow is placed. Lower this number when that is fixed; it exists so the
   // number cannot quietly grow while the fix is pending.
   check(`forearm-through-torso does not worsen (${worstDeficitMM.toFixed(0)}mm)`, worstDeficitMM <= 45);
-  check('...and it actually ran', tested >= 14, `${tested}`);
+  check('...and it actually ran', tested === good.length, `${tested} of ${good.length}`);
 }
 
 console.log("\ntouching with the palm, not the back of the hand");
@@ -603,7 +628,7 @@ console.log("\nno flicker between two poses");
   }
   check(`a breathing body does not make the elbow jump (worst ${worstMM.toFixed(1)}mm${worstRig ? ` on ${worstRig}` : ''})`,
     worstMM < 5);
-  check('...and it ran on every rig', tested >= 14, `${tested}`);
+  check('...and it ran on every rig', tested === good.length, `${tested} of ${good.length}`);
 }
 
 console.log(failures ? `\n\x1b[31m${failures} failed\x1b[0m\n` : "\n\x1b[32mall passed\x1b[0m\n");

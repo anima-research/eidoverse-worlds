@@ -45,7 +45,7 @@ const NEEDS: Record<string, string> = { conformance: "python3 + cryptography", s
 for (const n of BROWSER) NEEDS[n] = "Chromium";
 // suites outside the browser lane that read the asset library, read-only: knockdown's ragdoll needs a real rig (with none
 // it falls back to the canned slump, which is what its rows reject); scale's I4 walks two of its GLBs
-const READS_LIBRARY = new Set(["knockdown", "body-runtime", "scale", "poseclip-parity", "held-pose-parity", "body-state-rigs", "modclose-support", "seat-lifecycle"]);
+const READS_LIBRARY = new Set(["knockdown", "body-runtime", "scale", "poseclip-parity", "held-pose-parity", "body-state-rigs", "modclose-support", "seat-lifecycle", "reachlive"]);
 for (const n of READS_LIBRARY) NEEDS[n] = "EIDOVERSE_DIR";   // the manifest says so: preflight refuses these without the library
 // seconds each suite took on the reference host (WSL2, 16 threads, 7 GB; 2026-10-18, one suite at a time, inside this gate's
 // hermetic env; the browser lane from the house gate's run the same day). The timeout
