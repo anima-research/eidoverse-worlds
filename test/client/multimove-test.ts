@@ -239,6 +239,7 @@ check("relay: ten followers send RELAY_PER_TICK samples every tick", perTick.eve
 check("...round-robin, so every follower is relayed once in ten ticks", covered.size === 10, JSON.stringify([...covered]));
 stub.drags.length = 0; MM.end(st);
 check("end: a last sample for the lead and every follower", stub.drags.length === 11 && stub.drags[0][0] === "a" && stub.drags.every((d: any[]) => d[4]?.end), `${stub.drags.length}`);
+check("G3-029 end: every last sample carries its thing's size, so a watcher of a group scale sees where it stopped", stub.drags.every((d: any[]) => Array.isArray(d[4]?.scale) && d[4].scale.length === 3), JSON.stringify(stub.drags.map((d: any[]) => d[4])));
 // the cap, by behaviour: MAX_GROUP − 1 followers driven through apply on a real frame clock (10 to 144 Hz, ±1 ms jitter: the
 // relay's samples land on frames), each relayed again before its claim lapses (CLAIM_MS)
 { const realNow = performance.now; let clock = 0; (performance as any).now = () => clock;

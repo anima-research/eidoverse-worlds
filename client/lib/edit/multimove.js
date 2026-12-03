@@ -155,7 +155,7 @@ export function apply(st, mode, space = 'world') {
     W.decompose(o.position, o.quaternion, o.scale);
     o.updateMatrixWorld(true);
     reindexCollider(f.id);
-    if (sendNow.has(i)) { const p = o.position, q = o.quaternion; sendDrag(f.id, [p.x, p.y, p.z], new THREE.Euler().setFromQuaternion(q, 'YXZ').y, [q.x, q.y, q.z, q.w]); }
+    if (sendNow.has(i)) { const p = o.position, q = o.quaternion; sendDrag(f.id, [p.x, p.y, p.z], new THREE.Euler().setFromQuaternion(q, 'YXZ').y, [q.x, q.y, q.z, q.w], { scale: o.scale.toArray() }); }   // a group scale's sizes too (G3-029)
   }
 }
 
@@ -184,5 +184,5 @@ export const idsOf = (leadId, st) => [leadId, ...(st?.followers ?? []).map((f) =
  *  claims together (architecture read D7). Send
  *  it AFTER the release request, so the request never waits behind them. */
 export function end(st) {
-  for (const id of st ? idsOf(st.leadId, st) : []) { const o = entities.get(id); if (o) sendDrag(id, o.position.toArray(), new THREE.Euler().setFromQuaternion(o.quaternion, 'YXZ').y, o.quaternion.toArray(), { end: true }); }
+  for (const id of st ? idsOf(st.leadId, st) : []) { const o = entities.get(id); if (o) sendDrag(id, o.position.toArray(), new THREE.Euler().setFromQuaternion(o.quaternion, 'YXZ').y, o.quaternion.toArray(), { end: true, scale: o.scale.toArray() }); }
 }
