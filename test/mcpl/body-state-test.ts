@@ -426,6 +426,35 @@ try {
     const surf1 = sub(legacy1.pos, mul(legacy1.normal, .02));
     check("unjoined path: a 2× body's contact target scales about its root, standoff absolute",
       close(legacy2?.pos, add(add([1, 0, 0], mul(sub(surf1, [1, 0, 0]), 2)), mul(legacy1.normal, .02))), show({ legacy1, legacy2 }));
+    // a body on a tilted seat publishes q beside its yaw; q is its orientation (the yaw is not composed onto it)
+    { const sq = Math.SQRT1_2, turn = (v: number[]) => [1 + v[0], -v[2], v[1]];
+      solo.people.set("level", { id: "level", avatar: AVATAR, pose: { p: [0, 0, 0], yaw: 0, speed: 0, clip: "idle" } });
+      solo.people.set("tilted", { id: "tilted", avatar: AVATAR, pose: { p: [1, 0, 0], yaw: 0.7, speed: 0, clip: "idle", q: [sq, 0, 0, sq] } });
+      const flat = solo.reaching.reachTargetPoint({ who: "level", point: "hand_r" });
+      const tip = solo.reaching.reachTargetPoint({ who: "tilted", point: "hand_r" });
+      check("unjoined path: a tilted body's contact target is its level one turned by q about its root",
+        !!flat?.pos && close(tip?.pos, turn(flat.pos)), show({ flat: flat?.pos, tilted: tip?.pos, want: flat?.pos && turn(flat.pos) }));
+      const again = solo.reaching.reachTargetPoint({ who: "level", point: "hand_r" });
+      check("unjoined path: the shared stand-in posed tilted, then for a level body, is level again (no tilt left over)",
+        close(again?.pos, flat?.pos), show({ flat: flat?.pos, again: again?.pos }));
+      { // #440 round 2 (bot 2): a body on a tilted mount is observed with the seat's orientation, its own and a peer's
+        const seatQ = [0, 0, sq, sq], eff = solo.eff, socketRec = solo.socketRec, mounts = solo.mounts;
+        solo.eff = () => ({ ok: true, pos: [2, 1, 0], yaw: 0, quat: seatQ });
+        solo.socketRec = () => null;
+        solo.mounts = new Map([[solo.name, { to: "seat" }], ["tilted", { to: "seat" }]]);
+        solo.selfObservedAt = Date.now();
+        const own = solo.bodyObservation(solo.name), peer = solo.bodyObservation("tilted");
+        solo.eff = () => ({ ok: true, pos: [2, 1, 0], yaw: 0, quat: [sq, 0, 0, sq] });
+        solo.people.set("near", { id: "near", avatar: AVATAR, pose: { p: [2, 1, 0], yaw: 0, speed: 0, clip: "idle" } });
+        const holders = solo.reaching.reachHolders({ p: [0, 0, -1.3], space: "self" }).map((h: any) => h.name);
+        solo.people.delete("near");
+        solo.eff = eff; solo.socketRec = socketRec; solo.mounts = mounts;
+        check("#440 r3 8: seated on a mount turned 90° about +X, a point in the agent's own frame is checked turned by the seat (it lands in near's chest)",
+          holders.includes("near"), show(holders));
+        check("a body on a tilted mount is observed with the seat's orientation q, its own and a peer's (whose published q is replaced)",
+          close(own?.pose?.q, seatQ) && close(peer?.pose?.q, seatQ) && close(own?.pose?.p, [2, 1, 0]), show({ own: own?.pose?.q, peer: peer?.pose?.q })); }
+      const fp = solo.reaching.reachTargetPoint({ p: [.3, 1.2, .2], space: "tilted" });
+      check("unjoined path: a point in a tilted body's frame is placed turned by q", close(fp?.pos, turn([.3, 1.2, .2])), show(fp)); }
     const shared = solo.reaching.reachBodySync(AVATAR);
     shared.poseAt([0, 0, 0], 0, null, 1); const arm1 = shared.armLength("rightHand");
     shared.poseAt([0, 0, 0], 0, null, 2); const arm2 = shared.armLength("rightHand");
@@ -476,6 +505,26 @@ try {
     const after: any = await reader.read("retry", "bones", undefined, () => limp("retry", "shared-neck.vrm"));
     check("a failed download is tried again on the next reading", !failed.ok && /couldn't be downloaded/.test(failed.error) && after.ok,
       JSON.stringify({ failed: failed.error, after: after.error }));
+    // G3-072: a body whose presence carries a root orientation q (a tilted seat) is read in that frame: the skeleton,
+    // its self-frame points and a self-frame reach target turn together, as remotes.js draws it
+    const reachSelf = { leftHand: { t: { p: [.3, 1.2, .2], space: "self" } } };
+    const posed = (who: string, extra: Record<string, unknown>) => () => ({ ...limp(who, "body.vrm"),
+      pose: { ...limp(who, "body.vrm").pose, reach: reachSelf, ...extra } });
+    const upright: any = await reader.read("upright", "all", ["hand_l"], posed("upright", {}));
+    const s = Math.SQRT1_2, tilt = (v: number[]) => [1 + v[0], -v[2], v[1]];   // 90° about +X, then +1 m on x
+    const tilted: any = await reader.read("tilted", "all", ["hand_l"], posed("tilted", { p: [1, 0, 0], yaw: 0.7, q: [s, 0, 0, s] }));
+    check("a tilted root turns the skeleton: every joint is the upright one rotated by q about the root",
+      !!upright.joints?.head && Object.keys(upright.joints).every((n) => near(tilted.joints?.[n]?.position, tilt(upright.joints[n].position))),
+      JSON.stringify({ up: upright.joints?.head?.position, tilted: tilted.joints?.head?.position, error: tilted.error }));
+    check("…and self-frame positions stay the upright ones (the frame turns with the body)",
+      Object.keys(upright.joints ?? {}).every((n) => near(tilted.joints?.[n]?.selfPosition, upright.joints[n].selfPosition))
+      && near(tilted.contacts?.hand_l?.selfPosition, upright.contacts?.hand_l?.selfPosition),
+      JSON.stringify({ up: upright.joints?.head?.selfPosition, tilted: tilted.joints?.head?.selfPosition }));
+    check("…and a reach toward a point in its own frame aims at that point turned by q",
+      near(upright.reachEvaluation?.leftHand?.target, [.3, 1.2, .2]) && near(tilted.reachEvaluation?.leftHand?.target, tilt([.3, 1.2, .2])),
+      JSON.stringify({ up: upright.reachEvaluation?.leftHand?.target, tilted: tilted.reachEvaluation?.leftHand?.target }));
+    check("…and the root's forward is +z turned by q",
+      near(upright.root?.forward, [0, 0, 1]) && near(tilted.root?.forward, [0, -1, 0]), JSON.stringify({ up: upright.root?.forward, tilted: tilted.root?.forward }));
   } finally { library.stop(true); }
 } catch (e) {
   process.exitCode = 1;

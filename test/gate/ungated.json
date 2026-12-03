@@ -20,7 +20,6 @@
  "test/server/lod-budget-test.ts": "needs a KTX2 encoder (toktx/ktx) for its texture rows, which the gate hosts lack",
  "test/client/logo-probe.mjs": "Chromium probe, unique (the splash peg, the ∃ glyph, the favicon); red 12-02: the ∃ button's 24 px master no longer matches its pinned outlines, then the splash wait timed out",
  "test/client/mic-hud-probe.mjs": "Chromium probe: red 12-02 (#micbtn never visible and uncovered within 30 s); the gated mic-room-hears covers the toggle; unique: the real click and the 'visible to everyone' disclosure",
- "test/client/name-snowball-test.ts": "green 12-02 (22 rows) but 160 s: a v1-shaped harness around one function (nameFromJoinAck), unique; rewrite it small, then gate",
  "test/client/nameplate-card-probe.mjs": "Chromium probe: 32 fixed waits; red 12-02 (6 of 43 rows); plateanchor, namereveal and voice-wire cover parts; unique rows: the card's content, occlusion, phone",
  "test/client/panel-teardown-probe.mjs": "Chromium probe, green 12-02 (52 s), unique (the audio panel keeps its nodes on a click; its meter keeps beating); 4 fixed waits; its MERGE target panels-tour is ungated and has no such rows; gating it is a browser-lane PR, proved on the Windows lane",
  "test/client/panels-tour-probe.mjs": "Chromium probe: 16 fixed waits; red 12-02 (the splash never cleared within 120 s); unique (every HUD panel and tab at 1280 and 390, nothing overflows)",
@@ -34,7 +33,6 @@
  "test/client/reachlive-test.ts": "needs the host's optimized avatar store (assets/opt/…/vrms); no rig-fixture fallback yet",
  "test/shared/reachrig-test.ts": "needs the host's optimized avatar store (assets/opt/…/vrms); MERGE into reachlive pending",
  "test/client/roaming-renderer-check.ts": "an operator's end-to-end check (docs/operator/REMOTE-SCREENSHOTS.md): imports playwright itself (the gate refuses it) and has 7 fixed waits; the broker and the verdict are gated in screenshots and render-health",
- "test/server/seat-lifecycle-test.ts": "19 of 21 rows green 12-02; its two legacy-seat rows set the retired `sockets` component (the schema says `socket`: sockets are entities now): rewrite those rows, then gate",
  "test/client/sky-band-probe.mjs": "Chromium probe, unique (a banded bake is byte-identical to a one-draw bake); red 12-02: 'page pinned 60 s'",
  "test/client/sky-interim-probe.mjs": "Chromium probe, green 12-02 (187 s); sky-lifecycle mocks the interim, so the real ordering is its own; its MERGE target sky-band is ungated and red",
  "test/client/sky-prebuild-probe.mjs": "Chromium probe, green 12-02 (163 s); sky-bakelock covers the lock and target swap; its own rows: the fallback, the graph kept, the temporary target freed; its MERGE target sky-band is ungated and red",
@@ -64,7 +62,5 @@
  "test/client/sky-bake-time-probe.mjs": "red on windows-latest in #333's CI; green on Linux and macOS. Gate it again once a Windows lane is green.",
  "test/client/xr-debug-live-probe.mjs": "red on windows-latest in #333's CI (no WebGL context through launchBrowser); green on Linux and macOS. Gate it again once a Windows lane is green.",
  "test/client/htmlmesh-pick-probe.mjs": "red on windows-latest in #333's CI (no WebGL context through launchBrowser); green on Linux and macOS. Gate it again once a Windows lane is green.",
- "test/server/store-variants-test.ts": "green under the gate's env since #438 (OPT_DIR and SKIP_OPT_SWEEP), but its canary rewrites a tracked source file in place inside the checkout (shared/ktx2.js) for a few ms mid-run: another shard can read it, and a SIGKILL skips the restore. Gate it once the canary works on a copy of the tree",
- "test/server/object-lod-test.ts": "green under the gate's env since #438 (OPT_DIR and SKIP_OPT_SWEEP), but its canary rewrites a tracked source file in place inside the checkout (server/store-variants.ts) for a few ms mid-run: another shard can read it, and a SIGKILL skips the restore. Gate it once the canary works on a copy of the tree; it also left one process behind on macOS CI",
- "test/mcpl/body-state-mutation-test.ts": "opt-in, not per-PR (#438 review): 17/17 mutations detected, but about 140 s per OS. Run it by hand when body-state or effective-test changes: bun test/mcpl/body-state-mutation-test.ts"
+ "test/mcpl/body-state-mutation-test.ts": "opt-in, not per-PR (#438 review): 19/19 mutations detected, but about 140 s per OS. Run it by hand when body-state or effective-test changes: bun test/mcpl/body-state-mutation-test.ts"
 }

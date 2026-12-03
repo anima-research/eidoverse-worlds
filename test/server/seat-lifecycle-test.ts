@@ -183,16 +183,17 @@ try {
   // building is door requests (the agent waits for each answer); sitting is presence (the sit tool, nothing logged)
   const built = await areq("create", { id: "crate1", model: "eidoverse/assets/models/crate_large_blue.glb", components: { transform: { pos: [0, 0, 0] }, label: "crate1" } });
   check("seatbot (the owner) builds the crate through the door", built?.ok === true, JSON.stringify(built?.refused ?? built));
-  // a seat is a socket with a body block ({action, pose, anchor}); the legacy seat authors no support plane
-  const seatL = { pos: [0, 1, 0], body: { action: "sit", pose: "sitchair" } };
-  const legacy = await areq("set", { id: "crate1", component: "sockets", value: { seatL } });
+  // a seat is a socket child of its host, and its station says what a body does there. The legacy seat's station
+  // authors no support plane
+  const seat = (id: string, name: string, station: Record<string, unknown>) => areq("create", { id,
+    components: { parent: { to: "crate1" }, transform: { pos: [0, 1, 0] }, socket: { name }, station: { action: "sit", anim: "sitchair", ...station } } });
+  const legacy = await seat("seat-l", "seatL", {});
   check("…and gives it a (legacy) seat", legacy?.ok === true, JSON.stringify(legacy?.refused ?? legacy));
-  // the seat-profile correction keys on a socket that authors its support plane: its body anchors at the surface
-  // (D14: body.anchor 'surface', one enum; shared/seatcore.js socketAnchor).
+  // the seat-profile correction applies only to a station that authors its support plane, whose body anchors at the
+  // surface (D14: station.anchor 'surface', one enum; shared/seatcore.js socketAnchor).
   // (two of them: one body per socket, and seatbot is still on seatS when probebot sits below)
-  const seatS = { pos: [0, 1, 0], body: { action: "sit", pose: "sitchair", anchor: "surface" } };
-  const surface = await areq("set", { id: "crate1", component: "sockets", value: { seatL, seatS, seatS2: seatS } });
-  check("…and a seat that authors its support plane (body.anchor: surface)", surface?.ok === true, JSON.stringify(surface?.refused ?? surface));
+  const surface = [await seat("seat-s", "seatS", { anchor: "surface" }), await seat("seat-s2", "seatS2", { anchor: "surface" })];
+  check("…and two seats that author their support plane (station.anchor: surface)", surface.every((r) => r?.ok === true), JSON.stringify(surface.map((r) => r?.refused ?? r?.ok)));
   // the agent attaches by what it sees: wait until its view of crate1 carries all three sockets
   const seesSeats = (a: WorldAgent) => [...a.entities.entries()].some(([id, e]: [string, any]) => e.label === "crate1" && a.socketsOf(id).length === 3);
   await until("seatbot sees crate1's three seats", () => seesSeats(ag!));
@@ -296,8 +297,12 @@ try {
     // the check reads the HEADER line only: probebot is still seated nearby,
     // legitimately declaring its stale seat in the People section
     const header = await tryUntil("seatbot off its seat", () => { const h = ag!.look().split("\n")[0]; return !/seated on/.test(h) ? h : null; });
-    check("dismount clears the seat and its correction: the header is my own track again (no `at` moved me)",
-      !!header && /at \(0\.0, 0\.0\), ground height 0\.00m/.test(header ?? "") && !/seat approximate/.test(header ?? ""), header ?? "");
+    // x and z are bounded, not pinned. The body is set down where it got on, at the origin and inside the crate. Once
+    // the walker's collision modules load, it pushes the body out through the nearest face (z ±0.75, the crate's half
+    // depth, plus the body's radius: mcpl/physics.ts), so z reads 0.0 or about ±0.8 depending only on timing, and x stays 0
+    const at = /at \((-?[\d.]+), (-?[\d.]+)\)/.exec(header ?? ""), x = Number(at?.[1]), z = Number(at?.[2]);
+    check("dismount clears the seat and its correction: off the seat where it got on (or pushed just out of the crate), on the ground, nothing approximate",
+      !!header && Math.abs(x) <= 0.1 && Math.abs(z) <= 0.9 && /ground height 0\.00m/.test(header ?? "") && !/seat approximate/.test(header ?? ""), header ?? "");
   }
 
 } finally {

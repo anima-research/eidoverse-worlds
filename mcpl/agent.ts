@@ -545,6 +545,7 @@ export class WorldAgent {
             for (const p of msg.present) { this.rememberBody(p.id, p.avatar, p.pose, p.declares); if (typeof p.actorId === "string") this.actorIds.set(p.id, p.actorId); }
             if (!(msg as any).state) { this.closed = true; clearTimeout(timeout); reject(new Error("the server sent no world snapshot (an old server?)")); break; }
             this.replica = makeReplica();
+            this.senses.skyStamp = this.senses.clockStamp = null;
             if (!this.replica.adopt(msg)) { this.closed = true; clearTimeout(timeout); reject(new Error(`unknown-version: the world speaks ${msg.dialect} v${msg.v}; this agent reads another (D5)`)); break; }
             this.briefing = resolveBriefing(msg.briefing, this.resolveRelative ? this.httpBase + "/" : null);
             this.st.recentChat = structuredClone(msg.chat?.recentChat ?? []);
@@ -647,6 +648,7 @@ export class WorldAgent {
               this.senses.hearSay(e, true);
             }
             if (r.sky) this.senses.skyStamp = r.sky;
+            if (r.clock) this.senses.clockStamp = r.clock;
             if (r.changed) await this.applyView(true, r.actor ?? null, r.ts ?? null);
             break;
           }
@@ -747,6 +749,9 @@ export class WorldAgent {
       source: p.pose?.clip === "ragdoll" ? "physics" : "unknown" });
   }
 
+  /** This body's pose as body_state reads it: on a mount, the seat's position and orientation. */
+  selfPose() { return this.bodyObservation(this.name)?.pose ?? null; }
+
   private withBodyFrame(observation: BodyObservation): BodyObservation {
     const mount = this.mounts.get(observation.who);
     if (!mount || !observation.pose) return observation;
@@ -756,7 +761,7 @@ export class WorldAgent {
       : `nothing of ${observation.who}'s body was read, since their seat can't be placed: ${effective.why}` };
     const clip = bodyOf(this.socketRec(mount.to)?.station)?.clip ?? "sitchair";
     return { ...observation, frame: { source: "mount", to: mount.to, seat: effective.seat ?? null },
-      pose: { ...observation.pose, p: effective.pos, yaw: effective.yaw, clip,
+      pose: { ...observation.pose, p: effective.pos, yaw: effective.yaw, q: effective.quat, clip,
         ...(clip === (observation.pose.clipTimeSlot ?? observation.pose.clip) ? {} : { clipTime: undefined }) } };
   }
 
