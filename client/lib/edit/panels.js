@@ -383,10 +383,14 @@ async function toggleLock(id) {
   const lk = bagOf(id)?.lock;
   if (!Edits.mayLift()) { flashHint('only builders and owners can lock or unlock things here'); return; }
   if (!lk) { Edits.lock(id, true); return; }
-  const by = lockerOf(id), word = lockWord(lockStrengthOf(id), bagOf('@world') ?? {});
+  const lockNow = () => sendRequest('inspect', { id }).then((r) => (r?.ok ? r.touched?.lock ?? null : null), () => null);
+  const asked = await lockNow();
+  const by = asked?.by ?? lockerOf(id), word = lockWord(lockStrengthOf(id), bagOf('@world') ?? {});
   if (by && by !== net.you) {
     const yes = await confirmCenter({ title: 'Unlock it?', body: `${Edits.nameOf(by)} locked this (${word} may lift it). Unlocking lets anyone who may build here move or remove it; History shows who unlocked it.`, ok: 'Unlock', cancel: 'Keep it locked' });
     if (!yes) return;
+    if (!bagOf(id)?.lock) return;
+    if ((await lockNow())?.seq !== asked?.seq) return toggleLock(id);
   }
   Edits.lock(id, false);
 }
