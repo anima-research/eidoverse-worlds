@@ -286,6 +286,18 @@ const settledOn = (voice, why) => tryUntil(why, () => (tts.isTtsEnabled() && tts
   t('import: an import that fails leaves speech off, even with another voice loaded', !tts.isTtsEnabled() && !box().checked, JSON.stringify({ on: tts.isTtsEnabled(), checked: box().checked }));
 }
 
+{ // bot 6: a switch that fails leaves the working voice as the one remembered
+  await reset({ list: ['wa', 'wb'] });
+  localStorage.setItem('eido.tts.lastVoice', 'wa');
+  await tick(true); await settledOn('wa', 'wa speaking');
+  loadFails = true;
+  row('wb').click();
+  await tryUntil('the switch to wb was tried and has finished', () => (opened.includes('wb') && !host.querySelector('.vl-loading')) || undefined);
+  loadFails = false;
+  t('switch: a switch whose load fails keeps the working voice remembered for the next page, not the one that failed',
+    localStorage.getItem('eido.tts.lastVoice') === 'wa' && tts.ttsVoiceName() === 'wa', JSON.stringify({ saved: localStorage.getItem('eido.tts.lastVoice'), voice: tts.ttsVoiceName() }));
+}
+
 // ── G2-014: whatever load is running, an untick made during it is the last word ──
 {
   const handle = (name) => ({ getFile: async () => new File(['x'], name) });

@@ -16,6 +16,7 @@ let _loadGen = 0;
 const wantSpeech = () => _want.speech ?? isTtsEnabled();
 const loadedIs = (id) => !!id && id === _loaded && ttsAvailable() && ttsVoiceName() === _loadedName;
 const lastVoice = () => { try { return localStorage.getItem('eido.tts.lastVoice'); } catch { return null; } };
+const remember = (id) => { try { localStorage.setItem('eido.tts.lastVoice', id); } catch { /* private mode */ } };
 async function collectVoices() {
   const out = [];
   try {
@@ -77,7 +78,7 @@ export function ttsSection(host, onPaint = () => {}) {
   };
   const mark = (id) => {
     _want.voice = id;
-    try { localStorage.setItem('eido.tts.lastVoice', id); } catch { /* private mode */ }
+    if (!wantSpeech()) remember(id);
     build(); kick();
   };
 
@@ -128,7 +129,7 @@ export function ttsSection(host, onPaint = () => {}) {
         await loadFromFiles(files, (p) => { _busy = p.text || p.phase || 'loading…'; if (!liveStatus(_busy)) build(); });
       }
       _loaded = id; _loadedName = ttsVoiceName();
-      try { localStorage.setItem('eido.tts.lastVoice', id); } catch { /* private mode */ }
+      remember(id);
       _busy = null;
       return true;
     } catch (e) {
@@ -162,7 +163,7 @@ export function ttsSection(host, onPaint = () => {}) {
         if (canRemember()) await rememberVoice(id, name, handles, identity);
       } catch (e) { console.warn('[voice] not remembered:', e); }
       _pending = null;
-      _loaded = id;
+      _loaded = id; remember(id);
       if (_want.voice === markedBefore) _want.voice = id;
       _busy = null;
     } catch (e) {
