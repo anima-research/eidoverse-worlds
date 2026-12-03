@@ -128,6 +128,7 @@ export function ttsSection(host, onPaint = () => {}) {
         await import('./engines.js');
         await loadFromFiles(files, (p) => { _busy = p.text || p.phase || 'loading…'; if (!liveStatus(_busy)) build(); });
       }
+      if (!realItems(await collectVoices()).some((i) => i.id === id)) { _want.speech = wantSpeech(); setTtsSource(null); return true; }
       _loaded = id; _loadedName = ttsVoiceName();
       remember(id);
       _busy = null;

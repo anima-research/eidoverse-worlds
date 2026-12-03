@@ -298,6 +298,20 @@ const settledOn = (voice, why) => tryUntil(why, () => (tts.isTtsEnabled() && tts
     localStorage.getItem('eido.tts.lastVoice') === 'wa' && tts.ttsVoiceName() === 'wa', JSON.stringify({ saved: localStorage.getItem('eido.tts.lastVoice'), voice: tts.ttsVoiceName() }));
 }
 
+{ // bot 7: a voice forgotten while it loads is not installed or turned on when the load finishes
+  await reset({ list: ['ga', 'gb'] });
+  localStorage.setItem('eido.tts.lastVoice', 'ga');
+  await tick(true); await settledOn('ga', 'ga speaking');
+  gate = deferred();
+  row('gb').click(); await tryUntil('gb is loading', () => opened.includes('gb') || undefined);
+  row('gb').querySelector('.vl-x').click(); await flush();
+  gate.resolve(); gate = null;
+  await tryUntil('the loads settle back on ga', () => (!host.querySelector('.vl-loading') && tts.isTtsEnabled() && tts.ttsVoiceName() === 'ga') || undefined, { ms: 3_000 });
+  await flush(20);
+  t('forget: a voice forgotten during its own load never speaks and isn\'t remembered; speech goes on with the remembered voice',
+    tts.isTtsEnabled() && tts.ttsVoiceName() === 'ga' && localStorage.getItem('eido.tts.lastVoice') === 'ga', JSON.stringify({ voice: tts.ttsVoiceName(), on: tts.isTtsEnabled(), saved: localStorage.getItem('eido.tts.lastVoice') }));
+}
+
 // ── G2-014: whatever load is running, an untick made during it is the last word ──
 {
   const handle = (name) => ({ getFile: async () => new File(['x'], name) });
