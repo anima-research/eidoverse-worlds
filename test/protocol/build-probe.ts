@@ -219,6 +219,14 @@ try {
     const still = () => evalJson(`import('/lib/core.js').then((c) => new Promise((r) => { const t0 = performance.now(); let last = '', same = 0;
       const tick = () => { const now = c.camera.matrixWorld.elements.map((v) => v.toFixed(4)).join(); same = now === last ? same + 1 : 0; last = now;
         if (same >= 5) r(true); else if (performance.now() - t0 > 20000) r(false); else requestAnimationFrame(tick); }; requestAnimationFrame(tick); }))`);
+    // At the 1264x649 canvas on CI, the crate placed in GH lands right beside my body. When the crate finishes loading,
+    // it pushes my body aside, and the camera moves in close and turns by about 40° (controller.js updateFollowCamera:
+    // the boom stops at the crate's collider). On a slow runner the crate finished loading after the box below was
+    // placed. The box was placed ahead of the old view, so it ended up off the canvas, and the mesh drag found no point
+    // on it (#386, macOS CI 47083152844). So the box is now placed only after the crate has its collider and no model is
+    // still loading.
+    check("SD (setup) the crate from GH has a collider in this view, and no model is still loading", await waitFor(`Promise.all([import('/lib/colliders.js'), import('/lib/realize/models.js')]).then(([c, m]) => c.colliders.has('${ghThing}') && m.promoteTailPending() === 0)`, 30000),
+      await evalJson(`Promise.all([import('/lib/world.js'), import('/lib/colliders.js'), import('/lib/realize/models.js')]).then(([w, c, m]) => ({ id: '${ghThing}', drawn: !!w.entities.get('${ghThing}'), solid: c.colliders.has('${ghThing}'), pending: m.promoteTailPending() }))`));
     check("SD (setup) the view holds still for 5 frames before the box is placed ahead of it", await still());
     const made = await page(`const c = await import('/lib/core.js'), T = c.THREE; const f = c.camera.getWorldDirection(new T.Vector3()); f.y = 0; f.normalize();
       const o = (await import('/lib/player/controller.js')).myState.pos; const x = o.x + f.x * 4.5, z = o.z + f.z * 4.5; const g = (await import('/lib/terrain.js')).heightAt?.(x, z) ?? 0;
