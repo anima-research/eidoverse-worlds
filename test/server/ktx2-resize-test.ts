@@ -1,23 +1,23 @@
-// bun test/server/ktx2-resize-test.ts — the KTX2 shadow really keeps the 1024² texel budget on a `ktx create` host.
-//
-// The recipe is texel1024: toktx honours it with --resize; `ktx create` has no --resize, so optimize.ts resizes through
-// sharp first on that encoder. This runs the REAL encoder this host has (skips, loudly, if none;
-// findKtx2Encoder prefers toktx, so the ktx-create arm runs on a host without toktx, or with KTX2_TOKTX naming ktx):
-//   capped   — a 2048² base-colour PNG comes out of optimizeGlbKtx2 as a 1024² KTX2        [mutate: revert → 2048]
+// bun test/server/ktx2-resize-test.ts — what optimize.ts asks a `ktx create` encoder for, on the stand-in encoder
+// (test/fixtures/fake-ktx2.ts writes a KTX2 at the size it is handed). `ktx create` has no --resize, so optimize.ts
+// resizes through sharp first to keep the 1024² texel budget; toktx's --resize argv is store-variants' row.
+//   capped   — a 2048² base-colour PNG comes out of optimizeGlbKtx2 as a 1024² KTX2
 //   aspect   — a 2048x1024 texture keeps its aspect (1024x512)
 //   small    — a 512² texture is untouched (512²)
-//   no sharp — with sharp off (KTX2_NO_SHARP=1), an over-cap texture is skipped, not shipped full-size    [mutate: revert → 2048]
-//              (the ktx-create arm only where the encoder found is ktx; with toktx it is toktx --resize: G4-179)
+//   no sharp — with sharp off (KTX2_NO_SHARP=1), an over-cap texture is skipped, not shipped full-size
+//   transfer — a data map is ASSIGNED linear (R8G8B8A8_UNORM --assign-tf linear), never converted from sRGB; a colour map srgb
 import { Document, NodeIO } from "@gltf-transform/core";
-import { optimizeGlbKtx2, findKtx2Encoder, getSharp } from "../../server/optimize.ts";
+import { rmSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import { optimizeGlbKtx2, getSharp } from "../../server/optimize.ts";
+import { fakeKtx2Encoder } from "../fixtures/fake-ktx2.ts";
 import { suite } from "../gate/suite.ts";
 
 const S = suite("ktx2-resize");
 const check = (name: string, ok: unknown, detail?: unknown) => S.check(name, ok, detail);
 
-const encoder = findKtx2Encoder();
-if (!encoder) { console.log("  SKIP: no KTX2 encoder on this host (toktx / ktx)"); process.exit(0); }
-console.log(`  encoder: ${encoder}`);
+const { path: encoder, dir: FAKE_DIR } = fakeKtx2Encoder("ktx");
+process.on("exit", () => rmSync(FAKE_DIR, { recursive: true, force: true }));
 const { sharp } = await getSharp();
 const NO_SHARP = process.env.KTX2_NO_SHARP === "1";   // the child run below: optimize.ts behaves as a host without sharp
 
@@ -30,11 +30,11 @@ async function png(w: number, h: number): Promise<Uint8Array> {
   return new Uint8Array(await sharp(Buffer.from(raw), { raw: { width: w, height: h, channels: 4 } }).png().toBuffer());
 }
 
-async function glbWith(w: number, h: number): Promise<Uint8Array> {
+async function glbWith(w: number, h: number, normal = false): Promise<Uint8Array> {
   const doc = new Document();
   const buf = doc.createBuffer();
-  const tex = doc.createTexture("albedo").setImage(await png(w, h)).setMimeType("image/png");
-  const mat = doc.createMaterial("m").setBaseColorTexture(tex);
+  const tex = doc.createTexture(normal ? "normal" : "albedo").setImage(await png(w, h)).setMimeType("image/png");
+  const mat = normal ? doc.createMaterial("m").setNormalTexture(tex) : doc.createMaterial("m").setBaseColorTexture(tex);
   const pos = doc.createAccessor().setType("VEC3").setArray(new Float32Array([0, 0, 0, 1, 0, 0, 0, 1, 0])).setBuffer(buf);
   const uv = doc.createAccessor().setType("VEC2").setArray(new Float32Array([0, 0, 1, 0, 0, 1])).setBuffer(buf);
   const prim = doc.createPrimitive().setAttribute("POSITION", pos).setAttribute("TEXCOORD_0", uv).setMaterial(mat);
@@ -69,5 +69,17 @@ for (const [w, h, want, name] of [[2048, 2048, [1024, 1024], "capped: 2048² →
 }
 { const child = Bun.spawnSync([process.execPath, import.meta.path], { env: { ...process.env, KTX2_NO_SHARP: "1" } });
   const line = new TextDecoder().decode(child.stdout).split("\n").find((l) => l.startsWith("NO_SHARP")) ?? "(no answer)";
-  check("no sharp: a 2048² texture is never shipped over the cap, with this host's encoder (Greptile #207)", /^NO_SHARP OK/.test(line), line); }
+  check("no sharp: a 2048² texture is never shipped over the cap (Greptile #207)", /^NO_SHARP OK/.test(line), line); }
+{ // ktx create given a UNORM format CONVERTS an untagged 8-bit PNG from sRGB unless told to assign: a flat normal (127) came out 54
+  const log = join(FAKE_DIR, "argv.log"), logging = fakeKtx2Encoder("ktx", { FAKE_TOKTX_ARGLOG: log });
+  await optimizeGlbKtx2(await glbWith(64, 64, true), logging.path);
+  await optimizeGlbKtx2(await glbWith(64, 64), logging.path);
+  rmSync(logging.dir, { recursive: true, force: true });
+  const [data, colour] = readFileSync(log, "utf8").trim().split("\n");
+  const has = (line: string, ...xs: string[]) => { const a = ` ${line} `; return xs.every((x) => a.includes(` ${x} `)); };
+  check("transfer: a data map is assigned linear, never converted from sRGB (R8G8B8A8_UNORM --assign-tf linear)",
+    has(data, "--format", "R8G8B8A8_UNORM", "--assign-tf", "linear") && !/--convert/.test(data), data);
+  check("transfer: a colour map is assigned sRGB (R8G8B8A8_SRGB --assign-tf srgb)",
+    has(colour, "--format", "R8G8B8A8_SRGB", "--assign-tf", "srgb") && !/--convert/.test(colour), colour);
+}
 S.done();

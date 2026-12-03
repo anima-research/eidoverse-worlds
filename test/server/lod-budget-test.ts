@@ -6,8 +6,8 @@
 //     material's measured cap.
 //   - the bounds gate: a silhouette moved by less than the budget passes (a 1 m prop: 2 cm gate, 4 cm budget); one
 //     moved by twice the budget is still refused;
-//   - a texture-only LOD: vertices stuck over 0.6×, but textures at ≤ LOD_TEX_ONLY of the full tier → served (needs the
-//     real KTX2 encoder; without one the check FAILS, never a silent pass), and the capped maps are IN the file;
+//   - a texture-only LOD: vertices stuck over 0.6×, but textures at ≤ LOD_TEX_ONLY of the full tier → served, and the
+//     capped maps are IN the file (asked of the stand-in encoder, test/fixtures/fake-ktx2.ts, as toktx --resize);
 //   - the density rule: the least-dense area binds (area-weighted p10), never above the house cap; every instance and
 //     every axis of a node's scale counts.
 // Mutations witnessed red: texelsPerMetre → Infinity in lodTexelCaps (every cap back to the house cap); the node's
@@ -17,7 +17,11 @@
 import { Document } from "@gltf-transform/core";
 import { KHRTextureTransform, KHRMaterialsSpecular } from "@gltf-transform/extensions";
 import { NodeIO } from "@gltf-transform/core";
-import { lodBudget, lodTexelCaps, optimizeGlbLod, findKtx2Encoder, meshWorldScale, minTexelDensity } from "../../server/optimize.ts";
+import { lodBudget, lodTexelCaps, optimizeGlbLod, meshWorldScale, minTexelDensity } from "../../server/optimize.ts";
+import { fakeKtx2Encoder } from "../fixtures/fake-ktx2.ts";
+import { suite } from "../gate/suite.ts";
+import { rmSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 // these tests exercise the REDUCER's mechanics on fixtures sized around a 1,000-vertex floor; the production floor
 // (LOD_MIN_VERTS, a policy) is pinned in store-variants-test
 const lodAtTestFloor = (b: Uint8Array, e: string | null, m?: (d: any) => void) => optimizeGlbLod(b, e, m, { minVerts: 1_000 });
@@ -30,8 +34,8 @@ import sharp from "sharp";
 import { lodNearest } from "../../shared/lod-distance.js";
 import { LOD_PX, LOD_PPD, LOD_TEXELS_PER_PX, LOD_TEX_ONLY, KTX2_TEXEL_CAP } from "../../server/store-variants.ts";
 
-let pass = 0, fail = 0;
-const check = (n: string, ok: boolean, d: unknown = "") => { ok ? pass++ : fail++; console.log(`  ${ok ? "\x1b[32m✓" : "\x1b[31m✗"}\x1b[0m ${n}${ok ? "" : `  ${JSON.stringify(d)}`}`); };
+const S = suite("lod-budget");
+const check = (n: string, ok: boolean, d: unknown = "") => S.check(n, ok, d);
 
 /** A PNG header is all getSize() reads: the IHDR width/height. */
 function pngHeader(w: number, h: number) {
@@ -279,9 +283,8 @@ async function field(texSize: number, F = 6, withSphere = false) {   // texSize 
 // base-colour map. 1024² over 6 m is ~170 texels/m flat — less on its steepest facets, which bind — against the ~37
 // its LOD distance resolves → 512², a quarter of the memory: served for its textures. The same field at 64² has nothing to give (the floor): refused as ineffective.
 {
-  const enc = findKtx2Encoder();
-  check("(setup) a KTX2 encoder on this host — the texture-only checks need the real encoder", !!enc, null);
-  if (enc) {
+  const { path: enc, dir: encDir } = fakeKtx2Encoder("toktx");
+  {
     const big = await lodAtTestFloor(await field(1024), enc);
     check("a 1024²-textured field whose vertices stay over 0.6× is served as a TEXTURE-ONLY LOD", !!big.out && big.texOnly === true && big.after > big.before * 0.6 && (big.texRatio ?? 1) <= LOD_TEX_ONLY,
       { kind: big.kind, verdict: big.verdict, before: big.before, after: big.after, texRatio: big.texRatio });
@@ -338,8 +341,9 @@ async function field(texSize: number, F = 6, withSphere = false) {   // texSize 
     check("an 841-vertex textured sphere under the floor: texture-only, every vertex kept", !!under.out && under.texOnly === true && under.after === under.before && under.before === 841,
       { kind: under.kind, verdict: under.verdict, before: under.before, after: under.after });
   }
+  rmSync(encDir, { recursive: true, force: true });
 }
 // the CLI's usage line names every mode its parser takes, --lod included
-{ const p = Bun.spawnSync([process.execPath, new URL("../../server/optimize.ts", import.meta.url).pathname, "--lod"], { env: { ...process.env, BUN_RUNTIME_TRANSPILER_CACHE_PATH: "0" } });
+{ const p = Bun.spawnSync([process.execPath, fileURLToPath(new URL("../../server/optimize.ts", import.meta.url)), "--lod"], { env: { ...process.env, BUN_RUNTIME_TRANSPILER_CACHE_PATH: "0" } });
   const err = p.stderr.toString(); check("a bad CLI call's usage names --lod beside the --ktx2 modes", p.exitCode === 1 && /usage:.*--lod/.test(err), { exit: p.exitCode, err: err.slice(0, 200) }); }
-console.log(`${fail ? "\x1b[31m" : "\x1b[32m"}${pass} passed, ${fail} failed\x1b[0m`); process.exit(fail ? 1 : 0);
+S.done();

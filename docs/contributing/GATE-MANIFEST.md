@@ -674,6 +674,9 @@ doesn't pay for its time (nissa, 2026-12-02).
 | geom-retry | main | `test/mcpl/geom-retry-test.ts` | bun | ? | 300 s |
 | gz-stall | main | `test/server/gz-stall-test.ts` | bun | ? | 300 s |
 | gpu-noise | main | `test/harness/gpu-noise-test.ts` | bun | ? | 300 s |
+| ktx2-resize | main | `test/server/ktx2-resize-test.ts` | bun | 0.5 s | 180 s |
+| vrm-ktx2-mark | main | `test/server/vrm-ktx2-mark-test.ts` | bun | 0.1 s | 180 s |
+| lod-budget | main | `test/server/lod-budget-test.ts` | bun | 1.7 s | 180 s |
 | store-variants | main | `test/server/store-variants-test.ts` | bun | 33 s | 180 s |
 | object-lod | main | `test/server/object-lod-test.ts` | bun | 55 s | 275 s |
 | seat-lifecycle | main | `test/server/seat-lifecycle-test.ts` | EIDOVERSE_DIR | 16 s | 180 s |
