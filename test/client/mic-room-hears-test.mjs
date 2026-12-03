@@ -1012,17 +1012,28 @@ t('setup: the gate open by level', !!(await tryUntil('the gate open by level', (
   t('a wall-clock step back of 30 s inside the hang: the gate still closes on time (it does not send quiet sound for 30 s more)', !!shut, state()); }
 // (9) one announcement, every indicator: while the bar shows, what its frame sees first is told, and the glyph, the menus
 // and the VR indicator all show it by the end of that turn; the VR indicator keeps no clock of its own
+// The bar and the HUD glyph each check whether the room hears you. The bar checks on every frame, and the glyph checks
+// every 125 ms. Whichever notices a change first announces it: the bar with mic:hears, the glyph with mic:indicator. The
+// other one updates in the same turn (mictoggle.js paint, audiopanel.js look). On a slow runner the glyph can notice
+// first, so this row accepts an announcement from either one. It waits until both the open and the close have been
+// announced.
 { const told = [];
-  const offHears = bus.on('mic:hears', (hot) => told.push({ hot, hud: gold(), bar: barGoldNow() }));
-  const offInd = bus.on('mic:indicator', () => afterTurn('announce'));
+  const offHears = bus.on('mic:hears', (hot) => told.push({ by: 'bar', hot, hud: gold(), bar: barGoldNow() }));
+  // mictoggle.js paint() announces before it draws the HUD glyph, so the glyph's side is read at the end of the turn
+  const offInd = bus.on('mic:indicator', (k) => {
+    queueMicrotask(() => told.push({ by: 'glyph', hot: k.startsWith('hot'), hud: gold(), bar: barGoldNow() }));
+    afterTurn('announce');
+  });
+  const openAt = () => told.findIndex((x) => x.hot);
   watchTurns = true; turns.length = 0;
   room = 0.3;
-  await tryUntil('gold by level, in VR too', () => gold() && xrGold() && xrShows());
+  const opened = await tryUntil('the open is announced, and VR shows it', () => openAt() >= 0 && gold() && xrGold() && xrShows());
   room = 1e-4;
-  await tryUntil('dark again, in VR too', () => !gold() && !xrGold() && xrShows(), { ms: 4000 });
+  const closed = await tryUntil('the close is announced after the open, and VR shows it',
+    () => openAt() >= 0 && told.slice(openAt()).some((x) => !x.hot) && !gold() && !xrGold() && xrShows(), { ms: 4000 });
   watchTurns = false; offHears(); offInd();
-  t('the bar tells what its frame sees (mic:hears), and the glyph is painted with it in that turn: an open and a close, the two agreeing each time',
-    told.some((x) => x.hot) && told.some((x) => !x.hot) && told.every((x) => x.hud === x.hot && x.bar === x.hot), JSON.stringify(told));
+  t('The open and the close are both announced, and each time the glyph and the bar show the same state by the end of that turn.',
+    !!opened && !!closed && told.every((x) => x.hud === x.hot && x.bar === x.hot), JSON.stringify(told));
   t('the HUD glyph and the VR indicator change in one turn: after every turn that painted either, both show the same gold',
     turns.some((x) => x.who === 'vr') && turns.some((x) => x.who === 'announce') && turns.every((x) => x.hud === x.vr), JSON.stringify(turns)); }
 room = 0;
