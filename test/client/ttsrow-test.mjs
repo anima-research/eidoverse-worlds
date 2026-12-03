@@ -5,7 +5,7 @@
 import { fileURLToPath } from 'node:url';
 import { GlobalRegistrator } from '@happy-dom/global-registrator';
 import { mock } from 'bun:test';
-import { pause } from '../gate/wait.ts';
+import { pause, tryUntil } from '../gate/wait.ts';
 GlobalRegistrator.register({ url: 'http://localhost/?world=t&name=p' });
 const M = (p) => fileURLToPath(new URL(`../../client/lib/${p}`, import.meta.url));
 
@@ -30,7 +30,8 @@ mock.module(M('audio/voicestore.js'), () => ({
 }));
 // Piper registers only where the page has WebAssembly and an origin-private file system (engine-piper.js supported)
 Object.defineProperty(navigator, 'storage', { configurable: true, value: { getDirectory: async () => { throw new Error('no OPFS in this test'); } } });
-mock.module(M('audio/browservoice.js'), () => ({ setEndpointVoice: async () => {} }));
+const epCalls = [];
+mock.module(M('audio/browservoice.js'), () => ({ setEndpointVoice: async (url) => { epCalls.push(url); } }));
 
 tts = await import('../../client/lib/audio/tts.js');
 // the shipped engine registry and Piper's own file matching; only the load (the runtime, the OPFS copy) is replaced
@@ -199,6 +200,62 @@ for (const [name, st, wantNote, wantDim] of [
   await tick(true); await flush(10);
   t('forget: removing a voice that was only marked keeps the loaded one, and a tick speaks with it at once',
     tts.ttsAvailable() && tts.isTtsEnabled() && tts.ttsVoiceName() === 'ka' && loaded.length === 1, JSON.stringify({ voice: tts.ttsVoiceName(), on: tts.isTtsEnabled(), loaded }));
+}
+
+// ── #440 round 2: the last voice the person picked is the one that speaks, whatever is loading when they pick it ──
+const settledOn = (voice, why) => tryUntil(why, () => (tts.isTtsEnabled() && tts.ttsVoiceName() === voice) || undefined, { ms: 3_000 });
+{ // bot 5: A speaking, switch to B, pick A again before B lands
+  await reset({ list: ['pa', 'pb'] });
+  localStorage.setItem('eido.tts.lastVoice', 'pa');
+  await tick(true); await settledOn('pa', 'pa speaking');
+  gate = deferred();
+  row('pb').click(); await tryUntil('pb is loading', () => opened.includes('pb') || undefined);
+  row('pa').click(); await flush();
+  gate.resolve(); gate = null;
+  await tryUntil('pb has landed and pa is loaded again', () => (!host.querySelector('.vl-loading') && opened.filter((o) => o === 'pa').length === 2) || undefined, { ms: 3_000 });
+  t('switch: picking A again while B loads ends with A speaking', tts.isTtsEnabled() && tts.ttsVoiceName() === 'pa', JSON.stringify({ voice: tts.ttsVoiceName(), opened }));
+}
+{ // bots 11 and 12: speech off with A loaded, mark B and tick, then mark C (or A) while B loads
+  for (const last of ['qc', 'qa']) {
+    await reset({ list: ['qa', 'qb', 'qc'] });
+    localStorage.setItem('eido.tts.lastVoice', 'qa');
+    await tick(true); await settledOn('qa', 'qa speaking');
+    await tick(false);
+    row('qb').click(); await flush();
+    gate = deferred();
+    const p = tick(true); await tryUntil('qb is loading', () => opened.includes('qb') || undefined);
+    row(last).click(); await flush();
+    gate.resolve(); gate = null; await p;
+    t(`re-tick: marking ${last} while qb loads ends with ${last} speaking`, !!(await settledOn(last, `${last} speaking`)), JSON.stringify({ voice: tts.ttsVoiceName(), opened }));
+  }
+}
+{ // bot 13: a speech server picked while a voice loads, then forgotten before its turn, is never connected
+  localStorage.setItem('eido.ttsEndpoints', JSON.stringify(['ws://gone.test']));
+  await reset({ list: ['ra2'] });
+  tts.setTtsSource(async () => ({ pcm: new Int16Array(1), sampleRate: 22050 }), 'r0'); tts.setTtsEnabled(true);
+  epCalls.length = 0;
+  gate = deferred();
+  row('ra2').click(); await tryUntil('ra2 is loading', () => opened.includes('ra2') || undefined);
+  row('ep:ws://gone.test').click(); await flush();
+  row('ep:ws://gone.test').querySelector('.vl-x').click(); await flush();
+  gate.resolve(); gate = null;
+  await tryUntil('ra2 has landed', () => (!host.querySelector('.vl-loading') && tts.ttsVoiceName() === 'ra2') || undefined, { ms: 3_000 });
+  await flush(20);
+  t('forget: a speech server picked during a load and forgotten before its turn is never connected', !epCalls.includes('ws://gone.test') && tts.ttsVoiceName() === 'ra2', JSON.stringify({ voice: tts.ttsVoiceName(), epCalls }));
+  localStorage.removeItem('eido.ttsEndpoints');
+}
+{ // bot 3: an import and a pick never overlap; a voice marked during the import is the one that speaks after it
+  const handle = (name) => ({ getFile: async () => new File(['x'], name) });
+  let answers = [[handle('imx.onnx'), handle('imx.onnx.json')]];
+  window.showOpenFilePicker = async () => answers.shift() ?? null;
+  await reset({ list: ['sb'] });
+  gate = deferred();
+  host.querySelector('.vl-add').click(); await tryUntil('the import is loading', () => loaded.some((l) => l.startsWith('imx')) || undefined);
+  row('sb').click(); await flush();
+  gate.resolve(); gate = null;
+  const ok = await settledOn('sb', 'sb speaking after the import');
+  t('import: a voice marked while an import loads speaks once the import lands (they load one after the other)',
+    !!ok && loaded.indexOf('sb.onnx+sb.onnx.json') > loaded.indexOf('imx.onnx+imx.onnx.json'), JSON.stringify({ voice: tts.ttsVoiceName(), loaded }));
 }
 
 // ── G2-014: whatever load is running, an untick made during it is the last word ──
@@ -382,11 +439,12 @@ for (const [name, st, wantNote, wantDim] of [
   window.showOpenFilePicker = async () => answers.shift() ?? null;
   await reset({ list: ['p1'] });
   loadFails = true;
-  await tick(true); await flush(10);
+  await tick(true); await tryUntil('the failed pick is reported', () => /engine refused/.test(note()) || undefined);
   loadFails = false;
   gate = deferred();
   answers = [[handle('imp.onnx'), handle('imp.onnx.json')]];
-  host.querySelector('.vl-add').click(); await flush(12);
+  const before = loaded.length;
+  host.querySelector('.vl-add').click(); await tryUntil('the import\'s load has begun', () => loaded.length > before || undefined);
   report?.({ text: 'warming imp' }); await flush();
   await pause('the failed pick\'s 2.5 s clear timer', 2_700); await flush();
   const rowNote = host.querySelector('.vl-loading .vl-note')?.textContent ?? '(no row)';
@@ -402,7 +460,7 @@ for (const [name, st, wantNote, wantDim] of [
   window.showDirectoryPicker = async () => { throw Object.assign(new Error('declined'), { name: 'AbortError' }); };
   await reset({ list: ['q1'] });
   loadFails = true;
-  await tick(true); await flush(10);   // a failed pick: its 2.5 s clear timer starts
+  await tick(true); await tryUntil('the failed pick is reported', () => /engine refused/.test(note()) || undefined);   // its 2.5 s clear timer starts
   loadFails = false;
   host.querySelector('.vl-add').click(); await flush(12);
   const asked = note();
