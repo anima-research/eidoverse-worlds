@@ -20,7 +20,6 @@
  "test/server/lod-budget-test.ts": "needs a KTX2 encoder (toktx/ktx) for its texture rows, which the gate hosts lack",
  "test/client/logo-probe.mjs": "Chromium probe, unique (the splash peg, the ∃ glyph, the favicon); red 12-02: the ∃ button's 24 px master no longer matches its pinned outlines, then the splash wait timed out",
  "test/client/mic-hud-probe.mjs": "Chromium probe: red 12-02 (#micbtn never visible and uncovered within 30 s); the gated mic-room-hears covers the toggle; unique: the real click and the 'visible to everyone' disclosure",
- "test/client/name-snowball-test.ts": "green 12-02 (22 rows) but 160 s: a v1-shaped harness around one function (nameFromJoinAck), unique; rewrite it small, then gate",
  "test/client/nameplate-card-probe.mjs": "Chromium probe: 32 fixed waits; red 12-02 (6 of 43 rows); plateanchor, namereveal and voice-wire cover parts; unique rows: the card's content, occlusion, phone",
  "test/client/panel-teardown-probe.mjs": "Chromium probe, green 12-02 (52 s), unique (the audio panel keeps its nodes on a click; its meter keeps beating); 4 fixed waits; its MERGE target panels-tour is ungated and has no such rows; gating it is a browser-lane PR, proved on the Windows lane",
  "test/client/panels-tour-probe.mjs": "Chromium probe: 16 fixed waits; red 12-02 (the splash never cleared within 120 s); unique (every HUD panel and tab at 1280 and 390, nothing overflows)",

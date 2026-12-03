@@ -669,6 +669,7 @@ time.
 | store-variants | main | `test/server/store-variants-test.ts` | bun | 33 s | 180 s |
 | object-lod | main | `test/server/object-lod-test.ts` | bun | 55 s | 275 s |
 | seat-lifecycle | main | `test/server/seat-lifecycle-test.ts` | bun | 16 s | 180 s |
+| name-snowball | main | `test/client/name-snowball-test.ts` | bun | 0.3 s | 180 s |
 | level-dive | browser | `test/water/level-dive-check.ts` | Chromium | ? | 300 s |
 | water-cross | browser | `test/water/crossing-pipelines-check.ts` | Chromium | 60 s | 300 s |
 | render-real | browser | `test/client/render-real-check.ts` | Chromium | 60 s | 300 s |
