@@ -493,7 +493,7 @@ try {
       pose: { ...limp(who, "body.vrm").pose, reach: reachSelf, ...extra } });
     const upright: any = await reader.read("upright", "all", ["hand_l"], posed("upright", {}));
     const s = Math.SQRT1_2, tilt = (v: number[]) => [1 + v[0], -v[2], v[1]];   // 90° about +X, then +1 m on x
-    const tilted: any = await reader.read("tilted", "all", ["hand_l"], posed("tilted", { p: [1, 0, 0], q: [s, 0, 0, s] }));
+    const tilted: any = await reader.read("tilted", "all", ["hand_l"], posed("tilted", { p: [1, 0, 0], yaw: 0.7, q: [s, 0, 0, s] }));
     check("a tilted root turns the skeleton: every joint is the upright one rotated by q about the root",
       !!upright.joints?.head && Object.keys(upright.joints).every((n) => near(tilted.joints?.[n]?.position, tilt(upright.joints[n].position))),
       JSON.stringify({ up: upright.joints?.head?.position, tilted: tilted.joints?.head?.position, error: tilted.error }));
