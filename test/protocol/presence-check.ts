@@ -166,9 +166,12 @@ const leave = async (s) => { s.close(); await tryUntil("the socket is closed", (
   const k = late.msgs.length, tick = await sock("Tick");
   // the invalid sample is marked (x = 13) so a frame carrying it in any form is seen, a q "repaired" to identity included
   diver.send({ type: "pose", pose: { ...pose, p: [13, -30, 8], q: [0, 0, 0, 0] } }); watch.send({ type: "pose", pose });
-  await diver.req("help"); await watch.req("help");
+  // both replies must be real ones: req returns {timeout: true} at its deadline, and then the bad pose may not be handled
+  // yet, though Tick's pose is relayed (#381 bot review 4)
+  const synced = [await diver.req("help"), await watch.req("help")];
+  ok(synced.every((r) => r && !r.timeout), "(UW setup) the diver's and the watcher's help requests were answered: each pose before them was handled", synced);
   tick.at(1, 1);
-  const barrier = await tryUntil("a pose sent after both is relayed", () => frames(late, "Tick", k).length, { ms: 4000, step: 20 });
+  const barrier = synced.every((r) => r && !r.timeout) && await tryUntil("a pose sent after both is relayed", () => frames(late, "Tick", k).length, { ms: 4000, step: 20 });
   ok(!!barrier && !frames(late, "Diver", k).some((p) => p.p?.[0] === 13 || p.q?.[3] === 0), "UW3 a pose with a zero quaternion is dropped, not relayed (in no form, repaired or not)", frames(late, "Diver", k));
   ok(!!barrier && frames(late, "Watcher", k).length === 0, "UW4 a spectator's pose is never relayed", frames(late, "Watcher", k));
   // UW3's stored side (underwater-wire W3): the dropped pose is not kept either, so a joiner after it gets the last valid one
@@ -182,8 +185,11 @@ const leave = async (s) => { s.close(); await tryUntil("the socket is closed", (
   ok(!!heard, "UW6 the observer is sent the diver's chat", watch.since(kw).map((m) => m.type));
   const entries = fs.readFileSync(jsonl, "utf8").trim().split("\n").slice(logAt).map((l) => JSON.parse(l));
   const ours = new Set([diver.actor, watch.actor, late.actor, tick.actor, later.actor].filter(Boolean)), theirs = entries.filter((e) => ours.has(e.actor));
-  // every entry since logAt, whoever wrote it: a move logged with no actor, or as system, is caught too
-  ok(ours.size === 5 && theirs.some((e) => e.kind === "say") && entries.every((e) => e.kind === "say" && ours.has(e.actor)), "UW5 movement is never authored: the only log entry is the control's say", entries.map((e) => [e.kind, e.op ?? e.verb, e.actor ?? null]));
+  // every entry since logAt, whoever wrote it: a move logged with no actor, or as system, is caught too, and so is a second
+  // say, which is not the control's (#381 bot review 10)
+  const only = entries.length === 1 ? entries[0] : null;
+  ok(ours.size === 5 && theirs.length === 1 && only?.kind === "say" && only.actor === diver.actor && only.body?.text === "underwater wire check",
+    "UW5 movement is never authored: the only log entry is the control's say", entries.map((e) => [e.kind, e.op ?? e.verb, e.actor ?? null]));
   const kl = watch.msgs.length;
   diver.close();
   const left = await tryUntil("Watcher is told the diver left", () => watch.since(kl).some((m) => m.type === "leave" && m.id === "Diver"), { ms: 4000, step: 20 });
