@@ -185,6 +185,8 @@ function releaseKey(release) {
 // ── 1. the transport carries it, or nobody hears it (finding 3) ────────────────────────────────────────────────────
 await sfu.sfuConnect({}, () => {});
 const pc = pcs.at(-1);
+t('on boot the mic is off: the HUD glyph carries the slash, and its tooltip says mic off',
+  !ms.micOn() && !!(await tryUntil('the boot glyph', () => slashed() && /^mic off/.test(document.querySelector('#micbtn')?.title || ''))), state());
 await sfu.sfuMic(true);
 const deviceLane = ms.micOn() && pc.tx[0].sender.track;
 t('setup: the gated device lane is published on the floor (not yet negotiated)', !!deviceLane && pc.tx[0].direction === 'sendonly', state());
