@@ -142,8 +142,6 @@ console.log("\nEsc mid-drag restores the start and commits nothing:");
   host.remove();
 }
 
-// every exit of a scrub that writes nothing says so ({live, end}): a scrub holds its thing from the start (edit/writes.js hold) and
-// must give it back; the live moves in between don't say it (#352 follow-up)
 console.log("\na scrub's no-write exits say end:");
 {
   const host = document.createElement("div");
@@ -161,8 +159,6 @@ console.log("\na scrub's no-write exits say end:");
   check("SE3 a release back at the start writes nothing and says end (live, at the start)", calls.every((c) => c[3]?.live) && calls.at(-1)?.[3]?.end === true && near(calls.at(-1)[1], 2), JSON.stringify(calls));
 }
 
-// a second pointer (a second finger, a pen) pressing while a scrub is armed doesn't take it over: the scrub carries on and
-// ends once, as the first pointer lets go (its Esc listener and scrub class go with it)
 console.log("\na second pointer mid-scrub:");
 {
   const host = document.createElement("div");
@@ -178,16 +174,13 @@ console.log("\na second pointer mid-scrub:");
   check("SE4 …and the first pointer's lift commits the scrub once and ends it", finals.length === 1 && near(finals[0][1], 3.2) && !inp.classList.contains("scrub"), JSON.stringify({ finals, cls: inp.className }));
 }
 
-// the SAME pointer pressing while its scrub is armed: its lift never reached the box (setPointerCapture refused, the lift landed
-// elsewhere), so that scrub ends as its lift would have and the press begins a fresh one; and a pointercancel (the browser taking
-// the touch for a pan) is not a lift: it writes nothing, as Esc (cold read, round 4)
 console.log("\na lost lift, a cancelled pointer:");
 {
   const host = document.createElement("div");
   const calls: any[] = [];
   renderDOM(host, [{ t: "num", k: "px", value: 2, step: 0.1, dp: 2 }], (...a: any[]) => calls.push(a));
   const inp = host.querySelector(".sp-num") as HTMLInputElement;
-  inp.dispatchEvent(pe("pointerdown", 100)); inp.dispatchEvent(pe("pointermove", 160));   // armed at 3.2; its lift is lost
+  inp.dispatchEvent(pe("pointerdown", 100)); inp.dispatchEvent(pe("pointermove", 160));
   inp.dispatchEvent(pe("pointerdown", 300));
   const at = calls.length, finals0 = calls.filter((c) => !c[3]?.live);
   check("SE5 the same pointer pressing again ends the scrub whose lift was lost: committed once where it was (3.2)", finals0.length === 1 && near(finals0[0][1], 3.2) && !inp.classList.contains("scrub"), JSON.stringify({ calls, cls: inp.className }));

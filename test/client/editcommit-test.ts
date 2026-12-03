@@ -177,10 +177,6 @@ console.log("\nI23. a scrubbed run edits the whole selection, and the world:");
   check("a World run is ONE request, and both fields land", w.ok && H.sent.length === n1 + 1 && t?.exposure === 0.8 && t?.fog === 2, JSON.stringify([w.errors, H.sent.slice(n1), t]));
 }
 
-// #352 review (Fable, cold read): a group drag moves up to 16 things (edit/multimove.js MAX_GROUP), and the door refuses
-// one lock at a time (gate.js lockCheck throws at the first), so answering "unlock" to each takes one round per lock.
-// A fixed 8 rounds stopped a group with nine locked members short: eight locks lifted, the move never written.
-// Mutation (must go red): put writes.js's round bound back to a fixed 8.
 console.log("\na group with more locked members than the old round bound (8), each answered unlock:");
 {
   const OP = await import("../../shared/requests.js");
@@ -221,9 +217,6 @@ console.log("\nan edit landing while an undo is in flight (house I162, #260):");
   check("a drag reaches previewLight with the dragged values, nothing sent", got.some((g) => g.id === "lamp" && g.intensity === 30) && got.some((g) => g.range === 12) && H.sent.length === n0, JSON.stringify({ got, sent: H.sent.length - n0 }));
   (globalThis as any).__previewLight = undefined; endGesture?.("lamp"); }
 
-// Figma's multiplayer rule ("discard incoming changes from the server that conflict with unacknowledged property changes"):
-// an answer to an OLD edit never puts back a thing a NEWER edit of mine has moved since. One generation per (thing, property), kept in the
-// shared write path (edit/writes.js), so every surface that sends through it is covered (#352 review, point 5)
 console.log("\nan answer to an old edit never puts back a newer one:");
 {
   const OP = await import("../../shared/requests.js");
@@ -231,7 +224,6 @@ console.log("\nan answer to an old edit never puts back a newer one:");
   H.W.seed({ g1: { model: "crate.glb", pos: [0, 0, 12], yaw: 0 }, g2: { model: "crate.glb", pos: [2, 0, 12], yaw: 0 } }); H.sync();
   H.entities.set("g1", realized()); H.entities.set("g2", realized());
   const reverts: string[] = []; bus.on("pose-revert", (e: any) => reverts.push(e.id));
-  // the next request waits; release() answers it with a refusal, after whatever the row sends meanwhile
   const call = H.W.call; let release = () => {};
   const refuseLater = () => { H.W.call = () => { H.W.call = call; return new Promise((res) => { release = () => res({ ok: false, refused: { code: "rate", reason: "slow down" } }); }); }; };
   const answered = async (p: any) => { release(); await p; await H.flush(); };
@@ -247,7 +239,6 @@ console.log("\nan answer to an old edit never puts back a newer one:");
   await answered(commitEdit("g1", "pos.x", 5).reply);
   check("GEN2 …and an edit refused while it is still the newest puts its thing back where the log has it", reverts.includes("g1"), JSON.stringify(reverts));
 
-  // a drag arms on the thing (build.js / gizmo.js take it at arm: edit/writes.js hold) while an older edit's answer is out
   const hold = (Edits as any).hold ?? (await import("../../client/lib/edit/multimove.js")).hold;
   reverts.length = 0; refuseLater();
   const beforeDrag = commitEdit("g1", "pos.x", 6).reply;
@@ -255,15 +246,12 @@ console.log("\nan answer to an old edit never puts back a newer one:");
   await answered(beforeDrag);
   check("GEN3 an inspector edit refused while a newer drag holds the thing leaves it to the drag", !reverts.includes("g1"), JSON.stringify(reverts));
 
-  // per property, as Figma's is: what a refusal puts back is the thing's POSE, so only a pose edit takes the thing. A newer
-  // label edit must not keep an older move's refusal from putting the move back (nothing else would: a label's answer moves nothing)
   reverts.length = 0; refuseLater();
   const move = commitEdit("g1", "pos.x", 7).reply;
   await Edits.sendOps([OP.set("g1", "label", "crate")], { what: "label g1" }); await H.flush();
   await answered(move);
   check("GEN4 a move refused after a newer LABEL edit of the same thing still puts the move back (a label doesn't take the pose)", reverts.includes("g1"), JSON.stringify(reverts));
 
-  // a surface that only sends a pose through the shared path (no revert of its own) is put back too: a future surface is covered
   reverts.length = 0; refuseLater();
   await answered(Edits.sendOps([OP.set("g2", "transform", { pos: [2, 1, 12], q: [0, 0, 0, 1], scale: [1, 1, 1] })], { what: "move g2" }));
   check("GEN5 a refused pose write sent through the shared path puts its thing back with no revert of the caller's", reverts.includes("g2"), JSON.stringify(reverts));
@@ -273,7 +261,6 @@ console.log("\nan answer to an old edit never puts back a newer one:");
   await answered(olderRaw);
   check("GEN6 …and its late refusal after a newer pose write of the same thing leaves the newer one", !reverts.includes("g2"), JSON.stringify(reverts));
 
-  // the put-back itself, by generation (moved here from multimove-test with the generations it tested)
   if ((Edits as any).putBack) {
     reverts.length = 0;
     const p1 = Edits.hold(["g1", "g2"]), p2 = Edits.hold(["g2"]);
@@ -292,7 +279,7 @@ console.log("\nRV: an older refusal mid-scrub:");
   const call = H.W.call; let release = () => {};
   H.W.call = () => { H.W.call = call; return new Promise((res) => { release = () => res({ ok: false, refused: { code: "rate", reason: "slow down" } }); }); };
   const older = commitEdit("g1", "pos.x", 8).reply;
-  const obj = H.entities.get("g1"); obj.position.x = 9; obj.updateMatrixWorld(true);   // the scrub's preview, as the channel box draws it
+  const obj = H.entities.get("g1"); obj.position.x = 9; obj.updateMatrixWorld(true);
   commitEdit("g1", "pos.x", 9, { live: true });
   const d0 = H.drags.length;
   release(); await older; await H.flush();
@@ -303,8 +290,6 @@ console.log("\nRV: an older refusal mid-scrub:");
   check("RV2 (the scrub's own release still writes 9)", c("g1").transform?.pos?.[0] === 9, JSON.stringify(c("g1").transform));
 }
 
-// a scrub takes its thing when it starts (as a drag does at arm), for a pose field only, and gives it back on every exit that
-// writes nothing: fieldpanels marks those {live, end} (Esc, a release back at the start)
 console.log("\nscrub exits and groups:");
 {
   const { bus } = await import("../../client/lib/base.js");
@@ -327,7 +312,6 @@ console.log("\nscrub exits and groups:");
   commitEdit("g3", "mesh.size.x", 2, { live: true });
   const rv4: any[] = []; const offRv4 = bus.on("pose-revert", (e: any) => rv4.push(e));
   reverts.length = 0; await answered(olderMesh); offRv4();
-  // per property (GEN8): the older MOVE is still put back, but not the geometry the newer scrub previews
   const g3 = rv4.filter((e) => e.id === "g3");
   check("RV4 a mesh-card scrub holds its thing's mesh: an older move refused mid-scrub puts back the move but not (and doesn't lose) the previewed geometry",
     g3.length > 0 && g3.every((e) => Array.isArray(e.only) && !e.only.includes("mesh")), JSON.stringify(rv4));
@@ -339,8 +323,6 @@ console.log("\nscrub exits and groups:");
   check("RV5 a light scrub takes nothing (not a pose): an older move refused mid-scrub still puts the move back", reverts.includes("lamp"), JSON.stringify(reverts));
   commitEdit("lamp", "light.intensity", 16, { live: true, end: true });
 
-  // a discrete commit of something else mid-scrub (a hide hotkey, a reparent in the Hierarchy) is not the scrub's end: the
-  // scrubbed thing stays where the scrub draws it (no put-back, no end sample)
   commitEdit("g1", "pos.x", x0 + 3, { live: true });
   reverts.length = 0; const d1 = H.drags.length;
   commitEdit("g2", "flags.hidden", true); await H.flush();
@@ -352,9 +334,6 @@ console.log("\nscrub exits and groups:");
   check("RV6 …while the scrub's own end still gives it back", reverts.includes("g1"), JSON.stringify(reverts));
   commitEdit("g1", "flags.hidden", false); commitEdit("g2", "flags.hidden", false); await H.flush();
 
-  // a commit of another POSE field of the scrubbed thing (a second finger on pos.y's bump, /mount from chat) takes the thing
-  // anew (send holds it), so it ends the scrub: the next sample opens a fresh one, holding the newest generation and starting
-  // from the log as that commit left it (cold read, round 4)
   for (const [field, a, b] of [["pos.y", 0.5, 0.25], ["rot.y", 0.3, 0.6]] as const) {
     commitEdit("g1", "pos.x", x0 + 3, { live: true });
     await commitEdit("g1", field, a).reply; await H.flush();
@@ -376,8 +355,6 @@ console.log("\nscrub exits and groups:");
     check(`RV7 …and ${field} refused mid-scrub (after the scrub sampled on) leaves the scrub's preview alone`, !reverts.includes("g1"), JSON.stringify(reverts));
     commitEdit("g1", "pos.x", x0, { live: true, end: true });
   }
-  // …but a pose-group commit that sends nothing (a rotate-order pick is this viewer's view; a value that doesn't parse) takes
-  // nothing, so the scrub keeps its thing and its preview
   for (const [field, v] of [["rot.order", "ZXY"], ["pos.y", "abc"]] as const) {
     commitEdit("g1", "pos.x", x0 + 3, { live: true });
     reverts.length = 0; const n0 = H.sent.length; commitEdit("g1", field, v); await H.flush();
@@ -397,7 +374,6 @@ console.log("\nGEN8: generations are per property (cold read):");
   const reverts: string[] = []; bus.on("pose-revert", (e: any) => reverts.push(e.id));
   const call = H.W.call; let release = () => {};
   H.W.call = () => { H.W.call = call; return new Promise((res) => { release = () => res({ ok: false, refused: { code: "rate", reason: "slow down" } }); }); };
-  // an older MOVE (a drag release, previewed on the object) waits; a newer MESH edit of the same thing goes through
   const olderMove = Edits.sendOps([{ verb: "set", args: { id: "x9", component: "transform", value: { pos: [9, 0, 12], q: [0,0,0,1], scale: [1,1,1] } } }], { what: "move x9" });
   await commitEdit("x9", "mesh.size.x", 2).reply; await H.flush();
   release(); await olderMove; await H.flush();
@@ -413,7 +389,7 @@ console.log("\nGEN9: a put-back of the geometry alone moves nothing (fresh reade
   const call = H.W.call; let release = () => {};
   H.W.call = () => { H.W.call = call; return new Promise((res) => { release = () => res({ ok: false, refused: { code: "rate", reason: "slow down" } }); }); };
   const olderMesh = Edits.sendOps([{ verb: "set", args: { id: "m9", component: "mesh", value: { shape: "box", size: [2, 1, 1] } } }], { what: "size m9" });
-  Edits.hold(["m9"]);   // a newer drag arms on m9: it takes the transform, not the mesh
+  Edits.hold(["m9"]);
   const d0 = H.drags.length;
   release(); await olderMesh; await H.flush();
   const ends = H.drags.slice(d0).filter((a: any) => a[0] === "m9" && a[4]?.end);
@@ -432,7 +408,7 @@ console.log("\nPAR: a reparent writes the parent and the transform under it, one
   const reparent = () => Edits.sendOps([{ verb: "set", args: { id: "k1", component: "parent", value: { to: "p1" } } },
     { verb: "set", args: { id: "k1", component: "transform", value: { pos: [3, 0, 3], q: [0, 0, 0, 1], scale: [1, 1, 1] } } }], { what: "parent k1" });
   refuseLater(); const older = reparent();
-  Edits.hold(["k1"]);   // a newer drag arms on k1: it takes the transform
+  Edits.hold(["k1"]);
   release(); await older; await H.flush();
   check("PAR1 a reparent refused while a newer drag holds the thing puts nothing back (the parent is part of the transform's property)", !evs.some((e) => e.id === "k1"), JSON.stringify(evs));
   evs.length = 0; refuseLater(); const alone = reparent();

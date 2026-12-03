@@ -15,7 +15,7 @@ import { editOps, poseEdits } from '../../../shared/editschema.js';
 import * as OP from '../../../shared/requests.js';
 import { TransformControls } from 'three/addons/controls/TransformControls.js';
 import { gripEditing } from './gripedit.js';
-import * as MM from './multimove.js';   // the rest of the selection follows the drag (R, gym 10-17 21:40)
+import * as MM from './multimove.js';
 import * as Sel from './selection.js';
 
 const R2D = 180 / Math.PI;
@@ -31,8 +31,8 @@ let lastSent = 0;
 const proxy = new THREE.Object3D(); proxy.name = 'edit-gizmo-pivot';
 let viaProxy = false, offset = null;
 let groupSeat = false;
-let pivotFrame = null;   // a pivot drag's thing's world matrix at the press: the release measures the proxy against it
-let pin = null;          // a cancelled drag's thing, held here while the handle is still down (its pose after the put-back, or at the press)
+let pivotFrame = null;
+let pin = null;
 const _m = new THREE.Matrix4(), _pq = new THREE.Quaternion(), _pp = new THREE.Vector3(), _ps = new THREE.Vector3();
 const poseOf = (o) => (o ? { p: o.position.clone(), q: o.quaternion.clone(), s: o.scale.clone() } : null);
 const pivotOf = (id) => { const p = bagOf(id)?.pivot?.pos; return Array.isArray(p) && p.length === 3 && p.every(Number.isFinite) ? p : null; };
@@ -51,9 +51,6 @@ function ensure() {
   helper = controls.getHelper();
   helper.name = 'edit-gizmo';
   scene.add(helper);
-  // a release re-seats the controls at once (sync): a tool key during the drag is held off until it ends (sync returns early
-  // while one is in flight), and the next press must not come before the four-frame sync with the new tool and the old seat,
-  // a pivot drag on the thing itself measuring a proxy left elsewhere (bot #352 `41`)
   controls.addEventListener('dragging-changed', (e) => (e.value ? beginDrag() : (endDrag(), sync())));
   controls.addEventListener('objectChange', () => onChange(true));
   setPointerVeto(() => !!controls?.axis || !!controls?.dragging);
@@ -65,12 +62,7 @@ function ensure() {
 }
 
 const MODE = { move: 'translate', rotate: 'rotate', scale: 'scale', pivot: 'translate' };
-/** Can this thing take THIS gesture? A thing riding a part socket can't be dragged. A lock doesn't stop the drag: the
- *  release asks the authority, which asks a person who may lift it. */
 const editable = MM.takes;
-/** The thing the handles go on under `tool`: the selection's first, or the topmost selected thing it rides, which is what
- *  moves (MM.leadOf: the chair selected with its table moves the table, and the chair rides it; Rab, #352). The pivot tool
- *  moves one thing's pivot: always the first's. */
 const target = (tool) => { const id = sceneSelected(); return id && MM.leadOf(id, tool); };
 function groupAbout(id) {
   if (getSpace('rotate') !== 'world' || getOwnOrigins()) return null;
@@ -100,37 +92,24 @@ function sync() {
 function beginDrag() {
   if (!attachedId) return;
   if (viaProxy) { const obj = entities.get(attachedId); obj.updateWorldMatrix(true, false); proxy.updateMatrixWorld(true); offset = proxy.matrixWorld.clone().invert().multiply(obj.matrixWorld); }
-  pin = poseOf(entities.get(attachedId));   // a drag over the cap starts cancelled: it holds the lead where the press found it
+  pin = poseOf(entities.get(attachedId));
   const rec = foldRecord(attachedId);
   start = rec ? { rec: JSON.parse(JSON.stringify(rec)), comps: Edits.compsOf(attachedId) } : null;
   cancelled = false;
   dragTool = getTool();
-  // every other selected thing moves with it (the pivot tool moves one thing's pivot: never a group's). One that can't take
-  // this gesture (a part socket's occupant) stays put, and the hint says so
   multi = null; let left = null;
   if (start && dragTool !== 'pivot') {
     const f = MM.followersOf(attachedId, (id) => editable(id, controls.mode));
-    // over the cap the drag doesn't start: held where the log has it (as Esc holds it), nothing written. It holds nothing
-    // either (generation 0 is no gesture's), so an older drag's refusal still puts its things back; and it claims no key
-    // hints, which would outrank the flash saying why (#352 review, Fable)
     if (1 + f.ids.length > MM.MAX_GROUP) { gen = 0; cancelled = true; flashHint(MM.tooManyHint(1 + f.ids.length), 6000); return; }
     multi = MM.begin(attachedId, f.ids, groupSeat && controls.mode === 'rotate' ? proxy.position : null);
-    // a follower left out is said beside the keys for the whole drag (the flash is for after a short one: the keys outrank it)
     if (f.skipped.length) { left = MM.skippedHint(f.skipped.length, controls.mode); flashHint(left, 3500); }
   }
   engage('gizmo', left);
-  // nothing is held until the handle first moves the thing (onChange), as the mesh drag holds nothing until it arms: a press that
-  // never moves takes nothing from an older edit, puts nothing back and writes nothing (Winifred, review of aed2465c3). Set here on
-  // every path, so no exit puts back by the previous drag's generation. The pivot tool's drag moves the pivot, never the thing,
-  // and its release writes no transform: it never holds (bot #352 `2`)
   gen = 0;
-  // …and since an older refusal may then put the thing back mid-drag, the release measures where the proxy ended against the
-  // frame the thing had at the press (where the proxy was seated), not where it stands at the release
   pivotFrame = null;
   if (dragTool === 'pivot') { const o = entities.get(attachedId); if (o) { o.updateWorldMatrix(true, false); pivotFrame = o.matrixWorld.clone(); } }
 }
 const gizmoGesture = () => ({ translate: 'move', rotate: 'rotate', scale: 'scale' }[controls?.mode] ?? 'move');
-/** `moved`: the handle moved it (objectChange), not the per-frame relay of a handle held still. */
 function onChange(moved = false) {
   const obj = attachedId && entities.get(attachedId); if (!obj) return;
   if (cancelled) { if (pin) { obj.position.copy(pin.p); obj.quaternion.copy(pin.q); obj.scale.copy(pin.s); obj.updateMatrixWorld(true); reindexCollider(attachedId); refreshOutline(); } return; }
@@ -142,12 +121,11 @@ function onChange(moved = false) {
     if (obj.parent) { obj.parent.updateWorldMatrix(true, false); _m.premultiply(obj.parent.matrixWorld.clone().invert()); }
     _m.decompose(obj.position, obj.quaternion, obj.scale);
   }
-  // …and a move is a pose that differs from the press's: TransformControls says objectChange on every pointermove of a held
-  // handle, a snapped one's wobble leaving the pose as it was too (cold read of abcad3d6b). Any difference counts (3 mm: MM82)
+  // TransformControls says objectChange on every pointermove of a held handle, even when a snapped handle leaves the pose as it was
   if (!gen) { if (pin && obj.position.equals(pin.p) && obj.quaternion.equals(pin.q) && obj.scale.equals(pin.s)) return; gen = Edits.hold(MM.idsOf(attachedId, multi)); }
   reindexCollider(attachedId); refreshOutline();
   if (multi) MM.apply(multi, gizmoGesture(), controls.space === 'local' ? 'local' : 'world');
-  bus.emit('selection-moved');   // the other selected things' boxes follow (panels.js)
+  bus.emit('selection-moved');
   const now = performance.now();
   if (now - lastSent >= MM.RELAY_MS) { lastSent = now; streamPose(attachedId, obj); }
 }
@@ -178,17 +156,14 @@ function endPivotDrag() {
   flashHint(snapped ? html`pivot → <b>${snapped}</b>` : data ? 'pivot moved — the thing stays where it is' : 'pivot back at the origin', 2200);
   bus.emit('pivot-set', { id, pos: p, snapped });
 }
-/** A release that writes nothing: the lead and every follower go back where the log has it, together (architecture read D6). */
 function abort(m, id) { start = null; Edits.putBack(gen, MM.idsOf(id, m)); MM.end(m); }
 function endDrag() {
   release();
   const m = multi; multi = null;
-  if (dragTool === 'pivot') { endPivotDrag(); return; }   // a pivot drag (it has no followers); a switch to pivot mid-drag is not one
+  if (dragTool === 'pivot') { endPivotDrag(); return; }
   if (cancelled) { cancelled = false; start = null; MM.end(m); return; }
   const id = attachedId; const obj = id && entities.get(id);
   if (!obj || !start?.rec) { abort(m, id); return; }
-  // a press the handle never moved holds nothing and writes nothing: an older edit's preview it stood on stays that edit's, to be
-  // written or put back by its own answer (bot review of f60a13524, `4`; Winifred and the cold read of aed2465c3)
   if (!gen) { start = null; return; }
   const rec = foldRecord(id) ?? start.rec;
   const mode = { translate: 'move', rotate: 'rotate', scale: 'scale' }[controls.mode];
@@ -214,8 +189,6 @@ function endDrag() {
 function cancelDrag() {
   if (!start || !attachedId) return false;
   cancelled = true; Edits.putBack(gen, MM.idsOf(attachedId, multi)); refreshOutline(); pin = poseOf(entities.get(attachedId));
-  // the drag's keys go now, not at the release, or they'd outrank the flash saying it was cancelled (bot #352, review of 400af0c51, `6`)
-  // at once, not a microtask later: a transform reset that ended this drag flashes its own line right after (resetKeys)
   release(); flashHint('cancelled — nothing written');
   return true;
 }

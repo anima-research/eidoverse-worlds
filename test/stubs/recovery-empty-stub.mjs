@@ -15,7 +15,7 @@ export function* bags() { yield* comps; }
 export const metaOf = () => null;
 export const behaviors = new Map();
 export const editHolds = new Map();
-export const onEditHold = () => {};   // build.js and gizmo.js register their hold probes (world.js)
+export const onEditHold = () => {};
 export const isEditHeld = (id) => editHolds.has(id);
 export function mountTransform() { return null; }
 export function setBodySeat() {}

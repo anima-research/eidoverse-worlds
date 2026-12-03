@@ -415,7 +415,6 @@ function resetTransform(what) {
 
 let painted = [];
 let gesture = null;
-/** A channel scrub ends: what it held goes back where the log has it, unless its own write took it again (edit/writes.js). */
 function endPoseScrub() { if (gesture?.gen) Edits.putBack(gesture.gen, [gesture.id]); gesture = null; }
 
 function drivenBy(id, obj) {
@@ -682,7 +681,6 @@ function inspectorDispatch(action, payload, field, opts = {}) {
   if (action === '__run' && id && payload && typeof payload === 'object') {
     const edits = Object.fromEntries(Object.entries(payload).map(([k, v]) => [String(k).replace(/^(ch|ed):/, ''), v]));
     const ids = id === WORLD_ID ? null : selection();
-    // finally: a commitMany that throws (a planner's bug) still ends both scrubs, or their holds outlive the gesture (cold read, round 5)
     let r; try { r = commitMany(id === WORLD_ID ? WORLD_ID : ids.length > 1 ? ids : id, edits, 'channels'); } finally { endGesture(); endPoseScrub(); }
     if (r.errors?.length) flashHint(r.errors.join(' · '), 5000, 'attn'); repaintAll(); return; }
   if (action === 'history') { bus.emit('edit-righttab', 'history'); return; }
@@ -754,9 +752,6 @@ function inspectorDispatch(action, payload, field, opts = {}) {
   if (/^ch:pos\.(x|y|z|yaw|scale)$/.test(action)) {
     const k = action.slice(7);
     const driven = drivenBy(id, obj);
-    // a scrub whose thing a newer edit of mine took (a run's release, a /mount, the gizmo: each `hold`s it) is over: its start
-    // and its shown pose are no longer the log's, nor does its generation guard the preview, so this sample opens a fresh one
-    // (cold read, round 4; inspect.js does the same)
     if (gesture?.id === id && !Edits.holds(gesture.gen, id)) gesture = null;
     const before = gesture?.before ?? restPose(id, obj);
     const shown = gesture?.cur ?? before;
@@ -772,8 +767,6 @@ function inspectorDispatch(action, payload, field, opts = {}) {
         obj.position.set(...next.pos); obj.rotation.y = next.yaw; obj.scale.setScalar(next.scale);
         reindexCollider(id); refreshOutline();
       }
-      // a run can mix lanes (pos.x here, rot.* and pos.s* through inspect.js): its end ends both, and whichever holds the thing
-      // (the lane that sampled last) puts it back and closes the claim (cold read, round 5)
       if (opts.end) { endPoseScrub(); endGesture(); }
       return;
     }
@@ -791,7 +784,7 @@ function inspectorDispatch(action, payload, field, opts = {}) {
     const v = isDelta ? resolveDelta(painted, action, payload) : payload;
     if (isDelta && v == null) return;
     const r = commitEdit(id, key, v, opts);
-    if (live && opts.end) endPoseScrub();   // a mixed run's end: this file's ch:pos lane ends too (above)
+    if (live && opts.end) endPoseScrub();
     if (r.errors?.length) flashHint(r.errors.join(' · '), 5000);
     const ask = r.asks?.find((q) => q.kind === 'confirm' || q.options?.length);
     if (ask) pendingAsk = { id, ask };

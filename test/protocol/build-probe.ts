@@ -23,7 +23,7 @@
 //       drag released where it began puts back what it took from an older drag's refusal, and an over-cap gizmo drag holds
 //       nothing, so an older refusal puts its thing back (and its hint shows while held); a gizmo release writes a follower whose object was
 //       swapped mid-drag where the drag put it; a follower whose object goes away mid-drag makes either release write
-//       nothing (MM34); a pivot-tool drag holds nothing against an older lock question and writes the pivot it was given
+//       nothing, and a mesh release whose lead went away puts its followers back (MM34); a pivot-tool drag holds nothing against an older lock question and writes the pivot it was given
 //       (MM30), and a press after a tool key mid-drag drags the new tool's seat (MM39); a gizmo drag held still keeps
 //       relaying (MM31); a selection change before the travel drops the press, as does a dropped follower and a changed
 //       Shift-press group, shrunk or grown (MM32, MM36, MM40, MM42), while an unchanged one drags (MM41); a planar group
@@ -35,7 +35,7 @@
 //       writes them, moved, turned or sized (MM46); an over-cap gizmo drag whose handle moves puts nothing back (MM47); a channel
 //       scrub holds its thing against an older refusal and gives it back on every exit that writes nothing (MM48), a run's too (MM49);
 //       after a run that wrote (refused or taken) or another edit of the box, the next scrub starts afresh from the log (MM49b–d);
-//       a run mixing lanes ends both on Esc (MM49e), and leaving build mode ends a scrub (MM49f); Winifred's trace, a panel edit
+//       a run mixing lanes ends both on Esc (MM49e), and leaving build mode ends a scrub (MM49f); a panel edit
 //       refused late while a group the gizmo moves holds its lead, writes what the screen showed (MM50); an older move refused
 //       mid mesh-scrub puts back the move, not the scrubbed geometry (MM52), and so does a cancelled gizmo drag's hold (MM53); a gizmo press that never moves writes nothing over an older
 //       refused preview (MM80), nor does one whose objectChange leaves the pose as it was (MM84, MM85); a thing grabbed with a selected ancestor
@@ -44,7 +44,8 @@
 //       primary stays the pressed thing through such a press and drag, never the ancestor (MM74, MM75); a gizmo move does as its turn (MM76); the gizmo's lead is held
 //       from demotion (MM77); a mesh rotate led by the ancestor turns it (MM78), and Esc puts it back (MM79); a gizmo turn of two things
 //       in world axes turns them as one about their shared centre, for Bob too (MM86), and with individual origins picked from the
-//       rotate tool's right-click menu (MM87) each turns in place (MM88)
+//       rotate tool's right-click menu (MM87) each turns in place (MM88), and only that world-axes turn
+//       looks for the shared centre (MM89)
 // The writes go through the real edit code (structure_ui.js, build.js, scriptcard.js, edit/panels.js); gestures are
 // driven at their seams (a mousedown on the canvas, synthetic keydowns, the card's own buttons), as client-check does.
 // @ts-nocheck
@@ -80,9 +81,6 @@ const MY = () => entries().find((e: any) => e?.kind === "request" && e.verb === 
 const myActs = () => entries().map((e, seq) => ({ e, seq })).filter(({ e }) => e?.kind === "request" && e.actor === MY() && !e.body?.refused);
 const disk = () => fold(entries());
 const waitFor = pageWaiter(evalJson);
-// a lock question's card counts no press in its first moment once confirmcenter.js has ARM_MS (#359): it wears data-armed
-// when a press can answer it, and a person's press comes then. A client without the rule answers a press at once.
-// Throws with the row's name: a card that never arms must not fail one step later as a vaguer "the press did nothing"
 const cardArmed = (row: string) => until(`${row}: the lock question's card arms (a press can answer it)`, () => evalJson(`import('/lib/edit/confirmcenter.js').then((m) => !('ARM_MS' in m) || document.querySelector('#confirm-center')?.dataset.armed !== undefined)`), { ms: 8000 });
 const waitDisk = async (pred: () => boolean, ms = 8000) => { const t0 = Date.now(); ms *= WAIT_SCALE; while (Date.now() - t0 < ms) { try { if (pred()) return true; } catch { /* mid-write */ } await sleep(100); } return false; };
 const key = (code: string, mods: any = {}) => { const m = Object.entries(mods).map(([k, v]) => `${k}: ${v}`).join(", ");
@@ -92,25 +90,18 @@ const SX = 760, SY = 470;   // the viewport point GH aims at (client-check's pla
 
 try {
   const bob = new WebSocket(BASE.replace("http", "ws") + "/ws"); const replies = new Map(); let rn = 0; let BOB = "";
-  const fenceSeen: string[] = [], fenceSent = new Map<string, number>();   // caughtUp's fence notes (typing, state 'tool'): who bob saw send one; how many each page id sent
-  const bobDrags: any[] = [];   // the live drags bob is shown (MM15–MM21: which samples end a claim, which put a thing back)
+  const fenceSeen: string[] = [], fenceSent = new Map<string, number>();
+  const bobDrags: any[] = [];
   bob.onmessage = (ev) => { const m = JSON.parse(String(ev.data)); if (m.type === "reply") replies.get(m.id)?.(m.reply); if (m.type === "snapshot" && m.actor) BOB = m.actor; if (m.type === "drag") bobDrags.push(m); if (m.type === "typing" && m.state === "tool") fenceSeen.push(m.id); };
   await new Promise((r, j) => { bob.onopen = r; bob.onerror = j; });
   const bobReq = (verb: string, args: any) => new Promise<any>((res) => { const id = `b${++rn}`; replies.set(id, res); bob.send(JSON.stringify({ type: "request", id, verb, args })); setTimeout(() => res({ ok: false, refused: { code: "timeout" } }), 6000); });
-  // everything the page has sent so far has landed: its requests on the record (the authority runs one connection's requests
-  // in order and fsyncs before it answers, so a read's reply comes after every earlier write is on disk), and its drag samples
-  // at bob (one socket each way, relayed in order: a typing note sent after them reaches bob after them). This is what the
-  // MM rows waited for with a fixed sleep: a put-back's or a release's last samples, or a write that should never come.
   const caughtUp = async () => {
-    // the read must be RUN to prove anything: a rate-cap or read-meter refusal, or an offline/timeout answer, skips the queue
     const r = await page(`return await (await import('/lib/net.js')).sendRequest('inspect', { id: 'mm-box' });`);
     if (!r?.ok) throw new Error(`caughtUp: the fence's read was refused (${r?.refused?.code})`);
-    // the note: state 'tool' (server/messages.ts relays ear/think/tool/mic; the client's own senders use none or 'mic'), counted
-    // only from the page's id, so a composing or mic note never closes a fence
     const me = await evalJson(`import('/lib/net.js').then((m) => m.net.myId)`);
     const n = (fenceSent.get(me) ?? 0) + 1; fenceSent.set(me, n);
     await page(`(await import('/lib/net.js')).sendTyping(null, 'tool'); return true;`);
-    await until("bob has every sample the page sent (the fence's typing note reached him)", () => fenceSeen.filter((id) => id === me).length >= n);   // throws: a fence that never closes must not pass a "nothing arrived" row
+    await until("bob has every sample the page sent (the fence's typing note reached him)", () => fenceSeen.filter((id) => id === me).length >= n);
   };
   await cdp.send("Page.addScriptToEvaluateOnNewDocument", { source: `window.__errs = []; addEventListener('error', (e) => __errs.push('error: ' + e.message));
     window.__refused = []; window.__hints = [];
@@ -409,13 +400,8 @@ try {
     check("(setup) the default role is put back", (await setDefault(dr0 ?? null)) === true);
     check("SC6 the Inspector lists it under Scripts", await waitFor(`[...document.querySelectorAll('[data-frame="inspector"]')].some((f) => /greeter/.test(f.textContent))`, 6000));
   }
-  // ---- MM: the selection follows a mesh drag (edit/multimove.js) ----
-  // a furnished corner off to the side of what the earlier sections built: a floor slab, a table on it with a box on the
-  // table, a platform with a crate on it, a chair on the floor; a cart further off carries a kid
   { NAMES.push("mm-floor", "mm-tbl", "mm-box", "mm-plat", "mm-crate", "mm-chair", "mm-post", "mm-sign", "mm-cart", "mm-kid");
     const camNow = () => evalJson(`import('/lib/core.js').then((c) => { c.camera.updateMatrixWorld(); return c.camera.matrixWorld.elements.map((v) => +v.toFixed(4)).join(); })`);
-    // the view holds still: five samples in a row, each two frames after the last, see the same camera (polls alone can
-    // land between frames on a slow page and read one matrix twice)
     const settle = async () => { let last = await camNow(), same = 0;
       return !!(await tryUntil("the view holds still", async () => { await frames(2); const now = await camNow(); same = now === last ? same + 1 : 0; last = now; return same >= 5 || null; }, { ms: 12000, step: 200 })); };
     const frames = (n: number) => evalJson(`new Promise((r) => { let k = ${n}; const f = () => (--k ? requestAnimationFrame(f) : r(true)); requestAnimationFrame(f); })`);
@@ -437,7 +423,6 @@ try {
     check("MM (setup) a floor with a table (a box on it), a platform (a crate on it) and a chair; a post sunk 0.3 m and a sign; a cart with a kid further off", ok, { G, fy, ty, py });
     const frame = async (id: string, r: number) => { await page(`const { THREE } = await import('/lib/core.js'); const w = await import('/lib/world.js'); const C = await import('/lib/player/controller.js');
       const b = new THREE.Box3().setFromObject(w.entities.get('${id}')); C.setCamPitch(1); return C.frameOn(b.getCenter(new THREE.Vector3()), ${r});`); await frames(2); await settle(); };
-    // a press pixel ON `lead` whose ray, past it, meets the top of `under` (any, with no `under`) (where an aim that doesn't skip `under` lands)
     await evalJson(`Promise.all([import('/lib/core.js'), import('/lib/world.js')]).then(([c, w]) => { const T = c.THREE;
       const inside = (o, r) => { for (let q = o; q; q = q.parent) if (q === r) return true; return false; };
       globalThis.__mmHit = (x, y, lead, under) => { const rc = new T.Raycaster(); rc.setFromCamera(new T.Vector2(x / innerWidth * 2 - 1, -(y / innerHeight) * 2 + 1), c.camera);
@@ -452,17 +437,13 @@ try {
       globalThis.__mmPx = (p) => { const s = new T.Vector3(...p).project(c.camera); return [Math.round((s.x + 1) / 2 * innerWidth), Math.round((1 - s.y) / 2 * innerHeight)]; };
       return true; })`);
     const pose = (n: string) => disk().entities[NODE.get(n)]?.c.transform?.pos;
-    // what the status line at the bottom shows now: whose claim wins (ui.js statusShown) and its text
     const statusLine = () => evalJson(`import('/lib/ui/ui.js').then((u) => ({ shown: u.statusShown(), text: document.getElementById('hintbar')?.textContent ?? null }))`);
-    // every text the status line shows from now until barSaw(), recorded as it changes (MM20's observer): a timed line (2.2 s, 2.6 s)
-    // is read from its own appearance, not from the bar after waits that can outlast it (Winifred, review of 1ca0564a5, `13`)
     const watchBar = () => page(`const b = document.getElementById('hintbar'); globalThis.__barSeen = []; globalThis.__barObs?.disconnect();
       globalThis.__barObs = new MutationObserver(() => __barSeen.push(b.textContent)); __barObs.observe(b, { subtree: true, childList: true, characterData: true }); return true;`);
     const barSaw = (): Promise<string[]> => evalJson(`(globalThis.__barObs.disconnect(), __barSeen)`);
     const near = (a: any, b: any, e = 0.01) => !!a && !!b && a.every((v: number, i: number) => Math.abs(v - b[i]) < e);
     const dxz = (a: number[], b: number[]) => [a[0] - b[0], a[2] - b[2]];
     const sameMove = (a0: number[], a1: number[], b0: number[], b1: number[]) => { const [p, q] = [dxz(a1, a0), dxz(b1, b0)]; return Math.hypot(p[0] - q[0], p[1] - q[1]) < 0.01 && Math.hypot(...p) > 0.05; };
-    // press, travel past the slop, move to `to` (`mid` runs mid-drag), release; returns the drag as the page had it once armed
     const gesture = async (at: number[], to: number[], mid?: () => Promise<any>, opt: { shift?: boolean, preArm?: () => Promise<any>, arms?: boolean } = {}) => {
       await evalJson(`import('/lib/core.js').then((m) => (m.canvas.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button: 0, shiftKey: ${!!opt.shift}, clientX: ${at[0]}, clientY: ${at[1]} })), true))`);
       if (opt.preArm) await opt.preArm();
@@ -477,9 +458,6 @@ try {
       return drag; };
     const actsSince = (n0: number) => myActs().slice(n0).map((x) => [x.e.verb, x.e.body?.args?.id ?? x.e.body?.args?.requests?.map((r: any) => r.args?.id)]);
     const undo = async () => { await waitFor(`globalThis.__editWrites().undo.at(-1) === ${myActs().at(-1)?.seq}`); await key("KeyZ", { ctrlKey: true }); };
-    // the page has applied the log through its last entry on disk (an undo's echo included). onRecord gives up after 8 s and says
-    // so only by its return: a page that lags an undo's echo past that let MM9 press on a stale start, refused as changed, with
-    // nothing moved and nothing written (CI Windows at 9785e70c8; reproduced by holding the page's messages 12 s). This one throws
     const pageHasLog = (row: string) => { const last = entries().length - 1; return until(`${row}: the page has applied the log through seq ${last}`, () => evalJson(`import('/lib/net.js').then((m) => m.replica.seq >= ${last})`), { ms: 30000 }); };
     const onRecord = (n: string) => waitFor(`import('/lib/net.js').then((m) => JSON.stringify(m.replica.st.entities['${n}']?.c?.transform?.pos ?? null) === ${JSON.stringify(JSON.stringify(pose(n) ?? null))})`);
 
@@ -487,12 +465,10 @@ try {
     const at = await evalJson(`__mmPress('mm-box', 'mm-tbl')`), to = at ? [at[0] + 30, at[1] + 10] : null;
     check("MM (setup) a press point on the box whose ray past it meets the table's top", !!at, { at });
     if (at && to) {
-      // the cart's kid is drawn off its carrier (as a part socket's occupant is, under the part's node): it can't take a move
       await page(`const { scene } = await import('/lib/core.js'); const w = await import('/lib/world.js'); scene.attach(w.entities.get('mm-kid')); return true;`);
       await page(`(await import('/lib/edit/build.js')).setTool('move'); (await import('/lib/edit/selection.js')).set(['mm-tbl', 'mm-box', 'mm-kid']); return true;`);
       const T0 = pose("mm-tbl"), B0 = pose("mm-box"), K0 = pose("mm-kid"); let n0 = myActs().length;
       const sel0 = await evalJson(`import('/lib/edit/selection.js').then((m) => m.selection().ids)`);
-      // held past the 3.5 s a flash lasts: the status line must still say a selected thing was left out (bot #352 r5 `1`)
       let held: any = null;
       const drag = await gesture(at, to, async () => { await pause("the drag held past a flash's 3.5 s: the elapsed time is what MM43 tests", 3700); held = await statusLine(); });
       check("MM0 (precondition) the kid is in the selection, and the drag considered it and left it out", sel0?.includes(NODE.get("mm-kid")) && drag?.skipped === 1 && !drag?.follow?.includes(NODE.get("mm-kid")) && drag?.follow?.includes(NODE.get("mm-tbl")), { sel0, drag });
@@ -513,7 +489,6 @@ try {
       check("MM4 one Ctrl+Z puts the box and the table back", await waitDisk(() => JSON.stringify(pose("mm-tbl")) === JSON.stringify(T0) && JSON.stringify(pose("mm-box")) === JSON.stringify(B0)), { T: pose("mm-tbl"), B: pose("mm-box") });
       await onRecord("mm-tbl"); await onRecord("mm-box"); await frames(3); await settle();
 
-      // a tool key mid-drag: the gesture stays the one the drag armed with (E would rebuild the followers as a turn from their start)
       const at2 = (await evalJson(`__mmPress('mm-box', 'mm-tbl')`)) ?? at;
       await page(`(await import('/lib/edit/selection.js')).set(['mm-box', 'mm-tbl']); return true;`);
       n0 = myActs().length;
@@ -525,7 +500,6 @@ try {
       if (myActs().length === n0 + 1) { await undo(); await waitDisk(() => JSON.stringify(pose("mm-tbl")) === JSON.stringify(T0)); }
       await onRecord("mm-tbl"); await onRecord("mm-box"); await frames(3); await settle();
 
-      // the pivot tool moves one thing's pivot, never a group's: its mesh drag moves the pressed thing alone
       const at3 = (await evalJson(`__mmPress('mm-box', 'mm-tbl')`)) ?? at;
       await page(`(await import('/lib/edit/build.js')).setTool('pivot'); (await import('/lib/edit/selection.js')).set(['mm-tbl', 'mm-box']); return true;`);
       n0 = myActs().length;
@@ -538,12 +512,9 @@ try {
       if (pa.length === 1) { await undo(); await waitDisk(() => JSON.stringify(pose("mm-box")) === JSON.stringify(B0)); await pageHasLog("MM5's undo"); }
       await onRecord("mm-tbl"); await onRecord("mm-box"); await frames(3); await settle();
 
-      // a tool key between the press and the arm: the press's tool decides both the gesture and who follows
       const at5 = (await evalJson(`__mmPress('mm-box', 'mm-tbl')`)) ?? at;
       await page(`(await import('/lib/edit/selection.js')).set(['mm-box', 'mm-tbl']); return true;`);
       n0 = myActs().length; await watchBar(); const r5 = await evalJson(`__refused.length`);
-      // what the press became (armed, and with whom) and what the status bar said, so a red says which way it failed: no arm, a
-      // dropped press or a cancel (CI Windows at 9785e70c8, job 142489567528: nothing moved, nothing written, and nothing more known)
       const d5 = await gesture(at5, [at5[0] + 30, at5[1] + 10], undefined, { preArm: () => page(`(await import('/lib/edit/build.js')).setTool('rotate'); return true;`) });
       await waitDisk(() => myActs().length === n0 + 1, 4000); await waitDisk(() => JSON.stringify(pose("mm-tbl")) !== JSON.stringify(T0), 3000);
       const T5 = pose("mm-tbl"), B5 = pose("mm-box");
@@ -554,7 +525,6 @@ try {
       if (myActs().length === n0 + 1) { await undo(); await waitDisk(() => JSON.stringify(pose("mm-tbl")) === JSON.stringify(T0)); }
       await onRecord("mm-tbl"); await onRecord("mm-box"); await frames(3); await settle();
 
-      // Shift: the vertical drag of the lot stops at the first member to reach its ground (the table's feet, not the box's)
       const at6 = (await evalJson(`__mmPress('mm-box', 'mm-tbl')`)) ?? at;
       await page(`(await import('/lib/edit/selection.js')).set(['mm-box', 'mm-tbl']); return true;`);
       n0 = myActs().length;
@@ -568,7 +538,6 @@ try {
       await onRecord("mm-tbl"); await onRecord("mm-box"); await frames(3);
     }
 
-    // the lead steps off an UNSELECTED platform onto the floor: its surface change is not the followers' (no chair underground)
     await frame("mm-plat", 2.5);
     const at4 = await evalJson(`__mmPress('mm-crate', 'mm-plat')`);
     const to4 = at4 ? await evalJson(`__mmPx([${sx + 2}, ${fy}, ${sz + 2.2}])`) : null;
@@ -583,8 +552,6 @@ try {
         !!C1 && !!H1 && Math.abs(H1[1] - H0[1]) < 0.01 && Math.abs(C1[1] - C0[1]) < 0.01 && sameMove(H0, H1, C0, C1), { C0, C1, H0, H1, floorTop: fy, acts: actsSince(n0) });
     }
 
-    // a follower already below its ground (a sunk post) goes no lower, but doesn't lift the lot: a small Shift nudge up raises
-    // the sign and the post by the nudge alone
     await frame("mm-sign", 1.5);
     const at7 = await evalJson(`__mmPress('mm-sign', null)`);
     check("MM (setup) a press point on the sign", !!at7, { at7 });
@@ -599,7 +566,6 @@ try {
       if (myActs().length === n0 + 1) { await undo(); await waitDisk(() => JSON.stringify(pose("mm-post")) === JSON.stringify(P0)); }
       await onRecord("mm-post"); await onRecord("mm-sign"); await frames(3);
 
-      // a press under the select tool picks: a switch to move before the travel doesn't make it a drag
       n0 = myActs().length;
       await page(`(await import('/lib/edit/build.js')).setTool('select'); (await import('/lib/edit/selection.js')).set(['mm-sign', 'mm-post']); return true;`);
       await gesture(at7, [at7[0] + 30, at7[1] + 10], undefined, { arms: false, preArm: () => page(`(await import('/lib/edit/build.js')).setTool('move'); return true;`) });
@@ -610,7 +576,6 @@ try {
       await onRecord("mm-sign"); await frames(3);
     }
 
-    // the sunk post LEADING a Shift drag: a nudge up raises both by the nudge, not by the post's depth
     await frame("mm-post", 1.5);
     const at8 = await evalJson(`__mmPress('mm-post', null)`);
     check("MM (setup) a press point on the sunk post", !!at8, { at8 });
@@ -626,8 +591,6 @@ try {
       if (myActs().length === n0 + 1) { await undo(); await waitDisk(() => JSON.stringify(pose("mm-post")) === JSON.stringify(P0)); }
     }
 
-    // a refused group release (bob moved the table under the drag: its expect fails) puts EVERY member back where the log has
-    // it, writes nothing, and leaves no claim open on anyone else's screen (the put-back samples end the drag)
     await frame("mm-tbl", 1.5);
     const at9 = await evalJson(`__mmPress('mm-box', 'mm-tbl')`);
     check("MM (setup) a press point on the box over the table, again", !!at9, { at9 });
@@ -652,8 +615,6 @@ try {
       await bobReq("set", { id: NODE.get("mm-tbl"), component: "transform", value: TT0 }); await onRecord("mm-tbl"); await frames(3); await settle();
     }
 
-    // a lock question still open when a newer drag of the box begins: cancelling it puts back the table (the old drag's alone),
-    // never the box the newer drag now holds, here or on anyone else's screen; the newer drag's release writes the box
     const at10 = await evalJson(`__mmPress('mm-box', 'mm-tbl')`);
     check("MM (setup) a press point on the box over the table, once more", !!at10, { at10 });
     if (at10) {
@@ -664,7 +625,6 @@ try {
       await gesture(at10, [at10[0] + 30, at10[1] + 10]);
       const asked = await waitFor(`!!document.querySelector('#confirm-center [data-v="cancel"]')`, 6000);
       check("MM16 (setup) the table is locked, and the group release asks the lock question", lk && asked);
-      // the newer drag: the box alone, pressed where it is drawn now (the old drag left it moved), held still mid-travel
       await page(`(await import('/lib/edit/selection.js')).set(['mm-box']); return true;`);
       const at11 = (await evalJson(`__mmPress('mm-box', null)`)) ?? at10;
       await evalJson(`import('/lib/core.js').then((m) => (m.canvas.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button: 0, clientX: ${at11[0]}, clientY: ${at11[1]} })), true))`);
@@ -687,8 +647,6 @@ try {
       await onRecord("mm-box"); await onRecord("mm-tbl"); await frames(3); await settle();
     }
 
-    // an undo, a deselect or a selection change mid-drag ends the drag as Esc does (everything it holds goes back where the log
-    // has it, the samples end, nothing is written), then the action goes ahead: the drag never outlives its captured lead
     const lastEnds = (names: string[], d0: number) => Object.fromEntries(names.map((n) => [n, bobDrags.slice(d0).filter((m) => m.id === NODE.get(n)).at(-1)?.end === true]));
     const localOf = (names: string[]) => evalJson(`import('/lib/world.js').then((m) => ${JSON.stringify(names)}.map((n) => m.entities.get(n).position.toArray()))`);
     const midCancel = async (label: string, what: () => Promise<any>, extra: (r: any) => boolean = () => true, allowed: (x: any) => boolean = (x) => x.e.verb === "undo") => {
@@ -705,7 +663,6 @@ try {
         && myActs().slice(n0).every(allowed) && ends["mm-box"] && ends["mm-tbl"] && extra(r), r);
       await onRecord("mm-box"); await onRecord("mm-tbl"); await frames(3); await settle();
     };
-    // Ctrl+Z: a known act of mine (a label on the chair) for it to take once the drag is cancelled
     const la = await page(`const W = await import('/lib/edit/writes.js'); const OP = await import('/shared/requests.js'); return (await W.sendOps([OP.set('mm-chair', 'label', 'undo me')], { what: 'label the chair' })).ok;`);
     await waitFor(`globalThis.__editWrites().undo.at(-1) === ${myActs().at(-1)?.seq}`);
     check("MM17 (setup) a label on the chair, my last act", la && disk().entities[NODE.get("mm-chair")]?.c.label === "undo me");
@@ -717,8 +674,6 @@ try {
     await midCancel("MM19 a selection change mid-drag (the chair selected in the Hierarchy) cancels it: everything back, the chair never dragged, nothing written",
       () => page(`(await import('/lib/edit/selection.js')).set(['mm-chair']); return true;`));
 
-    // the gizmo's drag ends the same way: Ctrl+Z, or a follower dropped from the selection, mid gizmo drag cancels it as Esc
-    // does; and a late lock-question cancel leaves the box a newer gizmo drag holds (the generation check, as MM16)
     const gizmoDrag = (lead: string, dx: number) => evalJson(`(() => { const c = globalThis.__gizmo().controls; c.dispatchEvent({ type: 'dragging-changed', value: true });
       return import('/lib/world.js').then((m) => { m.entities.get('${lead}').position.x += ${dx}; c.dispatchEvent({ type: 'objectChange' }); return true; }); })()`);
     const gizmoUp = () => evalJson(`(globalThis.__gizmo().controls.dispatchEvent({ type: 'dragging-changed', value: false }), true)`);
@@ -746,11 +701,10 @@ try {
       await gizmoCancel("MM23 the table (a follower) dropped from the selection mid gizmo drag cancels it, as a mesh drag's does (MM19): everything back, nothing written",
         () => page(`(await import('/lib/edit/selection.js')).set(['mm-box']); return true;`));
     }
-    // redo mid-drag ends the drag as undo does, then redoes (Winifred, #352): a label on the chair, undone, is my redo for it
     const redoable = async (label: string, tag: string) => {
       const ok = await page(`const W = await import('/lib/edit/writes.js'); const OP = await import('/shared/requests.js');
         if (!(await W.sendOps([OP.set('mm-chair', 'label', '${tag}')], { what: 'label the chair' })).ok) return false; return (await W.undo()).ok && W.stacks().redo.length > 0;`);
-      const gone = await waitDisk(() => disk().entities[NODE.get("mm-chair")]?.c.label !== tag, 4000);   // back to the label before it
+      const gone = await waitDisk(() => disk().entities[NODE.get("mm-chair")]?.c.label !== tag, 4000);
       check(`${label} (setup) a label on the chair, undone: my redo`, ok && gone);
     };
     const redone = (tag: string) => waitDisk(() => disk().entities[NODE.get("mm-chair")]?.c.label === tag, 4000);
@@ -763,22 +717,15 @@ try {
       () => key("KeyZ", { ctrlKey: true, shiftKey: true }));
     check("MM45 …and the gizmo's redo put the chair's label back", await redone("redo me too"), disk().entities[NODE.get("mm-chair")]?.c.label);
     await page(`const W = await import('/lib/edit/writes.js'); const OP = await import('/shared/requests.js'); return (await W.sendOps([OP.unset('mm-chair', 'label')], { what: 'unlabel the chair' })).ok;`);
-    // a transform reset (Alt+R: scale) mid-drag ends the drag first, as undo and redo do: it writes the dragged things, and a drag
-    // carried on through it moved its followers from a lead the reset's answer put back (cold read of #352). Nothing the drag
-    // did is written: only the reset's own requests, one thing each, never the drag's one batch of the box and the table
     { const tf51 = () => JSON.stringify(["mm-box", "mm-tbl"].map((n) => disk().entities[NODE.get(n)]?.c.transform ?? null));
       const n51 = myActs().length, before51 = tf51();
       await midCancel("MM51 Alt+R (a scale reset) mid-drag cancels the drag (the box and the table back where the log has them, every sample ended, no move written), then resets",
         () => key("KeyR", { altKey: true }), () => true, (x) => x.e.verb !== "batch" || (x.e.body?.args?.requests?.length ?? 0) <= 1);
-      // the reset's own acts undone (one per thing), so the rows after it start from the scene they always had
       const resets = myActs().slice(n51).filter((x) => x.e.verb !== "undo").length;
       check("MM51 …and the reset went ahead after the drag ended, with one act for each thing it reset", resets > 0, { resets, acts: actsSince(n51) });
       await page(`const W = await import('/lib/edit/writes.js'); for (let k = 0; k < ${resets}; k++) await W.undo(); return true;`);
       await waitDisk(() => tf51() === before51, 6000);
       await onRecord("mm-box"); await onRecord("mm-tbl"); await frames(3); await settle(); }
-    // a transform reset while a gizmo handle is held (Winifred, review of 400af0c51, 1): the reset ends the drag; with the button still
-    // down, the reset lands on the record and the handle moves on. The box stays where the log has it while held and after the
-    // release, and the release's last sample to everyone else says that pose, not where the handle dragged it
     { const tf54 = () => JSON.stringify(["mm-box", "mm-tbl"].map((n) => disk().entities[NODE.get(n)]?.c.transform ?? null));
       const n54 = myActs().length, before54 = tf54(), B0 = pose("mm-box"), d0 = bobDrags.length;
       await page(`(await import('/lib/edit/build.js')).setTool('move'); (await import('/lib/edit/selection.js')).set(['mm-box', 'mm-tbl']); return true;`);
@@ -786,7 +733,7 @@ try {
       await gizmoDrag("mm-box", 0.5); await frames(2);
       await watchBar(); await key("KeyG", { altKey: true });
       const landed = await waitDisk(() => !near(pose("mm-box"), B0), 6000); await onRecord("mm-box"); await frames(3);
-      const said54 = await barSaw();   // the reset's own line ('translate reset … — Ctrl+Z undoes'), never the cancelled drag's
+      const said54 = await barSaw();
       await evalJson(`import('/lib/world.js').then((m) => { m.entities.get('mm-box').position.x += 0.4; globalThis.__gizmo().controls.dispatchEvent({ type: 'objectChange' }); return true; })`); await frames(3);
       const held = (await localOf(["mm-box"]))?.[0], rec = pose("mm-box");
       await gizmoUp(); await frames(3); await caughtUp();
@@ -798,9 +745,6 @@ try {
       await page(`const W = await import('/lib/edit/writes.js'); for (let k = 0; k < ${resets}; k++) await W.undo(); return true;`);
       await waitDisk(() => tf54() === before54, 6000);
       await onRecord("mm-box"); await onRecord("mm-tbl"); await frames(3); await settle(); }
-    // a transform reset or a redo with no drag in hand leaves the selection's status strip (its name and lock box) as it was, as on main:
-    // they end a drag in hand, they don't deselect (Winifred, review of c9de09de8; the automatic review's should-fix). Each one's own
-    // line (2.2 s) shows over the strip; the row waits for the strip to come back under it
     { const stripBack = () => waitFor(`import('/lib/ui/ui.js').then((u) => u.statusShown() === 'selection' && !!document.querySelector('#hintbar [data-bact="lock"]'))`, 6000);
       const B0 = pose("mm-box");
       await page(`const b = await import('/lib/edit/build.js'); b.setTool('move'); b.select('mm-box'); return true;`);
@@ -808,7 +752,6 @@ try {
       await key("KeyG", { altKey: true });
       const reset = await waitDisk(() => !near(pose("mm-box"), B0), 6000); await onRecord("mm-box");
       const afterReset = await stripBack();
-      // the reset undone (writes.js's undo, which leaves the selection) and the box's select() run again: the same for a redo of it
       await page(`await (await import('/lib/edit/writes.js')).undo(); return true;`); await waitDisk(() => near(pose("mm-box"), B0), 6000); await onRecord("mm-box");
       await page(`(await import('/lib/edit/build.js')).select('mm-box'); return true;`);
       const canRedo = await waitFor(`globalThis.__editWrites().redo.length > 0`), shown2 = await stripBack();
@@ -817,11 +760,8 @@ try {
       const afterRedo = await stripBack();
       check("MM68 Alt+G and a redo with no drag in hand leave the selection's status strip (its name and lock box) on the bar under their own line",
         shown && reset && afterReset && canRedo && shown2 && redone && afterRedo, { shown, reset, afterReset, canRedo, shown2, redone, afterRedo, bar: await statusLine() });
-      // the redone reset undone, so the rows after start from the scene they had
       await page(`await (await import('/lib/edit/writes.js')).undo(); return true;`); await waitDisk(() => near(pose("mm-box"), B0), 6000);
       await onRecord("mm-box"); await frames(3); await settle(); }
-    // the followers' selection boxes move with their things during a group drag (Winifred, review of 400af0c51, 3): panels.js draws a
-    // box for each selected thing after the first, and the drag moves the followers without a selection or an entity event
     { const at55 = await evalJson(`__mmPress('mm-box', 'mm-tbl')`);
       await page(`(await import('/lib/edit/build.js')).setTool('move'); (await import('/lib/edit/selection.js')).set(['mm-box', 'mm-tbl']); return true;`);
       const B0 = pose("mm-box"), T0 = pose("mm-tbl"), n55 = myActs().length; let mid: any = null;
@@ -834,14 +774,9 @@ try {
         !!at55 && moved && mid.boxes.length === 1 && near(mid.boxes[0], mid.tbl, 0.01), { at55, mid, T0 });
       if (myActs().length > n55) { await undo(); await waitDisk(() => near(pose("mm-box"), B0) && near(pose("mm-tbl"), T0)); }
       await onRecord("mm-box"); await onRecord("mm-tbl"); await frames(3); await settle(); }
-    // every selected thing's box moves with it during a group drag, a thing riding another too (the cold read of 2b97004ef): one riding is left out
-    // of the followers (it rides), so a redraw of the followers' boxes alone left its box behind. `boxAt(n)`: is some selection box
-    // drawn around `n` where it is now (the table's move is the gap a stale box shows)
     const boxesMid = (n: string) => evalJson(`Promise.all([import('/lib/core.js'), import('/lib/world.js')]).then(([c, w]) => { const T = c.THREE;
       const boxes = []; c.scene.traverse((o) => { if (o.type === 'BoxHelper' && o.material?.opacity === 0.55) { o.geometry.computeBoundingBox(); boxes.push(o.geometry.boundingBox.getCenter(new T.Vector3()).toArray()); } });
       return { boxes, at: new T.Box3().setFromObject(w.entities.get('${n}')).getCenter(new T.Vector3()).toArray() }; })`);
-    // a press point whose first hit is `lead`'s own object (the nearest thing with an id, as build.js pickHit resolves a press), not a
-    // thing riding it, over `under` when one is named: scanned over the lead's projected box
     const ownPress = (lead: string, under: string | null) => evalJson(`Promise.all([import('/lib/core.js'), import('/lib/world.js')]).then(([c, w]) => { const T = c.THREE, L = w.entities.get('${lead}'), b = new T.Box3().setFromObject(L);
         const own = (x, y) => { const rc = new T.Raycaster(); rc.setFromCamera(new T.Vector2(x / innerWidth * 2 - 1, -(y / innerHeight) * 2 + 1), c.camera); const h = rc.intersectObjects([...w.entities.values()].filter(Boolean), true)[0];
           let r = h?.object; while (r && !r.userData.entityId) r = r.parent; return r === L; };
@@ -849,7 +784,7 @@ try {
         for (let y = Math.max(4, Math.round(Math.min(...ys))); y <= Math.min(innerHeight - 4, Math.max(...ys)); y += 4) for (let x = Math.max(4, Math.round(Math.min(...xs))); x <= Math.min(innerWidth - 4, Math.max(...xs)); x += 4) if (own(x, y) && __mmHit(x, y, '${lead}', ${under ? `'${under}'` : "null"}).onTop) return [x, y];
         return null; })`);
     const ridingRow = async (label: string, sel: string[], lead: string, under: string | null, riding: string, moved: string) => {
-      const at = await ownPress(lead, under);   // on the lead itself (a press on the kid makes the kid the lead)
+      const at = await ownPress(lead, under);
       await page(`(await import('/lib/edit/build.js')).setTool('move'); (await import('/lib/edit/selection.js')).set(${JSON.stringify(sel)}); return true;`); await frames(2);
       const P0 = Object.fromEntries(sel.map((n) => [n, pose(n)])), M0 = (await localOf([moved]))?.[0], n0 = myActs().length; let mid: any = null, movedMid: any = null;
       if (at) await gesture(at, [at[0] + 40, at[1] + 10], async () => { mid = await boxesMid(riding); movedMid = (await localOf([moved]))?.[0]; });
@@ -860,21 +795,13 @@ try {
       if (myActs().length > n0) { await undo(); await waitDisk(() => sel.every((n) => near(pose(n), P0[n]))); }
       for (const n of sel) await onRecord(n); await frames(3); await settle();
     };
-    // a selected thing riding a follower: the chair attached under the table (the cold read's row)
     await page(`const w = await import('/lib/world.js'); w.entities.get('mm-tbl').attach(w.entities.get('mm-chair')); return true;`);
     await ridingRow("MM59 mid group drag, a selected thing riding a follower (the chair, under the table) has its box drawn where it now is", ["mm-box", "mm-tbl", "mm-chair"], "mm-box", "mm-tbl", "mm-chair", "mm-tbl");
     await page(`const { scene } = await import('/lib/core.js'); const w = await import('/lib/world.js'); scene.attach(w.entities.get('mm-chair')); return true;`); await onRecord("mm-chair");
-    // a thing riding another, parented in the log: the kid back on its cart, as the fold has it (MM0 drew it off; it goes off again after, for MM44)
     await page(`const w = await import('/lib/world.js'); w.entities.get('mm-cart').attach(w.entities.get('mm-kid')); return true;`);
     await ridingRow("MM60 mid group drag, the kid riding its cart (a follower, parented in the log) has its box drawn where it now is", ["mm-box", "mm-cart", "mm-kid"], "mm-box", "mm-tbl", "mm-kid", "mm-cart");
-    // a selected thing riding the lead, and nothing else following: the cart dragged with its kid
-    await frame("mm-cart", 4);   // margin: the cart and its kid well inside the view, so a press point is not at the scan's edge
+    await frame("mm-cart", 4);
     await ridingRow("MM61 mid drag of the cart, its selected kid (riding the lead, no other follower) has its box drawn where it now is", ["mm-cart", "mm-kid"], "mm-cart", null, "mm-kid", "mm-cart");
-    // MM54 on a thing that rides another, the kid on its cart as the lead (Winifred, review of 1ca0564a5, `12`): a parented thing's new
-    // pose comes as its mount (realize/models.js execMount says 'mount'), after the 'place' of the pose word, so the cancelled drag's hold
-    // must take the pose from the mount too, or the handle moving on puts the old offset back. Alt+G sets the offset to 0, far from where
-    // the kid was placed. The box follows, as the table does in MM54: a lone drag's release sends no sample (its put-back's, before the
-    // reset, is its last), and a group's release sends the lead's pose, the pin, to everyone else
     { await page(`(await import('/lib/edit/build.js')).setTool('move'); (await import('/lib/edit/selection.js')).set(['mm-kid', 'mm-box']); return true;`);
       const on = await waitFor(`globalThis.__gizmo?.().attached === 'mm-kid'`); await frames(2);
       const rides = await evalJson(`import('/lib/world.js').then((m) => m.entities.get('mm-kid').parent === m.entities.get('mm-cart'))`);
@@ -892,9 +819,6 @@ try {
       await page(`const W = await import('/lib/edit/writes.js'); for (let k = 0; k < ${resets}; k++) await W.undo(); return true;`);
       await waitDisk(() => near(pose("mm-kid"), K0) && near(pose("mm-box"), B0), 6000);
       await onRecord("mm-kid"); await onRecord("mm-box"); await frames(3); await settle(); }
-    // someone else's drag of a carrier moves the box of a selected thing riding it, the ending sample too (Winifred, review of 1ca0564a5,
-    // `15`): the kid's box is measured from its world matrix, which build.js's peer 'drag' handler must bring up to date before it says
-    // 'selection-moved', or the box is drawn where the cart was one sample before
     { await page(`(await import('/lib/edit/selection.js')).set(['mm-box', 'mm-kid']); return true;`); await frames(2);
       const C0 = (await localOf(["mm-cart"]))?.[0];
       bob.send(JSON.stringify({ type: "drag", id: NODE.get("mm-cart"), pos: [C0[0] + 0.6, C0[1], C0[2]], yaw: 0 }));
@@ -905,18 +829,13 @@ try {
       const last = await boxesMid("mm-kid");
       check("MM67 another person's live drag of a carrier moves the box of the selected thing riding it (the kid on its cart), to the last sample that ends it",
         came && back && mid.boxes.some((b: number[]) => near(b, mid.at, 0.01)) && last.boxes.some((b: number[]) => near(b, last.at, 0.01)), { came, back, mid, last, C0 });
-      // the cart where the log has it whatever bob's samples did, for the rows after this one
       await page(`(await import('/lib/base.js')).bus.emit('pose-revert', { id: 'mm-cart' }); return true;`);
       await onRecord("mm-cart"); await frames(3); await settle(); }
     await page(`const { scene } = await import('/lib/core.js'); const w = await import('/lib/world.js'); scene.attach(w.entities.get('mm-kid')); return true;`);
-    // a thing grabbed with one of its ancestors also selected: the topmost selected ancestor moves and the grabbed thing rides it,
-    // whichever of the two was selected first, through the mesh drag and the gizmo (Unity, Blender; Rab, #352: "if I select the chair
-    // THEN shift-select the table, it only moves the chair"). A desk off to the side with a lamp parented on it, the lamp grabbed
     { NAMES.push("mm-desk", "mm-lamp");
       const made = await place("mm-desk", [sx - 6, 0, sz - 7], [0.8, 0.5, 0.8]) && await place("mm-lamp", [0, 2.5, 0], [0.4, 0.6, 0.4], { parent: { to: "mm-desk", order: "a0" } });
       const rides = made && await waitFor(`import('/lib/world.js').then((m) => m.entities.get('mm-lamp')?.parent === m.entities.get('mm-desk'))`);
       check("MM (setup) a desk with a lamp riding it (parented in the log, drawn under it)", rides, { made, rides });
-      // world position and turn, from three (the log's lamp pose is in the desk's frame)
       const worldOf = (n: string) => evalJson(`Promise.all([import('/lib/core.js'), import('/lib/world.js')]).then(([c, w]) => { const o = w.entities.get('${n}'); o.updateWorldMatrix(true, false);
         return { p: o.getWorldPosition(new c.THREE.Vector3()).toArray(), q: o.getWorldQuaternion(new c.THREE.Quaternion()).toArray() }; })`);
       const qOf = (n: string) => disk().entities[NODE.get(n)]?.c.transform?.q ?? [0, 0, 0, 1];
@@ -939,7 +858,7 @@ try {
       };
       await meshRow("MM69 the lamp selected, then its desk: a mesh drag of the lamp moves the desk, and the lamp rides it (one write, the desk's; the lamp's own pose on the desk unchanged)", ["mm-lamp", "mm-desk"]);
       await meshRow("MM70 the desk selected, then its lamp: the same (the desk moves, the lamp rides it)", ["mm-desk", "mm-lamp"]);
-      { // the gizmo's turn: the handles' thing turned 30° about up, as a rotate handle does
+      {
         await page(`(await import('/lib/edit/build.js')).setTool('rotate'); (await import('/lib/edit/selection.js')).set(['mm-lamp', 'mm-desk']); return true;`);
         const on = await waitFor(`globalThis.__gizmo?.().attached != null`); await frames(2);
         const D0 = pose("mm-desk"), L0 = pose("mm-lamp"), Dq0 = qOf("mm-desk"), Lq0 = qOf("mm-lamp"), LW0 = await worldOf("mm-lamp"), n0 = myActs().length;
@@ -947,8 +866,6 @@ try {
         await evalJson(`(() => { const c = globalThis.__gizmo().controls; c.dispatchEvent({ type: 'dragging-changed', value: true });
           return Promise.all([import('/lib/core.js'), import('/lib/world.js')]).then(([k, m]) => { const o = m.entities.get(globalThis.__gizmo().attached), T = k.THREE;
             o.quaternion.premultiply(new T.Quaternion().setFromAxisAngle(new T.Vector3(0, 1, 0), Math.PI / 6)); o.updateMatrixWorld(true); c.dispatchEvent({ type: 'objectChange' }); return true; }); })()`);
-        // held 8 frames, past two of the gizmo's 4-frame syncs: with the handles on the desk and the lamp first in the selection,
-        // the in-drag check must not take that for a changed selection and cancel the drag (the cold read of f2998e2f3, `2`)
         await frames(8); await gizmoUp(); await waitDisk(() => myActs().length > n0, 4000); await frames(3); await caughtUp(); await onRecord("mm-desk"); await onRecord("mm-lamp"); await frames(3);
         const LW1 = await worldOf("mm-lamp"), ids = wroteIds(n0);
         check("MM71 the lamp selected, then its desk: a gizmo turn turns the desk, and the lamp rides it (the desk's turn written, the lamp's own turn on the desk unchanged, its world turn the desk's)",
@@ -997,7 +914,6 @@ try {
         scanWorld?.plat === true && scanObject?.plat === false && scanOwn?.plat === false && scanObject?.attached === NODE.get("mm-chair") && scanOwn?.attached === NODE.get("mm-chair"),
         { scanWorld, scanObject, scanOwn });
       await page(`const b = await import('/lib/edit/build.js'); b.setSpace('rotate', 'world'); b.setOwnOrigins(false); b.setTool('move'); return true;`);
-      // a click that never travels acts on the pressed thing, not on the ancestor that would have led its drag (the cold read, `3`)
       const clickRow = async (label: string, sel: string[], shift: boolean, want: string[]) => {
         await frame("mm-desk", 3);
         const at = rides ? await ownPress("mm-lamp", null) : null;
@@ -1011,8 +927,7 @@ try {
       };
       await clickRow("MM72 the lamp selected, then its desk: a click on the lamp that doesn't travel selects just the lamp (not the desk its drag would move)", ["mm-lamp", "mm-desk"], false, ["mm-lamp"]);
       await clickRow("MM73 the desk selected, then its lamp: a Shift-click on the lamp that doesn't travel takes the lamp out of the selection", ["mm-desk", "mm-lamp"], true, ["mm-desk"]);
-      { // a press that never travels, and a selection made elsewhere before its release (the Hierarchy, a reply): the release's click
-        // leaves that newer selection alone (bot review of f60a13524, `18`)
+      {
         await frame("mm-desk", 3);
         const at = rides ? await ownPress("mm-lamp", null) : null;
         await page(`(await import('/lib/edit/build.js')).setTool('move'); (await import('/lib/edit/selection.js')).set(['mm-lamp', 'mm-desk']); return true;`); await frames(2);
@@ -1023,9 +938,6 @@ try {
         const ids = await evalJson(`import('/lib/edit/selection.js').then((m) => m.selection().ids)`);
         check("MM81 a press on the lamp that never travels, the chair selected elsewhere before its release: the chair stays selected",
           !!at && pressed && JSON.stringify(ids) === JSON.stringify([NODE.get("mm-chair")]), { at, pressed, ids }); }
-      // the primary (the Inspector's thing) through a press led by an ancestor: every primary the selection had, in order. panels.js
-      // ends a pose scrub and drops a pending lock question on any change of it, so a switch to the desk and back is the bug, not
-      // only where it ends (the coordinator, on the cold read of f2998e2f3, `1`)
       await page(`const { bus } = await import('/lib/base.js'); const { sceneSelected } = await import('/lib/scenegraph.js');
         if (!globalThis.__primWatch) { globalThis.__primWatch = true; bus.on('selection', () => { if (globalThis.__prims) __prims.push(sceneSelected()); }); } return true;`);
       const primsFrom = () => page(`globalThis.__prims = []; return true;`), primsSeen = (): Promise<string[]> => page(`const p = globalThis.__prims; globalThis.__prims = null; return p;`);
@@ -1052,7 +964,7 @@ try {
         check("MM75 a mesh drag of the lamp led by its desk keeps the lamp the primary (the Inspector's) during the drag and after it, while the desk moves",
           !!at && mid === lamp && after === lamp && (seen ?? []).every((x) => x === lamp) && !near(pose("mm-desk"), D0) && near(pose("mm-lamp"), L0), { at, mid, after, seen, lamp, D0, D1: pose("mm-desk"), acts: actsSince(n0) });
         await putBack(n0, D0, L0); }
-      { // the gizmo's move with the ancestor selected (MM71 is its turn): the handles' thing moved 0.5 m along x, held past two syncs
+      {
         await page(`(await import('/lib/edit/build.js')).setTool('move'); (await import('/lib/edit/selection.js')).set(['mm-lamp', 'mm-desk']); return true;`);
         const on = await waitFor(`globalThis.__gizmo?.().attached != null`); await frames(2);
         const D0 = pose("mm-desk"), L0 = pose("mm-lamp"), LW0 = await worldOf("mm-lamp"), n0 = myActs().length;
@@ -1064,16 +976,12 @@ try {
           on && !!D1 && Math.abs(D1[0] - D0[0] - 0.5) < 1e-3 && Math.abs(D1[2] - D0[2]) < 1e-3 && near(pose("mm-lamp"), L0) && near(sub(LW1.p, LW0.p), [0.5, 0, 0], 1e-3)
             && ids.includes(NODE.get("mm-desk")) && !ids.includes(NODE.get("mm-lamp")) && prim === NODE.get("mm-lamp"), { on, D0, D1, L0, L1: pose("mm-lamp"), lampWorld: sub(LW1.p, LW0.p), prim, acts: actsSince(n0) });
         await putBack(n0, D0, L0); }
-      { // the residency sweep must not demote what the handles or a drag move. models.js asks at the moment it weighs a demotion
-        // (world.js isEditHeld): the primary, the gizmo's lead (the desk, under the lamp first), and the thing a gizmo or mesh drag in
-        // flight moves, whatever tool is picked meanwhile (the cold reads of 9785e70c8 and aed2465c3). A demotion can't be forced
-        // honestly here (the desk carries the lamp, so canDemote refuses it anyway): the row asks the probe models.js asks
+      {
         const held = (ns: string[]) => evalJson(`import('/lib/world.js').then((m) => ${JSON.stringify(ns)}.map((n) => m.isEditHeld ? m.isEditHeld(n) : m.editHolds.has(n)))`);
         await page(`(await import('/lib/edit/build.js')).setTool('move'); (await import('/lib/edit/selection.js')).set(['mm-lamp', 'mm-desk']); return true;`); await frames(3);
         const both = await held(["mm-desk", "mm-lamp", "mm-chair"]);
         await page(`(await import('/lib/edit/selection.js')).set(['mm-chair']); return true;`); await frames(3);
         const after = await held(["mm-desk", "mm-lamp", "mm-chair"]);
-        // a gizmo drag of the desk in flight, then P (the pivot tool): the desk is still what the handles move until the release
         await page(`(await import('/lib/edit/selection.js')).set(['mm-lamp', 'mm-desk']); return true;`);
         const on = await waitFor(`globalThis.__gizmo?.().attached != null`); await frames(2);
         const D0 = pose("mm-desk"), L0 = pose("mm-lamp"), n0 = myActs().length;
@@ -1086,7 +994,7 @@ try {
         check("MM77 held from demotion: with the lamp first and its desk selected, both (not the chair); with the chair selected instead, the chair alone; and a gizmo drag of the desk in flight keeps the desk held when the pivot tool is picked mid-drag",
           JSON.stringify(both) === "[true,true,false]" && JSON.stringify(after) === "[false,false,true]" && on && mid?.[0] === true, { both, after, on, mid });
         await waitDisk(() => myActs().length > n0, 3000); await putBack(n0, D0, L0); }
-      { // a mesh ROTATE of the lamp led by the desk: the desk turns, the lamp rides (updateBuild's rotate branch moves the lead's object)
+      {
         await frame("mm-desk", 3);
         const at = rides ? await ownPress("mm-lamp", null) : null;
         await page(`(await import('/lib/edit/build.js')).setTool('rotate'); (await import('/lib/edit/selection.js')).set(['mm-lamp', 'mm-desk']); return true;`); await frames(2);
@@ -1099,7 +1007,7 @@ try {
           { at, Dq0, Dq1: qOf("mm-desk"), Lq0, Lq1: qOf("mm-lamp"), L1: pose("mm-lamp"), acts: actsSince(n0) });
         await page(`(await import('/lib/edit/build.js')).setTool('move'); return true;`);
         await putBack(n0, D0, L0); }
-      { // Esc mid mesh drag led by the desk: the desk goes back where the log has it, nothing is written
+      {
         await frame("mm-desk", 3);
         const at = rides ? await ownPress("mm-lamp", null) : null;
         await page(`(await import('/lib/edit/build.js')).setTool('move'); (await import('/lib/edit/selection.js')).set(['mm-lamp', 'mm-desk']); return true;`); await frames(2);
@@ -1112,8 +1020,6 @@ try {
         await putBack(n0, D0, L0); }
     }
     await frame("mm-tbl", 1.5);
-    // a put-back of the lead's geometry alone between the press and the arm moved nothing, so it doesn't drop the press (the press-drop
-    // is for a put-back of the pose: the cold read of 2b97004ef)
     { const at62 = await evalJson(`__mmPress('mm-box', 'mm-tbl')`);
       await page(`(await import('/lib/edit/build.js')).setTool('move'); (await import('/lib/edit/selection.js')).set(['mm-box', 'mm-tbl']); return true;`); await frames(2);
       const B0 = pose("mm-box"), T0 = pose("mm-tbl"), n62 = myActs().length;
@@ -1122,8 +1028,6 @@ try {
       check("MM62 a put-back of the lead's geometry alone between the press and the arm doesn't drop the press: it arms", !!at62 && d62?.armed === true, { at62, d62 });
       if (myActs().length > n62) { await undo(); await waitDisk(() => near(pose("mm-box"), B0) && near(pose("mm-tbl"), T0)); }
       await onRecord("mm-box"); await onRecord("mm-tbl"); await frames(3); await settle(); }
-    // the gizmo's drag frame redraws the other selected things' boxes too, as the mesh drag's does (gizmo.js onChange says
-    // 'selection-moved'; the second cold read of 2b97004ef)
     { await page(`(await import('/lib/edit/build.js')).setTool('move'); (await import('/lib/edit/selection.js')).set(['mm-box', 'mm-tbl']); return true;`);
       const on = await waitFor(`globalThis.__gizmo?.().attached === 'mm-box'`); await frames(2);
       const T0x = (await localOf(["mm-tbl"]))?.[0];
@@ -1132,18 +1036,14 @@ try {
       await key("Escape"); await frames(2); await gizmoUp(); await frames(3); await caughtUp();
       check("MM63 mid gizmo group drag, the follower's box is drawn where it now is", on && !near(T1x, T0x) && mid.boxes.some((b: number[]) => near(b, mid.at, 0.01)), { on, mid, T0x, T1x });
       await onRecord("mm-box"); await onRecord("mm-tbl"); await frames(3); await settle(); }
-    // a put-back of the lead made while the Shift-press re-selects its group (before the arm takes its generation) drops the press,
-    // as one before the travel does (the press-drop listens until the generation, not until 'armed'; the second cold read)
     { await page(`(await import('/lib/edit/build.js')).setTool('move'); (await import('/lib/edit/selection.js')).set(['mm-box', 'mm-tbl']); return true;`); await frames(2);
       const atS = await evalJson(`__mmPress('mm-tbl', null)`), B0 = pose("mm-box"), T0 = pose("mm-tbl"), nS = myActs().length;
       const dS = atS ? await gesture(atS, [atS[0], atS[1] - 20], undefined, { shift: true, arms: false, preArm: () => page(`const { bus } = await import('/lib/base.js'); globalThis.__offS = bus.on('selection', () => { __offS(); bus.emit('pose-revert', { id: 'mm-tbl' }); }); return true;`) }) : 'nopress';
-      await page(`globalThis.__offS?.(); delete globalThis.__offS; return true;`);   // unregistered whether or not the re-select fired
+      await page(`globalThis.__offS?.(); delete globalThis.__offS; return true;`);
       await frames(3); await caughtUp();
       check("MM64 a put-back of the lead during the Shift-press's re-select drops the press: it never arms, nothing is written", !!atS && dS === null && myActs().length === nS, { atS, dS });
       if (myActs().length > nS) { await undo(); await waitDisk(() => near(pose("mm-box"), B0) && near(pose("mm-tbl"), T0)); }
       await onRecord("mm-box"); await onRecord("mm-tbl"); await frames(3); await settle(); }
-    // someone else's live drag of a selected thing redraws its box (build.js's peer 'drag' handler says 'selection-moved'): bob drags
-    // the table, a selected extra on this page, and ends at its record
     { await page(`(await import('/lib/edit/selection.js')).set(['mm-box', 'mm-tbl']); return true;`); await frames(2);
       const T0 = (await localOf(["mm-tbl"]))?.[0];
       bob.send(JSON.stringify({ type: "drag", id: NODE.get("mm-tbl"), pos: [T0[0] + 0.6, T0[1], T0[2]], yaw: 0 }));
@@ -1151,26 +1051,20 @@ try {
       const mid = await boxesMid("mm-tbl");
       bob.send(JSON.stringify({ type: "drag", id: NODE.get("mm-tbl"), pos: T0, yaw: 0, end: true }));
       const back = await waitFor(`import('/lib/world.js').then((m) => Math.abs(m.entities.get('mm-tbl').position.x - ${T0[0]}) < 0.01)`, 4000); await frames(2);
-      const last = await boxesMid("mm-tbl");   // the sample that ends the drag moves it too
+      const last = await boxesMid("mm-tbl");
       check("MM65 another person's live drag of a selected thing moves its box with it, to the last sample that ends it", came && back && mid.boxes.some((b: number[]) => near(b, mid.at, 0.01)) && last.boxes.some((b: number[]) => near(b, last.at, 0.01)), { came, back, mid, last, T0 });
-      // the table where the log has it whatever bob's samples did, for the rows after this one (Winifred, review of 1ca0564a5, `14`)
       await page(`(await import('/lib/base.js')).bus.emit('pose-revert', { id: 'mm-tbl' }); return true;`);
       await onRecord("mm-tbl"); await frames(3); await settle(); }
-    // a gizmo drag cancelled while the button is still down says so at once: the cancel's flash is not hidden under the drag's keys
-    // until the release (bot #352, review of 400af0c51, `6`)
     { await page(`(await import('/lib/edit/build.js')).setTool('move'); (await import('/lib/edit/selection.js')).set(['mm-box', 'mm-tbl']); return true;`);
       const on = await waitFor(`globalThis.__gizmo?.().attached === 'mm-box'`); await frames(2);
       await gizmoDrag("mm-box", 0.3); await frames(2); await watchBar(); await key("Escape"); await frames(2);
       const line = await barSaw();
       check("MM56 Esc with a gizmo handle still held: the status line says the drag was cancelled, not the drag's keys", on && line?.some((t) => /cancelled/.test(t)), { on, line });
       await gizmoUp(); await frames(3); await caughtUp(); await onRecord("mm-box"); await onRecord("mm-tbl"); await frames(3); }
-    // a thing that turns by its own motion (a spin) can still be mesh-dragged: its pose changes every frame by itself, which is no
-    // put-back, so the press arms as any press does (the cold read of the press-drop for bot `5`)
     { const sp = await page(`const m = await import('/lib/net.js'); return (await m.sendRequest('set', { id: 'mm-chair', component: 'motion', value: { type: 'spin', degPerSec: 90 } })).ok;`);
       await waitFor(`import('/lib/net.js').then((m) => !!m.replica.st.entities['mm-chair']?.c?.motion)`); await frames(5);
       await page(`(await import('/lib/edit/build.js')).setTool('move'); (await import('/lib/edit/selection.js')).set(['mm-chair']); return true;`); await frames(2);
       const at58 = await evalJson(`__mmPress('mm-chair', null)`), n58 = myActs().length, H0 = pose("mm-chair");
-      // a few frames between the press and the travel, as a hand takes: the spin turns the chair meanwhile
       const drag58 = at58 ? await gesture(at58, [at58[0] + 30, at58[1] + 10], undefined, { preArm: () => frames(6) }) : null;
       await frames(3); await caughtUp();
       check("MM58 a thing turning by its motion (a spin) can still be mesh-dragged: the press arms", sp && !!at58 && drag58?.armed === true, { sp, at58, drag58 });
@@ -1178,8 +1072,6 @@ try {
       await page(`const m = await import('/lib/net.js'); return (await m.sendRequest('delete', { id: 'mm-chair', component: 'motion' })).ok;`);
       await waitFor(`import('/lib/net.js').then((m) => !m.replica.st.entities['mm-chair']?.c?.motion)`);
       await onRecord("mm-chair"); await frames(3); await settle(); }
-    // a press reads the lead's pose for its start; an older edit's refusal that puts the lead back between the press and the arm
-    // must not let the drag start from the pose the refusal removed (bot #352, review of 400af0c51, `5`)
     { await page(`if (!globalThis.__reverts) { globalThis.__reverts = []; (await import('/lib/base.js')).bus.on('pose-revert', (e) => __reverts.push(e.id)); } (await import('/lib/edit/build.js')).setTool('move'); (await import('/lib/edit/selection.js')).set(['mm-box']); return true;`);
       const lk = await page(`const m = await import('/lib/net.js'); return (await m.sendRequest('set', { id: 'mm-box', component: 'lock', value: true })).ok;`);
       await waitFor(`import('/lib/net.js').then((m) => m.replica.st.entities['mm-box']?.c?.lock === true)`);
@@ -1187,10 +1079,9 @@ try {
       const ins = (v: number, o: any) => evalJson(`(globalThis.__editPanels().inspDo('ch:pos.x', ${v}, ${o ? JSON.stringify(o) : "undefined"}), true)`);
       await ins(X + 1, { live: true }); await ins(X + 1, null);
       const asked = await waitFor(`!!document.querySelector('#confirm-center [data-v="cancel"]')`, 6000);
-      // lifted elsewhere meanwhile (as MM50), so a release from the stale start would be written, not asked about
       await page(`const m = await import('/lib/net.js'); return (await m.sendRequest('delete', { id: 'mm-box', component: 'lock' })).ok;`);
       await waitFor(`import('/lib/net.js').then((m) => m.replica.st.entities['mm-box']?.c?.lock === undefined)`);
-      const n57 = myActs().length;   // after the unlock, which is an act of mine too
+      const n57 = myActs().length;
       await page(`(await import('/lib/edit/selection.js')).set(['mm-box', 'mm-tbl']); return true;`); await frames(2);
       const at57 = await evalJson(`__mmPress('mm-box', 'mm-tbl')`);
       let back: any = null;
@@ -1205,9 +1096,6 @@ try {
       if (myActs().length > n57) { await undo(); await waitDisk(() => near(pose("mm-box"), B0) && near(pose("mm-tbl"), T0)); }
       await onRecord("mm-box"); await onRecord("mm-tbl"); await frames(3); await settle(); }
 
-    // the mesh release poses the followers once more before it writes them, as the gizmo's does (#352 D2), in the drag's own
-    // gesture: a follower's object put back at the fold's pose since the last frame (here by a pose-revert, as a swapped object
-    // stands) and released in the same turn is written where the drag put it, moved, turned or sized, not where it started
     const tfOf = (n: string) => disk().entities[NODE.get(n)]?.c.transform ?? {};
     const qAngle = (a: number[], b: number[]) => 2 * Math.acos(Math.min(1, Math.abs(a.reduce((t, v, i) => t + v * b[i], 0))));
     const sc = (t: any) => (Array.isArray(t.scale) ? t.scale : [t.scale ?? 1, t.scale ?? 1, t.scale ?? 1]);
@@ -1236,8 +1124,6 @@ try {
       await onRecord("mm-box"); await onRecord("mm-tbl"); await frames(3); await settle();
     }
 
-    // the gizmo's side of MM43: a group gizmo drag held past a flash's 3.5 s, the kid (drawn off its carrier) left out, still
-    // says so beside the keys. Esc then cancels it, so nothing is written (bot #352 r5 `1`)
     { await page(`(await import('/lib/edit/build.js')).setTool('move'); (await import('/lib/edit/selection.js')).set(['mm-box', 'mm-tbl', 'mm-kid']); return true;`);
       const on = await waitFor(`globalThis.__gizmo?.().attached === 'mm-box'`);
       const B0 = pose("mm-box"), T0 = pose("mm-tbl"), n0 = myActs().length;
@@ -1250,8 +1136,6 @@ try {
       check("MM44 …and Esc then wrote nothing", myActs().length === n0 && near(pose("mm-box"), B0) && near(pose("mm-tbl"), T0), { acts: actsSince(n0) });
       await onRecord("mm-box"); await onRecord("mm-tbl"); await frames(3);
     }
-    // the generation check through the gizmo: a group mesh drag asks the lock question; a newer gizmo drag of the box arms;
-    // cancelling the question puts the table back, never the box the gizmo holds, and the gizmo's release writes the box
     { const atL = await evalJson(`__mmPress('mm-box', 'mm-tbl')`);
       const lk = atL && await page(`const m = await import('/lib/net.js'); return (await m.sendRequest('set', { id: 'mm-tbl', component: 'lock', value: true })).ok;`);
       await waitFor(`import('/lib/net.js').then((m) => m.replica.st.entities['mm-tbl']?.c?.lock === true)`);
@@ -1277,18 +1161,14 @@ try {
       await page(`const m = await import('/lib/net.js'); return (await m.sendRequest('delete', { id: 'mm-tbl', component: 'lock' })).ok;`);
       await onRecord("mm-box"); await onRecord("mm-tbl"); await frames(3); await settle();
     }
-    // Winifred's trace (#352, point 5): a panel's edit of the box is out with no final answer (its lock question is up) and the
-    // box is previewed off its record; the group (box leading, table following) arms on that preview and the gizmo moves it;
-    // then the panel's edit is refused. The gizmo holds the box, newer, so nothing puts it back, and the release writes what
-    // the screen showed (the box from its preview, the table by the gizmo's move alone), accepted (cold read, round 7)
     { await page(`if (!globalThis.__reverts) { globalThis.__reverts = []; (await import('/lib/base.js')).bus.on('pose-revert', (e) => __reverts.push(e.id)); } (await import('/lib/edit/build.js')).setTool('move'); (await import('/lib/edit/selection.js')).set(['mm-box']); return true;`);
       const lk = await page(`const m = await import('/lib/net.js'); return (await m.sendRequest('set', { id: 'mm-box', component: 'lock', value: true })).ok;`);
       await waitFor(`import('/lib/net.js').then((m) => m.replica.st.entities['mm-box']?.c?.lock === true)`);
       const B0 = pose("mm-box"), T0 = pose("mm-tbl"), [X] = (await localOf(["mm-box"]))?.[0] ?? [];
       const ins = (v: number, o: any) => evalJson(`(globalThis.__editPanels().inspDo('ch:pos.x', ${v}, ${o ? JSON.stringify(o) : "undefined"}), true)`);
-      await ins(X + 1, { live: true }); await ins(X + 1, null);   // the panel's release: sent, refused `locked`, its question up
+      await ins(X + 1, { live: true }); await ins(X + 1, null);
       const asked = await waitFor(`!!document.querySelector('#confirm-center [data-v="cancel"]')`, 6000);
-      await page(`const m = await import('/lib/net.js'); return (await m.sendRequest('delete', { id: 'mm-box', component: 'lock' })).ok;`);   // lifted elsewhere meanwhile
+      await page(`const m = await import('/lib/net.js'); return (await m.sendRequest('delete', { id: 'mm-box', component: 'lock' })).ok;`);
       await waitFor(`import('/lib/net.js').then((m) => m.replica.st.entities['mm-box']?.c?.lock === undefined)`); await onRecord("mm-box");
       await page(`(await import('/lib/edit/selection.js')).set(['mm-box', 'mm-tbl']); return true;`);
       const on = await waitFor(`globalThis.__gizmo?.().attached === 'mm-box'`); await frames(2);
@@ -1299,7 +1179,7 @@ try {
       const moved = await localOf(["mm-box", "mm-tbl"]);
       const rv0 = await evalJson(`__reverts.length`);
       await cardArmed("MM50");
-      await evalJson(`(document.querySelector('#confirm-center [data-v="cancel"]')?.click(), true)`);   // the panel's edit, refused late
+      await evalJson(`(document.querySelector('#confirm-center [data-v="cancel"]')?.click(), true)`);
       await frames(3); await caughtUp();
       const reverts = await evalJson(`__reverts.slice(${rv0})`), shown = await localOf(["mm-box", "mm-tbl"]);
       check("MM50 the panel's late refusal puts nothing back: the gizmo holds the box, and the group stays where the screen shows it",
@@ -1313,8 +1193,6 @@ try {
       if (myActs().length > n0) { await undo(); await waitDisk(() => near(pose("mm-box"), B0) && near(pose("mm-tbl"), T0)); }
       await onRecord("mm-box"); await onRecord("mm-tbl"); await frames(3); await settle();
     }
-    // MM50's trace with a gizmo press that never moves: the release writes nothing, and the box goes back where the log has it,
-    // as the mesh drag's does (a no-move release must not make the refused preview durable; bot review of f60a13524, `4`)
     { await page(`(await import('/lib/edit/build.js')).setTool('move'); (await import('/lib/edit/selection.js')).set(['mm-box']); return true;`);
       const lk = await page(`const m = await import('/lib/net.js'); return (await m.sendRequest('set', { id: 'mm-box', component: 'lock', value: true })).ok;`);
       await waitFor(`import('/lib/net.js').then((m) => m.replica.st.entities['mm-box']?.c?.lock === true)`);
@@ -1326,7 +1204,7 @@ try {
       await waitFor(`import('/lib/net.js').then((m) => m.replica.st.entities['mm-box']?.c?.lock === undefined)`); await onRecord("mm-box");
       const on = await waitFor(`globalThis.__gizmo?.().attached === 'mm-box'`); await frames(2);
       const atArm = (await localOf(["mm-box"]))?.[0], n0 = myActs().length;
-      await evalJson(`(globalThis.__gizmo().controls.dispatchEvent({ type: 'dragging-changed', value: true }), true)`); await frames(2);   // pressed, never moved
+      await evalJson(`(globalThis.__gizmo().controls.dispatchEvent({ type: 'dragging-changed', value: true }), true)`); await frames(2);
       await cardArmed("MM80");
       await evalJson(`(document.querySelector('#confirm-center [data-v="cancel"]')?.click(), true)`); await frames(3); await caughtUp();
       await gizmoUp(); await frames(3); await caughtUp(); await onRecord("mm-box"); await frames(3);
@@ -1336,9 +1214,7 @@ try {
       if (myActs().length > n0) { await undo(); await waitDisk(() => near(pose("mm-box"), B0)); }
       await onRecord("mm-box"); await frames(3); await settle();
     }
-    // the gizmo's releases that sent a request (gizmo.js emits 'gizmo-release' as it sends), counted from the page
     const gzReleases = () => page(`if (!globalThis.__gzRel) { globalThis.__gzRel = { n: 0 }; (await import('/lib/base.js')).bus.on('gizmo-release', () => __gzRel.n++); } return __gzRel.n;`);
-    // a gizmo move of a few millimetres is a move: written, as on main (Winifred, review of aed2465c3: a "never moved" floor dropped it)
     { await page(`(await import('/lib/edit/build.js')).setTool('move'); (await import('/lib/edit/selection.js')).set(['mm-box']); return true;`);
       const on = await waitFor(`globalThis.__gizmo?.().attached === 'mm-box'`); await frames(2);
       const B0 = pose("mm-box"), n0 = myActs().length;
@@ -1347,8 +1223,6 @@ try {
       check("MM82 a 3 mm gizmo move of the box is written: one act, the box 3 mm along x", on && myActs().length === n0 + 1 && !!B1 && Math.abs(B1[0] - B0[0] - 0.003) < 1e-4, { on, B0, B1, acts: actsSince(n0) });
       if (myActs().length > n0) { await undo(); await waitDisk(() => near(pose("mm-box"), B0, 1e-4)); }
       await onRecord("mm-box"); await frames(3); }
-    // a gizmo press that never moves leaves an older edit's preview, still waiting on its lock question, to that edit: nothing put
-    // back, nothing written; the question's own answer decides (the cold read of aed2465c3)
     { await page(`(await import('/lib/edit/build.js')).setTool('move'); (await import('/lib/edit/selection.js')).set(['mm-box']); return true;`);
       const lk = await page(`const m = await import('/lib/net.js'); return (await m.sendRequest('set', { id: 'mm-box', component: 'lock', value: true })).ok;`);
       await waitFor(`import('/lib/net.js').then((m) => m.replica.st.entities['mm-box']?.c?.lock === true)`);
@@ -1358,7 +1232,7 @@ try {
       const asked = await waitFor(`!!document.querySelector('#confirm-center [data-v="cancel"]')`, 6000);
       const on = await waitFor(`globalThis.__gizmo?.().attached === 'mm-box'`); await frames(2);
       const n0 = myActs().length, g0 = await gzReleases();
-      await evalJson(`(globalThis.__gizmo().controls.dispatchEvent({ type: 'dragging-changed', value: true }), true)`); await frames(3);   // pressed, never moved
+      await evalJson(`(globalThis.__gizmo().controls.dispatchEvent({ type: 'dragging-changed', value: true }), true)`); await frames(3);
       await gizmoUp(); await frames(3); await caughtUp(); const sent83 = (await gzReleases()) - g0;
       const shown = (await localOf(["mm-box"]))?.[0], still = await evalJson(`!!document.querySelector('#confirm-center [data-v="cancel"]')`);
       check("MM83 a gizmo press that never moves, over an older edit's preview still waiting on its lock question: the preview stays (1 m off the record), the question stays up, nothing is written",
@@ -1369,9 +1243,6 @@ try {
       await waitFor(`import('/lib/net.js').then((m) => m.replica.st.entities['mm-box']?.c?.lock === undefined)`);
       if (myActs().length > n0) { await undo(); await waitDisk(() => near(pose("mm-box"), B0)); }
       await onRecord("mm-box"); await frames(3); await settle(); }
-    // TransformControls says objectChange on every pointermove of a held handle, the pose unchanged too (a Ctrl-snapped turn
-    // wobbling under its 5° step): that is not a move. A press whose only objectChange leaves the box where it was writes nothing
-    // (MM84), and holds nothing, so an older edit's late refusal still puts its preview back (MM85) (cold read of abcad3d6b)
     const stillChange = () => evalJson(`(() => { const c = globalThis.__gizmo().controls; c.dispatchEvent({ type: 'dragging-changed', value: true }); c.dispatchEvent({ type: 'objectChange' }); return true; })()`);
     { await page(`(await import('/lib/edit/build.js')).setTool('move'); (await import('/lib/edit/selection.js')).set(['mm-box']); return true;`);
       const on = await waitFor(`globalThis.__gizmo?.().attached === 'mm-box'`); await frames(2);
@@ -1403,8 +1274,6 @@ try {
       await waitFor(`import('/lib/net.js').then((m) => m.replica.st.entities['mm-box']?.c?.lock === undefined)`);
       if (myActs().length > n0) { await undo(); await waitDisk(() => near(pose("mm-box"), B0)); }
       await onRecord("mm-box"); await frames(3); await settle(); }
-    // the realizer puts back only what a put-back names (fresh reader of d76c9fc41): an older move of a mesh cube, refused while
-    // a scrub of its size is in hand, puts the move back and leaves the scrubbed geometry; the scrub's own end puts that back
     { const B = pose("mm-box"); NAMES.push("mm-cube");
       const made = await page(`const m = await import('/lib/net.js'); return (await m.sendRequest('create', { id: 'mm-cube', components: { transform: { pos: ${JSON.stringify([B[0], B[1], B[2] + 3])}, q: [0, 0, 0, 1] }, mesh: { shape: 'box', size: [1, 1, 1] } } })).ok;`);
       NODE.set("mm-cube", await evalJson(`'mm-cube'`));
@@ -1429,8 +1298,6 @@ try {
       await size(1, { live: true, end: true }); await frames(3);
       const wEnd = await width();
       check("MM52 …and the scrub's end, writing nothing, puts the geometry back: 1 m wide", Math.abs(wEnd - 1) < 0.01 && myActs().length === n0, { wEnd, acts: actsSince(n0) });
-      // a gizmo drag cancelled with Esc, its handle still held, holds the cube's transform where the log has it on every move of the
-      // handle; a newer scrub of its size owns the geometry, and that hold must not put it back (fresh reader: gizmo.js's cancelled pose-revert)
       await page(`(await import('/lib/edit/build.js')).setTool('move'); (await import('/lib/edit/selection.js')).set(['mm-cube']); return true;`);
       const onCube = await waitFor(`globalThis.__gizmo?.().attached === 'mm-cube'`); await frames(2);
       await gizmoDrag("mm-cube", 0.5); await frames(2); await key("Escape"); await frames(2);
@@ -1442,8 +1309,6 @@ try {
       await size(1, { live: true, end: true }); await gizmoUp(); await frames(3);
       await page(`const m = await import('/lib/net.js'); await m.sendRequest('delete', { id: 'mm-cube', component: 'lock' }); return (await m.sendRequest('delete', { id: 'mm-cube' })).ok;`);
       await waitFor(`import('/lib/world.js').then((m) => !m.entities.get('mm-cube'))`); await frames(3); await settle(); }
-    // a newer drag that writes nothing (armed, released within 5 mm: the `same` release) still took the box from the older
-    // drag's refusal: it must put the box back itself, or the box stays at the older drag's unwritten pose (#352 review, Fable)
     { const atN = await evalJson(`__mmPress('mm-box', 'mm-tbl')`);
       const lk = atN && await page(`const m = await import('/lib/net.js'); return (await m.sendRequest('set', { id: 'mm-tbl', component: 'lock', value: true })).ok;`);
       await waitFor(`import('/lib/net.js').then((m) => m.replica.st.entities['mm-tbl']?.c?.lock === true)`);
@@ -1454,7 +1319,6 @@ try {
       await page(`(await import('/lib/edit/selection.js')).set(['mm-box']); return true;`);
       const atM = (await evalJson(`__mmPress('mm-box', null)`)) ?? atN;
       const held = await localOf(["mm-box"]);
-      // press, travel past the slop (it arms and holds the box), release: in one turn, so no frame moves the box between
       const armed = await evalJson(`import('/lib/core.js').then((m) => { m.canvas.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button: 0, clientX: ${atM?.[0]}, clientY: ${atM?.[1]} }));
         dispatchEvent(new MouseEvent('mousemove', { bubbles: true, clientX: ${atM?.[0] + 6}, clientY: ${atM?.[1]} })); const a = globalThis.__buildDrag?.()?.armed === true;
         dispatchEvent(new MouseEvent('mouseup', { bubbles: true, clientX: ${atM?.[0] + 6}, clientY: ${atM?.[1]} })); return a; })`);
@@ -1470,8 +1334,6 @@ try {
       await onRecord("mm-box"); await onRecord("mm-tbl"); await frames(3); await settle();
     }
 
-    // a switch to the pivot tool mid-way through a gizmo drag doesn't take it over: the drag stays the move it began as (as a
-    // mesh drag's does, MM7), so the box and the table land moved as one act, and no pivot is written from a proxy it never rode
     await frame("mm-tbl", 1.5);
     await page(`(await import('/lib/edit/build.js')).setTool('move'); (await import('/lib/edit/selection.js')).set(['mm-box', 'mm-tbl']); return true;`);
     check("MM (setup) the gizmo is on the box", await waitFor(`globalThis.__gizmo?.().attached === 'mm-box'`), await evalJson(`globalThis.__gizmo?.().attached ?? null`));
@@ -1492,21 +1354,16 @@ try {
     }
     await page(`(await import('/lib/edit/build.js')).setTool('move'); return true;`);
 
-    // a follower's object swapped mid gizmo drag (a tier change, a demotion or a load finishing makes a fresh object at the
-    // fold's pose: realize/models.js exempts only what world.js isEditHeld says is held), then a pause and a release with no objectChange
-    // between: the release must write the follower where the drag put it, not where its fresh object stands (#352 review D2)
     { await onRecord("mm-box"); await onRecord("mm-tbl"); await frames(3);
       await page(`(await import('/lib/edit/build.js')).setTool('move'); (await import('/lib/edit/selection.js')).set(['mm-box', 'mm-tbl']); return true;`);
       const on = await waitFor(`globalThis.__gizmo?.().attached === 'mm-box'`);
       const B0 = pose("mm-box"), T0 = pose("mm-tbl"), n0 = myActs().length;
       await gizmoDrag("mm-box", 1); await frames(2);
-      // the swap, as models.js makes it: a fresh object at the fold's pose takes the table's place in `entities`
       const swapped = await page(`const { THREE, scene } = await import('/lib/core.js'); const w = await import('/lib/world.js'); const net = await import('/lib/net.js');
         const o = w.entities.get('mm-tbl'), t = net.replica.st.entities['mm-tbl'].c.transform, n = new THREE.Object3D();
         n.userData.entityId = o.userData.entityId; n.position.fromArray(t.pos); if (t.q) n.quaternion.fromArray(t.q); if (t.scale != null) n.scale.fromArray([].concat(t.scale).length === 3 ? t.scale : [t.scale, t.scale, t.scale]);
         scene.add(n); n.updateMatrixWorld(true); w.entities.set('mm-tbl', n); globalThis.__mmSwap = { o, n }; return n.position.toArray();`);
-      await frames(4);   // the pause: the gizmo held still, no objectChange
-      // release, then the real object back in its place (the fold's answer moves it to whatever was written)
+      await frames(4);
       await page(`globalThis.__gizmo().controls.dispatchEvent({ type: 'dragging-changed', value: false }); const { scene } = await import('/lib/core.js'); const w = await import('/lib/world.js');
         const { o, n } = globalThis.__mmSwap; scene.remove(n); w.entities.set('mm-tbl', o); delete globalThis.__mmSwap; return true;`);
       await waitDisk(() => myActs().length > n0, 4000); await caughtUp();
@@ -1518,7 +1375,6 @@ try {
       await onRecord("mm-box"); await onRecord("mm-tbl"); await frames(3);
     }
 
-    // a single-thing gizmo release ends its claim too, as a group's does (MM8): bob's last sample of it ends the drag
     { await page(`(await import('/lib/edit/build.js')).setTool('move'); (await import('/lib/edit/selection.js')).set(['mm-box']); return true;`);
       const on = await waitFor(`globalThis.__gizmo?.().attached === 'mm-box'`);
       const B0 = pose("mm-box"), n0 = myActs().length, d0 = bobDrags.length;
@@ -1530,8 +1386,6 @@ try {
       await onRecord("mm-box"); await frames(3);
     }
 
-    // a gizmo release the lead can't write (a non-number position: editOps refuses it before anything is sent) puts back the
-    // lead AND the followers, as every gizmo exit does (one abort): nothing half-left where the drag had it
     await frame("mm-tbl", 1.5);
     { await page(`(await import('/lib/edit/build.js')).setTool('move'); (await import('/lib/edit/selection.js')).set(['mm-box', 'mm-tbl']); return true;`);
       const on = await waitFor(`globalThis.__gizmo?.().attached === 'mm-box'`);
@@ -1543,8 +1397,6 @@ try {
       await onRecord("mm-box"); await onRecord("mm-tbl"); await frames(3);
     }
 
-    // the cap (edit/multimove.js MAX_GROUP = 16): 16 things arm and land as one act with every claim ended; 17 refuse to arm and
-    // nothing moves, by a mesh drag or the gizmo, and the status bar says why
     const GN = Array.from({ length: 16 }, (_, i) => `mm-g${i}`); NAMES.push(...GN);
     let gok = true;
     for (const [i, n] of GN.entries()) gok = gok && await place(n, [sx - 9 + (i % 6) * 0.8, 0, sz + 3 + Math.floor(i / 6) * 0.8], [0.2, 0.2, 0.2]);
@@ -1554,12 +1406,8 @@ try {
     check("MM (setup) a press point on the first crate", !!atG, { atG });
     if (gok && atG) {
       const P0 = Object.fromEntries([...GN, "mm-chair"].map((n) => [n, pose(n)]));
-      // 17: the 16 crates and the chair
       await page(`(await import('/lib/edit/selection.js')).set(${JSON.stringify([...GN, "mm-chair"])}); return true;`);
       let n0 = myActs().length;
-      // what the status bar showed, recorded as it changes: the 6 s hint is read from its own appearance, not from the bar after the
-      // row's fixed waits (1.5 s for an arm that must not come, 1.5 s for a write that must not), which at a timeout scale of 2 or one
-      // long frame gap outlast it (Winifred, #352 review of 400af0c51, 2)
       await page(`const b = document.getElementById('hintbar'); globalThis.__barSeen = []; globalThis.__barObs?.disconnect();
         globalThis.__barObs = new MutationObserver(() => __barSeen.push(b.textContent)); __barObs.observe(b, { subtree: true, childList: true, characterData: true }); return true;`);
       await gesture(atG, [atG[0] + 30, atG[1] + 10], undefined, { arms: false });
@@ -1577,7 +1425,6 @@ try {
       const locG = await localOf(["mm-g0", "mm-g1"]);
       check("MM20 …and so does a gizmo drag of 17: nothing written, the lead and the rest where the log has them", gz && myActs().length === n0 && near(locG?.[0], P0["mm-g0"]) && near(locG?.[1], P0["mm-g1"]), { gz, acts: actsSince(n0), locG });
       await onRecord("mm-g0"); await frames(3);
-      // 16: the crates alone
       await page(`(await import('/lib/edit/selection.js')).set(${JSON.stringify(GN)}); return true;`);
       n0 = myActs().length; const d0 = bobDrags.length;
       const drag = await gesture(atG, [atG[0] + 30, atG[1] + 10]);
@@ -1589,8 +1436,6 @@ try {
       if (myActs().length === n0 + 1) { await undo(); await waitDisk(() => near(pose("mm-g0"), P0["mm-g0"])); }
       await onRecord("mm-g0"); await frames(3);
 
-      // a gizmo drag over the cap never moves anything, so it must hold nothing: an older drag's refusal (a lock question
-      // cancelled while it is pressed) still puts the box it led back (#352 review, Fable)
       await frame("mm-tbl", 1.5);
       const atO = await evalJson(`__mmPress('mm-box', 'mm-tbl')`);
       const lk = atO && await page(`const m = await import('/lib/net.js'); return (await m.sendRequest('set', { id: 'mm-tbl', component: 'lock', value: true })).ok;`);
@@ -1602,15 +1447,11 @@ try {
       await page(`(await import('/lib/edit/selection.js')).set(${JSON.stringify(["mm-box", ...GN])}); return true;`);
       const on = await waitFor(`globalThis.__gizmo?.().attached === 'mm-box'`);
       const held = await localOf(["mm-box"]);
-      // pressed, never moved (an objectChange would put the box back itself, as a cancelled drag does)
       await evalJson(`(globalThis.__gizmo().controls.dispatchEvent({ type: 'dragging-changed', value: true }), true)`); await frames(2);
       const sel17 = await evalJson(`import('/lib/edit/selection.js').then((m) => m.selection().ids.length)`);
       check("MM28 (setup) the table locked, the group release asks the lock question, the box left moved, and the gizmo pressed on the box with 17 selected",
         !!atO && lk && asked && on && sel17 === 17 && !near(held?.[0], B0), { asked, on, sel17, held, B0 });
-      // the gesture's key hints outrank a flash on the status bar, so a drag that never starts must not claim them
       check("MM28 …and while it is held the status bar says why nothing moves (at most 16)", await waitFor(`document.body.innerText.includes('at most 16')`, 3000));
-      // the handle moved while it never started: it holds nothing, so it must not put the box back either (an ungated pose-revert
-      // each objectChange did), and the box stays where the older drag's question left it drawn, where the press found it
       await page(`if (!globalThis.__reverts) { globalThis.__reverts = []; (await import('/lib/base.js')).bus.on('pose-revert', (e) => __reverts.push(e.id)); } return true;`);
       const rvO = await evalJson(`__reverts.length`);
       await evalJson(`import('/lib/world.js').then((m) => { m.entities.get('mm-box').position.x += 1; globalThis.__gizmo().controls.dispatchEvent({ type: 'objectChange' }); return true; })`); await frames(2);
@@ -1621,7 +1462,6 @@ try {
       await evalJson(`(document.querySelector('#confirm-center [data-v="cancel"]')?.click(), true)`);
       await frames(3); await caughtUp();
       const local = await localOf(["mm-box", "mm-tbl"]);
-      // …and the handle moving again after that put-back holds the box where the put-back left it, not where the press found it
       await evalJson(`import('/lib/world.js').then((m) => { m.entities.get('mm-box').position.x += 1; globalThis.__gizmo().controls.dispatchEvent({ type: 'objectChange' }); return true; })`); await frames(2);
       const after = await localOf(["mm-box"]);
       check("MM47 …and after the older drag's put-back, the handle moving holds the box where the put-back left it", near(after?.[0], B0), { after, B0 });
@@ -1632,14 +1472,10 @@ try {
       await onRecord("mm-box"); await onRecord("mm-tbl"); await frames(3);
     }
 
-    // a follower whose object goes away mid-drag (someone else deletes it, or its object is retired) while it stays selected:
-    // the release writes none of the group and puts the lead back, by the mesh drag and by the gizmo (bot #352 `1`)
     await frame("mm-tbl", 1.5);
     { const atV = await evalJson(`__mmPress('mm-box', 'mm-tbl')`);
       check("MM (setup) a press point on the box over the table, for the vanishing follower", !!atV, { atV });
       const vanish = () => page(`const w = await import('/lib/world.js'); globalThis.__mmGone = w.entities.get('mm-tbl'); w.entities.delete('mm-tbl'); return true;`);
-      // the table's object comes back as it was taken, moved by the drag's preview (the release puts back only what it can reach); a
-      // retired object comes back rebuilt from the fold in the product (realize/models.js), so the row puts it back from the log too
       const unvanish = () => page(`const w = await import('/lib/world.js'); if (globalThis.__mmGone) w.entities.set('mm-tbl', globalThis.__mmGone); delete globalThis.__mmGone;
         (await import('/lib/base.js')).bus.emit('pose-revert', { id: 'mm-tbl' }); return true;`);
       if (atV) {
@@ -1673,24 +1509,17 @@ try {
           myActs().length === n0 && near(tblL, T0) && near(pose("mm-tbl"), T0) && near(bobTbl?.pos, T0), { tblL, T0, bobTbl, acts: actsSince(n0) });
         if (myActs().length > n0) { await undo(); await waitDisk(() => near(pose("mm-tbl"), T0)); }
         await onRecord("mm-box"); await onRecord("mm-tbl"); await frames(3);
-        // the rows after these press the box over the table: the table must be drawn where the log has it, not where a drag left it
         const tblDrawn = (await localOf(["mm-tbl"]))?.[0];
         check("MM34 (cleanup) the table, taken away and put back, is drawn where the log has it", near(tblDrawn, pose("mm-tbl"), 0.005), { tblDrawn, onDisk: pose("mm-tbl") });
       }
     }
 
-    // the inspector's own transform channels (panels.js ch:pos.*) preview on the thing themselves: a scrub there takes the thing
-    // when it starts, so an older edit's refusal mid-scrub (a lock question cancelled) doesn't snap the preview back; and every
-    // exit that writes nothing (Esc or back at the start: {live, end}; a release where it began) gives it back (#352 follow-up)
     const camPose = () => evalJson(`import('/lib/core.js').then((c) => [...c.camera.getWorldPosition(new c.THREE.Vector3()).toArray(), ...c.camera.getWorldQuaternion(new c.THREE.Quaternion()).toArray()].map((v) => +v.toFixed(3)))`);
-    // the rows from here to MM42 press against this frame (frame('mm-tbl', 1.5) above); MM49f frames the table again after it takes
-    // the camera out of build mode
     const cam48 = await camPose();
     { const lk = await page(`const m = await import('/lib/net.js'); return (await m.sendRequest('set', { id: 'mm-box', component: 'lock', value: true })).ok;`);
       await waitFor(`import('/lib/net.js').then((m) => m.replica.st.entities['mm-box']?.c?.lock === true)`);
       await page(`if (!globalThis.__reverts) { globalThis.__reverts = []; (await import('/lib/base.js')).bus.on('pose-revert', (e) => __reverts.push(e.id)); } (await import('/lib/edit/build.js')).setTool('move'); (await import('/lib/edit/selection.js')).set(['mm-box']); return true;`);
       const B0 = pose("mm-box"), n0 = myActs().length;
-      // the older edit: a move of the box through the shared path, waiting on its lock question
       await page(`const W = await import('/lib/edit/writes.js'); const OP = await import('/shared/requests.js'); const t = (await import('/lib/net.js')).replica.st.entities['mm-box'].c.transform;
         globalThis.__olderMove = W.sendOps([OP.set('mm-box', 'transform', { ...t, pos: [t.pos[0] + 2, t.pos[1], t.pos[2]] })], { what: 'move the box' }); return true;`);
       const asked = await waitFor(`!!document.querySelector('#confirm-center [data-v="cancel"]')`, 6000);
@@ -1714,17 +1543,12 @@ try {
       const noopRv = await evalJson(`__reverts.slice(${rv2})`);
       check("MM48 …and so does a release where the scrub began (the no-op commit), with nothing written",
         noopRv.includes(NODE.get("mm-box")) && myActs().length === n0 && near(pose("mm-box"), B0), { noopRv, acts: actsSince(n0) });
-      // a run's release (fieldpanels commitRun → __run) ends the channel scrub too: one that writes nothing gives the box back,
-      // and the next scrub takes the box afresh, not under the run's old hold (cold read, round 3)
       const rv3 = await evalJson(`__reverts.length`);
       await scrub(X + 0.5, { live: true });
       await evalJson(`(globalThis.__editPanels().inspDo('__run', {}), true)`); await frames(2);
       const runRv = await evalJson(`__reverts.slice(${rv3})`), afterRun = (await localOf(["mm-box"]))?.[0];
       check("MM49 a channel scrub whose run release writes nothing puts the box back where the log has it, as a lone channel's does",
         runRv.includes(NODE.get("mm-box")) && near(afterRun, B0) && myActs().length === n0, { runRv, afterRun, B0, acts: actsSince(n0) });
-      // a run that WRITES (fieldpanels commits a run only when it moved: d.cur !== d.w0), refused (its lock question cancelled):
-      // the next lone channel scrub starts from the log, not from the run's refused values, and holds the box anew, so its
-      // no-write end still gives it back (cold read, round 4)
       const chan = (k: string, v: number, o: any) => evalJson(`(globalThis.__editPanels().inspDo('ch:pos.${k}', ${v}, ${o ? JSON.stringify(o) : "undefined"}), true)`);
       const [, Y, Z] = (await localOf(["mm-box"]))?.[0] ?? [];
       await scrub(X + 0.5, { live: true }); await chan("y", Y + 0.3, { live: true });
@@ -1744,8 +1568,6 @@ try {
         zRv.includes(NODE.get("mm-box")) && near(zEnd, B0), { zRv, zEnd, B0 });
       await page(`const m = await import('/lib/net.js'); return (await m.sendRequest('delete', { id: 'mm-box', component: 'lock' })).ok;`);
       await onRecord("mm-box"); await frames(3);
-      // a run that wrote and was taken: the next scrub's `before` is the log after it, so a release back where that scrub began
-      // writes nothing (from the run's stale start it would write a whole transform)
       const n1 = myActs().length;
       await scrub(X + 0.5, { live: true });
       await evalJson(`(globalThis.__editPanels().inspDo('__run', { 'ch:pos.x': ${X + 0.5} }), true)`);
@@ -1755,8 +1577,6 @@ try {
         ran && myActs().length === n1 + 1, { ran, acts: actsSince(n1) });
       if (myActs().length > n1) { await undo(); await waitDisk(() => near(pose("mm-box"), B0)); }
       await onRecord("mm-box"); await frames(3);
-      // another surface writes the box mid-scrub (a /mount from chat, the shared path): the scrub's hold is gone, so the next sample
-      // opens a fresh one and its no-write end gives the box back (the class inspect.js's RV7 pins, on this file's lane)
       const rv5 = await evalJson(`__reverts.length`), n2 = myActs().length;
       await scrub(X + 0.5, { live: true });
       await page(`const W = await import('/lib/edit/writes.js'); const OP = await import('/shared/requests.js'); const t = (await import('/lib/net.js')).replica.st.entities['mm-box'].c.transform;
@@ -1768,9 +1588,6 @@ try {
         !!B1 && wRv.includes(NODE.get("mm-box")) && near(wEnd, B1), { B1, wRv, wEnd });
       if (myActs().length > n2) { await undo(); await waitDisk(() => near(pose("mm-box"), B0)); }
       await onRecord("mm-box"); await frames(3);
-      // a run that mixes lanes: translate x previews here (panels.js ch:pos), scale x through inspect.js. Each lane's sample takes
-      // the box from the other, so Esc (the peers restore {live}, then the leader says {live, end}) must end BOTH: whichever
-      // sampled last holds the box, and it puts it back and closes the claim (cold read, round 5). Both leaders.
       const S0 = await evalJson(`import('/lib/world.js').then((m) => m.entities.get('mm-box').scale.x)`);
       for (const [lead, peer] of [["x", "sx"], ["sx", "x"]] as const) {
         const at = (k: string, d: number) => (k === "x" ? X + d : S0 + d / 2.5);
@@ -1784,7 +1601,6 @@ try {
         if (myActs().length > n3) { await undo(); await waitDisk(() => near(pose("mm-box"), B0)); }
         await onRecord("mm-box"); await frames(2);
       }
-      // leaving build mode mid-scrub ends both lanes' scrubs: the box goes back, no hold outlives the edit (cold read, round 5)
       for (const k of ["x", "sx"] as const) {
         const rv7 = await evalJson(`__reverts.length`);
         await chan(k, k === "x" ? X + 0.5 : S0 + 0.2, { live: true });
@@ -1793,29 +1609,19 @@ try {
         check(`MM49f leaving build mode mid-scrub (${k === "x" ? "translate x, this file's lane" : "scale x, inspect.js's"}) puts the box back`, bRv.includes(NODE.get("mm-box")), { bRv });
         await onRecord("mm-box"); await frames(2);
       }
-      // leaving build mode puts the camera back on the avatar (controller.js: the edit pan zeroed, the distance and pitch clamped), and
-      // the rows after these (MM30 to MM42) press the box over the table from the frame they were written against: frame it again.
-      // Without this they passed here only where the avatar's view still showed the box over the table; on CI it didn't (#352 CI)
       await frame("mm-tbl", 1.5);
       const camBack = await camPose();
       check("MM49f …and the camera is framed on the table again, as the rows after it expect", near(camBack, cam48, 0.02), { cam48, camBack });
-      // a run whose commit throws (a planner's bug: here a value whose toJSON throws, which editOps' not-a-number message reads) still ends both scrubs (cold read, round 5)
       { const rv8 = await evalJson(`__reverts.length`);
         await chan("x", X + 0.5, { live: true });
         const threw = await evalJson(`(() => { try { globalThis.__editPanels().inspDo('__run', { 'ch:pos.x': { toJSON() { throw new Error('boom'); } } }); return false; } catch { return true; } })()`); await frames(2);
         const tRv = await evalJson(`__reverts.slice(${rv8})`);
         check("MM49g a run release whose commit throws still ends the scrub: the box goes back", threw && tRv.includes(NODE.get("mm-box")), { threw, tRv });
         await onRecord("mm-box"); await frames(2); }
-      // a scrub handle takes a sideways touch drag (not the browser's pan); an up/down drag still scrolls the panel. A style check
-      // only: no touch device runs this probe (cold read, round 5)
       const ta = await evalJson(`(() => { const r = [...document.querySelectorAll('.sp-num, .sp-label.sp-chan')]; return { n: r.length, all: r.every((e) => getComputedStyle(e).touchAction === 'pan-y pinch-zoom') }; })()`);
       check("MM49h the scrub handles (number boxes, channel names) say touch-action: pan-y pinch-zoom (the panel scrolls and the page still pinch-zooms; bot review of f60a13524, `5`)", ta.n > 0 && ta.all, ta);
     }
 
-    // a lock question still open when a pivot-tool drag of its lead begins: the pivot drag moves only the pivot and writes no
-    // transform, so it must hold nothing; cancelling the question puts the box back too (bot #352 `2`). Its release still writes
-    // the pivot it was given, measured against the box as it stood at the press, not the box put back under it: first a control,
-    // the same untouched pivot drag with no question open, says what that pivot is
     const pivotOn = () => disk().entities[NODE.get("mm-box")]?.c.pivot?.pos ?? null;
     const pivotDrag = async () => { await page(`(await import('/lib/edit/selection.js')).set(['mm-box']); (await import('/lib/edit/build.js')).setTool('pivot'); return true;`);
       const on = await waitFor(`globalThis.__gizmo?.().attached === 'mm-box' && globalThis.__gizmo?.().viaProxy === true`);
@@ -1844,7 +1650,6 @@ try {
       const local = await localOf(["mm-box", "mm-tbl"]);
       check("MM30 a lock question cancelled during a pivot-tool drag of the box puts the box back as well as the table (the pivot drag holds nothing)",
         near(local?.[0], B0) && near(local?.[1], T0) && near(pose("mm-box"), B0) && near(pose("mm-tbl"), T0), { local, B0, T0, disk: [pose("mm-box"), pose("mm-tbl")] });
-      // the pivot it wrote: the record's, and the replica's once it has it, before anything is cleaned up
       const P1 = pivotOn(), sameP = (a: any, b: any) => JSON.stringify(a) === JSON.stringify(b) || near(a, b, 0.005);
       const rep1 = await tryUntil("the replica has the box's pivot", () => evalJson(`import('/lib/net.js').then((m) => JSON.stringify(m.replica.st.entities['mm-box']?.c?.pivot?.pos ?? null))`).then((j) => (j === JSON.stringify(P1) ? j : null)), { ms: 4000 });
       check("MM30 …and its release writes the pivot an untouched pivot drag writes (measured against the box as it was at the press), not one off by the put-back",
@@ -1854,17 +1659,12 @@ try {
       await onRecord("mm-box"); await onRecord("mm-tbl"); await frames(3); await settle();
     }
 
-    // a tool key during a gizmo drag takes effect when it ends: the release re-seats the controls at once, so a press on the
-    // still-visible handle right after it (before the four-frame sync) is a pivot drag on the proxy seated at the box, never
-    // one on the box itself measuring a proxy left on another thing (bot #352 `41`; the cold read's repro). The pivot it
-    // writes is the control's (MM30)
     { await page(`(await import('/lib/edit/selection.js')).set(['mm-tbl']); (await import('/lib/edit/build.js')).setTool('pivot'); return true;`);
       const onT = await waitFor(`globalThis.__gizmo?.().attached === 'mm-tbl' && globalThis.__gizmo?.().viaProxy === true`);
       await page(`(await import('/lib/edit/build.js')).setTool('move'); (await import('/lib/edit/selection.js')).set(['mm-box']); return true;`);
       const onB = await waitFor(`globalThis.__gizmo?.().attached === 'mm-box' && globalThis.__gizmo?.().viaProxy === false`);
       const seat = await evalJson(`Promise.all([import('/lib/world.js')]).then(([w]) => ({ proxy: globalThis.__gizmo().proxyPos, tbl: w.entities.get('mm-tbl').position.toArray(), box: w.entities.get('mm-box').position.toArray() }))`);
       check("MM39 (setup) the proxy left seated on the table by the pivot tool, then the move gizmo on the box", onT && onB && near(seat?.proxy, seat?.tbl, 0.05) && !near(seat?.proxy, seat?.box, 0.05), seat);
-      // in one turn, no frame between: a move drag begins, P is pressed, it ends; the handle is pressed again and let go
       const vp = await page(`const b = await import('/lib/edit/build.js'); const c = globalThis.__gizmo().controls;
         c.dispatchEvent({ type: 'dragging-changed', value: true }); b.setTool('pivot'); c.dispatchEvent({ type: 'dragging-changed', value: false });
         c.dispatchEvent({ type: 'dragging-changed', value: true }); const vp = globalThis.__gizmo().viaProxy; c.dispatchEvent({ type: 'dragging-changed', value: false }); return vp;`);
@@ -1876,8 +1676,6 @@ try {
       await onRecord("mm-box"); await onRecord("mm-tbl"); await frames(3);
     }
 
-    // a gizmo group drag whose handle is held still keeps its claims: TransformControls sends objectChange only when the pointer
-    // moves, so the drag relays every frame on its own; bob keeps getting samples of the lead and the follower (bot #352 `3`)
     { await page(`(await import('/lib/edit/build.js')).setTool('move'); (await import('/lib/edit/selection.js')).set(['mm-box', 'mm-tbl']); return true;`);
       const on = await waitFor(`globalThis.__gizmo?.().attached === 'mm-box'`);
       const B0 = pose("mm-box"), n0 = myActs().length;
@@ -1891,10 +1689,6 @@ try {
       await onRecord("mm-box"); await onRecord("mm-tbl"); await frames(3);
     }
 
-    // a selection change between the press and the travel (a placement's reply selecting what it made, the Hierarchy) drops the
-    // press: the drag never arms on the newly selected thing with the pressed one's start and expect (bot #352 `4`). An armed
-    // drag whose lead left the selection is cancelled on the next frame (followSelection), so the travel and the release come
-    // in one turn, no frame between: the window a quick flick-and-release leaves
     { await page(`(await import('/lib/edit/build.js')).setTool('move'); (await import('/lib/edit/selection.js')).set(['mm-box']); return true;`);
       const atS = await evalJson(`__mmPress('mm-box', null)`);
       const B0 = pose("mm-box"), H0 = pose("mm-chair"), n0 = myActs().length, r0 = await evalJson(`__refused.length`);
@@ -1913,8 +1707,6 @@ try {
       await onRecord("mm-chair"); await onRecord("mm-box"); await frames(3);
     }
 
-    // …and so does one that keeps the pressed thing but drops a follower the press picked (the table, deselected in the
-    // Hierarchy): the arm checks the whole selection, as followSelection does for an armed drag (bot #352 `4`, cold read)
     { await page(`(await import('/lib/edit/build.js')).setTool('move'); (await import('/lib/edit/selection.js')).set(['mm-box', 'mm-tbl']); return true;`);
       const atF = await evalJson(`__mmPress('mm-box', 'mm-tbl')`);
       const B0 = pose("mm-box"), T0 = pose("mm-tbl"), n0 = myActs().length, r0 = await evalJson(`__refused.length`), d0 = bobDrags.length;
@@ -1936,8 +1728,6 @@ try {
       await onRecord("mm-box"); await onRecord("mm-tbl"); await frames(3);
     }
 
-    // …and a Shift-press on a selected thing that isn't the primary (it would lead the group, re-selected at the arm), once the
-    // selection has changed meanwhile: the press is dropped, and the changed selection stays (bot #352 `4`, cold read)
     { await page(`(await import('/lib/edit/build.js')).setTool('move'); (await import('/lib/edit/selection.js')).set(['mm-box', 'mm-tbl']); return true;`);
       const atT = await evalJson(`__mmPress('mm-tbl', null)`);
       const B0 = pose("mm-box"), T0 = pose("mm-tbl"), H0 = pose("mm-chair"), n0 = myActs().length;
@@ -1952,9 +1742,6 @@ try {
       await onRecord("mm-box"); await onRecord("mm-tbl"); await frames(3);
     }
 
-    // the same Shift-press on the table with the selection unchanged is a vertical drag of the lot, led by it: one act raising
-    // both by the same height, and the table first in the selection (MM10, MM11 and MM14 press the primary; this one doesn't)
-    // (bot #352 `4`, cold read)
     { await page(`(await import('/lib/edit/build.js')).setTool('move'); (await import('/lib/edit/selection.js')).set(['mm-box', 'mm-tbl']); return true;`);
       const atT = await evalJson(`__mmPress('mm-tbl', null)`);
       const B0 = pose("mm-box"), T0 = pose("mm-tbl"), n0 = myActs().length;
@@ -1970,8 +1757,6 @@ try {
       await onRecord("mm-box"); await onRecord("mm-tbl"); await frames(3);
     }
 
-    // …and with a thing ADDED to the selection meanwhile (the chair, Ctrl-clicked in): the selection is no longer the group the
-    // press picked, so the press is dropped, nothing moves, and the chair stays selected (re-selecting the group would drop it)
     { await page(`(await import('/lib/edit/build.js')).setTool('move'); (await import('/lib/edit/selection.js')).set(['mm-box', 'mm-tbl']); return true;`);
       const atT = await evalJson(`__mmPress('mm-tbl', null)`);
       const B0 = pose("mm-box"), T0 = pose("mm-tbl"), H0 = pose("mm-chair"), n0 = myActs().length;
@@ -1986,8 +1771,6 @@ try {
       await onRecord("mm-box"); await onRecord("mm-tbl"); await frames(3);
     }
 
-    // a planar group drag whose ray runs out toward the horizon meets the plane hundreds of metres out: the lot goes no further
-    // than the drag's reach (20 m, aimPoint's placeable range) from where the lead started (bot #352 `7`)
     await page(`const { THREE } = await import('/lib/core.js'); const w = await import('/lib/world.js'); const C = await import('/lib/player/controller.js');
       const b = new THREE.Box3().setFromObject(w.entities.get('mm-box')); C.setCamPitch(0.12); return C.frameOn(b.getCenter(new THREE.Vector3()), 3);`);
     await frames(2); await settle();
@@ -2011,11 +1794,6 @@ try {
       }
     }
 
-    // a press whose ray points above the lead's plane (looking up at a tall pole): the group takes hold the first frame a ray
-    // meets the plane within reach (20 m of where the lead started), from where the lead stands then, so taking hold moves
-    // nothing; from there the lead moves by exactly what the hit does (bot #352 `6`; the row reverted with the late grab in
-    // a913e4e8a, back with the reach limit). Points down one screen column, each ray dipping more: F meets the plane 25–60 m
-    // out (beyond reach), N is the first within 15 m, M between N and the bottom, B at the bottom
     NAMES.push("mm-pole", "mm-stool");
     const poleOk = await place("mm-pole", [sx - 4, 0, sz - 4.5], [0.3, 3, 0.3]) && await place("mm-stool", [sx - 5.5, 0, sz - 4.5], [0.3, 0.3, 0.3]);
     check("MM (setup) a tall pole and a stool", poleOk);
@@ -2028,7 +1806,7 @@ try {
       const hit = (x, y) => { const h = new T.Vector3(); return ray(x, y).intersectPlane(pl, h) ? [h.x, h.z] : null; };
       const dist = (x, y) => { const h = hit(x, y); return h ? Math.hypot(h[0] - O.x, h[1] - O.z) : Infinity; };
       const b = new T.Box3().setFromObject(P), mid = new T.Vector3((b.min.x + b.max.x) / 2, b.max.y, (b.min.z + b.max.z) / 2).project(c.camera);
-      const px = Math.round((mid.x + 1) / 2 * innerWidth); let py = 10;   // on screen: a press a person could make
+      const px = Math.round((mid.x + 1) / 2 * innerWidth); let py = 10;
       while (py < innerHeight - 10 && !(__mmHit(px, py, 'mm-pole', null).onLead && ray(px, py).direction.y > 0.05)) py += 4;
       const at = py < innerHeight - 10 ? [px, py] : null;
       let f = py; while (f < innerHeight - 4 && !(dist(px, f) > 25 && dist(px, f) < 60)) f += 1;
@@ -2038,8 +1816,7 @@ try {
     const pts = !!up?.at && !!up?.F && up.F.dist > 25 && up.F.dist < 60 && up.N?.dist <= 20 && !!up?.B && up?.camAbove;
     check("MM (setup) a press point on the pole whose ray points up from above its origin, a point whose ray meets the plane 25–60 m out, and three within reach", pts, up);
     const mv = async (p: number[]) => { await evalJson(`(dispatchEvent(new MouseEvent('mousemove', { bubbles: true, clientX: ${p[0]}, clientY: ${p[1]} })), true)`); await frames(3); };
-    const plus = (L: number[], a: number[], b: number[]) => [L[0] + b[0] - a[0], L[1], L[2] + b[1] - a[1]];   // L moved by the hit's move a → b
-    // press, arm, then the given points in order, reading the lead after each; release on the last; returns the lead after each
+    const plus = (L: number[], a: number[], b: number[]) => [L[0] + b[0] - a[0], L[1], L[2] + b[1] - a[1]];
     const poleDrag = async (route: any[]) => {
       await evalJson(`import('/lib/core.js').then((m) => (m.canvas.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button: 0, clientX: ${up.at[0]}, clientY: ${up.at[1]} })), true))`);
       await mv([up.at[0] + 6, up.at[1]]); const armed = await waitFor(`globalThis.__buildDrag?.()?.armed === true`);
@@ -2049,7 +1826,6 @@ try {
     if (poleOk && pts) {
       await page(`(await import('/lib/edit/build.js')).setTool('move'); (await import('/lib/edit/selection.js')).set(['mm-pole', 'mm-stool']); return true;`);
       const L0 = pose("mm-pole"), F0 = pose("mm-stool"); let n0 = myActs().length;
-      // MM12: N, M, B. It takes hold at N (the lead stays at L0), then moves by the hit's move from N
       let r = await poleDrag([up.N, up.M, up.B]);
       await waitDisk(() => myActs().length === n0 + 1, 4000); await waitDisk(() => JSON.stringify(pose("mm-stool")) !== JSON.stringify(F0), 3000);
       let L1 = pose("mm-pole"), F1 = pose("mm-stool");
@@ -2060,7 +1836,6 @@ try {
         { seen: r.seen, wantM: plus(L0, up.N.hit, up.M.hit), L1, wantB: plus(L0, up.N.hit, up.B.hit), F0, F1, acts: actsSince(n0) });
       if (myActs().length === n0 + 1) { await undo(); await waitDisk(() => near(pose("mm-pole"), L0) && near(pose("mm-stool"), F0)); }
       await onRecord("mm-pole"); await onRecord("mm-stool"); await frames(3);
-      // MM35: F first (its ray meets the plane beyond reach: no take-hold there), then N, then B
       n0 = myActs().length;
       r = await poleDrag([up.F, up.N, up.B]);
       await waitDisk(() => myActs().length === n0 + 1, 4000); await waitDisk(() => JSON.stringify(pose("mm-stool")) !== JSON.stringify(F0), 3000);
@@ -2073,9 +1848,6 @@ try {
       await onRecord("mm-pole"); await onRecord("mm-stool"); await frames(3);
     }
 
-    // a press on the pole whose ray dips just below level meets the pole's plane far beyond reach (40–400 m): the press, too,
-    // takes hold only within 20 m of where its ray met the thing, so a small travel can't throw the group (cold read of
-    // f43cf6787; the reviewer's row, Esc sent as the key handler reads it)
     if (poleOk && pts) {
       const tall = await evalJson(`Promise.all([import('/lib/core.js'), import('/lib/world.js')]).then(([c, w]) => { const T = c.THREE, P = w.entities.get('mm-pole');
         const O = P.getWorldPosition(new T.Vector3()), pl = new T.Plane(new T.Vector3(0, 1, 0), -O.y);
@@ -2101,15 +1873,12 @@ try {
       }
     }
 
-    // a press on a large thing's far end, more than 20 m from its origin: the press ray met the thing, so the group drag takes
-    // hold at the press (the press measures its reach from where its ray met the thing, so a far end is near; MM38 is the grazing ray it refuses) (cold read of #352 `6`)
     NAMES.push("mm-long");
     const longOk = await place("mm-long", [sx - 4, 0, sz + 20], [20, 0.3, 0.3]);
     await page(`const { THREE } = await import('/lib/core.js'); const w = await import('/lib/world.js'); const C = await import('/lib/player/controller.js');
       const L = w.entities.get('mm-long'), O = L.getWorldPosition(new THREE.Vector3()), b = new THREE.Box3().setFromObject(L);
       C.setCamPitch(0.7); return C.frameOn(new THREE.Vector3(Math.min(b.max.x - 1, O.x + 24), b.max.y, (b.min.z + b.max.z) / 2), 2);`);
     await frames(2); await settle();
-    // any pixel on it whose ray meets its plane more than 20 m from its origin (the screen scanned, so the framing needn't be exact)
     const far = await evalJson(`Promise.all([import('/lib/core.js'), import('/lib/world.js')]).then(([c, w]) => { const T = c.THREE, L = w.entities.get('mm-long');
       const O = L.getWorldPosition(new T.Vector3()), b = new T.Box3().setFromObject(L), pl = new T.Plane(new T.Vector3(0, 1, 0), -O.y), rc = new T.Raycaster(), h = new T.Vector3();
       let best = null;

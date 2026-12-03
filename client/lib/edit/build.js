@@ -20,7 +20,7 @@ import { pushHostHook } from '../render/autohooks.js';
 import { clickable } from './selectmask.js';
 import { outOfMyView } from './myview.js';
 import * as Sel from './selection.js';
-import * as MM from './multimove.js';   // the rest of the selection follows a mesh drag (R, gym 10-17 21:40)
+import * as MM from './multimove.js';
 import { claimEscape } from '../ui/windows.js';
 import { isOwner } from '../../../shared/protocol/roles.js';
 import { currentTool as structureTool, setTool as setStructureTool } from './structure_ui.js';
@@ -166,14 +166,10 @@ export function deselect() {
   hideInspector();
   followSelection();
 }
-/** End a drag in hand, mesh or gizmo, and nothing else: the selection and its status strip stay (redo and the reset keys). */
 function endDrags() {
   cancelDrag();
-  for (const f of dragCancels) f();   // the gizmo's drag too
+  for (const f of dragCancels) f();
 }
-/** End a drag as Esc does: an armed one puts back all it holds (the samples end), writes nothing, and says so. A deselect, an
- *  undo, a redo, a transform reset, leaving build mode or a selection change mid-drag ends it so, then goes ahead (#352 review
- *  8d7c6b9, points 2, 3). */
 function cancelDrag() {
   const d = dragging; dragging = null;
   if (!d?.armed) return false;
@@ -187,7 +183,6 @@ export function onDragCancel(fn) { dragCancels.push(fn); }
 export function refreshOutline() {
   if (selected) outline.box.setFromObject(selected.obj);
 }
-/** Does the selection still hold the gesture: `first` (the pressed thing) first, and every one of `ids`? */
 function selectionHolds(first, ids) { const s = Sel.selection(); return s.kind === 'things' && s.ids[0] === first && ids.every((x) => s.ids.includes(x)); }
 onEditHold((id) => {
   if (dragging?.id === id) return true;
@@ -195,8 +190,6 @@ onEditHold((id) => {
   return sid != null && (id === sid || id === MM.leadOf(sid, tool));
 });
 function followSelection() {
-  // the drag never outlives its captured selection: one without the pressed thing first, or without its lead or a follower,
-  // cancels it
   if (dragging?.armed && !selectionHolds(dragging.pressed, MM.idsOf(dragging.id, dragging.multi))) cancelDrag();
   const sid = buildMode ? primaryThing() : null; const obj = sid != null ? entities.get(sid) : null;
   if (obj) {
@@ -205,9 +198,8 @@ function followSelection() {
   } else if (selected && !dragging) { selected = null; outline.visible = false; }
 }
 bus.on('selection', followSelection);
-// a press not yet armed whose lead, or a thing the lead rides, is put back (writes.js revertPose) can't start from what it read
-bus.on('pose-revert', ({ id, only } = {}) => { if (!dragging || dragging.gen) return;   // until the arm takes its generation, the Shift re-select included
-  if (only?.every((k) => k === 'mesh')) return;   // the geometry alone moved nothing: the press's start still stands
+bus.on('pose-revert', ({ id, only } = {}) => { if (!dragging || dragging.gen) return;
+  if (only?.every((k) => k === 'mesh')) return;
   for (let o = entities.get(dragging.id); o; o = o.parent) if (o.userData?.entityId === id) { dragging.reverted = true; return; } });
 pushHostHook(followSelection);
 /** For probes: what the viewport shows as selected (its outline box). */
@@ -354,10 +346,6 @@ export function updateBuild() {
       refreshOutline();
       relayDrag();
     } else if (dragging.multi) {
-      // a group slides in the lead's horizontal plane: one thing's surface under the pointer is not the others'. A ray near the
-      // horizon meets that plane hundreds of metres out, so the lead goes no further than GROUP_REACH from where it started; and
-      // a press whose ray missed the plane (looking up at a tall thing) takes hold once a ray meets it within that reach, from
-      // where the lead stands then, so taking hold moves nothing (bot #352 `6`, `7`)
       dragging.plane ??= planeGrab(dragging.startPos, GROUP_REACH);
       raycaster.setFromCamera(mouse, camera);
       if (dragging.plane && raycaster.ray.intersectPlane(dragging.plane.at, _hit)) {
@@ -382,7 +370,7 @@ export function updateBuild() {
       }
     }
     if (dragging.multi) MM.apply(dragging.multi, gesture === 'rotate' ? 'rotate' : gesture === 'scale' ? 'scale' : 'move');
-    bus.emit('selection-moved');   // the other selected things' boxes follow (panels.js)
+    bus.emit('selection-moved');
   }
 }
 
@@ -419,10 +407,8 @@ bus.on('drag', ({ id, pos, yaw, q, scale, by, end }) => {
   if (Array.isArray(q) && q.length === 4) obj.quaternion.set(q[0], q[1], q[2], q[3]);
   else if (yaw != null) obj.rotation.y = yaw;
   reindexCollider(id);
-  // the world matrices first (as followSelection does), the things riding it too: their boxes are measured from them (Winifred,
-  // review of 1ca0564a5, `15`)
   obj.updateWorldMatrix(true, true);
-  bus.emit('selection-moved');   // a selected thing someone else drags keeps its box with it (panels.js), the ending sample too
+  bus.emit('selection-moved');
   if (end) { endClaim(id); return; }
   if (typeof by === 'string' && by) { let c = claims.get(id); if (!c) { c = { by, at: 0, box: claimBox() }; claims.set(id, c); c.at = performance.now(); bus.emit('claims', claimsNow()); } c.at = performance.now(); c.by = by; c.box.box.setFromObject(obj); }
 });
@@ -472,12 +458,8 @@ function snapshotOf(obj) {
 export function undo() {
   deselect(); return Edits.undo();
 }
-/** Redo ends a drag in hand as undo does (Winifred, #352), then redoes. It leaves the selection's status strip as it was, as on
- *  main: only the drag ends (Winifred, review of c9de09de8). */
+/** Redo ends a drag in hand as undo does, then redoes. It leaves the selection's status strip as it was: only the drag ends. */
 export function redo() { endDrags(); return Edits.redo(); }
-/** A transform reset (panels.js resetTransform) ends a drag in hand first, as undo and redo do: it writes the dragged things, so
- *  a drag carried on through it would move its followers from a lead the reset's answer put back (cold read of #352). The
- *  selection's status strip stays, as on main (Winifred, review of c9de09de8). */
 function resetKeys(what) { endDrags(); bus.emit('edit-reset', what); }
 
 let removeHook = null;
@@ -555,8 +537,8 @@ canvas.addEventListener('mousedown', (e) => {
   const at = root.getWorldPosition(new THREE.Vector3());
   dragging = {
     id,
-    mark: Sel.mark(),   // the selection as the press left it: a click's select or toggle at the release only if it still is (bot `18`)
-    pressed,   // the selection's first (the Inspector's) for the whole drag; a click (no travel) selects or toggles it, not the lead
+    mark: Sel.mark(),
+    pressed,
     world,
     before: { ...snapshotOf(root), comps: Edits.compsOf(id) },
     lastSent: 0,
@@ -567,10 +549,9 @@ canvas.addEventListener('mousedown', (e) => {
     vertical: e.shiftKey,   // keys: meshMove
     shiftPick,
     keepMany,
-    // a Shift-travel on one of several selected things is a vertical drag of the lot, led by it (a Shift click still toggles it)
     many,
     follow: fol.ids, skipped: fol.skipped.length,
-    multi: null,   // edit/multimove.js: the followers' start, once it arms
+    multi: null,
     clientX: e.clientX,
     startYaw: root.rotation.y,
     startQuat: root.quaternion.clone(),
@@ -578,19 +559,14 @@ canvas.addEventListener('mousedown', (e) => {
     startPos: at,
     depth: camera.position.distanceTo(at),
     grab: aim ? at.clone().sub(aim.point) : new THREE.Vector3(),
-    plane: fol.ids.length ? planeGrab(at, GROUP_REACH, hit.point) : null,   // a group's drag is planar (updateBuild)
-    mode: tool,     // the gesture, fixed here with the followers it picked
+    plane: fol.ids.length ? planeGrab(at, GROUP_REACH, hit.point) : null,
+    mode: tool,
   };
   e.preventDefault();
 });
 
-/** The group kept, the pressed thing first (the Inspector's), whatever leads the drag. */
 function pressedFirst(first, ids) { Sel.set([first, ...ids.filter((x) => x !== first)], 'things', Sel.active()); showInspector(first); }
 const GROUP_REACH = 20;
-/** The horizontal plane through `at` and the offset from where the pointer's ray meets it, or null (a ray along it, pointing
- *  away from it, or meeting it further than `reach` from `from`). The press measures from where its ray met the thing (a press
- *  on a large thing's far end is near its own hit however far that is from the origin; a ray grazing just below level past a
- *  tall thing is not); the late take-hold, from where the lead started. */
 function planeGrab(at, reach, from = at) {
   raycaster.setFromCamera(mouse, camera);
   const plane = new THREE.Plane(new THREE.Vector3(0, 1, 0), -at.y);
@@ -608,27 +584,16 @@ addEventListener('mousemove', (e) => {
     if (1 + dragging.follow.length > MM.MAX_GROUP) { flashHint(MM.tooManyHint(1 + dragging.follow.length), 6000); dragging = null; return; }
     dragging.armed = true;
     if (dragging.shiftPick) {
-      // a Shift-press on one of several selected things re-selects the group it pressed, led by it, so the check below would
-      // always pass: first the selection must still be exactly that group (led by any of them, nothing taken out or added), or
-      // a selection changed meanwhile is dropped with the press, not overwritten by it (bot #352 `4`, cold read)
       const s = Sel.selection();
       if (dragging.many && !(s.ids?.length === dragging.many.length && selectionHolds(s.ids[0], dragging.many))) { dragging = null; return; }
       if (dragging.many) pressedFirst(dragging.pressed, dragging.many);
       else select(dragging.pressed);
       dragging.shiftPick = false;
     }
-    // the selection must still hold the press: its thing first and every follower it picked. A selection changed under a press
-    // not yet armed (a reply selecting what it placed, the Hierarchy) drops the press, by the check that cancels an armed drag
-    // (followSelection); nothing has moved yet (bot #352 `4`)
     if (selected?.id !== dragging.pressed || !selectionHolds(dragging.pressed, [dragging.id, ...dragging.follow])) { dragging = null; return; }
-    // …and nothing may have put the lead back since the press read its start (an older edit's refusal: pose-revert, below), or the
-    // drag would start from a pose the log never had and the release write that offset too. The press is dropped, as for a
-    // selection change; nothing has moved yet. Only a put-back counts: a thing that turns by its own motion, or one someone else
-    // is dragging, still arms (bot #352, review of 400af0c51, `5`; its cold read)
     if (dragging.reverted) { dragging = null; return; }
     dragging.multi = MM.begin(dragging.id, dragging.follow);
-    dragging.gen = Edits.hold(MM.idsOf(dragging.id, dragging.multi));   // a late refusal of an older drag leaves these to this one
-    // a follower left out is said beside the keys for the whole drag (the flash is for after a short one: the keys outrank it)
+    dragging.gen = Edits.hold(MM.idsOf(dragging.id, dragging.multi));
     const left = dragging.skipped ? MM.skippedHint(dragging.skipped, dragging.mode) : null;
     if (left) flashHint(left, 3500);
     engage('meshMove', left);
@@ -636,12 +601,11 @@ addEventListener('mousemove', (e) => {
 });
 
 addEventListener('mouseup', () => {
-  // a click, not a drag: it toggles the pressed thing, or selects just it, unless a newer selection came meanwhile (the Hierarchy, a reply)
   const click = dragging && !dragging.armed && Sel.mark() === dragging.mark;
   if (click && dragging.shiftPick) bus.emit('edit-extend', dragging.pressed);
   if (click && dragging.keepMany) select(dragging.pressed);
   if (dragging?.armed) release();
-  const lead = dragging?.armed && selected ? entities.get(dragging.id) : null;   // what moved: the lead, not the primary
+  const lead = dragging?.armed && selected ? entities.get(dragging.id) : null;
   if (lead) {
     const moved = dragging.before, o = lead;
     const same = Math.abs(o.position.x - moved.pos[0]) < 0.005
