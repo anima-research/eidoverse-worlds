@@ -502,7 +502,7 @@ export class AgentSenses {
         effectiveClock: { ...ck, ...(ck.seq == null && this.clockStamp ? { seq: this.clockStamp.seq, by: this.clockStamp.by } : {}), hour: Number(ck.hour.toFixed(2)) },
         description: describeSky(this.skyState, now),
       };
-    }
+    } else delete this.a.worldInfo.sky;
     L.push(...briefingLines(this.a.briefing));
     if (Object.keys(this.a.worldInfo).length) L.push(`World: ${JSON.stringify(this.a.worldInfo)}`);
 

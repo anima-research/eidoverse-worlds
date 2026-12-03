@@ -66,6 +66,13 @@ check("the forecast is live from that value (so the stamp is what names it)", ef
   check("a fresh snapshot clears the clock and sky stamps: look() names no clock editor it didn't see in this view (#440 review 17)",
     fresh?.mode === "rated" && fresh?.seq === undefined && fresh?.by === undefined && ag.senses.skyStamp === null && ag.senses.clockStamp === null,
     { fresh, sky: ag.senses.skyStamp, clock: ag.senses.clockStamp });
+  // #440 round 2 (bot 16): once the world has no sky, look() reports none (no old effectiveClock, seq or by left behind)
+  const d0 = W.entries().length;
+  const gone = W.send({ verb: "delete", args: { id: "@world", component: "sky" } });
+  await deliver(d0);
+  ag.look();
+  check("after the world's sky is deleted, look() reports no sky, not the old one with its clock author",
+    gone?.ok === true && ag.worldInfo?.sky === undefined, { gone, sky: ag.worldInfo?.sky });
   ag.close?.(); }
 // SWEEP-3 S1: the sky stores its system (the basic sky for weak GPUs) and its colours again; an unknown system is refused
 { const sk = W.send({ verb: "sky", args: { system: "skymesh", colors: { cloud: [1, 0.72, 0.55], star: [1, 0.8, 0.6] } } });
