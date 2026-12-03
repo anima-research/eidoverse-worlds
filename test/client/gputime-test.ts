@@ -65,4 +65,17 @@ ok('a new measurement can start after', G.gpuTimerState().measuring === false);
   G.setGpuTimer(false); const b1 = em.begins; frames(5);
   ok('timer off: no queries issued', em.begins === b1, `${em.begins - b1} begins`);
   ok('…and the line says it is off', G.gpuLine() === 'gpu: timer off', G.gpuLine()); }
+{ G.setGpuTimer(false); await pause("the GPU timer's settle window", 650);
+  sun.shadow.autoUpdate = true; pref.on = true; em.answer = true; em.disjoint = false;
+  const q = G.measureShadowPass(3);
+  for (let i = 0; i < 10; i++) { G.gpuBegin(); G.gpuEnd(); }
+  const res: any = await Promise.race([q, pause("An A/B result arrives 500 ms after its last frame.", 3000).then(() => "pending")]);
+  ok('When a shadow A/B of 3 frame pairs finishes, its result counts 3 drawn frames and 3 held frames.', res?.frames === '3/3', JSON.stringify(res));
+  G.setGpuTimer(false); em.answer = false; }
+{ em.noExt = true;
+  const N = await import('../../client/lib/debug/gputime.js?no-extension');
+  N.setGpuTimer(true);
+  ok('A browser without the timer extension cannot turn the GPU timer on.', N.gpuTimerOn() === false && N.gpuTimerState().on === false, JSON.stringify(N.gpuTimerState()));
+  ok('Without the extension, the debug line says the timer is unavailable and why.', N.gpuLine() === 'gpu: unavailable — this browser does not expose EXT_disjoint_timer_query_webgl2', N.gpuLine());
+  em.noExt = false; }
 S.done();
