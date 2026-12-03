@@ -10,7 +10,7 @@ import { tmpdir } from "node:os";
 import { randomUUID } from "node:crypto";
 import { tryUntil } from "../gate/wait.ts";
 import { suite } from "../gate/suite.ts";
-import { freePort, scratchState } from "../harness/harness.ts";
+import { freePort, scratchState, ownChild } from "../harness/harness.ts";
 
 const S = suite("served-routes");
 const check = (name: string, ok: unknown, detail?: unknown) => S.check(name, ok, detail);
@@ -21,10 +21,10 @@ const BASE = `http://127.0.0.1:${PORT}`;
 const NONCE = randomUUID();
 const scratch = mkdtempSync(join(tmpdir(), "served-routes-"));
 // process.execPath, not "bun": on Windows the PATH "bun" is a .cmd shim whose pid dies at once, so the server outlives the test
-const server = spawn(process.execPath, [join(import.meta.dir, "..", "..", "server", "server.ts")], {
+const server = ownChild(spawn(process.execPath, [join(import.meta.dir, "..", "..", "server", "server.ts")], {
   env: { ...process.env, ...scratchState(), PORT: String(PORT), JOIN_TOKEN: "served-routes-test", WORLDS_DIR: scratch, EIDO_BOOT_NONCE: NONCE, GZIP_MAX_MB: "1" },
   stdio: "ignore",
-});
+}));
 const childAlive = () => server.exitCode === null && !server.killed;
 const ours = async () => { try { return (await (await fetch(`${BASE}/version`)).json()).nonce === NONCE; } catch { return false; } };
 process.on("exit", () => {
@@ -36,6 +36,26 @@ let up = false;
 up = !!(await tryUntil("the child answers as ours", async () => !childAlive() || await ours(), { ms: 15_000, step: 250 })) && childAlive() && await ours();
 check("listener on a verified-free port is OUR child (nonce round-trip)", up, `:${PORT} child ${childAlive() ? "alive" : `exited ${server.exitCode}`}`);
 if (!up) { console.log("\n  refusing to test an unowned server\n"); process.exit(1); }
+
+// containment (#381 bot review 1): the store a test child gets, read in a fresh process under each environment. An OPT_DIR
+// inherited from the shell may be a live server's, so it is kept only inside the gate's scratch; a store the test names is its own
+{
+  const HARNESS = join(import.meta.dir, "..", "harness", "harness.ts");
+  const stateIn = (env: Record<string, string | undefined>, opt?: string) => {
+    const r = Bun.spawnSync([process.execPath, "-e", `const { scratchState } = await import(${JSON.stringify(HARNESS)}); console.log(JSON.stringify(scratchState(${opt ? JSON.stringify(opt) : ""})))`],
+      { env: { ...process.env, PROTOCOL_SCRATCH: undefined, OPT_DIR: undefined, RELAY_STATE_DIR: undefined, ...env } });
+    try { return JSON.parse(r.stdout.toString().trim().split("\n").pop()!); } catch { return { err: r.stderr.toString().slice(-300) }; }
+  };
+  const box = mkdtempSync(join(tmpdir(), "served-routes-state-")), live = join(box, "live-opt"), gate = join(box, "gate");
+  const fromShell = stateIn({ OPT_DIR: live });
+  check("an OPT_DIR inherited from the shell (a live store) is never a test child's: it gets a scratch store, and its relay state follows",
+    !!fromShell.OPT_DIR && fromShell.OPT_DIR !== live && !fromShell.OPT_DIR.startsWith(box) && fromShell.RELAY_STATE_DIR === fromShell.OPT_DIR, fromShell);
+  const fromGate = stateIn({ PROTOCOL_SCRATCH: gate, OPT_DIR: join(gate, "opt") });
+  check("…the gate's own OPT_DIR, inside its PROTOCOL_SCRATCH, is kept (it holds the seeded prop fixtures)", fromGate.OPT_DIR === join(gate, "opt"), fromGate);
+  const named = stateIn({ OPT_DIR: live }, join(box, "mine"));
+  check("…and a store the test names itself is used, whatever the shell exported", named.OPT_DIR === join(box, "mine"), named);
+  try { rmSync(box, { recursive: true, force: true }); } catch { /* best effort */ }
+}
 
 // [path, expected status, byte floor]; a truncated serve is as dead as a 404. The static tree is rooted AT client/.
 const ROUTES: [string, number, number][] = [

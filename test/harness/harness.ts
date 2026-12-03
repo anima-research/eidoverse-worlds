@@ -1,7 +1,7 @@
 // Shared scratch sequencer/browser ownership and failure evidence for benches.
 import { existsSync, mkdtempSync, rmSync, appendFileSync, readFileSync, renameSync } from "node:fs";
 import { tmpdir, loadavg, cpus } from "node:os";
-import { join, resolve } from "node:path";
+import { isAbsolute, join, relative, resolve } from "node:path";
 import { chromeArgs, findChrome, cdpOn, evaluateHeld, type Cdp } from "../gate/chrome.ts";
 import { MOVER, TRACK } from "../../shared/mover.js";
 import { idAliases } from "./idalias.ts";
@@ -46,8 +46,8 @@ export async function startServer(env: Record<string, string | undefined>, logDi
   opts: { from?: number; probe?: string; ms?: number; cwd?: string; args?: string[]; tag?: string } = {}) {
   for (let attempt = 1; ; attempt++) {
     const port = freePort(opts.from ?? 9300), log = join(logDir, `${opts.tag ? (attempt > 1 ? `${opts.tag}-${attempt}` : opts.tag) : `srv-${port}`}.log`), nonce = crypto.randomUUID();
-    const proc = Bun.spawn([process.execPath, ...(opts.args ?? []), "server/server.ts"], { cwd: opts.cwd ?? ROOT, env: { ...env, ...scratchState(env.OPT_DIR), PORT: String(port), BENCH_NONCE: nonce },
-      stdout: Bun.file(log), stderr: Bun.file(log + ".err") });
+    const proc = ownChild(Bun.spawn([process.execPath, ...(opts.args ?? []), "server/server.ts"], { cwd: opts.cwd ?? ROOT, env: { ...env, ...scratchState(env.OPT_DIR), PORT: String(port), BENCH_NONCE: nonce },
+      stdout: Bun.file(log), stderr: Bun.file(log + ".err") }));
     let taken = false;
     const up = await tryUntil(`the server on ${port} answers ${opts.probe ?? "/version"}`, async () => {
       if (proc.exitCode != null) { let err = ""; try { err = readFileSync(log + ".err", "utf8"); } catch { /* none */ }
@@ -62,18 +62,34 @@ export async function startServer(env: Record<string, string | undefined>, logDi
 }
 
 /** Where a test's server children keep their writable state, as env: OPT_DIR (the asset store, its variants and markers,
- *  thumbs, the relay incarnation) and RELAY_STATE_DIR, never the checkout's assets/opt, the server's default. `opt` is the
- *  suite's own store when it has one; else an OPT_DIR the caller set is kept (the gate gives each suite its own, seeded with
- *  the prop fixtures); else one temp dir per process, shared by every child it starts (a restarted server finds its store)
- *  and removed at exit. RELAY_STATE_DIR always follows OPT_DIR: an inherited one may be a live server's. Spread it where a
- *  child's env names its OPT_DIR, in place of OPT_DIR itself. */
+ *  thumbs, the relay incarnation) and RELAY_STATE_DIR, which always follows it. Never the checkout's assets/opt (the
+ *  server's default), and never a directory merely inherited from the shell, which may be a live server's:
+ *  - `opt`, when the caller names a store of its own (one that isn't just the inherited OPT_DIR passed back), is used;
+ *  - an inherited OPT_DIR is kept only inside this run's gate scratch (PROTOCOL_SCRATCH): the gate gives each suite its own,
+ *    seeded with the prop fixtures;
+ *  - otherwise one store per test process, shared by every child it starts (a restarted server finds its store). It is
+ *    made under PROTOCOL_SCRATCH when there is one (the gate removes that after ending the suite's processes), else in the
+ *    temp dir, removed at exit once the children registered with ownChild are killed.
+ *  Spread it where a child's env names its OPT_DIR, in place of OPT_DIR itself. */
 let stateDir: string | undefined;
+const children = new Set<{ kill(signal?: number | NodeJS.Signals): unknown }>();
+/** Register a child that may write the shared store, so the store's exit cleanup ends it first. Returns the child. */
+export function ownChild<T extends { kill(signal?: number | NodeJS.Signals): unknown }>(child: T): T { children.add(child); return child; }
+const inGateScratch = (dir: string) => {
+  const gate = process.env.PROTOCOL_SCRATCH; if (!gate) return false;
+  const rel = relative(resolve(gate), resolve(dir));
+  return rel !== "" && !rel.startsWith("..") && !isAbsolute(rel);
+};
 export function scratchState(opt?: string): { OPT_DIR: string; RELAY_STATE_DIR: string } {
-  if (!opt && !process.env.OPT_DIR && !stateDir) {
-    const d = stateDir = mkdtempSync(join(tmpdir(), "eido-opt-"));
-    process.on("exit", () => { if (!process.env.PROTOCOL_KEEP) try { rmSync(d, { recursive: true, force: true }); } catch { /* best effort */ } });
+  const inherited = process.env.OPT_DIR;
+  let OPT_DIR = opt && opt !== inherited ? opt : inherited && inGateScratch(inherited) ? inherited : stateDir;
+  if (!OPT_DIR) {
+    const d = OPT_DIR = stateDir = mkdtempSync(join(process.env.PROTOCOL_SCRATCH || tmpdir(), "eido-opt-"));
+    if (!process.env.PROTOCOL_SCRATCH) process.on("exit", () => {
+      for (const c of children) try { c.kill("SIGKILL"); } catch { /* gone */ }
+      if (!process.env.PROTOCOL_KEEP) try { rmSync(d, { recursive: true, force: true }); } catch { /* best effort */ }
+    });
   }
-  const OPT_DIR = opt || process.env.OPT_DIR || stateDir!;
   return { OPT_DIR, RELAY_STATE_DIR: OPT_DIR };
 }
 
@@ -84,7 +100,7 @@ export function scratchState(opt?: string): { OPT_DIR: string; RELAY_STATE_DIR: 
 export function foundWorlds(worldsDir: string, names: string[], owner = "owner") {
   for (const name of names) {
     const r = Bun.spawnSync([process.execPath, join(ROOT, "tools/world.ts"), "found", name, "--owner", owner], {
-      cwd: ROOT, env: { ...process.env, WORLDS_DIR: worldsDir, BUN_RUNTIME_TRANSPILER_CACHE_PATH: "0" } });
+      cwd: ROOT, env: { ...process.env, ...scratchState(), WORLDS_DIR: worldsDir, BUN_RUNTIME_TRANSPILER_CACHE_PATH: "0" } });   // tools/world.ts loads config.ts, which makes OPT_DIR
     if (r.exitCode !== 0) throw new Error(`founding "${name}" in ${worldsDir} failed: ${r.stdout.toString()}${r.stderr.toString()}`);
   }
 }
@@ -213,12 +229,12 @@ export async function scratchSequencer(name: string, opts: ScratchOptions = {}) 
       for (const f of ["sequencer.log", "sequencer.stderr.log"]) { try { renameSync(join(SCRATCH, f), join(SCRATCH, `attempt${attempt - 1}.${f}`)); } catch { /* never written */ } }
       PORT = freePort(opts.portFrom ?? 8950); BASE = `http://127.0.0.1:${PORT}`;
     }
-    seq = track(Bun.spawn([process.execPath, ...(opts.preload ? ["--preload", opts.preload] : []), join(ROOT, "server", "server.ts")], {
+    seq = track(ownChild(Bun.spawn([process.execPath, ...(opts.preload ? ["--preload", opts.preload] : []), join(ROOT, "server", "server.ts")], {
       cwd: ROOT,
-      env: { ...process.env, JOIN_TOKEN: "", EIDOVERSE_DIR, OPT_DIR: process.env.OPT_DIR || join(SCRATCH, "opt"), ...opts.serverEnv,   // never the checkout's assets/opt (scratchState)
+      env: { ...process.env, JOIN_TOKEN: "", EIDOVERSE_DIR, ...scratchState(), ...opts.serverEnv,   // never the checkout's assets/opt, nor an inherited live one (scratchState)
         PORT: String(PORT), WORLDS_DIR: join(SCRATCH, "worlds"), RELAY_STATE_DIR: SCRATCH, BENCH_NONCE: NONCE },
       stdout: opts.onLine ? "pipe" : Bun.file(join(SCRATCH, "sequencer.log")), stderr: Bun.file(join(SCRATCH, "sequencer.stderr.log")),
-    }));
+    })));
     if (opts.onLine) { const out = seq.stdout as ReadableStream<Uint8Array>; void (async () => { const d = new TextDecoder(); let buf = "";
       for await (const c of out) { const t = d.decode(c); buf += t; try { appendFileSync(join(SCRATCH, "sequencer.log"), t); } catch { /* evidence only */ }
         let nl; while ((nl = buf.indexOf("\n")) >= 0) { opts.onLine!(buf.slice(0, nl)); buf = buf.slice(nl + 1); } } })(); }

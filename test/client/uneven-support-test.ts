@@ -29,7 +29,7 @@ import { join } from "node:path";
 import { WorldAgent } from "../../mcpl/agent.ts";
 import { supportHolders } from "../../mcpl/physics.ts";
 import { summarizeGlb } from "../../server/geometry.ts";
-import { foundWorlds, requester, scratchState } from "../harness/harness.ts";
+import { foundWorlds, requester, scratchState, ownChild } from "../harness/harness.ts";
 import { qFromYaw } from "../../shared/rot.js";
 import { helloOf } from "../../shared/protocol/hello.js";
 
@@ -76,10 +76,10 @@ const rubbleSum = (await summarizeGlb(join(process.env.EIDOVERSE_DIR, RUBBLE_LIB
 // it poisons the next run.
 const worldsDir = mkdtempSync(join(tmpdir(), "ew-uneven-"));
 foundWorlds(worldsDir, [WORLD], "warden");   // joining never founds a world
-const server = spawn(process.execPath, [join(import.meta.dir, "..", "..", "server", "server.ts")], {
+const server = ownChild(spawn(process.execPath, [join(import.meta.dir, "..", "..", "server", "server.ts")], {
   env: { ...process.env, ...STATE, PORT: String(PORT), WORLDS_DIR: worldsDir, JOIN_TOKEN: "", TRUST_NAMES: "1" },
   stdio: ["ignore", "pipe", "inherit"],
-});
+}));
 const stop = () => { try { server.kill(); } catch {} };
 process.on("exit", stop);
 // the door is ours only when OUR child says it serves this port (a listener already on it would take our writes)
