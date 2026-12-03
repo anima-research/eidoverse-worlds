@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import crypto from "node:crypto";
 import path from "node:path";
-import { WORLDS_DIR, STATE_CACHE_EVERY, SIM_CHECKPOINT_EVERY, RATE_POLICY } from "./config.ts";
+import { WORLDS_DIR, STATE_CACHE_EVERY, SIM_CHECKPOINT_EVERY, RATE_POLICY, FORK_MAX_BYTES } from "./config.ts";
 import { directoryFor } from "./directory.ts";
 import { mkdirDurable, replaceDurable, syncDir, syncFile, syncTree } from "./durable.ts";
 import { forkCopy, operatorRepair as authorityOperatorRepair, request as authorityRequest, actIndexOf, roleIn, isBanned, muteOf, sanctionsNow, effectiveIn, seniorOwnerOf, tick as authorityTick, settle as authoritySettle, checkpointNow as authorityCheckpointNow, presenceEvent, scriptsView, settleOrphans, reachAdmits, reachLetGo, noteRefused, expireRoles as authorityExpireRoles, drives as authorityDrives } from "../shared/protocol/authority.js";
@@ -442,6 +442,12 @@ async function copyInto(w: Any, actor: string, st: Any, skipWorld: (k: string) =
   }
   return acts.length;
 }
+async function stateBytes(st: Any) {
+  let bytes = 0, since = 0;
+  for (const e of Object.values<Any>(st.entities)) { const n = Buffer.byteLength(JSON.stringify(e.c)); bytes += n; if ((since += n) > CHUNK) { since = 0; await turn(); } }
+  return bytes;
+}
+const megabytes = (n: number) => (n / 1_000_000).toFixed(1).replace(/\.0$/, "");
 async function sameState(a: Any, b: Any, skipWorld: (k: string) => boolean) {
   const ids = Object.keys(a.entities).sort(), other = Object.keys(b.entities).sort();
   if (ids.length !== other.length || ids.some((id, i) => id !== other[i])) return false;
@@ -469,6 +475,8 @@ export async function forkWorld(src: WorldLog, to: string, forker: string): Prom
     const st = src.live.state();
     const at = src.live.entries.length - 1;   // genesis.parent {world, seq, head}: the merge base (PROTOCOL §13)
     const head = src.live.headAt(at);
+    const bytes = await stateBytes(st);
+    if (bytes > FORK_MAX_BYTES) throw new Error(`this world is ${megabytes(bytes)} MB as JSON, and this server forks worlds of up to ${megabytes(FORK_MAX_BYTES)} MB. No fork was created. Whoever runs the server can raise that limit (FORK_MAX_MB)`);
     fs.mkdirSync(tmp, { recursive: true });
     const blobs = path.join(WORLDS_DIR, src.name, "blobs");
     if (fs.existsSync(blobs)) { fs.cpSync(blobs, path.join(tmp, "blobs"), { recursive: true }); syncTree(path.join(tmp, "blobs")); }   // cpSync syncs nothing

@@ -21,6 +21,8 @@
 //       redacted), and none is left behind
 //   FC10 one fork at a time per forker: a second while the first runs is refused (and leaves nothing); the guard is let go
 //       after a fork that succeeds, one that is refused, and one that throws
+//   FC11 a world whose state is over the server's fork cap (FORK_MAX_MB, 4 here) is refused before anything is copied, in
+//       words that say how big it is, what the limit is, and that the operator can raise it; none is left behind
 // @ts-nocheck
 import "../harness/fixture-ids.ts";   // fixtures seed the ids they read (R 10-17: writers never choose ids)
 import fs from "node:fs";
@@ -30,7 +32,7 @@ import { suite } from "../gate/suite.ts";
 
 const root = scratch("forkcopy");
 const W = path.join(root, "worlds"); fs.mkdirSync(W, { recursive: true });
-Object.assign(process.env, { WORLDS_DIR: W, OPT_DIR: path.join(root, "opt"), EIDOVERSE_DIR: path.join(root, "library"), SKIP_OPT_SWEEP: "1" });
+Object.assign(process.env, { WORLDS_DIR: W, OPT_DIR: path.join(root, "opt"), EIDOVERSE_DIR: path.join(root, "library"), SKIP_OPT_SWEEP: "1", FORK_MAX_MB: "4" });
 for (const d of ["opt", "library"]) { fs.mkdirSync(path.join(root, d, "props"), { recursive: true }); fs.copyFileSync(path.join(import.meta.dir, "../fixtures/props/ball.glb"), path.join(root, d, "props", "ball.glb")); }
 const { request, forkCopy } = await import("../../shared/protocol/authority.js");
 const { CTX } = await import("../../shared/protocol/authority/ctx.js");
@@ -240,6 +242,14 @@ const TOO_BIG = { text: "z".repeat(70000) };   // over the gate's 64 KiB a value
     "FC10 a second fork by the same forker while the first runs is refused, and leaves nothing; another forker isn't held up by it", { first: said(a), second: said(second), other: said(other) });
   ok(afterOk.ok && !afterRefused.ok && /too-big/.test(afterRefused.err) && !afterThrow.ok && /no state today/.test(afterThrow.err) && last.ok,
     "FC10 the guard is let go after a fork that succeeds, one that is refused, and one that throws", { afterOk: said(afterOk), afterRefused: said(afterRefused), afterThrow: said(afterThrow), last: said(last) }); }
+
+// ---- FC11 ----
+{ const { w, call, refused } = world("fc11");
+  for (let i = 0; i < 170; i++) { now += 1000; call("create", { id: `big11-${i}`, components: { label: "x", "example.org/note": { text: "y".repeat(30000) } } }); }
+  const before = fs.readdirSync(W).length;
+  const r = await forkWorld({ name: "fc11", live: w }, "fc11-fork", "rowan");
+  ok(!refused.length && !r.ok && /\b5\.1 MB\b/.test(r.err) && /\bup to 4 MB\b/.test(r.err) && /no fork was created/i.test(r.err) && /FORK_MAX_MB/.test(r.err) && !leftover("fc11") && fs.readdirSync(W).length === before,
+    "FC11 a world over the fork cap is refused before anything is copied, saying how big it is, the limit, and that the operator can raise it; none is left behind", { refused, fork: r.ok ? "ok" : r.err }); }
 
 fs.rmSync(root, { recursive: true, force: true });
 done();
