@@ -319,8 +319,10 @@ if (counter) {
 }
 if (mode === "hang") {   // an encode that never answers, naming itself, the process that started it and its temp dir (a JSON line)
   const dir = (await import("node:path")).dirname(outPath);
-  (await import("node:fs")).appendFileSync(process.env.FAKE_TOKTX_PIDS!, JSON.stringify({ pid: process.pid, ppid: process.ppid, dir }) + String.fromCharCode(10));
-  setInterval(() => {}, 1 << 30); await new Promise(() => {});
+  const fs = await import("node:fs"), release = process.env.FAKE_TOKTX_PIDS + ".release";
+  fs.appendFileSync(process.env.FAKE_TOKTX_PIDS!, JSON.stringify({ pid: process.pid, ppid: process.ppid, dir }) + String.fromCharCode(10));
+  const logs = (await import("node:path")).dirname(release);   // released, or the suite's logs dir is gone (its exit cleanup)
+  setInterval(() => { if (fs.existsSync(release) || !fs.existsSync(logs)) process.exit(0); }, 100); await new Promise(() => {});   // no pid is killed
 }
 if (mode === "fail" || (mode === "fail-second" && n % 2 === 0)) { console.error("fake toktx: refusing " + inPath); process.exit(1); }
 const fs = await import("node:fs");
@@ -700,31 +702,34 @@ console.log("\n  the canary — a pull lands under a running sequencer:");
 // ---------------------------------------------- 9. a pass ends with its server, or at its timeout
 // the optimizer reads its stdin, which the sequencer holds open, and on EOF ends its encoder and then itself (optimize.ts
 // OPT_PARENT_PIPE). A sequencer killed outright (no handler runs) closes it, and so does the child timeout's stop. On
-// main the encoder outlived both, and the optimizer outlived a killed sequencer, still writing to its store (#438
-// review 4). The fake toktx hangs and names itself and its parent; a min-pass marker makes --ktx2 the first pass.
+// main the encoder outlived both, and the optimizer outlived a killed sequencer (#438 review 4). The fake toktx hangs,
+// naming itself, its parent and its temp dir, until the block releases it; a min-pass marker makes --ktx2 the first pass.
 console.log("\n  a pass ends with its server, or at its timeout:");
 {
   const { processTable } = await import("../../server/procgroup.ts");
-  const running = (pids: number[]) => { const t = processTable(); return pids.filter((p) => t.some((r) => r.pid === p && !r.zombie)); };
+  // an empty or failed table read proves nothing: every pid then counts as running (fail closed)
+  const table = () => { try { return processTable(); } catch { return []; } };
+  const running = (pids: number[]) => { const t = table(); return t.length ? pids.filter((p) => t.some((r) => r.pid === p && !r.zombie)) : pids; };
   const hangingPass = async (tag: string, extra: Record<string, string>) => {
     const glb = await fixtureGlb(tag, 1), hash = hashOf(glb), named = join(LOGS, `${tag}.pids`);
     writeFileSync(join(STORE_MIN, `${hash}.glb.failed`), "fixture");   // "already lean": no min pass
-    const S = await startServer({ KTX2_TOKTX: FAKE_TOKTX, FAKE_TOKTX_MODE: "hang", FAKE_TOKTX_PIDS: named, ...extra });
+    const S = await startServer({ KTX2_TOKTX: FAKE_TOKTX, FAKE_TOKTX_MODE: "hang", FAKE_TOKTX_PIDS: named, OPT_STOP_GRACE_MS: "3000", ...extra });
     if (S.up) await S.upload(glb, tag);
     const line = await tryUntil("the fake encoder names itself and its optimizer", () => existsSync(named) ? readFileSync(named, "utf8").split("\n")[0] || null : null, { ms: 30_000 });
     const first: { pid: number; ppid: number; dir: string } | null = line ? JSON.parse(line) : null;
-    return { S, hash, named, pids: first ? [first.pid, first.ppid] : [], dir: first?.dir ?? "" };
+    // on Windows the fake is toktx.cmd: its parent is cmd.exe, and the optimizer is cmd.exe's parent, read while both run
+    const optimizer = !first ? 0 : process.platform === "win32" ? table().find((r) => r.pid === first.ppid)?.ppid ?? 0 : first.ppid;
+    return { S, hash, named, encoder: first?.pid ?? 0, parent: first?.ppid ?? 0, optimizer, dir: first?.dir ?? "" };
   };
-  // every encoder a block's sequencer started (a pass after the one the rows watch hangs too), and its parent: killed once
-  // the sequencer has stopped, so none outlives the suite (on Windows a .cmd encoder's child outlives a stopped sequencer)
-  const sweep = (named: string) => { let all: number[] = []; try { all = readFileSync(named, "utf8").split("\n").filter(Boolean).flatMap((l) => { const o = JSON.parse(l); return [o.pid, o.ppid]; }); } catch { /* none */ }
-    for (const p of running(all)) try { process.kill(p, "SIGKILL"); } catch { /* gone */ } };
+  // the fakes exit when the release file appears, including one a later pass started: cleanup kills no pid it recorded
+  const release = (named: string) => writeFileSync(`${named}.release`, "");
   const gone = async (pids: number[]) => (await tryUntil("the encoder and its optimizer leave the process table", () => running(pids).length === 0 || undefined, { ms: 15_000 })) === true;
   {
-    const { S, hash, named, pids, dir } = await hangingPass("stop", { OPT_CHILD_TIMEOUT_MS: "8000" });
+    const { S, hash, named, encoder, parent, optimizer, dir } = await hangingPass("stop", { OPT_CHILD_TIMEOUT_MS: "8000" });
+    const pids = [...new Set([encoder, parent, optimizer])];   // POSIX: encoder and optimizer; Windows: encoder, cmd.exe, optimizer
     try {
-      check("(fixture) the timed pass reached its encoder", pids.length === 2, S.log().slice(-300));
-      const ended = pids.length === 2 && await gone(pids), left = running(pids);
+      check("(fixture) the timed pass reached its encoder, and its optimizer is known", encoder > 0 && optimizer > 0, S.log().slice(-300));
+      const ended = encoder > 0 && await gone(pids), left = running(pids);
       const serving = await fetch(`${S.base}/version`).then((r) => r.ok).catch(() => false);
       check("the child timeout's stop ends the encoder and its optimizer, while the sequencer runs on", ended && serving, `still running: ${left.join(" ") || "none"}; serving=${serving}`);
       // the pump writes its note once it has the child's exit and the end of its stderr (up to 2 s), after the process is gone
@@ -734,22 +739,21 @@ console.log("\n  a pass ends with its server, or at its timeout:");
         `${readdirSync(STORE).filter((f) => f.startsWith(hash)).join(" ")} | ${S.log().split("\n").filter((l) => l.includes(hash)).slice(-3).join(" | ")}`);
       // process.exit skips the encode's own cleanup: the stop removes the decoded textures it left in the temp dir
       check("…and the stopped encode's temp dir is removed", dir !== "" && !existsSync(dir), dir);
-      for (const p of running(pids)) try { process.kill(p, "SIGKILL"); } catch { /* gone */ }
-    } finally { await S.stop(); sweep(named); }
+    } finally { await S.stop(); release(named); }
   }
   {
-    const { S, named, pids } = await hangingPass("orphan", {});
+    const { S, named, encoder, parent, optimizer } = await hangingPass("orphan", {});
     try {
-      check("(fixture) the pass reached its encoder", pids.length === 2, S.log().slice(-300));
+      check("(fixture) the pass reached its encoder, and its optimizer is known", encoder > 0 && optimizer > 0, S.log().slice(-300));
       S.kill("SIGKILL");
-      // on Windows the fake encoder is toktx.cmd, so pids are [bun under cmd.exe, cmd.exe]. Bun ends its own children when
-      // a parent dies, before the optimizer can read EOF, and cmd.exe's child is out of reach: only what Bun owns (cmd.exe)
-      // is checked there. main has the same gap for a .cmd encoder
-      const owned = process.platform === "win32" ? pids.slice(1) : pids;
-      const ended = pids.length === 2 && await gone(owned), left = running(owned);
-      check("a sequencer killed outright (SIGKILL, no handler) takes its encoder and optimizer with it", ended, `still running: ${left.join(" ") || "none"}`);
-      for (const p of running(pids)) try { process.kill(p, "SIGKILL"); } catch { /* gone */ }
-    } finally { await S.stop(); sweep(named); }
+      // on Windows the fake encoder is toktx.cmd. Bun ends its own children when a parent dies, before the optimizer can read
+      // EOF, and cmd.exe's own child is out of reach: the optimizer and cmd.exe are checked there, not the fake under cmd.exe.
+      // main has the same gap for a .cmd encoder
+      const owned = process.platform === "win32" ? [optimizer, parent] : [encoder, optimizer];
+      const ended = encoder > 0 && await gone(owned), left = running(owned);
+      check(process.platform === "win32" ? "a sequencer killed outright (SIGKILL, no handler) takes its optimizer and the encoder's cmd.exe with it"
+        : "a sequencer killed outright (SIGKILL, no handler) takes its encoder and optimizer with it", ended, `still running: ${left.join(" ") || "none"}`);
+    } finally { await S.stop(); release(named); }
   }
 }
 
