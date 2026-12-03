@@ -130,7 +130,8 @@ export function ttsSection(host, onPaint = () => {}) {
       const { forgetVoice } = await import('./voicestore.js');
       await forgetVoice(id);
     }
-    if (id === _selected) { setTtsSource(null); setTtsEnabled(false); _selected = null; }
+    if (id === _loaded || (id === _selected && _loaded == null)) { setTtsSource(null); setTtsEnabled(false); _loaded = null; }
+    if (id === _selected) _selected = null;
     if (id === _swapTo) _swapTo = null;
     repaint();
   }

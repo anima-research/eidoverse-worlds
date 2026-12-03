@@ -189,6 +189,18 @@ for (const [name, st, wantNote, wantDim] of [
     offMid === false && onMid === true && tts.isTtsEnabled() && tts.ttsVoiceName() === 'ub', JSON.stringify({ offMid, onMid, on: tts.isTtsEnabled(), voice: tts.ttsVoiceName() }));
 }
 
+{ // #440 review minor 11: forgetting a voice that is only marked leaves the loaded voice loaded
+  await reset({ list: ['ka', 'kb'] });
+  localStorage.setItem('eido.tts.lastVoice', 'ka');
+  await tick(true); await flush(10);
+  await tick(false);
+  row('kb').click(); await flush();
+  row('kb').querySelector('.vl-x').click(); await flush(10);
+  await tick(true); await flush(10);
+  t('forget: removing a voice that was only marked keeps the loaded one, and a tick speaks with it at once',
+    tts.ttsAvailable() && tts.isTtsEnabled() && tts.ttsVoiceName() === 'ka' && loaded.length === 1, JSON.stringify({ voice: tts.ttsVoiceName(), on: tts.isTtsEnabled(), loaded }));
+}
+
 // ── G2-014: whatever load is running, an untick made during it is the last word ──
 {
   const handle = (name) => ({ getFile: async () => new File(['x'], name) });
