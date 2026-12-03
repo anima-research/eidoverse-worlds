@@ -14,14 +14,14 @@
 //   · the texel budget (1024², capTexels → toktx --resize); a size verdict carries its recipe (verdictStands)
 //   · a flagged fetch answered by the webp shadow is PROVISIONAL: no-cache, never immutable
 // A FAKE toktx (FAKE_TOKTX_MODE) covers the seams; the real encoder runs if present (a small source, then the 2048² budget). Sections 4-8 spawn the real
-// sequencer.
+// sequencer (up means OUR child: it echoes this run's WORLD_INSTANCE_NONCE).
 
-import { existsSync, mkdtempSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync, chmodSync } from "node:fs";
+import { existsSync, mkdtempSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync, chmodSync, statSync, realpathSync } from "node:fs";
 import { startServer as startServerIn } from "../harness/harness.ts";
-import { tryUntil, pause } from "../gate/wait.ts";
+import { tryUntil } from "../gate/wait.ts";
 import { engineCopy, scratch } from "../gate/common.ts";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { Document, NodeIO } from "@gltf-transform/core";
 import { PNG } from "pngjs";
 import { isStoreOriginal, isKtx2Variant, isServingArtifact, ktx2VariantPath, storeShadowsMissing, KTX2_SUFFIX,
@@ -108,13 +108,15 @@ console.log("\nthe store's KTX2 shadow (store-variants.ts, shared/ktx2.js):\n");
       [lodL("unsupported: skinned/avatar asset (skins)", toolsStamp(other)), lodL(`already light (981 verts < ${LOD_MIN_VERTS})`, "")].every((c) => verdictStands(c, LOD_RECIPE))
       && verdictStands("[optimize] ktx2: no convertible raster images (12ms) — keeping original", KTX2_RECIPE, other));
     const v0 = toolVersions();
+    // the name the contract gives a file: its own basename (bun.exe on Windows, so never a literal "bun:"), its real file's size and mtime
+    const encoderName = (f: string) => { const st = statSync(realpathSync(f)); return `${basename(f)}:${st.size}:${st.mtimeMs}`; };
     check("the digest moves with EVERY tool the CLI runs (gltf-transform, meshoptimizer, draco, sharp, the encoder binary)",
       Object.keys(v0).length >= 7 && Object.keys(v0).every((k) => toolsDigest({ ...v0, [k]: `${v0[k]}+1` }) !== toolsDigest(v0)), v0);
     check("…is canonical (key order does not matter) and delimited (a digest that extends this one is not it)",
       toolsDigest(Object.fromEntries(Object.entries(v0).reverse())) === toolsDigest(v0)
       && hasToolsStamp(`x ${toolsStamp()} y`) && !hasToolsStamp(`${toolsStamp()}0`), toolsDigest(v0));
     check("the encoder is named by basename + size + mtime of its real file, never by running it; absent → none",
-      toolVersions(null).encoder === "none" && /^bun(?:\.exe)?:\d+:[\d.]+$/.test(toolVersions(process.execPath).encoder), toolVersions(process.execPath).encoder);
+      toolVersions(null).encoder === "none" && toolVersions(process.execPath).encoder === encoderName(process.execPath), `${toolVersions(process.execPath).encoder} vs ${encoderName(process.execPath)}`);
   }
   check("a refusal under an OLDER recipe does not", !verdictStands(`[optimize] not smaller (1 -> 2, 3ms) ${recipeStamp("texel2048")} — keeping original`));
   check("…nor one whose stamp merely EXTENDS this recipe's (texel10240 is not texel1024): the match is delimited, never a prefix",
@@ -455,12 +457,19 @@ process.on("exit", cleanup);
 /** Spawn the sequencer with `extra` in its environment (the optimize subprocesses inherit it: how the fake encoder's mode
  *  reaches them). Returns the door, the log so far, and a stop. */
 async function startServer(extra: Record<string, string | undefined>, cwd?: string) {
-  const s = await startServerIn({ ...process.env, OPT_DIR: OPT, SKIP_OPT_SWEEP: undefined, JOIN_TOKEN: DOOR, WORLDS_DIR: mkdtempSync(join(tmpdir(), "ew-store-serve-")), EIDOVERSE_DIR: EMPTY_LIB, ...extra },
+  const nonce = crypto.randomUUID();   // only our child is handed it: a squatter on the port can't echo it
+  const s = await startServerIn({ ...process.env, OPT_DIR: OPT, SKIP_OPT_SWEEP: undefined, JOIN_TOKEN: DOOR, WORLD_INSTANCE_NONCE: nonce, WORLDS_DIR: mkdtempSync(join(tmpdir(), "ew-store-serve-")), EIDOVERSE_DIR: EMPTY_LIB, ...extra },
     LOGS, { from: 20000, ms: 15_000, cwd });
-  const proc = s.proc, PORT = s.port, up = !s.dead;
+  const proc = s.proc, PORT = s.port;
   live = proc;
   const read = (f: string) => { try { return readFileSync(f, "utf8"); } catch { return ""; } }, log = () => read(s.log) + read(s.log + ".err");
   const base = `http://127.0.0.1:${PORT}`;
+  // readiness is identity: up only when /version carries this run's nonce, so nothing below reaches a foreign listener.
+  // Asked until it answers, within a readiness bound (one slow answer is not a dead child, #381 bot review 15); a child
+  // that exits ends the wait
+  const version = s.dead ? null : (await tryUntil("the child's /version answers", () => proc.exitCode != null ? { exited: proc.exitCode }
+    : fetch(`${base}/version`, { signal: AbortSignal.timeout(1000) }).then((r) => r.json()), { ms: 15_000 })) ?? null;
+  const up = !s.dead && version?.instance === nonce;
   const get = async (rel: string, headers: Record<string, string> = {}) => {
     const res = await fetch(`${base}/library/${rel}`, { headers });
     return { status: res.status, cc: res.headers.get("cache-control") ?? "", etag: res.headers.get("etag") ?? "",
@@ -471,10 +480,15 @@ async function startServer(extra: Record<string, string | undefined>, cwd?: stri
     return { status: res.status, body: res.ok ? await res.json() : await res.text() };
   };
   const stop = async () => { try { proc.kill(); } catch { /* gone */ } live = null; await proc.exited; };
+  // the optimizer has nothing queued or running (/version's opt: upload.ts optStatus). Read it only once the work under
+  // test was queued: the boot sweeps queue their passes 5 s (the store) and 15 s (the library) after boot (upload.ts), so
+  // an idle optimizer before then means nothing has started yet, not that nothing more will be written
+  const drained = async () => (await tryUntil("the optimizer drains", () => fetch(`${base}/version`, { signal: AbortSignal.timeout(1000) }).then((r) => r.json())
+    .then((v) => v?.opt?.queued === 0 && v?.opt?.running === false), { ms: 40_000 })) !== undefined;
   // the key THIS child publishes — what a browser would use (assets.js)
-  const key = up ? keyFromVersion(await fetch(`${base}/version`).then((r) => r.json()).catch(() => null)) : null;
+  const key = up ? keyFromVersion(version) : null;
   const kill = (signal: NodeJS.Signals) => { try { proc.kill(signal); } catch { /* gone */ } };
-  return { up, PORT, base, get, upload, stop, kill, log, key };
+  return { up, PORT, base, get, upload, stop, drained, kill, log, key };
 }
 const same = (a: Uint8Array, b: Uint8Array) => a.length === b.length && a.every((v, i) => v === b[i]);
 const whichFile = (b: Uint8Array) => { try { return String(glbJson(b).nodes?.[0]?.name ?? "?").split("-")[0]; } catch { return "unparseable"; } };
@@ -483,7 +497,7 @@ const whichFile = (b: Uint8Array) => { try { return String(glbJson(b).nodes?.[0]
 console.log("\n  the real sequencer — an upload becomes a served variant:");
 {
   const S = await startServer({ KTX2_TOKTX: FAKE_TOKTX, FAKE_TOKTX_MODE: "ok" });
-  check("child server came up on its probed port", S.up, `:${S.PORT}`);
+  check("child server came up OWNED on its probed port (it echoes this run's nonce)", S.up, `:${S.PORT}`);
   if (S.up) {
     const glb = await fixtureGlb("uploaded", 2);
     const hash = hashOf(glb);
@@ -595,7 +609,7 @@ console.log("\n  the boot sweep — a stale size verdict is re-measured, a curre
     await within(() => existsSync(variant) && !existsSync(`${variant}.failed`), 40_000);
     check("the stale verdict was re-measured: its variant landed", existsSync(variant));
     check("…and the old verdict is gone (a landed variant retires it)", !existsSync(`${variant}.failed`));
-    await pause("The rows below check that nothing more is written in the next 1.5 seconds.", 1500);
+    check("(setup) the optimizer drained: every queued pass has run", await S.drained());   // G6-141: not a 1.5 s pause
     check("the current verdict stands: no variant, marker intact", !existsSync(ktx2VariantPath(join(STORE, `${hc}.glb`))) && existsSync(`${ktx2VariantPath(join(STORE, `${hc}.glb`))}.failed`));
     const flagged = await S.get(negotiate(`store/${hs}.glb`, S.key));
     check("…and the re-measured one now serves its variant", flagged.status === 200 && isKtx2Glb(flagged.bytes));
@@ -617,9 +631,11 @@ console.log("\n  no encoder on the box — exit 3, once, and no marker:");
     check("…no variant, no marker (environmental)", !existsSync(join(STORE, `${hash}.glb.ktx2.glb`)) && !existsSync(join(STORE, `${hash}.glb.ktx2.glb.failed`)));
     const glb2 = await fixtureGlb("noenc-upload", 1);
     const h2 = hashOf(glb2);
-    await S.upload(glb2, "noenc-upload");
-    await within(() => existsSync(join(STORE_MIN, `${h2}.glb`)) || existsSync(join(STORE_MIN, `${h2}.glb.failed`)), 30_000);
-    await pause("The rows below check that nothing more is written in the next 1.5 seconds.", 1500);
+    const up2 = await S.upload(glb2, "noenc-upload");
+    check("(setup) the later upload landed", up2.status === 200 && up2.body?.path === `store/${h2}.glb`, `${up2.status} ${JSON.stringify(up2.body)}`);
+    // its store-min pass ran: the upload WAS queued, so the rows below are about a pass that ran, not one that never did
+    check("(setup) the upload's store-min pass ran (its shadow or verdict appeared)", await within(() => existsSync(join(STORE_MIN, `${h2}.glb`)) || existsSync(join(STORE_MIN, `${h2}.glb.failed`)), 30_000));
+    check("(setup) the optimizer drained: the upload's passes have all run", await S.drained());   // G6-141: not a 1.5 s pause
     const noEncoderLines = S.log().split("\n").filter((l) => l.includes("no encoder")).length;
     check("a later upload does not re-spawn an exit-3 pass — ktx2Skip held (the line appears exactly once)", noEncoderLines === 1, `${noEncoderLines} line(s)`);
     check("…and got no marker either", !existsSync(join(STORE, `${h2}.glb.ktx2.glb.failed`)));
