@@ -986,6 +986,17 @@ try {
       check("MM87 the rotate tool's right-click menu offers individual origins, and picking it turns it on", menuPick?.row === true && menuPick?.on === true, menuPick);
       await groupTurn("MM88 …and with it on, the same turn turns each in place about its own origin", true);
       await page(`(await import('/lib/edit/build.js')).setOwnOrigins?.(false); return true;`);
+      const scansFollower = (rotSpace: string, own: boolean) => page(`const b = await import('/lib/edit/build.js'); b.setTool('rotate'); b.setSpace('rotate', '${rotSpace}'); b.setOwnOrigins(${own});
+        (await import('/lib/edit/selection.js')).set(['mm-chair', 'mm-plat']);
+        const w = await import('/lib/world.js'), bus = (await import('/lib/base.js')).bus, get = w.entities.get, seen = [];
+        w.entities.get = function (id) { seen.push(id); return get.call(this, id); };
+        try { bus.emit('grip-edit'); } finally { w.entities.get = get; }
+        return { plat: seen.includes('mm-plat'), attached: globalThis.__gizmo?.().attached ?? null };`);
+      const scanWorld = await scansFollower("world", false), scanObject = await scansFollower("object", false), scanOwn = await scansFollower("world", true);
+      check("MM89 the gizmo looks for a shared centre only for a world-axes turn without individual origins: it looks the platform up then, not under object axes or individual origins",
+        scanWorld?.plat === true && scanObject?.plat === false && scanOwn?.plat === false && scanObject?.attached === NODE.get("mm-chair") && scanOwn?.attached === NODE.get("mm-chair"),
+        { scanWorld, scanObject, scanOwn });
+      await page(`const b = await import('/lib/edit/build.js'); b.setSpace('rotate', 'world'); b.setOwnOrigins(false); b.setTool('move'); return true;`);
       // a click that never travels acts on the pressed thing, not on the ancestor that would have led its drag (the cold read, `3`)
       const clickRow = async (label: string, sel: string[], shift: boolean, want: string[]) => {
         await frame("mm-desk", 3);

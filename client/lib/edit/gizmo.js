@@ -73,6 +73,7 @@ const editable = MM.takes;
  *  moves one thing's pivot: always the first's. */
 const target = (tool) => { const id = sceneSelected(); return id && MM.leadOf(id, tool); };
 function groupAbout(id) {
+  if (getSpace('rotate') !== 'world' || getOwnOrigins()) return null;
   const f = MM.followersOf(id, (x) => editable(x, 'rotate'));
   return f.ids.length && 1 + f.ids.length <= MM.MAX_GROUP ? MM.turnAbout(id, f.ids, getSpace('rotate'), getOwnOrigins()) : null;
 }
