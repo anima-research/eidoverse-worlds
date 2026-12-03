@@ -200,7 +200,14 @@ export async function sfuMic(on = true) {
   return sfuPublish();
 }
 
-async function sfuPublish() {
+/** The synth stand-in for a mic that could not be opened, published again from the synth provider (its generator was
+ *  rebuilt). The mic stays wanted and the device is not asked for. A no-op unless the published lane is synthetic. */
+export async function sfuRepublishSynth() {
+  if (!pc || !micStream?.synthetic) return;
+  return sfuPublish({ synthOnly: true });
+}
+
+async function sfuPublish({ synthOnly = false } = {}) {
   if (!pc) return;
   while (micPending) {
     if (micPendingPc === pc) return micPending;
@@ -211,7 +218,7 @@ async function sfuPublish() {
   micPending = (async () => {
     const { voiceSource } = await import('./voicesource.js');
     const asked = wantMic;
-    const raw = await voiceSource({ micWanted: asked });
+    const raw = await voiceSource({ micWanted: asked && !synthOnly });
     if (myPc !== pc) {
       why('publish', 'pc superseded during acquisition — dropping this publish');
       for (const t of raw?.getTracks?.() ?? []) { try { t.stop(); } catch { } }
