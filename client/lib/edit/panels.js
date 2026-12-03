@@ -86,8 +86,11 @@ export function openWorldCard(key) {
   if (key) openEnvCard(key);
   if (buildFolds.world) buildFolds.world = false;
   selectWorld(key);
+  if (key) scrollToEnvCard(key);   // as the Hierarchy's environment row does (G2-067)
 }
 const openEnvCard = (key) => { const g = `c:${key}`; if (!isOpen(WORLD_ID, g)) toggleFold(WORLD_ID, g); };
+/** After the repaint, the world card's header for `key` scrolled into view. */
+const scrollToEnvCard = (key) => { const title = schemaFor(WORLD_ID)?.sections?.list?.find((x) => x.key === key)?.title ?? key; requestAnimationFrame(() => cardHeader(title)?.scrollIntoView?.({ block: 'nearest' })); };
 const cardHeader = (title) => [...document.querySelectorAll('[data-frame="inspector"] .sp-group')].find((b) => b.textContent.replace(/^[▸▾]\s*/, '').trim().startsWith(title));
 function selectWorld(env = null) {
   arming = null; armingRef = null;
@@ -299,7 +302,7 @@ function hierarchyDispatch(action, payload, _field, opts = {}) {
       const env = String(payload ?? '').startsWith('env:') ? String(payload).slice(4) : null;
       if (env) openEnvCard(env);
       selectWorld(env);
-      if (env) { const title = schemaFor(WORLD_ID)?.sections?.list?.find((x) => x.key === env)?.title ?? env; requestAnimationFrame(() => cardHeader(title)?.scrollIntoView?.({ block: 'nearest' })); }
+      if (env) scrollToEnvCard(env);
       return;
     }
     case 'envdel': removeEnv(String(payload ?? '').slice(4)); return;
@@ -514,7 +517,7 @@ function worldFields() {
     { t: 'info', label: 'name', value: worldName(), hint: 'the world itself: its sky, weather, ground and grass are its components' },
     { t: 'info', label: 'id', value: WORLD_ID, dim: true, hint: 'the world entity\'s permanent id: agents and scripts name it @world' },
   ];
-  if (mayShape() === false) f.push({ t: 'info', label: '', value: mayGround() === false ? 'shaping the world is the owner\'s — read-only for you' : 'the sky, weather and grass are the owner\'s — read-only for you; the ground is yours to shape' });
+  if (mayShape() === false) f.push({ t: 'info', label: '', value: mayGround() === false ? 'shaping the world needs editWorld (an owner\'s; an owner can grant it to a role), and the ground needs build — read-only for you' : 'the sky, weather and grass need editWorld (an owner\'s; an owner can grant it to a role) — read-only for you; the ground is yours to shape' });
   pushCards(f, schema, WORLD_ID);
   if (!state.st.terrain) {
     const at = f.findIndex((x) => x.t === 'info' && /no terrain authored/.test(String(x.value ?? '')));
@@ -560,7 +563,7 @@ const enabledBox = (id) => { const on = state.st.entities[id]?.disabled !== true
 let lastAway = null;
 const idHandle = (id) => handleOf(id, Object.keys(state.st.entities ?? {}).filter((k) => k !== WORLD_ID));
 const idHandleRow = (id) => ({ t: 'btn', k: 'copyid', label: `#${idHandle(id)}`, bar: true, deskOnly: true, cls: 'sp-iconbtn sp-handle',
-  hint: `#${idHandle(id)} is its id (${id}), the one agents and the log use. It is permanent, minted by the world, and can't be renamed: the name is its label. Click to copy the full id.` });
+  hint: `#${idHandle(id)} is a short form of its id (${id}), the one agents and the log use; the short form can grow as things are added. The id is permanent, minted by the world, and can't be renamed: the name is its label. Click to copy the full id.` });
 function inspectorFields() {
   if (worldSel()) return worldFields();
   const id = sceneSelected();
@@ -902,13 +905,13 @@ function worldBuildFields() {
   const f = [
     { t: 'group', k: 'world', label: 'World', open: !buildFolds.world },
     worldRowFields(),
-    ...(owner ? [] : [{ t: 'info', label: '', value: builder ? 'the sky, grass and weather are the owner\'s — read-only for you; the ground is yours to shape' : 'shaping the world is the owner\'s — these are read-only for you' }]),
+    ...(owner ? [] : [{ t: 'info', label: '', value: builder ? 'the sky, grass and weather need editWorld (an owner\'s; an owner can grant it to a role) — read-only for you; the ground is yours to shape' : 'shaping the world needs editWorld (an owner\'s; an owner can grant it to a role), and the ground needs build — these are read-only for you' }]),
     ...(owner || builder ? envRows().filter((r) => r.actions.length).map((r) => ({ t: 'btn', k: `envdel-${r.id.slice(4)}`, label: `✕ remove ${r.label.toLowerCase()}`, icon: r.icon, hint: `remove: ${ENV.find((e) => e.key === r.id.slice(4))?.gone} (Ctrl+Z brings it back)` })) : []),
     { t: 'info', label: 'sky', value: ch.sky ? `${ch.sky} — a pick replaces the sky; the weather stays` : 'custom — a pick replaces the sky; the weather stays' },
     { t: 'tiles', k: 'wsky', value: ch.sky, empty: 'this world serves no sky presets (defs/sky/_presets.json)', options: names(skyPresets).map((n) => ({ v: n, label: n, hint: `the sky at ${skyPresets[n].hours ?? '?'}h${skyPresets[n].clouds ? `, ${skyPresets[n].clouds}` : ''}` })), ...ro },
     { t: 'info', label: 'ground', value: 'shape and colour — each pick changes only its own dial' },
     { t: 'tiles', k: 'wshape', value: ch.shape, empty: 'this world serves no ground palette (defs/ground/_palette.json)', options: names(groundPal?.shapes).map((n) => ({ v: n, label: n, hint: `${groundPal.shapes[n]} m of relief` })), ...rg },
-    { t: 'tiles', k: 'wtint', value: ch.tint, options: names(groundPal?.tints).map((n) => ({ v: n, label: n, hint: `${groundPal.tints[n].layer} ground, grass to match` })), ...rg },
+    { t: 'tiles', k: 'wtint', value: ch.tint, options: names(groundPal?.tints).map((n) => ({ v: n, label: n, hint: `${groundPal.tints[n].layer} ground; blade grass planted after this matches (${owner ? 'replant to recolour what grows' : 'replanting, which needs editWorld, recolours what grows'})` })), ...rg },
     { t: 'info', label: 'grass', value: ch.plant ? `${ch.plant} growing` : state.st.grass ? 'something the palette does not name is growing' : 'nothing growing' },
     { t: 'tiles', k: 'wplant', value: ch.plant, options: [...names(groundPal?.plantings).map((n) => ({ v: n, label: n, hint: 'plant it (replaces what grows now)' })), ...(groundPal ? [{ v: '@mow', label: 'mow', hint: 'clear the field' }] : [])], ...ro },
     { t: 'info', label: 'weather', value: state.st.sky?.forecast ? 'a forecast governs — a pick holds until its next change' : 'a pick sets it' },

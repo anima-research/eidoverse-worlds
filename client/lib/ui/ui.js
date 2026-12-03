@@ -51,13 +51,14 @@ function dismiss(key) {
 }
 const groups = new Map(), quiet = new Set();
 export function errorToast(context, message) {
-  const m = /\bfetch (\S+): (\d{3})\b/.exec(String(message));
+  // `net`: a load that got no answer (assets.js fetchBytes); any other network error toasts in its own words (G2-048)
+  const m = /\bfetch (.+?): (\d{3}|net)\b/.exec(String(message));   // a path may hold a space ("garden chair.glb")
   if (!m) { toast(`${context}: ${message}`, 'err'); return; }
   const kind = `fetch-${m[2]}`;
   console.warn(`[load] ${context}: ${message}`);
   if (quiet.has(kind)) return;
   const g = groups.get(kind) ?? { things: new Set() }; groups.set(kind, g); g.things.add(String(context));
-  const n = g.things.size, why = m[2] === '404' ? 'not on this server' : `the server answered ${m[2]}`;
+  const n = g.things.size, why = m[2] === 'net' ? 'no answer from the network' : m[2] === '404' ? 'not on this server' : `the server answered ${m[2]}`;
   const text = `${n} thing${n === 1 ? '' : 's'} couldn't load (${why}) — the list is in the console`;
   const live = g.key && liveToasts.get(g.key);
   if (live) { live.node.firstChild.textContent = text; clearTimeout(live.timer); live.timer = setTimeout(() => dismiss(g.key), 9000); return; }
@@ -414,8 +415,8 @@ export function buildHelp() {
       ${(h.sections ?? []).map((x) => `<h2>${x.h}</h2><p class="sub">${x.html}</p>`).join('')}`}
       <h2>Your layout</h2>
       <p class="sub">Every panel moves and resizes, and where you put it is
-        remembered. <kbd>Alt</kbd>+drag moves a panel from anywhere on it. The
-        🔓 in the corner locks the layout once you like it.
+        remembered. <kbd>Alt</kbd>+drag moves a panel from anywhere on it. Once
+        you like it, lock it in the ∃ menu: Panels ▸ layout unlocked.
         <button id="help-reset" style="margin-left:6px">reset layout</button></p>`;
     s.querySelector('.close-x').onclick = () => closeOverlay(el.help);
     s.querySelector('#help-reset').onclick = () => { resetHudLayout(); closeOverlay(el.help); };

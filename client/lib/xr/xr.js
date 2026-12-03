@@ -6,7 +6,7 @@ import { withXREyes } from './xrpass.js';
 import { installDualWarm } from './xrwarm.js';
 import { makeEntryEffects, handleEntryFailure } from './xr_entry_effects.js';
 import { installEntryClock } from './xr_frame_clock.js';
-import { CONFIG, report, bus, tee, wornNameOf } from '../base.js';
+import { CONFIG, report, bus, tee } from '../base.js';
 import { frameDebug } from '../render/frameloop.js';
 import { resetFingers, xrBodyDebug } from './xrbody.js';
 import { stroke, fillPath } from '../ui/icons.js';
@@ -812,11 +812,12 @@ export function updateXR(dtSec = 1 / 72) {
       const hid = xrPanelsHideToggle(); haptic('left', 0.3, 20); haptic('right', 0.3, 20); tee(`[xr] panels ${hid ? 'hidden' : 'shown'} (B/Y)`);
     }
     menuBtnWas = by; }
+  const ringOpenAtStart = radialOpen;   // a grip that closes the ring this frame is spent: it must not also grab
+  let ry = 0;   // the right stick's Y: it scrolls the panel under the right laser (the pointer loop below)
   if (R) {
     const rx = dead(pickAxis(R.axes[2], R.axes[0]));
-    const ry = dead(pickAxis(R.axes[3], R.axes[1]));
+    ry = dead(pickAxis(R.axes[3], R.axes[1]));
     const pressed = !!R.buttons[3]?.pressed;
-    const ringOpenAtStart = radialOpen;
     const gripNow = !!R.buttons[1]?.pressed;
     const trigNow = !!R.buttons[0]?.pressed;
     const magNow = Math.hypot(rx, ry);
@@ -855,11 +856,14 @@ export function updateXR(dtSec = 1 / 72) {
     } else if (Math.abs(rx) < 0.3) snapState.cooling = false;
     stickPressWas = pressed;
     if (xrIntent.fwd || xrIntent.strafe || turnMag || pressed) markActive();
-
+  }
+  {
     const eye = renderer.xr.getCamera();
     for (const side of ['right', 'left']) {
       const G = side === 'right' ? R : L; const hand = hands[side];
-      if (!G || !hand) { panelPress[side] = null; sticky[side] = null; dwells[side].reset(); if (hand) { hand.laser.visible = false; hideSurfaceDot(hand.dot); } continue; }
+      if (!G || !hand) { panelPress[side] = null; sticky[side] = null; dwells[side].reset(); if (hand) { hand.laser.visible = false; hideSurfaceDot(hand.dot); }
+        if (held?.hand === side) releaseGrab(); if (resizing?.hand === side) endResize();
+        continue; }
       const grip = !!G.buttons[1]?.pressed, trig = !!G.buttons[0]?.pressed;
       const aim = steerAim(hand, dtSec ?? 1 / 72);
       const { ray, panel: panelAt, plate } = stickTo(side, aim, eye, !panelPress[side] && held?.hand !== side && resizing?.hand !== side);

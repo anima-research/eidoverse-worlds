@@ -5,14 +5,13 @@ import { MAX_WATER, MAX_AIR, mediumAt } from '../../../shared/water.js';
 import { zonesOf, waterVolumes, physicsVolumesOf, speedFactorAt, zoneChangeTouches, foldOfView, fogSlots, worldLevelAt, lookOf, lookChangeTouches, waterBox, headingOf } from '../../../shared/zone.js';
 import { worldPose } from '../../../shared/protocol/simlayer.js';
 import { levelWaterInfo, surfaceHeightAt, waterAt as levelWaterAt, showUnderside } from '../water.js';
+import { serverNow } from '../serverclock.js';
 let hideSkyForWater = (_on) => {};
 export function setSkyHider(fn) { hideSkyForWater = typeof fn === 'function' ? fn : () => {}; }
 const { uniform, uniformArray, positionWorld, cameraPosition, output, Fn, Loop, If, Break, Continue, float, int, bool, vec2, vec3, vec4,
   array, select, min, max, exp, exp2, distance, all } = TSL;
 let objects = () => new Map();
 export function setWaterObjects(fn) { objects = fn; }
-let serverNow = () => Date.now();
-export function setWaterClock(fn) { serverNow = fn; }
 const waters = [], airs = [], airMasks = [], surfaces = [];
 let zonesNow = { bodies: [], exclusions: [] }, volumesNow = { waters: [], airs: [] }, physicsNow = [];
 const clock = uniform(0), waterCount = uniform(0,'int'), airCount = uniform(0,'int');

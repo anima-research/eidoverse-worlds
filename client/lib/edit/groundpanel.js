@@ -7,7 +7,7 @@ import { selectRow, btn, btnRow } from './rows.js';
 import { paletteDefaults, terrainArgs, grassArgs } from '../../../shared/grounddefs.js';
 import { state, onWorldChange } from '../state.js';
 import { stateLines } from '../ui/statelines.js';
-import { getGrassQuality, getGrassShed, getGrassDensity } from '../terrain.js';
+import { getGrassQuality, getGrassShed, getGrassDensity, getGrassApplied } from '../terrain.js';
 
 const st = { tint: null, shape: null, seed: 7, density: null, grass: false, plant: null, height: null };
 let offNow = null, offBudget = null;
@@ -85,7 +85,16 @@ export function paintGround(body) {
       let you = null;
       if (g && !g.clear) {
         const cap = getGrassQuality(), shed = getGrassShed(), eff = getGrassDensity();
+        const rep = getGrassApplied();   // what the renderer applied, not only the requested factor (G2-028; skypanel's row reads the same)
         if (cap === 'off') you = 'no grass drawn (your grass⚙ is off)';
+        // no field yet (the world names grass, the grow hasn't built it): nothing is drawn, so never "drawing ×n"
+        else if (eff < 1 && !rep.field) you = `grass density set to ×${+eff.toFixed(2)} (grass isn't built yet)`;
+        else if (eff < 1 && rep.status !== 'applied') {
+          const ask = `grass density set to ×${+eff.toFixed(2)}`;
+          you = rep.status === 'partial' ? `${ask} (applied to some grass patches only)`
+            : rep.status === 'unknown' ? `${ask} (actual density unavailable)`
+              : `${ask}, but the grass isn't drawing at that density`;
+        }
         else if (eff < 1) you = `drawing ×${+eff.toFixed(2)} of it (${shed < 1 ? `auto governor ×${+shed.toFixed(2)}` : ''}${shed < 1 && cap !== 'full' ? ', ' : ''}${cap !== 'full' ? `your grass⚙ ${cap}` : ''})`;
       }
       lines.set(world, you);

@@ -1,4 +1,4 @@
-import { updateWater, updateWaterView, setWaterObjects, setWaterClock, setSkyHider, waterDebug, applyEnvLight } from './lib/realize/watervolumes.js';
+import { updateWater, updateWaterView, setWaterObjects, setSkyHider, waterDebug, applyEnvLight } from './lib/realize/watervolumes.js';
 
 import { say } from './lib/net.js';
 import { updateHelm, helmHull } from './lib/player/vehicles.js';
@@ -10,7 +10,7 @@ import { versionReady } from './lib/version.js';
 import { makeAvatar, makeCapsuleAvatar, ANIM_ORDER } from './lib/avatar/avatar.js';
 import { contributeThumbnail } from './lib/avatar/avatar-thumbnail.js';
 import { updateSky, updateAutoSystems, skyArgs, setCloudQuality, hideSkyForWater } from './lib/sky/sky.js';
-import { setSkyArgsSource, entities, buildsPending, anyBuildsPending, avatarMounts, roleOf, worldHasOwner, bagOf, bags, seatSocket, socketsOn, currentTerrainArgs, terrainEditBase, noteTerrainSent, terrainPending } from './lib/world.js';
+import { entities, buildsPending, anyBuildsPending, avatarMounts, roleOf, worldHasOwner, bagOf, bags, seatSocket, socketsOn, currentTerrainArgs, terrainEditBase, noteTerrainSent, terrainPending } from './lib/world.js';
 import { presence } from './lib/ui/presence.js';
 import { initWorldQuad } from './lib/xr/worldquad.js';
 import { foldParity } from './lib/debug/parity.js';
@@ -123,12 +123,10 @@ import { deriveLandmarks, debugMarkers, landmarkWorld } from './lib/avatar/landm
 import { measureChain, solveChain } from './lib/avatar/reachbone.js';
 import { canonicalPoint } from '../shared/contact.js';
 import { initReachNet, setMyReach, clearMyReach } from './lib/player/reachnet.js';
-import { foldedIn } from '../shared/wingpresence.js';
-import { readBodyMode } from '../shared/bodymode.js';
 import { isOwner } from '../shared/protocol/roles.js';
 import { DEFAULT_BODY } from '../shared/avatardefs.js';
-import { standingYFromLyingRoot } from './lib/getup.js';
 import { holdHeightUntilSolid } from './lib/arrivalhold.js';
+import { restoreMyBody } from './lib/player/restore.js';
 
 if (CONFIG.params.has('mintthumbs')) {
   await (await import('./lib/debug/portraits.js')).mintThumbnails();
@@ -136,7 +134,6 @@ if (CONFIG.params.has('mintthumbs')) {
 
 const isViewer = CONFIG.spectate || CONFIG.renderer;
 
-setSkyArgsSource(skyArgs);
 setResidencyFocus(() => myState?.pos ?? null);
 setSnapReadiness(async (follow) => {
   const r = residencyDebug(), warm = warmStats();
@@ -309,20 +306,7 @@ wireNet({
   myState,
   me: () => getMe(),
   myVoice: () => ({ mic: micLive(), hear: earOn() }),
-  onRestore: (r) => {
-    // a remembered pose can carry null (JSON has no NaN): only finite numbers are a place; anything else is the origin
-    const fin = (v, fb = 0) => (Number.isFinite(v) ? v : fb);
-    restoredPosition = true;
-    holdHeightUntilSolid();
-    myState.q = r.q; myState.locomotion = r.locomotion;
-    myState.pos.set(fin(r.p[0]), fin(r.p[1]), fin(r.p[2]));
-    myState.yaw = r.yaw ?? 0;
-    setCamYaw(myState.yaw + Math.PI);
-    { const m = readBodyMode(r); if (m === 'sit' || m === 'lie') setPosture(m); }
-    if (r.clip === 'ragdoll') { myState.pos.y = standingYFromLyingRoot(fin(r.p[1]), { floor: r.floor, scale: r.scale }); return; }
-    if (r.pose) myState.pose = r.pose;
-    setFolded(foldedIn(r) === true);
-  },
+  onRestore: (r) => { restoredPosition = true; restoreMyBody(r, { myState, setCamYaw, setPosture, setFolded, holdHeightUntilSolid }); },
   onSnapshotDone: () => {},
 });
 
@@ -430,7 +414,6 @@ registerSystem('rig', (dt, t, now) => updateRig(now));
 registerSystem('sounds', () => tickSounds(), { every: 2 });
 setWaterObjects(() => entities);
 setClimbObjects(() => entities);
-setWaterClock(serverNow);
 setSkyHider(hideSkyForWater);
 registerSystem('water', updateWater);
 registerSystem('me-drive', (dt) => {

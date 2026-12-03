@@ -1,5 +1,5 @@
 import { CONFIG, setName, setToken } from '../base.js';
-import { paint, escapeHtml } from './markup.js';
+import { escapeHtml } from './markup.js';
 import { closeOverlay, el, openOverlay, sheet } from './ui.js';
 const $ = (id) => document.getElementById(id);
 

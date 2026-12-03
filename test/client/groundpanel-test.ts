@@ -19,8 +19,11 @@ mock.module(L + "world.js", () => ({ currentTerrainArgs: () => null, terrainEdit
 mock.module(L + "defs.js", () => ({ defsRegistry: async () => reg }));
 mock.module(L + "edit/writes.js", () => ({ send: async (r: any) => { sent.push(r); return { ok: true }; } }));
 mock.module(L + "ui/ui.js", () => ({ flashHint: (s: string) => hints.push(s) }));
-mock.module(L + "state.js", () => ({ state: { st: { entities: {} } }, onWorldChange: () => () => {} }));
-mock.module(L + "terrain.js", () => ({ getGrassQuality: () => "high", getGrassShed: () => 0, getGrassDensity: () => 1 }));
+const world: any = { st: { entities: {} } };
+mock.module(L + "state.js", () => ({ state: world, onWorldChange: () => () => {} }));
+const draw: any = { quality: "high", shed: 0, eff: 1, applied: { field: false, status: "no-field", strokes: [] } };
+mock.module(L + "terrain.js", () => ({ getGrassQuality: () => draw.quality, getGrassShed: () => draw.shed, getGrassDensity: () => draw.eff,
+  getGrassApplied: () => draw.applied }));
 (globalThis as any).fetch = async () => new Response("null", { status: 404 });
 const { paintGround } = await import(L + "edit/groundpanel.js");
 const settle = async () => { for (let i = 0; i < 30; i++) await Promise.resolve(); await pause("one macrotask: the defs promise and the paint behind it", 0); };
@@ -42,6 +45,39 @@ for (const drop of ["grassHeight", "grassDensity"]) {
   grow?.click(); await settle();
   check("a6 grow with no planting sends nothing (never a delete)", !sent.some((r) => r.verb === "delete"), JSON.stringify(sent));
   b.remove();
+}
+// G2-028: the "you:" line reads what the renderer applied (getGrassApplied), not only the requested factor
+{
+  world.st = { entities: {}, grass: { kind: "blades", density: 1 } };
+  Object.assign(draw, { quality: "low", shed: 1, eff: 0.5 });
+  for (const status of ["applied", "unavailable", "partial", "unknown"]) {
+    draw.applied = { field: true, status, requested: 0.5, strokes: status === "applied" ? [] : [{ stroke: "stroke 0", ok: false }] };
+    const b = await mount(PAL);
+    const you = b.querySelector(".state-you")?.textContent ?? "";
+    if (status === "applied") check("G2-028 control: an applied ×0.5 reads as drawing ×0.5", /drawing ×0\.5/.test(you), you);
+    else if (status === "unavailable") check("G2-028 an unapplied ×0.5 does not claim to draw ×0.5, and says so", !/drawing ×0\.5/.test(you) && /×0\.5, but the grass isn't drawing at that density/.test(you), you);
+    // partial: some strokes took it; unknown: the field can't say. Neither is "isn't drawing at that density"
+    else check(`G2-028 ${status}: its own words`, /×0\.5/.test(you) && (status === "partial" ? /applied to some grass patches only/ : /actual density unavailable/).test(you) && !/isn't drawing/.test(you), you);
+    b.remove();
+  }
+  // bot 30: a partial field's other strokes may hold a dial whose count didn't match, so nothing says what they draw
+  {
+    draw.applied = { field: true, status: "partial", requested: 0.5, strokes: [{ stroke: "stroke 0", ok: true }, { stroke: "stroke 1", ok: false }] };
+    const b = await mount(PAL);
+    const you = b.querySelector(".state-you")?.textContent ?? "";
+    check("bot 30 partial: some grass patches only, not 'full density'", /grass density set to ×0\.5 \(applied to some grass patches only\)/.test(you) && !/full density|as built/.test(you), you);
+    b.remove();
+  }
+  // bot 29: grass in the world but no field built yet (a grow in flight): it says so, not "drawing ×0.5"
+  {
+    draw.applied = { field: false, status: "no-field", requested: 0.5, strokes: [] };
+    const b = await mount(PAL);
+    const you = b.querySelector(".state-you")?.textContent ?? "";
+    check("bot 29 no field yet: set to ×0.5, grass isn't built yet, not 'drawing'", /grass density set to ×0\.5 \(grass isn't built yet\)/.test(you) && !/drawing/.test(you), you);
+    b.remove();
+  }
+  Object.assign(draw, { quality: "high", shed: 0, eff: 1, applied: { field: false, status: "no-field", strokes: [] } });
+  world.st = { entities: {} };
 }
 // control: the real palette grows a grass set
 {

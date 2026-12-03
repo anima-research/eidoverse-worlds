@@ -90,6 +90,11 @@ export class AmmoRagdoll extends BodyEngineBase {
   constructor(avatar, lean = null, rest = null, seedVel = null) {
     super(avatar);
     if (!AMMO) throw new Error('ammodoll: wasm not ready — ensureAmmo() first');
+    try { this._build(avatar, lean, rest, seedVel); } catch (e) { this.dispose(); throw e; }
+  }
+
+  /** The constructor's body: the world, the bodies, the joints, the dressing, the drive table. */
+  _build(avatar, lean, rest, seedVel) {
     this.pins = new Map();
     this._pinCons = new Map();
     this.maxW = Infinity;
@@ -201,7 +206,7 @@ export class AmmoRagdoll extends BodyEngineBase {
 
     this._statics = [];
     const addStatic = (halfX, halfY, halfZ, pos, quat, friction) =>
-      addStaticShape(keep(new AMMO.btBoxShape(new AMMO.btVector3(halfX, halfY, halfZ))), pos, quat, friction);
+      addStaticShape(keep(new AMMO.btBoxShape(keep(new AMMO.btVector3(halfX, halfY, halfZ)))), pos, quat, friction);
     const addStaticShape = (shape, pos, quat, friction) => {
       _bt1.setIdentity();
       _bv1.setValue(pos.x, pos.y, pos.z); _bt1.setOrigin(_bv1);
@@ -328,7 +333,7 @@ export class AmmoRagdoll extends BodyEngineBase {
     const mkBody = (mass, originLive, orient, boxes, isFinger) => {
       const compound = keep(new AMMO.btCompoundShape());
       for (const bx of boxes) {
-        const shape = keep(new AMMO.btBoxShape(new AMMO.btVector3(bx.he.x, bx.he.y, bx.he.z)));
+        const shape = keep(new AMMO.btBoxShape(keep(new AMMO.btVector3(bx.he.x, bx.he.y, bx.he.z))));
         _bt1.setIdentity();
         _bv1.setValue(bx.t.x, bx.t.y, bx.t.z); _bt1.setOrigin(_bv1);
         _bq1.setValue(bx.q.x, bx.q.y, bx.q.z, bx.q.w); _bt1.setRotation(_bq1);
@@ -1143,24 +1148,28 @@ export class AmmoRagdoll extends BodyEngineBase {
     if (this._freed) return;
     this._freed = true;
     this.done = true;
-    this.avatar?._releaseHair?.({ adopt: true });
-    try {
-      for (const c of this._constraints) this.world.removeConstraint(c);
-      for (const [, pin] of this._pinCons) this.world.removeConstraint(pin.con);
-      for (const b of this._bodies) this.world.removeRigidBody(b);
-      for (const b of this._statics) this.world.removeRigidBody(b);
-    } catch { }
-    for (let i = this._refs.length - 1; i >= 0; i--) {
-      try { AMMO.destroy(this._refs[i]); } catch { }
+    try { this.avatar?._releaseHair?.({ adopt: true }); } catch (e) { console.warn('[ammodoll] hair hand-back failed', e); }
+    if (this.world) {
+      try {
+        for (const c of this._constraints ?? []) this.world.removeConstraint(c);
+        for (const [, pin] of this._pinCons ?? []) this.world.removeConstraint(pin.con);
+        for (const b of this._bodies ?? []) this.world.removeRigidBody(b);
+        for (const b of this._statics ?? []) this.world.removeRigidBody(b);
+      } catch { }
     }
-    this._refs.length = 0;
-    this._constraints.length = 0;
-    this._bodies.length = 0;
-    this._cores.length = 0;
-    this._statics.length = 0;
-    this.segs.clear();
-    this._pinCons.clear();
-    this.pins.clear();
+    const refs = this._refs ?? [];
+    for (let i = refs.length - 1; i >= 0; i--) {
+      try { AMMO.destroy(refs[i]); } catch { /* already gone */ }
+    }
+    // `?.`: a constructor that threw partway disposes a doll that never made some of these
+    refs.length = 0;
+    if (this._constraints) this._constraints.length = 0;
+    if (this._bodies) this._bodies.length = 0;
+    if (this._cores) this._cores.length = 0;
+    if (this._statics) this._statics.length = 0;
+    this.segs?.clear();
+    this._pinCons?.clear();
+    this.pins?.clear();
     this.world = null;
   }
 }

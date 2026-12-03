@@ -3,7 +3,6 @@
 import { noWorldUrl } from "../harness/no-world.ts";
 import { FOLD_RELEASED, WING_NAMES } from "../../shared/flightbody.js";
 import { join } from "node:path";
-import { readFileSync } from "node:fs";
 import { helloOf } from "../../shared/protocol/hello.js";
 
 const part = process.argv.includes("--part") ? process.argv[process.argv.indexOf("--part") + 1] : "wire";
@@ -103,6 +102,15 @@ async function wirePart() {
   }
   { const got: boolean[] = []; onRestore({ p: [0, 0, 0], yaw: 0, clip: "idle", wingsFolded: true }, (v: boolean) => got.push(v));
     check("an older restore's boolean wingsFolded restores the fold", got.at(-1) === true); }
+  { const st: any = { pos: { y: 0, set() {} } }, pose = { head: [0, 0, 0, 1] };
+    require("../../client/lib/player/restore.js").restoreMyBody({ p: [0, 0, 0], yaw: 0, clip: "idle", pose }, { myState: st, setCamYaw() {}, setPosture() {}, holdHeightUntilSolid() {}, setFolded() {} });
+    check("a restore's enacted pose is put back on my body", st.pose === pose, JSON.stringify(st.pose)); }
+  // restore.js is pure, so its one wire is main.js handing net.js's onRestore to it, with every dep it destructures
+  // (whole-line comments dropped first: a commented-out call must not stand in for the live one, bot #391 33)
+  { const src: string = require("node:fs").readFileSync(join(import.meta.dir, "..", "..", "client", "main.js"), "utf8").replace(/^\s*\/\/.*$/gm, "");
+    const m = /onRestore:\s*\(r\)\s*=>\s*\{[^}]*\brestoreMyBody\(r,\s*\{([^}]*)\}\s*\)/.exec(src);
+    const deps = (m?.[1] ?? "").split(",").map((s) => s.trim()).filter(Boolean).sort();
+    check("client/main.js's onRestore calls restoreMyBody(r, {…}) with all five of its deps", eq(deps, ["holdHeightUntilSolid", "myState", "setCamYaw", "setFolded", "setPosture"]), JSON.stringify(m ? deps : "no onRestore → restoreMyBody call in main.js")); }
 
   console.log("\nWINGS: POSTURE IS NOT PROPULSION");
   const ag: any = new WorldAgent({ url: noWorldUrl(), name: "mythos", world: "pose-bench" });
@@ -245,19 +253,13 @@ async function wirePart() {
   for (const p of ["browser-owner", "remote"]) await child(p);
 }
 
-/** client/main.js's own onRestore callback, lifted out of the file and run against stubs; calls setFolded. */
+/** client/main.js's onRestore body (client/lib/player/restore.js restoreMyBody), run against stubs; calls setFolded. */
+// main.js's own call into restoreMyBody is the source row after the restore rows (getup-browser-probe also drives it, but is ungated).
 function mainOnRestore() {
-  const src = readFileSync(join(import.meta.dir, "../../client/main.js"), "utf8");
-  const at = src.indexOf("onRestore: (r) => {");
-  if (at < 0) throw new Error("client/main.js onRestore not found");
-  let i = src.indexOf("{", at), depth = 0, end = -1;
-  for (; i < src.length; i++) { if (src[i] === "{") depth++; else if (src[i] === "}" && --depth === 0) { end = i + 1; break; } }
-  const body = src.slice(src.indexOf("(r) =>", at), end);
-  const make = new Function("deps", `with (deps) { return ${body}; }`);
-  const { readBodyMode } = require("../../shared/bodymode.js");
+  const { restoreMyBody } = require("../../client/lib/player/restore.js");
   return (sample: any, setFolded: (v: boolean) => void) => {
-    const deps: any = { restoredPosition: false, myState: { pos: { y: 0, set() {} } }, setCamYaw() {}, setPosture() {}, holdHeightUntilSolid() {}, readBodyMode, foldedIn, setFolded };
-    make(deps)(sample);
+    const deps: any = { myState: { pos: { y: 0, set() {} } }, setCamYaw() {}, setPosture() {}, holdHeightUntilSolid() {}, setFolded };
+    restoreMyBody(sample, deps);
   };
 }
 
