@@ -25,7 +25,7 @@ plugin({
 
 const { THREE } = await import('../stubs/core-stub.mjs');
 const { Ragdoll, TUNING, DRIVEN_BONES } = await import('../../client/lib/ragdoll/ragdoll.js');
-const { suiteRigs, makeAvatar, worstOverlap, segDist, toppleLean, footKick } = await import('../../tools/assets/rig-load.mjs');
+const { pinnedRigs, asVrm0, makeAvatar, worstOverlap, segDist, toppleLean, footKick } = await import('../../tools/assets/rig-load.mjs');
 
 const { suite } = await import('../gate/suite.ts');
 const S = suite('ragdoll');
@@ -59,12 +59,12 @@ function run(av: any, impulse: any = null, { dt = 1 / 60, maxSteps = 1200 } = {}
 const stretchOf = (rd: any) => Math.max(...rd.links.map((l: any) =>
   Math.abs(rd.p[l.a].distanceTo(rd.p[l.b]) - l.len) / l.len));
 
-const ALL = suiteRigs(), FLEET = ALL.filter((r: any) => !r.err);
+const ALL = pinnedRigs(), LOADED = ALL.filter((r: any) => !r.err), FLEET = LOADED.length ? [...LOADED, asVrm0(LOADED[0])] : [];
 const DEADLINE = TUNING.DEADLINE * 60;
 
 console.log('ragdoll sim, headless:\n');
 console.log(`the fleet (${FLEET.length} rigs):`);
-check('every shipped rig loads with a humanoid and hips',
+check('every pinned rig loads with a humanoid and hips',
   ALL.every((r: any) => !r.err), ALL.filter((r: any) => r.err).map((r: any) => `${r.name}: ${r.err}`).join('; '));
 
 // ---------------------------------------------------------------------------
