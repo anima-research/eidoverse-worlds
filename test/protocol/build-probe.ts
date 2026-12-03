@@ -1650,6 +1650,18 @@ try {
           on && myActs().length === n0 && near(local?.[0], B0) && near(pose("mm-box"), B0), { on, local, B0, acts: actsSince(n0) });
         if (myActs().length > n0) { await undo(); await waitDisk(() => near(pose("mm-box"), B0)); }
         await onRecord("mm-box"); await onRecord("mm-tbl"); await frames(3);
+        const vanishLead = () => page(`const w = await import('/lib/world.js'); globalThis.__mmGoneLead = w.entities.get('mm-box'); w.entities.delete('mm-box'); return true;`);
+        const unvanishLead = () => page(`const w = await import('/lib/world.js'); if (globalThis.__mmGoneLead) w.entities.set('mm-box', globalThis.__mmGoneLead); delete globalThis.__mmGoneLead;
+          const bus = (await import('/lib/base.js')).bus; bus.emit('pose-revert', { id: 'mm-box' }); bus.emit('pose-revert', { id: 'mm-tbl' }); return true;`);
+        await page(`(await import('/lib/edit/build.js')).setTool('move'); (await import('/lib/edit/selection.js')).set(['mm-box', 'mm-tbl']); return true;`);
+        n0 = myActs().length; const dL = bobDrags.length;
+        await gesture(atV, [atV[0] + 30, atV[1] + 10], vanishLead);
+        await frames(3); await caughtUp();
+        const tblL = (await localOf(["mm-tbl"]))?.[0], bobTbl = bobDrags.slice(dL).filter((m) => m.id === NODE.get("mm-tbl")).at(-1); await unvanishLead();
+        check("MM34 …and a mesh group drag whose lead's object went away writes nothing and puts the follower back, here and for watchers",
+          myActs().length === n0 && near(tblL, T0) && near(pose("mm-tbl"), T0) && near(bobTbl?.pos, T0), { tblL, T0, bobTbl, acts: actsSince(n0) });
+        if (myActs().length > n0) { await undo(); await waitDisk(() => near(pose("mm-tbl"), T0)); }
+        await onRecord("mm-box"); await onRecord("mm-tbl"); await frames(3);
         // the rows after these press the box over the table: the table must be drawn where the log has it, not where a drag left it
         const tblDrawn = (await localOf(["mm-tbl"]))?.[0];
         check("MM34 (cleanup) the table, taken away and put back, is drawn where the log has it", near(tblDrawn, pose("mm-tbl"), 0.005), { tblDrawn, onDisk: pose("mm-tbl") });

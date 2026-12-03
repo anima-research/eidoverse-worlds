@@ -651,7 +651,7 @@ addEventListener('mouseup', () => {
       && JSON.stringify(scaleOf(o)) === JSON.stringify(moved.scale);
     if (!same) commitPlace(dragging.id, moved, dragging.multi, dragging.gen, dragging.mode);
     else Edits.putBack(dragging.gen, MM.idsOf(dragging.id, dragging.multi));
-  }
+  } else if (dragging?.armed) Edits.putBack(dragging.gen, MM.idsOf(dragging.id, dragging.multi));
   if (dragging?.multi) MM.end(dragging.multi);
   else if (dragging?.armed) { const o = entities.get(dragging.id); if (o) sendDrag(dragging.id, o.position.toArray(), new THREE.Euler().setFromQuaternion(o.quaternion, 'YXZ').y, o.quaternion.toArray(), { end: true, scale: o.scale.toArray() }); }
   dragging = null;
