@@ -147,6 +147,9 @@ export function paintGround(body) {
       st.plant = plant.select.value = c.plant;
       if (c.height) st.height = h.select.value = c.height;
       if (c.density) st.density = dens.select.value = c.density;
+      const col = pal.plantings[c.plant]?.blade ? pal.plantings[c.plant].tint : null;
+      const t = col ? Object.keys(pal.tints).find((k) => (pal.tints[k]?.[col] ?? null) === (g.color ?? null)) : null;
+      if (t) st.tint = tint.select.value = t;
       syncPlantControls();
     };
 
@@ -155,8 +158,6 @@ export function paintGround(body) {
       if (st.grass) growGrass('density');
     });
     body.appendChild(dens.row);
-    seenGrass = undefined; inFlight = []; seed();
-    offSeed?.(); offSeed = onWorldChange(seed);
     body.appendChild(btnRow(
       btn('🌱 grow', () => { if (growGrass()) flashHint(`${st.plant} growing`); }),
       btn('mow', () => { st.grass = false; inFlight = []; ground('grass', null); flashHint('field cleared'); }),
@@ -168,6 +169,8 @@ export function paintGround(body) {
       if (st.grass) growGrass('tint');
     });
     body.appendChild(tint.row);
+    seenGrass = undefined; inFlight = []; seed();
+    offSeed?.(); offSeed = onWorldChange(seed);
   };
 
   function heightmapRow() {

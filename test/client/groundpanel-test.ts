@@ -9,6 +9,7 @@ GlobalRegistrator.register({ width: 800, height: 600 });
 (globalThis as any).Option ??= function (text = "", value?: string, defSel = false, sel = false) {   // happy-dom has no Option constructor (rows.js selectRow)
   const o = document.createElement("option"); o.text = text; o.value = value ?? text; o.defaultSelected = defSel; o.selected = sel; return o; };
 import { mock } from "bun:test";
+import { readFileSync } from "node:fs";
 const S = suite("groundpanel");
 const check = (name: string, ok: unknown, detail?: unknown) => S.check(name, ok, detail);
 const L = "../../client/lib/";
@@ -17,7 +18,8 @@ let reg: any = {};
 mock.module(L + "base.js", () => ({ bus: { on() {}, emit() {} }, report: (...a: any[]) => reports.push(a), CONFIG: { world: "w" } }));
 mock.module(L + "world.js", () => ({ currentTerrainArgs: () => null, terrainEditBase: () => null, noteTerrainSent: (x: any) => x }));
 mock.module(L + "defs.js", () => ({ defsRegistry: async () => reg }));
-mock.module(L + "edit/writes.js", () => ({ send: async (r: any) => { sent.push(r); return { ok: true }; } }));
+let reply: any = { ok: true };   // what the next writes answer
+mock.module(L + "edit/writes.js", () => ({ send: async (r: any) => { sent.push(r); return reply; } }));
 mock.module(L + "ui/ui.js", () => ({ flashHint: (s: string) => hints.push(s) }));
 const world: any = { st: { entities: {} } };
 const worldCbs = new Set<() => void>();
@@ -175,4 +177,16 @@ for (const drop of ["grassHeight", "grassDensity"]) {
   b.remove();
   world.st = { entities: {} };
 }
+// review of #440, on the shipped palette (defs/ground/_palette.json)
+const REAL = JSON.parse(readFileSync(new URL("../../defs/ground/_palette.json", import.meta.url), "utf8"));
+const shownR = (b: any, label: string) => ([...b.querySelectorAll(".row")].find((r: any) => r.querySelector(".nm")?.textContent === label) as any)?.querySelector("select")?.value;
+const pickR = (b: any, label: string, value: string) => { const sel = ([...b.querySelectorAll(".row")].find((r: any) => r.querySelector(".nm")?.textContent === label) as any)?.querySelector("select");
+  if (!sel) throw new Error(`no ${label} picker`); sel.value = value; sel.onchange(); };
+const grassOut = () => sent.filter((r) => r.verb === "set" && r.args.component === "grass").map((r) => r.args.value);
+const openR = async (grass: any) => { world.st = { entities: {}, grass }; worldCbs.clear(); reply = { ok: true }; const b = await mount(REAL); sent.length = 0; return b; };
+const MEADOW = { species: "grass", width: 90, depth: 80, center: [0, 0], height: 0.42, density: 1 };
+{ // #440 1: the tint picker seeds from a blade planting's grass colour
+  const b = await openR({ ...MEADOW, color: "straw" });
+  check("#440 1: on meadow grass coloured straw, the tint picker shows arid (the tint whose grass colour that is)", shownR(b, "tint") === "arid", shownR(b, "tint"));
+  b.remove(); world.st = { entities: {} }; }
 S.done();
