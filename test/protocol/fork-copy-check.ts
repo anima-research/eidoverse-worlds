@@ -18,8 +18,8 @@
 //       no component) is refused, never thrown, and changes nothing; forkCopy leaves CTX.forking as it found it
 //   FC8 a 1.5 MB world forks: the copy isn't charged to the forker's live byte rate (2 MiB in 10 s), which refused it on main;
 //       nor is it counted against the forker's first writes in the fork afterwards
-//   FC9 the copy yields between its acts; a redaction in the source while it runs refuses the fork (it would keep what was
-//       redacted), and none is left behind
+//   FC9 the copy yields between its acts; a redaction in the source after an act of the copy, with more to come, refuses the
+//       fork (it would keep what was redacted), and none is left behind
 //   FC10 one fork at a time per forker: a second while the first runs is refused (and leaves nothing); the guard is let go
 //       after a fork that succeeds, one that is refused, and one that throws
 //   FC11 a world whose state is over the server's fork cap (FORK_MAX_MB, 4 here) is refused before anything is copied, in
@@ -225,15 +225,20 @@ const TOO_BIG = { text: "z".repeat(70000) };   // over the gate's 64 KiB a value
   ok(r.ok, "FC8 the forker builds in the fork right after it is made: the copy's acts in the fork's log aren't counted against them", r.refused); }
 
 // ---- FC9 ----
+const copiedSoFar = (to) => { const d = fs.readdirSync(W).find((x) => x.startsWith(`.forking-${to}-`)); if (!d) return 0;
+  let text = ""; try { text = fs.readFileSync(path.join(W, d, "world.jsonl"), "utf8"); } catch { return 0; }
+  return text.split("\n").filter((l) => { try { const e = JSON.parse(l); return e.kind === "request" && e.verb === "fork-copy"; } catch { return false; } }).length; };
+async function untilCopying(to) { for (let i = 0; i < 100000; i++) { const n = copiedSoFar(to); if (n) return n; await new Promise((r) => setImmediate(r)); } return 0; }
 { const { w, call, refused } = world("fc9");
   for (let i = 0; i < 50; i++) { now += 1000; call("create", { id: `big9-${i}`, components: { label: "x", "example.org/note": { text: "y".repeat(30000) } } }); }
   const target = w.entries.findLastIndex((e) => e.kind === "request" && e.verb === "create");
+  const total = (await forkWorld({ name: "fc9", live: w }, "fc9-probe", "rowan")).acts;
   const pending = forkWorld({ name: "fc9", live: w }, "fc9-fork", "rowan"); let settled = false; pending.then(() => { settled = true; });
-  await new Promise((r) => setImmediate(r));
-  const midway = !settled; now += 100; w.append({ kind: "redaction", actor: "system", body: { values: [{ seq: target }] } });
+  const seen = await untilCopying("fc9-fork");
+  const midway = !settled && seen >= 1 && seen < total; now += 100; w.append({ kind: "redaction", actor: "system", body: { values: [{ seq: target }] } });
   const r = await pending;
   ok(!refused.length && midway && !r.ok && /redacted/.test(r.err) && /no fork was created/i.test(r.err) && !leftover("fc9"),
-    "FC9 the copy yields between its acts, and a redaction in the source while it runs refuses the fork; none is left behind", { refused, midway, fork: r.ok ? "ok" : r.err }); }
+    "FC9 the copy yields between its acts, and a redaction in the source while it runs refuses the fork; none is left behind", { refused, midway, seen, total, fork: r.ok ? "ok" : r.err }); }
 
 // ---- FC10 ----
 { const { w, call, refused } = world("fc10");
@@ -272,12 +277,13 @@ const TOO_BIG = { text: "z".repeat(70000) };   // over the gate's 64 KiB a value
 { const { w, call, refused } = world("fc12");
   call("set", { id: "@world", component: "keep-owner", value: false });   // so the only owner may step down
   for (let i = 0; i < 50; i++) { now += 1000; call("create", { id: `big12-${i}`, components: { label: "x", "example.org/note": { text: "y".repeat(30000) } } }); }
+  const total = (await forkWorld({ name: "fc12", live: w }, "fc12-probe", "rowan")).acts;
   const pending = forkWorld({ name: "fc12", live: w }, "fc12-fork", "rowan"); let settled = false; pending.then(() => { settled = true; });
-  await new Promise((r) => setImmediate(r));
-  const midway = !settled; const down = call("set", { id: "@world", component: "roles:rowan", value: { role: "member" } });
+  const seen = await untilCopying("fc12-fork");
+  const midway = !settled && seen >= 1 && seen < total; const down = call("set", { id: "@world", component: "roles:rowan", value: { role: "member" } });
   const r = await pending;
   ok(!refused.length && midway && down.ok && !r.ok && /no longer allowed to fork/.test(r.err) && /no fork was created/i.test(r.err) && !leftover("fc12"),
-    "FC12 a forker who stops being an owner of the source while the copy runs gets no fork; none is left behind", { refused, midway, fork: r.ok ? "ok" : r.err }); }
+    "FC12 a forker who stops being an owner of the source while the copy runs gets no fork; none is left behind", { refused, midway, seen, total, fork: r.ok ? "ok" : r.err }); }
 
 // ---- FC13 ----
 { const { w, call, refused } = world("fc13"); w.rate = { ...RATE_DEFAULT, n: 5 };
