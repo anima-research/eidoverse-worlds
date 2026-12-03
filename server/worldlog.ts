@@ -451,17 +451,20 @@ async function sameState(a: Any, b: Any, skipWorld: (k: string) => boolean) {
   return true;
 }
 
+const forkersCopying = new Set<string>();
 /** Fork: a NEW world (its own genesis, so its own identity) whose founding act names where it came from
  *  ({world, name, seq, head}), holding a copy of the source's current state. Built in a hidden directory and renamed into
  *  place only once its state equals the source's, so a failed fork leaves nothing. Chat history isn't copied: the
  *  source's log stays the record, and the fork links to it. Resolves, never rejects; it yields to the event loop between
- *  acts, so the copy is of the source as it stood when the fork began. */
+ *  acts, so the copy is of the source as it stood when the fork began. One fork at a time per forker. */
 export async function forkWorld(src: WorldLog, to: string, forker: string): Promise<{ ok: true; worldId: string; things: number; acts: number; importedRoles: number } | { ok: false; err: string }> {
   if (!WORLD_NAME_RE.test(to)) return { ok: false, err: `bad world name "${to}" — letters, digits, - and _ only` };
   if (to === src.name) return { ok: false, err: "a world can't be copied onto itself" };
   const dest = path.join(WORLDS_DIR, to);
   if (fs.existsSync(dest)) return { ok: false, err: `"${to}" isn't available — pick another name` };
+  if (forkersCopying.has(forker)) return { ok: false, err: "you're already copying a world, and a person makes one copy at a time. Wait until that copy finishes, then try again" };
   const tmp = path.join(WORLDS_DIR, `.forking-${to}-${crypto.randomBytes(4).toString("hex")}`);
+  forkersCopying.add(forker);
   try {
     const st = src.live.state();
     const at = src.live.entries.length - 1;   // genesis.parent {world, seq, head}: the merge base (PROTOCOL §13)
@@ -486,7 +489,7 @@ export async function forkWorld(src: WorldLog, to: string, forker: string): Prom
   } catch (e: Any) {
     fs.rmSync(tmp, { recursive: true, force: true });
     return { ok: false, err: String(e?.message ?? e) };
-  }
+  } finally { forkersCopying.delete(forker); }
 }
 function keepCopy(from: string, to: string) {
   try { fs.linkSync(from, to); return; } catch (e: Any) { if (!["EPERM", "ENOTSUP", "EXDEV", "EOPNOTSUPP", "ENOSYS"].includes(e?.code)) throw e; }
