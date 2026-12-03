@@ -1,7 +1,7 @@
 // Shared scratch sequencer/browser ownership and failure evidence for benches.
 import { existsSync, mkdtempSync, rmSync, appendFileSync, readFileSync, renameSync } from "node:fs";
 import { tmpdir, loadavg, cpus } from "node:os";
-import { join, resolve } from "node:path";
+import { isAbsolute, join, relative, resolve } from "node:path";
 import { chromeArgs, findChrome, cdpOn, evaluateHeld, type Cdp } from "../gate/chrome.ts";
 import { MOVER, TRACK } from "../../shared/mover.js";
 import { idAliases } from "./idalias.ts";
@@ -39,15 +39,15 @@ export function freePort(from: number, tries = 40, start = from + Math.floor(Mat
   throw new Error(`no free port in ${start}..${start + tries}`);
 }
 /** Starts a scratch `bun [args] server/server.ts` (from `cwd`, default this checkout) on a free port. The env given is the
- *  whole environment, and PORT is added to it. Logs go to <logDir>/<tag or srv-<port>>.log(.err), a retry's to <tag>-<attempt>.log. The promise resolves when
+ *  whole environment; PORT and scratchState's OPT_DIR and RELAY_STATE_DIR are added to it. Logs go to <logDir>/<tag or srv-<port>>.log(.err), a retry's to <tag>-<attempt>.log. The promise resolves when
  *  this child answers `probe` with 200. It resolves with `dead` when the child exits or never answers. Another process may
  *  take the port before the child binds it. Then the child is stopped and a fresh port is tried, at most twice; after that it throws. */
 export async function startServer(env: Record<string, string | undefined>, logDir: string,
   opts: { from?: number; probe?: string; ms?: number; cwd?: string; args?: string[]; tag?: string } = {}) {
   for (let attempt = 1; ; attempt++) {
     const port = freePort(opts.from ?? 9300), log = join(logDir, `${opts.tag ? (attempt > 1 ? `${opts.tag}-${attempt}` : opts.tag) : `srv-${port}`}.log`), nonce = crypto.randomUUID();
-    const proc = Bun.spawn([process.execPath, ...(opts.args ?? []), "server/server.ts"], { cwd: opts.cwd ?? ROOT, env: { ...env, PORT: String(port), BENCH_NONCE: nonce },
-      stdout: Bun.file(log), stderr: Bun.file(log + ".err") });
+    const proc = ownChild(Bun.spawn([process.execPath, ...(opts.args ?? []), "server/server.ts"], { cwd: opts.cwd ?? ROOT, env: { ...env, ...scratchState(env.OPT_DIR, env.RELAY_STATE_DIR), PORT: String(port), BENCH_NONCE: nonce },
+      stdout: Bun.file(log), stderr: Bun.file(log + ".err") }));
     let taken = false;
     const up = await tryUntil(`the server on ${port} answers ${opts.probe ?? "/version"}`, async () => {
       if (proc.exitCode != null) { let err = ""; try { err = readFileSync(log + ".err", "utf8"); } catch { /* none */ }
@@ -61,6 +61,39 @@ export async function startServer(env: Record<string, string | undefined>, logDi
   }
 }
 
+/** Where a test's server children keep their writable state, as env: OPT_DIR (the asset store, its variants and markers,
+ *  thumbs, the relay incarnation) and RELAY_STATE_DIR, which always follows it. Never the checkout's assets/opt (the
+ *  server's default), and never a directory merely inherited from the shell, which may be a live server's:
+ *  - `opt`, when the caller names a store of its own (one that isn't just the inherited OPT_DIR passed back), is used;
+ *  - an inherited OPT_DIR is kept only inside this run's gate scratch (PROTOCOL_SCRATCH): the gate gives each suite its own,
+ *    seeded with the prop fixtures;
+ *  - otherwise one store per test process, shared by every child it starts (a restarted server finds its store). It is
+ *    made under PROTOCOL_SCRATCH when there is one (the gate removes that after ending the suite's processes), else in the
+ *    temp dir, removed at exit once the children registered with ownChild are killed.
+ *  RELAY_STATE_DIR follows OPT_DIR unless the caller names its own (`relay`, again not just the inherited one handed back).
+ *  Spread it where a child's env names its OPT_DIR, in place of OPT_DIR itself. */
+let stateDir: string | undefined;
+const children = new Set<{ kill(signal?: number | NodeJS.Signals): unknown }>();
+/** Register a child that may write the shared store, so the store's exit cleanup ends it first. Returns the child. */
+export function ownChild<T extends { kill(signal?: number | NodeJS.Signals): unknown }>(child: T): T { children.add(child); return child; }
+const inGateScratch = (dir: string) => {
+  const gate = process.env.PROTOCOL_SCRATCH; if (!gate) return false;
+  const rel = relative(resolve(gate), resolve(dir));
+  return rel !== "" && !rel.startsWith("..") && !isAbsolute(rel);
+};
+export function scratchState(opt?: string, relay?: string): { OPT_DIR: string; RELAY_STATE_DIR: string } {
+  const inherited = process.env.OPT_DIR;
+  let OPT_DIR = opt && opt !== inherited ? opt : inherited && inGateScratch(inherited) ? inherited : stateDir;
+  if (!OPT_DIR) {
+    const d = OPT_DIR = stateDir = mkdtempSync(join(process.env.PROTOCOL_SCRATCH || tmpdir(), "eido-opt-"));
+    if (!process.env.PROTOCOL_SCRATCH) process.on("exit", () => {
+      for (const c of children) try { c.kill("SIGKILL"); } catch { /* gone */ }
+      if (!process.env.PROTOCOL_KEEP) try { rmSync(d, { recursive: true, force: true }); } catch { /* best effort */ }
+    });
+  }
+  return { OPT_DIR, RELAY_STATE_DIR: relay && relay !== process.env.RELAY_STATE_DIR ? relay : OPT_DIR };
+}
+
 /** Found worlds in a scratch WORLDS_DIR before a server serves it. The server never founds a world on join (RFC-005
  *  §3.2.7, security review 10-06 H3: a name with no world behind it is refused), so a test that joins one founds it
  *  first, the way an operator does: `bun tools/world.ts found <name> --owner <who>`. `owner` is the name the owner
@@ -68,7 +101,7 @@ export async function startServer(env: Record<string, string | undefined>, logDi
 export function foundWorlds(worldsDir: string, names: string[], owner = "owner") {
   for (const name of names) {
     const r = Bun.spawnSync([process.execPath, join(ROOT, "tools/world.ts"), "found", name, "--owner", owner], {
-      cwd: ROOT, env: { ...process.env, WORLDS_DIR: worldsDir, BUN_RUNTIME_TRANSPILER_CACHE_PATH: "0" } });
+      cwd: ROOT, env: { ...process.env, ...scratchState(), WORLDS_DIR: worldsDir, BUN_RUNTIME_TRANSPILER_CACHE_PATH: "0" } });   // tools/world.ts loads config.ts, which makes OPT_DIR
     if (r.exitCode !== 0) throw new Error(`founding "${name}" in ${worldsDir} failed: ${r.stdout.toString()}${r.stderr.toString()}`);
   }
 }
@@ -197,12 +230,12 @@ export async function scratchSequencer(name: string, opts: ScratchOptions = {}) 
       for (const f of ["sequencer.log", "sequencer.stderr.log"]) { try { renameSync(join(SCRATCH, f), join(SCRATCH, `attempt${attempt - 1}.${f}`)); } catch { /* never written */ } }
       PORT = freePort(opts.portFrom ?? 8950); BASE = `http://127.0.0.1:${PORT}`;
     }
-    seq = track(Bun.spawn([process.execPath, ...(opts.preload ? ["--preload", opts.preload] : []), join(ROOT, "server", "server.ts")], {
+    seq = track(ownChild(Bun.spawn([process.execPath, ...(opts.preload ? ["--preload", opts.preload] : []), join(ROOT, "server", "server.ts")], {
       cwd: ROOT,
-      env: { ...process.env, JOIN_TOKEN: "", EIDOVERSE_DIR, ...opts.serverEnv,
+      env: { ...process.env, JOIN_TOKEN: "", EIDOVERSE_DIR, ...scratchState(), ...opts.serverEnv,   // never the checkout's assets/opt, nor an inherited live one (scratchState)
         PORT: String(PORT), WORLDS_DIR: join(SCRATCH, "worlds"), RELAY_STATE_DIR: SCRATCH, BENCH_NONCE: NONCE },
       stdout: opts.onLine ? "pipe" : Bun.file(join(SCRATCH, "sequencer.log")), stderr: Bun.file(join(SCRATCH, "sequencer.stderr.log")),
-    }));
+    })));
     if (opts.onLine) { const out = seq.stdout as ReadableStream<Uint8Array>; void (async () => { const d = new TextDecoder(); let buf = "";
       for await (const c of out) { const t = d.decode(c); buf += t; try { appendFileSync(join(SCRATCH, "sequencer.log"), t); } catch { /* evidence only */ }
         let nl; while ((nl = buf.indexOf("\n")) >= 0) { opts.onLine!(buf.slice(0, nl)); buf = buf.slice(nl + 1); } } })(); }

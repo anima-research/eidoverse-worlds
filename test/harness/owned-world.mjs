@@ -1,6 +1,6 @@
 // owned-world: a world server this run owns, proved by the nonce it echoes on /version. No browser: a suite that only needs
 // a server imports this, and test/harness/probe-harness.mjs re-exports it for the probes.
-import { freePort } from './harness.ts';
+import { freePort, scratchState, ownChild } from './harness.ts';
 import { tryUntil } from '../gate/wait.ts';
 import { spawn, spawnSync } from 'node:child_process';
 import { mkdtempSync, rmSync } from 'node:fs';
@@ -40,16 +40,16 @@ export async function ownedWorld({ live = null, key = process.env.JOIN_KEY || 'd
   const BUN = process.execPath.includes('bun') ? process.execPath
     : (process.env.BUN_PATH || 'bun');
   for (const name of new Set(['staging', 'commons', ...worlds])) {
-    const r = spawnSync(BUN, ['tools/world.ts', 'found', name, '--owner', owner], { env: { ...process.env, WORLDS_DIR: scratch, BUN_RUNTIME_TRANSPILER_CACHE_PATH: '0' }, encoding: 'utf8' });
+    const r = spawnSync(BUN, ['tools/world.ts', 'found', name, '--owner', owner], { env: { ...process.env, ...scratchState(extraEnv.OPT_DIR), WORLDS_DIR: scratch, BUN_RUNTIME_TRANSPILER_CACHE_PATH: '0' }, encoding: 'utf8' });   // tools/world.ts loads config.ts, which makes OPT_DIR
     if (r.status !== 0) { try { rmSync(scratch, { recursive: true, force: true }); } catch {} throw new Error(`ownedWorld: founding "${name}" failed: ${r.stdout}${r.stderr}`); }
   }
-  const srv = spawn(BUN, ['server/server.ts'], {
-    // SKIP_OPT_SWEEP by default: a probe server shares the checkout's OPT_DIR (assets/opt), and its boot sweeps would
-    // build variants INTO the directory a live world serves from. A probe that wants the sweep passes it in env.
+  const srv = ownChild(spawn(BUN, ['server/server.ts'], {
+    // SKIP_OPT_SWEEP by default: a probe server needs no variants, and the sweeps cost its boot. A probe that wants them
+    // passes it in env. Its store and relay incarnation are scratch too (scratchState), never the checkout's assets/opt
     env: { ...process.env, SKIP_OPT_SWEEP: '1', PORT: String(PORT), JOIN_TOKEN: key, WORLDS_DIR: scratch,
-           EIDO_BOOT_NONCE: NONCE, ...extraEnv },
+           EIDO_BOOT_NONCE: NONCE, ...extraEnv, ...scratchState(extraEnv.OPT_DIR) },
     stdio: ['ignore', 'ignore', 'ignore'],
-  });
+  }));
   const origin = `http://127.0.0.1:${PORT}`;
   // identity is the nonce echo ONLY (/version echoes EIDO_BOOT_NONCE): a responder without it fails at once. Every live
   // child dies with us on SIGINT, SIGTERM or an uncaught throw, even mid-poll (one handler over a module-level set).

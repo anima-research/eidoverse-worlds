@@ -252,7 +252,6 @@ doesn't pay for its time (nissa, 2026-12-02).
 | zone-water | main | `test/protocol/zone-water-check.ts` | bun | 0.6 s | 180 s |
 | water-lifecycle | main | `test/mcpl/water-lifecycle-test.ts` | bun | 1.8 s | 180 s |
 | waterkind | main | `test/shared/waterkind-test.ts` | bun | 0.5 s | 180 s |
-| underwater-presence | main | `test/server/underwater-presence-test.ts` | bun | 0.2 s | 180 s |
 | buoyancy | main | `test/shared/buoyancy-test.ts` | bun | 0.2 s | 180 s |
 | climb-env | main | `test/protocol/climb-env-check.ts` | bun | 0.5 s | 180 s |
 | drive | main | `test/protocol/drive-check.ts` | bun | 0.6 s | 180 s |
@@ -300,6 +299,7 @@ doesn't pay for its time (nissa, 2026-12-02).
 | seatlab-measure | main | `test/client/seatlab-measure-test.ts` | bun | 1 s | 180 s |
 | msgrate | main | `test/server/msgrate-test.ts` | bun | 2.8 s | 180 s |
 | upload-cap | main | `test/server/upload-cap-test.ts` | bun | 0.6 s | 180 s |
+| request-body-cap | main | `test/server/request-body-cap-test.ts` | bun | 1.2 s | 180 s |
 | image-upload | main | `test/client/image-upload-test.ts` | bun | 2 s | 180 s |
 | audio-upload | main | `test/client/audio-upload-test.ts` | bun | 2 s | 180 s |
 | clientlog | main | `test/server/clientlog-test.ts` | bun | 3.5 s | 180 s |
@@ -455,7 +455,6 @@ doesn't pay for its time (nissa, 2026-12-02).
 | agenttools | main | `test/protocol/agenttools-check.ts` | bun | 20 s | 180 s |
 | look | main | `test/mcpl/look-test.ts` | bun | 0.2 s | 180 s |
 | presence | main | `test/protocol/presence-check.ts` | bun | 10 s | 180 s |
-| underwater-wire | main | `test/server/underwater-wire-test.ts` | bun | 1 s | 180 s |
 | modhole | main | `test/protocol/modhole-check.ts` | bun | 0.1 s | 180 s |
 | pretrans | main | `test/protocol/pretrans-check.ts` | python3 | 2.8 s | 180 s |
 | soundclock | main | `test/protocol/soundclock-check.ts` | bun | 0.2 s | 180 s |
