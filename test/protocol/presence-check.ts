@@ -169,9 +169,9 @@ const leave = async (s) => { s.close(); await tryUntil("the socket is closed", (
   // both replies must be real ones: req returns {timeout: true} at its deadline, and then the bad pose may not be handled
   // yet, though Tick's pose is relayed (#381 bot review 4)
   const synced = [await diver.req("help"), await watch.req("help")];
-  ok(synced.every((r) => r && !r.timeout), "(UW setup) the diver's and the watcher's help requests were answered: each pose before them was handled", synced);
+  ok(synced.every((r) => r?.ok === true), "(UW setup) the diver's and the watcher's help requests were answered ok: each pose before them was handled", synced);
   tick.at(1, 1);
-  const barrier = synced.every((r) => r && !r.timeout) && await tryUntil("a pose sent after both is relayed", () => frames(late, "Tick", k).length, { ms: 4000, step: 20 });
+  const barrier = synced.every((r) => r?.ok === true) && await tryUntil("a pose sent after both is relayed", () => frames(late, "Tick", k).length, { ms: 4000, step: 20 });
   ok(!!barrier && !frames(late, "Diver", k).some((p) => p.p?.[0] === 13 || p.q?.[3] === 0), "UW3 a pose with a zero quaternion is dropped, not relayed (in no form, repaired or not)", frames(late, "Diver", k));
   ok(!!barrier && frames(late, "Watcher", k).length === 0, "UW4 a spectator's pose is never relayed", frames(late, "Watcher", k));
   // UW3's stored side (underwater-wire W3): the dropped pose is not kept either, so a joiner after it gets the last valid one
