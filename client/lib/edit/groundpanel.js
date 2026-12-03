@@ -50,7 +50,9 @@ export function paintGround(body) {
       }
       st.grass = true;
       inFlight.push(args);
-      ground('grass', args); return true;
+      const drop = () => { const i = inFlight.indexOf(args); if (i >= 0) inFlight.splice(i); };
+      Promise.resolve(ground('grass', args)).then((r) => { if (!r?.ok) drop(); }, drop);
+      return true;
     };
     const isBlade = () => !!pal.plantings[st.plant]?.blade;
 

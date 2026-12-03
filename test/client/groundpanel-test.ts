@@ -203,4 +203,14 @@ const MEADOW = { species: "grass", width: 90, depth: 80, center: [0, 0], height:
   check("#440 6: a meadow pick on a Mojave field plants meadow, with no preset left in the bag",
     grassOut().length === 1 && planted.species === "grass" && !("preset" in planted), JSON.stringify(grassOut()));
   b.remove(); world.st = { entities: {} }; }
+{ // #440 2: a pick the world refuses leaves nothing behind
+  const b = await openR({ ...MEADOW });
+  reply = { ok: false, refused: { code: "denied", reason: "no" } };
+  pickR(b, "grass", "lush"); await settle();
+  reply = { ok: true };
+  pickR(b, "tint", "arid"); await settle();
+  const after = grassOut()[1] ?? {};
+  check("#440 2: a refused density pick leaves nothing behind: the next pick builds on the world's grass (density 1, straw)",
+    grassOut().length === 2 && after.density === 1 && after.color === "straw", JSON.stringify(grassOut()));
+  b.remove(); world.st = { entities: {} }; }
 S.done();
