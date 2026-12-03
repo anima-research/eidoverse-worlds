@@ -1,8 +1,8 @@
 // bun test/client/xr-headset-entry-test.mjs — the two entry seams a Windows Chrome headset needs, executed:
 //   xr-layer-choice.js: on desktop, three's projection layer only when 'layers' was granted, else the classic XRWebGLLayer;
 //                       a standalone headset keeps three's projection layer
-//   xr-pose-watch.js:   "no headset" only after ≥10 s AND ≥60 presenting frames without a viewer pose, or (backstop) when
-//                       the frames stop altogether; the leave is given once, by either path
+//   xr-pose-watch.js:   "no headset" at 10 s of poseless frames (each frame's gap, at most 250 ms; nothing while the
+//                       session isn't 'visible'), or (backstop) after 25 s with no frame; the leave is given once, by either path
 // plus xr.js's calls into them (W rows: its live code with comments stripped, since no bun suite can import xr.js;
 // test/client/xr-headset-entry-probe.mjs binds them in a browser) and three's use of the private field the layer choice writes.
 //
@@ -11,24 +11,24 @@
 //   `(granted || standalone)` → `granted`                     → L8
 //   the typeof guard dropped                                   → L6
 //   `original.has(xr)` re-reads every call                     → L4
-//   `seen < frames ||` dropped                                 → P2
-//   `now - t0 < ms ||` dropped                                 → P3
-//   stalled(): `now - lastFrameAt < ms ||` dropped             → B2
+//   POSE_WAIT_MS 10000 → 9000 / 11000                          → P1 (the rows hold literals, not the constant)
+//   FRAME_CLAMP_MS 250 → 200 / 300, or the clamp dropped        → P2 (and P3 when dropped)
+//   tick(): `if (visible)` dropped                              → V1
+//   BACKSTOP_MS 25000 → 20000 / 30000                           → B1 / B1b
+//   stalled(): `now - lastFrameAt < BACKSTOP_MS ||` dropped     → B2
 //   armPoseWatch: the timer never started                       → B1
 //   armPoseWatch: `t0: now()` → `t0: 0`                         → B1
 //   stalled(): the late-check skip dropped                      → B7
-//   stalled(): `frames === 0 ||` dropped                        → P5b
 //   stalled(): leaves without latching `state`                  → B3b
 //   standaloneUA: any one name, `/i`, the Android clause or its desktop guard dropped → L9c / L9d
 //   stalled(): the late skip taken twice in a row (`&& !checkSkipped` dropped) → B8
-//   tick(): the frame-after-a-stall skip dropped → B9 / B9b; taken twice in a row (`&& !frameSkipped` dropped) → B9c
-//   poseWaitFrames: back to Number(v)                          → P6b
-//   xr.js: chooseXRLayer call commented out / tick(false, …) / watch never armed / leaveVR dropped from noHeadset → W1 / W3 / W5 / W6
+//   xr.js: chooseXRLayer call commented out / tick(false, …) / watch never armed, or armed without the session's visibility
+//          / leaveVR or the "no headset" toast dropped from noHeadset → W1 / W3 / W5 / W6
 //   xr.js: the getFrame() guard dropped → W3; the curtain armed on any frame → W7; main.js's updateXR system removed → W9
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { chooseXRLayer, layerOverride, standaloneUA } from '../../client/lib/xr/xr-layer-choice.js';
-import { makePoseWatch, armPoseWatch, poseWaitFrames, POSE_WAIT_MS, POSE_WAIT_FRAMES, BACKSTOP_MS, BACKSTOP_EVERY_MS } from '../../client/lib/xr/xr-pose-watch.js';
+import { makePoseWatch, armPoseWatch } from '../../client/lib/xr/xr-pose-watch.js';
 import { suite } from '../gate/suite.ts';
 
 const S = suite('xr-headset-entry');
@@ -81,32 +81,36 @@ const sess = (...f) => ({ enabledFeatures: ['viewer', 'local', ...f] });
   check('L9d Android on a desktop OS (DevTools emulation, an Android token on Windows/Linux x86) is not standalone',
     !standaloneUA('Mozilla/5.0 (Windows NT 10.0; Win64; x64; Android 14) Chrome/158.0 Safari/537.36') && !standaloneUA('Mozilla/5.0 (X11; Linux x86_64; Android 14) Chrome/158.0 Safari/537.36')); }
 
-// ---- the headset-off check: frames ----
+// ---- the headset-off check: poseless time, from the frames ----
+// The rows hold the numbers as literals (10 s, 250 ms, 25 s), so a change to a constant turns a row red.
+const poseless = (gapMs, { visible = () => true, max = 1e5 } = {}) => {   // poseless frames every gapMs until the verdict
+  const w = makePoseWatch({ t0: 0 }); let v = 'wait', n = 0, t = 0;
+  while (v === 'wait' && n < max) { n++; t = n * gapMs; v = w.tick(false, t, visible(t)); }
+  return { w, v, n, t };
+};
+{ const { w, v, n, t } = poseless(1000 / 90);
+  check('P1 at 90 fps with no pose it leaves 10 s after the arm, at the first frame past it', v === 'leave' && t >= 10000 && t < 10000 + 2 * 1000 / 90, { n, t });
+  check('P1b the verdict is given once', w.tick(false, 1e6) === 'done' && w.stalled(1e6) === 'done'); }
+{ const one = poseless(1000), quarter = poseless(250), slow = poseless(300);
+  check('P2 a frame counts its gap, at most 250 ms: 1 fps leaves at the 40th frame (40 s), 4 fps at 10 s, 3.3 fps at the 40th (12 s)',
+    one.v === 'leave' && one.n === 40 && quarter.v === 'leave' && quarter.n === 40 && slow.v === 'leave' && slow.n === 40, { one: one.n, quarter: quarter.n, slow: slow.n }); }
+{ const t0 = 1e6, w = makePoseWatch({ t0 }); let v = 'wait';   // 60 poseless frames in the first second, then a 26 s main-thread block
+  for (let i = 1; i <= 60; i++) v = w.tick(false, t0 + i * 16);
+  const v1 = w.tick(false, t0 + 960 + 26000);   // the first frame after the block, still poseless: 250 ms, not 26 s
+  const v2 = w.tick(true, t0 + 960 + 26016);    // the pose on the next frame
+  check('P3 a 26 s block between poseless frames adds 250 ms, not 26 s: the pose on the next frame retires the watch', v === 'wait' && v1 === 'wait' && v2 === 'posed' && w.stalled(t0 + 99999) === 'posed', { v, v1, v2 }); }
 { const w = makePoseWatch({ t0: 0 }); let v = 'wait';
-  for (let i = 1; i <= 40 && v === 'wait'; i++) v = w.tick(false, i * 300);   // ~3 fps, 12 s, no pose
-  check('P1 a slow poseless start (40 frames over 12 s) is not called "no headset"', v === 'wait', { v, frames: w.frames });
-  check('P1b the first pose retires the watch', w.tick(true, 12300) === 'posed' && w.tick(false, 99999) === 'posed' && w.stalled(99999) === 'posed'); }
-{ const w = makePoseWatch({ t0: 0 }); let v = 'wait', n = 0;
-  while (v === 'wait' && n < 10000) { n++; v = w.tick(false, n * 300); }
-  check('P2 at 3 fps it leaves at the 60th frame (18 s), not at 10 s', v === 'leave' && n === POSE_WAIT_FRAMES, { n }); }
-{ const w = makePoseWatch({ t0: 0 }); let v = 'wait', n = 0;
-  while (v === 'wait' && n < 10000) { n++; v = w.tick(false, n * 1000 / 90); }
-  check('P3 at 90 fps it leaves at 10 s, not at the 60th frame', v === 'leave' && n * 1000 / 90 >= POSE_WAIT_MS && n < POSE_WAIT_MS * 90 / 1000 + 2, { n });
-  check('P4 the verdict is given once', w.tick(false, 1e6) === 'done' && w.stalled(1e6) === 'done'); }
-{ const w = makePoseWatch({ t0: 0, frames: 0 }); let left = false;
-  for (let i = 1; i <= 5000; i++) if (w.tick(false, i * 100) === 'leave' || w.stalled(i * 100) === 'leave') left = true;
-  check('P5 ?posewait=0 never leaves, not even by the backstop', !left); }
-{ const w = makePoseWatch({ t0: 1e6, frames: 0 }); let left = false;
-  for (let t = 1e6 + 5000; t <= 1e6 + 300000; t += 5000) if (w.stalled(t) === 'leave') left = true;   // the backstop alone, no frames at all
-  check('P5b ?posewait=0: stalled() alone never leaves', !left); }
-check('P6 ?posewait= parses whole numbers ≥ 0, else the default', poseWaitFrames('10') === 10 && poseWaitFrames('0') === 0 && poseWaitFrames(null) === 60 && poseWaitFrames('') === 60 && poseWaitFrames('-3') === 60 && poseWaitFrames('2.5') === 60 && poseWaitFrames('x') === 60);
-check('P6b ?posewait= of whitespace or padded digits is the default, not 0 (Number(" ") is 0)', poseWaitFrames(' ') === 60 && poseWaitFrames('%20') === 60 && poseWaitFrames('\t') === 60 && poseWaitFrames(' 10') === 60, [' ', '\t', ' 10'].map(poseWaitFrames));
+  for (let i = 1; i <= 30 && v === 'wait'; i++) v = w.tick(false, i * 300);   // 7.5 s poseless
+  check('P4 the first pose retires the watch', v === 'wait' && w.tick(true, 9300) === 'posed' && w.tick(false, 99999) === 'posed' && w.stalled(99999) === 'posed', v); }
+{ const hidden = poseless(1000 / 90, { visible: (t) => t > 60000 });   // 60 s not visible (still at the monitor), then visible
+  check("V1 frames while the session isn't 'visible' add nothing: hidden 60 s, then it leaves 10 s after it became visible",
+    hidden.v === 'leave' && hidden.t >= 70000 && hidden.t < 70000 + 2 * 1000 / 90, { n: hidden.n, t: hidden.t }); }
 
-// ---- the headset-off check: the wall-clock backstop, through armPoseWatch on a fake clock ----
-function armed({ frames, live = () => true } = {}) {
-  let t = 1e6; const timers = new Map(); let seq = 0; const leaves = [];   // t not 0: a watch armed at t0 0 would pass for one armed now
+// ---- the wall-clock backstop, through armPoseWatch on a fake clock ----
+function armed({ live = () => true, visible = () => true } = {}) {
+  let t = 1e6; const t0 = t, timers = new Map(); let seq = 0; const leaves = [];   // t not 0: a watch armed at t0 0 would pass for one armed now
   const a = armPoseWatch({ now: () => t, every: (f, ms) => { timers.set(++seq, { f, ms }); return seq; }, cancel: (id) => timers.delete(id),
-    frames, live: () => live(), onLeave: (d) => leaves.push(d) });
+    live: () => live(), visible: () => visible(t - t0), onLeave: (d) => leaves.push(d) });
   const run = (ms, frameEvery = 0, posed = () => false) => {   // advance ms, firing interval timers and (optionally) frames
     for (const end = t + ms; t < end;) {
       t += 100;
@@ -117,20 +121,23 @@ function armed({ frames, live = () => true } = {}) {
   return { a, run, leaves, timers, now: () => t };
 }
 { const r = armed();
-  r.run(BACKSTOP_MS - 100);
-  check('B1 no frames at all: nothing before the backstop…', r.leaves.length === 0 && r.timers.size === 1, r.leaves);
-  r.run(BACKSTOP_EVERY_MS);
-  check('B1b …then one leave, by the backstop', r.leaves.length === 1 && r.leaves[0].how === 'stalled' && r.leaves[0].frames === 0 && r.timers.size === 0, r.leaves); }
+  r.run(24900);
+  check('B1 no frames at all: nothing before 25 s…', r.leaves.length === 0 && r.timers.size === 1, r.leaves);
+  r.run(100);
+  check('B1b …then one leave at 25 s, by the backstop', r.leaves.length === 1 && r.leaves[0].how === 'stalled' && r.leaves[0].frames === 0 && r.leaves[0].s === 25 && r.timers.size === 0, r.leaves); }
 { const r = armed();
-  r.run(60000, 2000);   // a frame every 2 s, no pose: slower than 60 frames in a minute, never a 10 s gap
-  check('B2 frames still coming (every 2 s), no pose: the backstop waits for the frame verdict', r.leaves.length === 0, r.leaves);
-  r.run(60000, 2000);
-  check('B2b …which comes at the 60th frame, once', r.leaves.length === 1 && r.leaves[0].how === 'frames' && r.leaves[0].frames === 60 && r.timers.size === 0, r.leaves); }
+  r.run(79900, 2000);   // a frame every 2 s, no pose: 250 ms each, never a 25 s gap
+  check('B2 frames still coming (every 2 s), no pose: the backstop waits for the frames\' verdict', r.leaves.length === 0, r.leaves);
+  r.run(200, 2000);
+  check('B2b …which comes at the 40th frame (80 s), once', r.leaves.length === 1 && r.leaves[0].how === 'frames' && r.leaves[0].frames === 40 && r.leaves[0].poselessS === 10 && r.timers.size === 0, r.leaves); }
 { const r = armed();
   r.run(3000, 500); r.run(40000);   // 6 frames, then the frames stop
-  check('B3 frames that stop: the backstop leaves', r.leaves.length === 1 && r.leaves[0].how === 'stalled' && r.leaves[0].frames === 6, r.leaves);
-  r.run(40000, 500);   // the frames resume, still poseless, past 60 frames and 10 s
+  check('B3 frames that stop: the backstop leaves, 25 s after the last frame', r.leaves.length === 1 && r.leaves[0].how === 'stalled' && r.leaves[0].frames === 6 && r.leaves[0].s >= 28, r.leaves);
+  r.run(40000, 500);   // the frames resume, still poseless, past 10 s of them
   check('B3b …and the stalled leave latches: no second leave from the frames', r.leaves.length === 1, r.leaves); }
+{ const r = armed({ visible: (dt) => dt > 60000 });   // a hidden session's frames keep coming: the backstop doesn't fire, the frames don't count
+  r.run(60000, 100);
+  check("B3c a hidden session with frames: no leave by either path while it is hidden (60 s)", r.leaves.length === 0, r.leaves); }
 { const t0 = 1e6, w = makePoseWatch({ t0 });   // the reviewer's simulation: one poseless frame, then a 26 s main-thread block
   w.tick(false, t0 + 100);
   const v1 = w.stalled(t0 + 26100);            // the overdue interval runs first, before any frame
@@ -144,26 +151,12 @@ function armed({ frames, live = () => true } = {}) {
 { const t0 = 1e6, w = makePoseWatch({ t0 }); let v = 'wait', t = t0;   // a hidden page: its interval throttled to once a minute, no frames
   for (let i = 1; i <= 10 && v === 'wait'; i++) { t = t0 + i * 60000; v = w.stalled(t); }
   check('B8 a backstop throttled to once a minute (every check late) still leaves, at the second check', v === 'leave' && t === t0 + 120000, { v, s: (t - t0) / 1000 }); }
-{ const t0 = 1e6, w = makePoseWatch({ t0 }); let v = 'wait';   // the reviewer's case: 60 poseless frames in the first second, then a 26 s block
-  for (let i = 1; i <= 60; i++) v = w.tick(false, t0 + i * 16);
-  const v1 = w.tick(false, t0 + 960 + 26000);   // the first frame after the block, still poseless
-  const v2 = w.tick(true, t0 + 960 + 26016);    // the pose on the next frame
-  check('B9 the frame after a 26 s block is not judged: the pose on the next frame retires the watch', v === 'wait' && v1 === 'wait' && v2 === 'posed', { v, v1, v2 });
-  const d = makePoseWatch({ t0 }); for (let i = 1; i <= 60; i++) d.tick(false, t0 + i * 16);
-  const s1 = d.tick(false, t0 + 960 + 26000), s2 = d.tick(false, t0 + 960 + 26016);
-  check('B9b …and a dead one leaves on the frame after that', s1 === 'wait' && s2 === 'leave', { s1, s2 });
-  const e = makePoseWatch({ t0 }); let n = 0, ve = 'wait';   // a frame every 11 s forever: each skip is followed by a judged frame
-  while (ve === 'wait' && n < 1000) { n++; ve = e.tick(false, t0 + n * 11000); }
-  check('B9c frames 11 s apart (every one late) still leave: a skip is never two in a row', ve === 'leave', { n, ve }); }
 { const r = armed();
   r.run(2000, 500, (t) => t >= 2000);
   check('B4 a pose: the backstop is retired, no leave ever', r.timers.size === 0 && (r.run(120000), r.leaves.length === 0), r.leaves); }
 { let on = true; const r = armed({ live: () => on });
   r.run(5000); on = false; r.run(60000);
   check('B5 a session that ended (live() false) retires the backstop without a leave', r.timers.size === 0 && r.leaves.length === 0, r.leaves); }
-{ const r = armed({ frames: 0 });
-  r.run(120000);
-  check('B6 ?posewait=0 starts no backstop', r.timers.size === 0 && r.leaves.length === 0); }
 
 // ---- xr.js's live code (comments stripped): the four calls the probe binds ----
 const xrSrc = readFileSync(fileURLToPath(new URL('../../client/lib/xr/xr.js', import.meta.url)), 'utf8');
@@ -177,9 +170,11 @@ check('W2 no wall-clock headset-off timer left in enterVR', !/setTimeout\([\s\S]
 check('W3 updateXR ticks the watch with the real pose signal, on a session frame only: if (renderer.xr.getFrame()) poseWatch?.tick(cams.length > 0)', /\n\s*if \(renderer\.xr\.getFrame\(\)\) poseWatch\?\.tick\(cams\.length > 0\);/.test(update));
 { const set = enter.indexOf('await renderer.xr.setSession(session)'), clear = enter.indexOf('renderer.xr.getCamera().cameras.length = 0;', set), arm = enter.indexOf('poseWatch = armPoseWatch(', set);
   check("W4 each entry drops the last session's eyes before arming the watch (three keeps them; probe D)", set > 0 && clear > set && arm > clear, { set, clear, arm }); }
-check('W5 enterVR arms the watch per entry, tied to this session, leaving through noHeadset',
-  /poseWatch = armPoseWatch\(\{ now: \(\) => performance\.now\(\), every: \(f, ms\) => setInterval\(f, ms\), cancel: \(t\) => clearInterval\(t\),\s*frames: POSE_WAIT, live: \(\) => presenting && sessionNo === mine, onLeave: noHeadset \}\)/.test(enter) && /const mine = sessionNo;/.test(enter));
-check("W6 noHeadset marks the headset absent and calls leaveVR('no-headset')", /markXrAbsent\(true\)/.test(fnBody('noHeadset')) && /\n\s*leaveVR\('no-headset'\);/.test(fnBody('noHeadset')));
+check("W5 enterVR arms the watch per entry, tied to this session and its visibility, leaving through noHeadset",
+  /poseWatch = armPoseWatch\(\{ now: \(\) => performance\.now\(\), every: \(f, ms\) => setInterval\(f, ms\), cancel: \(t\) => clearInterval\(t\),\s*live: \(\) => presenting && sessionNo === mine, visible: \(\) => \(session\.visibilityState \?\? 'visible'\) === 'visible', onLeave: noHeadset \}\)/.test(enter) && /const mine = sessionNo;/.test(enter));
+{ const nh = fnBody('noHeadset');
+  check("W6 noHeadset marks the headset absent, says so in a toast, and calls leaveVR('no-headset')",
+    /markXrAbsent\(true\)/.test(nh) && /toast\('no headset detected — put it on \(or wake it\) and click the visor again', 'warn', 8000\)/.test(nh) && /\n\s*leaveVR\('no-headset'\);/.test(nh)); }
 check('W7 the entry compile and curtain clock start on the first posed frame (eyes present), not the first presenting frame',
   /\n\s*if \(curtainState\?\.armed && renderer\.xr\.getCamera\(\)\.cameras\.length > 0\) \{ curtainState\.armed = false;/.test(update));
 check('W8 the ambient XR pipeline warm skips when a session started while it was queued (withXREyes would skip it anyway)',

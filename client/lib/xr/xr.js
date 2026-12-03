@@ -7,7 +7,7 @@ import { installDualWarm } from './xrwarm.js';
 import { makeEntryEffects, handleEntryFailure } from './xr_entry_effects.js';
 import { installEntryClock } from './xr_frame_clock.js';
 import { chooseXRLayer, layerOverride, standaloneUA } from './xr-layer-choice.js';
-import { armPoseWatch, poseWaitFrames } from './xr-pose-watch.js';
+import { armPoseWatch } from './xr-pose-watch.js';
 import { CONFIG, report, bus, tee } from '../base.js';
 import { frameDebug } from '../render/frameloop.js';
 import { resetFingers, xrBodyDebug } from './xrbody.js';
@@ -563,12 +563,12 @@ async function enterVR({ retryOf = null } = {}) {
     hands.left ??= slots[0]; hands.right ??= slots[1];
     presenting = true; bus.emit('xr:state', true); xrVeilShow(false); vrprobe(true);
     try { localStorage.setItem(PREF_HEADSET_SEEN, String(Date.now())); } catch { }
-    // a switched-off headset still grants a session: no viewer pose for 2.5 s → say so, mark absent, leave
+    // a switched-off headset still grants a session: 10 s of poseless frames (xr-pose-watch.js) → say so, mark absent, leave
     hadPose = false;
     renderer.xr.getCamera().cameras.length = 0;   // three keeps the last session's eyes, which read as a pose on re-entry; it refills them on the first pose
     { const mine = sessionNo;
       poseWatch = armPoseWatch({ now: () => performance.now(), every: (f, ms) => setInterval(f, ms), cancel: (t) => clearInterval(t),
-        frames: POSE_WAIT, live: () => presenting && sessionNo === mine, onLeave: noHeadset }); }
+        live: () => presenting && sessionNo === mine, visible: () => (session.visibilityState ?? 'visible') === 'visible', onLeave: noHeadset }); }
     if (!consoleTapped) { consoleTapped = true; for (const k of ['error', 'warn']) { const orig = console[k].bind(console);
       console[k] = (...a) => { try { const m = a.map((x) => (typeof x === 'string' ? x : x?.message ?? '')).join(' '); if (presenting && shaderTees < 6 && /shader|program|link|compile|GLSL|uniform|invalid/i.test(m)) { shaderTees++; tee(`[xr] console.${k}: ${m.slice(0, 300)}`); } } catch {} orig(...a); }; } }
     renderer.xr.cameraAutoUpdate = false;
@@ -656,12 +656,11 @@ export function syncRigToBody() {
 let turnEarlyFrame = -1;
 let hadPose = false;
 let poseWatch = null;
-function noHeadset({ how, frames, s }) {
-  tee(`[xr] no viewer pose #${sessionNo} after ${frames} presenting frames / ${s.toFixed(1)} s${how === 'stalled' ? ' (frames stalled)' : ''} — no headset; leaving`);
+function noHeadset({ how, frames, s, poselessS }) {
+  tee(`[xr] no viewer pose #${sessionNo} after ${frames} presenting frames / ${s.toFixed(1)} s (${poselessS.toFixed(1)} s poseless)${how === 'stalled' ? ' (frames stalled)' : ''} — no headset; leaving`);
   markXrAbsent(true); toast('no headset detected — put it on (or wake it) and click the visor again', 'warn', 8000);
   leaveVR('no-headset');
 }
-const POSE_WAIT = poseWaitFrames(CONFIG.params.get('posewait'));
 export function applyTurnEarly(dtSec) {
   if (!presenting || radialOpen || !buttonsTrusted()) return;
   const R = sourceFor('right')?.gamepad; if (!R) return;

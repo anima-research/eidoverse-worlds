@@ -1,53 +1,49 @@
-// The headset-off check: no viewer pose for ≥10 s AND ≥N presenting frames means no headset. Frames as well as time,
-// so a slow first few frames never read as a missing headset; a wall-clock backstop for a session whose frames stop
-// altogether (≥25 s, none for 10 s). A check or a frame that comes >10 s after the one before (a pinned main thread, a
-// throttled timer) is not judged: it waits a round, but never two rounds in a row, so throttling can't starve the leave.
-// test/client/xr-headset-entry-test.mjs drives it; xr.js arms it per entry and
-// ticks it per presenting frame (updateXR).
-export const POSE_WAIT_MS = 10000, POSE_WAIT_FRAMES = 60, BACKSTOP_MS = 25000, BACKSTOP_EVERY_MS = 5000;
+// The headset-off check, one number: each presenting frame without a viewer pose adds the time since the frame before it
+// to a poseless total, at most FRAME_CLAMP_MS per frame, and at POSE_WAIT_MS the session is called "no headset". At
+// 4 fps or more that is 10 s of wall clock; a slower frame counts as 250 ms (a crawling start, a 26 s block of our own
+// thread are short frames, not a timeout): 3 fps leaves at 13.3 s, 1 fps at 40 s. While the session isn't 'visible'
+// (someone still at the monitor, the runtime's own UI) its frames add nothing.
+// A wall-clock backstop covers a session whose frames never come, or stop: no frame for BACKSTOP_MS leaves, whatever
+// the visibility. A check that itself ran >2 intervals late (a pinned main thread, a throttled timer) waits one round,
+// never two in a row, so a live session gets a frame in first and throttling can't starve the leave.
+// test/client/xr-headset-entry-test.mjs drives it; xr.js arms it per entry and ticks it per presenting frame (updateXR).
+export const POSE_WAIT_MS = 10000, FRAME_CLAMP_MS = 250, BACKSTOP_MS = 25000, BACKSTOP_EVERY_MS = 5000;
 
-/** ?posewait=N (frames; 0 never leaves), or the default for anything that isn't plain digits (whitespace included). */
-export function poseWaitFrames(v) {
-  return /^\d+$/.test(String(v ?? '')) ? Number(v) : POSE_WAIT_FRAMES;
-}
-
-/** tick(posed, now) per presenting frame and stalled(now) on a timer → 'wait', 'posed', 'leave' (once), then 'done'. */
-export function makePoseWatch({ t0, frames = POSE_WAIT_FRAMES, ms = POSE_WAIT_MS, backstopMs = BACKSTOP_MS, every = BACKSTOP_EVERY_MS }) {
-  let seen = 0, state = 'wait', lastFrameAt = t0, lastCheckAt = t0, frameSkipped = false, checkSkipped = false;
+/** tick(posed, now, visible) per presenting frame and stalled(now) on a timer → 'wait', 'posed', 'leave' (once), then 'done'. */
+export function makePoseWatch({ t0 }) {
+  let poseless = 0, frames = 0, state = 'wait', lastFrameAt = t0, lastCheckAt = t0, checkSkipped = false;
   const after = () => (state === 'posed' ? 'posed' : 'done');
-  const gap = 2 * every;   // longer than this since the last frame/check: our own thread (or its timer) was held up
   return {
-    t0, get frames() { return seen; },
-    tick(posed, now) {
+    t0, get frames() { return frames; }, get poselessMs() { return poseless; },
+    tick(posed, now, visible = true) {
       if (state !== 'wait') return after();
-      const late = now - lastFrameAt > gap && !frameSkipped; frameSkipped = late; lastFrameAt = now;
+      const gap = now - lastFrameAt; lastFrameAt = now;
       if (posed) { state = 'posed'; return 'posed'; }
-      if (late) return 'wait';   // the frame behind a stall: give the next one the chance to carry the pose
-      seen++;
-      if (frames === 0 || seen < frames || now - t0 < ms) return 'wait';
+      frames++;
+      if (visible) poseless += Math.min(Math.max(gap, 0), FRAME_CLAMP_MS);
+      if (poseless < POSE_WAIT_MS) return 'wait';
       state = 'left'; return 'leave';
     },
     stalled(now) {
       if (state !== 'wait') return after();
-      const late = now - lastCheckAt > gap && !checkSkipped; checkSkipped = late; lastCheckAt = now;
-      if (late) return 'wait';   // this check was held up too: give the frames one round to show the session is alive
-      if (frames === 0 || now - t0 < backstopMs || now - lastFrameAt < ms) return 'wait';
+      const late = now - lastCheckAt > 2 * BACKSTOP_EVERY_MS && !checkSkipped; checkSkipped = late; lastCheckAt = now;
+      if (late || now - lastFrameAt < BACKSTOP_MS) return 'wait';
       state = 'left'; return 'leave';
     },
   };
 }
 
-/** One entry's check, wired: `every`/`cancel` drive the backstop, `live()` false retires it, onLeave({how, frames, s})
- *  runs at most once. Returns { watch, tick(posed) }. */
-export function armPoseWatch({ now, every, cancel, frames = POSE_WAIT_FRAMES, live, onLeave }) {
-  const watch = makePoseWatch({ t0: now(), frames });
+/** One entry's check, wired: `every`/`cancel` drive the backstop, `live()` false retires it, `visible()` is read per
+ *  frame, onLeave({how, frames, s, poselessS}) runs at most once. Returns { watch, tick(posed) }. */
+export function armPoseWatch({ now, every, cancel, live, visible = () => true, onLeave }) {
+  const watch = makePoseWatch({ t0: now() });
   let timer = null;
   const verdict = (v, how) => {
     if (v === 'wait') return v;
     if (timer !== null) { cancel(timer); timer = null; }
-    if (v === 'leave') onLeave({ how, frames: watch.frames, s: (now() - watch.t0) / 1000 });
+    if (v === 'leave') onLeave({ how, frames: watch.frames, s: (now() - watch.t0) / 1000, poselessS: watch.poselessMs / 1000 });
     return v;
   };
-  if (frames !== 0) timer = every(() => (live() ? verdict(watch.stalled(now()), 'stalled') : verdict('done')), BACKSTOP_EVERY_MS);
-  return { watch, tick: (posed) => verdict(watch.tick(posed, now()), 'frames') };
+  timer = every(() => (live() ? verdict(watch.stalled(now()), 'stalled') : verdict('done')), BACKSTOP_EVERY_MS);
+  return { watch, tick: (posed) => verdict(watch.tick(posed, now(), visible()), 'frames') };
 }
