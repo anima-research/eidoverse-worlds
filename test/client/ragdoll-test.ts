@@ -25,13 +25,11 @@ plugin({
 
 const { THREE } = await import('../stubs/core-stub.mjs');
 const { Ragdoll, TUNING, DRIVEN_BONES } = await import('../../client/lib/ragdoll/ragdoll.js');
-const { rigs, makeAvatar, worstOverlap, segDist, toppleLean, footKick } = await import('../../tools/assets/rig-load.mjs');
+const { suiteRigs, makeAvatar, worstOverlap, segDist, toppleLean, footKick } = await import('../../tools/assets/rig-load.mjs');
 
-let pass = 0, fail = 0;
-const check = (name: string, ok: boolean, detail = '') => {
-  if (ok) { pass++; console.log(`  \x1b[32m✓\x1b[0m ${name}`); }
-  else { fail++; console.log(`  \x1b[31m✗\x1b[0m ${name}${detail ? ` — ${detail}` : ''}`); }
-};
+const { suite } = await import('../gate/suite.ts');
+const S = suite('ragdoll');
+const check = (name: string, ok: boolean, detail = '') => S.check(name, ok, detail || undefined);
 const deg = (r: number) => (r * 180 / Math.PI).toFixed(1);
 
 // ---- a synthetic T-pose skeleton, for the cases that want a known body
@@ -61,13 +59,13 @@ function run(av: any, impulse: any = null, { dt = 1 / 60, maxSteps = 1200 } = {}
 const stretchOf = (rd: any) => Math.max(...rd.links.map((l: any) =>
   Math.abs(rd.p[l.a].distanceTo(rd.p[l.b]) - l.len) / l.len));
 
-const FLEET = rigs().filter((r: any) => !r.err);
+const ALL = suiteRigs(), FLEET = ALL.filter((r: any) => !r.err);
 const DEADLINE = TUNING.DEADLINE * 60;
 
 console.log('ragdoll sim, headless:\n');
 console.log(`the fleet (${FLEET.length} rigs):`);
 check('every shipped rig loads with a humanoid and hips',
-  rigs().every((r: any) => !r.err), rigs().filter((r: any) => r.err).map((r: any) => `${r.name}: ${r.err}`).join('; '));
+  ALL.every((r: any) => !r.err), ALL.filter((r: any) => r.err).map((r: any) => `${r.name}: ${r.err}`).join('; '));
 
 // ---------------------------------------------------------------------------
 // the fleet: every invariant, on every shipped body
@@ -669,5 +667,4 @@ console.log('\npin (the grabbed joint):');
     rd.done && stretchOf(rd) < 0.10, `done=${rd.done} stretch=${(stretchOf(rd) * 100).toFixed(0)}%`);
 }
 
-console.log(`\n${pass} passed, ${fail} failed`);
-process.exit(fail ? 1 : 0);
+S.done();
