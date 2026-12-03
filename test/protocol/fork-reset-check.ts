@@ -6,15 +6,16 @@
 //       names the world it replaced; every owner is still an owner; the people present are told
 //   FD  found (ship list 10-07): a signed-in person founds a new, empty world they own, through the authority's founding act;
 //       a taken or bad name and a guest are refused; there is no quota, and an agent's account founds like a person's
-//   FL  copying has no server limits (R 11-11: the copy is one synchronous call, so two from one account never overlap);
-//       the act rate is server policy (server/config.ts ACT_RATE)
+//   FL  copying has no rate limit (back-to-back copies all happen); the act rate is server policy (server/config.ts
+//       ACT_RATE); while a 20 MB world is copied, another socket in it keeps getting answers (the copy yields between acts);
+//       a world reset, or a server ban on the forker, while the copy runs means no fork
 // @ts-nocheck
 import fs from "node:fs";
 import path from "node:path";
 import { ENGINE, scratch } from "../gate/common.ts";
 import { readLog, fold } from "../../shared/protocol/fold.js";
 import { idAliases } from "../harness/idalias.ts";
-import { tryUntil } from "../gate/wait.ts";
+import { pause, tryUntil } from "../gate/wait.ts";
 import { suite } from "../gate/suite.ts";
 import { startServer } from "../harness/harness.ts";
 import { helloOf } from "../../shared/protocol/hello.js";
@@ -186,6 +187,48 @@ ok(["fl-src", "fl-rate"].every((n) => tool(["found", n, "--owner", "Fay"]).code 
   const want = Array.from({ length: 8 }, (_, i) => (i < 5 - before ? "ok" : "rate"));
   ok(!!fayId && before >= 1 && before < 5 && made.join() === want.join(), "FL2 ACT_RATE=5 reaches the world's authority: Fay's requests already in the log and her creates together make five acts in the window, and every create after those is refused rate", { made, before });
   fay.close(); fr.close(); P.proc.kill(); }
+ok(tool(["found", "fl-big", "--owner", "Fay"]).code === 0, "(FL3 setup) found fl-big, Fay owns it");
+{ const P = await start({ RATE_KIB: "1000000", EIDO_METER_SCALE: "10" });   // a live rate and a server-time meter that let 20 MB be built in a few seconds
+  const fay = await sock(P.port); await fay.join("fl-big", "Fay"); const gil = await sock(P.port); const jg = await gil.join("fl-big", "Gil");
+  const built = []; for (let k = 0; k < 50; k++) { const r = await fay.req("batch", { requests: Array.from({ length: 7 }, (_, i) => ({ verb: "create", args: { components: { label: `b${k}-${i}`, "example.org/note": { text: "y".repeat(60000) } } } })) });
+    built.push(r.ok ? "ok" : r.refused?.code ?? "timeout"); }
+  const pings = []; let going = true;
+  const pinger = (async () => { while (going) { const t = performance.now(); const r = await gil.req("help", { verb: "say" }); pings.push({ t, ms: performance.now() - t, ok: r.ok, r: r.ok ? undefined : r }); await pause("pings 25 ms apart, under MSG_RATE", 25); } })();
+  await pause("a few pings before the copy starts", 300);
+  const t0 = performance.now(); const fk = await fay.raw({ type: "world-fork", to: "fl-big-copy" }, "world-forked", 60000); const took = performance.now() - t0;
+  going = false; await pinger;
+  const during = pings.filter((p) => p.t >= t0 && p.t <= t0 + took), worst = Math.max(...pings.map((p) => p.ms));
+  ok(built.every((x) => x === "ok") && !!jg.snapshot && fk?.type === "world-forked" && took > 500 && during.length >= 3 && pings.every((p) => p.ok) && worst < 800,
+    "FL3 while a 20 MB world is copied, another socket in it keeps getting answers (no ping waits 800 ms or more; a copy that held the event loop made one wait the whole copy)",
+    { built: built.filter((x) => x !== "ok"), fork: fk?.error ?? fk?.type, tookMs: Math.round(took), pingsDuring: during.length, worstMs: Math.round(worst), refused: pings.filter((p) => !p.ok).length, first: pings.find((p) => !p.ok)?.r });
+  fay.close(); gil.close(); P.proc.kill(); }
+// FL4 / FL5: the copy yields, so the source can be reset, or its forker banned server-wide, while it runs
+const copying = (to) => { const d = fs.readdirSync(W).find((x) => x.startsWith(`.forking-${to}-`)); if (!d) return false;
+  try { return fs.readFileSync(path.join(W, d, "world.jsonl"), "utf8").includes('"verb":"fork-copy"'); } catch { return false; } };
+const hidden = (to) => fs.readdirSync(W).some((x) => x.startsWith(`.forking-${to}-`));
+ok(["fl-reset", "fl-ban"].every((n) => tool(["found", n, "--owner", "Fay"]).code === 0), "(FL4/FL5 setup) found fl-reset and fl-ban, Fay owns them");
+{ const P = await start({ RATE_KIB: "1000000", EIDO_METER_SCALE: "10", SERVER_OPERATORS: "local:ozzy" });
+  const big = async (s) => { const out = []; for (let k = 0; k < 25; k++) { const r = await s.req("batch", { requests: Array.from({ length: 7 }, (_, i) => ({ verb: "create", args: { components: { label: `b${k}-${i}`, "example.org/note": { text: "y".repeat(60000) } } } })) });
+    out.push(r.ok ? "ok" : r.refused?.code ?? "timeout"); } return out.filter((x) => x !== "ok"); };
+  const fa = await sock(P.port); await fa.join("fl-reset", "Fay");
+  const built4 = await big(fa);
+  const k4 = fa.msgs.length; fa.raw({ type: "world-fork", to: "fl-reset-copy" }, "world-forked", 100);
+  const mid4 = !!(await tryUntil("the fork of fl-reset is copying", () => copying("fl-reset-copy"), { ms: 20000, step: 5 }));
+  const rs = await fa.raw({ type: "world-reset", name: "fl-reset" }, "world-reset", 5000);   // the same connection: the fork is answered when it settles, so this one isn't held up
+  const ans4 = await tryUntil("the fork of fl-reset is answered", () => fa.msgs.slice(k4).find((m) => m.type === "world-forked" || (m.type === "error" && /fork|copy/i.test(m.error))), { ms: 30000, step: 50 });
+  ok(!built4.length && mid4 && rs?.type === "world-reset" && ans4?.type === "error" && /reset/.test(ans4.error) && !fs.existsSync(path.join(W, "fl-reset-copy")) && !hidden("fl-reset-copy"),
+    "FL4 a world reset while its fork is copying means no fork, and none is left behind", { built4, mid4, reset: rs?.type ?? rs, fork: ans4?.error ?? ans4?.type });
+  fa.close();
+  const fc = await sock(P.port); await fc.join("fl-ban", "Fay"); const oz = await sock(P.port); await oz.join("fl-ban", "Ozzy");
+  const built5 = await big(fc);
+  fc.raw({ type: "world-fork", to: "fl-ban-copy" }, "world-forked", 100);
+  const mid5 = !!(await tryUntil("the fork of fl-ban is copying", () => copying("fl-ban-copy"), { ms: 20000, step: 5 }));
+  const k5 = oz.msgs.length; oz.raw({ type: "server-ban", id: "Fay", reason: "FL5" }, "mod", 100);
+  const banned = await tryUntil("Ozzy hears back on the ban", () => oz.msgs.slice(k5).find((m) => m.type === "mod" || m.type === "error"), { ms: 5000, step: 50 });
+  const settled = await tryUntil("the fork of fl-ban settles", () => !hidden("fl-ban-copy"), { ms: 30000, step: 50 });
+  ok(!built5.length && mid5 && banned?.type === "mod" && !!settled && !fs.existsSync(path.join(W, "fl-ban-copy")),
+    "FL5 a server ban on the forker while the copy runs means no fork, and none is left behind", { built5, mid5, ban: banned?.text ?? banned?.error, made: fs.existsSync(path.join(W, "fl-ban-copy")) });
+  fc.close(); oz.close(); P.proc.kill(); }
 
 ann.close(); bob.close(); S.proc.kill();
 done();
