@@ -6,6 +6,7 @@ import { report, bus } from '../base.js';
 import { micOn } from './micstate.js';
 let _selected = null;
 let _swapTo = null;
+let _loaded = null;
 let _offGen = 0;
 let _needVoice = false, _needVoiceTimer = 0;
 let _busy = null;
@@ -101,7 +102,7 @@ export function ttsSection(host, onPaint = () => {}) {
         if (!liveStatus(_busy)) build();
       });
       }
-      _selected = id; _swapTo = null;
+      _selected = id; _swapTo = null; _loaded = id;
     try { localStorage.setItem('eido.tts.lastVoice', id); } catch { /* private mode */ }
     _needVoice = false;
       if (wantedSpeech && (_offGen === offAt || _wantSpeech)) setTtsEnabled(true);
@@ -154,7 +155,7 @@ export function ttsSection(host, onPaint = () => {}) {
           if (canRemember()) await rememberVoice(id, name, handles, identity);
         } catch (e) { console.warn('[voice] not remembered:', e); }
         _pending = null;
-        _selected = id; _swapTo = null;
+        _selected = id; _swapTo = null; _loaded = id;
         if (_offGen === offAt || _wantSpeech) setTtsEnabled(true);
       } catch (e) {
         report('tts voice', e);
@@ -350,7 +351,7 @@ function headDimmed() {
           select: (id) => {
             if (id === '__pending') return pick(id);
             if (isTtsEnabled()) return pick(id);
-            _selected = id; _swapTo = id;
+            _selected = id; _swapTo = id === _loaded && ttsAvailable() ? null : id;
             try { localStorage.setItem('eido.tts.lastVoice', id); } catch { /* private mode */ }
             build();
           },
@@ -447,7 +448,7 @@ function headDimmed() {
           select: (id) => {
             if (id === '__pending') return pick(id);
             if (isTtsEnabled()) return pick(id);
-            _selected = id; _swapTo = id;
+            _selected = id; _swapTo = id === _loaded && ttsAvailable() ? null : id;
             try { localStorage.setItem('eido.tts.lastVoice', id); } catch { /* private mode */ }
             build();
           },

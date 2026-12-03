@@ -151,6 +151,17 @@ for (const [name, st, wantNote, wantDim] of [
     tts.isTtsEnabled() && tts.ttsVoiceName() === 'vb' && loaded.length === 2, `loads=${loaded.length}`);
 }
 
+{ // #440 review 5: marking the voice that is already loaded, with speech off, does not reload it
+  await reset({ list: ['la', 'lb'] });
+  localStorage.setItem('eido.tts.lastVoice', 'la');
+  await tick(true); await flush(10);
+  await tick(false);
+  row('la').click(); await flush();
+  await tick(true); await flush(10);
+  t('re-tick: marking the already-loaded voice while speech is off speaks at once, with no second load',
+    tts.isTtsEnabled() && tts.ttsVoiceName() === 'la' && loaded.length === 1, JSON.stringify({ loaded, voice: tts.ttsVoiceName() }));
+}
+
 // ── G2-014: whatever load is running, an untick made during it is the last word ──
 {
   const handle = (name) => ({ getFile: async () => new File(['x'], name) });
