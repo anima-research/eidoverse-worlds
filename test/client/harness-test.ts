@@ -186,8 +186,7 @@ else { // a closed terminal (SIGHUP) takes a probe's owned world with it, as Ctr
 { // cdp-pw hands requestfinished/requestfailed the request object 'request' saw (playwright's identity), so a probe's
   // pending set empties and a failure names its URL (xr-lifecycle-probe's tracking)
   const { launchCdp } = await import('../harness/cdp-pw.mjs');
-  const dead = Bun.listen({ hostname: '127.0.0.1', port: 0, socket: { open: (s) => s.end(), data: () => {} } }); const deadPort = dead.port;
-  const srv = Bun.serve({ port: 0, fetch: (r) => new URL(r.url).pathname === '/' ? new Response(`<link rel="icon" href="data:,"><img src="/a.png"><script src="http://127.0.0.1:${deadPort}/gone.js"></script>`, { headers: { 'content-type': 'text/html' } }) : new Response('x') });
+  const srv = Bun.serve({ port: 0, fetch: (r) => new URL(r.url).pathname === '/' ? new Response(`<link rel="icon" href="data:,"><img src="/a.png"><script src="http://127.0.0.1:1/gone.js"></script>`, { headers: { 'content-type': 'text/html' } }) : new Response('x') });
   const b = await launchCdp(); const pending = new Set<any>(), failed: string[] = [], finished: string[] = [];
   try {
     const pg = await b.page();
@@ -195,7 +194,7 @@ else { // a closed terminal (SIGHUP) takes a probe's owned world with it, as Ctr
     pg.on('requestfailed', (r: any) => { pending.delete(r); failed.push(r.url()); });
     await pg.goto(`http://127.0.0.1:${srv.port}/`);
     await until('the page\'s requests settle', () => pending.size === 0 && failed.length > 0, { ms: 10_000 }).catch(() => {});
-  } finally { await b.close(); srv.stop(true); dead.stop(true); }
+  } finally { await b.close(); srv.stop(true); }
   check('cdp-pw: a finished request is the one requested, and a failed one names its URL', pending.size === 0 && failed.some((u) => u.endsWith('/gone.js')) && finished.some((u) => u.endsWith('/a.png')), JSON.stringify({ pending: [...pending].map((r) => r.url()), failed, finished }));
 }
 { // the rest of playwright's slice the probes call: a context's userAgent, unroute, and a waitForFunction whose poll never settles
