@@ -33,7 +33,6 @@
  "test/protocol/modhole-check.ts ./modules/": "fixture source text",
  "test/protocol/modhole-check.ts ./phon.worker.js": "fixture source text",
  "test/server/object-lod-test.ts ./canned.ktx2": "a fake tool's source, written to scratch beside its canned output",
- "test/server/store-variants-test.ts ./canned.ktx2": "a fake tool's source, written to scratch beside its canned output",
  "test/stubs/recovery-avatar-stub.mjs ./avatar.js": "a comment naming avatar.js's importers' form",
  "tools/assets/rig-load.mjs ../../../eidoverse-video/eidoverse/assets/vrms/": "the sibling library outside the checkout (libraryRigs' default when EIDOVERSE_DIR is unset)",
  "tools/assets/rig-load.mjs ../../assets/opt/eidoverse/assets/vrms/": "the assets checkout, outside the engine"
