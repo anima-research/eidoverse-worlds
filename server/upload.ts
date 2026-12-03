@@ -191,10 +191,12 @@ async function pumpOptimize() {
       const killer = limitMs > 0 ? setTimeout(() => {
         timedOut = true;
         try { (proc.stdin as { end(): void }).end(); } catch { }
-        hard = setTimeout(() => proc.kill("SIGKILL"), optStopGraceMs());
+        const grace = optStopGraceMs();
+        if (grace === 0) proc.kill("SIGKILL"); else hard = setTimeout(() => proc.kill("SIGKILL"), grace);
       }, limitMs) : null;
       const code = await proc.exited; if (killer) clearTimeout(killer); if (hard) clearTimeout(hard);
-      if (timedOut) { await stderr(STDERR_GRACE_MS); defer(dest, `no answer in ${Math.round(limitMs / 1000)}s — killed (OPT_CHILD_TIMEOUT_MS)`); continue; }
+      // a pass that finished inside its stop grace (exit 0, its output written) is a success: the bookkeeping below runs
+      if (timedOut && !(code === 0 && existsSync(dest))) { await stderr(STDERR_GRACE_MS); defer(dest, `no answer in ${Math.round(limitMs / 1000)}s — killed (OPT_CHILD_TIMEOUT_MS)`); continue; }
       if (code === 0 && existsSync(dest)) {
         if (srcId) try { writeFileSync(sourceSidecar(dest), JSON.stringify(srcId)); } catch { }
         else if (existsSync(sourceSidecar(dest))) try { rmSync(sourceSidecar(dest)); } catch { }
