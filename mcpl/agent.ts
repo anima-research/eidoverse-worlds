@@ -647,6 +647,7 @@ export class WorldAgent {
               this.senses.hearSay(e, true);
             }
             if (r.sky) this.senses.skyStamp = r.sky;
+            if (r.clock) this.senses.clockStamp = r.clock;
             if (r.changed) await this.applyView(true, r.actor ?? null, r.ts ?? null);
             break;
           }

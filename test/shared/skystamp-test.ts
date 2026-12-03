@@ -26,6 +26,15 @@ check("the stored value carries no seq/by (the log does)", !!stored?.forecast &&
 check("the replica names the entry that wrote the sky: its seq and who", Number.isInteger(got.sky?.seq) && typeof got.sky?.by === "string" && got.sky.by.length > 0, got.sky);
 const eff = effectiveSky(stored, Date.now());
 check("the forecast is live from that value (so the stamp is what names it)", eff.source === "forecast", eff.source);
+// G3-003: `clock` names only the entries that changed the effective clock; a weather write rebases a rated clock without changing it
+{ const at = W.entries().length;
+  const set = W.send({ verb: "sky", args: { hours: 6, rate: 24 } });
+  const setGot = r.ingest(JSON.parse(JSON.stringify(W.entries().slice(at))), at);
+  const at2 = W.entries().length;
+  const wet = W.send({ verb: "weather", args: { weather: "rain" } });
+  const wetGot = r.ingest(JSON.parse(JSON.stringify(W.entries().slice(at2))), at2);
+  check("a clock write is named as both the sky's and the clock's last change", set?.ok === true && !!setGot.clock && setGot.clock?.seq === setGot.sky?.seq, setGot);
+  check("a weather write is the sky's last writer but not the clock's", wet?.ok === true && Number.isInteger(wetGot.sky?.seq) && wetGot.clock === undefined, wetGot); }
 // SWEEP-3 S1: the sky stores its system (the basic sky for weak GPUs) and its colours again; an unknown system is refused
 { const sk = W.send({ verb: "sky", args: { system: "skymesh", colors: { cloud: [1, 0.72, 0.55], star: [1, 0.8, 0.6] } } });
   const c = W.state().entities["@world"]?.c.sky;

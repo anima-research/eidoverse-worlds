@@ -186,4 +186,24 @@ for (const src of SOURCES) {
     JSON.stringify({ rate: back.rate, dormant: back.dormantRated, ck: back.effectiveClock }));
 }
 
+// ---------------------------------------------------------------- the clock's author is whoever last changed the clock (G3-003,
+// R 11-23): a weather write rebases a rated clock's hours/ts so the day doesn't snap, and that is not a clock change
+{
+  const { ag, door } = await rig({ hours: 6, rate: 24, clouds: "cumulus" });
+  ag.look();
+  const set = ag.worldInfo.sky.effectiveClock;
+  const rain = await door.act("weather", { weather: "rain" }, { at: T0 + HOUR, live: false });
+  ag.look();
+  const wet = ag.worldInfo.sky;
+  check("look(): (setup) the weather write landed and is the sky's newest entry",
+    rain.ok && wet.weather === "rain" && Number.isInteger(set?.seq) && ag.senses.skyStamp?.seq > set.seq, JSON.stringify({ rain: rain.refused, weather: wet.weather, set, stamp: ag.senses.skyStamp }));
+  check("look(): a weather write leaves effectiveClock's seq/by with the clock's last change, not the weather's",
+    wet.effectiveClock?.mode === "rated" && wet.effectiveClock?.seq === set.seq && wet.effectiveClock?.by === set.by, JSON.stringify({ set, now: wet.effectiveClock }));
+  await door.act("sky", { hours: 9 }, { at: T0 + 2 * HOUR, live: false });
+  ag.look();
+  const reset = ag.worldInfo.sky.effectiveClock;
+  check("look(): a clock change after it moves effectiveClock's seq to that change",
+    Number.isInteger(reset?.seq) && reset.seq === ag.senses.skyStamp?.seq && reset.seq > set.seq, JSON.stringify({ set, reset, stamp: ag.senses.skyStamp }));
+}
+
 S.done();
