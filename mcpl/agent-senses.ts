@@ -326,6 +326,7 @@ export class AgentSenses {
   }
 
   skyStamp: { seq: number; by: string } | null = null;
+  clockStamp: { seq: number; by: string } | null = null;
   checkSky(nowMs = Date.now()) {
     if (!this.skyState) return;
     const eff = effectiveSky(this.skyState, nowMs, this.skyCursor);
@@ -498,10 +499,10 @@ export class AgentSenses {
         currentHour: Number(hoursAt(this.skyState, now).toFixed(2)),
         ...(eff.weather ? { currentWeather: eff.weather } : {}),
         source: eff.source,
-        effectiveClock: { ...ck, ...(ck.seq == null && this.skyStamp ? { seq: this.skyStamp.seq, by: this.skyStamp.by } : {}), hour: Number(ck.hour.toFixed(2)) },
+        effectiveClock: { ...ck, ...(ck.seq == null && this.clockStamp ? { seq: this.clockStamp.seq, by: this.clockStamp.by } : {}), hour: Number(ck.hour.toFixed(2)) },
         description: describeSky(this.skyState, now),
       };
-    }
+    } else delete this.a.worldInfo.sky;
     L.push(...briefingLines(this.a.briefing));
     if (Object.keys(this.a.worldInfo).length) L.push(`World: ${JSON.stringify(this.a.worldInfo)}`);
 

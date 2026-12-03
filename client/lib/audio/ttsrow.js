@@ -4,15 +4,19 @@ import { ttsAvailable, ttsVoiceName, isTtsEnabled, setTtsEnabled, setTtsSource }
 import { setEndpointVoice } from './browservoice.js';
 import { report, bus } from '../base.js';
 import { micOn } from './micstate.js';
-let _selected = null;
+const _want = { speech: null, voice: null };
+let _loaded = null, _loadedName = null;
+const _imports = [];
+let _running = false, _kicks = 0;
 let _needVoice = false, _needVoiceTimer = 0;
 let _busy = null;
 let _loadingId = null, _loadingName = null, _loadingSince = 0;
-let _tickPending = false;
-let _wantSpeech = false;
-let _inFlight = null;
 let _pending = null;
 let _loadGen = 0;
+const wantSpeech = () => _want.speech ?? isTtsEnabled();
+const loadedIs = (id) => !!id && id === _loaded && ttsAvailable() && ttsVoiceName() === _loadedName;
+const lastVoice = () => { try { return localStorage.getItem('eido.tts.lastVoice'); } catch { return null; } };
+const remember = (id) => { try { localStorage.setItem('eido.tts.lastVoice', id); } catch { /* private mode */ } };
 async function collectVoices() {
   const out = [];
   try {
@@ -57,61 +61,122 @@ const saveEndpoints = (list) => {
 export function ttsSection(host, onPaint = () => {}) {
   const repaint = () => { build(); onPaint(); };
   const clearBusyLater = (ms) => { const gen = _loadGen; setTimeout(() => { if (gen === _loadGen) { _busy = null; repaint(); } }, ms); };
-    async function pick(id) {
-      if (id === '__pending') return resumePending();
-      if (id === _selected && ttsAvailable()) return true;
-      if (_inFlight) {
-        console.log(`[voice] already loading ${_inFlight}; ignoring ${id}`);
-        return false;
-      }
-      _inFlight = id;
-      _loadGen++; _busy = null;   // this load owns the status now
-      _loadingId = id;
-      _loadingName = id.replace(/^file:/, '').replace(/^ep:/, '');
-      void collectVoices().then((vs) => {
-        const hit = vs.find((v) => v.id === id);
-        if (hit?.name && _loadingId === id) { _loadingName = hit.name; build(); }
-      }).catch(() => { });
-      _loadingSince = Date.now();
-      build();
-      try {
-        return await pickInner(id);
-      } finally {
-        _inFlight = null; _loadingId = null; _busy = null;
-        repaint();
-      }
-    }
-    async function pickInner(id) {
-    const wantedSpeech = _needVoice || isTtsEnabled();
+  const needVoice = () => {
+    _needVoice = true;
+    clearTimeout(_needVoiceTimer);
+    _needVoiceTimer = setTimeout(() => { _needVoice = false; build(); }, 5000);
+  };
+  const failed = (e, ms) => {
+    report('tts voice', e);
+    _busy = String(e?.message || e).slice(0, 80);
+    build(); clearBusyLater(ms);
+  };
+  const realItems = (items) => items.filter((i) => i.id !== '__pending');
+  const shownVoice = (items) => {
+    const real = realItems(items), has = (id) => !!id && real.some((i) => i.id === id);
+    return has(_want.voice) ? _want.voice : has(_loaded) ? _loaded : has(lastVoice()) ? lastVoice() : real[0]?.id ?? null;
+  };
+  const mark = (id) => {
+    _want.voice = id;
+    if (!wantSpeech()) remember(id);
+    build(); kick();
+  };
+
+  async function kick() {
+    _kicks++;
+    if (_running) return;
+    _running = true;
     try {
-      if (id.startsWith('ep:')) {
-        await setEndpointVoice(id.slice(3));
-      } else {
+      for (;;) {
+        const seen = _kicks;
+        if (!await step() && seen === _kicks) break;
+      }
+    } finally { _running = false; repaint(); }
+  }
+  async function step() {
+    if (_imports.length) { await runImport(_imports.shift()); return true; }
+    if (!wantSpeech()) {
+      if (isTtsEnabled()) setTtsEnabled(false);
+      _want.speech = null;
+      return false;
+    }
+    const items = realItems(await collectVoices());
+    const marked = items.some((i) => i.id === _want.voice) ? _want.voice : null;
+    const target = marked ?? (ttsAvailable() ? null : shownVoice(items));
+    if (!wantSpeech()) return true;
+    if (target && !loadedIs(target)) return loadVoice(target, items);
+    if (!target && !ttsAvailable()) { _want.speech = null; needVoice(); return false; }
+    _needVoice = false;
+    if (!isTtsEnabled()) setTtsEnabled(true);
+    _want.speech = null;
+    return false;
+  }
+  async function loadVoice(id, items) {
+    _loadGen++; _busy = null;   // this load owns the status now
+    _loadingId = id;
+    _loadingName = items.find((i) => i.id === id)?.name ?? id.replace(/^file:/, '').replace(/^ep:/, '');
+    _loadingSince = Date.now();
+    build();
+    try {
+      if (id.startsWith('ep:')) await setEndpointVoice(id.slice(3));
+      else {
         const { listVoices, openVoice } = await import('./voicestore.js');
         const entry = (await listVoices()).find((v) => v.id === id);
         if (!entry) throw new Error('that voice is no longer remembered');
         const files = await openVoice(entry, { allowPrompt: true });
         const { loadFromFiles } = await import('./voiceengines.js');
         await import('./engines.js');
-        await loadFromFiles(files, (p) => {
-        _busy = p.text || p.phase || 'loading…';
-        if (!liveStatus(_busy)) build();
-      });
+        await loadFromFiles(files, (p) => { _busy = p.text || p.phase || 'loading…'; if (!liveStatus(_busy)) build(); });
       }
-      _selected = id;
-    try { localStorage.setItem('eido.tts.lastVoice', id); } catch { /* private mode */ }
-    _needVoice = false;
-      if (wantedSpeech) setTtsEnabled(true);
+      if (!realItems(await collectVoices()).some((i) => i.id === id)) { _want.speech = wantSpeech(); setTtsSource(null); return true; }
+      _loaded = id; _loadedName = ttsVoiceName();
+      remember(id);
+      _busy = null;
+      return true;
     } catch (e) {
-      report('tts voice', e);
-      _busy = String(e?.message || e).slice(0, 80);
-      build();
-      clearBusyLater(2500);
+      if (_want.voice === id) _want.voice = loadedIs(_loaded) ? _loaded : null;
+      if (!ttsAvailable()) _want.speech = false;
+      failed(e, 2500);
       return false;
+    } finally {
+      _loadingId = null;
     }
-    _busy = null;
-    repaint();
-    return true;
+  }
+  async function runImport({ handles, files, done }) {
+    const { loadFromFiles } = await import('./voiceengines.js');
+    await import('./engines.js');
+    const shown = (files.find((f) => /\.onnx$/i.test(f.name)) || files[0])?.name || 'voice';
+    const name = shown.replace(/\.onnx$/i, '');
+    const markedBefore = _want.voice;
+    _loadGen++;
+    _busy = `loading ${name}…`;
+    _loadingId = `file:${name}`; _loadingName = name; _loadingSince = Date.now();
+    build();
+    try {
+      await loadFromFiles(files, (p) => { _busy = p.text || p.phase || `loading ${name}…`; if (!liveStatus(_busy)) build(); });
+      _loadedName = ttsVoiceName();
+      const onnxF = files.find((f) => /\.onnx$/i.test(f.name));
+      const cfgF = files.find((f) => /\.onnx\.json$/i.test(f.name)) || files.find((f) => /\.json$/i.test(f.name));
+      const identity = (onnxF && cfgF) ? await (await import('./voicestore.js')).voiceIdentity(onnxF, cfgF) : null;
+      const id = identity?.id ?? `file:${name}`;
+      try {
+        const { rememberVoice, canRemember } = await import('./voicestore.js');
+        if (canRemember()) await rememberVoice(id, name, handles, identity);
+      } catch (e) { console.warn('[voice] not remembered:', e); }
+      _pending = null;
+      _loaded = id; remember(id);
+      if (_want.voice === markedBefore) _want.voice = id;
+      _busy = null;
+    } catch (e) {
+      _want.speech = null;
+      failed(e, 3000);
+    } finally {
+      _loadingId = null;
+      done();
+    }
+  }
+  function finishImport(handles, files) {
+    return new Promise((done) => { _want.speech = true; _imports.push({ handles, files, done }); build(); kick(); });
   }
   async function remove(id) {
     if (id === '__pending') { _pending = null; repaint(); return; }
@@ -121,46 +186,9 @@ export function ttsSection(host, onPaint = () => {}) {
       const { forgetVoice } = await import('./voicestore.js');
       await forgetVoice(id);
     }
-    if (id === _selected) { setTtsSource(null); setTtsEnabled(false); _selected = null; }
-    repaint();
-  }
-  async function finishImport(handles, files) {
-    const { loadFromFiles } = await import('./voiceengines.js');
-    await import('./engines.js');
-    const shown = (files.find((f) => /\.onnx$/i.test(f.name)) || files[0])?.name || 'voice';
-    const name = shown.replace(/\.onnx$/i, '');
-    _loadGen++;
-      _busy = `loading ${name}…`;
-      _loadingId = `file:${name}`; _loadingName = name; _loadingSince = Date.now();
-      build();
-      try {
-        await loadFromFiles(files, (p) => {
-        _busy = p.text || p.phase || `loading ${name}…`;
-        if (!liveStatus(_busy)) build();
-      });
-        const onnxF = files.find((f) => /\.onnx$/i.test(f.name));
-        const cfgF = files.find((f) => /\.onnx\.json$/i.test(f.name)) || files.find((f) => /\.json$/i.test(f.name));
-        const identity = (onnxF && cfgF)
-          ? await (await import('./voicestore.js')).voiceIdentity(onnxF, cfgF)
-          : null;
-        const id = identity?.id ?? `file:${name}`;
-        try {
-          const { rememberVoice, canRemember } = await import('./voicestore.js');
-          if (canRemember()) await rememberVoice(id, name, handles, identity);
-        } catch (e) { console.warn('[voice] not remembered:', e); }
-        _pending = null;
-        _selected = id;
-        setTtsEnabled(true);
-      } catch (e) {
-        report('tts voice', e);
-        _busy = String(e?.message || e).slice(0, 80);
-        build();
-        clearBusyLater(3000);   // the finally below already cleared _loadingId
-        return;
-      } finally {
-        _loadingId = null;
-      }
-      _busy = null;
+    if (_want.voice === id) _want.voice = null;
+    if (loadedIs(id)) { setTtsSource(null); setTtsEnabled(false); }
+    if (id === _loaded) _loaded = null;
     repaint();
   }
   async function resumePending() {
@@ -271,7 +299,7 @@ export function ttsSection(host, onPaint = () => {}) {
     if (!addr) return;
     const list = endpoints();
     if (!list.includes(addr)) { list.unshift(addr); saveEndpoints(list); }
-    pick(`ep:${addr}`);
+    _want.speech = true; mark(`ep:${addr}`);
   }
     function liveStatus(text) {
       const row = host.querySelector('.vl-loading .vl-note');
@@ -285,13 +313,22 @@ export function ttsSection(host, onPaint = () => {}) {
       const note = host.querySelector('.row.wide .note');
       const box = host.querySelector('.row.wide input[type=checkbox]');
       if (!label || !note || !box) return false;
-      const live = ttsAvailable() && isTtsEnabled();
       label.style.opacity = headDimmed() ? '.45' : '1';
-      const loadingNow = (!!_loadingId || _tickPending) && (_wantSpeech || !_tickPending);
-      box.checked = isTtsEnabled() || loadingNow;
-      box.style.opacity = loadingNow && !isTtsEnabled() ? '.45' : '';
+      drawBox(box);
       note.textContent = headNote();
       return true;
+    }
+    function drawBox(box) {
+      const on = wantSpeech();
+      if (box.checked !== on) box.checked = on;
+      box.style.opacity = on && !isTtsEnabled() ? '.45' : '';
+    }
+    function drawList(listHost) {
+      collectVoices().then((items) => renderVoiceList(listHost, {
+        items, selected: shownVoice(items), busy: _loadingId ? _busy : null,
+        loading: _loadingId ? { id: _loadingId, name: _loadingName, since: _loadingSince, get status() { return _busy; } } : null,
+        on: { select: (id) => (id === '__pending' ? resumePending() : mark(id)), remove, addFile, addEndpoint },
+      }));
     }
 function micIsPublishing() {
   try {
@@ -325,34 +362,10 @@ function headDimmed() {
       return false;
     }
 
-    const live = ttsAvailable() && isTtsEnabled();
     label.style.opacity = headDimmed() ? '.45' : '1';
-    const wantChecked = isTtsEnabled() || ((!!_loadingId || _tickPending) && (_wantSpeech || !_tickPending));
-    if (box.checked !== wantChecked) box.checked = wantChecked;
-    box.style.opacity = wantChecked && !isTtsEnabled() ? '.45' : '';
+    drawBox(box);
     note.textContent = headNote();
-
-    collectVoices().then((items) => {
-      if (!_selected && items.length) {
-        const last = (() => { try { return localStorage.getItem('eido.tts.lastVoice'); } catch { return null; } })();
-        const real = items.filter((i) => i.id !== '__pending');
-        if (real.length) _selected = (last && real.some((i) => i.id === last)) ? last : real[0].id;
-      }
-      renderVoiceList(listHost, {
-        items, selected: _selected, busy: _busy,
-        loading: _loadingId ? { id: _loadingId, name: _loadingName, since: _loadingSince, get status() { return _busy; } } : null,
-        on: {
-          select: (id) => {
-            if (id === '__pending') return pick(id);
-            if (isTtsEnabled()) return pick(id);
-            _selected = id;
-            try { localStorage.setItem('eido.tts.lastVoice', id); } catch { /* private mode */ }
-            build();
-          },
-          remove, addFile, addEndpoint,
-        },
-      });
-    });
+    drawList(listHost);
     return true;
   }
 
@@ -366,61 +379,21 @@ function headDimmed() {
     host.textContent = '';
     const head = document.createElement('div');
     head.className = 'row wide';
-    const live = ttsAvailable() && isTtsEnabled();
     head.innerHTML =
       `<label class="nm" style="opacity:${headDimmed() ? '.45' : '1'}">text-to-speech model</label>` +
       `<span class="ctl">` +
-      `<input type="checkbox" ${isTtsEnabled() || ((_loadingId || _tickPending) && (_wantSpeech || !_tickPending)) ? 'checked' : ''} `
-        + `${(_loadingId || _tickPending) && (_wantSpeech || !_tickPending) && !isTtsEnabled() ? 'style="opacity:.45" ' : ''}` +
-        // never `disabled`: a disabled checkbox fires no change event, and the handler must run to say what is missing
-      `title="speak with the voice marked below">` +
-      `<span class="note">` +
-      `${headNote()}</span>` +
+      // never `disabled`: a disabled checkbox fires no change event, and the handler must run to say what is missing
+      `<input type="checkbox" title="speak with the voice marked below">` +
+      `<span class="note">${headNote()}</span>` +
       `</span>`;
-    head.querySelector('input').onchange = async (e) => {
-      _wantSpeech = e.target.checked;
-      if (!e.target.checked) {
-        _needVoice = false; setTtsEnabled(false);
-        if (!syncHead()) repaint(); else onPaint();
-        return;
-      }
-      if (_tickPending) return;
-      if (ttsAvailable()) {
-        _needVoice = false; setTtsEnabled(true);
-        if (!syncHead()) repaint(); else onPaint();
-        return;
-      }
-      _tickPending = true;
-      const items = await collectVoices();
-      if (!_wantSpeech) { _tickPending = false; return; }
-      if (!items.length) {
-        _tickPending = false;
-        e.target.checked = false;
-        _needVoice = true;
-        clearTimeout(_needVoiceTimer);
-        _needVoiceTimer = setTimeout(() => { _needVoice = false; build(); }, 5000);
-        build();
-        return;
-      }
+    const box = head.querySelector('input');
+    drawBox(box);
+    box.onchange = (e) => {
+      _want.speech = e.target.checked;
       _needVoice = false;
-      const last = (() => { try { return localStorage.getItem('eido.tts.lastVoice'); } catch { return null; } })();
-      const marked = _selected && items.some((i) => i.id === _selected) ? _selected : null;
-      const pickId = marked ?? ((last && items.some((i) => i.id === last)) ? last : items[0].id);
-        try {
-          const ok = await pick(pickId);
-          if (ok === false) { e.target.checked = false; return; }
-          if (!_wantSpeech) return;
-          setTtsEnabled(true);
-        } catch (err) {
-          e.target.checked = false;
-          _needVoice = true;
-        clearTimeout(_needVoiceTimer);
-        _needVoiceTimer = setTimeout(() => { _needVoice = false; build(); }, 5000);
-          console.warn('[voice] could not load the saved voice:', err);
-        } finally {
-          _tickPending = false;
-        }
-        repaint();
+      if (!e.target.checked) setTtsEnabled(false);
+      if (!syncHead()) repaint(); else onPaint();
+      kick();
     };
     host.appendChild(head);
     const listHost = document.createElement('div');
@@ -429,27 +402,7 @@ function headDimmed() {
       .getPropertyValue('--row-label-col') || '8.5rem';
     listHost.style.cssText = `margin:2px 0 8px calc(${col} + 10px)`;
     host.appendChild(listHost);
-    collectVoices().then((items) => {
-      if (!_selected && items.length) {
-        const last = (() => { try { return localStorage.getItem('eido.tts.lastVoice'); } catch { return null; } })();
-        const real = items.filter((i) => i.id !== '__pending');
-        if (real.length) _selected = (last && real.some((i) => i.id === last)) ? last : real[0].id;
-      }
-      renderVoiceList(listHost, {
-        items, selected: _selected, busy: _busy,
-        loading: _loadingId ? { id: _loadingId, name: _loadingName, since: _loadingSince, get status() { return _busy; } } : null,
-        on: {
-          select: (id) => {
-            if (id === '__pending') return pick(id);
-            if (isTtsEnabled()) return pick(id);
-            _selected = id;
-            try { localStorage.setItem('eido.tts.lastVoice', id); } catch { /* private mode */ }
-            build();
-          },
-          remove, addFile, addEndpoint,
-        },
-      });
-    });
+    drawList(listHost);
   }
   build();
   bus.on('audio:mic', () => build());

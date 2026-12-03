@@ -200,7 +200,15 @@ export async function sfuMic(on = true) {
   return sfuPublish();
 }
 
-async function sfuPublish() {
+/** When no microphone could be opened, a synthesized voice is sent in its place. When that voice is rebuilt, this sends its
+ *  new track. The mic stays on, and the browser does not ask for the microphone again. A real microphone's track is left alone. */
+export async function sfuRepublishSynth() {
+  while (micPending) { try { await micPending; } catch { } }
+  if (!pc || !micStream?.synthetic) return;
+  return sfuPublish({ synthOnly: true });
+}
+
+async function sfuPublish({ synthOnly = false } = {}) {
   if (!pc) return;
   while (micPending) {
     if (micPendingPc === pc) return micPending;
@@ -211,7 +219,7 @@ async function sfuPublish() {
   micPending = (async () => {
     const { voiceSource } = await import('./voicesource.js');
     const asked = wantMic;
-    const raw = await voiceSource({ micWanted: asked });
+    const raw = await voiceSource({ micWanted: asked && !synthOnly });
     if (myPc !== pc) {
       why('publish', 'pc superseded during acquisition — dropping this publish');
       for (const t of raw?.getTracks?.() ?? []) { try { t.stop(); } catch { } }

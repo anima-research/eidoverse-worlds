@@ -62,5 +62,5 @@
  "test/client/sky-bake-time-probe.mjs": "red on windows-latest in #333's CI; green on Linux and macOS. Gate it again once a Windows lane is green.",
  "test/client/xr-debug-live-probe.mjs": "red on windows-latest in #333's CI (no WebGL context through launchBrowser); green on Linux and macOS. Gate it again once a Windows lane is green.",
  "test/client/htmlmesh-pick-probe.mjs": "red on windows-latest in #333's CI (no WebGL context through launchBrowser); green on Linux and macOS. Gate it again once a Windows lane is green.",
- "test/mcpl/body-state-mutation-test.ts": "opt-in, not per-PR (#438 review): 17/17 mutations detected, but about 140 s per OS. Run it by hand when body-state or effective-test changes: bun test/mcpl/body-state-mutation-test.ts"
+ "test/mcpl/body-state-mutation-test.ts": "opt-in, not per-PR (#438 review): 19/19 mutations detected, but about 140 s per OS. Run it by hand when body-state or effective-test changes: bun test/mcpl/body-state-mutation-test.ts"
 }
