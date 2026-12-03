@@ -20,7 +20,7 @@ const check = (name: string, ok: unknown, detail?: unknown) => S.check(name, ok,
 const { path: encoder, dir: FAKE_DIR } = fakeKtx2Encoder("ktx");
 process.on("exit", () => rmSync(FAKE_DIR, { recursive: true, force: true }));
 const { sharp } = await getSharp();
-const NO_SHARP = process.env.KTX2_NO_SHARP === "1";   // the child run below: optimize.ts behaves as a host without sharp
+const NO_SHARP_CHILD = process.argv.includes("--no-sharp-child");   // the child run below, spawned with KTX2_NO_SHARP=1
 
 async function png(w: number, h: number): Promise<Uint8Array> {
   const raw = new Uint8Array(w * h * 4);
@@ -56,10 +56,10 @@ function ktx2Dims(glb: Uint8Array): [number, number][] {
   return out;
 }
 
-if (NO_SHARP) {   // child: only the over-cap case. It must not come out as a full-size KTX2 under the texel1024 recipe
+if (NO_SHARP_CHILD) {   // child: only the over-cap case. It must not come out as a full-size KTX2 under the texel1024 recipe
   const r = await optimizeGlbKtx2(await glbWith(2048, 2048), encoder);
   const dims = r.out ? ktx2Dims(r.out) : [];
-  const ok = !dims.some(([w, h]) => w > 1024 || h > 1024) && r.converted === 0 && r.failed.includes("albedo");
+  const ok = r.out === null && !dims.some(([w, h]) => w < 0 || w > 1024 || h > 1024) && r.converted === 0 && r.failed.includes("albedo");
   console.log(`NO_SHARP ${ok ? "OK" : "WRONG"} ${JSON.stringify({ dims, converted: r.converted, failed: r.failed })}`); process.exit(0);
 }
 for (const [w, h, want, name] of [[2048, 2048, [1024, 1024], "capped: 2048² → 1024²"], [2048, 1024, [1024, 512], "aspect: 2048x1024 → 1024x512"], [512, 512, [512, 512], "small: 512² untouched"]] as const) {
@@ -67,7 +67,7 @@ for (const [w, h, want, name] of [[2048, 2048, [1024, 1024], "capped: 2048² →
   const dims = r.out ? ktx2Dims(r.out) : [];
   check(name, dims.length === 1 && dims[0][0] === want[0] && dims[0][1] === want[1], `got ${JSON.stringify(dims)}${r.out ? "" : " (no output: " + JSON.stringify(r).slice(0, 160) + ")"}`);
 }
-{ const child = Bun.spawnSync([process.execPath, import.meta.path], { env: { ...process.env, KTX2_NO_SHARP: "1" } });
+{ const child = Bun.spawnSync([process.execPath, import.meta.path, "--no-sharp-child"], { env: { ...process.env, KTX2_NO_SHARP: "1" } });
   const line = new TextDecoder().decode(child.stdout).split("\n").find((l) => l.startsWith("NO_SHARP")) ?? "(no answer)";
   check("no sharp: a 2048² texture is skipped as failed, never shipped over the cap (Greptile #207)", /^NO_SHARP OK/.test(line), line); }
 { // ktx create given a UNORM format CONVERTS an untagged 8-bit PNG from sRGB unless told to assign: a flat normal (127) came out 54
@@ -76,7 +76,11 @@ for (const [w, h, want, name] of [[2048, 2048, [1024, 1024], "capped: 2048² →
   await optimizeGlbKtx2(await glbWith(64, 64), logging.path);
   rmSync(logging.dir, { recursive: true, force: true });
   const [data, colour] = readFileSync(log, "utf8").trim().split("\n");
-  const has = (line: string, ...xs: string[]) => { const a = ` ${line} `; return xs.every((x) => a.includes(` ${x} `)); };
+  // a flag given once, its value right after it: a later copy of the flag would override the first
+  const has = (line: string, ...pairs: string[]) => { const t = line.split(" ");
+    for (let i = 0; i < pairs.length; i += 2) { const at = t.flatMap((x, k) => (x === pairs[i] ? [k] : []));
+      if (at.length !== 1 || t[at[0] + 1] !== pairs[i + 1]) return false; }
+    return true; };
   check("transfer: a data map is assigned linear, never converted from sRGB (R8G8B8A8_UNORM --assign-tf linear)",
     has(data, "--format", "R8G8B8A8_UNORM", "--assign-tf", "linear") && !/--convert/.test(data), data);
   check("transfer: a colour map is assigned sRGB (R8G8B8A8_SRGB --assign-tf srgb)",
@@ -88,7 +92,11 @@ for (const [w, h, want, name] of [[2048, 2048, [1024, 1024], "capped: 2048² →
   await optimizeGlbKtx2(await glbWith(64, 64), logging.path);
   rmSync(logging.dir, { recursive: true, force: true });
   const [data, colour] = readFileSync(log, "utf8").trim().split("\n");
-  const has = (line: string, ...xs: string[]) => { const a = ` ${line} `; return xs.every((x) => a.includes(` ${x} `)); };
+  // a flag given once, its value right after it: a later copy of the flag would override the first
+  const has = (line: string, ...pairs: string[]) => { const t = line.split(" ");
+    for (let i = 0; i < pairs.length; i += 2) { const at = t.flatMap((x, k) => (x === pairs[i] ? [k] : []));
+      if (at.length !== 1 || t[at[0] + 1] !== pairs[i + 1]) return false; }
+    return true; };
   check("transfer (toktx): a normal map is assigned linear (--assign_oetf linear)", has(data, "--assign_oetf", "linear"), data);
   check("transfer (toktx): a colour map is assigned sRGB (--assign_oetf srgb)", has(colour, "--assign_oetf", "srgb"), colour);
 }
