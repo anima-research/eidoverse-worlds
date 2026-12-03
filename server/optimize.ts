@@ -13,16 +13,26 @@ import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, basename, dirname } from "node:path";
 import { sha256Bytes } from "../shared/protocol/hash.js";
-import { killSuite } from "./procgroup.ts";
+import { spawnSync } from "node:child_process";
 
-// the encoders this process has running, so that a stop (OPT_PARENT_PIPE below) can end them before it exits. On Windows a
-// stop kills each one's tree: an encoder can be a .cmd wrapper (findKtx2Encoder finds toktx.cmd through PATHEXT), and
-// killing cmd.exe leaves what it started running
-const encoders = new Set<{ pid: number; kill(signal?: number | NodeJS.Signals): void }>();
+// the encoders this process has running and the temp dirs its encodes hold, so that a stop (OPT_PARENT_PIPE below) can end
+// and remove them before it exits: process.exit skips each encode's own cleanup
+const encoders = new Set<{ pid: number; exitCode: number | null; signalCode: string | null; kill(signal?: number | NodeJS.Signals): void }>();
+const encodeDirs = new Set<string>();
 function spawnEncoder(args: string[]) {
   const proc = Bun.spawn(args, { stdout: "ignore", stderr: "pipe" });
   encoders.add(proc); proc.exited.finally(() => encoders.delete(proc));
   return proc;
+}
+function encodeDir(prefix: string) { const d = mkdtempSync(join(tmpdir(), prefix)); encodeDirs.add(d); return d; }
+function dropEncodeDir(d: string) { rmSync(d, { recursive: true, force: true }); encodeDirs.delete(d); }
+/** End one encoder. On Windows its tree, by its own pid while it still runs: an encoder can be a .cmd wrapper (findKtx2Encoder
+ *  finds toktx.cmd through PATHEXT), and killing cmd.exe leaves what it started. taskkill is bounded to stay inside the
+ *  server's stop grace (config.ts optStopGraceMs). On POSIX the encoder's own process: a KTX2_TOKTX wrapper must exec. */
+function endEncoder(p: { pid: number; exitCode: number | null; signalCode: string | null; kill(signal?: number | NodeJS.Signals): void }) {
+  if (p.exitCode != null || p.signalCode != null) return;
+  if (process.platform === "win32") spawnSync("taskkill", ["/T", "/F", "/PID", String(p.pid)], { stdio: "ignore", windowsHide: true, timeout: 2000 });
+  else p.kill("SIGKILL");
 }
 
 // ---- ONE libvips per process ------------------------------------------------
@@ -128,7 +138,7 @@ async function ktx2CompressTextures(doc: Document, encoder: string, caps?: Map<T
   // sharp is optional today: without it, only already-aligned PNGs encode.
   let sharp: any = null;
   try { sharp = process.env.KTX2_NO_SHARP === "1" ? null : (await getSharp()).sharp; } catch { }
-  const tmp = mkdtempSync(join(tmpdir(), "ew-ktx2-"));
+  const tmp = encodeDir("ew-ktx2-");
   let converted = 0, eligible = 0;
   const failed: string[] = [];
   try {
@@ -196,7 +206,7 @@ async function ktx2CompressTextures(doc: Document, encoder: string, caps?: Map<T
     // KHR_texture_basisu; required per spec (no fallback image is written)
     if (converted > 0) doc.createExtension(KHRTextureBasisu).setRequired(true);
   } finally {
-    rmSync(tmp, { recursive: true, force: true });
+    dropEncodeDir(tmp);
   }
   return { eligible, converted, failed };
 }
@@ -682,7 +692,7 @@ export async function transcodeVrmKtx2(bytes: Uint8Array, encoder: string):
   const isToktx = basename(encoder).toLowerCase().includes("toktx");
   let sharp: any = null;
   try { sharp = (await getSharp()).sharp; } catch { }
-  const tmp = mkdtempSync(join(tmpdir(), "ew-ktx2vrm-"));
+  const tmp = encodeDir("ew-ktx2vrm-");
   const newImageBytes = new Map<number, Uint8Array>();
   let etc1s = 0, uastcN = 0;
   try {
@@ -736,7 +746,7 @@ export async function transcodeVrmKtx2(bytes: Uint8Array, encoder: string):
       if (uastc) uastcN++; else etc1s++;
     }
   } finally {
-    rmSync(tmp, { recursive: true, force: true });
+    dropEncodeDir(tmp);
   }
   if (newImageBytes.size === 0) return { out: bytes, converted: 0, etc1s: 0, uastc: 0 };
 
@@ -851,7 +861,7 @@ export async function transcodeImageKtx2(src: Uint8Array, srcPath: string, encod
   // deflateLevel 1: this PNG exists for milliseconds, purely to feed toktx —
   // and pngjs writes no gAMA/sRGB chunk, so --assign_oetf stays authoritative
   const pngBytes = PNG.sync.write(png, { deflateLevel: 1 });
-  const tmp = mkdtempSync(join(tmpdir(), "ew-ktx2img-"));
+  const tmp = encodeDir("ew-ktx2img-");
   try {
     const inPath = join(tmp, "in.png");
     await Bun.write(inPath, pngBytes);
@@ -863,7 +873,7 @@ export async function transcodeImageKtx2(src: Uint8Array, srcPath: string, encod
     if (code !== 0 || !existsSync(outPath))
       throw new Error(`ktx2-img: encode failed (${err.split("\n")[0] || `exit ${code}`})`);
     return { out: new Uint8Array(await Bun.file(outPath).arrayBuffer()), srgb: cls.srgb, uastc: cls.uastc };
-  } finally { rmSync(tmp, { recursive: true, force: true }); }
+  } finally { dropEncodeDir(tmp); }
 }
 
 if (import.meta.main) {
@@ -873,7 +883,8 @@ if (import.meta.main) {
   // doesn't set it. On Windows Bun ends a dead parent's children itself, so this matters for the timeout's stop there.
   if (process.env.OPT_PARENT_PIPE === "1") (async () => {
     try { for await (const _ of Bun.stdin.stream()) { /* nothing is sent: only EOF is read */ } } catch { /* EOF either way */ }
-    for (const p of encoders) try { if (process.platform === "win32") killSuite(p.pid, "SIGKILL", "win32"); else p.kill("SIGKILL"); } catch { /* gone */ }
+    for (const p of encoders) try { endEncoder(p); } catch { /* gone */ }
+    for (const d of encodeDirs) try { rmSync(d, { recursive: true, force: true }); } catch { /* a file still held: left for the OS */ }
     console.error("[optimize] stopped: the server closed this pass's pipe (it exited, or the pass timed out); nothing written");
     process.exit(6);
   })();

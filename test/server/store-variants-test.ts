@@ -317,8 +317,9 @@ if (counter) {
   n = (fs.existsSync(counter) ? Number(fs.readFileSync(counter, "utf8")) : 0) + 1;
   fs.writeFileSync(counter, String(n));
 }
-if (mode === "hang") {   // an encode that never answers, naming itself and the process that started it (the optimizer)
-  (await import("node:fs")).appendFileSync(process.env.FAKE_TOKTX_PIDS!, process.pid + " " + process.ppid + String.fromCharCode(10));
+if (mode === "hang") {   // an encode that never answers, naming itself, the process that started it and its temp dir (a JSON line)
+  const dir = (await import("node:path")).dirname(outPath);
+  (await import("node:fs")).appendFileSync(process.env.FAKE_TOKTX_PIDS!, JSON.stringify({ pid: process.pid, ppid: process.ppid, dir }) + String.fromCharCode(10));
   setInterval(() => {}, 1 << 30); await new Promise(() => {});
 }
 if (mode === "fail" || (mode === "fail-second" && n % 2 === 0)) { console.error("fake toktx: refusing " + inPath); process.exit(1); }
@@ -711,15 +712,16 @@ console.log("\n  a pass ends with its server, or at its timeout:");
     const S = await startServer({ KTX2_TOKTX: FAKE_TOKTX, FAKE_TOKTX_MODE: "hang", FAKE_TOKTX_PIDS: named, ...extra });
     if (S.up) await S.upload(glb, tag);
     const line = await tryUntil("the fake encoder names itself and its optimizer", () => existsSync(named) ? readFileSync(named, "utf8").split("\n")[0] || null : null, { ms: 30_000 });
-    return { S, hash, named, pids: line ? line.split(" ").map(Number) : [] };
+    const first: { pid: number; ppid: number; dir: string } | null = line ? JSON.parse(line) : null;
+    return { S, hash, named, pids: first ? [first.pid, first.ppid] : [], dir: first?.dir ?? "" };
   };
   // every encoder a block's sequencer started (a pass after the one the rows watch hangs too), and its parent: killed once
   // the sequencer has stopped, so none outlives the suite (on Windows a .cmd encoder's child outlives a stopped sequencer)
-  const sweep = (named: string) => { let all: number[] = []; try { all = readFileSync(named, "utf8").split(/\s+/).filter(Boolean).map(Number); } catch { /* none */ }
+  const sweep = (named: string) => { let all: number[] = []; try { all = readFileSync(named, "utf8").split("\n").filter(Boolean).flatMap((l) => { const o = JSON.parse(l); return [o.pid, o.ppid]; }); } catch { /* none */ }
     for (const p of running(all)) try { process.kill(p, "SIGKILL"); } catch { /* gone */ } };
   const gone = async (pids: number[]) => (await tryUntil("the encoder and its optimizer leave the process table", () => running(pids).length === 0 || undefined, { ms: 15_000 })) === true;
   {
-    const { S, hash, named, pids } = await hangingPass("stop", { OPT_CHILD_TIMEOUT_MS: "8000" });
+    const { S, hash, named, pids, dir } = await hangingPass("stop", { OPT_CHILD_TIMEOUT_MS: "8000" });
     try {
       check("(fixture) the timed pass reached its encoder", pids.length === 2, S.log().slice(-300));
       const ended = pids.length === 2 && await gone(pids), left = running(pids);
@@ -730,6 +732,8 @@ console.log("\n  a pass ends with its server, or at its timeout:");
       const noted = await tryUntil("the pump notes the stopped pass", () => existsSync(`${variant}.deferred`) || existsSync(`${variant}.failed`) || undefined, { ms: 15_000 });
       check("…and the pass is deferred, not given a verdict", !!noted && existsSync(`${variant}.deferred`) && !existsSync(`${variant}.failed`),
         `${readdirSync(STORE).filter((f) => f.startsWith(hash)).join(" ")} | ${S.log().split("\n").filter((l) => l.includes(hash)).slice(-3).join(" | ")}`);
+      // process.exit skips the encode's own cleanup: the stop removes the decoded textures it left in the temp dir
+      check("…and the stopped encode's temp dir is removed", dir !== "" && !existsSync(dir), dir);
       for (const p of running(pids)) try { process.kill(p, "SIGKILL"); } catch { /* gone */ }
     } finally { await S.stop(); sweep(named); }
   }
