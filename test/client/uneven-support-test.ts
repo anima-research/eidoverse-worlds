@@ -111,7 +111,7 @@ colliders = await import("../../client/lib/colliders.js"); ({ THREE } = await im
 {
   const g = cloth.sum.topGrid;
   check("U1 /geom serves the cloth a grid, its lie past the uneven line", !!g && cloth.sum.lie! > 0.1, JSON.stringify({ lie: cloth.sum.lie, grid: !!g }));
-  check("U2 the agent holds the cloth by that grid, not its box", supportShape(bid("cloth1")) === "grid", supportShape(bid("cloth1")));
+  check("U2 (grid fallback) the agent holds the cloth by that grid, not its box", supportShape(bid("cloth1")) === "grid", supportShape(bid("cloth1")));
   const top = g && tallest(g);
   if (g && top) {
     const p = cellWorld(g, top.ix, top.iz, B), want = B.pos[1] + top.top * B.scale, got = groundAt(p.x, p.z);
@@ -141,16 +141,16 @@ colliders = await import("../../client/lib/colliders.js"); ({ THREE } = await im
   const top = g && tallest(g);
   if (g && top) {
     const p = cellWorld(g, top.ix, top.iz, D), want = D.pos[1] + top.top * D.scale, got = groundAt(p.x, p.z);
-    check("U9 the scaled dome holds a body on its crown, not its box top", supportShape(bid("dome1")) === "grid" && Math.abs(got - want) < 0.02,
+    check("U9 (grid fallback) the scaled dome holds a body on its crown, not its box top", supportShape(bid("dome1")) === "grid" && Math.abs(got - want) < 0.02,
       `${supportShape(bid("dome1"))}: ground ${got.toFixed(3)}, want ${want.toFixed(3)} (box top ${(dome.sum.bbox.max[1] * D.scale).toFixed(3)})`);
-  } else check("U9 the dome's grid has a certified cell", false, JSON.stringify(g)?.slice(0, 200));
+  } else check("U9 (grid fallback) the dome's grid has a certified cell", false, JSON.stringify(g)?.slice(0, 200));
 }
 
 {
   const seams = agent.supportSeams;
   await make("cloth2", cloth.lib, { pos: [80, 0.5, 80], yaw: 0, scale: 2 });
   await until("the agent has decided about the doubled cloth", () => agent.supportSeams > seams || supportHolders()[bid("cloth2")], { ms: 15_000 });
-  check("U10 a grid stretched past its certification registers nothing (no grid, no box), and says so", !supportHolders()[bid("cloth2")] && agent.supportSeams > seams,
+  check("U10 (grid fallback) a grid stretched past its certification registers nothing (no grid, no box), and says so", !supportHolders()[bid("cloth2")] && agent.supportSeams > seams,
     JSON.stringify({ held: Object.keys(supportHolders()), seams: agent.supportSeams }));
 }
 
