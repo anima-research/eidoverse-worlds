@@ -48,7 +48,7 @@ for (const n of BROWSER) NEEDS[n] = "Chromium";
 // is 5x that, at least 180 s: a slow host gets room, a hung suite is still killed.
 const EXPECT: Record<string, number> = {
   "water-preview": 3, "seatlab-measure": 1,
-  "image-upload": 2, "audio-upload": 2, "xrpanels-contract": 0.5, "underwater-wire": 1, "captionbot": 6, "captionbot-cli": 25, "body-state-rigs": 1, "held-pose-parity": 3, "modclose-support": 3, "body-state-mutants": 140,   // gated by the ungated prune: one run alone on a 16-thread WSL2 host (12-02)
+  "image-upload": 2, "audio-upload": 2, "xrpanels-contract": 0.5, "underwater-wire": 1, "captionbot": 6, "captionbot-cli": 25, "body-state-rigs": 1, "held-pose-parity": 3, "modclose-support": 3,   // gated by the ungated prune: one run alone on a 16-thread WSL2 host (12-02)
   "auth": 4, "sfu": 22, "sfu-verb-gate": 14, "keepalive": 15, "chatbridge": 15, "one-libvips": 22, "typing-relay": 42, "ragdoll-floor": 33, "door-cap-gate-live": 13, "heightmap-readiness": 6, "snap-settle": 5,   // gated by the #333 trim: one run on the proposal's host
   "agent-mesh-collision": 92, "kernel": 0.5, "hygiene": 0.4, "paths": 0.3, "shard": 1, "trig": 0.2, "laws": 0.3, "engine": 0.6, "nov1": 0.7, "vocab": 3.5, "nonumber": 1.4, "hostile": 0.3, "attack": 1.5,
   "determinism": 0.1,

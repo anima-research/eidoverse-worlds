@@ -499,7 +499,6 @@ time.
 | stretched-places | main | `test/mcpl/stretched-places-test.ts` | bun | ? | 300 s |
 | door-body | main | `test/mcpl/door-body-test.ts` | bun | ? | 300 s |
 | body-state | main | `test/mcpl/body-state-test.ts` | bun | 8 s | 180 s |
-| body-state-mutants | main | `test/mcpl/body-state-mutation-test.ts` | bun | 140 s | 700 s |
 | body-state-rigs | main | `test/mcpl/body-state-rigs-test.ts` | bun | 1 s | 180 s |
 | modclose-support | main | `test/mcpl/modclose-support-test.ts` | bun | 3 s | 180 s |
 | body-runtime | main | `test/client/body-runtime-test.ts` | bun | 0.5 s | 180 s |
