@@ -43,7 +43,7 @@ import { fileURLToPath } from "node:url";
 import { suite } from "../gate/suite.ts";
 GlobalRegistrator.register();
 
-const { setLog, holdNext, failNext, release, inFlight, requests } = await import("../stubs/chat-history-stub.mjs");
+const { setLog, setFloored, holdNext, failNext, release, inFlight, requests } = await import("../stubs/chat-history-stub.mjs");
 const { frameStub } = await import("../stubs/chat-frames-stub.mjs");
 const { hear } = await import("../../shared/chatwindow.js");
 const { tryUntil } = await import("../gate/wait.ts");
@@ -378,6 +378,16 @@ console.log("a trim of a merged row that the walk's cursor sits inside restarts 
   check("scrolling up brings both of its says back: every say once, in order",
     final.length === 901 && isSorted(final) && final.includes("#500") && final.includes("#501"),
     `${final.length}, first ${final.slice(0, 3).join(" ")}`);
+}
+
+console.log("a walk that stops at the reader's arrival floor says so (G3-028)");
+{
+  // a reader without read-back arrived after earlier talk: the server answers an empty page marked floored
+  const { logEl } = await freshChat();
+  setLog([]); setFloored(true);
+  await scrollUp(logEl);
+  check("a floored end reads as the start of what this reader can read, not the beginning of the world",
+    logEl.textContent!.includes("the start of what you can read here") && !logEl.textContent!.includes("beginning of this world"), logEl.textContent?.slice(0, 160));
 }
 
 console.log("a walk that ended at the present opens again once a trim makes history");

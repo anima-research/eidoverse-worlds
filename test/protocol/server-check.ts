@@ -721,12 +721,14 @@ srv.proc.kill();
   const r = await client(srvB.port, "garden", "Ann", REPLICA);
   { const { got, last: p } = await all(r); const texts = got.map((e) => e.args?.text);
     ok(got.length === N0 + lines && texts.slice(N0).every((x, i) => x === `line ${i}`) && !p.hasMore,
-      "SH1 after a restart, an admin (the owner) paging back with history reaches every chat line ever said here, in order, and says when it's done", [got.length, N0 + lines, texts.slice(0, 3), p.hasMore]); }
+      "SH1 after a restart, an admin (the owner) paging back with history reaches every chat line ever said here, in order, and says when it's done", [got.length, N0 + lines, texts.slice(0, 3), p.hasMore]);
+    ok(p.floored === undefined, "SH1b …and the admin's last page is not marked floored: it is the log's beginning (G3-028)", p.floored); }
   ok(r.snapshot?.chat?.chatTotal === N0 + lines && JSON.stringify(r.snapshot?.chat?.recentChat) === "[]", "SH2 the owner's join: no line replayed, and chatTotal counts every line the master log holds (not the ones since load)", [r.snapshot?.chat?.chatTotal, N0 + lines, r.snapshot?.chat?.recentChat?.length]);
   const bob = await client(srvB.port, "garden", "Bob", REPLICA);
   ok(JSON.stringify(bob.snapshot?.chat?.recentChat) === "[]" && bob.snapshot?.chat?.chatTotal === 0, "SH3 a non-admin's join carries no say from before it arrived (no backscroll) and no count of them", [bob.snapshot?.chat?.recentChat?.length, bob.snapshot?.chat?.chatTotal]);
-  { const { got } = await all(bob); const unf = await pager(bob)(undefined, null);
-    ok(got.length === 0 && unf.entries.length === 0, "SH4 a non-admin's history page (filtered by say, or not) holds no line said before it arrived", [got.length, unf.entries.length, got.slice(0, 2)]); }
+  { const { got, last } = await all(bob); const unf = await pager(bob)(undefined, null);
+    ok(got.length === 0 && unf.entries.length === 0, "SH4 a non-admin's history page (filtered by say, or not) holds no line said before it arrived", [got.length, unf.entries.length, got.slice(0, 2)]);
+    ok(last.floored === true && !last.hasMore, "SH4b …and its last page is marked floored: the walk stopped at its arrival, not at the log's beginning (G3-028)", [last.floored, last.hasMore]); }
   { const hb = await bob.req("history", { verbs: ["say"], limit: 200 }); const ha = await r.req("history", { verbs: ["say"], limit: 200 });
     const hbAll = await bob.req("history", { limit: 200 });
     ok(hb.ok && (hb.entries ?? []).length === 0 && !(hbAll.entries ?? []).some((e: any) => e.kind === "say") && (ha.entries ?? []).filter((e: any) => e.kind === "say").length === Math.min(200, N0 + lines),

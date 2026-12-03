@@ -201,6 +201,7 @@ export function noteHistoryContext({ total = null, shown = 0, spanMs = null } = 
 async function loadOlder() {
   if (loadingOlder || noMoreHistory || !logEl) return;
   loadingOlder = true;
+  let floored = false;
   const marker = document.createElement('div');
   marker.className = 'line sys';
   marker.textContent = '… loading earlier messages';
@@ -216,7 +217,7 @@ async function loadOlder() {
       const entries = r.entries ?? [];
       if (pageCursor === from) {
         if (entries.length) pageCursor = typeof r.oldestSeq === 'number' ? r.oldestSeq : entries[0].seq;
-        if (!entries.length || !r.hasMore) noMoreHistory = true;
+        if (!entries.length || !r.hasMore) { noMoreHistory = true; floored = r.floored === true; }
       }
       marker.remove();
       added = insertPage(entries);
@@ -226,7 +227,7 @@ async function loadOlder() {
     if (noMoreHistory) {
       endMarker = document.createElement('div');
       endMarker.className = 'line sys';
-      endMarker.textContent = '— the beginning of this world —';
+      endMarker.textContent = floored ? '— the start of what you can read here: speech from before you arrived isn\'t shown —' : '— the beginning of this world —';
       logEl.prepend(endMarker);
     }
   } catch {
