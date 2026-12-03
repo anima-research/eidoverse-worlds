@@ -521,7 +521,7 @@ async function enterVR({ retryOf = null } = {}) {
     const floor = feats.includes('local-floor') ? 'local-floor' : feats.includes('bounded-floor') ? 'bounded-floor' : null;
     try { renderer.xr.setReferenceSpaceType(floor ?? 'local'); } catch (e) { report('xr ref space', e); }
     try { renderer.xr.setFramebufferScaleFactor(xrResScale()); } catch (e) { report('xr res scale', e); }
-    try { const c = chooseXRLayer(renderer.xr, { session, webgl: !!renderer.backend?.isWebGLBackend, standalone: standaloneUA(navigator.userAgent), override: layerOverride(CONFIG.params.get('xrlayer')) });
+    try { const c = chooseXRLayer(renderer.xr, { webgl: !!renderer.backend?.isWebGLBackend, standalone: standaloneUA(navigator.userAgent), override: layerOverride(CONFIG.params.get('xrlayer')) });
       tee(`[xr] enter #${sessionNo}: layer ${c.layer} (${c.why})`); }
     catch (e) { report('xr layer choice', e); tee(`[xr] enter #${sessionNo}: LAYER NOT CHOSEN, three decides: ${e.message}`); }
     floorSpace = floor;

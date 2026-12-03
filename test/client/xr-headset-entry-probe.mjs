@@ -107,7 +107,7 @@ try {
     check('A2 createProjectionLayer was never called', s.projCalls === 0, `calls=${s.projCalls}`);
     check('A3 three drew through the classic XRWebGLLayer (renderState.baseLayer, no projection layer)', s.baseLayer && s.glBaseLayer && !s.glProjLayer, JSON.stringify({ baseLayer: s.baseLayer, glBaseLayer: s.glBaseLayer, glProjLayer: s.glProjLayer }));
     check('A4 presenting, with two eyes', s.presenting && s.eyes === 2, JSON.stringify({ presenting: s.presenting, eyes: s.eyes }));
-    check("A5 the entry says which layer and why", s.tees.some((l) => /layer base \(desktop, 'layers' not granted\)/.test(l)), s.tees.join(' | '));
+    check("A5 the entry says which layer and why", s.tees.some((l) => /layer base \(desktop browser\)/.test(l)), s.tees.join(' | '));
     check('A7 posed, past 10 s: still presenting (the pose is what the watch reads)', s.presenting && s.ended === 0 && s.sinceGrant > 10000 && !s.tees.some((l) => /no viewer pose|no-headset/.test(l)), JSON.stringify({ presenting: s.presenting, ended: s.ended, sinceGrant: s.sinceGrant, tees: s.tees }));
     await close(); }
   { const { pg, state, close } = await entry('layerquest', { fakeProj: true });   // IWER's Quest 3 UA: Quest Browser's default, desktop mode

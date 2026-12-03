@@ -1,14 +1,15 @@
 // bun test/client/xr-headset-entry-test.mjs — the two entry seams a Windows Chrome headset needs, executed:
-//   xr-layer-choice.js: on desktop, three's projection layer only when 'layers' was granted, else the classic XRWebGLLayer;
-//                       a standalone headset keeps three's projection layer
+//   xr-layer-choice.js: a desktop browser gets the classic XRWebGLLayer; a standalone headset (by its UA) keeps three's
+//                       projection layer. The rule is the UA test alone: the client never requests 'layers'
 //   xr-pose-watch.js:   "no headset" at 10 s of poseless frames (each frame's gap, at most 250 ms; nothing while the
 //                       session isn't 'visible'), or (backstop) after 25 s with no frame; the leave is given once, by either path
 // plus xr.js's calls into them (W rows: its live code with comments stripped, since no bun suite can import xr.js;
 // test/client/xr-headset-entry-probe.mjs binds them in a browser) and three's use of the private field the layer choice writes.
 //
 // Mutations that must turn a named row red:
-//   `can && (granted || standalone)` → `can`                  → L1
-//   `(granted || standalone)` → `granted`                     → L8
+//   `can && standalone` → `can`                               → L1
+//   `can && standalone` → `can && !standalone`                → L8
+//   a grant term put back (`|| enabledFeatures.includes('layers')`) → L2
 //   the typeof guard dropped                                   → L6
 //   `original.has(xr)` re-reads every call                     → L4
 //   POSE_WAIT_MS 10000 → 9000 / 11000                          → P1 (the rows hold literals, not the constant)
@@ -35,25 +36,25 @@ const S = suite('xr-headset-entry');
 const check = (n, ok, extra) => S.check(n, ok, extra);
 const sess = (...f) => ({ enabledFeatures: ['viewer', 'local', ...f] });
 
-// ---- the layer, from the grant ----
+// ---- the layer, from the UA ----
 { const xr = { _supportsLayers: true };   // Chrome on Windows: createProjectionLayer exposed, 'layers' never granted
   const c = chooseXRLayer(xr, { session: sess('local-floor'), webgl: true });
-  check("L1 desktop, 'layers' not granted, createProjectionLayer exposed: the classic layer", c.layer === 'base' && xr._supportsLayers === false, c);
+  check("L1 desktop with createProjectionLayer exposed: the classic layer", c.layer === 'base' && xr._supportsLayers === false && c.why === 'desktop browser', c);
   const g = chooseXRLayer(xr, { session: sess('layers'), webgl: true });
-  check("L2 'layers' granted: three's projection layer (the field restored to what three computed)", g.layer === 'projection' && xr._supportsLayers === true, g); }
+  check("L2 the rule is the UA test alone: a desktop session that lists 'layers' still gets the classic layer (the client never requests it)", g.layer === 'base' && xr._supportsLayers === false, g); }
 { const xr = { _supportsLayers: false };  // a browser with no createProjectionLayer
-  const c = chooseXRLayer(xr, { session: sess('layers'), webgl: true, standalone: true });
-  check("L3 no createProjectionLayer: the classic layer, granted and standalone or not", c.layer === 'base' && xr._supportsLayers === false, c);
+  const c = chooseXRLayer(xr, { session: sess(), webgl: true, standalone: true });
+  check("L3 no createProjectionLayer: the classic layer, standalone or not", c.layer === 'base' && xr._supportsLayers === false, c);
   const p = chooseXRLayer(xr, { session: sess(), webgl: true, override: 'projection' });
   check('L3b ?xrlayer=projection without createProjectionLayer: still the classic layer', p.layer === 'base' && xr._supportsLayers === false, p); }
 { const xr = { _supportsLayers: true };
   chooseXRLayer(xr, { session: sess(), webgl: true });   // writes false
-  const g = chooseXRLayer(xr, { session: sess('layers'), webgl: true });
+  const g = chooseXRLayer(xr, { session: sess(), webgl: true, standalone: true });
   check('L4 the browser\'s answer is remembered from the first session, not re-read from our own write', g.layer === 'projection' && xr._supportsLayers === true, g); }
 { const xr = { _supportsLayers: true };
-  const b = chooseXRLayer(xr, { session: sess('layers'), webgl: true, standalone: true, override: 'base' });
+  const b = chooseXRLayer(xr, { session: sess(), webgl: true, standalone: true, override: 'base' });
   const p = chooseXRLayer(xr, { session: sess(), webgl: true, override: 'projection' });
-  check('L5 ?xrlayer=base / ?xrlayer=projection override the grant both ways', b.layer === 'base' && p.layer === 'projection' && xr._supportsLayers === true, [b, p]);
+  check('L5 ?xrlayer=base / ?xrlayer=projection override the UA test both ways', b.layer === 'base' && p.layer === 'projection' && xr._supportsLayers === true, [b, p]);
   check('L5b ?xrlayer= takes only base|projection', layerOverride('base') === 'base' && layerOverride('projection') === 'projection' && layerOverride('proj') === null && layerOverride(null) === null); }
 { let threw = null;
   try { chooseXRLayer({ _supportsLayersRenamed: true }, { session: sess(), webgl: true }); } catch (e) { threw = e; }
@@ -63,7 +64,7 @@ const sess = (...f) => ({ enabledFeatures: ['viewer', 'local', ...f] });
   check('L7 a WebGPU session is left alone (projection-only)', c.layer === 'untouched' && xr._supportsLayers === true, c); }
 { const xr = { _supportsLayers: true };
   const c = chooseXRLayer(xr, { session: sess('local-floor'), webgl: true, standalone: true });
-  check("L8 a standalone headset without 'layers' keeps three's projection layer (the PR changes nothing there)", c.layer === 'projection' && xr._supportsLayers === true, c); }
+  check("L8 a standalone headset keeps three's projection layer (the PR changes nothing there)", c.layer === 'projection' && xr._supportsLayers === true && c.why === 'standalone headset', c); }
 { const QUEST = 'Mozilla/5.0 (X11; Linux x86_64; Quest 3) AppleWebKit/537.36 (KHTML, like Gecko) OculusBrowser/33.0.0.x.x.x Chrome/126.0.6478.122 VR Safari/537.36';   // IWER's, and Quest Browser's default (desktop mode)
   const QUEST_MOBILE = 'Mozilla/5.0 (Linux; Android 12; Quest 3) AppleWebKit/537.36 (KHTML, like Gecko) OculusBrowser/35.0 Chrome/128 VR Safari/537.36';
   const PICO = 'Mozilla/5.0 (Linux; Android 10; Pico Neo3 Link) AppleWebKit/537.36 Chrome/105 Mobile VR Safari/537.36';
@@ -163,9 +164,9 @@ const xrSrc = readFileSync(fileURLToPath(new URL('../../client/lib/xr/xr.js', im
 const live = xrSrc.split('\n').filter((l) => !/^\s*(\/\/|\*|\/\*)/.test(l)).map((l) => l.replace(/\s+\/\/\s.*$/, '')).join('\n');
 const fnBody = (name) => { const i = live.indexOf(`function ${name}(`); return i < 0 ? '' : live.slice(i, live.indexOf('\n}\n', i)); };
 const enter = fnBody('enterVR'), update = fnBody('updateXR');
-{ const choose = enter.search(/chooseXRLayer\(renderer\.xr, \{ session, webgl: !!renderer\.backend\?\.isWebGLBackend, standalone: standaloneUA\(navigator\.userAgent\), override: layerOverride\(CONFIG\.params\.get\('xrlayer'\)\) \}\)/);
+{ const choose = enter.search(/chooseXRLayer\(renderer\.xr, \{ webgl: !!renderer\.backend\?\.isWebGLBackend, standalone: standaloneUA\(navigator\.userAgent\), override: layerOverride\(CONFIG\.params\.get\('xrlayer'\)\) \}\)/);
   const set = enter.indexOf('await renderer.xr.setSession(session)');
-  check('W1 enterVR calls chooseXRLayer (live code) with the session, backend, standalone test and override, before setSession', choose > 0 && set > choose, { choose, set }); }
+  check('W1 enterVR calls chooseXRLayer (live code) with the backend, standalone test and override, before setSession', choose > 0 && set > choose, { choose, set }); }
 check('W2 no wall-clock headset-off timer left in enterVR', !/setTimeout\([\s\S]{0,400}no-headset/.test(enter) && !/\}, 2500\)/.test(enter));
 check('W3 updateXR ticks the watch with the real pose signal, on a session frame only: if (renderer.xr.getFrame()) poseWatch?.tick(cams.length > 0)', /\n\s*if \(renderer\.xr\.getFrame\(\)\) poseWatch\?\.tick\(cams\.length > 0\);/.test(update));
 { const set = enter.indexOf('await renderer.xr.setSession(session)'), clear = enter.indexOf('renderer.xr.getCamera().cameras.length = 0;', set), arm = enter.indexOf('poseWatch = armPoseWatch(', set);
