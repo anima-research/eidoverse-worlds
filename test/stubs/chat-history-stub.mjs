@@ -6,8 +6,8 @@
 // holdNext(skip) keeps an answer in flight until release(), so a scenario can
 // land a live line while a page is on its way; failNext(skip) makes a request
 // reject, as net.js's does when no socket is joined or no answer comes. Each
-// takes the request `skip` requests from now (0: the next one). setFloored(true) marks the walk's last page `floored`, as the
-// server does for a reader with an arrival floor.
+// takes the request `skip` requests from now (0: the next one). setFloored(on) sets `floored` on every page, as the server does
+// for a reader with an arrival floor.
 let log = [];
 export const requests = [];
 let holdAt = -1, held = null, failAt = -1, floored = false;
@@ -30,5 +30,5 @@ export async function requestHistory({ before = Infinity, after = -Infinity, lim
   const oldest = out.length ? out[0].seq : null;
   if (n === holdAt) { holdAt = -1; await new Promise((resolve) => { held = resolve; }); }
   const hasMore = oldest !== null && oldest > 0;
-  return { entries: out, oldestSeq: oldest, hasMore, ...(floored && !hasMore ? { floored: true } : {}) };
+  return { entries: out, oldestSeq: oldest, hasMore, floored };
 }

@@ -384,8 +384,9 @@ console.log("a walk that stops at the reader's arrival floor says so (G3-028)");
 {
   // a reader without read-back arrived after earlier talk: the server answers an empty page marked floored
   const { logEl } = await freshChat();
-  setLog([]); setFloored(true);
-  await scrollUp(logEl);
+  setLog([say(1, voices[1], Date.now() - 9_000), say(2, voices[2], Date.now() - 8_000)]); setFloored(true);
+  for (let i = 0; i < 10 && !/where you arrived|beginning of this world/.test(logEl.textContent!); i++) await scrollUp(logEl);
+  check("setup: the floored walk read its lines before it ended", /#1/.test(logEl.textContent!) && /#2/.test(logEl.textContent!), logEl.textContent?.slice(0, 160));
   check("a floored end reads as the start of what this reader can read, not the beginning of the world",
     logEl.textContent!.includes("the start of what you can read here") && !logEl.textContent!.includes("beginning of this world"), logEl.textContent?.slice(0, 160));
 }
