@@ -17,6 +17,8 @@
 //   FC7 a malformed fork-copy request (null, no args, another verb, not a list, components not an object, a delete with
 //       no component) is refused, never thrown, and changes nothing; forkCopy leaves CTX.forking as it found it
 //   FC8 a 1.5 MB world forks: the copy isn't charged to the forker's live byte rate (2 MiB in 10 s), which refused it on main
+//   FC9 the copy yields between its acts; a redaction in the source while it runs refuses the fork (it would keep what was
+//       redacted), and none is left behind
 // @ts-nocheck
 import "../harness/fixture-ids.ts";   // fixtures seed the ids they read (R 10-17: writers never choose ids)
 import fs from "node:fs";
@@ -60,7 +62,7 @@ function differences(a, b) {
 }
 const holding = (w, plant) => new Proxy(w, { get: (t, k) => k === "state" ? () => { const st = structuredClone(t.state()); plant(st); return st; }
   : typeof t[k] === "function" ? t[k].bind(t) : t[k] });
-const fork = (name, w) => { const r = forkWorld({ name, live: w }, `${name}-fork`, "rowan");
+const fork = async (name, w) => { const r = await forkWorld({ name, live: w }, `${name}-fork`, "rowan");
   const copy = r.ok ? openLive(path.join(W, `${name}-fork`), `${name}-fork`, { now: () => now, custodyFile: path.join(W, ".custody.json"), scripts: null, catalogue: ENGINE_CATALOGUE }) : null;
   return { r, copy }; };
 
@@ -115,7 +117,7 @@ const PLANT = {   // a source as an older server stored it (holding)
 const fc1 = {}; let n = 0;
 for (const [kind, build] of Object.entries(KINDS)) {
   const name = `fc1-${++n}`; const { w, call, refused } = world(name, SCRIPTED.has(kind)); await build(call);
-  const src = PLANT[kind] ? holding(w, PLANT[kind]) : w; const { r, copy } = fork(name, src);
+  const src = PLANT[kind] ? holding(w, PLANT[kind]) : w; const { r, copy } = await fork(name, src);
   fc1[kind] = { setup: refused, fork: r.ok ? "ok" : r.err, differences: copy ? differences(src.state(), copy.state()) : null };
 }
 { const st = (i) => openLive(path.join(W, `fc1-${i}`), `fc1-${i}`, { now: () => now, custodyFile: path.join(W, ".custody.json"), scripts: null, catalogue: ENGINE_CATALOGUE }).state().entities;
@@ -138,7 +140,7 @@ ok(!bad.length, "FC1 a world holding any kind the authority fills in or stamps o
   try { call("set", { id: "@world", component: "physics-engine", value: { engine: "eidosim" } });
     for (let i = 0; i < 30; i++) call("create", { id: `big-${i}`, components: { label: "x", "example.org/note": { text: "y".repeat(30000) } } }); }
   finally { delete ENGINES[OLD]; ENGINES[NEW] = E; }
-  const { r, copy } = fork("fc2", w);
+  const { r, copy } = await fork("fc2", w);
   const acts = copy ? copy.entries.filter((e) => e.kind === "request" && e.verb === "fork-copy").length : 0;
   ok(!refused.length && w.state().entities["@world"].c["physics-engine"].engine === OLD && r.ok && acts > 1 && !differences(w.state(), copy.state()).length,
     "FC2 a big world on an engine version this server doesn't carry copies in several acts, with the version it holds (no restamp between them)",
@@ -161,7 +163,7 @@ ok(!bad.length, "FC1 a world holding any kind the authority fills in or stamps o
 { const { w, call, refused } = world("fc5");
   call("create", { id: "h-1", components: { label: "host" } }); call("create", { id: "c-1", components: { label: "child", parent: { to: "h-1" } } });
   const src = holding(w, (st) => { st.entities["c-1"].c.parent = { ...st.entities["c-1"].c.parent, order: "a0" }; });
-  const { r, copy } = fork("fc5", src);
+  const { r, copy } = await fork("fc5", src);
   const live = call("set", { id: "c-1", component: "parent", value: { to: "h-1", order: "a0" } }), stored = w.state().entities["c-1"]?.c.parent;
   ok(!refused.length && src.state().entities["c-1"]?.c.parent?.order === "a0" && r.ok && copy.state().entities["c-1"]?.c.parent?.order === "a0" && !differences(src.state(), copy.state()).length
     && live.ok && JSON.stringify(stored) === '{"to":"h-1"}',
@@ -174,14 +176,14 @@ const TOO_BIG = { text: "z".repeat(70000) };   // over the gate's 64 KiB a value
 { const { w, call, refused } = world("fc6");
   for (let i = 0; i < 50; i++) { now += 1000; call("create", { id: `big6-${i}`, components: { label: "x", "example.org/note": { text: "y".repeat(30000) } } }); }
   const src = holding(w, (st) => { st.entities["big6-40"].c["example.org/note"] = TOO_BIG; });
-  const { r } = fork("fc6", src); const err = r.ok ? "" : r.err;
+  const { r } = await fork("fc6", src); const err = r.ok ? "" : r.err;
   const step = /\bstep (\d+) of (\d+)\b/.exec(err), at = /starting at "(big6-\d+)"/.exec(err)?.[1];
   ok(!refused.length && !r.ok && /\btoo-big\b/.test(err) && /no fork was created/.test(err) && !leftover("fc6") && !!step && +step[1] > 1 && +step[1] <= +step[2] && !!at && !!w.state().entities[at],
     "FC6 a copy refused at a later step says which step of how many, the thing it began with, and that no fork was created; none was", { refused, fork: r.ok ? "ok" : r.err }); }
 { const { w, call, refused } = world("fc6w");
   for (let i = 0; i < 50; i++) { now += 1000; call("set", { id: "@world", component: `example.org/note:n${i}`, value: { text: "y".repeat(30000) } }); }
   const src = holding(w, (st) => { st.entities["@world"].c["example.org/note:n45"] = TOO_BIG; });
-  const { r } = fork("fc6w", src); const err = r.ok ? "" : r.err;
+  const { r } = await fork("fc6w", src); const err = r.ok ? "" : r.err;
   ok(!refused.length && !r.ok && /\btoo-big\b/.test(err) && /\bstep \d+ of \d+\b/.test(err) && /no fork was created/.test(err) && !leftover("fc6w") && !err.includes('"@world"'),
     "FC6 a step of the world's own values that is refused says which step, and doesn't name @world as if it were at fault", { refused, fork: r.ok ? "ok" : r.err }); }
 
@@ -204,9 +206,20 @@ const TOO_BIG = { text: "z".repeat(70000) };   // over the gate's 64 KiB a value
 // ---- FC8 ----
 { const { w, call, refused } = world("fc8");
   for (let i = 0; i < 50; i++) { now += 1000; call("create", { id: `big8-${i}`, components: { label: "x", "example.org/note": { text: "y".repeat(30000) } } }); }
-  const { r, copy } = fork("fc8", w);
+  const { r, copy } = await fork("fc8", w);
   ok(!refused.length && r.ok && r.acts > 1 && !differences(w.state(), copy.state()).length,
     "FC8 a 1.5 MB world forks in several acts, and the fork holds what its source does", { refused, fork: r.ok ? { acts: r.acts } : r.err, differences: copy ? differences(w.state(), copy.state()).length : null }); }
+
+// ---- FC9 ----
+{ const { w, call, refused } = world("fc9");
+  for (let i = 0; i < 50; i++) { now += 1000; call("create", { id: `big9-${i}`, components: { label: "x", "example.org/note": { text: "y".repeat(30000) } } }); }
+  const target = w.entries.findLastIndex((e) => e.kind === "request" && e.verb === "create");
+  const pending = forkWorld({ name: "fc9", live: w }, "fc9-fork", "rowan"); let settled = false; pending.then(() => { settled = true; });
+  await new Promise((r) => setImmediate(r));
+  const midway = !settled; now += 100; w.append({ kind: "redaction", actor: "system", body: { values: [{ seq: target }] } });
+  const r = await pending;
+  ok(!refused.length && midway && !r.ok && /redacted/.test(r.err) && /no fork was created/i.test(r.err) && !leftover("fc9"),
+    "FC9 the copy yields between its acts, and a redaction in the source while it runs refuses the fork; none is left behind", { refused, midway, fork: r.ok ? "ok" : r.err }); }
 
 fs.rmSync(root, { recursive: true, force: true });
 done();

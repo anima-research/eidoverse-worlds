@@ -419,7 +419,9 @@ function parentsFirst(st: Any): string[] {
   for (const id of Object.keys(st.entities)) if (id !== "@world") visit(id);
   return out;
 }
-function copyInto(w: Any, actor: string, st: Any, skipWorld: (k: string) => boolean) {
+const CHUNK = 400_000;   // bytes of requests per act of a fork's copy (a log line holds at most 1 MiB, §1)
+const turn = () => new Promise<void>((r) => setImmediate(r));
+async function copyInto(w: Any, actor: string, st: Any, skipWorld: (k: string) => boolean) {
   const reqs: Any[] = [], late: Any[] = [];
   const held = st.entities["@world"]?.c ?? {};
   for (const [k, v] of Object.entries<Any>(held)) if (!skipWorld(k)) reqs.push({ verb: "set", args: { id: "@world", component: k, value: v } });
@@ -430,22 +432,31 @@ function copyInto(w: Any, actor: string, st: Any, skipWorld: (k: string) => bool
     if (lock !== undefined) late.push({ verb: "set", args: { id, component: "lock", value: lock } });
   }
   const acts: Any[][] = []; let batch: Any[] = [], size = 0;
-  for (const q of [...reqs, ...late]) { const n = JSON.stringify(q).length; if (batch.length && size + n > 400_000) { acts.push(batch); batch = []; size = 0; } batch.push(q); size += n; }
+  for (const q of [...reqs, ...late]) { const n = JSON.stringify(q).length; if (batch.length && size + n > CHUNK) { acts.push(batch); batch = []; size = 0; await turn(); } batch.push(q); size += n; }
   if (batch.length) acts.push(batch);
-  acts.forEach((b, i) => { const r = forkCopy(w, actor, { requests: b, throughLock: true });
-    if (r.ok) return;
-    const first = b[0]?.args?.id;
-    throw new Error(`the fork failed at step ${i + 1} of ${acts.length}${first !== "@world" && first !== undefined ? ` (starting at ${JSON.stringify(first)})` : ""}, and no fork was created. ${r.refused?.code}: ${r.refused?.reason}`); });
+  for (const [i, b] of acts.entries()) {
+    const r = forkCopy(w, actor, { requests: b, throughLock: true });
+    if (!r.ok) { const first = b[0]?.args?.id;
+      throw new Error(`the fork failed at step ${i + 1} of ${acts.length}${first !== "@world" && first !== undefined ? ` (starting at ${JSON.stringify(first)})` : ""}, and no fork was created. ${r.refused?.code}: ${r.refused?.reason}`); }
+    await turn();
+  }
   return acts.length;
 }
-const canonOf = (st: Any, skipWorld: (k: string) => boolean) => JSON.stringify(Object.keys(st.entities).sort().map((id) => [id,
-  Object.keys(st.entities[id].c).filter((k) => id !== "@world" || !skipWorld(k)).sort().map((k) => [k, st.entities[id].c[k]])]));
+async function sameState(a: Any, b: Any, skipWorld: (k: string) => boolean) {
+  const ids = Object.keys(a.entities).sort(), other = Object.keys(b.entities).sort();
+  if (ids.length !== other.length || ids.some((id, i) => id !== other[i])) return false;
+  const one = (st: Any, id: string) => JSON.stringify(Object.keys(st.entities[id].c).filter((k) => id !== "@world" || !skipWorld(k)).sort().map((k) => [k, st.entities[id].c[k]]));
+  let since = 0;
+  for (const id of ids) { const x = one(a, id); if (x !== one(b, id)) return false; if ((since += x.length) > CHUNK) { since = 0; await turn(); } }
+  return true;
+}
 
 /** Fork: a NEW world (its own genesis, so its own identity) whose founding act names where it came from
  *  ({world, name, seq, head}), holding a copy of the source's current state. Built in a hidden directory and renamed into
  *  place only once its state equals the source's, so a failed fork leaves nothing. Chat history isn't copied: the
- *  source's log stays the record, and the fork links to it. */
-export function forkWorld(src: WorldLog, to: string, forker: string): { ok: true; worldId: string; things: number; acts: number; importedRoles: number } | { ok: false; err: string } {
+ *  source's log stays the record, and the fork links to it. Resolves, never rejects; it yields to the event loop between
+ *  acts, so the copy is of the source as it stood when the fork began. */
+export async function forkWorld(src: WorldLog, to: string, forker: string): Promise<{ ok: true; worldId: string; things: number; acts: number; importedRoles: number } | { ok: false; err: string }> {
   if (!WORLD_NAME_RE.test(to)) return { ok: false, err: `bad world name "${to}" — letters, digits, - and _ only` };
   if (to === src.name) return { ok: false, err: "a world can't be copied onto itself" };
   const dest = path.join(WORLDS_DIR, to);
@@ -453,18 +464,21 @@ export function forkWorld(src: WorldLog, to: string, forker: string): { ok: true
   const tmp = path.join(WORLDS_DIR, `.forking-${to}-${crypto.randomBytes(4).toString("hex")}`);
   try {
     const st = src.live.state();
+    const at = src.live.entries.length - 1;   // genesis.parent {world, seq, head}: the merge base (PROTOCOL §13)
+    const head = src.live.headAt(at);
     fs.mkdirSync(tmp, { recursive: true });
     const blobs = path.join(WORLDS_DIR, src.name, "blobs");
     if (fs.existsSync(blobs)) { fs.cpSync(blobs, path.join(tmp, "blobs"), { recursive: true }); syncTree(path.join(tmp, "blobs")); }   // cpSync syncs nothing
     const w = openLive(tmp, to, { catalogue: ENGINE_CATALOGUE });
     const title = st.entities["@world"]?.c.about?.name ?? to;
-    const at = src.live.entries.length - 1;   // genesis.parent {world, seq, head}: the merge base (PROTOCOL §13)
-    const r0 = authorityRequest(w, forker, "create-world", { title, from: { world: src.live.worldId, name: src.name, seq: at, head: src.live.headAt(at) } });
+    const r0 = authorityRequest(w, forker, "create-world", { title, from: { world: src.live.worldId, name: src.name, seq: at, head } });
     if (!r0.ok) throw new Error(`founding refused: ${r0.refused?.reason}`);
     const skip = (k: string) => k === `roles:${forker}`;
-    const acts = copyInto(w, forker, st, skip);
-    const back = w.state();
-    if (canonOf(back, skip) !== canonOf(st, skip)) throw new Error("the copy doesn't match the source (nothing was kept)");
+    const acts = await copyInto(w, forker, st, skip);
+    if (!(await sameState(w.state(), st, skip))) throw new Error("the copy doesn't match the source (nothing was kept)");
+    if (src.live.entries.slice(at + 1).some((e: Any) => e?.kind === "redaction"))
+      throw new Error("this world had something redacted while the fork was copying it. No fork was created, because the fork would still hold the redacted content. Fork the world again");
+    if (fs.existsSync(dest)) throw new Error(`the name "${to}" was taken during the copy, so no fork was created. Pick another name`);
     fs.renameSync(tmp, dest); syncDir(WORLDS_DIR);
     const dir = directoryFor(WORLDS_DIR);
     const importedRoles = Object.keys(st.entities["@world"]?.c ?? {}).filter((k) => k.startsWith("roles:") && !skip(k) && dir.entry(k.slice(6))?.kind === "imported").length;

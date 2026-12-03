@@ -198,10 +198,11 @@ export const REQUEST_MESSAGES: Record<string, (ctx: Ctx, msg: Any) => void> = {
     if (c.spectator) return err("spectators can't copy worlds — join embodied");
     const role = w.log.roleOf(actorOf(c)); if (!isOwner(role)) return err(`copying a world needs its owner — you are a ${role} here`);
     const to = String(msg.to ?? "").slice(0, 64);
-    const r = forkWorld(w.log, to, actorOf(c));
-    if (!r.ok) return err(r.err);
-    console.log(`[world:${w.name}] copied → "${to}" by ${c.id} (${r.things} things, ${r.acts} acts${r.importedRoles ? `, ${r.importedRoles} role(s) held by imported identities an operator may still bind` : ""})`);
-    ws.send(JSON.stringify({ type: "world-forked", from: w.name, to }));
+    void forkWorld(w.log, to, actorOf(c)).then((r) => {
+      if (!r.ok) return err(r.err);
+      console.log(`[world:${w.name}] copied → "${to}" by ${c.id} (${r.things} things, ${r.acts} acts${r.importedRoles ? `, ${r.importedRoles} role(s) held by imported identities an operator may still bind` : ""})`);
+      ws.send(JSON.stringify({ type: "world-forked", from: w.name, to }));
+    }).catch((e) => { console.error(`[world:${w.name}] copy → "${to}" by ${c.id} failed server-side:`, e); err("that copy failed server-side — it has been logged"); });
   },
   "world-found": ({ c, ws }, msg) => {
     const err = (e: string) => ws.send(JSON.stringify({ type: "error", error: e, about: "world-found" }));
