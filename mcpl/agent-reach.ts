@@ -68,7 +68,7 @@ export class AgentReach {
     const p = t.p as number[];
     if (t.space === undefined) return this.bodiesAtPoint(p);
     if (t.space === "self" || t.space === this.a.name) {
-      const world = AgentReach.poseToWorld({ p: [this.a.pos.x, this.a.pos.y, this.a.pos.z], yaw: this.a.yaw }, p);
+      const world = AgentReach.poseToWorld(this.a.selfPose() ?? { p: [this.a.pos.x, this.a.pos.y, this.a.pos.z], yaw: this.a.yaw }, p);
       return world ? this.bodiesAtPoint(world) : [];
     }
     const own = AgentReach.reachClass(t, t.space, clampBodyScale((this.a.people.get(t.space)?.pose as any)?.scale));

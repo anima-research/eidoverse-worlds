@@ -749,6 +749,9 @@ export class WorldAgent {
       source: p.pose?.clip === "ragdoll" ? "physics" : "unknown" });
   }
 
+  /** This body's pose as body_state reads it: on a mount, the seat's position and orientation. */
+  selfPose() { return this.bodyObservation(this.name)?.pose ?? null; }
+
   private withBodyFrame(observation: BodyObservation): BodyObservation {
     const mount = this.mounts.get(observation.who);
     if (!mount || !observation.pose) return observation;

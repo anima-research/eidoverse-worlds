@@ -444,7 +444,13 @@ try {
         solo.mounts = new Map([[solo.name, { to: "seat" }], ["tilted", { to: "seat" }]]);
         solo.selfObservedAt = Date.now();
         const own = solo.bodyObservation(solo.name), peer = solo.bodyObservation("tilted");
+        solo.eff = () => ({ ok: true, pos: [2, 1, 0], yaw: 0, quat: [sq, 0, 0, sq] });
+        solo.people.set("near", { id: "near", avatar: AVATAR, pose: { p: [2, 1, 0], yaw: 0, speed: 0, clip: "idle" } });
+        const holders = solo.reaching.reachHolders({ p: [0, 0, -1.3], space: "self" }).map((h: any) => h.name);
+        solo.people.delete("near");
         solo.eff = eff; solo.socketRec = socketRec; solo.mounts = mounts;
+        check("#440 r3 8: seated on a mount turned 90° about +X, a point in the agent's own frame is checked turned by the seat (it lands in near's chest)",
+          holders.includes("near"), show(holders));
         check("a body on a tilted mount is observed with the seat's orientation q, its own and a peer's (whose published q is replaced)",
           close(own?.pose?.q, seatQ) && close(peer?.pose?.q, seatQ) && close(own?.pose?.p, [2, 1, 0]), show({ own: own?.pose?.q, peer: peer?.pose?.q })); }
       const fp = solo.reaching.reachTargetPoint({ p: [.3, 1.2, .2], space: "tilted" });
