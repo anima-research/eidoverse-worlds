@@ -18,6 +18,7 @@
 
 import { existsSync, mkdtempSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync, rmdirSync, chmodSync } from "node:fs";
 import { startServer as startServerIn } from "../harness/harness.ts";
+import { tryUntil, pause } from "../gate/wait.ts";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Document, NodeIO } from "@gltf-transform/core";
@@ -34,12 +35,7 @@ const check = (label: string, ok: boolean, detail?: string) => {
   console.log(`  ${ok ? "\x1b[32m✓\x1b[0m" : "\x1b[31m✗\x1b[0m"} ${label}${!ok && detail ? `\n      ${detail}` : ""}`);
   if (!ok) failures++;
 };
-const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
-const until = async (pred: () => boolean, ms: number, step = 250) => {
-  const t0 = Date.now();
-  while (Date.now() - t0 < ms) { if (pred()) return true; await sleep(step); }
-  return pred();
-};
+const within = async (pred: () => boolean, ms: number, step = 250) => (await tryUntil("The test waits for the optimizer pump to write a variant or a marker file.", pred, { ms, step })) !== undefined || pred();
 const ROOT = join(import.meta.dir, "..", "..");
 const OPTIMIZE = join(ROOT, "server", "optimize.ts");
 
@@ -117,7 +113,7 @@ console.log("\nthe store's KTX2 shadow (store-variants.ts, shared/ktx2.js):\n");
       toolsDigest(Object.fromEntries(Object.entries(v0).reverse())) === toolsDigest(v0)
       && hasToolsStamp(`x ${toolsStamp()} y`) && !hasToolsStamp(`${toolsStamp()}0`), toolsDigest(v0));
     check("the encoder is named by basename + size + mtime of its real file, never by running it; absent → none",
-      toolVersions(null).encoder === "none" && /^bun:\d+:[\d.]+$/.test(toolVersions(process.execPath).encoder), toolVersions(process.execPath).encoder);
+      toolVersions(null).encoder === "none" && /^bun(?:\.exe)?:\d+:[\d.]+$/.test(toolVersions(process.execPath).encoder), toolVersions(process.execPath).encoder);
   }
   check("a refusal under an OLDER recipe does not", !verdictStands(`[optimize] not smaller (1 -> 2, 3ms) ${recipeStamp("texel2048")} — keeping original`));
   check("…nor one whose stamp merely EXTENDS this recipe's (texel10240 is not texel1024): the match is delimited, never a prefix",
@@ -428,9 +424,9 @@ console.log("\n  the optimizer, against the fake encoder:");
 }
 
 // ---------------------------------------------- the real sequencer
-// fixtures go in this checkout's assets/opt (the child's default OPT_DIR; none is passed) and come out in cleanup,
+// fixtures go in OPT_DIR (this checkout's assets/opt when unset), which the child is handed, and come out in cleanup,
 // manifest entries too; the child gets an EMPTY library, so its sweep has nothing to encode
-const OPT = join(ROOT, "assets", "opt");
+const OPT = process.env.OPT_DIR ?? join(ROOT, "assets", "opt");
 const STORE = join(OPT, "store"), STORE_MIN = join(OPT, "store-min");
 const madeStore = !existsSync(STORE), madeMin = !existsSync(STORE_MIN);
 mkdirSync(STORE, { recursive: true }); mkdirSync(STORE_MIN, { recursive: true });
@@ -469,7 +465,7 @@ process.on("exit", cleanup);
 /** Spawn the sequencer with `extra` in its environment (the optimize subprocesses inherit it: how the fake encoder's mode
  *  reaches them). Returns the door, the log so far, and a stop. */
 async function startServer(extra: Record<string, string | undefined>) {
-  const s = await startServerIn({ ...process.env, JOIN_TOKEN: DOOR, WORLDS_DIR: mkdtempSync(join(tmpdir(), "ew-store-serve-")), EIDOVERSE_DIR: EMPTY_LIB, ...extra },
+  const s = await startServerIn({ ...process.env, OPT_DIR: OPT, SKIP_OPT_SWEEP: undefined, JOIN_TOKEN: DOOR, WORLDS_DIR: mkdtempSync(join(tmpdir(), "ew-store-serve-")), EIDOVERSE_DIR: EMPTY_LIB, ...extra },
     LOGS, { from: 20000, ms: 15_000 });
   const proc = s.proc, PORT = s.port, up = !s.dead;
   live = proc;
@@ -484,7 +480,7 @@ async function startServer(extra: Record<string, string | undefined>) {
     const res = await fetch(`${base}/upload?token=${DOOR}&name=${name}`, { method: "POST", body: bytes });
     return { status: res.status, body: res.ok ? await res.json() : await res.text() };
   };
-  const stop = async () => { try { proc.kill(); } catch { /* gone */ } live = null; await sleep(300); };
+  const stop = async () => { try { proc.kill(); } catch { /* gone */ } live = null; await proc.exited; };
   // the key THIS child publishes — what a browser would use (assets.js)
   const key = up ? keyFromVersion(await fetch(`${base}/version`).then((r) => r.json()).catch(() => null)) : null;
   return { up, PORT, base, get, upload, stop, log, key };
@@ -515,7 +511,7 @@ console.log("\n  the real sequencer — an upload becomes a served variant:");
       const earlyIsVariant = isKtx2Glb(early.bytes);
       check("a flagged fetch is answered either way, and its caching says which", early.status === 200
         && (earlyIsVariant ? early.cc.includes("max-age=60") && !early.cc.includes("immutable") : early.cc === "no-cache"), `variant=${earlyIsVariant} cc=${early.cc}`);
-      const landed = await until(() => existsSync(ktx2VariantPath(join(STORE, `${hash}.glb`))), 30_000);
+      const landed = await within(() => existsSync(ktx2VariantPath(join(STORE, `${hash}.glb`))), 30_000);
       check("the queue built the KTX2 shadow beside the original", landed, ktx2VariantPath(join(STORE, `${hash}.glb`)));
       if (landed) {   // every image this encoder writes carries the transfer mark — the purge tells fixed from old by it
         const { parseGlb } = await import("../../server/glbparse.ts"); const { KTX2_TF_MARK } = await import("../../server/optimize.ts");
@@ -523,7 +519,7 @@ console.log("\n  the real sequencer — an upload becomes a served variant:");
         check(`…and every KTX2 image in it carries the transfer mark (${ims.length} image(s))`, ims.length > 0 && ims.every((i: any) => i.extras?.[KTX2_TF_MARK]), ims.map((i: any) => i.extras));
       }
       // the parent logs a beat after the child's rename lands the file — poll
-      const logged = await until(() => /\[ktx2\] .*→ .*\.ktx2\.glb/.test(S.log()), 5_000);
+      const logged = await within(() => /\[ktx2\] .*→ .*\.ktx2\.glb/.test(S.log()), 5_000);
       check("…and it says so in the sequencer's log", logged, S.log().split("\n").filter((l) => l.includes("ktx2")).join(" | "));
       const flagged = await S.get(negotiate(`store/${hash}.glb`, S.key));
       check("flagged (current key) → the variant, really KTX2, short-lived + revalidating", flagged.status === 200 && isKtx2Glb(flagged.bytes) && flagged.cc.includes("max-age=60") && !flagged.cc.includes("immutable"),
@@ -551,7 +547,7 @@ console.log("\n  the real sequencer — an upload becomes a served variant:");
       const none = await fixtureGlb("untextured", 0);
       const h2 = hashOf(none); mine.add(h2);
       await S.upload(none, "untextured");
-      const marked = await until(() => existsSync(join(STORE, `${h2}.glb.ktx2.glb.failed`)), 30_000);
+      const marked = await within(() => existsSync(join(STORE, `${h2}.glb.ktx2.glb.failed`)), 30_000);
       check("nothing to convert → the pump writes the .failed marker (exit 2) and no variant", marked && !existsSync(join(STORE, `${h2}.glb.ktx2.glb`)));
       const listing2: { path: string }[] = await fetch(`${S.base}/library-list?dir=store`).then((r) => r.json());
       check("…and the marker is not a listing entry either", !listing2.some((f) => f.path.includes(h2) && f.path !== `store/${h2}.glb`));
@@ -571,9 +567,9 @@ console.log("\n  the boot sweep — a partial conversion is refused, retryably:"
   check("child server came up", S.up, `:${S.PORT}`);
   if (S.up) {
     // the store sweep fires 5s after boot; store-min first, then --ktx2
-    const swept = await until(() => existsSync(join(STORE_MIN, `${hash}.glb`)) || existsSync(join(STORE_MIN, `${hash}.glb.failed`)), 40_000);
+    const swept = await within(() => existsSync(join(STORE_MIN, `${hash}.glb`)) || existsSync(join(STORE_MIN, `${hash}.glb.failed`)), 40_000);
     check("the boot sweep queued the pre-existing original (its store-min shadow or verdict appeared)", swept);
-    const refused = await until(() => /REFUSED — partial conversion/.test(S.log()), 30_000);
+    const refused = await within(() => /REFUSED — partial conversion/.test(S.log()), 30_000);
     check("the --ktx2 pass converted 1 of 2 and was REFUSED (exit 5)", refused && /1\/2/.test(S.log()),
       S.log().split("\n").filter((l) => l.includes("ktx2")).join(" | "));
     check("…no variant written", !existsSync(join(STORE, `${hash}.glb.ktx2.glb`)));
@@ -605,10 +601,10 @@ console.log("\n  the boot sweep — a stale size verdict is re-measured, a curre
   if (S.up) {
     // one wait for both: the server writes the variant, then retires the marker (server/upload.ts), so they coexist a moment (#303)
     const variant = ktx2VariantPath(join(STORE, `${hs}.glb`));
-    await until(() => existsSync(variant) && !existsSync(`${variant}.failed`), 40_000);
+    await within(() => existsSync(variant) && !existsSync(`${variant}.failed`), 40_000);
     check("the stale verdict was re-measured: its variant landed", existsSync(variant));
     check("…and the old verdict is gone (a landed variant retires it)", !existsSync(`${variant}.failed`));
-    await sleep(1500);
+    await pause("The rows below check that nothing more is written in the next 1.5 seconds.", 1500);
     check("the current verdict stands: no variant, marker intact", !existsSync(ktx2VariantPath(join(STORE, `${hc}.glb`))) && existsSync(`${ktx2VariantPath(join(STORE, `${hc}.glb`))}.failed`));
     const flagged = await S.get(negotiate(`store/${hs}.glb`, S.key));
     check("…and the re-measured one now serves its variant", flagged.status === 200 && isKtx2Glb(flagged.bytes));
@@ -625,14 +621,14 @@ console.log("\n  no encoder on the box — exit 3, once, and no marker:");
   const S = await startServer(NO_ENCODER);
   check("child server came up", S.up, `:${S.PORT}`);
   if (S.up) {
-    const said = await until(() => /no encoder/.test(S.log()), 40_000);
+    const said = await within(() => /no encoder/.test(S.log()), 40_000);
     check("the sweep's --ktx2 item exited 3: 'no encoder … variants skipped this boot'", said);
     check("…no variant, no marker (environmental)", !existsSync(join(STORE, `${hash}.glb.ktx2.glb`)) && !existsSync(join(STORE, `${hash}.glb.ktx2.glb.failed`)));
     const glb2 = await fixtureGlb("noenc-upload", 1);
     const h2 = hashOf(glb2); mine.add(h2);
     await S.upload(glb2, "noenc-upload");
-    await until(() => existsSync(join(STORE_MIN, `${h2}.glb`)) || existsSync(join(STORE_MIN, `${h2}.glb.failed`)), 30_000);
-    await sleep(1500);
+    await within(() => existsSync(join(STORE_MIN, `${h2}.glb`)) || existsSync(join(STORE_MIN, `${h2}.glb.failed`)), 30_000);
+    await pause("The rows below check that nothing more is written in the next 1.5 seconds.", 1500);
     const noEncoderLines = S.log().split("\n").filter((l) => l.includes("no encoder")).length;
     check("a later upload does not re-spawn an exit-3 pass — ktx2Skip held (the line appears exactly once)", noEncoderLines === 1, `${noEncoderLines} line(s)`);
     check("…and got no marker either", !existsSync(join(STORE, `${h2}.glb.ktx2.glb.failed`)));
