@@ -39,7 +39,7 @@ import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { suite } from '../gate/suite.ts';
-import { until, tryUntil, pause } from '../gate/wait.ts';
+import { tryUntil, pause } from '../gate/wait.ts';
 
 const S = suite('captionbot');
 const check = (name: string, ok: boolean, detail = '') => S.check(name, ok, detail || undefined);
@@ -237,7 +237,7 @@ console.log('— H. the world client, offline —');
   const dir = mkdtempSync(join(tmpdir(), 'captionbot-spool-'));
   const spool = join(dir, 'spool.jsonl');
   const logs: string[] = [];
-  const w = new WorldClient({ url: 'ws://127.0.0.1:1/ws', token: 't', world: 'w', actor: 'cap', screenId: 'cinema', spool, maxPending: 3, log: (m) => logs.push(m), agent: false, session: mintSession(new Date(Date.now() - 1000)) });
+  const w = new WorldClient({ url: 'ws://127.0.0.1:1/ws', token: 't', world: 'w', actor: 'cap', screenId: 'cinema', spool, maxPending: 3, log: (m) => logs.push(m), agent: false, session: mintSession(new Date(Date.now() - 60_000)) });
   for (let i = 1; i <= 5; i++) w.caption({ t0: i, t1: i + 0.5, text: `line ${i}` });
   check('the queue is bounded: 5 queued into a bound of 3 keeps the newest 3', w.pendingCount === 3 && w.overflow === 2, `pending=${w.pendingCount} overflow=${w.overflow}`);
   check('…out loud', logs.some((l) => /overflow: dropped the 1 oldest/.test(l)) && logs.filter((l) => /overflow/.test(l)).length === 2, JSON.stringify(logs));
@@ -248,8 +248,9 @@ console.log('— H. the world client, offline —');
   // lines ahead of its own (later) session
   writeFileSync(spool, readFileSync(spool, 'utf8') + JSON.stringify({ state: 'acked', key: `${w.session}#3`, at: 1 }) + '\n');
   // a restart is later in time: a session is its mint's ISO instant then a random nonce (shared/captions.js mintSession), so
-  // two minted in one millisecond order by the nonce alone, half the time backwards (2 of 20 runs failed both rows below)
-  await until("the clock has moved past the first client's session", () => new Date().toISOString() > w.session.slice(0, 24));
+  // two minted in one millisecond order by the nonce alone, half the time backwards (2 of 20 runs failed both rows below).
+  // The first client's session was minted a minute back, so the restart's, minted now, sorts after it with no wait, even
+  // if the wall clock steps back meanwhile (this host's has, by about 2 s; #381 bot review 12)
   const w2 = new WorldClient({ url: 'ws://127.0.0.1:1/ws', token: 't', world: 'w', actor: 'cap', screenId: 'cinema', spool, log: (m) => logs.push(m), agent: false });
   check('a restart re-queues exactly the unconfirmed lines (4 and 5; 3 was confirmed, 1–2 overflowed)', w2.pendingCount === 2 && (w2 as any).pending.map((p: any) => p.args.n).join() === '4,5', JSON.stringify((w2 as any).pending.map((p: any) => p.key)));
   check('…under a session that follows the old one, so they drain first', w2.session > w.session && (w2 as any).pending[0].args.session === w.session);
