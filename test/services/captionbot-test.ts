@@ -72,7 +72,7 @@ function tone(ms: number, dbfs = -20): Buffer {
 }
 const silence = (ms: number) => Buffer.alloc(Math.round(RATE * ms / 1000) * 2);
 
-async function run(script: (n: number, emit: (t: SttTranscript) => void) => void, audio: Buffer[], opts: { speaker?: () => string | undefined; cueAt?: (t: number) => void; settleMs?: number } = {}) {
+async function run(script: (n: number, emit: (t: SttTranscript) => void) => void, audio: Buffer[], opts: { speaker?: () => string | undefined; cueAt?: (t: number, cap: Captioner) => void; settleMs?: number } = {}) {
   const tap = new AudioTap(RATE);
   const provider = new FakeProvider(script);
   const cap = new Captioner({ rateHz: RATE, provider, settleMs: opts.settleMs ?? 30, speaker: opts.speaker, hangoverMs: 300, onsetMs: 60 });
@@ -81,7 +81,7 @@ async function run(script: (n: number, emit: (t: SttTranscript) => void) => void
   tap.attach(cap);
   // An operator advancing the cue in MEDIA time (a consumer after the
   // captioner, so the cue at a frame is what the captioner saw at that frame).
-  if (opts.cueAt) tap.attach({ onPcm: (_f, t) => opts.cueAt!(t) });
+  if (opts.cueAt) tap.attach({ onPcm: (_f, t) => opts.cueAt!(t, cap) });
   const f = framer(tap);
   for (const a of audio) f.write(a);
   f.end();
@@ -170,14 +170,16 @@ console.log('— D. sealing —');
 {
   // one burst; the fake emits a final at commit, then (after the segment has
   // sealed) a revision of the same utterance and a brand-new final
-  let late: ((t: SttTranscript) => void) | null = null;
-  const { out, cap } = await run((n, emit) => { emit({ utteranceId: `u${n}`, text: 'first words', final: true }); late = emit; }, [tone(400), silence(600)], { settleMs: 30 });
-  await pause('A segment seals itself 8 settle windows after it ends, and the test has no way to poll for that.', 30 * 10);
+  let late: ((t: SttTranscript) => void) | null = null, seg: any = null;
+  const { out, cap } = await run((n, emit) => { emit({ utteranceId: `u${n}`, text: 'first words', final: true }); late = emit; }, [tone(400), silence(600)],
+    { settleMs: 30, cueAt: (_t, c) => { seg = (c as any).segment ?? seg; } });
+  await tryUntil('The caption bot closes off the speech segment and accepts no more changes to it.', () => seg?.sealed);
   late!({ utteranceId: 'u1', text: 'first words, revised', final: true });
   late!({ utteranceId: 'u1-b', text: 'a brand new final', final: true });
   await tryUntil('Both transcripts that arrive after the seal count as late.', () => cap.lateRevisions >= 2);
   check('one caption from the burst; a revision AND a new final after sealing are counted, never emitted', out.length === 1 && out[0].text === 'first words' && cap.lateRevisions === 2, `${out.length} captions, ${cap.lateRevisions} late`);
-  check('the sealed segment holds nothing (its pending map and emitted set are cleared)', (cap as any).segment === null);
+  check('the sealed segment holds nothing (its pending map and emitted set are cleared)', !!seg?.sealed && seg.pending.size === 0 && seg.emitted.size === 0,
+    seg && { sealed: seg.sealed, pending: seg.pending.size, emitted: seg.emitted.size });
 }
 
 console.log('— E. the framer —');

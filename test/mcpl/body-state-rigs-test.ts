@@ -25,6 +25,8 @@ const server = Bun.serve({ port: 0, hostname: "127.0.0.1", fetch(req) {
   return path ? new Response(path) : new Response("missing", { status: 404 });
 } });
 const ASKED = ["hand_l", "hand_r", "chest_front"];
+const PAD = 0.25;
+const vec3 = (v: unknown) => Array.isArray(v) && v.length === 3 && v.every(Number.isFinite);
 let passed = 0;
 try {
   const reader = new BodyStateReader(`http://127.0.0.1:${server.port}`);
@@ -36,9 +38,12 @@ try {
     const failsBefore = S.fail;
     const joints = Object.values(result.joints ?? {}) as any[], contacts = result.contacts ?? {};
     S.check(`R1 ${path}: body_state reads this avatar's head and gives a finite position for every joint.`, result.ok && !!result.joints?.head && joints.every((j) => j.position.every(Number.isFinite)), result.geometry);
-    S.check(`R2 ${path}: body_state places every contact we asked for on this avatar's body, with finite numbers and a unit normal.`,
-      ASKED.every((k) => contacts[k]) && Object.values(contacts).every((c: any) => c.quality === "anatomical_estimate" && c.position.every(Number.isFinite) && Math.abs(Math.hypot(...c.normal) - 1) < 1e-6),
-      Object.keys(contacts));
+    const lo = [0, 1, 2].map((i) => Math.min(...joints.map((j) => j.position[i])) - PAD), hi = [0, 1, 2].map((i) => Math.max(...joints.map((j) => j.position[i])) + PAD);
+    const onBody = (c: any) => c.quality === "anatomical_estimate" && vec3(c.position) && vec3(c.normal) && Math.abs(Math.hypot(...c.normal) - 1) < 1e-6
+      && c.position.every((x: number, i: number) => x >= lo[i] && x <= hi[i]);
+    S.check(`R2 ${path}: body_state places every contact we asked for on this avatar's body, as a 3D point with a unit 3D normal.`,
+      ASKED.every((k) => contacts[k]) && Object.values(contacts).every(onBody),
+      Object.entries(contacts).filter(([, c]) => !onBody(c)).map(([k, c]: [string, any]) => ({ k, position: c.position, normal: c.normal, lo, hi })));
     if (S.fail === failsBefore) passed++;
   }
 } finally { server.stop(true); }
