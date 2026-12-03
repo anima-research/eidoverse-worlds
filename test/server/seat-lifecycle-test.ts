@@ -29,7 +29,7 @@ import { fileURLToPath } from "node:url";
 import { WorldAgent } from "../../mcpl/agent.ts";
 import { SeatStore } from "../../server/seats.ts";
 import { HANDLERS } from "../../mcpl/tools.ts";
-import { foundWorlds, freePort } from "../harness/harness.ts";
+import { foundWorlds, freePort, scratchState } from "../harness/harness.ts";
 import { suite } from "../gate/suite.ts";
 import { until, tryUntil } from "../gate/wait.ts";
 import { helloOf } from "../../shared/protocol/hello.js";
@@ -65,7 +65,7 @@ const CHILD_LOG = join(SCRATCH, "server-output.txt");
 // it poisons the next run.
 const server = Bun.spawn([process.execPath, "run", "server/server.ts"], {
   cwd: ROOT,
-  env: { ...process.env, WORLDS_DIR: WORLDS, JOIN_TOKEN: DOOR, PORT: String(PORT), EIDOVERSE_DIR: LIB, OPT_DIR: OPT, PATCH_DIR: PATCH, AGENT_TOKENS_PATH: TOKENS, TRUST_NAMES: "1", SKIP_OPT_SWEEP: "1" },
+  env: { ...process.env, WORLDS_DIR: WORLDS, JOIN_TOKEN: DOOR, PORT: String(PORT), EIDOVERSE_DIR: LIB, ...scratchState(OPT), PATCH_DIR: PATCH, AGENT_TOKENS_PATH: TOKENS, TRUST_NAMES: "1", SKIP_OPT_SWEEP: "1" },
   stdout: "pipe", stderr: "pipe",
 });
 // preserve the child's own words — a startup crash must be readable, not mute
@@ -181,7 +181,9 @@ try {
   const { idAliases } = await import("../harness/idalias.ts"); const IDS = idAliases();
   const areq = async (verb: string, args: any) => IDS.back(await ag!.request(verb, IDS.out(verb, args)));
   // building is door requests (the agent waits for each answer); sitting is presence (the sit tool, nothing logged)
-  const built = await areq("create", { id: "crate1", model: "eidoverse/assets/models/crate_large_blue.glb", components: { transform: { pos: [0, 0, 0] }, label: "crate1" } });
+  // the crate stands 2 m off the spawn at (0, 0), so its seats are too: a body set down at the seat, not where it got on,
+  // is 2 m from where the dismount row expects it
+  const built = await areq("create", { id: "crate1", model: "eidoverse/assets/models/crate_large_blue.glb", components: { transform: { pos: [0, 0, 2] }, label: "crate1" } });
   check("seatbot (the owner) builds the crate through the door", built?.ok === true, JSON.stringify(built?.refused ?? built));
   // a seat is a socket child of its host, and its station says what a body does there. The legacy seat's station
   // authors no support plane
@@ -261,9 +263,14 @@ try {
     mutated.set(claudeBytes); mutated[claudeBytes.length] = 0x00;
     const re = await fetch(`${BASE}/upload?as=avatar&name=seatprobe&token=${DOOR}`, { method: "POST", body: mutated });
     check("seatprobe bytes re-uploaded (avatar-updated fires)", re.status === 200, `${re.status}`);
+    // an agent's verdict changes in two places only (mcpl/agent.ts): the avatar-updated event, which demotes it to pending
+    // at once and then refetches (shared/seatcore.js note), and the roster read of a (re-)join. So the row waits for the
+    // condition and checks it came from the event: the agent is on the socket it had before the upload, so no re-join ran
+    // (G6-132; no wall-clock bound, #381 bot review 6)
+    const sock = probeAg.ws;
     const line = await tryUntil("probebot's correction stops", () => { const l = probeAg!.look(); return /seat approximate: profile (update pending|stale \(avatar bytes changed\))/.test(l) ? l : null; }, { ms: 12000 });
-    check("the correction STOPS when the event lands: the look says pending or stale",
-      !!line, probeAg.look().split("\n")[0]);
+    check("the correction STOPS when the avatar-updated event lands, on the same connection (no re-join's roster read): the look says pending or stale",
+      !!line && !!sock && probeAg.ws === sock, `same socket: ${probeAg.ws === sock}: ${probeAg.look().split("\n")[0]}`);
     const roster = await (await fetch(`${BASE}/avatars`)).json() as any[];
     const probeSeat = roster.find((e) => e.name === "seatprobe")?.seat;
     check("served verdict for seatprobe: stale, naming which bytes", probeSeat?.status === "stale" && probeSeat?.which === "avatar", JSON.stringify(probeSeat));
@@ -297,11 +304,10 @@ try {
     // the check reads the HEADER line only: probebot is still seated nearby,
     // legitimately declaring its stale seat in the People section
     const header = await tryUntil("seatbot off its seat", () => { const h = ag!.look().split("\n")[0]; return !/seated on/.test(h) ? h : null; });
-    // x and z are bounded, not pinned. The body is set down where it got on, at the origin and inside the crate. Once
-    // the walker's collision modules load, it pushes the body out through the nearest face (z ±0.75, the crate's half
-    // depth, plus the body's radius: mcpl/physics.ts), so z reads 0.0 or about ±0.8 depending only on timing, and x stays 0
+    // the body is set down where it got on, the spawn at (0, 0), and the seat is 2 m away at z = 2: the bounds tell the two
+    // apart, with room to spare for a body nudged a little as it lands
     const at = /at \((-?[\d.]+), (-?[\d.]+)\)/.exec(header ?? ""), x = Number(at?.[1]), z = Number(at?.[2]);
-    check("dismount clears the seat and its correction: off the seat where it got on (or pushed just out of the crate), on the ground, nothing approximate",
+    check("dismount clears the seat and its correction: off the seat where it got on, not at the seat, on the ground, nothing approximate",
       !!header && Math.abs(x) <= 0.1 && Math.abs(z) <= 0.9 && /ground height 0\.00m/.test(header ?? "") && !/seat approximate/.test(header ?? ""), header ?? "");
   }
 

@@ -80,6 +80,8 @@ async function forwardedWhile(room: Sfu, legId: string, speaker: FakePeer, n: nu
   await speaker.speak(n);
   await tryUntil(`the SFU took in ${legId}'s ${n} packets`, () => got >= n);   // a lost loopback packet is a short count, not a throw
   tap.unSubscribe();
+  // positive control (AMB-016/G6-135): with zero ingress, every caller's `fwd === 0` would pass with nothing sent
+  check(`…${legId}'s packets reached the SFU (positive control for the row below)`, got > 0, `ingress ${got}/${n}`);
   return room.diag().forwarded - f0;
 }
 const connected = (...pcs: RTCPeerConnection[]) => pcs.every((pc) => pc.connectionState === "connected");
@@ -184,10 +186,12 @@ const atHear = await heardAll(alice, bob, 20);
 check("undeafened: hears again (the control)", bob.heard > atHear, `heard ${atHear}→${bob.heard}`);
 
 // ── revocation is LOCAL and immediate (no webhook, no TTL) ─────────────────
-const t0 = Date.now();
-sfu.closeLeg("alice");
-const revokeMs = Date.now() - t0;
-check("revoke is synchronous (<50ms, vs LiveKit's ~4700ms webhook path)", revokeMs < 50, `${revokeMs}ms`);
+// "immediate" is checked as work, not as a clock (#381 bot review 7: a descheduled test stretched a 50 ms bound): closeLeg
+// returns no promise, and the leg is gone on the very next statement, with nothing awaited in between
+const revoked: unknown = sfu.closeLeg("alice");
+const goneAtOnce = sfu.getLeg("alice") === undefined;
+check("revoke is synchronous: closeLeg returns no promise and the leg is gone on its next statement (vs LiveKit's ~4700 ms webhook path)",
+  !(revoked instanceof Promise) && goneAtOnce, `returned ${revoked instanceof Promise ? "a promise" : String(revoked)}, gone at once: ${goneAtOnce}`);
 check("revoked leg is gone", sfu.getLeg("alice") === undefined);
 // 🔴 #130 item 3: routes SURVIVE speaker retirement (deleting them leaked the
 // transceiver — the only handle werift keeps — one per reconnect). The safety
@@ -556,7 +560,7 @@ check(`near-tie jitter 40× → ${swaps} slot swaps (no stickiness would thrash)
 // process-global error that happens to look UDP-shaped.
 // Proven in child processes because the fatal contract IS process-level.
 {
-  const run = (code: string) => Bun.spawnSync(["bun", "-e", code], { cwd: import.meta.dir + "/../.." });
+  const run = (code: string) => Bun.spawnSync([process.execPath, "-e", code], { cwd: import.meta.dir + "/../.." });
   const unrelated = run(`
     const { installSfuTransportGuard } = await import("./server/sfuguard.ts");
     installSfuTransportGuard();
