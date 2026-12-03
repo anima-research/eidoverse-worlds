@@ -1003,13 +1003,12 @@ function histLoad(id, more = false) {
     if (!id) { hist.entries = more ? [...hist.entries, ...rows] : rows; hist.next = r.next ?? null; }
     else ({ entries: hist.entries, next: hist.next, paged: hist.paged } = mergeHistory(hist, rows, r.next ?? null, more));
     hist.loading = false; repaintAll();
-  }).catch((e) => { if (hist.id !== id) return; hist.loading = false; hist.failed = String(e?.message ?? e); repaintAll(); });
+  }).catch((e) => { if (hist.id !== id || (!more && gen !== hist.gen)) return; histFailed(id, String(e?.message ?? e), more); });
 }
 function histFailed(id, why, more = false) {
   hist.loading = false; hist.failed = why;
   if (more) { flashHint(`couldn't read older history: ${why}`, 3000); repaintAll(); return; }
   repaintAll();
-  if (id == null) return;
   const wait = histRetry.next();
   setTimeout(() => { if (hist.failed && hist.id === id) { hist.key = null; repaintAll(); } }, wait);
 }
@@ -1199,3 +1198,5 @@ export const editPanelsDebug = () => ({
   groups: sceneSelected() ? schemaFor(sceneSelected()).groups.map((g) => g.group) : [], behaviors: behaviors.length, rows: visibleRows, selection: selection(),
   watching, consoleLines: watchLog?.lines?.length ?? 0,
 });
+
+export const _test = { historyFields };

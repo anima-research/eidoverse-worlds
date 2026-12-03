@@ -1,0 +1,87 @@
+// panels-history-test — the History panel's own reads (client/lib/edit/panels.js histLoad/histFailed), executed headless with
+// every client module it imports stubbed; shared/ and the edit helpers it reads through (historyrows, backoff, latestread)
+// are the shipped ones. The request is scripted, the server clock pinned, and the retry timers held and fired by hand.
+//   BUN_RUNTIME_TRANSPILER_CACHE_PATH=0 bun test/client/panels-history-test.ts
+import { GlobalRegistrator } from "@happy-dom/global-registrator";
+import { mock } from "bun:test";
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import { suite } from "../gate/suite.ts";
+import { tryUntil } from "../gate/wait.ts";
+GlobalRegistrator.register({ width: 800, height: 600 });
+const S = suite("panels-history");
+const check = (name: string, ok: unknown, detail?: unknown) => S.check(name, ok, detail);
+
+const edit = (p: string) => fileURLToPath(new URL(`../../client/lib/edit/${p}`, import.meta.url));
+const REAL = new Set(["./historyrows.js", "./backoff.js", "./latestread.js"]);
+const exportsOf = (file: string) => {
+  const src = readFileSync(file, "utf8"), names = new Set<string>();
+  for (const m of src.matchAll(/^export\s+(?:async\s+)?(?:function\*?|const|let|var|class)\s+([A-Za-z_$][\w$]*)/gm)) names.add(m[1]);
+  for (const m of src.matchAll(/^export\s*\{([^}]*)\}/gm)) for (const n of m[1].split(",")) { const k = n.trim().split(/\s+as\s+/).pop(); if (k) names.add(k); }
+  return names;
+};
+const THREE = await import("../../client/node_modules/three/build/three.module.js");
+let NOW = 1_800_000_000_000, selId: string | null = null;
+const asked: any[] = [];
+let answer: (args: any) => Promise<any> = async () => ({ ok: true, entries: [] });
+const own: Record<string, Record<string, unknown>> = {
+  "../core.js": { THREE, scene: new THREE.Scene() },
+  "../base.js": { bus: { on() {}, emit() {} }, CONFIG: { params: new URLSearchParams("world=t") } },
+  "../serverclock.js": { serverNow: () => NOW },
+  "../world.js": { entities: new Map(), bagOf: () => null, avatarMounts: new Map() },
+  "../net.js": { sendRequest: (verb: string, args: any) => { asked.push({ verb, args }); return answer(args); }, replica: { st: { entities: {} } }, net: {}, requestDebug: async () => ({}) },
+  "../ui/ui.js": { flashHint() {}, html: (s: TemplateStringsArray, ...v: unknown[]) => s.reduce((a, x, i) => a + x + (i < v.length ? String(v[i]) : ""), "") },
+  "./selection.js": { selection: () => (selId ? { kind: "things", ids: [selId] } : { kind: "world", ids: [] }) },
+  "../scenegraph.js": { sceneSelected: () => selId, treeData: () => [], sceneSelect() {} },
+  "../state.js": { state: { st: {} }, onWorldChange: () => () => {} },
+  "../player/controller.js": { myState: { pos: new THREE.Vector3() }, frameOn() {} },
+};
+const src = readFileSync(edit("panels.js"), "utf8");
+for (const m of src.matchAll(/^import\s[\s\S]*?\sfrom\s+'(\.{1,2}\/[^']+)';/gm)) {
+  const spec = m[1];
+  if (REAL.has(spec)) continue;
+  const file = fileURLToPath(new URL(spec, new URL(`../../client/lib/edit/`, import.meta.url)));
+  const stub: Record<string, unknown> = {};
+  for (const n of exportsOf(file)) stub[n] = () => undefined;
+  mock.module(file, () => ({ ...stub, ...(own[spec] ?? {}) }));
+}
+const P = await import("../../client/lib/edit/panels.js");
+check("setup: panels.js loads with its client imports stubbed", typeof P._test?.historyFields === "function");
+
+// the History panel's retry waits (backoff from 2 s) are held here and fired by hand; shorter timers (the 250 ms read pacing) run
+const realSetTimeout = globalThis.setTimeout;
+const held: (() => void)[] = [];
+globalThis.setTimeout = ((fn: () => void, ms = 0, ...a: any[]) => (ms >= 2000 && /edit\/panels\.js/.test(new Error().stack ?? "")
+  ? (held.push(fn), 0) : realSetTimeout(fn, ms, ...a))) as typeof setTimeout;
+const flush = async () => { for (let i = 0; i < 20; i++) await Promise.resolve(); };
+const fields = () => P._test.historyFields() as any[];
+const says = (re: RegExp) => fields().some((f) => re.test(String(f.value ?? "")));
+const reads = () => asked.filter((x) => x.verb === "history").length;
+const refused = async () => ({ ok: false, refused: { reason: "the log is busy" } });
+const thrown = async () => { throw new Error("socket closed"); };
+const fine = async () => ({ ok: true, entries: [] });
+
+// one failed read, then: does the panel schedule its own retry, and does that retry re-read with no other repaint (the 3 s key unchanged)?
+async function failThenRetry(label: string, view: string | null, fail: () => Promise<any>) {
+  selId = view; NOW += 3_000; held.length = 0; answer = fail;
+  const before = reads();
+  fields();
+  const failed = !!(await tryUntil(`${label}: the read went out and failed`, async () => { await flush(); return reads() === before + 1 && says(/couldn't read the log/); }, { ms: 3_000 }));
+  const timers = held.length;
+  answer = fine;
+  for (const f of held.splice(0)) f();
+  fields();
+  const again = !!(await tryUntil(`${label}: the retry's read`, async () => { await flush(); fields(); return reads() === before + 2 && !says(/couldn't read the log/); }, { ms: 3_000 }));
+  return { failed, timers, again, reads: reads() - before };
+}
+
+{ const r = await failThenRetry("thing, refused", "crate", refused);
+  check("control: a refused read of a thing's history schedules a retry, and the retry reads again", r.failed && r.timers === 1 && r.again, r); }
+{ const r = await failThenRetry("world, refused", null, refused);
+  check("G2-024 a refused read of the whole world's history schedules its own retry, and the retry reads again with no other repaint", r.failed && r.timers === 1 && r.again, r); }
+{ const r = await failThenRetry("world, thrown", null, thrown);
+  check("G2-024 a whole-world read that throws (no answer) is retried the same way", r.failed && r.timers === 1 && r.again, r); }
+{ const r = await failThenRetry("thing, thrown", "crate", thrown);
+  check("G2-024 a thing's history read that throws is retried too, as a refused one is", r.failed && r.timers === 1 && r.again, r); }
+globalThis.setTimeout = realSetTimeout;
+S.done();
