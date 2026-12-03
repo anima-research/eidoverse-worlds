@@ -1,7 +1,7 @@
 import { forkWorld, foundOwnedWorld, recheckFix } from "./worldlog.ts";
 import { worldExists, worlds } from "./world.ts";
 import type { Client, World } from "./world.ts";
-import { serverBans, saveServerBans, banKey, ADDR_BAN_MS, fileAddrSanction, liftAddrSanction, notPersisted } from "./moderation.ts";
+import { serverBans, saveServerBans, banKey, ADDR_BAN_MS, fileAddrSanction, liftAddrSanction, notPersisted, findBan } from "./moderation.ts";
 import { directoryFor, foldName } from "./directory.ts";
 import { WORLDS_DIR } from "./config.ts";
 import { isBanned, inForceOf } from "../shared/protocol/authority.js";
@@ -198,10 +198,17 @@ export const REQUEST_MESSAGES: Record<string, (ctx: Ctx, msg: Any) => void> = {
     if (c.spectator) return err("spectators can't copy worlds — join embodied");
     const role = w.log.roleOf(actorOf(c)); if (!isOwner(role)) return err(`copying a world needs its owner — you are a ${role} here`);
     const to = String(msg.to ?? "").slice(0, 64);
-    const r = forkWorld(w.log, to, actorOf(c));
-    if (!r.ok) return err(r.err);
-    console.log(`[world:${w.name}] copied → "${to}" by ${c.id} (${r.things} things, ${r.acts} acts${r.importedRoles ? `, ${r.importedRoles} role(s) held by imported identities an operator may still bind` : ""})`);
-    ws.send(JSON.stringify({ type: "world-forked", from: w.name, to }));
+    const origLog = w.log, actor = actorOf(c);
+    const stillMay = () => {
+      if (w.log !== origLog) return "reset" as const;
+      const banned = !isOperator(c.account) && !!(findBan(serverBans, c.account, c.addr) || findBan(serverBans, c.account, c.addr, Date.now(), w.name) || w.log.bannedHere(actor));
+      return banned || !isOwner(w.log.roleOf(actor)) ? "denied" as const : null;
+    };
+    void forkWorld(origLog, to, actor, { stillMay }).then((r) => {
+      if (!r.ok) return err(r.err);
+      console.log(`[world:${w.name}] copied → "${to}" by ${c.id} (${r.things} things, ${r.acts} acts${r.importedRoles ? `, ${r.importedRoles} role(s) held by imported identities an operator may still bind` : ""})`);
+      ws.send(JSON.stringify({ type: "world-forked", from: w.name, to }));
+    }).catch((e) => { console.error(`[world:${w.name}] copy → "${to}" by ${c.id} failed server-side:`, e); err("that copy failed server-side — it has been logged"); });
   },
   "world-found": ({ c, ws }, msg) => {
     const err = (e: string) => ws.send(JSON.stringify({ type: "error", error: e, about: "world-found" }));

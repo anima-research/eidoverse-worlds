@@ -86,7 +86,7 @@ as its own process group, with this environment:
 |---|---|---|
 | `HOME` | `<suite dir>/home` (empty) | nothing in `~` is read: no playwright cache, no `~/eido`, no dotfiles |
 | `TMPDIR`, `PROTOCOL_SCRATCH` | `<suite dir>` | every `mkdtemp`, scratch world, sandbox FIFO and Chromium profile lands here |
-| `EIDOVERSE_DIR` | `<suite dir>/library` (empty) for core and main; **the browser lane requires it** | the asset library is a separate public repo, `SkyeShark/eidoverse-video`, pinned at `9acc1528b2febac11338107645ef500a95985ca5`. Set `EIDOVERSE_DIR` to a checkout of it; without one the gate fails before any suite runs, naming the clone command. Only browser suites, `knockdown` (its ragdoll needs a real rig), `body-runtime`, `scale` (I4 walks two of its GLBs) and `poseclip-parity` (two of its bodies and its posture clips) see it, read-only (run.ts `READS_LIBRARY`), and those four need it set too |
+| `EIDOVERSE_DIR` | `<suite dir>/library` (empty) for core and main; **the browser lane requires it** | the asset library is a separate public repo, `SkyeShark/eidoverse-video`, pinned at `9acc1528b2febac11338107645ef500a95985ca5`. Set `EIDOVERSE_DIR` to a checkout of it; without one the gate fails before any suite runs, naming the clone command. Only browser suites, `knockdown` (its ragdoll needs a real rig), `body-runtime`, `scale` (I4 walks two of its GLBs), `poseclip-parity` (two of its bodies and its posture clips), `held-pose-parity` and `body-state-rigs` (its avatars) and `modclose-support` (support boxes from its GLBs) see it, read-only (run.ts `READS_LIBRARY`), and those seven need it set too |
 | `OPT_DIR`, `WORLDS_DIR`, `PATCH_DIR` | `<suite dir>/{opt,worlds,patched}`; `opt` is seeded with the files git tracks under `test/fixtures/props/` (today `ball.glb`, served as `props/ball.glb`) | nothing writes into the checkout's `assets/opt`, `worlds/` or `patched/`; no host cache is visible, but the repo's own committed fixtures are |
 | `PATH` | the gate's bun directory, then the host's PATH | a nested `bun` is the declared bun |
 | `BUN_RUNTIME_TRANSPILER_CACHE_PATH` | `0` | a cached transpile once hid a stale module |
@@ -267,6 +267,7 @@ time.
 | text | main | `test/shared/text-test.ts` | bun | ? | 300 s |
 | posture-tiles | main | `test/client/posture-tiles-test.ts` | bun | 0.5 s | 180 s |
 | poseclip-parity | main | `test/mcpl/poseclip-parity-test.ts` | bun | 0.2 s | 180 s |
+| held-pose-parity | main | `test/client/held-pose-parity-test.ts` | bun | 3 s | 180 s |
 | pose-handler | main | `test/server/pose-handler-test.ts` | bun | 0.2 s | 180 s |
 | plateanchor | main | `test/client/plateanchor-test.ts` | bun | 0.3 s | 180 s |
 | flight | main | `test/client/flight-test.ts` | bun | 0.5 s | 180 s |
@@ -296,6 +297,8 @@ time.
 | seatlab-measure | main | `test/client/seatlab-measure-test.ts` | bun | 1 s | 180 s |
 | msgrate | main | `test/server/msgrate-test.ts` | bun | 2.8 s | 180 s |
 | upload-cap | main | `test/server/upload-cap-test.ts` | bun | 0.6 s | 180 s |
+| image-upload | main | `test/client/image-upload-test.ts` | bun | 2 s | 180 s |
+| audio-upload | main | `test/client/audio-upload-test.ts` | bun | 2 s | 180 s |
 | clientlog | main | `test/server/clientlog-test.ts` | bun | 3.5 s | 180 s |
 | shape-render | main | `test/shared/shape-render-test.ts` | bun | ? | 300 s |
 | originof | main | `test/client/originof-test.ts` | bun | ? | 300 s |
@@ -353,6 +356,7 @@ time.
 | xr-ring-repaint | main | `test/client/xr-ring-repaint-test.mjs` | bun | ? | 300 s |
 | xr-session-lifecycle | main | `test/client/xr-session-lifecycle-test.mjs` | bun | 0.2 s | 180 s |
 | xrpanels | main | `test/client/xrpanels-test.ts` | bun | 0.3 s | 180 s |
+| xrpanels-contract | main | `test/client/xrpanels-contract-test.ts` | bun | 0.5 s | 180 s |
 | xrpass | main | `test/client/xrpass-test.mjs` | bun | 0.3 s | 180 s |
 | xrpixelratio | main | `test/client/xrpixelratio-test.mjs` | bun | 0.2 s | 180 s |
 | xrpointer | main | `test/client/xrpointer-test.mjs` | bun | 0.2 s | 180 s |
@@ -447,6 +451,7 @@ time.
 | agenttools | main | `test/protocol/agenttools-check.ts` | bun | 20 s | 180 s |
 | look | main | `test/mcpl/look-test.ts` | bun | 0.2 s | 180 s |
 | presence | main | `test/protocol/presence-check.ts` | bun | 10 s | 180 s |
+| underwater-wire | main | `test/server/underwater-wire-test.ts` | bun | 1 s | 180 s |
 | modhole | main | `test/protocol/modhole-check.ts` | bun | 0.1 s | 180 s |
 | pretrans | main | `test/protocol/pretrans-check.ts` | python3 | 2.8 s | 180 s |
 | soundclock | main | `test/protocol/soundclock-check.ts` | bun | 0.2 s | 180 s |
@@ -496,6 +501,8 @@ time.
 | stretched-places | main | `test/mcpl/stretched-places-test.ts` | bun | ? | 300 s |
 | door-body | main | `test/mcpl/door-body-test.ts` | bun | ? | 300 s |
 | body-state | main | `test/mcpl/body-state-test.ts` | bun | 8 s | 180 s |
+| body-state-rigs | main | `test/mcpl/body-state-rigs-test.ts` | bun | 1 s | 180 s |
+| modclose-support | main | `test/mcpl/modclose-support-test.ts` | bun | 3 s | 180 s |
 | body-runtime | main | `test/client/body-runtime-test.ts` | bun | 0.5 s | 180 s |
 | glb2vrm | main | `test/shared/glb2vrm-test.ts` | bun | 1 s | 180 s |
 | import-tripo-avatar | main | `test/shared/import-tripo-avatar-test.ts` | bun | ? | 300 s |
@@ -581,6 +588,8 @@ time.
 | voicesource-real | main | `test/client/voicesource-real-test.mjs` | bun | 0.2 s | 180 s |
 | captions | main | `test/shared/captions-test.ts` | bun | 0.2 s | 180 s |
 | voicebot | main | `test/services/voicebot-test.ts` | bun | 3 s | 180 s |
+| captionbot | main | `test/services/captionbot-test.ts` | bun | 6 s | 180 s |
+| captionbot-cli | main | `test/services/captionbot-cli-test.ts` | bun | 25 s | 180 s |
 | tts-fault | main | `test/client/tts-fault-test.ts` | bun | 0.5 s | 180 s |
 | spoken-form | main | `test/client/spoken-form-test.mjs` | bun | 0.2 s | 180 s |
 | ttsrow | main | `test/client/ttsrow-test.mjs` | bun | 0.5 s | 180 s |

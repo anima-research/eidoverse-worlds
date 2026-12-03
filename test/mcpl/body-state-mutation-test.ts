@@ -4,7 +4,7 @@ import { join } from "node:path";
 const root = join(import.meta.dir, "..", "..");
 const BODY = "body-state-test.ts", EFF = "effective-test.ts";   // EFF: where the seated-occupant rows live
 const cases = [
-  { name: "drop incoming bone map", file: "mcpl/agent-senses.ts", from: "p.pose = pose; p.observedAt = now;", to: "p.pose = { ...pose, pose: null }; p.observedAt = now;", test: BODY, witness: "never became true within 10000 ms: the peer's sample" },   // the wait throws its own words
+  { name: "drop incoming bone map", file: "mcpl/agent-senses.ts", from: "p.pose = pose; p.observedAt = now;", to: "p.pose = { ...pose, pose: null }; p.observedAt = now;", test: BODY, witness: /never became true within \d+ ms: the peer's sample/ },   // the wait throws its own words
   { name: "tool discards requested detail", file: "mcpl/tools.ts", from: 'a.detail ?? "summary", a.points', to: '"summary", a.points', test: BODY, witness: "eight exact quaternions round-trip" },
   { name: "FK ignores root yaw", file: "mcpl/body-state.ts", from: "item.body.poseAt(o.pose!.p, o.pose!.yaw, null, o.pose!.scale)", to: "item.body.poseAt(o.pose!.p, 0, null, o.pose!.scale)", test: BODY, witness: "world joints include root translation and yaw" },
   { name: "self leaks unpublished physics", file: "mcpl/agent.ts", from: 'const bones = this.heldPose && (this.heldPoseAuthored || this.clip === "ragdoll") ? this.heldPose : null;', to: 'const bones = this.heldPose;', test: BODY, witness: "internal retired physics does not leak into self readback" },
@@ -61,7 +61,8 @@ let missed = 0;
 for (const c of cases) {
   const r = await run(c.test, c);
   const red = r.out.split("\n").filter(l => l.includes("✗"));
-  const witnessed = red.some(l => l.includes(c.witness)) || r.err.includes(c.witness);   // a wait that never settles throws its own words
+  const hit = (s: string) => (typeof c.witness === "string" ? s.includes(c.witness) : c.witness.test(s));
+  const witnessed = red.some(hit) || hit(r.err);   // a wait that never settles throws its own words
   if (!r.code || !r.err.includes("CONTACT_MUTATION_APPLIED") || !witnessed) {
     missed++;
     console.log(`MISSED ${c.name}: exit ${r.code}, applied ${r.err.includes("CONTACT_MUTATION_APPLIED")}\n${red.join("\n") || r.out.slice(-1500)}\n${r.err.slice(-800)}`);

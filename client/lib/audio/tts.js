@@ -190,13 +190,6 @@ function monitor(pcm, sampleRate) {
 }
 
 async function toOutRate(pcm, inRate) {
-  try {
-    if (localStorage.getItem('eidoTtsResample') === 'off') {
-      const f = new Float32Array(pcm.length);
-      for (let i = 0; i < pcm.length; i++) f[i] = pcm[i] / 32768;
-      return f;
-    }
-  } catch { /* private mode */ }
   if (inRate === OUT_RATE) {
     const f = new Float32Array(pcm.length);
     for (let i = 0; i < pcm.length; i++) f[i] = pcm[i] / 32768;

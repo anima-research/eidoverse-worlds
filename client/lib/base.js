@@ -87,12 +87,12 @@ export function nameFromJoinAck(you, { renderer = false, spectate = false, verif
 
 export function setName(name) {
   CONFIG.name = name;
-  store?.setItem('ew-name', name);
-  if (!CONFIG.account && name && !/^guest-/.test(name)) { CONFIG.account = name; store?.setItem('ew-account', name); }
+  remember('ew-name', name);
+  if (!CONFIG.account && name && !/^guest-/.test(name)) { CONFIG.account = name; remember('ew-account', name); }
 }
 export function setToken(token) {
   CONFIG.token = token;
-  store?.setItem('ew-key', token);
+  remember('ew-key', token);
 }
 
 let errorSink = null;
