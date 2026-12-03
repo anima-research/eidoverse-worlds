@@ -24,6 +24,7 @@
 //       after a fork that succeeds, one that is refused, and one that throws
 //   FC11 a world whose state is over the server's fork cap (FORK_MAX_MB, 4 here) is refused before anything is copied, in
 //       words that say how big it is, what the limit is, and that the operator can raise it; none is left behind
+//   FC12 a forker who stops being an owner of the source while the copy runs gets no fork, and none is left behind
 // @ts-nocheck
 import "../harness/fixture-ids.ts";   // fixtures seed the ids they read (R 10-17: writers never choose ids)
 import fs from "node:fs";
@@ -254,6 +255,17 @@ const TOO_BIG = { text: "z".repeat(70000) };   // over the gate's 64 KiB a value
   const r = await forkWorld({ name: "fc11", live: w }, "fc11-fork", "rowan");
   ok(!refused.length && !r.ok && /\b5\.1 MB\b/.test(r.err) && /\bup to 4 MB\b/.test(r.err) && /no fork was created/i.test(r.err) && /FORK_MAX_MB/.test(r.err) && !leftover("fc11") && fs.readdirSync(W).length === before,
     "FC11 a world over the fork cap is refused before anything is copied, saying how big it is, the limit, and that the operator can raise it; none is left behind", { refused, fork: r.ok ? "ok" : r.err }); }
+
+// ---- FC12 ----
+{ const { w, call, refused } = world("fc12");
+  call("set", { id: "@world", component: "keep-owner", value: false });   // so the only owner may step down
+  for (let i = 0; i < 50; i++) { now += 1000; call("create", { id: `big12-${i}`, components: { label: "x", "example.org/note": { text: "y".repeat(30000) } } }); }
+  const pending = forkWorld({ name: "fc12", live: w }, "fc12-fork", "rowan"); let settled = false; pending.then(() => { settled = true; });
+  await new Promise((r) => setImmediate(r));
+  const midway = !settled; const down = call("set", { id: "@world", component: "roles:rowan", value: { role: "member" } });
+  const r = await pending;
+  ok(!refused.length && midway && down.ok && !r.ok && /\bowner\b/.test(r.err) && /no fork was created/i.test(r.err) && !leftover("fc12"),
+    "FC12 a forker who stops being an owner of the source while the copy runs gets no fork; none is left behind", { refused, midway, fork: r.ok ? "ok" : r.err }); }
 
 fs.rmSync(root, { recursive: true, force: true });
 done();
