@@ -5,7 +5,8 @@
 //   aspect   — a 2048x1024 texture keeps its aspect (1024x512)
 //   small    — a 512² texture is untouched (512²)
 //   no sharp — with sharp off (KTX2_NO_SHARP=1), an over-cap texture is skipped, not shipped full-size
-//   transfer — a data map is ASSIGNED linear (R8G8B8A8_UNORM --assign-tf linear), never converted from sRGB; a colour map srgb
+//   transfer — a data map is ASSIGNED linear (R8G8B8A8_UNORM --assign-tf linear), never converted from sRGB; a colour map srgb;
+//              and toktx's argv, on its own stand-in: --assign_oetf linear / srgb
 import { Document, NodeIO } from "@gltf-transform/core";
 import { rmSync, readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -22,7 +23,6 @@ const { sharp } = await getSharp();
 const NO_SHARP = process.env.KTX2_NO_SHARP === "1";   // the child run below: optimize.ts behaves as a host without sharp
 
 async function png(w: number, h: number): Promise<Uint8Array> {
-  // a non-flat image so the encoder has real work (a gradient + stripes)
   const raw = new Uint8Array(w * h * 4);
   for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
     const i = (y * w + x) * 4; raw[i] = (x * 255 / w) | 0; raw[i + 1] = (y * 255 / h) | 0; raw[i + 2] = ((x >> 5) & 1) * 255; raw[i + 3] = 255;
@@ -59,8 +59,8 @@ function ktx2Dims(glb: Uint8Array): [number, number][] {
 if (NO_SHARP) {   // child: only the over-cap case. It must not come out as a full-size KTX2 under the texel1024 recipe
   const r = await optimizeGlbKtx2(await glbWith(2048, 2048), encoder);
   const dims = r.out ? ktx2Dims(r.out) : [];
-  const ok = !dims.some(([w, h]) => w > 1024 || h > 1024);
-  console.log(`NO_SHARP ${ok ? "OK" : "OVERCAP"} ${JSON.stringify(dims)}`); process.exit(0);
+  const ok = !dims.some(([w, h]) => w > 1024 || h > 1024) && r.converted === 0 && r.failed.includes("albedo");
+  console.log(`NO_SHARP ${ok ? "OK" : "WRONG"} ${JSON.stringify({ dims, converted: r.converted, failed: r.failed })}`); process.exit(0);
 }
 for (const [w, h, want, name] of [[2048, 2048, [1024, 1024], "capped: 2048² → 1024²"], [2048, 1024, [1024, 512], "aspect: 2048x1024 → 1024x512"], [512, 512, [512, 512], "small: 512² untouched"]] as const) {
   const r = await optimizeGlbKtx2(await glbWith(w, h), encoder);
@@ -69,7 +69,7 @@ for (const [w, h, want, name] of [[2048, 2048, [1024, 1024], "capped: 2048² →
 }
 { const child = Bun.spawnSync([process.execPath, import.meta.path], { env: { ...process.env, KTX2_NO_SHARP: "1" } });
   const line = new TextDecoder().decode(child.stdout).split("\n").find((l) => l.startsWith("NO_SHARP")) ?? "(no answer)";
-  check("no sharp: a 2048² texture is never shipped over the cap (Greptile #207)", /^NO_SHARP OK/.test(line), line); }
+  check("no sharp: a 2048² texture is skipped as failed, never shipped over the cap (Greptile #207)", /^NO_SHARP OK/.test(line), line); }
 { // ktx create given a UNORM format CONVERTS an untagged 8-bit PNG from sRGB unless told to assign: a flat normal (127) came out 54
   const log = join(FAKE_DIR, "argv.log"), logging = fakeKtx2Encoder("ktx", { FAKE_TOKTX_ARGLOG: log });
   await optimizeGlbKtx2(await glbWith(64, 64, true), logging.path);
@@ -81,5 +81,15 @@ for (const [w, h, want, name] of [[2048, 2048, [1024, 1024], "capped: 2048² →
     has(data, "--format", "R8G8B8A8_UNORM", "--assign-tf", "linear") && !/--convert/.test(data), data);
   check("transfer: a colour map is assigned sRGB (R8G8B8A8_SRGB --assign-tf srgb)",
     has(colour, "--format", "R8G8B8A8_SRGB", "--assign-tf", "srgb") && !/--convert/.test(colour), colour);
+}
+{ // toktx, the encoder findKtx2Encoder prefers, takes the transfer as --assign_oetf
+  const log = join(FAKE_DIR, "argv-toktx.log"), logging = fakeKtx2Encoder("toktx", { FAKE_TOKTX_ARGLOG: log });
+  await optimizeGlbKtx2(await glbWith(64, 64, true), logging.path);
+  await optimizeGlbKtx2(await glbWith(64, 64), logging.path);
+  rmSync(logging.dir, { recursive: true, force: true });
+  const [data, colour] = readFileSync(log, "utf8").trim().split("\n");
+  const has = (line: string, ...xs: string[]) => { const a = ` ${line} `; return xs.every((x) => a.includes(` ${x} `)); };
+  check("transfer (toktx): a normal map is assigned linear (--assign_oetf linear)", has(data, "--assign_oetf", "linear"), data);
+  check("transfer (toktx): a colour map is assigned sRGB (--assign_oetf srgb)", has(colour, "--assign_oetf", "srgb"), colour);
 }
 S.done();
