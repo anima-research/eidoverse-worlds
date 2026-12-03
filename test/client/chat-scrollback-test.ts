@@ -43,7 +43,7 @@ import { fileURLToPath } from "node:url";
 import { suite } from "../gate/suite.ts";
 GlobalRegistrator.register();
 
-const { setLog, holdNext, failNext, release, inFlight, requests } = await import("../stubs/chat-history-stub.mjs");
+const { setLog, setFloored, holdNext, failNext, release, inFlight, requests } = await import("../stubs/chat-history-stub.mjs");
 const { frameStub } = await import("../stubs/chat-frames-stub.mjs");
 const { hear } = await import("../../shared/chatwindow.js");
 const { tryUntil } = await import("../gate/wait.ts");
@@ -378,6 +378,17 @@ console.log("a trim of a merged row that the walk's cursor sits inside restarts 
   check("scrolling up brings both of its says back: every say once, in order",
     final.length === 901 && isSorted(final) && final.includes("#500") && final.includes("#501"),
     `${final.length}, first ${final.slice(0, 3).join(" ")}`);
+}
+
+console.log("a walk that stops at the reader's arrival floor says so (G3-028)");
+{
+  // a reader without read-back arrived after earlier talk: the server answers an empty page marked floored
+  const { logEl } = await freshChat();
+  setLog([say(1, voices[1], Date.now() - 9_000), say(2, voices[2], Date.now() - 8_000)]); setFloored(true);
+  for (let i = 0; i < 10 && !/where you arrived|beginning of this world/.test(logEl.textContent!); i++) await scrollUp(logEl);
+  check("setup: the floored walk read its lines before it ended", /#1/.test(logEl.textContent!) && /#2/.test(logEl.textContent!), logEl.textContent?.slice(0, 160));
+  check("a floored walk ends where the reader arrived, not at the beginning of the world",
+    logEl.textContent!.includes("— this is where you arrived. Earlier speech isn't shown. —") && !logEl.textContent!.includes("beginning of this world"), logEl.textContent?.slice(0, 160));
 }
 
 console.log("a walk that ended at the present opens again once a trim makes history");
