@@ -93,7 +93,7 @@ check("replace sends the whole pose, and a replace with nothing left is a releas
     check("EW.pose warns about a bone it can't read", warned.length === 1 && /spien/.test(warned[0]) && /spine/.test(warned[0]), JSON.stringify(warned));
     // the console has no rig, so the check is of humanoid names only: the pose is held as written, and the warning says so
     check("...says it held the pose as written and checked humanoid names only, not that it dropped anything",
-      /^EW\.pose: held as written\b/.test(warned[0] ?? "") && /humanoid/.test(warned[0] ?? ""), JSON.stringify(warned));
+      /^EW\.pose: your pose is held exactly as you wrote it\b/.test(warned[0] ?? "") && /humanoid/.test(warned[0] ?? ""), JSON.stringify(warned));
     EW.pose({ Tail: [0, 0, 0.38, 0.92], Ear_L: [0, 0, 0, 1] }, { replace: true });
     check("...and a short custom bone near a humanoid name (Tail, Ear_L) is still held, for a rig that has it", eq(Object.keys(state.pose ?? {}).sort(), ["Ear_L", "Tail"]), JSON.stringify(state.pose));
     warned.length = 0;
@@ -119,7 +119,7 @@ check("replace sends the whole pose, and a replace with nothing left is a releas
     warned.length = 0; const toBob: unknown[] = [];
     poseCommands({ state: { pose: null }, sendPuppet: (t: string, r: unknown) => { toBob.push([t, r]); }, play: () => {} }).pose({ spien: [0, 0, 0, 1] }, "Bob");
     check("...and a pose sent to someone else warns about the same typo, saying it was sent as written",
-      toBob.length === 1 && warned.length === 1 && /^EW\.pose: sent to Bob as written\b/.test(warned[0]) && /spien/.test(warned[0]) && /spine/.test(warned[0]) && /their avatar/.test(warned[0]), JSON.stringify({ warned, sent: toBob.length }));
+      toBob.length === 1 && warned.length === 1 && /^EW\.pose: your pose for Bob was sent exactly as you wrote it\b/.test(warned[0]) && /spien/.test(warned[0]) && /spine/.test(warned[0]) && /Bob's own avatar/.test(warned[0]), JSON.stringify({ warned, sent: toBob.length }));
   } finally { console.warn = warn; }
 }
 

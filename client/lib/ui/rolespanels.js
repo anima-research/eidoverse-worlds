@@ -265,7 +265,7 @@ function paintCard(body) {
   const ab = wc().about ?? {}; const edit = has('editWorld');
   body.innerHTML = `<label class="rp-field">Name <input data-k="name" value="${esc(ab.name ?? '')}" ${edit ? '' : 'disabled'}></label>`
     + `<label class="rp-field rp-wide">Description <textarea data-k="text" rows="4" ${edit ? '' : 'disabled'}>${esc(ab.text ?? '')}</textarea></label>`
-    + `<p class="rp-dim">address: <code>${esc(CONFIG.params.get('world') ?? '')}</code></p>${edit ? '<button type="button" class="rp-btn" data-save>Save</button>' : ro('the owner (or someone with editWorld)')}`;
+    + `<p class="rp-dim">address: <code>${esc(CONFIG.params.get('world') ?? '')}</code></p>${edit ? '<button type="button" class="rp-btn" data-save>Save</button>' : ro('the owner (or someone with world-editing permission)')}`;
   // what was painted, as the field holds it (an input drops a newline its attribute kept): the repaint's draft test reads this
   body.querySelectorAll('[data-k]').forEach((x) => { x.defaultValue = x.value; });
   body.querySelectorAll('input,textarea').forEach((x) => x.addEventListener('keydown', (e) => e.stopPropagation()));
@@ -284,7 +284,7 @@ function paintPlaces(body) {
   const v3 = (k, v) => `<span class="rp-v3">${[0, 1, 2].map((i) => `<input type="number" step="0.5" data-k="${k}" data-i="${i}" value="${v?.[i] ?? ''}" ${edit ? '' : 'disabled'} aria-label="${k} ${'xyz'[i]}">`).join('')}</span>`;
   body.innerHTML = `<h4 class="rp-h">Spawn</h4><label class="rp-field">where people arrive ${v3('spawn', sp?.pos)}</label><label class="rp-field">within (m) <input type="number" step="0.5" min="0" data-k="radius" value="${sp?.radius ?? ''}" ${edit ? '' : 'disabled'}></label>`
     + `<h4 class="rp-h">Bounds</h4><label class="rp-field">min ${v3('min', bd?.min)}</label><label class="rp-field">max ${v3('max', bd?.max)}</label>`
-    + (edit ? '<button type="button" class="rp-btn" data-save>Save</button>' : ro('the owner (or someone with editWorld)'));
+    + (edit ? '<button type="button" class="rp-btn" data-save>Save</button>' : ro('the owner (or someone with world-editing permission)'));
   body.querySelectorAll('input').forEach((x) => x.addEventListener('keydown', (e) => e.stopPropagation()));
   const raw = (k) => [0, 1, 2].map((i) => body.querySelector(`[data-k=${k}][data-i="${i}"]`).value.trim());
   const read = (k) => { const v = raw(k); if (v.every((x) => x === '')) return null; if (v.some((x) => x === '')) return 'partial'; return v.map(Number); };

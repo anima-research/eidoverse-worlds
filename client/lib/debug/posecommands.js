@@ -41,7 +41,7 @@ export function poseCommands({ state, sendPuppet, play }) {
         ...one.rejected.map((r) => `${r.name}: ${r.why}${r.suggest ? ` (did you mean ${r.suggest}?)` : ''}`),
         ...one.renamed.map((r) => `${r.from} (did you mean ${r.to}? that is the VRM name)`),
       ]);
-      const note = bits.length ? `${target ? `sent to ${target} as written` : 'held as written'}; names checked as VRM humanoid ones (no rig here, so ${target ? 'their' : 'your'} avatar's own bone names are fine): ${bits.join('; ')}` : '';
+      const note = bits.length ? `${target ? `your pose for ${target} was sent` : 'your pose is held'} exactly as you wrote it. There is no rig here, so only VRM humanoid names can be checked. Bone names from ${target ? `${target}'s` : 'your'} own avatar are fine. ${bits.join('; ')}` : '';
       if (note && !warned.has(note)) { if (warned.size >= 256) warned.clear(); warned.add(note); console.warn(`EW.pose: ${note}`); }
       if (target) {
         if (bones && !replace && !Object.keys(bones).length) return undefined;
