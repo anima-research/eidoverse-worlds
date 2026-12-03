@@ -8,7 +8,7 @@ import { RTCPeerConnection, MediaStreamTrack, RTCRtpCodecParameters, RtpPacket, 
 import { Sfu } from "../../server/sfu.ts";
 import { installSfuTransportGuard } from "../../server/sfuguard.ts";
 import { suite } from "../gate/suite.ts";
-import { until, tryUntil, pause, WAIT_SCALE } from "../gate/wait.ts";
+import { until, tryUntil, pause } from "../gate/wait.ts";
 
 // Run the ENTIRE suite guarded (review 2026-08-18): the negotiation vectors
 // below are the receipt that the ownership patch is transparent under real
@@ -186,11 +186,12 @@ const atHear = await heardAll(alice, bob, 20);
 check("undeafened: hears again (the control)", bob.heard > atHear, `heard ${atHear}→${bob.heard}`);
 
 // ── revocation is LOCAL and immediate (no webhook, no TTL) ─────────────────
-// monotonic + PROTOCOL_TIMEOUT_SCALE: WSL's wall clock steps ~2 s, and a CPU quota stretches 50 ms (G4-189, as screenshots-test)
-const t0 = performance.now();
-sfu.closeLeg("alice");
-const revokeMs = performance.now() - t0;
-check(`revoke is synchronous (<${50 * WAIT_SCALE}ms${WAIT_SCALE === 1 ? "" : ": 50 ms × PROTOCOL_TIMEOUT_SCALE"}, vs LiveKit's ~4700ms webhook path)`, revokeMs < 50 * WAIT_SCALE, `${revokeMs.toFixed(1)}ms`);
+// "immediate" is checked as work, not as a clock (#381 bot review 7: a descheduled test stretched a 50 ms bound): closeLeg
+// returns no promise, and the leg is gone on the very next statement, with nothing awaited in between
+const revoked: unknown = sfu.closeLeg("alice");
+const goneAtOnce = sfu.getLeg("alice") === undefined;
+check("revoke is synchronous: closeLeg returns no promise and the leg is gone on its next statement (vs LiveKit's ~4700 ms webhook path)",
+  !(revoked instanceof Promise) && goneAtOnce, `returned ${revoked instanceof Promise ? "a promise" : String(revoked)}, gone at once: ${goneAtOnce}`);
 check("revoked leg is gone", sfu.getLeg("alice") === undefined);
 // 🔴 #130 item 3: routes SURVIVE speaker retirement (deleting them leaked the
 // transceiver — the only handle werift keeps — one per reconnect). The safety

@@ -31,7 +31,7 @@ import { SeatStore } from "../../server/seats.ts";
 import { HANDLERS } from "../../mcpl/tools.ts";
 import { foundWorlds, freePort, scratchState } from "../harness/harness.ts";
 import { suite } from "../gate/suite.ts";
-import { until, tryUntil, WAIT_SCALE } from "../gate/wait.ts";
+import { until, tryUntil } from "../gate/wait.ts";
 import { helloOf } from "../../shared/protocol/hello.js";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..", "..");
@@ -263,14 +263,14 @@ try {
     mutated.set(claudeBytes); mutated[claudeBytes.length] = 0x00;
     const re = await fetch(`${BASE}/upload?as=avatar&name=seatprobe&token=${DOOR}`, { method: "POST", body: mutated });
     check("seatprobe bytes re-uploaded (avatar-updated fires)", re.status === 200, `${re.status}`);
-    // the event is sent before the upload answers (server/upload.ts), and its receipt demotes the verdict to pending at
-    // once: so a short bound, not the refetch's 12 s (G6-132)
-    const t0 = performance.now();
-    const line = await tryUntil("probebot's correction stops", () => { const l = probeAg!.look(); return /seat approximate: profile (update pending|stale \(avatar bytes changed\))/.test(l) ? l : null; }, { ms: 1500, step: 20 });
-    // the bound is the row's own: tryUntil returns a poll that STARTED before its deadline, however late it ends (wait.ts)
-    const took = performance.now() - t0, bound = 1500 * WAIT_SCALE;
-    check("the correction STOPS when the event lands (within 1.5 s of the upload's answer): the look says pending or stale",
-      !!line && took <= bound, `${Math.round(took)} ms (bound ${bound}): ${probeAg.look().split("\n")[0]}`);
+    // an agent's verdict changes in two places only (mcpl/agent.ts): the avatar-updated event, which demotes it to pending
+    // at once and then refetches (shared/seatcore.js note), and the roster read of a (re-)join. So the row waits for the
+    // condition and checks it came from the event: the agent is on the socket it had before the upload, so no re-join ran
+    // (G6-132; no wall-clock bound, #381 bot review 6)
+    const sock = probeAg.ws;
+    const line = await tryUntil("probebot's correction stops", () => { const l = probeAg!.look(); return /seat approximate: profile (update pending|stale \(avatar bytes changed\))/.test(l) ? l : null; }, { ms: 12000 });
+    check("the correction STOPS when the avatar-updated event lands, on the same connection (no re-join's roster read): the look says pending or stale",
+      !!line && !!sock && probeAg.ws === sock, `same socket: ${probeAg.ws === sock}: ${probeAg.look().split("\n")[0]}`);
     const roster = await (await fetch(`${BASE}/avatars`)).json() as any[];
     const probeSeat = roster.find((e) => e.name === "seatprobe")?.seat;
     check("served verdict for seatprobe: stale, naming which bytes", probeSeat?.status === "stale" && probeSeat?.which === "avatar", JSON.stringify(probeSeat));
