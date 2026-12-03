@@ -118,8 +118,8 @@ check("replace sends the whole pose, and a replace with nothing left is a releas
     // (bot 3 of cad74b399's review) a pose for someone else is checked the same way before it is sent
     warned.length = 0; const toBob: unknown[] = [];
     poseCommands({ state: { pose: null }, sendPuppet: (t: string, r: unknown) => { toBob.push([t, r]); }, play: () => {} }).pose({ spien: [0, 0, 0, 1] }, "Bob");
-    check("...and a pose sent to someone else warns about the same typo, saying it was sent as written",
-      toBob.length === 1 && warned.length === 1 && /^EW\.pose: your pose for Bob was sent exactly as you wrote it\b/.test(warned[0]) && /spien/.test(warned[0]) && /spine/.test(warned[0]) && /Bob's own avatar/.test(warned[0]), JSON.stringify({ warned, sent: toBob.length }));
+    check("...and a pose sent to someone else warns about the same typo, and says it reaches them only if they are here",
+      toBob.length === 1 && warned.length === 1 && /^EW\.pose: your pose for Bob is sent exactly as you wrote it\. It reaches Bob only if they are here\./.test(warned[0]) && /spien/.test(warned[0]) && /spine/.test(warned[0]) && /Bob's own avatar/.test(warned[0]), JSON.stringify({ warned, sent: toBob.length }));
   } finally { console.warn = warn; }
 }
 
