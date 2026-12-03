@@ -51,7 +51,7 @@ check("setup: panels.js loads with its client imports stubbed", typeof P._test?.
 // the History panel's retry waits (backoff from 2 s) are held here and fired by hand; shorter timers (the 250 ms read pacing) run
 const realSetTimeout = globalThis.setTimeout;
 const held: (() => void)[] = [];
-globalThis.setTimeout = ((fn: () => void, ms = 0, ...a: any[]) => (ms >= 2000 && /edit\/panels\.js/.test(new Error().stack ?? "")
+globalThis.setTimeout = ((fn: () => void, ms = 0, ...a: any[]) => (ms >= 2000 && /edit[\\/]panels\.js/.test(new Error().stack ?? "")
   ? (held.push(fn), 0) : realSetTimeout(fn, ms, ...a))) as typeof setTimeout;
 const flush = async () => { for (let i = 0; i < 20; i++) await Promise.resolve(); };
 const fields = () => P._test.historyFields() as any[];
