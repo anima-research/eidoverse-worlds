@@ -7,7 +7,7 @@ import { mock } from "bun:test";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { suite } from "../gate/suite.ts";
-import { tryUntil } from "../gate/wait.ts";
+import { tryUntil, pause } from "../gate/wait.ts";
 GlobalRegistrator.register({ width: 800, height: 600 });
 const S = suite("panels-history");
 const check = (name: string, ok: unknown, detail?: unknown) => S.check(name, ok, detail);
@@ -51,8 +51,12 @@ check("setup: panels.js loads with its client imports stubbed", typeof P._test?.
 // the History panel's retry waits (backoff from 2 s) are held here and fired by hand; shorter timers (the 250 ms read pacing) run
 const realSetTimeout = globalThis.setTimeout;
 const held: (() => void)[] = [];
-globalThis.setTimeout = ((fn: () => void, ms = 0, ...a: any[]) => (ms >= 2000 && /edit[\\/]panels\.js/.test(new Error().stack ?? "")
-  ? (held.push(fn), 0) : realSetTimeout(fn, ms, ...a))) as typeof setTimeout;
+const realClearTimeout = globalThis.clearTimeout;
+globalThis.setTimeout = ((fn: () => void, ms = 0, ...a: any[]) => {
+  if (!(ms >= 2000 && /edit[\/\\]panels\.js/.test(new Error().stack ?? ""))) return realSetTimeout(fn, ms, ...a);
+  held.push(fn); return fn;
+}) as typeof setTimeout;
+globalThis.clearTimeout = ((h: any) => { const i = held.indexOf(h); if (i >= 0) held.splice(i, 1); else realClearTimeout(h); }) as typeof clearTimeout;
 const flush = async () => { for (let i = 0; i < 20; i++) await Promise.resolve(); };
 const fields = () => P._test.historyFields() as any[];
 const says = (re: RegExp) => fields().some((f) => re.test(String(f.value ?? "")));
@@ -106,5 +110,19 @@ async function failThenRetry(label: string, view: string | null, fail: () => Pro
   const next = !!(await tryUntil("the world's own newer read", async () => { await flush(); return reads() === before + 3; }, { ms: 3_000 }));
   check("G2-024 a stale whole-world read that throws after a newer read began schedules no retry", timers === 0 && next, { timers, next, reads: reads() - before });
 }
-globalThis.setTimeout = realSetTimeout;
+{ // #440 round 2 (bot 10): one retry timer at a time, and the 3 s key rollover doesn't read while a retry is waiting
+  selId = null; NOW += 3_000; held.length = 0; answer = refused;
+  const before = reads();
+  fields();
+  await tryUntil("the world read failed", async () => { await flush(); return (reads() === before + 1 && says(/couldn't read the log/)) || undefined; }, { ms: 3_000 });
+  NOW += 3_000; fields(); await pause("past the 250 ms read pacing, so a read the rollover started would have gone out", 400); await flush(); fields();
+  check("G2-024 while a retry is waiting, a repaint after the 3 s key rollover starts no read of its own",
+    reads() === before + 1 && held.length === 1, { reads: reads() - before, timers: held.length });
+  answer = refused; selId = "crate"; fields();
+  await tryUntil("the thing's read failed", async () => { await flush(); return (reads() === before + 2 && says(/couldn't read the log/)) || undefined; }, { ms: 3_000 });
+  check("G2-024 a selection change cancels the old view's retry: one timer waits, the thing's", held.length === 1, { timers: held.length });
+  answer = fine; held.splice(0).forEach((f) => f()); fields();
+  await tryUntil("the thing's retry read", async () => { await flush(); fields(); return !says(/couldn't read the log/) || undefined; }, { ms: 3_000 });
+}
+globalThis.setTimeout = realSetTimeout; globalThis.clearTimeout = realClearTimeout;
 S.done();
