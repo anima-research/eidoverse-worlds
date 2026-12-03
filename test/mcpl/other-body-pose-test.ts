@@ -115,6 +115,11 @@ check("replace sends the whole pose, and a replace with nothing left is a releas
     warned.length = 0;
     poseCommands({ state: { pose: null }, sendPuppet: () => {}, play: () => {} }).pose({ leftLowerArm: [0, 0, 0, 1], leftElbow: [0, 0, 0, 1] });   // a fresh console: the alias's note above was said once already
     check("...and an alias beside its VRM name is told as an alias, not as a clash", warned.length === 1 && /leftElbow \(did you mean leftLowerArm\?/.test(warned[0]) && !/one bone, one value/.test(warned[0]), JSON.stringify(warned));
+    // (bot 3 of cad74b399's review) a pose for someone else is checked the same way before it is sent
+    warned.length = 0; const toBob: unknown[] = [];
+    poseCommands({ state: { pose: null }, sendPuppet: (t: string, r: unknown) => { toBob.push([t, r]); }, play: () => {} }).pose({ spien: [0, 0, 0, 1] }, "Bob");
+    check("...and a pose sent to someone else warns about the same typo, saying it was sent as written",
+      toBob.length === 1 && warned.length === 1 && /^EW\.pose: sent to Bob as written\b/.test(warned[0]) && /spien/.test(warned[0]) && /spine/.test(warned[0]) && /their avatar/.test(warned[0]), JSON.stringify({ warned, sent: toBob.length }));
   } finally { console.warn = warn; }
 }
 
