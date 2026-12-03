@@ -58,10 +58,11 @@ t('a level that opens the gate reads live (gold)', GOLD.test(lvl.style.backgroun
 t('...and its bar reaches past the marker', pct(lvl.style.width) > pct(thr.style.left), `${lvl.style.width} vs ${thr.style.left}`);
 // hold the clock inside the gate's 700ms hang, so a loaded host can't run the row past it
 const realNow = Date.now, held = Date.now(); Date.now = () => held;
+const realPerf = performance.now.bind(performance), heldPerf = performance.now(); performance.now = () => heldPerf;
 level = g * 0.5;   // under the gate
 await pause('under the gate, the clock held inside its hang: many frames', 300);
 t("through the gate's hang the bar stays live (gold), as the gate does", GOLD.test(lvl.style.background) && ms.micGateInfo().speaking === true, lvl.style.background);
-Date.now = realNow;
+Date.now = realNow; performance.now = realPerf;
 await until('the hang ends once the clock runs again', () => !ms.micGateInfo().speaking);
 await tryUntil('the bar repaints off gold', () => !GOLD.test(lvl.style.background));
 t('a level under the gate is not live: warm (live, but the room is not getting it)', WARM.test(lvl.style.background), lvl.style.background);
@@ -96,6 +97,14 @@ ms.gateFor(synth);
 level = 0.3;
 await tryUntil('a playing synth voice reads live', () => GOLD.test(lvl.style.background));
 t('synth voice playing: the bar is gold, agreeing with the glyph', GOLD.test(lvl.style.background) && ms.micGateInfo().speaking === true, lvl.style.background);
+
+{ const row = lvl.closest('.sp-row');
+  const dimmed = () => row.style.opacity === '0.45' && row.style.pointerEvents === 'none';
+  t('Setup: the sensitivity row is live while voice activation is on.', !!row && row.style.opacity === '' && row.style.pointerEvents === '', `${row?.style.opacity} ${row?.style.pointerEvents}`);
+  vc.setPttMode(true);
+  t('With push-to-talk on, the sensitivity row is dimmed and ignores input.', dimmed(), `${row.style.opacity} ${row.style.pointerEvents}`);
+  vc.setPttMode(false);
+  t('With push-to-talk off again, the sensitivity row is live again.', row.style.opacity === '' && row.style.pointerEvents === '', `${row.style.opacity} ${row.style.pointerEvents}`); }
 
 console.log(`\n${ok} ok, ${bad} failed`);
 process.exit(bad ? 1 : 0);

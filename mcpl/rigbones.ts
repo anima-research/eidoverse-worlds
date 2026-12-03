@@ -1,6 +1,7 @@
 import { glbJson, humanBones, stature, GLB_MAX_JSON } from "./rig.ts";
 import { nameFromAvatarPath } from "../shared/seatcore.js";
 import { setOwn } from "../shared/humanoid.js";
+import { WORLD_READ_MS } from "./agent-result.ts";
 
 export type RigBones = {
   /** every skin joint and humanoid bone, by node name */
@@ -11,8 +12,10 @@ export type RigBones = {
   aboveHips: string[];
 };
 
-type Reading = { rig: RigBones | null; height: number | null };
-const NOTHING: Reading = { rig: null, height: null };
+/** What the door reads from a body's header: its rig and its stature, from one read, and the parsed glTF JSON they
+ *  came from (physics.ts builds its stand-in skeleton from it: the skeleton is in the JSON, never in the BIN chunk). */
+type Reading = { rig: RigBones | null; height: number | null; gltf: any | null };
+const NOTHING: Reading = { rig: null, height: null, gltf: null };
 const readings = new Map<string, Promise<Reading>>();
 
 function readingOf(httpBase: string, avatarPath: string): Promise<Reading> {
@@ -24,9 +27,9 @@ function readingOf(httpBase: string, avatarPath: string): Promise<Reading> {
     const read = headerAndJson(`${httpBase}/library/${path}`).then((buf) => {
       let g: any = null;
       try { g = buf && glbJson(buf); } catch { }
-      if (!g) return NOTHING;
+      if (!g || typeof g !== "object") return NOTHING;
       const or = <T,>(f: () => T) => { try { return f(); } catch { return null; } };
-      return { rig: or(() => rigFromGltf(g)), height: or(() => stature(g)) };
+      return { rig: or(() => rigFromGltf(g)), height: or(() => stature(g)), gltf: g };
     });
     const settled: Promise<Reading> = read.catch((e) => { if (readings.get(key) === settled) readings.delete(key); throw e; });
     readings.set(key, p = settled);
@@ -39,31 +42,76 @@ export function forgetReadings(httpBase: string, name: string) {
   for (const key of readings.keys()) if (key.startsWith(`${httpBase}/library/`) && nameFromAvatarPath(key) === name) readings.delete(key);
 }
 
+/** The parsed glTF JSON of this server's avatar file, from the same cached read as its rig and stature: null for a
+ *  file with none (kept); rejects when the download fails, which may pass (not kept, so the next call asks again). */
+export function gltfFor(httpBase: string, avatarPath: string): Promise<any | null> {
+  return readingOf(httpBase, avatarPath).then((r) => r.gltf);
+}
+
 export function rigBonesFor(httpBase: string, avatarPath: string): Promise<RigBones | null> {
   return readingOf(httpBase, avatarPath).then((r) => r.rig, () => null);
 }
 
 /** A GLB's header and JSON chunk, the bytes server/vrmheight.ts reads from disk: 20 bytes say how long the JSON
  *  chunk is, past GLB_MAX_JSON refused. Identity-encoded so /library answers ranged instead of gzipping the whole
- *  file; a server that ignores Range answers 200 with the whole file, already downloaded when the cap is checked,
- *  so there the cap only refuses parsing it. Throws when the download fails, which may pass; null for a file this
- *  won't read. No deadline yet: a server that never finishes holds every caller of this key. */
+ *  file; a server that ignores Range answers 200 with the whole file, of which only the header and JSON chunk are
+ *  read off the stream before it is cancelled, so the deadline never covers a multi-megabyte body. Throws when the
+ *  download fails, which may pass; null for a file this won't read. Each read has the door's deadline
+ *  (WORLD_READ_MS): a server that never finishes fails this one, and the next call asks again. */
 async function headerAndJson(url: string): Promise<Uint8Array | null> {
-  const upTo = (end: number) => fetch(url, { headers: { Range: `bytes=0-${end}`, "Accept-Encoding": "identity" } });
+  const upTo = (end: number) => fetch(url, { headers: { Range: `bytes=0-${end}`, "Accept-Encoding": "identity" }, signal: AbortSignal.timeout(WORLD_READ_MS) });
   const head = await upTo(19);
-  if (head.status === 416) return null;
-  if (!head.ok) throw new Error(`the world server answered ${head.status}`);
+  if (!head.ok) { letGo(head); if (head.status === 404 || head.status === 410 || head.status === 416) return null; throw new Error(`the world server answered ${head.status}`); }
+  if (head.status !== 206) return prefixOf(head);
   const buf = new Uint8Array(await head.arrayBuffer());
   if (buf.length < 20) return null;
-  const len = new DataView(buf.buffer, buf.byteOffset).getUint32(12, true);
+  const dv = new DataView(buf.buffer, buf.byteOffset);
+  if (dv.getUint32(0, true) !== GLB_MAGIC) return buf;   // not a GLB: glbJson says what it is
+  const len = dv.getUint32(12, true);
   if (len > GLB_MAX_JSON) return null;
-  if (head.status !== 206) return buf;
   const body = await upTo(19 + len);
-  if (!body.ok) throw new Error(`the world server answered ${body.status}`);
-  const all = new Uint8Array(await body.arrayBuffer());
-  if (all.length < 20 + len || new DataView(all.buffer, all.byteOffset).getUint32(12, true) !== len) throw new Error("the model changed while it was read");
+  if (!body.ok) { letGo(body); throw new Error(`the world server answered ${body.status}`); }
+  const all = body.status === 206 ? new Uint8Array(await body.arrayBuffer()) : await prefixOf(body);
+  if (!all || all.length < 20 + len || new DataView(all.buffer, all.byteOffset).getUint32(12, true) !== len) throw new Error("the model changed while it was read");
   return all;
 }
+const GLB_MAGIC = 0x46546c67;   // "glTF"
+/** An answer this read won't use: its body is cancelled, not left open until the deadline. */
+const letGo = (r: Response) => { r.body?.cancel().catch(() => {}); };
+
+/** A whole-file answer's header and JSON chunk, read off its stream, which is then cancelled: the rest is the BIN
+ *  chunk, which nothing here reads. Null for fewer than a header's bytes, or a JSON chunk past GLB_MAX_JSON; throws
+ *  for a stream that ends inside its JSON chunk (cut off: asked again). */
+async function prefixOf(res: Response): Promise<Uint8Array | null> {
+  if (!res.body) return null;
+  const reader = res.body.getReader(), parts: Uint8Array[] = [];
+  let have = 0, need = 20;
+  try {
+    for (;;) {
+      if (have >= need) {
+        const buf = concat(parts, have);
+        if (need === 20) {
+          const dv = new DataView(buf.buffer, buf.byteOffset);
+          if (dv.getUint32(0, true) !== GLB_MAGIC) return buf;   // not a GLB: glbJson says what it is
+          const len = dv.getUint32(12, true);
+          if (len > GLB_MAX_JSON) return null;
+          need = 20 + len;
+          if (have < need) { parts.length = 0; parts.push(buf); continue; }
+        }
+        return buf;
+      }
+      const { done, value } = await reader.read();
+      if (done) { if (have < 20) return null; throw new Error("the world server stopped sending the file inside its JSON chunk"); }
+      parts.push(value); have += value.length;
+    }
+  } finally { reader.cancel().catch(() => {}); }
+}
+const concat = (parts: Uint8Array[], n: number) => {
+  if (parts.length === 1) return parts[0];
+  const out = new Uint8Array(n);
+  for (let at = 0, i = 0; i < parts.length; at += parts[i++].length) out.set(parts[i], at);
+  return out;
+};
 
 export function rigFromGltf(g: any): RigBones | null {
   const nodes: any[] = g?.nodes ?? [];

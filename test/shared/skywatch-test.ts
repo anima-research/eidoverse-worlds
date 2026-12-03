@@ -74,12 +74,14 @@ for (const src of SOURCES) {
   }
 }
 
-// ---------------------------------------------------------------- D: static skies stay silent
+// ---------------------------------------------------------------- static skies stay silent
 
 {
   const { ag, events } = await rig({ hours: 12, rate: 0, weather: "rain" });
   for (let i = 0; i < 10; i++) ag.checkSky(T0 + i * 10 * MIN);
-  check("authored-only static sky never speaks", events.length === 0);
+  check("authored-only static sky never speaks: the watcher holds it (rain, fixed clock) and stays silent",
+    ag.senses.skyState?.weather === "rain" && ag.senses.skyState?.rate === 0 && ag.senses.lastSkyKey === "authored:-:rain" && events.length === 0,
+    JSON.stringify({ sky: ag.senses.skyState, key: ag.senses.lastSkyKey, events: events.map((e: any) => e.text) }));
 
   const agNone = new WorldAgent({ url: noWorldUrl(), name: "skywatch-none" }) as any;
   let boomed = false;
@@ -100,7 +102,7 @@ for (const src of SOURCES) {
   check("late join initializes the watch silently", events.length === 0);
 }
 
-// ---------------------------------------------------------------- E: two agents, one boundary id
+// ---------------------------------------------------------------- two agents, one boundary id
 
 {
   const args = { hours: 12, rate: 0, forecast: policyArgs };
@@ -119,7 +121,7 @@ for (const src of SOURCES) {
   check("their narrated states agree", a.events[0]?.text === b.events[0]?.text, `${a.events[0]?.text} vs ${b.events[0]?.text}`);
 }
 
-// ---------------------------------------------------------------- F: look()'s World.sky stays a structured object
+// ---------------------------------------------------------------- look()'s World.sky stays a structured object
 // folded fields preserved; currentHour/currentWeather/source/description ADDED alongside, never instead
 
 {
@@ -147,7 +149,7 @@ for (const src of SOURCES) {
     JSON.stringify(ps));
 }
 
-// ---------------------------------------------------------------- F: clock contract in look() (#65)
+// ---------------------------------------------------------------- clock contract in look() (#65)
 // look() serializes the normalized bag plus the canonical effectiveClock (hours/rate stay beside it as the rated fallback), and
 // ambient day-phase perception works with no top-level rate
 

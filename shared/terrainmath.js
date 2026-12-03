@@ -17,6 +17,9 @@ import { shapeParams, shapeHeight } from './terrainshape.js';
 /** A flat ground's height (terrain {kind: 'flat', height}), else null: the readers that build no mesh for it ask this. */
 export const flatHeightOf = (a) => (a?.kind === 'flat' ? (typeof a.height === 'number' && Number.isFinite(a.height) ? a.height : 0) : null);
 
+/** Normalize terrain-verb args to the canonical parameter set, with the
+ *  TOOLKIT's own defaults — the sim must assume exactly what the mesh
+ *  builder assumes. @param {Record<string, unknown>} a */
 export function terrainParams(a) {
   const num = (v, d) => (typeof v === 'number' && Number.isFinite(v) ? v : d);
   if (a?.kind === 'flat') return { flat: num(a.height, 0), size: 200 };

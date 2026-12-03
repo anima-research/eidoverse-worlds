@@ -25,8 +25,8 @@ import { join } from 'node:path';
 import { suite } from '../gate/suite.ts';
 import { tryUntil } from '../gate/wait.ts';
 
-const T = suite('captionbot-cli');
-const check = (name: string, ok: unknown, detail = '') => T.check(name, ok, detail || undefined);
+const S = suite('captionbot-cli');
+const check = (name: string, ok: unknown, detail = '') => S.check(name, ok, detail || undefined);
 
 const CLI = fileURLToPath(new URL('../../services/captionbot/index.ts', import.meta.url));
 const dir = mkdtempSync(join(tmpdir(), 'captionbot-cli-'));
@@ -103,7 +103,7 @@ console.log('\n— E. the spool goes after the lines are on it, before the end �
     rmSync(spool, { recursive: true, force: true }); rmSync(`${spool}.lines`, { force: true });
     const proc = Bun.spawn([process.execPath, CLI], { env: envFor({ SPOOL: spool }), stdout: 'pipe', stderr: 'pipe' });
     // polled every 10 ms: the window is the CLI's 2 s
-    rows = (await tryUntil("both lines' rows on the spool", () => { const n = rowsIn(spool); return n >= 2 ? n : 0; }, { ms: 30_000, step: 10 })) ?? rowsIn(spool);
+    rows = (await tryUntil('The spool holds the rows for both caption lines.', () => rowsIn(spool) >= 2 && rowsIn(spool), { ms: 30_000, step: 10 })) ?? rowsIn(spool);
     if (rows === 2) { renameSync(spool, `${spool}.lines`); mkdirSync(spool); }
     else proc.kill();
     code = await proc.exited;
@@ -131,5 +131,24 @@ console.log('\n— G. lines dropped for overflow: the summary counts them, and t
   check('the run exits non-zero', r.code === 1, `exit=${r.code}`);
 }
 
+console.log('\n— H. a server that refuses the hello: said, never redialed; with no spool the bot exits 78, with one the run goes on into it —\n');
+{
+  const refuser = () => { const f = { joins: 0, srv: Bun.serve({ port: 0, fetch: (req, s) => (s.upgrade(req) ? undefined : new Response('ws only', { status: 400 })),
+    websocket: { message(ws, m) { if (JSON.parse(String(m))?.type !== 'join') return; f.joins++;
+      ws.send(JSON.stringify({ type: 'refused', code: 'update-required', need: { dialect: 'eidoverse', v: 999 } })); ws.close(4005, 'update-required'); } } }) }; return f; };
+  const runAgainst = async (spool: string) => {
+    const f = refuser();
+    const p = Bun.spawn([process.execPath, CLI], { env: envFor({ SPOOL: spool, WORLD_URL: `ws://127.0.0.1:${f.srv.port}/ws` }), stdout: 'pipe', stderr: 'pipe' });
+    const code = await Promise.race([p.exited, new Promise((r) => setTimeout(() => r('still running'), 10000))]);
+    try { p.kill(); } catch {} f.srv.stop(true);
+    return { code, joins: f.joins, out: await new Response(p.stdout).text() };
+  };
+  const bare = await runAgainst('');
+  check('G3-091 with no spool, a hello refusal stops the bot: one join, the words, how many captions are lost, exit 78 (EX_CONFIG)', bare.code === 78 && bare.joins === 1 && /update the client/.test(bare.out) && /stopping reconnects/.test(bare.out) && /no spool configured; exiting with \d+ unsent captions? dropped/.test(bare.out), `exit=${bare.code}, ${bare.joins} joins: ${bare.out.slice(-300)}`);
+  const spooled = join(dir, 'spool-refused.jsonl'), kept = await runAgainst(spooled);
+  const queued = existsSync(spooled) ? readFileSync(spooled, 'utf8').trim().split('\n').map((l) => JSON.parse(l)).filter((r) => r.state === 'queued').length : 0;
+  check('G3-091 …with a spool, it never redials and the run goes on: one join, the overflow bound said, both lines kept in the spool, the run ends', kept.code === 0 && kept.joins === 1 && /stopping reconnects/.test(kept.out) && /in-memory queue capped at 600/.test(kept.out) && queued >= 2 && /2 lines.*unconfirmed \(in the spool\)/.test(kept.out), `exit=${kept.code}, ${kept.joins} joins, ${queued} queued: ${kept.out.slice(-300)}`);
+}
+
 rmSync(dir, { recursive: true, force: true });
-T.done();
+S.done();

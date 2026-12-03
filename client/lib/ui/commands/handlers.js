@@ -238,8 +238,8 @@ register('gunban', (arg) => moderateServer('gunban', arg));
 register('gbans', () => sendMod('server-bans'));
 
 register('boom', async (arg) => {
-  const nums = (arg || '').trim().split(/\s+/).map(Number).filter(Number.isFinite);
-  const r = await send({ verb: 'force', args: { at: [myState.pos.x, myState.pos.y, myState.pos.z], ...(nums[0] ? { power: nums[0] } : {}), ...(nums[1] ? { radius: nums[1] } : {}) } }, { what: 'a blast', record: false });
+  const nums = (arg || '').trim().split(/\s+/).filter(Boolean).map(Number).filter(Number.isFinite);
+  const r = await send({ verb: 'force', args: { at: [myState.pos.x, myState.pos.y, myState.pos.z], ...(nums[0] !== undefined ? { power: nums[0] } : {}), ...(nums[1] !== undefined ? { radius: nums[1] } : {}) } }, { what: 'a blast', record: false });
   if (r?.ok) logChat('*', `boom — ${r.punted?.length ?? 0} thing${r.punted?.length === 1 ? '' : 's'} sent flying, ${r.bodies?.shoved ?? 0} ${r.bodies?.shoved === 1 ? 'body' : 'bodies'} knocked over (${r.radius} m, ${r.power} m/s)`);
 });
 

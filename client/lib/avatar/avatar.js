@@ -227,8 +227,9 @@ export class Avatar {
     }
   }
 
-  /** Hold the eyes shut or let them open (face.js). False when this body has no eyelid bones. */
-  setEyes(shut) { return this.face.setEyes(shut); }
+  /** Hold the eyes shut or let them open (face.js). False when this body has no eyelid bones. A call made while limp is
+   *  the player's (setLimp's own goes through here first and then marks the shut as the fall's), so getting up leaves it alone. */
+  setEyes(shut) { this._limpEyes = false; return this.face.setEyes(shut); }
   get _eyesGoal() { return this.face._eyesGoal; }
   /** Where this body should be looking (face.js). Null = relax to neutral. */
   setGazeTarget(v3) { this.face.setGazeTarget(v3); }
@@ -796,7 +797,7 @@ export class Avatar {
     if (on && bake) this.bakeHipsIntoRoot({ clip: true });
     this._limp = on;
     this.bodyRuntime?.setLimp?.(this.vrm, on);
-    if (on) { this._limpEyes = this.setEyes(true); }
+    if (on) { this._limpEyes = !this.face.eyesShut() && this.setEyes(true); }
     else if (this._limpEyes) { this._limpEyes = false; this.setEyes(false); }
     if (!on) { this._releaseHair(); this._combHair(); }
     if (!on) this.wings.stoodUp();
@@ -1058,12 +1059,26 @@ export class Avatar {
   get _plateRest() { return this.plate._plateRest; }
   get _seatApprox() { return this.plate._seatApprox; }
 
+  /** vrm.update, with three-vrm's springBoneManager held off while ammodoll owns the hair (__simHair): one author
+   *  per bone, or its write inside vrm.update would win. */
+  _vrmUpdate(dt) {
+    const sbm = this.__simHair ? this.vrm.springBoneManager : null;
+    if (sbm) this.vrm.springBoneManager = null;
+    this.vrm.update(dt);
+    if (sbm) this.vrm.springBoneManager = sbm;
+  }
+
+  /** One frame of the eased crossfade (see _setAction): smoothstep in (linear for a cut landing inside an ease), its
+   *  complement out. */
+  _stepXfade(dt) {
+    if (!this._xfade) return;
+    const x = this._xfade; x.t += dt; const u = Math.min(1, x.t / x.dur), w = x.linear ? u : u * u * (3 - 2 * u);
+    x.in.setEffectiveWeight(x.in0 + (1 - x.in0) * w); if (x.out && x.out !== x.in) x.out.setEffectiveWeight(x.out0 * (1 - w));
+    if (u >= 1) { if (x.out && x.out !== x.in) x.out.setEffectiveWeight(0); this._xfade = null; }
+  }
+
   update(dt, now = performance.now()) {
-    if (this._xfade) {
-      const x = this._xfade; x.t += dt; const u = Math.min(1, x.t / x.dur), w = x.linear ? u : u * u * (3 - 2 * u);
-      x.in.setEffectiveWeight(x.in0 + (1 - x.in0) * w); if (x.out && x.out !== x.in) x.out.setEffectiveWeight(x.out0 * (1 - w));
-      if (u >= 1) { if (x.out && x.out !== x.in) x.out.setEffectiveWeight(0); this._xfade = null; }
-    }
+    this._stepXfade(dt);
     const BC = globalThis.__ewBC ?? (() => {});
     if (this.onceAnim && now > this.onceAnim.until) this.cancelOnce();
 
@@ -1117,12 +1132,9 @@ export class Avatar {
     // freezes too while limp. Anything that ends a tumble without setLimp releases it here.
     if (this.__simHair && !this._limp) { this._releaseHair(); this._combHair(); }
     this._springsLimp(this._limp && !this.__simHair);
-    const sbm = this.__simHair ? this.vrm.springBoneManager : null;
-    if (sbm) this.vrm.springBoneManager = null;
     this.onBeforeVrmUpdate?.(dt);
     if (this.bodyRuntime && !this._limp) { BC('av:body-runtime'); this.bodyRuntime.beforeVrmUpdate(this.vrm, dt); }
-    this.vrm.update(dt);
-    if (sbm) this.vrm.springBoneManager = sbm;
+    this._vrmUpdate(dt);
     if (this._anchorWant) this._measureAnchor();
 
     // ---- wings, after vrm.update: wing bones are raw, but their parent clavicle only gets this frame's pose in

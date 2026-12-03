@@ -5,8 +5,8 @@
 //   A. segmentation — one caption per burst, t0/t1 on the burst's edges
 //      (media time), finals only;
 //   B. revision doctrine — a partial never becomes a caption; a revision
-//      before settle replaces; one after emission, once the segment has
-//      ended, is counted and dropped;
+//      before settle replaces; one after emission, segment open or ended,
+//      is counted and dropped;
 //   C. the stage cue labels the NEXT caption, not the ones already written;
 //   D. a segment is SEALED once its finals settle: a revision after that is
 //      counted and dropped, never a second caption, and the segment's own
@@ -33,6 +33,7 @@ import { framer } from '../../services/captionbot/sources.ts';
 import { Captioner, type Caption } from '../../services/captionbot/captioner.ts';
 import { ffmpegSource } from '../../services/captionbot/sources.ts';
 import { WorldClient } from '../../services/captionbot/world.ts';
+import { mintSession } from '../../shared/captions.js';
 import { EventEmitter } from 'node:events';
 import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -40,8 +41,8 @@ import { join } from 'node:path';
 import { suite } from '../gate/suite.ts';
 import { until, tryUntil, pause } from '../gate/wait.ts';
 
-const T = suite('captionbot');
-const check = (name: string, ok: boolean, detail = '') => T.check(name, ok, detail || undefined);
+const S = suite('captionbot');
+const check = (name: string, ok: boolean, detail = '') => S.check(name, ok, detail || undefined);
 const RATE = 16_000;
 
 // ── the fake provider: one session per segment; commit() → a final ────────
@@ -71,7 +72,7 @@ function tone(ms: number, dbfs = -20): Buffer {
 }
 const silence = (ms: number) => Buffer.alloc(Math.round(RATE * ms / 1000) * 2);
 
-async function run(script: (n: number, emit: (t: SttTranscript) => void) => void, audio: Buffer[], opts: { speaker?: () => string | undefined; cueAt?: (t: number) => void; settleMs?: number } = {}) {
+async function run(script: (n: number, emit: (t: SttTranscript) => void) => void, audio: Buffer[], opts: { speaker?: () => string | undefined; cueAt?: (t: number, cap: Captioner) => void; settleMs?: number } = {}) {
   const tap = new AudioTap(RATE);
   const provider = new FakeProvider(script);
   const cap = new Captioner({ rateHz: RATE, provider, settleMs: opts.settleMs ?? 30, speaker: opts.speaker, hangoverMs: 300, onsetMs: 60 });
@@ -80,14 +81,14 @@ async function run(script: (n: number, emit: (t: SttTranscript) => void) => void
   tap.attach(cap);
   // An operator advancing the cue in MEDIA time (a consumer after the
   // captioner, so the cue at a frame is what the captioner saw at that frame).
-  if (opts.cueAt) tap.attach({ onPcm: (_f, t) => opts.cueAt!(t) });
+  if (opts.cueAt) tap.attach({ onPcm: (_f, t) => opts.cueAt!(t, cap) });
   const f = framer(tap);
   for (const a of audio) f.write(a);
   f.end();
   // every segment's session closes at 4× settle (captioner.ts close). A final emitted at commit set its settle timer before
   // that close timer, so it fires first: once every session is closed, each such caption is out. A session that never
   // opened or closed means the audio never reached the captioner, and a row about what it did NOT emit would be empty
-  check('(setup) the audio opened an STT session, and every session closed', !!(await tryUntil('every STT session closed', () => provider.sessions.length > 0 && provider.sessions.every((s) => s.closed), { ms: 5_000, step: 5 })), `${provider.sessions.length} session(s)`);
+  check('(setup) the audio opened an STT session, and every session was committed and closed', !!(await tryUntil('every STT session committed and closed', () => provider.sessions.length > 0 && provider.sessions.every((s) => s.committed && s.closed), { ms: 5_000, step: 5 })), `${provider.sessions.length} session(s)`);
   return { out, provider, cap, tap };
 }
 
@@ -133,6 +134,35 @@ console.log('— B. revision doctrine —');
   check('partials with no final behind them never become a caption', out.length === 0, JSON.stringify(out));
 }
 
+{
+  const tap = new AudioTap(RATE), provider = new FakeProvider(() => {});
+  const cap = new Captioner({ rateHz: RATE, provider, settleMs: 30, hangoverMs: 300, onsetMs: 60 });
+  const out: Caption[] = []; cap.onCaption((c) => out.push(c)); tap.attach(cap);
+  const f = framer(tap); f.write(tone(400));
+  const say = (t: SttTranscript) => provider.sessions[0]?.fns.forEach((fn) => fn(t));
+  say({ utteranceId: 'u1', text: 'first words', final: true });
+  await tryUntil('The captioner turns the first final transcript into a caption.', () => out.length >= 1);
+  say({ utteranceId: 'u1', text: 'first words, revised', final: true });
+  await tryUntil('A revision of an emitted line counts as late.', () => cap.lateRevisions >= 1);
+  const open = (cap as any).segment !== null;
+  f.write(silence(600)); f.end(); await tryUntil('The speech-to-text session for this test segment is closed.', () => provider.sessions[0]?.closed);
+  check('G2-077 a revision of an emitted line while its segment is still open is counted and dropped, never a second caption', open && out.length === 1 && out[0].text === 'first words' && cap.lateRevisions === 1, `open ${open}, ${JSON.stringify(out)}, ${cap.lateRevisions} late`);
+}
+
+{
+  const tap = new AudioTap(RATE), provider = new FakeProvider(() => {});
+  const cap = new Captioner({ rateHz: RATE, provider, settleMs: 30, hangoverMs: 300, onsetMs: 60 });
+  const out: Caption[] = []; cap.onCaption((c) => out.push(c)); tap.attach(cap);
+  const f = framer(tap); f.write(tone(400));
+  const say = (t: SttTranscript) => provider.sessions[0]?.fns.forEach((fn) => fn(t));
+  say({ utteranceId: 'u1', text: '  ', final: true });
+  await tryUntil('An empty final transcript settles without producing a caption.', () => !(cap as any).segment?.pending.has('u1'));
+  say({ utteranceId: 'u1', text: 'the words after all', final: true });
+  await tryUntil('The final transcript with real words in it becomes a caption.', () => out.length >= 1);
+  f.write(silence(600)); f.end(); await tryUntil('The speech-to-text session for this test segment is closed.', () => provider.sessions[0]?.closed);
+  check('an empty final that settles is no caption, and a later final of the same utterance with words still is one', out.length === 1 && out[0].text === 'the words after all' && cap.lateRevisions === 0, `${JSON.stringify(out)}, ${cap.lateRevisions} late`);
+}
+
 console.log('— C. the stage cue —');
 {
   // The operator cues "Ra" at media time 0.9 s — after the first burst ended
@@ -148,14 +178,16 @@ console.log('— D. sealing —');
 {
   // one burst; the fake emits a final at commit, then (after the segment has
   // sealed) a revision of the same utterance and a brand-new final
-  let late: ((t: SttTranscript) => void) | null = null;
-  const { out, cap } = await run((n, emit) => { emit({ utteranceId: `u${n}`, text: 'first words', final: true }); late = emit; }, [tone(400), silence(600)], { settleMs: 30 });
-  await pause('past 8× settle: the segment seals on the captioner\'s own clock', 30 * 10);
+  let late: ((t: SttTranscript) => void) | null = null, seg: any = null;
+  const { out, cap } = await run((n, emit) => { emit({ utteranceId: `u${n}`, text: 'first words', final: true }); late = emit; }, [tone(400), silence(600)],
+    { settleMs: 30, cueAt: (_t, c) => { seg = (c as any).segment ?? seg; } });
+  await tryUntil('The caption bot closes off the speech segment and accepts no more changes to it.', () => seg?.sealed);
   late!({ utteranceId: 'u1', text: 'first words, revised', final: true });
   late!({ utteranceId: 'u1-b', text: 'a brand new final', final: true });
-  await pause('an unsealed final would emit within one settle (30 ms): two settles show it did not', 60);
+  await tryUntil('Both transcripts that arrive after the seal count as late.', () => cap.lateRevisions >= 2);
   check('one caption from the burst; a revision AND a new final after sealing are counted, never emitted', out.length === 1 && out[0].text === 'first words' && cap.lateRevisions === 2, `${out.length} captions, ${cap.lateRevisions} late`);
-  check('the sealed segment holds nothing (its pending map and emitted set are cleared)', (cap as any).segment === null);
+  check('the sealed segment holds nothing (its pending map and emitted set are cleared)', !!seg?.sealed && seg.pending.size === 0 && seg.emitted.size === 0,
+    seg && { sealed: seg.sealed, pending: seg.pending.size, emitted: seg.emitted.size });
 }
 
 console.log('— E. the framer —');
@@ -187,12 +219,12 @@ console.log('— G. source loss is owned —');
   tap.attach({ onPcm() {}, onEnd() { ends++; } });
   const logs: string[] = [];
   const src = ffmpegSource('rtsp://nowhere/screen', tap, (m) => logs.push(m), { spawnFn, onReattach: () => reattaches++, minBackoffMs: 20, maxBackoffMs: 40 });
-  await tryUntil('two reattaches, and the third child\'s PCM in', () => reattaches >= 2 && ends >= 2 && children.length >= 3 && tap.mediaTime > 0, { ms: 5_000, step: 5 });
+  await tryUntil('The audio source reattaches after both ffmpeg exits. Then the third ffmpeg process sends audio into the tap.', () => reattaches >= 2 && ends >= 2 && children.length >= 3 && tap.mediaTime > 0, { ms: 5_000, step: 5 });
   check('two unasked exits → two reattaches, each flushing the tap and resetting its clock', reattaches === 2 && ends === 2 && children.length === 3 && tap.mediaTime > 0 && tap.mediaTime < 0.1, `reattaches=${reattaches} ends=${ends} spawns=${children.length} mediaTime=${tap.mediaTime}`);
   check('…said out loud with the backoff', logs.filter((l) => /source lost; reattaching in/.test(l)).length === 2, JSON.stringify(logs));
   const before = children.length;
   src.close();
-  await pause('nothing may respawn: two of the longest backoff (40 ms)', 80);
+  await pause('After close(), no new ffmpeg child should appear, even past the 40 ms backoff limit.', 80);
   check('close() ends it for good: the child is killed and nothing respawns', children[before - 1].killed && children.length === before && src.attempts === 3, `spawns=${children.length} attempts=${src.attempts}`);
 }
 
@@ -201,7 +233,7 @@ console.log('— H. the world client, offline —');
   const dir = mkdtempSync(join(tmpdir(), 'captionbot-spool-'));
   const spool = join(dir, 'spool.jsonl');
   const logs: string[] = [];
-  const w = new WorldClient({ url: 'ws://127.0.0.1:1/ws', token: 't', world: 'w', actor: 'cap', screenId: 'cinema', spool, maxPending: 3, log: (m) => logs.push(m), agent: false });
+  const w = new WorldClient({ url: 'ws://127.0.0.1:1/ws', token: 't', world: 'w', actor: 'cap', screenId: 'cinema', spool, maxPending: 3, log: (m) => logs.push(m), agent: false, session: mintSession(new Date(Date.now() - 1000)) });
   for (let i = 1; i <= 5; i++) w.caption({ t0: i, t1: i + 0.5, text: `line ${i}` });
   check('the queue is bounded: 5 queued into a bound of 3 keeps the newest 3', w.pendingCount === 3 && w.overflow === 2, `pending=${w.pendingCount} overflow=${w.overflow}`);
   check('…out loud', logs.some((l) => /overflow: dropped the 1 oldest/.test(l)) && logs.filter((l) => /overflow/.test(l)).length === 2, JSON.stringify(logs));
@@ -321,4 +353,20 @@ console.log('— M. the join line: the captioners hint keeps the screen\'s exist
   (w as any).halted = 'x';
 }
 
-T.done();
+console.log('— N. a hello refusal stops the redial, and a later connect() starts fresh —');
+{
+  let refuse = true, joins = 0; const logs: string[] = []; const refusals: string[] = [];
+  const fake = Bun.serve({ port: 0, fetch: (req, s) => (s.upgrade(req) ? undefined : new Response('ws only', { status: 400 })),
+    websocket: { message(ws, m) { if (JSON.parse(String(m))?.type !== 'join') return; joins++;
+      if (refuse) ws.send(JSON.stringify({ type: 'refused', code: 'update-required', need: { dialect: 'eidoverse', v: 999 } })); ws.close(4005, 'bye'); } } });
+  const w = new WorldClient({ url: `ws://127.0.0.1:${fake.port}/ws`, token: 't', world: 'w', actor: 'cap', screenId: 'cinema', log: (m) => logs.push(m), agent: false, onRefused: (why) => refusals.push(why) });
+  w.connect(); await tryUntil('The refusal from the server reaches the onRefused handler.', () => refusals.length >= 1, { ms: 5000 });
+  await pause('After a refused hello the client should not dial again, so no second join arrives within the backoff.', 2500);
+  const first = { joins, refusals: refusals.length };
+  refuse = false; w.connect(); await tryUntil('A later connect() redials once its socket closes.', () => joins >= 3, { ms: 10000 });
+  w.close(); fake.stop(true);
+  check('G3-091 a refused hello: one join, onRefused once with the words, no redial', first.joins === 1 && first.refusals === 1 && /update the client/.test(refusals[0] ?? ''), JSON.stringify(first));
+  check('…and a later connect() is not taken for refused: its close redials', refusals.length === 1 && joins >= 3, JSON.stringify({ joins, refusals: refusals.length, logs: logs.slice(-3) }));
+}
+
+S.done();

@@ -162,7 +162,7 @@ presence; importing these entities does not add native fold/vehicle replication.
 Run from the repo root with Bun. In the gate: `zone-water-check`, `water-vectors`,
 `water-import` (this manifest through `import.ts --dry`, a real authority, and `mediumOf`
 against main's `mediumAt`). `fog-mask-check.ts` runs the fog in headless Chromium on
-WebGL. `gpu-test.ts` requires Chrome with WebGPU and a preview (`WATER_PREVIEW_URL`); the rest run headless:
+WebGL. The lab `test/labs/water-gpu.lab.ts`, run by hand, requires Chrome with WebGPU and a preview (`WATER_PREVIEW_URL`); the rest run headless:
 
 ```sh
 bun test/protocol/zone-water-check.ts
@@ -171,7 +171,7 @@ bun test/water/fog-mask-check.ts
 bun test/client/models-field-test.ts
 bun test/server/pose-handler-test.ts     # the pose fence: orientation q and locomotion
 bun test/protocol/presence-check.ts      # UW: a 3D pose on the wire, late join, spectators, nothing logged
-bun test/water/gpu-test.ts
+bun test/labs/water-gpu.lab.ts
 ```
 
 Set `WATER_PREVIEW_URL` to an isolated preview when changing the port or world. GPU checks read back rendered pixels for

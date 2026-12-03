@@ -42,6 +42,7 @@ const HOUSE = {
   ],
 };
 const plan = planStructure(HOUSE);
+const groundRoomAt05 = () => describeHere(plan, 0.5, 0.5, 0.1)!;
 const upperY = plan.levels[1].y;      // the upstairs walk surface, grid-local == world here (building at origin, scale 1)
 
 function agentIn(y: number, opts: { pos?: number[]; scale?: number; before?: Record<string, any>; house?: any } = {}) {
@@ -1142,7 +1143,7 @@ console.log("\nGreptile's review of October 19: a floor walk's lowest ground, th
     const ag = agentIn(upperY);
     ag.avatar = "winged.vrm";
     ag.bodyBoneNames = WINGED; ag.bodyBonesFor = ag.avatar;
-    ag.flightCap = devFlightProvider({ allow: [ag.name], bones: WINGED });
+    ag.flightCap = devFlightProvider({ allow: [ag.name] });
     if (laid) { ag.clip = "ragdoll"; ag.heldPose = { hips: [0, 0, 0, 1] }; ag.heldPoseAuthored = false; ag.pos.y = upperY - 0.7; }
     return ag;
   };
@@ -1239,6 +1240,16 @@ for (const [what, off, carried, carrierOff] of [["disabled itself", true, false,
     under?.entity === "house" && floors.length === 2 && !walk.setOff && /no route/.test(walk.refusal), JSON.stringify({ under, floors, walk }));
   check(off ? `${what}: look tells of no room in it` : `${what}: look tells of the room the body stands in`, inside === !off,
     String(out.look()).split("\n").find((l: string) => l.includes("inside [")) ?? "(no room line)");
+}
+{
+  // G2-056: look's room-of reads where the house IS (eff: its mount chain and motion), not its saved pose. The house is
+  // saved at (20, 0, 20) but carried to the origin, where the body stands in its kitchen.
+  const ag = agentIn(0.1, { pos: [20, 0, 20] });
+  ag.pos = { x: 0.5, y: 0.1, z: 0.5 };
+  const real = ag.eff.bind(ag);
+  ag.eff = (id: string, t: number) => { const fx = real(id, t); return id === "house" && fx.ok ? { ...fx, pos: [0, 0, 0] } : fx; };
+  const told = String(ag.look()).split("\n").find((l: string) => l.includes("(inside [house]")) ?? "";
+  check("look says the room a body is in from where the house is now, not its saved pose (G2-056)", told.startsWith(groundRoomAt05()), told || "(no room line)");
 }
 console.log(failures ? `\n${failures} failed` : "\nall passed");
 process.exit(failures ? 1 : 0);

@@ -71,7 +71,8 @@ export const xrGlyphAvailable = () => !!xrHook;
 export const xrLive = () => { try { return !!xrHook?.live?.(); } catch { return false; } };
 export function flipXr() { xrHook?.onclick?.(); }
 
-let micHot = false, micMuted = null, micPaintedOn = null;
+let micKey = null;
+const keyOf = ({ on, hot, reason, synth }, tip) => `${on}|${hot}|${reason}|${synth}|${tip}`;
 const glyphArgs = (on = micIsOn()) => {
   let hot = false, reason = null, synth = false;
   try { hot = roomHears(); reason = muteReason(); synth = laneSynthetic(); } catch { }
@@ -84,42 +85,47 @@ const micIsOn = () => {
   } catch { return micOn(); }
 };
 const SHARED = '\nmic and hearing on/off are visible to everyone in this world';
-const GOLD_NOTE = ' — gold while your voice is going out to the room';
+const GOLD_NOTE = '. This icon turns gold while your voice is going out to the room.';
 let _indKey = null;
 function announceIndicator() {
   let k;
   try { k = micIndicator().state; } catch { return; }
   if (k !== _indKey) { _indKey = k; bus.emit('mic:indicator', k); }
 }
-function paint() {
-  announceIndicator();
-  if (!micBtn) return;
-  const on = micIsOn();
-  micPaintedOn = on;
-  const deaf = on && !receivingVoice();
-  const { hot, reason, synth, muted } = glyphArgs(on);
-  micHot = hot; micMuted = reason;
-  micBtn.innerHTML = MIC_SVG(on, hot, !!muted, synth);
-  micBtn.style.opacity = deaf ? '0.55' : '1';
+function micTip({ on, hot, reason, synth, muted }) {
+  const deaf = on && (!receivingVoice() || isHushed());
   const captionsPost = sttConsented() && sttAvailable() && !chatMuted();
   const whileKey = pttMode() ? ' while you hold the push-to-talk key, and just after' : '';
   const muteTail = !captionsPost ? ' — none of your voice goes out to the room'
     : ' — the room doesn\'t hear your voice, but your speech-to-text captions still post' + whileKey;
   const offTail = (voice) => !captionsPost ? 'turning the mic on won\'t reach the room'
     : `turning the mic on won't let the room hear ${voice}, but your speech-to-text captions would post${whileKey}`;
-  micBtn.title = muted === 'moderator' ? 'mic on, but a moderator has muted your voice here' + muteTail
+  const tip = muted === 'moderator' ? 'mic on, but a moderator has muted your voice here' + muteTail
     : muted ? 'mic on, but muted' + muteTail
     : !on ? (hot ? 'mic off — your synthesized voice is going out to the room'
       : reason === 'moderator' ? 'mic off — and a moderator has muted your voice here: ' + offTail('it')
       : reason ? 'mic off, and muted — ' + offTail('your voice')
       : pttMode() ? 'mic off (click to arm push-to-talk)' : 'mic off (V to talk)')
     : synth ? (hot ? 'mic on, but no microphone is open: your synthesized voice is going out to the room'
-      : 'mic on, but no microphone is open: your synthesized voice goes out to the room when it speaks, and V does not key it')
-    : pttMode() ? (pttHeld() ? 'push-to-talk: key held (release it to stop)' + GOLD_NOTE
-                             : 'push-to-talk armed — hold V to speak')
-    : deaf ? 'mic on — but you are not hearing the room (click the headphones to listen)'
-    : 'mic on (V to turn off)' + GOLD_NOTE;
-  micBtn.title += SHARED;
+      : 'Your mic is on, but no microphone is open. A synthesized voice speaks for you instead (V does not control it)' + GOLD_NOTE)
+    : pttMode() ? (pttHeld() ? 'Push-to-talk: you are holding the key, so your mic is on. Let go of it to stop' + GOLD_NOTE
+      // the key up and still gold: the release's tail (micgate.js), so "hold V to speak" would deny what is going out
+      : hot ? 'You let go of push-to-talk, and the end of your last word is still being sent.'
+      : 'Push-to-talk is ready: hold V (or X on the left VR controller) to speak.')
+    : 'Your mic is on (V turns it off)' + GOLD_NOTE;
+  // not hearing the room is true beside every mic-on state (a synth stand-in and push-to-talk too), so it is added, not a branch
+  return tip + (deaf ? '\nYou cannot hear the room (click the headphones to listen).' : '') + SHARED;
+}
+function paint() {
+  announceIndicator();
+  if (!micBtn) return;
+  const on = micIsOn();
+  const args = glyphArgs(on), { hot, synth, muted } = args;
+  const tip = micTip(args);
+  micKey = keyOf(args, tip);   // the poll repaints when the live state leaves what was drawn
+  micBtn.innerHTML = MIC_SVG(on, hot, !!muted, synth);
+  micBtn.style.opacity = on && (!receivingVoice() || isHushed()) ? '0.55' : '1';   // dimmed whenever the tooltip says you are not hearing the room
+  micBtn.title = tip;
   if (xrBtn) {
     const live = xrLive();
     xrBtn.innerHTML = xrAbsent && !live ? XR_SVG(false).replace(new RegExp(INK.off.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'g'), INK.absent) : XR_SVG(live);
@@ -140,12 +146,13 @@ function paint() {
   }
 }
 setInterval(() => {
-  const on = micIsOn();
-  let hot = false, muted = null;
-  try { hot = roomHears(); muted = muteReason(); } catch { }
-  if (hot !== micHot || muted !== micMuted || on !== micPaintedOn) paint();
+  let key = micKey;
+  try { const args = glyphArgs(); key = keyOf(args, micTip(args)); } catch { }
+  if (key !== micKey) paint();
   else announceIndicator();
 }, 125);
+// the sensitivity bar reads roomHears() on every frame while it shows: what it sees first, every indicator shows with it
+bus.on('mic:hears', paint);
 
 const PIN_LS = { mic: 'ew-mic-pinned', ear: 'ew-ear-pinned', xr: 'ew-xr-pinned' };
 const _pinned = { mic: true, ear: true, xr: true };
