@@ -27,6 +27,8 @@
 //   FC12 a forker who stops being an owner of the source while the copy runs gets no fork, and none is left behind
 //   FC13 a person's refused fork-copy requests count toward their act rate like any other refused request: only the
 //       server's accepted copy and the changes it caused are left out of it
+//   FC14 a world of multi-byte text (CJK, 3 bytes a character in UTF-8) forks: the copy's acts are sized in bytes, so none
+//       passes the 1 MiB a log line holds
 // @ts-nocheck
 import "../harness/fixture-ids.ts";   // fixtures seed the ids they read (R 10-17: writers never choose ids)
 import fs from "node:fs";
@@ -278,6 +280,12 @@ const TOO_BIG = { text: "z".repeat(70000) };   // over the gate's 64 KiB a value
   const after = call("create", { id: "after-13", components: { label: "y" } });
   ok(sent.every((x) => x === "rights" || x === "rate") && logged >= 1 && !after.ok && after.refused?.code === "rate",
     "FC13 refused fork-copy requests count toward the sender's act rate: after them, an ordinary create is refused rate", { sent, logged, after: after.ok ? "ok" : after.refused }); }
+
+// ---- FC14 ----
+{ const { w, call, refused } = world("fc14");
+  for (let i = 0; i < 40; i++) { now += 1000; call("create", { id: `cjk-${i}`, components: { label: "x", "example.org/note": { text: "\u5b57".repeat(21000) } } }); }
+  const { r, copy } = await fork("fc14", w);
+  ok(!refused.length && r.ok && !differences(w.state(), copy.state()).length, "FC14 a world of multi-byte text forks: no act of its copy passes the 1 MiB log line", { refused, fork: r.ok ? { acts: r.acts } : r.err }); }
 
 fs.rmSync(root, { recursive: true, force: true });
 done();

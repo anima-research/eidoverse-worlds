@@ -432,7 +432,7 @@ async function copyInto(w: Any, actor: string, st: Any, skipWorld: (k: string) =
     if (lock !== undefined) late.push({ verb: "set", args: { id, component: "lock", value: lock } });
   }
   const acts: Any[][] = []; let batch: Any[] = [], size = 0;
-  for (const q of [...reqs, ...late]) { const n = JSON.stringify(q).length; if (batch.length && size + n > CHUNK) { acts.push(batch); batch = []; size = 0; await turn(); } batch.push(q); size += n; }
+  for (const q of [...reqs, ...late]) { const n = Buffer.byteLength(JSON.stringify(q)); if (batch.length && size + n > CHUNK) { acts.push(batch); batch = []; size = 0; await turn(); } batch.push(q); size += n; }
   if (batch.length) acts.push(batch);
   for (const [i, b] of acts.entries()) {
     const r = forkCopy(w, actor, { requests: b, throughLock: true });
