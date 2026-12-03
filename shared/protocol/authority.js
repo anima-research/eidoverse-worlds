@@ -108,9 +108,10 @@ export function request(w, actor, verb, args = {}) {
       refuse("unsupported-feature", `'${verb}' belongs to the feature ${FEATURE_VERBS.get(verb)}, which this world hasn't declared`, "a world declares a feature in its genesis requires, or later by a governance requiresAdd; never after its first use");
     if (w.exists && verb !== "help" && verb !== "leave" && CTX.operator !== actor && isBanned(w, actor)) refuse("banned", `${said(actor)} is banned from this world`, "the moderator log says so; ask a moderator");
     w.changedQ = []; w.sayQ = []; w.heldQ = [];
-    if (h && w.exists) { CTX.work = { left: Infinity, until: Infinity, k: 0 }; restampEngine(w); settleSim(w); returnDue(w); CTX.work = { left: WORK_BUDGET.units, until: clockMs() + WORK_BUDGET.ms, k: 0 }; }
+    const own = !CTX.forking;
+    if (h && w.exists && own) { CTX.work = { left: Infinity, until: Infinity, k: 0 }; restampEngine(w); settleSim(w); returnDue(w); CTX.work = { left: WORK_BUDGET.units, until: clockMs() + WORK_BUDGET.ms, k: 0 }; }
     args = wire(args);
-    const minted = h && w.exists ? placeholders(w, verb, args) : null; if (minted) args = minted.args;
+    const minted = h && w.exists && own ? placeholders(w, verb, args) : null; if (minted) args = minted.args;
     const { throughLock, expect, ...plain } = args;
     if (throughLock !== undefined && typeof throughLock !== "boolean") refuse("shape", `throughLock is true or false, got ${JSON.stringify(throughLock)}`, "send throughLock: true to act through a lock you may remove");
     CTX.through = throughLock === true;
@@ -119,7 +120,7 @@ export function request(w, actor, verb, args = {}) {
     if (verb === "create" && args.place) { const b2 = validate("place", { ...args.place, id: "x" }); if (b2) { const { code, reason, fix, ...rest } = b2; refuse(code, `place: ${reason}`, fix, rest); } }
     const r = h(w, actor, args);
     if (minted && r && (r.ok || r.dry)) r.ids = minted.ids;
-    drainAll(w);
+    if (own) drainAll(w);
     if (w.presenceDirty) { w.savePresence(); w.presenceDirty = false; }
     if (r && r.refused && !r.refused.fix) r.refused.fix = verbHelp(verb) ? `help {verb: '${verb}'} shows its arguments with examples` : "help lists every verb";
     if (r && r.refused) noteCode(r.refused.code);
@@ -140,10 +141,10 @@ const REF_KEYS = new Set(["id", "to", "on", "beside", "hang", "against", "near",
 const REF_LISTS = new Set(["targets", "marks", "ids", "refs"]);
 function placeholders(w, verb, args) {
   const creates = verb === "create" ? [[null, args]]
-    : (verb === "batch" || verb === "fork-copy") && Array.isArray(args?.requests) ? args.requests.map((o, i) => [i, o && o.verb === "create" && o.args && typeof o.args === "object" ? o.args : null]).filter(([, a]) => a) : [];
+    : verb === "batch" && Array.isArray(args?.requests) ? args.requests.map((o, i) => [i, o && o.verb === "create" && o.args && typeof o.args === "object" ? o.args : null]).filter(([, a]) => a) : [];
   const at = (i) => (i === null ? "" : `batch request ${i}: `);
   const no = (reason, fix) => { try { refuse("shape", reason, fix); } catch (e) { UNLOGGED_REFUSALS.add(e); throw e; } };
-  const keep = CTX.forking || FIXTURE_IDS; const ids = {};
+  const keep = FIXTURE_IDS; const ids = {};
   const anyPh = creates.some(([, a]) => isPlaceholder(a.id));
   for (const [i, a] of creates) { if (a.id === undefined || a.id === null) continue;
     if (isPlaceholder(a.id)) { if (a.id in ids) no(`${at(i)}the placeholder '${a.id}' is defined twice in one request`, `each placeholder names one new thing: give the other create its own ('${a.id}-2'), and refer to either by its name elsewhere in the request`); ids[a.id] = null; continue; }
@@ -242,8 +243,8 @@ const VERBS = {
 };
 /** Every verb the authority answers (VERBSPEC must have a row for each: scars-check's verb-row check). */
 export const VERB_NAMES = Object.freeze(Object.keys(VERBS));
-/** The fork's copy acts (server/worldlog.ts copyInto): the batch request, logged as verb fork-copy. */
-export function forkCopy(w, actor, args) { CTX.forking = true; try { return request(w, actor, "fork-copy", args); } finally { CTX.forking = false; } }
+/** Sends one act of a fork's copy (server/worldlog.ts copyInto), as create, set and delete requests. It is logged as the verb fork-copy. */
+export function forkCopy(w, actor, args) { const prev = CTX.forking; CTX.forking = true; try { return request(w, actor, "fork-copy", args); } finally { CTX.forking = prev; } }
 /** A server operator's recorded repair. NARROW: set / delete of @world's door components (roles:<id>, access,
  *  default-role, role-defs) and unban; everything else is refused before the authority is entered.
  *  RECORDED: the act is the operator's own, its body carries `operator: true`. Not god mode: shape, value, roles and

@@ -27,7 +27,7 @@ const opt = (k: string) => { const i = argv.indexOf(`--${k}`); return i >= 0 ? a
 // [name, file under shared/, find, replace, rows]
 const MUTANTS: [string, string, string, string, string[]][] = [
   ["a delete clears script scopes again", "protocol/authority/followups.js", "baseOf(k) === \"script\" || ", "", ["H1"]],
-  ["a fork's copy stamps model-hash", "protocol/authority/followups.js", "if (!ids.size || CTX.forking) return ops;", "if (!ids.size) return ops;", ["H2"]],
+  ["a fork's copy runs the follow-ups (model-hash stamped)", "protocol/authority/writes.js", "const ops = verb === \"fork-copy\" ? build(ctx) : ", "const ops = false ? build(ctx) : ", ["H2"]],
   ["ref clears admitted on the deleter's rights", "protocol/authority/gate.js", "const fu = raw[FOLLOW_UP] === true;", "const fu = false;", ["R1", "R2", "R3", "R4"]],
   ["undo's ref restores on the undoer's rights", "protocol/authority/undo.js", "const g = setOp(id, comp, nv); g[FOLLOW_UP] = true;", "const g = setOp(id, comp, nv);", ["R4"]],
   ["enter records who", "protocol/authority/scriptrun.js", "const anon = ANON_EVENTS.has(ev.on) || (GRIP_EVENTS.has(ev.on) && ev.seq === undefined);", "const anon = false;", ["P1", "P2"]],

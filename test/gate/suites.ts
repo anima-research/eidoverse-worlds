@@ -219,6 +219,7 @@ export const SUITES: [string, string, number][] = [ // name, file, tail lines to
   ["config-env", "server/config-env-test.ts", 1], // env numbers are validated (limits.ts envNumber): unset, junk and out-of-range fall back
   ["identity", "protocol/identity-check.ts", 1], // who a joiner is: C1-C3, H1, H3-H5 (security review 10-06), one identity per account
   ["fork-reset", "protocol/fork-reset-check.ts", 1],
+  ["fork-copy", "protocol/fork-copy-check.ts", 1], // a fork copies its source's state and never re-authors it: a world holding anything the authority stamps or fills in on a write forks, and equals its source
   ["simckpt", "protocol/simckpt-check.ts", 1],   // periodic sim checkpoints (SIM_CHECKPOINT_EVERY): a physics world without launches still bounds its boot's engine replay; purges and audits as before
   ["statecache", "protocol/statecache-check.ts", 1], // the derived fold cache (server/statecache.ts): a boot folds only the tail, any doubt at boot folds from genesis, a background re-derive checks it (one that can't run keeps the cache and says so)
   ["foldparity", "protocol/foldparity-check.ts", 1], // the fold cache's views (server/foldviews.ts): a boot reads only genesis and the tail, and every reader answers as a whole-log boot

@@ -1,7 +1,7 @@
 // test/protocol/fork-reset-check.ts — world fork and reset, against a real sequencer (scratch port and WORLDS_DIR).
 // usage: BUN_RUNTIME_TRANSPILER_CACHE_PATH=0 bun test/protocol/fork-reset-check.ts
 //   FK  fork: owner-only; a NEW world (its own id) whose founding act names the source {world, name, head}; the copy's
-//       things and @world equal the source's (aside: about keeps only its title, and the forker's own role is the founding act's {role: owner}); roles travel; chat does not; bad/taken names refused
+//       things and @world equal the source's (aside: the forker's own role is the founding act's {role: owner}); roles travel; chat does not; bad/taken names refused
 //   RS  reset: owner-only and name-confirmed; the old log is archived beside it; a fresh genesis whose founding act
 //       names the world it replaced; every owner is still an owner; the people present are told
 //   FD  found (ship list 10-07): a signed-in person founds a new, empty world they own, through the authority's founding act;
@@ -65,6 +65,7 @@ for (const r of [
   // its seat: a socket child with a station (a socket is an entity of its own: PLAN-sockets-entities)
   await ann.req("create", { id: "chair1-seat", components: { parent: { to: "chair1" }, transform: { pos: [0, 0.45, 0], q: [0, 0, 0, 1], scale: [1, 1, 1] }, socket: { name: "seat" }, station: { action: "sit" } } }),
   await ann.req("say", { text: "a private chat line from before the copy" }),
+  await ann.req("set", { id: "@world", component: "about", value: { name: "src", text: "a world worth copying" } }),
   await ann.req("sky", { hours: 18, rate: 1 }),   // the act stamps sky.ts, which a writer may never set (review of #260, server I36)
 ]) ok(r.ok, "(setup) the source world takes it", r.refused);
 // a scripted bell: scripts travel with a fork (their source blobs too) and keep working there
@@ -89,11 +90,12 @@ ok(fk?.type === "world-forked" && fk.to === "copy", "FK3 the owner copies it", f
   const f = founding("copy"); const srcGen = logOf("src")[0];
   ok(cp.worldId && cp.worldId !== fold(logOf("src")).worldId, "FK4 the copy is a NEW world (its own genesis, its own id)", [cp.worldId]);
   ok(f?.body?.args?.from?.world === fold(logOf("src")).worldId && f.body.args.from.name === "src" && /^[0-9a-f]{64}$/.test(f.body.args.from.head), "FK4 its founding act names where it came from {world, name, head}", f?.body);
-  const a = thingsOf(src), b = thingsOf(cp); delete a["@world"].about; delete b["@world"].about;
+  const a = thingsOf(src), b = thingsOf(cp);
   ok(JSON.stringify(Object.keys(a).sort()) === JSON.stringify(Object.keys(b).sort()) && ["table1", "lamp1", "chair1", "chair1-seat"].map((n) => IDS.of(n)).every((id) => a[id] !== undefined && canon(a[id]) === canon(b[id])),
     "FK5 every thing is copied (the same ids), and these component for component: the parent, the locked child, the spot light, the chair's socket child", [Object.keys(b)]);
   ok(b["@world"][`roles:${bobId}`]?.role === "builder" && b["@world"]["default-role"]?.role === "member", "FK5 roles and the default role travel", b["@world"]);
   ok(Number.isFinite(b["@world"].sky?.ts) && canon(a["@world"].sky) === canon(b["@world"].sky), "FK5b a sky an act stamped travels as it stands, its stamped ts with it", [a["@world"].sky, b["@world"].sky]);
+  ok(a["@world"].about?.text === "a world worth copying" && canon(a["@world"].about) === canon(b["@world"].about), "FK5c the world's about travels as it stands, its blurb with it", [a["@world"].about, b["@world"].about]);
   ok(!logOf("copy").some((e) => e.kind === "say"), "FK6 chat does not travel (the source's log stays the record)");
   // review 10-07 H5: the fork's genesis names its parent {world, seq, head} (part of its id: the merge base), and the acts
   // that copied the parent are marked, so a reader tells inherited things from births

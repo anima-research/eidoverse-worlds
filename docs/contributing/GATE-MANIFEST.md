@@ -398,6 +398,7 @@ time.
 | heightmap-route | main | `test/server/heightmap-route-test.ts` | bun | 1.2 s | 180 s |
 | config-env | main | `test/server/config-env-test.ts` | bun | 0.2 s | 180 s |
 | fork-reset | main | `test/protocol/fork-reset-check.ts` | bun | 6 s | 180 s |
+| fork-copy | main | `test/protocol/fork-copy-check.ts` | bun | 3.4 s | 180 s |
 | simckpt | main | `test/protocol/simckpt-check.ts` | python3 + cryptography | ? | 300 s |
 | statecache | main | `test/protocol/statecache-check.ts` | bun | ? | 300 s |
 | foldparity | main | `test/protocol/foldparity-check.ts` | bun | ? | 300 s |
