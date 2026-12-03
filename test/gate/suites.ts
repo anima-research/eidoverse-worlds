@@ -78,6 +78,7 @@ export const SUITES: [string, string, number][] = [ // name, file, tail lines to
   ["fp-view", "client/fp-view-test.ts", 1], // the first-person eye and exclusion contract (#75)
   ["reachwire", "shared/reachwire-test.ts", 1], // the reach descriptor grammar and its event edges
   ["reach", "shared/reach-test.ts", 1], // two-bone IK geometry: no rig, no renderer, no server
+  ["landmarks", "client/landmarks-test.ts", 1], // contact landmarks from real raycasts; the palm anchor lands a reach within 5 mm on the library's rigs
   ["reachlive", "client/reachlive-test.ts", 1], // the reach solver on real bone nodes of the library's rigs and a VRM 0.x stand-in: hand on target, limits, no self-intersection
   ["text", "shared/text-test.ts", 1], // shared/text.js directionOf: a paragraph's direction is its first strong character's, R/AL exactly, L a letter (the neutrals, numbers and marks between are skipped: G2-082, #377); one with none keeps the direction before it
   ["posture-tiles", "client/posture-tiles-test.ts", 1], // the action bar's posture tiles drive controller.js sitHere/standUp/getPosture
