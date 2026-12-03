@@ -41,8 +41,8 @@ export function paintGround(body) {
       if (!full) { flashHint('nothing to grow: this ground palette has no plantings'); return; }
       const have = inFlight.at(-1) ?? state.st?.grass;
       let args = full;
-      if (dial && have && !have.clear) {
-        args = dial === 'plant' ? { ...have, ...full } : { ...have };
+      if (dial && dial !== 'plant' && have && !have.clear) {
+        args = { ...have };
         const key = { height: 'height', density: 'density', tint: 'color' }[dial];
         if (key && key in full) args[key] = full[key];
         else if (dial === 'tint' && isBlade()) delete args.color;

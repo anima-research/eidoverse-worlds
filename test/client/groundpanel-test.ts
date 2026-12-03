@@ -196,4 +196,11 @@ const MEADOW = { species: "grass", width: 90, depth: 80, center: [0, 0], height:
   check("#440 7: picking the meadow tint (its grass colour is none) on straw grass takes the straw off and keeps the rest",
     grassOut().length === 1 && !("color" in back) && back.species === "grass" && back.density === 1 && back.width === 90, JSON.stringify(grassOut()));
   b.remove(); world.st = { entities: {} }; }
+{ // #440 6: a plant pick plants the new planting whole
+  const b = await openR({ preset: "mojave", width: 90, depth: 80, center: [0, 0], density: 1 });
+  pickR(b, "plant", "meadow"); await settle();
+  const planted = grassOut()[0] ?? {};
+  check("#440 6: a meadow pick on a Mojave field plants meadow, with no preset left in the bag",
+    grassOut().length === 1 && planted.species === "grass" && !("preset" in planted), JSON.stringify(grassOut()));
+  b.remove(); world.st = { entities: {} }; }
 S.done();
