@@ -15,6 +15,7 @@
  *
  * Each case asks standOn for the ground just above where the stretched top is
  * drawn, so it answers that top or, if the stretch was lost, something lower.
+ * An open door is held the same way: where its swing draws it, not where it was shut.
  */
 import { WorldAgent } from "../../mcpl/agent.ts";
 import { noWorldUrl } from "../harness/no-world.ts";
@@ -203,6 +204,61 @@ console.log("a summary's floors");
   const g2 = groundAt(60, 0.85, 0);
   check("...and one stretched past its certification in height abstains, as unmirrored", near(g2, 0), String(g2));
   ag.ground.dropSupport("rubble2");
+}
+
+console.log("an open door");
+{
+  // a 1 × 2 × 0.4 m door at x 80 hinged on its -X edge. Shut it spans x 79.5–80.5 at z 0; open a quarter turn about the
+  // hinge it stands at (79.5, 0, -0.5) turned π/2, spanning x 79.3–79.7 and z -1–0, as the browser draws and fits it
+  const ag: any = new WorldAgent({ name: "visitor", world: "w", url: noWorldUrl() });
+  ag.ground.geomFor = async () => ({ bbox: { min: [-0.5, 0, -0.2], max: [0.5, 2, 0.2], size: [1, 2, 0.4] } });
+  ag.ground.meshFor = async () => null;
+  const door = (open: boolean) => ({ id: "door", model: "zz/door.glb", kind: "thing", pos: [80, 0, 0], yaw: 0, actor: "x", pivot: { pos: [-0.5, 0, 0] }, openable: { open, angle: Math.PI / 2 } });
+  ag.entities.set("door", door(true));
+  await ag.ground.syncSupport("door");
+  let g: number | null = null;
+  await tryUntil("the ground over the open leaf reads 2 m", () => near(g = groundAt(79.5, 2.05, -0.8), 2), { ms: 500, step: 10 });
+  check("an open door's support stands where it swung to", near(g, 2), String(g));
+  const was = groundAt(80.3, 2.05, 0);
+  check("...and nothing stands where it was shut", near(was, 0), String(was));
+  ag.ground.dropSupport("door");
+  ag.entities.set("door", { ...door(true), openable: { open: true, angle: Math.PI / 2, part: "" } });
+  await ag.ground.syncSupport("door");
+  let gb: number | null = null;
+  await tryUntil("the ground over the open leaf reads 2 m", () => near(gb = groundAt(79.5, 2.05, -0.8), 2), { ms: 500, step: 10 });
+  const wasB = groundAt(80.3, 2.05, 0);
+  check("an open door with an empty part name swings whole, as the browser reads it", near(gb, 2) && near(wasB, 0), `leaf ${gb}, shut spot ${wasB}`);
+  ag.ground.dropSupport("door");
+  ag.entities.set("door", door(false));
+  await ag.ground.syncSupport("door");
+  const shutFit = await tryUntil("the ground over the shut door reads 2 m", () => near(groundAt(80.3, 2.05, 0), 2), { ms: 500, step: 10 });
+  const shutLeaf = groundAt(79.5, 2.05, -0.8);
+  check("setup: the shut door's support stands where it is shut before it opens", !!shutFit && near(shutLeaf, 0), `shut spot ${groundAt(80.3, 2.05, 0)}, leaf ${shutLeaf}`);
+  const prev = ag.entities.get("door");
+  ag.entities.set("door", door(true));
+  ag.onThingChange({ id: "door", what: "comp", comp: "openable" }, prev, true, "x", 0);
+  let g2: number | null = null;
+  await tryUntil("the ground over the opened leaf reads 2 m", () => near(g2 = groundAt(79.5, 2.05, -0.8), 2), { ms: 1000, step: 10 });
+  const left = groundAt(80.3, 2.05, 0);
+  check("a door opened while the agent watches moves its support with it", near(g2, 2) && near(left, 0), `leaf ${g2}, shut spot ${left}`);
+  // its hinge moved to the +X edge, the open door stands at (80.5, 0, 0.5): x 80.3–80.7, z 0–1
+  const hinged = ag.entities.get("door");
+  ag.entities.set("door", { ...hinged, pivot: { pos: [0.5, 0, 0] } });
+  ag.onThingChange({ id: "door", what: "comp", comp: "pivot" }, hinged, true, "x", 0);
+  let g3: number | null = null;
+  await tryUntil("the ground over the rehinged leaf reads 2 m", () => near(g3 = groundAt(80.5, 2.05, 0.8), 2), { ms: 1000, step: 10 });
+  const old = groundAt(79.5, 2.05, -0.8);
+  check("an open door whose hinge moves refits its support at the new swing", near(g3, 2) && near(old, 0), `new leaf ${g3}, old leaf ${old}`);
+  // its pivot deleted, it turns about its origin: (80, 0, 0), x 79.8–80.2, z -0.5–0.5
+  const rehinged = ag.entities.get("door");
+  const { pivot: _gone, ...unpivoted } = rehinged;
+  ag.entities.set("door", unpivoted);
+  ag.onThingChange({ id: "door", what: "comp", comp: "pivot" }, rehinged, true, "x", 0);
+  let g4: number | null = null;
+  await tryUntil("the ground over the unpivoted leaf reads 2 m", () => near(g4 = groundAt(80, 2.05, 0.4), 2), { ms: 1000, step: 10 });
+  const stale = groundAt(80.5, 2.05, 0.8);
+  check("...and one whose pivot is deleted refits it about its origin", near(g4, 2) && near(stale, 0), `origin leaf ${g4}, last leaf ${stale}`);
+  ag.ground.dropSupport("door");
 }
 
 console.log(failures ? `\x1b[31m${failures} failed\x1b[0m` : "\x1b[32mall checks passed\x1b[0m");

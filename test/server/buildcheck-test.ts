@@ -54,6 +54,8 @@ try {
   const narrow = await run("narrow", without(isFront, [-3, FLOOR, 2.8, -0.15, 6.3, 3], [0.15, FLOOR, 2.8, 3, 6.3, 3], [-0.15, 2.4, 2.8, 0.15, 6.3, 3]));
   check("a 0.3m doorway: the inside is reachable only through a passage narrower than a body, and it says where",
     kinds(narrow).includes("narrow") && narrow.warnings.some((w: any) => w.kind === "narrow" && Math.abs(w.at[0]) < 0.5 && w.at[2] > 2.2 && w.at[2] < 3.6), say(narrow));
+  { const need = Number(/passage narrower than ([\d.]+)m/.exec(narrow.warnings.find((w: any) => w.kind === "narrow")?.message ?? "")?.[1]);
+    check("G3-079 the narrow warning's stated clearance sits between the door it refuses (0.3m) and one that fits (0.4m, buildcheck-route's)", need >= 0.3 && need < 0.4, say(narrow)); }
 
   // overhanging the top FOUR treads: certainly cut off. (The mover's step is 0.8 m, so a body on the tread below a two- or
   // three-tread overhang steps straight up onto it; four leaves the slab's top 0.94 m above the last tread a body can

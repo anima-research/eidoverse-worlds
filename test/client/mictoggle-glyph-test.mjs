@@ -53,9 +53,10 @@ room = 0.5; await tryUntil('the gate opens for a loud room', () => gold() && ms.
 t('glyph IS gold when the gate is open', gold() === true && ms.micGateInfo().speaking === true);
 // hold the clock inside the hang, so a loaded host can't run the row past it
 const realNow = Date.now, held = Date.now(); Date.now = () => held;
+const realPerf = performance.now.bind(performance), heldPerf = performance.now(); performance.now = () => heldPerf;
 room = 0.01; await pause('back under the line (and under the old 0.02), the clock held inside the hang: three glyph polls', 400);
 t('glyph stays gold through the hang (it follows the gate, not a level)', gold() === true && ms.micGateInfo().speaking === true);
-Date.now = realNow;
+Date.now = realNow; performance.now = realPerf;
 await until('the hang ends once the clock runs again', () => !ms.micGateInfo().speaking);
 
 vc.setPttMode(true); room = 0.5; await pause('PTT key up: a loud room has had time to turn it gold', 400);

@@ -6,8 +6,9 @@
 // serves) and steps its feet the way client/lib/player/controller.js steps a
 // person's. This checks:
 //   1. collisionTriangles: node transforms applied, orphans excluded, and a
-//      draco-compressed copy (what /library usually serves) decodes to as
-//      many triangles over the same height (count and y extent, not each vertex);
+//      draco-compressed copy (what /library usually serves) decodes so each
+//      triangle's vertices lie within 1 cm of a distinct uncompressed
+//      triangle's (winding not compared);
 //   2. against an isolated sequencer, a real WorldAgent in a two-storey
 //      building — standing on a raised floor, climbing a stair to the upper
 //      floor and back down, staying downstairs under the upper floor,
@@ -43,11 +44,21 @@ console.log("collisionTriangles:");
     Math.abs(mn[1] - 2) < 1e-6 && Math.abs(mx[1] - 8.3) < 1e-6 && Math.abs(mn[0] + 2.5) < 1e-6 && Math.abs(mx[0] - 3.5) < 1e-6,
     `y ${mn[1]}..${mx[1]}`);
   check("leaves out mesh nodes no scene reaches", mx[0] < 10, `max x ${mx[0]}`);
-  const dr = await collisionTriangles(await buildGlb(boxes, { draco: true }));
-  const [dmn, dmx] = dr ? bounds(dr.positions) : [[NaN], [NaN]];
-  check("decodes a draco-compressed copy to as many triangles over the same height",
-    !!dr && dr.indices.length === raw!.indices.length && Math.abs(dmn[1]) < 0.01 && Math.abs(dmx[1] - 6.3) < 0.01,
-    dr ? `${dr.indices.length / 3} tris, y ${dmn[1]}..${dmx[1]}` : "null");
+  const plain = await collisionTriangles(await buildGlb(boxes)), dr = await collisionTriangles(await buildGlb(boxes, { draco: true }));
+  const tris = (m: { positions: Float32Array; indices: Uint32Array }) => Array.from({ length: m.indices.length / 3 }, (_, t) =>
+    [0, 1, 2].map((k) => Array.from(m.positions.subarray(m.indices[3 * t + k] * 3, m.indices[3 * t + k] * 3 + 3))));
+  const unmatched = (a: number[][][], b: number[][][]) => {
+    const used = new Set<number>();
+    return a.filter((ta) => {
+      const j = b.findIndex((tb, i) => !used.has(i) && ta.every((v) => tb.some((w) => Math.hypot(v[0] - w[0], v[1] - w[1], v[2] - w[2]) < 0.01)));
+      if (j >= 0) used.add(j);
+      return j < 0;
+    });
+  };
+  const missed = dr && plain ? unmatched(tris(dr), tris(plain)) : null;
+  check("decodes a draco-compressed copy so each triangle's vertices lie within 1 cm of a distinct uncompressed triangle's (winding not compared)",
+    !!missed && dr!.indices.length === plain!.indices.length && missed.length === 0,
+    missed ? `${dr!.indices.length / 3} tris (uncompressed ${plain!.indices.length / 3}), ${missed.length} unmatched, first ${JSON.stringify(missed[0])}` : "null");
   check("answers null for bytes that are not a GLB", (await collisionTriangles(new Uint8Array([1, 2, 3]))) === null);
   {
     // a second scene the browser never shows: its wall must not become solid
@@ -129,6 +140,8 @@ try {
   check("climbs the stair to the upper floor", await walk(2.2, -2.4, gy + UPPER) && near(a.pos.y, gy + UPPER), `y ${a.pos.y.toFixed(3)} want ${(gy + UPPER).toFixed(3)}`);
   check("walks across the upper floor, still upstairs", await walk(0, -2.4) && near(a.pos.y, gy + UPPER), `y ${a.pos.y.toFixed(3)}`);
   a.setPosture("idle");
+  { let ticks = 0; const tick = a.tick; a.tick = () => { ticks++; tick.call(a); };
+    await until("ten ticks standing still", () => ticks >= 10, { ms: 5000, step: 10 }); delete a.tick; }
   check("standing still upstairs does not drop it to the ground floor", near(a.pos.y, gy + UPPER), `y ${a.pos.y.toFixed(3)}`);
   // a seat is a socket child of the tower (its station's anim is the pose)
   await a.request("create", { id: "$bench", components: { parent: { to: sceneId(a, "tower") }, transform: { pos: [-0.8, UPPER + 0.45, -2.4], q: [0, 0, 0, 1], scale: [1, 1, 1] }, socket: { name: "bench" }, station: { anim: "sitchair" } } });
@@ -240,7 +253,7 @@ try {
   console.log("\nwalking while a placed thing's shape is still loading:");
   {
     const { forgetMeshCache } = await import("../../mcpl/agent.ts");
-    // a closed pen 2m across, its model download held up 2.5s: there is no
+    // a closed pen 2m across, its model download held up until the walk is asked: there is no
     // way into it, so a walk planned against it is refused — and one planned
     // before it exists here walks straight in
     const penGlb = await buildGlb([
@@ -252,9 +265,11 @@ try {
     const wallHex = new Bun.CryptoHasher("sha256").update(penGlb as any).digest("hex");
     const isWallFetch = (u: string) => u.includes(`/library/${wallLib}`) || (u.includes("/library/") && u.includes(wallHex));
     const realFetch = globalThis.fetch;
-    let delayed = 0;
+    let delayed = 0, release = () => {}, held = Promise.resolve();
+    const hold = () => { held = new Promise<void>((r) => { release = r; }); };
+    const downloading = () => until("the pen's shape is downloading", () => delayed > 0 && a.ground.supportPending.size > 0, { ms: 10_000, step: 10 });
     globalThis.fetch = (async (u: any, o?: any) => {
-      if (isWallFetch(String(u))) { delayed++; await pause("the pen's model download, held up", 2500); }
+      if (isWallFetch(String(u))) { delayed++; await held; }
       return realFetch(u, o);
     }) as typeof fetch;
     try {
@@ -262,29 +277,35 @@ try {
       const there = await walk(-6, 0) && await walk(-6, 10) && await walk(19, 10);
       check("(at the test ground, x 19)", there && Math.abs(a.pos.x - 19) < 0.15, `at (${a.pos.x.toFixed(2)}, ${a.pos.z.toFixed(2)})`);
       const wy = a.heightAt(20, 10);
+      hold();
       await legacyVerb(a, "spawn", { id: "wall", lib: wallLib, pos: [21, wy, 10], yaw: 0, collide: "mesh" });
       await tryUntil("the agent holds the wall", () => a.entities.get(sceneId(a, "wall")), { ms: 1000, step: 25 });
-      const crossed = await walk(21, 10);
+      const wallId = sceneId(a, "wall"), penFitted = () => supportShape(`${a.world}/${wallId}`);
+      await downloading();
+      const crossing = walk(21, 10); release();
+      const crossed = await crossing, penFit = penFitted();
       check("a pen spawned just now, its shape still downloading: a walk into it waits for it, then is refused — never passes through its wall",
         // (the protocol merge: the authority walks this body too, and its own solids stop a walk at the pen's wall either
         // way — so the walk must be refused by its PLAN, before a step, from the pen's fitted shape: the barrier's work)
-        !crossed && a.pos.x > 19 - 0.15 && a.pos.x < 19.9 && delayed > 0 && /no walkable way|nowhere to stand|still loading/.test(a.walkRefusal ?? "") && !a.lastWalkRefusal,
-        `ended at x ${a.pos.x.toFixed(2)}, ${delayed} delayed fetch(es), plan: ${a.walkRefusal}, authority: ${JSON.stringify(a.lastWalkRefusal)}`);
+        !crossed && a.pos.x > 19 - 0.15 && a.pos.x < 19.9 && delayed > 0 && penFit === "exact" && /no walkable way|nowhere to stand/.test(a.walkRefusal ?? "") && !a.lastWalkRefusal,
+        `ended at x ${a.pos.x.toFixed(2)}, ${delayed} delayed fetch(es), pen: ${penFit}, plan: ${a.walkRefusal}, authority: ${JSON.stringify(a.lastWalkRefusal)}`);
 
       // a cold join: a body that left beside the wall comes back, and its
       // first walk is through the wall while the wall's shape is downloading
       await poseLanded();
       await leave();
       forgetMeshCache();
-      delayed = 0;
+      delayed = 0; hold();
       a = new WorldAgent({ name: "walker", world: "meshcollide", url: URL_, tickEveryMs: trackTicks() });
       await a.connect();
+      await downloading();
       const pending = a.ground.supportPending.size, from = a.pos.x;
-      const back = await walk(21, 10);
+      const going = walk(21, 10); release();
+      const back = await going, penBack = penFitted();
       check("rejoining beside it and walking into it at once: refused too",
-        Math.abs(from - 19.3) < 0.7 && !back && a.pos.x < 19.9 && delayed > 0 && /no walkable way|nowhere to stand|still loading/.test(a.walkRefusal ?? "") && !a.lastWalkRefusal,
-        `ended at x ${a.pos.x.toFixed(2)}, ${pending} syncs pending at the first walk, ${delayed} delayed, plan: ${a.walkRefusal}, authority: ${JSON.stringify(a.lastWalkRefusal)}`);
-    } finally { globalThis.fetch = realFetch; }
+        Math.abs(from - 19.3) < 0.7 && !back && a.pos.x < 19.9 && delayed > 0 && penBack === "exact" && /no walkable way|nowhere to stand/.test(a.walkRefusal ?? "") && !a.lastWalkRefusal,
+        `ended at x ${a.pos.x.toFixed(2)}, ${pending} syncs pending at the first walk, ${delayed} delayed, pen: ${penBack}, plan: ${a.walkRefusal}, authority: ${JSON.stringify(a.lastWalkRefusal)}`);
+    } finally { release(); globalThis.fetch = realFetch; }
   }
   // M-hold: a walk never strides while a join holds the feet (feetSettling: the tick moves x and z without the collider
   // step, agent.ts). At 6eedbd7bc the hold waited on a 429's retry and the walk's gate didn't, so a walk asked at once

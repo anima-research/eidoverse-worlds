@@ -421,18 +421,22 @@ function parentsFirst(st: Any): string[] {
 }
 function copyInto(w: Any, actor: string, st: Any, skipWorld: (k: string) => boolean) {
   const reqs: Any[] = [], late: Any[] = [];
-  for (const [k, v] of Object.entries<Any>(st.entities["@world"]?.c ?? {})) if (!skipWorld(k)) reqs.push({ verb: "set", args: { id: "@world", component: k, value: v } });
+  const held = st.entities["@world"]?.c ?? {};
+  for (const [k, v] of Object.entries<Any>(held)) if (!skipWorld(k)) reqs.push({ verb: "set", args: { id: "@world", component: k, value: v } });
+  for (const k of Object.keys(w.state().entities["@world"]?.c ?? {})) if (!skipWorld(k) && !Object.hasOwn(held, k)) reqs.push({ verb: "delete", args: { id: "@world", component: k } });
   for (const id of parentsFirst(st)) {
     const { model, lock, ...comps } = st.entities[id].c;
     reqs.push({ verb: "create", args: { id, ...(model !== undefined ? { model } : {}), components: comps } });
     if (lock !== undefined) late.push({ verb: "set", args: { id, component: "lock", value: lock } });
   }
-  const all = [...reqs, ...late]; let batch: Any[] = [], size = 0, acts = 0;
-  const flush = () => { if (!batch.length) return; const r = forkCopy(w, actor, { requests: batch, throughLock: true });
-    if (!r.ok) throw new Error(`the copy was refused at ${JSON.stringify(batch[r.refused?.index ?? 0]?.args?.id ?? "?")}: ${r.refused?.code} ${r.refused?.reason}`); acts++; batch = []; size = 0; };
-  for (const q of all) { const n = JSON.stringify(q).length; if (size + n > 400_000) flush(); batch.push(q); size += n; }
-  flush();
-  return acts;
+  const acts: Any[][] = []; let batch: Any[] = [], size = 0;
+  for (const q of [...reqs, ...late]) { const n = JSON.stringify(q).length; if (batch.length && size + n > 400_000) { acts.push(batch); batch = []; size = 0; } batch.push(q); size += n; }
+  if (batch.length) acts.push(batch);
+  acts.forEach((b, i) => { const r = forkCopy(w, actor, { requests: b, throughLock: true });
+    if (r.ok) return;
+    const first = b[0]?.args?.id;
+    throw new Error(`the fork failed at step ${i + 1} of ${acts.length}${first !== "@world" && first !== undefined ? ` (starting at ${JSON.stringify(first)})` : ""}, and no fork was created. ${r.refused?.code}: ${r.refused?.reason}`); });
+  return acts.length;
 }
 const canonOf = (st: Any, skipWorld: (k: string) => boolean) => JSON.stringify(Object.keys(st.entities).sort().map((id) => [id,
   Object.keys(st.entities[id].c).filter((k) => id !== "@world" || !skipWorld(k)).sort().map((k) => [k, st.entities[id].c[k]])]));
@@ -457,7 +461,7 @@ export function forkWorld(src: WorldLog, to: string, forker: string): { ok: true
     const at = src.live.entries.length - 1;   // genesis.parent {world, seq, head}: the merge base (PROTOCOL §13)
     const r0 = authorityRequest(w, forker, "create-world", { title, from: { world: src.live.worldId, name: src.name, seq: at, head: src.live.headAt(at) } });
     if (!r0.ok) throw new Error(`founding refused: ${r0.refused?.reason}`);
-    const skip = (k: string) => k === "about" || k === `roles:${forker}`;
+    const skip = (k: string) => k === `roles:${forker}`;
     const acts = copyInto(w, forker, st, skip);
     const back = w.state();
     if (canonOf(back, skip) !== canonOf(st, skip)) throw new Error("the copy doesn't match the source (nothing was kept)");

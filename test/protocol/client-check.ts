@@ -42,9 +42,6 @@ import { helloOf } from '../../shared/protocol/hello.js';
 const IDS = idAliases();
 const NAMES = ["cup", "tbl", "plinth", "pebble", "pv", "pt", "ststool", "ststool-seat", "bell", "msa", "msb", "msc", "msd", "mse", "hphull", "hphull-helm", "clrung"];
 const { cdp, evalJson: evalRaw, cleanup, die, BASE, SCRATCH } = await scratchBench("client", {
-  // one page drives a whole editing session on ONE connection; the meter is checked elsewhere (scale-check), so here its time cap
-  // is the operator knob for a slower host (server/readmeter.ts), not a test subject (unscaled, Windows CI ran over it and HT8 + GR1 were refused)
-  serverEnv: { EIDO_METER_SCALE: "3" },
   prepare: (scratch) => {
     worldsDir = path.join(scratch, "worlds"); fs.mkdirSync(worldsDir, { recursive: true });
     const r = Bun.spawnSync(["bun", "tools/world.ts", "found", WORLD, "--owner", ME, "--title", "client check"], { cwd: ENGINE, env: { ...process.env, WORLDS_DIR: worldsDir, BUN_RUNTIME_TRANSPILER_CACHE_PATH: "0" } });
@@ -506,8 +503,10 @@ try {
   check("I3 …placed by names who made it (the authority's inspect, as an agent asks it)", await waitFor(`[...${insp}.querySelectorAll('.sp-row')].some((r) => r.querySelector('.sp-label')?.textContent === 'placed by' && r.textContent.includes('bob'))`), await evalJson(`[...${insp}.querySelectorAll('.sp-row')].map((r) => r.textContent).slice(0, 5)`));
   // R 10-17 20:34: no 'world' row; the distance rides the Transform card's title line, dim ("Transform · 12 m away"), and follows you
   { const tf = `[...${insp}.querySelectorAll('.sp-group')].find((b) => b.querySelector('.sp-group-name')?.textContent.startsWith('Transform'))`;
-    const want = await evalJson(`Promise.all([import('/lib/world.js'), import('/lib/player/controller.js')]).then(([w, c]) => { const o = w.entities.get('pebble'); return Math.round(o.getWorldPosition(new o.position.constructor()).distanceTo(c.myState.pos)); })`);
-    const head = await evalJson(`(() => { const b = ${tf}; const s = b?.querySelector('.sp-group-sub'); return b ? { sub: s?.textContent ?? null, op: s ? getComputedStyle(s).opacity : null, tip: s?.title ?? '' } : null; })()`);
+    const read = () => evalJson(`Promise.all([import('/lib/world.js'), import('/lib/player/controller.js')]).then(([w, c]) => { const o = w.entities.get('pebble'), b = ${tf}, s = b?.querySelector('.sp-group-sub');
+      return { want: Math.round(o.getWorldPosition(new o.position.constructor()).distanceTo(c.myState.pos)), head: b ? { sub: s?.textContent ?? null, op: s ? getComputedStyle(s).opacity : null, tip: s?.title ?? '' } : null }; })`);
+    let last: any = null;
+    const { want, head } = (await tryUntil("the Transform card's distance agrees with mine", async () => { last = await read(); return last?.head?.sub === ` · ${last.want} m away` ? last : null; })) ?? last ?? {};
     check("I3b no 'world' row; the Transform card's title line carries the distance, dim ('Transform · N m away'), its world coordinates on hover", !labels?.includes("world") && head?.sub === ` · ${want} m away` && Number(head?.op) < 1 && /world at \(/.test(head?.tip), { want, head, labels }); }
   // R 10-17 20:36: "clicks go through" left the Inspector's header for Attributes, beside the selection layer
   { const attrLabels = await evalJson(`[...document.querySelector('[data-frame="attributes"]').querySelectorAll('.sp-row .sp-label')].map((l) => l.textContent)`);

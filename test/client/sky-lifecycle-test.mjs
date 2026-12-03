@@ -8,30 +8,34 @@
 // it composes run for real: sky_swapchain (one swap at a time, latest wins), sky_bakelock (one bake at a time, the
 // post-bake step inside the lock), shared/forecast.
 //
-// "The live march is visible in the headset" is measured the way a person would see it: a FRAME sampler (every few ms
-// of scaled time, i.e. between tasks, never mid-function) records any frame where the session is presenting, a live dome
-// is in the scene, and no baked dome is attached. Synchronous hold/release flips inside one task are never a frame.
+// "The live march is visible in the headset" is measured the way a person would see it: a FRAME is sampled between
+// tasks (after every product timer, never mid-function), and a bad one is presenting, a live dome in the scene, and no
+// baked dome attached. Synchronous hold/release flips inside one task are never a frame.
 //
-// Timers are scaled 1/TS so the cap's 4 s wait, the 1 s settle and the failed bake's 10 s retry run in milliseconds,
-// in the same order.
+// The product's timers run on a virtual clock (setTimeout, clearTimeout and performance.now): elapse(ms) fires each
+// timer due by then in order, with a real task between each so its promise chains run, so the cap's 4 s wait, the 1 s
+// settle and the failed bake's 10 s retry keep their order on any runner. A sky call the test awaits is driven the same
+// way, timer by timer, until it settles.
 //
 // Not covered here (disclosed): the prebuild under the splash (navigator.xr is absent, so headsetPresent() is false);
-// banded bakes (bandCuts is faked to one band); how the real sky_baked parks domes;
-// anything visual. Those are the fakes' contracts, stated beside each fake.
+// banded bakes (bandCuts is faked to one band; the real cuts: test/client/sky-bands-test.mjs); how the real sky_baked
+// holds and parks domes (the hold: test/client/sky-domes-test.mjs); anything visual. Those are the fakes' contracts, stated beside each fake.
 //
 //   bun test/client/sky-lifecycle-test.mjs
 import { fileURLToPath } from "node:url";
 import { GlobalRegistrator } from '@happy-dom/global-registrator';
 import { mock } from 'bun:test';
-import { pause, tryUntil } from '../gate/wait.ts';
 import { suite } from "../gate/suite.ts";
+import { virtualTimers } from "../gate/vtimers.ts";
 GlobalRegistrator.register({ url: 'http://localhost/?world=t&name=p' });
 
-const TS = 50;
-const realST = globalThis.setTimeout.bind(globalThis), realCT = globalThis.clearTimeout.bind(globalThis);
-globalThis.setTimeout = (fn, ms = 0, ...a) => realST(fn, Math.max(0, ms / TS), ...a);
-globalThis.clearTimeout = (h) => realCT(h);
-const elapse = (why, ms) => pause(why, ms);   // SCALED ms (the patched setTimeout above scales it), like the product's own timers: elapsed time is what's tested
+const vt = virtualTimers({ name: 'sky-lifecycle' });
+vt.install();
+let sample = () => {};
+vt.onStep(() => sample());
+const elapse = (_why, ms) => vt.elapse(ms);
+const runUntil = (pred) => vt.runUntil(pred);
+const drive = (p) => vt.drive(p, 'A sky call');
 
 const S = suite("sky-lifecycle");
 const check = (n, ok, d) => S.check(n, ok, d);
@@ -45,6 +49,9 @@ const bus = {
   on(ev, fn) { if (!handlers.has(ev)) handlers.set(ev, new Set()); handlers.get(ev).add(fn); return () => handlers.get(ev)?.delete(fn); },
   emit(ev, v) { for (const fn of [...(handlers.get(ev) ?? [])]) fn(v); },
 };
+const capTold = [];
+bus.on('cloud-cap', (v) => capTold.push(v));
+const CAPPED = JSON.stringify([{ from: 'high', to: 'medium' }, null]);
 const log = [];
 const tee = (l) => log.push(String(l));
 const reports = [];
@@ -135,26 +142,29 @@ mock.module(lib('assets.js'), () => ({
 }));
 
 localStorage.setItem('ew-cloud-quality', 'medium');
-const sky = await import('../../client/lib/sky/sky.js');
+const refusals = [];
+globalThis.__syncGate = { responders: refusals };
+const skyModule = await import('../../client/lib/sky/sky.js');
+const sky = new Proxy(skyModule, { get(m, k) {
+  const v = m[k];
+  if (typeof v !== 'function') return v;
+  return (...a) => { const r = v(...a); return r instanceof Promise ? { then: (ok, no) => drive(r).then(ok, no) } : r; };
+} });
 SB.tierAtAttach = () => sky.getCloudQuality();
 
 // ---- the frame sampler: what a person in the headset would SEE ----------------------------------------------------
-let frames = [], sampling = null;
+let frames = [], session = 0;
 const domes = () => sky.skyForProbe().sys?.domes ?? [];
-function startFrames() {
+const startFrames = () => {
   frames = [];
-  sampling = setInterval(() => {
-    const live = domes().some((d) => d.parent);
-    frames.push({ xr: renderer.xr.isPresenting, live, baked: !!SB.baked, tier: sky.getCloudQuality(), interim });
-  }, 1);
-}
-const stopFrames = () => { clearInterval(sampling); sampling = null; };
+  sample = () => frames.push({ xr: renderer.xr.isPresenting, session, live: domes().some((d) => d.parent), baked: !!SB.baked, tier: sky.getCloudQuality(), interim });
+};
+const stopFrames = () => { sample = () => {}; };
 const liveInHeadset = () => frames.filter((f) => f.xr && f.live && !f.baked);
-const enter = () => { renderer.xr.isPresenting = true; bus.emit('xr:state', true); };
+const enter = () => { session++; renderer.xr.isPresenting = true; bus.emit('xr:state', true); };
 const leave = () => { renderer.xr.isPresenting = false; bus.emit('xr:state', false); };
 const curtain = () => bus.emit('xr:curtain-shown');
-const reached = async (p, ms = 60000) => !!(await tryUntil('the sky condition', p, { ms: ms / TS, step: 10 }));
-const settle = () => elapse("finishSky's 1 s settle, swaps, bakes", 3000);   // a few scaled seconds
+const settle = () => elapse("finishSky's 1 s settle, swaps, bakes", 3000);
 const bakesSince = (i) => BAKE.runs.slice(i);
 let T = 0;
 const ARGS = { system: 'eidoverse', world: 'earth', clouds: 'cumulus', weather: 'clear' };
@@ -184,10 +194,11 @@ try {
     await freshSky('low');
     await sky.setCloudQuality('off'); await settle();          // arrive fresh: an off → low rebuild, caught mid-arrival
     const p = sky.setCloudQuality('low');                       // rebuild starts; the sky is ARRIVING (gradient up)
-    await elapse("the product's scaled timers run", 20);
+    await elapse("the product's timers run", 20);
     const arriving = interim;
     await sky.setCloudQuality('high');                          // queued: pendingTier = high
     startFrames();
+    capTold.length = 0;
     enter();
     const cap = sky.cloudCap(), choice = sky.getCloudChoice();
     curtain();
@@ -201,6 +212,7 @@ try {
       liveInHeadset().length === 0 && frames.some((f) => f.xr), { bad: liveInHeadset().slice(0, 3), n: frames.length });
     leave(); await settle();
     check('…exit restores the choice: high (the live tier)', sky.getCloudQuality() === 'high' && !sky.cloudCap(), sky.getCloudQuality());
+    check('In case 1, the sky panel is told once when the headset\'s cloud cap starts, and once when it ends', JSON.stringify(capTold) === CAPPED, capTold);
   }
 
   // ---- 2. QUICK EXIT / RE-ENTRY DURING THE CAP -----------------------------------------------------------------------
@@ -214,7 +226,7 @@ try {
     // (a2) exit and re-enter INSIDE the first timer's window, no curtain yet: at the moment the FIRST session's 4 s timer
     //      would fire, the second session must still be waiting on its own curtain (review 10b L1: the old timer applied
     //      the cap early, its bake taking the GPU before the headset's first frames)
-    enter(); await elapse("the product's scaled timers run", 2500); leave(); enter();
+    enter(); await elapse("the product's timers run", 2500); leave(); enter();
     await elapse("4.5 s after the FIRST entry, 2 s after the second", 2000);                                          // 4.5 s after the FIRST entry, 2 s after the second
     const early = sky.getCloudQuality();
     await elapse("the second session's own fallback timer", 3000); await settle();                          // the second session's own fallback timer
@@ -227,10 +239,11 @@ try {
     const r0 = BAKE.runs.length;
     let open; BAKE.gate = new Promise((r) => { open = r; });
     startFrames();
-    enter(); curtain(); await elapse("the cap's swap is baking (gated)", 300);                       // the cap's swap is baking (gated)
-    const bakingInFirst = bakesSince(r0).length > 0;
-    leave(); await elapse("the product's scaled timers run", 300);
-    enter(); curtain(); await elapse("the product's scaled timers run", 300);
+    enter(); curtain();
+    const first = session;
+    const bakingInFirst = await runUntil(() => bakesSince(r0).length > 0);
+    leave(); await elapse("the product's timers run", 300);
+    enter(); curtain(); await elapse("the product's timers run", 300);
     open(); BAKE.gate = null;
     await settle();
     stopFrames();
@@ -238,11 +251,11 @@ try {
     check('…the second session ends capped: medium, baked, choice high',
       sky.getCloudQuality() === 'medium' && !!SB.baked && sky.cloudCap()?.from === 'high' && sky.getCloudChoice() === 'high',
       { q: sky.getCloudQuality(), baked: !!SB.baked, cap: sky.cloudCap() });
+    const seen = [first, first + 1].map((n) => frames.filter((f) => f.xr && f.session === n).length);
+    check('Frames were sampled while the headset was in use, in both sessions', seen.every((n) => n > 0), { seen });
     check('…and the live march is never on screen in either session', liveInHeadset().length === 0, liveInHeadset().slice(0, 3));
-    const capLines = log.filter((l) => /clouds capped high → medium/.test(l)).length;
     leave(); await settle();
     check('…exit restores high once', sky.getCloudQuality() === 'high' && !sky.cloudCap(), sky.getCloudQuality());
-    check('(info) cap announcements so far', capLines > 0, capLines);
   }
 
   // ---- 3. A FAILED BAKE -----------------------------------------------------------------------------------------------
@@ -252,7 +265,7 @@ try {
     const r0 = BAKE.runs.length, a0 = SB.attaches.length;
     BAKE.fail = 1;
     const flip = sky.setCloudQuality('low');                    // medium → low: a baked → baked swap, a new bake
-    await elapse("the product's scaled timers run", 200);
+    check('Setup for the failed bake: the first bake ran and failed', await runUntil(() => bakesSince(r0)[0]?.ok === false), bakesSince(r0));
     const afterFail = { live: domes().some((d) => d.parent), baked: !!SB.baked, runs: bakesSince(r0).map((r) => r.ok) };
     await flip; await elapse("past the 10 s retry", 15000); await settle();              // past the 10 s retry
     const runs = bakesSince(r0).map((r) => r.ok);
@@ -265,25 +278,33 @@ try {
     const r1 = BAKE.runs.length, a1 = SB.attaches.length;
     BAKE.fail = 2;
     await sky.setCloudQuality('low');
-    await elapse("the product's scaled timers run", 30000); await settle();
+    await elapse("the product's timers run", 30000); await settle();
     const runs2 = bakesSince(r1).map((r) => r.ok);
     check('two failures: exactly one retry (two bakes, not three), no dome attached, the live clouds stay',
       JSON.stringify(runs2) === '[false,false]' && SB.attaches.length === a1 && !SB.baked && domes().some((d) => d.parent),
       { runs2, attached: SB.attaches.length - a1 });
     // (c) in the headset: a failed bake releases the held march (a costly sky beats no clouds) and the hold stands down
     await sky.setCloudQuality('medium'); await settle();
-    enter(); await settle();
-    BAKE.fail = 1;
-    leave(); await sky.setCloudQuality('low'); enter();        // (a swap only runs outside a session: set it up, re-enter)
-    await elapse("the product's scaled timers run", 200);
-    const inXR = { live: domes().some((d) => d.parent), baked: !!SB.baked, interim };
+    const r2 = BAKE.runs.length;
+    let release; BAKE.gate = new Promise((r) => { release = r; }); BAKE.fail = 1;
+    const flipC = sky.setCloudQuality('low');
+    const bakingC = await runUntil(() => bakesSince(r2).length > 0);
+    enter(); await elapse("the product's timers run", 50);
+    const atEntry = { bakingC, live: domes().some((d) => d.parent), baked: !!SB.baked, held: !!SB.held };
+    release(); BAKE.gate = null;
+    check('Setup in the headset: the bake was released during the session, then ran and failed',
+      await runUntil(() => bakesSince(r2)[0]?.ok === false), bakesSince(r2));
+    await flipC;
+    const inXR = { live: domes().some((d) => d.parent), baked: !!SB.baked, interim, presenting: renderer.xr.isPresenting };
     await sky.applySky({ ...ARGS, ts: T });                     // the product's periodic re-apply (holdLiveInHeadset runs)
-    await elapse("the product's scaled timers run", 50);
+    await elapse("the product's timers run", 50);
+    check('Setup in the headset: at the start of the session, the failing bake was still running and the live clouds were hidden',
+      atEntry.bakingC && atEntry.held && !atEntry.live && !atEntry.baked, atEntry);
     check('in a headset, a failed bake puts the live clouds back rather than leave the sky black',
-      inXR.live && !inXR.baked, inXR);
+      inXR.presenting && inXR.live && !inXR.baked, inXR);
     check('…and a re-apply does not hold them out again (attachFailedFor)', domes().some((d) => d.parent) || !!SB.baked,
       { live: domes().some((d) => d.parent), baked: !!SB.baked });
-    await elapse("the product's scaled timers run", 15000); await settle();
+    await elapse("the product's timers run", 15000); await settle();
     leave(); await settle();
   }
 
@@ -304,9 +325,11 @@ try {
     // (b) capped session, a deliberate choice made in the headset replaces the cap's memory; exit applies it once
     await freshSky('high');
     enter(); curtain(); await settle();
+    capTold.length = 0;
     await sky.setCloudQuality('low');
     const heldC = sky.skyHeld(), capC = sky.cloudCap();
     leave(); await settle();
+    check('In case 4(b), low clouds replace the capped high clouds, so the sky panel is told once that the cap is over', JSON.stringify(capTold) === '[null]', capTold);
     check('capped + a choice in the headset: the choice is held and the cap forgotten', heldC?.quality === 'low' && !capC, { heldC, capC });
     check('…exit applies it once: low, baked', sky.getCloudQuality() === 'low' && !!SB.baked && !sky.skyHeld(), sky.getCloudQuality());
 
@@ -356,23 +379,25 @@ try {
     const ROWS = [
       ['low chosen in the headset', () => sky.setCloudQuality('low'),
         () => JSON.stringify(sky.skyHeld()) === JSON.stringify({ quality: 'low', rebuild: false }) && localStorage.getItem('ew-cloud-quality') === 'low',
-        () => sky.getCloudQuality() === 'low'],
+        () => sky.getCloudQuality() === 'low', 'When low is chosen in the headset, there is no cap, so the sky panel gets no cap message', '[]'],
       ['high chosen in the headset (the cap)', () => sky.setCloudQuality('high'),
         () => sky.cloudCap()?.from === 'high' && sky.getCloudChoice() === 'high' && localStorage.getItem('ew-cloud-quality') === 'high',
-        () => sky.getCloudQuality() === 'high' && !sky.cloudCap()],
+        () => sky.getCloudQuality() === 'high' && !sky.cloudCap(), 'The sky panel gets one cap message at the start and one at the end, when high clouds are chosen in the headset', CAPPED],
       ['a sky-world switch in the headset', () => sky.applySky({ ...ARGS, world: 'mars', ts: ++T }),
-        () => sky.skyHeld()?.rebuild === true, (b0) => BAKE.builds - b0 === 1],
+        () => sky.skyHeld()?.rebuild === true, (b0) => BAKE.builds - b0 === 1, 'A sky-world switch in the headset caps nothing, so the sky panel gets no cap message', '[]'],
     ];
     sky.SKY_WORLDS.push('mars');
-    for (const [name, act, heldOk, exitOk] of ROWS) {
+    for (const [name, act, heldOk, exitOk, capLabel, capWant] of ROWS) {
       await freshSky('medium');
       enter(); curtain(); await settle();
       const b0 = BAKE.builds;
+      capTold.length = 0;
       await act(); await settle();
       const inSession = { q: sky.getCloudQuality(), builds: BAKE.builds - b0, held: sky.skyHeld(), cap: sky.cloudCap() };
       const ok = inSession.q === 'medium' && inSession.builds === 0 && heldOk();
       leave(); await settle(); await settle();
       check(`${name}: in the session nothing builds, the quality stays, the change is held (and saved)`, ok, inSession);
+      check(capLabel, JSON.stringify(capTold) === capWant, capTold);
       check(`${name}: at exit it applies once, and nothing is left held`, exitOk(b0) && !sky.skyHeld() && BAKE.builds - b0 <= 1,
         { q: sky.getCloudQuality(), builds: BAKE.builds - b0, held: sky.skyHeld() });
     }
@@ -389,29 +414,21 @@ try {
     check('the stand-in gradient: skyBusy and skyRendering at once, the panel told', up.busy && up.rendering && up.told === true, up);
     check('…and both clear when it goes', !down.busy && !down.rendering, down);
   }
+  // ---- 7. A SHADER OVER THE BUDGET WHILE CAPPED: cloudless for the visit, and the cap is over (last: the refusal sticks)
+  {
+    await freshSky('high');
+    enter(); curtain(); await settle();
+    const capped = sky.cloudCap();
+    capTold.length = 0;
+    const took = refusals.map((r) => r({ material: domes()[0]?.material, vs: 300_000, fs: 300_000, budgetKB: 256 }));
+    await settle();
+    check('Setup for the refused shader: the headset session had a cloud cap, and sky.js handled the refusal', capped?.from === 'high' && took.includes(true), { capped, took });
+    check('When the cloud shader is refused, the headset\'s cloud cap ends, and the sky panel is told so once', !sky.cloudCap() && JSON.stringify(capTold) === '[null]', { cap: sky.cloudCap(), capTold });
+    leave(); await settle();
+  }
   check('no reported errors', reports.length === 0, reports.slice(0, 3));
 } catch (e) { check('ran', false, e?.stack ?? String(e)); }
 
-// the baked sky's strips (sky_bands.js bandCuts): every band has width, bands cut on texel rows, cover [0,1] in order,
-// cost about the same
-{
-  const { bandCuts } = await import('../../client/lib/sky/sky_bands.js');
-  // the same row weight bandCuts uses (the march's chord estimate), to measure each band's cost
-  const weight = (v) => { const lat = (0.5 - v) * Math.PI; return 0.05 + (lat <= 0 ? 0.05 : Math.min(1 / Math.max(Math.sin(lat), 0.03), 30)); };
-  for (const [W, H, P, B] of [[4096, 2048, 8, 0.4e6], [2048, 1024, 8, 0.4e6], [1024, 512, 4, 0.4e6], [4096, 2048, 8, 1.5e6], [64, 8, 8, 1]]) {
-    const tag = `bands ${W}x${H}x${P}@${B}`;
-    const cuts = bandCuts(W, H, P, B);
-    check(`${tag}: starts at 0, ends at 1`, cuts[0] === 0 && cuts.at(-1) === 1);
-    check(`${tag}: strictly increasing (no zero-width band)`, cuts.every((v, i) => i === 0 || v > cuts[i - 1]), JSON.stringify(cuts.slice(0, 12)));
-    check(`${tag}: every edge on a texel row`, cuts.every((v) => Math.abs(v * H - Math.round(v * H)) < 1e-6));
-    check(`${tag}: no more bands than rows`, cuts.length - 1 <= H);
-    const costs = [];
-    for (let i = 0; i < cuts.length - 1; i++) { let c = 0; for (let r = Math.round(cuts[i] * H); r < Math.round(cuts[i + 1] * H); r++) c += weight((r + 0.5) / H); costs.push(c); }
-    const mean = costs.reduce((a, b) => a + b, 0) / costs.length;
-    if (H >= 512) check(`${tag}: the heaviest band ≤ 1.6× the mean (one horizon row is the floor)`, Math.max(...costs) / mean <= 1.6, (Math.max(...costs) / mean).toFixed(2));
-    if (H >= 512) check(`${tag}: at least 90% of the bands asked for`, cuts.length - 1 >= 0.9 * Math.min(H, Math.ceil(W * H * P / B)), `${cuts.length - 1}`);
-  }
-}
-
 if (S.fail) { console.log('\n  last sky lines:'); for (const l of log.slice(-25)) console.log(`    ${l.slice(0, 170)}`); }
+vt.stop();
 S.done();

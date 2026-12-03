@@ -1,5 +1,5 @@
 // micgate.js makeOnsetGate, driven one 20ms tick at a time on a clock we hold. One tick over the line opens the gate:
-// that's deliberate.
+// that's deliberate. The gate's clock is performance.now (monotonic); the wall clock (Date.now) is stepped under it.
 // Run: BUN_RUNTIME_TRANSPILER_CACHE_PATH=0 bun test/client/micgate-onset-test.mjs
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { fileURLToPath } from 'node:url';
@@ -11,8 +11,8 @@ const t = (n, cond) => { cond ? ok++ : bad++; console.log(`${cond ? 'ok  ' : 'FA
 
 const { makeOnsetGate, HANG_MS } = await import(lib('audio/micgate.js'));
 let clock = 1_000_000, tick = null, lv = 0.001;
-const realNow = Date.now, realSI = globalThis.setInterval;
-Date.now = () => clock;
+const realNow = Date.now, realPerf = performance.now, realSI = globalThis.setInterval;
+performance.now = () => clock;
 globalThis.setInterval = (fn) => { tick = fn; return 1; };
 const g = makeOnsetGate({ level: () => lv, threshold: () => 0.25, drive() {} });
 g.start();
@@ -26,11 +26,20 @@ step(0.001, (HANG_MS - 100) / 20);                 // quiet for 100ms less than 
 t('the hang still holds through a pause', g.info().speaking === true);
 step(0.001, 10);                                   // 100ms past it
 t('and it closes after the hang', g.info().speaking === false);
+// the wall clock stepping back inside the hang (NTP, a person): the hang ends when it would have, and the mic with it
+step(0.001, 40);
+step(0.4, 1);
+Date.now = () => realNow() - 30_000;
+step(0.001, (HANG_MS - 100) / 20);
+t('The wall clock jumps back 30 s inside the hang, and the gate is still open 100 ms before the hang ends.', g.info().speaking === true);
+step(0.001, 10);
+t('...and closed after the hang, not 30 s later (the gate reads a monotonic clock)', g.info().speaking === false);
+Date.now = realNow;
 step(0.001, 40);
 step(0.4, 2);
 t('setup: open before the restart', g.info().speaking === true);
 g.stop(); g.start();                               // release + reacquire inside the hang
 t('a restarted gate starts closed, not inside the old hang', g.info().speaking === false);
-Date.now = realNow; globalThis.setInterval = realSI; g.stop();
+performance.now = realPerf; globalThis.setInterval = realSI; g.stop();
 console.log(`${ok} ok, ${bad} failed`);
 process.exit(bad ? 1 : 0);

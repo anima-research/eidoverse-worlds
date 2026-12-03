@@ -3,7 +3,7 @@
 import { mkdtempSync, writeFileSync, readFileSync, existsSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { scratchBench, scratchSequencer, mkCheck, ROOT } from '../harness/harness.ts';
+import { scratchBench, scratchSequencer, startServer, mkCheck, ROOT } from '../harness/harness.ts';
 import { until, tryUntil, pause } from '../gate/wait.ts';
 import { spawnSync } from 'node:child_process';
 const mode = process.argv[2];
@@ -63,12 +63,47 @@ if (mode === 'collision') {
 const { check, na, tally } = mkCheck();
 const scratch = mkdtempSync(join(tmpdir(), 'ew-harness-test-'));
 try {
+  { // probe-harness proveOwned: only a responder echoing the nonce we gave our child is ours; anything else is refused before a probe judges it
+    const { proveOwned } = await import('../harness/probe-harness.mjs');
+    const serve = (version: Record<string, unknown>) => Bun.serve({ port: 0, hostname: '127.0.0.1', fetch: (req) => new URL(req.url).pathname === '/version' ? Response.json(version) : new Response('Unsupported method', { status: 501 }) });
+    const ours = serve({ version: 'ours', nonce: 'the-nonce-we-gave' }), impostor = serve({ version: 'impostor', nonce: 'not-ours' }), stale = serve({ version: 'stale' });
+    const at = (s: { port: number }) => `http://127.0.0.1:${s.port}`;
+    const v = { ours: await proveOwned(at(ours), 'the-nonce-we-gave', { attempts: 3 }), wrong: await proveOwned(at(impostor), 'the-nonce-we-gave', { attempts: 3 }),
+      stale: await proveOwned(at(stale), 'any', { attempts: 3 }), dead: await proveOwned(at(ours), 'the-nonce-we-gave', { attempts: 3, alive: () => 'our child exited (1)' }) };
+    ours.stop(true); impostor.stop(true); stale.stop(true);
+    check('proveOwned accepts a server that sends back our own nonce.', v.ours.ours === true, JSON.stringify(v.ours));
+    check('proveOwned refuses a server that answers with a different nonce.', v.wrong.ours === false && /wrong nonce/.test(v.wrong.reason), JSON.stringify(v.wrong));
+    check('proveOwned refuses a server whose answer has no nonce field, because that is an old listener.', v.stale.ours === false && /no nonce field/.test(v.stale.reason), JSON.stringify(v.stale));
+    check('proveOwned refuses a child that has exited, even when some other server answers on its port.', v.dead.ours === false && v.dead.reason === 'our child exited (1)', JSON.stringify(v.dead));
+  }
   const preload = join(scratch, 'foreign.ts');
   writeFileSync(preload, `process.env.BENCH_NONCE = 'another-child';\n`);
   {
     const p = Bun.spawn([process.execPath, import.meta.path, 'collision'], { cwd: ROOT, stdout: 'pipe', stderr: 'pipe' });
     const [out, err, code] = await Promise.all([new Response(p.stdout).text(), new Response(p.stderr).text(), p.exited]);
     check('a squatter on our port moves readiness to a fresh port', code === 0, code === 0 ? '' : out + err);
+  }
+  {
+    const realSpawn = Bun.spawn, slow = join(scratch, 'slow.ts'), held: any[] = [], kids: any[] = [];
+    writeFileSync(slow, `if (process.env.SQUATTED) await new Promise(() => {});\n`);
+    const env = { ...process.env, WORLDS_DIR: mkdtempSync(join(scratch, 'w-')), OPT_DIR: mkdtempSync(join(scratch, 'opt-')), SKIP_OPT_SWEEP: '1', BUN_RUNTIME_TRANSPILER_CACHE_PATH: '0' };
+    const opts = { args: ['--preload', slow], ms: 30_000 };
+    const squat = (answer: () => Response, times: number) => { let n = 0;
+      (Bun as any).spawn = (cmd: string[], o: any) => {
+        const squatted = n++ < times; if (squatted) held.push(Bun.serve({ port: Number(o.env.PORT), hostname: '127.0.0.1', fetch: answer }));
+        const p = realSpawn(cmd, { ...o, env: squatted ? { ...o.env, SQUATTED: '1' } : o.env }); kids.push(p); return p; }; };
+    try {
+      for (const [kind, answer] of [['another server', () => Response.json({ ok: true, nonce: 'squatter' })], ['a page that is not JSON', () => new Response('<html></html>')], ['a JSON null', () => new Response('null')]] as const) {
+        squat(answer, 1); const s = await startServer(env, scratch, opts);
+        check(`startServer: ${kind} on its port, and our own child comes up on a fresh port`, !s.dead && s.port !== held.at(-1).port, JSON.stringify({ dead: s.dead, port: s.port, squatted: held.at(-1).port }));
+        s.proc.kill(); await s.proc.exited; }
+      squat(() => Response.json({ ok: true, nonce: 'squatter' }), 3);
+      const threw = await startServer(env, scratch, { ...opts, tag: 'retry' }).then((s) => `returned port ${s.port}, dead ${s.dead}`, (e) => e);
+      const running = kids.filter((k) => k.exitCode == null && k.signalCode == null).length;
+      check('startServer: three ports taken in turn, so it throws and leaves none of its children running', threw instanceof Error && running === 0, JSON.stringify({ threw: String(threw), running }));
+      const logs = ['retry.log', 'retry-2.log', 'retry-3.log'].map((f) => existsSync(join(scratch, f)));
+      check('startServer: a tagged retry writes its own log, not the attempt before\'s', logs.every(Boolean), JSON.stringify(logs));
+    } finally { (Bun as any).spawn = realSpawn; for (const h of held) h.stop(true); for (const k of kids) try { k.kill(); } catch { /* gone */ } }
   }
   for (const scenario of ['nonce', 'assertion']) {
     const p = Bun.spawn([process.execPath, import.meta.path, scenario, preload], { cwd: ROOT, stdout: 'pipe', stderr: 'pipe', env: { ...process.env, EIDO_CHROME_ARGS: `${process.env.EIDO_CHROME_ARGS ?? ''} ${GC_FLAG}` } });

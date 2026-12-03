@@ -1,5 +1,5 @@
 import { audioContext } from './audioctx.js';
-import { report } from '../base.js';
+import { report, warnRarely } from '../base.js';
 
 const ATTACK_TAU = 0.008;
 const RELEASE_TAU = 0.03;
@@ -66,10 +66,17 @@ export function gateStream(stream, levelFn) {
 }
 
 let _env = { at: 0, from: 0, to: 0, tau: RELEASE_TAU * 1000 };
-const envAt = (t) => {
-  const e = _env, dt = Math.max(0, t - e.at);
-  if (e.cutEnd !== undefined) return t >= e.cutEnd ? 0 : e.from * (1 - dt / (e.cutEnd - e.at));
-  return e.to + (e.from - e.to) * Math.exp(-dt / e.tau);
+const envAt = (t, e = _env) => {
+  if (e.cutEnd !== undefined) {
+    if (t < e.at) return e.pre ? envAt(t, e.pre) : e.from;   // the hold: the attack under way runs on through it
+    return t >= e.cutEnd ? 0 : e.from * (1 - (t - e.at) / (e.cutEnd - e.at));
+  }
+  return e.to + (e.from - e.to) * Math.exp(-Math.max(0, t - e.at) / e.tau);
+};
+// A gain that refuses automation takes a step; what it had accepted is cancelled first (mic-gate-envelope-test.mjs §5).
+const stepTo = (p, v) => {
+  try { p.cancelScheduledValues(0); } catch { /* refused as well */ }
+  try { p.value = v; } catch { /* the graph is gone: nothing is going out */ }
 };
 
 /** Drive the gain from the gate decision. `open` is the gate's boolean; the smoothing lives here. `cut` closes in CUT_S
@@ -98,19 +105,23 @@ export function driveGate(open, { cut = false, tail = false } = {}) {
       const from = level(at);
       let stepped = false;
       try {
+        // cancel from the ramp's start, not from now: a press in this render quantum has its attack at `t` (mic-gate-envelope-test.mjs §2)
         const t = _ctx.currentTime;
-        p.cancelScheduledValues(t); p.setValueAtTime(from, t + lag); p.linearRampToValueAtTime(0, t + lag + CUT_S);
-      } catch { p.value = 0; stepped = true; }
-      _env = stepped ? { at: now, from: 0, cutEnd: now } : { at, from, cutEnd, tail: lag > 0 && from > GAIN_CLOSED };
+        p.cancelScheduledValues(t + lag); p.setValueAtTime(from, t + lag); p.linearRampToValueAtTime(0, t + lag + CUT_S);
+      } catch { stepTo(p, 0); stepped = true; }
+      _env = stepped ? { at: now, from: 0, cutEnd: now }
+        : { at, from, cutEnd, tail: lag > 0 && from > GAIN_CLOSED, pre: lag > 0 && !scheduled ? _env : undefined };
     }
   } else {
+    // a close while a cut is scheduled (or has run) leaves the cut: driven again it would become this fade (mic-gate-envelope-test.mjs §3)
+    if (!open && _env.cutEnd !== undefined) return;
     const from = level(now);
     const tau = open ? ATTACK_TAU : RELEASE_TAU;
     let stepped = false;
     try {
       if (_env.cutEnd !== undefined) { const t = _ctx.currentTime; p.cancelScheduledValues(t); p.setValueAtTime(from, t); }
       p.setTargetAtTime(target, _ctx.currentTime, tau);
-    } catch { p.value = target; stepped = true; }
+    } catch { stepTo(p, target); stepped = true; }
     _env = { at: now, from: stepped ? target : from, to: target, tau: tau * 1000 };
   }
   _wanted = target;
@@ -119,7 +130,9 @@ export function driveGate(open, { cut = false, tail = false } = {}) {
 /** Is the gate's audio graph running? A suspended (or closed) AudioContext sends nothing through the gated lane (no
  *  packets: measured in headless Chrome, while a raw device track keeps sending), whatever the gain says. True with no
  *  graph (a raw or synth lane doesn't pass through it). */
-export const gateRunning = () => !_ctx || !_ctx.state || _ctx.state === 'running';
+export const gateRunning = () => !_gain || !_ctx?.state || _ctx.state === 'running';
+/** Does a release have a lookahead tail to let out? null with no graph yet (a raw or synth lane has none). */
+export const gateLookahead = () => (_gain ? !!_look : null);
 
 // The envelope runs on performance.now, the gain on the audio clock, and a suspended context stops only the latter: a
 // suspend during the release fade leaves the gain where it was (measured: 0.37 on resume). So when the context runs
@@ -128,7 +141,8 @@ export const gateRunning = () => !_ctx || !_ctx.state || _ctx.state === 'running
 // leaves the rest of the hold to run on resume, by when the tail is over on the wall clock: the held word would go out
 // with no gold. driveGate cuts at once when a tick finds the context suspended, but only if a tick runs in time (timers
 // are often throttled when contexts are suspended). So the moment the context leaves 'running', a pending tail is cut
-// from the gain's own value, and on resume only the cut's 5 ms ramp is left, as after any cut.
+// from the gain's own value, and on resume only the cut's 5 ms ramp is left, as after any cut. Any statechange inside a
+// tail cuts it: a suspend and a resume told together, late, both read 'running' (mic-gate-envelope-test.mjs §4).
 // One listener per context (_anchored), reading the module's live _ctx, _gain and _env: a rebuilt lane on the same
 // context adds none, and a listener on a context the gate has left does nothing.
 const _anchored = new WeakSet();
@@ -137,8 +151,8 @@ function anchorOnResume(ctx) {
   _anchored.add(ctx);
   ctx.addEventListener('statechange', () => {
     if (ctx !== _ctx || !_gain) return;
-    if (!gateRunning()) { cutPendingTail(); return; }
-    if (_env.cutEnd !== undefined) return;
+    cutPendingTail();
+    if (!gateRunning() || _env.cutEnd !== undefined) return;
     let g = NaN;
     try { g = Number(_gain.gain.value); } catch { }
     if (!Number.isFinite(g)) return;
@@ -158,7 +172,7 @@ function cutPendingTail() {
     const g = Number(p.value), t = _ctx.currentTime;
     from = Number.isFinite(g) ? g : envAt(now);
     p.cancelScheduledValues(t); p.setValueAtTime(from, t); p.linearRampToValueAtTime(0, t + CUT_S);
-  } catch { try { p.value = 0; } catch { } stepped = true; }
+  } catch { stepTo(p, 0); stepped = true; }
   _env = stepped ? { at: now, from: 0, cutEnd: now } : { at: now, from, cutEnd: now + CUT_S * 1000 };
 }
 
@@ -226,6 +240,7 @@ export function detachSource() {
   _src = null;
   _rawStream = null;
   if (_gain) _gain.gain.value = 0;
+  _env = { at: performance.now(), from: 0, cutEnd: performance.now() };
 }
 
 /** Reconnect a new device stream into the existing lane. Returns the same gated stream the senders already hold. */
@@ -286,7 +301,7 @@ export function makeLevelMeter(getMeasured) {
         _anSrc = src;
         _anStream = measured;
         _anBuf = new Float32Array(_an.fftSize);
-      } catch { return 0; }
+      } catch (e) { warnRarely('mic-level-build', '[mic] the level meter could not be built; the level reads as silence', e); return 0; }
     }
     _an.getFloatTimeDomainData(_anBuf);
     let s = 0;
@@ -301,9 +316,9 @@ export const HANG_MS = 300;
 /** How long a synth voice counts as speaking after its last audible frame. Longer than HANG_MS: a synth voice is
  *  silent only between chunks, while the next sentence is synthesized, and that dead air is mid-utterance. */
 export const SYNTH_HANG_MS = 700;
-/** A synth frame is sound, not silence, above this RMS (-100 dBFS). A synth lane has no gate, so every frame that isn't
- *  silence is sent however quiet it is; micstate.js reports it speaking while it sends sound, held for SYNTH_HANG_MS, and tts.js's
- *  pacer records when the generator last took a frame over this (audibleAt). */
+/** A synth frame counts as sound above this RMS (-100 dBFS, under 16-bit audio's -96 dBFS floor; a quieter frame is
+ *  still sent, and not counted). A synth lane has no gate; micstate.js reports it speaking while it sends sound, held for
+ *  SYNTH_HANG_MS, and tts.js's pacer records when the generator last took a frame over this (audibleAt). */
 export const SYNTH_AUDIBLE = 1e-5;
 
 /** The speech-onset gate: a block-minima noise floor, a fixed threshold with ~3 dB hysteresis and a HANG_MS hang-time.
@@ -318,29 +333,32 @@ export const SYNTH_AUDIBLE = 1e-5;
  *  - `speaking` reports threshold plus hang-time, or the bar flickers through pauses;
  *  - 20 ms tick: the interval is the worst-case clip on a word's attack. */
 export function makeOnsetGate({ level, threshold, drive, held = () => null }) {
-  let _timer = null, _above = false, _openUntil = 0;
+  let _timer = null, _above = false, _openUntil = -Infinity;
   let _noise = 0.01, _settle = 0;
   let _blocks = new Array(6).fill(Infinity), _blockIdx = 0, _blocksFilled = 0,
       _blockMin = Infinity, _blockStart = 0;
 
   const decide = (now) => { const h = held(); return h === null ? (_above || now <= _openUntil) : h; };
-  const apply = (now) => drive(decide(now));
+  // every time here is performance.now(): a wall-clock step back would hold the hang, and the mic, open (micgate-onset-test.mjs)
+  const mono = () => performance.now();
+  const apply = () => drive(decide(mono()));
+  // an unreadable level is silence to the gate, and is told to the console (base.js warnRarely)
+  const read = () => { try { return level(); } catch (e) { warnRarely('mic-level', '[mic] the level could not be read; the gate treats it as silence', e); return 0; } };
 
   function tick() {
-    let lv = 0;
-    try { lv = level(); } catch { lv = 0; }
+    const lv = read();
     if (lv <= 0) {
-      _above = false; _openUntil = 0;
-      apply(Date.now()); return;
+      _above = false; _openUntil = -Infinity;
+      apply(); return;
     }
     if (_settle < 8) {
       _settle++;
       const a0 = lv < _noise ? 0.3 : 0.5;
       _noise += (lv - _noise) * a0;
-      apply(Date.now());
+      apply();
       return;
     }
-    const nowT = Date.now();
+    const nowT = mono();
     if (lv < _blockMin) _blockMin = lv;
     if (nowT - _blockStart >= 400) {
       _blockStart = nowT;
@@ -352,34 +370,33 @@ export function makeOnsetGate({ level, threshold, drive, held = () => null }) {
     _noise = Math.max(1e-5, Math.min(_blockMin, ...(_blocks.slice(0, _blocksFilled))));
     const on = threshold();
     const off = on * 0.7;
-    const now = Date.now();
+    const now = nowT;
     if (lv >= on) {
       _openUntil = now + HANG_MS;
       _above = true;
     } else if (_above && lv < off && now > _openUntil) _above = false;
-    apply(now);
+    apply();
   }
 
   return {
     /** Re-measure the room on every start: a floor learned in a quiet session would gate you out of a loud one. */
     start() {
       if (_timer) return;
-      _above = false; _openUntil = 0;
+      _above = false; _openUntil = -Infinity;
       _noise = 0.01; _settle = 0;
       _blocks = new Array(6).fill(Infinity); _blockIdx = 0; _blocksFilled = 0;
-      _blockMin = Infinity; _blockStart = Date.now();
+      _blockMin = Infinity; _blockStart = mono();
       _timer = setInterval(tick, 20);
     },
     stop() {
       if (_timer) { clearInterval(_timer); _timer = null; }
-      _above = false; _openUntil = 0;
+      _above = false; _openUntil = -Infinity;
     },
     /** Apply the current latch through the transport's authority (mute toggles call it directly). */
     apply,
     /** Drop the speaking latch without stopping the watch: unmute hands control back to the gate. */
-    dropLatch() { _above = false; _openUntil = 0; },
+    dropLatch() { _above = false; _openUntil = -Infinity; },
     /** `speaking` is what the room is getting: the held answer when there is one, else threshold plus hang-time. */
-    info: () => ({ level: (() => { try { return level(); } catch { return 0; } })(), noise: _noise, on: threshold(),
-      speaking: decide(Date.now()) }),
+    info: () => ({ level: read(), noise: _noise, on: threshold(), speaking: decide(mono()) }),
   };
 }

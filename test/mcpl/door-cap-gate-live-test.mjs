@@ -17,7 +17,9 @@
 //      same body's dots rise (observer sees the typing signal).
 //   5. live mention routing: the observer says "@claude …" in-world and the
 //      granted host receives channels/incoming tagged chat:mention with
-//      metadata.mentioned — the mentionRegexFor path end to end.
+//      metadata.mentioned — the mentionRegexFor path end to end; the observer
+//      declared "agent", so the frame also carries chat:from-agent and
+//      metadata.declares.
 //
 // The harness owns its ports, its state and its children, the pattern of test/mcpl/join-rfc005-test.ts: free ports
 // (harness kernelPort here; racy, so readiness checks ownership), a per-run nonce both children echo, OS port
@@ -228,10 +230,10 @@ try {
   const seen = [], names = {};
   const typings = [];
   // the door body's arrivals, and whether it has posed since the latest one (a body that is in the world and ticking)
-  let arrivals = 0, posedSinceArrival = false, obsJoined = false;
+  let arrivals = 0, posedSinceArrival = false, obsJoined = false, animStops = 0;
   obs = new WebSocket(`ws://127.0.0.1:${SEQ_PORT}/ws`);
   {
-    obs.onopen = () => obs.send(JSON.stringify({ type: "join", hello: helloOf(), world: "commons", id: "observer", token: JOIN, replica: true }));
+    obs.onopen = () => obs.send(JSON.stringify({ type: "join", hello: helloOf(), world: "commons", id: "observer", token: JOIN, replica: true, declares: "agent" }));
     obs.onmessage = (ev) => {
       const m = JSON.parse(String(ev.data));
       if (m.type === "snapshot") obsJoined = true;
@@ -242,6 +244,7 @@ try {
       if (m.type === "log") { Object.assign(names, m.names ?? {});
         for (const e of m.entries ?? []) if (e?.kind === "say") seen.push({ who: names[e.actor] ?? e.actor, text: e.body?.text }); }
       if (m.type === "typing" && m.id === "claude") typings.push(Date.now());
+      if (m.type === "anim" && m.id === "claude" && m.stop === true) animStops++;
     };
   }
   const signalled = async (before, ms) => !!(await tryUntil("a typing signal from the door's body", () => typings.length > before, { ms, step: 50 }));
@@ -254,6 +257,15 @@ try {
     const raised = await signalled(before, ms);
     rpc.notify("channels/typing", { channelId: "world:commons", op: "stop" });
     return raised;
+  };
+  const saidAfter = async (rpc, text) => {
+    const r = await rpc.request("channels/publish", { channelId: "world:commons", content: [{ type: "text", text }] });
+    return r.result?.delivered === true && !!(await tryUntil(`the door's say "${text}" reaches the observer`,
+      () => seen.some((s) => s.who === "claude" && s.text === text), { ms: 6000, step: 50 }));
+  };
+  const stoppedAfter = async (rpc) => {
+    const n = animStops, r = await rpc.request("tools/call", { name: "anim", arguments: { stop: true } });
+    return !r.result?.isError && !!(await tryUntil("the door body's anim stop reaches the observer", () => animStops > n, { ms: 6000, step: 50 }));
   };
   await until("the observer joins the world", () => obsJoined, { ms: 8000 });
 
@@ -372,8 +384,12 @@ try {
     JSON.stringify(r).slice(0, 240));
   // the takeover from phase 1's dead session: the new body is in the world and ticking before "no dots" can mean anything
   await until("the door's new body arrives and poses", () => arrivals > arrivedBefore && posedSinceArrival);
+  let before = typings.length;
+  full.notify("channels/typing", { channelId: "world:commons", op: "start" });
+  const heardFirst = await saidAfter(full, "a say sent after the ungranted typing start");
+  full.notify("channels/typing", { channelId: "world:commons", op: "stop" });
   check("…and channels/typing from that host raises no dots (dropped at the grant gate)",
-    !(await typingRaised(full, 1500)));
+    heardFirst && typings.length === before, `typing signals: ${typings.length - before}`);
   // Then the grant a host gives this door now: everything it advertises.
   r = await full.request("featureSets/update", {
     effectiveCapabilities: ["tools", "channels.register", "channels.lifecycle",
@@ -386,7 +402,7 @@ try {
   // A grant that withdraws channels.typing while the dots are up ends them:
   // after a moment for a signal already in flight, no new one arrives.
   await pause("the body's one-a-second typing throttle", 1200);
-  let before = typings.length;
+  before = typings.length;
   full.notify("channels/typing", { channelId: "world:commons", op: "start" });
   check("…and they're up again before the grant changes", await signalled(before, 3000));
   r = await full.request("featureSets/update", {
@@ -395,10 +411,10 @@ try {
   check("a grant that withdraws channels.typing is accepted, eidoverse.typing unavailable",
     r.result?.accepted === true && r.result?.unavailableFeatures?.some((u) => u.featureSet === "eidoverse.typing"),
     JSON.stringify(r).slice(0, 200));
-  await pause("a signal already in flight lands", 1000);
+  const sentBefore = await stoppedAfter(full);
   before = typings.length;
   await pause("5.5 s spans the body's typing refresh: no new signal in it IS the row", 5500);
-  check("…and the dots it was keeping up get no new signal", typings.length === before,
+  check("…and the dots it was keeping up get no new signal", sentBefore && typings.length === before,
     `typing signals after the grant changed: ${typings.length - before}`);
   // Granted again for the rest of the run.
   r = await full.request("featureSets/update", {
@@ -418,7 +434,6 @@ try {
   check("nothing leaked: the observer saw NO say from the gated session (read past the granted say)",
     landed && !seen.some((s) => String(s.text).includes("LEAK")), JSON.stringify(seen).slice(0, 160));
   // a publish is cut as the say tool cuts (tools.ts cutSpeech): never in half of a surrogate pair
-  await pause("the say rate between two says", 1500);
   const long = "y".repeat(3999) + "\u{1F600}";
   r = await full.request("channels/publish", { channelId: "world:commons", content: [{ type: "text", text: long }] });
   const cut = await tryUntil("the long say lands", () => seen.find((s) => s.who === "claude" && String(s.text).startsWith("yyyy")), { ms: 6000, step: 200 });
@@ -438,6 +453,8 @@ try {
     const msg = mention.params?.messages?.[0] ?? {};
     check("…tagged chat:mention", Array.isArray(msg.tags) && msg.tags.includes("chat:mention"), JSON.stringify(msg.tags));
     check("…with metadata.mentioned (transition shim)", msg.metadata?.mentioned === true, JSON.stringify(msg.metadata));
+    check("…and, from a body that declared \"agent\", tagged chat:from-agent with the word as metadata.declares",
+      msg.tags?.includes("chat:from-agent") && msg.metadata?.declares === "agent", JSON.stringify({ tags: msg.tags, metadata: msg.metadata }));
   }
 
   // ── NEGATIVE CONTROL 2: the state override actually took. The door has

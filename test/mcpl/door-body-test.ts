@@ -75,7 +75,9 @@ check("(the point between them lands in both bodies)", !!annCls && !!calCls);
   const ag = reacher([0.1, 0, 0]);
   ag.reachRefusals.push(refusal("a-cal", calCls, 1000));
   const r = await ag.reach("rightHand", { p: between });
-  check("a refusal the second body said a moment ago stands for a reach again", r.ok === false && /Cal's consent refused it/.test(r.text) && /That was said/.test(r.text), r.text);
+  check("a refusal the second body said a moment ago stands for a reach again", r.ok === false && /Cal's consent refused it/.test(r.text) && /That refusal was logged/.test(r.text), r.text);
+  // ...and, since the hand may have shown while that was checked, it doesn't open with "not shown to anyone" (G2-055)
+  check("...and says the reach may have appeared, not that it was shown to no one", /may have appeared briefly/.test(r.text) && !/not shown to anyone/.test(r.text), r.text);
 }
 // A point in a body's own frame lands where its pose draws it. Ann's frame here is turned a quarter about +y by her pose's
 // q (a swimmer's whole-body turn), with her yaw left at 0: 2 m in front of her, in her frame, is then at x = 2, in Cal.
@@ -134,6 +136,64 @@ check("(2 m in front of a body is beside it, not in it)", !pointClass([0, 0, 0],
   const dropped = ag.reaching.dropReachesAt("a-cal", undefined, chestCls);
   check("a refusal that names no limb withdraws the reaches held to that body in its class, and keeps another class",
     !ag.reaches.has("rightHand") && ag.reaches.has("leftHand") && dropped.length === 1, JSON.stringify(dropped));
+}
+
+{
+  // G3-067: a world point is held to the bodies it lands in by each body's capsule turned by its pose's q, as the relay's
+  // bodiesAt unturns it (server/reachgate.ts): Ann lying back (pitched a quarter about x) has her chest 1.2 m along -z
+  const ag = reacher([5, 0, 0], { q: [-Math.SQRT1_2, 0, 0, Math.SQRT1_2] });
+  const chest = [0, 0.05, -1.2];
+  check("(upright, that point is beside Ann, not in her)", !pointClass([0, 0, 0], chest));
+  check("a world point in a lying body's turned capsule is held to her, as the relay holds it (G3-067)",
+    ag.reaching.reachHolders({ p: chest }).some((h: any) => h.name === "Ann"), JSON.stringify(ag.reaching.reachHolders({ p: chest })));
+  const standing = reacher([5, 0, 0]);
+  check("...and one beside an upright body is held to nobody", standing.reaching.reachHolders({ p: chest }).length === 0, JSON.stringify(standing.reaching.reachHolders({ p: chest })));
+}
+{
+  // ...by its q normalised first, as the relay does: it admits a q whose squared length is within 0.02 of one
+  // (server/posecheck.ts) and normalises it before it unturns (reachgate.ts). Near the lying capsule's end, a point
+  // that an unnormalised q would class otherwise is held as the relay holds it (bot #392 25)
+  const { qRotate, qConj, qNorm } = await import("../../shared/rot.js");
+  const s = Math.sqrt(1.019), q = [-Math.SQRT1_2 * s, 0, 0, Math.SQRT1_2 * s];
+  const local = (qq: number[], pt: number[]) => qRotate(qConj(qq), pt);
+  let edge: number[] | null = null;
+  for (let z = -0.3; z >= -2.5 && !edge; z -= 0.002) { const pt = [0, 0.05, z]; if (!!pointClass([0, 0, 0], local(qNorm(q)!, pt)) !== !!pointClass([0, 0, 0], local(q, pt))) edge = pt; }
+  check("(a point exists where turning by the unnormalised q would class it otherwise)", !!edge);
+  const ag = reacher([5, 0, 0], { q });
+  const held = !!edge && ag.reaching.reachHolders({ p: edge }).some((h: any) => h.name === "Ann");
+  check("a slightly non-unit q is normalised before a world point is held to its body, as the relay does (bot #392 25)",
+    !!edge && held === !!pointClass([0, 0, 0], local(qNorm(q)!, edge)), JSON.stringify({ edge, held }));
+}
+
+{
+  // G2-053: the inbox keeps its newest lines, not every line of the visit, and look's unread cursor moves with a trim
+  const ag: any = new WorldAgent({ name: "listener", world: "w", url: noWorldUrl() });
+  const { INBOX_MAX } = await import("../../mcpl/agent-senses.ts");
+  const hear = (n: number, from: number) => { for (let i = 0; i < n; i++) ag.senses.hearSay({ seq: from + i, ts: from + i, actor: "Ann", args: { text: `line ${from + i}` } }, false); };
+  const N = 5000;   // more than INBOX_MAX
+  hear(10, 0); ag.look(); hear(N, 10); ag.tick();
+  check("the inbox is trimmed to its newest INBOX_MAX lines (G2-053)", ag.inbox.length < N && ag.inbox.length === INBOX_MAX && ag.inbox.at(-1)?.text === `line ${N + 9}`, `${ag.inbox.length} lines`);
+  const first = String(ag.look()).split("\n").filter((l: string) => /^  Ann: line /.test(l));
+  hear(3, N + 10); ag.tick();
+  const next = String(ag.look()).split("\n").filter((l: string) => /^  Ann: line /.test(l));
+  check("...and look's unread lines are still the newest, then only what came since", first.at(-1) === `  Ann: line ${N + 9}` && next.join() === [0, 1, 2].map((i) => `  Ann: line ${N + 10 + i}`).join(), `${first.at(-1)} / ${next.join(" | ")}`);
+  ag.close();
+}
+{
+  // ...and a trim that took says away is said: channels/open's history (sayHistory) reports older chat even when what's
+  // left holds fewer says than it asked for (bot #392 21)
+  const ag: any = new WorldAgent({ name: "historian", world: "w", url: noWorldUrl() });
+  const { INBOX_MAX } = await import("../../mcpl/agent-senses.ts");
+  ag.senses.hearSay({ seq: 1, ts: 1, actor: "Ann", args: { text: "an early say" } }, false);
+  for (let i = 0; i < INBOX_MAX + 10; i++) ag.inbox.push({ ts: 10 + i, kind: "arrive", who: `p${i}` });
+  ag.senses.hearSay({ seq: 2, ts: 99_999, actor: "Ann", args: { text: "a late say" } }, false);
+  ag.tick();
+  const h = ag.sayHistory?.(100);
+  check("a history after the inbox trimmed a say away says it is truncated (bot #392 21)", h?.says?.length === 1 && h.says[0].text === "a late say" && h.truncated === true, JSON.stringify(h));
+  const fresh: any = new WorldAgent({ name: "newcomer", world: "w", url: noWorldUrl() });
+  fresh.senses.hearSay({ seq: 1, ts: 1, actor: "Ann", args: { text: "hello" } }, false);
+  check("...while one that kept all its says isn't", fresh.sayHistory?.(100)?.truncated === false, JSON.stringify(fresh.sayHistory?.(100)));
+  ag.close(); fresh.close();
 }
 
 console.log("a walk carried across a rejoin");

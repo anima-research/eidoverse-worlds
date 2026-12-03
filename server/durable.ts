@@ -128,6 +128,13 @@ export function withFileLock<T>(lock: string, waitMs: number, f: () => T): T {
   try { return f(); } finally { fs.rmSync(lock, { force: true }); }
 }
 
+/** Write `data` to `file` through replaceDurable, only if nothing is there yet; whether it wrote. */
+export function storeNew(file: string, data: string | Uint8Array): boolean {
+  if (fs.existsSync(file)) return false;
+  replaceDurable(file, data);
+  return true;
+}
+
 /** Store blob text `s` under its hash `h` at `file`: atomically, and replacing a copy that doesn't verify. */
 export function putBlobFile(file: string, s: string, h: string) {
   if (fs.existsSync(file)) { try { if (`sha256:${sha256(fs.readFileSync(file, "utf8"))}` === h) return; } catch {} }

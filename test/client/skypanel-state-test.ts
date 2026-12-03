@@ -164,7 +164,7 @@ for (const impl of ["eidoverse", "skymesh"]) for (const real of [false, true]) {
   const el = b.querySelector(".sky-state")!; let n = 0;
   const mo = new MutationObserver((l) => { n += l.length; }); mo.observe(el, { childList: true, characterData: true, subtree: true, attributes: true });
   for (let i = 0; i < 3; i++) { bus.emit("sky-degraded", { msg: "no-op" }); bus.emit("sky-state"); }
-  await Bun.sleep(0); mo.disconnect();
+  n += mo.takeRecords().length; mo.disconnect();
   check("no-op refreshes leave the readout untouched (0 mutations)", n === 0, String(n));
   b.remove();
 }

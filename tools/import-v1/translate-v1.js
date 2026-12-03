@@ -582,15 +582,15 @@ function toSpec(id, c, adjust) {
       const P = v.points, now = Array.from({ length: 64 }, (_, i) => P[Math.round((i * (P.length - 1)) / 63)]); put("points", now, `${P.length} points: resampled to 64 (every ~${((P.length - 1) / 63).toFixed(1)}th, both ends kept)`); }
     if (o) c[k] = o; }
 }
+const toCan = (v) => { if (!v || typeof v !== "object" || !("fly" in v || "gen" in v)) return v; const { fly, gen, ...rest } = v;
+  const can = { ...(rest.can ?? {}), ...(fly === true ? { fly: true } : {}), ...(gen === true ? { generate: true } : {}) };
+  return Object.keys(can).length ? { ...rest, can } : rest; };
 const ownedIn = (st) => Object.entries(st?.roles ?? {}).some(([k, r]) => k !== "*" && r?.role === "owner");
 /** main's effective rights as this protocol's @world components (R 10-28, item 22): {world, report}. Owned: newcomers and
  *  guests hold main's '*' (builder when none). Ownerless: everyone is builder, guests too (project lifts each grant below it),
  *  and builder's role-defs carry generate; the upgrader's claim is the owner (import-v1/world.ts refuses a translation without one). */
 export function mainRights(st) {
   const roles = st?.roles ?? {}, owned = ownedIn(st);
-  const toCan = (v) => { if (!v || typeof v !== "object" || !("fly" in v || "gen" in v)) return v; const { fly, gen, ...rest } = v;
-    const can = { ...(rest.can ?? {}), ...(fly === true ? { fly: true } : {}), ...(gen === true ? { generate: true } : {}) };
-    return Object.keys(can).length ? { ...rest, can } : rest; };
   const DOOR_OF = { none: { join: "listed" }, spectator: { join: "listed", watch: "anyone" } };
   const world = {}, notes = [], star = roles["*"];
   if (owned && DOOR_OF[star?.role]) { world.access = { ...DOOR_OF[star.role] }; const { role: _r, until: _u, ...rest } = toCan(star); if (Object.keys(rest).length) world["default-role"] = { role: "member", ...rest }; }
@@ -666,9 +666,6 @@ export function project(st, seen = null, who = null, ns = NAMESPACE, content = n
     if ("audio" in sky) sky.audio = Boolean(sky.audio);
     w.sky = sky; }
   for (const a of st.assets ?? []) w[keyed("assets", typeof a === "string" ? a : a.path ?? JSON.stringify(a))] = typeof a === "string" ? {} : a;
-  const toCan = (v) => { if (!v || typeof v !== "object" || !("fly" in v || "gen" in v)) return v; const { fly, gen, ...rest } = v;
-    const can = { ...(rest.can ?? {}), ...(fly === true ? { fly: true } : {}), ...(gen === true ? { generate: true } : {}) };
-    return Object.keys(can).length ? { ...rest, can } : rest; };
   Object.assign(w, mainRights(st).world);
   const open = !ownedIn(st);
   for (const [k, v] of Object.entries(st.roles ?? {})) {
