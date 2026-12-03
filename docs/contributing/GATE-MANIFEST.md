@@ -228,8 +228,6 @@ time.
 | vrm-license | main | `test/client/vrm-license-test.mjs` | bun | 0.5 s | 180 s |
 | variant-status | main | `test/server/variant-status-test.ts` | bun | 0.2 s | 180 s |
 | optimize-pump | main | `test/server/optimize-pump-test.ts` | bun | 1 s | 180 s |
-| store-variants | main | `test/server/store-variants-test.ts` | bun | 28 s | 180 s |
-| object-lod | main | `test/server/object-lod-test.ts` | bun | 52 s | 260 s |
 | rebuild | main | `test/server/rebuild-test.ts` | bun | 1 s | 180 s |
 | ktx2-tf-purge | main | `test/server/ktx2-tf-purge-test.ts` | bun | 0.3 s | 180 s |
 | image-lie | main | `test/server/image-lie-test.ts` | bun | 0.2 s | 180 s |

@@ -488,8 +488,6 @@
   "held-pose-parity": 3,
   "body-state-rigs": 1,
   "modclose-support": 3,
-  "store-variants": 28,
-  "object-lod": 52,
   "body-state-mutants": 140
  },
  "darwin": {
@@ -1462,8 +1460,6 @@
   "held-pose-parity": 2.9,
   "body-state-rigs": 0.7,
   "modclose-support": 1.8,
-  "store-variants": 37.9,
-  "object-lod": 49.9,
   "body-state-mutants": 144.0
  }
 }

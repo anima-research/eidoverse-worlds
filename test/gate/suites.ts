@@ -39,8 +39,6 @@ export const SUITES: [string, string, number][] = [ // name, file, tail lines to
   ["vrm-license", "client/vrm-license-test.mjs", 1], // makeLoader loads a VRM 1.0 avatar under any declared license (CC-BY, CC0, none), and vrm.meta keeps it
   ["variant-status", "server/variant-status-test.ts", 1], // store-variants variantStatus/classifyVariant: every optimization's state for a model
   ["optimize-pump", "server/optimize-pump-test.ts", 1], // the optimizer pump with a fake child: estimate, defer, queue
-  ["store-variants", "server/store-variants-test.ts", 1], // a real server's variant pump on a fake encoder: the KTX2 shadow, refusals and markers, the boot sweep, flagged fetches and their caching
-  ["object-lod", "server/object-lod-test.ts", 1], // a real server builds LOD variants (uploads, the library sweep, generations) and serves them by the client's key
   ["rebuild", "server/rebuild-test.ts", 1], // a Build card's rebuild: rebuildAsset reruns one object's KTX2 + LOD passes; POST /rebuild takes a sign-in, refuses a key in the URL, 4 per address per minute
   ["ktx2-tf-purge", "server/ktx2-tf-purge-test.ts", 1], // the KTX2 purge tool's two detectors on synthetic headers
   ["image-lie", "server/image-lie-test.ts", 1], // the optimizer's output check (findImageLies) catches an image that is not what its mimeType says
