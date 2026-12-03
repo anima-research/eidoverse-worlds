@@ -19,16 +19,10 @@ Run every suite from the repo root with `BUN_RUNTIME_TRANSPILER_CACHE_PATH=0 bun
 | #241 | `buildcheck`, `buildcheck-queue`, `buildcheck-route` |
 
 Outside the gate, run on their own: #237/#242's water and heightmap tests (arrival precision is mover-check M4 and agenttools' walk_to tolerance).
-`support-lifecycle-test.ts` (test/server) was **not** passing: it was red on this branch before the stack merged. One cause is
+`test/server/support-lifecycle-test.ts` is **not** passing: it was red on this branch before the stack merged. One cause is
 fixed (`68993f19`: its `geom()` read an undefined name). Re-measured at `bf9bd080`: 12/22, every red a height of 0.00
 from its calibration row on (the knock-down it drives never lands; likely its bare-socket hand's `puppet` / `bodydrag`
-now meet consent and range at the server, and it doesn't read the error), so it stayed out of the gate.
-Deleted 2026-12-03 (retiring ungated.json, step 4). Alone it was 19/22. Its three reds were bodies that ended on the
-terrain beside a deck the agent's ground does hold, read without a body: the placed crate and the set-down cargo 2.003 m
-up, the watchtower's deck 9.533 m up. Traced in one: a ragdoll dropped 1.2 m onto the 2 m crate settled 1.2 m off its
-edge. Its rows the gate didn't hold are body-free rows now: a placed thing, a thing given a motion, mounted cargo, and
-a let-go body settling only once the floors in flight are in (`agent-ground-anchor`); a dragger gone quiet letting go
-after DRAG_SILENCE_MS (`knockdown`).
+now meet consent and range at the server, and it doesn't read the error), so it stays out of the gate.
 
 ## The four negative controls
 
