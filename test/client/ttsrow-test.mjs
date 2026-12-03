@@ -133,6 +133,24 @@ for (const [name, st, wantNote, wantDim] of [
   t('tick with no voice: says so and does not claim the tick', box().checked === false && /add a voice/.test(note()), `note="${note()}"`);
 }
 
+// ── G2-041: a voice marked while speech is off is the one a re-tick speaks with ──
+{
+  await reset({ list: ['va', 'vb'] });
+  localStorage.setItem('eido.tts.lastVoice', 'va');
+  await tick(true); await flush(10);
+  const before = { on: tts.isTtsEnabled(), voice: tts.ttsVoiceName() };
+  await tick(false);
+  row('vb').click(); await flush();
+  const markedOnly = loaded.length === 1 && marked().join() === 'vb';
+  await tick(true); await flush(10);
+  t('re-tick: a voice marked while speech was off is loaded and speaks, not the one still loaded',
+    before.on && before.voice === 'va' && markedOnly && tts.isTtsEnabled() && tts.ttsVoiceName() === 'vb' && opened.at(-1) === 'vb',
+    JSON.stringify({ before, markedOnly, on: tts.isTtsEnabled(), voice: tts.ttsVoiceName(), opened }));
+  await tick(false); await tick(true); await flush(10);
+  t('re-tick: with nothing newly marked, a re-tick speaks at once with the loaded voice (no second load)',
+    tts.isTtsEnabled() && tts.ttsVoiceName() === 'vb' && loaded.length === 2, `loads=${loaded.length}`);
+}
+
 // ── the list repaints in place unless its structure changed ──
 {
   await reset({ list: ['a', 'b', 'c'] });
