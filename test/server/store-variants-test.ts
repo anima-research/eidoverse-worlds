@@ -16,9 +16,10 @@
 // A FAKE toktx (FAKE_TOKTX_MODE) covers the seams; the real encoder runs if present (a small source, then the 2048² budget). Sections 4-8 spawn the real
 // sequencer.
 
-import { existsSync, mkdtempSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync, rmdirSync, chmodSync } from "node:fs";
+import { existsSync, mkdtempSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync, chmodSync } from "node:fs";
 import { startServer as startServerIn } from "../harness/harness.ts";
 import { tryUntil, pause } from "../gate/wait.ts";
+import { engineCopy, scratch } from "../gate/common.ts";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Document, NodeIO } from "@gltf-transform/core";
@@ -424,11 +425,11 @@ console.log("\n  the optimizer, against the fake encoder:");
 }
 
 // ---------------------------------------------- the real sequencer
-// fixtures go in OPT_DIR (this checkout's assets/opt when unset), which the child is handed, and come out in cleanup,
-// manifest entries too; the child gets an EMPTY library, so its sweep has nothing to encode
-const OPT = process.env.OPT_DIR ?? join(ROOT, "assets", "opt");
+// fixtures go in a store this run owns, never an inherited OPT_DIR (a hand run would sweep and clean someone's real store,
+// #438 review 9); the child is handed it, and cleanup removes it whole. The child gets an EMPTY library, so only the store
+// sweep runs: it queues what a section planted in the store before boot.
+const OPT = mkdtempSync(join(tmpdir(), "ew-store-opt-"));
 const STORE = join(OPT, "store"), STORE_MIN = join(OPT, "store-min");
-const madeStore = !existsSync(STORE), madeMin = !existsSync(STORE_MIN);
 mkdirSync(STORE, { recursive: true }); mkdirSync(STORE_MIN, { recursive: true });
 const EMPTY_LIB = mkdtempSync(join(tmpdir(), "ew-empty-lib-"));
 // "no encoder" must be TRUE for the child: Bun.which("toktx") finds toktx.cmd through PATHEXT on Windows, so PATH and
@@ -437,36 +438,18 @@ const NOWHERE = mkdtempSync(join(tmpdir(), "ew-nowhere-"));
 const LOGS = mkdtempSync(join(tmpdir(), "ew-store-log-"));
 const NO_ENCODER = { KTX2_TOKTX: join(NOWHERE, "no-such-toktx"), PATH: NOWHERE, HOME: NOWHERE, USERPROFILE: NOWHERE };
 const DOOR = "test-door";
-const mine = new Set<string>();   // hashes this run put in the store
-const shadowsOf = (hash: string) => [
-  join(STORE, `${hash}.glb`), join(STORE, `${hash}.glb.ktx2.glb`), join(STORE, `${hash}.glb.ktx2.glb.failed`),
-  join(STORE, `${hash}.glb.ktx2.glb.tmp`), join(STORE_MIN, `${hash}.glb`), join(STORE_MIN, `${hash}.glb.failed`), join(STORE_MIN, `${hash}.glb.tmp`)];
 let live: { kill(): void } | null = null;
 const cleanup = () => {
   try { live?.kill(); } catch { /* gone */ }
-  for (const h of mine) for (const p of shadowsOf(h)) try { rmSync(p, { force: true }); } catch { /* best effort */ }
-  try {   // our manifest entries, not anyone else's
-    const mp = join(STORE, "manifest.json");
-    if (existsSync(mp)) {
-      const man = JSON.parse(readFileSync(mp, "utf8"));
-      for (const h of mine) delete man[h];
-      if (Object.keys(man).length) writeFileSync(mp, JSON.stringify(man)); else rmSync(mp);
-    }
-  } catch { /* best effort */ }
-  if (madeStore) try { rmdirSync(STORE); } catch { /* not empty — someone else's uploads */ }
-  if (madeMin) try { rmdirSync(STORE_MIN); } catch { /* same */ }
-  try { rmSync(FAKE_DIR, { recursive: true, force: true }); } catch { /* best effort */ }
-  try { rmSync(EMPTY_LIB, { recursive: true, force: true }); } catch { /* best effort */ }
-  try { rmSync(NOWHERE, { recursive: true, force: true }); } catch { /* best effort */ }
-  try { rmSync(LOGS, { recursive: true, force: true }); } catch { /* best effort */ }
+  for (const d of [OPT, FAKE_DIR, EMPTY_LIB, NOWHERE, LOGS]) try { rmSync(d, { recursive: true, force: true }); } catch { /* best effort */ }
 };
 process.on("exit", cleanup);
 
 /** Spawn the sequencer with `extra` in its environment (the optimize subprocesses inherit it: how the fake encoder's mode
  *  reaches them). Returns the door, the log so far, and a stop. */
-async function startServer(extra: Record<string, string | undefined>) {
+async function startServer(extra: Record<string, string | undefined>, cwd?: string) {
   const s = await startServerIn({ ...process.env, OPT_DIR: OPT, SKIP_OPT_SWEEP: undefined, JOIN_TOKEN: DOOR, WORLDS_DIR: mkdtempSync(join(tmpdir(), "ew-store-serve-")), EIDOVERSE_DIR: EMPTY_LIB, ...extra },
-    LOGS, { from: 20000, ms: 15_000 });
+    LOGS, { from: 20000, ms: 15_000, cwd });
   const proc = s.proc, PORT = s.port, up = !s.dead;
   live = proc;
   const read = (f: string) => { try { return readFileSync(f, "utf8"); } catch { return ""; } }, log = () => read(s.log) + read(s.log + ".err");
@@ -495,7 +478,7 @@ console.log("\n  the real sequencer — an upload becomes a served variant:");
   check("child server came up on its probed port", S.up, `:${S.PORT}`);
   if (S.up) {
     const glb = await fixtureGlb("uploaded", 2);
-    const hash = hashOf(glb); mine.add(hash);
+    const hash = hashOf(glb);
     check("the running sequencer publishes its key on /version — the one a browser negotiates with", S.key === KTX2_KEY, `published ${S.key}, defined ${KTX2_KEY}`);
     const up = await S.upload(glb, "store-variants-test");
     check("POST /upload landed it content-addressed", up.status === 200 && up.body?.path === `store/${hash}.glb`, `${up.status} ${JSON.stringify(up.body)}`);
@@ -545,7 +528,7 @@ console.log("\n  the real sequencer — an upload becomes a served variant:");
 
       // exit 2's marker, through the pump: an untextured upload
       const none = await fixtureGlb("untextured", 0);
-      const h2 = hashOf(none); mine.add(h2);
+      const h2 = hashOf(none);
       await S.upload(none, "untextured");
       const marked = await within(() => existsSync(join(STORE, `${h2}.glb.ktx2.glb.failed`)), 30_000);
       check("nothing to convert → the pump writes the .failed marker (exit 2) and no variant", marked && !existsSync(join(STORE, `${h2}.glb.ktx2.glb`)));
@@ -560,7 +543,7 @@ console.log("\n  the real sequencer — an upload becomes a served variant:");
 console.log("\n  the boot sweep — a partial conversion is refused, retryably:");
 {
   const glb = await fixtureGlb("booted", 2);
-  const hash = hashOf(glb); mine.add(hash);
+  const hash = hashOf(glb);
   writeFileSync(join(STORE, `${hash}.glb`), glb);       // an original with no shadows, before the server exists
   const counter = join(FAKE_DIR, `counter-${hash}`);
   const S = await startServer({ KTX2_TOKTX: FAKE_TOKTX, FAKE_TOKTX_MODE: "fail-second", FAKE_TOKTX_COUNTER: counter });
@@ -588,7 +571,7 @@ console.log("\n  the boot sweep — a stale size verdict is re-measured, a curre
 {
   const stale = await fixtureGlb("stale", 1);
   const current = await fixtureGlb("current", 1);
-  const hs = hashOf(stale), hc = hashOf(current); mine.add(hs); mine.add(hc);
+  const hs = hashOf(stale), hc = hashOf(current);
   writeFileSync(join(STORE, `${hs}.glb`), stale);
   writeFileSync(join(STORE, `${hc}.glb`), current);
   // both have a store-min verdict so only the KTX2 arm is in play
@@ -616,7 +599,7 @@ console.log("\n  the boot sweep — a stale size verdict is re-measured, a curre
 console.log("\n  no encoder on the box — exit 3, once, and no marker:");
 {
   const glb = await fixtureGlb("noenc", 1);
-  const hash = hashOf(glb); mine.add(hash);
+  const hash = hashOf(glb);
   writeFileSync(join(STORE, `${hash}.glb`), glb);
   const S = await startServer(NO_ENCODER);
   check("child server came up", S.up, `:${S.PORT}`);
@@ -625,7 +608,7 @@ console.log("\n  no encoder on the box — exit 3, once, and no marker:");
     check("the sweep's --ktx2 item exited 3: 'no encoder … variants skipped this boot'", said);
     check("…no variant, no marker (environmental)", !existsSync(join(STORE, `${hash}.glb.ktx2.glb`)) && !existsSync(join(STORE, `${hash}.glb.ktx2.glb.failed`)));
     const glb2 = await fixtureGlb("noenc-upload", 1);
-    const h2 = hashOf(glb2); mine.add(h2);
+    const h2 = hashOf(glb2);
     await S.upload(glb2, "noenc-upload");
     await within(() => existsSync(join(STORE_MIN, `${h2}.glb`)) || existsSync(join(STORE_MIN, `${h2}.glb.failed`)), 30_000);
     await pause("The rows below check that nothing more is written in the next 1.5 seconds.", 1500);
@@ -641,7 +624,7 @@ console.log("\n  the swap a browser makes when the variant lands:");
 {
   const glb = await fixtureGlb("swap", 1);
   const variant = await fixtureGlb("swap-variant", 1, true);   // a stand-in: which FILE answers is the question here
-  const hash = hashOf(glb); mine.add(hash);
+  const hash = hashOf(glb);
   writeFileSync(join(STORE, `${hash}.glb`), glb);
   writeFileSync(join(STORE_MIN, `${hash}.glb.failed`), "fixture");   // "already lean": the unflagged answer is the original, deterministically
   const S = await startServer(NO_ENCODER);
@@ -666,28 +649,29 @@ console.log("\n  the swap a browser makes when the variant lands:");
 }
 
 // ---------------------------------------------- 8. the canary — pull before restart cannot poison
-// a pull lands a new shared/ktx2.js key under a running sequencer: a client reading the served file asks with a key the
-// process doesn't hold, one reading /version is answered right; both fetches are made, and the file is restored
-// byte-for-byte (finally + exit hook)
+// a pull lands a new shared/ktx2.js key under a running sequencer. A client that reads the served file asks with a key
+// the process doesn't hold, and one that reads /version is answered right; both fetches are made. The sequencer runs from
+// a copy of the engine (engineCopy), so its ROOT, and the shared/ it serves, are the copy's. The pull lands in the copy.
+// The checkout's own shared/ktx2.js is never written, so a parallel suite can't read the pulled key, and a killed run
+// leaves nothing to restore
 console.log("\n  the canary — a pull lands under a running sequencer:");
 {
-  const SHARED = join(ROOT, "shared", "ktx2.js");
-  const pristine = readFileSync(SHARED);
-  const restore = () => { try { writeFileSync(SHARED, pristine); } catch { /* best effort */ } };
-  process.on("exit", restore);
+  const COPY = engineCopy(join(scratch("ktx2-pull"), "engine"), ["server", "shared"]);
+  const SHARED = join(COPY, "shared", "ktx2.js");
   const glb = await fixtureGlb("canary", 1);
   const variant = await fixtureGlb("canary-variant", 1, true);
-  const hash = hashOf(glb); mine.add(hash);
+  const hash = hashOf(glb);
   writeFileSync(join(STORE, `${hash}.glb`), glb);
   writeFileSync(ktx2VariantPath(join(STORE, `${hash}.glb`)), variant);
   writeFileSync(join(STORE_MIN, `${hash}.glb.failed`), "fixture");
-  const S = await startServer(NO_ENCODER);
-  check("child server came up — with the PRISTINE key in memory", S.up && S.key === KTX2_KEY, `${S.up} key=${S.key}`);
+  const S = await startServer(NO_ENCODER, COPY);
+  check("child server came up from the copy — with the PRISTINE key in memory", S.up && S.key === KTX2_KEY, `${S.up} key=${S.key}`);
   try {
     if (S.up) {
       const NEXT = "99";   // the pulled generation, not yet running anywhere
-      const bumped = pristine.toString("utf8").replace(`export const KTX2_KEY = '${KTX2_KEY}';`, `export const KTX2_KEY = '${NEXT}';`);
-      check("(fixture) the pull rewrites the key on disk", bumped !== pristine.toString("utf8"));
+      const pristine = readFileSync(SHARED, "utf8");
+      const bumped = pristine.replace(`export const KTX2_KEY = '${KTX2_KEY}';`, `export const KTX2_KEY = '${NEXT}';`);
+      check("(fixture) the pull rewrites the key on disk", bumped !== pristine);
       writeFileSync(SHARED, bumped);
       const served = await fetch(`${S.base}/shared/ktx2.js`, { cache: "no-store" }).then((r) => r.text());
       check("the running sequencer now SERVES the pulled file — key 99 — to any client that reads it", served.includes(`KTX2_KEY = '${NEXT}'`));
@@ -703,10 +687,8 @@ console.log("\n  the canary — a pull lands under a running sequencer:");
       check("the two answers differ — the split brain is real, and only the on-disk path walks into it", good.etag !== bad.etag);
     }
   } finally {
-    restore();
     await S.stop();
   }
-  check("the served file is restored byte-for-byte", same(new Uint8Array(readFileSync(SHARED)), new Uint8Array(pristine)));
 }
 
 cleanup();

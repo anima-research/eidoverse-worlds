@@ -32,6 +32,7 @@
   "vrm-license": 0.3,
   "variant-status": 0,
   "optimize-pump": 7.7,
+  "store-variants": 27,
   "rebuild": 0.7,
   "ktx2-tf-purge": 0.2,
   "image-lie": 0.1,
