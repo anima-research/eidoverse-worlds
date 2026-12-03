@@ -182,6 +182,30 @@ for (const [name, st, wantNote, wantDim] of [
     tts.ttsVoiceName() === 's2' && !tts.isTtsEnabled() && !box().checked, JSON.stringify({ voice: tts.ttsVoiceName(), on: tts.isTtsEnabled() }));
 }
 
+{ // G2-014 (review): the last click wins both ways; an untick then a re-tick while the load runs ends with speech on
+  const handle = (name) => ({ getFile: async () => new File(['x'], name) });
+  let answers = [];
+  window.showOpenFilePicker = async () => answers.shift() ?? null;
+  await reset({});
+  gate = deferred();
+  answers = [[handle('back.onnx'), handle('back.onnx.json')]];
+  host.querySelector('.vl-add').click(); await flush(12);
+  await tick(false); await tick(true);
+  gate.resolve(); await flush(12);
+  t('import: unticked then ticked again while it loads, speech is on with the imported voice once it lands',
+    tts.isTtsEnabled() && tts.ttsVoiceName() === 'back' && box().checked, JSON.stringify({ on: tts.isTtsEnabled(), voice: tts.ttsVoiceName(), checked: box().checked }));
+}
+{
+  await reset({ list: ['r1', 'r2'] });
+  tts.setTtsSource(async () => ({ pcm: new Int16Array(1), sampleRate: 22050 }), 'r1'); tts.setTtsEnabled(true);
+  gate = deferred();
+  row('r2').click(); await flush();
+  await tick(false); await tick(true);
+  gate.resolve(); await flush(10);
+  t('switch: unticked then ticked again while it loads, speech is on with the new voice',
+    tts.isTtsEnabled() && tts.ttsVoiceName() === 'r2' && box().checked, JSON.stringify({ voice: tts.ttsVoiceName(), on: tts.isTtsEnabled(), checked: box().checked }));
+}
+
 // ── the list repaints in place unless its structure changed ──
 {
   await reset({ list: ['a', 'b', 'c'] });

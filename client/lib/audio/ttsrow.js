@@ -104,7 +104,7 @@ export function ttsSection(host, onPaint = () => {}) {
       _selected = id; _swapTo = null;
     try { localStorage.setItem('eido.tts.lastVoice', id); } catch { /* private mode */ }
     _needVoice = false;
-      if (wantedSpeech && _offGen === offAt) setTtsEnabled(true);
+      if (wantedSpeech && (_offGen === offAt || _wantSpeech)) setTtsEnabled(true);
     } catch (e) {
       report('tts voice', e);
       _busy = String(e?.message || e).slice(0, 80);
@@ -155,7 +155,7 @@ export function ttsSection(host, onPaint = () => {}) {
         } catch (e) { console.warn('[voice] not remembered:', e); }
         _pending = null;
         _selected = id; _swapTo = null;
-        if (_offGen === offAt) setTtsEnabled(true);
+        if (_offGen === offAt || _wantSpeech) setTtsEnabled(true);
       } catch (e) {
         report('tts voice', e);
         _busy = String(e?.message || e).slice(0, 80);
