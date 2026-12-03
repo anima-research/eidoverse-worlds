@@ -68,7 +68,7 @@ export class AgentReach {
     const p = t.p as number[];
     if (t.space === undefined) return this.bodiesAtPoint(p);
     if (t.space === "self" || t.space === this.a.name) {
-      const world = AgentReach.poseToWorld({ p: [this.a.pos.x, this.a.pos.y, this.a.pos.z], yaw: this.a.yaw }, p);
+      const world = AgentReach.poseToWorld(this.a.selfPose() ?? { p: [this.a.pos.x, this.a.pos.y, this.a.pos.z], yaw: this.a.yaw }, p);
       return world ? this.bodiesAtPoint(world) : [];
     }
     const own = AgentReach.reachClass(t, t.space, clampBodyScale((this.a.people.get(t.space)?.pose as any)?.scale));
@@ -129,7 +129,7 @@ export class AgentReach {
       const person = this.a.people.get(t.space);
       const pp = posePosition(person?.pose);
       if (!person || !pp) return { err: `${t.space} is not here (or has no position yet)` };
-      return { pos: frameToWorld(pp, person.pose?.yaw ?? 0, t.p) };
+      return { pos: AgentReach.poseToWorld(person.pose, t.p)! };
     }
     const self = t.who === this.a.name;
     const person = self ? null : this.a.people.get(t.who!);
@@ -144,6 +144,10 @@ export class AgentReach {
       const pp = posePosition(pose);
       if (!pp) return { err: `${t.who} has no known position yet` };
       body.poseAt(pp, pose?.yaw ?? 0, (pose as { pose?: Record<string, number[]> | null })?.pose ?? null, pose?.scale, pose?.clip !== "ragdoll");
+      const q = (pose as { q?: unknown } | null)?.q;
+      if (Array.isArray(q) && q.length === 4 && q.every(Number.isFinite) && Math.hypot(...q) > 1e-6) {
+        body.av.root.quaternion.set(q[0], q[1], q[2], q[3]).normalize(); body.av.root.updateMatrixWorld(true);
+      }
     }
     const c = body.contact(t.point!, t.standoff ?? 0.02);
     if (!c) return { err: `${t.who}'s rig has no ${t.point}` };

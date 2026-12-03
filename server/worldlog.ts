@@ -291,16 +291,18 @@ export class WorldLog {
   }
 
   /** A page of chat history, paged back from `before`, each page oldest first (the whole log is in memory: every line ever said here). `floor`:
-   *  speech is arrival-only, so a say at or below this log seq isn't read back (null = an admin: every say). */
+   *  speech is arrival-only, so a say at or below this log seq isn't read back (null = an admin: every say). `floored` is true
+   *  when this reader can't read speech from before they arrived. It is the same on every page, so it says nothing about what
+   *  was said before then. */
   readHistory({ before = Infinity, after = -Infinity, limit = 50, verbs = null as Set<string> | null, floor = Infinity as number | null }) {
-    if (verbs && !verbs.has("say")) return { entries: [], oldestSeq: null, hasMore: false };
+    if (verbs && !verbs.has("say")) return { entries: [], oldestSeq: null, hasMore: false, floored: floor !== null };
     const out: ChatLine[] = []; let more = false; const E = this.live.entries, S: number[] = this.live.saySeqs();
     for (let k = S.length - 1; k >= 0; k--) { const e = E[S[k]]; if (!e || e.kind !== "say" || e.body?.commitment !== undefined) continue;
       if (floor !== null && !(e.seq > floor)) break;
       const seq = e.seq * 1000; if (seq >= before) continue; if (seq <= after) break;
       if (out.length === limit) { more = true; break; } out.push(this.sayLine(e)); }
     out.reverse();
-    return { entries: out, oldestSeq: out.length ? out[0].seq : null, hasMore: more };
+    return { entries: out, oldestSeq: out.length ? out[0].seq : null, hasMore: more, floored: floor !== null };
   }
   private freshen() {
     this.stale = false;
