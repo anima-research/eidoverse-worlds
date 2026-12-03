@@ -35,9 +35,17 @@ export function paintGround(body) {
       const cur = terrainEditBase();
       ground('terrain', noteTerrainSent(cur ? { ...cur, ...patch } : { ...fresh(), ...patch }));
     };
-    const growGrass = () => {
-      const args = grassArgs(pal, st);
-      if (!args) { flashHint('nothing to grow: this ground palette has no plantings'); return; }
+    const growGrass = (dial = null) => {
+      const full = grassArgs(pal, st);
+      if (!full) { flashHint('nothing to grow: this ground palette has no plantings'); return; }
+      const have = state.st?.grass;
+      let args = full;
+      if (dial && have && !have.clear) {
+        args = dial === 'plant' ? { ...have, ...full } : { ...have };
+        const key = { height: 'height', density: 'density', tint: 'color' }[dial];
+        if (key && key in full) args[key] = full[key];
+        if (JSON.stringify(args) === JSON.stringify(have)) return true;
+      }
       st.grass = true;
       ground('grass', args); return true;
     };
@@ -111,13 +119,13 @@ export function paintGround(body) {
     const plant = selectRow('plant', Object.keys(pal.plantings), st.plant, (v) => {
       st.plant = v;
       syncPlantControls();
-      if (st.grass) growGrass();
+      if (st.grass) growGrass('plant');
     });
     body.appendChild(plant.row);
 
     const h = selectRow('height', Object.keys(pal.grassHeight), st.height, (v) => {
       st.height = v;
-      if (st.grass && isBlade()) growGrass();
+      if (st.grass && isBlade()) growGrass('height');
     });
     body.appendChild(h.row);
     syncPlantControls();
@@ -140,7 +148,7 @@ export function paintGround(body) {
 
     const dens = selectRow('grass', Object.keys(pal.grassDensity), st.density, (v) => {
       st.density = v;
-      if (st.grass) growGrass();
+      if (st.grass) growGrass('density');
     });
     body.appendChild(dens.row);
     seenGrass = undefined; seed();
@@ -153,7 +161,7 @@ export function paintGround(body) {
     const tint = selectRow('tint', Object.keys(pal.tints), st.tint, (v) => {
       st.tint = v;
       growTerrain({ layers: terrainArgs(pal, { tint: v }, terrainEditBase() ?? fresh()).layers });
-      if (st.grass) growGrass();
+      if (st.grass) growGrass('tint');
     });
     body.appendChild(tint.row);
   };

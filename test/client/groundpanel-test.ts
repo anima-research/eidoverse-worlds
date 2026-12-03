@@ -106,8 +106,8 @@ for (const drop of ["grassHeight", "grassDensity"]) {
   check("G2-023 the pickers show the world's planting and density (corn, thick), not the panel's defaults", shown("plant") === "corn" && shown("grass") === "thick",
     JSON.stringify({ plant: shown("plant"), grass: shown("grass") }));
   pick(b, "tint", "dusk"); await settle();
-  check("G2-023 a tint pick on a world growing thick corn regrows corn at its density (never the default meadow)",
-    grassSends().length === 1 && grassSends()[0].species === "corn" && grassSends()[0].density === 2, JSON.stringify(sent));
+  check("G2-023 a tint pick on a world growing thick corn changes the ground's tint and leaves the corn alone (never the default meadow)",
+    grassSends().length === 0 && sent.some((r) => r.args.component === "terrain"), JSON.stringify(sent));
   sent.length = 0;
   pick(b, "grass", "normal"); await settle();
   check("G2-023 a density pick on that world regrows corn at the new density", grassSends().length === 1 && grassSends()[0].species === "corn" && grassSends()[0].density === 1, JSON.stringify(sent));
@@ -133,6 +133,20 @@ for (const drop of ["grassHeight", "grassDensity"]) {
   world.st = { entities: {} }; worldChanged();   // someone else mowed
   pick(b, "grass", "thick"); await settle();
   check("G2-023 guard: once the world's grass is mown elsewhere, a pick waits for grow", grassSends().length === 0, JSON.stringify(sent));
+  b.remove();
+
+  b = await fresh({ species: "corn", density: 2, width: 200, depth: 200, color: "#ff00ff" });
+  pick(b, "grass", "normal"); await settle();
+  const g1 = grassSends()[0] ?? {};
+  check("G2-023 guard: a density pick on corn with its own dials (200×200, magenta) changes only the density",
+    grassSends().length === 1 && g1.species === "corn" && g1.density === 1 && g1.width === 200 && g1.depth === 200 && g1.color === "#ff00ff", JSON.stringify(sent));
+  b.remove();
+
+  b = await fresh({ kind: "blades", height: 0.8, density: 1, width: 150, depth: 120 });
+  pick(b, "tint", "dusk"); await settle();
+  const g2 = grassSends()[0] ?? {};
+  check("G2-023 guard: a tint pick on blade grass changes only its colour (its height and extent stay)",
+    grassSends().length === 1 && g2.color === "#556677" && g2.height === 0.8 && g2.width === 150 && g2.depth === 120 && g2.density === 1, JSON.stringify(sent));
   b.remove();
 
   b = await fresh({ species: "moss", density: 1 });
