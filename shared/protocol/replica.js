@@ -116,7 +116,7 @@ export function makeReplica({ freeze = true } = {}) {
           if (skyWrite) sky = { seq, by: lastAct ?? v.nameOf(e.actor) };
           try { applyInPlace(v.st, ops, seq); changed = true; }
           finally { for (const o of ops) if (typeof o?.id === "string") { if (freeze) freezeRecord(v.st.entities[o.id]); reindex(o.id); } }
-          if (skyWrite && clockMoved(skyWas, v.st.entities["@world"]?.c?.sky ?? null, Number.isInteger(e.ts) ? e.ts : Date.now())) clock = sky;
+          if (skyWrite && clockMoved(skyWas, v.st.entities["@world"]?.c?.sky ?? null, Number.isInteger(e.ts) ? e.ts : 0)) clock = sky;
         } catch (x) { if (!(x instanceof Malformed)) throw x; ok = false; }
       }
       if (ok && folder) { const rev = v.sim?.rev;
