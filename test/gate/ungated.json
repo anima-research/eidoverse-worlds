@@ -66,5 +66,5 @@
  "test/client/htmlmesh-pick-probe.mjs": "red on windows-latest in #333's CI (no WebGL context through launchBrowser); green on Linux and macOS. Gate it again once a Windows lane is green.",
  "test/server/store-variants-test.ts": "green under the gate's env since #438 (OPT_DIR and SKIP_OPT_SWEEP), but its canary rewrites a tracked source file in place inside the checkout (shared/ktx2.js) for a few ms mid-run: another shard can read it, and a SIGKILL skips the restore. Gate it once the canary works on a copy of the tree",
  "test/server/object-lod-test.ts": "green under the gate's env since #438 (OPT_DIR and SKIP_OPT_SWEEP), but its canary rewrites a tracked source file in place inside the checkout (server/store-variants.ts) for a few ms mid-run: another shard can read it, and a SIGKILL skips the restore. Gate it once the canary works on a copy of the tree; it also left one process behind on macOS CI",
- "test/mcpl/body-state-mutation-test.ts": "opt-in, not per-PR (#438 review): 17/17 mutations detected, but about 140 s per OS. Run it by hand when body-state or effective-test changes: bun test/mcpl/body-state-mutation-test.ts"
+ "test/mcpl/body-state-mutation-test.ts": "opt-in, not per-PR (#438 review): 19/19 mutations detected, but about 140 s per OS. Run it by hand when body-state or effective-test changes: bun test/mcpl/body-state-mutation-test.ts"
 }

@@ -476,6 +476,26 @@ try {
     const after: any = await reader.read("retry", "bones", undefined, () => limp("retry", "shared-neck.vrm"));
     check("a failed download is tried again on the next reading", !failed.ok && /couldn't be downloaded/.test(failed.error) && after.ok,
       JSON.stringify({ failed: failed.error, after: after.error }));
+    // G3-072: a body whose presence carries a root orientation q (a tilted seat) is read in that frame: the skeleton,
+    // its self-frame points and a self-frame reach target turn together, as remotes.js draws it
+    const reachSelf = { leftHand: { t: { p: [.3, 1.2, .2], space: "self" } } };
+    const posed = (who: string, extra: Record<string, unknown>) => () => ({ ...limp(who, "body.vrm"),
+      pose: { ...limp(who, "body.vrm").pose, reach: reachSelf, ...extra } });
+    const upright: any = await reader.read("upright", "all", ["hand_l"], posed("upright", {}));
+    const s = Math.SQRT1_2, tilt = (v: number[]) => [1 + v[0], -v[2], v[1]];   // 90° about +X, then +1 m on x
+    const tilted: any = await reader.read("tilted", "all", ["hand_l"], posed("tilted", { p: [1, 0, 0], q: [s, 0, 0, s] }));
+    check("a tilted root turns the skeleton: every joint is the upright one rotated by q about the root",
+      !!upright.joints?.head && Object.keys(upright.joints).every((n) => near(tilted.joints?.[n]?.position, tilt(upright.joints[n].position))),
+      JSON.stringify({ up: upright.joints?.head?.position, tilted: tilted.joints?.head?.position, error: tilted.error }));
+    check("…and self-frame positions stay the upright ones (the frame turns with the body)",
+      Object.keys(upright.joints ?? {}).every((n) => near(tilted.joints?.[n]?.selfPosition, upright.joints[n].selfPosition))
+      && near(tilted.contacts?.hand_l?.selfPosition, upright.contacts?.hand_l?.selfPosition),
+      JSON.stringify({ up: upright.joints?.head?.selfPosition, tilted: tilted.joints?.head?.selfPosition }));
+    check("…and a reach toward a point in its own frame aims at that point turned by q",
+      near(upright.reachEvaluation?.leftHand?.target, [.3, 1.2, .2]) && near(tilted.reachEvaluation?.leftHand?.target, tilt([.3, 1.2, .2])),
+      JSON.stringify({ up: upright.reachEvaluation?.leftHand?.target, tilted: tilted.reachEvaluation?.leftHand?.target }));
+    check("…and the root's forward is +z turned by q",
+      near(upright.root?.forward, [0, 0, 1]) && near(tilted.root?.forward, [0, -1, 0]), JSON.stringify({ up: upright.root?.forward, tilted: tilted.root?.forward }));
   } finally { library.stop(true); }
 } catch (e) {
   process.exitCode = 1;
