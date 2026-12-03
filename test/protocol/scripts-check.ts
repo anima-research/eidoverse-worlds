@@ -796,12 +796,14 @@ console.log(JSON.stringify(r.ops?.[0]?.value ?? r)); process.exit(0);\n`);   // 
       install(s, "bob", "box", "idx", onUse(`const n = 8e4; const t = "a".repeat(2 * n); t.indexOf("a".repeat(n) + "b");`), { scope: { ids: "self", comps: ["t/n"] }, on: ["use"] });
       s.call("bob", "set", { id: "box", component: "reactions", value: { idx: { kind: "script", script: "idx" } } });
       process.env.EIDO_SANDBOX_TEST_DELAY = "3000"; // the spares started from here on are slow to start (a loaded host)
-      const runs: string[] = []; let worst = 0, multi = 0;
-      const each: (number | null)[] = [], whole: number[] = [];
-      for (let i = 0; i < 6; i++) { const u = timedUse(s, "vic", { id: "box", action: "idx" }, 11000); each.push(u.act); whole.push(Math.round(u.ms)); if (u.runs > 1) multi++; worst = Math.max(worst, u.act ?? 0); runs.push(st(s, u.r)); }
+      const runs: string[] = []; let worst = 0, mismatch = 0;
+      const each: (number | null)[] = [], whole: number[] = [], records: number[] = [];
+      for (let i = 0; i < 6; i++) { const u = timedUse(s, "vic", { id: "box", action: "idx" }, 11000); const r = st(s, u.r);
+        each.push(u.act); whole.push(Math.round(u.ms)); records.push(u.runs); if (u.runs !== (["paused", "refused budget"].includes(r) ? 0 : 1)) mismatch++;
+        worst = Math.max(worst, u.act ?? 0); runs.push(r); }
       delete process.env.EIDO_SANDBOX_TEST_DELAY; Bun.sleepSync(3300); // let the slow spares finish starting before the next case
-      return { runs, worst, multi, each, whole }; },
-    good: (o) => o.worst < BACK_MS && o.multi === 0 && o.runs.every((x: string) => ["failed time", "unavailable unavailable", "paused", "refused budget"].includes(x)) && o.runs.includes("failed time") && o.runs.includes("unavailable unavailable") },
+      return { runs, worst, mismatch, records, each, whole }; },
+    good: (o) => o.worst < BACK_MS && o.mismatch === 0 && o.runs.every((x: string) => ["failed time", "unavailable unavailable", "paused", "refused budget"].includes(x)) && o.runs.includes("failed time") && o.runs.includes("unavailable unavailable") },
   { id: "I4", what: "review r2 #1: dry runs spend the authority's thread too: a visitor's 12 back-to-back dry uses of a hostile script are held to the duty and a dry-run rate (they used to run unmetered, 6 s)", run(s) { cast(s);
       if (!D.setScriptDuty) return { absent: true };
       warmUp();
