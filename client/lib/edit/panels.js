@@ -33,7 +33,6 @@ import { offIn } from '../realize/models_field.js';
 import { schemaFor, commitEdit, commitMany, planEdit, keepView, setEditHooks, endGesture, foldRecord, mayShape, mayGround } from './inspect.js';
 import { channels, fieldAt, ADD_WORDS, libLabel } from '../../../shared/editschema.js';
 import { askCenter, confirmCenter } from './confirmcenter.js';
-import { xrActive } from '../xr/xrask.js';
 import { frontOf, addOnFace } from '../facemedia.js';
 import { lightCasting } from '../render/lightgizmo.js';
 import { myState, frameOn } from '../player/controller.js';
@@ -384,10 +383,14 @@ async function toggleLock(id) {
   const lk = bagOf(id)?.lock;
   if (!Edits.mayLift()) { flashHint('only builders and owners can lock or unlock things here'); return; }
   if (!lk) { Edits.lock(id, true); return; }
-  const by = lockerOf(id), word = lockWord(lockStrengthOf(id), bagOf('@world') ?? {});
+  const lockNow = () => sendRequest('inspect', { id }).then((r) => (r?.ok ? r.touched?.lock ?? null : null), () => null);
+  const asked = await lockNow();
+  const by = asked?.by ?? lockerOf(id), word = lockWord(lockStrengthOf(id), bagOf('@world') ?? {});
   if (by && by !== net.you) {
     const yes = await confirmCenter({ title: 'Unlock it?', body: `${Edits.nameOf(by)} locked this (${word} may lift it). Unlocking lets anyone who may build here move or remove it; History shows who unlocked it.`, ok: 'Unlock', cancel: 'Keep it locked' });
     if (!yes) return;
+    if (!bagOf(id)?.lock) return;
+    if ((await lockNow())?.seq !== asked?.seq) return toggleLock(id);
   }
   Edits.lock(id, false);
 }
@@ -957,7 +960,8 @@ function buildDispatch(action, payload) {
     case 'bpsave': { const ids = selection(); if (!ids.length) break;
       const one = ids.length === 1 ? foldRecord(ids[0]) : null;
       const offer = ids.length === 1 ? String(one?.label ?? (one?.model != null ? modelName(one.model) : ids[0])) : `${ids.length} things`;
-      (xrActive() ? Promise.resolve(offer) : askCenter({ title: 'Save as blueprint', body: 'A name for it in Blueprints › saved here, where you place copies of it.', value: offer, ok: 'Save' }))
+      // in a headset askCenter asks on the ask quad, typed on the VR keyboard (xr/xrask.js askXR)
+      askCenter({ title: 'Save as blueprint', body: 'A name for it in Blueprints › saved here, where you place copies of it.', value: offer, ok: 'Save' })
         .then((name) => { if (!name) return;
           Edits.publish(ids, name).then((r) => { if (r.ok) flashHint(html`saved <b>${name}</b> as a blueprint — it's in Blueprints › saved here`, 4000); repaintAll(); }); });
       break; }

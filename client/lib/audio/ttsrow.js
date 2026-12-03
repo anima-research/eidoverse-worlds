@@ -4,6 +4,7 @@ import { ttsAvailable, ttsVoiceName, isTtsEnabled, setTtsEnabled, setTtsSource }
 import { setEndpointVoice } from './browservoice.js';
 import { report, bus } from '../base.js';
 import { micOn } from './micstate.js';
+import { askCenter } from '../edit/confirmcenter.js';
 const _want = { speech: null, voice: null };
 let _loaded = null, _loadedName = null;
 const _imports = [];
@@ -294,8 +295,9 @@ export function ttsSection(host, onPaint = () => {}) {
       build(); clearBusyLater(3000);
     }
   }
-  function addEndpoint() {
-    const addr = prompt('Address of a speech server you are running:\n(ws://… or http://…)', 'ws://127.0.0.1:8927');
+  async function addEndpoint() {
+    // the house ask (edit/confirmcenter.js): the centre card, or in a headset the ask quad and the VR keyboard
+    const addr = await askCenter({ title: 'Add a speech server', body: 'The address of a speech server you are running (ws://… or http://…).', value: 'ws://127.0.0.1:8927', ok: 'Add', max: null });   // no limit: main's prompt() had none, and a signed URL is long
     if (!addr) return;
     const list = endpoints();
     if (!list.includes(addr)) { list.unshift(addr); saveEndpoints(list); }

@@ -437,6 +437,7 @@ doesn't pay for its time (nissa, 2026-12-02).
 | consent-client | main | `test/client/consent-client-test.ts` | bun | 0.2 s | 180 s |
 | media-trust-tabs | main | `test/client/media-trust-tabs-test.ts` | bun | 0.1 s | 180 s |
 | confirmcenter | main | `test/client/confirmcenter-test.ts` | bun | 0.5 s | 180 s |
+| voiceconsent | main | `test/client/voiceconsent-test.mjs` | bun | 0.3 s | 180 s |
 | rolespanels-access | main | `test/client/rolespanels-access-test.ts` | bun | ? | 300 s |
 | groundpanel | main | `test/client/groundpanel-test.ts` | bun | ? | 300 s |
 | editquad | main | `test/client/editquad-test.ts` | bun | ? | 300 s |
@@ -669,6 +670,7 @@ doesn't pay for its time (nissa, 2026-12-02).
 | geom-retry | main | `test/mcpl/geom-retry-test.ts` | bun | ? | 300 s |
 | gz-stall | main | `test/server/gz-stall-test.ts` | bun | ? | 300 s |
 | gpu-noise | main | `test/harness/gpu-noise-test.ts` | bun | ? | 300 s |
+| xr-headset-entry | main | `test/client/xr-headset-entry-test.mjs` | bun | ? | 300 s |
 | store-variants | main | `test/server/store-variants-test.ts` | bun | 33 s | 180 s |
 | object-lod | main | `test/server/object-lod-test.ts` | bun | 55 s | 275 s |
 | seat-lifecycle | main | `test/server/seat-lifecycle-test.ts` | EIDOVERSE_DIR | 16 s | 180 s |
@@ -693,7 +695,9 @@ doesn't pay for its time (nissa, 2026-12-02).
 | colour-picker | browser | `test/client/colour-picker-bench.ts` | Chromium | 8.1 s | 180 s |
 | vrmic-exec | browser | `test/client/vrmic-exec-test.mjs` | Chromium | 0.5 s | 180 s |
 | xr-nullfb | browser | `test/client/xr-nullfb-test.mjs` | Chromium | 0.3 s | 180 s |
+| xr-confirm | browser | `test/client/xr-confirm-probe.mjs` | Chromium | 25 s | 180 s |
 | point-shadow-leak | browser | `test/client/point-shadow-leak-test.mjs` | Chromium | ? | 300 s |
 | clone-discard | browser | `test/client/clone-discard-check.ts` | Chromium | ? | 300 s |
 | client-tools | browser | `test/harness/run-client.ts --import-only --skip-suites --strict-env` | Chromium | 202 s | 1010 s |
+| xr-headset-entry-probe | browser | `test/client/xr-headset-entry-probe.mjs` | Chromium | 20 s | 180 s |
 <!-- END GENERATED -->
