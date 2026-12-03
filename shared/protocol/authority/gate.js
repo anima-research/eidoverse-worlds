@@ -40,7 +40,7 @@ function rateCheck(w, actor, kind = "act", extra = 0) {
   if (w.leaving === actor || CTX.forking) return;
   const RATE = w.rate ?? RATE_DEFAULT, r = writeRateOf(w, actor, RATE.ms); const cap = w.kindOf?.(actor) === "anon" ? RATE.anonBytes : RATE.bytes;
   if (kind === "say" ? r.says >= RATE.says : r.acts >= RATE.n) refuse("rate", `${said(actor)} has made ${kind === "say" ? r.says : r.acts} ${kind === "say" ? "says" : "entries"} in ${RATE.ms / 1000} s`, kind === "say" ? "slow down" : `wait until the oldest of them is ${RATE.ms / 1000} s old (a batch is refused until then too); after that a batch {requests} counts as one`);
-  if (r.bytes + extra > cap) refuse("rate", `${said(actor)} has written ${Math.round(r.bytes / 1024)} KiB in ${RATE.ms / 1000} s (at most ${cap / 1024} KiB)`, "slow down; keep values small (a script's source or an effect goes through upload {text|effect})");
+  if (r.bytes + extra > cap) refuse("rate", `${said(actor)} has written ${Math.round(r.bytes / 1024)} KiB in ${RATE.ms / 1000} s${extra ? `, and this would make it ${Math.round((r.bytes + extra) / 1024)} KiB` : ""} (at most ${cap / 1024} KiB)`, "slow down; keep values small (a script's source or an effect goes through upload {text|effect})");
 }
 function writeRateOf(w, actor, ms) {
   const now = w.now(); let acts = 0, says = 0, bytes = 0;
