@@ -110,7 +110,9 @@ colliders = await import("../../client/lib/colliders.js"); ({ THREE } = await im
 
 {
   const g = cloth.sum.topGrid;
-  check("U1 /geom serves the cloth a grid, its lie past the uneven line", !!g && cloth.sum.lie! > 0.1, JSON.stringify({ lie: cloth.sum.lie, grid: !!g }));
+  const served: any = await (await fetch(`${S.BASE}/geom?lib=${encodeURIComponent(cloth.lib)}`)).json();
+  check("U1 /geom serves the cloth its grid and its lie, past the uneven line, as the model's file reads",
+    !!g && cloth.sum.lie! > 0.1 && served.lie === cloth.sum.lie && JSON.stringify(served.topGrid) === JSON.stringify(g), JSON.stringify({ served: served.lie, file: cloth.sum.lie, grid: !!served.topGrid }));
   check("U2 (grid fallback) the agent holds the cloth by that grid, not its box", supportShape(bid("cloth1")) === "grid", supportShape(bid("cloth1")));
   const top = g && tallest(g);
   if (g && top) {
