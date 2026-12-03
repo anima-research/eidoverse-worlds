@@ -299,7 +299,9 @@ check('every pinned rig loads with a humanoid and hips',
     return Math.abs(a);
   };
   let worst = 0, who = '', sum = 0, n = 0;
+  const unmeasured: string[] = [];
   for (const rig of FLEET) {
+    const n0 = n;
     const av = makeAvatar(rig.P);
     const rd: any = new Ragdoll(av, toppleLean(), av.restBonePositions());
     let steps = 0, pose: any = null;
@@ -317,10 +319,12 @@ check('every pinned rig loads with a humanoid and hips',
       if (t > worst) { worst = t; who = `${rig.name}:${d.bone}`; }
       sum += t; n++;
     }
+    if (n === n0) unmeasured.push(rig.name);
   }
   const mean = n ? sum / n : 0;
-  check('limbs do not twist about their own length (mean ≤5°, worst ≤25°)',
-    mean <= 5 && worst <= 25, `mean ${mean.toFixed(0)}°, worst ${worst.toFixed(0)}° at ${who}`);
+  check('limbs do not twist about their own length (mean ≤5°, worst ≤25°, on every rig)',
+    n > 0 && !unmeasured.length && mean <= 5 && worst <= 25,
+    `mean ${mean.toFixed(0)}°, worst ${worst.toFixed(0)}° at ${who}; ${n} bones${unmeasured.length ? `; none measured on ${unmeasured.join(', ')}` : ''}`);
 }
 
 // ---- the legs must not kick out from under the body
@@ -356,17 +360,18 @@ check('every pinned rig loads with a humanoid and hips',
   // is what the sim's chest->upperArm distance constraint assumes. If that
   // ever regresses, the arm span stops matching its rest length.
   let worst = 0, who = '';
+  const missing: string[] = [];
   for (const rig of big) {
     const { rd } = run(makeAvatar(rig.P));
     for (const side of ['leftUpperArm', 'rightUpperArm']) {
       const link = rd.links.find((l: any) => l.a === 'chest' && l.b === side);
-      if (!link) continue;
+      if (!link) { missing.push(`${rig.name}:${side}`); continue; }
       const err = Math.abs(rd.p.chest.distanceTo(rd.p[side]) - link.len) / link.len;
       if (err > worst) { worst = err; who = `${rig.name}:${side}`; }
     }
   }
-  check('upperChest rigs keep a rigid chest→upperArm span (≤10%)', worst <= 0.10,
-    `worst ${(worst * 100).toFixed(1)}% at ${who}`);
+  check('upperChest rigs keep a rigid chest→upperArm span (≤10%), both sides of every one', big.length > 0 && !missing.length && worst <= 0.10,
+    `worst ${(worst * 100).toFixed(1)}% at ${who}${missing.length ? `; no chest→upperArm link on ${missing.join(', ')}` : ''}`);
 }
 
 // ---------------------------------------------------------------------------
