@@ -10,7 +10,7 @@
 //   1. the URL carries the recipe (`?lod=<recipe>`), the filename carries it
 //      too, and an unrecognized generation is answered PROVISIONALLY — a
 //      recipe change can never pin yesterday's bytes under today's address
-//      (the mutation canary rewrites the recipe under a live child, in a scratch copy of the tree);
+//      (the mutation canary pulls a new recipe into a copy of the engine under a live child);
 //   2. the library sweep queues LODs (its `seen` set is keyed by mode) —
 //      proven with a pre-existing library GLB, not an upload;
 //   3. a missing encoder does not delete valid untextured LOD work — the
@@ -32,9 +32,11 @@
 // The fake toktx (the store-variants-test pattern) stands in for the
 // encoder; the one real-encoder receipt runs when the box has one.
 
-import { existsSync, mkdtempSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync, rmdirSync, chmodSync, utimesSync, cpSync, statSync, unlinkSync, lstatSync } from "node:fs";
+import { existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync, chmodSync, utimesSync } from "node:fs";
 import { spawn } from "node:child_process";
 import { startServer as startServerIn } from "../harness/harness.ts";
+import { tryUntil, pause } from "../gate/wait.ts";
+import { engineCopy, scratch } from "../gate/common.ts";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Document, NodeIO } from "@gltf-transform/core";
@@ -44,16 +46,13 @@ import { isLodVariant, isServingArtifact, isStoreOriginal, lodVariantPath, ktx2V
 import { lodExclusion, findKtx2Encoder, optimizeGlbLod, lodNodesSig, lodMatsSig } from "../../server/optimize.ts";
 import { toolsStamp, toolsDigest, toolVersions } from "../../server/tools-stamp.ts";
 import { lodFromVersion, withLod, keyFromVersion, negotiate } from "../../shared/ktx2.js";
-import { linkInto } from "../gate/common.ts";
-import { tryUntil, pause } from "../gate/wait.ts";
 
 let failures = 0;
 const check = (label: string, ok: boolean, detail?: string) => {
   console.log(`  ${ok ? "\x1b[32m✓\x1b[0m" : "\x1b[31m✗\x1b[0m"} ${label}${!ok && detail ? `\n      ${detail}` : ""}`);
   if (!ok) failures++;
 };
-// true once `pred` holds, false at the deadline (wait.ts tryUntil: scaled, monotonic)
-const settled = async (pred: () => boolean | Promise<boolean>, ms: number) => (await tryUntil("an object-lod condition", pred, { ms })) !== undefined;
+const within = async (pred: () => boolean, ms: number, step = 250) => (await tryUntil("The test waits for the optimizer pump to write a variant or a marker file.", pred, { ms, step })) !== undefined || pred();
 const ROOT = join(import.meta.dir, "..", "..");
 const OPTIMIZE = join(ROOT, "server", "optimize.ts");
 
@@ -378,8 +377,8 @@ console.log("\n  the CLI — bodies and animation refused, objects reduced, iden
 }
 
 // ---------------------------------------------- the owned-process harness
-// every child gets a scratch OPT_DIR (store, store-min, the library sweep's variants, manifest), so a killed run leaves
-// nothing in the checkout (G4-192's class)
+// a store this run owns, never an inherited OPT_DIR (a hand run would sweep and clean someone's real store, #438 review
+// 9); every child is handed it, and cleanup removes it whole
 const OPT = mkdtempSync(join(tmpdir(), "ew-lod-opt-"));
 const STORE = join(OPT, "store"), STORE_MIN = join(OPT, "store-min");
 mkdirSync(STORE, { recursive: true }); mkdirSync(STORE_MIN, { recursive: true });
@@ -388,18 +387,10 @@ const DOOR = "test-door";
 // (it serves the plain ktx2 variant). Not #205's `immutable` / a day: variants rebuild IN PLACE (↻, the tf/cap purge, a
 // host gaining sharp), so the recipe in the URL does not pin the bytes; spelled out here so the wire is checked exactly.
 const VARIANT_CC = "public, max-age=60, stale-while-revalidate=300";
-const scratch: string[] = [];   // the children's WORLDS_DIRs and default libraries, and section 7's tree
-const links: string[] = [];     // section 7's links INTO this checkout: unlinked first, so no recursive rm can walk through one
-const mk = (prefix: string) => { const d = mkdtempSync(join(tmpdir(), prefix)); scratch.push(d); return d; };
 let live: { kill(): void } | null = null;
 const cleanup = () => {
   try { live?.kill(); } catch { /* gone */ }
-  for (const l of links) try { unlinkSync(l); } catch { try { rmdirSync(l); } catch { /* best effort */ } }
-  const linked = links.some((l) => { try { lstatSync(l); return true; } catch { return false; } });   // a link survived: keep its tree
-  for (const d of [OPT, FAKE_DIR, NOWHERE, LOGS, ...scratch]) {
-    if (linked && links.some((l) => l.startsWith(d))) continue;
-    try { rmSync(d, { recursive: true, force: true }); } catch { /* best effort */ }
-  }
+  for (const d of [OPT, FAKE_DIR, NOWHERE, LOGS]) try { rmSync(d, { recursive: true, force: true }); } catch { /* best effort */ }
 };
 process.on("exit", cleanup);
 
@@ -414,13 +405,11 @@ const ownedBy = (version: any, nonce: string) => version != null && typeof versi
  *  foreign responder on the probed port never greens a claim. Logs to files (a
  *  failed boot prints its tail); stop() is the one cleanup owner and every
  *  section holds it in a finally. */
-async function startServer(extra: Record<string, string | undefined>, lib?: string, root = ROOT) {
+async function startServer(extra: Record<string, string | undefined>, lib?: string, cwd?: string) {
   const nonce = crypto.randomUUID();
-  const s = await startServerIn({ ...process.env, JOIN_TOKEN: DOOR, WORLD_INSTANCE_NONCE: nonce,
-    WORLDS_DIR: mk("ew-lod-w-"), OPT_DIR: OPT,
-    SKIP_OPT_SWEEP: "",   // the boot sweeps are under test here: the gate sets SKIP_OPT_SWEEP=1 for every suite (run.ts)
-    EIDOVERSE_DIR: lib ?? mk("ew-lod-lib-"), ...extra },
-    LOGS, { from: 20000, ms: 30_000, cwd: root });   // a cold transpile can eat 15s before the first log line
+  const s = await startServerIn({ ...process.env, OPT_DIR: OPT, SKIP_OPT_SWEEP: undefined, JOIN_TOKEN: DOOR, WORLD_INSTANCE_NONCE: nonce,
+    WORLDS_DIR: mkdtempSync(join(tmpdir(), "ew-lod-w-")), EIDOVERSE_DIR: lib ?? mkdtempSync(join(tmpdir(), "ew-lod-lib-")), ...extra },
+    LOGS, { from: 20000, ms: 30_000, cwd });   // a cold transpile can eat 15s before the first log line
   const proc = s.proc, PORT = s.port;
   live = proc;
   const read = (f: string) => { try { return readFileSync(f, "utf8"); } catch { return ""; } }, log = () => read(s.log) + read(s.log + ".err");
@@ -428,18 +417,10 @@ async function startServer(extra: Record<string, string | undefined>, lib?: stri
   const up = ownedBy(version, nonce);
   if (!up) console.log(`      child did not come up OWNED — log tail:\n      ${log().split("\n").slice(-6).join("\n      ")}`);
   const base = `http://127.0.0.1:${PORT}`;
-  // a child still alive after its stop would sweep and write into the OPT_DIR the next section's child starts on: TERM,
-  // then KILL, and a (setup) row if even that left it running (`live` keeps it for cleanup until it is gone)
-  const stop = async () => {
-    const gone = () => proc.exitCode !== null || proc.signalCode !== null;
-    try { proc.kill(); } catch { /* gone */ }
-    if (!(await settled(gone, 5_000))) { try { proc.kill("SIGKILL"); } catch { /* gone */ } await settled(gone, 5_000); }
-    check("(setup) the child server exited before the next one starts", gone(), `pid ${proc.pid}`);
-    if (gone()) live = null;
-  };
-  // the optimizer has nothing queued or running (/version's opt: upload.ts optStatus) — "nothing more will happen"
-  const drained = () => settled(() => fetch(`${base}/version`, { signal: AbortSignal.timeout(1000) }).then((r) => r.json())
-    .then((v) => v?.opt?.queued === 0 && v?.opt?.running === false), 45_000);
+  const stop = async () => { try { proc.kill(); } catch { /* gone */ } live = null; await proc.exited; };
+  // the optimizer has nothing queued or running (/version's opt: upload.ts optStatus): nothing more will be written
+  const drained = async () => (await tryUntil("the optimizer drains", () => fetch(`${base}/version`, { signal: AbortSignal.timeout(1000) }).then((r) => r.json())
+    .then((v) => v?.opt?.queued === 0 && v?.opt?.running === false), { ms: 45_000 })) !== undefined;
   return { up, PORT, base, stop, drained, log, version, nonce,
     key: keyFromVersion(version), lod: lodFromVersion(version),
     get: async (rel: string, headers: Record<string, string> = {}) => {
@@ -472,7 +453,7 @@ console.log("\n  the store door — the tier URL carries the generation:");
     const early = await S.get(url);
     check("before the variant lands, the recipe URL answers PROVISIONALLY — and says so",
       isLodGlb(early.bytes) ? early.lod === "variant" : (early.cc === "no-cache" && early.lod === "provisional"), `cc=${early.cc} lod=${early.lod}`);
-    const landed = await settled(() => existsSync(lodVariantPath(join(STORE, `${hash}.glb`))), 45_000);
+    const landed = await within(() => existsSync(lodVariantPath(join(STORE, `${hash}.glb`))), 45_000);
     check("the queue built the recipe-named LOD shadow", landed, lodVariantPath(join(STORE, `${hash}.glb`)));
     if (landed) {
       const res = await S.get(url);
@@ -493,7 +474,7 @@ console.log("\n  the store door — the tier URL carries the generation:");
     const body = await skinnedGlb("served");
     const bh = hashOf(body);
     await S.upload(body, "body-test");
-    const refused = await settled(() => existsSync(`${lodVariantPath(join(STORE, `${bh}.glb`))}.failed`), 45_000);
+    const refused = await within(() => existsSync(`${lodVariantPath(join(STORE, `${bh}.glb`))}.failed`), 45_000);
     const verdict = refused ? readFileSync(`${lodVariantPath(join(STORE, `${bh}.glb`))}.failed`, "utf8") : "";
     check("an uploaded BODY gets the typed verdict marker and no variant",
       refused && verdict.includes("unsupported: skinned/avatar asset") && !existsSync(lodVariantPath(join(STORE, `${bh}.glb`))), verdict.slice(0, 80));
@@ -513,7 +494,7 @@ console.log("\n  the store door — the tier URL carries the generation:");
     writeFileSync(oldGen, "dead"); writeFileSync(`${oldGen}.failed`, "dead");
     await S.upload(lightGlb, "light-test");
     const lPath = lodVariantPath(join(STORE, `${lh}.glb`)), lMarker = `${lPath}.failed`;
-    const lRefused = await settled(() => existsSync(lMarker) && existsSync(ktx2VariantPath(join(STORE, `${lh}.glb`))), 45_000);
+    const lRefused = await within(() => existsSync(lMarker) && existsSync(ktx2VariantPath(join(STORE, `${lh}.glb`))), 45_000);
     check("an already-light TEXTURED prop: the ktx2 variant lands and the lod arm writes its typed verdict", lRefused,
       S.log().split("\n").filter((l) => l.includes(lh.slice(0, 8))).slice(-3).join(" | "));
     if (lRefused) {
@@ -589,15 +570,15 @@ console.log("\n  the library arm — the sweep queues LODs, and mutable sources 
     const own = await S.get(REL);
     check("listener is OUR child (the per-run library fixture round-trips)", own.status === 200 && own.bytes.length === libGlb.length);
     const lodPath = join(OPT, `${REL}.lod.${LOD_RECIPE}.glb`);
-    const landed = await settled(() => existsSync(lodPath), 60_000);
+    const landed = await within(() => existsSync(lodPath), 60_000);
     check("the LIBRARY sweep queued and built the LOD (the shared-seen bug is dead)", landed,
       S.log().split("\n").filter((l) => l.includes("lod") || l.includes("ktx2")).slice(-4).join(" | "));
-    check("…and the ktx2 arm still built its own variant beside it", await settled(() => existsSync(join(OPT, `${REL}.ktx2.glb`)), 60_000));
+    check("…and the ktx2 arm still built its own variant beside it", await within(() => existsSync(join(OPT, `${REL}.ktx2.glb`)), 60_000));
     if (landed) {
       const res = await S.get(withLod(negotiate(REL, S.key), S.lod));
       check("the library LOD serves under the recipe URL", isLodGlb(res.bytes) && res.lod === "variant", res.lod);
       const lMarker2 = join(OPT, `${REL2}.lod.${LOD_RECIPE}.glb.failed`);
-      const lightDone = await settled(() => existsSync(lMarker2) && existsSync(join(OPT, `${REL2}.ktx2.glb`)), 60_000);
+      const lightDone = await within(() => existsSync(lMarker2) && existsSync(join(OPT, `${REL2}.ktx2.glb`)), 60_000);
       check("the library sweep wrote the light prop's typed verdict beside its ktx2 variant", lightDone);
       check("…stamped with the recipe AND the tools the CLI ran with (this box's encoder — tools-stamp.ts)", lightDone
         && readFileSync(lMarker2, "utf8").includes(`${recipeStamp(LOD_RECIPE)} ${toolsStamp(toolsDigest(toolVersions(FAKE_TOKTX)))}`)
@@ -609,7 +590,7 @@ console.log("\n  the library arm — the sweep queues LODs, and mutable sources 
         const cat1: { path: string; opt?: { lod?: { state: string } } }[] = await fetch(`${S.base}/library-models?q=lod_probe_light`).then((r) => r.json());
         check("…and its catalog card reads the same verdict: LOD not needed (lodVerdictKind light)", cat1.find((h) => h.path === REL2)?.opt?.lod?.state === "not-needed",
           cat1.find((h) => h.path === REL2)?.opt);
-        await pause("the source's next mtime must be strictly newer than the verdict's, past timestamp granularity", 1100);
+        await pause("The next write must get a later file time than the last one.", 1100);
         const t2 = new Date(); utimesSync(join(LIB, REL2), t2, t2);   // the SOURCE mutates: the verdict is older than it now
         const f2 = await S.get(withLod(negotiate(REL2, S.key), S.lod));
         check("source newer than the verdict → a question again: provisional, unnamed verdict", f2.cc === "no-cache" && f2.lod === "provisional", `cc=${f2.cc} lod=${f2.lod}`);
@@ -637,7 +618,7 @@ console.log("\n  the library arm — the sweep queues LODs, and mutable sources 
         `original×${catalog.filter((h) => h.path === REL).length}, leaked: ${leaked.slice(0, 2).join(" | ") || "none"}`);
       // the source mutates (a library file is MUTABLE): the old variant must
       // never serve under the new source — provisional until rebuilt
-      await pause("a strictly newer mtime for the source, beyond timestamp granularity", 1100);
+      await pause("The next write must get a later file time than the last one.", 1100);
       const libGlb2 = await gridGlb("library-v2", 160, true);
       writeFileSync(join(LIB, REL), libGlb2);
       const now = new Date();
@@ -651,7 +632,7 @@ console.log("\n  the library arm — the sweep queues LODs, and mutable sources 
       check("child rebooted", S.up);
       if (S.up) {
         // fresh by THE rule (freshOver: the variant records the new source's identity), not by mtime order
-        const rebuilt = await settled(() => existsSync(lodPath) && freshOver(lodPath, join(LIB, REL)), 60_000);
+        const rebuilt = await within(() => existsSync(lodPath) && freshOver(lodPath, join(LIB, REL)), 60_000);
         check("the next boot re-swept the mutated source into a FRESH variant", rebuilt);
         if (rebuilt) {
           const res2 = await S.get(withLod(negotiate(REL, S.key), S.lod));
@@ -659,12 +640,12 @@ console.log("\n  the library arm — the sweep queues LODs, and mutable sources 
           // the light prop's stale verdict was RE-MEASURED by the same boot (a marker older than its source does not
           // stand in the sweep either — the pre-existing skip ignored mtime) and stands again, newer than the source
           const lMarker2 = join(OPT, `${REL2}.lod.${LOD_RECIPE}.glb.failed`);
-          const remeasured = await settled(() => existsSync(lMarker2) && Bun.file(lMarker2).lastModified > Bun.file(join(LIB, REL2)).lastModified, 60_000);
+          const remeasured = await within(() => existsSync(lMarker2) && Bun.file(lMarker2).lastModified > Bun.file(join(LIB, REL2)).lastModified, 60_000);
           const f3 = await S.get(withLod(negotiate(REL2, S.key), S.lod));
           check("…and the mutated light prop was re-measured: its verdict stands again, newer than the source — final",
             remeasured && f3.cc === VARIANT_CC && f3.lod === "refused=light", `remeasured=${remeasured} cc=${f3.cc} lod=${f3.lod}`);
           // the refused re-measure removed the variant it outlived — so the card reads the verdict, not `stale`
-          const plantedGone = await settled(() => !existsSync(join(OPT, `${REL2}.lod.${LOD_RECIPE}.glb`)), 10_000);
+          const plantedGone = await within(() => !existsSync(join(OPT, `${REL2}.lod.${LOD_RECIPE}.glb`)), 10_000);
           const cat3: { path: string; opt?: { lod?: { state: string } } }[] = await fetch(`${S.base}/library-models?q=lod_probe_light`).then((r) => r.json());
           const card3 = cat3.find((h) => h.path === REL2)?.opt?.lod;
           check("…and the refused re-measure REMOVED the stale variant it outlived (not left beside a fresh verdict)", plantedGone,
@@ -673,7 +654,7 @@ console.log("\n  the library arm — the sweep queues LODs, and mutable sources 
           // a FRESH verdict over a STALE ktx2 variant (the source re-exported, the ktx2 rebuild not yet run — or refused):
           // the unflagged answer tolerates that window; a FINAL answer must not serve yesterday's bytes for a day
           if (remeasured) {
-            await pause("the source's next mtime must be strictly newer than its ktx2 variant's, past timestamp granularity", 1100);
+            await pause("The next write must get a later file time than the last one.", 1100);
             const t3 = new Date(); utimesSync(join(LIB, REL2), t3, t3);                                   // source newer than the ktx2 variant…
             // …but the verdict re-measured over THIS source (it records the identity it judged — freshOver; touching the
             // marker's mtime no longer makes it fresh, only a recorded identity equal to the source's does)
@@ -696,7 +677,10 @@ console.log("\n  the library arm — the sweep queues LODs, and mutable sources 
 // ---------------------------------------------- 6. no encoder: untextured LOD work survives
 console.log("\n  no encoder — geometry work is not the encoder's hostage:");
 {
-  const S = await startServer(NO_ENCODER);
+  // the untextured upload's own --ktx2 pass finds no encoder (exit 3) and purges the queue. That upload's --lod is queued
+  // behind it, and the purge must spare it. This child runs without the boot sweep (#438 review 1): 5 s after boot the
+  // sweep would queue the LOD again for any original still missing one, and the row would pass whatever the purge did
+  const S = await startServer({ ...NO_ENCODER, SKIP_OPT_SWEEP: "1" });
   try {
   check("child server came up OWNED with no encoder anywhere", S.up, `:${S.PORT}`);
   if (S.up) {
@@ -707,12 +691,12 @@ console.log("\n  no encoder — geometry work is not the encoder's hostage:");
     const th = hashOf(tex);
     const upTex = await S.upload(tex, "noenc-tex");
     check("(setup) both uploads landed", upUntex.status === 200 && upTex.status === 200, `${upUntex.status} ${upTex.status}`);
-    const landed = await settled(() => existsSync(lodVariantPath(join(STORE, `${uh}.glb`))), 45_000);
+    const landed = await within(() => existsSync(lodVariantPath(join(STORE, `${uh}.glb`))), 45_000);
     check("the UNTEXTURED upload got its LOD — ktx2Skip no longer deletes valid geometry work", landed,
       S.log().split("\n").filter((l) => l.includes("lod") || l.includes("encoder")).slice(-4).join(" | "));
     // the textured upload's store-min pass ran: it WAS queued, so the rows below are about passes that ran
-    check("(setup) the textured upload's store-min pass ran (its shadow or verdict appeared)", await settled(() => existsSync(join(STORE_MIN, `${th}.glb`)) || existsSync(join(STORE_MIN, `${th}.glb.failed`)), 45_000));
-    check("(setup) the optimizer drained: every queued pass has run", await S.drained());   // not 1.5 s (G6-141's class)
+    check("(setup) the textured upload's store-min pass ran (its shadow or verdict appeared)", await within(() => existsSync(join(STORE_MIN, `${th}.glb`)) || existsSync(join(STORE_MIN, `${th}.glb.failed`)), 45_000));
+    check("(setup) the optimizer drained: every queued pass has run", await S.drained());   // not a 1.5 s pause (G6-141's class)
     check("the TEXTURED upload kept its original: no variant, NO marker (environmental)",
       !existsSync(lodVariantPath(join(STORE, `${th}.glb`))) && !existsSync(`${lodVariantPath(join(STORE, `${th}.glb`))}.failed`));
     check("…with the --lod arm's own once-per-boot note, and no ktx2Skip purge of lod items",
@@ -722,37 +706,36 @@ console.log("\n  no encoder — geometry work is not the encoder's hostage:");
 }
 
 // ---------------------------------------------- 7. the mutation canary: a recipe change cannot pin
-// the pull lands in a SCRATCH COPY of server/ + shared/ the child runs from, never in this checkout (G4-192's class: a
-// parallel suite importing store-variants.ts would read the pulled floor, and a killed run can't restore it)
+// a pull changes LOD_MIN_VERTS under a running sequencer. The sequencer runs from a copy of the engine (engineCopy). The
+// pull lands in the copy, and a fresh process imports it there. The checkout's server/store-variants.ts is never written,
+// so a parallel suite can't read the pulled recipe, and a killed run leaves nothing to restore
 console.log("\n  the canary — a pulled recipe lands under a running sequencer:");
 {
-  const REAL_SV = join(ROOT, "server", "store-variants.ts");
-  const pristine = readFileSync(REAL_SV);
-  // server/ and shared/ copied for real (config.ts resolves ROOT from server/'s own path); every other top-level dir linked
-  const TREE = mk("ew-lod-tree-");
-  for (const name of readdirSync(ROOT)) {
-    if (name === ".git" || name === "assets" || name === "worlds") continue;
-    const from = join(ROOT, name), to = join(TREE, name);
-    if (name === "server" || name === "shared" || !statSync(from).isDirectory()) cpSync(from, to, { recursive: true });
-    else { linkInto(from, to); links.push(to); }   // a junction for a dir: no privilege needed on Windows
-  }
-  const SV = join(TREE, "server", "store-variants.ts");
+  const COPY = engineCopy(join(scratch("lod-pull"), "engine"), ["server", "shared"]);
+  const SV = join(COPY, "server", "store-variants.ts");
   const glb = await gridGlb("canary", 160, true);
   const hash = hashOf(glb);
   writeFileSync(join(STORE, `${hash}.glb`), glb);
-  const S = await startServer({ KTX2_TOKTX: FAKE_TOKTX }, undefined, TREE);
-  check("child server came up from the scratch tree with the PRISTINE recipe in memory", S.up && S.lod === LOD_RECIPE, `${S.up} lod=${S.lod}`);
+  const S = await startServer({ KTX2_TOKTX: FAKE_TOKTX }, undefined, COPY);
+  check("child server came up with the PRISTINE recipe in memory", S.up && S.lod === LOD_RECIPE, `${S.up} lod=${S.lod}`);
+  // the sequencer is the copy's: a file only the copy has is served (from the checkout it would be a 404, and every row
+  // below would still pass, since none of them reads a file the pull changed)
+  const sentinel = `copy-sentinel-${crypto.randomUUID()}.txt`;
+  writeFileSync(join(COPY, "shared", sentinel), sentinel);
+  const served = S.up ? await fetch(`${S.base}/shared/${sentinel}`).then(async (r) => (r.ok ? await r.text() : `${r.status}`)).catch((e) => String(e)) : "down";
+  check("…and it runs from the copy: a file written only into the copy's shared/ is what it serves", served === sentinel, served);
   try {
     if (S.up) {
-      const landed = await settled(() => existsSync(lodVariantPath(join(STORE, `${hash}.glb`))), 45_000);
+      const landed = await within(() => existsSync(lodVariantPath(join(STORE, `${hash}.glb`))), 45_000);
       check("its boot sweep built the current-generation variant", landed);
       // the recipe DERIVES from its parameters now, so a pull that changes one is what a real deploy looks like — and the
       // mutation must be PROVEN to have landed (the old literal-replace went silently inert when the literal left the file)
       const NEXT = lodRecipeFor({ minVerts: LOD_MIN_VERTS / 2 });
-      const pulled = pristine.toString("utf8").replace(/^export const LOD_MIN_VERTS = [\d_]+;/m, `export const LOD_MIN_VERTS = ${LOD_MIN_VERTS / 2};`);
-      check("the canary's pull changes the on-disk source (a no-op mutation proves nothing)", pulled !== pristine.toString("utf8") && NEXT !== LOD_RECIPE, NEXT);
+      const pristine = readFileSync(SV, "utf8");
+      const pulled = pristine.replace(/^export const LOD_MIN_VERTS = [\d_]+;/m, `export const LOD_MIN_VERTS = ${LOD_MIN_VERTS / 2};`);
+      check("the canary's pull changes the on-disk source (a no-op mutation proves nothing)", pulled !== pristine && NEXT !== LOD_RECIPE, NEXT);
       writeFileSync(SV, pulled);
-      const fresh = spawn(process.execPath, ["-e", "import { LOD_RECIPE } from './server/store-variants.ts'; console.log(LOD_RECIPE)"], { cwd: TREE, stdio: ["ignore", "pipe", "pipe"] });
+      const fresh = spawn(process.execPath, ["-e", "import { LOD_RECIPE } from './server/store-variants.ts'; console.log(LOD_RECIPE)"], { cwd: COPY, stdio: ["ignore", "pipe", "pipe"] });
       let freshOut = ""; fresh.stdout!.on("data", (d) => { freshOut += d; });
       await new Promise<void>((r) => fresh.on("close", () => r()));
       check("a FRESH process reading the pulled file derives the NEXT recipe — the pull is real", freshOut.trim() === NEXT, `fresh=${freshOut.trim()}`);
@@ -765,7 +748,6 @@ console.log("\n  the canary — a pulled recipe lands under a running sequencer:
         !isLodGlb(bad.bytes) && bad.cc === "no-cache", `cc=${bad.cc} lod=${isLodGlb(bad.bytes)}`);
     }
   } finally { await S.stop(); }
-  check("this checkout's server/store-variants.ts was never touched", readFileSync(REAL_SV).equals(pristine));
 }
 
 { // the Permissive fallback: a UV-seam-locked mesh still gets its LOD, and the result says it was permissive

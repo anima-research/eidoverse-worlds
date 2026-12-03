@@ -38,8 +38,6 @@ export const SUITES: [string, string, number][] = [ // name, file, tail lines to
   ["fetchbytes", "client/fetchbytes-test.mjs", 1], // fetchBytes retries 5xx and network failures, never a 4xx, and evicts a failure
   ["vrm-license", "client/vrm-license-test.mjs", 1], // makeLoader loads a VRM 1.0 avatar under any declared license (CC-BY, CC0, none), and vrm.meta keeps it
   ["variant-status", "server/variant-status-test.ts", 1], // store-variants variantStatus/classifyVariant: every optimization's state for a model
-  ["store-variants", "server/store-variants-test.ts", 1], // the store's KTX2 shadow: helpers, the optimizer's refusal seams (a fake encoder), the real sequencer on a scratch OPT_DIR, the /version-key canary in a scratch tree
-  ["object-lod", "server/object-lod-test.ts", 1], // object LODs: the reducer's refusals, the store door's recipe URL, the library sweep + mutable-source freshness, no-encoder survival, the recipe canary in a scratch tree
   ["optimize-pump", "server/optimize-pump-test.ts", 1], // the optimizer pump with a fake child: estimate, defer, queue
   ["rebuild", "server/rebuild-test.ts", 1], // a Build card's rebuild: rebuildAsset reruns one object's KTX2 + LOD passes; POST /rebuild takes a sign-in, refuses a key in the URL, 4 per address per minute
   ["ktx2-tf-purge", "server/ktx2-tf-purge-test.ts", 1], // the KTX2 purge tool's two detectors on synthetic headers
@@ -510,6 +508,11 @@ export const SUITES: [string, string, number][] = [ // name, file, tail lines to
   ["geom-retry", "mcpl/geom-retry-test.ts", 1], // an agent's support sync that meets /geom's 429 asks again on a timer, backing off (a join replay is when the limit is met), and not for a thing removed meanwhile
   ["gz-stall", "server/gz-stall-test.ts", 1], // a body over GZIP_MAX_MB (32) is served uncompressed, by design: gzip runs on the serving thread (the cold review's 2.4 s stalls at 128)
   ["gpu-noise", "harness/gpu-noise-test.ts", 1], // test/harness/gpu-noise.ts: the two headless GPU noise texts dropped only when the page says its GPU is gone; every other text kept; a page that can't answer is live (#380)
+  // retiring ungated.json, step 2 (nissa's ruling 12-02): canaries that pull on a copy of the engine, never the checkout
+  ["store-variants", "server/store-variants-test.ts", 1], // the store's KTX2 shadow: the refusal seams, upload → variant → served, and a pull under a running sequencer (on an engineCopy) can't poison the key
+  ["object-lod", "server/object-lod-test.ts", 1], // object LODs: the recipe in the URL and filename, the library sweep, no encoder sparing geometry work, and a recipe pull under a running sequencer (on an engineCopy) can't pin
+  ["seat-lifecycle", "server/seat-lifecycle-test.ts", 1], // #101's matrix on a real sequencer and WorldAgent: profile verdicts, the proposal door, countersign at a reviewed revision, a legacy and a surface seat (socket children), live invalidation; reads the library's rigs
+  ["name-snowball", "client/name-snowball-test.ts", 1], // #221: a renderer's or spectator's stored name never grows its transport prefix: nameFromJoinAck, and net.js onSnapshot calling it (fresh process per page load)
 ];
 
 // ---- lanes ----
