@@ -236,12 +236,12 @@ let settled: { at: number; pose: unknown } | null = null;
 (ag6 as any).settleFromDrag = async (pose: unknown) => { settled = { at: Date.now(), pose }; };
 const quietPose = { head: [0, 0, 0, 1] };
 h.send({ type: "bodydrag", target: "kd-bot6", pose: quietPose, p: [ag6.pos.x, -0.31, ag6.pos.z], yaw: 0 });
-await tryUntil("the last drag sample lands", () => JSON.stringify(ag6.heldPose) === JSON.stringify(quietPose), { ms: 3000 });
+const sampled = !!(await tryUntil("the last drag sample lands", () => JSON.stringify(ag6.heldPose) === JSON.stringify(quietPose), { ms: 3000 }));
 const lastSample = (ag6 as any).dragAt as number;
 await tryUntil("the silent drag lets go", () => settled !== null, { ms: DRAG_SILENCE_MS + 5000 });
 check("a dragger silent past DRAG_SILENCE_MS lets go: the body is no longer held, and settles from where it was left",
-  !!settled && (ag6 as any).draggedBy == null && settled.pose === null && settled.at - lastSample >= DRAG_SILENCE_MS,
-  `settled=${JSON.stringify(settled)} after ${settled ? settled.at - lastSample : "-"} ms (silence ${DRAG_SILENCE_MS} ms) draggedBy=${(ag6 as any).draggedBy}`);
+  sampled && !!settled && (ag6 as any).draggedBy == null && settled.pose === null && settled.at - lastSample >= DRAG_SILENCE_MS,
+  `sampled=${sampled} settled=${JSON.stringify(settled)} after ${settled ? settled.at - lastSample : "-"} ms (silence ${DRAG_SILENCE_MS} ms) draggedBy=${(ag6 as any).draggedBy}`);
 ag6.close?.();
 
 h.close();
