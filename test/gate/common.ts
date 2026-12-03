@@ -64,6 +64,24 @@ export function copyTree(src: string, dst: string) {
   if (fs.existsSync(nm) && !fs.existsSync(path.join(dst, "node_modules"))) fs.symlinkSync(nm, path.join(dst, "node_modules"), "junction");
 }
 
+/** A copy of the engine at `dir`, for a canary to edit under a running process, so that the checkout is never written.
+ *  The `copied` top-level dirs are real copies. A module's import.meta.dir resolves inside them, so server/config.ts's
+ *  ROOT is the copy. Every other top-level dir is linked back (linkInto), and the root's files are copied. `dir` must not
+ *  exist yet: a checkout can hold a dir that scratch() also makes (worlds/, once a server has run there). A server
+ *  run from the copy must be handed WORLDS_DIR and OPT_DIR, or it writes to the checkout's worlds/ and assets/ through
+ *  the links. */
+export function engineCopy(dir: string, copied: string[]) {
+  fs.mkdirSync(dir);
+  for (const e of fs.readdirSync(ENGINE)) {
+    if (e.startsWith(".")) continue;
+    const from = path.join(ENGINE, e), to = path.join(dir, e);
+    if (copied.includes(e)) fs.cpSync(from, to, { recursive: true, filter: (p) => !p.split(/[\\/]/).includes("node_modules") });
+    else if (fs.statSync(from).isDirectory()) linkInto(fs.realpathSync(from), to);
+    else fs.copyFileSync(from, to);
+  }
+  return dir;
+}
+
 /** A symlink to a FILE (a junction is a directory link on Windows; a file symlink there needs Developer Mode). */
 export const linkFile = (target: string, at: string) => fs.symlinkSync(target, at, "file");
 /** Whether this process may make file symlinks: Windows without Developer Mode throws EPERM (a junction still works). */

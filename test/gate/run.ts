@@ -43,6 +43,10 @@ import { DEFAULT_SECONDS, loadTimes, parseShard, partition, partitionHash, untim
 // what a suite needs beyond bun and this checkout (a scratch dir, loopback ports: every suite may use those)
 const NEEDS: Record<string, string> = { conformance: "python3 + cryptography", simckpt: "python3 + cryptography", freeze: "python3", pretrans: "python3", "migrate-identities": "python3" };
 for (const n of BROWSER) NEEDS[n] = "Chromium";
+// suites outside the browser lane that read the asset library, read-only: knockdown's ragdoll needs a real rig (with none
+// it falls back to the canned slump, which is what its rows reject); scale's I4 walks two of its GLBs
+const READS_LIBRARY = new Set(["knockdown", "body-runtime", "scale", "poseclip-parity", "held-pose-parity", "body-state-rigs", "modclose-support", "seat-lifecycle"]);
+for (const n of READS_LIBRARY) NEEDS[n] = "EIDOVERSE_DIR";   // the manifest says so: preflight refuses these without the library
 // seconds each suite took on the reference host (WSL2, 16 threads, 7 GB; 2026-10-18, one suite at a time, inside this gate's
 // hermetic env; the browser lane from the house gate's run the same day). The timeout
 // is 5x that, at least 180 s: a slow host gets room, a hung suite is still killed.
@@ -79,7 +83,7 @@ const EXPECT: Record<string, number> = {
   "lod-policy": 0.3, "lod-client": 20,
   "simmath": 1, "settled-pose": 0.5, "pose-provenance": 0.5,
   "selfpose": 0.2, "ammodoll": 8.4, "armsolve": 0.2, "avatar-perf": 0.5, "body-shadow-gate": 0.3, "body-state-bundle": 0.2, "bodyscale": 0.7, "firstperson-plate": 0.5, "flight": 0.5, "plateanchor": 0.3, "typing-pill": 0.4, "pose-handler": 0.2, "poseclip-parity": 0.2, "posture-tiles": 0.5, "reach": 0.2, "reachwire": 0.2,
-  "glbperf-file": 0.3, "image-lie": 0.2, "ktx2-tf-purge": 0.3, "optimize-pump": 1.0, "variant-status": 0.2, "attention": 0.7, "chat-log": 0.2, "chat-resync-wire": 0.2, "components-inspector": 0.8, "edittheme": 0.3, "seats-store": 0.9, "forecast": 0.2, "captions": 0.2,
+  "glbperf-file": 0.3, "image-lie": 0.2, "ktx2-tf-purge": 0.3, "optimize-pump": 11.5, "store-variants": 33, "object-lod": 55, "seat-lifecycle": 16, "name-snowball": 0.3, "variant-status": 0.2, "attention": 0.7, "chat-log": 0.2, "chat-resync-wire": 0.2, "components-inspector": 0.8, "edittheme": 0.3, "seats-store": 0.9, "forecast": 0.2, "captions": 0.2,
   "body-state": 8, "body-runtime": 0.5, "glb2vrm": 1, "replica-freeze": 0.5, "transmission": 0.5,
   "actions": 0.2, "audioctx": 0.2, "author-wire": 0.2, "backend-choice": 0.2, "blank-part-uvs": 0.3, "blueprint": 1.2, "buoyancy": 0.2, "bus-events": 0.2, "component-needs": 0.6, "components-corpus": 0.2, "config-env": 0.2, "door-bone-list": 0.3, "door-media-whitelist": 0.2, "drag-q": 0.2, "dwell": 0.2, "fetchbytes": 0.5, "finger-curl": 0.2, "flora": 0.2, "fp-view": 0.2, "frames-resize": 0.2, "full-detail": 0.2, "headset-seen": 0.2, "heightmap-route": 1.2, "icons": 0.2, "idle-stall": 22.8, "lamp-skin": 0.3, "avatar-lamp": 0.3, "render-real-verdict": 0.2, "lamp-slot-policy": 0.5, "library-decode": 2.6, "lite-choice": 0.2, "locomotion-clip": 0.2, "look": 0.2, "mention-regex": 0.2, "mkconfig": 0.3, "motioneval": 0.2, "namereveal": 0.2, "native-login": 0.2, "particles-host": 0.2, "parts": 0.2, "put-settle": 0.2, "quadcolour": 1.1, "render-aside": 0.3, "render-health": 0.2, "renderer-join": 0.2, "selection": 0.2, "server-clock-readers": 0.2, "splash-lifecycle": 0.5, "structure-collider": 0.2, "structure-edit": 0.2, "structure-field": 0.2, "structure-route": 0.3, "structure-threshold": 0.3, "support": 0.3, "supportclass": 0.2, "terrainshape": 0.2, "token-registry": 0.2, "track-teleport": 0.2, "underwater-presence": 0.2,
   "sfu-adapter": 0.5, "tts-fault": 0.5, "snapframe": 2, "sky-bakelock": 0.3, "sky-swapchain": 0.3, "gpulost": 0.3, "sfu-mic-intent-race": 0.3, "voicesfu-devtrack": 0.3, "sfu-mic-gated": 0.3, "ttsrow": 0.5, "mic-ptt": 7.2, "relay-decision": 0.2, "spoken-form": 0.2, "voice-wire": 2, "sky-lifecycle": 0.2, "sky-domes": 0.1, "sky-bands": 0.0,
@@ -287,9 +291,6 @@ if (SUITES.some(([n]) => selected(n) && laneOf(n) === "browser")) {
   if (CHROME && !v) problems.push(`${CHROME} --version printed nothing: is it a Chromium?`);
 }
 let LIBRARY: string | null = null, LIBRARY_HEAD: string | null = null;
-// suites outside the browser lane that read the asset library, read-only: knockdown's ragdoll needs a real rig (with none
-// it falls back to the canned slump, which is what its rows reject); scale's I4 walks two of its GLBs
-const READS_LIBRARY = new Set(["knockdown", "body-runtime", "scale", "poseclip-parity", "held-pose-parity", "body-state-rigs", "modclose-support"]);
 const METER_SUITES = new Set(["scale"]);
 if (SUITES.some(([n]) => selected(n) && (laneOf(n) === "browser" || READS_LIBRARY.has(n)))) {
   const want = process.env.EIDOVERSE_DIR;

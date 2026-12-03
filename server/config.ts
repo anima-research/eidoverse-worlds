@@ -20,6 +20,9 @@ export const OPT_MEM_BUDGET_MB = envNumber("OPT_MEM_BUDGET_MB", Math.floor(usabl
 export const OPT_COST_FACTOR = envNumber("OPT_COST_FACTOR", 48, (n) => n > 0);
 /** How long the pump waits on one optimize child before killing it (0 = never); read per child. */
 export const optChildTimeoutMs = () => envNumber("OPT_CHILD_TIMEOUT_MS", 1_800_000);
+/** After that timeout closes a child's pipe, how long it has to end its encoder and exit before SIGKILL, in ms (0 = SIGKILL at
+ *  once); read per child. */
+export const optStopGraceMs = () => envNumber("OPT_STOP_GRACE_MS", 3000);
 // How long the screenshot broker (screenshots.ts) waits for a renderer's frame before GET /snap answers 504, in s. A software
 // renderer can need 10-20. At most 225 (Bun.serve's idleTimeout cap less a roamer's journey); deploy/nginx-show.conf gives /snap 300 s.
 export const SNAP_TIMEOUT_MS = envNumber("SNAP_TIMEOUT_SEC", 12, (n) => n > 0 && n <= 225) * 1000;

@@ -93,3 +93,10 @@ since a variant can be rebuilt in place.
 probe (`findKtx2Encoder`) detects which by name. Without the env it also
 checks PATH for both. The sweep runs once per boot, serial, ~5-30s per
 model; variants land in `assets/opt/` beside the paths they shadow.
+
+If `KTX2_TOKTX` is a wrapper script on Linux or macOS, it must `exec` the
+encoder (`exec /path/to/toktx "$@"`). When a pass is stopped (its server
+exits, or its child timeout runs out), the optimizer kills the process it
+started, so a wrapper that waits on toktx instead of exec'ing it dies
+and leaves toktx encoding. On Windows a `toktx.cmd` wrapper is fine: the
+stop kills its whole tree.
