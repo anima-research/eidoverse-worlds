@@ -4,8 +4,7 @@
  *
  *   EIDOVERSE_DIR=<the pinned library> bun test/client/reachlive-test.ts
  *
- * The rigs are rig-load.mjs suiteRigs(): the library's (claude, the DEFAULT body, among them), a VRM 0.x stand-in,
- * and the optimized store's when it is on disk.
+ * The rigs are rig-load.mjs suiteRigs(): the library's (claude, the DEFAULT body, among them) and a VRM 0.x stand-in.
  *
  * test/shared/reach-test.ts checks the geometry and writes no bone. This one does: it
  * puts the produced quaternions onto a real three.js hierarchy built from each

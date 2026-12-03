@@ -3,7 +3,7 @@
 // No renderer: the GLB's JSON chunk carries the node tree and the humanoid map, and world rest positions are all a
 // skeleton test needs.
 
-import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import * as THREE from '../../client/node_modules/three/build/three.module.js';
 import { glbJson, humanBones, isVrm0, PARENT, rigMath } from '../../shared/rig.js';
@@ -65,14 +65,14 @@ export function asVrm0(rig) {
   return { ...rig, name: `${rig.name}~vrm0`, P, vrm0: true };
 }
 
-/** The rigs a suite can count on with or without the optimized store: the store's when it is on disk, the library's,
- *  and a VRM 0.x stand-in for the first library rig (the library holds no VRM 0.x). Errors are kept, as rigs() keeps them.
+/** The rigs a gated suite runs on, the same on every host: the pinned library's, and a VRM 0.x stand-in for its first
+ *  rig (the library holds no VRM 0.x). Errors are kept, as rigs() keeps them.
  *  Throws when fewer than the pinned library's five rigs load: a suite on no rigs would pass on nothing. */
 export function suiteRigs() {
   const lib = libraryRigs(), loaded = lib.filter((r) => !r.err);
   if (loaded.length < 5) throw new Error(`suiteRigs: ${loaded.length} library rigs loaded, want the pinned library's 5 (set EIDOVERSE_DIR to it: bun test/gate/run.ts --library <dir>)`);
   const first = loaded.find((r) => !r.vrm0);
-  return [...(existsSync(VRM_DIR) ? rigs() : []), ...lib, ...(first ? [asVrm0(first)] : [])];
+  return [...lib, ...(first ? [asVrm0(first)] : [])];
 }
 
 /** Every shipped rig, as { name, P } where P maps humanoid bone -> world rest
