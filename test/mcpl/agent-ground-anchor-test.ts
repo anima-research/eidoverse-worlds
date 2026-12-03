@@ -265,14 +265,16 @@ check("...and set down somewhere else, holds a body up there", await registered(
   JSON.stringify({ was: deck(760), now: deck(780) }));
 // #17: a body let go of (a drag's end, or a dragger gone quiet) settles only once the floors still being read are in
 {
-  let began: unknown = null, asked = false, release: () => void = () => {};
+  let began: unknown = null, asked = false, released = false, release: () => void = () => { released = true; };
   const realReady = ag.ground.supportReady, realBody = ag.ensureBody;
   ag.ensureBody = async () => ({ active: false, begin: (o: unknown) => { began = o; }, step: () => null, stop() {} });
-  ag.ground.supportReady = () => { asked = true; return new Promise<void>((r) => { release = r; }); };
-  const settling = ag.settleFromDrag(null);
-  const waited = !!(await tryUntil("the settle asks for the floors in flight", () => asked, { ms: 5000 })) && began === null;
-  release(); await settling;
-  ag.ground.supportReady = realReady; ag.ensureBody = realBody;
+  ag.ground.supportReady = () => { asked = true; return released ? Promise.resolve() : new Promise<void>((r) => { release = r; }); };
+  let waited = false;
+  try {
+    const settling = ag.settleFromDrag(null);
+    waited = !!(await tryUntil("the settle asks for the floors in flight", () => asked, { ms: 5000 })) && began === null;
+    release(); await settling;
+  } finally { ag.ground.supportReady = realReady; ag.ensureBody = realBody; }
   check("a body let go of starts to settle only once the floors still being read are in", waited && began !== null, JSON.stringify({ asked, waited, began: !!began }));
 }
 
