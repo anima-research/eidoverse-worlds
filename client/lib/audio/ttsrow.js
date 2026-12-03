@@ -180,7 +180,7 @@ export function ttsSection(host, onPaint = () => {}) {
       await import('./engines.js');
       if (!matchEngine(files)) {
         _pending = { ..._pending, handles, files };
-        _busy = `that was not a ${want} — try again`;
+        _loadGen++; _busy = `that was not a ${want} — try again`;
         build();
         return;
       }

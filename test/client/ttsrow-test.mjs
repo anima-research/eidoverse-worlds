@@ -288,5 +288,30 @@ for (const [name, st, wantNote, wantDim] of [
   second(null); await flush(12);
 }
 
+{ // bot 4 of cad74b399's review: a failed resume's clear timer must not wipe the next resume's "try again". The timer is
+  // held and run by hand once the newer status is up, so the order is fixed
+  const handle = (name) => ({ getFile: async () => new File(['x'], name) });
+  let answers = [];
+  window.showOpenFilePicker = async () => answers.shift() ?? null;
+  window.showDirectoryPicker = async () => { throw Object.assign(new Error('declined'), { name: 'AbortError' }); };
+  await reset({});
+  answers = [[handle('r.onnx.json')], null];
+  host.querySelector('.vl-add').click(); await flush(12);
+  const held = [], realSetTimeout = globalThis.setTimeout;
+  globalThis.setTimeout = (fn, ms, ...a) => (ms === 3000 ? (held.push(fn), 0) : realSetTimeout(fn, ms, ...a));
+  try {
+    loadFails = true; answers = [[handle('r.onnx')]];
+    row('__pending').click(); await flush(12);
+    loadFails = false;
+    const failed = note();
+    answers = [[handle('notes.txt')]];
+    row('__pending').click(); await flush(12);
+    const asked = note();
+    for (const f of held.splice(0)) f(); await flush();
+    t('resume: a failed resume\'s clear timer leaves the next resume\'s "try again" alone',
+      /engine refused/.test(failed) && /that was not a \.onnx — try again/.test(asked) && note() === asked, JSON.stringify({ failed, asked, now: note() }));
+  } finally { globalThis.setTimeout = realSetTimeout; }
+}
+
 console.log(`\n${ok} ok, ${bad} failed`);
 process.exit(bad ? 1 : 0);
