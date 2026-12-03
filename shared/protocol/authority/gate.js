@@ -28,7 +28,8 @@ function spokenOf(a, now) {
 }
 // L7 rate: per actor, over a 10 s window by the authority's clock, in ENTRIES (talk, say, counted apart from building
 // acts so neither starves the other's count) and in BYTES (one budget for both). An identity with no account (io.kindOf → "anon") gets less. Refused requests are
-// logged inside the same byte budget.
+// logged inside the same byte budget. A fork's copy (CTX.forking) isn't counted: it is the server's copy, not the forker's
+// live writing.
 // the defaults; a server injects its own policy (io.rate, server/config.ts RATE_POLICY): never process.env here (browsers run this)
 export const RATE_DEFAULT = Object.freeze({ n: 600, says: 20, ms: 10000, bytes: 2048 * 1024, anonBytes: 32 * 1024 });
 const SAY_MAX = 8192;
@@ -36,7 +37,7 @@ const bytesOf = (e) => e.bytes ?? utf8Len(JSON.stringify(e));
 class Admitted { constructor(who, ops, after, notes = [], vacate = [], cascade = []) { this.who = who; this.ops = ops; this.after = after; this.notes = notes; this.vacate = vacate; this.cascade = cascade; Object.freeze(this); } }
 const rated = (cap) => !cap || cap.kind === "reaction" || cap.kind === "handle" || cap.kind === "caption";
 function rateCheck(w, actor, kind = "act", extra = 0) {
-  if (w.leaving === actor) return;
+  if (w.leaving === actor || CTX.forking) return;
   const RATE = w.rate ?? RATE_DEFAULT, r = writeRateOf(w, actor, RATE.ms); const cap = w.kindOf?.(actor) === "anon" ? RATE.anonBytes : RATE.bytes;
   if (kind === "say" ? r.says >= RATE.says : r.acts >= RATE.n) refuse("rate", `${said(actor)} has made ${kind === "say" ? r.says : r.acts} ${kind === "say" ? "says" : "entries"} in ${RATE.ms / 1000} s`, kind === "say" ? "slow down" : `wait until the oldest of them is ${RATE.ms / 1000} s old (a batch is refused until then too); after that a batch {requests} counts as one`);
   if (r.bytes + extra > cap) refuse("rate", `${said(actor)} has written ${Math.round(r.bytes / 1024)} KiB in ${RATE.ms / 1000} s (at most ${cap / 1024} KiB)`, "slow down; keep values small (a script's source or an effect goes through upload {text|effect})");
