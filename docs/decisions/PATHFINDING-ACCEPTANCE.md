@@ -26,8 +26,9 @@ now meet consent and range at the server, and it doesn't read the error), so it 
 Deleted 2026-12-03 (retiring ungated.json, step 4). Alone it was 19/22. Its three reds were bodies that ended on the
 terrain beside a deck the agent's ground does hold, read without a body: the placed crate and the set-down cargo 2.003 m
 up, the watchtower's deck 9.533 m up. Traced in one: a ragdoll dropped 1.2 m onto the 2 m crate settled 1.2 m off its
-edge. Its rows the gate didn't hold (a placed thing, a thing given a motion, mounted cargo) are body-free rows in
-`agent-ground-anchor`.
+edge. Its rows the gate didn't hold are body-free rows now: a placed thing, a thing given a motion, mounted cargo, and
+a let-go body settling only once the floors in flight are in (`agent-ground-anchor`); a dragger gone quiet letting go
+after DRAG_SILENCE_MS (`knockdown`).
 
 ## The four negative controls
 

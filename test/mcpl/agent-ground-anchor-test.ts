@@ -263,6 +263,18 @@ ag.mounts.delete("cargo"); ag.entities.set("cargo", { ...ag.entities.get("cargo"
 ag.onThingChange({ id: "cargo", what: "parent" }, null, true, "x", Date.now());
 check("...and set down somewhere else, holds a body up there", await registered("anchor/cargo") && !!(await tryUntil("the cargo holds a body at x 780", () => standsAt(780), { ms: 15000 })) && deck(760).onto === null,
   JSON.stringify({ was: deck(760), now: deck(780) }));
+// #17: a body let go of (a drag's end, or a dragger gone quiet) settles only once the floors still being read are in
+{
+  let began: unknown = null, asked = false, release: () => void = () => {};
+  const realReady = ag.ground.supportReady, realBody = ag.ensureBody;
+  ag.ensureBody = async () => ({ active: false, begin: (o: unknown) => { began = o; }, step: () => null, stop() {} });
+  ag.ground.supportReady = () => { asked = true; return new Promise<void>((r) => { release = r; }); };
+  const settling = ag.settleFromDrag(null);
+  const waited = !!(await tryUntil("the settle asks for the floors in flight", () => asked, { ms: 5000 })) && began === null;
+  release(); await settling;
+  ag.ground.supportReady = realReady; ag.ensureBody = realBody;
+  check("a body let go of starts to settle only once the floors still being read are in", waited && began !== null, JSON.stringify({ asked, waited, began: !!began }));
+}
 
 // (#347 bot 11 on 0c28db5e9) the summary fallback for a room-scale model with no deck registers nothing, and says so
 {
