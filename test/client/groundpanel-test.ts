@@ -14,7 +14,8 @@ const check = (name: string, ok: unknown, detail?: unknown) => S.check(name, ok,
 const L = "../../client/lib/";
 const sent: any[] = [], hints: string[] = [], reports: any[] = [];
 let reg: any = {};
-mock.module(L + "base.js", () => ({ bus: { on() {}, emit() {} }, report: (...a: any[]) => reports.push(a), CONFIG: { world: "w" } }));
+const busOn = new Map<string, Set<() => void>>();
+mock.module(L + "base.js", () => ({ bus: { on(e: string, f: () => void) { (busOn.get(e) ?? busOn.set(e, new Set()).get(e)!).add(f); return () => busOn.get(e)!.delete(f); }, emit(e: string) { for (const f of busOn.get(e) ?? []) f(); } }, report: (...a: any[]) => reports.push(a), CONFIG: { world: "w" } }));
 mock.module(L + "world.js", () => ({ currentTerrainArgs: () => null, terrainEditBase: () => null, noteTerrainSent: (x: any) => x }));
 mock.module(L + "defs.js", () => ({ defsRegistry: async () => reg }));
 mock.module(L + "edit/writes.js", () => ({ send: async (r: any) => { sent.push(r); return { ok: true }; } }));
@@ -104,13 +105,13 @@ for (const drop of ["grassHeight", "grassDensity"]) {
   await settle(); mo.disconnect();
   check("GN4 a change to the log that leaves the grass alone leaves the line untouched (no DOM mutation: in VR the panel re-rasterises on each)", n === 0, `${n} mutations`);
   const you = () => { const y = b.querySelector(".ground-now .state-you") as HTMLElement | null; return y && !y.hidden ? y.textContent ?? "" : null; };
-  Object.assign(draw, { quality: "full", shed: 1, eff: 1 }); for (const f of worldListeners) f();
+  Object.assign(draw, { quality: "full", shed: 1, eff: 1 }); for (const f of busOn.get("grass-budget") ?? []) f();
   const full = you();
-  Object.assign(draw, { quality: "low", shed: 1, eff: 0.5, applied: { field: true, status: "applied", strokes: [] } }); for (const f of worldListeners) f();
+  Object.assign(draw, { quality: "low", shed: 1, eff: 0.5, applied: { field: true, status: "applied", strokes: [] } }); for (const f of busOn.get("grass-budget") ?? []) f();
   const low = you();
-  Object.assign(draw, { quality: "off", eff: 0 }); for (const f of worldListeners) f();
+  Object.assign(draw, { quality: "off", eff: 0 }); for (const f of busOn.get("grass-budget") ?? []) f();
   const off = you();
-  check("GN5 \"you:\" is absent while this client draws all the world has, names your grass⚙ when it caps it, and says when it draws none",
+  check("GN5 as the grass budget changes, \"you:\" is absent while this client draws all the world has, names your grass⚙ when it caps it, and says when it draws none",
     full === null && /^you: drawing ×0\.5 of it \(your grass⚙ low\)$/.test(low ?? "") && /^you: no grass drawn/.test(off ?? ""), JSON.stringify({ full, low, off }));
   const mown = change(null);
   check("GN6 a mow (grass null) reads \"world: no grass\", and \"you:\" goes", /^world: no grass$/.test(mown) && you() === null, JSON.stringify({ mown, you: you() }));
