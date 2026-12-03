@@ -192,7 +192,7 @@ const parts = {
 
     // D5 (cold read of #359's fixes): a question can't be answered in its first moment (confirmcenter.js ARM_MS). An Enter
     // that lands as the desk consent card appears was meant for what was there before (sending a chat line, a card that
-    // just closed): on its focused Not now it was a remembered no that nobody gave. Ignored, not queued: the card stays
+    // just closed): on its focused Keep it off it was a remembered no that nobody gave. Ignored, not queued: the card stays
     // open, unanswered, and later answers only what is pressed then
     await pg.evaluate(async () => { const vc = await import('./lib/audio/voiceconsent.js'); globalThis.__d5key = null;
       addEventListener('keydown', (e) => { if (e.key === 'Enter' && globalThis.__d5key === null) globalThis.__d5key = Math.round(e.timeStamp - globalThis.__d5at); }, { capture: true, once: true });
@@ -239,7 +239,7 @@ const parts = {
     // DS (cold review of the press time): Space is the jump key, so it is often down as a card opens. Its first keydown
     // went to the page; its auto-repeat lands on the button the card focused, and Blink clicks that button at the keyup
     // (a trusted click, detail 0). That press began before the card was there: let go once the card can be answered, it
-    // answers nothing. Real keys (CDP), the three shapes of card: confirmCenter (OK focused), the consent question (Not now
+    // answers nothing. Real keys (CDP), the three shapes of card: confirmCenter (OK focused), the consent question (Keep it off
     // focused: a remembered no), the lock question (✓ Move anyway focused: a write through the lock).
     // Mutation: confirmcenter.js arm()'s `spaced` ignores repeats (`if (e.repeat) return;` first)
     const deskOpen = (kind) => pg.evaluate(async (k) => {
@@ -474,14 +474,14 @@ const parts = {
     // the warning is asked (people.js imports xrask.js first): it either waits in line or replaced the question
     await S('S2: the warning was asked', () => (globalThis.__px.ask.xrAskState()?.waiting ?? 0) > 0 || /moderator/i.test(globalThis.__px.ask.xrAskState()?.title ?? '')).catch(() => {});
     const s2 = { open: await askTitle(), stored: await stored(), resolved: await R('cr') };
-    // (review #359 8) answered with a keyboard's Enter: the headset question focuses its safe choice (Not now), as the desk card does
+    // (review #359 8) answered with a keyboard's Enter: the headset question focuses its safe choice (Keep it off), as the desk card does
     s2.focused = await pg.evaluate(() => document.activeElement?.textContent ?? null);
     await pg.keyboard.press('Enter'); s2.pressed = true;
     await settledR('cr', 'S2: the consent question answered').catch(() => {});
     s2.after = { stored: await stored(), resolved: await R('cr'), next: await askTitle() };
     check("S2 a warning mid-consent waits behind it: the consent question stays open and unanswered (sttConsent null)",
       /speech-to-text/i.test(s2.open ?? '') && s2.stored === null && s2.resolved === 'unsettled', JSON.stringify(s2));
-    check("…then Enter on its focused Not now answers it, remembered (false), and the warning is asked next", s2.pressed && s2.after.stored === false && s2.after.resolved === false && /moderator/i.test(s2.after.next ?? ''), JSON.stringify(s2.after));
+    check("…then Enter on its focused Keep it off answers it, remembered (false), and the warning is asked next", s2.pressed && s2.after.stored === false && s2.after.resolved === false && /moderator/i.test(s2.after.next ?? ''), JSON.stringify(s2.after));
     await pg.evaluate(() => globalThis.__px.press(/understand|ok/i));
 
     // S3: the desk consent card is open when the session starts; then a headset text question answered with the VR keyboard's ⏎
@@ -504,7 +504,7 @@ const parts = {
     check('…and the headset text question gets "hi"', s3.words === 'hi', JSON.stringify(s3));
 
     // S4: mic on → off → on while the consent question is open: two ensureSttConsent calls. One question, one answer:
-    // a second copy queued behind it would ask again after Turn on, and its Not now would overwrite the yes just given
+    // a second copy queued behind it would ask again after Turn on, and its Keep it off would overwrite the yes just given
     const s4pre = { stored: await stored(), open: await askTitle() };
     await pg.evaluate(async () => { const vc = await import('./lib/audio/voiceconsent.js'); globalThis.__px.track('s4a', vc.ensureSttConsent()); globalThis.__px.track('s4b', vc.ensureSttConsent()); return true; });
     await asked(/speech-to-text/, 'S4: the consent question is open');
@@ -513,7 +513,7 @@ const parts = {
     // a second copy, had it been queued, is asked the moment the first is settled (xrask.js settle → show)
     s4.afterYes = await pg.evaluate(() => ({ a: globalThis.__r.s4a, b: globalThis.__r.s4b, next: globalThis.__px.ask.xrAskState()?.title ?? null }));
     s4.afterYes.stored = await stored();
-    if (s4.afterYes.next) { await pg.evaluate(() => globalThis.__px.press(/not now/i)); await settledR('s4b', 'S4: the copy answered').catch(() => {}); }   // the copy, answered: the stale answer would win
+    if (s4.afterYes.next) { await pg.evaluate(() => globalThis.__px.press(/keep it off/i)); await settledR('s4b', 'S4: the copy answered').catch(() => {}); }   // the copy, answered: the stale answer would win
     s4.end = { a: await R('s4a'), b: await R('s4b'), stored: await stored(), next: await askTitle() };
     check('S4 two consent asks while one is open show one question: after Turn on nothing more is asked',
       s4pre.stored === null && !s4pre.open && /speech-to-text/i.test(s4.q1 ?? '') && s4.pressed && s4.afterYes.next === null, JSON.stringify({ s4pre, ...s4 }));

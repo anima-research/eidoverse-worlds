@@ -6,7 +6,9 @@ const DEFAULTS = { recvVoice: false, volVoices: 1, volWorld: 1, volTts: 1, sttCo
   micFloor: 0.12,
   pttMode: false };
 
-const read = () => { try { const raw = localStorage.getItem(KEY); return { ...DEFAULTS, ...(raw ? JSON.parse(raw) : {}) }; } catch { return { ...DEFAULTS }; } };
+// a stored false without sttAnswered is from before #386, when a dismissal was saved as false too: not an answer
+const answered = (p) => (p.sttConsent === false && !p.sttAnswered ? { ...p, sttConsent: null } : p);
+const read = () => { try { const raw = localStorage.getItem(KEY); return answered({ ...DEFAULTS, ...(raw ? JSON.parse(raw) : {}) }); } catch { return { ...DEFAULTS }; } };
 let prefs = read();
 if (typeof addEventListener === 'function') addEventListener('storage', (e) => {   // another tab's change
   if (e.key !== KEY && e.key !== null) return;
@@ -74,7 +76,7 @@ export function setMicFloor(v) {
 export const sttConsented = () => prefs.sttConsent === true;
 const sttAsked = () => prefs.sttConsent !== null && prefs.sttConsent !== undefined;
 export function setSttConsent(on) {
-  prefs.sttConsent = !!on; save();
+  prefs.sttConsent = !!on; prefs.sttAnswered = true; save();
   bus.emit('audio:stt-consent', prefs.sttConsent);
   return prefs.sttConsent;
 }
@@ -106,8 +108,9 @@ function defaultAsk() {
     body: 'Your microphone audio will be sent to your browser vendor\'s speech ' +
       'service (a third party outside this world) to be transcribed. The text ' +
       'is then posted as your chat message and stored in the world log. ' +
-      'Voice chat itself does NOT require this — you can talk without it.',
-    choices: [{ v: 'yes', label: 'Turn on' }, { v: 'no', label: 'Not now' }], cancel: 'dismissed', focus: 'no',
+      'Voice chat itself does NOT require this — you can talk without it. ' +
+      'Either answer is remembered: change it any time in settings → audio → speech-to-text.',
+    choices: [{ v: 'yes', label: 'Turn on' }, { v: 'no', label: 'Keep it off' }], cancel: 'dismissed', focus: 'no',
   }).then((v) => (v === 'yes' ? true : v === 'no' ? false : null));
 }
 
