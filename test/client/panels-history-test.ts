@@ -83,5 +83,28 @@ async function failThenRetry(label: string, view: string | null, fail: () => Pro
   check("G2-024 a whole-world read that throws (no answer) is retried the same way", r.failed && r.timers === 1 && r.again, r); }
 { const r = await failThenRetry("thing, thrown", "crate", thrown);
   check("G2-024 a thing's history read that throws is retried too, as a refused one is", r.failed && r.timers === 1 && r.again, r); }
+{ // an answer the panel can't read (the handler throws) is not a failed read: no retry, or it would ask again every 2 s
+  selId = null; NOW += 3_000; held.length = 0; answer = async () => ({ ok: true, entries: null });
+  const before = reads();
+  fields();
+  const shown = !!(await tryUntil("the unreadable answer is shown as a failure", async () => { await flush(); return reads() === before + 1 && says(/couldn't read the log/); }, { ms: 3_000 }));
+  check("G2-024 an answer whose rows can't be read is shown as a failure and not retried", shown && held.length === 0, { shown, timers: held.length });
+}
+{ // a whole-world read that fails after a newer read began (a thing was selected and the world again) is stale: it schedules nothing
+  answer = fine; selId = null; NOW += 3_000; fields(); await tryUntil("a clean world read", async () => { await flush(); return !says(/couldn't read the log/); }, { ms: 3_000 });
+  held.length = 0;
+  let fail!: (e: Error) => void;
+  answer = () => new Promise((_, rej) => { fail = rej; });
+  NOW += 3_000; const before = reads();
+  fields();
+  await tryUntil("the world read is in flight", async () => { await flush(); return reads() === before + 1; }, { ms: 3_000 });
+  answer = fine; selId = "crate"; fields();
+  await tryUntil("the thing's read went out", async () => { await flush(); return reads() === before + 2; }, { ms: 3_000 });
+  selId = null; fields();
+  fail(new Error("socket closed")); await flush(); await flush();
+  const timers = held.length;
+  const next = !!(await tryUntil("the world's own newer read", async () => { await flush(); return reads() === before + 3; }, { ms: 3_000 }));
+  check("G2-024 a stale whole-world read that throws after a newer read began schedules no retry", timers === 0 && next, { timers, next, reads: reads() - before });
+}
 globalThis.setTimeout = realSetTimeout;
 S.done();

@@ -1003,7 +1003,8 @@ function histLoad(id, more = false) {
     if (!id) { hist.entries = more ? [...hist.entries, ...rows] : rows; hist.next = r.next ?? null; }
     else ({ entries: hist.entries, next: hist.next, paged: hist.paged } = mergeHistory(hist, rows, r.next ?? null, more));
     hist.loading = false; repaintAll();
-  }).catch((e) => { if (hist.id !== id || (!more && gen !== hist.gen)) return; histFailed(id, String(e?.message ?? e), more); });
+  }, (e) => { if (hist.id !== id || (!more && gen !== hist.gen)) return; histFailed(id, String(e?.message ?? e), more); })
+    .catch((e) => { if (hist.id !== id) return; hist.loading = false; hist.failed = String(e?.message ?? e); repaintAll(); });
 }
 function histFailed(id, why, more = false) {
   hist.loading = false; hist.failed = why;
