@@ -233,7 +233,8 @@ try {
     // SD-G: the gizmo's scale drag. gizmo.js sends at most one sample per 66 ms, timed from the last sample of ANY drag,
     // so whether a given sample leaves depends on how fast the rows before it ran (12-02 CI: a fast runner's G3 came
     // within 66 ms of G1's sample and its ×2.25 never left). The rows read what this page sent (a tap on its socket)
-    // instead of assuming: a held drag fires objectChange each frame, as a held pointer does, until a sample leaves.
+    // instead of assuming, and re-fire objectChange each frame (a pointer still moving; one held still sends nothing,
+    // so a held-back sample waits for the release) until a sample leaves.
     await evalJson(`import('/lib/net.js').then(({ net }) => { const ws = net.ws, send0 = ws.send, out = [], replies = new Map();
       ws.send = function (d) { try { out.push(JSON.parse(d)); } catch { /* not a frame this tap reads */ } return send0.call(this, d); };
       const onMsg = (ev) => { try { const m = JSON.parse(ev.data); if (m.type === 'reply') replies.set(m.id, !!m.reply?.ok); } catch { /* binary */ } };
