@@ -151,6 +151,37 @@ for (const [name, st, wantNote, wantDim] of [
     tts.isTtsEnabled() && tts.ttsVoiceName() === 'vb' && loaded.length === 2, `loads=${loaded.length}`);
 }
 
+// ── G2-014: whatever load is running, an untick made during it is the last word ──
+{
+  const handle = (name) => ({ getFile: async () => new File(['x'], name) });
+  let answers = [];
+  window.showOpenFilePicker = async () => answers.shift() ?? null;
+  await reset({});
+  answers = [[handle('plain.onnx'), handle('plain.onnx.json')]];
+  host.querySelector('.vl-add').click(); await flush(12);
+  t('import: a voice imported with the box left alone turns speech on', loaded.at(-1) === 'plain.onnx+plain.onnx.json' && tts.isTtsEnabled(), `loaded=${loaded}`);
+  await reset({});
+  gate = deferred();
+  answers = [[handle('late.onnx'), handle('late.onnx.json')]];
+  host.querySelector('.vl-add').click(); await flush(12);
+  const shownTicked = box().checked;
+  await tick(false);
+  gate.resolve(); await flush(12);
+  t('import: unticked while the import loads, speech stays off once it has loaded',
+    shownTicked && loaded.at(-1) === 'late.onnx+late.onnx.json' && tts.ttsAvailable() && !tts.isTtsEnabled() && !box().checked,
+    JSON.stringify({ shownTicked, on: tts.isTtsEnabled(), checked: box().checked }));
+}
+{
+  await reset({ list: ['s1', 's2'] });
+  tts.setTtsSource(async () => ({ pcm: new Int16Array(1), sampleRate: 22050 }), 's1'); tts.setTtsEnabled(true);
+  gate = deferred();
+  row('s2').click(); await flush();
+  await tick(false);
+  gate.resolve(); await flush(10);
+  t('switch: unticked while a live switch loads, speech stays off with the new voice ready',
+    tts.ttsVoiceName() === 's2' && !tts.isTtsEnabled() && !box().checked, JSON.stringify({ voice: tts.ttsVoiceName(), on: tts.isTtsEnabled() }));
+}
+
 // ── the list repaints in place unless its structure changed ──
 {
   await reset({ list: ['a', 'b', 'c'] });

@@ -6,6 +6,7 @@ import { report, bus } from '../base.js';
 import { micOn } from './micstate.js';
 let _selected = null;
 let _swapTo = null;
+let _offGen = 0;
 let _needVoice = false, _needVoiceTimer = 0;
 let _busy = null;
 let _loadingId = null, _loadingName = null, _loadingSince = 0;
@@ -84,6 +85,7 @@ export function ttsSection(host, onPaint = () => {}) {
     }
     async function pickInner(id) {
     const wantedSpeech = _needVoice || isTtsEnabled();
+    const offAt = _offGen;
     try {
       if (id.startsWith('ep:')) {
         await setEndpointVoice(id.slice(3));
@@ -102,7 +104,7 @@ export function ttsSection(host, onPaint = () => {}) {
       _selected = id; _swapTo = null;
     try { localStorage.setItem('eido.tts.lastVoice', id); } catch { /* private mode */ }
     _needVoice = false;
-      if (wantedSpeech) setTtsEnabled(true);
+      if (wantedSpeech && _offGen === offAt) setTtsEnabled(true);
     } catch (e) {
       report('tts voice', e);
       _busy = String(e?.message || e).slice(0, 80);
@@ -131,6 +133,7 @@ export function ttsSection(host, onPaint = () => {}) {
     await import('./engines.js');
     const shown = (files.find((f) => /\.onnx$/i.test(f.name)) || files[0])?.name || 'voice';
     const name = shown.replace(/\.onnx$/i, '');
+    const offAt = _offGen;
     _loadGen++;
       _busy = `loading ${name}…`;
       _loadingId = `file:${name}`; _loadingName = name; _loadingSince = Date.now();
@@ -152,7 +155,7 @@ export function ttsSection(host, onPaint = () => {}) {
         } catch (e) { console.warn('[voice] not remembered:', e); }
         _pending = null;
         _selected = id; _swapTo = null;
-        setTtsEnabled(true);
+        if (_offGen === offAt) setTtsEnabled(true);
       } catch (e) {
         report('tts voice', e);
         _busy = String(e?.message || e).slice(0, 80);
@@ -382,7 +385,7 @@ function headDimmed() {
     head.querySelector('input').onchange = async (e) => {
       _wantSpeech = e.target.checked;
       if (!e.target.checked) {
-        _needVoice = false; setTtsEnabled(false);
+        _needVoice = false; _offGen++; setTtsEnabled(false);
         if (!syncHead()) repaint(); else onPaint();
         return;
       }
