@@ -550,6 +550,7 @@ doesn't pay for its time (nissa, 2026-12-02).
 | anim-backpressure | main | `test/server/anim-backpressure-test.ts` | bun | 0.3 s | 180 s |
 | anim-wire | main | `test/mcpl/anim-wire-test.ts` | bun | 6 s | 180 s |
 | panels | main | `test/client/panels-test.ts` | bun | 1 s | 180 s |
+| panels-history | main | `test/client/panels-history-test.ts` | bun | ? | 300 s |
 | panels-schema | main | `test/client/panels-schema-test.ts` | bun | 0.3 s | 180 s |
 | dock | main | `test/client/dock-test.ts` | bun | 2.5 s | 180 s |
 | perfscope | main | `test/client/perfscope-test.ts` | bun | 0.5 s | 180 s |
@@ -698,5 +699,5 @@ doesn't pay for its time (nissa, 2026-12-02).
 | point-shadow-leak | browser | `test/client/point-shadow-leak-test.mjs` | Chromium | ? | 300 s |
 | clone-discard | browser | `test/client/clone-discard-check.ts` | Chromium | ? | 300 s |
 | client-tools | browser | `test/harness/run-client.ts --import-only --skip-suites --strict-env` | Chromium | 202 s | 1010 s |
-| xr-headset-entry-probe | browser | `test/client/xr-headset-entry-probe.mjs` | Chromium | 240 s | 1200 s |
+| xr-headset-entry-probe | browser | `test/client/xr-headset-entry-probe.mjs` | Chromium | 45 s | 225 s |
 <!-- END GENERATED -->
