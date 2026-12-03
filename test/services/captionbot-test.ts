@@ -72,12 +72,13 @@ function tone(ms: number, dbfs = -20): Buffer {
 }
 const silence = (ms: number) => Buffer.alloc(Math.round(RATE * ms / 1000) * 2);
 
-async function run(script: (n: number, emit: (t: SttTranscript) => void) => void, audio: Buffer[], opts: { speaker?: () => string | undefined; cueAt?: (t: number, cap: Captioner) => void; settleMs?: number } = {}) {
+async function run(script: (n: number, emit: (t: SttTranscript) => void) => void, audio: Buffer[], opts: { speaker?: () => string | undefined; cueAt?: (t: number, cap: Captioner) => void; settleMs?: number; onCaption?: (c: Caption) => void } = {}) {
   const tap = new AudioTap(RATE);
   const provider = new FakeProvider(script);
   const cap = new Captioner({ rateHz: RATE, provider, settleMs: opts.settleMs ?? 30, speaker: opts.speaker, hangoverMs: 300, onsetMs: 60 });
   const out: Caption[] = [];
   cap.onCaption((c) => out.push(c));
+  if (opts.onCaption) cap.onCaption(opts.onCaption);   // a row's own listener, after `out` has the caption
   tap.attach(cap);
   // An operator advancing the cue in MEDIA time (a consumer after the
   // captioner, so the cue at a frame is what the captioner saw at that frame).
@@ -107,19 +108,22 @@ console.log('— A. segmentation —');
 
 console.log('— B. revision doctrine —');
 {
-  // ordered by the captioner's own state, not by timers racing its settle (#381 review 11): the revision lands while the
-  // final's settle timer is pending (at commit, after it), the late one once the caption is out
-  let late: ((t: SttTranscript) => void) | null = null;
+  // ordered by the captioner's own state, not by timers (#381 review 11): the revision lands while the final's settle timer
+  // is pending (at commit, after it). The late one is sent from the caption's own emission, synchronously: the utterance is
+  // emitted and the segment not yet sealed (that is at 8x settle), so only the "already emitted" rule (captioner.ts
+  // onTranscript) can count it, never the seal's
+  let late: ((t: SttTranscript) => void) | null = null, sentLate = false;
   const { out, cap } = await run((n, emit) => {
     emit({ utteranceId: `u${n}`, text: 'partial tex', final: false });
     emit({ utteranceId: `u${n}`, text: 'partial text, revis', final: false });
     emit({ utteranceId: `u${n}`, text: 'partial text, revised final', final: true });
     emit({ utteranceId: `u${n}`, text: 'partial text, revised final, settled', final: true });   // before settle: replaces
     late = (t) => emit(t);
-  }, [tone(400), silence(600)], { settleMs: 30 });
+  }, [tone(400), silence(600)], { settleMs: 30, onCaption: () => { if (!sentLate && late) { sentLate = true; late({ utteranceId: 'u1', text: 'too late', final: true }); } } });   // after emission: dropped
   check('a partial never becomes a caption; the settled final does', out.length === 1 && out[0].text === 'partial text, revised final, settled', JSON.stringify(out));
-  late!({ utteranceId: 'u1', text: 'too late', final: true });                                   // after emission: dropped
-  await pause('a revision taken for a new final would emit within one settle (30 ms): two settles show it did not', 60);
+  // a revision taken for a new final would emit one settle later (2x settle), before the session closes (4x), which run()
+  // waited for: so `out` already holds it, and no pause is needed
+  check('(setup) the late revision was sent once the caption was out', sentLate);
   check('a revision after emission is counted and dropped', cap.lateRevisions === 1 && out.length === 1, `${cap.lateRevisions} late, ${out.length} caption(s)`);
 }
 
