@@ -50,9 +50,10 @@ ok(sanePose({ ...good, xr: { ...xr, h: [NaN, 0, 0, 1] } }) === null, "NaN head q
 ok(sanePose({ ...good, xr: { ...xr, r: [0, 1, 2] } }) === null, "short grip dropped");
 ok(sanePose({ ...good, xr: { h: [0, 0, 0, 1] } }) !== null, "xr with head only passes");
 ok(sanePose({ ...good, xr: null }) === null, "null xr dropped");
-// orientation and locomotion (moved from underwater-presence-test, #333 backlog G4-230): a unit q, and a locomotion
-// object whose values are finite and whose mode, body and medium (when present) are strings of at most 32 characters
-// (server/posecheck.ts), pass untouched, deep underwater included; anything else drops the pose
+// orientation and locomotion (moved from underwater-presence-test, #333 backlog G4-230), both optional (server/posecheck.ts):
+// a q, when present, is four finite numbers whose squared length is within 0.02 of 1; a locomotion object, when present,
+// has only finite values, and its mode, body and medium, when present, are strings of at most 32 characters. Such a pose
+// passes untouched, deep underwater included; a q or locomotion that breaks those rules drops the pose
 {
   const swim = { p: [12, -30, 8], yaw: 0, speed: 1.4, clip: "walk", q: [0, 0, 0, 1], locomotion: { mode: "swim", medium: "water", body: "diver" } };
   ok(sanePose(swim) === swim, "a swimming pose (unit q, locomotion) passes untouched");

@@ -418,7 +418,9 @@ async function startServer(extra: Record<string, string | undefined>, lib?: stri
   if (!up) console.log(`      child did not come up OWNED — log tail:\n      ${log().split("\n").slice(-6).join("\n      ")}`);
   const base = `http://127.0.0.1:${PORT}`;
   const stop = async () => { try { proc.kill(); } catch { /* gone */ } live = null; await proc.exited; };
-  // the optimizer has nothing queued or running (/version's opt: upload.ts optStatus): nothing more will be written
+  // the optimizer has nothing queued or running (/version's opt: upload.ts optStatus). Read it only once the work under
+  // test was queued: the boot sweeps queue their passes 5 s (the store) and 15 s (the library) after boot (upload.ts), so
+  // an idle optimizer before then means nothing has started yet, not that nothing more will be written
   const drained = async () => (await tryUntil("the optimizer drains", () => fetch(`${base}/version`, { signal: AbortSignal.timeout(1000) }).then((r) => r.json())
     .then((v) => v?.opt?.queued === 0 && v?.opt?.running === false), { ms: 45_000 })) !== undefined;
   return { up, PORT, base, stop, drained, log, version, nonce,

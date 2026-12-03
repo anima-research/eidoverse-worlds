@@ -87,8 +87,9 @@ async function run(script: (n: number, emit: (t: SttTranscript) => void) => void
   for (const a of audio) f.write(a);
   f.end();
   // every segment's session closes at 4× settle (captioner.ts close). A final emitted at commit set its settle timer before
-  // that close timer, so it fires first: once every session is closed, each such caption is out. A session that never
-  // opened or closed means the audio never reached the captioner, and a row about what it did NOT emit would be empty
+  // that close timer, so it fires first: once every session is closed, each such caption is out. No session at all means
+  // the audio never reached the captioner, and a row about what it did NOT emit would be empty; a session that opened but
+  // never closed or committed means the captioner's own commit or close did not run
   check('(setup) the audio opened an STT session, and every session was committed and closed', !!(await tryUntil('every STT session committed and closed', () => provider.sessions.length > 0 && provider.sessions.every((s) => s.committed && s.closed), { ms: 5_000, step: 5 })), `${provider.sessions.length} session(s)`);
   return { out, provider, cap, tap };
 }

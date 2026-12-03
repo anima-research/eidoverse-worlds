@@ -480,7 +480,9 @@ async function startServer(extra: Record<string, string | undefined>, cwd?: stri
     return { status: res.status, body: res.ok ? await res.json() : await res.text() };
   };
   const stop = async () => { try { proc.kill(); } catch { /* gone */ } live = null; await proc.exited; };
-  // the optimizer has nothing queued or running (/version's opt: upload.ts optStatus): nothing more will be written
+  // the optimizer has nothing queued or running (/version's opt: upload.ts optStatus). Read it only once the work under
+  // test was queued: the boot sweeps queue their passes 5 s (the store) and 15 s (the library) after boot (upload.ts), so
+  // an idle optimizer before then means nothing has started yet, not that nothing more will be written
   const drained = async () => (await tryUntil("the optimizer drains", () => fetch(`${base}/version`, { signal: AbortSignal.timeout(1000) }).then((r) => r.json())
     .then((v) => v?.opt?.queued === 0 && v?.opt?.running === false), { ms: 40_000 })) !== undefined;
   // the key THIS child publishes — what a browser would use (assets.js)
