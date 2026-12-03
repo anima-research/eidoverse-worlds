@@ -186,6 +186,9 @@ Don't edit it by hand.
 The expected times come from the reference host (WSL2, 16 threads, 7 GB, 2026-10-18), with one suite running at a
 time.
 
+A newly gated suite should take about 30–60 s at most; over that, fold it into an existing suite, slim it, or cut what
+doesn't pay for its time (nissa, 2026-12-02).
+
 <!-- BEGIN GENERATED: bun test/gate/run.ts --manifest -->
 | suite | lane | file | needs | expected | timeout |
 |---|---|---|---|---|---|
