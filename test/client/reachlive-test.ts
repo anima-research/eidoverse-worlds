@@ -195,7 +195,7 @@ console.log("\nthe limits hold on live bones");
 
 console.log("\nthe shoulder's stops bind on live bones");
 {
-  let bound = 0, n = 0, worstFwd = 1, worstCone = 1;
+  let bound = 0, n = 0, worstFwd = 1, worstCone = 1, worstRest = 1;
   const dot = (a: number[], b: number[]) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
   for (const rig of good) {
     const av = makeAvatar(rig.P, { realParent: rig.realParent, vrm0: rig.vrm0 });
@@ -206,7 +206,11 @@ console.log("\nthe shoulder's stops bind on live bones");
     if (back.ok && back.res.bound.length) bound++;
     const rnd = mulberry32(99);
     for (let i = 0; i < 400; i++) {
-      const out: any = step(chain, av, [sh.x + (rnd() - 0.5) * 2, sh.y + (rnd() - 0.5) * 2, sh.z + (rnd() - 0.5) * 2], null);
+      const t = [sh.x + (rnd() - 0.5) * 2, sh.y + (rnd() - 0.5) * 2, sh.z + (rnd() - 0.5) * 2];
+      const bare: any = solveTwoBone({ root: sh.toArray(), target: t, L1: chain.L1, L2: chain.L2, pole: chain.dRestU, fwd: chain.fwd,
+        coneAxis: chain.coneAxis, limits: { coneHalf: chain.lim.coneHalf, behind: chain.lim.behind, maxFlex: chain.lim.maxFlex } });
+      if (bare.ok) worstRest = Math.min(worstRest, dot(bare.upper, chain.coneAxis));
+      const out: any = step(chain, av, t, null);
       if (!out.ok) continue;
       n++;
       const u = chain.nodes.lower.getWorldPosition(new THREE.Vector3()).sub(sh).normalize().toArray();
@@ -215,6 +219,7 @@ console.log("\nthe shoulder's stops bind on live bones");
   }
   check(`reaching straight out the back binds a stop on every rig (${bound}/${good.length})`, bound === good.length);
   check("no reach puts the upper arm further back than the 65° stop", worstFwd >= -Math.sin(65 * Math.PI / 180) - 1e-6, `worst forward component ${worstFwd.toFixed(6)}`);
+  check("with no adduction to widen it, the solver keeps the upper arm inside the 85° cone", worstRest >= Math.cos(85 * Math.PI / 180) - 1e-6, `worst cone dot ${worstRest.toFixed(6)}`);
   check("no reach leaves the shoulder cone at its widest (135° across the body)", worstCone >= Math.cos(135 * Math.PI / 180) - 1e-6, `worst cone dot ${worstCone.toFixed(6)}`);
   check("...and those reaches ran on every rig", n > 300 * good.length, `${n} on ${good.length} rigs`);
 }
