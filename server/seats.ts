@@ -1,10 +1,11 @@
-import { mkdirSync, existsSync, readFileSync, writeFileSync, renameSync, appendFileSync, statSync, openSync, closeSync, writeSync, unlinkSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync, renameSync, appendFileSync, statSync, openSync, closeSync, writeSync, fsyncSync, fstatSync, unlinkSync, linkSync } from "node:fs";
 import { join } from "node:path";
 import { validateProfile, profileStatus } from "../shared/seatcore.js";
 import { OPT_DIR, LIBRARY_DIR, PATCH_DIR } from "./config.ts";
 import { worlds } from "./world.ts";
 import { sha256Bytes } from "../shared/protocol/hash.js";
 import { atomicWrite } from "./fsutil.ts";
+import { syncFile, syncDir, mkdirDurable, readLogBytes } from "./durable.ts";
 import { avatarDefs } from "./defs.ts";
 import { resolveLibFile } from "./libfile.ts";
 
@@ -20,6 +21,8 @@ export type SeatFs = {
   writeFileSync: typeof writeFileSync; renameSync: typeof renameSync;
   appendFileSync: typeof appendFileSync;
 };
+/** The lock's own rename, link and sync, injectable apart from SeatFs (a race test's hook). */
+export type LockFs = { renameSync: typeof renameSync; linkSync: typeof linkSync; fsyncSync: typeof fsyncSync };
 
 export type SeatVerdict = {
   pose: string; status: string;
@@ -57,10 +60,11 @@ export class SeatStore {
   private clipBases: string[];
   private vrmDirs: string[];
   private fs: SeatFs;
+  private lockFs: LockFs;
   private lockTimeoutMs: number;
 
   constructor(optDir: string, libraryDir: string, fsOverride: Partial<SeatFs> = {},
-    { lockTimeoutMs = 3000, patchDir = "" }: { lockTimeoutMs?: number; patchDir?: string } = {}) {
+    { lockTimeoutMs = 3000, patchDir = "", lockFs = {} }: { lockTimeoutMs?: number; patchDir?: string; lockFs?: Partial<LockFs> } = {}) {
     this.dir = join(optDir, "seats");
     this.file = join(this.dir, "profiles.json");
     this.logFile = join(this.dir, "profiles.log.jsonl");
@@ -68,11 +72,13 @@ export class SeatStore {
     this.clipBases = [patchDir, optDir, libraryDir].filter(Boolean).map((d) => join(d!, CLIP_REL));
     this.vrmDirs = [patchDir, optDir, libraryDir].filter(Boolean).map((d) => join(d!, "eidoverse/assets/vrms"));
     this.fs = { writeFileSync, renameSync, appendFileSync, ...fsOverride };
+    this.lockFs = { renameSync, linkSync, fsyncSync, ...lockFs };
     this.lockTimeoutMs = lockTimeoutMs;
     this.reload();
   }
 
   private lockNonce: string | null = null;
+  private static readonly NAMELESS_LOCK_GRACE_MS = 1000;
 
   private static pidAlive(pid: number): boolean {
     try { process.kill(pid, 0); return true; }
@@ -83,37 +89,66 @@ export class SeatStore {
     try { return JSON.parse(readFileSync(this.lockFile, "utf8")); } catch { return null; }
   }
 
+  private static sighting(path: string): { ino: number; raw: string } | null {
+    let fd: number; try { fd = openSync(path, "r"); } catch { return null; }
+    try { return { ino: fstatSync(fd).ino, raw: readFileSync(fd, "utf8") }; } catch { return null; } finally { closeSync(fd); }
+  }
+
   private acquireLock(): boolean {
-    const deadline = Date.now() + this.lockTimeoutMs;
+    const deadline = performance.now() + this.lockTimeoutMs;
     const nonce = `${process.pid}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
-    mkdirSync(this.dir, { recursive: true });
+    let nameless: { ino: number; raw: string; since: number } | null = null;
+    mkdirDurable(this.dir);
     for (;;) {
       try {
         const fd = openSync(this.lockFile, "wx");
-        writeSync(fd, JSON.stringify({ pid: process.pid, nonce, ts: Date.now() }));
-        closeSync(fd);
+        try { writeSync(fd, JSON.stringify({ pid: process.pid, nonce, ts: Date.now() })); this.lockFs.fsyncSync(fd); }
+        finally { closeSync(fd); }
         this.lockNonce = nonce;
         return true;
       } catch {
         const holder = this.readLockRecord();
-        if (holder && Number.isInteger(holder.pid) && !SeatStore.pidAlive(holder.pid!)) {
+        if (holder && Number.isInteger(holder.pid) && typeof holder.nonce === "string" && !SeatStore.pidAlive(holder.pid!)) {
           const tomb = `${this.lockFile}.tomb-${nonce}`;
           try {
-            renameSync(this.lockFile, tomb);
-            const claimed = JSON.parse(readFileSync(tomb, "utf8"));
-            if (claimed.nonce === holder.nonce) {
+            this.lockFs.renameSync(this.lockFile, tomb);
+            let claimed: any = null; try { claimed = JSON.parse(readFileSync(tomb, "utf8")); } catch { }
+            if (claimed?.nonce === holder.nonce) {
               console.error(`[seats] breaking dead writer's lock (pid ${holder.pid} no longer exists)`);
               unlinkSync(tomb);
-            } else {
-              try { renameSync(tomb, this.lockFile); } catch { try { unlinkSync(tomb); } catch { } }
+              continue;
             }
+            this.putBack(tomb);
           } catch { }
-          continue;
+        } else if (!(holder && Number.isInteger(holder.pid) && typeof holder.nonce === "string")) {
+          const seen = SeatStore.sighting(this.lockFile);
+          if (!seen) nameless = null;
+          else if (nameless?.ino !== seen.ino || nameless.raw !== seen.raw) nameless = { ...seen, since: performance.now() };
+          else if (performance.now() - nameless.since >= SeatStore.NAMELESS_LOCK_GRACE_MS) {
+            const tomb = `${this.lockFile}.tomb-${nonce}`;
+            try {
+              this.lockFs.renameSync(this.lockFile, tomb);
+              const claimed = SeatStore.sighting(tomb);
+              if (claimed?.ino === nameless.ino && claimed.raw === nameless.raw) {
+                console.error(`[seats] breaking empty/unreadable write lock after ${SeatStore.NAMELESS_LOCK_GRACE_MS}ms`);
+                unlinkSync(tomb);
+                nameless = null;
+                continue;
+              }
+              this.putBack(tomb);
+            } catch { }
+            nameless = null;
+          }
         }
-        if (Date.now() >= deadline) return false;
+        if (performance.now() >= deadline) return false;
         Bun.sleepSync(25);
       }
     }
+  }
+
+  private putBack(tomb: string) {
+    try { this.lockFs.linkSync(tomb, this.lockFile); } catch { }
+    try { unlinkSync(tomb); } catch { }
   }
 
   private ownsLock(): boolean {
@@ -189,7 +224,7 @@ export class SeatStore {
       }
       console.log(`[seats] snapshot lagged its log — receipted writes folded forward to rev ${snap.rev}`);
       this.store = snap;
-      try { this.persistSnapshotOnly(); } catch { }
+      try { this.syncLog(); this.persistSnapshotOnly(); } catch { }
       return;
     }
     this.store = snap;
@@ -202,9 +237,14 @@ export class SeatStore {
     else if (e.action === "accept") { slot.accepted = e.record; delete slot.proposed; }
   }
 
+  private syncLog() {
+    syncFile(this.logFile);
+    syncDir(this.dir);
+  }
+
   private persistSnapshotOnly() {
-    mkdirSync(this.dir, { recursive: true });
-    atomicWrite(this.file, JSON.stringify(this.store), { fs: this.fs });
+    mkdirDurable(this.dir);
+    atomicWrite(this.file, JSON.stringify(this.store), { fs: this.fs, durable: true });
     try { this.fileMtime = statSync(this.file).mtimeMs; } catch { }
   }
 
@@ -212,19 +252,22 @@ export class SeatStore {
     mutate: (s: Store) => void): { ok: true; rev: number } | { ok: false; why: string } {
     const next: Store = { rev: this.store.rev + 1, profiles: inertProfiles(JSON.parse(JSON.stringify(this.store.profiles))) };
     mutate(next);
-    mkdirSync(this.dir, { recursive: true });
+    mkdirDurable(this.dir);
     if (!this.ownsLock())
       return { ok: false, why: "lock ownership lost before commit — nothing was written; retry" };
     try {
+      readLogBytes(this.logFile);
       this.fs.appendFileSync(this.logFile,
         JSON.stringify({ ts: Date.now(), rev: next.rev, action, actor, name, pose, record, prior }) + "\n");
     } catch (e) {
       return { ok: false, why: `provenance append failed — nothing was written: ${(e as Error).message}` };
     }
+    try { this.syncLog(); }
+    catch (e) { return { ok: false, why: `failed to sync seat log (${(e as Error).message}) — snapshot skipped; recovery will fold it forward on next load` }; }
     if (!this.ownsLock())
       return { ok: false, why: "lock ownership lost after provenance append — snapshot withheld; recovery will reconcile the receipt" };
     try {
-      atomicWrite(this.file, JSON.stringify(next), { fs: this.fs });
+      atomicWrite(this.file, JSON.stringify(next), { fs: this.fs, durable: true });
     } catch (e) {
       return { ok: false, why: `snapshot write failed (receipted in the log; recovery will fold it forward): ${(e as Error).message}` };
     }

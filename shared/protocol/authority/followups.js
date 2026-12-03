@@ -126,7 +126,7 @@ const hashOfModel = (m) => { if (typeof m !== "string") return null; const a = e
   let h = null; try { h = CTX.cat.get(m)?.sha256; } catch { h = null; } return typeof h === "string" && /^[0-9a-f]{64}$/.test(h) ? `sha256:${h}` : null; };
 function stampModelHash(ctx, ops) {
   const ids = new Set(); for (const o of ops) if ((o.op === "set" || o.op === "delete") && o.comp === "model") ids.add(o.id);
-  if (!ids.size || CTX.forking) return ops;
+  if (!ids.size) return ops;
   const after = scratch(ctx.st, ops); const out = ops.slice();
   for (const id of ids) {
     const e = after.entities[id]; if (!e) continue;

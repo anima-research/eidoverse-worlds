@@ -13,6 +13,7 @@ let _tickPending = false;
 let _wantSpeech = false;
 let _inFlight = null;
 let _pending = null;
+let _loadGen = 0;
 async function collectVoices() {
   const out = [];
   try {
@@ -56,6 +57,7 @@ const saveEndpoints = (list) => {
  *  the panel repaint sibling rows whose state we just changed. */
 export function ttsSection(host, onPaint = () => {}) {
   const repaint = () => { build(); onPaint(); };
+  const clearBusyLater = (ms) => { const gen = _loadGen; setTimeout(() => { if (gen === _loadGen) { _busy = null; repaint(); } }, ms); };
     async function pick(id) {
       if (id === '__pending') return resumePending();
       if (id === _selected && ttsAvailable()) return true;
@@ -64,6 +66,7 @@ export function ttsSection(host, onPaint = () => {}) {
         return false;
       }
       _inFlight = id;
+      _loadGen++; _busy = null;   // this load owns the status now
       _loadingId = id;
       _loadingName = id.replace(/^file:/, '').replace(/^ep:/, '');
       void collectVoices().then((vs) => {
@@ -104,7 +107,7 @@ export function ttsSection(host, onPaint = () => {}) {
       report('tts voice', e);
       _busy = String(e?.message || e).slice(0, 80);
       build();
-      setTimeout(() => { _busy = null; repaint(); }, 2500);
+      clearBusyLater(2500);
       return false;
     }
     _busy = null;
@@ -127,6 +130,7 @@ export function ttsSection(host, onPaint = () => {}) {
     await import('./engines.js');
     const shown = (files.find((f) => /\.onnx$/i.test(f.name)) || files[0])?.name || 'voice';
     const name = shown.replace(/\.onnx$/i, '');
+    _loadGen++;
       _busy = `loading ${name}…`;
       _loadingId = `file:${name}`; _loadingName = name; _loadingSince = Date.now();
       build();
@@ -152,7 +156,7 @@ export function ttsSection(host, onPaint = () => {}) {
         report('tts voice', e);
         _busy = String(e?.message || e).slice(0, 80);
         build();
-        setTimeout(() => { _busy = null; _loadingId = null; repaint(); }, 3000);
+        clearBusyLater(3000);   // the finally below already cleared _loadingId
         return;
       } finally {
         _loadingId = null;
@@ -177,7 +181,7 @@ export function ttsSection(host, onPaint = () => {}) {
       await import('./engines.js');
       if (!matchEngine(files)) {
         _pending = { ..._pending, handles, files };
-        _busy = `that was not a ${want} — try again`;
+        _loadGen++; _busy = `that was not a ${want} — try again`;
         build();
         return;
       }
@@ -205,12 +209,13 @@ export function ttsSection(host, onPaint = () => {}) {
   }
 
   async function addFile() {
+    _loadGen++;   // an add owns the status from its first note ("now pick the matching …"), before any load starts
     try {
       const { loadFromFiles, matchEngine } = await import('./voiceengines.js');
       await import('./engines.js');
       if (!window.showOpenFilePicker) {
         _busy = 'this browser cannot pick files here — use a speech server';
-        build(); setTimeout(() => { _busy = null; repaint(); }, 3000);
+        build(); clearBusyLater(3000);
         return;
       }
       let handles = await window.showOpenFilePicker({
@@ -259,7 +264,7 @@ export function ttsSection(host, onPaint = () => {}) {
       if (e?.name === 'AbortError') { _busy = null; build(); return; }
       report('add voice file', e);
       _busy = String(e?.message || e).slice(0, 80);
-      build(); setTimeout(() => { _busy = null; repaint(); }, 3000);
+      build(); clearBusyLater(3000);
     }
   }
   async function addEndpoint() {

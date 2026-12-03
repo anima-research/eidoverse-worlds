@@ -19,7 +19,7 @@ import * as fp from "../../client/lib/avatar/fp_view.js";
 import { mkdtempSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { foundWorlds, freePort, readSequencerLog, ROOT, scratchSequencer } from "../harness/harness.ts";
+import { foundWorlds, freePort, readSequencerLog, ROOT, scratchSequencer, startServer } from "../harness/harness.ts";
 import { pause, tryUntil, until } from "../gate/wait.ts";
 import { suite } from "../gate/suite.ts";
 import { helloOf } from "../../shared/protocol/hello.js";
@@ -65,20 +65,20 @@ check("pitch keeps the heading (yaw 0 → +z, no x drift)", near(up.dx, 0) && ne
 
 // ---- 3. the wire ------------------------------------------------------------
 console.log("wire (scratch sequencer + fake renderer + plain-door agent)");
-const PORT = freePort(8000), WORLD = "framing", TOKEN = "snapframe-test";
+const WORLD = "framing", TOKEN = "snapframe-test";
 // the world is founded first (joining never founds one), joins fold the log (replica: true), the broker speaks
 // capture / capture-result, the agent's tool is screenshot, and a box with a door key keeps /worlds and /snap behind it
 const WORLDS = mkdtempSync(join(tmpdir(), "snapframe-"));
 foundWorlds(WORLDS, [WORLD]);
 const KEY = { headers: { authorization: `Bearer ${TOKEN}` } };
-const seq = Bun.spawn(["bun", "server/server.ts"], {
-  env: { ...process.env, PORT: String(PORT), JOIN_TOKEN: TOKEN, SKIP_OPT_SWEEP: "1", WORLDS_DIR: WORLDS },
-  stdout: "ignore", stderr: "ignore",
-});
+const LOGS = mkdtempSync(join(tmpdir(), "snapframe-logs-"));
+const { port: PORT, proc: seq, dead, log: seqLog } = await startServer({ ...process.env, JOIN_TOKEN: TOKEN, SKIP_OPT_SWEEP: "1", WORLDS_DIR: WORLDS }, LOGS, { from: 8000 });
 let mcp: ReturnType<typeof Bun.spawn> | null = null;
 process.on("exit", () => { try { mcp?.kill(); } catch {} seq.kill(); });
-const up2 = !!(await tryUntil("the scratch sequencer answers", () => fetch(`http://127.0.0.1:${PORT}/worlds`, KEY).then(() => true, () => false), { ms: 12_000, step: 200 }));
-if (!up2) { console.error("FATAL: scratch sequencer never came up (bun install in the repo root?)"); process.exit(2); }
+if (dead) {
+  const tail = (f: string) => { try { return readFileSync(f, "utf8").trim().split("\n").slice(-20).join("\n"); } catch { return ""; } };
+  console.error(`FATAL: scratch sequencer never came up. The end of its log:\n${tail(`${seqLog}.err`)}\n${tail(seqLog)}`); process.exit(2);
+}
 
 // fake renderer legs: each answers every snap with a 1×1 PNG. They record each
 // snap's view and frame, and any framing value also copied to the message's top

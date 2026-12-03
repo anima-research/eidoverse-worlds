@@ -19,7 +19,7 @@ export function spokenForm(text) {
     .replace(/\[([^\]]{1,80})\]\((?:[^)]+)\)/g, '$1')
     .replace(/\bhttps?:\/\/\S+/gi, 'link')
     .replace(/[*_`#]+/g, '')
-    .replace(/[\p{Extended_Pictographic}\p{Emoji_Modifier}\u{FE0F}\u{200D}]/gu, '')
+    .replace(/[\p{Extended_Pictographic}\p{Emoji_Modifier}\p{Regional_Indicator}\u{FE0F}\u{200D}\u{20E3}\u{E0020}-\u{E007F}]/gu, '')
     .replace(/[→⇒↔▸▶◦‣·•]+/g, ', ')                            // glyphs espeak names aloud
     .replace(/(?:->|=>|::)+/g, ', ')
     .replace(/(?<=[a-zA-Z])[:](?=[a-zA-Z])/g, ', ')

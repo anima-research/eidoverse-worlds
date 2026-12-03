@@ -61,7 +61,7 @@ world.c = { 'roles:u-wren': { role: 'builder', can: { fly: true }, until: 9_000_
 r = await run('wren owner');
 check('/grant <name> owner on a timed holder sends no end (ownership never expires)', r?.args?.value?.role === 'owner' && !('until' in r.args.value), JSON.stringify(r?.args));
 r = await run('wren owner for 2h');
-check('…and refuses a duration for owner rather than sending one', r === undefined || !('until' in (r?.args?.value ?? {})), JSON.stringify(r?.args));
+check('…and refuses a duration for owner rather than sending one', r === undefined && messages.some((m) => /ownership never expires/.test(m)), JSON.stringify({ sent: r?.args, said: messages }));
 world.c = {};
 r = await run('wren builder +fly');
 check('a role with exceptions for someone new is one whole grant', r?.args?.value?.role === 'builder' && r.args.value.can?.fly === true && !('until' in r.args.value), JSON.stringify(r?.args));

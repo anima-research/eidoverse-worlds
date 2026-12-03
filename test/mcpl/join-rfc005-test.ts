@@ -10,7 +10,7 @@
 // spawned (a per-run nonce, plus OS port ownership on Linux), and the door's state goes to a temp file, never the
 // repository's mcpl/state.json. A green row then means the code under test did it.
 import { fileURLToPath } from "node:url";
-import { mkdtempSync, writeFileSync, existsSync, rmSync, statSync, readFileSync } from "node:fs";
+import { mkdtempSync, writeFileSync, existsSync, rmSync, statSync, readFileSync, watch } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { foundWorlds, freePort } from "../harness/harness.ts";
@@ -43,6 +43,7 @@ writeFileSync(tokensPath, JSON.stringify({
   "nofound-token": { id: "nofound", name: "NoFound", world: "commons", worlds: ["*"], create: false },
   "roamer2-token": { id: "roamer2", name: "Roamer2", world: "commons", worlds: ["annex"] },
   "free-token":    { id: "free",    name: "Free",    world: "commons" },
+  "crowd-token":   { id: "crowd",   name: "Crowd",   world: "commons" },
 }));
 const S = suite("join-rfc005");
 const check = (name: string, ok: unknown, extra?: unknown) => S.check(name, ok, extra);
@@ -73,6 +74,11 @@ const world = spawnChild([process.execPath, "server/server.ts"], {
 // Seed a stale tmp, as a previous incarnation killed between write and rename leaves: the door must sweep it at boot,
 // so the "no temp file" rows exercise the cleanup on every run.
 writeFileSync(`${statePath}.tmp`, "");
+const seqsWritten: Record<string, number>[] = [];
+const stateWatch = watch(worldsDir, (_, file) => {
+  if (file !== "state.json") return;
+  try { seqsWritten.push(JSON.parse(readFileSync(statePath, "utf8")).__seq ?? {}); } catch { /* replaced again as it was read */ }
+});
 const doorEnv = {
   MCPL_PORT: String(MPORT), WORLD_URL: `ws://127.0.0.1:${WPORT}/ws`,
   MCPL_TOKENS: tokensPath, MCPL_STATE: statePath, MCPL_INSTANCE_NONCE: NONCE,
@@ -536,7 +542,7 @@ async function shut(h: { ws: WebSocket }) {
 
   const badName = await bound2.request("tools/call", { name: "travel", arguments: { world: "../etc/passwd" } });
   check("travel rejects a malformed world name, with the rule, and the body stays",
-    badName.result?.isError === true && txt(badName) === `travel refused, so you're still in "commons": "../etc/passwd" isn't a valid world name; a name is 1 to 64 lowercase letters, digits, _ or -`, JSON.stringify(badName.result));
+    badName.result?.isError === true && txt(badName) === `travel refused, so you're still in "commons": "../etc/passwd" isn't a valid world name; a name is 1 to 64 letters, digits, _ or -`, JSON.stringify(badName.result));
   bound2.ws.close();
 
   // ── 4i. PLAIN-MCP travel ──────────────────────────────────────────────────
@@ -585,6 +591,15 @@ async function shut(h: { ws: WebSocket }) {
     const owner = await connectHost("roamer-token");       // keep was founded for the roamer agent, so it owns it
     const ot = txt(await owner.request("tools/call", { name: "travel", arguments: { world: "keep" } }));
     check("the owner goes to its world", /Arrived in "keep"|Already in/.test(ot), ot);
+    // G2-057: a world full past the detach is travel's fatal path: it says the world's words and that the connection is
+    // closed, not the body's own "trying again by itself while this body is kept open"
+    const capped = await owner.request("tools/call", { name: "act", arguments: { verb: "set", args: { id: "@world", component: "access", value: { max: 1 } } } });
+    check("(the owner caps keep at one body, its own)", !capped.result?.isError, txt(capped));
+    const crowd = await connectHost("crowd-token");
+    const fullText = txt(await crowd.request("tools/call", { name: "travel", arguments: { world: "keep" } }));
+    check("travel into a world full past the detach says it is full and the connection CLOSED, not that the body keeps trying (G2-057)",
+      /past the point of no return: .*is full/.test(fullText) && /CLOSED/.test(fullText) && !/trying again by itself/.test(fullText), fullText);
+    crowd.ws.close();
     const closed = await owner.request("tools/call", { name: "act", arguments: { verb: "set", args: { id: "@world", component: "access", value: { join: "listed" } } } });
     check("the owner agent closes it (set @world.access {join: listed})", !closed.result?.isError, txt(closed));
     const refused = await free.request("tools/call", { name: "travel", arguments: { world: "keep" } });
@@ -837,8 +852,10 @@ async function shut(h: { ws: WebSocket }) {
   // No -1 watermark reaches disk. WorldAgent.lastSeq is -1 until the first snapshot lands, and joinWorld assigns
   // this.agent before awaiting connect(): a 60 s tick or the disconnect path landing in that window must not persist
   // it, since a stored -1 replays a world's whole history as mentions on the next connect. The suite has travelled
-  // many times by now, so any such write would be on disk here.
+  // many times by now, and the state file was read each time the door replaced it; a version replaced again before
+  // the read is missed.
   {
+    stateWatch.close();
     // The watermarks are persisted under `__seq` (persistState, mcpl/net-server.ts). The non-emptiness row guards the
     // read: the suite has travelled, so an empty map means the check is reading the wrong key.
     const persisted = JSON.parse(readFileSync(statePath, "utf8")) as
@@ -847,10 +864,10 @@ async function shut(h: { ws: WebSocket }) {
     check("watermarks were actually persisted (the check is reading the live key)",
       Object.keys(seqs).length > 0,
       `state file keys: ${JSON.stringify(Object.keys(persisted))}`);
-    const negatives = Object.entries(seqs).filter(([, v]) => typeof v === "number" && v < 0);
-    check("no unsynced (-1) watermark was persisted for any world",
-      negatives.length === 0,
-      `negatives: ${JSON.stringify(negatives)} | all: ${JSON.stringify(seqs)}`);
+    const negatives = [seqs, ...seqsWritten].flatMap((s) => Object.entries(s).filter(([, v]) => typeof v === "number" && v < 0));
+    check("no unsynced (-1) watermark was persisted for any world, in any read of the state file as the door replaced it",
+      seqsWritten.length > 1 && negatives.length === 0,
+      `${seqsWritten.length} versions read; negatives: ${JSON.stringify(negatives.slice(0, 5))} | last: ${JSON.stringify(seqs)}`);
   }
 
   try { rmSync(worldsDir, { recursive: true, force: true }); } catch { /* best effort */ }

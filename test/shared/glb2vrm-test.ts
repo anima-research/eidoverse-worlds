@@ -127,13 +127,16 @@ console.log("an unknown rig gets the contract, not one bone");
 
 console.log("a tripo-named rig passes the gate");
 {
-  // Bones alone are not a convertible body (no skin, no mesh), so conversion
-  // still fails downstream. The assertion is that it gets PAST the gate:
-  // whatever it dies of is not a family rejection (checked as: neither of the gate's two refusal messages).
-  const glb = write("tripo.glb", ["Armature", ...TRIPO_BONES]);
-  const r = await run(glb, "--name", "t");
-  check("not refused as mixamo", !/Mixamo rig detected/.test(r.err), r.err.trim());
-  check("not refused as unknown", !/not a Tripo rig\?/.test(r.err), r.err.trim());
+  // a skeleton with bone positions and no skin: --measure reads it by Tripo name, and conversion gets as far as the
+  // inverse bind matrices, which need the BIN chunk a mesh brings
+  const Y: Record<string, number[]> = { Hip: [0, 1, 0], Head: [0, 1.6, 0], L_Hand: [0.5, 1.2, 0], L_Foot: [0.1, 0.1, 0], L_ToeBase: [0.1, 0.05, 0.15], R_Foot: [-0.1, 0.1, 0], R_ToeBase: [-0.1, 0.05, 0.15] };
+  const nodes = ["Armature", "Waist", "NeckTwist02", ...TRIPO_BONES].map((name) => ({ name, translation: Y[name] ?? [0, 0, 0] }));
+  const glb = join(dir, "tripo.glb");
+  writeFileSync(glb, glbOf({ asset: { version: "2.0" }, nodes, scenes: [{ nodes: nodes.map((_, i) => i) }] }));
+  const m = await run(glb, "--measure");
+  check("--measure exits 0 and reads the rig by its Tripo bone names", m.code === 0 && /vrm1=false/.test(m.out) && /head Y 1\.60\s+hips Y 1\.00/.test(m.out), m.out.trim() + m.err.trim());
+  const r = await run(glb, "--name", "t", "--out", join(dir, "t.vrm"));
+  check("convert gets past the gate to the skin rewrite, where a rig without a mesh stops (no BIN chunk)", r.code === 1 && /no BIN chunk/.test(r.err) && !/Mixamo rig detected|not a Tripo rig\?/.test(r.err), r.err.trim());
 }
 
 rmSync(dir, { recursive: true, force: true });

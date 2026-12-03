@@ -208,6 +208,34 @@ console.log('MATERIALS — one mask node, marked');
   mats.prepareMaterial(p, twin);
   check('…and so is a second mesh sharing the already-prepared material', twin.userData.noWet === true && twin.userData.noCloudShadow === true, JSON.stringify(twin.userData)); }
 
+// The toolkit's own sweeps (weather_system.js: the wetness wrap, then sky.wrapCloudShadows) wrap every PBR node material on
+// a mesh that is not marked userData.noWet / noCloudShadow. A mesh whose material the factory dressed must carry both
+// marks, whichever door it came through (prepareObject, or prepareMaterial(mat, receiver) for a `mesh` component's part
+// and a material override's mesh), or it gets the toolkit's cloud march and wetness on top of the factory's own.
+console.log('MATERIALS — the mesh a material was prepared for is marked, so the toolkit\'s sweeps skip it');
+{ const swept = (o) => !(o.userData.noWet && o.userData.noCloudShadow);   // either sweep would still wrap it
+  const mk = () => { const m = new THREE.NodeMaterial(); m.roughness = 0.5; m.metalness = 0; return m; };
+  const part = new THREE.Mesh(new THREE.BufferGeometry(), mk()); part.userData = { meshPart: true };
+  mats.prepareMaterial(part.material, part);
+  check('SW1 prepareMaterial(mat, receiver) marks the receiver for both sweeps', !swept(part), JSON.stringify(part.userData));
+  check('SW2 ...and keeps what the receiver already carried', part.userData.meshPart === true);
+  // marked never means bare: the sweeps it now skips were its second coat, the factory's wetness and cloud shade are still on it
+  check('SW7 ...and its material carries the factory\'s own wetness and cloud shade (colour and roughness wrapped)', part.material.userData.envWrapped === true && !!part.material.colorNode && !!part.material.roughnessNode, JSON.stringify(part.material.userData));
+  // a second mesh given an already prepared material (a clone path, a shared material): the mesh is new even if the material is not
+  const again = new THREE.Mesh(new THREE.BufferGeometry(), part.material);
+  mats.prepareMaterial(again.material, again);
+  check('SW3 a receiver of an already prepared material is marked too', !swept(again), JSON.stringify(again.userData));
+  // an unlit material's mesh: the factory does not wrap it and neither sweep takes a non-PBR material, but the mark is the one rule
+  const basic = new THREE.MeshBasicMaterial(); basic.isNodeMaterial = true; basic.isMeshBasicNodeMaterial = true;
+  const plate = new THREE.Mesh(new THREE.BufferGeometry(), basic);
+  mats.prepareMaterial(basic, plate);
+  check('SW4 an unlit material\'s receiver is marked as well (one rule)', !swept(plate), JSON.stringify(plate.userData));
+  let threw = null; try { mats.prepareMaterial(mk()); mats.prepareMaterial(mk(), null); mats.prepareMaterial(null, new THREE.Mesh()); } catch (e) { threw = String(e); }
+  check('SW5 (control) no receiver, or no material, is still fine', threw === null, threw);
+  const root = new THREE.Group(); const child = new THREE.Mesh(new THREE.BufferGeometry(), mk()); root.add(child);
+  mats.prepareObject(root, { kind: 'model' });
+  check('SW6 (control) prepareObject marks its meshes, as before', !swept(child)); }
+
 console.log('REGISTER — a mesh handed in casting starts not casting (house I172, #260)');
 { const g = new THREE.Group(); const m = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshBasicMaterial()); m.castShadow = true;   // realize/models.js primitives
   g.add(m); g.position.set(500, 0, 0); g.updateMatrixWorld(true); registerCaster('pre-cast', g);

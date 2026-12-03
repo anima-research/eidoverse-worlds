@@ -99,6 +99,48 @@ console.log("mounted things");
   check("a pitched parent's rotation turns the offset", r.ok && near3(r.pos, [5, 0, 1]), show(r));
 }
 
+console.log("an open door (DESIGN-pivot-as-parent §8, PR 0)");
+{
+  const OPEN = { open: true, angle: Math.PI / 2 }, SHUT = { open: false, angle: Math.PI / 2 };
+  const shutLeaf = at("leaf", view({ hinge: { pos: [9.5, 0, 0], yaw: 0, openable: SHUT }, leaf: { pos: [0, 0, 0], yaw: 0 } }, { leaf: { to: "hinge", offset: [0.5, 0, 0] } }));
+  check("control: a leaf under a shut hinge stands 0.5 m out along the hinge's +X", shutLeaf.ok && near3(shutLeaf.pos, [10, 0, 0]) && near(shutLeaf.yaw, 0), show(shutLeaf));
+  const pivotDoor = at("door", view({ door: { pos: [10, 0, 0], yaw: 0, pivot: { pos: [-0.5, 0, 0] }, openable: OPEN } }));
+  check("a door open a quarter turn about its pivot is where the swing puts it", pivotDoor.ok && near3(pivotDoor.pos, [9.5, 0, -0.5]) && near(pivotDoor.yaw, Math.PI / 2), show(pivotDoor));
+  const hinge = at("hinge", view({ hinge: { pos: [9.5, 0, 0], yaw: 0, openable: OPEN } }));
+  check("an open hinge is turned a quarter turn where it stands", hinge.ok && near3(hinge.pos, [9.5, 0, 0]) && near(hinge.yaw, Math.PI / 2), show(hinge));
+  const leaf = at("leaf", view({ hinge: { pos: [9.5, 0, 0], yaw: 0, openable: OPEN }, leaf: { pos: [0, 0, 0], yaw: 0 } }, { leaf: { to: "hinge", offset: [0.5, 0, 0] } }));
+  check("a leaf under an open hinge is where the swing puts it", leaf.ok && near3(leaf.pos, [9.5, 0, -0.5]) && near(leaf.yaw, Math.PI / 2), show(leaf));
+}
+
+console.log("a mounted link's own motion and openable, in its parent's frame");
+{
+  const sameTurn = (q: number[], e: number[]) => near(Math.abs(q[0] * e[0] + q[1] * e[1] + q[2] * e[2] + q[3] * e[3]), 1);
+  const OPEN = { open: true, angle: Math.PI / 2 }, SHUT = { open: false, angle: Math.PI / 2 };
+  const frame = { pos: [10, 0, 0], yaw: -Math.PI / 2 }, inFrame = { door: { to: "frame", offset: [1, 0, 0] } };
+  const shut = at("door", view({ frame, door: { pos: [0, 0, 0], yaw: 0, pivot: { pos: [-0.5, 0, 0] }, openable: SHUT } }, inFrame));
+  check("control: a shut door mounted in a turned frame stands 1 m along the frame's +X", shut.ok && near3(shut.pos, [10, 0, 1]) && near(shut.yaw, -Math.PI / 2), show(shut));
+  const open = at("door", view({ frame, door: { pos: [0, 0, 0], yaw: 0, pivot: { pos: [-0.5, 0, 0] }, openable: OPEN } }, inFrame));
+  check("an open door mounted in a turned frame swings about its pivot in the frame's frame", open.ok && near3(open.pos, [10.5, 0, 0.5]) && near(open.yaw, 0), show(open));
+  const spin = { type: "spin", degPerSec: 90, t0: 0 };
+  const rider = effectiveWorldTransform("spinner", view({ carrier: { pos: [0, 0, 0], yaw: 0, motion: spin }, spinner: { pos: [0, 0, 0], yaw: 0, motion: spin } }, { spinner: { to: "carrier", offset: [2, 0, 0] } }), 1000);
+  check("a spinner on a spinning carrier is carried a quarter turn and spins a quarter turn more on it", rider.ok && near3(rider.pos, [0, 0, -2]) && sameTurn(rider.quat, [0, 1, 0, 0]) && rider.moving === "spin", show(rider));
+  const both = effectiveWorldTransform("link", view({ frame: { pos: [0, 0, 0], yaw: 0 }, link: { pos: [0, 0, 0], yaw: 0, motion: spin, openable: { open: true, angle: -Math.PI / 2 } } }, { link: { to: "frame", offset: [2, 0, 0] } }), 1000);
+  check("a mounted link with motion and an open openable follows its motion, as the client draws it", both.ok && near3(both.pos, [2, 0, 0]) && near(both.yaw, Math.PI / 2) && both.moving === "spin", show(both));
+  // own scale 2 makes the pivot [-1, 0, 0] in the frame's units: local (0, 0, -1), and the frame's ×3 makes it -3 m
+  const big = at("door", view({ frame: { pos: [10, 0, 0], yaw: 0, scale: 3 }, door: { pos: [0, 0, 0], yaw: 0, scale: 2, pivot: { pos: [-0.5, 0, 0] }, openable: OPEN } }, inFrame));
+  check("a scaled door in a scaled frame swings about its pivot scaled by its own size only", big.ok && near3(big.pos, [10, 0, -3]) && near(big.yaw, Math.PI / 2), show(big));
+  const slid = at("door", view({ door: { pos: [10, 0, 0], yaw: Math.PI / 2, openable: { open: true, slide: [1, 0, 0] } } }));
+  check("an open sliding door moves along its own +X and keeps its turn", slid.ok && near3(slid.pos, [10, 0, -1]) && near(slid.yaw, Math.PI / 2), show(slid));
+  const slidIn = at("door", view({ frame, door: { pos: [0, 0, 0], yaw: 0, openable: { open: true, slide: [0, 0, 2] } } }, inFrame));
+  check("an open sliding door mounted in a turned frame slides along the frame's axes", slidIn.ok && near3(slidIn.pos, [8, 0, 1]) && near(slidIn.yaw, -Math.PI / 2), show(slidIn));
+  const lid = at("chest", view({ chest: { pos: [10, 0, 0], yaw: 0, pivot: { pos: [-0.5, 0, 0] }, openable: { open: true, angle: Math.PI / 2, part: "lid" } } }));
+  check("an openable that moves a part of the model leaves the thing where it stands", lid.ok && near3(lid.pos, [10, 0, 0]) && near(lid.yaw, 0), show(lid));
+  const blank = at("door", view({ door: { pos: [10, 0, 0], yaw: 0, pivot: { pos: [-0.5, 0, 0] }, openable: { open: true, angle: Math.PI / 2, part: "" } } }));
+  check("an openable with an empty part name opens the whole thing, as the browser reads it", blank.ok && near3(blank.pos, [9.5, 0, -0.5]) && near(blank.yaw, Math.PI / 2), show(blank));
+  const bob = effectiveWorldTransform("bob", view({ frame: { pos: [0, 0, 0], yaw: 0 }, bob: { pos: [0, 0, 0], yaw: 0, motion: { type: "oscillate", axis: [0, 1, 0], amp: 0.5, period: 4, t0: 0 } } }, { bob: { to: "frame", offset: [1, 0, 0], q: qX90 } }), 1000);
+  check("a motion that doesn't turn keeps a pitched mount's rotation", bob.ok && near3(bob.pos, [1, 0.5, 0]) && sameTurn(bob.quat, qX90), show(bob));
+}
+
 console.log("refusals (nesting and a cycle: effective-test)");
 {
   const r = at("nobody", view({}));

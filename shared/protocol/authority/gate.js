@@ -28,7 +28,9 @@ function spokenOf(a, now) {
 }
 // L7 rate: per actor, over a 10 s window by the authority's clock, in ENTRIES (talk, say, counted apart from building
 // acts so neither starves the other's count) and in BYTES (one budget for both). An identity with no account (io.kindOf → "anon") gets less. Refused requests are
-// logged inside the same byte budget.
+// logged inside the same byte budget. A fork's copy isn't counted, neither while it is written (CTX.forking) nor after,
+// in the fork's log: it is the server's copy, not the forker's live writing, and the server's fork cap bounds it instead
+// (server/config.ts FORK_MAX_BYTES).
 // the defaults; a server injects its own policy (io.rate, server/config.ts RATE_POLICY): never process.env here (browsers run this)
 export const RATE_DEFAULT = Object.freeze({ n: 600, says: 20, ms: 10000, bytes: 2048 * 1024, anonBytes: 32 * 1024 });
 const SAY_MAX = 8192;
@@ -36,16 +38,18 @@ const bytesOf = (e) => e.bytes ?? utf8Len(JSON.stringify(e));
 class Admitted { constructor(who, ops, after, notes = [], vacate = [], cascade = []) { this.who = who; this.ops = ops; this.after = after; this.notes = notes; this.vacate = vacate; this.cascade = cascade; Object.freeze(this); } }
 const rated = (cap) => !cap || cap.kind === "reaction" || cap.kind === "handle" || cap.kind === "caption";
 function rateCheck(w, actor, kind = "act", extra = 0) {
-  if (w.leaving === actor) return;
+  if (w.leaving === actor || CTX.forking) return;
   const RATE = w.rate ?? RATE_DEFAULT, r = writeRateOf(w, actor, RATE.ms); const cap = w.kindOf?.(actor) === "anon" ? RATE.anonBytes : RATE.bytes;
   if (kind === "say" ? r.says >= RATE.says : r.acts >= RATE.n) refuse("rate", `${said(actor)} has made ${kind === "say" ? r.says : r.acts} ${kind === "say" ? "says" : "entries"} in ${RATE.ms / 1000} s`, kind === "say" ? "slow down" : `wait until the oldest of them is ${RATE.ms / 1000} s old (a batch is refused until then too); after that a batch {requests} counts as one`);
-  if (r.bytes + extra > cap) refuse("rate", `${said(actor)} has written ${Math.round(r.bytes / 1024)} KiB in ${RATE.ms / 1000} s (at most ${cap / 1024} KiB)`, "slow down; keep values small (a script's source or an effect goes through upload {text|effect})");
+  if (r.bytes + extra > cap) refuse("rate", `${said(actor)} has written ${Math.round(r.bytes / 1024)} KiB in ${RATE.ms / 1000} s${extra ? `, and this would make it ${Math.round((r.bytes + extra) / 1024)} KiB` : ""} (at most ${cap / 1024} KiB)`, "slow down; keep values small (a script's source or an effect goes through upload {text|effect})");
 }
+const forkCopyAct = (e) => e?.kind === "request" && e.verb === "fork-copy" && !e.body?.refused;
+const copiedByFork = (w, e) => forkCopyAct(e) || (e.kind === "change" && forkCopyAct(w.entries[e.cause]));
 function writeRateOf(w, actor, ms) {
   const now = w.now(); let acts = 0, says = 0, bytes = 0;
   for (let i = w.entries.length - 1; i >= 0; i--) { const e = w.entries[i];
     if (isE(e) && Number.isInteger(e.ts) && now - e.ts > ms) break;
-    if (!isE(e) || e.actor !== actor) continue;
+    if (!isE(e) || e.actor !== actor || copiedByFork(w, e)) continue;
     if (e.kind === "request") acts++; else if (e.kind === "say") says++;
     bytes += bytesOf(e); }
   return { acts, says, bytes };
@@ -67,7 +71,7 @@ function admit(w, st, who, ops) {
     const { op: word, ...rest } = raw; const op = { op: word, ...shapeOneOrRefuse(word, rest, i) };
     const fu = raw[FOLLOW_UP] === true; if (fu) fuOps.add(op);
     if ("value" in op) op.value = unNegZero(op.value);
-    if (op.op === "set" && op.comp === "parent" && op.value && typeof op.value === "object" && !Array.isArray(op.value) && "order" in op.value) { const { order: _o, ...rest } = op.value; op.value = rest; }
+    if (!CTX.forking && op.op === "set" && op.comp === "parent" && op.value && typeof op.value === "object" && !Array.isArray(op.value) && "order" in op.value) { const { order: _o, ...rest } = op.value; op.value = rest; }
     const at = `${op.id}${op.comp !== undefined ? "." + op.comp : ""}`;
     if ("value" in op) { try { checkIJSON(op.value); } catch (x) { refuse("shape", `${at}: the value isn't I-JSON (${x.code} ${x.detail})`, "finite numbers, integers within 2^53, no -0"); }
       const vb = utf8Len(jcs(op.value)); if (vb > 65536) refuse("too-big", `${at} is ${vb} bytes; the authority keeps values to 64 KiB (65,536 bytes) at most`, "keep values small; a script's source or an effect goes through upload {text|effect}"); }

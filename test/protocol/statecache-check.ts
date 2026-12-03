@@ -147,7 +147,7 @@ async function said(f) { const lines = [], ow = console.warn, oe = console.error
 
 // ---- SC6 / SC7 / SC8 ----
 { const { dir, w } = world("f", 3, 1000); w.saveCache();
-  const r = forkWorld({ name: "f", live: w }, "f-copy", "rowan"); const copy = path.join(W, "f-copy");
+  const r = await forkWorld({ name: "f", live: w }, "f-copy", "rowan"); const copy = path.join(W, "f-copy");
   ok(r.ok && !fs.existsSync(cacheP(copy)), "SC6 a fork carries no cache (the copy derives its own)", r);
   { const c = reopen(copy, 0); for (let i = 0; i < 6; i++) { now += 100; request(c, "rowan", "create", { id: `f-${i}`, components: { label: "the fork's own" } }); }
     ok(c.entries.length > cacheOf(dir).coversIndex, "SC6 (setup) the fork's log grows past the line the source's cache covers"); }

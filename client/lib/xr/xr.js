@@ -8,7 +8,7 @@ import { makeEntryEffects, handleEntryFailure } from './xr_entry_effects.js';
 import { installEntryClock } from './xr_frame_clock.js';
 import { chooseXRLayer, layerOverride, standaloneUA } from './xr-layer-choice.js';
 import { armPoseWatch, poseWaitFrames } from './xr-pose-watch.js';
-import { CONFIG, report, bus, tee, wornNameOf } from '../base.js';
+import { CONFIG, report, bus, tee } from '../base.js';
 import { frameDebug } from '../render/frameloop.js';
 import { resetFingers, xrBodyDebug } from './xrbody.js';
 import { stroke, fillPath } from '../ui/icons.js';
@@ -25,6 +25,8 @@ import { markXrAbsent, registerXrGlyph, micGlyph, earGlyph, xrGlyph, micLive, ea
 import { setPttHeld } from '../audio/micstate.js';
 import { pttMode } from '../audio/voiceconsent.js';
 import './xrmicicon.js';
+import { repaintSlots, followMicIndicator } from './xrringpaint.js';
+import { svgImage } from './svgimage.js';
 import { markActive } from '../ui/presence.js';
 import { platePick, aimPlate, platePress } from '../avatar/platecard.js';
 import { makeDwell } from '../ui/dwell.js';
@@ -353,12 +355,11 @@ function ringIconTexture(s, focused) {
   const ink = s.has === false ? INK.dim : (focused || on ? INK.brand : INK.fg);
   g.save(); g.translate(64, 64); g.fillStyle = ink; g.strokeStyle = ink;
   if (s.svg) {
-    const img = new Image();
-    img.onload = () => { g.save(); g.translate(64, 64); g.drawImage(img, -30, -30, 60, 60); g.restore(); tex.needsUpdate = true; };
     // an <svg> without xmlns paints nothing as an <img> data-URI
     let svg = (typeof s.svg === 'function' ? s.svg() : s.svg).replace(/stroke="#f2f7f5"/g, `stroke="${ink}"`).replace(/fill="#f2f7f5"/g, `fill="${ink}"`);
     if (!/xmlns=/.test(svg)) svg = svg.replace('<svg', '<svg xmlns="http://www.w3.org/2000/svg"');
-    img.src = 'data:image/svg+xml;utf8,' + encodeURIComponent(svg);
+    // its own transform, whichever turn it runs in (this one, inside the translate above, or a later one, after its restore)
+    svgImage(svg, (img) => { g.save(); g.setTransform(1, 0, 0, 1, 64, 64); g.drawImage(img, -30, -30, 60, 60); g.restore(); tex.needsUpdate = true; });
   } else if (!fillPath(g, s.icon, 60, (focused || on) ? 'fill' : 'line')) stroke(g, s.icon, 60);
   g.restore();
   return tex;
@@ -427,11 +428,8 @@ function activateRing(cause) {
   if (e.close) { closeRing('act'); return; }
   repaintRing();
 }
-function repaintRing() {
-  if (!radial) return;
-  radial.slots.forEach((m, i) => { m.material.map?.dispose(); m.material.map = ringIconTexture(radial.entries[i], i === radial.sel); m.material.needsUpdate = true; });
-}
-bus.on('mic:indicator', () => { if (radialOpen && radial) repaintRing(); });
+function repaintRing() { repaintSlots(radial, ringIconTexture); }
+followMicIndicator(bus, () => (radialOpen ? radial : null), ringIconTexture);
 function closeRadial(commit) {
   ringLevel = 'root';
   if (!radial) { radialOpen = false; return; }
@@ -815,7 +813,7 @@ export function updateXR(dtSec = 1 / 72) {
   { const x = buttonsTrusted() && !!L?.buttons[4]?.pressed;
     if (x && !muteBtnWas) {
       if (pttMode()) { if (micLive()) { setPttHeld(true); pttFromX = true; } }
-      else { bus.emit('xr:mic'); haptic('left', 0.3, 20); tee('[xr] mic toggled (left A/X)'); }
+      else { bus.emit('xr:mic'); haptic('left', 0.3, 20); tee('[xr] mic toggled (left X)'); }
     } else if (!x && muteBtnWas && pttFromX) { setPttHeld(false); pttFromX = false; }
     muteBtnWas = x; }
   { const by = !!L?.buttons[5]?.pressed || !!R?.buttons[5]?.pressed;
@@ -824,11 +822,12 @@ export function updateXR(dtSec = 1 / 72) {
       const hid = xrPanelsHideToggle(); haptic('left', 0.3, 20); haptic('right', 0.3, 20); tee(`[xr] panels ${hid ? 'hidden' : 'shown'} (B/Y)`);
     }
     menuBtnWas = by; }
+  const ringOpenAtStart = radialOpen;   // a grip that closes the ring this frame is spent: it must not also grab
+  let ry = 0;   // the right stick's Y: it scrolls the panel under the right laser (the pointer loop below)
   if (R) {
     const rx = dead(pickAxis(R.axes[2], R.axes[0]));
-    const ry = dead(pickAxis(R.axes[3], R.axes[1]));
+    ry = dead(pickAxis(R.axes[3], R.axes[1]));
     const pressed = !!R.buttons[3]?.pressed;
-    const ringOpenAtStart = radialOpen;
     const gripNow = !!R.buttons[1]?.pressed;
     const trigNow = !!R.buttons[0]?.pressed;
     const magNow = Math.hypot(rx, ry);
@@ -867,11 +866,14 @@ export function updateXR(dtSec = 1 / 72) {
     } else if (Math.abs(rx) < 0.3) snapState.cooling = false;
     stickPressWas = pressed;
     if (xrIntent.fwd || xrIntent.strafe || turnMag || pressed) markActive();
-
+  }
+  {
     const eye = renderer.xr.getCamera();
     for (const side of ['right', 'left']) {
       const G = side === 'right' ? R : L; const hand = hands[side];
-      if (!G || !hand) { panelPress[side] = null; sticky[side] = null; dwells[side].reset(); if (hand) { hand.laser.visible = false; hideSurfaceDot(hand.dot); } continue; }
+      if (!G || !hand) { panelPress[side] = null; sticky[side] = null; dwells[side].reset(); if (hand) { hand.laser.visible = false; hideSurfaceDot(hand.dot); }
+        if (held?.hand === side) releaseGrab(); if (resizing?.hand === side) endResize();
+        continue; }
       const grip = !!G.buttons[1]?.pressed, trig = !!G.buttons[0]?.pressed;
       const aim = steerAim(hand, dtSec ?? 1 / 72);
       const { ray, panel: panelAt, plate } = stickTo(side, aim, eye, !panelPress[side] && held?.hand !== side && resizing?.hand !== side);

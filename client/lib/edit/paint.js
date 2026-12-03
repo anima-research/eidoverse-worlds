@@ -71,7 +71,7 @@ export function paintEdit(canvas, fields, { width = 522, title = '' } = {}) {
 function enumLines(g, f, avail) {
   const lines = [[]]; let x = 0;
   for (const o of f.options ?? []) {
-    const w = Math.max(56, g.measureText(String(o.label ?? o.v)).width + 24);
+    const w = Math.min(avail, Math.max(56, g.measureText(String(o.label ?? o.v)).width + 24));   // never past the panel (G3-032)
     if (x > 0 && x + w > avail) { lines.push([]); x = 0; }
     lines.at(-1).push({ o, x, w }); x += w + 6;
   }

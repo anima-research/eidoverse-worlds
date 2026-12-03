@@ -41,7 +41,7 @@ export function setSTT(on) {
   if (!on) { try { rec?.stop(); } catch { } rec = null; listening = draining = false; return; }
   const SR = window.SpeechRecognition ?? window.webkitSpeechRecognition;
   if (!SR) { const m = 'no speech recognition in this browser — voice works, captions don’t'; flashHint(m); logChat('*', m); wanted = false; return; }
-  rec = new SR();
+  const me = rec = new SR();
   rec.continuous = true;
   rec.interimResults = false;
   rec.lang = navigator.language || 'en-US';
@@ -67,6 +67,7 @@ export function setSTT(on) {
   // Chrome ends recognition on silence: restart while wanted AND the mic is live
   // (SpeechRecognition holds its own capture, so the mic toggle must govern it; fails closed).
   rec.onend = () => {
+    if (rec !== me) return;   // a replaced recognizer's late onend must not touch the current one's state
     listening = false;
     const secs = ((performance.now() - firstStart) / 1000).toFixed(0);
     draining = false;
@@ -114,13 +115,17 @@ export function setSTT(on) {
       'not-allowed': 'captions: speech recognition was denied — it needs its own permission, separate from the mic',
       'service-not-allowed': 'captions: speech recognition was denied by the browser or OS',
       'network': 'captions: the speech recognizer is unreachable (it runs on Google servers, not locally)',
-      'language-not-supported': `captions: no recognizer for ${rec.lang}`,
+      'language-not-supported': `captions: no recognizer for ${me.lang}`,   // this recognizer's: `rec` may be gone or replaced
     }[e.error];
     const m = said ?? `captions stopped: ${e.error}`;
     flashHint(m); logChat('*', m);
   };
   if (!keyAllows()) return;
-  try { rec.start(); listening = true; } catch (e) { report('stt', e); wanted = false; }
+  try { rec.start(); listening = true; } catch (e) {
+    console.warn('[stt] start failed', e); wanted = false;
+    const m = `captions couldn’t start: ${e?.message ?? e}`;
+    flashHint(m); logChat('*', m);
+  }
 }
 
 // PTT key or mode changed: listen only while the key allows; a release stop()s so held speech still finalizes

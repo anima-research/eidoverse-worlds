@@ -296,7 +296,7 @@ export function updateBuild() {
       reindexCollider(selected.id); refreshOutline(); relayDrag();
     } else if (tool === 'scale') {
       { const k = Math.exp((dragging.clientX - dragging.startX) * 0.006); const sc = selected.obj.scale.copy(dragging.startScale).multiplyScalar(k); sc.set(...sc.toArray().map((v) => THREE.MathUtils.clamp(v, 0.1, 12))); }
-      reindexCollider(selected.id); refreshOutline();
+      reindexCollider(selected.id); refreshOutline(); relayDrag({ scale: true });
     } else if (dragging.vertical) {
       const fov = camera.fov * Math.PI / 180;
       const pxToWorld = (2 * dragging.depth * Math.tan(fov / 2)) / innerHeight;
@@ -336,12 +336,12 @@ function setWorldPosition(obj, w) {
   obj.position.copy(p.worldToLocal(w.clone()));
 }
 
-function relayDrag() {
+function relayDrag({ scale = false } = {}) {
   const now = performance.now();
   if (now - (dragging.lastSent ?? 0) < 66) return;
   dragging.lastSent = now;
   const p = selected.obj.position; const q = selected.obj.quaternion;
-  sendDrag(selected.id, [p.x, p.y, p.z], new THREE.Euler().setFromQuaternion(q, 'YXZ').y, [q.x, q.y, q.z, q.w]);
+  sendDrag(selected.id, [p.x, p.y, p.z], new THREE.Euler().setFromQuaternion(q, 'YXZ').y, [q.x, q.y, q.z, q.w], scale ? { scale: selected.obj.scale.toArray() } : {});
 }
 
 const CLAIM_MS = 1500;
@@ -520,7 +520,7 @@ addEventListener('mouseup', () => {
       && JSON.stringify(scaleOf(o)) === JSON.stringify(moved.scale);
     if (!same) commitPlace(moved);
   }
-  if (dragging?.armed) { const o = entities.get(dragging.id); if (o) sendDrag(dragging.id, o.position.toArray(), new THREE.Euler().setFromQuaternion(o.quaternion, 'YXZ').y, o.quaternion.toArray(), { end: true }); }
+  if (dragging?.armed) { const o = entities.get(dragging.id); if (o) sendDrag(dragging.id, o.position.toArray(), new THREE.Euler().setFromQuaternion(o.quaternion, 'YXZ').y, o.quaternion.toArray(), { end: true, scale: o.scale.toArray() }); }
   dragging = null;
 });
 

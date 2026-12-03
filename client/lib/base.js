@@ -87,12 +87,12 @@ export function nameFromJoinAck(you, { renderer = false, spectate = false, verif
 
 export function setName(name) {
   CONFIG.name = name;
-  store?.setItem('ew-name', name);
-  if (!CONFIG.account && name && !/^guest-/.test(name)) { CONFIG.account = name; store?.setItem('ew-account', name); }
+  remember('ew-name', name);
+  if (!CONFIG.account && name && !/^guest-/.test(name)) { CONFIG.account = name; remember('ew-account', name); }
 }
 export function setToken(token) {
   CONFIG.token = token;
-  store?.setItem('ew-key', token);
+  remember('ew-key', token);
 }
 
 let errorSink = null;
@@ -150,6 +150,14 @@ if (typeof window !== 'undefined') {
   window.addEventListener('unhandledrejection', (e) => tee(`[unhandled] ${e.reason?.message ?? e.reason}`));
   let cause = '?'; try { cause = performance.getEntriesByType('navigation')[0]?.type ?? '?'; } catch { /* old UA */ }
   tee(`[boot] cause=${cause} host=${location.host} ${location.pathname}${location.search.replace(/key=[^&]+/, 'key=…')} ua=${navigator.userAgent.slice(0, 120)}`);
+}
+
+/** console.warn at most once a minute per key: for a read that fails at tick or frame rate (micstate.js roomHears). */
+const _warnedAt = new Map();
+export function warnRarely(key, msg, err) {
+  const now = performance.now();
+  if (now - (_warnedAt.get(key) ?? -Infinity) < 60000) return;
+  _warnedAt.set(key, now); console.warn(msg, err);
 }
 
 export function report(context, err) {

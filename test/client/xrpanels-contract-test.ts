@@ -10,6 +10,7 @@ import { fileURLToPath } from "node:url";
 import { plugin } from "bun";
 import { stubResolve } from "../harness/stub.ts";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
+import { suite } from "../gate/suite.ts";
 const here = (p: string) => fileURLToPath(new URL(p, import.meta.url));
 plugin({
   name: "xrpanels-stubs",
@@ -30,11 +31,8 @@ GlobalRegistrator.register();
 (HTMLCanvasElement.prototype as any).getContext = () => new Proxy({ measureText: (t: string) => ({ width: t.length * 8 }) } as any, { get: (o, k) => (k in o ? o[k] : () => {}), set: () => true });
 const xr = await import("../../client/lib/xr/xrpanels.js");
 
-let pass = 0, fail = 0;
-const check = (name: string, ok: boolean, detail = "") => {
-  if (ok) { pass++; console.log(`  \x1b[32m✓\x1b[0m ${name}`); }
-  else { fail++; console.log(`  \x1b[31m✗\x1b[0m ${name}${detail ? ` — ${detail}` : ""}`); }
-};
+const S = suite("xrpanels-contract");
+const check = (name: string, ok: boolean, detail = "") => S.check(name, ok, detail || undefined);
 
 console.log("XRPANELS — registerXRPanel validates the def a mod hands it");
 const good = { id: "modpanel", fields: () => [], dispatch: () => {} };
@@ -70,5 +68,4 @@ console.log("XRPANELS — the laser hits only the quads that are showing");
   check("aimed at the hidden quad, the pick hits nothing", xr.xrPanelsPick(rayAt(hiddenQ)) === null, String(xr.xrPanelsPick(rayAt(hiddenQ))));
 }
 
-console.log(`\n${pass} passed, ${fail} failed\n`);
-process.exit(fail ? 1 : 0);
+S.done();

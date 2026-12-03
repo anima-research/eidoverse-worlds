@@ -97,11 +97,16 @@ console.log(`  ${rows} num rows; ${typedRed.size} write something other than a v
 {
   const bare = { pos: [0, 0, 0], yaw: 0, actor: "r", ts: 1 };
   const SRC = { "picture.src": "https://example.org/a.png", "sound.src": "https://example.org/a.ogg", "look-at.target": "other" };
-  const one = (key: string, raw: any, comp: string, path: string) => { const r = editOps(bare, "t1", { [Object.keys(SRC).find((k) => k.startsWith(key.split(".")[0] + "."))!]: SRC[Object.keys(SRC).find((k) => k.startsWith(key.split(".")[0] + "."))! as keyof typeof SRC], [key]: raw }); return { r, v: flat(r.ops).find((o: any) => o.verb === "set" && o.args.component === comp)?.args.value?.[path] }; };
+  const one = (key: string, raw: any, comp: string, path: string) => {
+    const srcKey = Object.keys(SRC).find((k) => k.startsWith(key.split(".")[0] + "."))! as keyof typeof SRC;
+    const r = editOps(bare, "t1", { [srcKey]: SRC[srcKey], [key]: raw });
+    const value = flat(r.ops).find((o: any) => o.verb === "set" && o.args.component === comp)?.args.value;
+    return { r, v: value?.[path], src: value?.src, want: SRC[srcKey] };
+  };
   let x = one("picture.width", 0.03, "picture", "width"); check("a picture being made: width 0.03 (> 0) is written as typed", x.v === 0.03 && !x.r.errors.length, JSON.stringify(x));
-  x = one("picture.width", 0, "picture", "width"); check("a picture being made: width 0 is refused (its src still commits; no 0 travels)", x.r.errors.length > 0 && x.v !== 0, JSON.stringify(x));
+  x = one("picture.width", 0, "picture", "width"); check("a picture being made: width 0 is refused (its src still commits; no 0 travels)", x.r.errors.length > 0 && x.v !== 0 && x.src === x.want, JSON.stringify(x));
   x = one("sound.near", 0.05, "sound", "near"); check("a sound being made: near 0.05 (> 0) is written as typed", x.v === 0.05 && !x.r.errors.length, JSON.stringify(x));
-  x = one("sound.radius", 0.5, "sound", "radius"); check("a sound being made: radius 0.5 (< 1) is refused (its src still commits; no 0.5 travels)", x.r.errors.length > 0 && x.v !== 0.5, JSON.stringify(x));
+  x = one("sound.radius", 0.5, "sound", "radius"); check("a sound being made: radius 0.5 (< 1) is refused (its src still commits; no 0.5 travels)", x.r.errors.length > 0 && x.v !== 0.5 && x.src === x.want, JSON.stringify(x));
 }
 
 // a mesh's size: one door range per element

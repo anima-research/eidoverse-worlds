@@ -6,7 +6,7 @@
 // by sky, clock and headset. The sky is test/stubs/skypanel-stub.mjs.
 
 import { fileURLToPath } from "node:url";
-import { tryUntil } from "../gate/wait.ts";
+import { tryUntil, pause } from "../gate/wait.ts";
 import { plugin } from "bun";
 import { stubResolve } from "../harness/stub.ts";
 const stub = fileURLToPath(new URL("../stubs/skypanel-stub.mjs", import.meta.url));
@@ -164,7 +164,7 @@ for (const impl of ["eidoverse", "skymesh"]) for (const real of [false, true]) {
   const el = b.querySelector(".sky-state")!; let n = 0;
   const mo = new MutationObserver((l) => { n += l.length; }); mo.observe(el, { childList: true, characterData: true, subtree: true, attributes: true });
   for (let i = 0; i < 3; i++) { bus.emit("sky-degraded", { msg: "no-op" }); bus.emit("sky-state"); }
-  await Bun.sleep(0); mo.disconnect();
+  n += mo.takeRecords().length; mo.disconnect();
   check("no-op refreshes leave the readout untouched (0 mutations)", n === 0, String(n));
   b.remove();
 }
@@ -182,6 +182,88 @@ for (const inXR of [false, true]) for (const capped of [false, true]) {
   b.remove();
 }
 S.inXR = false; S.cap = null; bus.emit("xr:state", false);
+
+// G2-084: ✓ says "logged" only when the authority took the write; a refusal leaves the edit unsaved (dirty) to try again
+console.log("SKY PANEL — ✓ says logged only once the write landed");
+for (const ok of [true, false]) {
+  const b = fresh();
+  S.reply = ok ? { ok: true, act: 1 } : { ok: false, refused: { code: "rights", reason: "the sky takes editWorld" } };
+  const sl = b.querySelector('input[type="range"]') as HTMLInputElement;
+  sl.value = "9"; sl.dispatchEvent(new Event("input"));
+  const btn = b.querySelector("button.dirty") as HTMLButtonElement;
+  btn.click();
+  await tryUntil("the commit's reply is handled", () => (ok ? btn.textContent === "✓ logged" : btn.classList.contains("dirty")) || null, { ms: 1000 });
+  if (ok) check("G2-084 control: a write the authority took reads ✓ logged", btn.textContent === "✓ logged" && !btn.classList.contains("dirty"), `${btn.textContent} dirty=${btn.classList.contains("dirty")}`);
+  else check("G2-084 a refused write never reads ✓ logged, and stays unsaved", btn.textContent !== "✓ logged" && btn.classList.contains("dirty"), `${btn.textContent} dirty=${btn.classList.contains("dirty")}`);
+  b.remove();
+}
+S.reply = { ok: true };
+// G2-084 races: a reply that isn't ok but comes after a log landed: a timed-out write that landed (its own echo), or a
+// refusal while someone else's sky arrived. Either way the log speaks now: never marked unsaved over it.
+for (const [what, echo] of [["a timed-out write that landed (its own echo first)", "own"], ["a refusal while someone else's sky lands", "theirs"], ["a refusal while the world's first sky lands", "first"]] as const) {
+  if (echo === "first") S.logged = null;   // a world with no sky logged yet: the panel has read none
+  const b = fresh();
+  S.reply = echo === "own" ? { ok: false, refused: { code: "timeout", reason: "no answer in 15 s", mayHaveLanded: true } } : { ok: false, refused: { code: "rights", reason: "no" } };
+  S.beforeReply = () => { logSky(echo === "own" ? { ...S.sent.at(-1)[1] } : { hours: 3, rate: 0, weather: "rain", clouds: "stratus" }); };
+  const sl = b.querySelector('input[type="range"]') as HTMLInputElement;
+  sl.value = "10"; sl.dispatchEvent(new Event("input"));
+  const btn = b.querySelector("button.dirty") as HTMLButtonElement;
+  btn.click();
+  await pause("one macrotask: the stub's reply and the click handler behind it", 0);
+  // the log speaks now: the sliders follow it (a refused value left in them would read as the world's), nothing unsaved
+  check(`G2-084 ${what}: not marked unsaved, and the panel follows the log`, !btn.classList.contains("dirty") && btn.textContent !== "✓ logged" && (echo === "own" || sl.value === "3"),
+    `${btn.textContent} dirty=${btn.classList.contains("dirty")} slider=${sl.value}`);
+  S.beforeReply = undefined;
+  b.remove();
+}
+S.reply = { ok: true };
+// G2-084 (bot #391 6): a second commit inside the first one's 1.2 s "✓ logged" window, refused, must not still read logged
+{
+  const b = fresh();
+  const sl = b.querySelector('input[type="range"]') as HTMLInputElement;
+  sl.value = "7"; sl.dispatchEvent(new Event("input"));
+  const btn = b.querySelector("button.dirty") as HTMLButtonElement;
+  S.reply = { ok: true, act: 1 }; btn.click();
+  await tryUntil("the first commit reads logged", () => btn.textContent === "✓ logged" || null, { ms: 1000 });
+  sl.value = "8"; sl.dispatchEvent(new Event("input"));
+  S.reply = { ok: false, refused: { code: "rights", reason: "the sky takes editWorld" } }; btn.click();
+  await tryUntil("the refusal is handled", () => btn.classList.contains("dirty") || null, { ms: 1000 });
+  check("G2-084 a refusal inside the last success's ✓ logged window doesn't read logged", btn.textContent !== "✓ logged" && btn.classList.contains("dirty"), `${btn.textContent} dirty=${btn.classList.contains("dirty")}`);
+  await pause("the first success's 1.2 s label timer", 1300);
+  b.remove();
+}
+S.reply = { ok: true };
+// …nor when two commits are in flight and the later one is refused after the earlier one's ok (cold read)
+{
+  const b = fresh();
+  const sl = b.querySelector('input[type="range"]') as HTMLInputElement;
+  sl.value = "5"; sl.dispatchEvent(new Event("input"));
+  const btn = b.querySelector("button.dirty") as HTMLButtonElement;
+  S.reply = { ok: true, act: 1 }; btn.click();
+  S.reply = { ok: false, refused: { code: "rights", reason: "no" } }; btn.click();   // before the first reply is handled
+  await pause("both replies handled", 50);
+  check("G2-084 a refusal answered after an earlier in-flight ok doesn't read logged", btn.textContent !== "✓ logged", `${btn.textContent} dirty=${btn.classList.contains("dirty")}`);
+  await pause("any 1.2 s label timer", 1300);
+  b.remove();
+}
+S.reply = { ok: true };
+// bot 7 of cad74b399's review: only the latest write's reply may label ✓. Each reply is held, then answered in the order named
+for (const [what, order] of [["an earlier write's ok while the later one is still in flight", "A"], ["an earlier write's ok after the later one's refusal", "BA"]] as const) {
+  const b = fresh();
+  const sl = b.querySelector('input[type="range"]') as HTMLInputElement;
+  const held: Record<string, (r: unknown) => void> = {};
+  const hold = (k: string) => new Promise((r) => { held[k] = r; });
+  sl.value = "4"; sl.dispatchEvent(new Event("input"));
+  const btn = b.querySelector("button.dirty") as HTMLButtonElement;
+  S.reply = hold("A"); btn.click();
+  sl.value = "6"; sl.dispatchEvent(new Event("input")); S.reply = hold("B"); btn.click();
+  const answer = { A: { ok: true, act: 1 }, B: { ok: false, refused: { code: "rights", reason: "no" } } } as Record<string, unknown>;
+  for (const k of order) { held[k](answer[k]); await pause("one macrotask: that reply's handler", 0); }
+  check(`bot 7 ${what} doesn't read ✓ logged`, btn.textContent !== "✓ logged" && (order === "A" || btn.classList.contains("dirty")), `${btn.textContent} dirty=${btn.classList.contains("dirty")}`);
+  held.B?.(answer.B); await pause("one macrotask", 0);
+  b.remove();
+}
+S.reply = { ok: true };
 
 console.log(`\n${pass} passed, ${fail} failed\n`);
 process.exit(fail ? 1 : 0);

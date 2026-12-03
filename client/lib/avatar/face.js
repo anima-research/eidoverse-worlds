@@ -132,6 +132,9 @@ export class Face {
     return true;
   }
 
+  /** True while the eyes are held shut (setEyes(true)); a blink doesn't count. */
+  eyesShut() { return this._eyesGoal === 1; }
+
   _findLids() {
     this._lids = null;
     if (!this.a.vrm?.scene) return;

@@ -1,7 +1,7 @@
 /**
  * Effective-transform test — #82: agent perception must report mounted cargo
  * (and moving things) where they ACTUALLY are, or refuse to give a number.
- * No servers needed; time is injected, except B1's skew, which reads the host clock (Date.now).
+ * No servers needed; time is injected.
  *
  * Run: bun test/mcpl/effective-test.ts
  *
@@ -18,6 +18,8 @@ import { WorldAgent } from "../../mcpl/agent.ts";
 import { emptyState, foldEntry } from "../../tools/import-v1/fold.js";
 import { diffView } from "../../shared/viewdiff.js";
 import { emptyView } from "../../shared/protocol/view.js";
+import { makeReplica, wireState, snapshotVersion } from "../../shared/protocol/replica.js";
+import { agentOnDoor } from "../harness/agent-scratch.ts";
 
 let failures = 0;
 const check = (label: string, ok: boolean, detail?: string) => {
@@ -315,29 +317,25 @@ const distOf = (line: string) => { const m = line.match(/:\s*([\d.]+)m\s+(\w+)\s
   a.close();
 }
 
-// live and folded-join shapes agree: one composition path, byte-identical line
+// live and late-join shapes agree
 {
-  const live = offlineAgent();
-  for (const e of [
-    { verb: "spawn", args: { id: "swing1", lib: "models/bench.glb", pos: [10, 0, 10], yaw: 0 } },
-    { verb: "comp", args: { id: "swing1", type: "sockets", data: { seat: { pos: [0, 0.55, 0] } } } },
-    { verb: "spawn", args: { id: "crate1", lib: "models/crate.glb", pos: [3, 0, 3], yaw: 0 } },
-  ]) await fold(live, e, true);
-  await fold(live, { verb: "mount", args: { id: "crate1", to: "swing1", slot: "seat" } }, true);
+  const live = offlineAgent(), door = agentOnDoor(live, "effective-join");
+  await door.seed({});
+  const writes = [
+    await door.act("create", { id: "swing1", model: "models/bench.glb", components: { transform: { pos: [10, 0, 10] } } }),
+    await door.act("create", { id: "swing1-seat", components: { transform: { pos: [0, 0.55, 0] }, socket: { name: "seat" }, parent: { to: "swing1" } } }),
+    await door.act("create", { id: "crate1", model: "models/crate.glb", components: { transform: { pos: [3, 0, 3] } } }),
+    await door.act("set", { id: "crate1", component: "parent", value: { to: "swing1-seat" } }),
+  ];
+  check("(guard) the door took every write", writes.every((r: any) => r.ok), JSON.stringify(writes.filter((r: any) => !r.ok)));
+  const late = offlineAgent() as any;
+  late.replica = makeReplica();
+  check("(guard) the late joiner adopts the door's snapshot", late.replica.adopt({ ...snapshotVersion(), state: wireState(door.state()) }));
+  await late.applyView(false, null, null);
 
-  const folded = offlineAgent();
-  // the synthetic order a folded join produces (stateToEntries): spawns,
-  // then comps, then the mount recovered from entities[].parent — live=false
-  for (const e of [
-    { verb: "spawn", args: { id: "swing1", lib: "models/bench.glb", pos: [10, 0, 10], yaw: 0 } },
-    { verb: "spawn", args: { id: "crate1", lib: "models/crate.glb", pos: [3, 0, 3], yaw: 0 } },
-    { verb: "comp", args: { id: "swing1", type: "sockets", data: { seat: { pos: [0, 0.55, 0] } } } },
-    { verb: "mount", args: { id: "crate1", to: "swing1", slot: "seat" } },
-  ]) await fold(folded, e, false);
-
-  const a = crateLine(live.look(T0)), b = crateLine(folded.look(T0));
-  check("live mount and folded late join agree exactly", a === b && a.length > 0, `live: ${a}\n      fold: ${b}`);
-  live.close(); folded.close();
+  const a = crateLine(live.look(T0)), b = crateLine(late.look(T0));
+  check("live mount and late join agree exactly", a === b && a.includes("mounted on swing1"), `live: ${a}\n      join: ${b}`);
+  live.close(); late.close();
 }
 
 // ---- #92 review: B1 — motion runs on SEQUENCER time, not the host clock ----
@@ -347,11 +345,11 @@ console.log("\n━━ B1: sequencer-relative clock ━━");
   // the embodied plane's frame stamps say the sequencer is 7s AHEAD of this
   // host; the motion's t0 is in the host's present — so the true phase is
   // t ≈ 7s, and a host-clock evaluation reads t ≈ 0 instead
-  const skew = 7000;
+  const skew = 7000, t0 = Date.now();
+  (a as any).localNow = () => t0;
   // optional-called so a pre-revision head FAILS the checks below by phase
   // rather than crashing the file — the control stays a control
-  for (let i = 0; i < 3; i++) (a as any).noteServerTime?.(Date.now() + skew);
-  const t0 = Date.now();
+  for (let i = 0; i < 3; i++) (a as any).noteServerTime?.(t0 + skew);
   await fold(a, { verb: "spawn", args: { id: "swing1", lib: "models/bench.glb", pos: [10, 0, 10], yaw: 0 } });
   await fold(a, { verb: "comp", args: { id: "swing1", type: "sockets", data: { seat: { pos: [0, 0.55, 0] } } } });
   await fold(a, { verb: "motion", args: { id: "swing1", type: "pendulum", axis: "x", pivot: [0, 2, 0], amp: 1, period: 20, damp: 0, t0 } });
@@ -361,7 +359,7 @@ console.log("\n━━ B1: sequencer-relative clock ━━");
   // → (10.0, 0.8, 10.8).  A host-clock evaluation gives θ(0) = 1 → (10.0, 1.2, 8.8).
   const def = crateLine(a.look());
   check("default look() evaluates on sequencer time", def.includes("at (10.0, 0.8, 10.8)"), def);
-  const explicit = crateLine(a.look(Date.now()));
+  const explicit = crateLine(a.look(t0));
   check("explicit nowMs is still honored verbatim", explicit.includes("at (10.0, 1.2, 8.8)"), explicit);
   a.close();
 }
@@ -415,8 +413,8 @@ console.log("\n━━ B2: no stale fallbacks ━━");
   a.close();
 }
 
-// ---- #92 review, precision: cargo's own root motion is inert while mounted -
-console.log("\n━━ precision: mount chain wins over own motion ━━");
+// ---- cargo's own root motion runs in its seat's frame while mounted, as the renderer draws it (I37)
+console.log("\n━━ precision: own motion rides the mount chain ━━");
 {
   const a = offlineAgent();
   await fold(a, { verb: "spawn", args: { id: "swing1", lib: "models/bench.glb", pos: [10, 0, 10], yaw: 0 } });
@@ -424,14 +422,26 @@ console.log("\n━━ precision: mount chain wins over own motion ━━");
   await fold(a, { verb: "spawn", args: { id: "crate1", lib: "models/crate.glb", pos: [3, 0, 3], yaw: 0 } });
   await fold(a, { verb: "motion", args: { id: "crate1", type: "orbit", center: [3, 0, 3], radius: 4, degPerSec: 90, t0: T0 - 60_000 } });
   await fold(a, { verb: "mount", args: { id: "crate1", to: "swing1", slot: "seat" } });
-  // effective.ts holds a mounted entity's own root motion inert (the mount chain
-  // wins): the seat, not the orbit, is where it is reported
+  // 90°/s for 60 s = 15 turns, a ≡ 0: the orbit puts it at (3+0, 0, 3+4) in the seat's frame, and the bench (10, 0, 10)
+  // with the seat 0.55 up carries that to (13, 0.55, 17)
   const line = crateLine(a.look(T0));
-  check("own root motion is inert while mounted (matches the renderer)", line.includes("at (10.0, 0.6, 10.0)"), line);
+  check("own root motion runs in the seat's frame while mounted (matches the renderer)", line.includes("at (13.0, 0.6, 17.0)"), line);
+  check("a still seat isn't said to carry it on its own orbit", line.includes("mounted on swing1") && !line.includes("carried by"), line);
   await fold(a, { verb: "dismount", args: { id: "crate1", pos: [3, 0, 3], yaw: 0 } });
   const after = crateLine(a.look(T0 + 1000));
   // dismounted, the orbit resumes: a = 90°/s · 61s = 5490° ≡ 90° → (3+4, 0, 3+0)
   check("own motion resumes on dismount", after.includes("at (7.0, 0.0, 3.0)"), after);
+  a.close();
+}
+{
+  const a = offlineAgent();
+  await fold(a, { verb: "spawn", args: { id: "swing1", lib: "models/bench.glb", pos: [10, 0, 10], yaw: 0 } });
+  await fold(a, { verb: "comp", args: { id: "swing1", type: "sockets", data: { seat: { pos: [0, 0.55, 0] } } } });
+  await fold(a, { verb: "motion", args: { id: "swing1", type: "spin", degPerSec: 90, t0: T0 - 1000 } });
+  await fold(a, { verb: "spawn", args: { id: "crate1", lib: "models/crate.glb", pos: [3, 0, 3], yaw: 0 } });
+  await fold(a, { verb: "mount", args: { id: "crate1", to: "swing1", slot: "seat" } });
+  const line = crateLine(a.look(T0));
+  check("a crate on a spinning seat is said to be carried by its spin", line.includes("(carried by its spin)"), line);
   a.close();
 }
 

@@ -87,7 +87,7 @@ bus.on('xr:state', (on) => {
 export function initXRAsk() {
   if (api) return api;
   registerSystem('xrask', xrAskTick);
-  api = makeFrame('ask', { title: 'question', w: 380, h: 170, minW: 280, minH: 120, hidden: true, collapsible: false, resizable: false });
+  api = makeFrame('ask', { title: 'question', w: 380, h: 170, minW: 280, minH: 120, hidden: true, resizable: false });
   api.xr = true;
   const css = document.createElement('style');
   css.textContent = `[data-frame=ask] .fr-body { padding: 8px; display: flex; flex-direction: column; gap: 6px; }

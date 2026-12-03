@@ -222,7 +222,10 @@ export const MESSAGES: Record<string, (ctx: MsgCtx, msg: any) => void> = {
     }
     const seq = Number(msg.seq);
     const digest = String(msg.digest ?? "").slice(0, 64);
-    if (!Number.isSafeInteger(seq) || !digest) return;
+    if (!Number.isSafeInteger(seq) || !digest) {
+      ws.send(JSON.stringify({ type: "error", error: "invalid attest: integer seq and non-empty digest required" }));
+      return;
+    }
     if (msg.gen !== c.gen) {
       ws.send(JSON.stringify({ type: "error", error: "attest surface-generation mismatch" }));
       return;
@@ -333,7 +336,7 @@ export const MESSAGES: Record<string, (ctx: MsgCtx, msg: any) => void> = {
   },
   "server-mod": ({ c, ws, now, expel }, msg) => {
     if (!isOperator(c.account)) {
-      ws.send(JSON.stringify({ type: "error", error: "server moderation is for this server's operators (SERVER_OPERATORS) — per-world /ban is the world owner's tool" }));
+      ws.send(JSON.stringify({ type: "error", error: "server moderation is for this server's operators (SERVER_OPERATORS) — per-world /ban is for any role with the ban power (moderators and owners by default)" }));
       return;
     }
     if (msg.type === "server-bans") {
