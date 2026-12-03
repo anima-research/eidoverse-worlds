@@ -6,7 +6,7 @@
 // still loading outliving a stand-up, a posture or a take_off, #298 a landed or knocked-down flight still owning the
 // body, #300 close or a dropped link leaving a wait to its timer; then the 2026-11-10 review's rows. A bare agent, no
 // world server: its tick is called by hand, 0.1 s a tick.
-import { tryUntil } from '../gate/wait.ts';
+import { until, tryUntil } from '../gate/wait.ts';
 import { suite } from '../gate/suite.ts';
 const { WorldAgent } = await import('../../mcpl/agent.ts');
 const { handleTool } = await import('../../mcpl/tools.ts');
@@ -282,16 +282,19 @@ const walkAloft = async (ag: any, y = 20, timeoutMs?: number) => {
 }
 {
   // #316 review: one deadline. A fall that spends most of the walk's time leaves the walk only the rest, not a fresh timeout.
-  const ag = bench();
-  const t0 = Date.now();
-  const { walk } = await walkAloft(ag, 20, 1000);
-  await new Promise((go) => setTimeout(go, 700));
-  await fallOut(ag);
-  const landedAt = Date.now() - t0;
-  await new Promise((go) => setTimeout(go, Math.max(0, 1350 - (Date.now() - t0))));
-  await turn();
-  check('a walk asked aloft with 1 s, landing at 0.7 s, is out of time by 1.35 s, not given 1 s more',
-    landedAt < 1000 && onGround(ag) && walk.r === false, `landed at ${landedAt} ms; walk ${walk.r} at ${Date.now() - t0} ms`);
+  const ag = bench(), realNow = Date.now, base = realNow();
+  let fell = 0;
+  Date.now = () => base + fell;
+  try {
+    const given: number[] = [], walkNow = ag.walkNow.bind(ag);
+    ag.walkNow = (x: number, z: number, run: boolean, ms: number, ...rest: unknown[]) => { given.push(ms); return walkNow(x, z, run, ms, ...rest); };
+    const { walk } = await walkAloft(ag, 20, 1000);
+    fell = 700;
+    await fallOut(ag);
+    await until('the walk answers', () => walk.r != null, { ms: 5000, step: 10 });
+    check('a walk asked aloft with 1 s, landing at 0.7 s, walks on with the 0.3 s left, not 1 s more',
+      onGround(ag) && walk.r === false && given.length === 1 && given[0] > 0 && given[0] <= 300, `walk ${walk.r}; time given after landing ${JSON.stringify(given)} ms`);
+  } finally { Date.now = realNow; }
 }
 {
   // bot r1 #9: a seat taking the body during the fall answers the walk with why, not as superseded by a walk or a stop.
@@ -413,22 +416,21 @@ console.log('\nreview 2026-11-10: every other way out ends the flight');
   check('a respawn answers a climb under way at once, and ends the flight', climb.r != null && /fell out of the world/.test(climb.r.text) && ag.flight == null, `${climb.r?.text ?? 'no answer'}; flight ${ag.flight?.phase ?? 'none'}`);
 }
 {
-  // #316 review: a swap to a wingless body mid-flight ends the flight (setAvatar); the body falls, and can't take off again.
+  // lead's ruling 11-12: a swap never ends a flight; flight is the world's grant plus physics, not appearance.
   const ag = bench();
   await ag.takeOff(); toAir(ag, 45); ag.flight.stamina = 1e6;
   const climb = answerOf(ag.climbTo(55));
   await tick(ag, 10);
+  const phase = ag.flight.phase;
   ag.loadBodyBones = async () => (ag.bodyBoneNames = ['Hip', 'Spine02', 'Head']);
   ag.setAvatar('commons/wingless.vrm');
   await turn();
-  const y0 = ag.pos.y;
   await tick(ag, 3);
-  check('a swap to a wingless body answers a climb under way at once, and ends the flight', climb.r != null && /change of body/.test(climb.r.text) && ag.flight == null,
-    `${climb.r?.text ?? 'no answer'}; flight ${ag.flight?.phase ?? 'none'}`);
-  check('...and the body falls from where it was', ag.flight == null && ag.pos.y < y0 && ag.pos.y > 30, `y ${ag.pos.y.toFixed(2)} (was ${y0.toFixed(2)})`);
-  await fallOut(ag, 400);
-  const r = await ag.takeOff();
-  check('...and once down the wingless body can\'t take off', onGround(ag) && !r.ok && ag.flight == null, `y ${ag.pos.y.toFixed(2)}; ${r.text}`);
+  check('a swap to a wingless body mid-flight keeps it flying, the climb under way unanswered and carrying on',
+    ag.flight != null && ag.flight.phase === phase && climb.r == null && ag.flight.course?.kind === 'climb', `${climb.r?.text ?? 'no answer'}; flight ${ag.flight?.phase ?? 'none'}`);
+  const y0 = ag.pos.y;
+  await tick(ag, 30);
+  check('...and the body stays up (a dropped flight would fall metres in 3 s)', ag.pos.y >= y0 - 0.5, `y ${y0.toFixed(2)} -> ${ag.pos.y.toFixed(2)}`);
 }
 {
   const RealWS = globalThis.WebSocket;

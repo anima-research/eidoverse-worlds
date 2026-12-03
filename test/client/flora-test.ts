@@ -90,25 +90,22 @@ console.log("\npreset + variety strokes (one verb, several strokes)");
   check("every stroke carries its own seed",
     new Set(mojave.map((s: any) => s.seed)).size === mojave.length);
 
-  const corn = presetStrokes({ species: "corn", width: 40, depth: 30 });
-  check("a corn field interleaves variants", corn.length === 5, String(corn.length));
-  check("every corn stroke is row-planted", corn.every((s: any) => s.rows?.stride === 5));
-  check("the strokes tile the row grid without collision",
-    new Set(corn.map((s: any) => s.rows.phase)).size === 5);
+  const fields: Record<string, any[]> = {};
+  for (const [species, n, width, depth] of [["corn", 5, 40, 30], ["sunflower", 3, 34, 26]] as const) {
+    const f = fields[species] = presetStrokes({ species, width, depth });
+    check(`A ${species} field is planted as ${n} interleaved variants.`, f.length === n, String(f.length));
+    check(`Every ${species} stroke is planted in every ${n === 3 ? "3rd" : `${n}th`} row.`, f.every((s: any) => s.rows?.stride === n), JSON.stringify(f.map((s: any) => s.rows?.stride)));
+    check(`The ${species} strokes fill the row grid without overlapping.`, new Set(f.map((s: any) => ((s.rows?.phase % n) + n) % n)).size === n);
+    check(`Each ${species} variant has its own seed.`, new Set(f.map((s: any) => s.seed)).size === n);
+  }
+  const corn = fields.corn, sun = fields.sunflower;
   check("one row in five is the opened-ear variant",
     corn.filter((s: any) => s.corn?.peel).length === 1);
-  check("corn variants differ by seed", new Set(corn.map((s: any) => s.seed)).size === 5);
 
   // an explicit stride means the caller is driving: don't second-guess them
   const explicit = presetStrokes({ species: "corn", rows: { spacing: 1, plant: 0.3, stride: 2, phase: 0 } });
   check("an explicit stride is left alone", explicit.length === 1);
 
-  const sun = presetStrokes({ species: "sunflower", width: 34, depth: 26 });
-  check("a sunflower field interleaves variants", sun.length === 3, String(sun.length));
-  check("every sunflower stroke is row-planted", sun.every((s: any) => s.rows?.stride === 3));
-  check("the strokes tile the row grid without collision",
-    new Set(sun.map((s: any) => s.rows.phase)).size === 3);
-  check("sunflower variants differ by seed", new Set(sun.map((s: any) => s.seed)).size === 3);
   check("the field shares ONE heading (they face the sun together)",
     new Set(sun.map((s: any) => s.heading)).size === 1 && sun[0].heading !== undefined);
   const sunExplicit = presetStrokes({ species: "sunflower", heading: 1.2 });

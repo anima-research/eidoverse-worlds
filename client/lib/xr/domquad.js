@@ -227,9 +227,10 @@ export function domQuadsDrag(handRay, press) {
   if (press.dragging && dPx) map.scrollAt?.(press.data.x, press.data.y, -dPx);
 }
 
-/** Trigger up: a press that never dragged is a click where it began. `cancel` (a grab took over) drops it. */
+/** Trigger up: a press that never dragged is a click where it began. `cancel` (a grab took over) drops it, and so does
+ *  a panel hidden meanwhile (B/Y, a close): a hidden button is not clicked. */
 export function domQuadsRelease(press, cancel = false) {
-  if (!press || cancel || press.dragging || !press.mesh.parent) return;
+  if (!press || cancel || press.dragging || !press.mesh.parent || !press.mesh.visible) return;
   const now = press.mesh.material.map?.elementAt?.(press.data.x, press.data.y);
   if (press.el && now !== press.el && !press.el.contains?.(now)) return;
   fire(press.mesh, press.data);

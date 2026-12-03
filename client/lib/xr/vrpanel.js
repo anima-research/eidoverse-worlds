@@ -61,7 +61,7 @@ export function initVRPanel() {
     const g = { ...currentGrade() };
     const grade = sliderTable([['saturation', ...GRADE_RANGE.saturation, 0.05], ['contrast', ...GRADE_RANGE.contrast, 0.02]], g, {
       set: (k, v) => { g[k] = v; Object.assign(g, setGrade({ [k]: v })); },
-      fmt: (k, v) => Number(v).toFixed(2), label: (k) => (k === 'saturation' ? 'panel sat' : 'panel contr'), nmW: '64px', vW: '34px',
+      fmt: (k, v) => Number(v).toFixed(2), label: (k) => (k === 'saturation' ? 'panel sat' : 'panel contr'), vW: '34px',
     });
     grade.el.title = 'VR panels only: how saturated and how contrasty the panels look in the headset. The desktop and your style colours are untouched.';
     body.appendChild(grade.el);

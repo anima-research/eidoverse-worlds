@@ -339,7 +339,7 @@ export function updateBuild() {
       reindexCollider(dragging.id); refreshOutline(); relayDrag();
     } else if (gesture === 'scale') {
       { const k = Math.exp((dragging.clientX - dragging.startX) * 0.006); const sc = lead.scale.copy(dragging.startScale).multiplyScalar(k); sc.set(...sc.toArray().map((v) => THREE.MathUtils.clamp(v, 0.1, 12))); }
-      reindexCollider(dragging.id); refreshOutline();
+      reindexCollider(dragging.id); refreshOutline(); relayDrag({ scale: true });
     } else if (dragging.vertical) {
       const fov = camera.fov * Math.PI / 180;
       const pxToWorld = (2 * dragging.depth * Math.tan(fov / 2)) / innerHeight;
@@ -395,13 +395,13 @@ function setWorldPosition(obj, w) {
   obj.position.copy(p.worldToLocal(w.clone()));
 }
 
-function relayDrag() {
+function relayDrag({ scale = false } = {}) {
   const now = performance.now();
   if (now - (dragging.lastSent ?? 0) < MM.RELAY_MS) return;
   dragging.lastSent = now;
   const o = entities.get(dragging.id); if (!o) return;
   const p = o.position; const q = o.quaternion;
-  sendDrag(dragging.id, [p.x, p.y, p.z], new THREE.Euler().setFromQuaternion(q, 'YXZ').y, [q.x, q.y, q.z, q.w]);
+  sendDrag(dragging.id, [p.x, p.y, p.z], new THREE.Euler().setFromQuaternion(q, 'YXZ').y, [q.x, q.y, q.z, q.w], scale ? { scale: o.scale.toArray() } : {});
 }
 
 const CLAIM_MS = MM.CLAIM_MS;
@@ -653,7 +653,7 @@ addEventListener('mouseup', () => {
     else Edits.putBack(dragging.gen, MM.idsOf(dragging.id, dragging.multi));
   }
   if (dragging?.multi) MM.end(dragging.multi);
-  else if (dragging?.armed) { const o = entities.get(dragging.id); if (o) sendDrag(dragging.id, o.position.toArray(), new THREE.Euler().setFromQuaternion(o.quaternion, 'YXZ').y, o.quaternion.toArray(), { end: true }); }
+  else if (dragging?.armed) { const o = entities.get(dragging.id); if (o) sendDrag(dragging.id, o.position.toArray(), new THREE.Euler().setFromQuaternion(o.quaternion, 'YXZ').y, o.quaternion.toArray(), { end: true, scale: o.scale.toArray() }); }
   dragging = null;
 });
 

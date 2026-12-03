@@ -48,6 +48,7 @@ for (const n of BROWSER) NEEDS[n] = "Chromium";
 // is 5x that, at least 180 s: a slow host gets room, a hung suite is still killed.
 const EXPECT: Record<string, number> = {
   "water-preview": 3, "seatlab-measure": 1,
+  "image-upload": 2, "audio-upload": 2, "xrpanels-contract": 0.5, "underwater-wire": 1, "captionbot": 6, "captionbot-cli": 25, "body-state-rigs": 1, "held-pose-parity": 3, "modclose-support": 3,   // gated by the ungated prune: one run alone on a 16-thread WSL2 host (12-02)
   "auth": 4, "sfu": 22, "sfu-verb-gate": 14, "keepalive": 15, "chatbridge": 15, "one-libvips": 22, "typing-relay": 42, "ragdoll-floor": 33, "door-cap-gate-live": 13, "heightmap-readiness": 6, "snap-settle": 5,   // gated by the #333 trim: one run on the proposal's host
   "agent-mesh-collision": 92, "kernel": 0.5, "hygiene": 0.4, "paths": 0.3, "shard": 1, "trig": 0.2, "laws": 0.3, "engine": 0.6, "nov1": 0.7, "vocab": 3.5, "nonumber": 1.4, "hostile": 0.3, "attack": 1.5,
   "determinism": 0.1,
@@ -60,10 +61,10 @@ const EXPECT: Record<string, number> = {
   "editcommit": 0.8, "hierarchy-commit": 0.6, "verbclasses": 0.0, "authority-layers": 0.0, "authority": 9.0,
   "ids": 1.4, "scars": 1.0, "r8": 0.9, "r9": 1.5, "r10": 1.7, "r11": 0.6, "names": 2.1, "parity": 5.4,
   "directory": 13, "keyhints": 0.0, "client": 60, "refusedjoin": 150, "upgrade": 70, "server": 40, "identity": 42,
-  "fork-reset": 6.0, "reset-race": 0.4, "txn": 0.8, "txn-mutants": 11, "scripts": 48, "scripting": 2, "grab": 3.8, "shove": 2.0, "shove-walker": 0.1, "own-names": 0.1, "rand": 0.3,
+  "fork-reset": 6.0, "fork-copy": 3.4, "reset-race": 0.4, "txn": 0.8, "txn-mutants": 11, "scripts": 48, "scripting": 2, "grab": 3.8, "shove": 2.0, "shove-walker": 0.1, "own-names": 0.1, "rand": 0.3,
   "agentshove": 165, "hands": 1.2, "reset": 1.7, "settle": 5.4, "disabled": 1.2, "histdiff": 0.3, "reachgate": 22,
   "consent": 0.0, "gates": 0.1, "consent-client": 0.2, "media-trust-tabs": 0.1, "confirmcenter": 0.5, "windows-guard": 0.5, "history-rows": 0.6, "scale": 125, "roles": 3.1, "access": 8.3, "batch2": 1.9,
-  "describe-particles": 1.1, "client-b2": 19, "water-cross": 60, "build": 1.5, "counter": 2.2, "build-client": 115, "shiplist": 1.7,   // build-client: 113 s measured standalone on this laptop, 2026-11-25 (load ~4; not the 10-18 reference host), 230 s inside a 16-shard gate (load ~60)
+  "describe-particles": 1.1, "client-b2": 19, "water-cross": 60, "render-real": 60, "build": 1.5, "counter": 2.2, "build-client": 115, "shiplist": 1.7,   // build-client: 113 s measured standalone on this laptop, 2026-11-25 (load ~4; not the 10-18 reference host), 230 s inside a 16-shard gate (load ~60)
   "shiplist-probe": 197, "agenttools": 20, "presence": 10, "modhole": 0.1, "xss-probe": 15, "pretrans": 2.8,
   "soundclock": 0.2, "eidomodel": 0.7, "party-probe": 48, "colour-picker": 8.1, "lock-strength": 10, "swim-lists": 10, "alias": 0.4, "navgrid": 64,
  "places": 130, "storey-walk": 1.5, "shape-attach": 0.7, "shape-physics": 0.7,
@@ -71,18 +72,19 @@ const EXPECT: Record<string, number> = {
   // measurement; e took 224 s in one local 16-shard gate (11-29). Re-measure the five on the reference host
   "shape-import": 0.4, "buildcheck": 18, "buildcheck-queue": 7.4, "buildcheck-route": 22, "client-tools": 202, "door-is-error": 280, "flight-exit": 3, "history-request": 0.3, "skystamp": 0.5, "normative": 0.2, "predict-pending": 0.5, "last-world": 0.6, "event-wire": 0.1, "setup": 3, "named-pose": 2.6, "net-send-shape": 1, "navgrid-rows": 6.3, "one-binding": 0.3, "blockers-mutants-a": 110, "blockers-mutants-b": 110, "blockers-mutants-c": 110, "blockers-mutants-d": 110, "blockers-mutants-e": 110, "screenshots": 9, "snapframe-render": 0.1, "anim-backpressure": 0.3,
   "remotes-lifecycle": 1,
+  "voicesfu-recovery": 0.3,
   "bodygate": 0.5,
   "vrm-license": 0.5,
   "anim-wire": 6,
   "lod-policy": 0.3, "lod-client": 20,
   "simmath": 1, "settled-pose": 0.5, "pose-provenance": 0.5,
-  "selfpose": 0.2, "ammodoll": 8.4, "armsolve": 0.2, "avatar-perf": 0.5, "body-shadow-gate": 0.3, "body-state-bundle": 0.2, "bodyscale": 0.7, "firstperson-plate": 0.5, "flight": 0.5, "plateanchor": 0.3, "pose-handler": 0.2, "poseclip-parity": 0.2, "posture-tiles": 0.5, "reach": 0.2, "reachwire": 0.2,
+  "selfpose": 0.2, "ammodoll": 8.4, "armsolve": 0.2, "avatar-perf": 0.5, "body-shadow-gate": 0.3, "body-state-bundle": 0.2, "bodyscale": 0.7, "firstperson-plate": 0.5, "flight": 0.5, "plateanchor": 0.3, "typing-pill": 0.4, "pose-handler": 0.2, "poseclip-parity": 0.2, "posture-tiles": 0.5, "reach": 0.2, "reachwire": 0.2,
   "glbperf-file": 0.3, "image-lie": 0.2, "ktx2-tf-purge": 0.3, "optimize-pump": 1.0, "variant-status": 0.2, "attention": 0.7, "chat-log": 0.2, "chat-resync-wire": 0.2, "components-inspector": 0.8, "edittheme": 0.3, "seats-store": 0.9, "forecast": 0.2, "captions": 0.2,
   "body-state": 8, "body-runtime": 0.5, "glb2vrm": 1, "replica-freeze": 0.5, "transmission": 0.5,
-  "actions": 0.2, "audioctx": 0.2, "author-wire": 0.2, "backend-choice": 0.2, "blank-part-uvs": 0.3, "blueprint": 1.2, "buoyancy": 0.2, "bus-events": 0.2, "component-needs": 0.6, "components-corpus": 0.2, "config-env": 0.2, "door-bone-list": 0.3, "door-media-whitelist": 0.2, "drag-q": 0.2, "dwell": 0.2, "fetchbytes": 0.5, "finger-curl": 0.2, "flora": 0.2, "fp-view": 0.2, "frames-resize": 0.2, "full-detail": 0.2, "headset-seen": 0.2, "heightmap-route": 1.2, "icons": 0.2, "idle-stall": 22.8, "lamp-skin": 0.3, "lamp-slot-policy": 0.5, "library-decode": 2.6, "lite-choice": 0.2, "locomotion-clip": 0.2, "look": 0.2, "mention-regex": 0.2, "mkconfig": 0.3, "motioneval": 0.2, "namereveal": 0.2, "native-login": 0.2, "particles-host": 0.2, "parts": 0.2, "put-settle": 0.2, "quadcolour": 1.1, "render-aside": 0.3, "render-health": 0.2, "renderer-join": 0.2, "selection": 0.2, "server-clock-readers": 0.2, "splash-lifecycle": 0.5, "structure-collider": 0.2, "structure-edit": 0.2, "structure-field": 0.2, "structure-route": 0.3, "structure-threshold": 0.3, "support": 0.3, "supportclass": 0.2, "terrainshape": 0.2, "token-registry": 0.2, "track-teleport": 0.2, "underwater-presence": 0.2,
-  "sfu-adapter": 0.5, "tts-fault": 0.5, "snapframe": 2, "sky-bakelock": 0.3, "sky-swapchain": 0.3, "gpulost": 0.3, "sfu-mic-intent-race": 0.3, "voicesfu-devtrack": 0.3, "sfu-mic-gated": 0.3, "ttsrow": 0.5, "mic-ptt": 7.2, "relay-decision": 0.2, "spoken-form": 0.2, "voice-wire": 2, "sky-lifecycle": 5.2,
+  "actions": 0.2, "audioctx": 0.2, "author-wire": 0.2, "backend-choice": 0.2, "blank-part-uvs": 0.3, "blueprint": 1.2, "buoyancy": 0.2, "bus-events": 0.2, "component-needs": 0.6, "components-corpus": 0.2, "config-env": 0.2, "door-bone-list": 0.3, "door-media-whitelist": 0.2, "drag-q": 0.2, "dwell": 0.2, "fetchbytes": 0.5, "finger-curl": 0.2, "flora": 0.2, "fp-view": 0.2, "frames-resize": 0.2, "full-detail": 0.2, "headset-seen": 0.2, "heightmap-route": 1.2, "icons": 0.2, "idle-stall": 22.8, "lamp-skin": 0.3, "avatar-lamp": 0.3, "render-real-verdict": 0.2, "lamp-slot-policy": 0.5, "library-decode": 2.6, "lite-choice": 0.2, "locomotion-clip": 0.2, "look": 0.2, "mention-regex": 0.2, "mkconfig": 0.3, "motioneval": 0.2, "namereveal": 0.2, "native-login": 0.2, "particles-host": 0.2, "parts": 0.2, "put-settle": 0.2, "quadcolour": 1.1, "render-aside": 0.3, "render-health": 0.2, "renderer-join": 0.2, "selection": 0.2, "server-clock-readers": 0.2, "splash-lifecycle": 0.5, "structure-collider": 0.2, "structure-edit": 0.2, "structure-field": 0.2, "structure-route": 0.3, "structure-threshold": 0.3, "support": 0.3, "supportclass": 0.2, "terrainshape": 0.2, "token-registry": 0.2, "track-teleport": 0.2, "underwater-presence": 0.2,
+  "sfu-adapter": 0.5, "tts-fault": 0.5, "snapframe": 2, "sky-bakelock": 0.3, "sky-swapchain": 0.3, "gpulost": 0.3, "sfu-mic-intent-race": 0.3, "voicesfu-devtrack": 0.3, "sfu-mic-gated": 0.3, "ttsrow": 0.5, "mic-ptt": 7.2, "relay-decision": 0.2, "spoken-form": 0.2, "voice-wire": 2, "sky-lifecycle": 0.2, "sky-domes": 0.1, "sky-bands": 0.0,
   "seatcore": 0.3, "dock": 2.5, "dropdown": 0.3, "settings-panels": 0.5, "bodies-wear": 1, "clickuse": 0.3, "perfscope": 0.5, "served-routes": 2.5, "tick": 1, "framebudget": 1, "draw-batches": 0.3, "shaderlang": 0.3, "shader-emit": 0.6, "instances": 0.3, "bodysim": 0.5, "scheduler": 0.3, "server-clock": 1.5, "route-shape": 1.2, "clientlog": 3.5, "lantern": 1, "gputime": 2.6, "euler": 0.3, "layers": 0.2, "other-body-pose": 6, "presence-session": 1.5, "chat-scrollback": 10.5,
-  "xr-entry-effects": 0.2, "xr-session-lifecycle": 0.2, "xrpanels": 0.3, "xrpass": 0.3, "xrpixelratio": 0.2, "xrpointer": 0.2, "xrshadow": 0.2, "voice-wire-mutation": 10.5, "voicesource-real": 0.2, "vrmheight": 0.6, "waterkind": 0.5, "wiring": 0.2, "worldentity": 1.4, "manifest": 0.2, "hierarchy": 17, "worn-name": 0.1, "voicebot": 3, "water-lifecycle": 1.8, "walk-support-lifecycle": 0.8, "worlds-route": 2.8,
+  "xr-entry-effects": 0.2, "xr-session-lifecycle": 0.2, "xrpanels": 0.3, "xrpass": 0.3, "xrpixelratio": 0.2, "xrpointer": 0.2, "xrshadow": 0.2, "voice-wire-mutation": 10.5, "voicesource-real": 0.2, "vrmheight": 0.6, "waterkind": 0.5, "wiring": 0.2, "worldentity": 1.4, "edit-tabs": 0.1, "manifest": 0.2, "hierarchy": 17, "worn-name": 0.1, "voicebot": 3, "water-lifecycle": 1.8, "walk-support-lifecycle": 0.8, "worlds-route": 2.8,
   "vrmic-exec": 0.5, "xr-nullfb": 0.3,
   "reexport-binding": 0.3, "schema-layers": 0.3, "picture-note": 0.3, "realized-lifecycle": 0.7, "components-wire": 1.2, "grass-quality": 0.3, "rebuild": 1,
   "skywatch": 1.3,
@@ -287,7 +289,7 @@ if (SUITES.some(([n]) => selected(n) && laneOf(n) === "browser")) {
 let LIBRARY: string | null = null, LIBRARY_HEAD: string | null = null;
 // suites outside the browser lane that read the asset library, read-only: knockdown's ragdoll needs a real rig (with none
 // it falls back to the canned slump, which is what its rows reject); scale's I4 walks two of its GLBs
-const READS_LIBRARY = new Set(["knockdown", "body-runtime", "scale"]);
+const READS_LIBRARY = new Set(["knockdown", "body-runtime", "scale", "poseclip-parity", "held-pose-parity", "body-state-rigs", "modclose-support"]);
 const METER_SUITES = new Set(["scale"]);
 if (SUITES.some(([n]) => selected(n) && (laneOf(n) === "browser" || READS_LIBRARY.has(n)))) {
   const want = process.env.EIDOVERSE_DIR;

@@ -148,11 +148,12 @@ function onChange(moved = false) {
   if (multi) MM.apply(multi, gizmoGesture(), controls.space === 'local' ? 'local' : 'world');
   bus.emit('selection-moved');   // the other selected things' boxes follow (panels.js)
   const now = performance.now();
-  if (now - lastSent >= MM.RELAY_MS) {
-    lastSent = now; const p = obj.position; const q = obj.quaternion;
-    // yaw for older peers (the heading), q for everyone who reads it
-    sendDrag(attachedId, [p.x, p.y, p.z], new THREE.Euler().setFromQuaternion(q, 'YXZ').y, [q.x, q.y, q.z, q.w]);
-  }
+  if (now - lastSent >= MM.RELAY_MS) { lastSent = now; streamPose(attachedId, obj); }
+}
+function streamPose(id, obj, end = false) {
+  const p = obj.position; const q = obj.quaternion;
+  // yaw for older peers (the heading), q for everyone who reads it
+  sendDrag(id, [p.x, p.y, p.z], new THREE.Euler().setFromQuaternion(q, 'YXZ').y, [q.x, q.y, q.z, q.w], { scale: obj.scale.toArray(), end });   // the scale tool's size too (G3-029)
 }
 function hotspots(box) {
   const [lo, hi] = box; const mid = [0, 1, 2].map((i) => (lo[i] + hi[i]) / 2); const out = [['centre', mid]];

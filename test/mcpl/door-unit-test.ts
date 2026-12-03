@@ -15,7 +15,7 @@ const ok = (c: boolean, what: string, got?: unknown) => { if (!c) { fails++; con
 for (const refused of [true, false]) {
   const ended: string[] = []; let asked: unknown = null;
   const ag: any = { name: "me", lastRefusal: null as any, animEnded: (why: string) => ended.push(why), knockDown: () => ended.push("(fell)"),
-    puppet: (to: string, p: unknown) => { asked = { to, p }; if (refused) ag.lastRefusal = { ts: Date.now(), text: "u-other said no" }; } };
+    puppet: (to: string, p: unknown) => { asked = { to, p }; if (refused) setTimeout(() => { ag.lastRefusal = { ts: Date.now(), text: "u-other said no" }; }, 0); } };
   const out: any = await handleTool({ agent: ag } as any, "anim", { ragdoll: true, target: "u-other" });
   ok(JSON.stringify(asked) === JSON.stringify({ to: "u-other", p: { ragdoll: true } }) && ended.length === 0 && !!out.isError === refused,
     `anim {ragdoll, target} ${refused ? "refused" : "passed on"}: your own anims go on`, { ended, out });
@@ -64,10 +64,10 @@ for (const why of ["superseded by a newer walk or a stop", "no route: the way th
 { const calls: string[] = [];
   const ag: any = { anims: [{ name: "dance", kind: "clip" }], clip: "dance", myOccupancy: null, target: null, heldPose: null,
     restClip: () => "sit", bodyModeNow: () => ag.bodyMode, stopAnims: async (w: unknown) => { calls.push(`stop:${w}:${ag.bodyMode}`); ag.anims = []; return ["dance"]; },
-    animEnded: (why: string) => calls.push(`ended:${why}`), knockDown: () => calls.push(`fell:${ag.bodyMode}`) };
-  await handleTool({ agent: ag } as any, "anim", { bodyMode: "sit", stop: true });
+    animEnded: (why: string) => calls.push(`ended:${why}`), knockDown: () => calls.push(`fell:${ag.bodyMode}`), withFoldRelease: (t: string) => t };
+  const stopOut: any = await handleTool({ agent: ag } as any, "anim", { bodyMode: "sit", stop: true });
   await handleTool({ agent: ag } as any, "anim", { bodyMode: "sit", ragdoll: true });
-  ok(ag.bodyMode === "sit" && calls.includes("stop:null:sit") && calls.includes("fell:sit"), "bodyMode with stop stops, and with ragdoll falls, each after the mode is declared", calls); }
+  ok(ag.bodyMode === "sit" && calls.includes("stop:null:sit") && calls.includes("fell:sit") && !stopOut.isError, "bodyMode with stop stops, and with ragdoll falls, each after the mode is declared", [calls, stopOut.content?.[0]?.text]); }
 
 // a held frame says what validation left out, as animate does
 { const ag: any = { anims: [], setPose: () => {}, animBegan: () => {}, animEnded: () => {} };
@@ -79,16 +79,16 @@ for (const dur of [2, undefined]) {
   const calls: string[] = [];
   const ag: any = { anims: [{ name: "live", kind: "track" }], endTrackLoop: (why: string) => calls.push(`end:${why}`), animate: () => calls.push("animate"),
     animBegan: () => calls.push("began") };
-  await handleTool({ agent: ag } as any, "anim", { tracks: { hips: [{ t: 0, q: [0, 0, 0, 1] }, { t: 1, q: [0, 0, 0, 1] }] }, mode: "loop", dur });
-  ok(dur ? calls.join(",") === "end:replaced,animate,began" : !calls.includes("end:replaced"),
-    dur ? "a new loop ends the earlier one first, then plays" : "a loop refused for want of dur leaves the earlier one playing", calls);
+  const out: any = await handleTool({ agent: ag } as any, "anim", { tracks: { hips: [{ t: 0, q: [0, 0, 0, 1] }, { t: 1, q: [0, 0, 0, 1] }] }, mode: "loop", dur });
+  ok(dur ? !out.isError && calls.join(",") === "end:replaced,animate,began" : out.isError && /needs dur/.test(out.content[0].text) && calls.length === 0,
+    dur ? "a new loop ends the earlier one first, then plays" : "a loop refused for want of dur leaves the earlier one playing", { calls, out });
 }
 // house 6340433633: the other refusal, a loop with dur but no usable track (every bone unknown), leaves it playing too
 { const calls: string[] = [];
   const ag: any = { anims: [{ name: "live", kind: "track" }], endTrackLoop: (why: string) => calls.push(`end:${why}`), animate: () => calls.push("animate"),
     animBegan: () => calls.push("began") };
-  await handleTool({ agent: ag } as any, "anim", { tracks: { notABone: [{ t: 0, q: [0, 0, 0, 1] }, { t: 1, q: [0, 0, 0, 1] }] }, mode: "loop", dur: 2 });
-  ok(!calls.includes("end:replaced"), "a loop refused for want of a usable track leaves the earlier one playing", calls); }
+  const out: any = await handleTool({ agent: ag } as any, "anim", { tracks: { notABone: [{ t: 0, q: [0, 0, 0, 1] }, { t: 1, q: [0, 0, 0, 1] }] }, mode: "loop", dur: 2 });
+  ok(out.isError && /no usable tracks/.test(out.content[0].text) && calls.length === 0, "a loop refused for want of a usable track leaves the earlier one playing", { calls, out }); }
 
 // house 6340433633: the replacement through the agent's own endTrackLoop (it was stubbed): the renderers are sent the
 // stop before the new loop, and only the tracks layer ends: a clip playing beside it goes on
@@ -246,23 +246,27 @@ for (const [status, err] of [["ran", false], ["nothing", false], ["would-run", f
 // a world server that takes the request and never answers: the door's read is bounded (tools.ts HTTP_READ_MS), and the
 // tool answers as a failed call instead of hanging the agent's turn
 { const { HTTP_READ_MS } = await import("../../mcpl/tools.ts"); const { pause } = await import("../gate/wait.ts");
-  let hits = 0; const asked = new Set<string>(); const hung = Bun.serve({ port: 0, fetch: (r) => { hits++; asked.add(new URL(r.url).pathname); return new Promise<Response>(() => {}); } });
-  const ag: any = { httpBase: `http://127.0.0.1:${hung.port}`, readHeaders: {} };
-  const t0 = Date.now();
-  const call = (name: string, args: any) => Promise.race([handleTool({ agent: ag } as any, name, args), pause(`the hang guard: past the read bound and its slack, ${name} hung`, HTTP_READ_MS + 5_000).then(() => "hung")]);
-  let slowHits = 0; const slow = Bun.serve({ port: 0, fetch: () => (slowHits++, new Response(new ReadableStream({ start(c) { c.enqueue(new TextEncoder().encode("{")); } }), { headers: { "content-type": "application/json" } })) });
-  const agSlow: any = { httpBase: `http://127.0.0.1:${slow.port}`, readHeaders: {}, world: "w" };
-  const measured = Promise.race([handleTool({ agent: agSlow } as any, "measure", { lib: "x.glb" }), pause("the hang guard: measure hung", HTTP_READ_MS + 5_000).then(() => "hung")]);
-  const [out, sheet, models, geomHung]: any[] = await Promise.all([call("set_avatar", { avatar: "x" }), call("library", { kind: "avatars" }), call("library", { kind: "models" }), call("measure", { lib: "y.glb" })]);
-  ok(Number.isFinite(HTTP_READ_MS) && out !== "hung" && out.isError && hits >= 1 && Date.now() - t0 >= HTTP_READ_MS - 500 && Date.now() - t0 < HTTP_READ_MS + 5_000, "a world server that never answers: set_avatar asks, waits out the read bound and fails, it doesn't hang", { out, hits, ms: Date.now() - t0 });
-  // the timeout is said in words, not as AbortSignal's bare "The operation timed out."
-  const said = (o: any) => o !== "hung" && o?.isError && /didn't send .* within \d+ s; calling again may work/.test(o.content?.[0]?.text ?? "") && !/operation timed out/i.test(o.content?.[0]?.text ?? "");
-  ok(said(out) && said(sheet) && said(models), "…and set_avatar and the library's sheets say the server didn't answer in time, and that a retry may work", [out, sheet, models].map((o) => o?.content?.[0]?.text ?? o));
-  ok(said(geomHung), "…and measure, when /geom sends no headers at all, says the same (not the bare timeout message)", geomHung?.content?.[0]?.text ?? geomHung);
-  ok(asked.has("/avatars") && asked.has("/library-models") && asked.has("/geom"), "…each of those reads reached the hung server (none timed out before asking)", [...asked]);
-  const m: any = await measured;
-  ok(said(m) && slowHits >= 1 && /^measure: nothing was measured/.test(m.content[0].text), "…and measure, whose answer's body stalls after the headers (the server sent them), says the server didn't send it in time (not 'isn't geometry')", m?.content?.[0]?.text ?? m);
-  hung.stop(true); slow.stop(true); }
+  const bounds: number[] = [], timeout = AbortSignal.timeout;
+  AbortSignal.timeout = (ms: number) => { bounds.push(ms); return timeout.call(AbortSignal, ms); };
+  try {
+    let hits = 0; const asked = new Set<string>(); const hung = Bun.serve({ port: 0, idleTimeout: 0, fetch: (r) => { hits++; asked.add(new URL(r.url).pathname); return new Promise<Response>(() => {}); } });
+    const ag: any = { httpBase: `http://127.0.0.1:${hung.port}`, readHeaders: {} };
+    const t0 = performance.now();
+    const call = (name: string, args: any) => Promise.race([handleTool({ agent: ag } as any, name, args), pause(`the hang guard: three read bounds, ${name} hung`, 3 * HTTP_READ_MS).then(() => "hung")]);
+    let slowHits = 0; const slow = Bun.serve({ port: 0, idleTimeout: 0, fetch: () => (slowHits++, new Response(new ReadableStream({ start(c) { c.enqueue(new TextEncoder().encode("{")); } }), { headers: { "content-type": "application/json" } })) });
+    const agSlow: any = { httpBase: `http://127.0.0.1:${slow.port}`, readHeaders: {}, world: "w" };
+    const measured = Promise.race([handleTool({ agent: agSlow } as any, "measure", { lib: "x.glb" }), pause("the hang guard: three read bounds, measure hung", 3 * HTTP_READ_MS).then(() => "hung")]);
+    const [out, sheet, models, geomHung]: any[] = await Promise.all([call("set_avatar", { avatar: "x" }), call("library", { kind: "avatars" }), call("library", { kind: "models" }), call("measure", { lib: "y.glb" })]);
+    ok(Number.isFinite(HTTP_READ_MS) && out !== "hung" && out.isError && hits >= 1 && performance.now() - t0 >= HTTP_READ_MS - 500 && bounds.length >= 4 && bounds.every((ms) => ms === HTTP_READ_MS), "a world server that never answers: set_avatar asks, waits out the read bound and fails, it doesn't hang", { out, hits, ms: performance.now() - t0, bounds });
+    // the timeout is said in words, not as AbortSignal's bare "The operation timed out."
+    const said = (o: any) => o !== "hung" && o?.isError && /didn't send .* within \d+ s; calling again may work/.test(o.content?.[0]?.text ?? "") && !/operation timed out/i.test(o.content?.[0]?.text ?? "");
+    ok(said(out) && said(sheet) && said(models), "…and set_avatar and the library's sheets say the server didn't answer in time, and that a retry may work", [out, sheet, models].map((o) => o?.content?.[0]?.text ?? o));
+    ok(said(geomHung), "…and measure, when /geom sends no headers at all, says the same (not the bare timeout message)", geomHung?.content?.[0]?.text ?? geomHung);
+    ok(asked.has("/avatars") && asked.has("/library-models") && asked.has("/geom"), "…each of those reads reached the hung server (none timed out before asking)", [...asked]);
+    const m: any = await measured;
+    ok(said(m) && slowHits >= 1 && /^measure: nothing was measured/.test(m.content[0].text), "…and measure, whose answer's body stalls after the headers (the server sent them), says the server didn't send it in time (not 'isn't geometry')", m?.content?.[0]?.text ?? m);
+    hung.stop(true); slow.stop(true);
+  } finally { AbortSignal.timeout = timeout; } }
 
 // worlds: a list whose body stalls after the headers, or isn't JSON, is said as such (G2-063), not
 // as the bare timeout or parse error the generic catch would pass on

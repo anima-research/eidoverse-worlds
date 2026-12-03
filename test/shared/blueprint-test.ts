@@ -86,8 +86,9 @@ let HV = '';   // the record's hash, "sha256:<hex>"
   const W2 = scratchWorld('blueprint');
   const c4 = W2.call('create', { from: HV });
   check('a record that isn\'t one of THIS world\'s blueprints is refused (publish it here first)', c4.ok === false && ['not-published', 'not-found'].includes(c4.refused?.code), J(c4));
+  const bulbId = partOf(E(), 'lamp-1', 'bulb');
   const u = W.call('undo', {}, 'bld');
-  check('one undo (the door\'s, of the create) takes the whole copy away', u.ok && !E()['lamp-1'] && !E()[partOf(E(), 'lamp-1', 'bulb')] && !!E().lamp, J([u.refused, Object.keys(E())]));
+  check('one undo (the door\'s, of the create) takes the whole copy away', u.ok && !!bulbId && !E()['lamp-1'] && !E()[bulbId] && !!E().lamp, J([u.refused, bulbId, Object.keys(E())]));
   // a copy edited for itself is just a thing (the link stays): editing it never touches the record or other copies
   W.call('create', { id: 'lamp-2', from: HV, at: { pos: [0, 0, 0] } }, 'bld');
   W.call('create', { id: 'lamp-3', from: HV, at: { pos: [2, 0, 0] } }, 'bld');

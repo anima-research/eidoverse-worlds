@@ -62,7 +62,8 @@ await tryRow('PV', () => {
   const P = COMPONENTS.pivot;
   check('PV1 pivot registers {pos: vec3}: metres, own frame, ±1e4, and what absence means (its origin)', JSON.stringify(P.fields) === '{"pos":"vec3"}' && P.units?.pos === 'm' && P.ranges?.pos?.max === 1e4 && /origin/.test(P.absentMeans?.pos ?? '') && /origin/.test(pinOf().pivot.absentMeans?.pos ?? ''), P);
   const W = scratchWorld('w2p-pivot').seed({ gate: { model: 'crate', pos: [0, 0, 0] } });
-  check('PV2 the door still takes {pos} and refuses anything else', W.call('set', { id: 'gate', component: 'pivot', value: { pos: [0.5, 0, 0] } }).ok && code(W.call('set', { id: 'gate', component: 'pivot', value: { pos: [0, 0, 0], q: [0, 0, 0, 1] } })) !== 'ok');
+  { const extra = W.call('set', { id: 'gate', component: 'pivot', value: { pos: [0, 0, 0], q: [0, 0, 0, 1] } });
+    check('PV2 the door still takes {pos} and refuses anything else', W.call('set', { id: 'gate', component: 'pivot', value: { pos: [0.5, 0, 0] } }).ok && code(extra) === 'shape' && /must be \{pos: \[x,y,z\]\}/.test(extra.refused?.reason ?? ''), extra.refused); }
 });
 
 // ===================================================================== motion: trims, readings into the registry, one hinge

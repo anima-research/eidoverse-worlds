@@ -52,7 +52,7 @@ export function revertPose(id, only = null) {   // only: the pose's properties t
   if (only && only.every((k) => k === 'mesh')) return;   // the geometry alone: nothing moved, so no sample
   const o = entities.get(id); if (!o) return;
   const q = o.quaternion; const yaw = Math.atan2(2 * (q.w * q.y + q.x * q.z), 1 - 2 * (q.x * q.x + q.y * q.y));
-  sendDrag(id, [o.position.x, o.position.y, o.position.z], yaw, [q.x, q.y, q.z, q.w], { end: true });
+  sendDrag(id, [o.position.x, o.position.y, o.position.z], yaw, [q.x, q.y, q.z, q.w], { end: true, scale: o.scale.toArray() });   // a scale drag streams size (G3-029)
 }
 
 // ---- whose answer may put a thing back: Figma's multiplayer rule ----

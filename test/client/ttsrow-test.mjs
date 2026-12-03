@@ -1,5 +1,6 @@
-// ttsrow-test: the audio panel's TTS section, executed headlessly (client/lib/audio/ttsrow.js + ttslist.js, tts.js, micstate.js
-// shipped). Stubbed: the browser's file pickers, net.js, and the voice store / engine modules behind a dynamic import.
+// ttsrow-test: the audio panel's TTS section, executed headlessly (client/lib/audio/ttsrow.js + ttslist.js, tts.js, micstate.js,
+// voiceengines.js and engine-piper.js's file matching shipped). Stubbed: the browser's file pickers and storage, net.js,
+// the voice store, and the Piper engine's load.
 //   bun test/client/ttsrow-test.mjs
 import { fileURLToPath } from 'node:url';
 import { GlobalRegistrator } from '@happy-dom/global-registrator';
@@ -27,20 +28,23 @@ mock.module(M('audio/voicestore.js'), () => ({
   rememberVoice: async (id, name) => { voices.push({ id, name }); },
   forgetVoice: async (id) => { voices = voices.filter((v) => v.id !== id); },
 }));
-mock.module(M('audio/voiceengines.js'), () => ({
-  matchEngine: (files) => files.some((f) => /\.onnx$/.test(f.name)) && files.some((f) => /\.json$/.test(f.name)),
-  loadFromFiles: async (files, onProgress) => {
-    loaded.push(files.map((f) => f.name).join('+'));
-    report = onProgress;
-    if (gate) await gate.promise;
-    if (loadFails) throw new Error('engine refused');
-    tts.setTtsSource(async () => ({ pcm: new Int16Array(1), sampleRate: 22050 }), files[0].name.replace(/\.onnx$/, ''));
-  },
-}));
-mock.module(M('audio/engines.js'), () => ({}));
+// Piper registers only where the page has WebAssembly and an origin-private file system (engine-piper.js supported)
+Object.defineProperty(navigator, 'storage', { configurable: true, value: { getDirectory: async () => { throw new Error('no OPFS in this test'); } } });
 mock.module(M('audio/browservoice.js'), () => ({ setEndpointVoice: async () => {} }));
 
 tts = await import('../../client/lib/audio/tts.js');
+// the shipped engine registry and Piper's own file matching; only the load (the runtime, the OPFS copy) is replaced
+const engines = await import('../../client/lib/audio/voiceengines.js');
+await import('../../client/lib/audio/engines.js');
+const piper = engines.matchEngine([new File(['m'], 'p.onnx'), new File(['{}'], 'p.onnx.json')]);
+engines.registerEngine({ ...piper, load: async (files, onProgress) => {
+  loaded.push(files.map((f) => f.name).join('+'));
+  report = onProgress;
+  if (gate) await gate.promise;
+  if (loadFails) throw new Error('engine refused');
+  tts.setTtsSource(async () => ({ pcm: new Int16Array(1), sampleRate: 22050 }), files[0].name.replace(/\.onnx$/, ''));
+  return {};
+} });
 const { bus } = await import('../../client/lib/base.js');
 const { ttsSection } = await import('../../client/lib/audio/ttsrow.js');
 const { lastWhy } = await import('../../client/lib/debuglog.js');
@@ -67,6 +71,7 @@ const reset = async ({ list = [], source = false, enabled = false, mic = false }
 
 ttsSection(host);
 await flush();
+t('Setup: the shipped engine registry matches a .onnx file and its .onnx.json file to Piper.', piper?.id === 'piper', String(piper?.id));
 t('first paint of an empty list draws the pane and the add-verbs', !!host.querySelector('.vl-pane') && host.querySelectorAll('.vl-add').length === 2);
 
 // ── the header: what it says and whether it greys; a live mic outranks TTS and is SAID ──
@@ -153,6 +158,19 @@ for (const [name, st, wantNote, wantDim] of [
   t('list: rows expected but none carry data-id → rebuilt with the rows', rows().map((r) => r.dataset.id).join() === 'x' && host.querySelector('.vl-pane') !== pane);
   t('list: …and the rebuild says so, not "empty list"', /no data-id rows, but 1 item/.test(String(lastWhy('tts-list'))), String(lastWhy('tts-list')));
 }
+{ // an empty list gains a loading row (a first voice importing) and loses it again: neither repaint is "in place"
+  const { renderVoiceList } = await import(M('audio/ttslist.js'));
+  const el = document.createElement('div'); document.body.append(el);
+  const draw = (loading) => renderVoiceList(el, { items: [], selected: null, on: {}, loading });
+  draw(null);
+  const pane = el.querySelector('.vl-pane');
+  draw({ id: 'file:first', name: 'first', since: Date.now() });
+  t('When an empty voice list starts loading a voice, the loading row appears.', !!el.querySelector('.vl-loading') && el.querySelector('.vl-loading .vl-name')?.textContent === 'first' && el.querySelector('.vl-pane') !== pane,
+    String(lastWhy('tts-list')));
+  draw(null);
+  t('When the load ends and the list is still empty, the loading row goes away.', !el.querySelector('.vl-loading'), String(lastWhy('tts-list')));
+  el.remove();
+}
 
 // ── adding a file: the matching FILE is asked for first; the folder only after a decline; a pending row resumes ──
 {
@@ -177,6 +195,16 @@ for (const [name, st, wantNote, wantDim] of [
   answers = [[handle('piper.onnx.json')]];
   row('__pending').click(); await flush(12);
   t('select __pending resumes the import whatever the enable state', calls.join() === 'file' && loaded.at(-1) === 'piper.onnx+piper.onnx.json', `${calls} / ${loaded}`);
+  // a .json first, then a resume pick with no model in it: Piper does not recognise the pair, so nothing loads
+  calls.length = 0; voices = [];
+  await reset({});
+  answers = [[handle('cfg.onnx.json')], null];
+  add().click(); await flush(12);
+  const loads = loaded.length;
+  answers = [[handle('notes.txt')]];
+  row('__pending').click(); await flush(12);
+  t('A .json file is pending, and then you pick a file that Piper does not recognise. Nothing loads, and the panel asks you again.', loaded.length === loads && /that was not a \.onnx — try again/.test(note()) && !!row('__pending'),
+    `loads ${loads} → ${loaded.length}, note="${note()}"`);
 }
 
 { // a loading row's clock ticks on its own (it was cleared on its first tick, run before the row was in the page)
@@ -205,6 +233,84 @@ for (const [name, st, wantNote, wantDim] of [
   const at = shown(); await pause('one of the clock\'s 1 s ticks, which repainted the old status', 1_300); const later = shown();
   t('progress: the engine\'s text stays on the loading row past a clock tick (the clock may add its seconds)', at.startsWith(progress) && later.startsWith(progress), JSON.stringify({ at, later }));
   report = null; gate.resolve(); await flush(12);
+}
+
+{ // G2-040: an earlier failure's clear timer must not wipe a newer load's loading row
+  const handle = (name) => ({ getFile: async () => new File(['x'], name) });
+  let answers = [];
+  window.showOpenFilePicker = async () => answers.shift() ?? null;
+  await reset({ list: ['w1'] });
+  loadFails = true;
+  answers = [[handle('bad.onnx'), handle('bad.onnx.json')]];
+  host.querySelector('.vl-add').click(); await flush(12);
+  loadFails = false;
+  gate = deferred();
+  const pending = tick(true); await flush(10);
+  t('timer setup: the newer load shows its loading row, not the old error', !!host.querySelector('.vl-loading') && /^loading w1/.test(note()), `note="${note()}"`);
+  report?.({ text: 'warming w1' }); await flush();
+  await pause('the failed import\'s 3 s clear timer', 3_200); await flush();
+  t('timer: the old failure\'s timer leaves the newer load\'s row and progress note alone', (host.querySelector('.vl-loading .vl-note')?.textContent ?? '').startsWith('warming w1') && /^(loading w1|warming w1)/.test(note()), `row note="${host.querySelector('.vl-loading .vl-note')?.textContent}" head="${note()}"`);
+  gate.resolve(); await pending; await flush(10);
+}
+
+{ // G2-040: a failed pick's clear timer must not wipe an import that started after it
+  const handle = (name) => ({ getFile: async () => new File(['x'], name) });
+  let answers = [];
+  window.showOpenFilePicker = async () => answers.shift() ?? null;
+  await reset({ list: ['p1'] });
+  loadFails = true;
+  await tick(true); await flush(10);
+  loadFails = false;
+  gate = deferred();
+  answers = [[handle('imp.onnx'), handle('imp.onnx.json')]];
+  host.querySelector('.vl-add').click(); await flush(12);
+  report?.({ text: 'warming imp' }); await flush();
+  await pause('the failed pick\'s 2.5 s clear timer', 2_700); await flush();
+  const rowNote = host.querySelector('.vl-loading .vl-note')?.textContent ?? '(no row)';
+  t('timer: a failed pick\'s timer leaves a later import\'s progress alone', rowNote.startsWith('warming imp'), `row note="${rowNote}"`);
+  gate.resolve(); await flush(12);
+}
+
+{ // G2-040 (bot #391 19): nor may it wipe an add that is waiting on its matching-file picker, a status no load started
+  const handle = (name) => ({ getFile: async () => new File(['x'], name) });
+  let second = null;
+  const answers = [[handle('lone.onnx')], new Promise((r) => { second = r; })];   // the matching-file pick stays open
+  window.showOpenFilePicker = async () => answers.shift() ?? null;
+  window.showDirectoryPicker = async () => { throw Object.assign(new Error('declined'), { name: 'AbortError' }); };
+  await reset({ list: ['q1'] });
+  loadFails = true;
+  await tick(true); await flush(10);   // a failed pick: its 2.5 s clear timer starts
+  loadFails = false;
+  host.querySelector('.vl-add').click(); await flush(12);
+  const asked = note();
+  await pause('the failed pick\'s 2.5 s clear timer', 2_700); await flush();
+  t('timer: a failed pick\'s timer leaves an add\'s "now pick the matching" instruction alone', /now pick the matching/.test(asked) && note() === asked, JSON.stringify({ asked, now: note() }));
+  second(null); await flush(12);
+}
+
+{ // bot 4 of cad74b399's review: a failed resume's clear timer must not wipe the next resume's "try again". The timer is
+  // held and run by hand once the newer status is up, so the order is fixed
+  const handle = (name) => ({ getFile: async () => new File(['x'], name) });
+  let answers = [];
+  window.showOpenFilePicker = async () => answers.shift() ?? null;
+  window.showDirectoryPicker = async () => { throw Object.assign(new Error('declined'), { name: 'AbortError' }); };
+  await reset({});
+  answers = [[handle('r.onnx.json')], null];
+  host.querySelector('.vl-add').click(); await flush(12);
+  const held = [], realSetTimeout = globalThis.setTimeout;
+  globalThis.setTimeout = (fn, ms, ...a) => (ms === 3000 ? (held.push(fn), 0) : realSetTimeout(fn, ms, ...a));
+  try {
+    loadFails = true; answers = [[handle('r.onnx')]];
+    row('__pending').click(); await flush(12);
+    loadFails = false;
+    const failed = note();
+    answers = [[handle('notes.txt')]];
+    row('__pending').click(); await flush(12);
+    const asked = note();
+    for (const f of held.splice(0)) f(); await flush();
+    t('resume: a failed resume\'s clear timer leaves the next resume\'s "try again" alone',
+      /engine refused/.test(failed) && /that was not a \.onnx — try again/.test(asked) && note() === asked, JSON.stringify({ failed, asked, now: note() }));
+  } finally { globalThis.setTimeout = realSetTimeout; }
 }
 
 console.log(`\n${ok} ok, ${bad} failed`);

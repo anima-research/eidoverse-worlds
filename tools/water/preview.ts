@@ -13,14 +13,15 @@ const engine=resolve(import.meta.dir,'../..'),scratch=mkdtempSync(join(tmpdir(),
 mkdirSync(join(scratch,'worlds'),{recursive:true});
 mkdirSync(join(scratch,'opt'),{recursive:true});
 for(const f of manifest.files){const dest=join(scratch,'opt',f.path);mkdirSync(dirname(dest),{recursive:true});copyFileSync(join(bundle,f.file),dest);}
-const env={...process.env,HOST:'127.0.0.1',PORT:port,WORLDS_DIR:join(scratch,'worlds'),OPT_DIR:join(scratch,'opt'),RELAY_STATE_DIR:join(scratch,'opt'),
+const nonce=crypto.randomUUID();
+const env={...process.env,EIDO_BOOT_NONCE:nonce,HOST:'127.0.0.1',PORT:port,WORLDS_DIR:join(scratch,'worlds'),OPT_DIR:join(scratch,'opt'),RELAY_STATE_DIR:join(scratch,'opt'),
  SESSIONS_PATH:join(scratch,'sessions.json'),SKIP_OPT_SWEEP:'1',OPT_MEM_BUDGET_MB:'64',JOIN_TOKEN:'',SERVER_OPERATORS:'',TRUST_NAMES:'1',RECORD_FRAMES:'0'};
 const found=Bun.spawnSync([process.execPath,'tools/world.ts','found','water-preview','--owner','water-author'],{cwd:engine,env});
 if(found.exitCode!==0)throw Error(`found failed: ${found.stderr.toString().slice(-400)}`);
 const server=Bun.spawn([process.execPath,'server/server.ts'],{cwd:engine,env,stdout:'inherit',stderr:'inherit'});
 for(const signal of ['SIGINT','SIGTERM'] as const)process.on(signal,()=>server.kill(signal));
-let up=false;for(let i=0;i<100&&!up;i++){await Bun.sleep(150);try{up=(await fetch(`http://127.0.0.1:${port}/version`,{signal:AbortSignal.timeout(800)})).ok;}catch{}}
-if(!up){server.kill();throw Error('the preview server did not come up');}
+let up=false;for(let i=0;i<100&&!up;i++){await Bun.sleep(150);try{up=(await (await fetch(`http://127.0.0.1:${port}/version`,{signal:AbortSignal.timeout(800)})).json()).nonce===nonce;}catch{}}
+if(!up){server.kill();throw Error(`No server answered with this preview's nonce on port ${port}, so another process may hold that port.`);}
 const ws=new WebSocket(`ws://127.0.0.1:${port}/ws`);
 const reply:any=await new Promise((res,rej)=>{
  const timer=setTimeout(()=>rej(Error('no reply in 30 s')),30000);

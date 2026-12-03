@@ -49,6 +49,9 @@ const RATE_WINDOW_SEC = envNumber("RATE_WINDOW_SEC", 10, (n) => n > 0);
 const RATE_KIB = envNumber("RATE_KIB", 2048, (n) => n > 0);
 const ANON_RATE_KIB = envNumber("ANON_RATE_KIB", 32, (n) => n > 0);
 export const RATE_POLICY = { n: ACT_RATE, says: SAY_RATE, ms: RATE_WINDOW_SEC * 1000, bytes: RATE_KIB * 1024, anonBytes: ANON_RATE_KIB * 1024 };
+/** The largest world a fork copies, by its state as JSON (server/worldlog.ts forkWorld); a bigger one is refused before
+ *  anything is copied. A fork isn't charged to the forker's live rate, so this is what bounds it. */
+export const FORK_MAX_BYTES = envNumber("FORK_MAX_MB", 32, (n) => n > 0) * 1_000_000;
 /** All messages per client per second: 15 Hz of pose plus verbs plus slack; a token bucket with two seconds of burst (server/msgrate.ts). */
 export const MSG_RATE = envNumber("MSG_RATE", 60, (n) => n >= 1);
 /** Joins one connection may make: JOIN_BURST at once, then JOIN_RATE a second (travel is a join; a person changes world

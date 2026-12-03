@@ -59,22 +59,28 @@ check("and leaves a re-assert's worth of margin over it", TYPING_OVERDUE_MS - 70
 }
 
 {
-  // a refreshing host keeps the relay up through a window ten refresh intervals wide: only a missed refresh can end it
+  // a refreshing host keeps the relay up through a window ten refresh intervals wide: only a missed refresh can end it.
+  // The relay's clock is the host's: each step moves it one refresh on, waits for the relay's own timer to run, refreshes
   const WIDE = 1000, REFRESH = 100;
-  const r = new TypingRelay(REASSERT, WIDE), b = body();
-  r.start(b);
-  let lapsed = false;
-  const end = performance.now() + WIDE * 1.5;
-  while (performance.now() < end) {
-    await pause("the host's refresh interval", REFRESH);
-    if (!r.active) lapsed = true;
+  let t = 0, timers = 0;
+  const realSetInterval = globalThis.setInterval;
+  globalThis.setInterval = ((...a: Parameters<typeof setInterval>) => { timers++; return realSetInterval(...a); }) as typeof setInterval;
+  const r = new TypingRelay(REASSERT, WIDE, () => t), b = body();
+  let lapsed = false, ran = true, steps = 0;
+  try {
     r.start(b);
+    for (; t < WIDE * 1.5; steps++) {
+      t += REFRESH;
+      const before = b.signals;
+      if (!(ran = await came("the relay's timer runs", () => b.signals > before || !r.active, DEADLINE))) break;
+      if (!r.active) lapsed = true;
+      r.start(b);
+    }
+  } finally {
+    globalThis.setInterval = realSetInterval;
   }
-  check("a host that keeps refreshing keeps it up past the overdue window, without a lapse", !lapsed);
-  // one signal per start and one re-assert timer: a second timer would add a timer's worth of signals per refresh
-  const ms = WIDE * 1.5;
-  const expected = ms / REASSERT + ms / REFRESH + 1;
-  check("a start while it runs adds no second timer", b.signals <= expected * 1.3, `signals=${b.signals}, expected about ${expected}`);
+  check("a host that keeps refreshing keeps it up past the overdue window, without a lapse", ran && !lapsed && steps === 15, ran ? `lapsed ${lapsed} after ${steps} refreshes` : `the relay's timer didn't run after refresh ${steps + 1}`);
+  check("a start while it runs adds no second timer", timers === 1, `timers=${timers}`);
   r.stop();
 }
 

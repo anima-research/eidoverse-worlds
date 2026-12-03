@@ -75,10 +75,6 @@ export function noteReachEvents(r, pose) {
   r.lastReachEvt = bag;
 }
 
-export function dropRemoteReach(r) {
-  if (r.lastReach) for (const limb of Object.keys(r.lastReach)) r.avatar?.clearReach(limb);
-  r.lastReach = undefined;
-}
 
 let myBag = null;
 
