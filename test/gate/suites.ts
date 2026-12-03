@@ -263,6 +263,7 @@ export const SUITES: [string, string, number][] = [ // name, file, tail lines to
   ["consent-client", "client/consent-client-test.ts", 1], // R 10-28: the browser's gates and lists land at the authority, old localStorage keys migrate never wider, a failed sync is heard and retried
   ["media-trust-tabs", "client/media-trust-tabs-test.ts", 1], // bot #141: an untrusted-links revoke in one tab reaches the others (storage event → media:trust)
   ["confirmcenter", "client/confirmcenter-test.ts", 1], // bot #213: an interrupting ask answers the open centre card with ITS cancel (false / null / its own)
+  ["voiceconsent", "client/voiceconsent-test.mjs", 1], // speech-to-text consent: one withdrawn in another tab is withdrawn here (the recognizer told)
   ["rolespanels-access", "client/rolespanels-access-test.ts", 1], // 333-cm a1/a2: a two-write door is one {requests} batch; the newcomer warning reads default-role.can
   ["groundpanel", "client/groundpanel-test.ts", 1], // 333-cm a6/a7: grow never sends a delete; a palette missing a grass dial says so instead of throwing
   ["editquad", "client/editquad-test.ts", 1], // 333-cm a9: the edit quad offers a padlock only where the viewer may lift it (r.lockable), and faces a range as the desktop does
@@ -315,6 +316,7 @@ export const SUITES: [string, string, number][] = [ // name, file, tail lines to
   ["colour-picker-dom", "client/colour-picker-test.ts", 1], // the colour field is a picker of solid cells a headset quad can click: its cells, hex, recents and open/close (happy-dom)
   ["vrmic-exec", "client/vrmic-exec-test.mjs", 1], // vrmic.js's effects on a fake clock: the mic ask never blocks entering VR; a promise made in VR is kept after it
   ["xr-nullfb", "client/xr-nullfb-test.mjs", 1], // xr_nullfb.js on a fake renderer: installs only for a null-framebuffer (emulated) session, once, never on hardware
+  ["xr-confirm", "client/xr-confirm-probe.mjs", 1], // #359: the house's questions in a headset ride the ask quad (consent kept only as a press; the real callers), and the desk card keeps its keys and its turn; two browsers, the rest of the matrix is test/labs/xr-confirm.lab.mjs. On Windows without WebGL 2 every row is n/a (optional); on any other OS a missing WebGL 2 context fails row H0
   ["alias", "mcpl/alias-test.ts", 1], // an old tool name is an old tool: exactly the unknown-tool (Mica 11-05); folded/removed tools name what does it now
   ["tool-replies", "mcpl/tool-replies-test.ts", 1], // what the agent's tools and body say and send (pure; #53 shortens the 8 s timeout, pinned)
   // socketteer's pathfinding stack (#235/#236/#239/#241, merged into the protocol 10-15): its own suites, as it ships them
@@ -514,6 +516,8 @@ export const SUITES: [string, string, number][] = [ // name, file, tail lines to
   ["geom-retry", "mcpl/geom-retry-test.ts", 1], // an agent's support sync that meets /geom's 429 asks again on a timer, backing off (a join replay is when the limit is met), and not for a thing removed meanwhile
   ["gz-stall", "server/gz-stall-test.ts", 1], // a body over GZIP_MAX_MB (32) is served uncompressed, by design: gzip runs on the serving thread (the cold review's 2.4 s stalls at 128)
   ["gpu-noise", "harness/gpu-noise-test.ts", 1], // test/harness/gpu-noise.ts: the two headless GPU noise texts dropped only when the page says its GPU is gone; every other text kept; a page that can't answer is live (#380)
+  ["xr-headset-entry", "client/xr-headset-entry-test.mjs", 1], // Chrome on Windows: on desktop the classic XRWebGLLayer, by the UA test alone (a standalone headset keeps three's projection layer); "no headset" at 10 s of poseless frames (each counts its gap, at most 250 ms; none while the session is hidden), or by a 25 s backstop when no frame comes
+  ["xr-headset-entry-probe", "client/xr-headset-entry-probe.mjs", 1], // …bound in a real browser, one session (IWER, the real visor and enterVR): a Windows UA gets the classic layer, and no pose ever is ended as no-headset after 10 s, its toast once the veil is gone; the whole matrix is test/labs/xr-headset-entry.lab.mjs. On Windows without WebGL 2 the W rows are n/a and H1 still runs; on any other OS a missing WebGL 2 context fails row H0
   // retiring ungated.json, step 2 (nissa's ruling 12-02): canaries that pull on a copy of the engine, never the checkout
   ["ktx2-resize", "server/ktx2-resize-test.ts", 1], // what optimize.ts asks a `ktx create` encoder for, on the stand-in encoder: sharp keeps the 1024² cap, no sharp skips, data maps assign linear
   ["vrm-ktx2-mark", "server/vrm-ktx2-mark-test.ts", 1], // the avatar arm (transcodeVrmKtx2) converts an image and stamps KTX2_TF_MARK on it, on the stand-in encoder
@@ -530,7 +534,7 @@ export const CORE = ["kernel", "trig", "laws", "engine", "normative", "gov-reser
 // every suite that launches a Chromium (directly, through playwright, or through test/harness/harness.ts scratchBench). The
 // gate checks this list against the files themselves (browserLauncher), so a new browser suite can't hide in MAIN:
 // a host without Chromium would fail it there, and a host with one would run Chromes it didn't budget for.
-export const BROWSER = ["browser", "clone-discard", "comps-parity", "world-card", "level-dive", "water-cross", "render-real", "client", "refusedjoin", "client-b2", "build-client", "access-panel", "lock-strength", "swim-lists", "shiplist-probe", "xss-probe", "party-probe", "colour-picker", "vrmic-exec", "xr-nullfb", "client-tools", "harness", "point-shadow-leak"];
+export const BROWSER = ["browser", "clone-discard", "comps-parity", "world-card", "level-dive", "water-cross", "render-real", "client", "refusedjoin", "client-b2", "build-client", "access-panel", "lock-strength", "swim-lists", "shiplist-probe", "xss-probe", "party-probe", "colour-picker", "vrmic-exec", "xr-nullfb", "xr-confirm", "client-tools", "harness", "point-shadow-leak", "xr-headset-entry-probe"];
 export const laneOf = (name: string): Lane => (CORE.includes(name) ? "core" : BROWSER.includes(name) ? "browser" : "main");
 // the order the gate runs them: core (in CORE's order), then main, then browser
 export const ORDER = [...CORE, ...SUITES.map(([n]) => n).filter((n) => laneOf(n) === "main"), ...SUITES.map(([n]) => n).filter((n) => laneOf(n) === "browser")];
