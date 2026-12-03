@@ -512,6 +512,7 @@ export const SUITES: [string, string, number][] = [ // name, file, tail lines to
   // retiring ungated.json, step 2 (nissa's ruling 12-02): canaries that pull on a copy of the engine, never the checkout
   ["store-variants", "server/store-variants-test.ts", 1], // the store's KTX2 shadow: the refusal seams, upload → variant → served, and a pull under a running sequencer (on an engineCopy) can't poison the key
   ["object-lod", "server/object-lod-test.ts", 1], // object LODs: the recipe in the URL and filename, the library sweep, no encoder sparing geometry work, and a recipe pull under a running sequencer (on an engineCopy) can't pin
+  ["seat-lifecycle", "server/seat-lifecycle-test.ts", 1], // #101's matrix on a real sequencer and WorldAgent: profile verdicts, the proposal door, countersign at a reviewed revision, a legacy and a surface seat (socket children), live invalidation; reads the library's rigs
 ];
 
 // ---- lanes ----

@@ -34,6 +34,7 @@
   "optimize-pump": 10,
   "store-variants": 33,
   "object-lod": 55,
+  "seat-lifecycle": 16,
   "rebuild": 0.7,
   "ktx2-tf-purge": 0.2,
   "image-lie": 0.1,
