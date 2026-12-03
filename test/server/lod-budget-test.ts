@@ -291,11 +291,11 @@ async function field(texSize: number, F = 6, withSphere = false) {   // texSize 
     // the caps must reach the FILE, not only the returned ratio: the base-colour map inside the LOD is the capped size (512²), read off
     // the KTX2 header in the output GLB
     const dims = (out: Uint8Array) => { const { json, bin } = parseGlb(out); return (json.images ?? []).map((im: any) => {
-      const bv = json.bufferViews[im.bufferView]; return new DataView(bin!.buffer, bin!.byteOffset + (bv.byteOffset ?? 0), bv.byteLength).getUint32(20, true); }); };
+      const bv = json.bufferViews[im.bufferView]; const dv = new DataView(bin!.buffer, bin!.byteOffset + (bv.byteOffset ?? 0), bv.byteLength); return [dv.getUint32(20, true), dv.getUint32(24, true)]; }); };
     const fieldDoc = await new NodeIO().readBinary(await field(1024));
     const want = lodTexelCaps(fieldDoc, lodBudget(fieldDoc).texelsPerMetre).get(fieldDoc.getRoot().listTextures()[0]);
     check(`…and the LOD FILE carries the capped map (${want}², what the field's density needs), not the 1024² the full tier has`,
-      !!big.out && want! < 1024 && JSON.stringify(dims(big.out)) === JSON.stringify([want]), { file: big.out ? dims(big.out) : null, want });
+      !!big.out && want! < 1024 && JSON.stringify(dims(big.out)) === JSON.stringify([[want, want]]), { file: big.out ? dims(big.out) : null, want });
     check("…on the REGULAR pass's geometry, not the Permissive retry's seam-crossing collapses", big.permissive === false, big.permissive);
     const small = await lodAtTestFloor(await field(64), enc);
     check("…and the same field at 64², with nothing to give, is refused as ineffective", !small.out && small.kind === "ineffective", { kind: small.kind, texRatio: small.texRatio });
@@ -312,7 +312,7 @@ async function field(texSize: number, F = 6, withSphere = false) {   // texSize 
     const srcB = await bb(await field(1024)), outB = pushed.out ? await bb(pushed.out) : null;
     check("…its geometry is the SOURCE's (world bounds unchanged), not the broken pass's",
       !!outB && [0, 1, 2].every((i) => Math.abs(outB.min[i] - srcB.min[i]) < 1e-3 && Math.abs(outB.max[i] - srcB.max[i]) < 1e-3), { srcB, outB });
-    check("…and its maps are capped in the file", !!pushed.out && JSON.stringify(dims(pushed.out)) === JSON.stringify([want]), pushed.out ? dims(pushed.out) : null);
+    check("…and its maps are capped in the file", !!pushed.out && JSON.stringify(dims(pushed.out)) === JSON.stringify([[want, want]]), pushed.out ? dims(pushed.out) : null);
     // a regular pass that reduces PARTLY (not to the bar) and breaks nothing: texture-only rides ITS geometry — the
     // irreducible faceted field plus a smooth sphere that reduces, together over 0.6×
     const mixed = await lodAtTestFloor(await field(1024, 6, true), enc);
@@ -325,13 +325,13 @@ async function field(texSize: number, F = 6, withSphere = false) {   // texSize 
     // a 2 m field: the regular pass can't reach the bar, the Permissive retry can (09-29 scan: 9600 → ~1370)
     const permTex = await lodAtTestFloor(await field(1024, 2), enc);
     check("a Permissive geometry LOD carries CAPPED textures too (its own doc's caps reach the encoder)",
-      !!permTex.out && permTex.permissive === true && dims(permTex.out)[0] < 1024, { permissive: permTex.permissive, dims: permTex.out ? dims(permTex.out) : null });
+      !!permTex.out && permTex.permissive === true && dims(permTex.out)[0].every((x: number) => x < 1024), { permissive: permTex.permissive, dims: permTex.out ? dims(permTex.out) : null });
     // under the vertex floor: nothing is simplified, but a heavy map still earns a texture-only LOD
     const noise = async (n: number) => { let sd = 11; const rr = () => ((sd = (sd * 16807) % 2147483647) / 2147483647);
       return new Uint8Array(await sharp(new Uint8Array(n * n * 3).map(() => Math.floor(rr() * 256)), { raw: { width: n, height: n, channels: 3 } }).png().toBuffer()); };
     const lightTex = await lodAtTestFloor(await new NodeIO().writeBinary(quad(2, 1024, { png: await noise(1024) }).doc), enc);
     check("a 4-vertex quad with a 1024² map — under the vertex floor — gets a TEXTURE-ONLY LOD, geometry untouched",
-      !!lightTex.out && lightTex.texOnly === true && lightTex.after === lightTex.before && JSON.stringify(dims(lightTex.out)) !== "[1024]",
+      !!lightTex.out && lightTex.texOnly === true && lightTex.after === lightTex.before && dims(lightTex.out).every(([w, h]: number[]) => w < 1024 && h < 1024),
       { kind: lightTex.kind, verdict: lightTex.verdict, after: lightTex.after, before: lightTex.before, dims: lightTex.out ? dims(lightTex.out) : null });
     const lightPlain = await lodAtTestFloor(await new NodeIO().writeBinary(quad(2, 64, { png: await noise(64) }).doc), enc);
     check("…and the same quad with a 64² map is 'already light'", !lightPlain.out && lightPlain.kind === "light", { kind: lightPlain.kind, verdict: lightPlain.verdict });
