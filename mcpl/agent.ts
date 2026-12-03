@@ -758,7 +758,7 @@ export class WorldAgent {
       : `nothing of ${observation.who}'s body was read, since their seat can't be placed: ${effective.why}` };
     const clip = bodyOf(this.socketRec(mount.to)?.station)?.clip ?? "sitchair";
     return { ...observation, frame: { source: "mount", to: mount.to, seat: effective.seat ?? null },
-      pose: { ...observation.pose, p: effective.pos, yaw: effective.yaw, clip,
+      pose: { ...observation.pose, p: effective.pos, yaw: effective.yaw, q: effective.quat, clip,
         ...(clip === (observation.pose.clipTimeSlot ?? observation.pose.clip) ? {} : { clipTime: undefined }) } };
   }
 

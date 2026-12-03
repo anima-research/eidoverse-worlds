@@ -437,6 +437,16 @@ try {
       const again = solo.reaching.reachTargetPoint({ who: "level", point: "hand_r" });
       check("unjoined path: the shared stand-in posed tilted, then for a level body, is level again (no tilt left over)",
         close(again?.pos, flat?.pos), show({ flat: flat?.pos, again: again?.pos }));
+      { // #440 round 2 (bot 2): a body on a tilted mount is observed with the seat's orientation, its own and a peer's
+        const seatQ = [0, 0, sq, sq], eff = solo.eff, socketRec = solo.socketRec, mounts = solo.mounts;
+        solo.eff = () => ({ ok: true, pos: [2, 1, 0], yaw: 0, quat: seatQ });
+        solo.socketRec = () => null;
+        solo.mounts = new Map([[solo.name, { to: "seat" }], ["tilted", { to: "seat" }]]);
+        solo.selfObservedAt = Date.now();
+        const own = solo.bodyObservation(solo.name), peer = solo.bodyObservation("tilted");
+        solo.eff = eff; solo.socketRec = socketRec; solo.mounts = mounts;
+        check("a body on a tilted mount is observed with the seat's orientation q, its own and a peer's (whose published q is replaced)",
+          close(own?.pose?.q, seatQ) && close(peer?.pose?.q, seatQ) && close(own?.pose?.p, [2, 1, 0]), show({ own: own?.pose?.q, peer: peer?.pose?.q })); }
       const fp = solo.reaching.reachTargetPoint({ p: [.3, 1.2, .2], space: "tilted" });
       check("unjoined path: a point in a tilted body's frame is placed turned by q", close(fp?.pos, turn([.3, 1.2, .2])), show(fp)); }
     const shared = solo.reaching.reachBodySync(AVATAR);
