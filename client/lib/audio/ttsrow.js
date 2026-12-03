@@ -7,7 +7,8 @@ import { micOn } from './micstate.js';
 let _selected = null;
 let _swapTo = null;
 let _loaded = null;
-let _offGen = 0;
+let _offGen = 0, _loadOffAt = 0;
+const loadShowsOn = () => (!!_loadingId || _tickPending) && (_tickPending ? _wantSpeech : _wantSpeech || _offGen === _loadOffAt);
 let _needVoice = false, _needVoiceTimer = 0;
 let _busy = null;
 let _loadingId = null, _loadingName = null, _loadingSince = 0;
@@ -87,7 +88,7 @@ export function ttsSection(host, onPaint = () => {}) {
     }
     async function pickInner(id) {
     const wantedSpeech = _needVoice || isTtsEnabled();
-    const offAt = _offGen;
+    const offAt = _offGen; _loadOffAt = offAt;
     try {
       if (id.startsWith('ep:')) {
         await setEndpointVoice(id.slice(3));
@@ -138,7 +139,7 @@ export function ttsSection(host, onPaint = () => {}) {
     await import('./engines.js');
     const shown = (files.find((f) => /\.onnx$/i.test(f.name)) || files[0])?.name || 'voice';
     const name = shown.replace(/\.onnx$/i, '');
-    const offAt = _offGen;
+    const offAt = _offGen; _loadOffAt = offAt;
     _loadGen++;
       _busy = `loading ${name}…`;
       _loadingId = `file:${name}`; _loadingName = name; _loadingSince = Date.now();
@@ -297,7 +298,7 @@ export function ttsSection(host, onPaint = () => {}) {
       if (!label || !note || !box) return false;
       const live = ttsAvailable() && isTtsEnabled();
       label.style.opacity = headDimmed() ? '.45' : '1';
-      const loadingNow = (!!_loadingId || _tickPending) && (_wantSpeech || !_tickPending);
+      const loadingNow = loadShowsOn();
       box.checked = isTtsEnabled() || loadingNow;
       box.style.opacity = loadingNow && !isTtsEnabled() ? '.45' : '';
       note.textContent = headNote();
@@ -337,7 +338,7 @@ function headDimmed() {
 
     const live = ttsAvailable() && isTtsEnabled();
     label.style.opacity = headDimmed() ? '.45' : '1';
-    const wantChecked = isTtsEnabled() || ((!!_loadingId || _tickPending) && (_wantSpeech || !_tickPending));
+    const wantChecked = isTtsEnabled() || loadShowsOn();
     if (box.checked !== wantChecked) box.checked = wantChecked;
     box.style.opacity = wantChecked && !isTtsEnabled() ? '.45' : '';
     note.textContent = headNote();
@@ -380,8 +381,8 @@ function headDimmed() {
     head.innerHTML =
       `<label class="nm" style="opacity:${headDimmed() ? '.45' : '1'}">text-to-speech model</label>` +
       `<span class="ctl">` +
-      `<input type="checkbox" ${isTtsEnabled() || ((_loadingId || _tickPending) && (_wantSpeech || !_tickPending)) ? 'checked' : ''} `
-        + `${(_loadingId || _tickPending) && (_wantSpeech || !_tickPending) && !isTtsEnabled() ? 'style="opacity:.45" ' : ''}` +
+      `<input type="checkbox" ${isTtsEnabled() || loadShowsOn() ? 'checked' : ''} `
+        + `${loadShowsOn() && !isTtsEnabled() ? 'style="opacity:.45" ' : ''}` +
         // never `disabled`: a disabled checkbox fires no change event, and the handler must run to say what is missing
       `title="speak with the voice marked below">` +
       `<span class="note">` +
