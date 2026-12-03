@@ -160,13 +160,16 @@ function copyTree(tag: string) {
   linkInto(path.join(ENGINE, "node_modules"), path.join(d, "node_modules"));
   return d;
 }
+// a run's row lines, any verdict (BY_LABEL counts them in CLEAN), and its red ones
+const rowLines = (out: string) => out.replace(/\x1b\[[0-9;]*m/g, "").split("\n").filter((l) => /^\s*(?:ok|PASS|FAIL|✓|✗)\s/.test(l));
+const redLines = (out: string) => rowLines(out).filter((l) => /^\s*(?:FAIL|✗)\s/.test(l));
 // the red rows of a run: `FAIL <id> …` (suite.ts, reset-race-check), `✗ <id> …` (dismount-height-test, which paints it)
-const redLines = (out: string) => out.replace(/\x1b\[[0-9;]*m/g, "").split("\n").filter((l) => /^\s*(?:FAIL|✗)\s/.test(l));
 const redRows = (out: string) => [...new Set([...out.replace(/\x1b\[[0-9;]*m/g, "").matchAll(/^\s*(?:FAIL|✗)\s+(\S+)/gm)].map((m) => m[1].replace(/[:,]$/, "")))];   // colours stripped first
 
 let bad = 0; const table: string[] = [];
 console.log(`[blockers-mutants]${group ? ` group ${group}:` : ""} ${todo.length} mutant(s): each applied to a scratch copy of the tree, then its one suite run`);
 const clean = new Map<string, boolean>();   // CLEAN by suite + rows: run once per row set, in the first copy that needs it
+const cleanOut = new Map<string, string>();   // a BY_LABEL suite's CLEAN output: how many rows carry each label
 for (const m of todo) {
   const t0 = performance.now();
   const src = readLF(path.join(ENGINE, m.file));   // read only: the count is taken here, the write goes to the copy below
@@ -179,18 +182,22 @@ for (const m of todo) {
   const key = BY_LABEL.has(m.suite) ? m.suite : `${m.suite} ${m.rows.join(",")}`;
   if ((onlyOf(m.suite, m.rows).length || BY_LABEL.has(m.suite)) && !clean.has(key)) {
     const c = run(".scratch-clean"), cout = c.stdout.toString() + c.stderr.toString(), cred = redRows(cout), green = c.exitCode === 0 && !cred.length;
-    clean.set(key, green);
-    console.log(`${green ? "ok  " : "FAIL"} CLEAN ${m.suite}${BY_LABEL.has(m.suite) ? " (whole suite)" : ` --only ${m.rows.join(",")}`}: exit ${c.exitCode}, red ${cred.join(",") || "(none)"} (want green: the rows' setup is all there)`);
+    clean.set(key, green); cleanOut.set(key, cout);
+    console.log(`${green ? "ok  " : "FAIL"} CLEAN ${m.suite}${BY_LABEL.has(m.suite) ? ` (whole suite, ${rowLines(cout).length} rows)` : ` --only ${m.rows.join(",")}`}: exit ${c.exitCode}, red ${cred.join(",") || "(none)"} (want green: the rows' setup is all there)`);
     if (!green) console.log(cout.split("\n").filter(Boolean).slice(-12).map((l) => `      ${l.slice(0, 240)}`).join("\n")); }
   const f = path.join(d, m.file); fs.writeFileSync(f, readLF(f).replace(m.find, m.repl));
   const r = run(".scratch");
   const out = r.stdout.toString() + r.stderr.toString(); const red = redRows(out);
   const cleanOk = clean.get(key) !== false;
-  const hit = (x: string) => (BY_LABEL.has(m.suite) ? redLines(out).some((l) => l.includes(x)) : red.includes(x));
+  // a label must turn red on EVERY row that carries it (R2's label is on 4 rows, R3's on 2), counted in CLEAN
+  const carry = (x: string) => rowLines(cleanOut.get(key) ?? "").filter((l) => l.includes(x)).length;
+  const redOf = (x: string) => redLines(out).filter((l) => l.includes(x)).length;
+  const hit = (x: string) => (BY_LABEL.has(m.suite) ? carry(x) > 0 && redOf(x) === carry(x) : red.includes(x));
+  const seen = BY_LABEL.has(m.suite) ? m.rows.map((x) => `${redOf(x)}/${carry(x)} rows '${x}'`).join("; ") : red.join(",");
   const good = cleanOk && (m.rows.length ? r.exitCode !== 0 && m.rows.every(hit) : r.exitCode === 0 && !red.length);
   if (!good) bad++;
   const s = ((performance.now() - t0) / 1000).toFixed(1);
-  console.log(`${good ? "ok  " : "FAIL"} ${m.id} '${m.what}' → ${m.suite}: exit ${r.exitCode}, red ${red.join(",") || "(none)"} (want ${m.rows.join(",") || "green"})${cleanOk ? "" : ", but its CLEAN was red"} ${s}s`);
+  console.log(`${good ? "ok  " : "FAIL"} ${m.id} '${m.what}' → ${m.suite}: exit ${r.exitCode}, red ${seen || "(none)"} (want ${BY_LABEL.has(m.suite) ? "every row of each label" : m.rows.join(",") || "green"})${cleanOk ? "" : ", but its CLEAN was red"} ${s}s`);
   if (!good) console.log(out.split("\n").filter(Boolean).slice(-12).map((l) => `      ${l.slice(0, 240)}`).join("\n"));   // the suite's tail, so a wrong mutant says why
   table.push(`| ${m.id} | ${m.file} — ${m.what} | ${m.suite} | ${m.rows.join(", ") || "(control)"} | ${good ? (m.rows.length ? `red: ${m.rows.filter(hit).join(", ")}` : "green") : `WRONG (${cleanOk ? "" : "CLEAN red; "}exit ${r.exitCode}, red ${red.join(",") || "none"})`} |`);
   fs.rmSync(d, { recursive: true, force: true });
