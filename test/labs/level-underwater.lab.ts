@@ -1,4 +1,5 @@
 // Underwater under the world's water LEVEL (lakes, rivers, the sea), in a real browser, on both backends.
+// This lab does not run yet. Its harness calls st.foldLive, and commit e8c35d599 removed that from the client. Port it to applyView first (docs/contributing/LABS.md).
 //   WATER_PREVIEW_URL='http://127.0.0.1:<port>/?world=<fresh>&spectate=1&name=lvl' bun test/labs/level-underwater.lab.ts
 // A terrain with a level is applied locally (the real terrain + water build), the camera is driven (renderer
 // mode) above the deepest wet spot, under its surface looking level, and under it looking up. Checks: the
