@@ -16,7 +16,8 @@
 //       world's own values, and that no fork was created (none is left behind)
 //   FC7 a malformed fork-copy request (null, no args, another verb, not a list, components not an object, a delete with
 //       no component) is refused, never thrown, and changes nothing; forkCopy leaves CTX.forking as it found it
-//   FC8 a 1.5 MB world forks: the copy isn't charged to the forker's live byte rate (2 MiB in 10 s), which refused it on main
+//   FC8 a 1.5 MB world forks: the copy isn't charged to the forker's live byte rate (2 MiB in 10 s), which refused it on main;
+//       nor is it counted against the forker's first writes in the fork afterwards
 //   FC9 the copy yields between its acts; a redaction in the source while it runs refuses the fork (it would keep what was
 //       redacted), and none is left behind
 //   FC10 one fork at a time per forker: a second while the first runs is refused (and leaves nothing); the guard is let go
@@ -213,6 +214,9 @@ const TOO_BIG = { text: "z".repeat(70000) };   // over the gate's 64 KiB a value
   const { r, copy } = await fork("fc8", w);
   ok(!refused.length && r.ok && r.acts > 1 && !differences(w.state(), copy.state()).length,
     "FC8 a 1.5 MB world forks in several acts, and the fork holds what its source does", { refused, fork: r.ok ? { acts: r.acts } : r.err, differences: copy ? differences(w.state(), copy.state()).length : null }); }
+{ const copy = openLive(path.join(W, "fc8-fork"), "fc8-fork", { custodyFile: path.join(W, ".custody.json"), scripts: null, catalogue: ENGINE_CATALOGUE });   // the real clock, as the copy's entries have
+  const r = request(copy, "rowan", "create", { id: "after-8", components: { label: "built right after the fork" } });
+  ok(r.ok, "FC8 the forker builds in the fork right after it is made: the copy's acts in the fork's log aren't counted against them", r.refused); }
 
 // ---- FC9 ----
 { const { w, call, refused } = world("fc9");

@@ -28,8 +28,9 @@ function spokenOf(a, now) {
 }
 // L7 rate: per actor, over a 10 s window by the authority's clock, in ENTRIES (talk, say, counted apart from building
 // acts so neither starves the other's count) and in BYTES (one budget for both). An identity with no account (io.kindOf → "anon") gets less. Refused requests are
-// logged inside the same byte budget. A fork's copy (CTX.forking) isn't counted: it is the server's copy, not the forker's
-// live writing, and the server's fork cap bounds it instead (server/config.ts FORK_MAX_BYTES).
+// logged inside the same byte budget. A fork's copy isn't counted, neither while it is written (CTX.forking) nor after,
+// in the fork's log: it is the server's copy, not the forker's live writing, and the server's fork cap bounds it instead
+// (server/config.ts FORK_MAX_BYTES).
 // the defaults; a server injects its own policy (io.rate, server/config.ts RATE_POLICY): never process.env here (browsers run this)
 export const RATE_DEFAULT = Object.freeze({ n: 600, says: 20, ms: 10000, bytes: 2048 * 1024, anonBytes: 32 * 1024 });
 const SAY_MAX = 8192;
@@ -42,11 +43,12 @@ function rateCheck(w, actor, kind = "act", extra = 0) {
   if (kind === "say" ? r.says >= RATE.says : r.acts >= RATE.n) refuse("rate", `${said(actor)} has made ${kind === "say" ? r.says : r.acts} ${kind === "say" ? "says" : "entries"} in ${RATE.ms / 1000} s`, kind === "say" ? "slow down" : `wait until the oldest of them is ${RATE.ms / 1000} s old (a batch is refused until then too); after that a batch {requests} counts as one`);
   if (r.bytes + extra > cap) refuse("rate", `${said(actor)} has written ${Math.round(r.bytes / 1024)} KiB in ${RATE.ms / 1000} s${extra ? `, and this would make it ${Math.round((r.bytes + extra) / 1024)} KiB` : ""} (at most ${cap / 1024} KiB)`, "slow down; keep values small (a script's source or an effect goes through upload {text|effect})");
 }
+const copiedByFork = (w, e) => (e.kind === "request" && e.verb === "fork-copy") || (e.kind === "change" && w.entries[e.cause]?.verb === "fork-copy");
 function writeRateOf(w, actor, ms) {
   const now = w.now(); let acts = 0, says = 0, bytes = 0;
   for (let i = w.entries.length - 1; i >= 0; i--) { const e = w.entries[i];
     if (isE(e) && Number.isInteger(e.ts) && now - e.ts > ms) break;
-    if (!isE(e) || e.actor !== actor) continue;
+    if (!isE(e) || e.actor !== actor || copiedByFork(w, e)) continue;
     if (e.kind === "request") acts++; else if (e.kind === "say") says++;
     bytes += bytesOf(e); }
   return { acts, says, bytes };
