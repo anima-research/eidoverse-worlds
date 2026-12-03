@@ -447,7 +447,8 @@ async function stateBytes(st: Any) {
   for (const e of Object.values<Any>(st.entities)) { const n = Buffer.byteLength(JSON.stringify(e.c)); bytes += n; if ((since += n) > CHUNK) { since = 0; await turn(); } }
   return bytes;
 }
-const megabytes = (n: number) => (n / 1_000_000).toFixed(1).replace(/\.0$/, "");
+const megabytes = (n: number) => String(Number((n / 1_000_000).toFixed(1)));
+const megabytesOver = (n: number, cap: number) => { for (let d = 1; d <= 6; d++) { const x = Number((n / 1_000_000).toFixed(d)); if (x > cap / 1_000_000) return String(x); } return String(n / 1_000_000); };
 async function sameState(a: Any, b: Any, skipWorld: (k: string) => boolean) {
   const ids = Object.keys(a.entities).sort(), other = Object.keys(b.entities).sort();
   if (ids.length !== other.length || ids.some((id, i) => id !== other[i])) return false;
@@ -470,7 +471,7 @@ export async function forkWorld(src: WorldLog, to: string, forker: string, opts:
   if (to === src.name) return { ok: false, err: "a world can't be copied onto itself" };
   const dest = path.join(WORLDS_DIR, to);
   if (fs.existsSync(dest)) return { ok: false, err: `"${to}" isn't available — pick another name` };
-  if (forkersCopying.has(forker)) return { ok: false, err: "you're already copying a world, and a person makes one copy at a time. Wait until that copy finishes, then try again" };
+  if (forkersCopying.has(forker)) return { ok: false, err: "you already have a world fork in progress. Wait for it to finish, then try again" };
   const tmp = path.join(WORLDS_DIR, `.forking-${to}-${crypto.randomBytes(4).toString("hex")}`);
   forkersCopying.add(forker);
   try {
@@ -478,7 +479,7 @@ export async function forkWorld(src: WorldLog, to: string, forker: string, opts:
     const at = src.live.entries.length - 1;   // genesis.parent {world, seq, head}: the merge base (PROTOCOL §13)
     const head = src.live.headAt(at);
     const bytes = await stateBytes(st);
-    if (bytes > FORK_MAX_BYTES) throw new Error(`this world is ${megabytes(bytes)} MB as JSON, and this server forks worlds of up to ${megabytes(FORK_MAX_BYTES)} MB. No fork was created. Whoever runs the server can raise that limit (FORK_MAX_MB)`);
+    if (bytes > FORK_MAX_BYTES) throw new Error(`this world is ${megabytesOver(bytes, FORK_MAX_BYTES)} MB of JSON state, over this server's ${megabytes(FORK_MAX_BYTES)} MB fork limit, so no fork was created. Ask the server's operator to raise FORK_MAX_MB`);
     fs.mkdirSync(tmp, { recursive: true });
     const blobs = path.join(WORLDS_DIR, src.name, "blobs");
     if (fs.existsSync(blobs)) { fs.cpSync(blobs, path.join(tmp, "blobs"), { recursive: true }); syncTree(path.join(tmp, "blobs")); }   // cpSync syncs nothing
@@ -490,12 +491,12 @@ export async function forkWorld(src: WorldLog, to: string, forker: string, opts:
     const acts = await copyInto(w, forker, st, skip);
     if (!(await sameState(w.state(), st, skip))) throw new Error("the copy doesn't match the source (nothing was kept)");
     if (src.live.entries.slice(at + 1).some((e: Any) => e?.kind === "redaction"))
-      throw new Error("this world had something redacted while the fork was copying it. No fork was created, because the fork would still hold the redacted content. Fork the world again");
+      throw new Error("fork cancelled: something in this world was redacted while it was being copied, so no fork was created. Try forking again");
     const gone = opts.stillMay?.() ?? null;
-    if (gone === "reset") throw new Error("this world was reset while it was being copied, so no fork was created");
+    if (gone === "reset") throw new Error("fork cancelled: this world was reset while it was being copied, so no fork was created");
     if (gone === "denied" || !isOwner(roleIn(src.live.state(), forker, { anon: directoryFor(WORLDS_DIR).entry(forker)?.kind === "anon" })) || isBanned(src.live, forker))
-      throw new Error("while this world was being copied, you stopped being one of its owners. Only an owner can fork a world, so no fork was created");
-    if (fs.existsSync(dest)) throw new Error(`the name "${to}" was taken during the copy, so no fork was created. Pick another name`);
+      throw new Error("fork cancelled: you are no longer allowed to fork this world, so no fork was created");
+    if (fs.existsSync(dest)) throw new Error(`fork cancelled: the name "${to}" was taken while this world was being copied, so no fork was created. Pick another name`);
     fs.renameSync(tmp, dest); syncDir(WORLDS_DIR);
     const dir = directoryFor(WORLDS_DIR);
     const importedRoles = Object.keys(st.entities["@world"]?.c ?? {}).filter((k) => k.startsWith("roles:") && !skip(k) && dir.entry(k.slice(6))?.kind === "imported").length;

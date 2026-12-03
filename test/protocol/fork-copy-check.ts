@@ -247,7 +247,7 @@ const TOO_BIG = { text: "z".repeat(70000) };   // over the gate's 64 KiB a value
   const afterThrow = await forkWorld({ name: "fc10", live: new Proxy(w, { get: (t, k) => (k === "state" ? () => { throw new Error("no state today"); } : typeof t[k] === "function" ? t[k].bind(t) : t[k]) }) }, "fc10-f", "rowan");
   const last = await forkWorld({ name: "fc10", live: w }, "fc10-g", "rowan");
   const said = (r) => (r.ok ? "ok" : r.err);
-  ok(!refused.length && a.ok && !second.ok && /already copying a world/.test(second.err) && !fs.existsSync(path.join(W, "fc10-b")) && !fs.readdirSync(W).some((d) => d.startsWith(".forking-fc10-b-"))
+  ok(!refused.length && a.ok && !second.ok && /already have a world fork in progress/.test(second.err) && !fs.existsSync(path.join(W, "fc10-b")) && !fs.readdirSync(W).some((d) => d.startsWith(".forking-fc10-b-"))
     && /\bstep \d+ of \d+\b/.test(said(other)),
     "FC10 a second fork by the same forker while the first runs is refused, and leaves nothing; another forker isn't held up by it", { first: said(a), second: said(second), other: said(other) });
   ok(afterOk.ok && !afterRefused.ok && /too-big/.test(afterRefused.err) && !afterThrow.ok && /no state today/.test(afterThrow.err) && last.ok,
@@ -258,8 +258,15 @@ const TOO_BIG = { text: "z".repeat(70000) };   // over the gate's 64 KiB a value
   for (let i = 0; i < 170; i++) { now += 1000; call("create", { id: `big11-${i}`, components: { label: "x", "example.org/note": { text: "y".repeat(30000) } } }); }
   const before = fs.readdirSync(W).length;
   const r = await forkWorld({ name: "fc11", live: w }, "fc11-fork", "rowan");
-  ok(!refused.length && !r.ok && /\b5\.1 MB\b/.test(r.err) && /\bup to 4 MB\b/.test(r.err) && /no fork was created/i.test(r.err) && /FORK_MAX_MB/.test(r.err) && !leftover("fc11") && fs.readdirSync(W).length === before,
+  ok(!refused.length && !r.ok && /\b5\.1 MB of JSON state\b/.test(r.err) && /\b4 MB fork limit\b/.test(r.err) && /no fork was created/i.test(r.err) && /FORK_MAX_MB/.test(r.err) && !leftover("fc11") && fs.readdirSync(W).length === before,
     "FC11 a world over the fork cap is refused before anything is copied, saying how big it is, the limit, and that the operator can raise it; none is left behind", { refused, fork: r.ok ? "ok" : r.err }); }
+{ const { w, call, refused } = world("fc11b"); const size = () => Object.values(w.state().entities).reduce((n, e) => n + Buffer.byteLength(JSON.stringify(e.c)), 0);
+  let i = 0; while (size() < 3_960_000) { now += 1000; call("create", { id: `near11-${i++}`, components: { label: "x", "example.org/note": { text: "y".repeat(30000) } } }); }
+  now += 1000; call("create", { id: "near11-last", components: { label: "x", "example.org/note": { text: "y".repeat(4_005_000 - size()) } } });
+  const bytes = size(); const r = await forkWorld({ name: "fc11b", live: w }, "fc11b-fork", "rowan");
+  const shown = [...(r.ok ? "" : r.err).matchAll(/([\d.]+) MB/g)].map((m) => m[1]);
+  ok(!refused.length && bytes > 4_000_000 && bytes < 4_050_000 && !r.ok && shown.length === 2 && Number(shown[0]) > Number(shown[1]),
+    "FC11 a world just over the cap shows a size bigger than the limit, never the same number twice", { refused, bytes, fork: r.ok ? "ok" : r.err, shown }); }
 
 // ---- FC12 ----
 { const { w, call, refused } = world("fc12");
@@ -269,7 +276,7 @@ const TOO_BIG = { text: "z".repeat(70000) };   // over the gate's 64 KiB a value
   await new Promise((r) => setImmediate(r));
   const midway = !settled; const down = call("set", { id: "@world", component: "roles:rowan", value: { role: "member" } });
   const r = await pending;
-  ok(!refused.length && midway && down.ok && !r.ok && /\bowner\b/.test(r.err) && /no fork was created/i.test(r.err) && !leftover("fc12"),
+  ok(!refused.length && midway && down.ok && !r.ok && /no longer allowed to fork/.test(r.err) && /no fork was created/i.test(r.err) && !leftover("fc12"),
     "FC12 a forker who stops being an owner of the source while the copy runs gets no fork; none is left behind", { refused, midway, fork: r.ok ? "ok" : r.err }); }
 
 // ---- FC13 ----
