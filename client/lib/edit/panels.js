@@ -33,7 +33,6 @@ import { offIn } from '../realize/models_field.js';
 import { schemaFor, commitEdit, commitMany, planEdit, keepView, setEditHooks, endGesture, foldRecord, mayShape, mayGround } from './inspect.js';
 import { channels, fieldAt, ADD_WORDS, libLabel } from '../../../shared/editschema.js';
 import { askCenter, confirmCenter } from './confirmcenter.js';
-import { xrActive } from '../xr/xrask.js';
 import { frontOf, addOnFace } from '../facemedia.js';
 import { lightCasting } from '../render/lightgizmo.js';
 import { myState, frameOn } from '../player/controller.js';
@@ -384,10 +383,14 @@ async function toggleLock(id) {
   const lk = bagOf(id)?.lock;
   if (!Edits.mayLift()) { flashHint('only builders and owners can lock or unlock things here'); return; }
   if (!lk) { Edits.lock(id, true); return; }
-  const by = lockerOf(id), word = lockWord(lockStrengthOf(id), bagOf('@world') ?? {});
+  const lockNow = () => sendRequest('inspect', { id }).then((r) => (r?.ok ? r.touched?.lock ?? null : null), () => null);
+  const asked = await lockNow();
+  const by = asked?.by ?? lockerOf(id), word = lockWord(lockStrengthOf(id), bagOf('@world') ?? {});
   if (by && by !== net.you) {
     const yes = await confirmCenter({ title: 'Unlock it?', body: `${Edits.nameOf(by)} locked this (${word} may lift it). Unlocking lets anyone who may build here move or remove it; History shows who unlocked it.`, ok: 'Unlock', cancel: 'Keep it locked' });
     if (!yes) return;
+    if (!bagOf(id)?.lock) return;
+    if ((await lockNow())?.seq !== asked?.seq) return toggleLock(id);
   }
   Edits.lock(id, false);
 }
@@ -957,7 +960,8 @@ function buildDispatch(action, payload) {
     case 'bpsave': { const ids = selection(); if (!ids.length) break;
       const one = ids.length === 1 ? foldRecord(ids[0]) : null;
       const offer = ids.length === 1 ? String(one?.label ?? (one?.model != null ? modelName(one.model) : ids[0])) : `${ids.length} things`;
-      (xrActive() ? Promise.resolve(offer) : askCenter({ title: 'Save as blueprint', body: 'A name for it in Blueprints › saved here, where you place copies of it.', value: offer, ok: 'Save' }))
+      // in a headset askCenter asks on the ask quad, typed on the VR keyboard (xr/xrask.js askXR)
+      askCenter({ title: 'Save as blueprint', body: 'A name for it in Blueprints › saved here, where you place copies of it.', value: offer, ok: 'Save' })
         .then((name) => { if (!name) return;
           Edits.publish(ids, name).then((r) => { if (r.ok) flashHint(html`saved <b>${name}</b> as a blueprint — it's in Blueprints › saved here`, 4000); repaintAll(); }); });
       break; }
@@ -990,6 +994,7 @@ function buildVRDispatch(action, payload) {
 
 const hist = { key: null, entries: [], next: null, loading: false, id: null, mode: 'time', who: null, gen: 0, paged: false, failed: null };
 const histRetry = backoff(2000, 30000);
+let histTimer = null;
 function histLoad(id, more = false) {
   if (id !== hist.id) return Promise.resolve();
   const before = more ? hist.next : undefined;
@@ -998,25 +1003,25 @@ function histLoad(id, more = false) {
   return sendRequest('history', id ? { id, limit: 20, ...(before != null ? { before } : {}) } : { limit: 30 }).then((r) => {
     if (hist.id !== id || (!more && gen !== hist.gen)) return;
     if (!r?.ok) { histFailed(id, r?.refused?.reason ?? 'no answer', more); return; }
-    hist.failed = null; histRetry.reset();
+    hist.failed = null; histRetry.reset(); clearTimeout(histTimer); histTimer = null;
     const rows = id ? r.entries : worldHistoryRows(r.entries, Edits.nameOf);
     if (!id) { hist.entries = more ? [...hist.entries, ...rows] : rows; hist.next = r.next ?? null; }
     else ({ entries: hist.entries, next: hist.next, paged: hist.paged } = mergeHistory(hist, rows, r.next ?? null, more));
     hist.loading = false; repaintAll();
-  }).catch((e) => { if (hist.id !== id) return; hist.loading = false; hist.failed = String(e?.message ?? e); repaintAll(); });
+  }, (e) => { if (hist.id !== id || (!more && gen !== hist.gen)) return; histFailed(id, String(e?.message ?? e), more); })
+    .catch((e) => { if (hist.id !== id) return; hist.loading = false; hist.failed = String(e?.message ?? e); repaintAll(); });
 }
 function histFailed(id, why, more = false) {
   hist.loading = false; hist.failed = why;
   if (more) { flashHint(`couldn't read older history: ${why}`, 3000); repaintAll(); return; }
   repaintAll();
-  if (id == null) return;
-  const wait = histRetry.next();
-  setTimeout(() => { if (hist.failed && hist.id === id) { hist.key = null; repaintAll(); } }, wait);
+  clearTimeout(histTimer);
+  histTimer = setTimeout(() => { histTimer = null; if (hist.failed && hist.id === id) { hist.key = null; repaintAll(); } }, histRetry.next());
 }
 function historyFields() {
   const id = worldSel() ? null : sceneSelected() ?? null;
   const key = id ? `${id}|${JSON.stringify(Edits.compsOf(id))}` : `@|${entities.size}|${Math.floor(serverNow() / 3000)}`;
-  if (key !== hist.key) { hist.key = key; if (hist.id !== id) { hist.entries = []; hist.next = null; hist.who = null; hist.paged = false; hist.failed = null; histRetry.reset(); } hist.id = id; pacedRead(`history:${id ?? '@'}`, () => histLoad(id)); }
+  if (key !== hist.key && (hist.id !== id || !histTimer)) { hist.key = key; if (hist.id !== id) { hist.entries = []; hist.next = null; hist.who = null; hist.paged = false; hist.failed = null; histRetry.reset(); clearTimeout(histTimer); histTimer = null; } hist.id = id; pacedRead(`history:${id ?? '@'}`, () => histLoad(id)); }
   const f = [{ t: 'info', label: id ? 'history of' : 'history', value: id ? (bagOf(id)?.label ?? id) : 'the whole world, newest first — select a thing for its own', hint: 'from the world log: who did what, when' }];
   const view = historyView(hist.entries, Edits.nameOf, { mode: hist.mode, who: hist.who });
   const people = historyView(hist.entries, Edits.nameOf, { mode: 'top' }).people ?? [];
@@ -1199,3 +1204,5 @@ export const editPanelsDebug = () => ({
   groups: sceneSelected() ? schemaFor(sceneSelected()).groups.map((g) => g.group) : [], behaviors: behaviors.length, rows: visibleRows, selection: selection(),
   watching, consoleLines: watchLog?.lines?.length ?? 0,
 });
+
+export const _test = { historyFields };

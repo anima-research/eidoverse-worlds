@@ -6,6 +6,8 @@ import { withXREyes } from './xrpass.js';
 import { installDualWarm } from './xrwarm.js';
 import { makeEntryEffects, handleEntryFailure } from './xr_entry_effects.js';
 import { installEntryClock } from './xr_frame_clock.js';
+import { chooseXRLayer, layerOverride, standaloneUA } from './xr-layer-choice.js';
+import { armPoseWatch } from './xr-pose-watch.js';
 import { CONFIG, report, bus, tee } from '../base.js';
 import { frameDebug } from '../render/frameloop.js';
 import { resetFingers, xrBodyDebug } from './xrbody.js';
@@ -122,6 +124,7 @@ let nativeRAF = null, nativeCAF = null;
 let sessionEnded = false;
 let frameClock = null;
 let exitVeil = null;
+let exitNote = null;   // why the session was left: the veil's line, then a toast once the veil is gone
 let floorSpace = null;
 
 bindScaleHost({ presenting: () => presenting, self: () => getSelf() });
@@ -519,6 +522,9 @@ async function enterVR({ retryOf = null } = {}) {
     const floor = feats.includes('local-floor') ? 'local-floor' : feats.includes('bounded-floor') ? 'bounded-floor' : null;
     try { renderer.xr.setReferenceSpaceType(floor ?? 'local'); } catch (e) { report('xr ref space', e); }
     try { renderer.xr.setFramebufferScaleFactor(xrResScale()); } catch (e) { report('xr res scale', e); }
+    try { const c = chooseXRLayer(renderer.xr, { webgl: !!renderer.backend?.isWebGLBackend, standalone: standaloneUA(navigator.userAgent), override: layerOverride(CONFIG.params.get('xrlayer')) });
+      tee(`[xr] enter #${sessionNo}: layer ${c.layer} (${c.why})`); }
+    catch (e) { report('xr layer choice', e); tee(`[xr] enter #${sessionNo}: LAYER NOT CHOSEN, three decides: ${e.message}`); }
     floorSpace = floor;
     scaleState.samples.length = 0; scaleState.locked = false; scaleState.firstAt = 0; scaleState.k = 1; scaleState.source = 'fallback'; loadSavedScale();
     bus.emit('xr:loop');
@@ -546,7 +552,7 @@ async function enterVR({ retryOf = null } = {}) {
     if (!floor) tee('[xr] NO floor reference space granted — using local (eye-level origin); floor height is a guess');
     const onLine = `[xr] session on ${renderer.backend?.isWebGPUBackend ? 'WebGPU' : 'WebGL'} refspace=${floor ?? 'local'} features=${JSON.stringify(session.enabledFeatures ?? [])} xrctx=${JSON.stringify(globalThis.__xrCtx ?? 'default')}`;
     console.log(onLine); tee(onLine);
-    { const standalone = /OculusBrowser|Quest|Pico|Wolvic|Android/i.test(navigator.userAgent) && !/Windows|Macintosh|Linux x86/i.test(navigator.userAgent);
+    { const standalone = standaloneUA(navigator.userAgent);   // the layer's test too: Quest Browser's default (desktop-mode) UA is standalone
       const fov = CONFIG.params.has('fov') ? THREE.MathUtils.clamp(+CONFIG.params.get('fov') || 0, 0, 1) : (standalone ? 1 : 0);
       try { renderer.xr.setFoveation(fov); tee(`[xr] foveation ${fov} (${standalone ? 'standalone' : 'pc'}${CONFIG.params.has('fov') ? ', ?fov' : ''})`); } catch { } }
     rig.position.set(myState.pos.x, myState.pos.y, myState.pos.z);
@@ -558,15 +564,12 @@ async function enterVR({ retryOf = null } = {}) {
     hands.left ??= slots[0]; hands.right ??= slots[1];
     presenting = true; bus.emit('xr:state', true); xrVeilShow(false); vrprobe(true);
     try { localStorage.setItem(PREF_HEADSET_SEEN, String(Date.now())); } catch { }
-    // a switched-off headset still grants a session: no viewer pose for 2.5 s → say so, mark absent, leave
+    // a switched-off headset still grants a session: 10 s of poseless frames (xr-pose-watch.js) → say so, mark absent, leave
     hadPose = false;
-    const thisSession = sessionNo;
-    setTimeout(() => {
-      if (sessionNo !== thisSession || !presenting || hadPose) return;
-      tee('[xr] no viewer pose 2.5 s after the session was granted — no headset; leaving');
-      markXrAbsent(true); toast('no headset detected — put it on (or wake it) and click the visor again', 'warn', 8000);
-      leaveVR('no-headset');
-    }, 2500);
+    renderer.xr.getCamera().cameras.length = 0;   // three keeps the last session's eyes, which read as a pose on re-entry; it refills them on the first pose
+    { const mine = sessionNo;
+      poseWatch = armPoseWatch({ now: () => performance.now(), every: (f, ms) => setInterval(f, ms), cancel: (t) => clearInterval(t),
+        live: () => presenting && sessionNo === mine, visible: () => (session.visibilityState ?? 'visible') === 'visible', onLeave: noHeadset }); }
     if (!consoleTapped) { consoleTapped = true; for (const k of ['error', 'warn']) { const orig = console[k].bind(console);
       console[k] = (...a) => { try { const m = a.map((x) => (typeof x === 'string' ? x : x?.message ?? '')).join(' '); if (presenting && shaderTees < 6 && /shader|program|link|compile|GLSL|uniform|invalid/i.test(m)) { shaderTees++; tee(`[xr] console.${k}: ${m.slice(0, 300)}`); } } catch {} orig(...a); }; } }
     renderer.xr.cameraAutoUpdate = false;
@@ -653,6 +656,14 @@ export function syncRigToBody() {
 }
 let turnEarlyFrame = -1;
 let hadPose = false;
+let poseWatch = null;
+function noHeadset({ how, frames, s, poselessS }) {
+  tee(`[xr] no viewer pose #${sessionNo} after ${frames} presenting frames / ${s.toFixed(1)} s (${poselessS.toFixed(1)} s poseless)${how === 'stalled' ? ' (frames stalled)' : ''} — no headset; leaving`);
+  markXrAbsent(true);
+  const why = 'no headset detected — put it on (or wake it) and click the visor again';
+  exitNote = why;
+  if (!leaveVR('no-headset')) { exitNote = null; toast(why, 'warn', 8000); }
+}
 export function applyTurnEarly(dtSec) {
   if (!presenting || radialOpen || !buttonsTrusted()) return;
   const R = sourceFor('right')?.gamepad; if (!R) return;
@@ -741,6 +752,7 @@ export function updateXR(dtSec = 1 / 72) {
   renderCensusTick();
   { const cams = renderer.xr.getCamera().cameras ?? [];
     if (cams.length && !hadPose) { hadPose = true; markXrAbsent(false); }
+    if (renderer.xr.getFrame()) poseWatch?.tick(cams.length > 0);   // a session frame only: a leftover window rAF is not one
     if (cams.length === 2) {
       const fov = cams.map((c) => 2 * Math.atan(1 / c.projectionMatrix.elements[5]) * 180 / Math.PI);
       const vp = cams.map((c) => c.viewport ? `${c.viewport.x | 0},${c.viewport.y | 0},${c.viewport.z | 0},${c.viewport.w | 0}` : '-').join(' | ');
@@ -751,12 +763,12 @@ export function updateXR(dtSec = 1 / 72) {
         else if (!off && eyeBase.off) { tee('[xr] eyes back to baseline'); eyeBase.off = false; }
       }
     } }
-  if (curtainState?.armed) { curtainState.armed = false;
+  if (curtainState?.armed && renderer.xr.getCamera().cameras.length > 0) { curtainState.armed = false;
     const t0 = performance.now(); const f0 = perf.frameNo ?? 0; const clock = entryClock;
     curtainState = { down: false, resolved: false, t0, f0, clock };
     { let ticks = 0; const tw = performance.now(); const tick = () => { ticks++; if (performance.now() - tw < 3000) requestAnimationFrame(tick); }; requestAnimationFrame(tick);
-      const tc = performance.now(), mine = sessionNo; const pr = compileEverything(renderer.xr.getCamera());
-      pr.then(() => { tee(`[xr] entry compile resolved ${(performance.now() - tc).toFixed(0)} ms after arm (presenting=${presenting})`); if (curtainState && sessionNo === mine) curtainState.resolved = true; })
+      const tc = performance.now(), mine = sessionNo, eyesAtArm = renderer.xr.getCamera().cameras.length; const pr = compileEverything(renderer.xr.getCamera());
+      pr.then(() => { tee(`[xr] entry compile resolved ${(performance.now() - tc).toFixed(0)} ms after arm (presenting=${presenting}, eyes=${eyesAtArm})`); if (curtainState && sessionNo === mine) curtainState.resolved = true; })
         .catch((e) => { report('xr entry compile', e); if (curtainState && sessionNo === mine) curtainState.resolved = true; });
       setTimeout(() => tee(`[xr] window.rAF in-session: ${ticks} ticks in 3 s; sync pipelines ${buildTotals.syncPipelines} (${buildTotals.syncMs.toFixed(0)} ms)`), 3200); }
   }
@@ -996,10 +1008,13 @@ function warmXRPipelines() {
   if (xrWarmed || !(XR_BOOT || headsetHere) || presenting || !getSelf()?.vrm) return;
   xrWarmed = true;
   warm('xr pipelines', async () => {
+    if (presenting) { tee('[xr] pipeline pre-warm skipped: a session started first (the entry compile warms the eyes)'); return; }
     const t0 = performance.now();
-    try { await withXREyes(renderer, (eyes) => compileEverything(eyes)); }
+    let ran = false;
+    try { await withXREyes(renderer, (eyes) => { ran = true; return compileEverything(eyes); }); }
     catch (e) { report('xr pipeline warm', e); }
-    tee(`[xr] pipelines pre-warmed for the eyes in ${(performance.now() - t0).toFixed(0)} ms (entry should now show programs≈0)`);
+    tee(ran ? `[xr] pipelines pre-warmed for the eyes in ${(performance.now() - t0).toFixed(0)} ms (entry should now show programs≈0)`
+      : '[xr] pipeline pre-warm skipped: the session started during setSession (the entry compile warms the eyes)');
   }, { p: P_AMBIENT });
 }
 export async function initXR() {
@@ -1091,6 +1106,10 @@ function xrVeilShow(on, phase = 'leaving VR') {
   const ph = exitVeil.querySelector('.xr-veil-phase'); if (ph && ph.textContent !== phase) ph.textContent = phase;
   exitVeil.classList.toggle('on', !!on);
 }
-function exitVeilShow(on) { if (!on && entering) return; xrVeilShow(on, 'leaving VR'); }
+function exitVeilShow(on) {
+  if (!on && entering) return;
+  xrVeilShow(on, (on && exitNote) || 'leaving VR');
+  if (!on && exitNote) { toast(exitNote, 'warn', 8000); exitNote = null; }
+}
 
 bus.on('xr:state', (on) => { if (!on) { panelPress.left = null; panelPress.right = null; } });

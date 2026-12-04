@@ -10,7 +10,7 @@
 //   1. the URL carries the recipe (`?lod=<recipe>`), the filename carries it
 //      too, and an unrecognized generation is answered PROVISIONALLY — a
 //      recipe change can never pin yesterday's bytes under today's address
-//      (the mutation canary rewrites the on-disk recipe under a live child);
+//      (the mutation canary pulls a new recipe into a copy of the engine under a live child);
 //   2. the library sweep queues LODs (its `seen` set is keyed by mode) —
 //      proven with a pre-existing library GLB, not an upload;
 //   3. a missing encoder does not delete valid untextured LOD work — the
@@ -32,12 +32,13 @@
 // The fake toktx (the store-variants-test pattern) stands in for the
 // encoder; the one real-encoder receipt runs when the box has one.
 
-import { existsSync, mkdtempSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync, rmdirSync, chmodSync, utimesSync } from "node:fs";
+import { existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync, chmodSync, utimesSync } from "node:fs";
 import { spawn } from "node:child_process";
 import { startServer as startServerIn } from "../harness/harness.ts";
 import { tryUntil, pause } from "../gate/wait.ts";
+import { engineCopy, scratch } from "../gate/common.ts";
 import { tmpdir } from "node:os";
-import { join, dirname } from "node:path";
+import { join } from "node:path";
 import { Document, NodeIO } from "@gltf-transform/core";
 import { PNG } from "pngjs";
 import { isLodVariant, isServingArtifact, isStoreOriginal, lodVariantPath, ktx2VariantPath, storeShadowsMissing,
@@ -376,39 +377,20 @@ console.log("\n  the CLI — bodies and animation refused, objects reduced, iden
 }
 
 // ---------------------------------------------- the owned-process harness
-const OPT = process.env.OPT_DIR ?? join(ROOT, "assets", "opt");
+// a store this run owns, never an inherited OPT_DIR (a hand run would sweep and clean someone's real store, #438 review
+// 9); every child is handed it, and cleanup removes it whole
+const OPT = mkdtempSync(join(tmpdir(), "ew-lod-opt-"));
 const STORE = join(OPT, "store"), STORE_MIN = join(OPT, "store-min");
-const madeStore = !existsSync(STORE), madeMin = !existsSync(STORE_MIN);
 mkdirSync(STORE, { recursive: true }); mkdirSync(STORE_MIN, { recursive: true });
 const DOOR = "test-door";
 // routes.ts VARIANT_CC — the tier every BUILT variant answers at, and the tier a standing verdict's final answer shares
 // (it serves the plain ktx2 variant). Not #205's `immutable` / a day: variants rebuild IN PLACE (↻, the tf/cap purge, a
 // host gaining sharp), so the recipe in the URL does not pin the bytes; spelled out here so the wire is checked exactly.
 const VARIANT_CC = "public, max-age=60, stale-while-revalidate=300";
-const mine = new Set<string>();          // store hashes this run created
-const mineOpt: string[] = [];            // OPT_DIR-relative files the library sweep created for us
 let live: { kill(): void } | null = null;
 const cleanup = () => {
   try { live?.kill(); } catch { /* gone */ }
-  for (const h of mine) {
-    for (const p of [join(STORE, `${h}.glb`), join(STORE, `${h}.glb.ktx2.glb`), join(STORE, `${h}.glb.ktx2.glb.failed`),
-      join(STORE_MIN, `${h}.glb`), join(STORE_MIN, `${h}.glb.failed`), lodVariantPath(join(STORE, `${h}.glb`)), `${lodVariantPath(join(STORE, `${h}.glb`))}.failed`])
-      try { rmSync(p, { force: true }); } catch { /* best effort */ }
-  }
-  for (const h of mine) for (const f of (existsSync(STORE) ? readdirSync(STORE) : [])) if (f.startsWith(`${h}.glb.lod.`)) try { rmSync(join(STORE, f), { force: true }); } catch { /* best effort */ }
-  for (const rel of mineOpt) { try { rmSync(join(OPT, rel), { force: true }); } catch { /* best effort */ } }
-  for (const rel of mineOpt) { let d = dirname(join(OPT, rel)); while (d !== OPT) { try { rmdirSync(d); } catch { break; } d = dirname(d); } }
-  try {
-    const mp = join(STORE, "manifest.json");
-    if (existsSync(mp)) {
-      const man = JSON.parse(readFileSync(mp, "utf8"));
-      for (const h of mine) delete man[h];
-      if (Object.keys(man).length) writeFileSync(mp, JSON.stringify(man)); else rmSync(mp);
-    }
-  } catch { /* best effort */ }
-  if (madeStore) try { rmdirSync(STORE); } catch { /* not empty */ }
-  if (madeMin) try { rmdirSync(STORE_MIN); } catch { /* same */ }
-  for (const d of [FAKE_DIR, NOWHERE, LOGS]) try { rmSync(d, { recursive: true, force: true }); } catch { /* best effort */ }
+  for (const d of [OPT, FAKE_DIR, NOWHERE, LOGS]) try { rmSync(d, { recursive: true, force: true }); } catch { /* best effort */ }
 };
 process.on("exit", cleanup);
 
@@ -423,11 +405,11 @@ const ownedBy = (version: any, nonce: string) => version != null && typeof versi
  *  foreign responder on the probed port never greens a claim. Logs to files (a
  *  failed boot prints its tail); stop() is the one cleanup owner and every
  *  section holds it in a finally. */
-async function startServer(extra: Record<string, string | undefined>, lib?: string) {
+async function startServer(extra: Record<string, string | undefined>, lib?: string, cwd?: string) {
   const nonce = crypto.randomUUID();
   const s = await startServerIn({ ...process.env, OPT_DIR: OPT, SKIP_OPT_SWEEP: undefined, JOIN_TOKEN: DOOR, WORLD_INSTANCE_NONCE: nonce,
     WORLDS_DIR: mkdtempSync(join(tmpdir(), "ew-lod-w-")), EIDOVERSE_DIR: lib ?? mkdtempSync(join(tmpdir(), "ew-lod-lib-")), ...extra },
-    LOGS, { from: 20000, ms: 30_000 });   // a cold transpile can eat 15s before the first log line
+    LOGS, { from: 20000, ms: 30_000, cwd });   // a cold transpile can eat 15s before the first log line
   const proc = s.proc, PORT = s.port;
   live = proc;
   const read = (f: string) => { try { return readFileSync(f, "utf8"); } catch { return ""; } }, log = () => read(s.log) + read(s.log + ".err");
@@ -436,7 +418,12 @@ async function startServer(extra: Record<string, string | undefined>, lib?: stri
   if (!up) console.log(`      child did not come up OWNED — log tail:\n      ${log().split("\n").slice(-6).join("\n      ")}`);
   const base = `http://127.0.0.1:${PORT}`;
   const stop = async () => { try { proc.kill(); } catch { /* gone */ } live = null; await proc.exited; };
-  return { up, PORT, base, stop, log, version, nonce,
+  // the optimizer has nothing queued or running (/version's opt: upload.ts optStatus). Read it only once the work under
+  // test was queued: the boot sweeps queue their passes 5 s (the store) and 15 s (the library) after boot (upload.ts), so
+  // an idle optimizer before then means nothing has started yet, not that nothing more will be written
+  const drained = async () => (await tryUntil("the optimizer drains", () => fetch(`${base}/version`, { signal: AbortSignal.timeout(1000) }).then((r) => r.json())
+    .then((v) => v?.opt?.queued === 0 && v?.opt?.running === false), { ms: 45_000 })) !== undefined;
+  return { up, PORT, base, stop, drained, log, version, nonce,
     key: keyFromVersion(version), lod: lodFromVersion(version),
     get: async (rel: string, headers: Record<string, string> = {}) => {
       const res = await fetch(`${base}/library/${rel}`, { headers });
@@ -459,7 +446,7 @@ console.log("\n  the store door — the tier URL carries the generation:");
     check("impostor control: the same body under a WRONG or MISSING nonce is refused by the verifier",
       !ownedBy(S.version, crypto.randomUUID()) && !ownedBy({ ...S.version, instance: undefined }, S.nonce) && !ownedBy(null, S.nonce));
     const glb = await gridGlb("served", 160, true);
-    const hash = hashOf(glb); mine.add(hash);
+    const hash = hashOf(glb);
     await S.upload(glb, "lod-test");
     // ownership: only the tree we spawned from holds this run's fixture
     const own = await S.get(`store/${hash}.glb`);
@@ -487,7 +474,7 @@ console.log("\n  the store door — the tier URL carries the generation:");
         catalog.filter((h) => h.path === `store/${hash}.glb`).length === 1 && !catalog.some((h) => isLodVariant(h.path)));
     }
     const body = await skinnedGlb("served");
-    const bh = hashOf(body); mine.add(bh);
+    const bh = hashOf(body);
     await S.upload(body, "body-test");
     const refused = await within(() => existsSync(`${lodVariantPath(join(STORE, `${bh}.glb`))}.failed`), 45_000);
     const verdict = refused ? readFileSync(`${lodVariantPath(join(STORE, `${bh}.glb`))}.failed`, "utf8") : "";
@@ -503,7 +490,7 @@ console.log("\n  the store door — the tier URL carries the generation:");
 
     // a TEXTURED already-light prop: the ktx2 arm bakes its variant, the lod arm refuses typed → the lod URL's answer is FINAL
     const lightGlb = await gridGlb("light", 8, true);
-    const lh = hashOf(lightGlb); mine.add(lh);
+    const lh = hashOf(lightGlb);
     // an OLDER generation's leftovers beside it must not survive the verdict — a recipe bump leaves one generation on disk
     const oldGen = `${join(STORE, `${lh}.glb`)}.lod.lod0-r50e05-texel2048-min1.glb`;
     writeFileSync(oldGen, "dead"); writeFileSync(`${oldGen}.failed`, "dead");
@@ -576,11 +563,8 @@ console.log("\n  the library arm — the sweep queues LODs, and mutable sources 
   const libGlb = await gridGlb("library", 160, true);
   const REL = "eidoverse/assets/models/lod_probe_fixture.glb";
   writeFileSync(join(LIB, REL), libGlb);
-  mineOpt.push(`${REL}.ktx2.glb`, `${REL}.ktx2.glb.failed`,
-    ...[LOD_RECIPE, "x"].map((r0) => `${REL}.lod.${r0}.glb`), `${REL}.lod.${LOD_RECIPE}.glb.failed`);
   const REL2 = "eidoverse/assets/models/lod_probe_light.glb";   // textured, under the floor: a standing verdict, bound to a MUTABLE source
   writeFileSync(join(LIB, REL2), await gridGlb("library-light", 8, true));
-  mineOpt.push(`${REL2}.ktx2.glb`, `${REL2}.ktx2.glb.failed`, `${REL2}.lod.${LOD_RECIPE}.glb`, `${REL2}.lod.${LOD_RECIPE}.glb.failed`, `${REL2}.lod.${LOD_RECIPE}.glb.deferred`);
   let S = await startServer({ KTX2_TOKTX: FAKE_TOKTX }, LIB);
   try {
   check("child server came up OWNED over the fixture library", S.up, `:${S.PORT}`);
@@ -695,21 +679,26 @@ console.log("\n  the library arm — the sweep queues LODs, and mutable sources 
 // ---------------------------------------------- 6. no encoder: untextured LOD work survives
 console.log("\n  no encoder — geometry work is not the encoder's hostage:");
 {
-  const S = await startServer(NO_ENCODER);
+  // the untextured upload's own --ktx2 pass finds no encoder (exit 3) and purges the queue. That upload's --lod is queued
+  // behind it, and the purge must spare it. This child runs without the boot sweep (#438 review 1): 5 s after boot the
+  // sweep would queue the LOD again for any original still missing one, and the row would pass whatever the purge did
+  const S = await startServer({ ...NO_ENCODER, SKIP_OPT_SWEEP: "1" });
   try {
   check("child server came up OWNED with no encoder anywhere", S.up, `:${S.PORT}`);
   if (S.up) {
     const untex = await gridGlb("noenc-untex", 160, false);
-    const uh = hashOf(untex); mine.add(uh);
-    await S.upload(untex, "noenc-untex");
+    const uh = hashOf(untex);
+    const upUntex = await S.upload(untex, "noenc-untex");
     const tex = await gridGlb("noenc-tex", 160, true);
-    const th = hashOf(tex); mine.add(th);
-    await S.upload(tex, "noenc-tex");
+    const th = hashOf(tex);
+    const upTex = await S.upload(tex, "noenc-tex");
+    check("(setup) both uploads landed", upUntex.status === 200 && upTex.status === 200, `${upUntex.status} ${upTex.status}`);
     const landed = await within(() => existsSync(lodVariantPath(join(STORE, `${uh}.glb`))), 45_000);
     check("the UNTEXTURED upload got its LOD — ktx2Skip no longer deletes valid geometry work", landed,
       S.log().split("\n").filter((l) => l.includes("lod") || l.includes("encoder")).slice(-4).join(" | "));
-    await within(() => existsSync(join(STORE_MIN, `${th}.glb`)) || existsSync(join(STORE_MIN, `${th}.glb.failed`)), 45_000);
-    await pause("The rows below check that nothing more is written in the next 1.5 seconds.", 1500);
+    // the textured upload's store-min pass ran: it WAS queued, so the rows below are about passes that ran
+    check("(setup) the textured upload's store-min pass ran (its shadow or verdict appeared)", await within(() => existsSync(join(STORE_MIN, `${th}.glb`)) || existsSync(join(STORE_MIN, `${th}.glb.failed`)), 45_000));
+    check("(setup) the optimizer drained: every queued pass has run", await S.drained());   // not a 1.5 s pause (G6-141's class)
     check("the TEXTURED upload kept its original: no variant, NO marker (environmental)",
       !existsSync(lodVariantPath(join(STORE, `${th}.glb`))) && !existsSync(`${lodVariantPath(join(STORE, `${th}.glb`))}.failed`));
     check("…with the --lod arm's own once-per-boot note, and no ktx2Skip purge of lod items",
@@ -719,17 +708,24 @@ console.log("\n  no encoder — geometry work is not the encoder's hostage:");
 }
 
 // ---------------------------------------------- 7. the mutation canary: a recipe change cannot pin
+// a pull changes LOD_MIN_VERTS under a running sequencer. The sequencer runs from a copy of the engine (engineCopy). The
+// pull lands in the copy, and a fresh process imports it there. The checkout's server/store-variants.ts is never written,
+// so a parallel suite can't read the pulled recipe, and a killed run leaves nothing to restore
 console.log("\n  the canary — a pulled recipe lands under a running sequencer:");
 {
-  const SV = join(ROOT, "server", "store-variants.ts");
-  const pristine = readFileSync(SV);
-  const restore = () => { try { writeFileSync(SV, pristine); } catch { /* best effort */ } };
-  process.on("exit", restore);
+  const COPY = engineCopy(join(scratch("lod-pull"), "engine"), ["server", "shared"]);
+  const SV = join(COPY, "server", "store-variants.ts");
   const glb = await gridGlb("canary", 160, true);
-  const hash = hashOf(glb); mine.add(hash);
+  const hash = hashOf(glb);
   writeFileSync(join(STORE, `${hash}.glb`), glb);
-  const S = await startServer({ KTX2_TOKTX: FAKE_TOKTX });
+  const S = await startServer({ KTX2_TOKTX: FAKE_TOKTX }, undefined, COPY);
   check("child server came up with the PRISTINE recipe in memory", S.up && S.lod === LOD_RECIPE, `${S.up} lod=${S.lod}`);
+  // the sequencer is the copy's: a file only the copy has is served (from the checkout it would be a 404, and every row
+  // below would still pass, since none of them reads a file the pull changed)
+  const sentinel = `copy-sentinel-${crypto.randomUUID()}.txt`;
+  writeFileSync(join(COPY, "shared", sentinel), sentinel);
+  const served = S.up ? await fetch(`${S.base}/shared/${sentinel}`).then(async (r) => (r.ok ? await r.text() : `${r.status}`)).catch((e) => String(e)) : "down";
+  check("…and it runs from the copy: a file written only into the copy's shared/ is what it serves", served === sentinel, served);
   try {
     if (S.up) {
       const landed = await within(() => existsSync(lodVariantPath(join(STORE, `${hash}.glb`))), 45_000);
@@ -737,10 +733,11 @@ console.log("\n  the canary — a pulled recipe lands under a running sequencer:
       // the recipe DERIVES from its parameters now, so a pull that changes one is what a real deploy looks like — and the
       // mutation must be PROVEN to have landed (the old literal-replace went silently inert when the literal left the file)
       const NEXT = lodRecipeFor({ minVerts: LOD_MIN_VERTS / 2 });
-      const pulled = pristine.toString("utf8").replace(/^export const LOD_MIN_VERTS = [\d_]+;/m, `export const LOD_MIN_VERTS = ${LOD_MIN_VERTS / 2};`);
-      check("the canary's pull changes the on-disk source (a no-op mutation proves nothing)", pulled !== pristine.toString("utf8") && NEXT !== LOD_RECIPE, NEXT);
+      const pristine = readFileSync(SV, "utf8");
+      const pulled = pristine.replace(/^export const LOD_MIN_VERTS = [\d_]+;/m, `export const LOD_MIN_VERTS = ${LOD_MIN_VERTS / 2};`);
+      check("the canary's pull changes the on-disk source (a no-op mutation proves nothing)", pulled !== pristine && NEXT !== LOD_RECIPE, NEXT);
       writeFileSync(SV, pulled);
-      const fresh = spawn(process.execPath, ["-e", "import { LOD_RECIPE } from './server/store-variants.ts'; console.log(LOD_RECIPE)"], { cwd: ROOT, stdio: ["ignore", "pipe", "pipe"] });
+      const fresh = spawn(process.execPath, ["-e", "import { LOD_RECIPE } from './server/store-variants.ts'; console.log(LOD_RECIPE)"], { cwd: COPY, stdio: ["ignore", "pipe", "pipe"] });
       let freshOut = ""; fresh.stdout!.on("data", (d) => { freshOut += d; });
       await new Promise<void>((r) => fresh.on("close", () => r()));
       check("a FRESH process reading the pulled file derives the NEXT recipe — the pull is real", freshOut.trim() === NEXT, `fresh=${freshOut.trim()}`);
@@ -752,8 +749,7 @@ console.log("\n  the canary — a pulled recipe lands under a running sequencer:
       check("the NEXT generation's URL answers no-cache and NOT the old variant — nothing for the new recipe to inherit",
         !isLodGlb(bad.bytes) && bad.cc === "no-cache", `cc=${bad.cc} lod=${isLodGlb(bad.bytes)}`);
     }
-  } finally { restore(); await S.stop(); }
-  check("the on-disk recipe is restored byte-for-byte", readFileSync(SV).equals(pristine));
+  } finally { await S.stop(); }
 }
 
 { // the Permissive fallback: a UV-seam-locked mesh still gets its LOD, and the result says it was permissive

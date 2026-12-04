@@ -17,7 +17,7 @@ import { shown } from "../shared/shown.js";
 export type PublicPose = {
   p: number[]; yaw: number; speed: number; clip: string;
   pose?: Record<string, number[]> | null; wingsFolded?: boolean; poses?: string[]; reach?: unknown;
-  clipTime?: number; clipRate?: number; clipTimeSlot?: string; pitch?: number;
+  clipTime?: number; clipRate?: number; clipTimeSlot?: string; pitch?: number; q?: number[];
   /** The wearer's chosen body size (shared/presencewire.js bodyWire): sent only
    *  when not 1, so absent = 1; untrusted, read through clampBodyScale. */
   scale?: number;
@@ -111,13 +111,18 @@ function missingPosture(out: any, o: BodyObservation, error: string) {
       reason: "posture_not_evaluated", currentBodyTargets: false } };
 }
 
+const UP = new THREE.Vector3(0, 1, 0);
+function tiltQ(pose: PublicPose) {
+  const q = pose.q;
+  return Array.isArray(q) && q.length === 4 && q.every(Number.isFinite) && Math.hypot(...q) > 1e-6
+    ? new THREE.Quaternion(q[0], q[1], q[2], q[3]).normalize() : null;
+}
+const rootQ = (pose: PublicPose) => tiltQ(pose) ?? new THREE.Quaternion().setFromAxisAngle(UP, pose.yaw);
 function rootPoint(p: number[], pose: PublicPose) {
-  const c = Math.cos(pose.yaw), s = Math.sin(pose.yaw);
-  return [pose.p[0] + p[0] * c + p[2] * s, pose.p[1] + p[1], pose.p[2] - p[0] * s + p[2] * c];
+  return new THREE.Vector3(p[0], p[1], p[2]).applyQuaternion(rootQ(pose)).add(new THREE.Vector3(...pose.p)).toArray();
 }
 function selfPoint(p: number[], pose: PublicPose) {
-  const x = p[0] - pose.p[0], z = p[2] - pose.p[2], c = Math.cos(pose.yaw), s = Math.sin(pose.yaw);
-  return [x * c - z * s, p[1] - pose.p[1], x * s + z * c];
+  return new THREE.Vector3(p[0] - pose.p[0], p[1] - pose.p[1], p[2] - pose.p[2]).applyQuaternion(rootQ(pose).invert()).toArray();
 }
 
 export class BodyStateReader {
@@ -225,7 +230,7 @@ export class BodyStateReader {
         bodyGeneration: { scope: "this observer", value: o.generation }, freshness: f,
         frame: o.frame ?? { source: "presence" },
         summary: `${who}: ${f.status}; ${valid ? `${readBodyMode(p) ?? "body-mode unknown"}${p!.clip ? ` (playing ${p!.clip})` : ""}${wing}${clampBodyScale(p!.scale) !== 1 ? `, ${clampBodyScale(p!.scale)}× size` : ""} at (${p!.p.map(round).join(", ")}), ${count} published bone override(s)${unreadable.length ? ` (${unreadable.length} unreadable: ${unreadable.join(", ")})` : ""}, ${Object.keys(reaches ?? {}).length} held reach(es)` : "pose unknown"}.`,
-        root: valid ? { position: [...p!.p], yaw: p!.yaw, forward: [Math.sin(p!.yaw), 0, Math.cos(p!.yaw)] } : null,
+        root: valid ? { position: [...p!.p], yaw: p!.yaw, forward: new THREE.Vector3(0, 0, 1).applyQuaternion(rootQ(p!)).toArray() } : null,
         scale: clampBodyScale(p?.scale),
         bodyMode: readBodyMode(p), clip: p?.clip ?? null, posture: p?.clip ?? null,
         wingsFolded: foldedIn(p), poses: Array.isArray(p?.poses) ? p.poses : null,
@@ -307,6 +312,8 @@ export class BodyStateReader {
         item.observation = o;
         const mapped = Object.fromEntries(Object.entries(o.pose!.pose ?? {}).filter(([name]) => Object.hasOwn(item.body.av.nodes, name)));
         item.body.poseAt(o.pose!.p, o.pose!.yaw, null, o.pose!.scale);
+        const tilt = tiltQ(o.pose!);
+        if (tilt) { item.body.av.root.quaternion.copy(tilt); item.body.av.root.updateMatrixWorld(true); }
         if (item.animation) this.clips.apply(item.animation, item.body, hasClipPhase(o.pose!) ? o.pose!.clipTime! : 0, item.rigKey);
         if (SWIM_CLIPS.includes(o.pose!.clip)) applySwim(item.body, o.pose!.clip === "swim" ? 1 : 0, Date.now() / 1000);
         if (Number.isFinite(o.pose!.pitch) && o.pose!.clip !== "ragdoll" && item.body.av.nodes.head) item.body.av.nodes.head.quaternion.premultiply(

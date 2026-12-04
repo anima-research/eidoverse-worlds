@@ -2,7 +2,7 @@ import { bus, CONFIG } from '../base.js';
 import { net, sendRelayCredRequest, sendVoiceConsent, sendJoined } from '../net.js';
 import { sfuConnect, sfuOnOffer, sfuOnIce, sfuMic, sfuPeerLevels, sfuMyLevel,
   sfuDiagClient, sfuClose, sfuActive, sfuSpeakerEntries, sfuInboundStats, sfuMicOn,
-  sfuMicWanted, sfuDropSpeaker } from './voicesfu.js';
+  sfuMicWanted, sfuDropSpeaker, sfuRepublishSynth } from './voicesfu.js';
 import { remotes } from '../player/remotes.js';
 import { myState } from '../player/controller.js';
 import { isHushed, volumeFor, receivingVoice, VOICE_FULL_M, VOICE_SILENT_M } from './voiceconsent.js';
@@ -16,8 +16,8 @@ setModeratorMute(voiceMuted(net.myRights));
 bus.on('your-rights', (r) => setModeratorMute(voiceMuted(r)));
 
 setGeneratorRebuildHook(() => {
-  if (sfuMicOn()) return;
   if (!synthProvider()?.available?.()) return;
+  if (sfuMicOn()) return void sfuRepublishSynth();
   void sfuMic(false);
 });
 

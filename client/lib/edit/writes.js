@@ -1,5 +1,5 @@
 import { bus } from '../base.js';
-import { net, sendRequest, replica, replicaActive, sendDrag } from '../net.js';
+import { net, sendRequest, replica, replicaActive, sendDrag, dragsOf, dragsSnapshot } from '../net.js';
 import { entities } from '../world.js';
 import { enc, actorName } from '../../../shared/protocol/names.js';
 import { idOut } from '../../../shared/protocol/view.js';
@@ -45,8 +45,10 @@ export function writesOf(req) {
 export const mayLift = () => { const r = net.myRights; if (!r) return false;
   return Array.isArray(r.permissions) ? r.permissions.includes('build') : isOwner(r); };
 
+let withheld = null;   // while a cancelled write's revert runs: (id) → a newer drag took it since the write was sent (sendNow)
 /** Put a thing back where the log has it (a refused or cancelled gesture), and tell everyone who watched the drag. */
 export function revertPose(id) {
+  if (withheld?.(id)) return;   // that drag holds it now
   bus.emit('pose-revert', { id });
   const o = entities.get(id); if (!o) return;
   const q = o.quaternion; const yaw = Math.atan2(2 * (q.w * q.y + q.x * q.z), 1 - 2 * (q.x * q.x + q.y * q.y));
@@ -81,9 +83,12 @@ export function send(req, opts = {}) {
 const dropAct = (stack, act) => { const i = stack.lastIndexOf(act); if (i >= 0) stack.splice(i, 1); };
 const remember = (act) => { undoStack.push(act); if (undoStack.length > 200) undoStack.shift(); redoStack.length = 0; };
 async function sendNow(req, { what = req.verb, revert = null, record = true } = {}) {
+  const drags0 = dragsSnapshot();
   bus.emit('edit-sending', { req, what });
   let r = await sendRequest(req.verb, req.args);
   let cancelled = false, lifted = 0;
+  const mine = [...new Set(writesOf(req).map(([i]) => i))];
+  const takenSince = (id) => dragsOf(id) !== (drags0.get(id) ?? 0);
   for (let round = 0; round < 8 && !r.ok && r.refused?.code === 'locked' && r.refused?.mayLift !== false && req.args?.throughLock !== true && mayLift(); round++) {
     const verb = lockVerb(req);
     const destructive = verb === 'Delete' || verb === 'Replace';
@@ -93,6 +98,11 @@ async function sendNow(req, { what = req.verb, revert = null, record = true } = 
     bus.emit('edit-lock-asked', { what, yes: choice === 'through', choice });
     if (choice === 'through') { r = await sendRequest(req.verb, { ...req.args, throughLock: true }); break; }
     if (choice !== 'unlock') { cancelled = true; break; }
+    // the question may have waited (xr/xrask.js queues it): lift only the lock it named, as it stands. The refusal's reason
+    // names its setter and the act that set it, so a lock lifted and set again reads differently; then the request is
+    // tried again, and a lock still there is asked about afresh (or a lock gone lets it through)
+    const now = await sendRequest(req.verb, { ...req.args, dry: true });
+    if (now.refused?.code !== 'locked' || now.refused.lock !== r.refused.lock || now.refused.reason !== r.refused.reason) { r = now.ok ? await sendRequest(req.verb, req.args) : now; continue; }
     const k = r.refused.lock;
     const u = await sendRequest('delete', { id: k, component: 'lock' });
     if (!u.ok) { r = u; what = `unlock ${idOut(k)}`; break; }
@@ -105,7 +115,12 @@ async function sendNow(req, { what = req.verb, revert = null, record = true } = 
     bus.emit('edit-done', { what, req, reply: r });
     showWarnings(what, r);
   } else {
-    try { revert?.(); } catch (e) { console.warn('[editwrites] revert', e); }
+    // a cancel after newer drags took every one of its things puts back nothing; after they took some, revertPose
+    // passes over those (the revert runs, its other things go back)
+    if (!(cancelled && mine.length && mine.every(takenSince))) {
+      withheld = cancelled ? takenSince : null;
+      try { revert?.(); } catch (e) { console.warn('[editwrites] revert', e); } finally { withheld = null; }
+    }
     if (cancelled) { flashHint(lifted ? `cancelled — ${lifted === 1 ? 'a lock was' : `${lifted} locks were`} lifted, the ${what} not written` : 'cancelled — nothing written'); bus.emit('edit-cancelled', { what, refused: r.refused }); }
     else showRefusal(what, r);
   }

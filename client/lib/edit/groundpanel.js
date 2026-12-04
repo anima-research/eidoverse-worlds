@@ -4,14 +4,29 @@ import { defsRegistry } from '../defs.js';
 import { send as sendRequest } from './writes.js';
 import { flashHint } from '../ui/ui.js';
 import { selectRow, btn, btnRow } from './rows.js';
-import { paletteDefaults, terrainArgs, grassArgs } from '../../../shared/grounddefs.js';
+import { paletteDefaults, terrainArgs, grassArgs, groundChoice } from '../../../shared/grounddefs.js';
 import { state, onWorldChange } from '../state.js';
 import { stateLines } from '../ui/statelines.js';
 import { getGrassQuality, getGrassShed, getGrassDensity, getGrassApplied } from '../terrain.js';
 
 const st = { tint: null, shape: null, seed: 7, density: null, grass: false, plant: null, height: null };
-let offNow = null, offBudget = null;
+let offNow = null, offBudget = null, offSeed = null, seenGrass, want, sending = false, reseed = () => {};
+const bagSig = (o) => JSON.stringify(o ?? null, (_k, v) => (v && typeof v === 'object' && !Array.isArray(v) ? Object.fromEntries(Object.entries(v).sort(([a], [b]) => (a < b ? -1 : 1))) : v));
 const ground = (component, value) => sendRequest(value == null ? { verb: 'delete', args: { id: '@world', component } } : { verb: 'set', args: { id: '@world', component, value } }, { what: component });
+const worldGrass = () => { const g = state.st?.grass; return g && !g.clear ? g : null; };
+
+async function syncGrass() {
+  if (sending || want === undefined) return;
+  if (bagSig(want) === bagSig(worldGrass())) { want = undefined; reseed(true); return; }
+  const bag = want;
+  sending = true;
+  let r = null;
+  try { r = await ground('grass', bag); } catch { }
+  sending = false;
+  if (r?.ok && bagSig(want) !== bagSig(bag)) return syncGrass();
+  want = undefined;
+  reseed(true);
+}
 
 export function paintGround(body) {
   if (body.dataset.init) return;
@@ -35,11 +50,21 @@ export function paintGround(body) {
       const cur = terrainEditBase();
       ground('terrain', noteTerrainSent(cur ? { ...cur, ...patch } : { ...fresh(), ...patch }));
     };
-    const growGrass = () => {
-      const args = grassArgs(pal, st);
-      if (!args) { flashHint('nothing to grow: this ground palette has no plantings'); return; }
+    const growGrass = (dial = null) => {
+      const full = grassArgs(pal, st);
+      if (!full) { flashHint('nothing to grow: this ground palette has no plantings'); return; }
+      const have = want !== undefined ? want : worldGrass();
+      let args = full;
+      if (dial && dial !== 'plant' && have) {
+        args = { ...have };
+        const key = { height: 'height', density: 'density', tint: 'color' }[dial];
+        if (key && key in full) args[key] = full[key];
+        else if (dial === 'tint' && isBlade()) delete args.color;
+        if (bagSig(args) === bagSig(have)) return true;
+      }
       st.grass = true;
-      ground('grass', args); return true;
+      want = args; syncGrass();
+      return true;
     };
     const isBlade = () => !!pal.plantings[st.plant]?.blade;
 
@@ -111,13 +136,13 @@ export function paintGround(body) {
     const plant = selectRow('plant', Object.keys(pal.plantings), st.plant, (v) => {
       st.plant = v;
       syncPlantControls();
-      if (st.grass) growGrass();
+      if (st.grass) growGrass('plant');
     });
     body.appendChild(plant.row);
 
     const h = selectRow('height', Object.keys(pal.grassHeight), st.height, (v) => {
       st.height = v;
-      if (st.grass && isBlade()) growGrass();
+      if (st.grass && isBlade()) growGrass('height');
     });
     body.appendChild(h.row);
     syncPlantControls();
@@ -125,23 +150,42 @@ export function paintGround(body) {
     function syncPlantControls() {
       h.row.style.display = isBlade() ? '' : 'none';
     }
+    const seed = (ev) => {
+      if (ev?.type === 'reset') want = undefined;
+      if (sending || want !== undefined) return;
+      const g = worldGrass(), sig = bagSig(g);
+      if (sig === seenGrass && ev !== true) return;
+      seenGrass = sig;
+      const c = g ? groundChoice(pal, null, g) : null;
+      st.grass = !!c?.plant;
+      if (!c?.plant) return;
+      st.plant = plant.select.value = c.plant;
+      if (c.height) st.height = h.select.value = c.height;
+      if (c.density) st.density = dens.select.value = c.density;
+      const col = pal.plantings[c.plant]?.blade ? pal.plantings[c.plant].tint : null;
+      const t = col ? Object.keys(pal.tints).find((k) => (pal.tints[k]?.[col] ?? null) === (g.color ?? null)) : null;
+      if (col) { st.tint = t ?? null; tint.select.value = t ?? ''; }
+      syncPlantControls();
+    };
 
     const dens = selectRow('grass', Object.keys(pal.grassDensity), st.density, (v) => {
       st.density = v;
-      if (st.grass) growGrass();
+      if (st.grass) growGrass('density');
     });
     body.appendChild(dens.row);
     body.appendChild(btnRow(
       btn('🌱 grow', () => { if (growGrass()) flashHint(`${st.plant} growing`); }),
-      btn('mow', () => { st.grass = false; ground('grass', null); flashHint('field cleared'); }),
+      btn('mow', () => { st.grass = false; want = null; syncGrass(); flashHint('field cleared'); }),
     ));
 
     const tint = selectRow('tint', Object.keys(pal.tints), st.tint, (v) => {
       st.tint = v;
       growTerrain({ layers: terrainArgs(pal, { tint: v }, terrainEditBase() ?? fresh()).layers });
-      if (st.grass) growGrass();
+      if (st.grass) growGrass('tint');
     });
     body.appendChild(tint.row);
+    seenGrass = undefined; reseed = seed; seed();
+    offSeed?.(); offSeed = onWorldChange(seed);
   };
 
   function heightmapRow() {

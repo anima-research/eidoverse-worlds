@@ -591,7 +591,7 @@ export class ReachBody {
       this.chains.clear();
     }
     this.av.root.position.set(p[0], p[1] ?? 0, p[2]);
-    this.av.root.rotation.y = yaw ?? 0;
+    this.av.root.rotation.set(0, yaw ?? 0, 0);
     for (const [name, n] of Object.entries(this.av.nodes) as [string, any][]) {
       n.quaternion.identity(); n.position.copy(this.restPositions.get(name));
       n.userData.heldT = null; n.userData.heldScale = null;
