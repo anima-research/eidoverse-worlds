@@ -10,6 +10,7 @@
 //   kept        — a re-entry reuses the SAME meshes    (mutate: drop(q) at exit)
 //   returned    — every element is back on the desktop after exit, its observer suspended
 //   ring lit    — the ring reads shown quads as open (xrPanelOpen → domQuadOpen)
+//   one by id   — domQuadShow(debug) opens that quad alone, built lazily  (mutate: drop the probe's domQuadShow call)
 //   debug live  — the Debug pane opened in VR keeps its frame timing live  (mutate: debug.js updateDebug, drop `&& !inXR` from `hidden`)
 // NOT covered here: whether xrPanelsExit drops the ring subscription (on this path a leaked toggle after exit is inert
 // by construction — exit nulls the staged quads — so no observable here could fail); the ?canvasquads fallback path (kept/disposePanel/stale repaint) and domquad's resize rebuild
@@ -79,6 +80,22 @@ try {
   console.log(`  · after entry 1: ${JSON.stringify(e1)}`);
   check('entry stages every XR frame', e1.staged >= 3, `staged=${e1.staged}`);
   check('LAZY: no quad is built at entry (they start hidden)', e1.built === 0 && e1.builds === 0, `built=${e1.built} builds=${e1.builds}`);
+  // ── one quad by id: the Debug pane, opened directly (domQuadShow, not the ring) while every quad is hidden, builds
+  // only itself; and in VR it keeps its numbers live (owner 09-27 20:42: 'the perf numbers are locked and never change'.
+  // Was xr-debug-live-probe, folded here to share this boot). debug.js fills the frame block on its first 200 ms stats
+  // tick after the quad opens: the first reading is the first text; the row is that it then changes ──
+  const dbgBefore = await ev(async () => (await import('./lib/xr/xrpanels.js')).xrPanelOpen('debug'));
+  check('(setup) the Debug pane starts hidden in VR', dbgBefore === false, String(dbgBefore));
+  await ev(async () => { (await import('./lib/xr/domquad.js')).domQuadShow('debug', true); });
+  const dbgOpen = await until('the Debug pane reads as open', () => ev(async () => (await import('./lib/xr/xrpanels.js')).xrPanelOpen('debug') || null), { ms: 15_000 }).catch(() => false);
+  const d1 = await q();
+  check('domQuadShow(debug) opens the Debug pane in VR', dbgOpen === true, String(dbgOpen));
+  check('…building that one quad only, lazily (the rest stay hidden and unbuilt)', d1.built === 1 && d1.builds === 1, JSON.stringify({ built: d1.built, builds: d1.builds }));
+  const dbgRead = () => ev(async () => (await import('./lib/xr/domquad.js')).domQuadTexture('debug')?.dom?.querySelector('pre.dbg-stats')?.textContent ?? null);
+  const dbgA = await until('the debug pane prints its frame timing', async () => (await dbgRead()) || null, { ms: 30_000 }).catch(() => null);
+  await pause('4 s of live frame timing', 4000); const dbgB = await dbgRead();
+  check("…and its frame-timing numbers change over 4 s (live, not frozen)", !!dbgA && !!dbgB && dbgA !== dbgB, JSON.stringify({ a: dbgA?.slice(0, 60), b: dbgB?.slice(0, 60) }));
+  await ev(async () => (await import('./lib/xr/domquad.js')).domQuadShow('debug', false));   // hidden again: the ring's rows below start from none shown
   await ev(() => globalThis.__xrRingPanels());
   const s1 = await q();
   check("the ring's 'panels' slot SHOWS the quads on the default path", s1.shown === true, JSON.stringify({ shown: s1.shown, built: s1.built }));
@@ -113,17 +130,6 @@ try {
   await ev(() => globalThis.__xrRingPanels());
   const s2 = await q();
   check('showing in session 2 builds ONLY the frames new since session 1', s2.shown === true && s2.builds === s1.builds + fresh.length, `builds ${s1.builds} → ${s2.builds}, new frames ${fresh.length}`);
-  // ── the Debug pane in VR keeps its numbers live (owner 09-27 20:42: 'the perf numbers are locked and never change';
-  // was xr-debug-live-probe, folded here to share this session's boot). debug.js fills the frame block on its first
-  // 200 ms stats tick after the quad opens: the first reading is the first text; the row is that it then changes ──
-  const dbgOpen = await ev(async () => { const dq = await import('./lib/xr/domquad.js'), xp = await import('./lib/xr/xrpanels.js');
-    dq.domQuadShow('debug', true); for (let i = 0; i < 300 && !xp.xrPanelOpen('debug'); i++) await new Promise((r) => requestAnimationFrame(r));
-    return xp.xrPanelOpen('debug'); });
-  const dbgRead = () => ev(async () => (await import('./lib/xr/domquad.js')).domQuadTexture('debug')?.dom?.querySelector('pre.dbg-stats')?.textContent ?? null);
-  const dbgA = await until('the debug pane prints its frame timing', async () => (await dbgRead()) || null, { ms: 30_000 }).catch(() => null);
-  await pause('4 s of live frame timing', 4000); const dbgB = await dbgRead();
-  check('the Debug pane opens in VR', dbgOpen === true, String(dbgOpen));
-  check("…and its frame-timing numbers change over 4 s (live, not frozen)", !!dbgA && !!dbgB && dbgA !== dbgB, JSON.stringify({ a: dbgA?.slice(0, 60), b: dbgB?.slice(0, 60) }));
   await exit();
   const x2 = await q();
   check('exit 2 returns every element to the desktop again', x2.onDesktop.every(Boolean), JSON.stringify(x2.onDesktop));

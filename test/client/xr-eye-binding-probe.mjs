@@ -92,6 +92,7 @@ try {
     check('withXREyes: …and the warm still warmed (entry builds no SCENE pipelines; only the output quad)', sceneBuilt(by['withXREyes warm']).length === 0 && sceneBuilt(by['no warm']).length > 0, JSON.stringify([by['withXREyes warm'].enterBuilt, by['no warm'].enterBuilt]));
     check('withXREyes: three\'s XR camera is handed back with ZERO eyes (as before a session)', by['withXREyes warm'].warmedEyes === 0, JSON.stringify(by['withXREyes warm']));
     check('dual warm at load (xrwarm.js): the eyes see what they face (green)', green(by['dual warm at load']), JSON.stringify(by['dual warm at load']));
+    check('no page errors (uncaught exceptions or console.error, every mode)', errors.length === 0, errors.slice(0, 3).join(' | '));
   }
   console.log(`\n${S.pass} passed, ${S.fail} failed`);
   code = S.fail ? 1 : 0;
