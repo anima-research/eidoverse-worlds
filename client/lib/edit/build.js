@@ -6,7 +6,7 @@ import { bus, report } from '../base.js';
 import { loadGLB, libLabels, modelName } from '../assets.js';
 import { makeLightGizmo } from '../render/lightgizmo.js';
 import { discardObject, discardNow } from '../render/discard.js';
-import { entities, metaOf, bagOf, editHolds } from '../world.js';
+import { entities, metaOf, bagOf, onEditHold } from '../world.js';
 import { reindexCollider } from '../colliders.js';
 import { heightAt } from '../terrain.js';
 import { net, sendDrag } from '../net.js';
@@ -20,6 +20,7 @@ import { pushHostHook } from '../render/autohooks.js';
 import { clickable } from './selectmask.js';
 import { outOfMyView } from './myview.js';
 import * as Sel from './selection.js';
+import * as MM from './multimove.js';
 import { claimEscape } from '../ui/windows.js';
 import { isOwner } from '../../../shared/protocol/roles.js';
 import { currentTool as structureTool, setTool as setStructureTool } from './structure_ui.js';
@@ -85,6 +86,14 @@ export function setSpace(t, s) {
   space[t] = s; try { localStorage.setItem('ew-tool-space', JSON.stringify(space)); } catch { }
   bus.emit('tool-space', { tool: t, space: s });
   return s;
+}
+let ownOrigins = (() => { try { return localStorage.getItem('ew-own-origins') === '1'; } catch { return false; } })();
+/** Individual origins: a world-axes group turn turns each thing about its own pivot, not the group's shared centre. Viewer state. */
+export const getOwnOrigins = () => ownOrigins;
+export function setOwnOrigins(on) {
+  ownOrigins = !!on; try { localStorage.setItem('ew-own-origins', ownOrigins ? '1' : '0'); } catch { }
+  bus.emit('tool-space', { tool: 'rotate', space: getSpace('rotate') });
+  return ownOrigins;
 }
 function cycleSpace(t = tool) {
   const list = SPACES[t]; if (!list || list.length < 2) return getSpace(t);
@@ -153,21 +162,45 @@ export function select(id) {
  *  working on. */
 export function deselectAll() { deselect(); Sel.clear(); }
 export function deselect() {
-  dragging = null;
+  endDrags();
   hideInspector();
   followSelection();
 }
+function endDrags() {
+  cancelDrag();
+  for (const f of dragCancels) f();
+}
+function cancelDrag() {
+  const d = dragging; dragging = null;
+  if (!d?.armed) return false;
+  Edits.putBack(d.gen, MM.idsOf(d.id, d.multi)); release();
+  flashHint('move cancelled — nothing written');
+  return true;
+}
+const dragCancels = [];
+/** Another surface's drag (gizmo.js) ends with this one. */
+export function onDragCancel(fn) { dragCancels.push(fn); }
 export function refreshOutline() {
   if (selected) outline.box.setFromObject(selected.obj);
 }
+function selectionHolds(first, ids) { const s = Sel.selection(); return s.kind === 'things' && s.ids[0] === first && ids.every((x) => s.ids.includes(x)); }
+onEditHold((id) => {
+  if (dragging?.id === id) return true;
+  const sid = buildMode ? primaryThing() : null;
+  return sid != null && (id === sid || id === MM.leadOf(sid, tool));
+});
 function followSelection() {
+  if (dragging?.armed && !selectionHolds(dragging.pressed, MM.idsOf(dragging.id, dragging.multi))) cancelDrag();
   const sid = buildMode ? primaryThing() : null; const obj = sid != null ? entities.get(sid) : null;
   if (obj) {
-    if (!selected || selected.id !== sid || selected.obj !== obj) { if (selected && selected.id !== sid) editHolds.delete(selected.id); selected = { id: sid, obj }; editHolds.add(sid); }
+    if (!selected || selected.id !== sid || selected.obj !== obj) selected = { id: sid, obj };
     obj.updateWorldMatrix(true, true); outline.box.setFromObject(obj); outline.visible = true;
-  } else if (selected && !dragging) { editHolds.delete(selected.id); selected = null; outline.visible = false; }
+  } else if (selected && !dragging) { selected = null; outline.visible = false; }
 }
 bus.on('selection', followSelection);
+bus.on('pose-revert', ({ id, only } = {}) => { if (!dragging || dragging.gen) return;
+  if (only?.every((k) => k === 'mesh')) return;
+  for (let o = entities.get(dragging.id); o; o = o.parent) if (o.userData?.entityId === id) { dragging.reverted = true; return; } });
 pushHostHook(followSelection);
 /** For probes: what the viewport shows as selected (its outline box). */
 export const selectionView = () => ({ id: selected?.id ?? null, visible: !!outline.visible, min: outline.box.min.toArray(), max: outline.box.max.toArray() });
@@ -289,46 +322,60 @@ export function updateBuild() {
       ghost.obj.scale.setScalar(ghost.scale);
     }
   }
-  if (dragging?.armed && selected) {
-    if (tool === 'rotate') {
+  const lead = dragging?.armed && selected ? entities.get(dragging.id) : null;
+  if (lead) {
+    const gesture = dragging.mode;
+    if (gesture === 'rotate') {
       _turn.setFromAxisAngle(_up, -(dragging.clientX - dragging.startX) * 0.012);
-      selected.obj.quaternion.copy(_turn).multiply(dragging.startQuat);
-      reindexCollider(selected.id); refreshOutline(); relayDrag();
-    } else if (tool === 'scale') {
-      { const k = Math.exp((dragging.clientX - dragging.startX) * 0.006); const sc = selected.obj.scale.copy(dragging.startScale).multiplyScalar(k); sc.set(...sc.toArray().map((v) => THREE.MathUtils.clamp(v, 0.1, 12))); }
-      reindexCollider(selected.id); refreshOutline(); relayDrag({ scale: true });
+      lead.quaternion.copy(_turn).multiply(dragging.startQuat);
+      reindexCollider(dragging.id); refreshOutline(); relayDrag();
+    } else if (gesture === 'scale') {
+      { const k = Math.exp((dragging.clientX - dragging.startX) * 0.006); const sc = lead.scale.copy(dragging.startScale).multiplyScalar(k); sc.set(...sc.toArray().map((v) => THREE.MathUtils.clamp(v, 0.1, 12))); }
+      reindexCollider(dragging.id); refreshOutline(); relayDrag({ scale: true });
     } else if (dragging.vertical) {
       const fov = camera.fov * Math.PI / 180;
       const pxToWorld = (2 * dragging.depth * Math.tan(fov / 2)) / innerHeight;
       const dy = (dragging.startY - dragging.clientY) * pxToWorld;
-      const floor = heightAt(dragging.startPos.x, dragging.startPos.z);
-      const y = Math.max(floor, dragging.startPos.y + dy);
-      if (dragging.world) setWorldPosition(selected.obj, _w.set(dragging.startPos.x, y, dragging.startPos.z));
-      else selected.obj.position.set(dragging.startPos.x, y, dragging.startPos.z);
-      reindexCollider(selected.id);
+      let least = heightAt(dragging.startPos.x, dragging.startPos.z) - dragging.startPos.y;
+      if (dragging.multi) least = Math.min(0, least);
+      for (const f of dragging.multi?.followers ?? []) { if (f.gone) continue; _fp.setFromMatrixPosition(f.world); least = Math.max(least, Math.min(0, heightAt(_fp.x, _fp.z) - _fp.y)); }
+      const y = dragging.startPos.y + Math.max(least, dy);
+      if (dragging.world) setWorldPosition(lead, _w.set(dragging.startPos.x, y, dragging.startPos.z));
+      else lead.position.set(dragging.startPos.x, y, dragging.startPos.z);
+      reindexCollider(dragging.id);
       refreshOutline();
       relayDrag();
+    } else if (dragging.multi) {
+      dragging.plane ??= planeGrab(dragging.startPos, GROUP_REACH);
+      raycaster.setFromCamera(mouse, camera);
+      if (dragging.plane && raycaster.ray.intersectPlane(dragging.plane.at, _hit)) {
+        _w.copy(_hit).add(dragging.plane.grab).sub(dragging.startPos).setY(0).clampLength(0, GROUP_REACH);
+        setWorldPosition(lead, _w.add(dragging.startPos));
+        reindexCollider(dragging.id); refreshOutline(); relayDrag();
+      }
     } else {
-      const aim = aimPoint(selected.id);
+      const aim = aimPoint(dragging.id);
       if (aim) {
         if (dragging.world) {
           _w.copy(aim.point).add(dragging.grab);
           if (aim.onto) _w.y = aim.point.y;
-          setWorldPosition(selected.obj, _w);
+          setWorldPosition(lead, _w);
         } else {
-          selected.obj.position.copy(aim.point).add(dragging.grab);
-          if (aim.onto) selected.obj.position.y = aim.point.y;
+          lead.position.copy(aim.point).add(dragging.grab);
+          if (aim.onto) lead.position.y = aim.point.y;
         }
-        reindexCollider(selected.id);
+        reindexCollider(dragging.id);
         refreshOutline();
         relayDrag();
       }
     }
+    if (dragging.multi) MM.apply(dragging.multi, gesture === 'rotate' ? 'rotate' : gesture === 'scale' ? 'scale' : 'move');
+    bus.emit('selection-moved');
   }
 }
 
-const _w = new THREE.Vector3();
-globalThis.__buildDrag = () => (dragging ? { id: dragging.id, armed: dragging.armed, world: !!dragging.world, tool } : null);
+const _w = new THREE.Vector3(), _fp = new THREE.Vector3();
+globalThis.__buildDrag = () => (dragging ? { id: dragging.id, armed: dragging.armed, world: !!dragging.world, tool, mode: dragging.mode, multi: !!dragging.multi, gen: dragging.gen ?? 0, follow: dragging.follow, skipped: dragging.skipped } : null);
 function setWorldPosition(obj, w) {
   const p = obj.parent;
   if (!p) { obj.position.copy(w); return; }
@@ -338,13 +385,14 @@ function setWorldPosition(obj, w) {
 
 function relayDrag({ scale = false } = {}) {
   const now = performance.now();
-  if (now - (dragging.lastSent ?? 0) < 66) return;
+  if (now - (dragging.lastSent ?? 0) < MM.RELAY_MS) return;
   dragging.lastSent = now;
-  const p = selected.obj.position; const q = selected.obj.quaternion;
-  sendDrag(selected.id, [p.x, p.y, p.z], new THREE.Euler().setFromQuaternion(q, 'YXZ').y, [q.x, q.y, q.z, q.w], scale ? { scale: selected.obj.scale.toArray() } : {});
+  const o = entities.get(dragging.id); if (!o) return;
+  const p = o.position; const q = o.quaternion;
+  sendDrag(dragging.id, [p.x, p.y, p.z], new THREE.Euler().setFromQuaternion(q, 'YXZ').y, [q.x, q.y, q.z, q.w], scale ? { scale: o.scale.toArray() } : {});
 }
 
-const CLAIM_MS = 1500;
+const CLAIM_MS = MM.CLAIM_MS;
 const claims = new Map();
 const claimBox = () => { const b = new THREE.Box3Helper(new THREE.Box3(), 0xe0a33a); b.userData.noCamCollide = true; scene.add(b); return b; };
 function endClaim(id) { const c = claims.get(id); if (!c) return; claims.delete(id); c.box.removeFromParent(); bus.emit('claims', claimsNow()); }
@@ -359,6 +407,8 @@ bus.on('drag', ({ id, pos, yaw, q, scale, by, end }) => {
   if (Array.isArray(q) && q.length === 4) obj.quaternion.set(q[0], q[1], q[2], q[3]);
   else if (yaw != null) obj.rotation.y = yaw;
   reindexCollider(id);
+  obj.updateWorldMatrix(true, true);
+  bus.emit('selection-moved');
   if (end) { endClaim(id); return; }
   if (typeof by === 'string' && by) { let c = claims.get(id); if (!c) { c = { by, at: 0, box: claimBox() }; claims.set(id, c); c.at = performance.now(); bus.emit('claims', claimsNow()); } c.at = performance.now(); c.by = by; c.box.box.setFromObject(obj); }
 });
@@ -389,12 +439,15 @@ function selectWhenHere(id, ms = 3000) {
 }
 
 function isLocked(id) { return !!bagOf(id)?.lock; }
-function commitPlace(before) {
-  if (!selected) return;
-  const o = selected.obj;
-  const id = selected.id;
-  Edits.sendOps([OP.setTransform(state.st.entities?.[id] ?? {}, id, { pos: [o.position.x, o.position.y, o.position.z], q: o.quaternion.toArray(), scale: scaleOf(o) })],
-    { what: `move ${id}`, base: before.comps ? { [id]: before.comps } : null, revert: () => Edits.revertPose(id) });
+function commitPlace(id, before, multi = null, gen = 0, mode = 'move') {
+  const o = entities.get(id); if (!o) return;
+  if (multi) MM.apply(multi, mode === 'rotate' ? 'rotate' : mode === 'scale' ? 'scale' : 'move');
+  const tf = (x, ob) => OP.setTransform(state.st.entities?.[x] ?? {}, x, { pos: [ob.position.x, ob.position.y, ob.position.z], q: ob.quaternion.toArray(), scale: scaleOf(ob) });
+  const more = MM.ops(multi, (x, ob) => (state.st.entities?.[x] ? { ops: [tf(x, ob)] } : null));
+  if (more.errors.length) { Edits.putBack(gen, MM.idsOf(id, multi)); flashHint(more.errors.join(' · '), 5000); return; }
+  const n = 1 + (multi?.followers.length ?? 0);
+  Edits.sendOps([tf(id, o), ...more.ops],
+    { what: n > 1 ? `move ${n} things` : `move ${id}`, base: { ...(before.comps ? { [id]: before.comps } : {}), ...more.base } });
 }
 
 const _up = new THREE.Vector3(0, 1, 0), _turn = new THREE.Quaternion(), _q = new THREE.Quaternion();
@@ -405,6 +458,9 @@ function snapshotOf(obj) {
 export function undo() {
   deselect(); return Edits.undo();
 }
+/** Redo ends a drag in hand as undo does, then redoes. It leaves the selection's status strip as it was: only the drag ends. */
+export function redo() { endDrags(); return Edits.redo(); }
+function resetKeys(what) { endDrags(); bus.emit('edit-reset', what); }
 
 let removeHook = null;
 export function setRemoveHook(fn) { removeHook = fn; }
@@ -464,15 +520,25 @@ canvas.addEventListener('mousedown', (e) => {
   let root = hit.object;
   while (root && !root.userData.entityId) root = root.parent;
   if (!root) return;
-  const id = root.userData.entityId;
-  if (e.ctrlKey || e.metaKey) { bus.emit('edit-extend', id); e.preventDefault(); return; }   // keys: selectExtend
-  const shiftPick = e.shiftKey && !!primaryThing() && primaryThing() !== id;   // keys: selectExtend
-  if (!shiftPick) select(id);
+  const pressed = root.userData.entityId;
+  if (e.ctrlKey || e.metaKey) { bus.emit('edit-extend', pressed); e.preventDefault(); return; }   // keys: selectExtend
+  const s0 = Sel.selection();
+  const many0 = s0.kind === 'things' && s0.ids.length > 1 && s0.ids.includes(pressed);
+  const id = many0 ? MM.leadOf(pressed, tool) : pressed;
+  if (id !== pressed) root = entities.get(id);
+  const shiftPick = e.shiftKey && !!primaryThing() && primaryThing() !== pressed;   // keys: selectExtend
+  const keepMany = !shiftPick && many0;
+  if (keepMany) pressedFirst(pressed, s0.ids);
+  else if (!shiftPick) select(pressed);
+  const many = many0 ? s0.ids : null;
+  const fol = many && tool !== 'pivot' ? MM.followersOf(id, (x) => MM.takes(x, tool)) : { ids: [], skipped: [] };
   const aim = aimPoint(id);
   const world = true;
   const at = root.getWorldPosition(new THREE.Vector3());
   dragging = {
     id,
+    mark: Sel.mark(),
+    pressed,
     world,
     before: { ...snapshotOf(root), comps: Edits.compsOf(id) },
     lastSent: 0,
@@ -482,6 +548,10 @@ canvas.addEventListener('mousedown', (e) => {
     clientY: e.clientY,
     vertical: e.shiftKey,   // keys: meshMove
     shiftPick,
+    keepMany,
+    many,
+    follow: fol.ids, skipped: fol.skipped.length,
+    multi: null,
     clientX: e.clientX,
     startYaw: root.rotation.y,
     startQuat: root.quaternion.clone(),
@@ -489,38 +559,65 @@ canvas.addEventListener('mousedown', (e) => {
     startPos: at,
     depth: camera.position.distanceTo(at),
     grab: aim ? at.clone().sub(aim.point) : new THREE.Vector3(),
+    plane: fol.ids.length ? planeGrab(at, GROUP_REACH, hit.point) : null,
+    mode: tool,
   };
   e.preventDefault();
 });
+
+function pressedFirst(first, ids) { Sel.set([first, ...ids.filter((x) => x !== first)], 'things', Sel.active()); showInspector(first); }
+const GROUP_REACH = 20;
+function planeGrab(at, reach, from = at) {
+  raycaster.setFromCamera(mouse, camera);
+  const plane = new THREE.Plane(new THREE.Vector3(0, 1, 0), -at.y);
+  return raycaster.ray.intersectPlane(plane, _hit) && Math.hypot(_hit.x - from.x, _hit.z - from.z) <= reach ? { at: plane, grab: at.clone().sub(_hit).setY(0) } : null;
+}
 
 const DRAG_SLOP = 4;
 addEventListener('mousemove', (e) => {
   if (!dragging) return;
   dragging.clientY = e.clientY;
   dragging.clientX = e.clientX;
-  if (tool === 'select') return;
+  if (dragging.mode === 'select') return;
   if (!dragging.armed
       && Math.hypot(e.clientX - dragging.startX, e.clientY - dragging.startY) > DRAG_SLOP) {
+    if (1 + dragging.follow.length > MM.MAX_GROUP) { flashHint(MM.tooManyHint(1 + dragging.follow.length), 6000); dragging = null; return; }
     dragging.armed = true;
-    if (dragging.shiftPick) { select(dragging.id); dragging.shiftPick = false; }
-    engage('meshMove');
+    if (dragging.shiftPick) {
+      const s = Sel.selection();
+      if (dragging.many && !(s.ids?.length === dragging.many.length && selectionHolds(s.ids[0], dragging.many))) { dragging = null; return; }
+      if (dragging.many) pressedFirst(dragging.pressed, dragging.many);
+      else select(dragging.pressed);
+      dragging.shiftPick = false;
+    }
+    if (selected?.id !== dragging.pressed || !selectionHolds(dragging.pressed, [dragging.id, ...dragging.follow])) { dragging = null; return; }
+    if (dragging.reverted) { dragging = null; return; }
+    dragging.multi = MM.begin(dragging.id, dragging.follow);
+    dragging.gen = Edits.hold(MM.idsOf(dragging.id, dragging.multi));
+    const left = dragging.skipped ? MM.skippedHint(dragging.skipped, dragging.mode) : null;
+    if (left) flashHint(left, 3500);
+    engage('meshMove', left);
   }
 });
 
 addEventListener('mouseup', () => {
-  if (dragging && !dragging.armed && dragging.shiftPick) bus.emit('edit-extend', dragging.id);
+  const click = dragging && !dragging.armed && Sel.mark() === dragging.mark;
+  if (click && dragging.shiftPick) bus.emit('edit-extend', dragging.pressed);
+  if (click && dragging.keepMany) select(dragging.pressed);
   if (dragging?.armed) release();
-  if (dragging?.armed && selected) {
-    const moved = dragging.before;
-    const o = selected.obj;
+  const lead = dragging?.armed && selected ? entities.get(dragging.id) : null;
+  if (lead) {
+    const moved = dragging.before, o = lead;
     const same = Math.abs(o.position.x - moved.pos[0]) < 0.005
       && Math.abs(o.position.y - moved.pos[1]) < 0.005
       && Math.abs(o.position.z - moved.pos[2]) < 0.005
       && o.quaternion.angleTo(_q.fromArray(moved.q)) < 1e-4
       && JSON.stringify(scaleOf(o)) === JSON.stringify(moved.scale);
-    if (!same) commitPlace(moved);
-  }
-  if (dragging?.armed) { const o = entities.get(dragging.id); if (o) sendDrag(dragging.id, o.position.toArray(), new THREE.Euler().setFromQuaternion(o.quaternion, 'YXZ').y, o.quaternion.toArray(), { end: true, scale: o.scale.toArray() }); }
+    if (!same) commitPlace(dragging.id, moved, dragging.multi, dragging.gen, dragging.mode);
+    else Edits.putBack(dragging.gen, MM.idsOf(dragging.id, dragging.multi));
+  } else if (dragging?.armed) Edits.putBack(dragging.gen, MM.idsOf(dragging.id, dragging.multi));
+  if (dragging?.multi) MM.end(dragging.multi);
+  else if (dragging?.armed) { const o = entities.get(dragging.id); if (o) sendDrag(dragging.id, o.position.toArray(), new THREE.Euler().setFromQuaternion(o.quaternion, 'YXZ').y, o.quaternion.toArray(), { end: true, scale: o.scale.toArray() }); }
   dragging = null;
 });
 
@@ -535,7 +632,7 @@ const escapeHook = () => escapeHooks.some((f) => f());
 export function setEscapeHook(fn) { escapeHooks.unshift(fn); }
 bus.on('key', (e) => {
   if (e.code === 'Escape') {
-    if (dragging?.armed) { const id = dragging.id; dragging = null; Edits.revertPose(id); flashHint('move cancelled — nothing written'); return; }
+    if (dragging?.armed && cancelDrag()) return;
     if (escapeHook()) return;
     if (structureTool()) setStructureTool(null);
     else if (cancelSocketArm()) { }
@@ -546,12 +643,12 @@ bus.on('key', (e) => {
     return;
   }
   if ((e.ctrlKey || e.metaKey) && ((e.code === 'KeyZ' && e.shiftKey) || e.code === 'KeyY')) {   // keys: undo
-    e.preventDefault?.(); Edits.redo(); return; }
+    e.preventDefault?.(); redo(); return; }
   if ((e.ctrlKey || e.metaKey) && e.code === 'KeyZ') { e.preventDefault(); undo(); return; }   // keys: undo
   if (!buildMode) return;
 
-  if (e.altKey && !e.ctrlKey && !e.metaKey && ['KeyG', 'KeyE', 'KeyR'].includes(e.code)) { e.preventDefault(); bus.emit('edit-reset', { KeyG: 'pos', KeyE: 'rot', KeyR: 'scale' }[e.code]); return; }   // keys: resetTransform
-  if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.code === 'KeyG') { e.preventDefault(); bus.emit('edit-reset', 'all'); return; }   // keys: resetTransform
+  if (e.altKey && !e.ctrlKey && !e.metaKey && ['KeyG', 'KeyE', 'KeyR'].includes(e.code)) { e.preventDefault(); resetKeys({ KeyG: 'pos', KeyE: 'rot', KeyR: 'scale' }[e.code]); return; }   // keys: resetTransform
+  if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.code === 'KeyG') { e.preventDefault(); resetKeys('all'); return; }   // keys: resetTransform
   if (ghostKey(e)) return;
   if (socketKeyDown(e)) return;
   if (!e.ctrlKey && !e.metaKey && !e.altKey) {   // keys: toolKeys

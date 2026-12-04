@@ -418,6 +418,7 @@ function resetTransform(what) {
 
 let painted = [];
 let gesture = null;
+function endPoseScrub() { if (gesture?.gen) Edits.putBack(gesture.gen, [gesture.id]); gesture = null; }
 
 function drivenBy(id, obj) {
   if (obj?.userData?.mountedTo) return null;
@@ -683,7 +684,8 @@ function inspectorDispatch(action, payload, field, opts = {}) {
   if (action === '__run' && id && payload && typeof payload === 'object') {
     const edits = Object.fromEntries(Object.entries(payload).map(([k, v]) => [String(k).replace(/^(ch|ed):/, ''), v]));
     const ids = id === WORLD_ID ? null : selection();
-    const r = commitMany(id === WORLD_ID ? WORLD_ID : ids.length > 1 ? ids : id, edits, 'channels'); endGesture(); if (r.errors?.length) flashHint(r.errors.join(' · '), 5000, 'attn'); repaintAll(); return; }
+    let r; try { r = commitMany(id === WORLD_ID ? WORLD_ID : ids.length > 1 ? ids : id, edits, 'channels'); } finally { endGesture(); endPoseScrub(); }
+    if (r.errors?.length) flashHint(r.errors.join(' · '), 5000, 'attn'); repaintAll(); return; }
   if (action === 'history') { bus.emit('edit-righttab', 'history'); return; }
   if (action === 'goto') {
     const g = `c:${payload}`; if (!isOpen(id, g)) toggleFold(id, g);
@@ -743,7 +745,7 @@ function inspectorDispatch(action, payload, field, opts = {}) {
       const vs = resolveDeltaEach(ids, action, payload, (each) => fieldAt(schemaFor(each), key), painted);
       const ops = [], errors = [];
       for (const each of ids) { const v = vs.get(each); if (isDelta && v == null) continue; const plan = planEdit(each, key, v); keepView(each, plan); errors.push(...plan.errors); ops.push(...plan.ops); }
-      if (ops.length) Edits.sendOps(ops, { what: `${key} on ${ids.length} things`, revert: () => ids.forEach((x) => Edits.revertPose(x)) });
+      if (ops.length) Edits.sendOps(ops, { what: `${key} on ${ids.length} things` });
       if (errors.length) flashHint(errors.join(' · '), 5000);
       repaintAll();
     }
@@ -753,6 +755,7 @@ function inspectorDispatch(action, payload, field, opts = {}) {
   if (/^ch:pos\.(x|y|z|yaw|scale)$/.test(action)) {
     const k = action.slice(7);
     const driven = drivenBy(id, obj);
+    if (gesture?.id === id && !Edits.holds(gesture.gen, id)) gesture = null;
     const before = gesture?.before ?? restPose(id, obj);
     const shown = gesture?.cur ?? before;
     const next = { ...shown, pos: [...shown.pos] };
@@ -762,17 +765,18 @@ function inspectorDispatch(action, payload, field, opts = {}) {
     else next.pos['xyz'.indexOf(k)] = round(val(before.pos['xyz'.indexOf(k)]));
     if (next.pos.some(Number.isNaN)) return;
     if (live) {
-      if (JSON.stringify(next) === JSON.stringify(before)) gesture = null; else { gesture ??= { before }; gesture.cur = next; }
+      if (!opts.end) { gesture ??= { id, before, gen: Edits.hold([id]) }; gesture.cur = next; }
       if (!driven) {
         obj.position.set(...next.pos); obj.rotation.y = next.yaw; obj.scale.setScalar(next.scale);
         reindexCollider(id); refreshOutline();
       }
+      if (opts.end) { endPoseScrub(); endGesture(); }
       return;
     }
-    gesture = null;
-    if (JSON.stringify(next) === JSON.stringify(before)) return;
+    if (JSON.stringify(next) === JSON.stringify(before)) { endPoseScrub(); return; }
     const patch = { pos: next.pos, ...(k === 'yaw' ? { yaw: next.yaw } : {}), ...(k === 'scale' ? { scale: next.scale } : {}) };
-    Edits.sendOps([OP.setTransform(foldRecord(id), id, patch)], { what: `move ${id}`, revert: () => Edits.revertPose(id) });
+    Edits.sendOps([OP.setTransform(foldRecord(id), id, patch)], { what: `move ${id}` });
+    endPoseScrub();
     repaintAll();
     return;
   }
@@ -783,6 +787,7 @@ function inspectorDispatch(action, payload, field, opts = {}) {
     const v = isDelta ? resolveDelta(painted, action, payload) : payload;
     if (isDelta && v == null) return;
     const r = commitEdit(id, key, v, opts);
+    if (live && opts.end) endPoseScrub();
     if (r.errors?.length) flashHint(r.errors.join(' · '), 5000);
     const ask = r.asks?.find((q) => q.kind === 'confirm' || q.options?.length);
     if (ask) pendingAsk = { id, ask };
@@ -1128,7 +1133,7 @@ export function initEditPanels() {
   onWorldChange(({ type, id, what, comp }) => { if (type === 'reset' || type === 'hydrated') lockStrength.clear(); else if (type === 'change' && (what === 'gone' || comp === 'lock')) lockStrength.delete(id); });
   loadWorldDefs(); bus.on('defs-updated', loadWorldDefs);
   let lastPrimary = null;
-  bus.on('selection', () => { const p = sceneSelected(); if (p !== lastPrimary) { lastPrimary = p; gesture = null; pendingAsk = null; endGesture(); } syncOutlines(); });
+  bus.on('selection', () => { const p = sceneSelected(); if (p !== lastPrimary) { lastPrimary = p; endPoseScrub(); pendingAsk = null; endGesture(); } syncOutlines(); });
   bus.on('edit-extend', (id) => extendSelection(id));
   bus.on('edit-select-add', (ids) => { const list = (ids ?? []).filter((id) => entities.get(id)); if (list.length) Sel.extend(list); });
   bus.on('selection', ({ ids, kind }) => {
@@ -1143,8 +1148,9 @@ export function initEditPanels() {
     sceneSelect(child);
   });
   bus.on('entity', () => { if (outlines.size) syncOutlines(); });
+  bus.on('selection-moved', () => { if (outlines.size) syncOutlines(); });
   bus.on('disabled-changed', () => repaintAll());
-  bus.on('build-mode', (on) => { if (!on) { armingRef = null; const p = sceneSelected(); if (p) Sel.set([p]); else Sel.clear(); } });
+  bus.on('build-mode', (on) => { if (!on) { armingRef = null; endPoseScrub(); endGesture(); const p = sceneSelected(); if (p) Sel.set([p]); else Sel.clear(); } });
   setEditHooks({ casting: lightCasting });
   setRemoveHook(() => removeMany(removable()));
   bus.on('edit-find', () => findSelected());
@@ -1199,7 +1205,7 @@ export function initEditPanels() {
 
 export const editPanelsDebug = () => ({
   hierarchy: hierarchyFields().length, hierFields: () => hierarchyFields(), consoleFields: () => consoleFields(), consoleEmpty: () => frames.get('console')?.frame.body.querySelector('.sp-empty')?.textContent ?? null, watch: (id) => watchScript(id), inspector: inspectorFields().length, inspFields: () => inspectorFields(),
-  inspDo: (a, v) => inspectorDispatch(a, v), hierDo: (a, v) => hierarchyDispatch(a, v),
+  inspDo: (a, v, o) => inspectorDispatch(a, v, undefined, o), hierDo: (a, v) => hierarchyDispatch(a, v),
   build: buildFields().length, buildFields: () => buildFields(), buildVR: buildVRFields().length, buildVRFields: () => buildVRFields(), buildVRDo: (a, v) => buildVRDispatch(a, v), worldSel: worldSel(), selected: sceneSelected(), arming,
   groups: sceneSelected() ? schemaFor(sceneSelected()).groups.map((g) => g.group) : [], behaviors: behaviors.length, rows: visibleRows, selection: selection(),
   watching, consoleLines: watchLog?.lines?.length ?? 0,

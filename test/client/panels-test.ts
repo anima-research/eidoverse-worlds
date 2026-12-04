@@ -142,6 +142,75 @@ console.log("\nEsc mid-drag restores the start and commits nothing:");
   host.remove();
 }
 
+console.log("\na scrub's no-write exits say end:");
+{
+  const host = document.createElement("div");
+  const calls: any[] = [];
+  renderDOM(host, [{ t: "num", k: "px", value: 2, step: 0.1, dp: 2 }], (...a: any[]) => calls.push(a));
+  const inp = host.querySelector(".sp-num") as HTMLInputElement;
+  inp.dispatchEvent(pe("pointerdown", 100)); inp.dispatchEvent(pe("pointermove", 160)); inp.dispatchEvent(pe("pointermove", 170));
+  check("SE1 the live moves of a scrub don't say end", calls.length === 2 && calls.every((c) => c[3]?.live && !c[3]?.end), JSON.stringify(calls));
+  document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+  check("SE2 Esc's restore says end (live, at the start)", calls.at(-1)?.[3]?.live && calls.at(-1)?.[3]?.end === true && near(calls.at(-1)[1], 2), JSON.stringify(calls.at(-1)));
+  inp.dispatchEvent(pe("pointerup", 170));
+  calls.length = 0;
+  inp.dispatchEvent(pe("pointerdown", 100)); inp.dispatchEvent(pe("pointermove", 160)); inp.dispatchEvent(pe("pointermove", 100));
+  inp.dispatchEvent(pe("pointerup", 100));
+  check("SE3 a release back at the start writes nothing and says end (live, at the start)", calls.every((c) => c[3]?.live) && calls.at(-1)?.[3]?.end === true && near(calls.at(-1)[1], 2), JSON.stringify(calls));
+}
+
+console.log("\na second pointer mid-scrub:");
+{
+  const host = document.createElement("div");
+  const calls: any[] = [];
+  renderDOM(host, [{ t: "num", k: "px", value: 2, step: 0.1, dp: 2 }], (...a: any[]) => calls.push(a));
+  const inp = host.querySelector(".sp-num") as HTMLInputElement;
+  inp.dispatchEvent(pe("pointerdown", 100)); inp.dispatchEvent(pe("pointermove", 160));
+  inp.dispatchEvent(pe("pointerdown", 300, { pointerId: 2 })); inp.dispatchEvent(pe("pointermove", 400, { pointerId: 2 }));
+  inp.dispatchEvent(pe("pointerup", 400, { pointerId: 2 }));
+  check("SE4 the second pointer's press, move and lift neither scrub nor end the armed scrub", inp.classList.contains("scrub") && calls.every((c) => c[3]?.live) && near(calls.at(-1)[1], 3.2), JSON.stringify(calls));
+  inp.dispatchEvent(pe("pointerup", 160));
+  const finals = calls.filter((c) => !c[3]?.live);
+  check("SE4 …and the first pointer's lift commits the scrub once and ends it", finals.length === 1 && near(finals[0][1], 3.2) && !inp.classList.contains("scrub"), JSON.stringify({ finals, cls: inp.className }));
+}
+
+console.log("\na lost lift, a cancelled pointer:");
+{
+  const host = document.createElement("div");
+  const calls: any[] = [];
+  renderDOM(host, [{ t: "num", k: "px", value: 2, step: 0.1, dp: 2 }], (...a: any[]) => calls.push(a));
+  const inp = host.querySelector(".sp-num") as HTMLInputElement;
+  inp.dispatchEvent(pe("pointerdown", 100)); inp.dispatchEvent(pe("pointermove", 160));
+  inp.dispatchEvent(pe("pointerdown", 300));
+  const at = calls.length, finals0 = calls.filter((c) => !c[3]?.live);
+  check("SE5 the same pointer pressing again ends the scrub whose lift was lost: committed once where it was (3.2)", finals0.length === 1 && near(finals0[0][1], 3.2) && !inp.classList.contains("scrub"), JSON.stringify({ calls, cls: inp.className }));
+  inp.dispatchEvent(pe("pointermove", 360)); inp.dispatchEvent(pe("pointerup", 360));
+  const after = calls.slice(at);
+  check("SE5 …and the press scrubs afresh from there: 60 px on is 4.4, committed once at its lift", after.filter((c) => !c[3]?.live).length === 1 && near(after.at(-1)[1], 4.4) && !inp.classList.contains("scrub"), JSON.stringify(after));
+
+  calls.length = 0;
+  inp.dispatchEvent(pe("pointerdown", 100)); inp.dispatchEvent(pe("pointermove", 160));
+  inp.dispatchEvent(pe("pointercancel", 160)); inp.dispatchEvent(pe("lostpointercapture", 160));
+  check("SE6 a pointercancel mid-scrub writes nothing: the box restores and says end (live, at the start), as Esc", calls.every((c) => c[3]?.live) && calls.at(-1)?.[3]?.end === true && near(calls.at(-1)[1], 4.4) && !inp.classList.contains("scrub"), JSON.stringify({ calls, cls: inp.className }));
+  const n = calls.length; inp.dispatchEvent(pe("pointerup", 160));
+  check("SE6 …and a lift after it does nothing more", calls.length === n, JSON.stringify(calls.slice(n)));
+}
+
+
+console.log("\nSE7: a scrub that drifts vertically (cold read):");
+{
+  const host = document.createElement("div"); document.body.append(host);
+  const calls: any[] = [];
+  renderDOM(host, [{ t: "num", k: "px", label: "x", value: 2, step: 0.1, dp: 2 }], (...a: any[]) => calls.push(a), { icons: true });
+  const inp = host.querySelector(".sp-num") as HTMLInputElement;
+  const mv = (x: number, y: number) => { const e = pe("pointermove", x, { clientY: y }); dispatchEvent(e); };
+  inp.dispatchEvent(pe("pointerdown", 100, { clientY: 100 }));
+  const m1 = pe("pointermove", 160, { clientY: 100 }); inp.dispatchEvent(m1);
+  const m2 = pe("pointermove", 160, { clientY: 200 }); inp.dispatchEvent(m2);
+  inp.dispatchEvent(pe("pointerup", 160, { clientY: 200 })); dispatchEvent(pe("pointerup", 160, { clientY: 200 }));
+  check("SE7 an armed scrub that drifts down past its sideways travel still ends (a commit, or an end)", calls.some((c) => !c[3]?.live || c[3]?.end) && !inp.classList.contains("scrub"), JSON.stringify({ calls, cls: inp.className }));
+}
+
 console.log("\nshift = fine, ctrl = snap:");
 {
   const host = document.createElement("div");

@@ -1,6 +1,7 @@
 {
  "linux": {
   "kernel": 0.1,
+  "multimove": 0.3,
   "trig": 0.1,
   "simmath": 0.1,
   "laws": 0.1,
@@ -511,6 +512,7 @@
  },
  "darwin": {
   "kernel": 0.2,
+  "multimove": 0.3,
   "trig": 0.4,
   "simmath": 1.3,
   "laws": 0.5,
@@ -1021,6 +1023,7 @@
  },
  "win32": {
   "kernel": 0.2,
+  "multimove": 0.3,
   "trig": 0.8,
   "simmath": 0.3,
   "laws": 0.6,

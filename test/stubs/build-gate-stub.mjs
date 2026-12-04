@@ -56,6 +56,8 @@ export const bagOf = (id) => comps.get(id) ?? null;
 export function* bags() { yield* comps; }
 export const metaOf = (id) => entityMeta.get(id) ?? null;
 export const editHolds = new Map();
+export const onEditHold = () => {};
+export const isEditHeld = (id) => editHolds.has(id);
 export const reindexCollider = () => {};
 export const heightAt = () => 0;
 
@@ -107,3 +109,4 @@ export const toast = (t) => { hints.push(String(t)); };
 export const claimStatus = (id, { content = null } = {}) => { if (content != null) hints.push(String(content)); };
 export const releaseStatus = () => {};
 export { html } from '../../client/lib/ui/markup.js';
+export const foldRecord = () => null;

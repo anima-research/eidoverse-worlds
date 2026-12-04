@@ -81,6 +81,12 @@ function seatExtras(m, seat) {
 
 /** ids someone is actively editing; the residency sweep (realize/models.js) must never demote them. */
 export const editHolds = new Set();
+/** An editing surface says what it holds (`fn(id)` true while it does): asked at the moment a demotion is weighed, from what
+ *  the surface has then (build.js: the selection, its tool, a mesh drag; gizmo.js: its drag in flight). Declarations, not
+ *  consts: build.js registers while the import cycle through it is still evaluating this module. */
+export function onEditHold(fn) { (onEditHold.probes ??= []).push(fn); }
+/** Is `id` held from demotion: named in `editHolds`, or held by a surface's probe? */
+export function isEditHeld(id) { return editHolds.has(id) || (onEditHold.probes ?? []).some((f) => f(id)); }
 
 let worldBuild = Promise.resolve();
 let buildDepth = 0;

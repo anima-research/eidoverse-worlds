@@ -177,6 +177,21 @@ console.log("\nI23. a scrubbed run edits the whole selection, and the world:");
   check("a World run is ONE request, and both fields land", w.ok && H.sent.length === n1 + 1 && t?.exposure === 0.8 && t?.fog === 2, JSON.stringify([w.errors, H.sent.slice(n1), t]));
 }
 
+console.log("\na group with more locked members than the old round bound (8), each answered unlock:");
+{
+  const OP = await import("../../shared/requests.js");
+  const ids = Array.from({ length: 10 }, (_, i) => `lk${i}`);
+  H.W.seed(Object.fromEntries(ids.map((id, i) => [id, { model: "crate.glb", pos: [i, 0, 9], yaw: 0 }]))); H.sync();
+  for (const id of ids) H.W.call("set", { id, component: "lock", value: true }); H.sync();
+  const asked0 = H.asked.length;
+  Object.defineProperty(H, "choose", { value: "unlock", writable: true, configurable: true });
+  const r = await Edits.sendOps(ids.map((id, i) => OP.set(id, "transform", { pos: [i, 1, 9], q: [0, 0, 0, 1], scale: [1, 1, 1] })), { what: "move 10 things" });
+  H.choose = "cancel";
+  const asked = H.asked.length - asked0, left = ids.filter((id) => c(id).lock !== undefined), moved = ids.filter((id) => c(id).transform?.pos?.[1] === 1);
+  check("the door names one lock per refusal: ten locked members, ten questions", asked === 10, JSON.stringify({ asked }));
+  check("…and ten unlocks later the group's move is written: every lock lifted, all ten moved", r.ok && left.length === 0 && moved.length === 10, JSON.stringify({ ok: r.ok, refused: r.refused?.code, left, moved: moved.length }));
+}
+
 console.log("\nan edit landing while an undo is in flight (house I162, #260):");
 {
   H.W.seed({ u1: { model: "chair.glb", pos: [0, 0, 5], yaw: 0 } }); H.sync();
@@ -201,6 +216,206 @@ console.log("\nan edit landing while an undo is in flight (house I162, #260):");
   commitEdit("lamp", "light.intensity", 30, { live: true }); commitEdit("lamp", "light.range", 12, { live: true });
   check("a drag reaches previewLight with the dragged values, nothing sent", got.some((g) => g.id === "lamp" && g.intensity === 30) && got.some((g) => g.range === 12) && H.sent.length === n0, JSON.stringify({ got, sent: H.sent.length - n0 }));
   (globalThis as any).__previewLight = undefined; endGesture?.("lamp"); }
+
+console.log("\nan answer to an old edit never puts back a newer one:");
+{
+  const OP = await import("../../shared/requests.js");
+  const { bus } = await import("../../client/lib/base.js");
+  H.W.seed({ g1: { model: "crate.glb", pos: [0, 0, 12], yaw: 0 }, g2: { model: "crate.glb", pos: [2, 0, 12], yaw: 0 } }); H.sync();
+  H.entities.set("g1", realized()); H.entities.set("g2", realized());
+  const reverts: string[] = []; bus.on("pose-revert", (e: any) => reverts.push(e.id));
+  const call = H.W.call; let release = () => {};
+  const refuseLater = () => { H.W.call = () => { H.W.call = call; return new Promise((res) => { release = () => res({ ok: false, refused: { code: "rate", reason: "slow down" } }); }); }; };
+  const answered = async (p: any) => { release(); await p; await H.flush(); };
+
+  reverts.length = 0; refuseLater();
+  const older = commitEdit("g1", "pos.x", 3).reply;
+  const newer = commitEdit("g1", "pos.x", 4).reply; await newer; await H.flush();
+  await answered(older);
+  check("GEN1 an inspector edit refused AFTER a newer inspector edit of the same thing went through leaves it alone (no put-back)",
+    !reverts.includes("g1") && c("g1").transform?.pos?.[0] === 4, JSON.stringify({ reverts, pos: c("g1").transform?.pos }));
+
+  reverts.length = 0; refuseLater();
+  await answered(commitEdit("g1", "pos.x", 5).reply);
+  check("GEN2 …and an edit refused while it is still the newest puts its thing back where the log has it", reverts.includes("g1"), JSON.stringify(reverts));
+
+  const hold = (Edits as any).hold ?? (await import("../../client/lib/edit/multimove.js")).hold;
+  reverts.length = 0; refuseLater();
+  const beforeDrag = commitEdit("g1", "pos.x", 6).reply;
+  hold(["g1"]);
+  await answered(beforeDrag);
+  check("GEN3 an inspector edit refused while a newer drag holds the thing leaves it to the drag", !reverts.includes("g1"), JSON.stringify(reverts));
+
+  reverts.length = 0; refuseLater();
+  const move = commitEdit("g1", "pos.x", 7).reply;
+  await Edits.sendOps([OP.set("g1", "label", "crate")], { what: "label g1" }); await H.flush();
+  await answered(move);
+  check("GEN4 a move refused after a newer LABEL edit of the same thing still puts the move back (a label doesn't take the pose)", reverts.includes("g1"), JSON.stringify(reverts));
+
+  reverts.length = 0; refuseLater();
+  await answered(Edits.sendOps([OP.set("g2", "transform", { pos: [2, 1, 12], q: [0, 0, 0, 1], scale: [1, 1, 1] })], { what: "move g2" }));
+  check("GEN5 a refused pose write sent through the shared path puts its thing back with no revert of the caller's", reverts.includes("g2"), JSON.stringify(reverts));
+  reverts.length = 0; refuseLater();
+  const olderRaw = Edits.sendOps([OP.set("g2", "transform", { pos: [2, 2, 12], q: [0, 0, 0, 1], scale: [1, 1, 1] })], { what: "move g2" });
+  await Edits.sendOps([OP.set("g2", "transform", { pos: [2, 3, 12], q: [0, 0, 0, 1], scale: [1, 1, 1] })], { what: "move g2 again" }); await H.flush();
+  await answered(olderRaw);
+  check("GEN6 …and its late refusal after a newer pose write of the same thing leaves the newer one", !reverts.includes("g2"), JSON.stringify(reverts));
+
+  if ((Edits as any).putBack) {
+    reverts.length = 0;
+    const p1 = Edits.hold(["g1", "g2"]), p2 = Edits.hold(["g2"]);
+    Edits.putBack(p1, ["g1", "g2"]);
+    check("GEN7 a put-back of an older gesture leaves a thing a newer gesture holds", reverts.join() === "g1", JSON.stringify(reverts));
+    Edits.putBack(p2, ["g2"]);
+    check("GEN7 …and the newer gesture's own put-back puts it back", reverts.join() === "g1,g2", JSON.stringify(reverts));
+  } else check("GEN7 edit/writes.js keeps the generations (hold, putBack)", false);
+  H.W.call = call;
+}
+
+console.log("\nRV: an older refusal mid-scrub:");
+{
+  const { bus } = await import("../../client/lib/base.js");
+  const reverts: string[] = []; bus.on("pose-revert", (e: any) => reverts.push(e.id));
+  const call = H.W.call; let release = () => {};
+  H.W.call = () => { H.W.call = call; return new Promise((res) => { release = () => res({ ok: false, refused: { code: "rate", reason: "slow down" } }); }); };
+  const older = commitEdit("g1", "pos.x", 8).reply;
+  const obj = H.entities.get("g1"); obj.position.x = 9; obj.updateMatrixWorld(true);
+  commitEdit("g1", "pos.x", 9, { live: true });
+  const d0 = H.drags.length;
+  release(); await older; await H.flush();
+  const ends = H.drags.slice(d0).filter((a: any) => a[0] === "g1" && a[4]?.end);
+  check("RV1 an older edit refused mid-scrub leaves the scrubbed thing alone: no put-back (pose-revert), no end sample closing its claim",
+    !reverts.includes("g1") && ends.length === 0, JSON.stringify({ reverts, ends }));
+  commitEdit("g1", "pos.x", 9); await H.flush();
+  check("RV2 (the scrub's own release still writes 9)", c("g1").transform?.pos?.[0] === 9, JSON.stringify(c("g1").transform));
+}
+
+console.log("\nscrub exits and groups:");
+{
+  const { bus } = await import("../../client/lib/base.js");
+  H.W.seed({ g3: { pos: [4, 0, 12], mesh: { shape: "box", size: [1, 1, 1] } } }); H.sync(); H.entities.set("g3", realized());
+  const reverts: string[] = []; bus.on("pose-revert", (e: any) => reverts.push(e.id));
+  const call = H.W.call; let release = () => {};
+  const refuseLater = () => { H.W.call = () => { H.W.call = call; return new Promise((res) => { release = () => res({ ok: false, refused: { code: "rate", reason: "slow down" } }); }); }; };
+  const answered = async (p: any) => { release(); await p; await H.flush(); };
+  const x0 = c("g1").transform.pos[0];
+
+  refuseLater(); const older = commitEdit("g1", "pos.x", x0 + 1).reply;
+  commitEdit("g1", "pos.x", x0 + 2, { live: true });
+  reverts.length = 0; commitEdit("g1", "pos.x", x0, { live: true, end: true });
+  const atEnd = [...reverts];
+  await answered(older);
+  check("RV3 a scrub that ends writing nothing (Esc, back at the start) puts its thing back where the log has it: it had taken it from the older edit",
+    atEnd.includes("g1"), JSON.stringify({ atEnd, after: reverts }));
+
+  refuseLater(); const olderMesh = commitEdit("g3", "pos.x", 5).reply;
+  commitEdit("g3", "mesh.size.x", 2, { live: true });
+  const rv4: any[] = []; const offRv4 = bus.on("pose-revert", (e: any) => rv4.push(e));
+  reverts.length = 0; await answered(olderMesh); offRv4();
+  const g3 = rv4.filter((e) => e.id === "g3");
+  check("RV4 a mesh-card scrub holds its thing's mesh: an older move refused mid-scrub puts back the move but not (and doesn't lose) the previewed geometry",
+    g3.length > 0 && g3.every((e) => Array.isArray(e.only) && !e.only.includes("mesh")), JSON.stringify(rv4));
+  commitEdit("g3", "mesh.size.x", 1, { live: true, end: true });
+
+  refuseLater(); const olderLamp = commitEdit("lamp", "pos.x", 1).reply;
+  commitEdit("lamp", "light.intensity", 30, { live: true });
+  reverts.length = 0; await answered(olderLamp);
+  check("RV5 a light scrub takes nothing (not a pose): an older move refused mid-scrub still puts the move back", reverts.includes("lamp"), JSON.stringify(reverts));
+  commitEdit("lamp", "light.intensity", 16, { live: true, end: true });
+
+  commitEdit("g1", "pos.x", x0 + 3, { live: true });
+  reverts.length = 0; const d1 = H.drags.length;
+  commitEdit("g2", "flags.hidden", true); await H.flush();
+  const endsG1 = H.drags.slice(d1).filter((a: any) => a[0] === "g1" && a[4]?.end);
+  check("RV6 a commit of ANOTHER thing mid-scrub leaves the scrubbed thing alone (no put-back, no end sample)", !reverts.includes("g1") && endsG1.length === 0, JSON.stringify({ reverts, endsG1 }));
+  reverts.length = 0; commitEdit("g1", "flags.hidden", true); await H.flush();
+  check("RV6 …and so does a commit of another FIELD of the scrubbed thing (a hide hotkey on it)", !reverts.includes("g1"), JSON.stringify(reverts));
+  commitEdit("g1", "pos.x", x0, { live: true, end: true });
+  check("RV6 …while the scrub's own end still gives it back", reverts.includes("g1"), JSON.stringify(reverts));
+  commitEdit("g1", "flags.hidden", false); commitEdit("g2", "flags.hidden", false); await H.flush();
+
+  for (const [field, a, b] of [["pos.y", 0.5, 0.25], ["rot.y", 0.3, 0.6]] as const) {
+    commitEdit("g1", "pos.x", x0 + 3, { live: true });
+    await commitEdit("g1", field, a).reply; await H.flush();
+    commitEdit("g1", "pos.x", x0 + 4, { live: true });
+    reverts.length = 0; commitEdit("g1", "pos.x", x0, { live: true, end: true });
+    check(`RV7 scrub pos.x, commit ${field}, scrub on, end writing nothing: the end still puts g1 back`, reverts.includes("g1"), JSON.stringify(reverts));
+
+    commitEdit("g1", "pos.x", x0 + 3, { live: true });
+    await commitEdit("g1", field, b).reply; await H.flush();
+    commitEdit("g1", "pos.x", x0 + 5, { live: true });
+    const t0 = H.toasts.length;
+    await commitEdit("g1", "pos.x", x0 + 5).reply; await H.flush();
+    check(`RV7 …a release after a ${field} commit mid-scrub writes: its base is the log after that commit, not before it`, c("g1").transform.pos[0] === x0 + 5, JSON.stringify({ t: c("g1").transform, toasts: H.toasts.slice(t0) }));
+
+    commitEdit("g1", "pos.x", x0 + 3, { live: true });
+    refuseLater(); const other = commitEdit("g1", field, a).reply;
+    commitEdit("g1", "pos.x", x0 + 4, { live: true });
+    reverts.length = 0; await answered(other);
+    check(`RV7 …and ${field} refused mid-scrub (after the scrub sampled on) leaves the scrub's preview alone`, !reverts.includes("g1"), JSON.stringify(reverts));
+    commitEdit("g1", "pos.x", x0, { live: true, end: true });
+  }
+  for (const [field, v] of [["rot.order", "ZXY"], ["pos.y", "abc"]] as const) {
+    commitEdit("g1", "pos.x", x0 + 3, { live: true });
+    reverts.length = 0; const n0 = H.sent.length; commitEdit("g1", field, v); await H.flush();
+    check(`RV7 …a ${field} commit that sends nothing mid-scrub leaves the scrub's preview alone`, H.sent.length === n0 && !reverts.includes("g1"), JSON.stringify({ reverts, sent: H.sent.slice(n0) }));
+    commitEdit("g1", "pos.x", x0, { live: true, end: true });
+    check(`RV7 …and the scrub's own end after it still puts g1 back`, reverts.includes("g1"), JSON.stringify(reverts));
+  }
+  commitEdit("g1", "rot.order", "XYZ"); await H.flush();
+  H.W.call = call;
+}
+
+
+console.log("\nGEN8: generations are per property (cold read):");
+{
+  const { bus } = await import("../../client/lib/base.js");
+  H.W.seed({ x9: { pos: [8, 0, 12], mesh: { shape: "box", size: [1, 1, 1] } } }); H.sync(); H.entities.set("x9", realized());
+  const reverts: string[] = []; bus.on("pose-revert", (e: any) => reverts.push(e.id));
+  const call = H.W.call; let release = () => {};
+  H.W.call = () => { H.W.call = call; return new Promise((res) => { release = () => res({ ok: false, refused: { code: "rate", reason: "slow down" } }); }); };
+  const olderMove = Edits.sendOps([{ verb: "set", args: { id: "x9", component: "transform", value: { pos: [9, 0, 12], q: [0,0,0,1], scale: [1,1,1] } } }], { what: "move x9" });
+  await commitEdit("x9", "mesh.size.x", 2).reply; await H.flush();
+  release(); await olderMove; await H.flush();
+  check("GEN8 an older move refused after a newer MESH edit of the same thing still puts the move back", reverts.includes("x9"), JSON.stringify({ reverts, t: c("x9").transform, mesh: c("x9").mesh }));
+  H.W.call = call;
+}
+
+console.log("\nGEN9: a put-back of the geometry alone moves nothing (fresh reader of d76c9fc41):");
+{
+  const { bus } = await import("../../client/lib/base.js");
+  H.W.seed({ m9: { pos: [5, 0, 5], mesh: { shape: "box", size: [1, 1, 1] } } }); H.sync(); H.entities.set("m9", realized());
+  const evs: any[] = []; const off = bus.on("pose-revert", (e: any) => evs.push(e));
+  const call = H.W.call; let release = () => {};
+  H.W.call = () => { H.W.call = call; return new Promise((res) => { release = () => res({ ok: false, refused: { code: "rate", reason: "slow down" } }); }); };
+  const olderMesh = Edits.sendOps([{ verb: "set", args: { id: "m9", component: "mesh", value: { shape: "box", size: [2, 1, 1] } } }], { what: "size m9" });
+  Edits.hold(["m9"]);
+  const d0 = H.drags.length;
+  release(); await olderMesh; await H.flush();
+  const ends = H.drags.slice(d0).filter((a: any) => a[0] === "m9" && a[4]?.end);
+  check("GEN9 an older mesh edit refused while a newer drag holds the thing puts back the geometry alone, and sends no end sample (the drag's claim stays open)",
+    evs.length === 1 && JSON.stringify(evs[0].only) === JSON.stringify(["mesh"]) && ends.length === 0, JSON.stringify({ evs, ends }));
+  off(); H.W.call = call;
+}
+
+console.log("\nPAR: a reparent writes the parent and the transform under it, one property (fresh reader of d76c9fc41):");
+{
+  const { bus } = await import("../../client/lib/base.js");
+  H.W.seed({ k1: { pos: [3, 0, 3] }, p1: { pos: [0, 0, 0] } }); H.sync(); H.entities.set("k1", realized()); H.entities.set("p1", realized());
+  const evs: any[] = []; const off = bus.on("pose-revert", (e: any) => evs.push(e));
+  const call = H.W.call; let release = () => {};
+  const refuseLater = () => { H.W.call = () => { H.W.call = call; return new Promise((res) => { release = () => res({ ok: false, refused: { code: "rate", reason: "slow down" } }); }); }; };
+  const reparent = () => Edits.sendOps([{ verb: "set", args: { id: "k1", component: "parent", value: { to: "p1" } } },
+    { verb: "set", args: { id: "k1", component: "transform", value: { pos: [3, 0, 3], q: [0, 0, 0, 1], scale: [1, 1, 1] } } }], { what: "parent k1" });
+  refuseLater(); const older = reparent();
+  Edits.hold(["k1"]);
+  release(); await older; await H.flush();
+  check("PAR1 a reparent refused while a newer drag holds the thing puts nothing back (the parent is part of the transform's property)", !evs.some((e) => e.id === "k1"), JSON.stringify(evs));
+  evs.length = 0; refuseLater(); const alone = reparent();
+  release(); await alone; await H.flush();
+  check("PAR2 …and a reparent refused with nothing newer puts the thing back", evs.some((e) => e.id === "k1"), JSON.stringify(evs));
+  off(); H.W.call = call;
+}
 
 // G3-029: a refused or cancelled gesture's revert tells the watchers the size too (a scale drag streams it live)
 { const o = H.entities.get("c1"); o.scale.set(1.5, 1.5, 1.5);   // where pose-revert puts it back to (the log's size)
