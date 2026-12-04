@@ -418,7 +418,12 @@ async function startServer(extra: Record<string, string | undefined>, lib?: stri
   if (!up) console.log(`      child did not come up OWNED — log tail:\n      ${log().split("\n").slice(-6).join("\n      ")}`);
   const base = `http://127.0.0.1:${PORT}`;
   const stop = async () => { try { proc.kill(); } catch { /* gone */ } live = null; await proc.exited; };
-  return { up, PORT, base, stop, log, version, nonce,
+  // the optimizer has nothing queued or running (/version's opt: upload.ts optStatus). Read it only once the work under
+  // test was queued: the boot sweeps queue their passes 5 s (the store) and 15 s (the library) after boot (upload.ts), so
+  // an idle optimizer before then means nothing has started yet, not that nothing more will be written
+  const drained = async () => (await tryUntil("the optimizer drains", () => fetch(`${base}/version`, { signal: AbortSignal.timeout(1000) }).then((r) => r.json())
+    .then((v) => v?.opt?.queued === 0 && v?.opt?.running === false), { ms: 45_000 })) !== undefined;
+  return { up, PORT, base, stop, drained, log, version, nonce,
     key: keyFromVersion(version), lod: lodFromVersion(version),
     get: async (rel: string, headers: Record<string, string> = {}) => {
       const res = await fetch(`${base}/library/${rel}`, { headers });
@@ -683,15 +688,17 @@ console.log("\n  no encoder — geometry work is not the encoder's hostage:");
   if (S.up) {
     const untex = await gridGlb("noenc-untex", 160, false);
     const uh = hashOf(untex);
-    await S.upload(untex, "noenc-untex");
+    const upUntex = await S.upload(untex, "noenc-untex");
     const tex = await gridGlb("noenc-tex", 160, true);
     const th = hashOf(tex);
-    await S.upload(tex, "noenc-tex");
+    const upTex = await S.upload(tex, "noenc-tex");
+    check("(setup) both uploads landed", upUntex.status === 200 && upTex.status === 200, `${upUntex.status} ${upTex.status}`);
     const landed = await within(() => existsSync(lodVariantPath(join(STORE, `${uh}.glb`))), 45_000);
     check("the UNTEXTURED upload got its LOD — ktx2Skip no longer deletes valid geometry work", landed,
       S.log().split("\n").filter((l) => l.includes("lod") || l.includes("encoder")).slice(-4).join(" | "));
-    await within(() => existsSync(join(STORE_MIN, `${th}.glb`)) || existsSync(join(STORE_MIN, `${th}.glb.failed`)), 45_000);
-    await pause("The rows below check that nothing more is written in the next 1.5 seconds.", 1500);
+    // the textured upload's store-min pass ran: it WAS queued, so the rows below are about passes that ran
+    check("(setup) the textured upload's store-min pass ran (its shadow or verdict appeared)", await within(() => existsSync(join(STORE_MIN, `${th}.glb`)) || existsSync(join(STORE_MIN, `${th}.glb.failed`)), 45_000));
+    check("(setup) the optimizer drained: every queued pass has run", await S.drained());   // not a 1.5 s pause (G6-141's class)
     check("the TEXTURED upload kept its original: no variant, NO marker (environmental)",
       !existsSync(lodVariantPath(join(STORE, `${th}.glb`))) && !existsSync(`${lodVariantPath(join(STORE, `${th}.glb`))}.failed`));
     check("…with the --lod arm's own once-per-boot note, and no ktx2Skip purge of lod items",

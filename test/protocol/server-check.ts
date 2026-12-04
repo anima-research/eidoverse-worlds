@@ -30,7 +30,7 @@ import { viewState } from "../../shared/protocol/view.js";
 import { enc } from "../../shared/protocol/names.js";
 import { worldPose } from "../../shared/hierarchy.js";
 import { idAliases } from "../harness/idalias.ts";
-import { startServer as startServerIn } from "../harness/harness.ts";
+import { scratchState, startServer as startServerIn } from "../harness/harness.ts";
 import { shellWord } from "../../server/oldworlds.ts";
 import { suite } from "../gate/suite.ts";
 import { helloOf } from "../../shared/protocol/hello.js";
@@ -120,7 +120,7 @@ const W4 = path.join(root, "w4"), OPT = path.join(root, "opt");
 fs.mkdirSync(W4, { recursive: true });
 await writeBoxGlb(path.join(OPT, "test/table.glb"), [1.2, 0.75, 0.8]);
 await writeBoxGlb(path.join(OPT, "test/cup.glb"), [0.1, 0.12, 0.1]);
-const tool = (args: string[], worlds = W4) => { at(`tool ${args.join(" ")}: started`); const t0 = performance.now(), r = Bun.spawnSync(["bun", "tools/world.ts", ...args], { cwd: ENGINE, env: { ...process.env, TRUST_NAMES: "1", WORLDS_DIR: worlds, OPT_DIR: OPT, BUN_RUNTIME_TRANSPILER_CACHE_PATH: "0" } });
+const tool = (args: string[], worlds = W4) => { at(`tool ${args.join(" ")}: started`); const t0 = performance.now(), r = Bun.spawnSync(["bun", "tools/world.ts", ...args], { cwd: ENGINE, env: { ...process.env, TRUST_NAMES: "1", WORLDS_DIR: worlds, ...scratchState(OPT), BUN_RUNTIME_TRANSPILER_CACHE_PATH: "0" } });
   at(`tool ${args[0]}: exit ${r.exitCode ?? r.signalCode} in ${Math.round(performance.now() - t0)} ms`); return { code: r.exitCode, out: r.stdout.toString() + r.stderr.toString() }; };
 
 const f = tool(["found", "garden", "--owner", "Ann", "--title", "a test garden"]);

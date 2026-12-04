@@ -203,7 +203,7 @@ function loginItem() {
   return { id: 'login', icon: 'sign-in', label: 'Log in', dead: NO_LOGIN };
 }
 async function logOut() {
-  if (!confirm(`Log out of ${location.host}? You will leave "${CONFIG.world}".`)) return;
+  if (!(await confirmCenter({ title: `Log out of ${location.host}?`, body: `You will leave "${CONFIG.world}".`, ok: 'Log out', cancel: 'Stay' }))) return;
   try { await fetch('/logout', { credentials: 'same-origin' }); } catch { }
   try { localStorage.removeItem('ew-authed'); } catch { /* private mode */ }
   forgetRememberedWorlds();

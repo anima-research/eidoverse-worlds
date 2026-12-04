@@ -72,12 +72,13 @@ function tone(ms: number, dbfs = -20): Buffer {
 }
 const silence = (ms: number) => Buffer.alloc(Math.round(RATE * ms / 1000) * 2);
 
-async function run(script: (n: number, emit: (t: SttTranscript) => void) => void, audio: Buffer[], opts: { speaker?: () => string | undefined; cueAt?: (t: number, cap: Captioner) => void; settleMs?: number } = {}) {
+async function run(script: (n: number, emit: (t: SttTranscript) => void) => void, audio: Buffer[], opts: { speaker?: () => string | undefined; cueAt?: (t: number, cap: Captioner) => void; settleMs?: number; onCaption?: (c: Caption) => void } = {}) {
   const tap = new AudioTap(RATE);
   const provider = new FakeProvider(script);
   const cap = new Captioner({ rateHz: RATE, provider, settleMs: opts.settleMs ?? 30, speaker: opts.speaker, hangoverMs: 300, onsetMs: 60 });
   const out: Caption[] = [];
   cap.onCaption((c) => out.push(c));
+  if (opts.onCaption) cap.onCaption(opts.onCaption);   // a row's own listener, after `out` has the caption
   tap.attach(cap);
   // An operator advancing the cue in MEDIA time (a consumer after the
   // captioner, so the cue at a frame is what the captioner saw at that frame).
@@ -85,7 +86,11 @@ async function run(script: (n: number, emit: (t: SttTranscript) => void) => void
   const f = framer(tap);
   for (const a of audio) f.write(a);
   f.end();
-  await tryUntil('The run\'s STT sessions are all committed and closed.', () => provider.sessions.length > 0 && provider.sessions.every((s) => s.committed && s.closed));
+  // every segment's session closes at 4× settle (captioner.ts close). A final emitted at commit set its settle timer before
+  // that close timer, so it fires first: once every session is closed, each such caption is out. No session at all means
+  // the audio never reached the captioner, and a row about what it did NOT emit would be empty; a session that opened but
+  // never closed or committed means the captioner's own commit or close did not run
+  check('(setup) the audio opened an STT session, and every session was committed and closed', !!(await tryUntil('every STT session committed and closed', () => provider.sessions.length > 0 && provider.sessions.every((s) => s.committed && s.closed), { ms: 5_000, step: 5 })), `${provider.sessions.length} session(s)`);
   return { out, provider, cap, tap };
 }
 
@@ -104,16 +109,23 @@ console.log('— A. segmentation —');
 
 console.log('— B. revision doctrine —');
 {
+  // ordered by the captioner's own state, not by timers (#381 review 11): the revision lands while the final's settle timer
+  // is pending (at commit, after it). The late one is sent from the caption's own emission, synchronously: the utterance is
+  // emitted and the segment not yet sealed (that is at 8x settle), so only the "already emitted" rule (captioner.ts
+  // onTranscript) can count it, never the seal's
+  let late: ((t: SttTranscript) => void) | null = null, sentLate = false;
   const { out, cap } = await run((n, emit) => {
     emit({ utteranceId: `u${n}`, text: 'partial tex', final: false });
     emit({ utteranceId: `u${n}`, text: 'partial text, revis', final: false });
     emit({ utteranceId: `u${n}`, text: 'partial text, revised final', final: true });
-    setTimeout(() => emit({ utteranceId: `u${n}`, text: 'partial text, revised final, settled', final: true }), 5);   // before settle: replaces
-    setTimeout(() => emit({ utteranceId: `u${n}`, text: 'too late', final: true }), 120);                              // after emission: dropped
-  }, [tone(400), silence(600)], { settleMs: 30 });
-  await tryUntil('A revision after emission counts as late.', () => cap.lateRevisions >= 1);
+    emit({ utteranceId: `u${n}`, text: 'partial text, revised final, settled', final: true });   // before settle: replaces
+    late = (t) => emit(t);
+  }, [tone(400), silence(600)], { settleMs: 30, onCaption: () => { if (!sentLate && late) { sentLate = true; late({ utteranceId: 'u1', text: 'too late', final: true }); } } });   // after emission: dropped
   check('a partial never becomes a caption; the settled final does', out.length === 1 && out[0].text === 'partial text, revised final, settled', JSON.stringify(out));
-  check('a revision after emission is counted and dropped', cap.lateRevisions === 1 && out.length === 1, String(cap.lateRevisions));
+  // a revision taken for a new final would emit one settle later (2x settle), before the session closes (4x), which run()
+  // waited for: so `out` already holds it, and no pause is needed
+  check('(setup) the late revision was sent once the caption was out', sentLate);
+  check('a revision after emission is counted and dropped', cap.lateRevisions === 1 && out.length === 1, `${cap.lateRevisions} late, ${out.length} caption(s)`);
 }
 
 {
@@ -123,6 +135,7 @@ console.log('— B. revision doctrine —');
     emit({ utteranceId: `u${n}`, text: 'a partial that', final: false });
     emit({ utteranceId: `u${n}`, text: 'a partial that never lands', final: false });
   }, [tone(400), silence(600)], { settleMs: 30 });
+  await pause('nothing may arrive: partials alone never emit, so this is a window, not a condition', 150);
   check('partials with no final behind them never become a caption', out.length === 0, JSON.stringify(out));
 }
 
@@ -211,7 +224,7 @@ console.log('— G. source loss is owned —');
   tap.attach({ onPcm() {}, onEnd() { ends++; } });
   const logs: string[] = [];
   const src = ffmpegSource('rtsp://nowhere/screen', tap, (m) => logs.push(m), { spawnFn, onReattach: () => reattaches++, minBackoffMs: 20, maxBackoffMs: 40 });
-  await tryUntil('The audio source reattaches after both ffmpeg exits. Then the third ffmpeg process sends audio into the tap.', () => reattaches >= 2 && children.length >= 3 && tap.mediaTime > 0, { ms: 5000 });
+  await tryUntil('The audio source reattaches after both ffmpeg exits. Then the third ffmpeg process sends audio into the tap.', () => reattaches >= 2 && ends >= 2 && children.length >= 3 && tap.mediaTime > 0, { ms: 5_000, step: 5 });
   check('two unasked exits → two reattaches, each flushing the tap and resetting its clock', reattaches === 2 && ends === 2 && children.length === 3 && tap.mediaTime > 0 && tap.mediaTime < 0.1, `reattaches=${reattaches} ends=${ends} spawns=${children.length} mediaTime=${tap.mediaTime}`);
   check('…said out loud with the backoff', logs.filter((l) => /source lost; reattaching in/.test(l)).length === 2, JSON.stringify(logs));
   const before = children.length;
@@ -225,7 +238,7 @@ console.log('— H. the world client, offline —');
   const dir = mkdtempSync(join(tmpdir(), 'captionbot-spool-'));
   const spool = join(dir, 'spool.jsonl');
   const logs: string[] = [];
-  const w = new WorldClient({ url: 'ws://127.0.0.1:1/ws', token: 't', world: 'w', actor: 'cap', screenId: 'cinema', spool, maxPending: 3, log: (m) => logs.push(m), agent: false, session: mintSession(new Date(Date.now() - 1000)) });
+  const w = new WorldClient({ url: 'ws://127.0.0.1:1/ws', token: 't', world: 'w', actor: 'cap', screenId: 'cinema', spool, maxPending: 3, log: (m) => logs.push(m), agent: false, session: mintSession(new Date(Date.now() - 60_000)) });
   for (let i = 1; i <= 5; i++) w.caption({ t0: i, t1: i + 0.5, text: `line ${i}` });
   check('the queue is bounded: 5 queued into a bound of 3 keeps the newest 3', w.pendingCount === 3 && w.overflow === 2, `pending=${w.pendingCount} overflow=${w.overflow}`);
   check('…out loud', logs.some((l) => /overflow: dropped the 1 oldest/.test(l)) && logs.filter((l) => /overflow/.test(l)).length === 2, JSON.stringify(logs));
@@ -235,6 +248,10 @@ console.log('— H. the world client, offline —');
   // a restart: a new client over the same spool re-queues the three unconfirmed
   // lines ahead of its own (later) session
   writeFileSync(spool, readFileSync(spool, 'utf8') + JSON.stringify({ state: 'acked', key: `${w.session}#3`, at: 1 }) + '\n');
+  // a restart is later in time: a session is its mint's ISO instant then a random nonce (shared/captions.js mintSession), so
+  // two minted in one millisecond order by the nonce alone, half the time backwards (2 of 20 runs failed both rows below).
+  // The first client's session was minted a minute back, so the restart's, minted now, sorts after it with no wait, even
+  // if the wall clock steps back meanwhile (this host's has, by about 2 s; #381 bot review 12)
   const w2 = new WorldClient({ url: 'ws://127.0.0.1:1/ws', token: 't', world: 'w', actor: 'cap', screenId: 'cinema', spool, log: (m) => logs.push(m), agent: false });
   check('a restart re-queues exactly the unconfirmed lines (4 and 5; 3 was confirmed, 1–2 overflowed)', w2.pendingCount === 2 && (w2 as any).pending.map((p: any) => p.args.n).join() === '4,5', JSON.stringify((w2 as any).pending.map((p: any) => p.key)));
   check('…under a session that follows the old one, so they drain first', w2.session > w.session && (w2 as any).pending[0].args.session === w.session);
