@@ -20,7 +20,11 @@ import { fileURLToPath } from 'node:url';
 export async function launchBrowser({ mic = false, vrMicChoice = 'later', args: extra = [], viewport: asked = null } = {}) {
   // no GPU watchdog: a software-rendered sky bake is a 4–7 s frame here, and the watchdog's kill loses every page's
   // WebGL context (gpulost.js then reloads the page mid-probe, 11-03)
-  const args = ['--disable-gpu-watchdog', ...(mic ? ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream',
+  // Windows: a GPU-less host (windows-latest) gives a page no WebGL 2 context even with platformArgs' SwiftShader flags,
+  // and without this flag no WebGPU adapter either, so a page that doesn't force WebGL never booted there (sky-bake-time,
+  // sky-bakegraph, htmlmesh-pick: __ewEngineUp never true, browser-probe 47419843006). scratchBench (harness.ts) passes it
+  // on every OS; here only on Windows, so the probes proven on WebGL elsewhere keep their backend
+  const args = ['--disable-gpu-watchdog', ...(process.platform === 'win32' ? ['--enable-unsafe-webgpu'] : []), ...(mic ? ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream',
     '--autoplay-policy=no-user-gesture-required'] : []), ...extra];
   const b = await launchCdp({ args, ...(process.env.SFU_TEST_CHROME ? { exe: process.env.SFU_TEST_CHROME } : {}) });
   // BOOT_CHECK_VIEWPORT=390x844 drives a probe at any viewport, over the probe's own `viewport` (default 1280x720, the authoring viewport)
@@ -129,11 +133,27 @@ async function pageState(pg, errs = []) {
 
 /** null, or why this host can't give a page the context an ?xr=1 boot forces (core.js asks for WebGL 2 with
  *  xrCompatible: true; backend_choice.js forces WebGL): asked the same way on a blank page. windows-latest's runner is
- *  thought to be such a host (xr-debug-live-probe and htmlmesh-pick-probe: "no WebGL context through launchBrowser"). */
+ *  such a host (browser-probe 47419843006: every ?xr=1 probe's page reported a null webgl2, with platformArgs' flags). */
 export async function noWebGL2(page) {
   const pg = await page();
   try { return (await pg.evaluate(() => !!document.createElement('canvas').getContext('webgl2', { alpha: true, depth: true, stencil: false, xrCompatible: true }))) ? null : "a blank page's getContext('webgl2', { xrCompatible: true }) is null on this host"; }
   finally { try { await pg.close(); } catch {} }
+}
+
+/** The host check every ?xr=1 probe makes first (xr-confirm and xr-headset-entry-probe make it inline). On Windows without
+ *  the WebGL 2 context an XR boot forces (windows-latest's runner: a blank page's webgl2 is null, browser-probe
+ *  47419843006), every row is n/a with the reason, the gate lists the probe as OPTIONAL, and the probe ends. On any other
+ *  OS that missing context FAILS row H0, so Linux and macOS can never pass such a probe with zero rows. `page` is a page
+ *  factory (launchBrowser's); `close` ends what the probe started before the check. Returns only on a host with the context. */
+export async function xrGLOrNa(name, page, { check, na, done }, close = async () => {}) {
+  const why = await noWebGL2(page);
+  if (why && process.platform === 'win32') {
+    na(`${name} (every row: an ?xr=1 boot)`, `${why}: the boot forces WebGL 2, so nothing here can run`);
+    console.log(`OPTIONAL ${name}: n/a: ${why}`);   // run.ts lists it under "optional, not run"
+    await close(); done(` (${why})`);
+  }
+  check('H0 precondition: this host gives a page the WebGL 2 context an ?xr=1 boot forces', !why, why);
+  if (why) { await close(); done(); }
 }
 
 /** Click the real visor and wait until three presents. The page must be an XR boot (`&xr=1`): on a host with WebGPU the

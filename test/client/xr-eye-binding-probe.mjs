@@ -14,7 +14,7 @@
 //   dual warm at load    → green (xrwarm.js path: a content warm on the desktop, then enter)
 //
 // Run: bun test/client/xr-eye-binding-probe.mjs   (~30 s; run it under a memory guard)
-import { raw3Page, RAW3_IMPORTMAP } from '../harness/probe-harness.mjs';
+import { raw3Page, RAW3_IMPORTMAP, xrGLOrNa } from '../harness/probe-harness.mjs';
 import { suite } from '../gate/suite.ts';
 
 const PAGE = `<!doctype html><html><body>${RAW3_IMPORTMAP}
@@ -66,6 +66,9 @@ window.__probe = run(new URLSearchParams(location.search).get('mode')).catch((e)
 </script></body></html>`;
 
 const R = await raw3Page(PAGE);
+const S = suite("xr-eye-binding");
+// the eyes are a WebGL backend's (forceWebGL: a headset session is WebGL): the same host check as an ?xr=1 boot
+await xrGLOrNa('xr-eye-binding', () => R.browser.page({}), { check: (n, ok, d) => S.check(n, ok, d), na: S.na, done: S.done }, R.close);
 let code = 1;
 try {
   const { errors } = R;
@@ -76,7 +79,6 @@ try {
     res.push(r);
   }
   if (errors.length) console.log('page errors:', errors.slice(0, 4));
-  const S = suite("xr-eye-binding");
   const check = (n, ok, note) => S.check(n, ok, note);
   if (res.error) check('probe ran', false, res.error);
   else {

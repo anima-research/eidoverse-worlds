@@ -2,11 +2,12 @@
 // outranks 'In VR' (desktop view off), which outranks none; it follows the pref mid-session and leaves at exit. Real
 // client + IWER: the desktop view's own killswitch (30 frames over 30 ms) trips on headless frames once released.
 //   bun test/client/xr-desktop-banner-probe.mjs
-import { launchBrowser, ownedWorld, checker, iwerInit, visorShown, enterVR } from '../harness/probe-harness.mjs';
+import { launchBrowser, xrGLOrNa, ownedWorld, checker, iwerInit, visorShown, enterVR } from '../harness/probe-harness.mjs';
 import { pause } from '../gate/wait.ts';
-const { check, done } = checker();
+const C = checker(), { check, done } = C;
 const world = await ownedWorld({});
 const { browser, page } = await launchBrowser(); const pg = await page();
+await xrGLOrNa('xr-desktop-banner', page, C, async () => { try { await browser.close(); } catch {} try { await world.close(); } catch {} });   // windows-latest: n/a; elsewhere H0
 await iwerInit(pg, { cloud: 'off' });
 const errs = []; pg.on('pageerror', (e) => errs.push(String(e)));
 const ev = (fn, a) => Promise.race([pg.evaluate(fn, a), new Promise((_, rej) => setTimeout(() => rej(new Error('page main thread pinned for 30 s')), 30000))]);

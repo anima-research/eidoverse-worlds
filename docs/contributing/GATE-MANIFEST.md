@@ -695,6 +695,10 @@ doesn't pay for its time (nissa, 2026-12-02).
 | colour-picker | browser | `test/client/colour-picker-bench.ts` | Chromium | 8.1 s | 180 s |
 | vrmic-exec | browser | `test/client/vrmic-exec-test.mjs` | Chromium | 0.5 s | 180 s |
 | xr-nullfb | browser | `test/client/xr-nullfb-test.mjs` | Chromium | 0.3 s | 180 s |
+| xr-lifecycle | browser | `test/client/xr-lifecycle-probe.mjs` | Chromium | ? | 300 s |
+| xr-quad-softswap | browser | `test/client/xr-quad-softswap-probe.mjs` | Chromium | ? | 300 s |
+| xr-eye-binding | browser | `test/client/xr-eye-binding-probe.mjs` | Chromium | ? | 300 s |
+| htmlmesh-pick | browser | `test/client/htmlmesh-pick-probe.mjs` | Chromium | ? | 300 s |
 | xr-confirm | browser | `test/client/xr-confirm-probe.mjs` | Chromium | 25 s | 180 s |
 | point-shadow-leak | browser | `test/client/point-shadow-leak-test.mjs` | Chromium | ? | 300 s |
 | clone-discard | browser | `test/client/clone-discard-check.ts` | Chromium | ? | 300 s |

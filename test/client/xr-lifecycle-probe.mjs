@@ -6,15 +6,16 @@
 // SwiftShader proves ORCHESTRATION, not rendering quality, foveation or ergonomics. The 'reload' verdict (WebGPU refusal
 // → ?webgl=1) isn't bound here: ?xr=1 without XRGPUBinding boots WebGL (backend_choice.js decideBackend).
 // Usage: bun test/client/xr-lifecycle-probe.mjs [origin]
-import { launchBrowser, ownedWorld, checker, iwerInit, enterVR } from '../harness/probe-harness.mjs';
+import { launchBrowser, xrGLOrNa, ownedWorld, checker, iwerInit, enterVR } from '../harness/probe-harness.mjs';
 import { pause } from '../gate/wait.ts';
 
-const { check, done } = checker();
+const C = checker(), { check, done } = C;
 // IWER's device loop rides the NATIVE clock, as a headset runtime does (probe-harness iwerSource). Both clocks run at
 // 60 Hz here, so this proves the swap happens and is undone, not that it helps a throttled window clock
 
 const world = await ownedWorld({ live: process.argv[2] ?? null });
 const { browser, page } = await launchBrowser();
+await xrGLOrNa('xr-lifecycle', page, C, async () => { try { await browser.close(); } catch {} try { await world.close(); } catch {} });   // windows-latest: n/a; elsewhere H0
 const pg = await page();
 // a pinned main thread makes page.evaluate wait forever and a hung probe prints NOTHING: every evaluate races a clock
 const ev = (fn, arg) => Promise.race([

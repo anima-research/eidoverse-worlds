@@ -10,6 +10,7 @@
 //   kept        — a re-entry reuses the SAME meshes    (mutate: drop(q) at exit)
 //   returned    — every element is back on the desktop after exit, its observer suspended
 //   ring lit    — the ring reads shown quads as open (xrPanelOpen → domQuadOpen)
+//   debug live  — the Debug pane opened in VR keeps its frame timing live  (mutate: debug.js updateDebug, drop `&& !inXR` from `hidden`)
 // NOT covered here: whether xrPanelsExit drops the ring subscription (on this path a leaked toggle after exit is inert
 // by construction — exit nulls the staged quads — so no observable here could fail); the ?canvasquads fallback path (kept/disposePanel/stale repaint) and domquad's resize rebuild
 // (builtAt) — the default path above is what ships; the fallback is a debug flag.
@@ -19,12 +20,14 @@
 //   xrctx       — the boot's XR-ready context is the one three draws into, antialias as three wants it
 //                 (whether the RUNTIME says xrCompatible is a headset-machine fact; printed, not asserted)
 // Usage: bun test/client/xr-quad-softswap-probe.mjs [origin]   (run under a memory guard: headless Chromium renders on the CPU)
-import { launchBrowser, ownedWorld, checker, iwerInit } from '../harness/probe-harness.mjs';
+import { launchBrowser, xrGLOrNa, ownedWorld, checker, iwerInit } from '../harness/probe-harness.mjs';
+import { pause, until } from '../gate/wait.ts';
 
-const { check, done } = checker();
+const C = checker(), { check, done } = C;
 
 const world = await ownedWorld({ live: process.argv[2] ?? null });
 const { browser, page } = await launchBrowser();
+await xrGLOrNa('xr-quad-softswap', page, C, async () => { try { await browser.close(); } catch {} try { await world.close(); } catch {} });   // windows-latest: n/a; elsewhere H0
 const pg = await page();
 // the first show rasterises every panel on the main thread; on a loaded host that alone outlasts 20 s
 const PINNED_S = 60;
@@ -110,6 +113,17 @@ try {
   await ev(() => globalThis.__xrRingPanels());
   const s2 = await q();
   check('showing in session 2 builds ONLY the frames new since session 1', s2.shown === true && s2.builds === s1.builds + fresh.length, `builds ${s1.builds} → ${s2.builds}, new frames ${fresh.length}`);
+  // ── the Debug pane in VR keeps its numbers live (owner 09-27 20:42: 'the perf numbers are locked and never change';
+  // was xr-debug-live-probe, folded here to share this session's boot). debug.js fills the frame block on its first
+  // 200 ms stats tick after the quad opens: the first reading is the first text; the row is that it then changes ──
+  const dbgOpen = await ev(async () => { const dq = await import('./lib/xr/domquad.js'), xp = await import('./lib/xr/xrpanels.js');
+    dq.domQuadShow('debug', true); for (let i = 0; i < 300 && !xp.xrPanelOpen('debug'); i++) await new Promise((r) => requestAnimationFrame(r));
+    return xp.xrPanelOpen('debug'); });
+  const dbgRead = () => ev(async () => (await import('./lib/xr/domquad.js')).domQuadTexture('debug')?.dom?.querySelector('pre.dbg-stats')?.textContent ?? null);
+  const dbgA = await until('the debug pane prints its frame timing', async () => (await dbgRead()) || null, { ms: 30_000 }).catch(() => null);
+  await pause('4 s of live frame timing', 4000); const dbgB = await dbgRead();
+  check('the Debug pane opens in VR', dbgOpen === true, String(dbgOpen));
+  check("…and its frame-timing numbers change over 4 s (live, not frozen)", !!dbgA && !!dbgB && dbgA !== dbgB, JSON.stringify({ a: dbgA?.slice(0, 60), b: dbgB?.slice(0, 60) }));
   await exit();
   const x2 = await q();
   check('exit 2 returns every element to the desktop again', x2.onDesktop.every(Boolean), JSON.stringify(x2.onDesktop));
