@@ -6,14 +6,16 @@
 // SwiftShader proves ORCHESTRATION, not rendering quality, foveation or ergonomics. The 'reload' verdict (WebGPU refusal
 // → ?webgl=1) isn't bound here: ?xr=1 without XRGPUBinding boots WebGL (backend_choice.js decideBackend).
 // Usage: bun test/client/xr-lifecycle-probe.mjs [origin]
+//   3. pass `retryOf: null` to handleEntryFailure in xr.js (a second busy failure retries again: step 5)
 // THE GATE RUNS THE SMOKE PASS: boot, entry by the visor (installEntryClock), exit restores the clock, one busy failure
-// retried once (handleEntryFailure) and its verdict obeyed. Re-entry (3) and the second busy failure's give-up (5) run
-// only in the full matrix: test/labs/xr-lifecycle.lab.mjs, which runs this file with LAB_FULL=1.
-import { launchBrowser, xrGLOrNa, ownedWorld, checker, iwerInit, enterVR } from '../harness/probe-harness.mjs';
+// retried once (handleEntryFailure) and its verdict obeyed, and a second one given up (xr.js's retryOf). Re-entry (3)
+// runs only in the full matrix: test/labs/xr-lifecycle.lab.mjs, which runs this file with LAB_FULL=1.
+import { launchBrowser, xrGLOrNa, ownedWorld, checker, iwerInit } from '../harness/probe-harness.mjs';
 import { pause } from '../gate/wait.ts';
 
 const C = checker(), { check, done } = C;
 const FULL = process.env.LAB_FULL === '1';   // test/labs/xr-lifecycle.lab.mjs: every row; the gate: the smoke pass
+const LAB_ONLY = 3;   // step 3's rows
 // IWER's device loop rides the NATIVE clock, as a headset runtime does (probe-harness iwerSource). Both clocks run at
 // 60 Hz here, so this proves the swap happens and is undone, not that it helps a throttled window clock
 
@@ -180,19 +182,19 @@ const afterExit = await restoredState();
 check('session end restores the desktop clock', isRestored(afterExit), JSON.stringify(afterExit));
 
 if (FULL) {
-// ── 3. re-entry: the second session owns the clock, and its exit restores it ──
-await clickVisor();
-await pg.waitForFunction(() => window.__probe.grants > 1, null, { timeout: 30000 }).catch(() => {});
-const afterReenter = await ev(() => ({
-  grants: window.__probe.grants,
-  rafIsNative: window.requestAnimationFrame === window.__probe.nativeRAF,
-}));
-check('re-entry grants a second session', afterReenter.grants === 2, JSON.stringify(afterReenter));
-check('…and the second session owns the clock', afterReenter.rafIsNative === false);
-await ev(() => { window.__probe.shim = window.requestAnimationFrame; });   // the SECOND session's shim
-await ev(async () => { await window.__iwerDevice.activeSession?.end(); });
-const afterExit2 = await restoredState();
-check('…and its exit restores the desktop clock again', isRestored(afterExit2), JSON.stringify(afterExit2));
+  // ── 3. re-entry: the second session owns the clock, and its exit restores it ──
+  await clickVisor();
+  await pg.waitForFunction(() => window.__probe.grants > 1, null, { timeout: 30000 }).catch(() => {});
+  const afterReenter = await ev(() => ({
+    grants: window.__probe.grants,
+    rafIsNative: window.requestAnimationFrame === window.__probe.nativeRAF,
+  }));
+  check('re-entry grants a second session', afterReenter.grants === 2, JSON.stringify(afterReenter));
+  check('…and the second session owns the clock', afterReenter.rafIsNative === false);
+  await ev(() => { window.__probe.shim = window.requestAnimationFrame; });   // the SECOND session's shim
+  await ev(async () => { await window.__iwerDevice.activeSession?.end(); });
+  const afterExit2 = await restoredState();
+  check('…and its exit restores the desktop clock again', isRestored(afterExit2), JSON.stringify(afterExit2));
 }
 
 // ── 4. a CONTROLLED busy failure: exactly one retry, then give up ─────────────
@@ -211,7 +213,6 @@ check("…and the 'handled' verdict was OBEYED: no 'VR failed to start' toast fo
 await ev(async () => { await window.__iwerDevice.activeSession?.end(); });
 await pg.waitForFunction(() => !window.__iwerDevice?.activeSession, null, { timeout: 10000 }).catch(() => {});
 
-if (FULL) {
 // ── 5. two busy failures: one retry, then give up — NO third request ──────────
 await ev(() => { window.__probe.failNext = 2; window.__probe.requests = 0; window.__probe.grants = 0; });
 await clickVisor();
@@ -222,7 +223,6 @@ const afterGiveUp = await ev(() => ({ requests: window.__probe.requests, grants:
 check('a SECOND busy failure gives up rather than retrying forever',
   afterGiveUp.requests === 2 && afterGiveUp.grants === 0,
   `requests=${afterGiveUp.requests} grants=${afterGiveUp.grants} (want exactly 2 requests, 0 grants)`);
-}
 
 check('no page errors during the whole lifecycle', errs.length === 0, errs.slice(0, 2).join(' | '));
 check('no console.error during the whole lifecycle (report() speaks here)', reports.length === 0, `${reports.length}: ` + reports.slice(0, 4).join('\n      '));
@@ -232,4 +232,4 @@ check('no console.error during the whole lifecycle (report() speaks here)', repo
   try { await browser.close(); } catch {}
   try { await world.close(); } catch {}
 }
-done();
+done(FULL ? ' (full matrix)' : ` (smoke: ${LAB_ONLY} rows are lab-only)`);
