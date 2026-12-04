@@ -2,7 +2,7 @@ import { audioContext } from './audioctx.js';
 import { report, warnRarely } from '../base.js';
 
 const ATTACK_TAU = 0.008;
-const RELEASE_TAU = 0.12;
+const RELEASE_TAU = 0.03;
 const LOOKAHEAD = 0.05;
 const CUT_S = 0.005;
 const GAIN_CLOSED = 0.001;
@@ -310,27 +310,30 @@ export function makeLevelMeter(getMeasured) {
   };
 }
 
-/** The gate's hang-time: it holds open this long after the last tick over the line. */
-export const HANG_MS = 700;
+/** The gate's hang-time: it holds open this long after the last tick over the line. Long enough for the quiet gaps
+ *  inside a word; pauses between phrases close it. */
+export const HANG_MS = 300;
+/** How long a synth voice counts as speaking after its last audible frame. Longer than HANG_MS: a synth voice is
+ *  silent only between chunks, while the next sentence is synthesized, and that dead air is mid-utterance. */
+export const SYNTH_HANG_MS = 700;
 /** A synth frame counts as sound above this RMS (-100 dBFS, under 16-bit audio's -96 dBFS floor; a quieter frame is
  *  still sent, and not counted). A synth lane has no gate; micstate.js reports it speaking while it sends sound, held for
- *  HANG_MS, and tts.js's pacer records when the generator last took a frame over this (audibleAt). */
+ *  SYNTH_HANG_MS, and tts.js's pacer records when the generator last took a frame over this (audibleAt). */
 export const SYNTH_AUDIBLE = 1e-5;
 
-/** The speech-onset gate: a block-minima noise floor, a fixed threshold with ~3 dB hysteresis and 700 ms hang-time,
- *  and the once-per-utterance 🎙 announcement. `drive(open)` is the transport's gain hand (it applies its own
- *  lane/mute authority first); `level()` returning 0 means muted: close, drop the speaking latch, learn nothing.
+/** The speech-onset gate: a block-minima noise floor, a fixed threshold with ~3 dB hysteresis and a HANG_MS hang-time.
+ *  It sends no 🎙 (voicemouths.js, the cue's one writer, reads micstate.js roomHears). `drive(open)` is the
+ *  transport's gain hand (it applies its own lane/mute authority first); `level()` returning 0 means muted: close,
+ *  drop the speaking latch, learn nothing.
  *
  *  Invariants:
  *  - drive the gate before any early return;
- *  - learn before judging (~160 ms settle window: 8 ticks; or a loud room fires the 🎙 at itself);
+ *  - learn before judging (~160 ms settle window: 8 ticks; or a loud room opens the gate on itself);
  *  - the floor is min-of-block-minima (6 × 0.4 s), so speech shorter than that 2.4 s window can't raise it;
- *  - announce only after the gate has been open 60 ms, max once per 1.5 s, so the pill and the audio agree;
  *  - `speaking` reports threshold plus hang-time, or the bar flickers through pauses;
  *  - 20 ms tick: the interval is the worst-case clip on a word's attack. */
-export function makeOnsetGate({ level, threshold, drive, announce, held = () => null }) {
-  let _timer = null, _above = false, _lastOnset = -Infinity, _openUntil = -Infinity;
-  let _openedAt = 0, _announced = false;
+export function makeOnsetGate({ level, threshold, drive, held = () => null }) {
+  let _timer = null, _above = false, _openUntil = -Infinity;
   let _noise = 0.01, _settle = 0;
   let _blocks = new Array(6).fill(Infinity), _blockIdx = 0, _blocksFilled = 0,
       _blockMin = Infinity, _blockStart = 0;
@@ -370,10 +373,7 @@ export function makeOnsetGate({ level, threshold, drive, announce, held = () => 
     const now = nowT;
     if (lv >= on) {
       _openUntil = now + HANG_MS;
-      if (!_above) { _above = true; _openedAt = now; _announced = false; }
-      if (held() === null && !_announced && now - _openedAt >= 60 && now - _lastOnset > 1500) {
-        _announced = true; _lastOnset = now; announce();
-      }
+      _above = true;
     } else if (_above && lv < off && now > _openUntil) _above = false;
     apply();
   }
@@ -396,12 +396,6 @@ export function makeOnsetGate({ level, threshold, drive, announce, held = () => 
     apply,
     /** Drop the speaking latch without stopping the watch: unmute hands control back to the gate. */
     dropLatch() { _above = false; _openUntil = -Infinity; },
-    /** A push-to-talk press: announce the 🎙, under the same once-per-1.5 s limit as a level onset. The caller
-     *  applies the gate. */
-    press() {
-      const now = mono();
-      if (now - _lastOnset > 1500) { _lastOnset = now; announce(); }
-    },
     /** `speaking` is what the room is getting: the held answer when there is one, else threshold plus hang-time. */
     info: () => ({ level: read(), noise: _noise, on: threshold(), speaking: decide(mono()) }),
   };

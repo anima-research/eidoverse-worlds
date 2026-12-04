@@ -1,10 +1,9 @@
 import { bus, warnRarely } from '../base.js';
 const flashHint = (msg) => import('../ui/ui.js').then((u) => u.flashHint(msg, 4000, 'attn')).catch(() => {});
-import { sendTyping } from '../net.js';
 import { gateThreshold, pttMode } from './voiceconsent.js';
 import { gateStream, attachSource, detachSource, driveGate, driveRawTracks, setMonitor, monitoring,
          gateUnavailable, ungatedConsent, onUngatedConsent, gateSending, gateRunning, gateTailLeft,
-         makeOnsetGate, makeLevelMeter, HANG_MS, SYNTH_AUDIBLE } from './micgate.js';
+         makeOnsetGate, makeLevelMeter, SYNTH_HANG_MS, SYNTH_AUDIBLE } from './micgate.js';
 import { audioContext } from './audioctx.js';
 
 let _lane = null;
@@ -50,7 +49,6 @@ export function setPttHeld(on) {
   const next = !!on;
   if (next === _pttHeld) return;
   _pttHeld = next;
-  if (next && pttMode() && micOn()) _onset.press();
   gateAudio();
   bus.emit('audio:ptt-held', next);
   watchTail();
@@ -91,18 +89,22 @@ const _onset = makeOnsetGate({
     const want = micOn() ? open : false;
     driveGate(want, { cut: !want && (pttMode() || !micOn()), tail: !want && pttMode() && micOn() });
     if (gateUnavailable()) driveRawTracks(_laneOn && ungatedConsent() && (pttMode() ? want : micOn()));
+    _afterGate?.();
   },
-  announce: () => sendTyping(null, 'mic'),
   held: () => (pttMode() ? _pttHeld : null),
 });
+let _afterGate = null;
+/** Run `fn` after each decision the voice gate applies: every tick while it watches a device lane, and at once on a
+ *  push-to-talk press or release, a mute, or a consent change. A synth lane has no gate and never calls it. */
+export const afterGate = (fn) => { _afterGate = fn; };
 const gateAudio = () => _onset.apply();
 const startOnsetWatch = () => _onset.start();
 const stopOnsetWatch = () => _onset.stop();
 
 onUngatedConsent(() => gateAudio());
 
-// A synth voice has no gate (gateFor passes it through): audible is speaking, held through the gaps between words
-// for the onset gate's own hang (micgate.js HANG_MS). When it was last audible is the source's own record where it
+// A synth voice has no gate (gateFor passes it through): audible is speaking, held through the gaps between sentences
+// for SYNTH_HANG_MS (micgate.js), longer than the mic gate's hang. When it was last audible is the source's own record where it
 // keeps one (tts.js's pacer: `audibleAt` on the synthetic stream, voicesource.js), because the generator reaches WebRTC
 // without the AudioContext, whose clock can stall while it plays. A source without one is sampled through the analyser
 // on each read. Only sound after _synthFrom counts: a mute or a new synth lane starts the hang afresh (strictly after,
@@ -124,7 +126,7 @@ export const micGateInfo = () => {
   const info = _onset.info();
   if (_lane?.synthetic) {
     const now = performance.now(), at = synthHeardAt(info.level);
-    return { ...info, speaking: !_muted && at > _synthFrom && now - at <= HANG_MS };
+    return { ...info, speaking: !_muted && at > _synthFrom && now - at <= SYNTH_HANG_MS };
   }
   if (!micOn()) return { ...info, speaking: false };
   if (gateUnavailable()) return { ...info, speaking: ungatedConsent() && someTrackOn(_raw?.getAudioTracks?.() ?? []) };
@@ -144,14 +146,18 @@ export const laneCarried = () => { try { return carried(); } catch { return fals
  *  on, the transport carries it to the server, and no moderator has muted you (the server would drop it). It stops at
  *  the server: the SFU forwards only to listeners who consented to hear voices, and distance fades it, so whether
  *  anyone hears it (consent, distance, an empty room) is not counted. Every indicator that goes gold asks here. */
-export const roomHears = () => {
+const hears = (despiteModerator) => {
   try {
-    return !!_lane && !_modMuted && someTrackOn(laneTracks()) && carried() && !!micGateInfo().speaking;
+    return !!_lane && (despiteModerator || !_modMuted) && someTrackOn(laneTracks()) && carried() && !!micGateInfo().speaking;
   } catch (e) {
     warnRarely('room-hears', '[mic] roomHears() threw; the indicators read it as not sending', e);
     return false;
   }
 };
+export const roomHears = () => hears(false);
+/** roomHears() but for a moderator's voice mute: the voice reaches the server, which drops it. Captions are says,
+ *  which the moderator's chat mute governs, so stt.js asks here. */
+export const roomHearsDespiteModerator = () => hears(true);
 
 /** Live mic level 0..1 for UI. */
 export function micAnalyserLevel() { return _meter(); }

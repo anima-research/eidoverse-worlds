@@ -94,7 +94,7 @@ function announceIndicator() {
 }
 function micTip({ on, hot, reason, synth, muted }) {
   const deaf = on && (!receivingVoice() || isHushed());
-  const captionsPost = sttConsented() && sttAvailable() && !chatMuted();
+  const captionsPost = sttConsented() && sttAvailable() && !chatMuted() && reason !== 'self';
   const whileKey = pttMode() ? ' while you hold the push-to-talk key, and just after' : '';
   const muteTail = !captionsPost ? ' — none of your voice goes out to the room'
     : ' — the room doesn\'t hear your voice, but your speech-to-text captions still post' + whileKey;

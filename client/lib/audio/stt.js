@@ -3,9 +3,10 @@ import { report, bus } from '../base.js';
 import { sttConsented, pttMode } from './voiceconsent.js';
 import { flashHint } from '../ui/ui.js';
 const logChat = (who, text) => import('../ui/chat.js').then((m) => m.logChat(who, text)).catch(() => {});
-import { micOn as meshMicOn, pttHeld } from './micstate.js';
+import { micOn as meshMicOn, pttHeld, isMuted, roomHearsDespiteModerator, afterGate } from './micstate.js';
 function micIsLive() {
   try {
+    if (isMuted()) return false;
     if (typeof window.__sfuMicOn === 'function') return !!window.__sfuMicOn();
     return !!meshMicOn();
   } catch { return false; }
@@ -17,6 +18,12 @@ let uttSeq = 0;
 // under PTT the key is the gate for captions too; `draining` = stop() flushing what was heard while held
 let draining = false, listening = false;
 const keyAllows = () => !pttMode() || pttHeld() || draining;
+// the recognizer hears speech below the voice gate, which the room never does: a final result posts only if the room
+// heard you within HEARD_MS before it, and since the last one (or since the session began)
+const HEARD_MS = 5000;
+let heardAt = -Infinity;
+const listenForRoom = () => { if (roomHearsDespiteModerator()) heardAt = performance.now(); };
+afterGate(() => { if (wanted) listenForRoom(); });
 try { window.__sttOn = () => wanted; } catch { }
 
 const tally = Object.create(null);
@@ -38,7 +45,11 @@ export const sttAvailable = () => !!(window.SpeechRecognition ?? window.webkitSp
 export function setSTT(on) {
   if (on && wanted && rec) return;
   wanted = on;
-  if (!on) { try { rec?.stop(); } catch { } rec = null; listening = draining = false; return; }
+  if (!on) {
+    try { rec?.stop(); } catch { }
+    rec = null; listening = draining = false; heardAt = -Infinity;
+    return;
+  }
   const SR = window.SpeechRecognition ?? window.webkitSpeechRecognition;
   if (!SR) { const m = 'no speech recognition in this browser — voice works, captions don’t'; flashHint(m); logChat('*', m); wanted = false; return; }
   const me = rec = new SR();
@@ -47,6 +58,7 @@ export function setSTT(on) {
   rec.lang = navigator.language || 'en-US';
   try { window.__sttLang = rec.lang; } catch { }
   rec.onresult = (e) => {
+    if (rec !== me) return;
     // count interims too: a stream that never finalizes (Android) looks like silence from outside
     let fin = 0, interim = 0;
     for (let i = e.resultIndex; i < e.results.length; i++) {
@@ -57,18 +69,21 @@ export function setSTT(on) {
         + (fin === 0 && interim > 0 ? '  ← hearing you, never finalizing' : ''),
         fin ? 'result:final' : 'result:interim');
     } catch { }
+    listenForRoom();
     for (let i = e.resultIndex; i < e.results.length; i++) {
       if (!e.results[i].isFinal) continue;
       const text = e.results[i][0].transcript.trim();
-      if (!wanted || !micIsLive() || !keyAllows()) continue;
-      if (text) { ++uttSeq; say(`🎙 ${text}`, { spoken: true, utt: uttSeq, live: true }); }
+      if (!text || !wanted || !micIsLive() || !keyAllows()) continue;
+      if (performance.now() - heardAt > HEARD_MS) { mark('dropped a caption the room never heard (below the voice gate)', 'drop:unheard'); continue; }
+      ++uttSeq; say(`🎙 ${text}`, { spoken: true, utt: uttSeq, live: true });
     }
+    if (fin) heardAt = -Infinity;
   };
   // Chrome ends recognition on silence: restart while wanted AND the mic is live
   // (SpeechRecognition holds its own capture, so the mic toggle must govern it; fails closed).
   rec.onend = () => {
     if (rec !== me) return;   // a replaced recognizer's late onend must not touch the current one's state
-    listening = false;
+    listening = false; heardAt = -Infinity;
     const secs = ((performance.now() - firstStart) / 1000).toFixed(0);
     draining = false;
     if (wanted && micIsLive() && !keyAllows()) mark('idle: push-to-talk key up');
@@ -107,6 +122,7 @@ export function setSTT(on) {
     }
   };
   rec.onerror = (e) => {
+    if (rec && rec !== me) return;   // replaced by a newer recognizer: its stale error is not this session's (captions off, `rec` null: still said)
     mark(`error: ${e.error}`, `err:${e.error}`);
     if (e.error === 'no-speech' || e.error === 'aborted') return;
     report('stt', e.error);
@@ -144,4 +160,5 @@ function syncSTT() {
   if (want !== wanted) setSTT(want);
 }
 bus.on('audio:mic', syncSTT);
+bus.on('audio:mute', syncSTT);
 bus.on('audio:stt-consent', syncSTT);

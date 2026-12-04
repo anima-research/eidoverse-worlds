@@ -1,5 +1,5 @@
 import { CONFIG, bus } from '../base.js';
-import { micOn as meshMicOn, isMuted, micAnalyserLevel as meshMicLevel } from './micstate.js';
+import { micOn as meshMicOn, isMuted, micAnalyserLevel as meshMicLevel, roomHears } from './micstate.js';
 
 import { remotes, noteSpeaking } from '../player/remotes.js';
 import { sendTyping } from '../net.js';
@@ -25,23 +25,22 @@ const allPeerLevels = () => {
 };
 
 const VOICE_GATE = 0.045;
-let _micGlyphOn = false, _micGlyphAt = 0, _micTail = 0;
+
+// its own timer, not the frame loop: rAF stops in a hidden tab while the mic keeps sending
+let _micGlyphOn = false, _micGlyphAt = 0;
+function updateSpeakCue(now) {
+  const show = roomHears();
+  if (show !== _micGlyphOn || (show && now - _micGlyphAt > 1500)) {
+    _micGlyphOn = show; _micGlyphAt = now;
+    sendTyping(null, show ? 'mic' : null);
+    getMe()?.setTyping(show ? 'mic' : null);
+  }
+}
+setInterval(() => updateSpeakCue(performance.now()), 100);
 
 export function updateVoiceMouths(now) {
   const me = getMe();
-  if (me) {
-    const live = micIsOn() && !isMuted();
-    me.voiceLevel = live ? myLevel() : null;
-    const speaking = live && me.voiceLevel > VOICE_GATE;
-    if (speaking) _micTail = now + 900;
-    const show = now < _micTail;
-    if (show !== _micGlyphOn || (show && now - _micGlyphAt > 1500)) {
-      _micGlyphOn = show; _micGlyphAt = now;
-      sendTyping(null, show ? 'mic' : null);
-      me.setTyping(show ? 'mic' : null);
-    }
-    if (speaking) me.speakUntil = now + 400;
-  }
+  if (me) me.voiceLevel = micIsOn() && !isMuted() ? myLevel() : null;
   const levels = allPeerLevels();
   for (const [id, r] of remotes) {
     const lv = levels.get(id);

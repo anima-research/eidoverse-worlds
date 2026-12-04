@@ -181,6 +181,15 @@ const raw1 = mkStream("device-1");
 const laneR = m.gateFor(raw1);
 check("R1 gate built a DISTINCT lane (stub is not degraded)", laneR !== raw1, "gateStream fell back — the rows below would be vacuous");
 check("R2 …and the gate reports available", !m.gateIsUnavailable());
+// afterGate is stt.js's hook. It runs after each decision the gate applies. A synth lane has no gate, so this row uses
+// the gated lane.
+{ const seen = [];
+  m.afterGate(() => seen.push(m.muteReason()));
+  m.toggleMute(true); const atMute = seen.slice();
+  m.toggleMute(false);
+  m.afterGate(null);
+  check("R2b afterGate(fn): a mute and an unmute on a gated lane each run fn, after the mute has changed",
+    atMute.length >= 1 && atMute.at(-1) === "self" && seen.length > atMute.length && seen.at(-1) === null, JSON.stringify(seen)); }
 m.releaseMicrophone();
 check("R3 release stops the raw device track (rule 1: OS indicator dies)", raw1._t.stopped);
 check("R4 release does NOT stop the lane track (rule 2: one-way door)", !laneR._t.stopped);
@@ -214,6 +223,16 @@ check("E15 setModeratorMute(true) runs and is the mute's reason", !r && m.muteRe
 m.setModeratorMute(false);
 r = ran(() => { m.setLaneEnabled(false); });
 check("E16 setLaneEnabled(false) runs: the synth lane's track is off, and on again with (true)", !r && synth2._t.enabled === false && (m.setLaneEnabled(true), synth2._t.enabled === true), r);
+// Under a moderator's voice mute, the server drops the voice, so roomHears() is false. Captions are chat messages, and the
+// moderator's chat mute governs those, so stt.js asks roomHearsDespiteModerator(), which stays true.
+{ synth2.audibleAt = () => performance.now();   // the synth lane is sounding now
+  const before = m.roomHears();
+  m.setModeratorMute(true);
+  const muted = [m.roomHears(), m.roomHearsDespiteModerator()];
+  m.setModeratorMute(false);
+  delete synth2.audibleAt;
+  check("E16b a sounding synth lane under a moderator's voice mute: roomHears() is false, roomHearsDespiteModerator() is true",
+    before === true && muted[0] === false && muted[1] === true, JSON.stringify({ before, muted })); }
 // a transport whose check throws: not heard, and told to the console once (laneCarried used to swallow it, so roomHears's
 // warning never saw it)
 { const warns = [], realWarn = console.warn;
