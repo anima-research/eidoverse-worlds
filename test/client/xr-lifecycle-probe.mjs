@@ -17,10 +17,12 @@ const world = await ownedWorld({ live: process.argv[2] ?? null });
 const { browser, page } = await launchBrowser();
 await xrGLOrNa('xr-lifecycle', page, C, async () => { try { await browser.close(); } catch {} try { await world.close(); } catch {} });   // windows-latest: n/a; elsewhere H0
 const pg = await page();
-// a pinned main thread makes page.evaluate wait forever and a hung probe prints NOTHING: every evaluate races a clock
+// a pinned main thread makes page.evaluate wait forever and a hung probe prints NOTHING: every evaluate races a clock.
+// 60 s, as xr-quad-softswap: an evaluate around a session's end (step 4/5) outlasted 20 s in the 16-shard gate (load 65, 12-04)
+const PINNED_S = 60;
 const ev = (fn, arg) => Promise.race([
   pg.evaluate(fn, arg),
-  new Promise((_, rej) => setTimeout(() => rej(new Error('page main thread pinned for 20 s — evaluate never returned')), 20000)),
+  new Promise((_, rej) => setTimeout(() => rej(new Error(`page main thread pinned for ${PINNED_S} s — evaluate never returned`)), PINNED_S * 1000)),
 ]);
 
 // IWER before ANY client code: navigator.xr must exist when core.js decides the backend. iwerInit hides it (no
