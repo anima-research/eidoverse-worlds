@@ -25,7 +25,6 @@
 // nine panels are never rasterised on the CPU). The ring rows (ring, ring lit, each built once, the session-2 build of new
 // frames) run only in the full matrix: test/labs/xr-quad-softswap.lab.mjs, which runs this file with LAB_FULL=1.
 import { launchBrowser, xrGLOrNa, ownedWorld, checker, iwerInit } from '../harness/probe-harness.mjs';
-import { until } from '../gate/wait.ts';
 
 const C = checker(), { check, done } = C;
 const FULL = process.env.LAB_FULL === '1';   // test/labs/xr-quad-softswap.lab.mjs: every row; the gate: the smoke pass
@@ -88,18 +87,26 @@ try {
   // only itself; and in VR it keeps its numbers live (owner 09-27 20:42: 'the perf numbers are locked and never change'.
   // Was xr-debug-live-probe, folded here to share this boot). debug.js fills the frame block on its first 200 ms stats
   // tick after the quad opens: the first reading is the first text; the row is that it then changes ──
-  const dbgBefore = await ev(async () => (await import('./lib/xr/xrpanels.js')).xrPanelOpen('debug'));
-  check('(setup) the Debug pane starts hidden in VR', dbgBefore === false, String(dbgBefore));
-  await ev(async () => { (await import('./lib/xr/domquad.js')).domQuadShow('debug', true); });
-  const dbgOpen = await until('the Debug pane reads as open', () => ev(async () => (await import('./lib/xr/xrpanels.js')).xrPanelOpen('debug') || null), { ms: 15_000 }).catch(() => false);
-  const d1 = await q();
-  check('domQuadShow(debug) opens the Debug pane in VR', dbgOpen === true, String(dbgOpen));
-  check('…building that one quad only, lazily (the rest stay hidden and unbuilt)', d1.built === 1 && d1.builds === 1, JSON.stringify({ built: d1.built, builds: d1.builds }));
-  const dbgRead = () => ev(async () => (await import('./lib/xr/domquad.js')).domQuadTexture('debug')?.dom?.querySelector('pre.dbg-stats')?.textContent ?? null);
-  const dbgA = await until('the debug pane prints its frame timing', async () => (await dbgRead()) || null, { ms: 30_000 }).catch(() => null);
-  // a live pane repaints every 200 ms: wait for the text to differ from the first reading (15 s cap), not a fixed 4 s
-  const dbgB = dbgA && await until('the frame timing changes', async () => { const t = await dbgRead(); return t && t !== dbgA ? t : null; }, { ms: 15_000 }).catch(() => null);
-  check("…and its frame-timing numbers change (live, not frozen; 15 s cap)", !!dbgA && !!dbgB && dbgA !== dbgB, JSON.stringify({ a: dbgA?.slice(0, 60), b: dbgB?.slice(0, 60) }));
+  // ONE evaluate for the whole Debug-pane step: in a session each round trip waits out a software-rendered frame (seconds
+  // on CI), so the page waits on its own state, frame by frame, each wait capped (10 s open, 20 s first text, 15 s change: under PINNED_S)
+  const dbg = await ev(async () => {
+    const dq = await import('./lib/xr/domquad.js'), xp = await import('./lib/xr/xrpanels.js');
+    // a condition checked once a frame (the session's frames, while presenting), capped by the clock: a frame that never comes can't hang it past the cap's next frame
+    const byFrame = async (f, ms) => { const t0 = performance.now(); let v; while (!(v = f()) && performance.now() - t0 < ms) await new Promise((r) => requestAnimationFrame(r)); return v; };
+    const before = xp.xrPanelOpen('debug');
+    dq.domQuadShow('debug', true);
+    const open = !!(await byFrame(() => xp.xrPanelOpen('debug'), 10_000));
+    const { built, builds } = globalThis.__domQuads();
+    const read = () => dq.domQuadTexture('debug')?.dom?.querySelector('pre.dbg-stats')?.textContent || null;
+    const a = await byFrame(read, 20_000);
+    const b = a && await byFrame(() => { const t = read(); return t && t !== a ? t : null; }, 15_000);
+    return { before, open, built, builds, changed: !!a && !!b && a !== b, a: a?.slice(0, 60) ?? null, b: b?.slice(0, 60) ?? null };
+  });
+  const d1 = { built: dbg.built, builds: dbg.builds };
+  check('(setup) the Debug pane starts hidden in VR', dbg.before === false, String(dbg.before));
+  check('domQuadShow(debug) opens the Debug pane in VR', dbg.open === true, String(dbg.open));
+  check('…building that one quad only, lazily (the rest stay hidden and unbuilt)', d1.built === 1 && d1.builds === 1, JSON.stringify(d1));
+  check("…and its frame-timing numbers change (live, not frozen; 15 s cap)", dbg.changed === true, JSON.stringify({ a: dbg.a, b: dbg.b }));
   // the smoke pass leaves the Debug pane shown into the exit (the harder case) and swaps that one mesh across sessions
   let base = d1;   // what session 1 built: the Debug pane alone, or (full) every frame
   if (FULL) {
