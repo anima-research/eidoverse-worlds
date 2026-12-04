@@ -311,6 +311,10 @@ export const SUITES: [string, string, number][] = [ // name, file, tail lines to
   ["colour-picker-dom", "client/colour-picker-test.ts", 1], // the colour field is a picker of solid cells a headset quad can click: its cells, hex, recents and open/close (happy-dom)
   ["vrmic-exec", "client/vrmic-exec-test.mjs", 1], // vrmic.js's effects on a fake clock: the mic ask never blocks entering VR; a promise made in VR is kept after it
   ["xr-nullfb", "client/xr-nullfb-test.mjs", 1], // xr_nullfb.js on a fake renderer: installs only for a null-framebuffer (emulated) session, once, never on hardware
+  ["xr-lifecycle", "client/xr-lifecycle-probe.mjs", 1], // the shipping XR delegation in a real client + IWER, a smoke pass: the visor drives enterVR to a granted session, the entry clock shims rAF, the frame loop runs, exit restores the clock, one busy failure is retried once and a second given up (re-entry: test/labs/xr-lifecycle.lab.mjs). On Windows without WebGL 2 every row is n/a (optional); on any other OS a missing WebGL 2 context fails row H0
+  ["xr-quad-softswap", "client/xr-quad-softswap-probe.mjs", 1], // the VR panels' soft swap in the real client, a smoke pass on the Debug pane alone: built lazily by id, live in VR, hidden by the ring's panels slot, kept across sessions and reused, every element back on the desktop at exit (the ring's show-all rows: test/labs/xr-quad-softswap.lab.mjs). Windows without WebGL 2: n/a, as xr-lifecycle
+  ["xr-eye-binding", "client/xr-eye-binding-probe.mjs", 1], // in real three, each eye renders with its own matrices after a pre-warm (r186's shared camera uniform array). Windows without WebGL 2: n/a, as xr-lifecycle
+  ["htmlmesh-pick", "client/htmlmesh-pick-probe.mjs", 1], // a VR panel click picks what a browser's hit test would (vendor/htmlmesh.js), in the real client; on Windows the page boots on WebGPU (launchBrowser's --enable-unsafe-webgpu: windows-latest has no WebGL 2)
   ["xr-confirm", "client/xr-confirm-probe.mjs", 1], // #359: the house's questions in a headset ride the ask quad (consent kept only as a press; the real callers), and the desk card keeps its keys and its turn; two browsers, the rest of the matrix is test/labs/xr-confirm.lab.mjs. On Windows without WebGL 2 every row is n/a (optional); on any other OS a missing WebGL 2 context fails row H0
   ["alias", "mcpl/alias-test.ts", 1], // an old tool name is an old tool: exactly the unknown-tool (Mica 11-05); folded/removed tools name what does it now
   ["tool-replies", "mcpl/tool-replies-test.ts", 1], // what the agent's tools and body say and send (pure; #53 shortens the 8 s timeout, pinned)
@@ -526,7 +530,7 @@ export const CORE = ["kernel", "trig", "laws", "engine", "normative", "gov-reser
 // every suite that launches a Chromium (directly, through playwright, or through test/harness/harness.ts scratchBench). The
 // gate checks this list against the files themselves (browserLauncher), so a new browser suite can't hide in MAIN:
 // a host without Chromium would fail it there, and a host with one would run Chromes it didn't budget for.
-export const BROWSER = ["browser", "clone-discard", "comps-parity", "world-card", "level-dive", "water-cross", "render-real", "client", "refusedjoin", "client-b2", "build-client", "access-panel", "lock-strength", "swim-lists", "shiplist-probe", "xss-probe", "party-probe", "colour-picker", "vrmic-exec", "xr-nullfb", "xr-confirm", "client-tools", "harness", "point-shadow-leak", "xr-headset-entry-probe"];
+export const BROWSER = ["browser", "clone-discard", "comps-parity", "world-card", "level-dive", "water-cross", "render-real", "client", "refusedjoin", "client-b2", "build-client", "access-panel", "lock-strength", "swim-lists", "shiplist-probe", "xss-probe", "party-probe", "colour-picker", "vrmic-exec", "xr-nullfb", "xr-confirm", "client-tools", "harness", "point-shadow-leak", "xr-headset-entry-probe", "xr-lifecycle", "xr-quad-softswap", "xr-eye-binding", "htmlmesh-pick"];
 export const laneOf = (name: string): Lane => (CORE.includes(name) ? "core" : BROWSER.includes(name) ? "browser" : "main");
 // the order the gate runs them: core (in CORE's order), then main, then browser
 export const ORDER = [...CORE, ...SUITES.map(([n]) => n).filter((n) => laneOf(n) === "main"), ...SUITES.map(([n]) => n).filter((n) => laneOf(n) === "browser")];
@@ -560,8 +564,11 @@ export function localImports(f: string, seen = new Set<string>()): Set<string> {
  *  from the shell: probe-harness ownedWorld, boot-check; review #375 27), and URL and TOKEN, which support-lifecycle-test
  *  joins with (ungated, but client-tools' --import-only runs it: Rookery #375). */
 export const LIVE_TARGET = ["WORLD_URL", "JOIN_TOKEN", "WORLD_TOKEN", "WORLD", "PORT", "JOIN_KEY", "URL", "TOKEN"];
+/** And the names that turn a gated probe into its lab: LAB_FULL runs a smoke probe's full matrix (test/labs/*.lab.mjs set
+ *  it), which the gate must never run by an export left in the shell. */
+export const LAB_ONLY_ENV = ["LAB_FULL"];
 export const inheritedEnv = (env: Record<string, string | undefined>): Record<string, string> =>
-  Object.fromEntries(Object.entries(env).filter(([k, v]) => v !== undefined && !LIVE_TARGET.includes(k.toUpperCase()))) as Record<string, string>;
+  Object.fromEntries(Object.entries(env).filter(([k, v]) => v !== undefined && !LIVE_TARGET.includes(k.toUpperCase()) && !LAB_ONLY_ENV.includes(k.toUpperCase()))) as Record<string, string>;
 
 export function suitePath(file: string) { return path.resolve(ENGINE, "test", file.split(" ")[0]); }
 

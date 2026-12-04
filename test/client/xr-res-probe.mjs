@@ -4,10 +4,11 @@
 // Whether the runtime honours it is the runtime's (IWER sizes its layer from the canvas and ignores it; Chrome clamps to
 // 0.2–1.0) — a headset's "[xr] enter" line prints scale= and target=WxH. Empty world (no sky).
 //   bun test/client/xr-res-probe.mjs   (with SKIP_OPT_SWEEP=1 its server starts no asset-optimizer jobs)
-import { launchBrowser, ownedWorld, checker, iwerInit, visorShown, enterVR } from '../harness/probe-harness.mjs';
-const { check, done } = checker();
+import { launchBrowser, xrGLOrNa, ownedWorld, checker, iwerInit, visorShown, enterVR } from '../harness/probe-harness.mjs';
+const C = checker(), { check, done } = C;
 const world = await ownedWorld({});
 const { browser, page } = await launchBrowser();
+await xrGLOrNa('xr-res', page, C, async () => { try { await browser.close(); } catch {} try { await world.close(); } catch {} });   // windows-latest: n/a; elsewhere H0
 const errs = [];
 
 async function session(res) {
