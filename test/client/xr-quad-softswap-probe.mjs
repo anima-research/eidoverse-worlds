@@ -21,10 +21,14 @@
 //   xrctx       — the boot's XR-ready context is the one three draws into, antialias as three wants it
 //                 (whether the RUNTIME says xrCompatible is a headset-machine fact; printed, not asserted)
 // Usage: bun test/client/xr-quad-softswap-probe.mjs [origin]   (run under a memory guard: headless Chromium renders on the CPU)
+// THE GATE RUNS THE SMOKE PASS: lazy, one by id, debug live, kept and returned, on the Debug pane alone (no ring show, so
+// nine panels are never rasterised on the CPU). The ring rows (ring, ring lit, each built once, the session-2 build of new
+// frames) run only in the full matrix: test/labs/xr-quad-softswap.lab.mjs, which runs this file with LAB_FULL=1.
 import { launchBrowser, xrGLOrNa, ownedWorld, checker, iwerInit } from '../harness/probe-harness.mjs';
 import { until } from '../gate/wait.ts';
 
 const C = checker(), { check, done } = C;
+const FULL = process.env.LAB_FULL === '1';   // test/labs/xr-quad-softswap.lab.mjs: every row; the gate: the smoke pass
 
 const world = await ownedWorld({ live: process.argv[2] ?? null });
 const { browser, page } = await launchBrowser();
@@ -96,9 +100,12 @@ try {
   // a live pane repaints every 200 ms: wait for the text to differ from the first reading (15 s cap), not a fixed 4 s
   const dbgB = dbgA && await until('the frame timing changes', async () => { const t = await dbgRead(); return t && t !== dbgA ? t : null; }, { ms: 15_000 }).catch(() => null);
   check("…and its frame-timing numbers change (live, not frozen; 15 s cap)", !!dbgA && !!dbgB && dbgA !== dbgB, JSON.stringify({ a: dbgA?.slice(0, 60), b: dbgB?.slice(0, 60) }));
+  // the smoke pass leaves the Debug pane shown into the exit (the harder case) and swaps that one mesh across sessions
+  let base = d1;   // what session 1 built: the Debug pane alone, or (full) every frame
+  if (FULL) {
   await ev(async () => (await import('./lib/xr/domquad.js')).domQuadShow('debug', false));   // hidden again: the ring's rows below start from none shown
   await ev(() => globalThis.__xrRingPanels());
-  const s1 = await q();
+  const s1 = await q(); base = s1;
   check("the ring's 'panels' slot SHOWS the quads on the default path", s1.shown === true, JSON.stringify({ shown: s1.shown, built: s1.built }));
   // the ring's lit state reads xrPanelOpen → domQuadOpen on this path (the ring was dark while panels were shown)
   const lit = await ev(async () => { const { xrPanelOpen } = await import('./lib/xr/xrpanels.js'); const d = globalThis.__domQuads();
@@ -109,13 +116,14 @@ try {
   const h1 = await q();
   check("…and the same slot hides them again, meshes kept", h1.shown === false && h1.built === s1.built && h1.builds === s1.builds, JSON.stringify(h1));
   await ev(() => globalThis.__xrRingPanels());   // leave them shown into the exit — the harder case
+  }
   const k1 = await q(); const byId1 = Object.fromEntries(k1.ids.map((id, i) => [id, k1.meshIds[i]]));
   await exit();
   const x1 = await q();
   console.log(`  · after exit 1: ${JSON.stringify(x1)}`);
   check('exit returns every element to the desktop', x1.onDesktop.every(Boolean), JSON.stringify(x1.onDesktop));
-  check('…suspends every kept texture observer', x1.observing.every((o) => o === false), JSON.stringify(x1.observing));
-  check('…and KEEPS the meshes (soft swap)', x1.built === s1.built, `built=${x1.built}`);
+  check('…suspends every kept texture observer', x1.observing.some((o) => o === false) && x1.observing.every((o) => o === false || o === null), JSON.stringify(x1.observing));   // null: never built
+  check('…and KEEPS the meshes (soft swap)', x1.built === base.built && x1.built > 0, `built=${x1.built}`);
 
   // ── session 2 ──
   await enter(2);
@@ -125,12 +133,14 @@ try {
   // first show. Every frame session 1 built must come back as the SAME object; only new ones may build.
   const fresh = e2.ids.filter((id) => !(id in byId1));
   console.log(`  · frames new since session 1: ${JSON.stringify(fresh)}`);
-  check('re-entry builds NOTHING', e2.builds === s1.builds, `builds ${s1.builds} → ${e2.builds}`);
-  check('…reuses the SAME mesh object for every frame session 1 built', Object.entries(byId1).every(([id, u]) => e2.meshIds[e2.ids.indexOf(id)] === u), JSON.stringify({ byId1, now: e2.meshIds }));
+  check('re-entry builds NOTHING', e2.builds === base.builds, `builds ${base.builds} → ${e2.builds}`);
+  check('…reuses the SAME mesh object for every frame session 1 built', Object.values(byId1).some(Boolean) && Object.entries(byId1).every(([id, u]) => e2.meshIds[e2.ids.indexOf(id)] === u), JSON.stringify({ byId1, now: e2.meshIds }));
   check('…starts hidden again, every kept observer resumed', e2.shown === false && e2.observing.every((o, i) => (e2.meshIds[i] ? o === true : o === null)), JSON.stringify(e2));
-  await ev(() => globalThis.__xrRingPanels());
-  const s2 = await q();
-  check('showing in session 2 builds ONLY the frames new since session 1', s2.shown === true && s2.builds === s1.builds + fresh.length, `builds ${s1.builds} → ${s2.builds}, new frames ${fresh.length}`);
+  if (FULL) {
+    await ev(() => globalThis.__xrRingPanels());
+    const s2 = await q();
+    check('showing in session 2 builds ONLY the frames new since session 1', s2.shown === true && s2.builds === base.builds + fresh.length, `builds ${base.builds} → ${s2.builds}, new frames ${fresh.length}`);
+  }
   await exit();
   const x2 = await q();
   check('exit 2 returns every element to the desktop again', x2.onDesktop.every(Boolean), JSON.stringify(x2.onDesktop));
