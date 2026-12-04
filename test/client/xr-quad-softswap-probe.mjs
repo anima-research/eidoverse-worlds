@@ -22,7 +22,7 @@
 //                 (whether the RUNTIME says xrCompatible is a headset-machine fact; printed, not asserted)
 // Usage: bun test/client/xr-quad-softswap-probe.mjs [origin]   (run under a memory guard: headless Chromium renders on the CPU)
 import { launchBrowser, xrGLOrNa, ownedWorld, checker, iwerInit } from '../harness/probe-harness.mjs';
-import { pause, until } from '../gate/wait.ts';
+import { until } from '../gate/wait.ts';
 
 const C = checker(), { check, done } = C;
 
@@ -93,8 +93,9 @@ try {
   check('…building that one quad only, lazily (the rest stay hidden and unbuilt)', d1.built === 1 && d1.builds === 1, JSON.stringify({ built: d1.built, builds: d1.builds }));
   const dbgRead = () => ev(async () => (await import('./lib/xr/domquad.js')).domQuadTexture('debug')?.dom?.querySelector('pre.dbg-stats')?.textContent ?? null);
   const dbgA = await until('the debug pane prints its frame timing', async () => (await dbgRead()) || null, { ms: 30_000 }).catch(() => null);
-  await pause('4 s of live frame timing', 4000); const dbgB = await dbgRead();
-  check("…and its frame-timing numbers change over 4 s (live, not frozen)", !!dbgA && !!dbgB && dbgA !== dbgB, JSON.stringify({ a: dbgA?.slice(0, 60), b: dbgB?.slice(0, 60) }));
+  // a live pane repaints every 200 ms: wait for the text to differ from the first reading (15 s cap), not a fixed 4 s
+  const dbgB = dbgA && await until('the frame timing changes', async () => { const t = await dbgRead(); return t && t !== dbgA ? t : null; }, { ms: 15_000 }).catch(() => null);
+  check("…and its frame-timing numbers change (live, not frozen; 15 s cap)", !!dbgA && !!dbgB && dbgA !== dbgB, JSON.stringify({ a: dbgA?.slice(0, 60), b: dbgB?.slice(0, 60) }));
   await ev(async () => (await import('./lib/xr/domquad.js')).domQuadShow('debug', false));   // hidden again: the ring's rows below start from none shown
   await ev(() => globalThis.__xrRingPanels());
   const s1 = await q();

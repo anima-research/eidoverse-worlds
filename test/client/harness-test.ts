@@ -76,6 +76,24 @@ try {
     check('proveOwned refuses a server whose answer has no nonce field, because that is an old listener.', v.stale.ours === false && /no nonce field/.test(v.stale.reason), JSON.stringify(v.stale));
     check('proveOwned refuses a child that has exited, even when some other server answers on its port.', v.dead.ours === false && v.dead.reason === 'our child exited (1)', JSON.stringify(v.dead));
   }
+  { // probe-harness xrGLOrNa: a host with no WebGL 2 is n/a only on Windows (windows-latest's gap); anywhere else it FAILS row H0,
+    // so Linux and macOS can never pass an ?xr=1 probe with zero rows. A stand-in page answers the context question; done() ends the run
+    const { xrGLOrNa } = await import('../harness/probe-harness.mjs');
+    const ENDED = Symbol('done');
+    const hostOf = (gl: boolean) => async () => ({ evaluate: async () => gl, close: async () => {} });
+    const runOn = async (platform: string, gl: boolean) => {
+      const got = { checks: [] as [string, boolean][], nas: 0, done: false, closed: false };
+      const c = { check: (n: string, ok: unknown) => { got.checks.push([n, !!ok]); }, na: () => { got.nas++; }, done: () => { got.done = true; throw ENDED; } };
+      try { await xrGLOrNa('fake', hostOf(gl), c, async () => { got.closed = true; }, platform); } catch (e) { if (e !== ENDED) throw e; }
+      return got;
+    };
+    const linux = await runOn('linux', false), darwin = await runOn('darwin', false), win = await runOn('win32', false), withGL = await runOn('linux', true);
+    const failedH0 = (g: typeof linux) => g.nas === 0 && g.done && g.closed && g.checks.length === 1 && /^H0 /.test(g.checks[0][0]) && g.checks[0][1] === false;
+    check('xrGLOrNa: on Linux with no WebGL 2 context, row H0 FAILS (not n/a) and the probe ends', failedH0(linux), JSON.stringify(linux));
+    check('xrGLOrNa: …and on macOS too', failedH0(darwin), JSON.stringify(darwin));
+    check('xrGLOrNa: on Windows with no WebGL 2 context, every row is n/a and nothing fails', win.nas === 1 && win.checks.length === 0 && win.done && win.closed, JSON.stringify(win));
+    check('xrGLOrNa: a host with the context passes H0 and goes on to its rows', withGL.checks.length === 1 && withGL.checks[0][1] === true && !withGL.done && withGL.nas === 0, JSON.stringify(withGL));
+  }
   const preload = join(scratch, 'foreign.ts');
   writeFileSync(preload, `process.env.BENCH_NONCE = 'another-child';\n`);
   {

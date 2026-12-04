@@ -144,10 +144,11 @@ export async function noWebGL2(page) {
  *  the WebGL 2 context an XR boot forces (windows-latest's runner: a blank page's webgl2 is null, browser-probe
  *  47419843006), every row is n/a with the reason, the gate lists the probe as OPTIONAL, and the probe ends. On any other
  *  OS that missing context FAILS row H0, so Linux and macOS can never pass such a probe with zero rows. `page` is a page
- *  factory (launchBrowser's); `close` ends what the probe started before the check. Returns only on a host with the context. */
-export async function xrGLOrNa(name, page, { check, na, done }, close = async () => {}) {
+ *  factory (launchBrowser's); `close` ends what the probe started before the check; `platform` is the host's (harness-test
+ *  passes others). Returns only on a host with the context. */
+export async function xrGLOrNa(name, page, { check, na, done }, close = async () => {}, platform = process.platform) {
   const why = await noWebGL2(page);
-  if (why && process.platform === 'win32') {
+  if (why && platform === 'win32') {
     na(`${name} (every row: an ?xr=1 boot)`, `${why}: the boot forces WebGL 2, so nothing here can run`);
     console.log(`OPTIONAL ${name}: n/a: ${why}`);   // run.ts lists it under "optional, not run"
     await close(); done(` (${why})`);
