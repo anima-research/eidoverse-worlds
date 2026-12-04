@@ -3,10 +3,10 @@
 // the probe CLICKS THE REAL VISOR, and the real enterVR runs. These mutations must turn it red:
 //   1. bypass the handleEntryFailure() call in shipping xr.js
 //   2. bypass the installEntryClock() call in shipping xr.js
+//   3. pass `retryOf: null` to handleEntryFailure in xr.js (a second busy failure retries again: step 5)
 // SwiftShader proves ORCHESTRATION, not rendering quality, foveation or ergonomics. The 'reload' verdict (WebGPU refusal
 // → ?webgl=1) isn't bound here: ?xr=1 without XRGPUBinding boots WebGL (backend_choice.js decideBackend).
 // Usage: bun test/client/xr-lifecycle-probe.mjs [origin]
-//   3. pass `retryOf: null` to handleEntryFailure in xr.js (a second busy failure retries again: step 5)
 // THE GATE RUNS THE SMOKE PASS: boot, entry by the visor (installEntryClock), exit restores the clock, one busy failure
 // retried once (handleEntryFailure) and its verdict obeyed, and a second one given up (xr.js's retryOf). Re-entry (3)
 // runs only in the full matrix: test/labs/xr-lifecycle.lab.mjs, which runs this file with LAB_FULL=1.

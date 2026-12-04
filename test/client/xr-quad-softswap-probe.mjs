@@ -23,9 +23,10 @@
 //   xrctx       — the boot's XR-ready context is the one three draws into, antialias as three wants it
 //                 (whether the RUNTIME says xrCompatible is a headset-machine fact; printed, not asserted)
 // Usage: bun test/client/xr-quad-softswap-probe.mjs [origin]   (run under a memory guard: headless Chromium renders on the CPU)
-// THE GATE RUNS THE SMOKE PASS: lazy, one by id, debug live, kept and returned, on the Debug pane alone (no ring show, so
-// nine panels are never rasterised on the CPU). The ring rows (ring, ring lit, each built once, the session-2 build of new
-// frames) run only in the full matrix: test/labs/xr-quad-softswap.lab.mjs, which runs this file with LAB_FULL=1.
+// THE GATE RUNS THE SMOKE PASS on the Debug pane alone: lazy, one by id, debug live, the ring's slot by a hide (it builds
+// nothing), kept and returned, re-staged. The ring never SHOWS every quad there, so nine panels are never rasterised on
+// the CPU: the show-all rows (ring shows, ring lit, each built once, hides again, the session-2 build of new frames) run
+// only in the full matrix: test/labs/xr-quad-softswap.lab.mjs, which runs this file with LAB_FULL=1.
 import { launchBrowser, xrGLOrNa, ownedWorld, checker, iwerInit } from '../harness/probe-harness.mjs';
 
 const C = checker(), { check, done } = C;
@@ -146,7 +147,7 @@ try {
   await enter(2);
   const e2 = await q();
   console.log(`  · after entry 2: ${JSON.stringify(e2)}`);
-  check('entry 2 stages every XR frame again', e2.staged >= 3, `staged=${e2.staged}`);
+  check('entry 2 stages every XR frame again (at least session 1\'s; a frame may register between)', e2.staged >= e1.staged, `staged ${e1.staged} → ${e2.staged}`);
   // a frame registered between sessions (the VR keyboard, on this client) is NEW — staged unbuilt, built on its
   // first show. Every frame session 1 built must come back as the SAME object; only new ones may build.
   const fresh = e2.ids.filter((id) => !(id in byId1));
