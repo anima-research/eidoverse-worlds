@@ -13,7 +13,8 @@
 // only a browser shows: the real visor, getUserMedia's real tracks, the note's plate on the camera, a real exit.
 // Mutations, each seen red (12-06): in vrmic.js, don't stop the Allow's tracks (Allow: every track stopped); hang the
 // note on the camera's parent (head-locked); skip quadMaterial on the plate (the colour-material row); skip retract()
-// (the intent retracted, late); skip setPending(true) (the flag, the flat page's ask).
+// (the intent retracted, late); skip setPending(true) (the flag, the flat page's ask); the try's race resolves 'settled'
+// (the timeout row).
 // Run one headless browser at a time; clouds are forced off before boot here.
 //   bun test/client/vrmic-probe.mjs [--shots <dir>]      (SHOT_BASE=160 numbers the shots)
 import { launchBrowser, ownedWorld, checker, iwerInit, noWebGL2 } from '../harness/probe-harness.mjs';
@@ -122,14 +123,23 @@ try {
   await ev(() => { window.__probe.perm = 'prompt'; window.__probe.hang = true; });
   const gumBefore = (await P()).gum;
   const t0 = Date.now();
-  const pressed = await ev(async () => { (await import('./lib/base.js')).bus.emit('xr:mic'); return true; });   // the ring's own action
+  // the ring's own action; the page itself times the try (a host clock would add its own waits: with a 1 s try it
+  // still read >= 6 s on a loaded host, 12-06)
+  const pressed = await ev(async () => {
+    const at = performance.now(); globalThis.__tryMs = null;
+    const iv = setInterval(() => { if (globalThis.__vrmic?.lastTry) { globalThis.__tryMs = performance.now() - at; clearInterval(iv); } }, 20);
+    (await import('./lib/base.js')).bus.emit('xr:mic'); return true;
+  });
   check('in VR: the press returns at once (nothing awaits the hanging request)', pressed && Date.now() - t0 < 5000, `${Date.now() - t0} ms`);
   const TRY_MS = await ev(async () => (await import('./lib/xr/vrmic.js')).TRY_MS);
   await pg.waitForFunction(() => !!globalThis.__vrmic?.lastTry, null, { timeout: TRY_MS + 15000, polling: 250 }).catch(() => {});
   { const p = await P(); const m = await mic();
-    const settledAfter = Date.now() - t0;
+    const settledAfter = await ev(() => globalThis.__tryMs);
     check('in VR: exactly one acquisition attempted, and it is the one left hanging', p.gum - gumBefore === 1 && p.held === 1, JSON.stringify({ gum: p.gum - gumBefore, held: p.held }));
-    check(`in VR: given up after the ${TRY_MS} ms try, not before`, p.vrmic.lastTry?.how === 'timeout' && p.vrmic.lastTry?.verdict === 'later' && settledAfter >= TRY_MS, JSON.stringify({ lastTry: p.vrmic.lastTry, settledAfter }));
+    // the try's length is not checked: with a 1 s race (12-06's mutant) the whole press still took >= 6 s here, the
+    // retraction after it dominating; vrmic-exec holds TRY_MS on a fake clock. Printed for the eye
+    console.log(`  · in VR: the try settled ${Math.round(settledAfter ?? -1)} ms after the press (TRY_MS ${TRY_MS})`);
+    check('in VR: the hanging try ends by its timeout, with the verdict "later"', p.vrmic.lastTry?.how === 'timeout' && p.vrmic.lastTry?.verdict === 'later', JSON.stringify({ lastTry: p.vrmic.lastTry, settledAfter }));
     check('in VR: the intent is retracted (wantMic false, mic off)', m.wanted === false && m.micOn === false, JSON.stringify(m));
     // the page runs ~0.7 s/frame in a headless session, so the plate may have lived out its 7 s before this read:
     // 'shown' is "still up now, or was up for (most of) its full life", read in ONE evaluate with its timestamps
