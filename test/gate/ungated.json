@@ -1,6 +1,5 @@
 {
  "test/mcpl/reach-test.ts": "needs the host's optimized avatar store (assets/opt/eidoverse/assets/vrms); no committed rig-fixture fallback yet",
- "test/client/avatar-perf-probe.mjs": "Chromium probe, unique (the client half of the avatar rank: one /thumb stamp per version, the cards' rank pill); 8 fixed waits; red 12-02: its Bearer-header row read [null,null], then it timed out at 420 s",
  "test/client/boot-check.mjs": "Chromium probe, green 12-02 (30 s), unique (a real boot's reason and phase, the boot-applied XR flags, real frame geometry); 3 fixed waits, and its phone branch looks for a dock button titled /action bar/ that the rail now titles Actions, so that branch skips silently; gating it is a browser-lane PR, proved on the Windows lane",
  "test/client/camera-world-probe.mjs": "Chromium probe, green 12-02 (69 s), unique (residency reads the camera's world position; the baked dome follows the rig); gating it is a browser-lane PR, proved on the Windows lane",
  "test/client/capnotice-probe.mjs": "Chromium probe, green 12-02 (236 s); unique rows: real chip geometry, gpu-recovered seeding, 'don't show again' across a reload, phone; 16 fixed waits; gating it is a browser-lane PR, proved on the Windows lane",
