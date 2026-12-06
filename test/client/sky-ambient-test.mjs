@@ -11,6 +11,7 @@
 // The rows that turn red, and the line of the product that turns them:
 //   · no AmbientLight in sky.js                                   → AL1..AL6
 //   · the light added on first use instead of at import          → AL1
+//   · the light born above 0                                      → AL1b
 //   · intensity scaled by the hour (× day)                        → AL3, AL4
 //   · the colour read as sRGB (no LinearSRGBColorSpace)           → AL3
 //   · set only when present (a removed field keeps the old value) → AL5b
@@ -150,6 +151,7 @@ const COL = [0.2, 0.3, 0.5], E = 0.8;
 try {
   check('AL1 the scene holds one AmbientLight from the moment sky.js loads, before any sky arrives (born eagerly: a light appearing later recompiles every lit material)',
     ambients().length === 1 && amb().parent === scene, { n: ambients().length });
+  check('AL1b …and it is born at 0: before the first sky arrives it lights nothing', amb()?.intensity === 0, { i: amb()?.intensity });
 
   for (const system of ['skymesh', 'eidoverse']) {
     const P = system === 'skymesh' ? 'AL3' : 'AL4';
