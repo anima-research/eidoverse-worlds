@@ -156,7 +156,7 @@ export function initVideoPanel() {
     body.appendChild(meRow);
 
     body.appendChild(selectRow('texture filtering',
-      'Keeps textures sharp on surfaces seen at a slant: a floor ahead of you, a long wall. Higher costs a little texture bandwidth; 4× is the default. A texture takes it as it loads, so it applies to what is here on reload.',
+      'Keeps textures sharp on surfaces you see at a slant, such as the floor ahead of you or a long wall. A higher level costs a little more GPU work, and the default is 4×. A change applies after you reload the page.',
       ANISO_LEVELS.map((v) => [v, `${v}×`]), anisotropy(),
       (v, row) => { setAnisotropy(+v); needsReload(row); flashHint(`texture filtering: ${v}× (on reload)`); }));
 
