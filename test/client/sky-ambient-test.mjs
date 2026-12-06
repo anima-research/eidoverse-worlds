@@ -14,6 +14,7 @@
 //   · the light born above 0                                      → AL1b
 //   · intensity scaled by the hour (× day)                        → AL3, AL4
 //   · the colour read as sRGB (no LinearSRGBColorSpace)           → AL3
+//   · the energy multiplied by sky.ambient or sky.exposure         → AL3c, AL4c
 //   · set only when present (a removed field keeps the old value) → AL5b
 //   · applied on one path only                                    → AL4 (eidoverse) or AL3 (skymesh)
 //
@@ -165,6 +166,9 @@ try {
     check(`${P} ${system}: at noon the ambient is the set energy (${E}) and colour, linear [${COL}]`, setNoon.n === 1 && setNoon.i === E && same(setNoon.c, COL), setNoon);
     check(`${P} ${system}: …and at midnight the SAME, whatever the hour`, setNight.n === 1 && setNight.i === E && same(setNight.c, COL), setNight);
     if (system === 'skymesh') check(`${P} (control) ${system}: the sky's own hemisphere did change with the hour (noon ${setNoon.hemi}, night ${setNight.hemi})`, setNoon.hemi > setNight.hemi, [setNoon.hemi, setNight.hemi]);
+    const scaled = await at({ ...base, hours: 12, ambient: 0.5, exposure: 0.5, ambientLightColor: COL, ambientLightEnergy: E });
+    check(`${P}c ${system}: sky.ambient and sky.exposure do not scale it (0.5 each: the intensity is still ${E}; the exposure acts on the picture)`, scaled.i === E && same(scaled.c, COL), scaled);
+    await at({ ...base, hours: 0, ambientLightColor: COL, ambientLightEnergy: E });
     for (let f = 0; f < 3; f++) sky.updateSky(performance.now(), f / 60);
     check(`${P}b ${system}: the per-frame update leaves it alone`, amb()?.intensity === E && same(rgb(amb()?.color), COL), state());
   }

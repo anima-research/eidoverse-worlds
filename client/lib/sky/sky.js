@@ -958,7 +958,7 @@ function applyLive(a) {
     requestBake();
   }
 
-  // makeSky drives `sun` and `hemi` itself; here only what the world owns applies: exposure and the lamps' day response
+  // makeSky drives `sun` and `hemi` itself; here only what the world owns applies: exposure, its constant ambient and the lamps' day response
   applyTuning(a, Math.max(0, Math.sin(((nowHours() - 6) / 12) * Math.PI)), undefined, null, true);
 }
 
