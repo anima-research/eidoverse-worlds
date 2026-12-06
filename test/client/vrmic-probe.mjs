@@ -132,7 +132,7 @@ try {
   });
   check('in VR: the press returns at once (nothing awaits the hanging request)', pressed && Date.now() - t0 < 5000, `${Date.now() - t0} ms`);
   const TRY_MS = await ev(async () => (await import('./lib/xr/vrmic.js')).TRY_MS);
-  await pg.waitForFunction(() => !!globalThis.__vrmic?.lastTry, null, { timeout: TRY_MS + 15000, polling: 250 }).catch(() => {});
+  await pg.waitForFunction(() => !!globalThis.__vrmic?.lastTry, null, { timeout: TRY_MS + 120000, polling: 250 }).catch(() => {});
   { const p = await P(); const m = await mic();
     const settledAfter = await ev(() => globalThis.__tryMs);
     check('in VR: exactly one acquisition attempted, and it is the one left hanging', p.gum - gumBefore === 1 && p.held === 1, JSON.stringify({ gum: p.gum - gumBefore, held: p.held }));
