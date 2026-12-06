@@ -2,6 +2,8 @@
 // text node was one fillText at its bounding box: a chat message began at the line's left edge, over the name, and
 // the wrapped lines stayed empty (the owner's headset pass, 09-27). Real client page; the real vendored HTMLMesh.
 //   bun test/client/htmlmesh-wrap-probe.mjs
+// The lite client (?lite=1: no 3D), so a host without WebGL runs it too. Waits are on the page: the client up, then the
+// raster's last line drawn. Mutation (must go red): in htmlmesh.js EIDO (8), never take the wrapped-node branch.
 import { launchBrowser, ownedWorld, checker } from '../harness/probe-harness.mjs';
 const { check, done } = checker();
 const world = await ownedWorld({});
@@ -9,7 +11,7 @@ const { browser, page } = await launchBrowser(); const pg = await page();
 const errs = []; pg.on('pageerror', (e) => errs.push(String(e)));
 try {
   await pg.goto(`${world.origin}/?world=staging&name=wrapprobe&key=${world.key}&lite=1`, { waitUntil: 'domcontentloaded', timeout: 60000 });
-  await pg.waitForTimeout(3000);
+  await pg.waitForFunction(() => globalThis.__ewEngineUp === true, null, { timeout: 60000 });
   const r = await pg.evaluate(async () => {
     const { HTMLMesh } = await import('./vendor/three-addons/htmlmesh.js');
     const el = document.createElement('div');
@@ -19,7 +21,7 @@ try {
     const calls = []; const orig = CanvasRenderingContext2D.prototype.fillText;
     CanvasRenderingContext2D.prototype.fillText = function (t, x, y) { calls.push({ t, x: Math.round(x), y: Math.round(y) }); return orig.call(this, t, x, y); };
     const mesh = new HTMLMesh(el); mesh.material.map.update?.();
-    await new Promise((res) => setTimeout(res, 200));
+    { const t0 = performance.now(); while (!calls.some((c) => c.t === 'short one') && performance.now() - t0 < 5000) await new Promise((f) => requestAnimationFrame(f)); }   // the raster's last line
     CanvasRenderingContext2D.prototype.fillText = orig;
     const eb = el.getBoundingClientRect(), nb = el.querySelector('.n').getBoundingClientRect();
     const m = el.querySelector('.m'), rng = document.createRange(); rng.selectNodeContents(m);
