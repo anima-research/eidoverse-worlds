@@ -95,7 +95,7 @@ export function avatarPerfParam(raw: string | null, v: string | null): AvatarPer
 }
 const PERFLOG_BYTES = envNumber("PERFLOG_MB", 5) * 1_000_000;
 /** New model parses GET /geom?lib= may start (GEOM_PER_ADDRESS a minute for one address, default 60; GEOM_PER_MINUTE in
- *  all, default 600; 0 turns either off): parsed models are cached (geometry.ts, the last 256), so a visitor to a world
+ *  all, default 600; 0 turns either off): parsed models are cached (geometry.ts, the last 256), so someone visiting a world
  *  of fewer models reaches neither. */
 export const geomGate = windowLimiter(envNumber("GEOM_PER_ADDRESS", 60, (n) => Number.isInteger(n) && n >= 0), envNumber("GEOM_PER_MINUTE", 600, (n) => Number.isInteger(n) && n >= 0));
 /** Distinct avatar names POST /thumb keeps a portrait or measurements for (THUMBS_MAX, default 5000: far more bodies than a

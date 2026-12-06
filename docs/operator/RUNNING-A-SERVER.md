@@ -35,7 +35,7 @@ everything upstream added since July; don't start new servers on it.
 The client's address rides `X-Real-IP`; the server believes that header only from loopback or the peers named in
 `TRUSTED_PROXIES=<addr,addr>` (`server/peer.ts`), else it uses the socket's own. A proxy that isn't on loopback must be
 listed there. A proxy in a Docker bridge network and a proxy on another host are examples. Without the listing, every
-visitor counts as the proxy's one address, and the per-address limits treat all visitors as one guest. Those limits are
+participant counts as the proxy's one address, and the per-address limits treat everyone as one participant. Those limits are
 `WS_PER_ADDRESS`, uploads and bans. A proxy that writes `X-Forwarded-For`
 instead takes `PROXY_ADDRESS_HEADER=x-forwarded-for`; only the one header named is read, since a proxy passes the other on
 as the client sent it. Set `HN_NATIVE_ORIGIN=https://<public host>`. A signed-in socket from an older browser opens only

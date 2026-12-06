@@ -49,7 +49,7 @@ try {
     check('SR8 the sky\'s line says it is the engine\'s own sky and that nothing in the world needs changing; it never suggests raising the limit',
       sky.length === 1 && sky[0].sky === true && /^u-v0's WebGL client drew the sky more simply\. The engine's own sky shader is 1758 KB, over the WebGL budget of 256 KB per shader\. It stays simple until a smaller sky ships with the engine, and nothing in this world needs to change\.$/.test(sky[0].line)
         && !/raise|shaderKB/.test(sky[0].line), sky);
-    check('SR9 five visitors meeting the same refused sky are one line, not five (the recorder\'s ring is shared with the authority\'s refusals)', sky.length === 1);
+    check('SR9 five participants meeting the same refused sky are one line, not five (the recorder\'s ring is shared with the authority\'s refusals)', sky.length === 1);
     const realNow = Date.now; const t = realNow() + 601_000; Date.now = () => t;
     try { send(ctx('u-v9', w2), { what: 'Mesh NodeMaterial', vs: 35733, fs: 1757399, budget: 256, sky: true }); } finally { Date.now = realNow; }
     check('SR9b …and after 10 minutes it is recorded again', rec.length === n0 + 2 && rec.at(-1).who === 'u-v9'); }
@@ -58,7 +58,7 @@ try {
     for (let i = 0; i < 10; i++) send(e, { what: 'filler', fs: distinctFs++, vs: 1, budget: 256 });
     send(e, { what: 'X', fs: 333333, vs: 1, budget: 256 });
     send(f, { what: 'X', fs: 333333, vs: 1, budget: 256 });
-    check('SR10 a report over its connection\'s allowance doesn\'t mark the shader as seen: another visitor\'s report of it is still recorded', rec.slice(n0).some((x) => x.who === 'u-f' && x.fs === 333333)); }
+    check('SR10 a report over its connection\'s allowance doesn\'t mark the shader as seen: another participant\'s report of it is still recorded', rec.slice(n0).some((x) => x.who === 'u-f' && x.fs === 333333)); }
   {
     const w4 = mkWorld();
     for (let i = 0; i < 400; i++) { const c = ctx(`u-s${i}`, w4); for (let j = 0; j < 10; j++) send(c, { what: 'q', fs: 500000 + i * 10 + j, vs: 1, budget: 256 }); }

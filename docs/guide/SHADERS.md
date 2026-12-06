@@ -50,7 +50,7 @@ reads as `baseColor`, `baseRoughness`…
 ## The language
 
 It reads like GLSL, and it is small on purpose. The code is never run as code: the client reads it into a graph of
-pure expressions and builds the renderer's own shader from that, so a world's shader can't run anything in a visitor's
+pure expressions and builds the renderer's own shader from that, so a world's shader can't run anything in a viewer's
 page, and the same code draws on WebGPU and WebGL 2.
 
 ```glsl
@@ -205,4 +205,4 @@ size. The same shader is recorded once per world every 10 minutes, whoever's cli
 recorded. A page with its own `?shaderkb` limit does not record its refusals, and neither does a page on the default
 after a graphics reset. The owner may raise the limit, with no ceiling (`set {id: '@world', component: 'capacity', value: {shaderKB: n},
 merge: true}`, or World Settings › World › Capacity); a raised limit lets the shader compile again, and its risk, on
-every WebGL visitor's machine. A change applies to shaders built after it, so reload to see it. WebGPU isn't limited.
+every WebGL viewer's machine. A change applies to shaders built after it, so reload to see it. WebGPU isn't limited.

@@ -17,7 +17,7 @@ export type OldWorld = {
   approve: string;
   /** pre-names only: refounding it empty under the suggested name, when its original log is gone */
   refound?: string;
-  /** what a visitor is told: plain words, no command line */
+  /** what a participant is told: plain words, no command line */
   visitor: string;
 };
 

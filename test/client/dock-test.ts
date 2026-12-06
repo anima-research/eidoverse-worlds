@@ -728,7 +728,7 @@ console.log("DOCK BOOT — a builder's unpinned wrench stays unpinned across a r
   gate.open = true; bus.emit("your-rights");
   check("…a real grant later in the session still pins it", saved().includes("edit") && btn().hidden === false, JSON.stringify(saved()));
 }
-console.log("DOCK BOOT — a visitor's first report is a level too");
+console.log("DOCK BOOT — a participant's first report is a level too");
 {
   localStorage.setItem("ew-dock-pins", JSON.stringify(["chat", "edit"]));   // pinned (a builder somewhere, once)
   const gate = { open: false };

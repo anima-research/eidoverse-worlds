@@ -174,7 +174,7 @@ try {
     const c = await tryUntil('the raised-limit chip', () => chip(pg).then((x) => (x?.label === 'shader limit raised' ? x : null)), { ms: 30000, step: 250 }).catch(() => null);
     const body = c ? await chipBody(pg) : null;
     check('RC1 the owner raises @world.capacity.shaderKB to 400 (no ceiling): the gate uses it for what is built next', set?.ok && raised === 'world', { set: set?.ok ?? set?.refused, raised });
-    check('RC2 a visitor is told quietly, on the same chip: "shader limit raised", 400 against the default 256', c?.level === 'attn' && /raised its shader limit to 400 KB \(the default is 256 KB\)\. On WebGL, a large shader can still pause this browser/.test(body ?? ''), { c, body });
+    check('RC2 a viewer is told quietly, on the same chip: "shader limit raised", 400 against the default 256', c?.level === 'attn' && /raised its shader limit to 400 KB \(the default is 256 KB\)\. On WebGL, a large shader can still pause this browser/.test(body ?? ''), { c, body });
     const lose = (withMark) => pg.evaluate(async (m) => {
       const sg = await import('/lib/render/syncgate.js');
       if (m) sg.markInflight(sessionStorage, 'probe:1'); else sessionStorage.removeItem(sg.INFLIGHT_KEY);

@@ -34,7 +34,7 @@ const isKinded = (e) => e && typeof e === "object" && typeof e.kind === "string"
 const isScriptActor = (a) => typeof a === "string" && a.startsWith("script:");
 const quiet = (e) => { try { return opsOf(e); } catch { return []; } };
 // a purged cause act (§12: its body is the {commitment} stub, or a purge entry names it) says nothing about whose rights admitted
-// it: unknown (null), as the authority's entryBy reads it (READBACK) — never its actor, which would be the visitor's
+// it: unknown (null), as the authority's entryBy reads it (READBACK) — never its actor, which would be the participant's
 const stub = (b) => !!b && typeof b === "object" && Object.keys(b).length > 0 && Object.keys(b).every((k) => k === "commitment" || k === "salt");
 const PURGED_OF = new WeakMap();
 function by(L, seq) { const e = L[seq], c = L[e.cause];
