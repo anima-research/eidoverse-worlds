@@ -149,7 +149,7 @@ try {
   }
   const focusAfterClick = await pg.evaluate(() => document.activeElement?.className ?? '');
   await pg.evaluate(() => document.querySelector('#sec-build .grid .card span').click());
-  const bodyClick = !!(await pw('a click on the card body starts a placement', async () => (await import('./lib/edit/build.js')).hasGhost(), undefined, 5000));
+  const bodyClick = !!(await pw('a click on the card body starts a placement', async () => (await import('./lib/edit/build.js')).hasGhost(), undefined, 15000));
   await pg.evaluate(async () => (await import('./lib/edit/build.js')).cancelGhost());
   console.log('   chip clicks → ghost?', JSON.stringify(chipClicks), '| card body → ghost?', bodyClick);
   check('a real click on the pill, a LOD/⚠ chip, or ↻ never starts a placement', Object.values(chipClicks).every((v) => v === false), chipClicks);

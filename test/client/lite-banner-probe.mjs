@@ -155,6 +155,8 @@ try {
     const chip = await p.waitForSelector('#stchip-lite-retry', { timeout: 60000 }).then(() => true, () => false);
     ok('…and gets the "last load stalled" pill', chip);
     if (chip) {
+      // the pill is up while the full client still loads: on a loaded host the splash still covers it (gate, 12-06)
+      await p.waitForFunction(() => document.getElementById('splash')?.classList.contains('gone'), null, { timeout: 120000 });
       await p.locator('#stchip-lite-retry').click();
       ok('…which offers the lite client as a button', await p.evaluate(() => [...document.querySelectorAll('#stpop button')].some(b => /lite client/.test(b.textContent))));
       await p.screenshot({ path: SHOT.replace('.png', '-desktop-retry.png') });

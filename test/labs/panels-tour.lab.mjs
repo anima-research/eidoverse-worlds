@@ -5,7 +5,7 @@
 //
 //   BUN_RUNTIME_TRANSPILER_CACHE_PATH=0 bun test/labs/panels-tour.lab.mjs [--shots <dir>]   (desktop shots 30+, phone shots 50+)
 //
-// A lab, not a gate row (12-06, was test/client/panels-tour-probe.mjs): ~215 rows and ~200 s run alone (204 s at load 21, 12-06), over
+// A lab, not a gate row (12-06; it was the client probe panels-tour-probe): ~215 rows and ~200 s run alone (204 s at load 21, 12-06), over
 // three times the gate's per-probe budget (nissa, 12-02: 30–60 s). Run it, with --shots, after a change to any panel's
 // layout: it is the one tour of every tab at both sizes, and it found World ▸ ground's phone overflow (below).
 // Known red on main (12-06): phone World ▸ ground, an <input> 19 px past its pane and the pane scrolling 34 px sideways
