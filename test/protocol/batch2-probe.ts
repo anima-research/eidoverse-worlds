@@ -28,7 +28,7 @@ let worldsDir = "";
 import { pagedEval } from "../harness/idalias.ts";
 import { pageWaiter, tryUntil } from "../gate/wait.ts";
 // R 10-17: the page names what it makes with placeholders (test/harness/idalias.ts pageIds); quoted names in page code are ids
-const NAMES = ["linkpic", "linkradio", "hostradio", "moon", "radio", "sign", "post", "statue", "kiosk", "telly", ...Array.from({ length: 10 }, (_, i) => `loop${i}`)];
+const NAMES = ["linkpic", "linkradio", "hostradio", "moon", "easel", "radio", "sign", "post", "statue", "kiosk", "telly", ...Array.from({ length: 10 }, (_, i) => `loop${i}`)];
 const { cdp, cws, evalJson: evalRaw, cleanup, die, BASE } = await scratchBench("batch2", {
   prepare: (scratch) => {
     worldsDir = path.join(scratch, "worlds"); fs.mkdirSync(worldsDir, { recursive: true });
@@ -47,13 +47,19 @@ const req = (verb: string, args: any) => page(`const m = await import('/lib/net.
 // every https request the page makes: caught before it leaves (CDP Fetch), recorded, failed (MATHOST's: answered, not recorded)
 const MATHOST = "untrusted-b2mat.example.net", PNG1 = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
 const outside: string[] = [], sentWith: { u: string; r: string | null; origin: string | null }[] = [];   // each outside request, with the Referer and Origin it carried (null: none)
+// a library GLB the page fetches (PIC2: the easel's model) is paused too, and held while `holdGlb`, so a picture set
+// while it is on its way reaches pictures.js before the model spawns, however fast the GLB would have landed; otherwise let go
+let holdGlb = false; const heldGlb: string[] = [];
+const releaseGlb = () => { holdGlb = false; for (const requestId of heldGlb.splice(0)) cdp.send("Fetch.continueRequest", { requestId }).catch(() => {}); };
 cws.addEventListener("message", (ev) => { const m = JSON.parse(String(ev.data));
+  if (m.method === "Fetch.requestPaused" && /\/library\/.*\.glb(?:$|\?)/.test(m.params.request.url)) {
+    if (holdGlb) heldGlb.push(m.params.requestId); else cdp.send("Fetch.continueRequest", { requestId: m.params.requestId }).catch(() => {}); return; }
   if (m.method === "Fetch.requestPaused" && new URL(m.params.request.url).hostname === MATHOST) {   // MAT's link: answered here with a 1 px image, never sent
     cdp.send("Fetch.fulfillRequest", { requestId: m.params.requestId, responseCode: 200, body: PNG1, responseHeaders: [{ name: "Content-Type", value: "image/png" }, { name: "Access-Control-Allow-Origin", value: "*" }] }).catch(() => {}); return; }
   if (m.method === "Fetch.requestPaused") { outside.push(m.params.request.url);
     const hs = m.params.request.headers ?? {}; const hv = (name: string) => { const k = Object.keys(hs).find((h) => h.toLowerCase() === name); return k ? hs[k] : null; };
     sentWith.push({ u: m.params.request.url, r: hv("referer"), origin: hv("origin") }); cdp.send("Fetch.failRequest", { requestId: m.params.requestId, errorReason: "BlockedByClient" }).catch(() => {}); } });
-await cdp.send("Fetch.enable", { patterns: [{ urlPattern: "https://*" }] });
+await cdp.send("Fetch.enable", { patterns: [{ urlPattern: "https://*" }, { urlPattern: "*/library/*.glb*" }] });
 const UNTRUSTED = "untrusted-b2probe.example.net", TRUSTED = "b2probe.vrcdn.live";
 const sawHost = (h: string) => outside.some((u) => { try { return new URL(u).hostname === h; } catch { return false; } });
 
@@ -134,6 +140,32 @@ try {
   check("PIC1 a picture with no part is a quad 2 m wide, as tall as the image's aspect (a 2:1 moon: 1 m)", await waitFor(`import('/lib/realize/pictures.js').then((p) => { const h = p._hung.get('moon'); if (!h?.quad || !h.aspect) return false;
       const g = h.quad.children[0].geometry.parameters; return Math.abs(g.width - 2) < 1e-6 && Math.abs(g.height - 1) < 0.01 && h.quad.children.length === 2; })`, 12000),
     await page(`const p = await import('/lib/realize/pictures.js'); const h = p._hung.get('moon'); return h ? { aspect: h.aspect, kids: h.quad?.children.length, g: h.quad?.children[0]?.geometry.parameters } : null;`));
+  // a picture on a model whose GLB is still on its way (ported from picture-probe, 12-06): the model is created with its
+  // GLB held back, the picture set after, so the comp reaches pictures.js before the spawn and hangs through `pending`;
+  // the spawn then replays the thing's bag (models.js emitCompBag: a create's own comps, and a late joiner's, reach the
+  // realizers only that way); `lit: "self"` is unlit; taking it down takes the quad
+  // every picture comp and spawn is recorded with its id: the easel's id is minted by the create, and is read after it
+  await page(`const { bus } = await import('/lib/base.js'); const g = globalThis; g.__picOrder = [];
+    bus.on('comp', ({ id, type }) => { if (type === 'picture') g.__picOrder.push(['comp', id]); });
+    bus.on('entity', ({ id, kind }) => { if (kind === 'spawn') g.__picOrder.push(['spawn', id]); }); return true;`);
+  holdGlb = true;
+  await empty("easel", [1.5, 0, -3], { model: "eidoverse/assets/models/corner_mug.glb" });
+  const glbHeld = await tryUntil("the easel's GLB is requested, and held", () => heldGlb.length || null, { ms: 10000 });
+  await write("set", { id: "easel", component: "picture", value: { src: "eidoverse/assets/sky/moon_color_1k.jpg", width: 1, lit: "self", description: "the moon, self-lit" } });
+  const picOf = (id: string) => `const { entities } = await import('/lib/world.js'), p = await import('/lib/realize/pictures.js'); const root = entities.get('${id}'), h = p._hung.get('${id}');
+    let mat = null, quads = 0; h?.quad?.traverse((o) => { if (o.isMesh && !mat) mat = o.material; }); root?.traverse((o) => { if (o.userData?.pictureQuad) quads++; });
+    return { model: !!root?.userData?.lib, hung: !!h, quads, mapW: mat?.map?.image?.width ?? 0, type: mat?.type ?? null, white: mat?.color ? mat.color.getHex() === 0xffffff : null, order: globalThis.__picOrder.filter(([, x]) => x === '${id}').map(([e]) => e) };`;
+  // the comp is seen while the model is still held back, then the model is let through
+  const early = await tryUntil("the easel's picture comp reaches the page while its model is held", () => page(`return globalThis.__picOrder.filter(([, x]) => x === 'easel').map(([e]) => e).join();`).then((o) => (o === "comp" && heldGlb.length > 0 ? o : null)), { ms: 10000 }) ?? null;
+  releaseGlb();
+  const easel = await tryUntil("the easel's picture hangs on its model, its image decoded", async () => { const s = await page(picOf("easel")); return s?.model && s.hung && s.mapW > 0 ? s : null; }, { ms: 20000 }) ?? await page(picOf("easel"));
+  check("PIC2 a picture set while its model is on its way hangs once the GLB lands (the comp came first: the pending path), one quad carrying the image", !!early && easel?.model && easel.quads === 1 && easel.mapW > 0 && easel.order?.[0] === "comp" && easel.order.indexOf("spawn") > 0, { glbHeld: glbHeld ?? 0, early, ...easel });
+  check("PIC3 …and the spawn replays the thing's bag: its picture is announced again after the spawn (emitCompBag, a late joiner's only path)", easel?.order?.lastIndexOf("comp") > easel?.order?.indexOf("spawn"), easel?.order);
+  const moonMat = await page(`const p = await import('/lib/realize/pictures.js'); let m = null; p._hung.get('moon')?.quad?.traverse((o) => { if (o.isMesh && !m) m = o.material; }); return m?.type ?? null;`);
+  check("PIC4 lit: \"self\" draws it unlit, base colour white (a basic material; the moon, lit by the world, is not)", easel?.type === "MeshBasicMaterial" && easel.white === true && moonMat === "MeshStandardMaterial", { easel: easel?.type, white: easel?.white, moon: moonMat });
+  await write("delete", { id: "easel", component: "picture" });
+  const down = await tryUntil("the easel's picture is taken down", async () => { const s = await page(picOf("easel")); return s && !s.hung && s.quads === 0 ? s : null; }, { ms: 10000 }) ?? await page(picOf("easel"));
+  check("PIC5 taking it down removes the quad from the thing", !down?.hung && down?.quads === 0 && down?.model, down);
 
   // ---- SND: the limiter, silent at radius, 32 voices (R 10-28, 55435d86d) ----
   await empty("radio", [0, 0, 40], { sound: { src: "eidoverse/assets/audio/crow_caw_single.wav", radius: 12 } });

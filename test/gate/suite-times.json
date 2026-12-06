@@ -511,7 +511,8 @@
   "typing-mcpl": 41,
   "heightmap-readiness-browser": 14,
   "getup-browser": 50,
-  "foliage": 47
+  "foliage": 47,
+  "picture-race": 0.4
  },
  "darwin": {
   "kernel": 0.2,
@@ -1025,7 +1026,8 @@
   "typing-mcpl": 41,
   "heightmap-readiness-browser": 14,
   "getup-browser": 50,
-  "foliage": 47
+  "foliage": 47,
+  "picture-race": 0.4
  },
  "win32": {
   "kernel": 0.2,
@@ -1539,6 +1541,7 @@
   "typing-mcpl": 41,
   "heightmap-readiness-browser": 14,
   "getup-browser": 50,
-  "foliage": 47
+  "foliage": 47,
+  "picture-race": 0.4
  }
 }

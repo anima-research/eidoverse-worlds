@@ -1,6 +1,6 @@
 // picture-note-test — the editor block's status line has a lifecycle, and
 // this pins it without a browser (happy-dom + the guard-label stubs; the
-// owned-browser leg is picture-editor-probe F/G).
+// browser half, a quad hung, its lit and its take-down, is batch2-probe's PIC rows).
 //
 //   bun test/client/picture-note-test.ts
 //
@@ -21,6 +21,7 @@ import { stubResolve } from '../harness/stub.ts';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 import { suite } from '../gate/suite.ts';
+import { tryUntil } from '../gate/wait.ts';
 
 const here = (p: string) => join(dirname(fileURLToPath(import.meta.url)), p);
 const S = suite("picture-note");
@@ -54,6 +55,29 @@ const q = (k: string) => host.querySelector(`[data-pe="${k}"]`) as any;
 /** the world moving: comps first, then the echo, as world.js does */
 const echo = (data: unknown) => { const bag = stub.bagOf('console'); if (data == null) delete bag.picture; else bag.picture = data; stub.bus.emit('comp', { id: 'console', type: 'picture', data }); };
 const refuse = () => { q('src').value = 'http://example.com/x.png'; q('hang').click(); return q('msg').textContent; };
+
+// first, before any hang has run (a hang on these stubs throws, unawaited, and the first wait would print it)
+console.log('\n0. the upload button (ported from picture-editor-probe B, 12-06: the door itself is image-upload\'s)');
+{
+  const realFetch = globalThis.fetch, asked: string[] = [];
+  let answer = { path: 'store/images/00112233aabbccdd.png' };
+  (globalThis as any).fetch = async (url: string, init: any) => { asked.push(`${init?.method} ${url}`); return { ok: true, json: async () => answer, text: async () => '' }; };
+  const pick = async (name: string) => {
+    paint();
+    const file = q('file');
+    Object.defineProperty(file, 'files', { configurable: true, value: [new File([new Uint8Array([137, 80, 78, 71])], name, { type: 'image/png' })] });
+    file.dispatchEvent(new Event('change'));
+    return tryUntil('the upload line settles', () => (/in the store|failed/.test(q('msg').textContent) ? q('msg').textContent : null), { ms: 2000 });
+  };
+  try {
+    const said = await pick('red square.png');
+    check('U1 a file picked goes to the image door, named, and src takes the store path it returned', asked[0] === `POST /upload?${new URLSearchParams({ as: 'image', name: 'red square.png' })}` && q('src').value === answer.path && /in the store as 00112233aabbccdd\.png/.test(said ?? ''),
+      JSON.stringify({ asked, src: q('src').value, said }));
+    answer = { path: 'store/audio/00112233aabbccdd.wav' };
+    const refused = await pick('not a picture.png');
+    check('U2 a door answer outside the image store is refused, not put in src', /upload failed: .*unexpected path/.test(refused ?? '') && q('src').value !== answer.path, JSON.stringify({ src: q('src').value, said: refused }));
+  } finally { (globalThis as any).fetch = realFetch; }
+}
 
 console.log('\n1. a line survives a repaint');
 paint();
