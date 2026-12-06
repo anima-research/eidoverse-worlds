@@ -95,7 +95,7 @@ export async function refreshFloraDefs() {
 async function loadMap(name, { srgb = false, anisotropy = 4 } = {}) {
     try {
         const bytes = await Deno.readFile(ASSET_DIR + name);
-        const t = await globalThis.loadImageTexture(bytes, srgb ? { srgb: true, anisotropy } : { anisotropy });
+        const t = await globalThis.loadImageTexture(bytes, { srgb, anisotropy });
         t.wrapS = t.wrapT = T3.ClampToEdgeWrapping;
         return t;
     } catch { return null; }

@@ -22,7 +22,7 @@ function selectRow(label, hint, options, value, onChange) {
   const sel = document.createElement('select');
   sel.setAttribute('aria-label', `${label} — local only, never shared with the world`);
   for (const [v, text] of options) sel.appendChild(new Option(text, v));
-  sel.value = String(value);   // happy-dom does not coerce a number here and would show the first option
+  sel.value = String(value);
   sel.onchange = () => onChange(sel.value, row);
   const nm = document.createElement('span'); nm.className = 'nm'; nm.textContent = label; nm.title = hint;
   const ctl = document.createElement('span'); ctl.className = 'ctl'; ctl.appendChild(sel);
@@ -156,7 +156,7 @@ export function initVideoPanel() {
     body.appendChild(meRow);
 
     body.appendChild(selectRow('texture filtering',
-      'Keeps textures sharp on surfaces you see at a slant, such as the floor ahead of you or a long wall. A higher level costs a little more GPU work, and the default is 4×. A change applies after you reload the page.',
+      'Keeps the textures on models and pictures sharp when you see a surface at a slant, such as a long wall or a floor. A higher level costs a little more GPU work, and the default is 4×. Things that load after a change use the new level. Reload the page to apply it to everything.',
       ANISO_LEVELS.map((v) => [v, `${v}×`]), anisotropy(),
       (v, row) => { setAnisotropy(+v); needsReload(row); flashHint(`texture filtering: ${v}× (on reload)`); }));
 
