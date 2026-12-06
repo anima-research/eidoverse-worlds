@@ -678,6 +678,7 @@ doesn't pay for its time (nissa, 2026-12-02).
 | typing-mcpl | main | `test/server/typing-mcpl-test.ts` | bun | ? | 300 s |
 | picture-race | main | `test/client/picture-race-test.ts` | bun | ? | 300 s |
 | avatar-stamp | main | `test/client/avatar-stamp-test.ts` | bun | ? | 300 s |
+| rain-surface | main | `test/client/rain-surface-test.ts` | bun | ? | 300 s |
 | level-dive | browser | `test/water/level-dive-check.ts` | Chromium | ? | 300 s |
 | water-cross | browser | `test/water/crossing-pipelines-check.ts` | Chromium | 60 s | 300 s |
 | render-real | browser | `test/client/render-real-check.ts` | Chromium | 60 s | 300 s |

@@ -513,7 +513,8 @@
   "getup-browser": 50,
   "foliage": 47,
   "picture-race": 0.4,
-  "avatar-stamp": 0.4
+  "avatar-stamp": 0.4,
+  "rain-surface": 0.2
  },
  "darwin": {
   "kernel": 0.2,
@@ -1029,7 +1030,8 @@
   "getup-browser": 50,
   "foliage": 47,
   "picture-race": 0.4,
-  "avatar-stamp": 0.4
+  "avatar-stamp": 0.4,
+  "rain-surface": 0.2
  },
  "win32": {
   "kernel": 0.2,
@@ -1545,6 +1547,7 @@
   "getup-browser": 50,
   "foliage": 47,
   "picture-race": 0.4,
-  "avatar-stamp": 0.4
+  "avatar-stamp": 0.4,
+  "rain-surface": 0.2
  }
 }
