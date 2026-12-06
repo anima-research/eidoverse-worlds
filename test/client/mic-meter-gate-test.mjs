@@ -106,5 +106,36 @@ t('synth voice playing: the bar is gold, agreeing with the glyph', GOLD.test(lvl
   vc.setPttMode(false);
   t('With push-to-talk off again, the sensitivity row is live again.', row.style.opacity === '' && row.style.pointerEvents === '', `${row.style.opacity} ${row.style.pointerEvents}`); }
 
+// A click UPDATES the panel, never rebuilds it (R 08-16: "elements in the panel jumping around on the tick after a click";
+// ported from panel-teardown-probe, 12-06). Node identity is the only thing that tells an update from a rebuild: every
+// row is tagged, each checkbox is clicked (and clicked back), and the tags must survive. The meter's own loop (beat) ends
+// itself on !row.isConnected, so a rebuild also restarts the meter: its node must survive, and its loop still ask for frames.
+// Mutation (must go red): in initAudioPanel, bus.on('audio:mic', () => paint()) instead of syncRows.
+{ const body = document.querySelector('#sec-audio');
+  const rows = () => [...body.querySelectorAll('.row')];
+  const turns = async (n = 20) => { for (let i = 0; i < n; i++) await new Promise((r) => setImmediate(r)); };   // the handlers' microtasks and bus repaints
+  const labelOf = (r) => r.querySelector('.nm')?.textContent?.trim();
+  const labels = rows().filter((r) => r.querySelector('input[type=checkbox]') && r.style.display !== 'none').map(labelOf).filter(Boolean);
+  t('Setup: the audio panel has its checkbox rows (microphone, push-to-talk, hear voices, monitor, speech-to-text, connect).',
+    ['microphone', 'push-to-talk', 'hear voices', 'speech-to-text'].every((l) => labels.includes(l)) && labels.length >= 6, labels.join(' | '));
+  const meter = body.querySelector('[data-lvl]'); meter.__probeTag = 'meter';
+  const torn = [];
+  for (const label of labels) {
+    rows().forEach((el, n) => { el.__probeTag = `row${n}`; });
+    const n0 = rows().length;
+    const box = () => rows().find((r) => labelOf(r) === label)?.querySelector('input[type=checkbox]');
+    box()?.click(); await turns();
+    const survived = rows().filter((el) => typeof el.__probeTag === 'string').length;
+    if (survived !== n0) torn.push(`${label}: ${survived}/${n0}`);
+    box()?.click(); await turns();   // put it back
+  }
+  t('A click on every checkbox leaves every row standing (an update, not a rebuild).', torn.length === 0, torn.join(', '));
+  t('...and the meter node is the same node.', body.querySelector('[data-lvl]')?.__probeTag === 'meter');
+  const raf0 = window.requestAnimationFrame; let beats = 0;
+  window.requestAnimationFrame = (f) => { if (f?.name === 'beat') beats++; return raf0.call(window, f); };
+  await tryUntil("the meter's loop asks for a frame", () => beats > 0, { ms: 2000 });
+  window.requestAnimationFrame = raf0;
+  t("...and the meter's loop is still running.", beats > 0, `beats ${beats}`); }
+
 console.log(`\n${ok} ok, ${bad} failed`);
 process.exit(bad ? 1 : 0);
