@@ -83,7 +83,7 @@ try {
     const hostOf = (gl: boolean) => async () => ({ evaluate: async () => gl, close: async () => {} });
     const runOn = async (platform: string, gl: boolean) => {
       const got = { checks: [] as [string, boolean][], nas: 0, done: false, closed: false };
-      const c = { check: (n: string, ok: unknown) => { got.checks.push([n, !!ok]); }, na: () => { got.nas++; }, done: () => { got.done = true; throw ENDED; } };
+      const c = { check: (n: string, ok: unknown) => { got.checks.push([n, !!ok]); }, na: () => { got.nas++; }, say: () => {}, done: () => { got.done = true; throw ENDED; } };
       try { await xrGLOrNa('fake', hostOf(gl), c, async () => { got.closed = true; }, platform); } catch (e) { if (e !== ENDED) throw e; }
       return got;
     };

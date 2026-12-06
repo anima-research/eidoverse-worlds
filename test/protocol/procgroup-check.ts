@@ -308,7 +308,7 @@ if (process.platform === "win32") dlopen("kernel32.dll", { SetConsoleCtrlHandler
 
 { // PG25 (G4-103): a live server's address or credential exported in the shell never reaches a suite; everything else does
   const { inheritedEnv, LIVE_TARGET } = (await import("../gate/suites.ts")) as any, rs = fs.readFileSync(new URL("../gate/run.ts", import.meta.url), "utf8");
-  const got = typeof inheritedEnv === "function" ? inheritedEnv({ WORLD_URL: "ws://live/ws", JOIN_TOKEN: "j", WORLD_TOKEN: "w", WORLD: "real", PORT: "8940", JOIN_KEY: "door", URL: "ws://live/ws", TOKEN: "t", world_url: "ws://win/ws", LAB_FULL: "1", KEEP: "yes", GONE: undefined }) : null;
+  const got = typeof inheritedEnv === "function" ? inheritedEnv({ WORLD_URL: "ws://live/ws", JOIN_TOKEN: "j", WORLD_TOKEN: "w", WORLD: "real", PORT: "8940", JOIN_KEY: "door", URL: "ws://live/ws", TOKEN: "t", world_url: "ws://win/ws", LAB_FULL: "1", lab_full: "1", KEEP: "yes", GONE: undefined }) : null;
   // URL and TOKEN: support-lifecycle-test (ungated, SLOW, so client-tools' --import-only runs it) joins URL with TOKEN (Rookery #375)
   // …and the suite's spawn takes that env, not process.env (review #375 25: the env built is the env used)
   check("PG25 the gate hands a suite the shell's environment without WORLD_URL, JOIN_TOKEN, WORLD_TOKEN, WORLD, PORT, JOIN_KEY, URL, TOKEN or LAB_FULL (any case), and run.ts builds every suite's env from that and spawns the suite with it",

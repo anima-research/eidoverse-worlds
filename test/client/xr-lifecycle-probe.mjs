@@ -11,7 +11,6 @@
 // retried once (handleEntryFailure) and its verdict obeyed, and a second one given up (xr.js's retryOf). Re-entry (3)
 // runs only in the full matrix: test/labs/xr-lifecycle.lab.mjs, which runs this file with LAB_FULL=1.
 import { launchBrowser, xrGLOrNa, ownedWorld, checker, iwerInit } from '../harness/probe-harness.mjs';
-import { pause } from '../gate/wait.ts';
 
 const C = checker(), { check, done } = C;
 const FULL = process.env.LAB_FULL === '1';   // test/labs/xr-lifecycle.lab.mjs: every row; the gate: the smoke pass
@@ -172,9 +171,9 @@ check('clicking the visor drove the real enterVR to a granted session',
 check('installEntryClock SHIMMED window.requestAnimationFrame on the NON-EMULATED product path',
   afterEnter.rafIsNative === false,
   `window.rAF is still native — the install was bypassed (IWER visible to the product? ${await ev(() => !!globalThis.IWER)})`);
-await pause('the session frame loop runs for 600 ms', 600);
+await pg.waitForFunction(() => window.__probe.sessionFrames > 5, null, { timeout: 15000 }).catch(() => {});
 const sf = await ev(() => window.__probe.sessionFrames);
-check('the XR frame loop is DRIVEN: session callbacks fired after the grant', sf > 5, `sessionFrames=${sf} in 600 ms`);
+check('the XR frame loop is DRIVEN: session callbacks fired after the grant', sf > 5, `sessionFrames=${sf} within 15 s`);
 
 // ── 2. exit restores the desktop clock ────────────────────────────────────────
 await ev(async () => { await window.__iwerDevice.activeSession?.end(); });
@@ -218,11 +217,16 @@ await ev(() => { window.__probe.failNext = 2; window.__probe.requests = 0; windo
 await clickVisor();
 // two requests must happen (click + one retry); then one more full retry window must pass with NO third
 await pg.waitForFunction(() => window.__probe.requests >= 2, null, { timeout: 15000 }).catch(() => {});
-await pause('> BUSY_RETRY_MS (1500): a third request would have landed by now', 2500);
+// the give-up toast is the page's own verdict, so wait for it rather than for a host clock that can outrun a late retry timer
+const GIVE_UP = /still held by another tab/;
+const gaveUp = await pg.waitForFunction((src) => [...document.querySelectorAll('.toast.warn')].some((n) => new RegExp(src).test(n.textContent)),
+  GIVE_UP.source, { timeout: 15000 }).then(() => true, () => false);
+// the toast proves the verdict, not its absence of side effects: give a third request one retry window to show up
+const third = gaveUp && await pg.waitForFunction(() => window.__probe.requests >= 3, null, { timeout: 2500 }).then(() => true, () => false);
 const afterGiveUp = await ev(() => ({ requests: window.__probe.requests, grants: window.__probe.grants }));
 check('a SECOND busy failure gives up rather than retrying forever',
-  afterGiveUp.requests === 2 && afterGiveUp.grants === 0,
-  `requests=${afterGiveUp.requests} grants=${afterGiveUp.grants} (want exactly 2 requests, 0 grants)`);
+  gaveUp && !third && afterGiveUp.requests === 2 && afterGiveUp.grants === 0,
+  `gaveUp=${gaveUp} third=${third} requests=${afterGiveUp.requests} grants=${afterGiveUp.grants} (want the give-up toast, then no third request, 0 grants)`);
 
 check('no page errors during the whole lifecycle', errs.length === 0, errs.slice(0, 2).join(' | '));
 check('no console.error during the whole lifecycle (report() speaks here)', reports.length === 0, `${reports.length}: ` + reports.slice(0, 4).join('\n      '));

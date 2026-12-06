@@ -135,7 +135,9 @@ try {
     check("…and the same slot hides them again, meshes kept", h1.shown === false && h1.built === s1.built && h1.builds === s1.builds, JSON.stringify(h1));
     await ev(() => globalThis.__xrRingPanels());   // leave them shown into the exit — the harder case
   }
-  const k1 = await q(); const byId1 = Object.fromEntries(k1.ids.map((id, i) => [id, k1.meshIds[i]]));
+  const k1 = await q();
+  check('…and the panels are shown going into the exit (the reopen after the ring took effect)', k1.shown === true, JSON.stringify({ shown: k1.shown, built: k1.built }));
+  const byId1 = Object.fromEntries(k1.ids.map((id, i) => [id, k1.meshIds[i]]));
   await exit();
   const x1 = await q();
   console.log(`  · after exit 1: ${JSON.stringify(x1)}`);
@@ -147,7 +149,8 @@ try {
   await enter(2);
   const e2 = await q();
   console.log(`  · after entry 2: ${JSON.stringify(e2)}`);
-  check('entry 2 stages every XR frame again (at least session 1\'s; a frame may register between)', e2.staged >= e1.staged, `staged ${e1.staged} → ${e2.staged}`);
+  const lost = e1.ids.filter((id) => !e2.ids.includes(id));
+  check('entry 2 stages every XR frame again (each of session 1\'s by id; a frame may register between)', lost.length === 0 && e2.staged >= e1.staged, `staged ${e1.staged} → ${e2.staged}, missing ${JSON.stringify(lost)}`);
   // a frame registered between sessions (the VR keyboard, on this client) is NEW — staged unbuilt, built on its
   // first show. Every frame session 1 built must come back as the SAME object; only new ones may build.
   const fresh = e2.ids.filter((id) => !(id in byId1));

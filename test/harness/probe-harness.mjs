@@ -140,17 +140,17 @@ export async function noWebGL2(page) {
   finally { try { await pg.close(); } catch {} }
 }
 
-/** The host check every ?xr=1 probe makes first (xr-confirm and xr-headset-entry-probe make it inline). On Windows without
+/** The host check every GATED ?xr=1 probe makes first (xr-confirm and xr-headset-entry-probe make it inline; ungated ones such as xr-dropdown and sky-band don't yet, see ungated.json). On Windows without
  *  the WebGL 2 context an XR boot forces (windows-latest's runner: a blank page's webgl2 is null, browser-probe
  *  47419843006), every row is n/a with the reason, the gate lists the probe as OPTIONAL, and the probe ends. On any other
  *  OS that missing context FAILS row H0, so Linux and macOS can never pass such a probe with zero rows. `page` is a page
  *  factory (launchBrowser's); `close` ends what the probe started before the check; `platform` is the host's (harness-test
- *  passes others). Returns only on a host with the context. */
-export async function xrGLOrNa(name, page, { check, na, done }, close = async () => {}, platform = process.platform) {
-  const why = await noWebGL2(page);
+ *  passes others, and a silent `say` so its fixture never prints an OPTIONAL line the gate would read). Returns only on a host with the context. */
+export async function xrGLOrNa(name, page, { check, na, done, say = console.log }, close = async () => {}, platform = process.platform) {
+  let why; try { why = await noWebGL2(page); } catch (e) { await close(); throw e; }   // a throwing precondition still releases what the probe started
   if (why && platform === 'win32') {
     na(`${name} (every row: an ?xr=1 boot)`, `${why}: the boot forces WebGL 2, so nothing here can run`);
-    console.log(`OPTIONAL ${name}: n/a: ${why}`);   // run.ts lists it under "optional, not run"
+    say(`OPTIONAL ${name}: n/a: ${why}`);   // run.ts lists it under "optional, not run"
     await close(); done(` (${why})`);
   }
   check('H0 precondition: this host gives a page the WebGL 2 context an ?xr=1 boot forces', !why, why);
