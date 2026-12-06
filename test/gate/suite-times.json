@@ -509,7 +509,8 @@
   "seat-lifecycle": 16,
   "name-snowball": 0.2,
   "typing-mcpl": 41,
-  "heightmap-readiness-browser": 14
+  "heightmap-readiness-browser": 14,
+  "getup-browser": 50
  },
  "darwin": {
   "kernel": 0.2,
@@ -1021,7 +1022,8 @@
   "seat-lifecycle": 15.9,
   "name-snowball": 0.3,
   "typing-mcpl": 41,
-  "heightmap-readiness-browser": 14
+  "heightmap-readiness-browser": 14,
+  "getup-browser": 50
  },
  "win32": {
   "kernel": 0.2,
@@ -1533,6 +1535,7 @@
   "seat-lifecycle": 16.3,
   "name-snowball": 0.5,
   "typing-mcpl": 41,
-  "heightmap-readiness-browser": 14
+  "heightmap-readiness-browser": 14,
+  "getup-browser": 50
  }
 }

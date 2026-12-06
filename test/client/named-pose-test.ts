@@ -254,7 +254,7 @@ async function wirePart() {
 }
 
 /** client/main.js's onRestore body (client/lib/player/restore.js restoreMyBody), run against stubs; calls setFolded. */
-// main.js's own call into restoreMyBody is the source row after the restore rows (getup-browser-probe also drives it, but is ungated).
+// main.js's own call into restoreMyBody is the source row after the restore rows (getup-browser-probe also drives it, in a real browser).
 function mainOnRestore() {
   const { restoreMyBody } = require("../../client/lib/player/restore.js");
   return (sample: any, setFolded: (v: boolean) => void) => {
