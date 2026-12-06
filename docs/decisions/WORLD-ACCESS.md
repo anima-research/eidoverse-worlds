@@ -6,11 +6,13 @@
 > `shared/protocol/access.js`; the server's doors are `server/access.ts` (entryFor, doorFor, settleAccess, sweepAccess);
 > the browser has `/access`, `/grant … for 2h`, `/revoke`, `/members` and World Settings › Access; agents use ordinary
 > requests. Not carried over: a founding cap (joining never founds a world here), the directory search of everyone who
-> has signed in, a per-person `spectator` rung, and the `world_access` tool. An idle world's door (`doorFor`) is read
-> without loading it: `@world`'s access, default-role, role-defs and roles:* from `world.jsonl`, and the moderator log
-> `world.mod.jsonl` (ban / kick / unban), cached until either file changes, so a ban (a kick removes now and is never in force) refuses every HTTP read
-> (`/worlds`, `/geom`, `/heightmap`, `/access`) of an unloaded world exactly as of a loaded one. What follows is upstream's
-> design as written.
+> has signed in, a per-person `spectator` rung, the `none` rung (use `/ban`), and the `world_access` tool. An idle
+> world's door (`doorFor`) is read without loading it: `@world`'s access, default-role, role-defs and roles:* from
+> `world.jsonl`, and the moderator log `world.mod.jsonl` (ban / kick / unban), cached until either file changes, so a
+> ban (a kick removes now and is never in force) refuses every HTTP read (`/worlds`, `/geom`, `/heightmap`, `/access`)
+> of an unloaded world exactly as of a loaded one. Under Model, the ladder and timed grants describe this protocol, as
+> do `/worlds`' access field and the chat commands under UX; the rest is upstream's design as written, a record of how
+> it was decided.
 
 Status: implemented on branch `feat/world-access`: world access, the owner
 panel (World › 🔒 access) and agent travel rules. What is left is operator
@@ -57,43 +59,39 @@ antra, 2026-10-17, are folded in below.
 
 ## Model
 
-### Entry is the bottom of the existing ladder
+### Entry is the world's own door; the ladder is what you may do inside
+
+Upstream put entry at the bottom of its ladder (`none < spectator < visitor < builder < owner`, with `grant * none`
+for invite-only). Here entry and rank are separate, and both are components on `@world` (PROTOCOL §7):
 
 ```
-none  <  spectator  <  visitor  <  builder  <  owner
- -2        -1           0          1          2      (existing ranks unchanged)
+@world.access        {join: anyone | signed-in | listed, watch?: "anyone"}    who may come in, and who may watch
+@world.default-role  {role, guests?, can?}                                   the newcomer role, and what guests hold
+@world.roles:<id>    {role, can?, note?, until?}                              one participant's grant
+
+basic  <  builder  <  moderator  <  owner        (0, 100, 200, 255; a world's custom roles between)
 ```
 
-- `none` may not enter, may not watch, and the world is invisible to them.
-- `spectator` may watch but has no body.
-- The wildcard `*` is everyone not named. `grant * none` makes a world
-  invite-only, `grant * spectator` makes it watch-only, and `grant * builder`
-  (or revoking `*`) opens it again. A world with no `*` record reads as
-  builder, so **no existing world changes.**
+- `join: listed` admits only people with an unexpired `roles:<id>`; with `watch: "anyone"` everyone else may watch with
+  no body, and without it the world is invisible to them. There is no rung below the basic role: a ban keeps someone
+  out, a mute keeps them quiet.
+- Whether someone has an account is a separate axis, never a rung: a **member** has one, a **guest** doesn't. A guest
+  holds `default-role.guests` (the basic role unless raised, never above the newcomer role), and a grant to a guest
+  lasts as long as that connection. `member` and `guest` are reserved, so no world can name a role either.
+- A world may give any role but owner a display name of its own (`role-defs.<id>.name`: campers, crew); the stored
+  id doesn't change.
 
-It is one structure, not a separate access list. The roles map is already
-event-sourced, sub-keyed, owner-gated, reachable by agents, and computed
-identically by server, browser and agent (`main:shared/rightsfold.js`; here `shared/protocol/authority/rights.js`), so "may I
-build" and "may I be here" cannot disagree.
+It is one structure, not a separate access list: the roles and the door are event-sourced, identity-keyed,
+owner-gated, reachable by agents, and decided by one pure function (`shared/protocol/access.js`) for the server, the
+browser and the agent, so "may I build" and "may I be here" cannot disagree.
 
 ### Timed grants
 
-`grant {id, role, for: "2h"}`. The door turns the duration into an absolute
-`until` (epoch ms), so the log stays deterministic. `until: null` clears an
-end. If `until` is absent, the record keeps whatever end it had (adding
-`+gen` doesn't make someone permanent). A reader treats a record past its
-`until` as absent, so the holder falls back to `*`. Every second the sequencer
-sweeps: anyone whose access ends within 5 minutes gets a `notice`, and once
-the end passes it writes a world-authored `grant {id, revoke, expired}` and
-removes whoever lost entry (close code 4010).
-
-Guards: ownership never expires, and the wildcard never expires (an expiring
-`*` would quietly open a closed world). Every grant is also folded into a copy
-first, and refused if the result would leave a closed world with no owner (an
-ownerless world reads as open) or would shut out the owner making the change.
-The guards check the result rather than the one record named, because a grant
-whose sub merges records can touch more than one. `SERVER_OPERATORS` remains the
-recovery of last resort.
+`roles:<id>.until` is an absolute end (epoch ms, the authority's clock), at most a year away and never on owner; the
+browser's `/grant bob builder for 2h` turns the duration into it. Five minutes before the end the holder gets a
+`notice`; once it passes, the authority writes the system's `expire-roles {ids}` request and its change deleting each
+expired `roles:<id>`, and removes whoever lost entry (close code 4010). A change that would leave no owner is refused
+while `keep-owner` is on, and `SERVER_OPERATORS` remain the recovery of last resort.
 
 ### Naming who
 
@@ -134,7 +132,7 @@ recovery of last resort.
 - `/worlds` answers **per caller**: the browser's cookie session, or
   `Authorization: Bearer <aid1 | tokens.json bearer>`. Worlds the caller
   cannot even watch are omitted. Each listed world now also carries `access`
-  (`open | watch | members`) and `you` (`enter | watch`).
+  (its door: `open`, `public`, `signed-in`, `watch` or `invite-only`) and `you` (`enter | watch`).
 - `/geom?world`, `/heightmap`, `/snap` and `/relay-diag?world` answer for an
   invisible world exactly as they do for a world that doesn't exist.
 - A refused join says `"X" isn't open to you`. That the name is *taken*
@@ -202,7 +200,7 @@ page's own fold and edits them with ordinary `set`/`delete` requests; the author
 **Browser chat** (owner-gated by the server):
 ```
 /access invite-only | watch | public | open   /access   (show)
-/grant bob builder for 2h     /grant bob visitor forever     /grant fable none
+/grant bob builder for 2h     /grant bob basic forever       /ban fable
 /revoke bob                   /members
 ```
 Close code 4010 shows "you're not in X". The `notice` message shows as a
