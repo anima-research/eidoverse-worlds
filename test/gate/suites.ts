@@ -518,6 +518,8 @@ export const SUITES: [string, string, number][] = [ // name, file, tail lines to
   ["object-lod", "server/object-lod-test.ts", 1], // object LODs: the recipe in the URL and filename, the library sweep, no encoder sparing geometry work, and a recipe pull under a running sequencer (on an engineCopy) can't pin
   ["seat-lifecycle", "server/seat-lifecycle-test.ts", 1], // #101's matrix on a real sequencer and WorldAgent: profile verdicts, the proposal door, countersign at a reviewed revision, a legacy and a surface seat (socket children), live invalidation; reads the library's rigs
   ["name-snowball", "client/name-snowball-test.ts", 1], // #221: a renderer's or spectator's stored name never grows its transport prefix: nameFromJoinAck, and net.js onSnapshot calling it (fresh process per page load)
+  // retiring ungated.json, step 6, the rest (12-06): gated alone or slimmed to fit, or their rows ported into these
+  ["typing-mcpl", "server/typing-mcpl-test.ts", 1], // the MCPL typing bridge live (door, body, world): a start raises the dots, a say ends them, an unknown op, another channel or a generation chunk raises none, the host's refreshes keep them up through a long walk without a lapse, a disconnect mid-walk stops them (the relay's clock is typing-relay's)
 ];
 
 // ---- lanes ----

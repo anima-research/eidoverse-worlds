@@ -507,7 +507,8 @@
   "store-variants": 31.4,
   "object-lod": 50.6,
   "seat-lifecycle": 16,
-  "name-snowball": 0.2
+  "name-snowball": 0.2,
+  "typing-mcpl": 41
  },
  "darwin": {
   "kernel": 0.2,
@@ -1017,7 +1018,8 @@
   "store-variants": 33,
   "object-lod": 48.6,
   "seat-lifecycle": 15.9,
-  "name-snowball": 0.3
+  "name-snowball": 0.3,
+  "typing-mcpl": 41
  },
  "win32": {
   "kernel": 0.2,
@@ -1527,6 +1529,7 @@
   "store-variants": 38,
   "object-lod": 51.4,
   "seat-lifecycle": 16.3,
-  "name-snowball": 0.5
+  "name-snowball": 0.5,
+  "typing-mcpl": 41
  }
 }
