@@ -18,9 +18,11 @@
 // › VR sliders) runs only in the full matrix: test/labs/xr-quad-colour.lab.mjs, which runs this file with LAB_FULL=1.
 // Every wait is on the page's own state (__poll: a condition polled every 16 ms, with a cap): a quad rasterised after a
 // change (HTMLTexture.lastUpdate), the icons loaded (svg.__eidoReady), the output pass's pixels steady.
-// Mutations (must go red): in htmlmesh.js EIDO (10), draw a colour input's value as text (swatch); EIDO (9), drop the
-// checkVisibility test (sky); EIDO (12), apply opacity per paint, not per group (dimmed); in domquad.js applyPanelAlpha,
-// keep the material opaque (vr-a 0.6); in quadcolour.js, drop the ACES undo (colour).
+// Mutations, each seen red (12-06): in htmlmesh.js EIDO (10), no swatch for a colour input (style); EIDO (9), only
+// display:none skipped (sky); EIDO (12), no opacity layer (dimmed, dimmed real); no uppercase (caption capitals); in
+// index.html, a first caption with its rule (caption rule); in audiopanel.js, PTT never dims (dimmed real, desktop); in
+// domquad.js applyPanelAlpha, the material never transparent (vr-a blends); in quadcolour.js, no ACES undo (colour,
+// grade), saturation fixed at 1 (grade).
 // Run one headless browser at a time; clouds are forced off before boot here.
 import { launchBrowser, ownedWorld, checker, iwerInit, noWebGL2 } from '../harness/probe-harness.mjs';
 import { mkdirSync, writeFileSync } from 'node:fs';

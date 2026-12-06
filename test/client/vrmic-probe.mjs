@@ -11,8 +11,9 @@
 // The decisions themselves (granted and denied go straight in, an unanswered Allow still offers "Enter VR", a late
 // answer's tracks stopped) are the gated vrmic-exec's, on the shipped vrmic.js with a fake clock; this file is the part
 // only a browser shows: the real visor, getUserMedia's real tracks, the note's plate on the camera, a real exit.
-// Mutations (must go red): in vrmic.js, don't stop the Allow's tracks (Allow rows); hang the note on the scene instead
-// of the camera (the head-locked row); skip quadMaterial on the plate (the colour-material row).
+// Mutations, each seen red (12-06): in vrmic.js, don't stop the Allow's tracks (Allow: every track stopped); hang the
+// note on the camera's parent (head-locked); skip quadMaterial on the plate (the colour-material row); skip retract()
+// (the intent retracted, late); skip setPending(true) (the flag, the flat page's ask).
 // Run one headless browser at a time; clouds are forced off before boot here.
 //   bun test/client/vrmic-probe.mjs [--shots <dir>]      (SHOT_BASE=160 numbers the shots)
 import { launchBrowser, ownedWorld, checker, iwerInit, noWebGL2 } from '../harness/probe-harness.mjs';

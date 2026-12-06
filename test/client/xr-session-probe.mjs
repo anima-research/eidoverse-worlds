@@ -19,11 +19,13 @@
 //    laser, release without dragging and it clicks; a checkbox clicks on release, and a drag started on it scrolls
 //    instead. Through domQuadsPress/Drag/Release, the path xr.js drives from the trigger.
 // Every wait is on the page's own state (byFrame: a condition, polled once a frame, with a cap).
-// Mutations (must go red): in core.js, don't install xr_nullfb (`globalThis.__xrNullFb = null`: R2, R5-R7); in xr.js
-// ringIconTexture, draw only `s.icon` (skip the s.svg branch: G1); in xr.js makeRadial, label.mesh.renderOrder = 999
-// (G3); in domquad.js domQuadsRelease, drop `press.dragging ||` (P2); in domquad.js domQuadsDrag, DRAG_PX → 0 (P3); in
-// domquad.js domQuadsPress, press a checkbox at once (add `input[type=checkbox],` to NEEDS_PRESS: P7); in the house
-// dropdown, append the list to document.body (D2).
+// Mutations, each seen red (12-06): in core.js, `globalThis.__xrNullFb = null` (R2, R4-R7); in xr.js ringIconTexture,
+// skip the s.svg branch (G1); makeRadial's label renderOrder 999 (G3), its label 5 cm low (G4); in ui-dock.js dockPins,
+// no icon for debug (G1, G2); in dropdown.js, no in-quad host (D2-D4), the list placed below the frame (D3), an option
+// that never sets the value (D4), closePop that leaves the list (D5); in domquad.js fire, a second click (D6, P4, P5,
+// P7); domQuadsDrag never scrolls (P2, P8); DRAG_PX 0 (P4, P5); domQuadsRelease without its `dragging` and moved-content
+// guards (P3: either alone still holds it; also P4, P5, P9), without `cancel` (P5), without the hidden-quad guard (P6),
+// without the moved-content guard (P9); NEEDS_PRESS taking checkboxes (P7-P9); alphaTest 0 for an opaque quad (P10).
 import { launchBrowser, ownedWorld, checker, iwerInit, visorShown, enterVR, noWebGL2 } from '../harness/probe-harness.mjs';
 const { check, na, done } = checker();
 const FRAMES = 20;   // session frames the render rows need at the least (the old throw came ~0.5 s in)

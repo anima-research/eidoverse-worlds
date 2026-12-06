@@ -12,8 +12,10 @@
 // ('always', the surface dot on panels and entities, smoothing, stickiness, nameplates, one hand alone, a hand dropped
 // while carrying, the setting across a reload) runs only in the full matrix: test/labs/xr-pointer.lab.mjs, which runs
 // this file with LAB_FULL=1.
-// Mutations (must go red): in xrpointer.js pointerVisible, ignore 'never' (the modes rows); in xr.js, let a grip over a
-// control grab the panel (the grab rows); in vrpanel.js, drop the pointer visibility row (the row rows).
+// Mutations, each seen red (12-06): in xrpointer.js pointerVisible, ignore 'never' (the never rows); contextual ignores
+// the grip (the contextual row); in vrpanel.js, rename the pointer visibility select (the row rows); a grip over a control
+// grabs the panel, with BOTH guards gone (xr.js tryGrab and domquad.js domQuadsGrab; either alone still holds: the grab
+// rows).
 import { launchBrowser, ownedWorld, checker, iwerInit, noWebGL2 } from '../harness/probe-harness.mjs';
 import { pause } from '../gate/wait.ts';
 import { helloOf } from '../../shared/protocol/hello.js';

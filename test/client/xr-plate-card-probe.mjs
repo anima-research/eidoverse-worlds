@@ -18,8 +18,9 @@
 // (laser, quad, place, facing, size, raster, rows, no mention button), then aiming away closes it. The rest (off the
 // pill, the left hand, the head, a panel's claim, a wall's occlusion, leaving VR) runs only in the full matrix:
 // test/labs/xr-plate-card.lab.mjs, which runs this file with LAB_FULL=1.
-// Mutations (must go red): in platecard.js, open the card at once (HOVER_MS 0: the delay row); in xr.js, skip
-// platePick for the right hand (the open row); in index.html, show the mention button in VR (the mention row).
+// Mutations, each seen red (12-06): in xr.js, never pick a plate (`const seen = null`: the open row and all after it);
+// in platecard.js followXR, no pill half-width in the offset (beside the plate), no lookAt (facing), scale × 1.2 (size);
+// in index.html, show the mention button in VR (the mention row).
 import { launchBrowser, ownedWorld, checker, iwerInit, noWebGL2 } from '../harness/probe-harness.mjs';
 import { helloOf } from '../../shared/protocol/hello.js';
 
@@ -137,7 +138,9 @@ try {
   check('right laser on the plate: the card opens, for that person, by hover', o1.ok && o1.s.by === 'hover', JSON.stringify(o1.s));
   // the product's own clock decides this: a 25 ms poll cannot see inside one slow software-GL frame (the hover can begin
   // and the card open between two samples), so whether a closed-while-hovering sample was caught is printed, not asserted
-  check('…only after the delay: opened ≥ HOVER_MS (300 ms) after the hover on that plate began',
+  // full matrix only: a headless software-GL frame is often ≥ 300 ms, so a card that opened on the first frame of a hover
+  // (HOVER_MS → 0, 12-06's mutant) still read "≥ 300 ms after": in the gate this row could not go red
+  if (FULL) check('…only after the delay: opened ≥ HOVER_MS (300 ms) after the hover on that plate began',
     o1.ok && o1.s.hoverId === 'vrmute' && o1.s.openedAt - o1.s.hoverSince >= 300 - 1,
     JSON.stringify({ firstHover, waited: o1.ok && +(o1.s.openedAt - o1.s.hoverSince).toFixed(0) }));
   await ev(pg, () => __h.frames(3));
