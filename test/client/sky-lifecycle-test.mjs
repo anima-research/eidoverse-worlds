@@ -17,9 +17,19 @@
 // settle and the failed bake's 10 s retry keep their order on any runner. A sky call the test awaits is driven the same
 // way, timer by timer, until it settles.
 //
+// Also here (once headless-Chromium probes that booted the whole client, 2-3 min each): the kept bake graphs and the
+// VR cap's prebuild (case 8), and the world first, the sky last (case 9: held at birth, compiled once the world has
+// settled, the big domes warmed later, no skyless frame across a rebuild). They rest on the fake engine's bake contract
+// (a target made when _envTarget is null, one graph keyed by size/passes/clouds, disposed when the key changes), stated
+// beside the fake: the real engine lives in the asset library, not in this repo.
 // Not covered here (disclosed): the prebuild under the splash (navigator.xr is absent, so headsetPresent() is false);
-// banded bakes (bandCuts is faked to one band; the real cuts: test/client/sky-bands-test.mjs); how the real sky_baked
-// holds and parks domes (the hold: test/client/sky-domes-test.mjs); anything visual. Those are the fakes' contracts, stated beside each fake.
+// banded bakes (bandCuts is faked to one band; the real cuts: test/client/sky-bands-test.mjs; the strips' pixels:
+// test/client/sky-band-test.mjs); how the real sky_baked holds and parks domes (the hold: test/client/sky-domes-test.mjs);
+// anything visual. Those are the fakes' contracts, stated beside each fake.
+// Mutations (each must go red, sky.js): retainBakeGraphs keeps nothing; prebuildBakeProgram frees no temporary target,
+// leaves the fallback on it, reads a throw as prebuilt, or runs outside the bake lock; teardownSky skips
+// __disposeKeptBakes, or shows no gradient on a rebuild; no hold at birth; worldSettled waits for nothing; the big
+// domes warmed with the rest; the off tier's dome without noClouds; runEnvBake and applyLive unguarded on a baked tier.
 //
 //   bun test/client/sky-lifecycle-test.mjs
 import { fileURLToPath } from "node:url";
@@ -27,6 +37,7 @@ import { GlobalRegistrator } from '@happy-dom/global-registrator';
 import { mock } from 'bun:test';
 import { suite } from "../gate/suite.ts";
 import { virtualTimers } from "../gate/vtimers.ts";
+import { pause } from "../gate/wait.ts";
 GlobalRegistrator.register({ url: 'http://localhost/?world=t&name=p' });
 
 const vt = virtualTimers({ name: 'sky-lifecycle' });
@@ -68,7 +79,8 @@ mock.module(lib('base.js'), () => ({ bus, tee, teeNow: tee, report: (w, e) => re
   CONFIG: { params: new URLSearchParams('') } }));
 mock.module(lib('boot.js'), () => ({ markPhase() {}, bootDone: () => true }));
 mock.module(lib('render/loadwork.js'), () => ({ beginWork: () => ({ end() {} }) }));
-mock.module(lib('render/framebudget.js'), () => ({ busy: () => false }));
+const LOAD = { busy: false };   // is the world still loading (framebudget's busy: sky.js worldSettled waits on it)
+mock.module(lib('render/framebudget.js'), () => ({ busy: () => LOAD.busy }));
 mock.module(lib('render/lightrig.js'), () => ({ setDayness() {}, releaseForeignLights() {} }));
 mock.module(lib('render/warmqueue.js'), () => ({ warm: async (_n, fn) => fn(), P_AMBIENT: 0 }));
 mock.module(lib('terrain.js'), () => ({ rainSurfaceAt: () => null }));   // sky.js reads only the rain surface from terrain (main #254)
@@ -110,17 +122,27 @@ mock.module(lib('sky/sky_baked.js'), () => ({
 
 // ---- the Skye module: makeSky + makeSkySystem, two domes, a controllable bake -----------------------------------
 // BAKE.fail: the next N bakes throw. BAKE.gate: a promise every bake waits on (a slow bake, to act during it).
-const BAKE = { fail: 0, gate: null, runs: [], builds: 0 };
+// The engine's bake contract, as sky.js relies on it (the prebuild and the kept graphs): a bake draws into _envTarget,
+// making one at the bake's size when it is null and pointing _envFbNode (the reflection fallback) at it; it keeps ONE
+// bake graph, _envBake, keyed '<w>x<h>|p<passes>|c<clouds>', and disposes it when a bake with another key arrives.
+// BAKE.freed: the keys of graphs really disposed; BAKE.freedTargets: the widths of targets disposed.
+const BAKE = { fail: 0, gate: null, runs: [], builds: 0, freed: [], freedTargets: [] };
+const fakeTarget = (w, h) => ({ width: w, height: h, texture: { w }, dispose() { BAKE.freedTargets.push(w); } });
 function fakeSystem() {
-  const domes = [new THREE.Mesh(), new THREE.Mesh()];
+  const domes = [new THREE.Mesh(new THREE.SphereGeometry()), new THREE.Mesh(new THREE.SphereGeometry())];
   for (const d of domes) scene.add(d);          // AT BIRTH, like the real system (sky.js's wrapper holds them)
+  const disc = new THREE.Mesh(new THREE.CircleGeometry()); scene.add(disc);   // a small part of the sky that is not a dome
   const sys = {
-    domes, uniforms: {}, setClouds() {}, dispose() { for (const d of domes) d.removeFromParent(); },
-    _envTarget: {}, _envFbNode: {}, _envBake: null,
-    async bakeEnv(o = {}) {
+    domes, uniforms: {}, setClouds() {}, dispose() { for (const d of domes) d.removeFromParent(); disc.removeFromParent(); },
+    _envTarget: fakeTarget(1024, 512), _envFbNode: { value: null }, _envBake: null,
+    async bakeEnv(_r, o = {}) {   // (renderer, options), as the engine's api calls it: the bake lock reads the options
       const run = { w: o.width ?? null, ok: null }; BAKE.runs.push(run);
       if (BAKE.gate) await BAKE.gate;
       if (BAKE.fail > 0) { BAKE.fail--; run.ok = false; throw new Error('fake bake failure'); }
+      const w = o.width ?? 1024, h = o.height ?? w / 2, key = `${w}x${h}|p${o.cloudPasses ?? 8}|c${o.includeClouds === false ? 0 : 1}`;
+      if (!this._envTarget) { this._envTarget = fakeTarget(w, h); this._envFbNode.value = this._envTarget.texture; }
+      run.into = this._envTarget;
+      if (this._envBake?.key !== key) { this._envBake?.dispose(); this._envBake = { key, dispose() { BAKE.freed.push(key); } }; }
       run.ok = true;
     },
   };
@@ -131,11 +153,13 @@ const LIB = { sky: [], missing: [] };
 mock.module(lib('assets.js'), () => ({
   primeFiles: async (paths) => paths.filter((p) => LIB.missing.includes(p)), listLibrary: async (dir) => (dir.endsWith('/sky') ? LIB.sky.map((path) => ({ path })) : []), fetchBytes: async () => new Uint8Array(),
   async loadEidoModule() {
+    await pause('a module load takes frames: the rebuild\'s gap the gradient must cover (virtual time)', 50);
     globalThis.makeSkySystem = (args) => fakeSystem(args);   // through sky.js's setter, as sky_system's eval assigns it
     globalThis.makeSky = async (o = {}) => {
       BAKE.builds++; BAKE.audio = o.audio;
       const sys = await globalThis.makeSkySystem({ opts: {} });
-      return { _internals: { sky: sys }, bakeEnv: (o) => sys.bakeEnv(o), enableReflections() {}, update() {},
+      SB.atBirth = { held: !!SB.held, interim };   // before the build's next await lets a frame run
+      return { _internals: { sky: sys }, bakeEnv: (o) => sys.bakeEnv(renderer, o), enableReflections() {}, update() {},
         transitionTo() {}, setWeather() {}, setTime() {}, setColors() {}, setClouds() {}, dispose() {} };
     };
   },
@@ -404,6 +428,74 @@ try {
     sky.SKY_WORLDS.pop();
   }
 
+  // ---- 8. BAKE GRAPHS AND THE VR CAP'S PREBUILD (owner's rig 09-27) ----------------------------------------------------
+  // The engine disposed its one bake graph whenever a bake with another key arrived, so switching tiers back and forth
+  // re-created the giant bake program (a ~3 s GPU stall on high→medium). sky.js keeps evicted graphs (one per key) so
+  // their programs stay cached, and frees them all at teardown. With a headset present the VR cap's bake program is
+  // compiled beforehand by a 64x32 bake into a TEMPORARY target; the sky's own target and reflection fallback stay its
+  // own, and a bake started meanwhile waits (black VR sky, 09-27 22:30).
+  {
+    await freshSky('medium');
+    const { api, sys } = sky.skyForProbe();
+    const f0 = BAKE.freed.length;
+    await drive(api.bakeEnv({ width: 512, height: 256, cloudPasses: 1, includeClouds: false }));
+    await drive(api.bakeEnv({ width: 1024, height: 512, cloudPasses: 1, includeClouds: false }));
+    const kept = sys.__keptBakeKeys?.() ?? [];
+    check('bake graphs: an evicted graph is kept alive, not disposed, through later bakes (its program stays cached)',
+      BAKE.freed.length === f0 && kept.includes('512x256|p1|c0') && sys._envBake?.key === '1024x512|p1|c0', { freed: BAKE.freed.slice(f0), kept, cur: sys._envBake?.key });
+    const T = sys._envTarget, fb = sys._envFbNode.value, r0 = BAKE.runs.length, t0 = BAKE.freedTargets.length;
+    let release; BAKE.gate = new Promise((r) => { release = r; });   // the prebuild's bake is slow: the other bake asks meanwhile
+    const pre = sky.prebuildBakeProgram(8, { includeClouds: false });
+    const concurrentP = api.bakeEnv({ width: 1024, height: 512, cloudPasses: 1, includeClouds: false });
+    await elapse('both bakes asked', 50);
+    BAKE.gate = null; release();
+    const ran = await pre; await drive(concurrentP);
+    const runs = BAKE.runs.slice(r0).map((r) => ({ w: r.w, into: r.into === T ? 'own' : r.into?.width ?? null }));
+    check('prebuild: it ran, into a temporary 64-wide target, and freed it', ran === true && runs[0]?.w === 64 && runs[0]?.into === 64
+      && JSON.stringify(BAKE.freedTargets.slice(t0)) === '[64]', { ran, runs, freedTargets: BAKE.freedTargets.slice(t0) });
+    check("…the sky's own env target and its reflection fallback are untouched", sys._envTarget === T && sys._envFbNode.value === fb,
+      { same: sys._envTarget === T, fb: sys._envFbNode.value === fb });
+    check('…its graph is kept (the VR cap\'s program stays cached)', (sys.__keptBakeKeys?.() ?? []).includes('64x32|p8|c0'), sys.__keptBakeKeys?.());
+    check('…and a bake started during it waits, then draws into the sky\'s own target', runs.length === 2 && runs[1].into === 'own', runs);
+    BAKE.fail = 1; const rep0 = reports.length;
+    const failed = await sky.prebuildBakeProgram(8, { includeClouds: false });
+    const said = reports.splice(rep0);
+    check('a prebuild whose bake throws reports false (not prebuilt), and says why', failed === false && said.length === 1 && /sky prebuild/.test(said[0]), { failed, said });
+    const mine = [sys._envBake?.key, ...(sys.__keptBakeKeys?.() ?? [])], f1 = BAKE.freed.length;
+    await sky.setCloudQuality('off'); await settle();   // a rebuild tears this sky down
+    const freed = BAKE.freed.slice(f1);
+    check('teardown frees every graph, kept and current', mine.length >= 3 && mine.every((k) => freed.includes(k)), { mine, freed });
+  }
+  // ---- 9. THE WORLD FIRST, THE SKY LAST (owner 09-27) --------------------------------------------------------------
+  // After a fresh build one interim gradient stands in, the big domes stay out of the scene and out of the warm
+  // conductor, and the real sky replaces the gradient only once the world near you has settled. A rebuild never leaves
+  // a frame with no sky in it.
+  {
+    await freshSky('medium');
+    LOAD.busy = true; SB.atBirth = null; const l0 = log.length, b0 = BAKE.builds;
+    startFrames();
+    await sky.setCloudQuality('off');   // a rebuild, while the world is still loading
+    await elapse('the world keeps loading', 8000);
+    const mine = () => log.slice(l0).join('\n'), at = (re) => mine().search(re);
+    const loading = { rebuilt: BAKE.builds === b0 + 1, interim, held: !!SB.held, up: at(/the real sky is up/) >= 0, settled: at(/world settled/) >= 0 };
+    check('interim: (setup) a rebuild ran; at the system\'s birth its domes were held out and the gradient stood in',
+      loading.rebuilt && SB.atBirth?.held === true && SB.atBirth?.interim === true, { loading, atBirth: SB.atBirth });
+    check('…while the world loads the sky waits: the gradient stays, the domes stay out, nothing compiles',
+      loading.interim && loading.held && !loading.up && !loading.settled, loading);
+    LOAD.busy = false; await settle();
+    stopFrames();
+    const settledS = Number(/world settled after ([\d.]+) ?s/.exec(mine())?.[1] ?? NaN);
+    check('…once it settles the sky compiles (not at the 60 s give-up) and replaces the gradient, nothing left held',
+      at(/world settled/) >= 0 && at(/world settled/) < at(/the real sky is up/) && settledS < 59.5 && !interim && !SB.held && !!SB.baked,
+      { settledS, interim, held: !!SB.held, baked: !!SB.baked });
+    const owns = /build owns [^\n]*/.exec(mine())?.[0] ?? '';
+    check('exactly the two big domes (spheres) skip the warm conductor, for later; the rest is warmed',
+      (owns.match(/\w+=later/g) ?? []).join(' ') === 'SphereGeometry=later SphereGeometry=later' && /CircleGeometry=warmed/.test(owns), owns);
+    const skyless = frames.filter((f) => !f.interim && !f.baked && !f.live);
+    check('a rebuild never shows a frame with no sky (the gradient covers it)', frames.length > 0 && skyless.length === 0 && frames.some((f) => f.interim),
+      { frames: frames.length, skyless: skyless.slice(0, 3) });
+    check('the off tier\'s baked dome has no cloud branch (noClouds)', SB.baked?.opts?.noClouds === true, SB.baked?.opts);
+  }
   {
     // the stand-in gradient is an ARRIVAL: skyBusy() and the panel's skyRendering() go up at once (only a render waits
     // LOAD_SHOW_MS), and come down with it
@@ -426,6 +518,8 @@ try {
     check('When the cloud shader is refused, the headset\'s cloud cap ends, and the sky panel is told so once', !sky.cloudCap() && JSON.stringify(capTold) === '[null]', { cap: sky.cloudCap(), capTold });
     leave(); await settle();
   }
+  check('a baked tier never ran the full-quad env re-bake (the synchronous giant-program caller)', !log.some((l) => /env re-bake \((off|low|medium) tier/.test(l)),
+    log.filter((l) => /env re-bake/.test(l)).slice(0, 3));
   check('no reported errors', reports.length === 0, reports.slice(0, 3));
 } catch (e) { check('ran', false, e?.stack ?? String(e)); }
 
