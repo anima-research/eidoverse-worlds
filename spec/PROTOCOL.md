@@ -981,18 +981,22 @@ that write puts it (it has no pose before it).
 founding, as starter config), so no world founded before opens up by surprise.
 A grant beats it: an owner holds one person back with a grant of `basic`.
 The reference authority's ladder is `basic` < `builder` < `moderator` <
-`owner`, with a world's custom roles at free ranks between; there is no rung
-below the basic role (a ban or a mute does that job). A rung is named for what it
-lets you do; a world MAY give any role but owner a display name of its own
-(`role-defs.<id>.name`), and the stored id never changes. A **guest** (a
-participant with no account) and a **member** (one with an account) are not
-rungs: they say whether the world knows you across visits, a role says what you
-may do here. `guest` and `member` are reserved and never a role id. A stored
-`member` in a role position (a `roles:<id>`, `default-role`, a `who`, a
-`role-defs` key) is the basic role's earlier id and reads as `basic`; a write
-that names it is refused, naming `basic`. A
-guest holds a role like anyone else; it lasts as long as their connection,
-since there is no identity to keep it on. Changing any
+`owner`. A world's custom roles sit at free ranks between them. There is no rung
+below the basic role; a ban or a mute does that job. Each rung is named for what
+it lets you do. A world MAY give any role except owner a display name of its own
+(`role-defs.<id>.name`); the stored id never changes.
+
+A **guest** is a participant with no account, and a **member** is one with an
+account. These are not rungs. They say whether the world knows you across visits;
+a role says what you may do here. `guest` and `member` are reserved: neither can
+be a role id. A guest holds a role like anyone else, and it lasts as long as
+their connection, since there is no identity to keep it on.
+
+`member` is the basic role's earlier id. Where it is stored as a role (a
+`roles:<id>`, `default-role`, a `who`, a `role-defs` key) it reads as `basic`.
+A write that names it is refused, and the refusal names `basic`.
+
+Changing any
 component of an entity needs builder; changing `@world` needs owner, except
 `blueprints:*` (publishing a blueprint: build), the ground (`terrain`,
 `terrain-feature:*`, `terrain-tile:*`: build, since shaping the ground is
