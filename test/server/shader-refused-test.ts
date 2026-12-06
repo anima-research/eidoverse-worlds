@@ -18,7 +18,7 @@ try {
   const l = rec.at(-1);
   check('SR1 one `shader` line: whose client, the thing (quoted), the size in KB against the budget; a smaller shader first, and a raise only with its cost',
     rec.length === 1 && l.kind === 'shader' && l.who === 'u-a' && l.id === 'crate-1' && l.fs === 312345 && l.budget === 256
-      && /^u-a's WebGL client refused a shader over this world's budget\. "Mesh lamp MeshStandardNodeMaterial" \(crate-1\) is 313 KB, and the budget is 256 KB per shader, so it's drawn more simply for u-a\. A smaller shader fits\. The owner could raise @world\.capacity\.shaderKB instead, but a larger shader can freeze WebGL visitors' browsers while it compiles\.$/.test(l.line), l);
+      && /^u-a's WebGL client refused a shader over this world's budget\. "Mesh lamp MeshStandardNodeMaterial" \(crate-1\) is 313 KB, and the budget is 256 KB per shader, so it's drawn more simply for u-a\. A smaller shader fits\. The owner could raise @world\.capacity\.shaderKB instead, but a larger shader can freeze browsers that use WebGL while it compiles\.$/.test(l.line), l);
   send(a, { id: '<script>', what: 'a<b>"c"\n'.repeat(30), vs: -4, fs: 4e9, budget: 256 });
   const m = rec.at(-1);
   const said = /budget\. "([^"]*)"/.exec(m.line)?.[1] ?? null;
