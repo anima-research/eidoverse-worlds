@@ -144,6 +144,11 @@ try {
   check("SND1 a store sound 40 m away with radius 12 is exactly silent (gain 0), and the limiter is in the graph", far.g === 0 && far.limiter && far.ratio === 20, { far, me });
   await write("set", { id: "radio", component: "transform", value: { pos: [me[0] + 1, 0, me[2]], q: [0, 0, 0, 1], scale: [1, 1, 1] } });
   check("SND2 …moved beside you, it's heard", await waitFor(`import('/lib/realize/sounds.js').then((s) => (s.tickSounds(), s._playing.get('radio').gain.gain.value > 0.1))`), await page(`const s = await import('/lib/realize/sounds.js'); return s._playing.get('radio')?.gain.gain.value;`));
+  // the panner follows its thing (sounds.js tickSounds; sound-editor-test's G rows hold the rest of the graph, 12-06)
+  const pan = await page(`const s = await import('/lib/realize/sounds.js'), w = await import('/lib/world.js'), c = await import('/lib/core.js'); s.tickSounds();
+    const p = s._playing.get('radio')?.panner, v = w.entities.get('radio')?.getWorldPosition(new c.THREE.Vector3());
+    return { p: p ? [p.positionX.value, p.positionY.value, p.positionZ.value] : null, e: v ? [v.x, v.y, v.z] : null };`);
+  check("SND2b …and its panner stands where the thing now is, beside you (the tick follows the move)", !!pan?.p && !!pan?.e && pan.p.every((x: number, k: number) => Math.abs(x - pan.e[k]) < 0.05) && Math.abs(pan.e[0] - (me[0] + 1)) < 0.5, pan);
   for (let i = 0; i < 34; i++) await empty(`loop${i}`, [me[0] + 1 + i * 0.1, 0, me[2] + 1], { sound: { src: "eidoverse/assets/audio/crow_caw_single.wav", radius: 30 } });
   const refused = unwritten.filter((u) => /^loop/.test(u.id));
   let snd: any; const counted = `const s = await import('/lib/realize/sounds.js'); const w = await import('/lib/world.js'); const ids = ['radio', ...Array.from({ length: 34 }, (_, i) => __id('loop' + i))];

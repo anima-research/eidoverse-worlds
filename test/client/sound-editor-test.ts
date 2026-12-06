@@ -39,6 +39,8 @@ class FakeAudio {
 
 const stub: any = await import('../stubs/guard-label-stub.mjs');
 const seams: any = await import('../stubs/sound-clock-stub.mjs');
+// the listener's saved world volume is 0 before the first sound builds the world bus (the graph rows below read it)
+seams.prefs.world = 0;
 const sounds: any = await import('../../client/lib/realize/sounds.js');
 
 // The machine's clock is 5 s AHEAD of the server's. A listener seeking on
@@ -96,6 +98,48 @@ check('no stored guard: the form too', /data-se-root/.test(render()));
 { const S: any = await import('../../client/lib/realize/sounds.js'); const { SOUND_MAX_RADIUS } = await import('../../shared/sound.js');
   check('VOICES: 32 world sounds are heard at once', S.VOICES === 32, String(S.VOICES));
   check('the editor\'s radius field goes to SOUND_MAX_RADIUS (200 m)', new RegExp(`data-se="radius"[^>]*max="${SOUND_MAX_RADIUS}"`).test(render()) && SOUND_MAX_RADIUS === 200, render().match(/data-se="radius"[^>]*/)?.[0]); }
+
+// The graph in the world: a sound comp's realization, its volume against the listener's, replace, pause, removal
+// (ported from sound-probe, a 190 s browser probe, 12-06; the distance gain, the limiter's place, the voice cap and
+// an untrusted link's refusal are batch2-probe's SND and PRIV rows in a real browser, and so is the panner's place)
+console.log('\n— the graph in the world —\n');
+{ const STORE = 'store/audio/fedcba9876543210.wav', BOX = 'box1';
+  const send = (data: any) => stub.bus.emit('comp', { id: BOX, type: 'sound', data });
+  const bus = () => sounds._worldBus();
+  const walk = (n: any) => { const kinds: string[] = []; for (let k = 0; n && k < 8; k++, n = n.to[0]) kinds.push(n.kind); return kinds.join(' → '); };
+  const tone = { src: STORE, description: 'a probe tone', volume: 0.5, near: 8, radius: 20, playing: true, loop: true, t0: T0 };
+  send(tone);
+  const g = sounds._playing.get(BOX);
+  check('G1 a sound comp builds one graph on the one context: its <audio> → gain → panner → the world bus → the limiter → destination',
+    !!g && g.srcNode?.el === g.el && walk(g.srcNode) === 'source → gain → panner → gain → limiter → destination' && g.panner.to[0] === bus() && bus().to[0] === sounds._limiter(), g ? walk(g.srcNode) : 'no graph');
+  check('G2 …and every world sound feeds the same world bus', sounds._playing.get('radio1')?.panner?.to[0] === bus(), 'radio1 and box1 on different buses');
+  check('G3 it plays', g?.el.paused === false, JSON.stringify({ paused: g?.el.paused }));
+  // effectiveGain is the graph's gain × the world bus; tickSounds sets the graph's gain to volume × distance gain, which
+  // inside near (8 m) is the volume: batch2-probe's SND2 drives the real tick in a browser
+  g.gain.gain.value = g.sound.volume;
+  check('G4 the listener\'s world volume was 0 when the bus was made (a saved preference): the authored 0.5 is heard at 0, and kept',
+    bus().gain.value === 0 && sounds.effectiveGain(BOX) === 0 && g.sound.volume === 0.5, JSON.stringify({ world: bus().gain.value, eff: sounds.effectiveGain(BOX), volume: g.sound.volume }));
+  seams.prefs.world = 1; stub.bus.emit('audio:volume', { cat: 'world', value: 1 });
+  check('G5 the slider moving to 1 is heard live: 0.5', bus().gain.value === 1 && Math.abs(sounds.effectiveGain(BOX) - 0.5) < 1e-9, JSON.stringify({ world: bus().gain.value, eff: sounds.effectiveGain(BOX) }));
+  send({ ...tone, volume: 0.9 });
+  check('G6 a same-src replace adjusts in place: the same graph, volume 0.9, still playing', sounds._playing.get(BOX) === g && g.sound.volume === 0.9 && g.srcNode.to.length === 1 && g.el.paused === false,
+    JSON.stringify({ same: sounds._playing.get(BOX) === g, volume: g.sound.volume, paused: g.el.paused }));
+  g.gain.gain.value = g.sound.volume;   // the tick, as above
+  seams.prefs.world = 0.5; stub.bus.emit('audio:volume', { cat: 'world', value: 0.5 });
+  check('G7 world 0.5 under authored 0.9 is heard at 0.45, the authored 0.9 kept', Math.abs(sounds.effectiveGain(BOX) - 0.45) < 1e-9 && g.sound.volume === 0.9, JSON.stringify({ eff: sounds.effectiveGain(BOX), volume: g.sound.volume }));
+  send({ ...tone, volume: 0.6 });
+  check('G8 a same-src update to 0.6 keeps the graph and the listener\'s 0.5', sounds._playing.get(BOX) === g && g.sound.volume === 0.6 && bus().gain.value === 0.5, JSON.stringify({ same: sounds._playing.get(BOX) === g, world: bus().gain.value }));
+  stub.bus.emit('entity', { id: BOX, kind: 'remove' });
+  check('G9 the entity removed takes its graph: gone, paused, unplugged', !sounds._playing.has(BOX) && g.el.paused === true && g.srcNode.to.length === 0 && g.gain.to.length === 0 && g.panner.to.length === 0,
+    JSON.stringify({ has: sounds._playing.has(BOX), paused: g.el.paused, plugged: [g.srcNode.to.length, g.gain.to.length, g.panner.to.length] }));
+  send({ ...tone, volume: 0.9 });
+  const g2 = sounds._playing.get(BOX);
+  check('G10 …respawned and re-authored: a new graph on the same world bus, still at the listener\'s 0.5', !!g2 && g2 !== g && g2.panner.to[0] === bus() && bus().gain.value === 0.5, JSON.stringify({ rebuilt: !!g2 && g2 !== g, world: bus().gain.value }));
+  send({ ...tone, playing: false });
+  check('G11 playing:false pauses, the graph kept', sounds._playing.get(BOX) === g2 && g2.el.paused === true, JSON.stringify({ same: sounds._playing.get(BOX) === g2, paused: g2?.el.paused }));
+  send(null);
+  check('G12 data:null tears the graph down', !sounds._playing.has(BOX) && g2.srcNode.to.length === 0, JSON.stringify({ has: sounds._playing.has(BOX) }));
+}
 
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);
