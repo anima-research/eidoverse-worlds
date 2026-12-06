@@ -250,6 +250,7 @@ try {
     document.getElementById('sec-mods-tab').click();
     const D = await import('./lib/xr/domquad.js');
     const t = D.domQuadTexture('world'); const root = t.dom;
+    await globalThis.__poll(() => root.querySelectorAll('.sec-cap').length >= 2, 10000);   // the Mods tab builds its captions async (a fast host read 0/0)
     const norm = document.createElement('canvas').getContext('2d');
     const P = CanvasRenderingContext2D.prototype; const os = P.stroke, ot = P.fillText; const seen = new Map();
     const gcs = window.getComputedStyle; let cur = null;
@@ -526,6 +527,7 @@ try {
   {   // Settings › VR carries the two sliders, and moving one moves the quads' grade (and persists)
     const vr = await ev(async () => {
       document.getElementById('sec-vr-tab')?.click();
+      await globalThis.__poll(() => document.querySelectorAll('#sec-vr .row').length > 0, 10000);   // the tab builds its rows on open
       const rows = [...document.querySelectorAll('#sec-vr .row')].filter((r) => /panel (sat|contr)/.test(r.querySelector('.nm')?.textContent ?? ''));
       const sat = rows.find((r) => /sat/.test(r.textContent))?.querySelector('input[type=range]');
       if (!sat) return { rows: rows.length };
