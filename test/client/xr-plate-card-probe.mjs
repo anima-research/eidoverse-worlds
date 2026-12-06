@@ -14,11 +14,17 @@
 //   a panel in front of the plate claims the laser and opens nothing — and with that panel hidden, the same aim opens
 //     the card (so the red is about the panel, not a missed aim);
 //   leaving VR drops the quad and puts the desktop card back as it was.
-import { launchBrowser, ownedWorld, checker, iwerInit } from '../harness/probe-harness.mjs';
+// THE GATE RUNS THE SMOKE PASS: the right laser opens the card by hover, after the delay, and everything about the card
+// (laser, quad, place, facing, size, raster, rows, no mention button), then aiming away closes it. The rest (off the
+// pill, the left hand, the head, a panel's claim, a wall's occlusion, leaving VR) runs only in the full matrix:
+// test/labs/xr-plate-card.lab.mjs, which runs this file with LAB_FULL=1.
+// Mutations (must go red): in platecard.js, open the card at once (HOVER_MS 0: the delay row); in xr.js, skip
+// platePick for the right hand (the open row); in index.html, show the mention button in VR (the mention row).
+import { launchBrowser, ownedWorld, checker, iwerInit, noWebGL2 } from '../harness/probe-harness.mjs';
 import { helloOf } from '../../shared/protocol/hello.js';
 
-const { check, done } = checker();
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const { check, na, done } = checker();
+const FULL = process.env.LAB_FULL === '1';   // test/labs/xr-plate-card.lab.mjs: every row; the gate: the smoke pass
 const WORLD = 'plates';
 
 const world = await ownedWorld({ env: { SKIP_OPT_SWEEP: '1' }, worlds: [WORLD] });
@@ -26,7 +32,7 @@ let browser = null;
 const peers = [];
 const errs = [], conErrs = [];
 // every evaluate races a clock: a pinned main thread must print a line, not hang the run (hygiene item 7)
-const ev = (pg, fn, arg, ms = 30000) => Promise.race([pg.evaluate(fn, arg),
+const ev = (pg, fn, arg, ms = 60000) => Promise.race([pg.evaluate(fn, arg),
   new Promise((_, rej) => setTimeout(() => rej(new Error(`evaluate timed out after ${ms} ms`)), ms))]);
 
 function peer(id, pose) {
@@ -42,6 +48,15 @@ function peer(id, pose) {
 
 try {
   const L = await launchBrowser(); browser = L.browser;
+  const noGL = await noWebGL2(L.page);
+  if (noGL && process.platform === 'win32') {   // windows-latest's gap, as in xr-confirm: every row is n/a, with the reason
+    na('xr-plate-card (every row: an ?xr=1 boot)', `${noGL}: an ?xr=1 boot forces WebGL 2, so nothing here can run`);
+    console.log(`OPTIONAL xr-plate-card: n/a: ${noGL}`);   // run.ts lists it under "optional, not run"
+    await browser.close(); await world.close(); done(` (${noGL})`);
+  }
+  // Linux and macOS have the context: losing it there is a FAIL, so the gate can't pass this suite with zero rows
+  check('H0 precondition: this host gives a page the WebGL 2 context an ?xr=1 boot forces', !noGL, noGL);
+  if (noGL) throw new Error(noGL);
   const pg = await L.page();
   await pg.addInitScript(() => { if (window.__probeInit) return; window.__probeInit = true; try { localStorage.setItem('ew-cloud-quality', 'off'); } catch {} });   // THE SKY GUARD
   await iwerInit(pg);
@@ -93,7 +108,7 @@ try {
   await pg.waitForFunction(() => { const r = EW.remotes.get('vrmute'); return r?.avatar?.label && r.hear === false && !r.loading; }, null, { timeout: 90000 });
   await ev(pg, async () => {   // a settled body: the same avatar object for 2 s, at its place
     let last = EW.remotes.get('vrmute')?.avatar, since = performance.now();
-    while (performance.now() - since < 2000) { await new Promise((r) => setTimeout(r, 100));
+    while (performance.now() - since < 2000) { await new Promise((tick) => setTimeout(tick, 100));
       const now = EW.remotes.get('vrmute')?.avatar; if (now !== last || EW.remotes.get('vrmute')?.loading) { last = now; since = performance.now(); } }
     await __h.frames(4);
   }, null, 60000);
@@ -111,7 +126,7 @@ try {
   const watch = (want, ms = 8000) => ev(pg, async ([want, ms]) => {
     const f = new Function('s', `return (${want})(s)`); const t0 = performance.now(), seen = [];
     while (performance.now() - t0 < ms) { const s = __h.state(); seen.push({ open: s.open, for: s.for, hover: s.hoverId }); if (f(s)) return { ok: true, s, seen: seen.slice(0, 6), n: seen.length };
-      await new Promise((r) => setTimeout(r, 25)); }
+      await new Promise((tick) => setTimeout(tick, 25)); }
     return { ok: false, s: __h.state(), seen: seen.slice(-6), n: seen.length };
   }, [want.toString(), ms], ms + 5000);
 
@@ -147,7 +162,7 @@ try {
       facing: +nz.dot(toEye).toFixed(4), upright: +Math.abs(new T.Vector3(1, 0, 0).applyQuaternion(m.getWorldQuaternion(new T.Quaternion())).y).toFixed(4),
       radPerPx: +(meshW / w / dist).toFixed(5), raster: +(cv.width / w).toFixed(2), rasterH: +(cv.height / h).toFixed(2), cssW: w, cssH: h,
       fontPx: parseFloat(getComputedStyle(card).fontSize), solid: +(solid / (cv.width * cv.height)).toFixed(3), bright,
-      xr: card.dataset.xr !== undefined, btns: getComputedStyle(card.querySelector('.pc-btns')).display, text: card.textContent.replace(/\s+/g, ' ').trim(),
+      xr: card.dataset.xr !== undefined, mention: (() => { const b = card.querySelector('[data-act=mention]'); return b ? getComputedStyle(b).display : 'absent'; })(), text: card.textContent.replace(/\s+/g, ' ').trim(),
       offDesk: card.getBoundingClientRect().right < 0,
       laser: { vis: hand.laser.visible, len: +hand.laser.scale.z.toFixed(3), op: hand.laser.userData.opacity.value, want: +ray0.distanceTo(P).toFixed(3) } };
   });
@@ -161,7 +176,9 @@ try {
     JSON.stringify({ radPerPx: geo.radPerPx, raster: geo.raster, fontPx: geo.fontPx, textDeg: +(geo.fontPx * 0.002 * 57.3).toFixed(2) }));
   check('…drawn: an opaque card with ink on it (not an empty or faded raster)', geo.solid > 0.8 && geo.bright > 200, JSON.stringify({ solid: geo.solid, bright: geo.bright }));
   check('rows: name, mic off, headphones off, not in VR', /vrmute/.test(geo.text) && /mic off/.test(geo.text) && /headphones off/.test(geo.text) && /not in VR/.test(geo.text), geo.text);
-  check('…and no "message" button in VR (a desktop surface); the DOM card is off the desktop mirror', geo.xr && geo.btns === 'none' && geo.offDesk, JSON.stringify({ xr: geo.xr, btns: geo.btns, offDesk: geo.offDesk }));
+  // the buttons row shows in VR since the person menu (d48157cc2: its "⋯" is a VR surface too); the desktop-only button,
+  // "mention" (it types into the chat box), stays hidden there
+  check('…and no "mention" button in VR (a desktop surface); the DOM card is off the desktop mirror', geo.xr && (geo.mention === 'none' || geo.mention === 'absent') && geo.offDesk, JSON.stringify({ xr: geo.xr, mention: geo.mention, offDesk: geo.offDesk }));
 
   // ---- 2. aim away: it closes ---------------------------------------------------------------------------------------
   await ev(pg, () => __h.down('right'));
@@ -169,6 +186,7 @@ try {
   const m1 = await ev(pg, () => __h.pc.plateCardMesh()?.visible ?? null);
   check('aiming away closes the card (and hides its quad)', c1.ok && m1 === false, JSON.stringify({ s: c1.s, mesh: m1 }));
 
+  if (FULL) {   // the full matrix only (test/labs/xr-plate-card.lab.mjs)
   // ---- 2b. on the sprite but off the pill (its clear canvas margin, past the slack): nothing -----------------------
   await ev(pg, () => __h.frames(4));   // past the dismissal's grace
   const miss = await ev(pg, async () => {
@@ -178,7 +196,7 @@ try {
     const to = P.clone().addScaledVector(r, hw + 0.07), onSprite = hw + 0.07 < ls.x / 2;
     __h.aim('right', __h.handFrom('right'), to);
     const f0 = globalThis.__perf.frameNo, t0 = performance.now(); let hovered = false;
-    while (globalThis.__perf.frameNo - f0 < 10 || performance.now() - t0 < 1000) { if (__h.state().hoverId) hovered = true; if (performance.now() - t0 > 20000) break; await new Promise((res) => setTimeout(res, 25)); }
+    while (globalThis.__perf.frameNo - f0 < 10 || performance.now() - t0 < 1000) { if (__h.state().hoverId) hovered = true; if (performance.now() - t0 > 20000) break; await new Promise((tick) => setTimeout(tick, 25)); }
     __h.down('right');
     return { onSprite, hovered, spriteHalf: +(ls.x / 2).toFixed(3), pillHalf: +hw.toFixed(3) };
   });
@@ -202,7 +220,7 @@ try {
   // ---- 4. a panel in front claims the laser -------------------------------------------------------------------------
   const pan = await ev(pg, async () => {
     const T = __h.T, dq = __h.dq, id = dq.domQuadIds().includes('settings') ? 'settings' : dq.domQuadIds()[0];
-    dq.domQuadShow(id, true); await new Promise((r) => setTimeout(r, 600));
+    dq.domQuadShow(id, true);   // built and shown synchronously (domquad.js setVisible)
     const mesh = dq.domQuadMesh(id), from = __h.handFrom('right'), to = __h.plateOf('vrmute');
     // a SMALL panel 0.3 m down the hand's laser: it blocks the laser but not the eye's line to the plate, so the plate's
     // occlusion query stays clear and a red here is about the claim (a full-size panel also hid the plate from the eye,
@@ -216,7 +234,7 @@ try {
     let opened = false, hovered = false, occ = false;
     while (globalThis.__perf.frameNo - f0 < 12 || performance.now() - t0 < 1500) { const s = __h.state(); if (s.open) opened = true; if (s.hoverId) hovered = true;
       if (EW.remotes.get('vrmute').avatar.label.userData.occluded) occ = true;
-      if (performance.now() - t0 > 20000) break; await new Promise((r) => setTimeout(r, 25)); }
+      if (performance.now() - t0 > 20000) break; await new Promise((tick) => setTimeout(tick, 25)); }
     const hand = __h.xr.xrHands().right;
     const out = { id, frames: globalThis.__perf.frameNo - f0, ms: Math.round(performance.now() - t0), opened, hovered, occ,
       laser: +hand.laser.scale.z.toFixed(3) };
@@ -244,13 +262,13 @@ try {
     // before you point, in life). Per frame from then on: '#' occluded, '.' not.
     const lab = EW.remotes.get('vrmute').avatar.label, seq = [];
     let settle = 0, f = globalThis.__perf.frameNo; const fs = f;
-    while (settle < 3 && globalThis.__perf.frameNo - fs < 40) { await new Promise((r) => setTimeout(r, 20)); if (globalThis.__perf.frameNo !== f) { f = globalThis.__perf.frameNo; settle = lab.userData.occluded ? settle + 1 : 0; } }
+    while (settle < 3 && globalThis.__perf.frameNo - fs < 40) { await new Promise((tick) => setTimeout(tick, 20)); if (globalThis.__perf.frameNo !== f) { f = globalThis.__perf.frameNo; settle = lab.userData.occluded ? settle + 1 : 0; } }
     const settled = settle >= 3, settleFrames = globalThis.__perf.frameNo - fs;
     __h.aim('right', __h.handFrom('right'), P);
     const f0 = globalThis.__perf.frameNo, t0 = performance.now(); let opened = false, hovered = false; f = f0;
     while (globalThis.__perf.frameNo - f0 < 12 || performance.now() - t0 < 1500) { const s = __h.state(); if (s.open) opened = true; if (s.hoverId) hovered = true;
       if (globalThis.__perf.frameNo !== f) { f = globalThis.__perf.frameNo; seq.push(lab.userData.occluded ? '#' : '.'); }
-      if (performance.now() - t0 > 20000) break; await new Promise((r) => setTimeout(r, 20)); }
+      if (performance.now() - t0 > 20000) break; await new Promise((tick) => setTimeout(tick, 20)); }
     box.removeFromParent(); box.geometry.dispose();
     return { settled, settleFrames, frames: globalThis.__perf.frameNo - f0, opened, hovered, perFrame: seq.join('') };
   }, null, 40000);
@@ -272,6 +290,7 @@ try {
   check('leaving VR closes the card, drops its quad, and clears the VR styling', !after.s.open && !after.s.vr && after.hidden && !after.xr && after.mesh === null && !after.inScene,
     JSON.stringify(after));
 
+  }
   check('no page errors', errs.length === 0, errs.slice(0, 3).join(' | '));
   // IWER's null eye framebuffer is client/lib/xr/xr_nullfb.js's: its WeakMap error is a regression here, not an artifact
   const other = conErrs.filter((t) => !/401|whoami/.test(t));
