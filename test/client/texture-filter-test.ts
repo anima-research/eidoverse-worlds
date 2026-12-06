@@ -13,6 +13,7 @@
 // The rows that turn red, and the line of the product that turns them:
 //   · primeTextures without the assignment (assets.js)           → A1, A3
 //   · the default not 4 (render/anisotropy.js)                    → A1, A2
+//   · the KTX2 branch of the image door drops the stated level   → K1
 //   · a junk pref accepted                                       → A2
 //   · no clamp to getMaxAnisotropy                               → A4
 //   · queueTexturePrime without the assignment (assets.js)      → I1, I2, I3
@@ -273,6 +274,23 @@ const at = (r: any, name: string, v: number) => r.out[name]?.at.length === 1 && 
   check('V2 dial 16, fast shade: the albedo uploads at 1 and still says 1; the other three at 4', at(f, 'albedo', 1) && ['normal', 'roughness', 'translucency'].every((k) => at(f, k, 4)), f.out);
   const low = await flora(false, '1');
   check('V3 dial 1, full shade: vegetation\'s own 4 (its level stands in place of the dial)', ['albedo', 'normal', 'roughness', 'translucency'].every((k) => at(low, k, 4)), low.out); }
+
+// The KTX2 branch of the image door: KTX2Loader's parse needs a transcoder worker that bun has not, so the row answers it
+// with a CompressedTexture and reads what the door then uploads.
+console.log('KTX2 — a compressed image takes its level before the upload too');
+{ const K: any = await import('../../client/node_modules/three/examples/jsm/loaders/KTX2Loader.js');
+  const T: any = await import('../../client/node_modules/three/build/three.webgpu.js');
+  const real = K.KTX2Loader.prototype.parse; let parsed = 0;
+  K.KTX2Loader.prototype.parse = function (_b: any, res: any) { parsed++; res(new T.CompressedTexture([{ data: new Uint8Array(16), width: 4, height: 4 }], 4, 4)); };
+  localStorage.setItem('ew-anisotropy', '16'); stub.gpu.maxAnisotropy = 16;
+  const from = stub.uploads.length;
+  const magic = [0xab, 0x4b, 0x54, 0x58, 0x20, 0x32, 0x30, 0xbb, 0x0d, 0x0a, 0x1a, 0x0a];
+  let err = '', t1: any = null, td: any = null;
+  try { t1 = await (globalThis as any).loadImageTexture(new Uint8Array([...magic, 1]), { anisotropy: 1 }); td = await (globalThis as any).loadImageTexture(new Uint8Array([...magic, 2]), {}); } catch (e: any) { err = String(e?.stack ?? e).slice(0, 300); }
+  for (let i = 0; i < 4; i++) await Promise.resolve();
+  K.KTX2Loader.prototype.parse = real;
+  const up = stub.uploads.slice(from);
+  check('K1 the KTX2 branch: a stated 1 uploads at 1, an unstated one at the dial\'s 16', parsed === 2 && up.find((u: any) => u.tex === t1)?.anisotropy === 1 && up.find((u: any) => u.tex === td)?.anisotropy === 16, { parsed, err, up: up.map((u: any) => u.anisotropy) }); }
 
 console.log('MODULE — render/anisotropy.js: the levels, the getter and the setter the Settings rows call');
 { let M: any = null, why = '';
