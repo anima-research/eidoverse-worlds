@@ -6,7 +6,8 @@ import { refuse, said } from "./refuse.js";
 import { readback, FOLLOW_UP, clone, createOps, delOp, cascadeOf, isE, opsQuiet, scratch, setOp, versionOf, versionSeq } from "./storage.js";
 import { obbs, satDepth, worldT } from "./math.js";
 import { isSocketC } from "./sockets.js";
-import { RESERVED, admits, may, rankOf, roleOf, youHold } from "./rights.js";
+import { RESERVED, admits, may, rankOf, roleOf, wcOf, youHold } from "./rights.js";
+import { roleWords } from "../roles.js";
 import { reactionCap } from "./use.js";
 import { idOut } from "../view.js";
 import * as TR from "../sculpt.js";
@@ -186,7 +187,7 @@ function buildUndo(ctx, a, w) {
   const othersAct = (seq) => { const e = E[seq]; if (!(isE(e) && e.kind === "request")) return undefined;
     if (RESERVED.has(e.actor)) refuse("rank", `act ${seq} was the authority's own, not a person's`, "undo takes back people's acts");
     const me = rankOf(ctx.st, ctx.actor), them = rankOf(ctx.st, e.actor), eo = may(ctx.st, ctx.actor, "editOthers");
-    if (!eo || me < them) refuse("rank", `act ${seq} was ${said(e.actor)}'s; ${!eo ? "undoing someone else's work needs a role that may edit others' work (by default, builder and above)" : `they're ${roleOf(ctx.st, e.actor)}, above you`}`, "revert goes along rank, never upward: ask an owner");
+    if (!eo || me < them) refuse("rank", `act ${seq} was ${said(e.actor)}'s; ${!eo ? "undoing someone else's work needs a role that may edit others' work (by default, builder and above)" : `they hold ${roleWords(wcOf(ctx.st), roleOf(ctx.st, e.actor))}, above you`}`, "revert goes along rank, never upward: ask an owner");
     return e; };
   const target = a.act !== undefined ? (mine.includes(a.act) ? E[a.act] : othersAct(a.act))
     : a.label ? pick((q) => readBody(q)?.args?.label === a.label && !X.undone.has(q) && X.resultOf.has(q))

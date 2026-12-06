@@ -2,7 +2,7 @@ import { REACH_CHAINS } from './joints.js';
 import { HUMANOID_BONES } from './humanoid.js';
 import { checkAccepts, checkKeys, nearMiss } from './grab.js';
 import { isReservedAnimName } from './animdefs.js';
-import { BUILTIN_IDS, isWhoValue, whoWords } from './protocol/roles.js';
+import { BUILTIN_IDS, isWhoValue, whoWords, canonWho } from './protocol/roles.js';
 import { COMPONENTS, materialize } from './protocol/componentspec.js';
 import { isRedacted } from './protocol/fold.js';
 import { isNum, isObj } from './protocol/is.js';
@@ -87,7 +87,7 @@ export function bodyOf(station) {
     input: { move: MOVES.includes(inp.move) ? inp.move : 'none', look: LOOKS.includes(inp.look) ? inp.look : 'free' },
     leaveBy: LEAVE_BY.includes(b.leaveBy) ? b.leaveBy : 'any',
     fromSeat: b.fromSeat === true,
-    who: isWho(b.who) ? b.who : null,
+    who: isWho(canonWho(b.who)) ? canonWho(b.who) : null,
   };
 }
 

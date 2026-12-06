@@ -71,6 +71,7 @@ function admit(w, st, who, ops) {
     const { op: word, ...rest } = raw; const op = { op: word, ...shapeOneOrRefuse(word, rest, i) };
     const fu = raw[FOLLOW_UP] === true; if (fu) fuOps.add(op);
     if ("value" in op) op.value = unNegZero(op.value);
+    if (op.op === "set" && "value" in op) op.value = R.canonRoles(op.id, op.comp, op.value);
     if (!CTX.forking && op.op === "set" && op.comp === "parent" && op.value && typeof op.value === "object" && !Array.isArray(op.value) && "order" in op.value) { const { order: _o, ...rest } = op.value; op.value = rest; }
     const at = `${op.id}${op.comp !== undefined ? "." + op.comp : ""}`;
     if ("value" in op) { try { checkIJSON(op.value); } catch (x) { refuse("shape", `${at}: the value isn't I-JSON (${x.code} ${x.detail})`, "finite numbers, integers within 2^53, no -0"); }
@@ -239,7 +240,7 @@ function grantCheck(w, st, s, actor, op, at) {
   const me = effective(st, actor); const target = op.comp.slice(6); const anon = CTX.isAnon(target);
   if (target === actor) refuse("rights", "you can't change your own role", "ask someone ranked above you");
   const before = roleOf(st, target, anon);
-  if (rankOf(st, target, anon) >= me.rank) refuse("rank", `${said(target)} holds ${R.roleWords(wcOf(st), before)}, not ranked below yours (${R.roleWords(wcOf(st), me.role)}); you can only change the roles of people below you`, "ask someone ranked above them", { needs: "rank" });
+  if (rankOf(st, target, anon) >= me.rank) refuse("rank", `${said(target)} holds ${R.roleWords(wcOf(st), before)}, not ranked below yours (${R.roleWords(wcOf(st), me.role)}); you can only change the roles of participants below you`, "ask someone ranked above them", { needs: "rank" });
   const wc1 = { ...(wcOf(s) ?? {}) }; if (op.op === "delete") delete wc1[op.comp]; else wc1[op.comp] = op.value;
   const after = R.roleIdOf(wc1, target, { anon, owners: true }); const def = R.roleDef(wc1, after);
   if ((def?.rank ?? R.BELOW) >= me.rank) refuse("rank", `${R.roleWords(wc1, after)} stands at or above yours (${R.roleWords(wcOf(st), me.role)}); you can only give roles ranked below yours`, "ask an owner", { needs: "rank" });
@@ -260,7 +261,7 @@ function keyRights(w, st, s, who, op, at, keysMade, pause = false) {
   if (pause && op.value?.paused !== true && s.entities[op.id]?.c[op.comp]?.paused === true) {
     const pb = pausedBy(w, op.id, op.comp);
     if (pb && pb.by !== holder && rankOf(st, holder) < rankOf(st, pb.by))
-      refuse("rank", `${op.id}.${op.comp} was paused by ${said(pb.by)} (${roleOf(st, pb.by)}), who ranks above you; only they, or someone at their rank or above, may resume it`, `ask ${said(pb.by)} or an owner`, { pausedBy: pb.by }); }
+      refuse("rank", `${op.id}.${op.comp} was paused by ${said(pb.by)} (${R.roleWords(wcOf(st), roleOf(st, pb.by))}), who ranks above you; only they, or someone at their rank or above, may resume it`, `ask ${said(pb.by)} or an owner`, { pausedBy: pb.by }); }
   if (roleOf(st, holder) === "owner") return;
   const c = creatorOf(w, op.id, op.comp);
   if (c && c.rights === holder) return;

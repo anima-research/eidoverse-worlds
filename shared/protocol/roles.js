@@ -19,11 +19,27 @@ export const BELOW = -1;
 export const lockWord = (rank, wc = {}) => { if (rank >= RANK.owner) return "owners only";
   const r = rolesOf(wc).find((x) => x.rank === rank); return r ? `${r.name} and up` : `rank ${rank} and up`; };
 export const BUILTIN_IDS = Object.freeze(["basic", "builder", "moderator", "owner"]);
-/** A built-in's old name: a role written with it is refused, naming the new one. A reserved old name (member) also reads
- *  as the new one, so a stored id keeps its rank (canonRole; §7). */
+/** A built-in's old name: a write naming it is refused, naming the new one; a reserved one (member) is rewritten instead (canonRoles). */
 export const RENAMED_ROLES = Object.freeze({ visitor: "basic", member: "basic" });
 /** The id a stored role id stands for: a reserved old name reads as its new name; anything else is itself. */
 export const canonRole = (id) => (RESERVED_IDS.has(id) && Object.hasOwn(RENAMED_ROLES, id) ? RENAMED_ROLES[id] : id);
+/** A who with its old role names read as their new ones (member → basic); anything else is itself. */
+export const canonWho = (x) => (typeof x === "string" ? canonRole(x) : isObj(x) && Array.isArray(x.roles) ? { ...x, roles: [...new Set(x.roles.map(canonRole))] } : x);
+const WHO_COMPS = new Set(["physics", "grabbable", "station"]);
+/** A set's value with member written as basic in every role position, stored or typed (gate.js admit; PROTOCOL §7). */
+export function canonRoles(id, comp, v) {
+  if (!isObj(v)) return v;
+  const who = (o) => (isObj(o) && o.who !== undefined ? { ...o, who: canonWho(o.who) } : o);
+  if (id === "@world" && comp === "default-role") return { ...v, ...(v.role !== undefined ? { role: canonRole(v.role) } : {}), ...(v.guests !== undefined ? { guests: canonRole(v.guests) } : {}) };
+  if (id === "@world" && comp.startsWith("roles:")) return v.role !== undefined ? { ...v, role: canonRole(v.role) } : v;
+  if (id === "@world" && comp === "role-defs") { const out = {}; const old = (k) => canonRole(k) !== k;
+    for (const [k, d] of Object.entries(v)) if (old(k)) out[canonRole(k)] = d;
+    for (const [k, d] of Object.entries(v)) if (!old(k)) out[k] = isObj(out[k]) && isObj(d) ? { ...out[k], ...d } : d;
+    return out; }
+  if (WHO_COMPS.has(comp)) return who(v);
+  if (comp === "reactions") return Object.fromEntries(Object.entries(v).map(([k, h]) => [k, who(h)]));
+  return v;
+}
 /** The refusal's words for a role id that is an old name (or ""): a world's own role of a free old id is just its role. */
 export const renamedRole = (wc, id) => (typeof id === "string" && Object.hasOwn(RENAMED_ROLES, id) && (RESERVED_IDS.has(id) || !roleDef(wc, id)) ? `; '${id}' is called ${RENAMED_ROLES[id]} now` : "");
 
@@ -79,9 +95,9 @@ export function isWhoValue(x) {
 }
 /** A who in words: "anyone" (the base rung), "builders" (that rank and up), "anyone who may build", "crew or dj". */
 export function whoWords(who) {
-  if (typeof who === "string") return isBase(who) ? "anyone" : isOwner(who) ? "owners" : `${who}s and up`;
+  if (typeof who === "string") return isBase(who) ? "anyone" : isOwner(who) ? "owners" : `${canonRole(who)}s and up`;
   if (isObj(who) && typeof who.permission === "string") return `anyone who may ${who.permission}`;
-  if (isObj(who) && Array.isArray(who.roles)) return who.roles.join(" or ");
+  if (isObj(who) && Array.isArray(who.roles)) return [...new Set(who.roles.map(canonRole))].join(" or ");
   return "anyone";
 }
 /** A world's role definitions: @world.role-defs (or {} ). */
@@ -171,7 +187,9 @@ export function checkRoleDefs(v, prev, held = () => 0) {
   const ranks = new Map();
   for (const [id, d] of Object.entries(v)) {
     if (id === "owner") return bad("shape", "role-defs can't define owner: the owner holds every permission, always, at rank 255", "leave owner out");
-    if (!Object.hasOwn(BUILTIN, id) && (RESERVED_IDS.has(id) || !CUSTOM_ID.test(id))) return bad("shape", `'${id}' isn't a role id you can make: a–z first, then a–z, 0–9 and '-', up to 24 (not ${[...RESERVED_IDS].join(", ")})${renamedRole(null, id)}`);
+    // a world that already had a custom basic or guest isn't migrated (none hosted on v4): its next role-defs write is refused here or at the rank check
+    if (RESERVED_IDS.has(id)) return bad("shape", `'${id}' can't name a role: ${[...RESERVED_IDS].join(", ")} are reserved words (guest and member say whether someone has an account)`, "pick another id for the role");
+    if (!Object.hasOwn(BUILTIN, id) && !CUSTOM_ID.test(id)) return bad("shape", `'${id}' isn't a role id you can make: a–z first, then a–z, 0–9 and '-', up to 24${renamedRole(null, id)}`);
     if (!isObj(d)) return bad("shape", `role-defs.${id} must be {name, rank, can}`);
     for (const k of Object.keys(d)) if (!["name", "rank", "can", "note"].includes(k)) return bad("schema", `role-defs.${id}: unknown key '${k}'`, "a role is {name, rank, can, note?}");
     if (d.name !== undefined && !(typeof d.name === "string" && d.name.trim().length >= 1 && d.name.length <= 32)) return bad("shape", `role-defs.${id}.name is 1–32 characters`);
@@ -194,7 +212,7 @@ export function checkRoleDefs(v, prev, held = () => 0) {
       const br = brokenNeed(full); if (br) return bad("needs", `role-defs.${id}: ${br[0]} needs ${br[1]}, which is off`, `turn ${br[1]} on too, or ${br[0]} off`);
     }
   }
-  for (const id of Object.keys(isObj(prev) ? prev : {})) if (!Object.hasOwn(BUILTIN, id) && !Object.hasOwn(v, id)) { const n = held(id);
+  for (const id of Object.keys(isObj(prev) ? prev : {}).map(canonRole)) if (!Object.hasOwn(BUILTIN, id) && !Object.hasOwn(v, id)) { const n = held(id);
     if (n > 0) return bad("held", `${n} ${n === 1 ? "person holds" : "people hold"} ${id}; give them another role first`, "move them to another role (one batch: their roles:<id> and role-defs together)"); }
   return null;
 }

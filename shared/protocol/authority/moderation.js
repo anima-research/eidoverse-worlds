@@ -33,7 +33,7 @@ function personLift(w, actor, a, verb, recs, { strict, power = verb }) {
   for (const rec of inForce) {
   if (roleOf(st, actor) === "owner" || rec.actor === actor) continue;
   const mine = rankOf(st, actor), theirs = rankOf(st, rec.actor);
-  if (strict ? mine <= theirs : mine < theirs) refuse("rank", `${said(rec.actor)} (${roleOf(st, rec.actor)}) made this ${verb}; only they, an owner${strict ? ", or someone who outranks them" : ", or someone at their rank or above"} may lift it`, `ask ${said(rec.actor)} or an owner`, { by: rec.actor });
+  if (strict ? mine <= theirs : mine < theirs) refuse("rank", `${said(rec.actor)} (${R.roleWords(wcOf(st), roleOf(st, rec.actor))}) made this ${verb}; only they, an owner${strict ? ", or someone who outranks them" : ", or someone at their rank or above"} may lift it`, `ask ${said(rec.actor)} or an owner`, { by: rec.actor });
   }
   return inForce.length > 0;
 }

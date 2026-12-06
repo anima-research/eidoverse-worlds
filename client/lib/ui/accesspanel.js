@@ -58,7 +58,7 @@ async function find() {
 export function paintListed(b) {
   box = b;
   const c = wc(), now = serverNow(), grant = mayGrant();
-  const rows = Object.entries(c).filter(([k, v]) => k.startsWith('roles:') && v && typeof v === 'object' && listedIn(c, k.slice(6), now)).map(([k, v]) => ({ id: k.slice(6), ...v }));
+  const rows = Object.entries(c).filter(([k, v]) => k.startsWith('roles:') && v && typeof v === 'object' && listedIn(c, k.slice(6), now)).map(([k, v]) => ({ id: k.slice(6), ...v, role: R.canonRole(v.role) }));
   const here = new Set(identities.values());
   for (const r of rows) if (!here.has(r.id)) learnName(r.id);
   const opts = roleOptions();

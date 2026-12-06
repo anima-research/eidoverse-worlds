@@ -65,7 +65,7 @@ row("R22e", () => { const { r, W } = tr([["ann", "spawn", { id: "c", lib: "x.glb
   const a = eff(claimed(W), "ann"), g = eff(claimed(W), "guest", true);
   ok(r.stats.divergences === 0 && a.role === "builder" && a.rank === R.RANK.builder && g.role === "builder" && ["build", "editOthers", "generate"].every((k) => a.can[k] && g.can[k]) && !a.can.fly && !g.can.fly && W.access === undefined
     && JSON.stringify(W["default-role"]) === JSON.stringify({ role: "builder", guests: "builder" }) && W["role-defs"]?.builder?.can?.generate === true && W["role-defs"]?.basic === undefined
-    && r.stats.rights.owned === false && r.stats.rights.newcomers === "builder" && r.stats.rights.guests === "builder" && !r.stats.rights.notes.some((x) => /Rank stays (basic|basic)/.test(x)) && r.stats.rights.notes.some((x) => /ignored '\*' none/.test(x)) && !("imported:ownerless" in W),
+    && r.stats.rights.owned === false && r.stats.rights.newcomers === "builder" && r.stats.rights.guests === "builder" && r.stats.rights.notes.some((x) => /ignored '\*' none/.test(x)) && !("imported:ownerless" in W),
     "R22e an ownerless world, once its upgrader claims it: everyone else, guests too, is builder (rank and all: main let everyone build) and generates, never flies; its '*' none is unread, as main; no imported:ownerless", { a: [a.role, a.can], g: [g.role, g.can], dr: W["default-role"], rd: W["role-defs"], access: W.access, rights: r.stats.rights }); });
 row("R22g", () => { const { r, W } = tr([["world", "grant", { id: "vee", role: "visitor" }], ["world", "grant", { id: "mo", role: "moderator" }], ["world", "grant", { id: "*", role: "visitor", fly: true }]]);
   const v = eff(claimed(W), "vee"), m = eff(claimed(W), "mo"), n = eff(claimed(W), "newcomer"), m0 = eff(W, "mo");

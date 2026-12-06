@@ -979,7 +979,7 @@ that write puts it (it has no pose before it).
 `default-role`, the **newcomer role**, for everyone without one. Absent, it is
 `basic`; a world founded since 2026-10-21 starts with `builder` (written at
 founding, as starter config), so no world founded before opens up by surprise.
-A grant beats it: an owner holds one person back with a grant of `basic`.
+A grant beats it: an owner holds one participant back with a grant of `basic`.
 The reference authority's ladder is `basic` < `builder` < `moderator` <
 `owner`. A world's custom roles sit at free ranks between them. There is no rung
 below the basic role; a ban or a mute does that job. Each rung is named for what
@@ -994,7 +994,8 @@ their connection, since there is no identity to keep it on.
 
 `member` is the basic role's earlier id. Where it is stored as a role (a
 `roles:<id>`, `default-role`, a `who`, a `role-defs` key) it reads as `basic`.
-A write that names it is refused, and the refusal names `basic`.
+A write that names it there stores `basic`, whether it was typed or carried
+over from a stored value.
 
 Changing any
 component of an entity needs builder; changing `@world` needs owner, except

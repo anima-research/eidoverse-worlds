@@ -1,6 +1,6 @@
 import { REACH } from './protocol/physconst.js';
 import { materialize, COMPONENTS } from './protocol/componentspec.js';
-import { BUILTIN_IDS, isWhoValue, isBase, whoWords } from './protocol/roles.js';
+import { BUILTIN_IDS, isWhoValue, isBase, whoWords, canonWho } from './protocol/roles.js';
 import { isReservedAnimName } from './animdefs.js';
 import { isRedacted } from './protocol/fold.js';
 import { isNum, isObj } from './protocol/is.js';
@@ -56,7 +56,7 @@ export function grabOf(c) {
   if (!isObj(c)) return null;
   const v = c.grabbable;
   if (isObj(v)) return isRedacted(v) ? null : fill(v, 'grabbable', c.home);
-  if (v === undefined && isObj(c.physics) && c.physics.kind === 'dynamic') return fill({ who: isWho(c.physics.who) ? c.physics.who : DEFAULT_WHO }, 'physics', c.home);
+  if (v === undefined && isObj(c.physics) && c.physics.kind === 'dynamic') return fill({ who: isWho(canonWho(c.physics.who)) ? canonWho(c.physics.who) : DEFAULT_WHO }, 'physics', c.home);
   return null;
 }
 /** A `home` component, read with its defaults ({pos, q, parent?, scale?}), or null. The one home. */
@@ -66,7 +66,7 @@ export function homeOf(h) {
 function fill(v, source, home) {
   const g = { source };
   g.enabled = v.enabled !== false;
-  g.who = isWho(v.who) ? v.who : DEFAULTS.who;
+  g.who = isWho(canonWho(v.who)) ? canonWho(v.who) : DEFAULTS.who;
   g.steal = v.steal !== false;
   g.range = isNum(v.range) ? Math.min(10, Math.max(0.1, v.range)) : DEFAULTS.range;
   g.priority = Number.isInteger(v.priority) ? Math.max(-10, Math.min(10, v.priority)) : 0;

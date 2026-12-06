@@ -34,7 +34,7 @@ function valueCheck(s, { id, comp, value: v }, { carry = false, now = null } = {
       !isIdentity(comp.slice(6)) ? "whois {name} finds a person's identity; then set roles:<identity>" : "whois {name} finds the identity behind a person's name; a person whose identity this server doesn't know has to join or sign in on this server first, and until then this set is refused again", { didYouMean: guess(comp.slice(6), Object.keys(s.entities["@world"]?.c ?? {}).filter((k) => k.startsWith("roles:")).map((k) => k.slice(6))) });
   const nums = (a, n, lim = 1e5) => Array.isArray(a) && a.length === n && a.every((x) => typeof x === "number" && Math.abs(x) <= lim);
   const wcS = s.entities["@world"]?.c ?? {}; const roleIds = () => R.rolesOf(wcS).map((r) => r.id);
-  /** A role id a write may name here: an old name (member) still reads, but is never written again (roles.js canonRole). */
+  /** A role id a write may name here (the gate already wrote an old name as its new one: roles.js canonRoles). */
   const roleHere = (x) => R.isRoleId(x) && R.roleDef(wcS, x);
   if (id === "@world" && comp === "default-role" && (R.isOwner(v) || !roleHere(v?.role)))
     refuse("shape", `${at}.role must be a role here other than owner (${roleIds().filter((x) => x !== "owner").join(", ")}; got ${JSON.stringify(v?.role)})${R.renamedRole(wcS, v?.role)}`, "an owner is named by identity: set {id: '@world', component: 'roles:<them>', value: {role: 'owner'}}");
@@ -329,7 +329,7 @@ function schemaCheck(at, comp, v, { carry = false } = {}) {
 function effectCheck(s, id, act, h) {
   const c = s.entities[id]?.c ?? {}; const isObj = (x) => x && typeof x === "object" && !Array.isArray(x) && x !== REDACTED;
   const where = `reactions.${act}`;
-  const would = (comp, value) => { try { valueCheck(s, { id, comp, value }); }
+  const would = (comp, value) => { try { valueCheck(s, { id, comp, value: R.canonRoles(id, comp, value) }); }
     catch (e) { if (!(e instanceof Refusal)) throw e; refuse(e.code, `${where} would set ${id}.${comp} to something the authority refuses: ${e.reason}`, e.fix, e.didYouMean ? { didYouMean: e.didYouMean } : undefined); } };
   if (h.kind !== "set" && h.kind !== "toggle") return;
   const { comp, field } = h.kind === "toggle" ? toggleOf(h) : { comp: h.component, field: h.field };
