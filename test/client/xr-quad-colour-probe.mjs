@@ -396,18 +396,6 @@ try {
   console.log(`  · output pass (toneMapping ${m.toneMapping}, exposure ${m.exposure}):`);
   for (const r of rows) console.log(`      ${r.k.padEnd(20)} token ${r.want}  → on screen ${r.got}   (max Δ ${r.d})`);
   check('colour: every token colour leaves the renderer as it went in (max Δ ≤ 4 of 255)', rows.every((r) => r.d <= 4), rows.map((r) => `${r.k} Δ${r.d}`).join(', '));
-  {   // the VR grade: default (both extremes: the full matrix), against the pure-math twin (test/client/quadcolour-test.mjs tests the twin)
-    const { gradeSRGB, GRADE_DEFAULT, GRADE_RANGE } = await import('../../client/lib/xr/quadgrade.js');
-    const grades = [['default', GRADE_DEFAULT], ['low', { saturation: GRADE_RANGE.saturation[0], contrast: GRADE_RANGE.contrast[0] }], ['high', { saturation: GRADE_RANGE.saturation[1], contrast: GRADE_RANGE.contrast[1] }]];
-    for (const [tag, g] of FULL ? grades : grades.slice(0, 1)) {   // the smoke pass: the default grade, the one a headset gets
-      await setGrade(g);
-      const mg = await measure(); save(`quad-output-grade-${tag}`, mg.url);
-      const errsG = mg.names.map((k, i) => { const want = gradeSRGB(hexRgb(mg.want[i]).map((v) => v / 255), g).map((v) => Math.round(v * 255)); return { k, want, got: mg.got[i], d: Math.max(...want.map((v, j) => Math.abs(v - mg.got[i][j]))) }; });
-      console.log(`  · grade ${tag} ${JSON.stringify(g)}: ${errsG.map((r) => `${r.k} want(${r.want}) got(${r.got}) Δ${r.d}`).join('; ')}`);
-      check(`grade ${tag}: the quad shows the graded token colours (max Δ ≤ 4)`, errsG.every((r) => r.d <= 4), errsG.map((r) => `${r.k} Δ${r.d}`).join(', '));
-    }
-    await setGrade(GRADE_DEFAULT);
-  }
   if (FULL) {   // the full matrix only (test/labs/xr-quad-colour.lab.mjs)
   // the sky moves the exposure (sky.js: warmth, the exposure slider); the panel must not move with it
   const me = await measure(0.7);
@@ -520,6 +508,21 @@ try {
   });
   check('vr-a: "reset to defaults" returns VR panels to 1', rs.clicked && rs.css === '1' && !/xr-panel-a/.test(rs.stored ?? ''), JSON.stringify(rs));
 
+  }
+  // the grade last, as it ran before 12-06: every row above reads the ungraded quad (setGrade({1, 1}) at the top)
+  {   // the VR grade: default (both extremes: the full matrix), against the pure-math twin (test/client/quadcolour-test.mjs tests the twin)
+    const { gradeSRGB, GRADE_DEFAULT, GRADE_RANGE } = await import('../../client/lib/xr/quadgrade.js');
+    const grades = [['default', GRADE_DEFAULT], ['low', { saturation: GRADE_RANGE.saturation[0], contrast: GRADE_RANGE.contrast[0] }], ['high', { saturation: GRADE_RANGE.saturation[1], contrast: GRADE_RANGE.contrast[1] }]];
+    for (const [tag, g] of FULL ? grades : grades.slice(0, 1)) {   // the smoke pass: the default grade, the one a headset gets
+      await setGrade(g);
+      const mg = await measure(); save(`quad-output-grade-${tag}`, mg.url);
+      const errsG = mg.names.map((k, i) => { const want = gradeSRGB(hexRgb(mg.want[i]).map((v) => v / 255), g).map((v) => Math.round(v * 255)); return { k, want, got: mg.got[i], d: Math.max(...want.map((v, j) => Math.abs(v - mg.got[i][j]))) }; });
+      console.log(`  · grade ${tag} ${JSON.stringify(g)}: ${errsG.map((r) => `${r.k} want(${r.want}) got(${r.got}) Δ${r.d}`).join('; ')}`);
+      check(`grade ${tag}: the quad shows the graded token colours (max Δ ≤ 4)`, errsG.every((r) => r.d <= 4), errsG.map((r) => `${r.k} Δ${r.d}`).join(', '));
+    }
+    await setGrade(GRADE_DEFAULT);
+  }
+  if (FULL) {
   {   // Settings › VR carries the two sliders, and moving one moves the quads' grade (and persists)
     const vr = await ev(async () => {
       document.getElementById('sec-vr-tab')?.click();
