@@ -40,7 +40,6 @@
  "test/client/uneven-support-test.ts": "needs EIDOVERSE_DIR and BLANKET_GLB: a copy of the commons' blanket (store/9a9d0239eca609b3.glb), which neither the repo nor the pinned library holds",
  "test/server/vrm-ktx2-mark-test.ts": "needs a KTX2 encoder (toktx/ktx), which the gate hosts lack",
  "test/client/vrmic-probe.mjs": "Chromium probe: red 12-02 (6 of 31 rows); the gated vrmic-exec covers the decision table; unique: the real IWER session and where the head-locked note sits",
- "test/water/fog-mask-check.ts": "Chromium probe, green 12-02 (45 s, WebGL): the GPU half of zone-water's Z10 combine law; 1 fixed wait; tools/water/README.md runs it by hand; gating it is a browser-lane PR, proved on the Windows lane",
  "test/client/xr-dropdown-probe.mjs": "Chromium probe, green 12-02 (85 s); its rows overlap xr-pointer's dropdown row and xr-panel-drag's checkbox row, but xr-pointer is red: keep one dropdown check",
  "test/client/xr-mirror-probe.mjs": "Chromium probe, unique (the desktop mirror while presenting); red 12-02 (3 of 12 rows); its row at :100 is vacuous once the mirror is killed (:63 already requires !killed)",
  "test/client/xr-panel-drag-probe.mjs": "Chromium probe, green 12-02 (97 s), unique (a domquad press, drag and release); 10 fixed waits; gating it is a browser-lane PR, proved on the Windows lane",

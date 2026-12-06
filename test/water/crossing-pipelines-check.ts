@@ -138,6 +138,34 @@ try {
   if (wp5 === "n/a") console.log(`OPTIONAL wp5-fog: colour observation N/A on ${JSON.stringify(wp5ev.adapter)} (water-cross ran and its other rows are required passes; only WP5 can't see colour here: fallback adapter, reference near-black): red ${JSON.stringify(redMean)}, ref ${JSON.stringify(refMean)}, settled ${!!shotSettled}`);
   const { real, gpuGone, dropped, note } = await beyondGpuNoise(errors, evalJson); gpuNote = note;   // GPU noise dropped only once the device is gone (gpu-noise.ts)
   check("WP6 no page errors", real.length === 0, JSON.stringify({ gpuGone, dropped, real: real.slice(0, 4) }));
+  // WP7, last because it takes the page over (folded from fog-mask-check, 12-06, to share this boot): the GPU fog keeps
+  // the combine law zone-water-check holds on the CPU (shared/zone.js fogSlots' masks). A white plane seen through a
+  // fog body, 20 m off; a pocket at or above the body's priority clears its fog, one below it or naming another body
+  // doesn't, one naming it does. Up at y 50, clear of the lake's level-0 fog; the view drops @world's water for the same
+  // reason, so the only fog is the body's (and the sky's, the same in every frame)
+  const fm = await js(`const errors = []; const oe = console.error; console.error = (...a) => { errors.push(a.map(String).join(' ').slice(0, 300)); oe(...a); };
+    globalThis.__pin = null;   // the phases' pinned camera lets go
+    const st = await import('/lib/state.js'), { THREE, scene, camera, renderer } = await import('/lib/core.js');
+    const w = await import('/lib/realize/watervolumes.js'); w.setWaterObjects(() => new Map());
+    for (const o of scene.children) o.visible = false;
+    const Y = 50, rec = (pos, comps) => ({ pos, q: [0,0,0,1], scale: 1, ...comps });
+    const view = (pockets) => ({ ...st.state.st, water: null, entities: { sea: rec([0,Y,0], { zone: { shape: 'box', size: [100,10,100] }, water: { attenuationColor: [Math.exp(-.1),Math.exp(-.1),Math.exp(-.1)], attenuationDistance: 1, scatterColor: [0,0,0] } }), ...pockets } });
+    const mesh = new THREE.Mesh(new THREE.PlaneGeometry(10,10), new THREE.MeshBasicNodeMaterial({ color: 0xffffff, side: THREE.DoubleSide }));
+    mesh.position.set(0,Y,10); scene.add(mesh); camera.position.set(0,Y,-10); camera.lookAt(0,Y,10); camera.updateMatrixWorld();
+    const rt = new THREE.RenderTarget(32,32); rt.texture.colorSpace = THREE.LinearSRGBColorSpace; const tm = renderer.toneMapping; renderer.toneMapping = THREE.NoToneMapping;
+    const room = (prio, bodies) => rec([0,Y,0], { zone: { shape: 'box', size: [4,4,4], priority: prio }, 'water-exclusion': bodies ? { bodies } : {} });
+    const px = [];
+    // [warm-up, no pocket, priority 0 (= the body's), priority -1, naming another body, naming the body]
+    for (const pockets of [{}, {}, { room: room(0) }, { room: room(-1) }, { room: room(5, ['elsewhere']) }, { room: room(5, ['sea']) }]) {
+      st.applyView(view(pockets)); w.updateWater(); renderer.setRenderTarget(rt); await renderer.compileAsync(scene, camera);
+      renderer.render(scene, camera); px.push([...(await renderer.readRenderTargetPixelsAsync(rt, 16, 16, 1, 1))]); renderer.setRenderTarget(null);
+    }
+    renderer.toneMapping = tm; console.error = oe;
+    return { px: px.map((p) => p[0]), errors, debug: w.waterDebug(), backend: renderer.backend?.isWebGLBackend ? 'webgl' : 'webgpu' };`);
+  { const [, fog, at, below, other, named] = fm.px;
+    check("WP7 the GPU fog keeps the combine law (zone.js fogSlots' masks): a pocket at the body's priority clears its fog; one below it, or naming another body, doesn't; one naming the body does",
+      fm.errors.length === 0 && fm.debug.waters === 1 && at > fog && below === fog && other === fog && named === at,
+      JSON.stringify({ backend: fm.backend, fog, cleared: at, below, otherBody: other, named, errors: fm.errors.slice(0, 2), debug: fm.debug })); }
 } catch (e) { check("the run threw", false, String((e as any)?.stack ?? e)); }
 console.log(`[crossing-pipelines-check] ${tally.passed} passed, ${tally.failed} failed${gpuNote}${tally.note()}`);
 await bench.cleanup(tally.failed ? 1 : 0);
