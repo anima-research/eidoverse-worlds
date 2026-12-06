@@ -703,4 +703,5 @@ doesn't pay for its time (nissa, 2026-12-02).
 | xr-headset-entry-probe | browser | `test/client/xr-headset-entry-probe.mjs` | Chromium | 20 s | 180 s |
 | heightmap-readiness-browser | browser | `test/client/heightmap-readiness-browser-test.ts` | Chromium | ? | 300 s |
 | getup-browser | browser | `test/client/getup-browser-probe.ts` | Chromium | ? | 300 s |
+| foliage | browser | `test/client/foliage-probe.mjs` | Chromium | ? | 300 s |
 <!-- END GENERATED -->

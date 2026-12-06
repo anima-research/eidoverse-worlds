@@ -522,6 +522,7 @@ export const SUITES: [string, string, number][] = [ // name, file, tail lines to
   ["typing-mcpl", "server/typing-mcpl-test.ts", 1], // the MCPL typing bridge live (door, body, world): a start raises the dots, a say ends them, an unknown op, another channel or a generation chunk raises none, the host's refreshes keep them up through a long walk without a lapse, a disconnect mid-walk stops them (the relay's clock is typing-relay's)
   ["heightmap-readiness-browser", "client/heightmap-readiness-browser-test.ts", 1], // …the same in a real browser: a heightmap whose grid fails keeps the standing ground and says pending, the grid once it comes is built once, a superseded one never builds
   ["getup-browser", "client/getup-browser-probe.ts", 1], // getting up and rejoining after going limp, in a real browser: getUp stands on the floor it lay on; a reload is held at its restored height until the house is solid, a 2× body lying on a dais wakes on it (settledPose), and the hold has a bound
+  ["foliage", "client/foliage-probe.mjs", 1], // Video › foliage through the real prepareObject in a real browser: what qualifies, soft → fast → soft byte-identical, fast's overdraw, cores never raycast, clones, the warm with culling off, auto = soft on the desktop
 ];
 
 // ---- lanes ----
@@ -530,7 +531,7 @@ export const CORE = ["kernel", "trig", "laws", "engine", "normative", "gov-reser
 // every suite that launches a Chromium (directly, through playwright, or through test/harness/harness.ts scratchBench). The
 // gate checks this list against the files themselves (browserLauncher), so a new browser suite can't hide in MAIN:
 // a host without Chromium would fail it there, and a host with one would run Chromes it didn't budget for.
-export const BROWSER = ["browser", "clone-discard", "comps-parity", "world-card", "level-dive", "water-cross", "render-real", "client", "refusedjoin", "client-b2", "build-client", "access-panel", "lock-strength", "swim-lists", "shiplist-probe", "xss-probe", "party-probe", "colour-picker", "vrmic-exec", "xr-nullfb", "xr-confirm", "client-tools", "harness", "point-shadow-leak", "xr-headset-entry-probe", "heightmap-readiness-browser", "getup-browser"];
+export const BROWSER = ["browser", "clone-discard", "comps-parity", "world-card", "level-dive", "water-cross", "render-real", "client", "refusedjoin", "client-b2", "build-client", "access-panel", "lock-strength", "swim-lists", "shiplist-probe", "xss-probe", "party-probe", "colour-picker", "vrmic-exec", "xr-nullfb", "xr-confirm", "client-tools", "harness", "point-shadow-leak", "xr-headset-entry-probe", "heightmap-readiness-browser", "getup-browser", "foliage"];
 export const laneOf = (name: string): Lane => (CORE.includes(name) ? "core" : BROWSER.includes(name) ? "browser" : "main");
 // the order the gate runs them: core (in CORE's order), then main, then browser
 export const ORDER = [...CORE, ...SUITES.map(([n]) => n).filter((n) => laneOf(n) === "main"), ...SUITES.map(([n]) => n).filter((n) => laneOf(n) === "browser")];

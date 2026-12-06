@@ -510,7 +510,8 @@
   "name-snowball": 0.2,
   "typing-mcpl": 41,
   "heightmap-readiness-browser": 14,
-  "getup-browser": 50
+  "getup-browser": 50,
+  "foliage": 47
  },
  "darwin": {
   "kernel": 0.2,
@@ -1023,7 +1024,8 @@
   "name-snowball": 0.3,
   "typing-mcpl": 41,
   "heightmap-readiness-browser": 14,
-  "getup-browser": 50
+  "getup-browser": 50,
+  "foliage": 47
  },
  "win32": {
   "kernel": 0.2,
@@ -1536,6 +1538,7 @@
   "name-snowball": 0.5,
   "typing-mcpl": 41,
   "heightmap-readiness-browser": 14,
-  "getup-browser": 50
+  "getup-browser": 50,
+  "foliage": 47
  }
 }

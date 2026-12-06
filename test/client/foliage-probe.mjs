@@ -15,7 +15,8 @@ import { launchBrowser, ownedWorld, checker, drawn } from '../harness/probe-harn
 
 const { check, done } = checker();
 const world = await ownedWorld({});
-const { browser, page } = await launchBrowser();
+// Windows: windows-latest gives a page no WebGL 2, so the client boots on WebGPU there (#447 moves this into launchBrowser)
+const { browser, page } = await launchBrowser({ args: process.platform === 'win32' ? ['--enable-unsafe-webgpu'] : [] });
 
 try {
   const pg = await page();

@@ -7,7 +7,6 @@
  "test/client/contact-mutation-test.ts": "MERGE into blockers-mutants pending; its baseline (reach-continuity) needs the host's avatar store",
  "test/client/credits-probe.mjs": "Chromium probe, unique (credits.html and the vendor files served and laid out); red 12-02: 'About flyout links to /credits.html' reads null (a stale selector or a lost link: not traced)",
  "test/client/emenu-probe.mjs": "Chromium probe: 40 fixed waits; red 12-02 (4 of 23 rows); dock-test covers the menu's logic; its unique rows (real geometry, pins across a reload) are not in shiplist-probe, so the MERGE is a port",
- "test/client/foliage-probe.mjs": "Chromium probe, green 12-02 (113 s), unique (foliage fast/soft: qualify, byte-identical restore, overdraw, raycast); renders on the CPU under a memory guard: a lab or a browser-lane row, not decided",
  "test/client/ground-now-probe.mjs": "Chromium probe, unique (World › ground's world/you readout); red 12-02 on its mow row: it sets grass {clear: true}, which the grass schema refuses (the product mows with null): fix that row first",
  "test/client/htmlmesh-wrap-probe.mjs": "Chromium probe, green 12-02 (5 s), unique (vendored HTMLMesh draws wrapped text line by line); 2 fixed waits; its MERGE target htmlmesh-pick is itself ungated (Windows); gating it is a browser-lane PR, proved on the Windows lane",
  "test/server/ktx2-resize-test.ts": "needs a KTX2 encoder (toktx/ktx), which the gate hosts lack: it skips",
