@@ -2,27 +2,37 @@
 //
 // The owner's DevTools trace (2026-09-24 00:25): one render-path getProgramParameter held the main thread 54.7 s in the
 // Commons and froze the browser. syncgate hands render-path builds to three's KHR_parallel_shader_compile polling
-// branch and skips the object's draw until its program links. What this binds (mutation that turns it red in brackets):
-//   census   — a never-warmed variant added to the scene is counted as a render-path build
-//   inert    — with no extension (SwiftShader), nothing is deferred and the object draws at once
-//   deferred — with the extension, the build goes to the poll, not linked in place   [?syncgate=0 run: its own checks]
+// branch and skips the object's draw until its program links. The decision table (census; inert without the extension;
+// ?syncgate=0; a one-shot render into a target links in place; a giant one is deferred) is shaderbudget-test's D rows,
+// on a fake backend in milliseconds. What only real three r186 can show is bound here, in ONE boot (12-06: it was three
+// boots and ~6 min; the real-SwiftShader and ?syncgate=0 boots are the D rows now) — mutation in brackets:
+//   deferred — with the extension, the build goes to the poll, not linked in place
 //   skipped  — the object is not drawn on the frame that requested its program (three's isReady gate)
 //   drains   — it IS drawn once linked, within a few frames                           [--mutate-never-drain]
 //   frame    — the frame that met the new variant did not pay a link (< 100 ms request)
-//   one-shot — a cold render INTO A TARGET (a bake, an env) is NOT deferred: it draws on that one call (a giant program,
-//              > GIANT_FS, is the exception: its owner redraws once it links)
+//   one-shot — a cold render INTO A TARGET (a bake, an env) is NOT deferred: it draws on that one call
 //              [mutate: drop the isWorldPass(getRenderTarget()) condition → the target reads back empty]
-// SwiftShader has no KHR_parallel_shader_compile, so the gate runs against an EMULATED extension (COMPLETION_STATUS
-// true 150 ms after the link is issued): this proves ORCHESTRATION. Whether the owner's Chrome exposes the extension,
-// and whether the 55 s freeze becomes a late pop-in, is a headset-machine fact — the '[syncgate] installed' tee says
-// which, and '[syncgate] render-path build …' lines name every slow build and its material.
+// SwiftShader has no KHR_parallel_shader_compile, so the run EMULATES the extension (COMPLETION_STATUS true 150 ms
+// after the link is issued): this proves ORCHESTRATION. Whether the owner's Chrome exposes the extension, and whether
+// the 55 s freeze becomes a late pop-in, is a headset-machine fact — the '[syncgate] installed' tee says which.
+// syncgate is a WebGL backend's: on Windows without WebGL 2 (windows-latest) every row is n/a (optional), as xr-confirm;
+// on any other OS a missing WebGL 2 context fails row H0.
 // Usage: bun test/client/syncgate-probe.mjs [origin] [--mutate-never-drain]   (run under a memory guard: headless Chromium renders on the CPU)
-import { launchBrowser, ownedWorld, checker, drawn } from '../harness/probe-harness.mjs';
+import { launchBrowser, ownedWorld, checker, drawn, noWebGL2 } from '../harness/probe-harness.mjs';
 
-const { check, done } = checker();
+const { check, na, done } = checker();
 const MUTATE = process.argv.includes('--mutate-never-drain');
+// a small viewport: every pixel is software-rendered here, and no row reads the screen
+const { browser, page } = await launchBrowser({ viewport: { width: 320, height: 180 } });
+const noGL = await noWebGL2(page);
+if (noGL && process.platform === 'win32') {
+  na('syncgate (every row: the WebGL backend\'s gate)', `${noGL}: syncgate installs only on the WebGL backend, so nothing here can run`);
+  console.log(`OPTIONAL syncgate-probe: n/a: ${noGL}`);   // run.ts lists it under "optional, not run"
+  await browser.close(); done(` (${noGL})`);
+}
+check('H0 precondition: this host gives a page the WebGL 2 context an ?xr=1 boot forces', !noGL, noGL);
+if (noGL) { await browser.close(); done(); }
 const world = await ownedWorld({ live: process.argv.slice(2).find((a) => a.startsWith('http')) ?? null });
-const { browser, page } = await launchBrowser();
 
 async function emulateParallel() {
   const { renderer } = await import('./lib/core.js');
@@ -88,41 +98,32 @@ async function oneShotIntoTarget() {
   return { deferred: s.deferred - d0, red: px[0], blue: px[2] };
 }
 
-async function run({ gateOn, emulate }) {
+async function run() {
   const pg = await page();
   const errs = [];
   pg.on('pageerror', (e) => errs.push(String(e)));
   const ev = (fn, arg) => Promise.race([pg.evaluate(fn, arg),
     new Promise((_, rej) => setTimeout(() => rej(new Error('page main thread pinned for 20 s')), 20000))]);
-  await pg.goto(`${world.origin}/?world=staging&name=gateprobe&key=${world.key}&xr=1${gateOn ? '' : '&syncgate=0'}`, { waitUntil: 'domcontentloaded', timeout: 60000 });
+  await pg.goto(`${world.origin}/?world=staging&name=gateprobe&key=${world.key}&xr=1`, { waitUntil: 'domcontentloaded', timeout: 60000 });
   await pg.waitForFunction(() => !!globalThis.__syncGate && globalThis.__ewEngineUp, null, { timeout: 60000 });
   await drawn(pg, 120);   // let the boot's own warms settle
-  if (emulate) await ev(emulateParallel);
+  await ev(emulateParallel);
   const res = await ev(addUnwarmed, MUTATE);
-  res.oneShot = emulate ? await ev(oneShotIntoTarget) : null;
+  res.oneShot = await ev(oneShotIntoTarget);
   await pg.close();
   return { ...res, errs };
 }
 
-let fatal = null;
 try {
-  const real = await run({ gateOn: true, emulate: false });
-  console.log('  real SwiftShader, gate on:', JSON.stringify(real));
-  check('census: a never-warmed variant is counted as a render-path build', real.d.renderPath >= 1, `renderPath +${real.d.renderPath}, parallel=${real.parallel}`);
-  check('inert without the extension: nothing deferred, the object draws at once', real.parallel || (real.d.deferred === 0 && real.drawnAt !== null && real.drawnAt <= 2), `parallel=${real.parallel} deferred +${real.d.deferred} drawn@${real.drawnAt}`);
-  const on = await run({ gateOn: true, emulate: true });
+  const on = await run();
   console.log('  EMULATED parallel, gate on:', JSON.stringify(on));
   check('deferred: with the extension, the render-path build goes to the poll, not linked in place', on.d.deferred >= 1, `deferred +${on.d.deferred}`);
   check('skipped: the object is NOT drawn on the frame that requested its program (three waits for the link)', on.drawnAt !== null && on.drawnAt >= 1, `first draw at frame ${on.drawnAt}`);
   check('drains: the deferred object IS drawn once linked, within a few frames', on.drawnAt !== null && on.drawnAt <= 30, `drawn at frame ${on.drawnAt} (${on.waitedMs} ms)`);
   check('frame: requesting the new pipeline on the render path took < 100 ms', on.reqMs !== null && on.reqMs < 100, `${on.reqMs?.toFixed?.(1)} ms`);
   check('one-shot: a cold render into a target is NOT deferred and draws on its one call', on.oneShot && on.oneShot.deferred === 0 && on.oneShot.red > 150 && on.oneShot.blue > 200, JSON.stringify(on.oneShot));
-  check('no page errors (real + emulated)', real.errs.length + on.errs.length === 0, [...real.errs, ...on.errs].slice(0, 2).join(' | ') || 'none');
-  const off = await run({ gateOn: false, emulate: true });
-  console.log('  EMULATED parallel, ?syncgate=0:', JSON.stringify(off));
-  check('?syncgate=0 defers nothing even with the extension (three links in place, as upstream)', off.d.deferred === 0 && off.totals.deferred === 0, `deferred +${off.d.deferred}, total ${off.totals.deferred}`);
-  check('?syncgate=0: the object draws on its first frame', off.drawnAt !== null && off.drawnAt <= 2, `drawn at frame ${off.drawnAt}`);
-} catch (e) { fatal = e; check('probe ran to completion', false, String(e).slice(0, 300)); }
+  check('no page errors', on.errs.length === 0, on.errs.slice(0, 2).join(' | ') || 'none');
+} catch (e) { check('probe ran to completion', false, String(e).slice(0, 300)); }
 finally {
   await browser.close();
   await world.close();

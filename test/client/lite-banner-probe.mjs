@@ -8,11 +8,15 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { launchBrowser, ownedWorld } from '../harness/probe-harness.mjs';
 import { helloOf } from '../../shared/protocol/hello.js';
+import { tryUntil } from '../gate/wait.ts';
 const world = await ownedWorld({ live: process.argv[2] || null, worlds: ['busy'] });   // the server founds nothing on join (H3)
 const O = world.origin, K = encodeURIComponent(world.key);
 const SHOT = process.env.SHOT ?? join(tmpdir(), 'lite-banner.png');
 let fail = 0; const ok = (n, c, d = '') => { if (!c) fail++; console.log(`  ${c ? '✓' : '✗'} ${n}${d ? ' — ' + d : ''}`); };
-const { browser: b } = await launchBrowser();
+// Windows: windows-latest gives a page no WebGL 2, so the full client boots on WebGPU there (#447 moves this into launchBrowser)
+const { browser: b } = await launchBrowser({ args: process.platform === 'win32' ? ['--enable-unsafe-webgpu'] : [] });
+// two painted frames: a layout that follows a resize or a ResizeObserver has run
+const frames = (p) => p.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
 try {
   // chat lines sent before the phone joins: the server replays none (server.ts recentChat: []), so the card's place is a layout fact, not a replay survivor
   const ws = new WebSocket(O.replace('http', 'ws') + '/ws?name=talker');
@@ -20,8 +24,9 @@ try {
     ws.onerror = () => { clearTimeout(t); j(new Error(`websocket to ${O} failed`)); };
     ws.onopen = () => ws.send(JSON.stringify({ type: 'join', hello: helloOf(), world: 'busy', id: 'talker', token: world.key, replica: true }));
     ws.onmessage = e => { if (JSON.parse(e.data).type === 'snapshot') { clearTimeout(t); r(); } }; });
+  const said = new Set(); ws.onmessage = (e) => { const m = JSON.parse(e.data); if (m.type === 'reply') said.add(m.id); };
   for (let i = 0; i < 40; i++) ws.send(JSON.stringify({ type: 'request', id: `s${i}`, verb: 'say', args: { text: `chatter line ${i}` } }));
-  await new Promise(r => setTimeout(r, 800)); ws.close();
+  await tryUntil('the server answered all 40 lines', () => said.size >= 40, { ms: 10000 }); ws.close();
   const PHONE = { viewport: { width: 360, height: 700 }, isMobile: true, hasTouch: true, deviceScaleFactor: 2,
     userAgent: 'Mozilla/5.0 (Linux; Android 14; Pixel 4a) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Mobile Safari/537.36' };
   const DESK = { viewport: { width: 1100, height: 700 },
@@ -37,7 +42,7 @@ try {
     if (seed) await p.addInitScript(() => { if (sessionStorage.getItem('probe-seeded')) return; sessionStorage.setItem('probe-seeded', '1'); localStorage.setItem('ew-boot-attempt:busy', String(Date.now() - 5000)); })   /* ONE death, not one per navigation */;
     await p.goto(`${O}/?world=busy&name=${label}&key=${K}${q}`);
     await p.waitForFunction(() => globalThis.__ewLite !== undefined && document.querySelector('#lite-action-host #hud'), null, { timeout: 30000 });
-    await p.waitForTimeout(2500);
+    await tryUntil('the lite card is up', () => p.evaluate(() => !!document.getElementById('lite-banner')), { ms: 10000 }); await frames(p);
     const r = await p.evaluate(() => { const bn = document.getElementById('lite-banner'); const rc = bn?.getBoundingClientRect();
       return { lite: globalThis.__ewLite, why: globalThis.__ewLiteWhy, banner: bn?.textContent ?? null, onScreen: !!rc && rc.top >= 0 && rc.bottom <= innerHeight && rc.width > 0,
         clearOfActions: (() => { const e = document.getElementById('lite-action-host')?.getBoundingClientRect(); return !bn || !e || rc.top >= e.bottom; })(),
@@ -80,7 +85,7 @@ try {
     const ctx = await b.newContext(PHONE); const p = await ctx.newPage(); const errs = []; p.on('pageerror', e => errs.push(e.message));
     await p.goto(`${O}/?world=busy&name=freshphone&key=${K}`);
     await p.waitForFunction(() => globalThis.__ewLite !== undefined && document.querySelector('#lite-action-host #hud'), null, { timeout: 30000 });
-    await p.waitForTimeout(1500);
+    await tryUntil('the lite card is up', () => p.evaluate(() => !!document.getElementById('lite-banner')), { ms: 10000 }); await frames(p);
     const f = await p.evaluate(() => ({ lite: globalThis.__ewLite, why: globalThis.__ewLiteWhy, banner: document.getElementById('lite-banner')?.textContent ?? '' }));
     ok('a fresh phone starts in lite (why=phone), and the card says why: on a phone', f.lite === true && f.why === 'phone' && /You're on a phone/.test(f.banner), JSON.stringify(f));
     const E = await p.evaluate(() => { const row = document.querySelector('#lite-action-host .lite-actions'); const t = [...row.querySelectorAll('.lite-action')].map((b) => b.getBoundingClientRect());
@@ -119,7 +124,7 @@ try {
 
   ({ p, ctx, r, errs } = await run('asked', '&lite=1', false, DESK));
   { // a WIDE desktop window: lite keeps to a centred column; tiles stay tiles, packed against the ∃
-    await p.setViewportSize({ width: 2000, height: 1000 }); await p.waitForTimeout(400);
+    await p.setViewportSize({ width: 2000, height: 1000 }); await tryUntil('the page is 2000 wide', () => p.evaluate(() => innerWidth === 2000), { ms: 5000 }); await frames(p);
     const W = await p.evaluate(() => { const R = (q) => document.querySelector(q)?.getBoundingClientRect(); const t = [...document.querySelectorAll('.lite-action')].map((b) => b.getBoundingClientRect());
       const card = R('#lite-banner'), chat = R('.frame.chat-frame'), hud = R('#hud');
       return { tileMax: Math.round(Math.max(...t.map((r) => r.width))), packed: t.length > 0 && t[0].left - hud.right < 20 && t.every((r, i) => !i || r.left - t[i - 1].right < 12),
@@ -137,8 +142,7 @@ try {
   await p.evaluate(() => { globalThis.__roOff = 0; const d = ResizeObserver.prototype.disconnect; ResizeObserver.prototype.disconnect = function () { globalThis.__roOff++; return d.call(this); }; });
   await p.locator('#lite-banner .cn-ok').click();
   ok('got it dismisses it', await p.evaluate(() => !document.getElementById('lite-banner')));
-  await p.waitForTimeout(200);
-  ok('…and the chat grows flush up to the bar', await p.evaluate(() => Math.abs(document.querySelector('.frame.chat-frame').getBoundingClientRect().top - document.getElementById('lite-action-host').getBoundingClientRect().bottom) <= 1));
+  ok('…and the chat grows flush up to the bar', !!(await tryUntil('the chat reaches the bar', () => p.evaluate(() => Math.abs(document.querySelector('.frame.chat-frame').getBoundingClientRect().top - document.getElementById('lite-action-host').getBoundingClientRect().bottom) <= 1), { ms: 3000 })));
   ok('…and stops following the action row (its ResizeObserver disconnects)', await p.evaluate(() => globalThis.__roOff === 1)); await ctx.close();
 
   { // a DESKTOP whose last boot died: full client, plus a pill offering the light version
@@ -156,7 +160,7 @@ try {
       await p.screenshot({ path: SHOT.replace('.png', '-desktop-retry.png') });
     }
     // the ∃ menu offers the light version, behind a centred confirmation (owner, 10-01)
-    await p.keyboard.press('Escape'); await p.waitForTimeout(200);
+    await p.keyboard.press('Escape'); await tryUntil('the pill popover folds', () => p.evaluate(() => document.getElementById('stpop')?.hidden !== false), { ms: 3000 });
     // reopen the REAL menu deterministically (round-3 review: a pointer that left the menu arms ui-menu.js's 450 ms mouse-away
     // close; a row that still looked visible skipped the reopen and the timer shut the menu under the click). The pointer
     // goes onto the ∃ first, which disarms that timer; the ∃ is clicked only if the menu is actually hidden (a click on an
@@ -170,15 +174,15 @@ try {
     await p.locator('#emenu .mrow[data-item=lite]').click();
     const C = await p.evaluate(() => { const c = document.querySelector('#confirm-center .cc-card')?.getBoundingClientRect(); return c && { cx: Math.round((c.left + c.right) / 2 - innerWidth / 2), cy: Math.round((c.top + c.bottom) / 2 - innerHeight / 2), ok: document.querySelector('#confirm-center .cc-ok').textContent, focus: document.activeElement?.className }; });
     ok('…asks first, in the middle of the screen, Switch focused', !!C && Math.abs(C.cx) <= 2 && Math.abs(C.cy) <= 2 && C.ok === 'Switch' && C.focus === 'cc-ok', JSON.stringify(C));
-    await p.keyboard.press('Escape'); await p.waitForTimeout(300);
+    await p.keyboard.press('Escape'); await tryUntil('the dialog closes', () => p.evaluate(() => !document.getElementById('confirm-center')), { ms: 3000 }); await frames(p);
     ok('…Esc says no: the dialog closes and nothing navigates', await p.evaluate(() => !document.getElementById('confirm-center') && !/lite=1/.test(location.search)));
     // a waterfall row's tooltip sits BESIDE the menus, never over the rows below it (owner, 10-01)
-    await menuRow(); await p.locator('#emenu .mrow[data-item=save]').hover(); await p.waitForTimeout(800);
+    await menuRow(); await p.locator('#emenu .mrow[data-item=save]').hover(); await tryUntil('the row\'s tooltip shows', () => p.evaluate(() => document.getElementById('tipchip')?.classList.contains('show')), { ms: 5000 });
     const T = await p.evaluate(() => { const t = document.getElementById('tipchip'), m = document.getElementById('emenu').getBoundingClientRect(), r = document.querySelector('#emenu .mrow[data-item=save]').getBoundingClientRect(), tr = t.getBoundingClientRect();
       return { show: t.classList.contains('show'), clear: tr.left >= m.right || tr.right <= m.left, level: Math.abs((tr.top + tr.bottom) / 2 - (r.top + r.bottom) / 2) <= 2 || tr.top <= 6 /* the top row's tall tip is held on screen */, tipTop: Math.round(tr.top) }; });
     ok('∃ menu: a row\'s tooltip shows beside the menu, level with its row, off the rows', T.show && T.clear && T.level, JSON.stringify(T));
-    await p.mouse.move(5, 600); await p.waitForTimeout(300);
-    ok('…and goes when the pointer leaves the row', await p.evaluate(() => !document.getElementById('tipchip').classList.contains('show')));
+    await p.mouse.move(5, 600);
+    ok('…and goes when the pointer leaves the row', !!(await tryUntil('the tooltip goes', () => p.evaluate(() => !document.getElementById('tipchip').classList.contains('show')), { ms: 3000 })));
     ok('the bar at the bottom wears the lantern (the Panels row\'s icon, R 10-08), not the ∃ or the old lighthouse', await p.evaluate(() => { const g = document.querySelector('#lantern-pill .lp-glyph')?.innerHTML ?? ''; return /M72,84V74/.test(g) && !/M208,80/.test(g) && !/M4\.675 3/.test(g); }));
     // Enter on the FOCUSED cancel button cancels (review #212: Enter used to mean yes whatever had focus); Tab stays in the card
     ok('…the menu reopens for the next press', await menuRow()); await p.locator('#emenu .mrow[data-item=lite]').click();
@@ -187,7 +191,7 @@ try {
     await p.keyboard.press('Tab');
     const backOk = await p.evaluate(() => document.activeElement?.classList.contains('cc-ok'));
     await p.keyboard.press('Tab'); await p.waitForSelector('#confirm-center[data-armed]', { timeout: 5000 });   // no key counts in the card's first moment (confirmcenter.js ARM_MS)
-    await p.keyboard.press('Enter'); await p.waitForTimeout(500);
+    await p.keyboard.press('Enter'); await tryUntil('the dialog closes', () => p.evaluate(() => !document.getElementById('confirm-center')), { ms: 3000 }); await frames(p);
     ok('confirm: Tab cycles OK ↔ Cancel inside the card; Enter on Cancel cancels', onNo && backOk && await p.evaluate(() => !document.getElementById('confirm-center') && globalThis.__ewLite === false));
     ok('…and again before the final Switch', await menuRow()); await p.locator('#emenu .mrow[data-item=lite]').click();
     ok('…Switch lands in the lite client and REMEMBERS it (ew-lite=1), address clean', await landedAfter(p, true, async () => { await p.waitForSelector('#confirm-center[data-armed]', { timeout: 5000 }); await p.locator('#confirm-center .cc-ok').click(); }) && await p.evaluate(() => localStorage.getItem('ew-lite') === '1'));

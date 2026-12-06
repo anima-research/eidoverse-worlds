@@ -165,7 +165,8 @@ function makePage(C, S, { targetId, browserContextId, metrics, ctxRoutes = [] })
     else if (m.method === 'Fetch.requestPaused') {
       const url = p.request.url, done = { v: false };
       const route = {
-        request: () => ({ url: () => url, method: () => p.request.method }),
+        // headers() as playwright's: lower-cased names (library-badge-probe reads the rebuild's Authorization off it)
+        request: () => ({ url: () => url, method: () => p.request.method, headers: () => Object.fromEntries(Object.entries(p.request.headers ?? {}).map(([k, v]) => [k.toLowerCase(), v])) }),
         fulfill: ({ status = 200, body = '', contentType = 'text/plain', headers = {} } = {}) => { done.v = true; const b = Buffer.isBuffer(body) ? body : Buffer.from(body); return send('Fetch.fulfillRequest', { requestId: p.requestId, responseCode: status, responseHeaders: [{ name: 'content-type', value: contentType }, ...Object.entries(headers).map(([name, value]) => ({ name, value: String(value) }))], body: b.toString('base64') }); },
         continue: () => { done.v = true; return send('Fetch.continueRequest', { requestId: p.requestId }); },
         abort: () => { done.v = true; return send('Fetch.failRequest', { requestId: p.requestId, errorReason: 'Failed' }); },

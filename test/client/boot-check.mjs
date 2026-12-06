@@ -18,6 +18,7 @@
 // The child runs with SKIP_OPT_SWEEP=1. Without the library (LIBRARY_DIR absent) it arrives by the failed-body path
 // and SAYS SO on its ok line; still a terminal boot.
 import { launchBrowser, ownedWorld } from '../harness/probe-harness.mjs';
+import { tryUntil } from '../gate/wait.ts';
 
 const LIVE = process.argv[2];                 // explicit live-deployment mode
 const KEY = process.env.JOIN_KEY || 'dev';
@@ -38,7 +39,8 @@ let resized = '';
 let barOpened = '';
 let close = async () => {};
 try {
-  ({ page, close } = await launchBrowser());
+  // Windows: windows-latest gives a page no WebGL 2, so the client boots on WebGPU there (#447 moves this into launchBrowser)
+  ({ page, close } = await launchBrowser({ args: process.platform === 'win32' ? ['--enable-unsafe-webgpu'] : [] }));
   const pg = await page();
   // BOOT_CHECK_CLOUDS_OFF=1: the sky guard, before any module reads localStorage (sky.js): a cloudy sky bakes on the CPU
   // in headless Chromium and has frozen a small host
@@ -99,13 +101,12 @@ try {
                    right: Math.round(r.right), bottom: Math.round(r.bottom) }; }) };
   });
   const t0 = Date.now(); let s = await state(), ready = null, raysSeen = false;
-  while (Date.now() - t0 < BOOT_MAX_MS) {
+  await tryUntil('the boot finishes: a ready line and the splash gone', async () => {
     ready = logs.find((l) => /^\[boot\] ready in \d+ms \((\w+)\)/.test(l)) ?? null;
     s = await state();
     if (s.raysHandle) raysSeen = true;
-    if (ready && s.splashGone && s.splashDisplay === 'none') break;
-    await new Promise(r => setTimeout(r, 250));
-  }
+    return ready && s.splashGone && s.splashDisplay === 'none';
+  }, { ms: BOOT_MAX_MS, step: 250 });
   const reason = ready ? ready.match(/\((\w+)\)/)[1] : null;
   const elapsed = Date.now() - t0;
   if (errs.length) { fail('page errors:\n  ' + errs.slice(0, 4).join('\n  ')); }
@@ -153,20 +154,17 @@ try {
   checkGeometry(s, `boot ${s.vw}x${s.vh}`);
 
   // at phone widths fitsDefaults() hides the bar, so tap the dock as a user would; tilesSized rides the ok line so an
-  // empty measurement can't pass (a bar the dock can't open skips the measurement, silently)
-  const opened = await pg.evaluate(async () => {
-    // TOGGLE, not open: at a wide viewport the bar is ALREADY open, so only click when it's hidden
-    const isOpen = () => [...document.querySelectorAll('.frame')]
-      .some((f) => /action bar/i.test(f.querySelector('.fr-title')?.textContent || '')
-                && getComputedStyle(f).display !== 'none');
-    if (isOpen()) return 'already open';
-    const btn = [...document.querySelectorAll('#dock button')]
-      .find((b) => /action bar/i.test(b.title || b.getAttribute('aria-label') || ''));
-    if (!btn) return 'no action bar dock button';
-    btn.click();
-    await new Promise((r) => setTimeout(r, 900));
-    return isOpen() ? 'opened' : 'click did not open it';
-  });
+  // empty measurement can't pass. The bar's rail button is found by what it toggles (the rail titles it 'Actions' now;
+  // a title match on /action bar/ found nothing, and the phone branch skipped silently), and a missing one FAILS.
+  // TOGGLE, not open: at a wide viewport the bar is ALREADY open, so only click when it's hidden
+  const barOpen = () => pg.evaluate(() => { const f = document.querySelector('.frame[data-frame="actions"]'); return !!f && getComputedStyle(f).display !== 'none'; });
+  let opened = 'already open';
+  if (!(await barOpen())) {
+    const clicked = await pg.evaluate(() => { const b = document.querySelector('#dock button[data-toggles="actions"]'); if (!b) return false; b.click(); return true; });
+    if (!clicked) fail('the action bar is closed and the rail has no button for it (#dock button[data-toggles="actions"])');
+    opened = (await tryUntil('the action bar opens from the rail', barOpen, { ms: 5000 })) ? 'opened' : 'click did not open it';
+  }
+  if (opened !== 'opened' && opened !== 'already open') fail(`the action bar's rail button ${opened}`);
   if (opened === 'opened' || opened === 'already open') {
     const s3 = await state();
     if (!s3.tilesSized) { fail(`the action bar was opened from the dock but no tile has a size (tilesInDom=${s3.tilesInDom}) — the B2 hit-test would measure nothing`); }
@@ -199,19 +197,47 @@ try {
     if (s.raysHandle) { fail('the rays worker handle is still advertised after boot (stopRays did not release it)'); }
     rays = s.raysAck ? 'rays acked+released (worker-originated)' : 'rays nogl fallback (worker declined, canvas hidden)'; }
   else rays = 'rays DORMANT (no .sp-rays canvas at this rung)';
+  // the baked sky dome centres on the camera's WORLD position (sky_baked.js updateBakedDome), not camera.position: in XR
+  // the camera is a child of the rig (xr.js rig.add(camera)), so its own position is the head's offset inside the rig
+  // (ported from camera-world-probe, 12-06; its residency rows went to realized-lifecycle-test). The camera is parented
+  // to a rig 360 m out, the dome updated once, and everything put back. A clouded boot (the default) bakes a dome on
+  // Linux and macOS; a host that baked none says so on the ok line (Windows' WebGPU boot), unless BOOT_CHECK_CLOUDS_OFF.
+  let dome = '';
+  if (!LIVE) {
+    const mustBake = process.platform !== 'win32' && process.env.BOOT_CHECK_CLOUDS_OFF !== '1' && !/(^|&)xr=1(&|$)/.test(QUERY);
+    // the bake runs after arrival (a clouded sky on the CPU here): the dome is waited for, up to a minute where it must come
+    await tryUntil('the baked sky dome is up', () => pg.evaluate(async () => (await import('/lib/sky/sky_baked.js')).bakedActive()), { ms: mustBake ? 60000 : 5000, step: 500 });
+    const d = await pg.evaluate(async () => {
+      const { THREE, scene, camera } = await import('/lib/core.js');
+      const S = await import('/lib/sky/sky_baked.js');
+      if (!S.bakedActive()) return null;
+      const home = camera.parent, p = camera.position.clone();
+      const rig = new THREE.Group(); rig.position.set(200, 0, -300); scene.add(rig);
+      rig.add(camera); camera.position.set(0, 1.6, 0); rig.updateMatrixWorld(true);
+      S.updateBakedDome();
+      let at = null; scene.traverse((o) => { if (o.userData?.odTag === 'sky' && o.isMesh && !at) at = [+o.position.x.toFixed(1), +o.position.z.toFixed(1)]; });
+      rig.remove(camera); if (home) home.add(camera); scene.remove(rig);
+      camera.position.copy(p); camera.updateMatrixWorld(true); S.updateBakedDome();
+      return at ?? 'no dome mesh';
+    });
+    if (d === null && mustBake) fail('no baked sky dome after a clouded boot: the dome-follows-the-rig row has nothing to measure');
+    if (d !== null && !(Array.isArray(d) && Math.abs(d[0] - 200) < 1 && Math.abs(d[1] + 300) < 1)) fail(`the baked dome does not centre on a camera parented 360 m out in a rig (world XZ 200,-300): ${JSON.stringify(d)}`);
+    dome = d === null ? ' · no baked dome this boot (dome row not run)' : ' · the baked dome follows the camera in a rig';
+  }
   // containment is per-frame but arrangement global, so a wide boot narrowed live can overlap; fitsDefaults() re-fires on resize
   if (RESIZE_TO) {
     const m = /^(\d+)x(\d+)$/.exec(RESIZE_TO);
     if (!m) fail(`BOOT_CHECK_RESIZE_TO="${RESIZE_TO}" is not WxH`);
     await pg.setViewportSize({ width: +m[1], height: +m[2] });
-    // the rule runs on the resize event and repaints: settle before measuring
-    await new Promise(r => setTimeout(r, 1200));
+    // the rule runs on the resize event and repaints: measure once the page reports the new size and two frames have run
+    await tryUntil('the page reports the new size', () => pg.evaluate(([w, h]) => innerWidth === w && innerHeight === h, [+m[1], +m[2]]), { ms: 5000 });
+    await pg.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
     const s2 = await state();
     if (s2.vw !== +m[1] || s2.vh !== +m[2]) fail(`asked for ${RESIZE_TO} but the page reports ${s2.vw}x${s2.vh}`);
     checkGeometry(s2, `after live resize ${s.vw}x${s.vh} -> ${s2.vw}x${s2.vh}`);
     resized = ` · live resize -> ${s2.vw}x${s2.vh}: ${(s2.rects ?? []).length} frame(s) open, geometry clean`;
   }
-  console.log(`ok — client boots AND arrives [viewport ${s.vw}x${s.vh}]: ${ready} after ${elapsed}ms, ${s.panels} panels, splash gone, ${rays}, backend=${s.backend} xr.enabled=${s.xrEnabled} tolerance=${s.tolerance} xrShadowPatch=${s.xrShadow}${QUERY ? ` query=${QUERY}` : ''} — decisions asserted, no page errors, ${body}${ABORT_VRM ? ' [body requests ABORTED]' : ''}${LIVE ? ' (live deployment)' : ' (owned child)'}${resized}${barOpened}`);
+  console.log(`ok — client boots AND arrives [viewport ${s.vw}x${s.vh}]: ${ready} after ${elapsed}ms, ${s.panels} panels, splash gone, ${rays}, backend=${s.backend} xr.enabled=${s.xrEnabled} tolerance=${s.tolerance} xrShadowPatch=${s.xrShadow}${QUERY ? ` query=${QUERY}` : ''} — decisions asserted, no page errors, ${body}${ABORT_VRM ? ' [body requests ABORTED]' : ''}${LIVE ? ' (live deployment)' : ' (owned child)'}${resized}${barOpened}${dome}`);
 } catch (e) {
   console.log(`FAIL — ${e instanceof Fail ? e.message : (e?.stack ?? e)}`);
   process.exitCode = 1;
