@@ -176,7 +176,7 @@ try {
       if (fileIncludes(join(WORLDS_DIR, name, "world.jsonl"), '"script:')) { getWorld(name); woken++; }
     } catch (err) { console.error(`[boot] world ${name} peek failed`, err); }
   }
-  if (woken) console.log(`[boot] ${woken} scripted world(s) woken — their scripts run without visitors`);
+  if (woken) console.log(`[boot] ${woken} scripted world(s) woken — their scripts run with no one in the world`);
 } catch (err) { console.error("[boot] world sweep failed", err); }
 try { const notice = bootNotice(WORLDS_DIR); if (notice) console.log(notice); } catch (err) { console.error("[boot] old-world notice failed", err); }
 try { await warmIndex((n) => worlds.has(n)); } catch (err) { console.error("[boot] access index failed", err); }
@@ -426,7 +426,7 @@ function rightsFor(w: World, c: Client) {
   const op = isOperator(c.account);
   const wc = (w.log.live.state().entities?.["@world"]?.c ?? {}) as Record<string, any>;
   const open = !Object.entries(wc).some(([k, v]) => k.startsWith("roles:") && isOwner(v));
-  if (!c.actorId) return { role: "member", roleName: "Member", rank: 0, permissions: [] as string[], gen: op, fly: op, open };
+  if (!c.actorId) return { role: "basic", roleName: "Basic", rank: 0, permissions: [] as string[], gen: op, fly: op, open };
   const e = w.log.rightsOf(c.actorId); const m = w.log.mutedHere(c.actorId);
   return { role: e.role, roleName: e.name, rank: e.rank, permissions: e.permissions, ...(c.anonymous ? { guest: true } : {}), gen: op || e.permissions.includes("generate"), fly: op || e.permissions.includes("fly"), open,
     ...(m ? { muted: { channels: m.channels, until: m.until } } : {}) };

@@ -41,7 +41,7 @@
 //   CL7  the splash's words for each claim (client/lib/ui/upgradeview.js claimWords): ownerless, owner by account, owner by name
 //   CL5  claimed: an ownerless world's locks (a v1 lock and a guard) are lifted by a regular, who is builder (no lockout)
 //   CL8-10 …a who: builder gate admits a regular, a regular's lock is lifted by another, moderation stays refused
-//   CL11 the translation writes no imported:ownerless: a builder granted after the claim, once the owner leaves, reads member
+//   CL11 the translation writes no imported:ownerless: a builder granted after the claim, once the owner leaves, reads basic
 //   CL6  …and operator-repair set of another owner keeps builder's generate (the translation's role-defs), in one write
 //   UW1  the splash says "nothing was changed" only for the CLI's own refusal; any other failure's outcome is unknown
 //   GI1  the dry-run report lists the things still guarded at the end (guards.ids, sorted, new-world ids); GI2 the in-place apply's notice names five and how many more (translation.json keeps all); GI3 five or fewer, all
@@ -290,8 +290,8 @@ const commonsShape: [string, string, any][] = [["world", "grant", { id: "antra",
   const lifted = "imported:ownerless" in wc();   // @30 wrote it; @31 doesn't
   const k = request(w, opal, "set", { id: "@world", component: "keep-owner", value: false }), g = request(w, opal, "set", { id: "@world", component: `roles:${xid}`, value: { role: "builder" } });
   const asOwner = R.roleIdOf(wc(), xid), leave = request(w, opal, "delete", { id: "@world", component: `roles:${opal}` });
-  row("CL11", () => ok(u.up.code === 0 && !lifted && k?.ok && g?.ok && asOwner === "builder" && leave?.ok && !Object.keys(wc()).some((c) => c.startsWith("roles:") && R.isOwner(wc()[c])) && R.roleIdOf(wc(), xid) === "member" && R.roleIdOf(wc(), "u-newcomer000000000000") === "member",
-    "CL11 claimed: the translation carries no imported:ownerless; a builder the owner granted, once the owner leaves (keep-owner false), reads member again, newcomers too", { code: u.up.code, lifted, k: k?.refused, g: g?.refused, asOwner, leave: leave?.refused, now: R.roleIdOf(wc(), xid) })); }
+  row("CL11", () => ok(u.up.code === 0 && !lifted && k?.ok && g?.ok && asOwner === "builder" && leave?.ok && !Object.keys(wc()).some((c) => c.startsWith("roles:") && R.isOwner(wc()[c])) && R.roleIdOf(wc(), xid) === "basic" && R.roleIdOf(wc(), "u-newcomer000000000000") === "basic",
+    "CL11 claimed: the translation carries no imported:ownerless; a builder the owner granted, once the owner leaves (keep-owner false), reads basic again, newcomers too", { code: u.up.code, lifted, k: k?.refused, g: g?.refused, asOwner, leave: leave?.refused, now: R.roleIdOf(wc(), xid) })); }
 
 // ================= GI: the owners are told which things were guarded (#394 bot 5) =================
 // A former guard is lock {rank: builder} after the translation, the same as a v1 lock, so the new world can't say which they

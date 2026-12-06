@@ -34,11 +34,13 @@ function valueCheck(s, { id, comp, value: v }, { carry = false, now = null } = {
       !isIdentity(comp.slice(6)) ? "whois {name} finds a person's identity; then set roles:<identity>" : "whois {name} finds the identity behind a person's name; a person whose identity this server doesn't know has to join or sign in on this server first, and until then this set is refused again", { didYouMean: guess(comp.slice(6), Object.keys(s.entities["@world"]?.c ?? {}).filter((k) => k.startsWith("roles:")).map((k) => k.slice(6))) });
   const nums = (a, n, lim = 1e5) => Array.isArray(a) && a.length === n && a.every((x) => typeof x === "number" && Math.abs(x) <= lim);
   const wcS = s.entities["@world"]?.c ?? {}; const roleIds = () => R.rolesOf(wcS).map((r) => r.id);
-  if (id === "@world" && comp === "default-role" && (R.isOwner(v) || !R.roleDef(wcS, v?.role)))
+  /** A role id a write may name here: an old name (member) still reads, but is never written again (roles.js canonRole). */
+  const roleHere = (x) => R.isRoleId(x) && R.roleDef(wcS, x);
+  if (id === "@world" && comp === "default-role" && (R.isOwner(v) || !roleHere(v?.role)))
     refuse("shape", `${at}.role must be a role here other than owner (${roleIds().filter((x) => x !== "owner").join(", ")}; got ${JSON.stringify(v?.role)})${R.renamedRole(wcS, v?.role)}`, "an owner is named by identity: set {id: '@world', component: 'roles:<them>', value: {role: 'owner'}}");
-  if (id === "@world" && comp === "default-role" && v?.guests !== undefined && (v.guests === "owner" || !R.roleDef(wcS, v.guests) || (R.GUESTS_AT_MOST_DEFAULT && R.rankOfRole(wcS, v.guests) > R.rankOfRole(wcS, v.role))))
+  if (id === "@world" && comp === "default-role" && v?.guests !== undefined && (v.guests === "owner" || !roleHere(v.guests) || (R.GUESTS_AT_MOST_DEFAULT && R.rankOfRole(wcS, v.guests) > R.rankOfRole(wcS, v.role))))
     refuse("shape", `${at}.guests must be a role here at or below role (guests never get more than everyone else; got ${JSON.stringify(v.guests)} with role ${JSON.stringify(v.role)})${R.renamedRole(wcS, v.guests)}`, "to let people without an account build here: {role: 'builder', guests: 'builder'}");
-  if (id === "@world" && comp.startsWith("roles:") && (!obj || !R.roleDef(wcS, v.role)))
+  if (id === "@world" && comp.startsWith("roles:") && (!obj || !roleHere(v.role)))
     refuse("shape", `${at}.role must be a role here (${roleIds().join(", ")}; got ${JSON.stringify(v?.role)})${R.renamedRole(wcS, v?.role)}`, "role-defs (the owner) defines custom roles", { didYouMean: guess(String(v?.role), roleIds()) });
   if (id === "@world" && comp.startsWith("roles:") && obj) {
     for (const k of Object.keys(v)) if (!["role", "can", "note", "until"].includes(k)) refuse("schema", `${at}: unknown key '${k}'`, "roles:<id> is {role, can?, note?, until?}", { didYouMean: guessKey(k, ["role", "can", "note", "until"]) });
@@ -59,9 +61,9 @@ function valueCheck(s, { id, comp, value: v }, { carry = false, now = null } = {
   if (id === "@world" && comp === "access" && obj && v.soft !== undefined && v.max !== undefined && v.soft > v.max) refuse("bounds", `${at}.soft (${v.soft}) can't be above max (${v.max})`, "soft is the recommended capacity; max is the hard one");
   const whoOk = (x, where) => { if (carry || x === undefined) return;
     const fix = "who may: a role name (that rank or above), {permission: '<name>'} (anyone holding it), or {roles: ['<id>', …]} (exactly those)";
-    if (typeof x === "string") { if (!R.roleDef(wcS, x)) refuse("shape", `${where}.who must be a role here (${roleIds().join(", ")}; got ${JSON.stringify(x)})`, fix, { didYouMean: guess(String(x), roleIds()) }); return; }
-    if (!R.isWhoValue(x)) refuse("shape", `${where}.who must be a role name, {permission: one of ${R.PERMISSION_NAMES.join(", ")}}, or {roles: 1–16 role ids} (got ${JSON.stringify(x)})`, fix);
-    for (const r of x.roles ?? []) if (!R.roleDef(wcS, r)) refuse("shape", `${where}.who names ${JSON.stringify(r)}, which isn't a role here (${roleIds().join(", ")})`, fix, { didYouMean: guess(String(r), roleIds()) }); };
+    if (typeof x === "string") { if (!roleHere(x)) refuse("shape", `${where}.who must be a role here (${roleIds().join(", ")}; got ${JSON.stringify(x)})${R.renamedRole(wcS, x)}`, fix, { didYouMean: guess(String(x), roleIds()) }); return; }
+    if (!R.isWhoValue(x)) refuse("shape", `${where}.who must be a role name, {permission: one of ${R.PERMISSION_NAMES.join(", ")}}, or {roles: 1–16 role ids} (got ${JSON.stringify(x)})${Array.isArray(x?.roles) ? x.roles.map((r) => R.renamedRole(wcS, r)).join("") : ""}`, fix);
+    for (const r of x.roles ?? []) if (!roleHere(r)) refuse("shape", `${where}.who names ${JSON.stringify(r)}, which isn't a role here (${roleIds().join(", ")})${R.renamedRole(wcS, r)}`, fix, { didYouMean: guess(String(r), roleIds()) }); };
   if (comp === "physics" && obj) whoOk(v.who, at);
   if (comp === "grabbable" && obj) whoOk(v.who, at);
   if (comp === "reactions" && obj) for (const [act, h] of Object.entries(v)) if (h && typeof h === "object") whoOk(h.who, `${at}.${act}`);

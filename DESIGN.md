@@ -105,7 +105,7 @@ The registry holds about fifty components. The building blocks most behaviour is
   presence, not a log entry. **Invariant: any
   transition back to rest stamps absolute state into the log** — the log
   stays self-sufficient, never dependent on reconstructing a live motion.
-- **`use`** — the universal interact, open to visitors: a *request*, kept
+- **`use`** — the universal interact, open to the basic role: a *request*, kept
   in the log as a `request` entry, whose *effects* are the change entries it caused.
 - **`reactions`** — the data half of interaction: an entity's component
   maps use-actions to handlers (`toggle`, `set`, `play`, `reset`, `impulse`,
@@ -248,7 +248,7 @@ replays, folds and audits like anything else. `roles:<identity>` gives one
 person a role (plus optional per-person exceptions, a note, an end time);
 `default-role` is what everyone without their own entry holds; guests (no
 account) get its `guests` role if it names one (never above the default role),
-else member (`shared/protocol/roles.js` `guestRoleOf`). Enforcement is the authority's one gate, `admit`, keyed on which
+else the basic role (`shared/protocol/roles.js` `guestRoleOf`). Enforcement is the authority's one gate, `admit`, keyed on which
 components a request would change, never on the request's name, so no path
 (a tool, a `use` handler, an undo, a script) can walk round it.
 
@@ -256,22 +256,26 @@ A role is a rank plus a set of permissions from one closed list (build,
 editOthers, editWorld, generate, fly, scripts, pauseScripts, mute, kick, ban,
 grantRoles, readChat; `shared/protocol/roles.js`). The built-ins:
 
-- **member** (rank 0): be here, talk, gesture, use things, sit, carry what a
+- **basic** (rank 0): be here, talk, gesture, use things, sit, carry what a
   thing's `grabbable.who` allows.
 - **builder** (100): + build, edit others' things, scripts.
 - **moderator** (200): + pause scripts, mute, kick, ban, give roles below
   their own.
 - **owner** (255): everything, including the world's settings.
 
-An owner can define custom roles at any free rank in between. Giving a
+An owner can define custom roles at any free rank in between, and can give
+any role but owner a display name of the world's own (`role-defs.<id>.name`:
+campers, crew); the stored id stays the same. Giving a
 role only ever hands out ranks below your own and permissions you hold.
 Banned, muted and kicked are states outside the ladder, not ranks.
 
-**Guests** (no account) are a separate axis: they hold `default-role.guests`
-(member unless the world says otherwise), never above the newcomer role.
+**Guests** (no account) and **members** (an account) are a separate axis,
+never a role: `guest` and `member` can't be role ids. A guest holds
+`default-role.guests` (the basic role unless the world says otherwise), never
+above the newcomer role.
 
 **Defaults:** a world's founder is its owner; a new world's newcomer role is
-builder; a world with no owner left gives nobody more than member, and
+builder; a world with no owner left gives nobody more than the basic role, and
 removing the last owner is refused (unless the world sets `keep-owner: false`).
 
 Identity: the authority stamps who asked from the authenticated connection,

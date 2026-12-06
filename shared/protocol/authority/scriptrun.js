@@ -9,7 +9,7 @@ import { Refusal, refuse, said } from "./refuse.js";
 import { readback, purgedSeqs, delOp, holdsCustody, isE, opsQuiet, setOp, versionSeq } from "./storage.js";
 import { worldT } from "./math.js";
 import { r3 } from "../round.js";
-import { isBanned, isScriptActor, lastSetterOf, may, muteOf, roleOf } from "./rights.js";
+import { isBanned, isScriptActor, lastSetterOf, may, muteOf, roleOf, youHold } from "./rights.js";
 import { bodyGate, farFrom } from "./bodyconsent.js";
 import { scriptUse } from "./use.js";
 import { DRY, DUTY, allScripts, budgetOf, dutyLeft, dutyLog, limitWhose, logRt, overCpu, pausedBy, presentOf, rtKey, rtOf, sampleOf, scopeIds, scriptDepth, scriptsCfg, sponsorOf, uploadEffect } from "./scripts.js";
@@ -351,7 +351,7 @@ function importedBehaviours(w, st) {
 const SCRIPT_VERBS = {
   upload(w, actor, a) {
     if (a.effect !== undefined) return uploadEffect(w, actor, a);
-    if (!may(w.state(), actor, "scripts")) refuse("rights", `uploading a script needs the scripts permission; you are ${roleOf(w.state(), actor)}`, "ask the world's owner", { needs: "scripts" });
+    if (!may(w.state(), actor, "scripts")) refuse("rights", `uploading a script needs the scripts permission; ${youHold(w.state(), actor)}`, "ask the world's owner", { needs: "scripts" });
     if (typeof a.text !== "string") refuse("shape", "upload {text}: the script's JavaScript source", "docs/guide/SCRIPTS.md");
     { const now = w.now(), U = ((w.presence.uploads ??= {})[actor] ??= []).filter((t) => now - t < 60000); w.presence.uploads[actor] = U;
       if (U.length >= SR.LIMITS.uploads) refuse("rate", `${said(actor)} has uploaded ${U.length} sources in the last minute; at most ${SR.LIMITS.uploads}`, "slow down");

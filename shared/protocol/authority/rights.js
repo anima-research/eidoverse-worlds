@@ -5,10 +5,10 @@ const RANK = R.RANK;
 const wcOf = (st) => st.entities?.["@world"]?.c;
 const ownersOf = (st) => { const c = st.entities?.["@world"]?.c ?? {}; return Object.keys(c).filter((k) => k.startsWith("roles:") && R.isOwner(c[k])); };
 function roleOf(st, actor, anon = CTX.isAnon(actor)) {
-  const c = wcOf(st); if (!c) return "member";
+  const c = wcOf(st); if (!c) return R.BASE;
   return R.roleIdOf(c, actor, { anon, owners: ownersOf(st).length > 0 });
 }
-/** Where a person stands on the ladder (a role the world doesn't define reads as member). */
+/** Where a person stands on the ladder (a role the world doesn't define reads as the basic role). */
 const rankOf = (st, actor, anon) => R.rankOfRole(wcOf(st), roleOf(st, actor, anon));
 /** The rank a `who` field names (physics.who, grabbable.who, a handler's or a seat's who): a role the world doesn't
  *  define (a custom role since deleted) reads as owner, so a who never opens to more people than it said. */
@@ -20,7 +20,7 @@ const admits = (st, actor, who, anon) => {
   if (typeof who === "string") return rankOf(st, actor, anon) >= whoRank(st, who);
   const role = roleOf(st, actor, anon); if (R.isOwner(role)) return true;
   if (typeof who?.permission === "string") return effective(st, actor, anon)?.can?.[who.permission] === true;
-  if (Array.isArray(who?.roles)) return who.roles.includes(role);
+  if (Array.isArray(who?.roles)) return who.roles.some((r) => R.canonRole(r) === role);
   return false;
 };
 /** Effective rights {role, name, rank, can, permissions} (roles.js effectiveOf). */
@@ -31,6 +31,8 @@ const modHolder = (st, who) => R.MOD_POWERS.some((k) => may(st, who, k));
 export const effectiveIn = (st, actor, { anon = false } = {}) => R.effectiveOf(wcOf(st) ?? {}, actor, { anon, owners: ownersOf(st).length > 0 });
 /** The role the authority gives `actor` in a folded state (a view: what a client should be told it may do here). */
 export const roleIn = (st, actor, { anon = false } = {}) => roleOf(st, actor, anon);
+/** "you hold the builder role" (or the world's label for it): refusals name the role, never "you are basic". */
+const youHold = (st, actor, anon) => `you hold ${R.roleWords(wcOf(st), roleOf(st, actor, anon))}`;
 const isScriptActor = (a) => typeof a === "string" && a.startsWith("script:");
 const inForce = (w, m) => !!m && (m.until === undefined || m.until > w.now());
 const sinceLift = (recs, verb, lifts) => { let out = []; for (const m of recs) { if (lifts.includes(m.verb)) out = []; else if (m.verb === verb) out.push(m); } return out; };
@@ -99,11 +101,11 @@ export function lastSetterOf(w, id, comp) {
   return null;
 }
 /** A lock's strength: the rank its setter holds NOW, at least builder (a translated lock's setter is the person whose old
- *  entry last wrote `lock` in the translation); a lock with no known setter (the system's, say) is builder-strength. A world with no owner caps it at member, the rank everyone holds there (§7: no lockout). */
+ *  entry last wrote `lock` in the translation); a lock with no known setter (the system's, say) is builder-strength. A world with no owner caps it at the basic role, the rank everyone holds there (§7: no lockout). */
 export function lockStrength(w, st, id) { const by = lastSetterOf(w, id, "lock"); const s = by && !by.deleted && by.rights ? Math.max(R.RANK.builder, rankOf(st, by.rights)) : R.RANK.builder;
-  return ownersOf(st).length ? s : R.RANK.member; }
+  return ownersOf(st).length ? s : R.RANK.basic; }
 const madeBy = (w, id) => creatorOf(w, id)?.by ?? null;
 
 const RESERVED = new Set(["system", "sim", "world"]);
 
-export { RANK, RESERVED, admits, backward, banFrom, effective, entryBy, inForce, isScriptActor, madeBy, may, modHolder, muteFrom, ownersOf, rankOf, recsOf, roleOf, sinceLift, strongest, wcOf, whoRank };
+export { RANK, RESERVED, admits, backward, banFrom, effective, entryBy, inForce, isScriptActor, madeBy, may, modHolder, muteFrom, ownersOf, rankOf, recsOf, roleOf, sinceLift, strongest, wcOf, whoRank, youHold };

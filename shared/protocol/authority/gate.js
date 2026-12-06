@@ -132,10 +132,10 @@ function lockCheck(w, st, who, role, k, op, at) {
   const by = lastSetterOf(w, k, "lock"); const whose = by && !by.deleted ? ` (locked by ${said(by.by)} at ${by.seq})` : "";
   const what = k === op.id ? `${op.id} is locked${whose}, so ${at} can't change` : `${op.id} is attached to ${k}, which is locked${whose}, so ${at} can't change`;
   const fix = CTX.through && who.cap ? `only your own edits can go through a lock, not a handler, a held thing or a script acting for you. To lift the lock, ask someone who may unlock it; the request: delete {id: '${k}', component: 'lock'}`
-    : below ? `this lock can be lifted by ${lockWord(strength, wcOf(st))}, and you are ${role}. To unlock it, ask someone at that rank or above who may edit the thing; the request: delete {id: '${k}', component: 'lock'}`
+    : below ? `this lock can be lifted by ${lockWord(strength, wcOf(st))}, and you hold ${R.roleWords(wcOf(st), role)}. To unlock it, ask someone at that rank or above who may edit the thing; the request: delete {id: '${k}', component: 'lock'}`
     : mayUnlock ? `send the same request with throughLock: true, or unlock it first: delete {id: '${k}', component: 'lock'}. A lock stops accidents; history shows who lifted it`
     : who.cap ? `this request can't act through the lock. To lift the lock, ask someone who may unlock it; the request: delete {id: '${k}', component: 'lock'}`
-    : `you are ${role}, and unlocking this needs ${miss === "build" ? "the build permission" : needWords(miss)} here; the request: delete {id: '${k}', component: 'lock'}`;
+    : `you hold ${R.roleWords(wcOf(st), role)}, and unlocking this needs ${miss === "build" ? "the build permission" : needWords(miss)} here; the request: delete {id: '${k}', component: 'lock'}`;
   refuse("locked", what, fix, { lock: k, rank: strength, ...(by && !by.deleted ? { by: by.by } : {}), mayLift: mayUnlock });
 }
 function lockLevelCheck(w, st, s, who, op, at) {
@@ -192,7 +192,7 @@ function rights(w, st, s, who, role, op, at, made, pause) {
   if (!cap) {
     if (pause && may(st, actor, "pauseScripts")) return;
     const n = lacks(w, st, actor, op, made); if (!n) { if (needOf(op) === "grant") grantCheck(w, st, s, actor, op, at); return; }
-    refuse("rights", `changing ${at} needs ${needWords(n)}; you are ${role}`, n === "owner" ? "ask the world's owner; help shows your role and permissions; say {text, to: <owner>} reaches them" : `ask a moderator or an owner for ${n}; help shows your role and permissions`, { needs: n });
+    refuse("rights", `changing ${at} needs ${needWords(n)}; you hold ${R.roleWords(wcOf(st), role)}`, n === "owner" ? "ask the world's owner; help shows your role and permissions; say {text, to: <owner>} reaches them" : `ask a moderator or an owner for ${n}; help shows your role and permissions`, { needs: n });
   }
   if (cap.kind === "script") {
     if (op.id === "@world" && (op.comp === "access" || op.comp === "default-role")) refuse("rights", `a script can't change ${at}: who may come into a world is changed by its owners directly`, "change it yourself: set {id: '@world', component: '" + op.comp + "', value}");
@@ -204,10 +204,10 @@ function rights(w, st, s, who, role, op, at, made, pause) {
   if (cap.kind === "reaction" && lacks(w, st, cap.author, op, made, { viaCap: true })) refuse("rights", `'${cap.action}' was set up by ${said(cap.author)}, who can't change ${at} any more`, "ask someone with the rights to set the reactions again");
   if (cap.kind === "handle" && cap.via === "punt") { const ph = st.entities[op.id]?.c.physics; const n = ph?.who ?? DEFAULT_WHO;
     if (ph?.kind !== "dynamic") refuse("not-dynamic", `${op.id} isn't something you can punt`, "");
-    if (!admits(st, actor, n)) refuse("rights", `only ${whoWords(n)} may punt ${op.id}; you are ${role}`, "ask the owner to set physics.who"); }
+    if (!admits(st, actor, n)) refuse("rights", `only ${whoWords(n)} may punt ${op.id}; you hold ${R.roleWords(wcOf(st), role)}`, "ask the owner to set physics.who"); }
   else if (cap.kind === "handle") { const g = grabOf(st.entities[op.id]?.c);
     if (!g) refuse("not-grabbable", `${op.id} isn't something you can carry`, "");
-    if (!admits(st, actor, g.who)) refuse("rights", `only ${whoWords(g.who)} may move ${op.id} by hand; you are ${role}`, `ask the owner to set ${g.source}.who`); }
+    if (!admits(st, actor, g.who)) refuse("rights", `only ${whoWords(g.who)} may move ${op.id} by hand; you hold ${R.roleWords(wcOf(st), role)}`, `ask the owner to set ${g.source}.who`); }
   if (cap.kind === "founding") { const g = w.entries[0], k = w.custody()?.operator?.();
     if (!k || !g.body.owners?.some((t) => t.includes(k)) || w.entries.some((e) => isE(e) && e.kind === "change")) refuse("rights", "founding writes happen once, in a world this server founded", ""); }
 }
@@ -239,10 +239,10 @@ function grantCheck(w, st, s, actor, op, at) {
   const me = effective(st, actor); const target = op.comp.slice(6); const anon = CTX.isAnon(target);
   if (target === actor) refuse("rights", "you can't change your own role", "ask someone ranked above you");
   const before = roleOf(st, target, anon);
-  if (rankOf(st, target, anon) >= me.rank) refuse("rank", `${said(target)} is ${R.roleDef(wcOf(st), before)?.name ?? before}, not ranked below you (${me.name}); you can only change the roles of people below you`, "ask someone ranked above them", { needs: "rank" });
+  if (rankOf(st, target, anon) >= me.rank) refuse("rank", `${said(target)} holds ${R.roleWords(wcOf(st), before)}, not ranked below yours (${R.roleWords(wcOf(st), me.role)}); you can only change the roles of people below you`, "ask someone ranked above them", { needs: "rank" });
   const wc1 = { ...(wcOf(s) ?? {}) }; if (op.op === "delete") delete wc1[op.comp]; else wc1[op.comp] = op.value;
   const after = R.roleIdOf(wc1, target, { anon, owners: true }); const def = R.roleDef(wc1, after);
-  if ((def?.rank ?? R.BELOW) >= me.rank) refuse("rank", `${after} stands at or above you (${me.name}); you can only give roles ranked below yours`, "ask an owner", { needs: "rank" });
+  if ((def?.rank ?? R.BELOW) >= me.rank) refuse("rank", `${R.roleWords(wc1, after)} stands at or above yours (${R.roleWords(wcOf(st), me.role)}); you can only give roles ranked below yours`, "ask an owner", { needs: "rank" });
   const give = R.effectiveOf(wc1, target, { anon, owners: true }).permissions;
   const missing = give.find((k) => !me.can[k]);
   if (missing) refuse("rights", `giving ${missing} needs you to hold ${missing} yourself; you don't`, "you can only give permissions you hold (ask an owner)", { needs: missing });

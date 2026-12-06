@@ -373,7 +373,7 @@ lives in whatever reads it — a renderer, the authority's checks, a script.
   `spawn-point {title?, team?, group?}` on a thing is another arrival place
   (OMI_spawn_point), facing its rotation. The arrival taken: `@world.spawn` when
   declared, else the first spawn-point by id among those of the team or group
-  asked for; a visitor may arrive at any of them. A body below the kill line,
+  asked for; a participant may arrive at any of them. A body below the kill line,
   `KILL_MARGIN` (50 m) under `@world.bounds.min.y`, has fallen out (Unreal's
   KillZ; the floor itself is the terrain's, so water and ground may lie under
   `@world.bounds.min.y`): its own client sends it back with `move {teleport:
@@ -450,7 +450,7 @@ lives in whatever reads it — a renderer, the authority's checks, a script.
 - **A load never writes to a stored value.** A world founded today is written in today's spelling from its first
   entry, so nothing repairs it. One write does happen when a server OPENS a world, and it is not a shape rewrite:
   holds left from before a restart are set down (`return-held`, the system's request; `settleOrphans`), the same
-  request a leave writes. A v1 world comes forward through the translator (`translate-v1@51`, §14), which writes today's spelling
+  request a leave writes. A v1 world comes forward through the translator (`translate-v1@52`, §14), which writes today's spelling
   (the shape audit's rules, `tools/import-v1/shapes.js`) and lifts v1's `sockets` maps into socket
   children with its own `lift-sockets {id, made, moved}` requests. The door takes a write in a spelling renamed
   before release (`grabbable.pose`/`station.pose` → `anim`, a grip's `fingers` → `grasp`, a motion's old type
@@ -563,7 +563,7 @@ lives in whatever reads it — a renderer, the authority's checks, a script.
   colour, render) and whose `params` are the knobs an instance may set. A
   document is bounded (how many particles, how long, how fast) and checked
   when it is stored and when it is named, because it runs on every
-  visitor's machine. Its angles are radians (§9.2); its `gravity` is a
+  participant's machine. Its angles are radians (§9.2); its `gravity` is a
   world-frame vector (down stays down on a tipped thing) and every other
   vector is in the emitter's own frame. A reader skips an optional field or
   module it doesn't know and draws what it understands; the authority's
@@ -911,14 +911,14 @@ caused by it; a refused write is appended as a `request` entry whose body is `{a
 `unknownArgs: n` when the request carried names the verb doesn't take, and
 `unrecorded: n` when refusals past the actor's budget went unwritten), and
 nothing else is written. A refused request never holds a value or a name the
-verb doesn't know: a visitor can't write text into a permanent, forkable
+verb doesn't know: a participant can't write text into a permanent, forkable
 record by being refused. The reference authority keeps the values in an
 in-memory ring for diagnosis, never persisted. Refusals that would only
 flood the log, such as rate limits, are answered without an entry. A
 refusal of what a body does or says about itself (`move`, `body`, `reach`,
 `consent`, `inbox`, `wait`, `leave`) is presence and is never logged. A verb
 the authority doesn't have is recorded as `unknown-verb`, because its name is
-the visitor's own text; one the protocol had and removed (`whisper`) is refused
+the participant's own text; one the protocol had and removed (`whisper`) is refused
 and recorded by name as `removed`. **Every
 code is registered** in `spec/refusal-codes.json` (code, meaning, when, and
 the words renamed before release; the reference keeps it in
@@ -977,14 +977,20 @@ that write puts it (it has no pose before it).
 
 **Roles** are components on `@world`: `roles:<identity>` = `{role}`, and
 `default-role`, the **newcomer role**, for everyone without one. Absent, it is
-`member`; a world founded since 2026-10-21 starts with `builder` (written at
+`basic`; a world founded since 2026-10-21 starts with `builder` (written at
 founding, as starter config), so no world founded before opens up by surprise.
-A grant beats it: an owner holds one person back with a grant of `member`.
-The reference authority's ladder is `member` < `builder` < `moderator` <
+A grant beats it: an owner holds one person back with a grant of `basic`.
+The reference authority's ladder is `basic` < `builder` < `moderator` <
 `owner`, with a world's custom roles at free ranks between; there is no rung
-below `member` (a ban or a mute does that job). A rung is named for what it
-lets you do. A **guest** (a person with no account) is not a rung: guest says
-whether the world knows you across visits, a role says what you may do here. A
+below the basic role (a ban or a mute does that job). A rung is named for what it
+lets you do; a world MAY give any role but owner a display name of its own
+(`role-defs.<id>.name`), and the stored id never changes. A **guest** (a
+participant with no account) and a **member** (one with an account) are not
+rungs: they say whether the world knows you across visits, a role says what you
+may do here. `guest` and `member` are reserved and never a role id. A stored
+`member` in a role position (a `roles:<id>`, `default-role`, a `who`, a
+`role-defs` key) is the basic role's earlier id and reads as `basic`; a write
+that names it is refused, naming `basic`. A
 guest holds a role like anyone else; it lasts as long as their connection,
 since there is no identity to keep it on. Changing any
 component of an entity needs builder; changing `@world` needs owner, except
@@ -995,7 +1001,7 @@ world's look (`about`, `sky`, `water`, `grass`, `bounds`, `spawn`:
 editWorld), and `roles:*` (the grant rule). Removing the last owner is
 refused while `@world.keep-owner` is absent or true (starter config, on); an
 owner who sets it false may leave the world ownerless on purpose. A world with
-no owner gives nobody more than member (nobody could have granted more); its host operator can mend it. A translation always ends with an owner (§14: the upgrader's claim). A role
+no owner gives nobody more than the basic role (nobody could have granted more); its host operator can mend it. A translation always ends with an owner (§14: the upgrader's claim). A role
 MAY carry `until` (epoch ms, the authority's clock): the grant ends then. The
 authority writes the end itself, as the system's request `expire-roles {ids}` and
 its change deleting each `roles:<id>` whose `until` has passed, within a second
@@ -1025,10 +1031,10 @@ a listing, an HTTP read, the re-check after any change to `access`,
 longer be in the world, with close code 4010, and a client doesn't redial it.
 Joining never founds a world, and a guest can't found one (it would have no
 one to own it). A client offers four doors, presets that write `access` and the
-newcomer role: open (newcomers build), public (newcomers are members),
+newcomer role: open (newcomers build), public (newcomers hold the basic role),
 invite-only, and watch. (The first protocol's sequencer wrote the same doors as
 rungs below visitor, `none` and `spectator`, and `*` for everyone not named;
-§14 translates them to `access`, its `visitor` to `member`, and a person's
+§14 translates them to `access`, its `visitor` to `basic`, and a person's
 `spectator` or `none` grant to `imported-roles:<id>`, carried as it was.) **Two
 owner lists, never confused:** governance keys in genesis (§13) are reserved for
 governance (who may move the writer role, once it exists); roles decide rights inside the world.
@@ -1047,7 +1053,7 @@ checked: anyone at that rank or above who may delete the `lock` component may
 lift it, re-set it, or send a request with `throughLock: true` (the log
 records only the edit); anyone lower is refused. A setter who is demoted takes
 their locks' strength down with them; a lock whose setter is unknown is
-builder strength. In a world with no owner every lock is member strength
+builder strength. In a world with no owner every lock is basic strength
 (nobody is above builder there, §7 "Roles"), so no lock outlasts the reach of anyone who may build. It is a soft barrier, not ownership: clients ask before
 acting through one. A lock has no level of its own; a stored `{rank}` (an
 older log) reads as locked and its rank is ignored.
@@ -1111,7 +1117,7 @@ edit scripts: they act with your rights), `pauseScripts` (pause scripts whose
 sponsor ranks below you), `mute`, `kick`, `ban` (keep someone out, for days or until
 lifted), `grantRoles` (give or take roles below yours, with only permissions
 you hold), `readChat` (read back what was said before you arrived, §5). Captions are granted per screen (`captioners`), not by role. An owner holds all
-of them. A guest (no account) starts as `member`, even where newcomers build; a world may raise all guests to at most its newcomer role (`default-role.guests`), and an owner may give one guest any role.
+of them. A guest (no account) starts with the basic role, even where newcomers build; a world may raise all guests to at most its newcomer role (`default-role.guests`), and an owner may give one guest any role.
 
 **2. The thing: who made it.** For a change to an entity the authority asks,
 in order (`lacks()`; below a body root the body rule B2 comes first, below): an owner may; else the verb's own need (`owner`,
@@ -1171,7 +1177,7 @@ A script is a `script:<name>` component: `{src, scope, on, every?,
 always?, knobs?, paused?}`, where `src` names a source blob. It acts with
 its **sponsor's** rights — whoever's rights admitted the latest write to
 that key (a write that only pauses it adopts nothing; an owner's edit makes the owner its sponsor) — re-checked at every activation and never wider than the `scope`
-it declares. The visitor whose `use` triggers it adds no rights. A demoted
+it declares. The participant whose `use` triggers it adds no rights. A demoted
 sponsor's scripts go dormant; a banned sponsor's are suspended.
 
 Each activation that changes something is one `request` entry (actor `script:<entity>`,
@@ -1281,7 +1287,7 @@ away from it.
   writes only the field that changed). A policy number may be a client's to
   enforce: `capacity.shaderKB` is read by each WebGL client, which draws a
   thing whose generated shader stage is longer more simply instead of
-  compiling it; it has no ceiling, since it guards visitors' browsers, not
+  compiling it; it has no ceiling, since it guards viewers' browsers, not
   the server.
 - **No person data in values**: no account subjects, display names or
   contact details. Identity to person lives in the directory (§3.1).

@@ -75,7 +75,7 @@ function world() {
   call("rowan", "create-world", { title: "gl" });
   call("rowan", "set", { id: "@world", component: "physics-engine", value: { engine: process.env.PHYS_ENGINE ?? "eidosim@1.0.0" } });
   const t = call("rowan", "set", { id: "@world", component: "terrain", value: TERRAIN });
-  call("rowan", "create", { id: "ball", model: "ball", components: { physics: { kind: "dynamic", who: "member" } }, place: { at: [0, 0] } });
+  call("rowan", "create", { id: "ball", model: "ball", components: { physics: { kind: "dynamic", who: "basic" } }, place: { at: [0, 0] } });
   call("rowan", "move", { to: [0, -3, -0.5] });
   return { w, call, L, t, at: () => now };
 }
@@ -137,7 +137,7 @@ function run(late) {
   call("rowan", "set", { id: "@world", component: "physics-engine", value: { engine: process.env.PHYS_ENGINE ?? "eidosim@1.0.0" } });
   call("rowan", "set", { id: "@world", component: "terrain", value: { kind: "noise", seed: 1, size: 40, amplitude: 0 } });
   const sc = call("rowan", "sculpt", { brush: "raise", path: [[0, 2]], radius: 6, strength: 3 });   // a mound where the ball will land
-  call("rowan", "create", { id: "ball", model: "ball", components: { physics: { kind: "dynamic", who: "member" } }, place: { at: [0, 0] } });
+  call("rowan", "create", { id: "ball", model: "ball", components: { physics: { kind: "dynamic", who: "basic" } }, place: { at: [0, 0] } });
   const stand = makeHeightField(terrainParams(groundArgs(w.state().entities["@world"].c)))(0, -0.5);   // the mound's flank, where rowan stands
   const mv = call("rowan", "move", { to: [0, stand, -0.5] }); const g = call("rowan", "grab", { id: "ball" });
   const name = w.sim()?.sim?.terrain?.shape?.sculpt, cut = JSON.parse(JSON.stringify({ ...clientSnapshotOf(w), you: "vic" }));

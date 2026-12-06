@@ -39,7 +39,7 @@ for (const door of ["open", "public"]) {
 }
 // a2: the newcomer warning names generation when only the default-role's own exception grants it
 {
-  replica.st.entities["@world"].c = { "default-role": { role: "member", can: { generate: true } } };
+  replica.st.entities["@world"].c = { "default-role": { role: "basic", can: { generate: true } } };
   const b = document.createElement("div"); document.body.append(b); _test.paintAccess(b);
   const w = b.querySelector(".rp-warn")?.textContent ?? "";
   check("a2 a default-role with can.generate warns that arrivals spend the world's generation credit", /generation credit/.test(w), JSON.stringify(w));

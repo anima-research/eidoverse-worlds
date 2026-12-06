@@ -15,9 +15,9 @@ const wc = () => replica.st?.entities?.['@world']?.c ?? {};
 export function personOf(display) {
   const me = display === CONFIG.name;
   if (me) { const r = net.myRights ?? {};
-    return { display, me, id: net.you ?? null, anon: !!r.guest, role: r.role ?? 'member', name: r.roleName ?? r.role, rank: r.rank ?? 0, permissions: r.permissions ?? [], muted: !!r.muted }; }
+    return { display, me, id: net.you ?? null, anon: !!r.guest, role: r.role ?? 'basic', name: r.roleName ?? r.role, rank: r.rank ?? 0, permissions: r.permissions ?? [], muted: !!r.muted }; }
   const id = identities.get(display) ?? null, anon = guests.has(display);
-  const e = id ? R.effectiveOf(wc(), id, { anon }) : { role: 'member', name: 'Member', rank: 0, permissions: [] };
+  const e = id ? R.effectiveOf(wc(), id, { anon }) : { role: 'basic', name: 'Basic', rank: 0, permissions: [] };
   return { display, me: false, id, anon, ...e, muted: !!(id && net.modMuted?.[id]) };
 }
 export const myself = () => personOf(CONFIG.name);

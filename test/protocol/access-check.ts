@@ -23,13 +23,13 @@
 //   A13 (10-18 H2) the client's address: X-Real-IP / X-Forwarded-For honoured only from a trusted proxy (loopback, TRUSTED_PROXIES);
 //       from any other peer the socket's own address is used (a guest can't pick or frame an address)
 //   A14 (10-18 M6) a timed grant whose until has passed is ABSENT on every read, loaded or not: an unloaded world's /access and
-//       /worlds refuse the ex-member before any sweep, and so does the join, while the log still holds the grant
+//       /worlds refuse whoever's grant ended before any sweep, and so does the join, while the log still holds the grant
 //   A15 (docs/decisions/WORLD-ACCESS.md, review 10-17) what a join proves is that join's own credential: a credentialed socket's re-join
-//       under a member's name is refused, with its own token it is still itself, and it files no identity under a typed name
+//       under a listed participant's name is refused, with its own token it is still itself, and it files no identity under a typed name
 //   A16 (review 10-17) the review's second bypass, a name lookup that revoked another record, can't arise: a role is addressed
-//       only by the actor's id. Pinned: a role under a bare name is refused, and deleting one member's role leaves a co-owner
+//       only by the actor's id. Pinned: a role under a bare name is refused, and deleting one listed participant's role leaves a co-owner
 //       an owner and the door closed
-//   A17 (review 10-17) a revoke takes effect: accepted, the member is removed now (4010), can't rejoin, and the log holds it
+//   A17 (review 10-17) a revoke takes effect: accepted, the listed participant is removed now (4010), can't rejoin, and the log holds it
 //   B5, B7, B12, B14, B16, B17 (anima-review[bot] on #260, 11-02): address bans at the reads, a torn door line, a person's aid1
 //       token at the reads, a sweep without custody, /library-list's siblings, a world name's case — each at its block
 // @ts-nocheck
@@ -100,7 +100,7 @@ for (const [name, extra] of [["Rowan", { agentToken: "tok-rowan" }], ["Pip", {}]
   const s = await sock(srv.port); const j = await s.join("keep", name, extra); ids[name] = you(j); s.close(); }
 await sleep(150);
 ok(Object.values(ids).every(Boolean), "(setup) Rowan, Pip and Moss have identities here", ids);
-ok((await own.req("set", { id: "@world", component: `roles:${ids.Rowan}`, value: { role: "member" } })).ok, "(setup) Rowan is listed (a member)");
+ok((await own.req("set", { id: "@world", component: `roles:${ids.Rowan}`, value: { role: "basic" } })).ok, "(setup) Rowan is listed (the basic role)");
 
 // ---- A4: closing the door removes whoever isn't listed, now ----
 const bob = await sock(srv.port); const jb = await bob.join("keep", "Bob");
@@ -127,7 +127,7 @@ if (runs("A3")) { const anon = await worldsAs(srv.port), stranger = await worlds
     "A3 an invite-only world is on no stranger's map (/geom answers as for no world); a listed caller sees it, and listed people enter", [anon.map((x) => x.name), stranger.map((x) => x.name), geom.status, mine]);
   const a0 = await accessAs(srv.port, "keep"), a1 = await accessAs(srv.port, "keep", "tok-moss"), a2 = await accessAs(srv.port, "keep", "tok-rowan"), a3 = await accessAs(srv.port, "nowhere", "tok-rowan");
   ok(a0.status === 401 && a1.status === 404 && a1.body?.code === "world-unavailable" && a2.body?.you === "enter" && a3.status === 404 && a3.body?.code === "world-unavailable",
-    "A3 /access: 401 anonymously; world-unavailable (404) for a stranger, as for a name with no world; enter for a member", [a0.status, a1.body, a2.body, a3.body]); }
+    "A3 /access: 401 anonymously; world-unavailable (404) for a stranger, as for a name with no world; enter for someone listed", [a0.status, a1.body, a2.body, a3.body]); }
 // ---- F23 no existence oracle: one discoverability predicate (access.ts discoverable) behind /worlds, the join, /access and redial ----
 if (runs("F23-O1", "F23-O2", "F23-O3", "F23-O4", "F23-O5")) { // the raw bytes of a join: every message as sent, then the close code and reason; the world's name stands as <name>
   const rawJoin = async (world, extra = {}) => (await transcript(`ws://127.0.0.1:${srv.port}/ws`,
@@ -143,7 +143,7 @@ if (runs("F23-O1", "F23-O2", "F23-O3", "F23-O4", "F23-O5")) { // the raw bytes o
   ok(!map.includes("keep") && !map.includes("nowhere"), "F23-O2 /worlds lists neither the hidden world nor the missing one", map);
   const m = await sock(srv.port); const jm = await m.join("keep", "Rowan", { agentToken: "tok-rowan" }); const am = await accessAs(srv.port, "keep", "tok-rowan");
   ok(!!jm.snapshot && am.body?.exists === true && am.body?.you === "enter" && (await worldsAs(srv.port, "tok-rowan")).some((x) => x.name === "keep"),
-    "F23-O3 an authorized member sees the private world (/worlds), is answered by /access (exists, enter) and joins it", [jm.errors, am.body]); m.close();
+    "F23-O3 someone listed sees the private world (/worlds), is answered by /access (exists, enter) and joins it", [jm.errors, am.body]); m.close();
   ok(tool(["found", "porch", "--owner", "Ann"]).code === 0, "(F23-O4 setup) found porch, Ann owns it");
   const ow = await sock(srv.port); await ow.join("porch", "Ann"); const door = await ow.req("set", { id: "@world", component: "access", value: { join: "listed", watch: "anyone" } }); ow.close();
   const pj = await sock(srv.port); const jp = await pj.join("porch", "Moss", { agentToken: "tok-moss" }); const ap = await accessAs(srv.port, "porch", "tok-moss");
@@ -236,7 +236,7 @@ if (runs("A2")) { ok((await own.req("set", { id: "@world", component: "access", 
   await own.req("set", { id: "@world", component: "access", value: { join: "listed" } }); }
 
 // ---- A6: until's rules ----
-if (runs("A6")) { const past = await own.req("set", { id: "@world", component: `roles:${ids.Pip}`, value: { role: "member", until: Date.now() - 1000 } });
+if (runs("A6")) { const past = await own.req("set", { id: "@world", component: `roles:${ids.Pip}`, value: { role: "basic", until: Date.now() - 1000 } });
   const onOwner = await own.req("set", { id: "@world", component: `roles:${ids.Pip}`, value: { role: "owner", until: Date.now() + 60_000 } });
   ok(!past.ok && past.refused?.code === "bounds" && !onOwner.ok && /ownership never expires/.test(onOwner.refused?.reason ?? ""),
     "A6 until is refused in the past, and on an owner", [past.refused, onOwner.refused]); }
@@ -245,9 +245,9 @@ if (runs("A6")) { const past = await own.req("set", { id: "@world", component: `
 if (runs("A5")) { // G6-091: Pip is listed and in before the grant is timed, so a slow join can't spend its window. (#376 review 17) The window
   // is 5 s, scaled: the sweep (every 250 ms here) warns only before the end, so one stalled past it skips the warning, rightly
   const GRANT_MS = 5000 * WAIT_SCALE;
-  const pre = await own.req("set", { id: "@world", component: `roles:${ids.Pip}`, value: { role: "member" } });
+  const pre = await own.req("set", { id: "@world", component: `roles:${ids.Pip}`, value: { role: "basic" } });
   const p = await sock(srv.port); const jp = await p.join("keep", "Pip");
-  const set = await own.req("set", { id: "@world", component: `roles:${ids.Pip}`, value: { role: "member", until: Date.now() + GRANT_MS } });
+  const set = await own.req("set", { id: "@world", component: `roles:${ids.Pip}`, value: { role: "basic", until: Date.now() + GRANT_MS } });
   const told = !!(await tryUntil("Pip is told the grant ends", () => p.msgs.some((m) => m.type === "notice" && /ends in/.test(m.text)), { ms: 4500, step: 50 }));   // tryUntil scales its own ms
   const gone = !!(await tryUntil("Pip is removed when the grant ends", () => p.closed != null, { ms: 11_000, step: 50 }));
   const log = fs.readFileSync(path.join(W, "keep", "world.jsonl"), "utf8");
@@ -266,7 +266,7 @@ if (runs("A7", "A7b")) { const first = () => fs.readFileSync(path.join(W, "keep"
   const access = ops.find((o) => o.id === "@world" && o.comp === "access")?.value;
   const rowan = ops.find((o) => o.id === "@world" && o.comp === `roles:${ids.Rowan}`)?.value;
   const reset = own.msgs.slice(k0).some((m) => m.type === "world-reset") && first() !== g0;   // the reset happened: an error also ends the wait
-  ok(reset && access?.join === "listed" && rowan?.role === "member", "A7 a reset keeps an invite-only world's door and the people it lists", [reset, access, rowan, ops.length, own.closed, own.msgs.slice(k0).map((m) => m.type + (m.error ? `: ${m.error}` : "")).slice(0, 6)]);
+  ok(reset && access?.join === "listed" && rowan?.role === "basic", "A7 a reset keeps an invite-only world's door and the people it lists", [reset, access, rowan, ops.length, own.closed, own.msgs.slice(k0).map((m) => m.type + (m.error ? `: ${m.error}` : "")).slice(0, 6)]);
   // A7b (review of #260, server I7): a signed-in-only door is kept too (only "listed" was, so the reset opened it to guests)
   const set = await own.req("set", { id: "@world", component: "access", value: { join: "signed-in" } });
   const g1 = first(), k1 = own.msgs.length; own.raw({ type: "world-reset", name: "keep" });
@@ -283,23 +283,23 @@ if (runs("A7", "A7b")) { const first = () => fs.readFileSync(path.join(W, "keep"
 
 // ---- A8 (setup, loaded; A11 and A12 read it too): Moss and Wren are listed; Moss is banned, Wren kicked (R 10-28: a kick bars nothing) ----
 const geomAs = async (port, world, bearer) => (await fetch(`http://127.0.0.1:${port}/geom?world=${world}`, { headers: { authorization: `Bearer ${bearer}` } })).status;
-if (runs("A8", "A11", "A12", "A12b")) { const lm = await own.req("set", { id: "@world", component: `roles:${ids.Moss}`, value: { role: "member" } });
-  const lw = await own.req("set", { id: "@world", component: `roles:${ids.Wren}`, value: { role: "member" } });
+if (runs("A8", "A11", "A12", "A12b")) { const lm = await own.req("set", { id: "@world", component: `roles:${ids.Moss}`, value: { role: "basic" } });
+  const lw = await own.req("set", { id: "@world", component: `roles:${ids.Wren}`, value: { role: "basic" } });
   const bm = await own.req("ban", { who: ids.Moss, reason: "A8" }), kw = await own.req("kick", { who: ids.Wren, reason: "A8" });
   const gm = await geomAs(srv.port, "keep", "tok-moss"), gw = await geomAs(srv.port, "keep", "tok-wren"), gr = await geomAs(srv.port, "keep", "tok-rowan");
-  ok(lm.ok && lw.ok && bm.ok && kw.ok && gm === 404 && gw === 200 && gr === 200, "(A8 setup) listed, then banned / kicked: the loaded world's /geom refuses the banned (404); the kicked and a member still read it",
+  ok(lm.ok && lw.ok && bm.ok && kw.ok && gm === 404 && gw === 200 && gr === 200, "(A8 setup) listed, then banned / kicked: the loaded world's /geom refuses the banned (404); the kicked and someone listed still read it",
     [lm.refused, lw.refused, bm.refused, kw.refused, gm, gw, gr]); }
 
 // (A14 setup) Fen is listed for 2.5 s; the server is stopped BEFORE that ends, so no sweep can write the end: the log keeps the grant
 const fenUntil = Date.now() + 2500;
-if (runs("A14")) { const r = await own.req("set", { id: "@world", component: `roles:${ids.Fen}`, value: { role: "member", until: fenUntil } }); ok(r.ok, "(A14 setup) Fen holds a timed grant", r.refused); }
+if (runs("A14")) { const r = await own.req("set", { id: "@world", component: `roles:${ids.Fen}`, value: { role: "basic", until: fenUntil } }); ok(r.ok, "(A14 setup) Fen holds a timed grant", r.refused); }
 own.close();
 try { srv.proc.kill(); await srv.proc.exited; } catch {}
 
 // ---- A3 (idle): after a restart, nobody in it, the invite-only world's door is read from its log without loading it ----
 // A10's sessions (restored at boot): Rowan's account as a cookie session, once from a native pairing made before
 // main #255 (HnSession.nativeWorld) and once not
-// (a cookie session is a human's, human:…: that account is bound to Rowan's identity, so it is a member of keep as Rowan is)
+// (a cookie session is a human's, human:…: that account is bound to Rowan's identity, so it is listed in keep as Rowan is)
 const SID_NATIVE = "a".repeat(64), SID_FULL = "b".repeat(64);
 { const { directoryFor } = await import("../../server/directory.ts"); const d = directoryFor(W); d.bind(d.idOfSub("agent:token:rowan"), "human:test:rowan"); }
 fs.writeFileSync(path.join(root, "sessions.json"), JSON.stringify({
@@ -309,7 +309,7 @@ if (runs("A3", "A14", "A8", "A10")) { const s2 = await start();
   const anon = await worldsAs(s2.port), member = (await worldsAs(s2.port, "tok-rowan")).find((x) => x.name === "keep");
   const a1 = await accessAs(s2.port, "keep", "tok-ivy");   // a stranger (Moss is listed by now, for A8; Fen holds A14's timed grant)
   ok(!s2.dead && !anon.some((x) => x.name === "keep") && member?.loaded === false && member?.access === "invite-only" && member?.you === "enter" && a1.body?.code === "world-unavailable",
-    "A3 an idle world's door is read from its log (not loaded): a stranger's map lacks it; a member's shows it, members, enter", [anon.map((x) => x.name), member, a1.body]);
+    "A3 an idle world's door is read from its log (not loaded): a stranger's map lacks it; a listed participant's shows it, invite-only, enter", [anon.map((x) => x.name), member, a1.body]);
   // A14 (security review 10-18 M6): Fen's grant has ended but no sweep ran (the world is unloaded, the log still holds it): the reads refuse
   await pause("Fen's timed grant runs out, with no sweep to write its end", Math.max(0, fenUntil + 51 - Date.now()));
   // …by the SERVER's clock: WSL's wall clock steps back ~1.4 s now and then, so a test-side pause can end
@@ -320,7 +320,7 @@ if (runs("A3", "A14", "A8", "A10")) { const s2 = await start();
     const map = await worldsAs(s2.port, "tok-fen"), acc = await accessAs(s2.port, "keep", "tok-fen"), g = await geomAs(s2.port, "keep", "tok-fen");
     const still = (await worldsAs(s2.port, "tok-rowan")).find((x) => x.name === "keep");
     ok(logHas && !map.some((x) => x.name === "keep") && acc.body?.code === "world-unavailable" && g === 404 && still?.loaded === false,
-      "A14 an ended timed grant is absent on every read: the unloaded world's /worlds, /access and /geom refuse the ex-member (the log still holds the grant, no expire-roles yet), and the refusal loads nothing",
+      "A14 an ended timed grant is absent on every read: the unloaded world's /worlds, /access and /geom refuse the participant whose grant ended (the log still holds the grant, no expire-roles yet), and the refusal loads nothing",
       { logHas, map: map.map((x) => x.name), access: acc.body, geom: g, loaded: still?.loaded }); }
   // A8: the same world, still not loaded — the moderator log is read with the door
   for (const [who, tok] of [["banned Moss", "tok-moss"]]) {
@@ -358,7 +358,7 @@ if (runs("A11", "A11b", "A12", "A12b", "A12c")) { // A11 (review of PR #260; ser
     await tryUntil(`the reply to operator-repair ${verb}`, () => s.msgs.some((m) => m.type === "reply" && m.id === id), { ms: 4000, step: 50 }); return s.msgs.find((m) => m.type === "reply" && m.id === id); };
   const plain = await fen.req("set", { id: "@world", component: `roles:${fenId}`, value: { role: "owner" } });
   const unban = await repair(fen, "unban", { who: ids.Moss });
-  const list = await repair(fen, "set", { id: "@world", component: `roles:${fenId}`, value: { role: "member" } });
+  const list = await repair(fen, "set", { id: "@world", component: `roles:${fenId}`, value: { role: "basic" } });
   const wide = await repair(fen, "set", { id: "@world", component: "about", value: { name: "x", text: "" } });
   const row = await sock(s3.port); const jr = await row.join("keep", "Rowan", { agentToken: "tok-rowan" });
   const notOp = await repair(row, "unban", { who: ids.Moss });
@@ -618,12 +618,12 @@ if (runs("A13g")) { const met = !!(await tryUntil("A13g's child meets the held l
 if (runs("A9")) { // A9 (final review M1): an invite-only door is not opened by default-role / role-defs powers handed to everyone
   const { entryFor } = await import(path.join(ENGINE, "server/access.ts"));
   const { effectiveOf } = await import(path.join(ENGINE, "shared/protocol/roles.js"));
-  // an owner, or roleIdOf caps everyone at member; the stranger holds the world's default role
+  // an owner, or roleIdOf caps everyone at the basic role; the stranger holds the world's default role
   const base = { access: { join: "listed" }, "roles:u-owner000000000000000000": { role: "owner" } };
   const cases = [
-    ["default-role {can:{kick}}", { ...base, "default-role": { role: "member", can: { kick: true } } }],
+    ["default-role {can:{kick}}", { ...base, "default-role": { role: "basic", can: { kick: true } } }],
     ["default-role {role: moderator}", { ...base, "default-role": { role: "moderator" } }],
-    ["role-defs.member.can.mute (visitor's new name)", { ...base, "default-role": { role: "member" }, "role-defs": { member: { can: { mute: true } } } }],
+    ["role-defs.basic.can.mute (visitor's and member's new name)", { ...base, "default-role": { role: "basic" }, "role-defs": { basic: { can: { mute: true } } } }],
   ];
   const powers = cases.map(([n, wc]) => [n, effectiveOf(wc, "u-stranger00000000000000").permissions.filter((p) => ["kick", "mute", "ban"].includes(p))]);
   ok(powers.every(([, p]) => p.length), "A9 (setup) each row really hands the stranger a moderation power", powers);
@@ -643,14 +643,14 @@ if (runs("A15", "A16", "A17", "B5", "B12", "B16")) { ok(tool(["found", "door", "
     const s = await sock(s4.port); const j = await s.join("door", name, { agentToken: tok }); who[name] = you(j); s.close(); }
   { const s = await sock(s4.port); const j = await s.join("door", "Pip"); who.Pip = you(j); s.close(); }   // a typed-name account here (TRUST_NAMES)
   await sleep(150);
-  const set = [["Pip", "member"], ["Rowan", "member"], ["Wren", "member"], ["Fen", "owner"]];
+  const set = [["Pip", "basic"], ["Rowan", "basic"], ["Wren", "basic"], ["Fen", "owner"]];
   const listed = [];
   for (const [w, role] of set) listed.push((await ann.req("set", { id: "@world", component: `roles:${who[w]}`, value: { role } })).ok);
   const closed = await ann.req("set", { id: "@world", component: "access", value: { join: "listed" } });
   ok(ja.snapshot?.yourRights?.role === "owner" && new Set(Object.values(who)).size === 5 && listed.every(Boolean) && closed.ok,
-    "(A15 setup) door: Ann owns it; Pip, Rowan and Wren are visitors, Fen a co-owner, and only the listed come in", { who, listed, closed: closed.refused });
+    "(A15 setup) door: Ann owns it; Pip, Rowan and Wren hold the basic role, Fen a co-owner, and only the listed come in", { who, listed, closed: closed.refused });
   // A15: what a join proves is this join's own credential; a re-join on the same socket carries nothing over. Moss (enrolled,
-  // not listed) joins yard with his token, then re-joins door on that socket as a listed member
+  // not listed) joins yard with his token, then re-joins door on that socket as a listed participant
   const x = await sock(s4.port); const jx = await x.join("yard", "Moss", { agentToken: "tok-moss" });
   const asRowan = await x.join("door", "Rowan");
   const y = await sock(s4.port); await y.join("yard", "Moss", { agentToken: "tok-moss" }); const ownTok = await y.join("door", "Rowan", { agentToken: "tok-moss" });
@@ -659,7 +659,7 @@ if (runs("A15", "A16", "A17", "B5", "B12", "B16")) { ok(tool(["found", "door", "
   const fresh = await sock(s4.port); const jq = await fresh.join("yard", "Quentin");
   ok(you(jx) === who.Moss && !asRowan.snapshot && x.closed != null && !ownTok.snapshot && y.closed === 4005 && !asPip.snapshot && /already joined as someone else/.test(asPip.errors.join(" "))
     && !asQ.snapshot && /already joined as someone else/.test(asQ.errors.join(" ")) && !!jq.snapshot && you(jq) !== who.Moss,
-    "A15 a credentialed socket's re-join carries nothing over: as a member's typed name it is refused (the reserved name, or 'already joined as someone else' for Pip); with its own token it is still Moss, refused as a stranger (world-unavailable); and it files no identity under a name it types (a fresh Quentin isn't Moss)",
+    "A15 a credentialed socket's re-join carries nothing over: as a listed participant's typed name it is refused (the reserved name, or 'already joined as someone else' for Pip); with its own token it is still Moss, refused as a stranger (world-unavailable); and it files no identity under a name it types (a fresh Quentin isn't Moss)",
     { asRowan: [asRowan.errors, x.closed], ownTok: [ownTok.errors, y.closed, you(ownTok)], asPip: [asPip.errors, v.closed, you(asPip)], asQ: [asQ.errors, q.closed], fresh: you(jq) });
   [x, y, v, q, fresh].forEach((s) => s.close());
   // A16: a role is keyed by the actor's opaque id, so no request under a name reaches another record. A role under the bare
@@ -684,7 +684,7 @@ if (runs("A15", "A16", "A17", "B5", "B12", "B16")) { ok(tool(["found", "door", "
   const logged = fs.readFileSync(path.join(W, "door", "world.jsonl"), "utf8").split("\n").filter(Boolean)
     .some((l) => l.includes(`roles:${who.Rowan}`) && l.includes('"delete"'));
   ok(!!jr.snapshot && del.ok && out && r.closed === 4010 && acc.body?.code === "world-unavailable" && !jb.snapshot && back.closed === 4005 && logged,
-    "A17 a revoke takes effect: deleting a present member's role is accepted, removes them now (4010), /access and the rejoin answer world-unavailable, and the log holds the delete",
+    "A17 a revoke takes effect: deleting a present participant's role is accepted, removes them now (4010), /access and the rejoin answer world-unavailable, and the log holds the delete",
     { joined: !!jr.snapshot, del: del.refused, closed: r.closed, acc: acc.body, back: [jb.errors, back.closed], logged });
   r.close(); back.close(); ann.close(); try { s4.proc.kill(); await s4.proc.exited; } catch {} }
 // ---- B5, B12, B16 (anima-review[bot] on #260, 11-02): a server with a door key and an aid1 issuer; yard (A15's) is open ----
@@ -732,7 +732,7 @@ if (runs("B7", "B14", "B17", "B17u")) { const P = fs.mkdtempSync(path.join(root,
     const Wd = await import(${JSON.stringify(new URL("../../server/world.ts", import.meta.url).href)});
     const now = Date.now(), out = { door: A.doorFor("torn")?.wc?.access?.join, sweep: {}, exists: { lower: Wd.worldExists("keep"), upper: Wd.worldExists("KEEP") } };
     for (const [k, until] of [["ended", now - 1000], ["live", now + 600_000]]) {
-      const wc = { access: { join: "listed" }, "roles:u-fen0000000000000000000": { role: "member", until } };
+      const wc = { access: { join: "listed" }, "roles:u-fen0000000000000000000": { role: "basic", until } };
       const c = { id: "Fen", actorId: "u-fen0000000000000000000", account: "agent:token:fen", surface: "world", ws: { send() {} } };
       const w = { name: "t14", clients: new Set([c]), log: { live: { state: () => ({ entities: { "@world": { c: wc } } }) }, expireRoles: () => [], bannedHere: () => false } };
       const gone = []; A.sweepAccess([w], (_w, who, why) => gone.push(why), now); out.sweep[k] = gone; }
@@ -770,7 +770,7 @@ if (runs("A13n")) { const BJ = path.join(W, ".bans.json"), SJ = path.join(W, ".a
     fs.rmSync(BJ, { force: true }); fs.rmSync(SJ, { force: true }); fs.writeFileSync(which === "bans" ? BJ : SJ, torn);
     const s = await start({ SERVER_OPERATORS: "agent:token:fen", RENDERER_TOKEN: "rend-key" });
     const ann = await sock(s.port); const ja = await ann.join("lockt", "Ann");
-    const listed = ja.snapshot ? (await ann.req("set", { id: "@world", component: `roles:${ids.Rowan}`, value: { role: "member" } })).ok : false;
+    const listed = ja.snapshot ? (await ann.req("set", { id: "@world", component: `roles:${ids.Rowan}`, value: { role: "basic" } })).ok : false;
     const row = await sock(s.port); const jr = await row.join("lockt", "Rowan", { agentToken: "tok-rowan" });
     const fen = await sock(s.port); const jf = await fen.join("lockt", "Fen", { agentToken: "tok-fen" });
     const carl = await sock(s.port); const jc = await carl.join("lockt", "Carl");

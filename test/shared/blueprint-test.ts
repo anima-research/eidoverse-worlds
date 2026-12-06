@@ -35,7 +35,7 @@ const near = (a: number[], b: number[], e = 2e-3) => a.length === b.length && a.
 const lampWorld = () => {
   const W = scratchWorld('blueprint');
   W.call('set', { id: '@world', component: 'roles:bld', value: { role: 'builder' } });
-  W.call('set', { id: '@world', component: 'roles:vis', value: { role: 'member' } });
+  W.call('set', { id: '@world', component: 'roles:vis', value: { role: 'basic' } });
   // a lamp: a model with a label, and a bulb child (an Empty with its own light) 1.2 m up: the LIGHT lives on the bulb.
   W.seed({
     lamp: { model: LAMP, pos: [7, 0, 7], yaw: 1, label: 'a lamp' },
@@ -48,7 +48,7 @@ let HV = '';   // the record's hash, "sha256:<hex>"
 {
   const W = lampWorld();
   const vis = W.call('publish', { from: 'lamp', name: 'Lamp' }, 'vis');
-  check('a member may not publish (rank)', vis.ok === false && vis.refused?.code === 'rights', J(vis));
+  check('a basic-role participant may not publish (rank)', vis.ok === false && vis.refused?.code === 'rights', J(vis));
   const r = W.call('publish', { from: 'lamp', name: 'Lamp' }, 'bld');
   HV = r.notes?.find((n: any) => n.record)?.record ?? '';
   const hex = HV.replace(/^sha256:/, '');

@@ -6,7 +6,7 @@ import { UP } from "./ctx.js";
 import { refuse, said } from "./refuse.js";
 import { VOLATILE, cascadeOf, isE, opsQuiet } from "./storage.js";
 import { descendants } from "./math.js";
-import { backward, creatorOf, entryBy, isScriptActor, may, roleOf } from "./rights.js";
+import { backward, creatorOf, entryBy, isScriptActor, may, roleOf, youHold } from "./rights.js";
 import * as Roles from "../roles.js";
 const guess = (...a) => UP.guess(...a);
 const lacks = (...a) => UP.lacks(...a);
@@ -59,7 +59,7 @@ function particlesCheck(w, op) {
   if (baseOf(op.comp) === "grabbable" && op.value?.fx?.particles) one(op.value.fx.particles, `${op.id}.${op.comp}.fx.particles`);
 }
 function uploadEffect(w, actor, a) {
-  if (!may(w.state(), actor, "build")) refuse("rights", `storing a particle effect needs build; you are ${roleOf(w.state(), actor)}`, "ask the world's owner", { needs: "build" });
+  if (!may(w.state(), actor, "build")) refuse("rights", `storing a particle effect needs build; ${youHold(w.state(), actor)}`, "ask the world's owner", { needs: "build" });
   { const now = w.now(), U = ((w.presence.uploads ??= {})[actor] ??= []).filter((t) => now - t < 60000); w.presence.uploads[actor] = U;
     if (U.length >= SR.LIMITS.uploads) refuse("rate", `${said(actor)} has uploaded ${U.length} documents in the last minute; at most ${SR.LIMITS.uploads}`, "slow down");
     U.push(now); w.presenceDirty = true; }

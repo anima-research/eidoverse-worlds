@@ -253,7 +253,7 @@ function checkBody(b, at) {
   }
   if (b.leaveBy !== undefined && !LEAVE_BY.includes(b.leaveBy)) return bad('shape', `${at}.leaveBy is ${LEAVE_BY.join(', ')} (leave it out: moving, jumping or getting up all leave)`);
   if (b.fromSeat !== undefined && typeof b.fromSeat !== 'boolean') return bad('shape', `${at}.fromSeat is true or false`);
-  if (b.who !== undefined && !isWho(b.who)) return bad('shape', `${at}.who is a role (member, builder, owner or this world's own), {permission: '<name>'} or {roles: [...]}`);
+  if (b.who !== undefined && !isWho(b.who)) return bad('shape', `${at}.who is a role (basic, builder, owner or this world's own), {permission: '<name>'} or {roles: [...]}`);
   return null;
 }
 
