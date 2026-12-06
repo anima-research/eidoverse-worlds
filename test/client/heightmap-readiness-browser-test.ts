@@ -9,7 +9,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { encodeGrid } from '../../shared/terrainshape.js';
 import { terrainParams, makeHeightField } from '../../shared/terrainmath.js';
-import { scratchBench, mkCheck, sleep } from '../harness/harness.ts';
+import { scratchBench, mkCheck } from '../harness/harness.ts';
+import { until as waitOn, pause } from '../gate/wait.ts';
 import { helloOf } from '../../shared/protocol/hello.js';
 
 const OPT = mkdtempSync(join(tmpdir(), 'hm-ready-opt-'));
@@ -30,10 +31,8 @@ const { PORT, BASE, cws, cdp, evalJson, cleanup, die } = await scratchBench('hm-
   serverEnv: { OPT_DIR: OPT, SKIP_OPT_SWEEP: '1', TRUST_NAMES: '1' },
 });
 const { check, tally } = mkCheck();
-async function until(f: () => any, label: string, timeout = 90_000) {
-  const start = Date.now();
-  while (!await f()) { if (Date.now() - start > timeout) await die(1, `timed out: ${label}`); await sleep(150); }
-}
+// a wait that never comes ends the run, named (die tears the bench down)
+const need = (f: () => any, label: string, ms = 90_000) => waitOn(label, f, { ms, step: 150 }).catch((e) => die(1, `timed out: ${(e as Error).message}`));
 // the network fault: every grid request fails while `failing`, and is counted
 let failing = true, failed = 0, served = 0;
 cws.addEventListener('message', (ev) => {
@@ -49,13 +48,13 @@ const dws = new WebSocket(`ws://127.0.0.1:${PORT}/ws`);
 dws.onmessage = (ev) => msgs.push(JSON.parse(String(ev.data)));
 await new Promise((r, j) => { dws.onopen = r as any; dws.onerror = j as any; });
 dws.send(JSON.stringify({ type: 'join', hello: helloOf(), world: WORLD, id: 'hmdriver', token: '', replica: true }));
-await until(() => msgs.some((m) => m.type === 'snapshot'), 'driver join');
+await need(() => msgs.some((m) => m.type === 'snapshot'), 'driver join');
 // the ground is @world's terrain component: one door request (`set`), answered by its reply
 let reqN = 0;
 async function terrain(args: unknown) {
   const id = `hm-${++reqN}`;
   dws.send(JSON.stringify({ type: 'request', id, verb: 'set', args: { id: '@world', component: 'terrain', value: args } }));
-  await until(() => msgs.some((m) => m.type === 'reply' && m.id === id), 'terrain reply', 10_000);
+  await need(() => msgs.some((m) => m.type === 'reply' && m.id === id), 'terrain reply', 10_000);
   const r = msgs.find((m) => m.type === 'reply' && m.id === id);
   if (!r.ok) await die(1, `terrain refused: ${JSON.stringify(r.reply?.refused ?? r)}`);
 }
@@ -70,29 +69,30 @@ const state = () => evalJson(`(async () => {
 try {
   await terrain(HM_A);
   await cdp.send('Page.navigate', { url: `${BASE}/?name=hmviewer&world=${WORLD}` });
-  await until(() => evalJson(`!!globalThis.EW && EW.terrainArgs !== null`).catch(() => false), 'page has the terrain bag');
-  await until(() => failed >= 2, 'the grid fetch failing (twice: first try and one retry)');
+  await need(() => evalJson(`!!globalThis.EW && EW.terrainArgs !== null`).catch(() => false), 'page has the terrain bag');
+  await need(() => failed >= 2, 'the grid fetch failing (twice: first try and one retry)');
   let s = await state();
   check('a heightmap whose grid failed is not built: no noise ground', !s.has && s.y === 0, JSON.stringify(s));
   check('...and the page says the terrain is pending', s.pending === true, JSON.stringify(s));
   failing = false;
-  await until(async () => (await state()).has, 'the terrain built once the grid came');
+  await need(async () => (await state()).has, 'the terrain built once the grid came');
   s = await state();
   check(`the ground is the authored grid's (${s.y.toFixed(2)} m), not noise`, Math.abs(s.y - 12) < 1e-6 && !s.pending, JSON.stringify(s));
   const first = s.mesh;
-  await sleep(2500);
+  // the client's grid backoff starts at 1 s (shared/terrainshape.js FETCH_RETRY_MS): a second build would come within it
+  await pause('no second build within two and a half backoffs is the test', 2500);
   check('...built exactly once', (await state()).mesh === first && first === 1, JSON.stringify(await state()));
 
   // a waiting heightmap overtaken by a newer terrain
   failing = true; const before = failed;
   await terrain(HM_B);
-  await until(() => failed > before, 'the second grid failing');
+  await need(() => failed > before, 'the second grid failing');
   s = await state();
   check('the next heightmap, its grid failing, leaves the standing ground in place', Math.abs(s.y - 12) < 1e-6 && s.pending === true, JSON.stringify(s));
   await terrain(PLAIN);
-  await until(async () => Math.abs((await state()).y - plainAt(P[0], P[1])) < 1e-4, 'the newer plain terrain');
+  await need(async () => Math.abs((await state()).y - plainAt(P[0], P[1])) < 1e-4, 'the newer plain terrain');
   failing = false;
-  await sleep(3500);   // past the waiting heightmap's retry
+  await pause("the superseded heightmap's retry (its backoff is 1 s, then 2 s: shared/terrainshape.js) passing with no build is the test", 3500);
   s = await state();
   check('the superseded heightmap never builds, though its grid is now there', Math.abs(s.y - plainAt(P[0], P[1])) < 1e-4 && !s.pending, JSON.stringify(s));
 } catch (e) {
