@@ -34,9 +34,22 @@ export function leanPointShadow(THREE, TSL, light) {
       });
       return result;
     });
+    const skipping = new WeakMap();
     Lean = class LeanPointShadowNode extends Base {
       setupShadowFilter(builder, { filterFn, depthTexture, shadowCoord, shadow }) {
         return filter({ filterFn, depthTexture, shadowCoord, shadow });
+      }
+      // A mesh marked userData.noPointShadow (a body that wears no lamp: casters.js) is left out of every point lamp's
+      // cube map; it still casts from the sun and from spots. three decides per object here, so no layer moves.
+      getShadowRenderObjectFunction(renderer, shadow) {
+        const base = super.getShadowRenderObjectFunction(renderer, shadow);
+        let f = skipping.get(base);
+        if (!f) {
+          f = (object, ...rest) => { if (object.userData?.noPointShadow !== true) base(object, ...rest); };
+          f.shadowType = base.shadowType; f.useVelocity = base.useVelocity;
+          skipping.set(base, f);
+        }
+        return f;
       }
     };
     classes.set(Base, Lean);

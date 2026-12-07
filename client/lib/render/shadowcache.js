@@ -70,6 +70,7 @@ function visitCasters(o) {
     for (let i = 0; i < _nOn; i++) {
       const k = _onK[i];
       if (_ckS.center.distanceTo(_lightP[k]) - _ckS.radius > _lightR[k]) continue;
+      if (o.userData.noPointShadow === true && _cl[k].isPointLight) continue;   // drawn in no point map (pointshadow.js)
       pushCaster(_sc[k], o);
     }
   }

@@ -269,7 +269,13 @@ if (CASE) {
     check('M2c ...and then it stops', a2 === 0, { a2 });
     chair.rotation.y = 0.4;
     const [a3] = over(['room:a'], () => frame());
-    check('M2d a turn in place is a move', a3 === 1, { a3 }); }
+    check('M2d a turn in place is a move', a3 === 1, { a3 });
+    // an unlamped body (casters.js marks it noPointShadow) is drawn in no point lamp's map, so its walking dirties none
+    const walker = box([0.4, 0.25, -4]); walker.userData.noPointShadow = true; frames(3);
+    walker.position.x += 0.3; walker.rotation.y = 0.7;
+    const [a4] = over(['room:a'], () => frames(5));
+    check('M2e a body that wears no lamp walks under lamp a: the point map does not redraw (bodies cast from the sun and spots only)', a4 === 0, { a4, c: cache('room:a') });
+    walker.removeFromParent(); frames(2); }
 
   console.log('A CRATE MOVED OUT OF EVERY LAMP\'S RANGE');
   { crate.position.set(-0.5, 0.25, -14.5);   // into b's range (12 m, 3 m to the side)
@@ -496,9 +502,10 @@ if (CASE) {
     check('SC0 (setup) the spot holds a casting spot slot and draws', srow()?.drawing === true, d().shadows.spotSlots);
     const h0 = sho(); frames(30);
     check('SC1 a still spot: no redraw over 30 frames', sho() - h0 === 0, srow());
-    const lamp = box([1.2, 0.25, -5.2]); frames(1); const h1 = sho(); frames(3);
+    const lamp = box([1.2, 0.25, -5.2]); lamp.userData.noPointShadow = true;   // a body that wears no lamp: spots still see it
+    frames(1); const h1 = sho(); frames(3);
     lamp.position.x += 0.2; const h2 = sho(); frame();
-    check('SC2 a caster moved in its range: one redraw, reason matrix', sho() - h2 === 1 && srow().cache.reason === 'matrix', { c: srow()?.cache, settled: h2 - h1 });
+    check('SC2 a caster moved in its range (a body with no lamp, which casts from spots): one redraw, reason matrix', sho() - h2 === 1 && srow().cache.reason === 'matrix', { c: srow()?.cache, settled: h2 - h1 });
     rig.updateRequest('spot:desk', { q: [-0.6, 0, 0, 0.8] }); frames(1); const h3 = sho(); void h3;
     check('SC3 the spot turns (its cone points elsewhere): a redraw, reason cone', srow()?.cache?.reason === 'cone', srow());
     frames(5); const h4 = sho();

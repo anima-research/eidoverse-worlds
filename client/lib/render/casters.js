@@ -32,11 +32,14 @@ function localBounds(obj, meshes) {
 }
 
 /** The models realizer registers every realized model here; retire releases. A body (avatar.js) registers with
- *  `body: true` and the meshes that may cast (`skip` names the rest): it is ranked like any thing, and offered only
- *  while the viewer's shadows.groundCue is 'real' (else its blob stands in). */
+ *  `body: true` and the meshes that may cast (`skip` names the rest): it is ranked like any thing, offered only while
+ *  the viewer's shadows.groundCue is 'real' (else its blob stands in), and casts from the sun and spots, never into a
+ *  point lamp's cube map (userData.noPointShadow; pointshadow.js, shadowcache.js): an animated body re-dirties all six
+ *  faces every frame, and the ground contact comes from the sun and overhead spots (lead, 12-07). Lamp-wearers cast
+ *  from their own lamp as before; they do not register. */
 export function registerCaster(id, obj, { body = false, skip = null } = {}) {
   const meshes = [];
-  obj.traverse((o) => { if (o.isMesh && !(skip && skip.test(o.name || ''))) { o.castShadow = false; meshes.push(o); } });
+  obj.traverse((o) => { if (o.isMesh && !(skip && skip.test(o.name || ''))) { o.castShadow = false; if (body) o.userData.noPointShadow = true; meshes.push(o); } });
   casters.set(id, { id, obj, meshes, body, casting: false, warm: 'none', released: false, fade: 0, ...localBounds(obj, meshes) });
 }
 /** Whether the caster `id` casts now (its shadow drawn or fading in). */

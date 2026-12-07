@@ -268,4 +268,17 @@ console.log('HYSTERESIS — a ratio on the score: inside 1.25× of the edge a ca
   check('beyond 1.25× it lets go', casting().join() === 'rival', JSON.stringify(casting()));
   clear(); }
 
+// A BODY THAT WEARS NO LAMP CASTS FROM THE SUN AND SPOTS, NEVER INTO A POINT LAMP'S CUBE MAP (lead 12-07: an animated
+// body re-dirties all six faces every frame). three r186 decides per object in its shadow pass; pointshadow.js's node
+// skips meshes casters.js marked noPointShadow. Real three here (three/webgpu), a renderer that only records.
+{ const T3 = await import('three/webgpu'), TSL = await import('three/tsl');
+  const { leanPointShadow } = await import('../../client/lib/render/pointshadow.js');
+  const pl = new T3.PointLight(); pl.castShadow = true;
+  const node = leanPointShadow(T3, TSL, pl);
+  const drawn = []; const r = { shadowMap: { type: T3.PCFSoftShadowMap }, getMRT: () => null, renderObject: (o) => drawn.push(o.name) };
+  const f = node.getShadowRenderObjectFunction(r, pl.shadow);
+  const mk = (n, body) => { const m = new T3.Mesh(); m.name = n; m.castShadow = true; if (body) m.userData.noPointShadow = true; return m; };
+  for (const o of [mk('prop'), mk('body', true)]) f(o, { overrideMaterial: null }, null, null, null, null, null, null, null);
+  check('PB1 a point lamp\'s shadow pass draws a prop and leaves out a body that wears no lamp (noPointShadow)', JSON.stringify(drawn) === '["prop"]', drawn); }
+
 S.done();
