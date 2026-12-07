@@ -16,7 +16,7 @@ export const SETTINGS = {
     hint: 'Never lower quality to keep the frame rate up — no thinned grass, dimmed lights, lost shadows or lower resolution. Ticking it gives back anything already lowered. Your own dials below still apply.' },
   'render.scale': { type: 'enum', values: [0.7, 0.85, 1], tiers: { low: 0.7, medium: 1, high: 1, ultra: 1 },
     was: 'ew-render-scale', label: 'render scale',
-    hint: 'Resolution the world is drawn at, as a share of your screen. The single biggest lever on a pixel-bound machine. auto lets the engine step it down when the frame rate sags and back up when it recovers; a pinned value is yours and the engine leaves it alone.' },
+    hint: 'Resolution the world is drawn at, as a share of your screen. The single biggest lever on a pixel-bound machine. auto lets the engine step it down when the frame rate sags and back up when it recovers. A value you choose is where it stays, except that the engine can still lower it while the frame rate is struggling.' },
   'shadows.enabled': { type: 'bool', default: true, was: 'ew-shadows', wasMap: { on: true, off: false },
     label: 'shadows',
     hint: 'All cast shadows — the sun’s and the lamp shadow. Off is the cheapest single change on a weak GPU; flipping it recompiles nothing.' },
@@ -40,13 +40,13 @@ export const SETTINGS = {
     hint: 'How often other people’s bodies update as they get farther away. Lower spends less on a crowded world.' },
   'render.msaa': { type: 'bool', tiers: { low: false, medium: true, high: true, ultra: true }, reload: true,
     was: 'ew-msaa', wasMap: on, label: 'antialiasing',
-    hint: '4× MSAA smooths edges; off measured about +10 fps on a 2× screen (core.js §22n). Set when the renderer is built, so it applies on reload.' },
+    hint: '4× MSAA smooths edges; off measured about +10 fps on a 2× screen. Set when the renderer is built, so it applies on reload.' },
   'sky.detail': { type: 'enum', values: ['balanced', 'high'], tiers: { low: 'balanced', medium: 'balanced', high: 'high', ultra: 'high' },
     reload: true, was: 'ew-sky-quality', label: 'sky detail',
-    hint: 'This sets how finely the sky is drawn, and high costs more than balanced. The sky reads it when it is next built, so reload the page to see a change now.' },
+    hint: 'This sets how finely the sky is drawn, and high costs more than balanced. Reload the page to see the change.' },
   'sky.clouds': { type: 'enum', values: ['off', 'low', 'medium', 'high'], tiers: { low: 'low', medium: 'medium', high: 'medium', ultra: 'high' },
     was: 'ew-cloud-quality', wasMap: { off: 'off', low: 'low', medium: 'medium', high: 'high', live: 'high' }, label: 'clouds',
-    hint: 'This sets how the clouds are drawn. High draws them live in every frame and costs the most, medium and low bake them into the sky every few seconds, and off draws no clouds at all. The first time you use a setting, your GPU may pause for a few seconds while it prepares it.' },
+    hint: 'This sets how the clouds are drawn. High draws them live in every frame and costs the most, medium and low redraw them every few seconds, and off draws no clouds at all. The picture may freeze for a few seconds the first time you use a setting.' },
   'grass.density': { type: 'enum', values: ['off', 'low', 'medium', 'full'], tiers: { low: 'low', medium: 'full', high: 'full', ultra: 'full' },
     was: 'ew-grass-quality', label: 'grass',
     hint: 'This sets how much of the world’s grass is drawn. When the frame rate drops, the engine may also thin the grass, and the field then draws whichever amount is lower.' },
@@ -80,21 +80,24 @@ function readOldKeys(store) {
   return set;
 }
 
+function parse(raw) {
+  try { return JSON.parse(raw); } catch { return null; }
+}
+const ours = (doc) => doc?.v === 1 && doc.set && typeof doc.set === 'object';
+
 function load(store) {
   const raw = storeGet(store, KEY);
-  if (raw != null) {
-    try {
-      const doc = JSON.parse(raw);
-      if (doc?.v === 1 && doc.set && typeof doc.set === 'object') return doc;
-    } catch { /* unreadable: read the old keys as on a first visit */ }
-  }
-  const doc = { v: 1, set: readOldKeys(store) };
-  storePut(store, KEY, JSON.stringify(doc));
-  return doc;
+  const doc = raw == null ? null : parse(raw);
+  if (ours(doc)) return doc;
+  if (doc?.v != null && doc.v !== 1) return { v: doc.v, set: {}, foreign: true };
+  const fresh = { v: 1, set: readOldKeys(store) };
+  storePut(store, KEY, JSON.stringify(fresh));
+  return fresh;
 }
 
 /** The settings for one page. `store` has getItem/setItem (localStorage, or a fake); `conditions` the named
- *  conditions an `overrides` entry may name ({xr: bool}). */
+ *  conditions an `overrides` entry may name ({xr: bool}). subscribe(id, fn) fires when effective(id) changes, and
+ *  also when the source flips between viewer and tier at the same value. */
 export function makeSettings({ store = null, conditions = {} } = {}) {
   const doc = load(store);
   const set = {};
@@ -128,7 +131,13 @@ export function makeSettings({ store = null, conditions = {} } = {}) {
   const seen = (id) => `${id in set ? 'viewer' : 'tier'}:${effective(id)}`;
   for (const id of Object.keys(SETTINGS)) last[id] = seen(id);
 
-  const save = () => { doc.set = { ...set }; storePut(store, KEY, JSON.stringify(doc)); };
+  const save = (id) => {
+    if (doc.foreign) return;
+    const now = parse(storeGet(store, KEY));
+    const out = ours(now) ? now : { v: 1, set: {} };
+    if (id in set) out.set[id] = set[id]; else delete out.set[id];
+    storePut(store, KEY, JSON.stringify(out));
+  };
   const notify = () => {
     for (const id of Object.keys(SETTINGS)) {
       if (seen(id) === last[id]) continue;
@@ -156,7 +165,7 @@ export function makeSettings({ store = null, conditions = {} } = {}) {
         for (const k of Object.keys(shedBy)) delete shedBy[k];
         tier = resolveTier();
       }
-      save();
+      save(id);
       notify();
       return true;
     },

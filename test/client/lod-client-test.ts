@@ -507,16 +507,15 @@ console.log('\n  entry points — the governor lever and the dial callback\n');
     !lodShed() && !hist().slice(histLen).some((h) => h.startsWith('− lod')), JSON.stringify(hist().slice(histLen)));
   dial('auto');
 
-  // the Video row's note: models.js says so when no reduced tier can be asked from this browser (videopanel.js shows it)
-  const notes: string[] = [];
-  const off = bus.on('settings:note', (n: any) => { if (n.id === 'models.detail') notes.push(n.text); });
-  dial('eco');
-  check('the dial moves with no note where reduced tiers can be asked', settings.get('models.detail') === 'eco' && notes.length === 0, notes);
-  stub.server.recipe = null;
-  dial('auto');
-  check('…and where no reduced tier can be asked from this browser, models.js says so', /cannot be asked/.test(notes[0] ?? '') && settings.source('models.detail') === 'tier', notes);
-  stub.server.recipe = REC;
-  off?.();
+  // a model-detail change while the lever is shed (the cold read's repro): the chip follows the row, not the lever
+  { dial('auto'); drain();
+    for (let i = 0; i < 200; i++) G.governPerformance(12);
+    const chipped = stub.chips.has('quality-reduced') && lodShed();
+    dial('balanced'); dial('auto');
+    for (let i = 0; i < 600; i++) G.governPerformance(60);
+    check('model detail set and unset mid-shed: once the frame rate is back, the "reduced detail" chip is gone',
+      chipped && !stub.chips.has('quality-reduced') && !lodShed(), JSON.stringify({ chipped, chips: [...stub.chips.keys()], shed: lodShed() })); }
+
   check('an unknown level is refused; the dial stands', settings.set('models.detail', 'ultra') === false && settings.source('models.detail') === 'tier');
 }
 

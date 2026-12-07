@@ -5,6 +5,7 @@
 // visible state (glyph slash + tooltip) following each step, and the glyph
 // never claims silence while the SFU is publishing (sampled once, after ON).
 import { launchBrowser, ownedWorld, checker } from '../harness/probe-harness.mjs';
+import { SKY_GUARD } from '../harness/sky-guard.mjs';
 
 const { check, done } = checker();
 const world = await ownedWorld({ live: process.argv[2] || null,
@@ -16,7 +17,7 @@ try {
   pg.on('pageerror', (e) => errs.push(e.message));
   pg.on('dialog', (d) => d.dismiss().catch(() => {}));   // decline the STT consent ask
   // THE SKY GUARD, before any module reads localStorage: a cloudy sky bakes on the CPU in headless Chromium
-  await pg.addInitScript(() => { try { const d = JSON.parse(localStorage.getItem('ew-settings') || 'null') ?? { v: 1, set: {} }; d.set['sky.clouds'] = 'off'; localStorage.setItem('ew-settings', JSON.stringify(d)); } catch {} });
+  await pg.addInitScript(SKY_GUARD);
   await pg.goto(`${world.origin}/?world=probe&key=${world.key}&name=micprobe`,
     { waitUntil: 'domcontentloaded' });
   await pg.fill('#d-name', 'micprobe').catch(() => {});

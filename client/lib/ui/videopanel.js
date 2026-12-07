@@ -2,6 +2,7 @@ import { makeSection, flashHint } from './ui.js';
 import { settings, SETTINGS } from '../settings.js';
 import { backendName, WEBGPU_XR, WEBGPU_POSSIBLE, headsetSeenRecently } from '../core.js';
 import { CONFIG, bus } from '../base.js';
+import { lodNegotiable } from '../assets.js';
 import { registerXRPanel } from '../xr/xrpanels.js';
 import { allowUntrusted, setAllowUntrusted, UNTRUSTED_WORDS } from '../mediaprefs.js';
 import { initConsentPanel } from './consentpanel.js';
@@ -49,6 +50,9 @@ const SHOW = {
   'models.detail': (v) => ({ eco: 'eco (reduce sooner)', balanced: 'balanced', full: 'full detail' })[v],
 };
 const RELOAD_PARAM = { 'render.backend': '?webgl=1 or ?webgpu=1', 'render.msaa': '?msaa=' };
+const NOTE = {
+  'models.detail': () => (lodNegotiable('eidoverse/assets/models/any.glb') ? '' : 'reduced tiers cannot be asked from this browser; everything stays full detail'),
+};
 const show = (id, v) => (SHOW[id] ?? String)(v);
 const shownRows = () => Object.entries(SETTINGS).filter(([, r]) => !r.hidden);
 const visible = (r) => !r.showIf || settings.effective(r.showIf);
@@ -58,16 +62,16 @@ const current = (id) => (settings.source(id) === 'viewer' || SETTINGS[id].values
 function choices(id) {
   const r = SETTINGS[id];
   const own = r.values.map((v) => [String(v), show(id, v)]);
-  return r.values.includes('auto') ? own : [['auto', `auto (now: ${show(id, settings.effective(id))})`], ...own];
+  if (r.values.includes('auto')) return own;
+  return [['auto', r.shed ? `auto (now: ${show(id, settings.effective(id))})` : 'auto'], ...own];
 }
 function choose(id, v) {
   const r = SETTINGS[id];
   if (r.type === 'bool') return settings.set(id, !!v);
   if (v === 'auto') return settings.set(id, null);
-  return settings.set(id, r.values.find((x) => String(x) === String(v)));
+  const value = r.values.find((x) => String(x) === String(v));
+  return value === undefined ? false : settings.set(id, value);
 }
-const notes = {};
-bus.on('settings:note', ({ id, text }) => { notes[id] = text; });
 let inXR = false, cloudCap = null;
 bus.on('xr:state', (on) => { inXR = !!on; });
 bus.on('cloud-cap', (cap) => { cloudCap = cap ?? null; });
@@ -139,8 +143,8 @@ function settingRow(id, r) {
       else row.querySelector('.reload')?.remove();
     }
     if (id === 'render.backend') backendWarning(row, v);
-    flashHint(`${r.label}: ${said(id, v)}${notes[id] ? ` — ${notes[id]}` : ''}`);
-    delete notes[id];
+    const note = NOTE[id]?.();
+    flashHint(`${r.label}: ${said(id, v)}${note ? ` — ${note}` : ''}`);
   };
   if (r.type === 'bool') {
     const row = checkRow(r.label, hint, checked(id), (on, el) => { choose(id, on); after(on, el); });

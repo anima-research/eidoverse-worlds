@@ -48,8 +48,10 @@ export const folded = () => false;
 
 // ---- capnotice.js
 
-// ---- assets.js (ui.js reads the byte ledger for the splash)
+// ---- assets.js (ui.js reads the byte ledger for the splash; videopanel.js asks whether reduced tiers can be fetched)
 export const loadingItems = () => [];
+export const lod = { askable: true };
+export const lodNegotiable = () => lod.askable;
 
 // ---- mictoggle.js (ui.js's dock glyphs; nothing here toggles a real mic)
 export const flipMic = rec('flipMic');

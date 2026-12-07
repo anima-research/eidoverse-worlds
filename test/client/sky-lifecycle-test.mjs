@@ -141,7 +141,6 @@ mock.module(lib('assets.js'), () => ({
   },
 }));
 
-localStorage.setItem('ew-cloud-quality', 'medium');
 const refusals = [];
 globalThis.__syncGate = { responders: refusals };
 const skyModule = await import('../../client/lib/sky/sky.js');

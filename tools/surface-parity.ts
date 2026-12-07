@@ -6,6 +6,7 @@ import { cdpOn, freePort, sleep, bold, dim } from "../test/harness/harness.ts";
 import { chromeArgs, chromeCandidates, isBrowser } from "../test/gate/chrome.ts";
 import { helloOf } from "../shared/protocol/hello.js";
 import { linkInto } from "../test/gate/common.ts";
+import { SKY_GUARD } from '../test/harness/sky-guard.mjs';
 
 const argv = process.argv.slice(2);
 const has = (k: string) => argv.includes(`--${k}`);
@@ -207,7 +208,7 @@ const pageErrors: string[] = [];
 cws.addEventListener("message", (ev) => { const m = JSON.parse(String(ev.data)); if (m.method === "Runtime.exceptionThrown") pageErrors.push(String(m.params?.exceptionDetails?.exception?.description ?? m.params?.exceptionDetails?.text ?? "").slice(0, 200)); });
 await Promise.all([cdp.send("Runtime.enable"), cdp.send("Page.enable"), cdp.send("Log.enable")]);
 await cdp.send("Emulation.setDeviceMetricsOverride", { ...VIEW, deviceScaleFactor: 1, mobile: false });
-await cdp.send("Page.addScriptToEvaluateOnNewDocument", { source: "try { const d = JSON.parse(localStorage.getItem('ew-settings') || 'null') ?? { v: 1, set: {} }; d.set['sky.clouds'] = 'off'; localStorage.setItem('ew-settings', JSON.stringify(d)); } catch {}" });
+await cdp.send("Page.addScriptToEvaluateOnNewDocument", { source: SKY_GUARD });
 await cdp.send("Page.addScriptToEvaluateOnNewDocument", { source: "try { if (!sessionStorage.getItem('ew-gpu-lost')) sessionStorage.setItem('ew-gpu-lost', JSON.stringify([Date.now()])); } catch {}" });
 if (PIN) await cdp.send("Page.addScriptToEvaluateOnNewDocument", { source: `(() => { const p0 = performance.now(); Date.now = () => ${PIN_MS} + (performance.now() - p0); })();` });
 const version = await fetch(`http://127.0.0.1:${DEBUG_PORT}/json/version`).then((r) => r.json()).catch(() => ({})) as any;

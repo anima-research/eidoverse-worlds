@@ -44,6 +44,12 @@ export function applyPendingPixelRatio() {
 settings.subscribe('render.scale', () => setPR(residentBase()));
 if (residentBase() !== pixelRatio) setPR(residentBase());
 
+const lodShed = () => settings.effective('models.detail') !== settings.get('models.detail');
+settings.subscribe('models.detail', () => {
+  if (!lodShed()) clearStatusChip(REDUCED_CHIP.id);
+  else if (!reducedChipHidden) statusChip(REDUCED_CHIP);
+});
+
 const EMITTER_QUALITY = { full: 'auto', med: 'med', low: 'low' };
 settings.subscribe('particles.density', (v) => setEmitterQuality(EMITTER_QUALITY[v]));
 if (settings.effective('particles.density') !== 'full') setEmitterQuality(EMITTER_QUALITY[settings.effective('particles.density')]);
@@ -139,16 +145,8 @@ const LEVERS = [
   },
   {
     name: 'lod',
-    shed() {
-      if (!settings.shed('models.detail')) return false;
-      if (!reducedChipHidden) statusChip(REDUCED_CHIP);
-      return true;
-    },
-    restore() {
-      if (!settings.restore('models.detail')) return false;
-      clearStatusChip(REDUCED_CHIP.id);
-      return true;
-    },
+    shed: () => settings.shed('models.detail'),
+    restore: () => settings.restore('models.detail'),
   },
   {
     name: 'pixels',

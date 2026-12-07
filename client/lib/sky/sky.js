@@ -140,7 +140,6 @@ function applyHeldWorldWhenUp(after) {
 export const cloudCap = () => (xrCappedFrom ? { from: xrCappedFrom, to: CAP_TO } : null);
 /** What the person chose (a settings row shows this), not the level the VR cap is running meanwhile. */
 export const getCloudChoice = () => xrCappedFrom ?? heldQuality ?? pendingTier ?? cloudQuality;
-export const skyInXR = () => xrPresenting;
 
 let phaseLog = null;
 function phase(name) {

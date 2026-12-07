@@ -15,6 +15,7 @@
 // rail welded to the top edge (the strip then runs down the ∃'s column).
 import { launchBrowser, ownedWorld, checker } from '../harness/probe-harness.mjs';
 import { mkdirSync } from 'node:fs';
+import { SKY_GUARD } from '../harness/sky-guard.mjs';
 const { check, done } = checker();
 const shotDir = (() => { const i = process.argv.indexOf('--shots'); return i > 0 ? process.argv[i + 1] : null; })();
 if (shotDir) mkdirSync(shotDir, { recursive: true });
@@ -26,7 +27,7 @@ async function boot(ctxOpts, name, init = () => {}) {
   const ctx = await browser.newContext(ctxOpts);
   // THE SKY GUARD, before any module reads localStorage (sky.js): a cloudy sky bakes on the CPU in headless and has
   // frozen the host
-  await ctx.addInitScript(() => { try { const d = JSON.parse(localStorage.getItem('ew-settings') || 'null') ?? { v: 1, set: {} }; d.set['sky.clouds'] = 'off'; localStorage.setItem('ew-settings', JSON.stringify(d)); } catch {} });
+  await ctx.addInitScript(SKY_GUARD);
   await ctx.addInitScript(init);
   const pg = await ctx.newPage();
   const errs = [];

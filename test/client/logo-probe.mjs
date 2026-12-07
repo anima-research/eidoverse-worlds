@@ -16,6 +16,7 @@
 // --shots writes 20-splash-p0/21-splash-p50/22-splash-p100 and 23-hud-mark-and-favicon.
 import { launchBrowser, ownedWorld, checker } from '../harness/probe-harness.mjs';
 import { mkdirSync } from 'node:fs';
+import { SKY_GUARD } from '../harness/sky-guard.mjs';
 
 const { check, done } = checker();
 const shotDir = (() => { const i = process.argv.indexOf('--shots'); return i > 0 ? process.argv[i + 1] : null; })();
@@ -51,7 +52,7 @@ try {
   // ------------------------------------------------------------ the splash, driven
   {
     const ctx = await browser.newContext({ viewport: { width: 1280, height: 720 } });
-    await ctx.addInitScript(() => { try { const d = JSON.parse(localStorage.getItem('ew-settings') || 'null') ?? { v: 1, set: {} }; d.set['sky.clouds'] = 'off'; localStorage.setItem('ew-settings', JSON.stringify(d)); } catch {} });
+    await ctx.addInitScript(SKY_GUARD);
     // hold the engine back: the static splash is what paints before any module, and the probe drives boot.js
     await ctx.route(/\/(main|lite)\.js(\?.*)?$/, (r) => r.fulfill({ contentType: 'text/javascript', body: '' }));   // an EMPTY engine, not a failed one (a failed load paints the watchdog's error)
     const pg = await ctx.newPage();
@@ -133,7 +134,7 @@ try {
   // ------------------------------------------------------------ the real boot
   {
     const ctx = await browser.newContext({ viewport: { width: 1280, height: 720 } });
-    await ctx.addInitScript(() => { try { const d = JSON.parse(localStorage.getItem('ew-settings') || 'null') ?? { v: 1, set: {} }; d.set['sky.clouds'] = 'off'; localStorage.setItem('ew-settings', JSON.stringify(d)); } catch {} });
+    await ctx.addInitScript(SKY_GUARD);
     // every transform the peg is given, in order, as boot paints it
     await ctx.addInitScript(() => {
       globalThis.__pegSeen = [];

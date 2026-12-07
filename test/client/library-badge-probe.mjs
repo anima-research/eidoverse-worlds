@@ -3,6 +3,7 @@
 // chip's hover (title) lists every pass with its reason (a card with no chip, e.g. all passes pending, has no such list). Searches broadly so the page renders the server's real catalog, then
 // checks every card against the JSON the route returned for the same query.
 import { launchBrowser, ownedWorld, checker } from '../harness/probe-harness.mjs';
+import { SKY_GUARD } from '../harness/sky-guard.mjs';
 const { check, done } = checker();
 const world = await ownedWorld({});
 const { browser, page } = await launchBrowser();
@@ -10,7 +11,7 @@ try {
   const pg = await page();
   const errs = []; pg.on('pageerror', (e) => errs.push(String(e)));
   // THE SKY GUARD, before any module reads localStorage: a cloudy sky bakes on the CPU in headless Chromium
-  await pg.addInitScript(() => { try { const d = JSON.parse(localStorage.getItem('ew-settings') || 'null') ?? { v: 1, set: {} }; d.set['sky.clouds'] = 'off'; localStorage.setItem('ew-settings', JSON.stringify(d)); } catch {} });
+  await pg.addInitScript(SKY_GUARD);
   // the real catalog has no stale/deferred entries today — without these the ⚠ rule for them would pass on an
   // EMPTY measurement. Append synthetic entries (stale, deferred, pending, built, refused; not not-needed or unsupported) to the real response.
   const SYN = [

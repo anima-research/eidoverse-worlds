@@ -648,9 +648,7 @@ function tierFor(ent, current = null) {
   return chooseTier({ dist: entDist(ent), radius: residencyRadius(ent), quality: settings.effective('models.detail'),
     recipe: lodNegotiable(ent?.model) ? lodRecipe : null, pressure: gpuPressure(), current, scale: ent?.scale ?? 1 });
 }
-settings.subscribe('models.detail', () => {
-  if (!lodNegotiable('eidoverse/assets/models/any.glb')) bus.emit('settings:note', { id: 'models.detail', text: 'reduced tiers cannot be asked from this browser; everything stays full detail' });
-});
+
 const canRetier = (id, ent) => canDemote(id, ent);
 
 const R_HYST = 20;

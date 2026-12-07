@@ -14,7 +14,7 @@ import { stubResolve } from '../harness/stub.ts';
 const here = (f: string) => fileURLToPath(new URL(f, import.meta.url));
 plugin({ name: 'settings-stubs', setup(b) {
   const OLD_ROOT = /\/client\/lib\/((ui|render|player)\/)?[^/]+$/;   // the importers these stubs were written for: files of the lib root before tier two
-  for (const m of ['core', 'base', '(render/)?materials', '(xr/)?xrpanels', 'net', 'edit/catalog', '(avatar/)?avatar(-thumbnail)?', '(player/)?controller', '(audio/)?mictoggle'])
+  for (const m of ['core', 'base', 'assets', '(render/)?materials', '(xr/)?xrpanels', 'net', 'edit/catalog', '(avatar/)?avatar(-thumbnail)?', '(player/)?controller', '(audio/)?mictoggle'])
     stubResolve(b, new RegExp(`^(\\.\\.?/)+${m}\\.js$`), (a) => (OLD_ROOT.test(a.importer.replace(/\\/g, '/')) ? { path: here('../stubs/settings-panels-stub.mjs') } : undefined));
 } });
 
@@ -153,9 +153,9 @@ console.log('VIDEO — every row is the registry\'s (client/lib/settings.js); th
   check('…and back at the booted value the reload button goes', !row(renderer).querySelector('button.reload'));
   check('force WebGPU is greyed on a machine without WebGPU (stub: WEBGPU_POSSIBLE=false)', (renderer.querySelector('option[value=webgpu]') as HTMLOptionElement).disabled);
 
-  console.log('VIDEO — render scale: auto shows what the engine draws at; a choice is stored as a number');
+  console.log('VIDEO — render scale: auto is plain (the governor moves the pixel ratio outside the registry); a choice is stored as a number');
   const scale = sel('render scale');
-  check('auto is first and says what it is now (100%)', scale.options[0]?.value === 'auto' && scale.options[0]?.text === 'auto (now: 100%)' && scale.value === 'auto', scale.options[0]?.text);
+  check('auto is first, and claims no "now" it cannot know', scale.options[0]?.value === 'auto' && scale.options[0]?.text === 'auto' && scale.value === 'auto', scale.options[0]?.text);
   scale.value = '0.7'; fire(scale, 'change');
   check('choosing 70% stores render.scale = 0.7', settings.get('render.scale') === 0.7 && stored()['render.scale'] === 0.7, JSON.stringify(stored()));
   check('the hint bar repaints "render scale: 70%"', ui.el.hint.innerHTML.includes('render scale: 70%'), ui.el.hint.innerHTML);
@@ -191,17 +191,21 @@ console.log('VIDEO — every row is the registry\'s (client/lib/settings.js); th
 
   console.log('VIDEO — the four rows that left the sky panel (clouds, sky detail, grass, model detail) are Video rows');
   for (const label of ['sky detail', 'clouds', 'grass', 'model detail']) check(`${label} is a Video row`, !!sel(label));
+  const clouds = sel('clouds');
   const detail = sel('sky detail');
   detail.value = 'high'; fire(detail, 'change');
   check('sky detail high is stored, and needs a reload (the sky reads it when it is next built)', settings.get('sky.detail') === 'high' && !!row(detail).querySelector('button.reload'));
   check('…its reload title names no address override (there is none)', !/address/.test((row(detail).querySelector('button.reload') as HTMLElement).title));
-  { const off = settings.subscribe('models.detail', () => bus.emit('settings:note', { id: 'models.detail', text: 'reduced tiers cannot be asked from this browser' }));
-    const models = sel('model detail');
+  { const models = sel('model detail');
+    stub.lod.askable = true;
     models.value = 'eco'; fire(models, 'change');
-    check('a note the owner announces while the row changes joins the hint (models.js: no reduced tier from this browser)',
-      ui.el.hint.innerHTML.includes('model detail: eco (reduce sooner) — reduced tiers cannot be asked'), ui.el.hint.innerHTML);
-    off(); models.value = 'auto'; fire(models, 'change'); }
-  const clouds = sel('clouds');
+    check('model detail where reduced tiers can be asked: the hint carries no note', ui.el.hint.innerHTML.includes('model detail: eco (reduce sooner)') && !ui.el.hint.innerHTML.includes('cannot be asked'), ui.el.hint.innerHTML);
+    stub.lod.askable = false;
+    models.value = 'full'; fire(models, 'change');
+    check('…and where none can be asked from this browser (lodNegotiable), the hint says so', ui.el.hint.innerHTML.includes('model detail: full detail — reduced tiers cannot be asked'), ui.el.hint.innerHTML);
+    stub.lod.askable = true;
+    models.value = 'auto'; fire(models, 'change'); }
+  check('clouds auto is plain too (the shader limit and the VR cap move clouds outside the registry)', clouds.options[0]?.text === 'auto', clouds.options[0]?.text);
   const capNote = row(clouds).nextElementSibling as HTMLElement;
   for (const inXR of [false, true]) for (const capped of [false, true]) {
     bus.emit('xr:state', inXR); bus.emit('cloud-cap', capped ? { from: 'high', to: 'medium' } : null);
@@ -222,6 +226,8 @@ console.log('VIDEO — every row is the registry\'s (client/lib/settings.js); th
   check('…and the desktop select follows', scale.value === '0.85', scale.value);
   quad.dispatch('shadows.sunResolution', '1024');
   check('quad dispatch(shadows.sunResolution) is numeric', settings.get('shadows.sunResolution') === 1024);
+  quad.dispatch('render.scale', '0.42');
+  check('a value the row does not have is refused, and the viewer\'s choice stands', settings.get('render.scale') === 0.85 && settings.source('render.scale') === 'viewer', [settings.get('render.scale'), settings.source('render.scale')]);
   const f = quad.fields();
   const scaleList = f.find((x: any) => x.label === 'render scale');
   check('the quad\'s scale list marks the current value active', scaleList?.rows.find((r: any) => r.active)?.id === '0.85', JSON.stringify(scaleList?.rows.map((r: any) => [r.id, r.active])));
