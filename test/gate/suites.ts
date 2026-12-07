@@ -492,7 +492,7 @@ export const SUITES: [string, string, number][] = [ // name, file, tail lines to
   ["custody-save", "server/custody-save-test.ts", 1], // a governance key is handed out only once the keys file holds it: a failed save hands out nothing
   ["briefing", "server/briefing-test.ts", 1], // #214: a join's briefing names the agent guide and its version; /agents.md serves it with an etag
   ["door-frame", "mcpl/door-frame-test.ts", 1],   // a malformed frame from anyone closes that one socket, never the MCPL door (Bun 1.4's ws throws an 'error' nobody listens for)
-  // gated by the #333 trim: green with no blocker left (their ungated.json reasons had gone stale)
+  // gated by the #333 trim: green with no blocker left (the reasons that had kept them out of the gate had gone stale)
   ["auth", "server/auth-test.ts", 1], // the aid1 doors (garbage, expired, wrong audience, jti replay, spectate-only scope), sessions, an enrolled agent's name; permtest merged in
   ["door-reresolve", "server/door-reresolve-test.ts", 1], // /upload (behind JOIN_TOKEN) and /seat-profile ask who the caller is again after the body read: a credential revoked or a session ended mid-read writes nothing
   ["upload-rate", "server/upload-rate-test.ts", 1], // /upload's rate window is the uploader's: 30 a minute for the identity it stands on (two agents from one address each have their own), for the address when it proves none

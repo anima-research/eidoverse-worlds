@@ -1,4 +1,4 @@
-// test/gate/run.ts — the protocol gate: every gated protocol suite (test/gate/ungated.json lists the rest and why), one
+// test/gate/run.ts — the protocol gate: every test suite (test/labs/ holds the manual checks, which aren't tests), one
 // command, three required lanes.
 //   bun test/gate/run.ts                 the declared gate (= bun run test:protocol): core, then main, then browser
 //   bun test/gate/run.ts hostile phys    only the named suites (a PARTIAL run: it says so, and it is not the gate)

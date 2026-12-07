@@ -44,8 +44,8 @@
 //                 and test/.
 //   ungated       a test-named file (-test, -check, -probe, .test, -bench, -mutants) at any depth of tools/, bench/, mcpl/ or test/
 //                 (not node_modules, a dot folder, or test/'s harness/stubs/fixtures/labs), that no SUITES row runs or imports: every
-//                 test is in the gate or gone (R 10-29). The ones still out
-//                 are listed in test/gate/ungated.json with one line why; that list is meant to shrink (review's to hold: nothing here diffs it against the base).
+//                 test is in the gate, in test/labs/ (a manual check, docs/contributing/LABS.md), or gone (R 10-29; nissa 12-02:
+//                 "no permanent middle drawer"). There is no list of exceptions.
 //   redaction-parse  a redaction's targets read by hand (`.body.values`) outside fold.js: four parsers drifted apart when
 //                 {seq, op} became {seq, index}, and undo wrote a redacted value back (review 11-05 B1). Use fold.js
 //                 redactionsIn / redactedBodies.
@@ -168,9 +168,8 @@ export function measure(): Record<string, Record<string, number>> {
 
 const BASE = path.join(ENGINE, "test/gate/hygiene-baseline.json");
 
-/** Test-named files no SUITES row reaches (ungated.json lists the ones still out, each with its reason). */
+/** Test-named files no SUITES row reaches: each one is a red (gate it, move it to test/labs/, or delete it). */
 export const TEST_NAME = /(?:-test|-check|-probe|\.test|-bench|-mutants)\.(?:ts|mjs|js)$/;
-const UNGATED = path.join(ENGINE, "test/gate/ungated.json");
 const US_LIST = path.join(ENGINE, "test/gate/underscore-names.json");
 /** A tracked source file whose name has an underscore (vendored code and node_modules aside; Python keeps its own convention). */
 export const underscoreName = (f: string): boolean => /\.(?:js|mjs|ts)$/.test(f) && !/(?:^|\/)(?:vendor|node_modules)\//.test(f) && path.posix.basename(f).includes("_");
@@ -300,13 +299,9 @@ if (import.meta.main) {
   const mcplHits = mcplStatelessHits();
   check(`H${i++} mcpl-state: no test spawns the mcpl server without MCPL_STATE`, mcplHits.length === 0, mcplHits.join("\n      "));
 
-  // every test is in the gate or gone (R 10-29): a test-named file no suite reaches is listed in ungated.json with its reason
-  const listed: Record<string, string> = fs.existsSync(UNGATED) ? JSON.parse(fs.readFileSync(UNGATED, "utf8")) : {};
+  // every test is in the gate, in test/labs/, or gone (R 10-29; nissa 12-02: no middle drawer): no list of exceptions
   const out = ungatedTests();
-  const unlisted = out.filter((f) => !listed[f]?.trim());
-  check(`H${i++} ungated: every test-named file runs in the gate, or ungated.json says in one line why not`, unlisted.length === 0, unlisted.join("\n      "));
-  const stale = Object.keys(listed).filter((f) => !out.includes(f));
-  check(`H${i++} ungated: ungated.json names only files that exist and are still out of the gate (a gated or deleted one comes off)`, stale.length === 0, stale.join("\n      "));
+  check(`H${i++} ungated: every test-named file runs in the gate (a manual check lives in test/labs/; anything else is deleted)`, out.length === 0, out.join("\n      "));
   // the scan reaches every depth of tools/, bench/ and mcpl/, not only test/ (G4-101): a planted test in a subfolder is found
   { const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "hyg-101-"));
     for (const f of ["tools/assets/a-test.ts", "tools/water/b-check.ts", "mcpl/vectors/deep/c-probe.ts", "bench/seatlab/d-bench.ts", "test/x/e-test.ts", "mcpl/node_modules/p/f-test.ts", "test/harness/g-test.ts", "tools/h.ts",
