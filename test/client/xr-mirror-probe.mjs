@@ -10,11 +10,14 @@
 // Not checked: what the desktop SHOWS. Under IWER the eye render itself lands on the canvas (its layer framebuffer is
 // null: xr_nullfb.js), so a screenshot can't tell the mirror's pixels from the eyes'; the pass spy is the evidence.
 // Mutations (must go red): in xrmirror.js onCanvas, drop `ct._width = cw / pr; ct._height = ch / pr;` (the canvas-sized
-// rows); in tickXRMirror, drop `xrPrefs.mirror === 'off' ||` (the off row); make the killswitch need 300 slow frames
-// (the killswitch rows).
+// rows); in tickXRMirror, drop `xrPrefs.mirror === 'off' ||` (the off row); in xr-prefs.js, ignore ew-xr-prefs (the off
+// row); make the killswitch need 300 slow frames (the killswitch rows). Rows B (the banner): in xrmirror.js, show 'In VR'
+// before a session (B1), no sync at entry (B2), no xr:prefs listener (B3, B4), left:40% (B5), 'In VR' over the killed
+// banner (B6), no hide at exit (B7).
 import { launchBrowser, ownedWorld, checker, iwerInit, visorShown, enterVR, noWebGL2 } from '../harness/probe-harness.mjs';
 const { check, na, done } = checker();
 const LAYER = [4000, 2000];
+const J = (x) => JSON.stringify(x);
 const { browser, page } = await launchBrowser();
 const noGL = await noWebGL2(page);
 if (noGL && process.platform === 'win32') {   // windows-latest's gap, as in xr-confirm: every row is n/a, with the reason
@@ -42,6 +45,9 @@ try {
   // can't end the specimen before it's sampled (antra's #206 review: it did, on a slower host)
   await pg.waitForFunction(() => !!globalThis.__xrMirror, null, { timeout: 30000 });
   await ev(pg, () => { globalThis.__xrMirror.holdKill = true; });
+  const banner = () => ev(pg, async () => (await import('./lib/xr/xrmirror.js')).mirrorBannerText());
+  const IN_VR = /^In VR/, KILLED = /dropping frames while mirroring/;
+  const before = await banner();
   await enterVR(pg);
   const setup = await ev(pg, async ([lw, lh]) => {
     const R = globalThis.EW.renderer, ct = R._canvasTarget;
@@ -63,23 +69,32 @@ try {
   check('(setup) presenting, the entry curtain down, the session layer bigger than the canvas (as on a headset)',
     setup.presenting && !setup.curtain && setup.between === `${LAYER[0]}x${LAYER[1]}` && setup.canvas !== setup.between, JSON.stringify(setup));
 
-  // a mode, through the product's setter; then `n` more mirror passes (or, for 'off', `n` more app frames)
-  const mode = (m, n = 4) => ev(pg, async ([m, n]) => {
-    (await import('./lib/xr/xr-prefs.js')).setXrPref('mirror', m);
+  // a mode, through the product's setter (or, set false, as stored before boot); then `n` more mirror passes (or, for 'off', `n` more app frames)
+  const mode = (m, n = 4, set = true) => ev(pg, async ([m, n, set]) => {
+    const prefs = await import('./lib/xr/xr-prefs.js'); if (set) prefs.setXrPref('mirror', m);
     const st = globalThis.__xrMirror, p0 = st.passes, s0 = globalThis.__mirrorSeen.length, f0 = globalThis.__perf.frameNo, t0 = performance.now();
     const enough = () => (m === 'off' ? globalThis.__perf.frameNo - f0 >= n : st.passes - p0 >= n);
     while (!enough() && performance.now() - t0 < 45000) await new Promise((f) => requestAnimationFrame(f));
-    return { passes: st.passes - p0, frames: globalThis.__perf.frameNo - f0, seen: globalThis.__mirrorSeen.slice(s0).slice(-3), killed: !!st.killed, error: st.error ?? null };
-  }, [m, n]);
-  const off = await mode('off');
+    return { pref: prefs.xrPrefs.mirror, banner: (await import('./lib/xr/xrmirror.js')).mirrorBannerText(), passes: st.passes - p0, frames: globalThis.__perf.frameNo - f0, seen: globalThis.__mirrorSeen.slice(s0).slice(-3), killed: !!st.killed, error: st.error ?? null };
+  }, [m, n, set]);
+  const off = await mode('off', 4, false);   // 'off' only from ew-xr-prefs, stored before boot (the init script above)
   console.log('  · off  ', JSON.stringify(off));
   const first = await mode('first');
   console.log('  · first', JSON.stringify(first));
   const third = await mode('third');
   console.log('  · third', JSON.stringify(third));
-  check('mode "off" draws nothing onto the canvas while presenting', off.frames >= 4 && off.passes === 0 && off.seen.length === 0, JSON.stringify(off));
+  check('mode "off", stored before boot (ew-xr-prefs), draws nothing onto the canvas while presenting', off.pref === 'off' && off.frames >= 4 && off.passes === 0 && off.seen.length === 0, JSON.stringify(off));
   check('mirror "first" draws to the canvas while presenting', first.passes >= 4 && !first.killed && !first.error, JSON.stringify(first));
   check('…through a CANVAS-sized intermediate target, not a layer-sized one', first.seen.length > 0 && first.seen.every((s) => s === setup.canvas), JSON.stringify(first.seen));
+  // B: the desktop banner is a function of the session (was xr-desktop-banner-probe): 'In VR' while the view is off, none while it mirrors
+  check('B1 no banner before VR', before === null, String(before));
+  check('B2 entered with the desktop view off: the banner says "In VR"', IN_VR.test(off.banner ?? ''), String(off.banner));
+  check('B3 first, then third: no banner', first.banner === null && third.banner === null, J({ first: first.banner, third: third.banner }));
+  // the banner follows xr:prefs synchronously, so a setter and a read in one evaluate is the whole step
+  const flip = (ms) => ev(pg, async (ms) => { const P = await import('./lib/xr/xr-prefs.js'), X = await import('./lib/xr/xrmirror.js');
+    return ms.map((m) => { P.setXrPref('mirror', m); return X.mirrorBannerText(); }); }, ms);
+  const back = await flip(['off', 'third']);
+  check('B4 the pref turned off mid-session: "In VR"; back to third: none', IN_VR.test(back[0] ?? '') && back[1] === null, J(back));
   check('mode "third" draws too, through the same canvas-sized path', third.passes >= 4 && third.seen.length > 0 && third.seen.every((s) => s === setup.canvas), JSON.stringify(third));
 
   // THE KILLSWITCH: every frame forced over 30 ms, hold off → the mirror turns itself off and says so
@@ -95,7 +110,17 @@ try {
   console.log('  · kill ', JSON.stringify(kill));
   check('killswitch: 30 slow frames switch the mirror off for the session', kill.killed, JSON.stringify(kill));
   check('…and it stops drawing once off (no pass in the frames after)', kill.killed && kill.frames >= 4 && kill.after === 0, JSON.stringify(kill));
-  check('…and says so on the desktop (banner)', /Desktop view paused/.test(kill.banner ?? ''), kill.banner);
+  check('…and says so on the desktop (banner): why the mirror stopped', /Desktop view paused/.test(kill.banner ?? '') && KILLED.test(kill.banner ?? ''), kill.banner);
+  const box = await ev(pg, () => { const b = document.querySelector('.xr-mirror-off'); if (!b) return null; const r = b.getBoundingClientRect();
+    return { cx: Math.round(r.left + r.width / 2 - innerWidth / 2), cy: Math.round(r.top + r.height / 2 - innerHeight / 2), z: getComputedStyle(b).zIndex }; });
+  check('B5 …centred on the desktop, over the frames', box && Math.abs(box.cx) <= 2 && Math.abs(box.cy) <= 2 && Number(box.z) > 60, J(box));
+  const killedFlip = await flip(['off', 'first', 'third']);
+  check('B6 …and it outranks the pref: off, first, third all keep it', killedFlip.every((t) => KILLED.test(t ?? '')), J(killedFlip));
+  await ev(pg, async () => { await window.__iwerDevice.activeSession?.end(); });
+  // the exit rebuild pins the headless main thread past short polls: wait on the observable
+  await pg.waitForFunction(() => !globalThis.EW?.renderer?.xr?.isPresenting && !document.querySelector('.xr-mirror-off'), null, { timeout: 90000, polling: 500 }).catch(() => {});
+  const after = await banner();
+  check('B7 the session ended: no banner', after === null, String(after));
   check('no page errors', errs.length === 0, errs.slice(0, 3).join(' | '));
 } catch (e) { check('probe ran', false, e.message); }
 finally { try { await browser.close(); } catch {} try { await world.close(); } catch {} }

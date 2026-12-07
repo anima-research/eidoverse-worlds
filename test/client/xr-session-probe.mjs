@@ -18,6 +18,9 @@
 // P  press (was xr-panel-drag-probe): a trigger on EMPTY panel space is a press: drag it and the panel scrolls with the
 //    laser, release without dragging and it clicks; a checkbox clicks on release, and a drag started on it scrolls
 //    instead. Through domQuadsPress/Drag/Release, the path xr.js drives from the trigger.
+// X  resolution (was xr-res-probe): Settings › VR › resolution, stored as 70 before boot, is the factor three asks for and
+//    the session layer is created with; the row offers the four choices of XR_RES_SCALES in order. One factor, one session
+//    (it is read once at entry); the table row holds the other three.
 // Every wait is on the page's own state (byFrame: a condition, polled once a frame, with a cap).
 // Mutations, each seen red (12-06): in core.js, `globalThis.__xrNullFb = null` (R2, R4-R7); in xr.js ringIconTexture,
 // skip the s.svg branch (G1); makeRadial's label renderOrder 999 (G3), its label 5 cm low (G4); in ui-dock.js dockPins,
@@ -25,7 +28,8 @@
 // that never sets the value (D4), closePop that leaves the list (D5); in domquad.js fire, a second click (D6, P4, P5,
 // P7); domQuadsDrag never scrolls (P2, P8); DRAG_PX 0 (P4, P5); domQuadsRelease without its `dragging` and moved-content
 // guards (P3: either alone still holds it; also P4, P5, P9), without `cancel` (P5), without the hidden-quad guard (P6),
-// without the moved-content guard (P9); NEEDS_PRESS taking checkboxes (P7-P9); alphaTest 0 for an opaque quad (P10).
+// without the moved-content guard (P9); NEEDS_PRESS taking checkboxes (P7-P9); alphaTest 0 for an opaque quad (P10); in
+// xr.js, setFramebufferScaleFactor(1) (X3); in vrpanel.js, 85 and 70 swapped (X1); in xr-prefs.js, 70 → 0.75 (X2).
 import { launchBrowser, ownedWorld, checker, iwerInit, visorShown, enterVR, noWebGL2 } from '../harness/probe-harness.mjs';
 const { check, na, done } = checker();
 const FRAMES = 20;   // session frames the render rows need at the least (the old throw came ~0.5 s in)
@@ -57,6 +61,13 @@ await pg.addInitScript(() => {
     s.requestAnimationFrame = (cb) => sRaf((t, fr) => { window.__probe.sessionFrames++; return cb(t, fr); });
     return s;
   };
+  // X: the layer the session asks the runtime for (rows X)
+  window.__layerAsk = [];
+  const L = window.XRWebGLLayer;
+  if (L) window.XRWebGLLayer = class extends L { constructor(s, g, init) { super(s, g, init); window.__layerAsk.push(['base', init?.framebufferScaleFactor ?? null]); } };
+  const B = window.XRWebGLBinding?.prototype;
+  if (B?.createProjectionLayer) { const f = B.createProjectionLayer; B.createProjectionLayer = function (init) { window.__layerAsk.push(['proj', init?.scaleFactor ?? null]); return f.call(this, init); }; }
+  try { localStorage.setItem('ew-xr-prefs', JSON.stringify({ res: '70' })); } catch {}   // X: Settings › VR › resolution 70%, stored before boot
   // a condition polled once a frame, with a cap: every in-page wait below
   globalThis.__byFrame = async (f, ms = 10000) => { const t0 = performance.now(); let v; while (!(v = f()) && performance.now() - t0 < ms) await new Promise((r) => requestAnimationFrame(r)); return v; };
 });
@@ -291,6 +302,21 @@ try {
   check('R5 errors: zero `frame …` render reports during the session', frameErrs.length - deskErrs === 0, frameErrs.slice(deskErrs, deskErrs + 2).join(' | '));
   check('R6 state: the renderer is still presenting with XR on and autoClear restored', st.presenting && st.xrEnabled && st.autoClear, JSON.stringify({ presenting: st.presenting, xrEnabled: st.xrEnabled, autoClear: st.autoClear }));
   check('R7 eyes: at least as many XR-target draws as app frames in the session', st.appFrames > 0 && st.xrDraws >= st.appFrames, `${st.xrDraws} XR-target draws over ${st.appFrames} app frames (${st.frames} session callbacks)`);
+
+  // ── X: Settings › VR › resolution reaches the session layer (was xr-res-probe). Last: opening the VR tab adds dropdowns D would find ──
+  const x = await ev(async () => {
+    const xr = globalThis.EW.renderer.xr, table = { ...(await import('./lib/xr/xr-prefs.js')).XR_RES_SCALES };
+    document.querySelector('#sec-vr-tab')?.click();
+    const pick = () => [...document.querySelectorAll('#sec-vr select')].find((s) => [...s.options].some((o) => /headset asks/.test(o.textContent)));
+    const sel = await globalThis.__byFrame(pick, 10000);
+    return { row: sel ? { opts: [...sel.options].map((o) => o.value), value: sel.value } : null, scale: xr.getFramebufferScaleFactor(), asked: window.__layerAsk, table };
+  });
+  console.log('  · resolution', JSON.stringify(x));
+  const WANT = { auto: 1, 85: 0.85, 70: 0.7, 50: 0.5 };   // the spec's factors, not the table under test
+  check('X1 the VR settings row offers auto / 85 / 70 / 50, in that order, and shows the stored 70', JSON.stringify(x.row?.opts) === '["auto","85","70","50"]' && x.row.value === '70', JSON.stringify(x.row));
+  check('X2 …every choice is a row of XR_RES_SCALES: auto 1, 85 0.85, 70 0.7, 50 0.5', JSON.stringify(x.table) === JSON.stringify(WANT), JSON.stringify(x.table));
+  check('X3 three asks for 0.7, and the one session layer is asked for 0.7 (IWER then ignores it: a headset\'s [xr] enter line prints target=WxH)',
+    x.scale === 0.7 && x.asked?.length === 1 && x.asked[0][1] === 0.7, JSON.stringify({ scale: x.scale, asked: x.asked }));
   check('no page errors', pageErrs.length === 0, pageErrs.slice(0, 3).join(' | '));
 } catch (e) { check('probe ran', false, e.message); }
 finally { try { await browser.close(); } catch {} try { await world.close(); } catch {} }
