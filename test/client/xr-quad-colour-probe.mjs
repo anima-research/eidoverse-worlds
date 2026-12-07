@@ -13,7 +13,7 @@
 // On Chromium the engine runs WebGPURenderer's WebGL 2 backend in the headset too (owner, 09-30), so this headless
 // path IS the user path for the output transform. What it can't show: the headset's own compositor/display.
 // THE GATE RUNS THE SMOKE PASS: raster, swatch, squares, panel, dimmed, vr-a (default, 0.6, back to 1), caption, and
-// the output pass ungraded and at the default grade. The rest (the output pass at exposure 0.7, the ?canvasquads fallback, the
+// the output pass at the default grade. The rest (the output pass ungraded and at exposure 0.7, the ?canvasquads fallback, the
 // head-locked plate, the bright-scene shots and the dial's thumb, reset to defaults, the low and high grades, the Settings
 // › VR sliders) runs only in the full matrix: test/labs/xr-quad-colour.lab.mjs, which runs this file with LAB_FULL=1.
 // Every wait is on the page's own state (__poll: a condition polled every 16 ms, with a cap): a quad rasterised after a
@@ -393,13 +393,13 @@ try {
   }, [tokens, exposure, path]);
   const setGrade = (g) => ev(async (g) => { (await import('./lib/xr/quadcolour.js')).setGrade(g, false); return true; }, g);
   await setGrade({ saturation: 1, contrast: 1 });
+  if (FULL) {   // the ungraded output pass: full matrix only (the default grade below reads the same pass; its ACES-undo mutant is red there too)
   const m = await measure();
   save('quad-output-swatches', m.url);
   const rows = m.names.map((k, i) => ({ k, want: m.want[i], got: `#${m.got[i].map((v) => v.toString(16).padStart(2, '0')).join('')}`, d: Math.max(...m.got[i].map((v, j) => Math.abs(v - hexRgb(m.want[i])[j]))) }));
   console.log(`  · output pass (toneMapping ${m.toneMapping}, exposure ${m.exposure}):`);
   for (const r of rows) console.log(`      ${r.k.padEnd(20)} token ${r.want}  → on screen ${r.got}   (max Δ ${r.d})`);
   check('colour: every token colour leaves the renderer as it went in (max Δ ≤ 4 of 255)', rows.every((r) => r.d <= 4), rows.map((r) => `${r.k} Δ${r.d}`).join(', '));
-  if (FULL) {   // the full matrix only (test/labs/xr-quad-colour.lab.mjs)
   // the sky moves the exposure (sky.js: warmth, the exposure slider); the panel must not move with it
   const me = await measure(0.7);
   const rowsE = me.names.map((k, i) => ({ k, d: Math.max(...me.got[i].map((v, j) => Math.abs(v - hexRgb(me.want[i])[j]))) }));
