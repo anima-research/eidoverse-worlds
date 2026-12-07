@@ -94,6 +94,10 @@ try {
   check('booted: visor, IWER, the voice lane with a live connection', boot.xrbtn && !boot.fatal && boot.sfu === 'function' && !boot.absent && boot.diag?.connectionState != null, JSON.stringify(boot));
   if (!boot.xrbtn) throw new Error('boot gate failed');
   check('mic is off by default', (await mic()).micOn === false, JSON.stringify(await mic()));
+  // the privacy row's witness: any turn-on ask or 5 ms tick of mic/intent on (the end state alone misses one the voice gate drops: voicesfu.js sfuPublish)
+  await ev(async () => { const M = await import('./lib/audio/micstate.js'), S = await import('./lib/audio/voicesfu.js'), P = window.__probe;
+    P.onAsks = 0; P.onSeen = 0; const f = window.__sfuMic; window.__sfuMic = (...a) => { P.onAsks++; return f(...a); };
+    setInterval(() => { if (S.sfuMicWanted() || M.micOn()) P.onSeen++; }, 5); });
 
   // ── prompt, never asked: the 2D step ──
   await ev(() => { window.__probe.perm = 'prompt'; localStorage.removeItem('ew-vr-mic-choice'); });
@@ -106,11 +110,14 @@ try {
   await shot('vrmic-step-voice-in-vr');
   await ev(() => document.querySelector('#vrmic [data-act=allow]').click());
   await pg.waitForFunction(() => !!document.querySelector('#vrmic [data-act=enter]'), null, { timeout: 15000, polling: 100 }).catch(() => {});
+  await tryUntil('a turn-on after the Allow shows in the witness (none should)', () => ev(() => window.__probe.onAsks + window.__probe.onSeen > 0 || null), { ms: 1000 });
   { const p = await P(); const c = await card(); const m = await mic();
+    const on = await ev(() => ({ asks: window.__probe.onAsks, seen: window.__probe.onSeen }));
     const tracks = await ev(() => window.__probe.streams.flatMap((s) => s.getTracks().map((t) => t.readyState)));
     check('Allow: getUserMedia called exactly once', p.gum === 1, JSON.stringify(p));
     check('Allow: every track it returned is stopped', tracks.length > 0 && tracks.every((s) => s === 'ended'), JSON.stringify(tracks));
-    check('Allow: the mic is still OFF (permission is not consent to speak)', m.micOn === false && m.wanted === false && m.sfuOn === false, JSON.stringify(m));
+    check('Allow: the mic is still OFF (permission is not consent to speak): never asked on, never seen on',
+      p.vrmic.lastAsk?.ok === true && on.asks === 0 && on.seen === 0 && m.micOn === false && m.wanted === false && m.sfuOn === false, JSON.stringify({ m, on, lastAsk: p.vrmic.lastAsk }));
     check('Allow: the step says so and offers "Enter VR"; the choice is remembered', /does not turn it on/.test(c?.text ?? '') && c?.btns.join('|') === 'Enter VR' && p.choice === 'allow', JSON.stringify({ c, choice: p.choice }));
     check('Allow: still no session (the prompt spent the gesture; entry waits for the fresh click)', p.grants === 0, JSON.stringify(p)); }
   await shot('vrmic-step-allowed-enter-vr');
@@ -168,8 +175,8 @@ try {
   await ev(() => { window.__probe.hang = false; window.__probe.held.splice(0).forEach((h) => h.release()); });
   // the late device arrives, and vrmic stops it: wait for its tracks to end (or the cap), then read the mic
   await tryUntil('the late stream arrived and its tracks ended', () => ev(() => { const s = window.__probe.streams.at(-1); return !!s && window.__probe.streams.length >= 2 && s.getTracks().every((t) => t.readyState === 'ended'); }), { ms: 10000 });
-  { const m = await mic(); const tracks = await ev(() => { const s = window.__probe.streams.at(-1); return s ? s.getTracks().map((t) => t.readyState) : null; });
-    check('late: the device that arrived after the retraction is stopped, never published', m.micOn === false && m.wanted === false && tracks?.every((s) => s === 'ended'), JSON.stringify({ m, tracks })); }
+  { const m = await mic(); const { n, tracks } = await ev(() => { const s = window.__probe.streams.at(-1); return { n: window.__probe.streams.length, tracks: s ? s.getTracks().map((t) => t.readyState) : null }; });
+    check('late: the device that arrived after the retraction is stopped, never published', n >= 2 && m.micOn === false && m.wanted === false && tracks?.every((s) => s === 'ended'), JSON.stringify({ m, n, tracks })); }
 
   check('no page errors', errs.length === 0, errs.slice(0, 3).join(' | '));
 } catch (e) { check('probe ran', false, `${e.stack || e.message}${errs.length ? ` — page errors: ${errs.slice(0, 3).join(' | ')}` : ''}`); }
