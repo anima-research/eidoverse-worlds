@@ -440,7 +440,7 @@ try {
     const H = __h, out = {}, ctl = H.stickEl ?? document.getElementById('sec-vr-tab'), r = H.rectIn('settings', ctl);
     H.prefs.setXrPref('pointerVisibility', 'contextual');
     // a) grip over a control: nothing (2 frames: the press read, then its effect)
-    H.aimAt('right', 'settings', r.cx, r.cy); await H.until(() => H.dbg().heldEl === ctl || ctl.contains(H.dbg().heldEl), 12);
+    H.aimAt('right', 'settings', r.cx, r.cy); out.aimOnCtl = await H.until(() => H.dbg().heldEl === ctl || ctl.contains(H.dbg().heldEl), 12);   // the aim reached it (bot #453 9)
     H.btn('right', 'squeeze', 1); await H.frames(2); out.onCtl = H.held(); H.btn('right', 'squeeze', 0); await H.frames(2);
     // b) grip + trigger together over a control: the trigger clicks, nothing is grabbed (no chord). Full matrix only: a's mutant is its red
     if (full) { const c0 = H.clicksOn(ctl);
@@ -461,7 +461,7 @@ try {
     return out;
   }, { bg: spots.bg, full: FULL });
   console.log(`  · ${at()} grab`, J(grab));
-  check('grip over a control does NOT grab the panel', grab.onCtl === null, J(grab));
+  check('grip over a control does NOT grab the panel (the aim on the control first)', grab.aimOnCtl === true && grab.onCtl === null, J(grab));
   if (FULL) check('grip + trigger over a control: the trigger clicks it, the panel is not grabbed (no chord)', grab.chordCtl === null && grab.chordCtlClicks === 1, J(grab));
   check('grip held first, laser swept onto the background, then trigger: not a grab (the old chord is gone; grip grabs on its press only)', grab.sweptChord === null, J(grab));
   check('grip alone on the panel\'s background grabs it: it rides the hand', grab.onBg === 'settings' && grab.inGrip, J(grab));
@@ -482,7 +482,7 @@ try {
   check('C1 right laser on the plate: the card opens, for that person, by hover', o1.ok && o1.s.by === 'hover', J(o1.s));
   const geo = await ev(pg, async () => {
     const T = __h.T, m = __h.pc.plateCardMesh(), card = document.getElementById('platecard'), lab = EW.remotes.get('vrpeer').avatar.label;
-    await __h.until(() => m?.material.map.lastUpdate > 0 && !m.material.map.scheduleUpdate, 12);   // the card's raster landed
+    const rastered = await __h.until(() => m?.material.map.lastUpdate > 0 && !m.material.map.scheduleUpdate, 12);   // the card's raster landed (C7 needs it: bot #453 10)
     const eye = EW.camera.getWorldPosition(new T.Vector3()), P = lab.getWorldPosition(new T.Vector3());
     const f = P.clone().sub(eye), dist = f.length(); const r = f.clone().cross(new T.Vector3(0, 1, 0)).normalize(); f.normalize();
     const mp = m.getWorldPosition(new T.Vector3()), off = mp.clone().sub(P);
@@ -495,7 +495,7 @@ try {
     let solid = 0, bright = 0; for (let i = 0; i < px.length; i += 4) { if (px[i + 3] > 200) solid++; if (px[i + 3] > 200 && Math.max(px[i], px[i + 1], px[i + 2]) > 150) bright++; }
     const hand = __h.xr.xrHands().right, ray0 = new T.Vector3().setFromMatrixPosition(hand.ray.matrixWorld);
     const mb = card.querySelector('[data-act=mention]');
-    return { inScene: m.parent === EW.scene, visible: m.visible, node: !!m.material.isNodeMaterial && !!m.material.outputNode,
+    return { rastered, inScene: m.parent === EW.scene, visible: m.visible, node: !!m.material.isNodeMaterial && !!m.material.outputNode,
       depthCard: +mp.clone().sub(eye).dot(f).toFixed(3), depthPlate: +P.clone().sub(eye).dot(f).toFixed(3),
       along: +off.dot(r).toFixed(3), want: +(hw + (10 + w / 2) * s).toFixed(3), up: +off.y.toFixed(3), rightOfPill: +(off.dot(r) - meshW / 2 - hw).toFixed(3),
       facing: +nz.dot(toEye).toFixed(4), upright: +Math.abs(new T.Vector3(1, 0, 0).applyQuaternion(m.getWorldQuaternion(new T.Quaternion())).y).toFixed(4),
@@ -510,7 +510,7 @@ try {
     Math.abs(geo.along - geo.want) < 0.01 && geo.rightOfPill > 0 && Math.abs(geo.up) < 0.01 && Math.abs(geo.depthCard - geo.depthPlate) < 0.01, J(geo));
   check('C5 …facing the eye, upright (no roll)', geo.facing > 0.995 && geo.upright < 0.01, J({ facing: geo.facing, upright: geo.upright }));
   check('C6 …at the panels\' angular size (0.002 rad per CSS px), rasterised at 2.5 px per CSS px', Math.abs(geo.radPerPx - 0.002) < 0.0001 && Math.abs(geo.raster - 2.5) < 0.05, J({ radPerPx: geo.radPerPx, raster: geo.raster }));
-  check('C7 …drawn: an opaque card with ink on it (not an empty or faded raster)', geo.solid > 0.8 && geo.bright > 200, J({ solid: geo.solid, bright: geo.bright }));
+  check('C7 …drawn: its raster landed, an opaque card with ink on it (not an empty or faded raster)', geo.rastered === true && geo.solid > 0.8 && geo.bright > 200, J({ rastered: geo.rastered, solid: geo.solid, bright: geo.bright }));
   check('C8 rows: name, mic off, headphones off, not in VR', /vrpeer/.test(geo.text) && /mic off/.test(geo.text) && /headphones off/.test(geo.text) && /not in VR/.test(geo.text), geo.text);
   // the buttons row shows in VR (d48157cc2: the person menu's "⋯"); "mention" types into the desktop chat box, so it is there and hidden
   check('C9 …its "mention" button is on the card and hidden in VR; the DOM card is off the desktop mirror', geo.xr && geo.mention === 'none' && geo.offDesk, J({ xr: geo.xr, mention: geo.mention, offDesk: geo.offDesk }));

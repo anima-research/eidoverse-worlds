@@ -57,7 +57,7 @@ await pg.addInitScript(() => {
   window.__probe = { grants: 0, sessionFrames: 0 };
   const real = navigator.xr.requestSession.bind(navigator.xr);
   navigator.xr.requestSession = async (...a) => {
-    const s = await real(...a); window.__probe.grants++; window.__probe.frameAtGrant = globalThis.__perf?.frameNo ?? NaN;
+    const s = await real(...a); window.__probe.grants++;
     const sRaf = s.requestAnimationFrame.bind(s);
     s.requestAnimationFrame = (cb) => sRaf((t, fr) => { window.__probe.sessionFrames++; return cb(t, fr); });
     return s;
@@ -69,8 +69,11 @@ await pg.addInitScript(() => {
   const B = window.XRWebGLBinding?.prototype;
   if (B?.createProjectionLayer) { const f = B.createProjectionLayer; B.createProjectionLayer = function (init) { window.__layerAsk.push(['proj', init?.scaleFactor ?? null]); return f.call(this, init); }; }
   try { localStorage.setItem('ew-xr-prefs', JSON.stringify({ res: '70' })); } catch {}   // X: Settings › VR › resolution 70%, stored before boot
-  // a condition polled once a frame, with a cap: every in-page wait below
-  globalThis.__byFrame = async (f, ms = 10000) => { const t0 = performance.now(); let v; while (!(v = f()) && performance.now() - t0 < ms) await new Promise((r) => requestAnimationFrame(r)); return v; };
+  // a condition polled once a frame, with a cap: every in-page wait below. The cap is a timer too, so it holds when the
+  // frames stop (a stalled clock returns the last value at the cap, for the row to report, not the evaluate's timeout; bot #453 8)
+  globalThis.__byFrame = async (f, ms = 10000) => { const t0 = performance.now(); let v;
+    while (!(v = f()) && performance.now() - t0 < ms) await new Promise((r) => { const t = setTimeout(r, Math.max(0, ms - (performance.now() - t0))); requestAnimationFrame(() => { clearTimeout(t); r(); }); });
+    return v; };
 });
 const frameErrs = [], pageErrs = [];
 pg.on('pageerror', (e) => pageErrs.push(String(e)));
@@ -87,6 +90,9 @@ try {
     const st = renderer.backend.state, od = st.drawBuffers;
     window.__probe.xrDraws = 0;
     st.drawBuffers = function (rc, fb) { if (rc?.renderTarget?.isXRRenderTarget) window.__probe.xrDraws++; return od.call(this, rc, fb); };
+    // R7 counts app frames from three's sessionstart (its renderer bound to the session), not the grant: a desktop frame
+    // between the two has no eye to draw (bot #453 7)
+    renderer.xr.addEventListener('sessionstart', () => { window.__probe.frameAtStart = globalThis.__perf?.frameNo ?? NaN; });
     return { fatal: window.__probe?.fatal ?? null, backend: backendName(), armed: had };
   });
   check('R1 booted on the WebGL backend with the visor showing (a headset\'s path)', !boot.fatal && boot.backend === 'webgl', JSON.stringify(boot));
@@ -173,7 +179,7 @@ try {
   // (no D1 row: with no dropdown found the evaluate returns { none }, and D3 and D5 are red on their hit1/hit2 reads)
   // D2 (the list opens inside the quad) and D4 (a trigger on an option picks it) are xr-pointer's settings row now: a real
   // laser and trigger on Settings › VR's dropdown, the list in the quad, the option chosen and stored (12-07)
-  check('D3 a VR panel has a house dropdown, and the trigger on it opens its list within the panel\'s bounds (nothing clipped off the texture)', d.hit1 != null && d.inside, JSON.stringify(d));
+  check('D3 a VR panel has a house dropdown, and the trigger on it opens its list inside the panel\'s own DOM (what its texture draws) and bounds (nothing clipped off it)', d.hit1 != null && d.inQuad && d.inside, JSON.stringify(d));
   check('D5 a trigger on an option row closes the list', d.hit2 != null && d.closed, `${d.before} → ${d.after} (wanted ${d.want})`);
   check('D6 a trigger on a checkbox toggles it exactly once', d.cb && d.cbFlip === true && d.cbClicks === 1, JSON.stringify({ cb: d.cb, flip: d.cbFlip, clicks: d.cbClicks }));
 
@@ -294,7 +300,7 @@ try {
     await globalThis.__byFrame(() => window.__probe.sessionFrames >= n, 60000);
     const { renderer } = await import('./lib/core.js');
     const base = renderer.xr._glBaseLayer;
-    return { appFrames: (globalThis.__perf?.frameNo ?? NaN) - window.__probe.frameAtGrant, grants: window.__probe.grants, frames: window.__probe.sessionFrames, presenting: renderer.xr.isPresenting, xrEnabled: renderer.xr.enabled,
+    return { appFrames: (globalThis.__perf?.frameNo ?? NaN) - window.__probe.frameAtStart, grants: window.__probe.grants, frames: window.__probe.sessionFrames, presenting: renderer.xr.isPresenting, xrEnabled: renderer.xr.enabled,
       autoClear: renderer.autoClear, fixInstalled: !!globalThis.__xrNullFb?.installed, xrDraws: window.__probe.xrDraws, baseFb: base ? String(base.framebuffer) : 'no base layer' };
   }, FRAMES, 90000);
   console.log(`  · after ${st.frames} session frames: ${JSON.stringify(st)}`);
