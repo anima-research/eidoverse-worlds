@@ -17,3 +17,7 @@ export function axisLine(T, across, px = 2) {
   const perPixel = T.fwidth(across);
   return T.float(1).sub(T.smoothstep(perPixel.mul(px * 0.5), perPixel.mul(px * 0.5 + 1), T.abs(across)));
 }
+
+/** A line's strength by the angle it is seen at: `up` is the vertical part of the unit direction from the surface to the
+ *  eye (1 looking straight down, 0 along the ground). Lines seen edge-on crowd into a shimmer, so they are let go. */
+export const grazeFade = (T, up) => T.smoothstep(0.03, 0.2, T.abs(up));

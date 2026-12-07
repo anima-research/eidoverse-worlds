@@ -5,7 +5,7 @@ import { installGpuLostRecovery } from './render/gpulost.js';
 import { decideBackend } from './render/backend_choice.js';
 import { headsetSeenRecently as _headsetSeenRecently, migrateHeadsetSeen as _migrateHeadsetSeen } from './xr/headset_seen.js';
 import { guardPixelRatioInXR } from './xr/xrpixelratio.js';
-import { gridLine } from './render/gridnode.js';
+import { gridLine, grazeFade } from './render/gridnode.js';
 import { separateXRPass } from './xr/xrpass.js';
 import { tolerateNullXRFramebuffer } from './xr/xr_nullfb.js';
 import { patchShadowNodeForXR } from './xr/xrshadow.js';
@@ -160,24 +160,31 @@ sun.position.set(14, 22, 10);
 scene.add(sun);
 
 // The default ground: what a world with no terrain stands on (the floor a body meets there is the authority's; this is
-// its picture). A plain floor with faint metre tiles, so a walk across an empty world reads as movement. It is content,
-// drawn for everyone; the builder's grid is an overlay of its own (edit/editgrid.js), in build mode only.
-export const GROUND_LOOK = Object.freeze({ radius: 1000, base: 0x57534d, tile: 0x625e57, tileM: 1, fade: [10, 36] });
-const groundColor = (() => {
-  const far = TSL.positionWorld.distance(TSL.cameraPosition);
-  const tiles = gridLine(TSL, TSL.positionWorld.xz.div(GROUND_LOOK.tileM)).mul(TSL.float(1).sub(TSL.smoothstep(GROUND_LOOK.fade[0], GROUND_LOOK.fade[1], far)));
+// its picture). A plain dark floor with faint metre tiles, so a walk across an empty world reads as movement. It is
+// content, drawn for everyone; the builder's grid is an overlay of its own (edit/editgrid.js), in build mode only.
+// It has no edge and no horizon line: it is a disc that travels with the eye (its tiles stay where they are, read from
+// the world position), solid out to `solid` metres and then thinning to nothing by `end`, so what lies beyond it is the
+// sky's own lower half, whatever the hour. The fog has taken most of it before it thins.
+export const GROUND_LOOK = Object.freeze({ solid: 70, end: 150, base: 0x2f3136, tile: 0x393b41, tileM: 1, fade: [8, 30] });
+const groundFollow = () => TSL.positionLocal.add(TSL.vec3(TSL.cameraPosition.x, 0, TSL.cameraPosition.z));
+const groundColor = () => {
+  const toEye = TSL.cameraPosition.sub(TSL.positionWorld), far = toEye.length();
+  const tiles = gridLine(TSL, TSL.positionWorld.xz.div(GROUND_LOOK.tileM))
+    .mul(TSL.float(1).sub(TSL.smoothstep(GROUND_LOOK.fade[0], GROUND_LOOK.fade[1], far))).mul(grazeFade(TSL, toEye.div(far).y));
   return TSL.mix(TSL.color(GROUND_LOOK.base), TSL.color(GROUND_LOOK.tile), tiles);
-})();
-export const ground = new THREE.Mesh(
-  new THREE.CircleGeometry(GROUND_LOOK.radius, 96).rotateX(-Math.PI / 2),
-  // It yields: pushed back in depth, so a floor laid flush on it (same height, another mesh) covers it cleanly. Two
-  // coplanar meshes otherwise fight for every pixel.
-  new THREE.MeshStandardNodeMaterial({ roughness: 0.95, metalness: 0, polygonOffset: true, polygonOffsetFactor: 2, polygonOffsetUnits: 8 }),
-);
-ground.material.colorNode = groundColor;
-ground.receiveShadow = true;
-// XR per-eye frustum culling misjudges huge planes (the ground vanishes at some head angles): one draw call, never culled
-ground.frustumCulled = false;
+};
+// It yields: pushed back in depth, so a floor laid flush on it (same height, another mesh) covers it cleanly. Two
+// coplanar meshes otherwise fight for every pixel.
+const groundMaterial = (more) => { const m = new THREE.MeshStandardNodeMaterial({ roughness: 0.95, metalness: 0, polygonOffset: true, polygonOffsetFactor: 2, polygonOffsetUnits: 8, ...more });
+  m.positionNode = groundFollow(); m.colorNode = groundColor(); return m; };
+export const ground = new THREE.Mesh(new THREE.CircleGeometry(GROUND_LOOK.solid, 96).rotateX(-Math.PI / 2), groundMaterial());
+// the thinning rim is its own mesh, so the solid middle stays in the opaque pass (glass and water read that pass)
+const groundRim = new THREE.Mesh(new THREE.RingGeometry(GROUND_LOOK.solid, GROUND_LOOK.end, 96, 1).rotateX(-Math.PI / 2), groundMaterial({ transparent: true, depthWrite: false }));
+groundRim.material.opacityNode = TSL.float(1).sub(TSL.smoothstep(GROUND_LOOK.solid, GROUND_LOOK.end, TSL.positionWorld.xz.sub(TSL.cameraPosition.xz).length()));
+groundRim.renderOrder = -10; groundRim.raycast = () => {};
+ground.add(groundRim);
+// they travel in the vertex shader, so their bounds say nothing (and XR per-eye culling misjudges huge planes): never culled
+for (const m of [ground, groundRim]) { m.receiveShadow = true; m.frustumCulled = false; }
 scene.add(ground);
 
 globalThis.THREE = Object.assign({}, THREE, TSL);
