@@ -128,8 +128,11 @@ try {
   await pg.waitForFunction(() => globalThis.__perf.frameNo > 0, null, { timeout: 30000 });
   console.log(`  · ${at()} presenting`);
   await ev(pg, async () => { await __h.calibrate('right'); await __h.calibrate('left'); __h.down('right'); __h.down('left'); await __h.frames(2); });
-  // the hover card's peer (rows C), 3 m in front of the headset on my floor: its avatar loads while the settings rows run
+  // the hover card's peer (rows C), 3 m in front of the headset on my floor. Its avatar load pins the main thread (a VRM on
+  // software GL): waited out here, on one generous clock, so no row's frame wait runs through it (the gate's 12-06 red)
   P.pose = { ...P.pose, p: await ev(pg, () => { const h = __h.head(), me = EW.myState.pos; const p = h.p.clone().addScaledVector(h.f, 3); return [p.x, me.y, p.z]; }) };
+  await pg.waitForFunction(() => { const r = EW.remotes.get('vrpeer'); return r?.avatar?.label?.visible && r.hear === false && !r.loading; }, null, { timeout: 150000, polling: 250 });
+  console.log(`  · ${at()} the peer's avatar is in`);
   // buttons are trusted 700 ms after the input sources appear (xr.js inputsSettledAt): wait it out, 1.2 s on the clock
   await pause('buttons are trusted 700 ms after the input sources appear (xr.js inputsSettledAt)', 1200);
 
