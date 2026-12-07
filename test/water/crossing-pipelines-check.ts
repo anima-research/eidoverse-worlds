@@ -7,12 +7,12 @@
 import { PNG } from "pngjs";
 import { scratchBench, mkCheck } from "../harness/harness.ts";
 import { until } from "../gate/wait.ts";
-import { beyondGpuNoise } from "../harness/gpu-noise.ts";
+import { beyondGpuNoise, GPU_GONE_EXPR } from "../harness/gpu-noise.ts";
 
 const WORLD = "water-cross";
 const bench = await scratchBench("water-cross", { worlds: [WORLD] });
 const { cdp, evalJson, BASE } = bench;
-const { check, tally } = mkCheck();
+const { check, na, tally } = mkCheck();
 const errors: string[] = [];
 bench.cws.addEventListener("message", (ev) => {
   const m = JSON.parse(String(ev.data));
@@ -142,7 +142,17 @@ try {
   // the combine law zone-water-check holds on the CPU (shared/zone.js fogSlots' masks). A white plane seen through a
   // fog body, 20 m off; a pocket at or above the body's priority clears its fog, one below it or naming another body
   // doesn't, one naming it does. Up at y 50, clear of the lake's level-0 fog; the view drops @world's water for the same
-  // reason, so the only fog is the body's (and the sky's, the same in every frame)
+  // reason, so the only fog is the body's (and the sky's, the same in every frame).
+  // windows-latest's headless Chrome takes the WebGPU device away soon after boot (gpu-noise.ts, clone-discard-check.ts):
+  // nothing renders into rt, and three's readRenderTargetPixelsAsync throws "reading 'format'" on the never-allocated
+  // texture (CI run 47742616486; foliage-probe the same, and a GPU host gives the same throw after CDP
+  // Browser.crashGpuProcess). There, and only there (win32, WebGPU, dead BEFORE WP7 began), WP7 is n/a with an OPTIONAL line;
+  // a device dead on any other host, or one that dies during WP7, is a red row
+  const pre7 = { gone: (await evalJson(GPU_GONE_EXPR).catch(() => false)) === true, backend: setup.backend, platform: process.platform };
+  if (pre7.gone && pre7.platform === "win32" && pre7.backend === "webgpu") {
+    na("WP7 the GPU fog keeps the combine law", `no live device to draw on: ${JSON.stringify(pre7)}`);
+    console.log(`OPTIONAL wp7-fog-mask: WP7 not observable on ${process.platform}: the headless WebGPU device was gone before WP7 (${JSON.stringify(pre7)}); it runs where a device stays up (Linux/macOS WebGL 2, a host with a GPU)`);
+  } else {
   const fm = await js(`const errors = []; const oe = console.error; console.error = (...a) => { errors.push(a.map(String).join(' ').slice(0, 300)); oe(...a); };
     globalThis.__pin = null;   // the phases' pinned camera lets go
     const st = await import('/lib/state.js'), { THREE, scene, camera, renderer } = await import('/lib/core.js');
@@ -155,20 +165,38 @@ try {
     const rt = new THREE.RenderTarget(32,32); rt.texture.colorSpace = THREE.LinearSRGBColorSpace; const tm = renderer.toneMapping; renderer.toneMapping = THREE.NoToneMapping;
     const room = (prio, bodies) => rec([0,Y,0], { zone: { shape: 'box', size: [4,4,4], priority: prio }, 'water-exclusion': bodies ? { bodies } : {} });
     const { renderAside } = await import('/lib/render/render.js'), px = [];
+    // a pixel is read only from a render that drew the plane. compileAsync resolving doesn't mean its pipeline is ready:
+    // on WebGL with a real GPU (KHR_parallel_shader_compile: macOS's Metal, Windows' D3D11) three skips a draw whose
+    // program is still linking (Renderer._renderObjectDirect: pipelines.isReady), and the target reads 0. Seen on a
+    // Windows host forced to WebGL, 2 of 3 runs: the first config's isReady false and px 0, the shape macOS CI showed (fog 0). So each
+    // config renders until the backend drew the plane (a frame between tries, 120 at most; tries 0 = never drawn: red)
+    const be = renderer.backend, ownDraw = Object.prototype.hasOwnProperty.call(be, 'draw'), draw0 = be.draw; let drew = null;
+    be.draw = function (ro, info) { if (drew && ro.object === mesh) drew.n++; return draw0.call(this, ro, info); };
+    const tries = [];
     // [no pocket, priority 0 (= the body's), priority -1, naming another body, naming the body]. compileAsync yields
     // frames, and a page frame unbinds a target left bound (render.js renderWorld), so rt is bound only synchronously:
     // for the compile's start (it reads the target then) and the render (renderAside)
+    try {
     for (const pockets of [{}, { room: room(0) }, { room: room(-1) }, { room: room(5, ['elsewhere']) }, { room: room(5, ['sea']) }]) {
       st.applyView(view(pockets)); w.updateWater();
       renderer.setRenderTarget(rt); const compiled = renderer.compileAsync(scene, camera); renderer.setRenderTarget(null); await compiled;
-      renderAside(scene, camera, rt); px.push([...(await renderer.readRenderTargetPixelsAsync(rt, 16, 16, 1, 1))]);
+      let n = 0;
+      for (let t = 1; t <= 120; t++) {
+        drew = { n: 0 }; renderAside(scene, camera, rt); const hit = drew.n > 0; drew = null;
+        if (hit) { n = t; break; }
+        await new Promise((r) => requestAnimationFrame(r));
+      }
+      tries.push(n); px.push(n ? [...(await renderer.readRenderTargetPixelsAsync(rt, 16, 16, 1, 1))] : [null]);
     }
+    } finally { if (ownDraw) be.draw = draw0; else delete be.draw; }
     renderer.toneMapping = tm; console.error = oe;
-    return { px: px.map((p) => p[0]), errors, debug: w.waterDebug(), backend: renderer.backend?.isWebGLBackend ? 'webgl' : 'webgpu' };`);
+    const g = globalThis, gone = !!(g.__gpuLost?.fired || renderer._isDeviceLost);
+    return { px: px.map((p) => p[0]), tries, gone, errors, debug: w.waterDebug(), backend: renderer.backend?.isWebGLBackend ? 'webgl' : 'webgpu' };`);
   { const [fog, at, below, other, named] = fm.px;
     check("WP7 the GPU fog keeps the combine law (zone.js fogSlots' masks): a pocket at the body's priority clears its fog; one below it, or naming another body, doesn't; one naming the body does",
-      fm.errors.length === 0 && fm.debug.waters === 1 && fog > 0 && at > fog && below === fog && other === fog && named === at,
-      JSON.stringify({ backend: fm.backend, fog, cleared: at, below, otherBody: other, named, errors: fm.errors.slice(0, 2), debug: fm.debug })); }
+      fm.errors.length === 0 && fm.debug.waters === 1 && !fm.gone && fm.tries.every((t: number) => t > 0) && fog > 0 && at > fog && below === fog && other === fog && named === at,
+      JSON.stringify({ backend: fm.backend, fog, cleared: at, below, otherBody: other, named, tries: fm.tries, gone: fm.gone, errors: fm.errors.slice(0, 2), debug: fm.debug })); }
+  }
 } catch (e) { check("the run threw", false, String((e as any)?.stack ?? e)); }
 console.log(`[crossing-pipelines-check] ${tally.passed} passed, ${tally.failed} failed${gpuNote}${tally.note()}`);
 await bench.cleanup(tally.failed ? 1 : 0);
