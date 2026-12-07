@@ -2,7 +2,7 @@
 // lod-loader-stub's renderer that never draws and frame conductors that run at once, with two changes to the renderer:
 // it reports a maximum anisotropy the suite sets (three's Renderer.getMaxAnisotropy: WebGPU says 16, the WebGL 2 fallback
 // says what EXT_texture_filter_anisotropic says, 0 without it), and initTexture records each texture's anisotropy AT THE
-// UPLOAD, the moment the sampler is built from it.
+// UPLOAD: WebGL 2 sets its sampler then, and WebGPU builds its own later, at first bind (render/anisotropy.js).
 import { renderer as base } from './lod-loader-stub.mjs';
 export * from './lod-loader-stub.mjs';
 

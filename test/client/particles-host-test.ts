@@ -144,7 +144,8 @@ console.log('\nsprite — a particle sprite asks the image door for anisotropy 1
   g.Deno = saved.Deno; g.loadImageTexture = saved.door;
   check('S1 (setup) the sprite is read through the image door', asks.length === 1 && asks[0].path === 'eidoverse/assets/particle_textures/spark_01.png', asks);
   check('S2 ...stating anisotropy 1 (and sRGB, as before)', asks[0]?.opts?.anisotropy === 1 && asks[0]?.opts?.srgb === true, asks[0]?.opts);
+  check('S3a (setup) ...the sprite emitter was built and registered: one emitter, a hook, a group on the torch', emitterCount() === 1 && hooks.length >= 1 && groups(torch).length === 1, `${emitterCount()} ${hooks.length} ${groups(torch).length}`);
   clearEmitters();
-  check('S3 ...and teardown takes it back', emitterCount() === 0 && hooks.length === 0, `${emitterCount()} ${hooks.length}`); }
+  check('S3 ...and teardown takes it back', emitterCount() === 0 && hooks.length === 0 && groups(torch).length === 0, `${emitterCount()} ${hooks.length} ${groups(torch).length}`); }
 
 S.done();

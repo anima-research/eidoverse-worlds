@@ -184,10 +184,20 @@ console.log('VIDEO — renderer select persists PREF_BACKEND and needs a reload'
   localStorage.removeItem('ew-anisotropy');
   const aniso = sel('texture filtering');
   check('a "texture filtering" row offers 1, 2, 4, 8, 16 (×) and shows 4 with nothing stored', !!aniso && [...aniso.options].map((o) => o.value).join(',') === '1,2,4,8,16' && aniso.value === '4' && aniso.selectedOptions[0]?.text === '4×', aniso && { options: [...aniso.options].map((o) => [o.value, o.text]), value: aniso.value, shown: aniso.selectedOptions[0]?.text });
+  check('its tooltip says a change applies on reload and names what the dial does not reach', (() => { const t = (row(aniso).querySelector('.nm') as HTMLElement).title; return t.includes('reload') && !t.includes('after a change') && ['Grass', 'https', 'terrain', 'VR panels'].every((w) => t.includes(w)); })(), (row(aniso).querySelector('.nm') as HTMLElement).title);
+  { // storage that refuses the write (blocked or full): nothing is announced as saved, and no reload is offered for it
+    const realLS = (globalThis as any).localStorage;
+    Object.defineProperty(globalThis, 'localStorage', { configurable: true, writable: true, value: { getItem: (k: string) => realLS.getItem(k), setItem() { throw new Error('QuotaExceededError'); }, removeItem: (k: string) => realLS.removeItem(k) } });
+    aniso.value = '16'; fire(aniso, 'change');
+    const shown = aniso.value, hint = ui.el.hint.innerHTML, reload = !!row(aniso).querySelector('button.reload');
+    Object.defineProperty(globalThis, 'localStorage', { configurable: true, writable: true, value: realLS });
+    check('a refused save: the hint says it could not be saved, no reload button, and the row shows the stored 4 again', hint.includes('couldn’t be saved') && !hint.includes('16×') && !reload && shown === '4' && localStorage.getItem('ew-anisotropy') === null, { hint, reload, shown }); }
   if (aniso) { aniso.value = '8'; fire(aniso, 'change'); }
   check('choosing 8× writes ew-anisotropy=8', localStorage.getItem('ew-anisotropy') === '8', String(localStorage.getItem('ew-anisotropy')));
   check('…and the row needs a reload (a texture takes its level at upload)', !!aniso && !!row(aniso).querySelector('button.reload'));
   check('…and the hint says so', ui.el.hint.innerHTML.includes('texture filtering: 8×') && ui.el.hint.innerHTML.includes('on reload'), ui.el.hint.innerHTML);
+  { const t = (row(aniso).querySelector('button.reload') as HTMLElement)?.title ?? '';
+    check('its reload title is its own: no address override, no "undefined", and it names the page load', t.includes('page loads') && !t.includes('undefined') && !t.includes('address'), t); }
   check('the row stays shown with shadows off (it is not a shadow row)', (() => { shadows.checked = false; fire(shadows, 'change'); const h = !!aniso && row(aniso).hidden === false; shadows.checked = true; fire(shadows, 'change'); return h; })());
 
   console.log('VIDEO — the same dials as a VR quad');

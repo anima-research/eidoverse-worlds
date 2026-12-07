@@ -22,7 +22,9 @@
 //   · a stated level not clamped / not floored at 1             → C2, C2b
 //   · the cache not keyed on the stated level                   → C5
 //   · vegetation.js not stating its level (writing it after the load) → V1, V2, V3 (the upload says the dial)
-//   · setAnisotropy writing a value not in the list              → M2
+//   · setAnisotropy writing a value not in the list              → M2b
+//   · setAnisotropy saying it saved when storage refused          → M3
+//   · the level read again at each load, not once at boot          → R1
 //
 //   BUN_RUNTIME_TRANSPILER_CACHE_PATH=0 bun test/client/texture-filter-test.ts
 import { plugin } from 'bun';
@@ -105,11 +107,17 @@ plugin({ name: 'texture-filter-stub', setup(b) {
 const stub: any = await import('../stubs/texture-filter-stub.mjs');
 const A: any = await import('../../client/lib/assets.js');
 await A.negotiationReady;
+const M: any = await import('../../client/lib/render/anisotropy.js');
+// the page reads the level once, at boot (a change applies on reload): each row stores its level and boots it
+function bootAt(v: string | null) {
+  if (v === null) localStorage.removeItem('ew-anisotropy'); else localStorage.setItem('ew-anisotropy', v);
+  M.__resetForTest();
+}
 
 // one fresh model per call (a new library path: the proto cache keys on it), the pref and the GPU's maximum as given
 let n = 0;
-async function load(pref: string | null, max = 16) {
-  if (pref === null) localStorage.removeItem('ew-anisotropy'); else localStorage.setItem('ew-anisotropy', pref);
+async function load(pref: string | null | undefined, max = 16) {
+  if (pref !== undefined) bootAt(pref);
   stub.gpu.maxAnisotropy = max;
   const from = stub.uploads.length;
   let obj: any = null, error = '';
@@ -153,8 +161,8 @@ console.log('CLAMP — never above what the renderer says it can do');
 // globalThis.loadImageTexture (realize/pictures.js imageTexture; assets.js queueTexturePrime uploads them), never through
 // primeTextures. That is the dial's own headline case, the floor ahead of you: a `mesh` plane wearing a texture.
 console.log('IMAGE — a texture loaded as an image (a material component\'s, a picture\'s) uploads at the viewer\'s level too');
-async function image(pref: string | null, max = 16) {
-  if (pref === null) localStorage.removeItem('ew-anisotropy'); else localStorage.setItem('ew-anisotropy', pref);
+async function image(pref: string | null | undefined, max = 16) {
+  if (pref !== undefined) bootAt(pref);
   stub.gpu.maxAnisotropy = max;
   const from = stub.uploads.length;
   let tex: any = null, error = '';
@@ -183,7 +191,7 @@ async function image(pref: string | null, max = 16) {
 // and on WebGPU the sampler is built at first bind, so the same write wins there: the two backends disagree.
 console.log('CALLER — a caller\'s own level is what uploads, in place of the dial');
 async function stated(level: unknown, pref = '16', max = 16) {
-  localStorage.setItem('ew-anisotropy', pref); stub.gpu.maxAnisotropy = max;
+  bootAt(pref); stub.gpu.maxAnisotropy = max;
   const from = stub.uploads.length;
   const tex: any = await (globalThis as any).loadImageTexture(new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0xc0, n++ & 255]), { srgb: true, anisotropy: level });
   const before = stub.uploads.slice(from).filter((u: any) => u.tex === tex).length;   // uploads done before the promise resolved
@@ -210,7 +218,7 @@ async function stated(level: unknown, pref = '16', max = 16) {
   // frame wait is the only thing that could hold the rest. Each still uploads before its own promise resolves, at its
   // own level: the queue drains as each image is pushed, so today no image waits a frame (and the level is set before
   // the push, so a wait could not change it)
-  localStorage.setItem('ew-anisotropy', '16'); stub.gpu.maxAnisotropy = 16;
+  bootAt('16'); stub.gpu.maxAnisotropy = 16;
   const realBitmap = (globalThis as any).createImageBitmap;
   let first = true;
   (globalThis as any).createImageBitmap = async () => (first ? (first = false, { width: 4096, height: 4096, close() {} }) : { width: 4, height: 4, close() {} });
@@ -226,7 +234,7 @@ async function stated(level: unknown, pref = '16', max = 16) {
     order.every((o) => o.endsWith(':up')) && lv(big).join() === '16' && lv(s1).join() === '1' && lv(s4).join() === '4', { order, big: lv(big), one: lv(s1), four: lv(s4)}); }
 { // the cache: the same bytes object asked for at two levels is two textures, each at its own (one shared texture
   // cannot be both, and the second ask would get the first's sampler); the same level again is the cached one
-  localStorage.setItem('ew-anisotropy', '16'); stub.gpu.maxAnisotropy = 16;
+  bootAt('16'); stub.gpu.maxAnisotropy = 16;
   const bytes = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0xc1, n++ & 255]);
   const L = (globalThis as any).loadImageTexture;
   const t1 = await L(bytes, { srgb: true, anisotropy: 1 }), t4 = await L(bytes, { srgb: true, anisotropy: 4 });
@@ -248,7 +256,7 @@ const VEG: any = await (async () => {
 })();
 const GRASS = JSON.parse(await Bun.file(fileURLToPath(new URL('../../defs/flora/grass.json', import.meta.url))).text());
 async function flora(fastShade: boolean, pref = '16') {
-  localStorage.setItem('ew-anisotropy', pref); stub.gpu.maxAnisotropy = 16;
+  bootAt(pref); stub.gpu.maxAnisotropy = 16;
   const g: any = globalThis, D = g.Deno;
   const saved = { readFile: D.readFile, readTextFile: D.readTextFile, fetch: g.fetch, door: g.loadImageTexture };
   const pathOf = new WeakMap<object, string>();
@@ -282,7 +290,7 @@ console.log('KTX2 — a compressed image takes its level before the upload too')
   const T: any = await import('../../client/node_modules/three/build/three.webgpu.js');
   const real = K.KTX2Loader.prototype.parse; let parsed = 0;
   K.KTX2Loader.prototype.parse = function (_b: any, res: any) { parsed++; res(new T.CompressedTexture([{ data: new Uint8Array(16), width: 4, height: 4 }], 4, 4)); };
-  localStorage.setItem('ew-anisotropy', '16'); stub.gpu.maxAnisotropy = 16;
+  bootAt('16'); stub.gpu.maxAnisotropy = 16;
   const from = stub.uploads.length;
   const magic = [0xab, 0x4b, 0x54, 0x58, 0x20, 0x32, 0x30, 0xbb, 0x0d, 0x0a, 0x1a, 0x0a];
   let err = '', t1: any = null, td: any = null;
@@ -292,25 +300,38 @@ console.log('KTX2 — a compressed image takes its level before the upload too')
   const up = stub.uploads.slice(from);
   check('K1 the KTX2 branch: a stated 1 uploads at 1, an unstated one at the dial\'s 16', parsed === 2 && up.find((u: any) => u.tex === t1)?.anisotropy === 1 && up.find((u: any) => u.tex === td)?.anisotropy === 16, { parsed, err, up: up.map((u: any) => u.anisotropy) }); }
 
-console.log('MODULE — render/anisotropy.js: the levels, the getter and the setter the Settings rows call');
-{ let M: any = null, why = '';
-  try { M = await import('../../client/lib/render/anisotropy.js'); } catch (e: any) { why = String(e?.message ?? e).split('\n')[0]; }
-  check('M1 ANISO_LEVELS is 1, 2, 4, 8, 16', M?.ANISO_LEVELS?.join(',') === '1,2,4,8,16', why || M?.ANISO_LEVELS);
-  localStorage.removeItem('ew-anisotropy');
-  check('M1b anisotropy() is 4 with nothing stored', M?.anisotropy?.() === 4, M?.anisotropy?.());
-  M?.setAnisotropy?.(8);
-  check('M2 setAnisotropy(8) stores "8" and anisotropy() reads it back', localStorage.getItem('ew-anisotropy') === '8' && M?.anisotropy?.() === 8, localStorage.getItem('ew-anisotropy'));
+console.log('MODULE — render/anisotropy.js: the levels, the stored level the Settings rows show and set, the booted level');
+{ check('M1 ANISO_LEVELS is 1, 2, 4, 8, 16', M.ANISO_LEVELS?.join(',') === '1,2,4,8,16', M.ANISO_LEVELS);
+  bootAt(null);
+  check('M1b with nothing stored: the stored level and the booted level are 4', M.storedAnisotropy() === 4 && M.anisotropy() === 4, [M.storedAnisotropy(), M.anisotropy()]);
+  const ok = M.setAnisotropy(8);
+  check('M2 setAnisotropy(8) stores "8", says it saved, and storedAnisotropy() reads it back', ok === true && localStorage.getItem('ew-anisotropy') === '8' && M.storedAnisotropy() === 8, { ok, stored: localStorage.getItem('ew-anisotropy') });
   for (const bad of [3, 0, 32, 'x', NaN]) {
-    M?.setAnisotropy?.(bad);
-    check(`M2b setAnisotropy(${String(bad)}) is refused: still "8"`, !!M && localStorage.getItem('ew-anisotropy') === '8', localStorage.getItem('ew-anisotropy'));
+    const r = M.setAnisotropy(bad);
+    check(`M2b setAnisotropy(${String(bad)}) is refused (false): still "8"`, r === false && localStorage.getItem('ew-anisotropy') === '8', { r, stored: localStorage.getItem('ew-anisotropy') });
   }
-  M?.setAnisotropy?.('2');
+  M.setAnisotropy('2');
   check('M2c a level as a string (a select\'s value) is taken: "2"', localStorage.getItem('ew-anisotropy') === '2', localStorage.getItem('ew-anisotropy'));
   const realLS = (globalThis as any).localStorage;
   (globalThis as any).localStorage = { getItem() { throw new Error('blocked'); }, setItem() { throw new Error('blocked'); } };
-  let threw = false, got: unknown;
-  try { got = M?.anisotropy?.(); M?.setAnisotropy?.(8); } catch { threw = true; }
+  let threw = false, got: unknown, booted: unknown, saved: unknown;
+  try { M.__resetForTest(); booted = M.anisotropy(); got = M.storedAnisotropy(); saved = M.setAnisotropy(8); } catch { threw = true; }
   (globalThis as any).localStorage = realLS;
-  check('M3 storage that throws (site data blocked): 4, and the setter does not throw', !!M && !threw && got === 4, { threw, got }); }
+  check('M3 storage that throws (site data blocked): 4 stored and booted, and the setter says it did not save (false) without throwing', !threw && got === 4 && booted === 4 && saved === false, { threw, got, booted, saved }); }
+
+// The level is read once, when the page boots, and a change applies on reload. So the image cache, the model cache and
+// the VRM pool hold textures at one level only: a cache hit can never hand back a texture at a level other than a
+// fresh load's.
+console.log('ONCE — a change to the stored level mid-session does not reach a new load: it applies on reload');
+{ bootAt('8');
+  const before = await load(undefined), img = await image(undefined);
+  const ok = M.setAnisotropy(16);
+  const after = await load(undefined), img2 = await image(undefined);
+  check('R1 booted at 8, the dial set to 16 mid-session: a new model and a new image still upload at 8, and 16 is what is stored',
+    ok && all(before, 8) && all(after, 8) && img.at[0] === 8 && img2.at[0] === 8 && M.storedAnisotropy() === 16,
+    { ok, before: before.levels, after: after.levels, img: img.at, img2: img2.at, stored: M.storedAnisotropy() });
+  M.__resetForTest();
+  const reloaded = await load(undefined);
+  check('R2 (control) after a reload the stored 16 is the level', all(reloaded, 16), reloaded.levels); }
 
 S.done();
