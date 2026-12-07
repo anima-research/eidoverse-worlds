@@ -1,9 +1,14 @@
 # Labs: reproducing an owner's report in a copy of their world
 
-A *lab* is a one-file, non-gated script that copies a real world, drives the client or the authority
-to the moment an owner described, and renders or measures it. Labs are how the gym reports of
+`test/labs/` holds what the gate does not run, and this page lists every file in it. There are four kinds:
+an owner's report reproduced in a copy of their world (this section and the method below), the full matrices of
+gated XR smoke passes, manual checks that need what a gate host lacks, and tools. The matrices and the manual checks
+print pass/fail rows like a gated suite; the reproductions and the tools are for the person running them.
+
+A *reproduction* is a one-file script that copies a real world, drives the client or the authority
+to the moment an owner described, and renders or measures it. They are how the gym reports of
 2026-10-10/11 were answered (hierarchy rows that could not be reached, a name that refused every act,
-a held crate drawn in the wrong place, a stack that settled late). They are not tests: a lab is keyed
+a held crate drawn in the wrong place, a stack that settled late). They are not tests: one is keyed
 to one world's entities and one day's question, and it rots when the world changes. The method is
 what lasts; most of the files were cut on 2026-10-15 (`git show --stat e414ab3d` lists them);
 `test/labs/palm-frame.lab.ts` and `test/labs/wsettings.lab.ts` stay as examples.
@@ -50,7 +55,11 @@ every row n/a.
 ## The XR labs: full matrices of gated smoke passes
 
 Headless XR runs at a few frames a second, so a whole XR matrix costs minutes. The gate runs a smoke pass of each probe
-(nissa's per-probe budget, 12-02), and these labs run every row. Run one by hand when its area changes:
+(nissa's per-probe budget, 12-02), and these labs run the rest. They come in three shapes. xr-pointer's and
+xr-quad-colour's run the gated file itself with `LAB_FULL=1`, smoke rows included, so they cannot drift from it.
+xr-plate-card's and xr-headset-entry's are files of their own with the whole matrix, the gated rows' counterparts too:
+a change to one of those gated rows is made in the lab as well. xr-confirm's holds only what its gated probe leaves out.
+Run one by hand when its area changes:
 
 - `test/labs/xr-pointer.lab.mjs` runs `test/client/xr-pointer-probe.mjs` with `LAB_FULL=1`: 'always', never's
   no-beam matrix (on nothing and on a panel; the gate keeps its click row), the surface dot, smoothing, stickiness,
@@ -84,7 +93,8 @@ Three checks need things that a gate host lacks, so they live in `test/labs/` an
 
 ## Tools and repros
 
-Not checks with a verdict: scripts a person runs to look, measure or set something up. Each one's header says how.
+Scripts a person runs to look, measure or set something up. Some print pass/fail rows (mesh-wrap-once, the surface
+matrix, particles-shots), for the person running them; none of them is the gate's verdict. Each one's header says how.
 
 - `test/labs/mesh-wrap-once.lab.mjs` boots a real client with the toolkit sky and reads program sizes, to see that a
   mesh component's part is dressed once (the gate's guard: two rows in `test/client/shadow-fade-test.mjs`). Run it when
@@ -95,7 +105,8 @@ Not checks with a verdict: scripts a person runs to look, measure or set somethi
   a server it starts and owns (scratch worlds, its own token): `bun test/labs/surface-matrix-owned.ts`. Never point
   surface-test.py at a lived-in port.
 - `test/labs/particles-shots.ts` photographs every Essentials particle effect against a night sky, so a particle change
-  can be compared by eye: `SHOTS=<dir> MODE=before|after bun test/labs/particles-shots.ts`.
+  can be compared by eye: `MODE=before|after bun test/labs/particles-shots.ts` writes `notes/particle-shots/<MODE>/`.
+  `SHOTS=<dir>` writes to that dir instead, whatever MODE says, so give a before and an after run a dir each.
 - `test/labs/rag-tune.mjs` sweeps the verlet ragdoll's tuning over the rigs in `assets/opt`
   (`bun test/labs/rag-tune.mjs [current|rigs]`); `test/labs/rag-pose-audit.mjs` reports the pose a settled verlet body
   takes, in anatomical angles (`bun test/labs/rag-pose-audit.mjs [--peak]`).

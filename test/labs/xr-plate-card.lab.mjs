@@ -9,7 +9,7 @@
 //   the laser resting on a remote's plate opens that person's card, only after HOVER_MS, and draws out to the plate at
 //     full strength; the card is the real #platecard DOM on a quad (panel colour handling), beside the plate at its
 //     depth, right of the pill, upright and facing the eye, at the panels' angular size; it shows the rows (name, mic,
-//     hearing, VR) and not the desktop-only "message" button;
+//     hearing, VR), and its desktop-only "mention" button is there but hidden;
 //   aiming away closes it; the LEFT hand opens it too; the head under the plate counts as the plate;
 //   a panel in front of the plate claims the laser and opens nothing — and with that panel hidden, the same aim opens
 //     the card (so the red is about the panel, not a missed aim);
