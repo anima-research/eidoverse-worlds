@@ -14,6 +14,7 @@
 //       writes its end (expire-roles) and the door removes them (4010)
 //   A6  until is refused in the past and on an owner
 //   A7  a reset keeps an invite-only world's door and the people it lists
+//   A7c a signed-in-only world is hidden from guests (no map, /geom 404) the way an invite-only one is from strangers
 //   A8  a ban in the moderator log closes the door after a restart too, before the world is loaded: a banned caller
 //       still listed in an invite-only world gets 404 from /geom and /heightmap, finds it on no map, and /access says
 //       none — the refusal never loads the world; a kick closes no door
@@ -257,7 +258,7 @@ if (runs("A5")) { // G6-091: Pip is listed and in before the grant is timed, so 
     [pre.ok, set.ok, jp.errors, told, p.closed, ended?.body, p.msgs.filter((m) => m.type === "notice" || m.type === "error").map((m) => m.text ?? m.error)]); }
 
 // ---- A7: a reset keeps an invite-only world's door and the people it lists ----
-if (runs("A7", "A7b")) { const first = () => fs.readFileSync(path.join(W, "keep", "world.jsonl"), "utf8").split("\n")[0];   // the genesis: a reset writes a new one
+if (runs("A7", "A7b", "A7c")) { const first = () => fs.readFileSync(path.join(W, "keep", "world.jsonl"), "utf8").split("\n")[0];   // the genesis: a reset writes a new one
   const g0 = first(), k0 = own.msgs.length; own.raw({ type: "world-reset", name: "keep" });
   await tryUntil("the reset answers (or the owner's socket closes)", () => own.closed != null || own.msgs.slice(k0).some((m) => m.type === "world-reset" || m.type === "error"), { ms: 6000, step: 50 });
   await sleep(400);
@@ -277,6 +278,11 @@ if (runs("A7", "A7b")) { const first = () => fs.readFileSync(path.join(W, "keep"
   const access2 = ops2.find((o) => o.id === "@world" && o.comp === "access")?.value;
   const reset2 = own.msgs.slice(k1).some((m) => m.type === "world-reset") && first() !== g1;
   ok(reset2 && set?.ok && access2?.join === "signed-in", "A7b a reset keeps a signed-in-only world's door", [reset2, set?.ok, set?.refused, access2, own.msgs.slice(k1).map((m) => m.type + (m.error ? `: ${m.error}` : "")).slice(0, 6)]);
+  // A7c: a signed-in-only world with no watch for the rest is hidden from guests as an invite-only one is from strangers
+  // (visibleTo: you see what you may watch); a member who isn't listed still sees it
+  { const anon = await worldsAs(srv.port), signed = await worldsAs(srv.port, "tok-moss"), geom = await fetch(`http://127.0.0.1:${srv.port}/geom?world=keep`);
+    ok(access2?.join === "signed-in" && !anon.some((x) => x.name === "keep") && geom.status === 404 && signed.some((x) => x.name === "keep"),
+      "A7c a signed-in-only world is on no guest's map, and /geom answers a guest as for no world; an unlisted member sees it", [anon.map((x) => x.name), geom.status, signed.map((x) => x.name)]); }
   // the rest of this suite reads "keep" as invite-only: its door goes back as A7 left it
   const back = await own.req("set", { id: "@world", component: "access", value: access });
   ok(back?.ok, "(A7b) keep's invite-only door is put back for what follows", back?.refused); }

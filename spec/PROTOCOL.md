@@ -1030,9 +1030,10 @@ Every role it names must be one the world defines.
 **Who may come in** is the world's own `access` on `@world` (an owner's,
 never a script's): `join` is `anyone` (absent), `signed-in`, or `listed` (only
 participants the world has granted a role, unexpired); whoever `join` turns away
-may still watch, with no body, when `watch: "anyone"`, and otherwise a
-listed-only world is invisible to them (not in a listing, every read of it
-answering as for no world). `minAccountDays` and `max` refine it. Bans come
+may still watch, with no body, when `watch: "anyone"`. Otherwise the world
+is invisible to them: it is in no listing, and every read of it answers as
+for no world. So a listed-only world is invisible to every member and guest
+it doesn't list, and a signed-in-only world is invisible to guests. `minAccountDays` and `max` refine it. Bans come
 first, and the moderator log holds them. A kick does not bar anyone, because a kicked participant may come straight back.
 A participant is listed when the world holds a role row for them. An expired row does not count. A moderation power
 that reaches a participant only through `default-role` opens nothing. Listed owners and listed holders of a moderation power
