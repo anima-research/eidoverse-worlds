@@ -95,8 +95,10 @@ try {
   if (!boot.xrbtn) throw new Error('boot gate failed');
   check('mic is off by default', (await mic()).micOn === false, JSON.stringify(await mic()));
   // the privacy row's witness: any turn-on ask or 5 ms tick of mic/intent on (the end state alone misses one the voice gate drops: voicesfu.js sfuPublish)
+  // (window.relayMic is not wrapped: it is sfuMic(true), so an Allow that calls it shows in the 5 ms tick and the end
+  // state without the wrap: 10beb0846's mutant, red as wanted: true and seen 3)
   await ev(async () => { const [M, S] = await Promise.all([import('./lib/audio/micstate.js'), import('./lib/audio/voicesfu.js')]), P = window.__probe;
-    P.onAsks = 0; P.onSeen = 0; for (const k of ['__sfuMic', 'relayMic']) { const f = window[k]; if (f) window[k] = (...a) => { P.onAsks++; return f(...a); }; }
+    P.onAsks = 0; P.onSeen = 0; { const f = window.__sfuMic; if (f) window.__sfuMic = (...a) => { P.onAsks++; return f(...a); }; }
     setInterval(() => { if (S.sfuMicWanted() || M.micOn()) P.onSeen++; }, 5); });
 
   // ── prompt, never asked: the 2D step ──
@@ -129,15 +131,14 @@ try {
   // ── in VR: the ring's mic with the permission open and the request hanging ──
   await ev(() => { window.__probe.perm = 'prompt'; window.__probe.hang = true; });
   const gumBefore = (await P()).gum;
-  const t0 = Date.now();
   // the ring's own action; the page itself times the try (a host clock would add its own waits: with a 1 s try it
-  // still read >= 6 s on a loaded host, 12-06)
-  const pressed = await ev(async () => {
+  // still read >= 6 s on a loaded host, 12-06). bus.emit returns at once whatever the handler does, so "the press returns
+  // at once" was no row (cut 12-07); a try that waits on the hanging request is the timeout row's red below
+  await ev(async () => {
     const at = performance.now(); globalThis.__tryMs = null;
     const iv = setInterval(() => { if (globalThis.__vrmic?.lastTry) { globalThis.__tryMs = performance.now() - at; clearInterval(iv); } }, 20);
-    (await import('./lib/base.js')).bus.emit('xr:mic'); return true;
+    (await import('./lib/base.js')).bus.emit('xr:mic');
   });
-  check('in VR: the press returns at once (nothing awaits the hanging request)', pressed && Date.now() - t0 < 5000, `${Date.now() - t0} ms`);
   const TRY_MS = await ev(async () => (await import('./lib/xr/vrmic.js')).TRY_MS);
   await pg.waitForFunction(() => !!globalThis.__vrmic?.lastTry, null, { timeout: TRY_MS + 120000, polling: 250 }).catch(() => {});
   { const p = await P(); const m = await mic();

@@ -2,6 +2,7 @@
 // While presenting, setPixelRatio is DEFERRED (the renderer keeps the XR layer's 1); not presenting, it
 // applies untouched; the deferred value is handed back exactly once (a request equal to the ratio in force clears it).
 import { guardPixelRatioInXR } from '../../client/lib/xr/xrpixelratio.js';
+import { XR_RES_SCALES } from '../../client/lib/xr/xr-prefs.js';
 import { suite } from "../gate/suite.ts";
 const S = suite("xrpixelratio");
 const check = (name, ok, note) => S.check(name, ok, note);
@@ -53,5 +54,11 @@ check('after exit: applies again', r.getPixelRatio() === 2);
 
 const r2 = new FakeRenderer(); r2.xr = undefined; guardPixelRatioInXR(r2); r2.setPixelRatio(1.25);
 check('a renderer without xr applies (never throws)', r2.getPixelRatio() === 1.25);
+
+// Settings › VR › resolution's factors (was xr-session's X2: a table needs no headset; X1 and X3 read the row and the session)
+console.log('\nXR RESOLUTION FACTORS');
+const WANT = [['auto', 1], ['85', 0.85], ['70', 0.7], ['50', 0.5]];   // the spec's factors, not the table under test
+check('every choice is a row of XR_RES_SCALES: auto 1, 85 0.85, 70 0.7, 50 0.5, and nothing else',
+  Object.keys(XR_RES_SCALES).length === WANT.length && WANT.every(([k, v]) => XR_RES_SCALES[k] === v), JSON.stringify(XR_RES_SCALES));
 
 S.done();

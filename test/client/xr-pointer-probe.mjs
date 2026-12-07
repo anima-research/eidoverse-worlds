@@ -16,9 +16,10 @@
 // Waits are frames counted to what a row needs (a pose or button lands on the next frame, its effect by the one after),
 // or H.until a condition (a held control, a click, the list open). A frame wait REJECTS when the frames stop (none for
 // 20 s), as the harness's drawn() does: no row is read off frames that never ran. The section lines print the clock.
-// Mutations, each seen red (12-06, 12-07): in xrpointer.js pointerVisible, ignore 'never' (never's click row); contextual ignores
-// the grip (the contextual row); in vrpanel.js, rename the pointer visibility select (the row rows); the app's
-// frame count frozen, as on a stalled host (the frame waits reject: the probe-ran row); a grip over a control
+// Mutations, each seen red (12-06, 12-07): in xrpointer.js pointerVisible, ignore 'never' (never's click row); contextual
+// ignores the grip (the contextual row); in vrpanel.js, rename the pointer visibility select (the settings row); in
+// dropdown.js, no in-quad host, an option that never sets the value (the settings row: was xr-session's D2, D4); the
+// app's frame count frozen, as on a stalled host (the frame waits reject: the probe-ran row); a grip over a control
 // grabs the panel, with BOTH guards gone (xr.js tryGrab and domquad.js domQuadsGrab; either alone still holds: the grab
 // rows a, b (b: the full matrix only)); in xr.js, grab on a held grip (no !gripWas: c), never grab (xrPanelsGrab → null: d), no release on letting
 // go (f), a trigger press while holding with both guards gone (the press's !holding and the release's cancel: e); rows C:
@@ -191,10 +192,10 @@ try {
     return { rowLabel, label, opts: [...sel.options].map((o) => o.value), atIsBtn, at: atTag, nativeHidden, ink: hi - lo, popInQuad: !!pop, chose, stored, after: btn.textContent.trim() };
   });
   console.log(`  · ${at()} row`, J(row));
-  check('Settings › VR has a "pointer visibility" row: always / never / contextual, showing contextual by default',
-    row.rowLabel === 'pointer visibility' && J(row.opts) === J(['always', 'never', 'contextual']) && /^contextual/.test(row.label), J(row));
-  check('…it renders in the VR quad: the house dropdown button is what the laser finds there, drawn with ink; the native select is hidden', row.atIsBtn && row.ink > 60 && row.nativeHidden, J(row));
-  check('…and a laser + trigger opens its list inside the quad and picks "never": the pref and its storage follow', row.popInQuad && row.chose === 'never' && row.stored === 'never' && /^never/.test(row.after), J(row));
+  check('Settings › VR\'s "pointer visibility" row (always / never / contextual, contextual by default) is in the VR quad: the house dropdown is what the laser finds there, drawn with ink, the native select hidden; a laser + trigger opens its list inside the quad and picks "never", and the pref and its storage follow',
+    row.rowLabel === 'pointer visibility' && J(row.opts) === J(['always', 'never', 'contextual']) && /^contextual/.test(row.label)
+    && row.atIsBtn && row.ink > 60 && row.nativeHidden
+    && row.popInQuad && row.chose === 'never' && row.stored === 'never' && /^never/.test(row.after), J(row));
 
   if (FULL) {   // the dot's row: the full matrix only (it sits beside the pointer row, built by the same selectRow)
   const drow = await ev(pg, async () => {

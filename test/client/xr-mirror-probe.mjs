@@ -12,7 +12,7 @@
 // Mutations (must go red): in xrmirror.js onCanvas, drop `ct._width = cw / pr; ct._height = ch / pr;` (the canvas-sized
 // rows); in tickXRMirror, drop `xrPrefs.mirror === 'off' ||` (the off row); in xr-prefs.js, ignore ew-xr-prefs (the off
 // row); make the killswitch need 300 slow frames (the killswitch rows). Rows B (the banner): in xrmirror.js, show 'In VR'
-// before a session (B1), no sync at entry (B2), no xr:prefs listener (B3, B4), left:40% (B5), 'In VR' over the killed
+// before a session (B1), no sync at entry (B2), no xr:prefs listener (B4; B3 was folded into it, 12-07), left:40% (B5), 'In VR' over the killed
 // banner (B6), no hide at exit (B7).
 import { launchBrowser, ownedWorld, checker, iwerInit, visorShown, enterVR, noWebGL2 } from '../harness/probe-harness.mjs';
 const { check, na, done } = checker();
@@ -89,12 +89,12 @@ try {
   // B: the desktop banner is a function of the session (was xr-desktop-banner-probe): 'In VR' while the view is off, none while it mirrors
   check('B1 no banner before VR', before === null, String(before));
   check('B2 entered with the desktop view off: the banner says "In VR"', IN_VR.test(off.banner ?? ''), String(off.banner));
-  check('B3 first, then third: no banner', first.banner === null && third.banner === null, J({ first: first.banner, third: third.banner }));
   // the banner follows xr:prefs synchronously, so a setter and a read in one evaluate is the whole step
   const flip = (ms) => ev(pg, async (ms) => { const P = await import('./lib/xr/xr-prefs.js'), X = await import('./lib/xr/xrmirror.js');
     return ms.map((m) => { P.setXrPref('mirror', m); return X.mirrorBannerText(); }); }, ms);
   const back = await flip(['off', 'third']);
-  check('B4 the pref turned off mid-session: "In VR"; back to third: none', IN_VR.test(back[0] ?? '') && back[1] === null, J(back));
+  check('B4 first, then third: no banner; the pref turned off mid-session: "In VR"; back to third: none',
+    first.banner === null && third.banner === null && IN_VR.test(back[0] ?? '') && back[1] === null, J({ first: first.banner, third: third.banner, back }));
   check('mode "third" draws too, through the same canvas-sized path', third.passes >= 4 && third.seen.length > 0 && third.seen.every((s) => s === setup.canvas), JSON.stringify(third));
 
   // THE KILLSWITCH: every frame forced over 30 ms, hold off → the mirror turns itself off and says so

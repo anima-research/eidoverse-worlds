@@ -14,22 +14,23 @@
 //    the ring's centre. Waits until every slot has ink (svg glyphs load async), not a frame count.
 // D  dropdown (was xr-dropdown-probe): a house dropdown in a VR panel opens INSIDE the quad and a trigger picks an
 //    option (the list used to be appended to <body>, outside the frame HTMLMesh rasterises), and a trigger on a
-//    checkbox toggles it exactly once. The clicks go through domQuadsPick, the laser path the trigger uses.
+//    checkbox toggles it exactly once. The clicks go through domQuadsPick, the laser path the trigger uses. The list in
+//    the quad and the option picked are read once, in xr-pointer's settings row (a real laser and trigger).
 // P  press (was xr-panel-drag-probe): a trigger on EMPTY panel space is a press: drag it and the panel scrolls with the
 //    laser, release without dragging and it clicks; a checkbox clicks on release, and a drag started on it scrolls
 //    instead. Through domQuadsPress/Drag/Release, the path xr.js drives from the trigger.
 // X  resolution (was xr-res-probe): Settings › VR › resolution, stored as 70 before boot, is the factor three asks for and
-//    the session layer is created with; the row offers the four choices of XR_RES_SCALES in order. One factor, one session
-//    (it is read once at entry); the table row holds the other three.
+//    the session layer is created with; the row offers the four choices in order. One factor, one session (it is read
+//    once at entry); XR_RES_SCALES itself is xrpixelratio-test's row.
 // Every wait is on the page's own state (byFrame: a condition, polled once a frame, with a cap).
 // Mutations, each seen red (12-06): in core.js, `globalThis.__xrNullFb = null` (R2, R4-R7); in xr.js ringIconTexture,
 // skip the s.svg branch (G1); makeRadial's label renderOrder 999 (G3), its label 5 cm low (G4); in ui-dock.js dockPins,
-// no icon for debug (G1, G2); in dropdown.js, no in-quad host (D2-D4), the list placed below the frame (D3), an option
-// that never sets the value (D4), closePop that leaves the list (D5); in domquad.js fire, a second click (D6, P4, P5,
-// P7); domQuadsDrag never scrolls (P2, P8); DRAG_PX 0 (P4, P5); domQuadsRelease without its `dragging` and moved-content
+// no icon for debug (G1, G2); in dropdown.js, no in-quad host (D3; and xr-pointer's settings row), the list placed below
+// the frame (D3), an option that never sets the value (xr-pointer's settings row), closePop that leaves the list (D5);
+// in domquad.js fire, a second click (D6, P4, P5, P7); domQuadsDrag never scrolls (P2, P8); DRAG_PX 0 (P4, P5); domQuadsRelease without its `dragging` and moved-content
 // guards (P3: either alone still holds it; also P4, P5, P9), without `cancel` (P5), without the hidden-quad guard (P6),
 // without the moved-content guard (P9); NEEDS_PRESS taking checkboxes (P7-P9); alphaTest 0 for an opaque quad (P10); in
-// xr.js, setFramebufferScaleFactor(1) (X3); in vrpanel.js, 85 and 70 swapped (X1); in xr-prefs.js, 70 → 0.75 (X2).
+// xr.js, setFramebufferScaleFactor(1) (X3); in vrpanel.js, 85 and 70 swapped (X1).
 import { launchBrowser, ownedWorld, checker, iwerInit, visorShown, enterVR, noWebGL2 } from '../harness/probe-harness.mjs';
 const { check, na, done } = checker();
 const FRAMES = 20;   // session frames the render rows need at the least (the old throw came ~0.5 s in)
@@ -170,10 +171,10 @@ try {
   });
   console.log('  · dropdown', JSON.stringify(d));
   check('D1 a VR panel has a house dropdown to test', !d.none, JSON.stringify(d.none));
-  check('D2 the trigger on the dropdown opens its list INSIDE the quad (drawn with the panel)', d.hit1 != null && d.inQuad, JSON.stringify(d));
-  check('D3 …within the panel\'s bounds (nothing clipped off the texture)', d.inside);
-  check('D4 a trigger on an option row picks it', d.hit2 != null && d.after !== d.before, `${d.before} → ${d.after} (wanted ${d.want})`);
-  check('D5 …and the list closes', d.closed);
+  // D2 (the list opens inside the quad) and D4 (a trigger on an option picks it) are xr-pointer's settings row now: a real
+  // laser and trigger on Settings › VR's dropdown, the list in the quad, the option chosen and stored (12-07)
+  check('D3 the trigger on the dropdown opens its list within the panel\'s bounds (nothing clipped off the texture)', d.hit1 != null && d.inside, JSON.stringify(d));
+  check('D5 a trigger on an option row closes the list', d.hit2 != null && d.closed, `${d.before} → ${d.after} (wanted ${d.want})`);
   check('D6 a trigger on a checkbox toggles it exactly once', d.cb && d.cbFlip === true && d.cbClicks === 1, JSON.stringify({ cb: d.cb, flip: d.cbFlip, clicks: d.cbClicks }));
 
   // ── P: a press, a drag and a release on a panel ──
@@ -305,16 +306,14 @@ try {
 
   // ── X: Settings › VR › resolution reaches the session layer (was xr-res-probe). Last: opening the VR tab adds dropdowns D would find ──
   const x = await ev(async () => {
-    const xr = globalThis.EW.renderer.xr, table = { ...(await import('./lib/xr/xr-prefs.js')).XR_RES_SCALES };
+    const xr = globalThis.EW.renderer.xr;
     document.querySelector('#sec-vr-tab')?.click();
     const pick = () => [...document.querySelectorAll('#sec-vr select')].find((s) => [...s.options].some((o) => /headset asks/.test(o.textContent)));
     const sel = await globalThis.__byFrame(pick, 10000);
-    return { row: sel ? { opts: [...sel.options].map((o) => o.value), value: sel.value } : null, scale: xr.getFramebufferScaleFactor(), asked: window.__layerAsk, table };
+    return { row: sel ? { opts: [...sel.options].map((o) => o.value), value: sel.value } : null, scale: xr.getFramebufferScaleFactor(), asked: window.__layerAsk };
   });
   console.log('  · resolution', JSON.stringify(x));
-  const WANT = { auto: 1, 85: 0.85, 70: 0.7, 50: 0.5 };   // the spec's factors, not the table under test
   check('X1 the VR settings row offers auto / 85 / 70 / 50, in that order, and shows the stored 70', JSON.stringify(x.row?.opts) === '["auto","85","70","50"]' && x.row.value === '70', JSON.stringify(x.row));
-  check('X2 …every choice is a row of XR_RES_SCALES: auto 1, 85 0.85, 70 0.7, 50 0.5', JSON.stringify(x.table) === JSON.stringify(WANT), JSON.stringify(x.table));
   check('X3 three asks for 0.7, and the one session layer is asked for 0.7 (IWER then ignores it: a headset\'s [xr] enter line prints target=WxH)',
     x.scale === 0.7 && x.asked?.length === 1 && x.asked[0][1] === 0.7, JSON.stringify({ scale: x.scale, asked: x.asked }));
   check('no page errors', pageErrs.length === 0, pageErrs.slice(0, 3).join(' | '));
