@@ -19,17 +19,19 @@
 //
 // Also here (once headless-Chromium probes that booted the whole client, 2-3 min each): the kept bake graphs and the
 // VR cap's prebuild (case 8), and the world first, the sky last (case 9: held at birth, compiled once the world has
-// settled, the big domes warmed later, no skyless frame across a rebuild). They rest on the fake engine's bake contract
-// (a target made when _envTarget is null, one graph keyed by size/passes/clouds, disposed when the key changes), stated
-// beside the fake: the real engine lives in the asset library, not in this repo.
+// settled, the big domes warmed later, no skyless frame across a rebuild). They rest on the fake engine's bake contract,
+// stated beside the fake; the real engine lives in the asset library, so case 11 pins that contract against the library's
+// sky_system.js source (EIDOVERSE_DIR; run.ts READS_LIBRARY). Case 10: the boot bake through sky.js's interceptor.
 // Not covered here (disclosed): the prebuild under the splash (navigator.xr is absent, so headsetPresent() is false);
-// banded bakes (bandCuts is faked to one band; the real cuts: test/client/sky-bands-test.mjs; the strips' pixels:
-// test/client/sky-band-test.mjs); how the real sky_baked holds and parks domes (the hold: test/client/sky-domes-test.mjs);
+// banded bakes' strips (bandedBakeRender is faked; the real cuts: test/client/sky-bands-test.mjs; the strips' pixels:
+// test/client/sky-banded-bake-test.mjs); how the real sky_baked holds and parks domes (the hold: test/client/sky-domes-test.mjs);
 // anything visual. Those are the fakes' contracts, stated beside each fake.
 // Mutations (each must go red, sky.js): retainBakeGraphs keeps nothing; prebuildBakeProgram frees no temporary target,
 // leaves the fallback on it, reads a throw as prebuilt, or runs outside the bake lock; teardownSky skips
 // __disposeKeptBakes, or shows no gradient on a rebuild; no hold at birth; worldSettled waits for nothing; the big
-// domes warmed with the rest; the off tier's dome without noClouds; runEnvBake and applyLive unguarded on a baked tier.
+// domes warmed with the rest; the off tier's dome without noClouds, or its bake without includeClouds: false; runEnvBake
+// and applyLive unguarded on a baked tier; the boot bake without BAKE_INTERCEPT, or banded without `sys`; a kept graph's
+// same-key predecessor never freed.
 //
 //   bun test/client/sky-lifecycle-test.mjs
 import { fileURLToPath } from "node:url";
@@ -38,6 +40,8 @@ import { mock } from 'bun:test';
 import { suite } from "../gate/suite.ts";
 import { virtualTimers } from "../gate/vtimers.ts";
 import { pause } from "../gate/wait.ts";
+import { readFileSync, existsSync } from "node:fs";
+import { BAKE_INTERCEPT } from '../../client/lib/sky/sky_bakelock.js';
 GlobalRegistrator.register({ url: 'http://localhost/?world=t&name=p' });
 
 const vt = virtualTimers({ name: 'sky-lifecycle' });
@@ -73,6 +77,7 @@ const renderer = {
   domElement: { width: 800, height: 600 },
   getRenderTarget: () => null, setRenderTarget() {}, renderAsync: async () => {}, compileAsync: async () => {}, render() {},
 };
+const RA0 = renderer.renderAsync;   // the renderer's own renderAsync: anything else at a bake is an interceptor
 mock.module(lib('core.js'), () => ({ THREE, scene, renderer, camera: new THREE.PerspectiveCamera(),
   sun: new THREE.DirectionalLight(), hemi: new THREE.HemisphereLight() }));
 mock.module(lib('base.js'), () => ({ bus, tee, teeNow: tee, report: (w, e) => reports.push(`${w}: ${e?.message ?? e}`),
@@ -99,12 +104,14 @@ mock.module(lib('sky/sky_interim.js'), () => ({
 // attach: the baked dome goes up and PARKS the live domes (out of the scene) — refused when `attachRefuses`;
 // detach: the baked dome comes down and the parked/held domes go back (sky_baked.detachBakedDome's documented order).
 const SB = { held: null, parked: null, baked: null, attachRefuses: false, attaches: [], gen: 1 };
+// bandCuts: one band unless a case asks for more (then the boot bake bands); bandedBakeRender records its options
+const BANDS = { cuts: [0, 1], calls: [] };
 const putBack = (list) => { for (const [d, p] of list ?? []) if (!d.parent) p.add(d); };
 const takeOut = (api) => { const ds = api?._internals?.sky?.domes ?? []; const l = ds.filter((d) => d.parent).map((d) => [d, d.parent]); for (const [d, p] of l) p.remove(d); return l; };
 mock.module(lib('sky/sky_baked.js'), () => ({
-  BAKE_INTERCEPT: Symbol('bake-intercept'),
+  BAKE_INTERCEPT,   // the product's symbol (Symbol.for), so the bake lock really installs sky.js's interceptor
   bakedDomeObject: () => null,   // read only to hide the sky under water (main #254)
-  bandCuts: () => [0, 1], bandedBakeRender: async () => 1, bakeGeneration: () => SB.gen,
+  bandCuts: () => BANDS.cuts, bandedBakeRender: async (...a) => { BANDS.calls.push(a[4]); return BANDS.cuts.length - 1; }, bakeGeneration: () => SB.gen,
   holdLiveDomes(api) { if (SB.held || SB.parked) return false; const l = takeOut(api); if (!l.length) return false; SB.held = l; return true; },
   releaseLiveDomes() { putBack(SB.held); SB.held = null; },
   liveDomesHeld: () => !!SB.held,
@@ -122,9 +129,10 @@ mock.module(lib('sky/sky_baked.js'), () => ({
 
 // ---- the Skye module: makeSky + makeSkySystem, two domes, a controllable bake -----------------------------------
 // BAKE.fail: the next N bakes throw. BAKE.gate: a promise every bake waits on (a slow bake, to act during it).
-// The engine's bake contract, as sky.js relies on it (the prebuild and the kept graphs): a bake draws into _envTarget,
-// making one at the bake's size when it is null and pointing _envFbNode (the reflection fallback) at it; it keeps ONE
-// bake graph, _envBake, keyed '<w>x<h>|p<passes>|c<clouds>', and disposes it when a bake with another key arrives.
+// The engine's bake contract, as sky.js relies on it (pinned against the library's sky_system.js: case 11): a bake draws
+// into _envTarget, making one at the bake's size when it is null, with renderer.renderAsync(graph.scene, graph.camera),
+// and points _envFbNode (the reflection fallback) at it; it keeps ONE bake graph, _envBake, keyed
+// '<w>x<h>|p<passes>|c<clouds>', disposed when a bake with another key arrives; dispose() frees and nulls both.
 // BAKE.freed: the keys of graphs really disposed; BAKE.freedTargets: the widths of targets disposed.
 const BAKE = { fail: 0, gate: null, runs: [], builds: 0, freed: [], freedTargets: [] };
 const fakeTarget = (w, h) => ({ width: w, height: h, texture: { w }, dispose() { BAKE.freedTargets.push(w); } });
@@ -133,16 +141,21 @@ function fakeSystem() {
   for (const d of domes) scene.add(d);          // AT BIRTH, like the real system (sky.js's wrapper holds them)
   const disc = new THREE.Mesh(new THREE.CircleGeometry()); scene.add(disc);   // a small part of the sky that is not a dome
   const sys = {
-    domes, uniforms: {}, setClouds() {}, dispose() { for (const d of domes) d.removeFromParent(); disc.removeFromParent(); },
+    domes, uniforms: {}, setClouds() {},
+    dispose() { for (const d of domes) d.removeFromParent(); disc.removeFromParent();
+      this._envTarget?.dispose(); this._envTarget = null; this._envBake?.dispose(); this._envBake = null; },
     _envTarget: fakeTarget(1024, 512), _envFbNode: { value: null }, _envBake: null,
     async bakeEnv(_r, o = {}) {   // (renderer, options), as the engine's api calls it: the bake lock reads the options
-      const run = { w: o.width ?? null, ok: null }; BAKE.runs.push(run);
+      const run = { w: o.width ?? null, includeClouds: o.includeClouds, ok: null }; BAKE.runs.push(run);
       if (BAKE.gate) await BAKE.gate;
       if (BAKE.fail > 0) { BAKE.fail--; run.ok = false; throw new Error('fake bake failure'); }
-      const w = o.width ?? 1024, h = o.height ?? w / 2, key = `${w}x${h}|p${o.cloudPasses ?? 8}|c${o.includeClouds === false ? 0 : 1}`;
-      if (!this._envTarget) { this._envTarget = fakeTarget(w, h); this._envFbNode.value = this._envTarget.texture; }
+      const w = o.width ?? 1024, h = o.height ?? w / 2, key = `${w}x${h}|p${o.cloudPasses ?? 'd'}|c${o.includeClouds === false ? 0 : 1}`;
+      if (!this._envTarget) this._envTarget = fakeTarget(w, h);
       run.into = this._envTarget;
-      if (this._envBake?.key !== key) { this._envBake?.dispose(); this._envBake = { key, dispose() { BAKE.freed.push(key); } }; }
+      if (this._envBake?.key !== key) { this._envBake?.dispose(); this._envBake = { key, scene: new THREE.Scene(), camera: new THREE.OrthographicCamera(), dispose() { BAKE.freed.push(key); } }; }
+      run.intercepted = renderer.renderAsync !== RA0;
+      await _r.renderAsync(this._envBake.scene, this._envBake.camera);
+      this._envFbNode.value = this._envTarget.texture;
       run.ok = true;
     },
   };
@@ -464,7 +477,7 @@ try {
     const mine = [sys._envBake?.key, ...(sys.__keptBakeKeys?.() ?? [])], f1 = BAKE.freed.length;
     await sky.setCloudQuality('off'); await settle();   // a rebuild tears this sky down
     const freed = BAKE.freed.slice(f1);
-    check('teardown frees every graph, kept and current', mine.length >= 3 && mine.every((k) => freed.includes(k)), { mine, freed });
+    check('teardown frees every graph, kept and current, each once', mine.length >= 3 && freed.length === mine.length && mine.every((k) => freed.includes(k)), { mine, freed });
   }
   // ---- 9. THE WORLD FIRST, THE SKY LAST (owner 09-27) --------------------------------------------------------------
   // After a fresh build one interim gradient stands in, the big domes stay out of the scene and out of the warm
@@ -472,7 +485,7 @@ try {
   // a frame with no sky in it.
   {
     await freshSky('medium');
-    LOAD.busy = true; SB.atBirth = null; const l0 = log.length, b0 = BAKE.builds;
+    LOAD.busy = true; SB.atBirth = null; const l0 = log.length, b0 = BAKE.builds, r9 = BAKE.runs.length;
     startFrames();
     await sky.setCloudQuality('off');   // a rebuild, while the world is still loading
     await elapse('the world keeps loading', 8000);
@@ -495,6 +508,9 @@ try {
     check('a rebuild never shows a frame with no sky (the gradient covers it)', frames.length > 0 && skyless.length === 0 && frames.some((f) => f.interim),
       { frames: frames.length, skyless: skyless.slice(0, 3) });
     check('the off tier\'s baked dome has no cloud branch (noClouds)', SB.baked?.opts?.noClouds === true, SB.baked?.opts);
+    const offBakes = BAKE.runs.slice(r9).filter((r) => r.w === 1024);
+    check('…and its bakes ask the engine for none (includeClouds: false; the engine respells the preset under overcast)',
+      offBakes.length >= 1 && offBakes.every((r) => r.includeClouds === false), BAKE.runs.slice(r9));
   }
   {
     // the stand-in gradient is an ARRIVAL: skyBusy() and the panel's skyRendering() go up at once (only a render waits
@@ -505,6 +521,44 @@ try {
     si.hideInterimSky(); const down = { busy: sky.skyBusy(), rendering: sky.skyRendering() }; off();
     check('the stand-in gradient: skyBusy and skyRendering at once, the panel told', up.busy && up.rendering && up.told === true, up);
     check('…and both clear when it goes', !down.busy && !down.rendering, down);
+  }
+  // ---- 10. THE BOOT BAKE GOES THROUGH sky.js's INTERCEPTOR (installed inside the bake lock, BAKE_INTERCEPT) -----------
+  // One band: the giant program is precompiled off the frame first. Several: the bake is drawn as strips, each pinned to the
+  // sky the bake began with, so sky.js must hand bandedBakeRender its system (sys).
+  {
+    const l0 = log.length, r0 = BAKE.runs.length;
+    await freshSky('medium');
+    const boot = BAKE.runs.slice(r0).filter((r) => r.w === 4096);
+    check('the boot bake\'s draw is intercepted (the lock installs sky.js\'s interceptor) and precompiled first',
+      boot.length >= 1 && boot.every((r) => r.intercepted) && log.slice(l0).some((l) => /one-shot bake precompiled/.test(l)),
+      { boot, lines: log.slice(l0).filter((l) => /boot bake|precompiled/.test(l)).slice(0, 4) });
+    BANDS.cuts = [0, 0.25, 0.5, 0.75, 1]; BANDS.calls = []; const l1 = log.length;
+    await freshSky('medium');
+    const calls = BANDS.calls.slice(), sys = sky.skyForProbe().sys;
+    BANDS.cuts = [0, 1];
+    check('a banded boot bake hands bandedBakeRender the sky system (its strips pinned to one sky)',
+      calls.length >= 1 && !!sys && calls.at(-1)?.sys === sys && log.slice(l1).some((l) => /boot bake banded/.test(l)),
+      { calls: calls.length, sysPassed: calls.map((o) => (o?.sys ? (o.sys === sys ? 'this sky' : 'another') : 'none')) });
+  }
+  // ---- 11. THE FAKE ENGINE'S BAKE CONTRACT, PINNED: the asset library's sky_system.js (run.ts LIBRARY_PIN) still reads
+  // as the fake above keeps it. Source text, not behaviour: a tripwire that says which promise moved.
+  {
+    const dir = process.env.EIDOVERSE_DIR, file = dir && `${dir}/eidoverse/sky_system.js`;
+    if (!dir) S.na('the library\'s bakeEnv keeps the contract the fake engine keeps', 'EIDOVERSE_DIR is not set (the gate sets it: READS_LIBRARY)');
+    else {
+      const src = existsSync(file) ? readFileSync(file, 'utf8') : '';
+      const PROMISES = [
+        ['a target is made only when _envTarget is null', /if \(sys\._envTarget\) return sys\._envTarget;/],
+        ['includeClouds: false bakes no cloud branch', /const cloudsOn = bopts\.includeClouds !== false && /],
+        ['one graph keyed <w>x<h>|p<passes>|c<clouds>', /const bakeKey = `\$\{W\}x\$\{H\}\|p\$\{bopts\.cloudPasses \?\? 'd'\}\|c\$\{cloudsOn \? 1 : 0\}`;/],
+        ['a new key disposes the old graph', /if \(!bake \|\| bake\.key !== bakeKey[^\n]*\)\s*\{\s*bake\?\.dispose\(\);/],
+        ['the graph is drawn with renderAsync(scene, camera) into the target', /renderer\.setRenderTarget\(target\);\s*if \(renderer\.renderAsync\) await renderer\.renderAsync\(bake\.scene, bake\.camera\);/],
+        ['the fallback is pointed at the target', /if \(sys\._envFbNode\) sys\._envFbNode\.value = target\.texture;/],
+        ['dispose frees and nulls the target and the graph', /sys\._envTarget\?\.dispose\?\.\(\);\s*sys\._envTarget = null;\s*sys\._envBake\?\.dispose\(\);\s*sys\._envBake = null;/],
+      ];
+      const moved = src ? PROMISES.filter(([, re]) => !re.test(src)).map(([w]) => w) : ['(no sky_system.js at ' + file + ')'];
+      check('the library\'s bakeEnv keeps the contract the fake engine keeps', moved.length === 0, { moved });
+    }
   }
   // ---- 7. A SHADER OVER THE BUDGET WHILE CAPPED: cloudless for the visit, and the cap is over (last: the refusal sticks)
   {

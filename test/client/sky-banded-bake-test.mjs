@@ -1,4 +1,4 @@
-// sky-band-test — bandedBakeRender (client/lib/sky/sky_baked.js) writes THE SAME TEXELS as one full-quad draw, and draws
+// sky-banded-bake-test — bandedBakeRender (client/lib/sky/sky_baked.js) writes THE SAME TEXELS as one full-quad draw, and draws
 // every strip of a bake at ONE sky state.
 //
 // Owner's machine 2026-09-23: `[load] sky bake — 89951ms over 1 frame`, then CONTEXT_LOST_WEBGL. sky.js re-issues the
@@ -18,7 +18,7 @@
 //             time and sun it had when the bake began, though the live ones move between strips
 // The cadence bakes' own strips (renderBand) are sky-domes-test's rows; the real client's boot bake interception
 // (sky.js) is the owner's console line '[sky] boot bake banded: N bands over M ms' (and ?skyband=0 to compare).
-//   bun test/client/sky-band-test.mjs
+//   bun test/client/sky-banded-bake-test.mjs
 // Mutations (must go red): in bandedBakeRender, map the strip uvs one texel off (`uv.setY(j, v0 + 0.01 + …)`): same,
 // budgeted, presenting; draw with r.render directly instead of atSkySnapshot(pinSnap, …): one sky.
 import { raw3Page, RAW3_IMPORTMAP } from '../harness/probe-harness.mjs';
@@ -45,7 +45,7 @@ async function run() {
   renderer.setSize(64, 64); await renderer.init();
   let gpuGone = null;
   if (renderer.backend.isWebGPUBackend) renderer.backend.device.lost.then((i) => { gpuGone = { reason: i.reason, message: i.message }; });
-  const W = 256, H = 128, PASSES = 8, BUDGET = 16000;   // 256*128*8/16000 ≈ 17 strips
+  const W = 256, H = 128, PASSES = 8, BUDGET = 16000;   // cost-weighted cuts (sky_bands.js): 14 strips here
   const mat = new THREE.NodeMaterial();
   mat.fragmentNode = TSL.Fn(() => { const u = TSL.uv(); return TSL.vec4(u.x, u.y, TSL.sin(u.x.mul(37.0)).mul(TSL.cos(u.y.mul(23.0))).mul(0.5).add(0.5), 1); })();
   const scene = new THREE.Scene(); scene.add(new THREE.Mesh(new THREE.PlaneGeometry(2, 2), mat));
@@ -111,7 +111,7 @@ async function run() {
 window.__probe = run().catch((e) => ({ error: String(e && e.stack || e) }));
 </script></body></html>`;
 
-const S = suite('sky-band');
+const S = suite('sky-banded-bake');
 const check = (n, ok, d) => S.check(n, ok, d);
 const BACKEND = process.platform === 'win32' ? 'webgpu' : 'webgl';
 const R = await raw3Page(PAGE);
@@ -133,9 +133,10 @@ else {
   check('presenting: byte-identical to the one-draw bake', p.d === 0, `${p.d} bytes differ`);
   check('teardown mid-bake: no strip after the sky is gone, and the bake rejects as cancelled', t.drawn === 3 && /cancel/.test(t.err ?? ''), t);
   check('one sky: every strip draws at the sky time and sun the bake began with, while the live ones move', o.n >= 4 && o.distinct.length === 1 && o.first.startsWith('10.0000|') && o.live !== '10.0000', o);
-  // as point-shadow-leak: three's dropped error scope is not a page error only once this page saw its WebGPU device lost
+  // as point-shadow-leak: three's dropped error scope is not a page error only once this page saw its WebGPU device lost (said, not swallowed)
   const DROPPED = 'Error: OperationError: Instance dropped in popErrorScope';
   const errs = R.errors.filter((e) => !(r.gpuGone && e === DROPPED));
+  if (r.gpuGone) console.log(`  the WebGPU device was lost: ${r.gpuGone.reason} "${r.gpuGone.message}"; dropped ${R.errors.length - errs.length} × "${DROPPED}"`);
   check('no page errors', errs.length === 0, { gpuGone: r.gpuGone, kept: errs.slice(0, 3) });
 }
 S.done();
