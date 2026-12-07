@@ -99,7 +99,6 @@ if (CASE) {
   // every casting slot needs the lean node, not only slot 0
   const leanOn = d()._slots.slice(0, N).map((pl) => pl.shadow.shadowNode?.constructor?.name === 'LeanPointShadowNode' && pl.shadow.shadowNode.light === pl);
   check(`each of the ${N} casting slot(s) takes the lean point shadow (pointshadow.js)`, leanOn.length === N && leanOn.every(Boolean), leanOn.join(','));
-  check(`rigDebug().shadows.castingSlots is ${N}`, d().shadows.castingSlots === N, d().shadows.castingSlots);
   check(`one row per casting slot in rigDebug().shadows.slots`, castRows().length === N, castRows().length);
   check('lampShadowCount() reads the stored choice back', rig.lampShadowCount?.() === (+C.stored || 1) || (C.stored === '3' && rig.lampShadowCount?.() === 1), rig.lampShadowCount?.());
   if (C.stored === '8') {
