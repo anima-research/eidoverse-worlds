@@ -1,7 +1,8 @@
 // render-real-check — the first-person snapshot and the shadow preference, drawn by the real client in headless Chromium
 // (WebGL 2 off Windows, as water-cross):
 //   SH  Video › shadows off and on: a box's shadow leaves the ground and comes back, and the switch builds no pipeline
-//   LS  a world lamp whose owner asked for shadows (light.shadows) casts a box's shadow on the floor; asked off, it is gone
+//   LS  a world lamp whose owner asked for shadows (light.shadows) casts a box's shadow on the floor; it follows the box when
+//       the box moves (the shadow cache redraws); asked off, it is gone
 //   FP  a first-person snapshot of another body: it looks from that body's eyes the way the body faces, with the body
 //       itself left out of the frame, and the body is drawn again after
 //   bun test/client/render-real-check.ts   (SHOT_DIR=<dir> keeps the frames)
@@ -150,21 +151,27 @@ try {
     const lit = shadow.clone(); lit.x = 2 * L.x - shadow.x;
     let url = null, error = null; try { url = captureFrom(new THREE.Vector3(L.x, 6, L.z + 0.01), new THREE.Vector3(L.x, 0, L.z)); } catch (e) { error = e.message; }
     const W = renderer.domElement.width, H = renderer.domElement.height, px = (v) => { const p = v.clone().project(camera); return [(p.x + 1) / 2 * W, (1 - p.y) / 2 * H]; };
-    const at = { shadow: px(shadow), lit: px(lit) }, r = rigDebug().shadows, me = (r.wantsShadows ?? []).find((w) => String(w.key).includes(globalThis.__ls.id));
+    const was = globalThis.__ls.was, at = { shadow: px(shadow), lit: px(lit), was: was ? px(was) : null }, r = rigDebug().shadows, me = (r.wantsShadows ?? []).find((w) => String(w.key).includes(globalThis.__ls.id));
     const gone = !!(globalThis.__gpuLost?.fired || renderer._isDeviceLost);
+    globalThis.__ls.at = shadow;
     return { url, error, gone, ...at, lampCasting: me?.casting ?? null, lampSlot: me?.slot ?? null };`);
   const lsRead = async (name: string) => { const r = await lsShot(name), img = r.url ? shot(r.url, name) : null;
     const lit = img ? patch(img, r.lit[0], r.lit[1]) : null;
-    return { ...r, url: undefined, g: img ? lum(patch(img, r.shadow[0], r.shadow[1])) : NaN, l: lit ? lum(lit) : NaN, lit }; };
+    return { ...r, url: undefined, g: img ? lum(patch(img, r.shadow[0], r.shadow[1])) : NaN, l: lit ? lum(lit) : NaN, lit,
+      w: img && r.was ? lum(patch(img, r.was[0], r.was[1])) : NaN }; };
   await settle("the lamp scene", 60); await lsShot("ls-warm"); await settle("the first lamp shot", 30);
   const lsOn = await lsRead("ls-on");
+  await js(`const g = globalThis.__ls; g.was = g.at.clone(); g.box.position.z += 1.2; g.box.updateMatrixWorld(); return true;`);
+  await settle("the box moved", 30);
+  const lsMoved = await lsRead("ls-moved");
   const lsOff0 = await js(`return await (await import('/lib/net.js')).sendRequest('set', { id: globalThis.__ls.id, component: 'light', value: { shadows: false }, merge: true });`);
   check("(setup) The lamp's owner turns its shadows off.", lsOff0?.ok, JSON.stringify(lsOff0));
   await settle("the lamp's shadows off", 30);
   const lsOff = await lsRead("ls-off");
-  const lsEv = JSON.stringify({ lsOn, lsOff }), ls1 = seen([lsOn]), ls2 = seen([lsOn, lsOff]);
+  const lsEv = JSON.stringify({ lsOn, lsMoved, lsOff }), ls1 = seen([lsOn]), ls2 = seen([lsOn, lsOff]), ls4 = seen([lsOn, lsMoved]);
   row("LS1", "A world lamp that asks for shadows casts one: the floor in the box's lamp shadow is under half as bright as a spot as far from the lamp on its other side.", pixelVerdict(lsOn.g < 0.5 * lsOn.l, ls1), unseen(ls1), lsEv);
   row("LS2", "With the lamp's shadows turned off, that spot is as bright as the reference spot, and well brighter than it was.", pixelVerdict(Math.abs(lsOff.g - lsOff.l) <= 0.1 * lsOff.l && lsOff.g > 2 * lsOn.g, ls2), unseen(ls2), lsEv);
+  row("LS4", "When the box moves, its lamp shadow moves with it: the new spot is dark and the old spot is lit again.", pixelVerdict(lsMoved.g < 0.5 * lsMoved.l && lsMoved.w > 0.9 * lsMoved.l, ls4), unseen(ls4), lsEv);
   check("LS3 The light rig reports the lamp casting while it asks, and not after.", lsOn.lampCasting === true && lsOff.lampCasting !== true, lsEv);
   await js(`const { scene } = await import('/lib/core.js'), net = await import('/lib/net.js'), { floor, box, id } = globalThis.__ls; scene.remove(floor, box);
     await net.sendRequest('delete', { id }); await net.sendRequest('set', { id: '@world', component: 'sky', value: { hours: 12, rate: 0, weather: 'clear' }, merge: true }); return true;`);

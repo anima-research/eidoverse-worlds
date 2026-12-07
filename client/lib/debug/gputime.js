@@ -1,6 +1,6 @@
 // Three's per-context timestamp pool cannot nest, and EXT_disjoint_timer_query frames flagged DISJOINT must be discarded.
 import { renderer, scene } from '../core.js';
-import { reassertShadowPref } from '../render/lightrig.js';
+import { reassertShadowPref, holdShadowCache } from '../render/lightrig.js';
 
 const S = { on: false, supported: null, reason: null, gl: null, ext: null, active: null, pending: [], free: [],
   samples: [], ab: null, abResult: null };
@@ -20,7 +20,7 @@ export function setGpuTimer(on) {
   S.on = !!on && S.supported;
   if (!S.on) {
     S.samples.length = 0;
-    if (S.ab && !S.ab.closing) { for (const [l, a] of S.ab.saved) l.shadow.autoUpdate = a; reassertShadowPref(); S.ab.resolve({ error: 'cancelled (gpu timer turned off)' }); }
+    if (S.ab && !S.ab.closing) { for (const [l, a] of S.ab.saved) l.shadow.autoUpdate = a; reassertShadowPref(); holdShadowCache(false); S.ab.resolve({ error: 'cancelled (gpu timer turned off)' }); }
     S.ab = null;
   }
   return gpuTimerState();
@@ -72,6 +72,7 @@ function finishAB() {
   const ab = S.ab;
   for (const [l, a] of ab.saved) l.shadow.autoUpdate = a;
   reassertShadowPref();
+  holdShadowCache(false);
   S.ab = { ...ab, closing: true };
   setTimeout(() => {
     const mean = (a) => (a.length ? a.reduce((s, v) => s + v, 0) / a.length : NaN);
@@ -91,6 +92,7 @@ export function measureShadowPass(frames = 60) {
   if (!S.on) setGpuTimer(true);
   const saved = casters().map((l) => [l, l.shadow.autoUpdate]);
   if (!saved.length) return Promise.resolve({ error: 'no shadow-casting light (shadows off?)' });
+  holdShadowCache(true);
   return new Promise((resolve) => { S.ab = { frames, i: 0, saved, drawn: [], held: [], resolve }; });
 }
 
