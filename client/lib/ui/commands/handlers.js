@@ -421,7 +421,7 @@ register('use', (arg) => {
 const UNSTUCK_SAID = {
   'on-top': 'up onto the top of what you were stuck in',
   nearby: 'moved to the nearest free spot',
-  free: 'you don\'t look stuck here: /respawn takes you back to the world\'s arrival place',
+  free: 'you\'re not stuck: nothing holds you here, so you stay where you are (/respawn takes you back to the world\'s arrival place)',
 };
 const seatedWords = (cmd) => `you're on a seat: get off first (X), then /${cmd}`;
 register('unstuck', () => {

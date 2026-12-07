@@ -416,7 +416,7 @@ const call = (name, a = {}) => handleToolDoor({ agent: ag, canPush: () => false,
     && Array.isArray(ywOn.rec?.q) && ywOn.rec.q.every((n, i) => Math.abs(n - qy[i]) < 1e-3),
     "AT9 create from the old spawn shape {lib, x, z, yaw} over the wall sits on its top, like spawn without a yaw, facing yaw (review r2 F8)", [T(ywOn.r).slice(0, 200), ywOn.rec?.pos, ywOn.rec?.q, noYaw.rec?.pos]);
   const sq = await handleTool(ctx as any, "spawn", { query: "cup" });
-  ok(sq.isError && T(sq) === `there's no tool named "spawn" on this server, so nothing ran (did you mean respawn?); your tool list has the ones it serves` && ag.entities.size === n0 + 5, "AT9 spawn is refused as an unknown tool and creates nothing (Mica 11-05)", [T(sq).slice(0, 200), ag.entities.size, n0]);
+  ok(sq.isError && T(sq) === `there's no tool named "spawn" on this server, so nothing ran (did you mean create?); your tool list has the ones it serves` && ag.entities.size === n0 + 5, "AT9 spawn is refused as an unknown tool and creates nothing (Mica 11-05)", [T(sq).slice(0, 200), ag.entities.size, n0]);
   const wv = await handleTool(ctx as any, "world_verb", { verb: "say", args: { text: "alias says" } });
   ok(wv.isError && /world_verb was removed/.test(T(wv)) && /act \{verb, args\}/.test(T(wv)), "AT9 world_verb is refused as removed, naming act (R 10-27)", T(wv).slice(0, 160));
   // main's verbs the authority doesn't have are refused as removed with the call that does it now, never a did-you-mean (R 10-27)

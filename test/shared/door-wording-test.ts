@@ -150,7 +150,7 @@ try {
   // spawn is an old name: an unknown tool now (Mica 11-05), refused with the unknown-tool words, and nothing ran
   const noLib = said(await call("spawn", { query: "zzz" }));
   check("spawn is refused as an unknown tool, and nothing ran",
-    noLib === `there's no tool named "spawn" on this server, so nothing ran (did you mean respawn?); your tool list has the ones it serves`, noLib);
+    noLib === `there's no tool named "spawn" on this server, so nothing ran (did you mean create?); your tool list has the ones it serves`, noLib);
   // place's id is the world's authority's to resolve here (namedThings passes an unknown name on, for the
   // authority's own not-found words, spec/refusal-codes.json), so main's two door-side place refusals have no door here.
   const noBody = said(await call("set_avatar", { avatar: "zed" }));

@@ -24,18 +24,18 @@ export function isFree(probe, pos, step = MOVER.body.step, headroom = null) {
 }
 
 /** Where to put a body that is stuck at `pos`. → {x, y, z, how} or null (nowhere near: the caller offers a respawn).
- *  how 'on-top': the nearest roof or slab above you that a body can stand on (within HEADROOM), checked first, since a
- *  body that fell through a roof is free but walled in; 'free': you aren't stuck, left where you are; 'nearby': the
- *  nearest free spot at your own height, out to the last of RINGS (the authority's longest one-step walk). `reach`
- *  limits how far up the roof search looks; `onTop: false` skips it. */
+ *  how 'free': nothing holds you (isFree), so you stay where you are, even walled in under a roof; 'on-top': you are
+ *  inside something, and this is the nearest roof or slab above you that a body can stand on, within `reach`;
+ *  'nearby': the nearest free spot at your own height, out to the last of RINGS (the authority's longest one-step
+ *  walk). `onTop: false` skips the roof search. */
 export function findFreeSpot(probe, pos, { step = MOVER.body.step, headroom = null, onTop = true, reach = HEADROOM } = {}) {
+  if (isFree(probe, pos, step, headroom)) return { x: pos.x, y: pos.y, z: pos.z, how: 'free' };
   if (onTop) {
     for (let h = pos.y + step + SCAN; h <= pos.y + reach; h += SCAN) {
       const top = standsFree(probe, pos.x, h, pos.z);
-      if (top !== null && top > pos.y + step && roomy(headroom, pos.x, top, pos.z)) return { x: pos.x, y: top, z: pos.z, how: 'on-top' };
+      if (top !== null && top > pos.y + step && top <= pos.y + reach && roomy(headroom, pos.x, top, pos.z)) return { x: pos.x, y: top, z: pos.z, how: 'on-top' };
     }
   }
-  if (isFree(probe, pos, step, headroom)) return { x: pos.x, y: pos.y, z: pos.z, how: 'free' };
   for (const r of RINGS) {
     for (let k = 0; k < SPOKES; k++) {
       const a = (k / SPOKES) * Math.PI * 2;

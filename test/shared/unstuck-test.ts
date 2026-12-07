@@ -35,10 +35,11 @@ s = findFreeSpot(makeProbe([roof]), { x: 1, y: 5, z: 1 });
 ok("U2 standing on the roof → left alone", s?.how === "free" && s.y === 5, s);
 
 s = findFreeSpot(makeProbe([{ x0: -5, x1: 5, z0: -5, z1: 5, bottom: 2.2, top: 2.5 }]), { x: 0, y: 0, z: 0 });
-ok("U3 fallen through into the space under a roof (free, but walled in) → up onto the roof", s?.how === "on-top" && Math.abs(s.y - 2.5) < 1e-9, s);
+ok("U3 walled in under a roof, but nothing holds you → left alone, not lifted onto the roof", s?.how === "free" && s.y === 0, s);
 
-s = findFreeSpot(makeProbe([{ x0: -5, x1: 5, z0: -5, z1: 5, bottom: 2.6, top: 2.8 }, { x0: -5, x1: 5, z0: -5, z1: 5, bottom: 5.4, top: 5.6 }]), { x: 0, y: 0, z: 0 });
-ok("U4 two storeys above → the NEAREST roof, not the top one", s?.how === "on-top" && Math.abs(s.y - 2.8) < 1e-9, s);
+const storeys: Box[] = [{ x0: -5, x1: 5, z0: -5, z1: 5, bottom: 1, top: 2.8 }, { x0: -5, x1: 5, z0: -5, z1: 5, bottom: 5.4, top: 5.6 }];
+s = findFreeSpot(makeProbe(storeys), { x: 0, y: 1.5, z: 0 });
+ok("U4 caught inside the lower of two slabs → onto the NEAREST top (2.8), not the one above it", s?.how === "on-top" && Math.abs(s.y - 2.8) < 1e-9, s);
 
 s = findFreeSpot(makeProbe([]), { x: 3, y: 0, z: 3 });
 ok("U5 free under open sky → left alone", s?.how === "free" && s.x === 3 && s.y === 0, s);
@@ -58,16 +59,19 @@ const wide: Box = { x0: -6, x1: 6, z0: -6, z1: 6, bottom: 0, top: 30 };
 s = findFreeSpot(makeProbe([wide]), { x: 0, y: 0, z: 0 });
 ok(`U9 the nearby search ends at the last ring (${RINGS.at(-1)} m, the authority's one-step walk): inside a 12 m block → null`, s === null, s);
 
-const high: Box = { x0: -5, x1: 5, z0: -5, z1: 5, bottom: 6, top: 6.5 };
-s = findFreeSpot(makeProbe([high]), { x: 0, y: 0, z: 0 }, { reach: MOVER.track.cap });
-ok("U10 reach limits the roof search: a roof at 6.5 m is out of a 4 m reach (you're free under it)", s?.how === "free", s);
-s = findFreeSpot(makeProbe([high]), { x: 0, y: 0, z: 0 });
-ok(`U11 …and within the default reach (${HEADROOM} m) the same roof is found`, s?.how === "on-top" && Math.abs(s.y - 6.5) < 1e-9, s);
+const high: Box = { x0: -9, x1: 9, z0: -9, z1: 9, bottom: 1, top: 6.5 };
+s = findFreeSpot(makeProbe([high]), { x: 0, y: 2, z: 0 }, { reach: MOVER.track.cap });
+ok("U10 reach limits the roof search: caught inside a block whose top is 4.5 m up, a 4 m reach finds no top and nothing near → null", s === null, s);
+s = findFreeSpot(makeProbe([high]), { x: 0, y: 2, z: 0 });
+ok(`U11 …and within the default reach (${HEADROOM} m) its top is found`, s?.how === "on-top" && Math.abs(s.y - 6.5) < 1e-9, s);
 
-s = findFreeSpot(makeProbe([{ x0: -5, x1: 5, z0: -5, z1: 5, bottom: 2.2, top: 2.5 }]), { x: 0, y: 0, z: 0 }, { onTop: false });
-ok("U12 onTop: false skips the roof search: walled in under a roof but free → left alone", s?.how === "free", s);
+s = findFreeSpot(makeProbe(storeys), { x: 0, y: 1.5, z: 0 }, { onTop: false });
+ok("U12 onTop: false skips the roof search: caught inside a slab → the nearest free spot instead (null here: the slab is 10 m across)", s === null, s);
 
-s = findFreeSpot(makeProbe([{ x0: -5, x1: 5, z0: -5, z1: 5, bottom: 2.2, top: 2.5 }]), { x: 0, y: 0, z: 0 }, { headroom: (_x, y) => y < 2 });
-ok("U13 a roof with no headroom over it is skipped (the headroom callback is asked at the roof's top)", s?.how === "free", s);
+s = findFreeSpot(makeProbe(storeys), { x: 0, y: 1.5, z: 0 }, { headroom: (_x, y) => y > 3 });
+ok("U13 a top with no headroom over it is skipped (the headroom callback is asked at each top): 2.8 refused, 5.6 taken", s?.how === "on-top" && Math.abs(s.y - 5.6) < 1e-9, s);
+
+s = findFreeSpot(makeProbe([{ x0: -5, x1: 5, z0: -5, z1: 5, bottom: 2.2, top: 2.5 }]), { x: 0, y: 0, z: 0 }, { headroom: (_x, y) => y > 1 });
+ok("U14 no headroom where you stand is being inside something: the search runs (onto the roof over you)", s?.how === "on-top" && Math.abs(s.y - 2.5) < 1e-9, s);
 
 done();

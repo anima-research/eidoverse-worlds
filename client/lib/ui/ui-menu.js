@@ -222,7 +222,7 @@ function topItems() {
       ok: 'Switch', cancel: 'Stay in 3D',
     }).then((yes) => { if (yes) chooseClient(true); }) },
     'sep',
-    { id: 'unstuck', icon: 'person-arms-spread', label: 'Unstuck', title: 'stuck inside something? up onto its top, or to the nearest free spot (/unstuck)', away: true, run: () => bus.emit('command', { cmd: 'unstuck' }) },
+    { id: 'unstuck', icon: 'person-arms-spread', label: 'Unstuck', title: 'caught inside something? up onto its top, or to the nearest free spot (/unstuck)', away: true, run: () => bus.emit('command', { cmd: 'unstuck' }) },
     { id: 'respawn', icon: 'flag', label: 'Respawn', title: 'back to the world\'s arrival place (/respawn)', away: true, run: () => bus.emit('command', { cmd: 'respawn' }) },
     'sep',
     loginItem(),

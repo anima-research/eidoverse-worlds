@@ -982,7 +982,7 @@ export class WorldAgent {
     const s = inWorld(this.world, () => freeSpotFor(this.pos, (x, z) => this.heightAt(x, z), { reach: TRACK.cap }));
     if (s === undefined) return { ok: false, text: "your body's colliders are still loading: try again in a moment" };
     if (!s) return { ok: false, text: "nothing near you is free: respawn takes you back to the world's arrival place" };
-    if (s.how === "free") return { ok: true, text: "you don't look stuck here: respawn takes you back to the world's arrival place" };
+    if (s.how === "free") return { ok: true, text: "you're not stuck: nothing holds you here, so you stay where you are (respawn takes you back to the world's arrival place)" };
     const to = [r3(s.x), r3(s.y), r3(s.z)];
     const r = await this.request("move", { to });
     if (!r?.ok) return { ok: false, text: `you stay where you are: ${this.refusedWords(r)}; respawn takes you back to the world's arrival place` };

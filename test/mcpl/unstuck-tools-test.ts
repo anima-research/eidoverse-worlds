@@ -4,7 +4,7 @@
 //   BUN_RUNTIME_TRANSPILER_CACHE_PATH=0 bun test/mcpl/unstuck-tools-test.ts
 import { suite } from "../gate/suite.ts";
 import { WorldAgent } from "../../mcpl/agent.ts";
-import { handleTool, TOOLS } from "../../mcpl/tools.ts";
+import { handleTool, TOOLS, nearestTool } from "../../mcpl/tools.ts";
 import { collidersReady } from "../../mcpl/physics.ts";
 import { noWorldUrl } from "../harness/no-world.ts";
 import { tryUntil } from "../gate/wait.ts";
@@ -25,33 +25,41 @@ function agentAt(pos: [number, number, number], answer: (verb: string, args: any
   return { ag, sent };
 }
 const roof = (y0: number, y1: number) => C.fitStructureBoxes("roof", [{ x0: -4, y0, z0: -4, x1: 4, y1, z1: 4, kind: "floor" }], { position: [0, 0, 0] });
+const { THREE } = await import("../../mcpl/headless-core.mjs");
+function slab(w: number, y0: number, y1: number) {
+  const m = new THREE.Mesh(new THREE.BoxGeometry(w, y1 - y0, w)); m.position.set(0, (y0 + y1) / 2, 0); m.updateMatrixWorld(true);
+  C.fitCollider("slab", m, { collide: "exact" }); m.updateMatrixWorld(true); C.reindexCollider("slab");
+}
+const noSlab = () => C.removeCollider("slab");
 
-{ roof(3, 3.4); const { ag, sent } = agentAt([1, 0, 1], (v, a) => ({ ok: true, at: a.to }));
+{ slab(8, 2, 4.4); const { ag, sent } = agentAt([1, 2, 1], (v, a) => ({ ok: true, at: a.to }));
   const r = await handleTool(ctxOf(ag), "unstuck", {});
-  ok(!r.isError && sent.length === 1 && sent[0].verb === "move" && sent[0].args.teleport === undefined && sent[0].args.to[1] === 3.4 && sent[0].args.to[0] === 1,
-    "A1 walled in under a roof: unstuck asks the authority for an ordinary walk (no teleport) onto its top", sent);
-  ok(ag.pos.y === 3.4 && /up onto the top/.test(textOf(r)), "A2 …and on ok the body is there, and the reply says so", { y: ag.pos.y, t: textOf(r) }); }
+  ok(!r.isError && sent.length === 1 && sent[0].verb === "move" && sent[0].args.teleport === undefined && sent[0].args.to[1] === 4.4 && sent[0].args.to[0] === 1,
+    "A1 caught inside a slab (2..4.4): unstuck asks the authority for an ordinary walk (no teleport) onto its top", sent);
+  ok(ag.pos.y === 4.4 && /up onto the top/.test(textOf(r)), "A2 …and on ok the body is there, and the reply says so", { y: ag.pos.y, t: textOf(r) }); }
 
-{ roof(3, 3.4); const { ag, sent } = agentAt([1, 0, 1], () => ({ ok: false, refused: { code: "solid", reason: "the roof is in the way", fix: "walk around it" } }));
+{ const { ag, sent } = agentAt([1, 2, 1], () => ({ ok: false, refused: { code: "solid", reason: "the slab is in the way", fix: "walk around it" } }));
   const r = await handleTool(ctxOf(ag), "unstuck", {});
-  ok(r.isError === true && ag.pos.y === 0 && sent.length === 1 && /the roof is in the way/.test(textOf(r)) && /respawn/.test(textOf(r)),
-    "A3 the authority refuses: the body stays, the reply gives its reason and names respawn", { y: ag.pos.y, t: textOf(r) }); }
+  ok(r.isError === true && ag.pos.y === 2 && sent.length === 1 && /the slab is in the way/.test(textOf(r)) && /respawn/.test(textOf(r)),
+    "A3 the authority refuses: the body stays, the reply gives its reason and names respawn", { y: ag.pos.y, t: textOf(r) });
+  noSlab(); }
 
-{ C.removeStructureBoxes("roof"); const { ag, sent } = agentAt([1, 0, 1]);
+{ roof(3, 3.4); const { ag, sent } = agentAt([1, 0, 1]);
   const r = await handleTool(ctxOf(ag), "unstuck", {});
-  ok(!r.isError && sent.length === 0 && /don't look stuck/.test(textOf(r)), "A4 nothing holds the body: nothing is sent, and the reply says it isn't stuck", { sent, t: textOf(r) }); }
-
-{ roof(6, 6.5); const { ag, sent } = agentAt([1, 0, 1]);
-  const r = await handleTool(ctxOf(ag), "unstuck", {});
-  ok(sent.length === 0 && /don't look stuck/.test(textOf(r)), "A5 a roof 6.5 m up is past one authority step (4 m): not looked for, nothing sent", { sent, t: textOf(r) });
+  ok(!r.isError && sent.length === 0 && ag.pos.y === 0 && /you're not stuck/.test(textOf(r)), "A4 walled in under a roof, nothing holding the body: nothing is sent, it isn't lifted, and the reply says it isn't stuck", { sent, t: textOf(r) });
   C.removeStructureBoxes("roof"); }
 
-{ roof(3, 3.4); const { ag, sent } = agentAt([1, 0, 1]); ag.setOccupant({ to: "bench.seat" });
+{ slab(30, 2, 6.5); const { ag, sent } = agentAt([1, 2, 1]);
+  const r = await handleTool(ctxOf(ag), "unstuck", {});
+  ok(r.isError === true && sent.length === 0 && /nothing near you is free/.test(textOf(r)), "A5 caught inside a slab whose top is 4.5 m up, past one authority step (4 m): not looked for, nothing sent, respawn named", { sent, t: textOf(r) });
+  noSlab(); }
+
+{ slab(8, 2, 4.4); const { ag, sent } = agentAt([1, 2, 1]); ag.setOccupant({ to: "bench.seat" });
   const r = await handleTool(ctxOf(ag), "unstuck", {});
   const r2 = await handleTool(ctxOf(ag), "respawn", {});
   ok(r.isError === true && r2.isError === true && sent.length === 0 && /detach first/.test(textOf(r)) && /detach first/.test(textOf(r2)),
     "A6 seated: neither tool moves the body; both say detach first", { sent, a: textOf(r), b: textOf(r2) });
-  C.removeStructureBoxes("roof"); }
+  noSlab(); }
 
 { const { ag, sent } = agentAt([20, 0, 20], (v, a) => ({ ok: true, at: a.to }));
   const r = await handleTool(ctxOf(ag), "respawn", {});
@@ -72,5 +80,12 @@ const roof = (y0: number, y1: number) => C.fitStructureBoxes("roof", [{ x0: -4, 
   const u = TOOLS.find((t: any) => t.name === "unstuck"), p = TOOLS.find((t: any) => t.name === "respawn");
   ok(names.includes("unstuck") && names.includes("respawn") && u?.annotations?.readOnlyHint === false && p?.annotations?.readOnlyHint === false,
     "C1 both tools are listed, each with its annotations (not read-only)", { u: u?.annotations, p: p?.annotations }); }
+
+{ const { ag } = agentAt([0, 0, 0]);
+  const sp = textOf(await handleTool(ctxOf(ag), "spawn", { query: "cup" }));
+  ok(/no tool named "spawn"/.test(sp) && /did you mean create\?/.test(sp), "H1 the old spawn (it placed a thing) hints at create, what it became", sp);
+  const near = ["respwan", "respaw", "respawns", "despawn", "rspawn"].map((n) => [n, nearestTool(n)?.[0]]);
+  const said = await Promise.all(["respwan", "respaw", "despawn"].map(async (n) => textOf(await handleTool(ctxOf(ag), n, {}))));
+  ok(near.every(([, t]) => t !== "respawn") && said.every((t) => !/respawn\?/.test(t)), "H2 no near-miss is ever hinted toward respawn (a guess must not steer anyone into a teleport)", { near, said }); }
 
 done();

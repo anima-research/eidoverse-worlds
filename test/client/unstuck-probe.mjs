@@ -50,16 +50,8 @@ try {
 
   const r1 = await say('/unstuck');
   const after = await pos();
-  check('P1 /unstuck from the chat line puts you on top of the roof you were under', r1.left.trim() === '' && Math.abs(after.y - 3.3) < 0.1 && Math.abs(after.x - stuck.x) < 0.05, JSON.stringify({ r1, after }));
-  check('P2 …and says so', /up onto the top/.test(r1.last), r1.last);
-  await pause('gravity runs on the roof', 1500);
-  const settled = await pos();
-  check('P3 …and you stay there once gravity has run (1.5 s)', Math.abs(settled.y - 3.3) < 0.1, JSON.stringify(settled));
-
-  const r2 = await say('/unstuck');
-  const again = await pos();
-  check('P4 /unstuck when nothing holds you leaves you where you are and says so, naming /respawn',
-    Math.hypot(again.x - settled.x, again.y - settled.y, again.z - settled.z) < 0.05 && /don.t look stuck/.test(r2.last) && /\/respawn/.test(r2.last), JSON.stringify({ again, r2 }));
+  check('P1 /unstuck from the chat line, walled in but held by nothing: you stay where you are (not lifted onto the roof)', r1.left.trim() === '' && Math.hypot(after.x - stuck.x, after.y - stuck.y, after.z - stuck.z) < 0.05, JSON.stringify({ r1, after }));
+  check('P2 …and the line says you\'re not stuck, naming /respawn', /you.re not stuck/.test(r1.last) && /\/respawn/.test(r1.last), r1.last);
 
   const slab = await pg.evaluate(async () => {
     const { THREE } = await import('./lib/core.js'); const C = await import('./lib/colliders.js');
@@ -68,11 +60,20 @@ try {
     return !!C.colliders.get('slab')?.exact;
   });
   check('(setup) an exact slab thicker than a body (2..4.5 m) floats over open ground', slab);
-  await put(-10, 0, 0); await until('under the slab', async () => (await pos()).y < 0.1, { ms: 5000, step: 100 });
-  await say('/unstuck');
+  const caught = async () => { await put(-10, 3, 0); await pause('the walker settles the body inside the slab', 1000); return pos(); };
+  const inSlab = await caught();
+  check('(control) the body is caught inside the slab: it stands on the slab\'s underside, its head in the slab', inSlab.y > 1.9 && inSlab.y < 3.2, JSON.stringify(inSlab));
+  const r3u = await say('/unstuck');
   const onSlab = await pos();
-  check('P11 /unstuck under it lands on its top, never on its underside inside it (the walker\'s headroom reaches the client)', Math.abs(onSlab.y - 4.5) < 0.1, JSON.stringify(onSlab));
-  await put(again.x, again.y, again.z); await until('back on the roof', async () => Math.abs((await pos()).y - 3.3) < 0.1, { ms: 5000, step: 100 });
+  check('P3 /unstuck caught inside it puts you on its top, never on its underside inside it, and says so', Math.abs(onSlab.y - 4.5) < 0.1 && /up onto the top/.test(r3u.last), JSON.stringify({ onSlab, r3u }));
+  await pause('gravity runs on the slab', 1500);
+  const settled = await pos();
+  check('P3b …and you stay there once gravity has run (1.5 s)', Math.abs(settled.y - 4.5) < 0.1, JSON.stringify(settled));
+  const r2 = await say('/unstuck');
+  const again = await pos();
+  check('P4 /unstuck on its top leaves you there and says you\'re not stuck',
+    Math.hypot(again.x - settled.x, again.y - settled.y, again.z - settled.z) < 0.05 && /you.re not stuck/.test(r2.last), JSON.stringify({ again, r2 }));
+
   const arrived = await pg.evaluate(async (p) => (await (await import('./lib/net.js')).sendRequest('move', { to: [p.x, p.y, p.z] }))?.ok === true, again);
   check('(setup) the authority has my body where I stand (an arrival: a world without physics doesn\'t track bodies on its own)', arrived);
   const before = (await moves()).length;
@@ -93,11 +94,11 @@ try {
     const p = C.myState.pos, q = me.root.position; return { pos: { x: p.x, z: p.z }, root: { x: q.x, z: q.z }, downed: (await import('./lib/player/localbody.js')).isDowned() }; });
   check('P7 /respawn while limp: you get up, arrive, and your visible body is where you are', !up.downed && Math.hypot(up.pos.x, up.pos.z) < 0.05 && Math.hypot(up.root.x - up.pos.x, up.root.z - up.pos.z) < 0.05, JSON.stringify(up));
 
-  await put(8, 0, 0); await until('back under the roof', async () => (await pos()).y < 0.1, { ms: 5000, step: 100 });
+  await caught();
   await pg.evaluate(async () => (await import('./lib/ui/ui-menu.js')).toggleEMenu(true));
   await pg.click('#emenu .mrow[data-item="unstuck"]');
-  const viaMenu = await tryUntil('on the roof', async () => { const p = await pos(); return p.y > 3 ? p : null; }, { ms: 5000, step: 100 }) ?? await pos();
-  check('P8 the ∃ menu\'s Unstuck row does what /unstuck does', Math.abs(viaMenu.y - 3.3) < 0.1, JSON.stringify(viaMenu));
+  const viaMenu = await tryUntil('on the slab', async () => { const p = await pos(); return p.y > 4 ? p : null; }, { ms: 5000, step: 100 }) ?? await pos();
+  check('P8 the ∃ menu\'s Unstuck row does what /unstuck does', Math.abs(viaMenu.y - 4.5) < 0.1, JSON.stringify(viaMenu));
   await pg.evaluate(async () => (await import('./lib/ui/ui-menu.js')).toggleEMenu(true));
   await pg.click('#emenu .mrow[data-item="respawn"]');
   const menuHome = await tryUntil('at the origin', async () => { const p = await pos(); return Math.hypot(p.x, p.z) < 0.05 ? p : null; }, { ms: 8000, step: 100 }) ?? await pos();
