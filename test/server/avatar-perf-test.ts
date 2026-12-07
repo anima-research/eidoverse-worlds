@@ -86,7 +86,7 @@ check("…and a fresh stamp for the new version shows", entry()?.perf?.tris === 
 // client importers only): wearing a body sends ONE metadata-only POST /thumb, its numbers as loaded and the version `v` of
 // its path, the key as a Bearer header (never in the URL); a confirmed version is never stamped again; a server that
 // doesn't confirm (a pre-stamp server) burns nothing; a confirmed stamp tells the page (bus 'avatar-perf'), which repaints
-// an open avatar section. Ported from avatar-perf-probe through avatar-stamp-test (12-06); the call site is named-pose's
+// an open avatar section. Ported from avatar-perf-probe (12-06); the call site is named-pose's
 {
 const { plugin } = await import('bun'), { stubResolve } = await import('../harness/stub.ts'), { tryUntil } = await import('../gate/wait.ts');
 const STAMP_STUB = (await import('node:url')).fileURLToPath(new URL('../stubs/avatar-stamp-stub.mjs', import.meta.url));

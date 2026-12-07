@@ -88,7 +88,7 @@ export const SUITES: [string, string, number][] = [ // name, file, tail lines to
   ["typing-pill", "client/typing-pill-test.ts", 1], // a relayed typing frame puts the pill over that body for its window (net.js → nameplate.js)
   ["bodyscale", "client/bodyscale-test.ts", 1], // a body's chosen size and nameplate lift: the wire, receipt clamps, the server fence, the avatar's plate
   ["worn-name", "client/worn-name-test.mjs", 1], // an avatar-worn payload names the same body in both its shapes (wornNameOf)
-  ["avatar-perf", "server/avatar-perf-test.ts", 1], // the avatar loupe rank's server half: POST /thumb?perf= validates, re-ranks, merges meta.json; the roster withholds a stale version
+  ["avatar-perf", "server/avatar-perf-test.ts", 1], // the avatar loupe rank: POST /thumb?perf= validates, re-ranks, merges meta.json; the roster withholds a stale version; the client stamps once per version with the key in a header
   ["armsolve", "client/armsolve-test.ts", 1], // the swivel arm solver (xrbody.js solveArm/relaxArm): continuity, torso clearance, twist split, legs
   ["ammodoll", "client/ammodoll-test.ts", 1], // the Bullet ragdoll keeps the Verlet one's lifecycle promises, with its anatomy
   ["bodysim", "client/bodysim-test.ts", 1], // the body-engine selection seam: ammo by default, the verlet floor while it warms, one interface across the seam
@@ -96,7 +96,7 @@ export const SUITES: [string, string, number][] = [ // name, file, tail lines to
   ["remotes-lifecycle", "client/remotes-lifecycle-test.ts", 1], // #95: a departed participant dies whole; only arrive and the roster build a body, presence never
   ["colliders", "client/collider-test.ts", 1], // the walker's reading of placed geometry, incl. things a tumbling engine laid on their sides
   ["supportclass", "client/supportclass-test.ts", 1], // the one support classifier both runtimes consume (#84)
-  ["support", "client/support-test.ts", 1], // a settling body rests on what actually holds it up (#17)
+  ["support", "client/support-test.ts", 1], // a settling body rests on what actually holds it up (#17); rain lands on the terrain, or the water over it where that is higher
   ["structure-field", "shared/structure-field-test.ts", 1], // shared/structure.js: the griddled-building planner
   ["structure-edit", "shared/structure-edit-test.ts", 1], // shared/structure-edit.js: the structure editor's pure half
   ["structure-collider", "client/structure-collider-test.ts", 1], // declared structure colliders (fitStructureBoxes)
@@ -270,7 +270,7 @@ export const SUITES: [string, string, number][] = [ // name, file, tail lines to
   ["batch2", "protocol/batch2-check.ts", 1], // build mode v1 batch 2: story, text, picture, sound (+ where media may come from), look-at, Credits in History
   ["describe-particles", "protocol/describe-particles-check.ts", 1], // R 10-07: description (the accessibility reading) and particles as effect documents (Godot's CPUParticles3D ported)
   ["client-b2", "protocol/batch2-probe.ts", 1],  // batch 2 in headless Chromium: a stage per component, and an untrusted link never fetched without the viewer's opt-in
-  ["picture-note", "client/picture-note-test.ts", 1], // the picture block's status line: survives a repaint and a demote/promote, not a remove; an agreeing echo keeps it, a disagreeing one retires it
+  ["picture-note", "client/picture-note-test.ts", 1], // the picture block's status line: survives a repaint and a demote/promote, not a remove; an agreeing echo keeps it, a disagreeing one retires it; a held image load doesn't hang a picture whose intent changed
   ["access-panel", "protocol/access-panel-probe.ts", 1], // World Settings › Who may come in › Listed here in headless Chromium: listed rows, add by a name seen here or an exact identity, the authority's refusal in words
   ["lock-strength", "client/lock-strength-test.ts", 1], // review of PR #260 (edit/panels.js:479): the Hierarchy row's padlock word is the lock the thing holds now: a builder's re-lock after an owner's reads as a builder's, and a refused ask is asked again
   ["swim-lists", "client/swim-lists-test.ts", 1], // review of PR #260 (watervolumes.js:123): swimming reads every water body and dry pocket, not only the ones the fog keeps

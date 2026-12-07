@@ -145,7 +145,7 @@ console.log('\n7. a quad frees a link\'s texture, never a store file\'s (#565)')
 }
 
 
-console.log('\n8. held image loads against a changed intent (ported from picture-race-probe 12-06, through picture-race-test)');
+console.log('\n8. held image loads against a changed intent (ported from picture-race-probe 12-06)');
 // Mica, #186 review, blocker 1: the bag in the fold is the authority and a load only realizes it, so a load that outlives
 // its intent installs nothing. Each leg holds the image load (loadImageTexture answers only when the leg releases it),
 // changes the intent, releases it, and reads the thing's quad: A data:null, B replaced, C the thing removed, D removed

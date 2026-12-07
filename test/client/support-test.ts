@@ -193,7 +193,7 @@ clean();
 
 
 // where the rain lands (terrain.js rainSurfaceAt, handed to the sky's weather as its groundHeightAt; ported from
-// rain-splash-probe through rain-surface-test, 12-06): the terrain, or the water over it where that is higher; nothing
+// rain-splash-probe, 12-06): the terrain, or the water over it where that is higher; nothing
 // past the terrain's edge (no splash); with no terrain, the floor. Each change says 'ground-changed', which re-bakes
 // the splash ground (sky.js invalidateGround). The GPU half (the library's splash graph) waits on the pinned library
 {
