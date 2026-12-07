@@ -92,9 +92,15 @@ try {
   await terrain(PLAIN);
   await need(async () => Math.abs((await state()).y - plainAt(P[0], P[1])) < 1e-4, 'the newer plain terrain');
   failing = false;
-  await pause("the superseded heightmap's retry (its backoff is 1 s, then 2 s: shared/terrainshape.js) passing with no build is the test", 3500);
+  // its retry is due when the grid's backoff ends (terrainshape.js gridRetryIn, 1 s doubling, world.js's floor 250 ms):
+  // the window is that backoff and 1.5 s more, so a retry that would build has had its turn
+  const due = await evalJson(`import('/shared/terrainshape.js').then((t) => t.gridRetryIn('${REF_B}'))`);
+  await pause("the superseded heightmap's retry coming due, with no build, is the test", due + 1500);
+  // the control: the grid really is there now (the page fetches it, through the fault, and holds it)
+  const servedBefore = served, got = await evalJson(`import('/shared/terrainshape.js').then(async (t) => !!(await t.requestGrid('${REF_B}')))`);
   s = await state();
-  check('the superseded heightmap never builds, though its grid is now there', Math.abs(s.y - plainAt(P[0], P[1])) < 1e-4 && !s.pending, JSON.stringify(s));
+  check('the superseded heightmap never builds, though its grid is now there', got && served > servedBefore && Math.abs(s.y - plainAt(P[0], P[1])) < 1e-4 && !s.pending,
+    JSON.stringify({ ...s, due, got, served: [servedBefore, served] }));
 } catch (e) {
   process.exitCode = 1; throw e;
 } finally {
