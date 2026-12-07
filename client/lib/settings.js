@@ -1,0 +1,203 @@
+export const TIERS = ['low', 'medium', 'high', 'ultra'];
+const KEY = 'ew-settings';
+const on = { 1: true, 0: false };
+
+/** The viewer's render settings, one row each. A row: `type` 'bool' | 'enum' (`values` cheapest first);
+ *  `tiers` {low, medium, high, ultra} or one `default`; `overrides` {condition: value}, a default while a
+ *  condition holds; `reload` read once when the renderer is built; `shed` {floor}, how far the governor may
+ *  move an unset row; `was` / `wasMap` the old localStorage key and its spellings; `label`, `hint`, `showIf`,
+ *  `hidden` for the panel. Medium is main's default for every row. */
+export const SETTINGS = {
+  tier: { type: 'enum', values: ['auto', ...TIERS], default: 'auto', hidden: true, label: 'quality tier' },
+  'render.backend': { type: 'enum', values: ['auto', 'webgl', 'webgpu'], default: 'auto', reload: true, was: 'ew-backend',
+    label: 'renderer' },
+  'quality.fullDetail': { type: 'bool', default: false, was: 'ew-full-detail', wasMap: on,
+    label: 'keep full detail',
+    hint: 'Never lower quality to keep the frame rate up — no thinned grass, dimmed lights, lost shadows or lower resolution. Ticking it gives back anything already lowered. Your own dials below still apply.' },
+  'render.scale': { type: 'enum', values: [0.7, 0.85, 1], tiers: { low: 0.7, medium: 1, high: 1, ultra: 1 },
+    was: 'ew-render-scale', label: 'render scale',
+    hint: 'Resolution the world is drawn at, as a share of your screen. The single biggest lever on a pixel-bound machine. auto lets the engine step it down when the frame rate sags and back up when it recovers. A value you choose is where it stays, except that the engine can still lower it while the frame rate is struggling.' },
+  'shadows.enabled': { type: 'bool', default: true, was: 'ew-shadows', wasMap: { on: true, off: false },
+    label: 'shadows',
+    hint: 'All cast shadows — the sun’s and the lamp shadow. Off is the cheapest single change on a weak GPU; flipping it recompiles nothing.' },
+  'shadows.sunResolution': { type: 'enum', values: [1024, 2048, 4096], tiers: { low: 1024, medium: 2048, high: 2048, ultra: 4096 },
+    was: 'ew-shadow-res', label: 'shadow resolution', showIf: 'shadows.enabled',
+    hint: 'Detail of every cast shadow — the sun’s map (the size shown) and the lamp shadow, which scales with it. 2048 is the default; 4096 sharpens edges at four times the memory and fill; 1024 is the cheap tier for a slower machine; the engine never changes this one by itself. Changes live.' },
+  'shadows.casters': { type: 'enum', values: [6, 12, 24, 48, 96], tiers: { low: 6, medium: 24, high: 48, ultra: 96 },
+    was: 'ew-shadow-casters', label: 'shadow casters', showIf: 'shadows.enabled',
+    hint: 'About how many things cast shadows at once (the ones that look largest from where you stand win, if a shadow can reach them; a few on the edge linger while they fade; your own body and lamp-wearers are extra; the rest still receive them). More looks richer and costs a shadow draw each. Under load the engine sheds some and brings them back after.' },
+  'shadows.lampCount': { type: 'enum', values: [1, 2, 4, 8], tiers: { low: 1, medium: 1, high: 2, ultra: 4 }, reload: true,
+    was: 'ew-lamp-shadows', label: 'shadowed lamps', showIf: 'shadows.enabled',
+    hint: 'How many lamps cast shadows at once, of the ones the world asks to (those whose light reaches the view first, then important ones; the rest still light). Each costs a shadow pass of everything its light reaches: six views for a point light, one for a spot. Set when the renderer is built, so it applies on reload.' },
+  'shadows.ownBody': { type: 'bool', tiers: { low: false, medium: false, high: true, ultra: true },
+    was: 'ew-my-shadow', wasMap: on, label: 'my body casts a real shadow', showIf: 'shadows.enabled',
+    hint: 'Your own body throws a real shadow from the sun and lamps, instead of only the soft blob under your feet (the blob stays as the contact cue). Only your body — other people keep theirs unless they wear a lamp. Costs a few shadow draws; the first switch-on compiles its lit and depth shaders off the frame, so the shadow appears a moment after the tick.' },
+  'particles.density': { type: 'enum', values: ['low', 'med', 'full'], tiers: { low: 'low', medium: 'full', high: 'full', ultra: 'full' },
+    shed: { floor: 'low' }, was: 'ew-particles', label: 'particles',
+    hint: 'How many sprites particle effects draw. auto lets the engine thin them under load and restore them after.' },
+  'foliage.blend': { type: 'enum', values: ['fast', 'soft'], tiers: { low: 'fast', medium: 'soft', high: 'soft', ultra: 'soft' },
+    overrides: { xr: 'fast' }, was: 'ew-foliage', label: 'textured transparency',
+    hint: 'How surfaces that are see-through because of their TEXTURE are drawn — leaves, fronds, fences, lace, decals; anything blended whose texture carries the holes. (Glass and tinted panels, see-through by a single opacity, are not affected.) soft: one blended pass, the smoothest edges. fast: the solid part of each surface is drawn opaque first, so layers hidden behind it are skipped — about half the cost on a dense palm, with a few crisper pixels where many layers stack. auto: fast in a headset, soft on the desktop.' },
+  'avatars.updateRate': { type: 'enum', values: ['low', 'half', 'full'], tiers: { low: 'half', medium: 'full', high: 'full', ultra: 'full' },
+    shed: { floor: 'half' }, was: 'ew-avatar-detail', label: 'avatar detail',
+    hint: 'How often other people’s bodies update as they get farther away. Lower spends less on a crowded world.' },
+  'render.msaa': { type: 'bool', tiers: { low: false, medium: true, high: true, ultra: true }, reload: true,
+    was: 'ew-msaa', wasMap: on, label: 'antialiasing',
+    hint: '4× MSAA smooths edges; off measured about +10 fps on a 2× screen. Set when the renderer is built, so it applies on reload.' },
+  'sky.detail': { type: 'enum', values: ['balanced', 'high'], tiers: { low: 'balanced', medium: 'balanced', high: 'high', ultra: 'high' },
+    reload: true, was: 'ew-sky-quality', label: 'sky detail',
+    hint: 'This sets how finely the sky is drawn, and high costs more than balanced. Reload the page to see the change.' },
+  'sky.clouds': { type: 'enum', values: ['off', 'low', 'medium', 'high'], tiers: { low: 'low', medium: 'medium', high: 'medium', ultra: 'high' },
+    was: 'ew-cloud-quality', wasMap: { off: 'off', low: 'low', medium: 'medium', high: 'high', live: 'high' }, label: 'clouds',
+    hint: 'This sets how the clouds are drawn. High draws them live in every frame and costs the most, medium and low redraw them about every ten seconds, and off draws no clouds at all. The picture may freeze for a few seconds the first time you use a setting.' },
+  'grass.density': { type: 'enum', values: ['off', 'low', 'medium', 'full'], tiers: { low: 'low', medium: 'full', high: 'full', ultra: 'full' },
+    was: 'ew-grass-quality', label: 'grass',
+    hint: 'This sets how much of the world’s grass is drawn. When the frame rate drops, the engine may also thin the grass, and the field then draws whichever amount is lower.' },
+  'models.detail': { type: 'enum', values: ['eco', 'balanced', 'full'], tiers: { low: 'eco', medium: 'balanced', high: 'balanced', ultra: 'full' },
+    shed: { floor: 'eco' }, was: 'ew-model-quality', label: 'model detail',
+    hint: 'This sets how soon models at middle distance switch to a lighter version of themselves. Eco switches sooner, and full detail never switches. Auto lets the engine switch sooner while the frame rate is low.' },
+};
+
+const storeGet = (store, k) => { try { return store?.getItem(k) ?? null; } catch { return null; } };
+const storePut = (store, k, v) => { try { store?.setItem(k, v); } catch { /* private mode: held for the session */ } };
+
+export function validFor(row, v) {
+  if (!row) return false;
+  if (row.type === 'bool') return typeof v === 'boolean';
+  return row.values.includes(v);
+}
+
+function fromOld(row, raw) {
+  if (raw == null || raw === 'auto') return undefined;
+  const v = row.wasMap ? row.wasMap[raw] : row.values?.find((x) => String(x) === raw);
+  return validFor(row, v) ? v : undefined;
+}
+
+function readOldKeys(store) {
+  const set = {};
+  for (const [id, row] of Object.entries(SETTINGS)) {
+    if (!row.was) continue;
+    const v = fromOld(row, storeGet(store, row.was));
+    if (v !== undefined) set[id] = v;
+  }
+  return set;
+}
+
+function parse(raw) {
+  try { return JSON.parse(raw); } catch { return null; }
+}
+const ours = (doc) => doc?.v === 1 && doc.set && typeof doc.set === 'object' && !Array.isArray(doc.set);
+
+function load(store) {
+  const raw = storeGet(store, KEY);
+  const doc = raw == null ? null : parse(raw);
+  if (ours(doc)) return doc;
+  if (doc?.v != null && doc.v !== 1) return { v: doc.v, set: {} };
+  const fresh = { v: 1, set: readOldKeys(store) };
+  storePut(store, KEY, JSON.stringify(fresh));
+  return fresh;
+}
+
+/** The settings for one page. `store` has getItem/setItem (localStorage, or a fake); `conditions` the named
+ *  conditions an `overrides` entry may name ({xr: bool}). subscribe(id, fn) fires when effective(id) changes, and
+ *  also when the source flips between viewer and tier at the same value. */
+export function makeSettings({ store = null, conditions = {} } = {}) {
+  const doc = load(store);
+  const set = {};
+  for (const [id, v] of Object.entries(doc.set)) if (validFor(SETTINGS[id], v)) set[id] = v;
+  const cond = { ...conditions };
+  const shedBy = {};
+  const subs = new Map();
+  const last = {};
+
+  const resolveTier = () => (set.tier && set.tier !== 'auto' ? set.tier : 'medium');
+  let tier = resolveTier();
+
+  const row = (id) => {
+    const r = SETTINGS[id];
+    if (!r) throw new Error(`no setting ${id}`);
+    return r;
+  };
+  const defaultOf = (id) => {
+    const r = row(id);
+    for (const [c, v] of Object.entries(r.overrides ?? {})) if (cond[c]) return v;
+    return r.tiers ? r.tiers[tier] : r.default;
+  };
+  const get = (id) => (id in set ? set[id] : defaultOf(id));
+  const effective = (id) => {
+    const r = row(id), d = get(id);
+    if (id in set || !r.shed || !shedBy[id]) return d;
+    return r.values[r.values.indexOf(d) - shedBy[id]];
+  };
+  const booted = {};
+  for (const [id, r] of Object.entries(SETTINGS)) if (r.reload) booted[id] = get(id);
+  const seen = (id) => `${id in set ? 'viewer' : 'tier'}:${effective(id)}:${effective(id) !== get(id)}`;
+  for (const id of Object.keys(SETTINGS)) last[id] = seen(id);
+
+  const save = (id) => {
+    const now = parse(storeGet(store, KEY));
+    if (now?.v != null && now.v !== 1) return;
+    const out = ours(now) ? now : { v: 1, set: {} };
+    if (id in set) out.set[id] = set[id]; else delete out.set[id];
+    storePut(store, KEY, JSON.stringify(out));
+  };
+  const notify = () => {
+    for (const id of Object.keys(SETTINGS)) {
+      if (seen(id) === last[id]) continue;
+      last[id] = seen(id);
+      for (const fn of subs.get(id) ?? []) fn(effective(id));
+    }
+  };
+
+  return {
+    get,
+    effective,
+    source(id) {
+      row(id);
+      return id in set ? 'viewer' : 'tier';
+    },
+    tier: () => tier,
+    pendingReload: (id) => !!row(id).reload && get(id) !== booted[id],
+    set(id, v) {
+      const r = row(id);
+      if (v == null) delete set[id];
+      else if (validFor(r, v)) set[id] = v;
+      else return false;
+      if (id === 'tier') {
+        for (const k of Object.keys(shedBy)) delete shedBy[k];
+        tier = resolveTier();
+      }
+      save(id);
+      notify();
+      return true;
+    },
+    shed(id) {
+      const r = row(id);
+      if (!r.shed || id in set || get('quality.fullDetail')) return false;
+      const now = effective(id);
+      if (r.values.indexOf(now) <= r.values.indexOf(r.shed.floor)) return false;
+      shedBy[id] = (shedBy[id] ?? 0) + 1;
+      notify();
+      return true;
+    },
+    restore(id) {
+      if (!shedBy[id]) return false;
+      shedBy[id]--;
+      notify();
+      return true;
+    },
+    setCondition(name, value) {
+      cond[name] = !!value;
+      notify();
+    },
+    subscribe(id, fn) {
+      row(id);
+      const l = subs.get(id) ?? subs.set(id, []).get(id);
+      l.push(fn);
+      return () => { const i = l.indexOf(fn); if (i >= 0) l.splice(i, 1); };
+    },
+  };
+}
+
+const localStore = () => { try { return globalThis.localStorage ?? null; } catch { return null; } };
+export const settings = makeSettings({ store: localStore() });

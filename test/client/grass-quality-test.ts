@@ -32,8 +32,8 @@ plugin({
   },
 });
 
-// terrain reads localStorage at module init — install the fake FIRST, with a
-// value already present: the "setting exists before any field loads" case.
+// settings.js reads localStorage at module init — install the fake FIRST, with main's old key already present: the
+// "setting exists before any field loads" case, read once into ew-settings.
 const store = new Map<string, string>();
 (globalThis as any).localStorage = {
   getItem: (k: string) => store.get(k) ?? null,
@@ -60,8 +60,10 @@ console.log("\nflora's shipped density dial");
   check("factor 0 keeps ZERO of 1000 instances (an inline 5% floor would keep 50)", field.mesh.count === 0, `keep=${field.mesh.count}`);
 }
 
-const { makeGrassQuality, densityCount, GRASS_QUALITY, QUALITY_DENSITY } = gqMod;
+const { makeGrassQuality, densityCount, QUALITY_DENSITY } = gqMod;
 const terrain = await import("../../client/lib/terrain.js");
+const { settings, SETTINGS } = await import("../../client/lib/settings.js");
+const setCap = (q: string) => settings.set("grass.density", q);
 
 // A field shaped to terrain's setGrass contract, recording what it was told.
 const mkField = () => {
@@ -79,32 +81,20 @@ const last = (f: any) => f.calls[f.calls.length - 1];
 
 console.log("\nthe dial itself (makeGrassQuality)");
 {
-  const q = makeGrassQuality(undefined);
-  check("no store → full, effective 1", q.quality === "full" && near(q.effective(), 1));
-  const s = new Map([["ew-grass-quality", "medium"]]);
-  const fake = { getItem: (k: string) => s.get(k) ?? null, setItem: (k: string, v: string) => s.set(k, v) };
-  const q2 = makeGrassQuality(fake);
-  check("persisted level loads", q2.quality === "medium" && near(q2.cap, 0.6));
-  q2.setQuality("low");
-  check("setQuality persists", s.get("ew-grass-quality") === "low");
-  check("reload sees the change", makeGrassQuality(fake).quality === "low");
-  check("unknown level refused, current stands",
-    q2.setQuality("turbo") === "low" && q2.quality === "low");
-  s.set("ew-grass-quality", "9000");
-  check("garbage in the store → full", makeGrassQuality(fake).quality === "full");
-
-  const g = makeGrassQuality(undefined);
-  g.setQuality("medium");
+  let level = "full";
+  const g = makeGrassQuality(() => level);
+  check("the cap is read from the reader (settings.js grass.density), effective 1 at full", g.quality === "full" && near(g.effective(), 1));
+  level = "medium";
   check("governor may lower below the cap", near((g.shedTo(0.35), g.effective()), 0.35));
   check("governor cannot raise above the cap", near((g.shedTo(1), g.effective()), 0.6));
-  g.setQuality("full");
+  level = "full";
   g.shedTo(0.6);
   check("raising the cap does not un-shed the session", near(g.effective(), 0.6));
-  g.setQuality("off");
+  level = "off";
   check("off is zero regardless of shed", near(g.effective(), 0));
   check("shed clamps to [0,1]", near(g.shedTo(2), 1) && near(g.shedTo(-1), 0) && near(g.shedTo(NaN), 1));
-  check("levels and factors agree",
-    GRASS_QUALITY.every((k: string) => QUALITY_DENSITY[k] !== undefined));
+  check("the row's levels and the factors agree",
+    SETTINGS["grass.density"].values.every((k: string) => QUALITY_DENSITY[k] !== undefined));
 }
 
 console.log("\nthe instance-count dial (densityCount)");
@@ -129,7 +119,7 @@ console.log("\nterrain lifecycle (the real setGrass/setGrassDensity path)");
     terrain.getGrassQuality() === "low" && near(terrain.getGrassDensity(), 0.35)
     && near(terrain.getGrassShed(), 1));
 
-  terrain.setGrassQuality("medium");
+  setCap("medium");
   check("cap change applies to the loaded field", near(last(a), 0.6), String(a.calls));
 
   const b = mkField();
@@ -137,26 +127,26 @@ console.log("\nterrain lifecycle (the real setGrass/setGrassDensity path)");
   check("replacement field inherits the cap (sticky re-grow)", near(last(b), 0.6), String(b.calls));
   check("replaced field was retired, not mutated", a.disposed === true);
 
-  terrain.setGrassQuality("off");
+  setCap("off");
   check("off tells the field to draw zero", near(last(b), 0));
   check("off hides the group locally", b.mesh.visible === false);
   check("off leaves the field object whole (shared state untouched)",
     b.disposed === false && typeof b.setDensity === "function");
 
-  terrain.setGrassQuality("full");
+  setCap("full");
   check("raising the cap restores in place", b.mesh.visible === true && near(last(b), 1));
 
   terrain.setGrassDensity(0.6);
   check("governor thins the live field", near(last(b), 0.6));
-  terrain.setGrassQuality("low");
+  setCap("low");
   terrain.setGrassDensity(1);
   check("governor recovery still honors the cap", near(last(b), 0.35), String(last(b)));
 
   check("the chosen level persisted for the next session",
-    store.get("ew-grass-quality") === "low");
+    JSON.parse(store.get("ew-settings") ?? "{}").set?.["grass.density"] === "low", store.get("ew-settings"));
 
-  check("unknown level via terrain refused",
-    terrain.setGrassQuality("mega") === "low" && terrain.getGrassQuality() === "low");
+  check("an unknown level is refused, the current one stands",
+    setCap("mega") === false && terrain.getGrassQuality() === "low");
 }
 
 // ---- applied truth (#74) --------------------------------------------------
@@ -229,7 +219,7 @@ console.log("\nthe applied report through terrain (getGrassApplied)");
     "no applied surface on this tree — getGrassDensity() reports intent only");
   const rep0 = gApplied?.() ?? null;
 
-  terrain.setGrassQuality("low");
+  setCap("low");
 
   // acceptance 1+2: a compatible field under `low`
   const g2 = mkStroke(1000, { label: "0:grass" }); wireDial?.(g2);
@@ -253,21 +243,21 @@ console.log("\nthe applied report through terrain (getGrassApplied)");
     near(terrain.getGrassDensity(), 0.35));
 
   // acceptance 5: off and restore where count dialing is unsupported
-  terrain.setGrassQuality("off");
+  setCap("off");
   rep = gApplied?.();
   check("off is honestly APPLIED via visibility even without a dial",
     rep?.status === "applied" && rep?.via === "visibility", JSON.stringify(rep));
-  terrain.setGrassQuality("low");
+  setCap("low");
   rep = gApplied?.();
   check("restore from off re-evaluates: UNAVAILABLE again, not remembered success",
     rep?.status === "unavailable", JSON.stringify(rep));
 
   // full asks for every instance — an undialed stroke drawing all of them is truth
-  terrain.setGrassQuality("full");
+  setCap("full");
   rep = gApplied?.();
   check("full on an incompatible field is honestly applied (it IS drawing full)",
     rep?.status === "applied", JSON.stringify(rep));
-  terrain.setGrassQuality("low");
+  setCap("low");
 
   // acceptance 6: re-grow preserves the choice, re-evaluates capability
   const g4 = mkStroke(600, { label: "0:grass" }); wireDial?.(g4);
@@ -290,10 +280,10 @@ console.log("\nthe applied report through terrain (getGrassApplied)");
 
 console.log("\none report for every surface (source-level)");
 {
-  const bsrc = await Bun.file(here("../../client/lib/edit/skypanel.js")).text();   // the grass⚙ row lives in the sky panel now
-  check("the browser grass⚙ row reads the SAME report (getGrassApplied) as code does",
+  const bsrc = await Bun.file(here("../../client/lib/edit/groundpanel.js")).text();   // the ground panel's "you:" line is the browser's grass readout
+  check("the browser's grass readout reads the SAME report (getGrassApplied) as code does",
     /getGrassApplied\(\)/.test(bsrc),
-    "skypanel.js renders dial state from policy arithmetic only");
+    "groundpanel.js renders grass state from policy arithmetic only");
 }
 
 console.log("\nnever a verb (source-level)");

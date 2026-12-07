@@ -12,7 +12,7 @@ let world = null, browser = null, page = null;
 
 // SwiftShader runs a 7 GB machine out of memory compiling the cloud programs, so a source over `guardKB` throws instead
 const spy = ([guardKB, cloud]) => {
-  try { if (cloud) localStorage.setItem('ew-cloud-quality', cloud); } catch {}
+  try { if (cloud) { const d = JSON.parse(localStorage.getItem('ew-settings') || 'null') ?? { v: 1, set: {} }; d.set['sky.clouds'] = cloud; localStorage.setItem('ew-settings', JSON.stringify(d)); } } catch {}
   const P = WebGL2RenderingContext.prototype, G = (globalThis.__glSpy = { sources: [], compiles: 0, links: 0, overGuard: [] });
   const ss = P.shaderSource, cs = P.compileShader, lp = P.linkProgram;
   P.shaderSource = function (sh, src) { const n = String(src).length; G.sources.push(n);
@@ -130,7 +130,7 @@ try {
       let px = null;
       try { const t = S.skyForProbe().sys?._envTarget; if (t) { const w = t.width, h = t.height, d = await renderer.readRenderTargetPixelsAsync(t, Math.floor(w / 2), Math.floor(h * 0.75), 1, 1); px = Array.from(d).slice(0, 3).map((v) => +(+v).toFixed(3)); } } catch (e) { px = String(e?.message ?? e); }
       const refused = g?.refusals ? g.refusals.map((x) => ({ sky: x.sky, fs: x.fs, vs: x.vs, what: x.what })) : null;
-      return { refusal: S.skyShaderRefusal?.() ?? null, cloud: S.getCloudQuality(), saved: localStorage.getItem('ew-cloud-quality'), baked: B.bakedActive(), px,
+      return { refusal: S.skyShaderRefusal?.() ?? null, cloud: S.getCloudQuality(), saved: JSON.parse(localStorage.getItem('ew-settings') || '{}').set?.['sky.clouds'], baked: B.bakedActive(), px,
         overGuard: G.overGuard, budget: g?.budgetKB, refused, largestCompiled: Math.max(0, ...G.sources) };
     });
     console.log('  sky:', JSON.stringify(r));

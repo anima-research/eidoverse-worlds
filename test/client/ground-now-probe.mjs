@@ -34,21 +34,21 @@ try {
   // "you:" appears only while this client draws less than the world has, and names why
   const you = () => pg.evaluate(() => { const y = document.querySelector('#sec-ground .state-you'); return y && !y.hidden ? y.textContent : null; });
   const youFull = await you();
-  await pg.evaluate(async () => { const t = await import('./lib/terrain.js'); t.setGrassQuality('low'); });
+  await pg.evaluate(async () => { const { settings } = await import('./lib/settings.js'); settings.set('grass.density', 'low'); });
   await pg.waitForTimeout(300);
   const youLow = await you();
-  await pg.evaluate(async () => { const t = await import('./lib/terrain.js'); t.setGrassQuality('off'); });
+  await pg.evaluate(async () => { const { settings } = await import('./lib/settings.js'); settings.set('grass.density', 'off'); });
   await pg.waitForTimeout(300);
   const youOff = await you();
-  await pg.evaluate(async () => { const t = await import('./lib/terrain.js'); t.setGrassQuality('full'); });
+  await pg.evaluate(async () => { const { settings } = await import('./lib/settings.js'); settings.set('grass.density', 'full'); });
   await pg.waitForTimeout(300);
   const youBack = await you();
   console.log('   ', JSON.stringify({ youFull, youLow, youOff, youBack }));
   // headless draws in software, so the auto governor may shed on its own mid-probe; that shows in "you:" too (correctly)
-  check('full cap: "you:" doesn\'t name your grass⚙', !/your grass⚙/.test(youFull ?? ''), youFull);
-  check('low cap: "you:" names your grass⚙', /^you: drawing ×[\d.]+ of it \(.*your grass⚙ low\)/.test(youLow ?? ''), youLow);
+  check('full cap: "you:" doesn\'t name your grass setting', !/your grass setting/.test(youFull ?? ''), youFull);
+  check('low cap: "you:" names your grass setting', /^you: drawing ×[\d.]+ of it \(.*your grass setting low\)/.test(youLow ?? ''), youLow);
   check('off cap: "you: no grass drawn"', /^you: no grass drawn/.test(youOff ?? ''), youOff);
-  check('back to full: your grass⚙ leaves the line', !/your grass⚙/.test(youBack ?? ''), youBack);
+  check('back to full: your grass setting leaves the line', !/your grass setting/.test(youBack ?? ''), youBack);
   const mown = await grow({ clear: true });
   console.log('   ', JSON.stringify({ empty, tufts, meadow, mown }));
   check('empty world: "world: no grass"', /^world: no grass/.test(empty ?? ''), empty);

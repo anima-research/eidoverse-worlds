@@ -141,10 +141,10 @@ mock.module(lib('assets.js'), () => ({
   },
 }));
 
-localStorage.setItem('ew-cloud-quality', 'medium');
 const refusals = [];
 globalThis.__syncGate = { responders: refusals };
 const skyModule = await import('../../client/lib/sky/sky.js');
+const { settings } = await import('../../client/lib/settings.js');
 const sky = new Proxy(skyModule, { get(m, k) {
   const v = m[k];
   if (typeof v !== 'function') return v;
@@ -172,7 +172,6 @@ async function freshSky(quality) {
   // a new sky build at `quality` (a rebuild through setCloudQuality would carry today's state; a clean module per case
   // isn't possible, so each case starts by flipping off → quality, which rebuilds, and waits for the sky to arrive)
   if (renderer.xr.isPresenting) leave();
-  localStorage.setItem('ew-cloud-quality', quality);
   BAKE.fail = 0; BAKE.gate = null; SB.attachRefuses = false;
   await sky.applySky({ ...ARGS, ts: ++T });
   await sky.setCloudQuality('off');
@@ -366,22 +365,20 @@ try {
       has && aHas === true && off && aOff === false && noMod && aNoMod === false, { has, aHas, off, aOff, noMod, aNoMod });
   }
 
-  // bot #228: the detail tier chosen where storage refuses is kept for this session (the panel said "this session only")
-  { const realLS = Object.getOwnPropertyDescriptor(globalThis, 'localStorage'); localStorage.setItem('ew-sky-quality', 'balanced');
-    Object.defineProperty(globalThis, 'localStorage', { configurable: true, get: () => { throw new DOMException('denied', 'SecurityError'); } });   // a sandboxed frame
-    let threw = false; try { sky.setSkyQuality('high'); } catch { threw = true; } const kept = sky.skyQuality(); Object.defineProperty(globalThis, 'localStorage', realLS);
-    check('setup: storage refused and the catch held; nothing stored', !threw && localStorage.getItem('ew-sky-quality') === 'balanced', localStorage.getItem('ew-sky-quality'));
-    check('sky detail chosen where storage refuses still reads back high this session', kept === 'high' && sky.skyQuality() === 'high', kept);
-    sky.setSkyQuality('balanced'); }
+  // the detail tier is the registry's sky.detail (where storage refuses, settings-test's thrower row holds it for the session: bot #228)
+  { settings.set('sky.detail', 'high');
+    check('sky detail chosen in the settings is what the sky builds with', sky.skyQuality() === 'high', sky.skyQuality());
+    settings.set('sky.detail', null);
+    check('…and cleared, the tier\'s balanced', sky.skyQuality() === 'balanced', sky.skyQuality()); }
 
   // ---- 6. EVERY HEAVY ENTRY POINT WHILE PRESENTING: nothing builds in the session; at exit each held change applies ONCE
   {
     const ROWS = [
-      ['low chosen in the headset', () => sky.setCloudQuality('low'),
-        () => JSON.stringify(sky.skyHeld()) === JSON.stringify({ quality: 'low', rebuild: false }) && localStorage.getItem('ew-cloud-quality') === 'low',
+      ['low chosen in the headset', () => settings.set('sky.clouds', 'low'),
+        () => JSON.stringify(sky.skyHeld()) === JSON.stringify({ quality: 'low', rebuild: false }) && settings.get('sky.clouds') === 'low',
         () => sky.getCloudQuality() === 'low', 'When low is chosen in the headset, there is no cap, so the sky panel gets no cap message', '[]'],
-      ['high chosen in the headset (the cap)', () => sky.setCloudQuality('high'),
-        () => sky.cloudCap()?.from === 'high' && sky.getCloudChoice() === 'high' && localStorage.getItem('ew-cloud-quality') === 'high',
+      ['high chosen in the headset (the cap)', () => settings.set('sky.clouds', 'high'),
+        () => sky.cloudCap()?.from === 'high' && sky.getCloudChoice() === 'high' && settings.get('sky.clouds') === 'high',
         () => sky.getCloudQuality() === 'high' && !sky.cloudCap(), 'The sky panel gets one cap message at the start and one at the end, when high clouds are chosen in the headset', CAPPED],
       ['a sky-world switch in the headset', () => sky.applySky({ ...ARGS, world: 'mars', ts: ++T }),
         () => sky.skyHeld()?.rebuild === true, (b0) => BAKE.builds - b0 === 1, 'A sky-world switch in the headset caps nothing, so the sky panel gets no cap message', '[]'],

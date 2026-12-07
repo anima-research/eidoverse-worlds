@@ -111,7 +111,6 @@ mock.module(lib('assets.js'), () => ({
   },
 }));
 
-localStorage.setItem('ew-cloud-quality', 'medium');
 localStorage.setItem('ew-sky-quality', 'high');
 const sky = await import('../../client/lib/sky/sky.js');
 const degraded = [];

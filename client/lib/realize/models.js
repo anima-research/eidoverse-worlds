@@ -4,7 +4,8 @@ import { isMineHidden, isolatedOut } from '../edit/myview.js';
 import { report, bus } from '../base.js';
 import { loadGLB, retainGLB, releaseGLB, evictIdleProtos, lodRecipeReady, gpuPressure,
   lodNegotiable, negotiationReady, keepWhenDropped } from '../assets.js';
-import { makeModelQuality, chooseTier } from '../render/lod_policy.js';
+import { chooseTier } from '../render/lod_policy.js';
+import { settings } from '../settings.js';
 import { colliders, fitCollider, removeCollider, reindexCollider, refitCollider } from '../colliders.js';
 import { registerCaster, releaseCaster, requestLight, updateRequest, releaseLight, declareSpotCaster } from '../render/lightrig.js';
 import { makeLightGizmo } from '../render/lightgizmo.js';
@@ -644,19 +645,11 @@ function execDismount(id, ent) {
 
 let lodRecipe = null;
 lodRecipeReady.then((r) => { lodRecipe = r; }).catch(() => {});
-export const modelQuality = makeModelQuality(globalThis.localStorage);
 function tierFor(ent, current = null) {
-  return chooseTier({ dist: entDist(ent), radius: residencyRadius(ent), quality: modelQuality.quality,
-    recipe: lodNegotiable(ent?.model) ? lodRecipe : null, pressure: gpuPressure(), shed: modelQuality.shed, current, scale: ent?.scale ?? 1 });
+  return chooseTier({ dist: entDist(ent), radius: residencyRadius(ent), quality: settings.effective('models.detail'),
+    recipe: lodNegotiable(ent?.model) ? lodRecipe : null, pressure: gpuPressure(), current, scale: ent?.scale ?? 1 });
 }
-/** The models⚙ row (edit/skypanel.js binds it): set the resident's dial, and say whether a reduced tier can be asked
- *  from this browser at all. Out of the DOM so test/client/lod-client-test.ts gates it. */
-export function dialModelQuality(v) {
-  const q = modelQuality.setQuality(v);
-  return lodNegotiable('eidoverse/assets/models/any.glb')
-    ? `models: ${q} (yours only)`
-    : `models: ${q} (yours only) — reduced tiers cannot be asked from this browser; everything stays full detail`;
-}
+
 const canRetier = (id, ent) => canDemote(id, ent);
 
 const R_HYST = 20;
@@ -777,7 +770,7 @@ export const residencyDebug = () => {
     if (obj?.userData?.tier === 'lod') lod++;
     if (obj?.userData?.tierAsked === 'lod') lodAsked++;
   }
-  return { real, standins, loading, waiting, lod, lodAsked, quality: modelQuality.quality, recipe: lodRecipe, ...resStats, rBase: R_BASE, rHyst: R_HYST };
+  return { real, standins, loading, waiting, lod, lodAsked, quality: settings.effective('models.detail'), recipe: lodRecipe, ...resStats, rBase: R_BASE, rHyst: R_HYST };
 };
 
 function reconcileSubtree(id) {

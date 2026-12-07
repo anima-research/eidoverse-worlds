@@ -15,6 +15,7 @@
 // rail welded to the top edge (the strip then runs down the ∃'s column).
 import { launchBrowser, ownedWorld, checker } from '../harness/probe-harness.mjs';
 import { mkdirSync } from 'node:fs';
+import { SKY_GUARD } from '../harness/sky-guard.mjs';
 const { check, done } = checker();
 const shotDir = (() => { const i = process.argv.indexOf('--shots'); return i > 0 ? process.argv[i + 1] : null; })();
 if (shotDir) mkdirSync(shotDir, { recursive: true });
@@ -26,7 +27,7 @@ async function boot(ctxOpts, name, init = () => {}) {
   const ctx = await browser.newContext(ctxOpts);
   // THE SKY GUARD, before any module reads localStorage (sky.js): a cloudy sky bakes on the CPU in headless and has
   // frozen the host
-  await ctx.addInitScript(() => { try { localStorage.setItem('ew-cloud-quality', 'off'); } catch {} });
+  await ctx.addInitScript(SKY_GUARD);
   await ctx.addInitScript(init);
   const pg = await ctx.newPage();
   const errs = [];
@@ -60,7 +61,7 @@ const popState = (pg) => pg.evaluate(() => { const p = document.getElementById('
   return { hidden: p.hidden, text: p.textContent, l: r.left, t: r.top, r: r.right, b: r.bottom, inView: r.left >= 0 && r.right <= innerWidth && r.top >= 0 && r.bottom <= innerHeight }; });
 // the governor's own input, synchronously so the real 1 Hz pulse can't interleave
 const drive = (pg, fps, n) => pg.evaluate(async ({ fps, n }) => { const G = await import('/lib/render/governor.js'); for (let i = 0; i < n; i++) G.governPerformance(fps); }, { fps, n });
-const shedOn = (pg) => pg.evaluate(async () => (await import('/lib/realize/models.js')).modelQuality.shed);
+const shedOn = (pg) => pg.evaluate(async () => { const { settings: s } = await import('/lib/settings.js'); return s.source('models.detail') === 'tier' && s.effective('models.detail') !== s.get('models.detail'); });
 // a chip overlapping any fixed chrome on the ∃'s line
 const clash = (pg) => pg.evaluate(() => {
   const s = document.getElementById('hudstatus')?.getBoundingClientRect(); if (!s?.width) return ['no strip'];
@@ -119,7 +120,7 @@ try {
 
   // the lift
   for (let i = 0; i < 30 && (await shedOn(pg)); i++) { await drive(pg, 60, 60); await sleep(500); }   // the governor holds still while loading (grace)
-  check('smooth seconds: the reduction lifts and its chip goes', !(await shedOn(pg)) && !(await chip(pg, 'quality-reduced')), JSON.stringify(await pg.evaluate(async () => { const d = (await import('/lib/render/governor.js')).governorDebug(); const FB = await import('/lib/render/framebudget.js'); const M = await import('/lib/realize/models.js'); return { grace: d.grace, goodFor: d.goodFor, busy: FB.busy(), tail: M.promoteTailPending(), shed: M.modelQuality.shed, pr: d.pixelRatio }; })));
+  check('smooth seconds: the reduction lifts and its chip goes', !(await shedOn(pg)) && !(await chip(pg, 'quality-reduced')), JSON.stringify(await pg.evaluate(async () => { const d = (await import('/lib/render/governor.js')).governorDebug(); const FB = await import('/lib/render/framebudget.js'); const M = await import('/lib/realize/models.js'); return { grace: d.grace, goodFor: d.goodFor, busy: FB.busy(), tail: M.promoteTailPending(), shed: (await import('/lib/settings.js')).settings.effective('models.detail'), pr: d.pixelRatio }; })));
 
   await pulse(pg, true);
 

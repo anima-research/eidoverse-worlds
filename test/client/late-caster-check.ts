@@ -96,7 +96,7 @@ const LATE = "rig.requestLight('lab:late', { authored: true, intensity: 30, rang
 async function page(tag: string, store: Record<string, string> = {}, url = "", f = 60) {
   await cdp.send("Emulation.setDeviceMetricsOverride", { width: 320, height: 180, deviceScaleFactor: 1, mobile: false });
   const pre = { "ew-full-detail": "1", ...store };
-  const { identifier } = await cdp.send("Page.addScriptToEvaluateOnNewDocument", { source: `try { for (const k of ['ew-shadows', 'ew-shadow-res', 'ew-lamp-shadows']) localStorage.removeItem(k);
+  const { identifier } = await cdp.send("Page.addScriptToEvaluateOnNewDocument", { source: `try { for (const k of ['ew-settings', 'ew-shadows', 'ew-shadow-res', 'ew-lamp-shadows']) localStorage.removeItem(k);
     for (const [k, v] of Object.entries(${JSON.stringify(pre)})) localStorage.setItem(k, v); } catch {}` });
   try {
     await cdp.send("Page.navigate", { url: `${BASE}/?world=${WORLD}&spectate=1&name=lc&webgl=1&run=${tag}${url}` });

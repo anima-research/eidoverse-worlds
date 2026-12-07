@@ -1,5 +1,6 @@
 import { THREE } from '../core.js';
 import { warmDepth } from './warmqueue.js';
+import { settings } from '../settings.js';
 
 export function emitterGlow(m) {
   const glow = (m?.emissiveIntensity ?? 1) * Math.max(m?.emissive?.r ?? 0, m?.emissive?.g ?? 0, m?.emissive?.b ?? 0);
@@ -8,11 +9,10 @@ export function emitterGlow(m) {
 }
 
 const casters = new Map();
-export const CASTER_CHOICES = [6, 12, 24, 48, 96];
-let casterCeiling = (() => { try { const v = +localStorage.getItem('ew-shadow-casters'); return CASTER_CHOICES.includes(v) ? v : 24; } catch { return 24; } })();
+let casterCeiling = settings.get('shadows.casters');
 let casterBudget = casterCeiling;
 export const getCasterCeiling = () => casterCeiling;
-export function setCasterCeiling(k) { if (!CASTER_CHOICES.includes(+k)) return; casterCeiling = +k; casterBudget = casterCeiling; try { localStorage.setItem('ew-shadow-casters', String(k)); } catch { } }
+settings.subscribe('shadows.casters', (k) => { casterCeiling = k; casterBudget = k; });
 
 const SIZELESS_RADIUS = 0.05;
 const _bRel = new THREE.Matrix4(), _bS = new THREE.Sphere();

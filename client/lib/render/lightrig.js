@@ -2,11 +2,12 @@ import { THREE, TSL, scene, camera, renderer, sun } from '../core.js';
 import { CSMShadowNode } from 'three/addons/csm/CSMShadowNode.js';
 import { CONFIG, tee, bus } from '../base.js';
 import { leanPointShadow } from './pointshadow.js';
+import { settings, SETTINGS } from '../settings.js';
 import { initShadowCache, armShadowCache, isCached, cacheRow, cacheState } from './shadowcache.js';
 import { emitterGlow, casterPass, casterDebug, stepFades, releaseCaster } from './casters.js';
 
 export { shadowCacheOn, SHADOW_UPDATE_BUDGET, setShadowUpdateBudget, shadowUpdateBudget, holdShadowCache } from './shadowcache.js';
-export { registerCaster, releaseCaster, casterCount, CASTER_CHOICES, getCasterCeiling, setCasterCeiling, setCasterBudget,
+export { registerCaster, releaseCaster, casterCount, getCasterCeiling, setCasterBudget,
   getCasterBudget, FADE_MS, fadingCount } from './casters.js';
 
 const _slotsParam = Number(CONFIG.params.get('slots') ?? 8);
@@ -34,16 +35,8 @@ const WORLD_BIAS_DIST = 3;
 let _biasTexels = SHADOW_BIAS_TEXELS;
 let _workDist = SHADOW_WORK_DIST;
 const _nudge = new THREE.Vector3(SHADOW_SIDE, SHADOW_UP, -SHADOW_FORWARD);
-const SH_KEY = 'ew-shadows';
-const stored = (k) => { try { return localStorage.getItem(k); } catch { return null; } };   // storage can throw (site data blocked)
-const LAMP_SHADOWS_KEY = 'ew-lamp-shadows';
-export const LAMP_SHADOW_CHOICES = [1, 2, 4, 8];
-export const LAMP_SHADOWS_DEFAULT = 1;
-export const lampShadowCount = () => { const v = +stored(LAMP_SHADOWS_KEY); return LAMP_SHADOW_CHOICES.includes(v) ? v : LAMP_SHADOWS_DEFAULT; };
-export function setLampShadowCount(n) {
-  if (!LAMP_SHADOW_CHOICES.includes(+n)) return;
-  try { localStorage.setItem(LAMP_SHADOWS_KEY, String(+n)); } catch { }
-}
+export const LAMP_SHADOW_CHOICES = SETTINGS['shadows.lampCount'].values;
+export const lampShadowCount = () => settings.get('shadows.lampCount');
 const _spotRaw = CONFIG.params.get('spots');
 const _spotParam = _spotRaw == null || _spotRaw === '' ? NaN : Number(_spotRaw);
 const N_SPOT = Number.isFinite(_spotParam) && _spotParam >= 0 ? Math.min(8, Math.round(_spotParam)) : 2;
@@ -69,7 +62,7 @@ export const lampShadowFit = () => LAMP_SHADOW_CHOICES.filter((c, i) => i === 0 
 const N_SHADOWED = Math.min(lampShadowCount(), lampShadowFit());
 if (N_SHADOWED < lampShadowCount()) tee(`[lightrig] shadowed lamps ${lampShadowCount()} capped at ${N_SHADOWED}: ${TEXTURE_UNITS} texture units here`);
 const N_CAST = Math.min(N_SLOTS, N_SHADOWED);
-let _prefShadows = stored(SH_KEY) !== 'off';
+let _prefShadows = settings.get('shadows.enabled');
 for (let i = 0; i < N_SLOTS; i++) {
   const pl = new THREE.PointLight(0xffffff, 0, 10, 1.7);
   pl.name = `slot${i}`;
@@ -221,7 +214,6 @@ function applyShadowPref(on) {
 /** Put the shadow preference's uniform half back (after a probe held shadow maps across frames). */
 export const reassertShadowPref = () => applyShadowPref(_prefShadows);
 export function setShadows(on) {
-  localStorage.setItem(SH_KEY, on ? 'on' : 'off');
   _prefShadows = on;
   applyShadowPref(on);
 }
@@ -230,13 +222,11 @@ renderer.shadowMap.type = ({ basic: THREE.BasicShadowMap, pcf: THREE.PCFShadowMa
 sun.castShadow = true;
 bornDrawn(sun);
 applyShadowPref(shadowsOn());
-const RES_KEY = 'ew-shadow-res';
-export const SHADOW_RES = [1024, 2048, 4096];
-export const shadowRes = () => { const v = +stored(RES_KEY); return SHADOW_RES.includes(v) ? v : 2048; };
+settings.subscribe('shadows.enabled', setShadows);
+export const shadowRes = () => settings.get('shadows.sunResolution');
 const lampMapFor = (n) => Math.round(SHADOW_MAP * (n / 2048));
 const sizeSpotMaps = (n) => { const m = 2 * lampMapFor(n); for (let i = 0; i < N_SCAST; i++) sizeShadowMap(spotSlots[i], m); };
 export function setShadowRes(n) {
-  localStorage.setItem(RES_KEY, String(n));
   sizeShadowMap(sun, n);
   sizeSpotMaps(n);
   if (slots[SHADOW_SLOT] && slots[SHADOW_SLOT].shadow.mapSize.x !== lampMapFor(n)) setLampShadow({ map: lampMapFor(n) });
@@ -244,6 +234,7 @@ export function setShadowRes(n) {
 sun.shadow.mapSize.set(shadowRes(), shadowRes());
 if (lampMapFor(shadowRes()) !== SHADOW_MAP) setLampShadow({ map: lampMapFor(shadowRes()) });
 sizeSpotMaps(shadowRes());
+settings.subscribe('shadows.sunResolution', setShadowRes);
 const CSM_N = Math.min(4, Math.max(0, +CONFIG.params.get('csm') || 0));
 let csm = null;
 const CSM_FAR = +CONFIG.params.get('csmfar') || 150;

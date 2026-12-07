@@ -62,6 +62,7 @@ import os from "node:os";
 import { ENGINE, linkInto } from "./common.ts";
 import { SUITES, localImports, suitePath } from "./suites.ts";
 import { suite } from "./suite.ts";
+import { SETTINGS } from "../../client/lib/settings.js";
 
 export const RULES: Record<string, RegExp> = {
   "bare-wait": /new Promise\(\s*\(?\s*(?:r|res|resolve|ok|done|z)\s*\)?\s*=>\s*setTimeout\(\s*(?:r|res|resolve|ok|done|z)\b|\bBun\.sleep(?:Sync)?\(|\bawait\s+(?:sleep|delay|nap|snooze|drawnFor|__drawnFor)\(|\.waitForTimeout\(/g,
@@ -131,6 +132,14 @@ export const wholeBody = (text: string) => [...text.matchAll(/\bawait\s+req\.(?:
 export function wholeBodyHits(root = ENGINE): string[] {
   return walk(path.join(root, "server"), []).filter((p) => !p.endsWith("request-body.ts"))
     .flatMap((p) => fs.readFileSync(p, "utf8").split("\n").flatMap((l, n) => (wholeBody(l) ? [`${relTo(root, p)}:${n + 1}`] : [])));
+}
+/** An old storage key that client/lib/settings.js now reads once (a row's `was`), spelled anywhere else in client/. */
+const OLD_SETTING_KEYS = Object.values(SETTINGS).map((r: any) => r.was).filter(Boolean) as string[];
+const OLD_KEY = new RegExp(`["'\`](?:${OLD_SETTING_KEYS.join("|")})["'\`]`, "g");
+export const looseSettingKey = (text: string) => [...text.matchAll(OLD_KEY)].length;
+export function looseSettingKeyHits(root = ENGINE): string[] {
+  return walk(path.join(root, "client"), []).filter((p) => relTo(root, p) !== "client/lib/settings.js")
+    .flatMap((p) => fs.readFileSync(p, "utf8").split("\n").flatMap((l, n) => (looseSettingKey(l) ? [`${relTo(root, p)}:${n + 1}`] : [])));
 }
 /** A spawn of the mcpl server with no MCPL_STATE writes mcpl/state.json in the checkout (CI 40956937323: client-tools imports
  *  every test, so a top-level spawn runs). True when the text spawns net-server.ts without naming MCPL_STATE. */
@@ -315,6 +324,12 @@ if (import.meta.main) {
   const bodyHits = wholeBodyHits();
   check(`H${i++} whole-body: server/ reads no request body whole (${bodyHits.length ? "found" : "none"})`, bodyHits.length === 0 && fs.existsSync(path.join(ENGINE, "server/request-body.ts")), bodyHits.join("\n      "));
 
+  check(`H${i++} setting-key: caught in its known-bad form (2), and not in a row id or a key that is no setting`,
+    OLD_SETTING_KEYS.length > 0 && looseSettingKey(`localStorage.getItem('ew-foliage'); const KEY = "ew-grass-quality";`) === 2
+      && looseSettingKey(`settings.get('grass.density'); localStorage.getItem('ew-lite'); 'ew-shadows-x'`) === 0, OLD_SETTING_KEYS);
+  { const keyHits = looseSettingKeyHits();
+    check(`H${i++} setting-key: no file in client/ but settings.js spells an old key settings.js reads once (${keyHits.length ? "found" : "none"})`,
+      keyHits.length === 0, keyHits.join("\n      ")); }
   // --write only lowers (G2-086): an emptied or missing baseline is no licence to write today's debt in as the new floor
   { const R = writeRefusal, debt = { "a.ts": { "bare-wait": 2 } };
     const got = { emptied: R(debt, {}), missing: R(debt, null), lower: R({ "a.ts": { "bare-wait": 1 } }, debt), raise: R(debt, { "a.ts": { "bare-wait": 1 } }), clean: R({}, null) };

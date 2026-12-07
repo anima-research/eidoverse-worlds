@@ -9,6 +9,7 @@ import { separateXRPass } from './xr/xrpass.js';
 import { tolerateNullXRFramebuffer } from './xr/xr_nullfb.js';
 import { patchShadowNodeForXR } from './xr/xrshadow.js';
 import { installSyncGate } from './render/syncgate.js';
+import { settings } from './settings.js';
 
 export { THREE, TSL };
 
@@ -40,7 +41,6 @@ canvas.tabIndex = -1;
 canvas.style.outline = 'none';
 document.body.prepend(canvas);
 
-export const PREF_MSAA = 'ew-msaa', PREF_BACKEND = 'ew-backend';
 export const PREF_HEADSET_SEEN = 'ew-headset-seen';
 const pref = (k) => { try { return localStorage.getItem(k); } catch { return null; } };
 export const headsetSeenRecently = () => {
@@ -58,7 +58,7 @@ export const headsetSeenRecently = () => {
 // ?xr is value-parsed: `?xr=1` boots XR, `?xr=0` and absence do not.
 export const WEBGPU_XR = 'XRGPUBinding' in globalThis;
 export const WEBGPU_POSSIBLE = typeof navigator !== 'undefined' && !!navigator.gpu;
-const _choice = decideBackend({ params: CONFIG.params, backendPref: pref(PREF_BACKEND), headsetSeen: headsetSeenRecently(), webgpuXR: WEBGPU_XR });
+const _choice = decideBackend({ params: CONFIG.params, backendPref: settings.get('render.backend'), headsetSeen: headsetSeenRecently(), webgpuXR: WEBGPU_XR });
 export const XR_BOOT = _choice.xrBoot;
 const _forceWebGL = _choice.forceWebGL;
 // TOLERANT RENDER LIST: something leaves holes in the per-eye render list mid-session, and the stock loop throws on
@@ -96,11 +96,13 @@ export function installRenderListTolerance() {
 if (_choice.installTolerance) installRenderListTolerance();
 
 export const renderer = new THREE.WebGPURenderer({ canvas,
-  antialias: (CONFIG.params.get('msaa') ?? pref(PREF_MSAA)) !== '0',
+  antialias: CONFIG.params.has('msaa') ? CONFIG.params.get('msaa') !== '0' : settings.get('render.msaa'),
   forceWebGL: _forceWebGL });
 /** 'webgpu' | 'webgl' — known once renderer.init() resolves. */
 export const backendName = () => (renderer.backend?.isWebGLBackend ? 'webgl' : 'webgpu');
 if (XR_BOOT) renderer.xr.enabled = true;   // must precede init(): xrCompatible adapter
+renderer.xr.addEventListener('sessionstart', () => settings.setCondition('xr', true));
+renderer.xr.addEventListener('sessionend', () => settings.setCondition('xr', false));
 renderer.setSize(innerWidth, innerHeight);
 // SHADOWS FROM THE SUN, NOT THE HEAD: while presenting, Renderer.render() swaps in xr.getCamera() for EVERY render
 // call, the shadow pass included, so the map would be drawn from the eyes. Same cure as render.js renderAside: xr off

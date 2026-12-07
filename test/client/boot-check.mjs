@@ -18,6 +18,7 @@
 // The child runs with SKIP_OPT_SWEEP=1. Without the library (LIBRARY_DIR absent) it arrives by the failed-body path
 // and SAYS SO on its ok line; still a terminal boot.
 import { launchBrowser, ownedWorld } from '../harness/probe-harness.mjs';
+import { SKY_GUARD } from '../harness/sky-guard.mjs';
 
 const LIVE = process.argv[2];                 // explicit live-deployment mode
 const KEY = process.env.JOIN_KEY || 'dev';
@@ -42,7 +43,7 @@ try {
   const pg = await page();
   // BOOT_CHECK_CLOUDS_OFF=1: the sky guard, before any module reads localStorage (sky.js): a cloudy sky bakes on the CPU
   // in headless Chromium and has frozen a small host
-  if (process.env.BOOT_CHECK_CLOUDS_OFF === '1') await pg.addInitScript(() => { try { localStorage.setItem('ew-cloud-quality', 'off'); } catch {} });
+  if (process.env.BOOT_CHECK_CLOUDS_OFF === '1') await pg.addInitScript(SKY_GUARD);
   const errs = [], logs = [], bodyErrs = [];
   pg.on('pageerror', e => errs.push(e.message));
   pg.on('console', m => { const t = m.text(); if (/^\[boot\]|^\[body\]|^\[render\]/.test(t)) logs.push(t); if (/^avatar\b/.test(t)) bodyErrs.push(t); });

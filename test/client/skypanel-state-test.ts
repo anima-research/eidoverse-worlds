@@ -41,9 +41,9 @@ S.cloudQuality = "off";
 logSky({ hours: 18.5, rate: 0, weather: "clear" });   // no clouds authored: the detailed sky builds cumulus
 paintSky(body);
 check("a log with no clouds reads as the cumulus the detailed sky draws", world() === "world: 18:30 · clear · clouds cumulus", world());
-check("...and clouds⚙ off says so against it", /no clouds \(your clouds⚙ is off\)/.test(you()), you());
+check("...and the viewer's clouds off says so against it", /no clouds \(your clouds setting in Video settings is off\)/.test(you()), you());
 S.cloudsOffByBudget = true; bus.emit("sky-state");
-check("...but clouds turned off by the shader limit say that, not the viewer's choice", /no clouds \(the shader limit: see the sky chip\)/.test(you()) && !/your clouds⚙ is off/.test(you()), you());
+check("...but clouds turned off by the shader limit say that, not the viewer's choice", /no clouds \(the shader limit: see the sky chip\)/.test(you()) && !/your clouds setting in Video settings is off/.test(you()), you());
 S.cloudsOffByBudget = false; bus.emit("sky-state");
 logSky({ hours: 18.5, rate: 0, weather: "clear", clouds: "nimbus" });
 check("an unknown clouds value reads as cumulus too", world() === "world: 18:30 · clear · clouds cumulus", world());
@@ -51,9 +51,9 @@ logSky({ hours: 18.5, rate: 0, weather: "clear", system: "skymesh" });
 check("the basic sky with none authored names none", world() === "world: basic sky · 18:30 · clear", world());
 logSky({ hours: 18.5, rate: 0, weather: "clear", system: "skymesh", clouds: "stratus" });
 check("...an authored value is still the log's to name", world() === "world: basic sky · 18:30 · clear · clouds stratus", world());
-check("...and the clouds⚙ note is not about the basic sky, which draws none", !/clouds⚙/.test(you()), you());
+check("...and the clouds note is not about the basic sky, which draws none", !/your clouds setting/.test(you()), you());
 logSky({ hours: 18.5, rate: 0, weather: "clear", clouds: "clear" });
-check("authored clear: no note either", !/clouds⚙/.test(you()), you());
+check("authored clear: no note either", !/your clouds setting/.test(you()), you());
 S.cloudQuality = "medium";
 
 console.log("SKY PANEL — the clock line names what drives the sun");
@@ -118,7 +118,7 @@ const CAUSES: [string, (b: HTMLElement) => Promise<void> | void, (basic: boolean
   ["previewing", () => previewSky({ ...S.args, hours: 7 }), () => /previewing \(not logged\)/],
   ["unsaved edits under a new log", (b) => { const r = b.querySelector('input[type="range"]') as HTMLInputElement; r.value = "7";
     r.dispatchEvent(new Event("input")); logSky({ ...S.args, hours: 15 }); }, () => /unsaved edits aren't shown/],
-  ["clouds⚙ off", () => { S.cloudQuality = "off"; bus.emit("sky-state"); }, (basic, clouds) => !basic && clouds !== "clear" ? /no clouds \(your clouds⚙ is off\)/ : null],
+  ["clouds off (the viewer's)", () => { S.cloudQuality = "off"; bus.emit("sky-state"); }, (basic, clouds) => !basic && clouds !== "clear" ? /no clouds \(your clouds setting in Video settings is off\)/ : null],
   ["degraded GPU", () => { S.degraded = true; bus.emit("sky-degraded"); }, (basic) => basic ? null : /the basic sky \(this GPU can't run the full one\)/],
 ];
 for (const basic of [false, true]) for (const clouds of ["cumulus", "clear"]) for (const [cause, apply, want] of CAUSES) {
@@ -168,20 +168,6 @@ for (const impl of ["eidoverse", "skymesh"]) for (const real of [false, true]) {
   check("no-op refreshes leave the readout untouched (0 mutations)", n === 0, String(n));
   b.remove();
 }
-
-console.log("SKY PANEL — clouds⚙ in a headset: high greyed, a note only while high is your capped choice");
-for (const inXR of [false, true]) for (const capped of [false, true]) {
-  const b = fresh();
-  S.inXR = inXR; bus.emit("xr:state", inXR); S.cap = capped ? { from: "high" } : null; bus.emit("cloud-cap");
-  const cloudRow = [...b.querySelectorAll(".row")].find((r) => r.querySelector(".nm")?.textContent === "clouds⚙");   // detail⚙ offers a high too
-  const high = cloudRow?.querySelector('option[value="high"]') as HTMLOptionElement;
-  const note = b.querySelector(".cloud-cap-note") as HTMLElement;
-  const noted = !note.hidden && /medium \(baked\)/.test(note.textContent ?? "");
-  check(`${inXR ? "in VR" : "out of VR"}, ${capped ? "high chosen (capped)" : "not capped"}: high ${inXR ? "greyed" : "available"}, ${inXR && capped ? "a note" : "no note"}`,
-    high.disabled === inXR && noted === (inXR && capped), JSON.stringify({ disabled: high.disabled, note: note.hidden ? null : note.textContent }));
-  b.remove();
-}
-S.inXR = false; S.cap = null; bus.emit("xr:state", false);
 
 // G2-084: ✓ says "logged" only when the authority took the write; a refusal leaves the edit unsaved (dirty) to try again
 console.log("SKY PANEL — ✓ says logged only once the write landed");

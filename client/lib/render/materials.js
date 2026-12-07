@@ -5,6 +5,7 @@ import { registerFoliage } from '../vegetation/foliage.js';
 import { state } from '../state.js';
 import { effectiveSky } from '../../../shared/forecast.js';
 import { mulberry32 } from '../../../shared/rand.js';
+import { settings } from '../settings.js';
 
 const {
   Fn, If, uniform, texture, float, vec2, vec3, vec4, mix, clamp, smoothstep,
@@ -242,12 +243,8 @@ export function setBodyShadows(root, on = true) {
   return n;
 }
 
-const PREF_MY_SHADOW = 'ew-my-shadow';
-export function myShadowPref() { try { return localStorage.getItem(PREF_MY_SHADOW) === '1'; } catch { return false; } }
-export function setMyShadowPref(on) {
-  try { localStorage.setItem(PREF_MY_SHADOW, on ? '1' : '0'); } catch { /* private window */ }
-  bus.emit('my-shadow', !!on);
-}
+export const myShadowPref = () => settings.get('shadows.ownBody');
+settings.subscribe('shadows.ownBody', (on) => bus.emit('my-shadow', on));
 /** Decide and apply the own body's shadows: the pref or its lamp. Before a flip on, `lit(label, getMeshes)` warms
  *  the lit+shadow pipelines and `warm(label, getMeshes)` the depth pass, both off the frame. `pref` may be a getter:
  *  the decision is re-read after the warms; `still()` says whether the body is still the one worn. */

@@ -2,17 +2,11 @@ import { sendOps } from './writes.js';
 import { bus, report } from '../base.js';
 import { serverNow } from '../serverclock.js';
 import { defsRegistry } from '../defs.js';
-import { flashHint } from '../ui/ui.js';
 import { selectRow } from './rows.js';
-import { previewSky, skyArgs, skyImpl, WEATHERS, CLOUDS, SKY_QUALITY, skyQuality, setSkyQuality,
-  CLOUD_QUALITY, getCloudChoice, setCloudQuality, cloudCap, skyInXR } from '../sky/sky.js';
-import { GRASS_QUALITY, getGrassQuality, setGrassQuality,
-  getGrassDensity, getGrassShed, getGrassApplied } from '../terrain.js';
-import { MODEL_QUALITY } from '../render/lod_policy.js';
+import { previewSky, skyArgs, skyImpl, WEATHERS, CLOUDS } from '../sky/sky.js';
 import { loggedSky, skyPreviewing, skyRendering, skyDegraded, getCloudQuality, cloudsOffByBudget } from '../sky/sky.js';
 import { effectiveClock } from '../../../shared/forecast.js';
 import { stateLines } from '../ui/statelines.js';
-import { modelQuality, dialModelQuality } from '../realize/models.js';
 
 const SLIDERS = [
   ['hours', 'time', 0, 24, 0.1, 12],
@@ -64,7 +58,7 @@ export function paintSky(body) {
     if (skyRendering()) you.push('loading…');
     if (skyPreviewing()) you.push('previewing (not logged)');
     else if (commit.classList.contains('dirty')) you.push("your unsaved edits aren't shown — a new sky was logged");
-    if (!basic && getCloudQuality() === 'off' && clouds !== 'clear') you.push(cloudsOffByBudget() ? 'no clouds (the shader limit: see the sky chip)' : 'no clouds (your clouds⚙ is off)');
+    if (!basic && getCloudQuality() === 'off' && clouds !== 'clear') you.push(cloudsOffByBudget() ? 'no clouds (the shader limit: see the sky chip)' : 'no clouds (your clouds setting in Video settings is off)');
     if (skyDegraded() && a.system !== 'skymesh') you.push("the basic sky (this GPU can't run the full one)");
     lines.set(parts.join(' · '), you.join(' · '));
   };
@@ -131,82 +125,6 @@ export function paintSky(body) {
   const { row: syRow, select: sy } = selectRow('sky', [['eidoverse', 'detailed'], ['skymesh', 'basic']], 'eidoverse',
     (v) => preview({ system: v }));
   body.appendChild(syRow);
-  const { row: sqRow, select: sq } = selectRow('detail⚙', SKY_QUALITY, skyQuality(), (v) => { setSkyQuality(v); flashHint(`sky detail ${v}: applies when the sky is next built (reload to see it now)`); });
-  sqRow.title = 'local performance setting — not shared with the world'; void sq;
-  body.appendChild(sqRow);
-
-  const { row: cqRow, select: cq } = selectRow('clouds⚙', CLOUD_QUALITY, getCloudChoice(),
-    (v) => { setCloudQuality(v); flashHint(`clouds: ${v} (yours only). The first time a setting is used, your GPU may pause a few seconds to compile it`); });
-  cqRow.title = 'local performance setting — not shared with the world';
-  body.appendChild(cqRow);
-  const cqNote = document.createElement('div');
-  cqNote.className = 'cloud-cap-note';
-  cqNote.style.cssText = 'font-size:10px;color:var(--dim);padding:0 2px 4px;line-height:1.35';
-  cqNote.hidden = true;
-  body.appendChild(cqNote);
-  let inXR = skyInXR();
-  const syncCap = () => {
-    const live = [...cq.options].find((o) => o.value === 'high');
-    if (live && live.disabled !== inXR) live.disabled = inXR;
-    const cap = cloudCap();
-    const text = inXR && cap ? `In VR your clouds run at medium (baked). High clouds march every pixel for each eye, which halves a headset's frame rate; your high setting comes back when you leave VR.` : '';
-    if (cqNote.textContent !== text) cqNote.textContent = text;
-    if (cqNote.hidden !== !text) cqNote.hidden = !text;
-    cq.value = getCloudChoice();
-  };
-  bus.on('xr:state', (on) => { inXR = !!on; syncCap(); });
-  bus.on('cloud-cap', syncCap);
-  syncCap();
-
-  const { row: gqRow, select: gq } = selectRow('grass⚙', GRASS_QUALITY, null, null);
-  gq.setAttribute('aria-label', 'grass quality — local only, never shared with the world');
-  const gqState = document.createElement('span');
-  gqState.style.cssText = 'margin-left:auto; white-space:nowrap; color:var(--accent); font-size:10px;';
-  gqState.setAttribute('aria-live', 'polite');
-  const gqStateEye = document.createElement('span');
-  gqStateEye.setAttribute('aria-hidden', 'true');
-  const gqStateEar = document.createElement('span');
-  gqStateEar.style.cssText = 'position:absolute; width:1px; height:1px; overflow:hidden; clip:rect(0 0 0 0);';
-  gqState.append(gqStateEye, gqStateEar);
-  gqRow.appendChild(gqState);
-  const syncGrassRow = () => {
-    gq.value = getGrassQuality();
-    const shed = getGrassShed(), eff = getGrassDensity();
-    const active = shed < 1 && gq.value !== 'off';
-    const rep = getGrassApplied();
-    const bad = rep.field && rep.status !== 'applied';
-    if (bad) {
-      const names = rep.strokes.filter((s) => !s.ok).map((s) => s.stroke).join(', ');
-      gqStateEye.textContent = `⚠${rep.status}`;
-      gqStateEar.textContent = `grass cap ${gq.value} ${rep.status}` +
-        (names ? `: stroke ${names} has no working density dial` : '');
-      gqRow.title = `your cap asked for ×${eff} but the renderer did not fully apply it` +
-        ` (${rep.status}${names ? `: ${names}` : ''}) — affected strokes draw at their built density`;
-      return;
-    }
-    gqStateEye.textContent = active ? `⚙${shed}→${eff}` : '';
-    gqStateEar.textContent = active ? `auto governor dial ${shed}, drawing ${eff}` : '';
-    gqRow.title = active
-      ? `your cap: ${gq.value} — the auto governor's session dial is ×${shed}; the field draws the lower of the two`
-      : 'local performance setting — not shared with the world';
-  };
-  gq.onchange = () => {
-    setGrassQuality(gq.value);
-    syncGrassRow();
-    flashHint(`grass: ${gq.value} (yours only)`);
-  };
-  syncGrassRow();
-  bus.on('grass-budget', syncGrassRow);
-  body.appendChild(gqRow);
-
-  const { row: mqRow, select: mq } = selectRow('models⚙',
-    MODEL_QUALITY.map((v) => [v, v === 'auto' ? 'auto' : v === 'full' ? 'full detail' : 'eco (reduce sooner)']),
-    modelQuality.quality,
-    (v) => flashHint(dialModelQuality(v)));
-  mq.setAttribute('aria-label', 'model detail tier — local only, never shared with the world');
-  mqRow.title = 'local performance setting — not shared with the world';
-  body.appendChild(mqRow);
-
   const BASIC_ONLY = new Set(['azimuth', 'fill']);
   const basicRows = [];
   const syncBasicOnly = () => {
@@ -314,7 +232,6 @@ export function paintSky(body) {
     if (realTz && ck.value !== realTz) fillClocks();
     syncClockUi();
     syncBasicOnly();
-    syncGrassRow();
   };
   body._sync();
   readState();

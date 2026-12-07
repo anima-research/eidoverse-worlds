@@ -21,6 +21,7 @@
 // --shots writes the screenshots: closed, open, Panels ▸, About ▸, layout mode, the phone's menu and flyout.
 import { launchBrowser, ownedWorld, checker } from '../harness/probe-harness.mjs';
 import { mkdirSync } from 'node:fs';
+import { SKY_GUARD } from '../harness/sky-guard.mjs';
 
 const { check, done } = checker();
 const shotDir = (() => { const i = process.argv.indexOf('--shots'); return i > 0 ? process.argv[i + 1] : null; })();
@@ -32,7 +33,7 @@ const { browser, close } = await launchBrowser();
 
 async function boot(ctxOpts, name) {
   const ctx = await browser.newContext(ctxOpts);
-  await ctx.addInitScript(() => { try { localStorage.setItem('ew-cloud-quality', 'off'); } catch {} });
+  await ctx.addInitScript(SKY_GUARD);
   const pg = await ctx.newPage();
   const errs = [];
   pg.on('pageerror', (e) => errs.push(e.message));

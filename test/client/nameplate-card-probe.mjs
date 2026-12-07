@@ -24,6 +24,7 @@
 import { launchBrowser, ownedWorld, checker } from '../harness/probe-harness.mjs';
 import { mkdirSync } from 'node:fs';
 import { helloOf } from '../../shared/protocol/hello.js';
+import { SKY_GUARD } from '../harness/sky-guard.mjs';
 
 const { check, done } = checker();
 const shotDir = (() => { const i = process.argv.indexOf('--shots'); return i > 0 ? process.argv[i + 1] : null; })();
@@ -54,7 +55,7 @@ const endPeers = () => { for (const p of peers.values()) { clearInterval(p.timer
 
 async function boot(ctxOpts, name) {
   const ctx = await browser.newContext(ctxOpts);
-  await ctx.addInitScript(() => { try { localStorage.setItem('ew-cloud-quality', 'off'); } catch {} });   // THE SKY GUARD
+  await ctx.addInitScript(SKY_GUARD);   // THE SKY GUARD
   await ctx.addInitScript(readers);
   await ctx.addInitScript(() => { globalThis.__plog = []; for (const t of ['pointerdown', 'pointerup', 'pointercancel', 'click'])
     addEventListener(t, (e) => __plog.push(`${t}:${e.pointerType ?? ''}:${e.target?.tagName}:${Math.round(e.clientX)},${Math.round(e.clientY)}:${Math.round(performance.now())}`), true); });

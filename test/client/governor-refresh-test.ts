@@ -34,6 +34,7 @@ stub.renderer.setPixelRatio = () => {};
 let session: any = null;   // the XRSession the governor may read frameRate from
 stub.renderer.xr = { isPresenting: false, getSession: () => session };
 const G: any = await import('../../client/lib/render/governor.js');
+const { settings }: any = await import('../../client/lib/settings.js');
 const FB: any = await import('../../client/lib/render/framebudget.js');
 // the refresh estimator (new in this change): absent on the old tree, so its rows fail there instead of the suite dying
 const R: any = await import('../../client/lib/render/refresh.js').catch(() => null);
@@ -254,7 +255,7 @@ const plantRun = (secs: number, fps: (shed: boolean) => number) => {
   for (let t = 0; t < secs; t++) { const was = dbg().detailShed; tick(fps(was)); if (was && !dbg().detailShed) { restores++; at.push(t); } }
   return { restores, at };
 };
-const fresh = () => { G.setFullDetail(true); G.setFullDetail(false); G.applyPendingPixelRatio(); };
+const fresh = () => { settings.set('quality.fullDetail', true); settings.set('quality.fullDetail', false); G.applyPendingPixelRatio(); };
 stub.renderer.xr.isPresenting = true; session = { frameRate: 72 }; fresh(); tick(72);
 const cyc = plantRun(120, (shed) => (shed ? 73 : 36));
 const gaps = cyc.at.slice(1).map((t, i) => t - cyc.at[i]);
