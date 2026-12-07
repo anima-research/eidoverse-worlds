@@ -203,6 +203,19 @@ export function testFilesUnder(root: string): string[] {
   for (const d of ["tools", "bench", "mcpl", "test"]) scan(d);
   return out.sort();
 }
+/** process.env without GIT_*: a git run from a hook (pre-commit sets GIT_DIR and GIT_INDEX_FILE) would otherwise act on the
+ *  hook's repository whatever its cwd, so a scratch repo's `git add` staged its files in the real index. */
+export const gitAt = (): Record<string, string> => Object.fromEntries(Object.entries(process.env).filter(([k, v]) => !k.startsWith("GIT_") && v !== undefined)) as Record<string, string>;
+/** The files under `root`'s test/labs/ that `md` (LABS.md's text) does not name. Tracked files only (git ls-files), so a
+ *  lab's __pycache__, screenshots or an editor's dotfile is not an unlisted lab, and nothing is stat'ed (a dangling link
+ *  is listed like any file; bot #453 1, 16). A name counts whole and as written: `sky.ts` does not list `sky.t`, and
+ *  `a+b.py` is matched as itself (#453 17). */
+export function unlistedLabs(md: string, root = ENGINE): string[] {
+  const r = Bun.spawnSync(["git", "ls-files", "-z", "--", "test/labs"], { cwd: root, env: gitAt() });
+  if (r.exitCode !== 0) throw new Error(`git ls-files test/labs failed in ${root}: ${r.stderr.toString().trim()}`);
+  const esc = (f: string) => f.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  return r.stdout.toString().split("\0").filter(Boolean).filter((f) => !new RegExp(`(?<![\\w./+-])${esc(f)}(?![\\w+-]|[./]\\w)`).test(md)).sort();
+}
 /** `--write`: lowers the baseline at `at` to `now`, or refuses (and writes nothing) as writeRefusal says. */
 export function writeBaseline(now: Record<string, Record<string, number>>, at: string): string | null {
   const base = fs.existsSync(at) ? JSON.parse(fs.readFileSync(at, "utf8")) : null;
@@ -268,11 +281,17 @@ if (import.meta.main) {
     const hits = roleWordHits(tmp); fs.rmSync(tmp, { recursive: true, force: true });   // hits come in the filesystem's order (ext4 isn't sorted)
     check(`H${i++} role-words: a .json, a .yml and a .github/ file saying WORLD_ADMIN are found by the tree scan (a binary kind is not)`, JSON.stringify([...hits].sort()) === '[".github/d.yml:1","a.json:1","b.yml:1"]', hits); }
   // every lab is on LABS.md's list (a lab is a manual check someone has to know to run; CONTRIBUTING.md promises the listing)
-  { const md = fs.readFileSync(path.join(ENGINE, "docs/contributing/LABS.md"), "utf8");
-    // whole names, so a `sky.t` isn't "listed" by `sky.ts`; and every depth, so a lab in a subfolder is seen too
-    const named = new Set(md.match(/test\/labs\/[\w./-]*\w/g) ?? []);
-    const unlisted = (fs.readdirSync(path.join(ENGINE, "test/labs"), { recursive: true }) as string[]).map((f) => `test/labs/${f.split(path.sep).join("/")}`)
-      .filter((f) => fs.statSync(path.join(ENGINE, f)).isFile() && !named.has(f));
+  // the list's reader, in a scratch repo: a tracked unlisted lab is found, at any depth; whole names (`sky.t` is not listed
+  // by `sky.ts`); a name with a `+` is matched as written; an untracked __pycache__ and a dangling link are no lab (#453 1, 16, 17)
+  { const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "hyg-labs-")); const g = (...a: string[]) => Bun.spawnSync(["git", ...a], { cwd: tmp, env: gitAt() });
+    g("init", "-q"); fs.mkdirSync(path.join(tmp, "test/labs/deep/__pycache__"), { recursive: true });
+    for (const f of ["a+b.py", "sky.t", "listed.ts", "deep/sub.lab.mjs", "deep/__pycache__/x.pyc", ".x.swp"]) fs.writeFileSync(path.join(tmp, "test/labs", f), "");
+    const link = (() => { try { fs.symlinkSync("gone.ts", path.join(tmp, "test/labs/dangling.ts")); return ["test/labs/dangling.ts"]; } catch { return []; } })();   // a tracked dangling link, where the host makes links
+    g("add", "test/labs/a+b.py", "test/labs/sky.t", "test/labs/listed.ts", "test/labs/deep/sub.lab.mjs", ...link);
+    let got: string[] | string; try { got = unlistedLabs("`test/labs/a+b.py`, `test/labs/dangling.ts` and `test/labs/listed.ts`. Also test/labs/sky.ts.", tmp); } catch (e) { got = String(e); }
+    fs.rmSync(tmp, { recursive: true, force: true });
+    check(`H${i++} labs: the list's reader names a tracked unlisted lab at any depth and by its whole name, and nothing untracked`, JSON.stringify(got) === '["test/labs/deep/sub.lab.mjs","test/labs/sky.t"]', got); }
+  { const unlisted = unlistedLabs(fs.readFileSync(path.join(ENGINE, "docs/contributing/LABS.md"), "utf8"));
     check(`H${i++} labs: every file in test/labs/ (any depth) is named in docs/contributing/LABS.md`, unlisted.length === 0, unlisted.join("\n      ")); }
   const wordHits = roleWordHits();
   check(`H${i++} role-words: no file outside the legacy reader, its test and the migration notes says WORLD_ADMIN, world admin or world operator`, wordHits.length === 0, wordHits.join("\n      "));
