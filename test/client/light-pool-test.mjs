@@ -34,6 +34,9 @@ const burning = () => { const d = rig.rigDebug(); return d.requests.filter((r) =
 const place = (key, pos, range) => rig.requestLight(key, { authored: true, intensity: 12, range, pos });
 let t = 1000;
 const tick = (ms = 700) => { t += ms; rig.updateRig(t); };
+// leave `n` of the 4 slots free: important (keep) lamps far below the floor hold the rest, ahead of every ordinary lamp
+const FILL = (n) => { for (let i = 0; i < 4; i++) { if (i < 4 - n) rig.requestLight(`fill:${i}`, { keep: true, intensity: 1, range: 1, pos: [i, -50, 0] }); else rig.releaseLight(`fill:${i}`); } };
+const filler = (k) => k.startsWith('fill:');
 
 // The weather factory, through the real seam: it scene.add()s its own lightning PointLight at construction and
 // drives that light's intensity per frame (0 in clear weather). Light adds must never reach the scene.
@@ -60,7 +63,7 @@ place('candle', [0.3, 0.95, -2.6], 3);
 for (let i = 0; i < 4; i++) tick();
 {
   const d = rig.rigDebug();
-  check('the measured tier: 4 slots, cap 4', d.slots === 4 && d.cap === 4, `slots ${d.slots}, cap ${d.cap}`);
+  check('the measured tier: 4 slots', d.slots === 4, `slots ${d.slots}`);
   const held = Object.keys(BEHIND).filter((k) => slotOf(k) >= 0);
   check('no lamp behind the camera holds a slot while five in frame want one', held.length === 0,
     `behind the eye and burning: ${JSON.stringify(held)}`);
@@ -104,7 +107,7 @@ console.log('PAIRS — one slot, two claims (a level camera at the origin lookin
 {
   for (const k of [...Object.keys(BEHIND), ...INFRAME]) rig.releaseLight(k);
   aim([0, 1.5, 0], [0, 1.5, -1]);
-  rig.setSlotCap(1);
+  FILL(1);
   const duel = (a, b, why) => {
     place(a[0], a[1], a[2]); place(b[0], b[1], b[2]);
     tick(); tick();
@@ -129,7 +132,7 @@ console.log('PAIRS — one slot, two claims (a level camera at the origin lookin
     `glow first on ${glowFirst}; now glow ${slotOf('glow:2cd')}, desk ${slotOf('desk:40cd')}`);
   rig.releaseLight('glow:2cd'); rig.releaseLight('desk:40cd'); tick();
   aim([0, 1.5, 0], [0, 1.5, -1]);
-  rig.setSlotCap(4);
+  FILL(4);
 }
 
 console.log('A BRIGHT LAMP JUST OUT OF FRAME — measured against a path tracer, it is a quarter of the picture');
@@ -200,13 +203,13 @@ console.log('THE STRIKE — a dark mirror takes its slot on the frame it fires, 
   for (let i = 0; i < 4; i++) tick();
   check('once the strike is over the bolt lets its slot go and four lamps burn again', slotOf(boltKey) < 0 && burning().length === 4,
     `bolt slot ${slotOf(boltKey)}, ${JSON.stringify(burning())}`);
-  // the governor's cap sheds lamps, never a strike
-  rig.setSlotCap(0); tick();
-  check('at cap 0 nothing ordinary burns', burning().length === 0, JSON.stringify(burning()));
+  // important lamps outrank ordinary ones, never a strike
+  FILL(0); tick();
+  check('four important lamps hold every slot: nothing ordinary burns', burning().every(filler), JSON.stringify(burning()));
   bolt.intensity = 30; tick(16);
   check('...and a strike still gets a slot that same frame', slotOf(boltKey) >= 0 && burning().includes(boltKey), JSON.stringify(burning()));
   check('the topology is still the born one', topology() === bornShape);
-  bolt.intensity = 0; rig.setSlotCap(4);
+  bolt.intensity = 0; FILL(4);
 }
 
 console.log('A HANDOVER — a slot passes from one lamp to another through dark, never as a one-frame swap');
@@ -215,7 +218,7 @@ console.log('A HANDOVER — a slot passes from one lamp to another through dark,
   // 360 degree turn hands slots over 12 times. A slot that swapped lamps in one frame would pop a pool of light off and
   // another on each time. Godot answers the same edge with a per-light distance fade; here the slot fades.
   for (let i = 0; i < 5; i++) rig.releaseLight(`lamp:${i}`);
-  rig.setSlotCap(1);
+  FILL(1);
   aim([0, 1.5, 0], [0, 1.5, -1]);
   place('north', [0, 2, -4], 6); place('south', [0, 2, 4], 6);
   tick(); tick();
@@ -236,7 +239,7 @@ console.log('A HANDOVER — a slot passes from one lamp to another through dark,
   const done = st('south');
   check('the new lamp is at its full intensity within half a second of the hand-over', done.shown === 'south' && done.z === 4 && done.intensity === 12, JSON.stringify(done));
   // a full pool: the winner can only come up in the slot the loser is leaving, so it waits there for the dark
-  rig.setSlotCap(4);
+  FILL(4);
   for (let i = 0; i < 3; i++) rig.requestLight(`pillar:${i}`, { keep: true, intensity: 5, range: 6, pos: [i - 1, 3, 0] });   // keep: they hold three of the four slots whichever way the eye faces
   place('north', [0, 2, -4], 6);
   for (let i = 0; i < 4; i++) tick();
@@ -256,7 +259,7 @@ console.log('A HANDOVER — a slot passes from one lamp to another through dark,
   check('...the two never burn together, and the slot passes through dark between them (under a tenth of full)', both === 0 && dimmest < 1.5, `frames with both lit ${both}, dimmest ${dimmest}, ${steps} frames`);
   check('...and the lamps that kept their slots never flicker meanwhile', !pillarDip);
   for (let i = 0; i < 3; i++) rig.releaseLight(`pillar:${i}`);
-  rig.setSlotCap(1); tick(16);
+  FILL(1); tick(16);
   // the same lamp keeping its slot is never dimmed by a re-rank
   let dipped = false;
   for (let i = 0; i < 6; i++) { tick(350); if (st('north').intensity !== 12) dipped = true; }
@@ -271,7 +274,7 @@ console.log('A HANDOVER — a slot passes from one lamp to another through dark,
   const s = slotOf(boltKey);
   check('a strike takes its slot at full on the frame it fires, whatever was fading there', s >= 0 && rig.rigDebug().slotState[s].intensity === 30, s >= 0 ? JSON.stringify(rig.rigDebug().slotState[s]) : 'no slot');
   bolt.intensity = 0;
-  rig.releaseLight('south'); rig.setSlotCap(4);
+  rig.releaseLight('south'); FILL(4);
 }
 
 S.done();

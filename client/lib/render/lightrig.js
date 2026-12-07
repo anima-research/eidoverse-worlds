@@ -335,14 +335,6 @@ const dayGlow = () => (dayness == null ? 1 : Math.pow(1 - dayness, 2));
 /** The same curve for emissive surfaces, so a surface and its light dim together. */
 export const glowScale = () => dayGlow();
 
-let slotCap = N_SLOTS;
-export function setSlotCap(n) {
-  slotCap = Math.max(0, Math.min(N_SLOTS, n));
-  assignDirty = true;
-}
-export const getSlotCap = () => slotCap;
-export const maxSlots = () => N_SLOTS;
-
 const _wp = new THREE.Vector3();
 const _lastCam = new THREE.Vector3(Infinity, Infinity, Infinity);
 let lastAssign = 0;
@@ -451,7 +443,7 @@ function assign(now) {
     .slice(0, Math.max(0, N_SLOTS - mirrors.length))
     .map((x) => x.r);
   const rest = nonMirror.filter((x) => !x.r.keep)
-    .slice(0, Math.max(0, Math.min(slotCap, N_SLOTS - mirrors.length - keeps.length)))
+    .slice(0, Math.max(0, N_SLOTS - mirrors.length - keeps.length))
     .map((x) => x.r);
   const winners = [...mirrors, ...keeps, ...rest];
   const winnerSet = new Set(winners);
@@ -684,7 +676,7 @@ export function updateRig(now) {
 export const rigDebug = () => ({
   spots: spotSlots.map((sl) => ({ intensity: +sl.intensity.toFixed(3), angle: +sl.angle.toFixed(4), penumbra: +sl.penumbra.toFixed(4),
     pos: sl.position.toArray().map((x) => +x.toFixed(3)), dir: sl.target.position.clone().sub(sl.position).toArray().map((x) => +x.toFixed(3)) })),
-  slots: N_SLOTS, cap: slotCap, dayness: dayness == null ? null : +dayness.toFixed(3),
+  slots: N_SLOTS, dayness: dayness == null ? null : +dayness.toFixed(3),
   assignDirty,
   shadows: (() => {
     const want = [...requests.values()].filter((r) => r.shadows);

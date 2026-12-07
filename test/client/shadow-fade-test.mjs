@@ -198,7 +198,7 @@ const check = (name, ok, note) => S.check(name, ok, note);
 const { THREE, camera, sun } = await import('../stubs/core-stub.mjs');
 const rig = await import('../../client/lib/render/lightrig.js');
 const mats = await import('../../client/lib/render/materials.js');
-const { updateRig, registerCaster, setCasterBudget, rigDebug, requestLight, releaseLight, isCasting, setSlotCap } = rig;
+const { updateRig, registerCaster, setCasterBudget, rigDebug, requestLight, releaseLight, isCasting } = rig;
 const settle = async () => { for (let i = 0; i < 4; i++) await Promise.resolve(); };
 
 if (!ARGV.includes('--mutants')) {
@@ -393,7 +393,8 @@ console.log('CASTER BUDGET — ranked by WORLD distance');
 
 console.log('POINT-LIGHT SLOTS — ranked by WORLD distance (review 10a M4)');
 { const wp = camera.getWorldPosition(new THREE.Vector3());
-  setSlotCap(1);
+  const fill = rigDebug().slots - 1;   // one free slot: important lamps far below hold the rest
+  for (let i = 0; i < fill; i++) requestLight(`fill:${i}`, { keep: true, intensity: 1, range: 1, pos: [wp.x + i, -50, wp.z] });
   requestLight('lamp-near-local', { pos: [1, 1.6, 0] });                 // 1 m from camera.position, far from where you stand
   requestLight('lamp-near-world', { pos: [wp.x + 2, 1, wp.z] });        // 2 m from where you stand
   updateRig(T0 + 5000);
@@ -407,7 +408,8 @@ console.log('POINT-LIGHT SLOTS — ranked by WORLD distance (review 10a M4)');
   updateRig(T0 + 5200);                                                      // 100 ms later: only the movement trigger can fire
   check('walking 39 m toward a lamp re-assigns within the 600 ms cadence (the move trigger reads the WORLD position)', !before && isCasting('lamp-ahead'),
     JSON.stringify({ before, after: isCasting('lamp-ahead') }));
-  for (const k of ['lamp-near-local', 'lamp-near-world', 'lamp-ahead']) releaseLight(k); }
+  for (const k of ['lamp-near-local', 'lamp-near-world', 'lamp-ahead']) releaseLight(k);
+  for (let i = 0; i < fill; i++) releaseLight(`fill:${i}`); }
 }
 }
 

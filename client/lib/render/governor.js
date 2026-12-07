@@ -2,8 +2,7 @@ import { renderer, BASE_PIXEL_RATIO } from '../core.js';
 import { CONFIG, bus } from '../base.js';
 import { busy as budgetBusy, setShare, budgetStats } from './framebudget.js';
 import { promoteTailPending, modelQuality } from '../realize/models.js';
-import { setSlotCap, getSlotCap, maxSlots,
-  setCasterBudget, getCasterBudget, getCasterCeiling, casterCount } from './lightrig.js';
+import { setCasterBudget, getCasterBudget, getCasterCeiling, casterCount } from './lightrig.js';
 import { setEmitterQuality, emitterQuality, emitterCount } from '../realize/emitters.js';
 import { setGrassDensity, getGrassDensity, hasGrass } from '../terrain.js';
 import { setLodBias } from '../player/remotes.js';
@@ -113,15 +112,6 @@ const LEVERS = [
     restore() {
       const cur = getCasterBudget(), top = getCasterCeiling(); if (cur >= top) return false;
       setCasterBudget(Math.min(top, cur * 2));
-      return true;
-    },
-  },
-  {
-    name: 'lights',
-    shed() { return false; },
-    restore() {
-      if (getSlotCap() >= maxSlots()) return false;
-      setSlotCap(getSlotCap() + 1);
       return true;
     },
   },
@@ -370,7 +360,7 @@ export function governPerformance(fps) {
 export const governorDebug = () => ({
   pixelRatio, slowFor, goodFor, midFor, renderScale, fullDetail, ...thresholds(), restoreNeed,
   grace, calmFor, calm: calmReached,
-  casterBudget: getCasterBudget(), slotCap: getSlotCap(),
+  casterBudget: getCasterBudget(),
   emitters: emitterQuality(), grass: getGrassDensity(),
   detailShed: shedDetail, history: [...history],
 });

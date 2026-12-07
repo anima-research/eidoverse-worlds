@@ -139,10 +139,6 @@ export const laneBusy = () => false;
 // lightrig.js / emitters.js / terrain.js / frameloop.js / remotes.js: every lever
 // BELOW 'lod' in the ladder answers "nothing to shed", so a slow window
 // reaches the lod lever deterministically
-export const setSlotCap = () => {};
-export const getSlotCap = () => 0;
-export const maxSlots = () => 0;
-export const litCount = () => 0;
 export const setCasterBudget = () => {};
 export const getCasterBudget = () => 2;
 export const getCasterCeiling = () => 24;
