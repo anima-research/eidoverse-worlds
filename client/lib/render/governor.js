@@ -8,6 +8,7 @@ import { setEmitterQuality, emitterQuality, emitterCount } from '../realize/emit
 import { setGrassDensity, getGrassDensity, hasGrass } from '../terrain.js';
 import { setLodBias } from '../player/remotes.js';
 import { setSystemEvery, getSystemEvery } from './frameloop.js';
+import { refreshEstimate } from './refresh.js';
 import { toast } from '../ui/ui.js';
 import { statusChip, clearStatusChip } from '../ui/statuschips.js';
 
@@ -239,14 +240,52 @@ let slowFor = 0;
 let goodFor = 0;
 const history = [];
 
+const RESTORE_STREAK = 5, RESTORE_STREAK_MAX = 80, RELAPSE_S = 20;
+const BACKOFF_FLAT = false;
+let pulse = 0;
+let restoreNeed = RESTORE_STREAK;
+const restoredAt = new Map();
+let backoffPresenting = false;
+const backoffOn = () => presentingNow() || BACKOFF_FLAT;
+function noteShed(name) {
+  const at = restoredAt.get(name);
+  if (!backoffOn() || at == null || pulse - at > RELAPSE_S) return;
+  restoreNeed = Math.min(RESTORE_STREAK_MAX, restoreNeed * 2);
+  if (history.length < 60) history.push(`⟲ ${name} relapsed: next restore after ${restoreNeed}s @${Math.round(performance.now() / 1000)}s`);
+}
+
+const FLAT_SLOW = [26, 60], FLAT_SMOOTH = [52, 60];
+const XR_SLOW = [9, 10], XR_SMOOTH = [97, 100];
+const FLAT_CAP_HZ = 60;
+const XR_DEFAULT_HZ = 72;
+const presentingNow = () => !!renderer.xr?.isPresenting;
+export function targetFps() {
+  if (presentingNow()) {
+    const fr = renderer.xr.getSession?.()?.frameRate;
+    if (Number.isFinite(fr) && fr > 0) return fr;
+    return Math.max(XR_DEFAULT_HZ, refreshEstimate(true) ?? 0);
+  }
+  return Math.min(FLAT_CAP_HZ, refreshEstimate(false) ?? FLAT_CAP_HZ);
+}
+function thresholds(target = targetFps()) {
+  const [sn, sd] = presentingNow() ? XR_SLOW : FLAT_SLOW, [gn, gd] = presentingNow() ? XR_SMOOTH : FLAT_SMOOTH;
+  return { target, slowBelow: (target * sn) / sd, smoothAbove: (target * gn) / gd };
+}
+function regime(fps, t = thresholds()) {
+  if (fps > 0 && fps < t.slowBelow) return 'slow';
+  if (fps > t.smoothAbove) return 'smooth';
+  return 'mid';
+}
+
+
 function loadingBusy() {
   return budgetBusy() || promoteTailPending() > 0;
 }
 
 const XR_SHARE_CAP = 0.25;
-function backgroundShare(fps) {
-  const s = fps > 52 ? 0.36 : fps >= 26 ? 0.3 : 0.2;
-  return renderer.xr?.isPresenting ? Math.min(s, XR_SHARE_CAP) : s;
+function backgroundShare(r, fps) {
+  const s = r === 'smooth' ? 0.36 : r === 'mid' && fps > 0 ? 0.3 : 0.2;
+  return presentingNow() ? Math.min(s, XR_SHARE_CAP) : s;
 }
 
 let grace = false;
@@ -255,7 +294,7 @@ let calmFor = 0;
 let calmReached = false;
 const calmWaiters = [];
 
-/** Resolves once smoothness (the restore ladder's >52fps read, fed at 1Hz)
+/** Resolves once smoothness (the restore ladder's smooth read, fed at 1Hz)
  *  has held 5 consecutive seconds with the busy predicate false at each 1Hz
  *  sample (a job that starts and ends between two samples goes unseen).
  *  Sticky: this is a storm-edge signal for boot-deferred extras, and once
@@ -267,11 +306,14 @@ export function whenCalm() {
 
 /** Feed once per second with the measured fps. */
 export function governPerformance(fps) {
-  if (!loadingBusy()) setShare(backgroundShare(fps));
+  pulse++;
+  if (presentingNow() !== backoffPresenting) { backoffPresenting = presentingNow(); restoreNeed = RESTORE_STREAK; restoredAt.clear(); }
+  const r = regime(fps);
+  if (!loadingBusy()) setShare(backgroundShare(r, fps));
   else if (renderer.xr?.isPresenting) setShare(Math.min(budgetStats().share, XR_SHARE_CAP));
   if (loadingBusy()) {
     if (!grace) { grace = true; graceDipped = false; }
-    if (fps > 0 && fps < 26 && !graceDipped) {
+    if (r === 'slow' && !graceDipped) {
       graceDipped = true;
       if (history.length < 60) history.push(`⏸ grace held ${Math.round(fps)}fps @${Math.round(performance.now() / 1000)}s`);
     }
@@ -282,7 +324,7 @@ export function governPerformance(fps) {
     return;
   }
   grace = false;
-  if (fps > 0 && fps < 26) {
+  if (r === 'slow') {
     goodFor = 0;
     calmFor = 0;
     midFor = 0;
@@ -291,12 +333,13 @@ export function governPerformance(fps) {
       for (const lever of LEVERS) {
         if (lever.shed()) {
           slowFor = 0;
+          noteShed(lever.name);
           if (history.length < 60) history.push(`− ${lever.name} @${Math.round(performance.now() / 1000)}s`);
           break;
         }
       }
     }
-  } else if (fps > 52) {
+  } else if (r === 'smooth') {
     slowFor = 0;
     midFor = 0;
     calmFor++;
@@ -306,10 +349,11 @@ export function governPerformance(fps) {
       while (calmWaiters.length) calmWaiters.shift()();
     }
     goodFor++;
-    if (goodFor > 4) {
+    if (goodFor >= restoreNeed) {
       for (let i = LEVERS.length - 1; i >= 0; i--) {
         if (LEVERS[i].restore()) {
           goodFor = 0;
+          restoredAt.set(LEVERS[i].name, pulse);
           if (history.length < 60) history.push(`+ ${LEVERS[i].name} @${Math.round(performance.now() / 1000)}s`);
           break;
         }
@@ -323,13 +367,14 @@ export function governPerformance(fps) {
     if (cruiseActive() && midFor > 7 && pixelRatio > cruiseFloor() && !renderer.xr?.isPresenting) {
       setPR(Math.max(cruiseFloor(), pixelRatio - 0.25));
       midFor = 0;
+      noteShed('pixels');
       if (history.length < 60) history.push(`− pixels (cruise) @${Math.round(performance.now() / 1000)}s`);
     }
   }
 }
 
 export const governorDebug = () => ({
-  pixelRatio, slowFor, goodFor, midFor, renderScale, fullDetail,
+  pixelRatio, slowFor, goodFor, midFor, renderScale, fullDetail, ...thresholds(), restoreNeed,
   grace, calmFor, calm: calmReached,
   casterBudget: getCasterBudget(), slotCap: getSlotCap(),
   emitters: emitterQuality(), grass: getGrassDensity(),
