@@ -156,10 +156,13 @@ try {
     let mat = null, quads = 0; h?.quad?.traverse((o) => { if (o.isMesh && !mat) mat = o.material; }); root?.traverse((o) => { if (o.userData?.pictureQuad) quads++; });
     return { model: !!root?.userData?.lib, hung: !!h, quads, mapW: mat?.map?.image?.width ?? 0, type: mat?.type ?? null, white: mat?.color ? mat.color.getHex() === 0xffffff : null, order: globalThis.__picOrder.filter(([, x]) => x === '${id}').map(([e]) => e) };`;
   // the comp is seen while the model is still held back, then the model is let through
-  const early = await tryUntil("the easel's picture comp reaches the page while its model is held", () => page(`return globalThis.__picOrder.filter(([, x]) => x === 'easel').map(([e]) => e).join();`).then((o) => (o === "comp" && heldGlb.length > 0 ? o : null)), { ms: 10000 }) ?? null;
+  // …and waits in pictures.js's pending, nothing hung yet (the pending path, read while the model is still held)
+  const early = await tryUntil("the easel's picture comp reaches the page while its model is held", () => page(`const p = await import('/lib/realize/pictures.js');
+    const order = globalThis.__picOrder.filter(([, x]) => x === 'easel').map(([e]) => e).join();
+    return order === 'comp' ? { order, pending: p._pending.has('easel'), hung: p._hung.has('easel') } : null;`).then((o) => (o && heldGlb.length > 0 ? o : null)), { ms: 10000 }) ?? null;
   releaseGlb();
   const easel = await tryUntil("the easel's picture hangs on its model, its image decoded", async () => { const s = await page(picOf("easel")); return s?.model && s.hung && s.mapW > 0 ? s : null; }, { ms: 20000 }) ?? await page(picOf("easel"));
-  check("PIC2 a picture set while its model is on its way hangs once the GLB lands (the comp came first: the pending path), one quad carrying the image", !!early && easel?.model && easel.quads === 1 && easel.mapW > 0 && easel.order?.[0] === "comp" && easel.order.indexOf("spawn") > 0, { glbHeld: glbHeld ?? 0, early, ...easel });
+  check("PIC2 a picture set while its model is on its way hangs once the GLB lands (the comp came first: the pending path), one quad carrying the image", early?.pending === true && early.hung === false && easel?.model && easel.quads === 1 && easel.mapW > 0 && easel.order?.[0] === "comp" && easel.order.indexOf("spawn") > 0, { glbHeld: glbHeld ?? 0, early, ...easel });
   check("PIC3 …and the spawn replays the thing's bag: its picture is announced again after the spawn (emitCompBag, a late joiner's only path)", easel?.order?.lastIndexOf("comp") > easel?.order?.indexOf("spawn"), easel?.order);
   const moonMat = await page(`const p = await import('/lib/realize/pictures.js'); let m = null; p._hung.get('moon')?.quad?.traverse((o) => { if (o.isMesh && !m) m = o.material; }); return m?.type ?? null;`);
   check("PIC4 lit: \"self\" draws it unlit, base colour white (a basic material; the moon, lit by the world, is not)", easel?.type === "MeshBasicMaterial" && easel.white === true && moonMat === "MeshStandardMaterial", { easel: easel?.type, white: easel?.white, moon: moonMat });
