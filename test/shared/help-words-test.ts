@@ -21,7 +21,7 @@ const W = scratchWorld("help-words").seed({ cup: { model: "cup.glb", pos: [0, 0,
   check("HW2 role-defs help names exactly the permission list (PERMISSION_NAMES)", list.split(/,\s*/).join() === PERMISSION_NAMES.join(), { list, want: PERMISSION_NAMES }); }
 
 // HW3 undo's doc names roles by today's names, never a renamed one (visitor and member are basic now)
-{ const doc = VERBSPEC.undo.doc; const old = Object.keys(RENAMED_ROLES).filter((k) => new RegExp(`\\b${k}'s\\b`).test(doc));
+{ const doc = VERBSPEC.undo.doc; const old = [...Object.keys(RENAMED_ROLES), "member"].filter((k) => new RegExp(`\\b${k}'s\\b`).test(doc));
   check("HW3 undo's doc names no renamed role, and names the basic role", !old.length && /\bthe basic role\b/.test(doc), doc); }
 
 // HW4 the door component's refusal teaches openable with no review tag

@@ -1,6 +1,7 @@
 import { sha256 } from "./hash.js";
 import { checkRequires, featureDecision, KNOWN_FEATURES } from "./features.js";
 import { checkProvenance } from "./provenance.js";
+import { canonRoles } from "./roles.js";
 
 export const DIALECT = "eidoverse-log";
 export const VERSION = 4;
@@ -328,6 +329,8 @@ function redactionsOf(ok, d) {
   return out;
 }
 const clone = (v) => (v === null || typeof v !== "object" || v === REDACTED ? v : JSON.parse(JSON.stringify(v)));
+/** A set's value as the fold stores it: a copy, with `member` read as `basic` in every role position (PROTOCOL §3, §7). */
+export const foldedValue = (id, comp, v) => canonRoles(id, comp, clone(v));
 function applyOp(st, seq, op, redactedBy, d) {
   const w = st.entities, { op: verb, id, comp } = op;
   if (redactedBy !== undefined && verb !== "set") d(seq, "redaction-target-not-a-value", id);
@@ -336,7 +339,7 @@ function applyOp(st, seq, op, redactedBy, d) {
   if (verb === "set") {
     if (redactedBy !== undefined) { ent.c[comp] = REDACTED; return; }
     if (!("value" in op)) { d(seq, "noop:set-no-value", `${id}.${comp}`); return; }
-    ent.c[comp] = clone(op.value); return;
+    ent.c[comp] = foldedValue(id, comp, op.value); return;
   }
   if (comp === undefined) { if (id === "@world") { d(seq, "noop:delete-@world"); return; } delete w[id]; return; }
   if (comp in ent.c) delete ent.c[comp]; else d(seq, "noop:delete-missing-comp", `${id}.${comp}`);

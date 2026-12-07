@@ -624,5 +624,10 @@
    "3:noop:delete-missing-entity",
    "3:noop:set-missing-entity"
   ]
+ },
+ "logs/26-member-role.jsonl": {
+  "status": "ok",
+  "digest": "ac859c2171d7f2bc41f66060b7c86af657afe5253e5c8774819de52332577b49",
+  "codes": []
  }
 }

@@ -1,6 +1,6 @@
 import { REACH } from './protocol/physconst.js';
 import { materialize, COMPONENTS } from './protocol/componentspec.js';
-import { BUILTIN_IDS, isWhoValue, isBase, whoWords, canonWho, readWho } from './protocol/roles.js';
+import { BUILTIN_IDS, isWhoValue, isBase, whoWords, readWho } from './protocol/roles.js';
 import { isReservedAnimName } from './animdefs.js';
 import { isRedacted } from './protocol/fold.js';
 import { isNum, isObj } from './protocol/is.js';
@@ -201,7 +201,7 @@ export function checkGrabbable(v, at = 'grabbable') {
   if (v.home !== undefined) return bad('schema', `${at}.home: where a thing goes home to is its own home component now`, "home {pos, q?, scale?, parent?: {to}} (the authority stamps it for a returning grabbable)", ['home']);
   let r = checkKeys(at, v, KEYS, 'grabbable'); if (r) return r;
   for (const k of ['enabled', 'steal', 'twoHanded', 'carries']) if (v[k] !== undefined && typeof v[k] !== 'boolean') return bad('shape', `${at}.${k} is true or false`);
-  if (v.who !== undefined && !isWho(canonWho(v.who))) return bad('shape', `${at}.who is a role (${WHO.join(', ')} or this world's own), {permission: '<name>'} or {roles: [...]} (who may pick it up)`);
+  if (v.who !== undefined && !isWho(v.who)) return bad('shape', `${at}.who is a role (${WHO.join(', ')} or this world's own), {permission: '<name>'} or {roles: [...]} (who may pick it up)`);
   if (v.hold !== undefined && !HOLDS.includes(v.hold)) return bad('shape', `${at}.hold is ${HOLDS.join(', ')} (auto: press-to-hold in VR, sticky on desktop)`);
   if (v.anim !== undefined && !(typeof v.anim === 'string' && ANIM_RE.test(v.anim))) return bad('shape', `${at}.anim names a pose or clip (built in: ${HOLD_POSES.join(', ')}; a name the body doesn't know is held by size)`, 'leave it out: held by size');
   if (isReservedAnimName(v.anim)) return bad('shape', `${at}.anim "${v.anim}" is reserved: it names ad-libbed anims, never a pose or clip`, 'name the pose or clip');

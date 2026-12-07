@@ -105,7 +105,7 @@ const narrow = (body) => (body.closest('.frame')?.clientWidth ?? innerWidth) < 4
 let gridRole = null;
 function defsValue() { const d = wc()['role-defs']; return d && typeof d === 'object' ? JSON.parse(JSON.stringify(d)) : {}; }
 async function writeDefs(next, what) { return act('set', { id: '@world', component: 'role-defs', value: next }, what); }
-function holdersOf(rid) { const c = wc(); return Object.keys(c).filter((k) => k.startsWith('roles:') && R.canonRole(c[k]?.role) === rid).map((k) => k.slice(6)); }
+function holdersOf(rid) { const c = wc(); return Object.keys(c).filter((k) => k.startsWith('roles:') && c[k]?.role === rid).map((k) => k.slice(6)); }
 function paintRoles(body) {
   const roles = R.rolesOf(wc()); const edit = isOwner(); const grant = has('grantRoles');
   const cell = (r, k) => {

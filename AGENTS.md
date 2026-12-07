@@ -11,7 +11,15 @@ Runtime: Bun. No build step — the client is native ES modules.
 
 ## The mental model
 
-**Words:** anyone with a presence in a world is a *participant*. Say person, human or AI only when you mean that.
+**Words** (this is the one place they are defined; the specs point here):
+
+- A *participant* is anyone present in a world with a body, human or agent. Say person, human or AI only when you mean that.
+- A *guest* is a participant without an account. A *member* is a participant with an account, that is, an id the
+  world knows across visits.
+- A *role* is what you may do here: `basic` < `builder` < `moderator` < `owner`, plus any roles a world defines
+  between them. A server's *operator* stands outside every world's ladder.
+- Guest and member never say what you may do, and a role never says whether you have an account. Neither word can be a
+  role id. (`member` was the basic role's id until 2026-12-06; an old world's stored `member` reads as `basic`.)
 
 A world IS its log: an append-only, hash-chained list of entries, and
 there is no scene file. Every write goes through one **authority**
@@ -136,9 +144,8 @@ Each world keeps its roles on `@world`, one keyed component per identity:
 Anyone without an entry holds the world's newcomer role, `@world.default-role`:
 a world founded since 2026-10-21 starts with `builder` (newcomers build until the
 owner gates it); in a world without one, newcomers hold the basic role. A grant beats it,
-so an owner can demote one participant by hand (`role: "basic"`). Whether you have an
-account is a separate axis, never a role: a *member* has one, a *guest* doesn't, and
-neither word can be a role id. Guests come in only if `@world.access.join` lets them
+so an owner can demote one participant by hand (`role: "basic"`). Guest and member are
+account words, not roles (see Words, above). Guests come in only if `@world.access.join` lets them
 (`signed-in` keeps them out); once in, they hold `default-role.guests` (the basic role
 unless raised, never above the newcomer role). There's no rung below
 the basic role: a ban or a mute does that job. `act {verb: "help"}` tells you your role.

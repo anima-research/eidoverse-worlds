@@ -367,6 +367,26 @@ check("20 redaction of roles: ignored (diagnosed), the note redacted",
       and [c for s_, c in codes(r)].count("redaction-target-governance") == 2, (r.view(), codes(r)))
 
 
+# 26 member (the basic role's earlier id) folds as basic in every role position, and nowhere else (PROTOCOL §3, §7)
+r = run("26-member-role", [GEN_LINE, ACT,
+    st("batch", {"ops": [
+        {"op": "set", "id": "@world", "comp": "roles:vic", "value": {"role": "member", "note": "member"}},
+        {"op": "set", "id": "@world", "comp": "default-role", "value": {"role": "member", "guests": "member"}},
+        {"op": "set", "id": "@world", "comp": "role-defs", "value": {"member": {"name": "M"}, "basic": {"name": "B"}, "crew": {"name": "C", "rank": 150}}},
+        {"op": "create", "id": "ball"},
+        {"op": "set", "id": "ball", "comp": "grabbable", "value": {"who": {"roles": ["member", "basic", "crew"]}}},
+        {"op": "set", "id": "ball", "comp": "physics", "value": {"kind": "dynamic", "who": "member"}},
+        {"op": "set", "id": "ball", "comp": "station", "value": {"action": "sit", "who": "member"}},
+        {"op": "set", "id": "ball", "comp": "reactions", "value": {"pull": {"kind": "toggle", "who": "member"}, "push": {"kind": "toggle"}}},
+        {"op": "set", "id": "ball", "comp": "label", "value": {"role": "member", "who": "member"}}]})])
+check("26 member folds as basic in a role position (roles:, default-role, a role-defs key with basic's entry kept, a who bare or in roles), and nowhere else",
+      r.status == "ok" and not r.diag and r.view() == {
+          "@world": {"roles:vic": {"v": {"role": "basic", "note": "member"}}, "default-role": {"v": {"role": "basic", "guests": "basic"}},
+                     "role-defs": {"v": {"basic": {"name": "B"}, "crew": {"name": "C", "rank": 150}}}},
+          "ball": {"grabbable": {"v": {"who": {"roles": ["basic", "crew"]}}}, "physics": {"v": {"kind": "dynamic", "who": "basic"}},
+                   "station": {"v": {"action": "sit", "who": "basic"}}, "reactions": {"v": {"pull": {"kind": "toggle", "who": "basic"}, "push": {"kind": "toggle"}}},
+                   "label": {"v": {"role": "member", "who": "member"}}}}, (r.view(), codes(r)))
+
 # ---- docs/decisions/LOG-VOCABULARY.md §5: the positive fixtures F1–F3, F8 and the negative set F14 ----
 # F1 an admitted request: kind request, verb, body.args an object (the readback keys on args.*)
 r = run("23a-f1-request-admitted", [GEN_LINE,

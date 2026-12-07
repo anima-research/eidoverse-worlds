@@ -20,7 +20,7 @@ const admits = (st, actor, who, anon) => {
   if (typeof who === "string") return rankOf(st, actor, anon) >= whoRank(st, who);
   const role = roleOf(st, actor, anon); if (R.isOwner(role)) return true;
   if (typeof who?.permission === "string") return effective(st, actor, anon)?.can?.[who.permission] === true;
-  if (Array.isArray(who?.roles)) return who.roles.some((r) => R.canonRole(r) === role);
+  if (Array.isArray(who?.roles)) return who.roles.includes(role);
   return false;
 };
 /** Effective rights {role, name, rank, can, permissions} (roles.js effectiveOf). */

@@ -13,7 +13,7 @@ const FORMAT = 2;
 let key: string | Error | null = null;
 /** fold.js and every module it imports, transitively (test/protocol/statecache-check.ts SC3c holds the list to the imports). */
 export const FOLD_FILES = ["../shared/protocol/fold.js", "../shared/protocol/hash.js", "../shared/sha256.js", "../shared/protocol/features.js",
-  "../shared/protocol/provenance.js"];
+  "../shared/protocol/provenance.js", "../shared/protocol/roles.js", "../shared/protocol/is.js"];
 /** hash(FOLD_FILES + registry-pin.json + this file + every file shaping a view + the runtime): any change and every
  *  cache is refused. Throws (memoised) when a source can't be read: the caller then neither reads nor writes a cache. */
 export function foldKey(): string {

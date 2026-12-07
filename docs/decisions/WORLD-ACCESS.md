@@ -75,7 +75,7 @@ basic  <  builder  <  moderator  <  owner        (0, 100, 200, 255; a world's cu
 - `join: listed` admits only people with an unexpired `roles:<id>`; with `watch: "anyone"` everyone else may watch with
   no body, and without it the world is invisible to them. There is no rung below the basic role: a ban keeps someone
   out, a mute keeps them quiet.
-- Whether someone has an account is a separate axis, never a rung: a **member** has one, a **guest** doesn't. A guest
+- Whether someone has an account is a separate axis, never a rung (guest and member: `AGENTS.md`, Words). A guest
   holds `default-role.guests` (the basic role unless raised, never above the newcomer role), and a grant to a guest
   lasts as long as that connection. `member` and `guest` are reserved, so no world can name a role either.
 - A world may give any role but owner a display name of its own (`role-defs.<id>.name`: campers, crew); the stored

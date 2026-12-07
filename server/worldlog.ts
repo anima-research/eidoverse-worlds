@@ -356,7 +356,7 @@ export class WorldLog {
 }
 
 import { opsOf } from "../shared/protocol/fold.js";
-import { isOwner, canonRoles } from "../shared/protocol/roles.js";
+import { isOwner } from "../shared/protocol/roles.js";
 import { envNumber, WORLD_NAME_RE } from "./limits.ts";
 
 /** Found a new world in `dir` (which must not hold a world): genesis + the founding act, through the authority. */
@@ -454,8 +454,7 @@ const megabytesOver = (n: number, cap: number) => { for (let d = 1; d <= 6; d++)
 async function sameState(a: Any, b: Any, skipWorld: (k: string) => boolean) {
   const ids = Object.keys(a.entities).sort(), other = Object.keys(b.entities).sort();
   if (ids.length !== other.length || ids.some((id, i) => id !== other[i])) return false;
-  // each side read as the gate writes it: an old world's member is basic in the copy (roles.js canonRoles; PROTOCOL §7)
-  const one = (st: Any, id: string) => JSON.stringify(Object.keys(st.entities[id].c).filter((k) => id !== "@world" || !skipWorld(k)).sort().map((k) => [k, canonRoles(id, k, st.entities[id].c[k])]));
+  const one = (st: Any, id: string) => JSON.stringify(Object.keys(st.entities[id].c).filter((k) => id !== "@world" || !skipWorld(k)).sort().map((k) => [k, st.entities[id].c[k]]));
   let since = 0;
   for (const id of ids) { const x = one(a, id); if (x !== one(b, id)) return false; if ((since += x.length) > CHUNK) { since = 0; await turn(); } }
   return true;

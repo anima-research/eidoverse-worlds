@@ -103,26 +103,28 @@ const MUTANTS: [string, string, string | [string, string][], string, string[]][]
   ["modlog merges role changes", "protocol/authority/moderation.js", "for (const o of opsQuiet(e)) if (o.id === \"@world\" && String(o.comp ?? \"\").startsWith(\"roles:\")) rows.push(", "for (const o of []) rows.push(", ["M9"]],
   ["modlog is for moderation powers", "protocol/authority/moderation.js", "modlog: (w, actor, a) => { const st = w.state(); if (!modHolder(st, actor) && roleOf(st, actor) !== \"owner\") refuse(", "modlog: (w, actor, a) => { const st = w.state(); if (false) refuse(", ["M9"]],
   ["guests rank by their guest role", "protocol/roles.js", "wc[`roles:${id}`].role : anon ? guestRoleOf(wc) : newcomer)?.id ?? BASE;", "wc[`roles:${id}`].role : anon ? BASE : newcomer)?.id ?? BASE;", ["M10", "R6"]],
-  ["a stored member reads as basic", "protocol/roles.js", "export const canonRole = (id) => (RESERVED_IDS.has(id) && Object.hasOwn(RENAMED_ROLES, id) ? RENAMED_ROLES[id] : id);", "export const canonRole = (id) => id;", ["PL12"]],
-  ["member is written as basic", "protocol/authority/gate.js", "if (op.op === \"set\" && \"value\" in op) op.value = R.canonRoles(op.id, op.comp, op.value);", "", ["PL11", "PL13"]],
-  ["an old role-defs key isn't held", "protocol/roles.js", "Object.keys(isObj(prev) ? prev : {}).map(canonRole)", "Object.keys(isObj(prev) ? prev : {})", ["PL13"]],
+  // member is the basic role's earlier id (R 12-06): the fold reads it as basic (fold.js foldedValue → roles.js canonRoles)
+  ["the fold reads member as basic", "protocol/fold.js", "    ent.c[comp] = foldedValue(id, comp, op.value); return;", "    ent.c[comp] = clone(op.value); return;", ["PL12", "PL13", "PL14", "PL15", "PL16"]],
+  ["entityBefore folds as the fold does", "protocol/authority/undo.js", "ent.c[o.comp] = foldedValue(id, o.comp, o.value);", "ent.c[o.comp] = clone(o.value);", ["PL12", "PL13", "PL14", "PL15", "PL16"]],
+  ["a grant is a role position", "protocol/roles.js", "  if (id === \"@world\" && comp.startsWith(\"roles:\")) return \"role\" in v ? { ...v, role: one(v.role) } : v;\n", "", ["PL11", "PL12"]],
+  ["default-role is a role position", "protocol/roles.js", "  if (id === \"@world\" && comp === \"default-role\") return", "  if (false) return", ["PL11", "PL13"]],
+  ["a station's who is a role position", "protocol/roles.js", "if (comp === \"physics\" || comp === \"grabbable\" || comp === \"station\") return who(v);", "if (comp === \"physics\" || comp === \"grabbable\") return who(v);", ["PL14"]],
+  ["a reaction's who is a role position", "protocol/roles.js", "  if (comp === \"reactions\") return Object.fromEntries(", "  if (false) return Object.fromEntries(", ["PL14"]],
+  ["{roles} is a role position", "protocol/roles.js", "const rs = w.roles.map(one);", "const rs = w.roles;", ["PL11", "PL14", "PL16"]],
+  ["{roles} keeps basic once", "protocol/roles.js", "roles: rs.filter((r, i) => r !== \"basic\" || rs.indexOf(\"basic\") === i)", "roles: rs", ["PL11", "PL16"]],
+  ["a role-defs key is a role position", "protocol/roles.js", ".map(([k, d]) => [one(k), d]));", ".map(([k, d]) => [k, d]));", ["PL11", "PL15"]],
+  ["role-defs with member and basic: basic's entry wins", "protocol/roles.js", ".filter(([k]) => k !== \"member\" || !Object.hasOwn(v, \"basic\"))", ".filter(() => true)", ["PL16"]],
+  ["a write naming member stores basic", "protocol/authority/gate.js", "if (op.op === \"set\" && \"value\" in op) op.value = R.canonRoles(op.id, op.comp, op.value);", "", ["PL11"]],
+  ["a reaction's would-be value is checked as the gate will write it", "protocol/authority/checks.js", "valueCheck(s, { id, comp, value: R.canonRoles(id, comp, value) })", "valueCheck(s, { id, comp, value })", ["PL11"]],
   ["isRoleId: reserved ids", "protocol/roles.js", "(typeof x === \"string\" && CUSTOM_ID.test(x) && !RESERVED_IDS.has(x))", "(typeof x === \"string\" && CUSTOM_ID.test(x))", ["PL11"]],
-  ["role-defs: reserved keys", "protocol/roles.js", "if (RESERVED_IDS.has(id)) return bad(\"shape\"", "if (false) return bad(\"shape\"", ["PL11", "PL13"]],
-  // the second cold read (12-06): each must turn its row red
-  ["station's who is a role position", "protocol/roles.js", "new Set([\"physics\", \"grabbable\", \"station\"])", "new Set([\"physics\", \"grabbable\"])", ["PL14"]],
-  ["a reaction's who is a role position", "protocol/roles.js", "if (comp === \"reactions\") return Object.fromEntries(", "if (false) return Object.fromEntries(", ["PL14"]],
-  ["role-defs with member and basic: basic wins wholesale", "protocol/roles.js", "if (canonRole(k) === k || !Object.hasOwn(v, canonRole(k))) out[", "if (true) out[", ["PL14"]],
-  ["a reaction's would-be value is written as the gate writes it", "protocol/authority/checks.js", "valueCheck(s, { id, comp, value: R.canonRoles(id, comp, value) })", "valueCheck(s, { id, comp, value })", ["PL18"]],
-  ["readWho reads member as basic", "protocol/roles.js", "const c = canonWho(x); return isWhoValue(c)", "const c = x; return isWhoValue(c)", ["PL15"]],
-  ["a who naming guest admits owners only", "protocol/roles.js", "namesReserved(c) ? OWNER : dflt", "dflt", ["PL17"]],
-  ["grabOf reads a dynamic thing's who through readWho", "grab.js", "fill({ who: readWho(c.physics.who, DEFAULT_WHO) }", "fill({ who: isWho(c.physics.who) ? c.physics.who : DEFAULT_WHO }", ["PL15", "PL17"]],
-  ["grabOf reads grabbable.who through readWho", "grab.js", "g.who = readWho(v.who, DEFAULTS.who);", "g.who = isWho(v.who) ? v.who : DEFAULTS.who;", ["PL15", "PL17"]],
-  ["bodyOf reads a seat's who through readWho", "sockbody.js", "who: readWho(b.who, null),", "who: isWho(b.who) ? b.who : null,", ["PL15", "PL17"]],
-  ["checkGrabbable reads member as basic", "grab.js", "if (v.who !== undefined && !isWho(canonWho(v.who)))", "if (v.who !== undefined && !isWho(v.who))", ["PL18"]],
-  ["checkBody reads member as basic", "sockbody.js", "if (b.who !== undefined && !isWho(canonWho(b.who)))", "if (b.who !== undefined && !isWho(b.who))", ["PL18"]],
-  ["a reserved id is no role, even defined", "protocol/roles.js", "  if (RESERVED_IDS.has(id)) return null;", "", ["PL16"]],
-  ["whoWords: member is the base", "protocol/roles.js", "return isBase(who) ? \"anyone\"", "return who === BASE ? \"anyone\"", ["PL15"]],
-  ["whoWords: {roles} read through canonRole", "protocol/roles.js", "[...new Set(who.roles.map(canonRole))].join(\" or \")", "who.roles.join(\" or \")", ["PL15"]],
+  ["role-defs: reserved keys", "protocol/roles.js", "if (RESERVED_IDS.has(id)) return bad(\"shape\"", "if (false) return bad(\"shape\"", ["PL11"]],
+  // a stored reserved id (guest) is never a role, and a who naming it admits owners only (fail closed)
+  ["a reserved id is no role, even defined", "protocol/roles.js", "  if (RESERVED_IDS.has(id)) return null;", "", ["PL17"]],
+  ["a who naming guest admits owners only", "protocol/roles.js", "namesReserved(x) ? OWNER : dflt", "dflt", ["PL17"]],
+  ["grabOf reads a dynamic thing's who through readWho", "grab.js", "fill({ who: readWho(c.physics.who, DEFAULT_WHO) }", "fill({ who: isWho(c.physics.who) ? c.physics.who : DEFAULT_WHO }", ["PL17"]],
+  ["grabOf reads grabbable.who through readWho", "grab.js", "g.who = readWho(v.who, DEFAULTS.who);", "g.who = isWho(v.who) ? v.who : DEFAULTS.who;", ["PL17"]],
+  ["bodyOf reads a seat's who through readWho", "sockbody.js", "who: readWho(b.who, null),", "who: isWho(b.who) ? b.who : null,", ["PL17"]],
+  ["a seat's refusal names its who in words", "protocol/authority/use.js", "if (!ok.length) refuse(\"rights\", `only ${whoWords(socks[0].body.who)} may", "if (!ok.length) refuse(\"rights\", `only a ${socks[0].body.who} may", ["PL19"]],
   ["translation: v1 visitor and member are written basic", "../tools/import-v1/translate-v1.js", ": r && (r.role === \"visitor\" || r.role === \"member\") ? { ...r, role: \"basic\" } : r; }", ": r; }", ["T1", "T3"]],
   // S5, S6
   ["translation: v1 fly/gen → can.fly/can.generate", "../tools/import-v1/translate-v1.js", "return Object.keys(can).length ? { ...rest, can } : rest; };\nconst ownedIn", "return v; };\nconst ownedIn", ["T1"]],
@@ -211,6 +213,23 @@ function cast(s: any, { crew = false } = {}) {
   if (crew) set(s, "olive", "role-defs", { crew: { name: "Crew", rank: 150, can: { build: true, editOthers: true, editWorld: true } } });
   for (const [who, r] of [["mo", "moderator"], ["bob", "builder"], ["bea", "builder"], ["vic", "basic"], ["ann", "basic"], ...(crew ? [["cy", "crew"]] : [])]) role(s, who, { role: r });
 }
+
+// An old world's log, as written 10-28 → 12-06: member stamped in every role position (written as basic, then respelled
+// on disk). aa-basic and zz-basic are stand-ins a row may respell to basic, so a value holds both (one either side of member).
+let OLD_TEXT: string | null = null;
+function oldText() { if (OLD_TEXT) return OLD_TEXT; const s = session(); s.call("olive", "create-world", { title: s.name });
+  set(s, "olive", "physics-engine", { engine: "eidosim@1.0.0" });
+  set(s, "olive", "role-defs", { "aa-basic": { name: "A", rank: 60 }, basic: { name: "Camper", can: { fly: true } }, crew: { name: "Crew", rank: 150, can: { build: true } }, xguest: { name: "G", rank: 50 }, "zz-basic": { name: "Z", rank: 70 } });
+  set(s, "olive", "default-role", { role: "basic", guests: "basic" }); role(s, "vic", { role: "basic" }); role(s, "gil", { role: "xguest" });
+  const mk = (id: string, components: any, at: number) => s.call("olive", "create", { id, model: "crate", components, place: { at: [at, 0] } });
+  mk("ball", { grabbable: { who: "basic" } }, 0); mk("rock", { physics: { kind: "dynamic", who: "basic" } }, 4); mk("bat", { grabbable: { who: { roles: ["basic", "crew"] } } }, 8);
+  mk("bat2", { grabbable: { who: { roles: ["basic", "zz-basic"] } } }, 12); mk("lever", { reactions: { pull: { kind: "toggle", component: "t/on", who: "basic" } } }, 16); mk("chair", {}, 20);
+  s.call("olive", "create", { id: "seat", components: { parent: { to: "chair" }, transform: { pos: [0, 0.45, 0], q: [0, 0, 0, 1], scale: [1, 1, 1] }, socket: { name: "seat" }, station: { action: "sit", who: "basic" } } });
+  const text = fs.readFileSync(path.join(root, "worlds", `${s.name}.jsonl`), "utf8"); if (text.split("\n").some((l) => /"refused"/.test(l))) throw new Error("the old world's fixture was refused a write");
+  return (OLD_TEXT = text.replaceAll('"basic"', '"member"')); }
+const oldWorld = (edit = (t: string) => t) => { const s = session(); fs.writeFileSync(path.join(root, "worlds", `${s.name}.jsonl`), edit(oldText())); return s; };
+/** A component as the fold has it and as entityBefore (the per-thing fold undo reads) has it after the log's last entry. */
+const both = (s: any, id: string, comp: string) => { const w = s.w(); return [w.state().entities[id]?.c[comp], D.entityBefore(w, id, w.entries.length)?.c[comp]]; };
 
 type Case = { id: string; what: string; run: (s: any) => any; good: (o: any) => boolean };
 const cases: Case[] = [
@@ -649,95 +668,49 @@ const cases: Case[] = [
       const before = code(set(s, "guest-1", "label", "g", "crate")); const give = show(role(s, "guest-1", { role: "builder" }));
       return { before, give, g1: eff(s, "guest-1")?.role, after: show(set(s, "guest-1", "label", "g", "crate")), g2: eff(s, "guest-2")?.role }; },
     good: (o) => o.before === "rights" && o.give === "ok" && o.g1 === "builder" && o.after === "ok" && o.g2 === "basic" },
-  { id: "PL11", what: "member is the basic role's earlier id (R 12-06): a grant, a default-role, a guests role, a who, {roles} and a role-defs key naming it store basic; no world may define a role called guest, nor move basic's rank", run(s) {
+  { id: "PL11", what: "a write naming member stores basic (R 12-06): a grant, a default-role's guests, a who, {roles} (basic kept once), a role-defs key, and a reaction's set when it fires; no world may define a role called guest, nor move basic's rank", run(s) {
       s.call("olive", "create-world", { title: s.name }); const why = (r: any) => (r?.ok ? "ok" : `${r?.refused?.code}: ${r?.refused?.reason}`);
       const wc = () => s.w().state().entities["@world"].c, c = (id: string) => s.w().state().entities[id]?.c;
       const o: any = { grant: why(role(s, "vic", { role: "member" })), def: why(set(s, "olive", "default-role", { role: "builder", guests: "member" })),
         who: why(s.call("olive", "create", { id: "ball", model: "crate", components: { grabbable: { who: "member" } }, place: { at: [0, 0] } })),
         roles: why(s.call("olive", "create", { id: "bat", model: "crate", components: { grabbable: { who: { roles: ["member", "basic"] } } }, place: { at: [2, 0] } })),
-        defs: why(set(s, "olive", "role-defs", { member: { name: "Camper" } })) };
-      o.stored = [wc()["roles:vic"]?.role, wc()["default-role"]?.guests, c("ball")?.grabbable?.who, c("bat")?.grabbable?.who, Object.keys(wc()["role-defs"] ?? {})];
+        defs: why(set(s, "olive", "role-defs", { member: { name: "Camper" } })),
+        rx: why(s.call("olive", "create", { id: "lever", model: "crate", components: { reactions: { arm: { kind: "set", component: "grabbable", value: { who: "member" } } } }, place: { at: [4, 0] } })) };
+      o.fire = why(s.call("olive", "use", { id: "lever", action: "arm" }));
+      o.stored = [wc()["roles:vic"]?.role, wc()["default-role"]?.guests, c("ball")?.grabbable?.who, c("bat")?.grabbable?.who, Object.keys(wc()["role-defs"] ?? {}), c("lever")?.grabbable?.who];
       o.guest = why(set(s, "olive", "role-defs", { guest: { name: "Guest", rank: 5 } })); o.basicRank = why(set(s, "olive", "role-defs", { basic: { name: "B", rank: 60 } }));
       o.whoG = RL.isWhoValue({ roles: ["guest"] }); o.whoM = RL.isWhoValue("member"); return o; },
-    good: (o) => [o.grant, o.def, o.who, o.roles, o.defs].every((t) => t === "ok") && JSON.stringify(o.stored) === '["basic","basic","basic",{"roles":["basic"]},["basic"]]'
+    good: (o) => [o.grant, o.def, o.who, o.roles, o.defs, o.rx, o.fire].every((t) => t === "ok") && JSON.stringify(o.stored) === '["basic","basic","basic",{"roles":["basic"]},["basic"],"basic"]'
       && /^shape: .*'guest' can't name a role/.test(o.guest) && /^rank: .*basic's rank is fixed at 0/.test(o.basicRank) && o.whoG === false && o.whoM === false },
-  { id: "PL12", what: "a stored member (a log from before R 12-06) reads as basic: a grant, the default and guests roles, a who (never owner-only), {roles: [member]}, and role-defs.member's name and permissions; basic is listed once", run() {
-      const wc = { "roles:olive": { role: "owner" }, "roles:vic": { role: "member" }, "default-role": { role: "member", guests: "member" }, "role-defs": { member: { name: "Camper", can: { fly: true } } } };
-      const st = { entities: { "@world": { c: wc } } }; const e = RL.effectiveOf(wc, "vic");
-      return { vic: RL.roleIdOf(wc, "vic"), zed: RL.roleIdOf(wc, "zed"), guest: RL.guestRoleOf(wc), name: e.name, fly: e.can.fly, rank: RT.whoRank(st, "member"),
-        who: RT.admits(st, "vic", "member", false), roles: RT.admits(st, "vic", { roles: ["member"] }, false), base: RL.isBase("member"),
-        listed: RL.rolesOf(wc).map((r: any) => r.id) }; },
-    good: (o) => o.vic === "basic" && o.zed === "basic" && o.guest === "basic" && o.name === "Camper" && o.fly === true && o.rank === 0 && o.who === true && o.roles === true && o.base === true
-      && JSON.stringify(o.listed) === '["owner","moderator","builder","basic"]' },
-  { id: "PL13", what: "a log written before R 12-06 (member stamped in every role position): undo of a promotion, the panel's arrivals alone, a door, a fork copy, whole-value edits and renaming role-defs.member all succeed and store basic; a stored custom guest is no role and a role-defs edit keeping it is refused", async run() {
-      const A = await import(TREE + "shared/protocol/access.js");
-      const s0 = session(); s0.call("olive", "create-world", { title: s0.name }); set(s0, "olive", "physics-engine", { engine: "eidosim@1.0.0" });
-      set(s0, "olive", "role-defs", { basic: { name: "Camper", can: { fly: true } }, crew: { name: "Crew", rank: 150, can: { build: true } }, xguest: { name: "G", rank: 50 } });
-      set(s0, "olive", "default-role", { role: "basic", guests: "basic" }); role(s0, "vic", { role: "basic" }); role(s0, "gil", { role: "xguest" });
-      s0.call("olive", "create", { id: "ball", model: "crate", components: { grabbable: {} }, place: { at: [0, 0] } });
-      s0.call("olive", "create", { id: "rock", model: "crate", components: { physics: { kind: "dynamic" } }, place: { at: [4, 0] } });
-      s0.call("olive", "create", { id: "bat", model: "crate", components: { grabbable: { who: { roles: ["basic", "crew"] } } }, place: { at: [8, 0] } });
-      const text = fs.readFileSync(path.join(root, "worlds", `${s0.name}.jsonl`), "utf8").replaceAll('"basic"', '"member"');
-      // each act on its own copy of the old world; withGuest also turns the custom xguest into a stored guest
-      const old = (withGuest = false) => { const s = session(); fs.writeFileSync(path.join(root, "worlds", `${s.name}.jsonl`), withGuest ? text.replaceAll('"xguest"', '"guest"') : text); return s; };
-      const wcOf = (s: any) => s.w().state().entities["@world"].c, cOf = (s: any, id: string) => s.w().state().entities[id]?.c;
-      const o: any = {}; let s: any;
-      s = old(); o.seeded = [wcOf(s)["roles:vic"]?.role, wcOf(s)["default-role"], cOf(s, "ball")?.grabbable?.who, cOf(s, "rock")?.physics?.who, cOf(s, "bat")?.grabbable?.who, Object.keys(wcOf(s)["role-defs"]).sort()];
-      role(s, "vic", { role: "builder" }); o.undo = show(s.call("olive", "undo", {})); o.undoV = wcOf(s)["roles:vic"];
-      s = old(); o.panel = show(s.call("olive", "set", { id: "@world", component: "default-role", value: { role: "builder" }, merge: true })); o.panelV = wcOf(s)["default-role"];
-      s = old(); o.door = A.doorWrites("open", wcOf(s)).map((q: any) => show(set(s, "olive", q.component, q.value))); o.doorV = wcOf(s)["default-role"];
-      s = old(); o.grab = show(set(s, "olive", "grabbable", { ...cOf(s, "ball").grabbable, enabled: false }, "ball")); o.grabV = cOf(s, "ball").grabbable.who;
-      o.bat = show(set(s, "olive", "grabbable", { ...cOf(s, "bat").grabbable, prompt: "Swing" }, "bat")); o.batV = cOf(s, "bat").grabbable.who;
-      o.model = show(set(s, "olive", "model", "ball", "rock")); o.rock = show(set(s, "olive", "physics", { ...cOf(s, "rock").physics, mass: 3 }, "rock")); o.rockV = cOf(s, "rock").physics.who;
-      o.keep = show(set(s, "olive", "roles:vic", { ...wcOf(s)["roles:vic"], can: { fly: true } })); o.keepV = wcOf(s)["roles:vic"]?.role;
-      const { member, ...rest } = wcOf(s)["role-defs"]; o.rename = show(set(s, "olive", "role-defs", { ...rest, basic: member })); o.renameV = Object.keys(wcOf(s)["role-defs"]).sort();
-      s = old(); const from = wcOf(s), to = session(); to.call("olive", "create-world", { title: to.name });
-      o.fork = show(D.forkCopy(to.w(), "olive", { throughLock: true, requests: ["role-defs", "default-role", "roles:vic"].map((k) => ({ verb: "set", args: { id: "@world", component: k, value: from[k] } })) }));
-      o.forkV = [Object.keys(wcOf(to)["role-defs"] ?? {}).sort(), wcOf(to)["default-role"], wcOf(to)["roles:vic"]];
-      s = old(true); o.gGrant = code(role(s, "ann", { role: "guest" })); o.gWho = code(set(s, "olive", "grabbable", { who: { roles: ["guest"] } }, "ball"));
-      o.gKeep = show(set(s, "olive", "role-defs", { ...wcOf(s)["role-defs"] })); return o; },
-    good: (o) => JSON.stringify(o.seeded) === '["member",{"role":"member","guests":"member"},"member","member",{"roles":["member","crew"]},["crew","member","xguest"]]'
-      && o.undo === "ok" && o.undoV?.role === "basic" && o.panel === "ok" && JSON.stringify(o.panelV) === '{"role":"builder","guests":"basic"}'
-      && o.door.every((x: string) => x === "ok") && JSON.stringify(o.doorV) === '{"role":"builder","guests":"basic"}'
-      && o.grab === "ok" && o.grabV === "basic" && o.bat === "ok" && JSON.stringify(o.batV) === '{"roles":["basic","crew"]}' && o.model === "ok" && o.rock === "ok" && o.rockV === "basic"
-      && o.keep === "ok" && o.keepV === "basic" && o.rename === "ok" && JSON.stringify(o.renameV) === '["basic","crew","xguest"]'
-      && o.fork === "ok" && JSON.stringify(o.forkV) === '[["basic","crew","xguest"],{"role":"basic","guests":"basic"},{"role":"basic"}]'
-      && o.gGrant === "shape" && o.gWho === "shape" && /^refused shape: .*'guest' can't name a role/.test(o.gKeep) },
-  { id: "PL14", what: "member is written as basic in every role position: a station's who, a reaction's who; a role-defs holding member and basic keeps basic's entry whole, either order", run() {
-      const defs = (v: any) => JSON.stringify(RL.canonRoles("@world", "role-defs", v)), m = { name: "M", can: { fly: true } }, b = { name: "B" };
-      return { station: RL.canonRoles("seat", "station", { action: "sit", who: "member" })?.who, rx: RL.canonRoles("lever", "reactions", { pull: { kind: "toggle", component: "t/on", who: { roles: ["member"] } } })?.pull?.who,
-        bm: defs({ basic: b, member: m }), mb: defs({ member: m, basic: b }), alone: defs({ member: m, crew: { name: "C", rank: 150 } }) }; },
-    good: (o) => o.station === "basic" && JSON.stringify(o.rx) === '{"roles":["basic"]}' && o.bm === '{"basic":{"name":"B"}}' && o.mb === o.bm && o.alone === '{"basic":{"name":"M","can":{"fly":true}},"crew":{"name":"C","rank":150}}' },
-  { id: "PL15", what: "a stored {roles: [member]} reads as {roles: [basic]} on a grabbable, a dynamic thing's physics and a seat; whoWords reads member as basic", async run() {
-      const G = await import(TREE + "shared/grab.js"), SB = await import(TREE + "shared/sockbody.js"), m = { roles: ["member"] };
-      return { grab: G.grabOf({ grabbable: { who: m } })?.who, phys: G.grabOf({ physics: { kind: "dynamic", who: m } })?.who, seat: SB.bodyOf({ action: "sit", who: m })?.who,
-        w1: RL.whoWords("member"), w2: RL.whoWords({ roles: ["member", "basic"] }) }; },
-    good: (o) => [o.grab, o.phys, o.seat].every((x) => JSON.stringify(x) === '{"roles":["basic"]}') && o.w1 === "anyone" && o.w2 === "basic" },
-  { id: "PL16", what: "a stored custom role named guest is no role: roleDef has nothing for it, its holder holds the basic role, and a who naming it doesn't admit them", run() {
-      const wc = { "roles:olive": { role: "owner" }, "role-defs": { guest: { name: "G", rank: 150 } }, "roles:gil": { role: "guest" } }, st = { entities: { "@world": { c: wc } } };
-      return { def: RL.roleDef(wc, "guest"), gil: RL.roleIdOf(wc, "gil"), who: RT.admits(st, "gil", "guest", false), roles: RT.admits(st, "gil", { roles: ["guest"] }, false), olive: RT.admits(st, "olive", "guest", false) }; },
-    good: (o) => o.def === null && o.gil === "basic" && o.who === false && o.roles === false && o.olive === true },
-  { id: "PL17", what: "a stored who naming guest reads as owner (never anyone) on a grabbable, a dynamic thing's physics and a seat, bare or in {roles}", async run() {
+  // PL12–PL16: an old world's log (member in every role position, as written 10-28 → 12-06) folds with basic there, in the
+  // fold and in entityBefore (the per-thing fold undo reads), so nothing past the fold ever sees member (PROTOCOL §3, §7)
+  { id: "PL12", what: "the fold: a grant stored as member folds as basic", run() { return both(oldWorld(), "@world", "roles:vic"); },
+    good: (o) => o.every((v: any) => v?.role === "basic") },
+  { id: "PL13", what: "the fold: default-role's role and guests stored as member fold as basic", run() { return both(oldWorld(), "@world", "default-role"); },
+    good: (o) => o.every((v: any) => v?.role === "basic" && v?.guests === "basic" && Object.keys(v).length === 2) },
+  { id: "PL14", what: "the fold: a who stored as member folds as basic on a dynamic thing's physics, a grabbable, a seat's station and a reaction handler, bare or in {roles}", run() {
+      const s = oldWorld(); return [both(s, "rock", "physics").map((v: any) => v?.who), both(s, "ball", "grabbable").map((v: any) => v?.who), both(s, "bat", "grabbable").map((v: any) => v?.who),
+        both(s, "seat", "station").map((v: any) => v?.who), both(s, "lever", "reactions").map((v: any) => v?.pull?.who)]; },
+    good: (o) => JSON.stringify(o) === '[["basic","basic"],["basic","basic"],[{"roles":["basic","crew"]},{"roles":["basic","crew"]}],["basic","basic"],["basic","basic"]]' },
+  { id: "PL15", what: "the fold: a role-defs key stored as member folds as basic, its entry whole", run() { return both(oldWorld(), "@world", "role-defs").map((v: any) => [Object.keys(v ?? {}).sort(), v?.basic]); },
+    good: (o) => o.every(([k, b]: any) => JSON.stringify(k) === '["aa-basic","basic","crew","xguest","zz-basic"]' && b?.name === "Camper" && b?.can?.fly === true && Object.keys(b).length === 2) },
+  { id: "PL16", what: "the fold: a value holding both member and basic keeps basic once: role-defs keeps basic's own entry, whichever comes first; {roles: [member, basic]} is {roles: [basic]}", run() {
+      const a = oldWorld((t) => t.replaceAll('"aa-basic"', '"basic"')), z = oldWorld((t) => t.replaceAll('"zz-basic"', '"basic"'));
+      return { a: both(a, "@world", "role-defs").map((v: any) => ("member" in v) || v.basic), z: both(z, "@world", "role-defs").map((v: any) => ("member" in v) || v.basic),
+        bat2: both(z, "bat2", "grabbable").map((v: any) => v?.who) }; },
+    good: (o) => o.a.every((b: any) => b?.name === "A") && o.z.every((b: any) => b?.name === "Z") && o.bat2.every((w: any) => JSON.stringify(w) === '{"roles":["basic"]}') },
+  { id: "PL17", what: "fail closed: a stored guest is no role (an old role-defs.guest defines nothing, its holder holds the basic role, a who naming it admits only owners); a stored who naming guest reads as owner on a grabbable, a dynamic thing's physics and a seat, bare or in {roles}", async run() {
       const G = await import(TREE + "shared/grab.js"), SB = await import(TREE + "shared/sockbody.js");
-      return ["guest", { roles: ["guest"] }].flatMap((w) => [G.grabOf({ grabbable: { who: w } })?.who, G.grabOf({ physics: { kind: "dynamic", who: w } })?.who, SB.bodyOf({ action: "sit", who: w })?.who]); },
-    good: (o) => o.length === 6 && o.every((x: any) => x === "owner") },
-  { id: "PL18", what: "an old who:member is editable: the inspector's edits on a grabbable holding it make the set, a seat holding it passes its check, and a reaction that would set one passes too", async run(s) {
-      const ES = await import(TREE + "shared/editschema.js"), SB = await import(TREE + "shared/sockbody.js");
-      const ent = { transform: { pos: [0, 0, 0], q: [0, 0, 0, 1], scale: [1, 1, 1] }, model: "crate", grabbable: { who: "member" } };
-      const ed = ES.editOps(ent, "ball", { "grabbable.steal": false }), whole = ES.editOps(ent, "ball", { "comp.grabbable": JSON.stringify({ who: "member", steal: false }) });
-      s.call("olive", "create-world", { title: s.name });
-      const rx = show(s.call("olive", "create", { id: "lever", model: "crate", components: { reactions: { arm: { kind: "set", component: "grabbable", value: { who: "member" } } } }, place: { at: [0, 0] } }));
-      const fire = show(s.call("olive", "use", { id: "lever", action: "arm" }));
-      return { ed: ed.errors.length ? ed.errors : ed.ops.map((x: any) => x.verb), whole: whole.errors.length ? whole.errors : whole.ops.map((x: any) => x.verb), seat: SB.checkStation({ action: "sit", who: "member" }),
-        rx, fire, stored: s.w().state().entities.lever?.c?.grabbable?.who }; },
-    good: (o) => JSON.stringify(o.ed) === '["set"]' && JSON.stringify(o.whole) === '["set"]' && o.seat === null && o.rx === "ok" && o.fire === "ok" && o.stored === "basic" },
-  { id: "PL19", what: "words read a role through the world: a {roles} seat's refusal names its roles (never [object Object]), the inspector's pushed-by shows basic for an old member, roleName gives the world's name for it", async run(s) { cast(s, { crew: true }); const ES = await import(TREE + "shared/editschema.js");
+      const s = oldWorld((t) => t.replaceAll('"xguest"', '"guest"')), st = s.w().state(), wc = st.entities["@world"].c;
+      return { def: RL.roleDef(wc, "guest"), gil: RL.roleIdOf(wc, "gil"), who: RT.admits(st, "gil", "guest", false), roles: RT.admits(st, "gil", { roles: ["guest"] }, false), olive: RT.admits(st, "olive", "guest", false),
+        read: ["guest", { roles: ["guest"] }].flatMap((w) => [G.grabOf({ grabbable: { who: w } })?.who, G.grabOf({ physics: { kind: "dynamic", who: w } })?.who, SB.bodyOf({ action: "sit", who: w })?.who]) }; },
+    good: (o) => o.def === null && o.gil === "basic" && o.who === false && o.roles === false && o.olive === true && o.read.length === 6 && o.read.every((x: any) => x === "owner") },
+  { id: "PL19", what: "a {roles} seat's refusal and the inspector's offer name its roles in words (never [object Object])", run(s) { cast(s, { crew: true });
       s.call("olive", "create", { id: "chair", model: "crate", place: { at: [0, 0] } });
       s.call("olive", "create", { id: "seat", components: { parent: { to: "chair" }, transform: { pos: [0, 0.45, 0], q: [0, 0, 0, 1], scale: [1, 1, 1] }, socket: { name: "seat" }, station: { action: "sit", who: { roles: ["crew"] } } } });
       const r = s.call("vic", "use", { id: "chair", action: "sit" }), seen = s.call("vic", "inspect", { id: "chair" });
-      return { why: r?.refused?.reason, offer: seen?.notForYou?.find((x: any) => x.action === "sit")?.why, name: RL.roleName?.({ "role-defs": { basic: { name: "Camper" } } }, "member"),
-        pushed: ES.inspectSchema({ transform: { pos: [0, 0, 0], q: [0, 0, 0, 1], scale: [1, 1, 1] }, model: "crate", physics: { kind: "dynamic", who: "member" } }, "rock").groups.find((g: any) => g.group === "physics")?.fields.find((f: any) => f.k === "who")?.value }; },
-    good: (o) => /^only crew may sit chair/.test(o.why ?? "") && o.offer === "only crew" && o.name === "Camper" && o.pushed === "basic" },
+      return { why: r?.refused?.reason, offer: seen?.notForYou?.find((x: any) => x.action === "sit")?.why }; },
+    good: (o) => /^only crew may sit chair/.test(o.why ?? "") && o.offer === "only crew" },
   { id: "T3", what: "translation: a v1 member (a grant, the '*' newcomers) is written basic, never carried as member", run() {
       const w = TV1.project({ roles: { olive: { role: "owner" }, ma: { role: "member" }, "*": { role: "member" } } });
       const k = Object.keys(w["@world"]).find((x) => x.startsWith("roles:") && x.includes("ma")); return { ma: w["@world"][k], dr: w["@world"]["default-role"] }; },

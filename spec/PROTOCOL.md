@@ -217,6 +217,8 @@ A `change` entry's `op` and `body` are one of:
   or component name, a nested batch) makes the **whole entry** malformed. A
   semantic no-op (a missing entity, an absent component) skips only that
   op, with a diagnostic.
+- A `set` stores its value as written, with one exception: `member` in a
+  role position folds as `basic` (§7; `conformance/reader.py` `canon_roles`).
 - The fold reads only the entry: never a blob's bytes, never anything
   outside the log. Blobs appear only as values (a model's path, a script
   source's hash). A blueprint copy is expanded by the authority into an explicit
@@ -987,18 +989,19 @@ it lets you do. A world MAY give any role except owner a display name of its own
 (`role-defs.<id>.name`); the stored id never changes.
 
 A **guest** is a participant with no account, and a **member** is one with an
-account. These are not rungs. They say whether the world knows you across visits;
-a role says what you may do here. `guest` and `member` are reserved: neither can
-be a role id. A guest holds a role like anyone else, and it lasts as long as
+account (the plain definitions of participant, guest, member and role are in
+`AGENTS.md`, Words). These are not rungs. `guest` and `member` are reserved:
+neither can be a role id. A guest holds a role like anyone else, and it lasts as long as
 their connection, since there is no identity to keep it on.
 
-`member` is the basic role's earlier id. Where it is stored as a role (a
-`roles:<id>`, `default-role`, a `who`, a `role-defs` key) it reads as `basic`.
-A write that names it there stores `basic`, whether it was typed or carried
-over from a stored value. A `role-defs` holding both keeps `basic`'s entry
-whole and drops `member`'s. A fork of such a world stores `basic` where its
-source said `member`. A stored `guest` is no role, even in an old `role-defs`,
-and a `who` naming it admits owners only.
+`member` is the basic role's earlier id. The fold reads it as `basic` (§3):
+a `set` of `@world.roles:<id>` (`role`), `@world.default-role` (`role`,
+`guests`) or `@world.role-defs` (a key), or of a `who` (on `physics`,
+`grabbable`, `station`, or a `reactions` handler; a bare id or in `roles`, kept
+once) stores `basic` where the value said `member`. A `role-defs` holding both
+keeps `basic`'s entry and drops `member`'s. So nothing past the fold sees
+`member`, and the authority writes `basic` too. A stored `guest` is no role,
+even in an old `role-defs`, and a `who` naming it admits owners only.
 
 Changing any
 component of an entity needs builder; changing `@world` needs owner, except

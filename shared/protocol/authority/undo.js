@@ -1,4 +1,4 @@
-import { fold, opsOf, isIdentity, jcs, REDACTED, redactionsIn, redactedBodies } from "../fold.js";
+import { fold, foldedValue, opsOf, isIdentity, jcs, REDACTED, redactionsIn, redactedBodies } from "../fold.js";
 import { materialize, refsOf } from "../componentspec.js";
 import { foldSkyEntry, forecastSpellingRefusal } from "../../forecast.js";
 import { UP } from "./ctx.js";
@@ -66,7 +66,7 @@ export function entityBefore(w, id, seq, x = actIndexOf(w)) {
     ops.forEach((o, j) => { if (o.id !== id) return;
       if (o.op === "create") { if (!ent) ent = { born: i, c: Object.create(null) }; return; }
       if (!ent) return;
-      if (o.op === "set") { if (o.stripped || x.purgedOps.has(`${i}:${batch ? j : "-"}`)) ent.c[o.comp] = REDACTED; else if ("value" in o) ent.c[o.comp] = clone(o.value); return; }
+      if (o.op === "set") { if (o.stripped || x.purgedOps.has(`${i}:${batch ? j : "-"}`)) ent.c[o.comp] = REDACTED; else if ("value" in o) ent.c[o.comp] = foldedValue(id, o.comp, o.value); return; }
       if (o.comp === undefined) { if (id !== "@world") ent = undefined; return; }
       delete ent.c[o.comp]; }); }
   return ent;
