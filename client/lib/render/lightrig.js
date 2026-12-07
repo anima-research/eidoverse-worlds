@@ -139,6 +139,8 @@ export function requestLight(key, spec) {
     spot: null,
     ...spec, key, slot: -1, sslot: -1,
   });
+  const r = requests.get(key);
+  r.rankIntensity = r.intensity;
   assignDirty = true;
 }
 const ORDERING_KEYS = ['keep', 'authored', 'obj', 'offset', 'pos', 'mirror', 'owner', 'spot'];
@@ -147,7 +149,7 @@ export function updateRequest(key, patch) {
   if (!r) return;
   Object.assign(r, patch);
   if ('obj' in patch || 'offset' in patch) delete r._joint;
-  if (ORDERING_KEYS.some((k) => k in patch)) assignDirty = true;
+  if (ORDERING_KEYS.some((k) => k in patch)) { r.rankIntensity = r.intensity; assignDirty = true; }
 }
 export function releaseLight(key) {
   if (requests.delete(key)) assignDirty = true;
@@ -200,6 +202,7 @@ export function setDayness(d) { dayness = d; }
 const dayGlow = () => (dayness == null ? 1 : Math.pow(1 - dayness, 2));
 /** The same curve for emissive surfaces, so a surface and its light dim together. */
 export const glowScale = () => dayGlow();
+
 
 let slotCap = N_SLOTS;
 export function setSlotCap(n) {
@@ -263,20 +266,52 @@ const _s = new THREE.Vector3();
 const _p = new THREE.Vector3();
 
 const _eye = new THREE.Vector3();
+// The view frustum three culls with, from the camera's world matrix (matrixWorldInverse is only refreshed by a render;
+// in XR the renderer writes both eyes' combined projection into camera.projectionMatrix).
+const _frustum = new THREE.Frustum();
+const _vp = new THREE.Matrix4();
+function viewFrustum() {
+  _vp.copy(camera.matrixWorld).invert().premultiply(camera.projectionMatrix);
+  _frustum.setFromProjectionMatrix(_vp, camera.coordinateSystem, camera.reversedDepth);
+}
+function outsideView(p) {
+  let out = 0;
+  for (const pl of _frustum.planes) out = Math.max(out, -pl.distanceToPoint(p));
+  return out;
+}
+const OFFSCREEN_WEIGHT = 3;
+const REACH_DEPTH = 2;
+// three's punctual falloff window (getDistanceAttenuation): (1 - (d / range)^4)^2, 1 with no cutoff
+const rangeWindow = (d, range) => (range === Infinity ? 1 : Math.max(0, 1 - (d / range) ** 4) ** 2);
+const RANK_NEAR = 0.5;
+const INCUMBENT = 1 / (0.85 * 0.85);
+function rankOf(r, incumbent) {
+  const p = worldPosOf(r, _p);
+  const out = outsideView(p);
+  const range = (r.mirror ? r.mirror.distance : r.range) || Infinity;   // 0 = no cutoff in three
+  const lum = r.mirror ? r.mirror.intensity : (r.rankIntensity ?? r.intensity) * (r.dayAware ? dayGlow() : 1);
+  const d = p.distanceTo(_eye) + OFFSCREEN_WEIGHT * out;
+  return {
+    r,
+    tier: r.keep ? 0 : r.authored ? 1 : 2,
+    miss: out > range ? 1 : 0,
+    score: (lum * rangeWindow(REACH_DEPTH * out, range) / Math.max(RANK_NEAR, d) ** 2) * (incumbent ? INCUMBENT : 1),
+    d,
+  };
+}
+const byRank = (a, b) => a.tier - b.tier || a.miss - b.miss || b.score - a.score || a.d - b.d || (a.r.key < b.r.key ? -1 : 1);
+const MIRROR_HOLD_MS = 1000;
+const mirrorLit = (r, now) => r.mirror.intensity > 0 || now - (r._litAt ?? -Infinity) < MIRROR_HOLD_MS;
+
 function assign(now) {
   lastAssign = now;
-  camera.getWorldPosition(_eye);
+  camera.getWorldPosition(_eye);   // also brings camera.matrixWorld up to date for the frustum
   _lastCam.copy(_eye);
+  viewFrustum();
   assignDirty = false;
   assignSpots();
-  const ranked = [...requests.values()].filter((r) => !r.spot).map((r) => {
-    const d = worldPosOf(r, _p).distanceTo(_eye);
-    return {
-      r,
-      tier: r.keep ? 0 : r.authored ? 1 : 2,
-      d: r.slot >= 0 ? d * 0.85 : d,
-    };
-  }).sort((a, b) => a.tier - b.tier || a.d - b.d || (a.r.key < b.r.key ? -1 : 1));
+  const ranked = [...requests.values()].filter((r) => !r.spot && (!r.mirror || mirrorLit(r, now)))
+    .map((r) => rankOf(r, r.slot >= 0)).sort(byRank);
   const mirrors = ranked.filter((x) => x.r.mirror).slice(0, N_SLOTS).map((x) => x.r);
   const nonMirror = ranked.filter((x) => !x.r.mirror);
   const keeps = nonMirror.filter((x) => x.r.keep)
@@ -447,9 +482,7 @@ for (let i = 0; i < N_SPOT; i++) {
   spotSlots.push(sl);
 }
 function assignSpots() {
-  const ranked = [...requests.values()].filter((r) => r.spot).map((r) => ({ r, tier: r.keep ? 0 : r.authored ? 1 : 2,
-    d: worldPosOf(r, _p).distanceTo(_eye) * (r.sslot >= 0 ? 0.85 : 1) }))
-    .sort((a, b) => a.tier - b.tier || a.d - b.d || (a.r.key < b.r.key ? -1 : 1));
+  const ranked = [...requests.values()].filter((r) => r.spot).map((r) => rankOf(r, r.sslot >= 0)).sort(byRank);
   const win = new Set(ranked.slice(0, N_SPOT).map((x) => x.r));
   for (const r of requests.values()) if (r.sslot >= 0 && (!win.has(r) || !r.spot)) r.sslot = -1;
   const used = new Set([...win].map((r) => r.sslot).filter((i) => i >= 0));
@@ -477,19 +510,41 @@ function writeSpots() {
   }
 }
 
+export const HANDOVER_MS = 150;
+const shown = new Array(N_SLOTS).fill(null);
+const gain = new Array(N_SLOTS).fill(0);
+let lastWrite = 0;
+function handOver(i, want, dt) {
+  let r = shown[i];
+  if (r !== want) {
+    if (!r || r.mirror || want?.mirror || requests.get(r.key) !== r) { r = shown[i] = want; gain[i] = 0; }
+    else if ((gain[i] -= dt / HANDOVER_MS) <= 0) { r = shown[i] = want; gain[i] = 0; }
+    else return r;
+  }
+  if (r) gain[i] = Math.min(1, gain[i] + dt / HANDOVER_MS);
+  return r;
+}
+
 /** Call once per frame. Reassigns when needed; writes every slot's uniforms. */
 export function updateRig(now) {
   updateShadow();
   stepFades(now);
   if (now - lastCasterPass > 300) { lastCasterPass = now; casterPass(); }
+  for (const r of requests.values()) {
+    if (!r.mirror || !(r.mirror.intensity > 0)) continue;
+    r._litAt = now;
+    if (r.slot < 0 && N_SLOTS > 0) assignDirty = true;
+  }
   if (assignDirty || now - lastAssign > 600 || _lastCam.distanceToSquared(camera.getWorldPosition(_eye)) > 2.25) {
     assign(now);
   }
   writeSpots();
   const lit = new Array(N_SLOTS).fill(null);
   for (const r of requests.values()) if (r.slot >= 0 && !r.spot) lit[r.slot] = r;
+  const dt = lastWrite ? Math.max(0, now - lastWrite) : 0;
+  lastWrite = now;
   for (let i = 0; i < N_SLOTS; i++) {
-    const pl = slots[i], r = lit[i];
+    const pl = slots[i], r = handOver(i, lit[i], dt);
     if (!r) { pl.intensity = 0; continue; }
     if (r.mirror) {
       pl.position.copy(r.mirror.position);
@@ -502,7 +557,7 @@ export function updateRig(now) {
     }
     worldPosOf(r, pl.position);
     pl.color.set(r.color);
-    pl.intensity = r.intensity * (r.dayAware ? dayGlow() : 1);
+    pl.intensity = r.intensity * (r.dayAware ? dayGlow() : 1) * gain[i];
     pl.distance = r.range;
     pl.decay = r.decay;
     trackShadowFar(pl);
@@ -543,6 +598,7 @@ export const rigDebug = () => ({
   })(),
   slotState: slots.map((pl, i) => ({
     i, casting: pl.castShadow, intensity: +pl.intensity.toFixed(3),
+    shown: shown[i]?.key ?? null,
   })),
   _slots: slots,
   casters: casters.size, casterBudget,
