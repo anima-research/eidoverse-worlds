@@ -115,7 +115,9 @@ fullDetail(true); fullDetail(false); G.applyPendingPixelRatio();
   // and not off again within 20 s of coming back, though the rungs above it are still at their floors
   let j = 0; for (; j < 60 && !S.lampShed; j++) tick(12);
   check('LR3 slow again at once: they go off again, but not within 20 s of coming back', S.lampShed && j >= 19, { j });
-  fullDetail(true); fullDetail(false); G.applyPendingPixelRatio();
+  fullDetail(true);
+  check('LR3b "keep full detail" brings them back at once, inside the 20 s', S.lampShed === false, visible());
+  fullDetail(false); G.applyPendingPixelRatio();
   // a count the viewer chose is theirs
   settings.set('shadows.lampCount', 2);
   for (let i = 0; i < 300; i++) tick(12);

@@ -219,6 +219,11 @@ if (CASE) {
     const n = 1024, tex = 1.5 * (2 * Math.min(3, 6) * Math.tan(0.6)) / n;
     check('S7 the spot is tuned as a world lamp in texels: bias -0.00002, normalBias 1.5 texels at min(3 m, range), medium\'s 1024 map (shadows.spotResolution)', sr && sr.bias === -0.00002 && near(sr.normalBias, tex) && sr.map === 1024, { sr, tex });
     check('S7b ...near 0.03 (three\'s spot default 0.5 clips a lamp\'s own shade)', sr?.near === 0.03, sr);
+    { const before = spotCasts('spot:desk');
+      rig.shedLampShadows(true); tick(); const atShed = spotCasts('spot:desk');
+      rig.releaseLight('spot:desk'); tick(); spotAt('spot:desk', [0, 3, -4], true); tick(); const reseated = spotCasts('spot:desk'), seat = spotRow('spot:desk')?.slot;
+      rig.shedLampShadows(false); tick();
+      check('S7c the governor\'s lamp rung: a casting spot stops at once, stays off when re-seated while shed, and casts again after', before && !atShed && !reseated && seat != null && seat >= 0 && spotCasts('spot:desk'), { before, atShed, reseated, seat, after: spotRow('spot:desk') }); }
     spotAt('spot:two', [-1, 3, -4], true);
     tick();
     check(`P5 a second spot that asks: ${NS} spot(s) cast, ${bornSpots ? 'no conversion' : NS > 1 ? 'one more conversion, for its own slot' : 'still one conversion (the dial allows one)'}`, spotRows().filter((r) => r.drawing).length === NS && d().shadows.castingSpots === NS
@@ -329,7 +334,11 @@ if (CASE) {
   // the governor's last rung (governor.js 'lampshadows'): every lamp shadow at once, the sun's left to the viewer's switch
   const { sun: rigSun } = await import('../stubs/core-stub-pointshadow.mjs');
   rig.shedLampShadows(true); tick();
-  check('shedLampShadows(true): no lamp draws a shadow, a frame later too, and the sun keeps its own', drawingHolders().length === 0 && rig.lampShadowsShed() === true && rigSun.shadow.intensity === 1, { drawing: drawingHolders(), sun: rigSun.shadow.intensity });
+  const drawingAtShed = drawingHolders().length;
+  // every asker leaves and comes back while shed: each casting slot is re-seated through the per-frame gate
+  for (const k of ask) rig.releaseLight(k); tick();
+  ask.forEach((k, i) => rig.requestLight(k, { authored: true, intensity: 20, range: 9, shadows: true, pos: [0.3 * i, 1.5, -3 - 0.5 * i] })); tick();
+  check('shedLampShadows(true): no lamp draws a shadow, a frame later too, nor the askers re-seated in casting slots meanwhile; the sun keeps its own', drawingAtShed === 0 && drawingHolders().length === 0 && ask.slice(0, N).every((k) => slotOf(k) >= 0 && slotOf(k) < N) && rig.lampShadowsShed() === true && rigSun.shadow.intensity === 1, { drawingAtShed, drawing: drawingHolders(), slots: ask.map(slotOf), sun: rigSun.shadow.intensity });
   rig.shedLampShadows(false); tick();
   check(`shedLampShadows(false): the ${N} askers draw again`, drawingHolders().length === N && ask.slice(0, N).every(casts), drawingHolders());
 
