@@ -1,8 +1,8 @@
-// snapframe-render-test — where the renderer leg actually puts the camera.
+// shotframe-render-test — where the renderer leg actually puts the camera.
 //
-//   bun test/client/snapframe-render-test.ts
+//   bun test/client/shotframe-render-test.ts
 //
-// test/server/snapframe-test.ts checks the normaliser, the first-person pitch and the wire,
+// test/server/shotframe-test.ts checks the normaliser, the first-person pitch and the wire,
 // but its fake renderer places no camera, so it passes whatever
 // client/lib/render/net_capture.js does with dist / height. This runs the shipped
 // capture() with only the browser boundary stubbed (core.js's camera, the
@@ -51,13 +51,13 @@ mock.module(lib("avatar/fp_view.js"), () => ({
 }));
 // net_capture.js also reads world.js's entities, for `at`
 mock.module(lib("world.js"), () => ({ entities: new Map() }));
-const { capture: snapshot } = await import("../../client/lib/render/net_capture.js");
+const { capture } = await import("../../client/lib/render/net_capture.js");
 
 const fwd = V(Math.sin(root.rotation.y), 0, Math.cos(root.rotation.y));
 const at = (up: number, ahead: number) => root.position.clone().add(V(0, up, 0)).addScaledVector(fwd, ahead);
 async function shoot(msg: Record<string, unknown>) {
   const before = shots.length;
-  const r = await snapshot({ follow: "t", ...msg });
+  const r = await capture({ follow: "t", ...msg });
   return { ok: (r as any).dataUrl === "frame", shot: shots.length > before ? shots.at(-1)! : null, r };
 }
 // Is the body point `up` metres above the feet inside the vertical FOV?

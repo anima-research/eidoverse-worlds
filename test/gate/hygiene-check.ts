@@ -56,12 +56,14 @@
 //                 silently (server/geometry.ts's topGrid, review 11-08). Zero, no baseline.
 //   whole-body    `await req.text()/json()/arrayBuffer()/formData()` in server/: the whole body is buffered before any size
 //                 check (Bun's only bound is 128 MB). Read through server/request-body.ts readCapped / readCappedBytes. Zero.
+//   dated-shims   an old name still accepted (shared/shims.js SHIMS) past its removeAfter date: remove the alias and its row (R 12-06).
 import fs from "node:fs";
 import path from "node:path";
 import os from "node:os";
 import { ENGINE, linkInto } from "./common.ts";
 import { SUITES, localImports, suitePath } from "./suites.ts";
 import { suite } from "./suite.ts";
+import { SHIMS, expiredShims } from "../../shared/shims.js";
 
 export const RULES: Record<string, RegExp> = {
   "bare-wait": /new Promise\(\s*\(?\s*(?:r|res|resolve|ok|done|z)\s*\)?\s*=>\s*setTimeout\(\s*(?:r|res|resolve|ok|done|z)\b|\bBun\.sleep(?:Sync)?\(|\bawait\s+(?:sleep|delay|nap|snooze|drawnFor|__drawnFor)\(|\.waitForTimeout\(/g,
@@ -314,6 +316,13 @@ if (import.meta.main) {
   check(`H${i++} whole-body: caught in its known-bad form (3), and not in a capped read`, wholeBody("await req.json(); await req.text(); await req.arrayBuffer();") === 3 && wholeBody("await readCapped(req, 1024); req.json") === 0, "pattern");
   const bodyHits = wholeBodyHits();
   check(`H${i++} whole-body: server/ reads no request body whole (${bodyHits.length ? "found" : "none"})`, bodyHits.length === 0 && fs.existsSync(path.join(ENGINE, "server/request-body.ts")), bodyHits.join("\n      "));
+
+  // dated-shims (R 12-06): each compat alias states its removal date where it's born, and this row holds it to that date
+  check(`H${i++} dated-shims: caught in its known-bad form (a passed date, a malformed one), and not a date still ahead`,
+    JSON.stringify(expiredShims([{ old: "a", new: "b", removeAfter: "2027-02-28" }, { old: "c", new: "d", removeAfter: "soon" }, { old: "e", new: "f", removeAfter: "2027-03-01" }], "2027-03-01").map((s) => s.old)) === '["a","c"]', "pattern");
+  const expired = expiredShims(SHIMS);
+  check(`H${i++} dated-shims: no old name in shared/shims.js is past its removeAfter date (${expired.length ? "found" : "none"})`, expired.length === 0,
+    expired.map((s) => `${s.old} → ${s.new}: remove after ${s.removeAfter}; drop the alias and its SHIMS row`).join("\n      "));
 
   // --write only lowers (G2-086): an emptied or missing baseline is no licence to write today's debt in as the new floor
   { const R = writeRefusal, debt = { "a.ts": { "bare-wait": 2 } };

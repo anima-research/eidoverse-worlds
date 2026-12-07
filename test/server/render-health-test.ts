@@ -34,7 +34,7 @@ console.log("verdicts");
 {
   const pg = page(healthy);
   const h = await judge(pg.evaluate);
-  check("a joined, drawing page that captures is healthy", h.healthy && h.alive && h.fps === 60 && h.reason === "fps=60 snap=111KB", JSON.stringify(h));
+  check("a joined, drawing page that captures is healthy", h.healthy && h.alive && h.fps === 60 && h.reason === "fps=60 shot=111KB", JSON.stringify(h));
   check("…asked alive, frames, joined, capture, in that order, and nothing else", pg.asked.join() === "alive,frames,joined,capture", pg.asked.join());
 }
 {
@@ -79,7 +79,7 @@ check("joined must be exactly true (a truthy string is not)", !(await judge(page
 console.log("strikes");
 {
   const bad = { alive: true, healthy: false, reason: "capture timed out" };
-  const good = { alive: true, healthy: true, reason: "fps=60 snap=111KB" };
+  const good = { alive: true, healthy: true, reason: "fps=60 shot=111KB" };
   let s = 0; const seen: boolean[] = [];
   for (let i = 0; i < 3; i++) { const t = tally(s, bad, 3); s = t.strikes; seen.push(t.restart); }
   check("a capture timeout is a strike, and three in a row restart", s === 3 && seen.join() === "false,false,true", `${s} ${seen}`);

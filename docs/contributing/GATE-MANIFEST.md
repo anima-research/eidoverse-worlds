@@ -545,8 +545,8 @@ doesn't pay for its time (nissa, 2026-12-02).
 | retired-commands | main | `test/client/retired-commands-test.ts` | bun | 1 s | 180 s |
 | animnames-retry | main | `test/client/animnames-retry-test.ts` | bun | 2.5 s | 180 s |
 | screenshots | main | `test/harness/bun-test.ts test/server/screenshots-test.ts` | bun | 9 s | 180 s |
-| snapframe-render | main | `test/client/snapframe-render-test.ts` | bun | 0.1 s | 180 s |
-| snapframe | main | `test/server/snapframe-test.ts` | bun | 2 s | 180 s |
+| shotframe-render | main | `test/client/shotframe-render-test.ts` | bun | 0.1 s | 180 s |
+| shotframe | main | `test/server/shotframe-test.ts` | bun | 2 s | 180 s |
 | anim-backpressure | main | `test/server/anim-backpressure-test.ts` | bun | 0.3 s | 180 s |
 | anim-wire | main | `test/mcpl/anim-wire-test.ts` | bun | 6 s | 180 s |
 | panels | main | `test/client/panels-test.ts` | bun | 1 s | 180 s |
@@ -658,7 +658,7 @@ doesn't pay for its time (nissa, 2026-12-02).
 | mention-delivery | main | `test/server/mention-delivery-test.ts` | bun | ? | 300 s |
 | one-libvips | main | `test/server/one-libvips-test.ts` | bun | 22 s | 180 s |
 | ragdoll-floor | main | `test/client/ragdoll-floor-test.ts` | bun | 33 s | 180 s |
-| snap-settle | main | `test/client/snap-settle-test.ts` | bun | 5 s | 180 s |
+| shot-settle | main | `test/client/shot-settle-test.ts` | bun | 5 s | 180 s |
 | lod-normals | main | `test/server/lod-normals-test.ts` | bun | ? | 300 s |
 | help-words | main | `test/shared/help-words-test.ts` | bun | ? | 300 s |
 | detach | main | `test/server/detach-test.ts` | bun | ? | 300 s |

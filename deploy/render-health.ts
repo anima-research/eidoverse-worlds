@@ -20,7 +20,7 @@ export async function judge(evaluate: Evaluate): Promise<Health> {
   const cap = await evaluate(PROBES.capture, 10000);
   if (cap === TIMEOUT) return { alive: true, healthy: false, reason: "capture timed out", fps };
   if (typeof cap !== "number" || !(cap > 0)) return { alive: true, healthy: false, reason: `capture failed: ${String(cap).slice(0, 120)}`, fps };
-  return { alive: true, healthy: true, reason: `fps=${fps} snap=${(cap / 1024).toFixed(0)}KB`, fps };
+  return { alive: true, healthy: true, reason: `fps=${fps} shot=${(cap / 1024).toFixed(0)}KB`, fps };
 }
 
 /** The page the watchdog judges: its renderer page (the URL it launched says ?renderer). */

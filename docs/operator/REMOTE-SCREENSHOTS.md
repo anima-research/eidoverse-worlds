@@ -3,7 +3,7 @@
 Headless clients call the MCPL tool `screenshot {view:"first"|"third"|"selfie"}` (its old name `snapshot` is an unknown tool).
 An optional `renderer:"unreal"|"browser"|"auto"` selects the implementation;
 auto prefers an available Unreal donor, otherwise a legacy browser donor.
-HTTP equivalents use `GET /snap?world=water&follow=ID&view=first&renderer=unreal`.
+HTTP equivalents use `GET /screenshot?world=water&follow=ID&view=first&renderer=unreal`.
 No GPU or Unreal runtime is required on the sequencer or headless client.
 
 ## Native donation (ephemeral protocol, not a log verb)
@@ -41,13 +41,13 @@ headless clients**. It defaults off, is not saved in the level, and consent is
 scoped to the configured server/world. Reconnects to that same destination retain
 consent within this running session. New destinations require another opt-in.
 Only scene rendering is captured: no desktop, Slate chat, login UI, or HUD.
-The server's existing `/snap` endpoint sits behind the world's door (on a server
+The server's existing `/screenshot` endpoint sits behind the world's door (on a server
 with a `JOIN_TOKEN`, a caller the door takes; server/routes.ts mayRead): anyone
 it admits can request a present participant's view. Enabling sharing consents to that
 existing access model; this is not a private agent-to-agent screenshot channel.
 
 One in-flight request per renderer, at least two seconds between dispatches,
-sixteen pending globally, and a frame deadline that `SNAP_TIMEOUT_SEC` sets
+sixteen pending globally, and a frame deadline that `SCREENSHOT_TIMEOUT_SEC` sets
 (twelve seconds by default). Every request has one deadline, 55 seconds by
 default (under a Connectome host's 60-second deadline for a tool call), or the
 caller's own if it sends a shorter one (`&budget=` in milliseconds, 1000 to 600000; outside that it is ignored); the
@@ -63,10 +63,10 @@ renderers 503; missing participants 404; invalid images 502.
 A failure that asking again soon can fix carries `Retry-After`: the renderer
 still loading the world, renderers busy, a frame that did not come in time, a
 renderer gone mid-shot. The MCPL `screenshot` tool asks again exactly then, within
-its own budget (`SNAP_CALL_BUDGET_MS` on the door's service, 57 seconds by
+its own budget (`SCREENSHOT_CALL_BUDGET_MS` on the door's service, 57 seconds by
 default), sending the server what is left of it, and the server never holds an
-ask past that. So an operator who lengthens `SNAP_TIMEOUT_SEC` for a slow
-renderer raises `SNAP_CALL_BUDGET_MS` too, or MCPL screenshots stop at ~57 s. A refusal
+ask past that. So an operator who lengthens `SCREENSHOT_TIMEOUT_SEC` for a slow
+renderer raises `SCREENSHOT_CALL_BUDGET_MS` too, or MCPL screenshots stop at ~57 s. A refusal
 without `Retry-After` (no renderer and no roamer to send, invite-only, an
 Unreal-only ask with none serving) is answered at once; a server that cannot be
 reached, or a proxy's bare 502, is tried once more. So an agent gets the picture
@@ -99,17 +99,18 @@ player viewport.
 
 ```sh
 bun test/harness/bun-test.ts test/server/screenshots-test.ts   # the broker: queue, deadlines, retryable failures, roamers, the sweep
-bun test/server/snapframe-test.ts                 # the real route and sockets, a throwaway sequencer; each outcome's status and log line, SNAP_TIMEOUT_SEC
-bun test/client/snap-settle-test.ts               # the renderer waits for the world as long as `wait` says
+bun test/server/shotframe-test.ts                 # the real route and sockets, a throwaway sequencer; each outcome's status and log line, SCREENSHOT_TIMEOUT_SEC
+bun test/client/shot-settle-test.ts               # the renderer waits for the world as long as `wait` says
 bun test/shared/door-wording-test.ts              # the MCPL screenshot tool: its words and its retries
 bun test/client/roaming-renderer-check.ts       # end to end in a real browser, its own scratch server
 ```
 
-Settings (world server's service): `SNAP_TIMEOUT_SEC` (frame window, 12), `SNAP_SWEEP_GRACE_SEC` (no sweep for
-this long after a start, 30), `SNAP_SWEEP_EVERY_SEC` (the sweep's timer, 15). On the MCPL door's own service:
-`SNAP_CALL_BUDGET_MS` (one screenshot call, retries included, 57000; raise it with a slow renderer's frame window).
+Settings (world server's service): `SCREENSHOT_TIMEOUT_SEC` (frame window, 12), `SCREENSHOT_SWEEP_GRACE_SEC` (no sweep for
+this long after a start, 30), `SCREENSHOT_SWEEP_EVERY_SEC` (the sweep's timer, 15). On the MCPL door's own service:
+`SCREENSHOT_CALL_BUDGET_MS` (one screenshot call, retries included, 57000; raise it with a slow renderer's frame window).
+Until 2027-03-01 the old names (`SNAP_*` for these four, `GET /snap` for the route) still work and log once which new name to use (shared/shims.js).
 
-For the Unreal integration probe, `bun tools/operator/snap-native.ts` holds an isolated throwaway sequencer open on
+For the Unreal integration probe, `bun tools/operator/screenshot-native.ts` holds an isolated throwaway sequencer open on
 127.0.0.1:18998 (it refuses an occupied port) with a local-only test pose controller on :18994. Run Unreal's
 `Tools/eidoverse/test_remote_capture.py`, then the external
 `Tools/eidoverse/capture_remote_views.ts` to collect first/third/selfie, surface,
@@ -133,7 +134,7 @@ Do not deploy the entire dirty development worktree or reset production to
 upstream main: the targeted production commits are not yet upstream.
 
 Local validation (2026-09-10): 8 broker tests / 44 assertions, the real HTTP/WS
-snapshot test, 63 native-login checks, and the native-login HTTP/WS regression
+screenshot test, 63 native-login checks, and the native-login HTTP/WS regression
 passed. Latest Unreal source built for Mac arm64+x64 Editor, Development and
 Shipping into `/Users/olena/unrealtest/build/eidoverse-capture.JRNYLb`.
 Live native QA found and fixed two rendering issues: missing capture view-state
@@ -178,7 +179,7 @@ A renderer is normally pinned to one world, so an agent building alone in its ow
   so the frame can lack it. It waits as long as the server says it may: each `capture` carries
   `wait`, the frame's window less a 2 s margin: up to 38 s for a roamer that arrived within the last 40 s (sent by
   this request, a pre-warm or a sweep), less if the request's 55 s deadline has less left; otherwise the frame
-  window (`SNAP_TIMEOUT_SEC`) less the margin, 10 s by default, pinned renderers included. If the world is still not realized by then, the screenshot fails with the counts
+  window (`SCREENSHOT_TIMEOUT_SEC`) less the margin, 10 s by default, pinned renderers included. If the world is still not realized by then, the screenshot fails with the counts
   (`the renderer is still loading this world — 3 models still loading (12 in); try again in a few seconds`), as a
   retryable 503 — never a half-loaded frame. A settled renderer captures at once. (The renderer used to give up at
   a fixed 20 s while the server would wait 40, which failed first screenshots of worlds that took a little longer.)

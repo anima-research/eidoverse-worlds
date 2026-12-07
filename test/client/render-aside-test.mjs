@@ -1,4 +1,4 @@
-// renderAside (client/lib/render/render.js): an off-eye render — sky bake, thumbnail, snapshot — while presenting
+// renderAside (client/lib/render/render.js): an off-eye render — sky bake, thumbnail, screenshot — while presenting
 // must switch XR OFF around the pass, restore xr.enabled and the render target on EVERY exit including a
 // throw, and rebuild the eyes from the rig afterwards. Review 2026-09-10 #1 removed the XR disable and the
 // suite stayed green; this drives the real function against a recording renderer.

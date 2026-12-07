@@ -39,7 +39,7 @@ import { initClickUse, clickUseApi } from './lib/player/clickuse.js';
 import { remotes, updateRemotes, updateGaze, serverNow } from './lib/player/remotes.js';
 import { initOccupants } from './lib/player/occupants.js';
 import * as participants from './lib/player/remotes.js';
-import { capture, setSnapReadiness } from './lib/render/net_capture.js';
+import { capture, setScreenshotReadiness } from './lib/render/net_capture.js';
 import { setWaveClock } from './lib/water.js';
 import { myReachBag } from './lib/player/reachnet.js';
 import {
@@ -135,7 +135,7 @@ if (CONFIG.params.has('mintthumbs')) {
 const isViewer = CONFIG.spectate || CONFIG.renderer;
 
 setResidencyFocus(() => myState?.pos ?? null);
-setSnapReadiness(async (follow) => {
+setScreenshotReadiness(async (follow) => {
   const r = residencyDebug(), warm = warmStats();
   const body = !!remotes.get(follow)?.avatar, builds = anyBuildsPending();
   return { ready: body && !builds && !r.loading && !r.standins, body, builds, models: r.real,

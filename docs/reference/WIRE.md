@@ -108,7 +108,7 @@ Every message belongs to exactly one plane:
 | `rtc` | removed | — | — | removed 2026-10 with voice.js (§4 "retired"): the SFU signaling verbs replaced it. |
 | `attest` | presence | bound voice leg only | `{seq, digest, gen}` | per-utterance performance receipt; verified against `recentSays` (≤300s, sha256 of text, current gen) then broadcast as `performed`. |
 | `bc` | dev | anyone | `{tag}` | crash breadcrumbs, printed on disconnect. |
-| `capture-result` | service | renderer legs | `{id, dataUrl?/error?}` | answers a server `capture` request (backs HTTP `/snap`). |
+| `capture-result` | service | renderer legs | `{id, dataUrl?/error?}` | answers a server `capture` request (backs HTTP `/screenshot`). |
 | `shader-refused` | service | any joined leg | `{id?, what, vs, fs, budget}` | this WebGL client refused a shader over the world's budget (`@world.capacity.shaderKB`, client/lib/render/syncgate.js): one `shader` line in the flight recorder, read by `debug` and `world_debug`. The client's claim: numbers and a sanitized name, at most 32 per connection and 10 per 10 s (server/messages.ts). Never logged. |
 | `capture-capabilities` | service | embodied legs | `{capture: {version: 1, engine: "unreal", scene}}` | an opt-in native donor says it can capture (server/screenshots.ts captureCapability); anything else clears it. |
 | `world-fork` | admin | owner | `{to}` | a new world (its own genesis) whose founding request names this one, holding a copy of its current state; answers `world-forked`. The copy isn't charged to the owner's rate; a world over `FORK_MAX_MB` (default 32) is refused, and an owner makes one copy at a time. |
@@ -192,7 +192,7 @@ Every message belongs to exactly one plane:
 - `anim`, `puppet`,
   `bodydrag`, `caption`, `typing`, `drag`, `performed` — presence
   relays, shapes as sent (see §3) plus attribution stamps.
-- `capture` — `{id, follow?, view?, at?, width?, height?, frame?}`: server asks a renderer leg (or an opt-in native donor, `capture-capabilities`) for a PNG; answered by `capture-result {id, dataUrl? | error?}` (server/screenshots.ts, the broker: roaming renderers, PNG validation, generations). `at` frames a placed thing instead of a body. `width` and `height` are the image size (960 × 540). `frame` is the optional framing, `{dist?, height?, pitch?}`, normalised by `shared/snapframe.js` on both ends and sent only when a field is given; absent = the fixed default framing. It is nested so that no field of the message itself, such as the image's `height`, is read as framing. Its fields:
+- `capture` — `{id, follow?, view?, at?, width?, height?, frame?}`: server asks a renderer leg (or an opt-in native donor, `capture-capabilities`) for a PNG; answered by `capture-result {id, dataUrl? | error?}` (server/screenshots.ts, the broker: roaming renderers, PNG validation, generations). `at` frames a placed thing instead of a body. `width` and `height` are the image size (960 × 540). `frame` is the optional framing, `{dist?, height?, pitch?}`, normalised by `shared/shotframe.js` on both ends and sent only when a field is given; absent = the fixed default framing. It is nested so that no field of the message itself, such as the image's `height`, is read as framing. Its fields:
   - `dist`: `third`/`selfie` only. Flat distance from the body in metres, clamped to [0.5, 30]. The camera sits behind the body for `third` and in front for `selfie`. Defaults: 3.4 for `third`, 2.6 for `selfie`.
   - `height`: `third`/`selfie` only. Camera height above the body's feet in metres, clamped to [0, 30]. Defaults: 2.1 for `third`, 1.6 for `selfie`.
   - `pitch`: `first` only. Gaze tilt in degrees, clamped to [-85, 85]; positive looks up, negative looks down. Omitted keeps the existing gaze of about −4.3° (dropped 0.6 m over 8 m).
@@ -223,8 +223,8 @@ feature is a new component.
 (archipelago-home) · `/version` + `/client-version` (build identity) ·
 `/library/*` + `/library-list` + `/library-models` (asset library:
 upstream-patched > store > eidoverse-video precedence) · `/upload` POST ·
-`/avatars` + `/animations` (rosters) · `/geom` (bbox summaries) · `/snap`
-(render-for-me via a renderer leg) · `/thumb`, `/thumb/*` (thumbnails) ·
+`/avatars` + `/animations` (rosters) · `/geom` (bbox summaries) · `/screenshot`
+(render-for-me via a renderer leg; its old name `/snap` answers too until 2027-03-01, shared/shims.js) · `/thumb`, `/thumb/*` (thumbnails) ·
 `/perflog` POST (client perf beacons) · `/agents.md` (the agent guide, its ETag
 the guide's current version, quoted, 304 to an `If-None-Match` naming it, 503
 when it can't be read) · `/shared/*`, `/node_modules/*`, `/` (client serving).

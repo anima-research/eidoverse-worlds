@@ -2,6 +2,7 @@ import { mkdirSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { totalmem } from "node:os";
 import { envNumber } from "./limits.ts";
+import { envName } from "../shared/shims.js";
 
 export const PORT = envNumber("PORT", 8940, (n) => Number.isInteger(n) && n >= 0 && n <= 65535);
 export const HOST = process.env.HOST ?? "0.0.0.0";
@@ -23,11 +24,11 @@ export const optChildTimeoutMs = () => envNumber("OPT_CHILD_TIMEOUT_MS", 1_800_0
 /** After that timeout closes a child's pipe, how long it has to end its encoder and exit before SIGKILL, in ms (0 = SIGKILL at
  *  once); read per child. */
 export const optStopGraceMs = () => envNumber("OPT_STOP_GRACE_MS", 3000);
-// How long the screenshot broker (screenshots.ts) waits for a renderer's frame before GET /snap answers 504, in s. A software
-// renderer can need 10-20. At most 225 (Bun.serve's idleTimeout cap less a roamer's journey); deploy/nginx-show.conf gives /snap 300 s.
-export const SNAP_TIMEOUT_MS = envNumber("SNAP_TIMEOUT_SEC", 12, (n) => n > 0 && n <= 225) * 1000;
-export const SNAP_SWEEP_GRACE_MS = envNumber("SNAP_SWEEP_GRACE_SEC", 30, (n) => n >= 0 && n <= 600) * 1000;
-export const SNAP_SWEEP_EVERY_MS = envNumber("SNAP_SWEEP_EVERY_SEC", 15, (n) => n >= 1 && n <= 3600) * 1000;
+// How long the screenshot broker (screenshots.ts) waits for a renderer's frame before GET /screenshot answers 504, in s. A software
+// renderer can need 10-20. At most 225 (Bun.serve's idleTimeout cap less a roamer's journey); deploy/nginx-show.conf gives /screenshot 300 s.
+export const SCREENSHOT_TIMEOUT_MS = envNumber(envName("SCREENSHOT_TIMEOUT_SEC"), 12, (n) => n > 0 && n <= 225) * 1000;
+export const SCREENSHOT_SWEEP_GRACE_MS = envNumber(envName("SCREENSHOT_SWEEP_GRACE_SEC"), 30, (n) => n >= 0 && n <= 600) * 1000;
+export const SCREENSHOT_SWEEP_EVERY_MS = envNumber(envName("SCREENSHOT_SWEEP_EVERY_SEC"), 15, (n) => n >= 1 && n <= 3600) * 1000;
 export const ROOT = resolve(import.meta.dir, "..");
 export const WORLDS_DIR = resolve(process.env.WORLDS_DIR ?? join(ROOT, "worlds"));
 export const BACKUPS_DIR = resolve(process.env.BACKUPS_DIR || join(WORLDS_DIR, "..", "backups"));

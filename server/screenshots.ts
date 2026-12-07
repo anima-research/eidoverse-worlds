@@ -80,7 +80,7 @@ export function createScreenshotBroker({ timeoutMs = 12_000, cooldownMs = 2000, 
   function retire(c: Client, leaving = true) {
     if (leaving && pinned(c) && c.world) pinnedSeen.set(c.world.name, now());
     for (const [id, p] of pending) if (p.renderer === c || p.target === c) {
-      log(`[snap] ${id}: ${p.renderer === c ? "renderer" : "followed body"} ${who(c)} disconnected or changed session — 503`);
+      log(`[screenshot] ${id}: ${p.renderer === c ? "renderer" : "followed body"} ${who(c)} disconnected or changed session — 503`);
       p.finish({ ok: false, err: "screenshot participant disconnected or changed session", status: 503,
         ...(p.renderer === c ? { retryAfter: 2 } : {}) });
     }
@@ -157,7 +157,7 @@ export function createScreenshotBroker({ timeoutMs = 12_000, cooldownMs = 2000, 
             const count = (roamerFailed.get(roamer)?.count ?? 0) + 1;
             const wait = Math.min(sweepBackoffMs * 2 ** (count - 1), sweepBackoffMaxMs);
             roamerFailed.set(roamer, { until: now() + wait, count });
-            log(`[snap] roamer ${who(roamer)} did not arrive in "${world.name}" within ${travelMs / 1000}s — it is sent nowhere for ${Math.round(wait / 1000)}s unless no other roamer can go`);
+            log(`[screenshot] roamer ${who(roamer)} did not arrive in "${world.name}" within ${travelMs / 1000}s — it is sent nowhere for ${Math.round(wait / 1000)}s unless no other roamer can go`);
           }
           return resolve(false);
         }
@@ -207,7 +207,7 @@ export function createScreenshotBroker({ timeoutMs = 12_000, cooldownMs = 2000, 
     return new Promise(resolve => {
       const renderer = chosen;
       const timer = setTimeout(() => {
-        log(`[snap] ${id} follow=${quote(follow)} view=${view}: no frame from ${who(renderer)} in ${waitMs / 1000}s ` +
+        log(`[screenshot] ${id} follow=${quote(follow)} view=${view}: no frame from ${who(renderer)} in ${waitMs / 1000}s ` +
           `(renderer ws buffered=${renderer.ws.getBufferedAmount?.() ?? "?"}) — 504`);
         p.finish({ ok: false, err: "renderer timed out", status: 504, retryAfter: 2 });
       }, waitMs);
@@ -218,23 +218,23 @@ export function createScreenshotBroker({ timeoutMs = 12_000, cooldownMs = 2000, 
       try { renderer.ws.send(JSON.stringify({ type: "capture", id, follow, view, width: 960, height: 540,
         wait: Math.max(0, waitMs - settleMarginMs),
         ...(Object.keys(frame).length ? { frame } : {}), ...(at ? { at } : {}) })); }
-      catch { log(`[snap] ${id}: send to renderer ${who(renderer)} failed — 503`); p.finish({ ok: false, err: "renderer unavailable", status: 503, retryAfter: 2 }); }
+      catch { log(`[screenshot] ${id}: send to renderer ${who(renderer)} failed — 503`); p.finish({ ok: false, err: "renderer unavailable", status: 503, retryAfter: 2 }); }
     });
   }
   function receive(c: Client, msg: { id?: unknown; dataUrl?: unknown; error?: unknown }) {
-    if (!(c.renderer || c.capture)) return logDrop(c, `[snap] ${quote(msg.id)}: reply from ${who(c)}, which is not a renderer — dropped`);
+    if (!(c.renderer || c.capture)) return logDrop(c, `[screenshot] ${quote(msg.id)}: reply from ${who(c)}, which is not a renderer — dropped`);
     const p = typeof msg.id === "string" ? pending.get(msg.id) : undefined;
-    if (!p) return logDrop(c, `[snap] ${quote(msg.id)}: reply from ${who(c)} for an expired or unknown snap — dropped`);
+    if (!p) return logDrop(c, `[screenshot] ${quote(msg.id)}: reply from ${who(c)} for an expired or unknown screenshot — dropped`);
     const stale = p.renderer !== c ? `it was sent to ${who(p.renderer)}` : p.gen !== c.gen ? "its session changed"
       : !active(c, p.world) ? `it is no longer in "${p.world.name}"` : !active(p.target, p.world) ? "the followed body left" : "";
-    if (stale) return logDrop(c, `[snap] ${quote(msg.id)}: reply from ${who(c)} dropped — ${stale}`);
+    if (stale) return logDrop(c, `[screenshot] ${quote(msg.id)}: reply from ${who(c)} dropped — ${stale}`);
     if (typeof msg.error === "string" && msg.error.trim()) {
       const err = msg.error.trim().slice(0, 300);
-      log(`[snap] ${msg.id}: renderer ${who(c)} replied without an image: ${quote(err, 200)} — 503`);
+      log(`[screenshot] ${msg.id}: renderer ${who(c)} replied without an image: ${quote(err, 200)} — 503`);
       return p.finish({ ok: false, err, status: 503, ...(/still loading/i.test(err) ? { retryAfter: 2 } : {}) });
     }
     const png = pngFromDataURL(msg.dataUrl);
-    if (!png) log(`[snap] ${msg.id}: renderer ${who(c)} sent no valid PNG (${typeof msg.dataUrl === "string" ? `${msg.dataUrl.length} chars` : typeof msg.dataUrl}) — 502`);
+    if (!png) log(`[screenshot] ${msg.id}: renderer ${who(c)} sent no valid PNG (${typeof msg.dataUrl === "string" ? `${msg.dataUrl.length} chars` : typeof msg.dataUrl}) — 502`);
     if (png) proven.add(c);
     p.finish(png ? { ok: true, png, engine: p.engine, scene: p.scene }
       : { ok: false, err: "renderer could not supply a valid image", status: 502 });
@@ -266,17 +266,17 @@ export function createScreenshotBroker({ timeoutMs = 12_000, cooldownMs = 2000, 
   /** Would `world` let this renderer in? Injected by the server (access.ts entryFor, watching) so the broker loads no server
    *  state; until wired, every world admits. */
   function setAdmission(fn: (world: World, c: Client) => boolean) { admits = fn; }
-  /** The frame window (config.ts SNAP_TIMEOUT_SEC), injected by the server like the admission check, so this module
+  /** The frame window (config.ts SCREENSHOT_TIMEOUT_SEC), injected by the server like the admission check, so this module
    *  never loads server config itself. */
   function setFrameTimeout(ms: number) { timeoutMs = ms; }
   /** A client has (re)joined a world: the server calls this at every join, travel included. A roamer that joined
    *  within the arrival window may still be loading that world (dispatch). */
   function noteJoin(c: Client) { joinedAt.set(c, now()); }
-  /** The sweep's grace after a start (config.ts SNAP_SWEEP_GRACE_SEC), injected the same way. */
+  /** The sweep's grace after a start (config.ts SCREENSHOT_SWEEP_GRACE_SEC), injected the same way. */
   function setSweepGrace(ms: number) { sweepAfterMs = ms; }
   return { request, receive, retire, configure, noteJoin, setClients, setAdmission, setFrameTimeout, setSweepGrace, prewarm, sweep,
     get pendingCount() { return pending.size; },
-    /** The longest a request can wait: a roamer's journey, then its first frame. GET /snap sizes its own HTTP
+    /** The longest a request can wait: a roamer's journey, then its first frame. GET /screenshot sizes its own HTTP
      *  timeout from this. A request's own deadline is never later than this. */
     get maxWaitMs() { return maxWait(); } };
 }

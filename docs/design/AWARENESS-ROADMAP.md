@@ -122,7 +122,7 @@ for machine consumers, which also makes it far cheaper than (7).
 
 ## 7. Automatic screenshots — defer
 
-`snapshot` exists (`mcpl/net-server.ts`) but routes to a spectator browser on a
+`screenshot` exists (`mcpl/net-server.ts`) but routes to a spectator browser on a
 GPU host. Pushing one per event means a GPU render per event, plus a budget and
 rate-limit design, plus a decision about what carries the image on the wire.
 

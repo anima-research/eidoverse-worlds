@@ -2311,7 +2311,7 @@ try { const o = JSON.parse(localStorage.getItem('ew-style-tokens') || '{}');
     globalThis.__ewTripKey = tripKey;   // boot.js disarms the same key
 
     const decideLite = ({ params, stored, lastBootDied, retried, deviceMemory, gpuApi, mobile }) => {
-      // 0. A RENDERER IS NEVER LITE. A ?renderer page exists to draw (the /snap renderers that
+      // 0. A RENDERER IS NEVER LITE. A ?renderer page exists to draw (the /screenshot renderers that
       //    deploy/render-watchdog.ts keeps), and a lite one is a renderer that cannot render. The
       //    watchdog kills its renderer for a living and a kill runs no pagehide, so the tripwire
       //    below would read every kill as "this device cannot". Nothing below is about a

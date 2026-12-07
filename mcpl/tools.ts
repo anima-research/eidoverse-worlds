@@ -28,7 +28,8 @@ const foldWorld = (ag: any): Record<string, any> => {
 };
 import { type ActResult, type WorldAgent, WALK_ARGS_REASON } from "./agent.ts";
 import type { Destination } from "../shared/places.js";
-import { normalizeSnapFrame } from "../shared/snapframe.js";
+import { normalizeShotFrame } from "../shared/shotframe.js";
+import { envName } from "../shared/shims.js";
 import { shown } from "../shared/shown.js";
 import { partHint } from "./effective.ts";
 const keyRefused = (status: number) => status === 403
@@ -220,24 +221,24 @@ export function toolList({ travel = false }: { travel?: boolean } = {}) {
   return TOOLS.filter((t) => travel || t.name !== "travel");
 }
 
-let warnedSnapBudget = false;
-export const snapCallBudgetMs = () => {
-  const raw = process.env.SNAP_CALL_BUDGET_MS;
+let warnedShotBudget = false;
+export const screenshotCallBudgetMs = () => {
+  const name = envName("SCREENSHOT_CALL_BUDGET_MS"), raw = process.env[name];
   if (raw === undefined || raw === "") return 57_000;
   const n = Number(raw);
   if (Number.isFinite(n) && n >= 0 && n <= 600_000) return n;
-  if (!warnedSnapBudget) { warnedSnapBudget = true; console.warn(`[snapshot] SNAP_CALL_BUDGET_MS=${JSON.stringify(raw).slice(0, 40)} is not a number of ms from 0 to 600000; using 57000`); }
+  if (!warnedShotBudget) { warnedShotBudget = true; console.warn(`[screenshot] ${name}=${JSON.stringify(raw).slice(0, 40)} is not a number of ms from 0 to 600000; using 57000`); }
   return 57_000;
 };
-const SNAP_UNREACHABLE_RETRY_MS = 2_000, SNAP_MIN_TRY_MS = 5_000;
-const SNAP_NO_ANSWER_GRACE_MS = 1_500;
-export const snapClock = { now: () => Date.now(), pause: (ms: number) => new Promise<void>((res) => setTimeout(res, ms)) };
+const SHOT_UNREACHABLE_RETRY_MS = 2_000, SHOT_MIN_TRY_MS = 5_000;
+const SHOT_NO_ANSWER_GRACE_MS = 1_500;
+export const screenshotClock = { now: () => Date.now(), pause: (ms: number) => new Promise<void>((res) => setTimeout(res, ms)) };
 export async function screenshotTool(ag: ToolAgent, view = "first", at?: string, renderer = "auto", frame: { dist?: unknown; height?: unknown; pitch?: unknown } = {},
-  { budgetMs = snapCallBudgetMs(), noAnswerGraceMs = SNAP_NO_ANSWER_GRACE_MS }: { budgetMs?: number; noAnswerGraceMs?: number } = {}) {
-  const started = snapClock.now();
-  const left = () => budgetMs - (snapClock.now() - started);
+  { budgetMs = screenshotCallBudgetMs(), noAnswerGraceMs = SHOT_NO_ANSWER_GRACE_MS }: { budgetMs?: number; noAnswerGraceMs?: number } = {}) {
+  const started = screenshotClock.now();
+  const left = () => budgetMs - (screenshotClock.now() - started);
   let tries = 0, flakyTries = 0;
-  const after = () => tries > 1 ? ` after ${tries} tries over ${Math.round((snapClock.now() - started) / 1000)} s` : "";
+  const after = () => tries > 1 ? ` after ${tries} tries over ${Math.round((screenshotClock.now() - started) / 1000)} s` : "";
   for (;;) {
     tries++;
     const r = await screenshotOnce(ag, view, at, renderer, frame, budgetMs > 0 ? Math.max(1_000, left()) : undefined, noAnswerGraceMs);
@@ -245,22 +246,22 @@ export async function screenshotTool(ag: ToolAgent, view = "first", at?: string,
     if (r.kind === "no-answer") return fail(`screenshot: the world server gave no answer in ${Math.round(r.waitedMs / 1000)} s${after()}; it may still be taking the picture, so try again in a few seconds`);
     let pause: number | undefined;
     if (r.kind === "refused" && r.retryAfterMs) pause = r.retryAfterMs;
-    else if (r.kind === "unreachable" || (r.kind === "refused" && r.status === 502 && r.fromProxy)) pause = ++flakyTries <= 1 ? SNAP_UNREACHABLE_RETRY_MS : undefined;
-    if (budgetMs <= 0 || pause === undefined || left() - pause < SNAP_MIN_TRY_MS) {
+    else if (r.kind === "unreachable" || (r.kind === "refused" && r.status === 502 && r.fromProxy)) pause = ++flakyTries <= 1 ? SHOT_UNREACHABLE_RETRY_MS : undefined;
+    if (budgetMs <= 0 || pause === undefined || left() - pause < SHOT_MIN_TRY_MS) {
       if (r.kind === "unreachable") return fail(`screenshot failed: no picture arrived from the world server (${r.message})${after()}; try again in a moment`);
       return fail(`screenshot: no picture was taken; the world server answered ${r.status}${r.said ? ` (${r.said})` : ""}${after()}, so ${r.remedy}`);
     }
-    await snapClock.pause(pause);
+    await screenshotClock.pause(pause);
   }
 }
-type SnapTry = { kind: "ok"; result: any } | { kind: "final"; result: any } | { kind: "unreachable"; message: string } | { kind: "no-answer"; waitedMs: number }
+type ShotTry = { kind: "ok"; result: any } | { kind: "final"; result: any } | { kind: "unreachable"; message: string } | { kind: "no-answer"; waitedMs: number }
   | { kind: "refused"; status: number; said: string; remedy: string; retryAfterMs?: number; fromProxy?: boolean };
 async function screenshotOnce(ag: ToolAgent, view: string, at: string | undefined, renderer: string, frame: { dist?: unknown; height?: unknown; pitch?: unknown },
-  budgetMs?: number, noAnswerGraceMs = SNAP_NO_ANSWER_GRACE_MS): Promise<SnapTry> {
+  budgetMs?: number, noAnswerGraceMs = SHOT_NO_ANSWER_GRACE_MS): Promise<ShotTry> {
   const t0 = Date.now();
   const noAnswerMs = budgetMs !== undefined ? budgetMs + noAnswerGraceMs : undefined;
   try {
-    const norm = normalizeSnapFrame(frame);
+    const norm = normalizeShotFrame(frame);
     const extra = Object.entries(norm).map(([k, v]) => `&${k}=${v}`).join("");
     const posed = view === "third" || view === "selfie";
     const ignored = at ? (Object.keys(norm) as string[]) : posed ? (norm.pitch !== undefined ? ["pitch"] : []) : (["dist", "height"] as const).filter((k) => norm[k] !== undefined);
@@ -268,7 +269,7 @@ async function screenshotOnce(ag: ToolAgent, view: string, at: string | undefine
       : at ? `${ignored.join(" and ")} ${ignored.length > 1 ? "don't" : "doesn't"} apply when at frames a thing; ignored`
       : posed ? "pitch applies only to view first; ignored"
       : `${ignored.join(" and ")} ${ignored.length > 1 ? "apply" : "applies"} only to views third and selfie; ignored`;
-    const r = await fetch(`${ag.httpBase}/snap?world=${encodeURIComponent(ag.world)}&follow=${encodeURIComponent(ag.name)}&view=${encodeURIComponent(view)}&renderer=${encodeURIComponent(renderer)}${extra}${at ? `&at=${encodeURIComponent(at)}` : ""}${budgetMs !== undefined ? `&budget=${Math.round(budgetMs)}` : ""}`,
+    const r = await fetch(`${ag.httpBase}/screenshot?world=${encodeURIComponent(ag.world)}&follow=${encodeURIComponent(ag.name)}&view=${encodeURIComponent(view)}&renderer=${encodeURIComponent(renderer)}${extra}${at ? `&at=${encodeURIComponent(at)}` : ""}${budgetMs !== undefined ? `&budget=${Math.round(budgetMs)}` : ""}`,
       { headers: ag.readHeaders, ...(noAnswerMs !== undefined ? { signal: AbortSignal.timeout(noAnswerMs) } : {}) });
     if (r.status === 401 || r.status === 403) return { kind: "final", result: fail(`screenshot: no picture was taken; ${keyRefused(r.status)}`) };
     if (!r.ok) {

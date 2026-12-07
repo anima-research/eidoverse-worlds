@@ -70,7 +70,7 @@ export const SUITES: [string, string, number][] = [ // name, file, tail lines to
   ["water-preview", "water/preview-check.ts", 1], // preview.ts uploads the manifest's effects before its batch, as import.ts --apply does
   ["level-dive", "water/level-dive-check.ts", 1], // a real browser in the lake: C dives, looking down with W dives, surfacing hands back to the float
   ["water-cross", "water/crossing-pipelines-check.ts", 1], // #306: crossing the water level makes no new render pipeline after the first time (band, fog, background), and the sky's fog still reaches above it
-  ["render-real", "client/render-real-check.ts", 1], // in headless Chromium: shadows off and on take a real shadow off the floor and back and build nothing; a first-person snapshot looks from another body's eyes, its own body left out
+  ["render-real", "client/render-real-check.ts", 1], // in headless Chromium: shadows off and on take a real shadow off the floor and back and build nothing; a first-person screenshot looks from another body's eyes, its own body left out
   ["toast-group", "client/toast-group-test.ts", 1],   // load failures of one kind are one toast counting the things; dismissed, that kind stays quiet (happy-dom)
   ["avatar", "client/avatar-test.ts", 1], // the avatar rig: clip timing, seat-blend slot, a lowering clip under a limp body (upstream #282/#283)
   ["locomotion-clip", "client/locomotion-clip-test.mjs", 1], // the controller's clip-selection policy (#196), on the real module
@@ -116,7 +116,7 @@ export const SUITES: [string, string, number][] = [ // name, file, tail lines to
   ["clientlog", "server/clientlog-test.ts", 1], // the /clientlog tee's door and budget (server/clientlog.ts: rate, size, scrub, disk; no read path) and the client's side of it
   ["shape-render", "shared/shape-render-test.ts", 1], // #260 I515: the shape audit's render rows and the v1 importer's; ran only as an import before
   ["originof", "client/originof-test.ts", 1], // #260 I98: the ?orrery= guard (generate.js originOf) takes only an http(s) base, never markup or javascript:
-  ["renderer-cred", "server/renderer-cred-test.ts", 1], // #260 I143/I144: the renderers' credential (flag + key) watches an invite-only world; a stranger's /snap and /heightmap of it are 404
+  ["renderer-cred", "server/renderer-cred-test.ts", 1], // #260 I143/I144: the renderers' credential (flag + key) watches an invite-only world; a stranger's /screenshot and /heightmap of it are 404
   ["renderer-join", "client/renderer-join-test.ts", 1], // a page claims to be a renderer only when it can render
   ["render-health", "server/render-health-test.ts", 1], // the watchdog's verdict on a renderer page
   ["replay", "protocol/replay-check.ts", 1],     // L1: the fold alone, self-agreement, the lab's digest
@@ -382,8 +382,8 @@ export const SUITES: [string, string, number][] = [ // name, file, tail lines to
   ["retired-commands", "client/retired-commands-test.ts", 1], // a retired command says why it is gone
   ["animnames-retry", "client/animnames-retry-test.ts", 1], // a failed defs fetch is retried with back-off
   ["screenshots", "harness/bun-test.ts test/server/screenshots-test.ts", 1], // the screenshot broker: selection, cooldown, journeys, timeouts
-  ["snapframe-render", "client/snapframe-render-test.ts", 1], // where the renderer leg puts the camera
-  ["snapframe", "server/snapframe-test.ts", 1], // /snap framing (dist, height, pitch) end to end through the door's agent on an owned sequencer
+  ["shotframe-render", "client/shotframe-render-test.ts", 1], // where the renderer leg puts the camera
+  ["shotframe", "server/shotframe-test.ts", 1], // /screenshot framing (dist, height, pitch) end to end through the door's agent on an owned sequencer
   ["anim-backpressure", "server/anim-backpressure-test.ts", 1], // an anim skips a socket holding a backlog; a stop never does
   ["anim-wire", "mcpl/anim-wire-test.ts", 1], // an anim's replace flag through the relay: legacy replaces, an explicit merge merges, a puppet's owner rebroadcasts it as sent
   ["panels", "client/panels-test.ts", 1], // steppers per thing, focus keeps the panel, Tab adds to the hidden set
@@ -498,7 +498,7 @@ export const SUITES: [string, string, number][] = [ // name, file, tail lines to
   ["mention-delivery", "server/mention-delivery-test.ts", 1], // MCPL routing for display names: speech, replay cursors, history, travel, aid1 aliases, duplicate credentials
   ["one-libvips", "server/one-libvips-test.ts", 1], // one libvips per optimize process (#122)
   ["ragdoll-floor", "client/ragdoll-floor-test.ts", 1], // the Bullet ragdoll (ammodoll.js) lands on a building's floor
-  ["snap-settle", "client/snap-settle-test.ts", 1], // the renderer waits for the world as long as `wait` says
+  ["shot-settle", "client/shot-settle-test.ts", 1], // the renderer waits for the world as long as `wait` says
   ["lod-normals", "server/lod-normals-test.ts", 1], // a simplify keeps hard edges and UV seams (simplifyAttributes): an LOD keeps its shading, no encoder needed
   ["client-tools", "harness/run-client.ts --import-only --skip-suites --strict-env", 14], // refactor plan 2 D5: every test/**/*-{test,check} the gate doesn't run as its own row loads (a stub missing an export, a moved module); a hung import reads SLOW, not red (run-client-settle pins it); the full run is `bun test/harness/run-client.ts`
   ["help-words", "shared/help-words-test.ts", 1], // help lists and refusals say what the code holds: role-defs' permissions, undo's roles, the Light note; no review tags

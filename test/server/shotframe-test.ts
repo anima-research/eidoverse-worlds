@@ -1,20 +1,20 @@
-// snapframe-test — optional /snap framing (dist / height / pitch), end to end.
+// shotframe-test — optional /screenshot framing (dist / height / pitch), end to end.
 //
-//   bun test/server/snapframe-test.ts
+//   bun test/server/shotframe-test.ts
 //
 // Four layers, each of which could break without the others noticing:
-//   1. shared/snapframe.js — what survives normalisation (omitted, zero,
+//   1. shared/shotframe.js — what survives normalisation (omitted, zero,
 //      junk, range limits, HTTP strings vs model arguments).
 //   2. client/lib/avatar/fp_view.js — composeFirstPerson's pitch: + looks up,
 //      − looks down, omitted keeps the old gaze exactly.
 //   3. the wire — a scratch sequencer, a plain-door agent calling the
-//      screenshot tool, an HTTP /snap, and ten fake renderer legs recording
+//      screenshot tool, an HTTP /screenshot, and ten fake renderer legs recording
 //      the view and framing of each `capture` they're asked for. Absent fields
 //      must put no `frame` on the wire.
 //   4. the broker — donor, ownership, waiting, Retry-After, budget, sweep, and each
-//      outcome's status and escaped [snap] line.
+//      outcome's status and escaped [screenshot] line.
 
-import { normalizeSnapFrame, SNAP_DIST, SNAP_HEIGHT, SNAP_PITCH } from "../../shared/snapframe.js";
+import { normalizeShotFrame, SHOT_DIST, SHOT_HEIGHT, SHOT_PITCH } from "../../shared/shotframe.js";
 import * as fp from "../../client/lib/avatar/fp_view.js";
 import { mkdtempSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -24,27 +24,27 @@ import { pause, tryUntil, until } from "../gate/wait.ts";
 import { suite } from "../gate/suite.ts";
 import { helloOf } from "../../shared/protocol/hello.js";
 
-const S = suite("snapframe");
+const S = suite("shotframe");
 const check = (name: string, cond: unknown, detail?: unknown) => S.check(name, cond, detail);
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 const near = (a: number, b: number, eps = 1e-9) => Math.abs(a - b) < eps;
 
 // ---- 1. normaliser ----------------------------------------------------------
 console.log("normaliser");
-check("omitted fields → empty frame", same(normalizeSnapFrame({}), {}));
-check("null / non-object input → empty frame", same(normalizeSnapFrame(null), {}) && same(normalizeSnapFrame("x"), {}));
-check("zero is a value, not an absence", same(normalizeSnapFrame({ height: 0, pitch: 0 }), { height: 0, pitch: 0 }));
-check("numeric strings (HTTP query) parse", same(normalizeSnapFrame({ dist: "1.5", pitch: "-40" }), { dist: 1.5, pitch: -40 }));
-check("blank / null / undefined strings drop", same(normalizeSnapFrame({ dist: "", height: "  ", pitch: null }), {}));
-check("booleans drop (false must not become 0)", same(normalizeSnapFrame({ height: false, dist: true }), {}));
-check("arrays and objects drop", same(normalizeSnapFrame({ dist: [3], pitch: { valueOf: () => 5 } }), {}));
+check("omitted fields → empty frame", same(normalizeShotFrame({}), {}));
+check("null / non-object input → empty frame", same(normalizeShotFrame(null), {}) && same(normalizeShotFrame("x"), {}));
+check("zero is a value, not an absence", same(normalizeShotFrame({ height: 0, pitch: 0 }), { height: 0, pitch: 0 }));
+check("numeric strings (HTTP query) parse", same(normalizeShotFrame({ dist: "1.5", pitch: "-40" }), { dist: 1.5, pitch: -40 }));
+check("blank / null / undefined strings drop", same(normalizeShotFrame({ dist: "", height: "  ", pitch: null }), {}));
+check("booleans drop (false must not become 0)", same(normalizeShotFrame({ height: false, dist: true }), {}));
+check("arrays and objects drop", same(normalizeShotFrame({ dist: [3], pitch: { valueOf: () => 5 } }), {}));
 let threw = false;
-try { normalizeSnapFrame({ pitch: { toString: null } }); } catch { threw = true; }
+try { normalizeShotFrame({ pitch: { toString: null } }); } catch { threw = true; }
 check("an object with no usable toString drops instead of throwing", !threw);
-check("non-numeric strings and NaN/Infinity drop", same(normalizeSnapFrame({ dist: "abc", height: NaN, pitch: Infinity }), {}));
-check("clamps at the low ends", same(normalizeSnapFrame({ dist: 0, height: -5, pitch: -200 }), { dist: SNAP_DIST[0], height: SNAP_HEIGHT[0], pitch: SNAP_PITCH[0] }));
-check("clamps at the high ends", same(normalizeSnapFrame({ dist: 999, height: 999, pitch: 200 }), { dist: SNAP_DIST[1], height: SNAP_HEIGHT[1], pitch: SNAP_PITCH[1] }));
-check("unknown fields are not carried", same(normalizeSnapFrame({ dist: 2, fov: 90 }), { dist: 2 }));
+check("non-numeric strings and NaN/Infinity drop", same(normalizeShotFrame({ dist: "abc", height: NaN, pitch: Infinity }), {}));
+check("clamps at the low ends", same(normalizeShotFrame({ dist: 0, height: -5, pitch: -200 }), { dist: SHOT_DIST[0], height: SHOT_HEIGHT[0], pitch: SHOT_PITCH[0] }));
+check("clamps at the high ends", same(normalizeShotFrame({ dist: 999, height: 999, pitch: 200 }), { dist: SHOT_DIST[1], height: SHOT_HEIGHT[1], pitch: SHOT_PITCH[1] }));
+check("unknown fields are not carried", same(normalizeShotFrame({ dist: 2, fov: 90 }), { dist: 2 }));
 
 // ---- 2. first-person pitch ---------------------------------------------------
 console.log("first-person pitch");
@@ -65,13 +65,13 @@ check("pitch keeps the heading (yaw 0 → +z, no x drift)", near(up.dx, 0) && ne
 
 // ---- 3. the wire ------------------------------------------------------------
 console.log("wire (scratch sequencer + fake renderer + plain-door agent)");
-const WORLD = "framing", TOKEN = "snapframe-test";
+const WORLD = "framing", TOKEN = "shotframe-test";
 // the world is founded first (joining never founds one), joins fold the log (replica: true), the broker speaks
-// capture / capture-result, the agent's tool is screenshot, and a box with a door key keeps /worlds and /snap behind it
-const WORLDS = mkdtempSync(join(tmpdir(), "snapframe-"));
+// capture / capture-result, the agent's tool is screenshot, and a box with a door key keeps /worlds and /screenshot behind it
+const WORLDS = mkdtempSync(join(tmpdir(), "shotframe-"));
 foundWorlds(WORLDS, [WORLD]);
 const KEY = { headers: { authorization: `Bearer ${TOKEN}` } };
-const LOGS = mkdtempSync(join(tmpdir(), "snapframe-logs-"));
+const LOGS = mkdtempSync(join(tmpdir(), "shotframe-logs-"));
 const { port: PORT, proc: seq, dead, log: seqLog } = await startServer({ ...process.env, JOIN_TOKEN: TOKEN, SKIP_OPT_SWEEP: "1", WORLDS_DIR: WORLDS }, LOGS, { from: 8000 });
 let mcp: ReturnType<typeof Bun.spawn> | null = null;
 process.on("exit", () => { try { mcp?.kill(); } catch {} seq.kill(); });
@@ -80,11 +80,11 @@ if (dead) {
   console.error(`FATAL: scratch sequencer never came up. The end of its log:\n${tail(`${seqLog}.err`)}\n${tail(seqLog)}`); process.exit(2);
 }
 
-// fake renderer legs: each answers every snap with a 1×1 PNG. They record each
-// snap's view and frame, and any framing value also copied to the message's top
+// fake renderer legs: each answers every screenshot with a 1×1 PNG. They record each
+// screenshot's view and frame, and any framing value also copied to the message's top
 // level, where it could be read as framing or collide with a field such as an
 // image size. Other fields aren't compared, so a sender can add its own.
-// There are ten, more than the snapshots this test takes, because the broker
+// There are ten, more than the screenshots this test takes, because the broker
 // rests each renderer for 2 s from the request it sends it; with none free a
 // new ask waits in the queue (B2–B4), and only a full queue answers 429. Each joins before the next, and
 // the test goes on once the sequencer has answered all ten joins.
@@ -111,7 +111,7 @@ for (let i = 1; i <= 10; i++) {
 }
 // A 429 means no fake renderer was free, so say why rather than fail on a
 // missing picture alone.
-const BUSY = "the broker answered 429: no fake renderer was free for this snapshot, though the test joins ten so that each finds one that isn't resting or busy";
+const BUSY = "the broker answered 429: no fake renderer was free for this screenshot, though the test joins ten so that each finds one that isn't resting or busy";
 
 // plain-door agent over MCP stdio
 mcp = Bun.spawn(["bun", "mcpl/server.ts"], {
@@ -128,7 +128,7 @@ const stdin = mcp.stdin as import("bun").FileSink;
 const rpc = (method: string, params?: unknown) => new Promise<any>((res, rej) => { const i = rid++; pending.set(i, res);
   setTimeout(() => { if (pending.delete(i)) rej(new Error(`timeout: ${method}`)); }, 20000);
   stdin.write(JSON.stringify({ jsonrpc: "2.0", id: i, method, ...(params !== undefined ? { params } : {}) }) + "\n"); stdin.flush(); });
-await rpc("initialize", { protocolVersion: "2024-11-05", capabilities: {}, clientInfo: { name: "snapframe-test", version: "0" } });
+await rpc("initialize", { protocolVersion: "2024-11-05", capabilities: {}, clientInfo: { name: "shotframe-test", version: "0" } });
 stdin.write(JSON.stringify({ jsonrpc: "2.0", method: "notifications/initialized" }) + "\n"); stdin.flush();
 const joined = !!(await tryUntil("the door's agent shows in /worlds", async () => JSON.stringify(await fetch(`http://127.0.0.1:${PORT}/worlds`, KEY).then((r) => r.json()).catch(() => null) ?? "").includes("framer"), { ms: 10_000, step: 200 }));
 check("the door's agent joined the world", joined);
@@ -160,23 +160,36 @@ t = await viaTool({ height: 1 });
 check("tool, height with the default view → named as ignored", t.img && t.note === "height applies only to views third and selfie; ignored", String(t.note));
 
 const before = asked.length;
-const h = await fetch(`http://127.0.0.1:${PORT}/snap?world=${WORLD}&follow=framer&view=third&dist=abc&height=-5&pitch=10`, KEY);
+const h = await fetch(`http://127.0.0.1:${PORT}/screenshot?world=${WORLD}&follow=framer&view=third&dist=abc&height=-5&pitch=10`, KEY);
 if (h.status === 429) check(BUSY, false, await h.text());
-check("HTTP /snap query → normalised before the wire", h.status === 200 && asked.length > before && same(asked.at(-1), { view: "third", frame: { height: 0, pitch: 10 } }), JSON.stringify(asked.at(-1)));
+check("HTTP /screenshot query → normalised before the wire", h.status === 200 && asked.length > before && same(asked.at(-1), { view: "third", frame: { height: 0, pitch: 10 } }), JSON.stringify(asked.at(-1)));
+
+// the old route name, until its SHIMS date (shared/shims.js): the same answer, and one line naming /screenshot
+const shimLines = () => [seqLog, `${seqLog}.err`].flatMap((f) => { try { return readFileSync(f, "utf8").split("\n"); } catch { return []; } })
+  .filter((l) => l.includes("[shim] /snap is the old name of /screenshot"));
+for (const pitch of [5, 6]) {
+  const beforeOld = asked.length;
+  const old = await fetch(`http://127.0.0.1:${PORT}/snap?world=${WORLD}&follow=framer&view=first&pitch=${pitch}`, KEY);
+  if (old.status === 429) check(BUSY, false, await old.text());
+  check(`the old /snap still answers as /screenshot does (pitch ${pitch})`, old.status === 200 && old.headers.get("content-type") === "image/png"
+    && asked.length > beforeOld && same(asked.at(-1), { view: "first", frame: { pitch } }), `${old.status} ${JSON.stringify(asked.at(-1))}`);
+}
+check("…and the server says once, not per call, that /snap is the old name of /screenshot",
+  !!(await tryUntil("the shim line", () => shimLines().length > 0, { ms: 3000, step: 50 })) && shimLines().length === 1, shimLines());
 
 // the door key guards both reads this suite makes (#260 house I575): without it, refused, and no capture dispatched
 const nAsked = asked.length;
 const bare = await fetch(`http://127.0.0.1:${PORT}/worlds`);
 check("an unkeyed /worlds is refused", bare.status === 401 || bare.status === 403, String(bare.status));
-const bareSnap = await fetch(`http://127.0.0.1:${PORT}/snap?world=${WORLD}&follow=framer&view=third`);
-check("an unkeyed /snap is refused, and dispatches no capture", (bareSnap.status === 401 || bareSnap.status === 403) && asked.length === nAsked, `${bareSnap.status}, ${asked.length - nAsked} dispatched`);
+const bareShot = await fetch(`http://127.0.0.1:${PORT}/screenshot?world=${WORLD}&follow=framer&view=third`);
+check("an unkeyed /screenshot is refused, and dispatches no capture", (bareShot.status === 401 || bareShot.status === 403) && asked.length === nAsked, `${bareShot.status}, ${asked.length - nAsked} dispatched`);
 for (const ws of renderers) ws.close();
 
 // ---- 4. the broker -------------------------------------------------------------------------------------------------
-// The /snap broker over real HTTP + WS: an embodied capture donor, ownership of a reply, a busy renderer waited for,
+// The /screenshot broker over real HTTP + WS: an embodied capture donor, ownership of a reply, a busy renderer waited for,
 // Retry-After only when asking again can help, ?budget=, opt-out, a legacy browser renderer, disconnect, the roamer sweep,
-// no log writes; then every snap outcome's status and its one escaped [snap] line, and SNAP_TIMEOUT_SEC honoured/validated.
-console.log("broker (a scratch server with a capture donor, then scratch sequencers per SNAP_TIMEOUT_SEC)");
+// no log writes; then every screenshot outcome's status and its one escaped [screenshot] line, and SCREENSHOT_TIMEOUT_SEC honoured/validated.
+console.log("broker (a scratch server with a capture donor, then scratch sequencers per SCREENSHOT_TIMEOUT_SEC)");
 {
   const scratch = mkdtempSync(join(tmpdir(), "ew-screenshots-"));
   mkdirSync(join(scratch, "opt"));
@@ -187,7 +200,7 @@ console.log("broker (a scratch server with a capture donor, then scratch sequenc
     HOST: "127.0.0.1", PORT: String(port), JOIN_TOKEN: "screenshot-test-door", WORLDS_DIR: join(scratch, "worlds"),
     OPT_DIR: join(scratch, "opt"), RELAY_STATE_DIR: join(scratch, "opt"), SKIP_OPT_SWEEP: "1", RECORD_FRAMES: "0",
     HN_SESSIONS_FILE: join(scratch, "sessions.json"), AGENT_TOKENS_PATH: join(scratch, "tokens.json"),
-    HN_ISSUER_KEY: "", HN_REQUIRE_LOGIN: "0", SNAP_SWEEP_GRACE_SEC: "0", SNAP_SWEEP_EVERY_SEC: "600",   // only a roamer joining can sweep in this run
+    HN_ISSUER_KEY: "", HN_REQUIRE_LOGIN: "0", SCREENSHOT_SWEEP_GRACE_SEC: "0", SCREENSHOT_SWEEP_EVERY_SEC: "600",   // only a roamer joining can sweep in this run
   }, stdout: "ignore", stderr: "pipe" });
   const sockets: WebSocket[] = [];
   async function connect(id: string, extras = {}, world = "screenshot-test", at = { origin, token: "screenshot-test-door" }) {
@@ -204,12 +217,12 @@ console.log("broker (a scratch server with a capture donor, then scratch sequenc
     ws.send(JSON.stringify({ type: "clock", t0 }));
   });
   const COOLDOWN = "the broker rests a renderer 2 s from each capture it sends it";
-  // a box with a door key keeps its world reads behind it (identity-check LC): every /snap carries the key
+  // a box with a door key keeps its world reads behind it (identity-check LC): every /screenshot carries the key
   const KEY = { headers: { authorization: "Bearer screenshot-test-door" } };
   const png = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aWZkAAAAASUVORK5CYII=";
   const forged = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAYAAABytg0kAAAAEUlEQVR42mP4z8DwH4QZYAwAR8oH+Rq28akAAAAASUVORK5CYII=";
 
-  /** A snap's outcome per cause, on a sequencer whose frame window is 2 s (and one of 20 s for the long frame). */
+  /** A screenshot's outcome per cause, on a sequencer whose frame window is 2 s (and one of 20 s for the long frame). */
   async function outcomes() {
     const PNG1 = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
     // the bystander's (refused) image differs from the renderer's, so a 200 says whose reply answered it
@@ -217,15 +230,15 @@ console.log("broker (a scratch server with a capture donor, then scratch sequenc
     const bytesOf = (dataUrl: string) => Buffer.from(dataUrl.split(",")[1], "base64");
     const env = { SKIP_OPT_SWEEP: "1", RECORD_FRAMES: "0" };
     const lines: string[] = [];
-    const A = await scratchSequencer("snap-window", { serverEnv: { ...env, SNAP_TIMEOUT_SEC: "2" }, worlds: ["snapt"], onLine: (l) => lines.push(l) });
-    const C = await scratchSequencer("snap-long", { serverEnv: { ...env, SNAP_TIMEOUT_SEC: "20" }, worlds: ["snapt"], portFrom: 9050 });
-    // [snap] lines are stdout's, read as they are written
+    const A = await scratchSequencer("shot-window", { serverEnv: { ...env, SCREENSHOT_TIMEOUT_SEC: "2" }, worlds: ["shotw"], onLine: (l) => lines.push(l) });
+    const C = await scratchSequencer("shot-long", { serverEnv: { ...env, SCREENSHOT_TIMEOUT_SEC: "20" }, worlds: ["shotw"], portFrom: 9050 });
+    // [screenshot] lines are stdout's, read as they are written
     const log = () => lines;
-    const logLine = async (from: number, pred: (l: string) => boolean, ms = 3000) => !!(await tryUntil("a [snap] line", () => log().slice(from).some(pred), { ms, step: 20 }));
+    const logLine = async (from: number, pred: (l: string) => boolean, ms = 3000) => !!(await tryUntil("a [screenshot] line", () => log().slice(from).some(pred), { ms, step: 20 }));
     const on = (s: { BASE: string }) => ({ origin: s.BASE, token: "" });
     /** A fake renderer leg: `reply(id)` decides each capture; `next()` resolves on the next capture it receives. */
     const fakeRenderer = async (s: { BASE: string }, id: string) => {
-      const { ws } = await connect(id, { spectate: true, renderer: true }, "snapt", on(s));
+      const { ws } = await connect(id, { spectate: true, renderer: true }, "shotw", on(s));
       const r = { ws, reply: (_id: string) => {}, waiters: [] as ((id: string) => void)[], next: () => new Promise<string>((res) => r.waiters.push(res)) };
       ws.addEventListener("message", (ev) => { const m = JSON.parse(String(ev.data)); if (m.type !== "capture") return; r.waiters.splice(0).forEach((w) => w(m.id)); r.reply(m.id); });
       return r;
@@ -233,36 +246,36 @@ console.log("broker (a scratch server with a capture donor, then scratch sequenc
     const reply = (ws: WebSocket, id: unknown, body: object) => ws.send(JSON.stringify({ type: "capture-result", id, ...body }));
 
     // past the default 12 s window: started first, checked last
-    await connect("target", {}, "snapt", on(C));
+    await connect("target", {}, "shotw", on(C));
     const slow = await fakeRenderer(C, "renderer-slow");
     slow.reply = (id) => setTimeout(() => reply(slow.ws, id, { dataUrl: PNG1 }), 13_000);
     const longT0 = performance.now();   // the monotonic clock: a wall-clock step isn't time waited
-    const longSnap = fetch(`${C.BASE}/snap?world=snapt&follow=target`).then(async (r) => ({ status: r.status, body: Buffer.from(await r.arrayBuffer()), ms: performance.now() - longT0 }));
+    const longShot = fetch(`${C.BASE}/screenshot?world=shotw&follow=target`).then(async (r) => ({ status: r.status, body: Buffer.from(await r.arrayBuffer()), ms: performance.now() - longT0 }));
 
-    await connect("target", {}, "snapt", on(A));
+    await connect("target", {}, "shotw", on(A));
     const renderer = await fakeRenderer(A, "renderer-fake");
-    const bystander = (await connect("retina-bystander", { spectate: true }, "snapt", on(A))).ws;
-    // the broker's per-renderer cooldown (2 s), stamped at dispatch: space each snap past it, or it waits (429 once the
+    const bystander = (await connect("retina-bystander", { spectate: true }, "shotw", on(A))).ws;
+    // the broker's per-renderer cooldown (2 s), stamped at dispatch: space each screenshot past it, or it waits (429 once the
     // queue is full)
-    let lastSnap = 0;
-    const cooldown = () => pause(COOLDOWN, Math.max(0, lastSnap + 2100 - Date.now()));
-    const snap = async () => { await cooldown(); const r = await fetch(`${A.BASE}/snap?world=snapt&follow=target`); lastSnap = Date.now(); return r; };
+    let lastShot = 0;
+    const cooldown = () => pause(COOLDOWN, Math.max(0, lastShot + 2100 - Date.now()));
+    const shoot = async () => { await cooldown(); const r = await fetch(`${A.BASE}/screenshot?world=shotw&follow=target`); lastShot = Date.now(); return r; };
     // a connection logs one dropped reply per 10 s: a case that needs a line gets a fresh connection
     let freshN = 0;
-    const fresh = async (asRenderer: boolean) => (await connect(`fresh-${asRenderer ? "renderer" : "bystander"}-${++freshN}`, asRenderer ? { spectate: true, renderer: true } : { spectate: true }, "snapt", on(A))).ws;
+    const fresh = async (asRenderer: boolean) => (await connect(`fresh-${asRenderer ? "renderer" : "bystander"}-${++freshN}`, asRenderer ? { spectate: true, renderer: true } : { spectate: true }, "shotw", on(A))).ws;
 
-    // the reply table: what the renderer sends → the status, its body, and the one [snap] line it writes
+    // the reply table: what the renderer sends → the status, its body, and the one [screenshot] line it writes
     const later = (ms: number, body: object) => (id: string) => setTimeout(() => reply(renderer.ws, id, body), ms);
     const ROWS: { name: string; send: (id: string) => void; status: number; body?: (r: Response) => Promise<boolean>; line?: (l: string) => boolean }[] = [
       { name: "a reply inside the window → 200 PNG", send: later(300, { dataUrl: PNG1 }), status: 200, body: async (r) => r.headers.get("content-type") === "image/png" },
       { name: "a renderer's error reply → 503 with its text, logged on one escaped line", send: (id) => reply(renderer.ws, id, { error: "gpu lost\n[perm] forged by a renderer" }), status: 503,
-        body: async (r) => (await r.text()).startsWith("gpu lost"), line: (l) => l.includes("[snap]") && l.includes("renderer-fake") && l.includes("\\n[perm] forged") && l.includes("503") },
+        body: async (r) => (await r.text()).startsWith("gpu lost"), line: (l) => l.includes("[screenshot]") && l.includes("renderer-fake") && l.includes("\\n[perm] forged") && l.includes("503") },
       { name: "a reply that is not a PNG → 502, logged", send: (id) => reply(renderer.ws, id, { dataUrl: "data:image/png;base64,bm90IGEgcG5n" }), status: 502,
-        line: (l) => l.includes("[snap]") && l.includes("renderer-fake") && l.includes("no valid PNG") && l.includes("502") },
+        line: (l) => l.includes("[screenshot]") && l.includes("renderer-fake") && l.includes("no valid PNG") && l.includes("502") },
     ];
     for (const row of ROWS) {
       renderer.reply = row.send; const mark = log().length;
-      const r = await snap();
+      const r = await shoot();
       check(row.name, r.status === row.status && (!row.body || await row.body(r)) && (!row.line || await logLine(mark, row.line)) && !log().slice(mark).some((l) => l.startsWith("[perm]")), `${r.status} ${log().slice(mark).join(" | ")}`);
     }
     // after the window: 504 at ~2 s, a timeout line, and the late frame's drop line
@@ -270,25 +283,25 @@ console.log("broker (a scratch server with a capture donor, then scratch sequenc
     const lateId = renderer.next();
     let mark = log().length;
     await cooldown();
-    const t0 = performance.now(); const r = await snap(); const waited = performance.now() - t0;
+    const t0 = performance.now(); const r = await shoot(); const waited = performance.now() - t0;
     check("a reply after the window → 504, answered at ~2 s, not 12 s", r.status === 504 && waited >= 1800 && waited < 10_000, `${r.status} after ${waited} ms`);
-    check("…the timeout is logged with the snap, follow and renderer", await logLine(mark, (l) => l.includes("[snap]") && l.includes(`follow="target"`) && l.includes("renderer-fake") && l.includes("in 2s")));
+    check("…the timeout is logged with the screenshot, follow and renderer", await logLine(mark, (l) => l.includes("[screenshot]") && l.includes(`follow="target"`) && l.includes("renderer-fake") && l.includes("in 2s")));
     reply(renderer.ws, await lateId, { dataUrl: PNG1 });
-    check("…and the late frame's drop is logged as expired/unknown", await logLine(mark, (l) => l.includes("[snap]") && l.includes("expired or unknown") && l.includes("renderer-fake")));
+    check("…and the late frame's drop is logged as expired/unknown", await logLine(mark, (l) => l.includes("[screenshot]") && l.includes("expired or unknown") && l.includes("renderer-fake")));
 
-    // a non-renderer's reply is dropped and the pending snap stays pending
+    // a non-renderer's reply is dropped and the pending screenshot stays pending
     renderer.reply = () => {};
     const seen = renderer.next();
-    const pendingSnap = snap();
-    const first = await Promise.race([seen.then((id) => ({ id })), pendingSnap.then(async (res) => ({ refused: `${res.status} ${await res.clone().text()}` }))]);
-    check("the held snap reached the renderer", "id" in first, "refused" in first ? `answered ${first.refused} before dispatch` : "");
+    const pendingShot = shoot();
+    const first = await Promise.race([seen.then((id) => ({ id })), pendingShot.then(async (res) => ({ refused: `${res.status} ${await res.clone().text()}` }))]);
+    check("the held screenshot reached the renderer", "id" in first, "refused" in first ? `answered ${first.refused} before dispatch` : "");
     if ("id" in first) {
       mark = log().length;
       reply(bystander, first.id, { dataUrl: PNG_BYSTANDER });
       check("a non-renderer's reply is logged and dropped", await logLine(mark, (l) => l.includes("not a renderer") && l.includes("retina-bystander")));
       reply(renderer.ws, first.id, { dataUrl: PNG1 });
-      const held = await pendingSnap;
-      check("…without consuming the pending snap (the renderer's frame answers it)", held.status === 200 && Buffer.from(await held.arrayBuffer()).equals(bytesOf(PNG1)), String(held.status));
+      const held = await pendingShot;
+      check("…without consuming the pending screenshot (the renderer's frame answers it)", held.status === 200 && Buffer.from(await held.arrayBuffer()).equals(bytesOf(PNG1)), String(held.status));
     }
     // drops are bounded per connection, a credential or not: after a burst, a fresh connection's line is the ordering marker
     for (const [who, flood, id] of [["retina-bystander", bystander, "spam"], ["renderer-claimed", (await fakeRenderer(A, "renderer-claimed")).ws, "flood"]] as const) {
@@ -317,14 +330,14 @@ console.log("broker (a scratch server with a capture donor, then scratch sequenc
       check(`${site}: ${name}`, got.some((l) => l.includes(site)) && seenIn(got) && !got.some((l) => l.startsWith("[perm]")) && got.every((l) => l.length < 400), got.join(" | ").slice(0, 300));
     }
 
-    const long = await longSnap;
-    check("a 13 s frame answers 200 under SNAP_TIMEOUT_SEC=20, past the default 12 s window, after ~13 s", long.status === 200 && long.body.equals(bytesOf(PNG1)) && long.ms >= 12_500, `${long.status} after ${long.ms} ms`);
+    const long = await longShot;
+    check("a 13 s frame answers 200 under SCREENSHOT_TIMEOUT_SEC=20, past the default 12 s window, after ~13 s", long.status === 200 && long.body.equals(bytesOf(PNG1)) && long.ms >= 12_500, `${long.status} after ${long.ms} ms`);
     await A.cleanup(); await C.cleanup();
     // (the values these fall back to, and the cap's own boundary, are read from config.ts in test/server/config-env-test.ts)
     for (const bad of ["300", "abc", "0", "-5"]) {
-      const B = await scratchSequencer("snap-config", { serverEnv: { ...env, SNAP_TIMEOUT_SEC: bad } });
-      const warned = !!(await tryUntil(`the SNAP_TIMEOUT_SEC=${bad} warning`, () => readSequencerLog(B.SCRATCH).includes(`SNAP_TIMEOUT_SEC=${JSON.stringify(bad)} is not valid — using 12`), { ms: 3000, step: 30 }));
-      check(`SNAP_TIMEOUT_SEC=${bad} falls back to 12 with a warning`, warned, readSequencerLog(B.SCRATCH).split("\n").filter((l) => l.includes("config")).join(" | "));
+      const B = await scratchSequencer("shot-config", { serverEnv: { ...env, SCREENSHOT_TIMEOUT_SEC: bad } });
+      const warned = !!(await tryUntil(`the SCREENSHOT_TIMEOUT_SEC=${bad} warning`, () => readSequencerLog(B.SCRATCH).includes(`SCREENSHOT_TIMEOUT_SEC=${JSON.stringify(bad)} is not valid — using 12`), { ms: 3000, step: 30 }));
+      check(`SCREENSHOT_TIMEOUT_SEC=${bad} falls back to 12 with a warning`, warned, readSequencerLog(B.SCRATCH).split("\n").filter((l) => l.includes("config")).join(" | "));
       await B.cleanup();
     }
   }
@@ -340,7 +353,7 @@ console.log("broker (a scratch server with a capture donor, then scratch sequenc
     const donor = await connect("unreal-player", { capture: cap });
     const observer = await connect("observer", { spectate: true });
     check("B1 a capture donor stays embodied", observer.messages[0].present.some((p: any) => p.id === "unreal-player"));
-    const url = origin + "/snap?world=screenshot-test&follow=screenshot-agent";
+    const url = origin + "/screenshot?world=screenshot-test&follow=screenshot-agent";
     const captures = () => donor.messages.filter((m) => m.type === "capture");
     const response = fetch(url, KEY); await until("a capture dispatched to the donor", () => captures().length === 1);
     const request = captures()[0];
@@ -367,7 +380,7 @@ console.log("broker (a scratch server with a capture donor, then scratch sequenc
     donor.send({ type: "capture-result", id: captures()[2].id, error: "the renderer is still loading this world — 1 model still loading (0 in); try again in a few seconds" });
     const refused = await refusing;
     check("B5 a renderer's refusal is 503 and retryable (Retry-After: 2)", refused.status === 503 && refused.headers.get("retry-after") === "2", `${refused.status} ${refused.headers.get("retry-after")}`);
-    const nobody = await fetch(origin + "/snap?world=screenshot-test&follow=nobody", KEY);
+    const nobody = await fetch(origin + "/screenshot?world=screenshot-test&follow=nobody", KEY);
     check("B6 a missing body is 404 and not retryable", nobody.status === 404 && nobody.headers.get("retry-after") === null, `${nobody.status} ${nobody.headers.get("retry-after")}`);
     // ?budget= bounds the ask: a donor that never answers is given up at ~1 s, not the 12 s frame window
     await pause(COOLDOWN, 2100);
@@ -394,7 +407,7 @@ console.log("broker (a scratch server with a capture donor, then scratch sequenc
     // THE SWEEP: a roamer that joins its lobby is sent at once to an agent's world with no roamer (an agent: an enrolment, §6a)
     await connect("sweep-agent", { agentToken: "sweep-agent-token" }, "sweep-build");
     const roamer = await connect("sweep-roamer", { renderer: true, roam: true }, "sweep-lobby");
-    // the timer sweep is 10 min away in this run (SNAP_SWEEP_EVERY_SEC), so only the join can have sent it
+    // the timer sweep is 10 min away in this run (SCREENSHOT_SWEEP_EVERY_SEC), so only the join can have sent it
     const swept = !!(await tryUntil("the roamer is swept to sweep-build", () => roamer.messages.some((m) => m.type === "renderer-travel" && m.world === "sweep-build"), { ms: 3000, step: 50 }));
     check("B12 a roamer joining is swept to the agent's world within 3 s", swept);
     const wlog = readFileSync(join(scratch, "worlds", "screenshot-test", "world.jsonl"), "utf8");
