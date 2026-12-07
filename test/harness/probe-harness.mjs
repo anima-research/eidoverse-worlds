@@ -9,7 +9,7 @@
 import { launchCdp } from './cdp-pw.mjs';
 import { suite } from '../gate/suite.ts';
 import { until, tryUntil, pause } from '../gate/wait.ts';
-import { GPU_LOST_WHY } from './gpu-noise.ts';
+import { GPU_LOST_WHY, lostVerdict, lostOptional } from './gpu-noise.ts';
 import { readFileSync, existsSync } from 'node:fs';
 import { join, extname } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -40,14 +40,16 @@ export { ownedWorld, proveOwned } from './owned-world.mjs';
 
 /** Uniform pass/fail counting with a nonzero exit: a probe that can't fail is a console.log, not a receipt.
  *  `lost(name, ok, extra, gone)`: a row a lost graphics device takes away (windows-latest's headless WebGPU drops the
- *  device ~0.4 s after boot). It is red as any row, unless it failed AND `gone()` (askGpuGone, gpu-noise.ts) says the
- *  page's own device is gone: then n/a, never a pass, and done() names how many. Never by OS: a live device's failure is red. */
+ *  device ~0.4 s after boot). It is red as any row, unless it failed AND `gone()` says so (lostVerdict, gpu-noise.ts):
+ *  `gone` names the row's missing precondition and asks the page (`async () => gpu === null && await askGpuGone(…)`).
+ *  Then n/a, never a pass, with an OPTIONAL line run.ts lists, and done() names how many. No OS test. */
 export function checker() {
   const S = suite('probe');
   let lostRows = 0;
   const lost = async (name, ok, extra, gone) => {
-    if (ok || !(await gone())) return S.check(name, ok, extra);
+    if ((await lostVerdict(ok, gone)) !== 'n/a') return S.check(name, ok, extra);
     lostRows++; S.na(name, `${GPU_LOST_WHY}: ${String(extra ?? '').slice(0, 200)}`);
+    console.log(lostOptional(process.argv[1] ?? 'probe', name, `${GPU_LOST_WHY}: ${String(extra ?? '').slice(0, 200)}`));
   };
   return { check: (name, ok, extra = '') => S.check(name, ok, extra), na: (name, why) => S.na(name, why), lost,
     done: (note = '') => S.done(`${lostRows ? ` (${lostRows} not checked: ${GPU_LOST_WHY})` : ''}${note}`) };

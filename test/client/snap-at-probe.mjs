@@ -72,10 +72,11 @@ try {
   const missing = await tryUntil('the broker answers an unknown thing (not busy)', async () => { const r = await fetch(`${world.origin}/snap?world=${W}&follow=agent&at=nope`, AUTH); return r.status === 429 ? null : r; }, { ms: 15000, step: 500 });
   clearInterval(keep);
   // the renderer page draws every /snap frame: on windows-latest its headless WebGPU device can go, and then no frame
-  // comes back (capture.js refuses: 'GPU lost'). A red row here is n/a only when the renderer page says its device is gone.
+  // comes back (capture.js refuses: 'GPU lost'). A red row here is n/a only when NO frame came back (-1) and the renderer
+  // page says its device is gone; a frame that came back without the crate is red as ever.
   const gone = () => askGpuGone((x) => pg.evaluate(x));
-  await lost('screenshot at: the crate puts the red crate in the middle third of the frame', at > 0.25, `red=${at}${atWhy}`, gone);
-  await lost('control: the first-person snap, of the same loaded crate, does not see it behind the agent', at > 0.25 && first >= 0 && first < 0.02, `red=${first}`, gone);
+  await lost('screenshot at: the crate puts the red crate in the middle third of the frame', at > 0.25, `red=${at}${atWhy}`, async () => at < 0 && await gone());
+  await lost('control: the first-person snap, of the same loaded crate, does not see it behind the agent', at > 0.25 && first >= 0 && first < 0.02, `red=${first}`, async () => (at < 0 || first < 0) && await gone());
   const said = !missing || missing.ok ? '' : await missing.text();
   check('an unknown thing is a clear refusal, not a picture of nothing', !!missing && !missing.ok && /not a placed thing/.test(said), `${missing?.status} ${said.slice(0, 120)}`);
 } finally {

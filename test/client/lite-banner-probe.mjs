@@ -9,7 +9,7 @@ import { join } from 'node:path';
 import { launchBrowser, ownedWorld } from '../harness/probe-harness.mjs';
 import { helloOf } from '../../shared/protocol/hello.js';
 import { tryUntil } from '../gate/wait.ts';
-import { askGpuGone, beyondGpuNoise, TAB_GPU_LOST_EXPR, GPU_LOST_WHY } from '../harness/gpu-noise.ts';
+import { askGpuGone, beyondGpuNoise, lostOptional, TAB_GPU_LOST_EXPR, GPU_LOST_WHY } from '../harness/gpu-noise.ts';
 const world = await ownedWorld({ live: process.argv[2] || null, worlds: ['busy'] });   // the server founds nothing on join (H3)
 const O = world.origin, K = encodeURIComponent(world.key);
 const SHOT = process.env.SHOT ?? join(tmpdir(), 'lite-banner.png');
@@ -18,12 +18,16 @@ let fail = 0, nas = 0; const ok = (n, c, d = '') => { if (!c) fail++; console.lo
 // list) gpulost.js then reloads the page, which starts its state over. A row that loss takes away is n/a, never a pass,
 // and only when the TAB says a loss happened in it (TAB_GPU_LOST_EXPR: gone now, or a loss recorded before a reload).
 const tabLost = (p) => askGpuGone((x) => p.evaluate(x), TAB_GPU_LOST_EXPR);
-const na = (n, why) => { nas++; console.log(`  – n/a ${n} — ${why}`); };
+const na = (n, why) => { nas++; console.log(`  – n/a ${n} — ${why}`); console.log(lostOptional(process.argv[1] ?? 'lite-banner-probe', n, why)); };   // the gate's OPTIONAL line, as render-real's row()
 // the page errors that count: the headless GPU noise is dropped only once the tab lost its device (gpu-noise.ts)
 const realErrs = async (p, errs) => { const { real, gpuGone, dropped } = await beyondGpuNoise(errs, (x) => p.evaluate(x), TAB_GPU_LOST_EXPR); return { real, d: JSON.stringify({ gpuGone, dropped, real: real.slice(0, 3) }).slice(0, 300) }; };
 // Windows: windows-latest gives a page no WebGL 2, so the full client boots on WebGPU there (#447 moves this into launchBrowser)
 const { browser: b } = await launchBrowser({ args: process.platform === 'win32' ? ['--enable-unsafe-webgpu'] : [] });
 // two painted frames: a layout that follows a resize or a ResizeObserver has run
+// a screenshot is not a row: capped at 10 s, because CDP's capture never returns on a page whose GL context was just lost
+// (a forced loss on Linux hung the probe here for good, 12-07)
+const shoot = (p, o) => Promise.race([p.screenshot(o).then(() => true, () => false), new Promise((r) => setTimeout(() => r(false), 10000))])
+  .then((done) => { if (!done) console.log(`  · no screenshot ${o.path} (capture did not return in 10 s)`); });
 const frames = (p) => p.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
 try {
   // chat lines sent before the phone joins: the server replays none (server.ts recentChat: []), so the card's place is a layout fact, not a replay survivor
@@ -77,7 +81,7 @@ try {
   ok('layout: the ∃ lives in the top bar, clear of the chat compose row', L.dockInBar && L.dockClearOfCompose);
   ok('layout: the chat is edge to edge — full width, to the bottom, square corners, no dead gap', L.chatBelowCard && L.chatToBottom && L.chatFullWidth && L.square && L.gap <= 16, JSON.stringify(L));
   ok('layout: the card spans the column; the ∃ shows', L.cardFullWidth && L.hudVisible);
-  await p.screenshot({ path: SHOT.replace('.png', '-phone.png') });
+  await shoot(p, { path: SHOT.replace('.png', '-phone.png') });
   // Enter on a FOCUSED cancel button cancels, not confirms (review #212) — checked here via the ∃ menu later; first the ∃
   ok('tapping the ∃ lands in the full world, address clean (no ?lite)', await landedAfter(p, false, () => p.locator('#hud').click()), p.url());
   // THE LOOP the review found: that full boot dies (OOM). The next visit to the SAME address must land in lite, once.
@@ -117,10 +121,10 @@ try {
     const sent = await p.waitForFunction(() => [...document.querySelectorAll('#chatlog .line')].some((l) => /one\s*more\s*more/.test(l.textContent)), null, { timeout: 8000 }).then(() => true, () => false);
     ok('compose: the multi-line message arrived in the log', sent);
     ok('compose: …and keeps its line breaks in the log', await p.evaluate(() => { const l = [...document.querySelectorAll('#chatlog .line')].find((x) => /one/.test(x.textContent) && /more/.test(x.textContent)); const b = l?.querySelector('.body'); return !!b && getComputedStyle(b).whiteSpace === 'pre-line' && b.getBoundingClientRect().height > parseFloat(getComputedStyle(b).lineHeight) * 10; }));
-    await p.screenshot({ path: SHOT.replace('.png', '-compose.png') });
+    await shoot(p, { path: SHOT.replace('.png', '-compose.png') });
     await box.click();
     for (let i = 0; i < 4; i++) { await box.pressSequentially('typing a longer message to show the box growing '); }
-    await p.screenshot({ path: SHOT.replace('.png', '-compose-grow.png') });
+    await shoot(p, { path: SHOT.replace('.png', '-compose-grow.png') });
     await box.fill('');
     ok('…the ∃ goes full and remembers it (ew-lite=0), address clean', await landedAfter(p, false, () => p.locator('#hud').click()) && await p.evaluate(() => localStorage.getItem('ew-lite') === '0'));
     await p.goto(`${O}/?world=busy&name=freshphone&key=${K}`);
@@ -139,11 +143,11 @@ try {
         card: Math.round(card.width), chat: Math.round(chat.width), centred: Math.abs((chat.left + chat.right) / 2 - innerWidth / 2) <= 2 && Math.abs((card.left + card.right) / 2 - innerWidth / 2) <= 2 }; });
     ok('wide desktop: action tiles stay ≤ 52 px and pack against the ∃', W.tileMax <= 52 && W.packed, JSON.stringify(W));
     ok('wide desktop: the card and the chat keep to a centred column ≤ 720 px', W.card <= 720 && W.chat <= 720 && W.centred, JSON.stringify(W));
-    await p.screenshot({ path: SHOT.replace('.png', '-wide.png') });
+    await shoot(p, { path: SHOT.replace('.png', '-wide.png') });
     await p.setViewportSize({ width: 1100, height: 700 });
   }
   ok('someone who ASKED for lite (a desktop link) gets the card too, naming the way back', r.lite === true && r.why === 'url' && /This link opens the lite client/.test(r.banner ?? '') && /Click the \u2203 Eidoverse logo/.test(r.banner ?? '') /* a mouse clicks */, JSON.stringify(r));
-  await p.screenshot({ path: SHOT });
+  await shoot(p, { path: SHOT });
   ok('the ∃ lands in the full world from a ?lite=1 link too (the link param dropped)', await landedAfter(p, false, () => p.locator('#hud').click()), p.url()); await ctx.close();
 
   ({ p, ctx, r, errs } = await run('dismiss', '', true));
@@ -171,7 +175,7 @@ try {
       if (missed && await tabLost(p)) na('…which offers the lite client as a button', `${GPU_LOST_WHY}: its reload took the pill before the click (${missed.message.slice(0, 120)})`);
       else if (missed) throw missed;
       else ok('…which offers the lite client as a button', await p.evaluate(() => [...document.querySelectorAll('#stpop button')].some(b => /lite client/.test(b.textContent))));
-      await p.screenshot({ path: SHOT.replace('.png', '-desktop-retry.png') });
+      await shoot(p, { path: SHOT.replace('.png', '-desktop-retry.png') });
     }
     // the ∃ menu offers the light version, behind a centred confirmation (owner, 10-01)
     await p.keyboard.press('Escape'); await tryUntil('the pill popover folds', () => p.evaluate(() => document.getElementById('stpop')?.hidden !== false), { ms: 3000 });
