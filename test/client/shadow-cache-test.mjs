@@ -455,18 +455,13 @@ if (CASE) {
     rig.releaseCaster('by-far'); world.remove(g); rig.releaseLight('far:lamp'); settle(); }
 
   console.log('OUT OF VIEW');
-  { rig.requestLight('room:behind', { authored: true, intensity: 20, range: 3, shadows: true, pos: [0, 1, 8] });   // 8 m behind the eye
+  { // a snapshot or the XR mirror draws from another pose with no frame between (render-real LS5 is the pixel row)
+    rig.requestLight('room:behind', { authored: true, intensity: 20, range: 3, shadows: true, pos: [0, 1, 8] });   // 8 m behind the eye
     settle();
     const k = 'room:behind', near = box([0.3, 0.25, 8]); frames(2);
-    check('M10 (setup) the lamp behind the viewer holds a casting slot', slotOf(k) >= 0 && slotOf(k) < 4, slotOf(k));
     near.position.x += 0.2;
-    const o0 = cache(k)?.outOfView ?? 0;
-    const [n] = over([k], () => frames(10));
-    check('M10b a caster moves by a lamp whose whole range is behind the viewer: no redraw, it waits dirty', n === 0 && cache(k).stale === true && cache(k).outOfView > o0, cache(k));
-    camera.rotation.y = Math.PI; camera.updateMatrixWorld(true);
-    const [n2] = over([k], () => frame());
-    check('M10c the viewer turns round: it redraws that frame', n2 === 1 && cache(k).stale === false, cache(k));
-    camera.rotation.y = 0; camera.updateMatrixWorld(true);
+    const [n] = over([k], () => frame());
+    check('M10 a caster moves by a lamp whose whole range is behind the viewer: it redraws that frame all the same', slotOf(k) >= 0 && slotOf(k) < 4 && n === 1 && cache(k).stale === false, { slot: slotOf(k), n, c: cache(k) });
     world.remove(near); rig.releaseLight(k); settle(); }
 
   console.log('A CASTING SPOT IS CACHED TOO');

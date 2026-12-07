@@ -13,7 +13,7 @@ export const shadowUpdateBudget = () => _shadowBudget;
 let _cl = [], _sc = [], _holderOf = () => null, _castsNow = () => false, _skip = null;
 const newRecord = () => ({
   drawn: null, drawnMarks: [], cur: [], marks: [], force: 'first', staleSince: -1, reason: null, deforming: false,
-  pending: false, handoffs: 0, draws: 0, deferred: 0, outOfView: 0, times: [], deferTimes: [],
+  pending: false, handoffs: 0, draws: 0, deferred: 0, times: [], deferTimes: [],
 });
 const _cachedLights = new Set();
 export const isCached = (l) => _cachedLights.has(l);
@@ -25,7 +25,7 @@ export function holdShadowCache(on) {
   if (--_cacheHold === 0) for (const c of _sc) c.force ??= 'release';
 }
 
-const _ckP = new THREE.Vector3(), _ckS = new THREE.Sphere(), _ckV = new THREE.Frustum(), _ckM = new THREE.Matrix4();
+const _ckS = new THREE.Sphere();
 let _lightP = [], _lightR = [];
 const _ckT = new THREE.Vector3();
 const _onK = [];
@@ -119,8 +119,7 @@ function shadowCacheCheck(cam) {
     mark(c, 'layers'); c.cur.push(_seenMask, pl.shadow.camera.layers.mask);
   }
   if (scene.children) visitCasters(scene);
-  const view = cam?.projectionMatrix && cam.matrixWorldInverse;
-  if (view) _ckV.setFromProjectionMatrix(_ckM.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse), cam.coordinateSystem, cam.reversedDepth);
+  // a dirty map is never left for being out of this camera's view: captures draw from other poses (render-real LS5)
   let used = 0, nDirty = 0;
   for (let i = 0; i < _nOn; i++) {
     const k = _onK[i], pl = _cl[k], c = _sc[k];
@@ -129,7 +128,6 @@ function shadowCacheCheck(cam) {
     if (!reason) { c.staleSince = -1; continue; }
     c.reason = reason;
     if (c.staleSince < 0) c.staleSince = _cacheFrame;
-    if (view && !_ckV.intersectsSphere(_ckS.set(_lightP[k], _lightR[k]))) { c.outOfView++; continue; }
     _dirtyK[nDirty++] = k;
   }
   const order = _dirtyK.slice(0, nDirty).sort((a, b) => _sc[a].staleSince - _sc[b].staleSince || a - b);
@@ -155,5 +153,5 @@ export function initShadowCache({ lights, holderOf, castsNow, skip }) {
   };
 }
 export const cacheRow = (j) => { const c = _sc[j]; return { handoffs: c.handoffs, redraws1s: c.times.length, draws: c.draws, deferred: c.deferred,
-  deferred1s: c.deferTimes.length, outOfView: c.outOfView, reason: c.reason, stale: c.staleSince >= 0, deforming: c.deforming }; };
+  deferred1s: c.deferTimes.length, reason: c.reason, stale: c.staleSince >= 0, deforming: c.deforming }; };
 export const cacheState = () => ({ on: SHADOW_CACHE, budget: _shadowBudget, held: _cacheHold });
