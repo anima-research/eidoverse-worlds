@@ -6,7 +6,7 @@
 // What it pins: no environment is today's look on both paths (exposure 1, or the basic sky's dusk factor; fog 0.018; the
 // world's ambient light at 0, every other light as before); each field reaches the renderer; the ambient is Godot's mix,
 // the sky's share scaling the hemisphere AFTER the detailed sky's per-frame rewrite and not compounding; the old
-// sky.exposure / sky.fog are not read (no hosted world runs v4); a change re-tunes without rebuilding the sky; a
+// sky.exposure / sky.fog are not read (no hosted world runs the current protocol); a change re-tunes without rebuilding the sky; a
 // preview stands in until the world's own arrives. The door's half is shape-render's EN rows.
 // The rows that turn red, and the line of the product that turns them (scratch mutants: ~/eido/scratch/environment/):
 //   · exposure read from sky args (a.exposure) again                   → EV7
@@ -187,7 +187,7 @@ try {
     const share0 = await at(base, { ambientLightColor: COL, ambientLightSkyContribution: 0 });
     check(`EV6 ${system}: …with the share 0, a flat colour stands in (energy absent = 1, Godot's) and the hemisphere is dark`, near(share0.amb, 1) && share0.hemi === 0, share0);
     const old = await at({ ...base, exposure: 0.5, fog: 3 }, null);
-    check(`EV7 ${system}: a stored sky.exposure or sky.fog is not read (no hosted world runs v4: the move carries no old-name read)`, near(old.exp, none.exp) && near(old.fog, 0.018), old);
+    check(`EV7 ${system}: a stored sky.exposure or sky.fog is not read (no hosted world runs the current protocol: the move carries no old-name read)`, near(old.exp, none.exp) && near(old.fog, 0.018), old);
   }
 
   HEMI_REWRITE = 0;
