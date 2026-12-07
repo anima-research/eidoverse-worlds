@@ -8,7 +8,6 @@ import { setMyAvatarPath, wireAvatarSwitch } from '../edit/catalog.js';
 import { toast } from '../ui/ui.js';
 import { net } from '../net.js';
 import { loadBodyPrefs, saveBodyPrefs } from '../../../shared/bodyscale.js';
-import { applyOwnBodyShadow } from '../render/materials.js';
 import { warmDepth, warmLit } from '../render/warmqueue.js';
 
 const want = CONFIG.params.get('avatar') || localStorage.getItem('ew-avatar-name') || 'claude';
@@ -78,9 +77,7 @@ function applyMyBodyPrefs(av) {
   const p = myBodyPrefs();
   av.setUserScale?.(p.scale);
   av.setPlateY?.(p.plateY);
-  applyOwnBodyShadow(av, { warm: warmDepth, lit: warmLit, still: () => me === av }).catch((e) => report('my shadow', e));
 }
-bus.on('my-shadow', () => { if (me) applyMyBodyPrefs(me); });
 /** Profile › Avatar writes here: { scale?, plateY? } for the body you have on, saved and worn at once. `name` is for a
  *  write that outlived its body (bodies.js's rest-timer save after a switch): saved under it, worn only if still on. */
 export function setMyBodyPref(patch, name = getMyAvatarName()) {

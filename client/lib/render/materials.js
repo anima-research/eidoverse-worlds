@@ -243,29 +243,6 @@ export function setBodyShadows(root, on = true) {
   return n;
 }
 
-export const myShadowPref = () => settings.get('shadows.ownBody');
-settings.subscribe('shadows.ownBody', (on) => bus.emit('my-shadow', on));
-/** Decide and apply the own body's shadows: the pref or its lamp. Before a flip on, `lit(label, getMeshes)` warms
- *  the lit+shadow pipelines and `warm(label, getMeshes)` the depth pass, both off the frame. `pref` may be a getter:
- *  the decision is re-read after the warms; `still()` says whether the body is still the one worn. */
-export async function applyOwnBodyShadow(av, { pref = myShadowPref, warm = null, lit = null, still = () => true } = {}) {
-  const root = av?.vrm?.scene;
-  if (!root?.traverse) return false;
-  const read = () => (typeof pref === 'function' ? !!pref() : !!pref) || !!av._lamps?.length;
-  if (read() && !av._bodyWarm && (warm || lit)) {
-    const meshes = [];
-    root.traverse((o) => { if (o.isMesh && !BODY_NO_CAST.test(o.name || '')) meshes.push(o); });
-    let ran = false;
-    const get = () => { if (!still()) return []; ran = true; return meshes; };
-    if (lit) await lit('lit me', get);
-    if (warm) await warm('depth me', get);
-    if (ran) av._bodyWarm = true;
-    if (!still()) return false;
-  }
-  const want = read();
-  setBodyShadows(root, want);
-  return want;
-}
 
 /** Pass a whole object through the factory: marks every mesh so the toolkit's sweeps skip it, applies the
  *  shadow-receiving policy for its kind, and wraps every material. Idempotent; call before the first compile. */

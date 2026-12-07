@@ -124,4 +124,42 @@ console.log('\nLAMP LIFECYCLE -- the rig\'s own contract');
   releaseOwner('probe');
 }
 
+console.log('\nBODIES MEET THE GROUND AS THINGS DO -- a caster in the one budget; the blob only without a real shadow (R 12-07)');
+{ const { settings } = await import('../../client/lib/settings.js');
+  const { casterCasting, setCasterBudget } = await import('../../client/lib/render/lightrig.js');
+  const { casterDebug } = await import('../../client/lib/render/casters.js');
+  const { camera } = await import('../stubs/core-stub.mjs');
+  camera.position.set(0, 1.6, 4); camera.lookAt(0, 1, 0); camera.updateMatrixWorld(true);
+  const plainVrm = () => {
+    const scene = new THREE.Object3D();
+    for (const [name, h] of [['body_main', 1.7], ['wings', 1.2]]) {
+      const m = new THREE.Mesh(new THREE.BoxGeometry(0.5, h, 0.3), new THREE.MeshStandardMaterial());
+      m.name = name; m.position.y = h / 2; scene.add(m);
+    }
+    return { scene, humanoid: { getNormalizedBoneNode: () => null }, springBoneManager: { joints: [], reset() {}, setInitState() {} }, expressionManager: null, update() {} };
+  };
+  let t = performance.now() + 10000;
+  const passes = async (n = 8) => { for (let i = 0; i < n; i++) { t += 400; updateRig(t); await new Promise((r) => setTimeout(r, 5)); } };
+  const av = new Avatar('walker', plainVrm(), {});
+  const mesh = (n) => { let f = null; av.vrm.scene.traverse((o) => { if (o.name === n) f = o; }); return f; };
+  const blob = async () => { av.update(1 / 60, t); return av.shadow.visible; };
+  const row = () => casterDebug().casterList.find((c) => c.body && c.id.startsWith('body:walker'));
+  setCasterBudget(24); await passes();
+  check('G1 a body is a caster in the one budget: ranked, seated, its body casting and its wings not',
+    !!row() && casterCasting(av._casterId) && mesh('body_main').castShadow === true && mesh('wings').castShadow === false, { row: row(), main: mesh('body_main').castShadow, wings: mesh('wings').castShadow });
+  check('G2 a seated body draws no blob', (await blob()) === false);
+  setCasterBudget(0); await passes();
+  check('G3 a body the budget did not seat draws its blob', !casterCasting(av._casterId) && (await blob()) === true, { casting: casterCasting(av._casterId) });
+  setCasterBudget(24); settings.set('tier', 'low'); await passes();
+  check('G4 the low tier: bodies are not offered (shadows.groundCue blob), so the blob shows', settings.get('shadows.groundCue') === 'blob' && !casterCasting(av._casterId) && (await blob()) === true, { cue: settings.get('shadows.groundCue') });
+  settings.set('shadows.groundCue', 'real'); await passes();
+  const realAtLow = casterCasting(av._casterId) && (await blob()) === false;
+  settings.set('tier', null); settings.set('shadows.groundCue', 'blob'); await passes();
+  const blobAtMedium = !casterCasting(av._casterId) && (await blob()) === true;
+  check('G5 a body-shadow choice the viewer pinned wins over the tier: real at low casts, blob at medium does not', realAtLow && blobAtMedium, { realAtLow, blobAtMedium });
+  settings.set('shadows.groundCue', null);
+  av.dispose();
+  check('…and a disposed body leaves the budget', !casterDebug().casterList.some((c) => c.id.startsWith('body:walker')));
+}
+
 S.done();

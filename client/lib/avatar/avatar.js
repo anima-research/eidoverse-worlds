@@ -7,8 +7,8 @@ import { defsRegistry } from '../defs.js';
 import { bodyRuntimeFor, bodyDefFor, capEmissive } from './bodyruntime.js';
 import { measureChain, solveChain } from './reachbone.js';
 import { REACH_CHAINS } from '../../../shared/joints.js';
-import { attachLamps, releaseOwner, updateRequest, glowScale } from '../render/lightrig.js';
-import { setBodyShadows } from '../render/materials.js';
+import { attachLamps, releaseOwner, updateRequest, glowScale, registerCaster, releaseCaster, casterCasting, shadowsOn } from '../render/lightrig.js';
+import { setBodyShadows, BODY_NO_CAST } from '../render/materials.js';
 import { BREATH } from '../../../shared/breath.js';
 import {
   loadVRM, clipFor, vrmaBytes, loadTrack, loadDone,
@@ -114,9 +114,17 @@ export class Avatar {
       try { this._lamps = attachLamps(vrm.scene, this._lampOwner, { shadows: true }) ?? []; }
       catch { }
     }
+    // A body meets the ground as things do: a lamp-wearer casts always (its lamp's own shadow); every other body is a
+    // caster in the one budget (casters.js), ranked with the things around it. Its blob stands in only while it casts
+    // no real shadow (R 12-07: retire the circle; Godot and EEVEE ground characters with the same shadow maps).
+    this._casterId = null;
     if (this._lamps.length) {
       try { setBodyShadows(vrm.scene, true); }
       catch { }
+    } else {
+      this._casterId = `${this._lampOwner}:caster`;
+      try { registerCaster(this._casterId, vrm.scene, { body: true, skip: BODY_NO_CAST }); }
+      catch { this._casterId = null; }
     }
 
     this.mixer = new THREE.AnimationMixer(vrm.scene);
@@ -1173,7 +1181,7 @@ export class Avatar {
       const k = THREE.MathUtils.clamp(1 - gap / 3, 0, 1);
       this.shadow.scale.setScalar((0.55 + 0.45 * k) * (this.userScale ?? 1));
       this.shadow.material.opacity = k * k;
-      this.shadow.visible = k > 0.02;
+      this.shadow.visible = k > 0.02 && !this.castsRealShadow();
     }
 
     BC('av:plates');
@@ -1181,10 +1189,16 @@ export class Avatar {
     this.plate.update(dt, now);
   }
 
+  /** Whether this body throws a real shadow now: its lamp's, or a seat in the caster budget, with shadows on. */
+  castsRealShadow() {
+    return shadowsOn() && (this._lamps.length > 0 || (!!this._casterId && casterCasting(this._casterId)));
+  }
+
   dispose() {
     if (this._disposed) return;
     this._disposed = true;
     releaseOwner(this._lampOwner);
+    if (this._casterId) releaseCaster(this._casterId);
     for (const { m, base } of this._lampMats ?? []) m.emissiveIntensity = base;
     scene.remove(this.root);
     scene.remove(this.gaze);

@@ -20,7 +20,6 @@ const MAIN: Record<string, { was: string; value: unknown }> = {
   "shadows.enabled": { was: "ew-shadows", value: true },               // lightrig.js: !== 'off'
   "shadows.sunResolution": { was: "ew-shadow-res", value: 2048 },      // lightrig.js: : 2048
   "shadows.casters": { was: "ew-shadow-casters", value: 24 },          // lightrig.js: : 24
-  "shadows.ownBody": { was: "ew-my-shadow", value: false },            // materials.js: === '1'
   "shadows.lampCount": { was: "ew-lamp-shadows", value: 1 },          // lightrig.js: one casting slot (the chain's LAMP_SHADOWS_DEFAULT)
   "particles.density": { was: "ew-particles", value: "full" },         // governor.js: 'auto' = every sprite
   "avatars.updateRate": { was: "ew-avatar-detail", value: "full" },    // governor.js: 'auto' = lodBias 1
@@ -54,7 +53,6 @@ console.log("OLD KEYS — each old spelling is read once into ew-settings and le
     ["shadows.enabled", "ew-shadows", "off", false],
     ["shadows.sunResolution", "ew-shadow-res", "4096", 4096],
     ["shadows.casters", "ew-shadow-casters", "48", 48],
-    ["shadows.ownBody", "ew-my-shadow", "1", true],
     ["shadows.lampCount", "ew-lamp-shadows", "4", 4],
     ["particles.density", "ew-particles", "med", "med"],
     ["avatars.updateRate", "ew-avatar-detail", "half", "half"],

@@ -31,12 +31,16 @@ function localBounds(obj, meshes) {
   return all.isEmpty() ? { centre: null, radius: SIZELESS_RADIUS } : { centre: all.center.clone(), radius: all.radius };
 }
 
-/** The models realizer registers every realized model here; retire releases. */
-export function registerCaster(id, obj) {
+/** The models realizer registers every realized model here; retire releases. A body (avatar.js) registers with
+ *  `body: true` and the meshes that may cast (`skip` names the rest): it is ranked like any thing, and offered only
+ *  while the viewer's shadows.groundCue is 'real' (else its blob stands in). */
+export function registerCaster(id, obj, { body = false, skip = null } = {}) {
   const meshes = [];
-  obj.traverse((o) => { if (o.isMesh) { o.castShadow = false; meshes.push(o); } });
-  casters.set(id, { id, obj, meshes, casting: false, warm: 'none', released: false, fade: 0, ...localBounds(obj, meshes) });
+  obj.traverse((o) => { if (o.isMesh && !(skip && skip.test(o.name || ''))) { o.castShadow = false; meshes.push(o); } });
+  casters.set(id, { id, obj, meshes, body, casting: false, warm: 'none', released: false, fade: 0, ...localBounds(obj, meshes) });
 }
+/** Whether the caster `id` casts now (its shadow drawn or fading in). */
+export const casterCasting = (id) => !!casters.get(id)?.casting;
 export function releaseCaster(id) {
   const c = casters.get(id);
   if (c) { c.released = true; fading.delete(c); }
@@ -104,6 +108,7 @@ export function casterPass(eye, lightsAt, nLights, inReach) {
       const r = placeOf(c);
       if (nLights && holdsALight(_at, r) && isGlowBody(c)) return { c, s: -1 };
       if (!c.meshes.some(surfaceCasts)) return { c, s: -1 };
+      if (c.body && settings.get('shadows.groundCue') !== 'real') return { c, s: -1 };
       return { c, s: inReach(_at, r, eye) ? (r * r) / Math.max(1e-4, _at.distanceToSquared(eye)) : 0 };
     })
     .sort((a, b) => b.s - a.s);
@@ -139,5 +144,5 @@ export function casterPass(eye, lightsAt, nLights, inReach) {
 export const casterDebug = () => ({
   casters: casters.size, casterBudget,
   casting: [...casters.values()].filter((c) => c.casting).length,
-  casterList: [...casters.values()].map((c) => ({ id: String(c.id).slice(0, 24), casting: c.casting, warm: c.warm, fade: +c.fade.toFixed(3), meshes: c.meshes.length })),
+  casterList: [...casters.values()].map((c) => ({ id: String(c.id).slice(0, 24), body: c.body, casting: c.casting, warm: c.warm, fade: +c.fade.toFixed(3), meshes: c.meshes.length })),
 });

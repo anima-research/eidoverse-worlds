@@ -7,7 +7,7 @@ import { initShadowCache, armShadowCache, isCached, cacheRow, cacheState } from 
 import { emitterGlow, casterPass, casterDebug, stepFades, releaseCaster } from './casters.js';
 
 export { shadowCacheOn, SHADOW_UPDATE_BUDGET, setShadowUpdateBudget, shadowUpdateBudget, holdShadowCache } from './shadowcache.js';
-export { registerCaster, releaseCaster, casterCount, getCasterCeiling, setCasterBudget,
+export { registerCaster, releaseCaster, casterCasting, casterCount, getCasterCeiling, setCasterBudget,
   getCasterBudget, FADE_MS, fadingCount } from './casters.js';
 
 const _slotsParam = Number(CONFIG.params.get('slots') ?? 8);

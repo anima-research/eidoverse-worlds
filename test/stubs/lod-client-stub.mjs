@@ -110,6 +110,7 @@ export const casters = new Map();
 export const casterLog = [];
 export const registerCaster = (id, obj) => { casters.set(id, obj); casterLog.push(['register', id]); };
 export const releaseCaster = (id) => { if (casters.has(id)) casterLog.push(['release', id]); casters.delete(id); };
+export const casterCasting = () => false;   // avatar.js: no body holds a caster seat here, so every body keeps its blob
 export const makeLight = () => new THREE_.Group();
 export const makeLightGizmo = (color) => { const m = new THREE_.Mesh(new THREE_.SphereGeometry(0.13), new THREE_.MeshBasicMaterial({ color })); m.userData.gizmo = true; return m; };
 /** the rig's request table as the realizer drives it (comp.light): key -> spec */
