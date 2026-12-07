@@ -314,7 +314,7 @@ export async function scratchBench(name: string, opts: ScratchOptions & { headed
   if (throttle > 1) await cdp.send("Emulation.setCPUThrottlingRate", { rate: throttle });
   // THE SKY GUARD, before any module reads localStorage: a cloudy sky bakes on the CPU in headless Chromium and has
   // frozen the host (out of memory). Every page this browser loads from here on starts clouds-off.
-  await cdp.send("Page.addScriptToEvaluateOnNewDocument", { source: "try { localStorage.setItem('ew-cloud-quality', 'off'); } catch {}" });
+  await cdp.send("Page.addScriptToEvaluateOnNewDocument", { source: "try { const d = JSON.parse(localStorage.getItem('ew-settings') || 'null') ?? { v: 1, set: {} }; d.set['sky.clouds'] = 'off'; localStorage.setItem('ew-settings', JSON.stringify(d)); } catch {}" });
   // THE GPU GUARD: headless Chrome can't present WebGPU, so it destroys the device ~1 s into every page. The client's
   // recovery (client/lib/render/gpulost.js) answers a browser-destroyed device with a reload, which would yank the page out
   // from under a probe mid-check. Seed one recent loss so the rule "a second loss inside 2 min doesn't reload" applies:

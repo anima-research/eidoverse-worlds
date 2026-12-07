@@ -10,7 +10,7 @@ try {
   const pg = await page();
   const errs = []; pg.on('pageerror', (e) => errs.push(String(e)));
   // THE SKY GUARD, before any module reads localStorage: a cloudy sky bakes on the CPU in headless Chromium
-  await pg.addInitScript(() => { try { localStorage.setItem('ew-cloud-quality', 'off'); } catch {} });
+  await pg.addInitScript(() => { try { const d = JSON.parse(localStorage.getItem('ew-settings') || 'null') ?? { v: 1, set: {} }; d.set['sky.clouds'] = 'off'; localStorage.setItem('ew-settings', JSON.stringify(d)); } catch {} });
   // the real catalog has no stale/deferred entries today — without these the ⚠ rule for them would pass on an
   // EMPTY measurement. Append synthetic entries (stale, deferred, pending, built, refused; not not-needed or unsupported) to the real response.
   const SYN = [

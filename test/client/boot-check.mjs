@@ -42,7 +42,7 @@ try {
   const pg = await page();
   // BOOT_CHECK_CLOUDS_OFF=1: the sky guard, before any module reads localStorage (sky.js): a cloudy sky bakes on the CPU
   // in headless Chromium and has frozen a small host
-  if (process.env.BOOT_CHECK_CLOUDS_OFF === '1') await pg.addInitScript(() => { try { localStorage.setItem('ew-cloud-quality', 'off'); } catch {} });
+  if (process.env.BOOT_CHECK_CLOUDS_OFF === '1') await pg.addInitScript(() => { try { const d = JSON.parse(localStorage.getItem('ew-settings') || 'null') ?? { v: 1, set: {} }; d.set['sky.clouds'] = 'off'; localStorage.setItem('ew-settings', JSON.stringify(d)); } catch {} });
   const errs = [], logs = [], bodyErrs = [];
   pg.on('pageerror', e => errs.push(e.message));
   pg.on('console', m => { const t = m.text(); if (/^\[boot\]|^\[body\]|^\[render\]/.test(t)) logs.push(t); if (/^avatar\b/.test(t)) bodyErrs.push(t); });

@@ -32,7 +32,7 @@ const { browser, close } = await launchBrowser();
 
 async function boot(ctxOpts, name) {
   const ctx = await browser.newContext(ctxOpts);
-  await ctx.addInitScript(() => { try { localStorage.setItem('ew-cloud-quality', 'off'); } catch {} });
+  await ctx.addInitScript(() => { try { const d = JSON.parse(localStorage.getItem('ew-settings') || 'null') ?? { v: 1, set: {} }; d.set['sky.clouds'] = 'off'; localStorage.setItem('ew-settings', JSON.stringify(d)); } catch {} });
   const pg = await ctx.newPage();
   const errs = [];
   pg.on('pageerror', (e) => errs.push(e.message));

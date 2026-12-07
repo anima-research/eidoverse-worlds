@@ -1,7 +1,8 @@
 import { scene, ground, grid, axisLines } from './core.js';
 import { bus } from './base.js';
 import { retireField } from './vegetation/flora_field.js';
-import { makeGrassQuality, GRASS_QUALITY } from './vegetation/grass_quality.js';
+import { makeGrassQuality } from './vegetation/grass_quality.js';
+import { settings } from './settings.js';
 
 let current = null;
 let floorY = 0;
@@ -86,7 +87,7 @@ export const hasGrass = () => currentGrass !== null;
 /** The live field object (grassdiag.js). */
 export const getGrassField = () => currentGrass;
 
-const budget = makeGrassQuality(globalThis.localStorage);
+const budget = makeGrassQuality(() => settings.get('grass.density'));
 
 function applyGrassBudget() {
   const eff = budget.effective();
@@ -142,12 +143,7 @@ export function grassTiles() {
   return { field: true, strokes };
 }
 
-export function setGrassQuality(q) {
-  const applied = budget.setQuality(q);
-  applyGrassBudget();
-  return applied;
-}
+settings.subscribe('grass.density', applyGrassBudget);
 export const getGrassQuality = () => budget.quality;
 /** the governor's uncapped session dial, for inspection */
 export const getGrassShed = () => budget.shed;
-export { GRASS_QUALITY };

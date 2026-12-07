@@ -43,7 +43,7 @@ function peer(id, pose) {
 try {
   const L = await launchBrowser(); browser = L.browser;
   const pg = await L.page();
-  await pg.addInitScript(() => { if (window.__probeInit) return; window.__probeInit = true; try { localStorage.setItem('ew-cloud-quality', 'off'); } catch {} });   // THE SKY GUARD
+  await pg.addInitScript(() => { if (window.__probeInit) return; window.__probeInit = true; try { const d = JSON.parse(localStorage.getItem('ew-settings') || 'null') ?? { v: 1, set: {} }; d.set['sky.clouds'] = 'off'; localStorage.setItem('ew-settings', JSON.stringify(d)); } catch {} });   // THE SKY GUARD
   await iwerInit(pg);
   pg.on('pageerror', (e) => errs.push(String(e)));
   pg.on('console', (m) => { if (m.type() === 'error') conErrs.push(m.text().slice(0, 200)); });

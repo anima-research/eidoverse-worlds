@@ -372,7 +372,7 @@ export const SUITES: [string, string, number][] = [ // name, file, tail lines to
   ["skywatch", "shared/skywatch-test.ts", 1], // the ambient sky percept: one event per meaningful boundary, deduped; look()'s effectiveClock names who set the sky (#65)
   ["grant-command", "client/grant-command-test.ts", 1], // /grant keeps exceptions and the end date unless it changes them
   ["environment-realizer", "client/environment-realizer-test.ts", 1], // water on the flat floor; a rejoin clears gone terrain and grass
-  ["grass-quality", "client/grass-quality-test.ts", 1], // the resident's local grass cap (#60): density, the governor's shed, one applied report the grass⚙ row reads
+  ["grass-quality", "client/grass-quality-test.ts", 1], // the resident's local grass cap (#60): density, the governor's shed, one applied report the ground panel reads
   ["terrainshape", "shared/terrainshape-test.ts", 1], // placed features and heightmaps over the terrain noise (shared/terrainshape.js)
   ["flora", "client/flora-test.ts", 1], // the grass verb's translation and a field's retirement (every hook drained)
   ["grant-until", "client/grant-until-test.ts", 1], // a timed grant's end is a whole millisecond (the authority refuses a fractional one)

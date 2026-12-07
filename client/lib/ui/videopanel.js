@@ -2,7 +2,6 @@ import { makeSection, flashHint } from './ui.js';
 import { settings, SETTINGS } from '../settings.js';
 import { backendName, WEBGPU_XR, WEBGPU_POSSIBLE, headsetSeenRecently } from '../core.js';
 import { CONFIG, bus } from '../base.js';
-import { FOLIAGE_MODES, getFoliageMode, setFoliageMode } from '../vegetation/foliage.js';
 import { registerXRPanel } from '../xr/xrpanels.js';
 import { allowUntrusted, setAllowUntrusted, UNTRUSTED_WORDS } from '../mediaprefs.js';
 import { initConsentPanel } from './consentpanel.js';
@@ -34,7 +33,8 @@ function needsReload(row, override) {
   if (row.querySelector('.reload')) return;
   const b = document.createElement('button');
   b.className = 'reload'; b.textContent = 'reload';
-  b.title = `this setting applies when the renderer is built — reload now to apply it (a ${override} in the address overrides it)`;
+  b.title = override ? `this setting applies when the renderer is built — reload now to apply it (a ${override} in the address overrides it)`
+    : 'this setting applies on the next load — reload now to apply it';
   b.style.padding = '2px 7px';
   b.onclick = () => location.reload();
   const ctl = row.querySelector('.ctl');
@@ -46,6 +46,7 @@ const SHOW = {
   'render.scale': (v) => `${Math.round(v * 100)}%`,
   'shadows.sunResolution': (v) => `${v}²`,
   'shadows.casters': (v) => `${v} nearest`,
+  'models.detail': (v) => ({ eco: 'eco (reduce sooner)', balanced: 'balanced', full: 'full detail' })[v],
 };
 const RELOAD_PARAM = { 'render.backend': '?webgl=1 or ?webgpu=1', 'render.msaa': '?msaa=' };
 const show = (id, v) => (SHOW[id] ?? String)(v);
@@ -65,6 +66,28 @@ function choose(id, v) {
   if (v === 'auto') return settings.set(id, null);
   return settings.set(id, r.values.find((x) => String(x) === String(v)));
 }
+const notes = {};
+bus.on('settings:note', ({ id, text }) => { notes[id] = text; });
+let inXR = false, cloudCap = null;
+bus.on('xr:state', (on) => { inXR = !!on; });
+bus.on('cloud-cap', (cap) => { cloudCap = cap ?? null; });
+function decorateClouds(row) {
+  const note = document.createElement('div');
+  note.className = 'cloud-cap-note';
+  note.style.cssText = 'font-size:10px;color:var(--dim);padding:0 2px 4px;line-height:1.35';
+  note.hidden = true;
+  row.after(note);
+  const sync = () => {
+    const high = row.querySelector('option[value=high]');
+    if (high && high.disabled !== inXR) high.disabled = inXR;
+    const text = inXR && cloudCap ? 'In VR your clouds run at medium (baked). High clouds march every pixel for each eye, which halves a headset’s frame rate; your high setting comes back when you leave VR.' : '';
+    if (note.textContent !== text) note.textContent = text;
+    note.hidden = !text;
+  };
+  bus.on('xr:state', sync);
+  bus.on('cloud-cap', sync);
+  sync();
+}
 const said = (id, v) => (SETTINGS[id].type === 'bool' ? (v ? 'on' : 'off') : v === 'auto' ? 'auto' : show(id, SETTINGS[id].values.find((x) => String(x) === String(v))));
 
 function videoFields() {
@@ -74,14 +97,10 @@ function videoFields() {
     return { t: 'list', label: r.label,
       rows: choices(id).map(([v, text]) => ({ id: v, label: text, active: v === cur, actions: v === cur ? [] : [{ k: id, label: 'use' }] })) };
   });
-  const foliage = { t: 'list', label: 'textured transparency', rows: FOLIAGE_MODES.map((v) => ({ id: v, label: v, active: v === getFoliageMode(),
-    actions: v === getFoliageMode() ? [] : [{ k: 'foliage', label: 'use' }] })) };
-  fields.splice(fields.findIndex((f) => f.label === SETTINGS['particles.density'].label) + 1, 0, foliage);
   return [...fields, { t: 'check', k: 'untrusted', label: UNTRUSTED_WORDS.label.toLowerCase(), value: allowUntrusted(), hint: UNTRUSTED_WORDS.hint }];
 }
 function videoDispatch(k, v) {
   if (k === 'untrusted') setAllowUntrusted(!!v);
-  else if (k === 'foliage') setFoliageMode(v);
   else if (Object.hasOwn(SETTINGS, k)) choose(k, v);
   else return;
   bus.emit('xr:repaint');
@@ -120,7 +139,8 @@ function settingRow(id, r) {
       else row.querySelector('.reload')?.remove();
     }
     if (id === 'render.backend') backendWarning(row, v);
-    flashHint(`${r.label}: ${said(id, v)}`);
+    flashHint(`${r.label}: ${said(id, v)}${notes[id] ? ` — ${notes[id]}` : ''}`);
+    delete notes[id];
   };
   if (r.type === 'bool') {
     const row = checkRow(r.label, hint, checked(id), (on, el) => { choose(id, on); after(on, el); });
@@ -149,10 +169,7 @@ export function initVideoPanel() {
         settings.subscribe(r.showIf, () => { row.hidden = !visible(r); });
       }
       body.appendChild(row);
-      if (id === 'particles.density') body.appendChild(selectRow('textured transparency',
-        'How surfaces that are see-through because of their TEXTURE are drawn — leaves, fronds, fences, lace, decals; anything blended whose texture carries the holes. (Glass and tinted panels, see-through by a single opacity, are not affected.) soft: one blended pass, the smoothest edges. fast: the solid part of each surface is drawn opaque first, so layers hidden behind it are skipped — about half the cost on a dense palm, with a few crisper pixels where many layers stack. auto: fast in a headset, soft on the desktop.',
-        FOLIAGE_MODES.map((v) => [v, v]), getFoliageMode(),
-        (v) => { setFoliageMode(v); flashHint(`textured transparency: ${v}`); }));
+      if (id === 'sky.clouds') decorateClouds(row);
     }
   }, { id: 'video', host: 'settings' });
   makeSection('🛡 safety', (body) => {

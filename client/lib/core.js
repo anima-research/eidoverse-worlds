@@ -101,6 +101,8 @@ export const renderer = new THREE.WebGPURenderer({ canvas,
 /** 'webgpu' | 'webgl' — known once renderer.init() resolves. */
 export const backendName = () => (renderer.backend?.isWebGLBackend ? 'webgl' : 'webgpu');
 if (XR_BOOT) renderer.xr.enabled = true;   // must precede init(): xrCompatible adapter
+renderer.xr.addEventListener('sessionstart', () => settings.setCondition('xr', true));
+renderer.xr.addEventListener('sessionend', () => settings.setCondition('xr', false));
 renderer.setSize(innerWidth, innerHeight);
 // SHADOWS FROM THE SUN, NOT THE HEAD: while presenting, Renderer.render() swaps in xr.getCamera() for EVERY render
 // call, the shadow pass included, so the map would be drawn from the eyes. Same cure as render.js renderAside: xr off

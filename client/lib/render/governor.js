@@ -1,7 +1,7 @@
 import { renderer, sun, BASE_PIXEL_RATIO } from '../core.js';
 import { CONFIG, bus } from '../base.js';
 import { busy as budgetBusy, setShare, budgetStats } from './framebudget.js';
-import { promoteTailPending, modelQuality } from '../realize/models.js';
+import { promoteTailPending } from '../realize/models.js';
 import { setSlotCap, getSlotCap, maxSlots, litCount,
   setCasterBudget, getCasterBudget, getCasterCeiling, casterCount, shadowsOn, shadowRes } from './lightrig.js';
 import { setEmitterQuality, emitterQuality, emitterCount } from '../realize/emitters.js';
@@ -140,14 +140,12 @@ const LEVERS = [
   {
     name: 'lod',
     shed() {
-      if (modelQuality.shed || modelQuality.quality !== 'auto') return false;
-      modelQuality.setShed(true);
+      if (!settings.shed('models.detail')) return false;
       if (!reducedChipHidden) statusChip(REDUCED_CHIP);
       return true;
     },
     restore() {
-      if (!modelQuality.shed) return false;
-      modelQuality.setShed(false);
+      if (!settings.restore('models.detail')) return false;
       clearStatusChip(REDUCED_CHIP.id);
       return true;
     },

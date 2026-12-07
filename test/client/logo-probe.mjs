@@ -51,7 +51,7 @@ try {
   // ------------------------------------------------------------ the splash, driven
   {
     const ctx = await browser.newContext({ viewport: { width: 1280, height: 720 } });
-    await ctx.addInitScript(() => { try { localStorage.setItem('ew-cloud-quality', 'off'); } catch {} });
+    await ctx.addInitScript(() => { try { const d = JSON.parse(localStorage.getItem('ew-settings') || 'null') ?? { v: 1, set: {} }; d.set['sky.clouds'] = 'off'; localStorage.setItem('ew-settings', JSON.stringify(d)); } catch {} });
     // hold the engine back: the static splash is what paints before any module, and the probe drives boot.js
     await ctx.route(/\/(main|lite)\.js(\?.*)?$/, (r) => r.fulfill({ contentType: 'text/javascript', body: '' }));   // an EMPTY engine, not a failed one (a failed load paints the watchdog's error)
     const pg = await ctx.newPage();
@@ -133,7 +133,7 @@ try {
   // ------------------------------------------------------------ the real boot
   {
     const ctx = await browser.newContext({ viewport: { width: 1280, height: 720 } });
-    await ctx.addInitScript(() => { try { localStorage.setItem('ew-cloud-quality', 'off'); } catch {} });
+    await ctx.addInitScript(() => { try { const d = JSON.parse(localStorage.getItem('ew-settings') || 'null') ?? { v: 1, set: {} }; d.set['sky.clouds'] = 'off'; localStorage.setItem('ew-settings', JSON.stringify(d)); } catch {} });
     // every transform the peg is given, in order, as boot paints it
     await ctx.addInitScript(() => {
       globalThis.__pegSeen = [];

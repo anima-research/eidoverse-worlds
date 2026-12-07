@@ -16,8 +16,6 @@ plugin({ name: 'settings-stubs', setup(b) {
   const OLD_ROOT = /\/client\/lib\/((ui|render|player)\/)?[^/]+$/;   // the importers these stubs were written for: files of the lib root before tier two
   for (const m of ['core', 'base', '(render/)?materials', '(xr/)?xrpanels', 'net', 'edit/catalog', '(avatar/)?avatar(-thumbnail)?', '(player/)?controller', '(audio/)?mictoggle'])
     stubResolve(b, new RegExp(`^(\\.\\.?/)+${m}\\.js$`), (a) => (OLD_ROOT.test(a.importer.replace(/\\/g, '/')) ? { path: here('../stubs/settings-panels-stub.mjs') } : undefined));
-  // vegetation/foliage.js asks for core one folder up
-  stubResolve(b, /^\.\.\/core\.js$/, (a) => (/\/vegetation\/foliage\.js$/.test(a.importer.replace(/\\/g, '/')) ? { path: here('../stubs/settings-panels-stub.mjs') } : undefined));
 } });
 
 import { GlobalRegistrator } from '@happy-dom/global-registrator';
@@ -190,6 +188,29 @@ console.log('VIDEO — every row is the registry\'s (client/lib/settings.js); th
   check('…and the row needs a reload', !!row(msaa).querySelector('button.reload'));
   { const t = (row(msaa).querySelector('button.reload') as HTMLElement).title;
     check('its reload title names ?msaa=, not the renderer\'s parameters (G2-050)', t.includes('?msaa=') && !t.includes('webgl'), t); }
+
+  console.log('VIDEO — the four rows that left the sky panel (clouds, sky detail, grass, model detail) are Video rows');
+  for (const label of ['sky detail', 'clouds', 'grass', 'model detail']) check(`${label} is a Video row`, !!sel(label));
+  const detail = sel('sky detail');
+  detail.value = 'high'; fire(detail, 'change');
+  check('sky detail high is stored, and needs a reload (the sky reads it when it is next built)', settings.get('sky.detail') === 'high' && !!row(detail).querySelector('button.reload'));
+  check('…its reload title names no address override (there is none)', !/address/.test((row(detail).querySelector('button.reload') as HTMLElement).title));
+  { const off = settings.subscribe('models.detail', () => bus.emit('settings:note', { id: 'models.detail', text: 'reduced tiers cannot be asked from this browser' }));
+    const models = sel('model detail');
+    models.value = 'eco'; fire(models, 'change');
+    check('a note the owner announces while the row changes joins the hint (models.js: no reduced tier from this browser)',
+      ui.el.hint.innerHTML.includes('model detail: eco (reduce sooner) — reduced tiers cannot be asked'), ui.el.hint.innerHTML);
+    off(); models.value = 'auto'; fire(models, 'change'); }
+  const clouds = sel('clouds');
+  const capNote = row(clouds).nextElementSibling as HTMLElement;
+  for (const inXR of [false, true]) for (const capped of [false, true]) {
+    bus.emit('xr:state', inXR); bus.emit('cloud-cap', capped ? { from: 'high', to: 'medium' } : null);
+    const high = clouds.querySelector('option[value="high"]') as HTMLOptionElement;
+    const noted = capNote?.classList.contains('cloud-cap-note') && !capNote.hidden && /medium \(baked\)/.test(capNote.textContent ?? '');
+    check(`clouds ${inXR ? 'in VR' : 'out of VR'}, ${capped ? 'high chosen (capped)' : 'not capped'}: high ${inXR ? 'greyed' : 'available'}, ${inXR && capped ? 'a note' : 'no note'}`,
+      high.disabled === inXR && noted === (inXR && capped), JSON.stringify({ disabled: high.disabled, note: capNote?.hidden ? null : capNote?.textContent }));
+  }
+  bus.emit('xr:state', false); bus.emit('cloud-cap', null);
 
   console.log('VIDEO — the same dials as a VR quad');
   const quad = xrPanels.get('settings');

@@ -26,7 +26,6 @@ const ratios: number[] = [];
 stub.renderer.setPixelRatio = (r: number) => { ratios.push(r); };
 stub.renderer.xr = { isPresenting: false };
 const G: any = await import('../../client/lib/render/governor.js');
-const { modelQuality } = await import('../../client/lib/realize/models.js');
 const { bus } = await import('../../client/lib/base.js');
 const { settings } = await import('../../client/lib/settings.js');
 const fullDetail = (on: boolean) => settings.set('quality.fullDetail', on);
@@ -37,7 +36,7 @@ const tick = (fps: number) => { G.governPerformance(fps); G.applyPendingPixelRat
 stub.setSystemEvery('autos', 1);   // the shared stub starts cosmetics pre-shed; begin from full rate
 // every visible value the ladder moves, as the renderer would see it
 const visible = () => ({ slotCap: S.slotCap, casterBudget: S.casterBudget, emitters: S.emitterQuality,
-  autos: stub.getSystemEvery('autos'), grass: S.grass, lodShed: modelQuality.shed, pixelRatio: dbg().pixelRatio,
+  autos: stub.getSystemEvery('autos'), grass: S.grass, lodShed: settings.effective('models.detail') === 'eco', pixelRatio: dbg().pixelRatio,
   lodBias: S.lodBias, shadowMap: S.shadowMap });
 const FULL = { slotCap: 4, casterBudget: 12, emitters: 'auto', autos: 1, grass: 1, lodShed: false, pixelRatio: 1, lodBias: 1, shadowMap: 2048 };
 const same = (a: any, b: any) => JSON.stringify(a) === JSON.stringify(b);

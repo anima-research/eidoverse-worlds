@@ -23,6 +23,11 @@ const MAIN: Record<string, { was: string; value: unknown }> = {
   "shadows.ownBody": { was: "ew-my-shadow", value: false },            // materials.js: === '1'
   "particles.density": { was: "ew-particles", value: "full" },         // governor.js: 'auto' = every sprite
   "avatars.updateRate": { was: "ew-avatar-detail", value: "full" },    // governor.js: 'auto' = lodBias 1
+  "foliage.blend": { was: "ew-foliage", value: "soft" },               // foliage.js: 'auto' is soft off a headset
+  "sky.detail": { was: "ew-sky-quality", value: "balanced" },          // sky.js: === 'high' ? 'high' : 'balanced'
+  "sky.clouds": { was: "ew-cloud-quality", value: "medium" },          // sky.js: ?? 'medium'
+  "grass.density": { was: "ew-grass-quality", value: "full" },         // grass_quality.js: : 'full'
+  "models.detail": { was: "ew-model-quality", value: "balanced" },     // lod_policy.js: 'auto' is the plain distance band
 };
 
 console.log("MEDIUM — a viewer who set nothing draws with main's defaults");
@@ -52,6 +57,12 @@ console.log("OLD KEYS — each old spelling is read once into ew-settings and le
     ["shadows.ownBody", "ew-my-shadow", "1", true],
     ["particles.density", "ew-particles", "med", "med"],
     ["avatars.updateRate", "ew-avatar-detail", "half", "half"],
+    ["foliage.blend", "ew-foliage", "fast", "fast"],
+    ["sky.detail", "ew-sky-quality", "high", "high"],
+    ["sky.clouds", "ew-cloud-quality", "off", "off"],
+    ["sky.clouds", "ew-cloud-quality", "live", "high"],
+    ["grass.density", "ew-grass-quality", "low", "low"],
+    ["models.detail", "ew-model-quality", "eco", "eco"],
   ];
   for (const [id, key, raw, want] of OLD) {
     const st = memStore({ [key]: raw });
@@ -62,7 +73,7 @@ console.log("OLD KEYS — each old spelling is read once into ew-settings and le
     const again = makeSettings({ store: st });
     check(`${key}: not read a second time (ew-settings exists now)`, again.get(id) === want, again.get(id));
   }
-  for (const [key, raw, id] of [["ew-render-scale", "auto", "render.scale"], ["ew-particles", "auto", "particles.density"], ["ew-avatar-detail", "auto", "avatars.updateRate"], ["ew-shadow-res", "333", "shadows.sunResolution"], ["ew-backend", "auto", "render.backend"]]) {
+  for (const [key, raw, id] of [["ew-render-scale", "auto", "render.scale"], ["ew-particles", "auto", "particles.density"], ["ew-avatar-detail", "auto", "avatars.updateRate"], ["ew-shadow-res", "333", "shadows.sunResolution"], ["ew-backend", "auto", "render.backend"], ["ew-foliage", "auto", "foliage.blend"], ["ew-model-quality", "auto", "models.detail"]]) {
     const s = makeSettings({ store: memStore({ [key]: raw }) });
     check(`${key}=${raw} is "not set": the row follows its tier`, s.source(id) === "tier" && s.get(id) === MAIN[id].value, [s.source(id), s.get(id)]);
   }
@@ -110,8 +121,23 @@ console.log("SHED — the governor moves only unset rows with a floor, one notch
   s.set("avatars.updateRate", null);
   s.shed("particles.density"); s.shed("avatars.updateRate");
   s.set("quality.fullDetail", true);
-  check("keep full detail gives back every shed row at once", s.effective("particles.density") === "full" && s.effective("avatars.updateRate") === "full");
-  check("…and nothing sheds while it is on", s.shed("particles.density") === false);
+  check("keep full detail: nothing sheds while it is on (governor.js restores what was shed, lever by lever)", s.shed("models.detail") === false);
+  check("…and restore still works, so the governor can give back", s.restore("particles.density") && s.effective("particles.density") === "full");
+  s.set("quality.fullDetail", null);
+  s.set("tier", "low");
+  check("a tier change ends every shed", s.effective("avatars.updateRate") === s.get("avatars.updateRate"), [s.effective("avatars.updateRate"), s.get("avatars.updateRate")]);
+}
+
+console.log("OVERRIDES — a condition moves a default, never a viewer's value");
+{ const s = makeSettings({ store: memStore() });
+  const heard: unknown[] = [];
+  s.subscribe("foliage.blend", (v) => heard.push(v));
+  s.setCondition("xr", true);
+  check("in a headset textured transparency defaults to fast (main: auto is fast while presenting)", s.effective("foliage.blend") === "fast" && heard.join() === "fast", heard);
+  s.setCondition("xr", false);
+  check("…and soft again after", s.effective("foliage.blend") === "soft");
+  s.set("foliage.blend", "soft"); s.setCondition("xr", true);
+  check("a viewer's soft stays soft in a headset", s.effective("foliage.blend") === "soft");
 }
 
 console.log("RELOAD — a reload row says when what is stored differs from what this page booted with");

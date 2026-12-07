@@ -132,6 +132,14 @@ export function wholeBodyHits(root = ENGINE): string[] {
   return walk(path.join(root, "server"), []).filter((p) => !p.endsWith("request-body.ts"))
     .flatMap((p) => fs.readFileSync(p, "utf8").split("\n").flatMap((l, n) => (wholeBody(l) ? [`${relTo(root, p)}:${n + 1}`] : [])));
 }
+/** A literal `ew-…` storage key: in the render, sky and vegetation code a viewer's setting is a client/lib/settings.js row. */
+export const looseSettingKey = (text: string) => [...text.matchAll(/["'`]ew-[a-z]/g)].length;
+const SETTING_KEY_OK = new Set(["client/lib/render/gpulost.js", "client/lib/render/syncgate.js"]);   // evidence about the device, not a choice
+export function looseSettingKeyHits(root = ENGINE): string[] {
+  return ["client/lib/render", "client/lib/sky", "client/lib/vegetation"].flatMap((d) => walk(path.join(root, d), []))
+    .filter((p) => !SETTING_KEY_OK.has(relTo(root, p)))
+    .flatMap((p) => fs.readFileSync(p, "utf8").split("\n").flatMap((l, n) => (looseSettingKey(l) ? [`${relTo(root, p)}:${n + 1}`] : [])));
+}
 /** A spawn of the mcpl server with no MCPL_STATE writes mcpl/state.json in the checkout (CI 40956937323: client-tools imports
  *  every test, so a top-level spawn runs). True when the text spawns net-server.ts without naming MCPL_STATE. */
 export const spawnsMcplStateless = (text: string) => /spawn\([^)]*mcpl\/net-server\.ts/.test(text) && !/MCPL_STATE/.test(text);
@@ -315,6 +323,11 @@ if (import.meta.main) {
   const bodyHits = wholeBodyHits();
   check(`H${i++} whole-body: server/ reads no request body whole (${bodyHits.length ? "found" : "none"})`, bodyHits.length === 0 && fs.existsSync(path.join(ENGINE, "server/request-body.ts")), bodyHits.join("\n      "));
 
+  check(`H${i++} setting-key: caught in its known-bad form (2), and not in a settings.js row id`,
+    looseSettingKey(`localStorage.getItem('ew-foliage'); const KEY = "ew-grass-quality";`) === 2 && looseSettingKey(`settings.get('grass.density'); settings.get("ew")`) === 0, "pattern");
+  { const keyHits = looseSettingKeyHits();
+    check(`H${i++} setting-key: no ew-* storage key in client/lib/render, sky or vegetation but the device evidence in gpulost.js and syncgate.js (${keyHits.length ? "found" : "none"})`,
+      keyHits.length === 0 && fs.existsSync(path.join(ENGINE, "client/lib/settings.js")), keyHits.join("\n      ")); }
   // --write only lowers (G2-086): an emptied or missing baseline is no licence to write today's debt in as the new floor
   { const R = writeRefusal, debt = { "a.ts": { "bare-wait": 2 } };
     const got = { emptied: R(debt, {}), missing: R(debt, null), lower: R({ "a.ts": { "bare-wait": 1 } }, debt), raise: R(debt, { "a.ts": { "bare-wait": 1 } }), clean: R({}, null) };

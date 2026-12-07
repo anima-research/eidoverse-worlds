@@ -19,6 +19,7 @@ import { warm, P_AMBIENT } from '../render/warmqueue.js';
 import { WEATHERS, CLOUDS, effectiveSky, hoursAt, skyTicks } from '../../../shared/forecast.js';
 import { claimUnowned, releaseHook } from '../render/autohooks.js';
 import { rainSurfaceAt } from '../terrain.js';
+import { settings } from '../settings.js';
 
 // the environment exists from the first frame (black) so every material's lighting graph is born with its env branch;
 // flipping null→texture later would recompile every PBR material. Bakes change the content, never the object.
@@ -36,10 +37,7 @@ let currentWorld = null;
 
 export const skyArgs = () => clock?.args ?? {};
 export const skyImpl = () => impl;
-export const SKY_QUALITY = ['balanced', 'high'];
-let chosenQuality = null;
-export const skyQuality = () => { if (chosenQuality) return chosenQuality; try { return localStorage.getItem('ew-sky-quality') === 'high' ? 'high' : 'balanced'; } catch { return 'balanced'; } };
-export function setSkyQuality(q) { chosenQuality = q === 'high' ? 'high' : 'balanced'; try { localStorage.setItem('ew-sky-quality', chosenQuality); } catch { } }
+export const skyQuality = () => settings.get('sky.detail');
 /** The sky-owned scene roots, for the perf diagnostics' cost attribution. Read-only. */
 export const skyOwnedObjects = () => skyOwned ?? [];
 const hiddenForWater = new Map();
@@ -57,7 +55,6 @@ const QUALITY_OPTS = {
   medium: {},
   high: {},
 };
-if (localStorage.getItem('ew-cloud-quality') === 'live') localStorage.setItem('ew-cloud-quality', 'high');
 // Baked-tier bake parameters ('high' is the live march). bakeEnv keys its cached graph on (W, H, passes), so a changed
 // value rebuilds the march pipeline. intervalMs is the crossfade cadence. The bake is banded, so a bigger equirect
 // costs bake latency, not frame rate.
@@ -71,9 +68,10 @@ const bakeOpts = () => {
   // 'off' bakes no cloud branch whatever the weather (the engine respells the preset under storm/rain/overcast)
   return width ? { width, height, cloudPasses, ...(cloudQuality === 'off' ? { includeClouds: false } : {}) } : {};
 };
-let cloudQuality = localStorage.getItem('ew-cloud-quality') ?? 'medium';
+let cloudQuality = settings.get('sky.clouds');
 const BAND_BUDGET = 0.4e6;
 export const getCloudQuality = () => cloudQuality;
+settings.subscribe('sky.clouds', (v) => setCloudQuality(v).catch((e) => report('sky clouds', e)));
 
 let xrPresenting = false;
 let xrCappedFrom = null;
@@ -106,7 +104,7 @@ bus.on('xr:state', (on) => {
   if (!on && (heldQuality || heldRebuild) && !xrCappedFrom) {
     const q = heldQuality, w = heldRebuild; heldQuality = null; heldRebuild = false;
     tee(`[sky] VR exit: applying the sky change held during the session (${[q && `clouds → ${q}`, w && 'sky world'].filter(Boolean).join(', ')})`);
-    const done = q ? setCloudQuality(q, { persist: false }).catch((e) => report('sky held change (exit)', e)) : Promise.resolve();
+    const done = q ? setCloudQuality(q, { chosen: false }).catch((e) => report('sky held change (exit)', e)) : Promise.resolve();
     if (w) applyHeldWorldWhenUp(done);
     return;
   }
@@ -119,7 +117,7 @@ bus.on('xr:state', (on) => {
     bus.emit('cloud-cap', { from: CAP_FROM, to: CAP_TO });
     const w = capWait = { off: null, tm: 0 };
     const go = () => { if (capWait !== w) return; clearCapWait(); if (!xrPresenting || xrCappedFrom !== CAP_FROM) return;
-      setCloudQuality(CAP_TO, { persist: false, capFlip: true }).catch((e) => report('sky VR cap', e));
+      setCloudQuality(CAP_TO, { chosen: false, capFlip: true }).catch((e) => report('sky VR cap', e));
       holdLiveInHeadset();
     };
     w.off = bus.on('xr:curtain-shown', go); w.tm = setTimeout(go, 4000);
@@ -127,7 +125,7 @@ bus.on('xr:state', (on) => {
     const back = xrCappedFrom; xrCappedFrom = null;
     tee(`[sky] VR exit: clouds back to ${back}`);
     bus.emit('cloud-cap', null);
-    setCloudQuality(back, { persist: false }).catch((e) => report('sky VR cap (exit)', e))
+    setCloudQuality(back, { chosen: false }).catch((e) => report('sky VR cap (exit)', e))
       .then(() => { if (heldWorld) applyHeldWorldWhenUp(Promise.resolve()); });
   }
 });
@@ -171,19 +169,17 @@ function endPhases() {
   tee(`[sky] rebuild (${L.why}): ${parts.join(' | ')} — main thread blocked ${all.toFixed(0)}ms total${L.obs ? '' : ' (no longtask API)'}`);
 }
 
-export async function setCloudQuality(level, { persist = true, capFlip = false } = {}) {
+export async function setCloudQuality(level, { chosen = true, capFlip = false } = {}) {
   if (!CLOUD_QUALITY.includes(level)) return;
   if (level === CAP_FROM && vrCapApplies()) {
     xrCappedFrom = CAP_FROM;
-    if (persist) localStorage.setItem('ew-cloud-quality', level);
     tee(`[sky] VR on WebGL: ${CAP_FROM} clouds held at ${CAP_TO} (baked) until exit`);
     bus.emit('cloud-cap', { from: CAP_FROM, to: CAP_TO });
     level = CAP_TO;
-    persist = false;
+    chosen = false;
   }
-  else if (persist && xrPresenting && xrCappedFrom) { xrCappedFrom = null; bus.emit('cloud-cap', null); }
-  if (persist) localStorage.setItem('ew-cloud-quality', level);
-  if (persist && level === 'off' && cloudsOffByLimit) { cloudsOffByLimit = false; bus.emit('sky-state'); }
+  else if (chosen && xrPresenting && xrCappedFrom) { xrCappedFrom = null; bus.emit('cloud-cap', null); }
+  if (chosen && level === 'off' && cloudsOffByLimit) { cloudsOffByLimit = false; bus.emit('sky-state'); }
   if (level === cloudQuality) { heldQuality = null; if (pendingTier) { pendingTier = null; tee(`[sky] queued tier cancelled: staying ${level}`); } return; }
   if (xrPresenting && !capFlip) {
     heldQuality = level;
@@ -756,7 +752,7 @@ function onShaderRefused(rec) {
     bus.emit('sky-degraded', { msg: lowered || pageOwn
       ? `Clouds are off on this visit. The cloud shader is ${kb} KB, over ${whose}`
       : `Clouds are off on this visit. The engine's own cloud shader is ${kb} KB, over the WebGL limit of ${lim} KB per shader. The clouds come back when a smaller sky ships with the engine.`, shader: true });
-    setTimeout(() => { if (skyApi === api) setCloudQuality('off', { persist: false, capFlip: true }).catch((e) => report('sky cloudless (shader budget)', e)); }, 0);
+    setTimeout(() => { if (skyApi === api) setCloudQuality('off', { chosen: false, capFlip: true }).catch((e) => report('sky cloudless (shader budget)', e)); }, 0);
   } else {
     refusedRung = 'gradient';
     teeNow(`[sky] the cloudless sky's shader (${kb} KB) is over the shader budget (${lim} KB, WebGL): the plain gradient stands in`);

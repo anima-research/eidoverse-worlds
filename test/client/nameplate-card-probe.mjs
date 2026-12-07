@@ -54,7 +54,7 @@ const endPeers = () => { for (const p of peers.values()) { clearInterval(p.timer
 
 async function boot(ctxOpts, name) {
   const ctx = await browser.newContext(ctxOpts);
-  await ctx.addInitScript(() => { try { localStorage.setItem('ew-cloud-quality', 'off'); } catch {} });   // THE SKY GUARD
+  await ctx.addInitScript(() => { try { const d = JSON.parse(localStorage.getItem('ew-settings') || 'null') ?? { v: 1, set: {} }; d.set['sky.clouds'] = 'off'; localStorage.setItem('ew-settings', JSON.stringify(d)); } catch {} });   // THE SKY GUARD
   await ctx.addInitScript(readers);
   await ctx.addInitScript(() => { globalThis.__plog = []; for (const t of ['pointerdown', 'pointerup', 'pointercancel', 'click'])
     addEventListener(t, (e) => __plog.push(`${t}:${e.pointerType ?? ''}:${e.target?.tagName}:${Math.round(e.clientX)},${Math.round(e.clientY)}:${Math.round(performance.now())}`), true); });

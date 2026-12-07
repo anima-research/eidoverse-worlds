@@ -32,12 +32,27 @@ export const SETTINGS = {
   'particles.density': { type: 'enum', values: ['low', 'med', 'full'], tiers: { low: 'low', medium: 'full', high: 'full', ultra: 'full' },
     shed: { floor: 'low' }, was: 'ew-particles', label: 'particles',
     hint: 'How many sprites particle effects draw. auto lets the engine thin them under load and restore them after.' },
+  'foliage.blend': { type: 'enum', values: ['fast', 'soft'], tiers: { low: 'fast', medium: 'soft', high: 'soft', ultra: 'soft' },
+    overrides: { xr: 'fast' }, was: 'ew-foliage', label: 'textured transparency',
+    hint: 'How surfaces that are see-through because of their TEXTURE are drawn — leaves, fronds, fences, lace, decals; anything blended whose texture carries the holes. (Glass and tinted panels, see-through by a single opacity, are not affected.) soft: one blended pass, the smoothest edges. fast: the solid part of each surface is drawn opaque first, so layers hidden behind it are skipped — about half the cost on a dense palm, with a few crisper pixels where many layers stack. auto: fast in a headset, soft on the desktop.' },
   'avatars.updateRate': { type: 'enum', values: ['low', 'half', 'full'], tiers: { low: 'half', medium: 'full', high: 'full', ultra: 'full' },
     shed: { floor: 'half' }, was: 'ew-avatar-detail', label: 'avatar detail',
     hint: 'How often other people’s bodies update as they get farther away. Lower spends less on a crowded world.' },
   'render.msaa': { type: 'bool', tiers: { low: false, medium: true, high: true, ultra: true }, reload: true,
     was: 'ew-msaa', wasMap: on, label: 'antialiasing',
     hint: '4× MSAA smooths edges; off measured about +10 fps on a 2× screen (core.js §22n). Set when the renderer is built, so it applies on reload.' },
+  'sky.detail': { type: 'enum', values: ['balanced', 'high'], tiers: { low: 'balanced', medium: 'balanced', high: 'high', ultra: 'high' },
+    reload: true, was: 'ew-sky-quality', label: 'sky detail',
+    hint: 'How finely the sky is drawn. high costs more. It applies when the sky is next built, so reload to see it now.' },
+  'sky.clouds': { type: 'enum', values: ['off', 'low', 'medium', 'high'], tiers: { low: 'low', medium: 'medium', high: 'medium', ultra: 'high' },
+    was: 'ew-cloud-quality', wasMap: { off: 'off', low: 'low', medium: 'medium', high: 'high', live: 'high' }, label: 'clouds',
+    hint: 'How the clouds are drawn. high draws them live every frame and costs the most; medium and low bake them into the sky every few seconds; off draws none. The first time a setting is used, your GPU may pause a few seconds to compile it.' },
+  'grass.density': { type: 'enum', values: ['off', 'low', 'medium', 'full'], tiers: { low: 'low', medium: 'full', high: 'full', ultra: 'full' },
+    was: 'ew-grass-quality', label: 'grass',
+    hint: 'How much of the world’s grass is drawn. Under load the engine also thins it, and the field draws the lower of the two.' },
+  'models.detail': { type: 'enum', values: ['eco', 'balanced', 'full'], tiers: { low: 'eco', medium: 'balanced', high: 'balanced', ultra: 'full' },
+    shed: { floor: 'eco' }, was: 'ew-model-quality', label: 'model detail',
+    hint: 'When models at middle distance switch to their lighter version. eco switches sooner, full detail never does. auto lets the engine switch sooner while the frame rate is low.' },
 };
 
 const storeGet = (store, k) => { try { return store?.getItem(k) ?? null; } catch { return null; } };
@@ -137,8 +152,10 @@ export function makeSettings({ store = null, conditions = {} } = {}) {
       else if (validFor(r, v)) set[id] = v;
       else return false;
       delete shedBy[id];
-      if ((id === 'quality.fullDetail' && v === true) || id === 'tier') for (const k of Object.keys(shedBy)) delete shedBy[k];
-      if (id === 'tier') tier = resolveTier();
+      if (id === 'tier') {
+        for (const k of Object.keys(shedBy)) delete shedBy[k];
+        tier = resolveTier();
+      }
       save();
       notify();
       return true;

@@ -68,7 +68,6 @@ export function tee() {}
 export function teeNow() {}
 export const wornNameOf = (v) => (typeof v === 'string' ? v : v?.name) ?? '';
 // terrain.js
-export const GRASS_QUALITY = ['off', 'low', 'medium', 'high'];
 export const clearGrass = () => {};
 export function getGrassApplied() { return null; }
 export const getGrassDensity = () => 0, getGrassField = () => null, getGrassQuality = () => 'off', getGrassShed = () => 0;
@@ -77,7 +76,6 @@ export function grassTiles() { return []; }
 export const hasGrass = () => false;
 export function setGrass() {}
 export function setGrassDensity() {}
-export function setGrassQuality() {}
 export function setTerrain() {}
 export function setWaterField() {}   // water.js hands the browser's water to terrain.js (upstream #242, merged 10-15)
 // colliders.js
