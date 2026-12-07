@@ -146,7 +146,7 @@ function fakeSystem() {
       this._envTarget?.dispose(); this._envTarget = null; this._envBake?.dispose(); this._envBake = null; },
     _envTarget: fakeTarget(1024, 512), _envFbNode: { value: null }, _envBake: null,
     async bakeEnv(_r, o = {}) {   // (renderer, options), as the engine's api calls it: the bake lock reads the options
-      const run = { w: o.width ?? null, includeClouds: o.includeClouds, ok: null }; BAKE.runs.push(run);
+      const run = { w: o.width ?? null, includeClouds: o.includeClouds, ok: null, fbAtStart: this._envFbNode.value }; BAKE.runs.push(run);
       if (BAKE.gate) await BAKE.gate;
       if (BAKE.fail > 0) { BAKE.fail--; run.ok = false; throw new Error('fake bake failure'); }
       const w = o.width ?? 1024, h = o.height ?? w / 2, key = `${w}x${h}|p${o.cloudPasses ?? 'd'}|c${o.includeClouds === false ? 0 : 1}`;
@@ -466,7 +466,7 @@ try {
     const runs = BAKE.runs.slice(r0).map((r) => ({ w: r.w, into: r.into === T ? 'own' : r.into?.width ?? null }));
     check('prebuild: it ran, into a temporary 64-wide target, and freed it', ran === true && runs[0]?.w === 64 && runs[0]?.into === 64
       && JSON.stringify(BAKE.freedTargets.slice(t0)) === '[64]', { ran, runs, freedTargets: BAKE.freedTargets.slice(t0) });
-    check("…the sky's own env target and its reflection fallback are untouched", sys._envTarget === T && sys._envFbNode.value === fb,
+    check("…the sky's own env target and its reflection fallback are untouched", sys._envTarget === T && sys._envFbNode.value === fb && BAKE.runs[r0 + 1]?.fbAtStart === fb,
       { same: sys._envTarget === T, fb: sys._envFbNode.value === fb });
     check('…its graph is kept (the VR cap\'s program stays cached)', (sys.__keptBakeKeys?.() ?? []).includes('64x32|p8|c0'), sys.__keptBakeKeys?.());
     check('…and a bake started during it waits, then draws into the sky\'s own target', runs.length === 2 && runs[1].into === 'own', runs);
@@ -549,6 +549,7 @@ try {
       const src = existsSync(file) ? readFileSync(file, 'utf8') : '';
       const PROMISES = [
         ['a target is made only when _envTarget is null', /if \(sys\._envTarget\) return sys\._envTarget;/],
+        ['a bake reuses the target and resizes it in place', /let target = sys\._envTarget;\s*if \(!target\)[\s\S]{0,400}?target\.setSize\(W, H\);/],
         ['includeClouds: false bakes no cloud branch', /const cloudsOn = bopts\.includeClouds !== false && /],
         ['one graph keyed <w>x<h>|p<passes>|c<clouds>', /const bakeKey = `\$\{W\}x\$\{H\}\|p\$\{bopts\.cloudPasses \?\? 'd'\}\|c\$\{cloudsOn \? 1 : 0\}`;/],
         ['a new key disposes the old graph', /if \(!bake \|\| bake\.key !== bakeKey[^\n]*\)\s*\{\s*bake\?\.dispose\(\);/],
