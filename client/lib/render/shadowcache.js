@@ -49,6 +49,8 @@ function pushCaster(c, o) {
 }
 function boundsOf(o) {
   let s = o.boundingSphere;
+  // uncullable with no sphere of its own: it may be placed in its vertex stage, as vegetation.js builds its stems
+  if (!s && o.frustumCulled === false && !o.isSkinnedMesh) { _ckS.radius = Infinity; return; }
   if (s === null && o.computeBoundingSphere) { o.computeBoundingSphere(); s = o.boundingSphere; }
   if (!s) { if (!o.geometry.boundingSphere) o.geometry.computeBoundingSphere(); s = o.geometry.boundingSphere; }
   if (!s || s.isEmpty() || !Number.isFinite(s.radius)) { _ckS.radius = Infinity; return; }
@@ -60,7 +62,7 @@ let _seenMask = 1, _nOn = 0;
 // layer 0 borrows the frame camera's layer mask.
 function visitCasters(o) {
   if (!o.visible || o === _skip) return;
-  if (o.castShadow && o.geometry && (o.isMesh || o.isLine || o.isPoints) && (o.layers.mask & _seenMask) !== 0) {
+  if (o.castShadow && o.geometry && (o.isMesh || o.isLine || o.isPoints) && (o.layers.mask & _seenMask) !== 0 && !(o.isInstancedMesh && o.count === 0)) {
     boundsOf(o);
     for (let i = 0; i < _nOn; i++) {
       const k = _onK[i];

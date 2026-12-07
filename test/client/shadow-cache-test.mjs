@@ -371,7 +371,20 @@ if (CASE) {
     blob.morphTargetInfluences[0] = 0.5;
     const [a5] = over([A], () => frames(3));
     check('M6f a morph influence changes: one redraw', a5 === 1 && cache(A).reason === 'morph', { a5, c: cache(A) });
-    world.remove(blob); frames(2); }
+    world.remove(blob); frames(2);
+    // vegetation.js's stems as built: identity instances, frustumCulled off, each placed by its vertex stage (here
+    // wherever the field is); the object itself sits 40 m off, so its own sphere says out of every lamp's reach
+    const stems = new THREE.InstancedMesh(new THREE.BoxGeometry(0.05, 0.6, 0.05), wind, 8);
+    for (let i = 0; i < 8; i++) stems.setMatrixAt(i, new THREE.Matrix4());
+    stems.frustumCulled = false; stems.castShadow = true; stems.position.set(-40, 0, -4); world.add(stems); frames(2);
+    const [a6] = over([A], () => frames(10));
+    check('M6g an uncullable vertex-placed caster with no sphere of its own (stems) redraws every frame', a6 === 10, { a6 });
+    stems.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 0.3, 0), 2); frames(2);   // flora.js wireFieldCulling's field sphere, 40 m off
+    const [a7] = over([A], () => frames(10));
+    stems.boundingSphere = null; stems.count = 0; frames(2);   // a field that placed nothing (vegetation.js warns, and builds it)
+    const [a8] = over([A], () => frames(10));
+    check('M6h ...given a sphere of its own out of reach, or no copies to draw: none', a7 === 0 && a8 === 0, { a7, a8 });
+    world.remove(stems); frames(2); }
 
   console.log('SWAPS');
   { chair.geometry = new THREE.BoxGeometry(0.6, 0.6, 0.6);
