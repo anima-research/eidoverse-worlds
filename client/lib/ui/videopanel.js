@@ -34,7 +34,7 @@ function needsReload(row, override) {
   const b = document.createElement('button');
   b.className = 'reload'; b.textContent = 'reload';
   b.title = override ? `this setting applies when the renderer is built — reload now to apply it (a ${override} in the address overrides it)`
-    : 'this setting applies on the next load — reload now to apply it';
+    : 'This setting takes effect when the page loads, so reload now to apply it.';
   b.style.padding = '2px 7px';
   b.onclick = () => location.reload();
   const ctl = row.querySelector('.ctl');

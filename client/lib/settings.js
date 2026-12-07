@@ -43,16 +43,16 @@ export const SETTINGS = {
     hint: '4× MSAA smooths edges; off measured about +10 fps on a 2× screen (core.js §22n). Set when the renderer is built, so it applies on reload.' },
   'sky.detail': { type: 'enum', values: ['balanced', 'high'], tiers: { low: 'balanced', medium: 'balanced', high: 'high', ultra: 'high' },
     reload: true, was: 'ew-sky-quality', label: 'sky detail',
-    hint: 'How finely the sky is drawn. high costs more. It applies when the sky is next built, so reload to see it now.' },
+    hint: 'This sets how finely the sky is drawn, and high costs more than balanced. The sky reads it when it is next built, so reload the page to see a change now.' },
   'sky.clouds': { type: 'enum', values: ['off', 'low', 'medium', 'high'], tiers: { low: 'low', medium: 'medium', high: 'medium', ultra: 'high' },
     was: 'ew-cloud-quality', wasMap: { off: 'off', low: 'low', medium: 'medium', high: 'high', live: 'high' }, label: 'clouds',
-    hint: 'How the clouds are drawn. high draws them live every frame and costs the most; medium and low bake them into the sky every few seconds; off draws none. The first time a setting is used, your GPU may pause a few seconds to compile it.' },
+    hint: 'This sets how the clouds are drawn. High draws them live in every frame and costs the most, medium and low bake them into the sky every few seconds, and off draws no clouds at all. The first time you use a setting, your GPU may pause for a few seconds while it prepares it.' },
   'grass.density': { type: 'enum', values: ['off', 'low', 'medium', 'full'], tiers: { low: 'low', medium: 'full', high: 'full', ultra: 'full' },
     was: 'ew-grass-quality', label: 'grass',
-    hint: 'How much of the world’s grass is drawn. Under load the engine also thins it, and the field draws the lower of the two.' },
+    hint: 'This sets how much of the world’s grass is drawn. When the frame rate drops, the engine may also thin the grass, and the field then draws whichever amount is lower.' },
   'models.detail': { type: 'enum', values: ['eco', 'balanced', 'full'], tiers: { low: 'eco', medium: 'balanced', high: 'balanced', ultra: 'full' },
     shed: { floor: 'eco' }, was: 'ew-model-quality', label: 'model detail',
-    hint: 'When models at middle distance switch to their lighter version. eco switches sooner, full detail never does. auto lets the engine switch sooner while the frame rate is low.' },
+    hint: 'This sets how soon models at middle distance switch to a lighter version of themselves. Eco switches sooner, and full detail never switches. Auto lets the engine switch sooner while the frame rate is low.' },
 };
 
 const storeGet = (store, k) => { try { return store?.getItem(k) ?? null; } catch { return null; } };
