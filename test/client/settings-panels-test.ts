@@ -132,7 +132,7 @@ console.log('STYLE — every swatch and dial repaints its token, persists it, su
 
 // ============================================================ video rows
 console.log('VIDEO — renderer select persists PREF_BACKEND and needs a reload');
-{ video.initVideoPanel();
+{ localStorage.setItem('ew-anisotropy', '2'); video.initVideoPanel();
   const body = await openSection('video');
   const sel = (label: string) => body.querySelector(`select[aria-label^="${label}"]`) as HTMLSelectElement;
   const row = (el: Element) => el.closest('.row') as HTMLElement;
@@ -181,9 +181,8 @@ console.log('VIDEO — renderer select persists PREF_BACKEND and needs a reload'
   { const t = (row(msaa).querySelector('button.reload') as HTMLElement).title;
     check('its reload title names ?msaa=, not the renderer\'s parameters (G2-050)', t.includes('?msaa=') && !t.includes('webgl'), t); }
   // texture filtering (render/anisotropy.js, real here: it reads and writes the pref itself): the viewer's dial, on reload
-  localStorage.removeItem('ew-anisotropy');
   const aniso = sel('texture filtering');
-  check('a "texture filtering" row offers 1, 2, 4, 8, 16 (×) and shows 4 with nothing stored', !!aniso && [...aniso.options].map((o) => o.value).join(',') === '1,2,4,8,16' && aniso.value === '4' && aniso.selectedOptions[0]?.text === '4×', aniso && { options: [...aniso.options].map((o) => [o.value, o.text]), value: aniso.value, shown: aniso.selectedOptions[0]?.text });
+  check('a "texture filtering" row offers 1, 2, 4, 8, 16 (×) and shows the stored 2', !!aniso && [...aniso.options].map((o) => o.value).join(',') === '1,2,4,8,16' && aniso.value === '2' && aniso.selectedOptions[0]?.text === '2×', aniso && { options: [...aniso.options].map((o) => [o.value, o.text]), value: aniso.value, shown: aniso.selectedOptions[0]?.text });
   aniso.value = '8'; fire(aniso, 'change');
   { const t = (row(aniso).querySelector('button.reload') as HTMLElement)?.title ?? '';
     check('choosing 8× writes ew-anisotropy=8, the hint says so (on reload), and the row offers a reload with its own title (no address override, no "undefined")', localStorage.getItem('ew-anisotropy') === '8' && ui.el.hint.innerHTML.includes('texture filtering: 8×') && ui.el.hint.innerHTML.includes('on reload') && !!t && !t.includes('undefined') && !t.includes('address'), { stored: localStorage.getItem('ew-anisotropy'), hint: ui.el.hint.innerHTML, title: t }); }

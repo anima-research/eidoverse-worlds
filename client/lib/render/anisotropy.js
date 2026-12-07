@@ -17,7 +17,7 @@ export const anisotropy = () => booted;
 /** Saves a level for the next load; anything that is not a level is ignored. */
 export function setAnisotropy(n) {
   if (!ANISO_LEVELS.includes(+n)) return;
-  try { localStorage.setItem(KEY, String(+n)); } catch { /* private mode: held for the session */ }
+  try { localStorage.setItem(KEY, String(+n)); } catch { /* private mode */ }
 }
 export function __resetForTest() { booted = storedAnisotropy(); }
 /** A caller's own level, when it stated one: a finite number of at least 1. Anything else (absent, 0, NaN, a string)

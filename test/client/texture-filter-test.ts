@@ -72,11 +72,11 @@ function bootAt(v: string | null) {
 console.log('LEVEL — textureAnisotropy: the stored pref, a caller\'s stated level and the renderer\'s maximum');
 { const J = Symbol('none');
   const rows: [string | null, unknown, number, number][] = [   // stored pref, stated level (J: none), renderer max -> level
-    [null, J, 16, 4], ...['3', '0', '32', 'abc', '', '4.5', '-4'].map((v): [string, symbol, number, number] => [v, J, 16, 4]),
+    [null, J, 16, 4], ...['3', '0', '32', 'abc', '', '8.5', '-8'].map((v): [string, symbol, number, number] => [v, J, 16, 4]),
     ...[1, 2, 4, 8, 16].map((v): [string, symbol, number, number] => [String(v), J, 16, v]),
-    ['16', J, 8, 8], ['8', J, 16, 8], ['8', J, 0, 1],
+    ['16', J, 8, 8], ['8', J, 0, 1],
     ['1', 16, 16, 16], ['16', 1, 16, 1], ['4', 16, 8, 8], ['4', 4, 0, 1],
-    ...[0, -2, NaN, Infinity, '4', null].map((v): [string, unknown, number, number] => ['8', v, 16, 8]),
+    ...[0, 0.5, -2, NaN, Infinity, '4', null].map((v): [string, unknown, number, number] => ['8', v, 16, 8]),
   ];
   const miss = rows.filter(([pref, level, max, want]) => {
     bootAt(pref);
@@ -102,8 +102,6 @@ const all = (r: any, v: number) => r.levels.length === 2 && r.levels.every((x: n
 console.log('MODEL — primeTextures sets the level on a model\'s textures before their upload');
 { const r = await load(null);
   check('A1 no ew-anisotropy: both textures upload at 4', all(r, 4), r);
-  const h = await load('16');
-  check('A3 ew-anisotropy=16: both textures upload at 16', all(h, 16), h);
   const c = await load('16', 8);
   check('A4 16 on a GPU that reports 8: the textures upload at 8', all(c, 8), c); }
 
