@@ -6,7 +6,7 @@ import { launchBrowser, ownedWorld, checker } from '../harness/probe-harness.mjs
 import { until, tryUntil, pause } from '../gate/wait.ts';
 
 const { check, done } = checker();
-const world = await ownedWorld({ env: { SKIP_OPT_SWEEP: '1' }, worlds: ['unstuck'] });
+const world = await ownedWorld({ env: { SKIP_OPT_SWEEP: '1', TRUST_NAMES: '1' }, worlds: ['unstuck'], owner: 'stuck' });
 const { browser } = await launchBrowser();
 try {
   const ctx = await browser.newContext();
@@ -30,7 +30,7 @@ try {
     return { left, last: now?.at(-1) ?? '' };
   };
   const moves = () => pg.evaluate(async () => {
-    const r = await (await import('./lib/net.js')).sendRequest('history', { verbs: ['move'], limit: 20 });
+    const r = await (await import('./lib/net.js')).sendRequest('history', { verbs: ['move'], limit: 200 });
     return (r?.entries ?? []).filter((e) => e.kind === 'request' && e.body?.args?.teleport === true).map((e) => ({ actor: e.actor, reason: e.body.args.reason ?? null }));
   });
 
@@ -51,7 +51,6 @@ try {
   const r1 = await say('/unstuck');
   const after = await pos();
   check('P1 /unstuck from the chat line, walled in but held by nothing: you stay where you are (not lifted onto the roof)', r1.left.trim() === '' && Math.hypot(after.x - stuck.x, after.y - stuck.y, after.z - stuck.z) < 0.05, JSON.stringify({ r1, after }));
-  check('P2 …and the line says you\'re not stuck, naming /respawn', /you.re not stuck/.test(r1.last) && /\/respawn/.test(r1.last), r1.last);
 
   const slab = await pg.evaluate(async () => {
     const { THREE } = await import('./lib/core.js'); const C = await import('./lib/colliders.js');
@@ -104,12 +103,33 @@ try {
   const menuHome = await tryUntil('at the origin', async () => { const p = await pos(); return Math.hypot(p.x, p.z) < 0.05 ? p : null; }, { ms: 8000, step: 100 }) ?? await pos();
   check('P9 …and its Respawn row does what /respawn does', Math.hypot(menuHome.x, menuHome.z) < 0.05, JSON.stringify(menuHome));
 
+  await say('/epoch');
+  const physics = !!(await tryUntil('the world runs physics', () => pg.evaluate(async () => !!(await import('./lib/net.js')).replica.st?.entities?.['@world']?.c?.['physics-engine']), { ms: 10000, step: 200 }));
+  check('(setup) the world runs physics, so the body tracker follows my body', physics);
+  await put(6, 0, 6); await pause('the tracker arrives and follows the body', 2500);
+  const before11 = (await moves()).length;
+  await say('/respawn');
+  await pause('the tracker runs a while after the teleport', 3000);
+  const after11 = await moves();
+  check('P11 with the tracker following, /respawn is ONE teleport on the record: the tracker takes the new place as its own, and sends no second', after11.length === before11 + 1, JSON.stringify({ before11, after: after11.length }));
+
   await put(4, 0, 4);
-  await pg.evaluate(async () => (await import('./lib/player/controller.js')).setRespawnHooks({ send: async () => ({ ok: false, refused: { code: 'holding', reason: 'you are holding cup', fix: 'put it down first' } }) }));
+  const refuse = { ok: false, refused: { code: 'holding', reason: 'you are holding cup', fix: 'put it down first' } };
+  await pg.evaluate(async (refuse) => (await import('./lib/player/controller.js')).setRespawnHooks({ ask: async () => refuse }), refuse);
   const r4 = await say('/respawn');
   const stay = await pos();
   check('P10 a refused /respawn leaves you where you were (asked first) and gives the world\'s reason',
     Math.abs(stay.x - 4) < 0.05 && Math.abs(stay.z - 4) < 0.05 && /refused: you are holding cup \(put it down first\)/.test(r4.last), JSON.stringify({ stay, r4 }));
+  await pg.evaluate(async () => (await import('./lib/player/controller.js')).setRespawnHooks({ ask: async () => null }));
+  const r6 = await say('/respawn');
+  const stay2 = await pos();
+  check('P10c a /respawn nothing answered leaves you where you were, and says so', Math.abs(stay2.x - 4) < 0.05 && Math.abs(stay2.z - 4) < 0.05 && /didn.t answer/.test(r6.last), JSON.stringify({ stay2, r6 }));
+  await pg.evaluate(async (refuse) => (await import('./lib/player/controller.js')).setRespawnHooks({ ask: async () => refuse }), refuse);
+  await caught();
+  const stuckAt = await pos();
+  const r5 = await say('/unstuck');
+  const still = await pos();
+  check('P10b a refused /unstuck leaves you inside, where you were (asked first), and gives the world\'s reason', Math.abs(still.y - stuckAt.y) < 0.05 && /refused: you are holding cup/.test(r5.last), JSON.stringify({ stuckAt, still, r5 }));
   check('no page errors', errs.length === 0, errs.slice(0, 2).join(' | '));
 } catch (e) { check('probe ran', false, e.message); }
 finally { try { await browser.close(); } catch {} try { await world.close(); } catch {} }

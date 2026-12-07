@@ -36,7 +36,12 @@ const noSlab = () => C.removeCollider("slab");
   const r = await handleTool(ctxOf(ag), "unstuck", {});
   ok(!r.isError && sent.length === 1 && sent[0].verb === "move" && sent[0].args.teleport === undefined && sent[0].args.to[1] === 4.4 && sent[0].args.to[0] === 1,
     "A1 caught inside a slab (2..4.4): unstuck asks the authority for an ordinary walk (no teleport) onto its top", sent);
-  ok(ag.pos.y === 4.4 && /up onto the top/.test(textOf(r)), "A2 …and on ok the body is there, and the reply says so", { y: ag.pos.y, t: textOf(r) }); }
+  ok(ag.pos.y === 4.4 && /up onto the top/.test(textOf(r)), "A2 …and on ok the body is there, and the reply says so", { y: ag.pos.y, t: textOf(r) });
+  ok(JSON.stringify(ag.trackAt) === "[1,4.4,1]" && ag.trackArrived === true, "A8 …and the authority's place for it is where it went (trackAt), so the next walk starts there", { trackAt: ag.trackAt, arrived: ag.trackArrived }); }
+
+{ const { ag } = agentAt([1, 2, 1], (v, a) => ({ ok: true, at: a.to })); ag.clip = "ragdoll"; ag.heldPose = { hips: [0, 0, 0, 1] }; ag.heldPoseAuthored = false;
+  await handleTool(ctxOf(ag), "unstuck", {});
+  ok(ag.clip === "idle" && ag.heldPose === null && ag.pos.y === 4.4, "A9 a limp body is got up when it is moved out (no ragdoll copying it back)", { clip: ag.clip, held: ag.heldPose, y: ag.pos.y }); }
 
 { const { ag, sent } = agentAt([1, 2, 1], () => ({ ok: false, refused: { code: "solid", reason: "the slab is in the way", fix: "walk around it" } }));
   const r = await handleTool(ctxOf(ag), "unstuck", {});
@@ -53,6 +58,17 @@ const noSlab = () => C.removeCollider("slab");
   const r = await handleTool(ctxOf(ag), "unstuck", {});
   ok(r.isError === true && sent.length === 0 && /nothing near you is free/.test(textOf(r)), "A5 caught inside a slab whose top is 4.5 m up, past one authority step (4 m): not looked for, nothing sent, respawn named", { sent, t: textOf(r) });
   noSlab(); }
+
+{ slab(8, 2, 4.4); const { ag, sent } = agentAt([1, 2, 1]); ag.flight = { phase: "SOAR" };
+  const r = await handleTool(ctxOf(ag), "unstuck", {});
+  ok(r.isError === true && sent.length === 0 && ag.pos.y === 2 && /flying/.test(textOf(r)), "A7 flying: nothing holds the body, nothing is sent, and the reply says land first", { sent, t: textOf(r) });
+  ag.flight = null; noSlab(); }
+
+{ C.fitSupportGrid("rug", { version: 1, n: 24, minXZ: [-3, -3], sizeXZ: [6, 6], lie: 0, certSpread: 0.02, cells: Array.from({ length: 24 * 24 }, (_, i) => ((i % 24) < 12 ? 0.1 : 1.0)) }, { position: [0, 0, 0] });
+  const { ag, sent } = agentAt([-2, 0.1, 0]);
+  const r = await handleTool(ctxOf(ag), "unstuck", {});
+  ok(!r.isError && sent.length === 0 && /you're not stuck/.test(textOf(r)), "A10 (F4) standing on an uneven support grid's low cell: not stuck, nothing sent (the grid is read by its cell, not its box)", { sent, t: textOf(r) });
+  C.removeCollider("rug"); }
 
 { slab(8, 2, 4.4); const { ag, sent } = agentAt([1, 2, 1]); ag.setOccupant({ to: "bench.seat" });
   const r = await handleTool(ctxOf(ag), "unstuck", {});
@@ -84,6 +100,8 @@ const noSlab = () => C.removeCollider("slab");
 { const { ag } = agentAt([0, 0, 0]);
   const sp = textOf(await handleTool(ctxOf(ag), "spawn", { query: "cup" }));
   ok(/no tool named "spawn"/.test(sp) && /did you mean create\?/.test(sp), "H1 the old spawn (it placed a thing) hints at create, what it became", sp);
+  const Sp = textOf(await handleTool(ctxOf(ag), "Spawn", {}));
+  ok(/did you mean create\?/.test(Sp), "H1b …whatever its case", Sp);
   const near = ["respwan", "respaw", "respawns", "despawn", "rspawn"].map((n) => [n, nearestTool(n)?.[0]]);
   const said = await Promise.all(["respwan", "respaw", "despawn"].map(async (n) => textOf(await handleTool(ctxOf(ag), n, {}))));
   ok(near.every(([, t]) => t !== "respawn") && said.every((t) => !/respawn\?/.test(t)), "H2 no near-miss is ever hinted toward respawn (a guess must not steer anyone into a teleport)", { near, said }); }

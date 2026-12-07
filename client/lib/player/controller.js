@@ -1,7 +1,7 @@
 import { THREE, camera, canvas, DESKTOP_FOV } from '../core.js';
 import { CONFIG, angleDelta, bus } from '../base.js';
 import { heightAt } from '../terrain.js';
-import { resolveColliders, lastBlockedTop, lastContacts, findSeat, raySegment } from '../colliders.js';
+import { resolveColliders, lastBlockedTop, lastContacts, findSeat, raySegment, bodyRoom } from '../colliders.js';
 import { bumpTick } from './hiddenbump.js';
 import { outOfMyView } from '../edit/myview.js';
 import { colliderFor, deskEyeY, canMantle, mantleStep } from '../../../shared/bodyscale.js';
@@ -865,8 +865,10 @@ export function setCamPitch(v) { camPitch = THREE.MathUtils.clamp(v, -0.9, 1.2);
 export function setPosture(p) { posture = p; }
 let mountedHook = () => false;
 export function setMountedHook(fn) { if (typeof fn === 'function') mountedHook = fn; }
-let worldFold = () => null, respawnSend = () => {};
-export function setRespawnHooks({ fold, send } = {}) { if (typeof fold === 'function') worldFold = fold; if (typeof send === 'function') respawnSend = send; }
+let worldFold = () => null, respawnSend = () => {}, askMove = async () => null;
+/** fold: the world's state; send: a fall's move (sent after the body lands); ask: a move asked before the body goes
+ *  (client/lib/thingphysics.js moveTracked), answered {ok, at?} or {ok: false, refused}, null when nothing answered. */
+export function setRespawnHooks({ fold, send, ask } = {}) { if (typeof fold === 'function') worldFold = fold; if (typeof send === 'function') respawnSend = send; if (typeof ask === 'function') askMove = ask; }
 function placeMe(pos, yaw = null) {
   cancelClimb(); mantle = null; posture = null; myState.seat = null; swimVelocity = [0, 0, 0]; vy = 0; grounded = true; airborneFor = 0;
   if (flight) { flight = null; releaseWings(); }
@@ -881,23 +883,26 @@ export function respawnMe(fold = worldFold(), reason) {
   return sp;
 }
 /** /respawn: ask the authority to teleport my body to the world's arrival place (fallBackOf, as after a fall), and go
- *  there unless it refuses. → {ok: true, at, spawn} or {ok: false, refused} (the authority's refusal; null when the
- *  world isn't loaded). */
+ *  there only when it agrees. → {ok: true, at, spawn}, or {ok: false, refused} (the authority's refusal; null when it
+ *  didn't answer), or {ok: false, unloaded: true}. */
 export async function respawnAsked(fold = worldFold()) {
-  const sp = fold && fallBackOf(fold); if (!sp) return { ok: false, refused: null };
-  const r = await Promise.resolve().then(() => respawnSend({ to: sp.pos, teleport: true })).catch(() => null);
-  if (r?.refused) return { ok: false, refused: r.refused };
+  const sp = fold && fallBackOf(fold); if (!sp) return { ok: false, unloaded: true };
+  const r = await askMove(sp.pos, { teleport: true }).catch(() => null);
+  if (!r?.ok) return { ok: false, refused: r?.refused ?? null };
   placeMe(sp.pos, sp.yaw);
   return { ok: true, at: sp.pos, spawn: sp.id };
 }
-/** /unstuck: my body out of what it is stuck in, by shared/unstuck.js findFreeSpot on the walker's own colliders. →
- *  {x, y, z, how} ('on-top' | 'nearby': moved there; 'free': left alone) or null when nothing near is free. The body
- *  tracker (client/lib/thingphysics.js) carries the move to the authority as it carries any step. */
-export function unstickMe() {
-  const P = colliderProbes({ resolveColliders, raySegment }, THREE.Vector3, heightAt, colliderFor(meRef()?.userScale));
-  const s = findFreeSpot(P.probe, myState.pos, P);
-  if (s && s.how !== 'free') placeMe([s.x, s.y, s.z]);
-  return s;
+/** /unstuck: my body out of what it is caught inside, by shared/unstuck.js findFreeSpot on the walker's own colliders,
+ *  asked of the authority as an ordinary walk first. → {spot: {x, y, z, how} | null, ok, refused?}: how 'free' (left
+ *  alone), 'on-top' or 'nearby' (moved there when ok); spot null when nothing near is free. */
+export async function unstickMe() {
+  const P = colliderProbes({ resolveColliders, bodyRoom }, THREE.Vector3, heightAt, colliderFor(meRef()?.userScale));
+  const spot = findFreeSpot(P.probe, myState.pos, P);
+  if (!spot || spot.how === 'free') return { spot, ok: !!spot };
+  const r = await askMove([spot.x, spot.y, spot.z]).catch(() => null);
+  if (!r?.ok) return { spot, ok: false, refused: r?.refused ?? null };
+  placeMe([spot.x, spot.y, spot.z]);
+  return { spot, ok: true };
 }
 export function sitHere() { if (mountedHook()) return; if (posture !== 'sit') toggleSit(); }
 export function standUp() {

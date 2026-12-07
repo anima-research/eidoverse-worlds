@@ -424,19 +424,21 @@ const UNSTUCK_SAID = {
   free: 'you\'re not stuck: nothing holds you here, so you stay where you are (/respawn takes you back to the world\'s arrival place)',
 };
 const seatedWords = (cmd) => `you're on a seat: get off first (X), then /${cmd}`;
-register('unstuck', () => {
+const refusedWords = (r) => (r.refused ? `the world refused: ${r.refused.reason}${r.refused.fix ? ` (${r.refused.fix})` : ''}` : 'the world didn\'t answer');
+register('unstuck', async () => {
   if (occupiedBody()) return logChat('*', seatedWords('unstuck'));
   if (flying()) return logChat('*', 'you\'re flying, so nothing holds you: land first (F), then /unstuck');
   if (isDowned()) getUp();
-  const s = unstickMe();
-  logChat('*', s ? UNSTUCK_SAID[s.how] : 'nothing near you is free: /respawn takes you back to the world\'s arrival place');
+  const r = await unstickMe();
+  if (!r.spot) return logChat('*', 'nothing near you is free: /respawn takes you back to the world\'s arrival place');
+  logChat('*', r.ok ? UNSTUCK_SAID[r.spot.how] : `you stay where you are: ${refusedWords(r)} (/respawn takes you back to the world's arrival place)`);
 });
 register('respawn', async () => {
   if (occupiedBody()) return logChat('*', seatedWords('respawn'));
   if (isDowned()) getUp();
   const r = await respawnAsked();
   if (r.ok) return logChat('*', 'back at the world\'s arrival place');
-  logChat('*', r.refused ? `the world refused: ${r.refused.reason}${r.refused.fix ? ` (${r.refused.fix})` : ''}` : 'this world hasn\'t loaded yet');
+  logChat('*', r.unloaded ? 'this world hasn\'t loaded yet' : `you stay where you are: ${refusedWords(r)}`);
 });
 
 register('sit', (arg) => {

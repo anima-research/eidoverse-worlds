@@ -21,7 +21,7 @@ const modules: any = {
     sendRequest: async () => ({ ok: true }), sendMod: noop, sendPuppet: noop, sendWorldFork: noop, sendWorldFound: noop, sendWorldReset: noop,
     requestDebug: () => debugAnswer(), sendAnim: noop, sendDrag: noop },
   'player/remotes.js': { remotes: new Map() },
-  'player/controller.js': { myState: { pos: { x: 0, y: 0, z: 0 } }, setPosture: noop, flightReport: () => '', flying: () => false, unstickMe: () => null, respawnAsked: async () => ({ ok: false, refused: null }) },
+  'player/controller.js': { myState: { pos: { x: 0, y: 0, z: 0 } }, setPosture: noop, flightReport: () => '', flying: () => false, unstickMe: async () => ({ spot: null, ok: false }), respawnAsked: async () => ({ ok: false, refused: null }) },
   'thingphysics.js': { punt: noop, grab: noop, put: noop, drop: noop, throwHeld: noop }, 'ui/chat.js': { logChat: (_w: string, t: string) => messages.push(t) },
   'ui/ui.js': { toggleHelp: noop, flashHint: noop, toast: noop }, 'scenegraph.js': { sceneAttach: noop, sceneDetach: noop },
   'player/consent.js': { setPushable: noop, pushable: () => false }, 'player/localbody.js': { trySitOn: noop, isDowned: () => false, getUp: noop, occupiedBody: () => null }, 'player/mybody.js': { getMe: () => null },

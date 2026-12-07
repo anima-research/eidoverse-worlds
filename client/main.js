@@ -85,7 +85,7 @@ import { dragSim, updateBodyDrag, dragState } from './lib/ragdoll/bodydrag.js';
 import { initChat, logChat, chatXRPanel, mentionPerson } from './lib/ui/chat.js';
 import { initPlates, updatePlates } from './lib/avatar/platecard.js';
 import { bodyEngine, setBodyEngine, listBodyEngines } from './lib/ragdoll/bodysim.js';
-import { initThingPhysics, physicsApi, simShown, requestWithBody as thingPhysicsRequest } from './lib/thingphysics.js';
+import { initThingPhysics, physicsApi, simShown, requestWithBody as thingPhysicsRequest, moveTracked } from './lib/thingphysics.js';
 import { initMods, tickMods, modsApi } from './lib/mods.js';
 import { initBoot, markPhase, finishBoot, bootDone, setBootAssets } from './lib/boot.js';
 import { protoStats, forgetBytes, loadingItems, bootBytes } from './lib/assets.js';
@@ -318,7 +318,7 @@ setRightsHook(() => net.myRights);
 setMeHook(() => getMe());
 
 setBoundsHook(() => replica.st?.entities?.['@world']?.c?.bounds ?? null);
-setRespawnHooks({ fold: () => replica.st ?? null, send: (args) => thingPhysicsRequest('move', args) });
+setRespawnHooks({ fold: () => replica.st ?? null, send: (args) => thingPhysicsRequest('move', args), ask: moveTracked });
 initThingPhysics({ aim: () => clickUseApi.aimPoint(), myPos: () => myState.pos, me: () => getMe(), camera, editing: () => isBuilding(), photo: () => photoMode, seated: () => !!myState.seat || !!avatarMounts.get(CONFIG.name)?.to, myState: () => myState, flying: () => flyingNow(), capSpeed: (v, ms) => capSpeed(v, ms), mounts: () => avatarMounts });
 initUsePrompt({ myPos: () => myState.pos, camera, editing: () => isBuilding(), busy: () => photoMode || isDowned() });
 initClickUse({ editing: () => isBuilding(), busy: () => photoMode || isDowned(), myPos: () => myState.pos });

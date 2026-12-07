@@ -489,6 +489,48 @@ export function raySegment(origin, dir, far, ignoreId = null) {
   return bestT === Infinity ? null : bestT;
 }
 
+const _brO = new THREE.Vector3(), _brRay = new THREE.Ray(), _brPost = new THREE.Box3();
+/** A body standing at (x, y, z), `tall` high, as /unstuck reads it (shared/unstuck.js colliderProbes). → {inside, room}.
+ *  inside: its feet are in something solid. A box: they are within it. An exact mesh: the nearest surface below them
+ *  is a triangle's back (its normal points down; three-mesh-bvh's DoubleSide raycast answers both sides at the same
+ *  distance, so the distance alone can't tell). A support grid has no inside (feet under a cell's top already stand
+ *  below their ground). room: nothing over the feet within `tall`; a grid counts by the cell they stand in, never by
+ *  its box. */
+export function bodyRoom(x, y, z, tall) {
+  let inside = false, room = true;
+  const feet = y + 0.05, head = tall - 0.05;
+  for (const [, e] of nearColliders(x, z, 0.5)) {
+    if (!e.box || e.mask || e.camGhost) continue;
+    const F = frameOf(e), o = e.obj, s = o.scale?.x || 1, h = head / s;
+    _brO.set(x - o.position.x, feet - o.position.y, z - o.position.z);
+    if (F.yaw) _brO.applyAxisAngle(UP, -F.yaw);
+    _brO.divideScalar(s);
+    if (F.grid) {
+      const g = F.grid, gx = Math.floor(((_brO.x - g.minX) / g.w) * g.n), gz = Math.floor(((_brO.z - g.minZ) / g.d) * g.n);
+      const top = gx >= 0 && gx < g.n && gz >= 0 && gz < g.n ? g.tops[gz * g.n + gx] : null;
+      if (top !== null && top > _brO.y && top - _brO.y < h) room = false;
+      continue;
+    }
+    if (F.exact?.bvh) {
+      _brRay.origin.copy(_brO); _brRay.direction.set(0, -1, 0);
+      const below = F.exact.bvh.raycastFirst(_brRay, THREE.DoubleSide);
+      if (below?.face && below.face.normal.y < 0) inside = true;
+      _brRay.direction.set(0, 1, 0);
+      const above = F.exact.bvh.raycastFirst(_brRay, THREE.DoubleSide);
+      if (above && above.distance < h) room = false;
+      continue;
+    }
+    let box = F.box;
+    if (F.pillar) {
+      const mx = (box.min.x + box.max.x) / 2, mz = (box.min.z + box.max.z) / 2;
+      _brPost.min.set(mx - 0.25, box.min.y, mz - 0.25); _brPost.max.set(mx + 0.25, box.max.y, mz + 0.25); box = _brPost;
+    }
+    if (box.containsPoint(_brO)) { inside = true; continue; }
+    if (_brO.x >= box.min.x && _brO.x <= box.max.x && _brO.z >= box.min.z && _brO.z <= box.max.z && box.min.y > _brO.y && box.min.y - _brO.y < h) room = false;
+  }
+  return { inside, room };
+}
+
 let blockedTop = null;
 export const lastBlockedTop = () => blockedTop;
 const touched = new Set();

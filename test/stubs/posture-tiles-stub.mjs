@@ -31,6 +31,7 @@ export function setEnvironmentFloor() {}
 export const resolveColliders = () => 0;
 export const lastBlockedTop = () => null;
 export const raySegment = () => Infinity;
+export const bodyRoom = () => ({ inside: false, room: true });
 export const world = { seat: null };            // { id, x, y, z, yaw } → findSeat returns it
 export function findSeat() { return world.seat; }
 // arrivalhold.js: nothing is arriving here (its real module pulls in the whole models realizer)

@@ -172,6 +172,16 @@ async function track(force = false, { noTeleport = false } = {}) {
   moving = go().catch(() => false).finally(() => { moving = null; lastTrack = performance.now(); });
   return moving;
 }
+/** Ask the authority to move my body (move {to}, or a teleport), as /unstuck and /respawn do, and on ok make it the
+ *  tracker's own position, so the tracker sends no second move for it. A walk for a body the authority doesn't track
+ *  (a world without physics, before an arrival) has nothing to ask: {ok: true, untracked: true}. */
+export async function moveTracked(to, { teleport = false } = {}) {
+  if (!arrived && !teleport) return { ok: true, untracked: true };
+  if (moving) await moving;
+  const r = await sendRequest('move', { to: to.map(r3), ...(teleport ? { teleport: true } : {}) });
+  if (r?.ok && arrived) { trackedAt = r.at ?? to.map(r3); stuck = null; lastTrack = performance.now(); }
+  return r;
+}
 let stuck = null;
 function tickTrack(now) {
   if (!replica.active || moving || now - lastTrack < TRACK_MS) return;

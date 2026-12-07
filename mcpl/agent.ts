@@ -979,7 +979,7 @@ export class WorldAgent {
   async unstuck(): Promise<{ ok: boolean; text: string }> {
     if (this.myOccupancy) return { ok: false, text: "you're on a seat: detach first, then unstuck" };
     if (this.airborne()) return { ok: false, text: "you're flying, so nothing holds you: land first, then unstuck" };
-    const s = inWorld(this.world, () => freeSpotFor(this.pos, (x, z) => this.heightAt(x, z), { reach: TRACK.cap }));
+    const s = inWorld(this.world, () => freeSpotFor(this.pos, (x, z) => this.heightAt(x, z)));
     if (s === undefined) return { ok: false, text: "your body's colliders are still loading: try again in a moment" };
     if (!s) return { ok: false, text: "nothing near you is free: respawn takes you back to the world's arrival place" };
     if (s.how === "free") return { ok: true, text: "you're not stuck: nothing holds you here, so you stay where you are (respawn takes you back to the world's arrival place)" };
