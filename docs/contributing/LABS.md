@@ -56,6 +56,10 @@ Headless XR runs at a few frames a second, so a whole XR matrix costs minutes. T
   dot, smoothing, stickiness, nameplates, one hand alone, a hand dropped while carrying, the setting across a reload.
 - `test/labs/xr-plate-card.lab.mjs` is the VR laser's hover card, every row: the delay, off the pill, the left hand,
   the head, a panel's claim, a wall's occlusion, leaving VR. The gate's part is xr-pointer's rows C.
+- `test/labs/xr-confirm.lab.mjs` is the rest of xr-confirm's matrix: the house's questions answered in the headset and
+  the consent edges (S1–S5). The gate's part is `test/client/xr-confirm-probe.mjs`.
+- `test/labs/xr-headset-entry.lab.mjs` is the whole matrix of the Windows Chrome headset entry (classic layer, no pose,
+  the toast), one page per case. The gate's part is `test/client/xr-headset-entry-probe.mjs`.
 - `test/labs/xr-quad-colour.lab.mjs` runs `test/client/xr-quad-colour-probe.mjs` with `LAB_FULL=1`: the output pass
   at exposure 0.7, the `?canvasquads` fallback, a head-locked plate, a bright scene behind the panels and the dial's
   thumb, reset to defaults, the low and high grades, Settings › VR's sliders.
@@ -76,3 +80,28 @@ Three checks need things that a gate host lacks, so they live in `test/labs/` an
   preview. It checks the underwater state, the dry pocket, the fog, and that a reset clears the level. Its harness is stale: it folds v1
   verbs through `st.foldLive`, which the client no longer has. Port its four `foldLive` calls and its `fold()` helper
   to `applyView` before running it.
+
+## Tools and repros
+
+Not checks with a verdict: scripts a person runs to look, measure or set something up. Each one's header says how.
+
+- `test/labs/mesh-wrap-once.lab.mjs` boots a real client with the toolkit sky and reads program sizes, to see that a
+  mesh component's part is dressed once (the gate's guard: two rows in `test/client/shadow-fade-test.mjs`). Run it when
+  the material factory or the toolkit's sweeps change.
+- `test/labs/mini-sfu-repro.mjs` is a minimal werift ↔ Chromium negotiation repro, no world code
+  (`docs/research/sfu-client-negotiation.md`): `bun test/labs/mini-sfu-repro.mjs`.
+- `test/labs/surface-matrix-owned.ts` runs `test/labs/surface-test.py`, the server's surface matrix over a door, against
+  a server it starts and owns (scratch worlds, its own token): `bun test/labs/surface-matrix-owned.ts`. Never point
+  surface-test.py at a lived-in port.
+- `test/labs/particles-shots.ts` photographs every Essentials particle effect against a night sky, so a particle change
+  can be compared by eye: `SHOTS=<dir> MODE=before|after bun test/labs/particles-shots.ts`.
+- `test/labs/rag-tune.mjs` sweeps the verlet ragdoll's tuning over the rigs in `assets/opt`
+  (`bun test/labs/rag-tune.mjs [current|rigs]`); `test/labs/rag-pose-audit.mjs` reports the pose a settled verlet body
+  takes, in anatomical angles (`bun test/labs/rag-pose-audit.mjs [--peak]`).
+- `test/labs/structure-demo.ts` authors a demo griddled house into a world over a real door:
+  `WORLD_URL=ws://localhost:<port>/ws JOIN_TOKEN=<key> bun test/labs/structure-demo.ts [world]`.
+- `test/labs/sky.ts` is an operator tool: it sets a world's time of day and clouds through a door `sky` request, as its
+  owner (`bun test/labs/sky.ts <world> <hours> [clouds]`). It WRITES to the world it points at; its default socket is
+  :8940, so set `EW_URL` to a copy unless you mean to change that world.
+
+`test/gate/hygiene-check.ts` holds this page to the folder: every file in `test/labs/` is named here.

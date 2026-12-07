@@ -267,6 +267,10 @@ if (import.meta.main) {
   { const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "hyg-677-")); fs.mkdirSync(path.join(tmp, ".github")); for (const f of ["a.json", "b.yml", "c.png", ".github/d.yml"]) fs.writeFileSync(path.join(tmp, f), '{"who": "WORLD_ADMIN"}\n');
     const hits = roleWordHits(tmp); fs.rmSync(tmp, { recursive: true, force: true });   // hits come in the filesystem's order (ext4 isn't sorted)
     check(`H${i++} role-words: a .json, a .yml and a .github/ file saying WORLD_ADMIN are found by the tree scan (a binary kind is not)`, JSON.stringify([...hits].sort()) === '[".github/d.yml:1","a.json:1","b.yml:1"]', hits); }
+  // every lab is on LABS.md's list (a lab is a manual check someone has to know to run; CONTRIBUTING.md promises the listing)
+  { const md = fs.readFileSync(path.join(ENGINE, "docs/contributing/LABS.md"), "utf8");
+    const unlisted = fs.readdirSync(path.join(ENGINE, "test/labs"), { withFileTypes: true }).filter((e) => e.isFile() && !md.includes(`test/labs/${e.name}`)).map((e) => `test/labs/${e.name}`);
+    check(`H${i++} labs: every file in test/labs/ is named in docs/contributing/LABS.md`, unlisted.length === 0, unlisted.join("\n      ")); }
   const wordHits = roleWordHits();
   check(`H${i++} role-words: no file outside the legacy reader, its test and the migration notes says WORLD_ADMIN, world admin or world operator`, wordHits.length === 0, wordHits.join("\n      "));
   // mcpl state (10-29): a test that spawns the mcpl server names MCPL_STATE, or it writes the repository's state file
