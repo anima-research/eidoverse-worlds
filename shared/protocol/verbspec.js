@@ -156,7 +156,7 @@ export const REMOVED_VERBS = Object.freeze({
     grant: ["roles are components now", "set {id: \"@world\", component: \"roles:<identity>\", value: {role}}; delete {id: \"@world\", component: \"roles:<identity>\"} revokes"],
   }).map(([v, [why, fix]]) => [v, { why: `the old verb set had it; ${why}`, fix }])),
 });
-function skyWas() { return { clock: "tz (a tz present means the wall clock governs; absent, the rated clock)", weatherSeconds: "transition (seconds)", dormantRated: "hours and rate" }; }
+function skyWas() { return { clock: "tz (a tz present means the wall clock governs; absent, the rated clock)", weatherSeconds: "transition (seconds)", dormantRated: "hours and rate", exposure: "environment.tonemapExposure (its own component on @world)", fog: "environment.fogDensity (its own component on @world; a density, 0.018 × the old number)" }; }
 function skyArgs() {
   const u = COMPONENTS.sky.units ?? {}, f = Object.fromEntries(Object.keys(COMPONENTS.sky.fields).map((k) => [k, { type: "any", doc: `the sky's ${k}${u[k] ? ` (${u[k] === "rad" ? "radians" : u[k]})` : ""}` }]));
   return { ...f, keepSky: { type: "any", doc: "weather: false discards the standing sky" }, dry: { type: "bool" } };

@@ -270,10 +270,10 @@ const cases: Case[] = [
       const a = set(s, "bob", "label", "b", "mine"), b = set(s, "bob", "label", "b", "hers");
       return { mine: show(a), hers: code(b), needs: b.refused?.needs }; },
     good: (o) => o.mine === "ok" && o.hers === "rights" && o.needs === "editOthers" },
-  { id: "S2", what: "editWorld: a crew member sets sky and about, but not roles:*, access or physics-engine (the owner may)", run(s) { cast(s, { crew: true });
-      return { sky: show(s.call("cy", "sky", { hours: 9 })), about: show(set(s, "cy", "about", { name: "x", text: "y" })), roles: code(set(s, "cy", "roles:vic", { role: "builder" })),
+  { id: "S2", what: "editWorld: a crew member sets sky, environment (the world's look, 12-07) and about, but not roles:*, access or physics-engine (the owner may); a builder sets neither sky nor environment", run(s) { cast(s, { crew: true });
+      return { sky: show(s.call("cy", "sky", { hours: 9 })), env: show(set(s, "cy", "environment", { tonemapExposure: 1.2 })), bobEnv: code(set(s, "bob", "environment", { tonemapExposure: 0.8 })), about: show(set(s, "cy", "about", { name: "x", text: "y" })), roles: code(set(s, "cy", "roles:vic", { role: "builder" })),
         access: code(set(s, "cy", "access", { join: "anyone" })), sim: code(set(s, "cy", "physics-engine", { engine: "eidosim@1.0.0" })), simOwner: show(set(s, "olive", "physics-engine", { engine: "eidosim@1.0.0" })), bob: code(s.call("bob", "sky", { hours: 3 })) }; },
-    good: (o) => o.sky === "ok" && o.about === "ok" && o.roles === "rights" && o.access === "rights" && o.sim === "rights" && o.simOwner === "ok" && o.bob === "rights" },
+    good: (o) => o.sky === "ok" && o.env === "ok" && o.bobEnv === "rights" && o.about === "ok" && o.roles === "rights" && o.access === "rights" && o.sim === "rights" && o.simOwner === "ok" && o.bob === "rights" },
   { id: "S3", what: "scripts: can.scripts false refuses a builder's upload and install", run(s) { cast(s);
       role(s, "bob", { role: "builder", can: { scripts: false } });
       s.call("bob", "create", { id: "box", model: "crate", place: { at: [0, 0] } });

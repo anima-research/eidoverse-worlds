@@ -284,7 +284,7 @@ lives in whatever reads it — a renderer, the authority's checks, a script.
   `physics-joint:<name>` (the constraint between two bodies) and `joint` (a skeleton node), both
   reserved, and on
   `@world`: `about`, `bounds`, `spawn`, `roles:<identity>`, `default-role`,
-  `sky`, `terrain`, `terrain-feature:<name>` (one placed shape of the ground), `terrain-tile:<i>-<j>` (one tile of its sculpted layer, written by `sculpt`), `terrain-grid` (reserved), `water`, `grass`, `physics-engine`, `surface:<name>` (reserved),
+  `sky`, `environment`, `terrain`, `terrain-feature:<name>` (one placed shape of the ground), `terrain-tile:<i>-<j>` (one tile of its sculpted layer, written by `sculpt`), `terrain-grid` (reserved), `water`, `grass`, `physics-engine`, `surface:<name>` (reserved),
   `script-settings`, `blueprints:<hash>`, `assets:<key>`, `capacity`, `schemas:<name>` (reserved).
 - **A mesh is a parametric body.** `mesh {shape, size}` draws a parametric
   body (box, sphere, cylinder, plane, capsule); on a thing with no model the
@@ -303,6 +303,18 @@ lives in whatever reads it — a renderer, the authority's checks, a script.
   law (shared/mover.js `waterStance`: wading, swimming, the haul-out) takes its
   level. A write of `terrain.water` is refused with where it went (the v1
   translator moves a v1 one).
+- **The world's look is its own component.** `@world`'s `environment
+  {tonemapExposure?, fogDensity?, ambientLightColor?, ambientLightEnergy?,
+  ambientLightSkyContribution?}` (trial; Godot's `Environment` property names,
+  camelCased) is what is done to light whatever lit it: the exposure before the
+  tone curve, the fog's density (per metre, three's squared-exponential curve),
+  and the ambient, `mix(colour × energy, the sky's, ambientLightSkyContribution)`
+  as Godot mixes it. `sky` keeps the clock, the weather, the dome and the
+  strengths of its own lights. Every field absent is the look every world had
+  (exposure 1, fog 0.018, all the ambient the sky's); the tone curve, glow, AO,
+  height fog, adjustments and EV100 are reserved names in it. A write of
+  `sky.exposure` or `sky.fog` is refused with where it went; a stored one is
+  not read. Not three.js's `scene.environment`, which is the sky's image light.
 - **A water body is a thing.** `water` on a thing (the same fields, `level` in
   its own frame, absent = its zone's top; `flow` may be `[x, y, z]`) fills its
   sibling `zone {shape, size, priority?, blend?, weight?, global?}` (trial; after
@@ -991,7 +1003,7 @@ component of an entity needs builder; changing `@world` needs owner, except
 `blueprints:*` (publishing a blueprint: build), the ground (`terrain`,
 `terrain-feature:*`, `terrain-tile:*`: build, since shaping the ground is
 building), `assets:*` (generate), the
-world's look (`about`, `sky`, `water`, `grass`, `bounds`, `spawn`:
+world's look (`about`, `sky`, `environment`, `water`, `grass`, `bounds`, `spawn`:
 editWorld), and `roles:*` (the grant rule). Removing the last owner is
 refused while `@world.keep-owner` is absent or true (starter config, on); an
 owner who sets it false may leave the world ownerless on purpose. A world with

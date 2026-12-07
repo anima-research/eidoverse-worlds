@@ -1,5 +1,5 @@
 import { fold, opsOf, isIdentity, jcs, REDACTED, redactionsIn, redactedBodies } from "../fold.js";
-import { materialize, refsOf } from "../componentspec.js";
+import { materialize, refsOf, withoutDropped } from "../componentspec.js";
 import { foldSkyEntry, forecastSpellingRefusal } from "../../forecast.js";
 import { UP } from "./ctx.js";
 import { refuse, said } from "./refuse.js";
@@ -81,7 +81,7 @@ function skyValue(prev, verb, args, now) {
   return materialize("sky", out).value;
 }
 function buildSky(ctx, a, w) { return [setOp("@world", "sky", skyValue(null, "sky", a, w.now()))]; }
-function buildWeather(ctx, a, w) { return [setOp("@world", "sky", skyValue(ctx.st.entities["@world"]?.c.sky ?? null, "weather", a, w.now()))]; }
+function buildWeather(ctx, a, w) { return [setOp("@world", "sky", skyValue(withoutDropped("sky", ctx.st.entities["@world"]?.c.sky ?? null), "weather", a, w.now()))]; }
 function buildUndo(ctx, a, w) {
   const X = actIndexOf(w); const E = w.entries;
   const mine = X.actsOf.get(ctx.actor) ?? [];

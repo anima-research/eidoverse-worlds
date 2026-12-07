@@ -1569,8 +1569,6 @@
    "weatherK": "number",
    "transition": "number",
    "azimuth": "number",
-   "fog": "number",
-   "exposure": "number",
    "ambient": "number",
    "sun": "number",
    "fill": "number",
@@ -1586,8 +1584,6 @@
    "rate": 0,
    "clouds": "cumulus",
    "azimuth": 3.141592653589793,
-   "fog": 1,
-   "exposure": 1,
    "ambient": 1
   },
   "enums": {
@@ -1624,12 +1620,6 @@
    "azimuth": {
     "min": -6.283185307179586,
     "max": 6.283185307179586
-   },
-   "fog": {
-    "min": 0
-   },
-   "exposure": {
-    "min": 0
    },
    "ambient": {
     "min": 0
@@ -1679,9 +1669,7 @@
    "weatherK": "the weather's intensity, 0..2",
    "transition": "how long a change of weather eases in, seconds",
    "azimuth": "where the sun stands round the horizon, radians (π: the default)",
-   "fog": "× this renderer's own fog curve",
-   "exposure": "× this renderer's tone mapping",
-   "ambient": "× this renderer's ambient curve",
+   "ambient": "× this renderer's ambient curve: the sky's own hemisphere light (environment.ambientLightSkyContribution then takes its share)",
    "forecast": "a weather policy {seed, states: [name | {state, weight}], dwell: [min, max] s, k: [min, max], transition: s, epoch (stamped)}",
    "override": "a weather act inside a forecast segment {state, k?, ts} (stamped)",
    "gradient": "a painted sky in place of the day's: {top, horizon, bottom?}, each a linear [r, g, b] 0..1 (OMI_environment_sky gradient; absent bottom = horizon). rate: 0 already pins the clock",
@@ -1697,6 +1685,72 @@
    "transition": "s"
   },
   "on": "world"
+ },
+ "environment": {
+  "status": "trial",
+  "fields": {
+   "tonemapExposure": "number",
+   "fogDensity": "number",
+   "ambientLightColor": "vec3",
+   "ambientLightEnergy": "number",
+   "ambientLightSkyContribution": "number"
+  },
+  "ranges": {
+   "tonemapExposure": {
+    "min": 0,
+    "max": 16
+   },
+   "fogDensity": {
+    "min": 0,
+    "max": 1
+   },
+   "ambientLightColor": {
+    "min": 0,
+    "max": 1
+   },
+   "ambientLightEnergy": {
+    "min": 0,
+    "max": 16
+   },
+   "ambientLightSkyContribution": {
+    "min": 0,
+    "max": 1
+   }
+  },
+  "absentMeans": {
+   "tonemapExposure": "1: the picture as the sky lights it",
+   "fogDensity": "0.018: the fog every world had before the field",
+   "ambientLightColor": "black (Godot's default): it adds nothing while the sky gives all the ambient",
+   "ambientLightEnergy": "1 (Godot's default)",
+   "ambientLightSkyContribution": "1: all the ambient light is the sky's, the look every world had"
+  },
+  "docs": {
+   "tonemapExposure": "× the picture's brightness before the tone curve: 2 is one stop brighter, 0.5 one darker (Godot tonemap_exposure)",
+   "fogDensity": "how thick the fog is, per metre: at depth d from the camera the share of the view lost to fog is 1 − exp(−(fogDensity × d)²) (three's FogExp2; Godot's exponential fog has no square). 0: no fog. Its colour follows the sky's hour (Godot fog_density)",
+   "ambientLightColor": "the colour of the light that is not the sky's, a linear [r, g, b], each 0..1 (Godot ambient_light_color)",
+   "ambientLightEnergy": "how bright that colour is, 0..16; not a physical unit (Godot ambient_light_energy)",
+   "ambientLightSkyContribution": "the sky's share of the ambient light, 0..1: the ambient is mix(ambientLightColor × ambientLightEnergy, the sky's hemisphere light, this), Godot's maths. 1: all the sky's (the colour adds nothing); 0: a flat colour stands in for the sky's ambient (an interior). The sky's sun, its bounce and its reflections are not ambient and are not scaled (Godot ambient_light_sky_contribution)"
+  },
+  "units": {
+   "tonemapExposure": "×",
+   "fogDensity": "1/m"
+  },
+  "on": "world",
+  "reservedFields": [
+   "tonemapMode",
+   "tonemapWhite",
+   "glowIntensity",
+   "ssaoIntensity",
+   "fogMode",
+   "fogLightColor",
+   "fogHeight",
+   "fogHeightDensity",
+   "adjustmentBrightness",
+   "adjustmentContrast",
+   "adjustmentSaturation",
+   "ev100Night",
+   "ev100Day"
+  ]
  },
  "grass": {
   "status": "trial",

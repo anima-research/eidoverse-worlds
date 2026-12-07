@@ -30,3 +30,7 @@ export const cloudsOffByBudget = () => S.cloudsOffByBudget ?? false;
 export const WEATHERS = ['clear', 'fair', 'overcast', 'rain', 'storm'];
 export const CLOUDS = ['clear', 'cumulus', 'stratus', 'cirrus'];
 export const SKY_WORLDS = ['earth'];
+// the world's environment (sky.js applyEnvironment / previewEnvironment): S.env is what is logged, S.envPreview the panel's look
+export const loggedEnvironment = () => S.env ?? {};
+export const previewEnvironment = (e) => { S.envPreview = e; };
+export function logEnvironment(e) { S.env = e; S.envPreview = null; bus.emit('environment-state'); }

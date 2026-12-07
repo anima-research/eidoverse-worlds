@@ -1,10 +1,13 @@
 import { sendOps } from './writes.js';
+import * as OP from '../../../shared/requests.js';
+import { withoutDropped } from '../../../shared/protocol/componentspec.js';
 import { bus, report } from '../base.js';
 import { serverNow } from '../serverclock.js';
 import { defsRegistry } from '../defs.js';
 import { selectRow } from './rows.js';
 import { previewSky, skyArgs, skyImpl, WEATHERS, CLOUDS } from '../sky/sky.js';
 import { loggedSky, skyPreviewing, skyRendering, skyDegraded, getCloudQuality, cloudsOffByBudget } from '../sky/sky.js';
+import { loggedEnvironment, previewEnvironment } from '../sky/sky.js';
 import { effectiveClock } from '../../../shared/forecast.js';
 import { stateLines } from '../ui/statelines.js';
 
@@ -15,8 +18,11 @@ const SLIDERS = [
   ['sun', 'sun', 0, 2.5, 0.05, 1],
   ['ambient', 'ambnt', 0, 2.5, 0.05, 1],
   ['fill', 'fill', 0, 2.5, 0.05, 1],
-  ['exposure', 'expos', 0.3, 1.8, 0.05, 1],
-  ['fog', 'fog', 0, 3, 0.05, 1],
+];
+// the world's environment (its own component, not the sky's): written with a merge, only the fields you moved
+const ENV_SLIDERS = [
+  ['tonemapExposure', 'expos', 0.3, 1.8, 0.05, 1],
+  ['fogDensity', 'fog', 0, 0.054, 0.001, 0.018],
 ];
 
 export function paintSky(body) {
@@ -75,7 +81,7 @@ export function paintSky(body) {
   };
 
   const gather = () => {
-    const a = { ...skyArgs(), ...local };
+    const a = { ...withoutDropped('sky', skyArgs()), ...local };
     for (const [key, , , , , dflt] of SLIDERS) {
       const v = Number(inputs[key].value);
       if (key === 'hours' || key === 'azimuth' || v !== dflt) a[key] = key === 'azimuth' ? v * Math.PI / 180 : v;
@@ -154,6 +160,37 @@ export function paintSky(body) {
     if (BASIC_ONLY.has(key)) basicRows.push({ row, input });
     body.appendChild(row);
   }
+  const envInputs = {}, envTouched = new Set();
+  let envDirty = false;
+  const envGather = () => Object.fromEntries([...envTouched].map((k) => [k, Number(envInputs[k].value)]));
+  for (const [key, label, min, max, step, dflt] of ENV_SLIDERS) {
+    const input = document.createElement('input');
+    input.type = 'range';
+    input.min = min; input.max = max; input.step = step; input.value = dflt;
+    const val = document.createElement('span');
+    val.className = 'v';
+    val.textContent = dflt;
+    input.oninput = () => {
+      val.textContent = input.value;
+      envTouched.add(key); envDirty = true;
+      previewEnvironment({ ...loggedEnvironment(), ...envGather() });
+      commit.classList.add('dirty');
+    };
+    envInputs[key] = input;
+    const row = mkRow(label, input);
+    row.title = 'the world\'s environment, not the sky: it holds whatever lights the world';
+    row.appendChild(val);
+    body.appendChild(row);
+  }
+  const syncEnv = () => {
+    if (envDirty) return;
+    const e = loggedEnvironment();
+    for (const [key, , , , , dflt] of ENV_SLIDERS) {
+      envInputs[key].value = e[key] ?? dflt;
+      envInputs[key].parentNode.querySelector('.v').textContent = envInputs[key].value;
+    }
+  };
+  bus.on('environment-state', syncEnv);
   syncBasicOnly();
   bus.on('sky-ready', syncBasicOnly);
   bus.on('sky-state', syncBasicOnly);
@@ -207,11 +244,18 @@ export function paintSky(body) {
     commit.classList.remove('dirty');
     const seq = ++commitSeq;
     const before = loggedSky();
-    const r = await sendOps([{ verb: 'sky', args: gather() }], { what: 'the sky', expect: false });
+    const envPatch = envDirty && envTouched.size ? envGather() : null;
+    envDirty = false; envTouched.clear();   // clean at once, as the sky's mark is; a refusal makes it unsaved again
+    const ops = [{ verb: 'sky', args: gather() }, ...(envPatch ? [OP.set('@world', 'environment', envPatch, { merge: true })] : [])];
+    const r = await sendOps(ops, { what: envPatch ? 'the sky and its environment' : 'the sky', expect: false });
     if (seq !== commitSeq) return;
     // writes.js said why; never "logged" (G2-084). Unsaved again only if no log landed meanwhile (a timeout that landed,
     // or someone else's sky): then the log speaks, and an unsaved mark would sit over its values
-    if (!r?.ok) { if (loggedSky() === before) commit.classList.add('dirty'); return; }
+    if (!r?.ok) {
+      if (loggedSky() === before) commit.classList.add('dirty');
+      if (envPatch && !envDirty) { for (const k of Object.keys(envPatch)) envTouched.add(k); envDirty = true; commit.classList.add('dirty'); }
+      return;
+    }
     commit.textContent = '✓ logged';
     loggedTimer = setTimeout(() => { commit.textContent = '✓ log to world'; }, 1200);
   };
@@ -232,6 +276,7 @@ export function paintSky(body) {
     if (realTz && ck.value !== realTz) fillClocks();
     syncClockUi();
     syncBasicOnly();
+    syncEnv();
   };
   body._sync();
   readState();

@@ -155,7 +155,7 @@ function shapeOneOrRefuse(verb, op, i) {
   const out = { id: op.id }; if (op.comp !== undefined) out.comp = op.comp; if (verb === "set" && "value" in op) out.value = op.value;
   return out;
 }
-const WORLD_LOOK = new Set(["about", "sky", "terrain-grid", "grass", "water", "bounds", "spawn"]);
+const WORLD_LOOK = new Set(["about", "sky", "environment", "terrain-grid", "grass", "water", "bounds", "spawn"]);
 const GROUND = new Set(["terrain", "terrain-feature", "terrain-tile"]);
 const needOf = (op) => {
   if (op.id !== "@world") return "thing";

@@ -17,6 +17,7 @@ import { translate } from '../../tools/import-v1/translate-v1.js';
 
 let pass = 0, fail = 0;
 const check = (name: string, ok: boolean, detail: any = '') => { if (ok) pass++; else fail++; console.log(`${ok ? '✓' : '✗'} ${name}${!ok && detail !== '' ? `  — ${JSON.stringify(detail).slice(0, 300)}` : ''}`); };
+const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 const code = (r: any) => r?.refused?.code ?? (r?.ok ? 'ok' : 'error');
 const tryRow = async (name: string, f: () => any) => { try { await f(); } catch (e) { check(`${name} (threw)`, false, String(e?.stack ?? e).slice(0, 300)); } };
 const ENGINE = fileURLToPath(new URL('../../', import.meta.url));
@@ -293,11 +294,11 @@ await tryRow('CA', () => {
   check('CA1 captions stores {session, n, gen, title?, line}: no window, no mediaTime', keys(C.fields) === keys({ session: 1, n: 1, gen: 1, title: 1, line: 1 }), Object.keys(C.fields));
 });
 
-// ===================================================================== sky: its 20 fields, radians, stamped fields refused, defaults in the registry
+// ===================================================================== sky: its 18 fields, radians, stamped fields refused, defaults in the registry
 await tryRow('SK', async () => {
   const K = COMPONENTS.sky;
-  const want = ['hours', 'rate', 'ts', 'tz', 'clouds', 'weather', 'weatherK', 'transition', 'azimuth', 'fog', 'exposure', 'ambient', 'sun', 'fill', 'forecast', 'override', 'gradient', 'system', 'colors', 'audio'];   // gradient: OMI_environment_sky (step 3a); system, colors, audio: main's (10-28)
-  check('SK1 sky has 20 fields (gradient, system, colors, audio joined; sun and fill kept, as main stored them (R 10-30); clock, dormantRated, world cut; weatherSeconds → transition)', keys(K.fields) === keys(Object.fromEntries(want.map((k) => [k, 1]))), Object.keys(K.fields));
+  const want = ['hours', 'rate', 'ts', 'tz', 'clouds', 'weather', 'weatherK', 'transition', 'azimuth', 'ambient', 'sun', 'fill', 'forecast', 'override', 'gradient', 'system', 'colors', 'audio'];   // gradient: OMI_environment_sky (step 3a); system, colors, audio: main's (10-28); exposure, fog → environment (12-07)
+  check('SK1 sky has 18 fields (gradient, system, colors, audio joined; sun and fill kept, as main stored them (R 10-30); clock, dormantRated, world cut; weatherSeconds → transition; exposure and fog moved to environment)', keys(K.fields) === keys(Object.fromEntries(want.map((k) => [k, 1]))), Object.keys(K.fields));
   check('SK1 …azimuth in radians (default π), defaults and enums in the registry, units written', K.units?.azimuth === 'rad' && K.defaults?.azimuth === Math.PI && K.defaults?.hours === 12 && K.defaults?.clouds === 'cumulus' && K.enums?.weather?.includes('storm') && K.enums?.clouds?.includes('cirrus') && K.units?.ts === 'ms' && K.units?.transition === 's', [K.units, K.defaults]);
   const W = scratchWorld('w2r-sky');
   let r = W.call('set', { id: '@world', component: 'sky', value: { hours: 9, ts: 5 } });
@@ -328,6 +329,42 @@ await tryRow('SK', async () => {
   const a1 = Wa.call('set', { id: '@world', component: 'sky', value: { hours: 9, audio: true } }), a1v = sa()?.audio, a2 = Wa.call('sky', { audio: false }), a3 = Wa.call('set', { id: '@world', component: 'sky', value: { hours: 9, audio: 'yes' } });
   check('SK7 sky.audio (main\'s weather sounds) is a bool: set and the sky act store it, a non-bool is refused, absent means off, and the client reads it', a1.ok && a1v === true && a2.ok && sa()?.audio === false && code(a3) === 'shape'
     && K.fields.audio === 'bool' && /off/.test(K.absentMeans?.audio ?? '') && !!K.docs?.audio && /Boolean\(a\.audio\)/.test(read('client/lib/sky/sky.js')), [a1.refused, a1v, a2.refused, sa(), a3.refused]);
+});
+
+// ===================================================================== environment: the world's look (Godot's Environment), split from sky (12-07)
+await tryRow('EN', async () => {
+  const K = COMPONENTS.environment;
+  const live = ['tonemapExposure', 'fogDensity', 'ambientLightColor', 'ambientLightEnergy', 'ambientLightSkyContribution'];
+  check('EN1 environment is on @world, its five live fields Godot\'s names camelCased, no defaults (absent = as before, so nothing is written into a stored value), each absence said',
+    K?.on === 'world' && keys(K.fields) === keys(Object.fromEntries(live.map((k) => [k, 1]))) && !K.defaults && live.every((k) => !!K.absentMeans?.[k] && !!K.docs?.[k]), [K?.on, K && Object.keys(K.fields), K?.defaults]);
+  check('EN1 …the slots glow, AO and the tone curve will use are reserved names (refused until a reader lands)', ['tonemapMode', 'glowIntensity', 'ssaoIntensity'].every((k) => K.reservedFields?.includes(k)), K.reservedFields);
+  const W = scratchWorld('w2r-environment'); const e = () => W.state().entities['@world'].c.environment;
+  const r1 = W.call('set', { id: '@world', component: 'environment', value: { tonemapExposure: 1.4, fogDensity: 0.03 } });
+  check('EN2 a world with no sky takes an environment, stored exactly as sent (no defaults written in)', r1.ok && same(e(), { tonemapExposure: 1.4, fogDensity: 0.03 }) && W.state().entities['@world'].c.sky === undefined, [r1.refused, e()]);
+  const r2 = W.call('set', { id: '@world', component: 'environment', value: { ambientLightColor: [0.2, 0.3, 0.5], ambientLightSkyContribution: 0.25 }, merge: true });
+  check('EN2 …a merge changes only the fields it sends', r2.ok && same(e(), { tonemapExposure: 1.4, fogDensity: 0.03, ambientLightColor: [0.2, 0.3, 0.5], ambientLightSkyContribution: 0.25 }), [r2.refused, e()]);
+  const before = JSON.stringify(e());
+  const bad = ([['exposure above 16', { tonemapExposure: 17 }, 'bounds'], ['fog below 0', { fogDensity: -0.1 }, 'bounds'], ['fog above 1', { fogDensity: 2 }, 'bounds'],
+    ['colour above 1', { ambientLightColor: [1.2, 0, 0] }, 'bounds'], ['colour of two', { ambientLightColor: [0.1, 0.2] }, 'shape'], ['colour an int', { ambientLightColor: 0xff8800 }, 'shape'],
+    ['energy above 16', { ambientLightEnergy: 17 }, 'bounds'], ['share above 1', { ambientLightSkyContribution: 1.5 }, 'bounds'], ['share a string', { ambientLightSkyContribution: '1' }, 'shape'],
+    ['a reserved name (glow)', { glowIntensity: 1 }, 'reserved'], ['an unknown name', { exposure: 1 }, 'schema']] as const)
+    .map(([what, v, want]) => { const r = W.call('set', { id: '@world', component: 'environment', value: v }); return { what, want, got: code(r) }; });
+  check('EN3 a bad value is refused at the door (bounds out of range, shape wrong type, reserved, unknown), and nothing stored', bad.every((b) => b.got === b.want) && JSON.stringify(e()) === before, bad.filter((b) => b.got !== b.want));
+  const ws = W.call('set', { id: '@world', component: 'sky', value: { hours: 9, exposure: 1.2 } }), wf = W.call('set', { id: '@world', component: 'sky', value: { hours: 9, fog: 2 } }), wv = W.call('sky', { hours: 9, exposure: 1.2 });
+  check('EN4 a write of sky.exposure or sky.fog is refused, saying where it went (environment), by set and by the sky act',
+    code(ws) === 'schema' && ws.refused?.didYouMean?.[0] === 'environment' && /tonemapExposure/.test(ws.refused?.fix ?? '') && code(wf) === 'schema' && /fogDensity/.test(wf.refused?.fix ?? '')
+    && code(wv) === 'unknown-arg' && /environment\.tonemapExposure/.test(wv.refused?.fix ?? ''), [ws.refused, wf.refused, wv.refused]);
+  // a sky stored before the move carries the old defaults (exposure 1, fog 1): a weather change or a merge onto it is not
+  // refused for them, and they do not ride forward (no hosted world runs v4, so they are not read)
+  const Wo = scratchWorld('w2r-environment-old'); Wo.call('sky', { hours: 9, clouds: 'stratus' });
+  const sk = () => Wo.state().entities['@world'].c.sky; Object.assign(sk(), { exposure: 1, fog: 1 });
+  const ow = Wo.call('weather', { weather: 'rain' }), afterW = { ...sk() };
+  Object.assign(sk(), { exposure: 1, fog: 1 });
+  const om = Wo.call('set', { id: '@world', component: 'sky', value: { ambient: 0.5 }, merge: true }), afterM = { ...sk() };
+  check('EN5 a sky stored with the old exposure and fog: a weather change and a merge onto it are taken, and the old fields go (not carried into the new value)',
+    ow.ok && afterW.weather === 'rain' && !('exposure' in afterW) && !('fog' in afterW) && om.ok && afterM.ambient === 0.5 && afterM.clouds === 'stratus' && !('exposure' in afterM) && !('fog' in afterM), [ow.refused, afterW, om.refused, afterM]);
+  check('EN6 the client reads it: sky.js applies the environment (exposure, fog density, the ambient mix), not sky.exposure or sky.fog',
+    /e\.tonemapExposure \?\? 1/.test(read('client/lib/sky/sky.js')) && /e\.fogDensity \?\? 0\.018/.test(read('client/lib/sky/sky.js')) && !/a\.exposure|a\.fog\b/.test(read('client/lib/sky/sky.js')), '');
 });
 
 // ===================================================================== terrain: the sim's defaults, raster reserved, layer colours ints, water split out
@@ -373,7 +410,7 @@ await tryRow('LD', async () => {
   const { repairWorld, repairComps } = await repairMod();
   const t = translate(v1({ verb: 'sky', args: { hours: 9, azimuth: 90 } }, { verb: 'terrain', args: { seed: 2, layers: [{ color: '#010203', repeat: 4 }] } }));
   const w = t.final.translated['@world'];
-  check('LD2 translate-v1@12 writes @world by those rules (sky radians and the registry\'s defaults, terrain colours and the sim\'s defaults)', Math.abs((w?.sky?.azimuth ?? 0) - Math.PI / 2) < 1e-12 && w?.sky?.fog === 1 && w?.terrain?.layers?.[0]?.color === 0x010203 && w?.terrain?.octaves === 4 && !t.stats.divergences, [w?.sky, w?.terrain, t.stats.divergences]);
+  check('LD2 translate-v1@12 writes @world by those rules (sky radians and the registry\'s defaults, terrain colours and the sim\'s defaults)', Math.abs((w?.sky?.azimuth ?? 0) - Math.PI / 2) < 1e-12 && w?.sky?.ambient === 1 && !('fog' in (w?.sky ?? {})) && w?.terrain?.layers?.[0]?.color === 0x010203 && w?.terrain?.octaves === 4 && !t.stats.divergences, [w?.sky, w?.terrain, t.stats.divergences]);
 });
 
 console.log(`${pass} passed, ${fail} failed`);

@@ -32,7 +32,24 @@ let skyMesh = null;
 // the skymesh-path fill light is born eagerly: a light appearing later recompiles every lit material
 const fillLight = new THREE.DirectionalLight(0xffffff, 0);
 scene.add(fillLight);
+// the world's own ambient (environment.ambientLight*: Godot's, the light that is not the sky's), born at 0 for the same
+// reason. Not three's scene.environment (the line above it): that is the sky's baked image light, and stays the sky's
+const worldAmbient = new THREE.AmbientLight(0x000000, 0);
+scene.add(worldAmbient);
 let clock = null;
+
+// The world's `environment` component (shared/protocol/componentspec.js): exposure, fog density and the ambient mix,
+// applied by applyTuning and, for what the detailed sky rewrites every frame (the hemisphere), after its update().
+// Absent fields are today's look. A preview (the sky panel's sliders) stands in until the world's own arrives.
+let envLogged = {}, envPreview = null, lastTuning = null;
+const env = () => envPreview ?? envLogged;
+const skyShare = () => env().ambientLightSkyContribution ?? 1;
+const reTune = () => { if (lastTuning) applyTuning(...lastTuning); };
+/** The world's environment as folded (state.st.environment; null = none: every field absent). */
+export function applyEnvironment(e) { envLogged = e && typeof e === 'object' ? { ...e } : {}; envPreview = null; reTune(); bus.emit('environment-state'); }
+/** A local look at an environment the panel has not logged (null ends it). */
+export function previewEnvironment(e) { envPreview = e && typeof e === 'object' ? { ...e } : null; reTune(); }
+export const loggedEnvironment = () => envLogged;
 let currentWorld = null;
 
 export const skyArgs = () => clock?.args ?? {};
@@ -950,7 +967,8 @@ function applyLive(a) {
     requestBake();
   }
 
-  // makeSky drives `sun` and `hemi` itself; here only what the world owns applies: exposure and the lamps' day response
+  // makeSky drives `sun` and `hemi` itself; here only what the world owns applies: the environment (exposure, fog
+  // density, the constant ambient) and the lamps' day response
   applyTuning(a, Math.max(0, Math.sin(((nowHours() - 6) / 12) * Math.PI)), undefined, null, true);
 }
 
@@ -989,9 +1007,11 @@ async function renderSkyMesh(a) {
 }
 
 function applyTuning(a, day, warmth = Math.pow(1 - day, 1.5), sunPos = null, skyOwnsLights = false) {
+  lastTuning = [a, day, warmth, sunPos, skyOwnsLights];
+  const e = env();
   if (!skyOwnsLights) {
     sun.intensity = (0.4 + 2.2 * day) * (a.sun ?? 1);
-    hemi.intensity = (0.6 + 0.4 * day) * (a.ambient ?? 1) * SHADOW_DEBUG_FILL;
+    hemi.intensity = (0.6 + 0.4 * day) * (a.ambient ?? 1) * SHADOW_DEBUG_FILL * skyShare();
     if (SHADOW_DEBUG_FILL !== 1 && scene.environment) scene.environmentIntensity = SHADOW_DEBUG_FILL;
 
     fillLight.color.copy(hemi.color);
@@ -1012,9 +1032,14 @@ function applyTuning(a, day, warmth = Math.pow(1 - day, 1.5), sunPos = null, sky
     fillLight.intensity = 0;
   }
 
-  if (scene.fog) scene.fog.density = 0.018 * (a.fog ?? 1);
+  if (scene.fog) scene.fog.density = e.fogDensity ?? 0.018;
 
-  renderer.toneMappingExposure = (skyOwnsLights ? 1 : (1.0 - 0.22 * warmth)) * (a.exposure ?? 1);
+  renderer.toneMappingExposure = (skyOwnsLights ? 1 : (1.0 - 0.22 * warmth)) * (e.tonemapExposure ?? 1);
+
+  // Godot's ambient: mix(colour × energy, the sky's, skyShare). The sky's share scales the hemisphere (here on the basic
+  // sky, after update() on the detailed one); the rest is this light, the same at every hour
+  worldAmbient.color.setRGB(...(e.ambientLightColor ?? [0, 0, 0]), THREE.LinearSRGBColorSpace);
+  worldAmbient.intensity = (e.ambientLightEnergy ?? 1) * (1 - skyShare());
 
   dayness = day;
   setDayness(day);
@@ -1036,6 +1061,9 @@ export function updateSky(nowMs, t) {
       if (a.sun != null && a.sun !== 1) sun.intensity *= a.sun;
       if (a.ambient != null && a.ambient !== 1) hemi.intensity *= a.ambient;
     }
+    // environment.ambientLightSkyContribution: the sky's share of the ambient, applied after the rewrite as `ambient` is
+    const share = skyShare();
+    if (share !== 1) hemi.intensity *= share;
     updateBakedDome(nowMs);
     updateInterimSky();
   }

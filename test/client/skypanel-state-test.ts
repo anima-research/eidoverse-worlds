@@ -28,7 +28,7 @@ const check = (name: string, ok: boolean, detail = "") => {
   else { fail++; console.log(`  \x1b[31m✗\x1b[0m ${name}${detail ? ` — ${detail}` : ""}`); }
 };
 
-const { S, logSky, previewSky, bus } = await import("../stubs/skypanel-stub.mjs");
+const { S, logSky, logEnvironment, previewSky, bus } = await import("../stubs/skypanel-stub.mjs");
 const { paintSky } = await import("../../client/lib/edit/skypanel.js");
 
 const body = document.createElement("div");
@@ -107,6 +107,27 @@ console.log("SKY PANEL — the sun and fill sliders commit");
     const inp = row?.querySelector('input[type="range"]') as HTMLInputElement | null; if (!inp) { got[key] = "no slider"; continue; }
     inp.value = "1.5"; inp.dispatchEvent(new Event("input")); (body.querySelector("button.dirty") as HTMLButtonElement | null)?.click(); got[key] = S.sent.at(-1)?.[1]?.[key]; }
   check("sun 1.5 and fill 1.5 are in what ✓ sends", got.sun === 1.5 && got.fill === 1.5, JSON.stringify(got)); }
+
+// exposure and fog are the world's environment (12-07): their sliders preview it and ✓ writes a merge of only what moved,
+// beside the sky; the sky's args carry neither, not even an old stored one
+console.log("SKY PANEL — the exposure and fog sliders write the environment, not the sky");
+{ logSky({ ...S.args, exposure: 0.7, fog: 2 });   // a sky stored before the move still carries the old fields
+  logEnvironment({ ambientLightSkyContribution: 0.5 });
+  const row = (nm: string) => [...body.querySelectorAll(".row")].find((r) => r.querySelector(".nm")?.textContent === nm)?.querySelector('input[type="range"]') as HTMLInputElement | null;
+  const ex = row("expos"), fg = row("fog");
+  const n0 = S.sent.length;
+  if (ex) { ex.value = "1.5"; ex.dispatchEvent(new Event("input")); }
+  const pv = S.envPreview;
+  (body.querySelector("button.dirty") as HTMLButtonElement | null)?.click();
+  const sent = S.sent.slice(n0), sky = sent.find(([v]) => v === "sky")?.[1] ?? {}, env = sent.find(([v, a]) => v === "set" && a.component === "environment")?.[1];
+  check("(setup) the panel has an exposure and a fog slider", !!ex && !!fg, `${!!ex} ${!!fg}`);
+  check("moving exposure previews the environment over the logged one", JSON.stringify(pv) === JSON.stringify({ ambientLightSkyContribution: 0.5, tonemapExposure: 1.5 }), JSON.stringify(pv));
+  check("✓ sends the sky and ONE merge of only the moved field into @world environment", !!env && env.id === "@world" && env.merge === true && JSON.stringify(env.value) === JSON.stringify({ tonemapExposure: 1.5 }), JSON.stringify(sent));
+  check("…and the sky's args carry no exposure or fog (the stored old ones are not resent)", !("exposure" in sky) && !("fog" in sky) && "hours" in sky, JSON.stringify(sky));
+  const n1 = S.sent.length; logEnvironment({ tonemapExposure: 1.5 });
+  const h = row("time"); if (h) { h.value = "9"; h.dispatchEvent(new Event("input")); } (body.querySelector("button.dirty") as HTMLButtonElement | null)?.click();
+  check("a sky edit alone writes no environment", S.sent.slice(n1).every(([v]) => v === "sky"), JSON.stringify(S.sent.slice(n1)));
+  check("the sliders follow the world's environment (exposure 1.5 shown)", ex?.value === "1.5", ex?.value ?? "none"); }
 
 
 console.log("SKY PANEL — each you: cause, on each sky, says itself only while it applies");

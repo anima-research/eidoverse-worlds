@@ -171,10 +171,10 @@ console.log("\nI23. a scrubbed run edits the whole selection, and the world:");
     JSON.stringify([r.errors, H.sent.slice(n0), c("m1")?.transform, c("m2")?.transform]));
   const { WORLD_ID } = await import("../../shared/worldentity.js");
   const n1 = H.sent.length;
-  const w = commitMany(WORLD_ID, { "sky.exposure": 0.8, "sky.fog": 2 }, "channels");
+  const w = commitMany(WORLD_ID, { "sky.ambient": 0.8, "sky.rate": 2 }, "channels");
   await H.flush();
   const t = H.W.state().entities["@world"]?.c?.sky;
-  check("a World run is ONE request, and both fields land", w.ok && H.sent.length === n1 + 1 && t?.exposure === 0.8 && t?.fog === 2, JSON.stringify([w.errors, H.sent.slice(n1), t]));
+  check("a World run is ONE request, and both fields land", w.ok && H.sent.length === n1 + 1 && t?.ambient === 0.8 && t?.rate === 2, JSON.stringify([w.errors, H.sent.slice(n1), t]));
 }
 
 console.log("\nan edit landing while an undo is in flight (house I162, #260):");

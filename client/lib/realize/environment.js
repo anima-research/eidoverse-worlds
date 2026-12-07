@@ -1,5 +1,5 @@
 import { state, onWorldChange } from '../state.js';
-import { applyTerrainState, applyGrassState, applySkyFolded, applyAssetState } from '../world.js';
+import { applyTerrainState, applyGrassState, applySkyFolded, applyEnvironmentState, applyAssetState } from '../world.js';
 import { withShaping } from '../../../shared/terrainshape.js';
 
 const NO_SKY = Object.freeze({ clouds: 'clear' });
@@ -12,6 +12,7 @@ function reconcileEnvironment() {
   applyTerrainState(groundArgs(st));
   applyGrassState(st.grass ?? { clear: true });
   applySkyFolded(st.sky ?? NO_SKY, st.sky?.ts);
+  applyEnvironmentState(st.environment ?? null);
   for (const a of st.assets ?? []) applyAssetState(a);
 }
 
@@ -21,6 +22,7 @@ function onWorld({ key, ts }) {
     case 'terrain': case 'water': case 'terrainFeatures': case 'terrainTiles': applyTerrainState(groundArgs(st)); break;
     case 'grass': applyGrassState(st.grass ?? { clear: true }); break;
     case 'sky': applySkyFolded(st.sky ?? NO_SKY, ts ?? st.sky?.ts); break;
+    case 'environment': applyEnvironmentState(st.environment ?? null); break;
     case 'assets': for (const a of st.assets ?? []) applyAssetState(a); break;
   }
 }
