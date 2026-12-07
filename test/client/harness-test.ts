@@ -89,8 +89,7 @@ try {
     };
     const linux = await runOn('linux', false), darwin = await runOn('darwin', false), win = await runOn('win32', false), withGL = await runOn('linux', true);
     const failedH0 = (g: typeof linux) => g.nas === 0 && g.done && g.closed && g.checks.length === 1 && /^H0 /.test(g.checks[0][0]) && g.checks[0][1] === false;
-    check('xrGLOrNa: on Linux with no WebGL 2 context, row H0 FAILS (not n/a) and the probe ends', failedH0(linux), JSON.stringify(linux));
-    check('xrGLOrNa: …and on macOS too', failedH0(darwin), JSON.stringify(darwin));
+    check('xrGLOrNa: on Linux and macOS with no WebGL 2 context, row H0 FAILS (not n/a) and the probe ends', failedH0(linux) && failedH0(darwin), JSON.stringify({ linux, darwin }));
     check('xrGLOrNa: on Windows with no WebGL 2 context, every row is n/a and nothing fails', win.nas === 1 && win.checks.length === 0 && win.done && win.closed, JSON.stringify(win));
     check('xrGLOrNa: a host with the context passes H0 and goes on to its rows', withGL.checks.length === 1 && withGL.checks[0][1] === true && !withGL.done && withGL.nas === 0, JSON.stringify(withGL));
   }

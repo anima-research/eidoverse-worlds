@@ -20,10 +20,7 @@ import { fileURLToPath } from 'node:url';
 export async function launchBrowser({ mic = false, vrMicChoice = 'later', args: extra = [], viewport: asked = null } = {}) {
   // no GPU watchdog: a software-rendered sky bake is a 4–7 s frame here, and the watchdog's kill loses every page's
   // WebGL context (gpulost.js then reloads the page mid-probe, 11-03)
-  // Windows: a GPU-less host (windows-latest) gives a page no WebGL 2 context even with platformArgs' SwiftShader flags,
-  // and without this flag no WebGPU adapter either, so a page that doesn't force WebGL never booted there (sky-bake-time,
-  // sky-bakegraph, htmlmesh-pick: __ewEngineUp never true, browser-probe 47419843006). scratchBench (harness.ts) passes it
-  // on every OS; here only on Windows, so the probes proven on WebGL elsewhere keep their backend
+  // Windows only: windows-latest has no WebGL 2, so without WebGPU a page that doesn't force WebGL never boots (#447)
   const args = ['--disable-gpu-watchdog', ...(process.platform === 'win32' ? ['--enable-unsafe-webgpu'] : []), ...(mic ? ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream',
     '--autoplay-policy=no-user-gesture-required'] : []), ...extra];
   const b = await launchCdp({ args, ...(process.env.SFU_TEST_CHROME ? { exe: process.env.SFU_TEST_CHROME } : {}) });
@@ -140,12 +137,7 @@ export async function noWebGL2(page) {
   finally { try { await pg.close(); } catch {} }
 }
 
-/** The host check every GATED ?xr=1 probe makes first (xr-confirm and xr-headset-entry-probe make it inline; ungated ones such as xr-dropdown and sky-band don't yet, see ungated.json). On Windows without
- *  the WebGL 2 context an XR boot forces (windows-latest's runner: a blank page's webgl2 is null, browser-probe
- *  47419843006), every row is n/a with the reason, the gate lists the probe as OPTIONAL, and the probe ends. On any other
- *  OS that missing context FAILS row H0, so Linux and macOS can never pass such a probe with zero rows. `page` is a page
- *  factory (launchBrowser's); `close` ends what the probe started before the check; `platform` is the host's (harness-test
- *  passes others, and a silent `say` so its fixture never prints an OPTIONAL line the gate would read). Returns only on a host with the context. */
+/** No WebGL 2 for an ?xr=1 boot: on Windows every row is n/a (OPTIONAL) and the probe ends; elsewhere row H0 fails (harness-test). */
 export async function xrGLOrNa(name, page, { check, na, done, say = console.log }, close = async () => {}, platform = process.platform) {
   let why; try { why = await noWebGL2(page); } catch (e) { await close(); throw e; }   // a throwing precondition still releases what the probe started
   if (why && platform === 'win32') {

@@ -564,11 +564,8 @@ export function localImports(f: string, seen = new Set<string>()): Set<string> {
  *  from the shell: probe-harness ownedWorld, boot-check; review #375 27), and URL and TOKEN, which support-lifecycle-test
  *  joins with (ungated, but client-tools' --import-only runs it: Rookery #375). */
 export const LIVE_TARGET = ["WORLD_URL", "JOIN_TOKEN", "WORLD_TOKEN", "WORLD", "PORT", "JOIN_KEY", "URL", "TOKEN"];
-/** And the names that turn a gated probe into its lab: LAB_FULL runs a smoke probe's full matrix (test/labs/*.lab.mjs set
- *  it), which the gate must never run by an export left in the shell. */
-export const LAB_ONLY_ENV = ["LAB_FULL"];
 export const inheritedEnv = (env: Record<string, string | undefined>): Record<string, string> =>
-  Object.fromEntries(Object.entries(env).filter(([k, v]) => v !== undefined && !LIVE_TARGET.includes(k.toUpperCase()) && !LAB_ONLY_ENV.includes(k.toUpperCase()))) as Record<string, string>;
+  Object.fromEntries(Object.entries(env).filter(([k, v]) => v !== undefined && !LIVE_TARGET.includes(k.toUpperCase()))) as Record<string, string>;
 
 export function suitePath(file: string) { return path.resolve(ENGINE, "test", file.split(" ")[0]); }
 

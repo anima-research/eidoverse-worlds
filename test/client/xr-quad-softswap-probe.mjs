@@ -26,14 +26,13 @@
 // THE GATE RUNS THE SMOKE PASS on the Debug pane alone: lazy, one by id, debug live, the ring's slot by a hide (it builds
 // nothing), kept and returned, re-staged. The ring never SHOWS every quad there, so nine panels are never rasterised on
 // the CPU: the show-all rows (ring shows, ring lit, each built once, hides again, the session-2 build of new frames) run
-// only in the full matrix: test/labs/xr-quad-softswap.lab.mjs, which runs this file with LAB_FULL=1.
+// only with --full (test/labs/xr-quad-softswap.lab.mjs).
 import { launchBrowser, xrGLOrNa, ownedWorld, checker, iwerInit } from '../harness/probe-harness.mjs';
 
 const C = checker(), { check, done } = C;
-const FULL = process.env.LAB_FULL === '1';   // test/labs/xr-quad-softswap.lab.mjs: every row; the gate: the smoke pass
-const LAB_ONLY = 5;   // the ring's show, lit, built-once, hide rows and session 2's build of new frames
+const FULL = process.argv.includes('--full');   // on argv, never env: a shell export can't turn the gate's smoke pass into the lab
 
-const world = await ownedWorld({ live: process.argv[2] ?? null });
+const world = await ownedWorld({ live: process.argv.slice(2).find((a) => !a.startsWith('--')) ?? null });
 const { browser, page } = await launchBrowser();
 await xrGLOrNa('xr-quad-softswap', page, C, async () => { try { await browser.close(); } catch {} try { await world.close(); } catch {} });   // windows-latest: n/a; elsewhere H0
 const pg = await page();
@@ -108,8 +107,7 @@ try {
     return { before, open, built, builds, changed: !!a && !!b && a !== b, a: a?.slice(0, 60) ?? null, b: b?.slice(0, 60) ?? null };
   });
   const d1 = { built: dbg.built, builds: dbg.builds };
-  check('(setup) the Debug pane starts hidden in VR', dbg.before === false, String(dbg.before));
-  check('domQuadShow(debug) opens the Debug pane in VR', dbg.open === true, String(dbg.open));
+  check('domQuadShow(debug) opens the Debug pane in VR, from hidden', dbg.before === false && dbg.open === true, JSON.stringify({ before: dbg.before, open: dbg.open }));
   check('…building that one quad only, lazily (the rest stay hidden and unbuilt)', d1.built === 1 && d1.builds === 1, JSON.stringify(d1));
   console.log(`  · debug pane: a=${JSON.stringify(dbg.a)} b=${JSON.stringify(dbg.b)}`);   // printed on green too
   check("…and its frame-timing numbers change (live, not frozen; 15 s cap)", dbg.changed === true, JSON.stringify({ a: dbg.a, b: dbg.b }));
@@ -172,4 +170,4 @@ try {
   try { await browser.close(); } catch {}
   try { await world.close(); } catch {}
 }
-done(FULL ? ' (full matrix)' : ` (smoke: ${LAB_ONLY} rows are lab-only)`);
+done(FULL ? ' (full matrix)' : ' (smoke pass)');
