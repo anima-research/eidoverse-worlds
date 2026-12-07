@@ -310,7 +310,6 @@ export function releaseOwner(owner) {
 }
 export const isCasting = (key) => (requests.get(key)?.slot ?? -1) >= 0;
 
-
 function emitterGlow(m) {
   const glow = (m?.emissiveIntensity ?? 1) * Math.max(m?.emissive?.r ?? 0, m?.emissive?.g ?? 0, m?.emissive?.b ?? 0);
   if ((!m?.emissiveMap && glow > 0.5) || (m?.emissiveMap && (m?.emissiveIntensity ?? 1) > 1)) return Math.max(glow, m?.emissiveIntensity ?? 1);
@@ -354,7 +353,6 @@ export function setDayness(d) { dayness = d; }
 const dayGlow = () => (dayness == null ? 1 : Math.pow(1 - dayness, 2));
 /** The same curve for emissive surfaces, so a surface and its light dim together. */
 export const glowScale = () => dayGlow();
-
 
 let slotCap = N_SLOTS;
 export function setSlotCap(n) {
@@ -566,7 +564,6 @@ function updateShadow() {
   cam.updateProjectionMatrix();
 }
 
-
 const casters = new Map();
 export const CASTER_CHOICES = [6, 12, 24, 48, 96];
 let casterCeiling = (() => { try { const v = +localStorage.getItem('ew-shadow-casters'); return CASTER_CHOICES.includes(v) ? v : 24; } catch { return 24; } })();
@@ -712,7 +709,6 @@ function casterPass() {
     beginFade(c);
   }
 }
-
 
 const _SHADOW_FAR_EPS = 1e-4;
 // three's PointShadowNode draws and samples with light.distance || shadow.camera.far.
@@ -944,17 +940,6 @@ export function updateRig(now) {
     trackShadowFar(pl);
     if (i < N_CAST) tuneSlot(i, r);
   }
-}
-
-export const litCount = () => {
-  let n = 0;
-  for (const r of requests.values()) if (r.slot >= 0) n++;
-  return n;
-};
-export function shedALight() {
-  if (slotCap === 0 || litCount() === 0) return false;
-  setSlotCap(slotCap - 1);
-  return true;
 }
 
 const cacheRow = (j) => { const c = _sc[j]; return { handoffs: c.handoffs, redraws1s: c.times.length, draws: c.draws, deferred: c.deferred,

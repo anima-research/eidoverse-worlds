@@ -2,7 +2,7 @@ import { renderer, BASE_PIXEL_RATIO } from '../core.js';
 import { CONFIG, bus } from '../base.js';
 import { busy as budgetBusy, setShare, budgetStats } from './framebudget.js';
 import { promoteTailPending, modelQuality } from '../realize/models.js';
-import { setSlotCap, getSlotCap, maxSlots, litCount,
+import { setSlotCap, getSlotCap, maxSlots,
   setCasterBudget, getCasterBudget, getCasterCeiling, casterCount } from './lightrig.js';
 import { setEmitterQuality, emitterQuality, emitterCount } from '../realize/emitters.js';
 import { setGrassDensity, getGrassDensity, hasGrass } from '../terrain.js';
@@ -118,12 +118,7 @@ const LEVERS = [
   },
   {
     name: 'lights',
-    shed() {
-      if (getSlotCap() === 0 || litCount() === 0) return false;
-      setSlotCap(getSlotCap() - 1);
-      if (!building()) toast('turned a light down to keep the frame rate — it still glows', 'warn', 6000);
-      return true;
-    },
+    shed() { return false; },
     restore() {
       if (getSlotCap() >= maxSlots()) return false;
       setSlotCap(getSlotCap() + 1);
@@ -276,7 +271,6 @@ function regime(fps, t = thresholds()) {
   if (fps > t.smoothAbove) return 'smooth';
   return 'mid';
 }
-
 
 function loadingBusy() {
   return budgetBusy() || promoteTailPending() > 0;
