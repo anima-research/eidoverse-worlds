@@ -8,7 +8,6 @@ import { setMyAvatarPath, wireAvatarSwitch } from '../edit/catalog.js';
 import { toast } from '../ui/ui.js';
 import { net } from '../net.js';
 import { loadBodyPrefs, saveBodyPrefs } from '../../../shared/bodyscale.js';
-import { warmDepth, warmLit } from '../render/warmqueue.js';
 
 const want = CONFIG.params.get('avatar') || localStorage.getItem('ew-avatar-name') || 'claude';
 let myAvatarName = want.includes('/') ? want.split('/').pop().replace(/\.vrm.*$/, '') : want;
