@@ -21,14 +21,14 @@ import {
 } from '../../net.js';
 import { remotes } from '../../player/remotes.js';
 import { serverNow, serverUntil } from '../../serverclock.js';
-import { myState, setPosture, flightReport } from '../../player/controller.js';
+import { myState, setPosture, flightReport, flying, unstickMe, respawnAsked } from '../../player/controller.js';
 import { punt as puntThing, grab, put, drop, throwHeld } from '../../thingphysics.js';
 import { logChat } from '../chat.js';
 import { toggleHelp, flashHint } from '../ui.js';
 import { sceneAttach, sceneDetach } from '../../scenegraph.js';
 import { ANIM_ORDER, ANIM_CLIPS } from '../../avatar/avatar.js';
 import { setPushable, pushable } from '../../player/consent.js';
-import { trySitOn } from '../../player/localbody.js';
+import { trySitOn, isDowned, getUp, occupiedBody } from '../../player/localbody.js';
 import { getMe } from '../../player/mybody.js';
 import { setMyReach, clearMyReach } from '../../player/reachnet.js';
 import { SIM_ID } from '../../../../shared/sim.js';
@@ -416,6 +416,27 @@ register('use', (arg) => {
   if (!t) return logChat('*', `nothing here called "${word}"`);
   const id = t.id;
   send(OP.use(id, action || null), { what: action ? `${action} ${id}` : `use ${id}` });
+});
+
+const UNSTUCK_SAID = {
+  'on-top': 'up onto the top of what you were stuck in',
+  nearby: 'moved to the nearest free spot',
+  free: 'you don\'t look stuck here: /respawn takes you back to the world\'s arrival place',
+};
+const seatedWords = (cmd) => `you're on a seat: get off first (X), then /${cmd}`;
+register('unstuck', () => {
+  if (occupiedBody()) return logChat('*', seatedWords('unstuck'));
+  if (flying()) return logChat('*', 'you\'re flying, so nothing holds you: land first (F), then /unstuck');
+  if (isDowned()) getUp();
+  const s = unstickMe();
+  logChat('*', s ? UNSTUCK_SAID[s.how] : 'nothing near you is free: /respawn takes you back to the world\'s arrival place');
+});
+register('respawn', async () => {
+  if (occupiedBody()) return logChat('*', seatedWords('respawn'));
+  if (isDowned()) getUp();
+  const r = await respawnAsked();
+  if (r.ok) return logChat('*', 'back at the world\'s arrival place');
+  logChat('*', r.refused ? `the world refused: ${r.refused.reason}${r.refused.fix ? ` (${r.refused.fix})` : ''}` : 'this world hasn\'t loaded yet');
 });
 
 register('sit', (arg) => {

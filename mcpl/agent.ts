@@ -27,7 +27,7 @@ import { analyzeWater } from "../shared/waterkind.js";
 import * as THREE_W from "three/webgpu";
 import * as TSL from "three/tsl";
 import { NoiseGate, ACTIVITY_RADIUS_M } from "./denoise.ts";
-import { HeadlessBody, setHeightField, setWaterField, standOn, collidersReady, navProbe, collidersGeneration, inWorld, withoutColliders } from "./physics.ts";
+import { HeadlessBody, setHeightField, setWaterField, standOn, collidersReady, navProbe, collidersGeneration, inWorld, withoutColliders, freeSpotFor } from "./physics.ts";
 import { makeNavGrid, NAV_SUBSTEP, NAV_NUDGE, NAV_STEP, type NavProbe, type NavTarget } from "../shared/navgrid.js";
 import { names } from "../shared/places.js";
 import { colliderOf } from "../shared/components.js";
@@ -943,21 +943,51 @@ export class WorldAgent {
 
   private tick() { inWorld(this.world, () => this.tickInWorld()); }
   private respawning = false;
+  private placeBody(pos: number[], why: FlightEnd, yaw?: number) {
+    this.abandonWalk(); if (this.flight) this.endFlight(why); this.endFloat(); this.vy = 0; this.grounded = true;
+    if (this.clip === "ragdoll" || (this.heldPose && !this.heldPoseAuthored)) {
+      ++this.bodyEpoch; this.body?.stop(); this.stopSim(); this.pins.clear();
+      if (!this.heldPoseAuthored) this.heldPose = null;
+      this.clip = "idle";
+    }
+    this.pos.x = pos[0]; this.pos.y = pos[1]; this.pos.z = pos[2]; if (yaw !== undefined) this.yaw = yaw;
+  }
   async respawnFell() {
     const sp = this.replica?.st ? fallBackOf(this.replica.st) : null; if (!sp) return;
     this.respawning = true;
     try {
-      this.abandonWalk(); if (this.flight) this.endFlight("respawn"); this.endFloat(); this.vy = 0; this.grounded = true;
-      if (this.clip === "ragdoll" || (this.heldPose && !this.heldPoseAuthored)) {
-        ++this.bodyEpoch; this.body?.stop(); this.stopSim(); this.pins.clear();
-        if (!this.heldPoseAuthored) this.heldPose = null;
-        this.clip = "idle";
-      }
-      this.pos.x = sp.pos[0]; this.pos.y = sp.pos[1]; this.pos.z = sp.pos[2]; this.yaw = sp.yaw;
+      this.placeBody(sp.pos, "respawn", sp.yaw);
       const r = await this.request("move", { to: sp.pos, teleport: true, reason: FELL });
       if (r?.ok) { this.trackAt = [...sp.pos]; this.trackArrived = true; }
       this.lastWalkNote = `you fell below this world's bounds: you are back at its arrival place (${sp.pos.map((n: number) => n.toFixed(1)).join(", ")})${r?.ok ? "" : `, though the authority said ${r?.refused?.code ?? "nothing"}`}`;
     } finally { this.respawning = false; }
+  }
+  private refusedWords(r: any) { return r?.refused ? `the world refused (${r.refused.code}): ${r.refused.reason}${r.refused.fix ? ` (${r.refused.fix})` : ""}` : "the world didn't answer"; }
+  /** The respawn tool: a teleport to the world's arrival place (shared/spawn.js fallBackOf), asked of the authority first;
+   *  the body goes there only when it agrees. */
+  async respawnAsked(): Promise<{ ok: boolean; text: string }> {
+    if (this.myOccupancy) return { ok: false, text: "you're on a seat: detach first, then respawn" };
+    const sp = this.replica?.st ? fallBackOf(this.replica.st) : null;
+    if (!sp) return { ok: false, text: "this world hasn't loaded yet, so it has no arrival place to send you to" };
+    const r = await this.request("move", { to: sp.pos, teleport: true });
+    if (!r?.ok) return { ok: false, text: `you stay where you are: ${this.refusedWords(r)}` };
+    this.placeBody(sp.pos, "asked", sp.yaw); this.trackAt = [...sp.pos]; this.trackArrived = true;
+    return { ok: true, text: `you're back at this world's arrival place (${sp.pos.map((n: number) => n.toFixed(1)).join(", ")})` };
+  }
+  /** The unstuck tool: out of what the body is stuck in (shared/unstuck.js findFreeSpot on the feet's colliders), as an
+   *  ordinary walk the authority judges: so no further than it walks in one step (TRACK.cap), up or across. */
+  async unstuck(): Promise<{ ok: boolean; text: string }> {
+    if (this.myOccupancy) return { ok: false, text: "you're on a seat: detach first, then unstuck" };
+    if (this.airborne()) return { ok: false, text: "you're flying, so nothing holds you: land first, then unstuck" };
+    const s = inWorld(this.world, () => freeSpotFor(this.pos, (x, z) => this.heightAt(x, z), { reach: TRACK.cap }));
+    if (s === undefined) return { ok: false, text: "your body's colliders are still loading: try again in a moment" };
+    if (!s) return { ok: false, text: "nothing near you is free: respawn takes you back to the world's arrival place" };
+    if (s.how === "free") return { ok: true, text: "you don't look stuck here: respawn takes you back to the world's arrival place" };
+    const to = [r3(s.x), r3(s.y), r3(s.z)];
+    const r = await this.request("move", { to });
+    if (!r?.ok) return { ok: false, text: `you stay where you are: ${this.refusedWords(r)}; respawn takes you back to the world's arrival place` };
+    this.placeBody(to, "unstuck"); this.trackAt = Array.isArray(r.at) ? r.at : to; this.trackArrived = true;
+    return { ok: true, text: s.how === "on-top" ? `up onto the top of what you were stuck in (${to.map((n) => n.toFixed(1)).join(", ")})` : `moved to the nearest free spot (${to.map((n) => n.toFixed(1)).join(", ")})` };
   }
   anims: { name: string; mode: "loop" | "hold"; kind: "clip" | "pose" | "live" | "track"; clip?: string; bodyMode?: string }[] = [];
   get anim() { return this.anims.at(-1) ?? null; }

@@ -466,6 +466,10 @@ export const SUITES: [string, string, number][] = [ // name, file, tail lines to
   ["event-wire", "mcpl/event-wire-test.ts", 1], // MCPL RFC-001 rev 3 (main, merged 10-27): a world event's tags follow its kind facet; a notice is chat:system, speech never
   ["join-rfc005", "mcpl/join-rfc005-test.ts", 1], // the door's travel tool (RFC-005): join policy, founding refused, epoch across transitions, host decline/mute/error, plain-MCP lane, resume after reconnect and door restart
   ["denoise", "mcpl/denoise-test.ts", 1], // presence flaps, act refractory, self-echo, activity pulse; approach dwell, re-arm, depart wording, first-sight seeding, the disconnect rule, the knobs' clamp under a hostile env
+  ["unstuck", "shared/unstuck-test.ts", 1], // where /unstuck puts a stuck body (shared/unstuck.js): the nearest roof over it first, else the nearest free spot within one authority step; left alone when nothing holds it; null when nothing near is free
+  ["unstuck-colliders", "client/unstuck-colliders-test.ts", 1], // …on the real resolver through colliderProbes, the browser's and the agent's glue: an exact roof's top, never its underside or inside a slab thicker than a body
+  ["unstuck-tools", "mcpl/unstuck-tools-test.ts", 1], // the agent's unstuck and respawn tools: an ordinary walk onto the roof / a teleport with no reason to the arrival place, asked first; a refusal leaves the body; not while seated
+  ["unstuck-probe", "client/unstuck-probe.mjs", 1], // /unstuck and /respawn for a person in a real browser: typed and from the ∃ menu, limp, the authority's record, a refusal leaves you where you were
   ["killz-slumped", "server/killz-slumped-test.ts", 1], // a knocked-down agent body is judged by its hips as it falls and lies: on a floor at or above the kill line (KILL_MARGIN under @world.bounds.min.y) it stays; below it, it is sent back once, and arrives standing
   ["getup-floor", "client/getup-floor-test.ts", 1], // #274: a limp body gets up on the floor it lay on (client/lib/getup.js), not at height 0; the real Bullet ragdoll on the skeleton fixture
   ["arrival-hold", "client/arrival-hold-test.ts", 1], // #274: which placed models a restored body waits for, and which are near it (client/lib/arrivalnear.js); the hold in a real browser is getup-browser-probe, outside the gate
@@ -526,7 +530,7 @@ export const CORE = ["kernel", "trig", "laws", "engine", "normative", "gov-reser
 // every suite that launches a Chromium (directly, through playwright, or through test/harness/harness.ts scratchBench). The
 // gate checks this list against the files themselves (browserLauncher), so a new browser suite can't hide in MAIN:
 // a host without Chromium would fail it there, and a host with one would run Chromes it didn't budget for.
-export const BROWSER = ["browser", "clone-discard", "comps-parity", "world-card", "level-dive", "water-cross", "render-real", "client", "refusedjoin", "client-b2", "build-client", "access-panel", "lock-strength", "swim-lists", "shiplist-probe", "xss-probe", "party-probe", "colour-picker", "vrmic-exec", "xr-nullfb", "xr-confirm", "client-tools", "harness", "point-shadow-leak", "xr-headset-entry-probe"];
+export const BROWSER = ["browser", "clone-discard", "comps-parity", "world-card", "level-dive", "water-cross", "render-real", "client", "refusedjoin", "client-b2", "build-client", "access-panel", "lock-strength", "swim-lists", "shiplist-probe", "xss-probe", "party-probe", "colour-picker", "vrmic-exec", "xr-nullfb", "xr-confirm", "client-tools", "harness", "point-shadow-leak", "xr-headset-entry-probe", "unstuck-probe"];
 export const laneOf = (name: string): Lane => (CORE.includes(name) ? "core" : BROWSER.includes(name) ? "browser" : "main");
 // the order the gate runs them: core (in CORE's order), then main, then browser
 export const ORDER = [...CORE, ...SUITES.map(([n]) => n).filter((n) => laneOf(n) === "main"), ...SUITES.map(([n]) => n).filter((n) => laneOf(n) === "browser")];

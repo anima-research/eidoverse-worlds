@@ -17,6 +17,7 @@ export const GLIDE_ARRIVE_M = 2.0;
 const FLIGHT_ENDS = {
   landed: "came down", walk: "ended by a walk", knockdown: "knocked down", drag: "taken hold of and dragged", seat: "ended by taking a seat",
   closed: "interrupted: the body was closed", link: "interrupted: the link to the world dropped", respawn: "interrupted: you fell out of the world",
+  asked: "ended: you asked to respawn", unstuck: "ended: you asked to be unstuck",
 } as const;
 export type FlightEnd = keyof typeof FLIGHT_ENDS;
 const endCode = (why: FlightEnd) => `ended:${why}`;

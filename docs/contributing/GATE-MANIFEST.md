@@ -627,6 +627,9 @@ doesn't pay for its time (nissa, 2026-12-02).
 | event-wire | main | `test/mcpl/event-wire-test.ts` | bun | 0.1 s | 180 s |
 | join-rfc005 | main | `test/mcpl/join-rfc005-test.ts` | bun | 20 s | 180 s |
 | denoise | main | `test/mcpl/denoise-test.ts` | bun | 6 s | 180 s |
+| unstuck | main | `test/shared/unstuck-test.ts` | bun | ? | 300 s |
+| unstuck-colliders | main | `test/client/unstuck-colliders-test.ts` | bun | ? | 300 s |
+| unstuck-tools | main | `test/mcpl/unstuck-tools-test.ts` | bun | ? | 300 s |
 | killz-slumped | main | `test/server/killz-slumped-test.ts` | bun | 32 s | 180 s |
 | getup-floor | main | `test/client/getup-floor-test.ts` | bun | 3 s | 180 s |
 | arrival-hold | main | `test/client/arrival-hold-test.ts` | bun | 0.5 s | 180 s |
@@ -698,6 +701,7 @@ doesn't pay for its time (nissa, 2026-12-02).
 | xr-confirm | browser | `test/client/xr-confirm-probe.mjs` | Chromium | 25 s | 180 s |
 | point-shadow-leak | browser | `test/client/point-shadow-leak-test.mjs` | Chromium | ? | 300 s |
 | clone-discard | browser | `test/client/clone-discard-check.ts` | Chromium | ? | 300 s |
+| unstuck-probe | browser | `test/client/unstuck-probe.mjs` | Chromium | ? | 300 s |
 | client-tools | browser | `test/harness/run-client.ts --import-only --skip-suites --strict-env` | Chromium | 202 s | 1010 s |
 | xr-headset-entry-probe | browser | `test/client/xr-headset-entry-probe.mjs` | Chromium | 20 s | 180 s |
 <!-- END GENERATED -->

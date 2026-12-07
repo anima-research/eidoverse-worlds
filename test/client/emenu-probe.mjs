@@ -6,7 +6,7 @@
 //
 // What must hold:
 //   the menu hangs from the ∃, to its right, OVER the mic/headphones glyphs (on top of them); its top level reads
-//     Save world · Load world | Panels ▸ · Lite client | Log in · Help · Keys · About ▸; Save/Load greyed for now and a
+//     Save world · Load world | Panels ▸ · Lite client | Unstuck · Respawn | Log in · Help · Keys · About ▸; Save/Load greyed for now and a
 //     press says why; Lite client asks first in a centred dialog (Esc: nothing happens), and yes lands in lite, saved;
 //   Panels ▸ opens on hover beside its row, inside the viewport; every enabled pin there goes on → off → on under a
 //     real mouse with the menu and the flyout open throughout, its highlight and its stored choice agreeing; the rail
@@ -93,7 +93,7 @@ try {
     && await pg.evaluate(([x, y]) => !!document.elementFromPoint(x, y)?.closest('#emenu'), [mic.cx, mic.cy]), JSON.stringify({ m, mic }));
   check('…and opening it is not HUD layout mode', !(await state(pg)).arranging);
   const items = await pg.evaluate(() => [...document.getElementById('emenu').children].map((c) => c.dataset.item ?? (c.className === 'msep' ? '|' : '?')).join(' '));
-  check('top level: save load | panels lite | login help keys about', items === 'save load | panels lite | login help keys about', items);
+  check('top level: save load | panels lite | unstuck respawn | login help keys about', items === 'save load | panels lite | unstuck respawn | login help keys about', items);
   await shot(pg, '02-open-1280x720.png');
   { const b = await box(pg, '#emenu .mrow[data-item="save"]'); await pg.mouse.click(b.cx, b.cy); await sleep(300); }   // a real mouse press: Playwright's click() refuses an aria-disabled element
   const saveToast = await pg.evaluate(() => [...document.querySelectorAll('#toasts .toast')].map((t) => t.textContent).join(' / '));
