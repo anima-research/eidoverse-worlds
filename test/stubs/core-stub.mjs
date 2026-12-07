@@ -75,8 +75,6 @@ export const XR_BOOT = false;
 export const WEBGPU_XR = false;
 export const WEBGPU_POSSIBLE = false;
 export const BASE_PIXEL_RATIO = 1;
-export const PREF_BACKEND = 'ew-backend';
-export const PREF_MSAA = 'ew-msaa';
 export const PREF_HEADSET_SEEN = 'ew-headset-seen';
 // core.js exports this predicate (#197: the stored bit is history, not presence); same signature, no-arg → boolean
 export const headsetSeenRecently = () => false;

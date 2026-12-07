@@ -22,11 +22,10 @@ if (CASE) {
     stubResolve(build, /^(\.\.?\/)+(render\/)?loadwork\.js$/, () => ({ path: here('../stubs/loadwork-stub.mjs') }));
   } });
 
-  // the preference, set BEFORE the import that reads it
-  if (CASE === 'boot-off') localStorage.setItem('ew-shadows', 'off');
-  else localStorage.removeItem('ew-shadows');   // absent = on (the default)
-  if (CASE === 'res') localStorage.setItem('ew-shadow-res', '4096');   // the module-init path reads it (a TDZ there takes the client down)
-  else localStorage.removeItem('ew-shadow-res');
+  // the preference, set BEFORE the import that reads it (settings.js); absent = shadows on at 2048 (the defaults)
+  const pref = { ...(CASE === 'boot-off' ? { 'shadows.enabled': false } : {}),
+    ...(CASE === 'res' ? { 'shadows.sunResolution': 4096 } : {}) };   // the module-init path reads it (a TDZ there takes the client down)
+  localStorage.setItem('ew-settings', JSON.stringify({ v: 1, set: pref }));
 
   const { renderer, sun } = await import('../stubs/core-stub.mjs');
   const rig = await import('../../client/lib/render/lightrig.js');

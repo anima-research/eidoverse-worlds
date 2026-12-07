@@ -188,7 +188,8 @@ export const SUITES: [string, string, number][] = [ // name, file, tail lines to
   ["render-aside", "client/render-aside-test.mjs", 1], // renderAside: an off-eye render while presenting leaves the XR state as it was
   ["quadcolour", "client/quadcolour-test.mjs", 1], // the VR panel grade (quadgrade.js) as numbers: the JS twin of the shader
   ["headset-seen", "client/headset-seen-test.mjs", 1], // the stored headset bit is history, and says so (#197)
-  ["full-detail", "client/full-detail-test.ts", 1], // "keep full detail" (governor.js setFullDetail) pins every placement full
+  ["settings", "client/settings-test.ts", 1], // the viewer-settings registry (settings.js): medium is main's default for every row, an old ew-* key is read once, the governor sheds only unset rows to their floors
+  ["full-detail", "client/full-detail-test.ts", 1], // "keep full detail" (settings.js quality.fullDetail, applied by governor.js) pins every placement full
   ["finger-curl", "client/finger-curl-test.mjs", 1], // the analog finger-curl filter (xr-fingercurl.js sampleFingerCurl)
   ["backend-choice", "client/backend-choice-test.mjs", 1], // the renderer choice (backend_choice.js) as a pure matrix; ?xr=0 is not an XR boot
   ["unknown-comp", "client/unknown-comp-test.ts", 1], // an unknown component blocks nothing, from the door to the realizer to the inspector (revived D6)

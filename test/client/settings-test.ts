@@ -1,0 +1,128 @@
+// bun test/client/settings-test.ts — the viewer-settings registry (client/lib/settings.js) as a pure module over a fake
+// store: the medium tier is main's default for every row, an old ew-* key is read once and left in place, and the
+// governor's shed / restore keep to the rows' floors and never move a row the viewer set.
+import { suite } from "../gate/suite.ts";
+import { makeSettings, SETTINGS, TIERS } from "../../client/lib/settings.js";
+
+const T = suite("settings");
+const check = (n: string, ok: unknown, d?: unknown) => T.check(n, ok, d);
+const memStore = (init: Record<string, string> = {}) => {
+  const m = new Map(Object.entries(init));
+  return { m, getItem: (k: string) => m.get(k) ?? null, setItem: (k: string, v: string) => { m.set(k, String(v)); }, removeItem: (k: string) => { m.delete(k); } };
+};
+
+// What main drew with when nothing was stored, read off main's own code (each key's reader at anima/main 7d35b2502).
+const MAIN: Record<string, { was: string; value: unknown }> = {
+  "quality.fullDetail": { was: "ew-full-detail", value: false },      // governor.js: === '1'
+  "render.backend": { was: "ew-backend", value: "auto" },              // videopanel.js: || 'auto'
+  "render.scale": { was: "ew-render-scale", value: 1 },                // governor.js: 'auto' draws at BASE_PIXEL_RATIO × 1
+  "render.msaa": { was: "ew-msaa", value: true },                      // core.js: !== '0'
+  "shadows.enabled": { was: "ew-shadows", value: true },               // lightrig.js: !== 'off'
+  "shadows.sunResolution": { was: "ew-shadow-res", value: 2048 },      // lightrig.js: : 2048
+  "shadows.casters": { was: "ew-shadow-casters", value: 24 },          // lightrig.js: : 24
+  "shadows.ownBody": { was: "ew-my-shadow", value: false },            // materials.js: === '1'
+  "particles.density": { was: "ew-particles", value: "full" },         // governor.js: 'auto' = every sprite
+  "avatars.updateRate": { was: "ew-avatar-detail", value: "full" },    // governor.js: 'auto' = lodBias 1
+};
+
+console.log("MEDIUM — a viewer who set nothing draws with main's defaults");
+{ const s = makeSettings({ store: memStore() });
+  check("no stored settings and no tier chosen: the tier is medium", s.tier() === "medium", s.tier());
+  for (const [id, { was, value }] of Object.entries(MAIN)) {
+    check(`${id}: medium default is main's (${JSON.stringify(value)})`, s.get(id) === value && s.effective(id) === value, s.get(id));
+    check(`${id}: the row reads ${was} as main did`, SETTINGS[id as keyof typeof SETTINGS]?.was === was, SETTINGS[id as keyof typeof SETTINGS]?.was);
+    check(`${id}: comes from the tier, not the viewer`, s.source(id) === "tier");
+  }
+  const owned = Object.entries(SETTINGS).filter(([, r]: any) => r.was).map(([id]) => id);
+  const untested = owned.filter((id) => !(id in MAIN));
+  check("every row with an old key has a main default above", untested.length === 0, untested);
+  const tierless = Object.entries(SETTINGS).filter(([, r]: any) => r.tiers && !TIERS.every((t) => t in r.tiers)).map(([id]) => id);
+  check("every tiered row names all four tiers", tierless.length === 0, tierless);
+}
+
+console.log("OLD KEYS — each old spelling is read once into ew-settings and left where it was");
+{ const OLD: [string, string, string, unknown][] = [
+    ["quality.fullDetail", "ew-full-detail", "1", true],
+    ["render.backend", "ew-backend", "webgl", "webgl"],
+    ["render.scale", "ew-render-scale", "0.85", 0.85],
+    ["render.msaa", "ew-msaa", "0", false],
+    ["shadows.enabled", "ew-shadows", "off", false],
+    ["shadows.sunResolution", "ew-shadow-res", "4096", 4096],
+    ["shadows.casters", "ew-shadow-casters", "48", 48],
+    ["shadows.ownBody", "ew-my-shadow", "1", true],
+    ["particles.density", "ew-particles", "med", "med"],
+    ["avatars.updateRate", "ew-avatar-detail", "half", "half"],
+  ];
+  for (const [id, key, raw, want] of OLD) {
+    const st = memStore({ [key]: raw });
+    const s = makeSettings({ store: st });
+    check(`${key}=${raw} becomes the viewer's ${id} = ${JSON.stringify(want)}`, s.get(id) === want && s.source(id) === "viewer", [s.get(id), s.source(id)]);
+    check(`${key}: left in place`, st.m.get(key) === raw);
+    st.m.set(key, "garbage-after-the-read");
+    const again = makeSettings({ store: st });
+    check(`${key}: not read a second time (ew-settings exists now)`, again.get(id) === want, again.get(id));
+  }
+  for (const [key, raw, id] of [["ew-render-scale", "auto", "render.scale"], ["ew-particles", "auto", "particles.density"], ["ew-avatar-detail", "auto", "avatars.updateRate"], ["ew-shadow-res", "333", "shadows.sunResolution"], ["ew-backend", "auto", "render.backend"]]) {
+    const s = makeSettings({ store: memStore({ [key]: raw }) });
+    check(`${key}=${raw} is "not set": the row follows its tier`, s.source(id) === "tier" && s.get(id) === MAIN[id].value, [s.source(id), s.get(id)]);
+  }
+  { const st = memStore({ "ew-settings": "{not json", "ew-shadows": "off" });
+    check("an unreadable ew-settings is read as a first visit", makeSettings({ store: st }).get("shadows.enabled") === false); }
+}
+
+console.log("SET — checked against the row, persisted, and null goes back to the tier");
+{ const st = memStore();
+  const s = makeSettings({ store: st });
+  check("a value outside the row is refused", s.set("shadows.casters", 7) === false && s.get("shadows.casters") === 24);
+  check("a string for a number row is refused", s.set("shadows.casters", "48" as any) === false);
+  check("a valid value is taken", s.set("shadows.casters", 96) === true && s.get("shadows.casters") === 96);
+  check("…and persists", makeSettings({ store: st }).get("shadows.casters") === 96, st.m.get("ew-settings"));
+  check("…and writes no old key", !st.m.has("ew-shadow-casters"));
+  const heard: unknown[] = [];
+  s.subscribe("render.scale", (v) => heard.push(v));
+  s.set("render.scale", 1);
+  check("a subscriber hears the viewer pin the tier's own value (the governor's cruise keys on it)", heard.length === 1 && s.source("render.scale") === "viewer", heard);
+  s.set("render.scale", null);
+  check("…and hears it cleared", heard.length === 2 && s.source("render.scale") === "tier", heard);
+  s.set("shadows.casters", null);
+  check("null clears it: back to the tier", s.source("shadows.casters") === "tier" && makeSettings({ store: st }).source("shadows.casters") === "tier");
+  const thrower = { getItem() { throw new Error("blocked"); }, setItem() { throw new Error("blocked"); } };
+  const p = makeSettings({ store: thrower });
+  check("a store that throws: defaults, and values held for the session", p.get("render.msaa") === true && p.set("render.msaa", false) && p.get("render.msaa") === false);
+}
+
+console.log("SHED — the governor moves only unset rows with a floor, one notch at a time, and never below it");
+{ const s = makeSettings({ store: memStore() });
+  const heard: unknown[] = [];
+  s.subscribe("particles.density", (v) => heard.push(v));
+  check("a row without a floor is never shed", s.shed("shadows.enabled") === false && s.shed("render.scale") === false);
+  check("particles shed one notch: full → med", s.shed("particles.density") && s.effective("particles.density") === "med");
+  check("…get() still says the tier's value", s.get("particles.density") === "full");
+  check("…to the floor: med → low", s.shed("particles.density") && s.effective("particles.density") === "low");
+  check("…and no further", s.shed("particles.density") === false && s.effective("particles.density") === "low");
+  check("subscribers heard each move", JSON.stringify(heard) === '["med","low"]', heard);
+  check("restore climbs back one notch", s.restore("particles.density") && s.effective("particles.density") === "med");
+  check("…to the tier default and stops", s.restore("particles.density") && s.restore("particles.density") === false && s.effective("particles.density") === "full");
+  check("avatars stop at half", s.shed("avatars.updateRate") && s.shed("avatars.updateRate") === false && s.effective("avatars.updateRate") === "half");
+  s.set("avatars.updateRate", "full");
+  check("a viewer's value ends the shed and wins", s.effective("avatars.updateRate") === "full");
+  check("a row the viewer set is never shed", s.shed("avatars.updateRate") === false);
+  s.set("avatars.updateRate", null);
+  s.shed("particles.density"); s.shed("avatars.updateRate");
+  s.set("quality.fullDetail", true);
+  check("keep full detail gives back every shed row at once", s.effective("particles.density") === "full" && s.effective("avatars.updateRate") === "full");
+  check("…and nothing sheds while it is on", s.shed("particles.density") === false);
+}
+
+console.log("RELOAD — a reload row says when what is stored differs from what this page booted with");
+{ const s = makeSettings({ store: memStore() });
+  check("nothing pending at boot", !s.pendingReload("render.msaa") && !s.pendingReload("render.backend"));
+  s.set("render.msaa", false);
+  check("msaa off is pending", s.pendingReload("render.msaa"));
+  s.set("render.msaa", true);
+  check("…and back to the booted value is not", !s.pendingReload("render.msaa"));
+  s.set("shadows.casters", 6);
+  check("a live row is never pending", !s.pendingReload("shadows.casters"));
+}
+
+T.done();

@@ -3,6 +3,7 @@
 // stubbed (test/stubs/settings-panels-stub.mjs). Each block names the product line that must turn it red:
 //   · setPanelAlpha not persisted (stylepanel.js)          → "survives a re-apply from storage"
 //   · renderer select without needsReload (videopanel.js) → "grows the reload button"
+//   · a row not generated from the registry (videopanel.js)  → "auto is first and says what it is now"
 //   · presence dispatch not reaching setPresence (profile.js) → "presence() is busy" / "dock dot"
 //   · announceWorn not emitting avatar-worn (mybody.js)          → "announceWorn emits avatar-worn with the name (the switch site and the initial body call it)"
 //
@@ -13,7 +14,7 @@ import { stubResolve } from '../harness/stub.ts';
 const here = (f: string) => fileURLToPath(new URL(f, import.meta.url));
 plugin({ name: 'settings-stubs', setup(b) {
   const OLD_ROOT = /\/client\/lib\/((ui|render|player)\/)?[^/]+$/;   // the importers these stubs were written for: files of the lib root before tier two
-  for (const m of ['core', 'base', '(render/)?governor', '(render/)?lightrig', '(render/)?materials', '(xr/)?xrpanels', 'net', 'edit/catalog', '(avatar/)?avatar(-thumbnail)?', '(player/)?controller', '(audio/)?mictoggle'])
+  for (const m of ['core', 'base', '(render/)?materials', '(xr/)?xrpanels', 'net', 'edit/catalog', '(avatar/)?avatar(-thumbnail)?', '(player/)?controller', '(audio/)?mictoggle'])
     stubResolve(b, new RegExp(`^(\\.\\.?/)+${m}\\.js$`), (a) => (OLD_ROOT.test(a.importer.replace(/\\/g, '/')) ? { path: here('../stubs/settings-panels-stub.mjs') } : undefined));
   // vegetation/foliage.js asks for core one folder up
   stubResolve(b, /^\.\.\/core\.js$/, (a) => (/\/vegetation\/foliage\.js$/.test(a.importer.replace(/\\/g, '/')) ? { path: here('../stubs/settings-panels-stub.mjs') } : undefined));
@@ -131,8 +132,10 @@ console.log('STYLE — every swatch and dial repaints its token, persists it, su
 }
 
 // ============================================================ video rows
-console.log('VIDEO — renderer select persists PREF_BACKEND and needs a reload');
-{ video.initVideoPanel();
+console.log('VIDEO — every row is the registry\'s (client/lib/settings.js); the renderer persists and needs a reload');
+{ const { settings } = await import('../../client/lib/settings.js');
+  const stored = () => JSON.parse(localStorage.getItem('ew-settings') || '{}').set ?? {};
+  video.initVideoPanel();
   const body = await openSection('video');
   const sel = (label: string) => body.querySelector(`select[aria-label^="${label}"]`) as HTMLSelectElement;
   const row = (el: Element) => el.closest('.row') as HTMLElement;
@@ -140,43 +143,50 @@ console.log('VIDEO — renderer select persists PREF_BACKEND and needs a reload'
   check('renderer row exists with three choices', !!renderer && renderer.options.length === 3);
   check('no reload button before a change', !row(renderer).querySelector('.reload'));
   renderer.value = 'webgl'; fire(renderer, 'change');
-  check('force WebGL writes PREF_BACKEND', localStorage.getItem(stub.PREF_BACKEND) === 'webgl', String(localStorage.getItem(stub.PREF_BACKEND)));
+  check('force WebGL is stored as the viewer\'s render.backend', stored()['render.backend'] === 'webgl', JSON.stringify(stored()));
   check('grows the reload button (the row needs a reload)', !!row(renderer).querySelector('button.reload'));
   renderer.value = 'webgpu'; fire(renderer, 'change');
-  check('force WebGPU writes PREF_BACKEND', localStorage.getItem(stub.PREF_BACKEND) === 'webgpu');
+  check('force WebGPU is stored', stored()['render.backend'] === 'webgpu');
   check('the reload button is not duplicated', row(renderer).querySelectorAll('button.reload').length === 1);
   { const t = (row(renderer).querySelector('button.reload') as HTMLElement).title;
     check('its reload title names the renderer\'s own override (?webgl=1 / ?webgpu=1), not ?msaa= (G2-050)', t.includes('?webgl=1 or ?webgpu=1') && !t.includes('msaa'), t); }
   renderer.value = 'auto'; fire(renderer, 'change');
-  check('auto removes the key', localStorage.getItem(stub.PREF_BACKEND) === null);
+  check('auto clears the viewer\'s value', !('render.backend' in stored()) && settings.source('render.backend') === 'tier');
+  check('…and back at the booted value the reload button goes', !row(renderer).querySelector('button.reload'));
   check('force WebGPU is greyed on a machine without WebGPU (stub: WEBGPU_POSSIBLE=false)', (renderer.querySelector('option[value=webgpu]') as HTMLOptionElement).disabled);
 
-  console.log('VIDEO — render scale reaches the governor and repaints the label');
-  const c0 = calls.length;
+  console.log('VIDEO — render scale: auto shows what the engine draws at; a choice is stored as a number');
   const scale = sel('render scale');
+  check('auto is first and says what it is now (100%)', scale.options[0]?.value === 'auto' && scale.options[0]?.text === 'auto (now: 100%)' && scale.value === 'auto', scale.options[0]?.text);
   scale.value = '0.7'; fire(scale, 'change');
-  check('setRenderScale("0.7") called once', since(c0, 'setRenderScale').length === 1 && since(c0, 'setRenderScale')[0][1] === '0.7', JSON.stringify(since(c0, 'setRenderScale')));
+  check('choosing 70% stores render.scale = 0.7', settings.get('render.scale') === 0.7 && stored()['render.scale'] === 0.7, JSON.stringify(stored()));
   check('the hint bar repaints "render scale: 70%"', ui.el.hint.innerHTML.includes('render scale: 70%'), ui.el.hint.innerHTML);
   check('the select shows 70%', scale.selectedOptions[0]?.text === '70%', scale.selectedOptions[0]?.text);
 
+  console.log('VIDEO — particles: auto (now: …) follows the governor');
+  const particles = sel('particles');
+  settings.shed('particles.density');
+  check('a governor shed repaints the auto label', particles.options[0]?.text === 'auto (now: med)', particles.options[0]?.text);
+  settings.restore('particles.density');
+  check('…and its restore', particles.options[0]?.text === 'auto (now: full)', particles.options[0]?.text);
+
   console.log('VIDEO — shadows / shadow resolution / antialiasing');
-  const c1 = calls.length;
   const res = sel('shadow resolution');
   res.value = '4096'; fire(res, 'change');
-  check('setShadowRes(4096) called with a NUMBER', since(c1, 'setShadowRes').length === 1 && since(c1, 'setShadowRes')[0][1] === 4096, JSON.stringify(since(c1, 'setShadowRes')));
+  check('shadow resolution 4096 is stored as a NUMBER', settings.get('shadows.sunResolution') === 4096, JSON.stringify(stored()));
   check('the hint says 4096²', ui.el.hint.innerHTML.includes('4096²'));
   const boxes = [...body.querySelectorAll('input[type=checkbox]')] as HTMLInputElement[];
-  const shadows = boxes.find((b) => row(b).textContent?.includes('shadows'))!;
+  const shadows = boxes.find((b) => row(b).querySelector('.nm')?.textContent === 'shadows')!;
   const msaa = boxes.find((b) => row(b).textContent?.includes('antialiasing'))!;
   check('shadows row starts on; resolution row shown', shadows.checked && !row(res).hidden);
   shadows.checked = false; fire(shadows, 'change');
-  check('unchecking calls setShadows(false)', since(c1, 'setShadows').length === 1 && since(c1, 'setShadows')[0][1] === false, JSON.stringify(since(c1, 'setShadows')));
+  check('unchecking sets shadows.enabled false', settings.get('shadows.enabled') === false);
   check('…and hides the resolution row', row(res).hidden === true);
   shadows.checked = true; fire(shadows, 'change');
-  check('re-checking shows it again', row(res).hidden === false && since(c1, 'setShadows')[1]?.[1] === true);
+  check('re-checking shows it again', row(res).hidden === false && settings.get('shadows.enabled') === true);
   check('antialiasing starts on', msaa.checked);
   msaa.checked = false; fire(msaa, 'change');
-  check('unchecking writes PREF_MSAA=0', localStorage.getItem(stub.PREF_MSAA) === '0', String(localStorage.getItem(stub.PREF_MSAA)));
+  check('unchecking stores render.msaa false', stored()['render.msaa'] === false, JSON.stringify(stored()));
   check('…and the row needs a reload', !!row(msaa).querySelector('button.reload'));
   { const t = (row(msaa).querySelector('button.reload') as HTMLElement).title;
     check('its reload title names ?msaa=, not the renderer\'s parameters (G2-050)', t.includes('?msaa=') && !t.includes('webgl'), t); }
@@ -184,19 +194,26 @@ console.log('VIDEO — renderer select persists PREF_BACKEND and needs a reload'
   console.log('VIDEO — the same dials as a VR quad');
   const quad = xrPanels.get('settings');
   check('registered under the rail\'s settings id', !!quad && quad.title === 'settings · video');
-  const c2 = calls.length, e2 = emitted.length;
-  quad.dispatch('scale', '0.85');
-  check('quad dispatch(scale) reaches setRenderScale', since(c2, 'setRenderScale')[0]?.[1] === '0.85');
+  const e2 = emitted.length;
+  quad.dispatch('render.scale', '0.85');
+  check('quad dispatch(render.scale) stores 0.85', settings.get('render.scale') === 0.85);
   check('…and asks the quad to repaint', emits(e2, 'xr:repaint') === 1);
-  quad.dispatch('shadowres', '1024');
-  check('quad dispatch(shadowres) is numeric', since(c2, 'setShadowRes')[0]?.[1] === 1024);
+  check('…and the desktop select follows', scale.value === '0.85', scale.value);
+  quad.dispatch('shadows.sunResolution', '1024');
+  check('quad dispatch(shadows.sunResolution) is numeric', settings.get('shadows.sunResolution') === 1024);
   const f = quad.fields();
   const scaleList = f.find((x: any) => x.label === 'render scale');
   check('the quad\'s scale list marks the current value active', scaleList?.rows.find((r: any) => r.active)?.id === '0.85', JSON.stringify(scaleList?.rows.map((r: any) => [r.id, r.active])));
-  check('the quad\'s msaa check reads the pref', f.find((x: any) => x.k === 'msaa')?.value === false);
-  quad.dispatch('fulldetail', true);
-  check('quad dispatch(fulldetail) reaches setFullDetail', since(c2, 'setFullDetail')[0]?.[1] === true);
-  check('…and the quad\'s full-detail check reads it back', quad.fields().find((x: any) => x.k === 'fulldetail')?.value === true);
+  check('the quad\'s msaa check reads the setting', f.find((x: any) => x.k === 'render.msaa')?.value === false);
+  check('the quad lists the renderer too (it had no row before the registry)', f.some((x: any) => x.label === 'renderer'));
+  quad.dispatch('quality.fullDetail', true);
+  check('quad dispatch(quality.fullDetail) sets it', settings.get('quality.fullDetail') === true);
+  check('…and the quad\'s full-detail check reads it back', quad.fields().find((x: any) => x.k === 'quality.fullDetail')?.value === true);
+  quad.dispatch('shadows.enabled', false);
+  check('with shadows off the quad hides the rows that need them', !quad.fields().some((x: any) => x.label === 'shadow resolution'));
+  quad.dispatch('shadows.enabled', true);
+  quad.dispatch('render.scale', 'auto');
+  check('quad auto clears the viewer\'s value', settings.source('render.scale') === 'tier');
 }
 
 // ============================================================ profile: presence

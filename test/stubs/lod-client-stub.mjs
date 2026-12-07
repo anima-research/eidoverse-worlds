@@ -143,8 +143,6 @@ export const litCount = () => 0;
 export const setCasterBudget = () => {};
 export const getCasterBudget = () => 2;
 export const getCasterCeiling = () => 24;
-export const setCasterCeiling = () => {};
-export const CASTER_CHOICES = [6, 12, 24, 48, 96];
 export const casterCount = () => 0;
 export const fadingCount = () => 0;
 export const FADE_MS = 300;

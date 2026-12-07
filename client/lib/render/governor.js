@@ -10,6 +10,7 @@ import { setLodBias } from '../player/remotes.js';
 import { setSystemEvery, getSystemEvery } from './frameloop.js';
 import { toast } from '../ui/ui.js';
 import { statusChip, clearStatusChip } from '../ui/statuschips.js';
+import { settings } from '../settings.js';
 
 export const REDUCED_CHIP = {
   id: 'quality-reduced', level: 'attn', label: 'reduced detail', title: 'Distant objects reduced',
@@ -21,12 +22,9 @@ export const REDUCED_CHIP = {
 let reducedChipHidden = false;
 const building = () => typeof document !== 'undefined' && document.body?.classList.contains('build-mode');
 
-const RS_KEY = 'ew-render-scale';
-export const RENDER_SCALES = ['auto', '1', '0.85', '0.7'];
-let renderScale = RENDER_SCALES.includes(localStorage.getItem(RS_KEY))
-  ? localStorage.getItem(RS_KEY) : 'auto';
-const residentBase = () =>
-  renderScale === 'auto' ? BASE_PIXEL_RATIO : BASE_PIXEL_RATIO * Number(renderScale);
+const residentBase = () => BASE_PIXEL_RATIO * settings.get('render.scale');
+const scalePinned = () => settings.source('render.scale') === 'viewer';
+const fullDetail = () => settings.get('quality.fullDetail');
 
 let pixelRatio = BASE_PIXEL_RATIO;
 // A pixel-ratio change RESIZES the canvas, which clears its drawing buffer. The governor decides after the frame is
@@ -43,49 +41,19 @@ export function applyPendingPixelRatio() {
   renderer.setPixelRatio(v);
 }
 
-export const getRenderScale = () => renderScale;
-export function setRenderScale(v) {
-  if (!RENDER_SCALES.includes(v)) return renderScale;
-  renderScale = v;
-  localStorage.setItem(RS_KEY, v);
-  setPR(residentBase());
-  return renderScale;
-}
-if (renderScale !== 'auto') setPR(residentBase());
+settings.subscribe('render.scale', () => setPR(residentBase()));
+if (residentBase() !== pixelRatio) setPR(residentBase());
 
-const EP_KEY = 'ew-particles';
-export const PARTICLE_TIERS = ['auto', 'med', 'low'];
-let particleTier = PARTICLE_TIERS.includes(localStorage.getItem(EP_KEY)) ? localStorage.getItem(EP_KEY) : 'auto';
-export const getParticleTier = () => particleTier;
-export function setParticleTier(v) {
-  if (!PARTICLE_TIERS.includes(v)) return particleTier;
-  particleTier = v;
-  localStorage.setItem(EP_KEY, v);
-  setEmitterQuality(v);
-  return particleTier;
-}
-if (particleTier !== 'auto') setEmitterQuality(particleTier);
+const EMITTER_QUALITY = { full: 'auto', med: 'med', low: 'low' };
+settings.subscribe('particles.density', (v) => setEmitterQuality(EMITTER_QUALITY[v]));
+if (settings.effective('particles.density') !== 'full') setEmitterQuality(EMITTER_QUALITY[settings.effective('particles.density')]);
 
-const AD_KEY = 'ew-avatar-detail';
-export const AVATAR_DETAILS = { auto: null, full: 1, half: 2, low: 4 };
-let avatarDetail = Object.hasOwn(AVATAR_DETAILS, localStorage.getItem(AD_KEY)) ? localStorage.getItem(AD_KEY) : 'auto';
-export const getAvatarDetail = () => avatarDetail;
-export function setAvatarDetail(v) {
-  if (!Object.hasOwn(AVATAR_DETAILS, v)) return avatarDetail;
-  avatarDetail = v;
-  localStorage.setItem(AD_KEY, v);
-  setLodBias(v === 'auto' ? (shedDetail ? 2 : 1) : AVATAR_DETAILS[v]);
-  return avatarDetail;
-}
-if (avatarDetail !== 'auto') setLodBias(AVATAR_DETAILS[avatarDetail]);
+const LOD_BIAS = { full: 1, half: 2, low: 4 };
+settings.subscribe('avatars.updateRate', (v) => setLodBias(LOD_BIAS[v]));
+if (settings.effective('avatars.updateRate') !== 'full') setLodBias(LOD_BIAS[settings.effective('avatars.updateRate')]);
 
-const FD_KEY = 'ew-full-detail';
-let fullDetail = (() => { try { return localStorage.getItem(FD_KEY) === '1'; } catch { return false; } })();
-export const getFullDetail = () => fullDetail;
-export function setFullDetail(on) {
-  fullDetail = !!on;
-  try { localStorage.setItem(FD_KEY, fullDetail ? '1' : '0'); } catch { /* private mode */ }
-  if (fullDetail) {
+settings.subscribe('quality.fullDetail', (on) => {
+  if (on) {
     for (let i = LEVERS.length - 1; i >= 0; i--) {
       for (let n = 0; n < 16 && LEVERS[i].restore(); n++) { }
     }
@@ -94,10 +62,8 @@ export function setFullDetail(on) {
     slowFor = 0; goodFor = 0; midFor = 0;
     if (history.length < 60) history.push(`✋ full detail @${Math.round(performance.now() / 1000)}s`);
   }
-  return fullDetail;
-}
+});
 
-const EMITTER_TIERS = ['auto', 'med', 'low'];
 const GRASS_STEPS = [1, 0.6, 0.35];
 
 const LEVERS = [
@@ -132,19 +98,13 @@ const LEVERS = [
   {
     name: 'emitters',
     shed() {
-      if (particleTier !== 'auto') return false;
       if (!emitterCount()) return false;
-      const i = EMITTER_TIERS.indexOf(emitterQuality());
-      if (i < 0 || i >= EMITTER_TIERS.length - 1) return false;
-      if (!setEmitterQuality(EMITTER_TIERS[i + 1])) return false;
+      if (!settings.shed('particles.density')) return false;
       if (!building()) toast('particle effects thinned to keep the frame rate', 'warn', 8000);
       return true;
     },
     restore() {
-      if (particleTier !== 'auto') return false;
-      const i = EMITTER_TIERS.indexOf(emitterQuality());
-      if (i <= 0) return false;
-      return Boolean(setEmitterQuality(EMITTER_TIERS[i - 1]));
+      return settings.restore('particles.density');
     },
   },
   {
@@ -213,7 +173,7 @@ const LEVERS = [
     shed() {
       if (shedDetail) return false;
       shedDetail = true;
-      if (avatarDetail === 'auto') setLodBias(2);
+      settings.shed('avatars.updateRate');
       if (shadowsOn() && sun.shadow.mapSize.width > 1024) {
         sun.shadow.mapSize.set(1024, 1024);
         sun.shadow.map?.dispose();
@@ -224,7 +184,7 @@ const LEVERS = [
     restore() {
       if (!shedDetail) return false;
       shedDetail = false;
-      if (avatarDetail === 'auto') setLodBias(1);
+      settings.restore('avatars.updateRate');
       if (shadowsOn() && sun.shadow.mapSize.width < shadowRes()) {
         sun.shadow.mapSize.set(shadowRes(), shadowRes());
         sun.shadow.map?.dispose();
@@ -239,7 +199,7 @@ let grassDial = 1;
 
 const CRUISE = (CONFIG.params.get('cruise') ?? 'on') !== 'off';
 const cruiseFloor = () => Math.max(0.7, residentBase() * 0.7);
-const cruiseActive = () => CRUISE && renderScale === 'auto' && !fullDetail;
+const cruiseActive = () => CRUISE && !scalePinned() && !fullDetail();
 let midFor = 0;
 
 let slowFor = 0;
@@ -294,7 +254,7 @@ export function governPerformance(fps) {
     calmFor = 0;
     midFor = 0;
     slowFor++;
-    if (slowFor > 2 && !fullDetail) {
+    if (slowFor > 2 && !fullDetail()) {
       for (const lever of LEVERS) {
         if (lever.shed()) {
           slowFor = 0;
@@ -336,7 +296,7 @@ export function governPerformance(fps) {
 }
 
 export const governorDebug = () => ({
-  pixelRatio, slowFor, goodFor, midFor, renderScale, fullDetail,
+  pixelRatio, slowFor, goodFor, midFor, renderScale: scalePinned() ? settings.get('render.scale') : 'auto', fullDetail: fullDetail(),
   grace, calmFor, calm: calmReached,
   casterBudget: getCasterBudget(), slotCap: getSlotCap(),
   emitters: emitterQuality(), grass: getGrassDensity(),

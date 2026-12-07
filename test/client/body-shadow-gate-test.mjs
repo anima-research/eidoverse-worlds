@@ -21,6 +21,8 @@ plugin({ name: 'core-stub', setup(build) {
 } });
 const { THREE } = await import('../stubs/core-stub.mjs');
 const mats = await import('../../client/lib/render/materials.js');
+const { settings } = await import('../../client/lib/settings.js');
+const setOwnShadow = (on) => settings.set('shadows.ownBody', on);
 
 const S = suite("body-shadow-gate");
 const check = (name, ok, note) => S.check(name, ok, note);
@@ -85,13 +87,13 @@ check('grass neither casts nor receives',
 console.log("'MY BODY CASTS A REAL SHADOW' — the Video pref, own body only (materials.applyOwnBodyShadow, from mybody.setMe)");
 { const fakeAv = (lamps = 0) => { const g = makeBody(); mats.prepareObject(g, { kind: 'body' }); return { vrm: { scene: g }, _lamps: new Array(lamps).fill({}) }; };
   const body = (av) => meshes(av.vrm.scene);
-  localStorage.removeItem('ew-my-shadow');
+  setOwnShadow(null);
   check('the pref defaults off', mats.myShadowPref() === false);
   const off = fakeAv();
   await mats.applyOwnBodyShadow(off);
   check('pref off: an unlamped body is EXACTLY as before (nothing casts, nothing receives)', body(off).every((m) => !m.castShadow && !m.receiveShadow));
-  mats.setMyShadowPref(true);
-  check('setMyShadowPref persists', localStorage.getItem('ew-my-shadow') === '1' && mats.myShadowPref() === true);
+  setOwnShadow(true);
+  check('the pref persists', JSON.parse(localStorage.getItem('ew-settings')).set['shadows.ownBody'] === true && mats.myShadowPref() === true);
   const warmed = [];
   const on = fakeAv();
   const flippedBeforeWarm = [];
@@ -102,17 +104,17 @@ console.log("'MY BODY CASTS A REAL SHADOW' — the Video pref, own body only (ma
     && JSON.stringify(warmed[1]) === JSON.stringify(NAMES.filter((n) => !NO_CAST.includes(n))), JSON.stringify(warmed));
   const remote = fakeAv();                        // a remote body: prepareObject only — setMe never runs for it
   check('…a remote body with the same pref value in this browser does NOT cast', body(remote).every((m) => !m.castShadow && !m.receiveShadow));
-  mats.setMyShadowPref(false);
+  setOwnShadow(false);
   await mats.applyOwnBodyShadow(on);
   check('pref back off: the own body goes back to its blob', body(on).every((m) => !m.castShadow && !m.receiveShadow));
   const lamped2 = fakeAv(1);
   await mats.applyOwnBodyShadow(lamped2);
   check('pref off but lamped: the lamp gate still wins', byName(lamped2.vrm.scene, 'body_main').castShadow === true);
   const swapped = fakeAv();
-  mats.setMyShadowPref(true);
+  setOwnShadow(true);
   const r2 = await mats.applyOwnBodyShadow(swapped, { warm: async () => {}, still: () => false });
   check('a body taken off while its warm ran is left alone', r2 === false && body(swapped).every((m) => !m.castShadow));
-  mats.setMyShadowPref(false); }
+  setOwnShadow(false); }
 
 console.log("ROUND 2 — the LIT warm (receiveShadow IS in the cache key) and the toggle race");
 { const fakeAv = (lamps = 0) => { const g = makeBody(); mats.prepareObject(g, { kind: 'body' }); return { vrm: { scene: g }, _lamps: new Array(lamps).fill({}) }; };
@@ -128,11 +130,11 @@ console.log("ROUND 2 — the LIT warm (receiveShadow IS in the cache key) and th
   // S2-1: ON → (warm pending) → OFF → the warm lands: the body must END with the pref off
   const race = fakeAv();
   let release; const gate = new Promise((res) => { release = res; });
-  mats.setMyShadowPref(true);   // ON before the call, or read() is false and no warm ever pends (bot #298)
+  setOwnShadow(true);   // ON before the call, or read() is false and no warm ever pends (bot #298)
   let pended = false;
   const on = mats.applyOwnBodyShadow(race, { pref: () => mats.myShadowPref(), lit: async (_l, get) => { get(); pended = true; await gate; } });
   await Promise.resolve();
-  mats.setMyShadowPref(false);
+  setOwnShadow(false);
   const off = await mats.applyOwnBodyShadow(race, { pref: () => mats.myShadowPref() });
   release(); const first = await on;
   check('pref ON then OFF while the warm was pending: the warm did pend, and the body does NOT cast afterwards', pended && off === false && first === false && body(race).every((m) => !m.castShadow && !m.receiveShadow),
@@ -140,18 +142,18 @@ console.log("ROUND 2 — the LIT warm (receiveShadow IS in the cache key) and th
 
   // the pref re-read AFTER the warm: ON at call time, OFF when the warm lands — no newer call in between
   const late = fakeAv();
-  mats.setMyShadowPref(true);
-  const r3 = await mats.applyOwnBodyShadow(late, { pref: () => mats.myShadowPref(), lit: async (_l, get) => { get(); mats.setMyShadowPref(false); } });
+  setOwnShadow(true);
+  const r3 = await mats.applyOwnBodyShadow(late, { pref: () => mats.myShadowPref(), lit: async (_l, get) => { get(); setOwnShadow(false); } });
   check('the decision is re-read after the warm (pref off by then → off)', r3 === false && body(late).every((m) => !m.castShadow), `r3=${r3}`);
 
   // ON → OFF → ON runs the warm once, not once per toggle
   const twice = fakeAv(); let warms = 0;
-  mats.setMyShadowPref(true);
+  setOwnShadow(true);
   await mats.applyOwnBodyShadow(twice, { pref: () => mats.myShadowPref(), lit: async (_l, get) => { if (get().length) warms++; } });
-  mats.setMyShadowPref(false); await mats.applyOwnBodyShadow(twice, { pref: () => mats.myShadowPref(), lit: async (_l, get) => { if (get().length) warms++; } });
-  mats.setMyShadowPref(true); await mats.applyOwnBodyShadow(twice, { pref: () => mats.myShadowPref(), lit: async (_l, get) => { if (get().length) warms++; } });
+  setOwnShadow(false); await mats.applyOwnBodyShadow(twice, { pref: () => mats.myShadowPref(), lit: async (_l, get) => { if (get().length) warms++; } });
+  setOwnShadow(true); await mats.applyOwnBodyShadow(twice, { pref: () => mats.myShadowPref(), lit: async (_l, get) => { if (get().length) warms++; } });
   check('ON → OFF → ON warms once and ends casting', warms === 1 && body(twice).some((m) => m.castShadow), `warms=${warms}`);
-  mats.setMyShadowPref(false); }
+  setOwnShadow(false); }
 
 console.log('A NULL ROOT — no throw (module init passes a null ground)');
 check('setBodyShadows(null) returns 0', mats.setBodyShadows(null) === 0);

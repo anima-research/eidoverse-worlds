@@ -1,6 +1,6 @@
 // Test stand-in for the renderer-bound edge of the settings panels' import cone — see
-// test/client/settings-panels-test.ts. ONE file answers for core.js, base.js, governor.js,
-// lightrig.js, xrpanels.js, net.js, catalog.js, avatar.js, controller.js, capnotice.js,
+// test/client/settings-panels-test.ts. ONE file answers for core.js, base.js, materials.js,
+// xrpanels.js, net.js, catalog.js, avatar.js, controller.js, capnotice.js,
 // assets.js and mictoggle.js (the names never collide), so the suite drives the REAL
 // ui.js / windows.js / edit/fieldpanels.js / presence.js / stylepanel.js / videopanel.js /
 // profile.js / bodies.js / mybody.js against a recorder instead of a GPU.
@@ -21,31 +21,6 @@ export const CONFIG = { params: new URLSearchParams(), name: 'tester', world: 't
 // ---- the recorder: every setter the panels are supposed to reach lands here
 export const calls = [];
 const rec = (name) => (...a) => { calls.push([name, ...a]); };
-
-// ---- governor.js
-export const RENDER_SCALES = ['auto', '1', '0.85', '0.7'];
-let renderScale = 'auto';
-export const getRenderScale = () => renderScale;
-export const setRenderScale = (v) => { calls.push(['setRenderScale', v]); renderScale = v; };
-export const PARTICLE_TIERS = ['auto', 'med', 'low'];
-let particleTier = 'auto';
-export const getParticleTier = () => particleTier;
-export const setParticleTier = (v) => { calls.push(['setParticleTier', v]); particleTier = v; };
-export const AVATAR_DETAILS = { auto: null, full: 1, half: 2, low: 4 };
-let avatarDetail = 'auto';
-export const getAvatarDetail = () => avatarDetail;
-export const setAvatarDetail = (v) => { calls.push(['setAvatarDetail', v]); avatarDetail = v; };
-let fullDetail = false;
-export const getFullDetail = () => fullDetail;
-export const setFullDetail = (on) => { calls.push(['setFullDetail', on]); fullDetail = !!on; };
-
-// ---- lightrig.js
-let shadows = true, res = 2048;
-export const SHADOW_RES = [1024, 2048, 4096];
-export const shadowsOn = () => shadows;
-export const setShadows = (on) => { calls.push(['setShadows', on]); shadows = !!on; };
-export const shadowRes = () => res;
-export const setShadowRes = (n) => { calls.push(['setShadowRes', n]); res = n; };
 
 // ---- xrpanels.js: the quad registry, kept so the suite can drive a panel's dispatch
 export const xrPanels = new Map();
@@ -94,12 +69,5 @@ export const flipXr = rec('flipXr');
 
 // base.js's 'avatar-worn' normaliser — profile.js → bodies.js reads it through this stub (VR PR)
 export { wornNameOf } from '../../client/lib/base.js';
-// the casters row (b3a63651) and 'my body casts a real shadow' (feat/shadow-fade)
-export const CASTER_CHOICES = [6, 12, 24, 48, 96];
-let ceiling = 24;
-export const getCasterCeiling = () => ceiling;
-export const setCasterCeiling = (k) => { calls.push(['setCasterCeiling', k]); ceiling = +k; };
-let myShadow = false;
-export const myShadowPref = () => myShadow;
-export const setMyShadowPref = (on) => { calls.push(['setMyShadowPref', on]); myShadow = !!on; };
+// materials.js (mybody.js's own-body shadow)
 export const applyOwnBodyShadow = async () => false;

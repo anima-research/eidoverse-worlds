@@ -376,6 +376,7 @@ doesn't pay for its time (nissa, 2026-12-02).
 | render-aside | main | `test/client/render-aside-test.mjs` | bun | 0.3 s | 180 s |
 | quadcolour | main | `test/client/quadcolour-test.mjs` | bun | 1.1 s | 180 s |
 | headset-seen | main | `test/client/headset-seen-test.mjs` | bun | 0.2 s | 180 s |
+| settings | main | `test/client/settings-test.ts` | bun | ? | 300 s |
 | full-detail | main | `test/client/full-detail-test.ts` | bun | 0.2 s | 180 s |
 | finger-curl | main | `test/client/finger-curl-test.mjs` | bun | 0.2 s | 180 s |
 | backend-choice | main | `test/client/backend-choice-test.mjs` | bun | 0.2 s | 180 s |

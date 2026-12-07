@@ -47,7 +47,7 @@ export { html } from '../../client/lib/ui/markup.js';
 // truth: no renderer, no socket, no DOM panels — a knob or a recorder, never a behaviour)
 // core.js
 export const BASE_PIXEL_RATIO = 1;
-export const PREF_HEADSET_SEEN = 'ew-headset-seen', PREF_MSAA = 'ew-msaa';
+export const PREF_HEADSET_SEEN = 'ew-headset-seen';
 export const WEBGPU_POSSIBLE = false, WEBGPU_XR = false, XR_BOOT = null;
 export const axisLines = new THREE_RAW.Object3D(), grid = new THREE_RAW.Object3D(), ground = new THREE_RAW.Object3D();
 export const renderer = { backend: {}, xr: { isPresenting: false, getSession: () => null }, setPixelRatio() {}, render() {} };

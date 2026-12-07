@@ -3,6 +3,7 @@ import { CSMShadowNode } from 'three/addons/csm/CSMShadowNode.js';
 import { CONFIG, tee, bus } from '../base.js';
 import { warmDepth } from './warmqueue.js';
 import { leanPointShadow } from './pointshadow.js';
+import { settings } from '../settings.js';
 
 const _slotsParam = Number(CONFIG.params.get('slots') ?? 8);
 const N_SLOTS = Number.isFinite(_slotsParam) ? Math.max(0, Math.min(16, Math.round(_slotsParam))) : 8;
@@ -23,9 +24,7 @@ const shadowTexel = (n = SHADOW_MAP) => (2 * SHADOW_WORK_DIST) / n;
 let _biasTexels = SHADOW_BIAS_TEXELS;
 let _workDist = SHADOW_WORK_DIST;
 const _nudge = new THREE.Vector3(SHADOW_SIDE, SHADOW_UP, -SHADOW_FORWARD);
-const SH_KEY = 'ew-shadows';
-const stored = (k) => { try { return localStorage.getItem(k); } catch { return null; } };   // storage can throw (site data blocked)
-let _prefShadows = stored(SH_KEY) !== 'off';
+let _prefShadows = settings.get('shadows.enabled');
 for (let i = 0; i < N_SLOTS; i++) {
   const pl = new THREE.PointLight(0xffffff, 0, 10, 1.7);
   pl.name = `slot${i}`;
@@ -93,7 +92,6 @@ function applyShadowPref(on) {
 /** Put the shadow preference's uniform half back (after a probe held shadow maps across frames). */
 export const reassertShadowPref = () => applyShadowPref(_prefShadows);
 export function setShadows(on) {
-  localStorage.setItem(SH_KEY, on ? 'on' : 'off');
   _prefShadows = on;
   applyShadowPref(on);
 }
@@ -101,17 +99,16 @@ renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = ({ basic: THREE.BasicShadowMap, pcf: THREE.PCFShadowMap, soft: THREE.PCFSoftShadowMap })[CONFIG.params.get('shadowtype')] ?? THREE.PCFSoftShadowMap;
 sun.castShadow = true;
 applyShadowPref(shadowsOn());
-const RES_KEY = 'ew-shadow-res';
-export const SHADOW_RES = [1024, 2048, 4096];
-export const shadowRes = () => { const v = +stored(RES_KEY); return SHADOW_RES.includes(v) ? v : 2048; };
+settings.subscribe('shadows.enabled', setShadows);
+export const shadowRes = () => settings.get('shadows.sunResolution');
 const lampMapFor = (n) => Math.round(SHADOW_MAP * (n / 2048));
 export function setShadowRes(n) {
-  localStorage.setItem(RES_KEY, String(n));
   sun.shadow.mapSize.set(n, n);
   if (slots[SHADOW_SLOT] && slots[SHADOW_SLOT].shadow.mapSize.x !== lampMapFor(n)) setLampShadow({ map: lampMapFor(n) });
 }
 sun.shadow.mapSize.set(shadowRes(), shadowRes());
 if (lampMapFor(shadowRes()) !== SHADOW_MAP) setLampShadow({ map: lampMapFor(shadowRes()) });
+settings.subscribe('shadows.sunResolution', setShadowRes);
 const CSM_N = Math.min(4, Math.max(0, +CONFIG.params.get('csm') || 0));
 let csm = null;
 if (CSM_N >= 2) {
@@ -339,11 +336,10 @@ function updateShadow() {
 }
 
 const casters = new Map();
-export const CASTER_CHOICES = [6, 12, 24, 48, 96];
-let casterCeiling = (() => { try { const v = +localStorage.getItem('ew-shadow-casters'); return CASTER_CHOICES.includes(v) ? v : 24; } catch { return 24; } })();
+let casterCeiling = settings.get('shadows.casters');
 let casterBudget = casterCeiling;
 export const getCasterCeiling = () => casterCeiling;
-export function setCasterCeiling(k) { if (!CASTER_CHOICES.includes(+k)) return; casterCeiling = +k; casterBudget = casterCeiling; try { localStorage.setItem('ew-shadow-casters', String(k)); } catch { } }
+settings.subscribe('shadows.casters', (k) => { casterCeiling = k; casterBudget = k; });
 let lastCasterPass = 0;
 
 export function registerCaster(id, obj) {
