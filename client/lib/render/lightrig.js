@@ -10,8 +10,6 @@ const N_SLOTS = Number.isFinite(_slotsParam) ? Math.max(0, Math.min(16, Math.rou
 const rigGroup = new THREE.Group();
 rigGroup.name = 'lightrig';
 const slots = [];
-// ONE slot casts, and is born casting (flipping castShadow on a live slot is a recompile). A request that wants
-// shadows is assigned here (see assign); the slot draws shadows only for a holder that asked (applyShadowPref).
 const SHADOW_SLOT = 0;
 const SHADOW_MAP = 256;
 const SHADOW_WORK_DIST = 12;
@@ -20,22 +18,37 @@ const SHADOW_FORWARD = -0.02;
 const SHADOW_UP = 0.15;
 const SHADOW_SIDE = 0;
 const shadowTexel = (n = SHADOW_MAP) => (2 * SHADOW_WORK_DIST) / n;
+// three's cube shadow depth is perspective (near 0.03 here), so a fixed depth bias grows with distance squared: -0.0005
+// is ~12 cm at 2.7 m, which floats a room's contact shadows; a world lamp's is far smaller.
+const BODY_DEPTH_BIAS = -0.0005;
+const WORLD_DEPTH_BIAS = -0.00002;
+const WORLD_BIAS_TEXELS = 1.5;
+const WORLD_BIAS_DIST = 3;
 let _biasTexels = SHADOW_BIAS_TEXELS;
 let _workDist = SHADOW_WORK_DIST;
 const _nudge = new THREE.Vector3(SHADOW_SIDE, SHADOW_UP, -SHADOW_FORWARD);
 const SH_KEY = 'ew-shadows';
 const stored = (k) => { try { return localStorage.getItem(k); } catch { return null; } };   // storage can throw (site data blocked)
+const LAMP_SHADOWS_KEY = 'ew-lamp-shadows';
+export const LAMP_SHADOW_CHOICES = [1, 2, 4, 8];
+export const LAMP_SHADOWS_DEFAULT = 1;
+export const lampShadowCount = () => { const v = +stored(LAMP_SHADOWS_KEY); return LAMP_SHADOW_CHOICES.includes(v) ? v : LAMP_SHADOWS_DEFAULT; };
+export function setLampShadowCount(n) {
+  if (!LAMP_SHADOW_CHOICES.includes(+n)) return;
+  try { localStorage.setItem(LAMP_SHADOWS_KEY, String(+n)); } catch { }
+}
+const N_CAST = Math.min(N_SLOTS, lampShadowCount());
 let _prefShadows = stored(SH_KEY) !== 'off';
 for (let i = 0; i < N_SLOTS; i++) {
   const pl = new THREE.PointLight(0xffffff, 0, 10, 1.7);
   pl.name = `slot${i}`;
-  pl.castShadow = i === SHADOW_SLOT;
-  if (i === SHADOW_SLOT) {
+  pl.castShadow = i < N_CAST;
+  if (i < N_CAST) {
     pl.shadow.mapSize.set(SHADOW_MAP, SHADOW_MAP);
     pl.shadow.camera.near = 0.03;
     pl.shadow.camera.far = Math.max(2, pl.distance || 10);
     pl.shadow.camera.updateProjectionMatrix();
-    pl.shadow.bias = -0.0005;
+    pl.shadow.bias = BODY_DEPTH_BIAS;
     pl.shadow.normalBias = SHADOW_BIAS_TEXELS * shadowTexel();
     const lean = leanPointShadow(THREE, TSL, pl);   // frees three r186's pinned builders (pointshadow.js)
     if (lean) pl.shadow.shadowNode = lean;
@@ -65,13 +78,12 @@ function sizeShadowMap(l, n) {
 
 export const shadowsOn = () => _prefShadows;
 export function setLampShadow({ map, texels, dist, forward, up, side } = {}) {
-  const pl = slots[SHADOW_SLOT];
-  if (!pl) return null;
+  if (!slots[SHADOW_SLOT] || N_CAST === 0) return null;
   if (Number.isFinite(map)) {
     const n = Math.max(16, Math.min(2048, Math.round(map)));
     // no dispose: three resizes a target at its next draw (RenderTarget.setSize disposes on a size change; a cube's faces
     // need sizeShadowMap's help), and a dispose with no size change for its observer to see was the same break
-    sizeShadowMap(pl, n);
+    for (let k = 0; k < N_CAST; k++) sizeShadowMap(slots[k], n);
   }
   if (Number.isFinite(texels)) _biasTexels = Math.max(0, texels);
   if (Number.isFinite(dist)) _workDist = Math.max(0.01, dist);
@@ -79,19 +91,40 @@ export function setLampShadow({ map, texels, dist, forward, up, side } = {}) {
   if (Number.isFinite(forward)) _nudge.z = -clamp(forward);
   if (Number.isFinite(up)) _nudge.y = clamp(up);
   if (Number.isFinite(side)) _nudge.x = clamp(side);
-  pl.shadow.normalBias = _biasTexels * ((2 * _workDist) / (pl.shadow.mapSize.x || SHADOW_MAP));
+  for (let k = 0; k < N_CAST; k++) tuneSlot(k, _tunedFor[k]);
   return lampShadowState();
 }
+const _tunedFor = new Array(N_CAST).fill(null);
+const bodyNormalBias = (n) => _biasTexels * ((2 * _workDist) / n);
+function tuneSlot(k, r) {
+  const pl = slots[k];
+  if (!pl?.castShadow) return;
+  _tunedFor[k] = r ?? null;
+  const n = pl.shadow.mapSize.x || SHADOW_MAP;
+  if (!r || r.body) {
+    pl.shadow.bias = BODY_DEPTH_BIAS;
+    pl.shadow.normalBias = bodyNormalBias(n);
+  } else {
+    pl.shadow.bias = WORLD_DEPTH_BIAS;
+    pl.shadow.normalBias = WORLD_BIAS_TEXELS * ((2 * Math.min(WORLD_BIAS_DIST, pl.distance || 10)) / n);
+  }
+}
+function chestSlot() {
+  let idle = -1;
+  for (let k = 0; k < N_CAST; k++) { const r = _tunedFor[k]; if (r?.body) return k; if (!r && idle < 0) idle = k; }
+  return idle;
+}
 export const lampShadowState = () => {
-  const pl = slots[SHADOW_SLOT];
-  if (!pl) return null;
+  if (!slots[SHADOW_SLOT] || N_CAST === 0) return null;
+  const k = chestSlot();
+  const pl = slots[k >= 0 ? k : SHADOW_SLOT];
   const n = pl.shadow.mapSize.x || SHADOW_MAP;
   return {
     map: n, texels: _biasTexels, workDist: _workDist,
     texelMM: +((2 * _workDist / n) * 1000).toFixed(2),
     forward: +(-_nudge.z).toFixed(4), up: +_nudge.y.toFixed(4), side: +_nudge.x.toFixed(4),
-    normalBias: +pl.shadow.normalBias.toFixed(5),
-    bias: pl.shadow.bias,
+    normalBias: +(k >= 0 ? pl.shadow.normalBias : bodyNormalBias(n)).toFixed(5),
+    bias: k >= 0 ? pl.shadow.bias : BODY_DEPTH_BIAS,
     near: pl.shadow.camera.near, far: pl.shadow.camera.far,
   };
 };
@@ -105,10 +138,10 @@ function gateShadow(l, on) {
   l.shadow.autoUpdate = on;
   if (on) l.shadow.needsUpdate = true;
 }
-let _holderWants = false;
+const _holderWants = new Array(N_CAST).fill(false);
 function applyShadowPref(on) {
   gateShadow(sun, on);
-  gateShadow(slots[SHADOW_SLOT], on && _holderWants);
+  for (let k = 0; k < N_CAST; k++) gateShadow(slots[k], on && _holderWants[k]);
 }
 /** Put the shadow preference's uniform half back (after a probe held shadow maps across frames). */
 export const reassertShadowPref = () => applyShadowPref(_prefShadows);
@@ -159,6 +192,7 @@ export function requestLight(key, spec) {
     color: 0xffd9a0, intensity: 16, range: 10, decay: 1.7,
     keep: false, authored: false, dayAware: false, owner: null,
     shadows: false,
+    body: false,
     spot: null,
     ...spec, key, slot: -1, sslot: -1,
   });
@@ -190,8 +224,8 @@ function emitterGlow(m) {
   return 0;
 }
 
-/** Request a light at each emissive mesh's centre (<=2 per object). `opts.shadows` claims the ONE casting slot and
- *  defaults to FALSE: only avatar.js passes true.
+/** Request a light at each emissive mesh's centre (<=2 per object). `opts.shadows` asks for a casting slot and
+ *  defaults to FALSE: only avatar.js passes true, and its lamps are body lamps (the chest dial's tuning, tuneSlot).
  *  @returns {{key:string, intensity:number}[]} the requests made (a caller animating a lamp needs both). */
 export function attachLamps(root, owner, { shadows = false } = {}) {
   const made = [];
@@ -214,6 +248,7 @@ export function attachLamps(root, owner, { shadows = false } = {}) {
       intensity,
       range: 12,
       shadows,
+      body: shadows,
       dayAware: true, owner,
     });
     made.push({ key, intensity });
@@ -350,14 +385,17 @@ function assign(now) {
     if (r.slot >= 0 && !winnerSet.has(r)) r.slot = -1;
   }
   const used = new Set(winners.map((r) => r.slot).filter((i) => i >= 0));
-  // the first request that wants shadows takes the casting slot before the general pass; a second lights without
-  // casting (a second caster would be a recompile)
-  const wants = winners.find((r) => r.shadows);
-  if (wants && wants.slot !== SHADOW_SLOT) {
-    const incumbent = winners.find((r) => r !== wants && r.slot === SHADOW_SLOT);
+  const wanting = winners.filter((r) => r.shadows).slice(0, N_CAST);
+  const castHeld = new Set(wanting.filter((r) => r.slot >= 0 && r.slot < N_CAST).map((r) => r.slot));
+  for (const wants of wanting) {
+    if (wants.slot >= 0 && wants.slot < N_CAST) continue;
+    let k = 0;
+    while (castHeld.has(k)) k++;
+    castHeld.add(k);
+    const incumbent = winners.find((r) => r !== wants && r.slot === k);
     const vacated = wants.slot;
-    wants.slot = SHADOW_SLOT;
-    used.add(SHADOW_SLOT);
+    wants.slot = k;
+    used.add(k);
     if (incumbent) incumbent.slot = vacated;
     else if (vacated >= 0) used.delete(vacated);
   }
@@ -369,10 +407,12 @@ function assign(now) {
     r.slot = free;
     used.add(free);
   }
-  const wantsNow = Boolean(winners.find((r) => r.slot === SHADOW_SLOT)?.shadows);
-  if (wantsNow !== _holderWants) {
-    _holderWants = wantsNow;
-    gateShadow(slots[SHADOW_SLOT], _prefShadows && wantsNow);
+  const wantsNow = new Array(N_CAST).fill(false);
+  for (const r of winners) if (r.slot >= 0 && r.slot < N_CAST && r.shadows) wantsNow[r.slot] = true;
+  for (let k = 0; k < N_CAST; k++) {
+    if (wantsNow[k] === _holderWants[k]) continue;
+    _holderWants[k] = wantsNow[k];
+    gateShadow(slots[k], _prefShadows && wantsNow[k]);
   }
 }
 
@@ -488,8 +528,11 @@ function inShadowReach(at, r, eye) {
   _rel.copy(at).sub(eye);
   if (csm) { if (_rel.length() - r <= CSM_FAR + CSM_MARGIN) return true; }
   else if (Math.abs(_rel.dot(_sx)) - r <= SHADOW_HALF && Math.abs(_rel.dot(_sy)) - r <= SHADOW_HALF && Math.abs(_rel.dot(_sz)) - r <= SHADOW_DEPTH) return true;
-  const pl = slots[SHADOW_SLOT];
-  return Boolean(pl && pl.intensity > 0 && castsNow(pl) && at.distanceTo(pl.position) - r <= (pl.distance || Infinity));
+  for (let k = 0; k < N_CAST; k++) {
+    const pl = slots[k];
+    if (pl.intensity > 0 && castsNow(pl) && at.distanceTo(pl.position) - r <= (pl.distance || Infinity)) return true;
+  }
+  return false;
 }
 const GLOW_BODY_MARGIN = 0.03;
 // three draws a caster's depth without its opacity (only map.a against alphaTest), so a blended pane would stamp a solid
@@ -541,6 +584,7 @@ function casterPass() {
     beginFade(c);
   }
 }
+
 
 const _SHADOW_FAR_EPS = 1e-4;
 function trackShadowFar(pl) {
@@ -641,6 +685,7 @@ export function updateRig(now) {
     pl.distance = r.range;
     pl.decay = r.decay;
     trackShadowFar(pl);
+    if (i < N_CAST) tuneSlot(i, r);
   }
 }
 
@@ -663,10 +708,18 @@ export const rigDebug = () => ({
   shadows: (() => {
     const want = [...requests.values()].filter((r) => r.shadows);
     const held = want.filter((r) => r.slot >= 0);
+    const holder = new Array(N_CAST).fill(null);
+    for (const r of requests.values()) if (r.slot >= 0 && r.slot < N_CAST && !r.spot) holder[r.slot] = r;
     return {
       pref: shadowsOn(), map: renderer.shadowMap.enabled, sun: sun.castShadow, sunCasting: castsNow(sun),
       castingSlot: SHADOW_SLOT,
-      slotIsCaster: castsNow(slots[SHADOW_SLOT]),
+      castingSlots: N_CAST,
+      slotIsCaster: slots.slice(0, N_CAST).some(castsNow),
+      slots: holder.map((r, k) => ({
+        slot: k, holder: r?.key ?? null, asked: _holderWants[k], body: Boolean(r?.body), drawing: castsNow(slots[k]),
+        map: slots[k].shadow.mapSize.x, bias: slots[k].shadow.bias, normalBias: +slots[k].shadow.normalBias.toFixed(5),
+        tunedFor: _tunedFor[k]?.key ?? null,
+      })),
       wantsShadows: want.map((r) => ({
         key: r.key, slot: r.slot,
         casting: r.slot >= 0 && castsNow(slots[r.slot]),
