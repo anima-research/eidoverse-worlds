@@ -696,13 +696,12 @@ doesn't pay for its time (nissa, 2026-12-02).
 | vrmic-exec | browser | `test/client/vrmic-exec-test.mjs` | Chromium | 0.5 s | 180 s |
 | xr-nullfb | browser | `test/client/xr-nullfb-test.mjs` | Chromium | 0.3 s | 180 s |
 | xr-confirm | browser | `test/client/xr-confirm-probe.mjs` | Chromium | 25 s | 180 s |
-| xr-session | browser | `test/client/xr-session-probe.mjs` | Chromium | ? | 300 s |
-| xr-mirror | browser | `test/client/xr-mirror-probe.mjs` | Chromium | ? | 300 s |
-| vrmic | browser | `test/client/vrmic-probe.mjs` | Chromium | ? | 300 s |
-| xr-plate-card | browser | `test/client/xr-plate-card-probe.mjs` | Chromium | ? | 300 s |
-| xr-pointer | browser | `test/client/xr-pointer-probe.mjs` | Chromium | ? | 300 s |
-| xr-quad-colour | browser | `test/client/xr-quad-colour-probe.mjs` | Chromium | ? | 300 s |
-| htmlmesh-wrap | browser | `test/client/htmlmesh-wrap-probe.mjs` | Chromium | ? | 300 s |
+| xr-session | browser | `test/client/xr-session-probe.mjs` | Chromium | 26 s | 180 s |
+| xr-mirror | browser | `test/client/xr-mirror-probe.mjs` | Chromium | 55 s | 275 s |
+| vrmic | browser | `test/client/vrmic-probe.mjs` | Chromium | 56 s | 280 s |
+| xr-pointer | browser | `test/client/xr-pointer-probe.mjs` | Chromium | 53 s | 265 s |
+| xr-quad-colour | browser | `test/client/xr-quad-colour-probe.mjs` | Chromium | 53 s | 265 s |
+| htmlmesh-wrap | browser | `test/client/htmlmesh-wrap-probe.mjs` | Chromium | 2 s | 180 s |
 | point-shadow-leak | browser | `test/client/point-shadow-leak-test.mjs` | Chromium | ? | 300 s |
 | clone-discard | browser | `test/client/clone-discard-check.ts` | Chromium | ? | 300 s |
 | client-tools | browser | `test/harness/run-client.ts --import-only --skip-suites --strict-env` | Chromium | 202 s | 1010 s |

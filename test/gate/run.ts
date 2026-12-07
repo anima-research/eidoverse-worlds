@@ -90,6 +90,7 @@ const EXPECT: Record<string, number> = {
   "seatcore": 0.3, "dock": 2.5, "dropdown": 0.3, "settings-panels": 0.5, "bodies-wear": 1, "clickuse": 0.3, "perfscope": 0.5, "served-routes": 2.5, "tick": 1, "framebudget": 1, "draw-batches": 0.3, "shaderlang": 0.3, "shader-emit": 0.6, "instances": 0.3, "bodysim": 0.5, "scheduler": 0.3, "server-clock": 1.5, "route-shape": 1.2, "clientlog": 3.5, "lantern": 1, "gputime": 2.6, "euler": 0.3, "layers": 0.2, "other-body-pose": 6, "presence-session": 1.5, "chat-scrollback": 10.5,
   "xr-entry-effects": 0.2, "xr-session-lifecycle": 0.2, "xrpanels": 0.3, "xrpass": 0.3, "xrpixelratio": 0.2, "xrpointer": 0.2, "xrshadow": 0.2, "voice-wire-mutation": 10.5, "voicesource-real": 0.2, "vrmheight": 0.6, "waterkind": 0.5, "wiring": 0.2, "worldentity": 1.4, "edit-tabs": 0.1, "manifest": 0.2, "hierarchy": 17, "worn-name": 0.1, "voicebot": 3, "water-lifecycle": 1.8, "walk-support-lifecycle": 0.8, "worlds-route": 2.8,
   "vrmic-exec": 0.5, "xr-nullfb": 0.3, "xr-headset-entry-probe": 20, "xr-confirm": 25, "voiceconsent": 0.3,
+  "xr-session": 26, "xr-mirror": 55, "vrmic": 56, "xr-pointer": 53, "xr-quad-colour": 53, "htmlmesh-wrap": 2,   // ungated step 6 (XR): one run alone on a 16-thread WSL2 host, load 5-13 (12-06)
   "reexport-binding": 0.3, "schema-layers": 0.3, "picture-note": 0.3, "realized-lifecycle": 0.7, "components-wire": 1.2, "grass-quality": 0.3, "rebuild": 1,
   "skywatch": 1.3,
   "stdio-door": 14,

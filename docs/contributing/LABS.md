@@ -47,6 +47,23 @@ SB_ARMS=sky bun test/labs/shaderbudget.lab.mjs --mutate-no-fall   # the sky's re
 Run it under a memory guard: headless Chromium renders on the CPU. A host whose Chromium has no WebGL 2 context marks
 every row n/a.
 
+## The XR labs: full matrices of gated smoke passes
+
+Headless XR runs at a few frames a second, so a whole XR matrix costs minutes. The gate runs a smoke pass of each probe
+(nissa's per-probe budget, 12-02), and these labs run every row. Run one by hand when its area changes:
+
+- `test/labs/xr-pointer.lab.mjs` runs `test/client/xr-pointer-probe.mjs` with `LAB_FULL=1`: 'always', the surface
+  dot, smoothing, stickiness, nameplates, one hand alone, a hand dropped while carrying, the setting across a reload.
+- `test/labs/xr-plate-card.lab.mjs` is the VR laser's hover card, every row: the delay, off the pill, the left hand,
+  the head, a panel's claim, a wall's occlusion, leaving VR. The gate's part is xr-pointer's rows C.
+- `test/labs/xr-quad-colour.lab.mjs` runs `test/client/xr-quad-colour-probe.mjs` with `LAB_FULL=1`: the output pass
+  at exposure 0.7, the `?canvasquads` fallback, a head-locked plate, a bright scene behind the panels and the dial's
+  thumb, reset to defaults, the low and high grades, Settings › VR's sliders.
+
+```sh
+BUN_RUNTIME_TRANSPILER_CACHE_PATH=0 bun test/labs/xr-pointer.lab.mjs
+```
+
 ## Manual checks
 
 Three checks need things that a gate host lacks, so they live in `test/labs/` and someone runs them by hand.
