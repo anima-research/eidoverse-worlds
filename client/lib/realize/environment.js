@@ -7,7 +7,7 @@ const NO_SKY = Object.freeze({ clouds: 'clear' });
 // The construct: a world with no sky of its own AND no terrain is seen on the default ground (core.js), under the same
 // clear noon dimmed to that ground's family, so a dark floor does not sit under a pale sky. The tint is the sky's own
 // (sky.colors.sky, warm to cancel the dome's blue; the fog follows it); its sun and clock are untouched. A world with a terrain keeps the plain clear day.
-export const CONSTRUCT_SKY = Object.freeze({ clouds: 'clear', colors: Object.freeze({ sky: Object.freeze([0.24, 0.2, 0.17]) }) });
+export const CONSTRUCT_SKY = Object.freeze({ clouds: 'clear', colors: Object.freeze({ sky: Object.freeze([0.78, 0.74, 0.7]) }) });
 /** The sky a world is drawn under: its own, else the construct's on level ground, else the plain clear day. */
 export const skyOf = (st) => st.sky ?? (!st.terrain || flatHeightOf(st.terrain) !== null ? CONSTRUCT_SKY : NO_SKY);
 

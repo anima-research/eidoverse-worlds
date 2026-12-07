@@ -165,7 +165,7 @@ scene.add(sun);
 // It has no edge and no horizon line: it is a disc that travels with the eye (its tiles stay where they are, read from
 // the world position), solid out to `solid` metres and then thinning to nothing by `end`, so what lies beyond it is the
 // sky's own lower half, whatever the hour. The fog has taken most of it before it thins.
-export const GROUND_LOOK = Object.freeze({ solid: 70, end: 150, base: 0x2f3136, tile: 0x393b41, tileM: 1, fade: [8, 30] });
+export const GROUND_LOOK = Object.freeze({ solid: 70, end: 150, base: 0x2a2828, tile: 0x343232, tileM: 1, fade: [8, 30] });
 const groundFollow = () => TSL.positionLocal.add(TSL.vec3(TSL.cameraPosition.x, 0, TSL.cameraPosition.z));
 const groundColor = () => {
   const toEye = TSL.cameraPosition.sub(TSL.positionWorld), far = toEye.length();
