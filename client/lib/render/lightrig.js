@@ -1,8 +1,13 @@
 import { THREE, TSL, scene, camera, renderer, sun } from '../core.js';
 import { CSMShadowNode } from 'three/addons/csm/CSMShadowNode.js';
 import { CONFIG, tee, bus } from '../base.js';
-import { warmDepth } from './warmqueue.js';
 import { leanPointShadow } from './pointshadow.js';
+import { initShadowCache, armShadowCache, isCached, cacheRow, cacheState } from './shadowcache.js';
+import { emitterGlow, casterPass, casterDebug, stepFades, releaseCaster } from './casters.js';
+
+export { shadowCacheOn, SHADOW_UPDATE_BUDGET, setShadowUpdateBudget, shadowUpdateBudget, holdShadowCache } from './shadowcache.js';
+export { registerCaster, releaseCaster, casterCount, CASTER_CHOICES, getCasterCeiling, setCasterCeiling, setCasterBudget,
+  getCasterBudget, FADE_MS, fadingCount } from './casters.js';
 
 const _slotsParam = Number(CONFIG.params.get('slots') ?? 8);
 const N_SLOTS = Number.isFinite(_slotsParam) ? Math.max(0, Math.min(16, Math.round(_slotsParam))) : 8;
@@ -10,6 +15,8 @@ const N_SLOTS = Number.isFinite(_slotsParam) ? Math.max(0, Math.min(16, Math.rou
 const rigGroup = new THREE.Group();
 rigGroup.name = 'lightrig';
 const slots = [];
+// Point slots 0..N_CAST-1 are born casting (flipping castShadow on a live slot is a recompile). A request that wants
+// shadows is assigned to one (see assign), and a slot draws shadows only for a holder that asked (applyShadowPref).
 const SHADOW_SLOT = 0;
 const SHADOW_MAP = 256;
 const SHADOW_WORK_DIST = 12;
@@ -105,7 +112,7 @@ function shapeSpotCaster(sl) {
 }
 const _spotShaped = [];
 const _spotAskers = new Set();
-let _rigFrames = 0;
+let _rigFrames = 0, _rigNow = 0;
 function convertSpots(need, key) {
   while (_spotShape < Math.min(need, N_SCAST)) {
     const i = _spotShape++;
@@ -191,36 +198,16 @@ export const lampShadowState = () => {
   };
 };
 
-// three redraws a shadow map every frame while shadow.autoUpdate is on; off, needsUpdate draws it once and three's
-// ShadowNode clears the flag after that draw, which is how a cached slot's hand-off is confirmed (c.draws).
-const SHADOW_CACHE = CONFIG.params.get('shadowcache') !== '0';
-export const shadowCacheOn = () => SHADOW_CACHE;
-export const SHADOW_UPDATE_BUDGET = 2;
-const _budgetParam = Number(CONFIG.params.get('shadowbudget') ?? NaN);
-let _shadowBudget = Number.isFinite(_budgetParam) && _budgetParam >= 1 ? Math.round(_budgetParam) : SHADOW_UPDATE_BUDGET;
-export function setShadowUpdateBudget(k) { if (Number.isFinite(+k)) _shadowBudget = Math.max(1, Math.round(+k)); }
-export const shadowUpdateBudget = () => _shadowBudget;
 const _cl = [...slots.slice(0, N_CAST), ...spotSlots.slice(0, N_SCAST)];
-const _sc = Array.from({ length: _cl.length }, () => ({
-  drawn: null, drawnMarks: [], cur: [], marks: [], force: 'first', staleSince: -1, reason: null, deforming: false,
-  pending: false, handoffs: 0, draws: 0, deferred: 0, outOfView: 0, times: [], deferTimes: [],
-}));
-const _cachedLights = new Set(SHADOW_CACHE ? _cl : []);
-let _cacheHold = 0, _cacheArmed = false, _cacheFrame = 0, _rigNow = 0;
-export function holdShadowCache(on) {
-  if (on) { _cacheHold++; return; }
-  if (_cacheHold === 0) return;
-  if (--_cacheHold === 0) for (const c of _sc) c.force ??= 'release';
-}
 
 // The shadow switch is uniform-level: shadowMap.enabled and castShadow are in every lit material's pipeline key, so
 // they are fixed on at boot and 'off' is shadow.intensity 0 with the depth pass stopped. The sun's depth pass is
 // autoUpdate; a cached casting slot's autoUpdate is always false, so for it "casting" is the uniform half alone.
-const castsNow = (l) => Boolean(l?.castShadow && renderer.shadowMap.enabled && l.shadow && l.shadow.intensity > 0 && (_cachedLights.has(l) || l.shadow.autoUpdate !== false));
+const castsNow = (l) => Boolean(l?.castShadow && renderer.shadowMap.enabled && l.shadow && l.shadow.intensity > 0 && (isCached(l) || l.shadow.autoUpdate !== false));
 function gateShadow(l, on) {
   if (!l?.shadow) return;
   l.shadow.intensity = on ? 1 : 0;
-  const cached = _cachedLights.has(l);
+  const cached = isCached(l);
   l.shadow.autoUpdate = cached ? false : on;
   if (on) l.shadow.needsUpdate = true;
 }
@@ -309,12 +296,6 @@ export function releaseOwner(owner) {
   assignDirty = true;
 }
 export const isCasting = (key) => (requests.get(key)?.slot ?? -1) >= 0;
-
-function emitterGlow(m) {
-  const glow = (m?.emissiveIntensity ?? 1) * Math.max(m?.emissive?.r ?? 0, m?.emissive?.g ?? 0, m?.emissive?.b ?? 0);
-  if ((!m?.emissiveMap && glow > 0.5) || (m?.emissiveMap && (m?.emissiveIntensity ?? 1) > 1)) return Math.max(glow, m?.emissiveIntensity ?? 1);
-  return 0;
-}
 
 /** Request a light at each emissive mesh's centre (<=2 per object). `opts.shadows` asks for a casting slot and
  *  defaults to FALSE: only avatar.js passes true, and its lamps are body lamps (the chest dial's tuning, tuneSlot).
@@ -564,87 +545,7 @@ function updateShadow() {
   cam.updateProjectionMatrix();
 }
 
-const casters = new Map();
-export const CASTER_CHOICES = [6, 12, 24, 48, 96];
-let casterCeiling = (() => { try { const v = +localStorage.getItem('ew-shadow-casters'); return CASTER_CHOICES.includes(v) ? v : 24; } catch { return 24; } })();
-let casterBudget = casterCeiling;
-export const getCasterCeiling = () => casterCeiling;
-export function setCasterCeiling(k) { if (!CASTER_CHOICES.includes(+k)) return; casterCeiling = +k; casterBudget = casterCeiling; try { localStorage.setItem('ew-shadow-casters', String(k)); } catch { } }
 let lastCasterPass = 0;
-
-const SIZELESS_RADIUS = 0.05;
-const _bRel = new THREE.Matrix4(), _bS = new THREE.Sphere();
-function localBounds(obj, meshes) {
-  obj.updateWorldMatrix(false, true);
-  const all = new THREE.Sphere();
-  for (const m of meshes) {
-    let s;
-    if (m.isInstancedMesh) { if (!m.boundingSphere) m.computeBoundingSphere(); s = m.boundingSphere; }
-    else if (m.geometry) { if (!m.geometry.boundingSphere) m.geometry.computeBoundingSphere(); s = m.geometry.boundingSphere; }
-    if (!s || s.isEmpty() || !Number.isFinite(s.radius)) continue;
-    if (m === obj) _bRel.identity();
-    else { _bRel.copy(m.matrix); for (let p = m.parent; p && p !== obj; p = p.parent) _bRel.premultiply(p.matrix); }
-    all.union(_bS.copy(s).applyMatrix4(_bRel));
-  }
-  return all.isEmpty() ? { centre: null, radius: SIZELESS_RADIUS } : { centre: all.center.clone(), radius: all.radius };
-}
-
-export function registerCaster(id, obj) {
-  const meshes = [];
-  obj.traverse((o) => { if (o.isMesh) { o.castShadow = false; meshes.push(o); } });
-  casters.set(id, { id, obj, meshes, casting: false, warm: 'none', released: false, fade: 0, ...localBounds(obj, meshes) });
-}
-export function releaseCaster(id) {
-  const c = casters.get(id);
-  if (c) { c.released = true; fading.delete(c); }
-  casters.delete(id);
-}
-bus.on('realized', ({ id, owner }) => { releaseCaster(id); releaseOwner(owner); });
-export const casterCount = () => casters.size;
-export function setCasterBudget(k) { casterBudget = Math.max(0, Math.min(casterCeiling, k)); }
-export const getCasterBudget = () => casterBudget;
-
-export const FADE_MS = 300;
-const fading = new Set();
-let lastFadeTick = 0;
-const canFade = (m) => {
-  const ms = Array.isArray(m.material) ? m.material : m.material ? [m.material] : [];
-  return ms.length > 0 && ms.every((x) => x?.userData?.shadowFade === true);
-};
-function writeFade(c) {
-  for (const m of c.meshes) if (canFade(m)) m.userData.shadowFade = c.fade;
-}
-function beginFade(c) {
-  if (fading.has(c)) return;
-  fading.add(c);
-  for (const m of c.meshes) if (!m.userData.noDrawBatch) { m.userData.noDrawBatch = true; (c.unbatched ??= []).push(m); }
-}
-function endFade(c) {
-  fading.delete(c);
-  for (const m of c.unbatched ?? []) delete m.userData.noDrawBatch;
-  c.unbatched = null;
-  if (c.fade === 0) for (const m of c.meshes) m.castShadow = false;
-}
-function stepFades(now) {
-  const dt = lastFadeTick ? Math.min(100, Math.max(0, now - lastFadeTick)) : 0;
-  lastFadeTick = now;
-  if (!fading.size) return;
-  for (const c of fading) {
-    const target = c.casting ? 1 : 0;
-    c.fade = target > c.fade ? Math.min(1, c.fade + dt / FADE_MS) : Math.max(0, c.fade - dt / FADE_MS);
-    writeFade(c);
-    if (c.fade === target) endFade(c);
-  }
-}
-export const fadingCount = () => fading.size;
-
-const _at = new THREE.Vector3();
-function placeOf(c) {
-  c.obj.updateWorldMatrix(true, false);
-  const mw = c.obj.matrixWorld;
-  if (c.centre) _at.copy(c.centre).applyMatrix4(mw); else _at.setFromMatrixPosition(mw);
-  return c.radius * mw.getMaxScaleOnAxis();
-}
 function inShadowReach(at, r, eye) {
   _rel.copy(at).sub(eye);
   if (csm) { if (_rel.length() - r <= CSM_FAR + CSM_MARGIN) return true; }
@@ -659,57 +560,8 @@ function inShadowReach(at, r, eye) {
   }
   return false;
 }
-const GLOW_BODY_MARGIN = 0.03;
-// three draws a caster's depth without its opacity (only map.a against alphaTest), so a blended pane would stamp a solid
-// shadow; a cut-out casts, as in Godot's casts_shadows.
-const OPAQUE_UNIFORM = 0.99;
-const materialCasts = (m) => !m || (!(m.transmission > 0) && !m.transmissionNode?.isNode
-  && !(m.transparent && !(m.alphaTest > 0) && !m.alphaHash && (m.opacity ?? 1) < OPAQUE_UNIFORM));
-const surfaceCasts = (m) => (Array.isArray(m.material) ? m.material.some(materialCasts) : materialCasts(m.material));
-const isGlowBody = (c) => c.meshes.length > 0 && c.meshes.every((m) => emitterGlow(m.material) > 0);
+bus.on('realized', ({ id, owner }) => { releaseCaster(id); releaseOwner(owner); });
 const _lightAt = [];
-function casterPass() {
-  const eye = camera.getWorldPosition(_cw);
-  let nLights = 0;
-  for (const q of requests.values()) worldPosOf(q, _lightAt[nLights++] ??= new THREE.Vector3());
-  const holdsALight = (at, r) => { for (let i = 0; i < nLights; i++) if (_lightAt[i].distanceTo(at) <= r + GLOW_BODY_MARGIN) return true; return false; };
-  const ranked = [...casters.values()]
-    .map((c) => {
-      const r = placeOf(c);
-      if (nLights && holdsALight(_at, r) && isGlowBody(c)) return { c, s: -1 };
-      if (!c.meshes.some(surfaceCasts)) return { c, s: -1 };
-      return { c, s: inShadowReach(_at, r, eye) ? (r * r) / Math.max(1e-4, _at.distanceToSquared(eye)) : 0 };
-    })
-    .sort((a, b) => b.s - a.s);
-  let enables = 0;
-  const edge = casterBudget === 0 ? Infinity : ranked.length >= casterBudget ? ranked[casterBudget - 1].s / 1.5625 : 0;
-  for (let i = 0; i < ranked.length; i++) {
-    const { c, s } = ranked[i];
-    const want = s >= 0 && (i < casterBudget || (c.casting && s >= edge && i < casterBudget + 4));
-    if (want && c.casting) { for (const m of c.meshes) { const k = surfaceCasts(m); if (m.castShadow !== k) m.castShadow = k; } continue; }
-    if (want === c.casting) continue;
-    if (!want) {
-      c.casting = false;
-      beginFade(c);
-      continue;
-    }
-    if (c.warm === 'none') {
-      c.warm = 'pending';
-      warmDepth(`depth ${String(c.id).slice(0, 24)}`, () => (c.released ? [] : c.meshes))
-        .then(() => { c.warm = 'done'; });
-      continue;
-    }
-    if (c.warm !== 'done') continue;
-    if (c.fade > 0) { c.casting = true; beginFade(c); continue; }
-    if (enables >= 2) continue;
-    enables++;
-    c.casting = true;
-    writeFade(c);
-    for (const m of c.meshes) m.castShadow = surfaceCasts(m);
-    beginFade(c);
-  }
-}
-
 const _SHADOW_FAR_EPS = 1e-4;
 // three's PointShadowNode draws and samples with light.distance || shadow.camera.far.
 function trackShadowFar(pl) {
@@ -720,129 +572,8 @@ function trackShadowFar(pl) {
   pl.shadow.camera.updateProjectionMatrix();
 }
 
-const _ckP = new THREE.Vector3(), _ckS = new THREE.Sphere(), _ckV = new THREE.Frustum(), _ckM = new THREE.Matrix4();
-const _lightP = Array.from({ length: _cl.length }, () => new THREE.Vector3());
-const _lightR = new Array(_cl.length).fill(Infinity);
-const _ckT = new THREE.Vector3();
-const _onK = [];
-function mark(c, tag) { c.marks.push(c.cur.length, tag); }
-function pushMaterial(c, m) {
-  if (!m) { c.cur.push(null); return; }
-  c.cur.push(m, m.version, m.side, m.shadowSide, m.visible, m.alphaTest);
-  if (m.positionNode || m.castShadowPositionNode) c.deforming = true;
-}
-function pushCaster(c, o) {
-  mark(c, 'casters'); c.cur.push(o);
-  const g = o.geometry, pos = g.attributes?.position;
-  mark(c, 'geometry'); c.cur.push(g, pos ? pos.version : -1, g.index ? g.index.version : -1, g.drawRange.start, g.drawRange.count);
-  mark(c, 'matrix'); const e = o.matrixWorld.elements; for (let i = 0; i < 16; i++) c.cur.push(e[i]);
-  mark(c, 'material');
-  if (Array.isArray(o.material)) { c.cur.push(o.material.length); for (const m of o.material) pushMaterial(c, m); } else pushMaterial(c, o.material);
-  mark(c, 'fade'); c.cur.push(o.userData.shadowFade);
-  if (o.isInstancedMesh) { mark(c, 'instances'); c.cur.push(o.count, o.instanceMatrix.version); }
-  if (o.morphTargetInfluences) { mark(c, 'morph'); for (const v of o.morphTargetInfluences) c.cur.push(v); }
-  if (o.isSkinnedMesh) c.deforming = true;
-}
-function boundsOf(o) {
-  let s = o.boundingSphere;
-  if (s === null && o.computeBoundingSphere) { o.computeBoundingSphere(); s = o.boundingSphere; }
-  if (!s) { if (!o.geometry.boundingSphere) o.geometry.computeBoundingSphere(); s = o.geometry.boundingSphere; }
-  if (!s || s.isEmpty() || !Number.isFinite(s.radius)) { _ckS.radius = Infinity; return; }
-  _ckS.copy(s).applyMatrix4(o.matrixWorld);
-  if (o.isSkinnedMesh) _ckS.radius *= 2;
-}
-let _seenMask = 1, _nOn = 0;
-// What three's shadow pass draws: its _projectObject skips an invisible object's subtree, and a shadow camera left on
-// layer 0 borrows the frame camera's layer mask.
-function visitCasters(o) {
-  if (!o.visible || o === rigGroup) return;
-  if (o.castShadow && o.geometry && (o.isMesh || o.isLine || o.isPoints) && (o.layers.mask & _seenMask) !== 0) {
-    boundsOf(o);
-    for (let i = 0; i < _nOn; i++) {
-      const k = _onK[i];
-      if (_ckS.center.distanceTo(_lightP[k]) - _ckS.radius > _lightR[k]) continue;
-      pushCaster(_sc[k], o);
-    }
-  }
-  const ch = o.children;
-  for (let i = 0; i < ch.length; i++) visitCasters(ch[i]);
-}
-function diffReason(c) {
-  const a = c.drawn, b = c.cur;
-  if (!a) return 'first';
-  const n = Math.min(a.length, b.length);
-  let i = 0;
-  while (i < n && a[i] === b[i]) i++;
-  if (i === n && a.length === b.length) return null;
-  let tag = 'casters';
-  for (let j = 0; j < c.marks.length && c.marks[j] <= i; j += 2) tag = c.marks[j + 1];
-  return tag;
-}
-function handOff(c, pl) {
-  pl.shadow.needsUpdate = true;
-  c.handoffs++; c.times.push(_rigNow); c.pending = true;
-  const d = c.drawn ?? [], dm = c.drawnMarks;
-  c.drawn = c.cur; c.drawnMarks = c.marks; c.cur = d; c.marks = dm;
-  c.force = null; c.staleSince = -1;
-}
-const _dirtyK = [];
-function shadowCacheCheck(cam) {
-  _cacheFrame++;
-  _nOn = 0;
-  for (let k = 0; k < _cl.length; k++) {
-    const pl = _cl[k], c = _sc[k];
-    if (c.pending && !pl.shadow.needsUpdate) c.draws++;
-    c.pending = false;
-    while (c.times.length && _rigNow - c.times[0] > 1000) c.times.shift();
-    while (c.deferTimes.length && _rigNow - c.deferTimes[0] > 1000) c.deferTimes.shift();
-    if (!castsNow(pl)) continue;
-    _onK[_nOn++] = k;
-  }
-  if (!_nOn || _cacheHold > 0) return;
-  _seenMask = cam?.layers?.mask ?? 1;
-  for (let i = 0; i < _nOn; i++) {
-    const k = _onK[i], pl = _cl[k], c = _sc[k];
-    c.cur.length = 0; c.marks.length = 0; c.deforming = false;
-    _lightP[k].setFromMatrixPosition(pl.matrixWorld);
-    _lightR[k] = pl.distance || pl.shadow.camera.far;
-    mark(c, 'holder'); c.cur.push((k < N_CAST ? shown[k] : _spotShown[k - N_CAST])?.key ?? null);
-    if (pl.isSpotLight) {
-      mark(c, 'cone'); _ckT.setFromMatrixPosition(pl.target.matrixWorld); c.cur.push(_ckT.x, _ckT.y, _ckT.z, pl.angle, pl.shadow.focus);
-    }
-    mark(c, 'light'); c.cur.push(_lightP[k].x, _lightP[k].y, _lightP[k].z);
-    mark(c, 'range'); c.cur.push(pl.distance, pl.shadow.camera.near, pl.shadow.camera.far);
-    mark(c, 'map'); c.cur.push(pl.shadow.mapSize.x, pl.shadow.mapSize.y, pl.shadow.map, renderer.shadowMap.type);
-    mark(c, 'layers'); c.cur.push(_seenMask, pl.shadow.camera.layers.mask);
-  }
-  if (scene.children) visitCasters(scene);
-  const view = cam?.projectionMatrix && cam.matrixWorldInverse;
-  if (view) _ckV.setFromProjectionMatrix(_ckM.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse), cam.coordinateSystem, cam.reversedDepth);
-  let used = 0, nDirty = 0;
-  for (let i = 0; i < _nOn; i++) {
-    const k = _onK[i], pl = _cl[k], c = _sc[k];
-    const reason = c.force ?? (c.deforming ? 'deforming' : diffReason(c));
-    if (pl.shadow.needsUpdate) { c.reason = reason ?? 'gate'; handOff(c, pl); used++; continue; }
-    if (!reason) { c.staleSince = -1; continue; }
-    c.reason = reason;
-    if (c.staleSince < 0) c.staleSince = _cacheFrame;
-    if (view && !_ckV.intersectsSphere(_ckS.set(_lightP[k], _lightR[k]))) { c.outOfView++; continue; }
-    _dirtyK[nDirty++] = k;
-  }
-  const order = _dirtyK.slice(0, nDirty).sort((a, b) => _sc[a].staleSince - _sc[b].staleSince || a - b);
-  for (const k of order) {
-    const c = _sc[k];
-    if (used < _shadowBudget) { handOff(c, _cl[k]); used++; } else { c.deferred++; c.deferTimes.push(_rigNow); }
-  }
-}
-if (SHADOW_CACHE && _cl.length > 0) {
-  const before = scene.onBeforeRender;
-  scene.onBeforeRender = function (r, sc, cam, ...rest) {
-    if (typeof before === 'function') before.call(this, r, sc, cam, ...rest);
-    if (!_cacheArmed || sc !== scene || scene.overrideMaterial) return;
-    _cacheArmed = false;
-    shadowCacheCheck(cam);
-  };
-}
+initShadowCache({ lights: _cl, castsNow: (l) => castsNow(l), skip: rigGroup,
+  holderOf: (k) => (k < N_CAST ? shown[k] : _spotShown[k - N_CAST])?.key ?? null });
 
 function assignSpots() {
   const ranked = [...requests.values()].filter((r) => r.spot).map((r) => rankOf(r, r.sslot >= 0)).sort(byRank);
@@ -903,10 +634,15 @@ function handOver(i, want, dt) {
 export function updateRig(now) {
   _rigNow = now;
   _rigFrames++;
-  _cacheArmed = true;
+  armShadowCache(now);
   updateShadow();
   stepFades(now);
-  if (now - lastCasterPass > 300) { lastCasterPass = now; casterPass(); }
+  if (now - lastCasterPass > 300) {
+    lastCasterPass = now;
+    let n = 0;
+    for (const q of requests.values()) worldPosOf(q, _lightAt[n++] ??= new THREE.Vector3());
+    casterPass(camera.getWorldPosition(_cw), _lightAt, n, inShadowReach);
+  }
   for (const r of requests.values()) {
     if (!r.mirror || !(r.mirror.intensity > 0)) continue;
     r._litAt = now;
@@ -942,8 +678,6 @@ export function updateRig(now) {
   }
 }
 
-const cacheRow = (j) => { const c = _sc[j]; return { handoffs: c.handoffs, redraws1s: c.times.length, draws: c.draws, deferred: c.deferred,
-  deferred1s: c.deferTimes.length, outOfView: c.outOfView, reason: c.reason, stale: c.staleSince >= 0, deforming: c.deforming }; };
 export const rigDebug = () => ({
   spots: spotSlots.map((sl) => ({ intensity: +sl.intensity.toFixed(3), angle: +sl.angle.toFixed(4), penumbra: +sl.penumbra.toFixed(4),
     pos: sl.position.toArray().map((x) => +x.toFixed(3)), dir: sl.target.position.clone().sub(sl.position).toArray().map((x) => +x.toFixed(3)) })),
@@ -973,7 +707,7 @@ export const rigDebug = () => ({
         slot: s, holder: _spotShown[s]?.key ?? null, asked: _spotWants[s], drawing: castsNow(sl), map: sl.shadow.mapSize.x,
         bias: sl.shadow.bias, normalBias: +sl.shadow.normalBias.toFixed(5), near: sl.shadow.camera.near, cache: cacheRow(N_CAST + s),
       })),
-      cache: { on: SHADOW_CACHE, budget: _shadowBudget, held: _cacheHold },
+      cache: cacheState(),
       wantsShadows: want.map((r) => ({
         key: r.key, slot: r.slot,
         casting: r.spot ? r.sslot >= 0 && castsNow(spotSlots[r.sslot]) : r.slot >= 0 && castsNow(slots[r.slot]),
@@ -989,9 +723,7 @@ export const rigDebug = () => ({
   })),
   _spotSlots: spotSlots,
   _slots: slots,
-  casters: casters.size, casterBudget,
-  casting: [...casters.values()].filter((c) => c.casting).length,
-  casterList: [...casters.values()].map((c) => ({ id: String(c.id).slice(0, 24), casting: c.casting, warm: c.warm, fade: +c.fade.toFixed(3), meshes: c.meshes.length })),
+  ...casterDebug(),
   requests: [...requests.values()].map((r) => ({
     key: r.key, slot: r.slot, keep: r.keep, authored: r.authored,
     mirror: Boolean(r.mirror), dayAware: r.dayAware,
