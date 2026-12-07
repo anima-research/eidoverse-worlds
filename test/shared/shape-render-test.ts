@@ -323,6 +323,9 @@ await tryRow('SK', async () => {
   const { repairWorld } = await repairMod();
   const R = repairWorld({ sky: { clock: 'real', tz: 'America/Los_Angeles', dormantRated: { hours: 7, rate: 2, ts: 100 }, ts: 500, azimuth: 90, weatherSeconds: 20, sun: 1.3, fill: 0.7, world: 'earth', forecast: { seed: 2, states: ['rain'], dwellSec: [600, 900], transitionSec: 40, epoch: 9 } } }).c.sky;
   check('SK6 repair: clock real + dormantRated → tz with hours/rate/ts the parked clock; azimuth ×π/180; weatherSeconds → transition; forecast dwell/transition; world dropped; sun and fill kept', R && R.tz === 'America/Los_Angeles' && R.hours === 7 && R.rate === 2 && R.ts === 100 && Math.abs(R.azimuth - Math.PI / 2) < 1e-12 && R.transition === 20 && keys(R.forecast) === keys({ seed: 2, states: ['rain'], dwell: [600, 900], transition: 40, epoch: 9 }) && JSON.stringify(R.forecast.dwell) === '[600,900]' && R.forecast.transition === 40 && ['clock', 'dormantRated', 'world', 'weatherSeconds'].every((k) => !(k in R)) && R.sun === 1.3 && R.fill === 0.7, R);
+  const Rm = repairWorld({ sky: { hours: 9, exposure: 0.85, fog: 0.6 } }).c, Rd = repairWorld({ sky: { hours: 9, exposure: 1, fog: 1 } }).c;
+  check('SK6 …main\'s sky.exposure and sky.fog move to environment once, at translation (fog × 0.018: a density per metre); at main\'s default (1) nothing is written; the sky keeps neither',
+    same(Rm.environment, { tonemapExposure: 0.85, fogDensity: 0.0108 }) && !('exposure' in Rm.sky) && !('fog' in Rm.sky) && Rd.environment === undefined && !('exposure' in Rd.sky) && !('fog' in Rd.sky), [Rm, Rd]);
   const R2 = repairWorld({ sky: { tz: 'Europe/Paris', hours: 4, ts: 1 } }).c.sky;
   check('SK6 …a tz with no clock is today\'s spelling: kept (it governs; no stored sky held the pre-#65 tz-without-clock)', R2 && R2.tz === 'Europe/Paris' && R2.hours === 4, R2);
   const Wa = scratchWorld('w2r-sky-audio'); const sa = () => Wa.state().entities['@world'].c.sky;

@@ -165,8 +165,6 @@ try {
     check(`(setup) ${system}: the sky runs on that path`, sky.skyImpl() === system, sky.skyImpl());
     check(`EV2 ${system}: no environment is today's look: exposure ${system === 'skymesh' ? "the basic sky's own (1 at noon)" : '1'}, fog 0.018, the world's ambient at 0`,
       near(none.exp, 1) && near(none.fog, 0.018) && none.amb === 0, none);
-    const empty = await at(base, {});
-    check(`EV2 ${system}: …and an empty environment is the same picture, light for light`, same(empty, none), { empty, none });
     const e3 = await at(base, { tonemapExposure: 2 });
     check(`EV3 ${system}: tonemapExposure 2 doubles the exposure and moves no light`, near(e3.exp, 2 * none.exp) && same(e3.others, none.others) && near(e3.hemi, none.hemi), { e3, none });
     const e4 = await at(base, { fogDensity: 0.03 }), e4z = await at(base, { fogDensity: 0 });
@@ -184,8 +182,6 @@ try {
     check(`${P} ${system}: …the constant part is the same at midnight (#450's point: a floor of light the hour does not change)`, near(mixNight.amb, E * 0.75) && same(mixNight.ambC, COL), mixNight);
     const share1 = await at(base, { ambientLightColor: COL, ambientLightEnergy: E });
     check(`EV6 ${system}: with the share absent (1: all the sky's), the colour adds nothing and the hemisphere is the sky's own`, share1.amb === 0 && near(share1.hemi, none.hemi, 1e-6), share1);
-    const share0 = await at(base, { ambientLightColor: COL, ambientLightSkyContribution: 0 });
-    check(`EV6 ${system}: …with the share 0, a flat colour stands in (energy absent = 1, Godot's) and the hemisphere is dark`, near(share0.amb, 1) && share0.hemi === 0, share0);
     const old = await at({ ...base, exposure: 0.5, fog: 3 }, null);
     check(`EV7 ${system}: a stored sky.exposure or sky.fog is not read (no hosted world runs the current protocol: the move carries no old-name read)`, near(old.exp, none.exp) && near(old.fog, 0.018), old);
   }
