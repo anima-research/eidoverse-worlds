@@ -8,14 +8,21 @@
 //
 // xrpointer-test.mjs is the policy half (the numbers); this is the wiring, in a browser, through real buttons.
 // THE GATE RUNS THE SMOKE PASS: Settings › VR's two rows in the quad (a real laser and trigger pick "never"), the
-// contextual and never modes on nothing, a panel, grip and trigger, a click with no beam, and the grip grab. The rest
-// ('always', the surface dot on panels and entities, smoothing, stickiness, nameplates, one hand alone, a hand dropped
-// while carrying, the setting across a reload) runs only in the full matrix: test/labs/xr-pointer.lab.mjs, which runs
-// this file with LAB_FULL=1.
+// contextual and never modes on nothing, a panel, grip and trigger, a click with no beam, the grip grab, and rows C: the
+// laser's hover card on the peer's plate (xr-plate-card's smoke, folded here to share this boot). The rest ('always', the
+// surface dot, smoothing, stickiness, nameplates, one hand alone, a hand dropped while carrying, the setting across a
+// reload) runs only in test/labs/xr-pointer.lab.mjs (this file with LAB_FULL=1); the card's: test/labs/xr-plate-card.lab.mjs.
+// Waits are frames counted to what a row needs (a pose or button lands on the next frame, its effect by the one after),
+// or H.until a condition (a held control, a click, the list open). The section lines print the clock.
 // Mutations, each seen red (12-06): in xrpointer.js pointerVisible, ignore 'never' (the never rows); contextual ignores
 // the grip (the contextual row); in vrpanel.js, rename the pointer visibility select (the row rows); a grip over a control
 // grabs the panel, with BOTH guards gone (xr.js tryGrab and domquad.js domQuadsGrab; either alone still holds: the grab
-// rows).
+// rows a, b (b: the full matrix only)); in xr.js, grab on a held grip (no !gripWas: c), never grab (xrPanelsGrab → null: d), no release on letting
+// go (f), a trigger press while holding with both guards gone (the press's !holding and the release's cancel: e); rows C:
+// xr.js never picks a plate (C1, all after), the laser's target ignores the plate (C2); in platecard.js, skip
+// prepareQuadMaterial (C3), no pill half-width in the offset (C4), no lookAt (C5), scale × 1.2 (C6), 'mic muted' (C8),
+// aimPlate keeps a hover when the laser leaves (C10); in index.html, #platecard[data-xr] opacity .3 (C7), the mention
+// button shown in VR (C9).
 import { launchBrowser, ownedWorld, checker, iwerInit, noWebGL2 } from '../harness/probe-harness.mjs';
 import { pause } from '../gate/wait.ts';
 import { helloOf } from '../../shared/protocol/hello.js';
@@ -41,6 +48,7 @@ function peer(id, pose) {
   return p;
 }
 const J = (x) => JSON.stringify(x);
+const T0 = Date.now(), at = () => `${((Date.now() - T0) / 1000).toFixed(1)} s`;   // each section's log line carries the clock
 
 try {
   const L = await launchBrowser(); browser = L.browser;
@@ -63,7 +71,7 @@ try {
   const url = `${world.origin}/?world=${WORLD}&name=vrpointer&key=${world.key}&xr=1`;
   await pg.goto(url, { waitUntil: 'domcontentloaded', timeout: 60000 });
   await pg.waitForFunction(() => { const b = document.querySelector('#xrbtn'); return !!b && getComputedStyle(b).display !== 'none' && !!globalThis.EW?.me?.(); }, null, { timeout: 120000 });
-  const P = peer('vrpeer', { yaw: 0, speed: 0, clip: 'idle', presence: 'present', p: [0, 0, 6], mic: true, hear: true });
+  const P = peer('vrpeer', { yaw: 0, speed: 0, clip: 'idle', presence: 'present', p: [0, 0, 6], mic: false, hear: false });
   await ev(pg, () => document.querySelector('#xrbtn').click());
   await pg.waitForFunction(() => globalThis.EW?.renderer?.xr?.isPresenting, null, { timeout: 30000, polling: 250 });
 
@@ -80,7 +88,7 @@ try {
     H.poseMat = (side) => { const c = H.ctl(side); return new T.Matrix4().compose(new T.Vector3(c.position.x, c.position.y, c.position.z),
       new T.Quaternion(c.quaternion.x, c.quaternion.y, c.quaternion.z, c.quaternion.w), new T.Vector3(1, 1, 1)); };
     // the RAW ray (three's controller object), not the smoothed aim: calibration maps the device pose to it
-    H.calibrate = async (side) => { await H.frames(3); const W = xr.xrHands()[side].ray.matrixWorld.clone(); H.R[side] = W.multiply(H.poseMat(side).invert()); };
+    H.calibrate = async (side) => { await H.frames(2); const W = xr.xrHands()[side].ray.matrixWorld.clone(); H.R[side] = W.multiply(H.poseMat(side).invert()); };
     H.aim = (side, from, to) => {
       const dir = new T.Vector3().subVectors(to, from).normalize();
       const Wd = new T.Matrix4().compose(from, new T.Quaternion().setFromUnitVectors(new T.Vector3(0, 0, -1), dir), new T.Vector3(1, 1, 1));
@@ -111,28 +119,34 @@ try {
     H.clickLog = [];
     H.watch = (dom) => { if (dom.__probeWatch) return; dom.__probeWatch = true; dom.addEventListener('click', (e) => H.clickLog.push(e.target), true); };
     H.clicksOn = (el) => H.clickLog.filter((t) => el === t || el.contains(t)).length;
-    H.pull = async (side, opts = {}) => { H.btn(side, 'trigger', 1); await H.frames(opts.hold ?? 3); H.btn(side, 'trigger', 0); await H.frames(3); };
+    // a frame-counted wait that ends once `pred` holds (read from the `min`th frame: a pose or button lands on the next one); false at `max`
+    H.until = (pred, max = 12, min = 1) => new Promise((res) => { const f0 = globalThis.__perf.frameNo, t0 = performance.now();
+      const iv = setInterval(() => { const n = globalThis.__perf.frameNo - f0, ok = n >= min && !!pred(); if (ok || n >= max || performance.now() - t0 > 20000) { clearInterval(iv); res(ok); } }, 15); });
+    // a trigger pull: pressed for 2 frames, then released until `done` (a click landed) or 2 frames
+    H.pull = async (side, done = null) => { H.btn(side, 'trigger', 1); await H.frames(2); H.btn(side, 'trigger', 0); await (done ? H.until(done, 8) : H.frames(2)); };
   });
   await pg.waitForFunction(() => globalThis.__perf.frameNo > 0, null, { timeout: 30000 });
-  await ev(pg, async () => { await __h.calibrate('right'); await __h.calibrate('left'); __h.down('right'); __h.down('left'); await __h.frames(4); });
+  console.log(`  · ${at()} presenting`);
+  await ev(pg, async () => { await __h.calibrate('right'); await __h.calibrate('left'); __h.down('right'); __h.down('left'); await __h.frames(2); });
+  // the hover card's peer (rows C), 3 m in front of the headset on my floor: its avatar loads while the settings rows run
+  P.pose = { ...P.pose, p: await ev(pg, () => { const h = __h.head(), me = EW.myState.pos; const p = h.p.clone().addScaledVector(h.f, 3); return [p.x, me.y, p.z]; }) };
   // buttons are trusted 700 ms after the input sources appear (xr.js inputsSettledAt): wait it out, 1.2 s on the clock
   await pause('buttons are trusted 700 ms after the input sources appear (xr.js inputsSettledAt)', 1200);
 
   // ---- the settings quad, alone, with its VR tab chosen by a real trigger ----------------------------------------------
   const st0 = await ev(pg, async () => {
     const dq = __h.dq;
-    for (const q of dq.domQuadIds()) dq.domQuadShow(q, q === 'settings');
-    await __h.frames(3);   // shown synchronously (domquad.js setVisible); a few frames for the laser loop
+    for (const q of dq.domQuadIds()) dq.domQuadShow(q, q === 'settings');   // shown synchronously (domquad.js setVisible)
     const dom = dq.domQuadTexture('settings')?.dom; if (!dom) return { noSettings: dq.domQuadIds() };
     __h.watch(dom);
-    const tab = document.getElementById('sec-vr-tab'); tab.scrollIntoView({ block: 'nearest', inline: 'center' }); await __h.frames(2);
+    const tab = document.getElementById('sec-vr-tab'); tab.scrollIntoView({ block: 'nearest', inline: 'center' });
     const r = __h.rectIn('settings', tab);
-    __h.aimAt('right', 'settings', r.cx, r.cy); await __h.frames(8);
+    __h.aimAt('right', 'settings', r.cx, r.cy); await __h.until(() => tab.contains(__h.dbg().heldEl), 12);
     const heldBefore = __h.dbg().held;
-    await __h.pull('right');
+    await __h.pull('right', () => __h.clicksOn(tab) > 0);
     return { heldBefore, clicked: __h.clicksOn(tab), open: document.getElementById('sec-vr')?.classList.contains('open'), visible: dq.domQuadOpen('settings') };
   });
-  console.log('  · settings', J(st0));
+  console.log(`  · ${at()} settings`, J(st0));
   if (!st0.visible || !st0.open) throw new Error(`readiness gate: the settings quad's VR tab did not open: ${J(st0)}`);
   check('stage: a real trigger on the settings quad\'s VR tab chose it (the laser held the tab first)', st0.clicked === 1 && st0.heldBefore?.kind === 'panel', J(st0));
 
@@ -140,8 +154,9 @@ try {
   const row = await ev(pg, async () => {
     const sel = document.getElementById('vr-pointer-visibility'), btn = sel?.nextElementSibling;
     if (!sel || !btn?.classList.contains('dd')) return { sel: !!sel, btn: btn?.className };
-    btn.scrollIntoView({ block: 'center' }); await __h.frames(2); await __h.frames(3);
-    const tex = __h.dq.domQuadTexture('settings'), r = __h.rectIn('settings', btn), fr = tex.dom.getBoundingClientRect();
+    const tex = __h.dq.domQuadTexture('settings');
+    btn.scrollIntoView({ block: 'center' }); tex.update();   // a script's scroll is no DOM mutation, so nothing re-rasters it: the probe does (htmlmesh.js update)
+    const r = __h.rectIn('settings', btn), fr = tex.dom.getBoundingClientRect();
     const at = tex.elementAt(r.cx / fr.width, r.cy / fr.height);
     // ink: the raster under the button is not one flat colour (the label and caret are drawn)
     const cv = tex.image, sx = cv.width / fr.width, sy = cv.height / fr.height;
@@ -151,14 +166,15 @@ try {
     const label = btn.textContent.trim(), nativeHidden = getComputedStyle(sel).opacity === '0' || getComputedStyle(sel).display === 'none';
     const rowLabel = sel.closest('.row')?.querySelector('.nm')?.textContent;
     // choose 'never' the way a person does: trigger on the button, then on the option in the list (inside the quad)
-    __h.aimAt('right', 'settings', r.cx, r.cy); await __h.frames(8); await __h.pull('right');
+    __h.aimAt('right', 'settings', r.cx, r.cy); await __h.until(() => __h.dbg().heldEl === btn || btn.contains(__h.dbg().heldEl), 12); await __h.pull('right', () => tex.dom.querySelector('.dd-pop'));
     const pop = tex.dom.querySelector('.dd-pop'), opt = pop && [...pop.querySelectorAll('.dd-opt')].find((o) => /^never/.test(o.textContent));
     let chose = null;
-    if (opt) { const o = __h.rectIn('settings', opt); __h.aimAt('right', 'settings', o.cx, o.cy); await __h.frames(8); await __h.pull('right'); chose = __h.prefs.xrPrefs.pointerVisibility; }
+    if (opt) { const o = __h.rectIn('settings', opt); __h.aimAt('right', 'settings', o.cx, o.cy); await __h.until(() => __h.dbg().heldEl === opt || opt.contains(__h.dbg().heldEl), 12);
+      await __h.pull('right', () => __h.prefs.xrPrefs.pointerVisibility === 'never'); chose = __h.prefs.xrPrefs.pointerVisibility; }
     let stored = null; try { stored = JSON.parse(localStorage.getItem('ew-xr-prefs') || '{}').pointerVisibility; } catch {}
     return { rowLabel, label, opts: [...sel.options].map((o) => o.value), atIsBtn, at: atTag, nativeHidden, ink: hi - lo, popInQuad: !!pop, chose, stored, after: btn.textContent.trim() };
   });
-  console.log('  · row', J(row));
+  console.log(`  · ${at()} row`, J(row));
   check('Settings › VR has a "pointer visibility" row: always / never / contextual, showing contextual by default',
     row.rowLabel === 'pointer visibility' && J(row.opts) === J(['always', 'never', 'contextual']) && /^contextual/.test(row.label), J(row));
   check('…it renders in the VR quad: the house dropdown button is what the laser finds there, drawn with ink; the native select is hidden', row.atIsBtn && row.ink > 60 && row.nativeHidden, J(row));
@@ -167,19 +183,19 @@ try {
   const drow = await ev(pg, async () => {
     const sel = document.getElementById('vr-dot-visibility'), btn = sel?.nextElementSibling, pv = document.getElementById('vr-pointer-visibility');
     if (!sel) return { none: true };
-    const tex = __h.dq.domQuadTexture('settings'), fr = tex.dom.getBoundingClientRect(); btn.scrollIntoView({ block: 'center' }); await __h.frames(2);
+    const tex = __h.dq.domQuadTexture('settings'), fr = tex.dom.getBoundingClientRect(); btn.scrollIntoView({ block: 'center' });   // elementAt reads the DOM: no frame needed
     const r = __h.rectIn('settings', btn), at = tex.elementAt(r.cx / fr.width, r.cy / fr.height);
     return { label: sel.closest('.row')?.querySelector('.nm')?.textContent, opts: [...sel.options].map((o) => o.value), value: sel.value, inQuad: !!at && (at === btn || btn.contains(at)),
       nextToPointer: pv?.closest('.row')?.nextElementSibling === sel.closest('.row'), pref: __h.prefs.xrPrefs.dotVisibility };
   });
-  console.log('  · dot row', J(drow));
+  console.log(`  · ${at()} dot row`, J(drow));
   check('Settings › VR has a "surface dot visibility" row right after pointer visibility: always / never / contextual, contextual by default, in the VR quad',
     drow.label === 'surface dot visibility' && J(drow.opts) === J(['always', 'never', 'contextual']) && drow.value === 'contextual' && drow.pref === 'contextual' && drow.inQuad && drow.nextToPointer, J(drow));
 
   // ---- spots on the settings quad: a background point (no control) and a control with room around it ----------------
   const spots = await ev(pg, async () => {
     const H = __h, dom = H.dq.domQuadTexture('settings').dom, fr = dom.getBoundingClientRect();
-    const sec = document.getElementById('sec-vr'); sec.querySelector('.body')?.scrollIntoView?.({ block: 'start' }); await __h.frames(2);
+    const sec = document.getElementById('sec-vr'); sec.querySelector('.body')?.scrollIntoView?.({ block: 'start' });   // ctlAt reads the DOM
     const from = H.handFrom('right'), mpp = H.mPerPx('settings');
     const pxFor = (x, y, rad) => from.distanceTo(H.worldAt('settings', x, y)) * Math.tan(rad) / mpp;
     const STAY = H.xp.STICK_STAY_RAD;
@@ -225,7 +241,7 @@ try {
     }
     return { bg, stick, yieldT, nCtl: ctls.length };
   });
-  console.log('  · spots', J(spots));
+  console.log(`  · ${at()} spots`, J(spots));
   if (!spots.bg) throw new Error(`no background spot on the settings quad: ${J(spots)}`);
 
   // ---- 2. the laser modes -------------------------------------------------------------------------------------------
@@ -234,16 +250,17 @@ try {
     for (const m of full ? ['contextual', 'always', 'never'] : ['contextual', 'never']) {   // the smoke pass: the default and the off switch
       H.prefs.setXrPref('pointerVisibility', m);
       const row = {};
-      H.up('right'); await H.frames(6); row.nothing = H.dbg().laser.visible; row.nothingLen = H.dbg().laser.len; row.nothingOp = H.dbg().laser.opacity;
-      H.aimAt('right', 'settings', bg.x, bg.y); await H.frames(6); row.panel = H.dbg().laser.visible; row.panelLen = H.dbg().laser.len;
+      // each state is read 2 frames after it is set (the frame that reads it, the one after); grip hands over to trigger in one step
+      H.up('right'); await H.frames(2); row.nothing = H.dbg().laser.visible; row.nothingLen = H.dbg().laser.len; row.nothingOp = H.dbg().laser.opacity;
+      H.aimAt('right', 'settings', bg.x, bg.y); await H.frames(2); row.panel = H.dbg().laser.visible; row.panelLen = H.dbg().laser.len;
       row.panelWant = +H.xr.xrHands().right.aim.getWorldPosition(new H.T.Vector3()).distanceTo(H.worldAt('settings', bg.x, bg.y)).toFixed(4);
-      H.up('right'); await H.frames(4); H.btn('right', 'squeeze', 1); await H.frames(4); row.grip = H.dbg().laser.visible; H.btn('right', 'squeeze', 0); await H.frames(3);
-      H.btn('right', 'trigger', 1); await H.frames(4); row.trig = H.dbg().laser.visible; H.btn('right', 'trigger', 0); await H.frames(3);
+      H.up('right'); H.btn('right', 'squeeze', 1); await H.frames(2); row.grip = H.dbg().laser.visible;
+      H.btn('right', 'squeeze', 0); H.btn('right', 'trigger', 1); await H.frames(2); row.trig = H.dbg().laser.visible; H.btn('right', 'trigger', 0);
       out[m] = row;
     }
     return out;
   }, { bg: spots.bg, full: FULL }, 90000);
-  console.log('  · modes', J(modes));
+  console.log(`  · ${at()} modes`, J(modes));
   const vis = (r) => [r.nothing, r.panel, r.grip, r.trig].map((v) => +v).join('');
   check('contextual: no beam on nothing; a beam on a panel, with grip held (the faint search beam), with trigger held', vis(modes.contextual) === '0111', vis(modes.contextual));
   if (FULL) {
@@ -257,9 +274,9 @@ try {
     const H = __h; H.prefs.setXrPref('pointerVisibility', 'never');
     const tab = H.yieldEls?.[0] ?? document.getElementById('sec-vr-tab'); const r = H.rectIn('settings', tab);
     const c0 = H.clicksOn(tab);
-    H.aimAt('right', 'settings', r.cx, r.cy); await H.frames(8);
+    H.aimAt('right', 'settings', r.cx, r.cy); await H.until(() => tab.contains(H.dbg().heldEl), 12);
     const held = H.dbg().held, visible = H.dbg().laser.visible;
-    await H.pull('right');
+    await H.pull('right', () => H.clicksOn(tab) > c0);
     return { clicked: H.clicksOn(tab) - c0, held, visible, tab: tab.id };
   });
   check('never: a trigger on a control still clicks it, and the laser still holds it — with no beam drawn', never.clicked === 1 && never.held?.kind === 'panel' && !never.visible, J(never));
@@ -314,7 +331,7 @@ try {
     } finally { world.entities.delete('probe-box'); delete replica.st.entities['probe-box']; box.removeFromParent(); }
     return out;
   }, { bg: spots.bg }, 60000);
-  console.log('  · dot', J(dot));
+  console.log(`  · ${at()} dot`, J(dot));
   const DOT = 0.007;
   check('the dot sits on the panel where the laser meets it (a hair off the surface, on the hit point), facing out', dot.contextual.visible && dot.contextual.inScene
     && dot.contextual.along > 0 && dot.contextual.along < 0.004 && dot.contextual.across < 0.003 && dot.contextual.facing > 0.999, J(dot.contextual));
@@ -349,7 +366,7 @@ try {
         f = globalThis.__perf.frameNo; t = now; } }
     return { settled: +settled.toFixed(6), rows, tau: H.xp.POINTER_TAU };
   }, { bg: spots.bg }, 40000);
-  console.log('  · smoothing', J(sm));
+  console.log(`  · ${at()} smoothing`, J(sm));
   // in headless software GL a frame is tens to hundreds of ms, so the lag closes in a frame or two; what must hold:
   // right after the step the aim trails the controller (it is filtered), and it closes to nothing (it is not stuck)
   const firstLag = sm.rows.find((r) => r.lag > 5e-5);   // frameloop.js caps dt at 0.1 s: two frames after the step at least 0.15·e^(−2·0.1/τ) ≈ 2e-4 rad is left
@@ -373,20 +390,20 @@ try {
       rows.rawNear = H.ctlAt('settings', s.near.x, s.near.y)?.tagName ?? null;
       return rows;
     }, spots.stick, 60000);
-    console.log('  · stick', J(stk));
+    console.log(`  · ${at()} stick`, J(stk));
     check('stickiness: the laser on a control holds it', stk.inside.el && !stk.inside.bent, J(stk.inside));
     check('…drifting half the stay margin onto background, it still holds it: the ray bends onto it (the dot is on the control)', stk.rawNear === null && stk.near.el && stk.near.bent && stk.near.dotOn, J({ near: stk.near, raw: stk.rawNear }));
     check('…and a trigger there clicks that control', stk.nearClick === 1, J(stk));
     check('…past the margin (1.7×) it lets go', !stk.far.held && !stk.far.bent, J(stk.far));
   }
-  if (!spots.yieldT) console.log('  · yield: no neighbouring tabs with a shared seam (not testable on this layout)');
+  if (!spots.yieldT) console.log(`  · ${at()} yield: no neighbouring tabs with a shared seam (not testable on this layout)`);
   else {
     const yl = await ev(pg, async (s) => {
       const H = __h, [A, B] = H.yieldEls;
       const go = async (p, n = 8) => { H.aimAt('right', 'settings', p.x, p.y); await H.frames(n); const d = H.dbg(), u = H.ctlUnderDot('settings'); return { A: d.heldEl === A, B: d.heldEl === B, bent: d.bent, dotA: u === A, dotB: u === B }; };
       return { a: await go(s.a), seam: await go(s.b), deep: await go(s.bc), rawSeamIsB: H.ctlAt('settings', s.b.x, s.b.y) === B };
     }, spots.yieldT, 60000);
-    console.log('  · yield', J(yl), 'seam', spots.yieldT.seamRad, 'rad');
+    console.log(`  · ${at()} yield`, J(yl), 'seam', spots.yieldT.seamRad, 'rad');
     check('yield: across the seam onto the next tab, within the yield margin, the first tab still holds (no flicker)',
       spots.yieldT.seamRad < 0.008 && yl.a.A && yl.rawSeamIsB && yl.seam.A && yl.seam.bent && yl.seam.dotA, J(yl));
     check('…well into the next tab, it takes over', yl.deep.B && !yl.deep.bent && yl.deep.dotB, J(yl.deep));
@@ -394,38 +411,88 @@ try {
 
   }
   // ---- 5. grab: grip alone, never on a control; no chord ---------------------------------------------------------------
-  const grab = await ev(pg, async ({ bg }) => {
+  const grab = await ev(pg, async ({ bg, full }) => {
     const H = __h, out = {}, ctl = H.stickEl ?? document.getElementById('sec-vr-tab'), r = H.rectIn('settings', ctl);
     H.prefs.setXrPref('pointerVisibility', 'contextual');
-    // a) grip over a control: nothing
-    H.aimAt('right', 'settings', r.cx, r.cy); await H.frames(8);
-    H.btn('right', 'squeeze', 1); await H.frames(5); out.onCtl = H.held(); H.btn('right', 'squeeze', 0); await H.frames(4);
-    // b) grip + trigger together over a control: the trigger clicks, nothing is grabbed (no chord)
-    const c0 = H.clicksOn(ctl);
-    H.btn('right', 'squeeze', 1); H.btn('right', 'trigger', 1); await H.frames(5); out.chordCtl = H.held();
-    H.btn('right', 'trigger', 0); await H.frames(3); H.btn('right', 'squeeze', 0); await H.frames(4); out.chordCtlClicks = H.clicksOn(ctl) - c0;
+    // a) grip over a control: nothing (2 frames: the press read, then its effect)
+    H.aimAt('right', 'settings', r.cx, r.cy); await H.until(() => H.dbg().heldEl === ctl || ctl.contains(H.dbg().heldEl), 12);
+    H.btn('right', 'squeeze', 1); await H.frames(2); out.onCtl = H.held(); H.btn('right', 'squeeze', 0); await H.frames(2);
+    // b) grip + trigger together over a control: the trigger clicks, nothing is grabbed (no chord). Full matrix only: a's mutant is its red
+    if (full) { const c0 = H.clicksOn(ctl);
+    H.btn('right', 'squeeze', 1); H.btn('right', 'trigger', 1); await H.frames(2); out.chordCtl = H.held();
+    H.btn('right', 'trigger', 0); await H.until(() => H.clicksOn(ctl) > c0, 8); H.btn('right', 'squeeze', 0); await H.frames(2); out.chordCtlClicks = H.clicksOn(ctl) - c0; }
     // c) the old chord's shape: grip held FIRST over nothing, the laser swept onto the background, then the trigger
-    H.up('right'); await H.frames(4); H.btn('right', 'squeeze', 1); await H.frames(4);
-    H.aimAt('right', 'settings', bg.x, bg.y); await H.frames(6); H.btn('right', 'trigger', 1); await H.frames(5); out.sweptChord = H.held();
-    H.btn('right', 'trigger', 0); await H.frames(3); H.btn('right', 'squeeze', 0); await H.frames(4);
+    H.up('right'); await H.frames(2); H.btn('right', 'squeeze', 1); await H.frames(2);
+    H.aimAt('right', 'settings', bg.x, bg.y); await H.frames(2); H.btn('right', 'trigger', 1); await H.frames(2); out.sweptChord = H.held();
+    H.btn('right', 'trigger', 0); H.btn('right', 'squeeze', 0); await H.frames(2);
     // d) grip alone on the background (or title): it grabs; the panel rides the hand
-    H.aimAt('right', 'settings', bg.x, bg.y); await H.frames(8);
     const mesh = H.meshOf('settings');
-    H.btn('right', 'squeeze', 1); await H.frames(5); out.onBg = H.held(); out.inGrip = mesh.parent === H.xr.xrHands().right.grip;
+    H.btn('right', 'squeeze', 1); await H.until(() => H.held(), 8); out.onBg = H.held(); out.inGrip = mesh.parent === H.xr.xrHands().right.grip;
     // e) the trigger while holding: nothing happens (no click anywhere, still held)
-    const n0 = H.clickLog.length; H.btn('right', 'trigger', 1); await H.frames(4); H.btn('right', 'trigger', 0); await H.frames(4);
+    const n0 = H.clickLog.length; H.btn('right', 'trigger', 1); await H.frames(2); H.btn('right', 'trigger', 0); await H.frames(2);
     out.trigWhileHeld = { clicks: H.clickLog.length - n0, held: H.held() };
     // f) grip released: placed, back on the rig
-    H.btn('right', 'squeeze', 0); await H.frames(5); out.released = H.held(); out.backOnRig = mesh.parent === H.xr.xrRig();
+    H.btn('right', 'squeeze', 0); await H.until(() => H.held() === null, 8); out.released = H.held(); out.backOnRig = mesh.parent === H.xr.xrRig();
     return out;
-  }, { bg: spots.bg }, 90000);
-  console.log('  · grab', J(grab));
+  }, { bg: spots.bg, full: FULL }, 90000);
+  console.log(`  · ${at()} grab`, J(grab));
   check('grip over a control does NOT grab the panel', grab.onCtl === null, J(grab));
-  check('grip + trigger over a control: the trigger clicks it, the panel is not grabbed (no chord)', grab.chordCtl === null && grab.chordCtlClicks === 1, J(grab));
+  if (FULL) check('grip + trigger over a control: the trigger clicks it, the panel is not grabbed (no chord)', grab.chordCtl === null && grab.chordCtlClicks === 1, J(grab));
   check('grip held first, laser swept onto the background, then trigger: not a grab (the old chord is gone; grip grabs on its press only)', grab.sweptChord === null, J(grab));
   check('grip alone on the panel\'s background grabs it: it rides the hand', grab.onBg === 'settings' && grab.inGrip, J(grab));
   check('…the trigger while holding does nothing (no click, still held)', grab.trigWhileHeld.clicks === 0 && grab.trigWhileHeld.held === 'settings', J(grab.trigWhileHeld));
   check('…released with the grip, back on the rig', grab.released === null && grab.backOnRig, J(grab));
+
+  // ---- C. the hover card (xr-plate-card's smoke, folded here to share this boot; its full matrix: test/labs/xr-plate-card.lab.mjs) ----
+  await ev(pg, () => { __h.dq.domQuadShow('settings', false); __h.prefs.setXrPref('pointerVisibility', 'contextual'); __h.down('right'); });
+  await pg.waitForFunction(() => { const r = EW.remotes.get('vrpeer'), lab = r?.avatar?.label; return lab?.visible && r.hear === false && !r.loading && lab.userData.occluded !== true; }, null, { timeout: 90000, polling: 100 });
+  // poll the card state until `want` (or the clock): the open card, or closed
+  const watch = (want, ms = 8000) => ev(pg, async ([want, ms]) => {
+    const f = new Function('s', `return (${want})(s)`); const t0 = performance.now();
+    while (performance.now() - t0 < ms) { const s = __h.state(); if (f(s)) return { ok: true, s }; await new Promise((tick) => setTimeout(tick, 25)); }
+    return { ok: false, s: __h.state() };
+  }, [want.toString(), ms], ms + 5000);
+  await ev(pg, () => { __h.aim('right', __h.handFrom('right'), EW.remotes.get('vrpeer').avatar.label.getWorldPosition(new __h.T.Vector3())); });
+  const o1 = await watch((s) => s.open && s.for === 'vrpeer');
+  check('C1 right laser on the plate: the card opens, for that person, by hover', o1.ok && o1.s.by === 'hover', J(o1.s));
+  const geo = await ev(pg, async () => {
+    const T = __h.T, m = __h.pc.plateCardMesh(), card = document.getElementById('platecard'), lab = EW.remotes.get('vrpeer').avatar.label;
+    await __h.until(() => m?.material.map.lastUpdate > 0 && !m.material.map.scheduleUpdate, 12);   // the card's raster landed
+    const eye = EW.camera.getWorldPosition(new T.Vector3()), P = lab.getWorldPosition(new T.Vector3());
+    const f = P.clone().sub(eye), dist = f.length(); const r = f.clone().cross(new T.Vector3(0, 1, 0)).normalize(); f.normalize();
+    const mp = m.getWorldPosition(new T.Vector3()), off = mp.clone().sub(P);
+    const ls = lab.getWorldScale(new T.Vector3()), hw = ls.x * (lab.userData.pill ?? 0.5) / 2;
+    const w = card.offsetWidth, h = card.offsetHeight, s = m.scale.x / 1000;
+    const meshW = m.geometry.parameters.width * m.scale.x;
+    const nz = new T.Vector3(0, 0, 1).applyQuaternion(m.getWorldQuaternion(new T.Quaternion()));
+    const toEye = eye.clone().sub(mp).normalize();
+    const cv = m.material.map.image, px = cv.getContext('2d').getImageData(0, 0, cv.width, cv.height).data;
+    let solid = 0, bright = 0; for (let i = 0; i < px.length; i += 4) { if (px[i + 3] > 200) solid++; if (px[i + 3] > 200 && Math.max(px[i], px[i + 1], px[i + 2]) > 150) bright++; }
+    const hand = __h.xr.xrHands().right, ray0 = new T.Vector3().setFromMatrixPosition(hand.ray.matrixWorld);
+    const mb = card.querySelector('[data-act=mention]');
+    return { inScene: m.parent === EW.scene, visible: m.visible, node: !!m.material.isNodeMaterial && !!m.material.outputNode,
+      depthCard: +mp.clone().sub(eye).dot(f).toFixed(3), depthPlate: +P.clone().sub(eye).dot(f).toFixed(3),
+      along: +off.dot(r).toFixed(3), want: +(hw + (10 + w / 2) * s).toFixed(3), up: +off.y.toFixed(3), rightOfPill: +(off.dot(r) - meshW / 2 - hw).toFixed(3),
+      facing: +nz.dot(toEye).toFixed(4), upright: +Math.abs(new T.Vector3(1, 0, 0).applyQuaternion(m.getWorldQuaternion(new T.Quaternion())).y).toFixed(4),
+      radPerPx: +(meshW / w / dist).toFixed(5), raster: +(cv.width / w).toFixed(2), solid: +(solid / (cv.width * cv.height)).toFixed(3), bright,
+      xr: card.dataset.xr !== undefined, mention: mb ? getComputedStyle(mb).display : 'absent', text: card.textContent.replace(/\s+/g, ' ').trim(), offDesk: card.getBoundingClientRect().right < 0,
+      laser: { vis: hand.laser.visible, len: +hand.laser.scale.z.toFixed(3), op: hand.laser.userData.opacity.value, want: +ray0.distanceTo(P).toFixed(3) } };
+  });
+  console.log(`  · ${at()} card`, J(geo));
+  check('C2 …the laser draws out to the plate at full strength', geo.laser.vis && Math.abs(geo.laser.len - geo.laser.want) < 0.1 && geo.laser.op >= 0.85, J(geo.laser));
+  check('C3 card quad: the real #platecard on a quad in the scene, with the panels\' colour material', geo.inScene && geo.visible && geo.node, J(geo));
+  check('C4 …beside the plate: right of the pill by the gap, level with it, at the plate\'s depth',
+    Math.abs(geo.along - geo.want) < 0.01 && geo.rightOfPill > 0 && Math.abs(geo.up) < 0.01 && Math.abs(geo.depthCard - geo.depthPlate) < 0.01, J(geo));
+  check('C5 …facing the eye, upright (no roll)', geo.facing > 0.995 && geo.upright < 0.01, J({ facing: geo.facing, upright: geo.upright }));
+  check('C6 …at the panels\' angular size (0.002 rad per CSS px), rasterised at 2.5 px per CSS px', Math.abs(geo.radPerPx - 0.002) < 0.0001 && Math.abs(geo.raster - 2.5) < 0.05, J({ radPerPx: geo.radPerPx, raster: geo.raster }));
+  check('C7 …drawn: an opaque card with ink on it (not an empty or faded raster)', geo.solid > 0.8 && geo.bright > 200, J({ solid: geo.solid, bright: geo.bright }));
+  check('C8 rows: name, mic off, headphones off, not in VR', /vrpeer/.test(geo.text) && /mic off/.test(geo.text) && /headphones off/.test(geo.text) && /not in VR/.test(geo.text), geo.text);
+  // the buttons row shows in VR (d48157cc2: the person menu's "⋯"); "mention" types into the desktop chat box, so it is there and hidden
+  check('C9 …its "mention" button is on the card and hidden in VR; the DOM card is off the desktop mirror', geo.xr && geo.mention === 'none' && geo.offDesk, J({ xr: geo.xr, mention: geo.mention, offDesk: geo.offDesk }));
+  await ev(pg, () => __h.down('right'));
+  const c1 = await watch((s) => !s.open);
+  const m1 = await ev(pg, () => __h.pc.plateCardMesh()?.visible ?? null);
+  check('C10 aiming away closes the card (and hides its quad)', c1.ok && m1 === false, J({ s: c1.s, mesh: m1 }));
 
   if (FULL) {
   // ---- 6. nameplates: hover, stickiness through a drift, let go past the margin --------------------------------------------
@@ -459,7 +526,7 @@ try {
     H.down('right'); await H.frames(6);
     return out;
   }, null, 60000);
-  console.log('  · plate', J(plate));
+  console.log(`  · ${at()} plate`, J(plate));
   check('nameplate: the laser on the pill holds the plate and hovers it', plate.centre.held === 'plate:vrpeer' && plate.centre.hover === 'vrpeer' && !plate.occluded, J(plate));
   check('the dot on a nameplate: on the laser at the plate\'s depth, facing the eye', plate.dot.visible && plate.dot.onRay < 0.01 && plate.dot.toPlate < 0.05 && plate.dot.facingEye > 0.999, J(plate.dot));
   check('…drifting off the pill past its get-on slack (the raw ray finds nothing), within the stay margin: still held, still hovered', plate.nearOffRaw === null && plate.nearOff.held === 'plate:vrpeer' && plate.nearOff.bent && plate.nearOff.hover === 'vrpeer', J(plate));
@@ -488,7 +555,7 @@ try {
     return { only, beam, heldBefore, clicked, back: sides() };
   });
   await pause('a re-added source is untrusted for 700 ms (xr.js inputsSettledAt)', 1200);
-  console.log('  · left alone', J(solo));
+  console.log(`  · ${at()} left alone`, J(solo));
   check('stage: the right controller is disconnected (only a left input source)', solo.only === 'left', J(solo));
   check('the left hand alone: its laser holds a panel control and its trigger clicks it (G2-005)', solo.beam && solo.heldBefore?.kind === 'panel' && solo.clicked === 1, J(solo));
 
@@ -513,7 +580,7 @@ try {
     return out;
   }, { bg: spots.bg }, 90000);
   await pause('a re-added source is untrusted for 700 ms (xr.js inputsSettledAt)', 1200);
-  console.log('  · right dropped while carrying', J(drop));
+  console.log(`  · ${at()} right dropped while carrying`, J(drop));
   check('stage: the right hand carried the panel, then only a left input source', drop.carried === 'settings' && drop.only === 'left', J(drop));
   check('a right controller dropped while carrying a panel puts it down (back on the rig)', drop.afterDrop === null && drop.onRig, J(drop));
   check('…and the left hand can then grab and place it', drop.leftTook === 'settings' && drop.inLeft && drop.leftPut === null, J(drop));
