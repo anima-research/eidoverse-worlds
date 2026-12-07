@@ -22,7 +22,6 @@ class SpriteNodeMaterial extends THREE_RAW.SpriteMaterial { constructor(p) { sup
 export const THREE = Object.freeze({ ...THREE_RAW, MeshPhysicalNodeMaterial, NodeMaterial, SpriteNodeMaterial });
 export const scene = { add() {}, remove() {} };
 export const ground = null;
-export const grid = null;
 export const bus = { on() {}, emit() {} };
 
 // avatar.js pulls a wider slice of core than ragdoll's cone; none is exercised, it only lets the module import
@@ -70,7 +69,6 @@ export const TSL = new Proxy({}, { get: () => tslNode });
 export const backendName = () => 'webgl';
 export const canvas = { width: 1, height: 1, getBoundingClientRect: () => ({ width: 1, height: 1 }) };
 export const hemi = null;
-export const axisLines = null;
 export const XR_BOOT = false;
 export const WEBGPU_XR = false;
 export const WEBGPU_POSSIBLE = false;

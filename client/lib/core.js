@@ -5,6 +5,7 @@ import { installGpuLostRecovery } from './render/gpulost.js';
 import { decideBackend } from './render/backend_choice.js';
 import { headsetSeenRecently as _headsetSeenRecently, migrateHeadsetSeen as _migrateHeadsetSeen } from './xr/headset_seen.js';
 import { guardPixelRatioInXR } from './xr/xrpixelratio.js';
+import { gridLine } from './render/gridnode.js';
 import { separateXRPass } from './xr/xrpass.js';
 import { tolerateNullXRFramebuffer } from './xr/xr_nullfb.js';
 import { patchShadowNodeForXR } from './xr/xrshadow.js';
@@ -158,32 +159,27 @@ export const sun = new THREE.DirectionalLight(0xfff2e0, 2.2);
 sun.position.set(14, 22, 10);
 scene.add(sun);
 
+// The default ground: what a world with no terrain stands on (the floor a body meets there is the authority's; this is
+// its picture). A plain floor with faint metre tiles, so a walk across an empty world reads as movement. It is content,
+// drawn for everyone; the builder's grid is an overlay of its own (edit/editgrid.js), in build mode only.
+export const GROUND_LOOK = Object.freeze({ radius: 1000, base: 0x4b4741, tile: 0x5b5750, tileM: 1, blockM: 10 });
+const groundColor = (() => {
+  const xz = TSL.positionWorld.xz, far = TSL.positionWorld.distance(TSL.cameraPosition);
+  const tiles = gridLine(TSL, xz.div(GROUND_LOOK.tileM)).mul(0.5).mul(TSL.float(1).sub(TSL.smoothstep(18, 60, far)));
+  const blocks = gridLine(TSL, xz.div(GROUND_LOOK.blockM), 1.5).mul(TSL.float(1).sub(TSL.smoothstep(90, 240, far)));
+  return TSL.mix(TSL.color(GROUND_LOOK.base), TSL.color(GROUND_LOOK.tile), TSL.max(tiles, blocks));
+})();
 export const ground = new THREE.Mesh(
-  new THREE.CircleGeometry(80, 64).rotateX(-Math.PI / 2),
-  new THREE.MeshStandardNodeMaterial({ color: 0x2a3440, roughness: 0.9, metalness: 0.05 }),
+  new THREE.CircleGeometry(GROUND_LOOK.radius, 96).rotateX(-Math.PI / 2),
+  // It yields: pushed back in depth, so a floor laid flush on it (same height, another mesh) covers it cleanly. Two
+  // coplanar meshes otherwise fight for every pixel.
+  new THREE.MeshStandardNodeMaterial({ roughness: 0.95, metalness: 0, polygonOffset: true, polygonOffsetFactor: 2, polygonOffsetUnits: 8 }),
 );
+ground.material.colorNode = groundColor;
 ground.receiveShadow = true;
-scene.add(ground);
-// monochrome grid. GridHelper draws every line in ONE buffer, so its bright centre lines lose the depth test where a
-// dark line crosses at the same y and come out dashed — so the grid is all dark, and the two axis lines are their own
-// object, a hair higher, drawn after it.
-export const grid = new THREE.GridHelper(160, 80, 0x242c36, 0x242c36);
-export const axisLines = new THREE.LineSegments(
-  new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(-80, 0, 0), new THREE.Vector3(80, 0, 0), new THREE.Vector3(0, 0, -80), new THREE.Vector3(0, 0, 80)]),
-  new THREE.LineBasicMaterial({ color: 0x6a7078 }));
-// Floor lines do not WRITE depth, and sit clear of the ground: on the WebGL backend (most VR sessions: WebGPU-XR needs XRGPUBinding; no reversed-Z)
-// 3 mm between grid and axes is inside the depth error a few metres out. Tested against the ground only, at 2 cm /
-// 4 cm, it is stable on both backends.
-axisLines.material.depthWrite = false;
-grid.material.depthWrite = false;
-axisLines.position.y = 0.04; axisLines.renderOrder = 2; axisLines.frustumCulled = false;
-scene.add(axisLines);
-// XR per-eye frustum culling misjudges huge planes (the ground vanishes at some head angles) — one draw call each,
-// never cull them
+// XR per-eye frustum culling misjudges huge planes (the ground vanishes at some head angles): one draw call, never culled
 ground.frustumCulled = false;
-grid.frustumCulled = false;
-grid.position.y = 0.02; grid.renderOrder = 1;
-scene.add(grid);
+scene.add(ground);
 
 globalThis.THREE = Object.assign({}, THREE, TSL);
 // We render FORWARD (single color target), not the engine's MRT pipeline: an mrtNode in a forward pipeline emits an

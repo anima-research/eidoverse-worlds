@@ -1,6 +1,7 @@
 // render-real-check — the first-person snapshot and the shadow preference, drawn by the real client in headless Chromium
 // (WebGL 2 off Windows, as water-cross):
 //   SH  Video › shadows off and on: a box's shadow leaves the ground and comes back, and the switch builds no pipeline
+//   GF  a floor laid flush on the default ground is drawn whole (the ground yields in depth)
 //   FP  a first-person snapshot of another body: it looks from that body's eyes the way the body faces, with the body
 //       itself left out of the frame, and the body is drawn again after
 //   bun test/client/render-real-check.ts   (SHOT_DIR=<dir> keeps the frames)
@@ -126,6 +127,21 @@ try {
     JSON.stringify({ gone: [on1.gone, off.gone, on2.gone], made: [on1.made, off.made, on2.made], renderPath: [on1.renderPath, off.renderPath, on2.renderPath] }));
   check("SH5 The light rig reports the sun casting, then not casting, then casting again.", on1.sunCasting === true && off.sunCasting === false && on2.sunCasting === true && off.pref === false, ev);
   await js(`const { scene } = await import('/lib/core.js'), { floor, box } = globalThis.__sh; scene.remove(floor, box); return true;`);
+
+  // ---- GF: a red floor laid flush on the default ground (the same height, another mesh), 6 m to my other side, seen
+  // from 3 m up and 7 m back. Two coplanar meshes fight for every pixel unless one yields: the ground does ----
+  const gf = await js(`const { THREE, scene, renderer, camera, ground } = await import('/lib/core.js'), c = await import('/lib/player/controller.js'), { captureFrom } = await import('/lib/render/capture.js');
+    const S = c.myState.pos.clone().add(new THREE.Vector3(-8, 0, 0)); S.y = ground.position.y;
+    const floor = new THREE.Mesh(new THREE.PlaneGeometry(6, 6).rotateX(-Math.PI / 2), new THREE.MeshBasicNodeMaterial({ color: 0xff0000, fog: false }));
+    floor.position.copy(S); scene.add(floor); globalThis.__gf = floor;
+    for (let i = 0; i < 3; i++) await new Promise((r) => requestAnimationFrame(r));
+    let url = null, error = null; try { url = captureFrom(S.clone().add(new THREE.Vector3(0, 3, 7)), S); } catch (e) { error = e.message; }
+    const W = renderer.domElement.width, H = renderer.domElement.height, at = [];
+    for (let i = -2; i <= 2; i++) for (let j = -2; j <= 2; j++) { const p = S.clone().add(new THREE.Vector3(i, 0, j)).project(camera); at.push([(p.x + 1) / 2 * W, (1 - p.y) / 2 * H]); }
+    scene.remove(floor); return { url, error, at, gone: !!(globalThis.__gpuLost?.fired || renderer._isDeviceLost), groundVisible: ground.visible };`);
+  { const img = gf.url ? shot(gf.url, "gf-flush") : null, cols = img ? gf.at.map(([x, y]: number[]) => patch(img, x, y)) : [], sGf: Seen = { windows: WINDOWS, gpuGone: gf.gone, fallback: fb, ref: on2.lit };
+    row("GF1", "A floor laid flush on the default ground is drawn whole: all 25 spots across it are the floor's red, with no ground showing through.",
+      pixelVerdict(gf.groundVisible && cols.length === 25 && cols.every((c: number[]) => is(c, "red")), sGf), unseen(sGf), JSON.stringify({ error: gf.error, groundVisible: gf.groundVisible, cols })); }
 
   // ---- FP: another body, a red marker 3 m ahead of its eyes and a green one 3 m behind; a yellow card 1 m in front of
   // its face, carried by the body itself, which a first-person frame must leave out ----

@@ -62,6 +62,7 @@ import { initGripEdit } from './lib/edit/gripedit.js';
 import { initMaterialOverrides } from './lib/realize/material_draft.js';
 import { initInstances, tickInstances } from './lib/realize/instances-draft.js';
 import { initWorldEdge } from './lib/edge.js';
+import { initEditGrid } from './lib/edit/editgrid.js';
 import { initXR, updateXR, bindXRSelf, isPresenting } from './lib/xr/xr.js';
 import { initPeople, personOf, isPhone, menuAt as personMenuAt, sheetFor as personSheet, stripFor as personStrip, badgeHtml as personBadge } from './lib/ui/people.js';
 import { initRolesPanels, openModeration } from './lib/ui/rolespanels.js';
@@ -268,6 +269,7 @@ function start() {
   initMaterialOverrides();
   initInstances();
   initWorldEdge();
+  initEditGrid();
   initEditLayout();
 
   if (!isViewer) {
