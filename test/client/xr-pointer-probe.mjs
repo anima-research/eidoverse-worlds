@@ -7,15 +7,16 @@
 //   bun test/client/xr-pointer-probe.mjs      (one Chrome at a time)
 //
 // xrpointer-test.mjs is the policy half (the numbers); this is the wiring, in a browser, through real buttons.
-// THE GATE RUNS THE SMOKE PASS: Settings › VR's two rows in the quad (a real laser and trigger pick "never"), the
-// contextual and never modes on nothing, a panel, grip and trigger, a click with no beam, the grip grab, and rows C: the
-// laser's hover card on the peer's plate (xr-plate-card's smoke, folded here to share this boot). The rest ('always', the
-// surface dot, smoothing, stickiness, nameplates, one hand alone, a hand dropped while carrying, the setting across a
-// reload) runs only in test/labs/xr-pointer.lab.mjs (this file with LAB_FULL=1); the card's: test/labs/xr-plate-card.lab.mjs.
+// THE GATE RUNS THE SMOKE PASS: Settings › VR's pointer row in the quad (a real laser and trigger pick "never"), the
+// contextual mode on nothing, a panel, grip and trigger, never's click with no beam, the grip grab, and rows C: the
+// laser's hover card on the peer's plate (xr-plate-card's smoke, folded here to share this boot). The rest ('always',
+// never's no-beam matrix (xrpointer-test holds the policy), the surface dot and its row, smoothing, stickiness,
+// nameplates, one hand alone, a hand dropped while carrying, the setting across a reload) runs only in
+// test/labs/xr-pointer.lab.mjs (this file with LAB_FULL=1); the card's: test/labs/xr-plate-card.lab.mjs.
 // Waits are frames counted to what a row needs (a pose or button lands on the next frame, its effect by the one after),
 // or H.until a condition (a held control, a click, the list open). A frame wait REJECTS when the frames stop (none for
 // 20 s), as the harness's drawn() does: no row is read off frames that never ran. The section lines print the clock.
-// Mutations, each seen red (12-06, 12-07): in xrpointer.js pointerVisible, ignore 'never' (the never rows); contextual ignores
+// Mutations, each seen red (12-06, 12-07): in xrpointer.js pointerVisible, ignore 'never' (never's click row); contextual ignores
 // the grip (the contextual row); in vrpanel.js, rename the pointer visibility select (the row rows); the app's
 // frame count frozen, as on a stalled host (the frame waits reject: the probe-ran row); a grip over a control
 // grabs the panel, with BOTH guards gone (xr.js tryGrab and domquad.js domQuadsGrab; either alone still holds: the grab
@@ -26,7 +27,7 @@
 // a hover kept when the laser leaves, which takes BOTH aimPlate keeping its aim on null and updatePlatesXR no longer
 // clearing xrAim each frame (platecard.js :95; either alone still closes it: C10); in index.html, #platecard[data-xr] opacity .3 (C7), the mention
 // button shown in VR (C9).
-import { launchBrowser, ownedWorld, checker, iwerInit, noWebGL2 } from '../harness/probe-harness.mjs';
+import { launchBrowser, ownedWorld, checker, iwerInit, noWebGL2, visorShown, enterVR } from '../harness/probe-harness.mjs';
 import { pause } from '../gate/wait.ts';
 import { helloOf } from '../../shared/protocol/hello.js';
 
@@ -41,7 +42,7 @@ const errs = [], conErrs = [];
 // One cap for every evaluate: a backstop for a page that stops answering, since the frame waits inside reject on their
 // own (H.frames, H.until). 120 s: at load ~102 (a 16-shard gate beside other Chromes) an evaluate before the first row
 // outran 60 s (12-06). By the cold read's clock the long one there is the helper install, its five imports one after
-// another (14 s and 29 frames at load 14), not calibration.
+// another (14 s and 29 frames at load 14), not calibration; they load together now.
 const ev = (pg, fn, arg, ms = 120000) => Promise.race([pg.evaluate(fn, arg),
   new Promise((_, rej) => setTimeout(() => rej(new Error(`evaluate timed out after ${ms} ms`)), ms))]);
 function peer(id, pose) {
@@ -77,14 +78,13 @@ try {
 
   const url = `${world.origin}/?world=${WORLD}&name=vrpointer&key=${world.key}&xr=1`;
   await pg.goto(url, { waitUntil: 'domcontentloaded', timeout: 60000 });
-  await pg.waitForFunction(() => { const b = document.querySelector('#xrbtn'); return !!b && getComputedStyle(b).display !== 'none' && !!globalThis.EW?.me?.(); }, null, { timeout: 120000 });
+  await visorShown(pg, { timeout: 120000, me: true });
   const P = peer('vrpeer', { yaw: 0, speed: 0, clip: 'idle', presence: 'present', p: [0, 0, 6], mic: false, hear: false });
-  await ev(pg, () => document.querySelector('#xrbtn').click());
-  await pg.waitForFunction(() => globalThis.EW?.renderer?.xr?.isPresenting, null, { timeout: 30000, polling: 250 });
+  await enterVR(pg);
 
   // ---- in-page helpers ----------------------------------------------------------------------------------------------
   await ev(pg, async () => {
-    const xr = await import('./lib/xr/xr.js'), pc = await import('./lib/avatar/platecard.js'), dq = await import('./lib/xr/domquad.js'), xp = await import('./lib/xr/xrpointer.js'), prefs = await import('./lib/xr/xr-prefs.js');
+    const [xr, pc, dq, xp, prefs] = await Promise.all(['./lib/xr/xr.js', './lib/avatar/platecard.js', './lib/xr/domquad.js', './lib/xr/xrpointer.js', './lib/xr/xr-prefs.js'].map((m) => import(m)));
     const T = EW.THREE, dev = window.__iwerDevice;
     const H = globalThis.__h = { xr, prefs, pc, dq, xp, T, R: {}, clicks: 0 };
     // every frame wait: polled on the app's frame number until `step(frames so far)` says done (anything but undefined);
@@ -196,6 +196,7 @@ try {
   check('…it renders in the VR quad: the house dropdown button is what the laser finds there, drawn with ink; the native select is hidden', row.atIsBtn && row.ink > 60 && row.nativeHidden, J(row));
   check('…and a laser + trigger opens its list inside the quad and picks "never": the pref and its storage follow', row.popInQuad && row.chose === 'never' && row.stored === 'never' && /^never/.test(row.after), J(row));
 
+  if (FULL) {   // the dot's row: the full matrix only (it sits beside the pointer row, built by the same selectRow)
   const drow = await ev(pg, async () => {
     const sel = document.getElementById('vr-dot-visibility'), btn = sel?.nextElementSibling, pv = document.getElementById('vr-pointer-visibility');
     if (!sel) return { none: true };
@@ -207,6 +208,7 @@ try {
   console.log(`  · ${at()} dot row`, J(drow));
   check('Settings › VR has a "surface dot visibility" row right after pointer visibility: always / never / contextual, contextual by default, in the VR quad',
     drow.label === 'surface dot visibility' && J(drow.opts) === J(['always', 'never', 'contextual']) && drow.value === 'contextual' && drow.pref === 'contextual' && drow.inQuad && drow.nextToPointer, J(drow));
+  }
 
   // ---- spots on the settings quad: a background point (no control) and a control with room around it ----------------
   const spots = await ev(pg, async () => {
@@ -263,7 +265,7 @@ try {
   // ---- 2. the laser modes -------------------------------------------------------------------------------------------
   const modes = await ev(pg, async ({ bg, full }) => {
     const H = __h, out = {};
-    for (const m of full ? ['contextual', 'always', 'never'] : ['contextual', 'never']) {   // the smoke pass: the default and the off switch
+    for (const m of full ? ['contextual', 'always', 'never'] : ['contextual']) {   // the smoke pass: the default (never: its click row below, and xrpointer-test's)
       H.prefs.setXrPref('pointerVisibility', m);
       const row = {};
       // each state is read 2 frames after it is set (the frame that reads it, the one after); grip hands over to trigger in one step
@@ -282,8 +284,8 @@ try {
   if (FULL) {
     check('always: the beam on nothing too — short (1.8 m) and faint', vis(modes.always) === '1111' && Math.abs(modes.always.nothingLen - 1.8) < 0.01 && modes.always.nothingOp <= 0.45, J(modes.always));
     check('…and drawn out to the hit on a panel', Math.abs(modes.always.panelLen - modes.always.panelWant) < 0.02, J(modes.always));
+    check('never: no beam anywhere, buttons or not', vis(modes.never) === '0000', vis(modes.never));
   }
-  check('never: no beam anywhere, buttons or not', vis(modes.never) === '0000', vis(modes.never));
 
   // never: pointing still works — a trigger on a control clicks it and the laser holds it (stick scrolling isn't run here)
   const never = await ev(pg, async () => {
