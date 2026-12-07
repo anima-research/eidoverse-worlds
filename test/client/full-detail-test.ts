@@ -37,8 +37,8 @@ stub.setSystemEvery('autos', 1);   // the shared stub starts cosmetics pre-shed;
 // every visible value the ladder moves, as the renderer would see it
 const visible = () => ({ casterBudget: S.casterBudget, emitters: S.emitterQuality,
   autos: stub.getSystemEvery('autos'), grass: S.grass, lodShed: settings.effective('models.detail') === 'eco', pixelRatio: dbg().pixelRatio,
-  lodBias: S.lodBias, shadowMap: S.shadowMap });
-const FULL = { casterBudget: 12, emitters: 'auto', autos: 1, grass: 1, lodShed: false, pixelRatio: 1, lodBias: 1, shadowMap: 2048 };
+  lodBias: S.lodBias, shadowMap: S.shadowMap, spotRes: settings.effective('shadows.spotResolution'), lampShed: S.lampShed });
+const FULL = { casterBudget: 12, emitters: 'auto', autos: 1, grass: 1, lodShed: false, pixelRatio: 1, lodBias: 1, shadowMap: 2048, spotRes: 1024, lampShed: false };
 const same = (a: any, b: any) => JSON.stringify(a) === JSON.stringify(b);
 
 check('default is off (the governor drives, as upstream)', settings.get('quality.fullDetail') === false && dbg().fullDetail === false);
@@ -100,5 +100,26 @@ check('in a headset: switching on does not resize the headset view', ratios.leng
 stub.renderer.xr.isPresenting = false;
 bus.emit('xr:exit-resized'); G.applyPendingPixelRatio();
 check('…and after exit the desktop comes back at the base ratio, not the shed one', ratios.at(-1) === 1 && dbg().pixelRatio === 1, { writes: ratios.slice(w0), now: dbg().pixelRatio });
+
+fullDetail(true); fullDetail(false); G.applyPendingPixelRatio();
+
+// THE LAMP-SHADOW RUNG (research note 12-07: shadow-map resolution first, then every lamp shadow off at once, damped).
+// It is the ladder's last rung, so it goes only after every rung above it is at its floor.
+{ const lampHist = () => (dbg().history as string[]).filter((h) => /lampshadows/.test(h));
+  let n = 0; for (; n < 300 && !S.lampShed; n++) tick(12);
+  check('LR1 slow: the spots\' shadow maps step down to 512 before every lamp shadow goes, all at once', S.lampShed === true && lampHist().length >= 1
+    && (dbg().history as string[]).findIndex((h) => /shadowmaps/.test(h)) < (dbg().history as string[]).findIndex((h) => /lampshadows/.test(h)) && settings.effective('shadows.spotResolution') === 512, { n, hist: dbg().history });
+  // damped: smooth frames would restore it after 5 s; the rung waits 20 s from its last change
+  let k = 0; for (; k < 60 && S.lampShed; k++) tick(60);
+  check('LR2 smooth again: the lamp shadows come back, but not within 20 s of going', !S.lampShed && k >= 19, { k });
+  // and not off again within 20 s of coming back, though the rungs above it are still at their floors
+  let j = 0; for (; j < 60 && !S.lampShed; j++) tick(12);
+  check('LR3 slow again at once: they go off again, but not within 20 s of coming back', S.lampShed && j >= 19, { j });
+  fullDetail(true); fullDetail(false); G.applyPendingPixelRatio();
+  // a count the viewer chose is theirs
+  settings.set('shadows.lampCount', 2);
+  for (let i = 0; i < 300; i++) tick(12);
+  check('LR4 the viewer set shadowed lamps: a long slow stretch never switches lamp shadows off', S.lampShed === false, { hist: lampHist() });
+  settings.set('shadows.lampCount', null); }
 
 T.done();

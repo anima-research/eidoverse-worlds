@@ -208,10 +208,24 @@ function gateShadow(l, on) {
 }
 const _holderWants = new Array(N_CAST).fill(false);
 const _spotWants = new Array(N_SCAST).fill(false);
+// The governor's coarse last rung (governor.js 'lampshadows'): every lamp's shadow off at once, never one lamp at a time
+// on frame time. That is what engines with a frame-time governor do (Unity Adaptive Performance drops additional-light
+// shadows as one switch; research note 12-07). The sun's shadow is the viewer's switch alone.
+let _lampShed = false;
+const lampOn = () => _prefShadows && !_lampShed;
+export const lampShadowsShed = () => _lampShed;
+export const lampShadowsWanted = () => _holderWants.some(Boolean) || _spotWants.some(Boolean);
+export const spotShadowsWanted = () => _spotWants.some(Boolean);
+export function shedLampShadows(on) {
+  if (_lampShed === !!on) return false;
+  _lampShed = !!on;
+  applyShadowPref(_prefShadows);
+  return true;
+}
 function applyShadowPref(on) {
   gateShadow(sun, on);
-  for (let k = 0; k < N_CAST; k++) gateShadow(slots[k], on && _holderWants[k]);
-  for (let s = 0; s < N_SCAST; s++) gateShadow(spotSlots[s], on && _spotWants[s]);
+  for (let k = 0; k < N_CAST; k++) gateShadow(slots[k], on && !_lampShed && _holderWants[k]);
+  for (let s = 0; s < N_SCAST; s++) gateShadow(spotSlots[s], on && !_lampShed && _spotWants[s]);
 }
 /** Put the shadow preference's uniform half back (after a probe held shadow maps across frames). */
 export const reassertShadowPref = () => applyShadowPref(_prefShadows);
@@ -471,13 +485,13 @@ function assign(now) {
   for (let k = 0; k < N_CAST; k++) {
     if (wantsNow[k] === _holderWants[k]) continue;
     _holderWants[k] = wantsNow[k];
-    gateShadow(slots[k], _prefShadows && wantsNow[k]);
+    gateShadow(slots[k], lampOn() && wantsNow[k]);
   }
   for (let sl = 0; sl < N_SCAST; sl++) {
     const w = spotCasting.some((r) => r.sslot === sl);
     if (w === _spotWants[sl]) continue;
     _spotWants[sl] = w;
-    gateShadow(spotSlots[sl], _prefShadows && w);
+    gateShadow(spotSlots[sl], lampOn() && w);
   }
 }
 const missOf = (r) => (outsideView(worldPosOf(r, _p)) > reachOf(r) ? 1 : 0);

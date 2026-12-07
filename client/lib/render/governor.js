@@ -2,7 +2,8 @@ import { renderer, BASE_PIXEL_RATIO } from '../core.js';
 import { CONFIG, bus } from '../base.js';
 import { busy as budgetBusy, setShare, budgetStats } from './framebudget.js';
 import { promoteTailPending } from '../realize/models.js';
-import { setCasterBudget, getCasterBudget, getCasterCeiling, casterCount } from './lightrig.js';
+import { setCasterBudget, getCasterBudget, getCasterCeiling, casterCount,
+  shedLampShadows, lampShadowsShed, lampShadowsWanted, spotShadowsWanted } from './lightrig.js';
 import { setEmitterQuality, emitterQuality, emitterCount } from '../realize/emitters.js';
 import { setGrassDensity, getGrassDensity, hasGrass } from '../terrain.js';
 import { setLodBias } from '../player/remotes.js';
@@ -61,7 +62,7 @@ if (settings.effective('avatars.updateRate') !== 'full') setLodBias(LOD_BIAS[set
 settings.subscribe('quality.fullDetail', (on) => {
   if (on) {
     for (let i = LEVERS.length - 1; i >= 0; i--) {
-      for (let n = 0; n < 16 && LEVERS[i].restore(); n++) { }
+      for (let n = 0; n < 16 && LEVERS[i].restore(true); n++) { }
     }
     if (pixelRatio < residentBase()) setPR(residentBase());
     if (grassDial < 1) { grassDial = 1; setGrassDensity(1); }
@@ -168,7 +169,35 @@ const LEVERS = [
       return true;
     },
   },
+  {
+    // shadow-map resolution before shadows: the spots' maps step down toward the row's floor (512)
+    name: 'shadowmaps',
+    shed: () => spotShadowsWanted() && settings.shed('shadows.spotResolution'),
+    restore: () => settings.restore('shadows.spotResolution'),
+  },
+  {
+    // the coarse last rung: every lamp shadow off at once, never one lamp on frame time; at most one change per
+    // LAMP_RUNG_MIN_S either way (damping as Unreal's minimum resolution change period and Unity's action delays).
+    // A lamp count the viewer chose is theirs: the rung leaves it alone.
+    name: 'lampshadows',
+    shed() {
+      if (lampShadowsShed() || !lampShadowsWanted() || settings.source('shadows.lampCount') === 'viewer') return false;
+      if (pulse - lampRungAt < LAMP_RUNG_MIN_S) return false;
+      shedLampShadows(true);
+      lampRungAt = pulse;
+      if (!building()) toast('lamp shadows switched off to keep the frame rate', 'warn', 8000);
+      return true;
+    },
+    restore(now = false) {
+      if (!lampShadowsShed() || (!now && pulse - lampRungAt < LAMP_RUNG_MIN_S)) return false;
+      shedLampShadows(false);
+      lampRungAt = pulse;
+      return true;
+    },
+  },
 ];
+const LAMP_RUNG_MIN_S = 20;
+let lampRungAt = -Infinity;
 let shedDetail = false;
 let grassDial = 1;
 
@@ -318,5 +347,5 @@ export const governorDebug = () => ({
   grace, calmFor, calm: calmReached,
   casterBudget: getCasterBudget(),
   emitters: emitterQuality(), grass: getGrassDensity(),
-  detailShed: shedDetail, history: [...history],
+  detailShed: shedDetail, lampShadowsShed: lampShadowsShed(), lampRungAt, history: [...history],
 });

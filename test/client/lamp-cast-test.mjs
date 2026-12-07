@@ -326,6 +326,12 @@ if (CASE) {
   rig.setShadows(true);
   check(`setShadows(true): the ${N} askers draw again`, drawingHolders().length === N && ask.slice(0, N).every(casts), drawingHolders());
   check('...and only askers', drawingHolders().every((k) => ask.includes(k)));
+  // the governor's last rung (governor.js 'lampshadows'): every lamp shadow at once, the sun's left to the viewer's switch
+  const { sun: rigSun } = await import('../stubs/core-stub-pointshadow.mjs');
+  rig.shedLampShadows(true); tick();
+  check('shedLampShadows(true): no lamp draws a shadow, a frame later too, and the sun keeps its own', drawingHolders().length === 0 && rig.lampShadowsShed() === true && rigSun.shadow.intensity === 1, { drawing: drawingHolders(), sun: rigSun.shadow.intensity });
+  rig.shedLampShadows(false); tick();
+  check(`shedLampShadows(false): the ${N} askers draw again`, drawingHolders().length === N && ask.slice(0, N).every(casts), drawingHolders());
 
   console.log('THE SHADOW RESOLUTION DIAL — every casting slot follows it');
   rig.setShadowRes(1024);

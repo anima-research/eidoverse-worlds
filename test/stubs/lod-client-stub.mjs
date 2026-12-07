@@ -143,6 +143,11 @@ export const setCasterBudget = () => {};
 export const getCasterBudget = () => 2;
 export const getCasterCeiling = () => 24;
 export const casterCount = () => 0;
+// the shadow rungs: no lamp asks to cast, so 'shadowmaps' and 'lampshadows' have nothing to shed
+export const shedLampShadows = () => false;
+export const lampShadowsShed = () => false;
+export const lampShadowsWanted = () => false;
+export const spotShadowsWanted = () => false;
 export const fadingCount = () => 0;
 export const FADE_MS = 300;
 export const setEmitterQuality = () => false;
