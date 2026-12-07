@@ -129,6 +129,21 @@ console.log('\n— the graph in the world —\n');
   check('G7 world 0.5 under authored 0.9 is heard at 0.45, the authored 0.9 kept', Math.abs(sounds.effectiveGain(BOX) - 0.45) < 1e-9 && g.sound.volume === 0.9, JSON.stringify({ eff: sounds.effectiveGain(BOX), volume: g.sound.volume }));
   send({ ...tone, volume: 0.6 });
   check('G8 a same-src update to 0.6 keeps the graph and the listener\'s 0.5', sounds._playing.get(BOX) === g && g.sound.volume === 0.6 && bus().gain.value === 0.5, JSON.stringify({ same: sounds._playing.get(BOX) === g, world: bus().gain.value }));
+  { // the real tick (sounds.js tickSounds): the graph's gain is the authored volume × the distance gain, here 12 m off,
+    // between near (8) and radius (20); the stub's vectors are given real distances for it
+    const V = stub.THREE.Vector3.prototype, dt = V.distanceTo;
+    V.distanceTo = function (o: any) { return Math.hypot(this.x - o.x, this.y - o.y, this.z - o.z); };
+    const put = (v: any, x: number) => { v.x = x; v.y = 0; v.z = 0; return v; };
+    Object.assign(stub.camera, { getWorldPosition: (v: any) => put(v, 0), getWorldDirection: (v: any) => put(v, 1) });
+    const kept = new Map([...sounds._playing.keys()].map((id: string) => [id, stub.entities.get(id)]));   // the other sounds, far off for the tick
+    for (const id of kept.keys()) stub.entities.set(id, { getWorldPosition: (v: any) => put(v, id === BOX ? 12 : 1000) });
+    const { gainAt } = await import('../../shared/sound.js');
+    sounds.tickSounds();
+    const want = 0.6 * gainAt(12, 8, 20);
+    check('G8b the tick sets the graph\'s gain to the authored volume × the distance gain (0.6 at 12 m: ' + want.toFixed(3) + ')', want > 0 && want < 0.6 && Math.abs(g.gain.gain.value - want) < 1e-9,
+      JSON.stringify({ gain: g.gain.gain.value, want, distanceOnly: gainAt(12, 8, 20) }));
+    V.distanceTo = dt; for (const [id, r] of kept) { if (r === undefined) stub.entities.delete(id); else stub.entities.set(id, r); }
+  }
   stub.bus.emit('entity', { id: BOX, kind: 'remove' });
   check('G9 the entity removed takes its graph: gone, paused, unplugged', !sounds._playing.has(BOX) && g.el.paused === true && g.srcNode.to.length === 0 && g.gain.to.length === 0 && g.panner.to.length === 0,
     JSON.stringify({ has: sounds._playing.has(BOX), paused: g.el.paused, plugged: [g.srcNode.to.length, g.gain.to.length, g.panner.to.length] }));
