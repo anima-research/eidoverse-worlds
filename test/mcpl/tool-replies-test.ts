@@ -403,9 +403,9 @@ const creator = (reply: any = { ok: true, after: {} }) => { const sent: any[] = 
   ok(force.includes(bodyRangeWords()) && /runs physics/.test(force) && /punt's own gates/.test(force) && /none further off/.test(force),
     "act's force text names the body range, the physics gate, punt's gates and that the cap is counted before them (bot #392 4)", force); }
 
-// move's y says what the walker does (agent.ts walkNow, WALKER.md floorMeant): from an upper storey another floor's y, or none, is refused
+// move's y says what the walker does (agent.ts walkNow, WALKER.md floorMeant): from a griddled upper storey another floor's y, or none, is refused
 { const { TOOLS } = await import("../../mcpl/tools.ts"); const move = TOOLS.find((t) => t.name === "move")?.description ?? "";
-  ok(/from a building's upper storey a walk stays on that storey, so a y meaning another floor [^;]* or no floor is refused/.test(move) && !/a y no floor matches arrives/.test(move),
+  ok(/from a griddled building's upper storey a walk stays on that storey, so a y meaning another floor [^;]* or no floor is refused/.test(move) && !/no floor you can walk to at it arrives/.test(move),
     "move's description says a y meaning another floor is refused from an upper storey, not that it arrives on the nearest floor", move.slice(0, 700)); }
 
 // every tool that takes a thing says how it reads the name (thingRef; R 10-17): id, label or unique prefix, a shared label refused
