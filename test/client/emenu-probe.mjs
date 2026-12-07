@@ -9,7 +9,7 @@
 // What must hold:
 //   the menu hangs beside the rail (ui-menu.js anchorBeside: the rail's right edge, its top), OVER the mic/headphones
 //     glyphs (on top of them); its top level reads Save world · Load world | Panels ▸ · Lite client | Log in · Help ·
-//     Keys · About ▸; Save is greyed and a press says why (to the world's owner: no server save points yet);
+//     Keys · About ▸;
 //   Panels ▸ opens on hover beside its row, inside the viewport; a voice glyph, the lantern, a window and the owner's
 //     wrench turn and turn back under a real mouse with the menu and the flyout open throughout, the highlight, the
 //     stored choice and the HUD agreeing; a pin pressed while the lantern is open leaves the lantern open;
@@ -17,6 +17,8 @@
 //     outlives it until Esc;
 //   Help opens the help sheet and the menu goes; About ▸ shows the sha /version reports; Esc closes the flyout first,
 //     then the menu; a click outside dismisses it.
+// Cut 12-07 (cold read): Save's press says why (dock-test holds it: greyed with build rights, the reason's words in its
+// title, and a press on a greyed row says why and keeps the menu open).
 // Cut 12-06 for wall time: the Lite client rows (lite-banner-probe presses the same item: the centred dialog, Esc, Switch
 // lands in lite and saves it); the held click on each lantern toggle (dock-test holds which rows are lantern toggles);
 // the phone boot (a tap opens the menu on screen, the flyout drops below its row and scrolls, a pin taps, a tap outside
@@ -35,7 +37,7 @@ const { check, done } = checker();
 const shotDir = (() => { const i = process.argv.indexOf('--shots'); return i > 0 ? process.argv[i + 1] : null; })();
 if (shotDir) mkdirSync(shotDir, { recursive: true });
 
-// the page joins emenu (joining never founds it) as its owner, so it builds: the wrench pin is live and Save says why it waits
+// the page joins emenu (joining never founds it) as its owner, so it builds: the wrench pin is live
 const world = await ownedWorld({ env: { SKIP_OPT_SWEEP: '1', TRUST_NAMES: '1' }, worlds: ['emenu'], owner: 'emenudesk' });
 // Windows: windows-latest gives a page no WebGL 2, so the client boots on WebGPU there (#447 moves this into launchBrowser)
 const { browser, close } = await launchBrowser({ args: process.platform === 'win32' ? ['--enable-unsafe-webgpu'] : [] });
@@ -109,11 +111,6 @@ try {
   const items = await pg.evaluate(() => [...document.getElementById('emenu').children].map((c) => c.dataset.item ?? (c.className === 'msep' ? '|' : '?')).join(' '));
   check('top level: save load | panels lite | login help keys about', items === 'save load | panels lite | login help keys about', items);
   await shot(pg, '02-open-1280x720.png');
-  { const b = await box(pg, '#emenu .mrow[data-item="save"]'); await pg.mouse.click(b.cx, b.cy); }   // a real mouse press: a click() refuses an aria-disabled element
-  // Save's own toast, found by its words (a governor toast can land first on a loaded host: gate-timing run 12-06)
-  const saveToast = await tryUntil('Save world says why', () => pg.evaluate(() => [...document.querySelectorAll('#toasts .toast')].map((t) => t.textContent).find((t) => /^Save world/.test(t)) ?? null), { ms: 3000 }) ?? '';
-  check('Save world is greyed, a press says why (a builder: no server save points yet), and the menu stays', /^Save world — not yet/.test(saveToast) && /server support/.test(saveToast) && (await state(pg)).menu, saveToast);
-  await pg.evaluate(() => document.getElementById('toasts')?.replaceChildren());
 
   // PANELS ▸
   const hovered = await openPanels(pg);

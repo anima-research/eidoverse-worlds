@@ -48,6 +48,11 @@ f.hide();
 check('choosing physics while closed builds nothing yet', built('physics') === 0, `${built('physics')} built`);
 f.show(); await tick();
 check('shown: physics builds its groups', built('physics') === groups('physics') && groups('physics') > 0, `${built('physics')}/${groups('physics')}`);
+{ const st = () => [...f.body.querySelectorAll('.dbg-tabs .pf-tab')].map((t: any) => `${t.dataset.tab}:${f.body.querySelector(`.dbg-pane[data-tab="${t.dataset.tab}"]`).classList.contains('open') ? 'open' : '-'}/${t.classList.contains('on') ? 'on' : '-'}/${t.getAttribute('aria-selected')}`).join(' ');
+  const want = (k: string) => ['physics', 'body', 'perf'].map((n) => (n === k ? `${n}:open/on/true` : `${n}:-/-/false`)).join(' ');
+  const seen: string[] = [];
+  for (const k of ['perf', 'body', 'physics']) { (f.body.querySelector(`.dbg-tabs .pf-tab[data-tab="${k}"]`) as HTMLElement).click(); seen.push(st() === want(k) ? 'ok' : st()); }
+  check('clicking each tab shows its pane ALONE, the tab marked chosen (panels-tour held this until 12-07)', seen.every((x) => x === 'ok'), seen.join(' | ')); }
 
 console.log(`\n${pass} passed, ${fail} failed\n`);
 process.exit(fail ? 1 : 0);

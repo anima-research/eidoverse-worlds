@@ -251,6 +251,9 @@ function rig({ budgetParam = null, store = new Store(), parallel = true } = {}) 
   ok('D6 ?syncgate=0 in the address turns the gate off (nothing deferred); no flag, or ?syncgate=1, leaves it on; ?shaderkb is the budget asked',
     fromUrl.how === 'in place' && fromUrl.deferred === 0 && P('?world=w').gate === true && P('?syncgate=1').gate === true && P('?shaderkb=900').budgetParam === '900' && P('').budgetParam === null,
     { fromUrl, none: P('?world=w'), kb: P('?shaderkb=900') });
-  ok('D6b core.js hands the page\'s URL flags to installSyncGate', /installSyncGate\(renderer, \{[^}]*\.\.\.syncGateParams\(CONFIG\.params\)/.test(readFileSync(new URL('../../client/lib/core.js', import.meta.url), 'utf8')));
+  // D6b reads core.js's call (importing core.js needs a GPU): the URL flags are spread LAST, so no key after them (a
+  // `gate: true`) can override the page's ?syncgate. Mutations: the spread dropped, or `, gate: true` after it -> red.
+  { const call = readFileSync(new URL('../../client/lib/core.js', import.meta.url), 'utf8').match(/installSyncGate\(renderer, \{[^}]*\}\)/g) ?? [];
+    ok('D6b core.js hands the page\'s URL flags to installSyncGate, last, so nothing overrides them', call.length === 1 && /\.\.\.syncGateParams\(CONFIG\.params\)\s*\}\)$/.test(call[0]), call); }
 }
 S.done();

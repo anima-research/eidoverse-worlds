@@ -1,6 +1,7 @@
 // typing-pill-test — a relayed typing frame reaches the page's pill: net.js's dispatch of {type: "typing", id} sets the
 // remote body's nameplate (avatar.js setTyping → nameplate.js setTyping), and the plate's per-frame step draws the pill
-// for that window and takes it down after. The door's side (mcpl/typing-relay.ts) is typing-relay-test's.
+// for that window and takes it down after. Last, the plate, pill and bubble sprites' depth settings (what covers what).
+// The door's side (mcpl/typing-relay.ts) is typing-relay-test's.
 //
 //   BUN_RUNTIME_TRANSPILER_CACHE_PATH=0 bun test/client/typing-pill-test.ts
 import { fileURLToPath } from "node:url";
@@ -21,7 +22,8 @@ GlobalRegistrator.register();
 globalThis.fetch = (() => new Promise(() => {})) as any;
 (globalThis as any).Path2D ??= class Path2D { constructor(public d?: string) {} roundRect() {} };
 const drawn: [string, any[]][] = [];
-const ctx2d = new Proxy({}, { get: (_, k) => (...a: any[]) => { drawn.push([String(k), a]); } });
+const ctx2d = new Proxy({}, { get: (_, k) => (k === "measureText" ? () => ({ width: 120, actualBoundingBoxAscent: 30, actualBoundingBoxDescent: 8 })
+  : (...a: any[]) => { drawn.push([String(k), a]); }) });   // measureText: the name plate and a bubble size themselves by it
 (HTMLCanvasElement.prototype as any).getContext = () => ctx2d;
 
 const { THREE } = await import("../stubs/core-stub.mjs") as any;
@@ -64,5 +66,18 @@ const waves = drawn.filter(([k, a]) => k === "arc" && a[0] === 2 && a[1] === 0).
 check("a frame with state mic shows the mic pill", micUp && bo.plate._typingState === "mic" && icon > 0 && JSON.stringify(waves) === "[15,20]" && dots === 0, JSON.stringify({ state: bo.plate._typingState, icon, waves, dots }));
 net._dispatch({ type: "typing", id: "me", to: null });
 check("your own relayed frame draws no pill over your body (the world echoes it)", !pill(mine, performance.now()) && mine.plate._typingUntil === 0, String(mine.plate._typingUntil));
+
+// What covers what, as far as the sprites' own settings say it (nameplate-card-probe rendered it until 12-06; no gated row
+// renders it now): the name plate and the pill test depth, so a wall hides them, write none, and draw at a depth pulled
+// toward the eye by plateClear (nameplate.js PLATE_DEPTH), so their own body's head does not cut them; a speech bubble
+// skips the depth test, so it is never under anything. Whether the pull is ENOUGH, and pixels, are not asserted here.
+bo.plate.repaintLabel(); bo.plate.say("hello");
+{ const lab = bo.plate.label, pil = bo.plate.typing, bub = bo.plate.bubble;
+  const d = (s: any) => s && { test: s.material.depthTest, write: s.material.depthWrite, pull: !!s.material.depthNode, clear: s.userData.plateClear, order: s.renderOrder };
+  check("plate depth: the plate and the pill hide behind a wall, are pulled clear of their own body, and a bubble stays on top",
+    lab.material.depthTest === true && lab.material.depthWrite === false && !!lab.material.depthNode && lab.userData.plateClear > 0 && lab.occlusionTest === true
+      && pil?.material.depthTest === true && pil.material.depthWrite === false && !!pil.material.depthNode
+      && bub?.material.depthTest === false && bub.renderOrder >= lab.renderOrder,
+    JSON.stringify({ plate: d(lab), pill: d(pil), bubble: d(bub) })); }
 
 S.done();

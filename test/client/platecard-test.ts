@@ -1,8 +1,9 @@
 // platecard — the hover card beside a nameplate (client/lib/avatar/platecard.js), the real module under happy-dom with real
 // three: the plates are sprites in a scene, projected by the module itself; only base.js and xr/domquad.js are stubbed.
 //   BUN_RUNTIME_TRANSPILER_CACHE_PATH=0 bun test/client/platecard-test.ts
-// Ported from nameplate-card-probe (deleted 12-06): its card rows, without a browser. Occlusion in the render stays in
-// boot-check (the own-body pair); plateanchor-test holds where a plate hangs, namereveal-test the hold-to-reveal input.
+// Ported from nameplate-card-probe (deleted 12-06): its card rows, without a browser. Its render rows (a wall hides the
+// plate, its own body does not cut it, bubbles on top) are gated nowhere now: typing-pill-test holds the sprites' depth
+// settings only, no pixels. plateanchor-test holds where a plate hangs, namereveal-test the hold-to-reveal input.
 import { plugin } from "bun";
 import { stubResolve } from "../harness/stub.ts";
 import { suite } from "../gate/suite.ts";

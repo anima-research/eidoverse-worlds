@@ -3,7 +3,7 @@
 import { GlobalRegistrator } from '@happy-dom/global-registrator';
 import { plugin } from 'bun';
 import { stubResolve } from '../harness/stub.ts';
-import { gpuLostAction, recoveryUrl, recentGpuLosses, installGpuLostRecovery, takeGpuRecovered, GPU_LOST_KEY, GPU_LOST_WINDOW_MS, GPU_LOST_LONG_MS } from '../../client/lib/render/gpulost.js';
+import { gpuLostAction, recoveryUrl, recentGpuLosses, installGpuLostRecovery, takeGpuRecovered, GPU_LOST_KEY, GPU_RECOVERED_KEY, GPU_LOST_WINDOW_MS, GPU_LOST_LONG_MS } from '../../client/lib/render/gpulost.js';
 import { suite } from "../gate/suite.ts";
 const S = suite("gpulost");
 const ok = (n, c, d) => S.check(n, c, d);
@@ -24,7 +24,7 @@ ok('control: two losses 16 min apart both reload (the long window forgets)', gpu
 ok('recovery drops ?xr and ?why, keeps world/name/key', recoveryUrl('https://h:1/?world=commons&name=Ada&key=K&xr=1&why=vr-webgl&vrprobe=1') === 'https://h:1/?world=commons&name=Ada&key=K&vrprobe=1');
 // a recovery is the NEXT boot's news, once (capnotice-probe's unseeded reload, 12-06): the reason is taken and cleared,
 // so a later boot shows no graphics chip. Mutation: takeGpuRecovered not removing the key -> red.
-{ const GPU_RECOVERED_KEY = 'ew-gpu-recovered', m = new Map([[GPU_RECOVERED_KEY, 'webgl context lost']]); const win = { sessionStorage: { getItem: (k) => m.get(k) ?? null, removeItem: (k) => m.delete(k) } };
+{ const m = new Map([[GPU_RECOVERED_KEY, 'webgl context lost']]); const win = { sessionStorage: { getItem: (k) => m.get(k) ?? null, removeItem: (k) => m.delete(k) } };
   const first = takeGpuRecovered(win), second = takeGpuRecovered(win);
   ok('a recovery\'s reason is taken once: the next boot reads it, the one after reads nothing', first === 'webgl context lost' && second === null, JSON.stringify({ first, second }));
   m.set(GPU_RECOVERED_KEY, 'x'); ok('…and a page whose own GPU was lost this boot takes nothing', takeGpuRecovered({ ...win, __gpuLost: { fired: true } }) === null && m.has(GPU_RECOVERED_KEY)); }

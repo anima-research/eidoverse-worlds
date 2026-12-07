@@ -1,5 +1,5 @@
 export const GPU_LOST_KEY = 'ew-gpu-lost';
-const GPU_RECOVERED_KEY = 'ew-gpu-recovered';
+export const GPU_RECOVERED_KEY = 'ew-gpu-recovered';
 export const GPU_LOST_WINDOW_MS = 120000;
 export const GPU_LOST_LONG_MS = 15 * 60000;
 const GPU_LOST_LONG_MAX = 3;
