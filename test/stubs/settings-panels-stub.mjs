@@ -104,6 +104,7 @@ export const LAMP_SHADOW_CHOICES = [1, 2, 4, 8];
 let lampShadows = 1;
 export const lampShadowCount = () => lampShadows;
 export const setLampShadowCount = (k) => { calls.push(['setLampShadowCount', k]); lampShadows = +k; };
+export const lampShadowFit = () => 4;   // a 16-unit context: dial 8 does not fit (lightrig.js lampShadowFit)
 let myShadow = false;
 export const myShadowPref = () => myShadow;
 export const setMyShadowPref = (on) => { calls.push(['setMyShadowPref', on]); myShadow = !!on; };

@@ -6,7 +6,7 @@ import { loadGLB, retainGLB, releaseGLB, evictIdleProtos, lodRecipeReady, gpuPre
   lodNegotiable, negotiationReady, keepWhenDropped } from '../assets.js';
 import { makeModelQuality, chooseTier } from '../render/lod_policy.js';
 import { colliders, fitCollider, removeCollider, reindexCollider, refitCollider } from '../colliders.js';
-import { registerCaster, releaseCaster, requestLight, updateRequest, releaseLight } from '../render/lightrig.js';
+import { registerCaster, releaseCaster, requestLight, updateRequest, releaseLight, declareSpotCaster } from '../render/lightrig.js';
 import { makeLightGizmo } from '../render/lightgizmo.js';
 import { lightOf, colliderOf } from '../../../shared/components.js';
 import { entities, bagOf, childrenOf, avatarMounts, findPart, editHolds } from '../world.js';
@@ -424,6 +424,7 @@ export function previewLight(id, patch) {
 function syncCompLight(id) {
   const ent = state.st.entities[id];
   const L = ent ? lightOf(ent) : null;
+  if (L?.kind === 'spot' && L.shadows === true) declareSpotCaster(`complight:${id}`);
   if (!L || offIn(state.st.entities, id)) { dropCompLight(id); return; }
   if (L.kind === 'directional') { dropCompLight(id); return; }
   const host = entities.get(id) ?? null;

@@ -24,7 +24,8 @@ const argOf = (f) => { const i = ARGV.indexOf(f); return i < 0 ? null : ARGV[i +
 const CASE = argOf('--case');
 
 // main: four casting slots; default: today's dial (one); nocache: ?shadowcache=0, the lab's A/B switch
-const CASES = { main: { dial: '4', url: '' }, default: { dial: null, url: '' }, nocache: { dial: '4', url: '?shadowcache=0' } };
+// spotWorld: the world arrives with two casting spots (declared before the first frame), so its spot slots are casting-shaped
+const CASES = { main: { dial: '4', url: '' }, default: { dial: null, url: '' }, nocache: { dial: '4', url: '?shadowcache=0', spotWorld: true }, convert: { dial: null, url: '' }, born: { dial: '4', url: '', spotWorld: true }, bornoff: { dial: '4', url: '', shadows: 'off', spotWorld: true }, convertoff: { dial: null, url: '', shadows: 'off' }, resize: { dial: '4', url: '', spotWorld: true }, nospot: { dial: '4', url: '' } };
 
 if (CASE) {
   const C = CASES[CASE];
@@ -34,7 +35,7 @@ if (CASE) {
     stubResolve(build, /^(\.\.?\/)+base\.js$/, () => ({ path: here('../stubs/core-stub.mjs') }));
     stubResolve(build, /^(\.\.?\/)+(render\/)?warmqueue\.js$/, () => ({ path: here('../stubs/lod-client-stub.mjs') }));   // warmDepth resolves at once
   } });
-  localStorage.removeItem('ew-shadows');
+  if (C.shadows) localStorage.setItem('ew-shadows', C.shadows); else localStorage.removeItem('ew-shadows');
   localStorage.removeItem('ew-shadow-res');
   if (C.dial == null) localStorage.removeItem('ew-lamp-shadows'); else localStorage.setItem('ew-lamp-shadows', C.dial);
   const stub = await import('../stubs/core-stub.mjs');
@@ -44,13 +45,18 @@ if (CASE) {
   Object.assign(stub.scene, { add: (...o) => world.add(...o), remove: (...o) => world.remove(...o), children: world.children, visible: true, layers: world.layers });
   const scene = stub.scene;
   const rig = await import('../../client/lib/render/lightrig.js');
+  if (C.spotWorld) { rig.declareSpotCaster?.('complight:spotA'); rig.declareSpotCaster?.('complight:spotB'); }   // models.js's declaration, at the world's arrival
   const rows = [];
   const check = (name, ok, note = '') => rows.push([name, Boolean(ok), typeof note === 'string' ? note : JSON.stringify(note)]);
   const out = () => { console.log(`__RESULT__${JSON.stringify(rows)}`); process.exit(0); };
 
   camera.position.set(0, 1.6, 0); camera.updateMatrixWorld(true);   // looking down -Z
   const slots = rig.rigDebug()._slots;
+  // what each casting-shaped slot asked of three at birth, before any frame and any light (the BD rows)
+  const bornAsking = { points: slots.filter((pl) => pl.castShadow).map((pl) => pl.shadow.needsUpdate === true), spots: (rig.rigDebug()._spotSlots ?? []).filter((sl) => sl.castShadow).map((sl) => sl.shadow.needsUpdate === true) };
   const drawsSeen = slots.map(() => 0);
+  const spotDrawsSeen = new Map();   // spot slot -> maps drawn (the convertoff rows)
+  let sunDraws = 0;
   let t = 1000;
   /** One client frame (see the header); `cams` are the frame's view renders (an XR mirror is a second one). */
   const frame = (ms = 16, cams = [camera]) => {
@@ -61,6 +67,8 @@ if (CASE) {
       // three's PointShadowNode: a map draws when needsUpdate || autoUpdate, with far = light.distance || camera.far,
       // and clears needsUpdate
       slots.forEach((pl, i) => { if (pl.castShadow && (pl.shadow.needsUpdate || pl.shadow.autoUpdate)) { pl.shadow.camera.far = pl.distance || pl.shadow.camera.far; pl.shadow.needsUpdate = false; drawsSeen[i]++; } });
+      for (const sl of rig.rigDebug()._spotSlots ?? []) if (sl.castShadow && (sl.shadow.needsUpdate || sl.shadow.autoUpdate)) { sl.shadow.needsUpdate = false; spotDrawsSeen.set(sl, (spotDrawsSeen.get(sl) ?? 0) + 1); }
+      if (stub.sun.castShadow && (stub.sun.shadow.needsUpdate || stub.sun.shadow.autoUpdate)) { stub.sun.shadow.needsUpdate = false; sunDraws++; }   // three's ShadowNode, the same rule
     }
   };
   const frames = (n, ms) => { for (let i = 0; i < n; i++) frame(ms); };
@@ -77,8 +85,143 @@ if (CASE) {
     rig.requestLight('room:a', { authored: true, intensity: 20, range: 5, shadows: true, pos: [0, 2, -4] });
     settle();
     const pl = slots[slotOf('room:a')];
+    check('N0 ?shadowcache=0: the slots are drawn once at birth all the same', bornAsking.points.length === 4 && bornAsking.points.every(Boolean) && bornAsking.spots.every(Boolean), bornAsking);
     check('N1 ?shadowcache=0: a casting slot redraws every frame as before (autoUpdate on)', pl.shadow.autoUpdate === true && rig.shadowCacheOn?.() === false, { autoUpdate: pl.shadow.autoUpdate });
     check('N2 ...and it is casting', d().shadows.slots[slotOf('room:a')].drawing === true);
+    out();
+  }
+
+  if (CASE === 'bornoff') {
+    // the viewer's shadows switch off at boot: the maps are drawn at birth all the same, or switching it on later would be
+    // the late first draw
+    check('BO1 with ew-shadows off at boot every casting-shaped slot still asks for its draw at birth', bornAsking.points.length === 4 && bornAsking.points.every(Boolean) && bornAsking.spots.length === 2 && bornAsking.spots.every(Boolean), bornAsking);
+    frame(); frames(10);
+    check('BO2 ...drawn once, and nothing casts while the switch is off', drawsSeen.slice(0, 4).every((n) => n === 1) && d().shadows.anyCasting === false, { drawsSeen });
+    out();
+  }
+
+  if (CASE === 'resize') {
+    // A SHADOW MAP IS REDRAWN IN THE FRAME ITS SIZE CHANGES, WHOEVER HOLDS IT AND WHATEVER THE SWITCH SAYS. three r186
+    // refreshes a classic material's bind group only when its observer sees a change (NodeMaterialObserver), and for a
+    // shadow map it watches light.shadow.mapSize alone: the refresh happens in the frame the SIZE changes, while the
+    // texture is recreated in the frame the map is next DRAWN. A slot nobody asked (or any map while the shadows
+    // switch is off) is not drawn, so the two came apart: resize now, a light asks later, and every classic-material
+    // model kept the destroyed texture (render lab 2026-11-27 night, b-triggers: 33 errors a second on WebGPU, refused
+    // draws on WebGL 2; 0 with the redraw in the same frame). The mock cannot show the GPU half; these rows pin the ask.
+    const spots = (rig.rigDebug()._spotSlots ?? []).filter((sl) => sl.castShadow);
+    const sun = stub.sun;
+    const asking = () => ({ sun: sun.shadow.needsUpdate === true, points: slots.slice(0, 4).map((pl) => pl.shadow.needsUpdate === true), spots: spots.map((sl) => sl.shadow.needsUpdate === true) });
+    frame(); frames(5);
+    const a0 = asking();
+    check('RZ0 (setup) dial 4, a world with two casting spots, no light on: four point slots and two spot slots casting-shaped, nothing waiting to draw', spots.length === 2 && a0.points.length === 4 && !a0.points.some(Boolean) && !a0.spots.some(Boolean) && d().shadows.slots.every((s) => s.holder === null), a0);
+    let seen = drawsSeen.slice();
+    rig.setShadowRes(4096);
+    const a1 = asking();
+    check('RZ1 a resolution change resizes every map', sun.shadow.mapSize.x === 4096 && slots.slice(0, 4).every((pl) => pl.shadow.mapSize.x === 512) && spots.every((sl) => sl.shadow.mapSize.x === 1024), { sun: sun.shadow.mapSize.x, points: slots.slice(0, 4).map((pl) => pl.shadow.mapSize.x), spots: spots.map((sl) => sl.shadow.mapSize.x) });
+    check('RZ2 a casting-shaped spot slot nobody asked is asked to redraw as its size changes', a1.spots.length === 2 && a1.spots.every(Boolean), a1);
+    check('RZ3 ...and every casting point slot nobody asked', a1.points.every(Boolean), a1);
+    frame();
+    check('RZ4 the next frame draws each resized map once, past the budget of 2', drawsSeen.slice(0, 4).every((n, i) => n === seen[i] + 1) && !asking().spots.some(Boolean), { drawsSeen, seen });
+    seen = drawsSeen.slice(); frames(20);
+    check('RZ5 ...once: twenty idle frames draw nothing more', drawsSeen.every((n, i) => n === seen[i]) && !asking().spots.some(Boolean) && !asking().points.some(Boolean), { drawsSeen, seen });
+    rig.setShadows(false); frames(3);
+    const sunBefore = sunDraws; seen = drawsSeen.slice();
+    rig.setShadowRes(1024);
+    const a2 = asking();
+    check('RZ6 with the shadows switch off a resize still asks: the sun, the point slots, the spot slots', a2.sun === true && a2.points.every(Boolean) && a2.spots.every(Boolean), a2);
+    frame(); frames(10);
+    check('RZ7 ...each drawn once, and nothing casts while the switch is off', sunDraws === sunBefore + 1 && drawsSeen.slice(0, 4).every((n, i) => n === seen[i] + 1) && d().shadows.anyCasting === false && sun.shadow.autoUpdate === false, { sunDraws, sunBefore, drawsSeen, seen });
+    seen = drawsSeen.slice(); const sunSame = sunDraws;
+    rig.setShadowRes(1024); const a3 = asking(); frames(5);
+    check('RZ8 (control) setting the size it already has asks for nothing', !a3.sun && !a3.points.some(Boolean) && !a3.spots.some(Boolean) && sunDraws === sunSame && drawsSeen.every((n, i) => n === seen[i]), a3);
+    // the lamp dial's own door: the same size again must not dispose a map (a recreated texture with no size change is
+    // one three's observer cannot see: measured, a dispose alone gave 41 errors a second)
+    let disposed = 0; const held = { dispose: () => { disposed++; } }; slots[0].shadow.map = held;
+    rig.setLampShadow({ map: slots[0].shadow.mapSize.x });
+    check('RZ9 setLampShadow with the size a slot already has leaves its map alone', disposed === 0 && slots[0].shadow.map === held && slots[0].shadow.needsUpdate !== true, { disposed, kept: slots[0].shadow.map === held });
+    slots[0].shadow.map = null;
+    // XR2 (the cold reader's, a pin): a resize while a light holds a slot and casts: the cache hands it off once and settles
+    const other = sun.shadow.mapSize.x === 4096 ? 2048 : 4096;
+    rig.setShadows(true); frames(3);
+    rig.requestLight('room:r', { authored: true, intensity: 20, range: 5, shadows: true, pos: [0, 2, -4] });
+    settle();
+    const kslot = slotOf('room:r'); const h0 = ho('room:r'); const dr0 = drawsSeen[kslot];
+    rig.setShadowRes(other); frame();
+    const h1 = ho('room:r'); frames(20);
+    check('XR2 a resize under a casting holder: one handoff in that frame, a draw, then quiet', h1 - h0 === 1 && ho('room:r') - h1 === 0 && drawsSeen[kslot] - dr0 === 1 && cache('room:r').deferred === 0, { h0, h1, hEnd: ho('room:r'), draws: drawsSeen[kslot] - dr0, c: cache('room:r') });
+    out();
+  }
+
+  if (CASE === 'born') {
+    // A CASTING-SHAPED SLOT'S MAP IS DRAWN ONCE AT BIRTH, WHOEVER HOLDS IT. three r186 destroys and recreates a shadow
+    // map's depth texture at the map's first render, and the bind groups built before that (every classic-material
+    // model's) keep the destroyed one. So a slot whose first asker arrives after the world's models have drawn broke
+    // every later frame: black on WebGPU ("Destroyed texture [ShadowDepthTexture] used in a submit", each frame),
+    // refused draws and missing models on WebGL2 (render lab 2026-11-27, probes/late-caster.js, late-point-x4.js,
+    // destroyed-tex.ts). Drawn at birth, the texture is the render target's own before anything samples it. The mock
+    // cannot show the GPU half; these rows pin the ask, and that it is one draw and not a standing one.
+    const spots = (rig.rigDebug()._spotSlots ?? []).filter((sl) => sl.castShadow);
+    check('BD0 (setup) dial 4, a world with two casting spots: four casting point slots and two casting-shaped spot slots, none holding a light', bornAsking.points.length === 4 && bornAsking.spots.length === 2 && d().shadows.slots.every((s) => s.holder === null), bornAsking);
+    check('BD1 every casting point slot asks three for one draw at birth', bornAsking.points.length === 4 && bornAsking.points.every(Boolean), bornAsking.points);
+    check('BD2 ...and every casting-shaped spot slot', bornAsking.spots.length === 2 && bornAsking.spots.every(Boolean), bornAsking.spots);
+    frame();
+    check('BD3 the first frame draws each of them once, with no light asking', drawsSeen.slice(0, 4).every((n) => n === 1) && spots.every((sl) => sl.shadow.needsUpdate === false), { drawsSeen, spots: spots.map((sl) => sl.shadow.needsUpdate) });
+    const seen = drawsSeen.slice(); frames(30);
+    check('BD4 ...once: thirty idle frames draw nothing more, and no slot is left on autoUpdate', drawsSeen.every((n, i) => n === seen[i]) && slots.slice(0, 4).every((pl) => pl.shadow.autoUpdate === false) && spots.every((sl) => sl.shadow.autoUpdate === false && sl.shadow.needsUpdate === false), { drawsSeen, seen });
+    check('BD5 ...and it is not "casting": no shadow is shown for a slot nobody asked', d().shadows.slots.every((s) => s.drawing === false) && d().shadows.anyCasting === false, d().shadows.slots.map((s) => s.drawing));
+    rig.requestLight('room:late', { authored: true, intensity: 20, range: 5, shadows: true, pos: [0, 2, -4] });
+    settle();
+    check('BD6 (control) a light that asks later still gets its own draw', (cache('room:late').handoffs ?? 0) >= 1 && d().shadows.slots[slotOf('room:late')].drawing === true, cache('room:late'));
+    out();
+  }
+
+  if (CASE === 'nospot') {
+    // A WORLD WITH NO SPOT THAT ASKS PAYS NOTHING FOR SPOT SLOTS, AT ANY DIAL (cold read 2026-11-28, S7-1: a casting-shaped
+    // spot slot puts a shadow lookup in every lit material, ~0.7-0.9 ms a frame on the UHD per slot, estimated). Dial 4, a
+    // point lamp that asks and two lit spots that do not, 60 frames.
+    rig.requestLight('room:a', { authored: true, intensity: 20, range: 5, shadows: true, pos: [0, 2, -4] });
+    const down = [-Math.SQRT1_2, 0, 0, Math.SQRT1_2];
+    for (const [k, x] of [['spot:a', -1], ['spot:b', 1]]) rig.requestLight(k, { authored: true, intensity: 30, range: 5, shadows: false, pos: [x, 3, -5], q: down, spot: { angle: 0.6, inner: 0.4 } });
+    box([0.2, 0.25, -4.2]);
+    settle(); frames(60);
+    const sp = rig.rigDebug()._spotSlots ?? [];
+    check('NS0 (setup) the point lamp casts and both spots light', d().shadows.slots[slotOf('room:a')]?.drawing === true && d().spots.filter((x) => x.intensity > 0).length === 2, { spots: d().spots });
+    check('NS1 no spot slot is casting-shaped, and none asked three for a draw at birth', bornAsking.spots.length === 0 && sp.length === 2 && sp.every((sl) => !sl.castShadow), { born: bornAsking.spots, shape: sp.map((sl) => sl.castShadow) });
+    check('NS2 ...no spot map was drawn in 67 frames, and no spot map exists', sp.every((sl) => !spotDrawsSeen.get(sl) && !sl.shadow.map), { draws: sp.map((sl) => spotDrawsSeen.get(sl) ?? 0) });
+    out();
+  }
+
+  if (CASE === 'convertoff') {
+    // the viewer's shadows switch is off when the first spot asks: the slot still converts (pipeline shape follows the
+    // world's ask), and its map must be drawn once then, at its birth as a caster, or switching shadows on later would
+    // be its late first draw (the born-drawn why is in the born case)
+    rig.requestLight('spot:desk', { authored: true, intensity: 30, range: 5, shadows: true, pos: [1, 3, -5], q: [-Math.SQRT1_2, 0, 0, Math.SQRT1_2], spot: { angle: 0.6, inner: 0.4 } });
+    box([1.2, 0.25, -5.2]);
+    settle();
+    const sl = (rig.rigDebug()._spotSlots ?? [])[0];
+    const srow = () => d().shadows.spotSlots?.find((r) => r.holder === 'spot:desk') ?? null;
+    check('VO1 (setup) shadows off at boot: the asking spot converts a slot all the same, and it does not cast', (d().shadows.spotShaped ?? []).length === 1 && sl?.castShadow === true && srow()?.drawing === false, { c: d().shadows.spotShaped, row: srow() });
+    check('VO2 ...and the converted slot\'s map is drawn once at its conversion, before shadows come on', spotDrawsSeen.get(sl) === 1, { draws: spotDrawsSeen.get(sl) ?? 0 });
+    rig.setShadows(true); settle();
+    check('VO3 (control) switching shadows on: the spot casts', srow()?.drawing === true, srow());
+    out();
+  }
+
+  if (CASE === 'convert') {
+    // at the default dial no spot slot is born casting-shaped; the first spot that asks converts one, and the cache and
+    // the budget cover it from then on
+    const down = [-Math.SQRT1_2, 0, 0, Math.SQRT1_2];
+    rig.requestLight('spot:desk', { authored: true, intensity: 30, range: 5, shadows: true, pos: [1, 3, -5], q: down, spot: { angle: 0.6, inner: 0.4 } });
+    const chair = box([1.2, 0.25, -5.2]);
+    settle();
+    const srow = () => d().shadows.spotSlots?.find((r) => r.holder === 'spot:desk') ?? null;
+    const sho = () => srow()?.cache?.handoffs ?? NaN;
+    check('CV1 (setup) the asking spot converted a slot and casts', (d().shadows.spotShaped ?? []).length === 1 && srow()?.drawing === true, { c: d().shadows.spotShaped, row: srow() });
+    const h0 = sho(); frames(30);
+    check('CV2 a converted spot is cached: still, no redraw over 30 frames', sho() - h0 === 0, srow());
+    chair.position.x += 0.2; const h1 = sho(); frame();
+    check('CV3 ...a caster moved in its range: one redraw, reason matrix', sho() - h1 === 1 && srow().cache.reason === 'matrix', srow());
+    check('CV4 ...inside the update budget (it counts with the point slots)', d().shadows.cache?.budget === 2 && srow().cache.deferred === 0, srow());
     out();
   }
 
@@ -96,6 +239,7 @@ if (CASE) {
     box([0.5, 0.25, -2]);
     settle();
     const k = 'lamp:body:me:0';
+    check('D0 at the default dial the one casting slot asks for its draw at birth too, and no spot slot is casting-shaped', bornAsking.points.length === 1 && bornAsking.points[0] === true && bornAsking.spots.length === 0, bornAsking);
     check('D1 (setup) one casting slot, held by the body lamp', d().shadows.castingSlots === 1 && slotOf(k) === 0, { n: d().shadows.castingSlots, slot: slotOf(k) });
     const [n30] = over([k], () => frames(30));
     check('D2 the body lamp lights a skinned, moving body: it redraws every frame, as today', n30 === 30 && cache(k).reason === 'deforming', { n30, c: cache(k) });
@@ -324,6 +468,25 @@ if (CASE) {
     check('M10c the viewer turns round: it redraws that frame', n2 === 1 && cache(k).stale === false, cache(k));
     camera.rotation.y = 0; camera.updateMatrixWorld(true);
     world.remove(near); rig.releaseLight(k); settle(); }
+
+  console.log('A CASTING SPOT IS CACHED TOO');
+  { const down = [-Math.SQRT1_2, 0, 0, Math.SQRT1_2];   // -Z turned to point straight down
+    rig.requestLight('spot:desk', { authored: true, intensity: 30, range: 5, shadows: true, pos: [1, 3, -5], q: down, spot: { angle: 0.6, inner: 0.4 } });
+    settle();
+    const srow = () => d().shadows.spotSlots?.find((r) => r.holder === 'spot:desk') ?? null;
+    const sho = () => srow()?.cache?.handoffs ?? NaN;
+    check('SC0 (setup) the spot holds a casting spot slot and draws', srow()?.drawing === true, d().shadows.spotSlots);
+    const h0 = sho(); frames(30);
+    check('SC1 a still spot: no redraw over 30 frames', sho() - h0 === 0, srow());
+    const lamp = box([1.2, 0.25, -5.2]); frames(1); const h1 = sho(); frames(3);
+    lamp.position.x += 0.2; const h2 = sho(); frame();
+    check('SC2 a caster moved in its range: one redraw, reason matrix', sho() - h2 === 1 && srow().cache.reason === 'matrix', { c: srow()?.cache, settled: h2 - h1 });
+    rig.updateRequest('spot:desk', { q: [-0.6, 0, 0, 0.8] }); frames(1); const h3 = sho(); void h3;
+    check('SC3 the spot turns (its cone points elsewhere): a redraw, reason cone', srow()?.cache?.reason === 'cone', srow());
+    frames(5); const h4 = sho();
+    rig.updateRequest('spot:desk', { spot: { angle: 0.4, inner: 0.3 } }); frames(3);
+    check('SC4 its angle changes: one redraw, reason cone', sho() - h4 === 1 && srow().cache.reason === 'cone', srow());
+    world.remove(lamp); rig.releaseLight('spot:desk'); settle(); }
 
   console.log('THE BUDGET');
   { // four slots, each kept dirty by a skinned body walking among them

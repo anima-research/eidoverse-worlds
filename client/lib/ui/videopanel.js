@@ -3,7 +3,7 @@ import { RENDER_SCALES, getRenderScale, setRenderScale,
   PARTICLE_TIERS, getParticleTier, setParticleTier,
   AVATAR_DETAILS, getAvatarDetail, setAvatarDetail, getFullDetail, setFullDetail } from '../render/governor.js';
 import { shadowsOn, setShadows, shadowRes, setShadowRes, SHADOW_RES, CASTER_CHOICES, getCasterCeiling, setCasterCeiling,
-  LAMP_SHADOW_CHOICES, lampShadowCount, setLampShadowCount } from '../render/lightrig.js';
+  LAMP_SHADOW_CHOICES, lampShadowCount, setLampShadowCount, lampShadowFit } from '../render/lightrig.js';
 import { backendName, PREF_MSAA, PREF_BACKEND, PREF_HEADSET_SEEN, WEBGPU_XR, WEBGPU_POSSIBLE, headsetSeenRecently } from '../core.js';
 import { CONFIG, bus } from '../base.js';
 import { FOLIAGE_MODES, getFoliageMode, setFoliageMode } from '../vegetation/foliage.js';
@@ -145,8 +145,8 @@ export function initVideoPanel() {
       (v) => { setCasterCeiling(+v); flashHint(`shadow casters: ${v}`); });
     castRow.hidden = !shadowsOn();
     const lampRow = selectRow('shadowed lamps',
-      'How many lamps cast shadows at once, of the ones the world asks to (the brightest in view first; the rest still light). Each costs a shadow pass of everything its light reaches, six views. Set when the renderer is built, so it applies on reload.',
-      LAMP_SHADOW_CHOICES.map((v) => [v, `${v}`]), lampShadowCount(),
+      'How many lamps cast shadows at once, of the ones the world asks to (the brightest in view first; the rest still light). Each costs a shadow pass of everything its light reaches: six views for a point light, one for a spot. Set when the renderer is built, so it applies on reload.',
+      LAMP_SHADOW_CHOICES.map((v) => [v, v > lampShadowFit() ? `${v} (this GPU fits ${lampShadowFit()})` : `${v}`]), lampShadowCount(),
       (v, row) => { setLampShadowCount(+v); needsReload(row); flashHint(`shadowed lamps: ${v} (on reload)`); });
     lampRow.hidden = !shadowsOn();
     const meRow = checkRow('my body casts a real shadow',

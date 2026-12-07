@@ -17,6 +17,12 @@
 //       cube texture's image array but the faces are recreated at their birth size: cold read 2026-11-28, 10,306 of
 //       57,600 pixels differed)
 //   LC5 at dial 4 (ew-lamp-shadows 4), four unheld casting slots resized, then four late askers: no GL error, all four draw
+//   LC6 a casting-shaped spot slot (?spotshadows=1) resized while unheld, then a late casting spot: no GL error, it casts
+//   LC7 dial 8 asked, both spot slots casting-shaped, a fully mapped glTF model (baseColor, normal, metallicRoughness,
+//       occlusion, emissive: five maps): the dial is capped to what the context binds (lightrig.js lampShadowFit), the
+//       model's lit program holds exactly the rig's count of samplers (slots + 3 + 5) and no more than
+//       MAX_TEXTURE_IMAGE_UNITS, it draws, no GL error
+//   LC8 the same at ?texunits=16 (a 16-unit context as the rig sees one): dial 8 capped at 4, 14 samplers
 //   bun test/client/late-caster-check.ts   (its own scratch server, library, world and Chromium)
 // Where there is no WebGL 2 to force (Windows: headless Chromium there gives a null forced context; any host whose
 // browser falls back to nothing) it prints an OPTIONAL line and checks nothing: these rows need a GL context to read.
@@ -43,15 +49,44 @@ const LIB = mkdtempSync(join(tmpdir(), "ew-late-caster-lib-"));
   mkdirSync(join(LIB, "eidoverse/assets/models"), { recursive: true });
   writeFileSync(join(LIB, MODEL), await new NodeIO().writeBinary(doc));
 }
+// the same box with five distinct 4x4 maps, as a fully mapped glTF material (the sampler fit's worst case)
+const MAPPED = "eidoverse/assets/models/late_caster_mapped.glb";
+{
+  const { Document, NodeIO } = await import("@gltf-transform/core");
+  const { deflateSync } = await import("node:zlib");
+  const crcT = Array.from({ length: 256 }, (_, n) => { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; return c >>> 0; });
+  const crc = (b: Uint8Array) => { let c = 0xffffffff; for (const x of b) c = crcT[(c ^ x) & 0xff] ^ (c >>> 8); return (c ^ 0xffffffff) >>> 0; };
+  const chunk = (type: string, data: Uint8Array) => { const t = new TextEncoder().encode(type), o = new Uint8Array(12 + data.length), v = new DataView(o.buffer);
+    v.setUint32(0, data.length); o.set(t, 4); o.set(data, 8); v.setUint32(8 + data.length, crc(o.subarray(4, 8 + data.length))); return o; };
+  const png = (rgb: number[]) => { const w = 4, raw = new Uint8Array(w * (1 + w * 4)); for (let y = 0; y < w; y++) { raw[y * (1 + w * 4)] = 0; for (let x = 0; x < w; x++) raw.set([...rgb, 255], y * (1 + w * 4) + 1 + x * 4); }
+    const ih = new Uint8Array(13), v = new DataView(ih.buffer); v.setUint32(0, w); v.setUint32(4, w); ih.set([8, 6, 0, 0, 0], 8);
+    const parts = [new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]), chunk("IHDR", ih), chunk("IDAT", deflateSync(raw)), chunk("IEND", new Uint8Array(0))];
+    const out = new Uint8Array(parts.reduce((n, p) => n + p.length, 0)); let k = 0; for (const p of parts) { out.set(p, k); k += p.length; } return out; };
+  const doc = new Document(); const buf = doc.createBuffer();
+  const tex = (name: string, rgb: number[]) => doc.createTexture(name).setImage(png(rgb)).setMimeType("image/png");
+  const s = 0.5, P: number[] = [], N: number[] = [], U: number[] = [], T: number[] = [], I: number[] = [];
+  const face = (n: number[], u: number[], v: number[]) => { const b = P.length / 3; for (const [a, c] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) { P.push(...[0, 1, 2].map((k) => s * (n[k] + a * u[k] + c * v[k]))); N.push(...n); U.push((a + 1) / 2, (c + 1) / 2); T.push(...u, 1); } I.push(b, b + 1, b + 2, b + 2, b + 1, b + 3); };
+  face([0, 0, 1], [1, 0, 0], [0, 1, 0]); face([0, 0, -1], [-1, 0, 0], [0, 1, 0]); face([1, 0, 0], [0, 0, -1], [0, 1, 0]); face([-1, 0, 0], [0, 0, 1], [0, 1, 0]); face([0, 1, 0], [1, 0, 0], [0, 0, -1]); face([0, -1, 0], [1, 0, 0], [0, 0, 1]);
+  const mat = doc.createMaterial("mapped").setBaseColorTexture(tex("base", [200, 180, 150])).setNormalTexture(tex("normal", [128, 128, 255]))
+    .setMetallicRoughnessTexture(tex("mr", [0, 170, 20])).setOcclusionTexture(tex("ao", [230, 0, 0])).setEmissiveTexture(tex("emit", [10, 10, 10])).setEmissiveFactor([1, 1, 1]);
+  const acc = (type: "SCALAR" | "VEC2" | "VEC3" | "VEC4", a: any) => doc.createAccessor().setType(type).setBuffer(buf).setArray(a);
+  const prim = doc.createPrimitive().setMaterial(mat).setIndices(acc("SCALAR", new Uint16Array(I)))
+    .setAttribute("POSITION", acc("VEC3", new Float32Array(P))).setAttribute("NORMAL", acc("VEC3", new Float32Array(N)))
+    .setAttribute("TEXCOORD_0", acc("VEC2", new Float32Array(U))).setAttribute("TANGENT", acc("VEC4", new Float32Array(T)));
+  doc.createScene("s").addChild(doc.createNode("mapped").setMesh(doc.createMesh("mapped").addPrimitive(prim)));
+  writeFileSync(join(LIB, MAPPED), await new NodeIO().writeBinary(doc));
+}
 const FORCE_WEBGL = process.platform !== "win32";
 const bench = await scratchBench("late-caster", { worlds: [WORLD], serverEnv: { EIDOVERSE_DIR: LIB } });
 const { cdp, evalJson, BASE } = bench;
 const { check, tally } = mkCheck();
 const consoleGl: string[] = [];
+const consoleLink: string[] = [];
 bench.cws.addEventListener("message", (ev) => {
   const m = JSON.parse(String(ev.data));
   const t = m.method === "Runtime.consoleAPICalled" ? String(m.params?.args?.map((a: any) => a.value ?? a.description).join(" ")) : m.method === "Log.entryAdded" ? String(m.params?.entry?.text ?? "") : "";
   if (/deleted object|INVALID_OPERATION/i.test(t)) consoleGl.push(t.slice(0, 200));   // not the software-fallback notices
+  if (/texture image units|too many samplers|Shader Error|program not valid|link/i.test(t)) consoleLink.push(t.slice(0, 300));   // LC7, LC8
 });
 const js = (body: string) => evalJson(`(async () => { ${body} })()`);
 const LATE = "rig.requestLight('lab:late', { authored: true, intensity: 30, range: 6, shadows: true, pos: [0.8, 2.2, 1.2], color: 0xffffff });";
@@ -139,6 +174,40 @@ try {
       return { n: s.castingSlots, drawing: (s.slots ?? []).map((x) => x.drawing), resized, errs, errs2: g.errs() };`);
     check("LC5 dial 4: four unheld casting slots resized, then four late askers: all four draw, and no GL error follows",
       s5.n === 4 && s5.drawing.length === 4 && s5.drawing.every(Boolean) && s5.resized.k === 0 && s5.errs.k === 0 && s5.errs2.k === 0 && consoleGl.length === 0, JSON.stringify({ ...s5, console: consoleGl.slice(0, 2) }));
+    await page("lc6", {}, "&spotshadows=1");
+    const s6 = await js(`const g = globalThis, rig = g.rig; rig.setShadowRes(1024); await g.raf(20); const resized = g.errs();
+      rig.requestLight('lab:spot', { authored: true, intensity: 60, range: 8, shadows: true, pos: [0.8, 2.6, 1.2], q: [-0.5, 0, 0, 0.866], spot: { angle: 0.7, inner: 0.4 }, color: 0xffffff });
+      await g.raf(60); const errs = g.errs(); await g.raf(30); const s = rig.rigDebug().shadows;
+      return { spots: (s.spotSlots ?? []).map((x) => ({ holder: x.holder, drawing: x.drawing })), resized, errs, errs2: g.errs() };`);
+    check("LC6 a casting-shaped spot slot resized while unheld, then a late casting spot: it casts, and no GL error follows",
+      s6.spots.some((x) => x.holder === 'lab:spot' && x.drawing) && s6.resized.k === 0 && s6.errs.k === 0 && s6.errs2.k === 0 && consoleGl.length === 0, JSON.stringify({ ...s6, console: consoleGl.slice(0, 2) }));
+    // LC7 / LC8: the fully mapped model at dial 8 asked, both spot slots casting-shaped (the worst case), each fragment
+    // shader's sampler declarations counted as three hands them to GL
+    const MAPPED_RUN = `const g = globalThis, rig = g.rig, { scene, renderer } = await import('/lib/core.js'), A = await import('/lib/assets.js');
+      const gl = renderer.backend.gl, units = gl.getParameter(gl.MAX_TEXTURE_IMAGE_UNITS), frag = [];
+      const ss = gl.shaderSource.bind(gl); gl.shaderSource = (sh, src) => { if (gl.getShaderParameter(sh, gl.SHADER_TYPE) === gl.FRAGMENT_SHADER) frag.push(src); return ss(sh, src); };
+      const lp = gl.linkProgram.bind(gl); let linkFails = 0; gl.linkProgram = (p) => { lp(p); if (!gl.getProgramParameter(p, gl.LINK_STATUS)) linkFails++; };
+      const before = await g.luma();
+      const T = await A.loadGLB(${JSON.stringify(MAPPED)}); T.position.set(-0.9, 0.5, 0.4); let maps = 0; T.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; for (const k of ['map', 'normalMap', 'roughnessMap', 'metalnessMap', 'aoMap', 'emissiveMap']) if (o.material[k]) maps++; } }); scene.add(T);
+      await g.raf(60); const errs = g.errs(); const after = await g.luma();
+      const count = (src) => (src.match(/uniform\\s+(highp\\s+|mediump\\s+|lowp\\s+)?(sampler|isampler|usampler)\\w+\\s+\\w+(\\[(\\d+)\\])?/g) ?? []).reduce((n, d) => n + (+(/\\[(\\d+)\\]/.exec(d)?.[1] ?? 1)), 0);
+      const s = rig.rigDebug().shadows;
+      return { units, fit: s.lampShadowFit, castingSlots: s.castingSlots, castingSpots: s.castingSpots, maps, maxFragSamplers: Math.max(0, ...frag.map(count)), programs: frag.length, linkFails, errs, drawn: g.diff(before, after) };`;
+    await page("lc7", { "ew-lamp-shadows": "8" }, "&spotshadows=1");
+    consoleLink.length = 0;
+    const s7 = await js(MAPPED_RUN);
+    const want7 = s7.castingSlots + s7.castingSpots + 3 + 5;   // lightrig.js samplersAt: the slots, sun + environment + cloud noise, five maps
+    check("LC7 dial 8 asked, both spot slots casting-shaped, a fully mapped glTF model: the dial fits the context, the lit program's samplers are the rig's count, it draws, no GL error",
+      s7.maps >= 5 && s7.castingSpots === 2 && s7.castingSlots === s7.fit && s7.maxFragSamplers === want7 && s7.maxFragSamplers <= s7.units && s7.linkFails === 0 && s7.errs.k === 0 && s7.drawn.n > 50 && consoleLink.length === 0,
+      JSON.stringify({ ...s7, want7, console: consoleLink.slice(0, 2) }));
+    // a 16-unit context (WebGL 2's minimum, ANGLE on D3D11, WebGPU's default) as the rig sees one: ?texunits=16
+    await page("lc8", { "ew-lamp-shadows": "8" }, "&spotshadows=1&texunits=16");
+    consoleLink.length = 0;
+    const s8 = await js(MAPPED_RUN);
+    check("LC8 at 16 units (?texunits=16) dial 8 is capped at 4, and the same model's lit program holds 4 + 2 + 3 + 5 = 14 samplers, within 16",
+      s8.fit === 4 && s8.castingSlots === 4 && s8.castingSpots === 2 && s8.maxFragSamplers === 14 && s8.linkFails === 0 && s8.errs.k === 0 && s8.drawn.n > 50,
+      JSON.stringify({ ...s8, console: consoleLink.slice(0, 2) }));
+    console.log(`  LC7/LC8 measured: the context reports ${s7.units} texture units (fit ${s7.fit}); the mapped model's lit program: ${s7.maxFragSamplers} samplers at dial ${s7.castingSlots}, ${s8.maxFragSamplers} at dial ${s8.castingSlots}`);
   }
 } catch (e) { check("the run threw", false, String((e as any)?.stack ?? e)); }
 console.log(`[late-caster-check] ${tally.passed} passed, ${tally.failed} failed${tally.note()}`);
