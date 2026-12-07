@@ -12,7 +12,7 @@
 //   auto      — resolves to soft on the desktop
 // Usage: bun test/client/foliage-probe.mjs   (run under a memory guard: headless Chromium renders on the CPU)
 import { launchBrowser, ownedWorld, checker, drawn } from '../harness/probe-harness.mjs';
-import { GPU_GONE_EXPR } from '../harness/gpu-noise.ts';
+import { GPU_GONE_EXPR, beyondGpuNoise } from '../harness/gpu-noise.ts';
 
 const { check, na, done } = checker();
 const world = await ownedWorld({});
@@ -164,7 +164,8 @@ try {
   check('clones: soft hides every core and restores the blend', r.cloneSoft.vis === false && r.cloneSoft.depth !== 2 /* THREE.LessDepth */, JSON.stringify(r.cloneSoft));
   check('warm: a core behind the viewer is compiled with culling off (never a no-op marked warm)', r.culledAtCompile.length > 0 && r.culledAtCompile.every((c) => c === false), JSON.stringify(r.culledAtCompile));
   check('auto: soft on the desktop', r.autoEff === 'soft', r.autoEff);
-  check('no page errors', errs.length === 0, errs.slice(0, 2).join(' | ') || 'none');
+  const noise = await beyondGpuNoise(errs, (x) => pg.evaluate(x));   // GPU noise dropped only once the device is gone (gpu-noise.ts)
+  check('no page errors', noise.real.length === 0, JSON.stringify({ gpuGone: noise.gpuGone, dropped: noise.dropped, real: noise.real.slice(0, 2) }));
 } catch (e) { check('probe ran to completion', false, String(e).slice(0, 300)); }
 finally { await browser.close(); await world.close(); }
 done();

@@ -54,6 +54,8 @@ try {
   await until("the world hydrated", () => js("return (await import('/lib/state.js')).state.hydrated;"), { ms: 15000 });
   await js(`(await import('/lib/world.js')).applyTerrainState({ seed: 7, size: 120, amplitude: 0, features: [{ type: 'hill', x: ${LAKE.x}, z: ${LAKE.z}, radius: 18, height: -8 }], water: { level: 0 } }); return true;`);
   await until("the lake's level is 0", () => js("return (await import('/lib/water.js')).waterLevel() === 0;"), { ms: 15000 });
+  // the device before the suite's own code (WP7/WP8's n/a needs it dead here AND before WP7, as clone-discard's preDead)
+  const gone0 = (await evalJson(GPU_GONE_EXPR).catch(() => false)) === true;
   // the camera pinned wherever a phase puts it (the client's own frame keeps running); each pipeline put down to its asker
   const setup = await js(`const core = await import('/lib/core.js'), { camera, renderer, THREE } = core, g = globalThis;
     g.__pin = null; const pin = () => { if (g.__pin) { camera.position.copy(g.__pin.P); camera.quaternion.copy(g.__pin.Q); } };
@@ -146,12 +148,13 @@ try {
   // windows-latest's headless Chrome takes the WebGPU device away soon after boot (gpu-noise.ts, clone-discard-check.ts):
   // nothing renders into rt, and three's readRenderTargetPixelsAsync throws "reading 'format'" on the never-allocated
   // texture (CI run 47742616486; foliage-probe the same, and a GPU host gives the same throw after CDP
-  // Browser.crashGpuProcess). There, and only there (win32, WebGPU, dead BEFORE WP7 began), WP7 is n/a with an OPTIONAL line;
-  // a device dead on any other host, or one that dies during WP7, is a red row
-  const pre7 = { gone: (await evalJson(GPU_GONE_EXPR).catch(() => false)) === true, backend: setup.backend, platform: process.platform };
-  if (pre7.gone && pre7.platform === "win32" && pre7.backend === "webgpu") {
+  // Browser.crashGpuProcess). There, and only there (win32, WebGPU, dead before setup AND still dead before WP7), WP7 and
+  // WP8 are n/a with an OPTIONAL line; a device dead on any other host, or alive at setup, or dying during WP7, is red
+  const pre7 = { goneAtSetup: gone0, gone: (await evalJson(GPU_GONE_EXPR).catch(() => false)) === true, backend: setup.backend, platform: process.platform };
+  if (pre7.goneAtSetup && pre7.gone && pre7.platform === "win32" && pre7.backend === "webgpu") {
     na("WP7 the GPU fog keeps the combine law", `no live device to draw on: ${JSON.stringify(pre7)}`);
-    console.log(`OPTIONAL wp7-fog-mask: WP7 not observable on ${process.platform}: the headless WebGPU device was gone before WP7 (${JSON.stringify(pre7)}); it runs where a device stays up (Linux/macOS WebGL 2, a host with a GPU)`);
+    na("WP8 the mask's bit test holds under an exp2 a hair off", `no live device to draw on: ${JSON.stringify(pre7)}`);
+    console.log(`OPTIONAL wp7-fog-mask: WP7 and WP8 not observable on ${process.platform}: the headless WebGPU device was gone before WP7 (${JSON.stringify(pre7)}); it runs where a device stays up (Linux/macOS WebGL 2, a host with a GPU)`);
   } else {
   const fm = await js(`const errors = []; const oe = console.error; console.error = (...a) => { errors.push(a.map(String).join(' ').slice(0, 300)); oe(...a); };
     globalThis.__pin = null;   // the phases' pinned camera lets go
@@ -169,7 +172,8 @@ try {
     // on WebGL with a real GPU (KHR_parallel_shader_compile: macOS's Metal, Windows' D3D11) three skips a draw whose
     // program is still linking (Renderer._renderObjectDirect: pipelines.isReady), and the target reads 0. Seen on a
     // Windows host forced to WebGL, 2 of 3 runs: the first config's isReady false and px 0, the shape macOS CI showed (fog 0). So each
-    // config renders until the backend drew the plane (a frame between tries, 120 at most; tries 0 = never drawn: red)
+    // config renders until the backend drew the plane (a frame between tries, 30 at most, so a never-drawn plane is this row's
+    // red with its tries, not an evaluate timeout; tries 0 = never drawn)
     const be = renderer.backend, ownDraw = Object.prototype.hasOwnProperty.call(be, 'draw'), draw0 = be.draw; let drew = null;
     be.draw = function (ro, info) { if (drew && ro.object === mesh) drew.n++; return draw0.call(this, ro, info); };
     const tries = [];
@@ -181,7 +185,7 @@ try {
       st.applyView(view(pockets)); w.updateWater();
       renderer.setRenderTarget(rt); const compiled = renderer.compileAsync(scene, camera); renderer.setRenderTarget(null); await compiled;
       let n = 0;
-      for (let t = 1; t <= 120; t++) {
+      for (let t = 1; t <= 30; t++) {
         drew = { n: 0 }; renderAside(scene, camera, rt); const hit = drew.n > 0; drew = null;
         if (hit) { n = t; break; }
         await new Promise((r) => requestAnimationFrame(r));
@@ -196,6 +200,33 @@ try {
     check("WP7 the GPU fog keeps the combine law (zone.js fogSlots' masks): a pocket at the body's priority clears its fog; one below it, or naming another body, doesn't; one naming the body does",
       fm.errors.length === 0 && fm.debug.waters === 1 && !fm.gone && fm.tries.every((t: number) => t > 0) && fog > 0 && at > fog && below === fog && other === fog && named === at,
       JSON.stringify({ backend: fm.backend, fog, cleared: at, below, otherBody: other, named, tries: fm.tries, gone: fm.gone, errors: fm.errors.slice(0, 2), debug: fm.debug })); }
+  // WP8 the fog's mask bit test (watervolumes.js clearsWith, the one WP7's fog and dryAt use) on this GPU, for every mask
+  // fogSlots can make (MAX_WATER + 1 bits) and every bit, with exp2 exact, × 1.000001 and × 0.999999: a GPU's exp2 is
+  // approximate, and without the +0.5 an exp2(1) of 2.000002 floored mask 2's bit 1 to 0 (macOS CI's WP7 named 32; this
+  // row is red on that formula). One render, a pixel per case: x = (variant × masks + mask) × bits + bit
+  const b8 = await js(`const { THREE, TSL, renderer } = await import('/lib/core.js'), { renderAside } = await import('/lib/render/render.js');
+    const { clearsWith } = await import('/lib/realize/watervolumes.js'), { MAX_WATER } = await import('/shared/water.js');
+    const { float, exp2, floor, mod, select, screenCoordinate, vec4 } = TSL, BITS = MAX_WATER + 1, MASKS = 1 << BITS, W = 3 * MASKS * BITS;
+    const i = floor(screenCoordinate.x), bit = mod(i, BITS), mask = mod(floor(i.div(BITS)), MASKS), v = floor(i.div(BITS * MASKS));
+    const on = (k) => select(clearsWith(k)(mask, bit), float(1), float(0));
+    const hit = select(v.lessThan(0.5), on(exp2), select(v.lessThan(1.5), on((s) => exp2(s).mul(1.000001)), on((s) => exp2(s).mul(0.999999))));
+    const mat = new THREE.MeshBasicNodeMaterial(); mat.colorNode = vec4(hit, 0, 0, 1);
+    const quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), mat), sc = new THREE.Scene(); sc.add(quad);
+    const cam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 2); cam.position.z = 1; cam.updateMatrixWorld();
+    const rt = new THREE.RenderTarget(W, 1); rt.texture.colorSpace = THREE.LinearSRGBColorSpace; const tm = renderer.toneMapping; renderer.toneMapping = THREE.NoToneMapping;
+    const be = renderer.backend, ownDraw = Object.prototype.hasOwnProperty.call(be, 'draw'), draw0 = be.draw; let drew = null, tries = 0;
+    be.draw = function (ro, info) { if (drew && ro.object === quad) drew.n++; return draw0.call(this, ro, info); };
+    try {
+      renderer.setRenderTarget(rt); const compiled = renderer.compileAsync(sc, cam); renderer.setRenderTarget(null); await compiled;
+      for (let t = 1; t <= 30; t++) { drew = { n: 0 }; renderAside(sc, cam, rt); const hitNow = drew.n > 0; drew = null; if (hitNow) { tries = t; break; } await new Promise((r) => requestAnimationFrame(r)); }
+    } finally { if (ownDraw) be.draw = draw0; else delete be.draw; renderer.toneMapping = tm; }
+    const px = tries ? [...(await renderer.readRenderTargetPixelsAsync(rt, 0, 0, W, 1))] : [];
+    const wrong = [];
+    for (let k = 0; k < W && px.length; k++) { const b = k % BITS, m = Math.floor(k / BITS) % MASKS, vv = Math.floor(k / (BITS * MASKS));
+      if ((px[k * 4] > 127) !== (((m >> b) & 1) === 1)) wrong.push({ exp2: ['exact', 'x1.000001', 'x0.999999'][vv], mask: m, bit: b, red: px[k * 4] }); }
+    return { cases: W, tries, wrong: wrong.length, first: wrong.slice(0, 4), gone: !!(globalThis.__gpuLost?.fired || renderer._isDeviceLost) };`);
+  check("WP8 the mask's bit test holds under an exp2 a hair off (watervolumes.js clearsWith): every fogSlots mask and bit, exp2 exact, × 1.000001 and × 0.999999",
+    b8.tries > 0 && !b8.gone && b8.wrong === 0, JSON.stringify(b8));
   }
 } catch (e) { check("the run threw", false, String((e as any)?.stack ?? e)); }
 console.log(`[crossing-pipelines-check] ${tally.passed} passed, ${tally.failed} failed${gpuNote}${tally.note()}`);
