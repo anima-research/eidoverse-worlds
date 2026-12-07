@@ -70,7 +70,7 @@ export const PINNED_RIGS = ['aletheia', 'aporia', 'claude', 'claude_suit', 'clau
 
 /** The pinned avatars, one entry each, in PINNED_RIGS order: a rig, or { name, err } naming why it did not load (a file
  *  missing from EIDOVERSE_DIR's library is one too). Any other VRM in the library is not one of them. */
-export function pinnedRigs() {
+function pinnedRigs() {
   const lib = libraryRigs();
   return PINNED_RIGS.map((name) => lib.find((r) => r.name === name)
     ?? { name, err: `not in ${process.env.EIDOVERSE_DIR ?? 'the default library'}/eidoverse/assets/vrms` });

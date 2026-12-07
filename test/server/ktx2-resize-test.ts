@@ -70,34 +70,24 @@ for (const [w, h, want, name] of [[2048, 2048, [1024, 1024], "capped: 2048² →
 { const child = Bun.spawnSync([process.execPath, import.meta.path, "--no-sharp-child"], { env: { ...process.env, KTX2_NO_SHARP: "1" } });
   const line = new TextDecoder().decode(child.stdout).split("\n").find((l) => l.startsWith("NO_SHARP")) ?? "(no answer)";
   check("no sharp: a 2048² texture is skipped as failed, never shipped over the cap (Greptile #207)", /^NO_SHARP OK/.test(line), line); }
-{ // ktx create given a UNORM format CONVERTS an untagged 8-bit PNG from sRGB unless told to assign: a flat normal (127) came out 54
-  const log = join(FAKE_DIR, "argv.log"), logging = fakeKtx2Encoder("ktx", { FAKE_TOKTX_ARGLOG: log });
+// a flag given once, its value right after it: a later copy of the flag would override the first
+const has = (line: string, ...pairs: string[]) => { const t = line.split(" ");
+  for (let i = 0; i < pairs.length; i += 2) { const at = t.flatMap((x, k) => (x === pairs[i] ? [k] : []));
+    if (at.length !== 1 || t[at[0] + 1] !== pairs[i + 1]) return false; }
+  return true; };
+// ktx create given a UNORM format CONVERTS an untagged 8-bit PNG from sRGB unless told to assign (a flat normal 127 came out 54);
+// toktx, the encoder findKtx2Encoder prefers, takes the transfer as --assign_oetf
+for (const [kind, rows] of [
+  ["ktx", [["transfer: a data map is assigned linear, never converted from sRGB (R8G8B8A8_UNORM --assign-tf linear)", ["--format", "R8G8B8A8_UNORM", "--assign-tf", "linear"]],
+           ["transfer: a colour map is assigned sRGB (R8G8B8A8_SRGB --assign-tf srgb)", ["--format", "R8G8B8A8_SRGB", "--assign-tf", "srgb"]]]],
+  ["toktx", [["transfer (toktx): a normal map is assigned linear (--assign_oetf linear)", ["--assign_oetf", "linear"]],
+             ["transfer (toktx): a colour map is assigned sRGB (--assign_oetf srgb)", ["--assign_oetf", "srgb"]]]],
+] as const) {
+  const log = join(FAKE_DIR, `argv-${kind}.log`), logging = fakeKtx2Encoder(kind, { FAKE_TOKTX_ARGLOG: log });
   await optimizeGlbKtx2(await glbWith(64, 64, true), logging.path);
   await optimizeGlbKtx2(await glbWith(64, 64), logging.path);
   rmSync(logging.dir, { recursive: true, force: true });
-  const [data, colour] = readFileSync(log, "utf8").trim().split("\n");
-  // a flag given once, its value right after it: a later copy of the flag would override the first
-  const has = (line: string, ...pairs: string[]) => { const t = line.split(" ");
-    for (let i = 0; i < pairs.length; i += 2) { const at = t.flatMap((x, k) => (x === pairs[i] ? [k] : []));
-      if (at.length !== 1 || t[at[0] + 1] !== pairs[i + 1]) return false; }
-    return true; };
-  check("transfer: a data map is assigned linear, never converted from sRGB (R8G8B8A8_UNORM --assign-tf linear)",
-    has(data, "--format", "R8G8B8A8_UNORM", "--assign-tf", "linear") && !/--convert/.test(data), data);
-  check("transfer: a colour map is assigned sRGB (R8G8B8A8_SRGB --assign-tf srgb)",
-    has(colour, "--format", "R8G8B8A8_SRGB", "--assign-tf", "srgb") && !/--convert/.test(colour), colour);
-}
-{ // toktx, the encoder findKtx2Encoder prefers, takes the transfer as --assign_oetf
-  const log = join(FAKE_DIR, "argv-toktx.log"), logging = fakeKtx2Encoder("toktx", { FAKE_TOKTX_ARGLOG: log });
-  await optimizeGlbKtx2(await glbWith(64, 64, true), logging.path);
-  await optimizeGlbKtx2(await glbWith(64, 64), logging.path);
-  rmSync(logging.dir, { recursive: true, force: true });
-  const [data, colour] = readFileSync(log, "utf8").trim().split("\n");
-  // a flag given once, its value right after it: a later copy of the flag would override the first
-  const has = (line: string, ...pairs: string[]) => { const t = line.split(" ");
-    for (let i = 0; i < pairs.length; i += 2) { const at = t.flatMap((x, k) => (x === pairs[i] ? [k] : []));
-      if (at.length !== 1 || t[at[0] + 1] !== pairs[i + 1]) return false; }
-    return true; };
-  check("transfer (toktx): a normal map is assigned linear (--assign_oetf linear)", has(data, "--assign_oetf", "linear"), data);
-  check("transfer (toktx): a colour map is assigned sRGB (--assign_oetf srgb)", has(colour, "--assign_oetf", "srgb"), colour);
+  const lines = readFileSync(log, "utf8").trim().split("\n");
+  rows.forEach(([name, flags], i) => check(name, has(lines[i], ...flags) && !/--convert/.test(lines[i]), lines[i]));
 }
 S.done();
