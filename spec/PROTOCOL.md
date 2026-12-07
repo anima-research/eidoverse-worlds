@@ -995,7 +995,10 @@ their connection, since there is no identity to keep it on.
 `member` is the basic role's earlier id. Where it is stored as a role (a
 `roles:<id>`, `default-role`, a `who`, a `role-defs` key) it reads as `basic`.
 A write that names it there stores `basic`, whether it was typed or carried
-over from a stored value.
+over from a stored value. A `role-defs` holding both keeps `basic`'s entry
+whole and drops `member`'s. A fork of such a world stores `basic` where its
+source said `member`. A stored `guest` is no role, even in an old `role-defs`,
+and a `who` naming it admits owners only.
 
 Changing any
 component of an entity needs builder; changing `@world` needs owner, except
@@ -1022,13 +1025,13 @@ Every role it names must be one the world defines.
 
 **Who may come in** is the world's own `access` on `@world` (an owner's,
 never a script's): `join` is `anyone` (absent), `signed-in`, or `listed` (only
-people the world has granted a role, unexpired); whoever `join` turns away
+participants the world has granted a role, unexpired); whoever `join` turns away
 may still watch, with no body, when `watch: "anyone"`, and otherwise a
 listed-only world is invisible to them (not in a listing, every read of it
 answering as for no world). `minAccountDays` and `max` refine it. Bans come
-first, and the moderator log holds them. A kick does not bar anyone, because a kicked person may come straight back.
-A person is listed when the world holds a role row for that person. An expired row does not count. A moderation power
-that reaches a person only through `default-role` opens nothing. Listed owners and listed holders of a moderation power
+first, and the moderator log holds them. A kick does not bar anyone, because a kicked participant may come straight back.
+A participant is listed when the world holds a role row for them. An expired row does not count. A moderation power
+that reaches a participant only through `default-role` opens nothing. Listed owners and listed holders of a moderation power
 pass the join rule, the account age rule and the capacity limit. None of them gets past a ban. A server operator gets
 past every door. One function decides for every door (a join,
 a listing, an HTTP read, the re-check after any change to `access`,

@@ -112,7 +112,7 @@ export const DROPPED = {
   "recentChat / chatTotal": "the chat window: a reader of `say` entries does this in v4, not world state",
   "sky.by / sky.seq": "who set the sky (a display name) and at which seq, echoed into the value (and its forecast's): derived, and a person's name inside a value; the log says who set the sky (round-2 R8)",
   "placer": "who placed it: a view over the log in v4 (L2: no stored derived values); the old value survives in the old entry",
-  "roles.<person> spectator / none": "there is no rung below the basic role (@17, R 10-21): the grant is carried as @world imported-roles:<id> as it was, and the person holds the world's newcomer role; v1's visitor is written basic (@52); in an owned world a `none` is also written @world imported-bans:<id>, so the door keeps them out (@36)",
+  "roles.<person> spectator / none": "there is no rung below the basic role (@17, R 10-21): the grant is carried as @world imported-roles:<id> as it was, and the person holds the world's newcomer role; v1's visitor and member are written basic (@52); in an owned world a `none` is also written @world imported-bans:<id>, so the door keeps them out (@36)",
   "roles['*']": "becomes @world `default-role` (the declared role for anyone not named); '*' is not an identity (§2.3); a `*` of none / spectator (upstream world access) becomes @world `access` {join: listed (, watch: anyone)}",
   "comp.guard": "merged into `lock` (PROTOCOL-v4 §5, R 19:58): a truthy guard becomes lock {rank: 'builder'} (@12; was true), which binds everyone (the placer too) and any builder may lift; the guard's authorship protection is dropped by design. stats.guards counts the things this happened to, so the world's owners can be told",
   "roles.<person>.caption": "a v1 caption deed (to caption one thing while it is the incarnation the deed was granted for) becomes the person's place in that thing's captioners {ids}; a deed on a timed grant, or for a thing replaced or gone, stays carried in imported:roles:<id> (captioners has no end)",
@@ -594,7 +594,7 @@ export function mainRights(st) {
   const DOOR_OF = { none: { join: "listed" }, spectator: { join: "listed", watch: "anyone" } };
   const world = {}, notes = [], star = roles["*"];
   if (owned && DOOR_OF[star?.role]) { world.access = { ...DOOR_OF[star.role] }; const { role: _r, until: _u, ...rest } = toCan(star); if (Object.keys(rest).length) world["default-role"] = { role: "basic", ...rest }; }
-  else if (owned) { const { until: _u, ...dr } = toCan(star && typeof star === "object" && !DOOR_OF[star.role] ? star : { role: "builder" }) ?? {}; const role = dr.role === "visitor" ? "basic" : dr.role;
+  else if (owned) { const { until: _u, ...dr } = toCan(star && typeof star === "object" && !DOOR_OF[star.role] ? star : { role: "builder" }) ?? {}; const role = dr.role === "visitor" || dr.role === "member" ? "basic" : dr.role;
     world["default-role"] = { ...dr, role, ...(role && role !== "owner" ? { guests: role } : {}) };
     if (dr.can && Object.keys(dr.can).length) notes.push(`main let guests (no account) ${Object.keys(dr.can).join(" and ")} here too; this protocol's default-role.can reaches people with an account only`); }
   else { world["default-role"] = { role: "builder", guests: "builder" }; world["role-defs"] = { builder: { can: { generate: true } } };
@@ -678,7 +678,7 @@ export function project(st, seen = null, who = null, ns = NAMESPACE, content = n
         const { caption: _c, ...rest } = r; r = rest; }
       if (r?.role === "none" && !open) w[`imported-bans:${id}`] ??= { reason: "main's role none kept this person out", ...(Number.isSafeInteger(r.until) ? { until: r.until } : {}) };
       if (r && (r.role === "spectator" || r.role === "none")) w[`imported-roles:${id}`] = r;
-      else w[`roles:${id}`] = r && open && (r.role === undefined || r.role === "visitor" || r.role === "member") ? { ...r, role: "builder" } : r && r.role === "visitor" ? { ...r, role: "basic" } : r; }
+      else w[`roles:${id}`] = r && open && (r.role === undefined || r.role === "visitor" || r.role === "member") ? { ...r, role: "builder" } : r && (r.role === "visitor" || r.role === "member") ? { ...r, role: "basic" } : r; }
   }
   const unby = (v) => (!v || typeof v !== "object" || Array.isArray(v) || !isAccountName(v.by) ? v
     : who ? { ...v, by: who(v.by, {}) } : (({ by: _b, ...rest }) => rest)(v));

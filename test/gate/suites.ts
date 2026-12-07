@@ -260,6 +260,7 @@ export const SUITES: [string, string, number][] = [ // name, file, tail lines to
   ["confirmcenter", "client/confirmcenter-test.ts", 1], // bot #213: an interrupting ask answers the open centre card with ITS cancel (false / null / its own)
   ["voiceconsent", "client/voiceconsent-test.mjs", 1], // speech-to-text consent: one withdrawn in another tab is withdrawn here (the recognizer told)
   ["rolespanels-access", "client/rolespanels-access-test.ts", 1], // 333-cm a1/a2: a two-write door is one {requests} batch; the newcomer warning reads default-role.can
+  ["accesspanel-member", "client/accesspanel-member-test.ts", 1], // #448: an old world's member grant is listed and offered as basic (Listed here)
   ["groundpanel", "client/groundpanel-test.ts", 1], // 333-cm a6/a7: grow never sends a delete; a palette missing a grass dial says so instead of throwing
   ["editquad", "client/editquad-test.ts", 1], // 333-cm a9: the edit quad offers a padlock only where the viewer may lift it (r.lockable), and faces a range as the desktop does
   ["windows-guard", "client/windows-guard-test.ts", 1], // bot #578/#579: windows.js loads where storage throws; the painted min-width yields to a narrow viewport

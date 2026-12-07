@@ -105,7 +105,7 @@ const narrow = (body) => (body.closest('.frame')?.clientWidth ?? innerWidth) < 4
 let gridRole = null;
 function defsValue() { const d = wc()['role-defs']; return d && typeof d === 'object' ? JSON.parse(JSON.stringify(d)) : {}; }
 async function writeDefs(next, what) { return act('set', { id: '@world', component: 'role-defs', value: next }, what); }
-function holdersOf(rid) { const c = wc(); return Object.keys(c).filter((k) => k.startsWith('roles:') && c[k]?.role === rid).map((k) => k.slice(6)); }
+function holdersOf(rid) { const c = wc(); return Object.keys(c).filter((k) => k.startsWith('roles:') && R.canonRole(c[k]?.role) === rid).map((k) => k.slice(6)); }
 function paintRoles(body) {
   const roles = R.rolesOf(wc()); const edit = isOwner(); const grant = has('grantRoles');
   const cell = (r, k) => {
@@ -177,7 +177,7 @@ function deleteRole(rid, body) {
   if (!ids.length && wc()['default-role']?.role !== rid) return writeDefs(d, `delete ${rid}`).then(() => paintRoles(body));
   const box = document.createElement('div'); box.className = 'pm-form';
   const others = R.rolesOf(wc()).filter((r) => r.id !== rid && r.id !== 'owner');
-  box.innerHTML = `<p>${ids.length} ${ids.length === 1 ? 'person holds' : 'people hold'} ${esc(rid)}. Move them to <select>${others.map((r) => `<option value="${esc(r.id)}">${esc(r.name)}</option>`).join('')}</select> and delete it?</p><div class="pm-btns"><button type="button" class="pm-cancel">Cancel</button><button type="button" class="pm-go danger">Move and delete</button></div>`;
+  box.innerHTML = `<p>${ids.length} ${ids.length === 1 ? 'participant holds' : 'participants hold'} ${esc(rid)}. Move them to <select>${others.map((r) => `<option value="${esc(r.id)}">${esc(r.name)}</option>`).join('')}</select> and delete it?</p><div class="pm-btns"><button type="button" class="pm-cancel">Cancel</button><button type="button" class="pm-go danger">Move and delete</button></div>`;
   body.querySelector('.rp-actions').before(box);
   box.querySelector('.pm-cancel').onclick = () => box.remove();
   box.querySelector('.pm-go').onclick = () => { const to = box.querySelector('select').value;
@@ -195,11 +195,11 @@ function paintAccess(body) {
   const door = doorOf(wc());
   body.innerHTML = `<div class="rp-actions rp-doors">${Object.keys(DOORS).map((d) => `<button type="button" class="rp-btn${d === door ? ' rp-on' : ''}" data-door="${d}" title="${esc(DOORS[d])}" ${edit ? '' : 'disabled'}>${d === 'watch' ? 'watch only' : d}</button>`).join('')}</div>`
     + `<p class="rp-dim">${esc(door === 'signed-in' ? 'anyone signed in may come in' : DOORS[door])}</p>`
-    + `<label class="rp-field">Who can come in ${sel('join', [['anyone', 'Anyone'], ['signed-in', 'Signed-in people'], ['listed', 'Only people with a role here']], a.join ?? 'anyone')}</label>`
+    + `<label class="rp-field">Who can come in ${sel('join', [['anyone', 'Anyone'], ['signed-in', 'Signed-in participants'], ['listed', 'Only participants with a role here']], a.join ?? 'anyone')}</label>`
     + (a.join === 'listed' ? `<label class="rp-field">Everyone else ${sel('watch', [['', 'can\'t see this world'], ['anyone', 'may watch (no body)']], a.watch ?? '')}</label>` : '')
     + `<label class="rp-field">Participants who arrive get ${sel('role', roles.map((r) => [r.id, r.name]), def?.id ?? R.BASE)}</label>`
     + `<label class="rp-field">Participants without an account get ${sel('guests', roles.filter((r) => !R.GUESTS_AT_MOST_DEFAULT || r.rank <= (def?.rank ?? 0)).map((r) => [r.id, r.name]), R.guestRoleOf(wc()))}</label>`
-    + `<label class="rp-field">Most people at once <input type="number" min="1" max="200" data-k="max" value="${a.max ?? ''}" placeholder="no limit" ${edit ? '' : 'disabled'}></label>`
+    + `<label class="rp-field">Most participants at once <input type="number" min="1" max="200" data-k="max" value="${a.max ?? ''}" placeholder="no limit" ${edit ? '' : 'disabled'}></label>`
     + `<label class="rp-field">Accounts at least <input type="number" min="0" max="365" step="1" data-k="minAccountDays" value="${a.minAccountDays || ''}" placeholder="any age" ${edit ? '' : 'disabled'}> days old</label>`
     + `<p class="rp-dim">when set, guests can't come in; agents are exempt</p>`
     + `<p class="rp-dim">moderators and owners this world lists get in unless banned${a.soft ? ` · recommended: ${a.soft}` : ''}</p>${warn}${edit ? '' : ro()}`;

@@ -29,6 +29,8 @@
 //       server's accepted copy and the changes it caused are left out of it
 //   FC14 a world of multi-byte text (CJK, 3 bytes a character in UTF-8) forks: the copy's acts are sized in bytes, so none
 //       passes the 1 MiB a log line holds
+//   FC15 an old world (member stamped in a who, {roles}, a handler's who, default-role and role-defs) forks with the
+//       real forkWorld, and the fork holds basic in each place (roles.js canonRoles), all else as the source
 // @ts-nocheck
 import "../harness/fixture-ids.ts";   // fixtures seed the ids they read (R 10-17: writers never choose ids)
 import fs from "node:fs";
@@ -299,6 +301,18 @@ async function untilCopying(to) { for (let i = 0; i < 100000; i++) { const n = c
   for (let i = 0; i < 40; i++) { now += 1000; call("create", { id: `cjk-${i}`, components: { label: "x", "example.org/note": { text: "\u5b57".repeat(21000) } } }); }
   const { r, copy } = await fork("fc14", w);
   ok(!refused.length && r.ok && !differences(w.state(), copy.state()).length, "FC14 a world of multi-byte text forks: no act of its copy passes the 1 MiB log line", { refused, fork: r.ok ? { acts: r.acts } : r.err }); }
+
+// ---- FC15 ----
+{ const { w, call, refused } = world("fc15");
+  call("create", { id: "ball", model: MODEL, components: { grabbable: {}, reactions: { pull: { kind: "toggle", component: "t/on", who: "basic" } } }, place: { at: [0, 0] } });
+  call("create", { id: "bat", model: MODEL, components: { grabbable: { who: { roles: ["basic", "builder"] } } }, place: { at: [3, 0] } });
+  const old = holding(w, (st) => { const c = st.entities, wc = c["@world"].c; c.ball.c.grabbable.who = "member"; c.ball.c.reactions.pull.who = "member"; c.bat.c.grabbable.who = { roles: ["member", "builder"] };
+    wc["default-role"] = { role: "member", guests: "member" }; wc["role-defs"] = { member: { name: "Camper" } }; });
+  const { r, copy } = await fork("fc15", old); const f = copy?.state().entities, fw = f?.["@world"].c;
+  const got = f && [f.ball.c.grabbable.who, f.ball.c.reactions.pull.who, f.bat.c.grabbable.who, fw["default-role"], fw["role-defs"]];
+  const rest = f ? differences(old.state(), copy.state()).filter((d) => !["ball.grabbable", "ball.reactions", "bat.grabbable", "@world.default-role", "@world.role-defs"].includes(d.at)) : null;
+  ok(!refused.length && r.ok && JSON.stringify(got) === '["basic","basic",{"roles":["basic","builder"]},{"role":"basic","guests":"basic"},{"basic":{"name":"Camper"}}]' && rest?.length === 0,
+    "FC15 an old world (member in every role position) forks, and the fork holds basic where the source said member", { refused, fork: r.ok ? got : r.err, rest }); }
 
 fs.rmSync(root, { recursive: true, force: true });
 done();

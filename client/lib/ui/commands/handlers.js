@@ -1,6 +1,6 @@
 import { CONFIG, bus, report } from '../../base.js';
 import { SHOVE_REACH } from '../../../../shared/protocol/physconst.js';
-import { CUSTOM_ID, isOwner, effectiveOf, roleWords } from '../../../../shared/protocol/roles.js';
+import { CUSTOM_ID, isOwner, effectiveOf, roleWords, roleName } from '../../../../shared/protocol/roles.js';
 import { DOORS, doorOf, doorWrites, durationMs, leftWords, notADoor } from '../../../../shared/protocol/access.js';
 import { actorName as actorLabel } from '../../../../shared/protocol/names.js';
 const worldComponents = () => replica.st?.entities?.['@world']?.c ?? {};
@@ -151,7 +151,7 @@ function showMembers() {
   const wc = worldComponents(), now = serverNow();
   const door = doorOf(wc);
   const rows = Object.entries(wc).filter(([k, v]) => k.startsWith('roles:') && v && typeof v === 'object')
-    .map(([k, v]) => `${actorLabel(k.slice(6))} — ${v.role}${Number.isSafeInteger(v.until) ? ` (${leftWords(v.until, now)})` : ''}`);
+    .map(([k, v]) => `${actorLabel(k.slice(6))} — ${roleName(wc, v.role)}${Number.isSafeInteger(v.until) ? ` (${leftWords(v.until, now)})` : ''}`);
   logChat('*', `who can come into "${CONFIG.world}": ${door === 'signed-in' ? 'anyone signed in' : DOORS[door]}${rows.length ? `\n${rows.join('\n')}` : '\nnobody is listed by name'}`);
 }
 

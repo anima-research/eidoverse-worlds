@@ -4,7 +4,7 @@ import { isOperator } from "./operators.ts";
 import { sessionOfRequest, accountOf } from "./auth.ts";
 import { directoryFor } from "./directory.ts";
 import { accountAgeRefusal } from "./accountage.ts";
-import { effectiveOf, isOwner, MOD_POWERS } from "../shared/protocol/roles.js";
+import { effectiveOf, isOwner, MOD_POWERS, roleName } from "../shared/protocol/roles.js";
 import { isBanned } from "../shared/protocol/authority.js";
 import { addressOf } from "./peer.ts";
 import { entryOf, doorOf as doorOfWc, listedIn, timedGrants, leftWords, ACCESS_WARN_MS } from "../shared/protocol/access.js";
@@ -194,7 +194,7 @@ export function sweepAccess(worlds: Iterable<World>, expel: Expel, now = Date.no
       if (warned.has(k)) continue;
       const closes = listedIn(wc, g.actor) && wc.access?.join === "listed";
       for (const c of w.clients) if (c.actorId === g.actor && (c.surface ?? "world") === "world")
-        try { c.ws.send(JSON.stringify({ type: "notice", text: `your ${g.role} grant in "${w.name}" ends in ${leftWords(g.until, now).replace(" left", "")}${closes ? ` — this world admits only people listed, so you'll have to leave then` : ""}` })); warned.add(k); } catch { }
+        try { c.ws.send(JSON.stringify({ type: "notice", text: `your ${roleName(wc, g.role).toLowerCase()} grant in "${w.name}" ends in ${leftWords(g.until, now).replace(" left", "")}${closes ? ` — this world admits only people listed, so you'll have to leave then` : ""}` })); warned.add(k); } catch { }
     }
     const ended = w.log.expireRoles();
     if (ended.length) console.log(`[world:${w.name}] timed grant(s) ended: ${ended.join(", ")}`);

@@ -1,7 +1,8 @@
 // rolespanels-access-test — World Settings › People & roles, painted under happy-dom with net/ui mocked (333-cm bugs a1, a2).
 //   BUN_RUNTIME_TRANSPILER_CACHE_PATH=0 bun test/client/rolespanels-access-test.ts
 // Mutations (must go red): in client/lib/ui/rolespanels.js paintAccess, send the door batch as `{ ops }`; read `dr.gen` in the warning;
-// in refreshCard, compare each field with its defaultValue even after a Save (not with what was sent).
+// in refreshCard, compare each field with its defaultValue even after a Save (not with what was sent); in holdersOf, compare
+// c[k]?.role with rid without canonRole (PL).
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { suite } from "../gate/suite.ts";
 import { pause } from "../gate/wait.ts";
@@ -107,5 +108,14 @@ for (const door of ["open", "public"]) {
   check("bot 6 …and the next log entry keeps it too, while the saved description follows the fold", field("name") === "Typed in flight" && field("text") === "a newer blurb", JSON.stringify({ name: field("name"), text: field("text") }));
   reply = { ok: true };
   card.body.remove();
+}
+// an old world's member holders count under the basic role (rolespanels.js holdersOf reads through canonRole)
+{
+  replica.st.entities["@world"].c = { "roles:u-owner": { role: "owner" }, "roles:u-old": { role: "member" }, "roles:u-new": { role: "basic" } };
+  const b = document.createElement("div"); document.body.append(b); _test.paintRoles(b);
+  const col = [...b.querySelectorAll("th")].find((th) => th.querySelector(".rp-rname")?.textContent === "Basic");
+  const n = col?.querySelector(".rp-dim")?.textContent ?? "", names = b.querySelector(".rp-holders")?.textContent ?? "";
+  check("PL a stored member holder is listed under the basic role: 2 holders, and both named", n === "2 holders" && /u-old/.test(b.textContent ?? ""), JSON.stringify({ n, names }));
+  b.remove();
 }
 S.done();

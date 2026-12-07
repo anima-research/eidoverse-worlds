@@ -20,7 +20,7 @@ import { whenBooted, bootDone } from './boot.js';
 import { warm, P_GATE } from './render/warmqueue.js';
 import { occupyCorrectionFor } from './player/occupants.js';
 import { applySeatCorrection } from '../../shared/seatcore.js';
-import { isOwner } from '../../shared/protocol/roles.js';
+import { isOwner, canonRole } from '../../shared/protocol/roles.js';
 
 /** id -> Object3D. `null` is a reservation held while the GLB downloads, so a duplicate spawn can't make two bodies. */
 export const entities = new Map();
@@ -321,7 +321,7 @@ export function applyAssetState(args) {
 /** Mirror one role record so the UI can say what someone is here. Enforcement is the server's (`your-rights`). */
 export function applyGrantState(id, rec) {
   if (!rec) { worldRoles.delete(id); bus.emit('roles', { id, role: null }); return; }
-  worldRoles.set(id, { role: rec.role ?? 'basic', gen: rec.can?.generate === true, fly: rec.can?.fly === true || Boolean(rec.fly) });
+  worldRoles.set(id, { role: canonRole(rec.role ?? 'basic'), gen: rec.can?.generate === true, fly: rec.can?.fly === true || Boolean(rec.fly) });
   bus.emit('roles', { id, ...worldRoles.get(id) });
 }
 
