@@ -55,6 +55,10 @@ const mcpl = Bun.spawn([process.execPath, "mcpl/net-server.ts"], {
   stdout: "ignore", stderr: "ignore",
 });
 
+// ended from outside (SIGTERM, a timeout), the finally below never runs: end both children here too (the gate kills the
+// process group; a run by hand had left them on their ports)
+for (const sig of ["SIGINT", "SIGTERM"] as const) process.on(sig, () => { world.kill(); mcpl.kill(); process.exit(1); });
+
 const listening = (port: number) => new Promise<boolean>((res) => {
   const s = connect(port, "127.0.0.1"); s.on("connect", () => { s.destroy(); res(true); }); s.on("error", () => res(false));
 });
@@ -217,17 +221,19 @@ try {
   walkFrom = posNow(); let at = all.length;
   rpc({ jsonrpc: "2.0", id: walkId, method: "tools/call", params: { name: "move", arguments: { to: [18, 18] } } });
   check("the walk gets under way", await came(() => walkingFrom(at), 5000) && !responses.has(walkId), JSON.stringify(responses.get(walkId)?.result ?? null));
-  // the host refreshes its start every 7 s while the turn runs; every 4 s here
-  const refresher = setInterval(() => typingFor("world:commons", "start"), 4000);
+  // the host refreshes its start every 7 s while the turn runs (typing-relay.ts), so the frames between are the relay's
+  const refresher = setInterval(() => typingFor("world:commons", "start"), 7000);
+  // a frame read late because this process was busy is not a lapse: its own event-loop lag is measured and allowed
+  let lag = 0, tickAt = Date.now(); const lagTick = setInterval(() => { const t = Date.now(); lag = Math.max(lag, t - tickAt - 100); tickAt = t; }, 100);
   const pastOverdue = walkStart + TYPING_OVERDUE_MS + 1000;
   const keptUp = await came(() => frames.some((t) => t > pastOverdue && t < (answeredAt.get(walkId) ?? Infinity)), TYPING_OVERDUE_MS + 6000);
-  clearInterval(refresher);
+  clearInterval(refresher); clearInterval(lagTick);
   // …without a lapse: the client draws the dots for 4 s after a signal (client/lib/avatar/nameplate.js), so a gap of 4 s
   // or more between two frames is a moment with no dots, even if a later start raised them again
   const past = frames.find((t) => t > pastOverdue) ?? Infinity, span = frames.filter((t) => t >= walkStart && t <= past);   // through the first frame past it
   const gap = Math.max(0, ...span.slice(1).map((t, k) => t - span[k]));
-  check("…and the host's refreshes keep the dots up past the overdue window during it, without a lapse", keptUp && gap < 4000,
-    `frames ${JSON.stringify(frames.filter((t) => t >= walkStart).map((t) => t - walkStart))}; widest gap ${gap} ms; last frame ${Math.max(...frames) - walkStart} ms after the start; the walk ${responses.has(walkId) ? `answered at ${answeredAt.get(walkId)! - walkStart} ms` : "still under way"}`);
+  check("…and the host's refreshes keep the dots up past the overdue window during it, without a lapse", keptUp && gap < 4000 + lag,
+    `frames ${JSON.stringify(frames.filter((t) => t >= walkStart).map((t) => t - walkStart))}; widest gap ${gap} ms (this process's lag ${lag} ms); last frame ${Math.max(...frames) - walkStart} ms after the start; the walk ${responses.has(walkId) ? `answered at ${answeredAt.get(walkId)! - walkStart} ms` : "still under way"}`);
   typingFor("world:commons", "stop");
   check("the walk ends", await came(() => responses.has(walkId), 30_000));
 
