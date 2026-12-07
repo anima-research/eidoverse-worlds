@@ -100,7 +100,7 @@ const MUTANTS: [string, string, string | [string, string][], string, string[]][]
   ["a higher pause holds", "protocol/authority/gate.js", "if (pb && pb.by !== holder && rankOf(st, holder) < rankOf(st, pb.by))", "if (false)", ["M8"]],
   ["pauseScripts is a way in", "protocol/authority/gate.js", "if (pause && !cap && may(st, holder, \"pauseScripts\")) { const sp = sponsorOf(w, op.id, op.comp);", "if (false) { const sp = sponsorOf(w, op.id, op.comp);", ["M8"]],
   ["warn needs a reason", "protocol/authority/moderation.js", "if (typeof a.reason !== \"string\" || !a.reason.trim()) refuse(\"shape\", \"warn {who, reason}", "if (false) refuse(\"shape\", \"warn {who, reason}", ["M9"]],
-  ["modlog merges role changes", "protocol/authority/moderation.js", "for (const o of opsQuiet(e)) if (o.id === \"@world\" && String(o.comp ?? \"\").startsWith(\"roles:\")) rows.push(", "for (const o of []) rows.push(", ["M9"]],
+  ["modlog merges role changes", "protocol/authority/moderation.js", "for (const o of opsQuiet(e)) if (o.id === \"@world\" && String(o.comp ?? \"\").startsWith(\"roles:\")) {", "for (const o of []) {", ["M9"]],
   ["modlog is for moderation powers", "protocol/authority/moderation.js", "modlog: (w, actor, a) => { const st = w.state(); if (!modHolder(st, actor) && roleOf(st, actor) !== \"owner\") refuse(", "modlog: (w, actor, a) => { const st = w.state(); if (false) refuse(", ["M9"]],
   ["guests rank by their guest role", "protocol/roles.js", "wc[`roles:${id}`].role : anon ? guestRoleOf(wc) : newcomer)?.id ?? BASE;", "wc[`roles:${id}`].role : anon ? BASE : newcomer)?.id ?? BASE;", ["M10", "R6"]],
   // member is the basic role's earlier id (R 12-06): the fold reads it as basic (fold.js foldedValue → oldroles.js canonRoles)
@@ -114,6 +114,7 @@ const MUTANTS: [string, string, string | [string, string][], string, string[]][]
   ["{roles} keeps basic once", "protocol/oldroles.js", "roles: rs.filter((r, i) => r !== \"basic\" || rs.indexOf(\"basic\") === i)", "roles: rs", ["PL11", "PL16"]],
   ["a role-defs key is a role position", "protocol/oldroles.js", ".map(([k, d]) => [one(k), d]));", ".map(([k, d]) => [k, d]));", ["PL11", "PL12"]],
   ["role-defs with member and basic: basic's entry wins", "protocol/oldroles.js", ".filter(([k]) => k !== \"member\" || !Object.hasOwn(v, \"basic\"))", ".filter(() => true)", ["PL16"]],
+  ["the moderation log reads a grant as the fold does", "protocol/authority/moderation.js", "const v = canonRoles(o.id, o.comp, o.value);", "const v = o.value;", ["PL20"]],
   ["a write naming member stores basic", "protocol/authority/gate.js", "if (op.op === \"set\" && \"value\" in op) op.value = canonRoles(op.id, op.comp, op.value);", "", ["PL11"]],
   ["a reaction's would-be value is checked as the gate will write it", "protocol/authority/checks.js", "valueCheck(s, { id, comp, value: canonRoles(id, comp, value) })", "valueCheck(s, { id, comp, value })", ["PL11"]],
   ["isRoleId: reserved ids", "protocol/roles.js", "(typeof x === \"string\" && CUSTOM_ID.test(x) && !RESERVED_IDS.has(x))", "(typeof x === \"string\" && CUSTOM_ID.test(x))", ["PL11"]],
@@ -692,6 +693,9 @@ const cases: Case[] = [
     good: (o) => JSON.stringify(o.grant) === '["basic","basic"]' && JSON.stringify(o.dr) === '[["basic","basic",2],["basic","basic",2]]'
       && JSON.stringify(o.who) === '[["basic","basic"],["basic","basic"],[{"roles":["basic","crew"]},{"roles":["basic","crew"]}],["basic","basic"],["basic","basic"]]'
       && o.defs.every(([k, b]: any) => JSON.stringify(k) === '["aa-basic","basic","crew","xguest","zz-basic"]' && b?.name === "Camper" && b?.can?.fly === true && Object.keys(b).length === 2) },
+  { id: "PL20", what: "the moderation log reads an old grant from the log as the fold does: vic's grant of member is made basic, never member", run() {
+      const r = oldWorld().call("olive", "modlog", {}); return { ok: r?.ok, vic: (r?.records ?? []).filter((x: any) => x.verb === "role" && x.who === "vic").map((x: any) => x.role) }; },
+    good: (o) => o.ok === true && JSON.stringify(o.vic) === '["basic"]' },
   { id: "PL16", what: "the fold: a value holding both member and basic keeps basic once: role-defs keeps basic's own entry, whichever comes first; {roles: [member, basic]} is {roles: [basic]}", run() {
       const a = oldWorld((t) => t.replaceAll('"aa-basic"', '"basic"')), z = oldWorld((t) => t.replaceAll('"zz-basic"', '"basic"'));
       return { a: both(a, "@world", "role-defs").map((v: any) => ("member" in v) || v.basic), z: both(z, "@world", "role-defs").map((v: any) => ("member" in v) || v.basic),

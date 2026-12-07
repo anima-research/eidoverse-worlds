@@ -1,5 +1,6 @@
 import { isIdentity } from "../fold.js";
 import * as R from "../roles.js";
+import { canonRoles } from "../oldroles.js";
 import { CTX } from "./ctx.js";
 import { refuse, said } from "./refuse.js";
 import { isE, opsQuiet } from "./storage.js";
@@ -64,7 +65,8 @@ const MOD_VERBS = {
     const rows = w.mod.map((m, i) => ({ ...m, at: i, src: "mod" }));
     const atWorld = w.touching ? w.touching("@world") : null;
     for (let k = 0, n = atWorld ? atWorld.length : w.entries.length; k < n; k++) { const i = atWorld ? atWorld[k] : k; const e = w.entries[i]; if (!isE(e) || e.kind !== "change") continue;
-      for (const o of opsQuiet(e)) if (o.id === "@world" && String(o.comp ?? "").startsWith("roles:")) rows.push({ ts: e.ts, actor: entryBy(w, e).by, verb: "role", who: o.comp.slice(6), role: o.op === "delete" ? null : o.value?.role ?? null, ...(o.value?.can ? { can: o.value.can } : {}), seq: i, src: "log" }); }
+      for (const o of opsQuiet(e)) if (o.id === "@world" && String(o.comp ?? "").startsWith("roles:")) { const v = canonRoles(o.id, o.comp, o.value);   // as the fold reads it (an old member is basic)
+        rows.push({ ts: e.ts, actor: entryBy(w, e).by, verb: "role", who: o.comp.slice(6), role: o.op === "delete" ? null : v?.role ?? null, ...(v?.can ? { can: v.can } : {}), seq: i, src: "log" }); } }
     const all = rows.filter((r) => (a.who === undefined || r.who === a.who) && r.ts < before).sort((x, y) => y.ts - x.ts || (y.at ?? y.seq) - (x.at ?? x.seq));
     let page = all.slice(0, lim);
     if (all.length > lim && all[lim].ts === all[lim - 1].ts) { const t = all[lim - 1].ts, k = page.findIndex((r) => r.ts === t); page = k > 0 ? page.slice(0, k) : all.filter((r) => r.ts === t); }
