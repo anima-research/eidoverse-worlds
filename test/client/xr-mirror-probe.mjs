@@ -11,7 +11,7 @@
 // null: xr_nullfb.js), so a screenshot can't tell the mirror's pixels from the eyes'; the pass spy is the evidence.
 // Mutations (must go red): in xrmirror.js onCanvas, drop `ct._width = cw / pr; ct._height = ch / pr;` (the canvas-sized
 // rows); in tickXRMirror, drop `xrPrefs.mirror === 'off' ||` (the off row); in xr-prefs.js, ignore ew-xr-prefs (the off
-// row); make the killswitch need 300 slow frames (the killswitch rows). Rows B (the banner): in xrmirror.js, show 'In VR'
+// row); make the killswitch need 300 slow frames, or 31 (the killswitch rows). Rows B (the banner): in xrmirror.js, show 'In VR'
 // before a session (B1), no sync at entry (B2), no xr:prefs listener (B4; B3 was folded into it, 12-07), left:40% (B5), 'In VR' over the killed
 // banner (B6), no hide at exit (B7).
 import { launchBrowser, ownedWorld, checker, iwerInit, visorShown, enterVR, noWebGL2 } from '../harness/probe-harness.mjs';
@@ -97,18 +97,21 @@ try {
     first.banner === null && third.banner === null && IN_VR.test(back[0] ?? '') && back[1] === null, J({ first: first.banner, third: third.banner, back }));
   check('mode "third" draws too, through the same canvas-sized path', third.passes >= 4 && third.seen.length > 0 && third.seen.every((s) => s === setup.canvas), JSON.stringify(third));
 
-  // THE KILLSWITCH: every frame forced over 30 ms, hold off → the mirror turns itself off and says so
+  // THE KILLSWITCH: every frame forced over 30 ms, hold off → the mirror turns itself off and says so. The hold kept the
+  // count at 0 (xrmirror.js), so the kill comes on the 30th slow tick after the release: 29 passes drawn, the 30th not
+  // (bot #453 14: the count used to run on through the held modes, so a slow host's release killed at once)
   const kill = await ev(pg, async () => {
-    const st = globalThis.__xrMirror; st.holdKill = false; globalThis.__slowMs = 45;
+    const st = globalThis.__xrMirror; globalThis.__slowMs = 45; const p0 = st.passes; st.holdKill = false;
     const t0 = performance.now();
     while (!st.killed && performance.now() - t0 < 90000) await new Promise((f) => requestAnimationFrame(f));
+    const before = st.passes - p0;
     globalThis.__slowMs = 0;
     const p = st.passes, f0 = globalThis.__perf.frameNo;
     while (globalThis.__perf.frameNo - f0 < 4 && performance.now() - t0 < 120000) await new Promise((f) => requestAnimationFrame(f));
-    return { killed: !!st.killed, after: st.passes - p, frames: globalThis.__perf.frameNo - f0, banner: document.querySelector('.xr-mirror-off')?.textContent ?? null };
+    return { killed: !!st.killed, before, after: st.passes - p, frames: globalThis.__perf.frameNo - f0, banner: document.querySelector('.xr-mirror-off')?.textContent ?? null };
   }, null, 150000);
   console.log('  · kill ', JSON.stringify(kill));
-  check('killswitch: 30 slow frames switch the mirror off for the session', kill.killed, JSON.stringify(kill));
+  check('killswitch: 30 slow frames in a row switch the mirror off for the session (29 passes drawn after the hold, then off)', kill.killed && kill.before === 29, JSON.stringify(kill));
   check('…and it stops drawing once off (no pass in the frames after)', kill.killed && kill.frames >= 4 && kill.after === 0, JSON.stringify(kill));
   check('…and says so on the desktop (banner): why the mirror stopped', /Desktop view paused/.test(kill.banner ?? '') && KILLED.test(kill.banner ?? ''), kill.banner);
   const box = await ev(pg, () => { const b = document.querySelector('.xr-mirror-off'); if (!b) return null; const r = b.getBoundingClientRect();
@@ -118,9 +121,11 @@ try {
   check('B6 …and it outranks the pref: off, first, third all keep it', killedFlip.every((t) => KILLED.test(t ?? '')), J(killedFlip));
   await ev(pg, async () => { await window.__iwerDevice.activeSession?.end(); });
   // the exit rebuild pins the headless main thread past short polls: wait on the observable
-  await pg.waitForFunction(() => !globalThis.EW?.renderer?.xr?.isPresenting && !document.querySelector('.xr-mirror-off'), null, { timeout: 90000, polling: 500 }).catch(() => {});
+  // B7 reads the page, not only the module's reference: no banner element left, the renderer off the session (bot #453 15)
+  const ended = await pg.waitForFunction(() => !globalThis.EW?.renderer?.xr?.isPresenting && !document.querySelector('.xr-mirror-off'), null, { timeout: 90000, polling: 500 }).then(() => true, () => false);
   const after = await banner();
-  check('B7 the session ended: no banner', after === null, String(after));
+  const left = await ev(pg, () => ({ els: document.querySelectorAll('.xr-mirror-off').length, presenting: !!globalThis.EW?.renderer?.xr?.isPresenting }));
+  check('B7 the session ended: no banner (none in the DOM either), not presenting', ended && after === null && left.els === 0 && !left.presenting, J({ ended, after, ...left }));
   check('no page errors', errs.length === 0, errs.slice(0, 3).join(' | '));
 } catch (e) { check('probe ran', false, e.message); }
 finally { try { await browser.close(); } catch {} try { await world.close(); } catch {} }
