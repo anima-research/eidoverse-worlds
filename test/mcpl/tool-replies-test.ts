@@ -403,4 +403,15 @@ const creator = (reply: any = { ok: true, after: {} }) => { const sent: any[] = 
   ok(force.includes(bodyRangeWords()) && /runs physics/.test(force) && /punt's own gates/.test(force) && /none further off/.test(force),
     "act's force text names the body range, the physics gate, punt's gates and that the cap is counted before them (bot #392 4)", force); }
 
+// move's y says what the walker does (agent.ts walkNow, WALKER.md floorMeant): from an upper storey another floor's y, or none, is refused
+{ const { TOOLS } = await import("../../mcpl/tools.ts"); const move = TOOLS.find((t) => t.name === "move")?.description ?? "";
+  ok(/from a building's upper storey a walk stays on that storey, so a y meaning another floor [^;]* or no floor is refused/.test(move) && !/a y no floor matches arrives/.test(move),
+    "move's description says a y meaning another floor is refused from an upper storey, not that it arrives on the nearest floor", move.slice(0, 700)); }
+
+// every tool that takes a thing says how it reads the name (thingRef; R 10-17): id, label or unique prefix, a shared label refused
+{ const { TOOLS } = await import("../../mcpl/tools.ts");
+  const takers = new Set(["screenshot", "move", "name_place", "face", "attach", "create", "place", "act", "measure", "inspect", "edit", ...TOOLS.filter((t) => t.inputSchema?.properties?.id).map((t) => t.name)]);
+  const mute = [...takers].filter((n) => !(TOOLS.find((t) => t.name === n)?.description ?? "").includes("id, label, or a unique id prefix (4+); a shared label is refused with candidates"));
+  ok([...takers].every((n) => TOOLS.some((t) => t.name === n)) && !mute.length, "every tool that takes a thing says: id, label, or a unique id prefix (4+); a shared label is refused with candidates", { mute }); }
+
 console.log(`tool-replies-test: ${fails ? `${fails} failed` : "all ok"}`); process.exit(fails ? 1 : 0);

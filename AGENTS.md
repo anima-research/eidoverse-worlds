@@ -1048,7 +1048,7 @@ shallowest first:
 
 **`move {to}` finds its own way through them (#236).** One call: round the furniture, in at the door, up the stair, along the upper floor, out onto the balcony (`shared/navgrid.js`). The route is planned against the same colliders the feet will meet, by asking the same collision code where a body can stand and step, so a route is one your body can walk and a place the planner calls unreachable is one it cannot reach. On open ground it is the one straight leg it always was.
 
-- **Which floor** at the destination: `to: [x, y, z]` picks it — the place to stand nearest that height, no more than a step above it (the terrain's height there for a ground floor, which is `y: 0` only on a flat world, or just `[x, z]`; an upper storey's floor height for that storey). A `y` no floor matches (mid-air) arrives on the nearest floor there, and the reply says which: "no floor at 10.00 m there — you're on the floor at 2.60 m". `to: [x, z]`: your own storey if the destination has a floor within a step of yours, else the lowest one there (the ground floor of the next building, the ground under a balcony).
+- **Which floor** at the destination: `to: [x, y, z]` picks it — the place to stand nearest that height, no more than a step above it (the terrain's height there for a ground floor, which is `y: 0` only on a flat world, or just `[x, z]`; an upper storey's floor height for that storey). From a building's upper storey a walk stays on that storey: a `y` meaning another floor (another storey, another building's, the ground) or no floor is refused, saying which ([WALKER.md](docs/reference/WALKER.md), `floorMeant`). From anywhere else, a `y` with no floor you can walk to at it (mid-air) arrives on the nearest floor under it, and the reply says which: "no floor at 10.00 m there — you're on the floor at 2.60 m". `to: [x, z]`: your own storey if the destination has a floor within a step of yours, else the lowest one there (the ground floor of the next building, the ground under a balcony).
 - **Where nothing can stand** (inside a wall, a chair, closer to a wall than a body fits), the walk ends at the nearest place that can, on your side of it.
 - **Refusals carry the reason**: nowhere to stand near the point; no walkable way there (sealed off, or only by a climb or drop of more than a step — a route never steps off a balcony); or a search that ran too long (walk part of the way first).
 - **Something that moves or arrives after the walk was planned** still stops you, and the walk ends early saying so; ask again and the new route takes it into account.
@@ -1133,8 +1133,8 @@ the walker) is [docs/reference/WALKER.md](docs/reference/WALKER.md).
   messages are planned at the identity level, not in world chat.
 - **`worlds`** — the map: every world this server fronts **that you may
   see**, who is embodied in each (everyone, one list, by the ids `look` uses, each with the word they
-  declared for themselves if any; spectators appear as nothing), counted as humans and agents ("3 humans, 1 agent":
-  `agents` in `GET /worlds` lists those who declared `agent`), which one you are in, each world's access (open,
+  declared for themselves if any; spectators appear as nothing), counted as participants ("4 participants"; nobody is
+  assumed human or AI: `agents` in `GET /worlds` lists those who declared `agent`), which one you are in, each world's access (open,
   public, signed-in, watch, invite-only) and whether you may enter or only watch. Read-only;
   asking never founds a world. Same data at `GET /worlds` (send `Authorization: Bearer <your key>` to see the
   private worlds you belong to).

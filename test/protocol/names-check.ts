@@ -349,9 +349,9 @@ const cases: Case[] = [
       const src = readText("server/routes.ts"); const h = src.slice(src.indexOf('u.pathname === "/worlds"'), src.indexOf('u.pathname === "/worlds"') + 2000);
       return { one: /people: present\.map\(\(c\) => \(\{ id: c\.id, \.\.\.\(c\.declares \? \{ declares: c\.declares \} : \{\}\) \}\)\)/.test(h), agents: (h.match(/agents: [^\n]*/) ?? [""])[0] }; },
     good: (o) => o.one && /^agents: present\.filter\(\(c\) => c\.declares === "agent"\)\.map\(\(c\) => c\.id\),/.test(o.agents) },
-  { id: "W2", what: "…the worlds tool shows each id with its declared word, if any: no \"(agent)\" suffix; the agents list only counts (decision table row 21)", run() {
+  { id: "W2", what: "…the worlds tool shows each id with its declared word, if any: no \"(agent)\" suffix; the agents list is not read, the count is of participants (§6a)", run() {
       const t = readText("mcpl/tools.ts"); return { suffix: /\(agent\)`/.test(t), agentsRead: (t.match(/w\.agents/g) ?? []).length, tag: /p\.declares \? `\$\{p\.id\} \(\$\{p\.declares\}\)` : p\.id/.test(t) }; },
-    good: (o) => !o.suffix && o.agentsRead === 2 && o.tag },
+    good: (o) => !o.suffix && o.agentsRead === 0 && o.tag },
   { id: "W3", what: "…the browser keeps the declared word as said (no agent boolean) and its nameplate card and chat line show that word only", run() {
       const net = readText("client/lib/net.js"), rem = readText("client/lib/player/remotes.js"), pc = readText("client/lib/avatar/platecard.js"), ch = readText("client/lib/ui/chat.js"), ix = readText("client/index.html");
       return { net: (net.match(/declares: (msg|p)\.declares \?\? null/g) ?? []).length, rem: /declares: meta\.declares \?\? null/.test(rem) && !/agent: !!meta\.agent/.test(rem),
