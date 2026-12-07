@@ -424,7 +424,8 @@ const UNSTUCK_SAID = {
   free: 'you\'re not stuck: nothing holds you here, so you stay where you are (/respawn takes you back to the world\'s arrival place)',
 };
 const seatedWords = (cmd) => `you're on a seat: get off first (X), then /${cmd}`;
-const refusedWords = (r) => (r.refused ? `the world refused: ${r.refused.reason}${r.refused.fix ? ` (${r.refused.fix})` : ''}` : 'the world didn\'t answer');
+const refusedWords = (r) => (r.refused?.mayHaveLanded ? `the world hasn't answered yet, and it may still land (${r.refused.reason})`
+  : r.refused ? `the world refused: ${r.refused.reason}${r.refused.fix ? ` (${r.refused.fix})` : ''}` : 'the world didn\'t answer');
 register('unstuck', async () => {
   if (occupiedBody()) return logChat('*', seatedWords('unstuck'));
   if (flying()) return logChat('*', 'you\'re flying, so nothing holds you: land first (F), then /unstuck');

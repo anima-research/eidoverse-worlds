@@ -113,6 +113,21 @@ try {
   const after11 = await moves();
   check('P11 with the tracker following, /respawn is ONE teleport on the record: the tracker takes the new place as its own, and sends no second', after11.length === before11 + 1, JSON.stringify({ before11, after: after11.length }));
 
+  await put(3, 0, 3); await pause('the tracker follows the body to its new place', 1500);
+  const held = await pg.evaluate(async () => {
+    const N = await import('./lib/net.js'), T = await import('./lib/thingphysics.js'), Ctl = await import('./lib/player/controller.js');
+    const ws = N.net.ws, send = ws.send.bind(ws), moves = [];
+    ws.send = (raw) => { try { const m = JSON.parse(raw); if (m.type === 'request' && m.verb === 'move') moves.push(m.args); } catch { } setTimeout(() => send(raw), 800); };
+    try {
+      const p = Ctl.myState.pos; const at = [p.x + 1, p.y, p.z];
+      const answer = T.moveTracked(at);
+      p.set(p.x + 2.5, p.y, p.z);
+      const r = await answer;
+      return { ok: !!r?.ok, moves: moves.length };
+    } finally { ws.send = send; }
+  });
+  check('P12 while /unstuck\'s move waits for its answer (held 0.8 s), the tracker sends no move of its own though the body has moved on', held.ok && held.moves === 1, JSON.stringify(held));
+
   await put(4, 0, 4);
   const refuse = { ok: false, refused: { code: 'holding', reason: 'you are holding cup', fix: 'put it down first' } };
   await pg.evaluate(async (refuse) => (await import('./lib/player/controller.js')).setRespawnHooks({ ask: async () => refuse }), refuse);
@@ -120,10 +135,11 @@ try {
   const stay = await pos();
   check('P10 a refused /respawn leaves you where you were (asked first) and gives the world\'s reason',
     Math.abs(stay.x - 4) < 0.05 && Math.abs(stay.z - 4) < 0.05 && /refused: you are holding cup \(put it down first\)/.test(r4.last), JSON.stringify({ stay, r4 }));
-  await pg.evaluate(async () => (await import('./lib/player/controller.js')).setRespawnHooks({ ask: async () => null }));
+  const late = { ok: false, refused: { code: 'timeout', reason: "the authority didn't answer 'move' in 15 s", fix: 'it may still land: look before trying again', mayHaveLanded: true } };
+  await pg.evaluate(async (late) => (await import('./lib/player/controller.js')).setRespawnHooks({ ask: async () => late }), late);
   const r6 = await say('/respawn');
   const stay2 = await pos();
-  check('P10c a /respawn nothing answered leaves you where you were, and says so', Math.abs(stay2.x - 4) < 0.05 && Math.abs(stay2.z - 4) < 0.05 && /didn.t answer/.test(r6.last), JSON.stringify({ stay2, r6 }));
+  check('P10c a /respawn whose answer timed out (net.js\'s shape: mayHaveLanded) leaves you where you were and says it may still land, not that it was refused', Math.abs(stay2.x - 4) < 0.05 && Math.abs(stay2.z - 4) < 0.05 && /may still land/.test(r6.last) && !/refused/.test(r6.last), JSON.stringify({ stay2, r6 }));
   await pg.evaluate(async (refuse) => (await import('./lib/player/controller.js')).setRespawnHooks({ ask: async () => refuse }), refuse);
   await caught();
   const stuckAt = await pos();

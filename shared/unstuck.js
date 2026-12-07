@@ -14,20 +14,21 @@ function standsFree(probe, x, y, z) {
 }
 const roomy = (room, x, y, z) => !room || room(x, y, z);
 
-function isFree(probe, pos, step, room) {
+function isFree(probe, pos, step, inside) {
   const g = standsFree(probe, pos.x, pos.y, pos.z);
-  return g !== null && g <= pos.y + 1e-6 && pos.y - g <= step + 1e-6 && roomy(room, pos.x, pos.y, pos.z);
+  return g !== null && g <= pos.y + 1e-6 && pos.y - g <= step + 1e-6 && !(inside && inside(pos.x, pos.y, pos.z));
 }
 
 /** Where to put a body that is stuck at `pos`. `probe(x, y, z)` → {x, z, ground}: what the walker's collider resolver
- *  does to a body stood there (x/z moved: a wall shoved it). `room(x, y, z)` → true when a body standing there is
- *  inside nothing solid and has room for its height. → {x, y, z, how} or null (nothing near is free: the caller offers
- *  a respawn). how 'free': not shoved, feet within `step` of the ground, room: you stay where you are, walled in or
- *  not; 'on-top': you are inside something, and this is the nearest top above you a body can stand on, no more than
- *  REACH up (the authority's one-step walk); 'nearby': the nearest free spot within a step of your height, out to the
- *  last of RINGS. */
-export function findFreeSpot(probe, pos, { step = MOVER.body.step, room = null } = {}) {
-  if (isFree(probe, pos, step, room)) return { x: pos.x, y: pos.y, z: pos.z, how: 'free' };
+ *  does to a body stood there (x/z moved: a wall shoved it). `inside(x, y, z)` → true when its feet are in something
+ *  solid; `room(x, y, z)` → true when a body could stand there: inside nothing, nothing over it within its height.
+ *  → {x, y, z, how} or null (nothing near is free: the caller offers a respawn). how 'free': as the walker has it, you
+ *  stand (not shoved, feet within `step` of the ground) and you aren't inside anything: you stay where you are, walled
+ *  in or under a low lintel alike; 'on-top': the nearest top above you a body has room on, no more than REACH up (the
+ *  authority's one-step walk); 'nearby': the nearest spot with room whose ground is within a step of your height, up
+ *  or down, out to the last of RINGS. */
+export function findFreeSpot(probe, pos, { step = MOVER.body.step, inside = null, room = null } = {}) {
+  if (isFree(probe, pos, step, inside)) return { x: pos.x, y: pos.y, z: pos.z, how: 'free' };
   for (let h = pos.y + step + SCAN; h <= pos.y + REACH; h += SCAN) {
     const top = standsFree(probe, pos.x, h, pos.z);
     if (top !== null && top > pos.y + step && top <= pos.y + REACH && roomy(room, pos.x, top, pos.z)) return { x: pos.x, y: top, z: pos.z, how: 'on-top' };
@@ -37,20 +38,21 @@ export function findFreeSpot(probe, pos, { step = MOVER.body.step, room = null }
       const a = (k / SPOKES) * Math.PI * 2;
       const x = pos.x + r * Math.cos(a), z = pos.z + r * Math.sin(a);
       const g = standsFree(probe, x, pos.y + step, z);
-      if (g !== null && g >= pos.y - step && roomy(room, x, g, z)) return { x, y: g, z, how: 'nearby' };
+      if (g !== null && g >= pos.y - step && g <= pos.y + step && roomy(room, x, g, z)) return { x, y: g, z, how: 'nearby' };
     }
   }
   return null;
 }
 
-/** The probe and room findFreeSpot needs, read from client/lib/colliders.js (the walker's own resolver, which the
- *  browser and an agent's headless body both load): `C` = {resolveColliders, bodyRoom}; `V` = THREE.Vector3; `cap` =
- *  {r, tall}, the body's capsule (shared/bodyscale.js colliderFor). → {probe, room}, ready to pass as findFreeSpot's
- *  options. The probe never moves a live body. */
+/** The probe, inside and room findFreeSpot needs, read from client/lib/colliders.js (the walker's own resolver, which
+ *  the browser and an agent's headless body both load): `C` = {resolveColliders, bodyRoom}; `V` = THREE.Vector3; `cap`
+ *  = {r, tall}, the body's capsule (shared/bodyscale.js colliderFor). → {probe, inside, room}, ready to pass as
+ *  findFreeSpot's options. The probe never moves a live body. */
 export function colliderProbes(C, V, heightAt, cap) {
   const v = new V();
   return {
     probe: (x, y, z) => { v.set(x, y, z); const ground = C.resolveColliders(v, heightAt, cap.r, cap.tall, true); return { x: v.x, z: v.z, ground }; },
+    inside: (x, y, z) => C.bodyRoom(x, y, z, cap.tall).inside,
     room: (x, y, z) => { const b = C.bodyRoom(x, y, z, cap.tall); return b.room && !b.inside; },
   };
 }

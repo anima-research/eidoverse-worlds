@@ -173,14 +173,28 @@ async function track(force = false, { noTeleport = false } = {}) {
   return moving;
 }
 /** Ask the authority to move my body (move {to}, or a teleport), as /unstuck and /respawn do, and on ok make it the
- *  tracker's own position, so the tracker sends no second move for it. A walk for a body the authority doesn't track
- *  (a world without physics, before an arrival) has nothing to ask: {ok: true, untracked: true}. */
+ *  tracker's own position, so the tracker sends no second move for it. It holds the tracker for its whole duration (no
+ *  tick sends a move meanwhile). A walk for a body the authority doesn't track (a world without physics, before an
+ *  arrival) has nothing to ask: {ok: true, untracked: true}. A reply that may still land (net.js: a timeout or a dropped
+ *  socket) is checked against where the authority has the body now (look's bodies): there, it is {ok: true, late: true};
+ *  elsewhere, the refusal stands and the tracker takes the authority's place. */
 export async function moveTracked(to, { teleport = false } = {}) {
   if (!arrived && !teleport) return { ok: true, untracked: true };
-  if (moving) await moving;
-  const r = await sendRequest('move', { to: to.map(r3), ...(teleport ? { teleport: true } : {}) });
-  if (r?.ok && arrived) { trackedAt = r.at ?? to.map(r3); stuck = null; lastTrack = performance.now(); }
-  return r;
+  while (moving) await moving;
+  const want = to.map(r3);
+  const ask = (async () => {
+    let r = await sendRequest('move', { to: want, ...(teleport ? { teleport: true } : {}) });
+    if (r?.refused?.mayHaveLanded) {
+      const seen = await rawSend('look', { limit: 1 });
+      const at = seen?.ok ? seen.bodies?.find((b) => b.id === net.you)?.at : null;
+      if (at && Math.hypot(at[0] - want[0], at[1] - want[1], at[2] - want[2]) < 0.05) r = { ok: true, at, late: true };
+      else if (at && arrived) trackedAt = at;
+    }
+    if (r?.ok && arrived) { trackedAt = r.at ?? want; stuck = null; }
+    return r;
+  })();
+  moving = ask.then(() => true, () => false).finally(() => { moving = null; lastTrack = performance.now(); });
+  return ask;
 }
 let stuck = null;
 function tickTrack(now) {

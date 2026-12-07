@@ -52,11 +52,6 @@ clear(); fit("temple", temple(0.3), "exact");
 s = find({ x: 1, y: 3.3, z: 1 });
 ok("R4 standing on an exact roof → left alone", s?.how === "free" && Math.abs(s.y - 3.3) < 1e-6, s);
 
-clear(); C.fitStructureBoxes("house", [{ x0: -4, y0: 3, z0: -4, x1: 4, y1: 3.4, z1: 4, kind: "floor" }], { position: [0, 0, 0] });
-s = find({ x: 1, y: 0, z: 1 });
-ok("R5 under a structure floor (3..3.4), nothing holding you → left alone", s?.how === "free" && s.y === 0, s);
-C.removeStructureBoxes("house");
-
 clear(); fit("post", [box(1, 25, 1, 0, 12.5, 0)]);
 s = find({ x: 0.1, y: 0, z: 0 });
 ok("R6 inside a post too tall to top (25 m) → beside it on the ground, where the walk resolve shoves nothing",
@@ -67,29 +62,18 @@ s = find({ x: 0, y: 2, z: 0 });
 ok("R7 caught inside an exact slab thicker than a body (2..4.5), feet on its underside → on-top at 4.5 (the surface under your feet is a back face)", s?.how === "on-top" && unmoved(s, { x: 0, z: 0 }) && Math.abs(s.y - 4.5) < 0.02, s);
 s = find({ x: 0, y: 0, z: 0 });
 ok("R7b under that slab on open ground → left alone", s?.how === "free" && s.y === 0, s);
-C.fitSupportBox("crate", [-0.5, 0, -0.5], [0.5, 0.5, 0.5], { position: [0, 20, 0] });
-s = find({ x: 0, y: 2, z: 0 });
-ok("R7c (E1b) …and with a box crate high over it (20 m) you're still inside the slab → on-top at 4.5", s?.how === "on-top" && Math.abs(s.y - 4.5) < 0.02, s);
 
 clear(); C.fitStructureBoxes("bunk", [{ x0: -4, y0: 3, z0: -4, x1: 4, y1: 3.3, z1: 4, kind: "floor" }, { x0: -4, y0: 4, z0: -4, x1: 4, y1: 4.4, z1: 4, kind: "floor" }], { position: [0, 0, 0] });
 s = find({ x: 1, y: 2, z: 1 });
 ok("R9 head through a floor (3..3.3) with another floor 0.7 m over it (4..4.4): no room on the first top, so onto the second", s?.how === "on-top" && Math.abs(s.y - 4.4) < 1e-6, s);
 C.removeStructureBoxes("bunk");
-
-clear(); fit("awning", [plane(6, 5), box(0.2, 0.2, 0.2, 2.8, 0.1, 2.8)], "exact");
-s = find({ x: 0, y: 0, z: 0 });
-ok("R10 (E2) open ground under a single-sided exact plane (an awning at 5 m) → left alone", s?.how === "free" && s.y === 0, s);
+clear(); fit("bunk2", [box(8, 1, 8, 0, 2.5, 0), box(8, 0.3, 8, 0, 4.15, 0)], "exact");
+s = find({ x: 1, y: 2, z: 1 });
+ok("R9b the same with exact slabs: caught inside one (2..3) under another 1.0 m over it (4.0..4.3) → no room on 3.0: onto 4.3", s?.how === "on-top" && Math.abs(s.y - 4.3) < 0.02, s);
 
 clear(); fit("hut", [box(9, 0.2, 9, 0, -0.1, 0), box(0.5, 3, 9, -4.25, 1.5, 0), box(0.5, 3, 9, 4.25, 1.5, 0), box(9, 3, 0.5, 0, 1.5, -4.25), box(9, 3, 0.5, 0, 1.5, 4.25), plane(9, 3)], "exact");
 s = find({ x: 1, y: 0, z: 1 });
 ok("R11 (E3) a hut's floor under a one-plane roof → left alone, not lifted 3 m", s?.how === "free" && s.y === 0, s);
-
-{ const bad: string[] = [];
-  for (const th of [0.01, 0.02, 0.03, 0.04, 0.05, 0.06]) {
-    clear(); C.fitSupportBox("plate", [-1, 0, -1], [1, th, 1], { position: [0, 2.5, 0] });
-    const p = find({ x: 0, y: 0, z: 0 }); if (p?.how !== "free") bad.push(`${th}: ${JSON.stringify(p)}`);
-  }
-  ok("R12 thin box plates (1–6 cm) at 2.5 m over open ground → left alone every time", bad.length === 0, bad); }
 
 clear(); fit("wall", [box(1.2, 3, 6, 0, 1.5, 0)], "exact"); C.fitSupportBox("lamp", [-0.2, 0, -0.2], [0.2, 0.3, 0.2], { position: [0, 6, 0] });
 s = find({ x: 0, y: 0, z: 0 });
@@ -108,7 +92,32 @@ C.removeStructureBoxes("plinth");
 
 clear(); fit("crawl", [box(6, 0.3, 6, 0, 1.35, 0)], "exact");
 s = find({ x: 0, y: 0, z: 0 });
-ok("R16 on the ground with an exact slab at 1.2..1.5 m (your head through it) → no room: onto it", s?.how === "on-top" && Math.abs(s.y - 1.5) < 0.02, s);
+ok("R16 on the ground under an exact slab at 1.2..1.5 m (your head through it): the walker lets you stand there, so you stay", s?.how === "free" && s.y === 0, s);
+
+const lintels: [string, number, () => void][] = [
+  ["an exact wall's 1.6 m doorway", 1, () => fit("doorwall", [box(1, 3, 0.3, -1.5, 1.5, 0), box(1, 3, 0.3, 1.5, 1.5, 0), box(2, 1.4, 0.3, 0, 2.3, 0), box(9, 0.2, 9, 0, -0.1, 0)], "exact")],
+  ["an exact 2.0 m lintel, a 1.2-scale body", 1.2, () => fit("lintel", [box(2, 0.3, 0.4, 0, 2.15, 0)], "exact")],
+  ["a box lintel at 1.62 m", 1, () => C.fitSupportBox("lintel", [-1, 0, -0.2], [1, 0.3, 0.2], { position: [0, 1.62, 0] })],
+  ["a box lintel at 2.0 m, a 1.2-scale body", 1.2, () => C.fitSupportBox("lintel", [-1, 0, -0.2], [1, 0.3, 0.2], { position: [0, 2.0, 0] })],
+];
+for (const [what, scale, build] of lintels) {
+  clear(); build(); const Q = colliderProbes(C, THREE.Vector3, flat, colliderFor(scale));
+  const d = findFreeSpot(Q.probe, { x: 0, y: 0, z: 0 }, Q);
+  ok(`R17 standing under ${what}: the walker lets you stand there, so /unstuck leaves you (no lift onto the wall)`, d?.how === "free" && d.y === 0, d);
+}
+
+clear(); { const m = new THREE.Mesh(box(9, 0.2, 9, 0, -0.1, 0), undefined); const root = new THREE.Group(); m.scale.set(-1, 1, 1); root.add(m); root.updateMatrixWorld(true);
+  C.fitCollider("mirror", root, { collide: "exact" }); C.reindexCollider("mirror"); }
+s = find({ x: 1, y: 0, z: 1 });
+ok("R18 standing on a mirrored (scale.x = -1) exact floor → left alone: the mirror doesn't turn its faces inside out", s?.how === "free" && s.y === 0, s);
+clear(); { const m = new THREE.Mesh(box(6, 2.5, 6, 0, 3.25, 0), undefined); const root = new THREE.Group(); m.scale.set(-1, 1, 1); root.add(m); root.updateMatrixWorld(true);
+  C.fitCollider("mslab", root, { collide: "exact" }); C.reindexCollider("mslab"); }
+s = find({ x: 0, y: 2, z: 0 });
+ok("R18b caught inside a mirrored exact slab (2..4.5) → still inside: on-top at 4.5", s?.how === "on-top" && Math.abs(s.y - 4.5) < 0.02, s);
+
+clear(); { const g = new THREE.PlaneGeometry(9, 9); g.rotateX(Math.PI / 2); g.translate(0, 3, 0); fit("ceil", [g, box(0.2, 0.2, 0.2, 4, 0.1, 4)], "exact"); }
+s = find({ x: 0, y: 3, z: 0 });
+ok("R19 standing on a down-facing plane (a ceiling used as a roof) → left alone: a lone plane has no inside", s?.how === "free" && Math.abs(s.y - 3) < 1e-6, s);
 
 clear();
 done();

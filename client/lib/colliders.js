@@ -28,6 +28,10 @@ function buildExact(obj) {
       if(o.isInstancedMesh){o.getMatrixAt(i,instance);transform.multiply(instance);}
       const g = o.geometry.index ? o.geometry.toNonIndexed() : o.geometry.clone();
       g.applyMatrix4(transform);
+      if (transform.determinant() < 0) {
+        const p = g.getAttribute('position');
+        for (let t = 0; t + 2 < p.count; t += 3) { const x = p.getX(t + 1), y = p.getY(t + 1), z = p.getZ(t + 1); p.setXYZ(t + 1, p.getX(t + 2), p.getY(t + 2), p.getZ(t + 2)); p.setXYZ(t + 2, x, y, z); }
+      }
       const clean = new THREE.BufferGeometry();
       clean.setAttribute('position',g.getAttribute('position'));
       geoms.push(clean);
@@ -491,9 +495,10 @@ export function raySegment(origin, dir, far, ignoreId = null) {
 
 const _brO = new THREE.Vector3(), _brRay = new THREE.Ray(), _brPost = new THREE.Box3();
 /** A body standing at (x, y, z), `tall` high, as /unstuck reads it (shared/unstuck.js colliderProbes). → {inside, room}.
- *  inside: its feet are in something solid. A box: they are within it. An exact mesh: the nearest surface below them
- *  is a triangle's back (its normal points down; three-mesh-bvh's DoubleSide raycast answers both sides at the same
- *  distance, so the distance alone can't tell). A support grid has no inside (feet under a cell's top already stand
+ *  inside: its feet are in something solid. A box: they are within it. An exact mesh: the nearest surfaces below and
+ *  above them are both triangles' backs (normals pointing down and up: three-mesh-bvh's DoubleSide raycast answers
+ *  either side at the same distance, so the distance alone can't tell; buildExact keeps a mirrored mesh's winding
+ *  outward). A mesh with no face on one side (an open-bottom wall, a lone plane) has no inside. A support grid has no inside (feet under a cell's top already stand
  *  below their ground). room: nothing over the feet within `tall`; a grid counts by the cell they stand in, never by
  *  its box. */
 export function bodyRoom(x, y, z, tall) {
@@ -514,9 +519,9 @@ export function bodyRoom(x, y, z, tall) {
     if (F.exact?.bvh) {
       _brRay.origin.copy(_brO); _brRay.direction.set(0, -1, 0);
       const below = F.exact.bvh.raycastFirst(_brRay, THREE.DoubleSide);
-      if (below?.face && below.face.normal.y < 0) inside = true;
       _brRay.direction.set(0, 1, 0);
       const above = F.exact.bvh.raycastFirst(_brRay, THREE.DoubleSide);
+      if (below?.face && below.face.normal.y < 0 && above?.face && above.face.normal.y > 0) inside = true;
       if (above && above.distance < h) room = false;
       continue;
     }

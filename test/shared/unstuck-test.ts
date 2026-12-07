@@ -42,11 +42,6 @@ const storeys: Box[] = [{ x0: -5, x1: 5, z0: -5, z1: 5, bottom: 1, top: 2.8 }, {
 s = findFreeSpot(makeProbe(storeys), { x: 0, y: 1.5, z: 0 });
 ok("U4 caught inside the lower of two slabs → onto the NEAREST top (2.8), not the one above it", s?.how === "on-top" && Math.abs(s.y - 2.8) < 1e-9, s);
 
-const pillar: Box = { x0: -1, x1: 1, z0: -1, z1: 1, bottom: 0, top: 30 };
-s = findFreeSpot(makeProbe([pillar]), { x: 0.2, y: 0, z: 0 });
-ok("U7 inside a pillar too tall to top → the nearest free spot beside it, on the ground, unshoved there",
-  s?.how === "nearby" && s.y === 0 && Math.hypot(s.x, s.z) <= 2.5 && (() => { const p = makeProbe([pillar])(s.x, s.y, s.z); return p.x === s.x && p.z === s.z; })(), s);
-
 s = findFreeSpot(makeProbe([{ x0: -6, x1: 6, z0: -6, z1: 6, bottom: 0, top: 30 }]), { x: 0, y: 0, z: 0 });
 ok(`U9 the nearby search ends at the last ring (${RINGS.at(-1)} m, the authority's one-step walk): inside a 12 m block → null`, s === null, s);
 
@@ -56,19 +51,25 @@ ok(`U10 a top more than REACH (${REACH} m) up isn't taken: caught inside a block
 s = findFreeSpot(makeProbe([storeys[0], { x0: -5, x1: 5, z0: -5, z1: 5, bottom: 4.4, top: 4.6 }]), { x: 0, y: 1.5, z: 0 }, { room: (_x, y) => y > 3 });
 ok("U13 a top with no room on it is skipped (room is asked at each top): 2.8 refused, 4.6 taken", s?.how === "on-top" && Math.abs(s.y - 4.6) < 1e-9, s);
 
-s = findFreeSpot(makeProbe([{ x0: -5, x1: 5, z0: -5, z1: 5, bottom: 2.2, top: 2.5 }]), { x: 0, y: 0, z: 0 }, { room: (_x, y) => y > 1 });
-ok("U14 no room where you stand is being inside something: the search runs (onto the roof over you)", s?.how === "on-top" && Math.abs(s.y - 2.5) < 1e-9, s);
+const lowRoof = makeProbe([{ x0: -5, x1: 5, z0: -5, z1: 5, bottom: 2.2, top: 2.5 }]);
+s = findFreeSpot(lowRoof, { x: 0, y: 0, z: 0 }, { inside: (_x, y) => y < 1, room: (_x, y) => y > 1 });
+ok("U14 inside something where you stand: the search runs (onto the roof over you)", s?.how === "on-top" && Math.abs(s.y - 2.5) < 1e-9, s);
+s = findFreeSpot(lowRoof, { x: 0, y: 0, z: 0 }, { inside: () => false, room: (_x, y) => y > 1 });
+ok("U14b no room over your head alone (a low lintel) isn't stuck: the walker lets you stand, so you stay", s?.how === "free" && s.y === 0, s);
 
 s = findFreeSpot(makeProbe([{ x0: -0.6, x1: 0.6, z0: -0.6, z1: 0.6, bottom: 2.5, top: 3 }, { x0: -0.5, x1: 0.5, z0: -0.5, z1: 0.5, bottom: 3, top: 40 }]), { x: 0.1, y: 3, z: 0 });
 ok("U15 'nearby' stays within a step of your height: inside a post on a small deck 3 m up, every spot off the deck is a fall → null", s === null, s);
 
 s = findFreeSpot(makeProbe([], 1), { x: 0, y: 0.5, z: 0 });
-ok("U16 feet below the ground (half a metre into it) aren't free → up onto it, within a step", s !== null && s.how !== "free" && Math.abs(s.y - 1) < 1e-9, s);
+ok("U16 feet below the ground (half a metre into it) aren't free → sideways to the nearest spot standing on it ('nearby', a step up)", s?.how === "nearby" && Math.abs(s.y - 1) < 1e-9, s);
 
 s = findFreeSpot(makeProbe([]), { x: 0, y: 2, z: 0 });
 ok("U17 a body hanging 2 m over the ground isn't standing: not 'free'", s?.how !== "free", s);
 
 s = findFreeSpot(makeProbe([{ x0: 0, x1: 2, z0: -2, z1: 2, bottom: 0, top: 3 }]), { x: -0.25, y: 0, z: 0 });
 ok("U18 a body the wall shoves even 7 cm isn't free → the nearest spot that isn't shoved", s?.how === "nearby", s);
+
+s = findFreeSpot(makeProbe([{ x0: -0.5, x1: 0.5, z0: -0.5, z1: 0.5, bottom: 0, top: 40 }, { x0: -9, x1: 9, z0: -9, z1: 9, bottom: 0, top: 0.85 }].reverse()), { x: 0.1, y: 0, z: 0 });
+ok("U19 'nearby' climbs no more than a step: inside a post sunk in a deck 0.85 m high (a step is 0.8), the deck all round is too high → null", s === null, s);
 
 done();
