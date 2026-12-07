@@ -82,13 +82,13 @@ console.log('A cadence bake draws every strip at the sky time and sun its cycle 
   const s = { domes, uniforms, state: { preset: 'clear' }, _envTarget: A, _envFbNode: { value: null }, _envBake: { key: `${W}x${H}|p8|c0`, scene: bakeScene, camera: new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1) } };
   const attached = sb.attachBakedDome({ _internals: { sky: s } }, { intervalMs: 1000, passTexelBudget: 16000 });
   await sb.whenBakeReady();   // the bake pipeline's warm (a stub) settles: the dome leaves 'warming'
-  // a strip: a render into a W-wide target other than A's env copy, of a scene whose quads carry the bake material;
+  // a strip: a render into a W-wide target (the back one: B, then A, in turn) of a scene whose quads carry the bake material;
   // a cycle is a run of strips on consecutive frames (the cycles are a fade of 2.5 s or more apart)
   const strips = []; let seen = 0, cycle = -1, lastF = -9;
   const record = (f) => { for (; seen < draws.length; seen++) { const d = draws[seen];
-    if (d.target?.width === W && d.target !== A && d.sc?.children?.some((m) => m.material === bakeMat)) {
+    if (d.target?.width === W && d.sc?.children?.some((m) => m.material === bakeMat)) {
       if (f > lastF + 1) cycle++; lastF = f;
-      strips.push({ cycle, f, ...d.at }); } } };
+      strips.push({ cycle, f, into: d.target === A ? 'A' : 'B', ...d.at }); } } };
   // what each strip's draw saw (read at the draw, inside any snapshot the bake put in place)
   readAtDraw = () => ({ t: uniforms.time.value.toFixed(4), sun: `${uniforms.sunDir.value.x.toFixed(5)},${uniforms.sunDir.value.y.toFixed(5)}` });
   let now = performance.now() + 2000;   // past the first cadence: the first bake starts at once
@@ -99,8 +99,9 @@ console.log('A cadence bake draws every strip at the sky time and sun its cycle 
   }
   const done = strips.filter((x) => x.cycle < 2);
   const byCycle = new Map(); for (const x of done) { if (!byCycle.has(x.cycle)) byCycle.set(x.cycle, []); byCycle.get(x.cycle).push(x); }
-  const cycles = [...byCycle.values()].map((l) => ({ strips: l.length, frames: new Set(l.map((x) => x.f)).size, times: new Set(l.map((x) => x.t)).size, suns: new Set(l.map((x) => x.sun)).size, t: l[0].t }));
-  check('(setup) the baked dome attached and its cadence drew bakes in several strips', attached === true && cycles.length === 2 && cycles.every((c) => c.strips >= 4), { attached, cycles });
+  const cycles = [...byCycle.values()].map((l) => ({ strips: l.length, frames: new Set(l.map((x) => x.f)).size, times: new Set(l.map((x) => x.t)).size, suns: new Set(l.map((x) => x.sun)).size, t: l[0].t, into: [...new Set(l.map((x) => x.into))].join() }));
+  check('(setup) the baked dome attached and its cadence drew two bakes in several strips, the first into B, the next into A',
+    attached === true && cycles.length === 2 && cycles.every((c) => c.strips >= 4) && cycles.map((c) => c.into).join(' ') === 'B A', { attached, cycles });
   check('…one strip per frame (a cycle spread across frames, so one time across strips is not one frame\'s time)', cycles.length === 2 && cycles.every((c) => c.frames === c.strips), cycles);
   check('Every strip of a cadence bake is drawn at one sky time', cycles.length === 2 && cycles.every((c) => c.times === 1), cycles);
   check('…and at one sun position, with the day running fast (the atmosphere bands)', cycles.length === 2 && cycles.every((c) => c.suns === 1), cycles);

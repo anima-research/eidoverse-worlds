@@ -9,18 +9,20 @@
 // framebudget.js is real.
 //   same      a deterministic bake material (uv-only) rendered as one quad and as bands gives byte-identical pixels,
 //             seam rows included
-//   bands     several strips, one per frame (not one draw)
-//   budgeted  bands wait their turn in the frame budget, never leave the bake target bound while a frame runs, and
+//   bands     the cost-weighted cuts (14 strips here), each strip drawn in a frame of its own
+//   budgeted  bands wait their turn in the frame budget, no frame callback finds the bake target bound, and
 //             are still byte-identical
 //   presenting  with a session up, every band renders between frames with xr off, and is byte-identical
 //   teardown  alive() going false mid-bake stops the strips and rejects as cancelled
 //   one sky   (from the old sky-bake-time-probe, owner 09-27: VR sky 'banding') every strip of a bake draws at the sky
-//             time and sun it had when the bake began, though the live ones move between strips
+//             time and sun it was called with, though the live ones move between strips. bandedBakeRender snapshots the
+//             sky after its compile and link awaits; a sky that moves during them is not covered (nothing moves it here).
 // The cadence bakes' own strips (renderBand) are sky-domes-test's rows; the real client's boot bake interception
 // (sky.js) is the owner's console line '[sky] boot bake banded: N bands over M ms' (and ?skyband=0 to compare).
 //   bun test/client/sky-banded-bake-test.mjs
 // Mutations (must go red): in bandedBakeRender, map the strip uvs one texel off (`uv.setY(j, v0 + 0.01 + …)`): same,
-// budgeted, presenting; draw with r.render directly instead of atSkySnapshot(pinSnap, …): one sky.
+// budgeted, presenting; draw with r.render directly instead of atSkySnapshot(pinSnap, …), or move the sun before the
+// snapshot: one sky; four equal strips: bands; every strip in one frame, then the frame waits: each in its own frame.
 import { raw3Page, RAW3_IMPORTMAP } from '../harness/probe-harness.mjs';
 import { suite } from '../gate/suite.ts';
 
@@ -61,11 +63,13 @@ async function run() {
   const isBand = (s) => s.children?.some((m) => m.material === mat);
   const out = { backend: renderer.backend.isWebGPUBackend ? 'webgpu' : 'webgl', total: a.length, cuts: bandCuts(W, H, PASSES, BUDGET).map((v) => Math.round(v * H)) };
 
-  // same + bands: plain strips, one per frame
-  { const B = mk(); magenta(B); let frames = 0;
+  // same + bands: plain strips, one per frame (each strip's draw records the frame it ran in)
+  { const B = mk(); magenta(B); let frames = 0; const drawnAt = []; const origRender = renderer.render;
+    renderer.render = function (s, c) { if (isBand(s)) drawnAt.push(frames); return origRender.call(this, s, c); };
     const nextFrame = () => new Promise((res) => requestAnimationFrame(() => { frames++; res(); }));
-    const n = await bandedBakeRender(renderer, scene, cam, B, { cloudPasses: PASSES, passTexelBudget: BUDGET, nextFrame });
-    out.plain = { n, frames, ...(await differ(B)) }; }
+    let n;
+    try { n = await bandedBakeRender(renderer, scene, cam, B, { cloudPasses: PASSES, passTexelBudget: BUDGET, nextFrame }); } finally { renderer.render = origRender; }
+    out.plain = { n, frames, drawnAt, ...(await differ(B)) }; }
 
   // "inside a frame callback": set by every rAF callback, cleared by a timer queued from it (timers run after the frame task)
   const origRAF = globalThis.requestAnimationFrame; let inRaf = false;
@@ -124,15 +128,18 @@ else {
   console.log('  ', JSON.stringify(r));
   const { plain, budgeted: b, presenting: p, teardown: t, oneSky: o } = r;
   check(`the page drew on the ${BACKEND} backend`, r.backend === BACKEND, r.backend);
-  check('bands: the bake was rendered as several strips, across frames', plain.n >= 4 && plain.frames >= plain.n - 1, `${plain.n} strips over ${plain.frames} frames (cuts at rows ${r.cuts.join(',')})`);
+  // the cost-weighted cuts for this size and budget (sky_bands.js; why they fall where they do: sky-bands-test)
+  check('bands: the bake is cut cost-weighted into 14 strips, rows 0,13,24,33,41,47,51,55,57,59,61,62,63,64,128',
+    plain.n === 14 && r.cuts.join(',') === '0,13,24,33,41,47,51,55,57,59,61,62,63,64,128', `${plain.n} strips, cuts at rows ${r.cuts.join(',')}`);
+  check('…and each strip is drawn in a frame of its own', plain.drawnAt.length === plain.n && new Set(plain.drawnAt).size === plain.n, `drawn in frames ${plain.drawnAt.join(',')}`);
   check('same: banded pixels are byte-identical to the one-draw bake (seam rows included)', plain.d === 0, `${plain.d} of ${r.total} bytes differ; rows ${plain.rows.join(',') || '-'}`);
   check('(setup) the budget really made bands wait', b.waits > 0, String(b.waits));
-  check('budgeted: the bake target is never left bound while a frame runs', b.boundSeen === 0, `${b.boundSeen} frames saw it bound`);
+  check('budgeted: no frame callback finds the bake target bound (sampled once per frame)', b.boundSeen === 0, `${b.boundSeen} frames saw it bound`);
   check('budgeted: byte-identical to the one-draw bake', b.n >= 4 && b.d === 0, `${b.d} bytes differ over ${b.n} strips`);
   check('presenting: every band renders between frames with xr off (never inside an XR frame)', p.calls >= 4 && p.bad === 0, `${p.bad} of ${p.calls} inside a frame or with xr on`);
   check('presenting: byte-identical to the one-draw bake', p.d === 0, `${p.d} bytes differ`);
   check('teardown mid-bake: no strip after the sky is gone, and the bake rejects as cancelled', t.drawn === 3 && /cancel/.test(t.err ?? ''), t);
-  check('one sky: every strip draws at the sky time and sun the bake began with, while the live ones move', o.n >= 4 && o.distinct.length === 1 && o.first.startsWith('10.0000|') && o.live !== '10.0000', o);
+  check('one sky: every strip draws at the sky time and sun the bake was called with (nothing moves them during its compile here), while the live ones move', o.n >= 4 && o.distinct.length === 1 && o.first === '10.0000|0.30000,0.80000' && o.live !== '10.0000', o);
   // as point-shadow-leak: three's dropped error scope is not a page error only once this page saw its WebGPU device lost (said, not swallowed)
   const DROPPED = 'Error: OperationError: Instance dropped in popErrorScope';
   const errs = R.errors.filter((e) => !(r.gpuGone && e === DROPPED));
