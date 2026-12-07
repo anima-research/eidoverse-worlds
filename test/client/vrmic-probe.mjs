@@ -94,9 +94,11 @@ try {
   check('booted: visor, IWER, the voice lane with a live connection', boot.xrbtn && !boot.fatal && boot.sfu === 'function' && !boot.absent && boot.diag?.connectionState != null, JSON.stringify(boot));
   if (!boot.xrbtn) throw new Error('boot gate failed');
   check('mic is off by default', (await mic()).micOn === false, JSON.stringify(await mic()));
-  // the privacy row's witness: any turn-on ask or 5 ms tick of mic/intent on (the end state alone misses one the voice gate drops: voicesfu.js sfuPublish)
-  // (window.relayMic is not wrapped: it is sfuMic(true), so an Allow that calls it shows in the 5 ms tick and the end
-  // state without the wrap: 10beb0846's mutant, red as wanted: true and seen 3)
+  // the privacy row's witness, three ways: a call of window.__sfuMic (the toggle's entry), a 5 ms tick of the intent or
+  // the mic on (the end state alone misses one the voice gate drops: voicesfu.js sfuPublish), and getUserMedia's count
+  // (exactly one, the Allow's own). relayMic and an imported sfuMic(true) skip the wrap: one held for a tick shows in the
+  // tick (10beb0846's mutant, red as wanted: true and seen 3); one retracted inside 5 ms with no stream yet never asked
+  // for the device, and one that asks is the second getUserMedia (bot #453 2)
   await ev(async () => { const [M, S] = await Promise.all([import('./lib/audio/micstate.js'), import('./lib/audio/voicesfu.js')]), P = window.__probe;
     P.onAsks = 0; P.onSeen = 0; { const f = window.__sfuMic; if (f) window.__sfuMic = (...a) => { P.onAsks++; return f(...a); }; }
     setInterval(() => { if (S.sfuMicWanted() || M.micOn()) P.onSeen++; }, 5); });
@@ -111,7 +113,8 @@ try {
       c?.title === 'Voice in VR?' && c.btns.join('|') === 'Allow microphone|Not now' && p.grants === 0 && p.gum === 0, JSON.stringify({ p, c })); }
   await shot('vrmic-step-voice-in-vr');
   await ev(() => document.querySelector('#vrmic [data-act=allow]').click());
-  await pg.waitForFunction(() => !!document.querySelector('#vrmic [data-act=enter]'), null, { timeout: 15000, polling: 100 }).catch(() => {});
+  // the Allow done (its card offers "Enter VR") BEFORE the witness's window opens, or the window can close before it (bot #453 11)
+  const allowDone = await pg.waitForFunction(() => !!document.querySelector('#vrmic [data-act=enter]'), null, { timeout: 15000, polling: 100 }).then(() => true, () => false);
   await tryUntil('a turn-on after the Allow shows in the witness (none should)', () => ev(() => window.__probe.onAsks + window.__probe.onSeen > 0 || null), { ms: 1000 });
   { const p = await P(); const c = await card(); const m = await mic();
     const on = await ev(() => ({ asks: window.__probe.onAsks, seen: window.__probe.onSeen }));
@@ -119,7 +122,7 @@ try {
     check('Allow: getUserMedia called exactly once', p.gum === 1, JSON.stringify(p));
     check('Allow: every track it returned is stopped', tracks.length > 0 && tracks.every((s) => s === 'ended'), JSON.stringify(tracks));
     check('Allow: the mic is still OFF (permission is not consent to speak): never asked on, never seen on',
-      p.vrmic.lastAsk?.ok === true && on.asks === 0 && on.seen === 0 && m.micOn === false && m.wanted === false && m.sfuOn === false, JSON.stringify({ m, on, lastAsk: p.vrmic.lastAsk }));
+      allowDone && p.vrmic.lastAsk?.ok === true && on.asks === 0 && on.seen === 0 && m.micOn === false && m.wanted === false && m.sfuOn === false, JSON.stringify({ allowDone, m, on, lastAsk: p.vrmic.lastAsk }));
     check('Allow: the step says so and offers "Enter VR"; the choice is remembered', /does not turn it on/.test(c?.text ?? '') && c?.btns.join('|') === 'Enter VR' && p.choice === 'allow', JSON.stringify({ c, choice: p.choice }));
     check('Allow: still no session (the prompt spent the gesture; entry waits for the fresh click)', p.grants === 0, JSON.stringify(p)); }
   await shot('vrmic-step-allowed-enter-vr');
