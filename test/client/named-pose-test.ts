@@ -319,7 +319,8 @@ async function browserOwnerPart() {
   const body = (bones: string[]) => { const scene = new THREE.Group(); for (const n of bones) { const b: any = new THREE.Bone(); b.name = n; scene.add(b); }
     const av: any = { wingsFolded: false, vrm: { scene }, dispose() {}, setUserScale() {}, setPlateY() {} }; bodies.push(av); return av; };
   mock.module(base + "avatar/avatar.js", () => ({ makeAvatar: async () => body(WING_BONES) }));
-  mock.module(base + "avatar/avatar-thumbnail.js", () => ({ contributeThumbnail() {} }));
+  const stamped: any[] = [];   // contributeThumbnail's calls: the avatar rank's stamp at a switch (avatar-perf's client rows)
+  mock.module(base + "avatar/avatar-thumbnail.js", () => ({ contributeThumbnail: (...a: any[]) => { stamped.push(a); } }));
   mock.module(base + "render/materials.js", () => ({ applyOwnBodyShadow: async () => {} }));
   let onSwitch: any = null;   // catalog.js's switch seam, as it is: one handler, mybody.js's
   const catalog = { setMyAvatarPath() {}, wireAvatarSwitch(fn: any) { onSwitch = fn; }, switchAvatar: (p: string, n: string) => onSwitch?.(p, n) };
@@ -360,6 +361,9 @@ async function browserOwnerPart() {
     await catalog.switchAvatar("fixtures/other.vrm", "other");
     const swapped = mybody.getMe(); owner = swapped;
     check(`${r.name}: a body swapped in through the switch holds it`, swapped !== first && r.rendered(swapped));
+    if (r === REGISTERED[0]) { const [name, vrm, token, o] = stamped.at(-1) ?? [];
+      check("a body switched to is stamped for the avatar rank (mybody.js contributeThumbnail): its name, its vrm, the page's key, the path it came from",
+        name === "other" && vrm === swapped.vrm && token === BENCH_CONFIG.token && o?.path === "fixtures/other.vrm", { name, vrm: vrm === swapped.vrm, token, o }); }
     bus.emit("avatar-updated", { path: "fixtures/other.vrm", name: "other", fresh: "fixtures/other.vrm?v=2" });
     for (let i = 0; i < 100 && mybody.getMe() === swapped; i++) await Promise.resolve();   // the reload's makeAvatar settles
     const refreshed = mybody.getMe(); owner = refreshed;

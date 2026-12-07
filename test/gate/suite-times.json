@@ -511,10 +511,7 @@
   "typing-mcpl": 41,
   "heightmap-readiness-browser": 14,
   "getup-browser": 50,
-  "foliage": 47,
-  "picture-race": 0.4,
-  "avatar-stamp": 0.4,
-  "rain-surface": 0.2
+  "foliage": 47
  },
  "darwin": {
   "kernel": 0.2,
@@ -1024,14 +1021,7 @@
   "store-variants": 33,
   "object-lod": 48.6,
   "seat-lifecycle": 15.9,
-  "name-snowball": 0.3,
-  "typing-mcpl": 41,
-  "heightmap-readiness-browser": 14,
-  "getup-browser": 50,
-  "foliage": 47,
-  "picture-race": 0.4,
-  "avatar-stamp": 0.4,
-  "rain-surface": 0.2
+  "name-snowball": 0.3
  },
  "win32": {
   "kernel": 0.2,
@@ -1541,13 +1531,6 @@
   "store-variants": 38,
   "object-lod": 51.4,
   "seat-lifecycle": 16.3,
-  "name-snowball": 0.5,
-  "typing-mcpl": 41,
-  "heightmap-readiness-browser": 14,
-  "getup-browser": 50,
-  "foliage": 47,
-  "picture-race": 0.4,
-  "avatar-stamp": 0.4,
-  "rain-surface": 0.2
+  "name-snowball": 0.5
  }
 }

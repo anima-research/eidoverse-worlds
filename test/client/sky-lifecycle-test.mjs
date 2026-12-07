@@ -71,7 +71,8 @@ mock.module(lib('render/loadwork.js'), () => ({ beginWork: () => ({ end() {} }) 
 mock.module(lib('render/framebudget.js'), () => ({ busy: () => false }));
 mock.module(lib('render/lightrig.js'), () => ({ setDayness() {}, releaseForeignLights() {} }));
 mock.module(lib('render/warmqueue.js'), () => ({ warm: async (_n, fn) => fn(), P_AMBIENT: 0 }));
-mock.module(lib('terrain.js'), () => ({ rainSurfaceAt: () => null }));   // sky.js reads only the rain surface from terrain (main #254)
+const rainSurfaceAt = () => null;   // sky.js reads only the rain surface from terrain (main #254); RAIN rows: it reaches the weather
+mock.module(lib('terrain.js'), () => ({ rainSurfaceAt }));
 mock.module(lib('render/autohooks.js'), () => ({ claimUnowned: () => [], releaseHook() {}, autoHooks: [], ownHook: (fn) => fn }));
 
 // ---- the interim gradient: a flag, announced as sky_interim does ---------------------------------------------------
@@ -133,10 +134,10 @@ mock.module(lib('assets.js'), () => ({
   async loadEidoModule() {
     globalThis.makeSkySystem = (args) => fakeSystem(args);   // through sky.js's setter, as sky_system's eval assigns it
     globalThis.makeSky = async (o = {}) => {
-      BAKE.builds++; BAKE.audio = o.audio;
+      BAKE.builds++; BAKE.audio = o.audio; BAKE.ground = o.groundHeightAt;
       const sys = await globalThis.makeSkySystem({ opts: {} });
       return { _internals: { sky: sys }, bakeEnv: (o) => sys.bakeEnv(o), enableReflections() {}, update() {},
-        transitionTo() {}, setWeather() {}, setTime() {}, setColors() {}, setClouds() {}, dispose() {} };
+        transitionTo() {}, setWeather() {}, setTime() {}, setColors() {}, setClouds() {}, dispose() {}, invalidateGround() { BAKE.regrounds = (BAKE.regrounds ?? 0) + 1; } };
     };
   },
 }));
@@ -186,6 +187,10 @@ try {
   await settle();
   check('(setup) the real sky arrives on the fake system: medium, baked dome attached, no gradient',
     sky.getCloudQuality() === 'medium' && !!SB.baked && !interim && !sky.skyBusy(), { q: sky.getCloudQuality(), baked: !!SB.baked, interim, log: log.slice(-4) });
+  // the rain's ground (ported from rain-splash-probe, 12-06; where it lands is support-test's R rows)
+  check('RAIN1 the weather is handed terrain.js rainSurfaceAt as its groundHeightAt (sky.js makeSky)', BAKE.ground === rainSurfaceAt, typeof BAKE.ground);
+  { const n = BAKE.regrounds ?? 0; bus.emit('ground-changed');
+    check('RAIN2 ground-changed re-bakes the splash ground (sky.js: invalidateGround)', (BAKE.regrounds ?? 0) === n + 1, { before: n, after: BAKE.regrounds }); }
 
   // ---- 1. ENTRY WHILE `high` IS PENDING -----------------------------------------------------------------------------
   // high chosen on the desktop while the sky is still arriving is only PENDING at entry. The cap takes it: the session
