@@ -1,8 +1,5 @@
-// test/stubs/texture-filter-stub.mjs — what test/client/texture-filter-test.ts injects BELOW the real client/lib/assets.js:
-// lod-loader-stub's renderer that never draws and frame conductors that run at once, with two changes to the renderer:
-// it reports a maximum anisotropy the suite sets (three's Renderer.getMaxAnisotropy: WebGPU says 16, the WebGL 2 fallback
-// says what EXT_texture_filter_anisotropic says, 0 without it), and initTexture records each texture's anisotropy AT THE
-// UPLOAD: WebGL 2 sets its sampler then, and WebGPU builds its own later, at first bind (render/anisotropy.js).
+// test/stubs/texture-filter-stub.mjs — lod-loader-stub, with a renderer whose maximum anisotropy the suite sets and whose
+// initTexture records each texture's anisotropy at the upload (test/client/texture-filter-test.ts).
 import { renderer as base } from './lod-loader-stub.mjs';
 export * from './lod-loader-stub.mjs';
 

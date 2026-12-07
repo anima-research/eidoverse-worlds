@@ -14,17 +14,15 @@ export function storedAnisotropy() {
 let booted = storedAnisotropy();
 /** The level this page's textures upload at. */
 export const anisotropy = () => booted;
-/** Saves a level for the next load. False when it is not a level or storage refused it (blocked or full). */
+/** Saves a level for the next load; anything that is not a level is ignored. */
 export function setAnisotropy(n) {
-  if (!ANISO_LEVELS.includes(+n)) return false;
-  try { localStorage.setItem(KEY, String(+n)); return true; } catch { return false; }
+  if (!ANISO_LEVELS.includes(+n)) return;
+  try { localStorage.setItem(KEY, String(+n)); } catch { /* private mode: held for the session */ }
 }
 export function __resetForTest() { booted = storedAnisotropy(); }
 /** A caller's own level, when it stated one: a finite number of at least 1. Anything else (absent, 0, NaN, a string)
  *  is not a statement, and the viewer's dial applies. */
 export const statedAnisotropy = (level) => (Number.isFinite(level) && level >= 1 ? level : null);
-/** The level a texture uploads at: the caller's when it stated one (a sprite or a data mask states 1), else the viewer's;
- *  never above what this renderer reports (three's getMaxAnisotropy: 16 on WebGPU, EXT_texture_filter_anisotropic's
- *  maximum on WebGL 2, 0 without the extension), and never below three's 1. */
+/** The caller's level, else the viewer's, within 1 and the renderer's maximum (three's getMaxAnisotropy; 0 without the extension). */
 export const textureAnisotropy = (renderer, level) =>
   Math.max(1, Math.min(statedAnisotropy(level) ?? anisotropy(), renderer.getMaxAnisotropy?.() ?? 16));

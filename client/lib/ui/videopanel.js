@@ -160,7 +160,7 @@ export function initVideoPanel() {
       'Keeps textures sharp when you see a surface at a slant, such as a long wall or a floor. It covers the textures of models and the images that come from the library. A higher level costs a little more GPU work, and the default is 4×. A change applies when you reload the page. Grass and shrubs keep their own level, and the dial does not reach pictures from an https link, the ground of the terrain, VR panels or text.',
       ANISO_LEVELS.map((v) => [v, `${v}×`]), storedAnisotropy(),
       (v, row) => {
-        if (!setAnisotropy(+v)) { row.querySelector('select').value = String(storedAnisotropy()); flashHint('texture filtering: couldn’t be saved (this browser’s site storage is blocked or full)'); return; }
+        setAnisotropy(+v);
         needsReload(row, 'textures take this level when the page loads — reload now to apply it');
         flashHint(`texture filtering: ${v}× (on reload)`);
       }));
