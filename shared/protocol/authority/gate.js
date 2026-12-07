@@ -3,6 +3,7 @@ import { cowState, applyCow, checkIJSON, isEntityId, isComponent, jcs, utf8Len, 
 import { PERSON_ID } from "../ids.js";
 import { COMPONENTS, defOf, baseOf, statusOf, canonicalName } from "../componentspec.js";
 import * as R from "../roles.js";
+import { canonRoles } from "../oldroles.js";
 const { lockWord } = R;
 import { unNegZero } from "../round.js";
 import { CTX, UP } from "./ctx.js";
@@ -71,7 +72,7 @@ function admit(w, st, who, ops) {
     const { op: word, ...rest } = raw; const op = { op: word, ...shapeOneOrRefuse(word, rest, i) };
     const fu = raw[FOLLOW_UP] === true; if (fu) fuOps.add(op);
     if ("value" in op) op.value = unNegZero(op.value);
-    if (op.op === "set" && "value" in op) op.value = R.canonRoles(op.id, op.comp, op.value);
+    if (op.op === "set" && "value" in op) op.value = canonRoles(op.id, op.comp, op.value);
     if (!CTX.forking && op.op === "set" && op.comp === "parent" && op.value && typeof op.value === "object" && !Array.isArray(op.value) && "order" in op.value) { const { order: _o, ...rest } = op.value; op.value = rest; }
     const at = `${op.id}${op.comp !== undefined ? "." + op.comp : ""}`;
     if ("value" in op) { try { checkIJSON(op.value); } catch (x) { refuse("shape", `${at}: the value isn't I-JSON (${x.code} ${x.detail})`, "finite numbers, integers within 2^53, no -0"); }

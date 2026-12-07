@@ -23,21 +23,6 @@ export const BUILTIN_IDS = Object.freeze(["basic", "builder", "moderator", "owne
 export const RENAMED_ROLES = Object.freeze({ visitor: "basic" });
 /** The refusal's words for an unknown role id that is an old name (or ""): a world's own role of that id is just its role. */
 export const renamedRole = (wc, id) => (typeof id === "string" && Object.hasOwn(RENAMED_ROLES, id) && !roleDef(wc, id) ? `; '${id}' is called ${RENAMED_ROLES[id]} now` : "");
-/** A value with `member` (the basic role's earlier id) as `basic` in every role position: the fold reads every set
- *  through this (fold.js), and so does the gate, so nothing past either sees member (PROTOCOL §7). */
-export function canonRoles(id, comp, v) {
-  if (!isObj(v)) return v;
-  const one = (r) => (r === "member" ? "basic" : r);
-  const who = (o) => { if (!isObj(o) || o.who === undefined) return o; const w = o.who;
-    if (!isObj(w) || !Array.isArray(w.roles) || !w.roles.includes("member")) return { ...o, who: one(w) };
-    const rs = w.roles.map(one); return { ...o, who: { ...w, roles: rs.filter((r, i) => r !== "basic" || rs.indexOf("basic") === i) } }; };
-  if (id === "@world" && comp === "default-role") return { ...v, ...("role" in v ? { role: one(v.role) } : {}), ...("guests" in v ? { guests: one(v.guests) } : {}) };
-  if (id === "@world" && comp.startsWith("roles:")) return "role" in v ? { ...v, role: one(v.role) } : v;
-  if (id === "@world" && comp === "role-defs") return Object.fromEntries(Object.entries(v).filter(([k]) => k !== "member" || !Object.hasOwn(v, "basic")).map(([k, d]) => [one(k), d]));
-  if (comp === "physics" || comp === "grabbable" || comp === "station") return who(v);
-  if (comp === "reactions") return Object.fromEntries(Object.entries(v).map(([k, h]) => [k, who(h)]));
-  return v;
-}
 
 const LIST = [
   ["build", "make things, and change or delete what you made; shape the ground; publish the world's blueprints", []],

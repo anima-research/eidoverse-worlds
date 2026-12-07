@@ -27,10 +27,10 @@ const ok = (cond: any, what: string, detail?: any) => { if (cond) pass++; else {
 // ---- I: the guard ----
 // every module the sim imports, from its two entries (the engine adapter and the layer beside the fold)
 const ENTRIES = ["shared/sim.js", "shared/protocol/simlayer.js"];
-// roles.js and is.js joined 12-06 (#448: the fold reads member as basic); both are pure values, nothing outside the log
+// oldroles.js and is.js joined 12-06 (#448: the fold reads member as basic); both are pure values, nothing outside the log
 const CLOSURE = [
   "shared/eidosim.js", "shared/mover.js", "shared/protocol/features.js", "shared/protocol/fold.js", "shared/protocol/hash.js",
-  "shared/protocol/is.js", "shared/protocol/provenance.js", "shared/protocol/roles.js", "shared/protocol/round.js", "shared/protocol/shapes.js", "shared/protocol/simlayer.js", "shared/rot.js", "shared/scale3.js",
+  "shared/protocol/is.js", "shared/protocol/oldroles.js", "shared/protocol/provenance.js", "shared/protocol/round.js", "shared/protocol/shapes.js", "shared/protocol/simlayer.js", "shared/rot.js", "shared/scale3.js",
   "shared/sha256.js", "shared/sim.js", "shared/simmath.js", "shared/terrainmath.js", "shared/terrainshape.js",
 ];
 const OUTSIDE = /export function set\w*(?:Loader|Fetcher|Source)\b|\bfetch\s*\(|readFileSync|readFile\s*\(|XMLHttpRequest|localStorage|indexedDB|\bimport\s*\(/;

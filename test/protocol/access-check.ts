@@ -720,17 +720,22 @@ if (runs("B5", "B12", "B16")) { const pair = crypto.generateKeyPairSync("ed25519
 // ---- B7, B14, B17 (anima-review[bot] on #260, 11-02; pure, in a process of their own with its own WORLDS_DIR) ----
 //   B7  an unloaded world's door leaves out a torn last line (no newline), as the log's reader does
 //   B14 a timed grant that has ended in a world that can't log the end (no custody) still removes its holder at the sweep
+//   B7m an unloaded world's door reads an old member (10-28 → 12-06) as the fold does: basic, with its own name and powers
 //   B17 a world is served in its own case only: on a case-insensitive filesystem "KEEP" is not "keep" (a second authority)
-if (runs("B7", "B14", "B17", "B17u")) { const P = fs.mkdtempSync(path.join(root, "pure-")), PW = path.join(P, "worlds");
+if (runs("B7", "B7m", "B14", "B17", "B17u")) { const P = fs.mkdtempSync(path.join(root, "pure-")), PW = path.join(P, "worlds");
   const line = (join) => JSON.stringify({ kind: "change", op: "set", body: { id: "@world", comp: "access", value: { join } } });
   // a world's genesis first: a directory with none is no saved world, and has no door (access.ts doorFor, F23 11-05)
   const GENESIS = JSON.stringify({ kind: "genesis", actor: "system", ts: 1, body: { dialect: "eidoverse-log", v: 4, nonce: "b7", owners: [[], []], sequencer: "ed25519:b7" } });
   fs.mkdirSync(path.join(PW, "torn"), { recursive: true }); fs.writeFileSync(path.join(PW, "torn", "world.jsonl"), `${GENESIS}\n${line("listed")}\n${line("anyone")}`);
+  const set = (comp, value) => JSON.stringify({ kind: "change", op: "set", body: { id: "@world", comp, value } });
+  fs.mkdirSync(path.join(PW, "oldrole"), { recursive: true }); fs.writeFileSync(path.join(PW, "oldrole", "world.jsonl"), [GENESIS,
+    set("role-defs", { member: { name: "Regular", can: { kick: true, mute: true } } }), set("default-role", { role: "member" }), set("roles:u-aaaaaaaaaaaaaaaaaaaa", { role: "member" })].join("\n") + "\n");
   fs.mkdirSync(path.join(PW, "keep"), { recursive: true });
   const caseless = fs.existsSync(path.join(PW, "KEEP"));
   const code = `const A = await import(${JSON.stringify(new URL("../../server/access.ts", import.meta.url).href)});
     const Wd = await import(${JSON.stringify(new URL("../../server/world.ts", import.meta.url).href)});
-    const now = Date.now(), out = { door: A.doorFor("torn")?.wc?.access?.join, sweep: {}, exists: { lower: Wd.worldExists("keep"), upper: Wd.worldExists("KEEP") } };
+    const R = await import(${JSON.stringify(new URL("../../shared/protocol/roles.js", import.meta.url).href)}); const ow = A.doorFor("oldrole")?.wc ?? {};
+    const now = Date.now(), out = { door: A.doorFor("torn")?.wc?.access?.join, old: { e: R.effectiveOf(ow, "u-aaaaaaaaaaaaaaaaaaaa"), dr: ow["default-role"], defs: Object.keys(ow["role-defs"] ?? {}) }, sweep: {}, exists: { lower: Wd.worldExists("keep"), upper: Wd.worldExists("KEEP") } };
     for (const [k, until] of [["ended", now - 1000], ["live", now + 600_000]]) {
       const wc = { access: { join: "listed" }, "roles:u-fen0000000000000000000": { role: "basic", until } };
       const c = { id: "Fen", actorId: "u-fen0000000000000000000", account: "agent:token:fen", surface: "world", ws: { send() {} } };
@@ -741,6 +746,8 @@ if (runs("B7", "B14", "B17", "B17u")) { const P = fs.mkdtempSync(path.join(root,
   let o = null; try { o = JSON.parse(r.stdout.toString().trim().split("\n").pop()); } catch {}
   const clean = r.exitCode === 0;   // (#376 review 19) judged by its exit too, not stdout alone
   ok(clean && o?.door === "listed", "B7 an unloaded world's door leaves out a torn last line (complete JSON, no newline): still listed, not anyone", o?.door ?? r.stderr.toString().slice(-300));
+  ok(clean && o?.old?.e?.role === "basic" && o.old.e.name === "Regular" && o.old.e.permissions?.includes("kick") && o.old.dr?.role === "basic" && JSON.stringify(o.old.defs) === '["basic"]',
+    "B7m an unloaded world's door reads an old member as the fold does: the grant, the newcomer role and role-defs say basic, with the world's name (Regular) and powers (kick)", o?.old ?? r.stderr.toString().slice(-300));
   ok(clean && o?.sweep?.ended?.length === 1 && /access/.test(o.sweep.ended[0]) && o?.sweep?.live?.length === 0,
     "B14 in a world that can't log a grant's end (expire-roles writes nothing), the sweep still removes whoever's timed grant has passed; a live grant stays", o?.sweep);
   if (caseless) ok(clean && o?.exists?.lower === true && o?.exists?.upper === false, "B17 on a case-insensitive filesystem a world is served in its own case only: keep exists, KEEP does not", o?.exists);

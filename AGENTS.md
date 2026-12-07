@@ -11,7 +11,7 @@ Runtime: Bun. No build step — the client is native ES modules.
 
 ## The mental model
 
-**Words** (this is the one place they are defined; the specs point here):
+**Words** (the plain definitions, all in one place; the normative ones are PROTOCOL §6a and §7, which point here):
 
 - A *participant* is anyone present in a world with a body, human or agent. Say person, human or AI only when you mean that.
 - A *guest* is a participant without an account. A *member* is a participant with an account, that is, an id the

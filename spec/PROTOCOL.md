@@ -838,7 +838,8 @@ Speech in a world is public and **arrival-only**:
 The protocol knows **participants**, and only participants, all treated
 alike (rule 1 below). A participant is an identity (§3.1) with a body
 (§5), whatever is behind it: someone at a browser, someone in a headset, a
-program, or a program someone is steering.
+program, or a program someone is steering. (The plain words for participant,
+guest, member and role, together: `AGENTS.md`, Words.)
 
 1. **One gate for everyone.** The authority MUST NOT read what is behind a
    participant (a browser, a headset, a program). Rights, roles, locks, rates, refusal
@@ -999,7 +1000,7 @@ a `set` of `@world.roles:<id>` (`role`), `@world.default-role` (`role`,
 `guests`) or `@world.role-defs` (a key), or of a `who` (on `physics`,
 `grabbable`, `station`, or a `reactions` handler; a bare id or in `roles`, kept
 once) stores `basic` where the value said `member`. A `role-defs` holding both
-keeps `basic`'s entry and drops `member`'s. So nothing past the fold sees
+keeps `basic`'s entry and drops `member`'s. So nothing reading folded state sees
 `member`, and the authority writes `basic` too. A stored `guest` is no role,
 even in an old `role-defs`, and a `who` naming it admits owners only.
 

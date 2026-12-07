@@ -33,6 +33,7 @@ const opt = (k: string) => { const i = argv.indexOf(`--${k}`); return i >= 0 ? a
 
 // [name, file under the tree, find, replace, rows]
 const MUTANTS: [string, string, string, string, string[]][] = [
+  ["the auditor compares a rerun's sets raw", "shared/protocol/scriptaudit.js", "value: op === \"set\" ? canonRoles(id, comp, value) : value", "value", ["Z1"]],
   ["a sit from anywhere", "shared/protocol/authority/use.js", "if (!inOccupyReach(from, sp, OCCUPY_REACH.lag)) refuse(", "if (false) refuse(", ["S1"]],
   ["every seat re-anchors", "shared/protocol/authority/occupants.js", "|| w.presence.occupants?.[who]?.near !== true) return null;", ") return null;", ["S2"]],
   ["the first step keeps the seat", "shared/protocol/authority/bodyverbs.js", "if (w.presence.occupants?.[actor]) clearOccupant(w, actor); }", "}", ["S3"]],
@@ -227,6 +228,15 @@ const cases: Case[] = [
             { kind: "request", actor: "olive", verb: "undo", body: {} }, { ...mk([{ op: "set", id: "l", comp: "reactions", value: 2 }], "olive", [0]), cause: 7 }], presence: {} };
           return { creator: RT.creatorOf(W2, "l", "reactions")?.by ?? null, at: AU.creatorAt(W2.entries, "l", "reactions", W2.entries.length - 1)?.rights ?? null }; })() }; },
     good: (o) => o.nw === "ok" && o.creator === "wes" && o.at === "wes" && o.hand.creator === "wes" && o.hand.at === "wes" },
+  { id: "Z1", what: "(#448) an old script that sets a who of member, rerun by the auditor: its writes compare as the gate wrote them (basic), so an honest run isn't flagged", run() {
+      const s = session(); s.call("olive", "create-world", { title: s.name });
+      s.call("olive", "create", { id: "door", model: "crate", place: { at: [0, 0] } });
+      const u = s.call("olive", "upload", { text: 'world.on("enter", (e) => { world.set("self", "grabbable", { who: "member" }); });' });
+      const ins = s.call("olive", "set", { id: "door", component: "script:greet", value: { src: u.src, scope: { ids: "self", comps: ["grabbable"] }, on: ["enter"] } });
+      s.step(); const ran = D.presenceEvent(s.w(), "enter", "u-vicvicvicvicvicvicvi");
+      const A = AU.auditScripts(s.entries(), s.w().getBlob, { run: SB.runScript });
+      return { ins: show(ins), ran: ran?.[0]?.status, stored: s.w().state().entities.door.c.grabbable?.who, flags: A.flags, reran: A.reran }; },
+    good: (o) => o.ins === "ok" && o.stored === "basic" && o.reran >= 1 && o.flags.length === 0 },
   // ---------------- A: the auditor's stand-ins ----------------
   { id: "A1", what: "(holes M3, p4) a door's enter script counts minted ids (u-…) and notes other shapes: an identity of another shape arrives (honest log) — no `rerun` flag (verified or listed as not re-runnable); a minted id arriving verifies clean", run() {
       const out: any = {};

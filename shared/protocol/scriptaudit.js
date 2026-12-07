@@ -29,6 +29,7 @@
 // Replay of the WORLD never runs code (PROTOCOL §8); this re-run is an optional audit view.
 import { fold, opsOf, cascadeOf, jcs, redactedBodies } from "./fold.js";
 import { elide, seedOf, stampMotions } from "./scriptrules.js";
+import { canonRoles } from "./oldroles.js";
 
 const isKinded = (e) => e && typeof e === "object" && typeof e.kind === "string";
 const isScriptActor = (a) => typeof a === "string" && a.startsWith("script:");
@@ -70,7 +71,7 @@ export function sponsorAt(L, id, comp, upto) {
   return null;
 }
 export function depthOf(L, seq) { let n = 0, e = L[seq], g = 0; while (isKinded(e) && isScriptActor(e.actor) && g++ < 10000) { if (e.kind === "request" && e.verb === "script") n++; e = L[e.cause]; } return n; }
-const norm = (ops) => jcs(ops.map(({ op, id, comp, value }) => ({ op, id, ...(comp !== undefined ? { comp } : {}), ...(value !== undefined ? { value } : {}) })));
+const norm = (ops) => jcs(ops.map(({ op, id, comp, value }) => ({ op, id, ...(comp !== undefined ? { comp } : {}), ...(value !== undefined ? { value: op === "set" ? canonRoles(id, comp, value) : value } : {}) })));   // a set as the gate writes it (an old member is basic)
 
 const readShape = (r) => ({ near: (r?.near ?? []).map((x) => [x.r, Array.isArray(x.ids) ? x.ids.length : x.n]), count: r?.count ?? [], names: Array.isArray(r?.names) ? r.names.length : r?.names ?? 0 });
 // Two stand-ins of different SHAPES: a minted-shaped one (u- and 20 lowercase, as the directory mints) and

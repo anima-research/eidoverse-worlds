@@ -1,7 +1,7 @@
 import { sha256 } from "./hash.js";
 import { checkRequires, featureDecision, KNOWN_FEATURES } from "./features.js";
 import { checkProvenance } from "./provenance.js";
-import { canonRoles } from "./roles.js";
+import { canonRoles } from "./oldroles.js";
 
 export const DIALECT = "eidoverse-log";
 export const VERSION = 4;

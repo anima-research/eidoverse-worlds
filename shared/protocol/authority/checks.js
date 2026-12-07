@@ -5,6 +5,7 @@ import { isEntityId, isComponent, isIdentity, REDACTED } from "../fold.js";
 import { COMPONENTS, defOf, registered, baseOf, isNamespaced, outOfRange, rangeWords, YAW_LIMIT } from "../componentspec.js";
 import { partSlot } from "../names.js";
 import * as R from "../roles.js";
+import { canonRoles } from "../oldroles.js";
 import { graphemes, cleanText } from "../../text.js";
 import { mediaTier } from "../../mediasrc.js";
 import { instanceProblem, ESSENTIAL_NAMES, LEGACY_FIELDS } from "../../particle_effects.js";
@@ -327,7 +328,7 @@ function schemaCheck(at, comp, v, { carry = false } = {}) {
 function effectCheck(s, id, act, h) {
   const c = s.entities[id]?.c ?? {}; const isObj = (x) => x && typeof x === "object" && !Array.isArray(x) && x !== REDACTED;
   const where = `reactions.${act}`;
-  const would = (comp, value) => { try { valueCheck(s, { id, comp, value: R.canonRoles(id, comp, value) }); }   // as the gate will write it
+  const would = (comp, value) => { try { valueCheck(s, { id, comp, value: canonRoles(id, comp, value) }); }   // as the gate will write it
     catch (e) { if (!(e instanceof Refusal)) throw e; refuse(e.code, `${where} would set ${id}.${comp} to something the authority refuses: ${e.reason}`, e.fix, e.didYouMean ? { didYouMean: e.didYouMean } : undefined); } };
   if (h.kind !== "set" && h.kind !== "toggle") return;
   const { comp, field } = h.kind === "toggle" ? toggleOf(h) : { comp: h.component, field: h.field };

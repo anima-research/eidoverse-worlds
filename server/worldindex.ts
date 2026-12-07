@@ -8,6 +8,7 @@ import { readLogBytes } from "./durable.ts";
 import { directoryFor } from "./directory.ts";
 import { recogniseOwner, type OldOwner, type Recognised } from "./ownerrecognise.ts";
 import { opsOf } from "../shared/protocol/fold.js";
+import { canonRoles } from "../shared/protocol/oldroles.js";
 import { WORLD_NAME_RE } from "./limits.ts";
 import { runOneShot } from "./oneshot.ts";
 
@@ -94,7 +95,7 @@ function readDoor(d: string): DoorRead | null {
       let ops: any[] = []; try { ops = opsOf(e); } catch { continue; }
       for (const o of ops) {
         if (o?.id !== "@world" || !isDoorComp(o.comp)) continue;
-        if (o.op === "set" && o.value && typeof o.value === "object") wc[o.comp] = o.value;
+        if (o.op === "set" && o.value && typeof o.value === "object") wc[o.comp] = canonRoles("@world", o.comp, o.value);   // as the fold reads it (an old member is basic)
         else if (o.op === "delete") delete wc[o.comp];
       }
     }
