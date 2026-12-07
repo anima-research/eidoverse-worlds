@@ -216,8 +216,8 @@ if (CASE) {
     rig.releaseLight('complight:edge');
     tick();
     const sr = spotRow('spot:desk');
-    const n = 512, tex = 1.5 * (2 * Math.min(3, 6) * Math.tan(0.6)) / n;
-    check('S7 the spot is tuned as a world lamp in texels: bias -0.00002, normalBias 1.5 texels at min(3 m, range), a 512 map', sr && sr.bias === -0.00002 && near(sr.normalBias, tex) && sr.map === 512, { sr, tex });
+    const n = 1024, tex = 1.5 * (2 * Math.min(3, 6) * Math.tan(0.6)) / n;
+    check('S7 the spot is tuned as a world lamp in texels: bias -0.00002, normalBias 1.5 texels at min(3 m, range), medium\'s 1024 map (shadows.spotResolution)', sr && sr.bias === -0.00002 && near(sr.normalBias, tex) && sr.map === 1024, { sr, tex });
     check('S7b ...near 0.03 (three\'s spot default 0.5 clips a lamp\'s own shade)', sr?.near === 0.03, sr);
     spotAt('spot:two', [-1, 3, -4], true);
     tick();

@@ -46,6 +46,7 @@ if (CASE) {
   Object.assign(stub.scene, { add: (...o) => world.add(...o), remove: (...o) => world.remove(...o), children: world.children, visible: true, layers: world.layers });
   const scene = stub.scene;
   const rig = await import('../../client/lib/render/lightrig.js');
+  const { settings } = await import('../../client/lib/settings.js');
   if (C.spotWorld) { rig.declareSpotCaster?.('complight:spotA'); rig.declareSpotCaster?.('complight:spotB'); }   // models.js's declaration, at the world's arrival
   const rows = [];
   const check = (name, ok, note = '') => rows.push([name, Boolean(ok), typeof note === 'string' ? note : JSON.stringify(note)]);
@@ -113,24 +114,27 @@ if (CASE) {
     const asking = () => ({ sun: sun.shadow.needsUpdate === true, points: slots.slice(0, 4).map((pl) => pl.shadow.needsUpdate === true), spots: spots.map((sl) => sl.shadow.needsUpdate === true) });
     frame(); frames(5);
     const a0 = asking();
-    check('RZ0 (setup) dial 4, a world with two casting spots, no light on: four point slots and two spot slots casting-shaped, nothing waiting to draw', spots.length === 2 && a0.points.length === 4 && !a0.points.some(Boolean) && !a0.spots.some(Boolean) && d().shadows.slots.every((s) => s.holder === null), a0);
+    check('RZ0 (setup) dial 4, a world with two casting spots, no light on: four point slots and two spot slots casting-shaped, nothing waiting to draw; the spots born at medium\'s 1024 beside a 2048 sun (their own row, not twice the lamp map)', spots.length === 2 && a0.points.length === 4 && !a0.points.some(Boolean) && !a0.spots.some(Boolean) && d().shadows.slots.every((s) => s.holder === null) && sun.shadow.mapSize.x === 2048 && spots.every((sl) => sl.shadow.mapSize.x === 1024), { a0, sun: sun.shadow.mapSize.x, spots: spots.map((sl) => sl.shadow.mapSize.x) });
     let seen = drawsSeen.slice();
     rig.setShadowRes(4096);
+    const spotsAfterSun = spots.map((sl) => sl.shadow.mapSize.x);
+    settings.set('tier', 'high');
     const a1 = asking();
-    check('RZ1 a resolution change resizes every map', sun.shadow.mapSize.x === 4096 && slots.slice(0, 4).every((pl) => pl.shadow.mapSize.x === 512) && spots.every((sl) => sl.shadow.mapSize.x === 1024), { sun: sun.shadow.mapSize.x, points: slots.slice(0, 4).map((pl) => pl.shadow.mapSize.x), spots: spots.map((sl) => sl.shadow.mapSize.x) });
+    check('RZ1 a resolution change resizes every map: the sun\'s moves the sun and the lamps and leaves the spots, tier high takes the spots to 2048', sun.shadow.mapSize.x === 4096 && slots.slice(0, 4).every((pl) => pl.shadow.mapSize.x === 512) && spotsAfterSun.every((n) => n === 1024) && spots.every((sl) => sl.shadow.mapSize.x === 2048), { sun: sun.shadow.mapSize.x, points: slots.slice(0, 4).map((pl) => pl.shadow.mapSize.x), spotsAfterSun, spots: spots.map((sl) => sl.shadow.mapSize.x) });
+    settings.set('tier', null);
     check('RZ2 a casting-shaped spot slot nobody asked is asked to redraw as its size changes', a1.spots.length === 2 && a1.spots.every(Boolean), a1);
     check('RZ3 ...and every casting point slot nobody asked', a1.points.every(Boolean), a1);
     frame();
     check('RZ4 the next frame draws each resized map once, past the budget of 2', drawsSeen.slice(0, 4).every((n, i) => n === seen[i] + 1) && !asking().spots.some(Boolean), { drawsSeen, seen });
     rig.setShadows(false); frames(3);
     const sunBefore = sunDraws; seen = drawsSeen.slice();
-    rig.setShadowRes(1024);
+    rig.setShadowRes(1024); settings.set('shadows.spotResolution', 512);
     const a2 = asking();
-    check('RZ6 with the shadows switch off a resize still asks: the sun, the point slots, the spot slots', a2.sun === true && a2.points.every(Boolean) && a2.spots.every(Boolean), a2);
+    check('RZ6 with the shadows switch off a resize still asks: the sun, the point slots, the spot slots (through their own row)', a2.sun === true && a2.points.every(Boolean) && a2.spots.every(Boolean), a2);
     frame(); frames(10);
     check('RZ7 ...each drawn once, and nothing casts while the switch is off', sunDraws === sunBefore + 1 && drawsSeen.slice(0, 4).every((n, i) => n === seen[i] + 1) && d().shadows.anyCasting === false && sun.shadow.autoUpdate === false, { sunDraws, sunBefore, drawsSeen, seen });
     seen = drawsSeen.slice(); const sunSame = sunDraws;
-    rig.setShadowRes(1024); const a3 = asking(); frames(5);
+    rig.setShadowRes(1024); settings.set('shadows.spotResolution', 512); const a3 = asking(); frames(5);
     check('RZ8 (control) setting the size it already has asks for nothing', !a3.sun && !a3.points.some(Boolean) && !a3.spots.some(Boolean) && sunDraws === sunSame && drawsSeen.every((n, i) => n === seen[i]), a3);
     // the lamp dial's own door: the same size again must not dispose a map (a recreated texture with no size change is
     // one three's observer cannot see: measured, a dispose alone gave 41 errors a second)

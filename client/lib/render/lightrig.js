@@ -83,13 +83,15 @@ for (let i = 0; i < N_SLOTS; i++) {
 }
 const N_SCAST = _spotShadowsParam === '0' ? 0 : Math.min(N_SPOT, N_SHADOWED);
 const N_SCAST_BORN = _spotShadowsParam === '1' ? N_SCAST : 0;
-const SPOT_MAP = 2 * SHADOW_MAP;
+// A spot's map size is its own registry row, not the sun's: Godot 4.5's default positional shadow atlas (4096, quadrant
+// subdivisions 4/4/16/64) gives its largest cells 1024, which is the medium tier here (lead, 12-07).
+const spotRes = () => settings.get('shadows.spotResolution');
 const spotSlots = [];
 for (let i = 0; i < N_SPOT; i++) {
   const sl = new THREE.SpotLight(0xffffff, 0, 10, Math.PI / 4, 0, 1.7);
   sl.name = `spot${i}`;
   sl.castShadow = false;
-  if (i < N_SCAST) sl.shadow.mapSize.set(SPOT_MAP, SPOT_MAP);
+  if (i < N_SCAST) sl.shadow.mapSize.set(spotRes(), spotRes());
   if (i < N_SCAST_BORN) shapeSpotCaster(sl);
   rigGroup.add(sl); rigGroup.add(sl.target);
   spotSlots.push(sl);
@@ -225,16 +227,15 @@ applyShadowPref(shadowsOn());
 settings.subscribe('shadows.enabled', setShadows);
 export const shadowRes = () => settings.get('shadows.sunResolution');
 const lampMapFor = (n) => Math.round(SHADOW_MAP * (n / 2048));
-const sizeSpotMaps = (n) => { const m = 2 * lampMapFor(n); for (let i = 0; i < N_SCAST; i++) sizeShadowMap(spotSlots[i], m); };
+const sizeSpotMaps = (m) => { for (let i = 0; i < N_SCAST; i++) sizeShadowMap(spotSlots[i], m); };
 export function setShadowRes(n) {
   sizeShadowMap(sun, n);
-  sizeSpotMaps(n);
   if (slots[SHADOW_SLOT] && slots[SHADOW_SLOT].shadow.mapSize.x !== lampMapFor(n)) setLampShadow({ map: lampMapFor(n) });
 }
 sun.shadow.mapSize.set(shadowRes(), shadowRes());
 if (lampMapFor(shadowRes()) !== SHADOW_MAP) setLampShadow({ map: lampMapFor(shadowRes()) });
-sizeSpotMaps(shadowRes());
 settings.subscribe('shadows.sunResolution', setShadowRes);
+settings.subscribe('shadows.spotResolution', sizeSpotMaps);
 const CSM_N = Math.min(4, Math.max(0, +CONFIG.params.get('csm') || 0));
 let csm = null;
 const CSM_FAR = +CONFIG.params.get('csmfar') || 150;
@@ -596,7 +597,7 @@ function writeSpots() {
 }
 // three's spot shadow camera covers the cone (fov = 2 angle * focus): a texel at distance d spans about 2 d tan(angle) / n.
 function tuneSpot(sl) {
-  const n = sl.shadow.mapSize.x || SPOT_MAP;
+  const n = sl.shadow.mapSize.x || spotRes();
   sl.shadow.bias = WORLD_DEPTH_BIAS;
   sl.shadow.normalBias = WORLD_BIAS_TEXELS * (2 * Math.min(WORLD_BIAS_DIST, sl.distance || 10) * Math.tan(Math.min(sl.angle, 1.5))) / n;
 }
