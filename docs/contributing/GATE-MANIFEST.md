@@ -601,6 +601,7 @@ doesn't pay for its time (nissa, 2026-12-02).
 | shadow-fade-mutants | main | `test/client/shadow-fade-test.mjs --mutants` | bun | ? | 300 s |
 | warm-release | main | `test/client/warm-release-test.mjs` | bun | ? | 300 s |
 | lamp-slot-policy | main | `test/client/lamp-slot-policy-test.mjs` | bun | 0.5 s | 180 s |
+| caster-rank | main | `test/client/caster-rank-test.mjs` | bun | ? | 300 s |
 | light-pool | main | `test/client/light-pool-test.mjs` | bun | ? | 300 s |
 | casting-slot | main | `test/client/casting-slot-test.mjs` | bun | ? | 300 s |
 | lamp-skin | main | `test/client/lamp-skin-test.mjs` | bun | 0.3 s | 180 s |

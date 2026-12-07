@@ -135,8 +135,10 @@ sun.shadow.mapSize.set(shadowRes(), shadowRes());
 if (lampMapFor(shadowRes()) !== SHADOW_MAP) setLampShadow({ map: lampMapFor(shadowRes()) });
 const CSM_N = Math.min(4, Math.max(0, +CONFIG.params.get('csm') || 0));
 let csm = null;
+const CSM_FAR = +CONFIG.params.get('csmfar') || 150;
+const CSM_MARGIN = 100;
 if (CSM_N >= 2) {
-  csm = new CSMShadowNode(sun, { cascades: CSM_N, maxFar: +CONFIG.params.get('csmfar') || 150, mode: CONFIG.params.get('csmmode') || 'practical', lightMargin: 100 });
+  csm = new CSMShadowNode(sun, { cascades: CSM_N, maxFar: CSM_FAR, mode: CONFIG.params.get('csmmode') || 'practical', lightMargin: CSM_MARGIN });
   sun.shadow.shadowNode = csm;
   addEventListener('resize', () => { if (csm.camera) csm.updateFrustums(); });   // no camera until the first compiled frame (CSMShadowNode._init): a resize before that would throw
 }
@@ -181,6 +183,13 @@ export function releaseOwner(owner) {
 }
 export const isCasting = (key) => (requests.get(key)?.slot ?? -1) >= 0;
 
+
+function emitterGlow(m) {
+  const glow = (m?.emissiveIntensity ?? 1) * Math.max(m?.emissive?.r ?? 0, m?.emissive?.g ?? 0, m?.emissive?.b ?? 0);
+  if ((!m?.emissiveMap && glow > 0.5) || (m?.emissiveMap && (m?.emissiveIntensity ?? 1) > 1)) return Math.max(glow, m?.emissiveIntensity ?? 1);
+  return 0;
+}
+
 /** Request a light at each emissive mesh's centre (<=2 per object). `opts.shadows` claims the ONE casting slot and
  *  defaults to FALSE: only avatar.js passes true.
  *  @returns {{key:string, intensity:number}[]} the requests made (a caller animating a lamp needs both). */
@@ -189,14 +198,8 @@ export function attachLamps(root, owner, { shadows = false } = {}) {
   const emissive = [];
   root.traverse((o) => {
     if (!o.isMesh) return;
-    const m = o.material;
-    const glow = (m?.emissiveIntensity ?? 1) *
-      Math.max(m?.emissive?.r ?? 0, m?.emissive?.g ?? 0, m?.emissive?.b ?? 0);
-    // an emitter, not MToon's unlit trick (emissive ≈ white + a map at strength 1): a flat emissive colour with no
-    // map, or a map driven above strength 1
-    if ((!m?.emissiveMap && glow > 0.5) || (m?.emissiveMap && (m?.emissiveIntensity ?? 1) > 1)) {
-      emissive.push({ mesh: o, glow: Math.max(glow, m?.emissiveIntensity ?? 1) });
-    }
+    const glow = emitterGlow(o.material);
+    if (glow > 0) emissive.push({ mesh: o, glow });
   });
   emissive.slice(0, 2).forEach(({ mesh, glow }, i) => {
     mesh.geometry.computeBoundingSphere();
@@ -399,6 +402,7 @@ function updateShadow() {
   cam.updateProjectionMatrix();
 }
 
+
 const casters = new Map();
 export const CASTER_CHOICES = [6, 12, 24, 48, 96];
 let casterCeiling = (() => { try { const v = +localStorage.getItem('ew-shadow-casters'); return CASTER_CHOICES.includes(v) ? v : 24; } catch { return 24; } })();
@@ -407,10 +411,27 @@ export const getCasterCeiling = () => casterCeiling;
 export function setCasterCeiling(k) { if (!CASTER_CHOICES.includes(+k)) return; casterCeiling = +k; casterBudget = casterCeiling; try { localStorage.setItem('ew-shadow-casters', String(k)); } catch { } }
 let lastCasterPass = 0;
 
+const SIZELESS_RADIUS = 0.05;
+const _bRel = new THREE.Matrix4(), _bS = new THREE.Sphere();
+function localBounds(obj, meshes) {
+  obj.updateWorldMatrix(false, true);
+  const all = new THREE.Sphere();
+  for (const m of meshes) {
+    let s;
+    if (m.isInstancedMesh) { if (!m.boundingSphere) m.computeBoundingSphere(); s = m.boundingSphere; }
+    else if (m.geometry) { if (!m.geometry.boundingSphere) m.geometry.computeBoundingSphere(); s = m.geometry.boundingSphere; }
+    if (!s || s.isEmpty() || !Number.isFinite(s.radius)) continue;
+    if (m === obj) _bRel.identity();
+    else { _bRel.copy(m.matrix); for (let p = m.parent; p && p !== obj; p = p.parent) _bRel.premultiply(p.matrix); }
+    all.union(_bS.copy(s).applyMatrix4(_bRel));
+  }
+  return all.isEmpty() ? { centre: null, radius: SIZELESS_RADIUS } : { centre: all.center.clone(), radius: all.radius };
+}
+
 export function registerCaster(id, obj) {
   const meshes = [];
   obj.traverse((o) => { if (o.isMesh) { o.castShadow = false; meshes.push(o); } });
-  casters.set(id, { id, obj, meshes, casting: false, warm: 'none', released: false, fade: 0 });
+  casters.set(id, { id, obj, meshes, casting: false, warm: 'none', released: false, fade: 0, ...localBounds(obj, meshes) });
 }
 export function releaseCaster(id) {
   const c = casters.get(id);
@@ -456,15 +477,48 @@ function stepFades(now) {
 }
 export const fadingCount = () => fading.size;
 
+const _at = new THREE.Vector3();
+function placeOf(c) {
+  c.obj.updateWorldMatrix(true, false);
+  const mw = c.obj.matrixWorld;
+  if (c.centre) _at.copy(c.centre).applyMatrix4(mw); else _at.setFromMatrixPosition(mw);
+  return c.radius * mw.getMaxScaleOnAxis();
+}
+function inShadowReach(at, r, eye) {
+  _rel.copy(at).sub(eye);
+  if (csm) { if (_rel.length() - r <= CSM_FAR + CSM_MARGIN) return true; }
+  else if (Math.abs(_rel.dot(_sx)) - r <= SHADOW_HALF && Math.abs(_rel.dot(_sy)) - r <= SHADOW_HALF && Math.abs(_rel.dot(_sz)) - r <= SHADOW_DEPTH) return true;
+  const pl = slots[SHADOW_SLOT];
+  return Boolean(pl && pl.intensity > 0 && castsNow(pl) && at.distanceTo(pl.position) - r <= (pl.distance || Infinity));
+}
+const GLOW_BODY_MARGIN = 0.03;
+// three draws a caster's depth without its opacity (only map.a against alphaTest), so a blended pane would stamp a solid
+// shadow; a cut-out casts, as in Godot's casts_shadows.
+const OPAQUE_UNIFORM = 0.99;
+const materialCasts = (m) => !m || (!(m.transmission > 0) && !m.transmissionNode?.isNode
+  && !(m.transparent && !(m.alphaTest > 0) && !m.alphaHash && (m.opacity ?? 1) < OPAQUE_UNIFORM));
+const surfaceCasts = (m) => (Array.isArray(m.material) ? m.material.some(materialCasts) : materialCasts(m.material));
+const isGlowBody = (c) => c.meshes.length > 0 && c.meshes.every((m) => emitterGlow(m.material) > 0);
+const _lightAt = [];
 function casterPass() {
+  const eye = camera.getWorldPosition(_cw);
+  let nLights = 0;
+  for (const q of requests.values()) worldPosOf(q, _lightAt[nLights++] ??= new THREE.Vector3());
+  const holdsALight = (at, r) => { for (let i = 0; i < nLights; i++) if (_lightAt[i].distanceTo(at) <= r + GLOW_BODY_MARGIN) return true; return false; };
   const ranked = [...casters.values()]
-    .map((c) => ({ c, d: c.obj.getWorldPosition(_p).distanceToSquared(camera.getWorldPosition(_cw)) }))
-    .sort((a, b) => a.d - b.d);
+    .map((c) => {
+      const r = placeOf(c);
+      if (nLights && holdsALight(_at, r) && isGlowBody(c)) return { c, s: -1 };
+      if (!c.meshes.some(surfaceCasts)) return { c, s: -1 };
+      return { c, s: inShadowReach(_at, r, eye) ? (r * r) / Math.max(1e-4, _at.distanceToSquared(eye)) : 0 };
+    })
+    .sort((a, b) => b.s - a.s);
   let enables = 0;
-  const edge = casterBudget === 0 ? -1 : ranked.length >= casterBudget ? ranked[casterBudget - 1].d * 1.5625 : Infinity;
+  const edge = casterBudget === 0 ? Infinity : ranked.length >= casterBudget ? ranked[casterBudget - 1].s / 1.5625 : 0;
   for (let i = 0; i < ranked.length; i++) {
-    const { c, d } = ranked[i];
-    const want = i < casterBudget || (c.casting && d <= edge && i < casterBudget + 4);
+    const { c, s } = ranked[i];
+    const want = s >= 0 && (i < casterBudget || (c.casting && s >= edge && i < casterBudget + 4));
+    if (want && c.casting) { for (const m of c.meshes) { const k = surfaceCasts(m); if (m.castShadow !== k) m.castShadow = k; } continue; }
     if (want === c.casting) continue;
     if (!want) {
       c.casting = false;
@@ -483,7 +537,7 @@ function casterPass() {
     enables++;
     c.casting = true;
     writeFade(c);
-    for (const m of c.meshes) m.castShadow = true;
+    for (const m of c.meshes) m.castShadow = surfaceCasts(m);
     beginFade(c);
   }
 }
