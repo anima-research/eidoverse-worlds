@@ -46,7 +46,7 @@ export const SETTINGS = {
     hint: 'This sets how finely the sky is drawn, and high costs more than balanced. Reload the page to see the change.' },
   'sky.clouds': { type: 'enum', values: ['off', 'low', 'medium', 'high'], tiers: { low: 'low', medium: 'medium', high: 'medium', ultra: 'high' },
     was: 'ew-cloud-quality', wasMap: { off: 'off', low: 'low', medium: 'medium', high: 'high', live: 'high' }, label: 'clouds',
-    hint: 'This sets how the clouds are drawn. High draws them live in every frame and costs the most, medium and low redraw them every few seconds, and off draws no clouds at all. The picture may freeze for a few seconds the first time you use a setting.' },
+    hint: 'This sets how the clouds are drawn. High draws them live in every frame and costs the most, medium and low redraw them about every ten seconds, and off draws no clouds at all. The picture may freeze for a few seconds the first time you use a setting.' },
   'grass.density': { type: 'enum', values: ['off', 'low', 'medium', 'full'], tiers: { low: 'low', medium: 'full', high: 'full', ultra: 'full' },
     was: 'ew-grass-quality', label: 'grass',
     hint: 'This sets how much of the world’s grass is drawn. When the frame rate drops, the engine may also thin the grass, and the field then draws whichever amount is lower.' },
@@ -83,13 +83,13 @@ function readOldKeys(store) {
 function parse(raw) {
   try { return JSON.parse(raw); } catch { return null; }
 }
-const ours = (doc) => doc?.v === 1 && doc.set && typeof doc.set === 'object';
+const ours = (doc) => doc?.v === 1 && doc.set && typeof doc.set === 'object' && !Array.isArray(doc.set);
 
 function load(store) {
   const raw = storeGet(store, KEY);
   const doc = raw == null ? null : parse(raw);
   if (ours(doc)) return doc;
-  if (doc?.v != null && doc.v !== 1) return { v: doc.v, set: {}, foreign: true };
+  if (doc?.v != null && doc.v !== 1) return { v: doc.v, set: {} };
   const fresh = { v: 1, set: readOldKeys(store) };
   storePut(store, KEY, JSON.stringify(fresh));
   return fresh;
@@ -128,12 +128,12 @@ export function makeSettings({ store = null, conditions = {} } = {}) {
   };
   const booted = {};
   for (const [id, r] of Object.entries(SETTINGS)) if (r.reload) booted[id] = get(id);
-  const seen = (id) => `${id in set ? 'viewer' : 'tier'}:${effective(id)}`;
+  const seen = (id) => `${id in set ? 'viewer' : 'tier'}:${effective(id)}:${effective(id) !== get(id)}`;
   for (const id of Object.keys(SETTINGS)) last[id] = seen(id);
 
   const save = (id) => {
-    if (doc.foreign) return;
     const now = parse(storeGet(store, KEY));
+    if (now?.v != null && now.v !== 1) return;
     const out = ours(now) ? now : { v: 1, set: {} };
     if (id in set) out.set[id] = set[id]; else delete out.set[id];
     storePut(store, KEY, JSON.stringify(out));
@@ -160,7 +160,6 @@ export function makeSettings({ store = null, conditions = {} } = {}) {
       if (v == null) delete set[id];
       else if (validFor(r, v)) set[id] = v;
       else return false;
-      delete shedBy[id];
       if (id === 'tier') {
         for (const k of Object.keys(shedBy)) delete shedBy[k];
         tier = resolveTier();

@@ -155,7 +155,8 @@ console.log('VIDEO — every row is the registry\'s (client/lib/settings.js); th
 
   console.log('VIDEO — render scale: auto is plain (the governor moves the pixel ratio outside the registry); a choice is stored as a number');
   const scale = sel('render scale');
-  check('auto is first, and claims no "now" it cannot know', scale.options[0]?.value === 'auto' && scale.options[0]?.text === 'auto' && scale.value === 'auto', scale.options[0]?.text);
+  check('auto is first, and claims no "now" it cannot know: render scale and clouds (the shader limit and the VR cap move them outside the registry) say plain auto',
+    scale.options[0]?.value === 'auto' && scale.options[0]?.text === 'auto' && scale.value === 'auto' && sel('clouds').options[0]?.text === 'auto', [scale.options[0]?.text, sel('clouds').options[0]?.text]);
   scale.value = '0.7'; fire(scale, 'change');
   check('choosing 70% stores render.scale = 0.7', settings.get('render.scale') === 0.7 && stored()['render.scale'] === 0.7, JSON.stringify(stored()));
   check('the hint bar repaints "render scale: 70%"', ui.el.hint.innerHTML.includes('render scale: 70%'), ui.el.hint.innerHTML);
@@ -199,13 +200,12 @@ console.log('VIDEO — every row is the registry\'s (client/lib/settings.js); th
   { const models = sel('model detail');
     stub.lod.askable = true;
     models.value = 'eco'; fire(models, 'change');
-    check('model detail where reduced tiers can be asked: the hint carries no note', ui.el.hint.innerHTML.includes('model detail: eco (reduce sooner)') && !ui.el.hint.innerHTML.includes('cannot be asked'), ui.el.hint.innerHTML);
+    check('model detail where reduced tiers can be asked: the hint carries no note', ui.el.hint.innerHTML.includes('model detail: eco (reduce sooner)') && !ui.el.hint.innerHTML.includes('be asked'), ui.el.hint.innerHTML);
     stub.lod.askable = false;
     models.value = 'full'; fire(models, 'change');
-    check('…and where none can be asked from this browser (lodNegotiable), the hint says so', ui.el.hint.innerHTML.includes('model detail: full detail — reduced tiers cannot be asked'), ui.el.hint.innerHTML);
+    check('…and where none can be asked yet (lodNegotiable false), the hint says so', ui.el.hint.innerHTML.includes('model detail: full detail — reduced tiers can’t be asked here yet'), ui.el.hint.innerHTML);
     stub.lod.askable = true;
     models.value = 'auto'; fire(models, 'change'); }
-  check('clouds auto is plain too (the shader limit and the VR cap move clouds outside the registry)', clouds.options[0]?.text === 'auto', clouds.options[0]?.text);
   const capNote = row(clouds).nextElementSibling as HTMLElement;
   for (const inXR of [false, true]) for (const capped of [false, true]) {
     bus.emit('xr:state', inXR); bus.emit('cloud-cap', capped ? { from: 'high', to: 'medium' } : null);

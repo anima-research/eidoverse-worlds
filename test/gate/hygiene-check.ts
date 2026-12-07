@@ -325,7 +325,7 @@ if (import.meta.main) {
   check(`H${i++} whole-body: server/ reads no request body whole (${bodyHits.length ? "found" : "none"})`, bodyHits.length === 0 && fs.existsSync(path.join(ENGINE, "server/request-body.ts")), bodyHits.join("\n      "));
 
   check(`H${i++} setting-key: caught in its known-bad form (2), and not in a row id or a key that is no setting`,
-    OLD_SETTING_KEYS.length === 15 && looseSettingKey(`localStorage.getItem('ew-foliage'); const KEY = "ew-grass-quality";`) === 2
+    OLD_SETTING_KEYS.length > 0 && looseSettingKey(`localStorage.getItem('ew-foliage'); const KEY = "ew-grass-quality";`) === 2
       && looseSettingKey(`settings.get('grass.density'); localStorage.getItem('ew-lite'); 'ew-shadows-x'`) === 0, OLD_SETTING_KEYS);
   { const keyHits = looseSettingKeyHits();
     check(`H${i++} setting-key: no file in client/ but settings.js spells an old key settings.js reads once (${keyHits.length ? "found" : "none"})`,

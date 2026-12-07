@@ -51,7 +51,7 @@ const SHOW = {
 };
 const RELOAD_PARAM = { 'render.backend': '?webgl=1 or ?webgpu=1', 'render.msaa': '?msaa=' };
 const NOTE = {
-  'models.detail': () => (lodNegotiable('eidoverse/assets/models/any.glb') ? '' : 'reduced tiers cannot be asked from this browser; everything stays full detail'),
+  'models.detail': () => (lodNegotiable('eidoverse/assets/models/any.glb') ? '' : 'reduced tiers can’t be asked here yet, so everything stays full detail'),
 };
 const show = (id, v) => (SHOW[id] ?? String)(v);
 const shownRows = () => Object.entries(SETTINGS).filter(([, r]) => !r.hidden);

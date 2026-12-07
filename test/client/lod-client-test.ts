@@ -480,33 +480,6 @@ console.log('\n  entry points — the governor lever and the dial callback\n');
 {
   const G: any = await import('../../client/lib/render/governor.js');   // real, over the same stub cone: every lever below "lod" answers "nothing to shed"
   dial('auto');
-  spawnAt('gov', 25); await settle();                          // inside the auto edge (39m) — full
-  drain();
-  check('gov (25m) joined full under "auto"', obj('gov')?.userData.tierAsked === 'full');
-  const toastsBefore = stub.toasts.length;
-  const hist = () => G.governorDebug().history as string[];
-  let windows = 0;
-  while (!hist().some((h) => h.startsWith('− lod')) && windows++ < 4) for (let i = 0; i < 4; i++) G.governPerformance(12);
-  check('slow seconds with nothing else to shed: the ladder reaches "lod" — the session dial sheds, and a status chip says so (no toast)',
-    lodShed() && hist().some((h) => h.startsWith('− lod')) && stub.chips.has('quality-reduced')
-      && stub.chips.get('quality-reduced').level === 'attn' && stub.toasts.length === toastsBefore,
-    JSON.stringify({ shed: lodShed(), hist: hist().slice(-3), chips: [...stub.chips.keys()], toasts: stub.toasts.slice(-1) }));
-  M.residencySweep(); await settle(); drain();   // drained: the governor's grace holds while a promote tail is pending
-  check('…and it CROSSES into the realizer: gov (25m > the halved 19.5m edge) re-tiers to lod on the next beat',
-    obj('gov')?.userData.tierAsked === 'lod' && obj('gov')?.userData.tier === 'lod', JSON.stringify(obj('gov')?.userData));
-  windows = 0;
-  while (lodShed() && windows++ < 4) for (let i = 0; i < 6; i++) G.governPerformance(60);
-  check('smooth seconds: "lod" restores SILENTLY — the dial is off, no toast, and the chip goes with it',
-    !lodShed() && hist().some((h) => h.startsWith('+ lod')) && stub.toasts.length === toastsBefore && !stub.chips.has('quality-reduced'),
-    JSON.stringify({ shed: lodShed(), hist: hist().slice(-3), chips: [...stub.chips.keys()] }));
-  dial('full');
-  drain();
-  const histLen = hist().length;
-  for (let i = 0; i < 4; i++) G.governPerformance(12);
-  check('the resident\'s "full detail" is never overridden: under load the lever declines and the ladder passes it by',
-    !lodShed() && !hist().slice(histLen).some((h) => h.startsWith('− lod')), JSON.stringify(hist().slice(histLen)));
-  dial('auto');
-
   // a model-detail change while the lever is shed (the cold read's repro): the chip follows the row, not the lever
   { dial('auto'); drain();
     for (let i = 0; i < 200; i++) G.governPerformance(12);
@@ -515,8 +488,46 @@ console.log('\n  entry points — the governor lever and the dial callback\n');
     for (let i = 0; i < 600; i++) G.governPerformance(60);
     check('model detail set and unset mid-shed: once the frame rate is back, the "reduced detail" chip is gone',
       chipped && !stub.chips.has('quality-reduced') && !lodShed(), JSON.stringify({ chipped, chips: [...stub.chips.keys()], shed: lodShed() })); }
+  // a tier change while the lever is shed: the shed ends, and the chip with it, even where the new tier's default is eco too
+  { drain();
+    for (let i = 0; i < 200 && !lodShed(); i++) G.governPerformance(12);
+    const chipped = stub.chips.has('quality-reduced') && settings.effective('models.detail') === 'eco';
+    settings.set('tier', 'low');
+    check('shed to eco at medium, then the tier goes low: the shed is over and the chip goes',
+      chipped && !lodShed() && !stub.chips.has('quality-reduced'), JSON.stringify({ chipped, chips: [...stub.chips.keys()], shed: lodShed() }));
+    settings.set('tier', null); drain(); }
 
-  check('an unknown level is refused; the dial stands', settings.set('models.detail', 'ultra') === false && settings.source('models.detail') === 'tier');
+  spawnAt('gov', 25); await settle();                          // inside the auto edge (39m) — full
+  drain();
+  check('gov (25m) joined full under "auto"', obj('gov')?.userData.tierAsked === 'full');
+  const toastsBefore = stub.toasts.length;
+  const hist = () => G.governorDebug().history as string[];   // capped at 60 entries, full by now: rows read the shed itself
+  let windows = 0;
+  while (!lodShed() && windows++ < 4) for (let i = 0; i < 4; i++) G.governPerformance(12);
+  const shown = lodShed() && stub.chips.has('quality-reduced')
+    && stub.chips.get('quality-reduced').level === 'attn' && stub.toasts.length === toastsBefore;
+  // "hide for this visit": the chip's own action, then what its `clear` does in statuschips.js
+  stub.chips.get('quality-reduced')?.actions?.find((a: any) => a.clear)?.run?.(); stub.clearStatusChip('quality-reduced');
+  settings.restore('models.detail'); settings.shed('models.detail');
+  check('slow seconds with nothing else to shed: the ladder reaches "lod" — the session dial sheds, and a status chip says so (no toast); hidden for the visit, the next shed shows none',
+    shown && lodShed() && !stub.chips.has('quality-reduced'),
+    JSON.stringify({ shown, shed: lodShed(), hist: hist().slice(-3), chips: [...stub.chips.keys()], toasts: stub.toasts.slice(-1) }));
+  M.residencySweep(); await settle(); drain();   // drained: the governor's grace holds while a promote tail is pending
+  check('…and it CROSSES into the realizer: gov (25m > the halved 19.5m edge) re-tiers to lod on the next beat',
+    obj('gov')?.userData.tierAsked === 'lod' && obj('gov')?.userData.tier === 'lod', JSON.stringify(obj('gov')?.userData));
+  windows = 0;
+  while (lodShed() && windows++ < 4) for (let i = 0; i < 6; i++) G.governPerformance(60);
+  check('smooth seconds: "lod" restores SILENTLY — the dial is off, no toast, and the chip goes with it',
+    !lodShed() && stub.toasts.length === toastsBefore && !stub.chips.has('quality-reduced'),
+    JSON.stringify({ shed: lodShed(), hist: hist().slice(-3), chips: [...stub.chips.keys()] }));
+  dial('full');
+  drain();
+  for (let i = 0; i < 12; i++) G.governPerformance(12);
+  const underFull = settings.effective('models.detail');
+  dial('auto');
+  check('the resident\'s "full detail" is never overridden: under load the lever declines, so clearing it finds no shed held underneath',
+    underFull === 'full' && !lodShed() && !stub.chips.has('quality-reduced'), JSON.stringify({ underFull, shed: lodShed(), chips: [...stub.chips.keys()] }));
+
 }
 
 // ============================================================================
