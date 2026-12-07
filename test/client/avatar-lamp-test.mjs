@@ -139,7 +139,9 @@ console.log('\nBODIES MEET THE GROUND AS THINGS DO -- a caster in the one budget
     return { scene, humanoid: { getNormalizedBoneNode: () => null }, springBoneManager: { joints: [], reset() {}, setInitState() {} }, expressionManager: null, update() {} };
   };
   let t = performance.now() + 10000;
-  const passes = async (n = 8) => { for (let i = 0; i < n; i++) { t += 400; updateRig(t); await new Promise((r) => setTimeout(r, 5)); } };
+  // a task boundary per pass, not a timed wait: the caster's depth warm settles between passes
+  const nextTask = () => new Promise((go) => { const c = new MessageChannel(); c.port1.onmessage = () => { c.port1.close(); go(); }; c.port2.postMessage(0); });
+  const passes = async (n = 8) => { for (let i = 0; i < n; i++) { t += 400; updateRig(t); await nextTask(); } };
   const av = new Avatar('walker', plainVrm(), {});
   const mesh = (n) => { let f = null; av.vrm.scene.traverse((o) => { if (o.name === n) f = o; }); return f; };
   const blob = async () => { av.update(1 / 60, t); return av.shadow.visible; };
