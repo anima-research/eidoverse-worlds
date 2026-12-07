@@ -4,17 +4,14 @@
 // server's settledPose and main.js), not at height 0 and not at its root,
 // which lies below that floor.
 //   bun test/client/getup-browser-probe.ts [--headed]
-// The helper half: test/client/getup-floor-test.ts. Slimmed to gate it (12-06, ~60 s a run): one getUp pass, on the
-// stair landing (an upper floor's getUp is the same localbody.js and net.js code), and three reloads: standing
-// upstairs, a 2× body lying on the dais with its root sunk past its step-up (the settledPose floor rewrite; a 1× body
-// lying on the landing was the same path), and the hold's bound. Waits are on the page's own frames (simWait) or on
-// what the page sends, never the wall clock.
+// The helper half: test/client/getup-floor-test.ts. Gated slim (12-06): one getUp on the landing, three reloads (upstairs,
+// a 2× body on the dais, the hold's bound); waits are on the page's frames or what it sends, never the wall clock.
 import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { buildGlb } from '../fixtures/two-storey-fixture.ts';
 import { scratchBench, mkCheck, legacyVerb, sceneId } from '../harness/harness.ts';
-import { until as waitOn, tryUntil } from '../gate/wait.ts';
+import { came, untilOr } from '../gate/wait.ts';
 import { helloOf } from '../../shared/protocol/hello.js';
 import { capsule } from '../../shared/mover.js';
 
@@ -29,8 +26,7 @@ const { check, tally } = mkCheck();
 const restores: any[] = [];
 (await import('../harness/harness.ts'));
 
-// a wait that never comes ends the run, named (die tears the bench down)
-const need = (f: () => any, label: string, ms = 60_000) => waitOn(label, f, { ms, step: 150 }).catch((e) => die(1, `timed out: ${(e as Error).message}`));
+const need = untilOr(die, 60_000);
 
 // an 8×8m house, walls 7m: ground floor 0.3, a solid stair landing (2×3m,
 // 1.8m up) in one corner, an upper floor at 3.3 over the west half, and a
@@ -135,8 +131,6 @@ async function simWait(s: number) {
   })()`);
   await need(async () => (await evalJson('globalThis.__simT')) >= t0 + s, `${s}s of the page's frames`, 120_000);
 }
-/** Wait up to `ms` for `f`, and say whether it came. */
-const came = async (f: () => any, ms: number) => (await tryUntil('the row\'s condition', f, { ms, step: 150 })) !== undefined;
 const body = () => evalJson(`(async () => {
   const [{ myState }, L] = await Promise.all([import('/lib/player/controller.js'), import('/lib/player/localbody.js')]);
   return { y: myState.pos.y, x: myState.pos.x, z: myState.pos.z, clip: myState.clip, downed: L.isDowned(), settling: !!L.activeRagdoll(), floor: myState.floor?.y ?? null };
@@ -212,10 +206,10 @@ try {
     await floorSent(floor);
     const bare0 = sentBare;
     await evalJson(`(async () => { (await import('/lib/player/controller.js')).myState.pos.x += 0.5; })()`);
-    const bareSent = await came(() => sentBare > bare0, 10_000);
+    const bareSent = await came(() => sentBare > bare0, { ms: 10_000 });
     await evalJson(`(async () => { (await import('/lib/player/controller.js')).myState.pos.x -= 0.5; })()`);
     sentFloor = null;
-    const floorAgain = await came(() => sentFloor != null && Math.abs(sentFloor - floor) < 0.02, 10_000);
+    const floorAgain = await came(() => sentFloor != null && Math.abs(sentFloor - floor) < 0.02, { ms: 10_000 });
     check(`lying ${where}, moved half a metre: its poses go out without that floor, and with it again once it is back`,
       bareSent && floorAgain, `poses without a floor while moved: ${sentBare - bare0}; with it again once back: ${floorAgain}`);
     // read in the same evaluate as getUp, before any frame: the controller's step-up would lift a body put at its lying
@@ -276,7 +270,7 @@ try {
   const inBound = await sampled();
   // past the bound: the hold says when it gives up (its clock starts at the
   // first frame it steps, a little after it was armed), then the body falls
-  await came(async () => (await evalJson(`globalThis.__warns.some((w) => w.startsWith('[arrivalhold] gave up'))`)) === true, 60_000);
+  await came(async () => (await evalJson(`globalThis.__warns.some((w) => w.startsWith('[arrivalhold] gave up'))`)) === true, { ms: 60_000 });
   await simWait(1.5);                                    // long enough to fall from the upper floor
   const gaveUp = await sampled();
   const warns: string[] = await evalJson(`globalThis.__warns.filter((w) => w.startsWith('[arrivalhold] gave up'))`);

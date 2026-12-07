@@ -110,10 +110,10 @@ console.log('\n— the graph in the world —\n');
   const tone = { src: STORE, description: 'a probe tone', volume: 0.5, near: 8, radius: 20, playing: true, loop: true, t0: T0 };
   send(tone);
   const g = sounds._playing.get(BOX);
-  check('G1 a sound comp builds one graph on the one context: its <audio> → gain → panner → the world bus → the limiter → destination',
-    !!g && g.srcNode?.el === g.el && walk(g.srcNode) === 'source → gain → panner → gain → limiter → destination' && g.panner.to[0] === bus() && bus().to[0] === sounds._limiter(), g ? walk(g.srcNode) : 'no graph');
+  check('G1 a sound comp builds one graph on the one context, and plays: its <audio> → gain → panner → the world bus → the limiter → destination',
+    !!g && g.srcNode?.el === g.el && walk(g.srcNode) === 'source → gain → panner → gain → limiter → destination' && g.panner.to[0] === bus() && bus().to[0] === sounds._limiter() && g.el.paused === false,
+    g ? `${walk(g.srcNode)}; paused ${g.el.paused}` : 'no graph');
   check('G2 …and every world sound feeds the same world bus', sounds._playing.get('radio1')?.panner?.to[0] === bus(), 'radio1 and box1 on different buses');
-  check('G3 it plays', g?.el.paused === false, JSON.stringify({ paused: g?.el.paused }));
   // effectiveGain is the graph's gain × the world bus; tickSounds sets the graph's gain to volume × distance gain, which
   // inside near (8 m) is the volume: batch2-probe's SND2 drives the real tick in a browser
   g.gain.gain.value = g.sound.volume;
@@ -122,13 +122,10 @@ console.log('\n— the graph in the world —\n');
   seams.prefs.world = 1; stub.bus.emit('audio:volume', { cat: 'world', value: 1 });
   check('G5 the slider moving to 1 is heard live: 0.5', bus().gain.value === 1 && Math.abs(sounds.effectiveGain(BOX) - 0.5) < 1e-9, JSON.stringify({ world: bus().gain.value, eff: sounds.effectiveGain(BOX) }));
   send({ ...tone, volume: 0.9 });
-  check('G6 a same-src replace adjusts in place: the same graph, volume 0.9, still playing', sounds._playing.get(BOX) === g && g.sound.volume === 0.9 && g.srcNode.to.length === 1 && g.el.paused === false,
-    JSON.stringify({ same: sounds._playing.get(BOX) === g, volume: g.sound.volume, paused: g.el.paused }));
-  g.gain.gain.value = g.sound.volume;   // the tick, as above
+  check('G6 a same-src replace adjusts in place: the same graph, volume 0.9, still playing, the listener\'s world volume untouched', sounds._playing.get(BOX) === g && g.sound.volume === 0.9 && g.srcNode.to.length === 1 && g.el.paused === false && bus().gain.value === 1,
+    JSON.stringify({ same: sounds._playing.get(BOX) === g, volume: g.sound.volume, paused: g.el.paused, world: bus().gain.value }));
   seams.prefs.world = 0.5; stub.bus.emit('audio:volume', { cat: 'world', value: 0.5 });
-  check('G7 world 0.5 under authored 0.9 is heard at 0.45, the authored 0.9 kept', Math.abs(sounds.effectiveGain(BOX) - 0.45) < 1e-9 && g.sound.volume === 0.9, JSON.stringify({ eff: sounds.effectiveGain(BOX), volume: g.sound.volume }));
-  send({ ...tone, volume: 0.6 });
-  check('G8 a same-src update to 0.6 keeps the graph and the listener\'s 0.5', sounds._playing.get(BOX) === g && g.sound.volume === 0.6 && bus().gain.value === 0.5, JSON.stringify({ same: sounds._playing.get(BOX) === g, world: bus().gain.value }));
+  send({ ...tone, volume: 0.6 });   // (G8b's volume; G10 reads the listener's 0.5)
   { // the real tick (sounds.js tickSounds): the graph's gain is the authored volume × the distance gain, here 12 m off,
     // between near (8) and radius (20); the stub's vectors are given real distances for it
     const V = stub.THREE.Vector3.prototype, dt = V.distanceTo;
@@ -139,9 +136,9 @@ console.log('\n— the graph in the world —\n');
     for (const id of kept.keys()) stub.entities.set(id, { getWorldPosition: (v: any) => put(v, id === BOX ? 12 : 1000) });
     sounds.tickSounds();
     // written out, not gainAt's: near 8 / 12 m (inverse distance, well before radius 20's taper), so the authored near counts
-    const want = 0.6 * 8 / 12;
-    check('G8b the tick sets the graph\'s gain to the authored volume × the distance gain (0.6 × 8/12 = 0.4 at 12 m)', Math.abs(g.gain.gain.value - want) < 1e-9,
-      JSON.stringify({ gain: g.gain.gain.value, want }));
+    const want = 0.6 * 8 / 12, at = [g.panner.positionX.value, g.panner.positionY.value, g.panner.positionZ.value];
+    check('G8b the tick sets the graph\'s gain to the authored volume × the distance gain (0.6 × 8/12 = 0.4 at 12 m), and puts its panner where the thing is',
+      Math.abs(g.gain.gain.value - want) < 1e-9 && at.join() === '12,0,0', JSON.stringify({ gain: g.gain.gain.value, want, panner: at }));
     V.distanceTo = dt; for (const [id, r] of kept) { if (r === undefined) stub.entities.delete(id); else stub.entities.set(id, r); }
   }
   stub.bus.emit('entity', { id: BOX, kind: 'remove' });

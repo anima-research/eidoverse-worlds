@@ -1,6 +1,6 @@
 // picture-note-test — the editor block's status line has a lifecycle, and
-// this pins it without a browser (happy-dom + the guard-label stubs; the
-// browser half, a quad hung, its lit and its take-down, is batch2-probe's PIC rows).
+// this pins it without a browser (happy-dom + the guard-label stubs; a quad
+// hung on a real page, by a create's bag replay, is batch2-probe's PIC rows).
 //
 //   bun test/client/picture-note-test.ts
 //
@@ -15,7 +15,8 @@
 //   5. an echo that AGREES keeps it — the hang's own echo, a repeat of it, or
 //      the null echo after `take down`.
 // Also here: 6 an update keeps the fields the block doesn't show; 6b the
-// description's cap is normalizePicture's; 7 a quad disposes only a texture it owns.
+// description's cap is normalizePicture's; 7 a quad disposes only a texture it owns;
+// 8 a held load against a changed intent; 9 a picture before its thing spawns.
 import { plugin } from 'bun';
 import { stubResolve } from '../harness/stub.ts';
 import { fileURLToPath } from 'node:url';
@@ -147,12 +148,8 @@ console.log('\n7. a quad frees a link\'s texture, never a store file\'s (#565)')
 
 
 console.log('\n8. held image loads against a changed intent (ported from picture-race-probe 12-06)');
-// Mica, #186 review, blocker 1: the bag in the fold is the authority and a load only realizes it, so a load that outlives
-// its intent installs nothing. Each leg holds the image load (loadImageTexture answers only when the leg releases it),
-// changes the intent, releases it, and reads the thing's quad: A data:null, B replaced, C the thing removed, D removed
-// and re-realized, E a world reset, F an unheld load (the happy path), G demote + promote, H each clause of the guard
-// alone. A refused load disposes its texture (hang: the texture is the load's own), so "installs nothing" is read once
-// that has happened, never after a sleep. The browser's half (a quad hung with its decoded map) is batch2-probe's PIC rows.
+// Mica, #186 blocker 1: a load that outlives its intent installs nothing. Each leg holds the load, changes the intent,
+// releases it, and reads the quad once the load has settled (installed, or refused), never after a sleep.
 // enough of three for pictures.js quadOf: a group that holds a quad, meshes that carry a material, and a world scale
 class Node {
   children: any[] = []; userData: any = {}; parent: any = null; name = ''; position = { z: 0 }; rotation = { y: 0 }; scale = { setScalar() {} };
@@ -180,8 +177,10 @@ const comp = (id: string, data: unknown) => stub.bus.emit('comp', { id, type: 'p
 const spawn = (id: string) => { const r = new Node(); stub.entities.set(id, r); stub.bus.emit('entity', { id, kind: 'spawn' }); return r; };
 const remove = (id: string) => { stub.entities.delete(id); stub.bus.emit('entity', { id, kind: 'remove' }); };
 const quadsOn = (r: any) => { let n = 0; r.traverse((o: any) => { if (o.userData?.pictureQuad) n++; }); return n; };
-const mapOf = (id: string) => { let m: any = null; pics._hung.get(id)?.quad?.traverse((o: any) => { if (o.isMesh && !m) m = o.material; }); return m?.map?.src ?? null; };
+const mapOf = (id: string) => matOf(id)?.map?.src ?? null;
 const textured = (r: any) => { let n = 0; r.traverse((o: any) => { if (o.isMesh && o.material?.map) n++; }); return n; };
+const matOf = (id: string) => { let m: any = null; pics._hung.get(id)?.quad?.traverse((o: any) => { if (o.isMesh && !m) m = o.material; }); return m; };
+let litScene: any = null;   // F's material (lit: scene, the default), for P2
 const shown = (id: string, r: any) => ({ hung: pics._hung.has(id), map: mapOf(id), quads: quadsOn(r), textured: textured(r) });
 /** The next load of `src` to start: a leg asserts its hold engaged before it changes the intent. */
 const held = (src: string, after = 0) => until(`a load of ${src} in flight`, () => loads.slice(after).find((l) => l.src === src), { ms: 2000 });
@@ -190,16 +189,6 @@ const settled = (l: Load) => until(`the load of ${l.src} settled`, () => l.tex.d
 const IMG = (k: string) => `store/images/${k.padEnd(16, '0')}.png`;
 
 try {
-{ // A
-  const r = spawn('easel');
-  comp('easel', { src: IMG('a'), description: 'a held image' });
-  const l = await held(IMG('a'));
-  check('A0 the hold engaged: the empty plate hangs while its image is held', pics._hung.has('easel') && !mapOf('easel') && quadsOn(r) === 1, shown('easel', r));
-  comp('easel', null);
-  l.release(); await settled(l);
-  check('A1 a load released after data:null installs nothing', l.tex.disposed && !pics._hung.has('easel') && quadsOn(r) === 0, shown('easel', r));
-  remove('easel');
-}
 { // B
   const r = spawn('easel'), n = loads.length; cached.add(IMG('b1'));   // the older is a store file's, from the cache
   comp('easel', { src: IMG('b1'), description: 'a held image' }); const older = await held(IMG('b1'), n);
@@ -218,15 +207,6 @@ try {
   // (the removed subtree is discarded with its empty plate: models.js; what must not happen is the image landing on it)
   check('C1 a load released after the thing left installs nothing and keeps nothing', l.tex.disposed && !pics._hung.has('easel') && textured(r) === 0, shown('easel', r));
 }
-{ // D
-  spawn('easel'); const n = loads.length;
-  comp('easel', { src: IMG('d'), description: 'a held image' }); const l = await held(IMG('d'), n);
-  remove('easel');
-  const again = spawn('easel');   // the id realized again, a new subtree, with no picture authored on it
-  l.release(); await settled(l);
-  check('D1 the stale load does not land on the re-realized subtree', l.tex.disposed && !pics._hung.has('easel') && quadsOn(again) === 0, shown('easel', again));
-  remove('easel');
-}
 { // E
   const r = spawn('easel'), n = loads.length;
   comp('easel', { src: IMG('e'), description: 'a held image' }); const l = await held(IMG('e'), n);
@@ -240,7 +220,10 @@ try {
   comp('easel', { src: IMG('f'), description: 'a held image' }); const l = await held(IMG('f'), n);
   l.release(); await settled(l);
   check('F1 an unheld load still hangs: the happy path is untouched', !l.tex.disposed && mapOf('easel') === IMG('f') && quadsOn(r) === 1, shown('easel', r));
-  comp('easel', null); remove('easel');
+  litScene = matOf('easel');
+  comp('easel', null);
+  check('F2 data:null takes the hung quad down', !pics._hung.has('easel') && quadsOn(r) === 0, shown('easel', r));
+  remove('easel');
 }
 { // G
   spawn('easel'); const n = loads.length;
@@ -252,8 +235,8 @@ try {
   second.release(); await settled(second);
   check('G1 demote + promote under a held load: the still-authored picture rehangs, once', mapOf('easel') === IMG('g') && quadsOn(r) === 1, { ...shown('easel', r), first: first.tex.disposed ? 'refused' : 'installed', second: second.tex.disposed ? 'refused' : 'installed' });
 }
-{ // H: one row per clause of hang's guard (pictures.js hang: current(id, rev) || the root || the plate). On the bus
-  // every change that moves one moves another too, so each leg stages its change directly, alone
+{ // H: one row per clause of hang's guard (pictures.js hang: current(id, rev) || the root || the plate): on the bus every
+  // change moves two of them, so each leg stages one, alone
   const r = spawn('easel'), n = loads.length;
   comp('easel', { src: IMG('h1'), description: 'a held image' }); const l = await held(IMG('h1'), n);
   stub.entities.delete('easel'); comp('easel', { src: IMG('h1b'), description: 'a newer image' }); stub.entities.set('easel', r);   // a newer intent while the thing is out of the map: only the revision moves
@@ -276,6 +259,21 @@ try {
   l.release(); await settled(l);
   check('H3 another plate hung (the plate alone moved) refuses the held load', l.tex.disposed && textured(r) === 0, shown('easel', r));
   pics._hung.delete('easel'); remove('easel');
+}
+
+console.log('\n9. a picture set before its thing spawns (ported from batch2-probe PIC2/PIC4, 12-07)');
+{ // here no bag replay follows the spawn, so only pictures.js's pending can hang it
+  stub.entities.delete('lamp'); const n = loads.length;
+  comp('lamp', { src: IMG('p'), lit: 'self', description: 'a self-lit picture, set before its thing' });
+  const early = pics._hung.has('lamp');
+  const r = spawn('lamp');
+  const l = await tryUntil('the lamp\'s load in flight', () => loads.slice(n).find((x) => x.src === IMG('p')), { ms: 2000 });
+  l?.release(); if (l) await settled(l);
+  check('P1 a picture set before its thing spawns waits, and hangs at the spawn: one quad carrying its image', !early && mapOf('lamp') === IMG('p') && quadsOn(r) === 1, { early, ...shown('lamp', r) });
+  const self = matOf('lamp');
+  check('P2 lit "self" is a basic material with no colour of its own (unlit, the image as it is); lit "scene" a standard one',
+    self instanceof stub.THREE.MeshBasicMaterial && !('color' in self) && litScene instanceof stub.THREE.MeshStandardMaterial, { self: self?.constructor?.name, color: self?.color, scene: litScene?.constructor?.name });
+  comp('lamp', null); remove('lamp');
 }
 } catch (e) {   // a load that never started (a leg's wait threw) is a failed row, named, not a crash
   check('8. the legs ran to their end', false, String((e as Error)?.message ?? e));

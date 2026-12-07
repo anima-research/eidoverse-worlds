@@ -10,7 +10,7 @@ import { join } from 'node:path';
 import { encodeGrid } from '../../shared/terrainshape.js';
 import { terrainParams, makeHeightField } from '../../shared/terrainmath.js';
 import { scratchBench, mkCheck } from '../harness/harness.ts';
-import { until as waitOn, pause } from '../gate/wait.ts';
+import { untilOr, pause } from '../gate/wait.ts';
 import { helloOf } from '../../shared/protocol/hello.js';
 
 const OPT = mkdtempSync(join(tmpdir(), 'hm-ready-opt-'));
@@ -31,8 +31,7 @@ const { PORT, BASE, cws, cdp, evalJson, cleanup, die } = await scratchBench('hm-
   serverEnv: { OPT_DIR: OPT, SKIP_OPT_SWEEP: '1', TRUST_NAMES: '1' },
 });
 const { check, tally } = mkCheck();
-// a wait that never comes ends the run, named (die tears the bench down)
-const need = (f: () => any, label: string, ms = 90_000) => waitOn(label, f, { ms, step: 150 }).catch((e) => die(1, `timed out: ${(e as Error).message}`));
+const need = untilOr(die, 90_000);
 // the network fault: every grid request fails while `failing`, and is counted
 let failing = true, failed = 0, served = 0;
 cws.addEventListener('message', (ev) => {

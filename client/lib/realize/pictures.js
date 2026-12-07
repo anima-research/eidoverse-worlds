@@ -145,7 +145,6 @@ function clearPictures() {
 }
 
 export const _hung = hung;
-export const _pending = pending;   // a picture waiting for its thing to spawn (batch2-probe PIC2)
 
 const PICTURE_ACCEPT = 'image/png,image/jpeg,image/webp';
 

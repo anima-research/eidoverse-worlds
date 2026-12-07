@@ -22,9 +22,8 @@ const absorption = uniformArray(Array.from({length:SLOTS},()=>new THREE.Vector4(
 const scatter = uniformArray(Array.from({length:SLOTS},()=>new THREE.Vector4()));
 const dryInverse = uniformArray(Array.from({length:MAX_AIR},()=>new THREE.Matrix4()));
 const dryExtent = uniformArray(Array.from({length:MAX_AIR},()=>new THREE.Vector4()));
-// bit s of a fogSlots mask (float, as the uniform holds it). The +0.5 puts each quotient half-way between integers, so a
-// GPU exp2 a hair off its power of two can't floor across one: without it, exp2(1) = 2.000002 floors mask 2 to bit 0 and
-// a dry pocket naming the body keeps its fog (water-cross WP7's macOS red, named 32; WP8 holds the bit test under that exp2)
+// bit s of a fogSlots mask; the +0.5 keeps a GPU exp2 a hair off its power of two from flooring across an integer
+// (water-cross WP8 holds it; pow2 is a parameter so WP8 can hand it that exp2)
 export const clearsWith = (pow2) => (mask, s) => mask.add(0.5).div(pow2(float(s))).floor().mod(2).greaterThan(0.5);
 const clears = clearsWith(exp2);
 // Portable TSL (not raw WGSL): the same shader must compile on the WebGL backend too (a headset without WebGPU-XR

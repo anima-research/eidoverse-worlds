@@ -278,6 +278,7 @@ doesn't pay for its time (nissa, 2026-12-02).
 | bodyscale | main | `test/client/bodyscale-test.ts` | bun | 0.7 s | 180 s |
 | worn-name | main | `test/client/worn-name-test.mjs` | bun | 0.1 s | 180 s |
 | avatar-perf | main | `test/server/avatar-perf-test.ts` | bun | 0.5 s | 180 s |
+| avatar-stamp | main | `test/client/avatar-stamp-test.ts` | bun | 0.3 s | 180 s |
 | armsolve | main | `test/client/armsolve-test.ts` | bun | 0.2 s | 180 s |
 | ammodoll | main | `test/client/ammodoll-test.ts` | bun | 8.4 s | 180 s |
 | bodysim | main | `test/client/bodysim-test.ts` | bun | 0.5 s | 180 s |

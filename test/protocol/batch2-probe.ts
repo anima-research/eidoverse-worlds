@@ -8,7 +8,8 @@
 //         for a trusted host's link (so it would have seen one), and for the untrusted link once the viewer opts in
 //         (Settings › 🛡 safety): that's the gate's own mutant, run live.
 //   MAT   a material's link worn while the viewer allowed untrusted links comes off when they turn it off (material.js)
-//   PIC   a picture with no part is a quad of its own: its aspect is the image's (a 2:1 moon), width as written
+//   PIC   a picture with no part is a quad of its own: its aspect is the image's (a 2:1 moon), width as written; one in a
+//         model's create hangs on it through the spawn's bag replay
 //   SND   a store sound: the limiter is in the graph; silent past its radius (gain exactly 0), heard inside; of 35 sounds in
 //         reach, 32 are heard (the voice cap)
 //   TXT   a sign: drawn (flat = two planes, readable from behind; yaw = one plane that turns to face you)
@@ -47,19 +48,13 @@ const req = (verb: string, args: any) => page(`const m = await import('/lib/net.
 // every https request the page makes: caught before it leaves (CDP Fetch), recorded, failed (MATHOST's: answered, not recorded)
 const MATHOST = "untrusted-b2mat.example.net", PNG1 = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
 const outside: string[] = [], sentWith: { u: string; r: string | null; origin: string | null }[] = [];   // each outside request, with the Referer and Origin it carried (null: none)
-// a library GLB the page fetches (PIC2: the easel's model) is paused too, and held while `holdGlb`, so a picture set
-// while it is on its way reaches pictures.js before the model spawns, however fast the GLB would have landed; otherwise let go
-let holdGlb = false; const heldGlb: string[] = [];
-const releaseGlb = () => { holdGlb = false; for (const requestId of heldGlb.splice(0)) cdp.send("Fetch.continueRequest", { requestId }).catch(() => {}); };
 cws.addEventListener("message", (ev) => { const m = JSON.parse(String(ev.data));
-  if (m.method === "Fetch.requestPaused" && /\/library\/.*\.glb(?:$|\?)/.test(m.params.request.url)) {
-    if (holdGlb) heldGlb.push(m.params.requestId); else cdp.send("Fetch.continueRequest", { requestId: m.params.requestId }).catch(() => {}); return; }
   if (m.method === "Fetch.requestPaused" && new URL(m.params.request.url).hostname === MATHOST) {   // MAT's link: answered here with a 1 px image, never sent
     cdp.send("Fetch.fulfillRequest", { requestId: m.params.requestId, responseCode: 200, body: PNG1, responseHeaders: [{ name: "Content-Type", value: "image/png" }, { name: "Access-Control-Allow-Origin", value: "*" }] }).catch(() => {}); return; }
   if (m.method === "Fetch.requestPaused") { outside.push(m.params.request.url);
     const hs = m.params.request.headers ?? {}; const hv = (name: string) => { const k = Object.keys(hs).find((h) => h.toLowerCase() === name); return k ? hs[k] : null; };
     sentWith.push({ u: m.params.request.url, r: hv("referer"), origin: hv("origin") }); cdp.send("Fetch.failRequest", { requestId: m.params.requestId, errorReason: "BlockedByClient" }).catch(() => {}); } });
-await cdp.send("Fetch.enable", { patterns: [{ urlPattern: "https://*" }, { urlPattern: "*/library/*.glb*" }] });
+await cdp.send("Fetch.enable", { patterns: [{ urlPattern: "https://*" }] });
 const UNTRUSTED = "untrusted-b2probe.example.net", TRUSTED = "b2probe.vrcdn.live";
 const sawHost = (h: string) => outside.some((u) => { try { return new URL(u).hostname === h; } catch { return false; } });
 
@@ -140,35 +135,18 @@ try {
   check("PIC1 a picture with no part is a quad 2 m wide, as tall as the image's aspect (a 2:1 moon: 1 m)", await waitFor(`import('/lib/realize/pictures.js').then((p) => { const h = p._hung.get('moon'); if (!h?.quad || !h.aspect) return false;
       const g = h.quad.children[0].geometry.parameters; return Math.abs(g.width - 2) < 1e-6 && Math.abs(g.height - 1) < 0.01 && h.quad.children.length === 2; })`, 12000),
     await page(`const p = await import('/lib/realize/pictures.js'); const h = p._hung.get('moon'); return h ? { aspect: h.aspect, kids: h.quad?.children.length, g: h.quad?.children[0]?.geometry.parameters } : null;`));
-  // a picture on a model whose GLB is still on its way (ported from picture-probe, 12-06): the model is created with its
-  // GLB held back, the picture set after, so the comp reaches pictures.js before the spawn and hangs through `pending`;
-  // the spawn then replays the thing's bag (models.js emitCompBag: a create's own comps, and a late joiner's, reach the
-  // realizers only that way); `lit: "self"` is unlit; taking it down takes the quad
-  // every picture comp and spawn is recorded with its id: the easel's id is minted by the create, and is read after it
+  // a picture in a model's create (ported from picture-probe, 12-06): a create's comps reach the realizers only through
+  // the spawn's bag replay (models.js emitCompBag), as a late joiner's do; the held-load and pending paths are picture-note's
   await page(`const { bus } = await import('/lib/base.js'); const g = globalThis; g.__picOrder = [];
     bus.on('comp', ({ id, type }) => { if (type === 'picture') g.__picOrder.push(['comp', id]); });
     bus.on('entity', ({ id, kind }) => { if (kind === 'spawn') g.__picOrder.push(['spawn', id]); }); return true;`);
-  holdGlb = true;
-  await empty("easel", [1.5, 0, -3], { model: "eidoverse/assets/models/corner_mug.glb" });
-  const glbHeld = await tryUntil("the easel's GLB is requested, and held", () => heldGlb.length || null, { ms: 10000 });
-  await write("set", { id: "easel", component: "picture", value: { src: "eidoverse/assets/sky/moon_color_1k.jpg", width: 1, lit: "self", description: "the moon, self-lit" } });
+  await empty("easel", [1.5, 0, -3], { model: "eidoverse/assets/models/corner_mug.glb", picture: { src: "eidoverse/assets/sky/moon_color_1k.jpg", width: 1, description: "the moon, on a mug" } });
   const picOf = (id: string) => `const { entities } = await import('/lib/world.js'), p = await import('/lib/realize/pictures.js'); const root = entities.get('${id}'), h = p._hung.get('${id}');
     let mat = null, quads = 0; h?.quad?.traverse((o) => { if (o.isMesh && !mat) mat = o.material; }); root?.traverse((o) => { if (o.userData?.pictureQuad) quads++; });
-    return { model: !!root?.userData?.lib, hung: !!h, quads, mapW: mat?.map?.image?.width ?? 0, type: mat?.type ?? null, white: mat?.color ? mat.color.getHex() === 0xffffff : null, order: globalThis.__picOrder.filter(([, x]) => x === '${id}').map(([e]) => e) };`;
-  // the comp is seen while the model is still held back, then the model is let through
-  // …and waits in pictures.js's pending, nothing hung yet (the pending path, read while the model is still held)
-  const early = await tryUntil("the easel's picture comp reaches the page while its model is held", () => page(`const p = await import('/lib/realize/pictures.js');
-    const order = globalThis.__picOrder.filter(([, x]) => x === 'easel').map(([e]) => e).join();
-    return order === 'comp' ? { order, pending: p._pending.has('easel'), hung: p._hung.has('easel') } : null;`).then((o) => (o && heldGlb.length > 0 ? o : null)), { ms: 10000 }) ?? null;
-  releaseGlb();
-  const easel = await tryUntil("the easel's picture hangs on its model, its image decoded", async () => { const s = await page(picOf("easel")); return s?.model && s.hung && s.mapW > 0 ? s : null; }, { ms: 20000 }) ?? await page(picOf("easel"));
-  check("PIC2 a picture set while its model is on its way hangs once the GLB lands (the comp came first: the pending path), one quad carrying the image", early?.pending === true && early.hung === false && easel?.model && easel.quads === 1 && easel.mapW > 0 && easel.order?.[0] === "comp" && easel.order.indexOf("spawn") > 0, { glbHeld: glbHeld ?? 0, early, ...easel });
-  check("PIC3 …and the spawn replays the thing's bag: its picture is announced again after the spawn (emitCompBag, a late joiner's only path)", easel?.order?.lastIndexOf("comp") > easel?.order?.indexOf("spawn"), easel?.order);
-  const moonMat = await page(`const p = await import('/lib/realize/pictures.js'); let m = null; p._hung.get('moon')?.quad?.traverse((o) => { if (o.isMesh && !m) m = o.material; }); return m?.type ?? null;`);
-  check("PIC4 lit: \"self\" draws it unlit, base colour white (a basic material; the moon, lit by the world, is not)", easel?.type === "MeshBasicMaterial" && easel.white === true && moonMat === "MeshStandardMaterial", { easel: easel?.type, white: easel?.white, moon: moonMat });
-  await write("delete", { id: "easel", component: "picture" });
-  const down = await tryUntil("the easel's picture is taken down", async () => { const s = await page(picOf("easel")); return s && !s.hung && s.quads === 0 ? s : null; }, { ms: 10000 }) ?? await page(picOf("easel"));
-  check("PIC5 taking it down removes the quad from the thing", !down?.hung && down?.quads === 0 && down?.model, down);
+    return { model: !!root?.userData?.lib, quads, mapW: mat?.map?.image?.width ?? 0, order: globalThis.__picOrder.filter(([, x]) => x === '${id}').map(([e]) => e) };`;
+  const easel = await tryUntil("the easel's picture hangs on its model, its image decoded", async () => { const s = await page(picOf("easel")); return s?.model && s.mapW > 0 ? s : null; }, { ms: 20000 }) ?? await page(picOf("easel"));
+  check("PIC2 a picture in a model's create hangs once the model spawns, one quad carrying the image, through the spawn's bag replay (emitCompBag)",
+    easel?.model && easel.quads === 1 && easel.mapW > 0 && easel.order?.indexOf("spawn") >= 0 && easel.order.lastIndexOf("comp") > easel.order.indexOf("spawn"), easel);
 
   // ---- SND: the limiter, silent at radius, 32 voices (R 10-28, 55435d86d) ----
   await empty("radio", [0, 0, 40], { sound: { src: "eidoverse/assets/audio/crow_caw_single.wav", radius: 12 } });
@@ -179,11 +157,6 @@ try {
   check("SND1 a store sound 40 m away with radius 12 is exactly silent (gain 0), and the limiter is in the graph", far.g === 0 && far.limiter && far.ratio === 20, { far, me });
   await write("set", { id: "radio", component: "transform", value: { pos: [me[0] + 1, 0, me[2]], q: [0, 0, 0, 1], scale: [1, 1, 1] } });
   check("SND2 …moved beside you, it's heard", await waitFor(`import('/lib/realize/sounds.js').then((s) => (s.tickSounds(), s._playing.get('radio').gain.gain.value > 0.1))`), await page(`const s = await import('/lib/realize/sounds.js'); return s._playing.get('radio')?.gain.gain.value;`));
-  // the panner follows its thing (sounds.js tickSounds; sound-editor-test's G rows hold the rest of the graph, 12-06)
-  const pan = await page(`const s = await import('/lib/realize/sounds.js'), w = await import('/lib/world.js'), c = await import('/lib/core.js'); s.tickSounds();
-    const p = s._playing.get('radio')?.panner, v = w.entities.get('radio')?.getWorldPosition(new c.THREE.Vector3());
-    return { p: p ? [p.positionX.value, p.positionY.value, p.positionZ.value] : null, e: v ? [v.x, v.y, v.z] : null };`);
-  check("SND2b …and its panner stands where the thing now is, beside you (the tick follows the move)", !!pan?.p && !!pan?.e && pan.p.every((x: number, k: number) => Math.abs(x - pan.e[k]) < 0.05) && Math.abs(pan.e[0] - (me[0] + 1)) < 0.5, pan);
   for (let i = 0; i < 34; i++) await empty(`loop${i}`, [me[0] + 1 + i * 0.1, 0, me[2] + 1], { sound: { src: "eidoverse/assets/audio/crow_caw_single.wav", radius: 30 } });
   const refused = unwritten.filter((u) => /^loop/.test(u.id));
   let snd: any; const counted = `const s = await import('/lib/realize/sounds.js'); const w = await import('/lib/world.js'); const ids = ['radio', ...Array.from({ length: 34 }, (_, i) => __id('loop' + i))];

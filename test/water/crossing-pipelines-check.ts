@@ -138,16 +138,9 @@ try {
     : "WP5 the sky's fog still reaches above the water (a dense red fog paints the view down red)", wp5 !== "fail", JSON.stringify({ verdict: wp5, ...wp5ev }));
   // a not-observable WP5 passes, so the gate would drop its row: an OPTIONAL line is what the gate's tally and receipt keep
   if (wp5 === "n/a") console.log(`OPTIONAL wp5-fog: colour observation N/A on ${JSON.stringify(wp5ev.adapter)} (water-cross ran and its other rows are required passes; only WP5 can't see colour here: fallback adapter, reference near-black): red ${JSON.stringify(redMean)}, ref ${JSON.stringify(refMean)}, settled ${!!shotSettled}`);
-  // WP7, last because it takes the page over (folded from fog-mask-check, 12-06, to share this boot): the GPU fog keeps
-  // the combine law zone-water-check holds on the CPU (shared/zone.js fogSlots' masks). A white plane seen through a
-  // fog body, 20 m off; a pocket at or above the body's priority clears its fog, one below it or naming another body
-  // doesn't, one naming it does. Up at y 50, clear of the lake's level-0 fog; the view drops @world's water for the same
-  // reason, so the only fog is the body's (and the sky's, the same in every frame).
-  // windows-latest's headless Chrome takes the WebGPU device away soon after boot (gpu-noise.ts, clone-discard-check.ts):
-  // nothing renders into rt, and three's readRenderTargetPixelsAsync throws "reading 'format'" on the never-allocated
-  // texture (CI run 47742616486; foliage-probe the same, and a GPU host gives the same throw after CDP
-  // Browser.crashGpuProcess). There, and only there (win32, WebGPU, dead before setup AND still dead before WP7), WP7 and
-  // WP8 are n/a with an OPTIONAL line; a device dead on any other host, or alive at setup, or dying during WP7, is red
+  // WP7, last because it takes the page over (from fog-mask-check, 12-06): the GPU fog keeps zone.js fogSlots' combine
+  // law (zone-water-check holds it on the CPU), read through a white plane 20 m off at y 50, clear of the lake's fog.
+  // n/a only on win32 WebGPU with the device dead at setup and still before WP7 (the runner's loss: gpu-noise.ts)
   const pre7 = { goneAtSetup: gone0, gone: (await evalJson(GPU_GONE_EXPR).catch(() => false)) === true, backend: setup.backend, platform: process.platform };
   if (pre7.goneAtSetup && pre7.gone && pre7.platform === "win32" && pre7.backend === "webgpu") {
     na("WP7 the GPU fog keeps the combine law", `no live device to draw on: ${JSON.stringify(pre7)}`);

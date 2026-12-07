@@ -11,7 +11,7 @@ import { join } from "node:path";
 import { foundWorlds, saysIn, scratchState } from "../harness/harness.ts";
 import { createServer, connect } from "node:net";
 import { helloOf } from "../../shared/protocol/hello.js";
-import { until, tryUntil, pause } from "../gate/wait.ts";
+import { until, came, pause } from "../gate/wait.ts";
 import { suite } from "../gate/suite.ts";
 import { TYPING_OVERDUE_MS, TYPING_REASSERT_MS } from "../../mcpl/typing-relay.ts";
 
@@ -34,8 +34,6 @@ const tokensPath = join(worldsDir, "tokens.json");
 await Bun.write(tokensPath, JSON.stringify({
   "typing-test-token": { id: "claude", name: "Claude", world: "commons" },
 }));
-// positive waits poll with a deadline, so a slow machine delays a pass instead of failing one
-const came = async (pred: () => boolean, ms: number) => (await tryUntil("the row's condition", pred, { ms, step: 50 })) !== undefined;
 // a "no dots" row: a whole re-assert period, and a second more, with no signal IS the test (the relay re-asserts every
 // TYPING_REASSERT_MS, so a relay left running shows at least once in it)
 const QUIET_MS = TYPING_REASSERT_MS + 1000;
@@ -126,18 +124,18 @@ try {
   const control = async (what: string) => {
     seen.length = 0;
     typingFor("world:commons", "start");
-    check(`…and a start for this world then raises the dots (${what})`, await came(() => typingSeen() >= 1, 3000));
+    check(`…and a start for this world then raises the dots (${what})`, await came(() => typingSeen() >= 1, { ms: 3000 }));
     typingFor("world:commons", "stop");
   };
 
   // the host says the agent's turn has begun for this world
   typingFor("world:commons", "start");
-  check("the host's typing start surfaces as an in-world typing signal", await came(() => typingSeen() >= 1, 3000),
+  check("the host's typing start surfaces as an in-world typing signal", await came(() => typingSeen() >= 1, { ms: 3000 }),
     `saw types: ${[...new Set(seen.map((m) => m.type))].join(",")}`);
 
   // the world's dots last 4 s and the host repeats start only every 7 s: the door keeps them up itself, about every 2.5 s
   seen.length = 0;
-  check("the dots are kept up between the host's starts", await came(() => typingSeen() >= 2, 6500),
+  check("the dots are kept up between the host's starts", await came(() => typingSeen() >= 2, { ms: 6500 }),
     `typing signals: ${typingSeen()}`);
 
   // the agent speaks: its bubble ends the dots, and the relay stays quiet until the host's next start. Count from once
@@ -145,7 +143,7 @@ try {
   // the say is its own fence: a frame the relay raised before it reaches the watcher ahead of it
   const before = all.length;
   sayInWorld("hello from the typing test");
-  check("the say reaches the world", await came(() => saidSeen("hello from the typing test"), 5000));
+  check("the say reaches the world", await came(() => saidSeen("hello from the typing test"), { ms: 5000 }));
   const saidAt = sayAt("hello from the typing test", before);
   await quiet("after the say");
   check("speaking ends the dots: no typing signal follows the say", saidAt >= 0 && framesIn(saidAt, all.length) === 0, `typing signals after the say: ${framesIn(saidAt, all.length)}`);
@@ -156,7 +154,7 @@ try {
   typingFor("world:commons", "start");
   rpc({ jsonrpc: "2.0", id: nextId++, method: "tools/call",
     params: { name: "act", arguments: { verb: "say", args: { text: "a raw say from the typing test" } } } });   // (the general request tool; there is no raw world_verb)
-  check("the raw say reaches the world", await came(() => saidSeen("a raw say from the typing test"), 5000));
+  check("the raw say reaches the world", await came(() => saidSeen("a raw say from the typing test"), { ms: 5000 }));
   const rawAt = sayAt("a raw say from the typing test", beforeRaw);
   check("a start's frame goes out at once: the dots are up again ahead of a raw say sent right behind the start", framesIn(beforeRaw, rawAt) >= 1,
     `typing signals between the start and the raw say: ${framesIn(beforeRaw, rawAt)}`);
@@ -168,7 +166,7 @@ try {
   await throttleClear();
   seen.length = 0;
   typingFor("world:commons", "start");
-  check("the dots are up before the stop", await came(() => typingSeen() >= 1, 3000));
+  check("the dots are up before the stop", await came(() => typingSeen() >= 1, { ms: 3000 }));
   // a tick already in flight when the stop lands is read within its first second: count from then
   const stopAt = performance.now();
   typingFor("world:commons", "stop");
@@ -180,7 +178,7 @@ try {
   await throttleClear();
   seen.length = 0;
   typingFor("world:commons");
-  check("a typing signal with no op starts the dots", await came(() => typingSeen() >= 1, 3000));
+  check("a typing signal with no op starts the dots", await came(() => typingSeen() >= 1, { ms: 3000 }));
   typingFor("world:commons", "stop");
 
   // an op other than start or stop is ignored, not taken as a start
@@ -215,32 +213,32 @@ try {
   await throttleClear();
   seen.length = 0;
   typingFor("world:commons", "start"); const walkStart = performance.now();
-  check("the dots are up as a long walk begins", await came(() => typingSeen() >= 1, 3000));
+  check("the dots are up as a long walk begins", await came(() => typingSeen() >= 1, { ms: 3000 }));
   const walkId = nextId++;
   // (the world's bounds are ±20 m here, so the long walk is the diagonal, ~25 m: about 17 s)
   walkFrom = posNow(); let at = all.length;
   rpc({ jsonrpc: "2.0", id: walkId, method: "tools/call", params: { name: "move", arguments: { to: [18, 18] } } });
-  check("the walk gets under way", await came(() => walkingFrom(at), 5000) && !responses.has(walkId), JSON.stringify(responses.get(walkId)?.result ?? null));
+  check("the walk gets under way", await came(() => walkingFrom(at), { ms: 5000 }) && !responses.has(walkId), JSON.stringify(responses.get(walkId)?.result ?? null));
   // the host refreshes its start every 7 s while the turn runs (typing-relay.ts), so the frames between are the relay's
   const refresher = setInterval(() => typingFor("world:commons", "start"), 7000);
   // (no lapse between frames is typing-relay's, on a short clock: a wall-clock gap here is the 16-shard gate's scheduler)
   const pastOverdue = walkStart + TYPING_OVERDUE_MS + 1000;
-  const keptUp = await came(() => frames.some((t) => t > pastOverdue && t < (answeredAt.get(walkId) ?? Infinity)), TYPING_OVERDUE_MS + 6000);
+  const keptUp = await came(() => frames.some((t) => t > pastOverdue && t < (answeredAt.get(walkId) ?? Infinity)), { ms: TYPING_OVERDUE_MS + 6000 });
   clearInterval(refresher);
   check("…and the host's refreshes keep the dots up past the overdue window during it", keptUp,
     `frames ${JSON.stringify(frames.filter((t) => t >= walkStart).map((t) => t - walkStart))}; last frame ${Math.max(...frames) - walkStart} ms after the start; the walk ${responses.has(walkId) ? `answered at ${answeredAt.get(walkId)! - walkStart} ms` : "still under way"}`);
   typingFor("world:commons", "stop");
-  check("the walk ends", await came(() => responses.has(walkId), 30_000));
+  check("the walk ends", await came(() => responses.has(walkId), { ms: 30_000 }));
 
   // the host goes away mid-walk: the door can't close the session until the walk returns, but the dots stop with the connection
   await throttleClear();
   seen.length = 0;
   typingFor("world:commons", "start");
-  check("the dots are up as a second walk begins", await came(() => typingSeen() >= 1, 3000));
+  check("the dots are up as a second walk begins", await came(() => typingSeen() >= 1, { ms: 3000 }));
   const backWalk = nextId++;
   walkFrom = posNow(); at = all.length;
   rpc({ jsonrpc: "2.0", id: backWalk, method: "tools/call", params: { name: "move", arguments: { to: [0, 0] } } });
-  check("the walk back is under way when the host disconnects", await came(() => walkingFrom(at), 5000) && !responses.has(backWalk), JSON.stringify(responses.get(backWalk)?.result ?? null));
+  check("the walk back is under way when the host disconnects", await came(() => walkingFrom(at), { ms: 5000 }) && !responses.has(backWalk), JSON.stringify(responses.get(backWalk)?.result ?? null));
   const goneAt = performance.now();
   host.close();
   await quiet("from a second after the disconnect", 1000);
