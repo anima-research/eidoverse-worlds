@@ -7,7 +7,7 @@
 import { plugin } from 'bun';
 import { fileURLToPath } from 'node:url';
 import { stubResolve } from '../harness/stub.ts';
-import { tryUntil } from '../gate/wait.ts';
+import { came } from '../gate/wait.ts';
 import { suite } from '../gate/suite.ts';
 const S = suite('avatar-stamp');
 const check = (n: string, ok: unknown, d?: unknown) => S.check(n, ok, d);
@@ -79,6 +79,6 @@ check('C2 …its hover names the rank, what set it and the numbers; the card\'s 
 check('C3 a body without a record: no pill, and the tooltip is just the name', !!plain && !plain.pill && plain.cardTitle === 'wasp', plain);
 const rosterReads = () => sentC.filter((r) => r.url.pathname === '/avatars').length, before = rosterReads();
 await wear('hornet', 'eidoverse/assets/vrms/hornet.vrm?v=9');
-const repainted = await tryUntil('the open avatar section re-reads the roster', () => rosterReads() > before, { ms: 2000 });
-check('C4 with the avatar section open, a confirmed stamp repaints it (it re-reads the roster)', !!repainted && confirmed.includes('hornet'), { before, after: rosterReads(), confirmed });
+const repainted = await came(() => rosterReads() > before, { ms: 2000 });
+check('C4 with the avatar section open, a confirmed stamp repaints it (it re-reads the roster)', repainted && confirmed.includes('hornet'), { before, after: rosterReads(), confirmed });
 S.done();

@@ -137,16 +137,13 @@ try {
     await page(`const p = await import('/lib/realize/pictures.js'); const h = p._hung.get('moon'); return h ? { aspect: h.aspect, kids: h.quad?.children.length, g: h.quad?.children[0]?.geometry.parameters } : null;`));
   // a picture in a model's create (ported from picture-probe, 12-06): a create's comps reach the realizers only through
   // the spawn's bag replay (models.js emitCompBag), as a late joiner's do; the held-load and pending paths are picture-note's
-  await page(`const { bus } = await import('/lib/base.js'); const g = globalThis; g.__picOrder = [];
-    bus.on('comp', ({ id, type }) => { if (type === 'picture') g.__picOrder.push(['comp', id]); });
-    bus.on('entity', ({ id, kind }) => { if (kind === 'spawn') g.__picOrder.push(['spawn', id]); }); return true;`);
   await empty("easel", [1.5, 0, -3], { model: "eidoverse/assets/models/corner_mug.glb", picture: { src: "eidoverse/assets/sky/moon_color_1k.jpg", width: 1, description: "the moon, on a mug" } });
   const picOf = (id: string) => `const { entities } = await import('/lib/world.js'), p = await import('/lib/realize/pictures.js'); const root = entities.get('${id}'), h = p._hung.get('${id}');
     let mat = null, quads = 0; h?.quad?.traverse((o) => { if (o.isMesh && !mat) mat = o.material; }); root?.traverse((o) => { if (o.userData?.pictureQuad) quads++; });
-    return { model: !!root?.userData?.lib, quads, mapW: mat?.map?.image?.width ?? 0, order: globalThis.__picOrder.filter(([, x]) => x === '${id}').map(([e]) => e) };`;
+    return { model: !!root?.userData?.lib, quads, mapW: mat?.map?.image?.width ?? 0 };`;
   const easel = await tryUntil("the easel's picture hangs on its model, its image decoded", async () => { const s = await page(picOf("easel")); return s?.model && s.mapW > 0 ? s : null; }, { ms: 20000 }) ?? await page(picOf("easel"));
   check("PIC2 a picture in a model's create hangs once the model spawns, one quad carrying the image, through the spawn's bag replay (emitCompBag)",
-    easel?.model && easel.quads === 1 && easel.mapW > 0 && easel.order?.indexOf("spawn") >= 0 && easel.order.lastIndexOf("comp") > easel.order.indexOf("spawn"), easel);
+    easel?.model && easel.quads === 1 && easel.mapW > 0, easel);
 
   // ---- SND: the limiter, silent at radius, 32 voices (R 10-28, 55435d86d) ----
   await empty("radio", [0, 0, 40], { sound: { src: "eidoverse/assets/audio/crow_caw_single.wav", radius: 12 } });

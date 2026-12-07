@@ -219,13 +219,14 @@ try {
   walkFrom = posNow(); let at = all.length;
   rpc({ jsonrpc: "2.0", id: walkId, method: "tools/call", params: { name: "move", arguments: { to: [18, 18] } } });
   check("the walk gets under way", await came(() => walkingFrom(at), { ms: 5000 }) && !responses.has(walkId), JSON.stringify(responses.get(walkId)?.result ?? null));
-  // the host refreshes its start every 7 s while the turn runs (typing-relay.ts), so the frames between are the relay's
-  const refresher = setInterval(() => typingFor("world:commons", "start"), 7000);
+  // ONE refresh, at 7 s (the host's cadence): the relay must renew its window from it, so a frame lands past the first
+  // window's end (11 s). A second refresh would restart a relay that had already stopped and hide a dropped renewal
+  const refresher = setTimeout(() => typingFor("world:commons", "start"), 7000);
   // (no lapse between frames is typing-relay's, on a short clock: a wall-clock gap here is the 16-shard gate's scheduler)
   const pastOverdue = walkStart + TYPING_OVERDUE_MS + 1000;
   const keptUp = await came(() => frames.some((t) => t > pastOverdue && t < (answeredAt.get(walkId) ?? Infinity)), { ms: TYPING_OVERDUE_MS + 6000 });
-  clearInterval(refresher);
-  check("…and the host's refreshes keep the dots up past the overdue window during it", keptUp,
+  clearTimeout(refresher);
+  check("…and the host's refresh keeps the dots up past the overdue window during it", keptUp,
     `frames ${JSON.stringify(frames.filter((t) => t >= walkStart).map((t) => t - walkStart))}; last frame ${Math.max(...frames) - walkStart} ms after the start; the walk ${responses.has(walkId) ? `answered at ${answeredAt.get(walkId)! - walkStart} ms` : "still under way"}`);
   typingFor("world:commons", "stop");
   check("the walk ends", await came(() => responses.has(walkId), { ms: 30_000 }));

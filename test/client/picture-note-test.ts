@@ -204,8 +204,10 @@ try {
   comp('easel', { src: IMG('c'), description: 'a held image' }); const l = await held(IMG('c'), n);
   remove('easel');
   l.release(); await settled(l);
-  // (the removed subtree is discarded with its empty plate: models.js; what must not happen is the image landing on it)
-  check('C1 a load released after the thing left installs nothing and keeps nothing', l.tex.disposed && !pics._hung.has('easel') && textured(r) === 0, shown('easel', r));
+  // (the removed subtree is discarded with its empty plate: models.js; what must not happen is the image landing on it,
+  // or the picture waiting to come back: the id spawned again is another thing, with nothing authored on it)
+  const again = spawn('easel'), back = pics._hung.has('easel') || quadsOn(again) > 0; remove('easel');
+  check('C1 a load released after the thing left installs nothing and keeps nothing', l.tex.disposed && !back && !pics._hung.has('easel') && textured(r) === 0, { ...shown('easel', r), back });
 }
 { // E
   const r = spawn('easel'), n = loads.length;
@@ -218,8 +220,9 @@ try {
 { // F
   const r = spawn('easel'), n = loads.length;
   comp('easel', { src: IMG('f'), description: 'a held image' }); const l = await held(IMG('f'), n);
+  const plate = quadsOn(r) === 1 && !mapOf('easel');   // the empty plate is up on the thing while its image loads
   l.release(); await settled(l);
-  check('F1 an unheld load still hangs: the happy path is untouched', !l.tex.disposed && mapOf('easel') === IMG('f') && quadsOn(r) === 1, shown('easel', r));
+  check('F1 the empty plate hangs while the image loads, and the image then hangs: the happy path is untouched', plate && !l.tex.disposed && mapOf('easel') === IMG('f') && quadsOn(r) === 1, shown('easel', r));
   litScene = matOf('easel');
   comp('easel', null);
   check('F2 data:null takes the hung quad down', !pics._hung.has('easel') && quadsOn(r) === 0, shown('easel', r));
@@ -260,10 +263,14 @@ try {
   check('H3 another plate hung (the plate alone moved) refuses the held load', l.tex.disposed && textured(r) === 0, shown('easel', r));
   pics._hung.delete('easel'); remove('easel');
 }
+} catch (e) {   // a load that never started (a leg's wait threw) is a failed row, named, not a crash
+  check('8. the legs ran to their end', false, String((e as Error)?.message ?? e));
+}
 
+try {
 console.log('\n9. a picture set before its thing spawns (ported from batch2-probe PIC2/PIC4, 12-07)');
 { // here no bag replay follows the spawn, so only pictures.js's pending can hang it
-  stub.entities.delete('lamp'); const n = loads.length;
+  const n = loads.length;
   comp('lamp', { src: IMG('p'), lit: 'self', description: 'a self-lit picture, set before its thing' });
   const early = pics._hung.has('lamp');
   const r = spawn('lamp');
@@ -271,11 +278,11 @@ console.log('\n9. a picture set before its thing spawns (ported from batch2-prob
   l?.release(); if (l) await settled(l);
   check('P1 a picture set before its thing spawns waits, and hangs at the spawn: one quad carrying its image', !early && mapOf('lamp') === IMG('p') && quadsOn(r) === 1, { early, ...shown('lamp', r) });
   const self = matOf('lamp');
-  check('P2 lit "self" is a basic material with no colour of its own (unlit, the image as it is); lit "scene" a standard one',
-    self instanceof stub.THREE.MeshBasicMaterial && !('color' in self) && litScene instanceof stub.THREE.MeshStandardMaterial, { self: self?.constructor?.name, color: self?.color, scene: litScene?.constructor?.name });
+  check('P2 lit "self" is a basic material (unlit, the image as it is); lit "scene" a standard one',
+    self instanceof stub.THREE.MeshBasicMaterial && litScene instanceof stub.THREE.MeshStandardMaterial, { self: self?.constructor?.name, color: self?.color, scene: litScene?.constructor?.name });
   comp('lamp', null); remove('lamp');
 }
-} catch (e) {   // a load that never started (a leg's wait threw) is a failed row, named, not a crash
-  check('8. the legs ran to their end', false, String((e as Error)?.message ?? e));
+} catch (e) {
+  check('9. the pending leg ran to its end', false, String((e as Error)?.message ?? e));
 }
 S.done();

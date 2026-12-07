@@ -133,12 +133,12 @@ console.log('\n— the graph in the world —\n');
     const put = (v: any, x: number) => { v.x = x; v.y = 0; v.z = 0; return v; };
     Object.assign(stub.camera, { getWorldPosition: (v: any) => put(v, 0), getWorldDirection: (v: any) => put(v, 1) });
     const kept = new Map([...sounds._playing.keys()].map((id: string) => [id, stub.entities.get(id)]));   // the other sounds, far off for the tick
-    for (const id of kept.keys()) stub.entities.set(id, { getWorldPosition: (v: any) => put(v, id === BOX ? 12 : 1000) });
+    for (const id of kept.keys()) stub.entities.set(id, { getWorldPosition: (v: any) => (id === BOX ? Object.assign(v, { x: 8, y: 4, z: 8 }) : put(v, 1000)) });   // 12 m off, on all three axes
     sounds.tickSounds();
     // written out, not gainAt's: near 8 / 12 m (inverse distance, well before radius 20's taper), so the authored near counts
     const want = 0.6 * 8 / 12, at = [g.panner.positionX.value, g.panner.positionY.value, g.panner.positionZ.value];
     check('G8b the tick sets the graph\'s gain to the authored volume × the distance gain (0.6 × 8/12 = 0.4 at 12 m), and puts its panner where the thing is',
-      Math.abs(g.gain.gain.value - want) < 1e-9 && at.join() === '12,0,0', JSON.stringify({ gain: g.gain.gain.value, want, panner: at }));
+      Math.abs(g.gain.gain.value - want) < 1e-9 && at.join() === '8,4,8', JSON.stringify({ gain: g.gain.gain.value, want, panner: at }));
     V.distanceTo = dt; for (const [id, r] of kept) { if (r === undefined) stub.entities.delete(id); else stub.entities.set(id, r); }
   }
   stub.bus.emit('entity', { id: BOX, kind: 'remove' });
