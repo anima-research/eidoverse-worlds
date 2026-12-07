@@ -53,6 +53,9 @@ const is = (c: number[], hue: "red" | "green") => hue === "red" ? c[0] > c[1] + 
 
 try {
   await cdp.send("Page.addScriptToEvaluateOnNewDocument", { source: `(() => {
+    // "keep full detail": this page draws on SwiftShader, slow enough that the governor reaches its last rung (every lamp
+    // shadow off) in ~20 s, and these rows measure lamp shadows. late-caster pins it for the same reason.
+    try { localStorage.setItem('ew-settings', JSON.stringify({ v: 1, set: { 'quality.fullDetail': true } })); } catch {}
     const g = globalThis; g.__errs = []; addEventListener('error', (e) => g.__errs.push('error: ' + e.message));
     addEventListener('unhandledrejection', (e) => g.__errs.push('rejection: ' + (e.reason?.message ?? e.reason)));
     const n = g.__made = { gl: 0, gpu: 0 };
@@ -156,7 +159,8 @@ try {
     const was = globalThis.__ls.was, at = { shadow: px(shadow), lit: px(lit), was: was ? px(was) : null }, r = rigDebug().shadows, me = (r.wantsShadows ?? []).find((w) => String(w.key).includes(globalThis.__ls.id));
     const gone = !!(globalThis.__gpuLost?.fired || renderer._isDeviceLost);
     globalThis.__ls.at = shadow;
-    return { url, error, gone, ...at, lampCasting: me?.casting ?? null, lampSlot: me?.slot ?? null };`);
+    const gv = (await import('/lib/render/governor.js')).governorDebug();
+    return { url, error, gone, ...at, lampCasting: me?.casting ?? null, lampSlot: me?.slot ?? null, lampRung: gv.lampShadowsShed, sheds: gv.history.filter((h) => h.startsWith('−')).length };`);
   const lsRead = async (name: string) => { const r = await lsShot(name), img = r.url ? shot(r.url, name) : null;
     const lit = img ? patch(img, r.lit[0], r.lit[1]) : null;
     return { ...r, url: undefined, g: img ? lum(patch(img, r.shadow[0], r.shadow[1])) : NaN, l: lit ? lum(lit) : NaN, lit,
