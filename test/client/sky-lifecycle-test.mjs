@@ -63,7 +63,7 @@ const renderer = {
   getRenderTarget: () => null, setRenderTarget() {}, renderAsync: async () => {}, compileAsync: async () => {}, render() {},
 };
 mock.module(lib('core.js'), () => ({ THREE, scene, renderer, camera: new THREE.PerspectiveCamera(),
-  sun: new THREE.DirectionalLight(), hemi: new THREE.HemisphereLight() }));
+  sun: new THREE.DirectionalLight(), hemi: new THREE.HemisphereLight(), restScene() {} }));
 mock.module(lib('base.js'), () => ({ bus, tee, teeNow: tee, report: (w, e) => reports.push(`${w}: ${e?.message ?? e}`),
   CONFIG: { params: new URLSearchParams('') } }));
 mock.module(lib('boot.js'), () => ({ markPhase() {}, bootDone: () => true }));
@@ -90,6 +90,7 @@ const SB = { held: null, parked: null, baked: null, attachRefuses: false, attach
 const putBack = (list) => { for (const [d, p] of list ?? []) if (!d.parent) p.add(d); };
 const takeOut = (api) => { const ds = api?._internals?.sky?.domes ?? []; const l = ds.filter((d) => d.parent).map((d) => [d, d.parent]); for (const [d, p] of l) p.remove(d); return l; };
 mock.module(lib('sky/sky_baked.js'), () => ({
+  blankEnvironment() {},   // sky.js clearSky: no sky at all (the construct)
   BAKE_INTERCEPT: Symbol('bake-intercept'),
   bakedDomeObject: () => null,   // read only to hide the sky under water (main #254)
   bandCuts: () => [0, 1], bandedBakeRender: async () => 1, bakeGeneration: () => SB.gen,

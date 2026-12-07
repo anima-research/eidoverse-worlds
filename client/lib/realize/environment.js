@@ -4,12 +4,11 @@ import { withShaping } from '../../../shared/terrainshape.js';
 import { flatHeightOf } from '../../../shared/terrainmath.js';
 
 const NO_SKY = Object.freeze({ clouds: 'clear' });
-// The construct: a world with no sky of its own AND no terrain is seen on the default ground (core.js), under the same
-// clear noon dimmed to that ground's family, so a dark floor does not sit under a pale sky. The tint is the sky's own
-// (sky.colors.sky, warm to cancel the dome's blue; the fog follows it); its sun and clock are untouched. A world with a terrain keeps the plain clear day.
-export const CONSTRUCT_SKY = Object.freeze({ clouds: 'clear', colors: Object.freeze({ sky: Object.freeze([0.78, 0.74, 0.7]) }) });
-/** The sky a world is drawn under: its own, else the construct's on level ground, else the plain clear day. */
-export const skyOf = (st) => st.sky ?? (!st.terrain || flatHeightOf(st.terrain) !== null ? CONSTRUCT_SKY : NO_SKY);
+// The construct: a world with no sky of its own AND no terrain is seen on the default ground (core.js) with no sky at
+// all, as main's was in October: the scene at rest, dark behind a dark floor. A world with a terrain and no sky of its
+// own keeps the plain clear day (a removed sky over hills is a clear one).
+/** The sky a world is drawn under: its own; else none on level ground (null); else the plain clear day. */
+export const skyOf = (st) => st.sky ?? (!st.terrain || flatHeightOf(st.terrain) !== null ? null : NO_SKY);
 
 const groundArgs = (st) => { const t = withShaping(st.terrain, st.terrainFeatures, st.terrainTiles);
   return t ? (st.water ? { ...t, water: st.water } : t) : st.water ? { stageFloor: true, water: st.water } : null; };

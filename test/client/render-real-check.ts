@@ -2,6 +2,7 @@
 // (WebGL 2 off Windows, as water-cross):
 //   SH  Video › shadows off and on: a box's shadow leaves the ground and comes back, and the switch builds no pipeline
 //   GF  a floor laid flush on the default ground is drawn whole (the ground yields in depth)
+//   CL  a sky removed from a world on the default ground leaves no sky: the scene at rest
 //   FP  a first-person snapshot of another body: it looks from that body's eyes the way the body faces, with the body
 //       itself left out of the frame, and the body is drawn again after
 //   bun test/client/render-real-check.ts   (SHOT_DIR=<dir> keeps the frames)
@@ -179,6 +180,18 @@ try {
   const bImg = b.dataUrl ? shot(b.dataUrl, "fp-turned") : null, bC = bImg ? centre(bImg) : null;
   const bSeen: Seen = { windows: WINDOWS, gpuGone: b.gone, fallback: fpSeen.fallback, ref: null };
   row("FP4", "After the avatar turns round, its snapshot shows the green marker in the middle.", pixelVerdict(!!bC && is(bC, "green"), bSeen), unseen(bSeen), JSON.stringify({ centre: bC, error: b.error ?? null, seen: bSeen }));
+
+  // ---- CL: this world has no terrain, so with its sky removed it is the construct: no sky is drawn, and the scene stands
+  // at rest (core.js REST) as it does before any sky: the page's dark behind and in the fog, the two plain lights ----
+  const rest = () => js(`const { scene, sun, hemi, REST } = await import('/lib/core.js'), sky = await import('/lib/sky/sky.js');
+    return { dark: REST.dark.toString(16).padStart(6, '0'), bg: scene.background?.isColor ? scene.background.getHexString() : null, fog: scene.fog.color.getHexString(),
+      sun: sun.intensity, hemi: hemi.intensity, wantSun: REST.sun[1], wantHemi: REST.hemi[2], impl: sky.skyImpl(), logged: !!sky.loggedSky() };`);
+  const drawn = await rest();
+  const gone2 = await js(`return await (await import('/lib/net.js')).sendRequest('delete', { id: '@world', component: 'sky' });`);
+  await until("The world's sky is taken down after it is removed.", async () => (await rest()).impl === null, { ms: 60000 }).catch(() => null);
+  const after = await rest();
+  check("CL1 A sky removed from a world on the default ground leaves no sky drawn: the scene's dark behind and in the fog, the two plain lights.",
+    gone2?.ok && drawn.logged && drawn.impl !== null && after.impl === null && !after.logged && after.bg === after.dark && after.fog === after.dark && after.sun === after.wantSun && after.hemi === after.wantHemi, JSON.stringify({ drawn, after, gone2: gone2?.ok ?? gone2 }));
 
   const { real, gpuGone: gone, dropped, note } = await beyondGpuNoise(await evalJson(`window.__errs`), evalJson); gpuNote = note;
   check("RR The page reported no errors.", real.length === 0, JSON.stringify({ gpuGone: gone, dropped, real: real.slice(0, 4) }));

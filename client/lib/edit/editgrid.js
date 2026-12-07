@@ -1,12 +1,12 @@
 // editgrid — the builder's grid: faint metre squares on the world's level, fading with distance and with the angle they
-// are seen at, and at the origin a short red +X and blue +Z mark. It is an overlay, as an editor's grid is: drawn in build mode only, for this viewer only, never in the
+// are seen at, with the X axis red and the Z axis blue through the origin. It is an overlay, as an editor's grid is: drawn in build mode only, for this viewer only, never in the
 // world's log, and switched off from Viewport ▾ grid. The ground a world is seen on is core.js's (or its terrain).
 import { THREE, TSL, scene, camera, renderer } from '../core.js';
 import { bus } from '../base.js';
 import { flatGroundY } from '../terrain.js';
 import { gridLine, axisLine, grazeFade } from '../render/gridnode.js';
 
-export const EDIT_GRID = Object.freeze({ cellM: 1, blockM: 10, reach: 600, fade: [14, 48], line: 0xb8bec8, lineA: 0.075, blockFrom: [25, 70], axisM: 4, x: 0xc9736d, z: 0x6d8fc9, axisA: 0.55 });
+export const EDIT_GRID = Object.freeze({ cellM: 1, blockM: 10, reach: 600, fade: [14, 48], line: 0xc4c9d2, lineA: 0.06, blockFrom: [25, 70], x: 0xd0655e, z: 0x5e8ad0, axisA: 0.7, axisPx: 2.5 });
 const KEY = 'ew-edit-grid';
 let wanted = (() => { try { return localStorage.getItem(KEY) !== '0'; } catch { return true; } })();
 let building = false, mesh = null, making = null;
@@ -18,15 +18,14 @@ function build() {
   const fade = TSL.float(1).sub(TSL.smoothstep(out.mul(EDIT_GRID.fade[0]), out.mul(EDIT_GRID.fade[1]), far)).mul(grazeFade(TSL, toEye.div(far).y));
   const cells = gridLine(TSL, xz.div(EDIT_GRID.cellM), 0.5).mul(EDIT_GRID.lineA);
   const blocks = gridLine(TSL, xz.div(EDIT_GRID.blockM), 0.5).mul(EDIT_GRID.lineA * 1.6).mul(TSL.smoothstep(EDIT_GRID.blockFrom[0], EDIT_GRID.blockFrom[1], up));
-  // the axes are a mark at the origin, not lines to the horizon: +X red and +Z blue, a few metres long, thinning out
-  const stub = (along) => TSL.smoothstep(-0.02, 0, along).mul(TSL.float(1).sub(TSL.smoothstep(EDIT_GRID.axisM * 0.4, EDIT_GRID.axisM, along)));
-  const xAxis = axisLine(TSL, xz.y, 1.5).mul(stub(xz.x)), zAxis = axisLine(TSL, xz.x, 1.5).mul(stub(xz.y));
+  // the axes run the length of the grid and fade with it: X red, Z blue, heavier than the ground's own origin lines
+  const xAxis = axisLine(TSL, xz.y, EDIT_GRID.axisPx), zAxis = axisLine(TSL, xz.x, EDIT_GRID.axisPx);
   const mat = new THREE.MeshBasicNodeMaterial({ transparent: true, depthWrite: false, side: THREE.DoubleSide,
     // pulled a pixel's worth towards the eye: over the default ground, and over a floor or a terrain lying at its level,
     // its lines are drawn whole (coplanar meshes otherwise fight for every pixel)
     polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -8 });
   mat.colorNode = TSL.mix(TSL.mix(TSL.color(EDIT_GRID.line), TSL.color(EDIT_GRID.z), TSL.step(0.01, zAxis)), TSL.color(EDIT_GRID.x), TSL.step(0.01, xAxis));
-  mat.opacityNode = TSL.max(TSL.max(cells, blocks).mul(fade), TSL.max(xAxis, zAxis).mul(EDIT_GRID.axisA));
+  mat.opacityNode = TSL.max(TSL.max(cells, blocks), TSL.max(xAxis, zAxis).mul(EDIT_GRID.axisA)).mul(fade);
   const m = new THREE.Mesh(new THREE.PlaneGeometry(EDIT_GRID.reach, EDIT_GRID.reach).rotateX(-Math.PI / 2), mat);
   m.name = 'edit-grid'; m.renderOrder = 2; m.frustumCulled = false; m.raycast = () => {};
   m.userData = { noPick: true, isGizmo: true, skyExempt: true, noCamCollide: true, perfscopeIgnore: true };

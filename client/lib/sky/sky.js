@@ -1,4 +1,4 @@
-import { THREE, scene, sun, hemi, renderer, camera } from '../core.js';
+import { THREE, scene, sun, hemi, renderer, camera, restScene } from '../core.js';
 const SHADOW_DEBUG_FILL = CONFIG.params.has('shadowdebug') ? 0.2 : 1;
 import { report, bus, tee, teeNow, CONFIG } from '../base.js';
 import { serverNow } from '../serverclock.js';
@@ -7,7 +7,7 @@ import { markPhase } from '../boot.js';
 import { bandCuts, bandedBakeRender, bakeGeneration } from './sky_baked.js';
 import { bakedDomeObject } from './sky_baked.js';
 import { BAKE_INTERCEPT, attachBakedDome, detachBakedDome, updateBakedDome, bakedActive, requestBake, holdLiveDomes, releaseLiveDomes, liveDomesHeld, takeHeldDomes,
-  envTexture, adoptEnvironment, whenBakeReady, bakedRefreshing } from './sky_baked.js';
+  envTexture, adoptEnvironment, blankEnvironment, whenBakeReady, bakedRefreshing } from './sky_baked.js';
 import { beginWork } from '../render/loadwork.js';
 import { makeSwapChain, SHOWN_UNKNOWN } from './sky_swapchain.js';
 import { serializeBakes as serializeBakesWith, BAKE_GUARD, BAKE_AFTER, BAKE_HELD } from './sky_bakelock.js';
@@ -255,6 +255,24 @@ export async function applySky(args = {}, ts) {
   logged = { args: clock.args, t0: clock.t0 };
   previewing = false;
   await render();
+}
+
+/** No sky at all (the construct: a world with no sky of its own, on the default ground). Whatever sky was drawn is
+ *  taken down and the scene stands at rest, as it does before a first sky: core.js REST. Queued behind any sky being
+ *  drawn, and dropped if a sky is asked for again before its turn. */
+export function clearSky() {
+  clock = null; logged = null; previewing = false;
+  const clear = () => {
+    if (clock) return;
+    if (skyApi || skyOwned.length) teardownSky();
+    skyApi = null; currentWorld = null; impl = null; interimFor = null; hideInterimSky(); markSkyUp();
+    if (skyMesh) { skyMesh.removeFromParent(); skyMesh.geometry?.dispose?.(); skyMesh.material?.dispose?.(); skyMesh = null; }
+    fillLight.intensity = 0; setDayness(null); dayness = 1;
+    restScene(); blankEnvironment(); resolveSkyWarm();
+    bus.emit('sky-state');
+  };
+  renderChain = renderChain.then(clear, clear);
+  return renderChain;
 }
 
 /** Local preview (the sky panel): same path, no new epoch. */

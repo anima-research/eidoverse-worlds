@@ -92,6 +92,16 @@ export function envTexture() {
   return envRT.texture;
 }
 
+/** The environment gone black again, as it was at boot (sky.js clearSky): the object stays, its content is cleared. */
+export function blankEnvironment() {
+  ensureEnvRig();
+  const prev = renderer.getRenderTarget(), col = renderer.getClearColor(new THREE.Color()), alpha = renderer.getClearAlpha();
+  renderer.setRenderTarget(envRT); renderer.setClearColor(0x000000, 1); renderer.clear();
+  renderer.setClearColor(col, alpha); renderer.setRenderTarget(prev ?? null);
+  envRT.texture.needsPMREMUpdate = true;
+  scene.environment = envRT.texture;
+}
+
 /** If anything assigned a different texture to scene.environment, blit its content into the persistent target and put
  *  the persistent texture back, so the material graphs never see the object change. Idempotent. */
 export function adoptEnvironment() {

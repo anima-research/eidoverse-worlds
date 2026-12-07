@@ -139,7 +139,7 @@ function build() {
     { label: `${tick(shade === 'shaded')}shaded`, run: () => setShade('shaded') },
     { label: `${tick(shade === 'wire')}wireframe`, run: () => setShade('wire') },
     { label: `${tick(shade === 'flat')}flat shaded`, title: 'every face lit flat, in one grey: the forms without their textures', run: () => setShade('flat') },
-    { label: `${tick(editGridWanted())}grid`, title: 'the builder\'s grid: faint metre squares on the ground\'s level, and a short red +X and blue +Z mark at the origin (in your view only, and only in builder mode)', run: () => setEditGridShown(!editGridWanted()) },
+    { label: `${tick(editGridWanted())}grid`, title: 'the builder\'s grid: faint metre squares on the ground\'s level, with the X axis red and the Z axis blue (in your view only, and only in builder mode)', run: () => setEditGridShown(!editGridWanted()) },
     { label: `${tick(worldEdgeWanted())}world edge`, title: 'draw the world\'s bounds as a fence (things are kept in either way)', run: () => setWorldEdgeShown(!worldEdgeWanted()) },
   ]);
   vmenu.dataset.menu = 'viewport';
