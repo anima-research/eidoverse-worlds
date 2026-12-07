@@ -513,7 +513,17 @@
   "vrmic": 55.8,
   "xr-pointer": 52.7,
   "xr-quad-colour": 53.3,
-  "htmlmesh-wrap": 1.6
+  "htmlmesh-wrap": 1.6,
+  "boot-check": 30,
+  "syncgate-probe": 19,
+  "logo-probe": 31,
+  "lite-banner-probe": 20.2,
+  "snap-at-probe": 42,
+  "library-badge-probe": 56,
+  "panels-tour-probe": 46,
+  "emenu-probe": 59,
+  "capnotice-probe": 30.6,
+  "platecard": 0.3
  },
  "darwin": {
   "kernel": 0.2,
@@ -1029,7 +1039,17 @@
   "vrmic": 25,
   "xr-pointer": 25,
   "xr-quad-colour": 25,
-  "htmlmesh-wrap": 5
+  "htmlmesh-wrap": 5,
+  "boot-check": 30,
+  "syncgate-probe": 19,
+  "logo-probe": 31,
+  "lite-banner-probe": 20.2,
+  "snap-at-probe": 42,
+  "library-badge-probe": 56,
+  "panels-tour-probe": 46,
+  "emenu-probe": 59,
+  "capnotice-probe": 30.6,
+  "platecard": 0.3
  },
  "win32": {
   "kernel": 0.2,
@@ -1545,6 +1565,16 @@
   "vrmic": 8,
   "xr-pointer": 8,
   "xr-quad-colour": 8,
-  "htmlmesh-wrap": 10
+  "htmlmesh-wrap": 10,
+  "boot-check": 30,
+  "syncgate-probe": 19,
+  "logo-probe": 31,
+  "lite-banner-probe": 20.2,
+  "snap-at-probe": 42,
+  "library-badge-probe": 56,
+  "panels-tour-probe": 46,
+  "emenu-probe": 59,
+  "capnotice-probe": 30.6,
+  "platecard": 0.3
  }
 }

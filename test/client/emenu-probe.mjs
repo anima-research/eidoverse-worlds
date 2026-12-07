@@ -110,7 +110,8 @@ try {
   check('top level: save load | panels lite | login help keys about', items === 'save load | panels lite | login help keys about', items);
   await shot(pg, '02-open-1280x720.png');
   { const b = await box(pg, '#emenu .mrow[data-item="save"]'); await pg.mouse.click(b.cx, b.cy); }   // a real mouse press: a click() refuses an aria-disabled element
-  const saveToast = await tryUntil('Save world says why', () => pg.evaluate(() => [...document.querySelectorAll('#toasts .toast')].map((t) => t.textContent).join(' / ')), { ms: 3000 }) ?? '';
+  // Save's own toast, found by its words (a governor toast can land first on a loaded host: gate-timing run 12-06)
+  const saveToast = await tryUntil('Save world says why', () => pg.evaluate(() => [...document.querySelectorAll('#toasts .toast')].map((t) => t.textContent).find((t) => /^Save world/.test(t)) ?? null), { ms: 3000 }) ?? '';
   check('Save world is greyed, a press says why (a builder: no server save points yet), and the menu stays', /^Save world — not yet/.test(saveToast) && /server support/.test(saveToast) && (await state(pg)).menu, saveToast);
   await pg.evaluate(() => document.getElementById('toasts')?.replaceChildren());
 
