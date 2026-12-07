@@ -25,7 +25,7 @@ const CASE = argOf('--case');
 
 // main: four casting slots; default: today's dial (one); nocache: ?shadowcache=0, the lab's A/B switch
 // spotWorld: the world arrives with two casting spots (declared before the first frame), so its spot slots are casting-shaped
-const CASES = { main: { dial: '4', url: '' }, default: { dial: null, url: '' }, nocache: { dial: '4', url: '?shadowcache=0', spotWorld: true }, born: { dial: '4', url: '', spotWorld: true }, bornoff: { dial: '4', url: '', shadows: 'off', spotWorld: true }, convertoff: { dial: null, url: '', shadows: 'off' }, resize: { dial: '4', url: '', spotWorld: true }, nospot: { dial: '4', url: '' } };
+const CASES = { main: { dial: '4', url: '' }, starve: { dial: '4', url: '' }, default: { dial: null, url: '' }, nocache: { dial: '4', url: '?shadowcache=0', spotWorld: true }, born: { dial: '4', url: '', spotWorld: true }, bornoff: { dial: '4', url: '', shadows: 'off', spotWorld: true }, convertoff: { dial: null, url: '', shadows: 'off' }, resize: { dial: '4', url: '', spotWorld: true }, nospot: { dial: '4', url: '' } };
 
 if (CASE) {
   const C = CASES[CASE];
@@ -34,6 +34,7 @@ if (CASE) {
     stubResolve(build, /^(\.\.?\/)+core\.js$/, () => ({ path: here('../stubs/core-stub.mjs') }));
     stubResolve(build, /^(\.\.?\/)+base\.js$/, () => ({ path: here('../stubs/core-stub.mjs') }));
     stubResolve(build, /^(\.\.?\/)+(render\/)?warmqueue\.js$/, () => ({ path: here('../stubs/lod-client-stub.mjs') }));   // warmDepth resolves at once
+    if (CASE === 'main') stubResolve(build, /^\.\/render\.js$/, () => ({ path: here('../stubs/render-world-stub.mjs') }));   // capture.js's renderWorld (SN1)
   } });
   if (C.shadows) localStorage.setItem('ew-shadows', C.shadows); else localStorage.removeItem('ew-shadows');
   localStorage.removeItem('ew-shadow-res');
@@ -86,7 +87,7 @@ if (CASE) {
     settle();
     const pl = slots[slotOf('room:a')];
     check('N0 ?shadowcache=0: the slots are drawn once at birth all the same', bornAsking.points.length === 4 && bornAsking.points.every(Boolean) && bornAsking.spots.every(Boolean), bornAsking);
-    check('N1 ?shadowcache=0: a casting slot redraws every frame as before (autoUpdate on)', pl.shadow.autoUpdate === true && rig.shadowCacheOn?.() === false, { autoUpdate: pl.shadow.autoUpdate });
+    check('N1 ?shadowcache=0: a casting slot redraws every frame as before (autoUpdate on), and it is casting', pl.shadow.autoUpdate === true && rig.shadowCacheOn?.() === false && d().shadows.slots[slotOf('room:a')]?.drawing === true, { autoUpdate: pl.shadow.autoUpdate, drawing: d().shadows.slots[slotOf('room:a')]?.drawing });
     out();
   }
 
@@ -220,7 +221,19 @@ if (CASE) {
     const k = 'lamp:body:me:0';
     check('D1 (setup) one casting slot, held by the body lamp', d().shadows.castingSlots === 1 && slotOf(k) === 0, { n: d().shadows.castingSlots, slot: slotOf(k) });
     const [n30] = over([k], () => frames(30));
-    check('D2 the body lamp lights a skinned, moving body: it redraws every frame, as today', n30 === 30 && cache(k).reason === 'deforming', { n30, c: cache(k) });
+    check('D2 the body lamp lights a skinned, moving body: it redraws every frame, as today, through the cache (autoUpdate off)', n30 === 30 && cache(k).reason === 'deforming' && slots[0].shadow.autoUpdate === false, { n30, c: cache(k), autoUpdate: slots[0].shadow.autoUpdate });
+    out();
+  }
+
+  if (CASE === 'starve') {
+    // OVER BUDGET, THE VIEW GOES FIRST, AND NOTHING WAITS FOREVER: four casting lamps, each over a caster that moves every
+    // frame, two in view and two behind, budget 2. Ordered by staleness alone the four took turns (30 redraws of 60 each
+    // in view, cold read 12-07 exp-starve); left out of view for good, the two behind would never redraw.
+    const lamps = { 'front:1': [-2, 2, -4], 'front:2': [2, 2, -4], 'back:1': [-2, 2, 8], 'back:2': [2, 2, 8] };
+    for (const [k, pos] of Object.entries(lamps)) { rig.requestLight(k, { authored: true, intensity: 20, range: 3, shadows: true, pos }); box([pos[0], 0.25, pos[2]]).material.positionNode = { isNode: true }; }
+    settle();
+    const keys = Object.keys(lamps), n = over(keys, () => frames(60));
+    check('ST1 four dirty lamps, budget 2: the two in view redraw nearly every frame, and the two behind still redraw', rig.shadowUpdateBudget() === 2 && n[0] >= 56 && n[1] >= 56 && n[2] >= 1 && n[3] >= 1, Object.fromEntries(keys.map((k, i) => [k, n[i]])));
     out();
   }
 
@@ -352,7 +365,22 @@ if (CASE) {
     stems.boundingSphere = null; stems.count = 0; frames(2);   // a field that placed nothing (vegetation.js warns, and builds it)
     const [a8] = over([A], () => frames(10));
     check('M6h ...given a sphere of its own out of reach, or no copies to draw: none', a7 === 0 && a8 === 0, { a7, a8 });
-    world.remove(stems); frames(2); }
+    world.remove(stems); frames(2);
+    // an uncullable skinned body (a VRM: frustumCulled off, its sphere computed and doubled) far from every lamp
+    const vgeo = new THREE.BoxGeometry(0.4, 1.6, 0.3); const vn = vgeo.attributes.position.count;
+    vgeo.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(new Array(vn * 4).fill(0), 4));
+    vgeo.setAttribute('skinWeight', new THREE.Float32BufferAttribute(new Array(vn * 4).fill(0).map((_, i) => (i % 4 ? 0 : 1)), 4));
+    const vbone = new THREE.Bone(); const vrm = new THREE.SkinnedMesh(vgeo, new THREE.MeshStandardMaterial()); vrm.add(vbone); vrm.bind(new THREE.Skeleton([vbone]));
+    vrm.castShadow = true; vrm.frustumCulled = false; vrm.position.set(40, 0.8, -4); world.add(vrm); frames(2);
+    const [a9] = over([A], () => frames(10));
+    world.remove(vrm); frames(2);
+    // a plain mesh far from every lamp, made uncullable and back (xr.js compileEverything does this to every mesh)
+    const all = () => d().shadows.slots.reduce((n, x) => n + (x.cache?.handoffs ?? 0), 0);
+    const far = box([-40, 0.25, -4]); frames(3);
+    const h0 = all(); far.frustumCulled = false; frames(3); far.position.x += 0.5; frames(3); far.frustumCulled = true; frames(3);
+    const a10 = all() - h0;
+    world.remove(far); frames(2);
+    check('M6i ...but an uncullable skinned body or plain mesh far from every lamp redraws none', a9 === 0 && a10 === 0, { skinned: a9, plain: a10 }); }
 
   console.log('SWAPS');
   { chair.geometry = new THREE.BoxGeometry(0.6, 0.6, 0.6);
@@ -424,6 +452,16 @@ if (CASE) {
     check('M14b a shadow pass is never the deciding render', !decidedInShadowPass && cache(A).reason === 'matrix', { decidedInShadowPass, c: cache(A) });
     check('M14c draws three confirmed are counted (the readout)', cache(A).draws > 0 && cache(A).draws <= cache(A).handoffs, cache(A));
     frames(3); }
+
+  console.log('A CAPTURE RIGHT AFTER A CASTER MOVES');
+  { const { captureFrame } = await import('../../client/lib/render/capture.js');
+    renderer.domElement = { toDataURL: () => 'data:image/png;base64,' + 'A'.repeat(2400) };
+    globalThis.__renderWorld = () => { world.updateMatrixWorld(true); scene.onBeforeRender?.(renderer, scene, camera, null); };
+    chair.position.z += 0.2; frames(2);
+    chair.position.z -= 0.2;
+    const h0 = ho(A); captureFrame();   // no rig update between (the snap path: net_capture.js, outside the frame loop)
+    check('SN1 a capture right after a caster moves asks its lamp\'s map to redraw for that render', ho(A) - h0 === 1 && slots[slotOf(A)].shadow.needsUpdate === true, { handoffs: ho(A) - h0, c: cache(A) });
+    slots.forEach((pl) => { pl.shadow.needsUpdate = false; }); frames(3); }
 
   console.log('THE CASTER BUDGET\'S REACH RULE READS "CASTING" FROM THE GATE, NOT autoUpdate');
   { rig.requestLight('far:lamp', { authored: true, intensity: 40, range: 6, shadows: true, pos: [150, 1, 0] });   // outside the sun's ±46 m box

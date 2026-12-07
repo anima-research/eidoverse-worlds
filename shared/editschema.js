@@ -393,7 +393,7 @@ export function inspectSchema(ent, id, live = {}) {
       L('intensity', { label: 'brightness', t: 'range', max: Math.max(64, src.intensity ?? 16), step: 1, dp: 0, ...drawn('intensity') }),
       L('range', { label: 'range', t: 'range', max: Math.max(40, src.range ?? 10), step: 1, dp: 0 }),
       L('decay', { label: 'falloff', hint: 'how fast it dims with distance (2 is physical; absent, 1.7)', ...drawn('decay') }),
-      L('important', { label: 'important', hint: 'first claim on a light slot, never governor-shed (more such lights than slots: the nearest cast)' }),
+      L('important', { label: 'important', hint: 'first claim on a light slot (more such lights than slots: the nearest cast)' }),
       L('daytime', { label: 'burns at noon', hint: 'on: daytime full (opts out of the day cycle); off: daytime dim' }),
     ];
     if (live.casting === false) fields.push({ t: 'info', label: '', value: 'glow-only right now (slot pool spent) — it may still cast for others' });

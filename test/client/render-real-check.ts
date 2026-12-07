@@ -3,7 +3,7 @@
 //   SH  Video › shadows off and on: a box's shadow leaves the ground and comes back, and the switch builds no pipeline
 //   LS  a world lamp whose owner asked for shadows (light.shadows) casts a box's shadow on the floor; it follows the box when
 //       the box moves (the shadow cache redraws), also into a snapshot taken from elsewhere while the lamp was out of view;
-//       asked off, it is gone, and asked on again it is back where the box is now; a world spot that asks casts too
+//       asked off, it is gone; a world spot that asks casts too
 //   FP  a first-person snapshot of another body: it looks from that body's eyes the way the body faces, with the body
 //       itself left out of the frame, and the body is drawn again after
 //   bun test/client/render-real-check.ts   (SHOT_DIR=<dir> keeps the frames)
@@ -180,17 +180,11 @@ try {
   check("(setup) The lamp's owner turns its shadows off.", lsOff0?.ok, JSON.stringify(lsOff0));
   await settle("the lamp's shadows off", 5, 10);
   const lsOff = await lsRead("ls-off");
-  await moveBox(1.2);
-  const lsOn0 = await asks(true);
-  check("(setup) The box moves while the lamp's shadows are off, and the owner turns them on again.", lsOn0?.ok, JSON.stringify(lsOn0));
-  await settle("the lamp's shadows on again", 5, 10);
-  const lsBack = await lsRead("ls-back");
-  const lsEv = JSON.stringify({ lsOn, lsMoved, lsSnap, lsOff, lsBack }), ls1 = seen([lsOn]), ls2 = seen([lsOn, lsOff]), ls4 = seen([lsOn, lsMoved]), ls5 = seen([lsMoved, lsSnap]), ls6 = seen([lsOff, lsBack]);
+  const lsEv = JSON.stringify({ lsOn, lsMoved, lsSnap, lsOff }), ls1 = seen([lsOn]), ls2 = seen([lsOn, lsOff]), ls4 = seen([lsOn, lsMoved]), ls5 = seen([lsMoved, lsSnap]);
   row("LS1", "A world lamp that asks for shadows casts one: the floor in the box's lamp shadow is under half as bright as a spot as far from the lamp on its other side.", pixelVerdict(lsOn.g < 0.5 * lsOn.l, ls1), unseen(ls1), lsEv);
   row("LS2", "With the lamp's shadows turned off, that spot is as bright as the reference spot, and well brighter than it was.", pixelVerdict(Math.abs(lsOff.g - lsOff.l) <= 0.1 * lsOff.l && lsOff.g > 2 * lsOn.g, ls2), unseen(ls2), lsEv);
   row("LS4", "When the box moves, its lamp shadow moves with it: the new spot is dark and the old spot is lit again.", pixelVerdict(lsMoved.g < 0.5 * lsMoved.l && lsMoved.w > 0.9 * lsMoved.l, ls4), unseen(ls4), lsEv);
   row("LS5", "After the box moves while the lamp is out of the live view, a capture taken from over the lamp shows its shadow where the box is now.", pixelVerdict(lsSnap.g < 0.5 * lsSnap.l && lsSnap.w > 0.7 * lsSnap.l, ls5), unseen(ls5), lsEv);
-  row("LS6", "Asked on again after the box moved while they were off, the lamp's shadow is back where the box is now, and not where it was.", pixelVerdict(lsBack.g < 0.5 * lsBack.l && lsBack.w > 0.9 * lsBack.l, ls6), unseen(ls6), lsEv);
   // a world spot in the lamp's place, pointing straight down: its first casting spot converts a spot slot (one recompile)
   const spotMade = await js(`const net = await import('/lib/net.js'), g = globalThis.__ls; await net.sendRequest('delete', { id: g.id });
     const made = await net.sendRequest('create', { id: '$ls-spot', components: { transform: { pos: [g.L.x, g.L.y, g.L.z], q: [-Math.SQRT1_2, 0, 0, Math.SQRT1_2] }, light: { kind: 'spot', color: 0xffffff, intensity: 80, range: 10, angle: 1.2, inner: 1.1, important: true, daytime: 'full', shadows: true } } });

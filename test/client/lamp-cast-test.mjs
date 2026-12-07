@@ -210,6 +210,11 @@ if (CASE) {
     check('S6c an authored point in view outranks an authored spot whose light reaches nothing in view', casts('complight:pt') && (N > 1 || !spotCasts('spot:desk')), { spot: spotRows(), pt: rowOf('complight:pt') });
     rig.releaseLight('complight:pt'); rig.updateRequest('spot:desk', { pos: [0, 3, -4] });
     tick();
+    rig.requestLight('complight:edge', { authored: true, keep: true, intensity: 30, range: 6, shadows: true, pos: [-3, 1.6, -3] });   // outside the frame's left edge, its light reaching in
+    tick();
+    check('S6d an important point just outside the frame whose light reaches into it still outranks the authored spot in view', casts('complight:edge') && (N > 1 || !spotCasts('spot:desk')), { spot: spotRows(), edge: rowOf('complight:edge') });
+    rig.releaseLight('complight:edge');
+    tick();
     const sr = spotRow('spot:desk');
     const n = 512, tex = 1.5 * (2 * Math.min(3, 6) * Math.tan(0.6)) / n;
     check('S7 the spot is tuned as a world lamp in texels: bias -0.00002, normalBias 1.5 texels at min(3 m, range), a 512 map', sr && sr.bias === -0.00002 && near(sr.normalBias, tex) && sr.map === 512, { sr, tex });

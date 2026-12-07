@@ -25,7 +25,10 @@ export function holdShadowCache(on) {
   if (--_cacheHold === 0) for (const c of _sc) c.force ??= 'release';
 }
 
-const _ckS = new THREE.Sphere();
+const _ckS = new THREE.Sphere(), _ckV = new THREE.Frustum(), _ckM = new THREE.Matrix4();
+// over budget, a slot whose light reaches the view goes first, but one that does not waits at most this many frames
+const VIEW_FIRST_FRAMES = 30;
+const _aside = [];
 let _lightP = [], _lightR = [];
 const _ckT = new THREE.Vector3();
 const _onK = [];
@@ -49,8 +52,8 @@ function pushCaster(c, o) {
 }
 function boundsOf(o) {
   let s = o.boundingSphere;
-  // uncullable with no sphere of its own: it may be placed in its vertex stage, as vegetation.js builds its stems
-  if (!s && o.frustumCulled === false && !o.isSkinnedMesh) { _ckS.radius = Infinity; return; }
+  // uncullable instances with no sphere of their own may be placed in the vertex stage, as vegetation.js builds its stems
+  if (!s && o.frustumCulled === false && o.isInstancedMesh) { _ckS.radius = Infinity; return; }
   if (s === null && o.computeBoundingSphere) { o.computeBoundingSphere(); s = o.boundingSphere; }
   if (!s) { if (!o.geometry.boundingSphere) o.geometry.computeBoundingSphere(); s = o.geometry.boundingSphere; }
   if (!s || s.isEmpty() || !Number.isFinite(s.radius)) { _ckS.radius = Infinity; return; }
@@ -121,7 +124,9 @@ function shadowCacheCheck(cam) {
     mark(c, 'layers'); c.cur.push(_seenMask, pl.shadow.camera.layers.mask);
   }
   if (scene.children) visitCasters(scene);
-  // a dirty map is never left for being out of this camera's view: captures draw from other poses (render-real LS5)
+  // never left undrawn for being out of view (captures draw from other poses, render-real LS5); only ordered after
+  const view = cam?.projectionMatrix && cam.matrixWorldInverse;
+  if (view) _ckV.setFromProjectionMatrix(_ckM.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse), cam.coordinateSystem, cam.reversedDepth);
   let used = 0, nDirty = 0;
   for (let i = 0; i < _nOn; i++) {
     const k = _onK[i], pl = _cl[k], c = _sc[k];
@@ -130,9 +135,10 @@ function shadowCacheCheck(cam) {
     if (!reason) { c.staleSince = -1; continue; }
     c.reason = reason;
     if (c.staleSince < 0) c.staleSince = _cacheFrame;
+    _aside[k] = view && _cacheFrame - c.staleSince < VIEW_FIRST_FRAMES && !_ckV.intersectsSphere(_ckS.set(_lightP[k], _lightR[k])) ? 1 : 0;
     _dirtyK[nDirty++] = k;
   }
-  const order = _dirtyK.slice(0, nDirty).sort((a, b) => _sc[a].staleSince - _sc[b].staleSince || a - b);
+  const order = _dirtyK.slice(0, nDirty).sort((a, b) => _aside[a] - _aside[b] || _sc[a].staleSince - _sc[b].staleSince || a - b);
   for (const k of order) {
     const c = _sc[k];
     if (used < _shadowBudget) { handOff(c, _cl[k]); used++; } else { c.deferred++; c.deferTimes.push(_rigNow); }

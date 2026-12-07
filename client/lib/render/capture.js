@@ -1,5 +1,6 @@
 import { THREE, renderer, scene, camera } from '../core.js';
 import { renderWorld } from './render.js';
+import { armShadowCache } from './shadowcache.js';
 
 /** Render the live scene through the live camera and read the frame back
  *  as a PNG data URL. Throws on a readback under 2000 characters (a context that
@@ -8,6 +9,7 @@ import { renderWorld } from './render.js';
 export function captureFrame() {
   // a handled GPU loss: the canvas still holds the LAST frame, and a readback would pass it off as now
   if (globalThis.__gpuLost?.fired) throw new Error('GPU lost: no frame to capture');
+  armShadowCache(performance.now());   // a map dirtied since the last frame is redrawn for this pose (shadow-cache SN1)
   renderWorld();
   const url = renderer.domElement.toDataURL('image/png');
   if (url.length < 2000) throw new Error('empty frame readback');
