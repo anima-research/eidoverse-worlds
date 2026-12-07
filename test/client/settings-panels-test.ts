@@ -165,6 +165,8 @@ console.log('VIDEO — renderer select persists PREF_BACKEND and needs a reload'
   res.value = '4096'; fire(res, 'change');
   check('setShadowRes(4096) called with a NUMBER', since(c1, 'setShadowRes').length === 1 && since(c1, 'setShadowRes')[0][1] === 4096, JSON.stringify(since(c1, 'setShadowRes')));
   check('the hint says 4096²', ui.el.hint.innerHTML.includes('4096²'));
+  const resHint = (row(res).querySelector('.nm') as HTMLElement)?.title ?? '';
+  check('…its hint does not say the engine drops it under load (the governor leaves the sun\'s map alone since the casting-slot fixes)', resHint.length > 0 && !/under load|engine (also )?drops/.test(resHint), resHint);
   const boxes = [...body.querySelectorAll('input[type=checkbox]')] as HTMLInputElement[];
   const shadows = boxes.find((b) => row(b).textContent?.includes('shadows'))!;
   const msaa = boxes.find((b) => row(b).textContent?.includes('antialiasing'))!;

@@ -132,7 +132,7 @@ export function initVideoPanel() {
       (v) => { setRenderScale(v); flashHint(`render scale: ${pct(v)}`); }));
 
     const resRow = selectRow('shadow resolution',
-      'Detail of every cast shadow — the sun’s map (the size shown) and the lamp shadow, which scales with it. 2048 is the default; 4096 sharpens edges at four times the memory and fill; 1024 is the cheap tier the engine also drops to under load. Changes live.',
+      'Detail of every cast shadow — the sun’s map (the size shown) and the lamp shadow, which scales with it. 2048 is the default; 4096 sharpens edges at four times the memory and fill; 1024 is the cheap tier for a slower machine; the engine never changes this one by itself. Changes live.',
       SHADOW_RES.map((v) => [v, `${v}²`]), shadowRes(),
       (v) => { setShadowRes(+v); flashHint(`shadow resolution: ${v}²`); });
     resRow.hidden = !shadowsOn();

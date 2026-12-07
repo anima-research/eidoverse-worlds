@@ -1,9 +1,9 @@
-import { renderer, sun, BASE_PIXEL_RATIO } from '../core.js';
+import { renderer, BASE_PIXEL_RATIO } from '../core.js';
 import { CONFIG, bus } from '../base.js';
 import { busy as budgetBusy, setShare, budgetStats } from './framebudget.js';
 import { promoteTailPending, modelQuality } from '../realize/models.js';
 import { setSlotCap, getSlotCap, maxSlots, litCount,
-  setCasterBudget, getCasterBudget, getCasterCeiling, casterCount, shadowsOn, shadowRes } from './lightrig.js';
+  setCasterBudget, getCasterBudget, getCasterCeiling, casterCount } from './lightrig.js';
 import { setEmitterQuality, emitterQuality, emitterCount } from '../realize/emitters.js';
 import { setGrassDensity, getGrassDensity, hasGrass } from '../terrain.js';
 import { setLodBias } from '../player/remotes.js';
@@ -214,22 +214,15 @@ const LEVERS = [
       if (shedDetail) return false;
       shedDetail = true;
       if (avatarDetail === 'auto') setLodBias(2);
-      if (shadowsOn() && sun.shadow.mapSize.width > 1024) {
-        sun.shadow.mapSize.set(1024, 1024);
-        sun.shadow.map?.dispose();
-        sun.shadow.map = null;
-      }
+      // The sun's map is left alone: three r186's NodeMaterialObserver records light.shadow.mapSize per render object only
+      // when that object draws, so a size changed and changed back while a model is not drawn leaves it on a destroyed
+      // depth texture.
       return true;
     },
     restore() {
       if (!shedDetail) return false;
       shedDetail = false;
       if (avatarDetail === 'auto') setLodBias(1);
-      if (shadowsOn() && sun.shadow.mapSize.width < shadowRes()) {
-        sun.shadow.mapSize.set(shadowRes(), shadowRes());
-        sun.shadow.map?.dispose();
-        sun.shadow.map = null;
-      }
       return true;
     },
   },

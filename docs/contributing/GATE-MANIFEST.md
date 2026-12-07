@@ -602,6 +602,7 @@ doesn't pay for its time (nissa, 2026-12-02).
 | warm-release | main | `test/client/warm-release-test.mjs` | bun | ? | 300 s |
 | lamp-slot-policy | main | `test/client/lamp-slot-policy-test.mjs` | bun | 0.5 s | 180 s |
 | light-pool | main | `test/client/light-pool-test.mjs` | bun | ? | 300 s |
+| casting-slot | main | `test/client/casting-slot-test.mjs` | bun | ? | 300 s |
 | lamp-skin | main | `test/client/lamp-skin-test.mjs` | bun | 0.3 s | 180 s |
 | transmission | main | `test/client/transmission-test.mjs` | bun | 0.5 s | 180 s |
 | avatar-lamp | main | `test/client/avatar-lamp-test.mjs` | bun | 0.3 s | 180 s |
@@ -695,6 +696,7 @@ doesn't pay for its time (nissa, 2026-12-02).
 | party-probe | browser | `test/protocol/party-probe.ts` | Chromium | 48 s | 240 s |
 | colour-picker | browser | `test/client/colour-picker-bench.ts` | Chromium | 8.1 s | 180 s |
 | vrmic-exec | browser | `test/client/vrmic-exec-test.mjs` | Chromium | 0.5 s | 180 s |
+| late-caster | browser | `test/client/late-caster-check.ts` | Chromium | ? | 300 s |
 | xr-nullfb | browser | `test/client/xr-nullfb-test.mjs` | Chromium | 0.3 s | 180 s |
 | xr-confirm | browser | `test/client/xr-confirm-probe.mjs` | Chromium | 25 s | 180 s |
 | point-shadow-leak | browser | `test/client/point-shadow-leak-test.mjs` | Chromium | ? | 300 s |

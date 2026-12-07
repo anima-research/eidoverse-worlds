@@ -11,7 +11,7 @@ const rigGroup = new THREE.Group();
 rigGroup.name = 'lightrig';
 const slots = [];
 // ONE slot casts, and is born casting (flipping castShadow on a live slot is a recompile). A request that wants
-// shadows is assigned here (see assign).
+// shadows is assigned here (see assign); the slot draws shadows only for a holder that asked (applyShadowPref).
 const SHADOW_SLOT = 0;
 const SHADOW_MAP = 256;
 const SHADOW_WORK_DIST = 12;
@@ -39,11 +39,29 @@ for (let i = 0; i < N_SLOTS; i++) {
     pl.shadow.normalBias = SHADOW_BIAS_TEXELS * shadowTexel();
     const lean = leanPointShadow(THREE, TSL, pl);   // frees three r186's pinned builders (pointshadow.js)
     if (lean) pl.shadow.shadowNode = lean;
+    bornDrawn(pl);
   }
   slots.push(pl);
   rigGroup.add(pl);
 }
 scene.add(rigGroup);
+// three r186 recreates a shadow map's depth texture at the map's first render, and bind groups built before that keep the
+// destroyed texture (black on WebGPU, refused draws on WebGL 2): a casting-shaped map is drawn at birth, before anything
+// samples it. three keeps needsUpdate set after a draw that changed the depth texture's version.
+function bornDrawn(l) { l.shadow.needsUpdate = true; }
+// three r186's NodeMaterialObserver refreshes a material's shadow binding when light.shadow.mapSize changes, but the new
+// texture comes at the map's next draw: a resized casting-shaped map is drawn in the same frame. The observer records the
+// size per render object only when it draws, so a size changed and changed back while a model is not drawn still leaves
+// that model on the destroyed texture.
+function sizeShadowMap(l, n) {
+  if (l.shadow.mapSize.x === n && l.shadow.mapSize.y === n) return false;
+  l.shadow.mapSize.set(n, n);
+  // a cube map: three r186's RenderTarget.setSize writes the size onto the cube texture's image array but not onto its
+  // six faces, which are recreated at their birth size, so the faces are given the new size here too
+  if (l.isPointLight && l.shadow.map) for (const t of [l.shadow.map.texture, l.shadow.map.depthTexture]) { const f = Array.isArray(t?.image) ? t.image[0] : null; if (f) { f.width = n; f.height = n; } }
+  if (l.castShadow) bornDrawn(l);
+  return true;
+}
 
 export const shadowsOn = () => _prefShadows;
 export function setLampShadow({ map, texels, dist, forward, up, side } = {}) {
@@ -51,10 +69,9 @@ export function setLampShadow({ map, texels, dist, forward, up, side } = {}) {
   if (!pl) return null;
   if (Number.isFinite(map)) {
     const n = Math.max(16, Math.min(2048, Math.round(map)));
-    pl.shadow.mapSize.set(n, n);
-    // three only reallocates the target once the old one is disposed
-    pl.shadow.map?.dispose?.();
-    pl.shadow.map = null;
+    // no dispose: three resizes a target at its next draw (RenderTarget.setSize disposes on a size change; a cube's faces
+    // need sizeShadowMap's help), and a dispose with no size change for its observer to see was the same break
+    sizeShadowMap(pl, n);
   }
   if (Number.isFinite(texels)) _biasTexels = Math.max(0, texels);
   if (Number.isFinite(dist)) _workDist = Math.max(0.01, dist);
@@ -82,13 +99,16 @@ export const lampShadowState = () => {
 // The shadow switch is uniform-level: shadowMap.enabled and castShadow are in every lit material's pipeline key, so
 // they are fixed on at boot and 'off' is shadow.intensity 0 with the depth pass stopped (autoUpdate off).
 const castsNow = (l) => Boolean(l?.castShadow && renderer.shadowMap.enabled && l.shadow && l.shadow.intensity > 0 && l.shadow.autoUpdate !== false);
+function gateShadow(l, on) {
+  if (!l?.shadow) return;
+  l.shadow.intensity = on ? 1 : 0;
+  l.shadow.autoUpdate = on;
+  if (on) l.shadow.needsUpdate = true;
+}
+let _holderWants = false;
 function applyShadowPref(on) {
-  for (const l of [sun, slots[SHADOW_SLOT]]) {
-    if (!l?.shadow) continue;
-    l.shadow.intensity = on ? 1 : 0;
-    l.shadow.autoUpdate = on;
-    if (on) l.shadow.needsUpdate = true;
-  }
+  gateShadow(sun, on);
+  gateShadow(slots[SHADOW_SLOT], on && _holderWants);
 }
 /** Put the shadow preference's uniform half back (after a probe held shadow maps across frames). */
 export const reassertShadowPref = () => applyShadowPref(_prefShadows);
@@ -100,6 +120,7 @@ export function setShadows(on) {
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = ({ basic: THREE.BasicShadowMap, pcf: THREE.PCFShadowMap, soft: THREE.PCFSoftShadowMap })[CONFIG.params.get('shadowtype')] ?? THREE.PCFSoftShadowMap;
 sun.castShadow = true;
+bornDrawn(sun);
 applyShadowPref(shadowsOn());
 const RES_KEY = 'ew-shadow-res';
 export const SHADOW_RES = [1024, 2048, 4096];
@@ -107,7 +128,7 @@ export const shadowRes = () => { const v = +stored(RES_KEY); return SHADOW_RES.i
 const lampMapFor = (n) => Math.round(SHADOW_MAP * (n / 2048));
 export function setShadowRes(n) {
   localStorage.setItem(RES_KEY, String(n));
-  sun.shadow.mapSize.set(n, n);
+  sizeShadowMap(sun, n);
   if (slots[SHADOW_SLOT] && slots[SHADOW_SLOT].shadow.mapSize.x !== lampMapFor(n)) setLampShadow({ map: lampMapFor(n) });
 }
 sun.shadow.mapSize.set(shadowRes(), shadowRes());
@@ -143,7 +164,7 @@ export function requestLight(key, spec) {
   r.rankIntensity = r.intensity;
   assignDirty = true;
 }
-const ORDERING_KEYS = ['keep', 'authored', 'obj', 'offset', 'pos', 'mirror', 'owner', 'spot'];
+const ORDERING_KEYS = ['keep', 'authored', 'obj', 'offset', 'pos', 'mirror', 'owner', 'spot', 'shadows'];
 export function updateRequest(key, patch) {
   const r = requests.get(key);
   if (!r) return;
@@ -344,6 +365,11 @@ function assign(now) {
     if (free >= N_SLOTS) break;
     r.slot = free;
     used.add(free);
+  }
+  const wantsNow = Boolean(winners.find((r) => r.slot === SHADOW_SLOT)?.shadows);
+  if (wantsNow !== _holderWants) {
+    _holderWants = wantsNow;
+    gateShadow(slots[SHADOW_SLOT], _prefShadows && wantsNow);
   }
 }
 
