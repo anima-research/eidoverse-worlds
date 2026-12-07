@@ -16,8 +16,9 @@
 // the output pass at the default grade. The rest (the output pass ungraded and at exposure 0.7, the ?canvasquads fallback, the
 // head-locked plate, the bright-scene shots and the dial's thumb, reset to defaults, the low and high grades, the Settings
 // › VR sliders) runs only in the full matrix: test/labs/xr-quad-colour.lab.mjs, which runs this file with LAB_FULL=1.
-// Every wait is on the page's own state (__poll: a condition polled every 16 ms, with a cap): a quad rasterised after a
-// change (HTMLTexture.lastUpdate), the icons loaded (svg.__eidoReady), the output pass's pixels steady.
+// Every wait is on the page's own state (__poll: a condition polled every 16 ms, with a cap that fails the run): a quad
+// rasterised after a change (HTMLTexture.lastUpdate), the icons loaded (svg.__eidoReady), the output pass's programs
+// linked (renderer.compileAsync).
 // Mutations, each seen red (12-06): in htmlmesh.js EIDO (10), no swatch for a colour input (style); EIDO (9), only
 // display:none skipped (sky); EIDO (12), no opacity layer (dimmed, dimmed real); no uppercase (caption capitals); in
 // index.html, a first caption with its rule (caption rule); in audiopanel.js, PTT never dims (dimmed real, desktop); in
@@ -59,7 +60,9 @@ await pg.addInitScript(() => {
   navigator.xr.requestSession = async (...a) => { const s = await real(...a); window.__probe.grants++; return s; };
   // a condition polled every 16 ms (not per frame: a headless session's frames can be a second apart, and nothing waited
   // on here needs one: the rasters ride the observer's own timer), with a cap: every in-page wait below
-  globalThis.__poll = async (f, ms = 10000) => { const t0 = performance.now(); let v; while (!(v = f()) && performance.now() - t0 < ms) await new Promise((tick) => setTimeout(tick, 16)); return v; };
+  // whose cap THROWS: a wait that ran out is the run's red, naming what it waited for, never a stale read judged after it (bot #453 13)
+  globalThis.__poll = async (f, ms = 10000) => { const t0 = performance.now(); let v; while (!(v = f()) && performance.now() - t0 < ms) await new Promise((tick) => setTimeout(tick, 16));
+    if (!v) throw new Error(`waited ${ms} ms, never true: ${String(f).replace(/\s+/g, ' ').slice(0, 160)}`); return v; };
   // a quad's texture rasterised after `t0` (the observer's re-raster of a change made then), with none still pending
   globalThis.__rastered = (t, t0, ms = 10000) => globalThis.__poll(() => t.lastUpdate > t0 && !t.scheduleUpdate, ms);
 });
@@ -199,9 +202,9 @@ try {
 
   // ── dimmed, the real control in VR: the same row on the settings quad's raster, live and PTT-dimmed ──
   const vrDim = {};
-  await ev(() => document.getElementById('sec-audio-tab').click());
   for (const on of [false, true]) {
     const t0 = await ev(() => performance.now());
+    if (!on) await ev(() => document.getElementById('sec-audio-tab').click());   // live: the raster of the tab opening (PTT is already off: no change of its own)
     await ptt(on);
     vrDim[on ? 'dim' : 'live'] = await ev(async ([fn, t0]) => {
       const D = await import('./lib/xr/domquad.js');
@@ -377,9 +380,12 @@ try {
     const read = () => { renderer.render(sc, cam); const g = renderer.domElement; const tmp = document.createElement('canvas'); tmp.width = g.width; tmp.height = g.height; const t2 = tmp.getContext('2d'); t2.drawImage(g, 0, 0);
       return names.map((_, i) => Array.from(t2.getImageData(Math.round(((i + 0.5) / cols.length) * g.width), Math.round(g.height / 2), 1, 1).data).slice(0, 3)); };
     const exp0 = renderer.toneMappingExposure; if (exposureSet != null) renderer.toneMappingExposure = exposureSet;
-    // pipelines compile async: read until two reads in a row agree (at least three reads, capped)
-    let got = read(), prev = null, reads = 1; const t0 = performance.now();
-    while ((reads < 3 || JSON.stringify(got) !== JSON.stringify(prev)) && performance.now() - t0 < 15000) { await new Promise((f) => requestAnimationFrame(f)); prev = got; got = read(); reads++; }
+    // the quad's program linked before the read: on a host with KHR_parallel_shader_compile (macOS, ANGLE on Metal)
+    // syncgate.js links a new program off the render path and three skips the draw until it has, so a read taken
+    // straight away is the empty canvas (CI 47816299028: three such reads agreed, the old "steady" rule, and every
+    // swatch read black). compileAsync resolves once the link has.
+    await renderer.compileAsync(sc, cam);
+    const got = read();
     const fbt = [...(renderer._frameBufferTargets?.values?.() ?? [])].map((t) => ({ type: t.texture.type, samples: t.samples }));
     const served = await fetch('/lib/xr/quadcolour.js').then((r) => r.text()).then((t) => /div\(toneMappingExposure\);/.test(t) && !/max\(mat3/.test(t)).catch(() => null);
     const gl = renderer.backend?.gl; const cbf = gl ? !!gl.getExtension('EXT_color_buffer_float') : null;
@@ -431,7 +437,7 @@ try {
       const cam = new THREE.OrthographicCamera(-hw, hw, hh, -hh, 0.01, 10); cam.position.z = 1;
       rig.background = new THREE.Color(0x000000);
       let out = null;
-      for (let k = 0; k < 6; k++) { renderer.render(rig, cam); await new Promise((f) => requestAnimationFrame(f)); }   // a shot for the eye: pipelines warm
+      await renderer.compileAsync(rig, cam);   // a shot for the eye, after its programs link (as measure)
       renderer.render(rig, cam); const tmp = document.createElement('canvas'); tmp.width = g.width; tmp.height = g.height; tmp.getContext('2d').drawImage(g, 0, 0); out = tmp.toDataURL('image/png');
       D.domQuadsExit(rig);
       return out;
@@ -460,9 +466,7 @@ try {
       const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace;
       const back = new THREE.Mesh(new THREE.PlaneGeometry(hw * 2, hh * 2), new THREE.MeshBasicMaterial({ map: tex }));
       back.position.z = -0.3; rig.add(back);
-      // pipelines compile async: render until the panel's centre pixel holds still over two frames
-      const px = () => { renderer.render(rig, cam); const c = document.createElement('canvas'); c.width = g.width; c.height = g.height; const x = c.getContext('2d'); x.drawImage(g, 0, 0); return String(x.getImageData(g.width >> 1, g.height >> 2, 1, 1).data); };
-      { let a = px(), b = null, n = 1; const tq = performance.now(); while ((n < 3 || a !== b) && performance.now() - tq < 15000) { await new Promise((f) => requestAnimationFrame(f)); b = a; a = px(); n++; } }
+      await renderer.compileAsync(rig, cam);   // the programs linked before the read (as measure: a steady read can be the empty canvas)
       renderer.render(rig, cam);
       const tmp = document.createElement('canvas'); tmp.width = g.width; tmp.height = g.height; const t2 = tmp.getContext('2d'); t2.drawImage(g, 0, 0);
       // the panel's on-screen colour: the most common pixel inside the quad's projected box, in the upper (sky) band
@@ -521,7 +525,7 @@ try {
       const mg = await measure(); save(`quad-output-grade-${tag}`, mg.url);
       const errsG = mg.names.map((k, i) => { const want = gradeSRGB(hexRgb(mg.want[i]).map((v) => v / 255), g).map((v) => Math.round(v * 255)); return { k, want, got: mg.got[i], d: Math.max(...want.map((v, j) => Math.abs(v - mg.got[i][j]))) }; });
       console.log(`  · grade ${tag} ${JSON.stringify(g)}: ${errsG.map((r) => `${r.k} want(${r.want}) got(${r.got}) Δ${r.d}`).join('; ')}`);
-      check(`grade ${tag}: the quad shows the graded token colours (max Δ ≤ 4)`, errsG.every((r) => r.d <= 4), errsG.map((r) => `${r.k} Δ${r.d}`).join(', '));
+      check(`grade ${tag}: the quad shows the graded token colours (max Δ ≤ 4)`, errsG.every((r) => r.d <= 4), errsG.map((r) => `${r.k} Δ${r.d}${r.d > 4 ? ` got(${r.got})` : ''}`).join(', '));
     }
     await setGrade(GRADE_DEFAULT);
   }
