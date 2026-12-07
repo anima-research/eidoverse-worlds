@@ -36,7 +36,10 @@ const world = await ownedWorld({ worlds: [WORLD], env: { SKIP_OPT_SWEEP: '1' } }
 let browser = null;
 const peers = [];
 const errs = [], conErrs = [];
-const ev = (pg, fn, arg, ms = 60000) => Promise.race([pg.evaluate(fn, arg),
+// 120 s: at load ~102 (a 16-shard gate beside other Chromes) an evaluate before the first row outran 60 s (12-06). By the
+// cold read's clock the long one there is the helper install, its five imports one after another (14 s and 29 frames at
+// load 14), not calibration
+const ev = (pg, fn, arg, ms = 120000) => Promise.race([pg.evaluate(fn, arg),
   new Promise((_, rej) => setTimeout(() => rej(new Error(`evaluate timed out after ${ms} ms`)), ms))]);
 function peer(id, pose) {
   const ws = new WebSocket(`${world.origin.replace(/^http/, 'ws')}/ws`);
@@ -263,7 +266,7 @@ try {
       out[m] = row;
     }
     return out;
-  }, { bg: spots.bg, full: FULL }, 90000);
+  }, { bg: spots.bg, full: FULL }, 150000);
   console.log(`  · ${at()} modes`, J(modes));
   const vis = (r) => [r.nothing, r.panel, r.grip, r.trig].map((v) => +v).join('');
   check('contextual: no beam on nothing; a beam on a panel, with grip held (the faint search beam), with trigger held', vis(modes.contextual) === '0111', vis(modes.contextual));
@@ -438,7 +441,7 @@ try {
     // f) grip released: placed, back on the rig
     H.btn('right', 'squeeze', 0); await H.until(() => H.held() === null, 8); out.released = H.held(); out.backOnRig = mesh.parent === H.xr.xrRig();
     return out;
-  }, { bg: spots.bg, full: FULL }, 90000);
+  }, { bg: spots.bg, full: FULL }, 150000);
   console.log(`  · ${at()} grab`, J(grab));
   check('grip over a control does NOT grab the panel', grab.onCtl === null, J(grab));
   if (FULL) check('grip + trigger over a control: the trigger clicks it, the panel is not grabbed (no chord)', grab.chordCtl === null && grab.chordCtlClicks === 1, J(grab));
