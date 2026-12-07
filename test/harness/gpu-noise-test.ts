@@ -2,7 +2,7 @@
 // every other text is kept, a page that can't answer counts as live, and no list at all is red (#380 review). Pure.
 //
 //   bun test/harness/gpu-noise-test.ts
-import { realErrors, beyondGpuNoise, GPU_GONE_EXPR, NO_LIST } from "./gpu-noise.ts";
+import { realErrors, beyondGpuNoise, askGpuGone, GPU_GONE_EXPR, TAB_GPU_LOST_EXPR, NO_LIST } from "./gpu-noise.ts";
 import { suite } from "../gate/suite.ts";
 
 const { check, done } = suite("gpu-noise-test");
@@ -59,5 +59,11 @@ for (const [what, errs] of notLists) for (const gone of [true, false]) {
 }
 const none = await beyondGpuNoise(undefined, async () => true);
 check("G9 …and through beyondGpuNoise: one real error, nothing dropped, no note", none.real.length === 1 && none.dropped === 0 && none.note === "", none);
+
+// a page whose errors span a recovery reload is asked the tab's record instead, which still holds GPU_GONE_EXPR's verdict
+const asked: string[] = [];
+const tab = await beyondGpuNoise(both, async (expr) => { asked.push(expr); return true; }, TAB_GPU_LOST_EXPR);
+check("G10 beyondGpuNoise asks the expression it is given (TAB_GPU_LOST_EXPR), once, and that one holds GPU_GONE_EXPR", tab.gpuGone === true && asked.length === 1 && asked[0] === TAB_GPU_LOST_EXPR && TAB_GPU_LOST_EXPR.includes(GPU_GONE_EXPR) && TAB_GPU_LOST_EXPR.includes("'ew-gpu-lost'"), asked);
+check("G11 askGpuGone: only a plain true is gone", (await askGpuGone(async () => true)) && !(await askGpuGone(async () => "true")) && !(await askGpuGone(() => Promise.reject(new Error("gone")))));
 
 done();

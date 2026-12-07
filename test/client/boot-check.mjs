@@ -19,6 +19,7 @@
 // and SAYS SO on its ok line; still a terminal boot.
 import { launchBrowser, ownedWorld } from '../harness/probe-harness.mjs';
 import { tryUntil } from '../gate/wait.ts';
+import { beyondGpuNoise } from '../harness/gpu-noise.ts';
 
 const LIVE = process.argv[2];                 // explicit live-deployment mode
 const KEY = process.env.JOIN_KEY || 'dev';
@@ -109,7 +110,10 @@ try {
   }, { ms: BOOT_MAX_MS, step: 250 });
   const reason = ready ? ready.match(/\((\w+)\)/)[1] : null;
   const elapsed = Date.now() - t0;
-  if (errs.length) { fail('page errors:\n  ' + errs.slice(0, 4).join('\n  ')); }
+  // windows-latest's headless WebGPU drops the device; three's error scopes then reject: dropped only once the page says
+  // its device is gone (gpu-noise.ts), and the ok line says so
+  const { real, gpuGone, dropped, note: gpuNote } = await beyondGpuNoise(errs, (x) => pg.evaluate(x));
+  if (real.length) { fail(`page errors (gpuGone ${gpuGone}, ${dropped} dropped as GPU noise):\n  ` + real.slice(0, 4).join('\n  ')); }
   if (!s.panels && elapsed < BOOT_MAX_MS) { fail('zero .sec panels rendered (boot died silently)'); }
   if (!ready || !s.splashGone || s.splashDisplay !== 'none') {
     fail(`boot never finished within ${BOOT_MAX_MS}ms: phase="${s.phase}" splashGone=${s.splashGone} splashDisplay=${s.splashDisplay} engine=${s.engine} panels=${s.panels}\n  boot log: ${logs.join(' | ') || '(none)'}`);
@@ -210,7 +214,7 @@ try {
     checkGeometry(s2, `after live resize ${s.vw}x${s.vh} -> ${s2.vw}x${s2.vh}`);
     resized = ` · live resize -> ${s2.vw}x${s2.vh}: ${(s2.rects ?? []).length} frame(s) open, geometry clean`;
   }
-  console.log(`ok — client boots AND arrives [viewport ${s.vw}x${s.vh}]: ${ready} after ${elapsed}ms, ${s.panels} panels, splash gone, ${rays}, backend=${s.backend} xr.enabled=${s.xrEnabled} tolerance=${s.tolerance} xrShadowPatch=${s.xrShadow}${QUERY ? ` query=${QUERY}` : ''} — decisions asserted, no page errors, ${body}${ABORT_VRM ? ' [body requests ABORTED]' : ''}${LIVE ? ' (live deployment)' : ' (owned child)'}${resized}${barOpened}`);
+  console.log(`ok — client boots AND arrives [viewport ${s.vw}x${s.vh}]: ${ready} after ${elapsed}ms, ${s.panels} panels, splash gone, ${rays}, backend=${s.backend} xr.enabled=${s.xrEnabled} tolerance=${s.tolerance} xrShadowPatch=${s.xrShadow}${QUERY ? ` query=${QUERY}` : ''} — decisions asserted, no page errors, ${body}${ABORT_VRM ? ' [body requests ABORTED]' : ''}${LIVE ? ' (live deployment)' : ' (owned child)'}${resized}${barOpened}${gpuNote}`);
 } catch (e) {
   console.log(`FAIL — ${e instanceof Fail ? e.message : (e?.stack ?? e)}`);
   process.exitCode = 1;

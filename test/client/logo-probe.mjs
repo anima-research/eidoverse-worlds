@@ -16,9 +16,11 @@
 // --shots writes 20-splash-p0/21-splash-p50/22-splash-p100 and 23-hud-mark-and-favicon.
 import { launchBrowser, ownedWorld, checker } from '../harness/probe-harness.mjs';
 import { tryUntil, pause } from '../gate/wait.ts';
+import { beyondGpuNoise } from '../harness/gpu-noise.ts';
 import { mkdirSync } from 'node:fs';
 
 const { check, done } = checker();
+let gpuNote = '';
 const shotDir = (() => { const i = process.argv.indexOf('--shots'); return i > 0 ? process.argv[i + 1] : null; })();
 if (shotDir) mkdirSync(shotDir, { recursive: true });
 const D = 88 - 8 + 0.5;   // boot.js PEG_D: the arc TIP (x 88) clears the sphere's leftmost x (8)
@@ -152,10 +154,12 @@ try {
       xs.every((x, i) => i === 0 || x >= xs[i - 1] - 1e-6), JSON.stringify(xs));
     const end = await pegState(pg);
     check('real boot: after finishBoot the mark is the still mark (no transform, no clip)', end && end.tx === null && end.clip === null, JSON.stringify(end));
-    check('real boot: no page errors', errs.length === 0, errs.join(' | '));
+    // windows-latest's headless WebGPU drops the device; three's error scopes then reject: dropped only once the page says its device is gone (gpu-noise.ts)
+    const { real, gpuGone, dropped, note } = await beyondGpuNoise(errs, (x) => pg.evaluate(x)); gpuNote = note;
+    check('real boot: no page errors (beyond headless GPU noise)', real.length === 0, JSON.stringify({ gpuGone, dropped, real: real.slice(0, 3) }));
     await ctx.close();
   }
 } finally {
   await close(); await world.close();
 }
-done();
+done(gpuNote);

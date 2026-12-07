@@ -4,9 +4,11 @@
 // checks every card against the JSON the route returned for the same query.
 import { launchBrowser, ownedWorld, checker } from '../harness/probe-harness.mjs';
 import { tryUntil, pause } from '../gate/wait.ts';
+import { beyondGpuNoise } from '../harness/gpu-noise.ts';
 const { check, done } = checker();
 const world = await ownedWorld({});
 // Windows: windows-latest gives a page no WebGL 2, so the client boots on WebGPU there (#447 moves this into launchBrowser)
+let gpuNote = '';
 const { browser, page } = await launchBrowser({ args: process.platform === 'win32' ? ['--enable-unsafe-webgpu'] : [] });
 try {
   const pg = await page();
@@ -210,7 +212,9 @@ try {
   console.log('   opening cards:', JSON.stringify(r.opening));
   check('the OPENING (starter) cards carry the rank pill too', r.opening.length >= 6 && r.opening.every((c) => c.rank != null), r.opening);
   check('card tooltip = just the model name; the numbers are on the pill', r.cards.every((c) => c.cardTitle && !/perf|tris|GPU textures/.test(c.cardTitle)), r.cards.slice(0, 2).map((c) => c.cardTitle));
-  check('no page errors', errs.length === 0, errs.slice(0, 2).join(' | ') || 'none');
+  // windows-latest's headless WebGPU drops the device; three's error scopes then reject: dropped only once the page says its device is gone (gpu-noise.ts)
+  const { real, gpuGone, dropped, note } = await beyondGpuNoise(errs, (x) => pg.evaluate(x)); gpuNote = note;
+  check('no page errors (beyond headless GPU noise)', real.length === 0, JSON.stringify({ gpuGone, dropped, real: real.slice(0, 2) }));
 } catch (e) { check('probe ran', false, String(e).slice(0, 300)); }
 finally { await browser.close(); await world.close(); }
-done();
+done(gpuNote);

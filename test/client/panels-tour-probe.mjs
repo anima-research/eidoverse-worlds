@@ -10,8 +10,10 @@
 // size never overflowed. It found World ▸ ground's phone overflow (groundpanel.js heightmapRow, fixed 12-06).
 import { launchBrowser, ownedWorld, checker } from '../harness/probe-harness.mjs';
 import { until, tryUntil } from '../gate/wait.ts';
+import { beyondGpuNoise } from '../harness/gpu-noise.ts';
 
 const { check, done } = checker();
+let gpuNote = '';
 // two painted frames: what a click or a resize lays out has been laid out
 const frames = (pg) => pg.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
 
@@ -106,9 +108,11 @@ try {
     await tryUntil(`debug ▸ ${t} is chosen`, () => pg.evaluate((t) => document.querySelector(`.dbg-tabs .pf-tab[data-tab="${t}"]`)?.classList.contains('on'), t), { ms: 5000 }); await frames(pg);
     judge(`debug ▸ ${t}`, await tabState(pg, 'debug', '.dbg-pane', '.dbg-tabs .pf-tab'));
   }
-  check('no page errors', errs.length === 0, errs.join(' | '));
+  // windows-latest's headless WebGPU drops the device; three's error scopes then reject: dropped only once the page says its device is gone (gpu-noise.ts)
+  const { real, gpuGone, dropped, note } = await beyondGpuNoise(errs, (x) => pg.evaluate(x)); gpuNote = note;
+  check('no page errors (beyond headless GPU noise)', real.length === 0, JSON.stringify({ gpuGone, dropped, real: real.slice(0, 3) }));
   await ctx.close();
 } finally {
   await close(); await world.close();
 }
-done();
+done(gpuNote);

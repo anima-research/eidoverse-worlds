@@ -31,9 +31,11 @@
 // --shots writes the screenshots: closed, open, Panels ▸, About ▸, layout mode.
 import { launchBrowser, ownedWorld, checker } from '../harness/probe-harness.mjs';
 import { until, tryUntil, pause } from '../gate/wait.ts';
+import { beyondGpuNoise } from '../harness/gpu-noise.ts';
 import { mkdirSync } from 'node:fs';
 
 const { check, done } = checker();
+let gpuNote = '';
 const shotDir = (() => { const i = process.argv.indexOf('--shots'); return i > 0 ? process.argv[i + 1] : null; })();
 if (shotDir) mkdirSync(shotDir, { recursive: true });
 
@@ -183,8 +185,10 @@ try {
   await shot(pg, '05-about-1280x720.png');
   await away(pg);
 
-  check('no page errors', errs.length === 0, errs.slice(0, 3).join(' | '));
+  // windows-latest's headless WebGPU drops the device; three's error scopes then reject: dropped only once the page says its device is gone (gpu-noise.ts)
+  const { real, gpuGone, dropped, note } = await beyondGpuNoise(errs, (x) => pg.evaluate(x)); gpuNote = note;
+  check('no page errors (beyond headless GPU noise)', real.length === 0, JSON.stringify({ gpuGone, dropped, real: real.slice(0, 3) }));
   await ctx.close();
 } catch (e) { check('probe ran', false, e.stack ?? e.message); }
 finally { try { await close(); } catch {} try { await world.close(); } catch {} }
-done();
+done(gpuNote);
