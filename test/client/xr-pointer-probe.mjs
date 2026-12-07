@@ -13,9 +13,11 @@
 // surface dot, smoothing, stickiness, nameplates, one hand alone, a hand dropped while carrying, the setting across a
 // reload) runs only in test/labs/xr-pointer.lab.mjs (this file with LAB_FULL=1); the card's: test/labs/xr-plate-card.lab.mjs.
 // Waits are frames counted to what a row needs (a pose or button lands on the next frame, its effect by the one after),
-// or H.until a condition (a held control, a click, the list open). The section lines print the clock.
-// Mutations, each seen red (12-06): in xrpointer.js pointerVisible, ignore 'never' (the never rows); contextual ignores
-// the grip (the contextual row); in vrpanel.js, rename the pointer visibility select (the row rows); a grip over a control
+// or H.until a condition (a held control, a click, the list open). A frame wait REJECTS when the frames stop (none for
+// 20 s), as the harness's drawn() does: no row is read off frames that never ran. The section lines print the clock.
+// Mutations, each seen red (12-06, 12-07): in xrpointer.js pointerVisible, ignore 'never' (the never rows); contextual ignores
+// the grip (the contextual row); in vrpanel.js, rename the pointer visibility select (the row rows); the app's
+// frame count frozen, as on a stalled host (the frame waits reject: the probe-ran row); a grip over a control
 // grabs the panel, with BOTH guards gone (xr.js tryGrab and domquad.js domQuadsGrab; either alone still holds: the grab
 // rows a, b (b: the full matrix only)); in xr.js, grab on a held grip (no !gripWas: c), never grab (xrPanelsGrab → null: d), no release on letting
 // go (f), a trigger press while holding with both guards gone (the press's !holding and the release's cancel: e); rows C:
@@ -36,9 +38,10 @@ const world = await ownedWorld({ worlds: [WORLD], env: { SKIP_OPT_SWEEP: '1' } }
 let browser = null;
 const peers = [];
 const errs = [], conErrs = [];
-// 120 s: at load ~102 (a 16-shard gate beside other Chromes) an evaluate before the first row outran 60 s (12-06). By the
-// cold read's clock the long one there is the helper install, its five imports one after another (14 s and 29 frames at
-// load 14), not calibration
+// One cap for every evaluate: a backstop for a page that stops answering, since the frame waits inside reject on their
+// own (H.frames, H.until). 120 s: at load ~102 (a 16-shard gate beside other Chromes) an evaluate before the first row
+// outran 60 s (12-06). By the cold read's clock the long one there is the helper install, its five imports one after
+// another (14 s and 29 frames at load 14), not calibration.
 const ev = (pg, fn, arg, ms = 120000) => Promise.race([pg.evaluate(fn, arg),
   new Promise((_, rej) => setTimeout(() => rej(new Error(`evaluate timed out after ${ms} ms`)), ms))]);
 function peer(id, pose) {
@@ -84,8 +87,14 @@ try {
     const xr = await import('./lib/xr/xr.js'), pc = await import('./lib/avatar/platecard.js'), dq = await import('./lib/xr/domquad.js'), xp = await import('./lib/xr/xrpointer.js'), prefs = await import('./lib/xr/xr-prefs.js');
     const T = EW.THREE, dev = window.__iwerDevice;
     const H = globalThis.__h = { xr, prefs, pc, dq, xp, T, R: {}, clicks: 0 };
-    H.frames = (n) => new Promise((res) => { const f0 = globalThis.__perf.frameNo; const t0 = performance.now();
-      const iv = setInterval(() => { if (globalThis.__perf.frameNo - f0 >= n || performance.now() - t0 > 20000) { clearInterval(iv); res(globalThis.__perf.frameNo - f0); } }, 15); });
+    // every frame wait: polled on the app's frame number until `step(frames so far)` says done (anything but undefined);
+    // REJECTS once no frame has come for 20 s. Until 12-07 it resolved at a 20 s clock instead, and with no frames at all
+    // 25 of the 27 rows still passed
+    H.waitFrames = (what, step) => new Promise((res, rej) => { const f0 = globalThis.__perf.frameNo; let last = f0, t = performance.now();
+      const iv = setInterval(() => { const f = globalThis.__perf.frameNo, r = step(f - f0);
+        if (r !== undefined) { clearInterval(iv); res(r); } else if (f !== last) { last = f; t = performance.now(); }
+        else if (performance.now() - t > 20000) { clearInterval(iv); rej(new Error(`${what}: ${f - f0} frames, then none for 20 s`)); } }, 15); });
+    H.frames = (n) => H.waitFrames(`H.frames(${n})`, (k) => (k >= n ? k : undefined));
     H.head = () => { const m = EW.renderer.xr.getCamera().matrixWorld; const p = new T.Vector3().setFromMatrixPosition(m);
       const f = new T.Vector3(-m.elements[8], 0, -m.elements[10]).normalize(); return { p, f, r: new T.Vector3(-f.z, 0, f.x) }; };
     H.ctl = (side) => dev.controllers[side];
@@ -123,9 +132,9 @@ try {
     H.clickLog = [];
     H.watch = (dom) => { if (dom.__probeWatch) return; dom.__probeWatch = true; dom.addEventListener('click', (e) => H.clickLog.push(e.target), true); };
     H.clicksOn = (el) => H.clickLog.filter((t) => el === t || el.contains(t)).length;
-    // a frame-counted wait that ends once `pred` holds (read from the `min`th frame: a pose or button lands on the next one); false at `max`
-    H.until = (pred, max = 12, min = 1) => new Promise((res) => { const f0 = globalThis.__perf.frameNo, t0 = performance.now();
-      const iv = setInterval(() => { const n = globalThis.__perf.frameNo - f0, ok = n >= min && !!pred(); if (ok || n >= max || performance.now() - t0 > 20000) { clearInterval(iv); res(ok); } }, 15); });
+    // a frame-counted wait that ends once `pred` holds (read from the `min`th frame: a pose or button lands on the next one);
+    // false only once `max` frames have really run
+    H.until = (pred, max = 12, min = 1) => H.waitFrames(`H.until(max ${max})`, (k) => (k >= min && pred() ? true : k >= max ? false : undefined));
     // a trigger pull: pressed for 2 frames, then released until `done` (a click landed) or 2 frames
     H.pull = async (side, done = null) => { H.btn(side, 'trigger', 1); await H.frames(2); H.btn(side, 'trigger', 0); await (done ? H.until(done, 8) : H.frames(2)); };
   });
@@ -266,7 +275,7 @@ try {
       out[m] = row;
     }
     return out;
-  }, { bg: spots.bg, full: FULL }, 150000);
+  }, { bg: spots.bg, full: FULL });
   console.log(`  · ${at()} modes`, J(modes));
   const vis = (r) => [r.nothing, r.panel, r.grip, r.trig].map((v) => +v).join('');
   check('contextual: no beam on nothing; a beam on a panel, with grip held (the faint search beam), with trigger held', vis(modes.contextual) === '0111', vis(modes.contextual));
@@ -337,7 +346,7 @@ try {
       H.prefs.setXrPref('dotVisibility', 'contextual');
     } finally { world.entities.delete('probe-box'); delete replica.st.entities['probe-box']; box.removeFromParent(); }
     return out;
-  }, { bg: spots.bg }, 60000);
+  }, { bg: spots.bg });
   console.log(`  · ${at()} dot`, J(dot));
   const DOT = 0.007;
   check('the dot sits on the panel where the laser meets it (a hair off the surface, on the hit point), facing out', dot.contextual.visible && dot.contextual.inScene
@@ -372,7 +381,7 @@ try {
         rows.push({ lag: +ang().toFixed(5), dtMs: +(now - t).toFixed(1), beamToAim: +lq.angleTo(hand.aim.getWorldQuaternion(new T.Quaternion())).toFixed(6), beamToRaw: +lq.angleTo(hand.ray.getWorldQuaternion(new T.Quaternion())).toFixed(6) });
         f = globalThis.__perf.frameNo; t = now; } }
     return { settled: +settled.toFixed(6), rows, tau: H.xp.POINTER_TAU };
-  }, { bg: spots.bg }, 40000);
+  }, { bg: spots.bg });
   console.log(`  · ${at()} smoothing`, J(sm));
   // in headless software GL a frame is tens to hundreds of ms, so the lag closes in a frame or two; what must hold:
   // right after the step the aim trails the controller (it is filtered), and it closes to nothing (it is not stuck)
@@ -396,7 +405,7 @@ try {
       // the raw ray at `near` is on background: confirm it, so 'held' above is the stickiness and not a miss
       rows.rawNear = H.ctlAt('settings', s.near.x, s.near.y)?.tagName ?? null;
       return rows;
-    }, spots.stick, 60000);
+    }, spots.stick);
     console.log(`  · ${at()} stick`, J(stk));
     check('stickiness: the laser on a control holds it', stk.inside.el && !stk.inside.bent, J(stk.inside));
     check('…drifting half the stay margin onto background, it still holds it: the ray bends onto it (the dot is on the control)', stk.rawNear === null && stk.near.el && stk.near.bent && stk.near.dotOn, J({ near: stk.near, raw: stk.rawNear }));
@@ -409,7 +418,7 @@ try {
       const H = __h, [A, B] = H.yieldEls;
       const go = async (p, n = 8) => { H.aimAt('right', 'settings', p.x, p.y); await H.frames(n); const d = H.dbg(), u = H.ctlUnderDot('settings'); return { A: d.heldEl === A, B: d.heldEl === B, bent: d.bent, dotA: u === A, dotB: u === B }; };
       return { a: await go(s.a), seam: await go(s.b), deep: await go(s.bc), rawSeamIsB: H.ctlAt('settings', s.b.x, s.b.y) === B };
-    }, spots.yieldT, 60000);
+    }, spots.yieldT);
     console.log(`  · ${at()} yield`, J(yl), 'seam', spots.yieldT.seamRad, 'rad');
     check('yield: across the seam onto the next tab, within the yield margin, the first tab still holds (no flicker)',
       spots.yieldT.seamRad < 0.008 && yl.a.A && yl.rawSeamIsB && yl.seam.A && yl.seam.bent && yl.seam.dotA, J(yl));
@@ -441,7 +450,7 @@ try {
     // f) grip released: placed, back on the rig
     H.btn('right', 'squeeze', 0); await H.until(() => H.held() === null, 8); out.released = H.held(); out.backOnRig = mesh.parent === H.xr.xrRig();
     return out;
-  }, { bg: spots.bg, full: FULL }, 150000);
+  }, { bg: spots.bg, full: FULL });
   console.log(`  · ${at()} grab`, J(grab));
   check('grip over a control does NOT grab the panel', grab.onCtl === null, J(grab));
   if (FULL) check('grip + trigger over a control: the trigger clicks it, the panel is not grabbed (no chord)', grab.chordCtl === null && grab.chordCtlClicks === 1, J(grab));
@@ -458,7 +467,7 @@ try {
     const f = new Function('s', `return (${want})(s)`); const t0 = performance.now();
     while (performance.now() - t0 < ms) { const s = __h.state(); if (f(s)) return { ok: true, s }; await new Promise((tick) => setTimeout(tick, 25)); }
     return { ok: false, s: __h.state() };
-  }, [want.toString(), ms], ms + 5000);
+  }, [want.toString(), ms]);
   await ev(pg, () => { __h.aim('right', __h.handFrom('right'), EW.remotes.get('vrpeer').avatar.label.getWorldPosition(new __h.T.Vector3())); });
   const o1 = await watch((s) => s.open && s.for === 'vrpeer');
   check('C1 right laser on the plate: the card opens, for that person, by hover', o1.ok && o1.s.by === 'hover', J(o1.s));
@@ -509,7 +518,7 @@ try {
   await pg.waitForFunction(() => { const r = EW.remotes.get('vrpeer'); return r?.avatar?.label && !r.loading; }, null, { timeout: 90000 });
   await ev(pg, async () => { let last = EW.remotes.get('vrpeer')?.avatar, since = performance.now();
     while (performance.now() - since < 2000) { await new Promise((tick) => setTimeout(tick, 100)); const now = EW.remotes.get('vrpeer')?.avatar; if (now !== last || EW.remotes.get('vrpeer')?.loading) { last = now; since = performance.now(); } }
-    await __h.frames(4); }, null, 60000);
+    await __h.frames(4); });
   const plate = await ev(pg, async () => {
     const H = __h, T = H.T, lab = EW.remotes.get('vrpeer').avatar.label;
     const from = H.handFrom('right'), P0 = lab.getWorldPosition(new T.Vector3());
@@ -532,7 +541,7 @@ try {
     // the card is up after the hover delay while the laser held on; aim away and it goes
     H.down('right'); await H.frames(6);
     return out;
-  }, null, 60000);
+  });
   console.log(`  · ${at()} plate`, J(plate));
   check('nameplate: the laser on the pill holds the plate and hovers it', plate.centre.held === 'plate:vrpeer' && plate.centre.hover === 'vrpeer' && !plate.occluded, J(plate));
   check('the dot on a nameplate: on the laser at the plate\'s depth, facing the eye', plate.dot.visible && plate.dot.onRay < 0.01 && plate.dot.toPlate < 0.05 && plate.dot.facingEye > 0.999, J(plate.dot));
@@ -585,7 +594,7 @@ try {
     dev.controllers.right.connected = true;
     const t1 = performance.now(); while (sides() !== 'left,right' && performance.now() - t1 < 5000) await H.frames(1);
     return out;
-  }, { bg: spots.bg }, 90000);
+  }, { bg: spots.bg });
   await pause('a re-added source is untrusted for 700 ms (xr.js inputsSettledAt)', 1200);
   console.log(`  · ${at()} right dropped while carrying`, J(drop));
   check('stage: the right hand carried the panel, then only a left input source', drop.carried === 'settings' && drop.only === 'left', J(drop));
