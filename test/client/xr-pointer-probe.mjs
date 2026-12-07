@@ -21,7 +21,8 @@
 // go (f), a trigger press while holding with both guards gone (the press's !holding and the release's cancel: e); rows C:
 // xr.js never picks a plate (C1, all after), the laser's target ignores the plate (C2); in platecard.js, skip
 // prepareQuadMaterial (C3), no pill half-width in the offset (C4), no lookAt (C5), scale × 1.2 (C6), 'mic muted' (C8),
-// aimPlate keeps a hover when the laser leaves (C10); in index.html, #platecard[data-xr] opacity .3 (C7), the mention
+// a hover kept when the laser leaves, which takes BOTH aimPlate keeping its aim on null and updatePlatesXR no longer
+// clearing xrAim each frame (platecard.js :95; either alone still closes it: C10); in index.html, #platecard[data-xr] opacity .3 (C7), the mention
 // button shown in VR (C9).
 import { launchBrowser, ownedWorld, checker, iwerInit, noWebGL2 } from '../harness/probe-harness.mjs';
 import { pause } from '../gate/wait.ts';

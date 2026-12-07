@@ -96,7 +96,7 @@ try {
   check('mic is off by default', (await mic()).micOn === false, JSON.stringify(await mic()));
   // the privacy row's witness: any turn-on ask or 5 ms tick of mic/intent on (the end state alone misses one the voice gate drops: voicesfu.js sfuPublish)
   await ev(async () => { const M = await import('./lib/audio/micstate.js'), S = await import('./lib/audio/voicesfu.js'), P = window.__probe;
-    P.onAsks = 0; P.onSeen = 0; const f = window.__sfuMic; window.__sfuMic = (...a) => { P.onAsks++; return f(...a); };
+    P.onAsks = 0; P.onSeen = 0; for (const k of ['__sfuMic', 'relayMic']) { const f = window[k]; if (f) window[k] = (...a) => { P.onAsks++; return f(...a); }; }
     setInterval(() => { if (S.sfuMicWanted() || M.micOn()) P.onSeen++; }, 5); });
 
   // ── prompt, never asked: the 2D step ──
