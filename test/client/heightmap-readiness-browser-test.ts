@@ -86,7 +86,7 @@ try {
   // a waiting heightmap overtaken by a newer terrain
   failing = true; const before = failed;
   await terrain(HM_B);
-  await need(() => failed > before, 'the second grid failing');
+  await need(() => failed >= before + 2, 'the second grid failing (twice: so its retry is running when the plain terrain comes)');
   s = await state();
   check('the next heightmap, its grid failing, leaves the standing ground in place', Math.abs(s.y - 12) < 1e-6 && s.pending === true, JSON.stringify(s));
   await terrain(PLAIN);

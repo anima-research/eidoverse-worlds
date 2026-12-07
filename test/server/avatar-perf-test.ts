@@ -103,11 +103,11 @@ catalog.initPalette();   // the World sections, made as main.js makes them
 const { TIER_COLORS } = await import('../../shared/perfrank.js');
 
 // the server: every request recorded; /thumb answers as the current server does, or (old) as a pre-stamp one
-const sentC: { method: string; url: URL; auth: string | null }[] = [];
+const sentC: { method: string; url: URL; auth: string | null; body: unknown }[] = [];
 let preStamp = false;
 (globalThis as any).fetch = async (u: string, init: any = {}) => {
   const url = new URL(u, 'http://page');
-  sentC.push({ method: init.method ?? 'GET', url, auth: init.headers?.authorization ?? null });
+  sentC.push({ method: init.method ?? 'GET', url, auth: init.headers?.authorization ?? null, body: init.body ?? null });
   if (url.pathname === '/avatars') return { ok: true, json: async () => ROSTER_C };
   return { ok: true, json: async () => (preStamp ? { ok: true, existed: true } : { ok: true, meta: true, perf: true }) };
 };
@@ -127,14 +127,16 @@ const stamps = (name: string) => sentC.filter((r) => r.url.pathname === '/thumb'
 await wear('bee', 'eidoverse/assets/vrms/bee.vrm?v=1700');
 const [first] = stamps('bee'), q = first?.url.searchParams;
 check('S1 wearing a body sends ONE POST /thumb, metadata only, for the version it was loaded from',
-  stamps('bee').length === 1 && first.method === 'POST' && q?.get('v') === '1700' && [...(q?.keys() ?? [])].sort().join() === 'name,perf,v', sentC.map((r) => `${r.method} ${r.url.pathname}${r.url.search}`));
+  stamps('bee').length === 1 && first.method === 'POST' && first.body === null && q?.get('v') === '1700' && [...(q?.keys() ?? [])].sort().join() === 'name,perf,v', sentC.map((r) => `${r.method} ${r.url.pathname}${r.url.search}`));
 check('S2 …carrying the body\'s numbers as statsOf reads them, those six and nothing else', JSON.stringify(JSON.parse(q?.get('perf') ?? 'null')) === JSON.stringify(STATS), q?.get('perf'));
 check('S3 …with the page\'s key as a Bearer header, never in the URL', first?.auth === 'Bearer k3y' && !q?.has('token') && !q?.has('key'), { auth: first?.auth, query: q?.toString() });
 check('S4 a confirmed stamp tells the page (avatar-perf: an open avatar section re-reads the roster)', JSON.stringify(confirmed) === '["bee"]', confirmed);
 await wear('bee', 'eidoverse/assets/vrms/bee.vrm?v=1700');
 check('S5 wearing it again at the same version sends no second stamp', stamps('bee').length === 1, stamps('bee').length);
 await wear('bee', 'eidoverse/assets/vrms/bee.vrm?v=1800');
-check('S6 a new version is stamped again', stamps('bee').length === 2 && stamps('bee')[1].url.searchParams.get('v') === '1800', stamps('bee').map((r) => r.url.searchParams.get('v')));
+await wear('gnat', 'eidoverse/assets/vrms/gnat.vrm?v=1800');
+check('S6 a new version is stamped again, and so is another body at that same version', stamps('bee').length === 2 && stamps('bee')[1].url.searchParams.get('v') === '1800' && stamps('gnat').length === 1,
+  { bee: stamps('bee').map((r) => r.url.searchParams.get('v')), gnat: stamps('gnat').length });
 preStamp = true;
 await wear('wasp', 'eidoverse/assets/vrms/wasp.vrm?v=5');
 await wear('wasp', 'eidoverse/assets/vrms/wasp.vrm?v=5');

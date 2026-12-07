@@ -210,8 +210,14 @@ clean();
   check('R3 a terrain is the surface (here 2 m up its slope at x 10)', Math.abs(T.rainSurfaceAt(10, 0) - 2) < 1e-9, T.rainSurfaceAt(10, 0));
   check('R4 setting the terrain says ground-changed', told() === 1);
   // (the edge is the mesh's box where the mesh stands: x from -10 to 30 here, so -15 is past it though the box alone reaches it)
-  check('R5 past the terrain\'s edge there is no surface: no splash (null), not the floor beneath', [[31, 0], [10, -21], [-15, 0]].every(([x, z]) => T.rainSurfaceAt(x, z) === null) && T.rainSurfaceAt(-9.5, 0) !== null,
-    [T.rainSurfaceAt(31, 0), T.rainSurfaceAt(10, -21), T.rainSurfaceAt(-15, 0), T.rainSurfaceAt(-9.5, 0)]);
+  const edges = () => [[31, 0], [10, -21], [10, 21], [-15, 0]].map(([x, z]) => T.rainSurfaceAt(x, z));
+  const edge = edges(), inside = T.rainSurfaceAt(-9.5, 0);
+  // a rebuilt terrain is judged by its own edge: the same slope standing 40 m further east
+  T.setTerrain({ ...slope, mesh: { ...slope.mesh, position: { x: 50, z: 0 } } });
+  const moved = [T.rainSurfaceAt(31, 0), T.rainSurfaceAt(-9.5, 0)];
+  T.setTerrain(slope); told();
+  check('R5 past the terrain\'s edge there is no surface: no splash (null), not the floor beneath; a rebuilt terrain has its own edge',
+    edge.every((h) => h === null) && inside !== null && moved[0] !== null && moved[1] === null, { edge, inside, moved });
   T.setWaterField({ level: 1.2 });
   check('R6 water over the terrain is the surface where it is higher, the terrain where that is', T.rainSurfaceAt(-5, 0) === 1.2 && Math.abs(T.rainSurfaceAt(10, 0) - 2) < 1e-9, [T.rainSurfaceAt(-5, 0), T.rainSurfaceAt(10, 0)]);
   check('R7 setting the water says ground-changed', told() === 1);

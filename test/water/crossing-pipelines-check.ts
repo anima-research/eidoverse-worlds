@@ -138,8 +138,6 @@ try {
     : "WP5 the sky's fog still reaches above the water (a dense red fog paints the view down red)", wp5 !== "fail", JSON.stringify({ verdict: wp5, ...wp5ev }));
   // a not-observable WP5 passes, so the gate would drop its row: an OPTIONAL line is what the gate's tally and receipt keep
   if (wp5 === "n/a") console.log(`OPTIONAL wp5-fog: colour observation N/A on ${JSON.stringify(wp5ev.adapter)} (water-cross ran and its other rows are required passes; only WP5 can't see colour here: fallback adapter, reference near-black): red ${JSON.stringify(redMean)}, ref ${JSON.stringify(refMean)}, settled ${!!shotSettled}`);
-  const { real, gpuGone, dropped, note } = await beyondGpuNoise(errors, evalJson); gpuNote = note;   // GPU noise dropped only once the device is gone (gpu-noise.ts)
-  check("WP6 no page errors", real.length === 0, JSON.stringify({ gpuGone, dropped, real: real.slice(0, 4) }));
   // WP7, last because it takes the page over (folded from fog-mask-check, 12-06, to share this boot): the GPU fog keeps
   // the combine law zone-water-check holds on the CPU (shared/zone.js fogSlots' masks). A white plane seen through a
   // fog body, 20 m off; a pocket at or above the body's priority clears its fog, one below it or naming another body
@@ -228,6 +226,9 @@ try {
   check("WP8 the mask's bit test holds under an exp2 a hair off (watervolumes.js clearsWith): every fogSlots mask and bit, exp2 exact, × 1.000001 and × 0.999999",
     b8.tries > 0 && !b8.gone && b8.wrong === 0, JSON.stringify(b8));
   }
+  // read last, so an exception thrown while WP7/WP8 held the page counts too
+  const { real, gpuGone, dropped, note } = await beyondGpuNoise(errors, evalJson); gpuNote = note;   // GPU noise dropped only once the device is gone (gpu-noise.ts)
+  check("WP6 no page errors", real.length === 0, JSON.stringify({ gpuGone, dropped, real: real.slice(0, 4) }));
 } catch (e) { check("the run threw", false, String((e as any)?.stack ?? e)); }
 console.log(`[crossing-pipelines-check] ${tally.passed} passed, ${tally.failed} failed${gpuNote}${tally.note()}`);
 await bench.cleanup(tally.failed ? 1 : 0);

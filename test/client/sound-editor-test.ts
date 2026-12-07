@@ -100,8 +100,8 @@ check('no stored guard: the form too', /data-se-root/.test(render()));
   check('the editor\'s radius field goes to SOUND_MAX_RADIUS (200 m)', new RegExp(`data-se="radius"[^>]*max="${SOUND_MAX_RADIUS}"`).test(render()) && SOUND_MAX_RADIUS === 200, render().match(/data-se="radius"[^>]*/)?.[0]); }
 
 // The graph in the world: a sound comp's realization, its volume against the listener's, replace, pause, removal
-// (ported from sound-probe, a 190 s browser probe, 12-06; the distance gain, the limiter's place, the voice cap and
-// an untrusted link's refusal are batch2-probe's SND and PRIV rows in a real browser, and so is the panner's place)
+// (ported from sound-probe, 12-06; the limiter's place in the graph is G1's, on these stubs. In a real browser,
+// batch2-probe's SND rows hold silence at radius, a real limiter (ratio 20) and the voice cap; PRIV an untrusted link's refusal)
 console.log('\n— the graph in the world —\n');
 { const STORE = 'store/audio/fedcba9876543210.wav', BOX = 'box1';
   const send = (data: any) => stub.bus.emit('comp', { id: BOX, type: 'sound', data });
@@ -137,11 +137,11 @@ console.log('\n— the graph in the world —\n');
     Object.assign(stub.camera, { getWorldPosition: (v: any) => put(v, 0), getWorldDirection: (v: any) => put(v, 1) });
     const kept = new Map([...sounds._playing.keys()].map((id: string) => [id, stub.entities.get(id)]));   // the other sounds, far off for the tick
     for (const id of kept.keys()) stub.entities.set(id, { getWorldPosition: (v: any) => put(v, id === BOX ? 12 : 1000) });
-    const { gainAt } = await import('../../shared/sound.js');
     sounds.tickSounds();
-    const want = 0.6 * gainAt(12, 8, 20);
-    check('G8b the tick sets the graph\'s gain to the authored volume × the distance gain (0.6 at 12 m: ' + want.toFixed(3) + ')', want > 0 && want < 0.6 && Math.abs(g.gain.gain.value - want) < 1e-9,
-      JSON.stringify({ gain: g.gain.gain.value, want, distanceOnly: gainAt(12, 8, 20) }));
+    // written out, not gainAt's: near 8 / 12 m (inverse distance, well before radius 20's taper), so the authored near counts
+    const want = 0.6 * 8 / 12;
+    check('G8b the tick sets the graph\'s gain to the authored volume × the distance gain (0.6 × 8/12 = 0.4 at 12 m)', Math.abs(g.gain.gain.value - want) < 1e-9,
+      JSON.stringify({ gain: g.gain.gain.value, want }));
     V.distanceTo = dt; for (const [id, r] of kept) { if (r === undefined) stub.entities.delete(id); else stub.entities.set(id, r); }
   }
   stub.bus.emit('entity', { id: BOX, kind: 'remove' });

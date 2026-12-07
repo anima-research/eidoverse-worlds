@@ -102,8 +102,9 @@ check('someone else hangs a picture: the line is gone', paint() === '', JSON.str
 console.log('\n5. an agreeing echo keeps it');
 committed.length = 0;
 q('src').value = 'store/images/fedcba9876543210.png'; q('description').value = 'mine'; q('hang').click();
-check('hang commits one picture and says so', committed.length === 1 && committed[0][0] === 'picture' && /^hung$/.test(q('msg').textContent), JSON.stringify(committed));
-const mine = committed[0][1];
+const mine = committed[0]?.[1];
+check('hang commits one picture, the form\'s, and says so', committed.length === 1 && committed[0][0] === 'picture' && /^hung$/.test(q('msg').textContent)
+  && JSON.stringify(mine) === JSON.stringify({ src: 'store/images/fedcba9876543210.png', width: 1, lit: 'scene', description: 'mine' }), JSON.stringify(committed));
 echo({ ...mine });
 check('the hang\'s own echo keeps "hung" through the repaint', /^hung$/.test(paint()));
 const { width: _w, lit: _l, ...bare } = mine;
@@ -111,8 +112,8 @@ echo(bare);
 check('…a repeat that leaves the defaults unsaid still agrees', /^hung$/.test(paint()));
 echo({ ...mine, description: 'changed by another hand' });
 check('…an echo that changed the description retires it', paint() === '', JSON.stringify(paint()));
-q('down').click();
-check('take down says so', /taken down/.test(q('msg').textContent));
+committed.length = 0; q('down').click();
+check('take down commits null and says so', JSON.stringify(committed) === '[["picture",null]]' && /taken down/.test(q('msg').textContent), JSON.stringify(committed));
 echo(null);
 check('the null echo agrees: "taken down" survives the repaint', /taken down/.test(paint()));
 echo({ src: 'store/images/0123456789abcdef.png' });
@@ -151,7 +152,7 @@ console.log('\n8. held image loads against a changed intent (ported from picture
 // changes the intent, releases it, and reads the thing's quad: A data:null, B replaced, C the thing removed, D removed
 // and re-realized, E a world reset, F an unheld load (the happy path), G demote + promote, H each clause of the guard
 // alone. A refused load disposes its texture (hang: the texture is the load's own), so "installs nothing" is read once
-// that has happened, never after a sleep. The browser's half (a quad drawn with its map) is batch2-probe's PIC rows.
+// that has happened, never after a sleep. The browser's half (a quad hung with its decoded map) is batch2-probe's PIC rows.
 // enough of three for pictures.js quadOf: a group that holds a quad, meshes that carry a material, and a world scale
 class Node {
   children: any[] = []; userData: any = {}; parent: any = null; name = ''; position = { z: 0 }; rotation = { y: 0 }; scale = { setScalar() {} };
@@ -165,12 +166,14 @@ class Material { constructor(o: any = {}) { Object.assign(this, o); } dispose() 
 Object.assign(stub.THREE, { Group: Node, Mesh, PlaneGeometry: class { translate() {} dispose() {} }, MeshBasicMaterial: class extends Material {}, MeshStandardMaterial: class extends Material {} });
 
 // the held loads: every load waits for its leg to let it go; its texture says whether it was installed or disposed
-type Load = { src: string; tex: any; release: () => void };
-const loads: Load[] = [];
+// (a src in `cached` comes back as the asset cache's texture, unowned: a refused one is left alone, so its load is
+// settled once hang has run, a macrotask after the release)
+type Load = { src: string; tex: any; ran: boolean; release: () => void };
+const loads: Load[] = [], cached = new Set<string>();
 (globalThis as any).Deno = { readFileSync: (src: string) => src };
 (globalThis as any).loadImageTexture = (src: string) => new Promise((res) => {
-  const tex = { src, image: { width: 4, height: 2 }, userData: { owned: true }, disposed: false, dispose() { this.disposed = true; } };
-  loads.push({ src, tex, release: () => res(tex) });
+  const tex = { src, image: { width: 4, height: 2 }, userData: cached.has(src) ? {} : { owned: true }, disposed: false, dispose() { this.disposed = true; } };
+  const l: Load = { src, tex, ran: false, release: () => { res(tex); setTimeout(() => { l.ran = true; }, 0); } }; loads.push(l);
 });
 
 const comp = (id: string, data: unknown) => stub.bus.emit('comp', { id, type: 'picture', data });
@@ -183,7 +186,7 @@ const shown = (id: string, r: any) => ({ hung: pics._hung.has(id), map: mapOf(id
 /** The next load of `src` to start: a leg asserts its hold engaged before it changes the intent. */
 const held = (src: string, after = 0) => until(`a load of ${src} in flight`, () => loads.slice(after).find((l) => l.src === src), { ms: 2000 });
 /** A released load, settled: installed (its texture is a quad's map) or refused (disposed). */
-const settled = (l: Load) => until(`the load of ${l.src} settled`, () => l.tex.disposed || [...pics._hung.values()].some((h: any) => { let on = false; h.quad.traverse((o: any) => { if (o.material?.map === l.tex) on = true; }); return on; }), { ms: 2000 });
+const settled = (l: Load) => until(`the load of ${l.src} settled`, () => l.tex.disposed || (!l.tex.userData.owned && l.ran) || [...pics._hung.values()].some((h: any) => { let on = false; h.quad.traverse((o: any) => { if (o.material?.map === l.tex) on = true; }); return on; }), { ms: 2000 });
 const IMG = (k: string) => `store/images/${k.padEnd(16, '0')}.png`;
 
 try {
@@ -198,13 +201,13 @@ try {
   remove('easel');
 }
 { // B
-  const r = spawn('easel'), n = loads.length;
+  const r = spawn('easel'), n = loads.length; cached.add(IMG('b1'));   // the older is a store file's, from the cache
   comp('easel', { src: IMG('b1'), description: 'a held image' }); const older = await held(IMG('b1'), n);
   comp('easel', { src: IMG('b2'), description: 'a held image' }); const newer = await held(IMG('b2'), n);
   newer.release(); await settled(newer);
   check('B1 the newer picture hangs while the older load is still held', mapOf('easel') === IMG('b2') && quadsOn(r) === 1, shown('easel', r));
   older.release(); await settled(older);
-  check('B2 the older load, released late, does not overwrite it', older.tex.disposed && mapOf('easel') === IMG('b2') && quadsOn(r) === 1, shown('easel', r));
+  check('B2 the older load (the cache\'s texture), released late, does not overwrite it and is left to the cache', !older.tex.disposed && mapOf('easel') === IMG('b2') && quadsOn(r) === 1, shown('easel', r));
   remove('easel');
 }
 { // C

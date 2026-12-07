@@ -14,7 +14,7 @@ export const clipFor = () => null;
 export const beginWork = () => ({ phase() {}, done() {} });
 export const enqueue = (f) => f();
 export const renderAside = () => {};
-/** perfscope.js statsOf, as the stamp calls it: the live body's numbers */
+/** perfscope.js statsOf, as the stamp calls it: the live body's numbers (the real statsOf is perfscope-test's statsOf row) */
 export const statsOf = (scene) => scene.stats;
 // …and for client/lib/edit/catalog.js, whose avatar section paints the rank pill: ui.js makeSection as the guard-label
 // stub has it (toggle(true) runs the painter into a real element), and empty seams for the rest
