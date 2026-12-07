@@ -162,12 +162,11 @@ scene.add(sun);
 // The default ground: what a world with no terrain stands on (the floor a body meets there is the authority's; this is
 // its picture). A plain floor with faint metre tiles, so a walk across an empty world reads as movement. It is content,
 // drawn for everyone; the builder's grid is an overlay of its own (edit/editgrid.js), in build mode only.
-export const GROUND_LOOK = Object.freeze({ radius: 1000, base: 0x4b4741, tile: 0x5b5750, tileM: 1, blockM: 10 });
+export const GROUND_LOOK = Object.freeze({ radius: 1000, base: 0x57534d, tile: 0x625e57, tileM: 1, fade: [10, 36] });
 const groundColor = (() => {
-  const xz = TSL.positionWorld.xz, far = TSL.positionWorld.distance(TSL.cameraPosition);
-  const tiles = gridLine(TSL, xz.div(GROUND_LOOK.tileM)).mul(0.5).mul(TSL.float(1).sub(TSL.smoothstep(18, 60, far)));
-  const blocks = gridLine(TSL, xz.div(GROUND_LOOK.blockM), 1.5).mul(TSL.float(1).sub(TSL.smoothstep(90, 240, far)));
-  return TSL.mix(TSL.color(GROUND_LOOK.base), TSL.color(GROUND_LOOK.tile), TSL.max(tiles, blocks));
+  const far = TSL.positionWorld.distance(TSL.cameraPosition);
+  const tiles = gridLine(TSL, TSL.positionWorld.xz.div(GROUND_LOOK.tileM)).mul(TSL.float(1).sub(TSL.smoothstep(GROUND_LOOK.fade[0], GROUND_LOOK.fade[1], far)));
+  return TSL.mix(TSL.color(GROUND_LOOK.base), TSL.color(GROUND_LOOK.tile), tiles);
 })();
 export const ground = new THREE.Mesh(
   new THREE.CircleGeometry(GROUND_LOOK.radius, 96).rotateX(-Math.PI / 2),
