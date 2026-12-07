@@ -87,6 +87,8 @@ const GIANT_FS = 400000;
 const isWorldPass = (rt) => rt === null || !!rt?.isPostProcessingRenderTarget || !!rt?.isXRRenderTarget;
 const named = (o) => { for (let n = o, d = 0; n && d < 6; n = n.parent, d++) if (n.name) return d ? `${n.name}›${d}` : n.name; return '(unnamed)'; };
 
+/** The page's URL flags for installSyncGate: ?syncgate=0 turns the gate off, ?shaderkb raises the budget (core.js passes these). */
+export const syncGateParams = (params) => ({ gate: params.get('syncgate') !== '0', budgetParam: params.get('shaderkb') });
 export function installSyncGate(renderer, { tee = () => {}, gate = true, budgetParam = null, store = session() } = {}) {
   const be = renderer.backend;
   if (!be || be.isWebGPUBackend || be.__syncGate) return null;

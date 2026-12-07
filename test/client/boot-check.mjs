@@ -197,33 +197,6 @@ try {
     if (s.raysHandle) { fail('the rays worker handle is still advertised after boot (stopRays did not release it)'); }
     rays = s.raysAck ? 'rays acked+released (worker-originated)' : 'rays nogl fallback (worker declined, canvas hidden)'; }
   else rays = 'rays DORMANT (no .sp-rays canvas at this rung)';
-  // the baked sky dome centres on the camera's WORLD position (sky_baked.js updateBakedDome), not camera.position: in XR
-  // the camera is a child of the rig (xr.js rig.add(camera)), so its own position is the head's offset inside the rig
-  // (ported from camera-world-probe, 12-06; its residency rows went to realized-lifecycle-test). The camera is parented
-  // to a rig 360 m out, the dome updated once, and everything put back. A clouded boot (the default) bakes a dome on
-  // Linux and macOS; a host that baked none says so on the ok line (Windows' WebGPU boot), unless BOOT_CHECK_CLOUDS_OFF.
-  let dome = '';
-  if (!LIVE) {
-    const mustBake = process.platform !== 'win32' && process.env.BOOT_CHECK_CLOUDS_OFF !== '1' && !/(^|&)xr=1(&|$)/.test(QUERY);
-    // the bake runs after arrival (a clouded sky on the CPU here): the dome is waited for, up to a minute where it must come
-    await tryUntil('the baked sky dome is up', () => pg.evaluate(async () => (await import('/lib/sky/sky_baked.js')).bakedActive()), { ms: mustBake ? 60000 : 5000, step: 500 });
-    const d = await pg.evaluate(async () => {
-      const { THREE, scene, camera } = await import('/lib/core.js');
-      const S = await import('/lib/sky/sky_baked.js');
-      if (!S.bakedActive()) return null;
-      const home = camera.parent, p = camera.position.clone();
-      const rig = new THREE.Group(); rig.position.set(200, 0, -300); scene.add(rig);
-      rig.add(camera); camera.position.set(0, 1.6, 0); rig.updateMatrixWorld(true);
-      S.updateBakedDome();
-      let at = null; scene.traverse((o) => { if (o.userData?.odTag === 'sky' && o.isMesh && !at) at = [+o.position.x.toFixed(1), +o.position.z.toFixed(1)]; });
-      rig.remove(camera); if (home) home.add(camera); scene.remove(rig);
-      camera.position.copy(p); camera.updateMatrixWorld(true); S.updateBakedDome();
-      return at ?? 'no dome mesh';
-    });
-    if (d === null && mustBake) fail('no baked sky dome after a clouded boot: the dome-follows-the-rig row has nothing to measure');
-    if (d !== null && !(Array.isArray(d) && Math.abs(d[0] - 200) < 1 && Math.abs(d[1] + 300) < 1)) fail(`the baked dome does not centre on a camera parented 360 m out in a rig (world XZ 200,-300): ${JSON.stringify(d)}`);
-    dome = d === null ? ' · no baked dome this boot (dome row not run)' : ' · the baked dome follows the camera in a rig';
-  }
   // containment is per-frame but arrangement global, so a wide boot narrowed live can overlap; fitsDefaults() re-fires on resize
   if (RESIZE_TO) {
     const m = /^(\d+)x(\d+)$/.exec(RESIZE_TO);
@@ -237,7 +210,7 @@ try {
     checkGeometry(s2, `after live resize ${s.vw}x${s.vh} -> ${s2.vw}x${s2.vh}`);
     resized = ` · live resize -> ${s2.vw}x${s2.vh}: ${(s2.rects ?? []).length} frame(s) open, geometry clean`;
   }
-  console.log(`ok — client boots AND arrives [viewport ${s.vw}x${s.vh}]: ${ready} after ${elapsed}ms, ${s.panels} panels, splash gone, ${rays}, backend=${s.backend} xr.enabled=${s.xrEnabled} tolerance=${s.tolerance} xrShadowPatch=${s.xrShadow}${QUERY ? ` query=${QUERY}` : ''} — decisions asserted, no page errors, ${body}${ABORT_VRM ? ' [body requests ABORTED]' : ''}${LIVE ? ' (live deployment)' : ' (owned child)'}${resized}${barOpened}${dome}`);
+  console.log(`ok — client boots AND arrives [viewport ${s.vw}x${s.vh}]: ${ready} after ${elapsed}ms, ${s.panels} panels, splash gone, ${rays}, backend=${s.backend} xr.enabled=${s.xrEnabled} tolerance=${s.tolerance} xrShadowPatch=${s.xrShadow}${QUERY ? ` query=${QUERY}` : ''} — decisions asserted, no page errors, ${body}${ABORT_VRM ? ' [body requests ABORTED]' : ''}${LIVE ? ' (live deployment)' : ' (owned child)'}${resized}${barOpened}`);
 } catch (e) {
   console.log(`FAIL — ${e instanceof Fail ? e.message : (e?.stack ?? e)}`);
   process.exitCode = 1;

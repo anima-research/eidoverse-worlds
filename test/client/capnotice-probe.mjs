@@ -1,26 +1,28 @@
 // capnotice-probe — the status strip (statuschips.js) in the real client: the visit's notices are small CHIPS on the
 // ∃'s status line, past the mic/ear glyphs, not a card over the world. A graphics-reset chip is seeded the way a real
-// recovery leaves it (sessionStorage, read once by the next boot); the governor's quality-reduced chip is driven through
-// the governor's own 1 Hz input. One desktop boot and one reload (12-06: it was four boots and ~4 min; the phone and
+// recovery leaves it (sessionStorage, read once by the next boot); the governor's quality-reduced chip is posted as the
+// governor posts it (REDUCED_CHIP: lod-client-test holds when). One desktop boot and one reload (12-06: it was four boots and ~4 min; the phone and
 // top-rail boots were cut, see below).
 //   bun test/client/capnotice-probe.mjs [--shots <dir>]
 // What must hold, desktop 1280x720:
 //   the 'WebGL 2' chip shows exactly when the page runs WebGL (headless Linux and macOS: amber, small, its text folded
 //   away; windows-latest boots WebGPU: no such chip); the graphics chip is red and shows its count (×2);
 //   the strip sits on the ∃'s row, right of the glyphs, overlapping none of the rail/glyphs/action bar;
-//   slow seconds → a 'reduced detail' chip, and three chips still clear of the rail and glyphs;
+//   a third chip (reduced detail) and all three still clear of the rail and glyphs;
+//   on WebGL, the WebGL 2 chip opens capnotice's own copy, and its "don’t show again" holds across the reload;
 //   a click opens the full text under the chip, inside the viewport, with "got it" / "don’t show again";
 //   Esc folds the popover and nothing else (the panels stay); "got it" folds it and the chip stays;
 //   the ∃ menu opens over the strip, on top wherever they meet;
 //   "don’t show again" removes the chip and remembers it (ew-capnotice-dismissed) across a reload: a recovery seeded
 //   again before it shows no chip.
 // Cut 12-06 (wall time: two more boots, ~2 min): the phone rows (three chips clear of the rail at 390x844, the popover
-// inside a phone's viewport) and the rail welded to the top edge (the strip runs down the ∃'s column); and the lift
-// (smooth seconds clear the reduced-detail chip: lod-client-test holds it on the real governor).
+// inside a phone's viewport) and the rail welded to the top edge (the strip runs down the ∃'s column); the governor's shed
+// and lift (lod-client-test holds both on the real governor); a reload with no new recovery (gpulost-test: the reason is
+// taken once).
 import { launchBrowser, ownedWorld, checker } from '../harness/probe-harness.mjs';
 import { until, tryUntil } from '../gate/wait.ts';
 import { mkdirSync } from 'node:fs';
-const { check, done } = checker();
+const { check, na, done } = checker();
 const shotDir = (() => { const i = process.argv.indexOf('--shots'); return i > 0 ? process.argv[i + 1] : null; })();
 if (shotDir) mkdirSync(shotDir, { recursive: true });
 const world = await ownedWorld({ worlds: ['capnotice'], env: { SKIP_OPT_SWEEP: '1' } });   // the page joins capnotice: joining never founds it
@@ -48,9 +50,6 @@ const clickText = async (pg, sel, text) => {
   await pg.mouse.click(at.x, at.y);
 };
 const shot = async (pg, file) => { if (shotDir) await pg.screenshot({ path: `${shotDir}/${file}` }); };
-// the governor's own input, synchronously so the real 1 Hz pulse can't interleave
-const drive = (pg, fps, n) => pg.evaluate(async ({ fps, n }) => { const G = await import('/lib/render/governor.js'); for (let i = 0; i < n; i++) G.governPerformance(fps); }, { fps, n });
-const shedOn = (pg) => pg.evaluate(async () => (await import('/lib/realize/models.js')).modelQuality.shed);
 // a chip overlapping any fixed chrome on the ∃'s line
 const clash = (pg) => pg.evaluate(() => {
   const s = document.getElementById('hudstatus')?.getBoundingClientRect(); if (!s?.width) return ['no strip'];
@@ -95,15 +94,11 @@ try {
   check('…past the mic/ear glyphs', strip && strip.l >= Math.max(ear?.r ?? 0, mic?.r ?? 0), JSON.stringify({ strip, ear, mic }));
   check('…overlapping none of the rail, the glyphs or the action bar', (await clash(pg)).length === 0, JSON.stringify(await clash(pg)));
 
-  // QUALITY REDUCED: a state, not an event — slow seconds post it, smooth ones lift it. The real 1 Hz pulse is paused
-  // while the probe feeds the governor its seconds (headless is slow: it would shed again between them)
-  const pulse = (on) => pg.evaluate(async (on) => (await import('/lib/render/frameloop.js')).setSystemEnabled('pulse', on), on);
-  await pulse(false);
-  await tryUntil('slow seconds shed model detail', async () => { await drive(pg, 10, 4); return shedOn(pg); }, { ms: 15000 });
-  const red = await tryUntil('the reduced-detail chip is up', () => chip(pg, 'quality-reduced'), { ms: 3000 });
-  check('slow seconds: the governor sheds model detail and a "reduced detail" caveat chip appears', (await shedOn(pg)) && red?.level === 'attn' && red?.label === 'reduced detail', JSON.stringify(red));
-  check('…and no "distant objects reduced" toast', !(await pg.evaluate(() => [...document.querySelectorAll('.toast')].some((t) => /distant objects/.test(t.textContent)))));
-  check('every chip still clear of the rail, glyphs and action bar', (await clash(pg)).length === 0, JSON.stringify(await clash(pg)));
+  // a third chip, as the governor posts it on slow seconds (governor.js REDUCED_CHIP; lod-client-test holds when)
+  await pg.evaluate(async () => { const [{ statusChip }, { REDUCED_CHIP }] = await Promise.all([import('/lib/ui/statuschips.js'), import('/lib/render/governor.js')]); statusChip(REDUCED_CHIP); });
+  await until('the reduced-detail chip is up', () => chip(pg, 'quality-reduced'), { ms: 3000 });
+  await frames(pg);
+  check('three chips (reduced detail the third): every chip still clear of the rail, glyphs and action bar', (await clash(pg)).length === 0, JSON.stringify(await clash(pg)));
   await pg.mouse.move(640, 500);
   await shot(pg, '10-status-chips-1280x720.png');
 
@@ -123,9 +118,17 @@ try {
   await clickText(pg, '#stpop button', 'got it');
   check('"got it" folds it; the chip stays for the visit', !!(await popShut(pg)) && !!(await chip(pg, 'gpu-recovered')));
 
-  // (the lift, smooth seconds clearing the chip, is lod-client-test's row: the real governor over a stub, in
-  // milliseconds; here it took ~25 s of the governor's own grace, 12-06)
-  await pulse(true);
+  await pg.evaluate(async () => (await import('/lib/ui/statuschips.js')).clearStatusChip('quality-reduced'));
+
+  // the WebGL 2 chip's own words (windows-latest boots WebGPU: no chip there)
+  const onWebGL = backend === 'webgl';
+  if (onWebGL) {
+    await pg.click('#stchip-webgl');
+    const pw = await popOpen(pg), { WEBGL } = await pg.evaluate(async () => ({ WEBGL: (await import('/lib/ui/capnotice.js')).WEBGL }));
+    check('the WebGL 2 chip opens capnotice\'s copy (WebGL 2 instead of WebGPU) with "got it" and "don’t show again"',
+      pw && pw.text.includes(WEBGL.title) && pw.text.includes(WEBGL.body) && /instead of WebGPU/.test(pw.text) && /got it/.test(pw.text) && /show again/.test(pw.text), JSON.stringify({ pw, WEBGL }));
+    await clickText(pg, '#stpop button', 'got it'); await popShut(pg);
+  } else na('the WebGL 2 chip opens capnotice\'s copy', `the page runs ${backend}: no WebGL chip`);
 
   // the ∃ menu opens over the strip — with the panels put away (Tab: windows.js panelsToggle; the probe pressed Esc
   // here before 12-06, which no longer puts them away), so its default spot beside the rail is free and no frame-dodge
@@ -144,6 +147,12 @@ try {
   await pg.keyboard.press('Tab');   // the panels come back
   await until('Tab brings the panels back', async () => (await framesOpen()) === shownBefore, { ms: 3000 });
 
+  if (onWebGL) {
+    await pg.click('#stchip-webgl'); await popOpen(pg);
+    await clickText(pg, '#stpop button', 'show again');
+    check('"don’t show again" on the WebGL 2 chip removes it and remembers it', !!(await tryUntil('the WebGL chip goes and is remembered', () => pg.evaluate(() => !document.getElementById('stchip-webgl')
+      && JSON.parse(localStorage.getItem('ew-capnotice-dismissed') || '[]').includes('webgl')), { ms: 3000 })));
+  }
   // don't show again: gone for good, under the card's old key; a recovery seeded again before the reload shows nothing
   await pg.click('#stchip-gpu-recovered'); await popOpen(pg);
   await clickText(pg, '#stpop button', 'show again');
@@ -157,6 +166,7 @@ try {
   // takeGpuRecovered clears the key, in the same call that would show the chip
   const reseeded = await tryUntil('capnotice read the second recovery', () => pg.evaluate(() => sessionStorage.getItem('probe-seeded') === '2' && sessionStorage.getItem('ew-gpu-recovered') === null), { ms: 15000 });
   await frames(pg);
+  if (onWebGL) check('…across the reload the WebGL page shows no WebGL 2 chip', !(await chip(pg, 'webgl')));
   check('…across a reload: a second recovery, seeded before it, shows no graphics chip', !!reseeded && !(await chip(pg, 'gpu-recovered')), JSON.stringify({ reseeded, chip: await chip(pg, 'gpu-recovered') }));
   check('no page errors', errs.length === 0, errs.slice(0, 3).join(' | '));
   await ctx.close();

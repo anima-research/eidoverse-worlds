@@ -211,6 +211,12 @@ else { // a closed terminal (SIGHUP) takes a probe's owned world with it, as Ctr
     await row('cdp-pw: unroute stops a route, and the request reaches the server again', async () => {
       await pg.route('**/r.txt', (r: any) => r.fulfill({ body: 'routed' })); const a = await get();
       await pg.unroute('**/r.txt'); const z = await get(); return [a === 'routed' && z === 'server', { a, z }]; });
+    await row('cdp-pw: a route\'s request().headers() are the request\'s, names lower-cased as playwright (library-badge-probe reads the rebuild\'s Authorization)', async () => {
+      let h: any = null;
+      await pg.route('**/h.txt', (r: any) => { h = r.request().headers(); return r.fulfill({ body: 'ok' }); });
+      // bounded: a route whose handler throws never answers (library-badge-probe's 420 s)
+      await pg.evaluate(() => fetch('/h.txt', { method: 'POST', headers: { Authorization: 'Bearer sentinel', 'X-Probe': 'Two' }, signal: AbortSignal.timeout(5000) }).then((r) => r.text(), () => 'timed out'));
+      await pg.unroute('**/h.txt'); return [h?.authorization === 'Bearer sentinel' && h?.['x-probe'] === 'Two' && !('Authorization' in (h ?? {})), h]; });
     await row('cdp-pw: waitForFunction ends at its timeout when the page\'s promise never settles', async () => {
       const t0 = performance.now(); let threw = false;
       try { await pg.waitForFunction(() => new Promise(() => {}), null, { timeout: 1500 }); } catch { threw = true; }

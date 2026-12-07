@@ -9,7 +9,7 @@ import { suite } from '../gate/suite.ts';
 
 const S = suite('sky-domes');
 const check = (n, ok, d) => S.check(n, ok, d);
-const THREE = await import('three');
+const THREE = await import('three/webgpu');   // core.js's THREE: the node materials the baked dome is built from
 const TSL = await import('three/tsl');
 const lib = (f) => fileURLToPath(new URL(`../../client/lib/${f}`, import.meta.url));
 
@@ -17,7 +17,8 @@ const events = [];
 const bus = { on: () => () => {}, emit: (ev, v) => events.push([ev, v]) };
 const scene = new THREE.Scene();
 const renderer = { getRenderTarget: () => null, setRenderTarget() {}, render() {} };
-mock.module(lib('core.js'), () => ({ THREE, TSL, scene, renderer, camera: new THREE.PerspectiveCamera() }));
+const camera = new THREE.PerspectiveCamera();
+mock.module(lib('core.js'), () => ({ THREE, TSL, scene, renderer, camera }));
 mock.module(lib('base.js'), () => ({ bus, tee() {}, CONFIG: { params: new URLSearchParams('') } }));
 mock.module(lib('render/warmqueue.js'), () => ({ warm: async (_n, fn) => fn(), P_AMBIENT: 0 }));
 mock.module(lib('render/framebudget.js'), () => ({ ask: () => true, spent() {}, turn() {} }));
@@ -76,6 +77,27 @@ console.log('The stand-in gradient sky in sky_interim.js announces when it shows
   check('Hiding the gradient removes it from the scene and sends the event false', !si.interimSkyShown() && !mesh.parent && JSON.stringify(told()) === '[true,false]', told());
   si.hideInterimSky();
   check('Hiding the gradient again sends no second event', JSON.stringify(told()) === '[true,false]', told());
+}
+
+// The baked dome centres on the camera's WORLD position (moved from boot-check 12-06, from camera-world-probe before it): in XR
+// the camera is a child of the rig (xr.js rig.add(camera)), so camera.position is the head's offset inside the rig.
+// Mutation: updateBakedDome reading camera.position -> red.
+console.log('The baked sky dome follows the camera in a rig.');
+{
+  const A = new THREE.RenderTarget(64, 32), bakeScene = new THREE.Scene(); bakeScene.add(new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.MeshBasicNodeMaterial()));
+  const live = new THREE.Mesh(new THREE.SphereGeometry(15000, 8, 4)); scene.add(live);
+  const api = { _internals: { sky: { domes: [live], _envTarget: A, _envBake: { scene: bakeScene, camera: new THREE.OrthographicCamera(), key: 'k|c0' }, uniforms: {} } } };
+  let attached = false, err = null;
+  try { attached = sb.attachBakedDome(api, { noClouds: true }); } catch (e) { err = String(e); }
+  check('Setup: a baked dome attaches over the fake sky', attached === true && sb.bakedActive(), err ?? { attached });
+  if (attached) {
+    const rig = new THREE.Group(); rig.position.set(200, 0, -300); scene.add(rig);
+    rig.add(camera); camera.position.set(0, 1.6, 0); rig.updateMatrixWorld(true);
+    sb.updateBakedDome();
+    const at = sb.bakedDomeObject().position;
+    check('A camera parented 360 m out in a rig: the dome centres on its world XZ (200, -300), not the rig-local head', Math.abs(at.x - 200) < 1e-6 && Math.abs(at.z + 300) < 1e-6, [at.x, at.z]);
+    rig.remove(camera); scene.remove(rig); camera.position.set(0, 0, 0); sb.detachBakedDome();
+  }
 }
 
 S.done();

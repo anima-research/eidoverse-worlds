@@ -9,10 +9,10 @@
 // What must hold:
 //   the menu hangs beside the rail (ui-menu.js anchorBeside: the rail's right edge, its top), OVER the mic/headphones
 //     glyphs (on top of them); its top level reads Save world · Load world | Panels ▸ · Lite client | Log in · Help ·
-//     Keys · About ▸; Save is greyed and a press says why;
-//   Panels ▸ opens on hover beside its row, inside the viewport; a visitor's wrench pin is dead; a voice glyph, the
-//     lantern and a window turn and turn back under a real mouse with the menu and the flyout open throughout, the
-//     highlight, the stored choice and the HUD agreeing;
+//     Keys · About ▸; Save is greyed and a press says why (to the world's owner: no server save points yet);
+//   Panels ▸ opens on hover beside its row, inside the viewport; a voice glyph, the lantern, a window and the owner's
+//     wrench turn and turn back under a real mouse with the menu and the flyout open throughout, the highlight, the
+//     stored choice and the HUD agreeing; a pin pressed while the lantern is open leaves the lantern open;
 //   HUD layout mode is a switch in Panels ▸: the menu stays when it is turned on, goes on mouse-away, and the mode
 //     outlives it until Esc;
 //   Help opens the help sheet and the menu goes; About ▸ shows the sha /version reports; Esc closes the flyout first,
@@ -20,21 +20,23 @@
 // Cut 12-06 for wall time: the Lite client rows (lite-banner-probe presses the same item: the centred dialog, Esc, Switch
 // lands in lite and saves it); the held click on each lantern toggle (dock-test holds which rows are lantern toggles);
 // the phone boot (a tap opens the menu on screen, the flyout drops below its row and scrolls, a pin taps, a tap outside
-// dismisses); every pin cycled (three kinds here: a glyph, the lantern, a window); and the reload after which every pin
+// dismisses); every pin cycled (four kinds here: a glyph, the lantern, a window, the wrench); and the reload after which every pin
 // is lit as stored (a whole second boot; dock-test reads saved rail pins back at load, in its rename carry).
 // Reds traced 12-06 (all the probe's, none the product's): the world was founded with no owner, so the visitor had no
-// build rights (Save's press said "needs build rights", the wrench pin was dead and its click timed out), and the menu
+// build rights (Save's press said "needs build rights", the wrench pin was dead and its click timed out; the page is
+// the owner now), and the menu
 // was expected at the ∃'s right + 6 px, where anchorBeside hangs it at the rail's right edge.
 // --shots writes the screenshots: closed, open, Panels ▸, About ▸, layout mode.
 import { launchBrowser, ownedWorld, checker } from '../harness/probe-harness.mjs';
-import { until, tryUntil } from '../gate/wait.ts';
+import { until, tryUntil, pause } from '../gate/wait.ts';
 import { mkdirSync } from 'node:fs';
 
 const { check, done } = checker();
 const shotDir = (() => { const i = process.argv.indexOf('--shots'); return i > 0 ? process.argv[i + 1] : null; })();
 if (shotDir) mkdirSync(shotDir, { recursive: true });
 
-const world = await ownedWorld({ env: { SKIP_OPT_SWEEP: '1' }, worlds: ['emenu'] });   // the page joins emenu: joining never founds it
+// the page joins emenu (joining never founds it) as its owner, so it builds: the wrench pin is live and Save says why it waits
+const world = await ownedWorld({ env: { SKIP_OPT_SWEEP: '1', TRUST_NAMES: '1' }, worlds: ['emenu'], owner: 'emenudesk' });
 // Windows: windows-latest gives a page no WebGL 2, so the client boots on WebGPU there (#447 moves this into launchBrowser)
 const { browser, close } = await launchBrowser({ args: process.platform === 'win32' ? ['--enable-unsafe-webgpu'] : [] });
 
@@ -53,6 +55,7 @@ const state = (pg) => pg.evaluate(() => ({
   arranging: document.body.classList.contains('arranging'),
   pins: Object.fromEntries([...document.querySelectorAll('#emenu-sub .mpin[data-pin]')].map((p) => [p.dataset.pin, p.disabled ? 'dead' : p.classList.contains('on')])),
   rail: Object.fromEntries([...document.querySelectorAll('#dock button[data-toggles]')].map((b) => [b.dataset.toggles, !b.hidden])),
+  lantern: !document.getElementById('lantern')?.hidden,
   glyphs: Object.fromEntries(['mic', 'ear'].map((k) => [k, getComputedStyle(document.getElementById(`${k}btn`)).display !== 'none'])),
   pill: !document.getElementById('lantern-pill').classList.contains('unpinned'),
   ls: { dock: JSON.parse(localStorage.getItem('ew-dock-pins') ?? 'null'), lantern: localStorage.getItem('ew-lantern-pinned'),
@@ -108,8 +111,7 @@ try {
   await shot(pg, '02-open-1280x720.png');
   { const b = await box(pg, '#emenu .mrow[data-item="save"]'); await pg.mouse.click(b.cx, b.cy); }   // a real mouse press: a click() refuses an aria-disabled element
   const saveToast = await tryUntil('Save world says why', () => pg.evaluate(() => [...document.querySelectorAll('#toasts .toast')].map((t) => t.textContent).join(' / ')), { ms: 3000 }) ?? '';
-  // a visitor without build rights is told so; a builder is told save points need server support
-  check('Save world is greyed, a press says why, and the menu stays', /^Save world — (needs build rights|not yet)/.test(saveToast) && (await state(pg)).menu, saveToast);
+  check('Save world is greyed, a press says why (a builder: no server save points yet), and the menu stays', /^Save world — not yet/.test(saveToast) && /server support/.test(saveToast) && (await state(pg)).menu, saveToast);
   await pg.evaluate(() => document.getElementById('toasts')?.replaceChildren());
 
   // PANELS ▸
@@ -120,19 +122,29 @@ try {
   await shot(pg, '03-panels-1280x720.png');
   const s0 = await state(pg);
   const live = Object.keys(s0.pins).filter((id) => s0.pins[id] !== 'dead');
-  check('the flyout lists pins for the voice glyphs, the lantern and every window', ['glyph:mic', 'glyph:ear', 'lantern', 'chat', 'world', 'search', 'settings'].every((id) => live.includes(id)), live.join());
-  check('…and a visitor\'s wrench pin is there but dead (no build rights)', s0.pins.edit === 'dead', JSON.stringify(s0.pins));
+  check('the flyout lists live pins for the voice glyphs, the lantern, every window and the owner\'s wrench', ['glyph:mic', 'glyph:ear', 'lantern', 'chat', 'world', 'search', 'settings', 'edit'].every((id) => live.includes(id)), JSON.stringify(s0.pins));
 
   // PINS under a real mouse: a glyph, the lantern, a window, each turned and turned back with the menu and the flyout
   // open throughout; the highlight, the stored choice and the HUD (a closed window's rail button, the floating glyph,
   // the resting line: each shows iff pinned, so every window is closed first) agree at every step
   await pg.evaluate(async () => { const F = await import('/lib/ui/windows.js'); for (const f of F.allFrames()) f.hide(); });
-  for (const id of ['glyph:mic', 'lantern', 'world']) {
+  for (const id of ['glyph:mic', 'lantern', 'world', 'edit']) {
     const start = (await state(pg)).pins[id], seen = [];
     for (let i = 0; i < 2; i++) { const st = await press(pg, id); seen.push(`${st.pins[id]}/${stored(st, id)}/${shown(st, id)}/${st.menu && st.sub ? 'open' : 'CLOSED'}`); }
     const wantSeen = [!start, start].map((v) => `${v}/${v}/${v}/open`);
     check(`pin ${id}: ${start ? 'on→off→on' : 'off→on→off'}, lit, stored and shown alike, menu and flyout open throughout`, seen.join() === wantSeen.join(), seen.join(' '));
   }
+
+  // the lantern open: a pin pressed leaves it open, and the menu (a pin is not a click elsewhere)
+  await pg.keyboard.press('Control+k');
+  await until('Ctrl+K opens the lantern', async () => (await state(pg)).lantern, { ms: 3000 });
+  { await press(pg, 'chat');
+    await pause('a blurred lantern closes 120 ms later (commandbar.js): time is the test', 400);
+    const st = await state(pg);
+    check('a pin pressed while the lantern is open leaves the lantern open, and the menu', st.lantern && st.menu && st.sub, JSON.stringify({ l: st.lantern, m: st.menu, sub: st.sub }));
+    await press(pg, 'chat'); }
+  await pg.keyboard.press('Escape');
+  await tryUntil('the lantern closes', async () => !(await state(pg)).lantern, { ms: 3000 });
 
   // HUD LAYOUT MODE (chat back on screen, so the shot shows a frame wearing its arrange chrome)
   await pg.evaluate(async () => (await import('/lib/ui/windows.js')).getFrame('chat')?.show());

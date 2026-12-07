@@ -1,0 +1,106 @@
+// platecard — the hover card beside a nameplate (client/lib/avatar/platecard.js), the real module under happy-dom with real
+// three: the plates are sprites in a scene, projected by the module itself; only base.js and xr/domquad.js are stubbed.
+//   BUN_RUNTIME_TRANSPILER_CACHE_PATH=0 bun test/client/platecard-test.ts
+// Ported from nameplate-card-probe (deleted 12-06): its card rows, without a browser. Occlusion in the render stays in
+// boot-check (the own-body pair); plateanchor-test holds where a plate hangs, namereveal-test the hold-to-reveal input.
+import { plugin } from "bun";
+import { stubResolve } from "../harness/stub.ts";
+import { suite } from "../gate/suite.ts";
+const STUB = `${import.meta.dir}/../stubs/platecard-stub.mjs`;
+plugin({ name: "platecard-stub", setup(b) { stubResolve(b, /^(\.\.?\/)+(xr\/domquad|base)\.js$/, () => ({ path: STUB })); } });
+import { GlobalRegistrator } from "@happy-dom/global-registrator";
+GlobalRegistrator.register({ width: 1280, height: 720 });
+const THREE = await import("three");
+const W = await import("../../client/lib/ui/windows.js");
+const PC = await import("../../client/lib/avatar/platecard.js");
+const S = suite("platecard");
+const check = (n: string, ok: unknown, d: unknown = "") => S.check(n, ok, d);
+
+const canvas = document.createElement("canvas"); document.body.append(canvas);
+Object.defineProperty(canvas, "clientWidth", { value: 1280 }); Object.defineProperty(canvas, "clientHeight", { value: 720 });
+canvas.getBoundingClientRect = () => ({ left: 0, top: 0, right: 1280, bottom: 720, width: 1280, height: 720 } as DOMRect);
+const camera = new THREE.PerspectiveCamera(60, 1280 / 720, 0.1, 500); camera.position.set(0, 1.6, 0); camera.updateMatrixWorld(true);
+const scene = new THREE.Scene();
+const mk = (id: string, x: number, z: number, more: object = {}) => { const root = new THREE.Group(); root.position.set(x, 0, z);
+  const label: any = new THREE.Sprite(new THREE.SpriteMaterial()); label.position.set(0, 1.9, 0); label.scale.set(0.9, 0.11, 1); label.userData = { pill: 0.5, pillH: 52 / 512 };
+  const head = new THREE.Object3D(); head.position.set(0, 1.6, 0); root.add(label, head); scene.add(root); scene.updateMatrixWorld(true);
+  return { id, avatar: { root, label, head }, ...more }; };
+const remotes = new Map<string, any>();
+remotes.set("nearmute", mk("nearmute", 0, -4, { mic: false, hear: false }));
+remotes.set("nearhear", mk("nearhear", 2.5, -4, { mic: true, hear: true, presence: "busy" }));
+const said: string[] = [];
+let vrNow = false;
+PC.initPlates({ camera, canvas, scene, remotes, myPos: () => new THREE.Vector3(0, 0, 0), presenting: () => vrNow, mentionPerson: (n: string) => said.push(n), colorFor: () => "#abc", personMenu: () => {} });
+const card = document.getElementById("platecard")!;
+Object.defineProperty(card, "offsetWidth", { get: () => 180 }); Object.defineProperty(card, "offsetHeight", { get: () => 120 });
+// where a plate is on screen: the test's own projection (the module's is under test)
+const at = (id: string) => { const v = new THREE.Vector3(); remotes.get(id).avatar.label.getWorldPosition(v); v.project(camera); return { x: (v.x + 1) / 2 * 1280, y: (1 - v.y) / 2 * 720 }; };
+const move = (x: number, y: number, target: EventTarget = canvas) => target.dispatchEvent(new PointerEvent("pointermove", { bubbles: true, clientX: x, clientY: y, pointerType: "mouse" }));
+const st = () => PC.plateCardState();
+
+// ---- hover: the delay, the content, the side, a live flip, follow, the leave grace
+let p = at("nearmute"); move(p.x, p.y);
+PC.updatePlates(1000); PC.updatePlates(1000 + PC.HOVER_MS - 1);
+check("not open before the hover delay", !st().open, st());
+PC.updatePlates(1000 + PC.HOVER_MS);
+check("open after the delay, for the person under the pointer, by hover", st().open && st().for === "nearmute" && st().by === "hover", st());
+check("…names them: mic off, headphones off, not in VR, a distance", /nearmute/.test(card.textContent!) && /mic off/.test(card.textContent!) && /headphones off/.test(card.textContent!) && /not in VR/.test(card.textContent!) && /4\.0 m/.test(card.textContent!), card.textContent);
+const glyph = (k: string) => card.querySelector(`[data-k=${k}] svg`)?.outerHTML ?? "";
+const offGlyph = glyph("hear");
+check("…headphones off wears the crossed-out headphones glyph (data-on false)", card.querySelector("[data-k=hear]")?.getAttribute("data-on") === "false" && offGlyph.length > 0, card.querySelector("[data-k=hear]")?.outerHTML);
+check("…beside the plate, right of it", card.dataset.side === "right" && parseFloat(card.style.left) > p.x, [card.dataset.side, card.style.left, p]);
+remotes.get("nearmute").xrOn = true; PC.updatePlates(1400);
+check("…the VR row turns to 'in VR' live", /in VR/.test(card.querySelector("[data-k=xr]")!.textContent!) && !/not in VR/.test(card.textContent!), card.textContent);
+const x0 = parseFloat(card.style.left); remotes.get("nearmute").avatar.root.position.x = -1; scene.updateMatrixWorld(true); const p2 = at("nearmute"); move(p2.x, p2.y); PC.updatePlates(1500);
+check("follows the plate while the pointer rests on it", Math.abs((parseFloat(card.style.left) - x0) - (p2.x - p.x)) < 2, [x0, card.style.left, p, p2]);
+move(1200, 650); PC.updatePlates(1600); PC.updatePlates(1600 + 249);
+check("still open inside the leave grace", st().open);
+PC.updatePlates(1600 + 251);
+check("leaving plate and card closes it", !st().open, st());
+
+// ---- occlusion, the other peer's content, Esc
+remotes.get("nearhear").avatar.label.userData.occluded = true; p = at("nearhear"); move(p.x, p.y); PC.updatePlates(3000); PC.updatePlates(3400);
+check("an occluded plate opens no card", !st().open, st());
+remotes.get("nearhear").avatar.label.userData.occluded = false; PC.updatePlates(3500); PC.updatePlates(3900);
+check("a hearing, busy peer's card: mic on, headphones on, busy", st().for === "nearhear" && /mic on/.test(card.textContent!) && /headphones on/.test(card.textContent!) && /busy/.test(card.textContent!), card.textContent);
+check("…headphones on wears a different glyph from headphones off", glyph("hear").length > 0 && glyph("hear") !== offGlyph, [glyph("hear").slice(0, 80), offGlyph.slice(0, 80)]);
+check("Esc is claimed while the card is open", W.escapeIsClaimed() === "platecard", W.escapeIsClaimed());
+const ev = new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }); window.dispatchEvent(ev);
+check("Esc closes it (and takes the key)", !st().open && ev.defaultPrevented, st());
+check("…and Esc is not claimed once it is closed", W.escapeIsClaimed() !== "platecard", W.escapeIsClaimed());
+PC.updatePlates(4000); PC.updatePlates(4400);
+check("…it does not reopen while the pointer still rests there (dismissed)", !st().open, st());
+move(1200, 650); PC.updatePlates(4500); PC.updatePlates(4800); move(p.x, p.y); PC.updatePlates(4900); PC.updatePlates(5300);
+check("…but does after leaving and coming back", st().open && st().for === "nearhear", st());
+(card.querySelector("button[data-act=mention]") as HTMLElement).click();
+check("mention hands the name on and closes the card", said.join() === "nearhear" && !st().open, said);
+
+// ---- placement near the right edge: left of the plate; a plate too wide for either side: below it
+const placeAt = (id: string, x: number, z: number, t: number) => { const r = remotes.get(id); r.avatar.root.position.set(x, 0, z); scene.updateMatrixWorld(true);
+  move(1, 1); for (const dt of [0, 300, 600, 900]) PC.updatePlates(t + dt);   // away long enough to close and forget the dismissal
+  const q = at(id); move(q.x, q.y); PC.updatePlates(t + 1000); PC.updatePlates(t + 1000 + PC.HOVER_MS); return q; };
+remotes.delete("nearhear");
+p = placeAt("nearmute", 3.6, -4, 6000);
+check("near the right edge the card goes left of the plate, inside the window", st().open && card.dataset.side === "left" && parseFloat(card.style.left) + 180 < p.x && parseFloat(card.style.left) >= 8, [card.dataset.side, card.style.left, p]);
+remotes.get("nearmute").avatar.label.scale.set(13, 1.6, 1);   // a plate ~1000 px wide at 4 m: no room beside it
+p = placeAt("nearmute", 0, -4, 8000);
+check("a plate with no room on either side puts the card below it", st().open && card.dataset.side === "below" && parseFloat(card.style.top) > p.y, [card.dataset.side, card.style.top, p]);
+remotes.get("nearmute").avatar.label.scale.set(0.9, 0.11, 1);
+
+// ---- VR: entering a session closes the desktop card
+p = placeAt("nearmute", 0, -4, 10000);
+const wasOpen = st().open; vrNow = true; let threw: unknown = null;
+try { PC.updatePlates(11000); } catch (e) { threw = String(e); }   // an open card in VR builds its quad, which happy-dom can't draw
+check("entering VR closes the desktop card and flips the module to VR", wasOpen && !threw && !st().open && st().vr === true, threw ?? st());
+vrNow = false; PC.updatePlates(11100);
+check("…and leaving VR flips it back", st().vr === false, st());
+
+// ---- touch: a tap opens, a tap elsewhere closes, a long press is not a tap
+const pt = (type: string, x: number, y: number, t: number) => { const e = new PointerEvent(type, { bubbles: true, clientX: x, clientY: y, pointerType: "touch" }); Object.defineProperty(e, "timeStamp", { value: t }); canvas.dispatchEvent(e); };
+p = at("nearmute"); pt("pointerdown", p.x, p.y, 100); pt("pointerup", p.x, p.y, 200);
+check("phone: a tap on a plate opens its card", st().open && st().for === "nearmute" && st().by === "tap", st());
+pt("pointerdown", 1200, 650, 1000);
+check("phone: a tap elsewhere closes it", !st().open, st());
+pt("pointerdown", p.x, p.y, 2000); pt("pointerup", p.x, p.y, 2000 + 650);
+check("phone: a 650 ms press is not a tap", !st().open, st());
+S.done();

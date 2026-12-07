@@ -1,4 +1,5 @@
 import { suite } from '../gate/suite.ts';
+import { readFileSync } from 'node:fs';
 import { SHADER_KB, effectiveShaderKB } from '../../shared/shaderbudget.js';
 import * as SG from '../../client/lib/render/syncgate.js';
 const { installSyncGate, markInflight, clearInflight, noteContextLost, readSafeBoot, clearSafeBoot, pruneMarks, INFLIGHT_KEY, SAFE_KEY, STALE_MS } = SG;
@@ -224,7 +225,7 @@ function rig({ budgetParam = null, store = new Store(), parallel = true } = {}) 
 // promises list) only with the gate on, KHR_parallel_shader_compile present, and the world's own pass bound; a render into
 // someone's target (a bake, an env) links in place, unless its program is giant.
 // Mutations (each must go red): drop `gate &&` from `deferring` (D4); drop `!!be.parallel &&` (D2); drop the
-// isWorldPass(getRenderTarget()) term (D3).
+// isWorldPass(getRenderTarget()) term (D3); drop isPostProcessingRenderTarget from isWorldPass (D3).
 {
   const table = ({ gate = true, parallel = true, target = null, fsChars = 1000, budgetParam = null } = {}) => {
     const seen = [];
@@ -238,12 +239,18 @@ function rig({ budgetParam = null, store = new Store(), parallel = true } = {}) 
     return { how: seen.join(), renderPath: g.renderPath, deferred: g.deferred, intoTarget: g.intoTarget };
   };
   const world = table(), inert = table({ parallel: false }), bake = table({ target: { width: 8, height: 8 } }), off = table({ gate: false });
-  const xrEye = table({ target: { isXRRenderTarget: true } }), giant = table({ target: { width: 8, height: 8 }, fsChars: 400001, budgetParam: '9000' });   // under a raised budget, or it is refused
+  const xrEye = table({ target: { isXRRenderTarget: true } }), post = table({ target: { width: 8, height: 8, isPostProcessingRenderTarget: true } }), giant = table({ target: { width: 8, height: 8 }, fsChars: 400001, budgetParam: '9000' });   // under a raised budget, or it is refused
   ok('D1 census: a render-path build is counted, deferred or not', [world, inert, bake, off].every((r) => r.renderPath === 1), { world, inert, bake, off });
   ok('D2 without the extension nothing is deferred: the build links in place', inert.how === 'in place' && inert.deferred === 0, inert);
-  ok('D3 with it, the world pass is deferred to the poll (the XR eye target too), and a one-shot render into a target links in place',
-    world.how === 'polled' && world.deferred === 1 && xrEye.how === 'polled' && bake.how === 'in place' && bake.deferred === 0 && bake.intoTarget === 1, { world, xrEye, bake });
+  ok('D3 with it, the world pass is deferred to the poll (the XR eye target and the post-processing target too), and a one-shot render into a target links in place',
+    world.how === 'polled' && world.deferred === 1 && xrEye.how === 'polled' && post.how === 'polled' && post.intoTarget === 0 && bake.how === 'in place' && bake.deferred === 0 && bake.intoTarget === 1, { world, xrEye, post, bake });
   ok('D4 ?syncgate=0 (gate off) defers nothing, even with the extension', off.how === 'in place' && off.deferred === 0, off);
   ok('D5 a giant program into a target is the exception: deferred (its owner redraws once it links)', giant.how === 'polled' && giant.deferred === 1, giant);
+  // D6: the page's own URL binds the gate (core.js passes syncGateParams(CONFIG.params)). Mutation: syncGateParams ignoring ?syncgate -> red.
+  const P = (q) => SG.syncGateParams(new URLSearchParams(q)), fromUrl = table({ gate: P('?world=w&syncgate=0').gate });
+  ok('D6 ?syncgate=0 in the address turns the gate off (nothing deferred); no flag, or ?syncgate=1, leaves it on; ?shaderkb is the budget asked',
+    fromUrl.how === 'in place' && fromUrl.deferred === 0 && P('?world=w').gate === true && P('?syncgate=1').gate === true && P('?shaderkb=900').budgetParam === '900' && P('').budgetParam === null,
+    { fromUrl, none: P('?world=w'), kb: P('?shaderkb=900') });
+  ok('D6b core.js hands the page\'s URL flags to installSyncGate', /installSyncGate\(renderer, \{[^}]*\.\.\.syncGateParams\(CONFIG\.params\)/.test(readFileSync(new URL('../../client/lib/core.js', import.meta.url), 'utf8')));
 }
 S.done();
