@@ -355,6 +355,7 @@ doesn't pay for its time (nissa, 2026-12-02).
 | capsule-recovery | main | `test/client/capsule-recovery-test.mjs` | bun | 10 s | 180 s |
 | debug-tabs | main | `test/client/debug-tabs-test.ts` | bun | 0.3 s | 180 s |
 | governor-xr | main | `test/client/governor-xr-test.ts` | bun | 0.2 s | 180 s |
+| governor-refresh | main | `test/client/governor-refresh-test.ts` | bun | ? | 300 s |
 | xr-entry-effects | main | `test/client/xr-entry-effects-test.mjs` | bun | 0.2 s | 180 s |
 | xr-ring-repaint | main | `test/client/xr-ring-repaint-test.mjs` | bun | ? | 300 s |
 | xr-session-lifecycle | main | `test/client/xr-session-lifecycle-test.mjs` | bun | 0.2 s | 180 s |
@@ -601,6 +602,11 @@ doesn't pay for its time (nissa, 2026-12-02).
 | shadow-fade-mutants | main | `test/client/shadow-fade-test.mjs --mutants` | bun | ? | 300 s |
 | warm-release | main | `test/client/warm-release-test.mjs` | bun | ? | 300 s |
 | lamp-slot-policy | main | `test/client/lamp-slot-policy-test.mjs` | bun | 0.5 s | 180 s |
+| caster-rank | main | `test/client/caster-rank-test.mjs` | bun | ? | 300 s |
+| light-pool | main | `test/client/light-pool-test.mjs` | bun | ? | 300 s |
+| casting-slot | main | `test/client/casting-slot-test.mjs` | bun | ? | 300 s |
+| lamp-cast | main | `test/client/lamp-cast-test.mjs` | bun | ? | 300 s |
+| shadow-cache | main | `test/client/shadow-cache-test.mjs` | bun | ? | 300 s |
 | lamp-skin | main | `test/client/lamp-skin-test.mjs` | bun | 0.3 s | 180 s |
 | transmission | main | `test/client/transmission-test.mjs` | bun | 0.5 s | 180 s |
 | avatar-lamp | main | `test/client/avatar-lamp-test.mjs` | bun | 0.3 s | 180 s |
@@ -694,6 +700,7 @@ doesn't pay for its time (nissa, 2026-12-02).
 | party-probe | browser | `test/protocol/party-probe.ts` | Chromium | 48 s | 240 s |
 | colour-picker | browser | `test/client/colour-picker-bench.ts` | Chromium | 8.1 s | 180 s |
 | vrmic-exec | browser | `test/client/vrmic-exec-test.mjs` | Chromium | 0.5 s | 180 s |
+| late-caster | browser | `test/client/late-caster-check.ts` | Chromium | ? | 300 s |
 | xr-nullfb | browser | `test/client/xr-nullfb-test.mjs` | Chromium | 0.3 s | 180 s |
 | xr-confirm | browser | `test/client/xr-confirm-probe.mjs` | Chromium | 25 s | 180 s |
 | point-shadow-leak | browser | `test/client/point-shadow-leak-test.mjs` | Chromium | ? | 300 s |

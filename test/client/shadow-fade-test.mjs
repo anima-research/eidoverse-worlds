@@ -69,17 +69,50 @@ if (CASE) {
   }
 
   const out = (o) => console.log(`__RESULT__${JSON.stringify(o)}`);
-  // `slotIsCaster`, not a per-request row: the boot/flip cases make no lamp
-  // request, so what is under test is the casting SLOT's own wiring following
-  // the resident's switch. (The contend case below is the one that asks the
-  // other question -- whether the lamp actually HOLDS that slot.)
-  const snap = () => { const d = rig.rigDebug(); return { pref: d.shadows.pref, map: renderer.shadowMap.enabled, sun: d.shadows.sunCasting, lamp: d.shadows.slotIsCaster, shapeOn: renderer.shadowMap.enabled && sun.castShadow }; };   // sun/lamp = EFFECTIVE casting: the switch is uniform-level since 09-27
+  // `slotIsCaster`, not a per-request row: what is under test is the casting
+  // SLOT's own wiring following the resident's switch. The slot draws only for
+  // a holder that asked (11-23), so `held` puts the body lamp's request on it.
+  // (The contend case below asks the other question -- whether the lamp
+  // actually HOLDS that slot.)
+  const snap = () => { const d = rig.rigDebug(); return { pref: d.shadows.pref, map: renderer.shadowMap.enabled, sun: d.shadows.sunCasting, lamp: d.shadows.slotIsCaster, shapeOn: renderer.shadowMap.enabled && sun.castShadow, bornAsk: lamp().shadow.needsUpdate === true, sunBornAsk: sun.shadow.needsUpdate === true }; };   // sun/lamp = EFFECTIVE casting: the switch is uniform-level since 09-27
 
-  if (CASE === 'boot-on' || CASE === 'boot-off') { out({ boot: snap() }); }
+  const holdLamp = () => { rig.requestLight('lamp:body:janus:1', { keep: true, intensity: 8, range: 10, shadows: true, pos: [0, 1, 0] }); updateRig(1000); };
+  if (CASE === 'boot-on' || CASE === 'boot-off') { const boot = snap(); holdLamp(); out({ boot, held: snap() }); }
   if (CASE === 'res') {   // Video › shadow resolution governs every caster: the sun takes n, the lamp slot scales from its tuned 256
     const at = () => ({ sun: sun.shadow.mapSize.x, lamp: rig.lampShadowState()?.map });
     const boot = at(); rig.setShadowRes(1024); const low = at(); rig.setShadowRes(2048);
     out({ boot, low, def: at() });
+  }
+  if (CASE === 'resize') {
+    // a map RESIZED while it is not drawing (a casting slot nobody holds, any map while the switch is off) must be
+    // redrawn in that frame: three r186 refreshes a classic material's bind group only in the frame light.shadow.mapSize
+    // changes (NodeMaterialObserver), while the texture is recreated in the frame the map is next drawn, so a later
+    // first asker left every classic-material model on the destroyed texture (render lab 2026-11-27 night, 4080: 22 to
+    // 33 errors a second, for good). The mock cannot show the GPU half; this pins the ask. (three draws a map whose
+    // needsUpdate is set and clears it: the flags are cleared here by hand where a frame would draw.)
+    const ask = () => ({ sun: sun.shadow.needsUpdate === true, lamp: lamp().shadow.needsUpdate === true });
+    const drawn = () => { sun.shadow.needsUpdate = false; lamp().shadow.needsUpdate = false; };
+    drawn();
+    const before = { holder: rig.rigDebug().requests.find((r) => r.slot === 0)?.key ?? null, lampOn: rig.rigDebug().shadows.slotIsCaster };
+    rig.setShadowRes(4096);
+    const onRes = { ...ask(), sunMap: sun.shadow.mapSize.x, lampMap: lamp().shadow.mapSize.x }; drawn();
+    rig.setShadows(false); drawn();
+    rig.setShadowRes(1024);
+    const offRes = ask(); drawn();
+    rig.setShadowRes(1024);
+    const same = ask(); drawn();
+    let disposed = 0; const held = { dispose: () => { disposed++; } }; lamp().shadow.map = held;
+    rig.setLampShadow({ map: lamp().shadow.mapSize.x });
+    const lampSame = { disposed, kept: lamp().shadow.map === held, ask: lamp().shadow.needsUpdate === true };
+    // a size changed and changed back before any frame (a select nudged up and back on a slow page): the map must not be
+    // disposed, since three's observer will see no size change; three resizes a target itself at its next draw
+    // (RenderTarget.setSize disposes on a size change), so no dispose is needed for a real change either
+    let disp2 = 0; const held2 = { dispose: () => { disp2++; } }; lamp().shadow.map = held2;
+    const size0 = lamp().shadow.mapSize.x;
+    rig.setShadowRes(4096); rig.setShadowRes(1024);
+    const back = { disposed: disp2, kept: lamp().shadow.map === held2, size: lamp().shadow.mapSize.x, size0 };
+    lamp().shadow.map = null;
+    out({ before, onRes, offRes, same, lampSame, back });
   }
   if (CASE === 'bias') {
     // A SMALLER MAP SHOWING MORE LIGHT is a bias symptom, not a resolution
@@ -144,6 +177,7 @@ if (CASE) {
     out({ born, tight, wide });
   }
   if (CASE === 'flip') {
+    holdLamp();
     const boot = snap();
     setShadows(false); const off = snap();
     setShadows(true); const on = snap();
@@ -164,7 +198,7 @@ const check = (name, ok, note) => S.check(name, ok, note);
 const { THREE, camera, sun } = await import('../stubs/core-stub.mjs');
 const rig = await import('../../client/lib/render/lightrig.js');
 const mats = await import('../../client/lib/render/materials.js');
-const { updateRig, registerCaster, setCasterBudget, rigDebug, requestLight, releaseLight, isCasting, setSlotCap } = rig;
+const { updateRig, registerCaster, setCasterBudget, rigDebug, requestLight, releaseLight, isCasting } = rig;
 const settle = async () => { for (let i = 0; i < 4; i++) await Promise.resolve(); };
 
 if (!ARGV.includes('--mutants')) {
@@ -359,7 +393,8 @@ console.log('CASTER BUDGET — ranked by WORLD distance');
 
 console.log('POINT-LIGHT SLOTS — ranked by WORLD distance (review 10a M4)');
 { const wp = camera.getWorldPosition(new THREE.Vector3());
-  setSlotCap(1);
+  const fill = rigDebug().slots - 1;   // one free slot: important lamps far below hold the rest
+  for (let i = 0; i < fill; i++) requestLight(`fill:${i}`, { keep: true, intensity: 1, range: 1, pos: [wp.x + i, -50, wp.z] });
   requestLight('lamp-near-local', { pos: [1, 1.6, 0] });                 // 1 m from camera.position, far from where you stand
   requestLight('lamp-near-world', { pos: [wp.x + 2, 1, wp.z] });        // 2 m from where you stand
   updateRig(T0 + 5000);
@@ -373,7 +408,8 @@ console.log('POINT-LIGHT SLOTS — ranked by WORLD distance (review 10a M4)');
   updateRig(T0 + 5200);                                                      // 100 ms later: only the movement trigger can fire
   check('walking 39 m toward a lamp re-assigns within the 600 ms cadence (the move trigger reads the WORLD position)', !before && isCasting('lamp-ahead'),
     JSON.stringify({ before, after: isCasting('lamp-ahead') }));
-  for (const k of ['lamp-near-local', 'lamp-near-world', 'lamp-ahead']) releaseLight(k); }
+  for (const k of ['lamp-near-local', 'lamp-near-world', 'lamp-ahead']) releaseLight(k);
+  for (let i = 0; i < fill; i++) releaseLight(`fill:${i}`); }
 }
 }
 
@@ -392,7 +428,8 @@ async function runCase(name, mutate = null) {
 const bootOnChecks = (r, c = check) => {
   c('preference default is ON', r.boot.pref === true);
   c('shadow map enabled at boot', r.boot.map === true);
-  c('the lamp slot casts at boot', r.boot.lamp === true);
+  c('an empty casting slot draws nothing at boot (nobody asked)', r.boot.lamp === false);
+  c('the lamp slot casts once the body lamp holds it', r.held.lamp === true);
 };
 const bootOffChecks = (r, c = check) => {
   c('preference OFF is read at boot', r.boot.pref === false);
@@ -401,6 +438,15 @@ const bootOffChecks = (r, c = check) => {
   // not "off" -- a lamp that casts while the switch is off is a lamp pretending.
   c('the lamp slot does NOT cast when the preference is off', r.boot.lamp === false,
     'slot 0 born casting with shadows off — boot disagrees with the switch');
+  c('...nor once the body lamp holds it', r.held.lamp === false,
+    'the holder\'s ask overrode the resident\'s switch');
+  // a slot never drawn until the switch turns on would have its FIRST draw then, after the world's models: on a real GPU
+  // that breaks every later frame (three r186 recreates the depth texture at a map's first render; casting-slot-test)
+  c('pref off at boot: the casting slot still asks for its one draw at birth (switching on later is not its first draw)', r.boot.bornAsk === true,
+    'slot 0 never drawn while the switch is off');
+  // the sun too: on a GPU its target happens to be initialised by the depth pre-warm (warmqueue.js), which is an
+  // accident of another module; the rule is the slot's, asked for here, not inherited
+  c('pref off at boot: the sun asks for its one draw at birth too', r.boot.sunBornAsk === true, 'the sun never asked while the switch is off');
 };
 const flipChecks = (r, c = check) => {
   c('setShadows(false) keeps the pipeline shape (no scene recompile)', r.off.shapeOn === true);
@@ -530,6 +576,14 @@ if (ARGV.includes('--mutants')) {
     check('boot with a stored 4096: sun 4096, lamp 512', r.boot.sun === 4096 && r.boot.lamp === 512, JSON.stringify(r.boot));
     check('1024: sun 1024, lamp 128', r.low.sun === 1024 && r.low.lamp === 128, JSON.stringify(r.low));
     check('2048 (default): sun 2048, lamp exactly its tuned 256', r.def.sun === 2048 && r.def.lamp === 256, JSON.stringify(r.def)); }
+  console.log('A RESIZE WHILE A MAP IS NOT DRAWING — redrawn in the frame its size changes');
+  { const r = await runCase('resize');
+    check('resize (setup): the casting slot is held by nobody and not casting', r.before.holder === null && r.before.lampOn === false, JSON.stringify(r.before));
+    check('resize: a resolution change asks the casting slot nobody holds to redraw in that frame', r.onRes.lamp === true && r.onRes.lampMap === 512, JSON.stringify(r.onRes));
+    check('resize: with the shadows switch off it asks the sun and the casting slot all the same', r.offRes.sun === true && r.offRes.lamp === true, JSON.stringify(r.offRes));
+    check('resize (control): setting the size a map already has asks for nothing', !r.same.sun && !r.same.lamp, JSON.stringify(r.same));
+    check('resize: setLampShadow with the size the slot already has leaves its map alone (a dispose recreates the texture with no size change to see)', r.lampSame.disposed === 0 && r.lampSame.kept && !r.lampSame.ask, JSON.stringify(r.lampSame));
+    check('resize: a size changed and changed back before a frame disposes no map (three\'s observer sees no size change)', r.back.disposed === 0 && r.back.kept && r.back.size === r.back.size0, JSON.stringify(r.back)); }
 }
 
 S.done();

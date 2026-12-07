@@ -248,6 +248,20 @@ console.log('\nrealized lifecycle — four registries, one id, every seam\n');
   noErrors('disabled light');
 }
 
+// ---- 10b. a casting spot is declared to the rig whether or not it is switched on, so the world's spot slots are shaped at
+// its arrival and nothing recompiles when the lamp turns on (lightrig.js declareSpotCaster; render-tiers LAB.md, "s7 spot
+// slots, revised"). Mutation (must go red): drop the declaration in models.js syncCompLight.
+{
+  door('create', { id: 'spot10', components: { light: { kind: 'spot', shadows: true, color: 0xffffff, intensity: 8, range: 6 }, disabled: true, transform: { pos: [0, 3, 5] } } }); await settle(); drain();
+  door('create', { id: 'pt10', components: { light: { shadows: true, color: 0xffffff, intensity: 8, range: 6 }, disabled: true, transform: { pos: [1, 3, 5] } } }); await settle(); drain();
+  door('create', { id: 'plain10', components: { light: { kind: 'spot', color: 0xffffff, intensity: 8, range: 6 }, transform: { pos: [2, 3, 5] } } }); await settle(); drain();
+  check('(setup) the switched-off spot requests no light', S.state.st.entities.spot10?.light?.kind === 'spot' && !stub.lightRequests.has('complight:spot10'), JSON.stringify(S.state.st.entities.spot10));
+  check('a switched-off spot that asks for shadows is declared to the rig as a casting spot', stub.spotCasters.has('complight:spot10'), JSON.stringify([...stub.spotCasters]));
+  check('…a switched-off point light that asks is not (point slots are born casting), nor a spot that does not ask', !stub.spotCasters.has('complight:pt10') && !stub.spotCasters.has('complight:plain10'), JSON.stringify([...stub.spotCasters]));
+  for (const id of ['spot10', 'pt10', 'plain10']) door('delete', { id });
+  noErrors('declared casting spot');
+}
+
 // ---- 11. a sun is the rig's: a directional light requests no point light of its own (lightOf kept no kind)
 {
   door('create', { id: 'sun11', components: { light: { kind: 'directional', color: 0xffffff, intensity: 3 }, transform: { pos: [0, 10, 0] } } }); await settle(); drain();

@@ -1,11 +1,10 @@
 // test/stubs/full-detail-stub.mjs — lod-client-stub with STATEFUL levers, for test/client/full-detail-test.ts. The shared stub
 // answers "nothing to shed" for every lever below 'lod' (so other suites reach it deterministically); this one gives
-// each lever a live subject — lights lit, shadows casting, an emitter, a meadow — and records what the governor set,
+// each lever a live subject — shadows casting, an emitter, a meadow — and records what the governor set,
 // so the test can assert the visible values a restore must bring back, not just the governor's own flags.
 export * from './lod-client-stub.mjs';
 
 export const state = {
-  slotCap: 4, maxSlots: 4, lit: 2,
   casterBudget: 12, casters: 3,
   emitterQuality: 'auto', emitters: 1,
   grass: 1, hasGrass: true,
@@ -13,10 +12,6 @@ export const state = {
   shadowMap: 2048,
 };
 // lightrig.js
-export const setSlotCap = (n) => { state.slotCap = n; };
-export const getSlotCap = () => state.slotCap;
-export const maxSlots = () => state.maxSlots;
-export const litCount = () => state.lit;
 export const setCasterBudget = (n) => { state.casterBudget = n; };
 export const getCasterBudget = () => state.casterBudget;
 // this branch's lightrig: the person's Video setting is the ceiling a restore climbs back to (the scene starts there)

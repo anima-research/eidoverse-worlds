@@ -117,6 +117,9 @@ export const lightRequests = new Map();
 export const requestLight = (key, spec) => { lightRequests.set(key, { ...spec }); };
 export const updateRequest = (key, patch) => { const r = lightRequests.get(key); if (r) Object.assign(r, patch); };
 export const releaseLight = (key) => { lightRequests.delete(key); };
+/** the spots the realizer declares casting (lightrig.js declareSpotCaster), switched on or not */
+export const spotCasters = new Set();
+export const declareSpotCaster = (key) => { spotCasters.add(key); };
 export const updateLight = () => {};
 export const disposeLight = () => {};
 
@@ -136,10 +139,6 @@ export const laneBusy = () => false;
 // lightrig.js / emitters.js / terrain.js / frameloop.js / remotes.js: every lever
 // BELOW 'lod' in the ladder answers "nothing to shed", so a slow window
 // reaches the lod lever deterministically
-export const setSlotCap = () => {};
-export const getSlotCap = () => 0;
-export const maxSlots = () => 0;
-export const litCount = () => 0;
 export const setCasterBudget = () => {};
 export const getCasterBudget = () => 2;
 export const getCasterCeiling = () => 24;

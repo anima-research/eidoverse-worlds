@@ -167,6 +167,7 @@ export const SUITES: [string, string, number][] = [ // name, file, tail lines to
   ["capsule-recovery", "client/capsule-recovery-test.mjs", 1], // a remote's capsule fallback: bounded retries, the identity guard across takeovers (revived D6)
   ["debug-tabs", "client/debug-tabs-test.ts", 1], // the debug window builds only the chosen tab's groups (revived D6)
   ["governor-xr", "client/governor-xr-test.ts", 1], // in a headset the frame governor never moves the pixel ratio (revived D6)
+  ["governor-refresh", "client/governor-refresh-test.ts", 1], // the governor's shed/restore thresholds follow the display's refresh (a 60 Hz panel decides exactly as before; a headset holds its rate)
   ["xr-entry-effects", "client/xr-entry-effects-test.mjs", 1], // the XR entry effect owner, executed: entering applies each effect once, exit undoes it (#197 review)
   ["xr-ring-repaint", "client/xr-ring-repaint-test.mjs", 1], // the VR ring on a change of the mic glyph: only the live-glyph slots are redrawn, a wheel without one rebuilds nothing, a closed ring nothing; svgimage.js keeps a loaded glyph, and tells the console of one that fails to load; the VR mic icon does not draw a glyph that loads after a later paint (gold over a closed mic)
   ["xr-session-lifecycle", "client/xr-session-lifecycle-test.mjs", 1], // the XR session clock's lifecycle, executed (#197 Blocker 2); a frame waiting on an ended session is handed to the window clock, once
@@ -310,6 +311,7 @@ export const SUITES: [string, string, number][] = [ // name, file, tail lines to
   ["colour-picker", "client/colour-picker-bench.ts", 1], // the Inspector's colour field recolours the real light, in headless Chromium (one browser, guarded)
   ["colour-picker-dom", "client/colour-picker-test.ts", 1], // the colour field is a picker of solid cells a headset quad can click: its cells, hex, recents and open/close (happy-dom)
   ["vrmic-exec", "client/vrmic-exec-test.mjs", 1], // vrmic.js's effects on a fake clock: the mic ask never blocks entering VR; a promise made in VR is kept after it
+  ["late-caster", "client/late-caster-check.ts", 1], // a shadow slot first asked after the models drew: no GL error after it, real headless WebGL 2 (lightrig.js bornDrawn)
   ["xr-nullfb", "client/xr-nullfb-test.mjs", 1], // xr_nullfb.js on a fake renderer: installs only for a null-framebuffer (emulated) session, once, never on hardware
   ["xr-confirm", "client/xr-confirm-probe.mjs", 1], // #359: the house's questions in a headset ride the ask quad (consent kept only as a press; the real callers), and the desk card keeps its keys and its turn; two browsers, the rest of the matrix is test/labs/xr-confirm.lab.mjs. On Windows without WebGL 2 every row is n/a (optional); on any other OS a missing WebGL 2 context fails row H0
   ["alias", "mcpl/alias-test.ts", 1], // an old tool name is an old tool: exactly the unknown-tool (Mica 11-05); folded/removed tools name what does it now
@@ -438,6 +440,11 @@ export const SUITES: [string, string, number][] = [ // name, file, tail lines to
   ["shadow-fade-mutants", "client/shadow-fade-test.mjs --mutants", 1], // each of its mutation controls goes red
   ["warm-release", "client/warm-release-test.mjs", 1], // a warm under way stops for what was discarded: a released caster, a discarded foliage core (#378 review 2, 3)
   ["lamp-slot-policy", "client/lamp-slot-policy-test.mjs", 1], // who may claim the one casting slot (lightrig.js attachLamps), and that it carries the lean point shadow (pointshadow.js)
+  ["caster-rank", "client/caster-rank-test.mjs", 1], // the caster budget ranks by apparent size; an all-emitter thing is not offered
+  ["light-pool", "client/light-pool-test.mjs", 1], // the point pool lights what is on screen; a dark mirror holds no slot, a strike gets one the frame it fires (lightrig.js assign)
+  ["casting-slot", "client/casting-slot-test.mjs", 1], // the casting slot draws shadows only for a holder that asked, composed with the viewer's switch (lightrig.js)
+  ["lamp-cast", "client/lamp-cast-test.mjs", 1], // light.shadows: the best-ranked askers take the N casting slots (ew-lamp-shadows, at boot), each slot tuned for its holder (lightrig.js)
+  ["shadow-cache", "client/shadow-cache-test.mjs", 1], // a casting slot's cube map redraws only when something it shows changed, a budgeted few a frame (lightrig.js shadowCacheCheck)
   ["lamp-skin", "client/lamp-skin-test.mjs", 1], // a lamp inside a skinned body is located through the skeleton
   ["point-shadow-leak", "client/point-shadow-leak-test.mjs", 1], // the casting lamp's shadow frees its NodeBuilders (three r186 pins them) and draws the same shadow (pointshadow.js)
   ["transmission", "client/transmission-test.mjs", 1], // a transmissive glTF material becomes a node material with its transmission, ior and thickness; nothing else is upgraded
@@ -526,7 +533,7 @@ export const CORE = ["kernel", "trig", "laws", "engine", "normative", "gov-reser
 // every suite that launches a Chromium (directly, through playwright, or through test/harness/harness.ts scratchBench). The
 // gate checks this list against the files themselves (browserLauncher), so a new browser suite can't hide in MAIN:
 // a host without Chromium would fail it there, and a host with one would run Chromes it didn't budget for.
-export const BROWSER = ["browser", "clone-discard", "comps-parity", "world-card", "level-dive", "water-cross", "render-real", "client", "refusedjoin", "client-b2", "build-client", "access-panel", "lock-strength", "swim-lists", "shiplist-probe", "xss-probe", "party-probe", "colour-picker", "vrmic-exec", "xr-nullfb", "xr-confirm", "client-tools", "harness", "point-shadow-leak", "xr-headset-entry-probe"];
+export const BROWSER = ["browser", "clone-discard", "comps-parity", "world-card", "level-dive", "water-cross", "render-real", "client", "refusedjoin", "client-b2", "build-client", "access-panel", "lock-strength", "swim-lists", "shiplist-probe", "xss-probe", "party-probe", "colour-picker", "vrmic-exec", "xr-nullfb", "xr-confirm", "client-tools", "harness", "point-shadow-leak", "xr-headset-entry-probe", "late-caster"];
 export const laneOf = (name: string): Lane => (CORE.includes(name) ? "core" : BROWSER.includes(name) ? "browser" : "main");
 // the order the gate runs them: core (in CORE's order), then main, then browser
 export const ORDER = [...CORE, ...SUITES.map(([n]) => n).filter((n) => laneOf(n) === "main"), ...SUITES.map(([n]) => n).filter((n) => laneOf(n) === "browser")];

@@ -3,6 +3,7 @@ import { renderer, XR_BOOT } from '../core.js';
 import { BC } from '../debug/breadcrumbs.js';
 import { perf } from './perf.js';
 import { tick as budgetTick } from './framebudget.js';
+import { noteFrameInterval } from './refresh.js';
 globalThis.__perf = perf;
 
 const systems = [];
@@ -57,6 +58,7 @@ function frame(now) {
     // hitch. doubled = waited one extra vsync; spikes = beyond any pacing explanation (>40 ms), the real events.
     if (dtMs > 40) windowSpikes++;
     else if (dtMs > 25) windowDoubled++;
+    noteFrameInterval(dtMs, renderer.xr?.isPresenting);
   }
   const t = now / 1000;
   globalThis._sceneTime = t;
