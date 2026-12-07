@@ -1233,7 +1233,7 @@ export class Avatar {
     for (const { m, base } of this._lampMats ?? []) m.emissiveIntensity = base;
     scene.remove(this.root);
     scene.remove(this.gaze);
-    scene.remove(this.groundDecal); this.groundDecal.geometry.dispose(); this.groundDecal.material.dispose();
+    if (this.groundDecal) { scene.remove(this.groundDecal); this.groundDecal.geometry.dispose(); this.groundDecal.material.dispose(); }
     this.plate.dispose();
     for (const node of this._rawComposed?.keys() ?? []) this._rawRelease(node);
     this._rawComposed?.clear();
