@@ -9,6 +9,7 @@
 import { launchCdp } from './cdp-pw.mjs';
 import { suite } from '../gate/suite.ts';
 import { until, tryUntil, pause } from '../gate/wait.ts';
+import { GPU_LOST_WHY } from './gpu-noise.ts';
 import { readFileSync, existsSync } from 'node:fs';
 import { join, extname } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -37,10 +38,19 @@ export async function launchBrowser({ mic = false, vrMicChoice = 'later', args: 
 
 export { ownedWorld, proveOwned } from './owned-world.mjs';
 
-/** Uniform pass/fail counting with a nonzero exit: a probe that can't fail is a console.log, not a receipt. */
+/** Uniform pass/fail counting with a nonzero exit: a probe that can't fail is a console.log, not a receipt.
+ *  `lost(name, ok, extra, gone)`: a row a lost graphics device takes away (windows-latest's headless WebGPU drops the
+ *  device ~0.4 s after boot). It is red as any row, unless it failed AND `gone()` (askGpuGone, gpu-noise.ts) says the
+ *  page's own device is gone: then n/a, never a pass, and done() names how many. Never by OS: a live device's failure is red. */
 export function checker() {
   const S = suite('probe');
-  return { check: (name, ok, extra = '') => S.check(name, ok, extra), na: (name, why) => S.na(name, why), done: (note = '') => S.done(note) };
+  let lostRows = 0;
+  const lost = async (name, ok, extra, gone) => {
+    if (ok || !(await gone())) return S.check(name, ok, extra);
+    lostRows++; S.na(name, `${GPU_LOST_WHY}: ${String(extra ?? '').slice(0, 200)}`);
+  };
+  return { check: (name, ok, extra = '') => S.check(name, ok, extra), na: (name, why) => S.na(name, why), lost,
+    done: (note = '') => S.done(`${lostRows ? ` (${lostRows} not checked: ${GPU_LOST_WHY})` : ''}${note}`) };
 }
 
 /** Resolves once the page is in the world: the client's own `net.joined` (set on the snapshot, client/lib/net.js

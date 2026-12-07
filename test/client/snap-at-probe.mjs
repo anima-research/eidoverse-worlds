@@ -10,7 +10,8 @@
 import { launchBrowser, ownedWorld, checker } from '../harness/probe-harness.mjs';
 import { helloOf } from '../../shared/protocol/hello.js';
 import { tryUntil } from '../gate/wait.ts';
-const { check, done } = checker();
+import { askGpuGone } from '../harness/gpu-noise.ts';
+const { check, lost, done } = checker();
 const W = `snapat-${Math.random().toString(36).slice(2, 7)}`;
 const world = await ownedWorld({ worlds: [W], owner: 'agent', env: { TRUST_NAMES: '1' } });   // the agent owns W, so its create is admitted
 const AUTH = { headers: { authorization: `Bearer ${world.key}` } };   // /snap is behind the world's door (routes.ts mayRead)
@@ -62,6 +63,7 @@ try {
   // first-person control after it can't pass on a crate that simply isn't there yet
   let last = null;
   const at = (await tryUntil('screenshot {at: crate} shows the red crate', async () => { last = await redOf(`&at=${encodeURIComponent(CRATE)}`); return last.red > 0.25 ? last.red : null; }, { ms: 60000, step: 1500 })) ?? last?.red ?? -1;
+  const atWhy = at < 0 ? ` (no frame: ${last?.why})` : '';
   if (at < 0) console.log(`    at: no frame (last: ${last?.why})`);
   const firstGot = await tryUntil('a first-person frame', async () => { last = await redOf('&view=first'); return 'red' in last ? last : null; }, { ms: 20000, step: 1500 });
   const first = firstGot?.red ?? -1;
@@ -69,8 +71,11 @@ try {
   // asked until it is not that. The renderer's own refusal comes back as a 503 carrying its words.
   const missing = await tryUntil('the broker answers an unknown thing (not busy)', async () => { const r = await fetch(`${world.origin}/snap?world=${W}&follow=agent&at=nope`, AUTH); return r.status === 429 ? null : r; }, { ms: 15000, step: 500 });
   clearInterval(keep);
-  check('screenshot at: the crate puts the red crate in the middle third of the frame', at > 0.25, `red=${at}`);
-  check('control: the first-person snap, of the same loaded crate, does not see it behind the agent', at > 0.25 && first >= 0 && first < 0.02, `red=${first}`);
+  // the renderer page draws every /snap frame: on windows-latest its headless WebGPU device can go, and then no frame
+  // comes back (capture.js refuses: 'GPU lost'). A red row here is n/a only when the renderer page says its device is gone.
+  const gone = () => askGpuGone((x) => pg.evaluate(x));
+  await lost('screenshot at: the crate puts the red crate in the middle third of the frame', at > 0.25, `red=${at}${atWhy}`, gone);
+  await lost('control: the first-person snap, of the same loaded crate, does not see it behind the agent', at > 0.25 && first >= 0 && first < 0.02, `red=${first}`, gone);
   const said = !missing || missing.ok ? '' : await missing.text();
   check('an unknown thing is a clear refusal, not a picture of nothing', !!missing && !missing.ok && /not a placed thing/.test(said), `${missing?.status} ${said.slice(0, 120)}`);
 } finally {

@@ -15,14 +15,19 @@
 //   the ∃ menu opens over the strip, on top wherever they meet;
 //   "don’t show again" removes the chip and remembers it (ew-capnotice-dismissed) across a reload: a recovery seeded
 //   again before it shows no chip.
+// windows-latest's headless WebGPU drops the device after boot, and that real loss on top of the seeded ones takes the
+// graphics chip away (gpulost.js's stop rule). The rows that need the chip are then n/a, never a pass, and only when
+// the page says its device is gone (checker's lost, gpu-noise.ts askGpuGone); on a live device they are red as ever.
 // Cut 12-06 (wall time: two more boots, ~2 min): the phone rows (three chips clear of the rail at 390x844, the popover
 // inside a phone's viewport) and the rail welded to the top edge (the strip runs down the ∃'s column); the governor's shed
 // and lift (lod-client-test holds both on the real governor); a reload with no new recovery (gpulost-test: the reason is
 // taken once).
 import { launchBrowser, ownedWorld, checker } from '../harness/probe-harness.mjs';
 import { until, tryUntil } from '../gate/wait.ts';
+import { askGpuGone, beyondGpuNoise } from '../harness/gpu-noise.ts';
 import { mkdirSync } from 'node:fs';
-const { check, na, done } = checker();
+const { check, na, lost, done } = checker();
+let gpuNote = '';
 const shotDir = (() => { const i = process.argv.indexOf('--shots'); return i > 0 ? process.argv[i + 1] : null; })();
 if (shotDir) mkdirSync(shotDir, { recursive: true });
 const world = await ownedWorld({ worlds: ['capnotice'], env: { SKIP_OPT_SWEEP: '1' } });   // the page joins capnotice: joining never founds it
@@ -68,6 +73,7 @@ const popOpen = (pg) => tryUntil('the chip popover opens', async () => { const p
 const popShut = (pg) => tryUntil('the chip popover folds', async () => (await popState(pg))?.hidden === true, { ms: 3000 });
 const frames = (pg) => pg.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));   // two painted frames
 
+let gone = async () => false;   // set once the page exists: askGpuGone on it
 try {
   const ctx = await browser.newContext({ viewport: { width: 1280, height: 720 } });
   // THE SKY GUARD, before any module reads localStorage (sky.js): a cloudy sky bakes on the CPU in headless and has frozen the host
@@ -81,18 +87,25 @@ try {
   pg.on('pageerror', (e) => errs.push(e.message));
   await pg.goto(`${world.origin}/?world=capnotice&name=capdesk&key=${world.key}&lite=0`, { waitUntil: 'domcontentloaded', timeout: 60000 });
   await pg.waitForFunction(() => document.getElementById('splash')?.classList.contains('gone') && !!globalThis.EW?.me?.(), null, { timeout: 120000 });
-  await until('the graphics chip is up and the strip laid out', async () => (await chip(pg, 'gpu-recovered')) && (await box(pg, '#hudstatus')), { ms: 15000 });
+  // windows-latest's headless WebGPU drops the device ~0.4 s after boot, and a real loss on top of the seeded ones is
+  // gpulost.js's stop rule: takeGpuRecovered gives nothing once the loss has fired, or the stop clears the chip for its
+  // own 'graphics lost' chip. So the wait ends on the chip, or on the page saying its device is gone; every row that
+  // needs the chip is then n/a (checker's lost), never a pass, and a live device's missing chip is red as before.
+  gone = () => askGpuGone((x) => pg.evaluate(x));
+  const up = await until('the graphics chip is up and the strip laid out, or the page lost its graphics device',
+    async () => ((await chip(pg, 'gpu-recovered')) && (await box(pg, '#hudstatus')) ? 'chip' : (await gone()) ? 'gone' : null), { ms: 15000 });
   const backend = await pg.evaluate(async () => (await import('/lib/core.js')).backendName());
   const web = await chip(pg, 'webgl'), gpu = await chip(pg, 'gpu-recovered');
   console.log('  ·', JSON.stringify({ backend, web, gpu }));
   check(`the WebGL 2 note is a chip exactly when the page runs WebGL (here: ${backend}); on WebGL a small amber chip (≤ 140×32), not a card`,
     backend === 'webgl' ? !!web && web.label === 'WebGL 2' && web.level === 'attn' && web.w <= 140 && web.h <= 32 && !(await pg.$('.capnotice:not(#lite-banner)')) : web === null, JSON.stringify({ backend, web }));
   check('…every chip\'s text folded away until asked', (await popState(pg))?.hidden === true);
-  check('the graphics-reset chip is RED and shows the count gpulost recorded (×2)', gpu && gpu.level === 'err' && gpu.label === 'graphics reset ×2', JSON.stringify(gpu));
+  await lost('the graphics-reset chip is RED and shows the count gpulost recorded (×2)', gpu && gpu.level === 'err' && gpu.label === 'graphics reset ×2', JSON.stringify({ up, gpu }), gone);
   const hud = await box(pg, '#hud'), strip = await box(pg, '#hudstatus'), ear = await box(pg, '#earbtn'), mic = await box(pg, '#micbtn');
-  check('the strip sits on the ∃’s row: its first line’s centre is the ∃’s', hud && strip && gpu && Math.abs((gpu.t + gpu.b) / 2 - (hud.t + hud.b) / 2) <= 1.5, JSON.stringify({ hud, strip, gpu }));
-  check('…past the mic/ear glyphs', strip && strip.l >= Math.max(ear?.r ?? 0, mic?.r ?? 0), JSON.stringify({ strip, ear, mic }));
-  check('…overlapping none of the rail, the glyphs or the action bar', (await clash(pg)).length === 0, JSON.stringify(await clash(pg)));
+  await lost('the strip sits on the ∃’s row: its first line’s centre is the ∃’s', hud && strip && gpu && Math.abs((gpu.t + gpu.b) / 2 - (hud.t + hud.b) / 2) <= 1.5, JSON.stringify({ hud, strip, gpu }), gone);
+  await lost('…past the mic/ear glyphs', strip && strip.l >= Math.max(ear?.r ?? 0, mic?.r ?? 0), JSON.stringify({ strip, ear, mic }), gone);
+  const cl0 = await clash(pg);   // no strip at all is n/a only when the page lost its device (no chip to lay out); any clash is red
+  await lost('…overlapping none of the rail, the glyphs or the action bar', cl0.length === 0, JSON.stringify(cl0), async () => cl0.join() === 'no strip' && await gone());
 
   // a third chip, as the governor posts it on slow seconds (governor.js REDUCED_CHIP; lod-client-test holds when)
   await pg.evaluate(async () => { const [{ statusChip }, { REDUCED_CHIP }] = await Promise.all([import('/lib/ui/statuschips.js'), import('/lib/render/governor.js')]); statusChip(REDUCED_CHIP); });
@@ -102,21 +115,26 @@ try {
   await pg.mouse.move(640, 500);
   await shot(pg, '10-status-chips-1280x720.png');
 
-  await pg.click('#stchip-gpu-recovered');
-  const p1 = await popOpen(pg), gc = await chip(pg, 'gpu-recovered');
-  check('a click opens the full text with "got it" and "don’t show again", inside the viewport',
-    p1 && /dropped this page's graphics/.test(p1.text) && /got it/.test(p1.text) && /show again/.test(p1.text) && p1.inView, JSON.stringify(p1));
-  check('…anchored to its chip: just under it, left edges aligned', p1 && gc && p1.t >= gc.b && p1.t - gc.b <= 10 && Math.abs(p1.l - gc.l) <= 1, JSON.stringify({ p1, gc }));
-  await shot(pg, '11-chip-popover.png');
   const framesOpen = () => pg.evaluate(() => [...document.querySelectorAll('.frame')].filter((f) => getComputedStyle(f).display !== 'none').length);
-  const before = await framesOpen();
-  await pg.keyboard.press('Escape');
-  const folded = await popShut(pg);
-  await frames(pg);   // anything else Esc would have closed has had its frames
-  check('Esc folds the popover — and only that (the panels stay open)', !!folded && (await framesOpen()) === before && before > 0, JSON.stringify({ before, after: await framesOpen() }));
-  await pg.click('#stchip-gpu-recovered'); await popOpen(pg);
-  await clickText(pg, '#stpop button', 'got it');
-  check('"got it" folds it; the chip stays for the visit', !!(await popShut(pg)) && !!(await chip(pg, 'gpu-recovered')));
+  // the graphics-reset chip's own rows: with no chip to click they are red, or n/a once the page lost its device
+  const ROWS1 = ['a click opens the full text with "got it" and "don’t show again", inside the viewport', '…anchored to its chip: just under it, left edges aligned',
+    'Esc folds the popover — and only that (the panels stay open)', '"got it" folds it; the chip stays for the visit'];
+  if (await chip(pg, 'gpu-recovered')) {
+    await pg.click('#stchip-gpu-recovered');
+    const p1 = await popOpen(pg), gc = await chip(pg, 'gpu-recovered');
+    check('a click opens the full text with "got it" and "don’t show again", inside the viewport',
+      p1 && /dropped this page's graphics/.test(p1.text) && /got it/.test(p1.text) && /show again/.test(p1.text) && p1.inView, JSON.stringify(p1));
+    check('…anchored to its chip: just under it, left edges aligned', p1 && gc && p1.t >= gc.b && p1.t - gc.b <= 10 && Math.abs(p1.l - gc.l) <= 1, JSON.stringify({ p1, gc }));
+    await shot(pg, '11-chip-popover.png');
+    const before = await framesOpen();
+    await pg.keyboard.press('Escape');
+    const folded = await popShut(pg);
+    await frames(pg);   // anything else Esc would have closed has had its frames
+    check('Esc folds the popover — and only that (the panels stay open)', !!folded && (await framesOpen()) === before && before > 0, JSON.stringify({ before, after: await framesOpen() }));
+    await pg.click('#stchip-gpu-recovered'); await popOpen(pg);
+    await clickText(pg, '#stpop button', 'got it');
+    check('"got it" folds it; the chip stays for the visit', !!(await popShut(pg)) && !!(await chip(pg, 'gpu-recovered')));
+  } else for (const row of ROWS1) await lost(row, false, 'no graphics-reset chip to click', gone);
 
   await pg.evaluate(async () => (await import('/lib/ui/statuschips.js')).clearStatusChip('quality-reduced'));
 
@@ -141,7 +159,8 @@ try {
   console.log('  · menu', JSON.stringify(menu));
   // the ∃ menu is a dropdown that opens OVER the ∃'s row (owner, 10-01: "over the mic/headphones/vr visor icons"): where
   // it meets the chips it is the thing on top
-  check('the ∃ menu opens over the chips — on top wherever they meet', await onTop(pg, menu, '#hudstatus'), JSON.stringify({ menu, strip: await box(pg, '#hudstatus') }));
+  const stripM = await box(pg, '#hudstatus');   // no strip: nothing to be on top of, so not a pass (n/a once the device is gone)
+  await lost('the ∃ menu opens over the chips — on top wherever they meet', !!stripM && await onTop(pg, menu, '#hudstatus'), JSON.stringify({ menu, strip: stripM }), gone);
   await pg.click('#hud');
   await until('the ∃ menu closes', async () => (await menuBox(pg)).hidden, { ms: 3000 });
   await pg.keyboard.press('Tab');   // the panels come back
@@ -154,11 +173,14 @@ try {
       && JSON.parse(localStorage.getItem('ew-capnotice-dismissed') || '[]').includes('webgl')), { ms: 3000 })));
   }
   // don't show again: gone for good, under the card's old key; a recovery seeded again before the reload shows nothing
-  await pg.click('#stchip-gpu-recovered'); await popOpen(pg);
-  await clickText(pg, '#stpop button', 'show again');
-  const stored = await tryUntil('the chip goes and the choice is stored', () => pg.evaluate(() => !document.getElementById('stchip-gpu-recovered')
-    && JSON.parse(localStorage.getItem('ew-capnotice-dismissed') || '[]').includes('gpu-recovered')), { ms: 3000 });
-  check('"don’t show again" removes the chip and remembers it (ew-capnotice-dismissed)', !!stored);
+  let stored = null;
+  if (await chip(pg, 'gpu-recovered')) {
+    await pg.click('#stchip-gpu-recovered'); await popOpen(pg);
+    await clickText(pg, '#stpop button', 'show again');
+    stored = await tryUntil('the chip goes and the choice is stored', () => pg.evaluate(() => !document.getElementById('stchip-gpu-recovered')
+      && JSON.parse(localStorage.getItem('ew-capnotice-dismissed') || '[]').includes('gpu-recovered')), { ms: 3000 });
+  }
+  await lost('"don’t show again" removes the chip and remembers it (ew-capnotice-dismissed)', !!stored, stored === null ? 'no graphics-reset chip to click' : '', gone);
   await pg.evaluate(() => localStorage.setItem('probe-seed', '2'));
   await pg.reload({ waitUntil: 'domcontentloaded' });
   await pg.waitForFunction(() => document.getElementById('splash')?.classList.contains('gone') && !!globalThis.EW?.me?.(), null, { timeout: 120000 });
@@ -167,9 +189,11 @@ try {
   const reseeded = await tryUntil('capnotice read the second recovery', () => pg.evaluate(() => sessionStorage.getItem('probe-seeded') === '2' && sessionStorage.getItem('ew-gpu-recovered') === null), { ms: 15000 });
   await frames(pg);
   if (onWebGL) check('…across the reload the WebGL page shows no WebGL 2 chip', !(await chip(pg, 'webgl')));
-  check('…across a reload: a second recovery, seeded before it, shows no graphics chip', !!reseeded && !(await chip(pg, 'gpu-recovered')), JSON.stringify({ reseeded, chip: await chip(pg, 'gpu-recovered') }));
-  check('no page errors', errs.length === 0, errs.slice(0, 3).join(' | '));
+  // a loss before initCapNotice leaves the seeded reason untaken (takeGpuRecovered gives nothing once the loss fired)
+  await lost('…across a reload: a second recovery, seeded before it, shows no graphics chip', !!reseeded && !(await chip(pg, 'gpu-recovered')), JSON.stringify({ reseeded, chip: await chip(pg, 'gpu-recovered') }), gone);
+  const { real, gpuGone, dropped, note } = await beyondGpuNoise(errs, (x) => pg.evaluate(x)); gpuNote = note;   // the headless GPU noise, dropped only once the device is gone
+  check('no page errors (beyond headless GPU noise)', real.length === 0, JSON.stringify({ gpuGone, dropped, real: real.slice(0, 3) }));
   await ctx.close();
-} catch (e) { check('probe ran', false, e.stack ?? e.message); }
+} catch (e) { await lost('probe ran', false, e.stack ?? e.message, gone); }   // a step that threw on a page whose device is gone: n/a, else red
 finally { try { await close(); } catch {} try { await world.close(); } catch {} }
-done();
+done(gpuNote);

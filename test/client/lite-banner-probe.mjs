@@ -9,10 +9,18 @@ import { join } from 'node:path';
 import { launchBrowser, ownedWorld } from '../harness/probe-harness.mjs';
 import { helloOf } from '../../shared/protocol/hello.js';
 import { tryUntil } from '../gate/wait.ts';
+import { askGpuGone, beyondGpuNoise, TAB_GPU_LOST_EXPR, GPU_LOST_WHY } from '../harness/gpu-noise.ts';
 const world = await ownedWorld({ live: process.argv[2] || null, worlds: ['busy'] });   // the server founds nothing on join (H3)
 const O = world.origin, K = encodeURIComponent(world.key);
 const SHOT = process.env.SHOT ?? join(tmpdir(), 'lite-banner.png');
-let fail = 0; const ok = (n, c, d = '') => { if (!c) fail++; console.log(`  ${c ? '✓' : '✗'} ${n}${d ? ' — ' + d : ''}`); };
+let fail = 0, nas = 0; const ok = (n, c, d = '') => { if (!c) fail++; console.log(`  ${c ? '✓' : '✗'} ${n}${d ? ' — ' + d : ''}`); };
+// windows-latest's headless WebGPU drops a full client's device; in these contexts (browser.newContext: no seeded loss
+// list) gpulost.js then reloads the page, which starts its state over. A row that loss takes away is n/a, never a pass,
+// and only when the TAB says a loss happened in it (TAB_GPU_LOST_EXPR: gone now, or a loss recorded before a reload).
+const tabLost = (p) => askGpuGone((x) => p.evaluate(x), TAB_GPU_LOST_EXPR);
+const na = (n, why) => { nas++; console.log(`  – n/a ${n} — ${why}`); };
+// the page errors that count: the headless GPU noise is dropped only once the tab lost its device (gpu-noise.ts)
+const realErrs = async (p, errs) => { const { real, gpuGone, dropped } = await beyondGpuNoise(errs, (x) => p.evaluate(x), TAB_GPU_LOST_EXPR); return { real, d: JSON.stringify({ gpuGone, dropped, real: real.slice(0, 3) }).slice(0, 300) }; };
 // Windows: windows-latest gives a page no WebGL 2, so the full client boots on WebGPU there (#447 moves this into launchBrowser)
 const { browser: b } = await launchBrowser({ args: process.platform === 'win32' ? ['--enable-unsafe-webgpu'] : [] });
 // two painted frames: a layout that follows a resize or a ResizeObserver has run
@@ -79,7 +87,7 @@ try {
   await p.goto(p.url()); await p.waitForFunction(() => globalThis.__ewLite !== undefined, null, { timeout: 30000 });
   const again = await p.evaluate(() => ({ lite: globalThis.__ewLite, why: globalThis.__ewLiteWhy }));
   ok('…and if the 3D world then kills the phone, reloading that address lands in lite (crash), not the same crash', again.lite === true && again.why === 'crash', JSON.stringify(again));
-  ok('no page errors', errs.length === 0, errs.join(' | ').slice(0, 200)); await ctx.close();
+  { const e = await realErrs(p, errs); ok('no page errors (beyond headless GPU noise)', e.real.length === 0, e.d); } await ctx.close();
 
   { // a FRESH phone (no history) starts in lite; choosing 3D is remembered on that device
     const ctx = await b.newContext(PHONE); const p = await ctx.newPage(); const errs = []; p.on('pageerror', e => errs.push(e.message));
@@ -119,7 +127,7 @@ try {
     await p.waitForFunction(() => globalThis.__ewLite !== undefined, null, { timeout: 30000 });
     const g = await p.evaluate(() => ({ lite: globalThis.__ewLite, why: globalThis.__ewLiteWhy }));
     ok('…so the next plain visit on that phone is full (why=saved)', g.lite === false && g.why === 'saved', JSON.stringify(g));
-    ok('no page errors on the fresh phone', errs.length === 0, errs.join(' | ').slice(0, 200)); await ctx.close();
+    { const e = await realErrs(p, errs); ok('no page errors on the fresh phone (beyond headless GPU noise)', e.real.length === 0, e.d); } await ctx.close();
   }
 
   ({ p, ctx, r, errs } = await run('asked', '&lite=1', false, DESK));
@@ -153,12 +161,16 @@ try {
     const d = await p.evaluate(() => ({ lite: globalThis.__ewLite, why: globalThis.__ewLiteWhy }));
     ok('a desktop whose last boot died is NOT demoted (full, why=retry)', d.lite === false && d.why === 'retry', JSON.stringify(d));
     const chip = await p.waitForSelector('#stchip-lite-retry', { timeout: 60000 }).then(() => true, () => false);
-    ok('…and gets the "last load stalled" pill', chip);
+    // a loss's reload clears the boot tripwire (gpulost.js), so the reloaded page has no stalled boot and no pill
+    if (!chip && await tabLost(p)) na('…and gets the "last load stalled" pill', `${GPU_LOST_WHY}: its reload has no stalled boot to offer`);
+    else ok('…and gets the "last load stalled" pill', chip);
     if (chip) {
       // the pill is up while the full client still loads: on a loaded host the splash still covers it (gate, 12-06)
-      await p.waitForFunction(() => document.getElementById('splash')?.classList.contains('gone'), null, { timeout: 120000 });
-      await p.locator('#stchip-lite-retry').click();
-      ok('…which offers the lite client as a button', await p.evaluate(() => [...document.querySelectorAll('#stpop button')].some(b => /lite client/.test(b.textContent))));
+      const missed = await p.waitForFunction(() => document.getElementById('splash')?.classList.contains('gone'), null, { timeout: 120000 })
+        .then(() => p.locator('#stchip-lite-retry').click()).then(() => null, (e) => e);
+      if (missed && await tabLost(p)) na('…which offers the lite client as a button', `${GPU_LOST_WHY}: its reload took the pill before the click (${missed.message.slice(0, 120)})`);
+      else if (missed) throw missed;
+      else ok('…which offers the lite client as a button', await p.evaluate(() => [...document.querySelectorAll('#stpop button')].some(b => /lite client/.test(b.textContent))));
       await p.screenshot({ path: SHOT.replace('.png', '-desktop-retry.png') });
     }
     // the ∃ menu offers the light version, behind a centred confirmation (owner, 10-01)
@@ -197,7 +209,8 @@ try {
     ok('confirm: Tab cycles OK ↔ Cancel inside the card; Enter on Cancel cancels', onNo && backOk && await p.evaluate(() => !document.getElementById('confirm-center') && globalThis.__ewLite === false));
     ok('…and again before the final Switch', await menuRow()); await p.locator('#emenu .mrow[data-item=lite]').click();
     ok('…Switch lands in the lite client and REMEMBERS it (ew-lite=1), address clean', await landedAfter(p, true, async () => { await p.waitForSelector('#confirm-center[data-armed]', { timeout: 5000 }); await p.locator('#confirm-center .cc-ok').click(); }) && await p.evaluate(() => localStorage.getItem('ew-lite') === '1'));
-    ok('no page errors on the desktop retry', errs.length === 0, errs.join(' | ').slice(0, 200)); await ctx.close();
+    { const e = await realErrs(p, errs); ok('no page errors on the desktop retry (beyond headless GPU noise)', e.real.length === 0, e.d); } await ctx.close();
   }
 } catch (e) { fail++; console.log('PROBE FAILED', e.message); } finally { await b.close(); await world.close(); }
-console.log(fail ? `${fail} failed` : 'all green'); process.exit(fail ? 1 : 0);
+const naNote = nas ? ` (${nas} not checked: ${GPU_LOST_WHY})` : '';
+console.log(fail ? `${fail} failed${naNote}` : `all green${naNote}`); process.exit(fail ? 1 : 0);
