@@ -144,7 +144,8 @@ console.log('\nBODIES MEET THE GROUND AS THINGS DO -- a caster in the one budget
   const passes = async (n = 8) => { for (let i = 0; i < n; i++) { t += 400; updateRig(t); await nextTask(); } };
   const av = new Avatar('walker', plainVrm(), {});
   const mesh = (n) => { let f = null; av.vrm.scene.traverse((o) => { if (o.name === n) f = o; }); return f; };
-  const blob = async () => { av.update(1 / 60, t); return av.shadow.visible; };
+  // the ground cue: the projected decal, or the flat sprite past the decal's cap (either one)
+  const blob = async () => { av.update(1 / 60, t); return av.shadow.visible || av.groundDecal.visible; };
   const row = () => casterDebug().casterList.find((c) => c.body && c.id.startsWith('body:walker'));
   setCasterBudget(24); await passes();
   check('G1 a body is a caster in the one budget: ranked, seated, its body casting and its wings not, and on the body render layer (2), which point lamps\' shadowCasterMask leaves out',
@@ -163,6 +164,67 @@ console.log('\nBODIES MEET THE GROUND AS THINGS DO -- a caster in the one budget
   settings.set('shadows.groundCue', null);
   av.dispose();
   check('…and a disposed body leaves the budget', !casterDebug().casterList.some((c) => c.id.startsWith('body:walker')));
+}
+
+console.log('\nTHE GROUND CUE LIES ON WHAT IS UNDER IT -- Godot\'s Decal on three\'s DecalGeometry (groundecal.js); the flat sprite past the cap');
+{ const { settings } = await import('../../client/lib/settings.js');
+  const C = await import('../../client/lib/colliders.js');
+  const { groundDecalStats, DECAL } = await import('../../client/lib/avatar/groundecal.js');
+  settings.set('shadows.groundCue', 'blob');
+  const placed = [];
+  const put = (id, geo, at, rot = [0, 0, 0], collide = 'box') => { const m = new THREE.Mesh(geo, new THREE.MeshStandardMaterial()); m.position.set(...at); m.rotation.set(...rot); m.updateMatrixWorld(true); C.fitCollider(id, m, { collide }); placed.push([id, m]); return m; };
+  // the floor (a slab), a ramp (an exact collider, 20 degrees), and a 0.25 m step, all apart
+  put('d:floor', new THREE.BoxGeometry(30, 0.1, 30), [0, -0.05, 0]);
+  const ramp = put('d:ramp', new THREE.BoxGeometry(4, 0.05, 4), [10, 0.7, 0], [0, 0, 0.35], 'exact');
+  put('d:step', new THREE.BoxGeometry(2, 0.25, 2), [-10, 0.125, 0]);
+  const meshes = placed.map(([, m]) => m);
+  const ray = new THREE.Raycaster();
+  /** the highest surface under (x, z), from the placed meshes themselves (not the walker's query) */
+  const surface = (x, z) => { ray.set(new THREE.Vector3(x, 50, z), new THREE.Vector3(0, -1, 0)); const h = ray.intersectObjects(meshes, false)[0]; return h ? h.point.y : -Infinity; };
+  const vrm = () => { const scene = new THREE.Object3D(); const m = new THREE.Mesh(new THREE.BoxGeometry(0.5, 1.7, 0.3), new THREE.MeshStandardMaterial()); m.name = 'body_main'; scene.add(m);
+    return { scene, humanoid: { getNormalizedBoneNode: () => null }, springBoneManager: { joints: [], reset() {}, setInitState() {} }, expressionManager: null, update() {} }; };
+  const at = (av, x, z) => { const y = Math.max(0, surface(x, z)); av.root.position.set(x, y, z); av.root.updateMatrixWorld(true); av.update(1 / 60, performance.now()); };
+  // A projected decal is a volume clip, as Godot's is: it lands on every surface in its box, and the ones under the top
+  // surface are hidden by it. So "it does not poke through" is: every decal vertex lies ON a placed surface (1 mm), and
+  // none floats above the top surface (2 cm). The placed meshes' own triangles are the truth, not the walker's query.
+  const tris = () => { const out = []; for (const m of meshes) { const g = m.geometry, p = g.attributes.position, ix = g.index; const n = ix ? ix.count : p.count;
+    for (let k = 0; k < n; k += 3) { const v = [0, 1, 2].map((j) => new THREE.Vector3().fromBufferAttribute(p, ix ? ix.getX(k + j) : k + j).applyMatrix4(m.matrixWorld)); out.push(new THREE.Triangle(...v)); } } return out; };
+  const _q = new THREE.Vector3();
+  const lies = (av) => { const p = av.groundDecal.geometry.attributes.position; if (!p) return { n: 0, off: 0, above: 0 }; const T = tris(); let off = 0, above = 0;
+    for (let i = 0; i < p.count; i++) { const v = new THREE.Vector3().fromBufferAttribute(p, i);
+      let d = Infinity; for (const t of T) { t.closestPointToPoint(v, _q); d = Math.min(d, _q.distanceTo(v)); }
+      if (d > 0.001) off++; if (v.y > surface(v.x, v.z) + 0.02) above++; }
+    return { n: p.count, off, above }; };
+  const av = new Avatar('decal', vrm(), {});
+  at(av, 10, 0.1);   // halfway up the ramp
+  const r1 = lies(av);
+  let onRamp = 0; { const p1 = av.groundDecal.geometry.attributes.position; for (let i = 0; i < (p1?.count ?? 0); i++) if (p1.getY(i) > 0.3) onRamp++; }
+  check('D1 on a ramp: the cue is the decal, it reaches the ramp\'s top, and every part lies on a surface: none off it, none floating', av.groundDecal.visible && !av.shadow.visible && onRamp > 0 && r1.off === 0 && r1.above === 0, { ...r1, onRamp });
+  at(av, -9.15, 0.2);   // on the floor, 15 cm from the step's riser: the decal spans the edge
+  const r2 = lies(av), p2 = av.groundDecal.geometry.attributes.position;
+  let onStep = 0; for (let i = 0; i < (p2?.count ?? 0); i++) if (p2.getX(i) < -9 && Math.abs(p2.getY(i) - 0.25) < 0.005) onStep++;
+  check('D2 at a stair edge: the decal reaches the step\'s top as well as the floor, and every part lies on a surface: none off it, none floating', av.groundDecal.visible && r2.off === 0 && r2.above === 0 && onStep > 0, { ...r2, onStep });
+  // D4: the rebuild threshold
+  const b0 = groundDecalStats().builds;
+  av.root.position.x += 0.01; av.update(1 / 60, performance.now());
+  const b1 = groundDecalStats().builds;
+  av.root.position.x += 0.1; av.update(1 / 60, performance.now());
+  const b2 = groundDecalStats().builds;
+  check(`D4 a 1 cm step does not rebuild the decal; a 10 cm one does, once (threshold ${DECAL.moveEpsilon} m)`, b1 === b0 && b2 === b0 + 1, { b0, b1, b2 });
+  // D5: the receivers change under a body that stands still (a crate is placed at its feet): within 20 updates, rebuilt
+  { const bb = groundDecalStats().builds;
+    put('d:crate', new THREE.BoxGeometry(0.4, 0.3, 0.4), [av.root.position.x + 0.35, 0.15, av.root.position.z]);
+    for (let i = 0; i < 21; i++) av.update(1 / 60, performance.now());
+    let onCrate = 0; const p5 = av.groundDecal.geometry.attributes.position; for (let i = 0; i < (p5?.count ?? 0); i++) if (Math.abs(p5.getY(i) - 0.3) < 0.005) onCrate++;
+    check('D5 a crate placed at a still body\'s feet: within 20 updates the decal is rebuilt onto it', groundDecalStats().builds > bb && onCrate > 0, { builds: groundDecalStats().builds - bb, onCrate }); }
+  // D3: the cap. A finely cut floor, many more triangles inside the box than the cap: the flat sprite, counted
+  const dense = put('d:dense', new THREE.PlaneGeometry(4, 4, 60, 60).rotateX(-Math.PI / 2), [0, 0.02, 20]);
+  const f0 = groundDecalStats().fallbacks;
+  at(av, 0, 20);
+  check(`D3 past ${DECAL.triCap} triangles in the box: the flat sprite shows instead of the decal, and the fallback is counted`, !av.groundDecal.visible && av.shadow.visible && groundDecalStats().fallbacks === f0 + 1, { stats: groundDecalStats() });
+  void dense; av.dispose();
+  for (const [id] of placed) C.removeCollider(id);
+  settings.set('shadows.groundCue', null);
 }
 
 S.done();

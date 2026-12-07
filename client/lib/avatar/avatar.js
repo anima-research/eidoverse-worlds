@@ -18,6 +18,7 @@ import { beginWork, idleYield, nextFrame, loadNote } from '../render/loadwork.js
 import { warm, P_GATE } from '../render/warmqueue.js';
 import { heightAt } from '../terrain.js';
 import { surfaceUnder } from '../colliders.js';
+import { buildGroundDecal, receiversAt, DECAL } from './groundecal.js';
 import { DRIVEN_BONES } from '../ragdoll/ragdoll.js';
 import { Nameplate } from './nameplate.js';
 import { clampBodyScale, clampPlateY, clipRate } from '../../../shared/bodyscale.js';
@@ -159,6 +160,16 @@ export class Avatar {
     this._composed = new Map();
     this.shadow = makeBlobShadow();
     this.root.add(this.shadow);
+    // the ground cue: a projected decal (groundecal.js, Godot's Decal on three's DecalGeometry) where it can be built,
+    // the flat sprite above only past the decal's triangle cap. In world space, seen only while the body is.
+    this.groundDecal = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshBasicMaterial({ map: this.shadow.material.map, transparent: true,
+      depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }));
+    this.groundDecal.frustumCulled = false; this.groundDecal.renderOrder = 1; this.groundDecal.matrixAutoUpdate = false;
+    this._decal = { at: null, half: 0, sig: '', tick: 0, ok: false };
+    { const root = this.root; let show = false;
+      Object.defineProperty(this.groundDecal, 'visible', { get: () => show && root.visible, set: (v) => { show = !!v; }, configurable: true }); }
+    this.groundDecal.visible = false;
+    scene.add(this.groundDecal);
 
     scene.add(this.root);
   }
@@ -1181,12 +1192,32 @@ export class Avatar {
       const k = THREE.MathUtils.clamp(1 - gap / 3, 0, 1);
       this.shadow.scale.setScalar((0.55 + 0.45 * k) * (this.userScale ?? 1));
       this.shadow.material.opacity = k * k;
-      this.shadow.visible = k > 0.02 && !this.castsRealShadow();
+      this.groundDecal.material.opacity = k * k;
+      const cue = k > 0.02 && !this.castsRealShadow();
+      if (cue) this._placeDecal(rp.x, gy, rp.z, 0.5 * BLOB_SIZE * (0.55 + 0.45 * k) * (this.userScale ?? 1));
+      this.groundDecal.visible = cue && this._decal.ok;
+      this.shadow.visible = cue && !this._decal.ok;
     }
 
     BC('av:plates');
 
     this.plate.update(dt, now);
+  }
+
+  /** Rebuild the ground decal when the body moved more than DECAL.moveEpsilon, its size changed, or (checked every 20
+   *  updates) the receivers under it changed; `ok` false means past the triangle cap: the flat sprite stands in. */
+  _placeDecal(x, y, z, half) {
+    const d = this._decal;
+    const moved = !d.at || Math.hypot(x - d.at[0], y - d.at[1], z - d.at[2]) > DECAL.moveEpsilon || Math.abs(half - d.half) > 0.02;
+    let receivers = null;
+    if (!moved && ++d.tick % 20 !== 0) return;
+    receivers = receiversAt(x, z, half);
+    const sig = receivers.map((m) => m.uuid).join(',');
+    if (!moved && sig === d.sig) return;
+    d.at = [x, y, z]; d.half = half; d.sig = sig;
+    const geo = buildGroundDecal(x, y, z, half, receivers);
+    d.ok = !!geo;
+    if (geo) { this.groundDecal.geometry.dispose(); this.groundDecal.geometry = geo; }
   }
 
   /** Whether this body throws a real shadow now: its lamp's, or a seat in the caster budget, with shadows on. */
@@ -1202,6 +1233,7 @@ export class Avatar {
     for (const { m, base } of this._lampMats ?? []) m.emissiveIntensity = base;
     scene.remove(this.root);
     scene.remove(this.gaze);
+    scene.remove(this.groundDecal); this.groundDecal.geometry.dispose(); this.groundDecal.material.dispose();
     this.plate.dispose();
     for (const node of this._rawComposed?.keys() ?? []) this._rawRelease(node);
     this._rawComposed?.clear();
@@ -1213,6 +1245,7 @@ export class Avatar {
 }
 
 let blobTex = null;
+const BLOB_SIZE = 1.15;
 function makeBlobShadow() {
   if (!blobTex) {
     const c = document.createElement('canvas');
@@ -1226,7 +1259,7 @@ function makeBlobShadow() {
     blobTex = new THREE.CanvasTexture(c);
   }
   const m = new THREE.Mesh(
-    new THREE.PlaneGeometry(1.15, 1.15).rotateX(-Math.PI / 2),
+    new THREE.PlaneGeometry(BLOB_SIZE, BLOB_SIZE).rotateX(-Math.PI / 2),
     new THREE.MeshBasicMaterial({ map: blobTex, transparent: true, depthWrite: false }),
   );
   m.position.y = 0.02;
