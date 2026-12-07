@@ -281,7 +281,7 @@
    "decay": "how it falls off with distance, an exponent: 2 = inverse square (physical, glTF), 0 = not at all",
    "important": "first claim on a light slot, never governor-shed (more important lights than slots: the nearest cast)",
    "daytime": "dim (it dims by day, follows the day cycle) | full (it burns at noon too)",
-   "shadows": "it casts shadows (Godot's shadow_enabled): the owner says which lights cast; each viewer's shadowed-lamps dial caps how many point lights cast at once, the best-ranked first"
+   "shadows": "it casts shadows (Godot's shadow_enabled): the owner says which lights cast; each viewer's shadowed-lamps dial caps how many lights (point or spot) cast at once, those whose light reaches the view first"
   },
   "units": {
    "range": "m",

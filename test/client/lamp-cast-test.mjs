@@ -110,8 +110,8 @@ if (CASE) {
 
   if (C.spots) {
     // SPOT CASTERS: a spot is one map against a cube's six, so one dial ("shadowed lamps") counts both kinds and a spot
-    // goes first within a tier; the tiers still come first (an authored world light outranks the inferred chest lamp,
-    // the rule the point slots already had). Godot: omni and spot share one atlas; shadow_normal_bias 1.0 texel for
+    // goes first within a tier; a lamp whose light reaches the view comes before the tiers, and the tiers before the
+    // kind (an authored world light outranks the inferred chest lamp, the rule the point slots already had). Godot: omni and spot share one atlas; shadow_normal_bias 1.0 texel for
     // both (OmniLight3D.xml:29, SpotLight3D.xml:20).
     const NS = Math.min(2, N);   // the spot pool is 2 (?spots default)
     const spotRows = () => d().shadows.spotSlots ?? [];
@@ -203,7 +203,13 @@ if (CASE) {
     rig.updateRequest('complight:pt', { keep: true });
     tick();
     check('S6 a keep (important) point outranks the authored spot: the tier comes first', casts('complight:pt') && (N > 1 || !spotCasts('spot:desk')), { spot: spotRows(), pt: rowOf('complight:pt') });
-    rig.releaseLight('complight:pt');
+    rig.updateRequest('complight:pt', { pos: [0, 2, 12] });   // 12 m behind the eye, range 6: its light reaches nothing in view
+    tick();
+    check('S6b ...moved where its light reaches nothing in view, the spot in view casts instead: reach comes before the tier', spotCasts('spot:desk') && (N > 1 || !casts('complight:pt')), { spot: spotRows(), pt: rowOf('complight:pt') });
+    rig.updateRequest('complight:pt', { keep: false, pos: [1, 2, -3] }); rig.updateRequest('spot:desk', { pos: [0, 3, 12] });
+    tick();
+    check('S6c an authored point in view outranks an authored spot whose light reaches nothing in view', casts('complight:pt') && (N > 1 || !spotCasts('spot:desk')), { spot: spotRows(), pt: rowOf('complight:pt') });
+    rig.releaseLight('complight:pt'); rig.updateRequest('spot:desk', { pos: [0, 3, -4] });
     tick();
     const sr = spotRow('spot:desk');
     const n = 512, tex = 1.5 * (2 * Math.min(3, 6) * Math.tan(0.6)) / n;

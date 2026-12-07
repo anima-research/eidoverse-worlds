@@ -416,15 +416,17 @@ const REACH_DEPTH = 2;
 const rangeWindow = (d, range) => (range === Infinity ? 1 : Math.max(0, 1 - (d / range) ** 4) ** 2);
 const RANK_NEAR = 0.5;
 const INCUMBENT = 1 / (0.85 * 0.85);
+const tierOf = (r) => (r.keep ? 0 : r.authored ? 1 : 2);
+const reachOf = (r) => (r.mirror ? r.mirror.distance : r.range) || Infinity;   // 0 = no cutoff in three
 function rankOf(r, incumbent) {
   const p = worldPosOf(r, _p);
   const out = outsideView(p);
-  const range = (r.mirror ? r.mirror.distance : r.range) || Infinity;   // 0 = no cutoff in three
+  const range = reachOf(r);
   const lum = r.mirror ? r.mirror.intensity : (r.rankIntensity ?? r.intensity) * (r.dayAware ? dayGlow() : 1);
   const d = p.distanceTo(_eye) + OFFSCREEN_WEIGHT * out;
   return {
     r,
-    tier: r.keep ? 0 : r.authored ? 1 : 2,
+    tier: tierOf(r),
     miss: out > range ? 1 : 0,
     score: (lum * rangeWindow(REACH_DEPTH * out, range) / Math.max(RANK_NEAR, d) ** 2) * (incumbent ? INCUMBENT : 1),
     d,
@@ -494,10 +496,11 @@ function assign(now) {
     gateShadow(spotSlots[sl], _prefShadows && w);
   }
 }
-const tierOf = (r) => (r.keep ? 0 : r.authored ? 1 : 2);
+const missOf = (r) => (outsideView(worldPosOf(r, _p)) > reachOf(r) ? 1 : 0);
+// reach before tier, by the pool's own reach test: an asker lighting the view casts before an off-screen spot or important lamp
 function castingChoice(pointWinners, spotWinners) {
   const askers = [...spotWinners.filter((r) => r.shadows && r.sslot >= 0), ...pointWinners.filter((r) => r.shadows)]
-    .sort((a, b) => tierOf(a) - tierOf(b));
+    .sort((a, b) => missOf(a) - missOf(b) || tierOf(a) - tierOf(b));
   const points = [], spots = [];
   for (const r of askers) {
     if (points.length + spots.length >= N_SHADOWED) break;

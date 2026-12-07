@@ -145,7 +145,7 @@ export function initVideoPanel() {
       (v) => { setCasterCeiling(+v); flashHint(`shadow casters: ${v}`); });
     castRow.hidden = !shadowsOn();
     const lampRow = selectRow('shadowed lamps',
-      'How many lamps cast shadows at once, of the ones the world asks to (the brightest in view first; the rest still light). Each costs a shadow pass of everything its light reaches: six views for a point light, one for a spot. Set when the renderer is built, so it applies on reload.',
+      'How many lamps cast shadows at once, of the ones the world asks to (those whose light reaches the view first, then important ones; the rest still light). Each costs a shadow pass of everything its light reaches: six views for a point light, one for a spot. Set when the renderer is built, so it applies on reload.',
       LAMP_SHADOW_CHOICES.map((v) => [v, v > lampShadowFit() ? `${v} (this GPU fits ${lampShadowFit()})` : `${v}`]), lampShadowCount(),
       (v, row) => { setLampShadowCount(+v); needsReload(row); flashHint(`shadowed lamps: ${v} (on reload)`); });
     lampRow.hidden = !shadowsOn();
