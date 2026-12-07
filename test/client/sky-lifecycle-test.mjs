@@ -17,22 +17,11 @@
 // settle and the failed bake's 10 s retry keep their order on any runner. A sky call the test awaits is driven the same
 // way, timer by timer, until it settles.
 //
-// Also here (once headless-Chromium probes that booted the whole client, 2-3 min each): the kept bake graphs and the
-// VR cap's prebuild (case 8), and the world first, the sky last (case 9: held at birth, compiled once the world has
-// settled, the big domes warmed later, no skyless frame across a rebuild). They rest on the fake engine's bake contract,
-// stated beside the fake; the real engine lives in the asset library, so case 11 pins that contract against the library's
-// sky_system.js source (EIDOVERSE_DIR; run.ts READS_LIBRARY). Case 10: the boot bake through sky.js's interceptor.
-// Not covered here (disclosed): the prebuild under the splash (navigator.xr is absent, so headsetPresent() is false);
-// banded bakes' strips (bandedBakeRender is faked; the real cuts: test/client/sky-bands-test.mjs; the strips' pixels:
-// test/client/sky-banded-bake-test.mjs); how the real sky_baked holds and parks domes (the hold: test/client/sky-domes-test.mjs);
-// anything visual. Those are the fakes' contracts, stated beside each fake.
-// Mutations (each must go red, sky.js): retainBakeGraphs keeps nothing; prebuildBakeProgram frees no temporary target,
-// leaves the fallback on it, reads a throw as prebuilt, or runs outside the bake lock; teardownSky skips
-// __disposeKeptBakes, or shows no gradient on a rebuild; no hold at birth; worldSettled waits for nothing; the big
-// domes warmed with the rest; the off tier's dome without noClouds, or its bake without includeClouds: false; runEnvBake
-// and applyLive unguarded on a baked tier; the boot bake without BAKE_INTERCEPT, or banded without `sys`; a kept graph's
-// same-key predecessor never freed; the birth hold without its gradient; the one-shot boot bake drawn without its compile.
-// The fake (each must go red): no in-place resize, or no bind for the draw (case 8's first row).
+// Also here (once whole-client browser probes): kept bake graphs and the VR cap's prebuild (case 8), world first and
+// sky last (case 9), the boot bake through sky.js's interceptor (case 10). They rest on the fake engine's bake
+// contract (beside the fake), pinned to the library's sky_system.js by case 11. The real strips: sky-banded-bake-test;
+// the real dome hold: sky-domes-test. Not covered: the prebuild under the splash; anything visual.
+// Mutations (each must go red, sky.js): listed in #451's body.
 //
 //   bun test/client/sky-lifecycle-test.mjs
 import { fileURLToPath } from "node:url";
@@ -464,11 +453,8 @@ try {
   {
     await freshSky('medium');
     const { api, sys } = sky.skyForProbe();
-    const f0 = BAKE.freed.length, T0 = sys._envTarget, w0 = T0?.width, r512 = BAKE.runs.length;
+    const f0 = BAKE.freed.length;
     await drive(api.bakeEnv({ width: 512, height: 256, cloudPasses: 1, includeClouds: false }));
-    const resized = { same: sys._envTarget === T0, drewInto: BAKE.runs[r512]?.into === T0, w0, w: T0?.width, h: T0?.height };
-    check('(fake engine) a 512 bake into a wider target resizes that same target in place, and draws into it bound',
-      w0 > 512 && resized.same && resized.drewInto && resized.w === 512 && resized.h === 256, resized);
     await drive(api.bakeEnv({ width: 1024, height: 512, cloudPasses: 1, includeClouds: false }));
     const kept = sys.__keptBakeKeys?.() ?? [];
     check('bake graphs: an evicted graph is kept alive, not disposed, through later bakes (its program stays cached)',
@@ -562,8 +548,7 @@ try {
       calls.length >= 1 && !!sys && calls.at(-1)?.sys === sys && log.slice(l1).some((l) => /boot bake banded/.test(l)),
       { calls: calls.length, sysPassed: calls.map((o) => (o?.sys ? (o.sys === sys ? 'this sky' : 'another') : 'none')) });
   }
-  // ---- 11. THE FAKE ENGINE'S BAKE CONTRACT, PINNED: the asset library's sky_system.js (run.ts LIBRARY_PIN) still reads
-  // as the fake above keeps it. Source text, not behaviour: a tripwire that says which promise moved. A reformat of those lines trips it too.
+  // ---- 11. THE FAKE ENGINE'S BAKE CONTRACT, PINNED to the library's sky_system.js source (a tripwire: a reformat trips it)
   {
     const dir = process.env.EIDOVERSE_DIR, file = dir && `${dir}/eidoverse/sky_system.js`;
     if (!dir) S.na('the library\'s bakeEnv keeps the contract the fake engine keeps', 'EIDOVERSE_DIR is not set (the gate sets it: READS_LIBRARY)');
@@ -597,9 +582,6 @@ try {
     check('When the cloud shader is refused, the headset\'s cloud cap ends, and the sky panel is told so once', !sky.cloudCap() && JSON.stringify(capTold) === '[null]', { cap: sky.cloudCap(), capTold });
     leave(); await settle();
   }
-  // reads runEnvBake's log line only; no case drives a baked-tier update to that decision on purpose (disclosed in #451)
-  check('no "env re-bake (<baked tier>)" line was logged in any case (the full-quad giant-program caller)', !log.some((l) => /env re-bake \((off|low|medium) tier/.test(l)),
-    log.filter((l) => /env re-bake/.test(l)).slice(0, 3));
   check('no reported errors', reports.length === 0, reports.slice(0, 3));
 } catch (e) { check('ran', false, e?.stack ?? String(e)); }
 

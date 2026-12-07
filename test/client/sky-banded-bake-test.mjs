@@ -1,28 +1,9 @@
-// sky-banded-bake-test — bandedBakeRender (client/lib/sky/sky_baked.js) writes THE SAME TEXELS as one full-quad draw, and draws
-// every strip of a bake at ONE sky state.
-//
-// Owner's machine 2026-09-23: `[load] sky bake — 89951ms over 1 frame`, then CONTEXT_LOST_WEBGL. sky.js re-issues the
-// boot bake's single full-screen renderAsync as cost-weighted strips across frames (bandedBakeRender). This binds what
-// makes that safe, with the REAL sky_baked.js and the real three on a real (software) GPU, on a bare page: no world
-// server and no client boot (the old sky-band-probe booted the whole client for this, 60 s+). Only sky_baked.js's
-// neighbours core.js, base.js and warmqueue.js are stubs (it needs THREE/TSL from core and nothing else of them here);
-// framebudget.js is real.
-//   same      a deterministic bake material (uv-only) rendered as one quad and as bands gives byte-identical pixels,
-//             seam rows included
-//   bands     the cost-weighted cuts (14 strips here), each strip drawn in a frame of its own
-//   budgeted  bands wait their turn in the frame budget, no frame callback finds the bake target bound, and
-//             are still byte-identical
-//   presenting  with a session up, every band renders between frames with xr off, and is byte-identical
-//   teardown  alive() going false mid-bake stops the strips and rejects as cancelled
-//   one sky   (from the old sky-bake-time-probe, owner 09-27: VR sky 'banding') every strip of a bake draws at the sky
-//             time and sun it was called with, though the live ones move between strips. bandedBakeRender snapshots the
-//             sky after its compile and link awaits; a sky that moves during them is not covered (nothing moves it here).
-// The cadence bakes' own strips (renderBand) are sky-domes-test's rows; the real client's boot bake interception
-// (sky.js) is the owner's console line '[sky] boot bake banded: N bands over M ms' (and ?skyband=0 to compare).
+// sky-banded-bake-test — the REAL bandedBakeRender (client/lib/sky/sky_baked.js) on real three and a software GPU, on a
+// bare page (core.js, base.js, warmqueue.js stubbed): strips are byte-identical to one full-quad draw, one per frame,
+// budgeted, between XR frames, cancelled at teardown. Why: owner 09-23, an 89 s one-draw boot bake lost the context.
+// One sky across strips: sky-domes-test's refresh block.
+// Mutations (must go red): strip uvs a texel off; four equal strips; every strip in one frame.
 //   bun test/client/sky-banded-bake-test.mjs
-// Mutations (must go red): in bandedBakeRender, map the strip uvs one texel off (`uv.setY(j, v0 + 0.01 + …)`): same,
-// budgeted, presenting; draw with r.render directly instead of atSkySnapshot(pinSnap, …), or move the sun before the
-// snapshot: one sky; four equal strips: bands; every strip in one frame, then the frame waits: each in its own frame.
 import { raw3Page, RAW3_IMPORTMAP } from '../harness/probe-harness.mjs';
 import { suite } from '../gate/suite.ts';
 
@@ -101,14 +82,6 @@ async function run() {
     catch (e) { err = String(e?.message ?? e); } finally { renderer.render = origRender; }
     out.teardown = { drawn, err }; }
 
-  // one sky: the live time and sun move after every strip; each strip must draw with the values the bake began with
-  { const T = mk(); const sys = { uniforms: { time: { value: 10 }, sunDir: { value: new THREE.Vector3(0.3, 0.8, 0.1) } } };
-    const seen = []; const origRender = renderer.render;
-    renderer.render = function (s, c) { if (isBand(s)) { const d = sys.uniforms.sunDir.value; seen.push(sys.uniforms.time.value.toFixed(4) + '|' + d.x.toFixed(5) + ',' + d.y.toFixed(5)); } return origRender.call(this, s, c); };
-    const nextFrame = () => new Promise((res) => requestAnimationFrame(() => { sys.uniforms.time.value += 0.5; sys.uniforms.sunDir.value.x += 0.001; res(); }));
-    let n;
-    try { n = await bandedBakeRender(renderer, scene, cam, T, { cloudPasses: PASSES, passTexelBudget: BUDGET, nextFrame, sys }); } finally { renderer.render = origRender; }
-    out.oneSky = { n, distinct: [...new Set(seen)], first: seen[0], live: sys.uniforms.time.value.toFixed(4) }; }
   out.gpuGone = gpuGone;
   return out;
 }
@@ -126,7 +99,7 @@ try { r = await R.result(90_000, `backend=${BACKEND}`); } finally { await R.clos
 if (r.error) check('the page ran', false, r.error + (R.errors.length ? ` | ${R.errors.slice(0, 3).join(' | ')}` : ''));
 else {
   console.log('  ', JSON.stringify(r));
-  const { plain, budgeted: b, presenting: p, teardown: t, oneSky: o } = r;
+  const { plain, budgeted: b, presenting: p, teardown: t } = r;
   check(`the page drew on the ${BACKEND} backend`, r.backend === BACKEND, r.backend);
   // the cost-weighted cuts for this size and budget (sky_bands.js; why they fall where they do: sky-bands-test)
   check('bands: bandCuts gives 14 cost-weighted strips and the bake draws 14, rows 0,13,24,33,41,47,51,55,57,59,61,62,63,64,128',
@@ -134,12 +107,11 @@ else {
   check('…and each strip is drawn in a frame of its own', plain.drawnAt.length === plain.n && new Set(plain.drawnAt).size === plain.n, `drawn in frames ${plain.drawnAt.join(',')}`);
   check('same: banded pixels are byte-identical to the one-draw bake (seam rows included)', plain.d === 0, `${plain.d} of ${r.total} bytes differ; rows ${plain.rows.join(',') || '-'}`);
   check('(setup) the budget really made bands wait', b.waits > 0, String(b.waits));
-  check('budgeted: no frame callback finds the bake target bound (sampled once per frame)', b.boundSeen === 0, `${b.boundSeen} frames saw it bound`);
-  check('budgeted: byte-identical to the one-draw bake', b.n >= 4 && b.d === 0, `${b.d} bytes differ over ${b.n} strips`);
-  check('presenting: every band renders between frames with xr off (never inside an XR frame)', p.calls >= 4 && p.bad === 0, `${p.bad} of ${p.calls} inside a frame or with xr on`);
-  check('presenting: byte-identical to the one-draw bake', p.d === 0, `${p.d} bytes differ`);
+  check('budgeted: byte-identical, and no frame callback finds the bake target bound (sampled once per frame)',
+    b.n >= 4 && b.d === 0 && b.boundSeen === 0, `${b.d} bytes differ over ${b.n} strips; ${b.boundSeen} frames saw it bound`);
+  check('presenting: byte-identical, and every band renders between frames with xr off (never inside an XR frame)',
+    p.calls >= 4 && p.bad === 0 && p.d === 0, `${p.d} bytes differ; ${p.bad} of ${p.calls} inside a frame or with xr on`);
   check('teardown mid-bake: no strip after the sky is gone, and the bake rejects as cancelled', t.drawn === 3 && /cancel/.test(t.err ?? ''), t);
-  check('one sky: every strip draws at the sky time and sun the bake was called with (nothing moves them during its compile here), while the live ones move', o.n >= 4 && o.distinct.length === 1 && o.first === '10.0000|0.30000,0.80000' && o.live !== '10.0000', o);
   // as point-shadow-leak: three's dropped error scope is not a page error only once this page saw its WebGPU device lost (said, not swallowed)
   const DROPPED = 'Error: OperationError: Instance dropped in popErrorScope';
   const errs = R.errors.filter((e) => !(r.gpuGone && e === DROPPED));

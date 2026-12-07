@@ -4,10 +4,11 @@
 //
 // The cadence bake (owner 09-27: VR sky 'banding'): a bake is drawn in strips across many frames, and each strip used to
 // march the clouds at its own frame's time, so strip edges were seams. Every strip must draw at the sky time and sun the
-// cycle began with (the boot bake's strips: sky-banded-bake-test), one strip per frame. A clear→cloudy graph refresh bakes
-// through sky_baked's own interceptor at one sky too; the off tier (noClouds) never refreshes into a cloud branch.
+// cycle began with, one strip per frame. A clear→cloudy graph refresh bakes through sky_baked's own interceptor and the
+// real bandedBakeRender at one sky time and sun too; the off tier (noClouds) never refreshes into a cloud branch.
 // Mutations (must go red): renderBand draws without atSkySnapshot(cycleSnap, …); the cadence draws every strip in one
-// frame; maybeRefreshGraph ignores cfg.noClouds; the refresh interceptor calls bandedBakeRender without `sys`.
+// frame; maybeRefreshGraph ignores cfg.noClouds; the refresh interceptor calls bandedBakeRender without `sys`;
+// bandedBakeRender draws without atSkySnapshot(pinSnap, …).
 //
 //   bun test/client/sky-domes-test.mjs
 import { fileURLToPath } from 'node:url';
@@ -103,13 +104,12 @@ console.log('A cadence bake draws every strip at the sky time and sun its cycle 
   check('(setup) the baked dome attached and its cadence drew two bakes in several strips, the first into B, the next into A',
     attached === true && cycles.length === 2 && cycles.every((c) => c.strips >= 4) && cycles.map((c) => c.into).join(' ') === 'B A', { attached, cycles });
   check('…one strip per frame (a cycle spread across frames, so one time across strips is not one frame\'s time)', cycles.length === 2 && cycles.every((c) => c.frames === c.strips), cycles);
-  check('Every strip of a cadence bake is drawn at one sky time', cycles.length === 2 && cycles.every((c) => c.times === 1), cycles);
-  check('…and at one sun position, with the day running fast (the atmosphere bands)', cycles.length === 2 && cycles.every((c) => c.suns === 1), cycles);
+  check('Every strip of a cadence bake is drawn at one sky time and one sun position, with the day running fast', cycles.length === 2 && cycles.every((c) => c.times === 1 && c.suns === 1), cycles);
   check('…and the next cycle takes the sky as it is at its own start (the snapshot is per cycle, not frozen)', cycles.length === 2 && cycles[0].t !== cycles[1].t, cycles.map((c) => c.t));
   readAtDraw = () => null; sb.detachBakedDome(); for (const d of domes) d.removeFromParent();
 }
 
-console.log('A clear→cloudy graph refresh bakes its strips at one sky time; the off tier (noClouds) never refreshes into a cloud branch.');
+console.log('A clear→cloudy graph refresh bakes its strips at one sky time and sun; the off tier (noClouds) never refreshes into a cloud branch.');
 {
   // the engine's bake (sky_system.js bakeEnv): a new graph when the key changes, then renderAsync of its quad into the env
   // target; the bake lock's part (install the BAKE_INTERCEPT the options carry, restore after) is done here inline
@@ -118,7 +118,7 @@ console.log('A clear→cloudy graph refresh bakes its strips at one sky time; th
     return { key, mat, scene: sc, camera: new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1), dispose() {} }; };
   const uniforms = { time: { value: 100 }, sunDir: { value: new THREE.Vector3(0.3, 0.8, 0.1) } };
   globalThis.requestAnimationFrame = (cb) => setTimeout(() => { uniforms.time.value += 0.5; uniforms.sunDir.value.x += 0.001; cb(performance.now()); }, 0);
-  readAtDraw = () => ({ t: uniforms.time.value.toFixed(4) });
+  readAtDraw = () => ({ t: `${uniforms.time.value.toFixed(4)}|${uniforms.sunDir.value.x.toFixed(5)}` });
   const run = async (noClouds) => {
     const domes = [new THREE.Mesh(), new THREE.Mesh()]; for (const d of domes) scene.add(d);
     const bakes = [];
@@ -143,7 +143,7 @@ console.log('A clear→cloudy graph refresh bakes its strips at one sky time; th
   delete globalThis.requestAnimationFrame; readAtDraw = () => null;
   check('(setup) under cumulus a baked tier refreshes its clear graph into a cloud branch, banded through its interceptor',
     cloudy.attached && cloudy.refreshes === 1 && cloudy.pinned && cloudy.strips >= 4, cloudy);
-  check('…and every strip of the refresh is drawn at the sky time the refresh began with (sys pinned)', cloudy.times.length === 1 && cloudy.times[0] === '100.0000', cloudy);
+  check('…and every strip of the refresh is drawn at the sky time and sun the refresh began with, while the live ones move', cloudy.times.length === 1 && cloudy.times[0] === '100.0000|0.30000' && uniforms.time.value > 100, cloudy);
   check('off tier under cumulus (noClouds): no graph refresh, the bake keeps no cloud branch', off.attached && off.refreshes === 0 && !off.pinned, off);
 }
 
