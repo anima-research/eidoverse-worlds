@@ -52,8 +52,9 @@ every row n/a.
 Headless XR runs at a few frames a second, so a whole XR matrix costs minutes. The gate runs a smoke pass of each probe
 (nissa's per-probe budget, 12-02), and these labs run every row. Run one by hand when its area changes:
 
-- `test/labs/xr-pointer.lab.mjs` runs `test/client/xr-pointer-probe.mjs` with `LAB_FULL=1`: 'always', the surface
-  dot, smoothing, stickiness, nameplates, one hand alone, a hand dropped while carrying, the setting across a reload.
+- `test/labs/xr-pointer.lab.mjs` runs `test/client/xr-pointer-probe.mjs` with `LAB_FULL=1`: 'always', never's
+  no-beam matrix (on nothing and on a panel; the gate keeps its click row), the surface dot, smoothing, stickiness,
+  nameplates, one hand alone, a hand dropped while carrying, the setting across a reload.
 - `test/labs/xr-plate-card.lab.mjs` is the VR laser's hover card, every row: the delay, off the pill, the left hand,
   the head, a panel's claim, a wall's occlusion, leaving VR. The gate's part is xr-pointer's rows C.
 - `test/labs/xr-confirm.lab.mjs` is the rest of xr-confirm's matrix: the house's questions answered in the headset and

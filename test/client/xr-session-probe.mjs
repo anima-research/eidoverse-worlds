@@ -170,10 +170,10 @@ try {
     return { id, hit1, inQuad, inside, hit2, before, after: sel.value, want, closed: !document.querySelector('.dd-pop'), cb: !!cb, cbFlip, cbClicks };
   });
   console.log('  · dropdown', JSON.stringify(d));
-  check('D1 a VR panel has a house dropdown to test', !d.none, JSON.stringify(d.none));
+  // (no D1 row: with no dropdown found the evaluate returns { none }, and D3 and D5 are red on their hit1/hit2 reads)
   // D2 (the list opens inside the quad) and D4 (a trigger on an option picks it) are xr-pointer's settings row now: a real
   // laser and trigger on Settings › VR's dropdown, the list in the quad, the option chosen and stored (12-07)
-  check('D3 the trigger on the dropdown opens its list within the panel\'s bounds (nothing clipped off the texture)', d.hit1 != null && d.inside, JSON.stringify(d));
+  check('D3 a VR panel has a house dropdown, and the trigger on it opens its list within the panel\'s bounds (nothing clipped off the texture)', d.hit1 != null && d.inside, JSON.stringify(d));
   check('D5 a trigger on an option row closes the list', d.hit2 != null && d.closed, `${d.before} → ${d.after} (wanted ${d.want})`);
   check('D6 a trigger on a checkbox toggles it exactly once', d.cb && d.cbFlip === true && d.cbClicks === 1, JSON.stringify({ cb: d.cb, flip: d.cbFlip, clicks: d.cbClicks }));
 

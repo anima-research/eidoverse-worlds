@@ -7,17 +7,20 @@
 //   bun test/client/xr-pointer-probe.mjs      (one Chrome at a time)
 //
 // xrpointer-test.mjs is the policy half (the numbers); this is the wiring, in a browser, through real buttons.
-// THE GATE RUNS THE SMOKE PASS: Settings › VR's pointer row in the quad (a real laser and trigger pick "never"), the
-// contextual mode on nothing, a panel, grip and trigger, never's click with no beam, the grip grab, and rows C: the
-// laser's hover card on the peer's plate (xr-plate-card's smoke, folded here to share this boot). The rest ('always',
-// never's no-beam matrix (xrpointer-test holds the policy), the surface dot and its row, smoothing, stickiness,
-// nameplates, one hand alone, a hand dropped while carrying, the setting across a reload) runs only in
+// THE GATE RUNS THE SMOKE PASS: Settings › VR's pointer and dot rows in the quad (a real laser and trigger pick "never"),
+// the contextual mode on nothing, a panel, grip and trigger, never's click with no beam (idle, grip, trigger), the grip
+// grab, and rows C: the laser's hover card on the peer's plate (xr-plate-card's smoke, folded here to share this boot).
+// The rest ('always', never's no-beam matrix on nothing and on a panel (xrpointer-test holds the policy), the surface
+// dot, smoothing, stickiness, nameplates, one hand alone, a hand dropped while carrying, the setting across a reload) runs only in
 // test/labs/xr-pointer.lab.mjs (this file with LAB_FULL=1); the card's: test/labs/xr-plate-card.lab.mjs.
 // Waits are frames counted to what a row needs (a pose or button lands on the next frame, its effect by the one after),
 // or H.until a condition (a held control, a click, the list open). A frame wait REJECTS when the frames stop (none for
-// 20 s), as the harness's drawn() does: no row is read off frames that never ran. The section lines print the clock.
+// 20 s; the harness's drawn() fails a stopped loop too): no row is read off frames that never ran. The section lines
+// print the clock.
 // Mutations, each seen red (12-06, 12-07): in xrpointer.js pointerVisible, ignore 'never' (never's click row); contextual
-// ignores the grip (the contextual row); in vrpanel.js, rename the pointer visibility select (the settings row); in
+// ignores the grip (the contextual row); in xr.js's hand loop, grip or trigger shows the beam in any mode (never's click
+// row, its grip and trigger reads); in vrpanel.js, rename the pointer visibility select (the settings row), the dot row
+// never appended (the dot row); in
 // dropdown.js, no in-quad host, an option that never sets the value (the settings row: was xr-session's D2, D4); the
 // app's frame count frozen, as on a stalled host (the frame waits reject: the probe-ran row); a grip over a control
 // grabs the panel, with BOTH guards gone (xr.js tryGrab and domquad.js domQuadsGrab; either alone still holds: the grab
@@ -89,12 +92,13 @@ try {
     const T = EW.THREE, dev = window.__iwerDevice;
     const H = globalThis.__h = { xr, prefs, pc, dq, xp, T, R: {}, clicks: 0 };
     // every frame wait: polled on the app's frame number until `step(frames so far)` says done (anything but undefined);
-    // REJECTS once no frame has come for 20 s. Until 12-07 it resolved at a 20 s clock instead, and with no frames at all
+    // REJECTS once no frame has come for 20 s (a stopped loop is a red, as in the harness's drawn(), whose clock is a total). Until 12-07 it resolved at a 20 s clock instead, and with no frames at all
     // 25 of the 27 rows still passed
     H.waitFrames = (what, step) => new Promise((res, rej) => { const f0 = globalThis.__perf.frameNo; let last = f0, t = performance.now();
-      const iv = setInterval(() => { const f = globalThis.__perf.frameNo, r = step(f - f0);
+      const iv = setInterval(() => { try { const f = globalThis.__perf.frameNo, r = step(f - f0);
         if (r !== undefined) { clearInterval(iv); res(r); } else if (f !== last) { last = f; t = performance.now(); }
-        else if (performance.now() - t > 20000) { clearInterval(iv); rej(new Error(`${what}: ${f - f0} frames, then none for 20 s`)); } }, 15); });
+        else if (performance.now() - t > 20000) { clearInterval(iv); rej(new Error(`${what}: ${f - f0} frames, then none for 20 s`)); }
+      } catch (e) { clearInterval(iv); rej(e); } }, 15); });   // a throwing predicate fails with its own error, not the evaluate's cap
     H.frames = (n) => H.waitFrames(`H.frames(${n})`, (k) => (k >= n ? k : undefined));
     H.head = () => { const m = EW.renderer.xr.getCamera().matrixWorld; const p = new T.Vector3().setFromMatrixPosition(m);
       const f = new T.Vector3(-m.elements[8], 0, -m.elements[10]).normalize(); return { p, f, r: new T.Vector3(-f.z, 0, f.x) }; };
@@ -197,7 +201,6 @@ try {
     && row.atIsBtn && row.ink > 60 && row.nativeHidden
     && row.popInQuad && row.chose === 'never' && row.stored === 'never' && /^never/.test(row.after), J(row));
 
-  if (FULL) {   // the dot's row: the full matrix only (it sits beside the pointer row, built by the same selectRow)
   const drow = await ev(pg, async () => {
     const sel = document.getElementById('vr-dot-visibility'), btn = sel?.nextElementSibling, pv = document.getElementById('vr-pointer-visibility');
     if (!sel) return { none: true };
@@ -209,7 +212,6 @@ try {
   console.log(`  · ${at()} dot row`, J(drow));
   check('Settings › VR has a "surface dot visibility" row right after pointer visibility: always / never / contextual, contextual by default, in the VR quad',
     drow.label === 'surface dot visibility' && J(drow.opts) === J(['always', 'never', 'contextual']) && drow.value === 'contextual' && drow.pref === 'contextual' && drow.inQuad && drow.nextToPointer, J(drow));
-  }
 
   // ---- spots on the settings quad: a background point (no control) and a control with room around it ----------------
   const spots = await ev(pg, async () => {
@@ -295,10 +297,14 @@ try {
     const c0 = H.clicksOn(tab);
     H.aimAt('right', 'settings', r.cx, r.cy); await H.until(() => tab.contains(H.dbg().heldEl), 12);
     const held = H.dbg().held, visible = H.dbg().laser.visible;
-    await H.pull('right', () => H.clicksOn(tab) > c0);
-    return { clicked: H.clicksOn(tab) - c0, held, visible, tab: tab.id };
+    // the beam with grip held, then (grip handing over to trigger in one step) with the trigger held: the click's pull
+    H.btn('right', 'squeeze', 1); await H.frames(2); const grip = H.dbg().laser.visible;
+    H.btn('right', 'squeeze', 0); H.btn('right', 'trigger', 1); await H.frames(2); const trig = H.dbg().laser.visible;
+    H.btn('right', 'trigger', 0); await H.until(() => H.clicksOn(tab) > c0, 8);
+    return { clicked: H.clicksOn(tab) - c0, held, visible, grip, trig, tab: tab.id };
   });
-  check('never: a trigger on a control still clicks it, and the laser still holds it — with no beam drawn', never.clicked === 1 && never.held?.kind === 'panel' && !never.visible, J(never));
+  check('never: a trigger on a control still clicks it, and the laser still holds it — with no beam drawn, idle, with grip or with trigger held',
+    never.clicked === 1 && never.held?.kind === 'panel' && !never.visible && !never.grip && !never.trig, J(never));
 
   if (FULL) {   // the full matrix only (test/labs/xr-pointer.lab.mjs)
   // ---- the surface dot -------------------------------------------------------------------------------------------------
