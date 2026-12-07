@@ -8,6 +8,12 @@ export function emitterGlow(m) {
   return 0;
 }
 
+// Render layers, Godot's VisualInstance3D.layers as a light's shadow_caster_mask reads them (userData.renderLayers on a
+// mesh, default RENDER_LAYER_DEFAULT; userData.shadowCasterMask on a light, default every layer): see pointshadow.js.
+// A body that wears no lamp is on RENDER_LAYER_BODY, which point lamps leave out (lightrig.js POINT_CASTER_MASK).
+export const RENDER_LAYER_DEFAULT = 1, RENDER_LAYER_BODY = 1 << 1;
+export const castsInto = (o, light) => ((o.userData?.renderLayers ?? RENDER_LAYER_DEFAULT) & (light.userData?.shadowCasterMask ?? 0xFFFFFFFF)) !== 0;
+
 const casters = new Map();
 let casterCeiling = settings.get('shadows.casters');
 let casterBudget = casterCeiling;
@@ -34,12 +40,13 @@ function localBounds(obj, meshes) {
 /** The models realizer registers every realized model here; retire releases. A body (avatar.js) registers with
  *  `body: true` and the meshes that may cast (`skip` names the rest): it is ranked like any thing, offered only while
  *  the viewer's shadows.groundCue is 'real' (else its blob stands in), and casts from the sun and spots, never into a
- *  point lamp's cube map (userData.noPointShadow; pointshadow.js, shadowcache.js): an animated body re-dirties all six
+ *  point lamp's cube map (render layer RENDER_LAYER_BODY, which point lamps' shadowCasterMask leaves out; pointshadow.js,
+ *  shadowcache.js): an animated body re-dirties all six
  *  faces every frame, and the ground contact comes from the sun and overhead spots (lead, 12-07). Lamp-wearers cast
  *  from their own lamp as before; they do not register. */
 export function registerCaster(id, obj, { body = false, skip = null } = {}) {
   const meshes = [];
-  obj.traverse((o) => { if (o.isMesh && !(skip && skip.test(o.name || ''))) { o.castShadow = false; if (body) o.userData.noPointShadow = true; meshes.push(o); } });
+  obj.traverse((o) => { if (o.isMesh && !(skip && skip.test(o.name || ''))) { o.castShadow = false; if (body) o.userData.renderLayers = RENDER_LAYER_BODY; meshes.push(o); } });
   casters.set(id, { id, obj, meshes, body, casting: false, warm: 'none', released: false, fade: 0, ...localBounds(obj, meshes) });
 }
 /** Whether the caster `id` casts now (its shadow drawn or fading in). */

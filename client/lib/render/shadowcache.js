@@ -1,5 +1,6 @@
 import { THREE, scene, renderer } from '../core.js';
 import { CONFIG } from '../base.js';
+import { castsInto } from './casters.js';
 
 // three redraws a shadow map every frame while shadow.autoUpdate is on; off, needsUpdate draws it once and three's
 // ShadowNode clears the flag after that draw, which is how a cached slot's hand-off is confirmed (c.draws).
@@ -70,7 +71,7 @@ function visitCasters(o) {
     for (let i = 0; i < _nOn; i++) {
       const k = _onK[i];
       if (_ckS.center.distanceTo(_lightP[k]) - _ckS.radius > _lightR[k]) continue;
-      if (o.userData.noPointShadow === true && _cl[k].isPointLight) continue;   // drawn in no point map (pointshadow.js)
+      if (!castsInto(o, _cl[k])) continue;   // the light's shadowCasterMask leaves its render layers out (pointshadow.js)
       pushCaster(_sc[k], o);
     }
   }

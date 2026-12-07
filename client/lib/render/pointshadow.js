@@ -39,13 +39,16 @@ export function leanPointShadow(THREE, TSL, light) {
       setupShadowFilter(builder, { filterFn, depthTexture, shadowCoord, shadow }) {
         return filter({ filterFn, depthTexture, shadowCoord, shadow });
       }
-      // A mesh marked userData.noPointShadow (a body that wears no lamp: casters.js) is left out of every point lamp's
-      // cube map; it still casts from the sun and from spots. three decides per object here, so no layer moves.
+      // Godot's Light3D.shadow_caster_mask (4.4+; tested against each instance's render layers in its shadow cull,
+      // servers/rendering/renderer_scene_cull.cpp): an object casts into this light's map only if its render layers
+      // (userData.renderLayers, default 1) meet the light's userData.shadowCasterMask (default all). three decides per
+      // object here; its own `layers` stay as they are (they also filter raycasts and cameras). casters.js has the layers.
       getShadowRenderObjectFunction(renderer, shadow) {
         const base = super.getShadowRenderObjectFunction(renderer, shadow);
         let f = skipping.get(base);
         if (!f) {
-          f = (object, ...rest) => { if (object.userData?.noPointShadow !== true) base(object, ...rest); };
+          const light = this.light;
+          f = (object, ...rest) => { if (((object.userData?.renderLayers ?? 1) & (light?.userData?.shadowCasterMask ?? 0xFFFFFFFF)) !== 0) base(object, ...rest); };
           f.shadowType = base.shadowType; f.useVelocity = base.useVelocity;
           skipping.set(base, f);
         }

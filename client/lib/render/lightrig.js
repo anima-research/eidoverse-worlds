@@ -4,7 +4,10 @@ import { CONFIG, tee, bus } from '../base.js';
 import { leanPointShadow } from './pointshadow.js';
 import { settings, SETTINGS } from '../settings.js';
 import { initShadowCache, armShadowCache, isCached, cacheRow, cacheState } from './shadowcache.js';
-import { emitterGlow, casterPass, casterDebug, stepFades, releaseCaster } from './casters.js';
+import { emitterGlow, casterPass, casterDebug, stepFades, releaseCaster, RENDER_LAYER_BODY } from './casters.js';
+// Godot's Light3D.shadow_caster_mask for every point slot: a body that wears no lamp casts from the sun and spots only
+// (an animated body re-dirties all six cube faces every frame; lead 12-07). Sun and spots keep the default, every layer.
+export const POINT_CASTER_MASK = (0xFFFFFFFF & ~RENDER_LAYER_BODY) >>> 0;
 
 export { shadowCacheOn, SHADOW_UPDATE_BUDGET, setShadowUpdateBudget, shadowUpdateBudget, holdShadowCache } from './shadowcache.js';
 export { registerCaster, releaseCaster, casterCasting, casterCount, getCasterCeiling, setCasterBudget,
@@ -66,6 +69,7 @@ let _prefShadows = settings.get('shadows.enabled');
 for (let i = 0; i < N_SLOTS; i++) {
   const pl = new THREE.PointLight(0xffffff, 0, 10, 1.7);
   pl.name = `slot${i}`;
+  pl.userData.shadowCasterMask = POINT_CASTER_MASK;
   pl.castShadow = i < N_CAST;
   if (i < N_CAST) {
     pl.shadow.mapSize.set(SHADOW_MAP, SHADOW_MAP);

@@ -145,9 +145,9 @@ console.log('\nBODIES MEET THE GROUND AS THINGS DO -- a caster in the one budget
   const blob = async () => { av.update(1 / 60, t); return av.shadow.visible; };
   const row = () => casterDebug().casterList.find((c) => c.body && c.id.startsWith('body:walker'));
   setCasterBudget(24); await passes();
-  check('G1 a body is a caster in the one budget: ranked, seated, its body casting and its wings not, and kept out of point lamps\' maps (noPointShadow)',
-    !!row() && casterCasting(av._casterId) && mesh('body_main').castShadow === true && mesh('wings').castShadow === false && mesh('body_main').userData.noPointShadow === true,
-    { row: row(), main: mesh('body_main').castShadow, wings: mesh('wings').castShadow, noPoint: mesh('body_main').userData.noPointShadow });
+  check('G1 a body is a caster in the one budget: ranked, seated, its body casting and its wings not, and on the body render layer (2), which point lamps\' shadowCasterMask leaves out',
+    !!row() && casterCasting(av._casterId) && mesh('body_main').castShadow === true && mesh('wings').castShadow === false && mesh('body_main').userData.renderLayers === 2,
+    { row: row(), main: mesh('body_main').castShadow, wings: mesh('wings').castShadow, layers: mesh('body_main').userData.renderLayers });
   check('G2 a seated body draws no blob', (await blob()) === false);
   setCasterBudget(0); await passes();
   check('G3 a body the budget did not seat draws its blob', !casterCasting(av._casterId) && (await blob()) === true, { casting: casterCasting(av._casterId) });

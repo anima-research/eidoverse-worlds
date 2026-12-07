@@ -269,16 +269,20 @@ console.log('HYSTERESIS — a ratio on the score: inside 1.25× of the edge a ca
   clear(); }
 
 // A BODY THAT WEARS NO LAMP CASTS FROM THE SUN AND SPOTS, NEVER INTO A POINT LAMP'S CUBE MAP (lead 12-07: an animated
-// body re-dirties all six faces every frame). three r186 decides per object in its shadow pass; pointshadow.js's node
-// skips meshes casters.js marked noPointShadow. Real three here (three/webgpu), a renderer that only records.
+// body re-dirties all six faces every frame), in Godot's shape: Light3D.shadow_caster_mask against each object's render
+// layers (renderer_scene_cull.cpp). Real three here (three/webgpu), a renderer that only records; the point slots' mask
+// is lightrig's own, and a light with no mask (Godot's default: every layer) is the control.
 { const T3 = await import('three/webgpu'), TSL = await import('three/tsl');
   const { leanPointShadow } = await import('../../client/lib/render/pointshadow.js');
-  const pl = new T3.PointLight(); pl.castShadow = true;
-  const node = leanPointShadow(T3, TSL, pl);
-  const drawn = []; const r = { shadowMap: { type: T3.PCFSoftShadowMap }, getMRT: () => null, renderObject: (o) => drawn.push(o.name) };
-  const f = node.getShadowRenderObjectFunction(r, pl.shadow);
-  const mk = (n, body) => { const m = new T3.Mesh(); m.name = n; m.castShadow = true; if (body) m.userData.noPointShadow = true; return m; };
-  for (const o of [mk('prop'), mk('body', true)]) f(o, { overrideMaterial: null }, null, null, null, null, null, null, null);
-  check('PB1 a point lamp\'s shadow pass draws a prop and leaves out a body that wears no lamp (noPointShadow)', JSON.stringify(drawn) === '["prop"]', drawn); }
+  const pass = (mask) => {
+    const pl = new T3.PointLight(); pl.castShadow = true; if (mask != null) pl.userData.shadowCasterMask = mask;
+    const drawn = []; const r = { shadowMap: { type: T3.PCFSoftShadowMap }, getMRT: () => null, renderObject: (o) => drawn.push(o.name) };
+    const f = leanPointShadow(T3, TSL, pl).getShadowRenderObjectFunction(r, pl.shadow);
+    const mk = (n, layers) => { const m = new T3.Mesh(); m.name = n; m.castShadow = true; if (layers != null) m.userData.renderLayers = layers; return m; };
+    for (const o of [mk('prop'), mk('body', 2)]) f(o, { overrideMaterial: null }, null, null, null, null, null, null, null);
+    return drawn.join(',');
+  };
+  const slot = pass(rig.POINT_CASTER_MASK), open = pass(null);
+  check('PB1 a point slot\'s shadow pass (its shadowCasterMask) draws a prop and leaves out a body on render layer 2; a light with no mask draws both', slot === 'prop' && open === 'prop,body', { slot, open }); }
 
 S.done();
