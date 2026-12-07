@@ -31,8 +31,10 @@ plugin({ name: 'core-stub', setup(build) {
   stubResolve(build, /^(\.\.?\/)+(render\/)?warmqueue\.js$/, () => ({ path: here('../stubs/lod-client-stub.mjs') }));   // warmDepth resolves at once
 } });
 const { THREE, camera } = await import('../stubs/core-stub.mjs');
+localStorage.setItem('ew-settings', JSON.stringify({ v: 1, set: { 'shadows.casters': 48 } }));   // a viewer's stored ceiling, read at boot
 const rig = await import('../../client/lib/render/lightrig.js');
 const { updateRig, registerCaster, releaseCaster, setCasterBudget, rigDebug } = rig;
+const { settings } = await import('../../client/lib/settings.js');
 
 const S = suite("caster-rank");
 const check = (name, ok, note) => S.check(name, ok, note);
@@ -76,7 +78,10 @@ await passes();
   check('no 3 cm pebble takes a slot from them (size ranks, not only the emitter rule)', !on.some((id) => id.startsWith('pebble')), JSON.stringify(on)); }
 
 console.log('GLOW BODIES — an all-emitter thing with a light inside it is not offered; one with none is a thing like any other');
-setCasterBudget(24);
+const booted = rig.getCasterCeiling();
+settings.set('shadows.casters', 6); setCasterBudget(24);
+check('the viewer\'s shadows.casters is the budget\'s ceiling: 48 stored at boot, then 6 chosen caps 24 asked at once', booted === 48 && rig.getCasterBudget() === 6, { booted, budget: rig.getCasterBudget() });
+settings.set('shadows.casters', null); setCasterBudget(24);
 ids.push('lantern', 'monolith');
 // a lantern glass with its point light at its centre (the lab's street lamp): the glass would shadow its own light
 thing('lantern', [2, 3, -4], [[new THREE.SphereGeometry(0.25), glowing()]]);
