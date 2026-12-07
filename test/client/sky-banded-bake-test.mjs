@@ -129,7 +129,7 @@ else {
   const { plain, budgeted: b, presenting: p, teardown: t, oneSky: o } = r;
   check(`the page drew on the ${BACKEND} backend`, r.backend === BACKEND, r.backend);
   // the cost-weighted cuts for this size and budget (sky_bands.js; why they fall where they do: sky-bands-test)
-  check('bands: the bake is cut cost-weighted into 14 strips, rows 0,13,24,33,41,47,51,55,57,59,61,62,63,64,128',
+  check('bands: bandCuts gives 14 cost-weighted strips and the bake draws 14, rows 0,13,24,33,41,47,51,55,57,59,61,62,63,64,128',
     plain.n === 14 && r.cuts.join(',') === '0,13,24,33,41,47,51,55,57,59,61,62,63,64,128', `${plain.n} strips, cuts at rows ${r.cuts.join(',')}`);
   check('…and each strip is drawn in a frame of its own', plain.drawnAt.length === plain.n && new Set(plain.drawnAt).size === plain.n, `drawn in frames ${plain.drawnAt.join(',')}`);
   check('same: banded pixels are byte-identical to the one-draw bake (seam rows included)', plain.d === 0, `${plain.d} of ${r.total} bytes differ; rows ${plain.rows.join(',') || '-'}`);

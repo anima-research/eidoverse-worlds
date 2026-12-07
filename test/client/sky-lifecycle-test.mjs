@@ -551,9 +551,9 @@ try {
     const l0 = log.length, r0 = BAKE.runs.length;
     await freshSky('medium');
     const boot = BAKE.runs.slice(r0).filter((r) => r.w === 4096);
-    check('the boot bake\'s draw is intercepted (the lock installs sky.js\'s interceptor): each boot bake compiles its own graph, then draws it',
-      boot.length >= 1 && boot.every((r) => r.intercepted && r.gpu === 'compile draw'),
-      boot.map((r) => ({ intercepted: r.intercepted, gpu: r.gpu })));
+    check('the boot bake\'s draw is intercepted (the lock installs sky.js\'s interceptor): each boot bake compiles its own graph, then draws it into the bake\'s target',
+      boot.length >= 1 && boot.every((r) => r.intercepted && r.gpu === 'compile draw' && r.into?.width === 4096),
+      boot.map((r) => ({ intercepted: r.intercepted, gpu: r.gpu, into: r.into?.width })));
     BANDS.cuts = [0, 0.25, 0.5, 0.75, 1]; BANDS.calls = []; const l1 = log.length;
     await freshSky('medium');
     const calls = BANDS.calls.slice(), sys = sky.skyForProbe().sys;
@@ -563,7 +563,7 @@ try {
       { calls: calls.length, sysPassed: calls.map((o) => (o?.sys ? (o.sys === sys ? 'this sky' : 'another') : 'none')) });
   }
   // ---- 11. THE FAKE ENGINE'S BAKE CONTRACT, PINNED: the asset library's sky_system.js (run.ts LIBRARY_PIN) still reads
-  // as the fake above keeps it. Source text, not behaviour: a tripwire that says which promise moved.
+  // as the fake above keeps it. Source text, not behaviour: a tripwire that says which promise moved. A reformat of those lines trips it too.
   {
     const dir = process.env.EIDOVERSE_DIR, file = dir && `${dir}/eidoverse/sky_system.js`;
     if (!dir) S.na('the library\'s bakeEnv keeps the contract the fake engine keeps', 'EIDOVERSE_DIR is not set (the gate sets it: READS_LIBRARY)');
