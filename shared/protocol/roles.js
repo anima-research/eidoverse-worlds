@@ -187,7 +187,7 @@ export function checkRoleDefs(v, prev, held = () => 0) {
   const ranks = new Map();
   for (const [id, d] of Object.entries(v)) {
     if (id === "owner") return bad("shape", "role-defs can't define owner: the owner holds every permission, always, at rank 255", "leave owner out");
-    // a world that already had a custom basic or guest isn't migrated (none hosted on v4): its next role-defs write is refused here or at the rank check
+    // a world that already had a custom basic or guest isn't migrated (no hosted world runs this protocol yet): its next role-defs write is refused here or at the rank check
     if (RESERVED_IDS.has(id)) return bad("shape", `'${id}' can't name a role: ${[...RESERVED_IDS].join(", ")} are reserved words (guest and member say whether someone has an account)`, "pick another id for the role");
     if (!Object.hasOwn(BUILTIN, id) && !CUSTOM_ID.test(id)) return bad("shape", `'${id}' isn't a role id you can make: a–z first, then a–z, 0–9 and '-', up to 24${renamedRole(null, id)}`);
     if (!isObj(d)) return bad("shape", `role-defs.${id} must be {name, rank, can}`);
