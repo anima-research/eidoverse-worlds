@@ -69,21 +69,24 @@ try {
     // a shot is read only from a render that drew every visible canopy mesh in view. compileAsync resolving doesn't mean
     // each pipeline is ready: on WebGL with a real GPU (KHR_parallel_shader_compile: macOS's Metal) three skips a draw
     // whose program is still linking (Renderer._renderObjectDirect: pipelines.isReady), so a shot could miss leaves
-    // (water-cross WP7 saw exactly that on a Windows host forced to WebGL). Each try after the first waits a frame; 120
-    // at most; tries 0 = never complete, and the rows that read the shot are red
+    // (water-cross WP7 saw exactly that on a Windows host forced to WebGL). Each try after the first waits a frame; 20 tries
+    // or 10 s at most, so the whole page evaluate stays inside its 120 s (macOS CI run 47762451849: 120 tries a shot
+    // pinned the page with no evidence); tries 0 = never complete, `missing` names what never drew, and the shot's rows are red
     const be = renderer.backend, draw0 = be.draw; let drew = null;
     be.draw = function (ro, info) { if (drew) drew.add(ro.object); return draw0.call(this, ro, info); };
     const shot = async () => {
       await renderer.compileAsync(scene, cam);
       const fr = new THREE.Frustum().setFromProjectionMatrix(new THREE.Matrix4().multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse));
       const want = []; root.traverseVisible((o) => { if (o.isMesh && o.material.visible !== false && fr.intersectsObject(o)) want.push(o); });
-      let tries = 0;
-      for (let t = 1; t <= 120; t++) {
-        drew = new Set(); renderAside(scene, cam, rt); const all = want.every((o) => drew.has(o)); drew = null;
-        if (all) { tries = t; break; }
+      const label = (o) => o.userData.foliageCore ? `core${leaves.indexOf(o.parent)}` : o === glass ? 'glass' : `leaf${leaves.indexOf(o)}`;
+      let tries = 0, missing = [];
+      const t0 = performance.now();
+      for (let t = 1; t <= 20 && performance.now() - t0 < 10000; t++) {
+        drew = new Set(); renderAside(scene, cam, rt); missing = want.filter((o) => !drew.has(o)).map(label); drew = null;
+        if (!missing.length) { tries = t; break; }
         await new Promise((f) => requestAnimationFrame(f));
       }
-      return { tries, want: want.length, px: Array.from(await renderer.readRenderTargetPixelsAsync(rt, 0, 0, W, H)) };
+      return { tries, want: want.length, missing, ms: Math.round(performance.now() - t0), px: Array.from(await renderer.readRenderTargetPixelsAsync(rt, 0, 0, W, H)) };
     };
     const soft1 = pixels ? await shot() : null;
     const odSoft = pixels ? await EW.overdraw({ mode: 'actual', w: W, camera: cam }) : null;
@@ -147,7 +150,7 @@ try {
   else check('device: gone before the probe\'s own code, on win32 WebGPU (the runner\'s loss, the header says why; the pixel rows below are n/a)', pre.gone && pre.webgpu, dev);
   const ROWS = ['restore: soft → fast → soft is byte-identical', 'look: fast changes < 1% of the canopy\'s pixels (these planes sort back-to-front, so correct two-pass = blend; 0 measured)', 'fill: fast ≈ one solid layer per covered pixel plus rims (≤ 1.5; soft pays every layer)'];
   if (pixels) {
-    const tries = [r.soft1.tries, r.fast.tries, r.soft2.tries], whole = tries.every((t) => t > 0), seen = `tries soft/fast/soft ${tries.join('/')} of ${r.soft1.want} meshes`;
+    const tries = [r.soft1.tries, r.fast.tries, r.soft2.tries], whole = tries.every((t) => t > 0), seen = `tries soft/fast/soft ${tries.join('/')} of ${r.soft1.want}/${r.fast.want}/${r.soft2.want} meshes; never drawn ${JSON.stringify([r.soft1.missing, r.fast.missing, r.soft2.missing])}; ms ${[r.soft1.ms, r.fast.ms, r.soft2.ms].join('/')}`;
     const back = r.soft1.px.filter((v, i) => v !== r.soft2.px[i]).length;
     check(ROWS[0], whole && back === 0, `${back} bytes differ; ${seen}`);
     const d = diff(r.soft1.px, r.fast.px), share = d / Math.max(1, (r.odSoft?.covered ?? 1));
