@@ -191,7 +191,7 @@ const groundColor = () => {
 // fogs itself (fog: false: the water's fog wraps this, groundUnderFog). One curve for every surface, as Godot has one fog:
 // a floor laid on the ground fades exactly as the ground does (cold read F6, 12-08).
 const groundHaze = () => {
-  const far = TSL.cameraPosition.sub(TSL.positionWorld).length(), d = far.mul(TSL.reference('density', 'float', scene.fog));
+  const d = TSL.positionView.z.negate().mul(TSL.reference('density', 'float', scene.fog));   // view depth, as three's FogExp2 (nodes/fog/Fog.js getViewZNode)
   const gone = TSL.float(1).sub(TSL.exp(d.mul(d).negate()));
   return TSL.vec4(TSL.mix(TSL.output.rgb, TSL.reference('color', 'color', scene.fog), gone), TSL.output.a);
 };

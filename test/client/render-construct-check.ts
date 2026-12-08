@@ -109,15 +109,17 @@ try {
   const gf2 = await js(`const { THREE, scene, renderer, camera, ground, GROUND_LOOK } = await import('/lib/core.js'), c = await import('/lib/player/controller.js'), { captureFrom } = await import('/lib/render/capture.js');
     const E = c.myState.pos.clone().add(new THREE.Vector3(0, 0, 0)); E.y = ground.position.y + 1.7; const S = E.clone().add(new THREE.Vector3(0, 0, -40)); S.y = ground.position.y;
     const floor = new THREE.Mesh(new THREE.PlaneGeometry(6, 6).rotateX(-Math.PI / 2), new THREE.MeshStandardNodeMaterial({ color: GROUND_LOOK.base, roughness: 0.95, metalness: 0 }));
-    floor.position.copy(S); scene.add(floor);
+    const S2 = S.clone().add(new THREE.Vector3(28, 0, 0)), floor2 = floor.clone(); floor2.position.copy(S2);   // ~35° off the view's axis
+    floor.position.copy(S); scene.add(floor, floor2);
     for (let i = 0; i < 20; i++) await new Promise((r) => requestAnimationFrame(r));
     let url = null, error = null; try { url = captureFrom(E, S); } catch (e) { error = e.message; }
     const W = renderer.domElement.width, H = renderer.domElement.height, pr = (v) => { const p = v.clone().project(camera); return [(p.x + 1) / 2 * W, (1 - p.y) / 2 * H]; };
-    scene.remove(floor); return { url, error, floor: pr(S), ground: pr(S.clone().add(new THREE.Vector3(7, 0, 0))), gone: !!(globalThis.__gpuLost?.fired || renderer._isDeviceLost) };`);
-  { const img = gf2.url ? shot(gf2.url, "gf2-far") : null, F = img ? patch(img, gf2.floor[0], gf2.floor[1]) : null, G = img ? patch(img, gf2.ground[0], gf2.ground[1]) : null;
-    const dist = F && G ? Math.max(...F.map((v: number, i: number) => Math.abs(v - G[i]))) : NaN, s2: Seen = { windows: WINDOWS, gpuGone: gf2.gone, fallback: fb, ref: G };
-    row("GF2", "40 m off under the noon sky, a floor in the ground's own material reads as the ground beside it (one fog for both: within 3 levels per channel; the old ground-only curve left 6).",
-      pixelVerdict(dist <= 3, s2), unseen(s2), JSON.stringify({ error: gf2.error, floor: F, ground: G, dist })); }
+    scene.remove(floor, floor2); return { url, error, floor: pr(S), ground: pr(S.clone().add(new THREE.Vector3(7, 0, 0))), floor2: pr(S2), ground2: pr(S2.clone().add(new THREE.Vector3(-6, 0, 0))), gone: !!(globalThis.__gpuLost?.fired || renderer._isDeviceLost) };`);
+  { const img = gf2.url ? shot(gf2.url, "gf2-far") : null, at = (k: string) => (img ? patch(img, gf2[k][0], gf2[k][1]) : null);
+    const apart = (a: number[] | null, b: number[] | null) => (a && b ? Math.max(...a.map((v: number, i: number) => Math.abs(v - b[i]))) : NaN);
+    const F = at("floor"), G = at("ground"), F2 = at("floor2"), G2 = at("ground2"), dist = apart(F, G), dist2 = apart(F2, G2), s2: Seen = { windows: WINDOWS, gpuGone: gf2.gone, fallback: fb, ref: G };
+    row("GF2", "40 m off under the noon sky, a floor in the ground's own material reads as the ground beside it, on the view's axis and ~35° off it (one fog for both, by view depth as three's: within 3 levels per channel).",
+      pixelVerdict(dist <= 3 && dist2 <= 3, s2), unseen(s2), JSON.stringify({ error: gf2.error, floor: F, ground: G, dist, floor2: F2, ground2: G2, dist2 })); }
 
   // ---- CL: this world has no terrain, so with its sky removed it is the construct: no sky is drawn, and the scene stands
   // at rest (core.js REST) as it does before any sky, under the construct's own stars (sky/construct.js), which are never
