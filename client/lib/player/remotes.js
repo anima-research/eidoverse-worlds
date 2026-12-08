@@ -27,7 +27,7 @@ const gens = new Map();
 
 const RETRY_MAX = 3;
 let RETRY_BACKOFF_MS = [400, 1600, 5000], retryTimer = (fn, ms) => setTimeout(fn, ms);
-export function __setRetryBackoffForTest(ms, timer = retryTimer) { RETRY_BACKOFF_MS = ms; retryTimer = timer; }
+export function __setRetryBackoffForTest(ms, timer = retryTimer) { RETRY_BACKOFF_MS = ms ?? RETRY_BACKOFF_MS; retryTimer = timer; }
 function retryBody(r) {
   if (!r?.capsuleFor || r.retrying) return;
   const id = r.id, path = r.capsuleFor;

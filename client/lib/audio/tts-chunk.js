@@ -6,20 +6,23 @@ const ABBREVS = new Set([
 ]);
 const BOUNDARY = /[.!?…]+["'’”)\]»]*\s/g;
 const SOFT = /(?:[,;:—–]["'’”)\]»]*\s)|(?:\s(?=(?:and|but|so|or|yet|because|which|while|though|although)\s))/g;
+const FENCE = /```[\s\S]*?(?:```|$)|(^|\n) {0,3}(~{3,})(?!~)[^\n]*\n(?:[\s\S]*?\n)? {0,3}\2~*[ \t]*\r?(?=\n|$)/g;
 const MIN_LEN = 20;
 const SOFT_LEN = 90;
 const SOFT_MIN = 35;
 
-/** Text → what the larynx gets. ``` fenced code is dropped entirely (a ~~~ fence isn't); URLs become "link" (espeak spells
+/** Text → what the larynx gets. Code in a ``` fence is dropped, up to its closing fence or the end of the text. A ~~~ fence
+ *  is dropped only when its closing line has at least as many tildes. Tildes with no closing line are spoken, since people
+ *  also type them in chat as waves. URLs become "link" (espeak spells
  *  them out) and [label](url) keeps its label; symbols espeak would name aloud become the pause
  *  they meant. Times (6:04) keep their colon. */
 export function spokenForm(text) {
   return text
-    .replace(/```[\s\S]*?(?:```|$)/g, ' ')
+    .replace(FENCE, (_, lead) => `${lead ?? ''} `)
     .replace(/\[([^\]]{1,80})\]\((?:[^)]+)\)/g, '$1')
     .replace(/\bhttps?:\/\/\S+/gi, 'link')
     .replace(/[*_`#]+/g, '')
-    .replace(/[\p{Extended_Pictographic}\p{Emoji_Modifier}\u{FE0F}\u{200D}]/gu, '')
+    .replace(/[\p{Extended_Pictographic}\p{Emoji_Modifier}\p{Regional_Indicator}\u{FE0F}\u{200D}\u{20E3}\u{E0020}-\u{E007F}]/gu, '')
     .replace(/[→⇒↔▸▶◦‣·•]+/g, ', ')                            // glyphs espeak names aloud
     .replace(/(?:->|=>|::)+/g, ', ')
     .replace(/(?<=[a-zA-Z])[:](?=[a-zA-Z])/g, ', ')

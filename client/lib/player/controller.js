@@ -27,7 +27,7 @@ import {
 } from '../../../shared/flight.js';
 import { pilotInput } from '../../../shared/flightpilot.js';
 import { worldFlightProvider, resolveFlight } from '../../../shared/flightcap.js';
-import { inspectBody } from '../../../shared/flightbody.js';
+import { FOLD_RELEASED, inspectBody } from '../../../shared/flightbody.js';
 import { applyOwnedWingFold } from '../../../shared/wingpresence.js';
 import { nearbyClimb, startClimb, stepOnClimb, climbing, cancelClimb, climbPresence } from './climb.js';
 import { spawnOf, fallBackOf, belowWorld, FELL } from '../../../shared/spawn.js';
@@ -37,12 +37,25 @@ let flight = null, flightCfg = null, flightProv = null;
 let lastFlightEnd = null;
 let flightBones = null;
 
-/** Called once the body is known. The grant is the server's `yourRights.fly`, never the rig itself: a winged body
- *  with no grant gets a refusal that names the fix. */
+/** Called once the body is known. The grant is the server's `yourRights.fly`, never the rig itself: a body with no
+ *  grant gets a refusal that names the fix. */
 export function armFlight(boneNames, identity = 'me') {
-  flightBones = boneNames ?? [];
+  flightBones = boneNames ?? null;   // null: not read (a failed read, a capsule) -- unknown, which keeps a fold
+  // a fold carried from a winged body is released by one known to have no wing bones (agent.ts fitFold, the twin)
+  if (wingsFolded && knownWingless()) setFolded(true);   // setFolded fits it, and says the release
   flightProv = worldFlightProvider({ rights: myRights, label: 'world-grant' });
-  return resolveFlight(flightProv, { identity, avatar: { boneNames: flightBones } }).enabled;
+  return resolveFlight(flightProv, { identity }).enabled;
+}
+const knownWingless = () => Array.isArray(flightBones) && !inspectBody(flightBones).canAnimateWings;
+
+/** Arm flight for the body on screen (mybody.js setMe, every swap): its node names (the renderer moves any node named
+ *  [LR]_Wing_(Upper|Lower)[_n], wings.js _findWings, and the agent reads every glTF node), or null (unknown) for a capsule or a read
+ *  that throws. Returns the toast to show: none while flying (F lands) or folded (F refuses). */
+export function armFlightForBody(av, identity = 'me') {
+  let names = null;
+  try { if (av && !av.isCapsule && !av.vrm?.isCapsuleBody && av.vrm?.scene) { names = []; av.vrm.scene.traverse((o) => { if (o.name) names.push(o.name); }); } }
+  catch { names = null; }
+  return armFlight(names, identity) && av && !flight && !wingsFolded ? 'You can fly in this world — press F to take off' : '';
 }
 
 function releaseWings() {
@@ -73,7 +86,9 @@ export function capSpeed(v, ms) { if (Number.isFinite(v) && ms > 0) speedCap = {
 let wingsFolded = false;
 export const folded = () => wingsFolded;
 export function setFolded(fold, me = meRef()) {
-  wingsFolded = applyOwnedWingFold(myState, me, fold);
+  const fits = !(fold && knownWingless());   // a restored fold fits the body, or is released, and says so
+  wingsFolded = applyOwnedWingFold(myState, me, fold && fits);
+  if (!fits) flashHint?.(FOLD_RELEASED);
 }
 
 function toggleFold(me) {
@@ -82,24 +97,26 @@ function toggleFold(me) {
   if (!wingsFolded && !winged) return null;
   setFolded(!wingsFolded, me);
   if (wingsFolded) return 'wings folded — the vigil posture costs the sky (G to unfold)';
-  if (!winged) return 'folded-wing posture released — this body has no wings';
-  const cap = flightProv && resolveFlight(flightProv, { identity: 'me', avatar: { boneNames: flightBones ?? [] } });
+  if (!winged) return flightBones ? FOLD_RELEASED : "Wing fold cleared (could not read this avatar's bones).";
+  const cap = flightProv && resolveFlight(flightProv, { identity: 'me' });
   return cap?.enabled ? 'wings open' : 'wings open — propulsion is still not granted here';
 }
 
 /** Why flight is doing that, in words, for a person with no devtools open. */
 export function flightReport() {
   const v = flightProv
-    ? resolveFlight(flightProv, { identity: 'me', avatar: { boneNames: flightBones } })
+    ? resolveFlight(flightProv, { identity: 'me' })
     : { enabled: false, reason: 'flight not armed for this body' };
   const L = [];
-  L.push(`rig: ${flightBones?.length ?? 0} bones, ` +
-         (v.enabled ? `granted (${v.profile.wingCount} wing bones)` : `DENIED — ${v.reason}`));
+  L.push(`rig: ${flightBones ? `${flightBones.length} nodes` : 'bones not read'}, ` +
+         (v.enabled ? `granted (${flightBones ? `${inspectBody(flightBones).wingCount} wing bones` : 'wing bones not read'})` : `DENIED — ${v.reason}`));
+  if (knownWingless()) L.push(...inspectBody(flightBones).notes);
   if (flight) {
     L.push(`state: ${flight.phase} · t=${flight.t.toFixed(1)}s · ` +
            `y=${flight.pos.y.toFixed(2)} (ground ${flightGround(flight.pos.x, flight.pos.z).toFixed(2)})`);
     L.push(`speed: ${flight.airspeed.toFixed(1)} m/s air · vy=${flight.vel.y.toFixed(2)} · ` +
-           `wings ${flight.wings} · stamina ${Math.round(flight.stamina)}`);
+           // a body known to have no wings isn't told their state, nor one whose bones aren't read (agent-flight.ts flightStatus)
+           (flightBones && inspectBody(flightBones).canAnimateWings ? `wings ${flight.wings} · ` : '') + `stamina ${Math.round(flight.stamina)}`);
     if (flight.phase === 'GROUND') L.push('!! GROUND while held — this is the freeze bug; press F');
   } else {
     L.push('state: not flying' + (lastFlightEnd
@@ -119,7 +136,7 @@ if (typeof globalThis !== 'undefined') {
     groundHere: (() => { try { return heightAt(myState.pos.x, myState.pos.z); } catch { return null; } })(),
     lastEnd: lastFlightEnd,
     verdict: flightProv
-      ? resolveFlight(flightProv, { identity: 'me', avatar: { boneNames: flightBones } })
+      ? resolveFlight(flightProv, { identity: 'me' })
       : 'no provider',
   });
 }
@@ -127,8 +144,9 @@ if (typeof globalThis !== 'undefined') {
 function toggleFlight() {
   if (flight) { flight = null; releaseWings(); return 'landed'; }
   if (!flightProv) return 'flight not armed for this body';
-  if (wingsFolded) return 'wings are folded — press G to unfold first';
-  const r = resolveFlight(flightProv, { identity: 'me', avatar: { boneNames: flightBones } });
+  if (wingsFolded) return flightBones ? 'wings are folded — press G to unfold first'   // takeOff would refuse anyway; this names the key
+    : 'Wing fold is on — press G to unfold first (could not read wing bones).';
+  const r = resolveFlight(flightProv, { identity: 'me' });
   if (!r.enabled) return `no: ${r.reason}`;
   flightCfg ??= flightConfig();
   let next;
@@ -597,7 +615,7 @@ export function updateMe(dt, me) {
     }
   }
   if (flight && flight.phase !== 'RAGDOLL') {
-    const still = resolveFlight(flightProv, { identity: 'me', avatar: { boneNames: flightBones } });
+    const still = resolveFlight(flightProv, { identity: 'me' });
     if (!still.enabled) {
       flashHint?.(`flight withdrawn — ${still.reason}`, 6000);
       flight = flightDown(flight, { eventId: 'capability-revoked' });

@@ -94,7 +94,7 @@ export async function sfuConnect(credential, send) {
             + `iceConnectionState=${pc.iceConnectionState} after 8s.`
             + (hostOnly ? '  Only HOST candidates were gathered: this peer can only reach '
                 + 'the server on the same machine/LAN. A phone or remote listener needs a '
-                + 'STUN/TURN server, which this build does not configure (iceServers: []).'
+                + `STUN/TURN server it can reach (this connection had ${credential?.iceServers?.length ?? 0} ICE servers configured).`
                 : '')
             + '  Your mic is capturing (the meter is local) but NOTHING is being transmitted.');
           logChat('*', 'voice: no media path to the server — mic is on but nobody can hear you');
@@ -200,7 +200,15 @@ export async function sfuMic(on = true) {
   return sfuPublish();
 }
 
-async function sfuPublish() {
+/** When no microphone could be opened, a synthesized voice is sent in its place. When that voice is rebuilt, this sends its
+ *  new track. The mic stays on, and the browser does not ask for the microphone again. A real microphone's track is left alone. */
+export async function sfuRepublishSynth() {
+  while (micPending) { try { await micPending; } catch { } }
+  if (!pc || !micStream?.synthetic) return;
+  return sfuPublish({ synthOnly: true });
+}
+
+async function sfuPublish({ synthOnly = false } = {}) {
   if (!pc) return;
   while (micPending) {
     if (micPendingPc === pc) return micPending;
@@ -211,7 +219,7 @@ async function sfuPublish() {
   micPending = (async () => {
     const { voiceSource } = await import('./voicesource.js');
     const asked = wantMic;
-    const raw = await voiceSource({ micWanted: asked });
+    const raw = await voiceSource({ micWanted: asked && !synthOnly });
     if (myPc !== pc) {
       why('publish', 'pc superseded during acquisition — dropping this publish');
       for (const t of raw?.getTracks?.() ?? []) { try { t.stop(); } catch { } }

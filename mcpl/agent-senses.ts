@@ -39,6 +39,9 @@ export function voiceNote(pose: unknown): string {
   return parts.length ? `; ${parts.join("; ")}` : "";
 }
 
+/** How many lines the inbox keeps, newest last (trimInbox, each tick): history and look read only the newest. */
+export const INBOX_MAX = 2000;
+
 export class AgentSenses {
   constructor(readonly a: WorldAgent) {}
 
@@ -323,6 +326,7 @@ export class AgentSenses {
   }
 
   skyStamp: { seq: number; by: string } | null = null;
+  clockStamp: { seq: number; by: string } | null = null;
   checkSky(nowMs = Date.now()) {
     if (!this.skyState) return;
     const eff = effectiveSky(this.skyState, nowMs, this.skyCursor);
@@ -364,6 +368,24 @@ export class AgentSenses {
     const out = this.a.pings;
     this.a.pings = [];
     return out;
+  }
+
+  /** Whether a trim has taken a say away: older chat existed than the inbox still holds (sayHistory). */
+  private saysTrimmed = false;
+  /** Keep the inbox's newest INBOX_MAX lines; the unread cursor moves with the lines it indexes. */
+  trimInbox() {
+    const over = this.a.inbox.length - INBOX_MAX;
+    if (over <= 0) return;
+    for (let i = 0; i < over && !this.saysTrimmed; i++) if (this.a.inbox[i].kind === "say") this.saysTrimmed = true;
+    this.a.inbox.splice(0, over);
+    this.inboxCursor = Math.max(0, this.inboxCursor - over);
+  }
+
+  /** The newest `limit` says this body heard (limit above 0), and whether older chat existed: more says than that, or
+   *  says a trim took away (the door's channels/open history). */
+  sayHistory(limit: number) {
+    const says = this.a.inbox.filter((m) => m.kind === "say");
+    return { says: says.slice(-limit), truncated: says.length > limit || this.saysTrimmed };
   }
 
   /** Advance the unread cursor past replayed history at or before `seq` (chat
@@ -454,7 +476,9 @@ export class AgentSenses {
         const data = bodyStructure(e, this.a.entities);
         if (!data) continue;
         try {
-          const [lx, ly, lz] = localizePoint(e, me.x, feet, me.z);
+          const fx = this.a.eff(e.id, nowMs);   // where the house IS (its mount chain, its motion), as the ground reads it
+          if (!fx.ok) continue;
+          const [lx, ly, lz] = localizePoint({ pos: fx.pos, yaw: fx.yaw, scale: fx.scale > 0 ? fx.scale : 1 }, me.x, feet, me.z);
           const here = describeHere(this.a.ground.planFor(e.id, data), lx, lz, ly);
           if (here) { L.push(`${here} (inside [${this.a.handle(e.id)}]; sides are the building's own compass.)`); break; }
         } catch { }
@@ -475,10 +499,10 @@ export class AgentSenses {
         currentHour: Number(hoursAt(this.skyState, now).toFixed(2)),
         ...(eff.weather ? { currentWeather: eff.weather } : {}),
         source: eff.source,
-        effectiveClock: { ...ck, ...(ck.seq == null && this.skyStamp ? { seq: this.skyStamp.seq, by: this.skyStamp.by } : {}), hour: Number(ck.hour.toFixed(2)) },
+        effectiveClock: { ...ck, ...(ck.seq == null && this.clockStamp ? { seq: this.clockStamp.seq, by: this.clockStamp.by } : {}), hour: Number(ck.hour.toFixed(2)) },
         description: describeSky(this.skyState, now),
       };
-    }
+    } else delete this.a.worldInfo.sky;
     L.push(...briefingLines(this.a.briefing));
     if (Object.keys(this.a.worldInfo).length) L.push(`World: ${JSON.stringify(this.a.worldInfo)}`);
 
@@ -555,7 +579,7 @@ export class AgentSenses {
       const extra = Object.keys(c).filter((k) => !spoken.includes(k));
       if (extra.length) aff.push(`components: ${extra.join(", ")}`);
       const mnt = this.a.mounts.get(e.id);
-      if (mnt) aff.push(`mounted on ${this.a.socketName(mnt.to)}${f.ok && f.moving ? ` (carried by its ${f.moving})` : ""}`);
+      if (mnt) { const by = this.a.eff(mnt.to, nowMs); aff.push(`mounted on ${this.a.socketName(mnt.to)}${by.ok && by.moving ? ` (carried by its ${by.moving})` : ""}`); }
       const sockIds = new Set(socks.map((x) => x.id));
       const occupants = [...this.a.mounts.entries()].filter(([oid, m]) => !sockIds.has(oid) && (m.to === e.id || sockIds.has(m.to))).map(([oid, m]) => `${oid}${sockIds.has(m.to) ? ` (${this.a.socketRec(m.to)?.name})` : ""}`);
       if (occupants.length) aff.push(`carrying: ${occupants.join(", ")}`);

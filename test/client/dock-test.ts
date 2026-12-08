@@ -214,6 +214,22 @@ console.log("DOCK — the rail clears the joystick (mobile landscape)");
   setVp(vw0, vh0);
 }
 
+console.log("DOCK: dragging the grip moves the dock, and the dock then sends dock-moved on the bus.");
+{
+  const moved: string[] = [];
+  bus.on("dock-moved", () => moved.push(dock().dataset.edge ?? ""));
+  const grip = dock().querySelector(".dock-grip")!;
+  const at = (type: string, x: number, y: number) => new PointerEvent(type, { clientX: x, clientY: y, bubbles: true });
+  grip.dispatchEvent(at("pointerdown", 10, innerHeight / 2));
+  window.dispatchEvent(at("pointermove", innerWidth - 5, innerHeight / 2));
+  check("Dragging the dock to the right edge moves it there, and dock-moved is sent once, after the move.", moved.length === 1 && moved[0] === "right", JSON.stringify(moved));
+  window.dispatchEvent(at("pointerup", innerWidth - 5, innerHeight / 2));
+  window.dispatchEvent(at("pointermove", 5, innerHeight / 2));
+  check("After the grip is released, moving the pointer neither moves the dock nor sends an event.", moved.length === 1 && dock().dataset.edge === "right", JSON.stringify({ moved, edge: dock().dataset.edge }));
+  localStorage.removeItem("ew-dock-pos");
+  window.dispatchEvent(new Event("resize"));
+}
+
 console.log("DOCK — registerPanel (the mod seam)");
 let mounted: any = null;
 const modF = registerPanel({ id: "modx", title: "mod x", mount: (body: HTMLElement, f: any) => { mounted = { body, f }; } });
@@ -497,6 +513,8 @@ console.log("DOCK — the waterfall: its top level (owner, 10-01)");
   toggleEMenu(true); top("about")!.click();
   await tick(); await tick(); await tick();
   check("About ▸ shows the build's version from /version", sub().hidden === false && /build abc1234/.test(sub().textContent!) && /code from/.test(sub().textContent!), sub().textContent!);
+  const credits = sub().querySelector('a[href="/credits.html"]') as HTMLAnchorElement | null;
+  check("…and links the credits page, opening in a new tab", !!credits && credits.target === "_blank" && /credits/i.test(credits.textContent ?? ""), sub().innerHTML.slice(0, 300));
   top("panels")!.click();
   check("…and Panels ▸ takes the flyout's place (one at a time)", sub().querySelector(".mrow[data-layout]") !== null && !/abc1234/.test(sub().textContent!));
 }

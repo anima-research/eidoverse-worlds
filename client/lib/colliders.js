@@ -3,7 +3,7 @@ import { MOVER } from '../../shared/mover.js';
 import { bus } from './base.js';
 import { MeshBVH, estimateMemoryInBytes } from 'three-mesh-bvh';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { gridAccumulator, decideSupportClass, validTopGrid, LIE_GRID } from '../../shared/supportclass.js';
+import { gridAccumulator, decideSupportClass, validTopGrid } from '../../shared/supportclass.js';
 
 const UP = new THREE.Vector3(0, 1, 0);
 export const colliders = new Map();
@@ -525,7 +525,7 @@ export function frameOf(e) {
 
 /** Push `pos` out of anything solid and return the ground height under it. Mutates pos.x/pos.z, never pos.y. `r` is
  *  a horizontal radius (a vertical cylinder). `terrainAt` supplies the base ground. `tall` is how far the body extends
- *  above pos.y (1.9 for a standing avatar, ~cm for a ragdoll joint): it decides what you pass under and scales the
+ *  above pos.y (MOVER.body.height, 1.7 m, for a standing avatar, ~cm for a ragdoll joint): it decides what you pass under and scales the
  *  step-up and wall-probe heights. `climbs`: may this body mantle what blocks it (sets lastBlockedTop)? Defaults to
  *  a full-height body; the walking avatar passes true explicitly, so a smaller chosen size keeps its mantle while a
  *  ragdoll joint never climbs. */

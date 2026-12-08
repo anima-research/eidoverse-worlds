@@ -9,6 +9,7 @@ import { leafForceFor, DEFAULT_LEAF_FORCE } from "../shared/leafforce.js";
 import { bodyFrame, fromBody } from "../shared/joints.js";
 import { colliderFor } from "../shared/bodyscale.js";
 import { NAV_NUDGE, type NavProbe } from "../shared/navgrid.js";
+import { gltfFor } from "./rigbones.ts";
 
 const HEADLESS_CORE = fileURLToPath(new URL("./headless-core.mjs", import.meta.url));
 const CLIENT_CORE = fileURLToPath(new URL("../client/lib/core.js", import.meta.url));
@@ -297,18 +298,27 @@ export async function removeSupport(holder: string, id: string) {
   generation++;
 }
 
-const skeletons = new Map<string, Record<string, any> | null>();
+const skeletons = new WeakMap<object, Promise<Record<string, any> | null>>();
 
-async function skeletonFor(httpBase: string, avatarPath: string) {
-  const key = avatarPath.split("?")[0];
-  if (skeletons.has(key)) return skeletons.get(key);
+async function skeletonFor(httpBase: string, avatarPath: string): Promise<Record<string, any> | null> {
+  const key = `${httpBase}/library/${avatarPath}`;
+  let g;
+  try { g = await gltfFor(httpBase, avatarPath); }
+  catch (e) {
+    console.error(`[physics] failed to read ${key} for skeleton (will retry next fall):`, (e as Error).message);
+    return null;
+  }
+  if (!g) { console.error(`[physics] ${key} has no readable GLB/VRM skeleton; falling back to slump`); return null; }
+  let P = skeletons.get(g);
+  if (!P) skeletons.set(g, P = skeletonOf(g, key));
+  return P;
+}
+
+/** The skeleton in this glTF, or null for one with none. */
+async function skeletonOf(g: any, key: string): Promise<Record<string, any> | null> {
   const m = await loadSim();
   if (!m) return null;
   try {
-    const res = await fetch(`${httpBase}/library/${key}`);
-    if (!res.ok) throw new Error(`fetch ${key}: ${res.status}`);
-    const buf = new Uint8Array(await res.arrayBuffer());
-    const g = m.rig.glbJson(buf);
     const bones = m.rig.humanBones(g);
     if (!bones) throw new Error("no humanoid extension");
     const wp = m.rig.worldPositions(g), wr = m.rig.worldRotations(g);
@@ -346,11 +356,9 @@ async function skeletonFor(httpBase: string, avatarPath: string) {
     // VRM 0.x bodies face -Z; the reach frame algebra needs to know (non-enumerable: not part of P's contract)
     Object.defineProperty(P, "__vrm0", { value: !!g.extensions?.VRM, enumerable: false });
     Object.defineProperty(P, "__restAxes", { value: restAxes, enumerable: false });
-    skeletons.set(key, P);
     return P;
   } catch (e) {
     console.error(`[physics] cannot read a skeleton out of ${key} — this body will slump:`, e);
-    skeletons.set(key, null);
     return null;
   }
 }
@@ -583,7 +591,7 @@ export class ReachBody {
       this.chains.clear();
     }
     this.av.root.position.set(p[0], p[1] ?? 0, p[2]);
-    this.av.root.rotation.y = yaw ?? 0;
+    this.av.root.rotation.set(0, yaw ?? 0, 0);
     for (const [name, n] of Object.entries(this.av.nodes) as [string, any][]) {
       n.quaternion.identity(); n.position.copy(this.restPositions.get(name));
       n.userData.heldT = null; n.userData.heldScale = null;

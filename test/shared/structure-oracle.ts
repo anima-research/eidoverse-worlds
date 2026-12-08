@@ -16,7 +16,7 @@ export const sealed = structuredClone(house); sealed.levels[0].apertures = [[0, 
 export const sparse = { levels: [{ tiles: [], walls: [[1, 0, 0], [1, 100000000, 0]], apertures: [] }] };
 
 /** Whether a→b crosses a solid authored wall of `level` (doors and arches are open; a window is a wall). A leg running
- *  along a wall's line is not counted as crossing it. */
+ *  along a wall's line through its span crosses it; one that only touches its end does not. */
 export function crossesLevel(level: any, tile: number, a: P, b: P) {
   return level.walls.some(([axis, x, z]: number[]) => {
     if (level.apertures?.some(([k, i, j, kind]: any[]) => k === axis && i === x && j === z && (kind === "door" || kind === "arch"))) return false;
@@ -25,6 +25,10 @@ export function crossesLevel(level: any, tile: number, a: P, b: P) {
     const B = axis === 0 ? 1 : axis === 1 ? 0 : axis === 2 ? -1 : 1;
     const C = (axis === 0 ? z : axis === 1 ? x : axis === 2 ? x - z : x + z + 1) * tile;
     const v0 = A * a[0] + B * a[1] - C, v1 = A * b[0] + B * b[1] - C;
+    if (Math.abs(v0) < 1e-8 && Math.abs(v1) < 1e-8) {
+      const along = axis === 1 ? [a[1], b[1], z * tile] : [a[0], b[0], x * tile];
+      return Math.max(along[2], Math.min(along[0], along[1])) < Math.min(along[2] + tile, Math.max(along[0], along[1])) - 1e-8;
+    }
     if (v0 * v1 > 0 || Math.abs(v0 - v1) < 1e-10) return false;
     const t = v0 / (v0 - v1), px = a[0] + t * (b[0] - a[0]), pz = a[1] + t * (b[1] - a[1]);
     if (t < -1e-8 || t > 1 + 1e-8) return false;

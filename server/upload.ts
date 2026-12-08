@@ -2,11 +2,12 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync, renameSync, readdir
 import { addressOf } from "./peer.ts";
 import { bearerOf } from "./access.ts";
 import { join, basename, dirname, relative } from "node:path";
-import { JOIN_TOKEN, UPLOAD_CAP, IMAGE_CAP, ROOT, OPT_DIR, PATCH_DIR, STORE_MIN, LIBRARY_DIR, SKIP_OPT_SWEEP, OPT_MEM_BUDGET_MB, OPT_COST_FACTOR, optChildTimeoutMs } from "./config.ts";
+import { JOIN_TOKEN, UPLOAD_CAP, IMAGE_CAP, ROOT, OPT_DIR, PATCH_DIR, STORE_MIN, LIBRARY_DIR, SKIP_OPT_SWEEP, OPT_MEM_BUDGET_MB, OPT_COST_FACTOR, optChildTimeoutMs, optStopGraceMs } from "./config.ts";
 import { isStoreOriginal, ktx2VariantPath, lodVariantPath, storeShadowsMissing, verdictStands, freshOver, diskIdentity, sourceSidecar, recordedSource, sameIdentity, verdictMarker, readVerdict, KTX2_RECIPE, LOD_RECIPE } from "./store-variants.ts";
 import { agentTokens, aid1JoinIdentity, sessionOfRequest } from "./auth.ts";
 import { worlds } from "./world.ts";
 import { atomicWrite } from "./fsutil.ts";
+import { storeNew, mkdirDurable, replaceDurable, syncFile, syncDir } from "./durable.ts";
 import { ingestHeightmap } from "./heightmap.ts";
 import { readCappedBytes } from "./request-body.ts";
 import { checkFile } from "./buildcheck-queue.ts";
@@ -177,16 +178,25 @@ async function pumpOptimize() {
       try {
         proc = Bun.spawn(capped
           ? ["/bin/sh", "-c", 'ulimit -d "$0" || exit 126; exec "$@"', String(OPT_MEM_BUDGET_MB * 1024), ...cmd]
-          : cmd, { stdout: "pipe", stderr: "pipe" });
+          : cmd, { stdin: "pipe", stdout: "pipe", stderr: "pipe", env: { ...process.env, OPT_PARENT_PIPE: "1" } });
       } catch (e) {
         console.error(`[optimize] cannot spawn the optimizer (${String(e).split("\n")[0]}) — nothing marked; set OPT_MEM_BUDGET_MB=0 if /bin/sh is the problem`);
         optQueue.length = 0; break;
       }
       const stderr = drain(proc.stderr as ReadableStream<Uint8Array>), limitMs = optChildTimeoutMs();
       let timedOut = false;
-      const killer = limitMs > 0 ? setTimeout(() => { timedOut = true; proc.kill("SIGKILL"); }, limitMs) : null;
-      const code = await proc.exited; if (killer) clearTimeout(killer);
-      if (timedOut) { await stderr(STDERR_GRACE_MS); defer(dest, `no answer in ${Math.round(limitMs / 1000)}s — killed (OPT_CHILD_TIMEOUT_MS)`); continue; }
+      // the stop at the child timeout: closing the pipe asks the optimizer to end its encoder and exit (optimize.ts
+      // OPT_PARENT_PIPE); SIGKILL follows if it hasn't exited after OPT_STOP_GRACE_MS (config.ts)
+      let hard: ReturnType<typeof setTimeout> | null = null;
+      const killer = limitMs > 0 ? setTimeout(() => {
+        timedOut = true;
+        try { (proc.stdin as { end(): void }).end(); } catch { }
+        const grace = optStopGraceMs();
+        if (grace === 0) proc.kill("SIGKILL"); else hard = setTimeout(() => proc.kill("SIGKILL"), grace);
+      }, limitMs) : null;
+      const code = await proc.exited; if (killer) clearTimeout(killer); if (hard) clearTimeout(hard);
+      // a pass that finished inside its stop grace (exit 0, its output written) is a success: the bookkeeping below runs
+      if (timedOut && !(code === 0 && existsSync(dest))) { await stderr(STDERR_GRACE_MS); defer(dest, `no answer in ${Math.round(limitMs / 1000)}s — killed (OPT_CHILD_TIMEOUT_MS)`); continue; }
       if (code === 0 && existsSync(dest)) {
         if (srcId) try { writeFileSync(sourceSidecar(dest), JSON.stringify(srcId)); } catch { }
         else if (existsSync(sourceSidecar(dest))) try { rmSync(sourceSidecar(dest)); } catch { }
@@ -229,6 +239,8 @@ async function pumpOptimize() {
         console.log("[ktx2] no encoder — set KTX2_TOKTX or put toktx/ktx on PATH (docs/operator/KTX2-ENCODER.md); variants skipped this boot");
         ktx2Skip = true;
         for (let i = optQueue.length - 1; i >= 0; i--) if (optQueue[i].mode && optQueue[i].mode !== "--lod") optQueue.splice(i, 1);
+      } else if (code === 6) {   // optimize.ts OPT_PARENT_PIPE: its pipe closed, so it stopped; a stop is no verdict
+        console.error(`[${mode ? "ktx2" : "store"}] ${base}: the pass stopped (its pipe closed) — nothing marked`);
       } else if (code === 5 && mode) {
         console.error(`[ktx2] ${base} REFUSED — partial conversion, serving the original: ${err.split("\n").pop() ?? `exit ${code}`}`);
       } else {
@@ -420,9 +432,9 @@ async function uploadBy(req: Request, url: URL, srv: UploadSrv): Promise<Respons
     { const no = imageSizeRefusal(body, kind); if (no) return new Response(no.why, { status: no.status }); }
     const ihash = sha256Bytes(body).slice(0, 16);
     const idir = join(OPT_DIR, "store", "images");
-    mkdirSync(idir, { recursive: true });
+    mkdirDurable(idir);
     const irel = `store/images/${ihash}.${kind}`;
-    if (!existsSync(join(OPT_DIR, irel))) { writeFileSync(join(OPT_DIR, irel), body); charge(); }
+    if (storeNew(join(OPT_DIR, irel), body)) charge();
     const iname = (url.searchParams.get("name") ?? "").replace(/\.[a-z0-9]+$/i, "").replace(/[^a-zA-Z0-9 _-]/g, "").slice(0, 64).trim();
     {
       const mp = join(idir, "manifest.json");
@@ -452,9 +464,9 @@ async function uploadBy(req: Request, url: URL, srv: UploadSrv): Promise<Respons
     if (!kind) return new Response("not an MP3, Ogg, WAV, WebM or M4A audio file (judged by content, not by name)", { status: 415 });
     const ahash = sha256Bytes(body).slice(0, 16);
     const adir = join(OPT_DIR, "store", "audio");
-    mkdirSync(adir, { recursive: true });
+    mkdirDurable(adir);
     const arel = `store/audio/${ahash}.${kind}`;
-    if (!existsSync(join(OPT_DIR, arel))) { writeFileSync(join(OPT_DIR, arel), body); charge(); }
+    if (storeNew(join(OPT_DIR, arel), body)) charge();
     const aname = (url.searchParams.get("name") ?? "").replace(/\.[a-z0-9]+$/i, "").replace(/[^a-zA-Z0-9 _-]/g, "").slice(0, 64).trim();
     {
       const mp = join(adir, "manifest.json");
@@ -479,7 +491,7 @@ async function uploadBy(req: Request, url: URL, srv: UploadSrv): Promise<Respons
     if (def && resolveLibFile(def))
       return new Response(`"${name}" is declared by a def (defs/avatars/${name}.json → ${def}), which wins over uploads, so this one would never be served. Upload it under another name.`, { status: 409 });
     const dir = join(OPT_DIR, "eidoverse/assets/vrms");
-    mkdirSync(dir, { recursive: true });
+    mkdirDurable(dir);
     let gjson: any = null;
     try {
       const dv = new DataView(body.buffer, body.byteOffset);
@@ -510,12 +522,14 @@ async function uploadBy(req: Request, url: URL, srv: UploadSrv): Promise<Respons
           return new Response(`tripo import failed verification — not installed:\n${log.slice(-800)}`,
             { status: 422 });
         }
+        syncFile(join(OPT_DIR, `${name}.vrm`));
         renameSync(join(OPT_DIR, `${name}.vrm`), join(dir, `${name}.vrm`));
+        syncDir(dir);
         charge();
         console.log(`[upload] tripo→vrm "${name}" imported by ${upBy}\n${log.split("\n").slice(-8).join("\n")}`);
       } finally { tripoImportBusy = false; }
     } else {
-      writeFileSync(join(dir, `${name}.vrm`), body); charge();
+      replaceDurable(join(dir, `${name}.vrm`), body); charge();
       console.log(`[upload] avatar "${name}" (${(body.length / 1e6).toFixed(1)}MB) by ${upBy}`);
     }
     const rel = `eidoverse/assets/vrms/${name}.vrm`;
@@ -528,10 +542,10 @@ async function uploadBy(req: Request, url: URL, srv: UploadSrv): Promise<Respons
   }
   const hash = sha256Bytes(body).slice(0, 16);
   const dir = join(OPT_DIR, "store");
-  mkdirSync(dir, { recursive: true });
+  mkdirDurable(dir);
   const rel = `store/${hash}.glb`;
-  const fresh = !existsSync(join(OPT_DIR, rel));
-  if (fresh) { writeFileSync(join(OPT_DIR, rel), body); charge(); }
+  const fresh = storeNew(join(OPT_DIR, rel), body);
+  if (fresh) charge();
   queueOptimize(join(OPT_DIR, rel));
   const upName = (url.searchParams.get("name") ?? "").replace(/\.glb$/i, "").replace(/[^a-zA-Z0-9 _-]/g, "").slice(0, 64).trim();
   const forCatalog = !/^(0|false|no)$/i.test(url.searchParams.get("catalog") ?? "");

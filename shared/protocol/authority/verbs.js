@@ -89,16 +89,23 @@ const BATCH_VERBS = {
   weather: (w, actor, a) => commit(w, actor, "weather", a, (ctx) => buildWeather(ctx, a, w)),
   sculpt: (w, actor, a) => commit(w, actor, "sculpt", a, (ctx) => buildSculpt(ctx, a)),
   batch(w, actor, a) { return commit(w, actor, "batch", a, (ctx) => buildBatch(ctx, a, w)); },
-  // a fork's copy of its parent (server/worldlog.ts forkWorld), logged under its own verb so a reader tells inherited
-  // things from births (PROTOCOL §13). Inherited, not authored: each value is written as the parent holds it, through the
-  // gate (rights, shape, ids, locks) but past every builder and follow-up that authors a value (defaults, rounding,
-  // stamps, homes; commit skips them for this verb). Only authority.js's forkCopy() reaches it: no request word does.
+  // This is the fork's copy of its parent (server/worldlog.ts forkWorld). It is logged under its own verb, so a reader can
+  // tell inherited things from new ones (PROTOCOL §13). Each value is written as the parent holds it. The gate still
+  // checks rights, shapes, ids and locks. No builder or follow-up runs, so nothing adds defaults, rounds a value, stamps a
+  // time or sets a home. Only forkCopy (authority.js) reaches this verb, and no request word does.
   "fork-copy"(w, actor, a) {
     if (!CTX.forking) refuse("rights", "fork-copy is the server's own copy of a world into its fork; it isn't a request", "fork a world with the fork request (an owner of the source)");
-    return commit(w, actor, "fork-copy", a, () => (a.requests ?? []).flatMap(({ verb, args: x } = {}, i) =>
-      verb === "create" ? createOps(x.id, { ...x.components, ...(x.model !== undefined ? { model: x.model } : {}) })
+    if (!Array.isArray(a.requests)) refuse("shape", "fork-copy takes its requests as a list, each one {verb, args}", "send the requests as a list of {verb, args} objects");
+    return commit(w, actor, "fork-copy", a, () => a.requests.flatMap((q, i) => {
+      const { verb, args: x } = q && typeof q === "object" ? q : {};
+      if (!x || typeof x !== "object" || Array.isArray(x)) refuse("shape", `request ${i} of the fork's copy has no args object, and each request needs one`, "give each request its args object");
+      if (verb === "create" && x.components !== undefined && (!x.components || typeof x.components !== "object" || Array.isArray(x.components)))
+        refuse("shape", `request ${i} of the fork's copy is a create, and its components must be an object`, "give the components as an object of names and values");
+      if (verb === "delete" && !(typeof x.component === "string" && x.component)) refuse("shape", `request ${i} of the fork's copy is a delete that names no component`, "name the component that the delete removes");
+      return verb === "create" ? createOps(x.id, { ...x.components, ...(x.model !== undefined ? { model: x.model } : {}) })
         : verb === "set" ? [setOp(x.id, x.component, x.value)]
-          : refuse("shape", `fork-copy request ${i} is a create or a set, got ${JSON.stringify(verb)}`, "forkWorld's copyInto writes only these")));
+          : verb === "delete" ? [delOp(x.id, x.component)]
+            : refuse("shape", `each fork-copy request must be a create, a set or a delete, but request ${i} was ${JSON.stringify(verb)}`, "copy each thing with a create, and each world value with a set or a delete"); }));
   },
 };
 function buildBatch(ctx, a, w) { {

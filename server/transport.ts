@@ -18,7 +18,7 @@ export function bootIncarnation(dir: string): string {
   const file = join(dir, "relay-incarnation");
   const prev = existsSync(file) ? readFileSync(file, "utf8").trim() : null;
   incarnation = nextIncarnation(prev, crypto.randomUUID().slice(0, 8));
-  atomicWrite(file, incarnation);
+  atomicWrite(file, incarnation, { durable: true });
   return incarnation;
 }
 

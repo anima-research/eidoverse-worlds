@@ -13,6 +13,8 @@ const targetEl = () => (isText(target) && target.isConnected ? target : document
 function type(ch) {
   const el = targetEl(); if (!el) return;
   const s = el.selectionStart ?? el.value.length, e = el.selectionEnd ?? s;
+  // setRangeText ignores maxlength, which the browser's own typing keeps: a field's limit holds for these keys too
+  if (el.maxLength >= 0 && el.value.length - (e - s) + ch.length > el.maxLength) return;
   el.setRangeText(ch, s, e, 'end');
   el.dispatchEvent(new InputEvent('input', { bubbles: true, data: ch, inputType: 'insertText' }));
 }
@@ -57,7 +59,7 @@ function paint() {
 
 export function initXRKeyboard() {
   if (api) return api;
-  api = makeFrame('keyboard', { title: 'keyboard', w: 440, h: 176, minW: 300, minH: 140, hidden: true, collapsible: false, resizable: false });
+  api = makeFrame('keyboard', { title: 'keyboard', w: 440, h: 176, minW: 300, minH: 140, hidden: true, resizable: false });
   api.xr = true;
   const css = document.createElement('style');
   css.textContent = `[data-frame=keyboard] .fr-body { padding: 4px; display: flex; flex-direction: column; gap: 3px; }

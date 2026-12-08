@@ -31,8 +31,6 @@ export const net = {
 };
 
 let restoredPose = false;
-let hydrating = false;
-let pendingLive = [];
 let lastSeq = -1;
 const redial = redialer();
 
@@ -205,7 +203,14 @@ export function sendTyping(to, state) {
 }
 
 /** Transient, never-logged: a build drag in flight, so others see the object moving before the committed edit. */
+// how many moving drag poses this page has sent per thing (a gesture's closing `end` pose is not counted: build.js sends
+// it after the gesture's write): a newer gesture on it shows as a change (edit/writes.js, a lock question answered after it waited)
+const dragsSent = new Map();
+export const dragsOf = (id) => dragsSent.get(id) ?? 0;
+/** Every thing's count at once: a later dragsOf that differs is a newer gesture, on any thing, not only the ones asked about. */
+export const dragsSnapshot = () => new Map(dragsSent);
 export function sendDrag(id, pos, yaw, q = null, { end = false, scale = null } = {}) {
+  if (!end) dragsSent.set(id, dragsOf(id) + 1);
   if (net.joined && net.ws?.readyState === 1) {
     net.ws.send(JSON.stringify({ type: 'drag', id, pos, yaw, ...(q ? { q } : {}), ...(scale ? { scale } : {}), ...(end ? { end: true } : {}) }));
   }
@@ -273,8 +278,7 @@ function onLog(msg) {
   for (const x of r.says) {
     const e = { seq: x.seq * 1000, ts: x.ts, actor: x.actor, verb: 'say', args: { text: x.text, ...(x.to ? { to: x.to } : {}), ...(x.spoken ? { spoken: true, utt: x.utt, ...(x.t0 !== undefined ? { t0: x.t0 } : {}) } : {}) } };
     hear(shadowState.st, { actor: e.actor, text: x.text, ts: e.ts, seq: e.seq });
-    if (hydrating) pendingLive.push(e);
-    else if (e.seq > lastSeq) { lastSeq = e.seq; bus.emit('live-entry', e); noteSpeaking(e.actor); }
+    if (e.seq > lastSeq) { lastSeq = e.seq; bus.emit('live-entry', e); noteSpeaking(e.actor); }
   }
   if (r.changed) narrate(applyView(replica.view(shadowState.st), { ts: r.ts ?? undefined }), r.actor);
   if (r.changed && !worldSaved) rememberWorld();
@@ -911,14 +915,6 @@ async function onSnapshot(msg) {
   shadowHydrate(replica.view(msg.chat), typeof msg.throughSeq === 'number' ? msg.throughSeq : -1);
   rememberWorld();
   forgetEmptyWorld();
-
-  hydrating = true; pendingLive = [];
-  const backlog = pendingLive.filter((e) => (e.seq ?? -1) > lastSeq).sort((a, b) => a.seq - b.seq);
-  pendingLive = []; hydrating = false;
-  for (const e of backlog) {
-    lastSeq = e.seq;
-    bus.emit('live-entry', e);
-  }
 
   const rc = msg.chat?.recentChat ?? [];
   noteHistoryContext({

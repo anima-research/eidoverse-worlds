@@ -1,4 +1,4 @@
-import { bus } from '../base.js';
+import { bus, warnRarely } from '../base.js';
 const flashHint = (msg) => import('../ui/ui.js').then((u) => u.flashHint(msg, 4000, 'attn')).catch(() => {});
 import { sendTyping } from '../net.js';
 import { gateThreshold, pttMode } from './voiceconsent.js';
@@ -14,7 +14,7 @@ export const isMuted = () => _muted;
 export function toggleMute(on) {
   _muted = on === undefined ? !_muted : !!on;
   _synthFrom = performance.now();
-  gateAudio(Date.now());
+  gateAudio();
   applySynthTracks();
   bus.emit('audio:mute', _muted);
   return _muted;
@@ -50,31 +50,36 @@ export function setPttHeld(on) {
   const next = !!on;
   if (next === _pttHeld) return;
   _pttHeld = next;
-  const now = Date.now();
-  if (next && pttMode() && micOn()) _onset.press(now);
-  gateAudio(now);
+  if (next && pttMode() && micOn()) _onset.press();
+  gateAudio();
   bus.emit('audio:ptt-held', next);
   watchTail();
 }
-let _tailTimer = null;
+let _tailTimer = null, _tailWatch = 0;
 function watchTail() {
   clearTimeout(_tailTimer); _tailTimer = null;
-  const left = gateTailLeft();
-  if (left > 0) _tailTimer = setTimeout(() => {
-    _tailTimer = null;
-    if (gateTailLeft() > 0) watchTail();
-    else bus.emit('audio:ptt-tail-end');
-  }, Math.ceil(left) + 1);
+  const mine = ++_tailWatch;
+  if (gateTailLeft() <= 0) return;
+  const going = () => {
+    if (mine !== _tailWatch) return false;
+    if (gateTailLeft() > 0) return true;
+    clearTimeout(_tailTimer); _tailTimer = null; _tailWatch++;
+    bus.emit('audio:ptt-tail-end');
+    return false;
+  };
+  const arm = () => { _tailTimer = setTimeout(() => { if (going()) arm(); }, Math.ceil(gateTailLeft()) + 1); };
+  arm();
+  const frame = () => { if (going()) globalThis.requestAnimationFrame(frame); };
+  if (typeof globalThis.requestAnimationFrame === 'function') globalThis.requestAnimationFrame(frame);
 }
 bus.on('audio:ptt', (on) => {
-  const now = Date.now();
   if (on) {
-    gateAudio(now);
+    gateAudio();
     watchTail();
     return;
   }
   if (_pttHeld) _pttHeld = false;
-  gateAudio(now);
+  gateAudio();
 });
 
 const _deviceMeter = makeLevelMeter(() => _lane ? (_raw || _lane) : null);
@@ -90,11 +95,11 @@ const _onset = makeOnsetGate({
   announce: () => sendTyping(null, 'mic'),
   held: () => (pttMode() ? _pttHeld : null),
 });
-const gateAudio = (now) => _onset.apply(now);
+const gateAudio = () => _onset.apply();
 const startOnsetWatch = () => _onset.start();
 const stopOnsetWatch = () => _onset.stop();
 
-onUngatedConsent(() => gateAudio(Date.now()));
+onUngatedConsent(() => gateAudio());
 
 // A synth voice has no gate (gateFor passes it through): audible is speaking, held through the gaps between words
 // for the onset gate's own hang (micgate.js HANG_MS). When it was last audible is the source's own record where it
@@ -132,19 +137,18 @@ export const laneSynthetic = () => !!_lane?.synthetic;
 
 let _carrier = null;
 export const setLaneCarrier = (fn) => { _carrier = fn; };
-export const laneCarried = () => { try { return !!_lane && !!_carrier?.(_lane); } catch { return false; } };
+const carried = () => !!_lane && !!_carrier?.(_lane);   // may throw: roomHears() is where a throw is told
+export const laneCarried = () => { try { return carried(); } catch { return false; } };
 
 /** THE ONE ANSWER TO "IS MY VOICE GOING OUT TO THE ROOM RIGHT NOW". The lane is sending (micGateInfo), its track is
  *  on, the transport carries it to the server, and no moderator has muted you (the server would drop it). It stops at
  *  the server: the SFU forwards only to listeners who consented to hear voices, and distance fades it, so whether
  *  anyone hears it (consent, distance, an empty room) is not counted. Every indicator that goes gold asks here. */
-let _hearsWarnAt = -Infinity;
 export const roomHears = () => {
   try {
-    return !!_lane && !_modMuted && someTrackOn(laneTracks()) && laneCarried() && !!micGateInfo().speaking;
+    return !!_lane && !_modMuted && someTrackOn(laneTracks()) && carried() && !!micGateInfo().speaking;
   } catch (e) {
-    const t = performance.now();
-    if (t - _hearsWarnAt >= 60000) { _hearsWarnAt = t; console.warn('[mic] roomHears() threw; the indicators read it as not sending', e); }
+    warnRarely('room-hears', '[mic] roomHears() threw; the indicators read it as not sending', e);
     return false;
   }
 };
@@ -179,9 +183,11 @@ export function gateFor(rawStream) {
   _released = false;
   _gated = reused || gateStream(rawStream, micAnalyserLevel);
   _lane = _gated;
+  // a reused lane's track comes back on with _laneOn, whatever the transport last wrote to it
+  for (const t of _lane?.getTracks?.() ?? []) t.enabled = true;
   _deviceLive = true;
   startOnsetWatch();
-  gateAudio(Date.now());
+  gateAudio();
   return _gated;
 }
 
@@ -220,7 +226,7 @@ export async function toggleMic() {
 let _deviceLive = false;
 export function setMicLive(on) {
   _deviceLive = !!on;
-  gateAudio(Date.now());
+  gateAudio();
 }
 export const micOn = () => !!_lane && _deviceLive && !_muted;
 /** The device leg of micOn() on its own — what the transport last reported.

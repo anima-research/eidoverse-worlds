@@ -20,6 +20,9 @@ export const OPT_MEM_BUDGET_MB = envNumber("OPT_MEM_BUDGET_MB", Math.floor(usabl
 export const OPT_COST_FACTOR = envNumber("OPT_COST_FACTOR", 48, (n) => n > 0);
 /** How long the pump waits on one optimize child before killing it (0 = never); read per child. */
 export const optChildTimeoutMs = () => envNumber("OPT_CHILD_TIMEOUT_MS", 1_800_000);
+/** After that timeout closes a child's pipe, how long it has to end its encoder and exit before SIGKILL, in ms (0 = SIGKILL at
+ *  once); read per child. */
+export const optStopGraceMs = () => envNumber("OPT_STOP_GRACE_MS", 3000);
 // How long the screenshot broker (screenshots.ts) waits for a renderer's frame before GET /snap answers 504, in s. A software
 // renderer can need 10-20. At most 225 (Bun.serve's idleTimeout cap less a roamer's journey); deploy/nginx-show.conf gives /snap 300 s.
 export const SNAP_TIMEOUT_MS = envNumber("SNAP_TIMEOUT_SEC", 12, (n) => n > 0 && n <= 225) * 1000;
@@ -49,6 +52,9 @@ const RATE_WINDOW_SEC = envNumber("RATE_WINDOW_SEC", 10, (n) => n > 0);
 const RATE_KIB = envNumber("RATE_KIB", 2048, (n) => n > 0);
 const ANON_RATE_KIB = envNumber("ANON_RATE_KIB", 32, (n) => n > 0);
 export const RATE_POLICY = { n: ACT_RATE, says: SAY_RATE, ms: RATE_WINDOW_SEC * 1000, bytes: RATE_KIB * 1024, anonBytes: ANON_RATE_KIB * 1024 };
+/** The largest world a fork copies, by its state as JSON (server/worldlog.ts forkWorld); a bigger one is refused before
+ *  anything is copied. A fork isn't charged to the forker's live rate, so this is what bounds it. */
+export const FORK_MAX_BYTES = envNumber("FORK_MAX_MB", 32, (n) => n > 0) * 1_000_000;
 /** All messages per client per second: 15 Hz of pose plus verbs plus slack; a token bucket with two seconds of burst (server/msgrate.ts). */
 export const MSG_RATE = envNumber("MSG_RATE", 60, (n) => n >= 1);
 /** Joins one connection may make: JOIN_BURST at once, then JOIN_RATE a second (travel is a join; a person changes world

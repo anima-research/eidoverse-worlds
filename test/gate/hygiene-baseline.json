@@ -99,7 +99,7 @@
   "own-ok": 1
  },
  "test/client/skypanel-state-test.ts": {
-  "bare-wait": 2,
+  "bare-wait": 1,
   "own-ok": 1
  },
  "test/client/sound-editor-test.ts": {
@@ -116,9 +116,6 @@
   "own-ok": 1
  },
  "test/harness/inspectharness.ts": {
-  "bare-wait": 1
- },
- "test/mcpl/buildcheck-route-test.ts": {
   "bare-wait": 1
  },
  "test/mcpl/consent-replay-test.ts": {
@@ -145,7 +142,7 @@
   "bare-wait": 6
  },
  "test/protocol/build-probe.ts": {
-  "bare-wait": 5
+  "bare-wait": 3
  },
  "test/protocol/catalogue-check.ts": {
   "own-ok": 1
@@ -205,7 +202,7 @@
   "bare-wait": 15
  },
  "test/protocol/shiplist-probe.ts": {
-  "bare-wait": 139
+  "bare-wait": 119
  },
  "test/protocol/simckpt-check.ts": {
   "own-ok": 1
@@ -232,7 +229,7 @@
   "own-ok": 1
  },
  "test/server/knockdown-test.ts": {
-  "bare-wait": 9,
+  "bare-wait": 8,
   "own-ok": 1
  },
  "test/server/msgrate-test.ts": {

@@ -63,6 +63,19 @@ if (mode === 'collision') {
 const { check, na, tally } = mkCheck();
 const scratch = mkdtempSync(join(tmpdir(), 'ew-harness-test-'));
 try {
+  { // probe-harness proveOwned: only a responder echoing the nonce we gave our child is ours; anything else is refused before a probe judges it
+    const { proveOwned } = await import('../harness/probe-harness.mjs');
+    const serve = (version: Record<string, unknown>) => Bun.serve({ port: 0, hostname: '127.0.0.1', fetch: (req) => new URL(req.url).pathname === '/version' ? Response.json(version) : new Response('Unsupported method', { status: 501 }) });
+    const ours = serve({ version: 'ours', nonce: 'the-nonce-we-gave' }), impostor = serve({ version: 'impostor', nonce: 'not-ours' }), stale = serve({ version: 'stale' });
+    const at = (s: { port: number }) => `http://127.0.0.1:${s.port}`;
+    const v = { ours: await proveOwned(at(ours), 'the-nonce-we-gave', { attempts: 3 }), wrong: await proveOwned(at(impostor), 'the-nonce-we-gave', { attempts: 3 }),
+      stale: await proveOwned(at(stale), 'any', { attempts: 3 }), dead: await proveOwned(at(ours), 'the-nonce-we-gave', { attempts: 3, alive: () => 'our child exited (1)' }) };
+    ours.stop(true); impostor.stop(true); stale.stop(true);
+    check('proveOwned accepts a server that sends back our own nonce.', v.ours.ours === true, JSON.stringify(v.ours));
+    check('proveOwned refuses a server that answers with a different nonce.', v.wrong.ours === false && /wrong nonce/.test(v.wrong.reason), JSON.stringify(v.wrong));
+    check('proveOwned refuses a server whose answer has no nonce field, because that is an old listener.', v.stale.ours === false && /no nonce field/.test(v.stale.reason), JSON.stringify(v.stale));
+    check('proveOwned refuses a child that has exited, even when some other server answers on its port.', v.dead.ours === false && v.dead.reason === 'our child exited (1)', JSON.stringify(v.dead));
+  }
   const preload = join(scratch, 'foreign.ts');
   writeFileSync(preload, `process.env.BENCH_NONCE = 'another-child';\n`);
   {
@@ -173,8 +186,7 @@ else { // a closed terminal (SIGHUP) takes a probe's owned world with it, as Ctr
 { // cdp-pw hands requestfinished/requestfailed the request object 'request' saw (playwright's identity), so a probe's
   // pending set empties and a failure names its URL (xr-lifecycle-probe's tracking)
   const { launchCdp } = await import('../harness/cdp-pw.mjs');
-  const dead = Bun.serve({ port: 0, fetch: () => new Response('') }); const deadPort = dead.port; dead.stop(true);
-  const srv = Bun.serve({ port: 0, fetch: (r) => new URL(r.url).pathname === '/' ? new Response(`<link rel="icon" href="data:,"><img src="/a.png"><script src="http://127.0.0.1:${deadPort}/gone.js"></script>`, { headers: { 'content-type': 'text/html' } }) : new Response('x') });
+  const srv = Bun.serve({ port: 0, fetch: (r) => new URL(r.url).pathname === '/' ? new Response(`<link rel="icon" href="data:,"><img src="/a.png"><script src="http://127.0.0.1:1/gone.js"></script>`, { headers: { 'content-type': 'text/html' } }) : new Response('x') });
   const b = await launchCdp(); const pending = new Set<any>(), failed: string[] = [], finished: string[] = [];
   try {
     const pg = await b.page();
@@ -204,6 +216,30 @@ else { // a closed terminal (SIGHUP) takes a probe's owned world with it, as Ctr
       try { await pg.waitForFunction(() => new Promise(() => {}), null, { timeout: 1500 }); } catch { threw = true; }
       const s = (performance.now() - t0) / 1000; return [threw && s < 15, { threw, s }]; });
   } finally { await b.close(); srv.stop(true); }
+}
+{ // cdp-pw's keys: macOS reads nativeVirtualKeyCode as a Mac key code, where the Windows VK codes cdp-pw has are other
+  // keys, and Chrome there floods the page with keydowns of a key never released (#359's xr-confirm: one KeyW typed
+  // "wwww…" into every later field, on macos-latest only). So no key event sends it: the builder row, the row on what a
+  // real press sent (page._sent, every Input.dispatchKeyEvent as sent: red if keyEvent builds its own params again), and
+  // the press row, which is the flood itself (red only where Chrome floods: macOS). Mutation: add the field in keyParams
+  const { launchCdp, keyParams } = await import('../harness/cdp-pw.mjs');
+  const W = { key: 'w', code: 'KeyW', vk: 87, text: 'w' };
+  const built = [keyParams('keyDown', W), keyParams('keyUp', W)];
+  check('cdp-pw: a key event carries no nativeVirtualKeyCode (a Windows VK on macOS is another key), and its code and Windows VK',
+    built.every((p: any) => !('nativeVirtualKeyCode' in p) && p.windowsVirtualKeyCode === 87 && p.code === 'KeyW'), JSON.stringify(built));
+  const b = await launchCdp(); let got: any = null, sent: any[] = [];
+  try {
+    const pg = await b.page();
+    await pg.evaluate(() => { document.body.innerHTML = '<input id="f">'; (globalThis as any).__downs = 0; addEventListener('keydown', () => { (globalThis as any).__downs++; }, true); document.getElementById('f')!.focus(); return true; });
+    pg._sent.length = 0;
+    await pg.keyboard.press('KeyW');
+    sent = [...pg._sent];
+    await pause('the row is that nothing more arrives: a flood is thousands of keydowns a second, so 750 ms after the keyup shows it', 750);
+    got = await pg.evaluate(() => ({ value: (document.getElementById('f') as HTMLInputElement).value, downs: (globalThis as any).__downs }));
+  } catch (e) { got = { threw: String(e) }; } finally { await b.close(); }
+  check('cdp-pw: a real press sends a keyDown and a keyUp, neither with nativeVirtualKeyCode',
+    sent.length === 2 && sent[0].type === 'keyDown' && sent[1].type === 'keyUp' && sent.every((p) => !('nativeVirtualKeyCode' in p)), JSON.stringify(sent));
+  check(`cdp-pw: one press of KeyW is one keydown and one "w" (${process.platform})`, got?.value === 'w' && got?.downs === 1, JSON.stringify(got));
 }
 { // playwright's slice the ungated probes stalled on (#333 backlog G6-003/004/005, G4-108/110): each row names the probe
   const { launchCdp } = await import('../harness/cdp-pw.mjs');

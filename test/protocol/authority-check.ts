@@ -1944,4 +1944,9 @@ if (runs("RP2")) { const R = (rate) => (actor, verb, args) => { clock.advance(10
   const ascii = R(P)("ann", "say", { text: "a".repeat(400) }); clock.advance(20000);
   const wide = R(P)("ann", "say", { text: "\u20ac".repeat(400) });
   ok(ascii === "ok" && wide === "rate", "RP2 a say's bytes are its UTF-8 bytes, as the log stores them: 400 three-byte characters are refused under a 1 KiB window where 400 ASCII fit", { ascii, wide }); }
+if (runs("RP3")) { const w = () => openWorld(root, "ratesum"); const P = { n: 60, says: 20, ms: 10000, bytes: 4096, anonBytes: 4096 };
+  clock.advance(100); request(w(), "ann", "create-world", { title: "ratesum" }); clock.advance(20000);
+  const ww = w(); ww.rate = P; const r = request(ww, "ann", "create", { id: "rs", model: "crate", components: { "t/note": "x".repeat(10000) } });
+  const kibs = [...(r.refused?.reason ?? "").matchAll(/(\d+) KiB/g)].map((m) => +m[1]);
+  ok(r.refused?.code === "rate" && Math.max(...kibs) > 4, "RP3 a request refused for the byte rate says what it would bring the window to, not only what came before it (which can be under the cap)", r.refused); }
 done();

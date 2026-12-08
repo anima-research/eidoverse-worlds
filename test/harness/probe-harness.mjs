@@ -1,35 +1,31 @@
 // probe-harness: the owned foundations every browser probe shares (#131).
 // 1. Browser: SFU_TEST_CHROME (main's probe override), else chrome.ts findChrome (CHROME, else playwright's managed build, else the OS's), driven over raw CDP by
 //    cdp-pw.mjs: the gate never runs playwright (chrome.ts cdpPage says why). Never a hardcoded Linux path.
-// 2. `ownedWorld()` spawns a child bound to a per-run nonce in scratch state and REFUSES to proceed unless the responder
+// 2. `ownedWorld()` (owned-world.mjs, re-exported here) spawns a child bound to a per-run nonce in scratch state and REFUSES to proceed unless the responder
 //    proves it is ours (as boot-check), never an ambient fixed port. A LIVE deployment is explicit: pass its origin,
 //    identity checks skipped.
 // 3. Every probe's page() from launchBrowser reads two env knobs (not only boot-check's): BOOT_CHECK_VIEWPORT=390x844 (any
 //    WxH; default 1280x720) and BOOT_CHECK_TOUCH=1 (touch emulation, so body gets class 'touch').
 import { launchCdp } from './cdp-pw.mjs';
-import { freePort } from './harness.ts';
 import { suite } from '../gate/suite.ts';
 import { until, tryUntil, pause } from '../gate/wait.ts';
-import { spawn, spawnSync } from 'node:child_process';
-import { mkdtempSync, rmSync, readFileSync, existsSync } from 'node:fs';
-import { tmpdir, constants as osConstants } from 'node:os';
+import { readFileSync, existsSync } from 'node:fs';
 import { join, extname } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { randomUUID } from 'node:crypto';
 
 // vrMicChoice: the pre-VR mic step (client/lib/xr/vrmic.js) would stop every visor-clicking probe, so pages from the
 // returned page() start as a browser that answered "not now" (browser.newContext() pages don't); test/client/vrmic-probe.mjs
 // passes null to drive it
 /** One Chromium (SFU_TEST_CHROME, else chrome.ts findChrome). `mic: true` adds the fake-media flags (and mic permission). */
-export async function launchBrowser({ mic = false, vrMicChoice = 'later', args: extra = [] } = {}) {
+export async function launchBrowser({ mic = false, vrMicChoice = 'later', args: extra = [], viewport: asked = null } = {}) {
   // no GPU watchdog: a software-rendered sky bake is a 4–7 s frame here, and the watchdog's kill loses every page's
   // WebGL context (gpulost.js then reloads the page mid-probe, 11-03)
   const args = ['--disable-gpu-watchdog', ...(mic ? ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream',
     '--autoplay-policy=no-user-gesture-required'] : []), ...extra];
   const b = await launchCdp({ args, ...(process.env.SFU_TEST_CHROME ? { exe: process.env.SFU_TEST_CHROME } : {}) });
-  // BOOT_CHECK_VIEWPORT=390x844 drives a probe at any viewport (default 1280x720, the authoring viewport)
+  // BOOT_CHECK_VIEWPORT=390x844 drives a probe at any viewport, over the probe's own `viewport` (default 1280x720, the authoring viewport)
   const vp = (process.env.BOOT_CHECK_VIEWPORT || '').match(/^(\d+)x(\d+)$/);
-  const viewport = vp ? { width: +vp[1], height: +vp[2] } : null;
+  const viewport = vp ? { width: +vp[1], height: +vp[2] } : asked;
   // touch is a precondition: the dock leaves the left edge only when body has class 'touch'. BOOT_CHECK_TOUCH=1 turns it on.
   const page = () => b.page({ viewport, touch: process.env.BOOT_CHECK_TOUCH === '1', permissions: mic ? ['microphone'] : [],
     initScripts: [
@@ -39,88 +35,12 @@ export async function launchBrowser({ mic = false, vrMicChoice = 'later', args: 
   return { browser: b, page, close: () => b.close() };
 }
 
-/** Spawn a world server this run OWNS, prove it's ours, return origin + teardown. `live: "http://host:port"` probes a
- *  deployment instead (identity unchecked). */
-const LIVE_CHILDREN = new Set(), scratchOf = new Map();
-let signalsArmed = false;
-function armSignals() {
-  if (signalsArmed) return; signalsArmed = true;
-  const onSignal = (sig) => {
-    for (const c of LIVE_CHILDREN) { try { c.kill('SIGKILL'); } catch { /* gone */ } try { rmSync(scratchOf.get(c), { recursive: true, force: true }); } catch {} }
-    process.exit(128 + (osConstants.signals[sig] ?? 15));   // the shell's code for that signal: 130, 143, 129
-  };
-  // SIGHUP: a closed terminal (or console window on Windows) ends the probe as Ctrl-C does
-  process.once('SIGINT', onSignal); process.once('SIGTERM', onSignal); process.once('SIGHUP', onSignal);
-  // an UNCAUGHT throw skips the signal handlers: the same sweep here, so every probe is covered with or without try/finally
-  const onThrow = (err) => {
-    for (const c of LIVE_CHILDREN) { try { c.kill('SIGKILL'); } catch { /* gone */ } try { rmSync(scratchOf.get(c), { recursive: true, force: true }); } catch {} }
-    console.error(err?.stack ?? String(err));
-    process.exit(1);
-  };
-  process.once('uncaughtException', onThrow); process.once('unhandledRejection', onThrow);
-}
-
-// `worlds`: founded in the scratch WORLDS_DIR before boot. The server never founds on join (a name with no world is
-// refused), so a page reaching ?world=<name> needs it founded; staging and commons always are. `owner` founds them.
-export async function ownedWorld({ live = null, key = process.env.JOIN_KEY || 'dev', env: extraEnv = {}, worlds = [], owner = 'owner' } = {}) {
-  if (live) return { origin: live, key, owned: false, close: async () => {} };
-  const PORT = freePort(8981);   // the nonce echo is what rejects another run's server
-  const scratch = mkdtempSync(join(tmpdir(), 'probe-'));
-  const NONCE = randomUUID();
-  // process.execPath only works under bun (node can't run TS): an absolute bun serves both; BUN_PATH overrides
-  const BUN = process.execPath.includes('bun') ? process.execPath
-    : (process.env.BUN_PATH || 'bun');
-  for (const name of new Set(['staging', 'commons', ...worlds])) {
-    const r = spawnSync(BUN, ['tools/world.ts', 'found', name, '--owner', owner], { env: { ...process.env, WORLDS_DIR: scratch, BUN_RUNTIME_TRANSPILER_CACHE_PATH: '0' }, encoding: 'utf8' });
-    if (r.status !== 0) { try { rmSync(scratch, { recursive: true, force: true }); } catch {} throw new Error(`ownedWorld: founding "${name}" failed: ${r.stdout}${r.stderr}`); }
-  }
-  const srv = spawn(BUN, ['server/server.ts'], {
-    // SKIP_OPT_SWEEP by default: a probe server shares the checkout's OPT_DIR (assets/opt), and its boot sweeps would
-    // build variants INTO the directory a live world serves from. A probe that wants the sweep passes it in env.
-    env: { ...process.env, SKIP_OPT_SWEEP: '1', PORT: String(PORT), JOIN_TOKEN: key, WORLDS_DIR: scratch,
-           EIDO_BOOT_NONCE: NONCE, ...extraEnv },
-    stdio: ['ignore', 'ignore', 'ignore'],
-  });
-  const origin = `http://127.0.0.1:${PORT}`;
-  // identity is the nonce echo ONLY (/version echoes EIDO_BOOT_NONCE): a responder without it fails at once. Every live
-  // child dies with us on SIGINT, SIGTERM or an uncaught throw, even mid-poll (one handler over a module-level set).
-  LIVE_CHILDREN.add(srv); scratchOf.set(srv, scratch); armSignals();
-  const verdict = await proveOwned(origin, NONCE, { alive: () => (srv.exitCode === null ? true : `exited ${srv.exitCode}`) });
-  const ours = verdict.ours, reason = verdict.reason;
-  const close = async () => {
-    LIVE_CHILDREN.delete(srv); scratchOf.delete(srv);
-    try { srv.kill('SIGTERM'); } catch { /* gone */ }
-    await new Promise((r) => { const t = setTimeout(() => { try { srv.kill('SIGKILL'); } catch {} r(); }, 3000);
-      srv.once('exit', () => { clearTimeout(t); r(); }); });
-    try { rmSync(scratch, { recursive: true, force: true }); } catch { /* best effort */ }
-  };
-  if (!ours) { await close(); throw new Error(`owned world never came up as OURS (${reason})`); }
-  return { origin, key, owned: true, close };
-}
-
-/** The identity check alone, so a test can show the NEGATIVE (a responder without our nonce is refused). Polls
- *  `origin`/version up to `attempts` times, 250ms apart; `alive()` is true while the awaited thing could still come
- *  up, else a reason string. Resolves { ours, reason }. */
-export async function proveOwned(origin, nonce, { attempts = 60, alive = () => true } = {}) {
-  let ours = false, reason = 'never answered';
-  await tryUntil('the server proves it is ours', async () => {
-    const a = alive();
-    if (a !== true) { reason = String(a); return true; }
-    try {
-      const v = await (await fetch(`${origin}/version`, { signal: AbortSignal.timeout(1000) })).json();
-      if (v.nonce === undefined) { reason = 'responder has no nonce field (stale pre-nonce listener)'; return true; }
-      ours = v.nonce === nonce;
-      if (!ours) reason = 'wrong nonce (not our child)';
-      return true;
-    } catch { return false; /* not up yet */ }
-  }, { ms: attempts * 250, step: 250 });
-  return { ours, reason };
-}
+export { ownedWorld, proveOwned } from './owned-world.mjs';
 
 /** Uniform pass/fail counting with a nonzero exit: a probe that can't fail is a console.log, not a receipt. */
 export function checker() {
   const S = suite('probe');
-  return { check: (name, ok, extra = '') => S.check(name, ok, extra), done: () => S.done() };
+  return { check: (name, ok, extra = '') => S.check(name, ok, extra), na: (name, why) => S.na(name, why), done: (note = '') => S.done(note) };
 }
 
 /** Resolves once the page is in the world: the client's own `net.joined` (set on the snapshot, client/lib/net.js
@@ -174,7 +94,46 @@ export const drawn = (pg, n) => pg.evaluate((k) => new Promise((res, rej) => {
 
 /** The visor the product shows (#xrbtn displayed). `me`: also wait for a joined avatar. */
 export async function visorShown(pg, { timeout = 90000, me = false } = {}) {
-  await pg.waitForFunction((m) => { const b = document.querySelector('#xrbtn'); return !!b && getComputedStyle(b).display !== 'none' && (!m || !!globalThis.EW?.me?.()); }, me, { timeout });
+  const errs = [], onErr = (e) => errs.push(String(e?.message ?? e).slice(0, 300));
+  pg.on?.('pageerror', onErr);
+  try {
+    let v; const t0 = Date.now();
+    try {
+      // 'nullctx': core.js's forced-WebGL request (xrCompatible) came back null (__xrCtx). Failing on it at once is deliberate:
+      // three then asks for a plain context in renderer.init(), and a host where only the XR-compatible request fails would
+      // boot without the context an XR entry needs, so a probe of the XR path is red there either way, and now says why
+      v = await (await pg.waitForFunction((m) => { const x = globalThis.__xrCtx; if (x && x.xrCompatible === null) return 'nullctx';
+        const b = document.querySelector('#xrbtn'); return !!b && getComputedStyle(b).display !== 'none' && (!m || !!globalThis.EW?.me?.()); }, me, { timeout })).jsonValue();
+    } catch (e) {
+      const m = String(e?.message ?? e), what = /never became true/.test(m) ? `#xrbtn never shown (gave up after ${Date.now() - t0} ms)` : `waiting for #xrbtn failed after ${Date.now() - t0} ms: ${m.slice(0, 200)}`;
+      throw new Error(`visorShown: ${what} — ${await pageState(pg, errs)}`);
+    }
+    if (v === 'nullctx') throw new Error(`visorShown: the page's WebGL 2 context is null (core.js's forced-WebGL request) — ${await pageState(pg, errs)}`);
+  } finally { pg.off?.('pageerror', onErr); }
+}
+
+/** What a page that never booted was doing: its address without the query (a live server's join key rides it), its backend, core.js's __xrCtx, the visor, a fresh canvas's WebGL 2 renderer,
+ *  IWER, navigator.xr's immersive-vr answer, the signed-in player, the splash and its page errors (capped at 5 s:
+ *  a page whose main thread is stuck can't answer, and that is said too). */
+async function pageState(pg, errs = []) {
+  let to; const s = await Promise.race([pg.evaluate(async () => {
+    let xr = null; try { xr = navigator.xr ? await Promise.race([navigator.xr.isSessionSupported('immersive-vr'), new Promise((r) => setTimeout(() => r('pending'), 2000))]) : 'no navigator.xr'; } catch (err) { xr = `threw ${err}`; }
+    let gl = null; try { const c = document.createElement('canvas').getContext('webgl2'); if (!c) gl = 'null context'; else { const dbg = c.getExtension('WEBGL_debug_renderer_info'); gl = (dbg ? c.getParameter(dbg.UNMASKED_RENDERER_WEBGL) : c.getParameter(c.RENDERER)) ?? 'webgl2'; } } catch (err) { gl = `threw ${err}`; }
+    return { url: location.origin + location.pathname, ready: document.readyState, backend: globalThis.EW?.renderer?.backend?.constructor?.name ?? null,
+      xrCtx: globalThis.__xrCtx ?? null, visor: (() => { const b = document.querySelector('#xrbtn'); return b ? getComputedStyle(b).display : 'absent'; })(),
+      gl, iwer: !!globalThis.__iwerDevice, xr, me: !!globalThis.EW?.me?.(), splash: document.querySelector('#splash, .splash')?.textContent?.trim().slice(0, 120) ?? null };
+  }).catch((e) => `evaluate failed: ${String(e).slice(0, 120)}`),
+    new Promise((res) => { to = setTimeout(() => res('the page did not answer in 5 s (main thread busy or stuck)'), 5000); })]).finally(() => clearTimeout(to));
+  return `${typeof s === 'string' ? s : JSON.stringify(s)}; page errors while waiting: ${errs.length ? errs.slice(0, 5).join(' | ') : 'none'}`;
+}
+
+/** null, or why this host can't give a page the context an ?xr=1 boot forces (core.js asks for WebGL 2 with
+ *  xrCompatible: true; backend_choice.js forces WebGL): asked the same way on a blank page. windows-latest's runner is
+ *  thought to be such a host (xr-debug-live-probe and htmlmesh-pick-probe: "no WebGL context through launchBrowser"). */
+export async function noWebGL2(page) {
+  const pg = await page();
+  try { return (await pg.evaluate(() => !!document.createElement('canvas').getContext('webgl2', { alpha: true, depth: true, stencil: false, xrCompatible: true }))) ? null : "a blank page's getContext('webgl2', { xrCompatible: true }) is null on this host"; }
+  finally { try { await pg.close(); } catch {} }
 }
 
 /** Click the real visor and wait until three presents. The page must be an XR boot (`&xr=1`): on a host with WebGPU the

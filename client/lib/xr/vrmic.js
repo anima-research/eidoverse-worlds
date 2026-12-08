@@ -43,9 +43,13 @@ export async function vrMicPreflight(proceed) {
   if (cardOpen) return 'asked';
   if (preflighting) return 'busy';
   preflighting = true;
-  let state;
-  try { state = await micPermissionState(); } finally { preflighting = false; }
-  const d = preVrStep({ state, remembered: remembered(), pending: pending() });
+  let state, micOn;
+  try {
+    state = await micPermissionState();
+    micOn = await import('../audio/micstate.js').then((M) => M.micOn(), () => false);
+  } finally { preflighting = false; }
+  const d = preVrStep({ state, remembered: remembered(), pending: pending(), micOn });
+  if (micOn && pending()) setPending(false);
   globalThis.__vrmic = { ...(globalThis.__vrmic ?? {}), lastPre: { state, ...d } };
   if (d.step === 'straight') {
     if (d.hint === 'denied' && !deniedHinted) {

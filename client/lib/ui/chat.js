@@ -102,7 +102,7 @@ function trimLog() {
     for (const seq of seqsOf(row)) {
       renderedSeqs.delete(seq);
       if (seq > trimmedThrough) trimmedThrough = seq;
-      const passed = pageCursor === null ? noMoreHistory : seq >= pageCursor;
+      const passed = pageCursor === null ? noMoreHistory : seq >= pageCursor;   // null + ended: only after /clear took the end marker (G4-049)
       if (passed) restartWalk(null);
     }
     row.remove();
@@ -201,6 +201,7 @@ export function noteHistoryContext({ total = null, shown = 0, spanMs = null } = 
 async function loadOlder() {
   if (loadingOlder || noMoreHistory || !logEl) return;
   loadingOlder = true;
+  let floored = false;
   const marker = document.createElement('div');
   marker.className = 'line sys';
   marker.textContent = '… loading earlier messages';
@@ -216,7 +217,7 @@ async function loadOlder() {
       const entries = r.entries ?? [];
       if (pageCursor === from) {
         if (entries.length) pageCursor = typeof r.oldestSeq === 'number' ? r.oldestSeq : entries[0].seq;
-        if (!entries.length || !r.hasMore) noMoreHistory = true;
+        if (!entries.length || !r.hasMore) { noMoreHistory = true; floored = r.floored === true; }
       }
       marker.remove();
       added = insertPage(entries);
@@ -226,7 +227,7 @@ async function loadOlder() {
     if (noMoreHistory) {
       endMarker = document.createElement('div');
       endMarker.className = 'line sys';
-      endMarker.textContent = '— the beginning of this world —';
+      endMarker.textContent = floored ? '— this is where you arrived. Earlier speech isn\'t shown. —' : '— the beginning of this world —';
       logEl.prepend(endMarker);
     }
   } catch {
@@ -255,7 +256,7 @@ export function logChat(who, text, kind = '', meta = {}) {
       }
       const wasAtBottom = logEl.scrollHeight - logEl.scrollTop - logEl.clientHeight < 48;
       body.append(' ', renderBody(text, namesForHighlight()));
-      lastAt = Date.now();
+      lastAt = meta.ts ?? Date.now();   // the server ts, as buildLine compares (G2-043)
       const newlyPinged =
         lastLineEl.dataset.kind !== 'mention' && mentionsMe(text);
       if (newlyPinged) { lastLineEl.classList.add('ping'); lastLineEl.dataset.kind = 'mention'; }

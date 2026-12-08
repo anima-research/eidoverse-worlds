@@ -8,7 +8,7 @@ import { evalLookAt } from '../../../shared/lookat.js';
 
 const live = new Map();
 export const _lookats = live;
-const _p = new THREE.Vector3(), _t = new THREE.Vector3(), _fq = new THREE.Quaternion(), _eye = new THREE.Vector3();
+const _p = new THREE.Vector3(), _t = new THREE.Vector3(), _fq = new THREE.Quaternion(), _eye = new THREE.Vector3(), _hd = new THREE.Vector3();
 let last = performance.now();
 
 function targetOf(la, from) {
@@ -19,7 +19,8 @@ function targetOf(la, from) {
     const consider = (p) => { const d = Math.hypot(p[0] - from[0], p[1] - from[1], p[2] - from[2]); if (d <= bd) { bd = d; best = p; } };
     if (T === '@nearest' || T === identityOf(CONFIG.name)) consider(camera.getWorldPosition(_t).toArray());
     for (const [rid, r] of remotes) { if (!r.avatar?.root) continue; if (T !== '@nearest' && identityOf(rid) !== T) continue;
-      const p = r.avatar.root.position; consider([p.x, p.y + 1.5, p.z]); }
+      const h = r.avatar.headWorldPosition?.(_hd), p = r.avatar.root.position;
+      consider(h ? h.toArray() : [p.x, p.y + 1.5, p.z]); }
     return best;
   }
   const o = entities.get(dec(T) ?? T); if (!o) return null;

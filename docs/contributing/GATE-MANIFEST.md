@@ -86,7 +86,7 @@ as its own process group, with this environment:
 |---|---|---|
 | `HOME` | `<suite dir>/home` (empty) | nothing in `~` is read: no playwright cache, no `~/eido`, no dotfiles |
 | `TMPDIR`, `PROTOCOL_SCRATCH` | `<suite dir>` | every `mkdtemp`, scratch world, sandbox FIFO and Chromium profile lands here |
-| `EIDOVERSE_DIR` | `<suite dir>/library` (empty) for core and main; **the browser lane requires it** | the asset library is a separate public repo, `SkyeShark/eidoverse-video`, pinned at `9acc1528b2febac11338107645ef500a95985ca5`. Set `EIDOVERSE_DIR` to a checkout of it; without one the gate fails before any suite runs, naming the clone command. Only browser suites, `knockdown` (its ragdoll needs a real rig), `body-runtime` and `scale` (I4 walks two of its GLBs) see it, read-only (run.ts `READS_LIBRARY`), and those three need it set too |
+| `EIDOVERSE_DIR` | `<suite dir>/library` (empty) for core and main; **the browser lane requires it** | the asset library is a separate public repo, `SkyeShark/eidoverse-video`, pinned at `9acc1528b2febac11338107645ef500a95985ca5`. Set `EIDOVERSE_DIR` to a checkout of it; without one the gate fails before any suite runs, naming the clone command. Only browser suites, `knockdown` (its ragdoll needs a real rig), `body-runtime`, `scale` (I4 walks two of its GLBs), `poseclip-parity` (two of its bodies and its posture clips), `held-pose-parity` and `body-state-rigs` (its avatars), `modclose-support` (support boxes from its GLBs) and `seat-lifecycle` (two avatars and the sitting clip) see it, read-only (run.ts `READS_LIBRARY`), and those eight need it set too |
 | `OPT_DIR`, `WORLDS_DIR`, `PATCH_DIR` | `<suite dir>/{opt,worlds,patched}`; `opt` is seeded with the files git tracks under `test/fixtures/props/` (today `ball.glb`, served as `props/ball.glb`) | nothing writes into the checkout's `assets/opt`, `worlds/` or `patched/`; no host cache is visible, but the repo's own committed fixtures are |
 | `PATH` | the gate's bun directory, then the host's PATH | a nested `bun` is the declared bun |
 | `BUN_RUNTIME_TRANSPILER_CACHE_PATH` | `0` | a cached transpile once hid a stale module |
@@ -158,7 +158,7 @@ On a host with its own guards (a flock that keeps headless Chromes one at a time
 ## Operating systems and receipts
 
 The gate is meant to run the same on **Linux, macOS and Windows**. A suite's leftover processes are found and killed per
-OS (`server/procgroup.ts`: `/proc` on Linux, `ps` on macOS, the process tree on Windows), and PATH is searched
+OS (`server/procgroup.ts`: `/proc` on Linux, `ps` on macOS, the suite's job object on Windows), and PATH is searched
 with the OS's own separator. The script sandbox tells a starved process from a stuck script with `/proc` CPU time on
 Linux and, where there is no `/proc`, by whether the process ever took the job (scripts-check I8 and I8n).
 
@@ -185,6 +185,9 @@ Don't edit it by hand.
 
 The expected times come from the reference host (WSL2, 16 threads, 7 GB, 2026-10-18), with one suite running at a
 time.
+
+A newly gated suite should take about 30–60 s at most; over that, fold it into an existing suite, slim it, or cut what
+doesn't pay for its time (nissa, 2026-12-02).
 
 <!-- BEGIN GENERATED: bun test/gate/run.ts --manifest -->
 | suite | lane | file | needs | expected | timeout |
@@ -227,7 +230,7 @@ time.
 | fetchbytes | main | `test/client/fetchbytes-test.mjs` | bun | 0.5 s | 180 s |
 | vrm-license | main | `test/client/vrm-license-test.mjs` | bun | 0.5 s | 180 s |
 | variant-status | main | `test/server/variant-status-test.ts` | bun | 0.2 s | 180 s |
-| optimize-pump | main | `test/server/optimize-pump-test.ts` | bun | 1 s | 180 s |
+| optimize-pump | main | `test/server/optimize-pump-test.ts` | bun | 11.5 s | 180 s |
 | rebuild | main | `test/server/rebuild-test.ts` | bun | 1 s | 180 s |
 | ktx2-tf-purge | main | `test/server/ktx2-tf-purge-test.ts` | bun | 0.3 s | 180 s |
 | image-lie | main | `test/server/image-lie-test.ts` | bun | 0.2 s | 180 s |
@@ -249,7 +252,6 @@ time.
 | zone-water | main | `test/protocol/zone-water-check.ts` | bun | 0.6 s | 180 s |
 | water-lifecycle | main | `test/mcpl/water-lifecycle-test.ts` | bun | 1.8 s | 180 s |
 | waterkind | main | `test/shared/waterkind-test.ts` | bun | 0.5 s | 180 s |
-| underwater-presence | main | `test/server/underwater-presence-test.ts` | bun | 0.2 s | 180 s |
 | buoyancy | main | `test/shared/buoyancy-test.ts` | bun | 0.2 s | 180 s |
 | climb-env | main | `test/protocol/climb-env-check.ts` | bun | 0.5 s | 180 s |
 | drive | main | `test/protocol/drive-check.ts` | bun | 0.6 s | 180 s |
@@ -266,11 +268,13 @@ time.
 | reach | main | `test/shared/reach-test.ts` | bun | 0.2 s | 180 s |
 | text | main | `test/shared/text-test.ts` | bun | ? | 300 s |
 | posture-tiles | main | `test/client/posture-tiles-test.ts` | bun | 0.5 s | 180 s |
-| poseclip-parity | main | `test/mcpl/poseclip-parity-test.ts` | bun | 0.2 s | 180 s |
+| poseclip-parity | main | `test/mcpl/poseclip-parity-test.ts` | EIDOVERSE_DIR | 0.2 s | 180 s |
+| held-pose-parity | main | `test/client/held-pose-parity-test.ts` | EIDOVERSE_DIR | 3 s | 180 s |
 | pose-handler | main | `test/server/pose-handler-test.ts` | bun | 0.2 s | 180 s |
 | plateanchor | main | `test/client/plateanchor-test.ts` | bun | 0.3 s | 180 s |
 | flight | main | `test/client/flight-test.ts` | bun | 0.5 s | 180 s |
 | firstperson-plate | main | `test/client/firstperson-plate-test.ts` | bun | 0.5 s | 180 s |
+| typing-pill | main | `test/client/typing-pill-test.ts` | bun | 0.4 s | 180 s |
 | bodyscale | main | `test/client/bodyscale-test.ts` | bun | 0.7 s | 180 s |
 | worn-name | main | `test/client/worn-name-test.mjs` | bun | 0.1 s | 180 s |
 | avatar-perf | main | `test/server/avatar-perf-test.ts` | bun | 0.5 s | 180 s |
@@ -288,13 +292,16 @@ time.
 | collider-off-bodies | main | `test/client/collider-off-bodies-test.ts` | bun | 2 s | 180 s |
 | agent-ground-anchor | main | `test/mcpl/agent-ground-anchor-test.ts` | bun | ? | 300 s |
 | support-swap | main | `test/mcpl/support-swap-test.ts` | bun | ? | 300 s |
-| knockdown | main | `test/server/knockdown-test.ts` | bun | ? | 300 s |
+| knockdown | main | `test/server/knockdown-test.ts` | EIDOVERSE_DIR | ? | 300 s |
 | sockets | main | `test/shared/sockets-test.ts` | bun | ? | 300 s |
 | seats-store | main | `test/server/seats-store-test.ts` | bun | 0.9 s | 180 s |
 | seatcore | main | `test/client/seatcore-test.ts` | bun | 0.3 s | 180 s |
 | seatlab-measure | main | `test/client/seatlab-measure-test.ts` | bun | 1 s | 180 s |
 | msgrate | main | `test/server/msgrate-test.ts` | bun | 2.8 s | 180 s |
 | upload-cap | main | `test/server/upload-cap-test.ts` | bun | 0.6 s | 180 s |
+| request-body-cap | main | `test/server/request-body-cap-test.ts` | bun | 1.2 s | 180 s |
+| image-upload | main | `test/client/image-upload-test.ts` | bun | 2 s | 180 s |
+| audio-upload | main | `test/client/audio-upload-test.ts` | bun | 2 s | 180 s |
 | clientlog | main | `test/server/clientlog-test.ts` | bun | 3.5 s | 180 s |
 | shape-render | main | `test/shared/shape-render-test.ts` | bun | ? | 300 s |
 | originof | main | `test/client/originof-test.ts` | bun | ? | 300 s |
@@ -322,6 +329,7 @@ time.
 | editor-range | main | `test/shared/editor-range-test.ts` | bun | 0.3 s | 180 s |
 | editschema | main | `test/shared/editschema-test.ts` | bun | 0.5 s | 180 s |
 | worldentity | main | `test/shared/worldentity-test.ts` | bun | 1.4 s | 180 s |
+| edit-tabs | main | `test/client/edit-tabs-test.ts` | bun | 0.1 s | 180 s |
 | layers | main | `test/shared/layers-test.ts` | bun | 0.2 s | 180 s |
 | selection | main | `test/client/selection-test.ts` | bun | 0.2 s | 180 s |
 | parts | main | `test/client/parts-test.ts` | bun | 0.2 s | 180 s |
@@ -348,8 +356,10 @@ time.
 | debug-tabs | main | `test/client/debug-tabs-test.ts` | bun | 0.3 s | 180 s |
 | governor-xr | main | `test/client/governor-xr-test.ts` | bun | 0.2 s | 180 s |
 | xr-entry-effects | main | `test/client/xr-entry-effects-test.mjs` | bun | 0.2 s | 180 s |
+| xr-ring-repaint | main | `test/client/xr-ring-repaint-test.mjs` | bun | ? | 300 s |
 | xr-session-lifecycle | main | `test/client/xr-session-lifecycle-test.mjs` | bun | 0.2 s | 180 s |
 | xrpanels | main | `test/client/xrpanels-test.ts` | bun | 0.3 s | 180 s |
+| xrpanels-contract | main | `test/client/xrpanels-contract-test.ts` | bun | 0.5 s | 180 s |
 | xrpass | main | `test/client/xrpass-test.mjs` | bun | 0.3 s | 180 s |
 | xrpixelratio | main | `test/client/xrpixelratio-test.mjs` | bun | 0.2 s | 180 s |
 | xrpointer | main | `test/client/xrpointer-test.mjs` | bun | 0.2 s | 180 s |
@@ -427,12 +437,13 @@ time.
 | consent-client | main | `test/client/consent-client-test.ts` | bun | 0.2 s | 180 s |
 | media-trust-tabs | main | `test/client/media-trust-tabs-test.ts` | bun | 0.1 s | 180 s |
 | confirmcenter | main | `test/client/confirmcenter-test.ts` | bun | 0.5 s | 180 s |
+| voiceconsent | main | `test/client/voiceconsent-test.mjs` | bun | 0.3 s | 180 s |
 | rolespanels-access | main | `test/client/rolespanels-access-test.ts` | bun | ? | 300 s |
 | groundpanel | main | `test/client/groundpanel-test.ts` | bun | ? | 300 s |
 | editquad | main | `test/client/editquad-test.ts` | bun | ? | 300 s |
 | windows-guard | main | `test/client/windows-guard-test.ts` | bun | 0.5 s | 180 s |
 | history-rows | main | `test/protocol/history-rows-check.ts` | bun | 0.6 s | 180 s |
-| scale | main | `test/protocol/scale-check.ts` | bun | 125 s | 625 s |
+| scale | main | `test/protocol/scale-check.ts` | EIDOVERSE_DIR | 125 s | 625 s |
 | roles | main | `test/protocol/roles-check.ts` | bun | 3.1 s | 180 s |
 | batch2 | main | `test/protocol/batch2-check.ts` | bun | 1.9 s | 180 s |
 | describe-particles | main | `test/protocol/describe-particles-check.ts` | bun | 1.1 s | 180 s |
@@ -456,8 +467,10 @@ time.
 | sky-bakelock | main | `test/client/sky-bakelock-test.mjs` | bun | 0.3 s | 180 s |
 | sky-env-upright | main | `test/client/sky-env-upright-test.mjs` | bun | ? | 300 s |
 | sky-swapchain | main | `test/client/sky-swapchain-test.mjs` | bun | 0.3 s | 180 s |
-| sky-lifecycle | main | `test/client/sky-lifecycle-test.mjs` | bun | 5.2 s | 180 s |
+| sky-lifecycle | main | `test/client/sky-lifecycle-test.mjs` | bun | 0.2 s | 180 s |
 | sky-degrade | main | `test/client/sky-degrade-test.mjs` | bun | ? | 300 s |
+| sky-domes | main | `test/client/sky-domes-test.mjs` | bun | 0.1 s | 180 s |
+| sky-bands | main | `test/client/sky-bands-test.mjs` | bun | 0 s | 180 s |
 | forecast | main | `test/client/forecast-test.ts` | bun | 0.2 s | 180 s |
 | physics-off | main | `test/client/physics-off-test.ts` | bun | ? | 300 s |
 | predict-pending | main | `test/client/predict-pending-test.ts` | bun | 0.5 s | 180 s |
@@ -477,6 +490,7 @@ time.
 | agent-reads | main | `test/mcpl/agent-reads-test.ts` | bun | ? | 300 s |
 | route-shape | main | `test/shared/route-shape-test.ts` | bun | 1.2 s | 180 s |
 | door-unit | main | `test/mcpl/door-unit-test.ts` | bun | ? | 300 s |
+| prelude-close | main | `test/mcpl/prelude-close-test.ts` | bun | ? | 300 s |
 | manifest | main | `test/mcpl/manifest-test.ts` | bun | 0.2 s | 180 s |
 | token-registry | main | `test/mcpl/token-registry-test.ts` | bun | 0.2 s | 180 s |
 | door-media-whitelist | main | `test/mcpl/door-media-whitelist-test.mjs` | bun | 0.2 s | 180 s |
@@ -487,10 +501,13 @@ time.
 | headless-core | main | `test/mcpl/headless-core-test.ts` | bun | ? | 300 s |
 | effective | main | `test/mcpl/effective-test.ts` | bun | ? | 300 s |
 | stretched-support | main | `test/mcpl/stretched-support-test.ts` | bun | ? | 300 s |
+| uneven-support | main | `test/client/uneven-support-test.ts` | bun | ? | 300 s |
 | stretched-places | main | `test/mcpl/stretched-places-test.ts` | bun | ? | 300 s |
 | door-body | main | `test/mcpl/door-body-test.ts` | bun | ? | 300 s |
 | body-state | main | `test/mcpl/body-state-test.ts` | bun | 8 s | 180 s |
-| body-runtime | main | `test/client/body-runtime-test.ts` | bun | 0.5 s | 180 s |
+| body-state-rigs | main | `test/mcpl/body-state-rigs-test.ts` | EIDOVERSE_DIR | 1 s | 180 s |
+| modclose-support | main | `test/mcpl/modclose-support-test.ts` | EIDOVERSE_DIR | 3 s | 180 s |
+| body-runtime | main | `test/client/body-runtime-test.ts` | EIDOVERSE_DIR | 0.5 s | 180 s |
 | glb2vrm | main | `test/shared/glb2vrm-test.ts` | bun | 1 s | 180 s |
 | import-tripo-avatar | main | `test/shared/import-tripo-avatar-test.ts` | bun | ? | 300 s |
 | vrmheight | main | `test/server/vrmheight-test.ts` | bun | 0.6 s | 180 s |
@@ -534,6 +551,7 @@ time.
 | anim-backpressure | main | `test/server/anim-backpressure-test.ts` | bun | 0.3 s | 180 s |
 | anim-wire | main | `test/mcpl/anim-wire-test.ts` | bun | 6 s | 180 s |
 | panels | main | `test/client/panels-test.ts` | bun | 1 s | 180 s |
+| panels-history | main | `test/client/panels-history-test.ts` | bun | ? | 300 s |
 | panels-schema | main | `test/client/panels-schema-test.ts` | bun | 0.3 s | 180 s |
 | dock | main | `test/client/dock-test.ts` | bun | 2.5 s | 180 s |
 | perfscope | main | `test/client/perfscope-test.ts` | bun | 0.5 s | 180 s |
@@ -558,9 +576,11 @@ time.
 | relay-decision | main | `test/server/relay-decision-test.ts` | bun | 0.2 s | 180 s |
 | sfu-mic-intent-race | main | `test/client/sfu-mic-intent-race-test.mjs` | bun | 0.3 s | 180 s |
 | voicesfu-devtrack | main | `test/client/voicesfu-devtrack-test.mjs` | bun | 0.3 s | 180 s |
+| voicesfu-recovery | main | `test/client/voicesfu-recovery-test.mjs` | bun | 0.3 s | 180 s |
 | sfu-mic-gated | main | `test/client/sfu-mic-gated-test.mjs` | bun | 0.3 s | 180 s |
 | mic-ptt | main | `test/client/mic-ptt-test.mjs` | bun | 7.2 s | 180 s |
 | micgate-onset | main | `test/client/micgate-onset-test.mjs` | bun | 0.1 s | 180 s |
+| mic-gate-envelope | main | `test/client/mic-gate-envelope-test.mjs` | bun | ? | 300 s |
 | mictoggle-glyph | main | `test/client/mictoggle-glyph-test.mjs` | bun | 6.4 s | 180 s |
 | mic-meter-gate | main | `test/client/mic-meter-gate-test.mjs` | bun | 1.6 s | 180 s |
 | mic-room-hears | main | `test/client/mic-room-hears-test.mjs` | bun | ? | 300 s |
@@ -571,6 +591,8 @@ time.
 | voicesource-real | main | `test/client/voicesource-real-test.mjs` | bun | 0.2 s | 180 s |
 | captions | main | `test/shared/captions-test.ts` | bun | 0.2 s | 180 s |
 | voicebot | main | `test/services/voicebot-test.ts` | bun | 3 s | 180 s |
+| captionbot | main | `test/services/captionbot-test.ts` | bun | 6 s | 180 s |
+| captionbot-cli | main | `test/services/captionbot-cli-test.ts` | bun | 25 s | 180 s |
 | tts-fault | main | `test/client/tts-fault-test.ts` | bun | 0.5 s | 180 s |
 | spoken-form | main | `test/client/spoken-form-test.mjs` | bun | 0.2 s | 180 s |
 | ttsrow | main | `test/client/ttsrow-test.mjs` | bun | 0.5 s | 180 s |
@@ -582,6 +604,7 @@ time.
 | lamp-slot-policy | main | `test/client/lamp-slot-policy-test.mjs` | bun | 0.5 s | 180 s |
 | lamp-skin | main | `test/client/lamp-skin-test.mjs` | bun | 0.3 s | 180 s |
 | transmission | main | `test/client/transmission-test.mjs` | bun | 0.5 s | 180 s |
+| avatar-lamp | main | `test/client/avatar-lamp-test.mjs` | bun | 0.3 s | 180 s |
 | body-shadow-gate | main | `test/client/body-shadow-gate-test.mjs` | bun | 0.3 s | 180 s |
 | frames-layout | main | `test/client/frames-layout-test.ts` | bun | 1 s | 180 s |
 | lantern | main | `test/client/lantern-test.ts` | bun | 1 s | 180 s |
@@ -620,6 +643,7 @@ time.
 | door-admit-revoke | main | `test/mcpl/door-admit-revoke-test.ts` | bun | ? | 300 s |
 | mutant-anchors | main | `test/gate/mutant-anchors-check.ts` | bun | ? | 300 s |
 | wp5-verdict | main | `test/water/wp5-verdict-test.ts` | bun | ? | 300 s |
+| render-real-verdict | main | `test/client/render-real-verdict-test.ts` | bun | 0.2 s | 180 s |
 | actionbar | main | `test/client/actionbar-test.ts` | bun | ? | 300 s |
 | aux-binding | main | `test/server/aux-binding-test.ts` | bun | ? | 300 s |
 | keepalive | main | `test/server/keepalive-test.ts` | bun | 15 s | 180 s |
@@ -647,8 +671,14 @@ time.
 | geom-retry | main | `test/mcpl/geom-retry-test.ts` | bun | ? | 300 s |
 | gz-stall | main | `test/server/gz-stall-test.ts` | bun | ? | 300 s |
 | gpu-noise | main | `test/harness/gpu-noise-test.ts` | bun | ? | 300 s |
+| xr-headset-entry | main | `test/client/xr-headset-entry-test.mjs` | bun | ? | 300 s |
+| store-variants | main | `test/server/store-variants-test.ts` | bun | 33 s | 180 s |
+| object-lod | main | `test/server/object-lod-test.ts` | bun | 55 s | 275 s |
+| seat-lifecycle | main | `test/server/seat-lifecycle-test.ts` | EIDOVERSE_DIR | 16 s | 180 s |
+| name-snowball | main | `test/client/name-snowball-test.ts` | bun | 0.3 s | 180 s |
 | level-dive | browser | `test/water/level-dive-check.ts` | Chromium | ? | 300 s |
 | water-cross | browser | `test/water/crossing-pipelines-check.ts` | Chromium | 60 s | 300 s |
+| render-real | browser | `test/client/render-real-check.ts` | Chromium | 60 s | 300 s |
 | browser | browser | `test/protocol/browser-check.ts` | Chromium | 1.5 s | 180 s |
 | client | browser | `test/protocol/client-check.ts` | Chromium | 60 s | 300 s |
 | refusedjoin | browser | `test/protocol/refusedjoin-check.ts` | Chromium | 150 s | 750 s |
@@ -666,7 +696,9 @@ time.
 | colour-picker | browser | `test/client/colour-picker-bench.ts` | Chromium | 8.1 s | 180 s |
 | vrmic-exec | browser | `test/client/vrmic-exec-test.mjs` | Chromium | 0.5 s | 180 s |
 | xr-nullfb | browser | `test/client/xr-nullfb-test.mjs` | Chromium | 0.3 s | 180 s |
+| xr-confirm | browser | `test/client/xr-confirm-probe.mjs` | Chromium | 25 s | 180 s |
 | point-shadow-leak | browser | `test/client/point-shadow-leak-test.mjs` | Chromium | ? | 300 s |
 | clone-discard | browser | `test/client/clone-discard-check.ts` | Chromium | ? | 300 s |
 | client-tools | browser | `test/harness/run-client.ts --import-only --skip-suites --strict-env` | Chromium | 202 s | 1010 s |
+| xr-headset-entry-probe | browser | `test/client/xr-headset-entry-probe.mjs` | Chromium | 20 s | 180 s |
 <!-- END GENERATED -->

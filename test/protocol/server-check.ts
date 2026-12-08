@@ -30,7 +30,7 @@ import { viewState } from "../../shared/protocol/view.js";
 import { enc } from "../../shared/protocol/names.js";
 import { worldPose } from "../../shared/hierarchy.js";
 import { idAliases } from "../harness/idalias.ts";
-import { startServer as startServerIn } from "../harness/harness.ts";
+import { scratchState, startServer as startServerIn } from "../harness/harness.ts";
 import { shellWord } from "../../server/oldworlds.ts";
 import { suite } from "../gate/suite.ts";
 import { helloOf } from "../../shared/protocol/hello.js";
@@ -120,7 +120,7 @@ const W4 = path.join(root, "w4"), OPT = path.join(root, "opt");
 fs.mkdirSync(W4, { recursive: true });
 await writeBoxGlb(path.join(OPT, "test/table.glb"), [1.2, 0.75, 0.8]);
 await writeBoxGlb(path.join(OPT, "test/cup.glb"), [0.1, 0.12, 0.1]);
-const tool = (args: string[], worlds = W4) => { at(`tool ${args.join(" ")}: started`); const t0 = performance.now(), r = Bun.spawnSync(["bun", "tools/world.ts", ...args], { cwd: ENGINE, env: { ...process.env, TRUST_NAMES: "1", WORLDS_DIR: worlds, OPT_DIR: OPT, BUN_RUNTIME_TRANSPILER_CACHE_PATH: "0" } });
+const tool = (args: string[], worlds = W4) => { at(`tool ${args.join(" ")}: started`); const t0 = performance.now(), r = Bun.spawnSync(["bun", "tools/world.ts", ...args], { cwd: ENGINE, env: { ...process.env, TRUST_NAMES: "1", WORLDS_DIR: worlds, ...scratchState(OPT), BUN_RUNTIME_TRANSPILER_CACHE_PATH: "0" } });
   at(`tool ${args[0]}: exit ${r.exitCode ?? r.signalCode} in ${Math.round(performance.now() - t0)} ms`); return { code: r.exitCode, out: r.stdout.toString() + r.stderr.toString() }; };
 
 const f = tool(["found", "garden", "--owner", "Ann", "--title", "a test garden"]);
@@ -721,12 +721,14 @@ srv.proc.kill();
   const r = await client(srvB.port, "garden", "Ann", REPLICA);
   { const { got, last: p } = await all(r); const texts = got.map((e) => e.args?.text);
     ok(got.length === N0 + lines && texts.slice(N0).every((x, i) => x === `line ${i}`) && !p.hasMore,
-      "SH1 after a restart, an admin (the owner) paging back with history reaches every chat line ever said here, in order, and says when it's done", [got.length, N0 + lines, texts.slice(0, 3), p.hasMore]); }
+      "SH1 after a restart, an admin (the owner) paging back with history reaches every chat line ever said here, in order, and says when it's done", [got.length, N0 + lines, texts.slice(0, 3), p.hasMore]);
+    ok(p.floored === false, "SH1b …and the admin's last page says it has no floor: it is the log's beginning (G3-028)", p.floored); }
   ok(r.snapshot?.chat?.chatTotal === N0 + lines && JSON.stringify(r.snapshot?.chat?.recentChat) === "[]", "SH2 the owner's join: no line replayed, and chatTotal counts every line the master log holds (not the ones since load)", [r.snapshot?.chat?.chatTotal, N0 + lines, r.snapshot?.chat?.recentChat?.length]);
   const bob = await client(srvB.port, "garden", "Bob", REPLICA);
   ok(JSON.stringify(bob.snapshot?.chat?.recentChat) === "[]" && bob.snapshot?.chat?.chatTotal === 0, "SH3 a non-admin's join carries no say from before it arrived (no backscroll) and no count of them", [bob.snapshot?.chat?.recentChat?.length, bob.snapshot?.chat?.chatTotal]);
-  { const { got } = await all(bob); const unf = await pager(bob)(undefined, null);
-    ok(got.length === 0 && unf.entries.length === 0, "SH4 a non-admin's history page (filtered by say, or not) holds no line said before it arrived", [got.length, unf.entries.length, got.slice(0, 2)]); }
+  { const { got, last } = await all(bob); const unf = await pager(bob)(undefined, null);
+    ok(got.length === 0 && unf.entries.length === 0, "SH4 a non-admin's history page (filtered by say, or not) holds no line said before it arrived", [got.length, unf.entries.length, got.slice(0, 2)]);
+    ok(last.floored === true && !last.hasMore, "SH4b …and its last page is marked floored: the walk stopped at its arrival, not at the log's beginning (G3-028)", [last.floored, last.hasMore]); }
   { const hb = await bob.req("history", { verbs: ["say"], limit: 200 }); const ha = await r.req("history", { verbs: ["say"], limit: 200 });
     const hbAll = await bob.req("history", { limit: 200 });
     ok(hb.ok && (hb.entries ?? []).length === 0 && !(hbAll.entries ?? []).some((e: any) => e.kind === "say") && (ha.entries ?? []).filter((e: any) => e.kind === "say").length === Math.min(200, N0 + lines),
@@ -736,6 +738,14 @@ srv.proc.kill();
   { const { got } = await all(bob); const hb = await bob.req("history", { verbs: ["say"] });
     ok(!!heardLive && got.map((e) => e.args?.text).join("|") === "after bob came" && (hb.entries ?? []).map((e: any) => e.body?.text).join("|") === "after bob came",
       "SH6 what was said while Bob was present reaches him live and reads back in his history (both routes), and nothing older", [got.map((e) => e.args?.text), (hb.entries ?? []).map((e: any) => e.body?.text)]); }
+  ok((await r.req("say", { text: "and again" })).ok, "SH7 (Ann speaks a second time)");
+  await tryUntil("Bob is sent the second line", () => bob.of("log").some((m: any) => (m.entries ?? []).some((e: any) => e.kind === "say" && e.body?.text === "and again")), { ms: 3000, step: 50 });
+  { const first = await pager(bob)(undefined); const one = await new Promise<any>((res) => { const id = `h${Math.random()}`; const on = (ev: any) => { const m = JSON.parse(String(ev.data)); if (m.type === "history" && m.reqId === id) { bob.ws.removeEventListener("message", on); res(m); } };
+      bob.ws.addEventListener("message", on); bob.send({ type: "history", reqId: id, limit: 1, verbs: ["say"] }); });
+    const own = await pager(r)(undefined);
+    ok(first.entries.length === 2 && first.floored === true && one.entries.length === 1 && one.hasMore === true && one.floored === true && own.floored === false,
+      "SH7 every history page says whether its reader has an arrival floor: Bob's full page and his page cut at one line both say floored, the owner's says not (G3-028)",
+      [first.entries.length, first.floored, one.entries.length, one.hasMore, one.floored, own.floored]); }
   bob.close(); r.close(); srvB.proc.kill(); }
 
 // ================= SK: the server is killed while someone holds a thing (no clean close: no leave, no drop) =================

@@ -3,6 +3,7 @@ import { simFolder, simSnapshotOf, advanceSim, simCopy, tickOf, carried } from "
 import { viewState, idOut } from "./view.js";
 import { learnNames, actorName } from "./names.js";
 import { simInputsMissing } from "./siminputs.js";
+import { effectiveClock } from "../forecast.js";
 
 export const spokenOf = (b) => (b?.spoken === true && Number.isSafeInteger(b.utt) ? { spoken: true, utt: b.utt, ...(Number.isFinite(b.t0) ? { t0: b.t0 } : {}) } : {});
 
@@ -93,12 +94,13 @@ export function makeReplica({ freeze = true } = {}) {
   };
   /** The view the renderer and panels read, carrying a chat window (chat isn't in the fold). */
   v.view = (chat) => viewState(v.st, { recentChat: chat?.recentChat ?? [], chatTotal: chat?.chatTotal ?? 0 });
-  /** Fold the authority's fresh entries. Returns {changed, says: [chat lines], resync, why?, ts?, actor?, sky?}. */
+  /** Fold the authority's fresh entries. Returns {changed, says: [chat lines], resync, why?, ts?, actor?, sky?, clock?}. `sky`
+   *  names the last entry that wrote the sky, and `clock` names the last entry that changed the time of day. */
   v.ingest = (entries, from, names) => {
     learn(names);
     if (!v.active) return { changed: false, says: [], resync: false };
     inputsLanded();
-    const says = []; let changed = false, ts = null, actor = null, lastAct = null, sky = null;
+    const says = []; let changed = false, ts = null, actor = null, lastAct = null, sky = null, clock = null;
     for (let i = 0; i < (entries?.length ?? 0); i++) {
       const seq = from + i; const e = entries[i];
       if (seq <= v.seq) continue;
@@ -109,9 +111,12 @@ export function makeReplica({ freeze = true } = {}) {
         try {
           const ops = opsOf(e);
           if (freeze) for (const o of ops) { const ent = typeof o?.id === "string" ? v.st.entities[o.id] : undefined; if (ent && Object.isFrozen(ent.c)) v.st.entities[o.id] = thawed(ent); }
-          if (ops.some(({ id, comp } = {}) => id === "@world" && comp === "sky")) sky = { seq, by: lastAct ?? v.nameOf(e.actor) };
+          const skyWrite = ops.some(({ id, comp } = {}) => id === "@world" && comp === "sky");
+          const skyWas = skyWrite ? structuredClone(v.st.entities["@world"]?.c?.sky ?? null) : null;
+          if (skyWrite) sky = { seq, by: lastAct ?? v.nameOf(e.actor) };
           try { applyInPlace(v.st, ops, seq); changed = true; }
           finally { for (const o of ops) if (typeof o?.id === "string") { if (freeze) freezeRecord(v.st.entities[o.id]); reindex(o.id); } }
+          if (skyWrite && clockMoved(skyWas, v.st.entities["@world"]?.c?.sky ?? null, Number.isInteger(e.ts) ? e.ts : 0)) clock = sky;
         } catch (x) { if (!(x instanceof Malformed)) throw x; ok = false; }
       }
       if (ok && folder) { const rev = v.sim?.rev;
@@ -124,7 +129,7 @@ export function makeReplica({ freeze = true } = {}) {
       if (Number.isInteger(e?.ts)) ts = e.ts;
       v.seq = seq; v.stats.ingested++;
     }
-    return { changed, says, resync: false, ts, actor, ...(sky ? { sky } : {}) };
+    return { changed, says, resync: false, ts, actor, ...(sky ? { sky } : {}), ...(clock ? { clock } : {}) };
   };
   return v;
 }
@@ -137,3 +142,8 @@ export function clientSnapshotOf(w) {
 }
 /** The version a snapshot carries ({dialect, v}: what adopt checks first), for a snapshot built by hand. */
 export const snapshotVersion = () => ({ dialect: DIALECT, v: VERSION });
+
+function clockMoved(was, now, t) {
+  const a = effectiveClock(was, t), b = effectiveClock(now, t), dh = Math.abs(a.hour - b.hour) % 24;
+  return a.mode !== b.mode || a.tz !== b.tz || a.requestedTz !== b.requestedTz || (a.rate ?? 0) !== (b.rate ?? 0) || Math.min(dh, 24 - dh) > 1e-6;
+}

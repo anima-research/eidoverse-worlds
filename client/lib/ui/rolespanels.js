@@ -15,6 +15,7 @@ import { serverNow, serverUntil } from '../serverclock.js';
 import { COMPONENTS, resolveVersioned, rangeWords, outOfRange } from '../../../shared/protocol/componentspec.js';
 import { SIM_ID } from '../../../shared/sim.js';
 import { escapeHtml as esc } from './markup.js';
+import { confirmCenter } from '../edit/confirmcenter.js';   // the house yes/no: the centre card, or the ask quad in a headset
 
 const wc = () => replica.st?.entities?.['@world']?.c ?? {};
 const me = () => { const r = net.myRights ?? {}; return { id: net.you, role: r.role ?? 'member', rank: r.rank ?? 0, permissions: r.permissions ?? [] }; };
@@ -202,9 +203,11 @@ function paintAccess(body) {
     + `<label class="rp-field">Accounts at least <input type="number" min="0" max="365" step="1" data-k="minAccountDays" value="${a.minAccountDays || ''}" placeholder="any age" ${edit ? '' : 'disabled'}> days old</label>`
     + `<p class="rp-dim">when set, guests can't come in; agents are exempt</p>`
     + `<p class="rp-dim">moderators and owners this world lists get in unless banned${a.soft ? ` · recommended: ${a.soft}` : ''}</p>${warn}${edit ? '' : ro()}`;
-  body.querySelectorAll('button[data-door]').forEach((bt) => { bt.onclick = () => { const d = bt.dataset.door; if (d === door) return;
-    const out = d === 'invite-only' || d === 'watch' ? [...new Set(identities.values())].filter((id) => !listedIn(wc(), id, serverNow())).length : 0;
-    if (out && !confirm(`${out} ${out === 1 ? 'person' : 'people'} here ${out === 1 ? 'has' : 'have'} no role and will have to leave${d === 'watch' ? ' (they may watch)' : ''}. Close the door?`)) return;
+  body.querySelectorAll('button[data-door]').forEach((bt) => { bt.onclick = async () => { const d = bt.dataset.door; if (d === door) return;
+    const noRole = () => (d === 'invite-only' || d === 'watch' ? [...new Set(identities.values())].filter((id) => !listedIn(wc(), id, serverNow())).length : 0);
+    // counted again once it is answered: someone who arrived while it was asked is asked about too
+    for (let told = 0, out = noRole(); out > told; told = out, out = noRole())
+      if (!(await confirmCenter({ title: 'Close the door?', body: `${out} ${out === 1 ? 'person' : 'people'} here ${out === 1 ? 'has' : 'have'} no role and will have to leave${d === 'watch' ? ' (they may watch)' : ''}.`, ok: 'Close it', cancel: 'Keep it open' }))) return;
     const ops = doorWrites(d, wc()).map((w) => ({ verb: 'set', args: { id: '@world', component: w.component, value: w.value } }));
     act(ops.length === 1 ? ops[0].verb : 'batch', ops.length === 1 ? ops[0].args : { requests: ops, label: `door: ${d}` }, `door: ${d}`).then(() => paintAccess(body)); }; });
   body.querySelectorAll('[data-k]').forEach((x) => { x.addEventListener('keydown', (e) => e.stopPropagation()); x.onchange = () => {
@@ -263,18 +266,28 @@ function paintWorld(body) {
 }
 function paintCard(body) {
   const ab = wc().about ?? {}; const edit = has('editWorld');
-  body.innerHTML = `<label class="rp-field">Name <input data-k="name" maxlength="80" value="${esc(ab.name ?? '')}" ${edit ? '' : 'disabled'}></label>`
-    + `<label class="rp-field rp-wide">Description <textarea data-k="text" rows="4" maxlength="2000" ${edit ? '' : 'disabled'}>${esc(ab.text ?? '')}</textarea></label>`
-    + `<p class="rp-dim">address: <code>${esc(CONFIG.params.get('world') ?? '')}</code></p>${edit ? '<button type="button" class="rp-btn" data-save>Save</button>' : ro('the owner (or someone with editWorld)')}`;
+  body.innerHTML = `<label class="rp-field">Name <input data-k="name" value="${esc(ab.name ?? '')}" ${edit ? '' : 'disabled'}></label>`
+    + `<label class="rp-field rp-wide">Description <textarea data-k="text" rows="4" ${edit ? '' : 'disabled'}>${esc(ab.text ?? '')}</textarea></label>`
+    + `<p class="rp-dim">address: <code>${esc(CONFIG.params.get('world') ?? '')}</code></p>${edit ? '<button type="button" class="rp-btn" data-save>Save</button>' : ro('the owner (or someone with world-editing permission)')}`;
+  // what was painted, as the field holds it (an input drops a newline its attribute kept): the repaint's draft test reads this
+  body.querySelectorAll('[data-k]').forEach((x) => { x.defaultValue = x.value; });
   body.querySelectorAll('input,textarea').forEach((x) => x.addEventListener('keydown', (e) => e.stopPropagation()));
-  body.querySelector('[data-save]')?.addEventListener('click', () => act('set', { id: '@world', component: 'about', value: { name: body.querySelector('[data-k=name]').value, text: body.querySelector('[data-k=text]').value } }, 'the card', () => paintCard(body)));
+  body.querySelector('[data-save]')?.addEventListener('click', () => {
+    const sent = { name: body.querySelector('[data-k=name]').value, text: body.querySelector('[data-k=text]').value };
+    act('set', { id: '@world', component: 'about', value: sent }, 'the card').then((r) => { if (r?.ok) refreshCard(body, sent); });   // a refusal keeps the draft (G2-047)
+  });
+}
+function refreshCard(body, sent = null) {
+  const xs = [...body.querySelectorAll('[data-k]')]; if (!xs.length) { paintCard(body); return; }
+  const ab = wc().about ?? {};
+  for (const x of xs) if (x.value === (sent ? sent[x.dataset.k] : x.defaultValue)) { x.value = ab[x.dataset.k] ?? ''; x.defaultValue = x.value; }
 }
 function paintPlaces(body) {
   const sp = wc().spawn ?? null, bd = wc().bounds ?? null; const edit = has('editWorld');
   const v3 = (k, v) => `<span class="rp-v3">${[0, 1, 2].map((i) => `<input type="number" step="0.5" data-k="${k}" data-i="${i}" value="${v?.[i] ?? ''}" ${edit ? '' : 'disabled'} aria-label="${k} ${'xyz'[i]}">`).join('')}</span>`;
   body.innerHTML = `<h4 class="rp-h">Spawn</h4><label class="rp-field">where people arrive ${v3('spawn', sp?.pos)}</label><label class="rp-field">within (m) <input type="number" step="0.5" min="0" data-k="radius" value="${sp?.radius ?? ''}" ${edit ? '' : 'disabled'}></label>`
     + `<h4 class="rp-h">Bounds</h4><label class="rp-field">min ${v3('min', bd?.min)}</label><label class="rp-field">max ${v3('max', bd?.max)}</label>`
-    + (edit ? '<button type="button" class="rp-btn" data-save>Save</button>' : ro('the owner (or someone with editWorld)'));
+    + (edit ? '<button type="button" class="rp-btn" data-save>Save</button>' : ro('the owner (or someone with world-editing permission)'));
   body.querySelectorAll('input').forEach((x) => x.addEventListener('keydown', (e) => e.stopPropagation()));
   const raw = (k) => [0, 1, 2].map((i) => body.querySelector(`[data-k=${k}][data-i="${i}"]`).value.trim());
   const read = (k) => { const v = raw(k); if (v.every((x) => x === '')) return null; if (v.some((x) => x === '')) return 'partial'; return v.map(Number); };
@@ -324,12 +337,16 @@ export function initRolesPanels() {
     makeSection('World', (b) => paintWorldAll(b), { id: 'ws-world', host: 'world-settings' }),
     makeSection('Card', (b) => paintCard(b), { id: 'ws-card', host: 'world-settings' }), makeSection('Places', (b) => paintPlaces(b), { id: 'ws-places', host: 'world-settings' })];
   const PAINT = { 'ws-people': paintPeople, 'ws-world': paintWorldAll, 'ws-card': paintCard, 'ws-places': paintPlaces };
+  const cardDraft = (b) => [...b.querySelectorAll('[data-k]')].some((x) => x.value !== x.defaultValue);
   let t = 0; const repaint = () => { clearTimeout(t); t = setTimeout(() => {
-    for (const s of ws) if (s.isOpen && !s.body.contains(document.activeElement)) PAINT[s.key]?.(s.body);
+    for (const s of ws) if (s.isOpen) {
+      if (s.key === 'ws-card' && (cardDraft(s.body) || s.body.contains(document.activeElement))) refreshCard(s.body);
+      else if (!s.body.contains(document.activeElement)) PAINT[s.key]?.(s.body);
+    }
     if (sections.bans?.isOpen) paintBans(sections.bans.body); }, 150); };
   bus.on('log-applied', repaint);
   bus.on('your-rights', () => { syncModeration(); repaint(); });
   bus.on('roster', () => { if (sections.bans?.isOpen) paintBans(sections.bans.body); });
   syncModeration();
 }
-export const _test = { paintRoles, paintAccess, paintWorld, paintPlaces, paintPeople, paintWorldAll, syncModeration, sections };
+export const _test = { paintRoles, paintAccess, paintWorld, paintCard, paintPlaces, paintPeople, paintWorldAll, syncModeration, sections };
