@@ -175,17 +175,21 @@ try {
     for (let i = 0; i < 90; i++) await new Promise((r) => requestAnimationFrame(r));
     sun.updateMatrixWorld(); sun.target.updateMatrixWorld();
     const d = sun.getWorldPosition(new THREE.Vector3()).sub(sun.target.getWorldPosition(new THREE.Vector3())).normalize();
-    const drop = (x) => new THREE.Vector3(C.x + x, 1.03, C.z).addScaledVector(d, -1 / d.y).setY(0.03);   // where (x, 1 m up) falls on the floor
-    leaf.material.colorWrite = false; leaf.material.depthWrite = false; for (let i = 0; i < 5; i++) await new Promise((r) => requestAnimationFrame(r)); let url = null, error = null;
+    const drop = (x, z = 0) => new THREE.Vector3(C.x + x, 1.03, C.z + z).addScaledVector(d, -1 / d.y).setY(0.03);   // where (x, 1 m up, z) falls on the floor
+    // a twin cloned from the leaf's material after it has cast (as edit/build.js clones), its map made opaque everywhere: it
+    // casts by its own alpha, not the source's
+    const opaque = new THREE.DataTexture(new Uint8Array(4 * 16).fill(255), 4, 4); opaque.needsUpdate = true;
+    const twin = new THREE.Mesh(leaf.geometry, leaf.material.clone()); twin.material.map = opaque; twin.position.set(C.x, 1.03, C.z - 2.5); twin.castShadow = true; scene.add(twin);
+    for (const m of [leaf.material, twin.material]) { m.colorWrite = false; m.depthWrite = false; } for (let i = 0; i < 30; i++) await new Promise((r) => requestAnimationFrame(r)); let url = null, error = null;
     try { url = captureFrom(C.clone().add(new THREE.Vector3(0.01, 4, 0)), C); } catch (e) { error = e.message; }
     const W = renderer.domElement.width, H = renderer.domElement.height, pr = (v) => { const p = v.clone().project(camera); return [(p.x + 1) / 2 * W, (1 - p.y) / 2 * H]; };
-    const at = { solid: pr(drop(-0.6)), thin: pr(drop(0.25)), clear: pr(drop(0.75)), lit: pr(drop(0).add(new THREE.Vector3(0, 0, 2.5))) };
-    scene.remove(floor, leaf);
+    const at = { solid: pr(drop(-0.6)), thin: pr(drop(0.25)), clear: pr(drop(0.75)), twin: pr(drop(0.75, -2.5)), lit: pr(drop(0).add(new THREE.Vector3(0, 0, 2.5))) };
+    scene.remove(floor, leaf, twin);
     return { url, error, ...at, gone: !!(globalThis.__gpuLost?.fired || renderer._isDeviceLost) };`);
   { const img = sc2.url ? shot(sc2.url, "sc2-leaf") : null, L = (k: string) => img ? lum(patch(img, sc2[k][0], sc2[k][1])) : NaN;
-    const v = { solid: L("solid"), thin: L("thin"), clear: L("clear"), lit: L("lit") }, s2: Seen = { windows: WINDOWS, gpuGone: sc2.gone, fallback: fb, ref: img ? patch(img, sc2.lit[0], sc2.lit[1]) : null };
-    row("SC2", "A blended leaf casts the shape of its texture, cut where its alpha is under 0.1 (Godot's depth pre-pass for a glTF BLEND): under its opaque columns and its 0.3 column the floor is shadowed, under its clear column it is as lit as the floor beside it.",
-      pixelVerdict(v.solid < 0.9 * v.lit && v.thin < 0.9 * v.lit && Math.abs(v.clear - v.lit) <= 0.05 * v.lit, s2), unseen(s2), JSON.stringify({ ...sc2, url: undefined, ...v })); }
+    const v = { solid: L("solid"), thin: L("thin"), clear: L("clear"), twin: L("twin"), lit: L("lit") }, s2: Seen = { windows: WINDOWS, gpuGone: sc2.gone, fallback: fb, ref: img ? patch(img, sc2.lit[0], sc2.lit[1]) : null };
+    row("SC2", "A blended leaf casts the shape of its texture, cut where its alpha is under 0.1 (Godot's depth pre-pass for a glTF BLEND): under its opaque columns and its 0.3 column the floor is shadowed, under its clear column it is as lit as the floor beside it; a twin cloned from its material with an opaque map shadows the floor there too.",
+      pixelVerdict(v.solid < 0.9 * v.lit && v.thin < 0.9 * v.lit && Math.abs(v.clear - v.lit) <= 0.05 * v.lit && v.twin < 0.9 * v.lit, s2), unseen(s2), JSON.stringify({ ...sc2, url: undefined, ...v })); }
 
   // ---- LS: at midnight, a world lamp (a light component, through the real request and realizer) 2.5 m up and 1.5 m to
   // the side of a half-metre box 1 m over a grey floor. The lamp's shadow of the box falls ~1 m past the box; the lit

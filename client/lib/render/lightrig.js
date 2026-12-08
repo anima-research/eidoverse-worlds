@@ -250,15 +250,16 @@ renderer.shadowMap.enabled = true;
 // 0.1, as Godot casts a glTF BLEND material (imported as alpha with a depth pre-pass, whose shadow pass discards under 0.1):
 // three's depth pass discards on alphaTest only, so it would stamp the whole quad. Decided again whenever the material's
 // version moves (three keys its own shadow-node cache on it), so a map or transparency set later is seen.
-const _sideFollows = new WeakSet(), _cut = new WeakMap(), _shadowNodes = renderer._getShadowNodes?.bind(renderer);
+const _sideFollows = new WeakSet(), _cut = new WeakMap(), _ours = new WeakMap(), _shadowNodes = renderer._getShadowNodes?.bind(renderer);   // _ours: each cut we made → the mask under it
 const blendedCut = (m) => m.transparent && m.map?.isTexture && !(m.alphaTest > 0) && !m.alphaHash && !m.alphaTestNode;
 if (_shadowNodes) renderer._getShadowNodes = (m) => {
   if (m.shadowSide === null || _sideFollows.has(m)) { _sideFollows.add(m); m.shadowSide = m.side; }
   const c = _cut.get(m);
   if (!c || c.version !== m.version) {
-    const base = c && m.maskShadowNode === c.mine ? c.base : (m.maskShadowNode ?? null);   // the shadow mask that is not ours
+    // the shadow mask that is not ours: ours on this material, or one a clone copied from another (NodeMaterial.copy), gives way to what was under it
+    const base = c && m.maskShadowNode === c.mine ? c.base : _ours.has(m.maskShadowNode) ? _ours.get(m.maskShadowNode) : (m.maskShadowNode ?? null);
     let mine = null;
-    if (blendedCut(m)) { const a = TSL.reference('map', 'texture', m).a.mul(TSL.reference('opacity', 'float', m)).greaterThan(0.1), had = base ?? m.maskNode; mine = had ? had.and(a) : a; }
+    if (blendedCut(m)) { const a = TSL.reference('map', 'texture', m).a.mul(TSL.reference('opacity', 'float', m)).greaterThan(0.1), had = base ?? m.maskNode; mine = had ? had.and(a) : a; _ours.set(mine, base); }
     m.maskShadowNode = mine ?? base;
     _cut.set(m, { version: m.version, base, mine });
   }
