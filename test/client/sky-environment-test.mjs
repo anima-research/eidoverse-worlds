@@ -1,0 +1,208 @@
+// sky-environment: the world's `environment` component (Godot's Environment: tonemapExposure, fogDensity and the ambient
+// mix of ambientLightColor, ambientLightEnergy, ambientLightSkyContribution) through the REAL client/lib/sky/sky.js on both
+// of its paths (the basic sky, skymesh, and the detailed one, eidoverse), over sky-lifecycle's fakes (copied, as #450's
+// sky-ambient did; that suite's intent, a constant ambient the same at every hour, is EV5 here, with Godot's mix).
+//
+// What it pins: no environment is today's look on both paths (exposure 1, or the basic sky's dusk factor; fog 0.018; the
+// world's ambient light at 0, every other light as before); each field reaches the renderer; the ambient is Godot's mix,
+// the sky's share scaling the hemisphere AFTER the detailed sky's per-frame rewrite and not compounding; the old
+// sky.exposure / sky.fog are not read (no hosted world runs the current protocol); a change re-tunes without rebuilding the sky; a
+// preview stands in until the world's own arrives. The door's half is shape-render's EN rows.
+// The rows that turn red, and the line of the product that turns them (scratch mutants: ~/eido/scratch/environment/):
+//   · exposure read from sky args (a.exposure) again                   → EV7
+//   · tonemapExposure not multiplied in                                → EV3
+//   · fogDensity ignored / multiplied by 0.018 again                   → EV4
+//   · the AmbientLight born above 0, or added on first use             → EV1
+//   · energy not scaled by (1 − share): a sum, #450's maths            → EV5, EV6
+//   · the share not applied after update() on the detailed sky         → EV5 (eidoverse)
+//   · the share applied before update() only, or compounding per frame → EV5b
+//   · applyEnvironment not re-tuning (waits for the next sky render)   → EV8
+//
+//   BUN_RUNTIME_TRANSPILER_CACHE_PATH=0 bun test/client/sky-environment-test.mjs
+import { fileURLToPath } from "node:url";
+import { GlobalRegistrator } from '@happy-dom/global-registrator';
+import { mock } from 'bun:test';
+import { pause } from '../gate/wait.ts';
+import { suite } from "../gate/suite.ts";
+GlobalRegistrator.register({ url: 'http://localhost/?world=t&name=p' });
+
+let HEMI_REWRITE = 0;   // the detailed sky's per-frame hemisphere value (0: the fake update() leaves it alone)
+const TS = 50;
+const realST = globalThis.setTimeout.bind(globalThis), realCT = globalThis.clearTimeout.bind(globalThis);
+globalThis.setTimeout = (fn, ms = 0, ...a) => realST(fn, Math.max(0, ms / TS), ...a);
+globalThis.clearTimeout = (h) => realCT(h);
+
+const S = suite("sky-environment");
+const check = (n, ok, d) => S.check(n, ok, d);
+
+const THREE = await import('three');
+const lib = (f) => fileURLToPath(new URL(`../../client/lib/${f}`, import.meta.url));
+
+// ---- the bus, tee, the scene -------------------------------------------------------------------------------------
+const handlers = new Map();
+const bus = {
+  on(ev, fn) { if (!handlers.has(ev)) handlers.set(ev, new Set()); handlers.get(ev).add(fn); return () => handlers.get(ev)?.delete(fn); },
+  emit(ev, v) { for (const fn of [...(handlers.get(ev) ?? [])]) fn(v); },
+};
+const log = [];
+const tee = (l) => log.push(String(l));
+const reports = [];
+const scene = new THREE.Scene();
+scene.fog = new THREE.FogExp2(0x0b0f12, 0.018);   // core.js's: the fog every world has
+const renderer = {
+  backend: { isWebGLBackend: true },
+  xr: { isPresenting: false, enabled: false },
+  domElement: { width: 800, height: 600 },
+  getRenderTarget: () => null, setRenderTarget() {}, renderAsync: async () => {}, compileAsync: async () => {}, render() {},
+};
+mock.module(lib('core.js'), () => ({ THREE, scene, renderer, camera: new THREE.PerspectiveCamera(),
+  sun: new THREE.DirectionalLight(), hemi: new THREE.HemisphereLight() }));
+mock.module(lib('base.js'), () => ({ bus, tee, teeNow: tee, report: (w, e) => reports.push(`${w}: ${e?.message ?? e}`),
+  CONFIG: { params: new URLSearchParams('') } }));
+mock.module(lib('boot.js'), () => ({ markPhase() {}, bootDone: () => true }));
+mock.module(lib('render/loadwork.js'), () => ({ beginWork: () => ({ end() {} }) }));
+mock.module(lib('render/framebudget.js'), () => ({ busy: () => false }));
+mock.module(lib('render/lightrig.js'), () => ({ setDayness() {}, releaseForeignLights() {} }));
+mock.module(lib('render/warmqueue.js'), () => ({ warm: async (_n, fn) => fn(), P_AMBIENT: 0 }));
+mock.module(lib('terrain.js'), () => ({ rainSurfaceAt: () => null }));   // sky.js reads only the rain surface from terrain (main #254)
+mock.module(lib('render/autohooks.js'), () => ({ claimUnowned: () => [], releaseHook() {}, autoHooks: [], ownHook: (fn) => fn }));
+
+// ---- the interim gradient: a flag, announced as sky_interim does ---------------------------------------------------
+let interim = false;
+mock.module(lib('sky/sky_interim.js'), () => ({
+  showInterimSky() { if (!interim) { interim = true; bus.emit('sky-interim', true); } },
+  hideInterimSky() { if (interim) { interim = false; bus.emit('sky-interim', false); } },
+  updateInterimSky() {}, interimSkyShown: () => interim, interimSkyObject: () => null,   // read only to hide the sky under water (main #254)
+}));
+
+// ---- sky_baked: the dome contract sky.js relies on ------------------------------------------------------------------
+// hold: take the live domes out of the scene (true if it took them); release: put held ones back, under their parent;
+// attach: the baked dome goes up and PARKS the live domes (out of the scene) — refused when `attachRefuses`;
+// detach: the baked dome comes down and the parked/held domes go back (sky_baked.detachBakedDome's documented order).
+const SB = { held: null, parked: null, baked: null, attachRefuses: false, attaches: [], gen: 1 };
+const putBack = (list) => { for (const [d, p] of list ?? []) if (!d.parent) p.add(d); };
+const takeOut = (api) => { const ds = api?._internals?.sky?.domes ?? []; const l = ds.filter((d) => d.parent).map((d) => [d, d.parent]); for (const [d, p] of l) p.remove(d); return l; };
+mock.module(lib('sky/sky_baked.js'), () => ({
+  BAKE_INTERCEPT: Symbol('bake-intercept'),
+  bakedDomeObject: () => null,   // read only to hide the sky under water (main #254)
+  bandCuts: () => [0, 1], bandedBakeRender: async () => 1, bakeGeneration: () => SB.gen,
+  holdLiveDomes(api) { if (SB.held || SB.parked) return false; const l = takeOut(api); if (!l.length) return false; SB.held = l; return true; },
+  releaseLiveDomes() { putBack(SB.held); SB.held = null; },
+  liveDomesHeld: () => !!SB.held,
+  takeHeldDomes() { const l = (SB.held ?? []).map(([d]) => d); SB.held = null; return l; },
+  attachBakedDome(api, opts) {
+    if (SB.attachRefuses) return false;
+    SB.parked = [...(SB.held ?? []), ...takeOut(api)]; SB.held = null;
+    SB.baked = { api, opts }; SB.attaches.push({ tier: SB.tierAtAttach?.(), presenting: renderer.xr.isPresenting });
+    return true;
+  },
+  detachBakedDome() { SB.baked = null; putBack(SB.parked); SB.parked = null; putBack(SB.held); SB.held = null; },
+  updateBakedDome() {}, bakedActive: () => !!SB.baked, requestBake() {}, envTexture: () => null, adoptEnvironment() {},
+  whenBakeReady: async () => {}, bakedRefreshing: () => false,
+}));
+
+// ---- the Skye module: makeSky + makeSkySystem, two domes, a controllable bake -----------------------------------
+// BAKE.fail: the next N bakes throw. BAKE.gate: a promise every bake waits on (a slow bake, to act during it).
+const BAKE = { fail: 0, gate: null, runs: [], builds: 0 };
+function fakeSystem() {
+  const domes = [new THREE.Mesh(), new THREE.Mesh()];
+  for (const d of domes) scene.add(d);          // AT BIRTH, like the real system (sky.js's wrapper holds them)
+  const sys = {
+    domes, uniforms: {}, setClouds() {}, dispose() { for (const d of domes) d.removeFromParent(); },
+    _envTarget: {}, _envFbNode: {}, _envBake: null,
+    async bakeEnv(o = {}) {
+      const run = { w: o.width ?? null, ok: null }; BAKE.runs.push(run);
+      if (BAKE.gate) await BAKE.gate;
+      if (BAKE.fail > 0) { BAKE.fail--; run.ok = false; throw new Error('fake bake failure'); }
+      run.ok = true;
+    },
+  };
+  return sys;
+}
+// LIB: what the asset library lists under eidoverse/assets/sky and what fails to prime (the weather sounds live there, not in the engine)
+const LIB = { sky: [], missing: [] };
+mock.module(lib('assets.js'), () => ({
+  primeFiles: async (paths) => paths.filter((p) => LIB.missing.includes(p)), listLibrary: async (dir) => (dir.endsWith('/sky') ? LIB.sky.map((path) => ({ path })) : []), fetchBytes: async () => new Uint8Array(),
+  async loadEidoModule() {
+    globalThis.makeSkySystem = (args) => fakeSystem(args);   // through sky.js's setter, as sky_system's eval assigns it
+    globalThis.makeSky = async (o = {}) => {
+      BAKE.builds++; BAKE.audio = o.audio;
+      const sys = await globalThis.makeSkySystem({ opts: {} });
+      return { _internals: { sky: sys }, bakeEnv: (o) => sys.bakeEnv(o), enableReflections() {}, update() { HEMI_REWRITE && (globalThis.__hemi.intensity = HEMI_REWRITE); },
+        transitionTo() {}, setWeather() {}, setTime() {}, setColors() {}, setClouds() {}, dispose() {} };
+    };
+  },
+}));
+
+
+
+const sky = await import('../../client/lib/sky/sky.js');
+const core = await import('../../client/lib/core.js');   // the mock: the same sun and hemi sky.js drives
+globalThis.__hemi = core.hemi;
+const settle = () => pause("the sky's render chain and its scaled settle", 3000 / TS);
+
+const ambients = () => scene.children.filter((o) => o.isAmbientLight);
+const amb = () => ambients()[0];
+const rgb = (c) => c && [c.r, c.g, c.b];
+const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+const near = (a, b, e = 1e-9) => Math.abs(a - b) <= e;
+const others = () => [core.sun, ...scene.children.filter((o) => o.isLight && !o.isAmbientLight && o !== core.sun && o !== core.hemi)]
+  .map((l) => ({ type: l.type, i: l.intensity, c: rgb(l.color) }));
+const look = () => ({ exp: renderer.toneMappingExposure, fog: scene.fog.density, amb: amb()?.intensity, ambC: rgb(amb()?.color), hemi: core.hemi.intensity, others: others() });
+let T = 0;
+const frames = (n = 3) => { for (let f = 0; f < n; f++) sky.updateSky(performance.now(), f / 60); };
+const at = async (args, env) => { sky.applyEnvironment(env ?? null); await sky.applySky({ rate: 0, ...args, ts: ++T }); await settle(); frames(); return look(); };
+const COL = [0.2, 0.3, 0.5], E = 0.8;
+
+try {
+  check('EV1 the scene holds one AmbientLight from the moment sky.js loads, born at 0 (a light appearing later recompiles every lit material)',
+    ambients().length === 1 && amb().parent === scene && amb().intensity === 0, { n: ambients().length, i: amb()?.intensity });
+
+  for (const system of ['skymesh', 'eidoverse']) {
+    HEMI_REWRITE = system === 'eidoverse' ? 0.7 : 0;
+    const base = { system, world: 'earth', clouds: 'cumulus', weather: 'clear', hours: 12 };
+    const none = await at(base, null);
+    check(`(setup) ${system}: the sky runs on that path`, sky.skyImpl() === system, sky.skyImpl());
+    check(`EV2 ${system}: no environment is today's look: exposure ${system === 'skymesh' ? "the basic sky's own (1 at noon)" : '1'}, fog 0.018, the world's ambient at 0`,
+      near(none.exp, 1) && near(none.fog, 0.018) && none.amb === 0, none);
+    const e3 = await at(base, { tonemapExposure: 2 });
+    check(`EV3 ${system}: tonemapExposure 2 doubles the exposure and moves no light`, near(e3.exp, 2 * none.exp) && same(e3.others, none.others) && near(e3.hemi, none.hemi), { e3, none });
+    const e4 = await at(base, { fogDensity: 0.03 }), e4z = await at(base, { fogDensity: 0 });
+    check(`EV4 ${system}: fogDensity is the fog's density per metre as written (0.03 → 0.03, 0 → none)`, near(e4.fog, 0.03) && e4z.fog === 0, [e4.fog, e4z.fog]);
+    const P = 'EV5';
+    const mixNoon = await at(base, { ambientLightColor: COL, ambientLightEnergy: E, ambientLightSkyContribution: 0.25 });
+    check(`${P} ${system}: Godot's mix: the world's ambient is colour × energy × (1 − share) (${E} × 0.75), the colour linear [${COL}]`,
+      near(mixNoon.amb, E * 0.75) && same(mixNoon.ambC, COL), mixNoon);
+    check(`${P} ${system}: …and the sky's hemisphere is scaled by the share (0.25 of its own)${system === 'eidoverse' ? ", after the sky's per-frame rewrite" : ''}`,
+      near(mixNoon.hemi, 0.25 * none.hemi, 1e-6) && none.hemi > 0, [mixNoon.hemi, none.hemi]);
+    check(`${P} ${system}: …the sun, the fill and the rest are not ambient and do not move`, same(mixNoon.others, none.others), [mixNoon.others, none.others]);
+    frames(5);
+    check(`EV5b ${system}: more frames do not compound the share`, near(core.hemi.intensity, mixNoon.hemi, 1e-6), [core.hemi.intensity, mixNoon.hemi]);
+    const mixNight = await at({ ...base, hours: 0 }, { ambientLightColor: COL, ambientLightEnergy: E, ambientLightSkyContribution: 0.25 });
+    check(`${P} ${system}: …the constant part is the same at midnight (#450's point: a floor of light the hour does not change)`, near(mixNight.amb, E * 0.75) && same(mixNight.ambC, COL), mixNight);
+    const share1 = await at(base, { ambientLightColor: COL, ambientLightEnergy: E });
+    check(`EV6 ${system}: with the share absent (1: all the sky's), the colour adds nothing and the hemisphere is the sky's own`, share1.amb === 0 && near(share1.hemi, none.hemi, 1e-6), share1);
+    const old = await at({ ...base, exposure: 0.5, fog: 3 }, null);
+    check(`EV7 ${system}: a stored sky.exposure or sky.fog is not read (no hosted world runs the current protocol: the move carries no old-name read)`, near(old.exp, none.exp) && near(old.fog, 0.018), old);
+  }
+
+  HEMI_REWRITE = 0;
+  const base = { system: 'skymesh', world: 'earth', hours: 12 };
+  await at(base, null);
+  const builds = BAKE.builds, expBefore = renderer.toneMappingExposure;
+  sky.applyEnvironment({ tonemapExposure: 1.5, fogDensity: 0.04, ambientLightSkyContribution: 0.5, ambientLightEnergy: 2 });
+  const now = look();
+  check('EV8 a change of environment re-tunes at once, with no sky render or rebuild', near(now.exp, 1.5 * expBefore) && near(now.fog, 0.04) && near(now.amb, 1) && BAKE.builds === builds, { now, builds, was: BAKE.builds });
+  sky.previewEnvironment({ tonemapExposure: 0.5 });
+  const pv = look();
+  sky.applyEnvironment({ tonemapExposure: 1.25 });
+  const back = look();
+  check('EV9 a preview stands in (the panel\'s sliders), and the world\'s own environment ends it', near(pv.exp, 0.5 * expBefore) && near(back.exp, 1.25 * expBefore) && sky.loggedEnvironment().tonemapExposure === 1.25, [pv.exp, back.exp]);
+  sky.applyEnvironment(null);
+  const gone = look();
+  check('EV10 taking the environment away puts every field back to today\'s look', near(gone.exp, expBefore) && near(gone.fog, 0.018) && gone.amb === 0, gone);
+  check('no reported errors', reports.length === 0, reports.slice(0, 3));
+} catch (e) { check('ran', false, e?.stack ?? String(e)); }
+
+if (S.fail) { console.log('\n  last sky lines:'); for (const l of log.slice(-15)) console.log(`    ${l.slice(0, 170)}`); }
+S.done();

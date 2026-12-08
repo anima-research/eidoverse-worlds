@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url';
 const calls: [string, any][] = [];
 mock.module(fileURLToPath(new URL('../../client/lib/world.js', import.meta.url)), () => ({
   applyTerrainState: (a: any) => calls.push(['terrain', a]), applyGrassState: (a: any) => calls.push(['grass', a]),
-  applySkyFolded: (a: any) => calls.push(['sky', a]), applyAssetState: (a: any) => calls.push(['asset', a]),
+  applySkyFolded: (a: any) => calls.push(['sky', a]), applyEnvironmentState: (a: any) => calls.push(['env', a]), applyAssetState: (a: any) => calls.push(['asset', a]),
 }));
 const S: any = await import('../../client/lib/state.js');
 const { emptyView } = await import('../../shared/protocol/view.js');
@@ -28,6 +28,15 @@ calls.length = 0; S.applyView({ ...emptyView(), water: { ...water, level: 0.8 } 
 check('…and a water change in a flat world does too', JSON.stringify(last('terrain')?.[1]) === JSON.stringify({ stageFloor: true, water: { ...water, level: 0.8 } }), JSON.stringify(calls));
 calls.length = 0; S.applyView({ ...emptyView(), terrain: { size: 160 }, water });
 check('with terrain, the water rides on the terrain\'s args as before', JSON.stringify(last('terrain')?.[1]) === JSON.stringify({ size: 160, water }), JSON.stringify(calls));
+
+// the world's environment (12-07): the join and a change hand it over; a world without one hands null (every field as before)
+const env = { tonemapExposure: 1.4, ambientLightSkyContribution: 0.5 };
+calls.length = 0; S.hydrate({ ...emptyView(), environment: env });
+check('a join with an environment hands it to the renderer', JSON.stringify(last('env')?.[1]) === JSON.stringify(env), JSON.stringify(calls));
+calls.length = 0; S.applyView({ ...emptyView(), environment: { ...env, fogDensity: 0.03 } });
+check('…a change hands the new one, and nothing else is rebuilt (no sky, no ground)', JSON.stringify(last('env')?.[1]) === JSON.stringify({ ...env, fogDensity: 0.03 }) && !last('sky') && !last('terrain'), JSON.stringify(calls));
+calls.length = 0; S.hydrate(emptyView());
+check('…and a rejoin with no environment hands null, so the last world\'s look does not linger', last('env') !== undefined && last('env')![1] === null, JSON.stringify(calls));
 
 // I55: a (re)join whose fold has no terrain or grass any more clears them, instead of keeping the last session's
 S.hydrate({ ...emptyView(), terrain: { size: 160 }, grass: { density: 1 } });

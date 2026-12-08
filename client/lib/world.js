@@ -15,7 +15,7 @@ import { materialLayerSpecs } from '../../shared/terrainlayers.js';
 setGridFetcher(async (ref) => { const r = await fetch(`/library/${ref}`); if (!r.ok) throw new Error(`${r.status}`); return r.json(); });
 import { applyWater } from './water.js';
 import { buildFloraField, warmField, loadFloraModule } from './vegetation/flora.js';
-import { applySky, whenSkyWarm } from './sky/sky.js';
+import { applySky, whenSkyWarm, applyEnvironment } from './sky/sky.js';
 import { whenBooted, bootDone } from './boot.js';
 import { warm, P_GATE } from './render/warmqueue.js';
 import { occupyCorrectionFor } from './player/occupants.js';
@@ -281,6 +281,12 @@ export function applyGrassState(args) {
     if (field?.mesh) await warmField(field, renderer, camera, scene);
     setGrass(field);
   });
+}
+
+/** Apply the world's folded environment (state.st.environment; null: none, every field as before). Sync: it sets
+ *  numbers on the renderer, the fog and the lights, and builds nothing. */
+export function applyEnvironmentState(e) {
+  try { applyEnvironment(e); } catch (err) { report('environment', err); }
 }
 
 let skyGated = false;

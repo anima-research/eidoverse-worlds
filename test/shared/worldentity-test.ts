@@ -67,7 +67,7 @@ console.log('1. the alias both ways, through the real door:');
   const step = (verb: string, args: any) => { const r = W.call(verb, args); n++; if (!r.ok) { refusals.push(`${verb} ${JSON.stringify(args).slice(0, 50)}: ${r.refused?.reason}`); return; } const b = aliasBad(W.view()); if (b) bad.push(`${verb} ${JSON.stringify(args).slice(0, 60)}: ${b}`); };
   check('an empty world is an entity with no components (and round-trips to the view\'s nulls)', worldComponents(W.view()).components.length === 0 && aliasBad(W.view()) === null);
   step('weather', { weather: 'rain' });                                          // weather before any sky: the door makes a sky of it
-  step('sky', { hours: 8, rate: 24, clouds: 'cumulus', exposure: 0.8 });
+  step('sky', { hours: 8, rate: 24, clouds: 'cumulus', ambient: 0.8 });
   step('weather', { weather: 'storm', transition: 12 });                     // a storm, easing in over 12 s
   step('sky', { hours: 9, clouds: 'stratus', forecast: { seed: 7, states: ['clear', 'fair', 'rain'], dwell: [600, 1800], transition: 45 } });
   step('weather', { weather: 'overcast' });                                      // a manual override under the forecast
@@ -85,7 +85,7 @@ console.log('1. the alias both ways, through the real door:');
   const ov = W2.call('weather', { weather: 'storm' });   // the override
   const types = worldComponents(W2.view()).components.map((c: any) => `${c.type}:${Object.keys(c.params).sort().join(',')}`);
   check('…and reads as Sky (the day, the clouds) + Weather (weather, forecast, override) — not one opaque bag',
-    canon(types) === canon(['Sky:ambient,azimuth,clouds,exposure,fog,hours,rate', 'Weather:forecast,override,weather']), /* the registry's defaults are written (shape audit 10-16) */ `${types.join(' | ')} ${ov.ok ? '' : `(weather refused: ${ov.refused?.reason})`}`);
+    canon(types) === canon(['Sky:ambient,azimuth,clouds,hours,rate', 'Weather:forecast,override,weather']), /* the registry's defaults are written (shape audit 10-16) */ `${types.join(' | ')} ${ov.ok ? '' : `(weather refused: ${ov.refused?.reason})`}`);
   check('the world records are components (one engine record each), never addable to a thing',
     ['Sky', 'Weather', 'Terrain', 'Grass'].every((t) => /^[0-9a-f]{64}$/.test((RECORDS as any)[t]?.hash ?? '') && (RECORDS as any)[t].category === 'World')
     && !addable(componentsOf({ pos: [0, 0, 0] }).components).some((a: any) => (RECORDS as any)[a.name]?.world));
@@ -117,7 +117,7 @@ console.log('\n2. picking a sky replaces the Sky; the Weather stays:');
 {
   const W = scratchWorld('worldentity');
   // the storm is authored with the sky (section 1 :77 covers a weather override under the forecast)
-  const s0 = W.call('sky', { hours: 8, rate: 24, clouds: 'stratus', exposure: 0.7, fog: 2, azimuth: Math.PI / 2, weather: 'storm', forecast: { seed: 7, states: ['clear', 'rain'], dwell: [600, 1800], transition: 45 } });
+  const s0 = W.call('sky', { hours: 8, rate: 24, clouds: 'stratus', ambient: 0.7, fill: 2, azimuth: Math.PI / 2, weather: 'storm', forecast: { seed: 7, states: ['clear', 'rain'], dwell: [600, 1800], transition: 45 } });
   check('(setup) a sky with a storm and a forecast', s0.ok && W.view().sky.weather === 'storm' && !!W.view().sky.forecast, JSON.stringify(s0.refused));
   const st = () => W.view();
   const policy = (s: any) => { const { epoch: _e, seq: _s, by: _b, ...p } = s.forecast ?? {}; return canon(p); };
@@ -128,7 +128,7 @@ console.log('\n2. picking a sky replaces the Sky; the Weather stays:');
   const sent = W.sendAll(r.ops);
   const sky = () => worldComponents(st()).components.find((c: any) => c.type === 'Sky');
   const { doc: _d, ...golden } = PRESETS.golden;
-  check('…the door takes it; after it, the Sky IS the preset: no rate, exposure, fog or azimuth left from the old sky', sent.ok && canon(sky()?.params) === canon({ ...SKY_DEFAULTS, ...golden }), JSON.stringify([sent.refused, sky()?.params]));
+  check('…the door takes it; after it, the Sky IS the preset: no rate, ambient, fill or azimuth left from the old sky', sent.ok && canon(sky()?.params) === canon({ ...SKY_DEFAULTS, ...golden }), JSON.stringify([sent.refused, sky()?.params]));
   check('…there is one Sky (one per entity, one world entity)', worldComponents(st()).components.filter((c: any) => c.type === 'Sky').length === 1);
   check('…the Weather component keeps its weather and its forecast policy', st().sky.weather === before.weather && policy(st().sky) === before.policy, `${st().sky.weather} ${policy(st().sky)}`);
   check('…and the world reads the preset by name', skyPresetOf(st().sky, PRESETS) === 'golden' && worldChoice(st(), { presets: PRESETS, now: now() }).sky === 'golden');
@@ -136,10 +136,10 @@ console.log('\n2. picking a sky replaces the Sky; the Weather stays:');
   check('the door\'s undo puts the whole sky back as it was (the Weather included)', u0.ok && canon(st().sky) === canon(skyBefore), JSON.stringify([u0.refused, st().sky, skyBefore]));
   W.sendAll(worldPick(st(), 'sky', 'golden', { presets: PRESETS, now: now() }).ops);   // and forward again
   // two presets with different keys: the second must not inherit the first's
-  const P = { lit: { hours: 6, clouds: 'stratus', exposure: 0.8, fog: 0.4 }, bare: { hours: 12 } };
+  const P = { lit: { hours: 6, clouds: 'stratus', ambient: 0.8, fill: 0.4 }, bare: { hours: 12 } };
   W.sendAll(worldPick(st(), 'sky', 'lit', { presets: P, now: now() }).ops);
   W.sendAll(worldPick(st(), 'sky', 'bare', { presets: P, now: now() }).ops);
-  check('picking "bare" after "lit" leaves {hours: 12} over the registry\'s defaults — the old clouds, exposure and fog are replaced, not merged', canon(sky()?.params) === canon({ ...SKY_DEFAULTS, hours: 12 }), canon(sky()?.params));   /* + the registry's defaults, written (shape audit 10-16) */
+  check('picking "bare" after "lit" leaves {hours: 12} over the registry\'s defaults — the old clouds, ambient and fill are replaced, not merged', canon(sky()?.params) === canon({ ...SKY_DEFAULTS, hours: 12 }), canon(sky()?.params));   /* + the registry's defaults, written (shape audit 10-16) */
   check('…and the weather is still the storm', st().sky.weather === 'storm');
   check('a preset that names weather itself wins over the carried one', pickSky(st().sky, { hours: 3, weather: 'clear' }).weather === 'clear');
   check('an unknown preset is refused by name, nothing sent', worldPick(st(), 'sky', 'nope', { presets: P }).ops.length === 0 && /nope/.test(worldPick(st(), 'sky', 'nope', { presets: P }).errors[0]));
@@ -181,7 +181,7 @@ console.log('\n3. the cards: their fields commit as door requests and read back 
   const sc = worldSchema(st(), { now: now() });
   const own = new Map<string, string>(); const bad: string[] = [];
   for (const sec of sc.sections.list) for (const a of sec.fields) { if (!fieldAt(sc, a)) bad.push(`${a} is no field`); if (own.has(a)) bad.push(`${a} twice`); own.set(a, sec.title); }
-  check('five cards (Sky, Weather, Terrain, Grass, Trusted components — R 10-12), every field address resolves and is owned once', canon(sc.sections.list.map((s: any) => s.title)) === canon(['Sky', 'Weather', 'Terrain', 'Grass', 'Trusted components']) && !bad.length && own.size > 12, bad.join(' · '));
+  check('six cards (Sky, Weather, Environment, Terrain, Grass, Trusted components — R 10-12; Environment 12-07), every field address resolves and is owned once', canon(sc.sections.list.map((s: any) => s.title)) === canon(['Sky', 'Weather', 'Environment', 'Terrain', 'Grass', 'Trusted components']) && !bad.length && own.size > 12, bad.join(' · '));
   // one edit is ONE request (inspect.js commitEdit / the agent's edit send OP.batch(ops)); `acts` counts what undo must take back
   const edit = (set: any) => {
     const r = worldEditOps(st(), set, { now: now() }); const was = JSON.parse(JSON.stringify(worldState(st())));
@@ -191,9 +191,13 @@ console.log('\n3. the cards: their fields commit as door requests and read back 
     return { ...r, was, one, acts };
   };
   const readBack = (addr: string) => fieldAt(worldSchema(st(), { now: now() }), addr)?.value;
-  const e1 = edit({ 'sky.hours': 17, 'sky.clouds': 'cirrus', 'sky.exposure': '+=0.25' });
+  const e1 = edit({ 'sky.hours': 17, 'sky.clouds': 'cirrus', 'sky.ambient': '+=0.25' });
   check('three sky fields are ONE sky request, and the door takes it', e1.ops.length === 1 && e1.ops[0].verb === 'sky' && e1.one.ok, JSON.stringify([e1.ops, e1.one.refused]));
-  check('…and read back as typed (hours 17 now, on a turning day)', Math.abs(readBack('sky.hours') - 17) < 0.05 && readBack('sky.clouds') === 'cirrus' && readBack('sky.exposure') === 1.25, `${readBack('sky.hours')} ${readBack('sky.clouds')} ${readBack('sky.exposure')}`);
+  check('…and read back as typed (hours 17 now, on a turning day)', Math.abs(readBack('sky.hours') - 17) < 0.05 && readBack('sky.clouds') === 'cirrus' && readBack('sky.ambient') === 1.25, `${readBack('sky.hours')} ${readBack('sky.clouds')} ${readBack('sky.ambient')}`);
+  // the world's environment (its own component, 12-07): only the fields edited, merged; absent ones stay absent
+  const e1e = edit({ 'environment.tonemapExposure': '+=0.25', 'environment.ambientLightSkyContribution': 0.5 });
+  check('environment fields are ONE set @world environment, merged (only those fields), and the door takes it', e1e.ops.length === 1 && e1e.ops[0].verb === 'set' && e1e.ops[0].args.component === 'environment' && e1e.ops[0].args.merge === true && e1e.one.ok, JSON.stringify([e1e.ops, e1e.one.refused]));
+  check('…read back as typed, and nothing else is written into it', readBack('environment.tonemapExposure') === 1.25 && readBack('environment.ambientLightSkyContribution') === 0.5 && canon(st().environment) === canon({ tonemapExposure: 1.25, ambientLightSkyContribution: 0.5 }), canon(st().environment));
   const e2 = edit({ 'terrain.amplitude': '*=2', 'terrain.color': '#112233', 'grass.density': 1.4, 'weather.state': 'rain' });
   check('ground, grass and weather edits: one set terrain, one set grass, one weather request', canon(e2.ops.map((o: any) => o.verb === 'set' ? `set ${o.args.component}` : o.verb).sort()) === canon(['set grass', 'set terrain', 'weather']), JSON.stringify(e2.ops));
   check('…and the door takes the edit as ONE request (one act, one undo)', e2.one.ok, JSON.stringify(e2.one.refused));
@@ -233,7 +237,7 @@ console.log('\n3. the cards: their fields commit as door requests and read back 
   const txt = describeSchema(sc, { verbsHint: false });
   check('describeSchema reads it (what an agent\'s inspect prints)', /sky\.hours = /.test(txt) && /weather\.state = /.test(txt) && /terrain\.amplitude = /.test(txt) && /grass\.mow: action/.test(txt), txt.slice(0, 200));
   const empty = worldSchema(emptyView(), {});
-  check('an empty world still shows five cards, defaults marked, saying how to grow ground and grass', empty.sections.list.length === 5 && empty.sections.list.every((s: any) => s.present === false)
+  check('an empty world still shows six cards, defaults marked, saying how to grow ground and grass', empty.sections.list.length === 6 && empty.sections.list.every((s: any) => s.present === false)
     && /Build ▸ World/.test(empty.sections.list.find((s: any) => s.type === 'Terrain').info[0][1]));
 }
 
@@ -256,7 +260,7 @@ console.log('\n4. the text tier (mcpl/tools.ts): inspect, edit and hierarchy spe
   A.request = async (verb: string, args: any) => W.call(verb, args);
   const out = (r: any) => (r?.content ?? []).map((c: any) => c.text).join('\n');
   const insp = out(await HANDLERS.inspect(ag as any, { id: WORLD_ID }));
-  check('inspect @world: its components and its fields by address (four sampled)', /\[@world\] the world entity/.test(insp) && /components: Sky, Weather \(default\), Terrain, Grass \(default\)/.test(insp) && /sky\.clouds = cumulus/.test(insp) && /terrain\.amplitude = 2\.6/.test(insp), insp.slice(0, 300));
+  check('inspect @world: its components and its fields by address (four sampled)', /\[@world\] the world entity/.test(insp) && /components: Sky, Weather \(default\), Environment \(default\), Terrain, Grass \(default\)/.test(insp) && /sky\.clouds = cumulus/.test(insp) && /terrain\.amplitude = 2\.6/.test(insp), insp.slice(0, 300));
   const one = out(await HANDLERS.edit(ag as any, { id: WORLD_ID, set: { 'sky.hours': 6 }, dry: true }));
   check('edit @world (dry), one group: the sky tool carrying everything standing, and the door answers the dry run', /would send sky \{"hours":6,"clouds":"cumulus"[,}]/.test(one) && !/refused/.test(one), one);
   const ed = out(await HANDLERS.edit(ag as any, { id: WORLD_ID, set: { 'sky.hours': 6, 'terrain.amplitude': '+=1' }, dry: true }));
@@ -283,7 +287,7 @@ console.log('\n4. the text tier (mcpl/tools.ts): inspect, edit and hierarchy spe
 console.log('\nI95. removing the Weather removes it, forecast and all:');
 {
   const W = scratchWorld('worldentity');
-  const s0 = W.call('sky', { hours: 8, clouds: 'stratus', exposure: 0.7, weather: 'storm', forecast: { seed: 7, states: ['clear', 'rain'], dwell: [600, 1800], transition: 45 } });
+  const s0 = W.call('sky', { hours: 8, clouds: 'stratus', ambient: 0.7, weather: 'storm', forecast: { seed: 7, states: ['clear', 'rain'], dwell: [600, 1800], transition: 45 } });
   check('(setup) a sky with a storm and a forecast', s0.ok && !!W.view().sky.forecast, JSON.stringify(s0.refused));
   const sch = worldSchema(W.view(), { now: Date.now() });
   check('the Weather card offers remove', fieldAt(sch, 'weather.remove')?.t === 'btn', JSON.stringify(fieldAt(sch, 'weather.remove')));
@@ -291,7 +295,7 @@ console.log('\nI95. removing the Weather removes it, forecast and all:');
   check('under a forecast it is ONE sky request, with no forecast and no weather in it', r.errors.length === 0 && r.ops.length === 1 && r.ops[0].verb === 'sky' && r.ops[0].args.forecast === undefined && r.ops[0].args.weather === undefined, JSON.stringify(r));
   const sent = W.sendAll(r.ops);
   const sky = W.view().sky;
-  check('the door takes it: no forecast, clear, and the sky\'s own fields kept', sent.ok && !sky.forecast && (sky.weather ?? 'clear') === 'clear' && sky.clouds === 'stratus' && sky.exposure === 0.7, JSON.stringify([sent.refused, sky]));
+  check('the door takes it: no forecast, clear, and the sky\'s own fields kept', sent.ok && !sky.forecast && (sky.weather ?? 'clear') === 'clear' && sky.clouds === 'stratus' && sky.ambient === 0.7, JSON.stringify([sent.refused, sky]));
   check('…and the Weather row has nothing to remove', fieldAt(worldSchema(W.view(), { now: Date.now() }), 'weather.remove') == null);
   check('the door\'s undo brings the forecast back', W.call('undo', {}).ok && !!W.view().sky?.forecast && W.view().sky?.weather === 'storm', JSON.stringify(W.view().sky));
   const M = scratchWorld('worldentity'); M.call('weather', { weather: 'rain' });

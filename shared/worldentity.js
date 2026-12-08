@@ -21,7 +21,7 @@ const clone = (v) => (v === undefined ? undefined : JSON.parse(JSON.stringify(v)
 
 /** The world's part of the fold, absent = null (the fold's own empty value). */
 export function worldState(st) {
-  return { sky: st?.sky ?? null, terrain: st?.terrain ?? null, grass: st?.grass ?? null };
+  return { sky: st?.sky ?? null, environment: st?.environment ?? null, terrain: st?.terrain ?? null, grass: st?.grass ?? null };
 }
 
 /** Read the fold's world as an entity: { id, components: [{type, key, params}], stamps }.
@@ -29,7 +29,7 @@ export function worldState(st) {
  *  Weather share state.sky and partition its keys; a slot holding something that is
  *  not an object (no verb writes one, but a log is a log) rides `raw`, verbatim. */
 export function worldComponents(st) {
-  const { sky, terrain, grass } = worldState(st);
+  const { sky, environment, terrain, grass } = worldState(st);
   const components = [];
   const stamps = {};
   if (isBag(sky)) {
@@ -39,6 +39,7 @@ export function worldComponents(st) {
     const s = pick(sky, SKY_STAMPS);
     if (Object.keys(s).length) stamps.sky = s;
   } else if (sky != null) components.push({ type: 'Sky', key: 'sky', raw: sky });
+  if (environment != null) components.push(isBag(environment) ? { type: 'Environment', key: 'environment', params: { ...environment } } : { type: 'Environment', key: 'environment', raw: environment });
   if (terrain != null) components.push(isBag(terrain) ? { type: 'Terrain', key: 'terrain', params: { ...terrain } } : { type: 'Terrain', key: 'terrain', raw: terrain });
   if (grass != null) components.push(isBag(grass) ? { type: 'Grass', key: 'grass', params: { ...grass } } : { type: 'Grass', key: 'grass', raw: grass });
   return { id: WORLD_ID, components, stamps };
@@ -47,11 +48,12 @@ export function worldComponents(st) {
 /** Write the world entity back in the fold's spelling: the exact inverse of
  *  worldComponents (canon-equal to worldState(st) for every state). */
 export function worldOf({ components = [], stamps = {} } = {}) {
-  const out = { sky: null, terrain: null, grass: null };
+  const out = { sky: null, environment: null, terrain: null, grass: null };
   for (const c of components) {
     if ('raw' in c) { out[c.key] = c.raw; continue; }
     switch (c.type) {
       case 'Sky': case 'Weather': out.sky = { ...(out.sky ?? {}), ...c.params }; break;
+      case 'Environment': out.environment = { ...c.params }; break;
       case 'Terrain': out.terrain = { ...c.params }; break;
       case 'Grass': out.grass = { ...c.params }; break;
       default: throw new Error(`worldOf: ${c.type} is not a world component`);
@@ -68,7 +70,7 @@ const DEG = 180 / Math.PI;
  *  (ts/seq/by, the override, a forecast's epoch/seq/by). A rated clock is re-anchored at `now` (unless the patch sets
  *  hours), so the day doesn't snap back to the hour it was last authored at: the weather fold's own rule. */
 export function skyReissue(sky, patch = {}, now = 0) {
-  const base = isBag(sky) ? omit(sky, [...SKY_STAMPS, 'override']) : {};
+  const base = isBag(sky) ? omit(sky, [...SKY_STAMPS, 'override', ...Object.keys(SPEC.sky.dropped ?? {})]) : {};
   if (isBag(base.forecast)) base.forecast = omit(base.forecast, ['epoch', 'seq', 'by']);
   if (isBag(sky) && (sky.rate ?? 0) !== 0 && !('hours' in patch)) base.hours = round(ratedHoursAt(sky, now), 4);
   for (const [k, v] of Object.entries(patch)) { if (v === undefined) delete base[k]; else base[k] = clone(v); }
@@ -105,7 +107,11 @@ const grassOp = (args) => (args == null ? OP.unset(WORLD_ID, 'grass') : OP.set(W
 const SKY_NUMS = [
   ['hours', 'time of day', 0, 24, 0.1, 12, 'h'], ['rate', 'rate', 0, 48, 0.5, 0, '×'],
   ['azimuth', 'sun azimuth', 0, 360, 5, 180, '°'], ['ambient', 'ambient', 0, 2.5, 0.05, 1],
-  ['exposure', 'exposure', 0.3, 1.8, 0.05, 1], ['fog', 'fog', 0, 3, 0.05, 1],
+];
+// the world's environment (its own component): exposure, fog density and the ambient mix, each absent = the look before it
+const ENV_NUMS = [
+  ['tonemapExposure', 'exposure', 0.3, 1.8, 0.05, 1, '×'], ['fogDensity', 'fog density', 0, 0.06, 0.001, 0.018, '1/m'],
+  ['ambientLightEnergy', 'ambient light', 0, 4, 0.05, 1], ['ambientLightSkyContribution', 'sky\'s share of ambient', 0, 1, 0.05, 1],
 ];
 const hex = (n) => `#${(n >>> 0 & 0xffffff).toString(16).padStart(6, '0')}`;
 const colorInt = (s) => (typeof s === 'string' && /^#[0-9a-f]{6}$/i.test(s) ? parseInt(s.slice(1), 16) : null);
@@ -136,7 +142,7 @@ export function describeWorld(st, now = 0, { presets = null, clock = true } = {}
  *  mayGround false = known not to hold build, which is what the ground takes (the terrain is a builder's to shape);
  *  undefined = unknown: nothing is disabled on its account and the authority decides. */
 export function worldSchema(st, live = {}) {
-  const { sky, terrain, grass } = worldState(st);
+  const { sky, environment, terrain, grass } = worldState(st);
   const now = live.now ?? 0;
   const ro = live.mayShape === false ? { disabled: true, hint: 'sky, weather and grass take the editWorld permission (an owner\'s; an owner can grant it to a role)' } : {};
   const rg = live.mayGround === false ? { disabled: true, hint: 'shaping the ground takes the build permission' } : {};
@@ -169,6 +175,12 @@ export function worldSchema(st, live = {}) {
     ...(f || (eff?.weather && eff.weather !== 'clear') ? [{ t: 'btn', k: 'remove', label: 'remove the weather', danger: true, hint: f ? 'clear weather, and the forecast stops' : 'back to clear weather', ...ro }] : []),
   ];
   groups.push({ group: 'weather', label: 'Weather', fields: wxFields });
+
+  const en = isBag(environment) ? environment : {};
+  const envFields = ENV_NUMS.map(([k, label, min, softMax, step, def, unit]) => ({ t: 'num', k, label, value: typeof en[k] === 'number' ? en[k] : def, def,
+    min, max: limitsOf('environment', k).max ?? softMax, softMax, step, dp: step < 0.01 ? 3 : 2, ...(unit ? { unit } : {}), ...ro }));
+  if (environment != null) envFields.push({ t: 'btn', k: 'remove', label: 'remove the environment', danger: true, hint: 'back to the look every world had (exposure 1, fog 0.018, all ambient the sky\'s)', ...ro });
+  groups.push({ group: 'environment', label: 'Environment', fields: envFields });
 
   const t = isBag(terrain) ? terrain : null;
   const lc = Array.isArray(t?.layers) ? t.layers[0]?.color : null; const layerColor = Number.isInteger(lc) ? lc : colorInt(lc);
@@ -203,7 +215,7 @@ export function worldSchema(st, live = {}) {
 
   const have = new Set(worldComponents(st).components.map((c) => c.type));
   const list = groups.map(({ group, fields }) => {
-    const type = { sky: 'Sky', weather: 'Weather', terrain: 'Terrain', grass: 'Grass' }[group];
+    const type = { sky: 'Sky', weather: 'Weather', environment: 'Environment', terrain: 'Terrain', grass: 'Grass' }[group];
     if (!type) return { type: 'Trusted', key: group, title: 'Trusted components', hash: null, category: 'World', summary: 'the drafts this world\'s owner trusts here (@world.trusted-components): not engine-official, but used and trusted in this world',
       fields: fields.filter((x) => x.k != null).map((x) => `${group}.${x.k}`), removable: false, info: fields.filter((x) => x.t === 'info' && x.value).map((x) => [x.label, x.value]), present: trusted.length > 0 };
     const rec = RECORDS[type];
@@ -219,15 +231,15 @@ export function worldSchema(st, live = {}) {
  *  ONE grass set (grass.mow: delete @world grass). Relative math works on numbers, as
  *  on any entity. Pure: never sends, never mutates `st`. */
 export function worldEditOps(st, edits, live = {}) {
-  const { sky, terrain, grass } = worldState(st);
+  const { sky, environment, terrain, grass } = worldState(st);
   const now = live.now ?? 0;
   const schema = worldSchema(st, live);
   const errors = [];
   let skyPatch = null, weather = null, ground = null, grassPatch = null, mow = false, noSky = false, noGround = false, noWeather = false;
-  let untrust = null;
+  let untrust = null, envPatch = null, noEnv = false;
   for (const [key, raw] of Object.entries(edits ?? {})) {
     const f = fieldAt(schema, key);
-    if (!f || f.t === 'info') { errors.push(`${key}: no such field on ${WORLD_ID} (sky.* weather.state terrain.* grass.* ${TRUSTED}.*; inspect @world lists them)`); continue; }
+    if (!f || f.t === 'info') { errors.push(`${key}: no such field on ${WORLD_ID} (sky.* weather.state environment.* terrain.* grass.* ${TRUSTED}.*; inspect @world lists them)`); continue; }
     if (f.disabled) { errors.push(`${key}: ${f.hint ?? 'read-only'}`); continue; }
     const group = key.slice(0, key.indexOf('.')); const k = key.slice(key.indexOf('.') + 1);
     let v = raw;
@@ -255,6 +267,7 @@ export function worldEditOps(st, edits, live = {}) {
         else skyPatch[k] = v;
         break;
       case 'weather': if (k === 'remove') noWeather = true; else weather = v; break;
+      case 'environment': if (k === 'remove') noEnv = true; else (envPatch ??= {})[k] = v; break;
       case 'terrain':
         if (k === 'remove') { noGround = true; break; }
         ground ??= {};
@@ -271,6 +284,8 @@ export function worldEditOps(st, edits, live = {}) {
   if (noSky) { if (sky != null) ops.push(OP.unset(WORLD_ID, 'sky')); }
   else if (skyPatch || dropForecast) ops.push(skyOp(skyReissue(sky, dropForecast ? { ...skyPatch, ...Object.fromEntries(WEATHER_KEYS.map((k) => [k, undefined])) } : skyPatch, now)));
   if (weather != null) ops.push(weatherOp(weather));
+  if (noEnv) { if (environment != null) ops.push(OP.unset(WORLD_ID, 'environment')); }
+  else if (envPatch) ops.push(OP.set(WORLD_ID, 'environment', envPatch, { merge: true }));
   if (noGround) { if (terrain != null) ops.push(OP.unset(WORLD_ID, 'terrain')); }
   else if (ground) ops.push(terrainOp({ ...clone(terrain), ...ground }));
   if (mow) { if (isBag(grass)) ops.push(grassOp(null)); }

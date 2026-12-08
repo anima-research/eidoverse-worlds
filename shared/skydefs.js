@@ -2,7 +2,7 @@ import { DEF_NAME_RE } from './floradefs.js';
 import { isNum, isStr } from './protocol/is.js';
 
 
-const NUMERIC = ['hours', 'rate', 'azimuth', 'sun', 'ambient', 'fill', 'exposure', 'fog'];
+const NUMERIC = ['hours', 'rate', 'azimuth', 'sun', 'ambient', 'fill'];
 const STRINGY = ['clouds', 'weather'];
 
 /** Validate the real-clock sidecar (defs/sky/_clocks.json): the named timezones the sky panel's clock row offers.
