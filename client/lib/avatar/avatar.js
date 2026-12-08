@@ -7,7 +7,7 @@ import { defsRegistry } from '../defs.js';
 import { bodyRuntimeFor, bodyDefFor, capEmissive } from './bodyruntime.js';
 import { measureChain, solveChain } from './reachbone.js';
 import { REACH_CHAINS } from '../../../shared/joints.js';
-import { attachLamps, releaseOwner, updateRequest, glowScale, registerCaster, releaseCaster, casterCasting, shadowsOn, lampCasts } from '../render/lightrig.js';
+import { attachLamps, releaseOwner, updateRequest, glowScale, registerCaster, releaseCaster, casterCasting, shadowsOn, lampCasts, sunOrSpotReaches } from '../render/lightrig.js';
 import { RENDER_LAYER_BODY } from '../render/casters.js';
 import { setBodyShadows, BODY_NO_CAST } from '../render/materials.js';
 import { BREATH } from '../../../shared/breath.js';
@@ -98,6 +98,7 @@ function clipTakeoff(clip) {
   clip.userData.takeoff = out;
   return out;
 }
+const _wearerAt = new THREE.Vector3();
 export class Avatar {
   static _seq = 0;
 
@@ -1229,7 +1230,12 @@ export class Avatar {
 
   /** Whether this body throws a real shadow now: its lamp's, or a seat in the caster budget, with shadows on. */
   castsRealShadow() {
-    return shadowsOn() && (this._lamps.some(({ key }) => lampCasts(key)) || (!!this._casterId && casterCasting(this._casterId)));
+    if (!shadowsOn()) return false;
+    if (this._lamps.length) {   // a wearer always draws into the sun's and spots' maps (no caster seat): its lamps, or the sun or a spot reaching it
+      if (this._lamps.some(({ key }) => lampCasts(key))) return true;
+      this.root.getWorldPosition(_wearerAt); _wearerAt.y += 0.9; return sunOrSpotReaches(_wearerAt, 1);
+    }
+    return !!this._casterId && casterCasting(this._casterId);
   }
 
   dispose() {

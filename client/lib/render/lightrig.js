@@ -329,6 +329,9 @@ export function releaseOwner(owner) {
   assignDirty = true;
 }
 export const isCasting = (key) => (requests.get(key)?.slot ?? -1) >= 0;
+/** Whether the sun (casting and lit) or a casting spot can hold a sphere at `at` (radius r) now: where a body's own shadow falls. */
+export const sunOrSpotReaches = (at, r) => inShadowReach(at, r, camera.getWorldPosition(_eyeAt), 'sunspot');
+const _eyeAt = new THREE.Vector3();
 /** Whether this request's shadow is drawn now (it holds a casting slot, lamp shadows on): what rigDebug reports as casting. */
 export const lampCasts = (key) => { const r = requests.get(key); return !!r && (r.spot ? r.sslot >= 0 && castsNow(spotSlots[r.sslot]) : r.slot >= 0 && castsNow(slots[r.slot])); };
 

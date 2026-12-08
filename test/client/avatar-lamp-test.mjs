@@ -208,9 +208,12 @@ console.log('\nBODIES MEET THE GROUND AS THINGS DO -- a caster in the one budget
   { const { shedLampShadows } = await import('../../client/lib/render/lightrig.js');
     const lit = new Avatar('lampwearer', glowingVrm(), {}); await passes();
     const cueOf = async () => { lit.update(1 / 60, t); return lit.shadow.visible || lit.groundDecal.visible; };
-    shedLampShadows(true); await passes(); const shedReal = lit.castsRealShadow(), shedCue = await cueOf();
+    const { sun } = await import('../stubs/core-stub.mjs'), sun0 = sun.intensity;
+    shedLampShadows(true); sun.intensity = 0; await passes(); const shedReal = lit.castsRealShadow(), shedCue = await cueOf();
+    sun.intensity = sun0; await passes(); const dayReal = lit.castsRealShadow(), dayCue = await cueOf();
     shedLampShadows(false); await passes(); lit.dispose(); await passes();
-    check('G8 a lamp-wearing body whose lamp shadows are shed is not counted as shadowed, and keeps its ground cue', shedReal === false && shedCue === true, { shedReal, shedCue }); }
+    check('G8 at night, a lamp-wearing body whose lamp shadows are shed is not counted as shadowed, and keeps its ground cue', shedReal === false && shedCue === true, { shedReal, shedCue });
+    check('G8b …but in daylight the sun still draws it (a wearer always casts into the sun\'s map), so it shows no blob as well', dayReal === true && dayCue === false, { dayReal, dayCue }); }
 }
 
 console.log('\nTHE GROUND CUE LIES ON WHAT IS UNDER IT -- Godot\'s Decal on three\'s DecalGeometry (groundecal.js); the flat sprite past the cap');
