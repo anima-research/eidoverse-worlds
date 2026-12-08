@@ -269,7 +269,7 @@
    "decay": "1.7: the falloff exponent the light rig used before it was written (three.js decay); an older light is written 1.7 when its world is translated",
    "intensity": "the default; on a light with no decay (stored before 10-16) 16, the old rig's, written by the same repair",
    "daytime": "dim: it follows the day cycle (an older value's day: false meant full)",
-   "shadows": "no shadows: it lights through things"
+   "shadows": "no shadows: it lights through things (a directional light is the world's sun, which always casts: this field is not read on one)"
   },
   "docs": {
    "kind": "point (shines every way), spot (a cone along its -Z) or directional (a sun: parallel light along its -Z everywhere, KHR_lights_punctual's; range and decay unread; the first by id is the renderer's sun)",
@@ -1725,11 +1725,11 @@
    "ambientLightSkyContribution": "1: all the ambient light is the sky's, the look every world had"
   },
   "docs": {
-   "tonemapExposure": "× the picture's brightness before the tone curve: 2 is one stop brighter, 0.5 one darker (Godot tonemap_exposure)",
+   "tonemapExposure": "× the picture's brightness before the tone curve (three's ACES filmic, which is not Godot's ACES: the same number need not give Godot's picture): 2 is one stop brighter, 0.5 one darker (Godot tonemap_exposure)",
    "fogDensity": "how thick the fog is, per metre: at depth d from the camera the share of the view lost to fog is 1 − exp(−(fogDensity × d)²) (three's FogExp2; Godot's exponential fog has no square). 0: no fog. Its colour follows the sky's hour (Godot fog_density)",
-   "ambientLightColor": "the colour of the light that is not the sky's, a linear [r, g, b], each 0..1 (Godot ambient_light_color)",
-   "ambientLightEnergy": "how bright that colour is, 0..16; not a physical unit (Godot ambient_light_energy)",
-   "ambientLightSkyContribution": "the sky's share of the ambient light, 0..1: the ambient is mix(ambientLightColor × ambientLightEnergy, the sky's hemisphere light, this), Godot's maths. 1: all the sky's (the colour adds nothing); 0: a flat colour stands in for the sky's ambient (an interior). It scales the sky's hemisphere light only, as Godot's scales only the sky's ambient: the sky's image light (three's scene.environment: its reflections and the diffuse it adds) is reflected light in Godot's terms and is not scaled, nor are the sky's sun and its bounce (Godot ambient_light_sky_contribution)"
+   "ambientLightColor": "the colour of the light that is not the sky's, a linear [r, g, b], each 0..1 (Godot ambient_light_color, which is an sRGB colour: convert a Godot value to linear first)",
+   "ambientLightEnergy": "how bright that colour is, 0..16; not a physical unit; the same brightness as Godot's for the same number (Godot ambient_light_energy)",
+   "ambientLightSkyContribution": "the sky's share of the ambient light, 0..1: the ambient is mix(ambientLightColor × ambientLightEnergy, the sky's ambient, this), Godot's maths. The sky's ambient is its hemisphere light and the diffuse part of its image light (three's scene.environment), as Godot's mix takes the sky's radiance map at full roughness; its reflections are not ambient and are not scaled, nor are its sun and bounce. 1: all the sky's (the colour adds nothing); 0: the colour alone (an interior). With no sky (the construct) the same mix runs on the construct's own dim hemisphere light and painted environment, so this chooses between those and the colour (Godot picks with ambient_light_source; there is no such field here) (Godot ambient_light_sky_contribution)"
   },
   "units": {
    "tonemapExposure": "×",
