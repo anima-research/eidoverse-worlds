@@ -2,9 +2,10 @@
 // shaders/forward_clustered/scene_forward_clustered.glsl:1491-1503, read at 4.5-stable): a box over the ground under the
 // body, the texture projected down -Y onto what lies inside it, faded per fragment by
 //   fade = pow(1 - |y|, y > 0 ? upper_fade : lower_fade) * smoothstep(normal_fade, 1, dot(n, up) * 0.5 + 0.5)
-// where y is the surface point's height across the box (-1..1). Godot's Decal is centred on its node; ours reaches
-// DECAL.up above the ground under the feet and DECAL.down below it, so a table top beside a body, or a ceiling downstairs,
-// is outside the box. The cull mask: bodies never receive it.
+// where y is the surface point's height across the box (-1..1). Godot's Decal is centred on its node, and its fade assumes
+// the surface sits near that centre: ours is centred on the ground under the feet and reaches DECAL.up above it and
+// DECAL.down below (each half measured over its own extent), so a table top beside a body, or a ceiling downstairs, is
+// outside the box, and the ground itself gets the full strength. The cull mask: bodies never receive it.
 //
 // The surfaces it lands on are a patch of the receivers' own triangles, clipped by three's DecalGeometry
 // (examples/jsm/geometries/DecalGeometry.js) to a box DECAL.slack wider than the decal, and reused until the body leaves
@@ -161,10 +162,12 @@ export function buildGroundPatch(x, gy, z, half, receivers = receiversAt(x, z, h
  *  Godot's height and normal fades (see the top of this file), times `opacity`. */
 export function groundDecalMaterial(map) {
   const at = uniform(new THREE.Vector3()), half = uniform(0.5), opacity = uniform(1);
-  const cy = at.y.add((DECAL.up - DECAL.down) / 2), hh = float((DECAL.up + DECAL.down) / 2);
+  // the box's centre plane is the ground under the feet (Godot's fade assumes the surface sits near the centre): each half
+  // is measured over its own extent, DECAL.up above and DECAL.down below, so the fade is 1 on the ground itself
   const uv = positionWorld.xz.sub(at.xz).div(half.mul(2)).add(0.5);
   const inside = step(0, uv.x).mul(step(uv.x, 1)).mul(step(0, uv.y)).mul(step(uv.y, 1));
-  const ly = clamp(positionWorld.y.sub(cy).div(hh), -1, 1);
+  const dy = positionWorld.y.sub(at.y);
+  const ly = clamp(select(dy.greaterThan(0), dy.div(DECAL.up), dy.div(DECAL.down)), -1, 1);
   const fade = pow(float(1).sub(abs(ly)), select(ly.greaterThan(0), float(DECAL.upperFade), float(DECAL.lowerFade)))
     .mul(smoothstep(DECAL.normalFade, 1, normalWorld.y.mul(0.5).add(0.5)));
   const m = new THREE.MeshBasicNodeMaterial({ transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
