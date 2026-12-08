@@ -3,6 +3,7 @@
 //   SH  Video › shadows off and on: a box's shadow leaves the ground and comes back, and the switch builds no pipeline
 //   GF  a floor laid flush on the default ground is drawn whole (the ground yields in depth)
 //   CL  a sky removed from a world on the default ground leaves no sky: the scene at rest
+//   EN  the construct's environment: its gradient with no sky, black under a sky that writes none
 //   WA  the construct under water: its stars hidden, its ground wearing the water's fog
 //   FP  a first-person snapshot of another body: it looks from that body's eyes the way the body faces, with the body
 //       itself left out of the frame, and the body is drawn again after
@@ -186,7 +187,7 @@ try {
   // at rest (core.js REST) as it does before any sky, under the construct's own stars (sky/construct.js), which are never
   // shown under a sky ----
   const rest = () => js(`const { scene, sun, hemi, REST } = await import('/lib/core.js'), sky = await import('/lib/sky/sky.js'), con = await import('/lib/sky/construct.js');
-    return { dark: REST.dark.toString(16).padStart(6, '0'), haze: REST.haze.toString(16).padStart(6, '0'), stars: con.constructSkyShown(), env: scene.environment?.name ?? null, exposure: (await import('/lib/core.js')).renderer.toneMappingExposure, bg: scene.background?.isColor ? scene.background.getHexString() : null, fog: scene.fog.color.getHexString(),
+    return { dark: REST.dark.toString(16).padStart(6, '0'), haze: REST.haze.toString(16).padStart(6, '0'), stars: con.constructSkyShown(), envNow: await (await import('/lib/sky/sky_baked.js')).environmentProbe(), want: REST.env, env: scene.environment?.name ?? null, exposure: (await import('/lib/core.js')).renderer.toneMappingExposure, bg: scene.background?.isColor ? scene.background.getHexString() : null, fog: scene.fog.color.getHexString(),
       sun: sun.intensity, hemi: hemi.intensity, wantSun: REST.sun[1], wantHemi: REST.hemi[2], impl: sky.skyImpl(), logged: !!sky.loggedSky() };`);
   const drawn = await rest();
   const gone2 = await js(`return await (await import('/lib/net.js')).sendRequest('delete', { id: '@world', component: 'sky' });`);
@@ -194,6 +195,22 @@ try {
   const after = await rest();
   check("CL1 A sky removed from a world on the default ground leaves no sky drawn: the scene's dark behind, its haze in the fog, the two plain lights; the construct's stars are shown then, and were not under the sky; the environment is still the one persistent texture and the exposure is 1.",
     gone2?.ok && drawn.logged && drawn.impl !== null && after.impl === null && !after.logged && after.bg === after.dark && after.fog === after.haze && drawn.stars === false && after.stars === true && after.env === 'sky_baked_env' && after.exposure === 1 && after.sun === after.wantSun && after.hemi === after.wantHemi, JSON.stringify({ drawn, after, gone2: gone2?.ok ?? gone2 }));
+
+  // ---- EN: the construct's environment. With no sky, ambient light and reflections come from a dim gradient painted into
+  // the one environment texture (core.js REST.env); read back the way a material reads it: looking up, level, and down.
+  // And it leaves with the construct: a sky that never writes the environment (the basic sky here) starts from black, as
+  // it does on a fresh join, not from what the world looked like before ----
+  const near3 = (a: number[], b: number[]) => a.every((v, i) => Math.abs(v - b[i]) <= 0.012 + 0.2 * b[i]);
+  check("EN1 With no sky the environment is the construct's gradient: overhead, horizon and underfoot each read as core.js REST.env says.",
+    Array.isArray(after.envNow) && near3(after.envNow[0], after.want.top) && near3(after.envNow[1], after.want.horizon) && near3(after.envNow[2], after.want.bottom), JSON.stringify({ read: after.envNow, want: after.want }));
+  const basic = await js(`return await (await import('/lib/net.js')).sendRequest('sky', { hours: 12, rate: 0, clouds: 'clear', system: 'skymesh' });`);
+  await until("The basic sky is drawn.", async () => (await rest()).impl === "skymesh", { ms: 60000 }).catch(() => null);
+  const underBasic = await rest();
+  check("EN2 A sky that does not write the environment, drawn after the construct, has a black environment: the construct's gradient is not left behind.",
+    basic?.ok && underBasic.impl === "skymesh" && Array.isArray(underBasic.envNow) && underBasic.envNow.every((c: number[]) => Math.max(...c) <= 0.004), JSON.stringify({ impl: underBasic.impl, read: underBasic.envNow }));
+  await js(`return await (await import('/lib/net.js')).sendRequest('delete', { id: '@world', component: 'sky' });`);
+  await until("The basic sky is taken down.", async () => (await rest()).impl === null, { ms: 60000 }).catch(() => null);
+  const base0 = await rest();
 
   // ---- WA: the construct under water. Deep level water over the default ground, the body on the floor, so the eye is
   // under the surface. The construct's dome is hidden with the rest of the sky there (it would draw stars where water is),
@@ -228,7 +245,7 @@ try {
   await until("The sky is taken down.", async () => (await rest()).impl === null, { ms: 60000 }).catch(() => null);
   const dryNoSky = await rest();
   check("WA1 The construct's stars are hidden while the eye is under water; with the water gone they stay hidden under a sky that was authored meanwhile, and are back once that sky is removed.",
-    wet?.ok && skyUp?.ok && dry?.ok && noSky?.ok && after.stars === true && under.stars === false && dryUnderSky.stars === false && dryUnderSky.impl !== null && dryNoSky.stars === true,
+    wet?.ok && skyUp?.ok && dry?.ok && noSky?.ok && base0.stars === true && under.stars === false && dryUnderSky.stars === false && dryUnderSky.impl !== null && dryNoSky.stars === true,
     JSON.stringify({ under: under.stars, dryUnderSky: [dryUnderSky.stars, dryUnderSky.impl], dryNoSky: dryNoSky.stars, wet: wet?.ok ?? wet, dry: dry?.ok ?? dry }));
 
   const { real, gpuGone: gone, dropped, note } = await beyondGpuNoise(await evalJson(`window.__errs`), evalJson); gpuNote = note;

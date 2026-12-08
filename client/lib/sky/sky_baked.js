@@ -104,7 +104,8 @@ export function paintEnvironment(top, horizon, bottom) {
     // quad's v = 0 edge and underfoot its v = 1
     const up = TSL.sin(TSL.float(0.5).sub(TSL.uv().y).mul(Math.PI));
     const mat = new THREE.MeshBasicNodeMaterial(); mat.toneMapped = false; mat.name = 'construct env';
-    mat.colorNode = TSL.mix(TSL.mix(paintHorizon, paintTop, TSL.smoothstep(0, 0.6, up)), paintBottom, TSL.smoothstep(0, -0.08, up));
+    // (1 − smoothstep with its edges in order: a smoothstep whose first edge is the greater is undefined in GLSL ES)
+    mat.colorNode = TSL.mix(TSL.mix(paintHorizon, paintTop, TSL.smoothstep(0, 0.6, up)), paintBottom, TSL.float(1).sub(TSL.smoothstep(-0.08, 0, up)));
     paintScene = new THREE.Scene(); paintScene.add(new THREE.Mesh(new THREE.PlaneGeometry(2, 2), mat));
   }
   paintTop.value.set(...top); paintHorizon.value.set(...horizon); paintBottom.value.set(...bottom);
@@ -113,6 +114,28 @@ export function paintEnvironment(top, horizon, bottom) {
   finally { renderer.setRenderTarget(prev ?? null); }   // a throw must not leave the renderer drawing into the environment
   envRT.texture.needsPMREMUpdate = true;
   scene.environment = envRT.texture;
+}
+
+/** What the environment holds, read the way a material reads it: [overhead, horizon, underfoot], each a linear [r, g, b],
+ *  sampled from the texture at the equirectangular v of looking up, level and down (not rows read off the target, whose
+ *  order differs by backend). For tests: a paint that is missing, or upside down, shows here. */
+let probeScene = null, probeRT = null;
+export async function environmentProbe() {
+  ensureEnvRig();
+  if (!probeScene) {
+    const x = TSL.uv().x, v = TSL.select(x.lessThan(1 / 3), 0.97, TSL.select(x.lessThan(2 / 3), 0.5, 0.03));
+    const mat = new THREE.MeshBasicNodeMaterial(); mat.toneMapped = false; mat.name = 'env probe';
+    mat.colorNode = TSL.texture(envRT.texture, TSL.vec2(0.5, v));
+    probeScene = new THREE.Scene(); probeScene.add(new THREE.Mesh(new THREE.PlaneGeometry(2, 2), mat));
+    probeRT = new THREE.RenderTarget(3, 1, { type: THREE.HalfFloatType, format: THREE.RGBAFormat, depthBuffer: false, stencilBuffer: false });
+    probeRT.texture.colorSpace = THREE.LinearSRGBColorSpace; probeRT.texture.minFilter = probeRT.texture.magFilter = THREE.NearestFilter;
+  }
+  const prev = renderer.getRenderTarget();
+  try { renderer.setRenderTarget(probeRT); renderer.render(probeScene, blitCam); }
+  finally { renderer.setRenderTarget(prev ?? null); }
+  const px = await renderer.readRenderTargetPixelsAsync(probeRT, 0, 0, 3, 1);
+  const f = (i) => (px instanceof Uint16Array ? THREE.DataUtils.fromHalfFloat(px[i]) : px[i]);
+  return [0, 1, 2].map((k) => [f(k * 4), f(k * 4 + 1), f(k * 4 + 2)]);
 }
 
 /** If anything assigned a different texture to scene.environment, blit its content into the persistent target and put

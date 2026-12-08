@@ -259,6 +259,8 @@ export async function applySky(args = {}, ts) {
   await render();
 }
 
+let constructEnv = false;
+const BLACK = Object.freeze([0, 0, 0]);
 /** No sky at all (the construct: a world with no sky of its own, on the default ground). Whatever sky was drawn is
  *  taken down and the scene stands at rest, as it does before a first sky: core.js REST. Queued behind any sky being
  *  drawn, and dropped if a sky is asked for again before its turn. */
@@ -270,7 +272,7 @@ export function clearSky() {
     skyApi = null; currentWorld = null; impl = null; interimFor = null; hideInterimSky(); markSkyUp();
     if (skyMesh) { skyMesh.removeFromParent(); skyMesh.geometry?.dispose?.(); skyMesh.material?.dispose?.(); skyMesh = null; }
     fillLight.intensity = 0; setDayness(null); dayness = 1;
-    restScene(); paintEnvironment(REST.env.top, REST.env.horizon, REST.env.bottom); showConstructSky(true); resolveSkyWarm();
+    restScene(); paintEnvironment(REST.env.top, REST.env.horizon, REST.env.bottom); constructEnv = true; showConstructSky(true); resolveSkyWarm();
     bus.emit('sky-state');
   };
   renderChain = renderChain.then(clear, clear);
@@ -324,6 +326,10 @@ async function renderOnce() {
   const a = clock?.args;
   if (!a) return;
   showConstructSky(false);   // a sky is about to be drawn: the construct's own is not seen under it
+  // …and its environment goes with it. Not every sky writes the environment (the live tier, the basic sky, the gradient
+  // fallback, a bake that fails): under those the construct's gradient would stay, and the light would depend on what
+  // the world looked like before. Black is what such a sky starts from on a fresh join.
+  if (constructEnv) { constructEnv = false; paintEnvironment(BLACK, BLACK, BLACK); }
   if (a.system === 'skymesh' || degrade >= 2) {
     if (skyApi || skyOwned.length) { teardownSky(); skyApi = null; currentWorld = null; }
     impl = 'skymesh';
