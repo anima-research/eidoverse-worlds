@@ -171,25 +171,33 @@ export function restScene() {
 }
 
 // The default ground: what a world with no terrain stands on (the floor a body meets there is the authority's; this is
-// its picture). A plain dark floor (the tones main's construct had in October) with faint metre tiles and the two lines through the origin, so a walk across an empty world reads
+// its picture). A plain dark floor (as dark as main's construct was in October, in a flat grey: the base leans a little cool so that under the resting sun it renders equal in red, green and blue) with faint metre tiles and the two lines through the origin, so a walk across an empty world reads
 // as movement and has a middle. It is
 // content, drawn for everyone; the builder's grid is an overlay of its own (edit/editgrid.js), in build mode only.
 // It has no edge and no horizon line: it is a disc that travels with the eye (its tiles stay where they are, read from
 // the world position), solid out to `solid` metres and then thinning to nothing by `end`, so what lies beyond it is
-// whatever stands behind: the scene's dark in the construct, the sky's own lower half under a sky. The fog has taken most of it before it thins.
-export const GROUND_LOOK = Object.freeze({ solid: 70, end: 150, base: 0x2a3440, tile: 0x242c36, axis: 0x6a7078, tileM: 1, fade: [8, 30] });
+// whatever stands behind: the scene's dark in the construct, the sky's own lower half under a sky. Its own haze (groundHaze) has taken nearly all of it before it thins.
+export const GROUND_LOOK = Object.freeze({ solid: 120, end: 260, fadeM: 45, base: 0x303436, tile: 0x292c2e, axis: 0x484e51, tileM: 1, fade: [8, 30] });
 const groundFollow = () => TSL.positionLocal.add(TSL.vec3(TSL.cameraPosition.x, 0, TSL.cameraPosition.z));
 const groundColor = () => {
   const toEye = TSL.cameraPosition.sub(TSL.positionWorld), far = toEye.length(), xz = TSL.positionWorld.xz;
   const near = TSL.float(1).sub(TSL.smoothstep(GROUND_LOOK.fade[0], GROUND_LOOK.fade[1], far)).mul(grazeFade(TSL, toEye.div(far).y));
-  // the two lines through the origin are heavier than a tile's edge and plain: where the world's X and Z run
-  const origin = TSL.max(axisLine(TSL, xz.y, 2), axisLine(TSL, xz.x, 2)).mul(near);
+  // the two lines through the origin are drawn as a tile's edge is, a pixel wide at any distance, a little lighter
+  const origin = TSL.max(axisLine(TSL, xz.y, 1), axisLine(TSL, xz.x, 1)).mul(near);
   return TSL.mix(TSL.mix(TSL.color(GROUND_LOOK.base), TSL.color(GROUND_LOOK.tile), gridLine(TSL, xz.div(GROUND_LOOK.tileM)).mul(near)), TSL.color(GROUND_LOOK.axis), origin);
+};
+// How it goes into the distance: its own haze, in the scene's fog colour and scaled by the scene's fog density, but on a
+// plain exponential (half gone every `fadeM` × ln 2 metres). The scene's fog is squared, which holds a floor nearly
+// whole and then drops it in a narrow band under the horizon; this starts sooner and ends later.
+const groundHaze = () => {
+  const far = TSL.cameraPosition.sub(TSL.positionWorld).length();
+  const gone = TSL.float(1).sub(TSL.exp(far.mul(TSL.reference('density', 'float', scene.fog)).div(-REST.fog * GROUND_LOOK.fadeM)));
+  return TSL.vec4(TSL.mix(TSL.output.rgb, TSL.reference('color', 'color', scene.fog), gone), TSL.output.a);
 };
 // It yields: pushed back in depth, so a floor laid flush on it (same height, another mesh) covers it cleanly. Two
 // coplanar meshes otherwise fight for every pixel.
-const groundMaterial = (more) => { const m = new THREE.MeshStandardNodeMaterial({ roughness: 0.95, metalness: 0, polygonOffset: true, polygonOffsetFactor: 2, polygonOffsetUnits: 8, ...more });
-  m.positionNode = groundFollow(); m.colorNode = groundColor(); return m; };
+const groundMaterial = (more) => { const m = new THREE.MeshStandardNodeMaterial({ roughness: 0.95, metalness: 0, fog: false, polygonOffset: true, polygonOffsetFactor: 2, polygonOffsetUnits: 8, ...more });
+  m.positionNode = groundFollow(); m.colorNode = groundColor(); m.outputNode = groundHaze(); return m; };
 export const ground = new THREE.Mesh(new THREE.CircleGeometry(GROUND_LOOK.solid, 96).rotateX(-Math.PI / 2), groundMaterial());
 // the thinning rim is its own mesh, so the solid middle stays in the opaque pass (glass and water read that pass)
 const groundRim = new THREE.Mesh(new THREE.RingGeometry(GROUND_LOOK.solid, GROUND_LOOK.end, 96, 1).rotateX(-Math.PI / 2), groundMaterial({ transparent: true, depthWrite: false }));
