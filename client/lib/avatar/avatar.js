@@ -164,6 +164,7 @@ export class Avatar {
     // the flat sprite above only past the decal's triangle cap. In world space, seen only while the body is.
     this.groundDecal = new THREE.Mesh(new THREE.BufferGeometry(), groundDecalMaterial(this.shadow.material.map));
     this.groundDecal.renderOrder = 1; this.groundDecal.matrixAutoUpdate = false;   // world-space patch; culled by its sphere
+    this.groundDecal.userData.noWet = this.groundDecal.userData.noCloudShadow = true;   // a cue, not a surface: the sky's rain/cloud wrap would rebuild its program when a sky arrives (render-real SH4)
     this._decal = { patch: null, sig: '', tick: 0, ok: false };
     { const root = this.root; let show = false;
       Object.defineProperty(this.groundDecal, 'visible', { get: () => show && root.visible, set: (v) => { show = !!v; }, configurable: true }); }
@@ -1268,7 +1269,7 @@ function makeBlobShadow() {
     new THREE.MeshBasicMaterial({ map: blobTex, transparent: true, depthWrite: false }),
   );
   m.position.y = 0.02;
-  m.renderOrder = 1;
+  m.renderOrder = 1; m.userData.noWet = m.userData.noCloudShadow = true;
   return m;
 }
 

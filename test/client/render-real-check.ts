@@ -75,6 +75,8 @@ try {
   await until("The client has finished loading the world.", () => js("return (await import('/lib/boot.js')).bootDone();").catch(() => false), { ms: 90000 });
   const noon = await js(`return await (await import('/lib/net.js')).sendRequest('set', { id: '@world', component: 'sky', value: { hours: 12, rate: 0, weather: 'clear' }, merge: true });`);
   check("(setup) The test world's sky is set to a clear noon.", noon?.ok, JSON.stringify(noon));
+  // the world boots with no sky (the construct), so noon is a whole sky build; it owns what enters the scene while it builds
+  await until("The noon sky has been built.", () => js("const k = await import('/lib/sky/sky.js'); return !!k.skyImpl() && !k.skyBusy();").catch(() => false), { ms: 120000 });
   // N real frames, then until nothing new has been made for 30 more (a program links when a draw first needs it), with the
   // warm queue, the work lanes and the sky idle: warm work waits on downloads, so it can start well after a quiet stretch
   const FRAME_MS = Math.round(10000 * WAIT_SCALE);
