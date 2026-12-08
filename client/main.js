@@ -1,9 +1,9 @@
-import { updateWater, updateWaterView, setWaterObjects, setSkyHider, waterDebug, applyEnvLight } from './lib/realize/watervolumes.js';
+import { updateWater, updateWaterView, setWaterObjects, setSkyHider, setGroundFogWearer, waterDebug, applyEnvLight } from './lib/realize/watervolumes.js';
 
 import { say } from './lib/net.js';
 import { updateHelm, helmHull } from './lib/player/vehicles.js';
 import { chooseClient } from './lib/ui/litechoice.js';
-import { THREE, scene, camera, renderer, canvas } from './lib/core.js';
+import { THREE, scene, camera, renderer, canvas, groundUnderFog } from './lib/core.js';
 import { releaseBodyGate, armBodyGate } from './lib/render/bodygate.js';
 import { CONFIG, bus, report, tee, colorFor, emptyWorldNotice } from './lib/base.js';
 import { versionReady } from './lib/version.js';
@@ -62,6 +62,7 @@ import { initGripEdit } from './lib/edit/gripedit.js';
 import { initMaterialOverrides } from './lib/realize/material_draft.js';
 import { initInstances, tickInstances } from './lib/realize/instances-draft.js';
 import { initWorldEdge } from './lib/edge.js';
+import { initEditGrid } from './lib/edit/editgrid.js';
 import { initXR, updateXR, bindXRSelf, isPresenting } from './lib/xr/xr.js';
 import { initPeople, personOf, isPhone, menuAt as personMenuAt, sheetFor as personSheet, stripFor as personStrip, badgeHtml as personBadge } from './lib/ui/people.js';
 import { initRolesPanels, openModeration } from './lib/ui/rolespanels.js';
@@ -268,6 +269,7 @@ function start() {
   initMaterialOverrides();
   initInstances();
   initWorldEdge();
+  initEditGrid();
   initEditLayout();
 
   if (!isViewer) {
@@ -415,6 +417,7 @@ registerSystem('sounds', () => tickSounds(), { every: 2 });
 setWaterObjects(() => entities);
 setClimbObjects(() => entities);
 setSkyHider(hideSkyForWater);
+setGroundFogWearer(groundUnderFog);
 registerSystem('water', updateWater);
 registerSystem('me-drive', (dt) => {
   if (CONFIG.renderer) { }

@@ -32,7 +32,7 @@ const renderer = {
   getRenderTarget: () => null, setRenderTarget() {}, renderAsync: async () => {}, compileAsync: async () => {}, render() {},
 };
 mock.module(lib('core.js'), () => ({ THREE, scene, renderer, camera: new THREE.PerspectiveCamera(),
-  sun: new THREE.DirectionalLight(), hemi: new THREE.HemisphereLight() }));
+  sun: new THREE.DirectionalLight(), hemi: new THREE.HemisphereLight(), restScene() {}, REST: { env: { top: [0, 0, 0], horizon: [0, 0, 0], bottom: [0, 0, 0] } } }));
 mock.module(lib('base.js'), () => ({ bus, tee, teeNow: tee, report: (w, e) => reports.push(`${w}: ${e?.message ?? e}`),
   CONFIG: { params: new URLSearchParams('') } }));
 mock.module(lib('boot.js'), () => ({ markPhase() {}, bootDone: () => true }));
@@ -58,7 +58,9 @@ mock.module(lib('sky/sky_interim.js'), () => ({
 const SB = { held: null, parked: null, baked: null, attachRefuses: false, attaches: [], gen: 1 };
 const putBack = (list) => { for (const [d, p] of list ?? []) if (!d.parent) p.add(d); };
 const takeOut = (api) => { const ds = api?._internals?.sky?.domes ?? []; const l = ds.filter((d) => d.parent).map((d) => [d, d.parent]); for (const [d, p] of l) p.remove(d); return l; };
+mock.module(lib('sky/construct.js'), () => ({ showConstructSky() {}, hideConstructForWater() {}, constructSkyShown: () => false }));   // the sky of a world with none (sky.js clearSky)
 mock.module(lib('sky/sky_baked.js'), () => ({
+  paintEnvironment() {},   // sky.js clearSky: no sky at all (the construct)
   BAKE_INTERCEPT: Symbol('bake-intercept'),
   bakedDomeObject: () => null,   // read only to hide the sky under water (main #254)
   bandCuts: () => [0, 1], bandedBakeRender: async () => 1, bakeGeneration: () => SB.gen,

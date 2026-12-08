@@ -1,4 +1,4 @@
-import { THREE, scene, sun, hemi, renderer, camera } from '../core.js';
+import { THREE, scene, sun, hemi, renderer, camera, restScene, REST } from '../core.js';
 const SHADOW_DEBUG_FILL = CONFIG.params.has('shadowdebug') ? 0.2 : 1;
 import { report, bus, tee, teeNow, CONFIG } from '../base.js';
 import { serverNow } from '../serverclock.js';
@@ -7,12 +7,13 @@ import { markPhase } from '../boot.js';
 import { bandCuts, bandedBakeRender, bakeGeneration } from './sky_baked.js';
 import { bakedDomeObject } from './sky_baked.js';
 import { BAKE_INTERCEPT, attachBakedDome, detachBakedDome, updateBakedDome, bakedActive, requestBake, holdLiveDomes, releaseLiveDomes, liveDomesHeld, takeHeldDomes,
-  envTexture, adoptEnvironment, whenBakeReady, bakedRefreshing } from './sky_baked.js';
+  envTexture, adoptEnvironment, paintEnvironment, whenBakeReady, bakedRefreshing } from './sky_baked.js';
 import { beginWork } from '../render/loadwork.js';
 import { makeSwapChain, SHOWN_UNKNOWN } from './sky_swapchain.js';
 import { serializeBakes as serializeBakesWith, BAKE_GUARD, BAKE_AFTER, BAKE_HELD } from './sky_bakelock.js';
 import { showInterimSky, interimSkyObject, updateInterimSky, hideInterimSky, interimSkyShown } from './sky_interim.js';
 import { busy as loadingBusy } from '../render/framebudget.js';
+import { showConstructSky, hideConstructForWater } from './construct.js';
 import { bootDone } from '../boot.js';
 import { setDayness, releaseForeignLights } from '../render/lightrig.js';
 import { warm, P_AMBIENT } from '../render/warmqueue.js';
@@ -59,6 +60,7 @@ export const skyQuality = () => settings.get('sky.detail');
 export const skyOwnedObjects = () => skyOwned ?? [];
 const hiddenForWater = new Map();
 export function hideSkyForWater(hide) {
+  hideConstructForWater(hide);   // the construct's own dome keeps what it was asked; it is told apart, not saved and restored
   if (hide) { for (const o of [skyMesh, ...(skyOwned ?? []), bakedDomeObject(), interimSkyObject()]) if (o && !hiddenForWater.has(o)) { hiddenForWater.set(o, o.visible); o.visible = false; } }
   else { for (const [o, v] of hiddenForWater) o.visible = v; hiddenForWater.clear(); }
 }
@@ -269,6 +271,26 @@ export async function applySky(args = {}, ts) {
   await render();
 }
 
+let constructEnv = false;
+const BLACK = Object.freeze([0, 0, 0]);
+/** No sky at all (the construct: a world with no sky of its own, on the default ground). Whatever sky was drawn is
+ *  taken down and the scene stands at rest, as it does before a first sky: core.js REST. Queued behind any sky being
+ *  drawn, and dropped if a sky is asked for again before its turn. */
+export function clearSky() {
+  clock = null; logged = null; previewing = false;
+  const clear = () => {
+    if (clock) return;
+    if (skyApi || skyOwned.length) teardownSky();
+    skyApi = null; currentWorld = null; impl = null; interimFor = null; hideInterimSky(); markSkyUp();
+    if (skyMesh) { skyMesh.removeFromParent(); skyMesh.geometry?.dispose?.(); skyMesh.material?.dispose?.(); skyMesh = null; }
+    fillLight.intensity = 0; setDayness(null); dayness = 1;
+    restScene(); paintEnvironment(REST.env.top, REST.env.horizon, REST.env.bottom); constructEnv = true; showConstructSky(true); resolveSkyWarm();
+    bus.emit('sky-state');
+  };
+  renderChain = renderChain.then(clear, clear);
+  return renderChain;
+}
+
 /** Local preview (the sky panel): same path, no new epoch. */
 export async function previewSky(args) {
   clock = { args: { ...args }, t0: clock?.t0 ?? serverNow() };
@@ -315,6 +337,11 @@ function render() {
 async function renderOnce() {
   const a = clock?.args;
   if (!a) return;
+  showConstructSky(false);   // a sky is about to be drawn: the construct's own is not seen under it
+  // …and its environment goes with it. Not every sky writes the environment (the live tier, the basic sky, the gradient
+  // fallback, a bake that fails): under those the construct's gradient would stay, and the light would depend on what
+  // the world looked like before. Black is what such a sky starts from on a fresh join.
+  if (constructEnv) { constructEnv = false; paintEnvironment(BLACK, BLACK, BLACK); }
   if (a.system === 'skymesh' || degrade >= 2) {
     if (skyApi || skyOwned.length) { teardownSky(); skyApi = null; currentWorld = null; }
     impl = 'skymesh';
@@ -842,6 +869,8 @@ async function ensureSkyBake() {
     const precompile = !band && CONFIG.params.get('skyband') !== '0';
     const interceptor = !(band || precompile) ? null : function (sc, cam) {
       if (sc !== skyInner?._envBake?.scene) { if (seen++ < 2) tee(`[sky] boot bake: a renderAsync passed through (not the bake scene: ${sc?.type ?? typeof sc}, envBake ${skyInner?._envBake ? 'set' : 'unset'})`); return origRA.call(this, sc, cam); }
+      // the engine leaves its bake materials unnamed: a pipeline error then names nothing. Name them here.
+      sc.traverse?.((o) => { for (const m of [].concat(o.material ?? [])) if (m && !m.name) m.name = 'sky env bake'; });
       renderer.renderAsync = origRA;
       if (precompile) {
         const target = renderer.getRenderTarget();

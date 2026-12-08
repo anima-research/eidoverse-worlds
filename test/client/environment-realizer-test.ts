@@ -3,7 +3,8 @@
 //   BUN_RUNTIME_TRANSPILER_CACHE_PATH=0 bun test/client/environment-realizer-test.ts
 // world.js (the builders) is stood in and records each call; state.js and the realizer are real.
 // Mutation (must go red): in environment.js make groundArgs return null without st.terrain (I8), or apply terrain/grass in
-// reconcileEnvironment only when present (I55).
+// reconcileEnvironment only when present (I55); make skyOf answer the plain clear day on level ground (CS1); drop the sky
+// re-apply from the terrain case (CS2).
 import { mock } from 'bun:test';
 import { fileURLToPath } from 'node:url';
 const calls: [string, any][] = [];
@@ -43,6 +44,19 @@ S.hydrate({ ...emptyView(), terrain: { size: 160 }, grass: { density: 1 } });
 calls.length = 0; S.hydrate(emptyView());
 check('a rejoin with no terrain hands the builder null (the stage floor returns)', last('terrain') !== undefined && last('terrain')![1] === null, JSON.stringify(calls));
 check('…and with no grass, a mow', JSON.stringify(last('grass')?.[1]) === JSON.stringify({ clear: true }), JSON.stringify(calls));
+
+// CS: a world with no sky of its own is drawn with no sky at all on level ground (the construct: the sky builder is
+// handed null, which takes a drawn sky down), and under the plain clear day once it has a terrain; a sky of its own is
+// always the one drawn
+const noon = { hours: 12, rate: 0 };
+calls.length = 0; S.hydrate(emptyView()); const bare = last('sky')?.[1];
+S.hydrate({ ...emptyView(), terrain: { kind: 'flat', height: 2 } }); const flat = last('sky')?.[1];
+S.hydrate({ ...emptyView(), terrain: { size: 160 } }); const hills = last('sky')?.[1];
+S.hydrate({ ...emptyView(), sky: noon }); const own = last('sky')?.[1];
+check('CS1 no sky and level ground: no sky is drawn; a terrain: the plain clear day; a sky of its own: that sky',
+  last('sky') !== undefined && bare === null && flat === null && JSON.stringify(hills) === JSON.stringify({ clouds: 'clear' }) && JSON.stringify(own) === JSON.stringify(noon), JSON.stringify({ bare, flat, hills, own }));
+S.hydrate(emptyView()); calls.length = 0; S.applyView({ ...emptyView(), terrain: { size: 160 } });
+check('CS2 laying a terrain in a world with no sky changes the sky drawn, at once', JSON.stringify(last('sky')?.[1]) === JSON.stringify({ clouds: 'clear' }), JSON.stringify(calls));
 
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

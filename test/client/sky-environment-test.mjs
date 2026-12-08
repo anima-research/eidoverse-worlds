@@ -55,8 +55,12 @@ const renderer = {
   domElement: { width: 800, height: 600 },
   getRenderTarget: () => null, setRenderTarget() {}, renderAsync: async () => {}, compileAsync: async () => {}, render() {},
 };
-mock.module(lib('core.js'), () => ({ THREE, scene, renderer, camera: new THREE.PerspectiveCamera(),
-  sun: new THREE.DirectionalLight(), hemi: new THREE.HemisphereLight() }));
+// core.js's rest (the construct's scene, what clearSky puts back): its numbers, and restScene as core.js writes them
+const REST = { hemi: [0xbfd4ff, 0x283024, 0.75], sun: [0xfff2e0, 2.2], fog: 0.018, env: { top: [0, 0, 0], horizon: [0, 0, 0], bottom: [0, 0, 0] } };
+const coreSun = new THREE.DirectionalLight(), coreHemi = new THREE.HemisphereLight();
+mock.module(lib('core.js'), () => ({ THREE, scene, renderer, camera: new THREE.PerspectiveCamera(), sun: coreSun, hemi: coreHemi, REST,
+  restScene() { scene.fog.density = REST.fog; coreHemi.intensity = REST.hemi[2]; coreSun.intensity = REST.sun[1]; renderer.toneMappingExposure = 1; } }));
+mock.module(lib('sky/construct.js'), () => ({ showConstructSky() {}, hideConstructForWater() {}, constructSkyShown: () => false }));
 mock.module(lib('base.js'), () => ({ bus, tee, teeNow: tee, report: (w, e) => reports.push(`${w}: ${e?.message ?? e}`),
   CONFIG: { params: new URLSearchParams('') } }));
 mock.module(lib('boot.js'), () => ({ markPhase() {}, bootDone: () => true }));
@@ -98,7 +102,7 @@ mock.module(lib('sky/sky_baked.js'), () => ({
   },
   detachBakedDome() { SB.baked = null; putBack(SB.parked); SB.parked = null; putBack(SB.held); SB.held = null; },
   updateBakedDome() {}, bakedActive: () => !!SB.baked, requestBake() {}, envTexture: () => null, adoptEnvironment() {},
-  whenBakeReady: async () => {}, bakedRefreshing: () => false,
+  whenBakeReady: async () => {}, bakedRefreshing: () => false, paintEnvironment() {},
 }));
 
 // ---- the Skye module: makeSky + makeSkySystem, two domes, a controllable bake -----------------------------------

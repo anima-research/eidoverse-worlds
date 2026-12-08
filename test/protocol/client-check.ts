@@ -18,6 +18,7 @@
 //   D   duplicate (Alt+D) is create {from: <thing>}: one act
 //   M   deleting two selected things is ONE batch act
 //   S   Save as blueprint is the authority's publish; its tile places a copy (create {from: <hash>})
+//   EG  the builder's grid: builder mode only, Viewport ▾ grid, on the ground's level
 //   …and the later sections (H lock icons, K my own lock, V visitor, F mesh drag, I Inspector … CP chat parity, CW World
 //   Settings, EK Esc/Tab/F11), each headed where it starts
 // The writes go through the real edit code (build.js, gizmo.js, inspect.js, edit/panels.js); a few gestures are driven
@@ -920,6 +921,21 @@ try {
       w.noteTerrainSent(a); w.applyTerrainState(a); w.applyTerrainState({ kind: 'flat', height: 1 }); const base = w.terrainEditBase(); w.applyTerrainState(keep); return JSON.stringify(base);`);
     check("GR5 a flat terrain edit's echo releases it: the next terrain to land is the edit base", JSON.parse(gr5)?.height === 1, gr5);
     await evalJson(`(window.__gp.remove(), true)`); }
+
+  // ---- EG: the builder's grid is an editor's overlay (edit/editgrid.js): drawn in builder mode only, for this viewer
+  // only, on the level the ground stands at. The ground a visitor sees carries no grid of its own ----
+  { const grid = () => page(`const g = await import('/lib/edit/editgrid.js'); await g.editGridShown().ready; const s = g.editGridShown(); return { shown: s.shown, y: s.y, wanted: g.editGridWanted(), kept: localStorage.getItem('ew-edit-grid') };`);
+    const mode = (on: boolean) => evalJson(`import('/lib/edit/build.js').then((m) => m.setBuildMode(${on}, { quiet: true }))`);
+    await mode(true); const building = await grid();
+    await mode(false); const looking = await grid();
+    await mode(true); const again = await grid();
+    check("EG1 the builder's grid is drawn in builder mode and not while looking", building.shown === true && looking.shown === false && again.shown === true, { building, looking, again });
+    await page(`(await import('/lib/edit/editgrid.js')).setEditGridShown(false); return true;`); const off = await grid();
+    await page(`(await import('/lib/edit/editgrid.js')).setEditGridShown(true); return true;`); const on = await grid();
+    check("EG2 Viewport ▾ grid switches it off in builder mode, and the choice is kept on this device", off.shown === false && off.kept === "0" && on.shown === true && on.kept === "1", { off, on });
+    const lifted = await page(`const w = await import('/lib/world.js'), g = await import('/lib/edit/editgrid.js'); const keep = w.currentTerrainArgs();
+      w.applyTerrainState({ kind: 'flat', height: 0.5 }); const up = g.editGridShown().y; w.applyTerrainState(keep); return { up, back: g.editGridShown().y };`);
+    check("EG3 it lies on the level the ground stands at: a flat ground at 0.5 m carries it there, and it comes back", lifted.up === 0.5 && lifted.back === 0, lifted); }
 
   // ---- ST: a seat on a socket that's switched off is no seat on the client either (review 10-12 S3-3) ----
   // The authority clears its record when a socket is disabled; the occupant's own client must let go too (not stay mounted,

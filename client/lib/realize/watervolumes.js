@@ -8,6 +8,10 @@ import { levelWaterInfo, surfaceHeightAt, waterAt as levelWaterAt, showUnderside
 import { serverNow } from '../serverclock.js';
 let hideSkyForWater = (_on) => {};
 export function setSkyHider(fn) { hideSkyForWater = typeof fn === 'function' ? fn : () => {}; }
+// the default ground fogs itself, so the scene's fog node never meets it: it is handed the water's fog as a wrapper
+// round the air's (core.js groundUnderFog), wired in beside the sky hider
+let groundUnderFog = (_wrap) => {};
+export function setGroundFogWearer(fn) { groundUnderFog = typeof fn === 'function' ? fn : () => {}; }
 const { uniform, uniformArray, positionWorld, cameraPosition, output, Fn, Loop, If, Break, Continue, float, int, bool, vec2, vec3, vec4,
   array, select, min, max, exp, exp2, distance, all } = TSL;
 let objects = () => new Map();
@@ -213,8 +217,8 @@ export function updateWaterView() {
   waterCount.value = waters.length > 0 || lvl ? 1 + waters.length : 0;
   // installed for the life of the water, never swapped at the surface: a new fog node rebuilds every pipeline (#306)
   const on = waters.length > 0 || !!levelWaterInfo();
-  if (on && !installed) { previousFog = scene.fogNode; scene.fogNode = fogFn(airFog(), cameraPosition, positionWorld); installed = true; }
-  if (!on && installed) { scene.fogNode = previousFog; installed = false; }
+  if (on && !installed) { previousFog = scene.fogNode; scene.fogNode = fogFn(airFog(), cameraPosition, positionWorld); installed = true; groundUnderFog((air) => fogFn(air, cameraPosition, positionWorld)); }
+  if (!on && installed) { scene.fogNode = previousFog; installed = false; groundUnderFog(null); }
 }
 export function updateWater() {
   clock.value=(serverNow()%3600000)/1000;

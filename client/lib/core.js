@@ -5,6 +5,7 @@ import { installGpuLostRecovery } from './render/gpulost.js';
 import { decideBackend } from './render/backend_choice.js';
 import { headsetSeenRecently as _headsetSeenRecently, migrateHeadsetSeen as _migrateHeadsetSeen } from './xr/headset_seen.js';
 import { guardPixelRatioInXR } from './xr/xrpixelratio.js';
+import { gridLine, axisLine, grazeFade } from './render/gridnode.js';
 import { separateXRPass } from './xr/xrpass.js';
 import { tolerateNullXRFramebuffer } from './xr/xr_nullfb.js';
 import { patchShadowNodeForXR } from './xr/xrshadow.js';
@@ -138,8 +139,15 @@ globalThis.__gpuLost = installGpuLostRecovery({ canvas, renderer, tee, onStop: (
 globalThis.__ewEngineUp = true;
 
 export const scene = new THREE.Scene();
-scene.background = new THREE.Color(0x0b0f12);
-scene.fog = new THREE.FogExp2(0x0b0f12, 0.018);
+// The scene at rest: what stands before any sky is drawn, and again when a world's sky is taken away (the construct):
+// the page's own dark behind everything (sky/construct.js draws the stars and the horizon's glow over it); the fog a
+// haze with a little of the HUD's seafoam in it (--brand #8fe8c8, far down), which is also the glow's colour and what
+// the default ground fades into; a dim environment in the same colours; and two plain lights.
+export const REST = Object.freeze({ dark: 0x0b0f12, haze: 0x101d1a, fog: 0.018,
+  // what ambient light and reflections come from with no sky (sky_baked.js paintEnvironment): linear [r, g, b], dim, in the haze's and the ground's colours
+  env: Object.freeze({ top: Object.freeze([0.052, 0.073, 0.073]), horizon: Object.freeze([0.114, 0.187, 0.172]), bottom: Object.freeze([0.021, 0.029, 0.029]) }), hemi: Object.freeze([0xbfd4ff, 0x283024, 0.75]), sun: Object.freeze([0xfff2e0, 2.2]), sunAt: Object.freeze([14, 22, 10]) });
+scene.background = new THREE.Color(REST.dark);
+scene.fog = new THREE.FogExp2(REST.haze, REST.fog);
 
 export const DESKTOP_FOV = 55;
 export const camera = new THREE.PerspectiveCamera(DESKTOP_FOV, innerWidth / innerHeight, 0.15, 20000);
@@ -154,38 +162,61 @@ addEventListener('resize', () => {
   camera.updateProjectionMatrix();
 });
 
-export const hemi = new THREE.HemisphereLight(0xbfd4ff, 0x283024, 0.75);
+export const hemi = new THREE.HemisphereLight(...REST.hemi);
 scene.add(hemi);
-export const sun = new THREE.DirectionalLight(0xfff2e0, 2.2);
-sun.position.set(14, 22, 10);
+export const sun = new THREE.DirectionalLight(...REST.sun);
+sun.position.set(...REST.sunAt);
 scene.add(sun);
+/** Put the scene back at rest (sky.js clearSky: a sky that was drawn has just been taken down). */
+export function restScene() {
+  if (scene.background?.isColor) scene.background.setHex(REST.dark); else scene.background = new THREE.Color(REST.dark);
+  scene.fog.color.setHex(REST.haze); scene.fog.density = REST.fog;
+  hemi.color.setHex(REST.hemi[0]); hemi.groundColor.setHex(REST.hemi[1]); hemi.intensity = REST.hemi[2];
+  sun.color.setHex(REST.sun[0]); sun.intensity = REST.sun[1]; sun.position.set(...REST.sunAt); sun.target.position.set(0, 0, 0);
+  renderer.toneMappingExposure = 1;
+}
 
-export const ground = new THREE.Mesh(
-  new THREE.CircleGeometry(80, 64).rotateX(-Math.PI / 2),
-  new THREE.MeshStandardNodeMaterial({ color: 0x2a3440, roughness: 0.9, metalness: 0.05 }),
-);
-ground.receiveShadow = true;
+// The default ground: what a world with no terrain stands on (the floor a body meets there is the authority's; this is
+// its picture). A plain dark floor (as dark as main's construct was in October: an ink with a little of the HUD's seafoam in it, its lines a soft step lighter) with faint metre tiles and the two lines through the origin, so a walk across an empty world reads
+// as movement and has a middle. It is
+// content, drawn for everyone; the builder's grid is an overlay of its own (edit/editgrid.js), in build mode only.
+// It has no edge and no horizon line: it is a disc that travels with the eye (its tiles stay where they are, read from
+// the world position), solid out to `solid` metres and then thinning to nothing by `end`, so what lies beyond it is
+// whatever stands behind: the scene's dark in the construct, the sky's own lower half under a sky. Its own haze (groundHaze) has taken nearly all of it before it thins.
+export const GROUND_LOOK = Object.freeze({ solid: 120, end: 260, fadeM: 45, base: 0x242e2d, tile: 0x2d3a38, axis: 0x41524f, tileM: 1, fade: [8, 30] });
+const groundFollow = () => TSL.positionLocal.add(TSL.vec3(TSL.cameraPosition.x, 0, TSL.cameraPosition.z));
+const groundColor = () => {
+  const toEye = TSL.cameraPosition.sub(TSL.positionWorld), far = toEye.length(), xz = TSL.positionWorld.xz;
+  const near = TSL.float(1).sub(TSL.smoothstep(GROUND_LOOK.fade[0], GROUND_LOOK.fade[1], far)).mul(grazeFade(TSL, toEye.div(far).y));
+  // the two lines through the origin are drawn as a tile's edge is, a pixel wide at any distance, a little lighter
+  const origin = TSL.max(axisLine(TSL, xz.y, 1), axisLine(TSL, xz.x, 1)).mul(near);
+  return TSL.mix(TSL.mix(TSL.color(GROUND_LOOK.base), TSL.color(GROUND_LOOK.tile), gridLine(TSL, xz.div(GROUND_LOOK.tileM)).mul(near)), TSL.color(GROUND_LOOK.axis), origin);
+};
+// How it goes into the distance: its own haze, in the scene's fog colour and scaled by the scene's fog density, but on a
+// plain exponential (half gone every `fadeM` × ln 2 metres). The scene's fog is squared, which holds a floor nearly
+// whole and then drops it in a narrow band under the horizon; this starts sooner and ends later.
+const groundHaze = () => {
+  const far = TSL.cameraPosition.sub(TSL.positionWorld).length();
+  const gone = TSL.float(1).sub(TSL.exp(far.mul(TSL.reference('density', 'float', scene.fog)).div(-REST.fog * GROUND_LOOK.fadeM)));
+  return TSL.vec4(TSL.mix(TSL.output.rgb, TSL.reference('color', 'color', scene.fog), gone), TSL.output.a);
+};
+// It yields: pushed back in depth, so a floor laid flush on it (same height, another mesh) covers it cleanly. Two
+// coplanar meshes otherwise fight for every pixel.
+const groundMaterial = (more) => { const m = new THREE.MeshStandardNodeMaterial({ roughness: 0.95, metalness: 0, fog: false, polygonOffset: true, polygonOffsetFactor: 2, polygonOffsetUnits: 8, ...more });
+  m.positionNode = groundFollow(); m.colorNode = groundColor(); m.outputNode = groundHaze(); return m; };
+/** While a world has water its optics are a fog node on the scene (realize/watervolumes.js), which a material that
+ *  fogs itself never meets. So the water hands its fog here as a wrapper round the air's, and the ground wears it over
+ *  its own haze; `null` takes it off. Each change rebuilds the two ground programs, as the water's own install does. */
+export function groundUnderFog(wrap) { for (const m of [ground.material, groundRim.material]) { m.outputNode = wrap ? wrap(groundHaze()) : groundHaze(); m.needsUpdate = true; } }
+export const ground = new THREE.Mesh(new THREE.CircleGeometry(GROUND_LOOK.solid, 96).rotateX(-Math.PI / 2), groundMaterial());
+// the thinning rim is its own mesh, so the solid middle stays in the opaque pass (glass and water read that pass)
+const groundRim = new THREE.Mesh(new THREE.RingGeometry(GROUND_LOOK.solid, GROUND_LOOK.end, 96, 1).rotateX(-Math.PI / 2), groundMaterial({ transparent: true, depthWrite: false }));
+groundRim.material.opacityNode = TSL.float(1).sub(TSL.smoothstep(GROUND_LOOK.solid, GROUND_LOOK.end, TSL.positionWorld.xz.sub(TSL.cameraPosition.xz).length()));
+groundRim.renderOrder = -10; groundRim.raycast = () => {};
+ground.add(groundRim);
+// they travel in the vertex shader, so their bounds say nothing (and XR per-eye culling misjudges huge planes): never culled
+for (const m of [ground, groundRim]) { m.receiveShadow = true; m.frustumCulled = false; }
 scene.add(ground);
-// monochrome grid. GridHelper draws every line in ONE buffer, so its bright centre lines lose the depth test where a
-// dark line crosses at the same y and come out dashed — so the grid is all dark, and the two axis lines are their own
-// object, a hair higher, drawn after it.
-export const grid = new THREE.GridHelper(160, 80, 0x242c36, 0x242c36);
-export const axisLines = new THREE.LineSegments(
-  new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(-80, 0, 0), new THREE.Vector3(80, 0, 0), new THREE.Vector3(0, 0, -80), new THREE.Vector3(0, 0, 80)]),
-  new THREE.LineBasicMaterial({ color: 0x6a7078 }));
-// Floor lines do not WRITE depth, and sit clear of the ground: on the WebGL backend (most VR sessions: WebGPU-XR needs XRGPUBinding; no reversed-Z)
-// 3 mm between grid and axes is inside the depth error a few metres out. Tested against the ground only, at 2 cm /
-// 4 cm, it is stable on both backends.
-axisLines.material.depthWrite = false;
-grid.material.depthWrite = false;
-axisLines.position.y = 0.04; axisLines.renderOrder = 2; axisLines.frustumCulled = false;
-scene.add(axisLines);
-// XR per-eye frustum culling misjudges huge planes (the ground vanishes at some head angles) — one draw call each,
-// never cull them
-ground.frustumCulled = false;
-grid.frustumCulled = false;
-grid.position.y = 0.02; grid.renderOrder = 1;
-scene.add(grid);
 
 globalThis.THREE = Object.assign({}, THREE, TSL);
 // We render FORWARD (single color target), not the engine's MRT pipeline: an mrtNode in a forward pipeline emits an

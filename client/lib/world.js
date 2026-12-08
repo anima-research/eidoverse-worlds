@@ -15,7 +15,7 @@ import { materialLayerSpecs } from '../../shared/terrainlayers.js';
 setGridFetcher(async (ref) => { const r = await fetch(`/library/${ref}`); if (!r.ok) throw new Error(`${r.status}`); return r.json(); });
 import { applyWater } from './water.js';
 import { buildFloraField, warmField, loadFloraModule } from './vegetation/flora.js';
-import { applySky, whenSkyWarm, applyEnvironment } from './sky/sky.js';
+import { applySky, clearSky, whenSkyWarm, applyEnvironment } from './sky/sky.js';
 import { whenBooted, bootDone } from './boot.js';
 import { warm, P_GATE } from './render/warmqueue.js';
 import { occupyCorrectionFor } from './player/occupants.js';
@@ -291,9 +291,10 @@ export function applyEnvironmentState(e) {
 
 let skyGated = false;
 const SKY_GATE_MAX_MS = 25000;
-/** Apply an already-folded sky bag (state.st.sky). `ts` anchors live transition timing; a snapshot passes the bag's own. */
+/** Apply an already-folded sky bag (state.st.sky). `ts` anchors live transition timing; a snapshot passes the bag's own.
+ *  No bag is no sky: what was drawn is taken down (the construct; realize/environment.js skyOf). */
 export function applySkyFolded(bag, ts) {
-  if (!bag) return Promise.resolve();
+  if (!bag) return Promise.resolve(clearSky()).catch((e) => report('sky', e));
   const p = Promise.resolve(applySky(bag, ts ?? bag.ts)).catch((e) => report('sky', e));
   if (!skyGated && !bootDone()) {
     skyGated = true;
