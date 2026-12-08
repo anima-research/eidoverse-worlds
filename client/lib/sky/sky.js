@@ -13,6 +13,7 @@ import { makeSwapChain, SHOWN_UNKNOWN } from './sky_swapchain.js';
 import { serializeBakes as serializeBakesWith, BAKE_GUARD, BAKE_AFTER, BAKE_HELD } from './sky_bakelock.js';
 import { showInterimSky, interimSkyObject, updateInterimSky, hideInterimSky, interimSkyShown } from './sky_interim.js';
 import { busy as loadingBusy } from '../render/framebudget.js';
+import { showConstructSky } from './construct.js';
 import { bootDone } from '../boot.js';
 import { setDayness, releaseForeignLights } from '../render/lightrig.js';
 import { warm, P_AMBIENT } from '../render/warmqueue.js';
@@ -268,7 +269,7 @@ export function clearSky() {
     skyApi = null; currentWorld = null; impl = null; interimFor = null; hideInterimSky(); markSkyUp();
     if (skyMesh) { skyMesh.removeFromParent(); skyMesh.geometry?.dispose?.(); skyMesh.material?.dispose?.(); skyMesh = null; }
     fillLight.intensity = 0; setDayness(null); dayness = 1;
-    restScene(); blankEnvironment(); resolveSkyWarm();
+    restScene(); blankEnvironment(); showConstructSky(true); resolveSkyWarm();
     bus.emit('sky-state');
   };
   renderChain = renderChain.then(clear, clear);
@@ -321,6 +322,7 @@ function render() {
 async function renderOnce() {
   const a = clock?.args;
   if (!a) return;
+  showConstructSky(false);   // a sky is about to be drawn: the construct's own is not seen under it
   if (a.system === 'skymesh' || degrade >= 2) {
     if (skyApi || skyOwned.length) { teardownSky(); skyApi = null; currentWorld = null; }
     impl = 'skymesh';

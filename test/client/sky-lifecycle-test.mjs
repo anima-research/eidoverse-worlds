@@ -89,6 +89,7 @@ mock.module(lib('sky/sky_interim.js'), () => ({
 const SB = { held: null, parked: null, baked: null, attachRefuses: false, attaches: [], gen: 1 };
 const putBack = (list) => { for (const [d, p] of list ?? []) if (!d.parent) p.add(d); };
 const takeOut = (api) => { const ds = api?._internals?.sky?.domes ?? []; const l = ds.filter((d) => d.parent).map((d) => [d, d.parent]); for (const [d, p] of l) p.remove(d); return l; };
+mock.module(lib('sky/construct.js'), () => ({ showConstructSky() {}, constructSkyShown: () => false }));   // the sky of a world with none (sky.js clearSky)
 mock.module(lib('sky/sky_baked.js'), () => ({
   blankEnvironment() {},   // sky.js clearSky: no sky at all (the construct)
   BAKE_INTERCEPT: Symbol('bake-intercept'),

@@ -138,10 +138,11 @@ globalThis.__ewEngineUp = true;
 
 export const scene = new THREE.Scene();
 // The scene at rest: what stands before any sky is drawn, and again when a world's sky is taken away (the construct):
-// the page's own dark behind everything, fog of the same dark, and two plain lights.
-export const REST = Object.freeze({ dark: 0x0b0f12, fog: 0.018, hemi: Object.freeze([0xbfd4ff, 0x283024, 0.75]), sun: Object.freeze([0xfff2e0, 2.2]), sunAt: Object.freeze([14, 22, 10]) });
+// the page's own dark behind everything, a haze with a little of the HUD's seafoam in it (--brand #8fe8c8, far down),
+// and two plain lights.
+export const REST = Object.freeze({ dark: 0x0b0f12, haze: 0x0c1e1a, fog: 0.018, hemi: Object.freeze([0xbfd4ff, 0x283024, 0.75]), sun: Object.freeze([0xfff2e0, 2.2]), sunAt: Object.freeze([14, 22, 10]) });
 scene.background = new THREE.Color(REST.dark);
-scene.fog = new THREE.FogExp2(REST.dark, REST.fog);
+scene.fog = new THREE.FogExp2(REST.haze, REST.fog);
 
 export const DESKTOP_FOV = 55;
 export const camera = new THREE.PerspectiveCamera(DESKTOP_FOV, innerWidth / innerHeight, 0.15, 20000);
@@ -164,20 +165,20 @@ scene.add(sun);
 /** Put the scene back at rest (sky.js clearSky: a sky that was drawn has just been taken down). */
 export function restScene() {
   if (scene.background?.isColor) scene.background.setHex(REST.dark); else scene.background = new THREE.Color(REST.dark);
-  scene.fog.color.setHex(REST.dark); scene.fog.density = REST.fog;
+  scene.fog.color.setHex(REST.haze); scene.fog.density = REST.fog;
   hemi.color.setHex(REST.hemi[0]); hemi.groundColor.setHex(REST.hemi[1]); hemi.intensity = REST.hemi[2];
   sun.color.setHex(REST.sun[0]); sun.intensity = REST.sun[1]; sun.position.set(...REST.sunAt); sun.target.position.set(0, 0, 0);
   renderer.toneMappingExposure = 1;
 }
 
 // The default ground: what a world with no terrain stands on (the floor a body meets there is the authority's; this is
-// its picture). A plain dark floor (as dark as main's construct was in October, in a flat grey: the base leans a little cool so that under the resting sun it renders equal in red, green and blue) with faint metre tiles and the two lines through the origin, so a walk across an empty world reads
+// its picture). A plain dark floor (as dark as main's construct was in October: an ink with a little of the HUD's seafoam in it, its lines a soft step lighter) with faint metre tiles and the two lines through the origin, so a walk across an empty world reads
 // as movement and has a middle. It is
 // content, drawn for everyone; the builder's grid is an overlay of its own (edit/editgrid.js), in build mode only.
 // It has no edge and no horizon line: it is a disc that travels with the eye (its tiles stay where they are, read from
 // the world position), solid out to `solid` metres and then thinning to nothing by `end`, so what lies beyond it is
 // whatever stands behind: the scene's dark in the construct, the sky's own lower half under a sky. Its own haze (groundHaze) has taken nearly all of it before it thins.
-export const GROUND_LOOK = Object.freeze({ solid: 120, end: 260, fadeM: 45, base: 0x303436, tile: 0x292c2e, axis: 0x484e51, tileM: 1, fade: [8, 30] });
+export const GROUND_LOOK = Object.freeze({ solid: 120, end: 260, fadeM: 45, base: 0x263736, tile: 0x304543, axis: 0x45625e, tileM: 1, fade: [8, 30] });
 const groundFollow = () => TSL.positionLocal.add(TSL.vec3(TSL.cameraPosition.x, 0, TSL.cameraPosition.z));
 const groundColor = () => {
   const toEye = TSL.cameraPosition.sub(TSL.positionWorld), far = toEye.length(), xz = TSL.positionWorld.xz;
