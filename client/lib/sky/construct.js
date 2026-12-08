@@ -13,10 +13,10 @@ let dome = null;
 // a cell's number, 0..1, by integer arithmetic (multiply, xor, shift): exact on every GPU. A sin-based hash loses its
 // low bits on phone and headset GPUs and comes out in bands, and the float hashes tried in its place were not even.
 const U = (n) => TSL.uint(n);
-const hash3 = (p) => { const c = TSL.uvec3(TSL.ivec3(p));
+const hash3 = TSL.Fn(([p]) => { const c = TSL.uvec3(TSL.ivec3(p));
   const a = c.x.mul(U(73856093)).bitXor(c.y.mul(U(19349663))).bitXor(c.z.mul(U(83492791))).toVar();
   a.assign(a.bitXor(a.shiftRight(U(13))).mul(U(1274126177))); a.assign(a.bitXor(a.shiftRight(U(16))));
-  return TSL.float(a.bitAnd(U(0xffffff))).div(16777216); };
+  return TSL.float(a.bitAnd(U(0xffffff))).div(16777216); });
 
 function build() {
   const dir = TSL.positionGeometry.normalize(), up = dir.y;

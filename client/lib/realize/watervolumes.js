@@ -1,4 +1,4 @@
-import { THREE, TSL, scene, camera, sun, groundUnderFog } from '../core.js';
+import { THREE, TSL, scene, camera, sun } from '../core.js';
 import { report } from '../base.js';
 import { state, onWorldChange } from '../state.js';
 import { MAX_WATER, MAX_AIR, mediumAt } from '../../../shared/water.js';
@@ -8,6 +8,10 @@ import { levelWaterInfo, surfaceHeightAt, waterAt as levelWaterAt, showUnderside
 import { serverNow } from '../serverclock.js';
 let hideSkyForWater = (_on) => {};
 export function setSkyHider(fn) { hideSkyForWater = typeof fn === 'function' ? fn : () => {}; }
+// the default ground fogs itself, so the scene's fog node never meets it: it is handed the water's fog as a wrapper
+// round the air's (core.js groundUnderFog), wired in beside the sky hider
+let groundUnderFog = (_wrap) => {};
+export function setGroundFogWearer(fn) { groundUnderFog = typeof fn === 'function' ? fn : () => {}; }
 const { uniform, uniformArray, positionWorld, cameraPosition, output, Fn, Loop, If, Break, Continue, float, int, bool, vec2, vec3, vec4,
   array, select, min, max, exp, exp2, distance, all } = TSL;
 let objects = () => new Map();
