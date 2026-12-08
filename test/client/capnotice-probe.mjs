@@ -100,7 +100,8 @@ try {
   console.log('  ·', JSON.stringify({ backend, web, gpu }));
   check(`the WebGL 2 note is a chip exactly when the page runs WebGL (here: ${backend}); on WebGL a small amber chip (≤ 140×32), not a card`,
     backend === 'webgl' ? !!web && web.label === 'WebGL 2' && web.level === 'attn' && web.w <= 140 && web.h <= 32 && !(await pg.$('.capnotice:not(#lite-banner)')) : web === null, JSON.stringify({ backend, web }));
-  check('…every chip\'s text folded away until asked', (await popState(pg))?.hidden === true);
+  const pop = await popState(pg);   // #stpop exists only once a chip is posted, so no popover is n/a only when the page lost its device
+  await lost('…every chip\'s text folded away until asked', pop?.hidden === true, JSON.stringify({ pop }), async () => pop === null && await gone());
   await lost('the graphics-reset chip is RED and shows the count gpulost recorded (×2)', gpu && gpu.level === 'err' && gpu.label === 'graphics reset ×2', JSON.stringify({ up, gpu }), async () => gpu === null && await gone());
   const hud = await box(pg, '#hud'), strip = await box(pg, '#hudstatus'), ear = await box(pg, '#earbtn'), mic = await box(pg, '#micbtn');
   await lost('the strip sits on the ∃’s row: its first line’s centre is the ∃’s', hud && strip && gpu && Math.abs((gpu.t + gpu.b) / 2 - (hud.t + hud.b) / 2) <= 1.5, JSON.stringify({ hud, strip, gpu }), async () => gpu === null && await gone());
