@@ -504,9 +504,13 @@ if (CASE) {
     const h0 = sho(); frames(30);
     check('SC1 a still spot: no redraw over 30 frames', sho() - h0 === 0, srow());
     const lamp = box([1.2, 0.25, -5.2]); lamp.userData.renderLayers = 2;   // a body that wears no lamp: spots still see it
+    // and a point-lamp mask set on the spot slots changes nothing: the mask is read by point lamps only (the spot's stock
+    // three node draws every layer, so the cache must count them too, or the two would disagree)
+    const spotSlots = d()._spotSlots ?? []; for (const sl of spotSlots) sl.userData.shadowCasterMask = rig.POINT_CASTER_MASK;
     frames(1); const h1 = sho(); frames(3);
     lamp.position.x += 0.2; const h2 = sho(); frame();
-    check('SC2 a caster moved in its range (a body with no lamp, which casts from spots): one redraw, reason matrix', sho() - h2 === 1 && srow().cache.reason === 'matrix', { c: srow()?.cache, settled: h2 - h1 });
+    for (const sl of spotSlots) delete sl.userData.shadowCasterMask;
+    check('SC2 a caster moved in its range (a body with no lamp, which casts from spots; a point mask on the spot is ignored, as the spot pass ignores it): one redraw, reason matrix', sho() - h2 === 1 && srow().cache.reason === 'matrix', { c: srow()?.cache, settled: h2 - h1 });
     rig.updateRequest('spot:desk', { q: [-0.6, 0, 0, 0.8] }); frames(1); const h3 = sho(); void h3;
     check('SC3 the spot turns (its cone points elsewhere): a redraw, reason cone', srow()?.cache?.reason === 'cone', srow());
     frames(5); const h4 = sho();

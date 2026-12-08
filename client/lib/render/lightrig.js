@@ -6,7 +6,9 @@ import { settings, SETTINGS } from '../settings.js';
 import { initShadowCache, armShadowCache, isCached, cacheRow, cacheState } from './shadowcache.js';
 import { emitterGlow, casterPass, casterDebug, stepFades, releaseCaster, RENDER_LAYER_BODY } from './casters.js';
 // Godot's Light3D.shadow_caster_mask for every point slot: a body that wears no lamp casts from the sun and spots only
-// (an animated body re-dirties all six cube faces every frame; lead 12-07). Sun and spots keep the default, every layer.
+// (an animated body re-dirties all six cube faces every frame; lead 12-07). The mask is read by POINT lamps only: the
+// lean point node honours it (pointshadow.js) and the shadow cache reads it for point lights alone, so the two agree; the
+// sun's and spots' stock three nodes draw every layer, and a mask set on one of them would be ignored by both.
 export const POINT_CASTER_MASK = (0xFFFFFFFF & ~RENDER_LAYER_BODY) >>> 0;
 
 export { shadowCacheOn, SHADOW_UPDATE_BUDGET, setShadowUpdateBudget, shadowUpdateBudget, holdShadowCache } from './shadowcache.js';
@@ -551,11 +553,18 @@ function updateShadow() {
 }
 
 let lastCasterPass = 0;
-function inShadowReach(at, r, eye) {
+// The sun counts as a shadow for a body only while it casts and is bright enough to be seen (a night sky's sun does not).
+const SUN_SHADOW_MIN = 0.1;
+/** Whether any shadow map can hold a sphere at `at` (radius `r`): the sun's box, a casting point lamp or spot. `kinds`
+ *  'sunspot' asks for the sun (casting, lit) or a spot only: what a body casts from (POINT_CASTER_MASK). */
+function inShadowReach(at, r, eye, kinds = 'all') {
   _rel.copy(at).sub(eye);
-  if (csm) { if (_rel.length() - r <= CSM_FAR + CSM_MARGIN) return true; }
-  else if (Math.abs(_rel.dot(_sx)) - r <= SHADOW_HALF && Math.abs(_rel.dot(_sy)) - r <= SHADOW_HALF && Math.abs(_rel.dot(_sz)) - r <= SHADOW_DEPTH) return true;
-  for (let k = 0; k < N_CAST; k++) {
+  const sunOn = kinds !== 'sunspot' || (castsNow(sun) && sun.intensity >= SUN_SHADOW_MIN);
+  if (sunOn) {
+    if (csm) { if (_rel.length() - r <= CSM_FAR + CSM_MARGIN) return true; }
+    else if (Math.abs(_rel.dot(_sx)) - r <= SHADOW_HALF && Math.abs(_rel.dot(_sy)) - r <= SHADOW_HALF && Math.abs(_rel.dot(_sz)) - r <= SHADOW_DEPTH) return true;
+  }
+  if (kinds !== 'sunspot') for (let k = 0; k < N_CAST; k++) {
     const pl = slots[k];
     if (pl.intensity > 0 && castsNow(pl) && at.distanceTo(pl.position) - r <= (pl.distance || Infinity)) return true;
   }

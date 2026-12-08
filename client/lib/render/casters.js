@@ -95,6 +95,7 @@ export function stepFades(now) {
 export const fadingCount = () => fading.size;
 
 const _at = new THREE.Vector3();
+const shownChain = (o) => { for (; o; o = o.parent) if (o.visible === false) return false; return true; };
 function placeOf(c) {
   c.obj.updateWorldMatrix(true, false);
   const mw = c.obj.matrixWorld;
@@ -119,6 +120,9 @@ export function casterPass(eye, lightsAt, nLights, inReach) {
       if (nLights && holdsALight(_at, r) && isGlowBody(c)) return { c, s: -1 };
       if (!c.meshes.some(surfaceCasts)) return { c, s: -1 };
       if (c.body && settings.get('shadows.groundCue') !== 'real') return { c, s: -1 };
+      // a body casts from the sun and spots only (point lamps' shadowCasterMask leaves it out): it is offered only where
+      // one of them reaches it, so a seat always means a shadow; one hidden (your own, in first person) takes no seat
+      if (c.body && (!shownChain(c.obj) || !inReach(_at, r, eye, 'sunspot'))) return { c, s: -1 };
       return { c, s: inReach(_at, r, eye) ? (r * r) / Math.max(1e-4, _at.distanceToSquared(eye)) : 0 };
     })
     .sort((a, b) => b.s - a.s);

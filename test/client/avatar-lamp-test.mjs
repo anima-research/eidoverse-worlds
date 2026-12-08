@@ -161,7 +161,20 @@ console.log('\nBODIES MEET THE GROUND AS THINGS DO -- a caster in the one budget
   settings.set('tier', null); settings.set('shadows.groundCue', 'blob'); await passes();
   const blobAtMedium = !casterCasting(av._casterId) && (await blob()) === true;
   check('G5 a body-shadow choice the viewer pinned wins over the tier: real at low casts, blob at medium does not', realAtLow && blobAtMedium, { realAtLow, blobAtMedium });
-  settings.set('shadows.groundCue', null);
+  settings.set('shadows.groundCue', null); await passes();
+  // G6 indoors: the sun dark (night), a casting point lamp right over the body, budget to spare. A body casts from the sun
+  // and spots only, so the point lamp's reach seats nothing: no seat, and the cue stays
+  { const { sun } = await import('../stubs/core-stub.mjs'); const sun0 = sun.intensity;
+    requestLight('lamp:g6', { authored: true, intensity: 40, range: 8, shadows: true, pos: [0, 2.4, 0.5] });
+    sun.intensity = 0; await passes();
+    const seated = casterCasting(av._casterId), cue = await blob();
+    sun.intensity = sun0; releaseOwner('lamp:g6'); requestLight('lamp:g6', { intensity: 0 }); releaseOwner('lamp:g6'); await passes();
+    check('G6 indoors with the sun dark and only a point lamp casting: the body takes no seat (it casts from the sun and spots only) and keeps its ground cue', !seated && cue === true, { seated, cue }); }
+  // G7 first person: your own body is hidden, so it takes no seat
+  { await passes(); const before = casterCasting(av._casterId);
+    av.root.visible = false; await passes(); const hidden = casterCasting(av._casterId);
+    av.root.visible = true; await passes();
+    check('G7 a body hidden (your own, in first person) gives up its seat; shown again it takes one back', before && !hidden && casterCasting(av._casterId), { before, hidden, after: casterCasting(av._casterId) }); }
   av.dispose();
   check('…and a disposed body leaves the budget', !casterDebug().casterList.some((c) => c.id.startsWith('body:walker')));
 }
@@ -204,21 +217,67 @@ console.log('\nTHE GROUND CUE LIES ON WHAT IS UNDER IT -- Godot\'s Decal on thre
   const r2 = lies(av), p2 = av.groundDecal.geometry.attributes.position;
   let onStep = 0; for (let i = 0; i < (p2?.count ?? 0); i++) if (p2.getX(i) < -9 && Math.abs(p2.getY(i) - 0.25) < 0.005) onStep++;
   check('D2 at a stair edge: the decal reaches the step\'s top as well as the floor, and every part lies on a surface: none off it, none floating', av.groundDecal.visible && r2.off === 0 && r2.above === 0 && onStep > 0, { ...r2, onStep });
-  // D4: the rebuild threshold
-  const b0 = groundDecalStats().builds;
-  av.root.position.x += 0.01; av.update(1 / 60, performance.now());
-  const b1 = groundDecalStats().builds;
-  av.root.position.x += 0.1; av.update(1 / 60, performance.now());
-  const b2 = groundDecalStats().builds;
-  check(`D4 a 1 cm step does not rebuild the decal; a 10 cm one does, once (threshold ${DECAL.moveEpsilon} m)`, b1 === b0 && b2 === b0 + 1, { b0, b1, b2 });
+  // D4: the patch is reused while the body stays on it; the projection follows through its uniform
+  { const b0 = groundDecalStats().builds;
+    av.root.position.x += 0.1; av.update(1 / 60, performance.now());
+    const b1 = groundDecalStats().builds, atX = av.groundDecal.material.userData.decal.at.value.x;
+    av.root.position.x += 0.5; av.update(1 / 60, performance.now());
+    const b2 = groundDecalStats().builds;
+    check(`D4 a 10 cm step reuses the patch (no rebuild; the projection moves with the body), leaving the patch (${DECAL.slack} m across) rebuilds once`, b1 === b0 && Math.abs(atX - (av.root.position.x - 0.5)) < 1e-6 && b2 === b0 + 1, { b0, b1, b2, atX }); }
+  // D6: a jump in place: the box stays on the ground (the projection shrinks through its uniform), no rebuild
+  { const j0 = groundDecalStats().builds, x0 = av.root.position.x, y0 = av.root.position.y;
+    for (let i = 1; i <= 30; i++) { av.root.position.y = y0 + 1.5 * Math.sin(Math.PI * i / 30); av.update(1 / 60, performance.now()); }
+    av.root.position.y = y0; av.update(1 / 60, performance.now());
+    check('D6 a 1.5 m jump in place, 30 frames: no patch rebuild', groundDecalStats().builds === j0 && av.root.position.x === x0, { rebuilds: groundDecalStats().builds - j0 }); }
+  // D7: a rebuild frees the patch it replaces
+  { const old = av.groundDecal.geometry; let freed = 0; const f = old.dispose.bind(old); old.dispose = () => { freed++; f(); };
+    av.root.position.x += 0.6; av.update(1 / 60, performance.now());
+    check('D7 a rebuilt patch frees the one it replaces', av.groundDecal.geometry !== old && freed === 1, { freed }); av.root.position.x -= 0.6; av.update(1 / 60, performance.now()); }
+  // D9: culled offscreen by the patch's own sphere
+  check('D9 the decal stays frustum-culled, and its patch has a bounding sphere', av.groundDecal.frustumCulled === true && !!av.groundDecal.geometry.boundingSphere && av.groundDecal.geometry.boundingSphere.radius > 0, { culled: av.groundDecal.frustumCulled, r: av.groundDecal.geometry.boundingSphere?.radius });
   // D5: the receivers change under a body that stands still (a crate is placed at its feet): within 20 updates, rebuilt
   { const bb = groundDecalStats().builds;
-    put('d:crate', new THREE.BoxGeometry(0.4, 0.3, 0.4), [av.root.position.x + 0.35, 0.15, av.root.position.z]);
+    put('d:crate', new THREE.BoxGeometry(0.4, 0.15, 0.4), [av.root.position.x + 0.35, 0.075, av.root.position.z]);
     for (let i = 0; i < 21; i++) av.update(1 / 60, performance.now());
-    let onCrate = 0; const p5 = av.groundDecal.geometry.attributes.position; for (let i = 0; i < (p5?.count ?? 0); i++) if (Math.abs(p5.getY(i) - 0.3) < 0.005) onCrate++;
-    check('D5 a crate placed at a still body\'s feet: within 20 updates the decal is rebuilt onto it', groundDecalStats().builds > bb && onCrate > 0, { builds: groundDecalStats().builds - bb, onCrate }); }
+    const n = (yy) => { const p = av.groundDecal.geometry.attributes.position; let k = 0; for (let i = 0; i < (p?.count ?? 0); i++) if (Math.abs(p.getY(i) - yy) < 0.005) k++; return k; };
+    const onCrate = n(0.15);
+    check('D5 a crate placed at a still body\'s feet: within 20 updates the decal is rebuilt onto it', groundDecalStats().builds > bb && onCrate > 0, { builds: groundDecalStats().builds - bb, onCrate });
+    // D12 the crate is lifted 10 cm (an editor drag, a platform): same receivers, moved; the patch follows within 20 updates
+    const crate = placed.find(([id]) => id === 'd:crate')[1]; crate.position.y += 0.1; crate.updateMatrixWorld(true);
+    for (let i = 0; i < 21; i++) av.update(1 / 60, performance.now());
+    check('D12 the crate under a still body is lifted 10 cm: within 20 updates the patch is on its new top, none on the old', n(0.25) > 0 && n(0.15) === 0, { newTop: n(0.25), oldTop: n(0.15) }); }
+  // D10 a table top 0.74 m up, its edge 0.3 m from the body: outside the box (DECAL.up above the ground), nothing on it or under it
+  { put('d:table', new THREE.BoxGeometry(1.2, 0.04, 0.8), [-12 + 0.3 + 0.6, 0.74, 8]);
+    at(av, -12, 8); const p = av.groundDecal.geometry.attributes.position; let top = 0, under = 0;
+    for (let i = 0; i < (p?.count ?? 0); i++) { if (Math.abs(p.getY(i) - 0.76) < 0.005) top++; if (Math.abs(p.getY(i) - 0.72) < 0.005) under++; }
+    check(`D10 a table top beside a body (0.74 m up, beyond the box's ${DECAL.up} m): no decal on its top or underside`, (p?.count ?? 0) > 0 && top === 0 && under === 0, { n: p?.count, top, under }); }
+  // D11 a wall 0.25 m beside the body: its face points sideways, so normal fade 0.5 gives it nothing
+  { put('d:wall', new THREE.BoxGeometry(0.2, 3, 4), [-6 - 0.25 - 0.1, 1.5, 8]);
+    at(av, -6, 8); const p = av.groundDecal.geometry.attributes.position; let wall = 0;
+    for (let i = 0; i < (p?.count ?? 0); i++) if (Math.abs(p.getX(i) - (-6.25)) < 0.005 && p.getY(i) > 0.02) wall++;
+    check('D11 a wall beside a body: no decal up its face (normal fade 0.5: a surface not facing up gets none)', (p?.count ?? 0) > 0 && wall === 0, { n: p?.count, wall }); }
+  // D8 the per-frame rebuild budget: five bodies needing a patch in the same frame
+  { const many = [0, 1, 2, 3, 4].map((i) => { const b = new Avatar(`crowd${i}`, vrm(), {}); b.root.position.set(40 + 3 * i, 0, 0); return b; });
+    const f0 = groundDecalStats().builds, frame = performance.now() + 1e6;
+    for (const b of many) b.update(1 / 60, frame);
+    const first = groundDecalStats().builds - f0;
+    for (const b of many) b.update(1 / 60, frame + 16);
+    const second = groundDecalStats().builds - f0;
+    for (const b of many) b.dispose();
+    check(`D8 five bodies needing a patch in one frame: ${DECAL.rebuildsPerFrame} build, the rest the next frame`, first === DECAL.rebuildsPerFrame && second === 5, { first, second }); }
+  // D13 terrain, read from its height grid: the patch lies on the terrain's own surface; a 200x200 field builds fast
+  { const T = await import('../../client/lib/terrain.js');
+    const hAt = (x, z) => 0.6 * Math.sin(x * 0.3) * Math.cos(z * 0.25);
+    const mk = (size, n) => { const g = new THREE.PlaneGeometry(size, size, n, n).rotateX(-Math.PI / 2); const p = g.attributes.position; for (let i = 0; i < p.count; i++) p.setY(i, hAt(p.getX(i), p.getZ(i))); g.computeVertexNormals(); const m = new THREE.Mesh(g); m.position.set(0, 0, 60); m.updateMatrixWorld(true); return m; };
+    const field = mk(200, 200);
+    T.setTerrain({ mesh: field, heightAt: (x, z) => hAt(x, z - 60) });
+    const tb = performance.now(); at(av, 3, 61); const ms = performance.now() - tb;
+    const p = av.groundDecal.geometry.attributes.position; let off = 0;
+    for (let i = 0; i < (p?.count ?? 0); i++) { const x = p.getX(i), z = p.getZ(i); if (Math.abs(p.getY(i) - hAt(x, z - 60)) > 0.02) off++; }
+    T.setTerrain(null);
+    check('D13 on terrain: the patch comes from the height grid and lies on its surface (2 cm, bilinear vs triangles), and a 200x200 field builds in under 25 ms', av.groundDecal.visible && (p?.count ?? 0) > 0 && off === 0 && ms < 25, { n: p?.count, off, ms: +ms.toFixed(1) }); }
   // D3: the cap. A finely cut floor, many more triangles inside the box than the cap: the flat sprite, counted
-  const dense = put('d:dense', new THREE.PlaneGeometry(4, 4, 60, 60).rotateX(-Math.PI / 2), [0, 0.02, 20]);
+  const dense = put('d:dense', new THREE.PlaneGeometry(4, 4, 120, 120).rotateX(-Math.PI / 2), [0, 0.02, 20]);
   const f0 = groundDecalStats().fallbacks;
   at(av, 0, 20);
   check(`D3 past ${DECAL.triCap} triangles in the box: the flat sprite shows instead of the decal, and the fallback is counted`, !av.groundDecal.visible && av.shadow.visible && groundDecalStats().fallbacks === f0 + 1, { stats: groundDecalStats() });

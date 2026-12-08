@@ -71,7 +71,7 @@ function visitCasters(o) {
     for (let i = 0; i < _nOn; i++) {
       const k = _onK[i];
       if (_ckS.center.distanceTo(_lightP[k]) - _ckS.radius > _lightR[k]) continue;
-      if (!castsInto(o, _cl[k])) continue;   // the light's shadowCasterMask leaves its render layers out (pointshadow.js)
+      if (_cl[k].isPointLight && !castsInto(o, _cl[k])) continue;   // a point lamp's shadowCasterMask (read by point lamps only: pointshadow.js)
       pushCaster(_sc[k], o);
     }
   }

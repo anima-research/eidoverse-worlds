@@ -1,27 +1,45 @@
-// The blob that meets the ground: Godot's Decal (a box projected along -Y onto what lies under it, normal fade 0, a cull
-// mask so bodies do not receive it; doc/classes/Decal.xml, tutorials/3d/using_decals) built on three's own
-// DecalGeometry (examples/jsm/geometries/DecalGeometry.js). It lies on a slope, a ramp or a stair instead of clipping
-// through them (R 12-07). DecalGeometry clips every triangle it is given, so it is given only the receivers' triangles
-// whose bounds meet the box (a per-receiver grid of triangles in world XZ, built once), at most DECAL.triCap of them;
-// past the cap the caller shows the flat sprite instead (Godot Compatibility's own answer) and groundDecalStats counts it.
+// The blob that meets the ground, as Godot's Decal (doc/classes/Decal.xml; its shading at servers/rendering/renderer_rd/
+// shaders/forward_clustered/scene_forward_clustered.glsl:1491-1503, read at 4.5-stable): a box over the ground under the
+// body, the texture projected down -Y onto what lies inside it, faded per fragment by
+//   fade = pow(1 - |y|, y > 0 ? upper_fade : lower_fade) * smoothstep(normal_fade, 1, dot(n, up) * 0.5 + 0.5)
+// where y is the surface point's height across the box (-1..1). Godot's Decal is centred on its node; ours reaches
+// DECAL.up above the ground under the feet and DECAL.down below it, so a table top beside a body, or a ceiling downstairs,
+// is outside the box. The cull mask: bodies never receive it.
+//
+// The surfaces it lands on are a patch of the receivers' own triangles, clipped by three's DecalGeometry
+// (examples/jsm/geometries/DecalGeometry.js) to a box DECAL.slack wider than the decal, and reused until the body leaves
+// it: the projection itself (where the texture sits, how big, the fades) is uniforms, so walking, jumping and growing
+// need no rebuild. Triangles that can only fade to zero (facing away: n.y <= 0 at normal_fade 0.5) are left out.
+// Terrain is read straight from its height grid. Past DECAL.triCap triangles the caller shows the flat sprite and
+// groundDecalStats counts it.
 import { THREE, ground as coreGround } from '../core.js';
+import { texture, positionWorld, normalWorld, uniform, float, vec3, smoothstep, pow, abs, clamp, step, select } from 'three/tsl';
 import { DecalGeometry } from 'three/addons/geometries/DecalGeometry.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { nearColliders } from '../colliders.js';
 import { getTerrainMesh } from '../terrain.js';
+import { RENDER_LAYER_BODY } from '../render/casters.js';
 
-export const DECAL = Object.freeze({ depth: 1.6, triCap: 600, moveEpsilon: 0.05, cell: 1 });
-const stats = { builds: 0, fallbacks: 0, trianglesLast: 0, msLast: 0 };
+export const DECAL = Object.freeze({ up: 0.3, down: 0.8, upperFade: 0.3, lowerFade: 0.3, normalFade: 0.5,
+  slack: 0.5, regroundY: 0.1, triCap: 600, rebuildsPerFrame: 3, cell: 1 });
+const stats = { builds: 0, fallbacks: 0, deferred: 0, trianglesLast: 0, msLast: 0 };
 export const groundDecalStats = () => ({ ...stats });
 
+// at most DECAL.rebuildsPerFrame patch builds per frame across every body; the rest keep their patch a frame longer
+let budgetFrame = -1, budgetUsed = 0;
+export function takeRebuild(frame) {
+  if (frame !== budgetFrame) { budgetFrame = frame; budgetUsed = 0; }
+  if (budgetUsed >= DECAL.rebuildsPerFrame) { stats.deferred++; return false; }
+  budgetUsed++; return true;
+}
+
 const grids = new WeakMap();
-const _a = new THREE.Vector3(), _b = new THREE.Vector3(), _c = new THREE.Vector3();
+const _a = new THREE.Vector3(), _b = new THREE.Vector3(), _c = new THREE.Vector3(), _n = new THREE.Vector3(), _e = new THREE.Vector3();
 /** A receiver's triangles bucketed by world XZ cell; rebuilt when its geometry or world matrix changes. */
 function gridOf(mesh) {
   const g = mesh.geometry, pos = g?.attributes?.position;
   if (!pos) return null;
-  mesh.updateWorldMatrix(true, false);
-  const key = `${g.uuid}:${pos.version}:${mesh.matrixWorld.elements.join(',')}`;
+  const key = receiverKey(mesh);
   const had = grids.get(mesh);
   if (had?.key === key) return had;
   const idx = g.index, n = idx ? idx.count / 3 : pos.count / 3, C = DECAL.cell, cells = new Map();
@@ -39,8 +57,38 @@ function gridOf(mesh) {
   return out;
 }
 
+/** What a receiver is now: its geometry, its geometry's version, and where it stands. A moved or sculpted receiver is a
+ *  different key, so a body standing still over it rebuilds. */
+export function receiverKey(mesh) {
+  mesh.updateWorldMatrix(true, false);
+  const e = mesh.matrixWorld.elements;
+  return `${mesh.uuid}:${mesh.geometry?.attributes?.position?.version ?? 0}:${e.map((v) => v.toFixed(3)).join(',')}`;
+}
+
+/** The terrain's own grid (PlaneGeometry(size, size, n, n) rotated flat, as makeTerrain builds it): the triangles over
+ *  the box read straight from its vertex rows, never a walk of the whole field. false if `mesh` is not such a grid. */
+function heightfieldTris(mesh, x0, x1, z0, z1, out) {
+  const p = mesh.geometry?.parameters, pos = mesh.geometry?.attributes?.position;
+  if (!p || !pos || !(p.widthSegments > 0) || p.widthSegments !== p.heightSegments || pos.count !== (p.widthSegments + 1) ** 2) return false;
+  const n = p.widthSegments, mw = mesh.matrixWorld;
+  _a.fromBufferAttribute(pos, 0).applyMatrix4(mw); _b.fromBufferAttribute(pos, 1).applyMatrix4(mw); _c.fromBufferAttribute(pos, n + 1).applyMatrix4(mw);
+  const ox = _a.x, oz = _a.z, dx = _b.x - _a.x, dz = _c.z - _a.z;
+  if (!(Math.abs(dx) > 1e-9) || !(Math.abs(dz) > 1e-9) || Math.abs(_b.z - _a.z) > 1e-6 || Math.abs(_c.x - _a.x) > 1e-6) return false;
+  const iA = Math.floor((x0 - ox) / dx), iB = Math.floor((x1 - ox) / dx), jA = Math.floor((z0 - oz) / dz), jB = Math.floor((z1 - oz) / dz);
+  const lo = (v) => Math.max(0, Math.min(n - 1, v));
+  const at = (i, j) => _e.fromBufferAttribute(pos, j * (n + 1) + i).applyMatrix4(mw).toArray();
+  for (let j = lo(Math.min(jA, jB)); j <= lo(Math.max(jA, jB)); j++) {
+    for (let i = lo(Math.min(iA, iB)); i <= lo(Math.max(iA, iB)); i++) {
+      // PlaneGeometry's two triangles per cell over a = (i, j), b = (i, j + 1), c = (i + 1, j + 1), d = (i + 1, j)
+      const a = at(i, j), b = at(i, j + 1), c = at(i + 1, j + 1), d = at(i + 1, j);
+      out.push(...a, ...b, ...d, ...b, ...c, ...d);
+    }
+  }
+  return true;
+}
+
 /** The meshes a decal at (x, z) may land on: the terrain (or the bare world's ground disc) and the placed things the
- *  walker's colliders find there. Bodies never receive it (Godot's decal cull mask: dynamic objects keep theirs). */
+ *  walker's colliders find there. Bodies never receive it (Godot's decal cull mask). */
 export function receiversAt(x, z, r) {
   const out = new Set();
   const terrain = getTerrainMesh();
@@ -49,51 +97,79 @@ export function receiversAt(x, z, r) {
   for (const [, e] of nearColliders(x, z, r + 0.5)) {
     const obj = e.obj;
     if (!obj?.isObject3D || obj.userData?.isBody) continue;
-    obj.traverse((o) => { if (o.isMesh && !o.isSkinnedMesh && o.visible !== false && !o.userData?.isBody && o.userData?.renderLayers !== 2) out.add(o); });
+    obj.traverse((o) => { if (o.isMesh && !o.isSkinnedMesh && o.visible !== false && !o.userData?.isBody && ((o.userData?.renderLayers ?? 1) & RENDER_LAYER_BODY) === 0) out.add(o); });
   }
   return [...out];
 }
 
 const _down = new THREE.Euler(-Math.PI / 2, 0, 0);
-/** The decal geometry (world space) for a box `2 half` wide centred at (x, y, z), or null when the receivers under it
- *  hold more than DECAL.triCap triangles in the box (the caller falls back to the flat sprite). */
-export function buildGroundDecal(x, y, z, half, receivers = receiversAt(x, z, half)) {
-  const t0 = performance.now(), C = DECAL.cell, top = y + DECAL.depth / 2, bot = y - DECAL.depth / 2;
+/** The surface patch (world space) a decal over the ground at (x, gy, z) may land on while the body stays within
+ *  DECAL.slack of (x, z) and DECAL.regroundY of gy: every receiver triangle in that box that faces up, clipped to it.
+ *  null when more than DECAL.triCap triangles are in the box (the caller falls back to the flat sprite). */
+export function buildGroundPatch(x, gy, z, half, receivers = receiversAt(x, z, half + DECAL.slack)) {
+  const t0 = performance.now(), C = DECAL.cell, H = half + DECAL.slack;
+  const top = gy + DECAL.up + DECAL.regroundY, bot = gy - DECAL.down - DECAL.regroundY;
   const parts = [];
   let tris = 0;
+  const terrain = getTerrainMesh();
   for (const mesh of receivers) {
-    const g = gridOf(mesh);
-    if (!g) continue;
-    const seen = new Set(), keep = [];
-    for (let cx = Math.floor((x - half) / C); cx <= Math.floor((x + half) / C); cx++) {
-      for (let cz = Math.floor((z - half) / C); cz <= Math.floor((z + half) / C); cz++) {
-        for (const t of g.cells.get(`${cx},${cz}`) ?? []) {
-          if (seen.has(t)) continue; seen.add(t);
-          const w = g.world, o = 9 * t;
-          const minX = Math.min(w[o], w[o + 3], w[o + 6]), maxX = Math.max(w[o], w[o + 3], w[o + 6]);
-          const minY = Math.min(w[o + 1], w[o + 4], w[o + 7]), maxY = Math.max(w[o + 1], w[o + 4], w[o + 7]);
-          const minZ = Math.min(w[o + 2], w[o + 5], w[o + 8]), maxZ = Math.max(w[o + 2], w[o + 5], w[o + 8]);
-          if (maxX < x - half || minX > x + half || maxZ < z - half || minZ > z + half || maxY < bot || minY > top) continue;
-          keep.push(t);
+    mesh.updateWorldMatrix(true, false);
+    const world = [];
+    let isTerrain = false; for (let o = mesh; o; o = o.parent) if (o === terrain) { isTerrain = true; break; }
+    if (!(isTerrain && heightfieldTris(mesh, x - H, x + H, z - H, z + H, world))) {
+      const g = gridOf(mesh);
+      if (!g) continue;
+      const seen = new Set();
+      for (let cx = Math.floor((x - H) / C); cx <= Math.floor((x + H) / C); cx++) {
+        for (let cz = Math.floor((z - H) / C); cz <= Math.floor((z + H) / C); cz++) {
+          for (const t of g.cells.get(`${cx},${cz}`) ?? []) { if (seen.has(t)) continue; seen.add(t); for (let k = 0; k < 9; k++) world.push(g.world[9 * t + k]); }
         }
       }
     }
-    tris += keep.length;
+    const keep = [];
+    for (let o = 0; o < world.length; o += 9) {
+      const w = world;
+      const minX = Math.min(w[o], w[o + 3], w[o + 6]), maxX = Math.max(w[o], w[o + 3], w[o + 6]);
+      const minY = Math.min(w[o + 1], w[o + 4], w[o + 7]), maxY = Math.max(w[o + 1], w[o + 4], w[o + 7]);
+      const minZ = Math.min(w[o + 2], w[o + 5], w[o + 8]), maxZ = Math.max(w[o + 2], w[o + 5], w[o + 8]);
+      if (maxX < x - H || minX > x + H || maxZ < z - H || minZ > z + H || maxY < bot || minY > top) continue;
+      _a.set(w[o], w[o + 1], w[o + 2]); _b.set(w[o + 3], w[o + 4], w[o + 5]); _c.set(w[o + 6], w[o + 7], w[o + 8]);
+      _n.subVectors(_c, _b).cross(_e.subVectors(_a, _b)).normalize();
+      if (!(_n.y > 0)) continue;   // facing away: normal fade 0.5 makes it zero everywhere
+      for (let k = 0; k < 9; k++) keep.push(w[o + k]);
+    }
+    tris += keep.length / 9;
     if (tris > DECAL.triCap) { stats.fallbacks++; stats.trianglesLast = tris; stats.msLast = +(performance.now() - t0).toFixed(3); return null; }
     if (!keep.length) continue;
-    const pos = new Float32Array(keep.length * 9);
-    keep.forEach((t, i) => pos.set(g.world.subarray(9 * t, 9 * t + 9), 9 * i));
     const sub = new THREE.BufferGeometry();
-    sub.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    sub.setAttribute('position', new THREE.BufferAttribute(new Float32Array(keep), 3));
     sub.computeVertexNormals();
-    const target = new THREE.Mesh(sub);   // already in world space: identity matrixWorld
-    parts.push(new DecalGeometry(target, new THREE.Vector3(x, y, z), _down, new THREE.Vector3(2 * half, 2 * half, DECAL.depth)));
+    parts.push(new DecalGeometry(new THREE.Mesh(sub), new THREE.Vector3(x, (top + bot) / 2, z), _down, new THREE.Vector3(2 * H, 2 * H, top - bot)));
     sub.dispose();
   }
   stats.builds++; stats.trianglesLast = tris; stats.msLast = +(performance.now() - t0).toFixed(3);
   const live = parts.filter((p) => p.attributes.position.count > 0);
-  if (!live.length) { for (const p of parts) p.dispose(); return new THREE.BufferGeometry(); }
-  const merged = live.length === 1 ? live[0] : mergeGeometries(live.map((p) => { p.deleteAttribute('normal'); return p; }));
-  for (const p of parts) if (p !== merged) p.dispose();
-  return merged;
+  for (const p of parts) if (!live.includes(p)) p.dispose();
+  const geo = !live.length ? new THREE.BufferGeometry() : live.length === 1 ? live[0] : mergeGeometries(live);
+  if (live.length > 1) for (const p of live) p.dispose();
+  if (geo.attributes.position) geo.computeBoundingSphere();
+  geo.userData.patch = { x, gy, z, half };
+  return geo;
+}
+
+/** The decal's material: the blob texture projected down from the uniforms `at` (x, ground y, z) and `half`, with
+ *  Godot's height and normal fades (see the top of this file), times `opacity`. */
+export function groundDecalMaterial(map) {
+  const at = uniform(new THREE.Vector3()), half = uniform(0.5), opacity = uniform(1);
+  const cy = at.y.add((DECAL.up - DECAL.down) / 2), hh = float((DECAL.up + DECAL.down) / 2);
+  const uv = positionWorld.xz.sub(at.xz).div(half.mul(2)).add(0.5);
+  const inside = step(0, uv.x).mul(step(uv.x, 1)).mul(step(0, uv.y)).mul(step(uv.y, 1));
+  const ly = clamp(positionWorld.y.sub(cy).div(hh), -1, 1);
+  const fade = pow(float(1).sub(abs(ly)), select(ly.greaterThan(0), float(DECAL.upperFade), float(DECAL.lowerFade)))
+    .mul(smoothstep(DECAL.normalFade, 1, normalWorld.y.mul(0.5).add(0.5)));
+  const m = new THREE.MeshBasicNodeMaterial({ transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
+  m.colorNode = vec3(0, 0, 0);
+  m.opacityNode = texture(map, uv).a.mul(fade).mul(inside).mul(opacity);
+  m.userData.decal = { at, half, opacity };
+  return m;
 }
