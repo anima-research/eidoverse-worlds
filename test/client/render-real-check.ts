@@ -167,7 +167,7 @@ try {
     const C = c.myState.pos.clone().add(new THREE.Vector3(4, 0, 6)); C.y = 0.03;
     const floor = new THREE.Mesh(new THREE.PlaneGeometry(8, 8).rotateX(-Math.PI / 2), new THREE.MeshStandardNodeMaterial({ color: 0xb0b0b0, roughness: 1 }));
     floor.position.copy(C); floor.receiveShadow = true;
-    const px = new Uint8Array(4 * 4 * 4); for (let i = 0; i < 16; i++) { px.set([60, 120, 40, (i % 4) < 2 ? 255 : 0], 4 * i); }
+    const px = new Uint8Array(4 * 4 * 4); for (let i = 0; i < 16; i++) { px.set([60, 120, 40, [255, 255, 77, 0][i % 4]], 4 * i); }   // columns: opaque, opaque, 0.3, clear
     const tex = new THREE.DataTexture(px, 4, 4); tex.magFilter = THREE.NearestFilter; tex.needsUpdate = true;
     const leaf = new THREE.Mesh(new THREE.PlaneGeometry(2, 2).rotateX(-Math.PI / 2), new THREE.MeshStandardNodeMaterial({ map: tex, transparent: true, side: THREE.DoubleSide }));   // the eye never sees it (colorWrite off below); the sun's map does
     leaf.position.set(C.x, 1.03, C.z); leaf.castShadow = true;
@@ -179,13 +179,13 @@ try {
     leaf.material.colorWrite = false; leaf.material.depthWrite = false; for (let i = 0; i < 5; i++) await new Promise((r) => requestAnimationFrame(r)); let url = null, error = null;
     try { url = captureFrom(C.clone().add(new THREE.Vector3(0.01, 4, 0)), C); } catch (e) { error = e.message; }
     const W = renderer.domElement.width, H = renderer.domElement.height, pr = (v) => { const p = v.clone().project(camera); return [(p.x + 1) / 2 * W, (1 - p.y) / 2 * H]; };
-    const at = { solid: pr(drop(-0.5)), clear: pr(drop(0.5)), lit: pr(drop(0).add(new THREE.Vector3(0, 0, 2.5))) };
+    const at = { solid: pr(drop(-0.6)), thin: pr(drop(0.25)), clear: pr(drop(0.75)), lit: pr(drop(0).add(new THREE.Vector3(0, 0, 2.5))) };
     scene.remove(floor, leaf);
     return { url, error, ...at, gone: !!(globalThis.__gpuLost?.fired || renderer._isDeviceLost) };`);
   { const img = sc2.url ? shot(sc2.url, "sc2-leaf") : null, L = (k: string) => img ? lum(patch(img, sc2[k][0], sc2[k][1])) : NaN;
-    const v = { solid: L("solid"), clear: L("clear"), lit: L("lit") }, s2: Seen = { windows: WINDOWS, gpuGone: sc2.gone, fallback: fb, ref: img ? patch(img, sc2.lit[0], sc2.lit[1]) : null };
-    row("SC2", "A blended leaf casts the shape of its texture: under its opaque half the floor is shadowed, under its clear half it is as lit as the floor beside it.",
-      pixelVerdict(v.solid < 0.9 * v.lit && Math.abs(v.clear - v.lit) <= 0.05 * v.lit, s2), unseen(s2), JSON.stringify({ ...sc2, url: undefined, ...v })); }
+    const v = { solid: L("solid"), thin: L("thin"), clear: L("clear"), lit: L("lit") }, s2: Seen = { windows: WINDOWS, gpuGone: sc2.gone, fallback: fb, ref: img ? patch(img, sc2.lit[0], sc2.lit[1]) : null };
+    row("SC2", "A blended leaf casts the shape of its texture, cut where its alpha is under 0.1 (Godot's depth pre-pass for a glTF BLEND): under its opaque columns and its 0.3 column the floor is shadowed, under its clear column it is as lit as the floor beside it.",
+      pixelVerdict(v.solid < 0.9 * v.lit && v.thin < 0.9 * v.lit && Math.abs(v.clear - v.lit) <= 0.05 * v.lit, s2), unseen(s2), JSON.stringify({ ...sc2, url: undefined, ...v })); }
 
   // ---- LS: at midnight, a world lamp (a light component, through the real request and realizer) 2.5 m up and 1.5 m to
   // the side of a half-metre box 1 m over a grey floor. The lamp's shadow of the box falls ~1 m past the box; the lit

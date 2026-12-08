@@ -246,14 +246,22 @@ renderer.shadowMap.enabled = true;
 // draws the opposite side unless material.shadowSide is set, so it follows the material's side, set where three reads it
 // (Renderer.js calls _getShadowNodes just before it picks the shadow side; warmqueue.js configureFor too)
 // (the one place every caster's material passes: materials.js prepareObject never sees bodies, capsules, stems or editor
-// meshes). A blended surface with a map and no alphaTest (foliage.js's class) casts as an alpha-scissor one at 0.5, Godot's
-// alpha_scissor_threshold default: three's depth pass discards on alphaTest only, so it would stamp the whole quad.
-const _sideFollows = new WeakSet(), _cutChecked = new WeakSet(), _shadowNodes = renderer._getShadowNodes?.bind(renderer);
+// meshes). A blended surface with a map and no alphaTest (foliage.js's class) casts cut by its alpha (map.a × opacity) at
+// 0.1, as Godot casts a glTF BLEND material (imported as alpha with a depth pre-pass, whose shadow pass discards under 0.1):
+// three's depth pass discards on alphaTest only, so it would stamp the whole quad. Decided again whenever the material's
+// version moves (three keys its own shadow-node cache on it), so a map or transparency set later is seen.
+const _sideFollows = new WeakSet(), _cut = new WeakMap(), _shadowNodes = renderer._getShadowNodes?.bind(renderer);
 const blendedCut = (m) => m.transparent && m.map?.isTexture && !(m.alphaTest > 0) && !m.alphaHash && !m.alphaTestNode;
 if (_shadowNodes) renderer._getShadowNodes = (m) => {
   if (m.shadowSide === null || _sideFollows.has(m)) { _sideFollows.add(m); m.shadowSide = m.side; }
-  if (!_cutChecked.has(m)) { _cutChecked.add(m);
-    if (blendedCut(m)) { const cut = TSL.reference('map', 'texture', m).a.greaterThan(0.5), had = m.maskShadowNode ?? m.maskNode; m.maskShadowNode = had ? had.and(cut) : cut; } }
+  const c = _cut.get(m);
+  if (!c || c.version !== m.version) {
+    const base = c && m.maskShadowNode === c.mine ? c.base : (m.maskShadowNode ?? null);   // the shadow mask that is not ours
+    let mine = null;
+    if (blendedCut(m)) { const a = TSL.reference('map', 'texture', m).a.mul(TSL.reference('opacity', 'float', m)).greaterThan(0.1), had = base ?? m.maskNode; mine = had ? had.and(a) : a; }
+    m.maskShadowNode = mine ?? base;
+    _cut.set(m, { version: m.version, base, mine });
+  }
   return _shadowNodes(m);
 }; else tee('[lightrig] this three has no renderer._getShadowNodes: casters draw their back faces (render-real SC1)');
 renderer.shadowMap.type = ({ basic: THREE.BasicShadowMap, pcf: THREE.PCFShadowMap, soft: THREE.PCFSoftShadowMap })[CONFIG.params.get('shadowtype')] ?? THREE.PCFSoftShadowMap;
