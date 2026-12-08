@@ -243,9 +243,15 @@ renderer.shadowMap.enabled = true;
 // Godot draws a caster into shadow maps with its own culling (Light3D.shadow_reverse_cull_face false: front faces); three
 // draws the opposite side unless material.shadowSide is set, so it follows the material's side, set where three reads it
 // (Renderer.js calls _getShadowNodes just before it picks the shadow side; warmqueue.js configureFor too)
-const _sideFollows = new WeakSet(), _shadowNodes = renderer._getShadowNodes?.bind(renderer);
+// (the one place every caster's material passes: materials.js prepareObject never sees bodies, capsules, stems or editor
+// meshes). A blended surface with a map and no alphaTest (foliage.js's class) casts as an alpha-scissor one at 0.5, Godot's
+// alpha_scissor_threshold default: three's depth pass discards on alphaTest only, so it would stamp the whole quad.
+const _sideFollows = new WeakSet(), _cutChecked = new WeakSet(), _shadowNodes = renderer._getShadowNodes?.bind(renderer);
+const blendedCut = (m) => m.transparent && m.map?.isTexture && !(m.alphaTest > 0) && !m.alphaHash && !m.alphaTestNode;
 if (_shadowNodes) renderer._getShadowNodes = (m) => {
   if (m.shadowSide === null || _sideFollows.has(m)) { _sideFollows.add(m); m.shadowSide = m.side; }
+  if (!_cutChecked.has(m)) { _cutChecked.add(m);
+    if (blendedCut(m)) { const cut = TSL.reference('map', 'texture', m).a.greaterThan(0.5), had = m.maskShadowNode ?? m.maskNode; m.maskShadowNode = had ? had.and(cut) : cut; } }
   return _shadowNodes(m);
 }; else tee('[lightrig] this three has no renderer._getShadowNodes: casters draw their back faces (render-real SC1)');
 renderer.shadowMap.type = ({ basic: THREE.BasicShadowMap, pcf: THREE.PCFShadowMap, soft: THREE.PCFSoftShadowMap })[CONFIG.params.get('shadowtype')] ?? THREE.PCFSoftShadowMap;
