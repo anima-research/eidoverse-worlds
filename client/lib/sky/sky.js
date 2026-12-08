@@ -58,18 +58,29 @@ if (THREE.EnvironmentNode && THREE.MeshStandardNodeMaterial) {
 }
 let clock = null;
 
-// The world's `environment` component (shared/protocol/componentspec.js): exposure, fog density and the ambient mix,
-// applied by applyTuning and, for what the detailed sky rewrites every frame (the hemisphere), after its update().
-// Absent fields are today's look. A preview (the sky panel's sliders) stands in until the world's own arrives.
-let envLogged = {}, envPreview = null, lastTuning = null;
+// The world's `environment` component (shared/protocol/componentspec.js), Godot's single Environment: applied in one place,
+// applyWorldEnvironment, over what the sky (or the construct, at rest) last wrote as its own: its hemisphere strength and
+// its exposure. It runs when the environment changes and after the detailed sky's per-frame rewrite. Absent fields are the
+// look before them. A preview (the sky panel's sliders) stands in until the world's own arrives.
+let envLogged = {}, envPreview = null;
 const env = () => envPreview ?? envLogged;
 const skyShare = () => env().ambientLightSkyContribution ?? 1;
-// no sky (the construct) is tuned at rest: Godot reads an Environment whatever the background (render_scene_data_rd.cpp)
-const reTune = () => { if (constructEnv) tuneRest(); else if (lastTuning) applyTuning(...lastTuning); };
+const skyOwn = { hemi: REST.hemi[2], exposure: 1, hemiSet: null };   // hemiSet: what this file last wrote to hemi
+function applyWorldEnvironment() {
+  const e = env(), share = skyShare();
+  if (scene.fog) scene.fog.density = e.fogDensity ?? REST.fog;
+  renderer.toneMappingExposure = skyOwn.exposure * (e.tonemapExposure ?? 1);
+  // Godot's ambient: mix(colour × energy, the sky's ambient, share): the share scales the sky's hemisphere here and its
+  // image light's diffuse (SKY_SHARE); the rest is this light, the same at every hour. × π: three's indirect diffuse is
+  // irradiance × albedo/π, Godot's ambient × albedo
+  hemi.intensity = skyOwn.hemiSet = skyOwn.hemi * share; SKY_SHARE.value = share;
+  worldAmbient.color.setRGB(...(e.ambientLightColor ?? [0, 0, 0]), THREE.LinearSRGBColorSpace);
+  worldAmbient.intensity = Math.PI * (e.ambientLightEnergy ?? 1) * (1 - share);
+}
 /** The world's environment as folded (state.st.environment; null = none: every field absent). */
-export function applyEnvironment(e) { envLogged = e && typeof e === 'object' ? { ...e } : {}; envPreview = null; reTune(); bus.emit('environment-state'); }
+export function applyEnvironment(e) { envLogged = e && typeof e === 'object' ? { ...e } : {}; envPreview = null; applyWorldEnvironment(); bus.emit('environment-state'); }
 /** A local look at an environment the panel has not logged (null ends it). */
-export function previewEnvironment(e) { envPreview = e && typeof e === 'object' ? { ...e } : null; reTune(); }
+export function previewEnvironment(e) { envPreview = e && typeof e === 'object' ? { ...e } : null; applyWorldEnvironment(); }
 export const loggedEnvironment = () => envLogged;
 let currentWorld = null;
 
@@ -292,15 +303,6 @@ export async function applySky(args = {}, ts) {
 }
 
 let constructEnv = false;
-/** The environment on the scene at rest (core.js REST): its fog, exposure and ambient mix, the rest hemisphere as the sky's share. */
-function tuneRest() {
-  const e = env();
-  if (scene.fog) scene.fog.density = e.fogDensity ?? REST.fog;
-  renderer.toneMappingExposure = e.tonemapExposure ?? 1;
-  hemi.intensity = REST.hemi[2] * skyShare(); SKY_SHARE.value = skyShare();
-  worldAmbient.color.setRGB(...(e.ambientLightColor ?? [0, 0, 0]), THREE.LinearSRGBColorSpace);
-  worldAmbient.intensity = Math.PI * (e.ambientLightEnergy ?? 1) * (1 - skyShare());   // × π: three's indirect diffuse is irradiance × albedo/π, Godot's ambient × albedo
-}
 const BLACK = Object.freeze([0, 0, 0]);
 /** No sky at all (the construct: a world with no sky of its own, on the default ground). Whatever sky was drawn is
  *  taken down and the scene stands at rest, as it does before a first sky: core.js REST. Queued behind any sky being
@@ -313,7 +315,7 @@ export function clearSky() {
     skyApi = null; currentWorld = null; impl = null; interimFor = null; hideInterimSky(); markSkyUp();
     if (skyMesh) { skyMesh.removeFromParent(); skyMesh.geometry?.dispose?.(); skyMesh.material?.dispose?.(); skyMesh = null; }
     fillLight.intensity = 0; setDayness(null); dayness = 1;
-    restScene(); lastTuning = null; constructEnv = true; tuneRest(); paintEnvironment(REST.env.top, REST.env.horizon, REST.env.bottom); showConstructSky(true); resolveSkyWarm();
+    restScene(); skyOwn.hemi = REST.hemi[2]; skyOwn.exposure = 1; applyWorldEnvironment(); constructEnv = true; paintEnvironment(REST.env.top, REST.env.horizon, REST.env.bottom); showConstructSky(true); resolveSkyWarm();
     bus.emit('sky-state');
   };
   renderChain = renderChain.then(clear, clear);
@@ -1065,11 +1067,9 @@ async function renderSkyMesh(a) {
 }
 
 function applyTuning(a, day, warmth = Math.pow(1 - day, 1.5), sunPos = null, skyOwnsLights = false) {
-  lastTuning = [a, day, warmth, sunPos, skyOwnsLights];
-  const e = env();
   if (!skyOwnsLights) {
     sun.intensity = (0.4 + 2.2 * day) * (a.sun ?? 1);
-    hemi.intensity = (0.6 + 0.4 * day) * (a.ambient ?? 1) * SHADOW_DEBUG_FILL * skyShare();
+    skyOwn.hemi = (0.6 + 0.4 * day) * (a.ambient ?? 1) * SHADOW_DEBUG_FILL;
     if (SHADOW_DEBUG_FILL !== 1 && scene.environment) scene.environmentIntensity = SHADOW_DEBUG_FILL;
 
     fillLight.color.copy(hemi.color);
@@ -1090,15 +1090,9 @@ function applyTuning(a, day, warmth = Math.pow(1 - day, 1.5), sunPos = null, sky
     fillLight.intensity = 0;
   }
 
-  if (scene.fog) scene.fog.density = e.fogDensity ?? REST.fog;
-
-  renderer.toneMappingExposure = (skyOwnsLights ? 1 : (1.0 - 0.22 * warmth)) * (e.tonemapExposure ?? 1);
-
-  // Godot's ambient: mix(colour × energy, the sky's, skyShare). The sky's share scales the hemisphere (here on the basic
-  // sky, after update() on the detailed one); the rest is this light, the same at every hour
-  worldAmbient.color.setRGB(...(e.ambientLightColor ?? [0, 0, 0]), THREE.LinearSRGBColorSpace);
-  worldAmbient.intensity = Math.PI * (e.ambientLightEnergy ?? 1) * (1 - skyShare());   // × π: three's indirect diffuse is irradiance × albedo/π, Godot's ambient × albedo
-  SKY_SHARE.value = skyShare();
+  skyOwn.exposure = skyOwnsLights ? 1 : 1.0 - 0.22 * warmth;
+  if (skyOwnsLights && hemi.intensity !== skyOwn.hemiSet) skyOwn.hemi = hemi.intensity;   // the detailed sky's own, as it last wrote it (updateSky reads it every frame)
+  applyWorldEnvironment();
 
   dayness = day;
   setDayness(day);
@@ -1116,13 +1110,11 @@ export function updateSky(nowMs, t) {
     // the sun/ambient sliders: the engine rewrites sun/hemi intensity every frame inside update(t), so a multiplier
     // applied after it neither fights nor compounds
     const a = clock?.args;
-    if (a) {
-      if (a.sun != null && a.sun !== 1) sun.intensity *= a.sun;
-      if (a.ambient != null && a.ambient !== 1) hemi.intensity *= a.ambient;
-    }
-    // environment.ambientLightSkyContribution: the sky's share of the ambient, applied after the rewrite as `ambient` is
-    const share = skyShare();
-    if (share !== 1) hemi.intensity *= share;
+    if (a && a.sun != null && a.sun !== 1) sun.intensity *= a.sun;
+    // the sky's own hemisphere is what the engine just wrote × the ambient slider; a frame it wrote nothing keeps the last
+    // base, so neither the slider nor the environment's share compounds
+    if (hemi.intensity !== skyOwn.hemiSet) skyOwn.hemi = hemi.intensity * (a?.ambient ?? 1);
+    applyWorldEnvironment();
     updateBakedDome(nowMs);
     updateInterimSky();
   }
