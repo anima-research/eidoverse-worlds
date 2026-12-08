@@ -8,11 +8,8 @@ export function emitterGlow(m) {
   return 0;
 }
 
-// Render layers, Godot's VisualInstance3D.layers as a light's shadow_caster_mask reads them (userData.renderLayers on a
-// mesh, default RENDER_LAYER_DEFAULT; userData.shadowCasterMask on a light, default every layer): see pointshadow.js.
-// A body that wears no lamp is on RENDER_LAYER_BODY, which point lamps leave out (lightrig.js POINT_CASTER_MASK).
-export const RENDER_LAYER_DEFAULT = 1, RENDER_LAYER_BODY = 1 << 1;
-export const castsInto = (o, light) => ((o.userData?.renderLayers ?? RENDER_LAYER_DEFAULT) & (light.userData?.shadowCasterMask ?? 0xFFFFFFFF)) !== 0;
+import { RENDER_LAYER_BODY } from './layers.js';
+export { RENDER_LAYER_DEFAULT, RENDER_LAYER_BODY, castsInto } from './layers.js';   // the one caster-mask rule
 
 const casters = new Map();
 let casterCeiling = settings.get('shadows.casters');

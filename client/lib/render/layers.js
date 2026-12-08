@@ -1,0 +1,7 @@
+// Render layers, Godot's VisualInstance3D.layers as a light's shadow_caster_mask reads them (userData.renderLayers on a
+// mesh, default RENDER_LAYER_DEFAULT; userData.shadowCasterMask on a light, default every layer). Bodies are on
+// RENDER_LAYER_BODY, which world point lamps leave out (lightrig.js POINT_CASTER_MASK). No imports: pointshadow.js's
+// test drives it with real three, and the shadow cache and the point shadow node must apply the one rule.
+export const RENDER_LAYER_DEFAULT = 1, RENDER_LAYER_BODY = 1 << 1;
+/** Whether `o` casts into `light`'s shadow map. */
+export const castsInto = (o, light) => ((o.userData?.renderLayers ?? RENDER_LAYER_DEFAULT) & (light?.userData?.shadowCasterMask ?? 0xFFFFFFFF)) !== 0;
