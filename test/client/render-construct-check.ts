@@ -1,6 +1,6 @@
 // render-construct-check — the construct (a world with no sky on the default ground), drawn by the real client in headless
 // Chromium (WebGL 2 off Windows, as render-real; split from it 12-08 to keep each under its budget):
-//   GF  a floor laid flush on the default ground is drawn whole (the ground yields in depth)
+//   GF  a floor laid flush on the default ground is drawn whole (the ground yields in depth); far off it fades as the ground does
 //   CL  a sky removed from a world on the default ground leaves no sky: the scene at rest
 //   EN  the construct's environment: its gradient with no sky, black under a sky that writes none; the sky's share at 0 takes its diffuse, not its reflections
 //   WA  the construct under water: its stars hidden, its ground wearing the water's fog
@@ -103,6 +103,21 @@ try {
   { const img = gf.url ? shot(gf.url, "gf-flush") : null, cols = img ? gf.at.map(([x, y]: number[]) => patch(img, x, y)) : [], sGf: Seen = { windows: WINDOWS, gpuGone: gf.gone, fallback: fb, ref: cols[12] ?? null };
     row("GF1", "A floor laid flush on the default ground is drawn whole: all 25 spots across it are the floor's red, with no ground showing through.",
       pixelVerdict(gf.groundVisible && cols.length === 25 && cols.every((c: number[]) => is(c, "red")), sGf), unseen(sGf), JSON.stringify({ error: gf.error, groundVisible: gf.groundVisible, cols })); }
+
+  // ---- GF2: the same floor, 40 m off under the noon sky, in the ground's own material (no tile lines out there): the ground
+  // and everything on it fade by one curve, the scene's fog, so the floor reads as the ground beside it at that distance ----
+  const gf2 = await js(`const { THREE, scene, renderer, camera, ground, GROUND_LOOK } = await import('/lib/core.js'), c = await import('/lib/player/controller.js'), { captureFrom } = await import('/lib/render/capture.js');
+    const E = c.myState.pos.clone().add(new THREE.Vector3(0, 0, 0)); E.y = ground.position.y + 1.7; const S = E.clone().add(new THREE.Vector3(0, 0, -40)); S.y = ground.position.y;
+    const floor = new THREE.Mesh(new THREE.PlaneGeometry(6, 6).rotateX(-Math.PI / 2), new THREE.MeshStandardNodeMaterial({ color: GROUND_LOOK.base, roughness: 0.95, metalness: 0 }));
+    floor.position.copy(S); scene.add(floor);
+    for (let i = 0; i < 20; i++) await new Promise((r) => requestAnimationFrame(r));
+    let url = null, error = null; try { url = captureFrom(E, S); } catch (e) { error = e.message; }
+    const W = renderer.domElement.width, H = renderer.domElement.height, pr = (v) => { const p = v.clone().project(camera); return [(p.x + 1) / 2 * W, (1 - p.y) / 2 * H]; };
+    scene.remove(floor); return { url, error, floor: pr(S), ground: pr(S.clone().add(new THREE.Vector3(7, 0, 0))), gone: !!(globalThis.__gpuLost?.fired || renderer._isDeviceLost) };`);
+  { const img = gf2.url ? shot(gf2.url, "gf2-far") : null, F = img ? patch(img, gf2.floor[0], gf2.floor[1]) : null, G = img ? patch(img, gf2.ground[0], gf2.ground[1]) : null;
+    const dist = F && G ? Math.max(...F.map((v: number, i: number) => Math.abs(v - G[i]))) : NaN, s2: Seen = { windows: WINDOWS, gpuGone: gf2.gone, fallback: fb, ref: G };
+    row("GF2", "40 m off under the noon sky, a floor in the ground's own material reads as the ground beside it (one fog for both: within 3 levels per channel; the old ground-only curve left 6).",
+      pixelVerdict(dist <= 3, s2), unseen(s2), JSON.stringify({ error: gf2.error, floor: F, ground: G, dist })); }
 
   // ---- CL: this world has no terrain, so with its sky removed it is the construct: no sky is drawn, and the scene stands
   // at rest (core.js REST) as it does before any sky, under the construct's own stars (sky/construct.js), which are never

@@ -178,7 +178,7 @@ export function restScene() {
 // It has no edge and no horizon line: it is a disc that travels with the eye (its tiles stay where they are, read from
 // the world position), solid out to `solid` metres and then thinning to nothing by `end`, so what lies beyond it is
 // whatever stands behind: the scene's dark in the construct, the sky's own lower half under a sky. Its own haze (groundHaze) has taken nearly all of it before it thins.
-export const GROUND_LOOK = Object.freeze({ solid: 120, end: 260, fadeM: 45, base: 0x242e2d, tile: 0x2d3a38, axis: 0x41524f, tileM: 1, fade: [8, 30] });
+export const GROUND_LOOK = Object.freeze({ solid: 120, end: 260, base: 0x242e2d, tile: 0x2d3a38, axis: 0x41524f, tileM: 1, fade: [8, 30] });
 const groundFollow = () => TSL.positionLocal.add(TSL.vec3(TSL.cameraPosition.x, 0, TSL.cameraPosition.z));
 const groundColor = () => {
   const toEye = TSL.cameraPosition.sub(TSL.positionWorld), far = toEye.length(), xz = TSL.positionWorld.xz;
@@ -187,12 +187,12 @@ const groundColor = () => {
   const origin = TSL.max(axisLine(TSL, xz.y, 1), axisLine(TSL, xz.x, 1)).mul(near);
   return TSL.mix(TSL.mix(TSL.color(GROUND_LOOK.base), TSL.color(GROUND_LOOK.tile), gridLine(TSL, xz.div(GROUND_LOOK.tileM)).mul(near)), TSL.color(GROUND_LOOK.axis), origin);
 };
-// How it goes into the distance: its own haze, in the scene's fog colour and scaled by the scene's fog density, but on a
-// plain exponential (half gone every `fadeM` × ln 2 metres). The scene's fog is squared, which holds a floor nearly
-// whole and then drops it in a narrow band under the horizon; this starts sooner and ends later.
+// How it goes into the distance: the scene's own fog (FogExp2, its colour and density), applied here because the ground
+// fogs itself (fog: false: the water's fog wraps this, groundUnderFog). One curve for every surface, as Godot has one fog:
+// a floor laid on the ground fades exactly as the ground does (cold read F6, 12-08).
 const groundHaze = () => {
-  const far = TSL.cameraPosition.sub(TSL.positionWorld).length();
-  const gone = TSL.float(1).sub(TSL.exp(far.mul(TSL.reference('density', 'float', scene.fog)).div(-REST.fog * GROUND_LOOK.fadeM)));
+  const far = TSL.cameraPosition.sub(TSL.positionWorld).length(), d = far.mul(TSL.reference('density', 'float', scene.fog));
+  const gone = TSL.float(1).sub(TSL.exp(d.mul(d).negate()));
   return TSL.vec4(TSL.mix(TSL.output.rgb, TSL.reference('color', 'color', scene.fog), gone), TSL.output.a);
 };
 // It yields: pushed back in depth, so a floor laid flush on it (same height, another mesh) covers it cleanly. Two
