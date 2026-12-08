@@ -1,6 +1,7 @@
 // render-real-check — the first-person snapshot and the shadows, drawn by the real client in headless Chromium
 // (WebGL 2 off Windows, as water-cross):
 //   SH  Video › shadows off and on: a box's shadow leaves the ground and comes back, and the switch builds no pipeline
+//   SC  a ball's sun shadow starts where it touches the floor (no lit gap at the contact)
 //   LS  a world lamp whose owner asked for shadows (light.shadows) casts a box's shadow on the floor; it follows the box when
 //       the box moves (the shadow cache redraws), also into a snapshot taken from elsewhere while the lamp was out of view;
 //       asked off, it is gone; a world spot that asks casts too
@@ -135,6 +136,29 @@ try {
     JSON.stringify({ gone: [on1.gone, off.gone, on2.gone], made: [on1.made, off.made, on2.made], renderPath: [on1.renderPath, off.renderPath, on2.renderPath] }));
   check("SH5 The light rig reports the sun casting, then not casting, then casting again.", on1.sunCasting === true && off.sunCasting === false && on2.sunCasting === true && off.pref === false, ev);
   await js(`const { scene } = await import('/lib/core.js'), { floor, box } = globalThis.__sh; scene.remove(floor, box); return true;`);
+
+  // ---- SC: a 1.4 m ball resting on the floor at noon, drawn into the sun's map but not to the eye (no colour, no depth), so
+  // the floor at its contact point is seen from above: a shadow that starts where the ball touches (Godot's scheme:
+  // front faces into the map, no depth bias; three's default back faces with our old -0.0006 left ~43 cm lit) ----
+  const sc = await js(`const { THREE, scene, sun, renderer, camera } = await import('/lib/core.js'), c = await import('/lib/player/controller.js'), { captureFrom } = await import('/lib/render/capture.js');
+    const C = c.myState.pos.clone().add(new THREE.Vector3(-4, 0, 4)); C.y = 0.03;
+    const floor = new THREE.Mesh(new THREE.PlaneGeometry(8, 8).rotateX(-Math.PI / 2), new THREE.MeshStandardNodeMaterial({ color: 0xb0b0b0, roughness: 1 }));
+    floor.position.copy(C); floor.receiveShadow = true;
+    const ball = new THREE.Mesh(new THREE.SphereGeometry(0.7, 48, 24), new THREE.MeshStandardNodeMaterial({ color: 0x806040, colorWrite: false, depthWrite: false }));
+    ball.position.set(C.x, C.y + 0.7, C.z); ball.castShadow = true;
+    scene.add(floor, ball); globalThis.__sc = { floor, ball };
+    for (let i = 0; i < 90; i++) await new Promise((r) => requestAnimationFrame(r));
+    sun.updateMatrixWorld(); sun.target.updateMatrixWorld();
+    const d = sun.getWorldPosition(new THREE.Vector3()).sub(sun.target.getWorldPosition(new THREE.Vector3())).normalize(), s = new THREE.Vector3(-d.x, 0, -d.z).normalize();
+    let url = null, error = null; try { url = captureFrom(C.clone().add(new THREE.Vector3(0.01, 3, 0)), C); } catch (e) { error = e.message; }
+    const W = renderer.domElement.width, H = renderer.domElement.height, px = (v) => { const p = v.clone().project(camera); return [(p.x + 1) / 2 * W, (1 - p.y) / 2 * H]; };
+    const at = { near: px(C.clone().addScaledVector(s, 0.08)), deep: px(C.clone().addScaledVector(s, 0.5)), lit: px(C.clone().add(new THREE.Vector3(-s.z, 0, s.x).multiplyScalar(1.6))) };
+    scene.remove(floor, ball);
+    return { url, error, ...at, bias: sun.shadow.bias, normalBias: sun.shadow.normalBias, map: sun.shadow.mapSize.x, side: ball.material.shadowSide, gone: !!(globalThis.__gpuLost?.fired || renderer._isDeviceLost) };`);
+  { const img = sc.url ? shot(sc.url, "sc-contact") : null, L = (k: string) => img ? lum(patch(img, sc[k][0], sc[k][1])) : NaN;
+    const v = { near: L("near"), deep: L("deep"), lit: L("lit") }, sSc: Seen = { windows: WINDOWS, gpuGone: sc.gone, fallback: fb, ref: img ? patch(img, sc.lit[0], sc.lit[1]) : null };
+    row("SC1", "A ball's sun shadow starts where it touches the floor: half a metre in is in shadow, and 8 cm out from the contact point is no more than a quarter of the way from that shadow to the lit floor (the old scheme left it lit).",
+      pixelVerdict(v.deep < 0.9 * v.lit && v.near < v.deep + 0.25 * (v.lit - v.deep), sSc), unseen(sSc), JSON.stringify({ ...sc, url: undefined, ...v })); }
 
   // ---- LS: at midnight, a world lamp (a light component, through the real request and realizer) 2.5 m up and 1.5 m to
   // the side of a half-metre box 1 m over a grey floor. The lamp's shadow of the box falls ~1 m past the box; the lit

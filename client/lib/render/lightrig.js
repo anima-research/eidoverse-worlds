@@ -240,6 +240,14 @@ export function setShadows(on) {
   applyShadowPref(on);
 }
 renderer.shadowMap.enabled = true;
+// Godot draws a caster into shadow maps with its own culling (Light3D.shadow_reverse_cull_face false: front faces); three
+// draws the opposite side unless material.shadowSide is set, so it follows the material's side, set where three reads it
+// (Renderer.js calls _getShadowNodes just before it picks the shadow side; warmqueue.js configureFor too)
+const _sideFollows = new WeakSet(), _shadowNodes = renderer._getShadowNodes?.bind(renderer);
+if (_shadowNodes) renderer._getShadowNodes = (m) => {
+  if (m.shadowSide === null || _sideFollows.has(m)) { _sideFollows.add(m); m.shadowSide = m.side; }
+  return _shadowNodes(m);
+}; else tee('[lightrig] this three has no renderer._getShadowNodes: casters draw their back faces (render-real SC1)');
 renderer.shadowMap.type = ({ basic: THREE.BasicShadowMap, pcf: THREE.PCFShadowMap, soft: THREE.PCFSoftShadowMap })[CONFIG.params.get('shadowtype')] ?? THREE.PCFSoftShadowMap;
 sun.castShadow = true;
 bornDrawn(sun);
@@ -248,8 +256,13 @@ settings.subscribe('shadows.enabled', setShadows);
 export const shadowRes = () => settings.get('shadows.sunResolution');
 const lampMapFor = (n) => Math.round(SHADOW_MAP * (n / 2048));
 const sizeSpotMaps = (m) => { for (let i = 0; i < N_SCAST; i++) sizeShadowMap(spotSlots[i], m); };
+// Godot's sun: no depth bias and a normal bias in texels of the map (light_storage.cpp: normal_bias × shadow_texel_size),
+// so it follows the resolution; Godot's default is 2.0, 1.5 measured flush here (notes/eidoverse/PR-PIPELINE.md "Shadow contact gap")
+const SUN_BIAS_TEXELS = 1.5;
+const SHADOW_HALF = 46;   // the sun map's half-width, m (updateShadow)
+const tuneSun = (n) => { sun.shadow.bias = 0; sun.shadow.normalBias = SUN_BIAS_TEXELS * (2 * SHADOW_HALF) / n; };
 export function setShadowRes(n) {
-  sizeShadowMap(sun, n);
+  sizeShadowMap(sun, n); tuneSun(n);
   if (slots[SHADOW_SLOT] && slots[SHADOW_SLOT].shadow.mapSize.x !== lampMapFor(n)) setLampShadow({ map: lampMapFor(n) });
 }
 sun.shadow.mapSize.set(shadowRes(), shadowRes());
@@ -266,8 +279,7 @@ if (CSM_N >= 2) {
   addEventListener('resize', () => { if (csm.camera) csm.updateFrustums(); });   // no camera until the first compiled frame (CSMShadowNode._init): a resize before that would throw
 }
 if (CONFIG.params.has('shadowfloat')) sun.shadow.mapType = THREE.FloatType;
-sun.shadow.bias = -0.0006;
-sun.shadow.normalBias = 0.02;
+tuneSun(sun.shadow.mapSize.x);
 if (CONFIG.params.has('shadowdebug')) setTimeout(() => { try { const d = sun.position.clone().normalize(); tee(`[shadows] csm=${csm ? csm.cascades : 0} pref=${shadowsOn() ? 'on' : 'off'} map=${renderer.shadowMap.enabled} type=${renderer.shadowMap.type} size=${sun.shadow.mapSize.x} sun=(${d.x.toFixed(2)},${d.y.toFixed(2)},${d.z.toFixed(2)}) intensity=${sun.intensity.toFixed(2)} casters=${casterDebug().casters} casting=${casterDebug().casting}`);
   const m = sun.shadow.map; const dt = m?.depthTexture; const gl = renderer.backend?.gl; const ext = (n) => gl ? (gl.getExtension(n) ? 1 : 0) : '?';
   tee(`[shadows] map=${m ? `${m.width}x${m.height}` : 'none'} depthTex=${dt ? `type:${dt.type} fmt:${dt.format} cmp:${dt.compareFunction} ver:${dt.version}` : 'none'} glError=${gl ? gl.getError() : '?'} parallelCompile=${ext('KHR_parallel_shader_compile')} clipControl=${ext('EXT_clip_control')} depthClamp=${ext('EXT_depth_clamp')} renderer=${(() => { try { const d = gl.getExtension('WEBGL_debug_renderer_info'); return d ? gl.getParameter(d.UNMASKED_RENDERER_WEBGL).slice(0, 60) : gl.getParameter(gl.RENDERER).slice(0, 60); } catch { return '?'; } })()}`);
@@ -526,7 +538,6 @@ function seatSpots(chosen, spotWinners) {
   }
 }
 
-const SHADOW_HALF = 46;
 const SHADOW_DEPTH = 90;
 const _sm = new THREE.Matrix4();
 const _sx = new THREE.Vector3(), _sy = new THREE.Vector3(), _sz = new THREE.Vector3();
