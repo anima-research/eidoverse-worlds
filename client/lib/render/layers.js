@@ -3,5 +3,9 @@
 // RENDER_LAYER_BODY, which world point lamps leave out (lightrig.js POINT_CASTER_MASK). No imports: pointshadow.js's
 // test drives it with real three, and the shadow cache and the point shadow node must apply the one rule.
 export const RENDER_LAYER_DEFAULT = 1, RENDER_LAYER_BODY = 1 << 1;
+/** The alpha cuts lightrig's shadow hook builds, each → the mask it was built on (a clone copies maskShadowNode by reference). */
+export const shadowCuts = new WeakMap();
+/** A material's shadow mask with any cut of ours taken off: what others should wrap. */
+export const shadowMaskBase = (n) => (shadowCuts.has(n) ? shadowCuts.get(n) : n);
 /** Whether `o` casts into `light`'s shadow map. */
 export const castsInto = (o, light) => ((o.userData?.renderLayers ?? RENDER_LAYER_DEFAULT) & (light?.userData?.shadowCasterMask ?? 0xFFFFFFFF)) !== 0;

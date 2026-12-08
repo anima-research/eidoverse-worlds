@@ -222,7 +222,7 @@ try {
   await sky.applySky({ rate: 0, system: 'eidoverse', world: 'earth', hours: 12, ambient: 3, ts: ++T }); await settle();   // 3 × 0.5: a factor that does not cancel
   frames(1); const h0 = core.hemi.intensity; frames(6); const h6 = core.hemi.intensity;
   sky.applyEnvironment(null);
-  check('EV12b a detailed sky whose engine has not written its hemisphere yet: it holds still over frames (no compounding of the slider or the share)', near(h0, h6, 1e-9) && h0 > 0, [h0, h6]);
+  check('EV12b a detailed sky whose engine has not written its hemisphere yet: it holds still over frames, at the rest hemisphere × slider × share (never our own last write taken as the engine\'s)', near(h0, h6, 1e-9) && near(h0, REST.hemi[2] * 3 * 0.5, 1e-9), [h0, h6, REST.hemi[2] * 1.5]);
   // the construct (no sky): Godot applies an Environment whatever the background (render_scene_data_rd.cpp: fog, exposure
   // and the ambient colour are read with or without a Sky), so here it tunes the scene at rest, never the last sky's lights
   await at({ system: 'skymesh', world: 'earth', hours: 18 }, { tonemapExposure: 0.5 });

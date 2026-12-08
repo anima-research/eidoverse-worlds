@@ -71,8 +71,8 @@ const skyOwn = { hemi: REST.hemi[2], exposure: 1, engine: null, hemiSet: null };
 /** The detailed sky's own hemisphere: the engine's raw value (taken when there is none yet, or when hemi differs from what we
  *  last wrote: a frame the engine skips keeps the last, so nothing compounds) × the sky's ambient slider. */
 function takeEngineHemi(ambient = 1) {
-  if (skyOwn.engine == null || hemi.intensity !== skyOwn.hemiSet) skyOwn.engine = hemi.intensity;
-  skyOwn.hemi = skyOwn.engine * ambient;
+  if (hemi.intensity !== skyOwn.hemiSet) skyOwn.engine = hemi.intensity;
+  skyOwn.hemi = (skyOwn.engine ?? REST.hemi[2]) * ambient;   // no engine value yet and nothing new written: the rest hemisphere, never our own write
 }
 function applyWorldEnvironment() {
   const e = env(), share = skyShare();
@@ -766,6 +766,7 @@ async function buildSky(a, world, wantAudio) {
       groundHeightAt: rainSurfaceAt,
     });
     phase('makeSky');
+    try { skyApi?.applyToLights?.(); } catch { }   // the engine's own setup-time lighting (sky_worlds.js): its hemisphere is then its own from the first frame
     claimSkyAdditions(ownership);
     skyInner = skyApi?._internals?.sky ?? null;
     retainBakeGraphs(skyInner);

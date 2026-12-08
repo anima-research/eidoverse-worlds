@@ -3,6 +3,7 @@ import { report, CONFIG, bus } from '../base.js';
 import { serverNow } from '../serverclock.js';
 import { registerFoliage } from '../vegetation/foliage.js';
 import { state } from '../state.js';
+import { shadowMaskBase } from './layers.js';
 import { effectiveSky } from '../../../shared/forecast.js';
 import { mulberry32 } from '../../../shared/rand.js';
 import { settings } from '../settings.js';
@@ -221,7 +222,7 @@ export function prepareMaterial(mat, receiver = null) {
     || (mat.roughness !== undefined && mat.metalness !== undefined);
   if (!mat.userData.envWrapped) { wrapMaterial(mat, receiver, pbr); mat.userData.envWrapped = true; }
   if (!mat.userData.shadowFade) {
-    const mask = mat.maskShadowNode ?? mat.maskNode;   // maskShadowNode wins over maskNode in three's depth pass
+    const mask = shadowMaskBase(mat.maskShadowNode) ?? mat.maskNode;   // maskShadowNode wins over maskNode in three's depth pass; never wrap lightrig's alpha cut (it is rebuilt per material)
     mat.maskShadowNode = mask ? FADE_MASK.and(bool(mask)) : FADE_MASK;
     mat.userData.shadowFade = true;
   }

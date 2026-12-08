@@ -5,6 +5,7 @@ import { leanPointShadow } from './pointshadow.js';
 import { settings, SETTINGS } from '../settings.js';
 import { initShadowCache, armShadowCache, isCached, cacheRow, cacheState } from './shadowcache.js';
 import { emitterGlow, casterPass, casterDebug, stepFades, releaseCaster, RENDER_LAYER_BODY } from './casters.js';
+import { shadowCuts } from './layers.js';
 // Godot's Light3D.shadow_caster_mask for every point slot: a body that wears no lamp casts from the sun and spots only
 // (an animated body re-dirties all six cube faces every frame; lead 12-07). The mask is read by POINT lamps only: the
 // lean point node honours it (pointshadow.js) and the shadow cache reads it for point lights alone, so the two agree; the
@@ -250,7 +251,7 @@ renderer.shadowMap.enabled = true;
 // 0.1, as Godot casts a glTF BLEND material (imported as alpha with a depth pre-pass, whose shadow pass discards under 0.1):
 // three's depth pass discards on alphaTest only, so it would stamp the whole quad. Decided again whenever the material's
 // version moves (three keys its own shadow-node cache on it), so a map or transparency set later is seen.
-const _sideFollows = new WeakSet(), _cut = new WeakMap(), _ours = new WeakMap(), _shadowNodes = renderer._getShadowNodes?.bind(renderer);   // _ours: each cut we made → the mask under it
+const _sideFollows = new WeakSet(), _cut = new WeakMap(), _ours = shadowCuts, _shadowNodes = renderer._getShadowNodes?.bind(renderer);   // _ours: each cut we made → the mask under it
 const blendedCut = (m) => m.transparent && m.map?.isTexture && !(m.alphaTest > 0) && !m.alphaHash && !m.alphaTestNode;
 if (_shadowNodes) renderer._getShadowNodes = (m) => {
   if (m.shadowSide === null || _sideFollows.has(m)) { _sideFollows.add(m); m.shadowSide = m.side; }
