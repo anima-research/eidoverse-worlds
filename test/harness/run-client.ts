@@ -43,7 +43,6 @@ const SLOW: Record<string, string> = {
   "look-test.ts": "a real server and agent",
   "object-lod-test.ts": "decimates real models",
   "seat-lifecycle-test.ts": "a real server, seat by seat",
-  "support-lifecycle-test.ts": "a real server, support by support",
 };
 
 // a bun:test file: an import at a line's start that takes test, it or describe from bun:test (any alias), or the namespace

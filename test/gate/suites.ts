@@ -343,6 +343,7 @@ export const SUITES: [string, string, number][] = [ // name, file, tail lines to
   ["headless-core", "mcpl/headless-core-test.ts", 0.3], // the agent's stand-in core exports each shared name as core.js does: a function where it is a function
   ["effective", "mcpl/effective-test.ts", 0.5],   // the same seen from a seated body (occupant size, seat correction)
   ["stretched-support", "mcpl/stretched-support-test.ts", 1], // a stretched thing's support (box, heightfield, triangles, lying down) holds a body where it's drawn
+  ["uneven-support", "client/uneven-support-test.ts", 1], // #84 end to end: /geom's topGrid for a mesh built in the test (a fold refused, a dome scaled into the floor class), a real agent's support fitted from it at yaw and scale through its grid fallback (its mesh read off), read where a body would ask, a stretch past certification abstaining
   ["stretched-places", "mcpl/stretched-places-test.ts", 1], // a named place on a stretched thing is stretched with it; a region's floor slack stays 0.1 m
   ["door-body", "mcpl/door-body-test.ts", 1], // the door's own body state on a bare agent: a tracks loop, a reach held to several bodies, a walk across a rejoin
   ["body-state", "mcpl/body-state-test.ts", 1], // body_state geometry on an owned sequencer: FK round trip, contacts, kneel, seated geometry withheld, a swimmer's stroke, body size end to end
@@ -566,8 +567,8 @@ export function localImports(f: string, seen = new Set<string>()): Set<string> {
 /** The shell's environment as a suite inherits it: a live server's address or credential exported there is dropped, so a
  *  suite that starts its own server unless WORLD_URL names one (knockdown) never reaches a live door from the gate (G4-103).
  *  These are the names the gate's code reads for one: the suites', JOIN_KEY (the door key an owned world otherwise takes
- *  from the shell: probe-harness ownedWorld, boot-check; review #375 27), and URL and TOKEN, which support-lifecycle-test
- *  joins with (ungated, but client-tools' --import-only runs it: Rookery #375). */
+ *  from the shell: probe-harness ownedWorld, boot-check; review #375 27), and URL and TOKEN, an operator check's live
+ *  target (tools/operator/smoke.ts; Rookery #375). */
 export const LIVE_TARGET = ["WORLD_URL", "JOIN_TOKEN", "WORLD_TOKEN", "WORLD", "PORT", "JOIN_KEY", "URL", "TOKEN"];
 export const inheritedEnv = (env: Record<string, string | undefined>): Record<string, string> =>
   Object.fromEntries(Object.entries(env).filter(([k, v]) => v !== undefined && !LIVE_TARGET.includes(k.toUpperCase()))) as Record<string, string>;
