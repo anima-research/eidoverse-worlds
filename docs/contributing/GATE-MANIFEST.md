@@ -502,6 +502,7 @@ doesn't pay for its time (nissa, 2026-12-02).
 | headless-core | main | `test/mcpl/headless-core-test.ts` | bun | ? | 300 s |
 | effective | main | `test/mcpl/effective-test.ts` | bun | ? | 300 s |
 | stretched-support | main | `test/mcpl/stretched-support-test.ts` | bun | ? | 300 s |
+| uneven-support | main | `test/client/uneven-support-test.ts` | bun | ? | 300 s |
 | stretched-places | main | `test/mcpl/stretched-places-test.ts` | bun | ? | 300 s |
 | door-body | main | `test/mcpl/door-body-test.ts` | bun | ? | 300 s |
 | body-state | main | `test/mcpl/body-state-test.ts` | bun | 8 s | 180 s |

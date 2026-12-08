@@ -15,7 +15,8 @@ const check = (name: string, ok: unknown, detail?: unknown) => S.check(name, ok,
 const L = "../../client/lib/";
 const sent: any[] = [], hints: string[] = [], reports: any[] = [];
 let reg: any = {};
-mock.module(L + "base.js", () => ({ bus: { on() {}, emit() {} }, report: (...a: any[]) => reports.push(a), CONFIG: { world: "w" } }));
+const busOn = new Map<string, Set<() => void>>();
+mock.module(L + "base.js", () => ({ bus: { on(e: string, f: () => void) { (busOn.get(e) ?? busOn.set(e, new Set()).get(e)!).add(f); return () => busOn.get(e)!.delete(f); }, emit(e: string) { for (const f of busOn.get(e) ?? []) f(); } }, report: (...a: any[]) => reports.push(a), CONFIG: { world: "w" } }));
 mock.module(L + "world.js", () => ({ currentTerrainArgs: () => null, terrainEditBase: () => null, noteTerrainSent: (x: any) => x }));
 mock.module(L + "defs.js", () => ({ defsRegistry: async () => reg }));
 // a write as the server orders it: the log entry (the echo) reaches the writer before the reply, so an accepted grass write is
@@ -101,6 +102,37 @@ for (const drop of ["grassHeight", "grassDensity"]) {
   const b = await mount(PAL); sent.length = 0;
   ([...b.querySelectorAll("button")].find((x) => /grow/.test(x.textContent ?? "")) as any)?.click(); await settle();
   check("control: grow with a planting sends set @world grass", sent.length === 1 && sent[0].verb === "set" && sent[0].args.component === "grass", JSON.stringify(sent));
+  b.remove();
+}
+// the "world:" line says what the world has, above the composer's dials, and follows the log
+{
+  const pal = { ...PAL, plantings: { ...PAL.plantings, tufts: { args: { species: "galleta_dry" } } } };
+  world.st = { entities: {} };
+  const b = await mount(pal);
+  const line = () => b.querySelector(".ground-now .state-world")?.textContent ?? "";
+  const change = (grass: any) => { world.st = { ...world.st, grass }; for (const f of worldCbs) f(); return line(); };
+  check("GN1 an empty world: \"world: no grass\"", /^world: no grass$/.test(line()), line());
+  const tufts = change({ species: "galleta_dry", width: 40, depth: 40, center: [0, 0], height: 0.42, density: 0.5 });
+  check("GN2 a planting reads by the palette's name for its species, with its numbers", /^world: tufts \(galleta_dry\) · density 0\.5 · height 0\.42$/.test(tufts), tufts);
+  const meadow = change({ species: "grass", width: 40, depth: 40, center: [0, 0], height: 0.6, density: 0.8 });
+  check("GN3 the line follows a new planting", /^world: grass · density 0\.8 · height 0\.6$/.test(meadow), meadow);
+  let n = 0; const mo = new MutationObserver((l) => { n += l.length; }); mo.observe(b, { childList: true, characterData: true, subtree: true });
+  for (const f of worldCbs) f();
+  await settle(); mo.disconnect();
+  check("GN4 a change to the log that leaves the grass alone leaves the line untouched (no DOM mutation: in VR the panel re-rasterises on each)", n === 0, `${n} mutations`);
+  const you = () => { const y = b.querySelector(".ground-now .state-you") as HTMLElement | null; return y && !y.hidden ? y.textContent ?? "" : null; };
+  Object.assign(draw, { quality: "full", shed: 1, eff: 1 }); for (const f of busOn.get("grass-budget") ?? []) f();
+  const full = you();
+  Object.assign(draw, { quality: "low", shed: 1, eff: 0.5, applied: { field: true, status: "applied", strokes: [] } }); for (const f of busOn.get("grass-budget") ?? []) f();
+  const low = you();
+  Object.assign(draw, { quality: "off", eff: 0 }); for (const f of busOn.get("grass-budget") ?? []) f();
+  const off = you();
+  check("GN5 as the grass budget changes, \"you:\" is absent while this client draws all the world has, names your grass⚙ when it caps it, and says when it draws none",
+    full === null && /^you: drawing ×0\.5 of it \(your grass⚙ low\)$/.test(low ?? "") && /^you: no grass drawn/.test(off ?? ""), JSON.stringify({ full, low, off }));
+  const mown = change(null);
+  check("GN6 a mow (grass null) reads \"world: no grass\", and \"you:\" goes", /^world: no grass$/.test(mown) && you() === null, JSON.stringify({ mown, you: you() }));
+  Object.assign(draw, { quality: "high", shed: 0, eff: 1, applied: { field: false, status: "no-field", strokes: [] } });
+  world.st = { entities: {} };
   b.remove();
 }
 // G2-023: the grass pickers follow the world's planting. They recommit at once while the world grows a planting the
