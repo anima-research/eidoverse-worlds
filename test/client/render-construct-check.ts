@@ -1,0 +1,179 @@
+// render-construct-check — the construct (a world with no sky on the default ground), drawn by the real client in headless
+// Chromium (WebGL 2 off Windows, as render-real; split from it 12-08 to keep each under its budget):
+//   GF  a floor laid flush on the default ground is drawn whole (the ground yields in depth)
+//   CL  a sky removed from a world on the default ground leaves no sky: the scene at rest
+//   EN  the construct's environment: its gradient with no sky, black under a sky that writes none
+//   WA  the construct under water: its stars hidden, its ground wearing the water's fog
+//   bun test/client/render-construct-check.ts   (SHOT_DIR=<dir> keeps the frames)
+import fs from "node:fs";
+import path from "node:path";
+import { PNG } from "pngjs";
+import { scratchBench, mkCheck } from "../harness/harness.ts";
+import { until, WAIT_SCALE } from "../gate/wait.ts";
+import { beyondGpuNoise } from "../harness/gpu-noise.ts";
+import { pixelVerdict, liveVerdict, unseen, type Seen, type Verdict } from "./render-real-verdict.ts";
+
+process.env.TRUST_NAMES = "1";
+const WORLD = "render-construct", OWNER = "owner";
+const WINDOWS = process.platform === "win32";
+const bench = await scratchBench("render-construct", { worlds: [WORLD], owner: OWNER });
+const { cdp, evalJson, BASE } = bench;
+const { check, tally } = mkCheck();
+const js = (body: string) => evalJson(`(async () => { ${body} })()`);
+let gpuNote = "";
+
+const shot = (dataUrl: string, name: string) => {
+  const png = Buffer.from(dataUrl.replace(/^data:image\/png;base64,/, ""), "base64");
+  if (process.env.SHOT_DIR) fs.writeFileSync(`${process.env.SHOT_DIR}/${name}.png`, png);
+  return PNG.sync.read(png);
+};
+/** the mean colour of a 7×7 patch at (x, y) */
+const patch = (img: PNG, x: number, y: number) => {
+  const t = [0, 0, 0]; let n = 0;
+  for (let dy = -3; dy <= 3; dy++) for (let dx = -3; dx <= 3; dx++) {
+    const px = Math.round(x) + dx, py = Math.round(y) + dy; if (px < 0 || py < 0 || px >= img.width || py >= img.height) continue;
+    const i = (img.width * py + px) << 2; for (let c = 0; c < 3; c++) t[c] += img.data[i + c]; n++;
+  }
+  return t.map((v) => Math.round(v / Math.max(1, n)));
+};
+const lum = (c: number[]) => 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
+/** which marker a colour is, by its dominant channels (the output transform lifts a pure green to about [148, 228, 89]) */
+/** a row with a verdict: "n/a" passes under its own name, never the row's, and leaves an OPTIONAL line for the gate's tally */
+const row = (id: string, title: string, v: Verdict, why: string | null, detail: string) => {
+  if (v !== "n/a") return check(`${id} ${title}`, v === "pass", detail);
+  check(`${id} could not be checked here, because ${why}. This is not a pass.`, true, `${title} ${detail}`);
+  console.log(`OPTIONAL render-real-${id}: not checked, because ${why}: ${detail.slice(0, 300)}`);
+};
+const is = (c: number[], hue: "red" | "green") => hue === "red" ? c[0] > c[1] + 100 && c[0] > c[2] + 100 : c[1] > c[0] + 50 && c[1] > c[2] + 50;
+
+try {
+  await cdp.send("Page.addScriptToEvaluateOnNewDocument", { source: `(() => {
+    // "keep full detail": this page draws on SwiftShader, slow enough that the governor sheds its rungs in ~20 s (render-real's reason)
+    try { localStorage.setItem('ew-settings', JSON.stringify({ v: 1, set: { 'quality.fullDetail': true } })); } catch {}
+    const g = globalThis; g.__errs = []; addEventListener('error', (e) => g.__errs.push('error: ' + e.message));
+    addEventListener('unhandledrejection', (e) => g.__errs.push('rejection: ' + (e.reason?.message ?? e.reason)));
+    const n = g.__made = { gl: 0, gpu: 0 };
+    const wrap = (proto, name, key) => { const f = proto && proto[name]; if (f) proto[name] = function (...a) { n[key]++; return f.apply(this, a); }; };
+    wrap(g.WebGL2RenderingContext && WebGL2RenderingContext.prototype, 'linkProgram', 'gl');
+    if (g.GPUDevice) { wrap(GPUDevice.prototype, 'createRenderPipeline', 'gpu'); wrap(GPUDevice.prototype, 'createRenderPipelineAsync', 'gpu'); }
+    g.__frames = 0; const tick = () => { g.__frames++; requestAnimationFrame(tick); }; requestAnimationFrame(tick);
+  })();` });
+  await cdp.send("Emulation.setDeviceMetricsOverride", { width: 480, height: 270, deviceScaleFactor: 1, mobile: false });   // SwiftShader draws every pixel on the CPU
+  const backend = WINDOWS ? "" : "&webgl=1";   // as water-cross: Windows runners get no forced WebGL 2 context
+  await cdp.send("Page.navigate", { url: `${BASE}/?world=${WORLD}&name=${OWNER}${backend}` });
+  await until("The test page has joined the test world.", () => js("return (await import('/lib/net.js')).replicaActive() && (await import('/lib/state.js')).state.hydrated;").catch(() => false), { ms: 60000 });
+  await until("The client has finished loading the world.", () => js("return (await import('/lib/boot.js')).bootDone();").catch(() => false), { ms: 90000 });
+  const noon = await js(`return await (await import('/lib/net.js')).sendRequest('set', { id: '@world', component: 'sky', value: { hours: 12, rate: 0, weather: 'clear' }, merge: true });`);
+  check("(setup) The test world's sky is set to a clear noon.", noon?.ok, JSON.stringify(noon));
+  // the world boots with no sky (the construct), so noon is a whole sky build; it owns what enters the scene while it builds
+  await until("The noon sky has been built.", () => js("const k = await import('/lib/sky/sky.js'); return !!k.skyImpl() && !k.skyBusy();").catch(() => false), { ms: 120000 });
+  // N real frames, then until nothing new has been made for 30 more (a program links when a draw first needs it), with the
+  // warm queue, the work lanes and the sky idle: warm work waits on downloads, so it can start well after a quiet stretch
+  const FRAME_MS = Math.round(10000 * WAIT_SCALE);
+  // after a section's first shot has compiled what it draws, a few frames and a short quiet stretch are enough
+  const settle = async (what: string, min: number, quiet = 30) => {
+    await js(`const g = globalThis, [w, l, k] = await Promise.all([import('/lib/render/warmqueue.js'), import('/lib/render/loadwork.js'), import('/lib/sky/sky.js')]);
+      g.__busy = () => { const s = w.warmStats(); return s.pending > 0 || s.running || l.laneBusy() || k.skyBusy(); };
+      g.__s = { f0: g.__frames, last: g.__made.gl + g.__made.gpu, quiet: g.__frames }; return true;`);
+    for (;;) {
+      const r = await js(`const g = globalThis, s = g.__s, made = () => g.__made.gl + g.__made.gpu;
+        for (let i = 0; i < 10; i++) {
+          await Promise.race([new Promise((r) => requestAnimationFrame(r)), new Promise((_, no) => setTimeout(() => no(new Error('the page drew no frame for ${FRAME_MS / 1000} seconds.')), ${FRAME_MS}))]);
+          if (made() !== s.last || g.__busy()) { s.last = made(); s.quiet = g.__frames; } }
+        const n = g.__frames - s.f0; return n > 3000 ? 'the page was still compiling shaders or warming up after 3000 frames.' : n >= ${min} && g.__frames - s.quiet >= ${quiet} ? n : null;`).catch((e) => String((e as Error)?.message ?? e));
+      if (typeof r === "string") throw new Error(`Waiting for ${what} to settle: ${r}`);
+      if (r !== null) return r;
+    }
+  };
+  const fallback = () => js(`const be = (await import('/lib/core.js')).renderer.backend; return be.isWebGLBackend ? null : (be.device?.adapterInfo?.isFallbackAdapter ?? be.adapter?.info?.isFallbackAdapter ?? be.adapter?.isFallbackAdapter ?? null);`).catch(() => null);
+
+  const fb = await fallback();
+
+  // ---- GF: a red floor laid flush on the default ground (the same height, another mesh), 6 m to my other side, seen
+  // from 3 m up and 7 m back. Two coplanar meshes fight for every pixel unless one yields: the ground does ----
+  const gf = await js(`const { THREE, scene, renderer, camera, ground } = await import('/lib/core.js'), c = await import('/lib/player/controller.js'), { captureFrom } = await import('/lib/render/capture.js');
+    const S = c.myState.pos.clone().add(new THREE.Vector3(-8, 0, 0)); S.y = ground.position.y;
+    const floor = new THREE.Mesh(new THREE.PlaneGeometry(6, 6).rotateX(-Math.PI / 2), new THREE.MeshBasicNodeMaterial({ color: 0xff0000, fog: false }));
+    floor.position.copy(S); scene.add(floor); globalThis.__gf = floor;
+    for (let i = 0; i < 3; i++) await new Promise((r) => requestAnimationFrame(r));
+    let url = null, error = null; try { url = captureFrom(S.clone().add(new THREE.Vector3(0, 3, 7)), S); } catch (e) { error = e.message; }
+    const W = renderer.domElement.width, H = renderer.domElement.height, at = [];
+    for (let i = -2; i <= 2; i++) for (let j = -2; j <= 2; j++) { const p = S.clone().add(new THREE.Vector3(i, 0, j)).project(camera); at.push([(p.x + 1) / 2 * W, (1 - p.y) / 2 * H]); }
+    scene.remove(floor); return { url, error, at, gone: !!(globalThis.__gpuLost?.fired || renderer._isDeviceLost), groundVisible: ground.visible };`);
+  { const img = gf.url ? shot(gf.url, "gf-flush") : null, cols = img ? gf.at.map(([x, y]: number[]) => patch(img, x, y)) : [], sGf: Seen = { windows: WINDOWS, gpuGone: gf.gone, fallback: fb, ref: cols[12] ?? null };
+    row("GF1", "A floor laid flush on the default ground is drawn whole: all 25 spots across it are the floor's red, with no ground showing through.",
+      pixelVerdict(gf.groundVisible && cols.length === 25 && cols.every((c: number[]) => is(c, "red")), sGf), unseen(sGf), JSON.stringify({ error: gf.error, groundVisible: gf.groundVisible, cols })); }
+
+  // ---- CL: this world has no terrain, so with its sky removed it is the construct: no sky is drawn, and the scene stands
+  // at rest (core.js REST) as it does before any sky, under the construct's own stars (sky/construct.js), which are never
+  // shown under a sky ----
+  const rest = () => js(`const { scene, sun, hemi, REST } = await import('/lib/core.js'), sky = await import('/lib/sky/sky.js'), con = await import('/lib/sky/construct.js');
+    return { dark: REST.dark.toString(16).padStart(6, '0'), haze: REST.haze.toString(16).padStart(6, '0'), stars: con.constructSkyShown(), envNow: await (await import('/lib/sky/sky_baked.js')).environmentProbe(), want: REST.env, env: scene.environment?.name ?? null, exposure: (await import('/lib/core.js')).renderer.toneMappingExposure, bg: scene.background?.isColor ? scene.background.getHexString() : null, fog: scene.fog.color.getHexString(),
+      sun: sun.intensity, hemi: hemi.intensity, wantSun: REST.sun[1], wantHemi: REST.hemi[2], impl: sky.skyImpl(), logged: !!sky.loggedSky() };`);
+  const drawn = await rest();
+  const gone2 = await js(`return await (await import('/lib/net.js')).sendRequest('delete', { id: '@world', component: 'sky' });`);
+  await until("The world's sky is taken down after it is removed.", async () => (await rest()).impl === null, { ms: 60000 }).catch(() => null);
+  const after = await rest();
+  check("CL1 A sky removed from a world on the default ground leaves no sky drawn: the scene's dark behind, its haze in the fog, the two plain lights; the construct's stars are shown then, and were not under the sky; the environment is still the one persistent texture and the exposure is 1.",
+    gone2?.ok && drawn.logged && drawn.impl !== null && after.impl === null && !after.logged && after.bg === after.dark && after.fog === after.haze && drawn.stars === false && after.stars === true && after.env === 'sky_baked_env' && after.exposure === 1 && after.sun === after.wantSun && after.hemi === after.wantHemi, JSON.stringify({ drawn, after, gone2: gone2?.ok ?? gone2 }));
+
+  // ---- EN: the construct's environment. With no sky, ambient light and reflections come from a dim gradient painted into
+  // the one environment texture (core.js REST.env); read back the way a material reads it: looking up, level, and down.
+  // And it leaves with the construct: a sky that never writes the environment (the basic sky here) starts from black, as
+  // it does on a fresh join, not from what the world looked like before ----
+  const near3 = (a: number[], b: number[]) => a.every((v, i) => Math.abs(v - b[i]) <= 0.012 + 0.2 * b[i]);
+  check("EN1 With no sky the environment is the construct's gradient: overhead, horizon and underfoot each read as core.js REST.env says.",
+    Array.isArray(after.envNow) && near3(after.envNow[0], after.want.top) && near3(after.envNow[1], after.want.horizon) && near3(after.envNow[2], after.want.bottom), JSON.stringify({ read: after.envNow, want: after.want }));
+  const basic = await js(`return await (await import('/lib/net.js')).sendRequest('sky', { hours: 12, rate: 0, clouds: 'clear', system: 'skymesh' });`);
+  await until("The basic sky is drawn.", async () => (await rest()).impl === "skymesh", { ms: 60000 }).catch(() => null);
+  const underBasic = await rest();
+  check("EN2 A sky that does not write the environment, drawn after the construct, has a black environment: the construct's gradient is not left behind.",
+    basic?.ok && underBasic.impl === "skymesh" && Array.isArray(underBasic.envNow) && underBasic.envNow.every((c: number[]) => Math.max(...c) <= 0.004), JSON.stringify({ impl: underBasic.impl, read: underBasic.envNow }));
+  await js(`return await (await import('/lib/net.js')).sendRequest('delete', { id: '@world', component: 'sky' });`);
+  await until("The basic sky is taken down.", async () => (await rest()).impl === null, { ms: 60000 }).catch(() => null);
+  const base0 = await rest();
+
+  // ---- WA: the construct under water. Deep level water over the default ground, the body on the floor, so the eye is
+  // under the surface. The construct's dome is hidden with the rest of the sky there (it would draw stars where water is),
+  // and what brings it back is the water going AND no sky being up. The ground wears the water's fog over its own haze. ----
+  const req = (verb: string, args: unknown) => js(`return await (await import('/lib/net.js')).sendRequest(${JSON.stringify(verb)}, ${JSON.stringify(args)});`);
+  // the floor 4 m ahead, seen from 1.5 m over it, and what stands behind it; first dry (the ground's own ink), then through the water
+  const view = (name: string) => js(`const { THREE, renderer, camera, ground } = await import('/lib/core.js'), c = await import('/lib/player/controller.js'), { captureFrom } = await import('/lib/render/capture.js');
+    const E = c.myState.pos.clone().add(new THREE.Vector3(6, 0, 0)); E.y = ground.position.y + 1.5; const near = E.clone().add(new THREE.Vector3(0, -1.5, -4));   // 6 m to my side: my own body is not in the frame
+    let url = null, error = null; try { url = captureFrom(E, E.clone().add(new THREE.Vector3(0, -0.6, -4))); } catch (e) { error = e.message; }
+    const W = renderer.domElement.width, H = renderer.domElement.height, px = (v) => { const p = v.clone().project(camera); return [(p.x + 1) / 2 * W, (1 - p.y) / 2 * H]; };
+    return { url, error, floor: px(near), behind: px(E.clone().add(new THREE.Vector3(0, 1.2, -4))), gone: !!(globalThis.__gpuLost?.fired || renderer._isDeviceLost) };`)
+    .then((r: any) => { const img = r.url ? shot(r.url, name) : null; return { ...r, url: undefined, floorC: img ? patch(img, r.floor[0], r.floor[1]) : null, behindC: img ? patch(img, r.behind[0], r.behind[1]) : null }; });
+  const dry0 = await view("wa-dry");
+  const wet = await req("set", { id: "@world", component: "water", value: { level: 30, color: 0x2a7f9f, opacity: 0.6 } });
+  await until("The eye is under the water.", async () => (await js(`return (await import('/lib/realize/watervolumes.js')).waterDebug().background;`)) === true, { ms: 30000 }).catch(() => null);
+  await settle("the water", 30);
+  const under = await rest();
+  const wa = await view("wa-under");
+  const sWa: Seen = { windows: WINDOWS, gpuGone: wa.gone || dry0.gone, fallback: fb, ref: wa.behindC };
+  const far = (a: number[] | null, b: number[] | null) => (a && b ? Math.max(...a.map((v, i) => Math.abs(v - b[i]))) : NaN);
+  // the row can only speak where the dry ink and the deep water are different colours to begin with
+  check("(setup) WA2 The dry ground and the deep water behind it are different colours.", far(dry0.floorC, wa.behindC) > 12, JSON.stringify({ dry: dry0.floorC, water: wa.behindC }));
+  row("WA2", "Under water, the default ground 4 m off has left its dry ink for the colour of the water behind it: it wears the water's fog.",
+    pixelVerdict(far(wa.floorC, dry0.floorC) > 30 && far(wa.floorC, wa.behindC) < far(dry0.floorC, wa.behindC) - 30, sWa), unseen(sWa), JSON.stringify({ dry: dry0.floorC, floor: wa.floorC, behind: wa.behindC, error: wa.error }));
+  const skyUp = await req("sky", { hours: 12, rate: 0, clouds: "clear" });
+  await until("A sky is drawn again.", async () => (await rest()).impl !== null, { ms: 90000 }).catch(() => null);
+  const dry = await req("delete", { id: "@world", component: "water" });
+  await until("The water is gone.", async () => (await js(`return (await import('/lib/realize/watervolumes.js')).waterDebug().background;`)) !== true, { ms: 30000 }).catch(() => null);
+  await settle("the water gone", 30);
+  const dryUnderSky = await rest();
+  const noSky = await req("delete", { id: "@world", component: "sky" });
+  await until("The sky is taken down.", async () => (await rest()).impl === null, { ms: 60000 }).catch(() => null);
+  const dryNoSky = await rest();
+  check("WA1 The construct's stars are hidden while the eye is under water; with the water gone they stay hidden under a sky that was authored meanwhile, and are back once that sky is removed.",
+    wet?.ok && skyUp?.ok && dry?.ok && noSky?.ok && base0.stars === true && under.stars === false && dryUnderSky.stars === false && dryUnderSky.impl !== null && dryNoSky.stars === true,
+    JSON.stringify({ under: under.stars, dryUnderSky: [dryUnderSky.stars, dryUnderSky.impl], dryNoSky: dryNoSky.stars, wet: wet?.ok ?? wet, dry: dry?.ok ?? dry }));
+
+  const { real, gpuGone: gone, dropped, note } = await beyondGpuNoise(await evalJson(`window.__errs`), evalJson); gpuNote = note;
+  check("RR The page reported no errors.", real.length === 0, JSON.stringify({ gpuGone: gone, dropped, real: real.slice(0, 4) }));
+} catch (e) {
+  check("The render-construct test ran all the way to the end.", false, String((e as Error)?.stack ?? e).slice(0, 900));
+}
+console.log(`[render-construct-check] ${tally.passed} passed, ${tally.failed} failed${gpuNote}${tally.note()}`);
+await bench.cleanup(tally.failed ? 1 : 0);
+process.exit(tally.failed ? 1 : 0);
