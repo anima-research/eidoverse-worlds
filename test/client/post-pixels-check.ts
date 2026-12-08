@@ -173,6 +173,21 @@ try {
   console.log(`  · ${JSON.stringify(scr)}`);
   check("PX9 over the lit sphere, Screen glow brightens it, and less than additive does (Godot's Screen, pre-curve, white 1 under ACES)", !!scr && scr.screen > scr.plain + 1 && scr.additive > scr.screen + 1, JSON.stringify(scr));
 
+  // PX10: Screen never darkens (we differ from Godot here: its c + g − c·g/white pulls an exposed colour above white DOWN
+  // toward white, so a white-hot core under a full glow turned lavender-grey, 12-08): an emitter at 8× white under
+  // glowIntensity 1, Screen, is at least as bright at its core as with no glow, on every channel
+  const core = await js(`const p = globalThis.__pp, T = p.THREE;
+    const m = new T.Mesh(new T.SphereGeometry(0.6, 32, 16), new T.MeshStandardNodeMaterial({ color: 0x000000, emissive: 0xffd9a0, emissiveIntensity: 8 }));
+    m.position.set(1.6, 0, 0); p.S.add(m); await p.renderer.compileAsync(p.S, p.cam);
+    const [cx, cy] = p.proj(m), W = p.W;
+    const rgb = (px) => { const out = [0, 0, 0]; let n = 0; for (let y = Math.round(cy) - 2; y <= Math.round(cy) + 2; y++) for (let x = Math.round(cx) - 2; x <= Math.round(cx) + 2; x++) { const i = (y * W + x) * 4; for (let c = 0; c < 3; c++) out[c] += px[i + c]; n++; } return out.map((v) => Math.round(v / n)); };
+    globalThis.__setB(0); const a = await p.settle(p.plainFrame);
+    globalThis.__want.mode = 'screen'; globalThis.__setB(1); const b = await p.settle(p.postFrame);
+    p.S.remove(m); globalThis.__want.mode = 'additive'; globalThis.__setB(0); await p.postFrame();
+    return a && b ? { plain: rgb(a), screen: rgb(b) } : null;`);
+  console.log(`  · ${JSON.stringify(core)}`);
+  check("PX10 Screen never darkens: an emitter at 8× white under glowIntensity 1, Screen, is at least as bright at its core as with no glow, every channel (Godot's formula greys it: we differ)", !!core && core.screen.every((v: number, i: number) => v >= core.plain[i] - 1), JSON.stringify(core));
+
   const real = errors.filter((e) => !/popErrorScope|sky finish/.test(e));
   check("PX5 no page errors", real.length === 0, JSON.stringify(real.slice(0, 4)));
 } catch (e) { check("the run threw", false, String((e as any)?.stack ?? e)); }

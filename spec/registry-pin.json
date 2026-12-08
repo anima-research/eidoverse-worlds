@@ -1790,7 +1790,7 @@
    "glowIntensity": "how bright the glow is, 0..8 (Godot glow_intensity, latest default 0.3). The levels it gathers are Godot latest's fixed weights (levels 2, 3, 4 at 0.8, 0.4, 0.1)",
    "glowStrength": "0..2, multiplied in at every level of the blur (Godot glow_strength): above 1 the wider levels count for more, so the glow reaches further",
    "glowBloom": "0..1: a share of everything, however dark, that glows as well (Godot glow_bloom)",
-   "glowBlendMode": "how the glow is laid over the picture, before the tone curve (Godot glow_blend_mode): additive (added) | screen (brightens, never past the curve's white: Godot's latest default)",
+   "glowBlendMode": "how the glow is laid over the picture, before the tone curve (Godot glow_blend_mode): additive (added) | screen (brightens, never past the curve's white: Godot's latest default; unlike Godot's, it never darkens a colour already brighter than white)",
    "glowHdrThreshold": "the brightness, after exposure, where glow starts, 0..4 (Godot glow_hdr_threshold): the brightest channel is compared, not luminance",
    "glowHdrScale": "how far above the threshold glow reaches full strength, 0..4 (Godot glow_hdr_scale): feedback = smoothstep(threshold, threshold + scale, brightest channel)",
    "glowHdrLuminanceCap": "the most any channel can feed the glow, after exposure, 0..256 (Godot glow_hdr_luminance_cap): one tiny very bright highlight cannot light a halo many times its size. Godot's glow on three's BloomNode: the levels, threshold, scale, cap, bloom and blend are Godot's maths; the blur kernels are three's (wider gaussians per level than Godot's 9 taps), and Godot's firefly weighting is not done"

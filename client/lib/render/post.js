@@ -18,7 +18,8 @@
 //     they go through BloomNode's per-mip tint, divided by its own fixed factors. Reserved: the levels are fixed here.
 //   · intensity: BloomNode's strength. The viewer's percentage multiplies it.
 //   · blend: additive (colour + glow) or Screen, Godot's pre-tone-curve form normalised by the curve's white:
-//     colour + glow − colour × glow / white, the glow clamped to [0, white] (tonemap.js screenWhite).
+//     colour + glow − colour × glow / white, the glow clamped to [0, white] (tonemap.js screenWhite), and never below the
+//     colour (Godot's darkens a colour above white: we differ, see the composite).
 // What differs from Godot: three's blur kernels (6..22-tap gaussians per mip, not Godot's 9-tap per level), three thresholds
 // the full-colour half-res copy before blurring where Godot blurs first, and Godot's Karis firefly weighting is not done.
 //
@@ -96,9 +97,12 @@ function build(renderer, scene, camera, key) {
     const feedback = max(smoothstep(threshold, threshold.add(smoothWidth), max(c.r, max(c.g, c.b))), u.bloom);
     return vec4(min(c.mul(feedback), vec3(u.cap)), 1);
   });
-  // the composite, back in scene-linear units (÷ exposure): additive c + g/e; Screen (Godot's, exposed) c + gc/e − c·gc/white
+  // the composite, back in scene-linear units (÷ exposure): additive c + g/e; Screen (Godot's, exposed) c + gc/e − c·gc/white,
+  // never below c. WE DIFFER FROM GODOT HERE: its formula assumes the colour is at most white, so a colour above it is pulled
+  // DOWN toward white (an emitter's white-hot core under a full glow went lavender-grey, 12-08); Screen should only brighten
   const g = glow.rgb, gc = clamp(g, 0, u.white);
-  const blended = color.rgb.add(mix(g, gc, u.screen).div(u.exp)).sub(color.rgb.mul(gc).div(u.white).mul(u.screen));
+  const screened = max(color.rgb, color.rgb.add(gc.div(u.exp)).sub(color.rgb.mul(gc).div(u.white)));
+  const blended = mix(color.rgb.add(g.div(u.exp)), screened, u.screen);
   pipe.outputNode = vec4(blended, color.a);
   builds++;
   built = { pipe, scenePass, glow, u, scene, camera, key, frames: 0 };
