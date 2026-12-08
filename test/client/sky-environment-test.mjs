@@ -55,8 +55,8 @@ const renderer = {
   domElement: { width: 800, height: 600 },
   getRenderTarget: () => null, setRenderTarget() {}, renderAsync: async () => {}, compileAsync: async () => {}, render() {},
 };
-// core.js's rest (the construct's scene, what clearSky puts back): its numbers, and restScene as core.js writes them
-const REST = { hemi: [0xbfd4ff, 0x283024, 0.75], sun: [0xfff2e0, 2.2], fog: 0.018, env: { top: [0, 0, 0], horizon: [0, 0, 0], bottom: [0, 0, 0] } };
+// core.js's rest (the construct's scene, what clearSky puts back): its numbers, and restScene's lights, fog and exposure as core.js writes them
+const { REST } = await import('../../client/lib/render/rest.js');   // the real numbers, not a copy
 const coreSun = new THREE.DirectionalLight(), coreHemi = new THREE.HemisphereLight();
 mock.module(lib('core.js'), () => ({ THREE, scene, renderer, camera: new THREE.PerspectiveCamera(), sun: coreSun, hemi: coreHemi, REST,
   restScene() { scene.fog.density = REST.fog; coreHemi.intensity = REST.hemi[2]; coreSun.intensity = REST.sun[1]; renderer.toneMappingExposure = 1; } }));
