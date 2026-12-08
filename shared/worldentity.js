@@ -184,6 +184,10 @@ export function worldSchema(st, live = {}) {
   const envFields = ENV_NUMS.map(([k, label, min, softMax, step, def, unit]) => ({ t: 'num', k, label, value: typeof en[k] === 'number' ? en[k] : def, def,
     min, max: limitsOf('environment', k).max ?? softMax, softMax, step, dp: step < 0.01 ? 3 : 2, ...(unit ? { unit } : {}), ...ro }));
   envFields.splice(2, 0, { t: 'color', k: 'ambientLightColor', label: 'ambient colour', value: hexOfLin(en.ambientLightColor), ...ro });
+  // the tone curve first, as Godot's inspector lists it (Tonemap: mode, exposure, white); absent shows the absent curve
+  const TM = SPEC.environment.enums.tonemapMode, TM_ABSENT = 'aces';
+  envFields.unshift({ t: 'enum', k: 'tonemapMode', label: 'tone curve', value: TM.includes(en.tonemapMode) ? en.tonemapMode : TM_ABSENT, def: TM_ABSENT, options: TM.map((v) => ({ v, label: v })), ...ro,
+    hint: ro.hint ?? 'how the lit picture is brought to the screen: aces (every world\'s), agx keeps hue in bright light, neutral keeps authored colours, reinhard is soft, linear clips' });
   if (environment != null) envFields.push({ t: 'btn', k: 'remove', label: 'remove the environment', danger: true, hint: 'back to the look every world had (exposure 1, fog 0.018, all ambient the sky\'s)', ...ro });
   groups.push({ group: 'environment', label: 'Environment', fields: envFields });
 

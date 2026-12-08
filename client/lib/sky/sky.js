@@ -9,6 +9,7 @@ import { bakedDomeObject } from './sky_baked.js';
 import { BAKE_INTERCEPT, attachBakedDome, detachBakedDome, updateBakedDome, bakedActive, requestBake, holdLiveDomes, releaseLiveDomes, liveDomesHeld, takeHeldDomes,
   envTexture, adoptEnvironment, paintEnvironment, whenBakeReady, bakedRefreshing } from './sky_baked.js';
 import { beginWork } from '../render/loadwork.js';
+import { setTonemap } from '../render/tonemap.js';
 import { makeSwapChain, SHOWN_UNKNOWN } from './sky_swapchain.js';
 import { serializeBakes as serializeBakesWith, BAKE_GUARD, BAKE_AFTER, BAKE_HELD } from './sky_bakelock.js';
 import { showInterimSky, interimSkyObject, updateInterimSky, hideInterimSky, interimSkyShown } from './sky_interim.js';
@@ -78,6 +79,7 @@ function applyWorldEnvironment() {
   const e = env(), share = skyShare();
   if (scene.fog) scene.fog.density = e.fogDensity ?? REST.fog;
   renderer.toneMappingExposure = skyOwn.exposure * (e.tonemapExposure ?? 1);
+  setTonemap(renderer, e.tonemapMode);   // and its curve (render/tonemap.js): set together, so they change together
   // Godot's ambient: mix(colour × energy, the sky's ambient, share): the share scales the sky's hemisphere here and its
   // image light's diffuse (SKY_SHARE); the rest is this light, the same at every hour. × π: three's indirect diffuse is
   // irradiance × albedo/π, Godot's ambient × albedo

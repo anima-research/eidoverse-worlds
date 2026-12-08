@@ -1689,11 +1689,21 @@
  "environment": {
   "status": "trial",
   "fields": {
+   "tonemapMode": "string",
    "tonemapExposure": "number",
    "fogDensity": "number",
    "ambientLightColor": "vec3",
    "ambientLightEnergy": "number",
    "ambientLightSkyContribution": "number"
+  },
+  "enums": {
+   "tonemapMode": [
+    "linear",
+    "reinhard",
+    "aces",
+    "agx",
+    "neutral"
+   ]
   },
   "ranges": {
    "tonemapExposure": {
@@ -1718,6 +1728,7 @@
    }
   },
   "absentMeans": {
+   "tonemapMode": "aces: three's ACES Filmic, the curve every world had before the field (Godot's own default is linear)",
    "tonemapExposure": "1: the picture as the sky lights it",
    "fogDensity": "0.018: the fog every world had before the field",
    "ambientLightColor": "black (Godot's default): it adds nothing while the sky gives all the ambient",
@@ -1725,7 +1736,8 @@
    "ambientLightSkyContribution": "1: all the ambient light is the sky's, the look every world had"
   },
   "docs": {
-   "tonemapExposure": "× the picture's brightness before the tone curve (three's ACES filmic, which is not Godot's ACES: the same number need not give Godot's picture): 2 is one stop brighter, 0.5 one darker (Godot tonemap_exposure)",
+   "tonemapMode": "the tone curve, how the lit picture is brought into what a screen shows (Godot tonemap_mode, three's renderer.toneMapping): linear (exposure, then a clamp: bright colours clip) | reinhard (three's, color / (1 + color): Godot's Reinhard with an infinite white) | aces (three's ACES Filmic fit; Godot's ACES scales its input by 1.8 and divides by the curve at white, three's by 1 / 0.6, so the same scene is darker here) | agx (three's AgX, which keeps hue as colours brighten) | neutral (Khronos PBR Neutral: authored colours kept until highlights; not one of Godot's, Filament's PBRNeutral). Each is three's curve, not Godot's number for number. Godot's filmic (Hable) is not offered: three has none",
+   "tonemapExposure": "× the picture's brightness before the tone curve (tonemapMode: three's curves, which are not Godot's, so the same number need not give Godot's picture): 2 is one stop brighter, 0.5 one darker (Godot tonemap_exposure)",
    "fogDensity": "how thick the fog is, per metre: at depth d from the camera the share of the view lost to fog is 1 − exp(−(fogDensity × d)²) (three's FogExp2; Godot's exponential fog has no square). 0: no fog. Its colour follows the sky's hour (Godot fog_density)",
    "ambientLightColor": "the colour of the light that is not the sky's, a linear [r, g, b], each 0..1 (Godot ambient_light_color, which is an sRGB colour: convert a Godot value to linear first)",
    "ambientLightEnergy": "how bright that colour is, 0..16; not a physical unit; the same brightness as Godot's for the same number (Godot ambient_light_energy)",
@@ -1737,7 +1749,6 @@
   },
   "on": "world",
   "reservedFields": [
-   "tonemapMode",
    "tonemapWhite",
    "glowIntensity",
    "ssaoIntensity",

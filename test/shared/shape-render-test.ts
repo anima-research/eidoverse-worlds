@@ -337,10 +337,10 @@ await tryRow('SK', async () => {
 // ===================================================================== environment: the world's look (Godot's Environment), split from sky (12-07)
 await tryRow('EN', async () => {
   const K = COMPONENTS.environment;
-  const live = ['tonemapExposure', 'fogDensity', 'ambientLightColor', 'ambientLightEnergy', 'ambientLightSkyContribution'];
-  check('EN1 environment is on @world, its five live fields Godot\'s names camelCased, no defaults (absent = as before, so nothing is written into a stored value), each absence said',
+  const live = ['tonemapMode', 'tonemapExposure', 'fogDensity', 'ambientLightColor', 'ambientLightEnergy', 'ambientLightSkyContribution'];
+  check('EN1 environment is on @world, its six live fields Godot\'s names camelCased, no defaults (absent = as before, so nothing is written into a stored value), each absence said',
     K?.on === 'world' && keys(K.fields) === keys(Object.fromEntries(live.map((k) => [k, 1]))) && !K.defaults && live.every((k) => !!K.absentMeans?.[k] && !!K.docs?.[k]), [K?.on, K && Object.keys(K.fields), K?.defaults]);
-  check('EN1 …the slots glow, AO and the tone curve will use are reserved names (refused until a reader lands)', ['tonemapMode', 'glowIntensity', 'ssaoIntensity'].every((k) => K.reservedFields?.includes(k)), K.reservedFields);
+  check('EN1 …the slots AO and the tone curve\'s white will use are reserved names (refused until a reader lands); tonemapMode is no longer reserved', ['tonemapWhite', 'ssaoIntensity'].every((k) => K.reservedFields?.includes(k)) && !K.reservedFields?.includes('tonemapMode'), K.reservedFields);
   const W = scratchWorld('w2r-environment'); const e = () => W.state().entities['@world'].c.environment;
   const r1 = W.call('set', { id: '@world', component: 'environment', value: { tonemapExposure: 1.4, fogDensity: 0.03 } });
   check('EN2 a world with no sky takes an environment, stored exactly as sent (no defaults written in)', r1.ok && same(e(), { tonemapExposure: 1.4, fogDensity: 0.03 }) && W.state().entities['@world'].c.sky === undefined, [r1.refused, e()]);
@@ -350,7 +350,7 @@ await tryRow('EN', async () => {
   const bad = ([['exposure above 16', { tonemapExposure: 17 }, 'bounds'], ['fog below 0', { fogDensity: -0.1 }, 'bounds'], ['fog above 1', { fogDensity: 2 }, 'bounds'],
     ['colour above 1', { ambientLightColor: [1.2, 0, 0] }, 'bounds'], ['colour of two', { ambientLightColor: [0.1, 0.2] }, 'shape'], ['colour an int', { ambientLightColor: 0xff8800 }, 'shape'],
     ['energy above 16', { ambientLightEnergy: 17 }, 'bounds'], ['share above 1', { ambientLightSkyContribution: 1.5 }, 'bounds'], ['share a string', { ambientLightSkyContribution: '1' }, 'shape'],
-    ['a reserved name (glow)', { glowIntensity: 1 }, 'reserved'], ['an unknown name', { exposure: 1 }, 'schema']] as const)
+    ['a reserved name (the tone curve\'s white)', { tonemapWhite: 6 }, 'reserved'], ['an unknown name', { exposure: 1 }, 'schema']] as const)
     .map(([what, v, want]) => { const r = W.call('set', { id: '@world', component: 'environment', value: v }); return { what, want, got: code(r) }; });
   check('EN3 a bad value is refused at the door (bounds out of range, shape wrong type, reserved, unknown), and nothing stored', bad.every((b) => b.got === b.want) && JSON.stringify(e()) === before, bad.filter((b) => b.got !== b.want));
   const ws = W.call('set', { id: '@world', component: 'sky', value: { hours: 9, exposure: 1.2 } }), wf = W.call('set', { id: '@world', component: 'sky', value: { hours: 9, fog: 2 } }), wv = W.call('sky', { hours: 9, exposure: 1.2 });
@@ -368,6 +368,16 @@ await tryRow('EN', async () => {
     ow.ok && afterW.weather === 'rain' && !('exposure' in afterW) && !('fog' in afterW) && om.ok && afterM.ambient === 0.5 && afterM.clouds === 'stratus' && !('exposure' in afterM) && !('fog' in afterM), [ow.refused, afterW, om.refused, afterM]);
   check('EN6 the client reads it: sky.js applies the environment (exposure, fog density, the ambient mix), not sky.exposure or sky.fog',
     /e\.tonemapExposure \?\? 1/.test(read('client/lib/sky/sky.js')) && /e\.fogDensity \?\? (0\.018|REST\.fog)/.test(read('client/lib/sky/sky.js')) && !/a\.exposure|a\.fog\b/.test(read('client/lib/sky/sky.js')), '');
+  // tonemapMode (Godot's tonemap_mode; the lab's sky.tonemap re-homed, 12-08): one of five of three's curves, like any enum.
+  // filmic is Godot's Hable, which three has none of: refused until we write it. Absent stores nothing (absent = aces, today's)
+  const Wt = scratchWorld('w2r-environment-tonemap'); const et = () => Wt.state().entities['@world'].c.environment;
+  const okAll = ['linear', 'reinhard', 'aces', 'agx', 'neutral'].map((m) => { const r = Wt.call('set', { id: '@world', component: 'environment', value: { tonemapMode: m }, merge: true }); return r.ok && et()?.tonemapMode === m; });
+  const t1 = Wt.call('set', { id: '@world', component: 'environment', value: { tonemapMode: 'filmic' }, merge: true }), t2 = Wt.call('set', { id: '@world', component: 'environment', value: { tonemapMode: 3 }, merge: true });
+  const t3 = Wt.call('set', { id: '@world', component: 'environment', value: { tonemapExposure: 1.2 } });
+  check('EN7 tonemapMode: linear | reinhard | aces | agx | neutral stored as sent; filmic and a number refused (shape), naming the five; absent stores none and means aces',
+    okAll.every(Boolean) && code(t1) === 'shape' && /linear \| reinhard \| aces \| agx \| neutral/.test(t1.refused?.message ?? JSON.stringify(t1.refused)) && code(t2) === 'shape'
+      && t3.ok && !('tonemapMode' in (et() ?? {})) && JSON.stringify(K.enums?.tonemapMode) === '["linear","reinhard","aces","agx","neutral"]' && /^aces\b/.test(K.absentMeans?.tonemapMode ?? ''), [okAll, t1.refused, t2.refused, t3.refused, et()]);
+  check('EN7 …the client reads it beside the exposure (sky.js applyWorldEnvironment sets the curve through render/tonemap.js)', /setTonemap\(renderer, e\.tonemapMode\)/.test(read('client/lib/sky/sky.js')), '');
 });
 
 // ===================================================================== terrain: the sim's defaults, raster reserved, layer colours ints, water split out

@@ -204,6 +204,13 @@ console.log('\n3. the cards: their fields commit as door requests and read back 
   const lin = st().environment?.ambientLightColor;
   check('environment.ambientLightColor is a colour field: #808080 is stored as linear [0.216, 0.216, 0.216] and reads back as #808080', e1c.one.ok && Array.isArray(lin) && lin.every((c: number) => Math.abs(c - 0.2158605) < 1e-4) && readBack('environment.ambientLightColor') === 0x808080,
     JSON.stringify({ errors: e1c.errors, lin, back: readBack('environment.ambientLightColor') }));
+  // the tone curve (environment.tonemapMode): an enum row of the registry's five, absent shown as aces; a pick is one merge
+  const tmF = fieldAt(worldSchema(st(), { now: now() }), 'environment.tonemapMode');
+  const e1t = edit({ 'environment.tonemapMode': 'agx' }), e1x = edit({ 'environment.tonemapMode': 'filmic' });
+  check('environment.tonemapMode is an enum row (linear | reinhard | aces | agx | neutral, absent shown as aces); a pick is one merge, read back; filmic is refused before sending',
+    tmF?.t === 'enum' && canon(tmF.options?.map((o: any) => o.v)) === canon(['linear', 'reinhard', 'aces', 'agx', 'neutral']) && tmF.value === 'aces' && tmF.def === 'aces'
+      && e1t.one.ok && e1t.ops.length === 1 && e1t.ops[0].args.merge === true && st().environment?.tonemapMode === 'agx' && readBack('environment.tonemapMode') === 'agx' && e1x.errors.length === 1 && !e1x.ops.length,
+    JSON.stringify({ tmF, errs: e1x.errors, env: st().environment }));
   const e2 = edit({ 'terrain.amplitude': '*=2', 'terrain.color': '#112233', 'grass.density': 1.4, 'weather.state': 'rain' });
   check('ground, grass and weather edits: one set terrain, one set grass, one weather request', canon(e2.ops.map((o: any) => o.verb === 'set' ? `set ${o.args.component}` : o.verb).sort()) === canon(['set grass', 'set terrain', 'weather']), JSON.stringify(e2.ops));
   check('…and the door takes the edit as ONE request (one act, one undo)', e2.one.ok, JSON.stringify(e2.one.refused));
