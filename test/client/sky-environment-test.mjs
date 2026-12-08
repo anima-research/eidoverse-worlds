@@ -214,6 +214,15 @@ try {
   const amb3 = await at({ system: 'eidoverse', world: 'earth', hours: 12, ambient: 3 }, null);
   HEMI_REWRITE = 0;
   check('EV12 the detailed sky: sky.ambient scales the engine\'s hemisphere (1 → 0.7, then 2 → 1.4, 3 → 2.1, over an engine writing 0.7)', near(amb2.hemi, 1.4, 1e-6) && near(amb3.hemi, 2.1, 1e-6) && near(amb1.hemi, 0.7, 1e-6), [amb2.hemi, amb3.hemi, amb1.hemi]);
+  // …and an engine that has not written yet (a fresh sky after the construct, its first frames) must not have our own last
+  // write read back as its value: the hemisphere holds still over frames, slider and share and all (read 3, 12-08)
+  await sky.clearSky(); await settle();
+  HEMI_REWRITE = 0;
+  sky.applyEnvironment({ ambientLightSkyContribution: 0.5 });
+  await sky.applySky({ rate: 0, system: 'eidoverse', world: 'earth', hours: 12, ambient: 3, ts: ++T }); await settle();   // 3 × 0.5: a factor that does not cancel
+  frames(1); const h0 = core.hemi.intensity; frames(6); const h6 = core.hemi.intensity;
+  sky.applyEnvironment(null);
+  check('EV12b a detailed sky whose engine has not written its hemisphere yet: it holds still over frames (no compounding of the slider or the share)', near(h0, h6, 1e-9) && h0 > 0, [h0, h6]);
   // the construct (no sky): Godot applies an Environment whatever the background (render_scene_data_rd.cpp: fog, exposure
   // and the ambient colour are read with or without a Sky), so here it tunes the scene at rest, never the last sky's lights
   await at({ system: 'skymesh', world: 'earth', hours: 18 }, { tonemapExposure: 0.5 });

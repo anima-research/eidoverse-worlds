@@ -68,6 +68,12 @@ let envLogged = {}, envPreview = null;
 const env = () => envPreview ?? envLogged;
 const skyShare = () => env().ambientLightSkyContribution ?? 1;
 const skyOwn = { hemi: REST.hemi[2], exposure: 1, engine: null, hemiSet: null };   // engine: the detailed sky's raw hemi; hemiSet: what this file last wrote
+/** The detailed sky's own hemisphere: the engine's raw value (taken when there is none yet, or when hemi differs from what we
+ *  last wrote: a frame the engine skips keeps the last, so nothing compounds) × the sky's ambient slider. */
+function takeEngineHemi(ambient = 1) {
+  if (skyOwn.engine == null || hemi.intensity !== skyOwn.hemiSet) skyOwn.engine = hemi.intensity;
+  skyOwn.hemi = skyOwn.engine * ambient;
+}
 function applyWorldEnvironment() {
   const e = env(), share = skyShare();
   if (scene.fog) scene.fog.density = e.fogDensity ?? REST.fog;
@@ -466,6 +472,7 @@ function claimSkyAdditions(snap) {
   autoSystemsOwned = claimUnowned(snap.autos);
 }
 function teardownSky({ rebuilding = false } = {}) {
+  skyOwn.engine = null;   // the next engine's raw hemisphere is its own
   interimFor = null; pendingTier = null; swaps.reset(); markSkyUp();
   if (rebuilding && skyInner?.uniforms) showInterimSky(skyInner.uniforms); else hideInterimSky();
   const held = takeHeldDomes();
@@ -1093,7 +1100,7 @@ function applyTuning(a, day, warmth = Math.pow(1 - day, 1.5), sunPos = null, sky
   }
 
   skyOwn.exposure = skyOwnsLights ? 1 : 1.0 - 0.22 * warmth;
-  if (skyOwnsLights) { if (hemi.intensity !== skyOwn.hemiSet) skyOwn.engine = hemi.intensity; skyOwn.hemi = (skyOwn.engine ?? hemi.intensity) * (a.ambient ?? 1); }   // the detailed sky's own × its ambient slider (updateSky every frame)
+  if (skyOwnsLights) takeEngineHemi(a.ambient ?? 1);   // the detailed sky's own × its ambient slider (updateSky every frame)
   applyWorldEnvironment();
 
   dayness = day;
@@ -1113,10 +1120,7 @@ export function updateSky(nowMs, t) {
     // applied after it neither fights nor compounds
     const a = clock?.args;
     if (a && a.sun != null && a.sun !== 1) sun.intensity *= a.sun;
-    // the sky's own hemisphere is the engine's raw value (taken when it differs from what we wrote, so a frame the engine
-    // skips keeps the last) × the ambient slider, recomputed every frame so a slider change always takes
-    if (hemi.intensity !== skyOwn.hemiSet) skyOwn.engine = hemi.intensity;
-    skyOwn.hemi = (skyOwn.engine ?? hemi.intensity) * (a?.ambient ?? 1);
+    takeEngineHemi(a?.ambient ?? 1);   // recomputed every frame, so a slider change always takes
     applyWorldEnvironment();
     updateBakedDome(nowMs);
     updateInterimSky();
