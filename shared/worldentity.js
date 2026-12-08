@@ -113,6 +113,10 @@ const ENV_NUMS = [
   ['tonemapExposure', 'exposure', 0.3, 1.8, 0.05, 1, '×'], ['fogDensity', 'fog density', 0, 0.06, 0.001, 0.018, '1/m'],
   ['ambientLightEnergy', 'ambient light', 0, 4, 0.05, 1], ['ambientLightSkyContribution', 'sky\'s share of ambient', 0, 1, 0.05, 1],
 ];
+// the ambient's colour: linear [r, g, b] in the component, #rrggbb (sRGB, what a picker shows) in the editor
+const toLin = (c) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4), toSrgb = (c) => (c <= 0.0031308 ? c * 12.92 : 1.055 * c ** (1 / 2.4) - 0.055);
+const linOfHex = (n) => [16, 8, 0].map((sh) => round(toLin(((n >>> sh) & 255) / 255), 7));
+const hexOfLin = (a) => (Array.isArray(a) && a.length === 3 ? a.reduce((n, c) => (n << 8) | Math.round(Math.min(1, Math.max(0, toSrgb(+c || 0))) * 255), 0) : 0);
 const hex = (n) => `#${(n >>> 0 & 0xffffff).toString(16).padStart(6, '0')}`;
 const colorInt = (s) => (typeof s === 'string' && /^#[0-9a-f]{6}$/i.test(s) ? parseInt(s.slice(1), 16) : null);
 
@@ -179,6 +183,7 @@ export function worldSchema(st, live = {}) {
   const en = isBag(environment) ? environment : {};
   const envFields = ENV_NUMS.map(([k, label, min, softMax, step, def, unit]) => ({ t: 'num', k, label, value: typeof en[k] === 'number' ? en[k] : def, def,
     min, max: limitsOf('environment', k).max ?? softMax, softMax, step, dp: step < 0.01 ? 3 : 2, ...(unit ? { unit } : {}), ...ro }));
+  envFields.splice(2, 0, { t: 'color', k: 'ambientLightColor', label: 'ambient colour', value: hexOfLin(en.ambientLightColor), ...ro });
   if (environment != null) envFields.push({ t: 'btn', k: 'remove', label: 'remove the environment', danger: true, hint: 'back to the look every world had (exposure 1, fog 0.018, all ambient the sky\'s)', ...ro });
   groups.push({ group: 'environment', label: 'Environment', fields: envFields });
 
@@ -267,7 +272,7 @@ export function worldEditOps(st, edits, live = {}) {
         else skyPatch[k] = v;
         break;
       case 'weather': if (k === 'remove') noWeather = true; else weather = v; break;
-      case 'environment': if (k === 'remove') noEnv = true; else (envPatch ??= {})[k] = v; break;
+      case 'environment': if (k === 'remove') noEnv = true; else (envPatch ??= {})[k] = k === 'ambientLightColor' ? linOfHex(v) : v; break;
       case 'terrain':
         if (k === 'remove') { noGround = true; break; }
         ground ??= {};

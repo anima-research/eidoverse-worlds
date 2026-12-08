@@ -198,6 +198,12 @@ console.log('\n3. the cards: their fields commit as door requests and read back 
   const e1e = edit({ 'environment.tonemapExposure': '+=0.25', 'environment.ambientLightSkyContribution': 0.5 });
   check('environment fields are ONE set @world environment, merged (only those fields), and the door takes it', e1e.ops.length === 1 && e1e.ops[0].verb === 'set' && e1e.ops[0].args.component === 'environment' && e1e.ops[0].args.merge === true && e1e.one.ok, JSON.stringify([e1e.ops, e1e.one.refused]));
   check('…read back as typed, and nothing else is written into it', readBack('environment.tonemapExposure') === 1.25 && readBack('environment.ambientLightSkyContribution') === 0.5 && canon(st().environment) === canon({ tonemapExposure: 1.25, ambientLightSkyContribution: 0.5 }), canon(st().environment));
+  // the ambient's colour is editable (without it the energy slider moves nothing: absent colour is black, Godot's default);
+  // picked as #rrggbb (sRGB, what a picker shows) and stored linear, so the picked colour is the colour lit
+  const e1c = edit({ 'environment.ambientLightColor': '#808080' });
+  const lin = st().environment?.ambientLightColor;
+  check('environment.ambientLightColor is a colour field: #808080 is stored as linear [0.216, 0.216, 0.216] and reads back as #808080', e1c.one.ok && Array.isArray(lin) && lin.every((c: number) => Math.abs(c - 0.2158605) < 1e-4) && readBack('environment.ambientLightColor') === 0x808080,
+    JSON.stringify({ errors: e1c.errors, lin, back: readBack('environment.ambientLightColor') }));
   const e2 = edit({ 'terrain.amplitude': '*=2', 'terrain.color': '#112233', 'grass.density': 1.4, 'weather.state': 'rain' });
   check('ground, grass and weather edits: one set terrain, one set grass, one weather request', canon(e2.ops.map((o: any) => o.verb === 'set' ? `set ${o.args.component}` : o.verb).sort()) === canon(['set grass', 'set terrain', 'weather']), JSON.stringify(e2.ops));
   check('…and the door takes the edit as ONE request (one act, one undo)', e2.one.ok, JSON.stringify(e2.one.refused));
