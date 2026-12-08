@@ -1071,7 +1071,7 @@ function applyTuning(a, day, warmth = Math.pow(1 - day, 1.5), sunPos = null, sky
     fillLight.intensity = 0;
   }
 
-  if (scene.fog) scene.fog.density = e.fogDensity ?? 0.018;
+  if (scene.fog) scene.fog.density = e.fogDensity ?? REST.fog;
 
   renderer.toneMappingExposure = (skyOwnsLights ? 1 : (1.0 - 0.22 * warmth)) * (e.tonemapExposure ?? 1);
 

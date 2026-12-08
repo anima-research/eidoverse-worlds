@@ -19,7 +19,7 @@ export const SETTINGS = {
     hint: 'Resolution the world is drawn at, as a share of your screen. The single biggest lever on a pixel-bound machine. auto lets the engine step it down when the frame rate sags and back up when it recovers. A value you choose is where it stays, except that the engine can still lower it while the frame rate is struggling.' },
   'shadows.enabled': { type: 'bool', default: true, was: 'ew-shadows', wasMap: { on: true, off: false },
     label: 'shadows',
-    hint: 'All cast shadows — the sun’s and the lamp shadow. Off is the cheapest single change on a weak GPU; flipping it recompiles nothing.' },
+    hint: 'All cast shadows — the sun’s and the lamps’. Off is the cheapest single change on a weak GPU; flipping it recompiles nothing.' },
   'shadows.sunResolution': { type: 'enum', values: [1024, 2048, 4096], tiers: { low: 1024, medium: 2048, high: 2048, ultra: 4096 },
     was: 'ew-shadow-res', label: 'shadow resolution', showIf: 'shadows.enabled',
     hint: 'Detail of every cast shadow — the sun’s map (the size shown) and the lamp shadow, which scales with it. 2048 is the default; 4096 sharpens edges at four times the memory and fill; 1024 is the cheap tier for a slower machine; the engine never changes this one by itself. Changes live.' },

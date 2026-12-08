@@ -262,8 +262,9 @@ settings.subscribe('shadows.enabled', setShadows);
 export const shadowRes = () => settings.get('shadows.sunResolution');
 const lampMapFor = (n) => Math.round(SHADOW_MAP * (n / 2048));
 const sizeSpotMaps = (m) => { for (let i = 0; i < N_SCAST; i++) sizeShadowMap(spotSlots[i], m); };
-// Godot's sun: no depth bias and a normal bias in texels of the map (light_storage.cpp: normal_bias × shadow_texel_size),
-// so it follows the resolution; Godot's default is 2.0, 1.5 measured flush here (notes/eidoverse/PR-PIPELINE.md "Shadow contact gap")
+// The sun's normal bias in texels of the map, as Godot's (light_storage.cpp: normal_bias × shadow_texel_size), so it follows
+// the resolution: 1.5 measured flush here (Godot's default 2.0). No depth bias, where Godot keeps a small one (shadow_bias
+// 0.1 / 100 × the split's range): none was needed with front faces (notes/eidoverse/PR-PIPELINE.md "Shadow contact gap")
 const SUN_BIAS_TEXELS = 1.5;
 const SHADOW_HALF = 46;   // the sun map's half-width, m (updateShadow)
 const tuneSun = (n) => { sun.shadow.bias = 0; sun.shadow.normalBias = SUN_BIAS_TEXELS * (2 * SHADOW_HALF) / n; };

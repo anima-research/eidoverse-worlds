@@ -1,4 +1,5 @@
-// The blob that meets the ground, as Godot's Decal (doc/classes/Decal.xml; its shading at servers/rendering/renderer_rd/
+// The blob that meets the ground, projected as Godot's Decal is but drawn as a dark overlay after lighting, where Godot's mixes into
+// the albedo before it (so here it also darkens speculars: fine for a contact cue) (doc/classes/Decal.xml; its shading at servers/rendering/renderer_rd/
 // shaders/forward_clustered/scene_forward_clustered.glsl:1491-1503, read at 4.5-stable): a box over the ground under the
 // body, the texture projected down -Y onto what lies inside it, faded per fragment by
 //   fade = pow(1 - |y|, y > 0 ? upper_fade : lower_fade) * smoothstep(normal_fade, 1, dot(n, up) * 0.5 + 0.5)
