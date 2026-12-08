@@ -170,6 +170,17 @@ console.log('\nBODIES MEET THE GROUND AS THINGS DO -- a caster in the one budget
     const seated = casterCasting(av._casterId), cue = await blob();
     sun.intensity = sun0; releaseOwner('lamp:g6'); requestLight('lamp:g6', { intensity: 0 }); releaseOwner('lamp:g6'); await passes();
     check('G6 indoors with the sun dark and only a point lamp casting: the body takes no seat (it casts from the sun and spots only) and keeps its ground cue', !seated && cue === true, { seated, cue }); }
+  // G9 a shadowed spot beside the body, pointing straight down 3 m away: its cone never reaches the body, so the body takes
+  // no seat on its account and keeps its ground cue (the reach test reads the cone, not the range alone; cold read F7)
+  { const { sun } = await import('../stubs/core-stub.mjs'); const sun0 = sun.intensity;
+    requestLight('spot:g9', { authored: true, intensity: 40, range: 8, shadows: true, pos: [3, 2.4, 0], q: [-Math.SQRT1_2, 0, 0, Math.SQRT1_2], spot: { angle: 0.4, inner: 0.3 } });
+    sun.intensity = 0; await passes();
+    const seated = casterCasting(av._casterId), cue = await blob(), spotCasts = rigDebug().shadows?.wantsShadows?.find((w) => w.key === 'spot:g9')?.casting ?? null;
+    sun.intensity = sun0; releaseOwner('spot:g9'); requestLight('spot:g9', { intensity: 0 }); releaseOwner('spot:g9'); await passes();
+    requestLight('spot:g9b', { authored: true, intensity: 40, range: 8, shadows: true, pos: [0, 3, 0], q: [-Math.SQRT1_2, 0, 0, Math.SQRT1_2], spot: { angle: 0.4, inner: 0.3 } });
+    sun.intensity = 0; await passes(); const over = casterCasting(av._casterId);
+    sun.intensity = sun0; releaseOwner('spot:g9b'); requestLight('spot:g9b', { intensity: 0 }); releaseOwner('spot:g9b'); await passes();
+    check('G9 at night, a shadowed spot 3 m beside the body pointing away from it: the body takes no seat and keeps its ground cue; the same spot right over it seats it', spotCasts === true && !seated && cue === true && over === true, { spotCasts, seated, cue, over }); }
   // G7 first person: your own body is hidden, so it takes no seat
   { await passes(); const before = casterCasting(av._casterId);
     av.root.visible = false; await passes(); const hidden = casterCasting(av._casterId);

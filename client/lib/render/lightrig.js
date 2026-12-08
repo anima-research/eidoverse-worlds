@@ -583,9 +583,17 @@ function inShadowReach(at, r, eye, kinds = 'all') {
   }
   for (let k = 0; k < N_SCAST; k++) {
     const sl = spotSlots[k];
-    if (sl.intensity > 0 && castsNow(sl) && at.distanceTo(sl.position) - r <= (sl.distance || Infinity)) return true;
+    if (sl.intensity > 0 && castsNow(sl) && at.distanceTo(sl.position) - r <= (sl.distance || Infinity) && inCone(sl, at, r)) return true;
   }
   return false;
+}
+const _cv = new THREE.Vector3(), _ca = new THREE.Vector3();
+/** Whether a sphere at `at` (radius r) meets a spot's cone: its angle off the axis, less its own angular radius, within the spot's angle. */
+function inCone(sl, at, r) {
+  const d = _cv.copy(at).sub(sl.position).length();
+  if (d <= r) return true;
+  const axis = _ca.copy(sl.target.position).sub(sl.position).normalize();
+  return Math.acos(Math.max(-1, Math.min(1, _cv.dot(axis) / d))) - Math.asin(Math.min(1, r / d)) <= sl.angle;
 }
 bus.on('realized', ({ id, owner }) => { releaseCaster(id); releaseOwner(owner); });
 const _lightAt = [];
