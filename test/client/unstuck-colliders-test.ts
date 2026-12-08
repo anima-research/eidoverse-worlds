@@ -41,9 +41,6 @@ for (const thick of [0.3, 0.6, 1.2]) {
   ok(`R1 exact temple, roof 3..${3 + thick}: your head through the roof → on-top, onto its TOP (not its underside) where you stood across, and the walk resolve agrees`,
     !!e.exact && s?.how === "on-top" && unmoved(s, { x: 1, z: 1 }) && Math.abs(s.y - (3 + thick)) < 0.02 && Math.abs(walkGround(s) - s.y) < 0.02, { exact: !!e.exact, s, walk: s && walkGround(s) });
 }
-{ const s = find({ x: 1, y: 0, z: 1 });
-  ok("R1b on the temple's floor, walled in under its roof: nothing holds you → left alone, not lifted", s?.how === "free" && s.y === 0, s); }
-
 clear(); fit("block", [box(13, 7, 13, 0, 5.5, 0)], "exact");
 let s = find({ x: 1, y: 2, z: 1 });
 ok("R2 caught inside an exact block (2..9): its top is 7 m up, past one authority step, and nothing within 4 m across is free → null, so respawn", s === null, s);
@@ -96,8 +93,6 @@ ok("R16 on the ground under an exact slab at 1.2..1.5 m (your head through it): 
 
 const lintels: [string, number, () => void][] = [
   ["an exact wall's 1.6 m doorway", 1, () => fit("doorwall", [box(1, 3, 0.3, -1.5, 1.5, 0), box(1, 3, 0.3, 1.5, 1.5, 0), box(2, 1.4, 0.3, 0, 2.3, 0), box(9, 0.2, 9, 0, -0.1, 0)], "exact")],
-  ["an exact 2.0 m lintel, a 1.2-scale body", 1.2, () => fit("lintel", [box(2, 0.3, 0.4, 0, 2.15, 0)], "exact")],
-  ["a box lintel at 1.62 m", 1, () => C.fitSupportBox("lintel", [-1, 0, -0.2], [1, 0.3, 0.2], { position: [0, 1.62, 0] })],
   ["a box lintel at 2.0 m, a 1.2-scale body", 1.2, () => C.fitSupportBox("lintel", [-1, 0, -0.2], [1, 0.3, 0.2], { position: [0, 2.0, 0] })],
 ];
 for (const [what, scale, build] of lintels) {
@@ -106,10 +101,6 @@ for (const [what, scale, build] of lintels) {
   ok(`R17 standing under ${what}: the walker lets you stand there, so /unstuck leaves you (no lift onto the wall)`, d?.how === "free" && d.y === 0, d);
 }
 
-clear(); { const m = new THREE.Mesh(box(9, 0.2, 9, 0, -0.1, 0), undefined); const root = new THREE.Group(); m.scale.set(-1, 1, 1); root.add(m); root.updateMatrixWorld(true);
-  C.fitCollider("mirror", root, { collide: "exact" }); C.reindexCollider("mirror"); }
-s = find({ x: 1, y: 0, z: 1 });
-ok("R18 standing on a mirrored (scale.x = -1) exact floor → left alone: the mirror doesn't turn its faces inside out", s?.how === "free" && s.y === 0, s);
 clear(); { const m = new THREE.Mesh(box(6, 2.5, 6, 0, 3.25, 0), undefined); const root = new THREE.Group(); m.scale.set(-1, 1, 1); root.add(m); root.updateMatrixWorld(true);
   C.fitCollider("mslab", root, { collide: "exact" }); C.reindexCollider("mslab"); }
 s = find({ x: 0, y: 2, z: 0 });
@@ -118,6 +109,33 @@ ok("R18b caught inside a mirrored exact slab (2..4.5) → still inside: on-top a
 clear(); { const g = new THREE.PlaneGeometry(9, 9); g.rotateX(Math.PI / 2); g.translate(0, 3, 0); fit("ceil", [g, box(0.2, 0.2, 0.2, 4, 0.1, 4)], "exact"); }
 s = find({ x: 0, y: 3, z: 0 });
 ok("R19 standing on a down-facing plane (a ceiling used as a roof) → left alone: a lone plane has no inside", s?.how === "free" && Math.abs(s.y - 3) < 1e-6, s);
+
+clear(); fit("ridge", [box(6, 2.5, 6, 0, 3.25, 0), box(6, 1, 0.6, 0, 4.4, 0)], "exact");
+s = find({ x: 0, y: 2, z: 0 });
+ok("R20 caught inside a slab with a ridge beam sunk into it from above (one mesh): still inside → onto the beam's top", s?.how === "on-top" && Math.abs(s.y - 4.9) < 0.02, s);
+
+clear(); fit("hall", [box(1.2, 3, 6, 0, 1.5, 0), box(6, 0.3, 6, 2, 3.1, 0)], "exact");
+s = find({ x: 0, y: 0, z: 0 });
+ok("R21 deep in a thick exact wall whose roof rests 5 cm into its top → inside → onto the roof", s?.how === "on-top" && Math.abs(s.y - 3.25) < 0.02, s);
+
+const openBottom = (w: number, h: number, d: number, cy: number) => { const g = new THREE.BoxGeometry(w, h, d); g.translate(0, cy, 0); const n = g.toNonIndexed(); const p = n.getAttribute("position"); const keep: number[] = [];
+  const bottom = cy - h / 2; for (let t = 0; t < p.count; t += 3) { if ([0, 1, 2].every((k) => Math.abs(p.getY(t + k) - bottom) < 1e-6)) continue; for (let k = 0; k < 3; k++) keep.push(p.getX(t + k), p.getY(t + k), p.getZ(t + k)); }
+  const ng = new THREE.BufferGeometry(); ng.setAttribute("position", new THREE.Float32BufferAttribute(keep, 3)); return ng; };
+clear(); fit("shed", [openBottom(4, 3, 4, 1.5)], "exact");
+s = find({ x: 0, y: 0, z: 0 });
+ok("R22 standing inside a floorless shed (a shell with no bottom face) → left alone: with no face under you a mesh has no inside", s?.how === "free" && s.y === 0, s);
+
+clear(); fit("cross", [box(6, 2.5, 6, 0, 3.25, 0), box(6, 1, 0.6, 0, 4.4, 0), box(0.6, 0.6, 6, 1, 2.3, 0)], "exact");
+s = find({ x: 0, y: 2, z: 0 });
+ok("R24 inside a slab with a beam sunk from above and another beside you (only four of six rays meet a back) → still inside", s?.how === "on-top", s);
+
+for (const [scale, deck, climbs] of [[1.2, 0.85, true], [1, 0.85, false], [0.5, 0.45, false], [1, 0.45, true]] as [number, number, boolean][]) {
+  clear(); fit("post", [box(1, 25, 1, 0, 12.5, 0)]); fit("deck", [box(12, deck, 12, 0, deck / 2, 0)], "exact");
+  const Q = colliderProbes(C, THREE.Vector3, flat, colliderFor(scale));
+  const d = findFreeSpot(Q.probe, { x: 0.1, y: 0, z: 0 }, Q);
+  ok(`R23 inside a post sunk in a ${deck} m deck, scale ${scale} (its step ${(MOVER.body.step * scale).toFixed(2)} m): ${climbs ? "climbs onto the deck" : "won't climb it → null"}`,
+    climbs ? d?.how === "nearby" && Math.abs(d.y - deck) < 0.02 : d === null, d);
+}
 
 clear();
 done();

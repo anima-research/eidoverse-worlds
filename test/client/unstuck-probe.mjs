@@ -128,6 +128,25 @@ try {
   });
   check('P12 while /unstuck\'s move waits for its answer (held 0.8 s), the tracker sends no move of its own though the body has moved on', held.ok && held.moves === 1, JSON.stringify(held));
 
+  const lateMove = (mode) => pg.evaluate(async (mode) => {
+    const N = await import('./lib/net.js'), T = await import('./lib/thingphysics.js'), Ctl = await import('./lib/player/controller.js');
+    const ws = N.net.ws, send = ws.send.bind(ws); let faked = false;
+    ws.send = (raw) => {
+      let m = null; try { m = JSON.parse(raw); } catch { }
+      if (!faked && m?.type === 'request' && m.verb === 'move') {
+        faked = true; if (mode === 'landed') send(JSON.stringify({ ...m, id: m.id + 1e9 }));
+        setTimeout(() => ws.onmessage({ data: JSON.stringify({ type: 'reply', id: m.id, reply: { ok: false, refused: { code: 'timeout', reason: "the authority didn't answer 'move' in 15 s", fix: 'it may still land: look before trying again', mayHaveLanded: true } } }) }), 600);
+        return;
+      }
+      send(raw);
+    };
+    try { const p = Ctl.myState.pos; const at = [+(p.x + 1).toFixed(3), +p.y.toFixed(3), +p.z.toFixed(3)]; return await T.moveTracked(at); } finally { ws.send = send; }
+  }, mode);
+  const landed = await lateMove('landed');
+  check('P13 a move whose answer timed out but which the world did make (look has you there) counts as done', landed?.ok === true && landed.late === true, JSON.stringify(landed));
+  const lost = await lateMove('lost');
+  check('P13b one the world never got (look has you where you were) didn\'t land: not ok, and it says so', lost?.ok === false && lost.refused?.didntLand === true && lost.refused?.mayHaveLanded === false, JSON.stringify(lost));
+
   await put(4, 0, 4);
   const refuse = { ok: false, refused: { code: 'holding', reason: 'you are holding cup', fix: 'put it down first' } };
   await pg.evaluate(async (refuse) => (await import('./lib/player/controller.js')).setRespawnHooks({ ask: async () => refuse }), refuse);

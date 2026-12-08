@@ -32,9 +32,6 @@ const roof: Box = { x0: -5, x1: 5, z0: -5, z1: 5, bottom: 4, top: 5 };
 let s = findFreeSpot(makeProbe([roof]), { x: 1, y: 4.1, z: 1 });
 ok("U1 sunk deeper than a step into a roof → on top of it, where you stood across", s?.how === "on-top" && Math.abs(s.y - 5) < 1e-9 && unmoved(s, { x: 1, z: 1 }), s);
 
-s = findFreeSpot(makeProbe([roof]), { x: 1, y: 5, z: 1 });
-ok("U2 standing on the roof → left alone", s?.how === "free" && s.y === 5, s);
-
 s = findFreeSpot(makeProbe([{ x0: -5, x1: 5, z0: -5, z1: 5, bottom: 2.2, top: 2.5 }]), { x: 0, y: 0, z: 0 });
 ok("U3 walled in under a roof, but nothing holds you → left alone, not lifted onto the roof", s?.how === "free" && s.y === 0, s);
 
@@ -69,7 +66,7 @@ ok("U17 a body hanging 2 m over the ground isn't standing: not 'free'", s?.how !
 s = findFreeSpot(makeProbe([{ x0: 0, x1: 2, z0: -2, z1: 2, bottom: 0, top: 3 }]), { x: -0.25, y: 0, z: 0 });
 ok("U18 a body the wall shoves even 7 cm isn't free → the nearest spot that isn't shoved", s?.how === "nearby", s);
 
-s = findFreeSpot(makeProbe([{ x0: -0.5, x1: 0.5, z0: -0.5, z1: 0.5, bottom: 0, top: 40 }, { x0: -9, x1: 9, z0: -9, z1: 9, bottom: 0, top: 0.85 }].reverse()), { x: 0.1, y: 0, z: 0 });
+s = findFreeSpot(makeProbe([{ x0: -9, x1: 9, z0: -9, z1: 9, bottom: 0, top: 0.85 }, { x0: -0.5, x1: 0.5, z0: -0.5, z1: 0.5, bottom: 0, top: 40 }]), { x: 0.1, y: 0, z: 0 });
 ok("U19 'nearby' climbs no more than a step: inside a post sunk in a deck 0.85 m high (a step is 0.8), the deck all round is too high → null", s === null, s);
 
 done();

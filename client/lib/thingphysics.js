@@ -177,7 +177,8 @@ async function track(force = false, { noTeleport = false } = {}) {
  *  tick sends a move meanwhile). A walk for a body the authority doesn't track (a world without physics, before an
  *  arrival) has nothing to ask: {ok: true, untracked: true}. A reply that may still land (net.js: a timeout or a dropped
  *  socket) is checked against where the authority has the body now (look's bodies): there, it is {ok: true, late: true};
- *  elsewhere, the refusal stands and the tracker takes the authority's place. */
+ *  elsewhere, it didn't land ({refused: {…, didntLand: true, at}}) and the tracker takes the authority's place; with no
+ *  answer to that either, it may still land. */
 export async function moveTracked(to, { teleport = false } = {}) {
   if (!arrived && !teleport) return { ok: true, untracked: true };
   while (moving) await moving;
@@ -188,7 +189,7 @@ export async function moveTracked(to, { teleport = false } = {}) {
       const seen = await rawSend('look', { limit: 1 });
       const at = seen?.ok ? seen.bodies?.find((b) => b.id === net.you)?.at : null;
       if (at && Math.hypot(at[0] - want[0], at[1] - want[1], at[2] - want[2]) < 0.05) r = { ok: true, at, late: true };
-      else if (at && arrived) trackedAt = at;
+      else if (at) { if (arrived) trackedAt = at; r = { ok: false, refused: { ...r.refused, mayHaveLanded: false, didntLand: true, at } }; }
     }
     if (r?.ok && arrived) { trackedAt = r.at ?? want; stuck = null; }
     return r;

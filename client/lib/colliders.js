@@ -494,13 +494,16 @@ export function raySegment(origin, dir, far, ignoreId = null) {
 }
 
 const _brO = new THREE.Vector3(), _brRay = new THREE.Ray(), _brPost = new THREE.Box3();
+const AXES6 = [[0, -1, 0], [0, 1, 0], [1, 0, 0], [-1, 0, 0], [0, 0, 1], [0, 0, -1]].map(([x, y, z]) => new THREE.Vector3(x, y, z));
 /** A body standing at (x, y, z), `tall` high, as /unstuck reads it (shared/unstuck.js colliderProbes). → {inside, room}.
- *  inside: its feet are in something solid. A box: they are within it. An exact mesh: the nearest surfaces below and
- *  above them are both triangles' backs (normals pointing down and up: three-mesh-bvh's DoubleSide raycast answers
- *  either side at the same distance, so the distance alone can't tell; buildExact keeps a mirrored mesh's winding
- *  outward). A mesh with no face on one side (an open-bottom wall, a lone plane) has no inside. A support grid has no inside (feet under a cell's top already stand
- *  below their ground). room: nothing over the feet within `tall`; a grid counts by the cell they stand in, never by
- *  its box. */
+ *  inside: its feet are in something solid. A box: they are within it. An exact mesh: the ray straight down meets a
+ *  triangle's back first (its normal along the ray: three-mesh-bvh's DoubleSide raycast answers either side at the
+ *  same distance, so the distance alone can't tell), and so do at least four of six rays along the axes. The vote
+ *  keeps a piece sunk into another (a beam in a slab, a roof resting into a wall's top) from hiding the inside; the
+ *  ray down keeps a mesh with no face under you (a floorless shed, an open-bottom wall: the same shape) hollow, as
+ *  physics engines treat a trimesh. buildExact keeps a mirrored mesh's winding outward. A support grid has no inside
+ *  (feet under a cell's top already stand below their ground). room: nothing over the feet within `tall`; a grid
+ *  counts by the cell they stand in, never by its box. */
 export function bodyRoom(x, y, z, tall) {
   let inside = false, room = true;
   const feet = y + 0.05, head = tall - 0.05;
@@ -517,11 +520,15 @@ export function bodyRoom(x, y, z, tall) {
       continue;
     }
     if (F.exact?.bvh) {
-      _brRay.origin.copy(_brO); _brRay.direction.set(0, -1, 0);
-      const below = F.exact.bvh.raycastFirst(_brRay, THREE.DoubleSide);
-      _brRay.direction.set(0, 1, 0);
-      const above = F.exact.bvh.raycastFirst(_brRay, THREE.DoubleSide);
-      if (below?.face && below.face.normal.y < 0 && above?.face && above.face.normal.y > 0) inside = true;
+      let backs = 0, above = null, floorBack = false;
+      for (const d of AXES6) {
+        _brRay.origin.copy(_brO); _brRay.direction.copy(d);
+        const hit = F.exact.bvh.raycastFirst(_brRay, THREE.DoubleSide);
+        if (d.y === 1) above = hit;
+        const back = !!hit?.face && hit.face.normal.dot(d) > 0;
+        if (back) { backs++; if (d.y === -1) floorBack = true; }
+      }
+      if (floorBack && backs >= 4) inside = true;
       if (above && above.distance < h) room = false;
       continue;
     }
