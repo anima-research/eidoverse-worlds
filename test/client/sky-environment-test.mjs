@@ -205,6 +205,21 @@ try {
   sky.applyEnvironment(null);
   const gone = look();
   check('EV10 taking the environment away puts every field back to today\'s look', near(gone.exp, expBefore) && near(gone.fog, 0.018) && gone.amb === 0, gone);
+  // the construct (no sky): Godot applies an Environment whatever the background (render_scene_data_rd.cpp: fog, exposure
+  // and the ambient colour are read with or without a Sky), so here it tunes the scene at rest, never the last sky's lights
+  await at({ system: 'skymesh', world: 'earth', hours: 18 }, { tonemapExposure: 0.5 });
+  await sky.clearSky(); await settle();
+  const restEnv = { tonemapExposure: 2, fogDensity: 0.05, ambientLightColor: COL, ambientLightEnergy: E, ambientLightSkyContribution: 0.25 };
+  sky.applyEnvironment(restEnv);
+  const c1 = look();
+  check('EV11 with no sky (the construct), an environment tunes the scene at rest: exposure 2, fog 0.05, the rest hemisphere × the share, the sun the rest sun, nothing of the last sky',
+    near(c1.exp, 2) && near(c1.fog, 0.05) && near(c1.hemi, 0.25 * REST.hemi[2]) && near(c1.amb, E * 0.75) && near(core.sun.intensity, REST.sun[1]), { c1, sun: core.sun.intensity });
+  sky.applyEnvironment(null); sky.applyEnvironment(restEnv); await sky.clearSky(); await settle();
+  const c2 = look();
+  check('EV11b …and a sky taken down after the environment arrived keeps it (the rest does not overwrite it)', near(c2.exp, 2) && near(c2.fog, 0.05) && near(c2.hemi, 0.25 * REST.hemi[2]), c2);
+  sky.applyEnvironment(null);
+  const c3 = look();
+  check('EV11c …and with it taken away the construct is at rest again', near(c3.exp, 1) && near(c3.fog, REST.fog) && near(c3.hemi, REST.hemi[2]) && c3.amb === 0, c3);
   check('no reported errors', reports.length === 0, reports.slice(0, 3));
 } catch (e) { check('ran', false, e?.stack ?? String(e)); }
 

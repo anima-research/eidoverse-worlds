@@ -45,7 +45,8 @@ let clock = null;
 let envLogged = {}, envPreview = null, lastTuning = null;
 const env = () => envPreview ?? envLogged;
 const skyShare = () => env().ambientLightSkyContribution ?? 1;
-const reTune = () => { if (lastTuning) applyTuning(...lastTuning); };
+// no sky (the construct) is tuned at rest: Godot reads an Environment whatever the background (render_scene_data_rd.cpp)
+const reTune = () => { if (constructEnv) tuneRest(); else if (lastTuning) applyTuning(...lastTuning); };
 /** The world's environment as folded (state.st.environment; null = none: every field absent). */
 export function applyEnvironment(e) { envLogged = e && typeof e === 'object' ? { ...e } : {}; envPreview = null; reTune(); bus.emit('environment-state'); }
 /** A local look at an environment the panel has not logged (null ends it). */
@@ -272,6 +273,15 @@ export async function applySky(args = {}, ts) {
 }
 
 let constructEnv = false;
+/** The environment on the scene at rest (core.js REST): its fog, exposure and ambient mix, the rest hemisphere as the sky's share. */
+function tuneRest() {
+  const e = env();
+  if (scene.fog) scene.fog.density = e.fogDensity ?? REST.fog;
+  renderer.toneMappingExposure = e.tonemapExposure ?? 1;
+  hemi.intensity = REST.hemi[2] * skyShare();
+  worldAmbient.color.setRGB(...(e.ambientLightColor ?? [0, 0, 0]), THREE.LinearSRGBColorSpace);
+  worldAmbient.intensity = (e.ambientLightEnergy ?? 1) * (1 - skyShare());
+}
 const BLACK = Object.freeze([0, 0, 0]);
 /** No sky at all (the construct: a world with no sky of its own, on the default ground). Whatever sky was drawn is
  *  taken down and the scene stands at rest, as it does before a first sky: core.js REST. Queued behind any sky being
@@ -284,7 +294,7 @@ export function clearSky() {
     skyApi = null; currentWorld = null; impl = null; interimFor = null; hideInterimSky(); markSkyUp();
     if (skyMesh) { skyMesh.removeFromParent(); skyMesh.geometry?.dispose?.(); skyMesh.material?.dispose?.(); skyMesh = null; }
     fillLight.intensity = 0; setDayness(null); dayness = 1;
-    restScene(); paintEnvironment(REST.env.top, REST.env.horizon, REST.env.bottom); constructEnv = true; showConstructSky(true); resolveSkyWarm();
+    restScene(); lastTuning = null; constructEnv = true; tuneRest(); paintEnvironment(REST.env.top, REST.env.horizon, REST.env.bottom); showConstructSky(true); resolveSkyWarm();
     bus.emit('sky-state');
   };
   renderChain = renderChain.then(clear, clear);

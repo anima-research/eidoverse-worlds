@@ -253,6 +253,7 @@ export const COMPONENTS = {
   // by the sky (sky.js bakeEnv) and still the sky's. Not the first protocol's `environment` bag either (floor, spawn,
   // bounds, sky, particles: tools/import-v1 takes it apart). The renderer applies these after the sky's own per-frame
   // update, which rewrites the hemisphere light (client/lib/sky/sky.js updateSky). Viewer settings stay a cost dial.
+  // With no sky (the construct) it tunes the scene at rest, the rest hemisphere as the sky's share (sky.js tuneRest; Godot reads it whatever the background).
   environment: { on: "world", fields: { tonemapExposure: "number", fogDensity: "number", ambientLightColor: "vec3", ambientLightEnergy: "number", ambientLightSkyContribution: "number" },
                reservedFields: ["tonemapMode", "tonemapWhite", "glowIntensity", "ssaoIntensity", "fogMode", "fogLightColor", "fogHeight", "fogHeightDensity",
                  "adjustmentBrightness", "adjustmentContrast", "adjustmentSaturation", "ev100Night", "ev100Day"],

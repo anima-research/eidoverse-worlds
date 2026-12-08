@@ -63,7 +63,7 @@ const renderer = {
   getRenderTarget: () => null, setRenderTarget() {}, renderAsync: async () => {}, compileAsync: async () => {}, render() {},
 };
 mock.module(lib('core.js'), () => ({ THREE, scene, renderer, camera: new THREE.PerspectiveCamera(),
-  sun: new THREE.DirectionalLight(), hemi: new THREE.HemisphereLight(), restScene() {}, REST: { env: { top: [0, 0, 0], horizon: [0, 0, 0], bottom: [0, 0, 0] } } }));
+  sun: new THREE.DirectionalLight(), hemi: new THREE.HemisphereLight(), restScene() {}, REST: { hemi: [0xbfd4ff, 0x283024, 0.75], fog: 0.018, env: { top: [0, 0, 0], horizon: [0, 0, 0], bottom: [0, 0, 0] } } }));
 mock.module(lib('base.js'), () => ({ bus, tee, teeNow: tee, report: (w, e) => reports.push(`${w}: ${e?.message ?? e}`),
   CONFIG: { params: new URLSearchParams('') } }));
 mock.module(lib('boot.js'), () => ({ markPhase() {}, bootDone: () => true }));
