@@ -113,6 +113,11 @@ const ENV_NUMS = [
   ['tonemapExposure', 'exposure', 0.3, 1.8, 0.05, 1, '×'], ['fogDensity', 'fog density', 0, 0.06, 0.001, 0.018, '1/m'],
   ['ambientLightEnergy', 'ambient light', 0, 4, 0.05, 1], ['ambientLightSkyContribution', 'sky\'s share of ambient', 0, 1, 0.05, 1],
 ];
+// glow: Godot's numbers, absent shown at Godot latest's defaults (the registry's absentMeans)
+const GLOW_NUMS = [
+  ['glowIntensity', 'glow intensity', 2, 0.05, 0.3], ['glowStrength', 'glow strength', 2, 0.05, 1], ['glowBloom', 'glow bloom', 1, 0.01, 0],
+  ['glowHdrThreshold', 'glow threshold', 4, 0.05, 1], ['glowHdrScale', 'glow scale', 4, 0.05, 2], ['glowHdrLuminanceCap', 'glow cap', 64, 1, 12],
+];
 // the ambient's colour: linear [r, g, b] in the component, #rrggbb (sRGB, what a picker shows) in the editor
 const toLin = (c) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4), toSrgb = (c) => (c <= 0.0031308 ? c * 12.92 : 1.055 * c ** (1 / 2.4) - 0.055);
 const linOfHex = (n) => [16, 8, 0].map((sh) => round(toLin(((n >>> sh) & 255) / 255), 7));
@@ -188,7 +193,14 @@ export function worldSchema(st, live = {}) {
   const TM = SPEC.environment.enums.tonemapMode, TM_ABSENT = 'aces';
   envFields.unshift({ t: 'enum', k: 'tonemapMode', label: 'tone curve', value: TM.includes(en.tonemapMode) ? en.tonemapMode : TM_ABSENT, def: TM_ABSENT, options: TM.map((v) => ({ v, label: v })), ...ro,
     hint: ro.hint ?? 'how the lit picture is brought to the screen: aces (every world\'s), agx keeps hue in bright light, neutral keeps authored colours, reinhard is soft, linear clips' });
-  if (environment != null) envFields.push({ t: 'btn', k: 'remove', label: 'remove the environment', danger: true, hint: 'back to the look every world had (exposure 1, fog 0.018, all ambient the sky\'s)', ...ro });
+  // glow (Godot's Environment glow_*): off unless enabled, absent numbers shown at Godot latest's defaults
+  const GM = SPEC.environment.enums.glowBlendMode;
+  envFields.push({ t: 'check', k: 'glowEnabled', label: 'glow', value: en.glowEnabled === true, def: false, ...ro,
+    hint: ro.hint ?? 'what is brighter than white glows round its edges (lamps, fire, the sun on metal). Each viewer may turn it down for themselves' },
+  ...GLOW_NUMS.map(([k, label, softMax, step, def]) => ({ t: 'num', k, label, value: typeof en[k] === 'number' ? en[k] : def, def,
+    ...limitsOf('environment', k), softMax, step, dp: 2, ...ro })),
+  { t: 'enum', k: 'glowBlendMode', label: 'glow blend', value: GM.includes(en.glowBlendMode) ? en.glowBlendMode : 'screen', def: 'screen', options: GM.map((v) => ({ v, label: v })), ...ro });
+  if (environment != null) envFields.push({ t: 'btn', k: 'remove', label: 'remove the environment', danger: true, hint: 'back to the look every world had (ACES at exposure 1, fog 0.018, all ambient the sky\'s, no glow)', ...ro });
   groups.push({ group: 'environment', label: 'Environment', fields: envFields });
 
   const t = isBag(terrain) ? terrain : null;
@@ -261,6 +273,9 @@ export function worldEditOps(st, edits, live = {}) {
     } else if (f.t === 'color') {
       v = typeof raw === 'string' ? colorInt(raw.startsWith('#') ? raw : `#${raw.replace(/^0x/i, '')}`) : raw;
       if (!Number.isInteger(v)) { errors.push(`${f.label}: a colour (#rrggbb or 0xrrggbb)`); continue; }
+    } else if (f.t === 'check') {
+      v = raw === true || raw === 'true' || raw === 1 || raw === 'on' ? true : raw === false || raw === 'false' || raw === 0 || raw === 'off' ? false : null;
+      if (v == null) { errors.push(`${f.label}: on or off (got ${JSON.stringify(raw)})`); continue; }
     } else if (f.t === 'text') v = String(raw ?? '').trim();
     switch (group) {
       case 'sky':

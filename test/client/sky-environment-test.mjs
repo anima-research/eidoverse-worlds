@@ -266,6 +266,17 @@ try {
     sky.applyEnvironment({ tonemapMode: 'reinhard' }); const c1 = tm(); sky.applyEnvironment(null); const c2 = tm();
     check('EV17 with no sky (the construct) the curve is the environment\'s too, and absent is ACES again', c1.tm === THREE.ReinhardToneMapping && c2.tm === THREE.ACESFilmicToneMapping, [c1, c2]);
   }
+  // glow (Godot's glow_*): the environment is handed to post.js with the exposure, as it is; a preview too; absent = none
+  {
+    let P = null; try { P = await import('../../client/lib/render/post.js'); } catch (e) { check('post.js loads', false, e?.message ?? String(e)); }
+    const g = () => { const d = P?.postDebug?.(); return d && { enabled: d.glow?.enabled, intensity: d.glow?.intensity, mode: d.glow?.blendMode }; };
+    sky.applyEnvironment({ glowEnabled: true, glowIntensity: 1.5, glowBlendMode: 'additive' }); const a = g();
+    sky.previewEnvironment({ glowEnabled: true, glowIntensity: 0.5 }); const b = g();
+    sky.previewEnvironment(null); const c = g();
+    sky.applyEnvironment(null); const d = g();
+    check('EV18 the environment\'s glow reaches post.js as it is applied (1.5 additive), a preview stands in (0.5, Screen: its absent mode), ending it puts the logged one back, and no environment is no glow',
+      a?.enabled === true && a.intensity === 1.5 && a.mode === 'additive' && b?.intensity === 0.5 && b.mode === 'screen' && c?.intensity === 1.5 && d?.enabled === false, { a, b, c, d });
+  }
   check('no reported errors', reports.length === 0, reports.slice(0, 3));
 } catch (e) { check('ran', false, e?.stack ?? String(e)); }
 

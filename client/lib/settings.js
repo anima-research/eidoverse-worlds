@@ -37,6 +37,13 @@ export const SETTINGS = {
   'shadows.groundCue': { type: 'enum', values: ['blob', 'real'], tiers: { low: 'blob', medium: 'real', high: 'real', ultra: 'real' },
     label: 'body shadows', showIf: 'shadows.enabled',
     hint: 'How people’s bodies meet the ground. real: each body casts a real shadow from the sun and from spotlights, chosen like any other shadow caster (see shadow casters). blob: a soft dark patch that lies on the ground under each body instead, the cheapest. A body that casts no real shadow always gets the patch. Changes live.' },
+  // comfort, not cost alone: a world's post effects are the owner's look, and each viewer may turn them down or off (the
+  // world cannot turn them back on). Applied on top of the world's values (render/post.js). The standing rule: every
+  // world post effect gets a viewer control here that can only reduce it, and post.enabled off covers all of them
+  'post.enabled': { type: 'bool', default: true, label: 'post effects',
+    hint: 'Screen effects a world asks for, such as glow round bright lamps and fire. Off draws every world plain: cheaper, and kinder to eyes that find them too much. A world never turns them back on for you. Not drawn in a headset yet.' },
+  'post.glow': { type: 'enum', values: [0, 25, 50, 75, 100], default: 100, label: 'glow', showIf: 'post.enabled',
+    hint: 'How strongly you see the glow a world asks for, as a share of what it asks: 100% is the owner\'s look, 0% none (and costs nothing). A world that asks for no glow looks the same at every setting.' },
   'particles.density': { type: 'enum', values: ['low', 'med', 'full'], tiers: { low: 'low', medium: 'full', high: 'full', ultra: 'full' },
     shed: { floor: 'low' }, was: 'ew-particles', label: 'particles',
     hint: 'How many sprites particle effects draw. auto lets the engine thin them under load and restore them after.' },

@@ -25,3 +25,10 @@ export function setTonemap(renderer, name) {
   uTonemap.value = TONEMAPS.indexOf(k);
   return k;
 }
+
+// Godot's white for each curve (environment_storage.cpp environment_get_white, at tonemap_white's default 1), which Screen
+// glow normalises by (render/post.js): linear, reinhard and aces 1; agx 16.29, Godot's tonemap_agx_white and exactly three's
+// AgX ceiling (2^AgxMaxEv, 2^4.026069, ToneMappingFunctions.js); neutral (not Godot's) 1, where its shoulder ends
+const WHITE = { [THREE.AgXToneMapping]: 2 ** 4.026069 };
+/** The white Screen glow normalises by under the renderer's curve. */
+export const screenWhite = (toneMapping) => WHITE[toneMapping] ?? 1;

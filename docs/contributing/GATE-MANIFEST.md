@@ -468,6 +468,7 @@ doesn't pay for its time (nissa, 2026-12-02).
 | skypanel | main | `test/client/skypanel-state-test.ts` | bun | ? | 300 s |
 | sky-bakelock | main | `test/client/sky-bakelock-test.mjs` | bun | 0.3 s | 180 s |
 | sky-env-upright | main | `test/client/sky-env-upright-test.mjs` | bun | ? | 300 s |
+| post | main | `test/client/post-test.mjs` | bun | ? | 300 s |
 | sky-swapchain | main | `test/client/sky-swapchain-test.mjs` | bun | 0.3 s | 180 s |
 | sky-lifecycle | main | `test/client/sky-lifecycle-test.mjs` | bun | 0.2 s | 180 s |
 | sky-degrade | main | `test/client/sky-degrade-test.mjs` | bun | ? | 300 s |
@@ -700,6 +701,7 @@ doesn't pay for its time (nissa, 2026-12-02).
 | world-card | browser | `test/client/world-card-probe.ts` | Chromium | ? | 300 s |
 | shiplist-probe | browser | `test/protocol/shiplist-probe.ts` | Chromium | 197 s | 985 s |
 | xss-probe | browser | `test/protocol/xss-probe.ts` | Chromium | 15 s | 180 s |
+| post-pixels | browser | `test/client/post-pixels-check.ts` | Chromium | ? | 300 s |
 | party-probe | browser | `test/protocol/party-probe.ts` | Chromium | 48 s | 240 s |
 | colour-picker | browser | `test/client/colour-picker-bench.ts` | Chromium | 8.1 s | 180 s |
 | vrmic-exec | browser | `test/client/vrmic-exec-test.mjs` | Chromium | 0.5 s | 180 s |

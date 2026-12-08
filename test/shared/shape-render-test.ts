@@ -337,8 +337,9 @@ await tryRow('SK', async () => {
 // ===================================================================== environment: the world's look (Godot's Environment), split from sky (12-07)
 await tryRow('EN', async () => {
   const K = COMPONENTS.environment;
-  const live = ['tonemapMode', 'tonemapExposure', 'fogDensity', 'ambientLightColor', 'ambientLightEnergy', 'ambientLightSkyContribution'];
-  check('EN1 environment is on @world, its six live fields Godot\'s names camelCased, no defaults (absent = as before, so nothing is written into a stored value), each absence said',
+  const live = ['tonemapMode', 'tonemapExposure', 'fogDensity', 'ambientLightColor', 'ambientLightEnergy', 'ambientLightSkyContribution',
+    'glowEnabled', 'glowIntensity', 'glowStrength', 'glowBloom', 'glowBlendMode', 'glowHdrThreshold', 'glowHdrScale', 'glowHdrLuminanceCap'];
+  check('EN1 environment is on @world, its fourteen live fields Godot\'s names camelCased, no defaults (absent = as before, so nothing is written into a stored value), each absence said',
     K?.on === 'world' && keys(K.fields) === keys(Object.fromEntries(live.map((k) => [k, 1]))) && !K.defaults && live.every((k) => !!K.absentMeans?.[k] && !!K.docs?.[k]), [K?.on, K && Object.keys(K.fields), K?.defaults]);
   check('EN1 …the slots AO and the tone curve\'s white will use are reserved names (refused until a reader lands); tonemapMode is no longer reserved', ['tonemapWhite', 'ssaoIntensity'].every((k) => K.reservedFields?.includes(k)) && !K.reservedFields?.includes('tonemapMode'), K.reservedFields);
   const W = scratchWorld('w2r-environment'); const e = () => W.state().entities['@world'].c.environment;
@@ -377,6 +378,19 @@ await tryRow('EN', async () => {
   check('EN7 tonemapMode: linear | reinhard | aces | agx | neutral stored as sent; filmic and a number refused (shape), naming the five; absent stores none and means aces',
     okAll.every(Boolean) && code(t1) === 'shape' && /linear \| reinhard \| aces \| agx \| neutral/.test(t1.refused?.message ?? JSON.stringify(t1.refused)) && code(t2) === 'shape'
       && t3.ok && !('tonemapMode' in (et() ?? {})) && JSON.stringify(K.enums?.tonemapMode) === '["linear","reinhard","aces","agx","neutral"]' && /^aces\b/.test(K.absentMeans?.tonemapMode ?? ''), [okAll, t1.refused, t2.refused, t3.refused, et()]);
+  // glow (Godot's Environment glow_*, latest defaults; render stack 7a): eight live fields, the levels and the rest reserved
+  const Wg = scratchWorld('w2r-environment-glow'); const eg = () => Wg.state().entities['@world'].c.environment;
+  const G = { glowEnabled: true, glowIntensity: 0.8, glowStrength: 1.2, glowBloom: 0.1, glowBlendMode: 'additive', glowHdrThreshold: 0.9, glowHdrScale: 1.5, glowHdrLuminanceCap: 20 };
+  const g1 = Wg.call('set', { id: '@world', component: 'environment', value: G });
+  const gbad = ([['enabled a string', { glowEnabled: 'yes' }, 'shape'], ['intensity above 8', { glowIntensity: 9 }, 'bounds'], ['strength above 2', { glowStrength: 3 }, 'bounds'], ['bloom above 1', { glowBloom: 2 }, 'bounds'],
+    ['threshold above 4', { glowHdrThreshold: 5 }, 'bounds'], ['scale below 0', { glowHdrScale: -1 }, 'bounds'], ['cap above 256', { glowHdrLuminanceCap: 300 }, 'bounds'], ['blend softlight', { glowBlendMode: 'softlight' }, 'shape'],
+    ['levels (reserved)', { glowLevels: [0, 1, 0, 0, 0, 0, 0] }, 'reserved'], ['mix (reserved)', { glowMix: 0.1 }, 'reserved'], ['map (reserved)', { glowMap: 'x' }, 'reserved']] as const)
+    .map(([what, v, want]) => { const r = Wg.call('set', { id: '@world', component: 'environment', value: v, merge: true }); return { what, want, got: code(r) }; });
+  const ABS = { glowEnabled: /^false/, glowIntensity: /^0\.3\b/, glowStrength: /^1\b/, glowBloom: /^0\b/, glowBlendMode: /^screen\b/, glowHdrThreshold: /^1\b/, glowHdrScale: /^2\b/, glowHdrLuminanceCap: /^12\b/ } as Record<string, RegExp>;
+  check('EN8 glow: the eight fields stored as sent; bad values refused (shape, bounds), the levels, mix and map reserved; absent says Godot latest\'s default for each',
+    g1.ok && same(eg(), G) && gbad.every((b) => b.got === b.want) && Object.entries(ABS).every(([k, re]) => re.test(K.absentMeans?.[k] ?? '')) && K.fields.glowEnabled === 'bool' && JSON.stringify(K.enums?.glowBlendMode) === '["additive","screen"]',
+    { g1: g1.refused, stored: eg(), bad: gbad.filter((b) => b.got !== b.want), absent: Object.fromEntries(Object.keys(ABS).map((k) => [k, K.absentMeans?.[k]])) });
+  check('EN8 …the client reads it beside the exposure (sky.js applyWorldEnvironment hands the environment to render/post.js setGlow)', /setGlow\(e\)/.test(read('client/lib/sky/sky.js')), '');
   check('EN7 …the client reads it beside the exposure (sky.js applyWorldEnvironment sets the curve through render/tonemap.js)', /setTonemap\(renderer, e\.tonemapMode\)/.test(read('client/lib/sky/sky.js')), '');
 });
 

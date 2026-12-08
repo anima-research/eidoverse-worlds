@@ -211,6 +211,14 @@ console.log('\n3. the cards: their fields commit as door requests and read back 
     tmF?.t === 'enum' && canon(tmF.options?.map((o: any) => o.v)) === canon(['linear', 'reinhard', 'aces', 'agx', 'neutral']) && tmF.value === 'aces' && tmF.def === 'aces'
       && e1t.one.ok && e1t.ops.length === 1 && e1t.ops[0].args.merge === true && st().environment?.tonemapMode === 'agx' && readBack('environment.tonemapMode') === 'agx' && e1x.errors.length === 1 && !e1x.ops.length,
     JSON.stringify({ tmF, errs: e1x.errors, env: st().environment }));
+  // glow: a check (glowEnabled, absent off), Godot's numbers, the blend mode an enum; one merge
+  const sg = worldSchema(st(), { now: now() }), gf = (k: string) => fieldAt(sg, `environment.${k}`);
+  const e1g = edit({ 'environment.glowEnabled': true, 'environment.glowIntensity': 0.8, 'environment.glowBlendMode': 'additive', 'environment.glowHdrThreshold': 0.9 });
+  check('environment glow rows: glowEnabled a check (off when absent), intensity 0.3 / threshold 1 / cap 12 shown when absent, blend mode additive | screen (screen); an edit is one merge, read back',
+    gf('glowEnabled')?.t === 'check' && gf('glowEnabled')?.value === false && gf('glowIntensity')?.value === 0.3 && gf('glowHdrThreshold')?.value === 1 && gf('glowHdrLuminanceCap')?.value === 12 && gf('glowStrength')?.value === 1 && gf('glowBloom')?.value === 0 && gf('glowHdrScale')?.value === 2
+      && canon(gf('glowBlendMode')?.options?.map((o: any) => o.v)) === canon(['additive', 'screen']) && gf('glowBlendMode')?.value === 'screen'
+      && e1g.one.ok && e1g.ops.length === 1 && st().environment?.glowEnabled === true && st().environment?.glowIntensity === 0.8 && st().environment?.glowBlendMode === 'additive' && readBack('environment.glowEnabled') === true,
+    JSON.stringify({ f: ['glowEnabled', 'glowIntensity', 'glowBlendMode'].map(gf), errs: e1g.errors, env: st().environment }));
   const e2 = edit({ 'terrain.amplitude': '*=2', 'terrain.color': '#112233', 'grass.density': 1.4, 'weather.state': 'rain' });
   check('ground, grass and weather edits: one set terrain, one set grass, one weather request', canon(e2.ops.map((o: any) => o.verb === 'set' ? `set ${o.args.component}` : o.verb).sort()) === canon(['set grass', 'set terrain', 'weather']), JSON.stringify(e2.ops));
   check('…and the door takes the edit as ONE request (one act, one undo)', e2.one.ok, JSON.stringify(e2.one.refused));

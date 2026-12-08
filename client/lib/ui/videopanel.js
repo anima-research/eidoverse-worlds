@@ -46,6 +46,7 @@ function needsReload(row, override) {
 const SHOW = {
   'render.backend': (v) => ({ auto: 'auto', webgl: 'force WebGL', webgpu: 'force WebGPU' })[v],
   'render.scale': (v) => `${Math.round(v * 100)}%`,
+  'post.glow': (v) => `${v}%`,
   'shadows.sunResolution': (v) => `${v}²`,
   'shadows.spotResolution': (v) => `${v}²`,
   'shadows.lampCount': (v) => (v > lampShadowFit() ? `${v} (this GPU fits ${lampShadowFit()})` : `${v}`),
