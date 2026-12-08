@@ -88,11 +88,11 @@ function newReactions(rx) {
   return out;
 }
 
-export const TRANSLATOR = "eidoverse/translate-v1@51";
+export const TRANSLATOR = "eidoverse/translate-v1@53";
 /** The version number in a translator name ("eidoverse/translate-v1@20" → 20), or NaN. Compare numbers, never a regex
  *  of version digits: `@(1[4-9])` quietly stopped matching at @20 and broke four suites (10-22). */
 export const translatorVersion = (name) => { const m = /@(\d+)$/.exec(String(name ?? "")); return m ? Number(m[1]) : NaN; };
-export const TRANSLATOR_SIM = "eidoverse/translate-v1@51";
+export const TRANSLATOR_SIM = "eidoverse/translate-v1@53";
 export const LAB_DOOR_KEY = "ed25519:rRoIPhqlc8rDxC1GZlfHOe1IBJYWQ8MDNg9QuZzMsic";
 const b64url = (bytes) => { let s = ""; for (const x of bytes) s += String.fromCharCode(x); return btoa(s).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, ""); };
 export function translatedGenesis(oldEntries, { key = LAB_DOOR_KEY, operator = key, nonce, provenance } = {}) {
