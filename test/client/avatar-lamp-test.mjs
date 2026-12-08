@@ -181,6 +181,21 @@ console.log('\nBODIES MEET THE GROUND AS THINGS DO -- a caster in the one budget
     sun.intensity = 0; await passes(); const over = casterCasting(av._casterId);
     sun.intensity = sun0; releaseOwner('spot:g9b'); requestLight('spot:g9b', { intensity: 0 }); releaseOwner('spot:g9b'); await passes();
     check('G9 at night, a shadowed spot 3 m beside the body pointing away from it: the body takes no seat and keeps its ground cue; the same spot right over it seats it', spotCasts === true && !seated && cue === true && over === true, { spotCasts, seated, cue, over }); }
+  // G10 a lamp-wearer is a body like any other to the world's point lamps (they leave bodies out: POINT_CASTER_MASK, Godot's
+  // shadow_caster_mask), but its own lamp's map still holds it (a carried lantern throws its carrier's shadow)
+  { const { castsInto } = await import('../../client/lib/render/casters.js');
+    const { setDayness } = await import('../../client/lib/render/lightrig.js'); setDayness(0);   // night: the body's lamp is lit
+    const lit = new Avatar('wearer10', glowingVrm(), {});
+    requestLight('lamp:g10', { authored: true, intensity: 40, range: 8, shadows: true, pos: [0, 2.4, 0.5] }); await passes();
+    const slotOf = (key) => rigDebug().requests.find((r) => r.key === key)?.slot ?? -1;
+    const slot = (i) => { const row = rigDebug().shadows.slots.find((x) => x.slot === i); return row ? { userData: { shadowCasterMask: row.casterMask } } : null; };   // what castsInto reads of a light
+    const own = lit._lamps[0]?.key;
+    let body = null; lit.vrm.scene.traverse((o) => { if (o.isMesh && !body) body = o; });
+    const wsl = slot(slotOf('lamp:g10')), intoWorld = wsl ? castsInto(body, wsl) : null;
+    releaseOwner('lamp:g10'); requestLight('lamp:g10', { intensity: 0 }); releaseOwner('lamp:g10'); await passes();
+    const osl = slot(slotOf(own)), intoOwn = osl ? castsInto(body, osl) : null;
+    lit.dispose(); setDayness(null); await passes();
+    check('G10 a lamp-wearer\'s body is left out of a world point lamp\'s shadow and kept in its own lamp\'s', intoWorld === false && intoOwn === true, { intoWorld, intoOwn, world: slotOf('lamp:g10'), own: slotOf(own) }); }
   // G7 first person: your own body is hidden, so it takes no seat
   { await passes(); const before = casterCasting(av._casterId);
     av.root.visible = false; await passes(); const hidden = casterCasting(av._casterId);

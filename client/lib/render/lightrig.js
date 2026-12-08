@@ -170,6 +170,8 @@ function tuneSlot(k, r) {
   const pl = slots[k];
   if (!pl?.castShadow) return;
   _tunedFor[k] = r ?? null;
+  // a body's own lamp draws every layer (a carried lantern throws its carrier's shadow); a world lamp leaves bodies out
+  pl.userData.shadowCasterMask = r?.body ? 0xFFFFFFFF : POINT_CASTER_MASK;
   const n = pl.shadow.mapSize.x || SHADOW_MAP;
   if (!r || r.body) {
     pl.shadow.bias = BODY_DEPTH_BIAS;
@@ -740,6 +742,7 @@ export const rigDebug = () => ({
         slot: k, holder: r?.key ?? null, asked: _holderWants[k], body: Boolean(r?.body), drawing: castsNow(slots[k]),
         map: slots[k].shadow.mapSize.x, bias: slots[k].shadow.bias, normalBias: +slots[k].shadow.normalBias.toFixed(5),
         tunedFor: _tunedFor[k]?.key ?? null,
+        casterMask: slots[k].userData.shadowCasterMask >>> 0,
         cache: cacheRow(k),
       })),
       castingSpots: _spotShape,

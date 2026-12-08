@@ -8,6 +8,7 @@ import { bodyRuntimeFor, bodyDefFor, capEmissive } from './bodyruntime.js';
 import { measureChain, solveChain } from './reachbone.js';
 import { REACH_CHAINS } from '../../../shared/joints.js';
 import { attachLamps, releaseOwner, updateRequest, glowScale, registerCaster, releaseCaster, casterCasting, shadowsOn, lampCasts } from '../render/lightrig.js';
+import { RENDER_LAYER_BODY } from '../render/casters.js';
 import { setBodyShadows, BODY_NO_CAST } from '../render/materials.js';
 import { BREATH } from '../../../shared/breath.js';
 import {
@@ -120,7 +121,8 @@ export class Avatar {
     // no real shadow (R 12-07: retire the circle; Godot and EEVEE ground characters with the same shadow maps).
     this._casterId = null;
     if (this._lamps.length) {
-      try { setBodyShadows(vrm.scene, true); }
+      // on the body layer like every body, so world point lamps leave it out; its own lamp's slot takes every layer (lightrig tuneSlot)
+      try { setBodyShadows(vrm.scene, true); vrm.scene.traverse((o) => { if (o.isMesh) o.userData.renderLayers = RENDER_LAYER_BODY; }); }
       catch { }
     } else {
       this._casterId = `${this._lampOwner}:caster`;
