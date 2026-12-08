@@ -105,7 +105,7 @@ function load(store) {
 /** The settings for one page. `store` has getItem/setItem (localStorage, or a fake); `conditions` the named
  *  conditions an `overrides` entry may name ({xr: bool}). subscribe(id, fn) fires when effective(id) changes, and
  *  also when the source flips between viewer and tier at the same value. */
-export function makeSettings({ store = null, conditions = {} } = {}) {
+export function makeSettings({ store = null, conditions = {}, urlTier = null } = {}) {
   const doc = load(store);
   const set = {};
   for (const [id, v] of Object.entries(doc.set)) if (validFor(SETTINGS[id], v)) set[id] = v;
@@ -114,7 +114,9 @@ export function makeSettings({ store = null, conditions = {} } = {}) {
   const subs = new Map();
   const last = {};
 
-  const resolveTier = () => (set.tier && set.tier !== 'auto' ? set.tier : 'medium');
+  // a page's ?tier= (a test link for a phone or headset) wins for that load and is never stored
+  let pageTier = TIERS.includes(urlTier) ? urlTier : null;
+  const resolveTier = () => pageTier ?? (set.tier && set.tier !== 'auto' ? set.tier : 'medium');
   let tier = resolveTier();
 
   const row = (id) => {
@@ -169,6 +171,7 @@ export function makeSettings({ store = null, conditions = {} } = {}) {
       else return false;
       if (id === 'tier') {
         for (const k of Object.keys(shedBy)) delete shedBy[k];
+        pageTier = null;   // the viewer's own choice ends the page's
         tier = resolveTier();
       }
       save(id);
@@ -204,4 +207,4 @@ export function makeSettings({ store = null, conditions = {} } = {}) {
 }
 
 const localStore = () => { try { return globalThis.localStorage ?? null; } catch { return null; } };
-export const settings = makeSettings({ store: localStore() });
+export const settings = makeSettings({ store: localStore(), urlTier: (() => { try { return new URLSearchParams(globalThis.location?.search ?? '').get('tier'); } catch { return null; } })() });

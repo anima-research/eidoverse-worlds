@@ -35,6 +35,12 @@ console.log("MEDIUM — a viewer who set nothing draws with main's defaults");
   check("no stored settings and no tier chosen: the tier is medium", s.tier() === "medium", s.tier());
   const off = Object.entries(MAIN).filter(([id, { value }]) => s.get(id) !== value || s.effective(id) !== value).map(([id]) => `${id}=${JSON.stringify(s.get(id))}`);
   check("every row's medium default is main's", off.length === 0, off);
+  // ?tier= (R's phone and Quest links): the page's tier for this load only; a stored choice is not touched, a bad value is ignored
+  { const st = memStore({ "ew-settings": JSON.stringify({ v: 1, set: { tier: "high" } }) }), before = st.getItem("ew-settings");
+    const u = makeSettings({ store: st, urlTier: "low" }), bad = makeSettings({ store: st, urlTier: "ultraviolet" });
+    check("a ?tier= on the page sets the tier for that load (low over a stored high), leaves the store as it was, and an unknown one is ignored",
+      u.tier() === "low" && u.get("shadows.sunResolution") === 1024 && bad.tier() === "high" && st.getItem("ew-settings") === before, { u: u.tier(), bad: bad.tier() });
+    u.set("tier", "medium"); check("…and the viewer choosing a tier in the panel then wins over it", u.tier() === "medium", u.tier()); }
   const viewer = Object.keys(MAIN).filter((id) => s.source(id) !== "tier");
   check("…and comes from the tier, not the viewer", viewer.length === 0, viewer);
   const owned = Object.entries(SETTINGS).filter(([, r]: any) => r.was).map(([id]) => id);
