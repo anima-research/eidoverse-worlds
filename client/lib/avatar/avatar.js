@@ -7,7 +7,7 @@ import { defsRegistry } from '../defs.js';
 import { bodyRuntimeFor, bodyDefFor, capEmissive } from './bodyruntime.js';
 import { measureChain, solveChain } from './reachbone.js';
 import { REACH_CHAINS } from '../../../shared/joints.js';
-import { attachLamps, releaseOwner, updateRequest, glowScale, registerCaster, releaseCaster, casterCasting, shadowsOn } from '../render/lightrig.js';
+import { attachLamps, releaseOwner, updateRequest, glowScale, registerCaster, releaseCaster, casterCasting, shadowsOn, lampCasts } from '../render/lightrig.js';
 import { setBodyShadows, BODY_NO_CAST } from '../render/materials.js';
 import { BREATH } from '../../../shared/breath.js';
 import {
@@ -1227,7 +1227,7 @@ export class Avatar {
 
   /** Whether this body throws a real shadow now: its lamp's, or a seat in the caster budget, with shadows on. */
   castsRealShadow() {
-    return shadowsOn() && (this._lamps.length > 0 || (!!this._casterId && casterCasting(this._casterId)));
+    return shadowsOn() && (this._lamps.some(({ key }) => lampCasts(key)) || (!!this._casterId && casterCasting(this._casterId)));
   }
 
   dispose() {

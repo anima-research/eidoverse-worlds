@@ -177,6 +177,14 @@ console.log('\nBODIES MEET THE GROUND AS THINGS DO -- a caster in the one budget
     check('G7 a body hidden (your own, in first person) gives up its seat; shown again it takes one back', before && !hidden && casterCasting(av._casterId), { before, hidden, after: casterCasting(av._casterId) }); }
   av.dispose();
   check('…and a disposed body leaves the budget', !casterDebug().casterList.some((c) => c.id.startsWith('body:walker')));
+  // G8 a body that wears a lamp counts as shadowed only while one of its lamps casts: with lamp shadows shed (the
+  // governor's last rung) or no casting slot left, it keeps its ground cue (cold read F4, 12-08)
+  { const { shedLampShadows } = await import('../../client/lib/render/lightrig.js');
+    const lit = new Avatar('lampwearer', glowingVrm(), {}); await passes();
+    const cueOf = async () => { lit.update(1 / 60, t); return lit.shadow.visible || lit.groundDecal.visible; };
+    shedLampShadows(true); await passes(); const shedReal = lit.castsRealShadow(), shedCue = await cueOf();
+    shedLampShadows(false); await passes(); lit.dispose(); await passes();
+    check('G8 a lamp-wearing body whose lamp shadows are shed is not counted as shadowed, and keeps its ground cue', shedReal === false && shedCue === true, { shedReal, shedCue }); }
 }
 
 console.log('\nTHE GROUND CUE LIES ON WHAT IS UNDER IT -- Godot\'s Decal on three\'s DecalGeometry (groundecal.js); the flat sprite past the cap');

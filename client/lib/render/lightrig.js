@@ -320,6 +320,8 @@ export function releaseOwner(owner) {
   assignDirty = true;
 }
 export const isCasting = (key) => (requests.get(key)?.slot ?? -1) >= 0;
+/** Whether this request's shadow is drawn now (it holds a casting slot, lamp shadows on): what rigDebug reports as casting. */
+export const lampCasts = (key) => { const r = requests.get(key); return !!r && (r.spot ? r.sslot >= 0 && castsNow(spotSlots[r.sslot]) : r.slot >= 0 && castsNow(slots[r.slot])); };
 
 /** Request a light at each emissive mesh's centre (<=2 per object). `opts.shadows` asks for a casting slot and
  *  defaults to FALSE: only avatar.js passes true, and its lamps are body lamps (the chest dial's tuning, tuneSlot).
@@ -735,7 +737,7 @@ export const rigDebug = () => ({
       cache: cacheState(),
       wantsShadows: want.map((r) => ({
         key: r.key, slot: r.slot,
-        casting: r.spot ? r.sslot >= 0 && castsNow(spotSlots[r.sslot]) : r.slot >= 0 && castsNow(slots[r.slot]),
+        casting: lampCasts(r.key),
         intensity: r.slot >= 0 ? +(slots[r.slot]?.intensity ?? 0).toFixed(3) : 0,
       })),
       anyCasting: held.some((r) => castsNow(slots[r.slot])) || want.some((r) => r.spot && r.sslot >= 0 && castsNow(spotSlots[r.sslot])),
