@@ -419,28 +419,29 @@ register('use', (arg) => {
 });
 
 const UNSTUCK_SAID = {
-  'on-top': 'up onto the top of what you were stuck in',
-  nearby: 'moved to the nearest free spot',
-  free: 'you\'re not stuck: nothing holds you here, so you stay where you are (/respawn takes you back to the world\'s arrival place)',
+  'on-top': 'You\'re now standing on top of what you were stuck in.',
+  nearby: 'You moved to the nearest free spot.',
+  free: 'You\'re not stuck: nothing holds you here, so you stay put. /respawn takes you back to the world\'s arrival place.',
 };
-const seatedWords = (cmd) => `you're on a seat: get off first (X), then /${cmd}`;
-const refusedWords = (r) => (r.refused?.didntLand ? `the world didn't answer in time, and it still has you at ${r.refused.at.map((n) => n.toFixed(1)).join(', ')}: the move didn't land`
-  : r.refused?.mayHaveLanded ? `the world hasn't answered yet, and it may still land (${r.refused.reason})`
-  : r.refused ? `the world refused: ${r.refused.reason}${r.refused.fix ? ` (${r.refused.fix})` : ''}` : 'the world didn\'t answer');
+const BACK = '/respawn takes you back to the world\'s arrival place.';
+const seatedWords = (cmd) => `You're on a seat. Get off first (X), then use /${cmd}.`;
+const refusedWords = (r) => (r.refused?.didntLand ? `You stay where you are. The world didn't answer in time, and it still has you at ${r.refused.at.map((n) => n.toFixed(1)).join(', ')}, so the move didn't land.`
+  : r.refused?.mayHaveLanded ? `You stay where you are for now. The world hasn't answered yet, so the move may still land (${r.refused.reason}).`
+  : r.refused ? `You stay where you are. The world refused: ${r.refused.reason}${r.refused.fix ? ` (${r.refused.fix})` : ''}.` : 'You stay where you are, because the world didn\'t answer.');
 register('unstuck', async () => {
   if (occupiedBody()) return logChat('*', seatedWords('unstuck'));
-  if (flying()) return logChat('*', 'you\'re flying, so nothing holds you: land first (F), then /unstuck');
+  if (flying()) return logChat('*', 'You\'re flying, so nothing holds you. Land first (F), then use /unstuck.');
   if (isDowned()) getUp();
   const r = await unstickMe();
-  if (!r.spot) return logChat('*', 'nothing near you is free: /respawn takes you back to the world\'s arrival place');
-  logChat('*', r.ok ? UNSTUCK_SAID[r.spot.how] : `you stay where you are: ${refusedWords(r)} (/respawn takes you back to the world's arrival place)`);
+  if (!r.spot) return logChat('*', `Nothing near you is free. ${BACK}`);
+  logChat('*', r.ok ? UNSTUCK_SAID[r.spot.how] : `${refusedWords(r)} ${BACK}`);
 });
 register('respawn', async () => {
   if (occupiedBody()) return logChat('*', seatedWords('respawn'));
   if (isDowned()) getUp();
   const r = await respawnAsked();
-  if (r.ok) return logChat('*', 'back at the world\'s arrival place');
-  logChat('*', r.unloaded ? 'this world hasn\'t loaded yet' : `you stay where you are: ${refusedWords(r)}`);
+  if (r.ok) return logChat('*', 'You\'re back at the world\'s arrival place.');
+  logChat('*', r.unloaded ? 'This world hasn\'t loaded yet.' : refusedWords(r));
 });
 
 register('sit', (arg) => {

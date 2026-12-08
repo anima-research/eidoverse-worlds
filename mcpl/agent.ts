@@ -962,32 +962,32 @@ export class WorldAgent {
       this.lastWalkNote = `you fell below this world's bounds: you are back at its arrival place (${sp.pos.map((n: number) => n.toFixed(1)).join(", ")})${r?.ok ? "" : `, though the authority said ${r?.refused?.code ?? "nothing"}`}`;
     } finally { this.respawning = false; }
   }
-  private refusedWords(r: any) { return r?.refused ? `the world refused (${r.refused.code}): ${r.refused.reason}${r.refused.fix ? ` (${r.refused.fix})` : ""}` : "the world didn't answer"; }
+  private refusedWords(r: any) { return r?.refused ? `You stay where you are. The world refused (${r.refused.code}): ${r.refused.reason}${r.refused.fix ? ` (${r.refused.fix})` : ""}.` : "You stay where you are, because the world didn't answer."; }
   /** The respawn tool: a teleport to the world's arrival place (shared/spawn.js fallBackOf), asked of the authority first;
    *  the body goes there only when it agrees. */
   async respawnAsked(): Promise<{ ok: boolean; text: string }> {
-    if (this.myOccupancy) return { ok: false, text: "you're on a seat: detach first, then respawn" };
+    if (this.myOccupancy) return { ok: false, text: "You're on a seat. Detach first, then call respawn." };
     const sp = this.replica?.st ? fallBackOf(this.replica.st) : null;
-    if (!sp) return { ok: false, text: "this world hasn't loaded yet, so it has no arrival place to send you to" };
+    if (!sp) return { ok: false, text: "This world hasn't loaded yet, so it has no arrival place to send you to." };
     const r = await this.request("move", { to: sp.pos, teleport: true });
-    if (!r?.ok) return { ok: false, text: `you stay where you are: ${this.refusedWords(r)}` };
+    if (!r?.ok) return { ok: false, text: this.refusedWords(r) };
     this.placeBody(sp.pos, "asked", sp.yaw); this.trackAt = [...sp.pos]; this.trackArrived = true;
-    return { ok: true, text: `you're back at this world's arrival place (${sp.pos.map((n: number) => n.toFixed(1)).join(", ")})` };
+    return { ok: true, text: `You're back at this world's arrival place (${sp.pos.map((n: number) => n.toFixed(1)).join(", ")}).` };
   }
   /** The unstuck tool: out of what the body is stuck in (shared/unstuck.js findFreeSpot on the feet's colliders), as an
    *  ordinary walk the authority judges: so no further than it walks in one step (TRACK.cap), up or across. */
   async unstuck(): Promise<{ ok: boolean; text: string }> {
-    if (this.myOccupancy) return { ok: false, text: "you're on a seat: detach first, then unstuck" };
-    if (this.airborne()) return { ok: false, text: "you're flying, so nothing holds you: land first, then unstuck" };
+    if (this.myOccupancy) return { ok: false, text: "You're on a seat. Detach first, then call unstuck." };
+    if (this.airborne()) return { ok: false, text: "You're flying, so nothing holds you. Land first, then call unstuck." };
     const s = inWorld(this.world, () => freeSpotFor(this.pos, (x, z) => this.heightAt(x, z)));
-    if (s === undefined) return { ok: false, text: "your body's colliders are still loading: try again in a moment" };
-    if (!s) return { ok: false, text: "nothing near you is free: respawn takes you back to the world's arrival place" };
-    if (s.how === "free") return { ok: true, text: "you're not stuck: nothing holds you here, so you stay where you are (respawn takes you back to the world's arrival place)" };
+    if (s === undefined) return { ok: false, text: "Your body's colliders are still loading. Try again in a moment." };
+    if (!s) return { ok: false, text: "Nothing near you is free. Respawn takes you back to the world's arrival place." };
+    if (s.how === "free") return { ok: true, text: "You're not stuck: nothing holds you here, so you stay put. Respawn takes you back to the world's arrival place." };
     const to = [r3(s.x), r3(s.y), r3(s.z)];
     const r = await this.request("move", { to });
-    if (!r?.ok) return { ok: false, text: `you stay where you are: ${this.refusedWords(r)}; respawn takes you back to the world's arrival place` };
+    if (!r?.ok) return { ok: false, text: `${this.refusedWords(r)} Respawn takes you back to the world's arrival place.` };
     this.placeBody(to, "unstuck"); this.trackAt = Array.isArray(r.at) ? r.at : to; this.trackArrived = true;
-    return { ok: true, text: s.how === "on-top" ? `up onto the top of what you were stuck in (${to.map((n) => n.toFixed(1)).join(", ")})` : `moved to the nearest free spot (${to.map((n) => n.toFixed(1)).join(", ")})` };
+    return { ok: true, text: s.how === "on-top" ? `You're now standing on top of what you were stuck in (${to.map((n) => n.toFixed(1)).join(", ")}).` : `You moved to the nearest free spot (${to.map((n) => n.toFixed(1)).join(", ")}).` };
   }
   anims: { name: string; mode: "loop" | "hold"; kind: "clip" | "pose" | "live" | "track"; clip?: string; bodyMode?: string }[] = [];
   get anim() { return this.anims.at(-1) ?? null; }

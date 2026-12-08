@@ -64,14 +64,14 @@ try {
   check('(control) the body is caught inside the slab: it stands on the slab\'s underside, its head in the slab', inSlab.y > 1.9 && inSlab.y < 3.2, JSON.stringify(inSlab));
   const r3u = await say('/unstuck');
   const onSlab = await pos();
-  check('P3 /unstuck caught inside it puts you on its top, never on its underside inside it, and says so', Math.abs(onSlab.y - 4.5) < 0.1 && /up onto the top/.test(r3u.last), JSON.stringify({ onSlab, r3u }));
+  check('P3 /unstuck caught inside it puts you on its top, never on its underside inside it, and says so', Math.abs(onSlab.y - 4.5) < 0.1 && /You're now standing on top of what you were stuck in/.test(r3u.last), JSON.stringify({ onSlab, r3u }));
   await pause('gravity runs on the slab', 1500);
   const settled = await pos();
   check('P3b …and you stay there once gravity has run (1.5 s)', Math.abs(settled.y - 4.5) < 0.1, JSON.stringify(settled));
   const r2 = await say('/unstuck');
   const again = await pos();
   check('P4 /unstuck on its top leaves you there and says you\'re not stuck',
-    Math.hypot(again.x - settled.x, again.y - settled.y, again.z - settled.z) < 0.05 && /you.re not stuck/.test(r2.last), JSON.stringify({ again, r2 }));
+    Math.hypot(again.x - settled.x, again.y - settled.y, again.z - settled.z) < 0.05 && /You.re not stuck/.test(r2.last), JSON.stringify({ again, r2 }));
 
   const arrived = await pg.evaluate(async (p) => (await (await import('./lib/net.js')).sendRequest('move', { to: [p.x, p.y, p.z] }))?.ok === true, again);
   check('(setup) the authority has my body where I stand (an arrival: a world without physics doesn\'t track bodies on its own)', arrived);

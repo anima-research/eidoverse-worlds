@@ -36,7 +36,7 @@ const noSlab = () => C.removeCollider("slab");
   const r = await handleTool(ctxOf(ag), "unstuck", {});
   ok(!r.isError && sent.length === 1 && sent[0].verb === "move" && sent[0].args.teleport === undefined && sent[0].args.to[1] === 4.4 && sent[0].args.to[0] === 1,
     "A1 caught inside a slab (2..4.4): unstuck asks the authority for an ordinary walk (no teleport) onto its top", sent);
-  ok(ag.pos.y === 4.4 && /up onto the top/.test(textOf(r)), "A2 …and on ok the body is there, and the reply says so", { y: ag.pos.y, t: textOf(r) });
+  ok(ag.pos.y === 4.4 && /You're now standing on top of what you were stuck in/.test(textOf(r)), "A2 …and on ok the body is there, and the reply says so", { y: ag.pos.y, t: textOf(r) });
   ok(JSON.stringify(ag.trackAt) === "[1,4.4,1]" && ag.trackArrived === true, "A8 …and the authority's place for it is where it went (trackAt), so the next walk starts there", { trackAt: ag.trackAt, arrived: ag.trackArrived }); }
 
 { const { ag } = agentAt([1, 2, 1], (v, a) => ({ ok: true, at: a.to })); ag.clip = "ragdoll"; ag.heldPose = { hips: [0, 0, 0, 1] }; ag.heldPoseAuthored = false;
@@ -45,18 +45,18 @@ const noSlab = () => C.removeCollider("slab");
 
 { const { ag, sent } = agentAt([1, 2, 1], () => ({ ok: false, refused: { code: "solid", reason: "the slab is in the way", fix: "walk around it" } }));
   const r = await handleTool(ctxOf(ag), "unstuck", {});
-  ok(r.isError === true && ag.pos.y === 2 && sent.length === 1 && /the slab is in the way/.test(textOf(r)) && /respawn/.test(textOf(r)),
+  ok(r.isError === true && ag.pos.y === 2 && sent.length === 1 && /the slab is in the way/.test(textOf(r)) && /Respawn takes you back/.test(textOf(r)),
     "A3 the authority refuses: the body stays, the reply gives its reason and names respawn", { y: ag.pos.y, t: textOf(r) });
   noSlab(); }
 
 { roof(3, 3.4); const { ag, sent } = agentAt([1, 0, 1]);
   const r = await handleTool(ctxOf(ag), "unstuck", {});
-  ok(!r.isError && sent.length === 0 && ag.pos.y === 0 && /you're not stuck/.test(textOf(r)), "A4 walled in under a roof, nothing holding the body: nothing is sent, it isn't lifted, and the reply says it isn't stuck", { sent, t: textOf(r) });
+  ok(!r.isError && sent.length === 0 && ag.pos.y === 0 && /You're not stuck/.test(textOf(r)), "A4 walled in under a roof, nothing holding the body: nothing is sent, it isn't lifted, and the reply says it isn't stuck", { sent, t: textOf(r) });
   C.removeStructureBoxes("roof"); }
 
 { slab(30, 2, 6.5); const { ag, sent } = agentAt([1, 2, 1]);
   const r = await handleTool(ctxOf(ag), "unstuck", {});
-  ok(r.isError === true && sent.length === 0 && /nothing near you is free/.test(textOf(r)), "A5 caught inside a slab whose top is 4.5 m up, past one authority step (4 m): not looked for, nothing sent, respawn named", { sent, t: textOf(r) });
+  ok(r.isError === true && sent.length === 0 && /Nothing near you is free/.test(textOf(r)), "A5 caught inside a slab whose top is 4.5 m up, past one authority step (4 m): not looked for, nothing sent, respawn named", { sent, t: textOf(r) });
   noSlab(); }
 
 { slab(8, 2, 4.4); const { ag, sent } = agentAt([1, 2, 1]); ag.flight = { phase: "SOAR" };
@@ -67,13 +67,13 @@ const noSlab = () => C.removeCollider("slab");
 { C.fitSupportGrid("rug", { version: 1, n: 24, minXZ: [-3, -3], sizeXZ: [6, 6], lie: 0, certSpread: 0.02, cells: Array.from({ length: 24 * 24 }, (_, i) => ((i % 24) < 12 ? 0.1 : 1.0)) }, { position: [0, 0, 0] });
   const { ag, sent } = agentAt([-2, 0.1, 0]);
   const r = await handleTool(ctxOf(ag), "unstuck", {});
-  ok(!r.isError && sent.length === 0 && /you're not stuck/.test(textOf(r)), "A10 (F4) standing on an uneven support grid's low cell: not stuck, nothing sent (the grid is read by its cell, not its box)", { sent, t: textOf(r) });
+  ok(!r.isError && sent.length === 0 && /You're not stuck/.test(textOf(r)), "A10 (F4) standing on an uneven support grid's low cell: not stuck, nothing sent (the grid is read by its cell, not its box)", { sent, t: textOf(r) });
   C.removeCollider("rug"); }
 
 { slab(8, 2, 4.4); const { ag, sent } = agentAt([1, 2, 1]); ag.setOccupant({ to: "bench.seat" });
   const r = await handleTool(ctxOf(ag), "unstuck", {});
   const r2 = await handleTool(ctxOf(ag), "respawn", {});
-  ok(r.isError === true && r2.isError === true && sent.length === 0 && /detach first/.test(textOf(r)) && /detach first/.test(textOf(r2)),
+  ok(r.isError === true && r2.isError === true && sent.length === 0 && /Detach first/.test(textOf(r)) && /Detach first/.test(textOf(r2)),
     "A6 seated: neither tool moves the body; both say detach first", { sent, a: textOf(r), b: textOf(r2) });
   noSlab(); }
 
