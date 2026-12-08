@@ -211,6 +211,7 @@ groundRim.renderOrder = -10; groundRim.raycast = () => {};
 ground.add(groundRim);
 // they travel in the vertex shader, so their bounds say nothing (and XR per-eye culling misjudges huge planes): never culled
 for (const m of [ground, groundRim]) { m.receiveShadow = true; m.frustumCulled = false; }
+ground.userData.flatGround = true;   // what it draws: the plane y = its height, everywhere (groundecal.js reads it)
 scene.add(ground);
 
 globalThis.THREE = Object.assign({}, THREE, TSL);

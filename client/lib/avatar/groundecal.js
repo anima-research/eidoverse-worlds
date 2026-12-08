@@ -112,12 +112,16 @@ export function buildGroundPatch(x, gy, z, half, receivers = receiversAt(x, z, h
   const top = gy + DECAL.up + DECAL.regroundY, bot = gy - DECAL.down - DECAL.regroundY;
   const parts = [];
   let tris = 0;
-  const terrain = getTerrainMesh();
+  const terrain = getTerrainMesh(), flats = new Set();
   for (const mesh of receivers) {
     mesh.updateWorldMatrix(true, false);
     const world = [];
-    let isTerrain = false; for (let o = mesh; o; o = o.parent) if (o === terrain) { isTerrain = true; break; }
-    if (!(isTerrain && heightfieldTris(mesh, x - H, x + H, z - H, z + H, world))) {
+    let isTerrain = false, flat = null; for (let o = mesh; o; o = o.parent) { if (o === terrain) isTerrain = true; if (o.userData?.flatGround) flat = o; }
+    if (flat) {   // the default ground (core.js): an endless plane at its height, drawn round the eye, so two triangles over the box
+      if (flats.has(flat)) continue; flats.add(flat);
+      const y = flat.getWorldPosition(_e).y, a = [x - H, y, z - H], b = [x - H, y, z + H], c = [x + H, y, z + H], d = [x + H, y, z - H];
+      world.push(...a, ...b, ...d, ...b, ...c, ...d);
+    } else if (!(isTerrain && heightfieldTris(mesh, x - H, x + H, z - H, z + H, world))) {
       const g = gridOf(mesh);
       if (!g) continue;
       const seen = new Set();

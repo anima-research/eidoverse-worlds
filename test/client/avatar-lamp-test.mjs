@@ -294,4 +294,17 @@ console.log('\nTHE GROUND CUE LIES ON WHAT IS UNDER IT -- Godot\'s Decal on thre
   settings.set('shadows.groundCue', null);
 }
 
+console.log('\nTHE DEFAULT GROUND IS A PLANE -- the decal on a world with no terrain (cold read F5, 12-08)');
+{ const { buildGroundPatch, groundDecalStats } = await import('../../client/lib/avatar/groundecal.js');
+  // core.js's default ground: a 96-wedge disc out to 120 m and a ring to 260 m, drawn round the eye by its vertex shader,
+  // so on the CPU it stands at the origin; it is marked as the endless plane it draws
+  const disc = new THREE.Mesh(new THREE.CircleGeometry(120, 96).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial());
+  const ring = new THREE.Mesh(new THREE.RingGeometry(120, 260, 96, 1).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial());
+  disc.add(ring); disc.userData.flatGround = true; disc.updateMatrixWorld(true);
+  const t0 = performance.now(); const near = buildGroundPatch(3, 0, 2, 0.5, [disc, ring]); const ms = performance.now() - t0;
+  const far = buildGroundPatch(300, 0, 300, 0.5, [disc, ring]);
+  check('D14 on the default ground a decal lands 300 m from the origin too (the ground is drawn everywhere), and the first build reads no triangle index of the disc (2 triangles, well under 50 ms)',
+    (far?.attributes?.position?.count ?? 0) > 0 && (near?.attributes?.position?.count ?? 0) > 0 && groundDecalStats().trianglesLast <= 4 && ms < 50,
+    { far: far?.attributes?.position?.count ?? 0, near: near?.attributes?.position?.count ?? 0, tris: groundDecalStats().trianglesLast, ms: +ms.toFixed(1) }); }
+
 S.done();
