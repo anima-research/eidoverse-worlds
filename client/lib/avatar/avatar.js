@@ -1256,8 +1256,9 @@ function makeBlobShadow() {
     c.width = c.height = 128;
     const ctx = c.getContext('2d');
     const g = ctx.createRadialGradient(64, 64, 4, 64, 64, 62);
-    g.addColorStop(0, 'rgba(0,0,0,0.5)');
-    g.addColorStop(0.6, 'rgba(0,0,0,0.22)');
+    // strong enough to read as contact on flat ground through the decal's fades (12-07 captures: 0.5 / 0.22 gave ~2 % on a step)
+    g.addColorStop(0, 'rgba(0,0,0,0.75)');
+    g.addColorStop(0.6, 'rgba(0,0,0,0.32)');
     g.addColorStop(1, 'rgba(0,0,0,0)');
     ctx.fillStyle = g; ctx.fillRect(0, 0, 128, 128);
     blobTex = new THREE.CanvasTexture(c);
