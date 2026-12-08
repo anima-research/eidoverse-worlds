@@ -424,7 +424,7 @@ const UNSTUCK_SAID = {
   free: 'you\'re not stuck: nothing holds you here, so you stay where you are (/respawn takes you back to the world\'s arrival place)',
 };
 const seatedWords = (cmd) => `you're on a seat: get off first (X), then /${cmd}`;
-const refusedWords = (r) => (r.refused?.didntLand ? 'the world didn\'t answer in time, and it has you where you were: the move didn\'t land'
+const refusedWords = (r) => (r.refused?.didntLand ? `the world didn't answer in time, and it still has you at ${r.refused.at.map((n) => n.toFixed(1)).join(', ')}: the move didn't land`
   : r.refused?.mayHaveLanded ? `the world hasn't answered yet, and it may still land (${r.refused.reason})`
   : r.refused ? `the world refused: ${r.refused.reason}${r.refused.fix ? ` (${r.refused.fix})` : ''}` : 'the world didn\'t answer');
 register('unstuck', async () => {

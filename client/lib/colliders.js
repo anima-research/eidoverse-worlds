@@ -498,12 +498,13 @@ const AXES6 = [[0, -1, 0], [0, 1, 0], [1, 0, 0], [-1, 0, 0], [0, 0, 1], [0, 0, -
 /** A body standing at (x, y, z), `tall` high, as /unstuck reads it (shared/unstuck.js colliderProbes). → {inside, room}.
  *  inside: its feet are in something solid. A box: they are within it. An exact mesh: the ray straight down meets a
  *  triangle's back first (its normal along the ray: three-mesh-bvh's DoubleSide raycast answers either side at the
- *  same distance, so the distance alone can't tell), and so do at least four of six rays along the axes. The vote
- *  keeps a piece sunk into another (a beam in a slab, a roof resting into a wall's top) from hiding the inside; the
- *  ray down keeps a mesh with no face under you (a floorless shed, an open-bottom wall: the same shape) hollow, as
- *  physics engines treat a trimesh. buildExact keeps a mirrored mesh's winding outward. A support grid has no inside
- *  (feet under a cell's top already stand below their ground). room: nothing over the feet within `tall`; a grid
- *  counts by the cell they stand in, never by its box. */
+ *  same distance, so the distance alone can't tell), and so does the ray straight up, or at least four of six rays
+ *  along the axes do. The vote keeps a piece sunk in from above or beside (a beam in a slab, a roof resting into a
+ *  wall's top) from hiding the inside. Requiring the rays down and up is this code's own choice, not a physics
+ *  engine's (they treat every trimesh as hollow): a mesh with no face under you or over you (a floorless shed, a
+ *  roofless room) isn't counted as solid around you. It is a heuristic, not a point-in-mesh test. buildExact keeps a
+ *  mirrored mesh's winding outward. A support grid has no inside (feet under a cell's top already stand below their
+ *  ground). room: nothing over the feet within `tall`; a grid counts by the cell they stand in, never by its box. */
 export function bodyRoom(x, y, z, tall) {
   let inside = false, room = true;
   const feet = y + 0.05, head = tall - 0.05;
@@ -528,7 +529,7 @@ export function bodyRoom(x, y, z, tall) {
         const back = !!hit?.face && hit.face.normal.dot(d) > 0;
         if (back) { backs++; if (d.y === -1) floorBack = true; }
       }
-      if (floorBack && backs >= 4) inside = true;
+      if (floorBack && above?.face && (above.face.normal.y > 0 || backs >= 4)) inside = true;
       if (above && above.distance < h) room = false;
       continue;
     }

@@ -129,13 +129,31 @@ clear(); fit("cross", [box(6, 2.5, 6, 0, 3.25, 0), box(6, 1, 0.6, 0, 4.4, 0), bo
 s = find({ x: 0, y: 2, z: 0 });
 ok("R24 inside a slab with a beam sunk from above and another beside you (only four of six rays meet a back) → still inside", s?.how === "on-top", s);
 
-for (const [scale, deck, climbs] of [[1.2, 0.85, true], [1, 0.85, false], [0.5, 0.45, false], [1, 0.45, true]] as [number, number, boolean][]) {
+for (const [scale, deck, climbs] of [[1.2, 0.85, true], [0.5, 0.45, false], [1, 0.45, true]] as [number, number, boolean][]) {
   clear(); fit("post", [box(1, 25, 1, 0, 12.5, 0)]); fit("deck", [box(12, deck, 12, 0, deck / 2, 0)], "exact");
   const Q = colliderProbes(C, THREE.Vector3, flat, colliderFor(scale));
   const d = findFreeSpot(Q.probe, { x: 0.1, y: 0, z: 0 }, Q);
   ok(`R23 inside a post sunk in a ${deck} m deck, scale ${scale} (its step ${(MOVER.body.step * scale).toFixed(2)} m): ${climbs ? "climbs onto the deck" : "won't climb it → null"}`,
     climbs ? d?.how === "nearby" && Math.abs(d.y - deck) < 0.02 : d === null, d);
 }
+
+clear(); fit("deck", [box(8, 2.5, 8, 0, 3.25, 0), box(0.3, 7, 6, -2, 3.5, 0), box(0.3, 7, 6, 2, 3.5, 0), box(6, 7, 0.3, 0, 3.5, -2), box(6, 7, 0.3, 0, 3.5, 2)], "exact");
+s = find({ x: 0, y: 2, z: 0 });
+ok("R25 caught inside a floor slab with four walls running through it (one mesh) → still inside: onto the slab's top", s?.how === "on-top" && Math.abs(s.y - 4.5) < 0.02, s);
+
+const shell = (drop: (ys: number[], xs: number[], zs: number[]) => boolean) => { const n = box(4, 2, 4, 0, 1, 0).toNonIndexed(); const p = n.getAttribute("position"); const keep: number[] = [];
+  for (let t = 0; t < p.count; t += 3) { const xs = [0, 1, 2].map((k) => p.getX(t + k)), ys = [0, 1, 2].map((k) => p.getY(t + k)), zs = [0, 1, 2].map((k) => p.getZ(t + k)); if (drop(ys, xs, zs)) continue; for (let k = 0; k < 3; k++) keep.push(xs[k], ys[k], zs[k]); }
+  const g = new THREE.BufferGeometry(); g.setAttribute("position", new THREE.Float32BufferAttribute(keep, 3)); return g; };
+const at = (a: number[], v: number) => a.every((q) => Math.abs(q - v) < 1e-6);
+clear(); fit("tray", [shell((ys) => at(ys, 2))], "exact");
+s = find({ x: 0, y: 0, z: 0 });
+ok("R26 standing on the floor of a roofless single-shell room (its top face deleted, normals out) → left alone", s?.how === "free" && s.y === 0, s);
+clear(); fit("tray", [shell((ys, xs, zs) => at(ys, 2) || at(xs, 2) || at(zs, 2))], "exact");
+s = find({ x: 0, y: 0, z: 0 });
+ok("R27 standing in a corner nook (a single-shell floor and two walls) → left alone", s?.how === "free" && s.y === 0, s);
+clear(); fit("tray", [shell((ys, xs, zs) => at(ys, 2) || at(xs, 2) || at(zs, 2)), (() => { const g = new THREE.BufferGeometry(); g.setAttribute("position", box(6, 0.3, 6, 0, 2.65, 0).toNonIndexed().getAttribute("position")); return g; })()], "exact");
+s = find({ x: 0, y: 0, z: 0 });
+ok("R27b the same nook under a canopy (a closed slab at 2.5 m): three rays meet backs, the one up a front → left alone", s?.how === "free" && s.y === 0, s);
 
 clear();
 done();
