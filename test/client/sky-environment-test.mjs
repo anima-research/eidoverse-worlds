@@ -175,15 +175,15 @@ try {
     check(`EV4 ${system}: fogDensity is the fog's density per metre as written (0.03 → 0.03, 0 → none)`, near(e4.fog, 0.03) && e4z.fog === 0, [e4.fog, e4z.fog]);
     const P = 'EV5';
     const mixNoon = await at(base, { ambientLightColor: COL, ambientLightEnergy: E, ambientLightSkyContribution: 0.25 });
-    check(`${P} ${system}: Godot's mix: the world's ambient is colour × energy × (1 − share) (${E} × 0.75), the colour linear [${COL}]`,
-      near(mixNoon.amb, E * 0.75) && same(mixNoon.ambC, COL), mixNoon);
+    check(`${P} ${system}: Godot's mix: the world's ambient is colour × energy × (1 − share) (${E} × 0.75), × π so energy means Godot's (three's indirect diffuse is irradiance × albedo/π, Godot's ambient × albedo), the colour linear [${COL}]`,
+      near(mixNoon.amb, Math.PI * E * 0.75) && same(mixNoon.ambC, COL), mixNoon);
     check(`${P} ${system}: …and the sky's hemisphere is scaled by the share (0.25 of its own)${system === 'eidoverse' ? ", after the sky's per-frame rewrite" : ''}`,
       near(mixNoon.hemi, 0.25 * none.hemi, 1e-6) && none.hemi > 0, [mixNoon.hemi, none.hemi]);
     check(`${P} ${system}: …the sun, the fill and the rest are not ambient and do not move`, same(mixNoon.others, none.others), [mixNoon.others, none.others]);
     frames(5);
     check(`EV5b ${system}: more frames do not compound the share`, near(core.hemi.intensity, mixNoon.hemi, 1e-6), [core.hemi.intensity, mixNoon.hemi]);
     const mixNight = await at({ ...base, hours: 0 }, { ambientLightColor: COL, ambientLightEnergy: E, ambientLightSkyContribution: 0.25 });
-    check(`${P} ${system}: …the constant part is the same at midnight (#450's point: a floor of light the hour does not change)`, near(mixNight.amb, E * 0.75) && same(mixNight.ambC, COL), mixNight);
+    check(`${P} ${system}: …the constant part is the same at midnight (#450's point: a floor of light the hour does not change)`, near(mixNight.amb, Math.PI * E * 0.75) && same(mixNight.ambC, COL), mixNight);
     const share1 = await at(base, { ambientLightColor: COL, ambientLightEnergy: E });
     check(`EV6 ${system}: with the share absent (1: all the sky's), the colour adds nothing and the hemisphere is the sky's own`, share1.amb === 0 && near(share1.hemi, none.hemi, 1e-6), share1);
     const old = await at({ ...base, exposure: 0.5, fog: 3 }, null);
@@ -196,7 +196,7 @@ try {
   const builds = BAKE.builds, expBefore = renderer.toneMappingExposure;
   sky.applyEnvironment({ tonemapExposure: 1.5, fogDensity: 0.04, ambientLightSkyContribution: 0.5, ambientLightEnergy: 2 });
   const now = look();
-  check('EV8 a change of environment re-tunes at once, with no sky render or rebuild', near(now.exp, 1.5 * expBefore) && near(now.fog, 0.04) && near(now.amb, 1) && BAKE.builds === builds, { now, builds, was: BAKE.builds });
+  check('EV8 a change of environment re-tunes at once, with no sky render or rebuild', near(now.exp, 1.5 * expBefore) && near(now.fog, 0.04) && near(now.amb, Math.PI) && BAKE.builds === builds, { now, builds, was: BAKE.builds });
   sky.previewEnvironment({ tonemapExposure: 0.5 });
   const pv = look();
   sky.applyEnvironment({ tonemapExposure: 1.25 });
@@ -213,7 +213,7 @@ try {
   sky.applyEnvironment(restEnv);
   const c1 = look();
   check('EV11 with no sky (the construct), an environment tunes the scene at rest: exposure 2, fog 0.05, the rest hemisphere × the share, the sun the rest sun, nothing of the last sky',
-    near(c1.exp, 2) && near(c1.fog, 0.05) && near(c1.hemi, 0.25 * REST.hemi[2]) && near(c1.amb, E * 0.75) && near(core.sun.intensity, REST.sun[1]), { c1, sun: core.sun.intensity });
+    near(c1.exp, 2) && near(c1.fog, 0.05) && near(c1.hemi, 0.25 * REST.hemi[2]) && near(c1.amb, Math.PI * E * 0.75) && near(core.sun.intensity, REST.sun[1]), { c1, sun: core.sun.intensity });
   sky.applyEnvironment(null); sky.applyEnvironment(restEnv); await sky.clearSky(); await settle();
   const c2 = look();
   check('EV11b …and a sky taken down after the environment arrived keeps it (the rest does not overwrite it)', near(c2.exp, 2) && near(c2.fog, 0.05) && near(c2.hemi, 0.25 * REST.hemi[2]), c2);

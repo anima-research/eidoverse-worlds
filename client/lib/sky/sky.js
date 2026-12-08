@@ -299,7 +299,7 @@ function tuneRest() {
   renderer.toneMappingExposure = e.tonemapExposure ?? 1;
   hemi.intensity = REST.hemi[2] * skyShare(); SKY_SHARE.value = skyShare();
   worldAmbient.color.setRGB(...(e.ambientLightColor ?? [0, 0, 0]), THREE.LinearSRGBColorSpace);
-  worldAmbient.intensity = (e.ambientLightEnergy ?? 1) * (1 - skyShare());
+  worldAmbient.intensity = Math.PI * (e.ambientLightEnergy ?? 1) * (1 - skyShare());   // × π: three's indirect diffuse is irradiance × albedo/π, Godot's ambient × albedo
 }
 const BLACK = Object.freeze([0, 0, 0]);
 /** No sky at all (the construct: a world with no sky of its own, on the default ground). Whatever sky was drawn is
@@ -1097,7 +1097,7 @@ function applyTuning(a, day, warmth = Math.pow(1 - day, 1.5), sunPos = null, sky
   // Godot's ambient: mix(colour × energy, the sky's, skyShare). The sky's share scales the hemisphere (here on the basic
   // sky, after update() on the detailed one); the rest is this light, the same at every hour
   worldAmbient.color.setRGB(...(e.ambientLightColor ?? [0, 0, 0]), THREE.LinearSRGBColorSpace);
-  worldAmbient.intensity = (e.ambientLightEnergy ?? 1) * (1 - skyShare());
+  worldAmbient.intensity = Math.PI * (e.ambientLightEnergy ?? 1) * (1 - skyShare());   // × π: three's indirect diffuse is irradiance × albedo/π, Godot's ambient × albedo
   SKY_SHARE.value = skyShare();
 
   dayness = day;
