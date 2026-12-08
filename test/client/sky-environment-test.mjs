@@ -205,6 +205,15 @@ try {
   sky.applyEnvironment(null);
   const gone = look();
   check('EV10 taking the environment away puts every field back to today\'s look', near(gone.exp, expBefore) && near(gone.fog, 0.018) && gone.amb === 0, gone);
+  // the sky's own ambient slider (sky.ambient) on the detailed sky: × the engine's hemisphere every frame, and a change of
+  // it takes, even while the engine keeps writing the same value (read 2, 12-08: a write-detect compared against what we
+  // last wrote missed it whenever the two were equal)
+  HEMI_REWRITE = 0.7;
+  const amb1 = await at({ system: 'eidoverse', world: 'earth', hours: 12, ambient: 1 }, null);   // what we write = what the engine writes
+  const amb2 = await at({ system: 'eidoverse', world: 'earth', hours: 12, ambient: 2 }, null);
+  const amb3 = await at({ system: 'eidoverse', world: 'earth', hours: 12, ambient: 3 }, null);
+  HEMI_REWRITE = 0;
+  check('EV12 the detailed sky: sky.ambient scales the engine\'s hemisphere (1 → 0.7, then 2 → 1.4, 3 → 2.1, over an engine writing 0.7)', near(amb2.hemi, 1.4, 1e-6) && near(amb3.hemi, 2.1, 1e-6) && near(amb1.hemi, 0.7, 1e-6), [amb2.hemi, amb3.hemi, amb1.hemi]);
   // the construct (no sky): Godot applies an Environment whatever the background (render_scene_data_rd.cpp: fog, exposure
   // and the ambient colour are read with or without a Sky), so here it tunes the scene at rest, never the last sky's lights
   await at({ system: 'skymesh', world: 'earth', hours: 18 }, { tonemapExposure: 0.5 });
