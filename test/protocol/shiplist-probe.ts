@@ -772,8 +772,9 @@ try {
   const dragged = await page(`const t = globalThis.__gripeditTest(); t.proxy.position.y += 0.1; t.proxy.rotateZ(Math.PI / 2); t.controls.dispatchEvent({ type: 'dragging-changed', value: false }); await new Promise((z) => setTimeout(z, 1500));
     const g = (await import('/lib/world.js')).bagOf('getool').grabbable.grips.grip1; return g;`);
   check("GE2 a drag of the ghost writes the grip in the thing's frame (0.1 m up at scale 0.25 is 0.4; a quarter turn about the palm's Z)", Math.abs(dragged.pos[1] - opened.start[1] - 0.4) < 0.01 && Math.abs(dragged.pos[0] - opened.start[0]) < 0.01 && Math.abs(Math.abs(dragged.q[2]) - Math.SQRT1_2) < 0.01, { start: opened.start, dragged });
-  const mirrored = await page(`const p = globalThis.__gripeditTest().panel; [...p.querySelectorAll('button')].find((b) => b.textContent === 'mirror').click(); await new Promise((z) => setTimeout(z, 1500));
-    const gs = (await import('/lib/world.js')).bagOf('getool').grabbable.grips; return gs;`);
+  const mirrored = await page(`const p = globalThis.__gripeditTest().panel; [...p.querySelectorAll('button')].find((b) => b.textContent === 'mirror').click(); const w = await import('/lib/world.js');
+    for (let t = 0; t < 80 && !w.bagOf('getool')?.grabbable?.grips?.['grip1-left']; t++) await new Promise((z) => setTimeout(z, 100));   // wait for the write, not a fixed sleep (Windows CI took >1.5 s)
+    return w.bagOf('getool').grabbable.grips;`);
   const L = mirrored["grip1-left"], Rg = mirrored.grip1;
   check("GE3 mirror writes the left hand's grip: x negated, y kept (the palm's turn isn't checked here)", !!L && L.hand === "left" && Math.abs(L.pos[0] + Rg.pos[0]) < 1e-3 && Math.abs(L.pos[1] - Rg.pos[1]) < 1e-3, { L, R: Rg });
   const tried = await page(`const c = await import('/lib/player/controller.js'), w = await import('/lib/world.js'), { THREE: T } = await import('/lib/core.js'), tp = await import('/lib/thingphysics.js'), n = await import('/lib/net.js');
