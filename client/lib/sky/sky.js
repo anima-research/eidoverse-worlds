@@ -45,9 +45,11 @@ const SKY_SHARE = THREE.EnvironmentNode && TSL?.uniform ? TSL.uniform(1).setGrou
 if (THREE.EnvironmentNode && THREE.MeshStandardNodeMaterial) {
   class SkyShareEnvironmentNode extends THREE.EnvironmentNode {
     setup(builder) {
+      // iblIrradiance stays whole (three's multiscatter reflections read it too); the diffuse loses (1 - share) of it through
+      // `irradiance`, which three's indirectDiffuse weighs with the same Lambert × (1 - dielectric scattering)
       const ctx = builder.context, all = ctx.iblIrradiance;
       ctx.iblIrradiance = TSL.vec3().toVar('skyIbl'); super.setup(builder);
-      all.addAssign(ctx.iblIrradiance.mul(SKY_SHARE)); ctx.iblIrradiance = all;
+      all.addAssign(ctx.iblIrradiance); ctx.irradiance.addAssign(ctx.iblIrradiance.mul(SKY_SHARE.sub(1))); ctx.iblIrradiance = all;
     }
   }
   const standardEnv = THREE.MeshStandardNodeMaterial.prototype.setupEnvironment;

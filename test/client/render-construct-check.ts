@@ -160,21 +160,22 @@ try {
     if (!g.__en3) { const S = c.myState.pos.clone().add(new THREE.Vector3(-6, 0, -6)); S.y = 0;
       const box = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshStandardNodeMaterial({ color: 0xffffff, roughness: 1, metalness: 0 })); box.position.set(S.x, 0.5, S.z);
       const ball = new THREE.Mesh(new THREE.SphereGeometry(0.4, 48, 24), new THREE.MeshStandardNodeMaterial({ color: 0xffffff, roughness: 0.05, metalness: 1 })); ball.position.set(S.x, 0.5, S.z - 1.6);
-      scene.add(box, ball); g.__en3 = { S, box, ball }; for (let i = 0; i < 60; i++) await new Promise((r) => requestAnimationFrame(r)); }
+      const rough = new THREE.Mesh(new THREE.SphereGeometry(0.4, 48, 24), new THREE.MeshStandardNodeMaterial({ color: 0xffffff, roughness: 0.6, metalness: 1 })); rough.position.set(S.x, 0.5, S.z + 1.6);
+      scene.add(box, ball, rough); g.__en3 = { S, box, ball, rough }; for (let i = 0; i < 60; i++) await new Promise((r) => requestAnimationFrame(r)); }
     for (let i = 0; i < 20; i++) await new Promise((r) => requestAnimationFrame(r));
-    const { S, box, ball } = g.__en3, eye = new THREE.Vector3(S.x - 4, 0.8, S.z - 0.8);   // the box's -x face: away from the rest sun (core.js REST.sunAt +x)
-    let url = null, error = null; try { url = captureFrom(eye, new THREE.Vector3(S.x, 0.5, S.z - 0.8)); } catch (e) { error = e.message; }
+    const { S, box, ball } = g.__en3, eye = new THREE.Vector3(S.x - 4.5, 0.8, S.z);   // the box's -x face: away from the rest sun (core.js REST.sunAt +x)
+    let url = null, error = null; try { url = captureFrom(eye, new THREE.Vector3(S.x, 0.5, S.z)); } catch (e) { error = e.message; }
     const W = renderer.domElement.width, H = renderer.domElement.height, pr = (v) => { const p = v.clone().project(camera); return [(p.x + 1) / 2 * W, (1 - p.y) / 2 * H]; };
-    return { url, error, face: pr(new THREE.Vector3(S.x - 0.5, 0.5, S.z)), ball: pr(new THREE.Vector3(S.x - 0.25, 0.6, S.z - 1.6)), gone: !!(globalThis.__gpuLost?.fired || renderer._isDeviceLost) };`)
-    .then((r: any) => { const img = r.url ? shot(r.url, name) : null; return { ...r, url: undefined, faceL: img ? lum(patch(img, r.face[0], r.face[1])) : NaN, ballL: img ? lum(patch(img, r.ball[0], r.ball[1])) : NaN, ref: img ? patch(img, r.ball[0], r.ball[1]) : null }; });
+    return { url, error, face: pr(new THREE.Vector3(S.x - 0.5, 0.5, S.z)), ball: pr(new THREE.Vector3(S.x - 0.25, 0.6, S.z - 1.6)), rough: pr(new THREE.Vector3(S.x - 0.3, 0.5, S.z + 1.6)), gone: !!(globalThis.__gpuLost?.fired || renderer._isDeviceLost) };`)
+    .then((r: any) => { const img = r.url ? shot(r.url, name) : null; return { ...r, url: undefined, faceL: img ? lum(patch(img, r.face[0], r.face[1])) : NaN, ballL: img ? lum(patch(img, r.ball[0], r.ball[1])) : NaN, roughL: img ? lum(patch(img, r.rough[0], r.rough[1])) : NaN, ref: img ? patch(img, r.ball[0], r.ball[1]) : null }; });
   const en3a = await en3("en3-share1");
   const share0 = await req("set", { id: "@world", component: "environment", value: { ambientLightSkyContribution: 0 }, merge: true });
   const en3b = await en3("en3-share0");
   await req("delete", { id: "@world", component: "environment" });
-  await js(`const g = globalThis, { scene } = await import('/lib/core.js'); scene.remove(g.__en3.box, g.__en3.ball); delete g.__en3; return true;`);
+  await js(`const g = globalThis, { scene } = await import('/lib/core.js'); scene.remove(g.__en3.box, g.__en3.ball, g.__en3.rough); delete g.__en3; return true;`);
   { const s3: Seen = { windows: WINDOWS, gpuGone: en3a.gone || en3b.gone, fallback: fb, ref: en3a.ref };
-    row("EN3", "In the construct, the sky's share of the ambient at 0 (no colour) takes the image light's diffuse with it: a white box's face turned from the sun drops under a quarter of its brightness, and a mirror ball's reflection stays within 15 %.",
-      pixelVerdict(share0?.ok && en3a.faceL > 8 && en3b.faceL < 0.25 * en3a.faceL && Math.abs(en3b.ballL - en3a.ballL) <= 0.15 * en3a.ballL + 2, s3), unseen(s3), JSON.stringify({ en3a, en3b })); }
+    row("EN3", "In the construct, the sky's share of the ambient at 0 (no colour) takes the image light's diffuse with it: a white box's face turned from the sun drops under a quarter of its brightness, while a mirror ball's and a rough metal ball's reflections stay within 8 % (reflections, multiscatter included, are not ambient).",
+      pixelVerdict(share0?.ok && en3a.faceL > 8 && en3b.faceL < 0.25 * en3a.faceL && Math.abs(en3b.ballL - en3a.ballL) <= 0.08 * en3a.ballL + 2 && en3a.roughL > 8 && Math.abs(en3b.roughL - en3a.roughL) <= 0.08 * en3a.roughL + 2, s3), unseen(s3), JSON.stringify({ en3a, en3b })); }
 
   // ---- WA: the construct under water. Deep level water over the default ground, the body on the floor, so the eye is
   // under the surface. The construct's dome is hidden with the rest of the sky there (it would draw stars where water is),
