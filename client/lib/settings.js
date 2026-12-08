@@ -22,7 +22,7 @@ export const SETTINGS = {
     hint: 'All cast shadows — the sun’s and the lamps’. Off is the cheapest single change on a weak GPU; flipping it recompiles nothing.' },
   'shadows.sunResolution': { type: 'enum', values: [1024, 2048, 4096], tiers: { low: 1024, medium: 2048, high: 2048, ultra: 4096 },
     was: 'ew-shadow-res', label: 'shadow resolution', showIf: 'shadows.enabled',
-    hint: 'Detail of every cast shadow — the sun’s map (the size shown) and the lamp shadow, which scales with it. 2048 is the default; 4096 sharpens edges at four times the memory and fill; 1024 is the cheap tier for a slower machine; the engine never changes this one by itself. Changes live.' },
+    hint: 'Detail of every cast shadow — the sun’s map (the size shown) and the lamps’, which scale with it. 2048 is the default; 4096 sharpens edges at four times the memory and fill; 1024 is the cheap tier for a slower machine; the engine never changes this one by itself. Changes live.' },
   'shadows.casters': { type: 'enum', values: [6, 12, 24, 48, 96], tiers: { low: 6, medium: 24, high: 48, ultra: 96 },
     was: 'ew-shadow-casters', label: 'shadow casters', showIf: 'shadows.enabled',
     hint: 'About how many things cast shadows at once (the ones that look largest from where you stand win, if a shadow can reach them; a few on the edge linger while they fade; people’s bodies count among them, and anyone wearing a lamp casts from it as well; the rest still receive them). More looks richer and costs a shadow draw each. Under load the engine sheds some and brings them back after.' },
