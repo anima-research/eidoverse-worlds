@@ -58,7 +58,7 @@ const renderer = {
 // core.js's rest (the construct's scene, what clearSky puts back): its numbers, and restScene's lights, fog and exposure as core.js writes them
 const { REST } = await import('../../client/lib/render/rest.js');   // the real numbers, not a copy
 const coreSun = new THREE.DirectionalLight(), coreHemi = new THREE.HemisphereLight();
-mock.module(lib('core.js'), () => ({ THREE, scene, renderer, camera: new THREE.PerspectiveCamera(), sun: coreSun, hemi: coreHemi, REST,
+mock.module(lib('core.js'), () => ({ THREE, TSL: {}, scene, renderer, camera: new THREE.PerspectiveCamera(), sun: coreSun, hemi: coreHemi, REST,
   restScene() { scene.fog.density = REST.fog; coreHemi.intensity = REST.hemi[2]; coreSun.intensity = REST.sun[1]; renderer.toneMappingExposure = 1; } }));
 mock.module(lib('sky/construct.js'), () => ({ showConstructSky() {}, hideConstructForWater() {}, constructSkyShown: () => false }));
 mock.module(lib('base.js'), () => ({ bus, tee, teeNow: tee, report: (w, e) => reports.push(`${w}: ${e?.message ?? e}`),

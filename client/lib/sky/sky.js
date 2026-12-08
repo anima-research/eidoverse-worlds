@@ -1,4 +1,4 @@
-import { THREE, scene, sun, hemi, renderer, camera, restScene, REST } from '../core.js';
+import { THREE, TSL, scene, sun, hemi, renderer, camera, restScene, REST } from '../core.js';
 const SHADOW_DEBUG_FILL = CONFIG.params.has('shadowdebug') ? 0.2 : 1;
 import { report, bus, tee, teeNow, CONFIG } from '../base.js';
 import { serverNow } from '../serverclock.js';
@@ -37,6 +37,25 @@ scene.add(fillLight);
 // reason. Not three's scene.environment (the line above it): that is the sky's baked image light, and stays the sky's
 const worldAmbient = new THREE.AmbientLight(0x000000, 0);
 scene.add(worldAmbient);
+// Godot's mix takes in the sky's diffuse image light too (scene_forward_clustered.glsl:1599-1607: the radiance map at
+// full roughness is in the mix, the reflections are not). three adds scene.environment's irradiance unscaled, so the
+// EnvironmentNode a lit material builds from the scene's environment scales its irradiance by the share; a material's
+// own envMap, and every reflection, are left alone. Absent from a node-less three (the tests' 'three').
+const SKY_SHARE = THREE.EnvironmentNode && TSL?.uniform ? TSL.uniform(1).setGroup(TSL.renderGroup) : { value: 1 };   // renderGroup: read every frame
+if (THREE.EnvironmentNode && THREE.MeshStandardNodeMaterial) {
+  class SkyShareEnvironmentNode extends THREE.EnvironmentNode {
+    setup(builder) {
+      const ctx = builder.context, all = ctx.iblIrradiance;
+      ctx.iblIrradiance = TSL.vec3().toVar('skyIbl'); super.setup(builder);
+      all.addAssign(ctx.iblIrradiance.mul(SKY_SHARE)); ctx.iblIrradiance = all;
+    }
+  }
+  const standardEnv = THREE.MeshStandardNodeMaterial.prototype.setupEnvironment;
+  THREE.MeshStandardNodeMaterial.prototype.setupEnvironment = function (builder) {
+    const n = standardEnv.call(this, builder);
+    return n && !this.envNode && !this.envMap && n.constructor === THREE.EnvironmentNode ? new SkyShareEnvironmentNode(n.envNode) : n;
+  };
+}
 let clock = null;
 
 // The world's `environment` component (shared/protocol/componentspec.js): exposure, fog density and the ambient mix,
@@ -278,7 +297,7 @@ function tuneRest() {
   const e = env();
   if (scene.fog) scene.fog.density = e.fogDensity ?? REST.fog;
   renderer.toneMappingExposure = e.tonemapExposure ?? 1;
-  hemi.intensity = REST.hemi[2] * skyShare();
+  hemi.intensity = REST.hemi[2] * skyShare(); SKY_SHARE.value = skyShare();
   worldAmbient.color.setRGB(...(e.ambientLightColor ?? [0, 0, 0]), THREE.LinearSRGBColorSpace);
   worldAmbient.intensity = (e.ambientLightEnergy ?? 1) * (1 - skyShare());
 }
@@ -1079,6 +1098,7 @@ function applyTuning(a, day, warmth = Math.pow(1 - day, 1.5), sunPos = null, sky
   // sky, after update() on the detailed one); the rest is this light, the same at every hour
   worldAmbient.color.setRGB(...(e.ambientLightColor ?? [0, 0, 0]), THREE.LinearSRGBColorSpace);
   worldAmbient.intensity = (e.ambientLightEnergy ?? 1) * (1 - skyShare());
+  SKY_SHARE.value = skyShare();
 
   dayness = day;
   setDayness(day);

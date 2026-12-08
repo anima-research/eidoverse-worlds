@@ -32,7 +32,7 @@ const renderer = {
   getRenderTarget: () => null, setRenderTarget() {}, renderAsync: async () => {}, compileAsync: async () => {}, render() {},
 };
 const { REST } = await import('../../client/lib/render/rest.js');   // the real numbers, not a copy
-mock.module(lib('core.js'), () => ({ THREE, scene, renderer, camera: new THREE.PerspectiveCamera(),
+mock.module(lib('core.js'), () => ({ THREE, TSL: {}, scene, renderer, camera: new THREE.PerspectiveCamera(),
   sun: new THREE.DirectionalLight(), hemi: new THREE.HemisphereLight(), restScene() {}, REST }));
 mock.module(lib('base.js'), () => ({ bus, tee, teeNow: tee, report: (w, e) => reports.push(`${w}: ${e?.message ?? e}`),
   CONFIG: { params: new URLSearchParams('') } }));

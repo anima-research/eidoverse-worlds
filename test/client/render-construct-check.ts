@@ -2,7 +2,7 @@
 // Chromium (WebGL 2 off Windows, as render-real; split from it 12-08 to keep each under its budget):
 //   GF  a floor laid flush on the default ground is drawn whole (the ground yields in depth)
 //   CL  a sky removed from a world on the default ground leaves no sky: the scene at rest
-//   EN  the construct's environment: its gradient with no sky, black under a sky that writes none
+//   EN  the construct's environment: its gradient with no sky, black under a sky that writes none; the sky's share at 0 takes its diffuse, not its reflections
 //   WA  the construct under water: its stars hidden, its ground wearing the water's fog
 //   bun test/client/render-construct-check.ts   (SHOT_DIR=<dir> keeps the frames)
 import fs from "node:fs";
@@ -132,11 +132,36 @@ try {
   await js(`return await (await import('/lib/net.js')).sendRequest('delete', { id: '@world', component: 'sky' });`);
   await until("The basic sky is taken down.", async () => (await rest()).impl === null, { ms: 60000 }).catch(() => null);
   const base0 = await rest();
+  const req = (verb: string, args: unknown) => js(`return await (await import('/lib/net.js')).sendRequest(${JSON.stringify(verb)}, ${JSON.stringify(args)});`);
+
+  // ---- EN3: the sky's share of the ambient (Godot's mix: mix(colour × energy, the sky's ambient, share), where the sky's
+  // ambient includes its image light's diffuse; only reflections stay outside). In the construct, a rough white box's face
+  // turned from the sun is lit by ambient alone; at share 0 with no colour it goes dark. A mirror ball's reflection of the
+  // same environment stays. (Headless, only the construct paints an image light: the detailed sky's bake is over
+  // SwiftShader's shader budget and the basic sky writes none.) ----
+  const en3 = (name: string) => js(`const { THREE, scene, renderer, camera } = await import('/lib/core.js'), c = await import('/lib/player/controller.js'), { captureFrom } = await import('/lib/render/capture.js'), g = globalThis;
+    if (!g.__en3) { const S = c.myState.pos.clone().add(new THREE.Vector3(-6, 0, -6)); S.y = 0;
+      const box = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshStandardNodeMaterial({ color: 0xffffff, roughness: 1, metalness: 0 })); box.position.set(S.x, 0.5, S.z);
+      const ball = new THREE.Mesh(new THREE.SphereGeometry(0.4, 48, 24), new THREE.MeshStandardNodeMaterial({ color: 0xffffff, roughness: 0.05, metalness: 1 })); ball.position.set(S.x, 0.5, S.z - 1.6);
+      scene.add(box, ball); g.__en3 = { S, box, ball }; for (let i = 0; i < 60; i++) await new Promise((r) => requestAnimationFrame(r)); }
+    for (let i = 0; i < 20; i++) await new Promise((r) => requestAnimationFrame(r));
+    const { S, box, ball } = g.__en3, eye = new THREE.Vector3(S.x - 4, 0.8, S.z - 0.8);   // the box's -x face: away from the rest sun (core.js REST.sunAt +x)
+    let url = null, error = null; try { url = captureFrom(eye, new THREE.Vector3(S.x, 0.5, S.z - 0.8)); } catch (e) { error = e.message; }
+    const W = renderer.domElement.width, H = renderer.domElement.height, pr = (v) => { const p = v.clone().project(camera); return [(p.x + 1) / 2 * W, (1 - p.y) / 2 * H]; };
+    return { url, error, face: pr(new THREE.Vector3(S.x - 0.5, 0.5, S.z)), ball: pr(new THREE.Vector3(S.x - 0.25, 0.6, S.z - 1.6)), gone: !!(globalThis.__gpuLost?.fired || renderer._isDeviceLost) };`)
+    .then((r: any) => { const img = r.url ? shot(r.url, name) : null; return { ...r, url: undefined, faceL: img ? lum(patch(img, r.face[0], r.face[1])) : NaN, ballL: img ? lum(patch(img, r.ball[0], r.ball[1])) : NaN, ref: img ? patch(img, r.ball[0], r.ball[1]) : null }; });
+  const en3a = await en3("en3-share1");
+  const share0 = await req("set", { id: "@world", component: "environment", value: { ambientLightSkyContribution: 0 }, merge: true });
+  const en3b = await en3("en3-share0");
+  await req("delete", { id: "@world", component: "environment" });
+  await js(`const g = globalThis, { scene } = await import('/lib/core.js'); scene.remove(g.__en3.box, g.__en3.ball); delete g.__en3; return true;`);
+  { const s3: Seen = { windows: WINDOWS, gpuGone: en3a.gone || en3b.gone, fallback: fb, ref: en3a.ref };
+    row("EN3", "In the construct, the sky's share of the ambient at 0 (no colour) takes the image light's diffuse with it: a white box's face turned from the sun drops under a quarter of its brightness, and a mirror ball's reflection stays within 15 %.",
+      pixelVerdict(share0?.ok && en3a.faceL > 8 && en3b.faceL < 0.25 * en3a.faceL && Math.abs(en3b.ballL - en3a.ballL) <= 0.15 * en3a.ballL + 2, s3), unseen(s3), JSON.stringify({ en3a, en3b })); }
 
   // ---- WA: the construct under water. Deep level water over the default ground, the body on the floor, so the eye is
   // under the surface. The construct's dome is hidden with the rest of the sky there (it would draw stars where water is),
   // and what brings it back is the water going AND no sky being up. The ground wears the water's fog over its own haze. ----
-  const req = (verb: string, args: unknown) => js(`return await (await import('/lib/net.js')).sendRequest(${JSON.stringify(verb)}, ${JSON.stringify(args)});`);
   // the floor 4 m ahead, seen from 1.5 m over it, and what stands behind it; first dry (the ground's own ink), then through the water
   const view = (name: string) => js(`const { THREE, renderer, camera, ground } = await import('/lib/core.js'), c = await import('/lib/player/controller.js'), { captureFrom } = await import('/lib/render/capture.js');
     const E = c.myState.pos.clone().add(new THREE.Vector3(6, 0, 0)); E.y = ground.position.y + 1.5; const near = E.clone().add(new THREE.Vector3(0, -1.5, -4));   // 6 m to my side: my own body is not in the frame
