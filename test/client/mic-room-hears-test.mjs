@@ -185,6 +185,8 @@ function releaseKey(release) {
 // ── 1. the transport carries it, or nobody hears it (finding 3) ────────────────────────────────────────────────────
 await sfu.sfuConnect({}, () => {});
 const pc = pcs.at(-1);
+t('on boot the mic is off: the HUD glyph carries the slash, and its tooltip says mic off',
+  !ms.micOn() && !!(await tryUntil('the boot glyph', () => slashed() && /^mic off/.test(document.querySelector('#micbtn')?.title || ''))), state());
 await sfu.sfuMic(true);
 const deviceLane = ms.micOn() && pc.tx[0].sender.track;
 t('setup: the gated device lane is published on the floor (not yet negotiated)', !!deviceLane && pc.tx[0].direction === 'sendonly', state());
@@ -279,7 +281,14 @@ t('With the mic off under a moderator\'s voice mute, speech-to-text stops being 
 sttAv = true;
 t('When speech-to-text is available again, still without an event, the tooltip is repainted to say captions would post.',
   !!(await tryUntil('the words follow back', () => /captions would post/.test(tip()), { ms: 2000 })), tip());
+t('the mic tooltip says mic and hearing on/off are visible to everyone in this world, on and off (docs/reference/POSE-WIRE.md)',
+  /mic and hearing on\/off are visible to everyone in this world/.test(micTitle) && /mic and hearing on\/off are visible to everyone in this world/.test(tip()), `on="${micTitle}" off="${tip()}"`);
 net.myRights = { role: 'member' }; bus.emit('your-rights', net.myRights);
+document.querySelector('#micbtn').click();
+const clickedOn = !!(await tryUntil('a click on the HUD mic turns it on', () => !slashed() && !/^mic off/.test(tip())));
+document.querySelector('#micbtn').click();
+const clickedOff = !!(await tryUntil('a second click turns it off', () => slashed() && /^mic off/.test(tip())));
+t('a click on the HUD mic turns it on (the slash goes), and a second click turns it off (the slash is back)', clickedOn && clickedOff, state());
 ms.toggleMute(true);
 await sfu.sfuMic(true); negotiated(pc);
 await tryUntil('the mic back on, muted', () => mt.micLive() && slashed());

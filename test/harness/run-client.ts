@@ -43,7 +43,6 @@ const SLOW: Record<string, string> = {
   "look-test.ts": "a real server and agent",
   "object-lod-test.ts": "decimates real models",
   "seat-lifecycle-test.ts": "a real server, seat by seat",
-  "support-lifecycle-test.ts": "a real server, support by support",
   "contact-mutation-test.ts": "six mutations, each a full run of a reach suite (~minutes)",
 };
 
