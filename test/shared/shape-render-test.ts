@@ -367,7 +367,7 @@ await tryRow('EN', async () => {
   check('EN5 a sky stored with the old exposure and fog: a weather change and a merge onto it are taken, and the old fields go (not carried into the new value)',
     ow.ok && afterW.weather === 'rain' && !('exposure' in afterW) && !('fog' in afterW) && om.ok && afterM.ambient === 0.5 && afterM.clouds === 'stratus' && !('exposure' in afterM) && !('fog' in afterM), [ow.refused, afterW, om.refused, afterM]);
   check('EN6 the client reads it: sky.js applies the environment (exposure, fog density, the ambient mix), not sky.exposure or sky.fog',
-    /e\.tonemapExposure \?\? 1/.test(read('client/lib/sky/sky.js')) && /e\.fogDensity \?\? 0\.018/.test(read('client/lib/sky/sky.js')) && !/a\.exposure|a\.fog\b/.test(read('client/lib/sky/sky.js')), '');
+    /e\.tonemapExposure \?\? 1/.test(read('client/lib/sky/sky.js')) && /e\.fogDensity \?\? (0\.018|REST\.fog)/.test(read('client/lib/sky/sky.js')) && !/a\.exposure|a\.fog\b/.test(read('client/lib/sky/sky.js')), '');
 });
 
 // ===================================================================== terrain: the sim's defaults, raster reserved, layer colours ints, water split out
