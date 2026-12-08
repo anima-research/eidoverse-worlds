@@ -89,3 +89,6 @@ export const setName = () => {};
 export const setErrorSink = () => {};
 export const forgetRememberedWorlds = () => {};
 export const xrPixelRatio = 1;  // core.js: the XR pixel-ratio guard's result; headless, nothing to guard
+
+/** core.js groundUnderFog: the default ground wears the water's fog (no ground is drawn here) */
+export function groundUnderFog() {}

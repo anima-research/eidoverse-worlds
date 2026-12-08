@@ -17,3 +17,6 @@ export const angleDelta = (a, b) => {
   if (d < -Math.PI) d += Math.PI * 2;
   return d;
 };
+
+/** core.js groundUnderFog: the default ground wears the water's fog (no ground is drawn here) */
+export function groundUnderFog() {}

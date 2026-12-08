@@ -1,4 +1,4 @@
-import { THREE, TSL, scene, camera, sun } from '../core.js';
+import { THREE, TSL, scene, camera, sun, groundUnderFog } from '../core.js';
 import { report } from '../base.js';
 import { state, onWorldChange } from '../state.js';
 import { MAX_WATER, MAX_AIR, mediumAt } from '../../../shared/water.js';
@@ -213,8 +213,8 @@ export function updateWaterView() {
   waterCount.value = waters.length > 0 || lvl ? 1 + waters.length : 0;
   // installed for the life of the water, never swapped at the surface: a new fog node rebuilds every pipeline (#306)
   const on = waters.length > 0 || !!levelWaterInfo();
-  if (on && !installed) { previousFog = scene.fogNode; scene.fogNode = fogFn(airFog(), cameraPosition, positionWorld); installed = true; }
-  if (!on && installed) { scene.fogNode = previousFog; installed = false; }
+  if (on && !installed) { previousFog = scene.fogNode; scene.fogNode = fogFn(airFog(), cameraPosition, positionWorld); installed = true; groundUnderFog((air) => fogFn(air, cameraPosition, positionWorld)); }
+  if (!on && installed) { scene.fogNode = previousFog; installed = false; groundUnderFog(null); }
 }
 export function updateWater() {
   clock.value=(serverNow()%3600000)/1000;

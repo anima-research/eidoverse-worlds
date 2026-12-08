@@ -104,7 +104,7 @@ const worldName = () => replica.st?.entities?.['@world']?.c?.about?.name || CONF
 const worldRowFields = () => ({ t: 'list', k: 'wsel', rows: [{ id: WORLD_ID, icon: 'globe', kind: 'World', label: worldName(), sub: describeWorld(state.st, serverNow(), { presets: skyPresets, clock: false }), active: worldSel(),
   title: 'the world itself: its sky, weather, rules and settings. Click to edit them in the Inspector.' }, ...envRows()] });
 const ENV = [
-  { key: 'sky', label: 'Sky', icon: 'sun', gone: 'no sky of its own (dark over the default ground, a plain clear day over a terrain)' },
+  { key: 'sky', label: 'Sky', icon: 'sun', gone: 'no sky of its own (the dark and its stars over level ground, a plain clear day over a shaped terrain)' },
   { key: 'weather', label: 'Weather', icon: 'sparkle', gone: 'clear weather (a forecast stops too)' },
   { key: 'terrain', label: 'Terrain', icon: 'mountains', gone: 'the default flat ground' },
   { key: 'grass', label: 'Grass', icon: 'plant', gone: 'no grass' },

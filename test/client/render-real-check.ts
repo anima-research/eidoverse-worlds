@@ -3,6 +3,7 @@
 //   SH  Video › shadows off and on: a box's shadow leaves the ground and comes back, and the switch builds no pipeline
 //   GF  a floor laid flush on the default ground is drawn whole (the ground yields in depth)
 //   CL  a sky removed from a world on the default ground leaves no sky: the scene at rest
+//   WA  the construct under water: its stars hidden, its ground wearing the water's fog
 //   FP  a first-person snapshot of another body: it looks from that body's eyes the way the body faces, with the body
 //       itself left out of the frame, and the body is drawn again after
 //   bun test/client/render-real-check.ts   (SHOT_DIR=<dir> keeps the frames)
@@ -185,14 +186,50 @@ try {
   // at rest (core.js REST) as it does before any sky, under the construct's own stars (sky/construct.js), which are never
   // shown under a sky ----
   const rest = () => js(`const { scene, sun, hemi, REST } = await import('/lib/core.js'), sky = await import('/lib/sky/sky.js'), con = await import('/lib/sky/construct.js');
-    return { dark: REST.dark.toString(16).padStart(6, '0'), haze: REST.haze.toString(16).padStart(6, '0'), stars: con.constructSkyShown(), bg: scene.background?.isColor ? scene.background.getHexString() : null, fog: scene.fog.color.getHexString(),
+    return { dark: REST.dark.toString(16).padStart(6, '0'), haze: REST.haze.toString(16).padStart(6, '0'), stars: con.constructSkyShown(), env: scene.environment?.name ?? null, exposure: (await import('/lib/core.js')).renderer.toneMappingExposure, bg: scene.background?.isColor ? scene.background.getHexString() : null, fog: scene.fog.color.getHexString(),
       sun: sun.intensity, hemi: hemi.intensity, wantSun: REST.sun[1], wantHemi: REST.hemi[2], impl: sky.skyImpl(), logged: !!sky.loggedSky() };`);
   const drawn = await rest();
   const gone2 = await js(`return await (await import('/lib/net.js')).sendRequest('delete', { id: '@world', component: 'sky' });`);
   await until("The world's sky is taken down after it is removed.", async () => (await rest()).impl === null, { ms: 60000 }).catch(() => null);
   const after = await rest();
-  check("CL1 A sky removed from a world on the default ground leaves no sky drawn: the scene's dark behind, its haze in the fog, the two plain lights; the construct's stars are shown then, and were not under the sky.",
-    gone2?.ok && drawn.logged && drawn.impl !== null && after.impl === null && !after.logged && after.bg === after.dark && after.fog === after.haze && drawn.stars === false && after.stars === true && after.sun === after.wantSun && after.hemi === after.wantHemi, JSON.stringify({ drawn, after, gone2: gone2?.ok ?? gone2 }));
+  check("CL1 A sky removed from a world on the default ground leaves no sky drawn: the scene's dark behind, its haze in the fog, the two plain lights; the construct's stars are shown then, and were not under the sky; the environment is still the one persistent texture and the exposure is 1.",
+    gone2?.ok && drawn.logged && drawn.impl !== null && after.impl === null && !after.logged && after.bg === after.dark && after.fog === after.haze && drawn.stars === false && after.stars === true && after.env === 'sky_baked_env' && after.exposure === 1 && after.sun === after.wantSun && after.hemi === after.wantHemi, JSON.stringify({ drawn, after, gone2: gone2?.ok ?? gone2 }));
+
+  // ---- WA: the construct under water. Deep level water over the default ground, the body on the floor, so the eye is
+  // under the surface. The construct's dome is hidden with the rest of the sky there (it would draw stars where water is),
+  // and what brings it back is the water going AND no sky being up. The ground wears the water's fog over its own haze. ----
+  const req = (verb: string, args: unknown) => js(`return await (await import('/lib/net.js')).sendRequest(${JSON.stringify(verb)}, ${JSON.stringify(args)});`);
+  // the floor 4 m ahead, seen from 1.5 m over it, and what stands behind it; first dry (the ground's own ink), then through the water
+  const view = (name: string) => js(`const { THREE, renderer, camera, ground } = await import('/lib/core.js'), c = await import('/lib/player/controller.js'), { captureFrom } = await import('/lib/render/capture.js');
+    const E = c.myState.pos.clone().add(new THREE.Vector3(6, 0, 0)); E.y = ground.position.y + 1.5; const near = E.clone().add(new THREE.Vector3(0, -1.5, -4));   // 6 m to my side: my own body is not in the frame
+    let url = null, error = null; try { url = captureFrom(E, E.clone().add(new THREE.Vector3(0, -0.6, -4))); } catch (e) { error = e.message; }
+    const W = renderer.domElement.width, H = renderer.domElement.height, px = (v) => { const p = v.clone().project(camera); return [(p.x + 1) / 2 * W, (1 - p.y) / 2 * H]; };
+    return { url, error, floor: px(near), behind: px(E.clone().add(new THREE.Vector3(0, 1.2, -4))), gone: !!(globalThis.__gpuLost?.fired || renderer._isDeviceLost) };`)
+    .then((r: any) => { const img = r.url ? shot(r.url, name) : null; return { ...r, url: undefined, floorC: img ? patch(img, r.floor[0], r.floor[1]) : null, behindC: img ? patch(img, r.behind[0], r.behind[1]) : null }; });
+  const dry0 = await view("wa-dry");
+  const wet = await req("set", { id: "@world", component: "water", value: { level: 30, color: 0x2a7f9f, opacity: 0.6 } });
+  await until("The eye is under the water.", async () => (await js(`return (await import('/lib/realize/watervolumes.js')).waterDebug().background;`)) === true, { ms: 30000 }).catch(() => null);
+  await settle("the water", 30);
+  const under = await rest();
+  const wa = await view("wa-under");
+  const sWa: Seen = { windows: WINDOWS, gpuGone: wa.gone || dry0.gone, fallback: fb, ref: on2.lit };
+  const far = (a: number[] | null, b: number[] | null) => (a && b ? Math.max(...a.map((v, i) => Math.abs(v - b[i]))) : NaN);
+  // the row can only speak where the dry ink and the deep water are different colours to begin with
+  check("(setup) WA2 The dry ground and the deep water behind it are different colours.", far(dry0.floorC, wa.behindC) > 12, JSON.stringify({ dry: dry0.floorC, water: wa.behindC }));
+  row("WA2", "Under water, the default ground 4 m off has left its dry ink for the colour of the water behind it: it wears the water's fog.",
+    pixelVerdict(far(wa.floorC, dry0.floorC) > 30 && far(wa.floorC, wa.behindC) < far(dry0.floorC, wa.behindC) - 30, sWa), unseen(sWa), JSON.stringify({ dry: dry0.floorC, floor: wa.floorC, behind: wa.behindC, error: wa.error }));
+  const skyUp = await req("sky", { hours: 12, rate: 0, clouds: "clear" });
+  await until("A sky is drawn again.", async () => (await rest()).impl !== null, { ms: 90000 }).catch(() => null);
+  const dry = await req("delete", { id: "@world", component: "water" });
+  await until("The water is gone.", async () => (await js(`return (await import('/lib/realize/watervolumes.js')).waterDebug().background;`)) !== true, { ms: 30000 }).catch(() => null);
+  await settle("the water gone", 30);
+  const dryUnderSky = await rest();
+  const noSky = await req("delete", { id: "@world", component: "sky" });
+  await until("The sky is taken down.", async () => (await rest()).impl === null, { ms: 60000 }).catch(() => null);
+  const dryNoSky = await rest();
+  check("WA1 The construct's stars are hidden while the eye is under water; with the water gone they stay hidden under a sky that was authored meanwhile, and are back once that sky is removed.",
+    wet?.ok && skyUp?.ok && dry?.ok && noSky?.ok && after.stars === true && under.stars === false && dryUnderSky.stars === false && dryUnderSky.impl !== null && dryNoSky.stars === true,
+    JSON.stringify({ under: under.stars, dryUnderSky: [dryUnderSky.stars, dryUnderSky.impl], dryNoSky: dryNoSky.stars, wet: wet?.ok ?? wet, dry: dry?.ok ?? dry }));
 
   const { real, gpuGone: gone, dropped, note } = await beyondGpuNoise(await evalJson(`window.__errs`), evalJson); gpuNote = note;
   check("RR The page reported no errors.", real.length === 0, JSON.stringify({ gpuGone: gone, dropped, real: real.slice(0, 4) }));

@@ -138,9 +138,12 @@ globalThis.__ewEngineUp = true;
 
 export const scene = new THREE.Scene();
 // The scene at rest: what stands before any sky is drawn, and again when a world's sky is taken away (the construct):
-// the page's own dark behind everything, a haze with a little of the HUD's seafoam in it (--brand #8fe8c8, far down),
-// and two plain lights.
-export const REST = Object.freeze({ dark: 0x0b0f12, haze: 0x0c1e1a, fog: 0.018, hemi: Object.freeze([0xbfd4ff, 0x283024, 0.75]), sun: Object.freeze([0xfff2e0, 2.2]), sunAt: Object.freeze([14, 22, 10]) });
+// the page's own dark behind everything (sky/construct.js draws the stars and the horizon's glow over it); the fog a
+// haze with a little of the HUD's seafoam in it (--brand #8fe8c8, far down), which is also the glow's colour and what
+// the default ground fades into; a dim environment in the same colours; and two plain lights.
+export const REST = Object.freeze({ dark: 0x0b0f12, haze: 0x101d1a, fog: 0.018,
+  // what ambient light and reflections come from with no sky (sky_baked.js paintEnvironment): linear [r, g, b], dim, in the haze's and the ground's colours
+  env: Object.freeze({ top: Object.freeze([0.052, 0.073, 0.073]), horizon: Object.freeze([0.114, 0.187, 0.172]), bottom: Object.freeze([0.021, 0.029, 0.029]) }), hemi: Object.freeze([0xbfd4ff, 0x283024, 0.75]), sun: Object.freeze([0xfff2e0, 2.2]), sunAt: Object.freeze([14, 22, 10]) });
 scene.background = new THREE.Color(REST.dark);
 scene.fog = new THREE.FogExp2(REST.haze, REST.fog);
 
@@ -178,7 +181,7 @@ export function restScene() {
 // It has no edge and no horizon line: it is a disc that travels with the eye (its tiles stay where they are, read from
 // the world position), solid out to `solid` metres and then thinning to nothing by `end`, so what lies beyond it is
 // whatever stands behind: the scene's dark in the construct, the sky's own lower half under a sky. Its own haze (groundHaze) has taken nearly all of it before it thins.
-export const GROUND_LOOK = Object.freeze({ solid: 120, end: 260, fadeM: 45, base: 0x263736, tile: 0x304543, axis: 0x45625e, tileM: 1, fade: [8, 30] });
+export const GROUND_LOOK = Object.freeze({ solid: 120, end: 260, fadeM: 45, base: 0x242e2d, tile: 0x2d3a38, axis: 0x41524f, tileM: 1, fade: [8, 30] });
 const groundFollow = () => TSL.positionLocal.add(TSL.vec3(TSL.cameraPosition.x, 0, TSL.cameraPosition.z));
 const groundColor = () => {
   const toEye = TSL.cameraPosition.sub(TSL.positionWorld), far = toEye.length(), xz = TSL.positionWorld.xz;
@@ -199,6 +202,10 @@ const groundHaze = () => {
 // coplanar meshes otherwise fight for every pixel.
 const groundMaterial = (more) => { const m = new THREE.MeshStandardNodeMaterial({ roughness: 0.95, metalness: 0, fog: false, polygonOffset: true, polygonOffsetFactor: 2, polygonOffsetUnits: 8, ...more });
   m.positionNode = groundFollow(); m.colorNode = groundColor(); m.outputNode = groundHaze(); return m; };
+/** While a world has water its optics are a fog node on the scene (realize/watervolumes.js), which a material that
+ *  fogs itself never meets. So the water hands its fog here as a wrapper round the air's, and the ground wears it over
+ *  its own haze; `null` takes it off. Each change rebuilds the two ground programs, as the water's own install does. */
+export function groundUnderFog(wrap) { for (const m of [ground.material, groundRim.material]) { m.outputNode = wrap ? wrap(groundHaze()) : groundHaze(); m.needsUpdate = true; } }
 export const ground = new THREE.Mesh(new THREE.CircleGeometry(GROUND_LOOK.solid, 96).rotateX(-Math.PI / 2), groundMaterial());
 // the thinning rim is its own mesh, so the solid middle stays in the opaque pass (glass and water read that pass)
 const groundRim = new THREE.Mesh(new THREE.RingGeometry(GROUND_LOOK.solid, GROUND_LOOK.end, 96, 1).rotateX(-Math.PI / 2), groundMaterial({ transparent: true, depthWrite: false }));

@@ -35,6 +35,14 @@ The puddle noise is 4 value-noise taps (16 hashes) per fragment on every PBR sur
 headless with a stereo probe. So: MToon (non-PBR) bodies never build the puddle term, and the distance fade uses
 view-space length (positionView is per sub-camera by design).
 
+**Re-checked at three 0.186 (2026-12-07): the failure above no longer reproduces.** A stereo probe on the same path
+(WebXR's ArrayCamera, WebGL backend) drew two materials that use `cameraPosition`, in the vertex stage (`positionNode`)
+and in the fragment stage: the default ground (client/lib/core.js) and the construct's dome
+(client/lib/sky/construct.js). Both built without an error and drew in the left and the right eye. So `cameraPosition`
+is usable under per-view rendering on this three, and those two materials rely on it. The choices recorded above (no
+puddle term on MToon bodies, a view-space distance fade) were not re-tested and stand as they are; a three downgrade
+would bring the old failure back for the ground and the dome first.
+
 ## Transmission upgrade
 
 three's WebGPU renderer supports transmission, but only MeshPhysicalNodeMaterial builds the graph that reads the

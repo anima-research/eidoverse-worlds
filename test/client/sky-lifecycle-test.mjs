@@ -63,7 +63,7 @@ const renderer = {
   getRenderTarget: () => null, setRenderTarget() {}, renderAsync: async () => {}, compileAsync: async () => {}, render() {},
 };
 mock.module(lib('core.js'), () => ({ THREE, scene, renderer, camera: new THREE.PerspectiveCamera(),
-  sun: new THREE.DirectionalLight(), hemi: new THREE.HemisphereLight(), restScene() {} }));
+  sun: new THREE.DirectionalLight(), hemi: new THREE.HemisphereLight(), restScene() {}, REST: { env: { top: [0, 0, 0], horizon: [0, 0, 0], bottom: [0, 0, 0] } } }));
 mock.module(lib('base.js'), () => ({ bus, tee, teeNow: tee, report: (w, e) => reports.push(`${w}: ${e?.message ?? e}`),
   CONFIG: { params: new URLSearchParams('') } }));
 mock.module(lib('boot.js'), () => ({ markPhase() {}, bootDone: () => true }));
@@ -89,9 +89,10 @@ mock.module(lib('sky/sky_interim.js'), () => ({
 const SB = { held: null, parked: null, baked: null, attachRefuses: false, attaches: [], gen: 1 };
 const putBack = (list) => { for (const [d, p] of list ?? []) if (!d.parent) p.add(d); };
 const takeOut = (api) => { const ds = api?._internals?.sky?.domes ?? []; const l = ds.filter((d) => d.parent).map((d) => [d, d.parent]); for (const [d, p] of l) p.remove(d); return l; };
-mock.module(lib('sky/construct.js'), () => ({ showConstructSky() {}, constructSkyShown: () => false }));   // the sky of a world with none (sky.js clearSky)
+const CON = { shown: false, shows: 0 };
+mock.module(lib('sky/construct.js'), () => ({ showConstructSky(on) { CON.shown = !!on; if (on) CON.shows++; }, hideConstructForWater() {}, constructSkyShown: () => CON.shown }));   // the sky of a world with none (sky.js clearSky)
 mock.module(lib('sky/sky_baked.js'), () => ({
-  blankEnvironment() {},   // sky.js clearSky: no sky at all (the construct)
+  paintEnvironment() {},   // sky.js clearSky: no sky at all (the construct)
   BAKE_INTERCEPT: Symbol('bake-intercept'),
   bakedDomeObject: () => null,   // read only to hide the sky under water (main #254)
   bandCuts: () => [0, 1], bandedBakeRender: async () => 1, bakeGeneration: () => SB.gen,
@@ -415,6 +416,40 @@ try {
     si.hideInterimSky(); const down = { busy: sky.skyBusy(), rendering: sky.skyRendering() }; off();
     check('the stand-in gradient: skyBusy and skyRendering at once, the panel told', up.busy && up.rendering && up.told === true, up);
     check('…and both clear when it goes', !down.busy && !down.rendering, down);
+  }
+  // ---- CK: clearSky against the state machine (rows from the cold read of round 7) --------------------------------------------------------------
+  {
+    await freshSky('medium');
+    const base = scene.children.length, r0 = reports.length;
+    // (a) removed in the middle of its bake, then authored again
+    BAKE.gate = new Promise(() => {});   // a bake that never finishes on its own
+    const pa = sky.applySky({ ...ARGS, weather: 'rain', ts: ++T });
+    await elapse('x', 50);
+    BAKE.gate = null;
+    await sky.clearSky(); await settle();
+    const mid = { impl: sky.skyImpl(), con: CON.shown, interim, baked: !!SB.baked, kids: scene.children.length, busy: sky.skyBusy() };
+    await sky.applySky({ ...ARGS, ts: ++T }); await settle(); await settle();
+    const back = { impl: sky.skyImpl(), con: CON.shown, interim, baked: !!SB.baked, kids: scene.children.length, busy: sky.skyBusy() };
+    check('CK-a removed mid-bake: no sky, construct shown, nothing busy', mid.impl === null && mid.con && !mid.interim && !mid.baked && !mid.busy, mid);
+    check('CK-a …authored again: the sky is up, construct hidden', back.impl === 'eidoverse' && !back.con && !back.interim && back.baked && !back.busy, back);
+    // (b) add/remove five times quickly
+    for (let i = 0; i < 5; i++) { sky.applySky({ ...ARGS, ts: ++T }); await elapse('x', 5); sky.clearSky(); await elapse('x', 5); }
+    await settle(); await settle();
+    const after5 = { impl: sky.skyImpl(), con: CON.shown, interim, baked: !!SB.baked, kids: scene.children.length, base, busy: sky.skyBusy(), live: domes().filter((d) => d.parent).length };
+    check('CK-b five quick add/removes end with no sky, construct shown, scene back to its count less the sky', after5.impl === null && after5.con && !after5.interim && !after5.baked && !after5.busy, after5);
+    // (c) a sky authored from the construct while in the headset: does the live march show?
+    enter(); curtain(); await settle();
+    startFrames();
+    await sky.applySky({ ...ARGS, ts: ++T }); await settle(); await settle(); await settle();
+    stopFrames();
+    const bad = liveInHeadset();
+    check('CK-c a sky authored over the construct in the headset: the live march never shows', bad.length === 0, { bad: bad.length, frames: frames.length, impl: sky.skyImpl(), baked: !!SB.baked, interim });
+    // (d) removed in the headset
+    await sky.clearSky(); await settle();
+    check('CK-d removed in the headset: no sky, construct shown', sky.skyImpl() === null && CON.shown && !interim, { impl: sky.skyImpl(), con: CON.shown, interim });
+    leave(); await settle();
+    check('CK no reports from clearSky cases', reports.length === r0, reports.slice(r0, r0 + 4));
+    await sky.applySky({ ...ARGS, ts: ++T }); await settle();
   }
   // ---- 7. A SHADER OVER THE BUDGET WHILE CAPPED: cloudless for the visit, and the cap is over (last: the refusal sticks)
   {

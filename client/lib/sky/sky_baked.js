@@ -92,12 +92,25 @@ export function envTexture() {
   return envRT.texture;
 }
 
-/** The environment gone black again, as it was at boot (sky.js clearSky): the object stays, its content is cleared. */
-export function blankEnvironment() {
+/** The environment of a world with no sky (sky.js clearSky): a dim gradient painted into the same texture, `top` overhead,
+ *  `horizon` at the horizon, `bottom` underfoot (each a linear [r, g, b]), so that ambient light and reflections have
+ *  something to come from. The object stays; only its content changes. */
+let paintScene = null, paintTop = null, paintHorizon = null, paintBottom = null;
+export function paintEnvironment(top, horizon, bottom) {
   ensureEnvRig();
-  const prev = renderer.getRenderTarget(), col = renderer.getClearColor(new THREE.Color()), alpha = renderer.getClearAlpha();
-  renderer.setRenderTarget(envRT); renderer.setClearColor(0x000000, 1); renderer.clear();
-  renderer.setClearColor(col, alpha); renderer.setRenderTarget(prev ?? null);
+  if (!paintScene) {
+    paintTop = TSL.uniform(new THREE.Vector3()); paintHorizon = TSL.uniform(new THREE.Vector3()); paintBottom = TSL.uniform(new THREE.Vector3());
+    // equirectangular, and drawn the way the blit above is: three samples a render target top-down, so overhead is the
+    // quad's v = 0 edge and underfoot its v = 1
+    const up = TSL.sin(TSL.float(0.5).sub(TSL.uv().y).mul(Math.PI));
+    const mat = new THREE.MeshBasicNodeMaterial(); mat.toneMapped = false; mat.name = 'construct env';
+    mat.colorNode = TSL.mix(TSL.mix(paintHorizon, paintTop, TSL.smoothstep(0, 0.6, up)), paintBottom, TSL.smoothstep(0, -0.08, up));
+    paintScene = new THREE.Scene(); paintScene.add(new THREE.Mesh(new THREE.PlaneGeometry(2, 2), mat));
+  }
+  paintTop.value.set(...top); paintHorizon.value.set(...horizon); paintBottom.value.set(...bottom);
+  const prev = renderer.getRenderTarget();
+  try { renderer.setRenderTarget(envRT); renderer.render(paintScene, blitCam); }
+  finally { renderer.setRenderTarget(prev ?? null); }   // a throw must not leave the renderer drawing into the environment
   envRT.texture.needsPMREMUpdate = true;
   scene.environment = envRT.texture;
 }

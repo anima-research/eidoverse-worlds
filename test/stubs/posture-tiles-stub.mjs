@@ -107,3 +107,6 @@ export function setAmbientHint() {}
 export function setDockEntry() {}
 export function toast(t) { hints.push(String(t)); }
 export function worldSettingsFrame() { return document.createElement('div'); }
+
+/** core.js groundUnderFog: the default ground wears the water's fog (no ground is drawn here) */
+export function groundUnderFog() {}
