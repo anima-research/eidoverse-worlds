@@ -1,3 +1,4 @@
+import { CONFIG } from './base.js';
 export const TIERS = ['low', 'medium', 'high', 'ultra'];
 const KEY = 'ew-settings';
 const on = { 1: true, 0: false };
@@ -207,4 +208,4 @@ export function makeSettings({ store = null, conditions = {}, urlTier = null } =
 }
 
 const localStore = () => { try { return globalThis.localStorage ?? null; } catch { return null; } };
-export const settings = makeSettings({ store: localStore(), urlTier: (() => { try { return new URLSearchParams(globalThis.location?.search ?? '').get('tier'); } catch { return null; } })() });
+export const settings = makeSettings({ store: localStore(), urlTier: CONFIG.params.get('tier') });
