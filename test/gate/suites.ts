@@ -83,6 +83,7 @@ export const SUITES: [string, string, number][] = [ // name, file, tail lines to
   ["held-pose-parity", "client/held-pose-parity-test.ts", 1], // a held pose puts every joint where the renderer draws it, for body_state, the reach solver and the ragdoll's start
   ["pose-handler", "server/pose-handler-test.ts", 1], // the pose fence is the real "pose" handler's: non-finite and oversized poses dropped; #274: a lying body's `floor` only if finite
   ["plateanchor", "client/plateanchor-test.ts", 1], // where a nameplate hangs (plateanchor.js, as avatar.js calls it)
+  ["frame-draw", "client/frame-draw-test.ts", 1], // a renderer session skips the per-frame world draw; snapshots still render (frame-draw.js, capture.js)
   ["flight", "client/flight-test.ts", 1], // flight T1–T8's physical portions and the determinism proof
   ["firstperson-plate", "client/firstperson-plate-test.ts", 1], // first person hides your own nameplate
   ["typing-pill", "client/typing-pill-test.ts", 1], // a relayed typing frame puts the pill over that body for its window (net.js → nameplate.js)

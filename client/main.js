@@ -101,6 +101,7 @@ import { governPerformance, governorDebug, whenCalm, applyPendingPixelRatio } fr
 import { registerSystem, startFrame, frameDebug } from './lib/render/frameloop.js';
 import { perf } from './lib/render/perf.js';
 import { renderWorld, drawStats, setDrawBatching } from './lib/render/render.js';
+import { frameDraw } from './lib/render/frame-draw.js';
 import { updateMaterials, materialsDebug } from './lib/render/materials.js';
 import { updateRig, rigDebug, setLampShadow, lampShadowState } from './lib/render/lightrig.js';
 import { startPrefetch } from './lib/prefetch.js';
@@ -453,7 +454,7 @@ registerSystem('water-view', () => updateWaterView());
 registerSystem('xrvignette', (dt) => tickXRVignette(dt));
 registerSystem('pixel-ratio', () => applyPendingPixelRatio());   // a resize clears the canvas: before the draw, never after
 registerSystem('instances', () => tickInstances());
-registerSystem('render', renderWorld);
+registerSystem('render', frameDraw(CONFIG, renderWorld));
 registerSystem('xrmirror', () => tickXRMirror());
 bus.on('xr:sit', () => { if (!xrTrySitOn(null)) setPosture('sit'); });
 bus.on('xr:stand', () => xrDismountMe('menu'));
