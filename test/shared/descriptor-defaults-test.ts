@@ -24,7 +24,8 @@ const entOf = (d: any): any => {
   const bag = materializedOf(Object.keys(DESCRIPTORS).find((c) => DESCRIPTORS[c] === d)!);
   if (!bag || typeof bag !== "object" || !d.fields.some((f: any) => f.path != null)) return null;
   const value = d.key === "sound" || d.key === "picture" ? { src: "store/x", ...bag } : d.key === "story" ? { title: "t", text: "x", ...bag } : d.key === "text" ? { text: "hi", ...bag } : d.key === "look-at" ? { target: "@viewer", ...bag } : d.key === "particles" ? { effect: "fire", ...bag } : bag;
-  return { model: "store/x.glb", pos: [0, 0, 0], yaw: 0, [d.key]: value };
+  const zoned = d.key === "zone" ? { shape: "box", size: [6, 3, 6], ...value } : value;   // a zone names its shape; a GI volume needs its box zone beside it
+  return { model: "store/x.glb", pos: [0, 0, 0], yaw: 0, ...(d.key === "gi-volume" ? { zone: { shape: "box", size: [6, 3, 6] } } : {}), [d.key]: zoned };
 };
 
 console.log("\nevery record default is the registry's, through the translation:");

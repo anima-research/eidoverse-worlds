@@ -542,6 +542,8 @@ if (G) {
   check('O1 in builder mode the volume\'s host wears one outline: its zone\'s box (3 × 3 × 3 m about the host\'s origin), a gizmo, never picked', lines().length === 1 && !!bb && same(bb.min.toArray(), [-1.5, -1.5, -1.5]) && same(bb.max.toArray(), [1.5, 1.5, 1.5])
     && o.userData.isGizmo === true && (() => { host.updateMatrixWorld(true); const hits = new core.THREE.Raycaster(new core.THREE.Vector3(1.5, 1.5, 5), new core.THREE.Vector3(0, 0, -1)).intersectObject(host, true); return hits.length === 0; })() && o.material.depthTest === false, [lines().length, bb?.min?.toArray(), bb?.max?.toArray()]);
   check('O2 a volume whose grid is baked shows baked', await settles(() => G.volumeStatus('room') === 'baked' && lines()[0]?.userData.giOutline === 'baked'), [G.volumeStatus('room'), lines()[0]?.userData.giOutline]);
+  const GO = await import('../../client/lib/render/gioutline.js');
+  check('O6 the Inspector\'s status line reads what the outline shows (gioutline giStatus, written as it draws)', GO.giStatus.get('room') === 'baked', [...GO.giStatus]);
   LR.requestLight('complight:o', { authored: true, pos: [0, 2.5, 0], intensity: 40, range: 6, decay: 2 });
   edit((es) => { es.lamp.light = { intensity: 40 }; });
   check('O2 …an edit it sees shows stale until the rebake starts', await settles(() => lines()[0]?.userData.giOutline === 'stale', 3000), [G.volumeStatus('room'), lines()[0]?.userData.giOutline]);
@@ -553,6 +555,7 @@ if (G) {
   check('O3 resizing the zone (here with the dial off, so its state holds) redraws the outline at the new size (one outline, not two)', lines().length === 1 && new core.THREE.Box3().setFromBufferAttribute(lines()[0].geometry.attributes.position).max.x === 2, lines().length);
   BUS.bus.emit('build-mode', false);
   check('O1 …and leaving builder mode takes it away', await settles(() => lines().length === 0), lines().length);
+  check('O6 …and forgets it when the outline goes', !GO.giStatus.has('room'), [...GO.giStatus]);
   roomMeshes.delete('room'); G.setGiPref(level0);
   const lay = read('client/lib/edit/layout.js'), bld = read('client/lib/edit/build.js');
   check('O5 Create ▸ GI volume (the editor loads only render/gioutline.js, never the bake) holds a GI-volume ghost, and placing it writes a thing with a box zone of GI_PLACE\'s size, standing on the click, and a gi-volume',

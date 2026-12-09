@@ -475,6 +475,7 @@ console.log("\ntrusted drafts (the ladder's second rung):");
       if (ui.own || (ui.t === "enum" && !ui.closed)) { skipped.push(`${card}.${fd.k}`); continue; }   // the row's own widget, or an open enum: nothing to refuse
       const v = materializedOf(card); if (card === "Path") v.points = [[0, 0, 0], [0, 0, 4]];
       if (card === "Path" && fd.k === "duration") delete v.speed;   // a path shows duration only when it has no speed
+      if (card === "Zone") v.shape = fd.k === "radius" || fd.k === "height" ? "cylinder" : "box";   // a zone shows radius and height only on a round shape
       if (ui.def === false && v[fd.path] === undefined) v[fd.path] = ui.t === "color" ? 0 : (ui.softMin ?? ui.min ?? 0) + 1;   // a def:false field has a row only once it has a value
       const ent = { ...(d.key === "mesh" ? {} : { model: "crate.glb" }), pos: [0, 0, 0], yaw: 0, actor: "r", ts: 1, [d.key]: v };
       const g = inspectSchema(ent, "x").groups.find((gr: any) => gr.group !== "pos" && gr.fields.some((x: any) => x.k === fd.k && (x.t === ui.t || (ui.t === "num" && x.t === "range"))));
@@ -540,6 +541,57 @@ console.log("\nInstances, the draft antra/instances:");
   const bad = editOps(ring, "m1", { "comp.antra/instances": '{"scatter": {"count": 0}}' }, live);
   check("IC4 a value that would draw nothing is refused before it is sent, with the two ways to say something", bad.ops.length === 0 && /this draws no copies: give at:.*or scatter:/.test(bad.errors[0] ?? ""), JSON.stringify(bad));
   check("IC5 removing the card deletes the component", editOps(ring, "m1", { "remove.antra/instances": true }, live).ops[0]?.verb === "delete");
+}
+
+// GV (12-09): a GI volume is set in the Inspector, not raw JSON: a Zone card (its extent) and a GI Volume card, fields in
+// Godot's and Unity's order (VoxelGI: size, then its data's energy; Unity APV: Size, then Override Probe Spacing; LightmapGI's
+// bounces beside its energy), units from the registry, and a status line from the client's bake (live.gi)
+{
+  const vol = { pos: [0, 1.5, 0], actor: "r", ts: 1, label: "GI volume", zone: { shape: "box", size: [6, 3, 6] }, "gi-volume": {} };
+  const S = inspectSchema(vol, "v", { gi: () => "baked" });
+  const card = (t: string) => S.sections.list.find((x: any) => x.title === t);
+  const titles = S.sections.list.map((x: any) => x.title);
+  check("GV1 a box zone and a gi-volume read as two cards, Zone then GI Volume, both removable, under Volumes",
+    titles.indexOf("Zone") > 0 && titles.indexOf("GI Volume") === titles.indexOf("Zone") + 1 && card("Zone")?.removable && card("GI Volume")?.removable && card("GI Volume")?.category === "Volumes", titles);
+  const zrows = (card("Zone")?.fields ?? []).filter((k: string) => !k.includes("json|")), grows = (card("GI Volume")?.fields ?? []).filter((k: string) => !k.includes("json|"));
+  check("GV1 …Zone: shape, size x / y / z, blend, weight, priority, global", JSON.stringify(zrows) === JSON.stringify(["zone.shape", "zone.size.x", "zone.size.y", "zone.size.z", "zone.blend", "zone.weight", "zone.priority", "zone.global"]), zrows);
+  check("GV1 …GI Volume: probe spacing, energy, bounces, then the bake's status", JSON.stringify(grows) === JSON.stringify(["gi.spacing", "gi.energy", "gi.bounces", "gi.status"]), grows);
+  const F = (k: string) => fieldAt(S, k);
+  check("GV1 …each row reads its value or what absence means, in the registry's units and range (size 6 3 6 m; spacing 1.5 m in 0.25..8; energy 1 ×; bounces 1 in 0..2; blend 0 m)",
+    F("zone.size.x")?.value === 6 && F("zone.size.y")?.value === 3 && F("zone.size.x")?.unit === "m" && F("gi.spacing")?.value === 1.5 && F("gi.spacing")?.unit === "m" && F("gi.spacing")?.min === 0.25 && F("gi.spacing")?.max === 8
+      && F("gi.energy")?.value === 1 && F("gi.energy")?.unit === "×" && F("gi.bounces")?.value === 1 && F("gi.bounces")?.max === 2 && F("zone.blend")?.value === 0 && F("zone.blend")?.unit === "m", [F("zone.size.x"), F("gi.spacing"), F("gi.energy")]);
+  const r = editOps(vol, "v", { "zone.size.x": 8, "zone.blend": 0.5, "gi.energy": 2, "gi.spacing": 1, "gi.bounces": 1.6 });
+  const zs = r.ops.find((o: any) => o.args?.component === "zone")?.args.value, gs = r.ops.find((o: any) => o.args?.component === "gi-volume")?.args.value;
+  check("GV2 an edit writes one set per component: the zone's size on that axis only and its blend; the volume's energy, spacing and bounces (a whole number)",
+    r.errors.length === 0 && r.ops.length === 2 && JSON.stringify(zs) === JSON.stringify({ shape: "box", size: [8, 3, 6], blend: 0.5 }) && JSON.stringify(gs) === JSON.stringify({ energy: 2, spacing: 1, bounces: 2 }), r);
+  const bad = [["gi.spacing", 20], ["gi.energy", -1], ["gi.bounces", 3], ["zone.size.y", 0], ["zone.blend", -1]].map(([k, v]) => ({ k, r: editOps(vol, "v", { [k as string]: v }) }));
+  check("GV2 …a value past the registry's range is an error and no op (spacing 20, energy −1, bounces 3, a 0 m side, blend −1)", bad.every((b) => b.r.ops.length === 0 && b.r.errors.length === 1), bad.filter((b) => b.r.ops.length || b.r.errors.length !== 1));
+  const door = scratchWorld("gv-door"); door.seed({ v: vol });
+  const okd = door.call("batch", { requests: r.ops });
+  check("GV2 …and the door takes what the cards write", okd.ok === true, okd.refused);
+  const said = (st: any) => fieldAt(inspectSchema(vol, "v", { gi: () => st }), "gi.status")?.value ?? null;
+  check("GV3 the status line says the bake's state on this viewer: baked, baking, stale, off (and why off can be)",
+    said("baked") === "baked" && /baking/.test(said("baking") ?? "") && /stale/.test(said("stale") ?? "") && /off for you/.test(said("off") ?? "") && /global illumination/.test(said("off") ?? ""), ["baked", "baking", "stale", "off"].map(said));
+  check("GV3 …no status line where the client has none to give (an agent's reading, a test)", fieldAt(inspectSchema(vol, "v"), "gi.status") == null, fieldAt(inspectSchema(vol, "v"), "gi.status"));
+  const loose = inspectSchema({ ...vol, zone: undefined }, "v", { gi: () => "baked" }).groups.find((g: any) => g.group === "gi");
+  check("GV3 …a GI volume with no box zone says so first, and shows no status", /box zone/.test(loose?.fields?.[0]?.value ?? "") && !loose?.fields?.some((f: any) => f.k === "status"), loose?.fields?.[0]);
+  check("GV4 a zone carrying a GI volume offers only box (the volume reads a box); a plain zone offers all four",
+    JSON.stringify(F("zone.shape")?.options?.map((o: any) => o.v)) === '["box"]' && JSON.stringify(fieldAt(inspectSchema({ pos: [0, 0, 0], zone: { shape: "box", size: [2, 2, 2] } }, "z"), "zone.shape")?.options?.map((o: any) => o.v)) === '["box","sphere","capsule","cylinder"]'
+      && editOps(vol, "v", { "zone.shape": "sphere" }).errors.length === 1, F("zone.shape")?.options);
+  const plain = { pos: [0, 0, 0], actor: "r", ts: 1, zone: { shape: "box", size: [2, 2, 2], blend: 1 } };
+  const toSph = editOps(plain, "z", { "zone.shape": "sphere" }).ops[0]?.args?.value, toCyl = editOps(plain, "z", { "zone.shape": "cylinder" }).ops[0]?.args?.value;
+  const back = editOps({ ...plain, zone: { shape: "cylinder", radius: 2, height: 3 } }, "z", { "zone.shape": "box" }).ops[0]?.args?.value;
+  const d2 = scratchWorld("gv-shapes"); d2.seed({ z: plain });
+  check("GV4 …a shape change writes what that shape takes and drops the rest (sphere: radius, no size; cylinder: radius and height; back to box: a size, no radius), and the door takes each",
+    JSON.stringify(toSph) === JSON.stringify({ shape: "sphere", blend: 1, radius: 1 }) && JSON.stringify(toCyl) === JSON.stringify({ shape: "cylinder", blend: 1, radius: 1, height: 2 }) && JSON.stringify(back) === JSON.stringify({ shape: "box", size: [6, 3, 6] })
+      && [toSph, toCyl].every((v) => d2.call("set", { id: "z", component: "zone", value: v }).ok), [toSph, toCyl, back]);
+  const add = addOps({ pos: [0, 0, 0] }, "w", "GiVolume");
+  check("GV5 Add Component ▸ GI Volume on a bare thing brings a 6 × 3 × 6 m box zone with it, in one step",
+    add.errors.length === 0 && JSON.stringify(add.ops.map((o: any) => [o.args.component, o.args.value])) === JSON.stringify([["zone", { shape: "box", size: [6, 3, 6] }], ["gi-volume", {}]]) && /box zone/.test(add.brings ?? ""), add);
+  const ask = addOps({ pos: [0, 0, 0], zone: { shape: "sphere", radius: 2 } }, "w", "GiVolume");
+  check("GV5 …on a thing whose zone is a sphere it asks before making it a box, and sends nothing", ask.ops.length === 0 && ask.choice?.options?.[0]?.v === "box" && /GI volume reads a box zone/.test(ask.choice?.prompt ?? ""), ask);
+  const rm = editOps(vol, "v", { "remove.zone": true });
+  check("GV5 …and removing the zone from under a GI volume asks first (remove both?), sending nothing", rm.ops.length === 0, rm);
 }
 
 console.log(`\n${pass} passed, ${fail} failed`);
