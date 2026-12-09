@@ -168,9 +168,10 @@ try {
     const be = renderer.backend, ownDraw = Object.prototype.hasOwnProperty.call(be, 'draw'), draw0 = be.draw; let drew = null;
     be.draw = function (ro, info) { if (drew && ro.object === mesh) drew.n++; return draw0.call(this, ro, info); };
     const tries = [], airAt = [];
-    // the water's fog builds on the air fog (FogExp2 at 0.018: about an eighth of the colour 20 m off), and the sky rewrites
-    // its colour every frame by the time of day and the weather (sky.js applyTuning, the engine's applyToLights). Held for
-    // the five configs as WP5 holds it, so the exact equalities below read the pockets, not the sky; let go after
+    // the water's fog builds on the air fog (FogExp2 at 0.018: about an eighth of the colour 20 m off), whose colour the sky
+    // writes by the time of day: the engine every frame (its applyToLights, from the weathered horizon), sky.js on each
+    // clock tick on the SkyMesh path (applyTuning). Held for the five configs as WP5 holds it, so the exact equalities
+    // below read the pockets, not the sky; the row also requires that the hold held (one air fog at all five); let go after
     const HELD = ${HELD}, f = scene.fog, keep = { d: f.density };
     for (const k of HELD) f.color[k] = function () { return this; };
     Object.defineProperty(f, 'density', { configurable: true, get: () => keep.d, set() {} });
@@ -195,7 +196,7 @@ try {
     return { px: px.map((p) => p[0]), tries, airAt, gone, errors, debug: w.waterDebug(), backend: renderer.backend?.isWebGLBackend ? 'webgl' : 'webgpu' };`);
   { const [fog, at, below, other, named] = fm.px;
     check("WP7 the GPU fog keeps the combine law (zone.js fogSlots' masks): a pocket at the body's priority clears its fog; one below it, or naming another body, doesn't; one naming the body does",
-      fm.errors.length === 0 && fm.debug.waters === 1 && !fm.gone && fm.tries.every((t: number) => t > 0) && fog > 0 && at > fog && below === fog && other === fog && named === at,
+      fm.errors.length === 0 && fm.debug.waters === 1 && !fm.gone && fm.tries.every((t: number) => t > 0) && new Set(fm.airAt).size === 1 && fog > 0 && at > fog && below === fog && other === fog && named === at,
       JSON.stringify({ backend: fm.backend, fog, cleared: at, below, otherBody: other, named, tries: fm.tries, airFog: fm.airAt, gone: fm.gone, errors: fm.errors.slice(0, 2), debug: fm.debug })); }
   // WP8 the fog's mask bit test (watervolumes.js clearsWith, the one WP7's fog and dryAt use) on this GPU, for every mask
   // fogSlots can make (MAX_WATER + 1 bits) and every bit, with exp2 exact, × 1.000001 and × 0.999999: a GPU's exp2 is
