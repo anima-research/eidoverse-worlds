@@ -198,5 +198,20 @@ check('switched off, itself or the thing it hangs under: no boxes and not realiz
 live('delete', { id: 'housedis', component: 'disabled' }); live('delete', { id: 'porch', component: 'disabled' });
 check('…switched back on, both are built again', boxes('housedis').length === 3 && boxes('shed').length === 3, JSON.stringify([C.structureBoxIds('housedis'), C.structureBoxIds('shed')]));
 
+console.log('\na thing with pieces (parent {to, piece: true}): it collides as itself and its pieces');
+// a door: an empty at its hinge (40, 0, -40) with its 1 x 2 x 0.1 leaf a piece 0.5 m along its +X
+const T0 = (pos: number[]) => ({ pos, q: [0, 0, 0, 1], scale: [1, 1, 1] });
+for (const [id, components] of [['door', { transform: T0([40, 0, -40]), openable: { time: 0 } }], ['door-leaf', { transform: T0([0.5, 0, 0]), mesh: { shape: 'box', size: [1, 2, 0.1] }, parent: { to: 'door', piece: true } }]] as const)
+  if (!W.call('create', { id, components }).ok) throw new Error(`create ${id}`);
+S.applyView(structuredClone(W.view()));
+await until('the door and its leaf realized and mounted', () => { settled(); return stub.entities.get('door') && stub.entities.get('door-leaf')?.userData?.mountedTo === 'door'; });
+const intoLeaf = step(40.5, -40);
+check('a walker stepping into the shut leaf is pushed out', moved(intoLeaf, 40.5, -40), JSON.stringify(intoLeaf));
+const O: any = await import('../../client/lib/realize/openable.js');
+live('use', { id: 'door', action: 'open' });
+O.tickOpenables();
+const intoSwung = step(40, -40.5), intoOld = step(40.5, -40);
+check('opened (a quarter turn about its hinge): a walker where the leaf swung to is pushed out', moved(intoSwung, 40, -40.5), JSON.stringify(intoSwung));
+check('…and where the shut leaf stood is clear', !moved(intoOld, 40.5, -40), JSON.stringify(intoOld));
 rmSync(SCRATCH, { recursive: true, force: true });
 done();

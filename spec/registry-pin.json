@@ -185,14 +185,19 @@
   "status": "trial",
   "fields": {
    "to": "ref",
-   "socket": "string"
+   "socket": "string",
+   "piece": "bool"
   },
   "required": [
    "to"
   ],
+  "absentMeans": {
+   "piece": "it is a thing of its own that rides its parent (cargo, a socket's occupant)"
+  },
   "docs": {
    "to": "the thing it rides: its transform becomes local to this parent",
-   "socket": "the old spelling of a socket attachment: parent to the socket child instead"
+   "socket": "the old spelling of a socket attachment: parent to the socket child instead",
+   "piece": "true: it is part of its parent, not a thing of its own. A click, use or grab on it goes to its parent, its shape counts as its parent's, and it collides as its parent (Godot's Node.owner, read from the child)"
   },
   "on": "thing"
  },

@@ -22,10 +22,10 @@ export function tf(c) {
   const uniform = s[0] === s[1] && s[1] === s[2];
   return { pos, q, yaw: qHeading(q), scale: uniform ? s[0] : s[1], ...(uniform ? {} : { scale3: s.slice() }) };
 }
-/** The fold record's parent as readers hold it: {to (names.dec'd)}, or null when it stands on its own. */
+/** The fold record's parent as readers hold it: {to (names.dec'd), piece?}, or null when it stands on its own. */
 export function parentOf(c) {
   const p = c?.parent;
-  return p && typeof p.to === "string" ? { to: idOut(p.to) } : null;
+  return p && typeof p.to === "string" ? { to: idOut(p.to), ...(p.piece === true ? { piece: true } : {}) } : null;
 }
 /** Is this key of a fold record a component (not its model/transform/parent, not an imported:* field)? */
 export const isCompKey = (k) => k !== "model" && k !== "transform" && k !== "parent" && !k.startsWith(IMP);
