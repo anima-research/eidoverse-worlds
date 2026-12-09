@@ -1188,7 +1188,7 @@ export function editOps(ent, id, edits, live = {}) {
       }
       case 'gi': {
         const b = bag('gi-volume', () => ({}));
-        if (k === 'bounces') { const n = num(f, raw); if (n == null) break; const v = Math.round(n); if (outOfDoor('gi-volume', 'bounces', v, key)) break; b.bounces = v; break; }
+        if (k === 'bounces') { const n = num(f, raw); if (n == null || outOfDoor('gi-volume', 'bounces', n, key)) break; b.bounces = Math.round(n); break; }
         if (!writeField('GiVolume', k, key, f, raw, b)) errors.push(`${key}: no such field`);
         break;
       }

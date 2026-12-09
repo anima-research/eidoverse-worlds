@@ -33,6 +33,8 @@ const FIXTURE: Record<string, [string, any][]> = {
   Picture: [["picture", { picture: { src: "https://example.org/a.png", width: 1 } }]],
   Sound: [["sound", { sound: { src: "https://example.org/a.ogg", playing: true, loop: true, volume: 0.8, radius: 12 } }]],
   Text: [["text", { text: { text: "hi" } }]],
+  Zone: [["zone", { zone: { shape: "cylinder", radius: 2, height: 3, blend: 0.5, weight: 0.8, priority: 1 } }]],   // round, so radius and height draw
+  GiVolume: [["gi", { zone: { shape: "box", size: [6, 3, 6] }, "gi-volume": { spacing: 1.5, energy: 1, bounces: 1 } }]],
   LookAt: [["look-at", { "look-at": { target: "other", speed: 240 * Math.PI / 180, range: 12 } }]],   // speed is rad/s on the wire (componentspec max 20π): 240 made the door refuse every LookAt bag
 };
 FIXTURE.Path.push(["motion", { motion: { type: "path", points: [[0, 0, 0], [1, 0, 0]], duration: 4, loop: "loop" } }]);
