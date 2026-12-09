@@ -191,7 +191,7 @@ export class WorldAgent {
   private holdsNow: Record<string, any> = {};
   private walkCap: { v: number; until: number } | null = null;
   entities = new Map<string, Entity>();
-  mounts = new Map<string, { to: string; offset?: number[]; yaw?: number; q?: number[] }>();
+  mounts = new Map<string, { to: string; offset?: number[]; yaw?: number; q?: number[]; piece?: true }>();
   /** Bodies' seats are PRESENCE (bodies aren't entities, nothing is logged): a body's pose frame carries
    *  `seat: {to: <socket id>}` while it sits (an older client's {to: host, slot} is read as that host's socket of that
    *  name: resolveSeat). Others' come from their frames; mine rides my frames. */
@@ -842,7 +842,8 @@ export class WorldAgent {
       if (p) this.mounts.set(id, { to: p.to,
         ...(p.offset != null ? { offset: p.offset } : {}),
         ...(p.yaw != null ? { yaw: p.yaw } : {}),
-        ...(p.q != null ? { q: p.q } : {}) });   // the relative orientation (PROTOCOL §9.1): foldRecord's parent must not lose it
+        ...(p.q != null ? { q: p.q } : {}),   // the relative orientation (PROTOCOL §9.1): foldRecord's parent must not lose it
+        ...(p.piece === true ? { piece: true } : {}) });
     }
     for (const [id, m] of this.bodySeats) this.mounts.set(id, { ...m });
     if (this.myOccupancy) this.mounts.set(this.name, { ...this.myOccupancy });
@@ -886,11 +887,12 @@ export class WorldAgent {
         if (live && now?.particles != null) { const fx = this.eff(id, this.serverNow()); if (fx.ok) this.senses.noteEmitter(actor, id, null, now.particles, fx.pos, ts); else { this.noteEffGap(id, fx.why); this.noteBuild(actor, now?.pos); } }
         else if (live) this.noteBuild(actor, now?.pos);
         this.ground.trackSupport(this.ground.syncSupport(id));
-        if (this.mounts.has(id)) this.ground.dropSupport(id);
+        if (this.ground.carried(id)) this.ground.dropSupport(id);
         break;
       case "pose":
         if (live) this.noteBuild(actor, now?.pos);
         this.ground.trackSupport(this.ground.syncSupport(id));
+        this.ground.syncPieces(id);
         break;
       case "gone":
         if (live && was?.particles != null) this.senses.noteEmitter(actor, id, was.particles, null, was?.pos, ts);
@@ -898,7 +900,7 @@ export class WorldAgent {
         this.ground.dropSupport(id);
         break;
       case "parent":
-        if (this.mounts.has(id)) this.ground.dropSupport(id); else this.ground.trackSupport(this.ground.syncSupport(id));
+        if (this.ground.carried(id)) this.ground.dropSupport(id); else this.ground.trackSupport(this.ground.syncSupport(id));
         break;
       case "comp":
         if (comp === "particles" && live) {
@@ -906,7 +908,7 @@ export class WorldAgent {
           if (fx.ok) this.senses.noteEmitter(actor, id, was?.particles ?? null, now?.particles ?? null, fx.pos, ts);
           else this.noteEffGap(id, fx.why);
         }
-        if (comp === "motion" || comp?.startsWith("motion:") || comp === "openable" || comp === "pivot" || comp === "collider" || comp === "structure" || comp === "disabled") this.ground.trackSupport(this.ground.syncSupport(id));
+        if (comp === "motion" || comp?.startsWith("motion:") || comp === "openable" || comp === "pivot" || comp === "collider" || comp === "structure" || comp === "disabled") { this.ground.trackSupport(this.ground.syncSupport(id)); this.ground.syncPieces(id); }
         break;
     }
   }

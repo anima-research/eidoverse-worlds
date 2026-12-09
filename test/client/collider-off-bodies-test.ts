@@ -213,5 +213,17 @@ O.tickOpenables();
 const intoSwung = step(40, -40.5), intoOld = step(40.5, -40);
 check('opened (a quarter turn about its hinge): a walker where the leaf swung to is pushed out', moved(intoSwung, 40, -40.5), JSON.stringify(intoSwung));
 check('…and where the shut leaf stood is clear', !moved(intoOld, 40.5, -40), JSON.stringify(intoOld));
+// the same empty carrying the same box as cargo (no mark) has no collider, as before pieces: old worlds read as they did
+for (const [id, components] of [['rack', { transform: T0([50, 0, -40]) }], ['rack-box', { transform: T0([0.5, 0, 0]), mesh: { shape: 'box', size: [1, 2, 0.1] }, parent: { to: 'rack' } }],
+  ['gate', { transform: T0([60, 0, -40]) }], ['gate-leaf', { transform: T0([0.5, 0, 0]), model: 'eidoverse/assets/models/crate.glb', parent: { to: 'gate', piece: true } }]] as const)
+  if (!W.call('create', { id, components }).ok) throw new Error(`create ${id}`);
+S.applyView(structuredClone(W.view()));
+await until('the rack and the gate realized, their children mounted', () => { settled(); return stub.entities.get('rack-box')?.userData?.mountedTo === 'rack' && stub.entities.get('gate-leaf')?.userData?.mountedTo === 'gate'; });
+check('control: an empty carrying cargo (no mark) has no collider, nor does its cargo', !has('rack') && !has('rack-box'));
+await until('the gate\'s leaf model promoted', () => { settled(); return stub.entities.get('gate-leaf')?.userData?.lib && M.promoteTailPending() === 0; });
+check('a piece whose model loads after it mounted: its thing collides once the model is in', has('gate') && moved(step(60.5, -40), 60.5, -40), JSON.stringify([has('gate'), step(60.5, -40)]));
+live('delete', { id: 'door-leaf', component: 'parent' });
+await until('the leaf stepped off', () => !stub.entities.get('door-leaf')?.userData?.mountedTo);
+check('a piece leaving its thing: the empty it left has no collider, and the leaf collides on its own', !has('door') && has('door-leaf'), JSON.stringify([has('door'), has('door-leaf')]));
 rmSync(SCRATCH, { recursive: true, force: true });
 done();

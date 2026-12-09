@@ -20,7 +20,7 @@
 import { WorldAgent } from "../../mcpl/agent.ts";
 import { noWorldUrl } from "../harness/no-world.ts";
 import { tryUntil } from "../gate/wait.ts";
-import { registerSupport, registerSupportGrid, registerMeshSupport, removeSupport, standOn, inWorld } from "../../mcpl/physics.ts";
+import { registerSupport, registerSupportGrid, registerMeshSupport, removeSupport, standOn, inWorld, supportShape } from "../../mcpl/physics.ts";
 import { boxMesh } from "../fixtures/two-storey-fixture.ts";
 import { LIE_GRID, TOPGRID_VERSION } from "../../shared/supportclass.js";
 
@@ -259,6 +259,38 @@ console.log("an open door");
   const stale = groundAt(80.5, 2.05, 0.8);
   check("...and one whose pivot is deleted refits it about its origin", near(g4, 2) && near(stale, 0), `origin leaf ${g4}, last leaf ${stale}`);
   ag.ground.dropSupport("door");
+}
+
+console.log("a door built as a thing with a piece (parent.piece)");
+{
+  // the same 1 × 2 × 0.4 m leaf, now a piece 0.5 m along the +X of an empty door at its hinge (99.5, 0, 0): shut it spans
+  // x 99.5–100.5 at z 0; open a quarter turn, x 99.3–99.7 and z -1–0, as the browser fits it into the door's collider
+  const ag: any = new WorldAgent({ name: "visitor", world: "w", url: noWorldUrl() });
+  ag.ground.geomFor = async () => ({ bbox: { min: [-0.5, 0, -0.2], max: [0.5, 2, 0.2], size: [1, 2, 0.4] } });
+  ag.ground.meshFor = async () => null;
+  const door = (open: boolean) => ({ id: "door", kind: "thing", pos: [99.5, 0, 0], yaw: 0, actor: "x", openable: { open, angle: Math.PI / 2 } });
+  ag.entities.set("door", door(false));
+  ag.entities.set("leaf", { id: "leaf", model: "zz/leaf.glb", kind: "thing", pos: [0, 0, 0], yaw: 0, actor: "x" });
+  ag.mounts.set("leaf", { to: "door", offset: [0.5, 0, 0], piece: true });
+  await ag.ground.syncSupport("leaf");
+  let s0: number | null = null;
+  await tryUntil("the ground over the shut leaf reads 2 m", () => near(s0 = groundAt(100.3, 2.05, 0), 2), { ms: 500, step: 10 });
+  check("a piece of a thing has support of its own, where its thing puts it", near(s0, 2), String(s0));
+  const prev = ag.entities.get("door");
+  ag.entities.set("door", door(true));
+  ag.onThingChange({ id: "door", what: "comp", comp: "openable" }, prev, true, "x", 0);
+  let s1: number | null = null;
+  await tryUntil("the ground over the opened leaf reads 2 m", () => near(s1 = groundAt(99.5, 2.05, -0.8), 2), { ms: 1000, step: 10 });
+  const left = groundAt(100.3, 2.05, 0);
+  check("its thing opened while the agent watches: the piece's support swings with it", near(s1, 2) && near(left, 0), `leaf ${s1}, shut spot ${left}`);
+  ag.ground.dropSupport("leaf");
+  // the mark reaches the agent's mounts from the view it folds
+  ag.st = { ...(ag.st ?? {}), entities: { door: { pos: [99.5, 0, 0], yaw: 0 }, leaf: { model: "zz/leaf.glb", pos: [0, 0, 0], parent: { to: "door", offset: [0.5, 0, 0], q: [0, 0, 0, 1], piece: true } } } };
+  ag.reconcileFromFold();
+  check("the agent's mounts carry a piece's mark from the view", ag.mounts.get("leaf")?.piece === true, JSON.stringify(ag.mounts.get("leaf")));
+  ag.mounts.set("leaf", { to: "door", offset: [0.5, 0, 0] });
+  await ag.ground.syncSupport("leaf");
+  check("control: the same leaf as cargo (no mark) collides as its carrier, so no support of its own", supportShape("w/leaf") === null && near(groundAt(99.5, 2.05, -0.8), 0) && near(groundAt(100.3, 2.05, 0), 0), String(supportShape("w/leaf")));
 }
 
 console.log(failures ? `\x1b[31m${failures} failed\x1b[0m` : "\x1b[32mall checks passed\x1b[0m");
