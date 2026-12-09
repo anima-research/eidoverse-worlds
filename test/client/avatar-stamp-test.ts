@@ -75,7 +75,9 @@ const cards = [...avatars.body.querySelectorAll('.av-grid .card')].map((c: any) 
 const ranked = cards.find((c) => c.name === 'bee'), plain = cards.find((c) => c.name === 'wasp');
 check('C1 a body with a perf record wears the rank pill, in its tier\'s colour', ranked?.pill?.rank === '3'
   && ranked.pill.style.replace(/\s/g, '').includes(`background:${TIER_COLORS[3]}`.toLowerCase()), ranked);
-check('C2 …its hover names the rank, what set it and the numbers; the card\'s own tooltip is just the name', /^perf: poor — set by triangles\n\s+123,456 tris · 55 draws · 14 materials · 44\.2 MB textures · 160 bones · 3 transparent$/.test(ranked?.pill?.title ?? '') && ranked?.cardTitle === 'bee', ranked);
+// the tris in the runtime's own locale, as catalog.js formats them (toLocaleString): a locale with another separator is no red
+const tris = (123456).toLocaleString().replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+check('C2 …its hover names the rank, what set it and the numbers; the card\'s own tooltip is just the name', new RegExp(`^perf: poor — set by triangles\\n\\s+${tris} tris · 55 draws · 14 materials · 44\\.2 MB textures · 160 bones · 3 transparent$`).test(ranked?.pill?.title ?? '') && ranked?.cardTitle === 'bee', ranked);
 check('C3 a body without a record: no pill, and the tooltip is just the name', !!plain && !plain.pill && plain.cardTitle === 'wasp', plain);
 const rosterReads = () => sentC.filter((r) => r.url.pathname === '/avatars').length, before = rosterReads();
 await wear('hornet', 'eidoverse/assets/vrms/hornet.vrm?v=9');

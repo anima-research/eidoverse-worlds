@@ -167,7 +167,13 @@ try {
     // red with its tries, not an evaluate timeout; tries 0 = never drawn)
     const be = renderer.backend, ownDraw = Object.prototype.hasOwnProperty.call(be, 'draw'), draw0 = be.draw; let drew = null;
     be.draw = function (ro, info) { if (drew && ro.object === mesh) drew.n++; return draw0.call(this, ro, info); };
-    const tries = [];
+    const tries = [], airAt = [];
+    // the water's fog builds on the air fog (FogExp2 at 0.018: about an eighth of the colour 20 m off), and the sky rewrites
+    // its colour every frame by the time of day and the weather (sky.js applyTuning, the engine's applyToLights). Held for
+    // the five configs as WP5 holds it, so the exact equalities below read the pockets, not the sky; let go after
+    const HELD = ${HELD}, f = scene.fog, keep = { d: f.density };
+    for (const k of HELD) f.color[k] = function () { return this; };
+    Object.defineProperty(f, 'density', { configurable: true, get: () => keep.d, set() {} });
     // [no pocket, priority 0 (= the body's), priority -1, naming another body, naming the body]. compileAsync yields
     // frames, and a page frame unbinds a target left bound (render.js renderWorld), so rt is bound only synchronously:
     // for the compile's start (it reads the target then) and the render (renderAside)
@@ -181,16 +187,16 @@ try {
         if (hit) { n = t; break; }
         await new Promise((r) => requestAnimationFrame(r));
       }
-      tries.push(n); px.push(n ? [...(await renderer.readRenderTargetPixelsAsync(rt, 16, 16, 1, 1))] : [null]);
+      tries.push(n); airAt.push(f.color.getHexString() + '/' + f.density); px.push(n ? [...(await renderer.readRenderTargetPixelsAsync(rt, 16, 16, 1, 1))] : [null]);
     }
-    } finally { if (ownDraw) be.draw = draw0; else delete be.draw; }
+    } finally { if (ownDraw) be.draw = draw0; else delete be.draw; for (const k of HELD) delete f.color[k]; delete f.density; f.density = keep.d; }
     renderer.toneMapping = tm; console.error = oe;
     const g = globalThis, gone = !!(g.__gpuLost?.fired || renderer._isDeviceLost);
-    return { px: px.map((p) => p[0]), tries, gone, errors, debug: w.waterDebug(), backend: renderer.backend?.isWebGLBackend ? 'webgl' : 'webgpu' };`);
+    return { px: px.map((p) => p[0]), tries, airAt, gone, errors, debug: w.waterDebug(), backend: renderer.backend?.isWebGLBackend ? 'webgl' : 'webgpu' };`);
   { const [fog, at, below, other, named] = fm.px;
     check("WP7 the GPU fog keeps the combine law (zone.js fogSlots' masks): a pocket at the body's priority clears its fog; one below it, or naming another body, doesn't; one naming the body does",
       fm.errors.length === 0 && fm.debug.waters === 1 && !fm.gone && fm.tries.every((t: number) => t > 0) && fog > 0 && at > fog && below === fog && other === fog && named === at,
-      JSON.stringify({ backend: fm.backend, fog, cleared: at, below, otherBody: other, named, tries: fm.tries, gone: fm.gone, errors: fm.errors.slice(0, 2), debug: fm.debug })); }
+      JSON.stringify({ backend: fm.backend, fog, cleared: at, below, otherBody: other, named, tries: fm.tries, airFog: fm.airAt, gone: fm.gone, errors: fm.errors.slice(0, 2), debug: fm.debug })); }
   // WP8 the fog's mask bit test (watervolumes.js clearsWith, the one WP7's fog and dryAt use) on this GPU, for every mask
   // fogSlots can make (MAX_WATER + 1 bits) and every bit, with exp2 exact, × 1.000001 and × 0.999999: a GPU's exp2 is
   // approximate, and without the +0.5 an exp2(1) of 2.000002 floored mask 2's bit 1 to 0 (macOS CI's WP7 named 32; this
@@ -198,7 +204,9 @@ try {
   const b8 = await js(`const { THREE, TSL, renderer } = await import('/lib/core.js'), { renderAside } = await import('/lib/render/render.js');
     const { clearsWith } = await import('/lib/realize/watervolumes.js'), { MAX_WATER } = await import('/shared/water.js');
     const { float, exp2, floor, mod, select, screenCoordinate, vec4 } = TSL, BITS = MAX_WATER + 1, MASKS = 1 << BITS, W = 3 * MASKS * BITS;
-    const i = floor(screenCoordinate.x), bit = mod(i, BITS), mask = mod(floor(i.div(BITS)), MASKS), v = floor(i.div(BITS * MASKS));
+    // the decoder divides the pixel's centre (k + 0.5), not k: a quotient then keeps 0.5/160 or more off an integer, so
+    // a GPU's division a hair low can't floor a case into its neighbour (the margin the +0.5 gives clearsWith itself)
+    const x = floor(screenCoordinate.x).add(0.5), q = floor(x.div(BITS)), bit = floor(x).sub(q.mul(BITS)), mask = mod(q, MASKS), v = floor(x.div(BITS * MASKS));
     const on = (k) => select(clearsWith(k)(mask, bit), float(1), float(0));
     const hit = select(v.lessThan(0.5), on(exp2), select(v.lessThan(1.5), on((s) => exp2(s).mul(1.000001)), on((s) => exp2(s).mul(0.999999))));
     const mat = new THREE.MeshBasicNodeMaterial(); mat.colorNode = vec4(hit, 0, 0, 1);
@@ -213,11 +221,12 @@ try {
     } finally { if (ownDraw) be.draw = draw0; else delete be.draw; renderer.toneMapping = tm; }
     const px = tries ? [...(await renderer.readRenderTargetPixelsAsync(rt, 0, 0, W, 1))] : [];
     const wrong = [];
-    for (let k = 0; k < W && px.length; k++) { const b = k % BITS, m = Math.floor(k / BITS) % MASKS, vv = Math.floor(k / (BITS * MASKS));
+    for (let k = 0; k < W; k++) { const b = k % BITS, m = Math.floor(k / BITS) % MASKS, vv = Math.floor(k / (BITS * MASKS));
       if ((px[k * 4] > 127) !== (((m >> b) & 1) === 1)) wrong.push({ exp2: ['exact', 'x1.000001', 'x0.999999'][vv], mask: m, bit: b, red: px[k * 4] }); }
-    return { cases: W, tries, wrong: wrong.length, first: wrong.slice(0, 4), gone: !!(globalThis.__gpuLost?.fired || renderer._isDeviceLost) };`);
+    return { cases: W, bytes: px.length, tries, wrong: wrong.length, first: wrong.slice(0, 4), gone: !!(globalThis.__gpuLost?.fired || renderer._isDeviceLost) };`);
+  // bytes: a read that returned nothing would run the loop zero times and find nothing wrong
   check("WP8 the mask's bit test holds under an exp2 a hair off (watervolumes.js clearsWith): every fogSlots mask and bit, exp2 exact, × 1.000001 and × 0.999999",
-    b8.tries > 0 && !b8.gone && b8.wrong === 0, JSON.stringify(b8));
+    b8.tries > 0 && !b8.gone && b8.bytes === b8.cases * 4 && b8.wrong === 0, JSON.stringify(b8));
   }
   // read last, so an exception thrown while WP7/WP8 held the page counts too
   const { real, gpuGone, dropped, note } = await beyondGpuNoise(errors, evalJson); gpuNote = note;   // GPU noise dropped only once the device is gone (gpu-noise.ts)

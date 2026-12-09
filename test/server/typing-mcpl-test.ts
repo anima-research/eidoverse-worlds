@@ -219,15 +219,17 @@ try {
   walkFrom = posNow(); let at = all.length;
   rpc({ jsonrpc: "2.0", id: walkId, method: "tools/call", params: { name: "move", arguments: { to: [18, 18] } } });
   check("the walk gets under way", await came(() => walkingFrom(at), { ms: 5000 }) && !responses.has(walkId), JSON.stringify(responses.get(walkId)?.result ?? null));
-  // ONE refresh, at 7 s (the host's cadence): the relay must renew its window from it, so a frame lands past the first
-  // window's end (11 s). A second refresh would restart a relay that had already stopped and hide a dropped renewal
-  const refresher = setTimeout(() => typingFor("world:commons", "start"), 7000);
+  // ONE refresh, 7 s after the walk's start (the host's cadence): the relay must renew its window from it, so a frame
+  // lands past the first window's end (11 s). Timed from walkStart, not from here: the waits above can take 8 s on a busy
+  // runner, and a refresh after the overdue stop would restart the relay and hide a dropped renewal, as a second one would
+  let refreshedAt = NaN;   // (a refresh sent past the overdue window can't pass the row: it proves nothing about renewal)
+  const refresher = setTimeout(() => { refreshedAt = performance.now(); typingFor("world:commons", "start"); }, Math.max(0, walkStart + 7000 - performance.now()));
   // (no lapse between frames is typing-relay's, on a short clock: a wall-clock gap here is the 16-shard gate's scheduler)
   const pastOverdue = walkStart + TYPING_OVERDUE_MS + 1000;
   const keptUp = await came(() => frames.some((t) => t > pastOverdue && t < (answeredAt.get(walkId) ?? Infinity)), { ms: TYPING_OVERDUE_MS + 6000 });
   clearTimeout(refresher);
-  check("…and the host's refresh keeps the dots up past the overdue window during it", keptUp,
-    `frames ${JSON.stringify(frames.filter((t) => t >= walkStart).map((t) => t - walkStart))}; last frame ${Math.max(...frames) - walkStart} ms after the start; the walk ${responses.has(walkId) ? `answered at ${answeredAt.get(walkId)! - walkStart} ms` : "still under way"}`);
+  check("…and the host's refresh keeps the dots up past the overdue window during it", keptUp && refreshedAt - walkStart < TYPING_OVERDUE_MS,
+    `refresh sent ${(refreshedAt - walkStart).toFixed(0)} ms after the start; frames ${JSON.stringify(frames.filter((t) => t >= walkStart).map((t) => t - walkStart))}; last frame ${Math.max(...frames) - walkStart} ms after the start; the walk ${responses.has(walkId) ? `answered at ${answeredAt.get(walkId)! - walkStart} ms` : "still under way"}`);
   typingFor("world:commons", "stop");
   check("the walk ends", await came(() => responses.has(walkId), { ms: 30_000 }));
 

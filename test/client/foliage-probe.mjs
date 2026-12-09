@@ -16,6 +16,7 @@ import { launchBrowser, ownedWorld, checker, drawn } from '../harness/probe-harn
 import { GPU_GONE_EXPR, beyondGpuNoise } from '../harness/gpu-noise.ts';
 
 const { check, na, done } = checker();
+let pageMs = null;   // the page's own time, on the last line: the only one a passing suite shows in the gate log (its limit is 200 s)
 const world = await ownedWorld({});
 // Windows: windows-latest gives a page no WebGL 2, so the client boots on WebGPU there (#447 moves this into launchBrowser)
 const { browser, page } = await launchBrowser({ args: process.platform === 'win32' ? ['--enable-unsafe-webgpu'] : [] });
@@ -157,6 +158,7 @@ try {
     const gone = !!(globalThis.__gpuLost?.fired || renderer._isDeviceLost);
     return { ms: Math.round(performance.now() - T0), reg, fastDbg, soft1, fast, soft2, softC, gap, odSoft: odSoft?.byTag?.canopy, odFast: odFast?.byTag?.canopy, glassUntouched, hits, autoEff, protoCores, cloneFast, cloneHits, cloneSoft, culledAtCompile, soft0: THREE.LessEqualDepth, gone };
   }, pixels), new Promise((_, rej) => setTimeout(() => rej(new Error('page pinned 200 s')), 200000))]);   // 200 s: the control doubles the fast wait (35-50 s a page here)
+  pageMs = r.ms;
   const diff = (a, b) => { let n = 0; for (let i = 0; i < a.length; i += 4) if (Math.abs(a[i] - b[i]) + Math.abs(a[i + 1] - b[i + 1]) + Math.abs(a[i + 2] - b[i + 2]) > 24) n++; return n; };
   console.log(`  registered ${JSON.stringify(r.reg)} | fast ${JSON.stringify(r.fastDbg)} | overdraw canopy soft ${JSON.stringify(r.odSoft)} fast ${JSON.stringify(r.odFast)} | hits ${r.hits.length} | shot tries soft/fast/soft ${[r.soft1, r.fast, r.soft2].map((x) => x ? `${x.tries} (${x.want} meshes)` : 'n/a').join(' / ')} | control gap ${r.gap} frames | page ${r.ms} ms`);
   check('qualify: the 6 leaf planes register, the glass does not', r.reg.meshes === 6 && r.glassUntouched, JSON.stringify(r.reg));
@@ -189,4 +191,4 @@ try {
   check('no page errors', noise.real.length === 0, JSON.stringify({ gpuGone: noise.gpuGone, dropped: noise.dropped, real: noise.real.slice(0, 2) }));
 } catch (e) { check('probe ran to completion', false, String(e).slice(0, 300)); }
 finally { await browser.close(); await world.close(); }
-done();
+done(pageMs === null ? "" : ` · page ${pageMs} ms of its 200 s`);
