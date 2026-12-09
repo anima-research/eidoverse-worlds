@@ -53,6 +53,8 @@ export function physicsVolumesOf(st, { poseOf = (id) => worldPose(st, id) } = {}
   return out.sort(cmp);
 }
 /** physics-volume.modes' words (componentspec): the movement modes a volume may name */
+/** A room-sized box [x, y, z] m: what the editor places as a GI volume's zone (Create ▸ GI volume, Add Component). */
+export const ROOM_BOX = Object.freeze([6, 3, 6]);
 export const VOLUME_MODES = Object.freeze(["walk", "swim", "fly", "climb"]);
 /** × a body's own speed at p (physics-volume kind speed) in movement `mode` (absent: any): the highest-priority speed volume
  *  holding p that touches that mode decides; none: 1. */

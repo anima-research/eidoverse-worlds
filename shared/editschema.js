@@ -19,6 +19,7 @@ import { qNorm, qHeading, qFromYaw, qWithHeading, qRotate } from './rot.js';
 import { scale3, scaleWire, entScale } from './scale3.js';
 import { localOf, parentOps, childrenOf, worldPose } from './hierarchy.js';
 import { recordOf } from './protocol/view.js';
+import { ROOM_BOX } from './zone.js';
 import { partSlot, motionNode, rateOf } from './protocol/names.js';
 import { modelWord } from './eido.js';
 import { isBase } from './protocol/roles.js';
@@ -410,6 +411,31 @@ export function inspectSchema(ent, id, live = {}) {
     groups.push({ group: 'mesh', label: 'mesh', types: ['mesh'], fields });
   }
 
+  if (isBag(c.zone)) {
+    const z = c.zone, shape = ZONE_SHAPES.includes(z.shape) ? z.shape : null, size = Array.isArray(z.size) && z.size.length === 3 ? z.size : null;
+    const Z = (k, over) => rowOf('Zone', k, z, over);
+    const fields = [
+      Z('shape', { label: 'shape', options: zoneShapes(c).map((v) => ({ v, label: v })), value: z.shape ?? 'box' }),
+      ...(shape === 'box' || !shape ? ['x', 'y', 'z'].map((ax, i) => ({ t: 'num', k: `size.${ax}`, label: `size ${ax}`, axis: ax, value: size ? +(+size[i]).toFixed(2) : ROOM_BOX[i], step: 0.1, dp: 2, unit: 'm', ...limitsOf('zone', 'size'),
+        hint: `${['width', 'height', 'depth'][i]} of the box, in metres, before the thing's scale (the scale tool resizes it too)` })) : []),
+      ...(shape && shape !== 'box' ? [Z('radius', { label: 'radius' })] : []),
+      ...(shape === 'capsule' || shape === 'cylinder' ? [Z('height', { label: 'height' })] : []),
+      Z('blend', { label: 'blend' }), Z('weight', { label: 'weight' }), Z('priority', { label: 'priority' }), Z('global', { label: 'global' }),
+    ];
+    groups.push({ group: 'zone', label: 'zone', types: ['zone'], fields });
+  }
+
+  if (isBag(c['gi-volume'])) {
+    const g = c['gi-volume'], V = (k, over) => rowOf('GiVolume', k, g, over);
+    const fields = [V('spacing', { label: 'probe spacing' }), V('energy', { label: 'energy' }), V('bounces', { label: 'bounces' })];
+    const why = !(isBag(c.zone) && c.zone.shape === 'box' && c.zone.global !== true) ? '⚠ it reads a box zone: give this thing a box Zone (its extent)' : null;
+    const st = typeof live.gi === 'function' ? live.gi(id) : null;
+    const said = { off: 'off for you (Video ▸ global illumination is off, this browser can\'t bake it, or a nearer volume holds the one grid)', baking: 'baking (a probe a frame)', stale: 'stale: what it sees changed, it rebakes in a moment', baked: 'baked' };
+    if (why) fields.unshift({ t: 'info', label: '', value: why });
+    else if (st && said[st]) fields.push({ t: 'info', k: 'status', label: 'bake', value: said[st] });
+    groups.push({ group: 'gi', label: 'GI volume', types: ['gi-volume'], fields });
+  }
+
   // the collider component (PROTOCOL §4), or the spawn verb's
   // legacy `collide` it overrides. Editing writes the component either way:
   // `collide` has no verb but spawn, and re-spawning would re-author the thing.
@@ -740,6 +766,8 @@ function componentSections(ent, groups, live = {}, id = '?') {
       case 'Text': sec.fields = claims('Text', 'text'); sec.removable = true; break;
       case 'Pivot': sec.fields = claims('Pivot', 'pivot'); sec.removable = true; break;
       case 'Mesh': sec.fields = claims('Mesh', 'mesh'); sec.removable = true; break;
+      case 'Zone': sec.fields = claims('Zone', 'zone'); sec.removable = true; break;
+      case 'GiVolume': sec.title = 'GI Volume'; sec.fields = claims('GiVolume', 'gi'); sec.removable = true; break;
       default:
         if (MOTION_GROUP[inst.type]) {
           const part = inst.params.part ?? motionNode(inst.key, null);
@@ -817,7 +845,19 @@ export function trustOp(name, live = {}) {
 }
 
 const article = (w) => (/^[aeiou]/i.test(w) ? 'an' : 'a');
+const ZONE_SHAPES = ['box', 'sphere', 'capsule', 'cylinder'];
+/** The shapes a thing's zone may take: a box only while an effect on it reads a box (gi-volume, physics-volume: authority zoneRules). */
+const zoneShapes = (c) => (c?.['gi-volume'] !== undefined || c?.['physics-volume'] !== undefined ? ['box'] : ZONE_SHAPES);
 const NEEDS = {
+  Zone: {
+    met: (ent) => isBag(ent?.zone) && ent.zone.shape === 'box' && ent.zone.global !== true,
+    plan: (ent, id, name) => {
+      const box = { shape: 'box', size: [...ROOM_BOX] };
+      if (!isBag(ent?.zone)) return { ops: [OP.set(id, 'zone', box)], brings: `a ${ROOM_BOX.join(' × ')} m box zone (its extent)` };
+      return { choice: { need: 'Zone', prompt: `${name === 'GiVolume' ? 'a GI volume' : `${article(name)} ${name}`} reads a box zone, and ${id}'s zone is ${ent.zone.global === true ? 'global' : `a ${ent.zone.shape}`} — make it a ${ROOM_BOX.join(' × ')} m box?`,
+        options: [{ v: 'box', label: `make its zone a ${ROOM_BOX.join(' × ')} m box`, ops: [OP.set(id, 'zone', box)] }] } };
+    },
+  },
   Model: {
     met: (ent) => ent?.model != null || compMesh(ent),
     plan: (ent, id, name) => ({ choice: { need: 'Model', options: [],
@@ -886,7 +926,7 @@ function addOwnOps(ent, id, name, value) {
     if (c.motion) return { ops: [], errors: [`${id} already moves as a whole (${c.motion.type}) — remove it first, or add this one to a part`] };
     return { ops: [OP.set(id, 'motion', motion[name])], errors: [] };
   }
-  const simple = { Pivot: ['pivot', { pos: Array.isArray(value) && value.length === 3 && value.every(Number.isFinite) ? value : [0, 0, 0] }], Lock: ['lock', true], Hidden: ['hidden', true], Label: ['label', typeof value === 'string' && value.trim() ? value.trim().slice(0, 80) : 'unnamed'],
+  const simple = { Zone: ['zone', { shape: 'box', size: [...ROOM_BOX] }], GiVolume: ['gi-volume', {}], Pivot: ['pivot', { pos: Array.isArray(value) && value.length === 3 && value.every(Number.isFinite) ? value : [0, 0, 0] }], Lock: ['lock', true], Hidden: ['hidden', true], Label: ['label', typeof value === 'string' && value.trim() ? value.trim().slice(0, 80) : 'unnamed'],
     Particles: ['particles', { effect: typeof value === 'string' && value ? value : 'fire' }], LookAt: ['look-at', { target: '@viewer' }], Story: ['story', { title: 'Untitled', text: 'Why is this here?' }], Text: ['text', { text: 'Hello' }], Reactions: ['reactions', {}], Stage: ['stage', {}] };
   if (simple[name]) { const [type, data] = simple[name]; if (c[type] != null) return { ops: [], errors: [`${id} already has ${name}`] }; return { ops: [OP.set(id, type, data)], errors: [] }; }
   if (name === 'Light') {
@@ -1132,6 +1172,24 @@ export function editOps(ent, id, edits, live = {}) {
         if (!writeField('Light', k, key, f, raw, b)) errors.push(`${key}: no such field`);
         break;
       }
+      case 'zone': {
+        const b = bag('zone', () => ({ shape: 'box', size: [...ROOM_BOX] }));
+        if (/^size\.[xyz]$/.test(k)) { const n = num(f, raw); if (n == null || outOfDoor('zone', 'size', +n.toFixed(3), key)) break;
+          b.size = [...(Array.isArray(b.size) && b.size.length === 3 ? b.size : ROOM_BOX)]; b.size['xyz'.indexOf(k.slice(-1))] = +n.toFixed(3); break; }
+        if (k === 'shape') { const ok = zoneShapes(c); if (!ok.includes(raw)) { errors.push(`zone.shape: one of ${ok.join(', ')}${ok.length === 1 ? ' (an effect on it reads a box)' : ''}`); break; }
+          b.shape = raw;
+          if (raw === 'box') { delete b.radius; delete b.height; if (!Array.isArray(b.size)) b.size = [...ROOM_BOX]; }
+          else { delete b.size; if (!(b.radius > 0)) b.radius = 1; if (raw === 'sphere') delete b.height; else if (!(b.height > 0)) b.height = 2; }
+          break; }
+        if (!writeField('Zone', k, key, f, raw, b)) errors.push(`${key}: no such field`);
+        break;
+      }
+      case 'gi': {
+        const b = bag('gi-volume', () => ({}));
+        if (k === 'bounces') { const n = num(f, raw); if (n == null) break; const v = Math.round(n); if (outOfDoor('gi-volume', 'bounces', v, key)) break; b.bounces = v; break; }
+        if (!writeField('GiVolume', k, key, f, raw, b)) errors.push(`${key}: no such field`);
+        break;
+      }
       case 'mesh': {
         if (k === 'shape') { if (!MESH_SHAPES.includes(raw)) { errors.push(`mesh.shape: one of ${MESH_SHAPES.join(', ')}`); break; } writeField('Mesh', k, key, f, raw, bag('mesh', () => ({ shape: 'box', size: [1, 1, 1] }))); }
         else if (/^size\.[xyz]$/.test(k)) { const n = num(f, raw); if (n == null || outOfDoor('mesh', 'size', +n.toFixed(3), key)) break; const b = bag('mesh', () => ({ shape: 'box', size: [1, 1, 1] })); b.size = [...(Array.isArray(b.size) && b.size.length === 3 ? b.size : [1, 1, 1])]; b.size['xyz'.indexOf(k.slice(5))] = +n.toFixed(3); }
@@ -1331,6 +1389,7 @@ export function editOps(ent, id, edits, live = {}) {
     if (b === null) { comps.set(type, null); continue; }
     if (type === 'light') { const why = compRefusal('light', b, ent); if (why) errors.push(`light: ${why}`); else comps.set('light', b); continue; }
     if (type === 'mesh') { const why = compRefusal('mesh', b, ent); if (why) errors.push(`mesh: ${why}`); else comps.set('mesh', b); continue; }
+    if (type === 'zone' || type === 'gi-volume') { comps.set(type, b); continue; }
     const n = type === 'picture' ? normalizePicture(b) : normalizeSound(b);
     if (!n.ok) { errors.push(`${type}: ${n.why}`); continue; }
     comps.set(type, type === 'picture' ? n.picture : n.sound);

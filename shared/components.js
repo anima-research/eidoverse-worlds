@@ -4,6 +4,7 @@ import { DESCRIPTORS, editorDefault, AXES } from './descriptors.js';
 import { ESSENTIAL_NAMES } from './particle_effects.js';
 import { qNorm, qFromYaw } from './rot.js';
 import { WEATHERS, CLOUDS } from './forecast.js';
+import { ROOM_BOX } from './zone.js';
 
 // ------------------------------------------------------------ canonical bytes
 // RFC 8785 (JCS) for the JSON this module produces: object keys sorted by UTF-16
@@ -149,6 +150,12 @@ const DEFS = [
     params: paramsOf('Mesh', { size: { default: [1, 1, 1] } }),
     fallback: { visual: 'a grey body', text: '(a <shape>)' },
     note: 'wire: comp.mesh {shape, size}; it may sit beside a model or a light. Its one material slot is \'surface\'' },
+  { name: 'Zone', category: 'Volumes', summary: 'a volume other effects ride on (a GI volume, water, a physics volume): a box, sphere, capsule or cylinder about its origin, before its scale; blend and weight fade a look effect at its edge (Unity Volume)',
+    params: paramsOf('Zone', { size: { t: 'vec3', default: [...ROOM_BOX] } }),
+    fallback: { visual: 'nothing drawn (builder mode draws a GI volume\'s box)', text: 'a <shape> zone' }, note: 'wire: comp.zone {shape, size?, radius?, height?, priority?, blend?, weight?, global?}' },
+  { name: 'GiVolume', category: 'Volumes', needs: ['Zone'], summary: 'baked bounce light for a still room inside its box zone: its lamps\' light off the walls, floor and furniture (Godot\'s VoxelGI, Unity\'s Adaptive Probe Volume)',
+    params: paramsOf('GiVolume'),
+    fallback: { visual: 'lit as if it had none', text: 'a GI volume' }, note: 'wire: comp[\'gi-volume\'] {energy?, spacing?, bounces?}; its zone is the thing\'s own zone (a box)' },
   { name: 'Annotation', category: 'Data', summary: 'any other data a world invents (recipe, notice, story…)',
     params: { type: { t: 'text', default: null, required: true }, data: { t: 'json', default: null } }, fallback: { text: 'components: <type>' } },
   { name: 'Sky', category: 'World', world: true, summary: 'the time of day, the clock, clouds and light',
@@ -273,6 +280,8 @@ export function componentsOf(ent) {
     }
     if ((key === 'light' || key === 'collider') && isBag(data)) { out.push(compInstance(key === 'light' ? 'Light' : 'Collider', key, data)); continue; }
     if (key === 'mesh' && isBag(data)) { out.push({ type: 'Mesh', key, params: { ...data } }); continue; }
+    if (key === 'zone' && isBag(data)) { out.push({ type: 'Zone', key, params: { ...data } }); continue; }
+    if (key === 'gi-volume' && isBag(data)) { out.push({ type: 'GiVolume', key, params: { ...data } }); continue; }
     if (key === 'pivot' && isBag(data) && Array.isArray(data.pos) && data.pos.length === 3 && Object.keys(data).every((k) => k === 'pos')) { out.push({ type: 'Pivot', key, params: { pos: data.pos } }); continue; }
     const simple = { sockets: ['Sockets', 'slots'], reactions: ['Reactions', 'actions'], structure: ['Structure', 'plan'], captions: ['Captions', 'feed'], grabbable: ['Grabbable', 'spec'], openable: ['Openable', 'spec'] };
     if (simple[key]) { out.push({ type: simple[key][0], key, params: { [simple[key][1]]: data } }); continue; }
@@ -343,6 +352,8 @@ export function entityOf({ components, stamps = {} }) {
       case 'Text': comp[inst.key ?? 'text'] = { ...p }; break;
       case 'Stage': comp[inst.key ?? 'stage'] = { ...p }; break;
       case 'Mesh': comp[inst.key ?? 'mesh'] = { ...p }; break;
+      case 'Zone': comp[inst.key ?? 'zone'] = { ...p }; break;
+      case 'GiVolume': comp[inst.key ?? 'gi-volume'] = { ...p }; break;
       case 'Particles': case 'Picture': case 'Sound': {
         const rec = RECORDS[inst.type]; const bag = {};
         for (const [k, v] of Object.entries(p)) bag[rec.params[k]?.wire ?? k] = v;
