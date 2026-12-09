@@ -44,6 +44,11 @@ export const SETTINGS = {
     hint: 'Screen effects a world asks for, such as glow round bright lamps and fire. Off draws every world plain: cheaper, and kinder to eyes that find them too much. A world never turns them back on for you. Not drawn in a headset yet.' },
   'post.glow': { type: 'enum', values: [0, 25, 50, 75, 100], default: 100, label: 'glow', showIf: 'post.enabled',
     hint: 'How strongly you see the glow a world asks for, as a share of what it asks: 100% is the owner\'s look, 0% none (and costs nothing). A world that asks for no glow looks the same at every setting.' },
+  // ambient occlusion: a share of the world's ssaoIntensity, like glow's; 0% builds nothing. Off on the low tier: the pre-pass
+  // draws the opaque scene a second time (one override material, but every draw call again), and WebGL 2's frame tracks
+  // draw calls (render lab, 11-27). Worlds must look right without it, as with every post effect
+  'post.ao': { type: 'enum', values: [0, 25, 50, 75, 100], tiers: { low: 0, medium: 100, high: 100, ultra: 100 }, label: 'ambient occlusion', showIf: 'post.enabled',
+    hint: 'How strongly you see the soft shadows a world asks for where things meet: corners, under tables, the creases of a body. A share of what it asks: 100% is the owner\'s look, 0% none, and costs nothing. It draws the scene a second time, so it costs more than glow. A world that asks for none looks the same at every setting.' },
   // a client may skip auto exposure (the low tier does: a pipeline and its measurement are a cost); worlds must look right
   // without it, which is exposure fixed at tonemapExposure × the sky's (render/autoexposure.js)
   'post.autoExposure': { type: 'bool', tiers: { low: false, medium: true, high: true, ultra: true }, label: 'auto exposure', showIf: 'post.enabled',

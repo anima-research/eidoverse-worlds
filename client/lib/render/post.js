@@ -8,6 +8,10 @@
 // One three RenderPipeline (TSL): pass(scene, camera) → BloomNode → the pipeline's output pass, which applies the tone
 // curve and the output colour space once, after the glow: the same place the plain path applies them.
 //
+// Ambient occlusion (render/ao.js, Godot 4's ssao_*) is drawn BEFORE that pipeline each frame, by a pipeline of its own
+// (pre-pass → GTAO → its target), and read inside the scene pass's lighting, on the ambient light only. It keeps the pipeline
+// alive without glow, like auto exposure; the viewer's post.ao is a share of its intensity (0% builds nothing).
+//
 // Godot's glow, mapped (servers/rendering/renderer_rd/shaders/effects/copy.glsl and tonemap.glsl, master):
 //   · first pass, on the EXPOSED colour: × strength, then feedback = max(smoothstep(threshold, threshold + scale,
 //     max(r, g, b)), bloom), then min(colour × feedback, cap). three applies exposure later, in its output pass, so the
@@ -46,6 +50,7 @@ import { COMPONENTS } from '../../../shared/protocol/componentspec.js';
 import { pass, Fn, smoothstep, max, min, vec3, vec4, uniform, clamp, mix, float } from 'three/tsl';
 import { bloom as bloomNode } from 'three/addons/tsl/display/BloomNode.js';
 import { autoExposure, AE_ABSENT, exposureOf } from './autoexposure.js';
+import { makeAo, aoContext, SSAO_ABSENT } from './ao.js';
 
 // absent = Godot latest's default for each field (the registry's absentMeans say the same)
 export const GLOW_ABSENT = Object.freeze({ enabled: false, intensity: 0.3, strength: 1, bloom: 0, blendMode: 'screen', hdrThreshold: 1, hdrScale: 2, hdrLuminanceCap: 12 });
@@ -74,11 +79,21 @@ export function setAutoExposure(e) {
   AE = { enabled: e?.autoExposureEnabled === true, ...Object.fromEntries(Object.keys(AE_FIELD).map((k) => [k, aeNum(e, k)])) };
   if (built?.ae) built.ae.setParams(AE);
 }
+// ambient occlusion (render/ao.js, Godot 4's ssao_*): absent = Godot's default for each field; out of range held to the registry's
+const SSAO_FIELD = { radius: 'ssaoRadius', intensity: 'ssaoIntensity', power: 'ssaoPower' };
+const ssaoNum = (e, k) => { const v = e?.[SSAO_FIELD[k]], r = RANGES[SSAO_FIELD[k]]; return typeof v === 'number' && Number.isFinite(v) ? Math.min(r.max, Math.max(r.min, v)) : SSAO_ABSENT[k]; };
+let SSAO = { ...SSAO_ABSENT };
+/** The world's ambient occlusion, from its environment (sky.js applyWorldEnvironment, beside glow; null = none). */
+export function setSsao(e) {
+  SSAO = { enabled: e?.ssaoEnabled === true, ...Object.fromEntries(Object.keys(SSAO_FIELD).map((k) => [k, ssaoNum(e, k)])) };
+  if (built) tune(built);
+}
 /** The next frame takes the converged exposure at once (a still or an agent's snapshot: capture.js; a new world). */
 export function settleExposure() { built?.ae?.settle(); }
 
 const viewerGlow = () => (settings.effective('post.enabled') ? settings.effective('post.glow') / 100 : 0);
-let built = null;          // { pipe, scenePass, glow, ae, u, scene, camera, key, frames }
+const viewerAo = () => (settings.effective('post.enabled') ? (settings.effective('post.ao') ?? 100) / 100 : 0);
+let built = null;          // { pipe, scenePass, glow, ae, ao, u, scene, camera, key, frames }
 let failed = null;
 let builds = 0, active = false, why = 'no pass asked: the world\'s environment sets no glowEnabled';
 
@@ -96,18 +111,26 @@ function aeWhyNot() {
   if (!settings.effective('post.autoExposure')) return 'off: this viewer\'s auto exposure';
   return null;
 }
-/** [key, why]: key names the passes ('glow', 'ae', 'glow+ae'), '' for none */
+function aoWhyNot() {
+  if (!SSAO.enabled) return 'no ambient occlusion asked: ssaoEnabled';
+  if (!settings.effective('post.enabled')) return 'off: this viewer\'s post effects';
+  if (!(viewerAo() > 0)) return 'off: this viewer\'s ambient occlusion at 0%';
+  if (!(SSAO.intensity > 0)) return 'no ambient occlusion asked: ssaoIntensity 0';
+  return null;
+}
+/** [key, why]: key names the passes ('ao', 'glow', 'ae', joined by '+' in that order), '' for none */
 function wanted() {
   if (failed) return ['', `failed: ${failed}`];
-  const g = glowWhyNot(), a = aeWhyNot();
-  const key = [!g && 'glow', !a && 'ae'].filter(Boolean).join('+');
-  return [key, key ? null : [...new Set([g, a])].join('; ')];
+  const o = aoWhyNot(), g = glowWhyNot(), a = aeWhyNot();
+  const key = [!o && 'ao', !g && 'glow', !a && 'ae'].filter(Boolean).join('+');
+  return [key, key ? null : [...new Set([o, g, a])].join('; ')];
 }
 
 // what three multiplies the scene colour by before its curve: toneMappingExposure, or nothing with no curve (ToneMappingNode)
 const exposure = (r) => (r.toneMapping === THREE.NoToneMapping ? 1 : Math.max(r.toneMappingExposure ?? 1, 1e-4));
 function tune(b) {
   if (b.ae) b.ae.setParams(AE);
+  if (b.ao) b.ao.set({ ...SSAO, intensity: SSAO.intensity * viewerAo() });
   if (!b.glow) return;
   b.glow.strength.value = G.intensity * viewerGlow();
   b.glow.threshold.value = G.hdrThreshold; b.glow.smoothWidth.value = G.hdrScale;
@@ -118,7 +141,7 @@ function tune(b) {
 function teardown() {
   const b = built; built = null;
   if (!b) return;
-  b.pipe.dispose(); b.glow?.dispose(); b.ae?.dispose(); b.scenePass.dispose();
+  b.pipe.dispose(); b.glow?.dispose(); b.ae?.dispose(); b.ao?.dispose(); b.scenePass.dispose();
 }
 
 function build(renderer, scene, camera, key) {
@@ -132,6 +155,19 @@ function build(renderer, scene, camera, key) {
   const color = scenePass.getTextureNode('output');
   const u = { exp: uniform(1), strength: uniform(1), bloom: uniform(0), cap: uniform(12), screen: uniform(1), white: uniform(1) };
   const passes = key.split('+');
+  // ambient occlusion (render/ao.js): drawn before this pipeline each frame (draw below), read inside the scene pass's
+  // lighting through the page's one AO context. Set on the renderer around the scene pass only, not as the pass's
+  // contextNode: a PassNode merges its contextNode into a context of its own, a new id per pipeline, and every material
+  // is built again for each (the render lab's out-of-memory, 11-28). Restored after, so the post passes never read it
+  const ao = passes.includes('ao') ? makeAo(renderer, scene, camera) : null;
+  if (ao) {
+    const up = scenePass.updateBefore.bind(scenePass);
+    scenePass.updateBefore = (frame) => {
+      const r = frame.renderer, prev = r.contextNode;
+      r.contextNode = aoContext(r);
+      try { return up(frame); } finally { r.contextNode = prev; }
+    };
+  }
   // auto exposure: its factor × the scene colour, ahead of the output pass's toneMappingExposure. ORDER MATTERS: three runs
   // updateBefore nodes in the order the output graph first meets them, so `ac` (scene pass, then this node) is met before the
   // glow below, and the glow's high pass reads this frame's adapted value (post-pixels PXA8 goes red if it is not)
@@ -158,7 +194,7 @@ function build(renderer, scene, camera, key) {
   }
   pipe.outputNode = vec4(out, color.a);
   builds++;
-  built = { pipe, scenePass, glow, ae, u, scene, camera, key, frames: 0 };
+  built = { pipe, scenePass, glow, ae, ao, u, scene, camera, key, frames: 0 };
   tune(built);
 }
 
@@ -175,22 +211,29 @@ const STATE = [
   [(r) => r.toneMapping, (r, v) => { r.toneMapping = v; }],
   [(r) => r.outputColorSpace, (r, v) => { r.outputColorSpace = v; }],
   [(r) => r.xr?.enabled, (r, v) => { if (r.xr) r.xr.enabled = v; }],
+  // what the AO adds round its passes (render/ao.js, the scene pass's wrapper above): the scene's context, the pre-pass's
+  // object hook, and what three's PassNode sets round any pass (its MRT, override material and flags)
+  [(r) => r.contextNode, (r, v) => { if (v) r.contextNode = v; }],
+  [(r) => r.getRenderObjectFunction?.() ?? null, (r, v) => r.setRenderObjectFunction?.(v)],
+  [(r) => r.getMRT?.() ?? null, (r, v) => r.setMRT?.(v)],
+  ...['transparent', 'opaque', 'lighting'].map((k) => [(r) => r[k], (r, v) => { if (k in r) r[k] = v; }]),
 ];
 
 function draw(renderer, scene, camera, key) {
-  const saved = STATE.map(([get]) => get(renderer));
+  const saved = STATE.map(([get]) => get(renderer)), savedOverride = scene.overrideMaterial;   // the pre-pass sets the scene's
   try {
     if (!built) build(renderer, scene, camera, key);
     const b = built, device = renderer.backend?.device;
     b.u.exp.value = exposure(renderer); b.u.white.value = screenWhite(renderer.toneMapping);
     if (b.glow) b.glow.strength.value = G.intensity * viewerGlow();
+    if (b.ao) { b.ao.set({ ...SSAO, intensity: SSAO.intensity * viewerAo() }); b.ao.render(renderer); }   // before the scene pass reads it
     const watch = !!device?.pushErrorScope && b.frames++ < WATCH_FRAMES;
     if (watch) device.pushErrorScope('validation');
     try { b.pipe.render(); }
     finally { if (watch) device.popErrorScope().then((err) => { if (err && built === b) fail(err); }, () => {}); }
     active = true; why = null;
   } catch (e) {
-    STATE.forEach(([, set], i) => set(renderer, saved[i]));   // a pass that threw can leave its target bound and the output transform swapped
+    STATE.forEach(([, set], i) => set(renderer, saved[i])); scene.overrideMaterial = savedOverride;   // a pass that threw can leave its target bound and the output transform swapped
     fail(e);
     active = false; why = `failed: ${failed}`;
     renderer.render(scene, camera);
@@ -211,7 +254,7 @@ export function postPass(renderer, scene, camera) {
  *  and this view's adaptation (k: the last frame's share of the way; frames, forced: frames adapted and set at once).
  *  `_pipe`: live objects, for tests. The adapted value itself: postExposure(). */
 export const postDebug = () => ({
-  active, why, glow: { ...G }, viewer: viewerGlow(), built: !!built, passes: built?.key ?? '', builds, failed,
+  active, why, glow: { ...G }, viewer: viewerGlow(), ssao: { ...SSAO, viewer: viewerAo() }, built: !!built, passes: built?.key ?? '', builds, failed,
   autoExposure: { ...AE, viewer: !!settings.effective('post.enabled') && !!settings.effective('post.autoExposure'),
     view: built?.ae ? { k: built.ae.k, frames: built.ae.frames, forced: built.ae.forced } : null },
   target: built ? [built.scenePass.renderTarget.width, built.scenePass.renderTarget.height] : null,

@@ -123,6 +123,8 @@ const AE_NUMS = [
   ['autoExposureScale', 'auto exposure scale', 2, 0.05, 0.4], ['autoExposureSpeed', 'auto exposure speed', 4, 0.05, 0.5],
   ['autoExposureMinLuma', 'auto exposure min luma', 1, 0.01, 0.05], ['autoExposureMaxLuma', 'auto exposure max luma', 16, 0.1, 8],
 ];
+// ambient occlusion: Godot's ssao_* numbers, absent shown at its defaults (the registry's absentMeans)
+const SSAO_NUMS = [['ssaoRadius', 'AO radius', 4, 0.05, 1], ['ssaoIntensity', 'AO intensity', 8, 0.05, 2], ['ssaoPower', 'AO power', 4, 0.05, 1.5]];
 // the ambient's colour: linear [r, g, b] in the component, #rrggbb (sRGB, what a picker shows) in the editor
 const toLin = (c) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4), toSrgb = (c) => (c <= 0.0031308 ? c * 12.92 : 1.055 * c ** (1 / 2.4) - 0.055);
 const linOfHex = (n) => [16, 8, 0].map((sh) => round(toLin(((n >>> sh) & 255) / 255), 7));
@@ -210,7 +212,12 @@ export function worldSchema(st, live = {}) {
     hint: ro.hint ?? 'the brightness adapts to what each viewer looks at, as an eye does. Each viewer may turn it off, and headsets skip it, so the world should look right without it' },
   ...AE_NUMS.map(([k, label, softMax, step, def]) => ({ t: 'num', k, label, value: typeof en[k] === 'number' ? en[k] : def, def,
     ...limitsOf('environment', k), softMax, step, dp: 2, ...ro })));
-  if (environment != null) envFields.push({ t: 'btn', k: 'remove', label: 'remove the environment', danger: true, hint: 'back to the look every world had (ACES at exposure 1, fog 0.018, all ambient the sky\'s, no glow, no auto exposure)', ...ro });
+  // ambient occlusion (Godot's ssao_*): off unless enabled, absent numbers shown at Godot's defaults
+  envFields.push({ t: 'check', k: 'ssaoEnabled', label: 'ambient occlusion', value: en.ssaoEnabled === true, def: false, ...ro,
+    hint: ro.hint ?? 'soft darkening where things meet, in the ambient light only. Each viewer may turn it down or off, and headsets skip it, so the world should look right without it' },
+  ...SSAO_NUMS.map(([k, label, softMax, step, def]) => ({ t: 'num', k, label, value: typeof en[k] === 'number' ? en[k] : def, def,
+    ...limitsOf('environment', k), softMax, step, dp: 2, ...ro })));
+  if (environment != null) envFields.push({ t: 'btn', k: 'remove', label: 'remove the environment', danger: true, hint: 'back to the look every world had (ACES at exposure 1, fog 0.018, all ambient the sky\'s, no glow, no auto exposure, no ambient occlusion)', ...ro });
   groups.push({ group: 'environment', label: 'Environment', fields: envFields });
 
   const t = isBag(terrain) ? terrain : null;
