@@ -14,6 +14,7 @@ import { aabb, ancestors, descendants, localFrom, qYaw, satCost, satDepth, world
 import { familyOf, groundOf, groundReady, near, spatial, spend, supportBelow, supportUnder } from "./spatial.js";
 import { backward, entryBy } from "./rights.js";
 import { admit } from "./gate.js";
+import { thingIn } from "../pieces.js";
 const boundsOf = (...a) => UP.boundsOf(...a);
 const changeEntry = (...a) => UP.changeEntry(...a);
 const outsideWorld = (...a) => UP.outsideWorld(...a);
@@ -219,12 +220,24 @@ function danglingRefs(st, ids) {
       for (const r of refsOf(k, v)) if (!st.entities[r.id]) out.push({ id, kind: "dangling", at: `${id}.${r.path.replace(/^[^.[]*/, k)}`, names: r.id, fix: `nothing here is called '${r.id}': point it at something that is, or clear it` }); } }
   return out;
 }
+// a piece's own use, grab or drive never runs (they go to its thing: pieces.js); eidosim has no compound shape for a
+// dynamic thing with pieces
+const PIECE_SHADOWED = ["reactions", "openable", "grabbable", "drive"];
+function pieceWarnings(st, id) {
+  const c = st.entities[id]?.c; if (!c) return [];
+  const out = [];
+  if (c.parent?.piece === true) { const comps = PIECE_SHADOWED.filter((k) => c[k] !== undefined).concat(c.physics?.kind === "dynamic" ? ["physics"] : []);
+    if (comps.length) out.push({ id, kind: "piece-acts", thing: thingIn(st, id), comps }); }
+  if (c.physics?.kind === "dynamic" && Object.values(st.entities).some((e) => e.c.parent?.to === id && e.c.parent.piece === true)) out.push({ id, kind: "dynamic-pieces" });
+  return out;
+}
 function warnings(st, ids, strict = false) {
   const out = []; const ix = spatial(st); const pairs = new Map();
   const B = boundsOf(st), ground = groundReady(st); let k = 0; const was = CTX.work.what;
   CTX.work.what = ids.length === 1 ? `checking ${ids[0]}` : `checking ${ids.length} things`;
   try {
   for (; k < ids.length; k++) { const id = ids[k];
+    out.push(...pieceWarnings(st, id));
     const g = ix.rec.get(id); const b = g?.box; if (!b) continue;
     const fam = familyOf(st, id);
     const mine = g.obbs;

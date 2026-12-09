@@ -10,7 +10,7 @@ import { refuse, said } from "./refuse.js";
 import { modelOf } from "./catalogue.js";
 import { readback, isE, lockedC, versionOf } from "./storage.js";
 import { tileSaid } from "../../terrainshape.js";
-import { aabb, qrot, surfacesOf, worldT } from "./math.js";
+import { qrot, thingAabb, thingSurfaces, worldT } from "./math.js";
 import { kidsMap } from "./spatial.js";
 import { isSocketC, socketsOf, socketRole } from "./sockets.js";
 import { backward, creatorOf, effective, lockStrength, madeBy, roleOf } from "./rights.js";
@@ -63,7 +63,7 @@ const READ_VERBS = {
     const st = w.state(); const ids = Object.keys(st.entities).filter((k) => k !== "@world" && !st.entities[k].c.parent);
     const lim = a.limit ?? 40;
     const live = enginePoses(w.sim());
-    const kids = kidsMap(st); const order = []; const tree = (id, d, n = 0) => { if (n > 64) return; const sock = isSocketC(st.entities[id]?.c); if (!sock) order.push([id, d]); for (const k of kids.get(id) ?? []) tree(k, sock ? d : d + 1, n + 1); };
+    const kids = kidsMap(st); const order = []; const tree = (id, d, n = 0) => { if (n > 64) return; const fold = isSocketC(st.entities[id]?.c) || st.entities[id]?.c.parent?.piece === true; if (!fold) order.push([id, d]); for (const k of kids.get(id) ?? []) tree(k, fold ? d : d + 1, n + 1); };
     ids.forEach((id) => tree(id, 0));
     const all = order.slice(0, lim).map(([id, d]) => ({ ...describe(st, id, live, w.presence.holds, { w }), depth: d })); const total = order.length;
     const P = w.presence; const bodies = Object.entries(P.bodies).map(([id, b]) => ({ id, at: b.at,
@@ -82,10 +82,10 @@ const READ_VERBS = {
       children: Object.keys(st.entities).filter((k) => st.entities[k].c.parent?.to === a.id), ...offersFor(st, a.id, actor), yourRole: roleOf(st, actor) };
   },
   measure(w, actor, a) {
-    const st = w.state(); const b = aabb(st, a.id); if (!b) return { ok: false, refused: { code: "no-model", reason: `${a.id} has no model or mesh to measure` } };
+    const st = w.state(); const b = thingAabb(st, a.id); if (!b) return { ok: false, refused: { code: "no-model", reason: `${a.id} has no model or mesh to measure` } };
     const t = worldT(st, a.id);
     return { ok: true, id: a.id, bounds: { min: b.min.map(r3), max: b.max.map(r3) }, size: b.max.map((v, i) => r3(v - b.min[i])),
-      front: qrot(t.q, [0, 0, 1]).map(r3), surfaces: surfacesOf(st, a.id).map((s) => ({ level: s.level, y: r3(s.y), ...surfaceSize(s) })) };
+      front: qrot(t.q, [0, 0, 1]).map(r3), surfaces: thingSurfaces(st, a.id).map((s) => ({ level: s.level, y: r3(s.y), ...surfaceSize(s) })) };
   },
   find(w, actor, a) {
     const q = (a.query ?? "").toLowerCase();

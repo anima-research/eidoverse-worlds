@@ -19,7 +19,7 @@ mk("door-leaf", { transform: T([0.5, 0, 0]), mesh: LEAF, parent: { to: "door", p
 // cargo: a cup riding a tray that opens (a lid), with no action of its own
 mk("tray", { transform: T([6, 0, -5]), mesh: { shape: "box", size: [1, 0.8, 1] }, openable: {} });
 mk("cup", { transform: T([0, 0.8, 0]), mesh: { shape: "box", size: [0.1, 0.1, 0.1] }, parent: { to: "tray" } });
-mk("crate", { transform: T([-6, 0, -5]), mesh: { shape: "box", size: [0.4, 0.4, 0.4] } });
+mk("crate", { transform: T([-6, 0, -5]), mesh: { shape: "box", size: [0.06, 0.06, 0.06] } });   // small enough to stand on the leaf's 0.1 m top
 
 const st = () => W.state();
 const c = (id: string) => st().entities[id]?.c;
@@ -46,6 +46,32 @@ const look = W.call("look", {});
 const rows = (look.things ?? []).map((t: any) => t.id);
 check("look shows the door once and the leaf not as a thing of its own", rows.includes("door") && !rows.includes("door-leaf"), JSON.stringify(rows));
 check("control: look still shows the cup on the tray as its own thing", rows.includes("cup"), JSON.stringify(rows));
+
+// a lantern you can pick up, its glass a piece; the owner's body stands beside it
+mk("lantern", { transform: T([3, 0, -2]), grabbable: {} });
+mk("lantern-glass", { transform: T([0, 0, 0]), mesh: { shape: "box", size: [0.2, 0.3, 0.2] }, parent: { to: "lantern", piece: true } });
+W.call("arrive", {}); W.call("move", { to: [3, 0, -1.5] });
+const g = W.call("grab", { id: "lantern-glass" });
+const holds = W.world().presence.holds;
+check("grab on the glass picks up the lantern", g.ok && holds.lantern?.by === W.owner && !holds["lantern-glass"], JSON.stringify(g.refused ?? Object.keys(holds)));
+W.call("drop", { id: "lantern" });
+
+// a frame, and a swing that hangs from it: its root at the tie, its seat a piece below
+mk("frame", { transform: T([10, 0, -10]), mesh: { shape: "box", size: [2, 2.5, 0.2] } });
+mk("swing", { transform: T([20, 2.5, -10]) });
+mk("swing-seat", { transform: T([0, 0, 0]), mesh: { shape: "box", size: [0.6, 0.05, 0.3] }, parent: { to: "swing", piece: true } });
+const hung = W.call("place", { id: "crate", hang: "swing", height: 0.5 });
+check("hang below a thing with no geometry of its own hangs below its seat", hung.ok, JSON.stringify(hung.refused ?? null));
+
+console.log("\nlint");
+mk("bad-leaf", { transform: T([1, 0, 0]), mesh: LEAF, reactions: { knock: { kind: "script", script: "knock" } }, parent: { to: "frame", piece: true } });
+mk("ball", { transform: T([-10, 0, -10]), mesh: { shape: "sphere", size: [0.3, 0.3, 0.3] }, physics: { kind: "dynamic" } });
+mk("ball-skin", { transform: T([0, 0, 0]), mesh: { shape: "sphere", size: [0.31, 0.31, 0.31] }, parent: { to: "ball", piece: true } });
+const lint = W.call("lint", {}).warnings ?? [];
+const acts = lint.find((x: any) => x.kind === "piece-acts");
+check("lint names a piece's reactions as never acting, and the thing they'd go to", acts?.id === "bad-leaf" && acts.thing === "frame" && acts.comps?.includes("reactions"), JSON.stringify(acts ?? lint));
+check("lint names a dynamic thing with pieces (no compound shapes yet)", lint.some((x: any) => x.kind === "dynamic-pieces" && x.id === "ball"), JSON.stringify(lint.map((x: any) => x.kind)));
+check("control: lint says nothing of the door's plain leaf, or the cup", !lint.some((x: any) => ["piece-acts", "dynamic-pieces"].includes(x.kind) && ["door-leaf", "door", "cup", "tray"].includes(x.id)));
 
 console.log("\ntree operations walk down from the thing (controls)");
 const pub = W.call("publish", { from: "door", name: "door" });

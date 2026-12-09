@@ -11,7 +11,7 @@ import { UP, CTX } from "./ctx.js";
 import * as C from "../consent.js";
 import { Refusal, refuse, said } from "./refuse.js";
 import { delOp, lockedC, scratch, setOp } from "./storage.js";
-import { aabb, ancestors, descendants, localFrom, qYaw, worldT } from "./math.js";
+import { aabb, ancestors, descendants, localFrom, qYaw, thingAabb, worldT } from "./math.js";
 import { familyOf, groundOf, groundReady, hitsIx, near, spatial, supportBelow, supportUnder } from "./spatial.js";
 import { admits, lastSetterOf, lockStrength, may, roleOf } from "./rights.js";
 import { whoWords } from "../roles.js";
@@ -111,7 +111,7 @@ const EMBODIED_VERBS = {
       if (mine.length >= MAX_HELD) refuse("hold-limit", `you are already holding ${mine.length} things (${mine.join(", ")}), and ${MAX_HELD} is the most you can carry here`, `put one down first: put {id: '${mine.at(-1)}'}`); }
     const live = livePoses(sf)[a.id]; const t = worldT(st, a.id); const eb = sf.launched[a.id] ? sf.sim?.bodies[a.id] : null;
     const here = held ? held.pose.pos : live ? live.pos : eb ? eb.p : t.pos;
-    const hp = gripPoint(me), bx = !held && !live && !eb ? aabb(st, a.id) : null;
+    const hp = gripPoint(me), bx = !held && !live && !eb ? thingAabb(st, a.id) : null;
     const reachPt = bx ? [0, 1, 2].map((i) => Math.min(bx.max[i], Math.max(bx.min[i], hp[i]))) : here;
     const d = dist(hp, reachPt); if (d > g.range) refuse("out-of-reach", `${a.id} is ${r3(d)} m from you; you can reach ${g.range} m`, `move {to: [${r3(here[0])}, ${me.at[1]}, ${r3(here[2])}]} (your feet stay on the floor; your hand reaches ${HAND_Y} m up) first`);
     const how = gripHow(a, g);
