@@ -339,10 +339,12 @@ await tryRow('EN', async () => {
   const K = COMPONENTS.environment;
   const live = ['tonemapMode', 'tonemapExposure', 'fogDensity', 'ambientLightColor', 'ambientLightEnergy', 'ambientLightSkyContribution',
     'glowEnabled', 'glowIntensity', 'glowStrength', 'glowBloom', 'glowBlendMode', 'glowHdrThreshold', 'glowHdrScale', 'glowHdrLuminanceCap',
-    'autoExposureEnabled', 'autoExposureScale', 'autoExposureSpeed', 'autoExposureMinLuma', 'autoExposureMaxLuma'];
-  check('EN1 environment is on @world, its nineteen live fields Godot\'s names camelCased, no defaults (absent = as before, so nothing is written into a stored value), each absence said',
+    'autoExposureEnabled', 'autoExposureScale', 'autoExposureSpeed', 'autoExposureMinLuma', 'autoExposureMaxLuma',
+    'ssaoEnabled', 'ssaoRadius', 'ssaoIntensity', 'ssaoPower'];
+  check('EN1 environment is on @world, its twenty-three live fields Godot\'s names camelCased, no defaults (absent = as before, so nothing is written into a stored value), each absence said',
     K?.on === 'world' && keys(K.fields) === keys(Object.fromEntries(live.map((k) => [k, 1]))) && !K.defaults && live.every((k) => !!K.absentMeans?.[k] && !!K.docs?.[k]), [K?.on, K && Object.keys(K.fields), K?.defaults]);
-  check('EN1 …the slots AO and the tone curve\'s white will use are reserved names (refused until a reader lands); tonemapMode is no longer reserved', ['tonemapWhite', 'ssaoIntensity'].every((k) => K.reservedFields?.includes(k)) && !K.reservedFields?.includes('tonemapMode'), K.reservedFields);
+  check('EN1 …the slots the tone curve\'s white and Godot\'s other SSAO dials will use are reserved names (refused until a reader lands); tonemapMode and ssaoIntensity are no longer reserved',
+    ['tonemapWhite', 'ssaoDetail', 'ssaoHorizon', 'ssaoSharpness', 'ssaoLightAffect', 'ssaoAoChannelAffect'].every((k) => K.reservedFields?.includes(k)) && !K.reservedFields?.includes('tonemapMode') && !K.reservedFields?.includes('ssaoIntensity'), K.reservedFields);
   const W = scratchWorld('w2r-environment'); const e = () => W.state().entities['@world'].c.environment;
   const r1 = W.call('set', { id: '@world', component: 'environment', value: { tonemapExposure: 1.4, fogDensity: 0.03 } });
   check('EN2 a world with no sky takes an environment, stored exactly as sent (no defaults written in)', r1.ok && same(e(), { tonemapExposure: 1.4, fogDensity: 0.03 }) && W.state().entities['@world'].c.sky === undefined, [r1.refused, e()]);
@@ -407,6 +409,20 @@ await tryRow('EN', async () => {
   check('EN9 …the EV100 slots (ev100Night, ev100Day) are no longer reserved: tonemapExposure is the world\'s one manual exposure, and a write of either is refused as no field of environment',
     !K.reservedFields?.includes('ev100Night') && !K.reservedFields?.includes('ev100Day') && ev.every((e) => e.got && e.got !== 'reserved') && !/ev100/i.test(K.help ?? ''), { ev, reserved: K.reservedFields });
   check('EN9 …its docs pin the behaviour: × tonemapExposure × the sky\'s, one value per viewer\'s head, never stored or sent, a still takes the settled value, a client may skip it', ['tonemapExposure × the sky', 'per viewer\'s head', 'never stored or sent', 'still', 'skip'].every((w) => (K.docs?.autoExposureEnabled ?? '').includes(w)), K.docs?.autoExposureEnabled);
+  // ambient occlusion (Godot 4's ssao_*, render stack 7b): four live fields, Godot's names, ranges and defaults
+  const Wss = scratchWorld('w2r-environment-ssao'); const eo = () => Wss.state().entities['@world'].c.environment;
+  const OV = { ssaoEnabled: true, ssaoRadius: 0.5, ssaoIntensity: 3, ssaoPower: 2 };
+  const o1 = Wss.call('set', { id: '@world', component: 'environment', value: OV });
+  const obad = ([['enabled a string', { ssaoEnabled: 'yes' }, 'shape'], ['radius 0', { ssaoRadius: 0 }, 'bounds'], ['radius above 16', { ssaoRadius: 17 }, 'bounds'], ['intensity below 0', { ssaoIntensity: -1 }, 'bounds'],
+    ['intensity above 16', { ssaoIntensity: 17 }, 'bounds'], ['power 0', { ssaoPower: 0 }, 'bounds'], ['a reserved dial', { ssaoLightAffect: 0.5 }, 'reserved']] as const)
+    .map(([what, v, want]) => { const r = Wss.call('set', { id: '@world', component: 'environment', value: v, merge: true }); return { what, want, got: code(r) }; });
+  const OABS = { ssaoEnabled: /^false/, ssaoRadius: /^1 m\b/, ssaoIntensity: /^2\b/, ssaoPower: /^1\.5\b/ } as Record<string, RegExp>;
+  check('EN10 ambient occlusion: the four fields stored as sent (Godot\'s names and ranges: radius 0.01..16 m, intensity 0..16, power 0.01..16); bad values and the reserved dials refused; absent says Godot\'s default for each',
+    o1.ok && same(eo(), OV) && obad.every((b) => b.got === b.want) && Object.entries(OABS).every(([k, re]) => re.test(K.absentMeans?.[k] ?? '')) && K.fields.ssaoEnabled === 'bool',
+    { o1: o1.refused, stored: eo(), bad: obad.filter((b) => b.got !== b.want), absent: Object.fromEntries(Object.keys(OABS).map((k) => [k, K.absentMeans?.[k]])) });
+  check('EN10 …its docs pin the behaviour: only the ambient light, never direct light, unlit and see-through surfaces left alone, three\'s GTAO under Godot\'s mapping, a client may skip it',
+    ['ambient light is occluded', 'never the sun', 'unlit', 'GTAO', 'skip'].every((w) => (K.docs?.ssaoEnabled ?? '').includes(w)), K.docs?.ssaoEnabled);
+  check('EN10 …the client reads it beside the glow (sky.js applyWorldEnvironment hands the environment to render/post.js setSsao)', /setSsao\(e\)/.test(read('client/lib/sky/sky.js')), '');
   check('EN9 …the client reads it beside the exposure (sky.js applyWorldEnvironment hands the environment to render/post.js setAutoExposure)', /setAutoExposure\(e\)/.test(read('client/lib/sky/sky.js')), '');
   check('EN7 …the client reads it beside the exposure (sky.js applyWorldEnvironment sets the curve through render/tonemap.js)', /setTonemap\(renderer, e\.tonemapMode\)/.test(read('client/lib/sky/sky.js')), '');
 });

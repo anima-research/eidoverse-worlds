@@ -288,6 +288,17 @@ try {
     check('EV19 the environment\'s auto exposure reaches post.js as it is applied (scale 0.8, max 2, the rest Godot 3\'s), a preview stands in, ending it puts the logged one back, and no environment is none',
       a?.enabled === true && a.scale === 0.8 && a.maxLuma === 2 && a.speed === 0.5 && a.minLuma === 0.05 && b?.speed === 3 && b.scale === 0.4 && c?.scale === 0.8 && d?.enabled === false, { a, b, c, d });
   }
+  // ambient occlusion (Godot's ssao_*): the environment is handed to post.js beside the glow; a preview too
+  {
+    let P = null; try { P = await import('../../client/lib/render/post.js'); } catch (e) { check('post.js loads', false, e?.message ?? String(e)); }
+    const g = () => { const d = P?.postDebug?.()?.ssao; return d && { enabled: d.enabled, radius: d.radius, intensity: d.intensity, power: d.power }; };
+    sky.applyEnvironment({ ssaoEnabled: true, ssaoRadius: 0.5 }); const a = g();
+    sky.previewEnvironment({ ssaoEnabled: true, ssaoIntensity: 4 }); const b = g();
+    sky.previewEnvironment(null); const c = g();
+    sky.applyEnvironment(null); const d = g();
+    check('EV21 the environment\'s ambient occlusion reaches post.js as it is applied (radius 0.5, the rest Godot\'s), a preview stands in, ending it puts the logged one back, and no environment is none',
+      a?.enabled === true && a.radius === 0.5 && a.intensity === 2 && a.power === 1.5 && b?.intensity === 4 && b.radius === 1 && c?.radius === 0.5 && d?.enabled === false, { a, b, c, d });
+  }
   // the viewer's brightness trim (settings view.brightness, stops): × the exposure, live; theirs, never the world's
   {
     const { settings: S0 } = await import('../../client/lib/settings.js');

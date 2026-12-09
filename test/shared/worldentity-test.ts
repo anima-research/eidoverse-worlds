@@ -227,6 +227,14 @@ console.log('\n3. the cards: their fields commit as door requests and read back 
       && af('autoExposureScale')?.min === 0.01 && af('autoExposureMaxLuma')?.max === 16
       && e1a.one.ok && e1a.ops.length === 1 && st().environment?.autoExposureEnabled === true && st().environment?.autoExposureScale === 0.6 && st().environment?.autoExposureMaxLuma === 4 && readBack('environment.autoExposureEnabled') === true,
     JSON.stringify({ f: ['autoExposureEnabled', 'autoExposureScale', 'autoExposureMaxLuma'].map(af), errs: e1a.errors, env: st().environment }));
+  // ambient occlusion: a check (ssaoEnabled, absent off), Godot's numbers shown when absent; one merge
+  const so = worldSchema(st(), { now: now() }), of = (k: string) => fieldAt(so, `environment.${k}`);
+  const e1o = edit({ 'environment.ssaoEnabled': true, 'environment.ssaoRadius': 0.5, 'environment.ssaoPower': 2 });
+  check('environment ambient occlusion rows: ssaoEnabled a check (off when absent), radius 1 / intensity 2 / power 1.5 shown when absent, the registry\'s limits; an edit is one merge, read back',
+    of('ssaoEnabled')?.t === 'check' && of('ssaoEnabled')?.value === false && of('ssaoRadius')?.value === 1 && of('ssaoIntensity')?.value === 2 && of('ssaoPower')?.value === 1.5
+      && of('ssaoRadius')?.min === 0.01 && of('ssaoIntensity')?.max === 16
+      && e1o.one.ok && e1o.ops.length === 1 && st().environment?.ssaoEnabled === true && st().environment?.ssaoRadius === 0.5 && st().environment?.ssaoPower === 2 && readBack('environment.ssaoEnabled') === true,
+    JSON.stringify({ f: ['ssaoEnabled', 'ssaoRadius', 'ssaoIntensity'].map(of), errs: e1o.errors, env: st().environment }));
   const e2 = edit({ 'terrain.amplitude': '*=2', 'terrain.color': '#112233', 'grass.density': 1.4, 'weather.state': 'rain' });
   check('ground, grass and weather edits: one set terrain, one set grass, one weather request', canon(e2.ops.map((o: any) => o.verb === 'set' ? `set ${o.args.component}` : o.verb).sort()) === canon(['set grass', 'set terrain', 'weather']), JSON.stringify(e2.ops));
   check('…and the door takes the edit as ONE request (one act, one undo)', e2.one.ok, JSON.stringify(e2.one.refused));

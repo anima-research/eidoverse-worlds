@@ -62,9 +62,9 @@ try {
     // __setB(intensity): 0 = no glow; else the environment's glowEnabled at that intensity, in __want.mode (additive unless a row says screen)
     const post = await import('/lib/render/post.js'); g.__want = { bloom: 0, mode: 'additive', exposure: 1, pr: renderer.getPixelRatio() };
     // __want.ae: the environment's autoExposure* fields (null: none), held beside the glow
-    const env = () => ({ ...(g.__want.bloom > 0 ? { glowEnabled: true, glowIntensity: g.__want.bloom, glowBlendMode: g.__want.mode } : {}), ...(g.__want.ae ?? {}) });
+    const env = () => ({ ...(g.__want.bloom > 0 ? { glowEnabled: true, glowIntensity: g.__want.bloom, glowBlendMode: g.__want.mode } : {}), ...(g.__want.ae ?? {}), ...(g.__want.ssao ?? {}) });
     g.__setB = (v) => { g.__want.bloom = v; post.setGlow(env()); };
-    const hold = () => { post.setGlow(env()); post.setAutoExposure?.(env()); holdE(); };
+    const hold = () => { post.setGlow(env()); post.setAutoExposure?.(env()); post.setSsao?.(env()); holdE(); };
     const postFrame = async () => { hold(); const d = post.postPass(renderer, S, cam); if (d) d(); else renderer.render(S, cam); return grab(); };
     // frames until two in a row read the same (a WebGL program links in parallel and pops in a frame late, syncgate.js)
     const settle = async (f) => { let prev = null; for (let i = 0; i < 90; i++) { await new Promise((r) => requestAnimationFrame(r)); const px = await f(); if (prev && px.every((v, j) => v === prev[j])) return px; prev = px; } return null; };
@@ -306,6 +306,114 @@ try {
     still.glowMoved.new > still.glowBefore.new + 40 && still.glowMoved.old < still.glowBefore.old - 40, JSON.stringify(still));
   check("PXA9 …and a still settles auto exposure on the view it draws, in that same draw (0.1 | 0.7 measures 0.4: the plain picture of it at exposure 1)",
     Math.abs(still.ae?.lum - 0.4) < 0.01 && still.aeDiff.max <= 1, JSON.stringify({ ae: still.ae, diff: still.aeDiff }));
+
+  // AMBIENT OCCLUSION (Godot's ssao_*, render/ao.js). A floor, a box on it and an unlit panel in the box's crease, through a
+  // camera looking down at them; the lights are switched per row: an ambient light (three's indirect diffuse, which AO
+  // occludes), a sun (direct: AO must leave it alone, Godot's ssao_light_affect 0) and an environment as the sky makes it
+  // (an equirect render target refilled with needsPMREMUpdate: sky_baked.js), all three for PXO1.
+  const aoSetup = await js(`const p = globalThis.__pp, post = await import('/lib/render/post.js'), T = p.THREE, r = p.renderer, g = globalThis;
+    const { settings } = await import('/lib/settings.js'); try { settings.set('post.ao', 100); } catch { /* no such row: before AO, every PXO row goes red on its own */ }   // the tier's default may be 0
+    const S = new T.Scene(); S.background = new T.Color(0, 0, 0);
+    const cam = new T.PerspectiveCamera(50, p.W / p.H, 0.1, 100); cam.position.set(0, 2.2, 4.2); cam.lookAt(0, 0.3, 0); cam.updateMatrixWorld(true);
+    const envRT = new T.RenderTarget(64, 32, { type: T.HalfFloatType, depthBuffer: false }); envRT.texture.mapping = T.EquirectangularReflectionMapping; envRT.texture.colorSpace = T.LinearSRGBColorSpace;
+    const fillM = new T.MeshBasicNodeMaterial({ color: new T.Color().setRGB(0.15, 0.2, 0.45, T.LinearSRGBColorSpace) }); fillM.toneMapped = false;
+    const fillS = new T.Scene(); fillS.add(new T.Mesh(new T.PlaneGeometry(2, 2), fillM)); const fillC = new T.OrthographicCamera(-1, 1, 1, -1, 0, 1); fillC.position.z = 0.5;
+    const refill = () => { const prev = r.getRenderTarget(); r.setRenderTarget(envRT); r.render(fillS, fillC); r.setRenderTarget(prev); envRT.texture.needsPMREMUpdate = true; };
+    refill();
+    const mat = new T.MeshStandardNodeMaterial({ color: 0xb0b0b0, roughness: 0.9 });
+    S.add(new T.Mesh(new T.PlaneGeometry(12, 12).rotateX(-Math.PI / 2), mat));
+    const box = new T.Mesh(new T.BoxGeometry(1, 1, 1), mat); box.position.set(-0.8, 0.5, 0); S.add(box);
+    const panel = new T.Mesh(new T.PlaneGeometry(0.5, 0.5), new T.MeshBasicNodeMaterial({ color: new T.Color().setRGB(0.5, 0.5, 0.5, T.LinearSRGBColorSpace) }));
+    panel.position.set(0.05, 0.25, 0.3); S.add(panel);   // unlit, standing on the floor beside the box's corner
+    const amb = new T.AmbientLight(0xffffff, 1.5), sun = new T.DirectionalLight(0xffffff, 2.5); sun.position.set(3, 5, 2);
+    const lights = (o) => { for (const [l, on] of [[amb, o.amb], [sun, o.sun]]) { if (on && !l.parent) S.add(l); if (!on && l.parent) S.remove(l); } S.environment = o.env ? envRT.texture : null; };
+    const plainF = () => { p.hold(); r.setRenderTarget(null); r.render(S, cam); return p.grab(); };
+    const aoF = async () => { p.hold(); const d = post.postPass(r, S, cam); if (d) d(); else r.render(S, cam); return p.grab(); };
+    // a frame pair, each settled: plain (no AO asked), then with the AO asked (__want.ssao), at the same lights
+    const pair = async (ssao) => { g.__want.ssao = null; const a = await p.settle(plainF); g.__want.ssao = { ssaoEnabled: true, ...ssao }; const b = await p.settle(aoF); return [a, b]; };
+    const off = async () => { g.__want.ssao = null; await aoF(); };
+    const at = (x, y, z) => { const v = new T.Vector3(x, y, z).project(cam); return [(v.x + 1) / 2 * p.W, (1 - v.y) / 2 * p.H]; };
+    const worse = (a, b) => { let n = 0, max = 0; for (let i = 0; i < a.length; i += 4) for (let c = 0; c < 3; c++) { const d = b[i + c] - a[i + c]; if (d > max) max = d; if (d > 1) n++; } return { brighter: n, max }; };
+    const darker = (a, b) => { let n = 0; for (let i = 0; i < a.length; i += 4) if (a[i] + a[i + 1] + a[i + 2] - b[i] - b[i + 1] - b[i + 2] > 9) n++; return n; };
+    await r.compileAsync(S, cam);
+    g.__ao = { S, cam, refill, lights, plainF, aoF, pair, off, at, worse, darker, box, panel, envRT, fillM };
+    return { ok: true };`);
+  console.log(`  · ${JSON.stringify(aoSetup)}`);
+
+  // PXO1: an occlusion pass never brightens anything (AO ≤ 1): every light on, the darkest the fields allow (intensity 16,
+  // power 16), and again after the environment re-bakes while the AO pipeline draws (the November 4080 bug: the lab's
+  // pre-pass swallowed the PMREM's regeneration and the loft lit up 2.6×, DEBUG-ao-brightening-2026-11-28)
+  const o1 = await js(`const p = globalThis.__pp, a = globalThis.__ao, post = await import('/lib/render/post.js');
+    a.lights({ amb: true, sun: true, env: true });
+    const [x, y] = await a.pair({ ssaoIntensity: 16, ssaoPower: 16 });
+    a.refill(); const z = await p.settle(a.aoF); a.refill(); const plainAfter = await p.settle(a.plainF);
+    const out = { passes: post.postDebug().passes, failed: post.postDebug().failed, before: a.worse(x, y), after: a.worse(plainAfter, z), darker: a.darker(x, y) };
+    await a.off(); return out;`);
+  console.log(`  · ${JSON.stringify(o1)}`);
+  check("PXO1 ambient occlusion never brightens: every light on (ambient, sun, environment), intensity 16 and power 16, no pixel of any channel is brighter than the plain frame's (by more than 1 of 255), yet it does darken",
+    o1.passes === "ao" && o1.before.brighter === 0 && o1.darker > 50, JSON.stringify(o1));
+  check("PXO1 …and after the environment re-bakes (needsPMREMUpdate) while the AO pipeline draws, still never brighter than the plain frame of that environment",
+    o1.passes === "ao" && o1.after.brighter === 0, JSON.stringify(o1));
+
+  // PXO2, PXO3: only the ambient light is occluded (Godot's ssao_light_affect 0, its default): lit by the sun alone the AO frame
+  // is the plain frame; lit by the ambient alone the crease where the box meets the floor darkens, open floor far from it does not
+  const o2 = await js(`const p = globalThis.__pp, a = globalThis.__ao;
+    a.lights({ sun: true }); const [s0, s1] = await a.pair({});
+    a.lights({ amb: true }); const [m0, m1] = await a.pair({});
+    const [cx, cy] = a.at(-0.8, 0.05, 0.6), [fx, fy] = a.at(1.8, 0, 1.4), [ux, uy] = a.at(0.05, 0.3, 0.3);
+    const L = (px, x, y) => +p.lum(px, x, y, 0, 3).toFixed(1);
+    const out = { sunDiff: p.diff(s0, s1), crease: [L(m0, cx, cy), L(m1, cx, cy)], open: [L(m0, fx, fy), L(m1, fx, fy)], unlit: [L(m0, ux, uy), L(m1, ux, uy)] };
+    await a.off(); return out;`);
+  console.log(`  · ${JSON.stringify(o2)}`);
+  check("PXO2 direct light is never occluded: lit by the sun alone, the frame with AO is the plain frame (every channel within 1 of 255)", o2.sunDiff.max <= 1, JSON.stringify(o2));
+  check("PXO3 the ambient light is: lit by it alone, the floor where the box stands darkens by a fifth or more, and open floor far from anything stays within 2",
+    o2.crease[1] < o2.crease[0] * 0.8 && Math.abs(o2.open[1] - o2.open[0]) <= 2, JSON.stringify(o2));
+  check("PXO4 an unlit surface (MeshBasic: pictures, text, screens) is never occluded, even standing in the crease", Math.abs(o2.unlit[1] - o2.unlit[0]) <= 1 && o2.unlit[0] > 20, JSON.stringify(o2));
+
+  // PXO5: the viewer's share. 0% (or post effects off) builds nothing; an intensity edit moves a uniform, it builds nothing;
+  // PXO6: AO gone, every render-target texture it made is destroyed
+  const o5 = await js(`const p = globalThis.__pp, a = globalThis.__ao, post = await import('/lib/render/post.js'), g = globalThis, be = p.renderer.backend;
+    const { settings } = await import('/lib/settings.js');
+    a.lights({ amb: true, sun: true });
+    const made = new Map(), c0 = be.createTexture.bind(be), d0 = be.destroyTexture.bind(be);
+    be.createTexture = (t, o) => { if (t.isRenderTargetTexture || t.isDepthTexture) made.set(t, t.name || (t.isDepthTexture ? 'depth' : 'colour')); return c0(t, o); };
+    be.destroyTexture = (t, ...x) => { made.delete(t); return d0(t, ...x); };
+    let r;
+    try {
+      g.__want.ssao = { ssaoEnabled: true }; await p.settle(a.aoF); const b0 = post.postDebug().builds, ofAo = made.size;
+      g.__want.ssao = { ssaoEnabled: true, ssaoIntensity: 6 }; await a.aoF(); const b1 = post.postDebug().builds, u = post.postDebug()._pipe?.ao?.u?.intensity?.value;
+      const viewer = (id, v) => { try { settings.set(id, v); } catch { /* before AO: no row */ } };
+      viewer('post.ao', 50); await a.aoF(); const half = post.postDebug()._pipe?.ao?.u?.intensity?.value;
+      viewer('post.ao', 0); await a.aoF(); const zero = (({ _pipe, ...d }) => ({ passes: d.passes, built: d.built, why: d.why }))(post.postDebug());
+      viewer('post.ao', 100); settings.set('post.enabled', false); await a.aoF(); const offAll = post.postDebug().passes; settings.set('post.enabled', null);
+      g.__want.ssao = null; await a.aoF();
+      r = { b0, b1, u, half, zero, offAll, ofAo, left: [...made.values()] };
+    } finally { be.createTexture = c0; be.destroyTexture = d0; }
+    return r;`);
+  console.log(`  · ${JSON.stringify(o5)}`);
+  check("PXO5 an intensity edit reaches the GPU as a uniform and builds nothing; the viewer's 50% halves it", o5.b1 === o5.b0 && o5.u === 6 && o5.half === 3, JSON.stringify(o5));
+  check("PXO5 …the viewer's 0%, or post effects off, draws no AO at all (no pipeline here: nothing else is asked)", o5.zero.passes === "" && o5.zero.built === false && /0%/.test(o5.zero.why) && o5.offAll === "", JSON.stringify(o5));
+  check("PXO6 with AO gone, every render-target texture it made (pre-pass normals and depth, GTAO, its output) is destroyed", o5.ofAo >= 4 && o5.left.length === 0, JSON.stringify(o5));
+
+  // PXO7: turning AO (and glow) on and off again builds nothing new. three keys each material's build by the scene's context
+  // id; the render lab gave each pipeline a context of its own, so every change made a new build of every material and kept
+  // the old (V8 out of memory on the loft's third change, 11-28). The builds after the second round equal the first's
+  // Which context the scene's lit draws are built in is read at each draw (the renderer's per-object hook): with AO, one id
+  // for the page, whatever pipeline is built round it
+  const o7 = await js(`const p = globalThis.__pp, a = globalThis.__ao, g = globalThis, r = p.renderer, nb = r._nodes?.nodeBuilderCache;
+    a.lights({ amb: true, sun: true, env: true });
+    const ids = new Set(), prev = r.getRenderObjectFunction();
+    r.setRenderObjectFunction(function (object, scene, camera, ...rest) {
+      if (scene === a.S && camera === a.cam && r.lighting?.enabled !== false && g.__want.ssao) ids.add(r.contextNode.id);
+      return prev ? prev.call(r, object, scene, camera, ...rest) : r.renderObject(object, scene, camera, ...rest); });
+    const round = async () => { g.__want.ssao = { ssaoEnabled: true }; g.__setB(0); await p.settle(a.aoF); g.__setB(1.5); await p.settle(a.aoF);
+      g.__want.ssao = null; await p.settle(a.aoF); g.__setB(0); await p.settle(a.aoF); return nb?.size ?? -1; };
+    let sizes;
+    try { sizes = [await round(), await round(), await round()]; } finally { r.setRenderObjectFunction(prev); }
+    a.envRT.dispose(); a.fillM.dispose(); return { sizes, ids: [...ids] };`);
+  console.log(`  · ${JSON.stringify(o7)}`);
+  check("PXO7 AO and glow on and off, three rounds (six pipelines with AO): the scene's lit draws under AO are built in ONE context for the page, not one per pipeline", o7.ids.length === 1, JSON.stringify(o7));
+  check("PXO7 …and no new material builds after the first round (three's node builder cache holds still)", o7.sizes[0] > 0 && o7.sizes[1] === o7.sizes[0] && o7.sizes[2] === o7.sizes[0], JSON.stringify(o7));
 
   const real = errors.filter((e) => !/popErrorScope|sky finish/.test(e));
   check("PX5 no page errors", real.length === 0, JSON.stringify(real.slice(0, 4)));

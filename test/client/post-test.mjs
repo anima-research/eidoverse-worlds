@@ -44,10 +44,11 @@ const renderer = {
   info: { render: { drawCalls: 0, triangles: 0, points: 0, lines: 0, calls: 0 } },
   getRenderTarget: () => bound, setRenderTarget(t) { bound = t; },
   render(sc, cam) {
-    draws.push({ sc, cam, toneMapping: this.toneMapping, colorSpace: this.outputColorSpace, xr: this.xr.enabled });
+    draws.push({ sc, cam, toneMapping: this.toneMapping, colorSpace: this.outputColorSpace, xr: this.xr.enabled, target: bound });
     if (sc?.isQuadMesh && sc.name === 'Render Pipeline' && throwOnQuad) { const e = throwOnQuad; throwOnQuad = null; bound = { stale: true }; throw e; }
   },
   compileAsync: async () => {},
+  getDrawingBufferSize: (v) => v.set(320, 180),   // the AO target follows the drawing buffer (render/ao.js)
   domElement: { toDataURL: () => 'data:image/png;base64,' + 'A'.repeat(3000) },   // capture.js reads the canvas back
 };
 const tees = [];
@@ -290,6 +291,42 @@ console.log('AUTO EXPOSURE — Godot 3\'s auto_exposure_*: a pass of the same pi
   let cap = null; try { cap = (await import(lib('render/capture.js'))).captureFrame(); } catch (e) { cap = `threw ${e?.message ?? e}`; }
   check('AE9 a still (capture.js captureFrame) settles the live view: the frame it draws takes the converged exposure at once', !!live0 && live0.force === true && String(cap).startsWith('data:image/png'), { force: live0?.force, cap: String(cap).slice(0, 60) });
   ae(null); frame();
+}
+
+console.log('AMBIENT OCCLUSION — Godot\'s ssao_*: a pass drawn before the scene pass, each viewer\'s cost');
+{
+  const ssao = (e) => { try { post.setSsao(e); } catch (err) { return err; } };
+  glow(null); post.setAutoExposure?.(null); ssao(null); frame();
+  for (const e of [null, {}, { ssaoEnabled: false, ssaoIntensity: 4 }, { ssaoIntensity: 4 }, { ssaoEnabled: 'yes' }, { ssaoEnabled: true, ssaoIntensity: 0 }]) {
+    ssao({ ssaoEnabled: true }); ssao(e); const made = pipelinesMade, d = frame();
+    check(`AO1 ${JSON.stringify(e)} asks for no ambient occlusion: plain, nothing built`, plain(d) && pipelinesMade === made, { d: show(d), dbg: dbg() });
+  }
+  const row = (await import(lib('settings.js'))).SETTINGS['post.ao'];
+  check('AO1b the viewer\'s row: ambient occlusion at 100% by default above the low tier, 0% on it (it draws the scene twice)', settings?.effective('post.ao') === 100 && row?.tiers?.low === 0 && row?.tiers?.medium === 100, { now: settings?.effective('post.ao'), tiers: row?.tiers });
+  ssao({ ssaoEnabled: true }); const made = pipelinesMade; let d = frame(); const p = live();
+  check('AO2 ssaoEnabled: a pipeline with passes "ao", and the AO\'s own pipeline made beside the main one', dbg().passes === 'ao' && pipelinesMade === made + 2 && !!p?.ao, { passes: dbg().passes, made: pipelinesMade - made });
+  check('AO2 …absent fields are Godot\'s defaults: radius 1 m, intensity 2, power 1.5', near(p?.ao?.u.radius.value, 1) && near(p?.ao?.u.intensity.value, 2) && near(p?.ao?.u.power.value, 1.5), p?.ao && { r: p.ao.u.radius.value, i: p.ao.u.intensity.value, pw: p.ao.u.power.value });
+  const quads = d.filter((x) => x.sc?.isQuadMesh);
+  check('AO3 each frame the AO is drawn first, into its own target, then the main pipeline into the canvas (never nested inside the scene pass)',
+    quads.length === 2 && quads[0].target === p?.ao?.target && quads[1].target === null && d.indexOf(quads[0]) < d.indexOf(quads[1]), d.map((x) => [x.sc?.name, x.target === null ? 'canvas' : x.target === p?.ao?.target ? 'ao' : '?']));
+  check('AO3 …the AO\'s pipeline writes a value, not a picture: no tone curve or output colour space', p?.ao?.pipe?.outputColorTransform === false, p?.ao?.pipe?.outputColorTransform);
+  ssao({ ssaoEnabled: true, ssaoRadius: 99, ssaoIntensity: -3, ssaoPower: 0 }); frame();
+  check('AO4 out of range is held to the registry\'s ranges (radius ≤ 16, power ≥ 0.01); a negative intensity is 0, which asks for none', dbg().passes === '' && near(dbg().ssao.radius, 16) && near(dbg().ssao.power, 0.01), dbg().ssao);
+  ssao({ ssaoEnabled: true, ssaoRadius: 0.5, ssaoIntensity: 3, ssaoPower: 2 }); const m2 = pipelinesMade; frame(); const q = live();
+  ssao({ ssaoEnabled: true, ssaoRadius: 0.25, ssaoIntensity: 1, ssaoPower: 1 }); frame();
+  check('AO5 an edit moves uniforms and builds nothing', pipelinesMade === m2 + 2 && live() === q && near(q?.ao?.u.radius.value, 0.25) && near(q?.ao?.u.intensity.value, 1) && near(q?.ao?.u.power.value, 1), { made: pipelinesMade - m2 });
+  viewer('post.ao', 25); frame();
+  check('AO6 the viewer\'s share multiplies the intensity (25% of 1)', near(live()?.ao?.u.intensity.value, 0.25), live()?.ao?.u.intensity.value);
+  viewer('post.ao', 0); d = frame();
+  check('AO6 …0% draws plain and keeps nothing', plain(d) && !live() && /ambient occlusion at 0%/.test(String(dbg().why)), { d: show(d), why: dbg().why });
+  viewer('post.ao', null); viewer('post.enabled', false); d = frame();
+  check('AO6 …post effects off covers it', plain(d) && !live(), show(d));
+  viewer('post.enabled', null);
+  renderer.xr.isPresenting = true; d = frame(); renderer.xr.isPresenting = false;
+  check('AO7 a headset draws plain (no AO there yet)', plain(d), show(d));
+  glow(ON); frame();
+  check('AO8 with glow too: one pipeline with passes "ao+glow"', dbg().passes === 'ao+glow', dbg().passes);
+  ssao(null); glow(null); frame();
 }
 
 console.log('BATCHING, GPU LOST');
