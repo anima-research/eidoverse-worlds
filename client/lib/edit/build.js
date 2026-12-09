@@ -5,6 +5,7 @@ import { THREE, scene, camera, canvas } from '../core.js';
 import { bus, report } from '../base.js';
 import { loadGLB, libLabels, modelName } from '../assets.js';
 import { makeLightGizmo } from '../render/lightgizmo.js';
+import { GI_PLACE, giBoxLines } from '../render/gi.js';
 import { discardObject, discardNow } from '../render/discard.js';
 import { entities, metaOf, bagOf, editHolds } from '../world.js';
 import { reindexCollider } from '../colliders.js';
@@ -217,6 +218,8 @@ export async function holdGhost(lib, label) {
       obj.traverse((o) => { if (o.material) { o.material = o.material.clone(); o.material.transparent = true; o.material.opacity = 0.7; } });
     } else if (lib === '@empty') {
       obj = new THREE.AxesHelper(0.5);
+    } else if (lib === '@gi-volume') {
+      obj = new THREE.Group(); const box = giBoxLines(GI_PLACE.size, 'ghost'); box.position.y = GI_PLACE.size[1] / 2; obj.add(box);
     } else if (meshOf(lib)) {
       obj = meshGhost(meshOf(lib), MESH_DEFAULT[meshOf(lib)] ?? [1, 1, 1]);
     } else if (pictureOf(lib)) {
@@ -231,10 +234,12 @@ export async function holdGhost(lib, label) {
     ghost = { obj, lib, yaw: 0, scale: 1 };
     scene.add(obj);
     collapseAll();
-    flashHint(lib === '@light' || lib === '@empty'
+    flashHint(lib === '@gi-volume'
+      ? html`placing a <b>GI volume</b> (${GI_PLACE.size.join(' × ')} m): click where its floor stands · <kbd>Esc</kbd> cancel. Resize it with the scale tool or its zone's size`
+      : lib === '@light' || lib === '@empty'
       ? html`placing ${lib === '@light' ? html`a <b>light</b>` : html`an <b>empty</b>`} — click to place · <kbd>Esc</kbd> cancel`
       : html`placing <b>${label ?? meshOf(lib) ?? ''}</b> — click to place · <kbd>Q</kbd>/<kbd>E</kbd> turn · <kbd>,</kbd>/<kbd>.</kbd> size · <kbd>Esc</kbd> cancel`, 6000);
-    if (lib !== '@light' && lib !== '@empty') engage('ghostKeys');
+    if (lib !== '@light' && lib !== '@empty' && lib !== '@gi-volume') engage('ghostKeys');
   } catch (e) { if (pendingAsk === ask) pendingAsk = 0; report('ghost', e); }
 }
 
@@ -248,7 +253,7 @@ const GHOST_TURN = Math.PI / 12, GHOST_TURN_FINE = Math.PI / 180, GHOST_SIZE = 1
 /** The thing in hand, for tests and the hint: {yaw, scale, lib} or null. */
 export const ghostPose = () => (ghost ? { yaw: ghost.yaw, scale: ghost.scale, lib: ghost.lib } : null);
 function ghostKey(e) {
-  if (!ghost || ghost.lib === '@light' || ghost.lib === '@empty' || e.ctrlKey || e.metaKey || e.altKey) return false;   // keys: ghostKeys
+  if (!ghost || ghost.lib === '@light' || ghost.lib === '@empty' || ghost.lib === '@gi-volume' || e.ctrlKey || e.metaKey || e.altKey) return false;   // keys: ghostKeys
   const fine = !!e.shiftKey;   // keys: ghostKeys
   if (e.code === 'KeyQ' || e.code === 'KeyE') ghost.yaw += (e.code === 'KeyQ' ? 1 : -1) * (fine ? GHOST_TURN_FINE : GHOST_TURN);
   else if (e.code === 'Comma' || e.code === 'Period') { const k = fine ? GHOST_SIZE_FINE : GHOST_SIZE; ghost.scale = THREE.MathUtils.clamp(ghost.scale * (e.code === 'Period' ? k : 1 / k), 0.1, 12); }
@@ -369,7 +374,8 @@ function commitSpawn() {
   const p = ghost.obj.position;
   const id = '$new';
   let sent;
-  if (ghost.lib === '@empty') sent = Edits.sendOps([OP.create(id, { transform: { pos: [p.x, p.y, p.z] }, components: { label: 'empty' } })], { what: 'place an empty', expect: false });
+  if (ghost.lib === '@gi-volume') sent = Edits.sendOps([OP.create(id, { transform: { pos: [p.x, p.y + GI_PLACE.size[1] / 2, p.z] }, components: { label: GI_PLACE.label, zone: { shape: 'box', size: [...GI_PLACE.size] }, 'gi-volume': {} } })], { what: 'place a GI volume', expect: false });
+  else if (ghost.lib === '@empty') sent = Edits.sendOps([OP.create(id, { transform: { pos: [p.x, p.y, p.z] }, components: { label: 'empty' } })], { what: 'place an empty', expect: false });
   else if (meshOf(ghost.lib)) { const shape = meshOf(ghost.lib); const size = ghostMeshSize(shape, ghost.scale);
     sent = Edits.sendOps([OP.create(id, { transform: { pos: [p.x, p.y, p.z], q: [0, Math.sin(ghost.yaw / 2), 0, Math.cos(ghost.yaw / 2)] }, components: { mesh: { shape, size }, label: shape } })], { what: `place a ${shape}`, expect: false }); }
   else if (pictureOf(ghost.lib)) sent = Edits.sendOps([OP.create(id, { transform: { pos: [p.x, p.y, p.z], q: [0, Math.sin(ghost.yaw / 2), 0, Math.cos(ghost.yaw / 2)] }, components: { picture: { src: pictureOf(ghost.lib), width: +ghost.scale.toFixed(3) }, label: 'picture' } })], { what: 'hang a picture', expect: false });

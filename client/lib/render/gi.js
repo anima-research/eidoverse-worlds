@@ -33,6 +33,20 @@ const TIERS = { low: { cube: 8, cap: 250 }, high: { cube: 16, cap: 1000 } };
 //   meshes: the proxy's meshes, the largest. A bake step renders the whole proxy into six cube faces.
 export const GI_BOUNDS = Object.freeze({ grids: 1, lights: 16, meshes: 256 });
 
+/** What Create ▸ GI volume places: a room-sized box standing on the click. */
+export const GI_PLACE = Object.freeze({ size: Object.freeze([6, 3, 6]), label: 'GI volume' });
+/** A volume's state on this viewer, as its builder-mode outline shows it. */
+export const GI_OUTLINE = Object.freeze({ ghost: 0xffffff, baked: 0xffc070, baking: 0x66ccff, stale: 0x66ccff, off: 0x8a8a8a });
+/** A box's edges, never picked or baked (three's Line raycast would catch every click inside the room). */
+export function giBoxLines(size, status) {
+  const m = new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.BoxGeometry(...size)),
+    new THREE.LineBasicMaterial({ color: GI_OUTLINE[status] ?? GI_OUTLINE.off, transparent: true, opacity: 0.85, depthTest: false }));
+  m.raycast = () => {};
+  m.renderOrder = 998; m.castShadow = m.receiveShadow = false;
+  m.userData = { isGizmo: true, noPick: true, noCamCollide: true, perfscopeIgnore: true, noWet: true, noCloudShadow: true, giOutline: status };
+  return m;
+}
+
 // ---- pure: what to bake ----
 const fin = Number.isFinite, v3 = (x) => Array.isArray(x) && x.length === 3 && x.every(fin);
 const clamp = (x, lo, hi, d) => (fin(x) ? Math.min(hi, Math.max(lo, x)) : d);   // the registry's ranges (componentspec gi-volume)
@@ -319,6 +333,30 @@ function stepBake() {
   if (cur.i >= cur.steps.length) { if (!cur.l.added) { scene.add(cur.l.grid); cur.l.added = true; } job.queue.shift(); if (!job.queue.length) job = null; }
 }
 
+// ---- builder mode: every gi-volume's box, coloured by its state here ----
+let building = false, outlineAt = 0;
+const outlines = new Map();   // volume id -> { obj, key }
+bus.on?.('build-mode', (on) => { building = !!on; outlineAt = 0; });
+/** off (no live grid here: the dial, no support, a failed bake, or a nearer volume holds the one grid) | baking | stale (an edit waits for its rebake) | baked. */
+export function volumeStatus(id) {
+  const l = live.get(id);
+  if (!l) return 'off';
+  if (job?.queue.some((q) => q.l === l) || !l.added) return 'baking';
+  return dirtyAt || starting ? 'stale' : 'baked';
+}
+function dropOutline(id) { const o = outlines.get(id); if (!o) return; o.obj.parent?.remove(o.obj); o.obj.geometry.dispose(); o.obj.material.dispose(); outlines.delete(id); }
+function syncOutlines() {
+  const es = state.st?.entities ?? {}, want = new Set(), hosts = building ? objects() : null;
+  if (building) for (const id in es) {
+    const z = es[id]?.zone; if (es[id]?.['gi-volume'] === undefined || z?.shape !== 'box' || !v3(z.size)) continue;
+    const host = hosts.get(id); if (!host) continue;
+    const status = volumeStatus(id), key = `${z.size.join()}|${status}`, o = outlines.get(id); want.add(id);
+    if (o && o.key === key && o.obj.parent === host) continue;
+    dropOutline(id); const obj = giBoxLines(z.size, status); host.add(obj); outlines.set(id, { obj, key });
+  }
+  for (const id of [...outlines.keys()]) if (!want.has(id)) dropOutline(id);
+}
+
 /** The frame loop's step: start a debounced (re)bake once the room's static content settles (main.js's ready gate reads the same
  *  queue: pending(P.FAR)), bake one probe when the frame budget allows. */
 export function updateGi() {
@@ -330,10 +368,11 @@ export function updateGi() {
   else if (dirtyAt && !starting && t - dirtyAt > QUIET_MS && !laneBusy() && pending(P.FAR) === 0 && state.hydrated && renderer.initialized !== false) startBake();
   else if (job) stepBake();
   for (const { grid, plan } of live.values()) grid.intensity = plan.intensity * glowScale();   // its lamps dim by day as the rig's do
+  if ((building || outlines.size) && t - outlineAt > 250) { outlineAt = t; syncOutlines(); }
 }
-/** EW.gi: the dial, why GI is off here (null: it isn't), how many replans this page has run, each grid, the volumes refused a grid (GI_BOUNDS.grids) and why, what
+/** EW.gi: the dial, why GI is off here (null: it isn't), how many replans this page has run, each builder-mode outline's state, each grid, the volumes refused a grid (GI_BOUNDS.grids) and why, what
  *  the last proxy held and what its bounds cut, and the bake in progress (null when none). */
-export const giDebug = () => ({ level: giPref(), off: failed ?? giSupport(renderer), replans,
+export const giDebug = () => ({ level: giPref(), off: failed ?? giSupport(renderer), replans, outlines: Object.fromEntries([...outlines].map(([id, o]) => [id, o.obj.userData.giOutline])),
   grids: [...live.values()].map((l) => ({ id: l.plan.id, counts: l.plan.counts, cube: l.plan.cube, shown: l.added })),
   refused: refused.map((r) => ({ ...r })), proxy: proxyStats && { ...proxyStats, cut: { ...proxyStats.cut } },
   baking: job ? job.queue.map((q) => `${q.l.plan.id} ${q.i}/${q.steps.length}`) : null });

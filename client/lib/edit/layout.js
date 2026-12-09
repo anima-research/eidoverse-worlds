@@ -112,6 +112,7 @@ function build() {
     menu('Create', () => [
       { label: 'Empty', run: () => holdGhost('@empty', 'empty'), title: 'a bare entity: a place to parent things under (Unity\'s Create Empty)' },
       { label: 'Light', run: () => holdGhost('@light', 'light'), title: 'a point light, placed where you click' },
+      { label: 'GI volume', run: () => holdGhost('@gi-volume', 'GI volume'), title: 'a box of baked bounce light for a room (Godot\'s VoxelGI, Unity\'s Adaptive Probe Volume): its lamps\' light off the walls, floor and furniture. Placed where you click, its floor there; resize it with the scale tool. What moves is left out of the bake' },
       ...[['box', 'Box'], ['sphere', 'Sphere'], ['cylinder', 'Cylinder'], ['plane', 'Plane'], ['capsule', 'Capsule']].map(([k, lab]) => ({ label: lab, run: () => holdGhost(`@mesh:${k}`, k),
         title: `a ${k}: a parametric body with no model (its mesh card sets shape and size), placed where you click` })),
       { label: 'Picture…', run: () => holdPicture(), title: 'an image of its own: pick a PNG, JPEG or WebP, then click where it stands (its height follows the image)' },
