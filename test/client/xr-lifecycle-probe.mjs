@@ -220,8 +220,8 @@ await pg.waitForFunction(() => window.__probe.requests >= 2, null, { timeout: 15
 const GIVE_UP = /still held by another tab/;
 const gaveUp = await pg.waitForFunction((src) => [...document.querySelectorAll('.toast.warn')].some((n) => new RegExp(src).test(n.textContent)),
   GIVE_UP.source, { timeout: 15000 }).then(() => true, () => false);
-// the toast proves the verdict, not its absence of side effects: give a third request one retry window to show up
-const third = gaveUp && await pg.waitForFunction(() => window.__probe.requests >= 3, null, { timeout: 2500 }).then(() => true, () => false);
+// the toast proves the verdict, not that no retry was also scheduled: one retry window on the PAGE's clock (timer order: a late retry fires first)
+const third = gaveUp && await ev(() => new Promise((r) => setTimeout(() => setTimeout(() => r(window.__probe.requests >= 3), 300), 2500)));
 const afterGiveUp = await ev(() => ({ requests: window.__probe.requests, grants: window.__probe.grants }));
 check('a SECOND busy failure gives up rather than retrying forever',
   gaveUp && !third && afterGiveUp.requests === 2 && afterGiveUp.grants === 0,

@@ -80,18 +80,20 @@ try {
     // so Linux and macOS can never pass an ?xr=1 probe with zero rows. A stand-in page answers the context question; done() ends the run
     const { xrGLOrNa } = await import('../harness/probe-harness.mjs');
     const ENDED = Symbol('done');
-    const hostOf = (gl: boolean) => async () => ({ evaluate: async () => gl, close: async () => {} });
-    const runOn = async (platform: string, gl: boolean) => {
-      const got = { checks: [] as [string, boolean][], nas: 0, done: false, closed: false };
-      const c = { check: (n: string, ok: unknown) => { got.checks.push([n, !!ok]); }, na: () => { got.nas++; }, say: () => {}, done: () => { got.done = true; throw ENDED; } };
-      try { await xrGLOrNa('fake', hostOf(gl), c, async () => { got.closed = true; }, platform); } catch (e) { if (e !== ENDED) throw e; }
+    const hostOf = (gl: boolean | 'throws') => async () => ({ evaluate: async () => { if (gl === 'throws') throw new Error('evaluate threw'); return gl; }, close: async () => {} });
+    const runOn = async (platform: string, gl: boolean | 'throws') => {
+      const got = { checks: [] as [string, boolean][], nas: 0, done: false, closes: 0, said: [] as string[], threw: null as string | null };
+      const c = { check: (n: string, ok: unknown) => { got.checks.push([n, !!ok]); }, na: () => { got.nas++; }, say: (l: string) => { got.said.push(l); }, done: () => { got.done = true; throw ENDED; } };
+      try { await xrGLOrNa('fake', hostOf(gl), c, async () => { got.closes++; }, platform); } catch (e) { if (e !== ENDED) got.threw = (e as Error)?.message ?? String(e); }
       return got;
     };
-    const linux = await runOn('linux', false), darwin = await runOn('darwin', false), win = await runOn('win32', false), withGL = await runOn('linux', true);
-    const failedH0 = (g: typeof linux) => g.nas === 0 && g.done && g.closed && g.checks.length === 1 && /^H0 /.test(g.checks[0][0]) && g.checks[0][1] === false;
+    const linux = await runOn('linux', false), darwin = await runOn('darwin', false), win = await runOn('win32', false), withGL = await runOn('linux', true), thrown = await runOn('linux', 'throws');
+    const failedH0 = (g: typeof linux) => g.nas === 0 && g.done && g.closes === 1 && g.checks.length === 1 && /^H0 /.test(g.checks[0][0]) && g.checks[0][1] === false;
     check('xrGLOrNa: on Linux and macOS with no WebGL 2 context, row H0 FAILS (not n/a) and the probe ends', failedH0(linux) && failedH0(darwin), JSON.stringify({ linux, darwin }));
-    check('xrGLOrNa: on Windows with no WebGL 2 context, every row is n/a and nothing fails', win.nas === 1 && win.checks.length === 0 && win.done && win.closed, JSON.stringify(win));
-    check('xrGLOrNa: a host with the context passes H0 and goes on to its rows', withGL.checks.length === 1 && withGL.checks[0][1] === true && !withGL.done && withGL.nas === 0, JSON.stringify(withGL));
+    // run.ts reads the OPTIONAL line to list the probe as "optional, not run"
+    check('xrGLOrNa: on Windows with no WebGL 2 context, every row is n/a, nothing fails, and it says OPTIONAL', win.nas === 1 && win.checks.length === 0 && win.done && win.closes === 1 && win.said.length === 1 && /^OPTIONAL fake: n\/a: /.test(win.said[0]), JSON.stringify(win));
+    check('xrGLOrNa: a host with the context passes H0 and goes on to its rows, its browser still open', withGL.checks.length === 1 && withGL.checks[0][1] === true && !withGL.done && withGL.nas === 0 && withGL.closes === 0, JSON.stringify(withGL));
+    check('xrGLOrNa: a precondition that throws releases what the probe started, then rethrows', thrown.closes === 1 && thrown.threw === 'evaluate threw' && thrown.checks.length === 0 && !thrown.done, JSON.stringify(thrown));
   }
   const preload = join(scratch, 'foreign.ts');
   writeFileSync(preload, `process.env.BENCH_NONCE = 'another-child';\n`);

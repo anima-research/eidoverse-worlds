@@ -12,7 +12,8 @@
 //   returned    — every element is back on the desktop after exit, its observer suspended
 //   ring lit    — the ring reads shown quads as open (xrPanelOpen → domQuadOpen)
 //   one by id   — domQuadShow(debug) opens that quad alone, built lazily  (mutate: domquad.js domQuadShow shows every quad)
-//   re-staged   — a re-entry stages every XR frame again  (mutate: the probe's enter(2) skips the visor click)
+//   re-staged   — a re-entry stages every XR frame again, each element off the desktop  (mutate: the probe's enter(2) skips the
+//                 visor click; domquad.js domQuadsEnter skips stageEl for one kept frame at a re-entry)
 //   debug live  — the Debug pane opened in VR keeps its frame timing live  (mutate: debug.js updateDebug, drop `&& !inXR` from `hidden`)
 // NOT covered here: whether xrPanelsExit drops the ring subscription (on this path a leaked toggle after exit is inert
 // by construction — exit nulls the staged quads — so no observable here could fail); the ?canvasquads fallback path (kept/disposePanel/stale repaint) and domquad's resize rebuild
@@ -147,8 +148,9 @@ try {
   await enter(2);
   const e2 = await q();
   console.log(`  · after entry 2: ${JSON.stringify(e2)}`);
-  const lost = e1.ids.filter((id) => !e2.ids.includes(id));
-  check('entry 2 stages every XR frame again (each of session 1\'s by id; a frame may register between)', lost.length === 0 && e2.staged >= e1.staged, `staged ${e1.staged} → ${e2.staged}, missing ${JSON.stringify(lost)}`);
+  // staged means the element moved under #xr-stage (onDesktop false), not only that its id is registered
+  const lost = e1.ids.filter((id) => !e2.ids.includes(id)), unstaged = e2.ids.filter((id, i) => e2.onDesktop[i] !== false);
+  check('entry 2 stages every XR frame again (each of session 1\'s by id, its element off the desktop; a frame may register between)', lost.length === 0 && unstaged.length === 0 && e2.staged >= e1.staged, `staged ${e1.staged} → ${e2.staged}, missing ${JSON.stringify(lost)}, left on the desktop ${JSON.stringify(unstaged)}`);
   // a frame registered between sessions (the VR keyboard, on this client) is NEW — staged unbuilt, built on its
   // first show. Every frame session 1 built must come back as the SAME object; only new ones may build.
   const fresh = e2.ids.filter((id) => !(id in byId1));
