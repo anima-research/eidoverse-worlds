@@ -73,4 +73,11 @@ const W = scratchWorld("help-words").seed({ cup: { model: "cup.glb", pos: [0, 0,
 { const tips = Object.values(GATE_WORDS).map((w) => w.tip);
   check("HW11 each gate tip says this world may set its own default", tips.length === 2 && tips.every((t) => /unless this world sets its own default/.test(t) && !/ by default\.$/.test(t)), tips); }
 
+// HW12 a timed grant's ending notice names a world's own role as the world wrote it (#448 bot 2: "DJ", never "dj"); a built-in in lowercase
+{ const { sweepAccess } = await import("../../server/access.ts"); const sent = [], now = 1_800_000_000_000, until = now + 60_000;
+  const wc = { "role-defs": { dj: { name: "DJ", rank: 150 } }, "roles:u-oooooooooooooooooooo": { role: "owner" }, "roles:u-dddddddddddddddddddd": { role: "dj", until }, "roles:u-bbbbbbbbbbbbbbbbbbbb": { role: "builder", until } };
+  const client = (actorId) => ({ actorId, ws: { send: (t) => sent.push(JSON.parse(t).text) } });
+  sweepAccess([{ name: "hw12", log: { live: { state: () => ({ entities: { "@world": { c: wc } } }) }, expireRoles: () => [] }, clients: [client("u-dddddddddddddddddddd"), client("u-bbbbbbbbbbbbbbbbbbbb")] }], () => {}, now);
+  check("HW12 a timed grant's ending notice names the DJ role as written, and the builder role in lowercase", sent.length === 2 && /^your DJ grant /.test(sent[0]) && /^your builder grant /.test(sent[1]), sent); }
+
 done();

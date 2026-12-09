@@ -918,7 +918,7 @@ const cases: Case[] = [
       const c = s.call("olive", "create", { from: "torch", id: "torch-2", at: { pos: [5, 0, 5] } });
       return { c: show(c), home: comp(s, "torch-2", "home")?.pos, at: tf(s, "torch-2")?.pos }; },
     good: (o) => o.c === "ok" && JSON.stringify(o.home) === JSON.stringify(o.at) },
-  { id: "F5", what: "a returning put is the holder's act under their rank NOW (demoted below grabbable.who: refused, like any put)", run(s) { cast(s);
+  { id: "F5", what: "a returning put is the holder's act under their rank NOW (grabbable.who raised above them while they hold it: refused, like any put)", run(s) { cast(s);
       s.call("olive", "create", { id: "torch", model: "book", components: { grabbable: { who: "basic", release: "return" } }, place: { at: [0, 0] } });
       s.call("vic", "move", { to: [0, 0, 0.5] }); s.call("vic", "grab", { id: "torch" });
       s.call("olive", "set", { id: "torch", component: "grabbable", value: { ...comp(s, "torch", "grabbable"), who: "owner" } });

@@ -132,7 +132,7 @@ report lists each one):
   every grant below builder written builder (main read none), and builder's
   `role-defs` carrying generate; its `'*'` is unread, as main's was. So a
   `who: builder` gate admits everyone, and anyone who may build lifts a
-  builder-strength lock, as in main. Main's `visitor` is written `basic`, this
+  builder-strength lock, as in main. In an owned world, main's `visitor` is written `basic`, this
   protocol's lowest rung (translate-v1@52; @51 wrote `member`, so a report
   approved under it must be made and approved again). The
   report's `rights` says which, and its notes what can't be said (generate

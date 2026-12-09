@@ -15,7 +15,7 @@ const meaning = (id: string) => (id === "basic" ? "'basic' has been the name of 
 /** Why, in words: whole sentences. */
 export const collidedWhy = (ids: string[]) => {
   const own = ids.filter((x) => x !== REDACTED), out: string[] = [];
-  if (own.length) out.push(`Before 12-06 it made its own role called '${own[0]}'${own.length > 1 ? ` (and ${own.slice(1).map((x) => `'${x}'`).join(", ")})` : ""}. Since then, ${meaning(own[0])}, so the roles this world saved can't be read safely.`);
+  if (own.length) out.push(`Before 2026-12-06 it made its own role called '${own[0]}'${own.length > 1 ? ` (and ${own.slice(1).map((x) => `'${x}'`).join(", ")})` : ""}. Since then, ${meaning(own[0])}, so the roles this world saved can't be read safely.`);
   if (ids.includes(REDACTED)) out.push("A change to its roles was redacted from its log, so the roles this world saved can't be checked.");
   return out.join(" ");
 };

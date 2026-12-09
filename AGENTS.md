@@ -34,7 +34,7 @@ reason, fix}}` — the `fix` line says how to get what you wanted.
 The world itself is **entities carrying components**. A change entry does
 only four things: `create` an entity, `set` one component's value,
 `delete` a component or an entity, or `batch` a flat list of those. The
-fold (`shared/protocol/fold.js`) knows nothing about any component's meaning; it
+fold (`shared/protocol/fold.js`) knows nothing about any component's meaning (one exception: a stored `member` in a role position reads as `basic`, PROTOCOL §7); it
 is strict, total and the same in every client, the server and the MCPL
 server, so the same log is the same world everywhere. Meaning lives in
 whatever reads a component: the renderer, the authority's checks, a script.

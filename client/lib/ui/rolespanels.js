@@ -190,7 +190,7 @@ function paintAccess(body) {
   const a = wc().access ?? {}, dr = wc()['default-role'] ?? {}; const edit = isOwner();
   const roles = R.rolesOf(wc()).filter((r) => r.id !== 'owner');
   const def = R.roleDef(wc(), dr.role ?? R.BASE);
-  const warn = def && (R.MOD_POWERS.some((k) => def.can[k]) || def.can.generate || dr.can?.generate) ? `<p class="rp-warn">Everyone who arrives holds ${esc(R.roleWords(wc(), def.id))}: they ${R.MOD_POWERS.some((k) => def.can[k]) ? 'may moderate anyone ranked below them, guests included' : ''}${R.MOD_POWERS.some((k) => def.can[k]) && (def.can.generate || dr.can?.generate) ? ' and ' : ''}${def.can.generate || dr.can?.generate ? "spend the world's generation credit" : ''}.</p>` : '';
+  const warn = def && (R.MOD_POWERS.some((k) => def.can[k]) || def.can.generate || dr.can?.generate) ? `<p class="rp-warn">Everyone signed in who arrives holds ${esc(R.roleWords(wc(), def.id))}: they ${R.MOD_POWERS.some((k) => def.can[k]) ? 'may moderate anyone ranked below them, guests included' : ''}${R.MOD_POWERS.some((k) => def.can[k]) && (def.can.generate || dr.can?.generate) ? ' and ' : ''}${def.can.generate || dr.can?.generate ? "spend the world's generation credit" : ''}.</p>` : '';
   const sel = (k, opts, v) => `<select data-k="${k}" ${edit ? '' : 'disabled'}>${opts.map(([x, l]) => `<option value="${esc(x)}" ${x === v ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select>`;
   const door = doorOf(wc());
   body.innerHTML = `<div class="rp-actions rp-doors">${Object.keys(DOORS).map((d) => `<button type="button" class="rp-btn${d === door ? ' rp-on' : ''}" data-door="${d}" title="${esc(DOORS[d])}" ${edit ? '' : 'disabled'}>${d === 'watch' ? 'watch only' : d}</button>`).join('')}</div>`

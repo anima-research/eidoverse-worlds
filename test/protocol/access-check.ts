@@ -128,7 +128,7 @@ if (runs("A1")) { const c = await sock(srv.port); const j = await c.join("keep",
 if (runs("B7w")) { const a = await accessAs(srv.port, "crossed", "tok-moss"); const c = await sock(srv.port); const j = await c.join("crossed", "Carl"); const closed = c.closed; c.close();
   const map = (await worldsAs(srv.port, "tok-moss")).map((x) => x.name), boot = fs.readFileSync(srv.log, "utf8"), err = fs.readFileSync(srv.log + ".err", "utf8");
   ok(a.status === 200 && a.body?.state === "collided" && /made its own role called 'basic'/.test(a.body?.why ?? "") && j.errors.join(" ") === a.body?.why && !j.snapshot && closed === 4005
-    && !map.includes("crossed") && /^\[boot\] world "crossed" is NOT being served \(PROTOCOL §7\)\. Before 12-06/m.test(boot) && !/peek failed/.test(err),
+    && !map.includes("crossed") && /^\[boot\] world "crossed" is NOT being served \(PROTOCOL §7\)\. Before 2026-12-06/m.test(boot) && !/peek failed/.test(err),
     "B7w a collided world on the wire: /access says state collided and why, a join is refused (4005) in the same words, /worlds leaves it out, the boot notice names it, and the boot wake skips it quietly (it is scripted)",
     { a: a.body ?? a.status, j: j.errors, closed, listed: map.includes("crossed"), boot: boot.split("\n").filter((l) => l.includes("crossed")), err: err.split("\n").filter((l) => /peek failed/.test(l)) }); }
 
@@ -764,7 +764,7 @@ if (runs("B7", "B7m", "B7c", "B14", "B17", "B17u")) { const P = fs.mkdtempSync(p
   const code = `const A = await import(${JSON.stringify(new URL("../../server/access.ts", import.meta.url).href)});
     const Wd = await import(${JSON.stringify(new URL("../../server/world.ts", import.meta.url).href)});
     const R = await import(${JSON.stringify(new URL("../../shared/protocol/roles.js", import.meta.url).href)}); const ow = A.doorFor("oldrole")?.wc ?? {};
-    const now = Date.now(), out = { door: A.doorFor("torn")?.wc?.access?.join, old: { e: R.effectiveOf(ow, "u-aaaaaaaaaaaaaaaaaaaa"), dr: ow["default-role"], defs: Object.keys(ow["role-defs"] ?? {}) }, sweep: {}, exists: { lower: Wd.worldExists("keep"), upper: Wd.worldExists("KEEP") } };
+    const now = Date.now(), out = { door: A.doorFor("torn")?.wc?.access?.join, old: { e: R.effectiveOf(ow, "u-aaaaaaaaaaaaaaaaaaaa"), grant: ow["roles:u-aaaaaaaaaaaaaaaaaaaa"]?.role, dr: ow["default-role"], defs: Object.keys(ow["role-defs"] ?? {}) }, sweep: {}, exists: { lower: Wd.worldExists("keep"), upper: Wd.worldExists("KEEP") } };
     { const as = { account: "agent:token:str", actorId: "u-str0000000000000000000" };   // §7: a collided log
       const told = async (n) => (await A.toldOf(n, as)).kind;
       const L = await import(${JSON.stringify(new URL("../../server/worldlog.ts", import.meta.url).href)}), bs = String.fromCharCode(92);
@@ -794,7 +794,7 @@ if (runs("B7", "B7m", "B7c", "B14", "B17", "B17u")) { const P = fs.mkdtempSync(p
   let o = null; try { o = JSON.parse(r.stdout.toString().trim().split("\n").pop()); } catch {}
   const clean = r.exitCode === 0;   // (#376 review 19) judged by its exit too, not stdout alone
   ok(clean && o?.door === "listed", "B7 an unloaded world's door leaves out a torn last line (complete JSON, no newline): still listed, not anyone", o?.door ?? r.stderr.toString().slice(-300));
-  ok(clean && o?.old?.e?.role === "basic" && o.old.e.name === "Regular" && o.old.e.permissions?.includes("kick") && o.old.dr?.role === "basic" && JSON.stringify(o.old.defs) === '["basic"]',
+  ok(clean && o?.old?.e?.role === "basic" && o.old.e.name === "Regular" && o.old.e.permissions?.includes("kick") && o.old.grant === "basic" && o.old.dr?.role === "basic" && JSON.stringify(o.old.defs) === '["basic"]',
     "B7m an unloaded world's door reads an old member as the fold does: the grant, the newcomer role and role-defs say basic, with the world's name (Regular) and powers (kick)", o?.old ?? r.stderr.toString().slice(-300));
   { const c = o?.collided, admin = (x) => x?.rank === 150 && x?.can?.build === true;
     ok(clean && c?.crewed === "collided" && JSON.stringify(c.why) === '["basic"]' && c.hidden === "unavailable" && c.gone === "collided" && c.plain === "door" && c.adm === "door"

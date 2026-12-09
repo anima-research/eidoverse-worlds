@@ -1,7 +1,7 @@
 import { grabOf } from "../../grab.js";
 import { isIdentity, REDACTED } from "../fold.js";
 import { dec } from "../names.js";
-import { roleName } from "../roles.js";
+import { roleLabel } from "../roles.js";
 import * as SR from "../scriptrules.js";
 import { effectFor, effectBlobName, EFFECT_KIND, ESSENTIAL_NAMES } from "../../particle_effects.js";
 import { livePoses, digestOf, simSnapshotOf, lostPlace, ends, endsUnder } from "../simlayer.js";
@@ -335,7 +335,7 @@ function scriptStatus(w, st, id, name, v, floor = null) {
   const role = roleOf(st, sp?.sponsor); const lost = [];
   for (const x of scopeIds(st, id, v.scope?.ids)) for (const c of v.scope?.comps ?? []) { if (sp?.sponsor && lacks(w, st, sp.sponsor, { op: "set", id: x, comp: sampleOf(c) }, null, { viaCap: true })) lost.push(`${x}.${c}`); }
   if (lost.length) { const since = lastSetterOf(w, "@world", `roles:${sp.sponsor}`);
-    return { ...base, status: "dormant", why: `dormant: sponsor ${said(sp.sponsor)} (${roleName(st.entities["@world"]?.c, role).toLowerCase()} now${since ? `, since seq ${since.seq}` : ""}) can no longer change ${lost.join(", ")}`, adopt: `an owner may: adopt {id: '${id}', script: '${name}'}` }; }
+    return { ...base, status: "dormant", why: `dormant: sponsor ${said(sp.sponsor)} (${roleLabel(st.entities["@world"]?.c, role)} now${since ? `, since seq ${since.seq}` : ""}) can no longer change ${lost.join(", ")}`, adopt: `an owner may: adopt {id: '${id}', script: '${name}'}` }; }
   return { ...base, status: rt?.status === "asleep" ? "asleep" : "active" };
 }
 function scriptsOf(w, st, id, floor = null) {

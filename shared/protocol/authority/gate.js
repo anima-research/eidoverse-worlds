@@ -4,6 +4,7 @@ import { PERSON_ID } from "../ids.js";
 import { COMPONENTS, defOf, baseOf, statusOf, canonicalName } from "../componentspec.js";
 import * as R from "../roles.js";
 import { canonRoles } from "../oldroles.js";
+import { isObj } from "../is.js";
 const { lockWord } = R;
 import { unNegZero } from "../round.js";
 import { CTX, UP } from "./ctx.js";
@@ -57,6 +58,12 @@ function writeRateOf(w, actor, ms) {
 }
 export const REPAIR_COMP = (c) => c === "access" || c === "default-role" || c === "role-defs" || (typeof c === "string" && c.startsWith("roles:"));
 const operatorRepairs = (who, op) => !!CTX.operator && CTX.operator === who.actor && !who.cap && op.id === "@world" && REPAIR_COMP(op.comp) && (op.op === "set" || op.op === "delete");
+/** A written value as the fold will read it (member is basic in a role position); a role-defs naming both is refused, never halved (#448). */
+function writtenRoles(id, comp, v) {
+  if (id === "@world" && comp === "role-defs" && isObj(v) && Object.hasOwn(v, "member") && Object.hasOwn(v, "basic"))
+    refuse("shape", "@world.role-defs names both member and basic: member is the basic role's earlier id, so the two are one role", "send basic alone");
+  return canonRoles(id, comp, v);
+}
 function admit(w, st, who, ops) {
   const { actor, cap } = who;
   if (rated(cap)) rateCheck(w, actor);
@@ -72,7 +79,7 @@ function admit(w, st, who, ops) {
     const { op: word, ...rest } = raw; const op = { op: word, ...shapeOneOrRefuse(word, rest, i) };
     const fu = raw[FOLLOW_UP] === true; if (fu) fuOps.add(op);
     if ("value" in op) op.value = unNegZero(op.value);
-    if (op.op === "set" && "value" in op) op.value = canonRoles(op.id, op.comp, op.value);
+    if (op.op === "set" && "value" in op) op.value = writtenRoles(op.id, op.comp, op.value);
     if (!CTX.forking && op.op === "set" && op.comp === "parent" && op.value && typeof op.value === "object" && !Array.isArray(op.value) && "order" in op.value) { const { order: _o, ...rest } = op.value; op.value = rest; }
     const at = `${op.id}${op.comp !== undefined ? "." + op.comp : ""}`;
     if ("value" in op) { try { checkIJSON(op.value); } catch (x) { refuse("shape", `${at}: the value isn't I-JSON (${x.code} ${x.detail})`, "finite numbers, integers within 2^53, no -0"); }
@@ -280,4 +287,4 @@ function rolesCheck(st, s, ops) {
   const bad = R.checkRoleDefs(v, R.defsOf(wc0), held);
   if (bad) refuse(bad.code, `@world.role-defs: ${bad.reason}`, bad.fix, bad.didYouMean ? { didYouMean: bad.didYouMean } : undefined);
 }
-export { Admitted, SAY_MAX, admit, lacks, lockCheck, needWords, rateCheck, rated, spokenOf };
+export { Admitted, SAY_MAX, admit, writtenRoles, lacks, lockCheck, needWords, rateCheck, rated, spokenOf };

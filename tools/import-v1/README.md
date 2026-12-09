@@ -85,8 +85,9 @@ holding none of them. A
 made file the server has written to since (the v4 world's acts, places, bans) refuses the rollback unless
 `--discard-changes`. The content-address index (`OPT_DIR/eido-index.json`) is a cache of library bytes, not world state,
 and is left. A directory translated before 2026-10-18 has no manifest: `rollback` says so and what to rename by hand. At boot the server prints, for
-each old world, the exact in-place commands, with `WORLDS_DIR` filled in and a
-placeholder for the report hash (`server/oldworlds.ts` `bootNotice`). Someone who arrives is told in plain words that the world
+each old world, the exact commands (in place; a world saved before the 2026-10-07 names, under a new name from its
+original old log), with `WORLDS_DIR` filled in and a placeholder for the report hash (`server/oldworlds.ts` `bootNotice`).
+An operator, or the world's recognised old owner, who arrives is told in plain words that the world
 needs a one-time conversion by whoever runs the server and that nothing is lost (`visitorText`; the browser keeps that
 sentence on its splash, suite `refusedjoin`). The sweep
 (`test/protocol/sweep.ts`, in `test:protocol`) translates every old world log it can find and requires zero divergences.
@@ -103,7 +104,7 @@ empty**: nothing can yet bind a key to the v1 owner (above), so the translation 
 key is tier 1. Governance is reserved (§13); the reserved draft must allow ONE attested fill of a translated world's empty
 tier 0 later, once something (a home-node attestation) can vouch that a key belongs to the world's v1 owner. The public
 Commons was founded by **antra**; its owners (antra, fable, janus, mica, from the v1 log's grants) and builder (Digi_Rat)
-come across as `roles:<id>` (a v1 `visitor` as `basic`, since translate-v1@52), because roles are rights inside the world and governance keys are a separate list (§7, "two
+come across as `roles:<id>` (a v1 `visitor` as `basic` in an owned world, since translate-v1@52; an ownerless world's as `builder`), because roles are rights inside the world and governance keys are a separate list (§7, "two
 owner lists, never confused"). Neither R's key nor Burrow's goes in tier 0.
 
 Before the cut-over, **back up the host's custody** (`WORLDS_DIR/.custody.json`: the file `.custody.json` in the worlds

@@ -79,7 +79,7 @@ are presence-only today and join the hierarchy later (docs/design/ROADMAP.md).
 
 Entities carry **components**: `transform`, `model`, `parent`, `light`,
 `motion`, `socket`, `reactions`, `lock`, `grabbable`… (the registry is
-`shared/protocol/componentspec.js`). The fold applies them blindly — it never learns
+`shared/protocol/componentspec.js`). The fold applies them blindly (one exception: a stored `member` in a role position reads as `basic`, PROTOCOL §7) — it never learns
 what a `swing` means; meaning lives in whichever reader consumes a
 component: `motion` in the client's evaluator, `socket` and `station` in
 seating, `reactions` in the authority. Unknown components are kept and replayed,

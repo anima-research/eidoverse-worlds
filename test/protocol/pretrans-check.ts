@@ -633,7 +633,7 @@ await C("D6b", "an owner sets a policy number at or below the server's ceiling, 
     [over.refused, why(at), cpuUp.refused, why(cpuDown), gone.map(why)]]; });
 await C("D7", "no default lives only in help text: every 'default …' a help string names for a field is in the definition's data (the dynamic ones in DYN excepted)", () => {
   // defaults that aren't a fixed number: where it stands, a size-chosen pose; and nested ones (a socket's, a handler's args)
-  // default-role.guests: absent is basic whatever the role (roles.js guestRoleOf), which no stored value can say under a role of none (known gap)
+  // default-role.guests: absent is basic whatever the role (roles.js guestRoleOf), so no fixed default can say it
   const DYN = new Set(["motion.center", "grabbable.anim", "reactions.component", "reactions.field", "reactions.strength", "default-role.guests"]);
   const bad = [];
   for (const [name, def] of Object.entries<any>(CAT.COMPONENTS)) { const h = def.help ?? ""; const all = CAT.defaultsOf?.(name) ?? {};

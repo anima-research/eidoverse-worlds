@@ -1001,7 +1001,8 @@ a `set` of `@world.roles:<id>` (`role`), `@world.default-role` (`role`,
 `grabbable`, `station`, or a `reactions` handler; a bare id or in `roles`, kept
 once) stores `basic` where the value said `member`. A `role-defs` holding both
 keeps `basic`'s entry and drops `member`'s. So nothing reading folded state sees
-`member`, and the authority writes `basic` too. A stored `guest` is no role,
+`member` in a role position, and the authority writes `basic` too: a `merge`
+patch is read so before it merges, and a `role-defs` write naming both is refused. A stored `guest` is no role,
 even in an old `role-defs`, and a `who` naming it admits owners only.
 
 A log is **collided** when any `set` of `@world.role-defs` in it gives `basic`

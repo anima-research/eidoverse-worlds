@@ -247,9 +247,11 @@ export function personActions(me, them, state = {}) {
 }
 /** A role id by this world's name for it; an id it doesn't define is itself. */
 export const roleName = (wc, id) => roleDef(wc, id)?.name ?? id;
-/** A role in a sentence: "the basic role", or the world's label for it as the world wrote it ("the DJ role"). `name`
- *  overrides the lookup. Only a built-in's own name is lowercased. */
-export const roleWords = (wc, id, name = roleName(wc, id)) => `the ${Object.hasOwn(BUILTIN, id) && name === BUILTIN[id].name ? name.toLowerCase() : String(name)} role`;
+/** A role's label mid-sentence: a built-in's own name lowercased ("basic"), else as the world wrote it ("DJ"). `name`
+ *  overrides the lookup. */
+export const roleLabel = (wc, id, name = roleName(wc, id)) => Object.hasOwn(BUILTIN, id) && name === BUILTIN[id].name ? name.toLowerCase() : String(name);
+/** A role in a sentence: "the basic role", or the world's label for it as the world wrote it ("the DJ role"). */
+export const roleWords = (wc, id, name = roleName(wc, id)) => `the ${roleLabel(wc, id, name)} role`;
 /** The roles `me` may give (grantRoles): ranked below me, holding only permissions I hold. An owner may give any role,
  *  owner included: ownership follows its own rule (the authority's seniority check), not this filter. */
 export function grantableRoles(wc, me) {
@@ -261,5 +263,5 @@ export function badgeOf(p) {
   if (!p) return null;
   if (p.anon) return { text: "guest", tone: "guest" };
   if (!p.role || isBase(p)) return null;
-  return { text: (p.name ?? p.role).toLowerCase(), tone: isOwner(p) ? "owner" : p.role === "moderator" ? "mod" : "role" };
+  return { text: roleLabel(null, p.role, p.name ?? p.role), tone: isOwner(p) ? "owner" : p.role === "moderator" ? "mod" : "role" };
 }

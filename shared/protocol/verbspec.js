@@ -30,7 +30,7 @@ export const VERBSPEC = {
       dry: { type: "bool", doc: "preview only" },
     },
   },
-  undo: { doc: "take back an act: your latest (bare), one by its act number, or one you tagged with label. You may undo your own acts; a builder may undo those of builders and of participants with the basic role, and an owner anyone's; never someone above you",
+  undo: { doc: "take back an act: your latest (bare), one by its act number, or one you tagged with label. You may undo your own acts; a builder whose role may edit others' work (editOthers) may undo those of builders and of participants with the basic role, and an owner anyone's; never someone above you",
     args: { act: { type: "int", doc: "the act's number (history and inspect show them); someone else's needs the rank to revert it" }, label: { type: "string", doc: "the label you gave a batch" },
       actor: { type: "string", doc: "owners: roll back everything this person did since `since` (their identity; history shows it)" }, since: { type: "any", doc: "with actor: a version {seq, head} (history gives them)" },
       confirm: { type: "bool", doc: "with actor: needed to roll back more than 20 acts" }, dry: { type: "bool" } },

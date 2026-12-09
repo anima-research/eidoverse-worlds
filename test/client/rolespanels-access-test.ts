@@ -1,6 +1,6 @@
 // rolespanels-access-test — World Settings › People & roles, painted under happy-dom with net/ui mocked (333-cm bugs a1, a2).
 //   BUN_RUNTIME_TRANSPILER_CACHE_PATH=0 bun test/client/rolespanels-access-test.ts
-// Mutations (must go red): in client/lib/ui/rolespanels.js paintAccess, send the door batch as `{ ops }`; read `dr.gen` in the warning;
+// Mutations (must go red): in client/lib/ui/rolespanels.js paintAccess, send the door batch as `{ ops }`; read `dr.gen` in the warning; say "Everyone who arrives" (a2b);
 // in refreshCard, compare each field with its defaultValue even after a Save (not with what was sent).
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { suite } from "../gate/suite.ts";
@@ -43,6 +43,7 @@ for (const door of ["open", "public"]) {
   const b = document.createElement("div"); document.body.append(b); _test.paintAccess(b);
   const w = b.querySelector(".rp-warn")?.textContent ?? "";
   check("a2 a default-role with can.generate warns that arrivals spend the world's generation credit", /generation credit/.test(w), JSON.stringify(w));
+  check("a2b the warning is about signed-in arrivals: guests have their own role (#448 minor 26)", /^Everyone signed in who arrives holds /.test(w), JSON.stringify(w));
   b.remove();
 }
 // G2-047: the card's cap is the authority's, in graphemes (checks.js), never the browser's maxlength (UTF-16 units)

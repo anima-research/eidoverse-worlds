@@ -64,7 +64,7 @@ export function menuAt(display, x, y) {
   contextMenu(x, y, items.map((it) => ({ k: it.id, label: it.label, ...(it.dim ? { title: it.label } : {}), ...(it.danger || ['kick', 'ban'].includes(it.id) ? { danger: true } : {}) })),
     (k) => { if (k !== 'rank-line') act(k, display, 'card'); });
   const m = document.querySelector('.sp-ctx'); m?.setAttribute('data-person', display);
-  for (const b of m?.querySelectorAll('.sp-ctx-item') ?? []) if (b.textContent.startsWith("they're")) { b.classList.add('dim'); b.disabled = true; }
+  const bs = m?.querySelectorAll('.sp-ctx-item') ?? []; items.forEach((it, i) => { if (it.id === 'rank-line' && bs[i]) { bs[i].classList.add('dim'); bs[i].disabled = true; } });   // by id, never wording (#448 bot 3)
   const head = document.createElement('div'); head.className = 'sp-ctx-head'; head.textContent = display; m?.prepend(head);
   return m;
 }
