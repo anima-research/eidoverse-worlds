@@ -54,6 +54,19 @@ function mixWings(a, b, t) {
   }
   return _wmix;
 }
+function bindRest(bone) {
+  let root = bone; while (root.parent) root = root.parent;
+  let q = null;
+  root.traverse((m) => {
+    if (q || !m.isSkinnedMesh || !m.skeleton) return;
+    const bones = m.skeleton.bones, i = bones.indexOf(bone), j = bones.indexOf(bone.parent);
+    if (i < 0 || j < 0) return;
+    const local = new THREE.Matrix4().copy(m.skeleton.boneInverses[i]).invert().premultiply(m.skeleton.boneInverses[j]);
+    q = new THREE.Quaternion(); local.decompose(new THREE.Vector3(), q, new THREE.Vector3());
+  });
+  return q;
+}
+
 const _wq = new THREE.Quaternion();
 const _wpq = new THREE.Quaternion();
 const _wacc = new THREE.Quaternion();
@@ -85,8 +98,8 @@ export class Wings {
   }
 
   /** Find the wing bones once and remember their authored pose (every frame of _flap rebuilds from it, and the
-   *  ragdoll reads it as its equilibrium). Wings are springbones, so three-vrm may have posed them already: prefer
-   *  each spring joint's _initialLocalRotation, the live pose only for a bone no springbone claims. */
+   *  ragdoll reads it as its equilibrium): the skin's bind pose, else (a bone no skin binds) the spring joint's
+   *  _initialLocalRotation, else the live pose. */
   _findWings() {
     this._wings = null;
     if (!this.a.vrm?.scene) return;
@@ -100,7 +113,7 @@ export class Wings {
       if (!m) return;
       found.push({
         node: o,
-        rest: (springRest.get(o) ?? o.quaternion).clone(),
+        rest: (bindRest(o) ?? springRest.get(o) ?? o.quaternion).clone(),
         side: m[1] === 'L' ? 1 : -1,
         lower: m[2] === 'Lower',
         depth: m[3] ? Number(m[3]) : 0,
