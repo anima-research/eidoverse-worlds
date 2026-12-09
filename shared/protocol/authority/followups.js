@@ -1,4 +1,4 @@
-import { REDACTED } from "../fold.js";
+import { foldedValue, REDACTED } from "../fold.js";
 import { baseOf, mapRefs, refsOf, refFields } from "../componentspec.js";
 import { mediaTier, tierWords } from "../../mediasrc.js";
 import { ENGINES, carried } from "../simlayer.js";
@@ -175,13 +175,13 @@ const opsTouching = (e, id) => opsQuiet(e).filter((o) => o.id === id);
 function historyDiff(w, id, at, ops) {
   const out = {};
   const prevOf = (comp) => { for (const j of backward(w, id)) { if (j >= at) continue; const e = w.entries[j]; if (!isE(e) || e.kind !== "change") continue;
-    const os = opsTouching(e, id); for (let k = os.length - 1; k >= 0; k--) { const o = os[k]; if (o.op === "set" && o.comp === comp) return o.value; if (o.op === "delete" && (o.comp === comp || o.comp === undefined)) return undefined; if (o.op === "create") return undefined; } }
+    const os = opsTouching(e, id); for (let k = os.length - 1; k >= 0; k--) { const o = os[k]; if (o.op === "set" && o.comp === comp) return foldedValue(id, comp, o.value); if (o.op === "delete" && (o.comp === comp || o.comp === undefined)) return undefined; if (o.op === "create") return undefined; } }
     return undefined; };
   const word = (v) => v === undefined ? "none" : v === true ? "on" : v === false ? "off" : typeof v === "number" ? String(+v.toPrecision(4)) : typeof v === "string" ? JSON.stringify(v.length > 24 ? v.slice(0, 23) + "…" : v)
     : Array.isArray(v) && v.length <= 4 && v.every((n) => typeof n === "number") ? `(${v.map((n) => +n.toPrecision(3)).join(", ")})` : Array.isArray(v) ? `[${v.length}]` : "{…}";
   for (const o of ops) {
     if (!o.comp || (o.op !== "set" && o.op !== "delete")) continue;
-    const was = prevOf(o.comp), now = o.op === "delete" ? undefined : o.value; const bits = [];
+    const was = prevOf(o.comp), now = o.op === "delete" ? undefined : foldedValue(id, o.comp, o.value); const bits = [];   // both as the fold reads them
     if (was && now && typeof was === "object" && typeof now === "object" && !Array.isArray(was) && !Array.isArray(now)) {
       for (const k of new Set([...Object.keys(was), ...Object.keys(now)])) if (JSON.stringify(was[k]) !== JSON.stringify(now[k])) bits.push(`${k} ${word(was[k])} → ${word(now[k])}`);
     } else if (JSON.stringify(was) !== JSON.stringify(now)) bits.push(was === undefined ? `set ${word(now)}` : now === undefined ? `removed (was ${word(was)})` : `${word(was)} → ${word(now)}`);

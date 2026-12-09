@@ -387,6 +387,13 @@ check("26 member folds as basic in a role position (roles:, default-role, a role
                    "station": {"v": {"action": "sit", "who": "basic"}}, "reactions": {"v": {"pull": {"kind": "toggle", "who": "basic"}, "push": {"kind": "toggle"}}},
                    "label": {"v": {"role": "member", "who": "member"}}}}, (r.view(), codes(r)))
 
+# 26b a role-defs with member alone (no basic beside it): the key is renamed basic, its entry whole (26 pins only the both-present merge)
+r = run("26b-member-role-alone", [GEN_LINE, ACT,
+    st("set", {"id": "@world", "comp": "role-defs", "value": {"crew": {"name": "C", "rank": 150}, "member": {"name": "Camper", "can": {"fly": True}}}})])
+check("26b a lone role-defs.member folds as role-defs.basic with member's entry whole",
+      r.status == "ok" and not r.diag and r.view() == {
+          "@world": {"role-defs": {"v": {"basic": {"name": "Camper", "can": {"fly": True}}, "crew": {"name": "C", "rank": 150}}}}}, (r.view(), codes(r)))
+
 # ---- docs/decisions/LOG-VOCABULARY.md §5: the positive fixtures F1–F3, F8 and the negative set F14 ----
 # F1 an admitted request: kind request, verb, body.args an object (the readback keys on args.*)
 r = run("23a-f1-request-admitted", [GEN_LINE,

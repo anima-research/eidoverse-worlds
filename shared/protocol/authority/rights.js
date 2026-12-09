@@ -14,9 +14,11 @@ const rankOf = (st, actor, anon) => R.rankOfRole(wcOf(st), roleOf(st, actor, ano
  *  define (a custom role since deleted) reads as owner, so a who never opens to more people than it said. */
 const whoRank = (st, name) => R.roleDef(wcOf(st), name)?.rank ?? RANK.owner;
 /** Does `who` admit `actor`? Absent: yes. A role id: that rank or above. {permission}: holds it (an owner
- *  holds every permission). {roles}: holds one of them, or is an owner. Anything else admits only owners. */
-const admits = (st, actor, who, anon) => {
-  if (who === undefined || who === null) return true;
+ *  holds every permission). {roles}: holds one of them, or is an owner. Anything else admits only owners, a who naming
+ *  guest included (read through readWho, as grabOf and bodyOf read it: PROTOCOL §7). */
+const admits = (st, actor, raw, anon) => {
+  if (raw === undefined || raw === null) return true;
+  const who = R.readWho(raw, R.OWNER);   // the one read of a stored who
   if (typeof who === "string") return rankOf(st, actor, anon) >= whoRank(st, who);
   const role = roleOf(st, actor, anon); if (R.isOwner(role)) return true;
   if (typeof who?.permission === "string") return effective(st, actor, anon)?.can?.[who.permission] === true;

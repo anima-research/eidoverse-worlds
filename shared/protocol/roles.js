@@ -79,7 +79,8 @@ export function isWhoValue(x) {
 export const readWho = (x, dflt) => (isWhoValue(x) ? x : namesReserved(x) ? OWNER : dflt);
 const namesReserved = (x) => (typeof x === "string" ? RESERVED_IDS.has(x) : isObj(x) && Array.isArray(x.roles) && x.roles.some((r) => RESERVED_IDS.has(r)));
 /** A who in words: "anyone" (the base rung), "builders" (that rank and up), "anyone who may build", "crew or dj". */
-export function whoWords(who) {
+export function whoWords(raw) {
+  const who = readWho(raw, raw);   // a who naming guest is said as it admits: owners
   if (typeof who === "string") return isBase(who) ? "anyone" : isOwner(who) ? "owners" : `${who}s and up`;
   if (isObj(who) && typeof who.permission === "string") return `anyone who may ${who.permission}`;
   if (isObj(who) && Array.isArray(who.roles)) return who.roles.join(" or ");
@@ -240,8 +241,9 @@ export function personActions(me, them, state = {}) {
 }
 /** A role id by this world's name for it; an id it doesn't define is itself. */
 export const roleName = (wc, id) => roleDef(wc, id)?.name ?? id;
-/** A role in a sentence: "the basic role", or the world's label for it ("the camper role"). `name` overrides the lookup. */
-export const roleWords = (wc, id, name = roleName(wc, id)) => `the ${String(name).toLowerCase()} role`;
+/** A role in a sentence: "the basic role", or the world's label for it as the world wrote it ("the DJ role"). `name`
+ *  overrides the lookup. Only a built-in's own name is lowercased. */
+export const roleWords = (wc, id, name = roleName(wc, id)) => `the ${Object.hasOwn(BUILTIN, id) && name === BUILTIN[id].name ? name.toLowerCase() : String(name)} role`;
 /** The roles `me` may give (grantRoles): ranked below me, holding only permissions I hold. An owner may give any role,
  *  owner included: ownership follows its own rule (the authority's seniority check), not this filter. */
 export function grantableRoles(wc, me) {

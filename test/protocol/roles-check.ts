@@ -17,8 +17,9 @@
 //   T   S5 translation: v1 gen/fly → can
 //   P   S6 the person menu (personActions, pure)
 //   F, V  the two reviews' findings, each red before its fix
-//   PL  the basic role (visitor → member → basic, none gone; member and guest reserved, a stored member reads as basic,
-//       a stored guest is no role); W, LW `who` as a role id, {permission} or {roles}, and a lock's words
+//   PL  the basic role (visitor → member → basic, none gone; member and guest reserved; a stored member reads as basic
+//       wherever a stored value is read: the fold, elide, a blueprint update, history; a stored guest is no role, and a
+//       who naming it admits owners only, admits included); W, LW `who` as a role id, {permission} or {roles}, and a lock's words
 // @ts-nocheck
 import "../harness/fixture-ids.ts";   // fixtures seed the ids they read (R 10-17: writers never choose ids)
 import fs from "node:fs";
@@ -126,6 +127,12 @@ const MUTANTS: [string, string, string | [string, string][], string, string[]][]
   ["grabOf reads grabbable.who through readWho", "grab.js", "g.who = readWho(v.who, DEFAULTS.who);", "g.who = isWho(v.who) ? v.who : DEFAULTS.who;", ["PL17"]],
   ["bodyOf reads a seat's who through readWho", "sockbody.js", "who: readWho(b.who, null),", "who: isWho(b.who) ? b.who : null,", ["PL17"]],
   ["a seat's refusal names its who in words", "protocol/authority/use.js", "if (!ok.length) refuse(\"rights\", `only ${whoWords(socks[0].body.who)} may", "if (!ok.length) refuse(\"rights\", `only a ${socks[0].body.who} may", ["PL19"]],
+  ["a who naming guest is said as owners", "protocol/roles.js", "const who = readWho(raw, raw);", "const who = raw;", ["PL21"]],
+  ["admits reads a stored who through readWho", "protocol/authority/rights.js", "const who = R.readWho(raw, R.OWNER);", "const who = raw;", ["PL21"]],
+  ["elide compares a set as the fold will store it", "protocol/scriptrules.js", "jcs(foldedValue(o.id, o.comp, o.value))", "jcs(o.value)", ["PL22"]],
+  ["an update reads a record's parts as the fold does", "protocol/authority/blueprints.js", "[k, foldedValue(idOf(key), k, v)]", "[k, v]", ["PL23"]],
+  ["history reads a value as the fold does", "protocol/authority/followups.js", "return foldedValue(id, comp, o.value);", "return o.value;", ["PL24"]],
+  ["a world's role name keeps its case", "protocol/roles.js", "? name.toLowerCase() : String(name)} role`", "? name.toLowerCase() : String(name).toLowerCase()} role`", ["PL25"]],
   ["translation: v1 visitor and member are written basic", "../tools/import-v1/translate-v1.js", ": r && (r.role === \"visitor\" || r.role === \"member\") ? { ...r, role: \"basic\" } : r; }", ": r; }", ["T1", "T3"]],
   // S5, S6
   ["translation: v1 fly/gen → can.fly/can.generate", "../tools/import-v1/translate-v1.js", "return Object.keys(can).length ? { ...rest, can } : rest; };\nconst ownedIn", "return v; };\nconst ownedIn", ["T1"]],
@@ -231,6 +238,11 @@ function oldText() { if (OLD_TEXT) return OLD_TEXT; const s = session(); s.call(
 const oldWorld = (edit = (t: string) => t) => { const s = session(); fs.writeFileSync(path.join(root, "worlds", `${s.name}.jsonl`), edit(oldText())); return s; };
 /** A component as the fold has it and as entityBefore (the per-thing fold undo reads) has it after the log's last entry. */
 const both = (s: any, id: string, comp: string) => { const w = s.w(); return [w.state().entities[id]?.c[comp], D.entityBefore(w, id, w.entries.length)?.c[comp]]; };
+
+/** A world whose log is another session's, text edited (a stored value no write path makes today, such as a who naming guest). */
+const rewritten = (src: any, edit: (t: string) => string) => { const s = session(); fs.writeFileSync(path.join(root, "worlds", `${s.name}.jsonl`), edit(fs.readFileSync(path.join(root, "worlds", `${src.name}.jsonl`), "utf8"))); return s; };
+/** A record put in the store as it was published 10-28 → 12-06 (basic spelled member), its hash returned. */
+const oldRecord = (s: any, h: string) => s.w().putBlob(JSON.parse(JSON.stringify(s.w().getBlob(h)).replaceAll('"basic"', '"member"')));
 
 type Case = { id: string; what: string; run: (s: any) => any; good: (o: any) => boolean };
 const cases: Case[] = [
@@ -707,6 +719,36 @@ const cases: Case[] = [
       return { def: RL.roleDef(wc, "guest"), gil: RL.roleIdOf(wc, "gil"), who: RT.admits(st, "gil", "guest", false), roles: RT.admits(st, "gil", { roles: ["guest"] }, false), olive: RT.admits(st, "olive", "guest", false),
         read: ["guest", { roles: ["guest"] }].flatMap((w) => [G.grabOf({ grabbable: { who: w } })?.who, G.grabOf({ physics: { kind: "dynamic", who: w } })?.who, SB.bodyOf({ action: "sit", who: w })?.who]) }; },
     good: (o) => o.def === null && o.gil === "basic" && o.who === false && o.roles === false && o.olive === true && o.read.length === 6 && o.read.every((x: any) => x === "owner") },
+  // Basil's review of #448 (3, 4, 6, and the history beside them): each reader of a stored who or role reads it as the fold does
+  { id: "PL21", what: "a stored {roles} naming guest admits owners only wherever it's read, a reaction handler's included (admits reads through readWho, as grabOf and bodyOf do): a builder can't pull a lever whose who is {roles: [guest, builder]}, and the refusal says owners; the owner can", run(s) { cast(s, { crew: true });
+      s.call("olive", "create", { id: "lever", model: "crate", components: { reactions: { pull: { kind: "toggle", component: "t/on", who: { roles: ["crew", "builder"] } } } }, place: { at: [0, 0] } });
+      const r = rewritten(s, (t) => t.replaceAll('["crew","builder"]', '["guest","builder"]')), st = r.w().state();
+      return { stored: st.entities.lever?.c?.reactions?.pull?.who, bob: show(r.call("bob", "use", { id: "lever", action: "pull" })), olive: show(r.call("olive", "use", { id: "lever", action: "pull" })),
+        admits: [RT.admits(st, "bob", { roles: ["guest", "builder"] }, false), RT.admits(st, "olive", { roles: ["guest", "builder"] }, false)] }; },
+    good: (o) => JSON.stringify(o.stored) === '{"roles":["guest","builder"]}' && /^refused rights: only owners may pull lever/.test(o.bob) && o.olive === "ok" && JSON.stringify(o.admits) === "[false,true]" },
+  { id: "PL22", what: "a script's write naming member over a folded basic is elided, as the fold would store it (so a live run appends nothing and the audit's want is the act's): a bare who and {roles}; a real change stays", async run() {
+      const SR = await import(TREE + "shared/protocol/scriptrules.js"); const st = oldWorld().w().state();
+      const op = (id: string, who: any) => ({ op: "set", id, comp: "grabbable", value: { ...st.entities[id].c.grabbable, who } });   // the stored value whole, who respelled
+      return { same: SR.elide(st, [op("ball", "member"), op("bat", { roles: ["member", "crew"] })]).length, real: SR.elide(st, [op("ball", "builder")]).length, kept: SR.elide(st, [op("ball", "basic")]).length }; },
+    good: (o) => o.same === 0 && o.real === 1 && o.kept === 0 },
+  { id: "PL23", what: "a blueprint record published with member (10-28 → 12-06) reads as the fold does: an unedited copy updates to an upstream change of its who, never a conflict", run(s) { cast(s);
+      s.call("olive", "create", { id: "ball", model: "crate", components: { grabbable: { who: "basic" } }, place: { at: [0, 0] } });
+      const v1 = s.call("olive", "publish", { from: "ball", name: "ball" }).notes?.find((n: any) => n.record)?.record;
+      set(s, "olive", "grabbable", { who: "builder" }, "ball"); const v2 = s.call("olive", "publish", { from: "ball", name: "ball" }).notes?.find((n: any) => n.record)?.record;
+      const m1 = oldRecord(s, v1), m2 = oldRecord(s, v2);
+      const pub = [m1, m2].map((h) => show(set(s, "olive", `blueprints:${h.replace(/^sha256:/, "")}`, { name: "ball", parts: 1 })));
+      const place = show(s.call("olive", "create", { id: "copy", from: m1, at: { pos: [5, 0, 5] } }));
+      const up = s.call("olive", "update", { copy: "copy", to: m2 });
+      return { member: JSON.stringify(s.w().getBlob(m1)).includes('"member"'), pub, place, up: show(up), conflicts: up?.refused?.conflicts?.length ?? 0, who: s.w().state().entities.copy?.c?.grabbable?.who }; },
+    good: (o) => o.member && o.pub.every((x: string) => x === "ok") && o.place === "ok" && o.up === "ok" && o.who === "builder" },
+  { id: "PL24", what: "a thing's history reads each value as the fold does: an old who of member reads basic in the diff, never member", run() {
+      const s = oldWorld(); const set1 = show(set(s, "olive", "grabbable", { who: "builder" }, "ball"));
+      const h = s.call("olive", "history", { id: "ball", limit: 1 }); return { set1, diff: h?.entries?.[0]?.diff?.grabbable ?? null }; },
+    good: (o) => o.set1 === "ok" && o.diff === 'who "basic" → "builder"' },
+  { id: "PL25", what: "a refusal names a world's own role as the world wrote it (the DJ role), and a built-in in lowercase (the builder role, the basic role)", run() {
+      const wc = { "role-defs": { dj: { name: "DJ", rank: 150 }, builder: { name: "Maker" } } };
+      return [RL.roleWords(wc, "dj"), RL.roleWords(wc, "builder"), RL.roleWords(wc, "moderator"), RL.roleWords(null, "basic"), RL.roleWords(null, "crew", "Crew")]; },
+    good: (o) => JSON.stringify(o) === '["the DJ role","the Maker role","the moderator role","the basic role","the Crew role"]' },
   { id: "PL19", what: "a {roles} seat's refusal and the inspector's offer name its roles in words (never [object Object])", run(s) { cast(s, { crew: true });
       s.call("olive", "create", { id: "chair", model: "crate", place: { at: [0, 0] } });
       s.call("olive", "create", { id: "seat", components: { parent: { to: "chair" }, transform: { pos: [0, 0.45, 0], q: [0, 0, 0, 1], scale: [1, 1, 1] }, socket: { name: "seat" }, station: { action: "sit", who: { roles: ["crew"] } } } });
@@ -717,6 +759,13 @@ const cases: Case[] = [
       const w = TV1.project({ roles: { olive: { role: "owner" }, ma: { role: "member" }, "*": { role: "member" } } });
       const k = Object.keys(w["@world"]).find((x) => x.startsWith("roles:") && x.includes("ma")); return { ma: w["@world"][k], dr: w["@world"]["default-role"] }; },
     good: (o) => o.ma?.role === "basic" && JSON.stringify(o.dr) === '{"role":"basic","guests":"basic"}' },
+  { id: "T4", what: "translation never meets a custom basic or guest: v1 has no role-defs, and its fold keeps a grant naming either at the person's role before, so the translated world grants neither", async run() {
+      const V1 = await import(TREE + "tools/import-v1/fold.js"); const st = V1.emptyState();
+      const g = (id: string, role: string) => V1.foldEntry(st, { verb: "grant", actor: "olive", args: { id, role } });
+      g("olive", "owner"); g("gil", "guest"); g("bas", "basic"); g("vic", "visitor"); g("vic", "guest");
+      const w = TV1.project(st)["@world"]; const at = (who: string) => w[Object.keys(w).find((k) => k.startsWith("roles:") && k.includes(who)) ?? ""]?.role;
+      return { old: [st.roles.gil?.role, st.roles.bas?.role, st.roles.vic?.role], now: [at("gil"), at("bas"), at("vic")], defs: "role-defs" in w }; },
+    good: (o) => JSON.stringify(o.old) === '["builder","builder","visitor"]' && JSON.stringify(o.now) === '["builder","builder","basic"]' && o.defs === false },
   // ---- W: `who` names what it admits (recut item 8; house: "who as rank is a corner"): a role id (that rank or above, as
   // before), {permission} (anyone holding it, whatever the role is called) or {roles} (exactly those roles) ----
   { id: "W1", what: "who {permission: build} on a grabbable: a crew holder with build picks it up, a moderator holds build too, the basic role can't", run(s) { cast(s, { crew: true });
