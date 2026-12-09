@@ -91,6 +91,9 @@ export function makeAo(renderer, scene, camera) {
   const depth = pre.getTextureNode('depth'), normal = pre.getTextureNode('output');
   const occl = gtao(depth, normal, camera);
   occl.resolutionScale = AO_RESOLUTION; occl.scale.value = 1;
+  // once per draw, not once per animation frame: a still is a second draw inside one (capture.js), and three runs FRAME nodes
+  // once per frame, so it would read the loop's last pose (post-pixels PXO8; the scene pass and glow do the same, PXA9)
+  pre.updateBeforeType = occl.updateBeforeType = THREE.NodeUpdateType.RENDER;
   const u = { radius: occl.radius, intensity: uniform(SSAO_ABSENT.intensity), power: uniform(SSAO_ABSENT.power) };
   const smooth = denoise(occl.getTextureNode(), depth, normal, camera);
   const obscurance = float(1).sub(smooth.r);
