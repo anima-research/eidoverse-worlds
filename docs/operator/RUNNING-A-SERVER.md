@@ -30,6 +30,15 @@ the other upload and connection limits. It also lists the settings that read `0`
 draw on a flat plane at y=0. The anima-research fork's `prod-serving` has that fix but lacks the sunflower maps and
 everything upstream added since July; don't start new servers on it.
 
+**Worlds that made their own `basic` or `guest` (upgrading past 12-06).** From 12-06, `basic` is the id of the bottom
+rung and `guest` is a reserved word. A world whose log ever defined either as its own role (with a rank), even one
+deleted since, is **collided**: its stored role words would now read with another meaning. A world whose role
+definitions were redacted is treated the same way, since they can't be checked. The server doesn't serve such a world.
+It says so at boot (`[boot] world "<name>" is NOT being served: …`), and anyone who tries to join is told why. Nothing
+is deleted. Keep the directory as it is; you can ask the Eidoverse maintainers for an offline repair (an issue on
+eidoverse-worlds). A world's own roles by any other id, such as `admin`, load as before. A new built-in role will take
+an id no world is likely to have used; if one ever clashes with a world's own role anyway, that world is collided too.
+
 ## Behind a reverse proxy
 
 The client's address rides `X-Real-IP`; the server believes that header only from loopback or the peers named in

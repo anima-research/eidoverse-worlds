@@ -1004,6 +1004,24 @@ keeps `basic`'s entry and drops `member`'s. So nothing reading folded state sees
 `member`, and the authority writes `basic` too. A stored `guest` is no role,
 even in an old `role-defs`, and a `who` naming it admits owners only.
 
+A log is **collided** when any `set` of `@world.role-defs` in it gives `basic`
+or `guest` a custom shape (an integer `rank` 1–254), even if that role was later
+deleted. Before 12-06 a world could make its own role by either id, since
+`basic` was free and `guest` not yet reserved. Its stored role words now read
+with another meaning, and nothing in the log marks when that meaning changed
+(the case §10's versioning rule names). A collided log is detected per op, on
+the raw entries, so the fold and its digests don't change. A redacted
+`role-defs` value can't be checked, so it counts as collided too. A server
+doesn't serve a collided log: it says so at boot, anyone the world's door would
+show it to is told why in plain words when they try to join, and nothing is
+deleted. Repair, if wanted, is offline: a rewrite into a new log.
+
+A new built-in role takes an id no world is likely to have defined already. The
+built-ins are `basic`, `builder`, `moderator` and `owner`. A world may rename
+basic, builder and moderator and edit their powers, never their ranks; owner
+holds every power. If a new built-in ever clashes with a world's own role
+anyway, that world is collided under the same rule.
+
 Changing any
 component of an entity needs builder; changing `@world` needs owner, except
 `blueprints:*` (publishing a blueprint: build), the ground (`terrain`,
@@ -1413,6 +1431,8 @@ them, and the suite holds them to it), not part of conformance.
   `commitment` that no redaction names folds as *absent(redacted)*, like a redacted one,
   and is diagnosed `commitment-unredacted` naming its line. Nothing else follows:
   writes go on, and restoring the line is the operator's to do.
+- Redacting a `@world.role-defs` value makes the world collided for good (§7):
+  it can no longer be checked for a custom `basic` or `guest`.
 
 ## 13. Genesis and governance
 

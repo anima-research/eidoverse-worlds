@@ -11,7 +11,7 @@ import { entryOf, doorOf as doorOfWc, listedIn, timedGrants, leftWords, ACCESS_W
 import { type World, type Client } from "./world.ts";
 import { WORLD_NAME_RE } from "./limits.ts";
 import { type OldWorld } from "./oldworlds.ts";
-import { lookup, ownerIn, type IndexEntry } from "./worldindex.ts";
+import { lookup, ownerIn, type IndexEntry, type DoorRead } from "./worldindex.ts";
 import { sha256 } from "../shared/protocol/hash.js";
 
 /** Close code for "this world is not open to you": refused at the door, or removed because access ended or changed.
@@ -44,7 +44,8 @@ export function doorOf(w: World): string { return doorOfWc(wcOfWorld(w)); }
 
 let loadedWorlds: () => Map<string, World> = () => new Map();
 export function setLoadedWorlds(fn: () => Map<string, World>) { loadedWorlds = fn; }
-const doorOfEntry = (name: string, e: IndexEntry): Door | null => (e.kind === "saved" && e.door ? { name, wc: e.door.wc, label: doorOfWc(e.door.wc), mod: e.door.mod } : null);
+const doorOfRead = (name: string, r: DoorRead): Door => ({ name, wc: r.wc, label: doorOfWc(r.wc), mod: r.mod });
+const doorOfEntry = (name: string, e: IndexEntry): Door | null => (e.kind === "saved" && e.door ? doorOfRead(name, e.door) : null);
 
 /** A world's door by name: the loaded world's, else the index's; null when there is no such saved world (missing, mid-swap,
  *  an old format, or a moderator log that can't be read). Every name makes the same index lookup. */
@@ -97,7 +98,7 @@ export function discoverable(door: Door | null, who: Who | null, now = Date.now(
  *  (worldindex.ts lookup: the same calls for every name, no world opened); the two diagnoses go only to the operator and,
  *  for an old world, its recognised owner (worldindex.ts ownerIn). `proven`: the account a credential proved, never a typed
  *  name. A Promise only while an old world's owners are still being read. */
-export type Told = { kind: "door"; door: Door } | { kind: "unavailable" } | { kind: "interrupted" }
+export type Told = { kind: "door"; door: Door } | { kind: "unavailable" } | { kind: "interrupted" } | { kind: "collided"; ids: string[] }
   | { kind: "old"; old: OldWorld; operator: boolean; owner: "bound" | "name" | null; ownerName?: string };
 export function toldOf(name: string, who: Who | null, proven: { account: string; name: string } | null = null): Told | Promise<Told> {
   const no: Told = { kind: "unavailable" };
@@ -107,6 +108,7 @@ export function toldOf(name: string, who: Who | null, proven: { account: string;
   const door = live ? doorOfWorld(live) : doorOfEntry(name, e);
   if (door) return discoverable(door, who) ? { kind: "door", door } : no;
   if (e.kind === "interrupted") return operator ? { kind: "interrupted" } : no;
+  if (e.kind === "collided") return operator || (e.door && discoverable(doorOfRead(name, e.door), who)) ? { kind: "collided", ids: e.ids } : no;   // §7: told to whoever its door would show it to
   if (e.kind !== "old") return no;
   if (operator) return { kind: "old", old: e.old, operator, owner: null };
   const old = e.old;

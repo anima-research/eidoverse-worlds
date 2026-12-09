@@ -133,6 +133,8 @@ const MUTANTS: [string, string, string | [string, string][], string, string[]][]
   ["an update reads a record's parts as the fold does", "protocol/authority/blueprints.js", "[k, foldedValue(idOf(key), k, v)]", "[k, v]", ["PL23"]],
   ["history reads a value as the fold does", "protocol/authority/followups.js", "return foldedValue(id, comp, o.value);", "return o.value;", ["PL24"]],
   ["a world's role name keeps its case", "protocol/roles.js", "? name.toLowerCase() : String(name)} role`", "? name.toLowerCase() : String(name).toLowerCase()} role`", ["PL25"]],
+  ["no id is held for built-ins to come (§7)", "protocol/roles.js", "if (RESERVED_IDS.has(id)) return bad(\"shape\", ", "if (RESERVED_IDS.has(id) || id === \"admin\") return bad(\"shape\", ", ["PL57"]],
+  ["a collided role-defs is custom-shaped", "protocol/roles.js", "export const customShaped = (d) => isObj(d) && Number.isInteger(d.rank) && d.rank >= 1 && d.rank <= 254;", "export const customShaped = (d) => false;", ["PL26"]],
   ["translation: v1 visitor and member are written basic", "../tools/import-v1/translate-v1.js", ": r && (r.role === \"visitor\" || r.role === \"member\") ? { ...r, role: \"basic\" } : r; }", ": r; }", ["T1", "T3"]],
   // S5, S6
   ["translation: v1 fly/gen → can.fly/can.generate", "../tools/import-v1/translate-v1.js", "return Object.keys(can).length ? { ...rest, can } : rest; };\nconst ownedIn", "return v; };\nconst ownedIn", ["T1"]],
@@ -749,6 +751,14 @@ const cases: Case[] = [
       const wc = { "role-defs": { dj: { name: "DJ", rank: 150 }, builder: { name: "Maker" } } };
       return [RL.roleWords(wc, "dj"), RL.roleWords(wc, "builder"), RL.roleWords(wc, "moderator"), RL.roleWords(null, "basic"), RL.roleWords(null, "crew", "Crew")]; },
     good: (o) => JSON.stringify(o) === '["the DJ role","the Maker role","the moderator role","the basic role","the Crew role"]' },
+  { id: "PL26", what: "a collided log is read per op from a raw role-defs value: basic or guest with a custom rank (1–254) collides; admin, a built-in edit of basic (no rank) and a custom crew don't (PROTOCOL §7)", run() {
+      const c = (v: any) => RL.collidingIn?.(v); return [c({ basic: { name: "Crew", rank: 150 } }), c({ guest: { name: "G", rank: 50 } }), c({ admin: { name: "A", rank: 200 } }), c({ basic: { name: "Camper", can: { fly: true } }, member: { name: "M" } }), c({ crew: { name: "C", rank: 150 } })]; },
+    good: (o) => JSON.stringify(o) === '[["basic"],["guest"],[],[],[]]' },
+  { id: "PL57", what: "a world's own admin is just its role (no id is held for built-ins to come, §7): defined at rank 150 with build, its holder ranks 150 and a who naming it admits them, a stranger not", run() {
+      const a = session(); a.call("olive", "create-world", { title: a.name }); const def = show(set(a, "olive", "role-defs", { admin: { name: "Admin", rank: 150, can: { build: true } } })); role(a, "ada", { role: "admin" });
+      a.call("olive", "create", { id: "desk", model: "crate", components: { grabbable: { who: "admin" } }, place: { at: [0, 0] } }); const st = a.w().state();
+      return { def, rank: eff(a, "ada")?.rank, build: eff(a, "ada")?.permissions?.includes("build"), desk: RT.admits(st, "ada", st.entities.desk?.c?.grabbable?.who, false), stranger: RT.admits(st, "zed", st.entities.desk?.c?.grabbable?.who, false) }; },
+    good: (o) => o.def === "ok" && o.rank === 150 && o.build === true && o.desk === true && o.stranger === false },
   { id: "PL19", what: "a {roles} seat's refusal and the inspector's offer name its roles in words (never [object Object])", run(s) { cast(s, { crew: true });
       s.call("olive", "create", { id: "chair", model: "crate", place: { at: [0, 0] } });
       s.call("olive", "create", { id: "seat", components: { parent: { to: "chair" }, transform: { pos: [0, 0.45, 0], q: [0, 0, 0, 1], scale: [1, 1, 1] }, socket: { name: "seat" }, station: { action: "sit", who: { roles: ["crew"] } } } });

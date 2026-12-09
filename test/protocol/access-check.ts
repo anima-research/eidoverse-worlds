@@ -90,6 +90,10 @@ const worldsAs = async (port, bearer?) => (await (await fetch(`http://127.0.0.1:
 const accessAs = async (port, world, bearer?) => { const r = await fetch(`http://127.0.0.1:${port}/access?world=${world}`, bearer ? { headers: { authorization: `Bearer ${bearer}` } } : {}); return { status: r.status, body: await r.json().catch(() => null) }; };
 
 ok(tool(["found", "keep", "--owner", "Ann"]).code === 0, "(setup) found keep, Ann owns it");
+{ const d = path.join(W, "crossed"); fs.mkdirSync(d, { recursive: true });   // B7w: a collided world, seeded before boot so the boot notice names it
+  fs.writeFileSync(path.join(d, "world.jsonl"), [{ kind: "genesis", actor: "system", ts: 1, body: { dialect: "eidoverse-log", v: 4, nonce: "b7w", owners: [[], []], sequencer: "ed25519:b7w" } },
+    { kind: "change", op: "set", body: { id: "@world", comp: "role-defs", value: { basic: { name: "Crew", rank: 150 } } } },
+    { kind: "change", op: "set", body: { id: "lamp", comp: "script:glow", value: {} } }].map((e) => JSON.stringify(e)).join("\n") + "\n"); }   // scripted: the boot wake meets it
 const srv = await start();
 ok(!srv.dead, "(setup) the server is up", srv.dead ? fs.readFileSync(srv.log + ".err", "utf8").slice(-400) : "");
 
@@ -119,6 +123,14 @@ if (runs("A1")) { const c = await sock(srv.port); const j = await c.join("keep",
   ok(!!jr.snapshot, "A1 someone listed comes in", jr.errors); r.close();
   const w = await sock(srv.port); const jw = await w.join("keep", "Carl", { spectate: true });
   ok(!jw.snapshot && w.closed === 4011, "A1 …and in an invite-only world the stranger can't even watch (world-unavailable: a watcher's close, as for no world)", [jw.errors, w.closed]); w.close(); }
+
+// ---- B7w: a collided world on the wire (PROTOCOL §7): /access and the join say why, /worlds leaves it out, the boot notice names it ----
+if (runs("B7w")) { const a = await accessAs(srv.port, "crossed", "tok-moss"); const c = await sock(srv.port); const j = await c.join("crossed", "Carl"); const closed = c.closed; c.close();
+  const map = (await worldsAs(srv.port, "tok-moss")).map((x) => x.name), boot = fs.readFileSync(srv.log, "utf8"), err = fs.readFileSync(srv.log + ".err", "utf8");
+  ok(a.status === 200 && a.body?.state === "collided" && /made its own role called 'basic'/.test(a.body?.why ?? "") && j.errors.join(" ") === a.body?.why && !j.snapshot && closed === 4005
+    && !map.includes("crossed") && /^\[boot\] world "crossed" is NOT being served \(PROTOCOL §7\)\. Before 12-06/m.test(boot) && !/peek failed/.test(err),
+    "B7w a collided world on the wire: /access says state collided and why, a join is refused (4005) in the same words, /worlds leaves it out, the boot notice names it, and the boot wake skips it quietly (it is scripted)",
+    { a: a.body ?? a.status, j: j.errors, closed, listed: map.includes("crossed"), boot: boot.split("\n").filter((l) => l.includes("crossed")), err: err.split("\n").filter((l) => /peek failed/.test(l)) }); }
 
 // ---- A3: per-caller visibility ----
 if (runs("A3")) { const anon = await worldsAs(srv.port), stranger = await worldsAs(srv.port, "tok-moss"), member = await worldsAs(srv.port, "tok-rowan");
@@ -727,8 +739,13 @@ if (runs("B5", "B12", "B16")) { const pair = crypto.generateKeyPairSync("ed25519
 //   B7  an unloaded world's door leaves out a torn last line (no newline), as the log's reader does
 //   B14 a timed grant that has ended in a world that can't log the end (no custody) still removes its holder at the sweep
 //   B7m an unloaded world's door reads an old member (10-28 → 12-06) as the fold does: basic, with its own name and powers
+//   B7c a collided log (PROTOCOL §7: its role-defs once made basic or guest its own role) isn't served: a stranger is told why
+//       in plain words (an invite-only one stays unavailable, no existence oracle) and World refuses it; a custom basic deleted
+//       since, one spelled with \u escapes, and a redacted role-defs all count; a custom crew loads, and so does a world's own
+//       admin, which also forks
+//   B7w (at the top, on the shared server) a collided world on the wire: /access, the join, /worlds, the boot notice
 //   B17 a world is served in its own case only: on a case-insensitive filesystem "KEEP" is not "keep" (a second authority)
-if (runs("B7", "B7m", "B14", "B17", "B17u")) { const P = fs.mkdtempSync(path.join(root, "pure-")), PW = path.join(P, "worlds");
+if (runs("B7", "B7m", "B7c", "B14", "B17", "B17u")) { const P = fs.mkdtempSync(path.join(root, "pure-")), PW = path.join(P, "worlds");
   const line = (join) => JSON.stringify({ kind: "change", op: "set", body: { id: "@world", comp: "access", value: { join } } });
   // a world's genesis first: a directory with none is no saved world, and has no door (access.ts doorFor, F23 11-05)
   const GENESIS = JSON.stringify({ kind: "genesis", actor: "system", ts: 1, body: { dialect: "eidoverse-log", v: 4, nonce: "b7", owners: [[], []], sequencer: "ed25519:b7" } });
@@ -736,12 +753,37 @@ if (runs("B7", "B7m", "B14", "B17", "B17u")) { const P = fs.mkdtempSync(path.joi
   const set = (comp, value) => JSON.stringify({ kind: "change", op: "set", body: { id: "@world", comp, value } });
   fs.mkdirSync(path.join(PW, "oldrole"), { recursive: true }); fs.writeFileSync(path.join(PW, "oldrole", "world.jsonl"), [GENESIS,
     set("role-defs", { member: { name: "Regular", can: { kick: true, mute: true } } }), set("default-role", { role: "member" }), set("roles:u-aaaaaaaaaaaaaaaaaaaa", { role: "member" })].join("\n") + "\n");
+  for (const [n, extra] of [["crewed", []], ["crewhid", [set("access", { join: "listed" })]]] as const) { fs.mkdirSync(path.join(PW, n), { recursive: true });
+    fs.writeFileSync(path.join(PW, n, "world.jsonl"), [GENESIS, set("role-defs", { basic: { name: "Crew", rank: 150 } }), set("default-role", { role: "member" }), ...extra].join("\n") + "\n"); }
+  fs.mkdirSync(path.join(PW, "crewmod"), { recursive: true }); fs.writeFileSync(path.join(PW, "crewmod", "world.mod.jsonl"), "not json\n");   // its moderator log can't be read
+  fs.writeFileSync(path.join(PW, "crewmod", "world.jsonl"), [GENESIS, set("role-defs", { basic: { name: "Crew", rank: 150 } })].join("\n") + "\n");
+  fs.mkdirSync(path.join(PW, "red"), { recursive: true });   // a redacted role-defs keeps id and comp; its value is a commitment
+  fs.writeFileSync(path.join(PW, "red", "world.jsonl"), [GENESIS, JSON.stringify({ kind: "change", op: "set", body: { id: "@world", comp: "role-defs", commitment: "sha256:" + "0".repeat(64) } })].join("\n") + "\n");
   fs.mkdirSync(path.join(PW, "keep"), { recursive: true });
   const caseless = fs.existsSync(path.join(PW, "KEEP"));
   const code = `const A = await import(${JSON.stringify(new URL("../../server/access.ts", import.meta.url).href)});
     const Wd = await import(${JSON.stringify(new URL("../../server/world.ts", import.meta.url).href)});
     const R = await import(${JSON.stringify(new URL("../../shared/protocol/roles.js", import.meta.url).href)}); const ow = A.doorFor("oldrole")?.wc ?? {};
     const now = Date.now(), out = { door: A.doorFor("torn")?.wc?.access?.join, old: { e: R.effectiveOf(ow, "u-aaaaaaaaaaaaaaaaaaaa"), dr: ow["default-role"], defs: Object.keys(ow["role-defs"] ?? {}) }, sweep: {}, exists: { lower: Wd.worldExists("keep"), upper: Wd.worldExists("KEEP") } };
+    { const as = { account: "agent:token:str", actorId: "u-str0000000000000000000" };   // §7: a collided log
+      const told = async (n) => (await A.toldOf(n, as)).kind;
+      const L = await import(${JSON.stringify(new URL("../../server/worldlog.ts", import.meta.url).href)}), bs = String.fromCharCode(92);
+      const pa = await import("node:path"), fsx = await import("node:fs"), mk = (n, defs, edit = (t) => t) => { const owner = L.foundWorld(pa.join(process.env.WORLDS_DIR, n), n, "olive").owner;
+        let w = new Wd.World(n); for (const d of defs) w.log.requestSync(owner, "set", { id: "@world", component: "role-defs", value: d });
+        const f = pa.join(process.env.WORLDS_DIR, n, "world.jsonl"); fsx.writeFileSync(f, edit(fsx.readFileSync(f, "utf8"))); return owner; };
+      const crew = (t) => t.replaceAll('"zz-crew"', '"basic"');
+      mk("gone", [{ "zz-crew": { name: "Crew", rank: 150 } }, {}], crew); mk("plain", [{ crew: { name: "Crew", rank: 150 } }]);
+      mk("esc", [{ "zz-crew": { name: "Crew", rank: 150 } }], (t) => crew(t).replaceAll('"@world"', '"' + bs + 'u0040world"').replaceAll('"role-defs"', '"role' + bs + 'u002ddefs"'));
+      const ada = mk("adm", [{ "zz-adm": { name: "Admin", rank: 150, can: { build: true } } }], (t) => t.replaceAll('"zz-adm"', '"admin"'));
+      const opens = (n) => { try { new Wd.World(n); return "open"; } catch (e) { return String(e?.message ?? e); } };
+      const IX = await import(${JSON.stringify(new URL("../../server/worldindex.ts", import.meta.url).href)}), cp = await import("node:child_process"), WD = process.env.WORLDS_DIR, ref = pa.join(WD, "..", "mtime-ref");
+      await A.toldOf("plain", as); cp.execFileSync("touch", ["-r", WD, ref]);   // the listing is fresh; then a collided world is copied in and the directory's mtime put back
+      fsx.cpSync(pa.join(WD, "gone"), pa.join(WD, "late"), { recursive: true }); cp.execFileSync("touch", ["-r", ref, WD]); const late = opens("late");
+      const fk = await L.forkWorld(new Wd.World("adm").log, "adm-fork", ada), defsOf = (n) => new Wd.World(n).log.live.state().entities["@world"].c["role-defs"];
+      out.collided = { crewed: await told("crewed"), why: (await A.toldOf("crewed", as)).ids, hidden: await told("crewhid"), gone: await told("gone"), plain: await told("plain"), adm: await told("adm"),
+        esc: await told("esc"), red: await told("red"), late, listed: IX.collidedWorlds().map((x) => x.name),
+        open: { crewed: opens("crewed"), gone: opens("gone"), esc: opens("esc"), plain: opens("plain"), adm: opens("adm") },
+        fork: fk.ok ? { adm: defsOf("adm")?.admin, copy: defsOf("adm-fork")?.admin } : fk.err }; }
     for (const [k, until] of [["ended", now - 1000], ["live", now + 600_000]]) {
       const wc = { access: { join: "listed" }, "roles:u-fen0000000000000000000": { role: "basic", until } };
       const c = { id: "Fen", actorId: "u-fen0000000000000000000", account: "agent:token:fen", surface: "world", ws: { send() {} } };
@@ -754,6 +796,15 @@ if (runs("B7", "B7m", "B14", "B17", "B17u")) { const P = fs.mkdtempSync(path.joi
   ok(clean && o?.door === "listed", "B7 an unloaded world's door leaves out a torn last line (complete JSON, no newline): still listed, not anyone", o?.door ?? r.stderr.toString().slice(-300));
   ok(clean && o?.old?.e?.role === "basic" && o.old.e.name === "Regular" && o.old.e.permissions?.includes("kick") && o.old.dr?.role === "basic" && JSON.stringify(o.old.defs) === '["basic"]',
     "B7m an unloaded world's door reads an old member as the fold does: the grant, the newcomer role and role-defs say basic, with the world's name (Regular) and powers (kick)", o?.old ?? r.stderr.toString().slice(-300));
+  { const c = o?.collided, admin = (x) => x?.rank === 150 && x?.can?.build === true;
+    ok(clean && c?.crewed === "collided" && JSON.stringify(c.why) === '["basic"]' && c.hidden === "unavailable" && c.gone === "collided" && c.plain === "door" && c.adm === "door"
+      && ["crewed", "gone", "esc"].every((n) => /can't open on this server/.test(c.open?.[n] ?? "")) && c.open?.plain === "open" && c.open?.adm === "open",
+      "B7c a collided log isn't served: a stranger is told why (an invite-only one stays unavailable) and World refuses it, a deleted custom basic still counts; a custom crew and a world's own admin load", c ?? r.stderr.toString().slice(-400));
+    ok(clean && c?.esc === "collided", "B7c a custom basic whose line spells @world and role-defs with \\u escapes is still collided (the index parses any line with \\u)", c?.esc);
+    ok(clean && c?.red === "collided", "B7c a redacted role-defs can't be checked, so it counts as collided", c?.red);
+    ok(clean && /can't open on this server/.test(c?.late ?? ""), "B7c a collided world copied in within the listing's 2 s (the directory's mtime put back) is still refused: a listing miss for a directory that exists relists", c?.late);
+    ok(clean && c?.listed?.includes("crewmod"), "B7c a collided world whose moderator log can't be read is still on the index's collided list (the boot notice names it)", c?.listed);
+    ok(clean && admin(c?.fork?.adm) && admin(c?.fork?.copy), "B7c a world's own admin role forks: the copy keeps it, rank 150 with build", c?.fork); }
   ok(clean && o?.sweep?.ended?.length === 1 && /access/.test(o.sweep.ended[0]) && o?.sweep?.live?.length === 0,
     "B14 in a world that can't log a grant's end (expire-roles writes nothing), the sweep still removes whoever's timed grant has passed; a live grant stays", o?.sweep);
   if (caseless) ok(clean && o?.exists?.lower === true && o?.exists?.upper === false, "B17 on a case-insensitive filesystem a world is served in its own case only: keep exists, KEEP does not", o?.exists);

@@ -60,6 +60,12 @@ export const BUILTIN = Object.freeze({
 export const CUSTOM_ID = /^[a-z][a-z0-9-]{0,23}$/;
 /** Never a role id: member and guest say whether someone has an account, not what they may do (AGENTS.md Words). */
 export const RESERVED_IDS = Object.freeze(new Set(["owner", "banned", "member", "guest"]));
+/** A role-defs entry with an integer rank 1–254: a custom role's shape (a built-in's entry never carries another rank). */
+export const customShaped = (d) => isObj(d) && Number.isInteger(d.rank) && d.rank >= 1 && d.rank <= 254;
+/** Ids whose meaning changed under worlds that may have used them for their own role: basic (the bottom rung since 12-06) and guest. */
+export const COLLIDING_IDS = Object.freeze(["basic", "guest"]);   // a new built-in's id joins this list (PROTOCOL §7)
+/** The taken ids a role-defs value defines as the world's own role (custom-shaped), read per op on the raw log: a log holding one is COLLIDED (§7). */
+export const collidingIn = (defs) => (isObj(defs) ? COLLIDING_IDS.filter((id) => Object.hasOwn(defs, id) && customShaped(defs[id])) : []);
 /** A role a `who` may name: a built-in, or an id a world's owner could define (CUSTOM_ID, not a reserved word). Whether
  *  this world defines it is the authority's to say (roleDef). */
 export const isRoleId = (x) => BUILTIN_IDS.includes(x) || (typeof x === "string" && CUSTOM_ID.test(x) && !RESERVED_IDS.has(x));
@@ -173,7 +179,7 @@ export function checkRoleDefs(v, prev, held = () => 0) {
   const ranks = new Map();
   for (const [id, d] of Object.entries(v)) {
     if (id === "owner") return bad("shape", "role-defs can't define owner: the owner holds every permission, always, at rank 255", "leave owner out");
-    // a world that already had a custom basic or guest isn't migrated (no hosted world runs this protocol yet): its next role-defs write is refused here or at the rank check
+    // a log that ever gave basic or guest a custom rank is collided and never served (PROTOCOL §7, server/collided.ts)
     if (RESERVED_IDS.has(id)) return bad("shape", `'${id}' can't name a role: ${[...RESERVED_IDS].join(", ")} are reserved words (guest and member say whether someone has an account)`, "pick another id for the role");
     if (!Object.hasOwn(BUILTIN, id) && !CUSTOM_ID.test(id)) return bad("shape", `'${id}' isn't a role id you can make: a–z first, then a–z, 0–9 and '-', up to 24${renamedRole(null, id)}`);
     if (!isObj(d)) return bad("shape", `role-defs.${id} must be {name, rank, can}`);

@@ -18,7 +18,8 @@ import { summarizeGlb } from "./geometry.ts";
 import { World, type Client, worlds, getWorld, wireSettledPose, wireRights, authorityNow } from "./world.ts";
 import { isWorldSaved } from "./worldlog.ts";
 import { bootNotice, noFoldRefusal, interruptedVisitorText } from "./oldworlds.ts";
-import { warmIndex } from "./worldindex.ts";
+import { collidedVisitorText } from "./collided.ts";
+import { warmIndex, collidedWorlds, lookup } from "./worldindex.ts";
 import { oldFormatRefused, provenWho } from "./upgrade.ts";
 import { detach } from "./detach.ts";
 import { releaseSocket } from "./sockcount.ts";
@@ -173,12 +174,12 @@ try {
   for (const name of readdirSync(WORLDS_DIR)) {
     try {
       if (!WORLD_NAME_RE.test(name) || !isWorldSaved(name)) continue;
-      if (fileIncludes(join(WORLDS_DIR, name, "world.jsonl"), '"script:')) { getWorld(name); woken++; }
+      if (fileIncludes(join(WORLDS_DIR, name, "world.jsonl"), '"script:') && lookup(name).kind !== "collided") { getWorld(name); woken++; }   // the boot notice names it (§7)
     } catch (err) { console.error(`[boot] world ${name} peek failed`, err); }
   }
   if (woken) console.log(`[boot] ${woken} scripted world(s) woken — their scripts run with no one in the world`);
 } catch (err) { console.error("[boot] world sweep failed", err); }
-try { const notice = bootNotice(WORLDS_DIR); if (notice) console.log(notice); } catch (err) { console.error("[boot] old-world notice failed", err); }
+try { const notice = bootNotice(WORLDS_DIR, collidedWorlds()); if (notice) console.log(notice); } catch (err) { console.error("[boot] old-world notice failed", err); }
 try { await warmIndex((n) => worlds.has(n)); } catch (err) { console.error("[boot] access index failed", err); }
 { const bad = backupsDirProblem(WORLDS_DIR); if (bad) console.log(`[boot] ${bad}. Upgrades of old-format worlds refuse until it is moved.`); }
 
@@ -302,6 +303,7 @@ function admitJoin(c: Client, ws: { send(d: string): void; close(code?: number, 
     { const dir = directoryFor(WORLDS_DIR);
       const answer = (t: Told) => {
         if (t.kind === "interrupted") { ws.send(JSON.stringify({ type: "error", error: interruptedVisitorText(wname) })); c.ws.close?.(4005, "interrupted conversion"); }
+        else if (t.kind === "collided") { ws.send(JSON.stringify({ type: "error", error: collidedVisitorText(wname, t.ids) })); c.ws.close?.(4005, "collided world"); }
         else if (t.kind === "old") { ws.send(JSON.stringify({ type: "error", error: t.old.visitor, refused: oldFormatRefused(t.old.kind, t.old.visitor, t.operator, t.owner) })); c.ws.close?.(4005, "old-format world"); }
         else if (t.kind === "unavailable") unavailableHere();
         return null; };
