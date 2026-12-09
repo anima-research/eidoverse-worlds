@@ -370,6 +370,22 @@ try {
     o2.crease[1] < o2.crease[0] * 0.8 && Math.abs(o2.open[1] - o2.open[0]) <= 2, JSON.stringify(o2));
   check("PXO4 an unlit surface (MeshBasic: pictures, text, screens) is never occluded, even standing in the crease", Math.abs(o2.unlit[1] - o2.unlit[0]) <= 1 && o2.unlit[0] > 20, JSON.stringify(o2));
 
+  // PXO8: a still is a second draw inside one animation frame (capture.js): the AO must be drawn from the pose it draws, not
+  // the loop's last (as the scene pass and glow, PXA9). Ambient only; the box moves away within one task: where it stood,
+  // the floor's crease is gone in that same draw
+  const o8 = await js(`const p = globalThis.__pp, a = globalThis.__ao, g = globalThis;
+    a.lights({ amb: true });
+    g.__want.ssao = { ssaoEnabled: true }; await p.settle(a.aoF);
+    const [cx, cy] = a.at(-0.8, 0.05, 0.6), L = (px) => +p.lum(px, cx, cy, 0, 3).toFixed(1);
+    g.__want.ssao = null; const open0 = await p.settle(() => { a.box.position.x = -3.5; return a.plainF(); }); a.box.position.x = -0.8;
+    g.__want.ssao = { ssaoEnabled: true }; await p.settle(a.aoF);
+    await new Promise((r) => requestAnimationFrame(r));
+    const before = await a.aoF(); a.box.position.x = -3.5; const moved = await a.aoF(); a.box.position.x = -0.8;   // one task
+    await a.off(); return { crease: L(before), moved: L(moved), open: L(open0) };`);
+  console.log(`  · ${JSON.stringify(o8)}`);
+  check("PXO8 a second draw in one animation frame (a still) draws the AO of the pose it draws: the box moved away within the frame leaves no crease where it stood",
+    o8.crease < o8.open - 20 && Math.abs(o8.moved - o8.open) <= 3, JSON.stringify(o8));
+
   // PXO5: the viewer's share. 0% (or post effects off) builds nothing; an intensity edit moves a uniform, it builds nothing;
   // PXO6: AO gone, every render-target texture it made is destroyed
   const o5 = await js(`const p = globalThis.__pp, a = globalThis.__ao, post = await import('/lib/render/post.js'), g = globalThis, be = p.renderer.backend;
