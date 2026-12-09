@@ -80,7 +80,7 @@ function pinnedRigs() {
  *  library holds no VRM 0.x). Throws naming every pinned avatar that is missing or broken, with its load error. */
 export function suiteRigs() {
   const pinned = pinnedRigs(), bad = pinned.filter((r) => r.err);
-  if (bad.length) throw new Error(`suiteRigs: pinned avatars that did not load: ${bad.map((r) => `${r.name} (${r.err})`).join('; ')}. EIDOVERSE_DIR must name a checkout of the pinned library; \`bun test/gate/run.ts --library <dir>\` fetches one into <dir>`);
+  if (bad.length) throw new Error(`suiteRigs: these pinned avatars failed to load: ${bad.map((r) => `${r.name} (${r.err})`).join('; ')}. Set EIDOVERSE_DIR to a checkout of the pinned library. To fetch a checkout into a folder, run \`bun test/gate/run.ts --library <dir>\`.`);
   return [...pinned, asVrm0(pinned[0])];
 }
 
