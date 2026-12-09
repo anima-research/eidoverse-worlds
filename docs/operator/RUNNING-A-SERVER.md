@@ -31,8 +31,8 @@ draw on a flat plane at y=0. The anima-research fork's `prod-serving` has that f
 everything upstream added since July; don't start new servers on it.
 
 **Worlds that made their own `basic` or `guest` (upgrading past 2026-12-06).** From 2026-12-06, `basic` is the id of
-the bottom rung and `guest` is a reserved word. A world whose log ever gave either a rank as its own role, even one
-deleted since, is **collided**: its stored role words would now mean something else. A world whose role definitions
+the bottom rung and `guest` is a reserved word. A world is **collided** if its log ever gave either id a rank as
+the world's own role, even if that role was deleted later. Its stored role words would now mean something else. A world whose role definitions
 were redacted is treated the same way, since they can't be checked. The server doesn't serve such a world. It says so
 at boot (`[boot] world "<name>" is NOT being served (PROTOCOL §7)`), and anyone its door would show it to is told why
 when they try to join. Nothing is deleted. Keep the directory as it is; you can ask the Eidoverse maintainers for an
