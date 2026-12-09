@@ -6,7 +6,7 @@
 // Through the real authority (scratch world, test/harness/scratchworld.ts). No server, no browser.
 import { suite } from "../gate/suite.ts";
 import { scratchWorld } from "../harness/scratchworld.ts";
-import { thingIn } from "../../shared/protocol/pieces.js";
+import { thingIn, clickPick } from "../../shared/protocol/pieces.js";
 
 const { check, done } = suite("object-root");
 const W = scratchWorld("objroot");
@@ -28,6 +28,12 @@ console.log("\nthe mark");
 check("the leaf's piece mark is stored on its parent component", c("door-leaf")?.parent?.piece === true, JSON.stringify(c("door-leaf")?.parent));
 check("thingOf: the leaf is part of the door; the door, the cup and the tray are their own things",
   thingIn(st(), "door-leaf") === "door" && thingIn(st(), "door") === "door" && thingIn(st(), "cup") === "cup" && thingIn(st(), "tray") === "tray");
+
+console.log("\nbuild mode's click (pieces.js clickPick, as client/lib/edit/build.js calls it)");
+const pickOn = (hit: string, sel: string | null) => clickPick(hit, sel, (k: string) => thingIn(st(), k));
+check("a first click on the leaf selects the door", pickOn("door-leaf", null) === "door" && pickOn("door-leaf", "tray") === "door");
+check("clicked again, with the door selected, it selects the leaf; and the leaf stays picked", pickOn("door-leaf", "door") === "door-leaf" && pickOn("door-leaf", "door-leaf") === "door-leaf");
+check("control: a click on cargo selects the cargo", pickOn("cup", null) === "cup");
 
 console.log("\nR1: what starts at a piece goes to its thing");
 const used = W.call("use", { id: "door-leaf", action: "open" });

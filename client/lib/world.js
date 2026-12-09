@@ -21,6 +21,7 @@ import { warm, P_GATE } from './render/warmqueue.js';
 import { occupyCorrectionFor } from './player/occupants.js';
 import { applySeatCorrection } from '../../shared/seatcore.js';
 import { isOwner } from '../../shared/protocol/roles.js';
+import { thingOf } from '../../shared/protocol/pieces.js';
 
 /** id -> Object3D. `null` is a reservation held while the GLB downloads, so a duplicate spawn can't make two bodies. */
 export const entities = new Map();
@@ -39,6 +40,8 @@ const out = (k) => dec(k) ?? k;
 export const childrenOf = (id) => replica.childrenOf?.(enc(String(id))).map(out) ?? [];
 export const parentIdOf = (id) => { const p = replica.parentOf?.(enc(String(id))); return p == null ? null : out(p); };
 export const ancestorsOf = (id) => replica.ancestors?.(enc(String(id))).map(out) ?? [];
+/** The thing a hit entity is part of (parent.piece: shared/protocol/pieces.js), ids as the page spells them. */
+export const thingOfId = (id) => thingOf((k) => { const c = bagOf(k); return c ? (c.parent ? { ...c.parent, to: out(c.parent.to) } : null) : undefined; }, String(id));
 /** A host's sockets (a socket is a child entity with a `socket` component): [{id, name, sock}], from the fold's
  *  children index. The one reader every client surface shares. */
 export const socketsOn = (host) => socketsUnder(String(host), childrenOf, bagOf);

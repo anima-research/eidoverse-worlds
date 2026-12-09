@@ -18,6 +18,15 @@ export function initUsePrompt(h) { hooks = h; }
 
 const isBag = (v) => v != null && typeof v === 'object' && !Array.isArray(v);
 const _v = new THREE.Vector3(), _d = new THREE.Vector3();
+const _b = new THREE.Box3(), _pb = new THREE.Box3();
+// R2: a thing with pieces (parent.piece) is reached at the nearest point of its origin and its pieces' boxes; one with
+// none at its origin, as before
+function reachPoint(obj, me, at) {
+  _b.makeEmpty();
+  for (const c of obj.children) { const cid = c.userData?.entityId; if (cid && bagOf(cid)?.parent?.piece === true) _b.union(_pb.setFromObject(c)); }
+  if (_b.isEmpty()) return at;
+  return _b.expandByPoint(at).clampPoint(me, at);
+}
 /** What E would use now: {id, action, verb, barred?} or null. */
 export function usable() {
   if (!hooks || hooks.editing?.() || hooks.busy?.() || xrActive()) return null;
@@ -28,7 +37,7 @@ export function usable() {
   for (const [id, bag] of bags()) {
     const rx = bag.reactions; if ((!isBag(rx) || !Object.keys(rx).length) && !isBag(bag.openable)) continue;
     const obj = entities.get(id); if (!obj?.getWorldPosition || outOfMyView(obj)) continue;
-    obj.getWorldPosition(_v);
+    obj.getWorldPosition(_v); reachPoint(obj, me, _v);
     const dx = _v.x - me.x, dz = _v.z - me.z, d = Math.hypot(dx, dz);
     if (d > USE_REACH || Math.abs(_v.y - me.y) > 2.5) continue;
     const facing = d > 1e-3 ? (dx * fx + dz * fz) / (d * (Math.hypot(fx, fz) || 1)) : 1;

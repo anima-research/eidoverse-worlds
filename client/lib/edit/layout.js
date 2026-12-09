@@ -26,7 +26,7 @@ const save = () => { try { localStorage.setItem(LS, JSON.stringify(L)); } catch 
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 
 const TOOLS = [
-  { id: 'select', icon: 'mousePointer2', key: 'Q', title: 'select (Q) — click picks, a drag never moves' },
+  { id: 'select', icon: 'mousePointer2', key: 'Q', title: 'select (Q) — click picks a whole thing, click it again for the part under the pointer; a drag never moves' },
   { id: 'move', icon: 'move', key: 'G', title: 'move (G) — drag moves; Shift+drag raises · G again or right-click: world / object axes' },
   { id: 'rotate', icon: 'rotateCw', key: 'E', title: 'rotate (E) — drag turns about up · E again or right-click: world / object axes' },
   { id: 'scale', icon: 'scale3d', key: 'R', title: 'scale (R) — drag sizes; the handles stretch one axis' },

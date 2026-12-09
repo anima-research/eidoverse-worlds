@@ -12,6 +12,13 @@ export function thingOf(parentOf, id) {
   }
   return at;
 }
+/** Build mode's click on `hit` with `selected` the current pick: the thing first, then (clicked again) the piece under the
+ *  pointer, as Unity's scene view picks a selection base ("First click selects the base / Second click selects the
+ *  topmost", SceneViewPicking.cs). Alt can't be the modifier here: Alt+drag orbits the edit camera. */
+export function clickPick(hit, selected, thingOfHit) {
+  const t = thingOfHit(hit);
+  return t !== hit && selected !== t && selected !== hit ? t : hit;
+}
 /** thingOf on the authority's fold state ({entities: {id: {c}}}). */
 export const thingIn = (st, id) => thingOf((k) => { const e = st?.entities?.[k]; return e ? e.c.parent ?? null : undefined; }, id);
 /** thingOf on a view's entities ({id: {parent?}}): the client's and agents' records. */

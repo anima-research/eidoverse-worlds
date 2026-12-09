@@ -120,6 +120,9 @@ const seat = new THREE.Mesh(new THREE.BoxGeometry(0.6, 0.1, 0.4)); seat.position
 world.entities.set('swing-seat', seat); world.bags['swing-seat'] = { parent: { to: 'swing', piece: true } };
 scene.updateMatrixWorld(true);
 check('the E prompt offers the high swing whose seat hangs within reach', UPm.usable()?.id === 'swing', JSON.stringify(UPm.usable()));
+world.bags['swing-seat'] = { parent: { to: 'swing' } };
+check('control: the same seat as cargo (no mark) doesn\'t bring the swing into reach, as before pieces', UPm.usable() === null, JSON.stringify(UPm.usable()));
+world.bags['swing-seat'] = { parent: { to: 'swing', piece: true } };
 swing.remove(seat); scene.updateMatrixWorld(true);
 check('control: the same swing with no seat below is out of reach', UPm.usable() === null, JSON.stringify(UPm.usable()));
 
