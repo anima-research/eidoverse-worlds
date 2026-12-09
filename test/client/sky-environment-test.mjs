@@ -299,6 +299,17 @@ try {
     check('EV21 the environment\'s ambient occlusion reaches post.js as it is applied (radius 0.5, the rest Godot\'s), a preview stands in, ending it puts the logged one back, and no environment is none',
       a?.enabled === true && a.radius === 0.5 && a.intensity === 2 && a.power === 1.5 && b?.intensity === 4 && b.radius === 1 && c?.radius === 0.5 && d?.enabled === false, { a, b, c, d });
   }
+  // screen-space indirect light (Godot's ssil_*): handed to post.js beside the AO
+  {
+    let P = null; try { P = await import('../../client/lib/render/post.js'); } catch (e) { check('post.js loads', false, e?.message ?? String(e)); }
+    const g = () => { const d = P?.postDebug?.()?.ssil; return d && { enabled: d.enabled, radius: d.radius, intensity: d.intensity, normalRejection: d.normalRejection }; };
+    sky.applyEnvironment({ ssilEnabled: true, ssilRadius: 2 }); const a = g();
+    sky.previewEnvironment({ ssilEnabled: true, ssilIntensity: 3 }); const b = g();
+    sky.previewEnvironment(null); const c = g();
+    sky.applyEnvironment(null); const d = g();
+    check('EV22 the environment\'s indirect light reaches post.js as it is applied (radius 2, the rest Godot\'s), a preview stands in, ending it puts the logged one back, and no environment is none',
+      a?.enabled === true && a.radius === 2 && a.intensity === 1 && a.normalRejection === 1 && b?.intensity === 3 && b.radius === 5 && c?.radius === 2 && d?.enabled === false, { a, b, c, d });
+  }
   // the viewer's brightness trim (settings view.brightness, stops): × the exposure, live; theirs, never the world's
   {
     const { settings: S0 } = await import('../../client/lib/settings.js');

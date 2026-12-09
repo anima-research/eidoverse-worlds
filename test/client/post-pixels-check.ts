@@ -62,9 +62,9 @@ try {
     // __setB(intensity): 0 = no glow; else the environment's glowEnabled at that intensity, in __want.mode (additive unless a row says screen)
     const post = await import('/lib/render/post.js'); g.__want = { bloom: 0, mode: 'additive', exposure: 1, pr: renderer.getPixelRatio() };
     // __want.ae: the environment's autoExposure* fields (null: none), held beside the glow
-    const env = () => ({ ...(g.__want.bloom > 0 ? { glowEnabled: true, glowIntensity: g.__want.bloom, glowBlendMode: g.__want.mode } : {}), ...(g.__want.ae ?? {}), ...(g.__want.ssao ?? {}) });
+    const env = () => ({ ...(g.__want.bloom > 0 ? { glowEnabled: true, glowIntensity: g.__want.bloom, glowBlendMode: g.__want.mode } : {}), ...(g.__want.ae ?? {}), ...(g.__want.ssao ?? {}), ...(g.__want.ssil ?? {}) });
     g.__setB = (v) => { g.__want.bloom = v; post.setGlow(env()); };
-    const hold = () => { post.setGlow(env()); post.setAutoExposure?.(env()); post.setSsao?.(env()); holdE(); };
+    const hold = () => { post.setGlow(env()); post.setAutoExposure?.(env()); post.setSsao?.(env()); post.setSsil?.(env()); holdE(); };
     const postFrame = async () => { hold(); const d = post.postPass(renderer, S, cam); if (d) d(); else renderer.render(S, cam); return grab(); };
     // frames until two in a row read the same (a WebGL program links in parallel and pops in a frame late, syncgate.js)
     const settle = async (f) => { let prev = null; for (let i = 0; i < 90; i++) { await new Promise((r) => requestAnimationFrame(r)); const px = await f(); if (prev && px.every((v, j) => v === prev[j])) return px; prev = px; } return null; };
@@ -325,6 +325,9 @@ try {
     const box = new T.Mesh(new T.BoxGeometry(1, 1, 1), mat); box.position.set(-0.8, 0.5, 0); S.add(box);
     const panel = new T.Mesh(new T.PlaneGeometry(0.5, 0.5), new T.MeshBasicNodeMaterial({ color: new T.Color().setRGB(0.5, 0.5, 0.5, T.LinearSRGBColorSpace) }));
     panel.position.set(0.05, 0.25, 0.3); S.add(panel);   // unlit, standing on the floor beside the box's corner
+    // an unlit box (a picture's frame, a screen) on its own, to the right: it is not lit, but it still occludes
+    const ubox = new T.Mesh(new T.BoxGeometry(0.6, 0.6, 0.6), new T.MeshBasicNodeMaterial({ color: new T.Color().setRGB(0.4, 0.4, 0.4, T.LinearSRGBColorSpace) }));
+    ubox.position.set(1.7, 0.3, 0); S.add(ubox);
     const amb = new T.AmbientLight(0xffffff, 1.5), sun = new T.DirectionalLight(0xffffff, 2.5); sun.position.set(3, 5, 2);
     const lights = (o) => { for (const [l, on] of [[amb, o.amb], [sun, o.sun]]) { if (on && !l.parent) S.add(l); if (!on && l.parent) S.remove(l); } S.environment = o.env ? envRT.texture : null; };
     const plainF = () => { p.hold(); r.setRenderTarget(null); r.render(S, cam); return p.grab(); };
@@ -360,14 +363,16 @@ try {
   const o2 = await js(`const p = globalThis.__pp, a = globalThis.__ao;
     a.lights({ sun: true }); const [s0, s1] = await a.pair({});
     a.lights({ amb: true }); const [m0, m1] = await a.pair({});
-    const [cx, cy] = a.at(-0.8, 0.05, 0.6), [fx, fy] = a.at(1.8, 0, 1.4), [ux, uy] = a.at(0.05, 0.3, 0.3);
+    const [cx, cy] = a.at(-0.8, 0.05, 0.6), [fx, fy] = a.at(-2.4, 0, 1.6), [ux, uy] = a.at(0.05, 0.3, 0.3), [bx, by] = a.at(1.7, 0.02, 0.36);
     const L = (px, x, y) => +p.lum(px, x, y, 0, 3).toFixed(1);
-    const out = { sunDiff: p.diff(s0, s1), crease: [L(m0, cx, cy), L(m1, cx, cy)], open: [L(m0, fx, fy), L(m1, fx, fy)], unlit: [L(m0, ux, uy), L(m1, ux, uy)] };
+    const out = { sunDiff: p.diff(s0, s1), crease: [L(m0, cx, cy), L(m1, cx, cy)], open: [L(m0, fx, fy), L(m1, fx, fy)], unlit: [L(m0, ux, uy), L(m1, ux, uy)], byUnlit: [L(m0, bx, by), L(m1, bx, by)] };
     await a.off(); return out;`);
   console.log(`  · ${JSON.stringify(o2)}`);
   check("PXO2 direct light is never occluded: lit by the sun alone, the frame with AO is the plain frame (every channel within 1 of 255)", o2.sunDiff.max <= 1, JSON.stringify(o2));
   check("PXO3 the ambient light is: lit by it alone, the floor where the box stands darkens by a fifth or more, and open floor far from anything stays within 2",
     o2.crease[1] < o2.crease[0] * 0.8 && Math.abs(o2.open[1] - o2.open[0]) <= 2, JSON.stringify(o2));
+  check("PXO9 an unlit object still occludes (it is in the pre-pass): the floor at the foot of an unlit box darkens by a twentieth or more (green 12-08: 9.7%; not drawn in the pre-pass: 0)",
+    o2.byUnlit[1] < o2.byUnlit[0] * 0.95, JSON.stringify(o2.byUnlit));
   check("PXO4 an unlit surface (MeshBasic: pictures, text, screens) is never occluded, even standing in the crease", Math.abs(o2.unlit[1] - o2.unlit[0]) <= 1 && o2.unlit[0] > 20, JSON.stringify(o2));
 
   // PXO8: a still is a second draw inside one animation frame (capture.js): the AO must be drawn from the pose it draws, not
@@ -430,6 +435,53 @@ try {
   console.log(`  · ${JSON.stringify(o7)}`);
   check("PXO7 AO and glow on and off, three rounds (six pipelines with AO): the scene's lit draws under AO are built in ONE context for the page, not one per pipeline", o7.ids.length === 1, JSON.stringify(o7));
   check("PXO7 …and no new material builds after the first round (three's node builder cache holds still)", o7.sizes[0] > 0 && o7.sizes[1] === o7.sizes[0] && o7.sizes[2] === o7.sizes[0], JSON.stringify(o7));
+
+  // SCREEN-SPACE INDIRECT LIGHT (Godot's ssil_*, render/ssil.js). A grey floor (albedo 0.5) in front of a tall unlit wall of
+  // radiance L = 1 (the only light: what is on screen is the wall), seen from behind and above. A floor point near the wall's
+  // foot sees it fill half its hemisphere, so one bounce gives it irradiance π L / 2 and radiance albedo × L / 2 = 0.25: the
+  // plain path draws that exactly with an ambient light of π × 0.5 × L... and no wall (three's indirect diffuse is
+  // irradiance × albedo / π). An unlit panel on the floor must get none.
+  const ilSetup = await js(`const p = globalThis.__pp, post = await import('/lib/render/post.js'), T = p.THREE, r = p.renderer, g = globalThis;
+    const { settings } = await import('/lib/settings.js'); try { settings.set('post.ssil', 100); } catch { /* before SSIL: no row */ }
+    const S = new T.Scene(); S.background = new T.Color(0, 0, 0);
+    const cam = new T.PerspectiveCamera(50, p.W / p.H, 0.1, 100); cam.position.set(0, 1.6, 3.5); cam.lookAt(0, 0.6, -0.5); cam.updateMatrixWorld(true);
+    const floor = new T.Mesh(new T.PlaneGeometry(30, 30).rotateX(-Math.PI / 2), new T.MeshStandardNodeMaterial({ color: new T.Color().setRGB(0.5, 0.5, 0.5, T.LinearSRGBColorSpace), roughness: 1, metalness: 0 }));
+    S.add(floor);
+    const wall = new T.Mesh(new T.PlaneGeometry(30, 12), new T.MeshBasicNodeMaterial({ color: new T.Color().setRGB(1, 1, 1, T.LinearSRGBColorSpace) }));
+    wall.position.set(0, 6, -1); S.add(wall);
+    const panel = new T.Mesh(new T.PlaneGeometry(0.4, 0.4).rotateX(-Math.PI / 2), new T.MeshBasicNodeMaterial({ color: new T.Color().setRGB(0.05, 0.05, 0.05, T.LinearSRGBColorSpace) }));
+    panel.position.set(1.2, 0.01, -0.7); S.add(panel);
+    const amb = new T.AmbientLight(0xffffff, Math.PI * 0.5);
+    // no tone curve for these frames (the sky re-applies the world's ~1 Hz, so each frame sets it): the picture is linear
+    // light through the sRGB transfer, so a row can compare radiances
+    const tm0 = r.toneMapping, lin = () => { r.toneMapping = T.NoToneMapping; };
+    const plainF = () => { p.hold(); lin(); r.setRenderTarget(null); r.render(S, cam); return p.grab(); };
+    const ilF = async () => { p.hold(); lin(); const d = post.postPass(r, S, cam); if (d) d(); else r.render(S, cam); return p.grab(); };
+    const at = (x, y, z) => { const v = new T.Vector3(x, y, z).project(cam); return [(v.x + 1) / 2 * p.W, (1 - v.y) / 2 * p.H]; };
+    await r.compileAsync(S, cam);
+    g.__il = { S, cam, wall, panel, amb, plainF, ilF, at, restore: () => { r.toneMapping = tm0; } };
+    return { ok: true };`);
+  console.log(`  · ${JSON.stringify(ilSetup)}`);
+  const il = await js(`const p = globalThis.__pp, a = globalThis.__il, post = await import('/lib/render/post.js'), g = globalThis;
+    const L = (px, x, y, z) => +p.lum(px, ...a.at(x, y, z), 0, 2).toFixed(1);
+    const toLin = (v) => +(((v / 255 + 0.055) / 1.055) ** 2.4).toFixed(4);   // display luma back to linear (sRGB transfer, no curve)
+    const pts = [[-1.2, 0, -0.75], [0, 0, -0.75], [-1.2, 0, 0.5]];
+    g.__want.ssil = null; const plain = await p.settle(a.plainF);
+    g.__want.ssil = { ssilEnabled: true, ssilRadius: 16 }; const on = await p.settle(a.ilF); const d = post.postDebug();
+    // the reference: the same floor under the analytic irradiance π L / 2, no wall
+    g.__want.ssil = null; a.S.remove(a.wall); a.S.add(a.amb); const ref = await p.settle(a.plainF); a.S.remove(a.amb); a.S.add(a.wall);
+    let darker = 0; for (let i = 0; i < plain.length; i += 4) for (let c = 0; c < 3; c++) if (on[i + c] < plain[i + c] - 1) darker++;
+    const out = { passes: d.passes, failed: d.failed, near: pts.slice(0, 2).map((q) => [L(plain, ...q), L(on, ...q), L(ref, ...q)]), far: [L(plain, ...pts[2]), L(on, ...pts[2])],
+      panel: [L(plain, 1.2, 0.01, -0.7), L(on, 1.2, 0.01, -0.7)], darker };
+    out.nearLin = out.near.map((n) => n.map(toLin));
+    await a.ilF(); a.restore(); return out;`);
+  console.log(`  · ${JSON.stringify(il)}`);
+  check("PXI1 bounce light only adds: with SSIL on, no pixel of any channel is darker than the plain frame's, and the floor at the lit wall's foot is lit by it (black plain)",
+    il.passes === "ssil" && il.darker === 0 && il.near.every((n: number[]) => n[0] < 3 && n[1] > 20), JSON.stringify(il));
+  check("PXI2 one bounce, physically: the floor at the foot of a wall of radiance 1 is as bright as the same floor under the analytic irradiance π/2 (half its hemisphere at 1), within a quarter, in linear light (no curve)",
+    il.nearLin.every((n: number[]) => n[2] > 0.1 && Math.abs(n[1] - n[2]) <= 0.25 * n[2]), JSON.stringify({ display: il.near, linear: il.nearLin }));
+  check("PXI1 …and falls off away from the wall (1.25 m out, dimmer than at its foot)", il.far[1] < il.near[0][1], JSON.stringify(il));
+  check("PXI3 an unlit surface receives no bounce (Godot's SSIL is ambient light): the dark panel on the lit floor stays as it is", Math.abs(il.panel[1] - il.panel[0]) <= 1, JSON.stringify(il.panel));
 
   const real = errors.filter((e) => !/popErrorScope|sky finish/.test(e));
   check("PX5 no page errors", real.length === 0, JSON.stringify(real.slice(0, 4)));

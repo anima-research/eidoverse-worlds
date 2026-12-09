@@ -340,8 +340,8 @@ await tryRow('EN', async () => {
   const live = ['tonemapMode', 'tonemapExposure', 'fogDensity', 'ambientLightColor', 'ambientLightEnergy', 'ambientLightSkyContribution',
     'glowEnabled', 'glowIntensity', 'glowStrength', 'glowBloom', 'glowBlendMode', 'glowHdrThreshold', 'glowHdrScale', 'glowHdrLuminanceCap',
     'autoExposureEnabled', 'autoExposureScale', 'autoExposureSpeed', 'autoExposureMinLuma', 'autoExposureMaxLuma',
-    'ssaoEnabled', 'ssaoRadius', 'ssaoIntensity', 'ssaoPower'];
-  check('EN1 environment is on @world, its twenty-three live fields Godot\'s names camelCased, no defaults (absent = as before, so nothing is written into a stored value), each absence said',
+    'ssaoEnabled', 'ssaoRadius', 'ssaoIntensity', 'ssaoPower', 'ssilEnabled', 'ssilRadius', 'ssilIntensity', 'ssilNormalRejection'];
+  check('EN1 environment is on @world, its twenty-seven live fields Godot\'s names camelCased, no defaults (absent = as before, so nothing is written into a stored value), each absence said',
     K?.on === 'world' && keys(K.fields) === keys(Object.fromEntries(live.map((k) => [k, 1]))) && !K.defaults && live.every((k) => !!K.absentMeans?.[k] && !!K.docs?.[k]), [K?.on, K && Object.keys(K.fields), K?.defaults]);
   check('EN1 …the slots the tone curve\'s white and Godot\'s other SSAO dials will use are reserved names (refused until a reader lands); tonemapMode and ssaoIntensity are no longer reserved',
     ['tonemapWhite', 'ssaoDetail', 'ssaoHorizon', 'ssaoSharpness', 'ssaoLightAffect', 'ssaoAoChannelAffect'].every((k) => K.reservedFields?.includes(k)) && !K.reservedFields?.includes('tonemapMode') && !K.reservedFields?.includes('ssaoIntensity'), K.reservedFields);
@@ -423,6 +423,19 @@ await tryRow('EN', async () => {
   check('EN10 …its docs pin the behaviour: only the ambient light, never direct light, unlit and see-through surfaces left alone, three\'s GTAO under Godot\'s mapping, a client may skip it',
     ['ambient light is occluded', 'never the sun', 'unlit', 'GTAO', 'skip'].every((w) => (K.docs?.ssaoEnabled ?? '').includes(w)), K.docs?.ssaoEnabled);
   check('EN10 …the client reads it beside the glow (sky.js applyWorldEnvironment hands the environment to render/post.js setSsao)', /setSsao\(e\)/.test(read('client/lib/sky/sky.js')), '');
+  // screen-space indirect light (Godot 4's ssil_*): four live fields, ssilSharpness reserved
+  const Wil = scratchWorld('w2r-environment-ssil'); const ei = () => Wil.state().entities['@world'].c.environment;
+  const IV = { ssilEnabled: true, ssilRadius: 3, ssilIntensity: 1.5, ssilNormalRejection: 0.5 };
+  const i1 = Wil.call('set', { id: '@world', component: 'environment', value: IV });
+  const ibad = ([['enabled a string', { ssilEnabled: 'yes' }, 'shape'], ['radius 0', { ssilRadius: 0 }, 'bounds'], ['intensity above 16', { ssilIntensity: 17 }, 'bounds'],
+    ['normal rejection above 1', { ssilNormalRejection: 1.5 }, 'bounds'], ['the reserved sharpness', { ssilSharpness: 0.5 }, 'reserved']] as const)
+    .map(([what, v, want]) => { const r = Wil.call('set', { id: '@world', component: 'environment', value: v, merge: true }); return { what, want, got: code(r) }; });
+  const IABS = { ssilEnabled: /^false/, ssilRadius: /^5 m\b/, ssilIntensity: /^1\b/, ssilNormalRejection: /^1\b/ } as Record<string, RegExp>;
+  check('EN11 indirect light: the four fields stored as sent (Godot\'s names and ranges: radius 0.01..16 m, intensity 0..16, normal rejection 0..1); bad values and ssilSharpness refused; absent says Godot\'s default for each',
+    i1.ok && same(ei(), IV) && ibad.every((b) => b.got === b.want) && Object.entries(IABS).every(([k, re]) => re.test(K.absentMeans?.[k] ?? '')) && K.fields.ssilEnabled === 'bool',
+    { i1: i1.refused, stored: ei(), bad: ibad.filter((b) => b.got !== b.want), absent: Object.fromEntries(Object.keys(IABS).map((k) => [k, K.absentMeans?.[k]])) });
+  check('EN11 …its docs pin the behaviour: only what the view holds bounces, never onto unlit surfaces, three\'s SSGI, a client may skip it; the client reads it (sky.js setSsil)',
+    ['what the view holds', 'never to unlit', 'SSGI', 'skip'].every((w) => (K.docs?.ssilEnabled ?? '').includes(w)) && /setSsil\(e\)/.test(read('client/lib/sky/sky.js')), K.docs?.ssilEnabled);
   check('EN9 …the client reads it beside the exposure (sky.js applyWorldEnvironment hands the environment to render/post.js setAutoExposure)', /setAutoExposure\(e\)/.test(read('client/lib/sky/sky.js')), '');
   check('EN7 …the client reads it beside the exposure (sky.js applyWorldEnvironment sets the curve through render/tonemap.js)', /setTonemap\(renderer, e\.tonemapMode\)/.test(read('client/lib/sky/sky.js')), '');
 });

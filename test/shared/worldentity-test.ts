@@ -235,6 +235,13 @@ console.log('\n3. the cards: their fields commit as door requests and read back 
       && of('ssaoRadius')?.min === 0.01 && of('ssaoIntensity')?.max === 16
       && e1o.one.ok && e1o.ops.length === 1 && st().environment?.ssaoEnabled === true && st().environment?.ssaoRadius === 0.5 && st().environment?.ssaoPower === 2 && readBack('environment.ssaoEnabled') === true,
     JSON.stringify({ f: ['ssaoEnabled', 'ssaoRadius', 'ssaoIntensity'].map(of), errs: e1o.errors, env: st().environment }));
+  // indirect light: a check (ssilEnabled, absent off), Godot's numbers shown when absent; one merge
+  const si = worldSchema(st(), { now: now() }), ilf = (k: string) => fieldAt(si, `environment.${k}`);
+  const e1i = edit({ 'environment.ssilEnabled': true, 'environment.ssilRadius': 2 });
+  check('environment indirect light rows: ssilEnabled a check (off when absent), radius 5 / intensity 1 / normal rejection 1 shown when absent, the registry\'s limits; an edit is one merge, read back',
+    ilf('ssilEnabled')?.t === 'check' && ilf('ssilEnabled')?.value === false && ilf('ssilRadius')?.value === 5 && ilf('ssilIntensity')?.value === 1 && ilf('ssilNormalRejection')?.value === 1
+      && ilf('ssilNormalRejection')?.max === 1 && e1i.one.ok && e1i.ops.length === 1 && st().environment?.ssilEnabled === true && st().environment?.ssilRadius === 2 && readBack('environment.ssilEnabled') === true,
+    JSON.stringify({ f: ['ssilEnabled', 'ssilRadius', 'ssilNormalRejection'].map(ilf), errs: e1i.errors, env: st().environment }));
   const e2 = edit({ 'terrain.amplitude': '*=2', 'terrain.color': '#112233', 'grass.density': 1.4, 'weather.state': 'rain' });
   check('ground, grass and weather edits: one set terrain, one set grass, one weather request', canon(e2.ops.map((o: any) => o.verb === 'set' ? `set ${o.args.component}` : o.verb).sort()) === canon(['set grass', 'set terrain', 'weather']), JSON.stringify(e2.ops));
   check('…and the door takes the edit as ONE request (one act, one undo)', e2.one.ok, JSON.stringify(e2.one.refused));

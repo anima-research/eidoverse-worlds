@@ -306,10 +306,13 @@ console.log('AMBIENT OCCLUSION — Godot\'s ssao_*: a pass drawn before the scen
   ssao({ ssaoEnabled: true }); const made = pipelinesMade; let d = frame(); const p = live();
   check('AO2 ssaoEnabled: a pipeline with passes "ao", and the AO\'s own pipeline made beside the main one', dbg().passes === 'ao' && pipelinesMade === made + 2 && !!p?.ao, { passes: dbg().passes, made: pipelinesMade - made });
   check('AO2 …absent fields are Godot\'s defaults: radius 1 m, intensity 2, power 1.5', near(p?.ao?.u.radius.value, 1) && near(p?.ao?.u.intensity.value, 2) && near(p?.ao?.u.power.value, 1.5), p?.ao && { r: p.ao.u.radius.value, i: p.ao.u.intensity.value, pw: p.ao.u.power.value });
+  { const A = await import(lib('render/ao.js')), src = (await import('node:fs')).readFileSync(lib('render/ao.js'), 'utf8');
+    check('AO2c GTAO\'s obscurance is halved before Godot\'s mapping (GTAO_TO_GODOT 0.5: Godot\'s numbers give about Godot\'s look; an inferred calibration, so a change to it must be deliberate)',
+      A.GTAO_TO_GODOT === 0.5 && /float\(1\)\.sub\(smooth\.r\)\.mul\(GTAO_TO_GODOT\)/.test(src), A.GTAO_TO_GODOT); }
   const quads = d.filter((x) => x.sc?.isQuadMesh);
   check('AO3 each frame the AO is drawn first, into its own target, then the main pipeline into the canvas (never nested inside the scene pass)',
-    quads.length === 2 && quads[0].target === p?.ao?.target && quads[1].target === null && d.indexOf(quads[0]) < d.indexOf(quads[1]), d.map((x) => [x.sc?.name, x.target === null ? 'canvas' : x.target === p?.ao?.target ? 'ao' : '?']));
-  check('AO3 …the AO\'s pipeline writes a value, not a picture: no tone curve or output colour space', p?.ao?.pipe?.outputColorTransform === false, p?.ao?.pipe?.outputColorTransform);
+    quads.length === 2 && quads[0].target === p?.pre?.target && quads[1].target === null && d.indexOf(quads[0]) < d.indexOf(quads[1]), d.map((x) => [x.sc?.name, x.target === null ? 'canvas' : x.target === p?.pre?.target ? 'pre-pass' : '?']));
+  check('AO3 …the AO\'s pipeline writes a value, not a picture: no tone curve or output colour space', p?.pre?.pipe?.outputColorTransform === false, p?.pre?.pipe?.outputColorTransform);
   ssao({ ssaoEnabled: true, ssaoRadius: 99, ssaoIntensity: -3, ssaoPower: 0 }); frame();
   check('AO4 out of range is held to the registry\'s ranges (radius ≤ 16, power ≥ 0.01); a negative intensity is 0, which asks for none', dbg().passes === '' && near(dbg().ssao.radius, 16) && near(dbg().ssao.power, 0.01), dbg().ssao);
   ssao({ ssaoEnabled: true, ssaoRadius: 0.5, ssaoIntensity: 3, ssaoPower: 2 }); const m2 = pipelinesMade; frame(); const q = live();
@@ -327,6 +330,35 @@ console.log('AMBIENT OCCLUSION — Godot\'s ssao_*: a pass drawn before the scen
   glow(ON); frame();
   check('AO8 with glow too: one pipeline with passes "ao+glow"', dbg().passes === 'ao+glow', dbg().passes);
   ssao(null); glow(null); frame();
+}
+
+console.log('INDIRECT LIGHT — Godot\'s ssil_*: the same pre-pass, the bounce added before exposure');
+{
+  const ssil = (e) => { try { post.setSsil(e); } catch (err) { return err; } };
+  const ssao = (e) => { try { post.setSsao(e); } catch (err) { return err; } };
+  for (const e of [null, {}, { ssilIntensity: 2 }, { ssilEnabled: 1 }, { ssilEnabled: true, ssilIntensity: 0 }]) {
+    ssil({ ssilEnabled: true }); ssil(e); const made = pipelinesMade, d = frame();
+    check(`IL1 ${JSON.stringify(e)} asks for no indirect light: plain, nothing built`, plain(d) && pipelinesMade === made, { d: show(d), dbg: dbg() });
+  }
+  const row = (await import(lib('settings.js'))).SETTINGS['post.ssil'];
+  check('IL1b the viewer\'s row: bounce light on at high and ultra, off below (the costliest screen effect)', row?.tiers?.low === 0 && row?.tiers?.medium === 0 && row?.tiers?.high === 100 && row?.tiers?.ultra === 100, row?.tiers);
+  viewer('post.ssil', 100);
+  ssil({ ssilEnabled: true }); const made = pipelinesMade; let d = frame(); const p = live();
+  check('IL2 ssilEnabled: passes "ssil", the pre-pass\'s pipeline beside the main one, drawn first into its own target', dbg().passes === 'ssil' && pipelinesMade === made + 2 && !!p?.pre && !p?.ao && !!p?.ssil
+    && d.filter((x) => x.sc?.isQuadMesh)[0]?.target === p?.pre?.target, { passes: dbg().passes, made: pipelinesMade - made });
+  check('IL2 …absent fields are Godot\'s defaults: radius 5 m, intensity 1, normal rejection 1 (no light from a face turned away)', near(p?.ssil?.gi?.radius?.value, 5) && near(p?.ssil?.u?.intensity?.value, 1) && near(p?.ssil?.gi?.backfaceLighting?.value, 0),
+    p?.ssil && [p.ssil.gi.radius.value, p.ssil.u.intensity.value, p.ssil.gi.backfaceLighting.value]);
+  check('IL2 …the scene pass also writes albedo (its MRT holds output and diffuseColor); the radius is in metres (not screen space); no temporal filter (we draw no TAA)',
+    !!p?.scenePass?.getMRT?.()?.has?.('diffuseColor') && p?.ssil?.gi?.useScreenSpaceSampling?.value === false && p?.ssil?.gi?.useTemporalFiltering === false, p?.scenePass?.getMRT?.() && Object.keys(p.scenePass.getMRT().outputNodes ?? {}));
+  ssil({ ssilEnabled: true, ssilRadius: 2, ssilIntensity: 3, ssilNormalRejection: 0.25 }); const m2 = pipelinesMade; frame();
+  check('IL3 an edit moves uniforms and builds nothing', pipelinesMade === m2 && near(p?.ssil?.gi?.radius?.value, 2) && near(p?.ssil?.u?.intensity?.value, 3) && near(p?.ssil?.gi?.backfaceLighting?.value, 0.75), { made: pipelinesMade - m2 });
+  viewer('post.ssil', 50); frame();
+  check('IL4 the viewer\'s share multiplies the intensity (50% of 3)', near(live()?.ssil?.u?.intensity?.value, 1.5), live()?.ssil?.u?.intensity?.value);
+  viewer('post.ssil', 0); d = frame();
+  check('IL4 …0% draws plain and keeps nothing', plain(d) && !live() && /indirect light at 0%/.test(String(dbg().why)), { d: show(d), why: dbg().why });
+  viewer('post.ssil', 100); ssao({ ssaoEnabled: true }); frame();
+  check('IL5 with AO too: one pre-pass for both ("ao+ssil")', dbg().passes === 'ao+ssil' && !!live()?.pre && !!live()?.ao && !!live()?.ssil, dbg().passes);
+  ssao(null); ssil(null); viewer('post.ssil', null); frame();
 }
 
 console.log('BATCHING, GPU LOST');
