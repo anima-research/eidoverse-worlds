@@ -85,7 +85,8 @@ try {
   await enter(1);
   const e1 = await q();
   console.log(`  · after entry 1: ${JSON.stringify(e1)}`);
-  check('entry stages every XR frame', e1.staged >= 3, `staged=${e1.staged}`);
+  const unstaged1 = e1.ids.filter((id, i) => e1.onDesktop[i] !== false);
+  check('entry stages every XR frame (its element off the desktop)', e1.staged >= 3 && unstaged1.length === 0, `staged=${e1.staged}, left on the desktop ${JSON.stringify(unstaged1)}`);
   check('LAZY: no quad is built at entry (they start hidden)', e1.built === 0 && e1.builds === 0, `built=${e1.built} builds=${e1.builds}`);
   // ── one quad by id: the Debug pane, opened directly (domQuadShow, not the ring) while every quad is hidden, builds
   // only itself; and in VR it keeps its numbers live (owner 09-27 20:42: 'the perf numbers are locked and never change'.
