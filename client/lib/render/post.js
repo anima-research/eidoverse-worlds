@@ -125,6 +125,10 @@ function build(renderer, scene, camera, key) {
   const pipe = new THREE.RenderPipeline(renderer);
   const scenePass = pass(scene, camera);
   scenePass.renderTarget.isWorldPass = true;   // the world's own pass for syncgate: a WebGL link met here defers a frame
+  // every draw renews the passes: three runs FRAME nodes once per ANIMATION frame, and a still is a second draw inside one
+  // (capture.js renders from a socket message, outside the loop), which composited the loop's last scene pass from the last
+  // pose (glow since 41b8b9d77). RENDER: once per render of the output quad, i.e. once per draw (post-pixels PXA9)
+  scenePass.updateBeforeType = THREE.NodeUpdateType.RENDER;
   const color = scenePass.getTextureNode('output');
   const u = { exp: uniform(1), strength: uniform(1), bloom: uniform(0), cap: uniform(12), screen: uniform(1), white: uniform(1) };
   const passes = key.split('+');
@@ -136,6 +140,7 @@ function build(renderer, scene, camera, key) {
   let out = ac, glow = null;
   if (passes.includes('glow')) {
     glow = bloomNode(color, 1, 0, 1);
+    glow.updateBeforeType = THREE.NodeUpdateType.RENDER;   // once per draw, as the scene pass
     const F = ae ? ae.factor : float(1);   // the factor alone in the high pass's own material (no second updateBefore)
     // Godot's first pass (copy.glsl FLAG_GLOW_FIRST_PASS) in place of three's luminance high pass; read at the node's first frame
     glow.highPassFn = Fn(({ input, threshold, smoothWidth }) => {

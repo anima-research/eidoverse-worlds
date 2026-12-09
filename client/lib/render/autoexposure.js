@@ -57,7 +57,7 @@ export class AutoExposureNode extends TempNode {
   constructor(inputNode) {
     super('float');
     this.inputNode = inputNode;
-    this.updateBeforeType = NodeUpdateType.FRAME;
+    this.updateBeforeType = NodeUpdateType.RENDER;   // once per draw, not per animation frame: a still is a second draw in one (post.js)
     this.uScale = uniform(AE_ABSENT.scale); this.uK = uniform(1); this.uLo = uniform(AE_ABSENT.minLuma); this.uHi = uniform(AE_ABSENT.maxLuma);
     this.uSrc = uniform(new Vector2(1, 1));
     this.speed = AE_ABSENT.speed;

@@ -53,12 +53,14 @@ try {
     const grab = () => { g2.clearRect(0, 0, W, H); g2.drawImage(cv, 0, 0); return g2.getImageData(0, 0, W, H).data; };
     // one frame of either path, read back in the same task
     // exposure held the same way (sky.js applyTuning rewrites it ~1 Hz): null = whatever the page has
-    const holdE = () => { if (g.__want?.exposure != null) renderer.toneMappingExposure = g.__want.exposure; };
+    // …and the pixel ratio: on a loaded machine the governor's pixels rung steps it down between our frames (whatever render.scale
+    // says), and two frames compared were drawn at two sizes (the 12-08 gate's PXA8). __want.pr: the ratio our frames draw at
+    const holdE = () => { if (g.__want?.exposure != null) renderer.toneMappingExposure = g.__want.exposure; if (g.__want?.pr != null && renderer.getPixelRatio() !== g.__want.pr) renderer.setPixelRatio(g.__want.pr); };
     const plainFrame = () => { holdE(); renderer.setRenderTarget(null); renderer.render(S, cam); return grab(); };
     // the test's strengths, held: a ticking sky re-applies its tuning ~1 Hz (sky.js updateSky → render → applyTuning), and
     // that hands post.js the WORLD's bloom (none here) between our frames; every frame of ours re-asserts the test's value
     // __setB(intensity): 0 = no glow; else the environment's glowEnabled at that intensity, in __want.mode (additive unless a row says screen)
-    const post = await import('/lib/render/post.js'); g.__want = { bloom: 0, mode: 'additive', exposure: 1 };
+    const post = await import('/lib/render/post.js'); g.__want = { bloom: 0, mode: 'additive', exposure: 1, pr: renderer.getPixelRatio() };
     // __want.ae: the environment's autoExposure* fields (null: none), held beside the glow
     const env = () => ({ ...(g.__want.bloom > 0 ? { glowEnabled: true, glowIntensity: g.__want.bloom, glowBlendMode: g.__want.mode } : {}), ...(g.__want.ae ?? {}) });
     g.__setB = (v) => { g.__want.bloom = v; post.setGlow(env()); };
@@ -116,11 +118,11 @@ try {
     } finally { be.createTexture = c0; be.destroyTexture = d0; }
     const left = [...made.values()];
     globalThis.__setB(1.5); await p.postFrame();
-    const pr = p.renderer.getPixelRatio(); p.renderer.setPixelRatio(pr * 0.5);
+    const pr = globalThis.__want.pr; globalThis.__want.pr = pr * 0.5; p.renderer.setPixelRatio(pr * 0.5);
     await new Promise((r) => requestAnimationFrame(r)); await p.postFrame();   // a pass resizes in updateBefore, once per frame (three's NodeUpdateType.FRAME)
     const sz = p.renderer.getDrawingBufferSize(new p.THREE.Vector2()), rt = post.postDebug()._pipe?.scenePass?.renderTarget;
     const r = { ofPipe, left, built, failed: post.postDebug().failed, buffer: [sz.x, sz.y], target: rt ? [rt.width, rt.height] : null };
-    p.renderer.setPixelRatio(pr); globalThis.__setB(0); await p.postFrame();
+    globalThis.__want.pr = pr; p.renderer.setPixelRatio(pr); globalThis.__setB(0); await p.postFrame();
     return r;`);
   console.log(`  · ${JSON.stringify(after)}`);
   check("PX3 …and with glow gone they are gone: every render-target texture the pipeline made (its scene pass, colour and depth, and its bloom mips) is destroyed, nothing held", after.ofPipe >= 12 && after.left.length === 0 && after.built === false, JSON.stringify(after));
@@ -228,42 +230,82 @@ try {
   check("PXA4 the measure is the arithmetic mean over the view (Godot), not a log mean: half 0.02, half 0.38 measures 0.2 (a log mean would be 0.087)", Math.abs(flat.split?.lum - 0.2) < 0.01, JSON.stringify(flat.split));
   check("PXA5 the fields reach the GPU: scale 0.8 over a min luma of 0.2 holds a view at 0.1 to 0.2, exposure 4", Math.abs(flat.bright?.lum - 0.2) < 1e-4 && Math.abs(flat.bright?.factor - 4) < 0.01, JSON.stringify(flat.bright));
 
+  // the adaptation's clock is the test's (the node's `clock`): each frame is 1/60 s later, so k is known, whatever the machine's
+  // load (a gate at load 47 made frames slow, k large, and a wall-clock row's "not converged yet" false)
   const adapt = await js(`const p = globalThis.__pp, a = globalThis.__ae, post = await import('/lib/render/post.js'), g = globalThis;
     a.paint([0.1, 0.1, 0.1]); await a.none(); g.__want.ae = { autoExposureEnabled: true, autoExposureSpeed: 2 };
     await a.aeFrame(); const at = await a.read();
-    a.paint([0.4, 0.4, 0.4]); await new Promise((r) => requestAnimationFrame(r));
-    await a.aeFrame(); const one = await a.read(), k = post.postDebug().autoExposure?.view?.k;
-    const steps = []; for (let i = 0; i < 6; i++) { await new Promise((r) => requestAnimationFrame(r)); await a.aeFrame(); steps.push((await a.read())?.lum); }
+    const node = post.postDebug()._pipe?.ae; let t = 1e6; if (node) node.clock = () => t;
+    const tick = async () => { t += 1000 / 60; await a.aeFrame(); };
+    await tick();   // the first reading on the test's clock is a gap of minutes: a forced set, of the same view
+    a.paint([0.4, 0.4, 0.4]);
+    await tick(); const one = await a.read(), k = post.postDebug().autoExposure?.view?.k;
+    const steps = []; for (let i = 0; i < 6; i++) { await tick(); steps.push((await a.read())?.lum); }
+    await a.aeFrame(); const still = await a.read();   // no time passed: k 0, nothing moves
     post.settleExposure(); await a.aeFrame(); const settled = await a.read();
-    const { adaptStep } = await import('/lib/render/autoexposure.js');
-    const want = at && k != null ? adaptStep(at.lum, 0.4, k, 0.05, 8) : null;
+    const { adaptStep, adaptK } = await import('/lib/render/autoexposure.js');
+    const want = at ? adaptStep(at.lum, 0.4, adaptK(2, 1 / 60), 0.05, 8) : null;
     await a.none();
-    return { at, one, k, want, steps, settled };`);
+    return { at, one, k, kWant: adaptK(2, 1 / 60), want, steps, still, settled };`);
   console.log(`  · ${JSON.stringify(adapt)}`);
-  check("PXA6 after a change the exposure eases: one frame later the GPU holds Godot's step (prev + (measured − prev) × k, k = 1 − exp(−speed × dt)), its JS twin, to 1e-4",
-    adapt.k > 0 && adapt.k < 1 && adapt.want != null && Math.abs(adapt.one?.lum - adapt.want) < 1e-4 && adapt.one.lum > 0.1 + 1e-4 && adapt.one.lum < 0.4 - 1e-4, JSON.stringify(adapt));
+  check("PXA6 after a change the exposure eases: one frame (1/60 s) later the GPU holds Godot's step (prev + (measured − prev) × k, k = 1 − exp(−speed × dt) = 0.0328 at speed 2), its JS twin, to 1e-4",
+    Math.abs(adapt.k - adapt.kWant) < 1e-9 && adapt.want != null && Math.abs(adapt.one?.lum - adapt.want) < 1e-4 && adapt.one.lum > 0.1 + 1e-4 && adapt.one.lum < 0.4 - 1e-4, JSON.stringify(adapt));
   check("PXA6 …and keeps climbing toward the new view, frame on frame, without passing it", adapt.steps.every((v: number, i: number) => v > (i ? adapt.steps[i - 1] : adapt.one.lum) && v < 0.4), JSON.stringify(adapt.steps));
   // the scene pass is half float: 0.4 is held as 0.39990 (an ulp there is 0.00024), so "converged" is to 5e-4
-  check("PXA7 settleExposure() (a still: capture.js) takes the converged value on the next frame (0.4, to the scene pass's half float)", Math.abs(adapt.settled?.lum - 0.4) < 5e-4 && adapt.steps[5] < 0.3, JSON.stringify(adapt.settled));
+  check("PXA7 settleExposure() (a still: capture.js) takes the converged value on the next frame (0.4, to the scene pass's half float); a frame with no time passed moves nothing",
+    Math.abs(adapt.settled?.lum - 0.4) < 5e-4 && Math.abs(adapt.still?.lum - adapt.steps[5]) < 1e-6 && adapt.steps[5] < 0.39, JSON.stringify({ last: adapt.steps[5], still: adapt.still, settled: adapt.settled }));
 
   // PXA8: glow and auto exposure in one pipeline: the glow's threshold is on the exposed colour, so the picture is exactly the
   // one with auto exposure off and the exposure × its factor. The FIRST frame of a new pipeline must already be that: three
   // runs updateBefore nodes in the order the output graph meets them, and the glow's high pass reads this frame's factor only
-  // if auto exposure's node is met first (post.js ORDER MATTERS); otherwise it reads fresh targets (a factor of 4000)
+  // if auto exposure's node is met first (post.js ORDER MATTERS); otherwise it reads fresh targets (a factor of 4000).
+  // Both pipelines' programs are linked first (each run until its frames hold still, then more), so no frame compared is one
+  // drawn while a program was still linking (a loaded machine links late, and two unlinked frames read alike)
   const both = await js(`const p = globalThis.__pp, a = globalThis.__ae, post = await import('/lib/render/post.js'), g = globalThis;
     p.S.add(p.hot); await p.renderer.compileAsync(p.S, p.cam);
+    const steady = async (f) => { await p.settle(f); for (let i = 0; i < 8; i++) { await new Promise((r) => requestAnimationFrame(r)); await f(); } return p.settle(f); };
     const on = () => { g.__want.ae = { autoExposureEnabled: true, autoExposureScale: 0.8 }; g.__setB(1.5); };
-    on(); await p.settle(() => a.aeFrame(p.S, p.cam));
+    on(); const warmAe = await steady(() => a.aeFrame(p.S, p.cam)); const fWarm = await a.read();
+    g.__want.ae = null; g.__setB(1.5); g.__want.exposure = fWarm?.factor ?? 1; await steady(p.postFrame); g.__want.exposure = 1;
     await a.none(); on();
     const first = await a.aeFrame(p.S, p.cam), f = await a.read(), passes = post.postDebug().passes;
     g.__want.ae = null; g.__setB(1.5); g.__want.exposure = f?.factor ?? 1;
-    const ref = await p.settle(p.postFrame); g.__want.exposure = 1;
+    const ref = await steady(p.postFrame); g.__want.exposure = 1;
+    const dbgRef = (({ _pipe, ...d }) => ({ passes: d.passes, active: d.active, why: d.why, failed: d.failed, builds: d.builds, glow: d.glow?.intensity, exp: p.renderer.toneMappingExposure }))(post.postDebug());
     g.__setB(0); await p.postFrame(); p.S.remove(p.hot);
-    const [cx, cy] = p.proj(p.hot), r = 0.45 / (2 * Math.tan(25 * Math.PI / 180) * 6) * p.H, ring = (px) => Math.round(p.lum(px, cx, cy, r * 1.4, r * 2.4) * 100) / 100;
-    return { passes, f, diff: ref ? p.diff(first, ref) : null, ring: ref ? [ring(first), ring(ref)] : null };`);
+    const [cx, cy] = p.proj(p.hot), r = 0.45 / (2 * Math.tan(25 * Math.PI / 180) * 6) * p.H, ring = (px) => px ? Math.round(p.lum(px, cx, cy, r * 1.4, r * 2.4) * 100) / 100 : null;
+    return { passes, f, fWarm, diff: ref ? p.diff(first, ref) : null, ring: [ring(first), ring(ref), ring(warmAe)], dbgRef };`);
   console.log(`  · ${JSON.stringify(both)}`);
   check("PXA8 glow + auto exposure: the first frame of a new pipeline is the picture with auto exposure off at exposure × its factor, glow included (glow reads the adapted exposure, this frame's)",
     both.passes === "glow+ae" && both.f?.factor > 1 && !!both.diff && both.diff.max <= 2 && both.ring?.[0] > 10, JSON.stringify(both));
+
+  // PXA9: a still is a second draw inside one animation frame (capture.js renders from a socket message, outside the loop).
+  // three runs FRAME nodes once per animation frame, so the pipeline must renew its passes per draw: the scene pass from the
+  // new pose (glow alone, the pipeline since 41b8b9d77), and auto exposure settled on the new view
+  const still = await js(`const p = globalThis.__pp, a = globalThis.__ae, post = await import('/lib/render/post.js'), g = globalThis;
+    p.S.add(p.hot); await p.renderer.compileAsync(p.S, p.cam);
+    g.__want.ae = null; g.__setB(1.5); await p.settle(p.postFrame);
+    const [x0, y0] = p.proj(p.hot);
+    await new Promise((r) => requestAnimationFrame(r));
+    const before = await p.postFrame(); const dbgBefore = (({ _pipe, ...d }) => ({ passes: d.passes, active: d.active, why: d.why, failed: d.failed, builds: d.builds, exp: p.renderer.toneMappingExposure }))(post.postDebug());
+    p.hot.position.set(0.2, 1.5, 0); const moved = await p.postFrame();   // one task: one animation frame
+    const [x1, y1] = p.proj(p.hot); p.hot.position.set(1.6, 0, 0);   // up into empty sky, clear of the lit sphere
+    const at = (px, x, y) => Math.round(p.lum(px, x, y, 0, 4));
+    g.__setB(0); await p.postFrame(); p.S.remove(p.hot);
+    // auto exposure: settled on 0.1, then in one task the view becomes 0.4 and a still is drawn
+    a.paint([0.1, 0.1, 0.1]); await a.none(); g.__want.ae = { autoExposureEnabled: true }; await p.settle(() => a.aeFrame());
+    await new Promise((r) => requestAnimationFrame(r));
+    // the new view is split (0.1 | 0.7, mean 0.4): a converged flat view is always the same grey, so only a view with a shape
+    // tells the new draw from the old one
+    await a.aeFrame(); a.paint([0.1, 0.1, 0.1], [0.7, 0.7, 0.7]); post.settleExposure(); const shot = await a.aeFrame(); const got = await a.read();
+    const ref = a.plainAt(got?.factor ?? 1);   // the plain picture of the new view at the exposure the still read
+    await a.none();
+    return { dbgBefore, glowBefore: { old: at(before, x0, y0), new: at(before, x1, y1) }, glowMoved: { old: at(moved, x0, y0), new: at(moved, x1, y1) }, ae: got, aeDiff: p.diff(shot, ref) };`);
+  console.log(`  · ${JSON.stringify(still)}`);
+  check("PXA9 a second draw in one animation frame (a still) draws the scene as it is now: the glowing emitter moved within the frame is drawn where it went, not where it was",
+    still.glowMoved.new > still.glowBefore.new + 40 && still.glowMoved.old < still.glowBefore.old - 40, JSON.stringify(still));
+  check("PXA9 …and a still settles auto exposure on the view it draws, in that same draw (0.1 | 0.7 measures 0.4: the plain picture of it at exposure 1)",
+    Math.abs(still.ae?.lum - 0.4) < 0.01 && still.aeDiff.max <= 1, JSON.stringify({ ae: still.ae, diff: still.aeDiff }));
 
   const real = errors.filter((e) => !/popErrorScope|sky finish/.test(e));
   check("PX5 no page errors", real.length === 0, JSON.stringify(real.slice(0, 4)));
