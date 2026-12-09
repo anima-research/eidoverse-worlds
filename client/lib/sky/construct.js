@@ -7,7 +7,7 @@ import * as TSL from 'three/tsl';
 import { THREE, scene, REST } from '../core.js';
 
 // `stars: false` leaves the dark and the glow alone: the one line to change for a plain void
-export const CONSTRUCT = Object.freeze({ stars: true, radius: 9000, glowFall: 16, cells: 96, share: 0.04, starPx: 1.3, star: 0xdfeee9, lowest: 0.035 });
+export const CONSTRUCT = Object.freeze({ stars: false, radius: 9000, glowFall: 16, cells: 96, share: 0.04, starPx: 1.3, star: 0xdfeee9, lowest: 0.035 });
 let dome = null;
 
 // a cell's number, 0..1, by integer arithmetic (multiply, xor, shift): exact on every GPU. A sin-based hash loses its
