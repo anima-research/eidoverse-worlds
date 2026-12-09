@@ -534,7 +534,12 @@ if (G) {
   const level0 = G.giPref();
   await fresh(); roomMeshes.set('room', host); G.setGiPref('low');
   LR.requestLight('complight:o', { authored: true, pos: [0, 2.5, 0], intensity: 20, range: 6, decay: 2 });
-  St.hydrate(giRoom({ bounces: 0 }, { lamp: { pos: [0, 2.5, 0], light: { intensity: 20 } } })); await run(300);
+  St.hydrate(giRoom({ bounces: 0 }, { lamp: { pos: [0, 2.5, 0], light: { intensity: 20 } } })); await run(1);
+  check('O7 a volume just placed, on a viewer whose dial is on, waits for its first bake (stale), not off (12-09, by hand: the card said off)', G.volumeStatus('room') === 'stale', G.volumeStatus('room'));
+  { await fresh(); G.setGiPref('off'); St.hydrate(giRoom({ bounces: 0 })); await run(1);
+    check('O7 …with the dial off it is off, though the world changed a moment ago', G.volumeStatus('room') === 'off', G.volumeStatus('room'));
+    await fresh(); roomMeshes.set('room', host); G.setGiPref('low'); St.hydrate(giRoom({ bounces: 0 }, { lamp: { pos: [0, 2.5, 0], light: { intensity: 20 } } })); await run(1); }
+  await run(300);
   check('O1 out of builder mode no outline is drawn', lines().length === 0, lines().length);
   BUS.bus.emit('build-mode', true);
   await settles(() => lines().length === 1);
@@ -581,6 +586,8 @@ if (G) {
   const q5 = quiet();
   check('G15 …a bake step that throws turns GI off for the page with the error in giDebug, instead of rebaking forever',
     /stub bake failure/.test(q4.dbg?.off ?? '') && same(q4.dbg?.grids, []) && q4.dbg?.baking === null && q5.bakes === q4.bakes && q5.made === q4.made, [q4.dbg, q4.bakes, q5.bakes, q4.made, q5.made]);
+  St.hydrate(giRoom({ bounces: 2 })); await run(1);
+  check('G15 …and once off for the page, a volume whose world just changed is off, not waiting for a bake that never comes', G.volumeStatus('room') === 'off', G.volumeStatus('room'));
 }
 
 S.done();

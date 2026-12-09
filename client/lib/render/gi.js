@@ -326,10 +326,11 @@ function stepBake() {
 let building = false, outlineAt = 0;
 const outlines = new Map();   // volume id -> { obj, key }
 bus.on?.('build-mode', (on) => { building = !!on; outlineAt = 0; });
-/** off (no live grid here: the dial, no support, a failed bake, or a nearer volume holds the one grid) | baking | stale (an edit waits for its rebake) | baked. */
+/** off (no live grid here: the dial, no support, a failed bake, or a nearer volume holds the one grid) | baking | stale (an edit, or a
+ *  volume just placed, waits for its bake) | baked. */
 export function volumeStatus(id) {
   const l = live.get(id);
-  if (!l) return 'off';
+  if (!l) return (dirtyAt || starting) && !failed && giPref() !== 'off' ? 'stale' : 'off';
   if (job?.queue.some((q) => q.l === l) || !l.added) return 'baking';
   return dirtyAt || starting ? 'stale' : 'baked';
 }
