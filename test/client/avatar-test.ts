@@ -1083,6 +1083,120 @@ for (const { constant, pivot } of [{ constant: false, pivot: false }, { constant
     `hips y ${nodes.hips.position.y}`);
 }
 
+console.log('\nwings: per-avatar fold (shared/wingfold.js):');
+{
+  // A rig may carry its own fold on its wing nodes' glTF extras; every rig that does not keeps the shared table.
+  // These ask where the bones END UP, folded and unfolded, not whether a field was read.
+  const KEY = 'eidoverse_wing_fold';
+  const NAMES = ['L_Wing_Upper', 'L_Wing_Upper_1', 'L_Wing_Upper_2', 'L_Wing_Lower', 'L_Wing_Lower_1', 'L_Wing_Lower_2',
+    'R_Wing_Upper', 'R_Wing_Upper_1', 'R_Wing_Upper_2', 'R_Wing_Lower', 'R_Wing_Lower_1', 'R_Wing_Lower_2'];
+  // an accordion: roots swing 70 deg, the middle segments double back 160 deg, the tips 150 deg back again
+  const custom: Record<string, number[]> = {};
+  for (const n of NAMES) {
+    const depth = n.endsWith('_1') ? 1 : n.endsWith('_2') ? 2 : 0;
+    const deg = [70, 160, 150][depth] * (n.startsWith('L_') ? 1 : -1);
+    const q = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), deg * Math.PI / 180);
+    custom[n] = [q.x, q.y, q.z, q.w];
+  }
+  const withFold = (nodes: Record<string, any>, how: 'userData' | 'gltfExtras' = 'userData', only?: (n: string) => boolean,
+                    mutate?: (e: any) => void) => {
+    for (const n of NAMES) {
+      if (only && !only(n)) continue;
+      const e: any = { [KEY]: { version: 1, space: 'bone-local-delta', q: custom[n].slice() } };
+      if (mutate) mutate(e[KEY]);
+      if (how === 'userData') Object.assign(nodes[n].userData, e);
+      else nodes[n].userData.gltfExtras = e;
+    }
+  };
+  const refind = (st: any) => { st.self.wings._wings = undefined; st.self.wings._findWings(); };
+  const settle = (st: any, folded: boolean, secs = 6) => {
+    st.self.wingsFolded = folded;
+    for (let i = 0; i < secs * 60; i++) st.self.tick();
+  };
+  const offRest = (st: any, n: string, q: number[]) => {
+    const w = st.self.wings._wings.find((x: any) => x.node.name === n);
+    const want = w.rest.clone().multiply(new THREE.Quaternion(q[0], q[1], q[2], q[3]));
+    return st.nodes[n].quaternion.angleTo(want);
+  };
+  const reach = (st: any, chain: string) => {
+    st.self.root.updateMatrixWorld(true);
+    const a = st.nodes[chain].getWorldPosition(new THREE.Vector3());
+    return a.distanceTo(st.tipPos(`${chain}_tip`));
+  };
+  const SHARED_L_UPPER = [-0.61553, +0.10840, -0.23210, +0.74532];
+
+  // legacy: no data -> the shared table, exactly as before
+  const legacy = wingStand();
+  check('no fold data: the shared fold', legacy.self.wings.foldSource === 'legacy');
+  const L = legacy.self.wings._wings.find((w: any) => w.node.name === 'L_Wing_Upper');
+  check('...with the shared numbers (L_Wing_Upper)', Math.abs(L.fold.x - SHARED_L_UPPER[0]) < 1e-6 && Math.abs(L.fold.w - SHARED_L_UPPER[3]) < 1e-6);
+  check('...and R_Wing_Upper_2, which the shared table leaves out, is still not folded',
+    legacy.self.wings._wings.find((w: any) => w.node.name === 'R_Wing_Upper_2').fold === null);
+  settle(legacy, true);
+  check('legacy fold lands on rest * WING_FOLDED', offRest(legacy, 'L_Wing_Upper', SHARED_L_UPPER) < 1e-3);
+
+  // custom: a valid entry on every wing node
+  const sab = wingStand();
+  withFold(sab.nodes);
+  refind(sab);
+  check('valid data on all twelve: the rig\'s own fold', sab.self.wings.foldSource === 'custom');
+  const open = reach(sab, 'L_Wing_Upper');
+  settle(sab, true);
+  const worst = Math.max(...NAMES.map((n) => offRest(sab, n, custom[n])));
+  check('custom fold lands every bone on rest * its own q', worst < 1e-3, `${(worst * 180 / Math.PI).toFixed(3)} deg off`);
+  const shut = reach(sab, 'L_Wing_Upper');
+  check('...and the chain actually compacts (root-to-tip reach shrinks by a fifth or more)', shut < open * 0.8, `${open.toFixed(3)} -> ${shut.toFixed(3)} m`);
+
+  // unfold returns to the never-folded pose; cycles do not drift
+  const twin = wingStand(); withFold(twin.nodes); refind(twin);
+  const cyc = wingStand(); withFold(cyc.nodes); refind(cyc);
+  for (let c = 0; c < 10; c++) {
+    cyc.self.wingsFolded = c % 2 === 0;
+    for (let i = 0; i < 90; i++) { cyc.self.tick(); twin.self.tick(); }
+  }
+  cyc.self.wingsFolded = false;
+  for (let i = 0; i < 600; i++) { cyc.self.tick(); twin.self.tick(); }
+  const drift = Math.max(...NAMES.map((n) => cyc.nodes[n].quaternion.angleTo(twin.nodes[n].quaternion)));
+  check('ten fold/unfold cycles, then unfold: the same pose as a body that never folded', drift < 1e-4, `${drift.toExponential(2)} rad`);
+
+  // no leakage between bodies
+  const a = wingStand(), b = wingStand();
+  withFold(a.nodes); refind(a);
+  a.self.wingsFolded = true; b.self.wingsFolded = true;
+  for (let i = 0; i < 360; i++) { a.self.tick(); b.self.tick(); }
+  check('two bodies side by side keep their own fold source', a.self.wings.foldSource === 'custom' && b.self.wings.foldSource === 'legacy');
+  check('...and the plain body folds to the SHARED pose, not its neighbour\'s',
+    offRest(b, 'L_Wing_Upper', SHARED_L_UPPER) < 1e-3 && offRest(a, 'L_Wing_Upper', custom.L_Wing_Upper) < 1e-3);
+
+  // the other place extras can live (face.js reads both)
+  const gx = wingStand(); withFold(gx.nodes, 'gltfExtras'); refind(gx);
+  check('extras under userData.gltfExtras are read too', gx.self.wings.foldSource === 'custom');
+
+  // fall back, never partial
+  const part = wingStand(); withFold(part.nodes, 'userData', (n) => n.startsWith('L_')); refind(part);
+  check('data on only the left wing: the shared fold for both', part.self.wings.foldSource === 'legacy');
+  const bad = wingStand(); withFold(bad.nodes, 'userData', undefined, (e) => { e.version = 2; }); refind(bad);
+  check('unknown schema version: the shared fold', bad.self.wings.foldSource === 'legacy');
+  const nan = wingStand(); withFold(nan.nodes, 'userData', undefined, (e) => { e.q[0] = NaN; }); refind(nan);
+  settle(nan, true);
+  check('NaN in the data: the shared fold, and no NaN reaches a bone',
+    nan.self.wings.foldSource === 'legacy' && NAMES.every((n) => Number.isFinite(nan.nodes[n].quaternion.w)));
+
+  // the hook reaches only wing nodes
+  const chest = wingStand();
+  chest.nodes.upperChest.userData[KEY] = { version: 1, space: 'bone-local-delta', q: [0, 0, 1, 0] };
+  const before = chest.nodes.upperChest.quaternion.clone();
+  settle(chest, true);
+  check('fold data on a non-wing node is never read or applied', chest.self.wings.foldSource === 'legacy'
+    && chest.nodes.upperChest.quaternion.angleTo(before) < 1e-9);
+
+  // removing the data returns the body to the shared fold
+  const rm = wingStand(); withFold(rm.nodes); refind(rm);
+  for (const n of NAMES) delete rm.nodes[n].userData[KEY];
+  refind(rm);
+  check('data removed: back to the shared fold', rm.self.wings.foldSource === 'legacy');
+}
+
 // a held KNEEL (a pose's hips translation) over a clip that never writes the hips: going limp bakes the kneel and
 // then the clip, and getting up must hand back the clip's hips, not the kneel nobody owns any more (PR #283 review)
 {

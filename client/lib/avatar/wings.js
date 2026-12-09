@@ -1,5 +1,6 @@
 import { THREE } from '../core.js';
 import { BREATH } from '../../../shared/breath.js';
+import { resolveWingFold } from '../../../shared/wingfold.js';
 
 // Wings, when a rig has them: [LR]_Wing_(Upper|Lower)[_<n>], four chains off the clavicles, any length. The flap
 // is procedural, not a clip: VRMA addresses only humanoid bones, and the wings must stop being driven the instant
@@ -32,6 +33,8 @@ export const WING_POWER = {
 // The folded-wing posture (test/client/flight-test.ts T6): a pose, not a clip, composed through _flap so folding
 // inherits the ragdoll handover. Read out of the authored Blender action (wings-folded_1.asset.blend): quaternions
 // local to each bone's rest, in three.js [x,y,z,w] order (Blender stores [w,x,y,z]).
+// This is the SHARED fold, authored on mythos-wings. A rig may carry its own per-node fold in glTF extras
+// (shared/wingfold.js); it is used only when every wing node has a valid entry, otherwise this table, unchanged.
 const WING_FOLDED = {
   L_Wing_Lower: [-0.19528, +0.01928, +0.08113, +0.97720],
   L_Wing_Lower_1: [+0.00000, +0.00000, -0.14119, +0.98998],
@@ -57,7 +60,6 @@ function mixWings(a, b, t) {
 const _wq = new THREE.Quaternion();
 const _wpq = new THREE.Quaternion();
 const _wacc = new THREE.Quaternion();
-const _wfold = new THREE.Quaternion();
 const _wtgt = new THREE.Quaternion();
 const _wr = new THREE.Quaternion();
 const _wax = new THREE.Vector3();
@@ -108,6 +110,14 @@ export class Wings {
     });
     if (!found.length) return;
     found.sort((a, b) => a.depth - b.depth);
+    // the fold target per wing: this rig's own (all wing nodes, valid) or the shared table — never a mix
+    const fold = resolveWingFold(found.map((w) => [w.node.name, w.node.userData?.gltfExtras ?? w.node.userData]));
+    for (const w of found) {
+      const q = fold.bones?.get(w.node.name) ?? WING_FOLDED[w.node.name];
+      w.fold = q ? new THREE.Quaternion(q[0], q[1], q[2], q[3]) : null;
+    }
+    this.foldSource = fold.source;
+    if (fold.reason) console.warn(`[wings] custom fold refused (${fold.reason}); using the shared fold`);
     this._wings = found;
     this.a.__wingRest = new Map(found.map((w) => [w.node, w.rest]));
   }
@@ -146,13 +156,9 @@ export class Wings {
       if (sw) _wr.premultiply(_wsw.setFromAxisAngle(_wup, sw));
       w.node.parent.getWorldQuaternion(_wpq);
       _wacc.copy(_wpq).invert().multiply(_wr).multiply(_wpq).multiply(w.rest);
-      if (folding) {
-        const q = WING_FOLDED[w.node.name];
-        if (q) {
-          _wfold.set(q[0], q[1], q[2], q[3]);
-          _wtgt.copy(w.rest).multiply(_wfold);
-          _wacc.slerp(_wtgt, fold);
-        }
+      if (folding && w.fold) {
+        _wtgt.copy(w.rest).multiply(w.fold);
+        _wacc.slerp(_wtgt, fold);
       }
       if (this._wingBlend < 1 && w.from) {
         w.node.quaternion.copy(w.from).slerp(_wacc, this._wingBlend);
