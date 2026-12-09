@@ -310,12 +310,16 @@ lives in whatever reads it — a renderer, the authority's checks, a script.
   (`linear | reinhard | aces | agx | neutral`, three's curves, absent `aces`)
   and the exposure before it, glow (Godot's `glow*` fields at Godot's latest
   defaults, off unless `glowEnabled`; each viewer may turn it down or off for
-  themselves, never up), the fog's density (per metre, three's squared-exponential curve),
+  themselves, never up), auto exposure (Godot 3's `autoExposure*` fields, off
+  unless `autoExposureEnabled`: × scale / the view's average brightness, clamped
+  and eased; one adapted value per viewer's head, runtime only, never logged or
+  synced; a viewer may turn it off and a client may skip it, so a world must look
+  right at `tonemapExposure` × the sky's), the fog's density (per metre, three's squared-exponential curve),
   and the ambient, `mix(colour × energy, the sky's, ambientLightSkyContribution)`
   as Godot mixes it. `sky` keeps the clock, the weather, the dome and the
   strengths of its own lights. Every field absent is the look every world had
-  (ACES at exposure 1, no glow, fog 0.018, all the ambient the sky's); the tone curve's white, glow's levels, mix and map, AO,
-  height fog, adjustments and EV100 are reserved names in it. A write of
+  (ACES at exposure 1, no glow, no auto exposure, fog 0.018, all the ambient the sky's); the tone curve's white, glow's levels, mix and map, AO,
+  height fog and adjustments are reserved names in it. A write of
   `sky.exposure` or `sky.fog` is refused with where it went; a stored one is
   not read. Not three.js's `scene.environment`, which is the sky's image light.
 - **A water body is a thing.** `water` on a thing (the same fields, `level` in

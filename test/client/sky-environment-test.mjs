@@ -277,6 +277,30 @@ try {
     check('EV18 the environment\'s glow reaches post.js as it is applied (1.5 additive), a preview stands in (0.5, Screen: its absent mode), ending it puts the logged one back, and no environment is no glow',
       a?.enabled === true && a.intensity === 1.5 && a.mode === 'additive' && b?.intensity === 0.5 && b.mode === 'screen' && c?.intensity === 1.5 && d?.enabled === false, { a, b, c, d });
   }
+  // auto exposure (Godot 3's auto_exposure_*): the environment is handed to post.js with the exposure and the glow; a preview too
+  {
+    let P = null; try { P = await import('../../client/lib/render/post.js'); } catch (e) { check('post.js loads', false, e?.message ?? String(e)); }
+    const g = () => { const d = P?.postDebug?.()?.autoExposure; return d && { enabled: d.enabled, scale: d.scale, speed: d.speed, minLuma: d.minLuma, maxLuma: d.maxLuma }; };
+    sky.applyEnvironment({ autoExposureEnabled: true, autoExposureScale: 0.8, autoExposureMaxLuma: 2 }); const a = g();
+    sky.previewEnvironment({ autoExposureEnabled: true, autoExposureSpeed: 3 }); const b = g();
+    sky.previewEnvironment(null); const c = g();
+    sky.applyEnvironment(null); const d = g();
+    check('EV19 the environment\'s auto exposure reaches post.js as it is applied (scale 0.8, max 2, the rest Godot 3\'s), a preview stands in, ending it puts the logged one back, and no environment is none',
+      a?.enabled === true && a.scale === 0.8 && a.maxLuma === 2 && a.speed === 0.5 && a.minLuma === 0.05 && b?.speed === 3 && b.scale === 0.4 && c?.scale === 0.8 && d?.enabled === false, { a, b, c, d });
+  }
+  // the viewer's brightness trim (settings view.brightness, stops): × the exposure, live; theirs, never the world's
+  {
+    const { settings: S0 } = await import('../../client/lib/settings.js');
+    const settings = { set: (id, v) => { try { return S0.set(id, v); } catch { return false; } } };   // an unknown row throws: let the row say so
+    sky.applyEnvironment({ tonemapExposure: 1.5 }); const e0 = renderer.toneMappingExposure;
+    settings.set('view.brightness', 1); const e1 = renderer.toneMappingExposure;
+    settings.set('view.brightness', -0.5); const e2 = renderer.toneMappingExposure;
+    settings.set('view.brightness', 0.75); const e3 = renderer.toneMappingExposure;   // not a step: refused, unchanged
+    settings.set('view.brightness', null); sky.applyEnvironment({ tonemapExposure: 1.5 }); const e4 = renderer.toneMappingExposure;
+    sky.applyEnvironment(null);
+    check('EV20 the viewer\'s brightness multiplies the exposure live, in stops (+1: × 2, −½: × 0.707), on top of tonemapExposure; a value off its steps is refused; back to normal is the world\'s exposure again',
+      Math.abs(e1 / e0 - 2) < 1e-9 && Math.abs(e2 / e0 - 2 ** -0.5) < 1e-9 && e3 === e2 && e4 === e0, { e0, e1, e2, e3, e4 });
+  }
   check('no reported errors', reports.length === 0, reports.slice(0, 3));
 } catch (e) { check('ran', false, e?.stack ?? String(e)); }
 

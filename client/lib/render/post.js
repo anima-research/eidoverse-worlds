@@ -23,6 +23,15 @@
 // What differs from Godot: three's blur kernels (6..22-tap gaussians per mip, not Godot's 9-tap per level), three thresholds
 // the full-colour half-res copy before blurring where Godot blurs first, and Godot's Karis firefly weighting is not done.
 //
+// Auto exposure (render/autoexposure.js, Godot 3's auto_exposure_*) is the pipeline's other pass: while the world asks for it
+// (autoExposureEnabled) and the viewer has not turned it off (post.enabled, post.autoExposure), the pipeline is built even with
+// no glow, since the measurement needs the scene's colour before exposure, which the plain path never holds. Its factor
+// multiplies the scene colour ahead of the output pass, so the picture is exposed at tonemapExposure × the sky's (the output
+// pass's toneMappingExposure) × scale / the adapted luminance, and glow's high pass reads the same factor: Godot's glow
+// threshold is on the exposed colour, so auto exposure moves what glows. A headset draws plain (no auto exposure: exposure is
+// tonemapExposure × the sky's, which every world must look right at); the in-world VR quads (xr/quadcolour.js) undo only
+// toneMappingExposure, so a headset that ever draws auto exposure must undo its factor there too.
+//
 // The plain path stays the plain path: with no glow asked for (glowEnabled absent or false, intensity 0) or the viewer's
 // post effects off or glow at 0%, nothing is built and the frame is renderer.render(); losing the last pass disposes the
 // pipeline and its targets. Every edit moves a uniform; only a pass appearing or going builds. While an XR session presents
@@ -34,8 +43,9 @@ import { tee } from '../base.js';
 import { settings } from '../settings.js';
 import { screenWhite } from './tonemap.js';
 import { COMPONENTS } from '../../../shared/protocol/componentspec.js';
-import { pass, Fn, smoothstep, max, min, vec3, vec4, uniform, clamp, mix } from 'three/tsl';
+import { pass, Fn, smoothstep, max, min, vec3, vec4, uniform, clamp, mix, float } from 'three/tsl';
 import { bloom as bloomNode } from 'three/addons/tsl/display/BloomNode.js';
+import { autoExposure, AE_ABSENT, exposureOf } from './autoexposure.js';
 
 // absent = Godot latest's default for each field (the registry's absentMeans say the same)
 export const GLOW_ABSENT = Object.freeze({ enabled: false, intensity: 0.3, strength: 1, bloom: 0, blendMode: 'screen', hdrThreshold: 1, hdrScale: 2, hdrLuminanceCap: 12 });
@@ -55,23 +65,50 @@ export function setGlow(e) {
   if (built) tune(built);
 }
 
+// auto exposure: absent = Godot 3's default for each field; out of range held to the registry's ranges
+const AE_FIELD = { scale: 'autoExposureScale', speed: 'autoExposureSpeed', minLuma: 'autoExposureMinLuma', maxLuma: 'autoExposureMaxLuma' };
+const aeNum = (e, k) => { const v = e?.[AE_FIELD[k]], r = RANGES[AE_FIELD[k]]; return typeof v === 'number' && Number.isFinite(v) ? Math.min(r.max, Math.max(r.min, v)) : AE_ABSENT[k]; };
+let AE = { ...AE_ABSENT };
+/** The world's auto exposure, from its environment (sky.js applyWorldEnvironment, beside glow; null = none). */
+export function setAutoExposure(e) {
+  AE = { enabled: e?.autoExposureEnabled === true, ...Object.fromEntries(Object.keys(AE_FIELD).map((k) => [k, aeNum(e, k)])) };
+  if (built?.ae) built.ae.setParams(AE);
+}
+/** The next frame takes the converged exposure at once (a still or an agent's snapshot: capture.js; a new world). */
+export function settleExposure() { built?.ae?.settle(); }
+
 const viewerGlow = () => (settings.effective('post.enabled') ? settings.effective('post.glow') / 100 : 0);
-let built = null;          // { pipe, scenePass, glow, u, scene, camera, key, frames }
+let built = null;          // { pipe, scenePass, glow, ae, u, scene, camera, key, frames }
 let failed = null;
 let builds = 0, active = false, why = 'no pass asked: the world\'s environment sets no glowEnabled';
 
+// each pass: null = drawn, else why not
+function glowWhyNot() {
+  if (!G.enabled) return 'no pass asked: the world\'s environment sets no glowEnabled';
+  if (!settings.effective('post.enabled')) return 'off: this viewer\'s post effects';
+  if (!(viewerGlow() > 0)) return 'off: this viewer\'s glow at 0%';
+  if (!(G.intensity > 0)) return 'no pass asked: glowIntensity 0';
+  return null;
+}
+function aeWhyNot() {
+  if (!AE.enabled) return 'no auto exposure asked: autoExposureEnabled';
+  if (!settings.effective('post.enabled')) return 'off: this viewer\'s post effects';
+  if (!settings.effective('post.autoExposure')) return 'off: this viewer\'s auto exposure';
+  return null;
+}
+/** [key, why]: key names the passes ('glow', 'ae', 'glow+ae'), '' for none */
 function wanted() {
   if (failed) return ['', `failed: ${failed}`];
-  if (!G.enabled) return ['', 'no pass asked: the world\'s environment sets no glowEnabled'];
-  if (!settings.effective('post.enabled')) return ['', 'off: this viewer\'s post effects'];
-  if (!(viewerGlow() > 0)) return ['', 'off: this viewer\'s glow at 0%'];
-  if (!(G.intensity > 0)) return ['', 'no pass asked: glowIntensity 0'];
-  return ['glow', null];
+  const g = glowWhyNot(), a = aeWhyNot();
+  const key = [!g && 'glow', !a && 'ae'].filter(Boolean).join('+');
+  return [key, key ? null : [...new Set([g, a])].join('; ')];
 }
 
 // what three multiplies the scene colour by before its curve: toneMappingExposure, or nothing with no curve (ToneMappingNode)
 const exposure = (r) => (r.toneMapping === THREE.NoToneMapping ? 1 : Math.max(r.toneMappingExposure ?? 1, 1e-4));
 function tune(b) {
+  if (b.ae) b.ae.setParams(AE);
+  if (!b.glow) return;
   b.glow.strength.value = G.intensity * viewerGlow();
   b.glow.threshold.value = G.hdrThreshold; b.glow.smoothWidth.value = G.hdrScale;
   b.u.strength.value = G.strength; b.u.bloom.value = G.bloom; b.u.cap.value = G.hdrLuminanceCap; b.u.screen.value = G.blendMode === 'screen' ? 1 : 0;
@@ -81,7 +118,7 @@ function tune(b) {
 function teardown() {
   const b = built; built = null;
   if (!b) return;
-  b.pipe.dispose(); b.glow?.dispose(); b.scenePass.dispose();
+  b.pipe.dispose(); b.glow?.dispose(); b.ae?.dispose(); b.scenePass.dispose();
 }
 
 function build(renderer, scene, camera, key) {
@@ -90,22 +127,33 @@ function build(renderer, scene, camera, key) {
   scenePass.renderTarget.isWorldPass = true;   // the world's own pass for syncgate: a WebGL link met here defers a frame
   const color = scenePass.getTextureNode('output');
   const u = { exp: uniform(1), strength: uniform(1), bloom: uniform(0), cap: uniform(12), screen: uniform(1), white: uniform(1) };
-  const glow = bloomNode(color, 1, 0, 1);
-  // Godot's first pass (copy.glsl FLAG_GLOW_FIRST_PASS) in place of three's luminance high pass; read at the node's first frame
-  glow.highPassFn = Fn(({ input, threshold, smoothWidth }) => {
-    const c = input.rgb.mul(u.exp).mul(u.strength);
-    const feedback = max(smoothstep(threshold, threshold.add(smoothWidth), max(c.r, max(c.g, c.b))), u.bloom);
-    return vec4(min(c.mul(feedback), vec3(u.cap)), 1);
-  });
-  // the composite, back in scene-linear units (÷ exposure): additive c + g/e; Screen (Godot's, exposed) c + gc/e − c·gc/white,
-  // never below c. WE DIFFER FROM GODOT HERE: its formula assumes the colour is at most white, so a colour above it is pulled
-  // DOWN toward white (an emitter's white-hot core under a full glow went lavender-grey, 12-08); Screen should only brighten
-  const g = glow.rgb, gc = clamp(g, 0, u.white);
-  const screened = max(color.rgb, color.rgb.add(gc.div(u.exp)).sub(color.rgb.mul(gc).div(u.white)));
-  const blended = mix(color.rgb.add(g.div(u.exp)), screened, u.screen);
-  pipe.outputNode = vec4(blended, color.a);
+  const passes = key.split('+');
+  // auto exposure: its factor × the scene colour, ahead of the output pass's toneMappingExposure. ORDER MATTERS: three runs
+  // updateBefore nodes in the order the output graph first meets them, so `ac` (scene pass, then this node) is met before the
+  // glow below, and the glow's high pass reads this frame's adapted value (post-pixels PXA8 goes red if it is not)
+  const ae = passes.includes('ae') ? autoExposure(color) : null;
+  const ac = ae ? color.rgb.mul(ae) : color.rgb;
+  let out = ac, glow = null;
+  if (passes.includes('glow')) {
+    glow = bloomNode(color, 1, 0, 1);
+    const F = ae ? ae.factor : float(1);   // the factor alone in the high pass's own material (no second updateBefore)
+    // Godot's first pass (copy.glsl FLAG_GLOW_FIRST_PASS) in place of three's luminance high pass; read at the node's first frame
+    glow.highPassFn = Fn(({ input, threshold, smoothWidth }) => {
+      const c = input.rgb.mul(u.exp).mul(F).mul(u.strength);
+      const feedback = max(smoothstep(threshold, threshold.add(smoothWidth), max(c.r, max(c.g, c.b))), u.bloom);
+      return vec4(min(c.mul(feedback), vec3(u.cap)), 1);
+    });
+    // the composite, back in scene-linear units (÷ exposure): additive c + g/e; Screen (Godot's, exposed) c + gc/e − c·gc/white,
+    // never below c (c here already × the auto exposure factor). WE DIFFER FROM GODOT HERE: its formula assumes the colour is at
+    // most white, so a colour above it is pulled DOWN toward white (an emitter's white-hot core under a full glow went
+    // lavender-grey, 12-08); Screen should only brighten
+    const g = glow.rgb, gc = clamp(g, 0, u.white);
+    const screened = max(ac, ac.add(gc.div(u.exp)).sub(ac.mul(gc).div(u.white)));
+    out = mix(ac.add(g.div(u.exp)), screened, u.screen);
+  }
+  pipe.outputNode = vec4(out, color.a);
   builds++;
-  built = { pipe, scenePass, glow, u, scene, camera, key, frames: 0 };
+  built = { pipe, scenePass, glow, ae, u, scene, camera, key, frames: 0 };
   tune(built);
 }
 
@@ -130,7 +178,7 @@ function draw(renderer, scene, camera, key) {
     if (!built) build(renderer, scene, camera, key);
     const b = built, device = renderer.backend?.device;
     b.u.exp.value = exposure(renderer); b.u.white.value = screenWhite(renderer.toneMapping);
-    b.glow.strength.value = G.intensity * viewerGlow();
+    if (b.glow) b.glow.strength.value = G.intensity * viewerGlow();
     const watch = !!device?.pushErrorScope && b.frames++ < WATCH_FRAMES;
     if (watch) device.pushErrorScope('validation');
     try { b.pipe.render(); }
@@ -154,9 +202,21 @@ export function postPass(renderer, scene, camera) {
   return () => draw(renderer, scene, camera, key);
 }
 
-/** Debug readout (EW.post): is the pipeline drawing, why not, the world's glow, the viewer's share. `_pipe`: live objects, for tests. */
+/** Debug readout (EW.post): is the pipeline drawing, why not, the world's glow, the viewer's share, the world's auto exposure
+ *  and this view's adaptation (k: the last frame's share of the way; frames, forced: frames adapted and set at once).
+ *  `_pipe`: live objects, for tests. The adapted value itself: postExposure(). */
 export const postDebug = () => ({
   active, why, glow: { ...G }, viewer: viewerGlow(), built: !!built, passes: built?.key ?? '', builds, failed,
+  autoExposure: { ...AE, viewer: !!settings.effective('post.enabled') && !!settings.effective('post.autoExposure'),
+    view: built?.ae ? { k: built.ae.k, frames: built.ae.frames, forced: built.ae.forced } : null },
   target: built ? [built.scenePass.renderTarget.width, built.scenePass.renderTarget.height] : null,
   _pipe: built,
 });
+
+/** This view's adapted luminance and the exposure factor it gives, read back from the GPU (debug and tests; the frame never
+ *  waits on it), or null with no auto exposure drawn. */
+export async function postExposure(renderer) {
+  const ae = built?.ae; if (!ae) return null;
+  const lum = await ae.read(renderer);
+  return lum == null ? null : { lum, factor: exposureOf(ae.uScale.value, lum) };
+}

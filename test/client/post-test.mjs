@@ -48,6 +48,7 @@ const renderer = {
     if (sc?.isQuadMesh && sc.name === 'Render Pipeline' && throwOnQuad) { const e = throwOnQuad; throwOnQuad = null; bound = { stale: true }; throw e; }
   },
   compileAsync: async () => {},
+  domElement: { toDataURL: () => 'data:image/png;base64,' + 'A'.repeat(3000) },   // capture.js reads the canvas back
 };
 const tees = [];
 mock.module(lib('core.js'), () => ({ THREE, TSL: {}, scene, renderer, camera }));
@@ -212,6 +213,83 @@ console.log('XR — the eye pass is plain; the pipeline waits for the desktop');
   renderer.xr.isPresenting = false;
   const d2 = frame();
   check('P3b leaving XR: the next desktop frame is through the SAME pipeline', viaPipe(d2) && live() === p && pipelinesMade === made, { d: show(d2), pipelinesMade });
+}
+
+console.log('AUTO EXPOSURE — Godot 3\'s auto_exposure_*: a pass of the same pipeline, each viewer\'s own');
+{
+  const ae = (e) => { try { post.setAutoExposure(e); } catch (err) { return err; } };
+  const AEON = { autoExposureEnabled: true };
+  const node = () => live()?.ae ?? null;
+  glow({ glowEnabled: false }); ae(null); frame();
+  let made = pipelinesMade, d;
+  for (const e of [null, {}, { autoExposureEnabled: false, autoExposureScale: 2 }, { autoExposureScale: 2 }, { autoExposureEnabled: 'yes' }, { autoExposureEnabled: 1 }]) {
+    ae(AEON); ae(e); d = frame();
+    check(`AE1 ${JSON.stringify(e)} asks for no auto exposure (and no glow): plain, nothing built`, plain(d) && pipelinesMade === made, { d: show(d), dbg: dbg() });
+  }
+  check('AE1 …the readout says why, naming the field', /autoExposureEnabled/.test(String(dbg().why)), dbg().why);
+  ae(AEON); d = frame();
+  const n = node();
+  check('AE2 autoExposureEnabled alone (no glow): the frame goes through one pipeline, its passes \'ae\', no glow built', viaPipe(d) && pipelinesMade === made + 1 && dbg().passes === 'ae' && !!n && live()?.glow == null, { d: show(d), passes: dbg().passes, glow: !!live()?.glow });
+  check('AE2 …absent fields are Godot 3\'s defaults: scale 0.4, speed 0.5, min luma 0.05, max luma 8', !!n && near(n.uScale.value, 0.4) && near(n.speed, 0.5) && near(n.uLo.value, 0.05) && near(n.uHi.value, 8),
+    n && { scale: n.uScale.value, speed: n.speed, lo: n.uLo.value, hi: n.uHi.value });
+  check('AE2 …the readout: the world\'s auto exposure and this view\'s adaptation', dbg().autoExposure?.enabled === true && dbg().autoExposure?.viewer === true && !!dbg().autoExposure?.view, dbg().autoExposure);
+  ae({ ...AEON, autoExposureScale: 1.2, autoExposureSpeed: 3, autoExposureMinLuma: 0.2, autoExposureMaxLuma: 4 }); d = frame();
+  check('AE3 every field edited live: uniforms move, nothing is built', !!n && viaPipe(d) && node() === n && pipelinesMade === made + 1 && near(n.uScale.value, 1.2) && near(n.speed, 3) && near(n.uLo.value, 0.2) && near(n.uHi.value, 4),
+    { same: node() === n, scale: n?.uScale.value, speed: n?.speed, lo: n?.uLo.value, hi: n?.uHi.value });
+  ae({ ...AEON, autoExposureScale: 1000, autoExposureSpeed: 0, autoExposureMinLuma: 9, autoExposureMaxLuma: -3 }); frame();
+  check('AE3 out of range (a stale or hand-edited log): held to the registry\'s ranges (scale ≤ 64, speed ≥ 0.01, luma 0..16); min above max taken in order',
+    !!n && near(n.uScale.value, 64) && near(n.speed, 0.01) && near(n.uLo.value, 0) && near(n.uHi.value, 9), { scale: n?.uScale.value, speed: n?.speed, lo: n?.uLo.value, hi: n?.uHi.value });
+  ae(AEON); glow(ON); d = frame();
+  check('AE4 with glow too: one pipeline holding both (passes \'glow+ae\')', viaPipe(d) && dbg().passes === 'glow+ae' && !!live()?.glow && !!node(), { passes: dbg().passes });
+  check('AE4 …glow\'s high pass multiplies by the exposure factor too (its threshold is on the exposed colour; the pixels are post-pixels AE5\'s)', /input\.rgb\.mul\(u\.exp\)\.mul\(F\)/.test(await Bun.file(lib('render/post.js')).text()), '');
+  glow({ glowEnabled: false }); frame();
+
+  // the viewer: post effects off, or auto exposure off, or the low tier: no auto exposure, and with no glow nothing built
+  const SET = (await import(lib('settings.js'))).SETTINGS;
+  check('AE5 the viewer\'s row: auto exposure on by default (medium), off on the low tier (a client may skip it)', settings?.effective('post.autoExposure') === true && SET['post.autoExposure']?.tiers?.low === false,
+    [settings?.effective('post.autoExposure'), SET['post.autoExposure']]);
+  made = pipelinesMade;
+  viewer('post.autoExposure', false); d = frame();
+  check('AE5 the viewer turns auto exposure off: plain at once, the pipeline disposed, the readout names the setting', plain(d) && !live() && /auto exposure/.test(String(dbg().why)) && dbg().autoExposure?.viewer === false, { d: show(d), why: dbg().why });
+  viewer('post.autoExposure', null); viewer('post.enabled', false); d = frame();
+  check('AE5 …post effects off covers it too', plain(d) && !live() && /post effects/.test(String(dbg().why)), { d: show(d), why: dbg().why });
+  viewer('post.enabled', null); viewer('tier', 'low'); d = frame();
+  check('AE5 …the low tier skips it: plain', plain(d) && !live(), { d: show(d), tier: settings?.tier?.(), ae: settings?.effective('post.autoExposure') });
+  viewer('tier', null); d = frame();
+  check('AE5 …and back to medium: through a new pipeline', viaPipe(d) && !!node() && pipelinesMade === made + 1, { d: show(d), made: pipelinesMade - made });
+
+  // XR: the eye pass draws plain, so a headset has the exposure tonemapExposure × the sky's
+  renderer.xr.isPresenting = true; d = frame(); renderer.xr.isPresenting = false;
+  check('AE6 presenting: the headset\'s eye pass is plain (no auto exposure there yet)', plain(d) && /xr|headset/i.test(String(dbg().why)), { d: show(d), why: dbg().why });
+  frame();
+
+  // the clock: Godot 3's force on the first frame and after a second's gap; our k = 1 − exp(−speed × dt); settle() forces
+  const A = await import(lib('render/autoexposure.js'));
+  const st = { toneMapping: 0, toneMappingExposure: 1, outputColorSpace: 'srgb', autoClear: true, _rt: null, getRenderTarget() { return this._rt; }, setRenderTarget(t) { this._rt = t; }, getActiveCubeFace: () => 0, getActiveMipmapLevel: () => 0,
+    getRenderObjectFunction: () => null, setRenderObjectFunction() {}, getPixelRatio: () => 1, setPixelRatio() {}, getMRT: () => null, setMRT() {}, getClearColor: (c) => c, setClearColor() {}, getClearAlpha: () => 1,
+    getScissorTest: () => false, setScissorTest() {}, quads: [], render(q) { this.quads.push(q.name); } };
+  const src = new THREE.Texture(); src.image = { width: 640, height: 360 };
+  const a = new A.AutoExposureNode({ value: src }); a.setParams({ scale: 0.4, speed: 0.5, minLuma: 0.05, maxLuma: 8 });
+  let t = 1000; a.clock = () => t;
+  const step = (ms) => { t += ms; st.quads.length = 0; a.updateBefore({ renderer: st }); return { k: a.k, forced: a.forced, quads: st.quads.slice() }; };
+  const s0 = step(0), s1 = step(16), s2 = step(1500), s3 = step(16); a.settle(); const s4 = step(16), s5 = step(0);
+  check('AE7 the first frame takes the measured value at once (k 1)', s0.k === 1 && s0.forced === 1, s0);
+  check('AE7 …each later frame closes 1 − exp(−speed × dt) of the way (0.5/s, 16 ms: 0.00797)', near(s1.k, 1 - Math.exp(-0.5 * 0.016), 1e-9) && s1.forced === 1, s1);
+  check('AE7 …a frame more than a second after the last is set at once (Godot 3), and the next adapts again', s2.k === 1 && s2.forced === 2 && s3.k < 0.01, [s2, s3]);
+  check('AE7 …settle() (a still, a new world) sets the next frame at once; a second render in the same instant moves nothing (k 0)', s4.k === 1 && s4.forced === 3 && s5.k === 0, [s4, s5]);
+  check('AE7 …each frame is Godot 3\'s chain: measure to 243², shrink 81, 27, 9, 3, then adapt into 1 × 1', JSON.stringify(s1.quads) === JSON.stringify(['AutoExposure [ measure ]', 'AutoExposure [ 81 ]', 'AutoExposure [ 27 ]', 'AutoExposure [ 9 ]', 'AutoExposure [ 3 ]', 'AutoExposure [ adapt ]']), s1.quads);
+  check('AE7 …and the renderer\'s target and curve are put back after it', st._rt === null && st.toneMapping === 0, [st._rt, st.toneMapping]);
+  a.dispose();
+  check('AE8 the twins: one step is Godot\'s lerp then clamp (0.1 → 0.4 at k 0.25: 0.175), bounds taken in order; exposure is scale / luminance, a black view floored at 1e-4',
+    near(A.adaptStep(0.1, 0.4, 0.25, 0.05, 8), 0.175) && near(A.adaptStep(0.1, 20, 1, 0.05, 8), 8) && near(A.adaptStep(0.1, 0.001, 1, 0.05, 8), 0.05) && near(A.adaptStep(1, 1, 1, 8, 0.05), 1) && near(A.adaptStep(10, 10, 1, 8, 0.05), 8)
+      && near(A.exposureOf(0.4, 0.1), 4) && near(A.exposureOf(0.4, 0), 4000) && near(A.adaptK(64, 1), 1 - Math.exp(-64)) && A.adaptK(64, 1) <= 1,
+    [A.adaptStep(0.1, 0.4, 0.25, 0.05, 8), A.exposureOf(0.4, 0)]);
+  // a still: capture.js's captureFrame, the real one (the snap and the screenshot command), on the recording renderer, which
+  // runs no node updates, so the flag it leaves is the one the GPU frame would read
+  const live0 = node(); if (live0) live0.force = false;
+  let cap = null; try { cap = (await import(lib('render/capture.js'))).captureFrame(); } catch (e) { cap = `threw ${e?.message ?? e}`; }
+  check('AE9 a still (capture.js captureFrame) settles the live view: the frame it draws takes the converged exposure at once', !!live0 && live0.force === true && String(cap).startsWith('data:image/png'), { force: live0?.force, cap: String(cap).slice(0, 60) });
+  ae(null); frame();
 }
 
 console.log('BATCHING, GPU LOST');

@@ -338,8 +338,9 @@ await tryRow('SK', async () => {
 await tryRow('EN', async () => {
   const K = COMPONENTS.environment;
   const live = ['tonemapMode', 'tonemapExposure', 'fogDensity', 'ambientLightColor', 'ambientLightEnergy', 'ambientLightSkyContribution',
-    'glowEnabled', 'glowIntensity', 'glowStrength', 'glowBloom', 'glowBlendMode', 'glowHdrThreshold', 'glowHdrScale', 'glowHdrLuminanceCap'];
-  check('EN1 environment is on @world, its fourteen live fields Godot\'s names camelCased, no defaults (absent = as before, so nothing is written into a stored value), each absence said',
+    'glowEnabled', 'glowIntensity', 'glowStrength', 'glowBloom', 'glowBlendMode', 'glowHdrThreshold', 'glowHdrScale', 'glowHdrLuminanceCap',
+    'autoExposureEnabled', 'autoExposureScale', 'autoExposureSpeed', 'autoExposureMinLuma', 'autoExposureMaxLuma'];
+  check('EN1 environment is on @world, its nineteen live fields Godot\'s names camelCased, no defaults (absent = as before, so nothing is written into a stored value), each absence said',
     K?.on === 'world' && keys(K.fields) === keys(Object.fromEntries(live.map((k) => [k, 1]))) && !K.defaults && live.every((k) => !!K.absentMeans?.[k] && !!K.docs?.[k]), [K?.on, K && Object.keys(K.fields), K?.defaults]);
   check('EN1 …the slots AO and the tone curve\'s white will use are reserved names (refused until a reader lands); tonemapMode is no longer reserved', ['tonemapWhite', 'ssaoIntensity'].every((k) => K.reservedFields?.includes(k)) && !K.reservedFields?.includes('tonemapMode'), K.reservedFields);
   const W = scratchWorld('w2r-environment'); const e = () => W.state().entities['@world'].c.environment;
@@ -391,6 +392,22 @@ await tryRow('EN', async () => {
     g1.ok && same(eg(), G) && gbad.every((b) => b.got === b.want) && Object.entries(ABS).every(([k, re]) => re.test(K.absentMeans?.[k] ?? '')) && K.fields.glowEnabled === 'bool' && JSON.stringify(K.enums?.glowBlendMode) === '["additive","screen"]',
     { g1: g1.refused, stored: eg(), bad: gbad.filter((b) => b.got !== b.want), absent: Object.fromEntries(Object.keys(ABS).map((k) => [k, K.absentMeans?.[k]])) });
   check('EN8 …the client reads it beside the exposure (sky.js applyWorldEnvironment hands the environment to render/post.js setGlow)', /setGlow\(e\)/.test(read('client/lib/sky/sky.js')), '');
+  // auto exposure (Godot 3's auto_exposure_*, luminance units, not ISO; render stack 7a): five live fields; the EV100 slots are gone
+  const Wa = scratchWorld('w2r-environment-ae'); const ea = () => Wa.state().entities['@world'].c.environment;
+  const AEV = { autoExposureEnabled: true, autoExposureScale: 0.6, autoExposureSpeed: 2, autoExposureMinLuma: 0.1, autoExposureMaxLuma: 4 };
+  const a1 = Wa.call('set', { id: '@world', component: 'environment', value: AEV });
+  const abad = ([['enabled a string', { autoExposureEnabled: 'yes' }, 'shape'], ['scale 0', { autoExposureScale: 0 }, 'bounds'], ['scale above 64', { autoExposureScale: 65 }, 'bounds'], ['speed 0', { autoExposureSpeed: 0 }, 'bounds'],
+    ['min below 0', { autoExposureMinLuma: -0.1 }, 'bounds'], ['max above 16', { autoExposureMaxLuma: 17 }, 'bounds']] as const)
+    .map(([what, v, want]) => { const r = Wa.call('set', { id: '@world', component: 'environment', value: v, merge: true }); return { what, want, got: code(r) }; });
+  const ev = ['ev100Night', 'ev100Day'].map((k) => ({ k, got: code(Wa.call('set', { id: '@world', component: 'environment', value: { [k]: 10 }, merge: true })) }));
+  const AABS = { autoExposureEnabled: /^false/, autoExposureScale: /^0\.4\b/, autoExposureSpeed: /^0\.5\b/, autoExposureMinLuma: /^0\.05\b/, autoExposureMaxLuma: /^8\b/ } as Record<string, RegExp>;
+  check('EN9 auto exposure: the five fields stored as sent (Godot 3\'s names and ranges: scale and speed 0.01..64, luma 0..16); bad values refused; absent says Godot 3\'s default for each',
+    a1.ok && same(ea(), AEV) && abad.every((b) => b.got === b.want) && Object.entries(AABS).every(([k, re]) => re.test(K.absentMeans?.[k] ?? '')) && K.fields.autoExposureEnabled === 'bool',
+    { a1: a1.refused, stored: ea(), bad: abad.filter((b) => b.got !== b.want), absent: Object.fromEntries(Object.keys(AABS).map((k) => [k, K.absentMeans?.[k]])) });
+  check('EN9 …the EV100 slots (ev100Night, ev100Day) are no longer reserved: tonemapExposure is the world\'s one manual exposure, and a write of either is refused as no field of environment',
+    !K.reservedFields?.includes('ev100Night') && !K.reservedFields?.includes('ev100Day') && ev.every((e) => e.got && e.got !== 'reserved') && !/ev100/i.test(K.help ?? ''), { ev, reserved: K.reservedFields });
+  check('EN9 …its docs pin the behaviour: × tonemapExposure × the sky\'s, one value per viewer\'s head, never stored or sent, a still takes the settled value, a client may skip it', ['tonemapExposure × the sky', 'per viewer\'s head', 'never stored or sent', 'still', 'skip'].every((w) => (K.docs?.autoExposureEnabled ?? '').includes(w)), K.docs?.autoExposureEnabled);
+  check('EN9 …the client reads it beside the exposure (sky.js applyWorldEnvironment hands the environment to render/post.js setAutoExposure)', /setAutoExposure\(e\)/.test(read('client/lib/sky/sky.js')), '');
   check('EN7 …the client reads it beside the exposure (sky.js applyWorldEnvironment sets the curve through render/tonemap.js)', /setTonemap\(renderer, e\.tonemapMode\)/.test(read('client/lib/sky/sky.js')), '');
 });
 

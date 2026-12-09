@@ -219,6 +219,14 @@ console.log('\n3. the cards: their fields commit as door requests and read back 
       && canon(gf('glowBlendMode')?.options?.map((o: any) => o.v)) === canon(['additive', 'screen']) && gf('glowBlendMode')?.value === 'screen'
       && e1g.one.ok && e1g.ops.length === 1 && st().environment?.glowEnabled === true && st().environment?.glowIntensity === 0.8 && st().environment?.glowBlendMode === 'additive' && readBack('environment.glowEnabled') === true,
     JSON.stringify({ f: ['glowEnabled', 'glowIntensity', 'glowBlendMode'].map(gf), errs: e1g.errors, env: st().environment }));
+  // auto exposure: a check (autoExposureEnabled, absent off), Godot 3's numbers shown when absent; one merge
+  const sa = worldSchema(st(), { now: now() }), af = (k: string) => fieldAt(sa, `environment.${k}`);
+  const e1a = edit({ 'environment.autoExposureEnabled': true, 'environment.autoExposureScale': 0.6, 'environment.autoExposureMaxLuma': 4 });
+  check('environment auto exposure rows: autoExposureEnabled a check (off when absent), scale 0.4 / speed 0.5 / min luma 0.05 / max luma 8 shown when absent, the registry\'s limits; an edit is one merge, read back',
+    af('autoExposureEnabled')?.t === 'check' && af('autoExposureEnabled')?.value === false && af('autoExposureScale')?.value === 0.4 && af('autoExposureSpeed')?.value === 0.5 && af('autoExposureMinLuma')?.value === 0.05 && af('autoExposureMaxLuma')?.value === 8
+      && af('autoExposureScale')?.min === 0.01 && af('autoExposureMaxLuma')?.max === 16
+      && e1a.one.ok && e1a.ops.length === 1 && st().environment?.autoExposureEnabled === true && st().environment?.autoExposureScale === 0.6 && st().environment?.autoExposureMaxLuma === 4 && readBack('environment.autoExposureEnabled') === true,
+    JSON.stringify({ f: ['autoExposureEnabled', 'autoExposureScale', 'autoExposureMaxLuma'].map(af), errs: e1a.errors, env: st().environment }));
   const e2 = edit({ 'terrain.amplitude': '*=2', 'terrain.color': '#112233', 'grass.density': 1.4, 'weather.state': 'rain' });
   check('ground, grass and weather edits: one set terrain, one set grass, one weather request', canon(e2.ops.map((o: any) => o.verb === 'set' ? `set ${o.args.component}` : o.verb).sort()) === canon(['set grass', 'set terrain', 'weather']), JSON.stringify(e2.ops));
   check('…and the door takes the edit as ONE request (one act, one undo)', e2.one.ok, JSON.stringify(e2.one.refused));

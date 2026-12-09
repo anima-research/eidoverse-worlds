@@ -10,7 +10,7 @@ import { BAKE_INTERCEPT, attachBakedDome, detachBakedDome, updateBakedDome, bake
   envTexture, adoptEnvironment, paintEnvironment, whenBakeReady, bakedRefreshing } from './sky_baked.js';
 import { beginWork } from '../render/loadwork.js';
 import { setTonemap } from '../render/tonemap.js';
-import { setGlow } from '../render/post.js';
+import { setGlow, setAutoExposure, settleExposure } from '../render/post.js';
 import { makeSwapChain, SHOWN_UNKNOWN } from './sky_swapchain.js';
 import { serializeBakes as serializeBakesWith, BAKE_GUARD, BAKE_AFTER, BAKE_HELD } from './sky_bakelock.js';
 import { showInterimSky, interimSkyObject, updateInterimSky, hideInterimSky, interimSkyShown } from './sky_interim.js';
@@ -79,9 +79,12 @@ function takeEngineHemi(ambient = 1) {
 function applyWorldEnvironment() {
   const e = env(), share = skyShare();
   if (scene.fog) scene.fog.density = e.fogDensity ?? REST.fog;
-  renderer.toneMappingExposure = skyOwn.exposure * (e.tonemapExposure ?? 1);
+  // × the viewer's brightness trim (settings view.brightness, stops: theirs, never the world's). Auto exposure, when drawn,
+  // multiplies this on the GPU (render/autoexposure.js); with it off or skipped, this is the exposure
+  renderer.toneMappingExposure = skyOwn.exposure * (e.tonemapExposure ?? 1) * 2 ** (settings.effective('view.brightness') ?? 0);
   setTonemap(renderer, e.tonemapMode);   // and its curve (render/tonemap.js): set together, so they change together
   setGlow(e);   // and its glow (render/post.js): what is brighter than white, after this exposure
+  setAutoExposure(e);   // and its auto exposure (render/post.js): × scale / the adapted luminance, on top of this exposure
   // Godot's ambient: mix(colour × energy, the sky's ambient, share): the share scales the sky's hemisphere here and its
   // image light's diffuse (SKY_SHARE); the rest is this light, the same at every hour. × π: three's indirect diffuse is
   // irradiance × albedo/π, Godot's ambient × albedo
@@ -94,6 +97,8 @@ export function applyEnvironment(e) { envLogged = e && typeof e === 'object' ? {
 /** A local look at an environment the panel has not logged (null ends it). */
 export function previewEnvironment(e) { envPreview = e && typeof e === 'object' ? { ...e } : null; applyWorldEnvironment(); }
 export const loggedEnvironment = () => envLogged;
+settings.subscribe('view.brightness', () => applyWorldEnvironment());
+bus.on('world-reset', () => settleExposure());   // a new world is a new view: its first frame takes its converged exposure
 let currentWorld = null;
 
 export const skyArgs = () => clock?.args ?? {};

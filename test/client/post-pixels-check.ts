@@ -59,9 +59,10 @@ try {
     // that hands post.js the WORLD's bloom (none here) between our frames; every frame of ours re-asserts the test's value
     // __setB(intensity): 0 = no glow; else the environment's glowEnabled at that intensity, in __want.mode (additive unless a row says screen)
     const post = await import('/lib/render/post.js'); g.__want = { bloom: 0, mode: 'additive', exposure: 1 };
-    const env = () => (g.__want.bloom > 0 ? { glowEnabled: true, glowIntensity: g.__want.bloom, glowBlendMode: g.__want.mode } : null);
+    // __want.ae: the environment's autoExposure* fields (null: none), held beside the glow
+    const env = () => ({ ...(g.__want.bloom > 0 ? { glowEnabled: true, glowIntensity: g.__want.bloom, glowBlendMode: g.__want.mode } : {}), ...(g.__want.ae ?? {}) });
     g.__setB = (v) => { g.__want.bloom = v; post.setGlow(env()); };
-    const hold = () => { post.setGlow(env()); holdE(); };
+    const hold = () => { post.setGlow(env()); post.setAutoExposure?.(env()); holdE(); };
     const postFrame = async () => { hold(); const d = post.postPass(renderer, S, cam); if (d) d(); else renderer.render(S, cam); return grab(); };
     // frames until two in a row read the same (a WebGL program links in parallel and pops in a frame late, syncgate.js)
     const settle = async (f) => { let prev = null; for (let i = 0; i < 90; i++) { await new Promise((r) => requestAnimationFrame(r)); const px = await f(); if (prev && px.every((v, j) => v === prev[j])) return px; prev = px; } return null; };
@@ -69,7 +70,7 @@ try {
     const lum = (px, cx, cy, r0, r1) => { let t = 0, n = 0; for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { const d = Math.hypot(x - cx, y - cy); if (d >= r0 && d < r1) { const i = (y * W + x) * 4; t += 0.2126 * px[i] + 0.7152 * px[i + 1] + 0.0722 * px[i + 2]; n++; } } return n ? t / n : 0; };
     const proj = (o) => { const v = o.position.clone().project(cam); return [(v.x + 1) / 2 * W, (1 - v.y) / 2 * H]; };
     await renderer.compileAsync(S, cam);
-    g.__pp = { THREE, renderer, S, cam, lit, hot, hold, plainFrame, postFrame, settle, diff, lum, proj, W, H };
+    g.__pp = { THREE, renderer, S, cam, lit, hot, hold, holdE, grab, plainFrame, postFrame, settle, diff, lum, proj, W, H };
     return { backend: renderer.backend.isWebGLBackend ? 'webgl' : 'webgpu', W, H, samples: renderer.samples };`);
   console.log(`  · ${JSON.stringify(setup)}`);
   check("PX-setup the page runs WebGL 2, as asked", setup.backend === "webgl", JSON.stringify(setup));
@@ -187,6 +188,82 @@ try {
     return a && b ? { plain: rgb(a), screen: rgb(b) } : null;`);
   console.log(`  · ${JSON.stringify(core)}`);
   check("PX10 Screen never darkens: an emitter at 8× white under glowIntensity 1, Screen, is at least as bright at its core as with no glow, every channel (Godot's formula greys it: we differ)", !!core && core.screen.every((v: number, i: number) => v >= core.plain[i] - 1), JSON.stringify(core));
+
+  // AUTO EXPOSURE (Godot 3's auto_exposure_*, render/autoexposure.js): a flat unlit view at known scene-linear values, an
+  // orthographic camera; two halves so a mean can be told from a log mean. The adapted luminance is read back (postExposure).
+  // Each "first frame" is the first of a NEW pipeline (fresh targets), its programs already linked by an earlier one
+  const aeSetup = await js(`const p = globalThis.__pp, T = p.THREE, post = await import('/lib/render/post.js'), g = globalThis;
+    const A = new T.Scene(), cam = new T.OrthographicCamera(-1, 1, 1, -1, 0.1, 10); cam.position.z = 5;
+    const half = (x) => { const m = new T.Mesh(new T.PlaneGeometry(1, 2), new T.MeshBasicNodeMaterial()); m.position.x = x; A.add(m); return m; };
+    const L = half(-0.5), R = half(0.5);
+    const paint = (l, r = l) => { L.material.color.setRGB(...l, T.LinearSRGBColorSpace); R.material.color.setRGB(...r, T.LinearSRGBColorSpace); };
+    const aeFrame = async (sc = A, c = cam) => { p.hold(); const d = post.postPass(p.renderer, sc, c); if (d) d(); else p.renderer.render(sc, c); return p.grab(); };
+    const plainAt = (e, sc = A, c = cam) => { g.__want.exposure = e; p.holdE(); p.renderer.setRenderTarget(null); p.renderer.render(sc, c); const px = p.grab(); g.__want.exposure = 1; return px; };
+    const none = async () => { g.__want.ae = null; g.__setB(0); await aeFrame(); };
+    const read = async () => { const r = await post.postExposure(p.renderer); return r && { lum: Math.round(r.lum * 1e5) / 1e5, factor: Math.round(r.factor * 1e4) / 1e4 }; };
+    paint([0.1, 0.1, 0.1]); await p.renderer.compileAsync(A, cam);
+    g.__ae = { A, cam, paint, aeFrame, plainAt, none, read };
+    // warm: one pipeline with auto exposure, run until its programs link, then none
+    g.__want.ae = { autoExposureEnabled: true }; await p.settle(() => aeFrame()); await none();
+    return { built: post.postDebug().built };`);
+  console.log(`  · ${JSON.stringify(aeSetup)}`);
+
+  const flat = await js(`const p = globalThis.__pp, a = globalThis.__ae, post = await import('/lib/render/post.js'), g = globalThis;
+    const view = async (l, r, ae) => { a.paint(l, r); await a.none(); g.__want.ae = { autoExposureEnabled: true, ...ae }; const first = await a.aeFrame(); const got = await a.read(); return { first, got, d: post.postDebug() }; };
+    const grey = await view([0.1, 0.1, 0.1], undefined, {});
+    const ref4 = a.plainAt(4);
+    const dark = await view([0.01, 0.01, 0.01], undefined, {});
+    const ref8 = a.plainAt(8);
+    const red = await view([0.3, 0.1, 0.05], undefined, {});
+    const split = await view([0.02, 0.02, 0.02], [0.38, 0.38, 0.38], {});
+    const bright = await view([0.1, 0.1, 0.1], undefined, { autoExposureScale: 0.8, autoExposureMinLuma: 0.2 });
+    await a.none();
+    return { grey: grey.got, greyForced: grey.d.autoExposure?.view, greyDiff: p.diff(grey.first, ref4), dark: dark.got, darkDiff: p.diff(dark.first, ref8), red: red.got, split: split.got, bright: bright.got, passes: grey.d.passes };`);
+  console.log(`  · ${JSON.stringify(flat)}`);
+  check("PXA1 auto exposure alone (no glow), a flat view at 0.1: a pipeline whose FIRST frame measures 0.1 and exposes × 0.4 / 0.1 = 4, the same picture as the plain path at exposure 4 (a multiplier with tonemapExposure, nothing else)",
+    flat.passes === "ae" && Math.abs(flat.grey?.lum - 0.1) < 1e-3 && Math.abs(flat.grey?.factor - 4) < 0.04 && flat.greyForced?.forced === 1 && flat.greyDiff.max <= 1, JSON.stringify({ grey: flat.grey, forced: flat.greyForced, diff: flat.greyDiff }));
+  check("PXA2 a view darker than autoExposureMinLuma (0.01 < 0.05) is brightened only to scale / min = 8 (Godot's clamp on the luminance), the plain picture at 8, on its first frame too",
+    Math.abs(flat.dark?.lum - 0.05) < 1e-4 && flat.darkDiff.max <= 1, JSON.stringify({ dark: flat.dark, diff: flat.darkDiff }));
+  check("PXA3 the measure is the brightest channel (Godot), not luminance: a view at linear (0.3, 0.1, 0.05) measures 0.3 (its luminance is 0.14)", Math.abs(flat.red?.lum - 0.3) < 2e-3, JSON.stringify(flat.red));
+  check("PXA4 the measure is the arithmetic mean over the view (Godot), not a log mean: half 0.02, half 0.38 measures 0.2 (a log mean would be 0.087)", Math.abs(flat.split?.lum - 0.2) < 0.01, JSON.stringify(flat.split));
+  check("PXA5 the fields reach the GPU: scale 0.8 over a min luma of 0.2 holds a view at 0.1 to 0.2, exposure 4", Math.abs(flat.bright?.lum - 0.2) < 1e-4 && Math.abs(flat.bright?.factor - 4) < 0.01, JSON.stringify(flat.bright));
+
+  const adapt = await js(`const p = globalThis.__pp, a = globalThis.__ae, post = await import('/lib/render/post.js'), g = globalThis;
+    a.paint([0.1, 0.1, 0.1]); await a.none(); g.__want.ae = { autoExposureEnabled: true, autoExposureSpeed: 2 };
+    await a.aeFrame(); const at = await a.read();
+    a.paint([0.4, 0.4, 0.4]); await new Promise((r) => requestAnimationFrame(r));
+    await a.aeFrame(); const one = await a.read(), k = post.postDebug().autoExposure?.view?.k;
+    const steps = []; for (let i = 0; i < 6; i++) { await new Promise((r) => requestAnimationFrame(r)); await a.aeFrame(); steps.push((await a.read())?.lum); }
+    post.settleExposure(); await a.aeFrame(); const settled = await a.read();
+    const { adaptStep } = await import('/lib/render/autoexposure.js');
+    const want = at && k != null ? adaptStep(at.lum, 0.4, k, 0.05, 8) : null;
+    await a.none();
+    return { at, one, k, want, steps, settled };`);
+  console.log(`  · ${JSON.stringify(adapt)}`);
+  check("PXA6 after a change the exposure eases: one frame later the GPU holds Godot's step (prev + (measured − prev) × k, k = 1 − exp(−speed × dt)), its JS twin, to 1e-4",
+    adapt.k > 0 && adapt.k < 1 && adapt.want != null && Math.abs(adapt.one?.lum - adapt.want) < 1e-4 && adapt.one.lum > 0.1 + 1e-4 && adapt.one.lum < 0.4 - 1e-4, JSON.stringify(adapt));
+  check("PXA6 …and keeps climbing toward the new view, frame on frame, without passing it", adapt.steps.every((v: number, i: number) => v > (i ? adapt.steps[i - 1] : adapt.one.lum) && v < 0.4), JSON.stringify(adapt.steps));
+  // the scene pass is half float: 0.4 is held as 0.39990 (an ulp there is 0.00024), so "converged" is to 5e-4
+  check("PXA7 settleExposure() (a still: capture.js) takes the converged value on the next frame (0.4, to the scene pass's half float)", Math.abs(adapt.settled?.lum - 0.4) < 5e-4 && adapt.steps[5] < 0.3, JSON.stringify(adapt.settled));
+
+  // PXA8: glow and auto exposure in one pipeline: the glow's threshold is on the exposed colour, so the picture is exactly the
+  // one with auto exposure off and the exposure × its factor. The FIRST frame of a new pipeline must already be that: three
+  // runs updateBefore nodes in the order the output graph meets them, and the glow's high pass reads this frame's factor only
+  // if auto exposure's node is met first (post.js ORDER MATTERS); otherwise it reads fresh targets (a factor of 4000)
+  const both = await js(`const p = globalThis.__pp, a = globalThis.__ae, post = await import('/lib/render/post.js'), g = globalThis;
+    p.S.add(p.hot); await p.renderer.compileAsync(p.S, p.cam);
+    const on = () => { g.__want.ae = { autoExposureEnabled: true, autoExposureScale: 0.8 }; g.__setB(1.5); };
+    on(); await p.settle(() => a.aeFrame(p.S, p.cam));
+    await a.none(); on();
+    const first = await a.aeFrame(p.S, p.cam), f = await a.read(), passes = post.postDebug().passes;
+    g.__want.ae = null; g.__setB(1.5); g.__want.exposure = f?.factor ?? 1;
+    const ref = await p.settle(p.postFrame); g.__want.exposure = 1;
+    g.__setB(0); await p.postFrame(); p.S.remove(p.hot);
+    const [cx, cy] = p.proj(p.hot), r = 0.45 / (2 * Math.tan(25 * Math.PI / 180) * 6) * p.H, ring = (px) => Math.round(p.lum(px, cx, cy, r * 1.4, r * 2.4) * 100) / 100;
+    return { passes, f, diff: ref ? p.diff(first, ref) : null, ring: ref ? [ring(first), ring(ref)] : null };`);
+  console.log(`  · ${JSON.stringify(both)}`);
+  check("PXA8 glow + auto exposure: the first frame of a new pipeline is the picture with auto exposure off at exposure × its factor, glow included (glow reads the adapted exposure, this frame's)",
+    both.passes === "glow+ae" && both.f?.factor > 1 && !!both.diff && both.diff.max <= 2 && both.ring?.[0] > 10, JSON.stringify(both));
 
   const real = errors.filter((e) => !/popErrorScope|sky finish/.test(e));
   check("PX5 no page errors", real.length === 0, JSON.stringify(real.slice(0, 4)));

@@ -44,6 +44,14 @@ export const SETTINGS = {
     hint: 'Screen effects a world asks for, such as glow round bright lamps and fire. Off draws every world plain: cheaper, and kinder to eyes that find them too much. A world never turns them back on for you. Not drawn in a headset yet.' },
   'post.glow': { type: 'enum', values: [0, 25, 50, 75, 100], default: 100, label: 'glow', showIf: 'post.enabled',
     hint: 'How strongly you see the glow a world asks for, as a share of what it asks: 100% is the owner\'s look, 0% none (and costs nothing). A world that asks for no glow looks the same at every setting.' },
+  // a client may skip auto exposure (the low tier does: a pipeline and its measurement are a cost); worlds must look right
+  // without it, which is exposure fixed at tonemapExposure × the sky's (render/autoexposure.js)
+  'post.autoExposure': { type: 'bool', tiers: { low: false, medium: true, high: true, ultra: true }, label: 'auto exposure', showIf: 'post.enabled',
+    hint: 'Some worlds adapt their brightness to what you look at, as an eye does: darker towards a bright sky, brighter in a dark room, easing over a few seconds. Off keeps the world at its owner\'s fixed brightness, and costs less. A world that does not adapt looks the same either way. Not drawn in a headset yet.' },
+  // the viewer's own brightness, in stops, on top of whatever the world and auto exposure give; not a post effect, so
+  // post.enabled off leaves it in place. A world never sees or sets it
+  'view.brightness': { type: 'enum', values: [-1, -0.5, 0, 0.5, 1], default: 0, label: 'brightness',
+    hint: 'Your own brightness for every world, in stops: +1 is twice as bright, −1 half. Only your view changes. Changes live.' },
   'particles.density': { type: 'enum', values: ['low', 'med', 'full'], tiers: { low: 'low', medium: 'full', high: 'full', ultra: 'full' },
     shed: { floor: 'low' }, was: 'ew-particles', label: 'particles',
     hint: 'How many sprites particle effects draw. auto lets the engine thin them under load and restore them after.' },
