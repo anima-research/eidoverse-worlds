@@ -569,9 +569,10 @@ console.log("\nInstances, the draft antra/instances:");
   const door = scratchWorld("gv-door"); door.seed({ v: vol });
   const okd = door.call("batch", { requests: r.ops });
   check("GV2 …and the door takes what the cards write", okd.ok === true, okd.refused);
-  const said = (st: any) => fieldAt(inspectSchema(vol, "v", { gi: () => st }), "gi.status")?.value ?? null;
-  check("GV3 the status line says the bake's state on this viewer: baked, baking, stale, off (and why off can be)",
-    said("baked") === "baked" && /baking/.test(said("baking") ?? "") && /stale/.test(said("stale") ?? "") && /off for you/.test(said("off") ?? "") && /global illumination/.test(said("off") ?? ""), ["baked", "baking", "stale", "off"].map(said));
+  const row = (st: any) => fieldAt(inspectSchema(vol, "v", { gi: () => st }), "gi.status"), said = (st: any) => row(st)?.value ?? null;
+  check("GV3 the status line says the bake's state on this viewer in a few words (it fits the card): baked, baking, stale, off; its hint says why off can be",
+    said("baked") === "baked" && /baking/.test(said("baking") ?? "") && /stale/.test(said("stale") ?? "") && /off for you/.test(said("off") ?? "") && /global illumination/.test(row("off")?.hint ?? "")
+      && ["baked", "baking", "stale", "off"].every((st) => (said(st) ?? "").length <= 24), ["baked", "baking", "stale", "off"].map(said));
   check("GV3 …no status line where the client has none to give (an agent's reading, a test)", fieldAt(inspectSchema(vol, "v"), "gi.status") == null, fieldAt(inspectSchema(vol, "v"), "gi.status"));
   const loose = inspectSchema({ ...vol, zone: undefined }, "v", { gi: () => "baked" }).groups.find((g: any) => g.group === "gi");
   check("GV3 …a GI volume with no box zone says so first, and shows no status", /box zone/.test(loose?.fields?.[0]?.value ?? "") && !loose?.fields?.some((f: any) => f.k === "status"), loose?.fields?.[0]);

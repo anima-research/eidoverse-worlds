@@ -430,9 +430,11 @@ export function inspectSchema(ent, id, live = {}) {
     const fields = [V('spacing', { label: 'probe spacing' }), V('energy', { label: 'energy' }), V('bounces', { label: 'bounces' })];
     const why = !(isBag(c.zone) && c.zone.shape === 'box' && c.zone.global !== true) ? '⚠ it reads a box zone: give this thing a box Zone (its extent)' : null;
     const st = typeof live.gi === 'function' ? live.gi(id) : null;
-    const said = { off: 'off for you (Video ▸ global illumination is off, this browser can\'t bake it, or a nearer volume holds the one grid)', baking: 'baking (a probe a frame)', stale: 'stale: what it sees changed, it rebakes in a moment', baked: 'baked' };
+    const said = { off: ['off for you', 'Video ▸ global illumination is off, this browser can\'t bake it, or a nearer GI volume holds the one grid a viewer keeps'],
+      baking: ['baking…', 'a probe a frame, from the room\'s still things and lamps'], stale: ['stale: rebakes shortly', 'new, or something it sees changed: it rebakes once the room has been still a moment'],
+      baked: ['baked', 'what moves is never in it; an edit to a still thing or a lamp in it rebakes it'] };
     if (why) fields.unshift({ t: 'info', label: '', value: why });
-    else if (st && said[st]) fields.push({ t: 'info', k: 'status', label: 'bake', value: said[st] });
+    else if (st && said[st]) fields.push({ t: 'info', k: 'status', label: 'bake', value: said[st][0], hint: said[st][1] });
     groups.push({ group: 'gi', label: 'GI volume', types: ['gi-volume'], fields });
   }
 
