@@ -16,6 +16,8 @@ import { pending, P } from './scheduler.js';
 import { ask, spent } from './framebudget.js';
 import { worldLights, glowScale } from './lightrig.js';
 import { settings, SETTINGS } from '../settings.js';
+import { giBoxLines } from './gioutline.js';
+export { GI_PLACE, GI_OUTLINE, giBoxLines } from './gioutline.js';
 import { foldOfView } from '../../../shared/zone.js';
 import { worldPose, offChain } from '../../../shared/protocol/simlayer.js';
 export const GI_LEVELS = SETTINGS['gi.quality'].values;
@@ -33,19 +35,6 @@ const TIERS = { low: { cube: 8, cap: 250 }, high: { cube: 16, cap: 1000 } };
 //   meshes: the proxy's meshes, the largest. A bake step renders the whole proxy into six cube faces.
 export const GI_BOUNDS = Object.freeze({ grids: 1, lights: 16, meshes: 256 });
 
-/** What Create ▸ GI volume places: a room-sized box standing on the click. */
-export const GI_PLACE = Object.freeze({ size: Object.freeze([6, 3, 6]), label: 'GI volume' });
-/** A volume's state on this viewer, as its builder-mode outline shows it. */
-export const GI_OUTLINE = Object.freeze({ ghost: 0xffffff, baked: 0xffc070, baking: 0x66ccff, stale: 0x66ccff, off: 0x8a8a8a });
-/** A box's edges, never picked or baked (three's Line raycast would catch every click inside the room). */
-export function giBoxLines(size, status) {
-  const m = new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.BoxGeometry(...size)),
-    new THREE.LineBasicMaterial({ color: GI_OUTLINE[status] ?? GI_OUTLINE.off, transparent: true, opacity: 0.85, depthTest: false }));
-  m.raycast = () => {};
-  m.renderOrder = 998; m.castShadow = m.receiveShadow = false;
-  m.userData = { isGizmo: true, noPick: true, noCamCollide: true, perfscopeIgnore: true, noWet: true, noCloudShadow: true, giOutline: status };
-  return m;
-}
 
 // ---- pure: what to bake ----
 const fin = Number.isFinite, v3 = (x) => Array.isArray(x) && x.length === 3 && x.every(fin);

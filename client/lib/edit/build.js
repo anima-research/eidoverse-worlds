@@ -5,7 +5,7 @@ import { THREE, scene, camera, canvas } from '../core.js';
 import { bus, report } from '../base.js';
 import { loadGLB, libLabels, modelName } from '../assets.js';
 import { makeLightGizmo } from '../render/lightgizmo.js';
-import { GI_PLACE, giBoxLines } from '../render/gi.js';
+import { GI_PLACE, giBoxLines } from '../render/gioutline.js';
 import { discardObject, discardNow } from '../render/discard.js';
 import { entities, metaOf, bagOf, editHolds } from '../world.js';
 import { reindexCollider } from '../colliders.js';

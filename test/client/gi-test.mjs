@@ -555,9 +555,9 @@ if (G) {
   check('O1 …and leaving builder mode takes it away', await settles(() => lines().length === 0), lines().length);
   roomMeshes.delete('room'); G.setGiPref(level0);
   const lay = read('client/lib/edit/layout.js'), bld = read('client/lib/edit/build.js');
-  check('O5 Create ▸ GI volume holds a GI-volume ghost, and placing it writes a thing with a box zone of GI_PLACE\'s size, standing on the click, and a gi-volume',
+  check('O5 Create ▸ GI volume (the editor loads only render/gioutline.js, never the bake) holds a GI-volume ghost, and placing it writes a thing with a box zone of GI_PLACE\'s size, standing on the click, and a gi-volume',
     /label: 'GI volume', run: \(\) => holdGhost\('@gi-volume'/.test(lay) && /ghost\.lib === '@gi-volume'\) sent = Edits\.sendOps\(\[OP\.create\(id, \{ transform: \{ pos: \[p\.x, p\.y \+ GI_PLACE\.size\[1\] \/ 2, p\.z\] \}, components: \{ label: GI_PLACE\.label, zone: \{ shape: 'box', size: \[\.\.\.GI_PLACE\.size\] \}, 'gi-volume': \{\} \}/.test(bld)
-      && same(G.GI_PLACE.size, [6, 3, 6]), '');
+      && same(G.GI_PLACE.size, [6, 3, 6]) && /from '\.\.\/render\/gioutline\.js'/.test(bld) && !/render\/gi\.js'/.test(bld), '');
 }
 
 if (G) {
