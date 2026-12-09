@@ -19,7 +19,7 @@ let uttSeq = 0;
 let draining = false, listening = false;
 const keyAllows = () => !pttMode() || pttHeld() || draining;
 // the recognizer hears speech below the voice gate, which the room never does: a final result posts only if the room
-// heard you within HEARD_MS before it, and since the last one (or since the session began)
+// heard you within HEARD_MS before it, in this session (a final does not reset it: two quick phrases can finalize together)
 const HEARD_MS = 5000;
 let heardAt = -Infinity;
 const listenForRoom = () => { if (roomHearsDespiteModerator()) heardAt = performance.now(); };
@@ -74,10 +74,9 @@ export function setSTT(on) {
       if (!e.results[i].isFinal) continue;
       const text = e.results[i][0].transcript.trim();
       if (!text || !wanted || !micIsLive() || !keyAllows()) continue;
-      if (performance.now() - heardAt > HEARD_MS) { mark('dropped a caption the room never heard (below the voice gate)', 'drop:unheard'); continue; }
+      if (performance.now() - heardAt > HEARD_MS) { mark('A caption was dropped because the room had not heard you in the 5 seconds before it.', 'drop:unheard'); continue; }
       ++uttSeq; say(`🎙 ${text}`, { spoken: true, utt: uttSeq, live: true });
     }
-    if (fin) heardAt = -Infinity;
   };
   // Chrome ends recognition on silence: restart while wanted AND the mic is live
   // (SpeechRecognition holds its own capture, so the mic toggle must govern it; fails closed).

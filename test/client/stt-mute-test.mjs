@@ -106,8 +106,15 @@ await speak();
 await hush();
 rec.final('heard then finalized');
 t('a final result the room heard at some point since the last one is posted', posted('heard then finalized'));
-rec.final('next one unheard');
-t('the latch resets after a final: the next unheard result is NOT posted', !posted('next one unheard'));
+
+// two quick phrases, both heard, whose finals both land after the second has ended (a slow recognizer): both post
+skew += 6000;   // nothing heard for a while
+await speak(); await hush();
+await speak(); await hush();
+rec.final('quick first');
+rec.final('quick second');
+t('two heard phrases finalized late, together: both post (a final does not use up what the room heard)',
+  posted('quick first') && posted('quick second'));
 
 // a session that ends without a final does not carry what the room heard into the next one
 await speak();
