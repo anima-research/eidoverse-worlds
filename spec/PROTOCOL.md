@@ -316,12 +316,16 @@ lives in whatever reads it — a renderer, the authority's checks, a script.
   synced; a viewer may turn it off and a client may skip it, so a world must look
   right at `tonemapExposure` × the sky's), ambient occlusion (Godot's `ssao*`
   fields, off unless `ssaoEnabled`: only the ambient light is occluded, never
-  direct light; a viewer may turn it down or off and a client may skip it), the fog's density (per metre, three's squared-exponential curve),
+  direct light; drawn as three's GTAO with its obscurance halved, a calibration
+  inferred from Godot's ASSAO, unchecked against a Godot render; a viewer may turn it down or off and a client may skip it),
+  screen-space bounce light (Godot's `ssil*` fields, off unless `ssilEnabled`:
+  one bounce of what is on screen; a viewer may turn it down or off and a
+  client may skip it), the fog's density (per metre, three's squared-exponential curve),
   and the ambient, `mix(colour × energy, the sky's, ambientLightSkyContribution)`
   as Godot mixes it. `sky` keeps the clock, the weather, the dome and the
   strengths of its own lights. Every field absent is the look every world had
-  (ACES at exposure 1, no glow, no auto exposure, no ambient occlusion, fog 0.018, all the ambient the sky's); the tone curve's white, glow's levels, mix and map,
-  Godot's other SSAO dials, height fog and adjustments are reserved names in it. A write of
+  (ACES at exposure 1, no glow, no auto exposure, no ambient occlusion, no bounce light, fog 0.018, all the ambient the sky's); the tone curve's white, glow's levels, mix and map,
+  Godot's other SSAO and SSIL dials, height fog and adjustments are reserved names in it. A write of
   `sky.exposure` or `sky.fog` is refused with where it went; a stored one is
   not read. Not three.js's `scene.environment`, which is the sky's image light.
 - **A water body is a thing.** `water` on a thing (the same fields, `level` in

@@ -49,6 +49,10 @@ export const SETTINGS = {
   // draw calls (render lab, 11-27). Worlds must look right without it, as with every post effect
   'post.ao': { type: 'enum', values: [0, 25, 50, 75, 100], tiers: { low: 0, medium: 100, high: 100, ultra: 100 }, label: 'ambient occlusion', showIf: 'post.enabled',
     hint: 'How strongly you see the soft shadows a world asks for where things meet: corners, under tables, the creases of a body. A share of what it asks: 100% is the owner\'s look, 0% none, and costs nothing. It draws the scene a second time, so it costs more than glow. A world that asks for none looks the same at every setting.' },
+  // screen-space bounce light: a share of the world's ssilIntensity. Off below high: 48 samples a pixel at full resolution
+  // and a denoise, on top of the pre-pass AO also draws (render/ssil.js)
+  'post.ssil': { type: 'enum', values: [0, 25, 50, 75, 100], tiers: { low: 0, medium: 0, high: 100, ultra: 100 }, label: 'bounce light', showIf: 'post.enabled',
+    hint: 'How strongly you see the light a world bounces from what is on screen onto what is near it (a sunlit floor tinting a wall). A share of what it asks: 100% is the owner\'s look, 0% none, and costs nothing. The most costly screen effect. A world that asks for none looks the same at every setting.' },
   // a client may skip auto exposure (the low tier does: a pipeline and its measurement are a cost); worlds must look right
   // without it, which is exposure fixed at tonemapExposure × the sky's (render/autoexposure.js)
   'post.autoExposure': { type: 'bool', tiers: { low: false, medium: true, high: true, ultra: true }, label: 'auto exposure', showIf: 'post.enabled',

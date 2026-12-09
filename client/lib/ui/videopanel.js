@@ -48,6 +48,7 @@ const SHOW = {
   'render.scale': (v) => `${Math.round(v * 100)}%`,
   'post.glow': (v) => `${v}%`,
   'post.ao': (v) => `${v}%`,
+  'post.ssil': (v) => `${v}%`,
   'view.brightness': (v) => (v === 0 ? 'normal' : `${v > 0 ? '+' : '−'}${Math.abs(v) === 0.5 ? '½' : Math.abs(v)} stop`),
   'shadows.sunResolution': (v) => `${v}²`,
   'shadows.spotResolution': (v) => `${v}²`,

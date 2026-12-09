@@ -124,6 +124,7 @@ const AE_NUMS = [
   ['autoExposureMinLuma', 'auto exposure min luma', 1, 0.01, 0.05], ['autoExposureMaxLuma', 'auto exposure max luma', 16, 0.1, 8],
 ];
 // ambient occlusion: Godot's ssao_* numbers, absent shown at its defaults (the registry's absentMeans)
+const SSIL_NUMS = [['ssilRadius', 'bounce radius', 8, 0.1, 5], ['ssilIntensity', 'bounce intensity', 4, 0.05, 1], ['ssilNormalRejection', 'bounce normal rejection', 1, 0.05, 1]];
 const SSAO_NUMS = [['ssaoRadius', 'AO radius', 4, 0.05, 1], ['ssaoIntensity', 'AO intensity', 8, 0.05, 2], ['ssaoPower', 'AO power', 4, 0.05, 1.5]];
 // the ambient's colour: linear [r, g, b] in the component, #rrggbb (sRGB, what a picker shows) in the editor
 const toLin = (c) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4), toSrgb = (c) => (c <= 0.0031308 ? c * 12.92 : 1.055 * c ** (1 / 2.4) - 0.055);
@@ -217,7 +218,12 @@ export function worldSchema(st, live = {}) {
     hint: ro.hint ?? 'soft darkening where things meet, in the ambient light only. Each viewer may turn it down or off, and headsets skip it, so the world should look right without it' },
   ...SSAO_NUMS.map(([k, label, softMax, step, def]) => ({ t: 'num', k, label, value: typeof en[k] === 'number' ? en[k] : def, def,
     ...limitsOf('environment', k), softMax, step, dp: 2, ...ro })));
-  if (environment != null) envFields.push({ t: 'btn', k: 'remove', label: 'remove the environment', danger: true, hint: 'back to the look every world had (ACES at exposure 1, fog 0.018, all ambient the sky\'s, no glow, no auto exposure, no ambient occlusion)', ...ro });
+  // screen-space indirect light (Godot's ssil_*): off unless enabled, absent numbers shown at Godot's defaults
+  envFields.push({ t: 'check', k: 'ssilEnabled', label: 'bounce light', value: en.ssilEnabled === true, def: false, ...ro,
+    hint: ro.hint ?? 'one bounce of the light on screen onto what is near it. Each viewer may turn it down or off, and headsets and lower quality skip it, so the world should look right without it' },
+  ...SSIL_NUMS.map(([k, label, softMax, step, def]) => ({ t: 'num', k, label, value: typeof en[k] === 'number' ? en[k] : def, def,
+    ...limitsOf('environment', k), softMax, step, dp: 2, ...ro })));
+  if (environment != null) envFields.push({ t: 'btn', k: 'remove', label: 'remove the environment', danger: true, hint: 'back to the look every world had (ACES at exposure 1, fog 0.018, all ambient the sky\'s, no glow, no auto exposure, no ambient occlusion, no bounce light)', ...ro });
   groups.push({ group: 'environment', label: 'Environment', fields: envFields });
 
   const t = isBag(terrain) ? terrain : null;

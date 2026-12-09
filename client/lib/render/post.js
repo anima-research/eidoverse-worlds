@@ -11,6 +11,8 @@
 // Ambient occlusion (render/ao.js, Godot 4's ssao_*) is drawn BEFORE that pipeline each frame, by a pipeline of its own
 // (pre-pass → GTAO → its target), and read inside the scene pass's lighting, on the ambient light only. It keeps the pipeline
 // alive without glow, like auto exposure; the viewer's post.ao is a share of its intensity (0% builds nothing).
+// Screen-space indirect light (render/ssil.js, Godot 4's ssil_*) reads the same pre-pass and the scene pass's colour and
+// albedo, and its bounce is added to the scene colour before exposure; the viewer's post.ssil is a share of it.
 //
 // Godot's glow, mapped (servers/rendering/renderer_rd/shaders/effects/copy.glsl and tonemap.glsl, master):
 //   · first pass, on the EXPOSED colour: × strength, then feedback = max(smoothstep(threshold, threshold + scale,
@@ -50,7 +52,9 @@ import { COMPONENTS } from '../../../shared/protocol/componentspec.js';
 import { pass, Fn, smoothstep, max, min, vec3, vec4, uniform, clamp, mix, float } from 'three/tsl';
 import { bloom as bloomNode } from 'three/addons/tsl/display/BloomNode.js';
 import { autoExposure, AE_ABSENT, exposureOf } from './autoexposure.js';
-import { makeAo, aoContext, SSAO_ABSENT } from './ao.js';
+import { makePrePass } from './prepass.js';
+import { makeAo, aoContext, aoVisibility, SSAO_ABSENT } from './ao.js';
+import { makeSsil, ssilMrt, SSIL_ABSENT } from './ssil.js';
 
 // absent = Godot latest's default for each field (the registry's absentMeans say the same)
 export const GLOW_ABSENT = Object.freeze({ enabled: false, intensity: 0.3, strength: 1, bloom: 0, blendMode: 'screen', hdrThreshold: 1, hdrScale: 2, hdrLuminanceCap: 12 });
@@ -88,12 +92,22 @@ export function setSsao(e) {
   SSAO = { enabled: e?.ssaoEnabled === true, ...Object.fromEntries(Object.keys(SSAO_FIELD).map((k) => [k, ssaoNum(e, k)])) };
   if (built) tune(built);
 }
+// screen-space indirect light (render/ssil.js, Godot 4's ssil_*): absent = Godot's default; out of range held to the registry's
+const SSIL_FIELD = { radius: 'ssilRadius', intensity: 'ssilIntensity', normalRejection: 'ssilNormalRejection' };
+const ssilNum = (e, k) => { const v = e?.[SSIL_FIELD[k]], r = RANGES[SSIL_FIELD[k]]; return typeof v === 'number' && Number.isFinite(v) ? Math.min(r.max, Math.max(r.min, v)) : SSIL_ABSENT[k]; };
+let SSIL = { ...SSIL_ABSENT };
+/** The world's screen-space indirect light, from its environment (sky.js applyWorldEnvironment, beside the AO; null = none). */
+export function setSsil(e) {
+  SSIL = { enabled: e?.ssilEnabled === true, ...Object.fromEntries(Object.keys(SSIL_FIELD).map((k) => [k, ssilNum(e, k)])) };
+  if (built) tune(built);
+}
 /** The next frame takes the converged exposure at once (a still or an agent's snapshot: capture.js; a new world). */
 export function settleExposure() { built?.ae?.settle(); }
 
 const viewerGlow = () => (settings.effective('post.enabled') ? settings.effective('post.glow') / 100 : 0);
 const viewerAo = () => (settings.effective('post.enabled') ? (settings.effective('post.ao') ?? 100) / 100 : 0);
-let built = null;          // { pipe, scenePass, glow, ae, ao, u, scene, camera, key, frames }
+const viewerSsil = () => (settings.effective('post.enabled') ? (settings.effective('post.ssil') ?? 100) / 100 : 0);
+let built = null;          // { pipe, scenePass, glow, ae, pre, ao, ssil, u, scene, camera, key, frames }
 let failed = null;
 let builds = 0, active = false, why = 'no pass asked: the world\'s environment sets no glowEnabled';
 
@@ -118,12 +132,19 @@ function aoWhyNot() {
   if (!(SSAO.intensity > 0)) return 'no ambient occlusion asked: ssaoIntensity 0';
   return null;
 }
-/** [key, why]: key names the passes ('ao', 'glow', 'ae', joined by '+' in that order), '' for none */
+function ssilWhyNot() {
+  if (!SSIL.enabled) return 'no indirect light asked: ssilEnabled';
+  if (!settings.effective('post.enabled')) return 'off: this viewer\'s post effects';
+  if (!(viewerSsil() > 0)) return 'off: this viewer\'s indirect light at 0%';
+  if (!(SSIL.intensity > 0)) return 'no indirect light asked: ssilIntensity 0';
+  return null;
+}
+/** [key, why]: key names the passes ('ao', 'ssil', 'glow', 'ae', joined by '+' in that order), '' for none */
 function wanted() {
   if (failed) return ['', `failed: ${failed}`];
-  const o = aoWhyNot(), g = glowWhyNot(), a = aeWhyNot();
-  const key = [!o && 'ao', !g && 'glow', !a && 'ae'].filter(Boolean).join('+');
-  return [key, key ? null : [...new Set([o, g, a])].join('; ')];
+  const o = aoWhyNot(), i = ssilWhyNot(), g = glowWhyNot(), a = aeWhyNot();
+  const key = [!o && 'ao', !i && 'ssil', !g && 'glow', !a && 'ae'].filter(Boolean).join('+');
+  return [key, key ? null : [...new Set([o, i, g, a])].join('; ')];
 }
 
 // what three multiplies the scene colour by before its curve: toneMappingExposure, or nothing with no curve (ToneMappingNode)
@@ -131,6 +152,7 @@ const exposure = (r) => (r.toneMapping === THREE.NoToneMapping ? 1 : Math.max(r.
 function tune(b) {
   if (b.ae) b.ae.setParams(AE);
   if (b.ao) b.ao.set({ ...SSAO, intensity: SSAO.intensity * viewerAo() });
+  if (b.ssil) b.ssil.set({ ...SSIL, intensity: SSIL.intensity * viewerSsil() });
   if (!b.glow) return;
   b.glow.strength.value = G.intensity * viewerGlow();
   b.glow.threshold.value = G.hdrThreshold; b.glow.smoothWidth.value = G.hdrScale;
@@ -141,7 +163,7 @@ function tune(b) {
 function teardown() {
   const b = built; built = null;
   if (!b) return;
-  b.pipe.dispose(); b.glow?.dispose(); b.ae?.dispose(); b.ao?.dispose(); b.scenePass.dispose();
+  b.pipe.dispose(); b.glow?.dispose(); b.ae?.dispose(); b.ao?.dispose(); b.ssil?.dispose(); b.pre?.dispose(); b.scenePass.dispose();
 }
 
 function build(renderer, scene, camera, key) {
@@ -159,7 +181,9 @@ function build(renderer, scene, camera, key) {
   // lighting through the page's one AO context. Set on the renderer around the scene pass only, not as the pass's
   // contextNode: a PassNode merges its contextNode into a context of its own, a new id per pipeline, and every material
   // is built again for each (the render lab's out-of-memory, 11-28). Restored after, so the post passes never read it
-  const ao = passes.includes('ao') ? makeAo(renderer, scene, camera) : null;
+  // the screen-space pre-pass (render/prepass.js: depth, normals) is drawn first, by its own pipeline, for AO and SSIL both
+  const pre = passes.includes('ao') || passes.includes('ssil') ? makePrePass(renderer, scene, camera) : null;
+  const ao = passes.includes('ao') ? makeAo(pre, camera) : null;
   if (ao) {
     const up = scenePass.updateBefore.bind(scenePass);
     scenePass.updateBefore = (frame) => {
@@ -171,8 +195,13 @@ function build(renderer, scene, camera, key) {
   // auto exposure: its factor × the scene colour, ahead of the output pass's toneMappingExposure. ORDER MATTERS: three runs
   // updateBefore nodes in the order the output graph first meets them, so `ac` (scene pass, then this node) is met before the
   // glow below, and the glow's high pass reads this frame's adapted value (post-pixels PXA8 goes red if it is not)
+  // screen-space indirect light (render/ssil.js): the bounce added to the scene colour, before exposure. The scene pass then
+  // also writes albedo (one MRT for the page). Auto exposure's measure and glow's high pass read the scene colour without it
+  let ssil = null;
+  if (passes.includes('ssil')) { scenePass.setMRT(ssilMrt()); ssil = makeSsil(scenePass, pre, camera, ao ? aoVisibility() : null); }
+  const lit = ssil ? color.rgb.add(ssil.bounce) : color.rgb;
   const ae = passes.includes('ae') ? autoExposure(color) : null;
-  const ac = ae ? color.rgb.mul(ae) : color.rgb;
+  const ac = ae ? lit.mul(ae) : lit;
   let out = ac, glow = null;
   if (passes.includes('glow')) {
     glow = bloomNode(color, 1, 0, 1);
@@ -194,7 +223,7 @@ function build(renderer, scene, camera, key) {
   }
   pipe.outputNode = vec4(out, color.a);
   builds++;
-  built = { pipe, scenePass, glow, ae, ao, u, scene, camera, key, frames: 0 };
+  built = { pipe, scenePass, glow, ae, pre, ao, ssil, u, scene, camera, key, frames: 0 };
   tune(built);
 }
 
@@ -226,7 +255,8 @@ function draw(renderer, scene, camera, key) {
     const b = built, device = renderer.backend?.device;
     b.u.exp.value = exposure(renderer); b.u.white.value = screenWhite(renderer.toneMapping);
     if (b.glow) b.glow.strength.value = G.intensity * viewerGlow();
-    if (b.ao) { b.ao.set({ ...SSAO, intensity: SSAO.intensity * viewerAo() }); b.ao.render(renderer); }   // before the scene pass reads it
+    tune(b);   // the viewer's shares may have moved since the last frame
+    if (b.pre) { b.pre.render(renderer); b.ao?.bind(); }   // the pre-pass (and AO) before the scene pass reads them
     const watch = !!device?.pushErrorScope && b.frames++ < WATCH_FRAMES;
     if (watch) device.pushErrorScope('validation');
     try { b.pipe.render(); }
@@ -254,7 +284,7 @@ export function postPass(renderer, scene, camera) {
  *  and this view's adaptation (k: the last frame's share of the way; frames, forced: frames adapted and set at once).
  *  `_pipe`: live objects, for tests. The adapted value itself: postExposure(). */
 export const postDebug = () => ({
-  active, why, glow: { ...G }, viewer: viewerGlow(), ssao: { ...SSAO, viewer: viewerAo() }, built: !!built, passes: built?.key ?? '', builds, failed,
+  active, why, glow: { ...G }, viewer: viewerGlow(), ssao: { ...SSAO, viewer: viewerAo() }, ssil: { ...SSIL, viewer: viewerSsil() }, built: !!built, passes: built?.key ?? '', builds, failed,
   autoExposure: { ...AE, viewer: !!settings.effective('post.enabled') && !!settings.effective('post.autoExposure'),
     view: built?.ae ? { k: built.ae.k, frames: built.ae.frames, forced: built.ae.forced } : null },
   target: built ? [built.scenePass.renderTarget.width, built.scenePass.renderTarget.height] : null,
