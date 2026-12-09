@@ -527,6 +527,40 @@ if (G) {
 }
 
 if (G) {
+  // builder mode: every gi-volume's box drawn on its host (Godot's VoxelGI box, Unity's probe volume gizmo), coloured by its state here
+  const { tryUntil } = await import('../gate/wait.ts');
+  const settles = (pred, ms = 30000) => tryUntil('a gi outline state', async () => { await run(1); return pred() ? true : undefined; }, { ms, step: 1 }).then(Boolean);
+  const host = new core.THREE.Group(), lines = () => host.children.filter((o) => o.userData?.giOutline);
+  const level0 = G.giPref();
+  await fresh(); roomMeshes.set('room', host); G.setGiPref('low');
+  LR.requestLight('complight:o', { authored: true, pos: [0, 2.5, 0], intensity: 20, range: 6, decay: 2 });
+  St.hydrate(giRoom({ bounces: 0 }, { lamp: { pos: [0, 2.5, 0], light: { intensity: 20 } } })); await run(300);
+  check('O1 out of builder mode no outline is drawn', lines().length === 0, lines().length);
+  BUS.bus.emit('build-mode', true);
+  await settles(() => lines().length === 1);
+  const o = lines()[0], bb = o ? new core.THREE.Box3().setFromBufferAttribute(o.geometry.attributes.position) : null;
+  check('O1 in builder mode the volume\'s host wears one outline: its zone\'s box (3 × 3 × 3 m about the host\'s origin), a gizmo, never picked', lines().length === 1 && !!bb && same(bb.min.toArray(), [-1.5, -1.5, -1.5]) && same(bb.max.toArray(), [1.5, 1.5, 1.5])
+    && o.userData.isGizmo === true && (() => { host.updateMatrixWorld(true); const hits = new core.THREE.Raycaster(new core.THREE.Vector3(1.5, 1.5, 5), new core.THREE.Vector3(0, 0, -1)).intersectObject(host, true); return hits.length === 0; })() && o.material.depthTest === false, [lines().length, bb?.min?.toArray(), bb?.max?.toArray()]);
+  check('O2 a volume whose grid is baked shows baked', await settles(() => G.volumeStatus('room') === 'baked' && lines()[0]?.userData.giOutline === 'baked'), [G.volumeStatus('room'), lines()[0]?.userData.giOutline]);
+  LR.requestLight('complight:o', { authored: true, pos: [0, 2.5, 0], intensity: 40, range: 6, decay: 2 });
+  edit((es) => { es.lamp.light = { intensity: 40 }; });
+  check('O2 …an edit it sees shows stale until the rebake starts', await settles(() => lines()[0]?.userData.giOutline === 'stale', 3000), [G.volumeStatus('room'), lines()[0]?.userData.giOutline]);
+  check('O2 …then baking, then baked again', await settles(() => G.volumeStatus('room') === 'baking') && await settles(() => lines()[0]?.userData.giOutline === 'baked'), [G.volumeStatus('room'), lines()[0]?.userData.giOutline]);
+  G.setGiPref('off');
+  check('O2 …the dial off here shows off', await settles(() => lines()[0]?.userData.giOutline === 'off'), lines()[0]?.userData.giOutline);
+  edit((es) => { es.room.zone = { shape: 'box', size: [4, 3, 3] }; });
+  await settles(() => { const l = lines()[0]; return !!l && new core.THREE.Box3().setFromBufferAttribute(l.geometry.attributes.position).max.x === 2; });
+  check('O3 resizing the zone (here with the dial off, so its state holds) redraws the outline at the new size (one outline, not two)', lines().length === 1 && new core.THREE.Box3().setFromBufferAttribute(lines()[0].geometry.attributes.position).max.x === 2, lines().length);
+  BUS.bus.emit('build-mode', false);
+  check('O1 …and leaving builder mode takes it away', await settles(() => lines().length === 0), lines().length);
+  roomMeshes.delete('room'); G.setGiPref(level0);
+  const lay = read('client/lib/edit/layout.js'), bld = read('client/lib/edit/build.js');
+  check('O5 Create ▸ GI volume holds a GI-volume ghost, and placing it writes a thing with a box zone of GI_PLACE\'s size, standing on the click, and a gi-volume',
+    /label: 'GI volume', run: \(\) => holdGhost\('@gi-volume'/.test(lay) && /ghost\.lib === '@gi-volume'\) sent = Edits\.sendOps\(\[OP\.create\(id, \{ transform: \{ pos: \[p\.x, p\.y \+ GI_PLACE\.size\[1\] \/ 2, p\.z\] \}, components: \{ label: GI_PLACE\.label, zone: \{ shape: 'box', size: \[\.\.\.GI_PLACE\.size\] \}, 'gi-volume': \{\} \}/.test(bld)
+      && same(G.GI_PLACE.size, [6, 3, 6]), '');
+}
+
+if (G) {
   // (2) where GI can't run it is off, and says why where the lead's capture rig looks (giDebug)
   St.reset(); const before = quiet();
   core.renderer.backend = { isWebGLBackend: true, extensions: { has: () => false } };
