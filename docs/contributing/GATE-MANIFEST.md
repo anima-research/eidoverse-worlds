@@ -610,6 +610,7 @@ doesn't pay for its time (nissa, 2026-12-02).
 | casting-slot | main | `test/client/casting-slot-test.mjs` | bun | ? | 300 s |
 | lamp-cast | main | `test/client/lamp-cast-test.mjs` | bun | ? | 300 s |
 | shadow-cache | main | `test/client/shadow-cache-test.mjs` | bun | ? | 300 s |
+| gi | main | `test/client/gi-test.mjs` | bun | ? | 300 s |
 | lamp-skin | main | `test/client/lamp-skin-test.mjs` | bun | 0.3 s | 180 s |
 | transmission | main | `test/client/transmission-test.mjs` | bun | 0.5 s | 180 s |
 | avatar-lamp | main | `test/client/avatar-lamp-test.mjs` | bun | 0.3 s | 180 s |

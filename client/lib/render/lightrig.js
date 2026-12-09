@@ -344,6 +344,23 @@ export const sunOrSpotReaches = (at, r) => inShadowReach(at, r, camera.getWorldP
 const _eyeAt = new THREE.Vector3();
 /** Whether this request's shadow is drawn now (it holds a casting slot, lamp shadows on): what rigDebug reports as casting. */
 export const lampCasts = (key) => { const r = requests.get(key); return !!r && (r.spot ? r.sslot >= 0 && castsNow(spotSlots[r.sslot]) : r.slot >= 0 && castsNow(slots[r.slot])); };
+/** Every placed light as it stands ({key, pos, color, intensity, range, decay, spot, dir, dayAware}), slotted or not: what a
+ *  bake lights a room with (render/gi.js), where the pool lights only the best few. Authored requests only: no body lamps,
+ *  no adopted lightning. intensity is the request's own, before the day curve. */
+export function worldLights() {
+  const out = [];
+  for (const r of requests.values()) {
+    if (!r.authored || r.mirror) continue;
+    let dir = null;
+    if (r.spot) {   // a spot shines down its -Z (writeSpots): its host's, or a parked one's folded q
+      const q = r.obj ? r.obj.getWorldQuaternion(new THREE.Quaternion()) : r.q ? new THREE.Quaternion(r.q[0], r.q[1], r.q[2], r.q[3]) : new THREE.Quaternion();
+      dir = new THREE.Vector3(0, 0, -1).applyQuaternion(q);
+    }
+    out.push({ key: r.key, pos: worldPosOf(r, new THREE.Vector3()), color: r.color, intensity: r.intensity, range: r.range, decay: r.decay,
+      spot: r.spot, dir, dayAware: r.dayAware });
+  }
+  return out;
+}
 
 /** Request a light at each emissive mesh's centre (<=2 per object). `opts.shadows` asks for a casting slot and
  *  defaults to FALSE: only avatar.js passes true, and its lamps are body lamps (the chest dial's tuning, tuneSlot).

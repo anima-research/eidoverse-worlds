@@ -1,4 +1,5 @@
 import { updateWater, updateWaterView, setWaterObjects, setSkyHider, setGroundFogWearer, waterDebug, applyEnvLight } from './lib/realize/watervolumes.js';
+import { updateGi, setGiObjects, giDebug } from './lib/render/gi.js';
 
 import { say } from './lib/net.js';
 import { updateHelm, helmHull } from './lib/player/vehicles.js';
@@ -420,6 +421,8 @@ setClimbObjects(() => entities);
 setSkyHider(hideSkyForWater);
 setGroundFogWearer(groundUnderFog);
 registerSystem('water', updateWater);
+setGiObjects(() => entities);
+registerSystem('gi', updateGi);
 registerSystem('me-drive', (dt) => {
   if (CONFIG.renderer) { }
   else if (CONFIG.spectate) updateSpectator(dt, CONFIG.follow ? remotes.get(CONFIG.follow) : null);
@@ -731,6 +734,7 @@ const EW = globalThis.EW = {
   grassDiag,
   setCloudQuality,
   water: waterDebug,
+  gi: giDebug,
   warm: warmStats,
   budget: budgetStats,
   lanes: () => ({ sched: schedLaneStats(), load: loadLaneStats() }),

@@ -450,6 +450,7 @@ export const SUITES: [string, string, number][] = [ // name, file, tail lines to
   ["casting-slot", "client/casting-slot-test.mjs", 1], // the casting slot draws shadows only for a holder that asked, composed with the viewer's switch (lightrig.js)
   ["lamp-cast", "client/lamp-cast-test.mjs", 1], // light.shadows: the best-ranked askers take the N casting slots (ew-lamp-shadows, at boot), each slot tuned for its holder (lightrig.js)
   ["shadow-cache", "client/shadow-cache-test.mjs", 1], // a casting slot's cube map redraws only when something it shows changed, a budgeted few a frame (lightrig.js shadowCacheCheck)
+  ["gi", "client/gi-test.mjs", 1], // gi-volume on a box zone (the world's baked bounce: an irradiance probe volume, three's LightProbeGrid): client/lib/render/gi.js's volumes, the ew-gi dial's plan, the ranged bake, what rebakes, nothing built without one, where it says why it is off
   ["lamp-skin", "client/lamp-skin-test.mjs", 1], // a lamp inside a skinned body is located through the skeleton
   ["point-shadow-leak", "client/point-shadow-leak-test.mjs", 1], // the casting lamp's shadow frees its NodeBuilders (three r186 pins them) and draws the same shadow (pointshadow.js)
   ["transmission", "client/transmission-test.mjs", 1], // a transmissive glTF material becomes a node material with its transmission, ior and thickness; nothing else is upgraded
