@@ -487,7 +487,7 @@ export const SUITES: [string, string, number][] = [ // name, file, tail lines to
   ["gz-stall", "server/gz-stall-test.ts", 1], // a body over GZIP_MAX_MB (32) is served uncompressed, by design: gzip runs on the serving thread (the cold review's 2.4 s stalls at 128)
   ["gpu-noise", "harness/gpu-noise-test.ts", 1], // test/harness/gpu-noise.ts: the two headless GPU noise texts dropped only when the page says its GPU is gone; every other text kept; a page that can't answer is live (#380)
   ["disposable-children", "server/disposable-children-test.ts", 1], // a build check's worker and a one-shot run at oom_score_adj 1000
-  ["deploy-units", "server/deploy-units-test.ts", 1], // every file a unit in deploy/ reads from /etc/eidoverse is made by deploy/eidoverse.tmpfiles at its mode, its user by .sysusers; deploy-vps.sh's required env files
+  ["deploy-units", "server/deploy-units-test.ts", 1], // every file a unit in deploy/ reads from /etc/eidoverse is made by deploy/eidoverse.tmpfiles at its mode, its user by .sysusers
 ];
 
 // ---- lanes ----

@@ -70,8 +70,8 @@ stay), installs what changed since the last deploy that finished (`.deploy-done`
 has in `/etc/systemd/system` when it differs (then `daemon-reload`), restarts `eidoverse` and `eidoverse-mcpl`, try-restarts the
 other installed units (one you stopped stays stopped) and exits nonzero if any unit that should be up is not running. A unit with secrets reads them from its `EnvironmentFile=` (`/etc/eidoverse/<unit>.env`; the door's, with its
 `WORLD_TOKEN`, is optional, `-` in the unit, for a box whose door is open; the agents' tokens are
-`/etc/eidoverse/agent-tokens.json`); a unit whose new version needs an env file the box lacks stops the deploy before the reset, so nothing changes.
-Before the reset it also applies `deploy/eidoverse.sysusers` and `deploy/eidoverse.tmpfiles` ([The units](#the-units)). `deploy/eidoverse.service.template` and `deploy/eidoverse-mcpl.service.template` are
+`/etc/eidoverse/agent-tokens.json`). Before the reset it applies `deploy/eidoverse.sysusers` and
+`deploy/eidoverse.tmpfiles`, which make every env file a unit names ([The units](#the-units)). `deploy/eidoverse.service.template` and `deploy/eidoverse-mcpl.service.template` are
 written from this repo, not copied from the VPS: diff each against the installed unit before renaming it to `.service`.
 On a box still in the old layout (the checkout under a home, or anywhere but `/opt/eidoverse`, where the bridge's unit
 runs from) it stops before fetching and changes nothing:
@@ -107,7 +107,8 @@ Two files declare the user and `/etc/eidoverse`, as Debian and Fedora packages d
 user. `deploy/eidoverse.tmpfiles` makes each file in `/etc/eidoverse` that is missing: an empty one, or `{}` for the
 tokens. It also sets back a mode or owner that someone changed, and keeps what the files hold. `deploy-vps.sh` installs
 both in `/usr/local/lib` and applies them on every deploy, and systemd applies the tmpfiles lines again at boot. To
-change a line, write an `/etc/tmpfiles.d/eidoverse.conf` of your own: it replaces the installed one.
+change a line, copy the file to `/etc/tmpfiles.d/eidoverse.conf` and change it there: that copy replaces the installed
+file as a whole.
 
 The units run as `eidoverse`, a system user with no login and no home, with the system read-only but their state
 directory, no `/home`, no capabilities and a syscall filter (`systemd-analyze security`: 1.1, from 9.0). Outbound network
@@ -205,7 +206,7 @@ bash -euo pipefail <<'MOVE'
 #    written last: a run stopped before it makes the copies again. (A box without the bridge has no unit to stop.)
 sudo systemctl stop eido-chatbridge eidoverse-mcpl eidoverse || true
 if [ ! -s ~/before-opt/commit ]; then
-  mkdir -p ~/before-opt
+  install -d -m 700 ~/before-opt                                   # the old units' copies may hold a JOIN_TOKEN
   for u in eidoverse eidoverse-mcpl eido-chatbridge; do sudo cp -a /etc/systemd/system/$u.service* ~/before-opt/ 2>/dev/null || true; done
   [ ! -d /etc/eidoverse ] || sudo cp -aT /etc/eidoverse ~/before-opt/etc-eidoverse
   [ ! -e /usr/local/bin/bun ] || sudo cp -a /usr/local/bin/bun ~/before-opt/usr-local-bun
@@ -239,7 +240,7 @@ sudo chown -R eidoverse:eidoverse /var/lib/eidoverse /var/lib/eidoverse-mcpl
 MOVE
 ```
 
-What the box's units set that the templates don't:
+**4.** What the box's units set that the templates don't:
 
 ```sh
 cd /opt/eidoverse
@@ -251,13 +252,13 @@ The next block replaces the box's `eidoverse.service` and `eidoverse-mcpl.servic
 over every setting the old units set inline that the templates lack: each `Environment=` (a `JOIN_TOKEN` there, left
 behind, brings the box up open; the door's `WORLD_TOKEN`; a port) goes into `/etc/eidoverse/eidoverse.env` or
 `/etc/eidoverse/eidoverse-mcpl.env` (`sudoedit`, one per line; step 3 made both, root's, 0600), anything else into a
-drop-in. The settings
-of a checkout `.env` (now in `~/before-opt/dotenv/`) go the same way. A `/home` path is rewritten to its new place, not
+drop-in. The settings of a checkout `.env` (now in `~/before-opt/dotenv/`) go the same way. A `/home` path is rewritten to its new place, not
 copied (`EIDOVERSE_DIR=/home/…/eidoverse-video` is `/opt/eidoverse-video`, which is the default anyway), and none of
 the paths the templates set (the list in [The units](#the-units)) is carried: env files override the units. A setting
 the templates set with a value of the box's own, a `PORT=9000` say, is carried like the rest; in the env file it wins
 over the template's. Drop-ins stay as they are, and the changes the first look found are made now.
-`grep -h '^Environment' ~/before-opt/*.service` lists the inline settings alone.
+`grep -h '^Environment' ~/before-opt/*.service` lists the inline settings alone. The old unit showed its `JOIN_TOKEN`
+to every user on the box (`systemctl show`). So give it a new value now, and give the door's `WORLD_TOKEN` the same one.
 
 ```sh
 # 5. the new units, then the usual deploy, and the bridge it leaves stopped (the chown again: state moved by hand)

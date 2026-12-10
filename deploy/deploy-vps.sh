@@ -46,24 +46,13 @@ before=$(git rev-parse --short HEAD)
 # so a retry after a failed install, or after an older script stopped partway, redoes them.
 done_at=$(cat .deploy-done 2>/dev/null || true)
 git fetch origin main
-# An installed unit whose new version needs an EnvironmentFile the box lacks stops the deploy
-# here, before the reset, so the old unit still finds the code it points at.
-# a unit's required env files: EnvironmentFile=<path>, one per line ("-<path>" is optional, so never required; quotes or
-# several paths on one line are not parsed)
-envfiles() { sed -n -e '/^EnvironmentFile=-/d' -e 's/^EnvironmentFile=//p'; }
-for unit in $(git ls-tree --name-only origin/main deploy/ | grep '\.service$'); do
-  name=$(basename "$unit" .service); dest=/etc/systemd/system/$name.service
-  [ -f "$dest" ] || continue
-  git show "origin/main:$unit" | cmp -s - "$dest" && continue
-  for env in $(git show "origin/main:$unit" | envfiles); do
-    sudo test -f "$env" || { echo "unit: $name.service needs $env (its header says what goes in it); nothing deployed" >&2; exit 1; }
-  done
-done
 # The units' user and /etc/eidoverse are declared in deploy/eidoverse.sysusers and deploy/eidoverse.tmpfiles. Every deploy
 # installs the fetched ones and applies them, as a package's postinst does: what is missing is made, a mode or owner changed
-# by hand is put back, and contents are kept. Before the reset, so a failure here leaves the code as it was.
+# by hand is put back, and contents are kept. Before the reset, so a failure here leaves the code as it was. Every env
+# file a unit names has a line there (test/server/deploy-units-test.ts), so no unit can start without one.
 for kind in sysusers tmpfiles; do
-  git show "origin/main:deploy/eidoverse.$kind" | sudo install -D -m 644 /dev/stdin "/usr/local/lib/$kind.d/eidoverse.conf"
+  conf=$(git show "origin/main:deploy/eidoverse.$kind")   # its own line: a failed read stops here, never installs an empty file
+  printf '%s\n' "$conf" | sudo install -D -m 644 /dev/stdin "/usr/local/lib/$kind.d/eidoverse.conf"
 done
 sudo systemd-sysusers eidoverse.conf
 sudo systemd-tmpfiles --create eidoverse.conf
@@ -116,7 +105,7 @@ if changed services/chatbridge/package.json services/chatbridge/bun.lock; then
 fi
 
 # Each deploy/*.service the box has installed is re-installed when it differs (docs/operator/RUNNING-A-SERVER.md);
-# its env files were checked before the reset. Those optional units are only try-restarted: one the operator stopped stays stopped.
+# the declarations above made its env files. Those optional units are only try-restarted: one the operator stopped stays stopped.
 units=(eidoverse eidoverse-mcpl); optional=(); reload=0
 for unit in deploy/*.service; do
   name=$(basename "$unit" .service); dest=/etc/systemd/system/$name.service
