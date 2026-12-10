@@ -41,8 +41,9 @@ if (velocityPatched) {
 export function makeVelocityNode(projection) {
   const v = new THREE.VelocityNode(); v.setProjectionMatrix(projection); v.nodeType = 'vec4';
   v.setup = function () {
-    const cur = uniform(this.projectionMatrix).mul(modelViewMatrix).mul(positionLocal);
-    const prev = this.previousProjectionMatrix.mul(this.previousCameraViewMatrix.mul(this.previousModelWorldMatrix)).mul(positionPrevious);
+    // per vertex, divided per fragment (per fragment, the matrix products cost 6.5 ms of the scene pass, 4080 12-10)
+    const cur = uniform(this.projectionMatrix).mul(modelViewMatrix).mul(positionLocal).toVarying('v_velCur');
+    const prev = this.previousProjectionMatrix.mul(this.previousCameraViewMatrix.mul(this.previousModelWorldMatrix)).mul(positionPrevious).toVarying('v_velPrev');
     return vec4(cur.xy.div(cur.w).sub(prev.xy.div(prev.w)), cur.w, prev.w);
   };
   return v;

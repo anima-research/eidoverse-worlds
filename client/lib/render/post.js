@@ -221,7 +221,9 @@ function build(renderer, scene, camera, key) {
   let lit = ssil ? color.rgb.add(ssil.bounce) : color.rgb, seen = color;
   // TAA (render/taa.js) on the lit colour, before auto exposure and glow, as Godot's
   if (passes.includes('taa')) {
-    taa = makeTaa(renderer, ssil ? convertToTexture(vec4(lit, 1)) : color, scenePass.getTextureNode('depth'), scenePass.getTextureNode('velocity'), camera);
+    taa = makeTaa(renderer, ssil ? convertToTexture(vec4(lit, 1)) : color, scenePass.getTextureNode('velocity'), camera);
+    const resolve = taa.node.updateBefore;   // the scene pass first, not from inside the resolve's own render
+    taa.node.updateBefore = (frame) => { scenePass.updateBefore(frame); return resolve(frame); };
     seen = taa.node; lit = seen.rgb;
   }
   const ae = passes.includes('ae') ? autoExposure(seen) : null;

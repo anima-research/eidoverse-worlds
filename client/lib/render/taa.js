@@ -29,8 +29,8 @@ const expand = (c) => c.div(max(float(1).sub(max3(c)), 1e-4));
 const toYCoCg = (c) => vec3(c.x.mul(0.25).add(c.y.mul(0.5)).add(c.z.mul(0.25)), c.x.mul(0.5).sub(c.z.mul(0.5)), c.x.mul(-0.25).add(c.y.mul(0.5)).sub(c.z.mul(0.25)));
 const fromYCoCg = (c) => vec3(c.x.add(c.y).sub(c.z), c.x.add(c.z), c.x.sub(c.y).sub(c.z));
 
-/** One view's TAA on `color` (scene-linear, the scene pass's size), with the scene pass's `depth` and `vel`; `node` is the resolved picture. */
-export function makeTaa(renderer, color, depth, vel, camera) {
+/** One view's TAA on `color` (scene-linear, the scene pass's size) with the scene pass's `vel` (its z is the depth); `node` is the resolved picture. */
+export function makeTaa(renderer, color, vel, camera) {
   const size = new THREE.Vector2(1, 1);
   const mk = (n) => { const t = new THREE.RenderTarget(1, 1, { depthBuffer: false, type: THREE.HalfFloatType }); t.texture.name = n; return t; };
   const rt = [mk('taa a'), mk('taa b')], prevVel = mk('taa velocity, last frame');
@@ -41,19 +41,19 @@ export function makeTaa(renderer, color, depth, vel, camera) {
   let jittered = false;
 
   const resolve = Fn(() => {
-    const res = vec2(color.size()), p = floor(uv().mul(res)).toConst();
-    const at = (dx, dy) => ivec2(clamp(p.add(vec2(dx, dy)), vec2(0), res.sub(1)));
+    const res = vec2(color.size()).toConst(), p = floor(uv().mul(res)).toConst(), hi = res.sub(1).toConst();
+    const ats = {}, at = (dx, dy) => (ats[`${dx},${dy}`] ??= ivec2(clamp(p.add(vec2(dx, dy)), vec2(0), hi)).toConst());   // once each, not per use
     // Godot: the velocity of the 3 × 3's nearest surface
-    const best = float(2).toVar(), bestAt = ivec2(at(0, 0)).toVar();
+    const best = float(1e30).toVar(), bestAt = ivec2(at(0, 0)).toVar();
     for (let y = -1; y <= 1; y++) for (let x = -1; x <= 1; x++) {
-      const d = depth.load(at(x, y)).r;
+      const z = vel.load(at(x, y)).z, d = z.greaterThan(0).select(z, 1e30);   // view depth from the velocity target (0: nothing drawn, the far)
       bestAt.assign(d.lessThan(best).select(at(x, y), bestAt)); best.assign(min(d, best));
     }
     const vb = vel.load(bestAt).toConst(), vc = vel.load(at(0, 0)).toConst();
     const v = vb.xy.mul(vec2(0.5, -0.5)).toConst();   // NDC → UV (three's TRAANode's mapping)
     const huv = uv().sub(v).toConst();
     // disoccluded: last frame a nearer surface stood where the history is read (not at an edge, where jitter alone moves it; TG2)
-    const was = pvel.load(ivec2(clamp(floor(huv.mul(res)), vec2(0), res.sub(1)))).z;
+    const was = pvel.load(ivec2(clamp(floor(huv.mul(res)), vec2(0), hi))).z;
     const edge = vb.z.lessThan(vc.z.mul(1 - TAA_DISOCCLUSION));
     const disoccluded = vc.z.greaterThan(0).and(was.greaterThan(0)).and(was.lessThan(vc.w.mul(1 - TAA_DISOCCLUSION))).and(edge.not());
     // Bevy's 5-tap Catmull-Rom
