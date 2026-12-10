@@ -49,6 +49,10 @@ const renderer = {
   },
   compileAsync: async () => {},
   getDrawingBufferSize: (v) => v.set(320, 180),   // the AO target follows the drawing buffer (render/ao.js)
+  // what three's PassNode.updateBefore reads when post.js draws the scene pass itself (under SSIL or TAA)
+  getOutputRenderTarget: () => null, getPixelRatio: () => 1, getSize: (v) => v.set(320, 180), getMRT() { return this._mrt ?? null; }, setMRT(m) { this._mrt = m; },
+  autoClear: true, autoClearColor: true, autoClearDepth: true, autoClearStencil: true, transparent: true, opaque: true, lighting: null, contextNode: null,
+  setClearColor() {}, getClearColor: (c) => c, getClearAlpha: () => 1, getRenderObjectFunction: () => null, setRenderObjectFunction() {}, getActiveCubeFace: () => 0, getActiveMipmapLevel: () => 0, getScissorTest: () => false, setScissorTest() {}, setPixelRatio() {},
   domElement: { toDataURL: () => 'data:image/png;base64,' + 'A'.repeat(3000) },   // capture.js reads the canvas back
 };
 const tees = [];

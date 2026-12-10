@@ -53,6 +53,8 @@ export function makeSsil(scenePass, pre, camera, occlusion = null) {
   const u = { intensity: uniform(SSIL_ABSENT.intensity) };
   const first = denoise(gi.getGINode(), pre.depth, pre.normal, camera), smooth = denoise(first, pre.depth, pre.normal, camera);
   smooth.index.value = 1;   // the second pass's kernel turned by another noise channel (DenoiseNode index)
+  // once per draw, as the gather: a still is a second draw in one animation frame (PXA9); both denoises and what they read
+  for (const d of [first, smooth]) { d.updateBeforeType = THREE.NodeUpdateType.RENDER; if (d.textureNode?.isRTTNode) d.textureNode.updateBeforeType = THREE.NodeUpdateType.RENDER; }
   const receives = receivesAmbient(pre.normal);
   let bounce = albedo.rgb.mul(smooth.rgb).mul(u.intensity.mul(SSIL_SCALE)).mul(receives);
   if (occlusion) bounce = bounce.mul(occlusion);

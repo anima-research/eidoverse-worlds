@@ -12,8 +12,8 @@
 // (pre-pass → GTAO → its target), and read inside the scene pass's lighting, on the ambient light only. It keeps the pipeline
 // alive without glow, like auto exposure; the viewer's post.ao is a share of its intensity (0% builds nothing).
 // Screen-space indirect light (render/ssil.js, Godot 4's ssil_*) reads the same pre-pass and the scene pass's colour and
-// albedo, and its bounce is added to the scene colour before exposure; the viewer's post.ssil is a share of it.
-// TAA (render/taa.js, render.screenSpaceAA 'taa') resolves that lit colour, jittered and with velocity, before exposure and glow.
+// albedo, and its bounce is added into the scene colour (a pass of its own) before TAA, exposure and glow; the viewer's post.ssil is a share of it.
+// TAA (render/taa.js, render.screenSpaceAA 'taa') resolves that lit colour (bounce included), jittered and with velocity, before exposure and glow.
 //
 // Godot's glow, mapped (servers/rendering/renderer_rd/shaders/effects/copy.glsl and tonemap.glsl, master):
 //   · first pass, on the EXPOSED colour: × strength, then feedback = max(smoothstep(threshold, threshold + scale,
@@ -50,7 +50,7 @@ import { tee } from '../base.js';
 import { settings } from '../settings.js';
 import { screenWhite } from './tonemap.js';
 import { COMPONENTS } from '../../../shared/protocol/componentspec.js';
-import { pass, mrt, output, diffuseColor, Fn, smoothstep, max, min, vec3, vec4, uniform, clamp, mix, float, renderOutput } from 'three/tsl';
+import { pass, mrt, output, diffuseColor, texture, Fn, smoothstep, max, min, vec3, vec4, uniform, clamp, mix, float, renderOutput } from 'three/tsl';
 import { bloom as bloomNode } from 'three/addons/tsl/display/BloomNode.js';
 import { smaa as smaaNode } from 'three/addons/tsl/display/SMAANode.js';
 import { autoExposure, AE_ABSENT, exposureOf } from './autoexposure.js';
@@ -110,7 +110,7 @@ export function setSsil(e) {
 export function drawStill(draw) {
   if (!built?.taa) draw();   // drawn plain, or the draw that builds TAA
   const t = built?.taa; if (!t) return;
-  try { for (let k = 0; k < TAA_SAMPLES && built?.taa === t; k++) { t.still(k); draw(); } } finally { t.still(null); }
+  try { for (let k = 0; k < TAA_SAMPLES && built?.taa === t && (k === 0 || active); k++) { t.still(k); draw(); } } finally { t.still(null); }   // active: not in a headset (it draws plain)
 }
 /** The next frame takes the converged exposure at once (a still or an agent's snapshot: capture.js; a new world). */
 export function settleExposure() { built?.ae?.settle(); built?.taa?.reset(); }
@@ -118,7 +118,7 @@ export function settleExposure() { built?.ae?.settle(); built?.taa?.reset(); }
 const viewerGlow = () => (settings.effective('post.enabled') ? settings.effective('post.glow') / 100 : 0);
 const viewerAo = () => (settings.effective('post.enabled') ? (settings.effective('post.ao') ?? 100) / 100 : 0);
 const viewerSsil = () => (settings.effective('post.enabled') ? (settings.effective('post.ssil') ?? 100) / 100 : 0);
-let built = null;          // { pipe, scenePass, glow, ae, pre, ao, ssil, taa, u, scene, camera, key, frames, smaaCurve, aa, encode }
+let built = null;          // { pipe, scenePass, glow, ae, pre, ao, ssil, litPass, taa, explicit, u, scene, camera, key, frames, smaaCurve, aa, encode }
 let failed = null;
 let builds = 0, active = false, why = 'no pass asked: the world\'s environment sets no glowEnabled';
 
@@ -184,7 +184,7 @@ function tune(b) {
 function teardown() {
   const b = built; built = null;
   if (!b) return;
-  b.pipe.dispose(); b.glow?.dispose(); b.ae?.dispose(); b.ao?.dispose(); b.ssil?.dispose(); b.pre?.dispose(); b.aa?.dispose(); b.taa?.dispose(); b.scenePass.dispose();
+  b.pipe.dispose(); b.glow?.dispose(); b.ae?.dispose(); b.ao?.dispose(); b.ssil?.dispose(); b.litPass?.dispose(); b.pre?.dispose(); b.aa?.dispose(); b.taa?.dispose(); b.scenePass.dispose();
 }
 
 function build(renderer, scene, camera, key) {
@@ -197,8 +197,10 @@ function build(renderer, scene, camera, key) {
   // (capture.js renders from a socket message, outside the loop), which composited the loop's last scene pass from the last
   // pose (glow since 41b8b9d77). RENDER: once per render of the output quad, i.e. once per draw (post-pixels PXA9)
   scenePass.updateBeforeType = THREE.NodeUpdateType.RENDER;
-  // …except under TAA, where draw() draws it itself, before the resolve (Godot's and Bevy's order), and nothing that reads it draws it again
-  if (passes.includes('taa')) scenePass.updateBeforeType = THREE.NodeUpdateType.NONE;
+  // …except under SSIL or TAA, where draw() draws it itself, then the lit colour, then the resolve (Godot's and Bevy's order),
+  // and nothing that reads it draws it again
+  const explicit = passes.includes('taa') || passes.includes('ssil');
+  if (explicit) scenePass.updateBeforeType = THREE.NodeUpdateType.NONE;
   const color = scenePass.getTextureNode('output');
   const u = { exp: uniform(1), strength: uniform(1), bloom: uniform(0), cap: uniform(12), screen: uniform(1), white: uniform(1) };
   // ambient occlusion (render/ao.js): drawn before this pipeline each frame (draw below), read inside the scene pass's
@@ -219,18 +221,21 @@ function build(renderer, scene, camera, key) {
   // auto exposure: its factor × the scene colour, ahead of the output pass's toneMappingExposure. ORDER MATTERS: three runs
   // updateBefore nodes in the order the output graph first meets them, so `ac` (scene pass, then this node) is met before the
   // glow below, and the glow's high pass reads this frame's adapted value (post-pixels PXA8 goes red if it is not)
-  // screen-space indirect light (render/ssil.js): the bounce added to the scene colour, before exposure. The scene pass then
-  // also writes albedo (one MRT for the page). Auto exposure's measure and glow's high pass read the scene colour without it,
-  // TAA's resolved colour under TAA (render/taa.js, before them as Godot's; the bounce is added after it, as here without it)
-  let ssil = null, taa = null, seen = color;
+  // screen-space indirect light (render/ssil.js): the bounce added into the scene colour, in a pass of its own (the scene pass
+  // also writes albedo, one MRT for the page), as Godot adds SSIL inside the lit colour: TAA, auto exposure and glow all see it
+  let ssil = null, taa = null, litPass = null, seen = color;
   if (passes.includes('ssil') || passes.includes('taa')) scenePass.setMRT(sceneMrt(passes.includes('ssil'), passes.includes('taa')));
-  if (passes.includes('ssil')) ssil = makeSsil(scenePass, pre, camera, ao ? aoVisibility() : null);
+  if (passes.includes('ssil')) {
+    ssil = makeSsil(scenePass, pre, camera, ao ? aoVisibility() : null);
+    litPass = makeLitPass(vec4(color.rgb.add(ssil.bounce), color.a)); seen = litPass.out;
+  }
+  // TAA (render/taa.js) on that colour, before auto exposure and glow, as Godot's
   if (passes.includes('taa')) {
     scenePass.getTexture('reactive').type = THREE.UnsignedByteType;   // a coverage: one byte
-    taa = makeTaa(renderer, color, scenePass.getTextureNode('velocity'), scenePass.getTextureNode('reactive'));
+    taa = makeTaa(renderer, seen, scenePass.getTextureNode('velocity'), scenePass.getTextureNode('reactive'));
     seen = taa.out;
   }
-  const lit = ssil ? seen.rgb.add(ssil.bounce) : seen.rgb;
+  const lit = seen.rgb;
   const ae = passes.includes('ae') ? autoExposure(seen) : null;
   const ac = ae ? lit.mul(ae) : lit;
   let out = ac, glow = null;
@@ -267,8 +272,24 @@ function build(renderer, scene, camera, key) {
     pipe.outputNode = deband(encode);   // Godot dithers in SMAA's blend, last
   }
   builds++;
-  built = { pipe, scenePass, glow, ae, pre, ao, ssil, taa, u, scene, camera, key, frames: 0, smaaCurve, aa, encode };
+  built = { pipe, scenePass, glow, ae, pre, ao, ssil, litPass, taa, explicit, u, scene, camera, key, frames: 0, smaaCurve, aa, encode };
   tune(built);
+}
+
+// the lit colour (scene colour + SSIL's bounce) drawn into a target of its own each draw, so TAA, auto exposure and glow read a texture
+function makeLitPass(node) {
+  const rt = new THREE.RenderTarget(1, 1, { depthBuffer: false, type: THREE.HalfFloatType }); rt.texture.name = 'lit';
+  const mat = new THREE.NodeMaterial(); mat.name = 'lit colour'; mat.fragmentNode = node;
+  const quad = new THREE.QuadMesh(mat), out = texture(rt.texture); let state;
+  return {
+    out,
+    render(r) {
+      r.getDrawingBufferSize(_buf); if (rt.width !== _buf.x || rt.height !== _buf.y) rt.setSize(_buf.x, _buf.y);
+      state = THREE.RendererUtils.resetRendererState(r, state);
+      try { r.setRenderTarget(rt); quad.render(r); } finally { THREE.RendererUtils.restoreRendererState(r, state); }
+    },
+    dispose() { rt.dispose(); mat.dispose(); },
+  };
 }
 
 function fail(e) {
@@ -307,7 +328,7 @@ function draw(renderer, scene, camera, key) {
     if (watch) device.pushErrorScope('validation');
     try {
       if (b.pre) { b.pre.render(renderer); b.ao?.bind(); }   // the pre-pass (and AO) before the scene pass reads them
-      if (b.taa) { b.scenePass.updateBefore({ renderer }); b.taa.resolve(renderer); }   // scene pass, then the resolve, then the rest
+      if (b.explicit) { b.scenePass.updateBefore({ renderer }); b.litPass?.render(renderer); b.taa?.resolve(renderer); }   // scene pass, lit colour, resolve, then the rest
       b.pipe.render();
     } finally {
       b.taa?.unjitter(camera);

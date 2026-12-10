@@ -12,7 +12,7 @@
 // velocity projected through the jittered matrix (TV1); taa.js's clip gamma × 100 (TG1, TC1); its disocclusion dropped (TG2);
 // post.js drawStill's accumulation dropped (TS1); the reactive mask ignored (TR1); lightgizmo.js's fog: false dropped (TZ1);
 // auto exposure handed a node with no texture (TA1); the scene pass left to three's FRAME pull under TAA (TS2); the reactive
-// mask's motion gate dropped (TR2); NDC's y taken into UV unflipped (TG3).
+// mask's motion gate dropped (TR2); NDC's y taken into UV unflipped (TG3); the camera-moved gate dropped (TR3).
 import { scratchBench, mkCheck } from "../harness/harness.ts";
 import { until } from "../gate/wait.ts";
 
@@ -242,7 +242,7 @@ try {
   check("TA1 TAA with auto exposure measures the scene SMAA's does (its luminance within 10%) and draws the same exposed picture (the frame's mean within 6 grey)",
     /ae/.test(ta1.taa.passes) && /taa/.test(ta1.taa.passes) && /ae/.test(ta1.smaa.passes) && ta1.taa.view?.frames > 0 && ta1.smaa.lum > 0 && Math.abs(ta1.taa.lum - ta1.smaa.lum) < 0.1 * ta1.smaa.lum && Math.abs(ta1.taa.m - ta1.smaa.m) < 6, JSON.stringify(ta1));
 
-  // TS2: a still under TAA with SSIL draws the scene as it is at the still: a box moved inside one animation frame (capture.js
+  // TS2: a still under TAA, SSIL on, draws the scene as it is at the still: a box moved inside one animation frame (capture.js
   // renders from a socket message) is drawn where it went (its 16 draws each draw the scene pass, PXA9's rule)
   const ts2 = await js(`const p = globalThis.__tp, THREE = p.THREE, { renderer } = p; p.clear();
     const box = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshBasicNodeMaterial({ color: 0xffffff })); box.position.x = -1.5; p.S.add(box);
@@ -255,7 +255,7 @@ try {
       return { passes, at: lum(1.5), was: lum(-1.5) };
     } finally { globalThis.__tpEnv = null; settings.set('post.ssil', null); for (let i = 0; i < 3; i++) await p.frame(); }`);
   console.log(`  · TS2 ${JSON.stringify(ts2)}`);
-  check("TS2 a still under TAA with SSIL draws the box where it was moved within the frame, not where it stood",
+  check("TS2 a still under TAA, SSIL on, draws the box where it was moved within the frame, not where it stood (its colour; the bounce is not measured here)",
     /ssil/.test(ts2.passes) && /taa/.test(ts2.passes) && ts2.at > 150 && ts2.was < 60, JSON.stringify(ts2));
 
   // TR2: a transparent sprite at rest converges like the rest of the picture (the reactive mask only while it moves): frame to
@@ -273,22 +273,47 @@ try {
   check("TR2 a transparent sprite at rest converges: frame to frame its pixels change by under 2 grey on average (the reactive mask only while it moves; green 12-10: 1.0, ungated: 7.2)",
     tr2.n > 100 && tr2.mean < 2, JSON.stringify(tr2));
 
-  // TG3: vertical motion (TAA turns NDC's y into UV's): a checkered plane moving 2 px a frame upward keeps its texture: inside it,
-  // within 55 grey on average of a frame with no history (motion softens it; a wrong y doubles it)
+  // TG3: vertical motion (TAA turns NDC's y into UV's), on TG2's setup: the clip off (× 1000) and the history held (blend 1/500),
+  // so the picture is all reprojected history. A plane of 4.8 px checker squares moves exactly 2 px a frame upward: reprojected
+  // right, it matches the same pose converged at rest; with y the wrong way round, the history is 4 px off, near the inverse pattern
   const tg3 = await js(`const p = globalThis.__tp, THREE = p.THREE, T = p.TSL; p.clear();
     const m = new THREE.MeshBasicNodeMaterial(); m.colorNode = T.mix(T.color(0x202020), T.color(0xe0e0e0), T.step(0.5, T.fract(T.uv().x.mul(4))).add(T.step(0.5, T.fract(T.uv().y.mul(4)))).mod(2));
     const box = new THREE.Mesh(new THREE.PlaneGeometry(1.2, 1.2), m); box.position.y = -1.2; p.S.add(box);
     const taa = p.post.postDebug()._pipe.taa, L = (a, i) => 0.2126 * a[i] + 0.7152 * a[i + 1] + 0.0722 * a[i + 2];
-    for (let i = 0; i < 12; i++) await p.frame();
-    const y0 = p.ndc(box.position).y, dy = 2 / (p.H / 2) / ((p.ndc(new THREE.Vector3(0, -1.1, 0)).y - y0) / 0.1);   // 2 px: 4 is past Godot's 2% collapse at 180 lines
-    let a = null; for (let i = 0; i < 24; i++) { box.position.y += dy; await p.frame(); if (i === 23) a = p.grab().slice(); }
-    taa.u.blend.value = 1; let b = null; try { await p.frame(); b = p.grab().slice(); } finally { taa.u.blend.value = 1 / 16; }
+    for (let i = 0; i < 16; i++) await p.frame();
+    const dy = 2 * (2 * Math.tan(25 * Math.PI / 180) * 6) / p.H;   // exactly 2 px at the plane (6 m)
+    taa.u.gammaScale.value = 1000; taa.u.blend.value = 1 / 500; let a = null, b = null;
+    try { for (let i = 0; i < 12; i++) { box.position.y += dy; await p.frame(); if (i === 11) a = p.grab().slice(); }
+    } finally { taa.u.gammaScale.value = 1; taa.u.blend.value = 1 / 16; }
+    for (let i = 0; i < 40; i++) await p.frame(); b = p.grab().slice();   // the same pose, converged at rest
     const c = p.ndc(box.position), cx = (c.x + 1) / 2 * p.W, cy = (1 - c.y) / 2 * p.H, r = 0.6 / (2 * Math.tan(25 * Math.PI / 180) * 6) * p.H * 0.8;
     let d = 0, n = 0; for (let y = Math.round(cy - r); y < cy + r; y++) for (let x = Math.round(cx - r); x < cx + r; x++) { const k = (y * p.W + x) * 4; d += Math.abs(L(a, k) - L(b, k)); n++; }
     return { mean: +(d / n).toFixed(2), n };`);
   console.log(`  · TG3 ${JSON.stringify(tg3)}`);
-  check("TG3 a checkered plane moving 2 px a frame upward keeps its texture under TAA: inside it, within 55 grey on average of a frame with no history (NDC y to UV; green 12-10: 46, a 2 px move at 180 lines softens a 9 px checker; y unflipped: 68)",
-    tg3.n > 100 && tg3.mean < 55, JSON.stringify(tg3));
+  check("TG3 vertical motion is reprojected the right way: with the clip off and the history held, a checkered plane moving 2 px a frame upward matches the same pose converged at rest (mean under 20 grey; green 12-10: 8.4, y the wrong way: 92)",
+    tg3.n > 100 && tg3.mean < 20, JSON.stringify(tg3));
+
+  // TR3: a follow camera: the camera and a sprite move together (the sprite still on screen, a nameplate over a walking body seen
+  // from behind) over a textured floor; the sprite's core is drawn as a frame with no history draws it (the camera-moved gate)
+  const tr3 = await js(`const p = globalThis.__tp, THREE = p.THREE, T = p.TSL; p.clear();
+    const fm = new THREE.MeshBasicNodeMaterial(); fm.colorNode = T.mix(T.color(0x101010), T.color(0x606060), T.step(0.5, T.fract(T.positionWorld.x.mul(2.5))).add(T.step(0.5, T.fract(T.positionWorld.y.mul(2.5)))).mod(2));
+    const floor = new THREE.Mesh(new THREE.PlaneGeometry(60, 20), fm); floor.position.z = -0.5; p.S.add(floor);
+    const N = 32, px = new Uint8Array(N * N * 4); for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) { const k = (y * N + x) * 4, r = Math.hypot(x - 15.5, y - 15.5); px.set([255, 255, 255, r < 12 ? 255 : r < 15 ? 255 * (15 - r) / 3 : 0], k); }
+    const tex = new THREE.DataTexture(px, N, N); tex.needsUpdate = true;
+    const sp = new THREE.Sprite(new THREE.SpriteNodeMaterial({ map: tex, transparent: true })); sp.scale.setScalar(0.6); p.S.add(sp);
+    const taa = p.post.postDebug()._pipe.taa, L = (a, i) => 0.2126 * a[i] + 0.7152 * a[i + 1] + 0.0722 * a[i + 2], cam0 = p.cam.position.clone();
+    try {
+      for (let i = 0; i < 16; i++) await p.frame();
+      const dx = 4 * (2 * Math.tan(25 * Math.PI / 180) * 6.5) / p.H;   // 4 px a frame at the floor
+      let a = null; for (let i = 0; i < 24; i++) { p.cam.position.x += dx; sp.position.x += dx; await p.frame(); if (i === 23) a = p.grab().slice(); }
+      taa.u.blend.value = 1; let b = null; try { await p.frame(); b = p.grab().slice(); } finally { taa.u.blend.value = 1 / 16; }
+      const c = p.ndc(sp.position), cx = (c.x + 1) / 2 * p.W, cy = (1 - c.y) / 2 * p.H, r = 0.3 / (2 * Math.tan(25 * Math.PI / 180) * 6) * p.H;
+      let d = 0, n = 0; for (let y = Math.round(cy - r); y < cy + r; y++) for (let x = Math.round(cx - r); x < cx + r; x++) { if (Math.hypot(x - cx, y - cy) > 0.7 * r) continue; const k = (y * p.W + x) * 4; d += Math.abs(L(a, k) - L(b, k)); n++; }
+      return { mean: +(d / n).toFixed(2), n };
+    } finally { p.cam.position.copy(cam0); p.cam.updateMatrixWorld(); }`);
+  console.log(`  · TR3 ${JSON.stringify(tr3)}`);
+  check("TR3 a sprite held still on screen by a follow camera over a moving background is drawn as this frame shows it (the camera-moved gate): its core within 0.5 grey of a frame with no history (green 12-10: 0.2, the gate on the sprite's own motion only: 1.0)",
+    tr3.n > 100 && tr3.mean < 0.5, JSON.stringify(tr3));
 
   // TC1: R's crawl. A caster above the camera (out of view) slides its sun shadow 2 px a frame across a still floor for 24
   // frames; the shadow's trailing edge under TAA is where a frame with no history draws it, within 1.5 px (the floor has no
@@ -336,7 +361,7 @@ try {
       if (t < 12 || t > 200) continue; const k = (y * p.W + x) * 4; e1 += Math.abs(L(taa, k) - t); e2 += Math.abs(L(smaa, k) - t); n++; }
     return { edgePx: n, taa: +(e1 / n).toFixed(2), smaa: +(e2 / n).toFixed(2), smaaKey: key, big: [c4.width, c4.height] };`);
   console.log(`  · TS1 ${JSON.stringify(ts1)}`);
-  check("TS1 a still under TAA (16 jittered draws averaged) is antialiased at least as well as SMAA's: its mean error on a turned plane's edge pixels, against the frame at 4× the pixels, is no larger, and under 45 grey (green 12-10: 31; one unjittered draw: 63; SMAA's: 68)",
+  check("TS1 a still under TAA (16 draws averaged: one unjittered, 15 jittered) is antialiased at least as well as SMAA's: its mean error on a turned plane's edge pixels, against the frame at 4× the pixels, is no larger, and under 45 grey (green 12-10: 31; one unjittered draw: 63; SMAA's: 68)",
     /smaa/.test(ts1.smaaKey) && ts1.edgePx > 100 && ts1.taa <= ts1.smaa && ts1.taa < 45, JSON.stringify(ts1));
 
   const real = errors.filter((e) => !/popErrorScope|sky finish/.test(e));

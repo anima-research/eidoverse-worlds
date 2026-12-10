@@ -1,7 +1,7 @@
 // taa — Godot 4's TAA resolve (renderer_rd/shaders/effects/taa_resolve.glsl) with Bevy's history taps and YCoCg box (bevy_anti_alias/src/taa/taa.wesl), plus a depth disocclusion, a reactive mask for transparent sprites and 16-draw stills; rows: test/client/taa-pixels-check.ts
 import { THREE } from '../core.js';
 import { Fn, uniform, uv, vec2, vec3, vec4, ivec2, float, max, min, clamp, mix, smoothstep, abs, floor, texture } from 'three/tsl';
-import { velocityOutput, reactiveOutput, makeVelocityNode, cameraPositionPrevious } from './velocity.js';
+import { velocityOutput, reactiveOutput, makeVelocityNode, cameraPositionPrevious, cameraMoved } from './velocity.js';
 
 export const TAA_SAMPLES = 16;              // Godot's jitter count and blend (RPC_16)
 export const TAA_BLEND = 1 / TAA_SAMPLES;
@@ -31,8 +31,9 @@ const expand = (c) => c.div(max(float(1).sub(max3(c)), 1e-4));
 const toYCoCg = (c) => vec3(c.x.mul(0.25).add(c.y.mul(0.5)).add(c.z.mul(0.25)), c.x.mul(0.5).sub(c.z.mul(0.5)), c.x.mul(-0.25).add(c.y.mul(0.5)).sub(c.z.mul(0.25)));
 const fromYCoCg = (c) => vec3(c.x.add(c.y).sub(c.z), c.x.add(c.z), c.x.sub(c.y).sub(c.z));
 
-/** One view's TAA on the scene pass's `color` (scene-linear), `vel` (its z the view depth) and `reactive`. post.js draws, in
- *  order: jitter, the pre-pass and scene pass, resolve(), unjitter (Godot's and Bevy's order); `out` is the picture after it. */
+/** One view's TAA on `color` (the lit scene colour, scene-linear: post.js's lit pass, or the scene pass's), the scene pass's `vel`
+ *  (its z the view depth) and `reactive`. post.js draws, in order: jitter, the pre-pass, the scene pass, the lit colour,
+ *  resolve(), the pipeline, unjitter (Godot's and Bevy's order); `out` is the picture after the resolve. */
 export function makeTaa(renderer, color, vel, reactive) {
   const size = new THREE.Vector2(1, 1);
   const mk = (n) => { const t = new THREE.RenderTarget(1, 1, { depthBuffer: false, type: THREE.HalfFloatType }); t.texture.name = n; return t; };
@@ -40,7 +41,7 @@ export function makeTaa(renderer, color, vel, reactive) {
   let cur = 0, index = 0, fresh = true, stillK = null;
   const u = { exp: uniform(1), gamma: uniform(1), gammaScale: uniform(1), blend: uniform(TAA_BLEND), reset: uniform(1), collapse: uniform(TAA_MOTION_COLLAPSE) };   // gammaScale: tests, tuning
   const history = texture(rt[1].texture), pvel = texture(prevVel.texture), out = texture(rt[0].texture);
-  const camPos = new THREE.Vector3(), lastPos = new THREE.Vector3(), saved = new THREE.Matrix4(), savedInv = new THREE.Matrix4();
+  const camPos = new THREE.Vector3(), lastPos = new THREE.Vector3(), saved = new THREE.Matrix4(), savedInv = new THREE.Matrix4(), lastWorld = new THREE.Matrix4();
   let jittered = false;
 
   const resolve = Fn(() => {
@@ -91,7 +92,7 @@ export function makeTaa(renderer, color, vel, reactive) {
   // a still: draw k of TAA_SAMPLES averaged in, 1/(k+1), with no reprojection or clip (the camera moved inside one animation frame)
   const uK = uniform(1), accumulate = new THREE.NodeMaterial(); accumulate.name = 'TAA still';
   const ce = (c) => compress(c.max(0).mul(u.exp));   // averaged as the resolve blends: in the compressed, exposed colour, near what the eye sees (TS1)
-  accumulate.fragmentNode = vec4(expand(mix(ce(history.sample(uv()).rgb), ce(color.sample(uv()).rgb), uK)).div(u.exp), 1);
+  accumulate.fragmentNode = vec4(expand(mix(ce(history.sample(uv()).rgb), ce(color.sample(uv()).rgb), uK).clamp(0, 0.9999)).div(u.exp), 1);   // clamped as the resolve: no Inf
   const quad = new THREE.QuadMesh(material); quad.name = 'TAA';
   let state;   // undefined, not null: RendererUtils makes one
 
@@ -110,6 +111,8 @@ export function makeTaa(renderer, color, vel, reactive) {
     },
     /** Round the pre-pass and scene pass: this frame's sub-pixel step (velocity reads the projection without it). */
     jitter(cam, w, h) {
+      if (size.x !== w || size.y !== h) fresh = true;   // a new size: resolve() resizes, and this frame is drawn unjittered as a reset
+      cameraMoved.value = cam.matrixWorld.equals(lastWorld) ? 0 : 1; lastWorld.copy(cam.matrixWorld);   // the reactive mask's other gate
       cam.getWorldPosition(camPos);
       cameraPositionPrevious.value.copy(fresh ? camPos : lastPos); lastPos.copy(camPos);
       UNJITTERED.copy(cam.projectionMatrix);
