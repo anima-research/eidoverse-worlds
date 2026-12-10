@@ -262,14 +262,23 @@ console.log('\nrealized lifecycle — four registries, one id, every seam\n');
   noErrors('declared casting spot');
 }
 
-// ---- 11. a sun is the rig's: a directional light requests no point light of its own (lightOf kept no kind)
+// ---- 11. a sun is the rig's: a directional light requests no point light of its own (lightOf kept no kind); it becomes the
+// renderer's sun (render/sunlight.js, Godot's DirectionalLight3D), shining along its thing's -Z, and hands the sun back when it goes
 {
-  door('create', { id: 'sun11', components: { light: { kind: 'directional', color: 0xffffff, intensity: 3 }, transform: { pos: [0, 10, 0] } } }); await settle(); drain();
+  const SL: any = await import('../../client/lib/render/sunlight.js').catch((e) => ({ err: String(e?.message ?? e) }));
+  const T = stub.THREE, L = new T.DirectionalLight(0x336699, 1.5); L.position.set(5, 5, 5);
+  door('create', { id: 'sun11', components: { light: { kind: 'directional', color: 0xffffff, intensity: 3 }, transform: { pos: [0, 10, 0], q: [-Math.SQRT1_2, 0, 0, Math.SQRT1_2] } } }); await settle(); drain();
+  const lit = SL.applySunLight?.(L), d = L.position.clone().normalize();
+  check('a directional light is the sun: its colour and intensity, from above along its -Z (pitched down: toward it is +Y), 60 m out', lit === 'sun11' && L.intensity === 3 && L.color.getHex() === 0xffffff
+    && d.distanceTo(new T.Vector3(0, 1, 0)) < 1e-6 && Math.abs(L.position.length() - 60) < 1e-6, JSON.stringify({ lit, err: SL.err, i: L.intensity, c: L.color.getHex(), p: L.position.toArray() }));
   door('create', { id: 'lamp11', components: { light: { color: 0xffcc88, intensity: 4, range: 6 }, transform: { pos: [0, 1, 6] } } }); await settle(); drain();
   check('(setup) the sun stands in the view as a directional light', S.state.st.entities.sun11?.light?.kind === 'directional', JSON.stringify(S.state.st.entities.sun11?.light));
   check('(setup) a point light beside it requests its light', stub.lightRequests.has('complight:lamp11'));
   check('a directional light requests none', !stub.lightRequests.has('complight:sun11'), JSON.stringify(stub.lightRequests.get('complight:sun11')));
-  door('delete', { id: 'sun11' }); door('delete', { id: 'lamp11' });
+  door('delete', { id: 'sun11' }); door('delete', { id: 'lamp11' }); await settle();
+  const back = SL.applySunLight?.(L);
+  check('…and when it goes, the sun is the one it found (colour, intensity, direction)', back === null && L.intensity === 1.5 && L.color.getHex() === 0x336699 && L.position.equals(new T.Vector3(5, 5, 5)),
+    JSON.stringify({ back, i: L.intensity, c: L.color.getHex(), p: L.position.toArray() }));
   noErrors('directional light');
 }
 

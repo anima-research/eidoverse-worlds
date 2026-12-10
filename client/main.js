@@ -1,3 +1,4 @@
+import { applySunLight } from './lib/render/sunlight.js';
 import { updateWater, updateWaterView, setWaterObjects, setSkyHider, setGroundFogWearer, waterDebug, applyEnvLight } from './lib/realize/watervolumes.js';
 import { updateGi, setGiObjects, giDebug } from './lib/render/gi.js';
 
@@ -412,7 +413,7 @@ registerSystem('motion', () => tickMotion());
 registerSystem('lookat', () => tickLookAt());
 registerSystem('texts', () => tickTexts());
 registerSystem('openable', () => tickOpenables());
-registerSystem('sky', (dt, t, now) => { updateSky(now, t); applyEnvLight(); });
+registerSystem('sky', (dt, t, now) => { updateSky(now, t); applySunLight(); applyEnvLight(); });   // a directional light over the sky's sun (render/sunlight.js)
 registerSystem('materials', (dt, t, now) => updateMaterials(now));
 registerSystem('rig', (dt, t, now) => updateRig(now));
 registerSystem('sounds', () => tickSounds(), { every: 2 });
