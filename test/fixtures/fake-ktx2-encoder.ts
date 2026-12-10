@@ -1,6 +1,7 @@
 // test/fixtures/fake-ktx2-encoder.ts — the stand-in KTX2 encoder that test/fixtures/fake-ktx2.ts wraps as `toktx` or `ktx`.
 // argv is the real tool's: toktx [...flags, out, in]; ktx create [...flags, in, out]. It writes a real KTX2 container at
 // the size it was asked for (toktx's --resize WxH, else the input PNG's own size), and FAKE_TOKTX_MODE picks a failure.
+// An option the real tool does not have fails the encode (KTX_CREATE_OPTIONS, TOKTX_OPTIONS).
 import fs from "node:fs";
 import path from "node:path";
 
@@ -22,12 +23,41 @@ export function ktx2At([w, h]: [number, number]): Uint8Array {
   return out;
 }
 
+/** The long options each real tool accepts, from KTX-Software v4.4.2's own option tables (toktx: tools/toktx/toktx.cc,
+ *  utils/scapp.h, utils/ktxapp.h; ktx create: tools/ktx/command_create.cpp and the command.h, encode_utils_*.h,
+ *  metrics_utils.h and deflate_utils.h it combines). The stand-in refuses any other, as the real tool does: a flag
+ *  misspelt, or given to the wrong tool (ktx create has no --resize; toktx spells it --assign_oetf), fails the encode. */
+export const KTX_CREATE_OPTIONS = new Set([
+  "1d", "assign-oetf", "assign-primaries", "assign-texcoord-origin", "assign-tf", "astc-perceptual", "astc-quality",
+  "clevel", "compare-psnr", "compare-ssim", "convert-oetf", "convert-primaries", "convert-texcoord-origin",
+  "convert-tf", "cubemap", "depth", "encode", "endpoint-rdo-threshold", "fail-on-color-conversions",
+  "fail-on-origin-changes", "format", "generate-mipmap", "height", "help", "input-swizzle", "layers", "ld", "levels",
+  "max-endpoints", "max-selectors", "mipmap-filter", "mipmap-filter-scale", "mipmap-wrap", "no-endpoint-rdo",
+  "no-selector-rdo", "no-sse", "no-warn-on-color-conversions", "normal-mode", "normalize", "qlevel", "raw",
+  "runtime-mipmap", "scale", "selector-rdo-threshold", "stdin", "stdout", "swizzle", "testrun", "threads",
+  "uastc-quality", "uastc-rdo", "uastc-rdo-b", "uastc-rdo-d", "uastc-rdo-f", "uastc-rdo-l", "uastc-rdo-m",
+  "uastc-rdo-s", "version", "warn-on-color-conversions", "warn-on-origin-changes", "width", "zlib", "zstd",
+]);
+export const TOKTX_OPTIONS = new Set([
+  "2d", "assign_oetf", "assign_primaries", "astc_blk_d", "astc_mode", "astc_perceptual", "astc_quality",
+  "automipmap", "bcmp", "clevel", "convert_oetf", "convert_primaries", "cubemap", "depth", "encode",
+  "endpoint_rdo_threshold", "filter", "fscale", "genmipmap", "help", "input_swizzle", "layers", "ld", "levels",
+  "linear", "lower_left_maps_to_s0t0", "max_endpoints", "max_selectors", "mipmap", "no_endpoint_rdo",
+  "no_multithreading", "no_selector_rdo", "no_sse", "nometadata", "normal_mode", "normalize", "nowarn", "qlevel",
+  "resize", "scale", "selector_rdo_threshold", "separate_rg_to_color_alpha", "srgb", "swizzle", "t2", "target_type",
+  "test", "threads", "uastc", "uastc_quality", "uastc_rdo_b", "uastc_rdo_d", "uastc_rdo_f", "uastc_rdo_l",
+  "uastc_rdo_m", "uastc_rdo_s", "upper_left_maps_to_s0t0", "verbose", "version", "wrapping", "zcmp",
+]);
+
 if (import.meta.main) {
   const argv = process.argv.slice(2);
   const create = argv[0] === "create";
+  const known = create ? KTX_CREATE_OPTIONS : TOKTX_OPTIONS;
+  const unknown = argv.filter((a) => a.startsWith("--")).map((a) => a.slice(2).split("=")[0]).filter((o) => !known.has(o));
+  if (unknown.length) { console.error(`fake ${create ? "ktx create" : "toktx"}: unknown option --${unknown.join(", --")}`); process.exit(1); }
   const outPath = create ? argv[argv.length - 1] : argv[argv.length - 2], inPath = create ? argv[argv.length - 2] : argv[argv.length - 1];
   const mode = process.env.FAKE_TOKTX_MODE ?? "ok";
-  if (process.env.FAKE_TOKTX_ARGLOG) fs.appendFileSync(process.env.FAKE_TOKTX_ARGLOG, argv.join(" ") + "\n");
+  if (process.env.FAKE_TOKTX_ARGLOG) fs.appendFileSync(process.env.FAKE_TOKTX_ARGLOG, JSON.stringify(argv) + "\n");   // one argv per line, read by argvLog()
   const counter = process.env.FAKE_TOKTX_COUNTER;
   let n = 1;
   if (counter) { n = (fs.existsSync(counter) ? Number(fs.readFileSync(counter, "utf8")) : 0) + 1; fs.writeFileSync(counter, String(n)); }

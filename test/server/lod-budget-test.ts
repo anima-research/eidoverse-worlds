@@ -17,7 +17,7 @@
 import { Document } from "@gltf-transform/core";
 import { KHRTextureTransform, KHRMaterialsSpecular } from "@gltf-transform/extensions";
 import { NodeIO } from "@gltf-transform/core";
-import { lodBudget, lodTexelCaps, optimizeGlbLod, meshWorldScale, minTexelDensity } from "../../server/optimize.ts";
+import { lodBudget, lodTexelCaps, optimizeGlbLod, meshWorldScale, minTexelDensity, getSharp } from "../../server/optimize.ts";
 import { fakeKtx2Encoder } from "../fixtures/fake-ktx2.ts";
 import { suite } from "../gate/suite.ts";
 import { rmSync } from "node:fs";
@@ -30,9 +30,9 @@ import draco3d from "draco3dgltf";
 import { ALL_EXTENSIONS } from "@gltf-transform/extensions";
 import { parseGlb } from "../../server/glbparse.ts";
 import { LOD_NEAR_MIN } from "../../client/lib/render/lod_policy.js";
-import sharp from "sharp";
 import { lodNearest } from "../../shared/lod-distance.js";
 import { LOD_PX, LOD_PPD, LOD_TEXELS_PER_PX, LOD_TEX_ONLY, KTX2_TEXEL_CAP } from "../../server/store-variants.ts";
+const { sharp } = await getSharp();   // gltf-transform's own copy: one libvips per process (optimize.ts)
 
 const S = suite("lod-budget");
 const check = (n: string, ok: boolean, d: unknown = "") => S.check(n, ok, d);
@@ -331,7 +331,7 @@ async function field(texSize: number, F = 6, withSphere = false) {   // texSize 
       return new Uint8Array(await sharp(new Uint8Array(n * n * 3).map(() => Math.floor(rr() * 256)), { raw: { width: n, height: n, channels: 3 } }).png().toBuffer()); };
     const lightTex = await lodAtTestFloor(await new NodeIO().writeBinary(quad(2, 1024, { png: await noise(1024) }).doc), enc);
     check("a 4-vertex quad with a 1024² map — under the vertex floor — gets a TEXTURE-ONLY LOD, geometry untouched",
-      !!lightTex.out && lightTex.texOnly === true && lightTex.after === lightTex.before && dims(lightTex.out).every(([w, h]: number[]) => w < 1024 && h < 1024),
+      !!lightTex.out && lightTex.texOnly === true && lightTex.after === lightTex.before && dims(lightTex.out).length > 0 && dims(lightTex.out).every(([w, h]: number[]) => w < 1024 && h < 1024),
       { kind: lightTex.kind, verdict: lightTex.verdict, after: lightTex.after, before: lightTex.before, dims: lightTex.out ? dims(lightTex.out) : null });
     const lightPlain = await lodAtTestFloor(await new NodeIO().writeBinary(quad(2, 64, { png: await noise(64) }).doc), enc);
     check("…and the same quad with a 64² map is 'already light'", !lightPlain.out && lightPlain.kind === "light", { kind: lightPlain.kind, verdict: lightPlain.verdict });

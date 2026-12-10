@@ -25,4 +25,6 @@ Inputs the gate's suites read. `v1-worlds/` are old-protocol worlds (its README 
   `bun test/fixtures/flight-fixture.ts` writes it.
 - `fake-ktx2.ts` and `fake-ktx2-encoder.ts`: a stand-in KTX2 encoder, run as `toktx` or `ktx`. It writes a real KTX2
   container (4×4, 506 bytes, made by toktx v4.4.2) with its header set to the size it was asked for, and can log its
-  argv. Suites that test the code around the encoder use it: store-variants, ktx2-resize, vrm-ktx2-mark and lod-budget.
+  argv (`argvLog()`). Like the real tool, it refuses an option that tool does not have (its lists come from KTX-Software
+  v4.4.2's option tables). Suites that test the code around the encoder use it: store-variants, ktx2-resize,
+  vrm-ktx2-mark and lod-budget.

@@ -8,10 +8,10 @@
 //   transfer — a data map is ASSIGNED linear (R8G8B8A8_UNORM --assign-tf linear), never converted from sRGB; a colour map srgb;
 //              and toktx's argv, on its own stand-in: --assign_oetf linear / srgb
 import { Document, NodeIO } from "@gltf-transform/core";
-import { rmSync, readFileSync } from "node:fs";
+import { rmSync } from "node:fs";
 import { join } from "node:path";
 import { optimizeGlbKtx2, getSharp } from "../../server/optimize.ts";
-import { fakeKtx2Encoder } from "../fixtures/fake-ktx2.ts";
+import { argvLog, fakeKtx2Encoder, hasOnce } from "../fixtures/fake-ktx2.ts";
 import { suite } from "../gate/suite.ts";
 
 const S = suite("ktx2-resize");
@@ -59,7 +59,7 @@ function ktx2Dims(glb: Uint8Array): [number, number][] {
 if (NO_SHARP_CHILD) {   // child: only the over-cap case. It must not come out as a full-size KTX2 under the texel1024 recipe
   const r = await optimizeGlbKtx2(await glbWith(2048, 2048), encoder);
   const dims = r.out ? ktx2Dims(r.out) : [];
-  const ok = r.out === null && !dims.some(([w, h]) => w < 0 || w > 1024 || h > 1024) && r.converted === 0 && r.failed.includes("albedo");
+  const ok = r.out === null && r.converted === 0 && r.failed.includes("albedo");
   console.log(`NO_SHARP ${ok ? "OK" : "WRONG"} ${JSON.stringify({ dims, converted: r.converted, failed: r.failed })}`); process.exit(0);
 }
 for (const [w, h, want, name] of [[2048, 2048, [1024, 1024], "capped: 2048² → 1024²"], [2048, 1024, [1024, 512], "aspect: 2048x1024 → 1024x512"], [512, 512, [512, 512], "small: 512² untouched"]] as const) {
@@ -70,11 +70,6 @@ for (const [w, h, want, name] of [[2048, 2048, [1024, 1024], "capped: 2048² →
 { const child = Bun.spawnSync([process.execPath, import.meta.path, "--no-sharp-child"], { env: { ...process.env, KTX2_NO_SHARP: "1" } });
   const line = new TextDecoder().decode(child.stdout).split("\n").find((l) => l.startsWith("NO_SHARP")) ?? "(no answer)";
   check("no sharp: a 2048² texture is skipped as failed, never shipped over the cap (Greptile #207)", /^NO_SHARP OK/.test(line), line); }
-// a flag given once, its value right after it: a later copy of the flag would override the first
-const has = (line: string, ...pairs: string[]) => { const t = line.split(" ");
-  for (let i = 0; i < pairs.length; i += 2) { const at = t.flatMap((x, k) => (x === pairs[i] ? [k] : []));
-    if (at.length !== 1 || t[at[0] + 1] !== pairs[i + 1]) return false; }
-  return true; };
 // ktx create given a UNORM format CONVERTS an untagged 8-bit PNG from sRGB unless told to assign (a flat normal 127 came out 54);
 // toktx, the encoder findKtx2Encoder prefers, takes the transfer as --assign_oetf
 for (const [kind, rows] of [
@@ -84,10 +79,12 @@ for (const [kind, rows] of [
              ["transfer (toktx): a colour map is assigned sRGB (--assign_oetf srgb)", ["--assign_oetf", "srgb"]]]],
 ] as const) {
   const log = join(FAKE_DIR, `argv-${kind}.log`), logging = fakeKtx2Encoder(kind, { FAKE_TOKTX_ARGLOG: log });
-  await optimizeGlbKtx2(await glbWith(64, 64, true), logging.path);
-  await optimizeGlbKtx2(await glbWith(64, 64), logging.path);
+  // each map encoded once and shipped as that KTX2: else a row could read an argv whose output was dropped
+  const kept = [await optimizeGlbKtx2(await glbWith(64, 64, true), logging.path), await optimizeGlbKtx2(await glbWith(64, 64), logging.path)]
+    .map((r) => r.converted === 1 && !!r.out && JSON.stringify(ktx2Dims(r.out)) === "[[64,64]]");
   rmSync(logging.dir, { recursive: true, force: true });
-  const lines = readFileSync(log, "utf8").trim().split("\n");
-  rows.forEach(([name, flags], i) => check(name, has(lines[i], ...flags) && !/--convert/.test(lines[i]), lines[i]));
+  const argvs = argvLog(log);
+  rows.forEach(([name, flags], i) => check(name, argvs.length === 2 && kept[i] && hasOnce(argvs[i] ?? [], ...flags) && !argvs[i].some((a) => a.startsWith("--convert")),
+    `${argvs.length} encodes, kept ${kept[i]}: ${JSON.stringify(argvs[i])}`));
 }
 S.done();

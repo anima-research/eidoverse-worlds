@@ -28,7 +28,7 @@ import { isStoreOriginal, isKtx2Variant, isServingArtifact, ktx2VariantPath, sto
   capTexels, verdictStands, recipeStamp, KTX2_TEXEL_CAP, KTX2_RECIPE,
   LOD_RECIPE, LOD_GEN, LOD_MIN_VERTS, lodRecipeFor, lodVariantPath, isLodVariant, lodVerdictKind, lodVerdictFinal, hasStamp, readVerdict } from "../../server/store-variants.ts";
 import { findKtx2Encoder, isKtx2Container, lodGpuRefusal } from "../../server/optimize.ts";
-import { fakeKtx2Encoder, CANNED_KTX2 } from "../fixtures/fake-ktx2.ts";
+import { argvLog, fakeKtx2Encoder, hasOnce, CANNED_KTX2 } from "../fixtures/fake-ktx2.ts";
 import { toolsStamp, toolsDigest, toolVersions, currentToolsDigest, hasToolsStamp } from "../../server/tools-stamp.ts";
 import { KTX2_KEY, KTX2_QUERY, wantsKtx2, withKtx2, keyFromVersion, negotiate } from "../../shared/ktx2.js";
 
@@ -359,12 +359,12 @@ console.log("\n  the optimizer, against the fake encoder:");
     const big = place(await fixtureGlb("big", 2, false, 2048));
     const arglog = join(tmp, "argv.log");
     r = await runKtx2(big, ktx2VariantPath(big), { KTX2_TOKTX: FAKE_TOKTX, FAKE_TOKTX_MODE: "ok", FAKE_TOKTX_ARGLOG: arglog });
-    let argv = existsSync(arglog) ? readFileSync(arglog, "utf8") : "";
-    check("2048² textures: the encoder is asked to --resize 1024x1024, once per texture", r.code === 0 && (argv.match(/--resize 1024x1024/g) ?? []).length === 2, argv.trim().split("\n").map((l) => l.slice(0, 80)).join(" | "));
+    let argvs = argvLog(arglog);
+    check("2048² textures: the encoder is asked to --resize 1024x1024, once per texture", r.code === 0 && argvs.length === 2 && argvs.every((a) => hasOnce(a, "--resize", "1024x1024")), JSON.stringify(argvs).slice(0, 400));
     rmSync(arglog, { force: true });
     r = await runKtx2(two, ktx2VariantPath(two) + ".small", { KTX2_TOKTX: FAKE_TOKTX, FAKE_TOKTX_MODE: "ok", FAKE_TOKTX_ARGLOG: arglog });
-    argv = existsSync(arglog) ? readFileSync(arglog, "utf8") : "";
-    check("64² textures: no --resize (never upscaled)", r.code === 0 && !argv.includes("--resize"));
+    argvs = argvLog(arglog);
+    check("64² textures: no --resize (never upscaled)", r.code === 0 && argvs.length > 0 && argvs.every((a) => !a.includes("--resize")), JSON.stringify(argvs).slice(0, 400));
     // a size refusal names its recipe
     r = await runKtx2(two, ktx2VariantPath(two) + ".bloat", { KTX2_TOKTX: FAKE_TOKTX, FAKE_TOKTX_MODE: "bloat" });
     check("a size refusal (exit 2) carries the recipe stamp — a later recipe can tell it is stale", r.code === 2 && !r.wrote && r.err.includes(recipeStamp()), `exit ${r.code}: ${r.err.split("\n").pop()}`);
