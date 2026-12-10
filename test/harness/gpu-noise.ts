@@ -25,18 +25,12 @@ export const NO_LIST = "no error list: the page's error seed never ran, so this 
 export const realErrors = (errors: unknown, gpuGone: boolean): string[] =>
   !Array.isArray(errors) ? [NO_LIST] : gpuGone ? errors.filter((e) => !GPU_NOISE.test(String(e))) : [...errors];
 
-/** A tab's own record that a loss happened in it, even after the reload that loss made: gpulost.js appends each loss to
- *  sessionStorage's ew-gpu-lost, and a recovery reload keeps the tab's sessionStorage. Ask it only of a tab with no seeded
- *  list (probe-harness's page() and harness.ts seed one; a browser.newContext() page has none), or GPU_GONE_EXPR's
- *  verdict alone. Joined with GPU_GONE_EXPR: gone now, or lost earlier in this tab. */
-export const TAB_GPU_LOST_EXPR = `Promise.resolve(${GPU_GONE_EXPR}).then((g) => g || (() => { try { return JSON.parse(sessionStorage.getItem('ew-gpu-lost') || '[]').length > 0; } catch { return false; } })())`;
-
 /** Why a row read after a lost device is n/a, in render-real's words (render-real-verdict.ts unseen). */
 export const GPU_LOST_WHY = "the page lost its graphics device";
 
 /** Ask the page whether its GPU is gone: only a plain true is gone; a page that can't answer is not gone. */
-export async function askGpuGone(evaluate: (expr: string) => Promise<unknown>, expr = GPU_GONE_EXPR): Promise<boolean> {
-  return (await Promise.resolve().then(() => evaluate(expr)).catch(() => false)) === true;
+export async function askGpuGone(evaluate: (expr: string) => Promise<unknown>): Promise<boolean> {
+  return (await Promise.resolve().then(() => evaluate(GPU_GONE_EXPR)).catch(() => false)) === true;
 }
 
 /** A row a lost device can take away: "pass" when ok; else "n/a" only when `gone()` (the caller's missing precondition
@@ -56,10 +50,9 @@ export const lostOptional = (probeFile: string, row: string, why: string): strin
 
 /** Ask the page whether its GPU is gone (a page that can't answer: not gone, so every error counts), then filter.
  *  `note` is for the suite's last line, the only line run.ts prints of a passing suite: a green CI run then still says
- *  that noise came and was dropped (#380 review: did windows-latest ever show the noise with gpuGone true?). `expr`:
- *  TAB_GPU_LOST_EXPR for a page whose errors span a recovery reload. */
-export async function beyondGpuNoise(errors: unknown, evaluate: (expr: string) => Promise<unknown>, expr = GPU_GONE_EXPR): Promise<{ real: string[]; gpuGone: boolean; dropped: number; note: string }> {
-  const gpuGone = await askGpuGone(evaluate, expr);
+ *  that noise came and was dropped (#380 review: did windows-latest ever show the noise with gpuGone true?). */
+export async function beyondGpuNoise(errors: unknown, evaluate: (expr: string) => Promise<unknown>): Promise<{ real: string[]; gpuGone: boolean; dropped: number; note: string }> {
+  const gpuGone = await askGpuGone(evaluate);
   const real = realErrors(errors, gpuGone);
   const dropped = Array.isArray(errors) ? errors.length - real.length : 0;
   return { real, gpuGone, dropped, note: dropped ? ` · GPU noise: ${dropped} dropped, gpuGone ${gpuGone}` : "" };

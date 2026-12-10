@@ -372,5 +372,22 @@ else { // a closed terminal (SIGHUP) takes a probe's owned world with it, as Ctr
       return [okv, { bare: Object.fromEntries(Object.entries(bare).map(([k, v]) => [k, Object.is(v, -0) ? '-0' : String(v)])), viaHandle: Object.fromEntries(Object.entries(viaHandle).map(([k, v]) => [k, Object.is(v, -0) ? '-0' : String(v)])) }]; });
   } finally { await b.close(); srv.stop(true); }
 }
+{ // launchBrowser's seeds reach every page a probe opens: page() and a context the probe shapes itself (viewport, UA,
+  // touch). Without them a loss reloads the page (gpulost.js) and starts the probe's state over (Neon #453 r1: four HUD
+  // probes' newContext pages had none). Judged by gpulost.js's own rule: the first real loss stops, never reloads.
+  const { launchBrowser } = await import('../harness/probe-harness.mjs');
+  const { gpuLostAction } = await import('../../client/lib/render/gpulost.js');
+  const srv = Bun.serve({ port: 0, fetch: () => new Response('<link rel="icon" href="data:,">', { headers: { 'content-type': 'text/html' } }) });
+  const { browser, page, close } = await launchBrowser();
+  const seeded = async (pg: any) => { await pg.goto(`http://127.0.0.1:${srv.port}/`);
+    const s = await pg.evaluate(() => ({ lost: sessionStorage.getItem('ew-gpu-lost'), mic: localStorage.getItem('ew-vr-mic-choice') }));
+    let recent: unknown = null; try { recent = JSON.parse(s.lost ?? 'null'); } catch { /* not a list: red below */ }
+    return { ...s, reload: Array.isArray(recent) ? gpuLostAction(Date.now(), recent).reload : 'no list' }; };
+  let got: any = null;
+  try { got = { page: await seeded(await page()), ctx: await seeded(await (await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true })).newPage()) }; }
+  catch (e) { got = { threw: String(e) }; } finally { await close(); srv.stop(true); }
+  check("probe-harness: page() and browser.newContext() pages both start at gpulost.js's stop rule (a loss never reloads) and with the VR mic answered",
+    !!got?.page && !!got?.ctx && [got.page, got.ctx].every((x: any) => x.reload === false && x.mic === 'later'), JSON.stringify(got));
+}
 console.log(`${tally.passed} passed, ${tally.failed} failed${tally.nas ? `, ${tally.nas} not applicable` : ''}`);
 process.exit(tally.failed ? 1 : 0);

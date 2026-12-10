@@ -9,18 +9,15 @@ import { join } from 'node:path';
 import { launchBrowser, ownedWorld } from '../harness/probe-harness.mjs';
 import { helloOf } from '../../shared/protocol/hello.js';
 import { tryUntil } from '../gate/wait.ts';
-import { askGpuGone, beyondGpuNoise, lostOptional, TAB_GPU_LOST_EXPR, GPU_LOST_WHY } from '../harness/gpu-noise.ts';
+import { beyondGpuNoise } from '../harness/gpu-noise.ts';
 const world = await ownedWorld({ live: process.argv[2] || null, worlds: ['busy'] });   // the server founds nothing on join (H3)
 const O = world.origin, K = encodeURIComponent(world.key);
 const SHOT = process.env.SHOT ?? join(tmpdir(), 'lite-banner.png');
-let fail = 0, nas = 0; const ok = (n, c, d = '') => { if (!c) fail++; console.log(`  ${c ? '✓' : '✗'} ${n}${d ? ' — ' + d : ''}`); };
-// windows-latest's headless WebGPU drops a full client's device; in these contexts (browser.newContext: no seeded loss
-// list) gpulost.js then reloads the page, which starts its state over. A row that loss takes away is n/a, never a pass,
-// and only when the TAB says a loss happened in it (TAB_GPU_LOST_EXPR: gone now, or a loss recorded before a reload).
-const tabLost = (p) => askGpuGone((x) => p.evaluate(x), TAB_GPU_LOST_EXPR);
-const na = (n, why) => { nas++; console.log(`  – n/a ${n} — ${why}`); console.log(lostOptional(process.argv[1] ?? 'lite-banner-probe', n, why)); };   // the gate's OPTIONAL line, as render-real's row()
-// the page errors that count: the headless GPU noise is dropped only once the tab lost its device (gpu-noise.ts)
-const realErrs = async (p, errs) => { const { real, gpuGone, dropped } = await beyondGpuNoise(errs, (x) => p.evaluate(x), TAB_GPU_LOST_EXPR); return { real, d: JSON.stringify({ gpuGone, dropped, real: real.slice(0, 3) }).slice(0, 300) }; };
+let fail = 0; const ok = (n, c, d = '') => { if (!c) fail++; console.log(`  ${c ? '✓' : '✗'} ${n}${d ? ' — ' + d : ''}`); };
+// windows-latest's headless WebGPU drops a full client's device; launchBrowser's contexts are seeded at gpulost.js's stop
+// rule, so the page stays (no reload) and says so with its 'graphics lost' chip. The page errors that count: the headless
+// GPU noise is dropped only once the page lost its device (gpu-noise.ts)
+const realErrs = async (p, errs) => { const { real, gpuGone, dropped } = await beyondGpuNoise(errs, (x) => p.evaluate(x)); return { real, d: JSON.stringify({ gpuGone, dropped, real: real.slice(0, 3) }).slice(0, 300) }; };
 // Windows: windows-latest gives a page no WebGL 2, so the full client boots on WebGPU there (#447 moves this into launchBrowser)
 const { browser: b } = await launchBrowser({ args: process.platform === 'win32' ? ['--enable-unsafe-webgpu'] : [] });
 // two painted frames: a layout that follows a resize or a ResizeObserver has run
@@ -165,24 +162,19 @@ try {
     const d = await p.evaluate(() => ({ lite: globalThis.__ewLite, why: globalThis.__ewLiteWhy }));
     ok('a desktop whose last boot died is NOT demoted (full, why=retry)', d.lite === false && d.why === 'retry', JSON.stringify(d));
     const chip = await p.waitForSelector('#stchip-lite-retry', { timeout: 60000 }).then(() => true, () => false);
-    // a loss's reload clears the boot tripwire (gpulost.js), so the reloaded page has no stalled boot and no pill
-    if (!chip && await tabLost(p)) na('…and gets the "last load stalled" pill', `${GPU_LOST_WHY}: its reload has no stalled boot to offer`);
-    else ok('…and gets the "last load stalled" pill', chip);
+    ok('…and gets the "last load stalled" pill', chip);
+    // the pill is up while the full client still loads: on a loaded host the splash still covers it and the ∃ (gate, 12-06).
+    // A splash that never goes throws: red, as any step
+    await p.waitForFunction(() => document.getElementById('splash')?.classList.contains('gone'), null, { timeout: 120000 });
     if (chip) {
-      // the pill is up while the full client still loads: on a loaded host the splash still covers it (gate, 12-06)
-      const missed = await p.waitForFunction(() => document.getElementById('splash')?.classList.contains('gone'), null, { timeout: 120000 })
-        .then(() => p.locator('#stchip-lite-retry').click()).then(() => null, (e) => e);
-      if (missed && await tabLost(p)) na('…which offers the lite client as a button', `${GPU_LOST_WHY}: its reload took the pill before the click (${missed.message.slice(0, 120)})`);
-      else if (missed) throw missed;
-      else ok('…which offers the lite client as a button', await p.evaluate(() => [...document.querySelectorAll('#stpop button')].some(b => /lite client/.test(b.textContent))));
+      await p.locator('#stchip-lite-retry').click();
+      ok('…which offers the lite client as a button', await p.evaluate(() => [...document.querySelectorAll('#stpop button')].some(b => /lite client/.test(b.textContent))));
       await shoot(p, { path: SHOT.replace('.png', '-desktop-retry.png') });
     }
     // the ∃ menu offers the light version, behind a centred confirmation (owner, 10-01)
     await p.keyboard.press('Escape'); await tryUntil('the pill popover folds', () => p.evaluate(() => document.getElementById('stpop')?.hidden !== false), { ms: 3000 });
-    // reopen the REAL menu deterministically (round-3 review: a pointer that left the menu arms ui-menu.js's 450 ms mouse-away
-    // close; a row that still looked visible skipped the reopen and the timer shut the menu under the click). The pointer
-    // goes onto the ∃ first, which disarms that timer; the ∃ is clicked only if the menu is actually hidden (a click on an
-    // open menu toggles it shut); then the row must be VISIBLE, not merely attached. No force-click.
+    // reopen the real menu: the pointer on the ∃ first (disarms ui-menu.js's 450 ms mouse-away close), a click only if the
+    // menu is hidden (a click on an open menu shuts it), then the row must be visible. No force-click.
     const menuRow = async () => {
       await p.locator('#hud').hover();
       if (await p.evaluate(() => document.getElementById('emenu')?.hidden !== false)) await p.locator('#hud').click();
@@ -216,5 +208,4 @@ try {
     { const e = await realErrs(p, errs); ok('no page errors on the desktop retry (beyond headless GPU noise)', e.real.length === 0, e.d); } await ctx.close();
   }
 } catch (e) { fail++; console.log('PROBE FAILED', e.message); } finally { await b.close(); await world.close(); }
-const naNote = nas ? ` (${nas} not checked: ${GPU_LOST_WHY})` : '';
-console.log(fail ? `${fail} failed${naNote}` : `all green${naNote}`); process.exit(fail ? 1 : 0);
+console.log(fail ? `${fail} failed` : 'all green'); process.exit(fail ? 1 : 0);
