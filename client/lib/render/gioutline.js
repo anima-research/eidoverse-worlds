@@ -12,7 +12,7 @@ export const giStatus = new Map();
 /** A box's edges, never picked or baked (three's Line raycast would catch every click inside the room). */
 export function giBoxLines(size, status) {
   const m = new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.BoxGeometry(...size)),
-    new THREE.LineBasicMaterial({ color: GI_OUTLINE[status] ?? GI_OUTLINE.off, transparent: true, opacity: 0.85, depthTest: false }));
+    new THREE.LineBasicMaterial({ color: GI_OUTLINE[status] ?? GI_OUTLINE.off, transparent: true, opacity: 0.85, depthTest: false, fog: false }));
   m.raycast = () => {};
   m.renderOrder = 998; m.castShadow = m.receiveShadow = false;
   m.userData = { isGizmo: true, noPick: true, noCamCollide: true, perfscopeIgnore: true, noWet: true, noCloudShadow: true, giOutline: status };

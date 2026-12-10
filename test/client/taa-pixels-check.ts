@@ -10,7 +10,7 @@
 // Mutations (must go red, by hand): velocity.js's setupPosition patch removed (TV2, TV3, TV5); its `positionPreviousNode`
 // branch dropped (TV6); velocityOutput writing transparent surfaces too (TV7); skinning() dropped from the patch (TV4); the
 // velocity projected through the jittered matrix (TV1); taa.js's clip gamma × 100 (TG1, TC1); its disocclusion dropped (TG2);
-// post.js drawStill's accumulation dropped (TS1); the reactive mask ignored (TR1).
+// post.js drawStill's accumulation dropped (TS1); the reactive mask ignored (TR1); lightgizmo.js's fog: false dropped (TZ1).
 import { scratchBench, mkCheck } from "../harness/harness.ts";
 import { until } from "../gate/wait.ts";
 
@@ -210,6 +210,20 @@ try {
   console.log(`  · TR1 ${JSON.stringify(tr1)}`);
   check("TR1 a transparent sprite moving 4 px a frame (a nameplate on a walking body) is drawn as this frame shows it, not doubled: inside its core it differs from a frame with no history by under 1.5 grey (the reactive mask)",
     tr1.n > 100 && tr1.mean < 1.5, JSON.stringify(tr1));
+
+  // TZ1: a light gizmo is an editor aid, drawn unfogged as Godot's are. Under TAA's scene pass (whose MRT builds every material
+  // afresh, so it meets the scene's fog node) it keeps its own colour inside a thick fog that turns a plain sphere beside it black
+  const tz1 = await js(`const p = globalThis.__tp, THREE = p.THREE, T = p.TSL, { makeLightGizmo } = await import('/lib/render/lightgizmo.js'); p.clear();
+    const g = makeLightGizmo(0x50e8ff); g.scale.setScalar(4); g.position.set(-0.9, 0, 0);
+    const plain = new THREE.Mesh(new THREE.SphereGeometry(0.52, 16, 12), new THREE.MeshBasicNodeMaterial({ color: 0x50e8ff })); plain.position.set(0.9, 0, 0); p.S.add(g, plain);
+    const prev = p.S.fogNode; p.S.fogNode = T.fog(T.color(0x000000), T.densityFogFactor(T.float(2)));
+    const L = (a, i) => [a[i], a[i + 1], a[i + 2]];
+    try { for (let i = 0; i < 8; i++) await p.frame(); const px = p.grab(), at = (o) => { const v = p.ndc(o.position); return (Math.round((1 - v.y) / 2 * p.H) * p.W + Math.round((v.x + 1) / 2 * p.W)) * 4; };
+      return { gizmo: L(px, at(g)), plain: L(px, at(plain)), passes: p.post.postDebug().passes };
+    } finally { p.S.fogNode = prev; }`);
+  console.log(`  · TZ1 ${JSON.stringify(tz1)}`);
+  check("TZ1 a light gizmo is drawn unfogged under TAA (an editor aid, as Godot's): inside a fog that turns a plain sphere black, it keeps its own colour",
+    /taa/.test(tz1.passes) && tz1.plain.every((c) => c < 20) && tz1.gizmo[1] > 180 && tz1.gizmo[2] > 180, JSON.stringify(tz1));
 
   // TC1: R's crawl. A caster above the camera (out of view) slides its sun shadow 2 px a frame across a still floor for 24
   // frames; the shadow's trailing edge under TAA is where a frame with no history draws it, within 1.5 px (the floor has no

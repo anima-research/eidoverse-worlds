@@ -6,7 +6,7 @@ import { isCasting } from './lightrig.js';
 export function makeLightGizmo(color = 0xffd9a0) {
   const m = new THREE.Mesh(
     new THREE.SphereGeometry(0.13, 16, 12),
-    new THREE.MeshBasicNodeMaterial({ color: new THREE.Color(color), toneMapped: false }),
+    new THREE.MeshBasicNodeMaterial({ color: new THREE.Color(color), toneMapped: false, fog: false }),   // an editor aid: unfogged, as Godot's gizmos (taa-pixels TZ1)
   );
   m.userData.perfscopeIgnore = true;
   m.userData.noCamCollide = true;
