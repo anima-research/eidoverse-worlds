@@ -643,11 +643,11 @@ const _rel = new THREE.Vector3(), _cw = new THREE.Vector3();
 const _ZERO = new THREE.Vector3();
 
 function updateShadow() {
+  _sm.lookAt(sun.position, _ZERO, THREE.Object3D.DEFAULT_UP);
+  _sm.extractBasis(_sx, _sy, _sz);   // the sun's basis, +z toward the sun: inShadowReach reads it in both shapes
   if (csm) { syncCascades(); return; }
   const cam = sun.shadow.camera;
   _rel.copy(camera.getWorldPosition(_cw)).sub(sun.position);
-  _sm.lookAt(sun.position, _ZERO, THREE.Object3D.DEFAULT_UP);
-  _sm.extractBasis(_sx, _sy, _sz);
   const texel = (2 * SHADOW_HALF) / (sun.shadow.mapSize.x || 2048);
   const fx = Math.round(_rel.dot(_sx) / texel) * texel;
   const fy = Math.round(_rel.dot(_sy) / texel) * texel;
@@ -670,7 +670,9 @@ function inShadowReach(at, r, eye, kinds = 'all') {
   _rel.copy(at).sub(eye);
   const sunOn = kinds !== 'sunspot' || (castsNow(sun) && sun.intensity >= SUN_SHADOW_MIN);
   if (sunOn) {
-    if (csm) { if (_rel.length() - r <= CSM_FAR + CSM_MARGIN) return true; }
+    // cascaded: what the far cascade can hold, as Godot culls a split's casters (renderer_scene_cull.cpp:2359-2370): within the
+    // shadow distance across the light and away from it, and any distance toward the sun up to the light margin
+    if (csm) { const z = _rel.dot(_sz); if (Math.abs(_rel.dot(_sx)) - r <= CSM_FAR && Math.abs(_rel.dot(_sy)) - r <= CSM_FAR && z + r >= -CSM_FAR && z - r <= CSM_FAR + CSM_MARGIN) return true; }
     else if (Math.abs(_rel.dot(_sx)) - r <= SHADOW_HALF && Math.abs(_rel.dot(_sy)) - r <= SHADOW_HALF && Math.abs(_rel.dot(_sz)) - r <= SHADOW_DEPTH) return true;
   }
   if (kinds !== 'sunspot') for (let k = 0; k < N_CAST; k++) {

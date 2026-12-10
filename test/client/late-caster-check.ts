@@ -21,9 +21,9 @@
 //   LC6 a casting-shaped spot slot (?spotshadows=1) resized while unheld, then a late casting spot: no GL error, it casts
 //   LC7 dial 8 asked, both spot slots casting-shaped, a fully mapped glTF model (baseColor, normal, metallicRoughness,
 //       occlusion, emissive: five maps): the dial is capped to what the context binds (lightrig.js lampShadowFit), the
-//       model's lit program holds exactly the rig's count of samplers (slots + 3 + 5) and no more than
+//       model's lit program holds exactly the rig's count of samplers (slots + 2 + the sun's maps + 5) and no more than
 //       MAX_TEXTURE_IMAGE_UNITS, it draws, no GL error
-//   LC8 the same at ?texunits=16 (a 16-unit context as the rig sees one): dial 8 capped at 4, 14 samplers
+//   LC8 the same at ?texunits=16 (a 16-unit context as the rig sees one): dial 8 capped at 4, 15 samplers with the sun's 2 cascades
 //   bun test/client/late-caster-check.ts   (its own scratch server, library, world and Chromium)
 // Where there is no WebGL 2 to force (Windows: headless Chromium there gives a null forced context; any host whose
 // browser falls back to nothing) it prints an OPTIONAL line and checks nothing: these rows need a GL context to read.
@@ -203,12 +203,12 @@ try {
       await g.raf(30); const errs = g.errs(); const after = await g.luma();
       const count = (src) => (src.match(/uniform\\s+(highp\\s+|mediump\\s+|lowp\\s+)?(sampler|isampler|usampler)\\w+\\s+\\w+(\\[(\\d+)\\])?/g) ?? []).reduce((n, d) => n + (+(/\\[(\\d+)\\]/.exec(d)?.[1] ?? 1)), 0);
       const s = rig.rigDebug().shadows;
-      return { units, fit: s.lampShadowFit, castingSlots: s.castingSlots, castingSpots: s.castingSpots, maps, maxFragSamplers: Math.max(0, ...frag.map(count)), programs: frag.length, linkFails, errs, drawn: g.diff(before, after) };`;
+      return { units, fit: s.lampShadowFit, castingSlots: s.castingSlots, castingSpots: s.castingSpots, sunMaps: rig.sunShadowMaps().length, maps, maxFragSamplers: Math.max(0, ...frag.map(count)), programs: frag.length, linkFails, errs, drawn: g.diff(before, after) };`;
     let s7: any = null, s8: any = null;
     await on("lc7", { "ew-lamp-shadows": "8" }, "&spotshadows=1", 30, async () => {
       consoleLink.length = 0;
       s7 = await js(MAPPED_RUN);
-      const want7 = s7.castingSlots + s7.castingSpots + 3 + 5;   // lightrig.js samplersAt: the slots, sun + environment + cloud noise, five maps
+      const want7 = s7.castingSlots + s7.castingSpots + s7.sunMaps + 2 + 5;   // lightrig.js samplersAt: the slots, the sun's maps (one per cascade) + environment + cloud noise, five maps
       check("LC7 dial 8 asked, both spot slots casting-shaped, a fully mapped glTF model: the dial fits the context, the lit program's samplers are the rig's count, it draws, no GL error",
         s7.maps >= 5 && s7.castingSpots === 2 && s7.castingSlots === s7.fit && s7.maxFragSamplers === want7 && s7.maxFragSamplers <= s7.units && s7.linkFails === 0 && s7.errs.k === 0 && s7.drawn.n > 50 && consoleLink.length === 0,
         JSON.stringify({ ...s7, want7, console: consoleLink.slice(0, 2) }));
@@ -217,8 +217,8 @@ try {
     await on("lc8", { "ew-lamp-shadows": "8" }, "&spotshadows=1&texunits=16", 30, async () => {
       consoleLink.length = 0;
       s8 = await js(MAPPED_RUN);
-      check("LC8 at 16 units (?texunits=16) dial 8 is capped at 4, and the same model's lit program holds 4 + 2 + 3 + 5 = 14 samplers, within 16",
-        s8.fit === 4 && s8.castingSlots === 4 && s8.castingSpots === 2 && s8.maxFragSamplers === 14 && s8.linkFails === 0 && s8.errs.k === 0 && s8.drawn.n > 50,
+      check("LC8 at 16 units (?texunits=16) dial 8 is capped at 4, and the same model's lit program holds 4 + 2 + (2 + the sun's cascades) + 5 samplers, within 16",
+        s8.fit === 4 && s8.castingSlots === 4 && s8.castingSpots === 2 && s8.maxFragSamplers === 4 + 2 + 2 + s8.sunMaps + 5 && s8.maxFragSamplers <= 16 && s8.linkFails === 0 && s8.errs.k === 0 && s8.drawn.n > 50,
         JSON.stringify({ ...s8, console: consoleLink.slice(0, 2) }));
     });
     if (s7 && s8) console.log(`  LC7/LC8 measured: the context reports ${s7.units} texture units (fit ${s7.fit}); the mapped model's lit program: ${s7.maxFragSamplers} samplers at dial ${s7.castingSlots}, ${s8.maxFragSamplers} at dial ${s8.castingSlots}`);

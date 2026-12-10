@@ -194,6 +194,9 @@ plugin({ name: 'core-stub', setup(build) {
 } });
 const S = suite("shadow-fade");
 const check = (name, ok, note) => S.check(name, ok, note);
+// the follow box below is the sun's SINGLE map (its 92 m box and texel snap): ?csm=1. The cascaded default fits and snaps
+// its cascades in three's CSMShadowNode, and render-shadow-test pins its Godot terms
+globalThis.happyDOM?.setURL?.('http://localhost/?csm=1');
 const { THREE, camera, sun } = await import('../stubs/core-stub.mjs');
 const rig = await import('../../client/lib/render/lightrig.js');
 const mats = await import('../../client/lib/render/materials.js');
