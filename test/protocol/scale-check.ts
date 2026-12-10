@@ -65,7 +65,7 @@ const MUTANTS: [string, string, string | [string, string, string?][], string, st
   ["the work budget", "shared/protocol/authority/spatial.js", "if ((CTX.work.left -= n) < 0 || ((CTX.work.k += n) >= 64 && ((CTX.work.k = 0), clockMs() > CTX.work.until))) {", "if (false) {", ["Q2", "Q3"]],
   ["the work clock", "shared/protocol/authority/spatial.js", "((CTX.work.k = 0), clockMs() > CTX.work.until))) {", "((CTX.work.k = 0), false))) {", ["Q2c"]],
   ["a world's own work clock", "shared/protocol/authority.js", "until: clockMs() + (w.workClockMs ?? WORK_BUDGET.ms), k: 0 });", "until: clockMs() + WORK_BUDGET.ms, k: 0 });", ["Q2c"]],
-  ["durable writes run off the work clock", "shared/protocol/authority/ctx.js", "finally { work.until += clockMs() - t0; }", "finally { }", ["Q2d"]],
+  ["durable writes run off the work clock", "shared/protocol/authority/ctx.js", "finally { work.offClock = false; work.until += clockMs() - t0; }", "finally { work.offClock = false; }", ["Q2d"]],
   ["a write's warnings never refuse it", "shared/protocol/authority/followups.js", "if (strict || !(e instanceof Refusal) || e.code !== \"too-costly\") throw e;", "throw e;", ["Q3"]],
   ["look walks the children map", "shared/protocol/authority/reads.js", "for (const k of kids.get(id) ?? []) tree(k, sock ? d : d + 1, n + 1); };", "for (const k of Object.keys(st.entities).filter((x) => st.entities[x].c.parent?.to === id)) tree(k, sock ? d : d + 1, n + 1); };", ["S4"]],
   ["capacity.entities", "shared/protocol/authority/capacity.js", "if (after > before && after > cap.entities) refuse(\"full\"", "if (false) refuse(\"full\"", ["C1", "C2"]],
@@ -319,6 +319,7 @@ const cases: Case[] = [
       return { code: code(x.r), units: x.units, own: code(own.r), ownUnits: own.units, budget: BUDGET, shipped: SHIPPED_MS }; },
     good: (o) => o.code === "too-costly" && o.units > 0 && o.units < 1000 && o.own === "too-costly" && o.ownUnits > 0 && o.ownUnits < 1000 && o.shipped === 150 },
   { id: "Q2d", what: `a create on a slow disk keeps its placement warnings: with each fsync taking ${SLOW_FSYNC_MS} ms, its durable writes run off the 150 ms work clock`, run(s) { cast(s);
+      if (!SPM?.WORK_BUDGET) return { missing: true };
       fill(s, 80, () => [0, 0, 0]);
       const x = slowDisk(SLOW_FSYNC_MS, () => clockAt(SHIPPED_MS ?? 150, () => s.call("olive", "create", { id: "cloud", model: "crate", components: { transform: T0([0, 4, 0]) } })));
       return { made: show(x.r), warned: (x.r?.warnings ?? []).map((w: any) => w.kind), fsyncs: x.fsyncs }; },

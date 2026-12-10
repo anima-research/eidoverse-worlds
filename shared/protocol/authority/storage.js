@@ -19,11 +19,11 @@ export const posAt = (e, i) => { if (e && typeof e === "object") Object.definePr
  *   writeLine appends one already-checked line (no trailing LF) to durable storage.
  *   now: the authority's clock in ms (§2.1 ts); pace (optional): a monotonic ms clock the speed track measures elapsed
  *   time by (a stepped-back wall clock holds `now` still); presence: the unlogged presence plane (P1, P2).
- *   workClockMs (optional): one request's work clock (default WORK_BUDGET.ms); writes, presence and blobs run off it.
+ *   workClockMs (optional): one request's work clock (default WORK_BUDGET.ms); log, presence and blob writes run off it.
  */
 export function worldOf(io) {
   const { name, entries, getBlob, putBlob } = io;
-  const w = { name, entries, getBlob, putBlob: (v) => offClock(() => putBlob(v)), exists: entries.length > 0, catalogue: io.catalogue ?? null };
+  const w = { name, entries, getBlob, putBlob: typeof putBlob === "function" ? (v) => offClock(() => putBlob(v)) : putBlob, exists: entries.length > 0, catalogue: io.catalogue ?? null };
   const simModels = io.simModels ?? {};
   w.worldId = entries[0] && !(entries[0] instanceof Malformed) ? worldIdOf(entries[0]) : null;
   w.random = io.random ?? null;
