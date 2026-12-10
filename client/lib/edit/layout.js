@@ -89,9 +89,13 @@ function build() {
       }
       if (t.id === 'rotate') {
         const row = el('button', 'edit-menu-item');
-        row.style.borderTop = '1px solid rgba(255,255,255,0.15)';   // a toggle, apart from the radio choice above
+        row.style.borderTop = '1px solid rgba(255,255,255,0.15)';
         const label = el('span', ''); label.innerHTML = `${iconSvg(getOwnOrigins() ? 'check' : 'square', 12)} individual origins`; row.append(label);
-        row.title = 'With several things selected, a turn in world axes turns each about its own pivot instead of turning them together about their shared centre.';
+        const objectAxes = getSpace('rotate') === 'object';
+        row.disabled = objectAxes; if (objectAxes) row.style.opacity = '0.5';
+        row.title = objectAxes
+          ? 'Only for world axes: in object axes, each selected thing already turns about its own pivot.'
+          : 'With several things selected, a turn in world axes turns each about its own pivot instead of turning them together about their shared centre.';
         row.onclick = () => { pop.remove(); setOwnOrigins(!getOwnOrigins()); setTool(t.id); };
         pop.append(row);
       }

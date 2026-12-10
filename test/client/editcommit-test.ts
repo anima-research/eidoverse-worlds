@@ -239,7 +239,7 @@ console.log("\nan answer to an old edit never puts back a newer one:");
   await answered(commitEdit("g1", "pos.x", 5).reply);
   check("GEN2 …and an edit refused while it is still the newest puts its thing back where the log has it", reverts.includes("g1"), JSON.stringify(reverts));
 
-  const hold = (Edits as any).hold ?? (await import("../../client/lib/edit/multimove.js")).hold;
+  const hold = Edits.hold;
   reverts.length = 0; refuseLater();
   const beforeDrag = commitEdit("g1", "pos.x", 6).reply;
   hold(["g1"]);
@@ -261,14 +261,12 @@ console.log("\nan answer to an old edit never puts back a newer one:");
   await answered(olderRaw);
   check("GEN6 …and its late refusal after a newer pose write of the same thing leaves the newer one", !reverts.includes("g2"), JSON.stringify(reverts));
 
-  if ((Edits as any).putBack) {
-    reverts.length = 0;
-    const p1 = Edits.hold(["g1", "g2"]), p2 = Edits.hold(["g2"]);
-    Edits.putBack(p1, ["g1", "g2"]);
-    check("GEN7 a put-back of an older gesture leaves a thing a newer gesture holds", reverts.join() === "g1", JSON.stringify(reverts));
-    Edits.putBack(p2, ["g2"]);
-    check("GEN7 …and the newer gesture's own put-back puts it back", reverts.join() === "g1,g2", JSON.stringify(reverts));
-  } else check("GEN7 edit/writes.js keeps the generations (hold, putBack)", false);
+  reverts.length = 0;
+  const p1 = Edits.hold(["g1", "g2"]), p2 = Edits.hold(["g2"]);
+  Edits.putBack(p1, ["g1", "g2"]);
+  check("GEN7 a put-back of an older gesture leaves a thing a newer gesture holds", reverts.join() === "g1", JSON.stringify(reverts));
+  Edits.putBack(p2, ["g2"]);
+  check("GEN7 …and the newer gesture's own put-back puts it back", reverts.join() === "g1,g2", JSON.stringify(reverts));
   H.W.call = call;
 }
 

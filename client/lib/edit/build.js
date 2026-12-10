@@ -9,7 +9,7 @@ import { discardObject, discardNow } from '../render/discard.js';
 import { entities, metaOf, bagOf, onEditHold } from '../world.js';
 import { reindexCollider } from '../colliders.js';
 import { heightAt } from '../terrain.js';
-import { net, sendDrag } from '../net.js';
+import { net } from '../net.js';
 import { scaleOf } from '../../../shared/scale3.js';
 import { MESH_DEFAULT, ghostMeshSize } from '../meshdefaults.js';
 import { engage, release } from './keyhints.js';
@@ -20,7 +20,7 @@ import { pushHostHook } from '../render/autohooks.js';
 import { clickable } from './selectmask.js';
 import { outOfMyView } from './myview.js';
 import * as Sel from './selection.js';
-import * as MM from './multimove.js';
+import * as MM from './multi-move.js';
 import { claimEscape } from '../ui/windows.js';
 import { isOwner } from '../../../shared/protocol/roles.js';
 import { currentTool as structureTool, setTool as setStructureTool } from './structure_ui.js';
@@ -113,10 +113,27 @@ const pointerVeto = () => pointerVetoes.some((f) => f());
 export function setPointerVeto(fn) { pointerVetoes.push(fn); }
 setBuildingProbe(() => buildMode);
 
-const outline = new THREE.Box3Helper(new THREE.Box3(), 0x8fe8c8);
-outline.visible = false;
-outline.userData.noCamCollide = true;
-scene.add(outline);
+const outlines = new Map();
+function outlineFor(id) {
+  let h = outlines.get(id);
+  if (!h) { h = new THREE.Box3Helper(new THREE.Box3(), 0x8fe8c8); h.material.transparent = true; h.userData.noCamCollide = true; scene.add(h); outlines.set(id, h); }
+  return h;
+}
+/** Every selected thing's box, the first one's brighter: measured again whenever its thing has moved, every frame. */
+function drawOutlines(force = false) {
+  const s = Sel.selection(); const ids = buildMode && s.kind === 'things' ? s.ids : [];
+  for (const [id, h] of outlines) if (!ids.includes(id)) { h.removeFromParent(); h.dispose?.(); outlines.delete(id); }
+  ids.forEach((id, i) => {
+    const o = entities.get(id); const h = outlineFor(id);
+    h.material.opacity = i === 0 ? 1 : 0.55;
+    if (!o) { h.visible = false; h.userData.at = null; return; }
+    o.updateWorldMatrix(true, false);
+    if (force || !h.visible || h.userData.obj !== o || !h.userData.at?.equals(o.matrixWorld)) {
+      o.updateMatrixWorld(true); h.box.setFromObject(o); h.userData.obj = o; h.userData.at = o.matrixWorld.clone();
+    }
+    h.visible = true;
+  });
+}
 
 let inspector = null;
 function ensureInspector() {
@@ -173,38 +190,37 @@ function endDrags() {
 function cancelDrag() {
   const d = dragging; dragging = null;
   if (!d?.armed) return false;
-  Edits.putBack(d.gen, MM.idsOf(d.id, d.multi)); release();
+  Edits.putBack(d.gen, MM.idsOf(d.g)); release();
   flashHint('move cancelled — nothing written');
   return true;
 }
 const dragCancels = [];
 /** Another surface's drag (gizmo.js) ends with this one. */
 export function onDragCancel(fn) { dragCancels.push(fn); }
-export function refreshOutline() {
-  if (selected) outline.box.setFromObject(selected.obj);
-}
+/** Measure every selected thing's box again now. */
+export function refreshOutline() { drawOutlines(true); }
 function selectionHolds(first, ids) { const s = Sel.selection(); return s.kind === 'things' && s.ids[0] === first && ids.every((x) => s.ids.includes(x)); }
 onEditHold((id) => {
-  if (dragging?.id === id) return true;
+  if (dragging && (dragging.g ? MM.idsOf(dragging.g) : [dragging.id]).includes(id)) return true;
   const sid = buildMode ? primaryThing() : null;
   return sid != null && (id === sid || id === MM.leadOf(sid, tool));
 });
 function followSelection() {
-  if (dragging?.armed && !selectionHolds(dragging.pressed, MM.idsOf(dragging.id, dragging.multi))) cancelDrag();
+  if (dragging?.armed && Sel.mark() !== dragging.mark) cancelDrag();
   const sid = buildMode ? primaryThing() : null; const obj = sid != null ? entities.get(sid) : null;
-  if (obj) {
-    if (!selected || selected.id !== sid || selected.obj !== obj) selected = { id: sid, obj };
-    obj.updateWorldMatrix(true, true); outline.box.setFromObject(obj); outline.visible = true;
-  } else if (selected && !dragging) { selected = null; outline.visible = false; }
+  if (obj) { if (!selected || selected.id !== sid || selected.obj !== obj) selected = { id: sid, obj }; }
+  else if (selected && !dragging) selected = null;
+  drawOutlines();
 }
 bus.on('selection', followSelection);
 bus.on('pose-revert', ({ id, only } = {}) => { if (!dragging || dragging.gen) return;
   if (only?.every((k) => k === 'mesh')) return;
-  for (let o = entities.get(dragging.id); o; o = o.parent) if (o.userData?.entityId === id) { dragging.reverted = true; return; } });
+  if (MM.touches([dragging.id], id)) dragging.reverted = true; });
 pushHostHook(followSelection);
-/** For probes: what the viewport shows as selected (its outline box). */
-export const selectionView = () => ({ id: selected?.id ?? null, visible: !!outline.visible, min: outline.box.min.toArray(), max: outline.box.max.toArray() });
-bus.on('entity', ({ id } = {}) => { if (selected && id === selected.id) refreshOutline(); });
+/** For probes: what the viewport shows as selected (the first selected thing's outline box). */
+export const selectionView = () => { const h = selected ? outlines.get(selected.id) : null;
+  return { id: selected?.id ?? null, visible: !!h?.visible, min: h?.box.min.toArray() ?? [0, 0, 0], max: h?.box.max.toArray() ?? [0, 0, 0] }; };
+bus.on('entity', ({ id } = {}) => { const h = outlines.get(id); if (h) h.userData.at = null; });
 
 function ghostify(obj) {
   obj.traverse((o) => {
@@ -322,75 +338,42 @@ export function updateBuild() {
       ghost.obj.scale.setScalar(ghost.scale);
     }
   }
-  const lead = dragging?.armed && selected ? entities.get(dragging.id) : null;
-  if (lead) {
-    const gesture = dragging.mode;
-    if (gesture === 'rotate') {
-      _turn.setFromAxisAngle(_up, -(dragging.clientX - dragging.startX) * 0.012);
-      lead.quaternion.copy(_turn).multiply(dragging.startQuat);
-      reindexCollider(dragging.id); refreshOutline(); relayDrag();
-    } else if (gesture === 'scale') {
-      { const k = Math.exp((dragging.clientX - dragging.startX) * 0.006); const sc = lead.scale.copy(dragging.startScale).multiplyScalar(k); sc.set(...sc.toArray().map((v) => THREE.MathUtils.clamp(v, 0.1, 12))); }
-      reindexCollider(dragging.id); refreshOutline(); relayDrag({ scale: true });
-    } else if (dragging.vertical) {
-      const fov = camera.fov * Math.PI / 180;
-      const pxToWorld = (2 * dragging.depth * Math.tan(fov / 2)) / innerHeight;
-      const dy = (dragging.startY - dragging.clientY) * pxToWorld;
-      let least = heightAt(dragging.startPos.x, dragging.startPos.z) - dragging.startPos.y;
-      if (dragging.multi) least = Math.min(0, least);
-      for (const f of dragging.multi?.followers ?? []) { if (f.gone) continue; _fp.setFromMatrixPosition(f.world); least = Math.max(least, Math.min(0, heightAt(_fp.x, _fp.z) - _fp.y)); }
-      const y = dragging.startPos.y + Math.max(least, dy);
-      if (dragging.world) setWorldPosition(lead, _w.set(dragging.startPos.x, y, dragging.startPos.z));
-      else lead.position.set(dragging.startPos.x, y, dragging.startPos.z);
-      reindexCollider(dragging.id);
-      refreshOutline();
-      relayDrag();
-    } else if (dragging.multi) {
-      dragging.plane ??= planeGrab(dragging.startPos, GROUP_REACH);
-      raycaster.setFromCamera(mouse, camera);
-      if (dragging.plane && raycaster.ray.intersectPlane(dragging.plane.at, _hit)) {
-        _w.copy(_hit).add(dragging.plane.grab).sub(dragging.startPos).setY(0).clampLength(0, GROUP_REACH);
-        setWorldPosition(lead, _w.add(dragging.startPos));
-        reindexCollider(dragging.id); refreshOutline(); relayDrag();
-      }
-    } else {
-      const aim = aimPoint(dragging.id);
-      if (aim) {
-        if (dragging.world) {
-          _w.copy(aim.point).add(dragging.grab);
-          if (aim.onto) _w.y = aim.point.y;
-          setWorldPosition(lead, _w);
-        } else {
-          lead.position.copy(aim.point).add(dragging.grab);
-          if (aim.onto) lead.position.y = aim.point.y;
-        }
-        reindexCollider(dragging.id);
-        refreshOutline();
-        relayDrag();
-      }
-    }
-    if (dragging.multi) MM.apply(dragging.multi, gesture === 'rotate' ? 'rotate' : gesture === 'scale' ? 'scale' : 'move');
-    bus.emit('selection-moved');
+  if (dragging?.armed && selected) { const d = meshDelta(); if (d) { dragging.last = d; MM.pose(dragging.g, d); } }
+}
+
+/** What the pointer has done since the press, as one delta for every thing in the drag (multi-move.js pose). */
+function meshDelta() {
+  const g = dragging.g, many = g.items.length > 1, dx = dragging.clientX - dragging.startX;
+  if (dragging.mode === 'rotate') return { turn: new THREE.Quaternion().setFromAxisAngle(_up, -dx * 0.012) };
+  if (dragging.mode === 'scale') {
+    let lo = 1, hi = 1;
+    for (const it of g.items) for (const v of it.s?.toArray() ?? []) { const a = Math.abs(v); if (a > 0) { lo = Math.max(lo, 0.1 / a); hi = Math.min(hi, 12 / a); } }
+    const k = THREE.MathUtils.clamp(Math.exp(dx * 0.006), Math.min(lo, 1), Math.max(hi, 1));
+    return { scale: new THREE.Vector3(k, k, k) };
   }
+  if (dragging.vertical) {
+    const fov = camera.fov * Math.PI / 180;
+    const dy = (dragging.startY - dragging.clientY) * (2 * dragging.depth * Math.tan(fov / 2)) / innerHeight;
+    let least = -Infinity;
+    for (const it of g.items) if (it.w) least = Math.max(least, heightAt(it.w.x, it.w.z) - it.w.y);
+    if (many) least = Math.min(0, least);
+    return { move: new THREE.Vector3(0, Math.max(least, dy), 0) };
+  }
+  if (many) {
+    dragging.plane ??= planeGrab(dragging.startPos, GROUP_REACH);
+    raycaster.setFromCamera(mouse, camera);
+    if (!dragging.plane || !raycaster.ray.intersectPlane(dragging.plane.at, _hit)) return null;
+    return { move: _hit.clone().add(dragging.plane.grab).sub(dragging.startPos).setY(0).clampLength(0, GROUP_REACH) };
+  }
+  const aim = aimPoint(dragging.id); if (!aim) return null;
+  const to = aim.point.clone().add(dragging.grab); if (aim.onto) to.y = aim.point.y;
+  return { move: to.sub(dragging.startPos) };
 }
+const still = (d) => !d || (d.move ? Math.max(Math.abs(d.move.x), Math.abs(d.move.y), Math.abs(d.move.z)) < 0.005
+  : d.turn ? Math.abs(d.turn.w) > Math.cos(0.5e-4) : d.scale ? d.scale.equals(_one) : true);
+const _one = new THREE.Vector3(1, 1, 1);
 
-const _w = new THREE.Vector3(), _fp = new THREE.Vector3();
-globalThis.__buildDrag = () => (dragging ? { id: dragging.id, armed: dragging.armed, world: !!dragging.world, tool, mode: dragging.mode, multi: !!dragging.multi, gen: dragging.gen ?? 0, follow: dragging.follow, skipped: dragging.skipped } : null);
-function setWorldPosition(obj, w) {
-  const p = obj.parent;
-  if (!p) { obj.position.copy(w); return; }
-  p.updateWorldMatrix(true, false);
-  obj.position.copy(p.worldToLocal(w.clone()));
-}
-
-function relayDrag({ scale = false } = {}) {
-  const now = performance.now();
-  if (now - (dragging.lastSent ?? 0) < MM.RELAY_MS) return;
-  dragging.lastSent = now;
-  const o = entities.get(dragging.id); if (!o) return;
-  const p = o.position; const q = o.quaternion;
-  sendDrag(dragging.id, [p.x, p.y, p.z], new THREE.Euler().setFromQuaternion(q, 'YXZ').y, [q.x, q.y, q.z, q.w], scale ? { scale: o.scale.toArray() } : {});
-}
+globalThis.__buildDrag = () => (dragging ? { id: dragging.id, armed: dragging.armed, tool, mode: dragging.mode, multi: (dragging.g?.items.length ?? 0) > 1, gen: dragging.gen ?? 0, follow: dragging.follow, skipped: dragging.skipped } : null);
 
 const CLAIM_MS = MM.CLAIM_MS;
 const claims = new Map();
@@ -408,7 +391,6 @@ bus.on('drag', ({ id, pos, yaw, q, scale, by, end }) => {
   else if (yaw != null) obj.rotation.y = yaw;
   reindexCollider(id);
   obj.updateWorldMatrix(true, true);
-  bus.emit('selection-moved');
   if (end) { endClaim(id); return; }
   if (typeof by === 'string' && by) { let c = claims.get(id); if (!c) { c = { by, at: 0, box: claimBox() }; claims.set(id, c); c.at = performance.now(); bus.emit('claims', claimsNow()); } c.at = performance.now(); c.by = by; c.box.box.setFromObject(obj); }
 });
@@ -439,21 +421,16 @@ function selectWhenHere(id, ms = 3000) {
 }
 
 function isLocked(id) { return !!bagOf(id)?.lock; }
-function commitPlace(id, before, multi = null, gen = 0, mode = 'move') {
-  const o = entities.get(id); if (!o) return;
-  if (multi) MM.apply(multi, mode === 'rotate' ? 'rotate' : mode === 'scale' ? 'scale' : 'move');
+function commitPlace(d) {
+  MM.pose(d.g, d.last);
   const tf = (x, ob) => OP.setTransform(state.st.entities?.[x] ?? {}, x, { pos: [ob.position.x, ob.position.y, ob.position.z], q: ob.quaternion.toArray(), scale: scaleOf(ob) });
-  const more = MM.ops(multi, (x, ob) => (state.st.entities?.[x] ? { ops: [tf(x, ob)] } : null));
-  if (more.errors.length) { Edits.putBack(gen, MM.idsOf(id, multi)); flashHint(more.errors.join(' · '), 5000); return; }
-  const n = 1 + (multi?.followers.length ?? 0);
-  Edits.sendOps([tf(id, o), ...more.ops],
-    { what: n > 1 ? `move ${n} things` : `move ${id}`, base: { ...(before.comps ? { [id]: before.comps } : {}), ...more.base } });
+  const out = MM.ops(d.g, (x, ob) => (state.st.entities?.[x] ? { ops: [tf(x, ob)] } : null));
+  if (out.errors.length) { Edits.putBack(d.gen, MM.idsOf(d.g)); flashHint(out.errors.join(' · '), 5000); return; }
+  const n = d.g.items.length;
+  Edits.sendOps(out.ops, { what: n > 1 ? `move ${n} things` : `move ${d.id}`, base: out.base });
 }
 
-const _up = new THREE.Vector3(0, 1, 0), _turn = new THREE.Quaternion(), _q = new THREE.Quaternion();
-function snapshotOf(obj) {
-  return { pos: [obj.position.x, obj.position.y, obj.position.z], yaw: new THREE.Euler().setFromQuaternion(obj.quaternion, 'YXZ').y, q: obj.quaternion.toArray(), scale: scaleOf(obj) };
-}
+const _up = new THREE.Vector3(0, 1, 0);
 
 export function undo() {
   deselect(); return Edits.undo();
@@ -533,16 +510,13 @@ canvas.addEventListener('mousedown', (e) => {
   const many = many0 ? s0.ids : null;
   const fol = many && tool !== 'pivot' ? MM.followersOf(id, (x) => MM.takes(x, tool)) : { ids: [], skipped: [] };
   const aim = aimPoint(id);
-  const world = true;
   const at = root.getWorldPosition(new THREE.Vector3());
   dragging = {
     id,
     mark: Sel.mark(),
     pressed,
-    world,
-    before: { ...snapshotOf(root), comps: Edits.compsOf(id) },
-    lastSent: 0,
     armed: false,
+    refused: tool !== 'select' && !MM.takes(id, tool),
     startX: e.clientX,
     startY: e.clientY,
     clientY: e.clientY,
@@ -551,11 +525,9 @@ canvas.addEventListener('mousedown', (e) => {
     keepMany,
     many,
     follow: fol.ids, skipped: fol.skipped.length,
-    multi: null,
+    g: null,
+    last: null,
     clientX: e.clientX,
-    startYaw: root.rotation.y,
-    startQuat: root.quaternion.clone(),
-    startScale: root.scale.clone(),
     startPos: at,
     depth: camera.position.distanceTo(at),
     grab: aim ? at.clone().sub(aim.point) : new THREE.Vector3(),
@@ -581,8 +553,8 @@ addEventListener('mousemove', (e) => {
   if (dragging.mode === 'select') return;
   if (!dragging.armed
       && Math.hypot(e.clientX - dragging.startX, e.clientY - dragging.startY) > DRAG_SLOP) {
+    if (dragging.refused) { flashHint(MM.skippedHint(1, dragging.mode), 3500); dragging.mode = 'select'; return; }
     if (1 + dragging.follow.length > MM.MAX_GROUP) { flashHint(MM.tooManyHint(1 + dragging.follow.length), 6000); dragging = null; return; }
-    dragging.armed = true;
     if (dragging.shiftPick) {
       const s = Sel.selection();
       if (dragging.many && !(s.ids?.length === dragging.many.length && selectionHolds(s.ids[0], dragging.many))) { dragging = null; return; }
@@ -592,8 +564,12 @@ addEventListener('mousemove', (e) => {
     }
     if (selected?.id !== dragging.pressed || !selectionHolds(dragging.pressed, [dragging.id, ...dragging.follow])) { dragging = null; return; }
     if (dragging.reverted) { dragging = null; return; }
-    dragging.multi = MM.begin(dragging.id, dragging.follow);
-    dragging.gen = Edits.hold(MM.idsOf(dragging.id, dragging.multi));
+    const ids = [dragging.id, ...dragging.follow];
+    dragging.g = MM.begin(ids, dragging.mode === 'rotate' ? MM.turnAbout(ids, 'world', ownOrigins) : null);
+    if (!dragging.g) { dragging = null; return; }
+    dragging.gen = Edits.hold(MM.idsOf(dragging.g));
+    dragging.mark = Sel.mark();
+    dragging.armed = true;
     const left = dragging.skipped ? MM.skippedHint(dragging.skipped, dragging.mode) : null;
     if (left) flashHint(left, 3500);
     engage('meshMove', left);
@@ -604,20 +580,12 @@ addEventListener('mouseup', () => {
   const click = dragging && !dragging.armed && Sel.mark() === dragging.mark;
   if (click && dragging.shiftPick) bus.emit('edit-extend', dragging.pressed);
   if (click && dragging.keepMany) select(dragging.pressed);
-  if (dragging?.armed) release();
-  const lead = dragging?.armed && selected ? entities.get(dragging.id) : null;
-  if (lead) {
-    const moved = dragging.before, o = lead;
-    const same = Math.abs(o.position.x - moved.pos[0]) < 0.005
-      && Math.abs(o.position.y - moved.pos[1]) < 0.005
-      && Math.abs(o.position.z - moved.pos[2]) < 0.005
-      && o.quaternion.angleTo(_q.fromArray(moved.q)) < 1e-4
-      && JSON.stringify(scaleOf(o)) === JSON.stringify(moved.scale);
-    if (!same) commitPlace(dragging.id, moved, dragging.multi, dragging.gen, dragging.mode);
-    else Edits.putBack(dragging.gen, MM.idsOf(dragging.id, dragging.multi));
-  } else if (dragging?.armed) Edits.putBack(dragging.gen, MM.idsOf(dragging.id, dragging.multi));
-  if (dragging?.multi) MM.end(dragging.multi);
-  else if (dragging?.armed) { const o = entities.get(dragging.id); if (o) sendDrag(dragging.id, o.position.toArray(), new THREE.Euler().setFromQuaternion(o.quaternion, 'YXZ').y, o.quaternion.toArray(), { end: true, scale: o.scale.toArray() }); }
+  if (dragging?.armed) {
+    release();
+    if (selected && entities.get(dragging.id) && !still(dragging.last)) commitPlace(dragging);
+    else Edits.putBack(dragging.gen, MM.idsOf(dragging.g));
+    MM.end(dragging.g);
+  }
   dragging = null;
 });
 

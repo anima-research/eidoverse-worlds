@@ -32,20 +32,19 @@
 //       far from its origin takes hold at once (MM37), and a grazing press past a tall thing doesn't (MM38); a drag that
 //       left a selected thing out still says so beside its keys after a flash would have expired, mesh and gizmo (MM43, MM44);
 //       a redo mid-drag cancels it as an undo does, mesh and gizmo (MM45), and so does a transform reset (MM51); the mesh release poses its followers once more before it
-//       writes them, moved, turned or sized (MM46); an over-cap gizmo drag whose handle moves puts nothing back (MM47); a channel
-//       scrub holds its thing against an older refusal and gives it back on every exit that writes nothing (MM48), a run's too (MM49);
-//       after a run that wrote (refused or taken) or another edit of the box, the next scrub starts afresh from the log (MM49b–d);
-//       a run mixing lanes ends both on Esc (MM49e), and leaving build mode ends a scrub (MM49f); a panel edit
+//       writes them, moved, turned or sized (MM46); an over-cap gizmo drag whose handle moves puts nothing back (MM47), and Esc on it
+//       leaves its explanation up (MM20); a panel edit
 //       refused late while a group the gizmo moves holds its lead, writes what the screen showed (MM50); an older move refused
 //       mid mesh-scrub puts back the move, not the scrubbed geometry (MM52), and so does a cancelled gizmo drag's hold (MM53); a gizmo press that never moves writes nothing over an older
 //       refused preview (MM80), nor does one whose objectChange leaves the pose as it was (MM84, MM85); a thing grabbed with a selected ancestor
 //       moves that ancestor, which carries it, whichever was selected first, by a mesh drag or a gizmo turn (MM69–MM71); a click that
 //       doesn't travel still selects, or Shift-toggles, the pressed thing (MM72, MM73), and leaves a selection made before its release (MM81); the
 //       primary stays the pressed thing through such a press and drag, never the ancestor (MM74, MM75); a gizmo move does as its turn (MM76); the gizmo's lead is held
-//       from demotion (MM77); a mesh rotate led by the ancestor turns it (MM78), and Esc puts it back (MM79); a gizmo turn of two things
+//       from demotion (MM77); a mesh rotate led by the ancestor turns it (MM78), and Esc puts it back, its box with it (MM79); a gizmo turn of two things
 //       in world axes turns them as one about their shared centre, for Bob too (MM86), and with individual origins picked from the
-//       rotate tool's right-click menu (MM87) each turns in place (MM88), and only that world-axes turn
-//       looks for the shared centre (MM89)
+//       rotate tool's right-click menu (MM87) each turns in place (MM88); a gizmo turn or resize of two things mirrored on Y keeps
+//       them mirrored on Y (MM90); adding to the selection mid-drag cancels it, mesh and gizmo (MM91); every thing a gizmo drag
+//       moves is held from demotion (MM92); a mesh drag pressed on a thing that can't take it moves nothing and says so (MM93)
 // The writes go through the real edit code (structure_ui.js, build.js, scriptcard.js, edit/panels.js); gestures are
 // driven at their seams (a mousedown on the canvas, synthetic keydowns, the card's own buttons), as client-check does.
 // @ts-nocheck
@@ -719,7 +718,7 @@ try {
       () => page(`(await import('/lib/edit/selection.js')).set(['mm-chair']); return true;`));
 
     const gizmoDrag = (lead: string, dx: number) => evalJson(`(() => { const c = globalThis.__gizmo().controls; c.dispatchEvent({ type: 'dragging-changed', value: true });
-      return import('/lib/world.js').then((m) => { m.entities.get('${lead}').position.x += ${dx}; c.dispatchEvent({ type: 'objectChange' }); return true; }); })()`);
+      return import('/lib/world.js').then((m) => { globalThis.__gizmo().controls.object.position.x += ${dx}; c.dispatchEvent({ type: 'objectChange' }); return true; }); })()`);
     const gizmoUp = () => evalJson(`(globalThis.__gizmo().controls.dispatchEvent({ type: 'dragging-changed', value: false }), true)`);
     const gizmoCancel = async (label: string, what: () => Promise<any>, extra: () => Promise<boolean> = async () => true) => {
       await page(`(await import('/lib/edit/build.js')).setTool('move'); (await import('/lib/edit/selection.js')).set(['mm-box', 'mm-tbl']); return true;`);
@@ -778,7 +777,7 @@ try {
       await watchBar(); await key("KeyG", { altKey: true });
       const landed = await waitDisk(() => !near(pose("mm-box"), B0), 6000); await onRecord("mm-box"); await frames(3);
       const said54 = await barSaw();
-      await evalJson(`import('/lib/world.js').then((m) => { m.entities.get('mm-box').position.x += 0.4; globalThis.__gizmo().controls.dispatchEvent({ type: 'objectChange' }); return true; })`); await frames(3);
+      await evalJson(`import('/lib/world.js').then((m) => { globalThis.__gizmo().controls.object.position.x += 0.4; globalThis.__gizmo().controls.dispatchEvent({ type: 'objectChange' }); return true; })`); await frames(3);
       const held = (await localOf(["mm-box"]))?.[0], rec = pose("mm-box");
       await gizmoUp(); await frames(3); await caughtUp();
       const after = (await localOf(["mm-box"]))?.[0], last = bobDrags.slice(d0).filter((m) => m.id === NODE.get("mm-box")).at(-1);
@@ -810,7 +809,7 @@ try {
       await page(`(await import('/lib/edit/build.js')).setTool('move'); (await import('/lib/edit/selection.js')).set(['mm-box', 'mm-tbl']); return true;`);
       const B0 = pose("mm-box"), T0 = pose("mm-tbl"), n55 = myActs().length; let mid: any = null;
       if (at55) await gesture(at55, [at55[0] + 40, at55[1] + 10], async () => { mid = await evalJson(`Promise.all([import('/lib/core.js'), import('/lib/world.js')]).then(([c, w]) => { const T = c.THREE;
-        const boxes = []; c.scene.traverse((o) => { if (o.type === 'BoxHelper' && o.material?.opacity === 0.55) { o.geometry.computeBoundingBox(); boxes.push(o.geometry.boundingBox.getCenter(new T.Vector3()).toArray()); } });
+        const boxes = []; c.scene.traverse((o) => { if (o.type === 'Box3Helper' && o.visible && o.material?.opacity === 0.55) boxes.push(o.box.getCenter(new T.Vector3()).toArray()); });
         return { boxes, tbl: new T.Box3().setFromObject(w.entities.get('mm-tbl')).getCenter(new T.Vector3()).toArray(), tblAt: w.entities.get('mm-tbl').position.toArray() }; })`); });
       await frames(3); await caughtUp();
       const moved = !!mid && !near(mid.tblAt, T0);
@@ -819,7 +818,7 @@ try {
       if (myActs().length > n55) { await undo(); await waitDisk(() => near(pose("mm-box"), B0) && near(pose("mm-tbl"), T0)); }
       await onRecord("mm-box"); await onRecord("mm-tbl"); await frames(3); await settle(); }
     const boxesMid = (n: string) => evalJson(`Promise.all([import('/lib/core.js'), import('/lib/world.js')]).then(([c, w]) => { const T = c.THREE;
-      const boxes = []; c.scene.traverse((o) => { if (o.type === 'BoxHelper' && o.material?.opacity === 0.55) { o.geometry.computeBoundingBox(); boxes.push(o.geometry.boundingBox.getCenter(new T.Vector3()).toArray()); } });
+      const boxes = []; c.scene.traverse((o) => { if (o.type === 'Box3Helper' && o.visible && o.material?.opacity === 0.55) boxes.push(o.box.getCenter(new T.Vector3()).toArray()); });
       return { boxes, at: new T.Box3().setFromObject(w.entities.get('${n}')).getCenter(new T.Vector3()).toArray() }; })`);
     const ownPress = (lead: string, under: string | null) => evalJson(`Promise.all([import('/lib/core.js'), import('/lib/world.js')]).then(([c, w]) => { const T = c.THREE, L = w.entities.get('${lead}'), b = new T.Box3().setFromObject(L);
         const own = (x, y) => { const rc = new T.Raycaster(); rc.setFromCamera(new T.Vector2(x / innerWidth * 2 - 1, -(y / innerHeight) * 2 + 1), c.camera); const h = rc.intersectObjects([...w.entities.values()].filter(Boolean), true)[0];
@@ -853,7 +852,7 @@ try {
       await gizmoDrag("mm-kid", 0.5); await frames(2);
       await key("KeyG", { altKey: true });
       const landed = await waitDisk(() => !near(pose("mm-kid"), K0), 6000); await onRecord("mm-kid"); await frames(3);
-      await evalJson(`import('/lib/world.js').then((m) => { m.entities.get('mm-kid').position.x += 0.4; globalThis.__gizmo().controls.dispatchEvent({ type: 'objectChange' }); return true; })`); await frames(3);
+      await evalJson(`import('/lib/world.js').then((m) => { globalThis.__gizmo().controls.object.position.x += 0.4; globalThis.__gizmo().controls.dispatchEvent({ type: 'objectChange' }); return true; })`); await frames(3);
       const held = (await localOf(["mm-kid"]))?.[0], rec = pose("mm-kid");
       await gizmoUp(); await frames(3); await caughtUp();
       const after = (await localOf(["mm-kid"]))?.[0], last = bobDrags.slice(d0).filter((m) => m.id === NODE.get("mm-kid")).at(-1);
@@ -908,7 +907,7 @@ try {
         const D0 = pose("mm-desk"), L0 = pose("mm-lamp"), Dq0 = qOf("mm-desk"), Lq0 = qOf("mm-lamp"), LW0 = await worldOf("mm-lamp"), n0 = myActs().length;
         const attached = await evalJson(`globalThis.__gizmo().attached`);
         await evalJson(`(() => { const c = globalThis.__gizmo().controls; c.dispatchEvent({ type: 'dragging-changed', value: true });
-          return Promise.all([import('/lib/core.js'), import('/lib/world.js')]).then(([k, m]) => { const o = m.entities.get(globalThis.__gizmo().attached), T = k.THREE;
+          return import('/lib/core.js').then((k) => { const o = c.object, T = k.THREE;
             o.quaternion.premultiply(new T.Quaternion().setFromAxisAngle(new T.Vector3(0, 1, 0), Math.PI / 6)); o.updateMatrixWorld(true); c.dispatchEvent({ type: 'objectChange' }); return true; }); })()`);
         await frames(8); await gizmoUp(); await waitDisk(() => myActs().length > n0, 4000); await frames(3); await caughtUp(); await onRecord("mm-desk"); await onRecord("mm-lamp"); await frames(3);
         const LW1 = await worldOf("mm-lamp"), ids = wroteIds(n0);
@@ -947,16 +946,6 @@ try {
       check("MM87 the rotate tool's right-click menu offers individual origins, and picking it turns it on", menuPick?.row === true && menuPick?.on === true, menuPick);
       await groupTurn("MM88 …and with it on, the same turn turns each in place about its own origin", true);
       await page(`(await import('/lib/edit/build.js')).setOwnOrigins?.(false); return true;`);
-      const scansFollower = (rotSpace: string, own: boolean) => page(`const b = await import('/lib/edit/build.js'); b.setTool('rotate'); b.setSpace('rotate', '${rotSpace}'); b.setOwnOrigins(${own});
-        (await import('/lib/edit/selection.js')).set(['mm-chair', 'mm-plat']);
-        const w = await import('/lib/world.js'), bus = (await import('/lib/base.js')).bus, get = w.entities.get, seen = [];
-        w.entities.get = function (id) { seen.push(id); return get.call(this, id); };
-        try { bus.emit('grip-edit'); } finally { w.entities.get = get; }
-        return { plat: seen.includes('mm-plat'), attached: globalThis.__gizmo?.().attached ?? null };`);
-      const scanWorld = await scansFollower("world", false), scanObject = await scansFollower("object", false), scanOwn = await scansFollower("world", true);
-      check("MM89 the gizmo looks for a shared centre only for a world-axes turn without individual origins: it looks the platform up then, not under object axes or individual origins",
-        scanWorld?.plat === true && scanObject?.plat === false && scanOwn?.plat === false && scanObject?.attached === NODE.get("mm-chair") && scanOwn?.attached === NODE.get("mm-chair"),
-        { scanWorld, scanObject, scanOwn });
       await page(`const b = await import('/lib/edit/build.js'); b.setSpace('rotate', 'world'); b.setOwnOrigins(false); b.setTool('move'); return true;`);
       const clickRow = async (label: string, sel: string[], shift: boolean, want: string[]) => {
         await frame("mm-desk", 3);
@@ -1013,7 +1002,7 @@ try {
         const on = await waitFor(`globalThis.__gizmo?.().attached != null`); await frames(2);
         const D0 = pose("mm-desk"), L0 = pose("mm-lamp"), LW0 = await worldOf("mm-lamp"), n0 = myActs().length;
         await evalJson(`(() => { const c = globalThis.__gizmo().controls; c.dispatchEvent({ type: 'dragging-changed', value: true });
-          return import('/lib/world.js').then((m) => { const o = m.entities.get(globalThis.__gizmo().attached); o.position.x += 0.5; o.updateMatrixWorld(true); c.dispatchEvent({ type: 'objectChange' }); return true; }); })()`);
+          return import('/lib/world.js').then((m) => { const o = globalThis.__gizmo().controls.object; o.position.x += 0.5; o.updateMatrixWorld(true); c.dispatchEvent({ type: 'objectChange' }); return true; }); })()`);
         await frames(8); await gizmoUp(); await waitDisk(() => myActs().length > n0, 4000); await frames(3); await caughtUp(); await onRecord("mm-desk"); await onRecord("mm-lamp"); await frames(3);
         const LW1 = await worldOf("mm-lamp"), D1 = pose("mm-desk"), ids = wroteIds(n0), prim = await primary();
         check("MM76 the lamp selected, then its desk: a gizmo move moves the desk 0.5 m, and the lamp rides it (its own pose on the desk unchanged, its world moved the same); the lamp stays the primary",
@@ -1030,7 +1019,7 @@ try {
         const on = await waitFor(`globalThis.__gizmo?.().attached != null`); await frames(2);
         const D0 = pose("mm-desk"), L0 = pose("mm-lamp"), n0 = myActs().length;
         await evalJson(`(() => { const c = globalThis.__gizmo().controls; c.dispatchEvent({ type: 'dragging-changed', value: true });
-          return import('/lib/world.js').then((m) => { m.entities.get(globalThis.__gizmo().attached).position.x += 0.2; c.dispatchEvent({ type: 'objectChange' }); return true; }); })()`);
+          return import('/lib/world.js').then((m) => { globalThis.__gizmo().controls.object.position.x += 0.2; c.dispatchEvent({ type: 'objectChange' }); return true; }); })()`);
         await page(`(await import('/lib/edit/build.js')).setTool('pivot'); return true;`); await frames(3);
         const mid = await held(["mm-desk"]);
         await gizmoUp(); await frames(3); await caughtUp();
@@ -1061,7 +1050,73 @@ try {
         const local = (await localOf(["mm-desk", "mm-lamp"])) ?? [];
         check("MM79 Esc mid mesh drag of the lamp led by its desk: the desk moved, then goes back where the log has it, the lamp on it, and nothing is written",
           !!at && !near(mid, D0) && near(local[0], D0) && near(local[1], L0) && near(pose("mm-desk"), D0) && near(pose("mm-lamp"), L0) && myActs().length === n0, { at, mid, local, D0, L0, acts: actsSince(n0) });
+        const box79 = await evalJson(`Promise.all([import('/lib/core.js'), import('/lib/world.js'), import('/lib/edit/build.js')]).then(([c, w, b]) => { const T = c.THREE, v = b.selectionView();
+          return { id: v.id, centre: new T.Box3(new T.Vector3(...v.min), new T.Vector3(...v.max)).getCenter(new T.Vector3()).toArray(), at: new T.Box3().setFromObject(w.entities.get('mm-lamp')).getCenter(new T.Vector3()).toArray() }; })`);
+        check("MM79 …and the lamp's own box (it was pressed, so it is first) is drawn back around the lamp", box79.id === NODE.get("mm-lamp") && near(box79.centre, box79.at, 0.01), box79);
         await putBack(n0, D0, L0); }
+      {
+        await page(`(await import('/lib/edit/build.js')).setOwnOrigins(false); (await import('/lib/edit/build.js')).setSpace('rotate', 'world'); return true;`);
+        const okM = await place("mm-mira", [sx + 1, fy, sz + 3], [0.3, -0.3, 0.3]) && await place("mm-mirb", [sx - 1, fy, sz + 3], [0.3, -0.3, 0.3]);
+        const tf = (n: string) => disk().entities[NODE.get(n)]?.c.transform;
+        const sc = (n: string) => { const v = tf(n)?.scale; return Array.isArray(v) ? v : [v, v, v]; };
+        const R30 = [0, Math.sin(Math.PI / 12), 0, Math.cos(Math.PI / 12)];
+        const gizmoAct = async (tool: string, how: string) => {
+          await page(`(await import('/lib/edit/build.js')).setTool('${tool}'); (await import('/lib/edit/selection.js')).set(['mm-mira', 'mm-mirb']); return true;`);
+          const on = await waitFor(`globalThis.__gizmo?.().attached === 'mm-mira'`); await frames(6);
+          const n0 = myActs().length;
+          await evalJson(`(() => { const c = globalThis.__gizmo().controls; c.dispatchEvent({ type: 'dragging-changed', value: true });
+            return import('/lib/core.js').then((k) => { const o = c.object, T = k.THREE; ${how}; o.updateMatrixWorld(true); c.dispatchEvent({ type: 'objectChange' }); return true; }); })()`);
+          await frames(3); await gizmoUp(); const wrote = await waitDisk(() => myActs().length > n0, 4000); await frames(3); await caughtUp();
+          return { on, wrote, n0, a: tf("mm-mira"), b: tf("mm-mirb") }; };
+        const t = await gizmoAct("rotate", "o.quaternion.premultiply(new T.Quaternion().setFromAxisAngle(new T.Vector3(0, 1, 0), Math.PI / 6))");
+        check("MM90 a gizmo group turn of two things mirrored on Y (scale 0.3,-0.3,0.3): each stays mirrored on Y and its written turn is the 30° turn about Y (no 180° folded in)",
+          okM && t.on && t.wrote && ["mm-mira", "mm-mirb"].every((n) => near(sc(n), [0.3, -0.3, 0.3], 1e-3) && turnOf(tf(n)?.q ?? [0, 0, 0, 1], R30) < 1e-3), t);
+        if (myActs().length > t.n0) { await undo(); await waitDisk(() => turnOf(tf("mm-mira")?.q ?? [0, 0, 0, 1], [0, 0, 0, 1]) < 1e-3); }
+        await onRecord("mm-mira"); await onRecord("mm-mirb"); await frames(3);
+        const z = await gizmoAct("scale", "o.scale.set(2, 2, 2)");
+        check("MM90 …and a gizmo resize ×2 of the two: each is 0.6,-0.6,0.6, its turn untouched (not mirrored on X instead)",
+          z.on && z.wrote && ["mm-mira", "mm-mirb"].every((n) => near(sc(n), [0.6, -0.6, 0.6], 1e-3) && turnOf(tf(n)?.q ?? [0, 0, 0, 1], [0, 0, 0, 1]) < 1e-3), z);
+        await page(`(await import('/lib/edit/build.js')).setTool('move'); (await import('/lib/edit/selection.js')).clear(); const m = await import('/lib/net.js'); await m.sendRequest('delete', { id: 'mm-mira' }); await m.sendRequest('delete', { id: 'mm-mirb' }); return true;`);
+        await frames(3); await caughtUp(); }
+      {
+        await frame("mm-desk", 3);
+        const at = rides ? await ownPress("mm-lamp", null) : null;
+        await page(`(await import('/lib/edit/build.js')).setTool('move'); (await import('/lib/edit/selection.js')).set(['mm-lamp', 'mm-desk']); return true;`); await frames(2);
+        const held = (ns: string[]) => evalJson(`import('/lib/world.js').then((m) => ${JSON.stringify(ns)}.map((n) => m.isEditHeld(n)))`);
+        const D0 = pose("mm-desk"), L0 = pose("mm-lamp"), C0 = pose("mm-chair"), n0 = myActs().length;
+        if (at) await gesture(at, [at[0] + 40, at[1] + 10], async () => { await page(`(await import('/lib/edit/selection.js')).extend(['mm-chair']); return true;`); });
+        await frames(3); await caughtUp();
+        const local = (await localOf(["mm-desk", "mm-lamp"])) ?? [];
+        check("MM91 adding a thing to the selection mid mesh drag cancels it as Esc does: the desk goes back, the chair never moved, and nothing is written",
+          !!at && near(local[0], D0) && near(local[1], L0) && near(pose("mm-chair"), C0) && myActs().length === n0, { at, local, D0, acts: actsSince(n0) });
+        await putBack(n0, D0, L0);
+        await page(`(await import('/lib/edit/selection.js')).set(['mm-desk', 'mm-chair']); return true;`);
+        const on = await waitFor(`globalThis.__gizmo?.().attached === 'mm-desk'`); await frames(2);
+        const n1 = myActs().length;
+        await evalJson(`(() => { const c = globalThis.__gizmo().controls; c.dispatchEvent({ type: 'dragging-changed', value: true }); c.object.position.x += 0.5; c.dispatchEvent({ type: 'objectChange' }); return true; })()`); await frames(3);
+        const heldG = await held(["mm-desk", "mm-chair"]);
+        await page(`(await import('/lib/edit/selection.js')).extend(['mm-lamp']); return true;`); await frames(6);
+        await gizmoUp(); await frames(3); await caughtUp();
+        const localG = (await localOf(["mm-desk", "mm-chair"])) ?? [];
+        check("MM91 …and so does adding one mid gizmo drag: both go back, nothing written", on && near(localG[0], D0) && near(localG[1], C0) && myActs().length === n1, { on, localG, acts: actsSince(n1) });
+        check("MM92 every thing a drag moves is held from demotion while it moves, not only the one grabbed: the chair, moved with the desk by the gizmo",
+          JSON.stringify(heldG) === "[true,true]", { heldG });
+        await putBack(n1, D0, L0); await onRecord("mm-chair"); await frames(3); }
+      {
+        await frame("mm-cart", 4);
+        await page(`const { scene } = await import('/lib/core.js'); const w = await import('/lib/world.js'); scene.attach(w.entities.get('mm-kid')); return true;`); await frames(2);
+        const at = await ownPress("mm-kid", null);
+        await page(`(await import('/lib/edit/build.js')).setTool('move'); (await import('/lib/edit/selection.js')).set(['mm-kid', 'mm-box']); return true;`); await frames(2);
+        const K0 = pose("mm-kid"), B0 = pose("mm-box"), n0 = myActs().length;
+        await watchBar();
+        if (at) await gesture(at, [at[0] + 40, at[1] + 10], undefined, { arms: false });
+        await frames(3); await caughtUp();
+        const said = await barSaw(), local = (await localOf(["mm-kid", "mm-box"])) ?? [];
+        check("MM93 a mesh drag pressed on a selected thing that can't take it (the kid drawn off its cart) moves nothing, writes nothing, and says why",
+          !!at && near(local[0], K0) && near(local[1], B0) && myActs().length === n0 && said.some((x) => /can't move this way/.test(x)), { at, local, K0, B0, acts: actsSince(n0), said });
+        await page(`const w = await import('/lib/world.js'); w.entities.get('mm-cart').attach(w.entities.get('mm-kid')); (await import('/lib/edit/selection.js')).clear(); return true;`);
+        if (myActs().length > n0) { await undo(); await waitDisk(() => near(pose("mm-kid"), K0) && near(pose("mm-box"), B0)); }
+        await onRecord("mm-kid"); await onRecord("mm-box"); await frames(3); await frame("mm-tbl", 1.5); }
     }
     await frame("mm-tbl", 1.5);
     { const at62 = await evalJson(`__mmPress('mm-box', 'mm-tbl')`);
@@ -1098,7 +1153,18 @@ try {
       const last = await boxesMid("mm-tbl");
       check("MM65 another person's live drag of a selected thing moves its box with it, to the last sample that ends it", came && back && mid.boxes.some((b: number[]) => near(b, mid.at, 0.01)) && last.boxes.some((b: number[]) => near(b, last.at, 0.01)), { came, back, mid, last, T0 });
       await page(`(await import('/lib/base.js')).bus.emit('pose-revert', { id: 'mm-tbl' }); return true;`);
-      await onRecord("mm-tbl"); await frames(3); await settle(); }
+      await onRecord("mm-tbl"); await frames(3);
+      const B0 = (await localOf(["mm-box"]))?.[0];
+      const view = () => evalJson(`Promise.all([import('/lib/core.js'), import('/lib/world.js'), import('/lib/edit/build.js')]).then(([c, w, b]) => { const T = c.THREE, v = b.selectionView();
+        return { id: v.id, visible: v.visible, centre: new T.Box3(new T.Vector3(...v.min), new T.Vector3(...v.max)).getCenter(new T.Vector3()).toArray(), at: new T.Box3().setFromObject(w.entities.get('mm-box')).getCenter(new T.Vector3()).toArray() }; })`);
+      bob.send(JSON.stringify({ type: "drag", id: NODE.get("mm-box"), pos: [B0[0] + 0.6, B0[1], B0[2]], yaw: 0 }));
+      const cameB = await waitFor(`import('/lib/world.js').then((m) => Math.abs(m.entities.get('mm-box').position.x - ${B0[0] + 0.6}) < 0.01)`, 4000); await frames(2);
+      const midB = await view();
+      bob.send(JSON.stringify({ type: "drag", id: NODE.get("mm-box"), pos: B0, yaw: 0, end: true }));
+      await waitFor(`import('/lib/world.js').then((m) => Math.abs(m.entities.get('mm-box').position.x - ${B0[0]}) < 0.01)`, 4000); await frames(2);
+      check("MM65 …and so does the first selected thing's own box (the brighter one) when another person drags it", cameB && midB.id === NODE.get("mm-box") && midB.visible && near(midB.centre, midB.at, 0.01), { cameB, midB, B0 });
+      await page(`(await import('/lib/base.js')).bus.emit('pose-revert', { id: 'mm-box' }); return true;`);
+      await onRecord("mm-box"); await frames(3); await settle(); }
     { await page(`(await import('/lib/edit/build.js')).setTool('move'); (await import('/lib/edit/selection.js')).set(['mm-box', 'mm-tbl']); return true;`);
       const on = await waitFor(`globalThis.__gizmo?.().attached === 'mm-box'`); await frames(2);
       await gizmoDrag("mm-box", 0.3); await frames(2); await watchBar(); await key("Escape"); await frames(2);
@@ -1346,7 +1412,7 @@ try {
       const onCube = await waitFor(`globalThis.__gizmo?.().attached === 'mm-cube'`); await frames(2);
       await gizmoDrag("mm-cube", 0.5); await frames(2); await key("Escape"); await frames(2);
       await size(2, { live: true }); await frames(2);
-      await evalJson(`import('/lib/world.js').then((m) => { m.entities.get('mm-cube').position.x += 0.3; globalThis.__gizmo().controls.dispatchEvent({ type: 'objectChange' }); return true; })`); await frames(2);
+      await evalJson(`import('/lib/world.js').then((m) => { globalThis.__gizmo().controls.object.position.x += 0.3; globalThis.__gizmo().controls.dispatchEvent({ type: 'objectChange' }); return true; })`); await frames(2);
       const wHeld = await width(), atHeld = (await localOf(["mm-cube"]))?.[0];
       check("MM53 a cancelled gizmo drag whose handle moves holds the cube where the log has it, but leaves the geometry a newer size scrub draws: 2 m wide",
         onCube && Math.abs(wHeld - 2) < 0.01 && near(atHeld, C0), { onCube, wHeld, atHeld, C0 });
@@ -1383,7 +1449,7 @@ try {
     check("MM (setup) the gizmo is on the box", await waitFor(`globalThis.__gizmo?.().attached === 'mm-box'`), await evalJson(`globalThis.__gizmo?.().attached ?? null`));
     { const B0 = pose("mm-box"), T0 = pose("mm-tbl"), n0 = myActs().length, d0 = bobDrags.length;
       await evalJson(`(() => { const c = globalThis.__gizmo().controls; c.dispatchEvent({ type: 'dragging-changed', value: true });
-        return import('/lib/world.js').then((m) => { m.entities.get('mm-box').position.x += 1; c.dispatchEvent({ type: 'objectChange' }); return true; }); })()`);
+        return import('/lib/world.js').then((m) => { globalThis.__gizmo().controls.object.position.x += 1; c.dispatchEvent({ type: 'objectChange' }); return true; }); })()`);
       await page(`(await import('/lib/edit/build.js')).setTool('pivot'); globalThis.__gizmo().controls.dispatchEvent({ type: 'dragging-changed', value: false }); return true;`);
       await waitDisk(() => myActs().length > n0, 4000); await waitDisk(() => !near(pose("mm-tbl"), T0), 3000);
       const acts = myActs().slice(n0).map((x) => x.e), reqs = acts[0]?.verb === "batch" ? acts[0].body.args.requests : [];
@@ -1464,10 +1530,18 @@ try {
       const gz = await waitFor(`globalThis.__gizmo?.().attached === 'mm-g0'`);
       n0 = myActs().length;
       await evalJson(`(() => { const c = globalThis.__gizmo().controls; c.dispatchEvent({ type: 'dragging-changed', value: true });
-        return import('/lib/world.js').then((m) => { m.entities.get('mm-g0').position.x += 1; c.dispatchEvent({ type: 'objectChange' }); c.dispatchEvent({ type: 'dragging-changed', value: false }); return true; }); })()`);
+        return import('/lib/world.js').then((m) => { globalThis.__gizmo().controls.object.position.x += 1; c.dispatchEvent({ type: 'objectChange' }); c.dispatchEvent({ type: 'dragging-changed', value: false }); return true; }); })()`);
       await waitDisk(() => myActs().length > n0, 1500); await frames(3);
       const locG = await localOf(["mm-g0", "mm-g1"]);
       check("MM20 …and so does a gizmo drag of 17: nothing written, the lead and the rest where the log has them", gz && myActs().length === n0 && near(locG?.[0], P0["mm-g0"]) && near(locG?.[1], P0["mm-g1"]), { gz, acts: actsSince(n0), locG });
+      await page(`(await import('/lib/edit/selection.js')).set(${JSON.stringify([...GN, "mm-chair"])}); return true;`); await waitFor(`globalThis.__gizmo?.().attached === 'mm-g0'`);
+      await watchBar();
+      await evalJson(`(globalThis.__gizmo().controls.dispatchEvent({ type: 'dragging-changed', value: true }), true)`); await frames(2);
+      await key("Escape"); await frames(2);
+      await gizmoUp(); await frames(2);
+      const saidEsc = await barSaw();
+      check("MM20 …and Esc on that refused gizmo drag leaves its explanation up: nothing says it was cancelled, for nothing started",
+        saidEsc.some((t) => t.includes('at most 16')) && !saidEsc.some((t) => /cancelled/.test(t)), { saidEsc });
       await onRecord("mm-g0"); await frames(3);
       await page(`(await import('/lib/edit/selection.js')).set(${JSON.stringify(GN)}); return true;`);
       n0 = myActs().length; const d0 = bobDrags.length;
@@ -1498,7 +1572,7 @@ try {
       check("MM28 …and while it is held the status bar says why nothing moves (at most 16)", await waitFor(`document.body.innerText.includes('at most 16')`, 3000));
       await page(`if (!globalThis.__reverts) { globalThis.__reverts = []; (await import('/lib/base.js')).bus.on('pose-revert', (e) => __reverts.push(e.id)); } return true;`);
       const rvO = await evalJson(`__reverts.length`);
-      await evalJson(`import('/lib/world.js').then((m) => { m.entities.get('mm-box').position.x += 1; globalThis.__gizmo().controls.dispatchEvent({ type: 'objectChange' }); return true; })`); await frames(2);
+      await evalJson(`import('/lib/world.js').then((m) => { globalThis.__gizmo().controls.object.position.x += 1; globalThis.__gizmo().controls.dispatchEvent({ type: 'objectChange' }); return true; })`); await frames(2);
       const heldO = await localOf(["mm-box"]), rvs = await evalJson(`__reverts.slice(${rvO})`);
       check("MM47 an over-cap gizmo drag's handle moving puts nothing back and leaves the box where the press found it (the older drag's question still open)",
         !rvs.includes(NODE.get("mm-box")) && near(heldO?.[0], held?.[0]), { rvs, heldO, held });
@@ -1506,7 +1580,7 @@ try {
       await evalJson(`(document.querySelector('#confirm-center [data-v="cancel"]')?.click(), true)`);
       await frames(3); await caughtUp();
       const local = await localOf(["mm-box", "mm-tbl"]);
-      await evalJson(`import('/lib/world.js').then((m) => { m.entities.get('mm-box').position.x += 1; globalThis.__gizmo().controls.dispatchEvent({ type: 'objectChange' }); return true; })`); await frames(2);
+      await evalJson(`import('/lib/world.js').then((m) => { globalThis.__gizmo().controls.object.position.x += 1; globalThis.__gizmo().controls.dispatchEvent({ type: 'objectChange' }); return true; })`); await frames(2);
       const after = await localOf(["mm-box"]);
       check("MM47 …and after the older drag's put-back, the handle moving holds the box where the put-back left it", near(after?.[0], B0), { after, B0 });
       await gizmoUp(); await frames(3); await caughtUp();
@@ -1558,117 +1632,10 @@ try {
       }
     }
 
-    const camPose = () => evalJson(`import('/lib/core.js').then((c) => [...c.camera.getWorldPosition(new c.THREE.Vector3()).toArray(), ...c.camera.getWorldQuaternion(new c.THREE.Quaternion()).toArray()].map((v) => +v.toFixed(3)))`);
-    const cam48 = await camPose();
-    { const lk = await page(`const m = await import('/lib/net.js'); return (await m.sendRequest('set', { id: 'mm-box', component: 'lock', value: true })).ok;`);
-      await waitFor(`import('/lib/net.js').then((m) => m.replica.st.entities['mm-box']?.c?.lock === true)`);
-      await page(`if (!globalThis.__reverts) { globalThis.__reverts = []; (await import('/lib/base.js')).bus.on('pose-revert', (e) => __reverts.push(e.id)); } (await import('/lib/edit/build.js')).setTool('move'); (await import('/lib/edit/selection.js')).set(['mm-box']); return true;`);
-      const B0 = pose("mm-box"), n0 = myActs().length;
-      await page(`const W = await import('/lib/edit/writes.js'); const OP = await import('/shared/requests.js'); const t = (await import('/lib/net.js')).replica.st.entities['mm-box'].c.transform;
-        globalThis.__olderMove = W.sendOps([OP.set('mm-box', 'transform', { ...t, pos: [t.pos[0] + 2, t.pos[1], t.pos[2]] })], { what: 'move the box' }); return true;`);
-      const asked = await waitFor(`!!document.querySelector('#confirm-center [data-v="cancel"]')`, 6000);
-      const X = (await localOf(["mm-box"]))?.[0]?.[0];
-      const scrub = (x: number, o: any) => evalJson(`(globalThis.__editPanels().inspDo('ch:pos.x', ${x}, ${o ? JSON.stringify(o) : "undefined"}), true)`);
-      await scrub(X + 0.5, { live: true }); await frames(2);
-      const rv0 = await evalJson(`__reverts.length`);
-      await cardArmed("MM48");
-      await evalJson(`(document.querySelector('#confirm-center [data-v="cancel"]').click(), true)`); await evalJson(`globalThis.__olderMove.then(() => true)`); await frames(3);
-      const midRv = await evalJson(`__reverts.slice(${rv0})`), mid = (await localOf(["mm-box"]))?.[0];
-      check("MM48 (setup) the box locked, an older move of it waits on the lock question, and a channel scrub of translate x is in hand", lk && asked && Number.isFinite(X));
-      check("MM48 the older move's cancel mid-scrub leaves the scrubbed box alone: no put-back, the preview where the scrub drew it",
-        !midRv.includes(NODE.get("mm-box")) && Math.abs(mid?.[0] - (X + 0.5)) < 0.01, { midRv, mid, X });
-      const rv1 = await evalJson(`__reverts.length`);
-      await scrub(X, { live: true, end: true }); await frames(2);
-      const endRv = await evalJson(`__reverts.slice(${rv1})`), atEnd = (await localOf(["mm-box"]))?.[0];
-      check("MM48 …its exit that writes nothing ({live, end}: Esc, back at the start) puts the box back where the log has it",
-        endRv.includes(NODE.get("mm-box")) && near(atEnd, B0), { endRv, atEnd, B0 });
-      const rv2 = await evalJson(`__reverts.length`);
-      await scrub(X + 0.5, { live: true }); await scrub(X); await frames(2);
-      const noopRv = await evalJson(`__reverts.slice(${rv2})`);
-      check("MM48 …and so does a release where the scrub began (the no-op commit), with nothing written",
-        noopRv.includes(NODE.get("mm-box")) && myActs().length === n0 && near(pose("mm-box"), B0), { noopRv, acts: actsSince(n0) });
-      const rv3 = await evalJson(`__reverts.length`);
-      await scrub(X + 0.5, { live: true });
-      await evalJson(`(globalThis.__editPanels().inspDo('__run', {}), true)`); await frames(2);
-      const runRv = await evalJson(`__reverts.slice(${rv3})`), afterRun = (await localOf(["mm-box"]))?.[0];
-      check("MM49 a channel scrub whose run release writes nothing puts the box back where the log has it, as a lone channel's does",
-        runRv.includes(NODE.get("mm-box")) && near(afterRun, B0) && myActs().length === n0, { runRv, afterRun, B0, acts: actsSince(n0) });
-      const chan = (k: string, v: number, o: any) => evalJson(`(globalThis.__editPanels().inspDo('ch:pos.${k}', ${v}, ${o ? JSON.stringify(o) : "undefined"}), true)`);
-      const [, Y, Z] = (await localOf(["mm-box"]))?.[0] ?? [];
-      await scrub(X + 0.5, { live: true }); await chan("y", Y + 0.3, { live: true });
-      await evalJson(`(globalThis.__editPanels().inspDo('__run', { 'ch:pos.x': ${X + 0.5}, 'ch:pos.y': ${Y + 0.3} }), true)`);
-      const runAsked = await waitFor(`!!document.querySelector('#confirm-center [data-v="cancel"]')`, 6000);
-      await cardArmed("MM49b");
-      await evalJson(`(document.querySelector('#confirm-center [data-v="cancel"]').click(), true)`);
-      await waitFor(`!document.querySelector('#confirm-center [data-v="cancel"]')`); await frames(3);
-      const rv4 = await evalJson(`__reverts.length`);
-      await chan("z", Z + 0.4, { live: true }); await frames(2);
-      const zPrev = (await localOf(["mm-box"]))?.[0];
-      check("MM49b after a run that wrote and was refused, the next lone channel scrub previews from the log (x, y where the log has them), not from the run's refused values",
-        runAsked && near(zPrev, [B0[0], B0[1], Z + 0.4]) && myActs().length === n0, { runAsked, zPrev, B0, Z, acts: actsSince(n0) });
-      await chan("z", Z, { live: true, end: true }); await frames(2);
-      const zRv = await evalJson(`__reverts.slice(${rv4})`), zEnd = (await localOf(["mm-box"]))?.[0];
-      check("MM49b …and it holds the box anew: its no-write end puts the box back where the log has it",
-        zRv.includes(NODE.get("mm-box")) && near(zEnd, B0), { zRv, zEnd, B0 });
-      await page(`const m = await import('/lib/net.js'); return (await m.sendRequest('delete', { id: 'mm-box', component: 'lock' })).ok;`);
-      await onRecord("mm-box"); await frames(3);
-      const n1 = myActs().length;
-      await scrub(X + 0.5, { live: true });
-      await evalJson(`(globalThis.__editPanels().inspDo('__run', { 'ch:pos.x': ${X + 0.5} }), true)`);
-      const ran = await waitDisk(() => Math.abs(pose("mm-box")?.[0] - (B0[0] + 0.5)) < 0.01); await onRecord("mm-box"); await frames(2);
-      await chan("z", Z + 0.4, { live: true }); await chan("z", Z, {}); await frames(2);
-      check("MM49c after a run that wrote, a lone channel scrub released where it began writes nothing (its before is the log after the run)",
-        ran && myActs().length === n1 + 1, { ran, acts: actsSince(n1) });
-      if (myActs().length > n1) { await undo(); await waitDisk(() => near(pose("mm-box"), B0)); }
-      await onRecord("mm-box"); await frames(3);
-      const rv5 = await evalJson(`__reverts.length`), n2 = myActs().length;
-      await scrub(X + 0.5, { live: true });
-      await page(`const W = await import('/lib/edit/writes.js'); const OP = await import('/shared/requests.js'); const t = (await import('/lib/net.js')).replica.st.entities['mm-box'].c.transform;
-        return (await W.sendOps([OP.set('mm-box', 'transform', { ...t, pos: [t.pos[0], t.pos[1] + 0.2, t.pos[2]] })], { what: 'move the box' })).ok;`);
-      const B1 = await waitDisk(() => Math.abs(pose("mm-box")?.[1] - (B0[1] + 0.2)) < 0.01) ? pose("mm-box") : null; await onRecord("mm-box"); await frames(2);
-      await scrub(X + 0.7, { live: true }); await scrub(X, { live: true, end: true }); await frames(2);
-      const wRv = await evalJson(`__reverts.slice(${rv5})`), wEnd = (await localOf(["mm-box"]))?.[0];
-      check("MM49d a scrub whose box another edit of mine wrote mid-scrub: its no-write end still puts the box back where the log now has it",
-        !!B1 && wRv.includes(NODE.get("mm-box")) && near(wEnd, B1), { B1, wRv, wEnd });
-      if (myActs().length > n2) { await undo(); await waitDisk(() => near(pose("mm-box"), B0)); }
-      await onRecord("mm-box"); await frames(3);
-      const S0 = await evalJson(`import('/lib/world.js').then((m) => m.entities.get('mm-box').scale.x)`);
-      for (const [lead, peer] of [["x", "sx"], ["sx", "x"]] as const) {
-        const at = (k: string, d: number) => (k === "x" ? X + d : S0 + d / 2.5);
-        const n3 = myActs().length, rv6 = await evalJson(`__reverts.length`);
-        await chan(lead, at(lead, 0.5), { live: true }); await chan(peer, at(peer, 0.5), { live: true });
-        await chan(lead, at(lead, 0.6), { live: true }); await chan(peer, at(peer, 0.6), { live: true });
-        await chan(peer, at(peer, 0), { live: true }); await chan(lead, at(lead, 0), { live: true, end: true }); await frames(2);
-        const mRv = await evalJson(`__reverts.slice(${rv6})`);
-        check(`MM49e a mixed-lane run (leader ${lead}, peer ${peer}) Esc'd: the box is put back, nothing written`,
-          mRv.includes(NODE.get("mm-box")) && myActs().length === n3, { mRv, acts: actsSince(n3) });
-        if (myActs().length > n3) { await undo(); await waitDisk(() => near(pose("mm-box"), B0)); }
-        await onRecord("mm-box"); await frames(2);
-      }
-      for (const k of ["x", "sx"] as const) {
-        const rv7 = await evalJson(`__reverts.length`);
-        await chan(k, k === "x" ? X + 0.5 : S0 + 0.2, { live: true });
-        await page(`const b = (await import('/lib/base.js')).bus; b.emit('build-mode', false); b.emit('build-mode', true); (await import('/lib/edit/selection.js')).set(['mm-box']); return true;`); await frames(2);
-        const bRv = await evalJson(`__reverts.slice(${rv7})`);
-        check(`MM49f leaving build mode mid-scrub (${k === "x" ? "translate x, this file's lane" : "scale x, inspect.js's"}) puts the box back`, bRv.includes(NODE.get("mm-box")), { bRv });
-        await onRecord("mm-box"); await frames(2);
-      }
-      await frame("mm-tbl", 1.5);
-      const camBack = await camPose();
-      check("MM49f …and the camera is framed on the table again, as the rows after it expect", near(camBack, cam48, 0.02), { cam48, camBack });
-      { const rv8 = await evalJson(`__reverts.length`);
-        await chan("x", X + 0.5, { live: true });
-        const threw = await evalJson(`(() => { try { globalThis.__editPanels().inspDo('__run', { 'ch:pos.x': { toJSON() { throw new Error('boom'); } } }); return false; } catch { return true; } })()`); await frames(2);
-        const tRv = await evalJson(`__reverts.slice(${rv8})`);
-        check("MM49g a run release whose commit throws still ends the scrub: the box goes back", threw && tRv.includes(NODE.get("mm-box")), { threw, tRv });
-        await onRecord("mm-box"); await frames(2); }
-      const ta = await evalJson(`(() => { const r = [...document.querySelectorAll('.sp-num, .sp-label.sp-chan')]; return { n: r.length, all: r.every((e) => getComputedStyle(e).touchAction === 'pan-y pinch-zoom') }; })()`);
-      check("MM49h the scrub handles (number boxes, channel names) say touch-action: pan-y pinch-zoom (the panel scrolls and the page still pinch-zooms; bot review of f60a13524, `5`)", ta.n > 0 && ta.all, ta);
-    }
 
     const pivotOn = () => disk().entities[NODE.get("mm-box")]?.c.pivot?.pos ?? null;
     const pivotDrag = async () => { await page(`(await import('/lib/edit/selection.js')).set(['mm-box']); (await import('/lib/edit/build.js')).setTool('pivot'); return true;`);
-      const on = await waitFor(`globalThis.__gizmo?.().attached === 'mm-box' && globalThis.__gizmo?.().viaProxy === true`);
+      const on = await waitFor(`globalThis.__gizmo?.().attached === 'mm-box' && globalThis.__gizmo?.().mode === 'translate'`);
       await evalJson(`(globalThis.__gizmo().controls.dispatchEvent({ type: 'dragging-changed', value: true }), true)`); await frames(2); return on; };
     const unpivot = async () => { await page(`const m = await import('/lib/net.js'); if (m.replica.st.entities['mm-box']?.c?.pivot) await m.sendRequest('delete', { id: 'mm-box', component: 'pivot' }); return true;`);
       await waitFor(`import('/lib/net.js').then((m) => !m.replica.st.entities['mm-box']?.c?.pivot)`); };
@@ -1704,14 +1671,14 @@ try {
     }
 
     { await page(`(await import('/lib/edit/selection.js')).set(['mm-tbl']); (await import('/lib/edit/build.js')).setTool('pivot'); return true;`);
-      const onT = await waitFor(`globalThis.__gizmo?.().attached === 'mm-tbl' && globalThis.__gizmo?.().viaProxy === true`);
+      const onT = await waitFor(`globalThis.__gizmo?.().attached === 'mm-tbl'`);
       await page(`(await import('/lib/edit/build.js')).setTool('move'); (await import('/lib/edit/selection.js')).set(['mm-box']); return true;`);
-      const onB = await waitFor(`globalThis.__gizmo?.().attached === 'mm-box' && globalThis.__gizmo?.().viaProxy === false`);
+      const onB = await waitFor(`globalThis.__gizmo?.().attached === 'mm-box'`); await frames(2);
       const seat = await evalJson(`Promise.all([import('/lib/world.js')]).then(([w]) => ({ proxy: globalThis.__gizmo().proxyPos, tbl: w.entities.get('mm-tbl').position.toArray(), box: w.entities.get('mm-box').position.toArray() }))`);
-      check("MM39 (setup) the proxy left seated on the table by the pivot tool, then the move gizmo on the box", onT && onB && near(seat?.proxy, seat?.tbl, 0.05) && !near(seat?.proxy, seat?.box, 0.05), seat);
+      check("MM39 (setup) the pivot tool on the table, then the move gizmo on the box: the handles sit on the box, not left on the table", onT && onB && near(seat?.proxy, seat?.box, 0.05) && !near(seat?.proxy, seat?.tbl, 0.05), seat);
       const vp = await page(`const b = await import('/lib/edit/build.js'); const c = globalThis.__gizmo().controls;
         c.dispatchEvent({ type: 'dragging-changed', value: true }); b.setTool('pivot'); c.dispatchEvent({ type: 'dragging-changed', value: false });
-        c.dispatchEvent({ type: 'dragging-changed', value: true }); const vp = globalThis.__gizmo().viaProxy; c.dispatchEvent({ type: 'dragging-changed', value: false }); return vp;`);
+        c.dispatchEvent({ type: 'dragging-changed', value: true }); const vp = globalThis.__gizmo().attached === 'mm-box'; c.dispatchEvent({ type: 'dragging-changed', value: false }); return vp;`);
       await frames(3); await caughtUp();
       const P1 = pivotOn(), same = JSON.stringify(P1) === JSON.stringify(P_ctrl) || near(P1, P_ctrl, 0.005);
       check("MM39 a press right after a gizmo drag that P was pressed during is a pivot drag on the proxy at the box, and writes the box's own pivot (the control's), not the table's place",

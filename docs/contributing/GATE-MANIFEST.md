@@ -382,7 +382,7 @@ doesn't pay for its time (nissa, 2026-12-02).
 | unknown-comp | main | `test/client/unknown-comp-test.ts` | bun | 1.1 s | 180 s |
 | reach-order | main | `test/client/reach-order-test.ts` | bun | 1.5 s | 180 s |
 | editcommit | main | `test/client/editcommit-test.ts` | bun | 0.8 s | 180 s |
-| multimove | main | `test/client/multimove-test.ts` | bun | ? | 300 s |
+| multi-move | main | `test/client/multi-move-test.ts` | bun | ? | 300 s |
 | hierarchy-commit | main | `test/client/hierarchy-commit-test.ts` | bun | 0.6 s | 180 s |
 | hierarchy | main | `test/shared/hierarchy-test.ts` | bun | 17 s | 180 s |
 | verbclasses | main | `test/protocol/verbclasses-check.ts` | bun | 0 s | 180 s |

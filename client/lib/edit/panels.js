@@ -1,7 +1,7 @@
 import * as OP from '../../../shared/requests.js';
 import { worldHistoryRows, historyView, HISTORY_MODES, mergeHistory } from './historyrows.js';
 import { creditLine } from '../../../shared/libcredits.js';
-import { THREE, scene } from '../core.js';
+import { THREE } from '../core.js';
 import { bus, CONFIG } from '../base.js';
 import { serverNow } from '../serverclock.js';
 import { entities, bagOf, avatarMounts } from '../world.js';
@@ -136,7 +136,6 @@ const ONLY = {
 try { Object.assign(hopts, JSON.parse(localStorage.getItem('ew.hierarchy.view') ?? '{}')); } catch { }
 const saveHopts = () => { try { localStorage.setItem('ew.hierarchy.view', JSON.stringify(hopts)); } catch { } };
 
-const outlines = new Map();
 function fieldByKey(fields, action) { return (fields ?? []).find((f) => f.k === action); }
 function completeRefPick(targetId) {
   if (!armingRef || !targetId || String(targetId).startsWith(OCC_ROW)) return false;
@@ -169,17 +168,6 @@ function extendSelection(id) {
   if (!entities.get(id)) return;
   Sel.toggle(id);
 }
-function syncOutlines() {
-  const extra = new Set(selection().slice(1));
-  for (const [id, h] of outlines) if (!extra.has(id)) { scene.remove(h); h.dispose?.(); outlines.delete(id); }
-  for (const id of extra) {
-    const obj = entities.get(id); if (!obj) continue;
-    let h = outlines.get(id);
-    if (!h) { h = new THREE.BoxHelper(obj, 0x8fe8c8); h.material.transparent = true; h.material.opacity = 0.55; scene.add(h); outlines.set(id, h); }
-    else h.setFromObject(obj);
-  }
-}
-
 let behaviors = [];
 const unbindOps = (id) => { const s = String(id); const i = s.indexOf('/');
   return s.startsWith('imported-behavior:') ? [OP.unset('@world', s)] : i > 0 ? [OP.unset(s.slice(0, i), `script:${s.slice(i + 1)}`)] : []; };
@@ -1133,7 +1121,7 @@ export function initEditPanels() {
   onWorldChange(({ type, id, what, comp }) => { if (type === 'reset' || type === 'hydrated') lockStrength.clear(); else if (type === 'change' && (what === 'gone' || comp === 'lock')) lockStrength.delete(id); });
   loadWorldDefs(); bus.on('defs-updated', loadWorldDefs);
   let lastPrimary = null;
-  bus.on('selection', () => { const p = sceneSelected(); if (p !== lastPrimary) { lastPrimary = p; endPoseScrub(); pendingAsk = null; endGesture(); } syncOutlines(); });
+  bus.on('selection', () => { const p = sceneSelected(); if (p !== lastPrimary) { lastPrimary = p; endPoseScrub(); pendingAsk = null; endGesture(); } });
   bus.on('edit-extend', (id) => extendSelection(id));
   bus.on('edit-select-add', (ids) => { const list = (ids ?? []).filter((id) => entities.get(id)); if (list.length) Sel.extend(list); });
   bus.on('selection', ({ ids, kind }) => {
@@ -1147,8 +1135,6 @@ export function initEditPanels() {
     reparent(child, id);
     sceneSelect(child);
   });
-  bus.on('entity', () => { if (outlines.size) syncOutlines(); });
-  bus.on('selection-moved', () => { if (outlines.size) syncOutlines(); });
   bus.on('disabled-changed', () => repaintAll());
   bus.on('build-mode', (on) => { if (!on) { armingRef = null; endPoseScrub(); endGesture(); const p = sceneSelected(); if (p) Sel.set([p]); else Sel.clear(); } });
   setEditHooks({ casting: lightCasting });

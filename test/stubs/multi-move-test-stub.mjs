@@ -8,7 +8,5 @@ export const sendDrag = (...a) => { drags.push(a); };
 export const reindexed = [];
 export const reindexCollider = (id) => { reindexed.push(id); };
 export const compsOf = (id) => ({ id });
-export const sendOps = () => {};
-export const flashHint = () => {};
 export const records = new Map();
 export const foldRecord = (id) => records.get(id) ?? null;

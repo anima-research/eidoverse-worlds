@@ -1,0 +1,186 @@
+import { THREE } from '../core.js';
+import { entities, bagOf } from '../world.js';
+import { sendDrag } from '../net.js';
+import { reindexCollider } from '../colliders.js';
+import * as Sel from './selection.js';
+import * as Edits from './writes.js';
+import { foldRecord } from './inspect.js';
+import { inspectSchema, fieldAt } from '../../../shared/editschema.js';
+
+const pivotOf = (id) => { const p = bagOf(id)?.pivot?.pos; return Array.isArray(p) && p.length === 3 && p.every(Number.isFinite) ? p : [0, 0, 0]; };
+
+/** The ids `id` rides in the world's log, nearest first: its record's parent, that one's parent, and so on (a carrier with
+ *  no record yet ends the chain after it; a loop ends it too). */
+export function carriersOf(id) {
+  const out = [], seen = new Set([id]);
+  for (let r = foldRecord(id); r?.parent; r = foldRecord(out.at(-1))) {
+    const p = r.parent.to ?? r.parent;
+    if (typeof p !== 'string' || seen.has(p)) break;
+    out.push(p); seen.add(p);
+  }
+  return out;
+}
+/** Does `id` name one of `ids` or a thing one of them rides? */
+export const touches = (ids, id) => ids.some((x) => x === id || carriersOf(x).includes(id));
+
+const GROUP_TOOLS = new Set(['move', 'rotate', 'scale']);
+/** What a drag under `tool` that grabs `id` moves: the topmost selected thing `id` rides that can take the gesture (`ok`,
+ *  by default `takes`), or `id` itself. Only a move, a turn or a size leads a group. */
+export function leadOf(id, tool, ok = (x) => takes(x, tool)) {
+  const s = Sel.selection(); if (!GROUP_TOOLS.has(tool) || s.kind !== 'things' || !s.ids.includes(id)) return id;
+  let lead = id;
+  for (const a of carriersOf(id)) if (s.ids.includes(a) && ok(a)) lead = a;
+  return lead;
+}
+
+/** The selected things that move with `leadId` (a lead from leadOf): every other selected thing, minus those riding one
+ *  that moves. `ok(id)` may refuse one: it is skipped, and named in `.skipped`. Shallowest first, so a thing under a
+ *  refused one moves on its own. */
+export function followersOf(leadId, ok = () => true) {
+  const s = Sel.selection();
+  if (s.kind !== 'things' || !s.ids.includes(leadId) || s.ids.length < 2) return { ids: [], skipped: [] };
+  const chains = new Map(s.ids.map((id) => [id, carriersOf(id)]));
+  const rest = s.ids.filter((id) => id !== leadId).sort((x, y) => chains.get(x).length - chains.get(y).length);
+  const moves = new Set([leadId]);
+  const ids = [], skipped = [];
+  for (const id of rest) {
+    if (chains.get(id).some((c) => moves.has(c))) continue;
+    if (!ok(id)) { skipped.push(id); continue; }
+    ids.push(id); moves.add(id);
+  }
+  return { ids, skipped };
+}
+
+/** Can `id` take this gesture (mode: 'move' | 'translate' | 'rotate' | 'scale')? Not a thing with no object, nor one drawn
+ *  anywhere but on the carrier its record names (a part socket, a stand-in): a drag poses it in the frame it is drawn in
+ *  and writes it in its record's, so the two must be the same. Nor one whose Inspector field for the gesture is disabled. */
+export function takes(id, mode) {
+  const rec = foldRecord(id); const obj = entities.get(id);
+  if (!rec || !obj || (rec.parent && obj.parent !== entities.get(rec.parent.to ?? rec.parent))) return false;
+  const f = fieldAt(inspectSchema(rec, id), mode === 'rotate' ? 'rot.qw' : mode === 'scale' ? 'pos.scale' : 'pos.x');
+  return !!f && !f.disabled;
+}
+/** The hint for the `n` selected things a drag left out because `takes` refused them. */
+export function skippedHint(n, mode) {
+  const verb = mode === 'rotate' ? 'rotate' : mode === 'scale' ? 'resize' : 'move';
+  return `${n} selected ${n === 1 ? "thing can't" : "things can't"} ${verb} this way, so ${n === 1 ? 'it stays where it is' : 'they stay where they are'}.`;
+}
+
+export const RELAY_PER_TICK = 1, RELAY_MS = 66;
+export const CLAIM_MS = 1500;
+/** The most things one drag moves: the grabbed thing is relayed every tick, and every other one again within CLAIM_MS at
+ *  RELAY_PER_TICK a tick. */
+export const MAX_GROUP = 1 + Math.floor(CLAIM_MS / (1.5 * RELAY_MS)) * RELAY_PER_TICK;
+/** Why a drag of `n` things (over MAX_GROUP) didn't start. */
+export const tooManyHint = (n) => `This drag would move ${n} things, but one drag moves at most ${MAX_GROUP}, so that everyone watching can see each one move. Nothing was moved.`;
+
+/** The world point a world-axes turn of `ids` goes about: unless `individual`, the average of their pivot points (each
+ *  one's `pivot` comp, else its origin). Null for one thing, in object axes, or with `individual`: each turns about its own. */
+export function turnAbout(ids, space, individual) {
+  if (space !== 'world' || individual || ids.length < 2) return null;
+  const c = new THREE.Vector3(); let n = 0;
+  for (const id of ids) {
+    const o = entities.get(id); if (!o) continue;
+    o.updateWorldMatrix(true, false);
+    c.add(new THREE.Vector3(...pivotOf(id)).applyMatrix4(o.matrixWorld)); n++;
+  }
+  return n ? c.divideScalar(n) : null;
+}
+
+/** A thing's turn in the world, from its own and its carriers' turns (three's tree), without reading it back out of a matrix. */
+export function worldTurn(obj, out = new THREE.Quaternion()) {
+  out.copy(obj.quaternion);
+  for (let p = obj.parent; p; p = p.parent) out.premultiply(p.quaternion);
+  return out;
+}
+
+/** Take the start of a drag of `ids` (the grabbed thing first): each one's own position, turn and size, and its pivot. A
+ *  thing whose object is gone already stays in, marked gone: the release then writes nothing. `about`: the world point a
+ *  world-axes turn goes about (turnAbout), or null for each thing's own pivot. */
+export function begin(ids, about = null) {
+  if (!ids.length || !entities.get(ids[0])) return null;
+  const items = ids.map((id) => {
+    const o = entities.get(id); if (!o) return { id, gone: true };
+    o.updateWorldMatrix(true, false);
+    return { id, p: o.position.clone(), q: o.quaternion.clone(), s: o.scale.clone(), w: o.getWorldPosition(new THREE.Vector3()), pivot: new THREE.Vector3(...pivotOf(id)), comps: Edits.compsOf(id) };
+  });
+  return { items, about: about?.clone() ?? null, delta: null, lastSent: 0, cursor: 0 };
+}
+
+const _mp = new THREE.Matrix4(), _inv = new THREE.Matrix4(), _a = new THREE.Matrix4(), _t = new THREE.Matrix4();
+const _x = new THREE.Vector3(), _y = new THREE.Vector3(), _z = new THREE.Vector3(), _v = new THREE.Vector3(), _dq = new THREE.Quaternion();
+/** Pose one thing by the drag's delta from its start. Its own size is only ever multiplied and its turn only ever turned,
+ *  never read back out of a matrix, so a mirrored thing (a negative scale) stays mirrored on the axis its record has. Its
+ *  carrier's frame is read now, so a thing whose unselected carrier moves during the drag rides it. */
+function place(o, it, d, about) {
+  if (o.parent) { o.parent.updateWorldMatrix(true, false); _mp.copy(o.parent.matrixWorld); } else _mp.identity();
+  o.position.copy(it.p); o.quaternion.copy(it.q); o.scale.copy(it.s);
+  if (d.move) o.position.applyMatrix4(_mp).add(d.move).applyMatrix4(_inv.copy(_mp).invert());
+  else if (d.turn && d.local) {
+    o.quaternion.multiply(d.turn);
+    _v.copy(it.pivot).multiply(it.s);
+    o.position.add(_x.copy(_v).applyQuaternion(it.q)).sub(_v.applyQuaternion(o.quaternion));
+  } else if (d.turn) {
+    const P = about ?? _v.copy(it.pivot).multiply(it.s).applyQuaternion(it.q).add(it.p).applyMatrix4(_mp);
+    _a.copy(_mp).invert().multiply(_t.makeTranslation(P.x, P.y, P.z)).multiply(_t.makeRotationFromQuaternion(d.turn))
+      .multiply(_t.makeTranslation(-P.x, -P.y, -P.z)).multiply(_mp);
+    o.position.applyMatrix4(_a);
+    _a.extractBasis(_x, _y, _z);
+    _dq.setFromRotationMatrix(_t.makeBasis(_x.normalize(), _y.normalize(), _z.normalize()));
+    o.quaternion.premultiply(_dq);
+  } else if (d.scale) {
+    o.scale.multiply(d.scale);
+    o.position.add(_v.copy(it.s).sub(o.scale).multiply(it.pivot).applyQuaternion(it.q));
+  }
+}
+
+const sample = (id, o, extra = {}) => { const p = o.position, q = o.quaternion;
+  sendDrag(id, [p.x, p.y, p.z], new THREE.Euler().setFromQuaternion(q, 'YXZ').y, [q.x, q.y, q.z, q.w], { scale: o.scale.toArray(), ...extra }); };
+
+/** Pose every thing in the drag by one delta from its start, the grabbed thing and the rest alike:
+ *    { move: Vector3 }                 each moves by it, in the world
+ *    { turn: Quaternion }              each turns by it in world axes, about `about` (begin's), else about its own pivot
+ *    { turn: Quaternion, local: true } each turns by it in its own axes, about its own pivot
+ *    { scale: Vector3 }                each one's size times it, per axis in its own axes, about its own pivot
+ *  Others see it at pose cadence: the grabbed thing every RELAY_MS, and RELAY_PER_TICK of the rest in turn. */
+export function pose(st, d) {
+  if (!st || !d) return;
+  st.delta = d;
+  const now = performance.now(); const ticks = Math.min(2, Math.floor((now - st.lastSent) / RELAY_MS));
+  const sendNow = new Set(); const rest = st.items.length - 1;
+  if (ticks > 0) {
+    st.lastSent = Math.max(st.lastSent + ticks * RELAY_MS, now - RELAY_MS);
+    sendNow.add(0);
+    for (let k = 0; k < Math.min(ticks * RELAY_PER_TICK, rest); k++) sendNow.add(1 + (st.cursor++ % rest));
+  }
+  for (const [i, it] of st.items.entries()) {
+    const o = !it.gone && entities.get(it.id); if (!o) continue;
+    place(o, it, d, st.about);
+    o.updateMatrixWorld(true);
+    reindexCollider(it.id);
+    if (sendNow.has(i)) sample(it.id, o);
+  }
+}
+
+/** The writes, by `opsFor(id, obj)` (each surface's own; null, or { errors: [GONE] }, for a thing it finds no record of).
+ *  Returns { ops, base, errors } — base: id → its components at the start, for the release's expect. A thing whose object is
+ *  gone is an error, not a skip: the drag is one act, so a release that can't write all of it writes none. */
+export const GONE = 'A selected thing went away during the drag, so nothing was written.';
+export function ops(st, opsFor) {
+  const out = { ops: [], base: {}, errors: [] };
+  for (const it of st?.items ?? []) {
+    const o = entities.get(it.id); if (!o || it.gone) { out.errors.push(GONE); continue; }
+    const r = opsFor(it.id, o); if (!r) { out.errors.push(GONE); continue; }
+    out.errors.push(...(r.errors ?? []));
+    if (r.ops?.length) { out.ops.push(...r.ops); if (it.comps) out.base[it.id] = it.comps; }
+  }
+  return out;
+}
+
+/** The ids a drag holds. */
+export const idsOf = (st) => (st?.items ?? []).map((it) => it.id);
+/** The last pose sample of every thing in the drag, so others drop the claims at once. Send it AFTER the release request,
+ *  so the request never waits behind them. */
+export function end(st) {
+  for (const it of st?.items ?? []) { const o = entities.get(it.id); if (o) sample(it.id, o, { end: true }); }
+}

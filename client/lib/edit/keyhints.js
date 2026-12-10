@@ -18,9 +18,8 @@ export const KEYHINTS = {
   seatTurn:      { before: 'Q / E turn the seat (Shift: a little)', during: '<kbd>Q</kbd> / <kbd>E</kbd> turn · <kbd>Shift</kbd> a little · <kbd>Esc</kbd> done' },
   ghostKeys:     { before: 'while placing: Q / E turn it 15° · , / . size it (Shift: a little) · click places · Esc cancels', during: 'click places · <kbd>Q</kbd> / <kbd>E</kbd> turn · <kbd>,</kbd> / <kbd>.</kbd> size · <kbd>Shift</kbd> a little · <kbd>Esc</kbd> cancels' },
 };
-/** Put a gesture's keys on the status line while you're doing it. `note` (text) leads them: something about this gesture
- *  that must stay said while the hand is on it. A flash can't say it: the keys outrank a flash, so it hides under them and
- *  expires unseen (bot #352 r5 `1`). */
+/** Put a gesture's keys on the status line while you're doing it. `note` (text), if given, leads them and stays said for
+ *  the whole gesture. */
 export function engage(id, note = null) { const h = KEYHINTS[id]?.during; if (h) bus.emit('keyhint', note ? html`${note} · ${markup(h)}` : markup(h)); }
 /** Give the status line back. */
 export function release() { bus.emit('keyhint', null); }
