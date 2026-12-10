@@ -100,7 +100,10 @@ tick();
 check('a wanter on an empty pool casts at once', slotOf('lamp:body:mythos:0') === CAST && drawing());
 rig.updateRequest('lamp:body:mythos:0', { shadows: false });
 tick(16);
-check('a holder that stops asking stops casting on the next frame', !drawing());
+const fading = lamp().shadow.intensity;
+tick(rig.FADE_MS);
+// a seat lost fades its shadow out over FADE_MS (render-shadow F2) on the lamp that threw it, then the slot stops drawing
+check('a holder that stops asking stops casting once its shadow has faded (FADE_MS), fading from the next frame', fading > 0 && fading < 1 && !drawing(), { fading });
 
 console.log('PIPELINE SHAPE');
 check('castShadow never flipped on any slot', shape() === bornShape, `${bornShape} -> ${shape()}`);

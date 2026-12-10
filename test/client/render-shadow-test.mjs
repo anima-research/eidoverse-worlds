@@ -118,6 +118,17 @@ check('F3 ...and crowded out of its light slot by lamps that cast nothing, the s
   { k1, v: gone.map((o) => +o.v.toFixed(3)), here: gone.map((o) => o.here) });
 for (let j = 0; j < 8; j++) rig.releaseLight(`lamp:crowd:${j}`);
 rig.releaseLight('lamp:fade'); for (let i = 0; i < 30; i++) tick();
+// the lamp itself goes (released, its light gone in a frame): its shadow goes with it, never left fading on the lamp
+// that takes its slot (the 11-23 lantern that shadowed its own light, casting-slot-test)
+rig.requestLight('lamp:gone', { keep: true, intensity: 8, range: 10, shadows: true, pos: [0.5, 1.2, 1] });
+for (let j = 0; j < 8; j++) rig.requestLight(`lamp:wait:${j}`, { authored: true, intensity: 8, range: 10, pos: [-3 + j, 1, -6 - j] });
+for (let i = 0; i < 30; i++) tick();
+const kg = slotOf();
+rig.releaseLight('lamp:gone'); tick();
+const pg = rig.rigDebug()._slots[kg];
+check('F4 a lamp released while its shadow is up: the shadow goes with it the same frame, and the lamp that takes its slot casts nothing',
+  kg >= 0 && pg.shadow.intensity === 0 && !(pg.position.distanceTo(new THREE.Vector3(0.5, 1.2, 1)) < 1e-6), { kg, intensity: pg.shadow.intensity });
+for (let j = 0; j < 8; j++) rig.releaseLight(`lamp:wait:${j}`); for (let i = 0; i < 30; i++) tick();
 
 // B
 check('B1 at 16 sampler units the cascades leave room for ultra\'s 4 shadowed lamps', rig.lampShadowFit() === 4 && rig.rigDebug().shadows.castingSlots === 4,

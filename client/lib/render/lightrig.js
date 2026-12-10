@@ -236,7 +236,8 @@ function gateShadow(l, on) {
 }
 // A lamp that gains or loses a casting seat (the budget, the ranking as the view moves) fades its shadow in or out over
 // the casters' FADE_MS, as Unreal's Max Distance Fade Range and Godot's distance_fade_shadow fade one rather than cut it
-// (R 12-09: "can they fade in and out rather than popping in"); its slot keeps its holder until the shadow is gone
+// (R 12-09: "can they fade in and out rather than popping in"). A shadow lives and dies with the lamp that threw it: its
+// slot keeps that lamp until the shadow has faded, and a lamp that is itself gone in a frame takes its shadow with it
 // (handOver). The viewer's switch and the governor's shed are switches, and cut at once (gateShadow).
 const _seatFades = new Map();   // light → the intensity it is fading to
 function seatShadow(l, on) {
@@ -749,7 +750,10 @@ let lastWrite = 0;
 function handOver(i, want, dt) {
   let r = shown[i];
   if (r !== want) {
-    if (!r || r.mirror || want?.mirror || requests.get(r.key) !== r) { r = shown[i] = want; gain[i] = 0; }
+    if (!r || r.mirror || want?.mirror || requests.get(r.key) !== r) {
+      if (seatFadingOut(slots[i])) gateShadow(slots[i], false);   // the lamp that threw it is gone at once: so is its shadow
+      r = shown[i] = want; gain[i] = 0;
+    }
     else if (seatFadingOut(slots[i])) return r;   // its shadow fades out on the lamp that threw it
     else if ((gain[i] -= dt / HANDOVER_MS) <= 0) { r = shown[i] = want; gain[i] = 0; }
     else return r;
@@ -765,7 +769,6 @@ export function updateRig(now) {
   armShadowCache(now);
   updateShadow();
   stepFades(now);
-  stepSeatFades(Math.max(0, now - (_lastSeatTick || now))); _lastSeatTick = now;
   if (now - lastCasterPass > 300) {
     lastCasterPass = now;
     let n = 0;
@@ -780,6 +783,8 @@ export function updateRig(now) {
   if (assignDirty || now - lastAssign > 600 || _lastCam.distanceToSquared(camera.getWorldPosition(_eye)) > 2.25) {
     assign(now);
   }
+  // after assign: the frame a seat is given its shadow is already fading in, so its map draws that frame
+  stepSeatFades(_lastSeatTick ? Math.max(0, now - _lastSeatTick) : 16); _lastSeatTick = now;   // no frame before: one frame's step
   writeSpots();
   const lit = new Array(N_SLOTS).fill(null);
   for (const r of requests.values()) if (r.slot >= 0 && !r.spot) lit[r.slot] = r;
