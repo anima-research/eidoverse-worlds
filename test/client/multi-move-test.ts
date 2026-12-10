@@ -286,6 +286,16 @@ for (const id of many) gone(id);
   const lined = cols.map((c, i) => Math.abs(c.normalize().dot(ax[i])));
   check("axesTurn: the handles of a thing on a mirrored, turned carrier lie along the thing's own axes (each within 1e-6 of parallel)",
     lined.every((d) => Math.abs(d - 1) < 1e-6), JSON.stringify(lined));
+  const st2 = MM.begin(["mkid"]), q0 = MM.axesTurn(kid), dL = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), 0.3);
+  const M0 = new THREE.Matrix4().extractRotation(kid.matrixWorld);
+  MM.pose(st2, { turn: MM.localTurn(dL, q0.flipped), local: true }); kid.updateMatrixWorld(true);
+  const M1 = new THREE.Matrix4().extractRotation(kid.matrixWorld), got = M1.multiply(M0.clone().invert());
+  const want = new THREE.Matrix4().makeRotationFromQuaternion(q0.clone().multiply(dL).multiply(q0.clone().invert()));
+  check("…and a turn of those handles in object axes turns the thing the same way in the world, not backwards (a mirrored carrier)",
+    got.elements.every((v, i) => Math.abs(v - want.elements[i]) < 1e-6), JSON.stringify({ got: got.elements.map((v) => +v.toFixed(3)), want: want.elements.map((v) => +v.toFixed(3)) }));
+  car.scale.set(1, 3, 1); car.updateMatrixWorld(true);
+  const qs = MM.axesTurn(kid);
+  check("axesTurn: under a stretched carrier (scale 1,3,1) the handles' turn is still a unit quaternion", Math.abs(qs.length() - 1) < 1e-9, qs.length());
   gone("mkid"); gone("mcar");
 }
 {

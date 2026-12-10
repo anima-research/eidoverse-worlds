@@ -91,15 +91,20 @@ export function turnAbout(ids, space, individual) {
 }
 
 /** The turn that shows a thing's own axes in the world: its carrier's world frame times its own turn, leaving out its own
- *  size (so a mirrored thing's handles aren't folded by 180°). Under a mirrored carrier the axes keep their lines, with
- *  x flipped to stay right-handed. */
+ *  size (so a mirrored thing's handles aren't folded by 180°), made orthonormal (a stretched carrier skews them). Under a
+ *  mirrored carrier the axes keep their lines with x flipped to stay right-handed, and `.flipped` says so: a turn read in
+ *  these axes then turns the thing the other way about y and z (localTurn). */
 export function axesTurn(obj, out = new THREE.Quaternion()) {
   if (obj.parent) { obj.parent.updateWorldMatrix(true, false); _ax.copy(obj.parent.matrixWorld); } else _ax.identity();
   _ax.multiply(_ar.makeRotationFromQuaternion(obj.quaternion)).extractBasis(_x, _y, _z);
-  _x.normalize(); _y.normalize(); _z.normalize();
-  if (_x.dot(_v.crossVectors(_y, _z)) < 0) _x.negate();
-  return out.setFromRotationMatrix(_ar.makeBasis(_x, _y, _z));
+  const flipped = _x.dot(_v.crossVectors(_y, _z)) < 0;
+  _z.normalize(); _x.crossVectors(_y, _z).normalize(); _y.crossVectors(_z, _x);
+  out.setFromRotationMatrix(_ar.makeBasis(_x, _y, _z)).normalize();
+  out.flipped = flipped;
+  return out;
 }
+/** A turn `d` read in a thing's handle axes (axesTurn), as a turn in its own axes. */
+export const localTurn = (d, flipped) => (flipped ? new THREE.Quaternion(d.x, -d.y, -d.z, d.w) : d.clone());
 const _ax = new THREE.Matrix4(), _ar = new THREE.Matrix4();
 /** Has a thing in the drag been put on another carrier (or off one) in the log since the drag began? Its start is then in
  *  the wrong frame. */

@@ -37,7 +37,7 @@ function seatProxy() {
   obj.updateWorldMatrix(true, false);
   const about = groupSeat ? MM.turnAbout(seatIds(attachedId), 'world', false) : null;
   proxy.position.copy(about ?? new THREE.Vector3(...(pivotOf(attachedId) ?? [0, 0, 0])).applyMatrix4(obj.matrixWorld));
-  MM.axesTurn(obj, proxy.quaternion); proxy.scale.set(1, 1, 1);
+  seatFlipped = MM.axesTurn(obj, proxy.quaternion).flipped; proxy.scale.set(1, 1, 1);
   proxy.updateMatrixWorld(true);
 }
 const restoreProxy = () => { if (!seat) return; proxy.position.copy(seat.p); proxy.quaternion.copy(seat.q); proxy.scale.copy(seat.s); proxy.updateMatrixWorld(true); };
@@ -63,9 +63,9 @@ function ensure() {
 const MODE = { move: 'translate', rotate: 'rotate', scale: 'scale', pivot: 'translate' };
 const editable = MM.takes;
 const target = (tool) => { const id = sceneSelected(); return id && MM.leadOf(id, tool); };
-let seatMemo = null;
+let seatMemo = null, seatFlipped = false;
 function seatIds(id) {
-  const key = `${Sel.mark()} ${id}`;
+  const key = `${Sel.mark()} ${id} ${(Sel.selection().ids ?? []).map((x) => MM.carriersOf(x).join()).join('|')}`;
   if (seatMemo?.key !== key) seatMemo = { key, ids: [id, ...MM.followersOf(id, (x) => editable(x, 'rotate')).ids] };
   return seatMemo.ids;
 }
@@ -95,7 +95,7 @@ function beginDrag() {
   if (!attachedId) return;
   held = true; cancelled = false; gen = 0; g = null; pivotFrame = null;
   dragTool = getTool(); selMark = Sel.mark();
-  seat = poseOf(proxy);
+  seat = { ...poseOf(proxy), flipped: seatFlipped };
   if (dragTool === 'pivot') {
     const o = entities.get(attachedId); if (o) { o.updateWorldMatrix(true, false); pivotFrame = o.matrixWorld.clone(); }
     engage('gizmo'); return;
@@ -114,7 +114,7 @@ function delta() {
   if (controls.mode === 'translate') return { move: proxy.position.clone().sub(seat.p) };
   if (controls.mode === 'scale') return { scale: proxy.scale.clone().divide(seat.s) };
   return controls.space === 'local'
-    ? { turn: seat.q.clone().invert().multiply(proxy.quaternion), local: true }
+    ? { turn: MM.localTurn(seat.q.clone().invert().multiply(proxy.quaternion), seat.flipped), local: true }
     : { turn: proxy.quaternion.clone().multiply(seat.q.clone().invert()) };
 }
 const unmoved = () => proxy.position.equals(seat.p) && proxy.quaternion.equals(seat.q) && proxy.scale.equals(seat.s);

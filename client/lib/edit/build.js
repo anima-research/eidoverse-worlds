@@ -119,14 +119,19 @@ function outlineFor(id) {
   if (!h) { h = new THREE.Box3Helper(new THREE.Box3(), 0x8fe8c8); h.material.transparent = true; h.userData.noCamCollide = true; scene.add(h); outlines.set(id, h); }
   return h;
 }
-/** Every selected thing's box, the first one's brighter, measured again every frame (riders and moving parts included). */
+let outlineTurn = 0;
+/** Every selected thing's box, the first one's brighter. The first MM.MAX_GROUP are measured again every frame (riders and
+ *  moving parts included), and MM.MAX_GROUP of the rest in turn, so a big selection costs a bounded amount a frame. */
 function drawOutlines() {
   const s = Sel.selection(); const ids = buildMode && s.kind === 'things' ? s.ids : [];
   for (const [id, h] of outlines) if (!ids.includes(id)) { h.removeFromParent(); h.dispose?.(); outlines.delete(id); }
+  const extra = ids.length - MM.MAX_GROUP, from = extra > 0 ? (outlineTurn = (outlineTurn + MM.MAX_GROUP) % extra) : 0;
   ids.forEach((id, i) => {
     const o = entities.get(id); const h = outlineFor(id);
     h.material.opacity = i === 0 ? 1 : 0.55;
     if (!o) { h.visible = false; return; }
+    const k = i - MM.MAX_GROUP;
+    if (h.visible && k >= 0 && (k - from + extra) % extra >= MM.MAX_GROUP) return;
     o.updateWorldMatrix(true, true); h.box.setFromObject(o); h.visible = true;
   });
 }
