@@ -192,12 +192,12 @@
    "to"
   ],
   "absentMeans": {
-   "piece": "it is a thing of its own that rides its parent (cargo, a socket's occupant)"
+   "piece": "its parent carries it, but it is a thing of its own, like cargo on a tray"
   },
   "docs": {
    "to": "the thing it rides: its transform becomes local to this parent",
    "socket": "the old spelling of a socket attachment: parent to the socket child instead",
-   "piece": "true: it is part of its parent, not a thing of its own. A click, use or grab on it goes to its parent, its shape counts as its parent's, and it collides as its parent (Godot's Node.owner, read from the child)"
+   "piece": "when true, it is part of its parent and not a thing of its own. A click, use or grab on it goes to its parent. It is measured as part of its parent and collides as part of it"
   },
   "on": "thing"
  },

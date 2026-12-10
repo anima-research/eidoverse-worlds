@@ -446,7 +446,7 @@ function buildPlace(ctx, a) {
       const kids = Object.keys(st.entities).filter((k) => st.entities[k].c.parent?.to === a.id).map((k) => [k, st.entities[k].c]);
       const plan = originPlan({ ...e.c, transform: ops[ti].value }, kids, d);
       if (plan.refused) { ops.push(setOp(a.id, "pivot", { pos: d }));
-        ctx.notes.push({ id: a.id, hinge: { y: r3(tie), why: `it swings from the underside of ${a.hang} right above it (its pivot: its origin can't move there, as ${plan.refused})` } }); }
+        ctx.notes.push({ id: a.id, hinge: { y: r3(tie), why: `${a.id} hangs from the underside of ${a.hang} above it, and its pivot is at that hinge. ${a.id}'s origin can't move to the hinge yet, because ${plan.refused}` } }); }
       else {
         ops[ti] = setOp(a.id, "transform", plan.transform);
         at = wt.pos.map((v, i) => r3(v + qrot(wt.q, d.map((x, k) => x * (scale[k] || 1)))[i]));
@@ -454,7 +454,7 @@ function buildPlace(ctx, a) {
         if (bid) { ops.push(...createOps(bid, { ...plan.body, transform: plan.bodyTransform, parent: { to: a.id, piece: true } })); ctx.refs.add(bid); }
         for (const k of plan.drop) ops.push(delOp(a.id, k));
         for (const [k, t] of plan.kids) { ops.push(setOp(k, "transform", t)); ctx.refs.add(k); }
-        ctx.notes.push({ id: a.id, hinge: { y: r3(tie), why: `it swings from the underside of ${a.hang} right above it: its origin is there now${bid ? `, and what it draws is its piece ${bid}` : ""}` }, ...(bid ? { body: bid } : {}) });
+        ctx.notes.push({ id: a.id, hinge: { y: r3(tie), why: `${a.id} hangs from the underside of ${a.hang} above it. Its origin is now at the hinge${bid ? `, and its model or mesh is in a piece called ${bid}` : ""}` }, ...(bid ? { body: bid } : {}) });
       }
     }
   }

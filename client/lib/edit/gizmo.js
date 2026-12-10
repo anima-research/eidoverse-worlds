@@ -126,8 +126,8 @@ function endPivotDrag() {
   const o = data ? OP.setOrigin(id, bagOf(id), childrenOf(id).map((k) => [k, bagOf(k)]), p) : null;
   if (o?.request) Edits.sendOps([o.request], { what: `origin of ${id}`, expect: false });
   else if (data || bagOf(id)?.pivot) Edits.sendOps([data ? OP.set(id, 'pivot', data) : OP.unset(id, 'pivot')], { what: `pivot of ${id}`, expect: false });
-  import('../ui/ui.js').then((m) => m.flashHint(o?.request ? (snapped ? m.html`origin → <b>${snapped}</b>` : 'origin moved — the thing stays where it is')
-    : snapped ? m.html`pivot → <b>${snapped}</b>` : data ? `pivot moved — the thing stays where it is${o?.refused ? ` (its origin can't move: ${o.refused})` : ''}` : 'pivot back at the origin', 2600));
+  import('../ui/ui.js').then((m) => m.flashHint(o?.request ? (snapped ? m.html`origin → <b>${snapped}</b>` : 'You moved its origin, and the thing itself stays where it is.')
+    : snapped ? m.html`pivot → <b>${snapped}</b>` : data ? `You moved its pivot, and the thing itself stays where it is.${o?.refused ? ` Its origin can't be moved, because ${o.refused}.` : ''}` : 'pivot back at the origin', 2600));
   bus.emit('pivot-set', { id, pos: p, snapped });
 }
 function endDrag() {

@@ -26,11 +26,11 @@ const save = () => { try { localStorage.setItem(LS, JSON.stringify(L)); } catch 
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 
 const TOOLS = [
-  { id: 'select', icon: 'mousePointer2', key: 'Q', title: 'select (Q) — click picks a whole thing, click it again for the part under the pointer; a drag never moves' },
+  { id: 'select', icon: 'mousePointer2', key: 'Q', title: 'select (Q) — click a thing to select all of it, and click it again to select the part under the pointer. Dragging never moves anything' },
   { id: 'move', icon: 'move', key: 'G', title: 'move (G) — drag moves; Shift+drag raises · G again or right-click: world / object axes' },
   { id: 'rotate', icon: 'rotateCw', key: 'E', title: 'rotate (E) — drag turns about up · E again or right-click: world / object axes' },
   { id: 'scale', icon: 'scale3d', key: 'R', title: 'scale (R) — drag sizes; the handles stretch one axis' },
-  { id: 'pivot', icon: 'locateFixed', key: 'P', title: 'origin (P) — drag where it turns and scales from; it snaps to the model\'s centre, base, corners and faces. The thing never moves: what it draws becomes a part of it, offset from the new origin' },
+  { id: 'pivot', icon: 'locateFixed', key: 'P', title: 'origin (P) — a thing turns and scales about its origin. Drag the handle to put the origin somewhere else; the handle snaps to the model\'s centre, base, corners and faces. The thing doesn\'t move' },
 ];
 
 const RTABS = [['inspector', 'Inspector'], ['attributes', 'Attributes'], ['history', 'History']];

@@ -37,13 +37,13 @@ const toBody = (k) => BODY_COMPONENTS.includes(k) || k.startsWith("motion:");
  *  can't carry yet: then the caller keeps the old pivot. */
 export function originPlan(rec, kids, p) {
   const c = rec ?? {}, why = [];
-  if (c.physics?.kind === "dynamic") why.push("it is dynamic, and physics can't carry pieces yet");
-  if (["orbit", "path"].includes(c.motion?.type)) why.push(`its ${c.motion.type} is laid out where it stands`);
-  if (c.openable?.part || c.motion?.part) why.push("it moves a part of its model");
+  if (c.physics?.kind === "dynamic") why.push("it is dynamic, and physics can't move a dynamic thing with pieces yet");
+  if (["orbit", "path"].includes(c.motion?.type)) why.push(`it has ${c.motion.type === "orbit" ? "an orbit" : "a path"} that is laid out around where it stands`);
+  if (c.openable?.part || c.motion?.part) why.push("a part of its model moves");
   if (c.structure != null) why.push("it is a building");
-  if (c.home != null) why.push("its home is where it stands");
+  if (c.home != null) why.push("it has a home position");
   if (kids.some(([, k]) => k?.socket?.part)) why.push("a socket rides a part of its model");
-  if (why.length) return { refused: why.join("; ") };
+  if (why.length) return { refused: why.join(", and ") };
   const t = c.transform ?? {}, pos = t.pos ?? [0, 0, 0], q = t.q ?? [0, 0, 0, 1], s = t.scale ?? [1, 1, 1];
   const moved = Object.keys(c).filter(toBody), body = moved.length ? Object.fromEntries(moved.map((k) => [k, c[k]])) : null;
   // the authority keeps a position to the millimetre: round the new origin first, then shift by what it really moved, so
