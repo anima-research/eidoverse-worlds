@@ -69,7 +69,7 @@ export const SUITES: [string, string, number][] = [ // name, file, tail lines to
   ["water-import", "water/import-golden-check.ts", 1], // upstream #248's manifest through tools/water/import.ts --dry: its zone/water/water-exclusion things, taken by a real authority, and mediumOf = main's mediumAt
   ["water-preview", "water/preview-check.ts", 1], // preview.ts uploads the manifest's effects before its batch, as import.ts --apply does
   ["level-dive", "water/level-dive-check.ts", 1], // a real browser in the lake: C dives, looking down with W dives, surfacing hands back to the float
-  ["water-cross", "water/crossing-pipelines-check.ts", 1], // #306: crossing the water level makes no new render pipeline after the first time (band, fog, background), and the sky's fog still reaches above it; WP7 the fog's pocket masks on the GPU, WP8 their bit test under an exp2 a hair off
+  ["water-cross", "water/crossing-pipelines-check.ts", 1], // #306: crossing the water level makes no new render pipeline after the first time (band, fog, background), and the sky's fog still reaches above it; WP7 the fog's pocket masks on the GPU, WP8 their bit test for every mask and bit
   ["render-real", "client/render-real-check.ts", 1], // in headless Chromium: shadows off and on take a real shadow off the floor and back and build nothing; a first-person snapshot looks from another body's eyes, its own body left out
   ["toast-group", "client/toast-group-test.ts", 1],   // load failures of one kind are one toast counting the things; dismissed, that kind stays quiet (happy-dom)
   ["avatar", "client/avatar-test.ts", 1], // the avatar rig: clip timing, seat-blend slot, a lowering clip under a limp body (upstream #282/#283)
