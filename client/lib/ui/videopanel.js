@@ -157,7 +157,7 @@ export function initVideoPanel() {
     body.appendChild(meRow);
 
     body.appendChild(selectRow('texture filtering',
-      'Keeps textures sharp when you see a surface at a slant, such as a long wall or a floor. It covers the textures of models and the images that come from the library. A higher level costs a little more GPU work, and the default is 4×. A change applies when you reload the page. The dial skips grass, shrubs, the terrain ground, VR panels, text and pictures linked from other websites.',
+      'Keeps textures sharp when you see a surface at a slant, such as a long wall or a floor. This setting covers the textures of models, pictures, grass and shrubs, though grass and shrubs stop at 4×. A higher level costs a little more GPU work, and the default is 4×. A change applies when you reload the page. The terrain ground, the sky, particles, VR panels and text keep their own level.',
       ANISO_LEVELS.map((v) => [v, `${v}×`]), storedAnisotropy(),
       (v, row) => {
         setAnisotropy(+v);

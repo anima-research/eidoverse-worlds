@@ -16,7 +16,7 @@ async function spriteTexture(path) {
     textureCache.set(path, (async () => {
       await primeFiles([path]);
       const bytes = globalThis.Deno.readFileSync(path);
-      return globalThis.loadImageTexture(bytes, { srgb: true, anisotropy: 1 });
+      return globalThis.loadImageTexture(bytes, { srgb: true });
     })().catch((e) => {
       console.warn(`[emitters] sprite ${path} unavailable — using the preset's own look`, e);
       textureCache.delete(path);

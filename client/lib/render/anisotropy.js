@@ -20,9 +20,13 @@ export function setAnisotropy(n) {
   try { localStorage.setItem(KEY, String(+n)); } catch { /* private mode */ }
 }
 export function __resetForTest() { booted = storedAnisotropy(); }
-/** A caller's own level, when it stated one: a finite number of at least 1. Anything else (absent, 0, NaN, a string)
- *  is not a statement, and the viewer's dial applies. */
-export const statedAnisotropy = (level) => (Number.isFinite(level) && level >= 1 ? level : null);
-/** The caller's level, else the viewer's, within 1 and the renderer's maximum (three's getMaxAnisotropy; 0 without the extension). */
-export const textureAnisotropy = (renderer, level) =>
-  Math.max(1, Math.min(statedAnisotropy(level) ?? anisotropy(), renderer.getMaxAnisotropy?.() ?? 16));
+/** The most a texture may state: "as high as the viewer's dial goes". */
+export const ANISO_MAX = ANISO_LEVELS[ANISO_LEVELS.length - 1];
+/** A caller's own level, when it stated one: a finite number of at least 1, rounded down (WebGPU's maxAnisotropy is an
+ *  integer). Anything else (absent, 0, NaN, a string) is not a statement. */
+export const statedAnisotropy = (level) => (Number.isFinite(level) && level >= 1 ? Math.floor(level) : null);
+/** The viewer's level, capped by the caller's own and by the renderer's maximum (three's getMaxAnisotropy; 0 without
+ *  the extension), and at least 1. The dial is a ceiling, as Godot's anisotropic_filtering_level and Unity's
+ *  QualitySettings.anisotropicFiltering are: a caller's level can lower it, never raise it. */
+export const textureAnisotropy = (renderer, cap) =>
+  Math.max(1, Math.min(anisotropy(), statedAnisotropy(cap) ?? Infinity, renderer?.getMaxAnisotropy?.() ?? ANISO_MAX));

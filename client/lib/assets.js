@@ -187,7 +187,7 @@ async function primeTextures(obj, work) {
   let spent = 0;
   const aniso = textureAnisotropy(renderer);
   for (const t of collectTextures(obj)) {
-    if (t.anisotropy < aniso) t.anisotropy = aniso;
+    t.anisotropy = aniso;
     const est = textureUploadBytes(t);
     if (spent > 0 && spent + est > TEX_FRAME_BYTES) {
       await work.yield();
@@ -202,7 +202,7 @@ async function primeTextures(obj, work) {
 const texPrimeQueue = [];
 let texPrimePumping = false;
 function queueTexturePrime(tex, level) {
-  tex.anisotropy = textureAnisotropy(renderer, level);
+  tex.anisotropy = level;
   texPrimeQueue.push(tex);
   if (texPrimePumping) return;
   texPrimePumping = true;
@@ -662,8 +662,10 @@ const imageTexCache = new WeakMap();
 const KTX2_MAGIC = [0xab, 0x4b, 0x54, 0x58, 0x20, 0x32, 0x30, 0xbb, 0x0d, 0x0a, 0x1a, 0x0a];
 globalThis.loadImageTexture = async (bytes, opts = {}) => {
   const cacheable = typeof bytes === 'object' && bytes !== null;
-  const aniso = statedAnisotropy(opts.anisotropy);
-  const key = `${opts.srgb ? 's' : 'l'}:${opts.flipY !== false ? 'f' : 'n'}${aniso === null ? '' : `:a${aniso}`}`;
+  // opts.anisotropy: the most this image wants, under the viewer's dial (render/anisotropy.js). Unstated is 1, as before
+  // the dial: a sprite or a sky gains nothing from it, so a caller opts in. The cache keys on the level that uploads.
+  const aniso = textureAnisotropy(renderer, statedAnisotropy(opts.anisotropy) ?? 1);
+  const key = `${opts.srgb ? 's' : 'l'}:${opts.flipY !== false ? 'f' : 'n'}:a${aniso}`;
   if (cacheable) {
     const hit = imageTexCache.get(bytes)?.get(key);
     if (hit) return hit;

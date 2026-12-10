@@ -92,6 +92,7 @@ export async function refreshFloraDefs() {
     return FLORA_SPECIES;
 }
 
+// anisotropy: the most an atlas takes (4, as before the viewer's dial); a viewer who sets the dial lower gets that.
 async function loadMap(name, { srgb = false, anisotropy = 4 } = {}) {
     try {
         const bytes = await Deno.readFile(ASSET_DIR + name);

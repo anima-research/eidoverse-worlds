@@ -69,20 +69,20 @@ function bootAt(v: string | null) {
   M.__resetForTest();
 }
 
-console.log('LEVEL — textureAnisotropy: the stored pref, a caller\'s stated level and the renderer\'s maximum');
+console.log('LEVEL — textureAnisotropy: the stored pref, capped by a caller\'s stated level and the renderer\'s maximum');
 { const J = Symbol('none');
-  const rows: [string | null, unknown, number, number][] = [   // stored pref, stated level (J: none), renderer max -> level
+  const rows: [string | null, unknown, number, number][] = [   // stored pref, stated cap (J: none), renderer max -> level
     [null, J, 16, 4], ...['3', '0', '32', 'abc', '', '8.5', '-8'].map((v): [string, symbol, number, number] => [v, J, 16, 4]),
     ...[1, 2, 4, 8, 16].map((v): [string, symbol, number, number] => [String(v), J, 16, v]),
     ['16', J, 8, 8], ['8', J, 0, 1],
-    ['1', 16, 16, 16], ['16', 1, 16, 1], ['4', 16, 8, 8], ['4', 4, 0, 1],
+    ['1', 16, 16, 1], ['2', 4, 16, 2], ['16', 4, 16, 4], ['16', 1, 16, 1], ['16', 16, 8, 8], ['4', 4, 0, 1], ['16', 2.5, 16, 2],
     ...[0, 0.5, -2, NaN, Infinity, '4', null].map((v): [string, unknown, number, number] => ['8', v, 16, 8]),
   ];
   const miss = rows.filter(([pref, level, max, want]) => {
     bootAt(pref);
     return M.textureAnisotropy({ getMaxAnisotropy: () => max }, level === J ? undefined : level) !== want;
   }).map(([pref, level, max, want]) => ({ pref, level: String(level), max, want }));
-  check(`T ${rows.length} cases: default 4, junk prefs read as 4, each level, clamped to the maximum, floored at 1, a stated level over the dial, junk stated levels ignored`, miss.length === 0, miss); }
+  check(`T ${rows.length} cases: default 4, junk prefs read as 4, each level, clamped to the maximum, floored at 1, a stated level caps the dial and never raises it (rounded down), junk stated levels ignored`, miss.length === 0, miss); }
 
 // one fresh model per call (a new library path: the proto cache keys on it), the pref and the GPU's maximum as given
 let n = 0;
@@ -116,21 +116,25 @@ async function image(pref: string | null | undefined, opts: any = { srgb: true, 
   return { error, at: stub.uploads.slice(from).map((u: any) => u.anisotropy), now: tex?.anisotropy };
 }
 { const s = await image('16');
-  check('I2 ew-anisotropy=16: it uploads at 16', s.at.join() === '16' && s.now === 16, s);
+  check('I2 dial 16, a caller that states nothing (a sprite, a sky): it uploads at 1, as before the dial', s.at.join() === '1' && s.now === 1, s);
+  const all16 = await image('16', { srgb: true, anisotropy: 16 });
+  check('I3 dial 16, a caller that states 16 (a picture): it uploads at 16', all16.at.join() === '16' && all16.now === 16, all16);
   const one = await image('16', { srgb: true, anisotropy: 1 });
-  check('C1b dial 16, the caller states 1: it uploads at 1', one.at.join() === '1' && one.now === 1, one); }
-{ // one bytes object at two stated levels is two textures (one shared texture cannot be both)
-  bootAt('16'); stub.gpu.maxAnisotropy = 16;
+  check('C1b dial 16, the caller states 1: it uploads at 1', one.at.join() === '1' && one.now === 1, one);
+  const low = await image('2', { srgb: true, anisotropy: 16 });
+  check('C2 dial 2, the caller states 16: it uploads at 2 (the dial is a ceiling)', low.at.join() === '2' && low.now === 2, low); }
+{ // the cache keys on the level that uploads: requests that resolve alike share one texture, others cannot
+  bootAt('4'); stub.gpu.maxAnisotropy = 16;
   const bytes = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0xc1, n++ & 255]);
   const L = (globalThis as any).loadImageTexture;
-  const t1 = await L(bytes, { srgb: true, anisotropy: 1 }), t4 = await L(bytes, { srgb: true, anisotropy: 4 });
-  const again = await L(bytes, { srgb: true, anisotropy: 1 }), dial = await L(bytes, { srgb: true });
-  check('C5 the cache keys on a stated level: 1 and 4 are two textures at 1 and 4, 1 again is the first, the dial\'s is its own at 16',
-    t1 !== t4 && again === t1 && dial !== t1 && dial !== t4 && t1.anisotropy === 1 && t4.anisotropy === 4 && dial.anisotropy === 16,
-    { same14: t1 === t4, again: again === t1, levels: [t1.anisotropy, t4.anisotropy, dial.anisotropy] }); }
+  const none = await L(bytes, { srgb: true }), t1 = await L(bytes, { srgb: true, anisotropy: 1 });
+  const t4 = await L(bytes, { srgb: true, anisotropy: 4 }), t16 = await L(bytes, { srgb: true, anisotropy: 16 });
+  check('C5 dial 4: unstated and a stated 1 are one texture at 1; a stated 4 and 16 are one texture at 4; the two differ',
+    none === t1 && t4 === t16 && t1 !== t4 && t1.anisotropy === 1 && t4.anisotropy === 4,
+    { none1: none === t1, same416: t4 === t16, levels: [none.anisotropy, t1.anisotropy, t4.anisotropy, t16.anisotropy] }); }
 
 // the REAL vegetation.js createFlora, its atlases read through a Deno.readFile shim and loaded through the real door
-console.log('VEGETATION — the grass atlases upload at vegetation\'s own level (4; the fast-shade albedo 1), never the dial');
+console.log('VEGETATION — the grass atlases state their own level (4; the fast-shade albedo 1), under the dial');
 const VEG: any = await (async () => {
   const W: any = await import('../../client/node_modules/three/build/three.webgpu.js');
   const TSL: any = await import('../../client/node_modules/three/build/three.tsl.js');
@@ -160,9 +164,9 @@ async function flora(fastShade: boolean, pref = '16') {
 }
 const at = (r: any, name: string, v: number) => r.out[name]?.at.length === 1 && r.out[name].at[0] === v && r.out[name].now === v;
 { const r = await flora(false);
-  check('V1 dial 16, full shade: all four atlases upload at 4 and still say 4 after the build', ['albedo', 'normal', 'roughness', 'translucency'].every((k) => at(r, k, 4)), r);
-  const f = await flora(true);
-  check('V2 dial 16, fast shade: the albedo uploads at 1 and still says 1; the other three at 4', at(f, 'albedo', 1) && ['normal', 'roughness', 'translucency'].every((k) => at(f, k, 4)), f); }
+  check('V1 dial 16, full shade: the build completes, and all four atlases upload at 4 and still say 4 after it', !r.error && ['albedo', 'normal', 'roughness', 'translucency'].every((k) => at(r, k, 4)), r);
+  const f = await flora(true, '2');
+  check('V2 dial 2, fast shade: the build completes, the albedo uploads at 1 and still says 1, the other three at the dial\'s 2', !f.error && at(f, 'albedo', 1) && ['normal', 'roughness', 'translucency'].every((k) => at(f, k, 2)), f); }
 
 // KTX2Loader's parse needs a transcoder worker bun has not: the row answers it with a CompressedTexture
 console.log('KTX2 — a compressed image takes its level before the upload too');
@@ -174,11 +178,11 @@ console.log('KTX2 — a compressed image takes its level before the upload too')
   const from = stub.uploads.length;
   const magic = [0xab, 0x4b, 0x54, 0x58, 0x20, 0x32, 0x30, 0xbb, 0x0d, 0x0a, 0x1a, 0x0a];
   let err = '', t1: any = null, td: any = null;
-  try { t1 = await (globalThis as any).loadImageTexture(new Uint8Array([...magic, 1]), { anisotropy: 1 }); td = await (globalThis as any).loadImageTexture(new Uint8Array([...magic, 2]), {}); } catch (e: any) { err = String(e?.stack ?? e).slice(0, 300); }
+  try { t1 = await (globalThis as any).loadImageTexture(new Uint8Array([...magic, 1]), { anisotropy: 16 }); td = await (globalThis as any).loadImageTexture(new Uint8Array([...magic, 2]), {}); } catch (e: any) { err = String(e?.stack ?? e).slice(0, 300); }
   for (let i = 0; i < 4; i++) await Promise.resolve();
   K.KTX2Loader.prototype.parse = real;
   const up = stub.uploads.slice(from);
-  check('K1 the KTX2 branch: a stated 1 uploads at 1, an unstated one at the dial\'s 16', parsed === 2 && up.find((u: any) => u.tex === t1)?.anisotropy === 1 && up.find((u: any) => u.tex === td)?.anisotropy === 16, { parsed, err, up: up.map((u: any) => u.anisotropy) }); }
+  check('K1 the KTX2 branch, dial 16: a stated 16 uploads at 16, an unstated one at 1', parsed === 2 && up.find((u: any) => u.tex === t1)?.anisotropy === 16 && up.find((u: any) => u.tex === td)?.anisotropy === 1, { parsed, err, up: up.map((u: any) => u.anisotropy) }); }
 
 console.log('PREF — setAnisotropy, storage that throws, and the level read once at boot');
 { bootAt(null);
@@ -192,10 +196,11 @@ console.log('PREF — setAnisotropy, storage that throws, and the level read onc
   (globalThis as any).localStorage = realLS;
   check('M3 storage that throws (site data blocked): 4 stored and booted, and saving does not throw', !threw && got === 4 && booted === 4, { threw, got, booted }); }
 { bootAt('8');
-  const before = await load(undefined), img = await image(undefined);
+  const pic = { srgb: true, anisotropy: 16 };
+  const before = await load(undefined), img = await image(undefined, pic);
   M.setAnisotropy(16);
-  const after = await load(undefined), img2 = await image(undefined);
-  check('R1 booted at 8, the dial set to 16 mid-session: a new model and a new image still upload at 8, and 16 is what is stored',
+  const after = await load(undefined), img2 = await image(undefined, pic);
+  check('R1 booted at 8, the dial set to 16 mid-session: a new model and a new picture still upload at 8, and 16 is what is stored',
     all(before, 8) && all(after, 8) && img.at.join() === '8' && img2.at.join() === '8' && M.storedAnisotropy() === 16,
     { before: before.levels, after: after.levels, img: img.at, img2: img2.at, stored: M.storedAnisotropy() }); }
 
