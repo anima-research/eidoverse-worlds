@@ -1,7 +1,7 @@
 # /etc/eidoverse for the units in deploy/ (tmpfiles.d(5)): a file that is missing is made, a mode or owner changed by hand
 # is put back, and contents are kept. deploy-vps.sh installs it as /usr/local/lib/tmpfiles.d/eidoverse.conf and applies it
-# on every deploy, and systemd applies it again at boot; by hand: docs/operator/RUNNING-A-SERVER.md, "The units". To
-# change a line, put an /etc/tmpfiles.d/eidoverse.conf of your own, which replaces this file.
+# on every deploy, and systemd applies it again at boot; by hand: docs/operator/RUNNING-A-SERVER.md, "The units". A change
+# goes here, not in an /etc/tmpfiles.d/eidoverse.conf: that would replace this whole file, and miss what is added later.
 #
 # The units' group may pass through the directory to the agents' tokens; nobody else may list it.
 d /etc/eidoverse                     0750 root eidoverse -

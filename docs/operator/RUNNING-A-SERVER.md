@@ -106,9 +106,7 @@ package has it, and the state in `/var/lib/<name>`, as Gitea, Jellyfin and Vault
 Two files declare the user and `/etc/eidoverse`, as Debian and Fedora packages do. `deploy/eidoverse.sysusers` makes the
 user. `deploy/eidoverse.tmpfiles` makes each file in `/etc/eidoverse` that is missing: an empty one, or `{}` for the
 tokens. It also sets back a mode or owner that someone changed, and keeps what the files hold. `deploy-vps.sh` installs
-both in `/usr/local/lib` and applies them on every deploy, and systemd applies the tmpfiles lines again at boot. To
-change a line, copy the file to `/etc/tmpfiles.d/eidoverse.conf` and change it there: that copy replaces the installed
-file as a whole.
+both in `/usr/local/lib` and applies them on every deploy, and systemd applies the tmpfiles lines again at boot.
 
 The units run as `eidoverse`, a system user with no login and no home, with the system read-only but their state
 directory, no `/home`, no capabilities and a syscall filter (`systemd-analyze security`: 1.1, from 9.0). Outbound network
@@ -258,7 +256,7 @@ the paths the templates set (the list in [The units](#the-units)) is carried: en
 the templates set with a value of the box's own, a `PORT=9000` say, is carried like the rest; in the env file it wins
 over the template's. Drop-ins stay as they are, and the changes the first look found are made now.
 `grep -h '^Environment' ~/before-opt/*.service` lists the inline settings alone. The old unit showed its `JOIN_TOKEN`
-to every user on the box (`systemctl show`). So give it a new value now, and give the door's `WORLD_TOKEN` the same one.
+to every user on the box (`systemctl show`). So give it a new value now. The door and the chat bridge each have a `WORLD_TOKEN`: give both the new value.
 
 ```sh
 # 5. the new units, then the usual deploy, and the bridge it leaves stopped (the chown again: state moved by hand)

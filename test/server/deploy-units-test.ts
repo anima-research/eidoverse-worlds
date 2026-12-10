@@ -19,7 +19,7 @@ const tmpfiles = new Map(lines(read("eidoverse.tmpfiles")).map((l) => { const [t
 // (the unit reads those itself, as its user)
 const secrets = new Set<string>(), shared = new Set<string>(), users = new Set<string>();
 for (const u of units) for (const l of lines(read(u))) {
-  const [key, value = ""] = l.split(/=(.*)/s);
+  const [rawKey, rawValue = ""] = l.split(/=(.*)/s), key = rawKey.trim(), value = rawValue.trim();   // systemd allows "Key = value"
   if (key === "EnvironmentFile") secrets.add(value.replace(/^-/, ""));
   if (key === "Environment") for (const kv of value.split(/\s+/)) { const v = kv.split(/=(.*)/s)[1] ?? ""; if (v.startsWith("/etc/eidoverse/")) shared.add(v); }
   if (key === "User" || key === "Group") users.add(value);
@@ -30,7 +30,7 @@ check("D2 /etc/eidoverse is a tmpfiles directory, root's, group eidoverse, 0750:
   dir?.type === "d" && dir.mode === "0750" && dir.user === "root" && dir.group === "eidoverse", dir);
 const wrong = (want: object) => (p: string) => { const t = tmpfiles.get(p); return JSON.stringify(t && { type: t.type, mode: t.mode, user: t.user, group: t.group }) !== JSON.stringify(want) ? `${p}: ${JSON.stringify(t ?? "no line")}` : null; };
 const badSecrets = [...secrets].map(wrong({ type: "f", mode: "0600", user: "root", group: "root" })).filter(Boolean);
-check("D3 every env file a unit names (required or \"-\") is made by a tmpfiles f line, root's, 0600, so no install step can leave it absent or world-readable (deploy-vps.sh applies the lines before the reset, so a unit never meets a missing one)",
+check("D3 every env file a unit names (required or \"-\") is made by a tmpfiles f line, root's, 0600, so no install step can leave it absent or world-readable (deploy-vps.sh applies them before the reset)",
   badSecrets.length === 0, badSecrets);
 const badShared = [...shared].map(wrong({ type: "f", mode: "0640", user: "root", group: "eidoverse" })).filter(Boolean);
 check("D4 every /etc/eidoverse file a unit reads itself (the agents' tokens) is made by a tmpfiles f line, root's, group eidoverse, 0640",
