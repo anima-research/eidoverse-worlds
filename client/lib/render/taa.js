@@ -115,7 +115,8 @@ export function makeTaa(renderer, color, vel, reactive) {
     jitter(cam, w, h) {
       if (size.x !== w || size.y !== h) fresh = true;   // a new size: resolve() resizes, and this frame is drawn unjittered as a reset
       // the reactive mask's other gate: the camera's screen motion since last frame, in pixels (rotation × focal length, plus
-      // translation over a nominal depth), through the sprite's own curve; an eased stop fades it out (TR4). This frame's matrix
+      // translation over a nominal depth), through the sprite's own curve; an eased stop fades it out (TR4). This frame's matrix.
+      // The translation term assumes a perspective camera: for an orthographic one focal is px per metre, so it should divide by 1, not CAMERA_DEPTH
       cam.updateMatrixWorld();
       _q.setFromRotationMatrix(cam.matrixWorld); camPos.setFromMatrixPosition(cam.matrixWorld);
       const focal = h / 2 * cam.projectionMatrix.elements[5], px =   // px per unit of tan: right under zoom; for an orthographic camera, px per metre
@@ -131,8 +132,8 @@ export function makeTaa(renderer, color, vel, reactive) {
       cam.projectionMatrixInverse.copy(cam.projectionMatrix).invert(); jittered = true;
     },
     unjitter(cam) { if (!jittered) return; cam.projectionMatrix.copy(saved); cam.projectionMatrixInverse.copy(savedInv); jittered = false; },
-    /** The next draw shows only itself (a still, a new world, an XR session's end: post.js). */
-    reset() { fresh = true; },
+    /** The next draw shows only itself (a still, a new world, and every frame an XR session presents: post.js). */
+    reset() { fresh = true; index = 0; },   // and the jitter starts its sequence again: what follows a reset draws the same
     /** A still's draw k (0 … TAA_SAMPLES − 1; the first unjittered) averaged in through the accumulate material; null ends it. */
     still(k) { if (k === 0) fresh = true; stillK = k; },
     dispose() { [...rt, prevVel].forEach((t) => t.dispose()); material.dispose(); accumulate.dispose(); },

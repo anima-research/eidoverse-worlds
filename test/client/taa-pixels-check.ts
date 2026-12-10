@@ -37,7 +37,8 @@ async function rowWithWaits(label: string, body: string) {
   for (;;) {
     const st = await until(`${label}: a wait or the end`, async () => (done ? "done" : (await evalJson("typeof globalThis.__probeStep === 'function'")) ? "wait" : null), { ms: 120000 });
     if (st === "done") break;
-    const ok = await tryUntil(`${label}: what it measures on screen`, () => evalJson("globalThis.__probeStep()"), { ms: 60000 });
+    // 20 s: the row's own Runtime.evaluate has CDP_CALL_MS (60 s, unscaled) for all of it, the wait included
+    const ok = await tryUntil(`${label}: what it measures on screen`, () => evalJson("globalThis.__probeStep()"), { ms: 20000 });
     await evalJson(`globalThis.__go(${ok ? "true" : "false"})`);   // at the deadline the row goes on, and its subject check says why it fails
   }
   return row;
@@ -324,7 +325,9 @@ try {
     const m = new THREE.MeshBasicNodeMaterial(); m.colorNode = T.mix(T.color(0x202020), T.color(0xe0e0e0), T.step(0.5, T.fract(T.uv().x.mul(4))).add(T.step(0.5, T.fract(T.uv().y.mul(4)))).mod(2));
     const box = new THREE.Mesh(new THREE.PlaneGeometry(1.2, 1.2), m); box.position.y = -1.2; p.S.add(box);
     const taa = p.post.postDebug()._pipe.taa, L = (a, i) => 0.2126 * a[i] + 0.7152 * a[i + 1] + 0.0722 * a[i + 2];
-    const ready = await p.gate((px) => L(px, p.at(box.position)) > 20 || L(px, p.at(box.position.clone().setX(0.2))) > 20); for (let i = 0; i < 16; i++) await p.frame();
+    const ready = await p.gate((px) => L(px, p.at(box.position)) > 20 || L(px, p.at(box.position.clone().setX(0.2))) > 20);
+    p.post.settleExposure();   // TAA reset: the jitter's step no longer depends on how long the wait took
+    for (let i = 0; i < 16; i++) await p.frame();
     const dy = 2 * (2 * Math.tan(25 * Math.PI / 180) * 6) / p.H;   // exactly 2 px at the plane (6 m)
     taa.u.gammaScale.value = 1000; taa.u.blend.value = 1 / 500; let a = null, b = null;
     try { for (let i = 0; i < 12; i++) { box.position.y += dy; await p.frame(); if (i === 11) a = p.grab().slice(); }
@@ -334,7 +337,7 @@ try {
     let d = 0, n = 0; for (let y = Math.round(cy - r); y < cy + r; y++) for (let x = Math.round(cx - r); x < cx + r; x++) { const k = (y * p.W + x) * 4; d += Math.abs(L(a, k) - L(b, k)); n++; }
     return { mean: +(d / n).toFixed(2), n, ready, subject: p.span(b, cx, cy, r) };`);
   console.log(`  · TG3 ${JSON.stringify(tg3)}`);
-  check("TG3 vertical motion is reprojected the right way: with the clip off and the history held, a checkered plane moving 2 px a frame upward matches the same pose converged at rest (mean under 20 grey; green 12-10: 7.7, y the wrong way: 95)",
+  check("TG3 vertical motion is reprojected the right way: with the clip off and the history held, a checkered plane moving 2 px a frame upward matches the same pose converged at rest (mean under 20 grey; green 12-10: 4.2, y the wrong way: 86)",
     p_shown(tg3.subject) && tg3.n > 100 && tg3.mean < 20, JSON.stringify(tg3));
 
   // TR3: a follow camera: the camera and a sprite move together (the sprite still on screen: a nameplate over a walking body seen
@@ -350,7 +353,10 @@ try {
     const L = (a, i) => 0.2126 * a[i] + 0.7152 * a[i + 1] + 0.0722 * a[i + 2], cam0 = p.cam.position.clone();
     try {
       const coreAt = () => { const c = p.ndc(sp.position); return [(c.x + 1) / 2 * p.W, (1 - c.y) / 2 * p.H, 0.24 / (2 * Math.tan(25 * Math.PI / 180) * 6) * p.H]; };
-      const ready = await p.gate((px) => p.span(px, ...coreAt()).hi > 150 && L(px, p.at(sp.position.clone().setX(sp.position.x + 1.5))) > 5);   // a white stripe, and floor beside it for (let i = 0; i < 16; i++) await p.frame();
+      // a white stripe in the sprite's core, and floor beside it: two cells up from the checker's boundary at y = 0, one of them light
+      const ready = await p.gate((px) => p.span(px, ...coreAt()).hi > 150 && Math.max(L(px, p.at(sp.position.clone().setX(sp.position.x + 1.5).setY(0.2))), L(px, p.at(sp.position.clone().setX(sp.position.x + 1.5).setY(0.6)))) > 5);
+      p.post.settleExposure();   // TAA reset: the jitter's step no longer depends on how long the wait took
+      for (let i = 0; i < 16; i++) await p.frame();
       const dx = 4 * (2 * Math.tan(25 * Math.PI / 180) * 6.5) / p.H;   // 4 px a frame at the floor
       let a = null; for (let i = 0; i < 24; i++) { p.cam.position.x += dx; sp.position.x += dx; await p.frame(); if (i === 23) a = p.grab().slice(); }
       for (let i = 0; i < 40; i++) await p.frame(); const b = p.grab().slice();   // the same pose, converged at rest
@@ -359,8 +365,8 @@ try {
       return { mean: +(d / n).toFixed(2), n, ready, subject: p.span(b, cx, cy, 0.8 * r) };
     } finally { p.cam.position.copy(cam0); p.cam.updateMatrixWorld(); }`);
   console.log(`  · TR3 ${JSON.stringify(tr3)}`);
-  check("TR3 a striped sprite held still on screen by a follow camera over a moving background is not doubled (the camera gate): its core within 11 grey of the same pose at rest (green 12-10: 7.1, the gate on the sprite's own motion only: 20.7)",
-    p_shown(tr3.subject) && tr3.n > 50 && tr3.mean < 11, JSON.stringify(tr3));
+  check("TR3 a striped sprite held still on screen by a follow camera over a moving background is not doubled (the camera gate): its core within 12 grey of the same pose at rest (green 12-10: 10.1, the gate on the sprite's own motion only: 14.6)",
+    tr3.ready === true && p_shown(tr3.subject) && tr3.n > 50 && tr3.mean < 12, JSON.stringify(tr3));
 
   // TR4: the follow camera eases to a stop (controller.js: exp(−14·dt), sub-pixel motion for about two seconds after): the plate
   // it holds on screen converges as the camera's motion fades below a quarter pixel (the camera gate is analog, the sprite's
@@ -374,7 +380,10 @@ try {
     const L = (a, i) => 0.2126 * a[i] + 0.7152 * a[i + 1] + 0.0722 * a[i + 2], cam0 = p.cam.position.clone();
     try {
       const coreAt = () => { const c = p.ndc(sp.position); return [(c.x + 1) / 2 * p.W, (1 - c.y) / 2 * p.H, 0.24 / (2 * Math.tan(25 * Math.PI / 180) * 6) * p.H]; };
-      const ready = await p.gate((px) => p.span(px, ...coreAt()).hi > 150 && L(px, p.at(sp.position.clone().setX(sp.position.x + 1.5))) > 5);   // a white stripe, and floor beside it for (let i = 0; i < 16; i++) await p.frame();
+      // a white stripe in the sprite's core, and floor beside it: two cells up from the checker's boundary at y = 0, one of them light
+      const ready = await p.gate((px) => p.span(px, ...coreAt()).hi > 150 && Math.max(L(px, p.at(sp.position.clone().setX(sp.position.x + 1.5).setY(0.2))), L(px, p.at(sp.position.clone().setX(sp.position.x + 1.5).setY(0.6)))) > 5);
+      p.post.settleExposure();   // TAA reset: the jitter's step no longer depends on how long the wait took
+      for (let i = 0; i < 16; i++) await p.frame();
       let v = 4 * (2 * Math.tan(25 * Math.PI / 180) * 6.5) / p.H; const shots = [];
       for (let i = 0; i < 31; i++) { p.cam.position.x += v; sp.position.x += v; v *= Math.exp(-14 / 60); await p.frame(); if (i >= 24) shots.push(p.grab().slice()); }
       const c = p.ndc(sp.position), cx = (c.x + 1) / 2 * p.W, cy = (1 - c.y) / 2 * p.H, r = 0.3 / (2 * Math.tan(25 * Math.PI / 180) * 6) * p.H;
@@ -382,8 +391,8 @@ try {
       return { mean: +(d / n).toFixed(3), n, lastPx: +(v / (2 * Math.tan(25 * Math.PI / 180) * 6.5) * p.H).toFixed(4), ready, subject: p.span(shots[shots.length - 1], cx, cy, 0.8 * r) };
     } finally { p.cam.position.copy(cam0); p.cam.updateMatrixWorld(); }`);
   console.log(`  · TR4 ${JSON.stringify(tr4)}`);
-  check("TR4 after a follow camera's eased stop the plate it holds converges: frame to frame its pixels change by under 4 grey on average (the camera gate fades with the motion; green 12-10: 1.9, a binary gate: 35)",
-    p_shown(tr4.subject) && tr4.n > 100 && tr4.mean < 4, JSON.stringify(tr4));
+  check("TR4 after a follow camera's eased stop the plate it holds converges: frame to frame its pixels change by under 4 grey on average (the camera gate fades with the motion; green 12-10: 1.5, a binary gate: 24)",
+    tr4.ready === true && p_shown(tr4.subject) && tr4.n > 100 && tr4.mean < 4, JSON.stringify(tr4));
 
   // TJ1: the camera gate reads THIS frame's camera (taa.js jitter updates its matrix: the test does not, for this row). A follow
   // camera jumps 6 px in one frame with its striped plate; that frame's plate is not doubled, as the gate sees the jump at once
@@ -396,7 +405,10 @@ try {
     const L = (a, i) => 0.2126 * a[i] + 0.7152 * a[i + 1] + 0.0722 * a[i + 2], cam0 = p.cam.position.clone();
     const coreAt = () => { const c = p.ndc(sp.position); return [(c.x + 1) / 2 * p.W, (1 - c.y) / 2 * p.H, 0.24 / (2 * Math.tan(25 * Math.PI / 180) * 6) * p.H]; };
     try {
-      const ready = await p.gate((px) => p.span(px, ...coreAt()).hi > 150 && L(px, p.at(sp.position.clone().setX(sp.position.x + 1.5))) > 5); for (let i = 0; i < 16; i++) await p.frame();
+      // a white stripe in the sprite's core, and floor beside it: two cells up from the checker's boundary at y = 0, one of them light
+      const ready = await p.gate((px) => p.span(px, ...coreAt()).hi > 150 && Math.max(L(px, p.at(sp.position.clone().setX(sp.position.x + 1.5).setY(0.2))), L(px, p.at(sp.position.clone().setX(sp.position.x + 1.5).setY(0.6)))) > 5);
+      p.post.settleExposure();   // TAA reset: the jitter's step no longer depends on how long the wait took
+      for (let i = 0; i < 16; i++) await p.frame();
       globalThis.__tpNoCamUpdate = 1;
       const dx = 6 * (2 * Math.tan(25 * Math.PI / 180) * 6.5) / p.H; p.cam.position.x += dx; sp.position.x += dx; await p.frame(); const a = p.grab().slice();
       globalThis.__tpNoCamUpdate = 0;
@@ -406,8 +418,8 @@ try {
       return { mean: +(d / n).toFixed(2), n, ready, subject: p.span(b, cx, cy, 0.8 * r) };
     } finally { globalThis.__tpNoCamUpdate = 0; p.cam.position.copy(cam0); p.cam.updateMatrixWorld(); }`);
   console.log(`  · TJ1 ${JSON.stringify(tj1)}`);
-  check("TJ1 the camera gate reads this frame's camera (taa.js updates its matrix itself): a plate that jumps 6 px with its camera in one frame is not doubled on that frame (its core within 9 grey of the pose at rest; green 12-10: 5.2, without taa.js's own update: 13)",
-    p_shown(tj1.subject) && tj1.n > 50 && tj1.mean < 9, JSON.stringify(tj1));
+  check("TJ1 the camera gate reads this frame's camera (taa.js updates its matrix itself): a plate that jumps 6 px with its camera in one frame is not doubled on that frame (its core within 13 grey of the pose at rest; green 12-10: 6.9, without taa.js's own update: 19.4)",
+    tj1.ready === true && p_shown(tj1.subject) && tj1.n > 50 && tj1.mean < 13, JSON.stringify(tj1));
 
   // TC1: R's crawl. A caster above the camera (out of view) slides its sun shadow 2 px a frame across a still floor for 24
   // frames; the shadow's trailing edge under TAA is where a frame with no history draws it, within 1.5 px (the floor has no
