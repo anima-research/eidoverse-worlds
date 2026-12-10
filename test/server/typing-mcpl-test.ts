@@ -252,6 +252,9 @@ try {
 } catch (e) {
   check("the run reached its end", false, `${(e as Error).message}\n${(e as Error).stack}`);
 } finally {
+  // wait for both to go (SIGKILL after 2 s): exiting at once left one dying child for the gate to find
   world.kill(); mcpl.kill();
+  if (!(await came(() => world.exitCode !== null && mcpl.exitCode !== null, { ms: 2000 }))) { world.kill(9); mcpl.kill(9); }
+  await Promise.all([world.exited, mcpl.exited]);
 }
 S.done();
