@@ -281,7 +281,8 @@ if (import.meta.main) {
     check(`H${i++} role-words: a .json, a .yml and a .github/ file saying WORLD_ADMIN are found by the tree scan (a binary kind is not)`, JSON.stringify([...hits].sort()) === '[".github/d.yml:1","a.json:1","b.yml:1"]', hits); }
   // every lab is on LABS.md's list (a lab is a manual check someone has to know to run; CONTRIBUTING.md promises the listing)
   // the list's reader, in a scratch repo: a tracked unlisted lab is found, at any depth; whole names (`sky.t` is not listed
-  // by `sky.ts`); a name with a `+` is matched as written; an untracked __pycache__ and a dangling link are no lab (#453 1, 16, 17)
+  // by `sky.ts`); a name with a `+` is matched as written; a tracked dangling link is read like any file (listed here,
+  // so not named), and nothing untracked (a __pycache__, an editor's dotfile) is a lab (#453 1, 16, 17)
   { const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "hyg-labs-")); const g = (...a: string[]) => Bun.spawnSync(["git", ...a], { cwd: tmp, env: gitAt() });
     g("init", "-q"); fs.mkdirSync(path.join(tmp, "test/labs/deep/__pycache__"), { recursive: true });
     for (const f of ["a+b.py", "sky.t", "listed.ts", "deep/sub.lab.mjs", "deep/__pycache__/x.pyc", ".x.swp"]) fs.writeFileSync(path.join(tmp, "test/labs", f), "");

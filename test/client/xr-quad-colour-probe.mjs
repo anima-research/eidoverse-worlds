@@ -85,9 +85,7 @@ try {
   // dimFloor), the state made through the UI's own path (the PTT checkbox). On the desktop the dimming IS the row's CSS
   // opacity, which Chrome composites (the fixture rows below compare Chrome's compositing with the quad's pixel for
   // pixel). In VR it is measured as the row's mean contrast against its own background, dimmed ÷ live: blending is
-  // linear in sRGB, so that ratio IS the effective alpha. (Until 12-06 the desktop side was a screenshot of the row; it
-  // read a dark, empty patch, ground rgb(18,20,20) and contrast 0.4–0.6 where the quad's live row reads 13, so its
-  // "alpha" was noise: 0.62, 0.78, 1.45, 10.4 over four runs. That is where the old note's 157.8-vs-116.9 came from.)
+  // linear in sRGB, so that ratio IS the effective alpha.
   const CONTRAST = `(d) => { const h = new Map(); for (let i = 0; i < d.length; i += 4) { const k = (d[i] << 16) | (d[i + 1] << 8) | d[i + 2]; h.set(k, (h.get(k) ?? 0) + 1); }
     let mk = 0, mn = -1; for (const [k, n] of h) if (n > mn) { mk = k; mn = n; } const bg = [mk >> 16, (mk >> 8) & 255, mk & 255];
     let sum = 0; for (let i = 0; i < d.length; i += 4) sum += Math.max(Math.abs(d[i] - bg[0]), Math.abs(d[i + 1] - bg[1]), Math.abs(d[i + 2] - bg[2]));

@@ -23,14 +23,7 @@
 //    the session layer is created with; the row offers the four choices in order. One factor, one session (it is read
 //    once at entry); XR_RES_SCALES itself is xrpixelratio-test's row.
 // Every wait is on the page's own state (byFrame: a condition, polled once a frame, with a cap).
-// Mutations, each seen red (12-06): in core.js, `globalThis.__xrNullFb = null` (R2, R4-R7); in xr.js ringIconTexture,
-// skip the s.svg branch (G1); makeRadial's label renderOrder 999 (G3), its label 5 cm low (G4); in ui-dock.js dockPins,
-// no icon for debug (G1, G2); in dropdown.js, no in-quad host (D3; and xr-pointer's settings row), the list placed below
-// the frame (D3), an option that never sets the value (xr-pointer's settings row), closePop that leaves the list (D5);
-// in domquad.js fire, a second click (D6, P4, P5, P7); domQuadsDrag never scrolls (P2, P8); DRAG_PX 0 (P4, P5); domQuadsRelease without its `dragging` and moved-content
-// guards (P3: either alone still holds it; also P4, P5, P9), without `cancel` (P5), without the hidden-quad guard (P6),
-// without the moved-content guard (P9); NEEDS_PRESS taking checkboxes (P7-P9); alphaTest 0 for an opaque quad (P10); in
-// xr.js, setFramebufferScaleFactor(1) (X3); in vrpanel.js, 85 and 70 swapped (X1).
+// The mutant each row was seen red on: this file's commit messages (git log -- test/client/xr-session-probe.mjs).
 import { launchBrowser, ownedWorld, checker, iwerInit, visorShown, enterVR, noWebGL2 } from '../harness/probe-harness.mjs';
 const { check, na, done } = checker();
 const FRAMES = 20;   // session frames the render rows need at the least (the old throw came ~0.5 s in)

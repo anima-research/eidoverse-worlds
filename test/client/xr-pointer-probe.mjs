@@ -17,20 +17,7 @@
 // or H.until a condition (a held control, a click, the list open). A frame wait REJECTS when the frames stop (none for
 // 20 s; the harness's drawn() fails a stopped loop too): no row is read off frames that never ran. The section lines
 // print the clock.
-// Mutations, each seen red (12-06, 12-07): in xrpointer.js pointerVisible, ignore 'never' (never's click row); contextual
-// ignores the grip (the contextual row); in xr.js's hand loop, grip or trigger shows the beam in any mode (never's click
-// row, its grip and trigger reads); in vrpanel.js, rename the pointer visibility select (the settings row), the dot row
-// never appended (the dot row); in
-// dropdown.js, no in-quad host, an option that never sets the value (the settings row: was xr-session's D2, D4); the
-// app's frame count frozen, as on a stalled host (the frame waits reject: the probe-ran row); a grip over a control
-// grabs the panel, with BOTH guards gone (xr.js tryGrab and domquad.js domQuadsGrab; either alone still holds: the grab
-// rows a, b (b: the full matrix only)); in xr.js, grab on a held grip (no !gripWas: c), never grab (xrPanelsGrab → null: d), no release on letting
-// go (f), a trigger press while holding with both guards gone (the press's !holding and the release's cancel: e); rows C:
-// xr.js never picks a plate (C1, all after), the laser's target ignores the plate (C2); in platecard.js, skip
-// prepareQuadMaterial (C3), no pill half-width in the offset (C4), no lookAt (C5), scale × 1.2 (C6), 'mic muted' (C8),
-// a hover kept when the laser leaves, which takes BOTH aimPlate keeping its aim on null and updatePlatesXR no longer
-// clearing xrAim each frame (platecard.js :95; either alone still closes it: C10); in index.html, #platecard[data-xr] opacity .3 (C7), the mention
-// button shown in VR (C9).
+// The mutant each row was seen red on: this file's commit messages (git log -- test/client/xr-pointer-probe.mjs).
 import { launchBrowser, ownedWorld, checker, iwerInit, noWebGL2, visorShown, enterVR } from '../harness/probe-harness.mjs';
 import { pause } from '../gate/wait.ts';
 import { helloOf } from '../../shared/protocol/hello.js';
@@ -43,10 +30,7 @@ const world = await ownedWorld({ worlds: [WORLD], env: { SKIP_OPT_SWEEP: '1' } }
 let browser = null;
 const peers = [];
 const errs = [], conErrs = [];
-// One cap for every evaluate: a backstop for a page that stops answering, since the frame waits inside reject on their
-// own (H.frames, H.until). 120 s: at load ~102 (a 16-shard gate beside other Chromes) an evaluate before the first row
-// outran 60 s (12-06). By the cold read's clock the long one there is the helper install, its five imports one after
-// another (14 s and 29 frames at load 14), not calibration; they load together now.
+// one cap for every evaluate, a backstop for a page that stops answering (the frame waits reject on their own); 120 s for a loaded gate
 const ev = (pg, fn, arg, ms = 120000) => Promise.race([pg.evaluate(fn, arg),
   new Promise((_, rej) => setTimeout(() => rej(new Error(`evaluate timed out after ${ms} ms`)), ms))]);
 function peer(id, pose) {
