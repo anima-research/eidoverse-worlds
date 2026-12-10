@@ -1175,6 +1175,9 @@ console.log('\nwings: per-avatar fold (shared/wingfold.js):');
   // fall back, never partial
   const part = wingStand(); withFold(part.nodes, 'userData', (n) => n.startsWith('L_')); refind(part);
   check('data on only the left wing: the shared fold for both', part.self.wings.foldSource === 'legacy');
+  settle(part, true);
+  check('...and the left wing (which has data) lands on the SHARED target, not its own',
+    offRest(part, 'L_Wing_Upper', SHARED_L_UPPER) < 1e-3 && offRest(part, 'L_Wing_Upper', custom.L_Wing_Upper) > 0.1);
   const bad = wingStand(); withFold(bad.nodes, 'userData', undefined, (e) => { e.version = 2; }); refind(bad);
   check('unknown schema version: the shared fold', bad.self.wings.foldSource === 'legacy');
   const nan = wingStand(); withFold(nan.nodes, 'userData', undefined, (e) => { e.q[0] = NaN; }); refind(nan);
@@ -1185,6 +1188,7 @@ console.log('\nwings: per-avatar fold (shared/wingfold.js):');
   // the hook reaches only wing nodes
   const chest = wingStand();
   chest.nodes.upperChest.userData[KEY] = { version: 1, space: 'bone-local-delta', q: [0, 0, 1, 0] };
+  refind(chest);   // the chest carries data when the wings are found
   const before = chest.nodes.upperChest.quaternion.clone();
   settle(chest, true);
   check('fold data on a non-wing node is never read or applied', chest.self.wings.foldSource === 'legacy'
@@ -1195,6 +1199,38 @@ console.log('\nwings: per-avatar fold (shared/wingfold.js):');
   for (const n of NAMES) delete rm.nodes[n].userData[KEY];
   refind(rm);
   check('data removed: back to the shared fold', rm.self.wings.foldSource === 'legacy');
+
+  // rests that are real rotations: the target is OUR rest * q (not read back from the implementation), so a
+  // reversed composition (q * rest) fails
+  const rot = wingStand();
+  const ourRest: Record<string, THREE.Quaternion> = {};
+  NAMES.forEach((n, i) => { ourRest[n] = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0.5, 0.2 * i).normalize(), 0.5 + 0.07 * i); rot.nodes[n].quaternion.copy(ourRest[n]); });
+  withFold(rot.nodes); refind(rot); settle(rot, true);
+  const rotOff = Math.max(...NAMES.map((n) => rot.nodes[n].quaternion.angleTo(ourRest[n].clone().multiply(new THREE.Quaternion(...custom[n])))));
+  check('rotated rests: every bone lands on its rest * q', rotOff < 1e-3, `${rotOff.toFixed(5)} rad`);
+
+  // fold data on userData itself while userData.gltfExtras holds unrelated custom properties
+  const both = wingStand();
+  withFold(both.nodes);
+  for (const n of NAMES) both.nodes[n].userData.gltfExtras = { limit_min_x: 1 };
+  refind(both);
+  check('fold data on userData is read even when gltfExtras holds something else', both.self.wings.foldSource === 'custom');
+
+  // a near-half-turn fold with the idle sweep running: the fold must not change branch mid-way (no frame-to-frame jump)
+  const half = wingStand();
+  const h = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), 170 * Math.PI / 180);
+  for (const n of NAMES) half.nodes[n].userData[KEY] = { version: 1, space: 'bone-local-delta', q: [h.x, h.y, h.z, h.w] };
+  refind(half);
+  for (let i = 0; i < 300; i++) half.self.tick();
+  half.self.wingsFolded = true;
+  let jump = 0;
+  for (let i = 0; i < 360; i++) {
+    const before = NAMES.map((n) => half.nodes[n].quaternion.clone());
+    half.self.tick();
+    NAMES.forEach((n, k) => { jump = Math.max(jump, half.nodes[n].quaternion.angleTo(before[k])); });
+  }
+  check('a 170 deg fold under the idle sweep moves smoothly, frame to frame', jump < 0.15, `${jump.toFixed(3)} rad max step`);
+  check('...and still lands on rest * q', Math.max(...NAMES.map((n) => offRest(half, n, [h.x, h.y, h.z, h.w]))) < 1e-3);
 }
 
 // a held KNEEL (a pose's hips translation) over a clip that never writes the hips: going limp bakes the kneel and

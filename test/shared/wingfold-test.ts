@@ -82,5 +82,29 @@ for (const [label, f] of BAD) {
     return Math.abs(a[0] - b[0]) < 1e-6 && Math.abs(a[1] + b[1]) < 1e-6 && Math.abs(a[2] + b[2]) < 1e-6 && Math.abs(a[3] - b[3]) < 1e-6;
   });
   check("fixture: left and right are mirror images (x, -y, -z, w)", mirror);
+  const exact = Object.entries(fx.nodes).every(([n, e]: [string, any]) => {
+    const raw = e[WING_FOLD_KEY].q, len = Math.hypot(...raw), got = r.bones!.get(n)!;
+    return raw.every((v: number, i: number) => Math.abs(v / len - got[i]) < 1e-12);
+  });
+  check("fixture: each parsed q is the fixture's own components, normalised (no conjugate, no reorder)", exact);
+}
+// no data at all is silent whatever the count; data with too many nodes is refused
+{
+  const many = Array.from({ length: WING_FOLD_MAX_BONES + 1 }, (_, i) => [`L_Wing_Upper_${i}`, {}] as [string, unknown]);
+  const r = resolveWingFold(many);
+  check(`more than ${WING_FOLD_MAX_BONES} wing nodes and no fold data -> legacy, no complaint`, r.source === "legacy" && r.reason === "", r.reason);
+}
+// a reason never carries an unbounded value
+{
+  const r = resolveWingFold(body(() => entry(Q, { version: "x".repeat(5000) })));
+  check("a huge malformed version -> legacy with a short reason", r.source === "legacy" && r.reason.length < 120, r.reason.length);
+  const o = resolveWingFold(body(() => entry(Q, { space: { a: "y".repeat(5000) } })));
+  check("an object as space -> legacy with a short reason", o.source === "legacy" && o.reason.length < 120, o.reason);
+}
+// two wing nodes with one name are ambiguous
+{
+  const dup = [...body(() => entry()), ["L_Wing_Upper", entry([0, 0, 1, 0])] as [string, unknown]];
+  const r = resolveWingFold(dup);
+  check("a repeated wing-node name -> legacy with a reason", r.source === "legacy" && /more than one/.test(r.reason), r.reason);
 }
 done();

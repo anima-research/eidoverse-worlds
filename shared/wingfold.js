@@ -17,7 +17,7 @@
 // Rules (fail safe, never partial): only nodes whose NAME matches WING_RE are ever read, so this cannot address
 // humanoid, face or any other bone; a body uses its own table only when EVERY wing node carries a valid entry. Absent
 // on all nodes -> the shared table, silently. Present but malformed anywhere (unknown version or space, wrong length,
-// non-finite, zero-length, too many wing nodes) or present on only some nodes -> the shared table, with a reason.
+// non-finite, zero-length, too many wing nodes, a repeated wing-node name) or present on only some nodes -> the shared table, with a reason.
 import { WING_RE } from './flightbody.js';
 
 export const WING_FOLD_KEY = 'eidoverse_wing_fold';
@@ -25,6 +25,8 @@ export const WING_FOLD_VERSION = 1;
 export const WING_FOLD_SPACE = 'bone-local-delta';
 /** More wing nodes than this and the body falls back: twelve is the convention, deeper chains are allowed, a hundred is not a wing. */
 export const WING_FOLD_MAX_BONES = 32;
+
+const brief = (v) => { const s = typeof v === 'string' ? JSON.stringify(v) : typeof v === 'object' && v !== null ? (Array.isArray(v) ? 'an array' : 'an object') : String(v); return s.length > 40 ? `${s.slice(0, 39)}…` : s; };
 
 /**
  * One node's entry.
@@ -38,8 +40,8 @@ export function readWingFoldEntry(name, extras) {
   if (!Object.prototype.hasOwnProperty.call(extras, WING_FOLD_KEY)) return null;
   const e = extras[WING_FOLD_KEY];
   if (!e || typeof e !== 'object' || Array.isArray(e)) return { error: `${name}: entry is not an object` };
-  if (e.version !== WING_FOLD_VERSION) return { error: `${name}: unknown version ${JSON.stringify(e.version)}` };
-  if (e.space !== WING_FOLD_SPACE) return { error: `${name}: unknown space ${JSON.stringify(e.space)}` };
+  if (e.version !== WING_FOLD_VERSION) return { error: `${name}: unknown version ${brief(e.version)}` };
+  if (e.space !== WING_FOLD_SPACE) return { error: `${name}: unknown space ${brief(e.space)}` };
   const q = e.q;
   if (!Array.isArray(q) || q.length !== 4) return { error: `${name}: q must be [x, y, z, w]` };
   if (!q.every((v) => typeof v === 'number' && Number.isFinite(v))) return { error: `${name}: q has a non-finite component` };
@@ -57,6 +59,8 @@ export function readWingFoldEntry(name, extras) {
  */
 export function resolveWingFold(nodes) {
   const list = [...(nodes ?? [])];
+  const carries = ([, x]) => !!x && typeof x === 'object' && Object.prototype.hasOwnProperty.call(x, WING_FOLD_KEY);
+  if (!list.some(carries)) return { source: 'legacy', bones: null, reason: '' };
   if (list.length > WING_FOLD_MAX_BONES) {
     return { source: 'legacy', bones: null, reason: `${list.length} wing nodes (max ${WING_FOLD_MAX_BONES})` };
   }
@@ -66,6 +70,7 @@ export function resolveWingFold(nodes) {
     const r = readWingFoldEntry(name, extras);
     if (r === null) { absent++; continue; }
     if ('error' in r) return { source: 'legacy', bones: null, reason: r.error };
+    if (bones.has(name)) return { source: 'legacy', bones: null, reason: `${name}: more than one wing node has this name` };
     bones.set(name, r.q);
   }
   if (bones.size === 0) return { source: 'legacy', bones: null, reason: '' };

@@ -1,6 +1,6 @@
 import { THREE } from '../core.js';
 import { BREATH } from '../../../shared/breath.js';
-import { resolveWingFold } from '../../../shared/wingfold.js';
+import { resolveWingFold, WING_FOLD_KEY } from '../../../shared/wingfold.js';
 
 // Wings, when a rig has them: [LR]_Wing_(Upper|Lower)[_<n>], four chains off the clavicles, any length. The flap
 // is procedural, not a clip: VRMA addresses only humanoid bones, and the wings must stop being driven the instant
@@ -60,11 +60,14 @@ function mixWings(a, b, t) {
 const _wq = new THREE.Quaternion();
 const _wpq = new THREE.Quaternion();
 const _wacc = new THREE.Quaternion();
-const _wtgt = new THREE.Quaternion();
 const _wr = new THREE.Quaternion();
 const _wax = new THREE.Vector3();
 const _wup = new THREE.Vector3();
 const _wsw = new THREE.Quaternion();
+const _wfl = new THREE.Quaternion();
+const _wfd = new THREE.Quaternion();
+const _wri = new THREE.Quaternion();
+const _wid = new THREE.Quaternion();
 const DEG = Math.PI / 180;
 
 /** One body's wings. `a` is the Avatar that owns them (a piece never imports its owner). */
@@ -111,7 +114,8 @@ export class Wings {
     if (!found.length) return;
     found.sort((a, b) => a.depth - b.depth);
     // the fold target per wing: this rig's own (all wing nodes, valid) or the shared table — never a mix
-    const fold = resolveWingFold(found.map((w) => [w.node.name, w.node.userData?.gltfExtras ?? w.node.userData]));
+    const extrasOf = (u) => (u && Object.prototype.hasOwnProperty.call(u, WING_FOLD_KEY) ? u : u?.gltfExtras ?? u);
+    const fold = resolveWingFold(found.map((w) => [w.node.name, extrasOf(w.node.userData)]));
     for (const w of found) {
       const q = fold.bones?.get(w.node.name) ?? WING_FOLDED[w.node.name];
       w.fold = q ? new THREE.Quaternion(q[0], q[1], q[2], q[3]) : null;
@@ -157,8 +161,9 @@ export class Wings {
       w.node.parent.getWorldQuaternion(_wpq);
       _wacc.copy(_wpq).invert().multiply(_wr).multiply(_wpq).multiply(w.rest);
       if (folding && w.fold) {
-        _wtgt.copy(w.rest).multiply(w.fold);
-        _wacc.slerp(_wtgt, fold);
+        _wfl.copy(_wacc).multiply(_wri.copy(w.rest).invert()).slerp(_wid, fold);
+        _wfd.identity().slerp(w.fold, fold);
+        _wacc.copy(_wfl).multiply(w.rest).multiply(_wfd);
       }
       if (this._wingBlend < 1 && w.from) {
         w.node.quaternion.copy(w.from).slerp(_wacc, this._wingBlend);
