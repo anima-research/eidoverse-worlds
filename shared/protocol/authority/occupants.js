@@ -65,15 +65,21 @@ function occupiedRefuse(w, st, id, actor, what) {
 function occupyRights(w, st, s, who, role, norm, made) {
   const cap = who.cap; if (cap && cap.kind !== "reaction" && cap.kind !== "script") return;
   const holder = cap?.kind === "reaction" ? cap.author : cap?.kind === "script" ? cap.sponsor : who.actor;
+  // a socket is part of its host, and a piece (parent.piece) part of the thing it is attached to: either one joining or
+  // leaving is an edit of that host (its rights to join, its lock both ways)
   const hosts = new Map(); const joins = new Set();
+  const hostOf = (c, piece) => (piece ? (c?.parent?.piece === true ? c.parent.to : null) : isSocketC(c) ? c.parent?.to : null);
   for (const op of norm) { const was = st.entities[op.id]?.c, now = s.entities[op.id]?.c;
-    const h0 = isSocketC(was) ? was.parent?.to : null, h1 = isSocketC(now) ? now.parent?.to : null;
-    for (const h of [h0, h1]) if (h && !hosts.has(h)) hosts.set(h, op);
-    if (h1 && h1 !== h0) joins.add(h1); }
-  for (const [h, op] of hosts) { if (made.has(h) || !st.entities[h]) continue;
-    const at = h + "'s sockets (" + op.op + " " + op.id + (op.comp !== undefined ? "." + op.comp : "") + ")"; const as = { op: "set", id: h, comp: "sockets" };
+    for (const piece of [false, true]) { const h0 = hostOf(was, piece), h1 = hostOf(now, piece);
+      for (const h of [h0, h1]) if (h && !hosts.has(h)) hosts.set(h, { op, piece });
+      if (h1 && h1 !== h0) joins.add(h1); } }
+  for (const [h, { op, piece }] of hosts) { if (made.has(h) || !st.entities[h]) continue;
+    const at = piece ? h + " (" + op.op + " " + op.id + (op.comp !== undefined ? "." + op.comp : "") + ")" : h + "'s sockets (" + op.op + " " + op.id + (op.comp !== undefined ? "." + op.comp : "") + ")";
+    const as = { op: "set", id: h, comp: piece ? "parent" : "sockets" };
     const n = joins.has(h) ? lacks(w, st, holder, as, made, { viaCap: !!cap }) : null;
     const whose = cap ? " (" + said(holder) + "'s, whose rights this write carries)" : "; you are " + role;
+    if (n && piece) refuse("rights", "Making " + op.id + " a piece of " + h + " counts as an edit of " + h + ", because a piece is part of its thing. That needs " + needWords(n) + (cap ? whose : ", and you are " + role) + ".",
+      "Ask " + h + "'s builder or an owner. You can add pieces to your own things without asking.", { needs: n, host: h });
     if (n) refuse("rights", "a socket is part of its host, so " + op.id + " is an edit of " + at + ": that needs " + needWords(n) + whose, "ask " + h + "'s builder or an owner; a socket on a thing of your own needs nothing more", { needs: n, host: h });
     const k = lockedC(st.entities[h]?.c) ? h : ancestors(st, h).find((x) => lockedC(st.entities[x]?.c));
     if (k) lockCheck(w, st, who, role, k, { ...as, id: op.id }, at); }

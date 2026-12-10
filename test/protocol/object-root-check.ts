@@ -315,6 +315,23 @@ mk0("lid", { transform: T([-5, 0, 5]), mesh: { shape: "box", size: [0.6, 0.05, 0
 const ed0 = editOps(W0.view().entities.lid, "lid", { "openable.hingeL": true }, { world: W0.view().entities, box: [[-0.3, 0, -0.15], [0.3, 0.05, 0.15]], pieces: false });
 check("the Inspector's hinge button there writes a pivot, not an origin change", !ed0.errors?.length && JSON.stringify(ed0.ops).includes('"pivot"') && !JSON.stringify(ed0.ops).includes('"piece"'), JSON.stringify(ed0));
 
+console.log("\na piece is part of the thing it joins, so joining one is an edit of that thing (as a socket is of its host)");
+const Wr = scratchWorld("objroot-rights");
+Wr.call("set", { id: "@world", component: "role-defs", value: { builder: { can: { editOthers: false } } } });
+Wr.call("set", { id: "@world", component: "roles:bob", value: { role: "builder" } });
+Wr.call("create", { id: "gate", components: { transform: T([0, 0, 0]), label: "gate", openable: {} } });
+Wr.call("create", { id: "slat", components: { transform: T([3, 0, 0]), mesh: LEAF } }, "bob");
+const pj = Wr.call("set", { id: "slat", component: "parent", value: { to: "gate", piece: true } }, "bob");
+const pc = Wr.call("create", { id: "slat2", components: { transform: T([0.5, 0, 0]), mesh: LEAF, parent: { to: "gate", piece: true } } }, "bob");
+const cg = Wr.call("create", { id: "parcel", components: { transform: T([0, 1, 0]), mesh: { shape: "box", size: [0.2, 0.2, 0.2] }, parent: { to: "gate" } } }, "bob");
+check("PR1 a builder without editOthers can't make a thing of their own a piece of another's thing, by a move or a create; cargo on it is unchanged",
+  !pj.ok && pj.refused?.code === "rights" && /editOthers/.test(pj.refused.reason) && /a piece is part of its thing/.test(pj.refused.reason) && !pc.ok && pc.refused?.code === "rights"
+  && Wr.state().entities.slat.c.parent === undefined && !Wr.state().entities.slat2 && !!cg.ok, JSON.stringify([pj.refused, pc.refused, cg.refused]));
+Wr.call("set", { id: "gate", component: "lock", value: true });
+Wr.call("create", { id: "slat3", components: { transform: T([6, 0, 0]), mesh: LEAF } });
+const pl = Wr.call("set", { id: "slat3", component: "parent", value: { to: "gate", piece: true } });
+check("PR2 joining a locked thing as a piece is held by its lock, even for its owner", !pl.ok && pl.refused?.code === "locked" && Wr.state().entities.slat3.c.parent === undefined, JSON.stringify(pl.refused));
+
 console.log("\nwhat a person reads when this engine is too old for a world");
 const { NEWER_ENGINE } = await import("../../shared/protocol/hello.js");
 const { KNOWN_FEATURES } = await import("../../shared/protocol/features.js");
