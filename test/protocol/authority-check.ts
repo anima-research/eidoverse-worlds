@@ -612,8 +612,10 @@ if (runs("EV1")) { let now = clock.t + 7000; const w = openLive(root + "erased/"
 if (runs("TN1")) { let now = clock.t + 7200; const w = openLive(root + "neutral/", "neutral", { kindOf: LABKIND, now: () => now });
   const f = request(w, "ann", "create-world", { title: "neutral" }), w2 = openLive(root + "neutral-fork/", "neutral-fork", { kindOf: LABKIND, now: () => now });
   const k = request(w2, "ann", "create-world", { title: "fork", from: { world: w.worldId, seq: 1, head: "0".repeat(64) } });
-  ok(f.ok && w.state().entities["@world"]?.c.environment?.tonemapMode === "neutral" && k.ok && w2.state().entities["@world"]?.c.environment === undefined,
-    "TN1 founding writes environment {tonemapMode: neutral}; a fork's founding writes none (its copy brings the parent's)", [w.state().entities["@world"]?.c.environment, w2.state().entities["@world"]?.c.environment, f.refused ?? k.refused]); }
+  const w3 = openLive(root + "neutral-reset/", "neutral-reset", { kindOf: LABKIND, now: () => now });
+  const z = request(w3, "ann", "create-world", { title: "reset", from: { world: w.worldId, head: "0".repeat(64) } });   // a reset names its predecessor without a seq
+  ok(f.ok && w.state().entities["@world"]?.c.environment?.tonemapMode === "neutral" && k.ok && w2.state().entities["@world"]?.c.environment === undefined && z.ok && w3.state().entities["@world"]?.c.environment?.tonemapMode === "neutral",
+    "TN1 founding writes environment {tonemapMode: neutral}, and so does a reset (a fresh empty world); a fork's founding writes none (its copy brings the parent's)", [w.state().entities["@world"]?.c.environment, w2.state().entities["@world"]?.c.environment, w3.state().entities["@world"]?.c.environment, f.refused ?? k.refused ?? z.refused]); }
 
 // ---- R: a per-op redaction reaches undo (review 11-05 B1: undo read the pre-rename `op` key and wrote the value back) ----
 if (runs("RD1")) { let now = clock.t + 7500; const w = openLive(root + "redact-undo/", "redact-undo", { kindOf: LABKIND, now: () => now, catalogue: LAB_CATALOGUE });

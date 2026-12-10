@@ -175,6 +175,18 @@ console.log("\nsoft limit bounds the drag, typing passes both bounds (the door j
   check("…and past the hard min too: typed is as typed (the door refuses and says why)", inp.value === "-5", inp.value);
 }
 
+console.log("\na stored value outside the soft range isn't snapped into it by the first pixel of a drag (cold read: glow strength 0.3 under a 0.8 floor):");
+{
+  const host = document.createElement("div");
+  const calls: any[] = [];
+  renderDOM(host, [{ t: "num", k: "g", value: 0.3, step: 0.05, dp: 2, min: 0, max: 2, softMin: 0.8, softMax: 1.25 }], (...a: any[]) => calls.push(a));
+  const inp = host.querySelector(".sp-num") as HTMLInputElement;
+  inp.dispatchEvent(pe("pointerdown", 0)); inp.dispatchEvent(pe("pointermove", 5));
+  const first = calls.at(-1)?.[1];
+  inp.dispatchEvent(pe("pointermove", 2000)); const far = calls.at(-1)?.[1]; inp.dispatchEvent(pe("pointerup", 2000));
+  check("a drag from 0.3 moves from 0.3 (not 0.8), and still stops at the soft max", typeof first === "number" && first > 0.29 && first < 0.5 && far === 1.25, JSON.stringify({ first, far }));
+}
+
 console.log("\nnav/action separation — a click that travelled fires nothing:");
 {
   const sf = makeSchemaFrame("t-guard", { title: "t", x: 10, y: 10, w: 300, h: 200 });

@@ -143,7 +143,8 @@ function stepper(value, f, commit) {
   const toFace = (w) => { const v = deg ? w * R2D : w, dp = deg ? 0 : cur.dp; return trimNum(v, Math.abs(v - +v.toFixed(dp)) > 1e-9 ? Math.max(dp, 3) : dp); };
   const toWire = (face) => (deg ? face / R2D : face);
   const hard = (w) => Math.min(cur.max ?? Infinity, Math.max(cur.min ?? -Infinity, w));
-  const soft = (w) => Math.min(cur.softMax ?? cur.max ?? Infinity, Math.max(cur.softMin ?? cur.min ?? -Infinity, w));
+  // a drag stays in the soft range, widened to take in where it started: a stored value outside it isn't snapped on the first pixel
+  const soft = (w, w0 = w) => Math.min(Math.max(cur.softMax ?? cur.max ?? Infinity, Math.min(w0, cur.max ?? Infinity)), Math.max(Math.min(cur.softMin ?? cur.min ?? -Infinity, Math.max(w0, cur.min ?? -Infinity)), w));
   let wire = +value;
   let shownFace = '';
   const show = (w) => { num.value = cur.mixed ? '—' : toFace(w); shownFace = num.value; };
@@ -181,8 +182,9 @@ function stepper(value, f, commit) {
     scrubHint(false);
     if (d.armed) { cur.mixed = d.mixed; show(d.w0); commit(d.w0, { live: true }); wire = d.w0; for (const q of d.peers ?? []) q.p.peer.restore(q.w0); }
   };
-  wrap.peer = { begin: () => ({ w0: wire, face0: +toFace(wire) }),
-    to: (face, live) => { cur.mixed = false; const w = soft(toWire(face)); wire = w; show(w); commit(w, live ? { live: true } : undefined); },
+  let peerW0 = wire;
+  wrap.peer = { begin: () => { peerW0 = wire; return { w0: wire, face0: +toFace(wire) }; },
+    to: (face, live) => { cur.mixed = false; const w = soft(toWire(face), peerW0); wire = w; show(w); commit(w, live ? { live: true } : undefined); },
     restore: (w0) => { show(w0); commit(w0, { live: true }); wire = w0; } };
   const peersOf = () => (wrap.peers?.() ?? []).filter((p) => p && p !== wrap && p.peer).map((p) => ({ p, ...p.peer.begin() }));
   const bindScrub = (src, onClick) => {
@@ -208,7 +210,7 @@ function stepper(value, f, commit) {
     }
     let face = drag.face0 + scrubTravel(drag.dist) * perPx();
     if (e.ctrlKey || e.metaKey) face = Math.round(face);   // keys: scrub
-    const w = soft(toWire(face));
+    const w = soft(toWire(face), drag.w0);
     drag.cur = w; wire = w; show(w);
     commit(w, { live: true });
     drag.dFace = face - drag.face0;
