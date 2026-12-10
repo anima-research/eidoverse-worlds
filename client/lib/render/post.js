@@ -105,9 +105,9 @@ export function setSsil(e) {
   SSIL = { enabled: e?.ssilEnabled === true, ...Object.fromEntries(Object.keys(SSIL_FIELD).map((k) => [k, ssilNum(e, k)])) };
   if (built) tune(built);
 }
-/** A still: `draw` once, or under TAA TAA_SAMPLES more draws (the first unjittered) averaged (taa.js still), so a capture is
- *  antialiased as SMAA's or better (TS1); the draw before them is the one that builds TAA, or is drawn plain. The average ends
- *  early when a draw does not reach the pipeline (a headset, the curtain, a held world, a lost GPU) or rebuilds it. */
+/** A still: one draw, or under TAA TAA_SAMPLES draws averaged (the first unjittered; taa.js still), so a capture is antialiased
+ *  as SMAA's or better (TS1). When TAA is not built yet, one draw more comes first, the one that builds it (or draws plain): 17.
+ *  The average ends early when a draw does not reach the pipeline (a headset, the curtain, a held world, a lost GPU) or rebuilds it. */
 export function drawStill(draw) {
   if (!built?.taa) draw();
   const t = built?.taa; if (!t) return;

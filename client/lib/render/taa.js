@@ -118,7 +118,8 @@ export function makeTaa(renderer, color, vel, reactive) {
       // translation over a nominal depth), through the sprite's own curve; an eased stop fades it out (TR4). This frame's matrix
       cam.updateMatrixWorld();
       _q.setFromRotationMatrix(cam.matrixWorld); camPos.setFromMatrixPosition(cam.matrixWorld);
-      const focal = h / 2 / Math.tan((cam.fov ?? 50) * Math.PI / 360), px = fresh ? 0 : 2 * Math.acos(Math.min(1, Math.abs(_q.dot(lastQ)))) * focal + camPos.distanceTo(lastPos) / CAMERA_DEPTH * focal;
+      const focal = h / 2 * cam.projectionMatrix.elements[5], px =   // px per unit of tan: right under zoom; for an orthographic camera, px per metre
+        fresh ? 0 : 2 * Math.acos(Math.min(1, Math.abs(_q.dot(lastQ)))) * focal + camPos.distanceTo(lastPos) / CAMERA_DEPTH * focal;
       cameraMotion.value = smoothstep01(0.25, 1, px); lastQ.copy(_q);
       cameraPositionPrevious.value.copy(fresh ? camPos : lastPos); lastPos.copy(camPos);
       UNJITTERED.copy(cam.projectionMatrix);
@@ -130,7 +131,7 @@ export function makeTaa(renderer, color, vel, reactive) {
       cam.projectionMatrixInverse.copy(cam.projectionMatrix).invert(); jittered = true;
     },
     unjitter(cam) { if (!jittered) return; cam.projectionMatrix.copy(saved); cam.projectionMatrixInverse.copy(savedInv); jittered = false; },
-    /** The next draw shows only itself (a still, a new world, a camera cut). */
+    /** The next draw shows only itself (a still, a new world, an XR session's end: post.js). */
     reset() { fresh = true; },
     /** A still's draw k (0 … TAA_SAMPLES − 1; the first unjittered) averaged in through the accumulate material; null ends it. */
     still(k) { if (k === 0) fresh = true; stillK = k; },

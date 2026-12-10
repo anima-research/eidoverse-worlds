@@ -13,9 +13,10 @@
 // post.js drawStill's accumulation dropped (TS1); the reactive mask ignored (TR1); lightgizmo.js's fog: false dropped (TZ1);
 // auto exposure handed a node with no texture (TA1); the scene pass left to three's FRAME pull under TAA (TS2); the reactive
 // mask's motion gate dropped (TR2); NDC's y taken into UV unflipped (TG3); the camera gate dropped (TR3); the camera gate binary
-// (any change: 1) (TR4); TAA fed the scene colour without the bounce, or auto exposure handed it (TB1).
+// (any change: 1) (TR4); TAA fed the scene colour without the bounce, or auto exposure handed it (TB1); taa.js's own
+// cam.updateMatrixWorld() in jitter dropped (TJ1); a row's subject removed (its subject check: TR1 without its sprite).
 import { scratchBench, mkCheck } from "../harness/harness.ts";
-import { until } from "../gate/wait.ts";
+import { until, tryUntil } from "../gate/wait.ts";
 
 const WORLD = "taa-pixels";
 const bench = await scratchBench("taa-pixels", { worlds: [WORLD] });
@@ -28,14 +29,16 @@ bench.cws.addEventListener("message", (ev) => {
   if (m.method === "Runtime.consoleAPICalled" && m.params?.type === "error") errors.push(String(m.params.args?.map((a: any) => a.value ?? a.description).join(" ")).slice(0, 300));
 });
 const js = (body: string) => evalJson(`(async () => { ${body} })()`);
+// a difference row's subject was on screen in its reference shot (taa-pixels' class rule: no difference passes with its subject missing)
+const p_shown = (sp: any) => !!sp && sp.hi > 150 && sp.lo < 60;
 // a row that waits on the picture (p.gate): its waits are polled here with wait.ts's until, one frame per poll, then released
 async function rowWithWaits(label: string, body: string) {
   let done = false; const row = js(body).finally(() => { done = true; });
   for (;;) {
     const st = await until(`${label}: a wait or the end`, async () => (done ? "done" : (await evalJson("typeof globalThis.__probeStep === 'function'")) ? "wait" : null), { ms: 120000 });
     if (st === "done") break;
-    await until(`${label}: what it measures on screen`, () => evalJson("globalThis.__probeStep()"), { ms: 60000 });
-    await evalJson("globalThis.__go()");
+    const ok = await tryUntil(`${label}: what it measures on screen`, () => evalJson("globalThis.__probeStep()"), { ms: 60000 });
+    await evalJson(`globalThis.__go(${ok ? "true" : "false"})`);   // at the deadline the row goes on, and its subject check says why it fails
   }
   return row;
 }
@@ -58,7 +61,7 @@ try {
     g.__tpEnv = null;   // an environment for post.js (auto exposure, SSIL) while a row sets one
     // the pixel ratio held each frame: under load the governor's pixels rung steps it down between our frames (post-pixels' __want.pr)
     const frame = async () => { await new Promise((r) => requestAnimationFrame(r)); if (renderer.getPixelRatio() !== 1) renderer.setPixelRatio(1); const e = g.__tpEnv; post.setGlow(e); post.setAutoExposure(e); post.setSsao(null); post.setSsil(e);
-      renderer.toneMappingExposure = 1; cam.updateMatrixWorld(); const d = post.postPass(renderer, S, cam); d(); };
+      renderer.toneMappingExposure = 1; if (!g.__tpNoCamUpdate) cam.updateMatrixWorld(); const d = post.postPass(renderer, S, cam); d(); };   // __tpNoCamUpdate: TJ1, the product updates it
     // the velocity target, read back: [vx, vy, depth now, depth then] per pixel (NDC this frame − last; depth now > 0: an opaque surface drew here)
     const vel = async () => { const b = post.postDebug()._pipe, rt = b.scenePass.renderTarget, tex = b.scenePass.getTexture('velocity'), i = rt.textures.indexOf(tex);
       const raw = await renderer.readRenderTargetPixelsAsync(rt, 0, 0, W, H, i), h = THREE.DataUtils.fromHalfFloat;
@@ -77,9 +80,12 @@ try {
     // a row waits here until the picture shows what it measures (under a loaded gate a WebGL link defers frames, syncgate.js, and
     // a fixed count of frames can grab before the programs exist): the bench polls __probeStep (one frame, then the probe) with
     // wait.ts's until, then releases the row (rowWithWaits)
-    const gate = (probe) => new Promise((res) => { g.__probeStep = async () => { await frame(); return probe(grab()) ? true : null; }; g.__go = () => { g.__probeStep = null; res(0); }; });
+    const gate = (probe) => new Promise((res) => { g.__probeStep = async () => { await frame(); return probe(grab()) ? true : null; }; g.__go = (ok) => { g.__probeStep = null; res(!!ok); }; });
+    // a difference row's subject on screen: the luminance's highest and lowest over the square ±r round (cx, cy) of a shot
+    const span = (px, cx, cy, r) => { let hi = 0, lo = 255; for (let y = Math.max(0, Math.round(cy - r)); y < Math.min(H, cy + r); y++) for (let x = Math.max(0, Math.round(cx - r)); x < Math.min(W, cx + r); x++) { const i = (y * W + x) * 4, l = 0.2126 * px[i] + 0.7152 * px[i + 1] + 0.0722 * px[i + 2]; hi = Math.max(hi, l); lo = Math.min(lo, l); } return { hi: Math.round(hi), lo: Math.round(lo) }; };
+    const shown = (sp) => sp.hi > 150 && sp.lo < 60;   // a white subject against a dark ground
     const at = (pt) => { const v = pt.clone().project(cam); return (Math.round((1 - v.y) / 2 * H) * W + Math.round((v.x + 1) / 2 * W)) * 4; };
-    g.__tp = { THREE, TSL, renderer, S, cam, mat, frame, vel, stat, ndc, clear, grab, gate, at, post, cameraPositionPrevious, W, H };
+    g.__tp = { THREE, TSL, renderer, S, cam, mat, frame, vel, stat, ndc, clear, grab, gate, at, span, shown, post, cameraPositionPrevious, W, H };
     for (let i = 0; i < 3; i++) await frame();
     const d = post.postDebug();
     return { backend: renderer.backend.isWebGLBackend ? 'webgl' : 'webgpu', W, H, passes: d.passes, failed: d.failed,
@@ -197,19 +203,19 @@ try {
         const over = (xa, xb) => { let t = 0; for (let y = ys0; y < ys1; y++) for (let x = Math.max(0, xa); x < xb; x++) { const i = (y * p.W + x) * 4; t += Math.max(0, L(px, i) - L(ref, i) - 2); } return t; };
         let boxE = 0; for (let y = ys0; y < ys1; y++) for (let x = Math.round(cx - half + 2); x < Math.round(cx + half - 2); x++) { const i = (y * p.W + x) * 4; boxE += Math.max(0, L(px, i) - L(ref, i)); }
         const lastN = (x1 - 4) - (x1 - 8);   // the 4 px the box left on the last frame (its trailing edge − 3 px … − 7)
-        return { share: +(over(xs, x1) / Math.max(1, boxE)).toFixed(4), last: +(over(x1 - 8, x1 - 4) / Math.max(1, (ys1 - ys0) * lastN)).toFixed(2), box: Math.round(boxE), strip: [xs, x1, ys0, ys1] };
+        return { share: +(over(xs, x1) / Math.max(1, boxE)).toFixed(4), last: +(over(x1 - 8, x1 - 4) / Math.max(1, (ys1 - ys0) * lastN)).toFixed(2), box: Math.round(boxE), strip: [xs, x1, ys0, ys1], subject: p.span(px, cx, cy, half + 4) };
       } finally { taa.u.gammaScale.value = 1; p.clear(); for (let i = 0; i < 2; i++) await p.frame(); taa.u.blend.value = 1 / 16; }
     }; return true;`);
   const g1 = await js("return globalThis.__ghost(1, 1 / 16);");
   console.log(`  · TG1 ${JSON.stringify(g1)}`);
   check("TG1 a bright box moving 4 px a frame leaves no trail: the strip behind it is brightened by under 3% of the box's own light (Godot's box clip and the depth test; green 12-10: 1.8%, the clip off: 36%, the depth test off: 4.3%)",
-    g1.box > 1000 && g1.strip[1] - g1.strip[0] > 80 && g1.share < 0.03, JSON.stringify(g1));
+    p_shown(g1.subject) && g1.box > 1000 && g1.strip[1] - g1.strip[0] > 80 && g1.share < 0.03, JSON.stringify(g1));
   // TG2: the clip off (× 1000) and the blend at 1/500, so the history is all a pixel shows unless it is cut: the 4 px the box
   // left on the last frame show the floor, because last frame the box (nearer) stood there: depth disocclusion
   const g2 = await js("return globalThis.__ghost(1000, 1 / 500);");
   console.log(`  · TG2 ${JSON.stringify(g2)}`);
   check("TG2 with the clip off and history held, the pixels a moving box has just left show the floor, not the box: last frame a nearer surface stood there (mean brightening under 8 grey; green 12-10: 3.6, the depth test off: 157)",
-    g2.box > 1000 && g2.last < 8, JSON.stringify(g2));
+    p_shown(g2.subject) && g2.box > 1000 && g2.last < 8, JSON.stringify(g2));
 
   // TR1: a transparent sprite (a nameplate) writes no velocity, so its old place stayed in the history: doubled text while
   // walking. The reactive mask makes its pixels take this frame: a white disc sprite sliding 4 px a frame over the dark floor
@@ -227,10 +233,10 @@ try {
     taa.u.blend.value = 1; let b = null; try { await p.frame(); b = p.grab().slice(); } finally { taa.u.blend.value = 1 / 16; }
     const c = p.ndc(sp.position), cx = (c.x + 1) / 2 * p.W, cy = (1 - c.y) / 2 * p.H, r = 0.3 / (2 * Math.tan(25 * Math.PI / 180) * 6) * p.H;
     let d = 0, n = 0; for (let y = Math.round(cy - r); y < cy + r; y++) for (let x = Math.round(cx - r); x < cx + r; x++) { if (Math.hypot(x - cx, y - cy) > 0.7 * r) continue; const k = (y * p.W + x) * 4; d += Math.abs(L(a, k) - L(b, k)); n++; }
-    return { mean: +(d / n).toFixed(2), n, r: +r.toFixed(1) };`);
+    return { mean: +(d / n).toFixed(2), n, r: +r.toFixed(1), subject: p.span(b, cx, cy, r * 1.3) };`);
   console.log(`  · TR1 ${JSON.stringify(tr1)}`);
   check("TR1 a transparent sprite moving 4 px a frame (a nameplate on a walking body) is drawn as this frame shows it, not doubled: inside its core it differs from a frame with no history by under 1.5 grey (the reactive mask)",
-    tr1.n > 100 && tr1.mean < 1.5, JSON.stringify(tr1));
+    p_shown(tr1.subject) && tr1.n > 100 && tr1.mean < 1.5, JSON.stringify(tr1));
 
   // TZ1: a light gizmo is an editor aid, drawn unfogged as Godot's are. Under TAA's scene pass (whose MRT builds every material
   // afresh, so it meets the scene's fog node) it keeps its own colour inside a thick fog that turns a plain sphere beside it black
@@ -286,10 +292,10 @@ try {
     const L = (a, i) => 0.2126 * a[i] + 0.7152 * a[i + 1] + 0.0722 * a[i + 2], c = p.ndc(sp.position), cx = (c.x + 1) / 2 * p.W, cy = (1 - c.y) / 2 * p.H, r = 6;
     const shots = []; for (let i = 0; i < 6; i++) { await p.frame(); shots.push(p.grab().slice()); }
     let d = 0, n = 0; for (let s = 1; s < shots.length; s++) for (let y = Math.round(cy - r); y < cy + r; y++) for (let x = Math.round(cx - r); x < cx + r; x++) { const k = (y * p.W + x) * 4; d += Math.abs(L(shots[s], k) - L(shots[s - 1], k)); n++; }
-    return { mean: +(d / n).toFixed(3), n };`);
+    return { mean: +(d / n).toFixed(3), n, subject: p.span(shots[shots.length - 1], cx, cy, r + 4) };`);
   console.log(`  · TR2 ${JSON.stringify(tr2)}`);
   check("TR2 a transparent sprite at rest converges: frame to frame its pixels change by under 2 grey on average (the reactive mask only while it moves; green 12-10: 1.0, ungated: 7.2)",
-    tr2.n > 100 && tr2.mean < 2, JSON.stringify(tr2));
+    p_shown(tr2.subject) && tr2.n > 100 && tr2.mean < 2, JSON.stringify(tr2));
 
   // TB1: round 5's headline: SSIL's bounce is inside the colour TAA resolves and auto exposure measures (Godot's order). A wall
   // of radiance 1 (post-pixels PXI1's) over a grey floor, nothing else lit: the floor at its foot is lit only by the bounce
@@ -326,10 +332,10 @@ try {
     for (let i = 0; i < 40; i++) await p.frame(); b = p.grab().slice();   // the same pose, converged at rest
     const c = p.ndc(box.position), cx = (c.x + 1) / 2 * p.W, cy = (1 - c.y) / 2 * p.H, r = 0.6 / (2 * Math.tan(25 * Math.PI / 180) * 6) * p.H * 0.8;
     let d = 0, n = 0; for (let y = Math.round(cy - r); y < cy + r; y++) for (let x = Math.round(cx - r); x < cx + r; x++) { const k = (y * p.W + x) * 4; d += Math.abs(L(a, k) - L(b, k)); n++; }
-    return { mean: +(d / n).toFixed(2), n, ready };`);
+    return { mean: +(d / n).toFixed(2), n, ready, subject: p.span(b, cx, cy, r) };`);
   console.log(`  · TG3 ${JSON.stringify(tg3)}`);
   check("TG3 vertical motion is reprojected the right way: with the clip off and the history held, a checkered plane moving 2 px a frame upward matches the same pose converged at rest (mean under 20 grey; green 12-10: 7.7, y the wrong way: 95)",
-    tg3.n > 100 && tg3.ready >= 0 && tg3.mean < 20, JSON.stringify(tg3));
+    p_shown(tg3.subject) && tg3.n > 100 && tg3.mean < 20, JSON.stringify(tg3));
 
   // TR3: a follow camera: the camera and a sprite move together (the sprite still on screen: a nameplate over a walking body seen
   // from behind) over a textured floor. The sprite carries stripes ~5 px wide, as text has detail the clip box cannot tell from
@@ -343,17 +349,18 @@ try {
     const sp = new THREE.Sprite(new THREE.SpriteNodeMaterial({ map: tex, transparent: true })); sp.scale.setScalar(0.6); p.S.add(sp);
     const L = (a, i) => 0.2126 * a[i] + 0.7152 * a[i + 1] + 0.0722 * a[i + 2], cam0 = p.cam.position.clone();
     try {
-      const ready = await p.gate((px) => L(px, p.at(sp.position)) > 20); for (let i = 0; i < 16; i++) await p.frame();
+      const coreAt = () => { const c = p.ndc(sp.position); return [(c.x + 1) / 2 * p.W, (1 - c.y) / 2 * p.H, 0.24 / (2 * Math.tan(25 * Math.PI / 180) * 6) * p.H]; };
+      const ready = await p.gate((px) => p.span(px, ...coreAt()).hi > 150 && L(px, p.at(sp.position.clone().setX(sp.position.x + 1.5))) > 5);   // a white stripe, and floor beside it for (let i = 0; i < 16; i++) await p.frame();
       const dx = 4 * (2 * Math.tan(25 * Math.PI / 180) * 6.5) / p.H;   // 4 px a frame at the floor
       let a = null; for (let i = 0; i < 24; i++) { p.cam.position.x += dx; sp.position.x += dx; await p.frame(); if (i === 23) a = p.grab().slice(); }
       for (let i = 0; i < 40; i++) await p.frame(); const b = p.grab().slice();   // the same pose, converged at rest
       const c = p.ndc(sp.position), cx = (c.x + 1) / 2 * p.W, cy = (1 - c.y) / 2 * p.H, r = 0.3 / (2 * Math.tan(25 * Math.PI / 180) * 6) * p.H;
       let d = 0, n = 0; for (let y = Math.round(cy - r); y < cy + r; y++) for (let x = Math.round(cx - r); x < cx + r; x++) { if (Math.hypot(x - cx, y - cy) > 0.8 * r) continue; const k = (y * p.W + x) * 4; d += Math.abs(L(a, k) - L(b, k)); n++; }
-      return { mean: +(d / n).toFixed(2), n, ready };
+      return { mean: +(d / n).toFixed(2), n, ready, subject: p.span(b, cx, cy, 0.8 * r) };
     } finally { p.cam.position.copy(cam0); p.cam.updateMatrixWorld(); }`);
   console.log(`  · TR3 ${JSON.stringify(tr3)}`);
   check("TR3 a striped sprite held still on screen by a follow camera over a moving background is not doubled (the camera gate): its core within 11 grey of the same pose at rest (green 12-10: 7.1, the gate on the sprite's own motion only: 20.7)",
-    tr3.n > 50 && tr3.ready >= 0 && tr3.mean < 11, JSON.stringify(tr3));
+    p_shown(tr3.subject) && tr3.n > 50 && tr3.mean < 11, JSON.stringify(tr3));
 
   // TR4: the follow camera eases to a stop (controller.js: exp(−14·dt), sub-pixel motion for about two seconds after): the plate
   // it holds on screen converges as the camera's motion fades below a quarter pixel (the camera gate is analog, the sprite's
@@ -366,16 +373,41 @@ try {
     const sp = new THREE.Sprite(new THREE.SpriteNodeMaterial({ map: tex, transparent: true })); sp.scale.setScalar(0.6); p.S.add(sp);
     const L = (a, i) => 0.2126 * a[i] + 0.7152 * a[i + 1] + 0.0722 * a[i + 2], cam0 = p.cam.position.clone();
     try {
-      const ready = await p.gate((px) => L(px, p.at(sp.position)) > 20); for (let i = 0; i < 16; i++) await p.frame();
+      const coreAt = () => { const c = p.ndc(sp.position); return [(c.x + 1) / 2 * p.W, (1 - c.y) / 2 * p.H, 0.24 / (2 * Math.tan(25 * Math.PI / 180) * 6) * p.H]; };
+      const ready = await p.gate((px) => p.span(px, ...coreAt()).hi > 150 && L(px, p.at(sp.position.clone().setX(sp.position.x + 1.5))) > 5);   // a white stripe, and floor beside it for (let i = 0; i < 16; i++) await p.frame();
       let v = 4 * (2 * Math.tan(25 * Math.PI / 180) * 6.5) / p.H; const shots = [];
       for (let i = 0; i < 31; i++) { p.cam.position.x += v; sp.position.x += v; v *= Math.exp(-14 / 60); await p.frame(); if (i >= 24) shots.push(p.grab().slice()); }
       const c = p.ndc(sp.position), cx = (c.x + 1) / 2 * p.W, cy = (1 - c.y) / 2 * p.H, r = 0.3 / (2 * Math.tan(25 * Math.PI / 180) * 6) * p.H;
       let d = 0, n = 0; for (let s = 1; s < shots.length; s++) for (let y = Math.round(cy - r); y < cy + r; y++) for (let x = Math.round(cx - r); x < cx + r; x++) { if (Math.hypot(x - cx, y - cy) > 0.8 * r) continue; const k = (y * p.W + x) * 4; d += Math.abs(L(shots[s], k) - L(shots[s - 1], k)); n++; }
-      return { mean: +(d / n).toFixed(3), n, lastPx: +(v / (2 * Math.tan(25 * Math.PI / 180) * 6.5) * p.H).toFixed(4), ready };
+      return { mean: +(d / n).toFixed(3), n, lastPx: +(v / (2 * Math.tan(25 * Math.PI / 180) * 6.5) * p.H).toFixed(4), ready, subject: p.span(shots[shots.length - 1], cx, cy, 0.8 * r) };
     } finally { p.cam.position.copy(cam0); p.cam.updateMatrixWorld(); }`);
   console.log(`  · TR4 ${JSON.stringify(tr4)}`);
   check("TR4 after a follow camera's eased stop the plate it holds converges: frame to frame its pixels change by under 4 grey on average (the camera gate fades with the motion; green 12-10: 1.9, a binary gate: 35)",
-    tr4.n > 100 && tr4.ready >= 0 && tr4.mean < 4, JSON.stringify(tr4));
+    p_shown(tr4.subject) && tr4.n > 100 && tr4.mean < 4, JSON.stringify(tr4));
+
+  // TJ1: the camera gate reads THIS frame's camera (taa.js jitter updates its matrix: the test does not, for this row). A follow
+  // camera jumps 6 px in one frame with its striped plate; that frame's plate is not doubled, as the gate sees the jump at once
+  const tj1 = await rowWithWaits("TJ1", `const p = globalThis.__tp, THREE = p.THREE, T = p.TSL; p.clear();
+    const fm = new THREE.MeshBasicNodeMaterial(); fm.colorNode = T.mix(T.color(0x101010), T.color(0x606060), T.step(0.5, T.fract(T.positionWorld.x.mul(2.5))).add(T.step(0.5, T.fract(T.positionWorld.y.mul(2.5)))).mod(2));
+    const floor = new THREE.Mesh(new THREE.PlaneGeometry(60, 20), fm); floor.position.z = -0.5; p.S.add(floor);
+    const N = 32, px = new Uint8Array(N * N * 4); for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) { const k = (y * N + x) * 4, r = Math.hypot(x - 15.5, y - 15.5); const v = Math.floor(x / 8) % 2 ? 255 : 30; px.set([v, v, v, r < 15 ? 255 : 0], k); }
+    const tex = new THREE.DataTexture(px, N, N); tex.needsUpdate = true;
+    const sp = new THREE.Sprite(new THREE.SpriteNodeMaterial({ map: tex, transparent: true })); sp.scale.setScalar(0.6); p.S.add(sp);
+    const L = (a, i) => 0.2126 * a[i] + 0.7152 * a[i + 1] + 0.0722 * a[i + 2], cam0 = p.cam.position.clone();
+    const coreAt = () => { const c = p.ndc(sp.position); return [(c.x + 1) / 2 * p.W, (1 - c.y) / 2 * p.H, 0.24 / (2 * Math.tan(25 * Math.PI / 180) * 6) * p.H]; };
+    try {
+      const ready = await p.gate((px) => p.span(px, ...coreAt()).hi > 150 && L(px, p.at(sp.position.clone().setX(sp.position.x + 1.5))) > 5); for (let i = 0; i < 16; i++) await p.frame();
+      globalThis.__tpNoCamUpdate = 1;
+      const dx = 6 * (2 * Math.tan(25 * Math.PI / 180) * 6.5) / p.H; p.cam.position.x += dx; sp.position.x += dx; await p.frame(); const a = p.grab().slice();
+      globalThis.__tpNoCamUpdate = 0;
+      for (let i = 0; i < 40; i++) await p.frame(); const b = p.grab().slice();   // the same pose, converged at rest
+      const [cx, cy] = coreAt(), r = 0.3 / (2 * Math.tan(25 * Math.PI / 180) * 6) * p.H;
+      let d = 0, n = 0; for (let y = Math.round(cy - r); y < cy + r; y++) for (let x = Math.round(cx - r); x < cx + r; x++) { if (Math.hypot(x - cx, y - cy) > 0.8 * r) continue; const k = (y * p.W + x) * 4; d += Math.abs(L(a, k) - L(b, k)); n++; }
+      return { mean: +(d / n).toFixed(2), n, ready, subject: p.span(b, cx, cy, 0.8 * r) };
+    } finally { globalThis.__tpNoCamUpdate = 0; p.cam.position.copy(cam0); p.cam.updateMatrixWorld(); }`);
+  console.log(`  · TJ1 ${JSON.stringify(tj1)}`);
+  check("TJ1 the camera gate reads this frame's camera (taa.js updates its matrix itself): a plate that jumps 6 px with its camera in one frame is not doubled on that frame (its core within 9 grey of the pose at rest; green 12-10: 5.2, without taa.js's own update: 13)",
+    p_shown(tj1.subject) && tj1.n > 50 && tj1.mean < 9, JSON.stringify(tj1));
 
   // TC1: R's crawl. A caster above the camera (out of view) slides its sun shadow 2 px a frame across a still floor for 24
   // frames; the shadow's trailing edge under TAA is where a frame with no history draws it, within 1.5 px (the floor has no
