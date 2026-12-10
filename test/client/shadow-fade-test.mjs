@@ -75,7 +75,8 @@ if (CASE) {
   // actually HOLDS that slot.)
   const snap = () => { const d = rig.rigDebug(); return { pref: d.shadows.pref, map: renderer.shadowMap.enabled, sun: d.shadows.sunCasting, lamp: d.shadows.slotIsCaster, shapeOn: renderer.shadowMap.enabled && sun.castShadow, bornAsk: lamp().shadow.needsUpdate === true, sunBornAsk: sun.shadow.needsUpdate === true }; };   // sun/lamp = EFFECTIVE casting: the switch is uniform-level since 09-27
 
-  const holdLamp = () => { rig.requestLight('lamp:body:janus:1', { keep: true, intensity: 8, range: 10, shadows: true, pos: [0, 1, 0] }); updateRig(1000); };
+  // a seat's shadow fades in over FADE_MS (lightrig seatShadow): the frame after it has
+  const holdLamp = () => { rig.requestLight('lamp:body:janus:1', { keep: true, intensity: 8, range: 10, shadows: true, pos: [0, 1, 0] }); updateRig(1000); updateRig(1000 + rig.FADE_MS); };
   if (CASE === 'boot-on' || CASE === 'boot-off') { const boot = snap(); holdLamp(); out({ boot, held: snap() }); }
   if (CASE === 'res') {   // Video › shadow resolution governs every caster: the sun takes n, the lamp slot scales from its tuned 256
     const at = () => ({ sun: sun.shadow.mapSize.x, lamp: rig.lampShadowState()?.map });
