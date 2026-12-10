@@ -346,7 +346,7 @@ function meshDelta() {
   const g = dragging.g, many = g.items.length > 1, dx = dragging.clientX - dragging.startX;
   if (dragging.mode === 'rotate') return { turn: new THREE.Quaternion().setFromAxisAngle(_up, -dx * 0.012) };
   if (dragging.mode === 'scale') {
-    let lo = 1, hi = 1;
+    let lo = 0, hi = Infinity;
     for (const it of g.items) for (const v of it.s?.toArray() ?? []) { const a = Math.abs(v); if (a > 0) { lo = Math.max(lo, 0.1 / a); hi = Math.min(hi, 12 / a); } }
     const k = THREE.MathUtils.clamp(Math.exp(dx * 0.006), Math.min(lo, 1), Math.max(hi, 1));
     return { scale: new THREE.Vector3(k, k, k) };
@@ -425,9 +425,10 @@ function commitPlace(d) {
   MM.pose(d.g, d.last);
   const tf = (x, ob) => OP.setTransform(state.st.entities?.[x] ?? {}, x, { pos: [ob.position.x, ob.position.y, ob.position.z], q: ob.quaternion.toArray(), scale: scaleOf(ob) });
   const out = MM.ops(d.g, (x, ob) => (state.st.entities?.[x] ? { ops: [tf(x, ob)] } : null));
-  if (out.errors.length) { Edits.putBack(d.gen, MM.idsOf(d.g)); flashHint(out.errors.join(' · '), 5000); return; }
+  if (out.errors.length) { Edits.putBack(d.gen, MM.idsOf(d.g)); flashHint(out.errors.join(' · '), 5000); return false; }
   const n = d.g.items.length;
   Edits.sendOps(out.ops, { what: n > 1 ? `move ${n} things` : `move ${d.id}`, base: out.base });
+  return true;
 }
 
 const _up = new THREE.Vector3(0, 1, 0);
@@ -582,9 +583,8 @@ addEventListener('mouseup', () => {
   if (click && dragging.keepMany) select(dragging.pressed);
   if (dragging?.armed) {
     release();
-    if (selected && entities.get(dragging.id) && !still(dragging.last)) commitPlace(dragging);
+    if (selected && entities.get(dragging.id) && !still(dragging.last)) { if (commitPlace(dragging)) MM.end(dragging.g); }
     else Edits.putBack(dragging.gen, MM.idsOf(dragging.g));
-    MM.end(dragging.g);
   }
   dragging = null;
 });

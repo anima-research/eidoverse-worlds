@@ -142,11 +142,11 @@ function endPivotDrag() {
   flashHint(snapped ? html`pivot → <b>${snapped}</b>` : data ? 'pivot moved — the thing stays where it is' : 'pivot back at the origin', 2200);
   bus.emit('pivot-set', { id, pos: p, snapped });
 }
-function abort(m) { Edits.putBack(gen, m ? MM.idsOf(m) : [attachedId]); MM.end(m); }
+function abort(m) { Edits.putBack(gen, m ? MM.idsOf(m) : [attachedId]); }
 function endDrag() {
   release();
   const m = g, was = cancelled; g = null; held = false; cancelled = false;
-  if (was) { MM.end(m); return; }
+  if (was) return;
   if (dragTool === 'pivot') { endPivotDrag(); return; }
   if (!m) { abort(m); return; }
   if (!gen) return;

@@ -52,14 +52,17 @@ export function followersOf(leadId, ok = () => true) {
 }
 
 /** Can `id` take this gesture (mode: 'move' | 'translate' | 'rotate' | 'scale')? Not a thing with no object, nor one drawn
- *  anywhere but on the carrier its record names (a part socket, a stand-in): a drag poses it in the frame it is drawn in
- *  and writes it in its record's, so the two must be the same. Nor one whose Inspector field for the gesture is disabled. */
+ *  anywhere but where its record puts it (on a part socket or a stand-in, or under another thing when its record rides
+ *  nothing): a drag poses it in the frame it is drawn in and writes it in its record's, so the two must be the same. Nor
+ *  one whose Inspector field for the gesture is disabled. */
 export function takes(id, mode) {
   const rec = foldRecord(id); const obj = entities.get(id);
-  if (!rec || !obj || (rec.parent && obj.parent !== entities.get(rec.parent.to ?? rec.parent))) return false;
+  if (!rec || !obj) return false;
+  if (rec.parent ? obj.parent !== entities.get(rec.parent.to ?? rec.parent) : carrierDrawn(obj)) return false;
   const f = fieldAt(inspectSchema(rec, id), mode === 'rotate' ? 'rot.qw' : mode === 'scale' ? 'pos.scale' : 'pos.x');
   return !!f && !f.disabled;
 }
+function carrierDrawn(obj) { for (let p = obj.parent; p; p = p.parent) if (p.userData?.entityId != null) return true; return false; }
 /** The hint for the `n` selected things a drag left out because `takes` refused them. */
 export function skippedHint(n, mode) {
   const verb = mode === 'rotate' ? 'rotate' : mode === 'scale' ? 'resize' : 'move';
@@ -104,7 +107,7 @@ export function begin(ids, about = null) {
     o.updateWorldMatrix(true, false);
     return { id, p: o.position.clone(), q: o.quaternion.clone(), s: o.scale.clone(), w: o.getWorldPosition(new THREE.Vector3()), pivot: new THREE.Vector3(...pivotOf(id)), comps: Edits.compsOf(id) };
   });
-  return { items, about: about?.clone() ?? null, delta: null, lastSent: 0, cursor: 0 };
+  return { items, about: about?.clone() ?? null, delta: null, leadSent: -Infinity, lastSent: 0, cursor: 0 };
 }
 
 const _mp = new THREE.Matrix4(), _inv = new THREE.Matrix4(), _a = new THREE.Matrix4(), _t = new THREE.Matrix4();
@@ -148,9 +151,9 @@ export function pose(st, d) {
   st.delta = d;
   const now = performance.now(); const ticks = Math.min(2, Math.floor((now - st.lastSent) / RELAY_MS));
   const sendNow = new Set(); const rest = st.items.length - 1;
+  if (now - st.leadSent >= RELAY_MS) { st.leadSent = now; sendNow.add(0); }
   if (ticks > 0) {
     st.lastSent = Math.max(st.lastSent + ticks * RELAY_MS, now - RELAY_MS);
-    sendNow.add(0);
     for (let k = 0; k < Math.min(ticks * RELAY_PER_TICK, rest); k++) sendNow.add(1 + (st.cursor++ % rest));
   }
   for (const [i, it] of st.items.entries()) {
@@ -180,7 +183,7 @@ export function ops(st, opsFor) {
 /** The ids a drag holds. */
 export const idsOf = (st) => (st?.items ?? []).map((it) => it.id);
 /** The last pose sample of every thing in the drag, so others drop the claims at once. Send it AFTER the release request,
- *  so the request never waits behind them. */
+ *  so the request never waits behind them. A put-back sends its own (writes.js revertPose): don't follow one with this. */
 export function end(st) {
   for (const it of st?.items ?? []) { const o = entities.get(it.id); if (o) sample(it.id, o, { end: true }); }
 }

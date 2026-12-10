@@ -237,7 +237,7 @@ reset();
 const many = Array.from({ length: 10 }, (_, i) => thing(`m${i}`, [i, 0, 10]).userData.entityId);
 st = MM.begin(["a", ...many]);
 stub.drags.length = 0; const perTick: number[] = []; let leadEvery = true;
-for (let t = 0; t < 10; t++) { st.lastSent = performance.now() - MM.RELAY_MS;
+for (let t = 0; t < 10; t++) { st.lastSent = performance.now() - MM.RELAY_MS; st.leadSent = -Infinity;
   const n = stub.drags.length; MM.pose(st, { move: new THREE.Vector3(0.1 * (t + 1), 0, 0) }); const sent = stub.drags.slice(n);
   leadEvery &&= sent.some((d: any[]) => d[0] === "a"); perTick.push(sent.filter((d: any[]) => d[0] !== "a").length); }
 const covered = new Set(stub.drags.map((d: any[]) => d[0]).filter((id: string) => id !== "a"));
@@ -267,6 +267,14 @@ for (const id of many) gone(id);
   check(`the cap: ${MM.MAX_GROUP - 1} others on a jittered 10–144 Hz frame clock are each relayed within CLAIM_MS (${MM.CLAIM_MS} ms)`,
     Object.values(worst).every((g) => g <= MM.CLAIM_MS), JSON.stringify({ cap: MM.MAX_GROUP, worstGapMs: worst }));
   for (const id of fol) gone(id);
+}
+
+{
+  const host = thing("host", [30, 0, 0]), drawnOn = thing("drawnon", [0, 1, 0], host), free = thing("free", [31, 0, 0]);
+  stub.records.set("drawnon", { transform: { pos: [0, 1, 0], q: [0, 0, 0, 1], scale: [1, 1, 1] } }); stub.records.set("free", { transform: { pos: [31, 0, 0], q: [0, 0, 0, 1], scale: [1, 1, 1] } });
+  check("takes: a thing its record puts at the root but three draws under another thing is refused (its pose would be written in the wrong frame); one drawn at the root takes it",
+    MM.takes("drawnon", "move") === false && MM.takes("free", "move") === true, JSON.stringify({ drawnOn: MM.takes("drawnon", "move"), free: MM.takes("free", "move") }));
+  gone("drawnon"); gone("free"); gone("host");
 }
 
 Sel.set(["a", "b"]);
