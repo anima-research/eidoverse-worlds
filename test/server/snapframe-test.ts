@@ -45,6 +45,10 @@ check("non-numeric strings and NaN/Infinity drop", same(normalizeSnapFrame({ dis
 check("clamps at the low ends", same(normalizeSnapFrame({ dist: 0, height: -5, pitch: -200 }), { dist: SNAP_DIST[0], height: SNAP_HEIGHT[0], pitch: SNAP_PITCH[0] }));
 check("clamps at the high ends", same(normalizeSnapFrame({ dist: 999, height: 999, pitch: 200 }), { dist: SNAP_DIST[1], height: SNAP_HEIGHT[1], pitch: SNAP_PITCH[1] }));
 check("unknown fields are not carried", same(normalizeSnapFrame({ dist: 2, fov: 90 }), { dist: 2 }));
+{ const { cleanRender } = await import("../../shared/snapframe.js");
+  const note = { quality: "high", own: "high", backend: "webgl", passes: ["ao"], gi: "off" };
+  check("a renderer's note whose gi or passes name a prototype property (constructor, toString) is no note (cold read S-2)",
+    !!cleanRender(note) && cleanRender({ ...note, gi: "constructor" }) === null && cleanRender({ ...note, gi: "toString" }) === null && JSON.stringify(cleanRender({ ...note, passes: ["ao", "constructor", "__proto__"] })?.passes) === '["ao"]'); }
 
 // ---- 2. first-person pitch ---------------------------------------------------
 console.log("first-person pitch");
@@ -167,6 +171,10 @@ t = await viaTool({ quality: "medium" });
 check("tool, quality → forwarded in the frame, and the reply says what was drawn and what this quality leaves out of what the world asks",
   "quality" in schema && t.img && same(t.got, { view: "first", frame: { quality: "medium" } }) && /^Drawn at quality medium, which you asked for \(this renderer's own is high\), on WebGL\. Post effects drawn: ambient occlusion, glow, auto exposure and SMAA\. MSAA on, shadows on, GI off\. This world asks for glow, bounce light and GI \(1 volume\)\. Not in this picture: bounce light and GI\./.test(t.note ?? ""),
   JSON.stringify({ got: t.got, note: t.note }));
+{ const raw = async (q: string) => { const r = await fetch(`http://127.0.0.1:${PORT}/snap?world=${WORLD}&follow=framer&quality=${q}`, KEY); await r.arrayBuffer(); return r.headers.get("x-eidoverse-render"); };
+  const junkH = await raw("low"), okH = await raw("medium"); let okJ: any = null; try { okJ = JSON.parse(decodeURIComponent(okH ?? "")); } catch { /* none */ }
+  check("the server's x-eidoverse-render header carries only a cleaned note: none for a note that isn't one, and the junk pass dropped from one that is (cold read S-3)",
+    junkH === null && !!okJ && JSON.stringify(okJ.passes) === JSON.stringify(["ao", "glow", "ae", "smaa"]), JSON.stringify({ junkH, okH: okH?.slice(0, 300) })); }
 { const junk = await viaTool({ quality: "low" }); const n0 = asked.length;
   const bogus = await fetch(`http://127.0.0.1:${PORT}/snap?world=${WORLD}&follow=framer&quality=bogus`, KEY);
   check("…a renderer's note that isn't one (a field outside its values) reaches no reply, and an unknown junk pass is dropped; /snap?quality=bogus is refused, no capture sent",

@@ -28,16 +28,16 @@ export const SNAP_QUALITY = ['low', 'medium', 'high', 'ultra'];
 export const normalizeSnapQuality = (v) => (typeof v === 'string' && SNAP_QUALITY.includes(v) ? v : undefined);
 
 const PASSES = { ao: 'ambient occlusion', ssil: 'bounce light (SSIL)', taa: 'TAA', glow: 'glow', ae: 'auto exposure', smaa: 'SMAA' };
-const GI = { off: 'off', unsupported: 'not supported here', drawn: 'drawn', baking: 'still baking' };
+const GI = { none: 'none (no GI volume here)', off: 'off', unsupported: 'not supported here', drawn: 'drawn', baking: 'still baking' };
 const bool = (v) => (typeof v === 'boolean' ? v : undefined);
 /** A renderer's note on how it drew a picture (client render/snaplook.js lookInfo), kept to what each field may be: any client may
  *  be a renderer, so nothing it sends reaches an agent's reply unless it is one of the known values. null for no usable note. */
 export function cleanRender(r) {
   if (!r || typeof r !== 'object' || Array.isArray(r)) return null;
   const q = normalizeSnapQuality(r.quality), own = normalizeSnapQuality(r.own);
-  if (!q || !own || !['webgl', 'webgpu'].includes(r.backend) || !Array.isArray(r.passes) || !(r.gi in GI)) return null;
+  if (!q || !own || !['webgl', 'webgpu'].includes(r.backend) || !Array.isArray(r.passes) || !(typeof r.gi === 'string' && Object.hasOwn(GI, r.gi))) return null;
   const w = r.world && typeof r.world === 'object' ? r.world : {};
-  return { quality: q, own, asked: r.asked === true, heldElsewhere: r.heldElsewhere === true, backend: r.backend,
+  return { quality: q, own, asked: r.asked === true, backend: r.backend,
     passes: [...new Set(r.passes.filter((p) => typeof p === 'string' && Object.hasOwn(PASSES, p)))], postFailed: r.postFailed === true,
     msaa: bool(r.msaa) ?? false, shadows: bool(r.shadows) ?? false, gi: r.gi,
     world: { glow: w.glow === true, ao: w.ao === true, ssil: w.ssil === true, autoExposure: w.autoExposure === true,
@@ -49,7 +49,7 @@ export function snapRenderLine(raw) {
   const r = cleanRender(raw); if (!r) return '';
   const on = r.backend === 'webgpu' ? 'WebGPU' : 'WebGL', w = r.world;
   const tier = r.asked ? `Drawn at quality ${r.quality}, which you asked for (this renderer's own is ${r.own}), on ${on}.`
-    : r.heldElsewhere ? `Drawn at quality ${r.quality}, held for another screenshot at the time (this renderer's own is ${r.own}), on ${on}.`
+    : r.quality !== r.own ? `Drawn at quality ${r.quality}, held for another screenshot at the time (this renderer's own is ${r.own}), on ${on}.`
     : `Drawn at quality ${r.quality}, this renderer's own, on ${on} (ask for another with quality).`;
   const post = r.postFailed ? 'The post effects failed to build, so none were drawn.' : r.passes.length ? `Post effects drawn: ${and(r.passes.map((p) => PASSES[p]))}.` : 'No post effects were drawn.';
   const rest = `MSAA ${r.msaa ? 'on' : 'off'}, shadows ${r.shadows ? 'on' : 'off'}, GI ${GI[r.gi]}.`;

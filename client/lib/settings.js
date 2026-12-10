@@ -250,6 +250,7 @@ export function makeSettings({ store = null, conditions = {}, urlTier = null } =
       const release = () => { if (timer) clearTimeout(timer); timer = null; const i = holds.indexOf(h); if (i < 0) return; holds.splice(i, 1); notify(); };
       holds.push(h);
       if (ms > 0) timer = setTimeout(release, ms);
+      release.isTop = () => holds.at(-1) === h;   // is this hold the one in force now (the newest)?
       try { notify(); } catch (e) { release(); throw e; }
       return release;
     },

@@ -16,14 +16,15 @@ export const SNAP_LOOK = ['post.enabled', 'post.glow', 'post.ao', 'post.ssil', '
 /** Hold `quality`'s values of SNAP_LOOK over the renderer's own for at most `ms`; returns the release. */
 export const holdLook = (quality, ms) => settings.hold(Object.fromEntries(SNAP_LOOK.map((id) => [id, settings.onTier(id, quality)])), { label: quality, ms });
 
-/** How this picture was drawn: the quality (asked, or held for another picture, or the renderer's own), the passes the post
- *  pipeline built and drew, MSAA as the renderer booted, shadows, GI as drawn, and what the world asks for. */
-export function lookInfo(asked) {
-  const d = postDebug(), g = giDebug(), es = state.st?.entities ?? {}, held = settings.held();
+/** How this picture was drawn: the quality in force (the newest hold's, else the renderer's own), asked only when that hold is
+ *  this picture's own (`mine`: its release), the passes the post pipeline built and drew, MSAA as drawn (none under TAA: post.js
+ *  draws its scene pass unsampled), shadows, GI as drawn, and what the world asks for. */
+export function lookInfo(asked, mine = null) {
+  const d = postDebug(), g = giDebug(), es = state.st?.entities ?? {};
   let giVolumes = 0; for (const id in es) if (es[id]?.['gi-volume'] !== undefined) giVolumes++;
   const drawn = d.active && !d.failed ? String(d.passes ?? '').split('+').filter(Boolean) : [];
-  return { quality: asked ?? held ?? settings.tier(), own: settings.tier(), asked: !!asked, heldElsewhere: !asked && !!held,
-    backend: renderer.backend?.isWebGPUBackend ? 'webgpu' : 'webgl', passes: drawn, postFailed: !!d.failed, msaa: (renderer.samples ?? 0) > 1,
-    shadows: !!renderer.shadowMap?.enabled, gi: g.off ? 'unsupported' : g.level === 'off' ? 'off' : g.grids?.length ? 'drawn' : 'baking',
+  return { quality: settings.held() ?? settings.tier(), own: settings.tier(), asked: !!asked && !!mine?.isTop?.(),
+    backend: renderer.backend?.isWebGPUBackend ? 'webgpu' : 'webgl', passes: drawn, postFailed: !!d.failed, msaa: (renderer.samples ?? 0) > 1 && !drawn.includes('taa'),
+    shadows: !!renderer.shadowMap?.enabled, gi: !giVolumes ? 'none' : g.off ? 'unsupported' : g.level === 'off' ? 'off' : g.grids?.length ? 'drawn' : 'baking',
     world: { glow: !!d.glow?.enabled, ao: !!d.ssao?.enabled, ssil: !!d.ssil?.enabled, autoExposure: !!d.autoExposure?.enabled, giVolumes } };
 }

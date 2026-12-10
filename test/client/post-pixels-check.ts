@@ -89,6 +89,12 @@ try {
   check("PX1 nothing above threshold: the pipeline's frame is the plain frame (every channel within 1 of 255), so tone mapping and colour space are applied once, after bloom",
     same.settled && same.active === true && same.diff && same.diff.max <= 1 && same.diffScreen && same.diffScreen.max <= 1 && same.litLum > 40, JSON.stringify(same));
   check("PX3 the pipeline's targets exist while it does: more GPU textures with it than without", same.tex1 > same.tex0, JSON.stringify([same.tex0, same.tex1]));
+  // a screenshot's note (render/snaplook.js lookInfo), as the real page writes it, survives the reply's cleaning whole (shared/snapframe.js
+  // cleanRender drops any note with a field outside its values): its passes are the pipeline's drawn ones (cold read S-3)
+  const note = await js(`const L = await import('/lib/render/snaplook.js'), SF = await import('/shared/snapframe.js'), post = await import('/lib/render/post.js');
+    const i = L.lookInfo(), c = SF.cleanRender(i), d = post.postDebug(); return { i, c, drawn: d.active && !d.failed ? d.passes : '' };`);
+  check("PXN the real page's screenshot note passes the reply's cleaning, its passes the pipeline's drawn ones and its quality the page's own",
+    !!note.c && note.c.passes.join("+") === note.drawn && note.c.quality === note.i.quality && note.c.asked === false && JSON.stringify(note.c.world) === JSON.stringify(note.i.world), JSON.stringify(note));
 
   // PX2: an emitter at 12× white: with bloom the dark ring round it brightens; plain does not
   const glow = await js(`const p = globalThis.__pp, post = await import('/lib/render/post.js');

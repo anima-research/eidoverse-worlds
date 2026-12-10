@@ -94,9 +94,9 @@ export async function capture(msg) {
         render: captureFrame,
       });
     }
-    let render; try { render = look.info(asked); } catch (e) { console.warn('[snap] no note on how it was drawn:', e); }   // the picture still goes
+    let render; try { render = look.info(asked, release); } catch (e) { console.warn('[snap] no note on how it was drawn:', e); }   // the picture still goes
     return { dataUrl, render };
   } catch (e) {
     return { error: e.message };
-  } finally { release?.(); }
+  } finally { try { release?.(); } catch (e) { console.warn('[snap] releasing the quality hold threw:', e); } }   // the picture still goes
 }

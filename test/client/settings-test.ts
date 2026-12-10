@@ -209,4 +209,11 @@ console.log("RELOAD — a reload row says when what is stored differs from what 
     both[0] === 75 && both[1] === "ultra" && afterA[0] === 75 && afterA[1] === "ultra" && afterB[0] === base && afterB[1] === null && timed === 50 && lapsed[0] === base && lapsed[1] === null && threw && s.held() === null,
     JSON.stringify({ base, both, afterA, afterB, timed, lapsed, threw, held: s.held() })); }
 
+
+// notify (cold read S-3): a subscriber that throws doesn't keep the next one from hearing the change, and the throw still surfaces
+{ const s = makeSettings({ store: memStore() }); const heard: unknown[] = []; let surfaced = false;
+  s.subscribe("post.glow", () => { throw new Error("first"); }); s.subscribe("post.glow", (v) => heard.push(v));
+  try { s.set("post.glow", 50); } catch { surfaced = true; }
+  check("notify: with the first subscriber throwing, the second still hears 50, and the throw surfaces", JSON.stringify(heard) === "[50]" && surfaced && s.effective("post.glow") === 50, JSON.stringify({ heard, surfaced })); }
+
 T.done();
