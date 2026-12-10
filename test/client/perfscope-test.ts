@@ -70,7 +70,7 @@ const hullOf = (mesh: any) => overlays(mesh).hulls.find((v) => v.parent === mesh
 const hex = (m: any) => '#' + m.color.getHexString();
 const shownOverlayMeshes = () => { let n = 0; const visit = (o: any) => { if (!o.visible) return; if (o.isMesh && o.userData?.perfscopeIgnore) n++; for (const c of o.children) visit(c); }; visit(scene); return n; };
 
-// statsOf: one tree's numbers, as the avatar stamp sends them (avatar-thumbnail.js; avatar-perf-test S2 holds the wiring)
+// statsOf: one tree's numbers, as the avatar stamp sends them (avatar-thumbnail.js; avatar-stamp-test S2 holds the wiring)
 { const shared = new THREE.MeshStandardMaterial({ map: flatTex }), glassy = new THREE.MeshStandardMaterial({ transparent: true, opacity: 0.5 });
   const body = new THREE.Group(); body.add(new THREE.Mesh(box(), shared), new THREE.Mesh(box(), shared), new THREE.Mesh(box(), glassy));
   const s = ps.statsOf(body, 'body');

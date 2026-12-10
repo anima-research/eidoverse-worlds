@@ -236,7 +236,7 @@ try {
   const second = await held(IMG('g'), loads.indexOf(first) + 1);
   first.release(); await settled(first);
   second.release(); await settled(second);
-  check('G1 demote + promote under a held load: the still-authored picture rehangs, once', mapOf('easel') === IMG('g') && quadsOn(r) === 1, { ...shown('easel', r), first: first.tex.disposed ? 'refused' : 'installed', second: second.tex.disposed ? 'refused' : 'installed' });
+  check('G1 demote + promote under a held load: the still-authored picture rehangs, once, from the second load (the first is disposed)', mapOf('easel') === IMG('g') && quadsOn(r) === 1 && first.tex.disposed && !second.tex.disposed, { ...shown('easel', r), first: first.tex.disposed ? 'refused' : 'installed', second: second.tex.disposed ? 'refused' : 'installed' });
 }
 { // H: one row per clause of hang's guard (pictures.js hang: current(id, rev) || the root || the plate): on the bus every
   // change moves two of them, so each leg stages one, alone

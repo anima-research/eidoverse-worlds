@@ -1,4 +1,4 @@
-// avatar-perf-test's client half substitutes this for what client/lib/avatar/avatar-thumbnail.js imports: the perf stamp needs only a
+// avatar-stamp-test substitutes this for what client/lib/avatar/avatar-thumbnail.js imports: the perf stamp needs only a
 // bus, the page's storage and fetch (happy-dom and the test's own), and perfscope's statsOf, which here reads the numbers
 // the test put on the fake body's scene. The portrait half (a render) is never reached: the test marks it done.
 const handlers = new Map();

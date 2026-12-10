@@ -23,7 +23,6 @@ const { PORT, BASE, cdp, cws: cws0, evalJson, cleanup, die } = await scratchBenc
   serverEnv: { OPT_DIR: OPT, SKIP_OPT_SWEEP: '1', TRUST_NAMES: '1' },
 });
 const { check, tally } = mkCheck();
-const restores: any[] = [];
 (await import('../harness/harness.ts'));
 
 const need = untilOr(die, 60_000);
@@ -72,12 +71,8 @@ const page = `${BASE}/?name=lier&world=${WORLD}`;
 let sentFloor: number | null = null;
 let sentRoot: number | null = null;   // the root height a pose carrying that floor said
 let sentBare = 0;   // lying poses sent without a floor
-let lastRestore: unknown = null;
 cws0.addEventListener('message', (ev) => {
   const m = JSON.parse(String(ev.data));
-  if (m.method === 'Network.webSocketFrameReceived' && m.params.response.payloadData.includes('"restore"')) {
-    try { lastRestore = JSON.parse(m.params.response.payloadData).restore ?? null; } catch { /* not json */ }
-  }
   if (m.method !== 'Network.webSocketFrameSent' || !m.params.response.payloadData.includes('"ragdoll"')) return;
   try {
     const p = JSON.parse(m.params.response.payloadData).pose;
