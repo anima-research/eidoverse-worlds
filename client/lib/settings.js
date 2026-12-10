@@ -83,6 +83,9 @@ export const SETTINGS = {
   'render.screenSpaceAA': { type: 'enum', values: ['off', 'smaa'], tiers: { low: 'off', medium: 'off', high: 'smaa', ultra: 'smaa' },
     label: 'screen-space antialiasing',
     hint: 'SMAA, on top of MSAA: finds edges in the finished picture and smooths them, so it also reaches what MSAA cannot: thin outlines, bright speckles, the grain at a soft shadow\'s edge. Costs a little each frame.' },
+  // Godot's use_debanding, Bevy's DebandDither: on everywhere, a few ALU per pixel in the last pass (render/deband.js)
+  'render.debanding': { type: 'bool', default: true, label: 'debanding',
+    hint: 'Adds a fine, still grain to the finished picture so smooth dark gradients (a floor fading into shadow, a dusk sky) show no steps. It costs almost nothing. Off shows the raw 8-bit colour steps.' },
   'sky.detail': { type: 'enum', values: ['balanced', 'high'], tiers: { low: 'balanced', medium: 'balanced', high: 'high', ultra: 'high' },
     reload: true, was: 'ew-sky-quality', label: 'sky detail',
     hint: 'This sets how finely the sky is drawn, and high costs more than balanced. Reload the page to see the change.' },

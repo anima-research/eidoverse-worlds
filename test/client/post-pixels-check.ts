@@ -128,6 +128,36 @@ try {
   check("PX3 …and with glow gone they are gone: every render-target texture the pipeline made (its scene pass, colour and depth, and its bloom mips) is destroyed, nothing held", after.ofPipe >= 12 && after.left.length === 0 && after.built === false, JSON.stringify(after));
   check("PX4 a pixel-ratio change (the render-scale governor's lever): the scene pass's target follows the drawing buffer", !!after.target && after.target[0] === after.buffer[0] && after.target[1] === after.buffer[1], JSON.stringify(after));
 
+  // PXD: debanding (render/deband.js, Godot's use_debanding): a dark full-screen ramp, the middle row read. Off, each 8-bit step is a
+  // flat band (R's floor, 12-09); on, the dither breaks every band into grain and the row's mean stays where it was
+  const deb = await js(`const p = globalThis.__pp, post = await import('/lib/render/post.js'), { settings } = await import('/lib/settings.js'), { uv, mix, vec3 } = await import('three/tsl');
+    const R = new p.THREE.Scene(), m = new p.THREE.MeshBasicNodeMaterial(); m.colorNode = mix(vec3(0.004), vec3(0.02), uv().x);   // linear: sRGB codes ~12..37 under aces
+    const q = new p.THREE.Mesh(new p.THREE.PlaneGeometry(2, 2), m); q.frustumCulled = false; R.add(q);
+    const oc = new p.THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1); oc.position.z = 0.5;
+    const S0 = p.S, C0 = p.cam; p.S = R; p.cam = oc;
+    const row = (px) => { const y = p.H >> 1, v = []; for (let x = 4; x < p.W - 4; x++) { const i = (y * p.W + x) * 4; v.push(px[i] + px[i + 1] + px[i + 2]); } return v; };
+    const measure = (px) => { if (!px) return null; const v = row(px); let run = 1, longest = 1; for (let i = 1; i < v.length; i++) { run = v[i] === v[i - 1] ? run + 1 : 1; if (run > longest) longest = run; }
+      // stair: what the eye averages, the RMS of a 5-px box mean against a 25-px one (a band edge is a step in the first, not the second)
+      const box = (k, i) => { let t = 0; for (let j = i - k; j <= i + k; j++) t += v[j]; return t / (2 * k + 1); }; let e = 0, n = 0;
+      for (let i = 12; i < v.length - 12; i++) { const d = (box(2, i) - box(12, i)) / 3; e += d * d; n++; }
+      return { longest, distinct: new Set(v).size, mean: v.reduce((a, b) => a + b, 0) / v.length / 3, stair: +Math.sqrt(e / n).toFixed(3) }; };
+    const frame = (f) => () => { const d = f === 'plain' ? null : post.postPass(p.renderer, p.S, p.cam); p.hold(); if (d) d(); else { p.renderer.setRenderTarget(null); p.renderer.render(p.S, p.cam); } return p.grab(); };
+    const both = async (f) => { settings.set('render.debanding', false); const off = measure(await p.settle(frame(f))); settings.set('render.debanding', true); const on = measure(await p.settle(frame(f))); return { off, on }; };
+    const out = {};
+    try {
+      globalThis.__setB(0); out.plain = await both('plain');
+      globalThis.__setB(1.5); out.pipe = await both('pipe'); out.pipeKey = post.postDebug().passes;
+      settings.set('render.screenSpaceAA', 'smaa'); out.smaa = await both('pipe'); out.smaaKey = post.postDebug().passes;
+    } finally { settings.set('render.screenSpaceAA', null); settings.set('render.debanding', null); globalThis.__setB(0); p.S = S0; p.cam = C0; }
+    out.installed = globalThis.__debandInstalled;
+    return out;`);
+  console.log(`  · ${JSON.stringify(deb)}`);
+  // green 12-09: off longest 21, stair 0.248 (a hard staircase: 0.29); on 7, 0.074. A ±½-step dither leaves short runs at a code's centre
+  const banded = (r: any) => !!r?.off && !!r?.on && r.off.longest >= 12 && r.off.stair >= 0.15 && r.on.longest * 2 <= r.off.longest && r.on.stair <= 0.12 && Math.abs(r.on.mean - r.off.mean) < 0.25;
+  check("PXD1 debanding, the plain path: off, the dark ramp's 8-bit steps are bands 12+ pixels wide and its smoothed profile a staircase; on, runs half as long, the staircase under half, the mean within a quarter step", deb.installed === true && banded(deb.plain), JSON.stringify(deb.plain));
+  check("PXD2 …the post pipeline's last pass the same (glow built, nothing above threshold)", /glow/.test(deb.pipeKey ?? "") && banded(deb.pipe), JSON.stringify([deb.pipeKey, deb.pipe]));
+  check("PXD3 …and with SMAA last, the dither after it (Godot dithers in SMAA's blend)", /smaa/.test(deb.smaaKey ?? "") && banded(deb.smaa), JSON.stringify([deb.smaaKey, deb.smaa]));
+
   // PX6: an emitter at 60× white: the bloom's bright target (BloomNode's high-pass output, half resolution, half float) holds
   // 12 / exposure at its centre (Godot's glow_hdr_luminance_cap, on the exposed colour), per channel after the threshold;
   // uncapped it would hold 60

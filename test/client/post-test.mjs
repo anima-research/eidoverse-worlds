@@ -132,8 +132,11 @@ console.log('WORLD — glowEnabled: one pipeline, Godot\'s numbers');
     p?.glow && { I: p.glow.strength.value, s: u('strength'), b: u('bloom'), t: p.glow.threshold.value, k: p.glow.smoothWidth.value, cap: u('cap'), screen: u('screen') });
   check('P2w …its five levels weigh Godot latest\'s glow_levels 1-5 (0, 0.8, 0.4, 0.1, 0) at strength 1', JSON.stringify(weights()) === JSON.stringify([0, 0.8, 0.4, 0.1, 0]), weights());
   check('P2 …the readout: active, no reason', dbg().active === true && dbg().why == null, dbg());
-  check('P2t tone mapping and colour space once, after glow: the pipeline\'s output transform is on, with the renderer\'s curve', p?.pipe?.outputColorTransform === true && p.pipe._toneMapping === THREE.ACESFilmicToneMapping && p.pipe._outputColorSpace === THREE.SRGBColorSpace,
-    p?.pipe && [p.pipe.outputColorTransform, p.pipe._toneMapping, p.pipe._outputColorSpace]);
+  // the pipeline's own transform is replaced by one explicit encode reading the curve from its context, then the dither (render/deband.js)
+  check('P2t tone mapping and colour space once, after glow: one encode with the renderer\'s curve (the pipeline\'s context), and the dither after it', p?.pipe?.outputColorTransform === false
+    && p.encode?.isRenderOutputNode && p.encode.getToneMapping() === null && p.encode.outputColorSpace === null && p.pipe.outputNode !== p.encode
+    && p.pipe._contextData?.toneMapping === THREE.ACESFilmicToneMapping && p.pipe._contextData?.outputColorSpace === THREE.SRGBColorSpace,
+    p?.pipe && [p.pipe.outputColorTransform, p.encode?.constructor?.name, p.encode?.getToneMapping?.(), p.pipe._contextData?.toneMapping, p.pipe._contextData?.outputColorSpace]);
   check('P2t …and the renderer\'s own output transform is off while the quad draws (not applied twice)', d.length > 0 && d.every((x) => x.toneMapping === THREE.NoToneMapping && x.colorSpace === THREE.ColorManagement.workingColorSpace), d.map((x) => [x.toneMapping, x.colorSpace]));
   check('P2t …and put back after', renderer.toneMapping === THREE.ACESFilmicToneMapping && renderer.outputColorSpace === THREE.SRGBColorSpace);
 
@@ -370,7 +373,7 @@ console.log('SCREEN-SPACE AA — Godot\'s screen_space_aa beside MSAA: SMAA afte
     { tier: settings?.tier?.(), v: settings?.effective('render.screenSpaceAA'), d: show(d) });
   const made = pipelinesMade;
   viewer('render.screenSpaceAA', 'smaa'); d = frame();
-  const p = live(), o = p?.pipe?.outputNode, inner = p?.aa?.textureNode?.node;
+  const p = live(), o = p?.encode, inner = p?.aa?.textureNode?.node;   // o: the encode, under the dither (render/deband.js)
   check('P13 smaa: the frame goes through one pipeline whose only pass is SMAA', viaPipe(d) && pipelinesMade === made + 1 && p?.key === 'smaa' && p?.aa?.constructor?.name === 'SMAANode', { d: show(d), key: p?.key, aa: p?.aa?.constructor?.name });
   check('P13b SMAA reads the tone-mapped picture in linear (the curve once, before it) and the encode comes after it (no curve twice)',
     p?.pipe?.outputColorTransform === false && o?.isRenderOutputNode && o.getToneMapping() === THREE.NoToneMapping && o.outputColorSpace === THREE.SRGBColorSpace

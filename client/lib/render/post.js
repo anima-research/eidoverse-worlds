@@ -56,6 +56,7 @@ import { autoExposure, AE_ABSENT, exposureOf } from './autoexposure.js';
 import { makePrePass } from './prepass.js';
 import { makeAo, aoContext, aoVisibility, SSAO_ABSENT } from './ao.js';
 import { makeSsil, ssilMrt, SSIL_ABSENT } from './ssil.js';
+import { deband } from './deband.js';
 
 // absent = Godot latest's default for each field (the registry's absentMeans say the same)
 export const GLOW_ABSENT = Object.freeze({ enabled: false, intensity: 0.3, strength: 1, bloom: 0, blendMode: 'screen', hdrThreshold: 1, hdrScale: 2, hdrLuminanceCap: 12 });
@@ -226,19 +227,22 @@ function build(renderer, scene, camera, key) {
     const screened = max(ac, ac.add(gc.div(u.exp)).sub(ac.mul(gc).div(u.white)));
     out = mix(ac.add(g.div(u.exp)), screened, u.screen);
   }
-  pipe.outputNode = vec4(out, color.a);
+  // the pipeline's own output transform, then the dither after its encode (render/deband.js); the curve stays the context's
+  pipe.outputColorTransform = false;
+  let encode = renderOutput(vec4(out, color.a));
+  pipe.outputNode = deband(encode);
   // screen-space AA (Godot's screen_space_aa, SMAA 1x medium): on the tone-mapped picture before its sRGB encode, as three's
   // SMAANode asks. The pipeline's own output transform is replaced by the two halves around it, with the curve named at build
   // (a curve change rebuilds: postPass); exposure stays live (ToneMappingNode reads renderer.toneMappingExposure)
   const smaaCurve = passes.includes('smaa') ? renderer.toneMapping : null;
   let aa = null;
   if (smaaCurve !== null) {
-    pipe.outputColorTransform = false;
-    aa = smaaNode(renderOutput(pipe.outputNode, smaaCurve, THREE.LinearSRGBColorSpace));
-    pipe.outputNode = renderOutput(aa, THREE.NoToneMapping, renderer.outputColorSpace);
+    aa = smaaNode(renderOutput(vec4(out, color.a), smaaCurve, THREE.LinearSRGBColorSpace));
+    encode = renderOutput(aa, THREE.NoToneMapping, renderer.outputColorSpace);
+    pipe.outputNode = deband(encode);   // Godot dithers in SMAA's blend, last
   }
   builds++;
-  built = { pipe, scenePass, glow, ae, pre, ao, ssil, u, scene, camera, key, frames: 0, smaaCurve, aa };
+  built = { pipe, scenePass, glow, ae, pre, ao, ssil, u, scene, camera, key, frames: 0, smaaCurve, aa, encode };
   tune(built);
 }
 
