@@ -214,16 +214,16 @@ console.log('\n3. the cards: their fields commit as door requests and read back 
   // glow: a check (glowEnabled, absent off), Godot's numbers, the blend mode an enum; one merge
   const sg = worldSchema(st(), { now: now() }), gf = (k: string) => fieldAt(sg, `environment.${k}`);
   const e1g = edit({ 'environment.glowEnabled': true, 'environment.glowIntensity': 0.8, 'environment.glowBlendMode': 'additive', 'environment.glowHdrThreshold': 0.9 });
-  check('environment glow rows: glowEnabled a check (off when absent), intensity 0.3 / threshold 1 / cap 12 shown when absent, blend mode additive | screen (screen); an edit is one merge, read back',
-    gf('glowEnabled')?.t === 'check' && gf('glowEnabled')?.value === false && gf('glowIntensity')?.value === 0.3 && gf('glowHdrThreshold')?.value === 1 && gf('glowHdrLuminanceCap')?.value === 12 && gf('glowStrength')?.value === 1 && gf('glowBloom')?.value === 0 && gf('glowHdrScale')?.value === 2
+  check('environment glow rows: glowEnabled a check (off when absent), intensity 0.3 / threshold 1 / cap 12 shown when absent, strength dragged 0.8..1.25 and typed up to 2, blend mode additive | screen (screen); an edit is one merge, read back',
+    gf('glowEnabled')?.t === 'check' && gf('glowEnabled')?.value === false && gf('glowIntensity')?.value === 0.3 && gf('glowHdrThreshold')?.value === 1 && gf('glowHdrLuminanceCap')?.value === 12 && gf('glowStrength')?.value === 1 && gf('glowStrength')?.softMin === 0.8 && gf('glowStrength')?.softMax === 1.25 && gf('glowStrength')?.max === 2 && gf('glowBloom')?.value === 0 && gf('glowHdrScale')?.value === 2
       && canon(gf('glowBlendMode')?.options?.map((o: any) => o.v)) === canon(['additive', 'screen']) && gf('glowBlendMode')?.value === 'screen'
       && e1g.one.ok && e1g.ops.length === 1 && st().environment?.glowEnabled === true && st().environment?.glowIntensity === 0.8 && st().environment?.glowBlendMode === 'additive' && readBack('environment.glowEnabled') === true,
     JSON.stringify({ f: ['glowEnabled', 'glowIntensity', 'glowBlendMode'].map(gf), errs: e1g.errors, env: st().environment }));
   // auto exposure: a check (autoExposureEnabled, absent off), Godot 3's numbers shown when absent; one merge
   const sa = worldSchema(st(), { now: now() }), af = (k: string) => fieldAt(sa, `environment.${k}`);
   const e1a = edit({ 'environment.autoExposureEnabled': true, 'environment.autoExposureScale': 0.6, 'environment.autoExposureMaxLuma': 4 });
-  check('environment auto exposure rows: autoExposureEnabled a check (off when absent), scale 0.4 / speed 0.5 / min luma 0.05 / max luma 8 shown when absent, the registry\'s limits; an edit is one merge, read back',
-    af('autoExposureEnabled')?.t === 'check' && af('autoExposureEnabled')?.value === false && af('autoExposureScale')?.value === 0.4 && af('autoExposureSpeed')?.value === 0.5 && af('autoExposureMinLuma')?.value === 0.05 && af('autoExposureMaxLuma')?.value === 8
+  check('environment auto exposure rows: autoExposureEnabled a check (off when absent), scale 0.4 / speed 0.5 / min luma 0.16 / max luma 8 shown when absent, the registry\'s limits; an edit is one merge, read back',
+    af('autoExposureEnabled')?.t === 'check' && af('autoExposureEnabled')?.value === false && af('autoExposureScale')?.value === 0.4 && af('autoExposureSpeed')?.value === 0.5 && af('autoExposureMinLuma')?.value === 0.16 && af('autoExposureMaxLuma')?.value === 8
       && af('autoExposureScale')?.min === 0.01 && af('autoExposureMaxLuma')?.max === 16
       && e1a.one.ok && e1a.ops.length === 1 && st().environment?.autoExposureEnabled === true && st().environment?.autoExposureScale === 0.6 && st().environment?.autoExposureMaxLuma === 4 && readBack('environment.autoExposureEnabled') === true,
     JSON.stringify({ f: ['autoExposureEnabled', 'autoExposureScale', 'autoExposureMaxLuma'].map(af), errs: e1a.errors, env: st().environment }));

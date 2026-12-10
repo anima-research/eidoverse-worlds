@@ -544,8 +544,10 @@ if (G) {
   BUS.bus.emit('build-mode', true);
   await settles(() => lines().length === 1);
   const o = lines()[0], bb = o ? new core.THREE.Box3().setFromBufferAttribute(o.geometry.attributes.position) : null;
-  check('O1 in builder mode the volume\'s host wears one outline: its zone\'s box (3 × 3 × 3 m about the host\'s origin), a gizmo, never picked', lines().length === 1 && !!bb && same(bb.min.toArray(), [-1.5, -1.5, -1.5]) && same(bb.max.toArray(), [1.5, 1.5, 1.5])
-    && o.userData.isGizmo === true && (() => { host.updateMatrixWorld(true); const hits = new core.THREE.Raycaster(new core.THREE.Vector3(1.5, 1.5, 5), new core.THREE.Vector3(0, 0, -1)).intersectObject(host, true); return hits.length === 0; })() && o.material.depthTest === false, [lines().length, bb?.min?.toArray(), bb?.max?.toArray()]);
+  check('O1 in builder mode the volume\'s host wears one outline: its zone\'s box (3 × 3 × 3 m about the host\'s origin), a gizmo, never picked; depth-tested, with a copy at 0.3 drawn only where a wall hides it (R 12-09: dim behind walls)', lines().length === 1 && !!bb && same(bb.min.toArray(), [-1.5, -1.5, -1.5]) && same(bb.max.toArray(), [1.5, 1.5, 1.5])
+    && o.userData.isGizmo === true && (() => { host.updateMatrixWorld(true); const hits = new core.THREE.Raycaster(new core.THREE.Vector3(1.5, 1.5, 5), new core.THREE.Vector3(0, 0, -1)).intersectObject(host, true); return hits.length === 0; })()
+    && o.material.depthTest === true && (() => { const b = o.children.find((c) => c.userData?.giBehind); return !!b && b.geometry === o.geometry && b.material.depthTest === true && b.material.depthFunc === core.THREE.GreaterDepth && Math.abs(b.material.opacity / o.material.opacity - 0.3) < 1e-9; })(),
+    [lines().length, bb?.min?.toArray(), bb?.max?.toArray(), o?.material.depthTest, o?.children.map((c) => [c.material?.depthFunc, c.material?.opacity])]);
   check('O2 a volume whose grid is baked shows baked', await settles(() => G.volumeStatus('room') === 'baked' && lines()[0]?.userData.giOutline === 'baked'), [G.volumeStatus('room'), lines()[0]?.userData.giOutline]);
   const GO = await import('../../client/lib/render/gioutline.js');
   check('O6 the Inspector\'s status line reads what the outline shows (gioutline giStatus, written as it draws)', GO.giStatus.get('room') === 'baked', [...GO.giStatus]);

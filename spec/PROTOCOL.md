@@ -307,11 +307,13 @@ lives in whatever reads it — a renderer, the authority's checks, a script.
   {tonemapMode?, tonemapExposure?, fogDensity?, ambientLightColor?, ambientLightEnergy?,
   ambientLightSkyContribution?}` (trial; Godot's `Environment` property names,
   camelCased) is what is done to light whatever lit it: the tone curve
-  (`linear | reinhard | aces | agx | neutral`, three's curves, absent `aces`)
+  (`linear | reinhard | aces | agx | neutral`, three's curves, absent `aces`;
+  a world founded since 2026-12-10 starts with `neutral`, written at founding as
+  starter config, so no world founded before changes look)
   and the exposure before it, glow (Godot's `glow*` fields at Godot's latest
   defaults, off unless `glowEnabled`; each viewer may turn it down or off for
   themselves, never up), auto exposure (Godot 3's `autoExposure*` fields, off
-  unless `autoExposureEnabled`: × scale / the view's average brightness, clamped
+  unless `autoExposureEnabled`, but `autoExposureMinLuma` absent is 0.16, a lift of at most ×2.5, not Godot 3's ×8: × scale / the view's average brightness, clamped
   and eased; one adapted value per viewer's head, runtime only, never logged or
   synced; a viewer may turn it off and a client may skip it, so a world must look
   right at `tonemapExposure` × the sky's), ambient occlusion (Godot's `ssao*`

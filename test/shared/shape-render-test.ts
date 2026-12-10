@@ -402,8 +402,8 @@ await tryRow('EN', async () => {
     ['min below 0', { autoExposureMinLuma: -0.1 }, 'bounds'], ['max above 16', { autoExposureMaxLuma: 17 }, 'bounds']] as const)
     .map(([what, v, want]) => { const r = Wa.call('set', { id: '@world', component: 'environment', value: v, merge: true }); return { what, want, got: code(r) }; });
   const ev = ['ev100Night', 'ev100Day'].map((k) => ({ k, got: code(Wa.call('set', { id: '@world', component: 'environment', value: { [k]: 10 }, merge: true })) }));
-  const AABS = { autoExposureEnabled: /^false/, autoExposureScale: /^0\.4\b/, autoExposureSpeed: /^0\.5\b/, autoExposureMinLuma: /^0\.05\b/, autoExposureMaxLuma: /^8\b/ } as Record<string, RegExp>;
-  check('EN9 auto exposure: the five fields stored as sent (Godot 3\'s names and ranges: scale and speed 0.01..64, luma 0..16); bad values refused; absent says Godot 3\'s default for each',
+  const AABS = { autoExposureEnabled: /^false/, autoExposureScale: /^0\.4\b/, autoExposureSpeed: /^0\.5\b/, autoExposureMinLuma: /^0\.16\b/, autoExposureMaxLuma: /^8\b/ } as Record<string, RegExp>;
+  check('EN9 auto exposure: the five fields stored as sent (Godot 3\'s names and ranges: scale and speed 0.01..64, luma 0..16); bad values refused; absent says Godot 3\'s default for each but min luma (0.16: a lift of at most ×2.5, R 12-09)',
     a1.ok && same(ea(), AEV) && abad.every((b) => b.got === b.want) && Object.entries(AABS).every(([k, re]) => re.test(K.absentMeans?.[k] ?? '')) && K.fields.autoExposureEnabled === 'bool',
     { a1: a1.refused, stored: ea(), bad: abad.filter((b) => b.got !== b.want), absent: Object.fromEntries(Object.keys(AABS).map((k) => [k, K.absentMeans?.[k]])) });
   check('EN9 …the EV100 slots (ev100Night, ev100Day) are no longer reserved: tonemapExposure is the world\'s one manual exposure, and a write of either is refused as no field of environment',

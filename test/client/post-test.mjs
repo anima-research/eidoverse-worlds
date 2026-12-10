@@ -238,7 +238,7 @@ console.log('AUTO EXPOSURE — Godot 3\'s auto_exposure_*: a pass of the same pi
   ae(AEON); d = frame();
   const n = node();
   check('AE2 autoExposureEnabled alone (no glow): the frame goes through one pipeline, its passes \'ae\', no glow built', viaPipe(d) && pipelinesMade === made + 1 && dbg().passes === 'ae' && !!n && live()?.glow == null, { d: show(d), passes: dbg().passes, glow: !!live()?.glow });
-  check('AE2 …absent fields are Godot 3\'s defaults: scale 0.4, speed 0.5, min luma 0.05, max luma 8', !!n && near(n.uScale.value, 0.4) && near(n.speed, 0.5) && near(n.uLo.value, 0.05) && near(n.uHi.value, 8),
+  check('AE2 …absent fields are Godot 3\'s defaults (scale 0.4, speed 0.5, max luma 8) but min luma 0.16, a lift of at most ×2.5', !!n && near(n.uScale.value, 0.4) && near(n.speed, 0.5) && near(n.uLo.value, 0.16) && near(n.uHi.value, 8),
     n && { scale: n.uScale.value, speed: n.speed, lo: n.uLo.value, hi: n.uHi.value });
   check('AE2 …the readout: the world\'s auto exposure and this view\'s adaptation', dbg().autoExposure?.enabled === true && dbg().autoExposure?.viewer === true && !!dbg().autoExposure?.view, dbg().autoExposure);
   ae({ ...AEON, autoExposureScale: 1.2, autoExposureSpeed: 3, autoExposureMinLuma: 0.2, autoExposureMaxLuma: 4 }); d = frame();

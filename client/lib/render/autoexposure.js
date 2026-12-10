@@ -29,8 +29,8 @@
 import { FloatType, RenderTarget, TempNode, QuadMesh, NodeMaterial, RendererUtils, NodeUpdateType, Vector2 } from 'three/webgpu';
 import { Fn, Loop, ivec2, int, float, vec2, vec4, uniform, texture, screenCoordinate, max, min, clamp, mix, nodeObject } from 'three/tsl';
 
-/** absent = Godot 3's default for each field (the registry's absentMeans say the same) */
-export const AE_ABSENT = Object.freeze({ enabled: false, scale: 0.4, speed: 0.5, minLuma: 0.05, maxLuma: 8 });
+/** absent = Godot 3's default for each field but minLuma: 0.16 lifts a dark view at most ×2.5, not Godot 3's ×8 (R 12-09; the registry's absentMeans) */
+export const AE_ABSENT = Object.freeze({ enabled: false, scale: 0.4, speed: 0.5, minLuma: 0.16, maxLuma: 8 });
 export const SHRINK = Object.freeze([243, 81, 27, 9, 3]);   // Godot 3's exposure_shrink sizes above the final 1 × 1
 export const FORCE_AFTER_S = 1;      // Godot 3: a frame more than a second after the last takes the measured value at once
 export const LUMA_FLOOR = 1e-4;

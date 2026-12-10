@@ -62,9 +62,9 @@ export const SETTINGS = {
   'post.autoExposure': { type: 'bool', tiers: { low: false, medium: true, high: true, ultra: true }, label: 'auto exposure', showIf: 'post.enabled',
     hint: 'Some worlds adapt their brightness to what you look at, as an eye does: darker towards a bright sky, brighter in a dark room, easing over a few seconds. Off keeps the world at its owner\'s fixed brightness, and costs less. A world that does not adapt looks the same either way. Not drawn in a headset yet.' },
   // the viewer's own brightness, in stops, on top of whatever the world and auto exposure give; not a post effect, so
-  // post.enabled off leaves it in place. A world never sees or sets it
-  'view.brightness': { type: 'enum', values: [-1, -0.5, 0, 0.5, 1], default: 0, label: 'brightness',
-    hint: 'Your own brightness for every world, in stops: +1 is twice as bright, −1 half. Only your view changes. Changes live.' },
+  // post.enabled off leaves it in place. A world never sees or sets it. ±2 stops (R 12-09; Firestorm's exposure runs 0.5..4)
+  'view.brightness': { type: 'enum', values: [-2, -1.5, -1, -0.5, 0, 0.5, 1, 1.5, 2], default: 0, label: 'brightness',
+    hint: 'Your own brightness for every world, in stops: +1 is twice as bright, +2 four times, −1 half. Only your view changes. Changes live.' },
   'particles.density': { type: 'enum', values: ['low', 'med', 'full'], tiers: { low: 'low', medium: 'full', high: 'full', ultra: 'full' },
     shed: { floor: 'low' }, was: 'ew-particles', label: 'particles',
     hint: 'How many sprites particle effects draw. auto lets the engine thin them under load and restore them after.' },

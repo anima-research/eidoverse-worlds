@@ -113,15 +113,15 @@ const ENV_NUMS = [
   ['tonemapExposure', 'exposure', 0.3, 1.8, 0.05, 1, '×'], ['fogDensity', 'fog density', 0, 0.06, 0.001, 0.018, '1/m'],
   ['ambientLightEnergy', 'ambient light', 0, 4, 0.05, 1], ['ambientLightSkyContribution', 'sky\'s share of ambient', 0, 1, 0.05, 1],
 ];
-// glow: Godot's numbers, absent shown at Godot latest's defaults (the registry's absentMeans)
+// glow: Godot's numbers, absent shown at Godot latest's defaults (the registry's absentMeans); strength drags 0.8..1.25, typed 0..2 (R 12-09)
 const GLOW_NUMS = [
-  ['glowIntensity', 'glow intensity', 2, 0.05, 0.3], ['glowStrength', 'glow strength', 2, 0.05, 1], ['glowBloom', 'glow bloom', 1, 0.01, 0],
+  ['glowIntensity', 'glow intensity', 2, 0.05, 0.3], ['glowStrength', 'glow strength', 1.25, 0.05, 1, 0.8], ['glowBloom', 'glow bloom', 1, 0.01, 0],
   ['glowHdrThreshold', 'glow threshold', 4, 0.05, 1], ['glowHdrScale', 'glow scale', 4, 0.05, 2], ['glowHdrLuminanceCap', 'glow cap', 64, 1, 12],
 ];
-// auto exposure: Godot 3's numbers, absent shown at its defaults (the registry's absentMeans)
+// auto exposure: Godot 3's numbers, absent shown at the registry's absentMeans (min luma 0.16, not Godot 3's 0.05)
 const AE_NUMS = [
   ['autoExposureScale', 'auto exposure scale', 2, 0.05, 0.4], ['autoExposureSpeed', 'auto exposure speed', 4, 0.05, 0.5],
-  ['autoExposureMinLuma', 'auto exposure min luma', 1, 0.01, 0.05], ['autoExposureMaxLuma', 'auto exposure max luma', 16, 0.1, 8],
+  ['autoExposureMinLuma', 'auto exposure min luma', 1, 0.01, 0.16], ['autoExposureMaxLuma', 'auto exposure max luma', 16, 0.1, 8],
 ];
 // ambient occlusion: Godot's ssao_* numbers, absent shown at its defaults (the registry's absentMeans)
 const SSIL_NUMS = [['ssilRadius', 'bounce radius', 8, 0.1, 5], ['ssilIntensity', 'bounce intensity', 4, 0.05, 1], ['ssilNormalRejection', 'bounce normal rejection', 1, 0.05, 1]];
@@ -205,8 +205,8 @@ export function worldSchema(st, live = {}) {
   const GM = SPEC.environment.enums.glowBlendMode;
   envFields.push({ t: 'check', k: 'glowEnabled', label: 'glow', value: en.glowEnabled === true, def: false, ...ro,
     hint: ro.hint ?? 'what is brighter than white glows round its edges (lamps, fire, the sun on metal). Each viewer may turn it down for themselves' },
-  ...GLOW_NUMS.map(([k, label, softMax, step, def]) => ({ t: 'num', k, label, value: typeof en[k] === 'number' ? en[k] : def, def,
-    ...limitsOf('environment', k), softMax, step, dp: 2, ...ro })),
+  ...GLOW_NUMS.map(([k, label, softMax, step, def, softMin]) => ({ t: 'num', k, label, value: typeof en[k] === 'number' ? en[k] : def, def,
+    ...limitsOf('environment', k), ...(softMin != null ? { softMin } : {}), softMax, step, dp: 2, ...ro })),
   { t: 'enum', k: 'glowBlendMode', label: 'glow blend', value: GM.includes(en.glowBlendMode) ? en.glowBlendMode : 'screen', def: 'screen', options: GM.map((v) => ({ v, label: v })), ...ro });
   // auto exposure (Godot 3's auto_exposure_*): off unless enabled, absent numbers shown at Godot 3's defaults
   envFields.push({ t: 'check', k: 'autoExposureEnabled', label: 'auto exposure', value: en.autoExposureEnabled === true, def: false, ...ro,

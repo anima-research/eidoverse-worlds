@@ -16,7 +16,7 @@ import { pending, P } from './scheduler.js';
 import { ask, spent } from './framebudget.js';
 import { worldLights, glowScale } from './lightrig.js';
 import { settings, SETTINGS } from '../settings.js';
-import { giBoxLines, giStatus } from './gioutline.js';
+import { giBoxLines, giStatus, disposeGiBoxLines } from './gioutline.js';
 export { GI_PLACE, GI_OUTLINE, giBoxLines } from './gioutline.js';
 import { foldOfView } from '../../../shared/zone.js';
 import { worldPose, offChain } from '../../../shared/protocol/simlayer.js';
@@ -334,7 +334,7 @@ export function volumeStatus(id) {
   if (job?.queue.some((q) => q.l === l) || !l.added) return 'baking';
   return dirtyAt || starting ? 'stale' : 'baked';
 }
-function dropOutline(id) { giStatus.delete(id); const o = outlines.get(id); if (!o) return; o.obj.parent?.remove(o.obj); o.obj.geometry.dispose(); o.obj.material.dispose(); outlines.delete(id); }
+function dropOutline(id) { giStatus.delete(id); const o = outlines.get(id); if (!o) return; o.obj.parent?.remove(o.obj); disposeGiBoxLines(o.obj); outlines.delete(id); }
 function syncOutlines() {
   const es = state.st?.entities ?? {}, want = new Set(), hosts = building ? objects() : null;
   if (building) for (const id in es) {

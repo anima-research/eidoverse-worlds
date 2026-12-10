@@ -242,20 +242,20 @@ try {
 
   const flat = await js(`const p = globalThis.__pp, a = globalThis.__ae, post = await import('/lib/render/post.js'), g = globalThis;
     const view = async (l, r, ae) => { a.paint(l, r); await a.none(); g.__want.ae = { autoExposureEnabled: true, ...ae }; const first = await a.aeFrame(); const got = await a.read(); return { first, got, d: post.postDebug() }; };
-    const grey = await view([0.1, 0.1, 0.1], undefined, {});
-    const ref4 = a.plainAt(4);
+    const grey = await view([0.2, 0.2, 0.2], undefined, {});
+    const ref2 = a.plainAt(2);
     const dark = await view([0.01, 0.01, 0.01], undefined, {});
-    const ref8 = a.plainAt(8);
+    const ref25 = a.plainAt(2.5);
     const red = await view([0.3, 0.1, 0.05], undefined, {});
     const split = await view([0.02, 0.02, 0.02], [0.38, 0.38, 0.38], {});
     const bright = await view([0.1, 0.1, 0.1], undefined, { autoExposureScale: 0.8, autoExposureMinLuma: 0.2 });
     await a.none();
-    return { grey: grey.got, greyForced: grey.d.autoExposure?.view, greyDiff: p.diff(grey.first, ref4), dark: dark.got, darkDiff: p.diff(dark.first, ref8), red: red.got, split: split.got, bright: bright.got, passes: grey.d.passes };`);
+    return { grey: grey.got, greyForced: grey.d.autoExposure?.view, greyDiff: p.diff(grey.first, ref2), dark: dark.got, darkDiff: p.diff(dark.first, ref25), red: red.got, split: split.got, bright: bright.got, passes: grey.d.passes };`);
   console.log(`  · ${JSON.stringify(flat)}`);
-  check("PXA1 auto exposure alone (no glow), a flat view at 0.1: a pipeline whose FIRST frame measures 0.1 and exposes × 0.4 / 0.1 = 4, the same picture as the plain path at exposure 4 (a multiplier with tonemapExposure, nothing else)",
-    flat.passes === "ae" && Math.abs(flat.grey?.lum - 0.1) < 1e-3 && Math.abs(flat.grey?.factor - 4) < 0.04 && flat.greyForced?.forced === 1 && flat.greyDiff.max <= 1, JSON.stringify({ grey: flat.grey, forced: flat.greyForced, diff: flat.greyDiff }));
-  check("PXA2 a view darker than autoExposureMinLuma (0.01 < 0.05) is brightened only to scale / min = 8 (Godot's clamp on the luminance), the plain picture at 8, on its first frame too",
-    Math.abs(flat.dark?.lum - 0.05) < 1e-4 && flat.darkDiff.max <= 1, JSON.stringify({ dark: flat.dark, diff: flat.darkDiff }));
+  check("PXA1 auto exposure alone (no glow), a flat view at 0.2: a pipeline whose FIRST frame measures 0.2 and exposes × 0.4 / 0.2 = 2, the same picture as the plain path at exposure 2 (a multiplier with tonemapExposure, nothing else)",
+    flat.passes === "ae" && Math.abs(flat.grey?.lum - 0.2) < 2e-3 && Math.abs(flat.grey?.factor - 2) < 0.02 && flat.greyForced?.forced === 1 && flat.greyDiff.max <= 1, JSON.stringify({ grey: flat.grey, forced: flat.greyForced, diff: flat.greyDiff }));
+  check("PXA2 a view darker than autoExposureMinLuma (0.01 < its absent 0.16) is brightened only to scale / min = 2.5 (Godot's clamp on the luminance; R 12-09: a lift of about ×2–3, not Godot 3's ×8), the plain picture at 2.5, on its first frame too",
+    Math.abs(flat.dark?.lum - 0.16) < 1e-4 && flat.darkDiff.max <= 1, JSON.stringify({ dark: flat.dark, diff: flat.darkDiff }));
   check("PXA3 the measure is the brightest channel (Godot), not luminance: a view at linear (0.3, 0.1, 0.05) measures 0.3 (its luminance is 0.14)", Math.abs(flat.red?.lum - 0.3) < 2e-3, JSON.stringify(flat.red));
   check("PXA4 the measure is the arithmetic mean over the view (Godot), not a log mean: half 0.02, half 0.38 measures 0.2 (a log mean would be 0.087)", Math.abs(flat.split?.lum - 0.2) < 0.01, JSON.stringify(flat.split));
   check("PXA5 the fields reach the GPU: scale 0.8 over a min luma of 0.2 holds a view at 0.1 to 0.2, exposure 4", Math.abs(flat.bright?.lum - 0.2) < 1e-4 && Math.abs(flat.bright?.factor - 4) < 0.01, JSON.stringify(flat.bright));

@@ -49,7 +49,7 @@ const SHOW = {
   'post.glow': (v) => `${v}%`,
   'post.ao': (v) => `${v}%`,
   'post.ssil': (v) => `${v}%`,
-  'view.brightness': (v) => (v === 0 ? 'normal' : `${v > 0 ? '+' : '−'}${Math.abs(v) === 0.5 ? '½' : Math.abs(v)} stop`),
+  'view.brightness': (v) => { const a = Math.abs(v), w = Math.trunc(a); return v === 0 ? 'normal' : `${v > 0 ? '+' : '−'}${w || ''}${a % 1 ? '½' : ''} stop${a > 1 ? 's' : ''}`; },
   'shadows.sunResolution': (v) => `${v}²`,
   'shadows.spotResolution': (v) => `${v}²`,
   'shadows.lampCount': (v) => (v > lampShadowFit() ? `${v} (this GPU fits ${lampShadowFit()})` : `${v}`),
