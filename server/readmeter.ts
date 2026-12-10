@@ -1,6 +1,8 @@
 import { envNumber } from "./limits.ts";
+import { WORK_BUDGET, WORK_CLOCK_MS } from "../shared/protocol/authority/spatial.js";
 export const METER_SCALE = envNumber("EIDO_METER_SCALE", 1, (n) => n >= 1);
 export const READ = { n: 300, ms: 1500 * METER_SCALE, window: 10_000 };
+WORK_BUDGET.ms = WORK_CLOCK_MS * METER_SCALE;   // the per-request clock is a backstop (the counted units are the limit), scaled like READ.ms
 
 /** The authority's own time for one request's reply (server/worldlog.ts requestSync sets it; never sent to anyone). */
 export const authorityTime = new WeakMap<object, number>();
