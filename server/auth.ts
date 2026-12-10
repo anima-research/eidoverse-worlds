@@ -103,9 +103,10 @@ export function agentTokens() {
       const names = new Set<string>();
       const bySub = new Map<string, string>();
       if (live) {
-        const accepted = readTokenRegistry(AGENT_TOKENS_PATH, AGENT_TOKENS_EXAMPLE);
+        // read first: a file that can't be read or parsed is said once, below, naming the path
         const raw = JSON.parse(readFileSync(AGENT_TOKENS_PATH, "utf8")) as Record<string, { id?: string; subs?: string[] }>;
         if (!raw || typeof raw !== "object" || Array.isArray(raw)) throw new Error("not an object of tokens");
+        const accepted = readTokenRegistry(AGENT_TOKENS_PATH, AGENT_TOKENS_EXAMPLE);
         const entries = Object.entries(raw).filter(([, v]) => typeof v?.id === "string" && v.id);
         const spellings = new Map<string, Set<string>>(); for (const [, v] of entries) { const k = v.id!.toLowerCase(); spellings.set(k, (spellings.get(k) ?? new Set()).add(v.id!)); }
         const refused: string[] = [];

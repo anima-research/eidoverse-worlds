@@ -60,7 +60,8 @@ if (process.platform !== "win32" && process.getuid?.() !== 0) {
   const dSaid = said(() => { d = agentTokens(); }), again = said(() => agentTokens());
   chmodSync(etc, 0o700);
   check("a registry whose directory can't be searched: no key authorizes, alice's name stays reserved", d.byToken.size === 0 && d.names.has("alice"), JSON.stringify({ byToken: [...d.byToken], names: [...d.names] }));
-  check("...and it is said, naming the file", dSaid.includes(live), dSaid || "(nothing on stderr)");
+  check("...and it is said once, by the server, naming the file and why (EACCES), never as a missing registry",
+    dSaid.includes(`[perm] ${live} unreadable`) && dSaid.includes("EACCES") && !dSaid.includes("missing") && dSaid.split("\n").length === 1, dSaid || "(nothing on stderr)");
   check("...once, not on every call while it stays so", !again, again);
 }
 done();
