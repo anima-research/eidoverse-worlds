@@ -292,10 +292,10 @@ export class AgentGround {
   /** Collides as its carrier, so no support of its own: mounted, and not a piece (parent.piece). A piece collides itself
    *  at its world pose, as the browser fits it into its thing's collider (models.js fitThing). */
   carried(id: string): boolean { const m = this.a.mounts.get(id); return !!m && m.piece !== true; }
-  /** A thing moved or swung: its pieces' supports follow it. */
+  /** A thing moved, swung or changed parent: every piece below it follows, under cargo too (a lantern's glass, on a tray). */
   syncPieces(id: string, depth = 0) {
     if (depth > 32) return;
-    for (const [k, m] of this.a.mounts) if (m.to === id && m.piece === true) { this.trackSupport(this.syncSupport(k)); this.syncPieces(k, depth + 1); }
+    for (const [k, m] of this.a.mounts) if (m.to === id && k !== id) { if (m.piece === true) this.trackSupport(this.syncSupport(k)); this.syncPieces(k, depth + 1); }
   }
 
   private openPosed(id: string, e: Entity | undefined): Entity | undefined {

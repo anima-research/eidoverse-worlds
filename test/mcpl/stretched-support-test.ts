@@ -293,5 +293,32 @@ console.log("a door built as a thing with a piece (parent.piece)");
   check("control: the same leaf as cargo (no mark) collides as its carrier, so no support of its own", supportShape("w/leaf") === null && near(groundAt(99.5, 2.05, -0.8), 0) && near(groundAt(100.3, 2.05, 0), 0), String(supportShape("w/leaf")));
 }
 
+console.log("a piece under cargo follows when the cargo's carrier moves");
+{
+  // a tray carries a lantern (cargo, no mark), and the lantern's glass is a piece of it: the glass has support of its own,
+  // and when the tray moves, or the lantern moves to another tray, the glass's support goes with it
+  const ag: any = new WorldAgent({ name: "visitor", world: "w", url: noWorldUrl() });
+  ag.ground.geomFor = async () => ({ bbox: { min: [-0.5, 0, -0.2], max: [0.5, 2, 0.2], size: [1, 2, 0.4] } });
+  ag.ground.meshFor = async () => null;
+  const tray = (x: number) => ({ id: "tray", kind: "thing", pos: [x, 0, 0], yaw: 0, actor: "x" });
+  ag.entities.set("tray", tray(120)); ag.entities.set("tray2", { id: "tray2", kind: "thing", pos: [140, 0, 0], yaw: 0, actor: "x" });
+  ag.entities.set("lantern", { id: "lantern", kind: "thing", pos: [0, 0, 0], yaw: 0, actor: "x" });
+  ag.entities.set("glass", { id: "glass", model: "zz/glass.glb", kind: "thing", pos: [0, 0, 0], yaw: 0, actor: "x" });
+  ag.mounts.set("lantern", { to: "tray", offset: [0, 0, 0] }); ag.mounts.set("glass", { to: "lantern", offset: [0, 0, 0], piece: true });
+  await ag.ground.syncSupport("glass");
+  await tryUntil("the glass holds a body up on the first tray", () => near(groundAt(120.2, 2.05, 0), 2), { ms: 500, step: 10 });
+  const prev = ag.entities.get("tray"); ag.entities.set("tray", tray(130));
+  ag.onThingChange({ id: "tray", what: "pose" }, prev, true, "x", 0);
+  let moved: number | null = null;
+  await tryUntil("the glass's support moved with the tray", () => near(moved = groundAt(130.2, 2.05, 0), 2), { ms: 1000, step: 10 });
+  check("the tray moved: the glass, a piece of the lantern it carries, holds a body up where it went, and not where it was", near(moved, 2) && near(groundAt(120.2, 2.05, 0), 0), `there ${moved}, left ${groundAt(120.2, 2.05, 0)}`);
+  ag.mounts.set("lantern", { to: "tray2", offset: [0, 0, 0] });
+  ag.onThingChange({ id: "lantern", what: "parent" }, ag.entities.get("lantern"), true, "x", 0);
+  let onto: number | null = null;
+  await tryUntil("the glass's support moved with the lantern", () => near(onto = groundAt(140.2, 2.05, 0), 2), { ms: 1000, step: 10 });
+  check("the lantern moved to another tray: the glass's support followed it", near(onto, 2) && near(groundAt(130.2, 2.05, 0), 0), `there ${onto}, left ${groundAt(130.2, 2.05, 0)}`);
+  ag.ground.dropSupport("glass");
+}
+
 console.log(failures ? `\x1b[31m${failures} failed\x1b[0m` : "\x1b[32mall checks passed\x1b[0m");
 process.exit(failures ? 1 : 0);
