@@ -16,7 +16,7 @@ plugin({ name: "frame-draw-stub", setup(b) {
 const { check, done } = suite("frame-draw");
 const stub: any = await import(STUB);
 const { frameDraw } = await import("../../client/lib/render/frame-draw.js");
-const { captureFrame, captureFrom } = await import("../../client/lib/render/capture.js");
+const { captureFrame, captureFrom, warmFrame, frameIsUniform } = await import("../../client/lib/render/capture.js");
 const draws = () => stub.log.filter((e: string) => e === "draw").length;
 const reset = () => { stub.log.length = 0; delete (globalThis as any).__gpuLost; };
 
@@ -59,6 +59,25 @@ const reset = () => { stub.log.length = 0; delete (globalThis as any).__gpuLost;
   let err = ""; try { captureFrame(); } catch (e) { err = String(e); }
   stub.state.png = was;
   check("a blank readback is refused, not sent", /empty frame readback/.test(err) && draws() === 1, { err, log: stub.log });
+}
+{
+  reset();
+  warmFrame();
+  check("warmFrame draws once and reads nothing back", stub.log.join() === "draw", stub.log);
+  reset(); (globalThis as any).__gpuLost = { fired: true };
+  warmFrame();
+  check("...and after a GPU loss it draws nothing", stub.log.length === 0, stub.log);
+}
+{
+  const flat = (rgba: number[]) => Array.from({ length: 64 }, () => rgba).flat();
+  const into = (data: number[]) => ({ getContext: () => ({ clearRect() {}, drawImage() {}, getImageData: () => ({ data: Uint8ClampedArray.from(data) }) }) });
+  const off = flat([250, 250, 250, 255]); off[4 * 37 + 1] = 120;
+  const alpha = flat([0, 0, 0, 0]); alpha[4 * 5 + 3] = 255;
+  const noise = flat([200, 200, 200, 255]); noise[4 * 9] = 202;
+  check("a flat frame is uniform (frameIsUniform, over an 8x8 sample)", frameIsUniform({}, into(flat([250, 250, 250, 255]))) === true);
+  check("...one sample off the colour is not, nor is a difference in alpha alone",
+    frameIsUniform({}, into(off)) === false && frameIsUniform({}, into(alpha)) === false);
+  check("...and samples within 3 levels of the first still count as uniform", frameIsUniform({}, into(noise)) === true);
 }
 {
   const BASE = fileURLToPath(new URL("../../client/lib/base.js", import.meta.url));

@@ -548,6 +548,7 @@ doesn't pay for its time (nissa, 2026-12-02).
 | animnames-retry | main | `test/client/animnames-retry-test.ts` | bun | 2.5 s | 180 s |
 | screenshots | main | `test/harness/bun-test.ts test/server/screenshots-test.ts` | bun | 9 s | 180 s |
 | snapframe-render | main | `test/client/snapframe-render-test.ts` | bun | 0.1 s | 180 s |
+| snap-retry | main | `test/client/snap-retry-test.ts` | bun | 0.2 s | 180 s |
 | snapframe | main | `test/server/snapframe-test.ts` | bun | 2 s | 180 s |
 | anim-backpressure | main | `test/server/anim-backpressure-test.ts` | bun | 0.3 s | 180 s |
 | anim-wire | main | `test/mcpl/anim-wire-test.ts` | bun | 6 s | 180 s |

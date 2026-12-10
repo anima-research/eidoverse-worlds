@@ -385,6 +385,7 @@ export const SUITES: [string, string, number][] = [ // name, file, tail lines to
   ["animnames-retry", "client/animnames-retry-test.ts", 1], // a failed defs fetch is retried with back-off
   ["screenshots", "harness/bun-test.ts test/server/screenshots-test.ts", 1], // the screenshot broker: selection, cooldown, journeys, timeouts
   ["snapframe-render", "client/snapframe-render-test.ts", 1], // where the renderer leg puts the camera
+  ["snap-retry", "client/snap-retry-test.ts", 1], // a snap that settles draws a warm frame until one varied frame is sent; a flat frame is drawn again before it is sent
   ["snapframe", "server/snapframe-test.ts", 1], // /snap framing (dist, height, pitch) end to end through the door's agent on an owned sequencer
   ["anim-backpressure", "server/anim-backpressure-test.ts", 1], // an anim skips a socket holding a backlog; a stop never does
   ["anim-wire", "mcpl/anim-wire-test.ts", 1], // an anim's replace flag through the relay: legacy replaces, an explicit merge merges, a puppet's owner rebroadcasts it as sent

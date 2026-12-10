@@ -1,13 +1,19 @@
 import { THREE, camera } from '../core.js';
 import { remotes } from '../player/remotes.js';
 import { composeFirstPerson } from '../avatar/fp_view.js';
-import { captureFrame, captureFrom } from './capture.js';
+import { captureFrame, captureFrom, warmFrame, lastFrameUniform } from './capture.js';
 import { entities } from '../world.js';
 import { normalizeSnapFrame } from '../../../shared/snapframe.js';
 
 const _snapHead = new THREE.Vector3();
 const _snapBox = new THREE.Box3();
 
+/** A uniform frame is drawn again this many times, this far apart, before it is sent as it is (a view that really is one
+ *  colour still gets its answer). */
+export const BLANK_RETRIES = 4, BLANK_RETRY_MS = 500;
+// a page that has sent one varied frame has drawn its pipelines and uploads: later settles skip the warm frame, which on
+// a software renderer costs a whole extra draw per snap
+let warmed = false;
 const SETTLE_MS = 20_000, MAX_SETTLE_MS = 240_000, STEADY_CHECKS = 4, CHECK_MS = 250;
 /** How long this snap may spend settling: the server's `wait`, bounded; the old fixed window without one. */
 export const settleBudget = (msg) => (typeof msg?.wait === 'number' && Number.isFinite(msg.wait) && msg.wait >= 0)
@@ -26,6 +32,7 @@ async function settle(follow, budget = SETTLE_MS) {
   const moved = aimAt(near);
   let last = await readiness(follow);
   if (last.ready && !moved) return;
+  if (!warmed) warmFrame();
   const t0 = settleClock.now();
   let steady = 0;
   while (settleClock.now() - t0 < budget) {
@@ -43,51 +50,62 @@ async function settle(follow, budget = SETTLE_MS) {
 export async function capture(msg) {
   try {
     await settle(msg.follow, settleBudget(msg));
-    const r = remotes.get(msg.follow);
-    if (!r?.avatar) throw new Error(`${msg.follow} not in local scene (still loading?)`);
-    const root = r.avatar.root;
-    const fwd = new THREE.Vector3(Math.sin(root.rotation.y), 0, Math.cos(root.rotation.y));
-    const frame = normalizeSnapFrame(msg.frame);
-    let dataUrl;
-    if (msg.at) {
-      const obj = entities.get(msg.at);
-      if (obj === null || obj?.userData?.placeholder) throw new Error(`"${msg.at}" is still loading — try again in a moment`);
-      if (!obj) throw new Error(`"${msg.at}" is not a placed thing in this scene`);
-      _snapBox.setFromObject(obj);
-      if (_snapBox.isEmpty()) _snapBox.setFromCenterAndSize(obj.getWorldPosition(new THREE.Vector3()), new THREE.Vector3(1, 1, 1));
-      const center = _snapBox.getCenter(new THREE.Vector3());
-      const radius = Math.max(0.3, _snapBox.getSize(new THREE.Vector3()).length() / 2);
-      const from = root.position.clone().sub(center).setY(0);
-      if (from.lengthSq() < 1e-6) from.set(0, 0, 1);
-      from.normalize();
-      const dist = radius / Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2) * 1.1;
-      const eye = center.clone().addScaledVector(from, dist).add(new THREE.Vector3(0, radius * 0.25, 0));
-      dataUrl = captureFrom(eye, center);
-    } else if (msg.view === 'third') {
-      const dist = frame.dist ?? 3.4;
-      const eye = root.position.clone().add(new THREE.Vector3(0, frame.height ?? 2.1, 0)).addScaledVector(fwd, -dist);
-      dataUrl = captureFrom(eye,
-        root.position.clone().add(new THREE.Vector3(0, 1.2, 0)).addScaledVector(fwd, 4 * dist / 3.4));
-    } else if (msg.view === 'selfie') {
-      const eye = root.position.clone().add(new THREE.Vector3(0, frame.height ?? 1.6, 0)).addScaledVector(fwd, frame.dist ?? 2.6);
-      dataUrl = captureFrom(eye, root.position.clone().add(new THREE.Vector3(0, 1.25, 0)));
-    } else {
-      const head = r.avatar.headWorldPosition(_snapHead);
-      const box = head ? null : r.avatar.visualBounds(_snapBox);
-      const was = root.visible;   // a body already hidden stays hidden after the shot
-      dataUrl = composeFirstPerson({
-        camera,
-        yaw: root.rotation.y,
-        pitch: frame.pitch,
-        head: head ? [head.x, head.y, head.z] : null,
-        bounds: box ? { min: box.min.toArray(), max: box.max.toArray() } : null,
-        name: msg.follow,
-        setOwnVisible: (v) => { root.visible = v && was; },
-        render: captureFrame,
-      });
+    let dataUrl = shoot(msg);
+    for (let i = 0; i < BLANK_RETRIES && lastFrameUniform(); i++) {
+      await settleClock.pause(BLANK_RETRY_MS);
+      dataUrl = shoot(msg);
     }
+    if (!lastFrameUniform()) warmed = true;
     return { dataUrl };
   } catch (e) {
     return { error: e.message };
   }
+}
+
+/** One capture of the view `msg` asks for: its data URL. */
+function shoot(msg) {
+  const r = remotes.get(msg.follow);
+  if (!r?.avatar) throw new Error(`${msg.follow} not in local scene (still loading?)`);
+  const root = r.avatar.root;
+  const fwd = new THREE.Vector3(Math.sin(root.rotation.y), 0, Math.cos(root.rotation.y));
+  const frame = normalizeSnapFrame(msg.frame);
+  let dataUrl;
+  if (msg.at) {
+    const obj = entities.get(msg.at);
+    if (obj === null || obj?.userData?.placeholder) throw new Error(`"${msg.at}" is still loading — try again in a moment`);
+    if (!obj) throw new Error(`"${msg.at}" is not a placed thing in this scene`);
+    _snapBox.setFromObject(obj);
+    if (_snapBox.isEmpty()) _snapBox.setFromCenterAndSize(obj.getWorldPosition(new THREE.Vector3()), new THREE.Vector3(1, 1, 1));
+    const center = _snapBox.getCenter(new THREE.Vector3());
+    const radius = Math.max(0.3, _snapBox.getSize(new THREE.Vector3()).length() / 2);
+    const from = root.position.clone().sub(center).setY(0);
+    if (from.lengthSq() < 1e-6) from.set(0, 0, 1);
+    from.normalize();
+    const dist = radius / Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2) * 1.1;
+    const eye = center.clone().addScaledVector(from, dist).add(new THREE.Vector3(0, radius * 0.25, 0));
+    dataUrl = captureFrom(eye, center);
+  } else if (msg.view === 'third') {
+    const dist = frame.dist ?? 3.4;
+    const eye = root.position.clone().add(new THREE.Vector3(0, frame.height ?? 2.1, 0)).addScaledVector(fwd, -dist);
+    dataUrl = captureFrom(eye,
+      root.position.clone().add(new THREE.Vector3(0, 1.2, 0)).addScaledVector(fwd, 4 * dist / 3.4));
+  } else if (msg.view === 'selfie') {
+    const eye = root.position.clone().add(new THREE.Vector3(0, frame.height ?? 1.6, 0)).addScaledVector(fwd, frame.dist ?? 2.6);
+    dataUrl = captureFrom(eye, root.position.clone().add(new THREE.Vector3(0, 1.25, 0)));
+  } else {
+    const head = r.avatar.headWorldPosition(_snapHead);
+    const box = head ? null : r.avatar.visualBounds(_snapBox);
+    const was = root.visible;   // a body already hidden stays hidden after the shot
+    dataUrl = composeFirstPerson({
+      camera,
+      yaw: root.rotation.y,
+      pitch: frame.pitch,
+      head: head ? [head.x, head.y, head.z] : null,
+      bounds: box ? { min: box.min.toArray(), max: box.max.toArray() } : null,
+      name: msg.follow,
+      setOwnVisible: (v) => { root.visible = v && was; },
+      render: captureFrame,
+    });
+  }
+  return dataUrl;
 }
