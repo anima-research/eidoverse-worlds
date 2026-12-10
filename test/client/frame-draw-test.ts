@@ -1,40 +1,75 @@
-// frame-draw — the frame loop's world draw (client/lib/render/frame-draw.js, as main.js registers it): a renderer
-// session skips the per-frame draw and draws only inside a snapshot (render/capture.js captureFrame).
+// frame-draw — the frame loop's world draw (client/lib/render/frame-draw.js) and the snapshot draw (render/capture.js):
+// a session that draws on demand (CONFIG.drawOnDemand, which ?renderer sets) skips the per-frame draw, and a snapshot
+// draws exactly once, before its readback. capture.js runs for real over test/stubs/frame-draw-stub.mjs, which logs
+// each draw and readback; CONFIG is read from the real base.js under each query string.
 //
 //   BUN_RUNTIME_TRANSPILER_CACHE_PATH=0 bun test/client/frame-draw-test.ts
-import { readFileSync } from "node:fs";
+import { plugin, spawnSync } from "bun";
 import { fileURLToPath } from "node:url";
+import { stubResolve } from "../harness/stub.ts";
 import { suite } from "../gate/suite.ts";
-import { frameDraw } from "../../client/lib/render/frame-draw.js";
+const STUB = fileURLToPath(new URL("../stubs/frame-draw-stub.mjs", import.meta.url));
+plugin({ name: "frame-draw-stub", setup(b) {
+  stubResolve(b, /^\.\.\/core\.js$/, () => ({ path: STUB }));
+  stubResolve(b, /^\.\/render\.js$/, () => ({ path: STUB }));
+} });
 const { check, done } = suite("frame-draw");
-const src = (f: string) => readFileSync(fileURLToPath(new URL(f, import.meta.url)), "utf8");
+const stub: any = await import(STUB);
+const { frameDraw } = await import("../../client/lib/render/frame-draw.js");
+const { captureFrame, captureFrom } = await import("../../client/lib/render/capture.js");
+const draws = () => stub.log.filter((e: string) => e === "draw").length;
+const reset = () => { stub.log.length = 0; delete (globalThis as any).__gpuLost; };
 
 {
-  let n = 0; const draw = () => { n++; };
-  const viewer = frameDraw({}, draw); for (let i = 0; i < 5; i++) viewer();
-  check("a session that is not a renderer draws every frame", n === 5, n);
+  let n = 0; const sys = frameDraw({ drawOnDemand: false }, () => { n++; }); for (let i = 0; i < 5; i++) sys();
+  check("a session that does not draw on demand draws every frame", n === 5, n);
 }
 {
-  let n = 0; const draw = () => { n++; };
-  const renderer = frameDraw({ renderer: true }, draw); for (let i = 0; i < 5; i++) renderer();
-  check("a renderer session draws nothing in its frame loop", n === 0, n);
+  let n = 0; const sys = frameDraw({ drawOnDemand: true, renderer: false }, () => { n++; }); for (let i = 0; i < 5; i++) sys();
+  check("a session that draws on demand draws nothing in its frame loop", n === 0, n);
+  let m = 0; const asRenderer = frameDraw({ renderer: true }, () => { m++; }); asRenderer();
+  check("...and it is the drawOnDemand flag that decides, not renderer itself", m === 1, m);
 }
 {
-  let n = 0; const config: any = { renderer: false };
-  const sys = frameDraw(config, () => { n++; }); sys(); config.renderer = true; sys();
-  check("the setting is read when the frame runs, not when the system is made", n === 1, n);
+  let n = 0; const config: any = { drawOnDemand: false };
+  const sys = frameDraw(config, () => { n++; }); sys(); config.drawOnDemand = true; sys();
+  check("the flag is read when the frame runs, not when the system is made", n === 1, n);
 }
 {
-  const main = src("../../client/main.js");
-  check("main.js registers the render system through frameDraw(CONFIG, renderWorld)",
-    /registerSystem\('render', frameDraw\(CONFIG, renderWorld\)\)/.test(main));
-  check("...and no longer registers renderWorld directly", !/registerSystem\('render', renderWorld\)/.test(main));
-  check("a renderer session pins full detail without saving it, so snapshot detail does not follow frame-loop fps",
-    /if \(CONFIG\.renderer\) setFullDetail\(true, \{ persist: false \}\);/.test(main));
-  const bench = src("../../bench/draw-world-measure.ts");
-  check("the draw bench (a renderer page) draws while it waits for batches", /renderWorld\(\);\s*\n?\s*return/.test(bench));
-  const capture = src("../../client/lib/render/capture.js");
-  const body = capture.slice(capture.indexOf("export function captureFrame"), capture.indexOf("export function captureFrame") + 2000);
-  check("captureFrame still renders the frame it sends (renderWorld inside it)", body.includes("renderWorld("));
+  reset();
+  const sys = frameDraw({ drawOnDemand: true }, stub.renderWorld);
+  for (let i = 0; i < 10; i++) sys();
+  const url = captureFrame();
+  for (let i = 0; i < 10; i++) sys();
+  check("ten frames, a snapshot, ten more frames on demand: one draw, the snapshot's", draws() === 1, stub.log);
+  check("...and the snapshot reads back after it draws, and returns that frame", stub.log.join() === "draw,readback" && url === stub.state.png, stub.log);
+}
+{
+  reset();
+  captureFrom({ x: 1, y: 2, z: 3 }, { x: 4, y: 5, z: 6 });
+  check("a posed snapshot (captureFrom) aims the camera, then draws once and reads back", stub.log.join() === "look 4,5,6,draw,readback", stub.log);
+}
+{
+  reset(); (globalThis as any).__gpuLost = { fired: true };
+  let err = ""; try { captureFrame(); } catch (e) { err = String(e); }
+  check("after a GPU loss a snapshot refuses, without drawing or reading back", /GPU lost/.test(err) && stub.log.length === 0, { err, log: stub.log });
+}
+{
+  reset(); const was = stub.state.png; stub.state.png = "data:,";
+  let err = ""; try { captureFrame(); } catch (e) { err = String(e); }
+  stub.state.png = was;
+  check("a blank readback is refused, not sent", /empty frame readback/.test(err) && draws() === 1, { err, log: stub.log });
+}
+{
+  const BASE = fileURLToPath(new URL("../../client/lib/base.js", import.meta.url));
+  const configAt = (search: string) => {
+    const code = `globalThis.location = { search: ${JSON.stringify(search)}, hostname: "example.test" };
+      const { CONFIG } = await import(${JSON.stringify(BASE)}); console.log(JSON.stringify({ d: CONFIG.drawOnDemand, r: CONFIG.renderer }));`;
+    const r = spawnSync([process.execPath, "-e", code], { stdout: "pipe", stderr: "pipe" });
+    try { return JSON.parse(r.stdout.toString().trim().split("\n").pop()!); } catch { return { error: r.stderr.toString().slice(0, 300) }; }
+  };
+  const renderer = configAt("?world=w&renderer"), person = configAt("?world=w"), spectator = configAt("?world=w&spectate");
+  check("?renderer turns drawOnDemand on (base.js CONFIG)", renderer.d === true, renderer);
+  check("...a person's page and a spectator's keep drawing every frame", person.d === false && spectator.d === false, { person, spectator });
 }
 done();

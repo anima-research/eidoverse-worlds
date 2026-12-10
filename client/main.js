@@ -455,7 +455,7 @@ registerSystem('xrvignette', (dt) => tickXRVignette(dt));
 registerSystem('pixel-ratio', () => applyPendingPixelRatio());   // a resize clears the canvas: before the draw, never after
 registerSystem('instances', () => tickInstances());
 registerSystem('render', frameDraw(CONFIG, renderWorld));
-if (CONFIG.renderer) setFullDetail(true, { persist: false });
+if (CONFIG.drawOnDemand) setFullDetail(true, { persist: false });
 registerSystem('xrmirror', () => tickXRMirror());
 bus.on('xr:sit', () => { if (!xrTrySitOn(null)) setPosture('sit'); });
 bus.on('xr:stand', () => xrDismountMe('menu'));

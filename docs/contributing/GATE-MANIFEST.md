@@ -272,7 +272,7 @@ doesn't pay for its time (nissa, 2026-12-02).
 | held-pose-parity | main | `test/client/held-pose-parity-test.ts` | EIDOVERSE_DIR | 3 s | 180 s |
 | pose-handler | main | `test/server/pose-handler-test.ts` | bun | 0.2 s | 180 s |
 | plateanchor | main | `test/client/plateanchor-test.ts` | bun | 0.3 s | 180 s |
-| frame-draw | main | `test/client/frame-draw-test.ts` | bun | ? | 300 s |
+| frame-draw | main | `test/client/frame-draw-test.ts` | bun | 0.1 s | 180 s |
 | flight | main | `test/client/flight-test.ts` | bun | 0.5 s | 180 s |
 | firstperson-plate | main | `test/client/firstperson-plate-test.ts` | bun | 0.5 s | 180 s |
 | typing-pill | main | `test/client/typing-pill-test.ts` | bun | 0.4 s | 180 s |

@@ -62,6 +62,7 @@ export const CONFIG = {
   spectate: params.has('spectate'),
   renderer: params.has('renderer'),
   roam: params.has('renderer') && params.has('roam'),
+  drawOnDemand: params.has('renderer'),
   follow: params.get('follow'),
   token: params.get('key') || remembered('ew-key') || '',
   name: params.get('name') || remembered('ew-name') ||
