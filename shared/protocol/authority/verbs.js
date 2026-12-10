@@ -1,5 +1,6 @@
 import { cowState, applyCow, DIALECT, VERSION, emptyState, keyOk, utf8Len } from "../fold.js";
 import { checkRequires, KNOWN_FEATURES } from "../features.js";
+import { NEWER_ENGINE } from "../hello.js";
 import { valueCheck } from "./checks.js";
 import { COMPONENTS, STATUSES, defOf } from "../componentspec.js";
 import { normalizeCaptionArgs, captionRefusal, foldCaption } from "../../captions.js";
@@ -34,7 +35,7 @@ const FOUNDING_VERBS = {
     // the operator is then the world's top governance key. rewindWindow is left at its default (1000 change entries).
     if (a.ownerKey !== undefined && !keyOk(a.ownerKey)) refuse("shape", "ownerKey is your own governance key: ed25519:<base64url of 32 bytes> (PROTOCOL §13)", "make one on your own machine (openssl genpkey -algorithm ed25519; PROTOCOL §13, \"Whose key is tier 0\"); or leave ownerKey out");
     if (a.requires !== undefined) { const r = checkRequires(a.requires); if (r) refuse("shape", `requires: ${r.detail}`, "requires is a sorted list of namespace:name@major ids");
-      const u = a.requires.filter((id) => !KNOWN_FEATURES.has(id)); if (u.length) refuse("unsupported-feature", `this server doesn't implement ${u.join(", ")}, so it couldn't read a world requiring it`, "leave it out, or found the world on a server that implements it"); }
+      const u = a.requires.filter((id) => !KNOWN_FEATURES.has(id)); if (u.length) refuse("unsupported-feature", `${NEWER_ENGINE}\n(this server doesn't implement ${u.join(", ")}, so it couldn't read a world requiring it)`, "leave it out, or found the world on a server that implements it"); }
     const cu = w.custody(); if (!cu) throw new Error("authority bug: founding needs io.custody (the sequencer and founder keys, §13)");
     if (a.ownerKey !== undefined && (a.ownerKey === cu.operator() || a.ownerKey === cu.sequencer())) refuse("shape", "ownerKey must be your own key, not this server's", "");
     const ops = [setOp("@world", "about", { name: a.title ?? w.name, text: a.text ?? "" }), setOp("@world", "bounds", { min: [-20, -50, -20], max: [20, 12, 20] }),

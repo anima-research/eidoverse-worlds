@@ -1,6 +1,9 @@
 import { isEntityId, isComponent, utf8Len } from "../fold.js";
 import { mintId } from "../ids.js";
 import { originPlan, thingIn } from "../pieces.js";
+import { KNOWN_FEATURES, PIECES, declaredBefore, featureDecision } from "../features.js";
+/** Does this world declare pieces (features.js PIECES), so a hang may move an origin and make a body piece? */
+const piecesOn = (w) => !!w?.entries && declaredBefore(featureDecision(w.entries, KNOWN_FEATURES), PIECES, w.entries.length);
 import { fillsFromImported, idOut } from "../view.js";
 import { COMPONENTS, defOf, isNamespaced, materialize, unitTransform } from "../componentspec.js";
 import { offChain, carried, ENGINES, ends, endsUnder } from "../simlayer.js";
@@ -444,8 +447,10 @@ function buildPlace(ctx, a) {
       // its origin moves to the tie (pieces.js originPlan); what that can't carry yet keeps a pivot there
       const ti = ops.findLastIndex((o) => o.op === "set" && o.id === a.id && o.comp === "transform");
       const kids = Object.keys(st.entities).filter((k) => st.entities[k].c.parent?.to === a.id).map((k) => [k, st.entities[k].c]);
-      const plan = originPlan({ ...e.c, transform: ops[ti].value }, kids, d);
-      if (plan.refused) { ops.push(setOp(a.id, "pivot", { pos: d }));
+      const plan = piecesOn(ctx.w) ? originPlan({ ...e.c, transform: ops[ti].value }, kids, d) : null;
+      if (!plan) { ops.push(setOp(a.id, "pivot", { pos: d }));   // a world without pieces hangs it as it always has
+        ctx.notes.push({ id: a.id, hinge: { y: r3(tie), why: `it swings from the underside of ${a.hang} right above it (its pivot)` } }); }
+      else if (plan.refused) { ops.push(setOp(a.id, "pivot", { pos: d }));
         ctx.notes.push({ id: a.id, hinge: { y: r3(tie), why: `${a.id} hangs from the underside of ${a.hang} above it, and its pivot is at that hinge. ${a.id}'s origin can't move to the hinge yet, because ${plan.refused}` } }); }
       else {
         ops[ti] = setOp(a.id, "transform", plan.transform);

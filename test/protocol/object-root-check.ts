@@ -9,7 +9,7 @@ import { scratchWorld } from "../harness/scratchworld.ts";
 import { thingIn, clickPick } from "../../shared/protocol/pieces.js";
 
 const { check, done } = suite("object-root");
-const W = scratchWorld("objroot");
+const W = scratchWorld("objroot", { requires: ["eidoverse:pieces@1"] });   // a world founded with pieces (features.js PIECES)
 const LEAF = { shape: "box", size: [1, 2, 0.1] };
 const mk = (id: string, components: any) => { const r = W.call("create", { id, components }); if (!r.ok) throw new Error(`create ${id}: ${JSON.stringify(r.refused)}`); return r; };
 const T = (pos: number[]) => ({ pos, q: [0, 0, 0, 1], scale: [1, 1, 1] });
@@ -113,7 +113,7 @@ check("a dynamic thing's origin can't move yet: it says why, and the caller keep
 // the openable's hinge buttons (the Inspector's planner, editschema.editOps) write the same gesture
 mk("hatch", { transform: T([-15, 0, 15]), mesh: { shape: "box", size: [1, 0.1, 1] }, openable: {} });
 const v = W.view();
-const ed = editOps(v.entities.hatch, "hatch", { "openable.hingeL": true }, { world: v.entities, box: [[-0.5, 0, -0.5], [0.5, 0.1, 0.5]] });
+const ed = editOps(v.entities.hatch, "hatch", { "openable.hingeL": true }, { world: v.entities, box: [[-0.5, 0, -0.5], [0.5, 0.1, 0.5]], pieces: true });   // this world declares pieces
 const hb = ed.ops?.[0] ? W.send(ed.ops[0]) : null;
 check("the hinge-on-its-left-edge button moves the hatch's origin to that edge, not a pivot", !!hb?.ok && !st().entities.hatch.c.pivot && Math.abs(st().entities.hatch.c.transform.pos[0] + 15.5) < 1e-6,
   JSON.stringify([ed.errors, hb?.refused, st().entities.hatch.c.transform?.pos, st().entities.hatch.c.pivot]));
@@ -295,6 +295,34 @@ const rb = W.call("undo", { actor: W.owner, since });
 const skip = (rb.notes ?? []).flatMap((n: any) => n.skipped ?? []).find((x: any) => x.act === o4.act);
 check("a rollback leaves the origin change whole, says why, and rolls back the rest", rb.ok && !!lab.ok && c("gate3")?.description === undefined && fam3() !== s0 && kidsOf("gate3").some(piece) && skip?.by === "bob" && /origin/.test(skip?.why ?? ""),
   JSON.stringify([rb.refused, rb.notes, c("gate3")?.description]));
+
+console.log("\na world founded without pieces (features.js PIECES) works as it always has");
+const W0 = scratchWorld("objroot-plain");
+const st0 = () => W0.state(), c0 = (id: string) => st0().entities[id]?.c;
+const mk0 = (id: string, components: any) => { const r = W0.call("create", { id, components }); if (!r.ok) throw new Error(`create ${id}: ${JSON.stringify(r.refused)}`); return r; };
+mk0("beam", { transform: T([0, 2.5, 0]), mesh: { shape: "box", size: [2, 0.2, 0.2] } });
+mk0("seat", { transform: T([5, 0, 5]), mesh: { shape: "box", size: [0.6, 0.05, 0.3] } });
+const h0 = W0.call("place", { id: "seat", hang: "beam", height: 0.5 });
+check("a hang there writes a pivot at the hinge and makes no piece, as before", h0.ok && Array.isArray(c0("seat")?.pivot?.pos) && !!c0("seat")?.mesh && !Object.values(st0().entities).some((e: any) => e.c.parent?.piece === true),
+  JSON.stringify([h0.refused, c0("seat")?.pivot]));
+const p0 = W0.call("create", { id: "leaf", components: { transform: T([1, 0, 0]), mesh: LEAF, parent: { to: "beam", piece: true } } });
+const { PIECES } = await import("../../shared/protocol/features.js");
+check("a piece written there is refused, saying the world was made without pieces, and nothing is written", !p0.ok && p0.refused?.code === "unsupported-feature" && p0.refused.reason === "This world was made without pieces, so nothing in it can be a piece." && p0.refused.features?.includes(PIECES) && !st0().entities.leaf,
+  JSON.stringify(p0.refused));
+mk0("lid", { transform: T([-5, 0, 5]), mesh: { shape: "box", size: [0.6, 0.05, 0.3] }, openable: {} });
+const ed0 = editOps(W0.view().entities.lid, "lid", { "openable.hingeL": true }, { world: W0.view().entities, box: [[-0.3, 0, -0.15], [0.3, 0.05, 0.15]], pieces: false });
+check("the Inspector's hinge button there writes a pivot, not an origin change", !ed0.errors?.length && JSON.stringify(ed0.ops).includes('"pivot"') && !JSON.stringify(ed0.ops).includes('"piece"'), JSON.stringify(ed0));
+
+console.log("\nwhat a person reads when this engine is too old for a world");
+const { NEWER_ENGINE } = await import("../../shared/protocol/hello.js");
+const { KNOWN_FEATURES } = await import("../../shared/protocol/features.js");
+const PROBE = "acme:boats@1";
+let unk: any = null; try { scratchWorld("objroot-unk2", { requires: [PROBE] }); } catch (e: any) { unk = JSON.parse(String(e.message).replace(/^[^{]*/, "")); }
+check("founding a world with a feature this engine lacks: the sentence first, the feature after", unk?.code === "unsupported-feature" && unk.reason?.split("\n")[0] === NEWER_ENGINE && unk.reason.includes(PROBE), JSON.stringify(unk));
+KNOWN_FEATURES.add(PROBE); let Wb: any; try { Wb = scratchWorld("objroot-unread", { requires: [PROBE] }); } finally { KNOWN_FEATURES.delete(PROBE); }
+const AU: any = await import("../../shared/protocol/authority.js"), FH: any = await import("../harness/filehost.ts");
+const rd = AU.request(FH.openWorld(Wb.root, Wb.name), Wb.owner, "set", { id: "@world", component: "label", value: "x" });
+check("a world this engine can't read: the sentence first, what it couldn't read after", !rd.ok && rd.refused?.code === "unreadable" && rd.refused.reason.split("\n")[0] === NEWER_ENGINE && /unsupported-feature/.test(rd.refused.reason), JSON.stringify(rd.refused));
 
 console.log("\nin a world running physics (last: it stamps shapes on everything made after)");
 const { DEFAULT_ENGINE } = await import("../../shared/protocol/simlayer.js");

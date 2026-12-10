@@ -2,10 +2,28 @@
 export const FEATURE_ID = /^[a-z][a-z0-9-]{0,31}:[a-z][a-z0-9-]{0,47}@[1-9][0-9]{0,3}$/;
 export const MAX_FEATURES = 64;
 export const MAX_FEATURE_ID_LEN = 88;
-/** The feature ids this reader implements: none yet (a world requiring any id is unsupported here). */
-export const KNOWN_FEATURES = new Set([]);
+/** Pieces: parent {to, piece: true} makes a child part of its parent's thing (shared/protocol/pieces.js). A world declares
+ *  it before its first piece; a world with none carries no tag, and an engine without it still reads that world. */
+export const PIECES = "eidoverse:pieces@1";
+/** The feature ids this reader implements (a world requiring any other id is unsupported here). */
+export const KNOWN_FEATURES = new Set([PIECES]);
 /** verb → the feature id that owns it, registered by the feature's implementation; the authority refuses a use before the world declares it. */
 export const FEATURE_VERBS = new Map();
+/** "component.field" → the feature id that owns that field: a write that gives the field a value is a use of the feature,
+ *  refused before the world declares it (gate.js admit). */
+export const FEATURE_FIELDS = new Map([["parent.piece", PIECES]]);
+/** A use of features a world didn't declare, in words: {reason, fix} (the ids ride along for an operator). */
+export function undeclared(ids) {
+  const one = ids.length === 1 && ids[0] === PIECES;
+  return { reason: one ? "This world was made without pieces, so nothing in it can be a piece." : `This world was made without ${ids.join(" and ")}, so nothing in it can use ${ids.length > 1 ? "them" : "it"}.`,
+    fix: `A world chooses its features when it is founded. This world was founded without ${one ? "pieces" : ids.length > 1 ? "these" : "this one"}, so it works as it is without ${one || ids.length > 1 ? "them" : "it"}.` };
+}
+/** The feature a set op uses through FEATURE_FIELDS, or null. */
+export function featureOfOp(op) {
+  if (op?.op !== "set" || !op.value || typeof op.value !== "object") return null;
+  for (const [k, id] of FEATURE_FIELDS) { const [c, f] = k.split("."); if (op.comp === c && op.value[f] !== undefined) return id; }
+  return null;
+}
 
 const sortedUnique = (xs) => xs.every((x, i) => i === 0 || xs[i - 1] < x);
 /** Why `list` is not a feature list ({code, detail}), or null. Absent (undefined) is the empty list. */

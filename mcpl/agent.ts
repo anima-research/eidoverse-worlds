@@ -192,6 +192,7 @@ export class WorldAgent {
   private holdsNow: Record<string, any> = {};
   private walkCap: { v: number; until: number } | null = null;
   entities = new Map<string, Entity>();
+  requires: string[] = [];
   mounts = new Map<string, { to: string; offset?: number[]; yaw?: number; q?: number[]; piece?: true }>();
   /** Bodies' seats are PRESENCE (bodies aren't entities, nothing is logged): a body's pose frame carries
    *  `seat: {to: <socket id>}` while it sits (an older client's {to: host, slot} is read as that host's socket of that
@@ -524,6 +525,7 @@ export class WorldAgent {
           case "snapshot":
             this.briefing = null;
             this.snapshot = msg.state ? { dialect: msg.dialect, v: msg.v, world: msg.world, name: msg.name, seq: msg.seq } : null;
+            this.requires = Array.isArray(msg.requires) ? msg.requires : [];   // the features this world declares
             // Our surface generation, issued by the server on acceptance —
             // every attest must echo it or the receipt is refused.
             if (typeof msg.gen === "number") this.surfaceGen = msg.gen;

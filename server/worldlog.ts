@@ -358,6 +358,7 @@ export class WorldLog {
 import { opsOf } from "../shared/protocol/fold.js";
 import { isOwner } from "../shared/protocol/roles.js";
 import { envNumber, WORLD_NAME_RE } from "./limits.ts";
+import { KNOWN_FEATURES, featureDecision } from "../shared/protocol/features.js";
 
 /** Found a new world in `dir` (which must not hold a world): genesis + the founding act, through the authority. */
 export function foundWorld(dir: string, name: string, owner: string, title?: string, now?: () => number, args: Record<string, unknown> = {}) {
@@ -487,7 +488,8 @@ export async function forkWorld(src: WorldLog, to: string, forker: string, opts:
     if (fs.existsSync(blobs)) { fs.cpSync(blobs, path.join(tmp, "blobs"), { recursive: true }); syncTree(path.join(tmp, "blobs")); }   // cpSync syncs nothing
     const w = openLive(tmp, to, { catalogue: ENGINE_CATALOGUE });
     const title = st.entities["@world"]?.c.about?.name ?? to;
-    const r0 = authorityRequest(w, forker, "create-world", { title, from: { world: src.live.worldId, name: src.name, seq: at, head } });
+    const req = featureDecision(src.live.entries.slice(0, at + 1), KNOWN_FEATURES).requires;   // a copy declares what its source declared
+    const r0 = authorityRequest(w, forker, "create-world", { title, from: { world: src.live.worldId, name: src.name, seq: at, head }, ...(req.length ? { requires: req } : {}) });
     if (!r0.ok) throw new Error(`founding refused: ${r0.refused?.reason}`);
     const skip = (k: string) => k === `roles:${forker}`;
     const acts = await copyInto(w, forker, st, skip);

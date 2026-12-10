@@ -660,16 +660,8 @@ async function sameAsBase() {
   const noA11y = (x: any) => JSON.stringify(x, (k, v) => (k === "can" || k === "state" || k === "description" || (k === "order" && v === "a0") ? undefined   // parent.order: cut by the shape audit 10-16 (nothing read it)
     : k === "q" && Array.isArray(v) && v.length === 4 && v.every(Number.isFinite) ? unitQ(v)
     : (k === "reason" || k === "fix") && typeof v === "string" ? v.replace(/-?\d+(\.\d+)?/g, "#") : v));
-  // reply HANG, the seat's hang: the base wrote a pivot at the hinge, this tree moves the seat's origin there and its model
-  // to a body piece (pieces.js originPlan), so that one reply's writes differ by design. Every other reply is compared.
-  const HANG = 43;
-  if (!(a[HANG]?.[1] === "create" && (a[HANG]?.[2]?.notes ?? []).some((n: any) => n?.hinge))) return { same: false, replies: a.length, why: `reply ${HANG} isn't the seat's hang: renumber HANG` };
-  // and where a later reply says where the seat is (look's `at`), that is its origin: here at the hinge, at the base where
-  // it rests. Each side's is checked against its own hang reply, then read as "its origin"
-  const hingeY = a[HANG][2].notes.find((n: any) => n?.hinge).hinge.y, restY = b[HANG]?.[2]?.notes?.find((n: any) => n?.placed)?.placed?.restsAt;
-  const seatAt = (x: any, y: number) => JSON.parse(JSON.stringify(x), (k, v) => (v && typeof v === "object" && v.id === "seat" && Array.isArray(v.at) && Math.abs(v.at[1] - y) < 0.01 ? { ...v, at: [v.at[0], "its origin", v.at[2]] } : v));
-  const diff = a.findIndex((x: any, i: number) => i !== HANG && noA11y(seatAt(x, hingeY)) !== noA11y(seatAt(b[i], restY)));
-  if (diff >= 0) { if (process.env.G3_DUMP) { fs.writeFileSync(process.env.G3_DUMP + ".here.json", noA11y(seatAt(a[diff], hingeY))); fs.writeFileSync(process.env.G3_DUMP + ".base.json", noA11y(seatAt(b[diff], restY))); } return { same: false, replies: a.length, at: diff, here: noA11y(a[diff]).slice(0, 300), base: noA11y(b[diff]).slice(0, 300) }; }
+  const diff = a.findIndex((x: any, i: number) => noA11y(x) !== noA11y(b[i]));
+  if (diff >= 0) { if (process.env.G3_DUMP) { fs.writeFileSync(process.env.G3_DUMP + ".here.json", noA11y(a[diff])); fs.writeFileSync(process.env.G3_DUMP + ".base.json", noA11y(b[diff])); } return { same: false, replies: a.length, at: diff, here: noA11y(a[diff]).slice(0, 300), base: noA11y(b[diff]).slice(0, 300) }; }
   return { same: diff < 0 && a.length === b.length, replies: a.length, ...(diff >= 0 ? { at: diff, here: JSON.stringify(a[diff]).slice(0, 300), base: JSON.stringify(b[diff]).slice(0, 300) } : {}) };
 }
 if (argv.includes("--scenario")) {

@@ -901,7 +901,7 @@ if (runs("UR6")) { const nw = callAt("noopundo"); nw("ann", "create-world", { ti
 // ---- HG: a hung thing swings from the underside of what's above it, and everyone reads the same hinge (Rowan) ----
 if (runs("HG1", "HG2", "HG3", "HG4")) { const hw = callAt("hinge");
   const { evalWholeMotion, qApply } = await import("../../shared/motioneval.js");
-  hw("ann", "create-world", { title: "hinge" });
+  hw("ann", "create-world", { title: "hinge", requires: ["eidoverse:pieces@1"] });   // a world with pieces: the hang moves the origin
   hw("ann", "create", { id: "frame", model: "swing-frame", components: { transform: { pos: [0, 0, 0], q: [0, 0, 0, 1], scale: [1, 1, 1] } } });
   const r = hw("ann", "create", { id: "seat", model: "swing-seat", place: { hang: "frame", height: 0.45 } });
   const W = () => openWorld(root, "hinge").state();
@@ -930,7 +930,7 @@ if (runs("HG1", "HG2", "HG3", "HG4")) { const hw = callAt("hinge");
 // ---- SW: a push (old-vs-new review 10-06 #5) — the impulse kind, reserved at the shape audit (10-16) and open again since
 // Mica 10-31 (decision row 19): a builder writes it, use swings the seat, and the v1 mapping a translated world carries ----
 if (runs("SW1", "SW1b", "SW1c", "SW4")) { const sw = callAt("swingpush");
-  sw("ann", "create-world", { title: "swingpush" });
+  sw("ann", "create-world", { title: "swingpush", requires: ["eidoverse:pieces@1"] });
   sw("ann", "create", { id: "frame", model: "swing-frame", components: { transform: { pos: [0, 0, 0], q: [0, 0, 0, 1], scale: [1, 1, 1] } } });
   sw("ann", "create", { id: "seat", model: "swing-seat", place: { hang: "frame", height: 0.45 } });
   // Mica 10-31 (matrix 8, decision row 19): main let a builder write the script-free push; the engine runs it (use.js), so it's open again

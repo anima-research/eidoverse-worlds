@@ -1,7 +1,8 @@
 import { THREE, scene, camera, canvas } from '../core.js';
 import { bus } from '../base.js';
 import { entities, bagOf, childrenOf } from '../world.js';
-import { sendDrag } from '../net.js';
+import { net, sendDrag } from '../net.js';
+import { PIECES } from '../../../shared/protocol/features.js';
 import { registerSystem } from '../render/frameloop.js';
 import { sceneSelected } from '../scenegraph.js';
 import { getTool, getSpace, isBuilding, refreshOutline, setPointerVeto, setEscapeHook } from './build.js';
@@ -123,7 +124,7 @@ function endPivotDrag() {
     if (best) { p = best.h.map((v) => Math.round(v * 1e4) / 1e4); snapped = best.name; } }
   const data = p.every((v) => v === 0) ? null : { pos: p };
   // its origin moves there (shared/protocol/pieces.js originPlan); what the helper can't carry yet keeps the old pivot
-  const o = data ? OP.setOrigin(id, bagOf(id), childrenOf(id).map((k) => [k, bagOf(k)]), p) : null;
+  const o = data && (net.requires ?? []).includes(PIECES) ? OP.setOrigin(id, bagOf(id), childrenOf(id).map((k) => [k, bagOf(k)]), p) : null;   // a world without pieces keeps a pivot
   if (o?.request) Edits.sendOps([o.request], { what: `origin of ${id}`, expect: false });
   else if (data || bagOf(id)?.pivot) Edits.sendOps([data ? OP.set(id, 'pivot', data) : OP.unset(id, 'pivot')], { what: `pivot of ${id}`, expect: false });
   import('../ui/ui.js').then((m) => m.flashHint(o?.request ? (snapped ? m.html`origin → <b>${snapped}</b>` : 'You moved its origin. What it draws stays where it is, and it now turns, scales and swings about the new origin.')

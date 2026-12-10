@@ -1164,8 +1164,8 @@ export function editOps(ent, id, edits, live = {}) {
         const next = comps.get('openable') ?? JSON.parse(JSON.stringify(c.openable ?? {}));
         if (k === 'hingeL' || k === 'hingeR') { const box = live.box; if (!Array.isArray(box)) { errors.push(`${key}: its box isn't known yet`); break; }
           const at = [round(k === 'hingeL' ? box[0][0] : box[1][0], 4), round(box[0][1], 4), round((box[0][2] + box[1][2]) / 2, 4)];
-          const W = live.world ?? {}, o = OP.setOrigin(id, foldish(ent, W), Object.keys(W).filter((x) => W[x]?.parent?.to === id).map((x) => [x, foldish(W[x], W)]), at);
-          if (o.request) ops.push(o.request); else comps.set('pivot', { pos: at });   // what the origin can't carry yet keeps a pivot
+          const W = live.world ?? {}, o = live.pieces ? OP.setOrigin(id, foldish(ent, W), Object.keys(W).filter((x) => W[x]?.parent?.to === id).map((x) => [x, foldish(W[x], W)]), at) : {};
+          if (o.request) ops.push(o.request); else comps.set('pivot', { pos: at });   // a world without pieces, or what the origin can't carry yet, keeps a pivot
           break; }
         if (k === 'by') { if (raw === 'slide') { delete next.angle; delete next.axis; next.slide = Array.isArray(next.slide) ? next.slide : [0.9, 0, 0]; } else if (raw === 'turn') { delete next.slide; next.angle = Number.isFinite(next.angle) ? next.angle : round(Math.PI / 2, 6); } else { errors.push(`${key}: turn or slide`); break; } }
         else if (k === 'axis') { const a = axisWrite(raw); if (a == null || (typeof a === 'string' && !POSITIVE_AXES[a])) { errors.push(`${key}: axis must be x, y, z or [x, y, z]`); break; } next.axis = a; }

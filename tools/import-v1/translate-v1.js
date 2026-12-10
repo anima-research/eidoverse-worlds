@@ -1,4 +1,5 @@
 import { emptyState as v1Empty, foldEntry } from "./fold.js";
+import { featureOfOp } from "../../shared/protocol/features.js";
 import { emptyState as v4Empty, applyInPlace, opsOf, worldIdOf, DIALECT, VERSION } from "../../shared/protocol/fold.js";
 import { unNegZero } from "../../shared/protocol/round.js";
 import { encRaw as enc, encNameRaw as encName, dec, partSlot } from "../../shared/protocol/names.js";
@@ -776,6 +777,8 @@ export function translate(oldEntries, { onDivergence, foldBuild, key, operator, 
     if (Number.isInteger(e.ts)) { if (e.ts < lastTs) { e.ts = lastTs; stats.tsClamped = (stats.tsClamped ?? 0) + 1; } lastTs = e.ts; }
     const seq = out.length; out.push(e);
     if (e.kind === "genesis") world = worldIdOf(e);
+    if (e.kind === "change") for (const o of opsOf(e)) { const f = featureOfOp(o);   // v1 has no pieces: a translation never writes one, and must not without declaring it
+      if (f && !(out[0]?.body?.requires ?? []).includes(f)) throw new Error(`translated seq ${seq} writes ${o.id}'s ${o.comp}, which uses the feature ${f}, and the translated genesis doesn't declare it`); }
     if (e.kind === "change") { for (const o of opsOf(e)) if (o.op === "create" && PERSON24.test(o.id)) throw new Error(`entity id ${o.id} (translated seq ${seq}) wears the reserved person shape u-[a-z2-7]{24} (P3): resolve it by hand. Nothing written`);
       applyInPlace(v4, opsOf(e), seq); }
     return seq; };
