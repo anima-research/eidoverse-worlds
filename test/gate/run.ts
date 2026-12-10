@@ -91,7 +91,7 @@ const EXPECT: Record<string, number> = {
   "xr-entry-effects": 0.2, "xr-session-lifecycle": 0.2, "xrpanels": 0.3, "xrpass": 0.3, "xrpixelratio": 0.2, "xrpointer": 0.2, "xrshadow": 0.2, "voice-wire-mutation": 10.5, "voicesource-real": 0.2, "vrmheight": 0.6, "waterkind": 0.5, "wiring": 0.2, "worldentity": 1.4, "edit-tabs": 0.1, "manifest": 0.2, "hierarchy": 17, "worn-name": 0.1, "voicebot": 3, "water-lifecycle": 1.8, "walk-support-lifecycle": 0.8, "worlds-route": 2.8,
   "vrmic-exec": 0.5, "xr-nullfb": 0.3, "xr-headset-entry-probe": 20, "xr-confirm": 25, "voiceconsent": 0.3,
   "xr-session": 26, "xr-mirror": 60, "vrmic": 60, "xr-pointer": 60, "xr-quad-colour": 60, "htmlmesh-wrap": 2,   // ungated step 6 (XR): one run alone on a 16-thread WSL2 host, load 5-13, was 26/55/56/54/53/1.6 s (12-06); the four near a minute at 60, the per-probe budget
-  "emenu-probe": 59, "capnotice-probe": 31, "boot-check": 30, "syncgate-probe": 19, "logo-probe": 31, "lite-banner-probe": 20, "snap-at-probe": 42, "library-badge-probe": 56, "panels-tour-probe": 46,   // ungated step 6 (HUD): suite-times.json's Linux times
+  "emenu-probe": 59, "capnotice-probe": 59, "boot-check": 30, "syncgate-probe": 19, "logo-probe": 31, "lite-banner-probe": 44, "snap-at-probe": 42, "library-badge-probe": 56, "panels-tour-probe": 46,   // ungated step 6 (HUD): the larger of suite-times.json's Linux time and one run alone here (12-10, load 10-25)
   "reexport-binding": 0.3, "schema-layers": 0.3, "picture-note": 0.3, "realized-lifecycle": 0.7, "components-wire": 1.2, "grass-quality": 0.3, "rebuild": 1,
   "skywatch": 1.3,
   "stdio-door": 14,
