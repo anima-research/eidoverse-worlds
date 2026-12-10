@@ -103,11 +103,11 @@ package has it, and the state in `/var/lib/<name>`, as Gitea, Jellyfin and Vault
 | the door's memory | `/var/lib/eidoverse-mcpl` | `eidoverse` |
 | secrets: `/etc/eidoverse/<unit>.env` (the door's holds `WORLD_TOKEN`, the server's `JOIN_TOKEN`), agents' tokens in `/etc/eidoverse/agent-tokens.json` | edit with `sudoedit`, which keeps owner and mode | root: the env files 0600, the tokens group `eidoverse` 0640, the directory group `eidoverse` 0750 |
 
-The user and `/etc/eidoverse` are declared, as Debian and Fedora packages declare theirs: `deploy/eidoverse.sysusers`
-makes the user, and `deploy/eidoverse.tmpfiles` makes each file in `/etc/eidoverse` that is missing (empty; the tokens
-`{}`) and puts back a mode or owner changed by hand, keeping what the files hold. `deploy-vps.sh` installs both in
-`/usr/local/lib` and applies them on every deploy, and systemd applies the tmpfiles lines again at boot. To change a line,
-write an `/etc/tmpfiles.d/eidoverse.conf` of your own: it replaces the installed one.
+Two files declare the user and `/etc/eidoverse`, as Debian and Fedora packages do. `deploy/eidoverse.sysusers` makes the
+user. `deploy/eidoverse.tmpfiles` makes each file in `/etc/eidoverse` that is missing: an empty one, or `{}` for the
+tokens. It also sets back a mode or owner that someone changed, and keeps what the files hold. `deploy-vps.sh` installs
+both in `/usr/local/lib` and applies them on every deploy, and systemd applies the tmpfiles lines again at boot. To
+change a line, write an `/etc/tmpfiles.d/eidoverse.conf` of your own: it replaces the installed one.
 
 The units run as `eidoverse`, a system user with no login and no home, with the system read-only but their state
 directory, no `/home`, no capabilities and a syscall filter (`systemd-analyze security`: 1.1, from 9.0). Outbound network
@@ -294,9 +294,14 @@ sudo systemctl start eidoverse eidoverse-mcpl eido-chatbridge     # the units th
 mv ~/before-opt ~/before-opt.rolled-back-$(date +%s)              # last, and only once the units run again (a later move makes its own copies)
 ```
 
-What the move added and the old units don't use stays: the `eidoverse` user (no login) and its empty `/var/lib`
-directories, `/usr/local/bin/bun` if there was none, and `/usr/local/lib/{sysusers,tmpfiles}.d/eidoverse.conf`, so
-`/etc/eidoverse` stays group `eidoverse`, 0750, and its files are made again at boot (empty, the tokens `{}`). The old
-units read their env files through systemd and their tokens from the checkout, so none of it changes what they do. The copies the move
+Some of what the move added stays, though the old units don't use it:
+
+- the `eidoverse` user (no login) and its empty `/var/lib` directories;
+- `/usr/local/bin/bun`, if there was none;
+- `/usr/local/lib/sysusers.d/eidoverse.conf` and `/usr/local/lib/tmpfiles.d/eidoverse.conf`. Because of them,
+  `/etc/eidoverse` stays group `eidoverse` at 0750, and its files are made again at boot.
+
+The old units read their env files through systemd and their tokens from the checkout, so none of this changes what
+they do. The copies the move
 kept are in `~/before-opt.rolled-back-*`, for `sudo rm -rf` once the box runs as it did. If a line of the rollback failed, fix it and run the rest from there; if the last line ran anyway, move
 `~/before-opt.rolled-back-*` back to `~/before-opt` first.

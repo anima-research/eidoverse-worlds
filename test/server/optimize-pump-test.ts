@@ -97,7 +97,7 @@ if (process.platform === "linux") {
   const scratch = join(root, "enc-tmp"); mkdirSync(scratch);   // its TMPDIR: the pass's scratch must not outlive the kill
   const enc = spawnSync(process.execPath, ["run", "server/optimize.ts", "--ktx2-img", img, join(root, "tile.ktx2")],
     { env: { ...process.env, KTX2_TOKTX: killer, TMPDIR: scratch }, cwd: import.meta.dir + "/../..", encoding: "utf8" });
-  ok(enc.status === 137 && /encoder killed/.test(enc.stderr ?? ""), `an encoder killed by SIGKILL: --ktx2-img says so and exits 137, the code the pump defers (saw status ${enc.status}, signal ${enc.signal}: ${(enc.stderr ?? "").trim().split("\n").pop()})`);
+  ok(enc.status === 137 && /encoder was killed/.test(enc.stderr ?? ""), `an encoder killed by SIGKILL: --ktx2-img says so and exits 137, the code the pump defers (saw status ${enc.status}, signal ${enc.signal}: ${(enc.stderr ?? "").trim().split("\n").pop()})`);
   ok(runs()[0]?.trim(), `…the encoder ran, with the pass's scratch in its TMPDIR (saw ${JSON.stringify(runs())})`);
   ok(readdirSync(scratch).length === 0, `…and the pass's own finally removed its scratch: under PrivateTmp a leaked one sits in the cgroup that just ran out (left ${readdirSync(scratch).join(", ")})`);
   // an in-process caller (tools/assets/lod-census.ts) gets the error at the first kill: no second encode into the same wall

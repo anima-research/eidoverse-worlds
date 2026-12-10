@@ -68,26 +68,30 @@ systemd only the estimate gate (`OPT_MEM_BUDGET_MB`) applies.
 
 ## The user and /etc/eidoverse, declared
 
-The first version made the user and each file in `/etc/eidoverse` with hand-run steps (`useradd`, `install -m 600`),
-written out again in the fresh install, the move to `/opt`, the bridge's header and `deploy-vps.sh`. One copy forgot the
-server's env file (review #362 r1): a box with nothing to carry over failed to boot, and one that carried a `JOIN_TOKEN`
-over with `sudoedit` got a new file, 0644, the token readable by anyone. Upstream guides for a box set up by hand
-(Gitea, Synapse's contrib, Mastodon) do run `useradd`, but packages declare both instead: Debian's
+At first, the user and each file in `/etc/eidoverse` came from steps run by hand (`useradd`, `install -m 600`). The
+steps were written out four times: in the fresh install, in the move to `/opt`, in the bridge's header and in
+`deploy-vps.sh`. The move to `/opt` left one file out: the server's env file (review #362 r1). The new unit can't start
+without it, so a box with no settings of its own failed to start. When the old unit held a join token, the operator
+copied it into the file with `sudoedit`. Then `sudoedit` made the file, and any user on the box could read it.
+
+Guides for a box set up by hand (Gitea, Synapse's contrib, Mastodon) run `useradd`. Packages declare the user and the
+files instead: see Debian's
 [dh_installsysusers](https://manpages.debian.org/unstable/debhelper/dh_installsysusers.1.en.html) and
 [dh_installtmpfiles](https://manpages.debian.org/unstable/debhelper/dh_installtmpfiles.1.en.html), Fedora's
 [Users and Groups](https://docs.fedoraproject.org/en-US/packaging-guidelines/UsersAndGroups/) and
-[tmpfiles.d](https://docs.fedoraproject.org/en-US/packaging-guidelines/Tmpfiles.d/) guidelines, Arch's Vaultwarden.
-`deploy/eidoverse.sysusers` and `deploy/eidoverse.tmpfiles` do the same. `systemd-tmpfiles` makes a missing file, puts a
-mode back, and keeps contents (checked in a scratch root with systemd 255: an existing 0644 env file came back 0600
-with its token, and `agent-tokens.json` kept its enrolments). `deploy-vps.sh` installs both in `/usr/local/lib`,
-which both tools search ([tmpfiles.d(5)](https://www.freedesktop.org/software/systemd/man/latest/tmpfiles.d.html)),
-and applies them on every deploy, as a package's postinst does. `test/server/deploy-units-test.ts` holds each file a
-unit reads from `/etc/eidoverse` to a line at its mode.
+[tmpfiles.d](https://docs.fedoraproject.org/en-US/packaging-guidelines/Tmpfiles.d/) guidelines, and Arch's Vaultwarden.
+`deploy/eidoverse.sysusers` and `deploy/eidoverse.tmpfiles` do the same.
 
-`LoadCredential=` would let systemd hand the units their secrets, with `/etc/eidoverse` root's alone. It is not used
-here. The agents' tokens are re-read when the file changes (enrolling an agent needs no restart), and a credential is a
-copy made at start. The env files are read by systemd already, as root, and `JOIN_TOKEN` would have to move from the
-environment to `$CREDENTIALS_DIRECTORY` in the code.
+`systemd-tmpfiles` makes a file that is missing, sets its mode back, and keeps what it holds. A test with systemd 255 showed
+this. An env file at 0644 came back at 0600 with its token kept, and the tokens file kept its enrolments. `deploy-vps.sh` copies both files to `/usr/local/lib`. Both tools read their files from there
+([tmpfiles.d(5)](https://www.freedesktop.org/software/systemd/man/latest/tmpfiles.d.html)). The script applies them on
+every deploy, as a package's postinst does. A test, `test/server/deploy-units-test.ts`, holds the two in step: every file a unit
+reads from `/etc/eidoverse` needs a tmpfiles line, at the right mode.
+
+`LoadCredential=` would let systemd hand the units their secrets, so `/etc/eidoverse` could be closed to them. It is not
+used, for two reasons. The server reads the agents' tokens again whenever the file changes, so enrolling an agent needs
+no restart; a credential is a copy made at start. And systemd already reads the env files, as root. To use credentials
+for them, the code would have to read `JOIN_TOKEN` from `$CREDENTIALS_DIRECTORY`, not from the environment.
 
 ## Left out, and why
 

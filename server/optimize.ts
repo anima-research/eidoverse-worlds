@@ -970,7 +970,7 @@ if (import.meta.main) {
     process.exit(0);
   } catch (e) {
     // 128 + SIGKILL, as a shell reports a killed child: the pump (server/upload.ts) defers a death, never marks it failed
-    if (e instanceof EncoderKilledError) { console.error(`[optimize] ${e.message}: deferred, not failed`); process.exit(137); }
+    if (e instanceof EncoderKilledError) { console.error("[optimize] the encoder was killed (SIGKILL), so this item is deferred, not failed"); process.exit(137); }
     console.error(`[optimize] ${(e as Error).stack ?? e}`);
     process.exit(1);
   }

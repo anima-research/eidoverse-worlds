@@ -80,7 +80,7 @@ for pair in eidoverse:AGENT_TOKENS_PATH eidoverse-mcpl:MCPL_TOKENS; do
   IFS=: read -r name var <<<"$pair"
   tok=$(systemctl show -p Environment --value "$name" | tr ' ' '\n' | sed -n "s/^$var=//p")
   [ -z "$tok" ] || reachable "$tok" \
-    || refuse "$tok is out of the units' reach (eidoverse; $name.service reads it): make it root:eidoverse 0640, in a directory eidoverse can search"
+    || refuse "$name.service reads $tok, but the eidoverse user can't reach it: make it root:eidoverse 0640, in a directory that eidoverse can search"
 done
 git reset --hard origin/main
 after=$(git rev-parse --short HEAD)
