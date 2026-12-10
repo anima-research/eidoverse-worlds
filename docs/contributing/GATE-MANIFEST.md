@@ -704,15 +704,15 @@ doesn't pay for its time (nissa, 2026-12-02).
 | xr-pointer | browser | `test/client/xr-pointer-probe.mjs` | Chromium | 60 s | 300 s |
 | xr-quad-colour | browser | `test/client/xr-quad-colour-probe.mjs` | Chromium | 60 s | 300 s |
 | htmlmesh-wrap | browser | `test/client/htmlmesh-wrap-probe.mjs` | Chromium | 2 s | 180 s |
-| emenu-probe | browser | `test/client/emenu-probe.mjs` | Chromium | ? | 300 s |
-| capnotice-probe | browser | `test/client/capnotice-probe.mjs` | Chromium | ? | 300 s |
-| boot-check | browser | `test/client/boot-check.mjs` | Chromium | ? | 300 s |
-| syncgate-probe | browser | `test/client/syncgate-probe.mjs` | Chromium | ? | 300 s |
-| logo-probe | browser | `test/client/logo-probe.mjs` | Chromium | ? | 300 s |
-| lite-banner-probe | browser | `test/client/lite-banner-probe.mjs` | Chromium | ? | 300 s |
-| snap-at-probe | browser | `test/client/snap-at-probe.mjs` | Chromium | ? | 300 s |
-| library-badge-probe | browser | `test/client/library-badge-probe.mjs` | Chromium | ? | 300 s |
-| panels-tour-probe | browser | `test/client/panels-tour-probe.mjs` | Chromium | ? | 300 s |
+| emenu-probe | browser | `test/client/emenu-probe.mjs` | Chromium | 59 s | 295 s |
+| capnotice-probe | browser | `test/client/capnotice-probe.mjs` | Chromium | 31 s | 180 s |
+| boot-check | browser | `test/client/boot-check.mjs` | Chromium | 30 s | 180 s |
+| syncgate-probe | browser | `test/client/syncgate-probe.mjs` | Chromium | 19 s | 180 s |
+| logo-probe | browser | `test/client/logo-probe.mjs` | Chromium | 31 s | 180 s |
+| lite-banner-probe | browser | `test/client/lite-banner-probe.mjs` | Chromium | 20 s | 180 s |
+| snap-at-probe | browser | `test/client/snap-at-probe.mjs` | Chromium | 42 s | 210 s |
+| library-badge-probe | browser | `test/client/library-badge-probe.mjs` | Chromium | 56 s | 280 s |
+| panels-tour-probe | browser | `test/client/panels-tour-probe.mjs` | Chromium | 46 s | 230 s |
 | point-shadow-leak | browser | `test/client/point-shadow-leak-test.mjs` | Chromium | ? | 300 s |
 | clone-discard | browser | `test/client/clone-discard-check.ts` | Chromium | ? | 300 s |
 | client-tools | browser | `test/harness/run-client.ts --import-only --skip-suites --strict-env` | Chromium | 202 s | 1010 s |
