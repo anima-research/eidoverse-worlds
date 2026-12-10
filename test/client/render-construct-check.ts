@@ -4,6 +4,7 @@
 //   CL  a sky removed from a world on the default ground leaves no sky: the scene at rest
 //   EN  the construct's environment: its gradient with no sky, black under a sky that writes none; the sky's share at 0 takes its diffuse, not its reflections
 //   WA  the construct under water: its stars hidden, its ground wearing the water's fog
+//   SU  a directional light is the sun: a turning thing turns it, and deleting it hands back the sun it found (no sky)
 //   bun test/client/render-construct-check.ts   (SHOT_DIR=<dir> keeps the frames)
 import fs from "node:fs";
 import path from "node:path";
@@ -211,6 +212,27 @@ try {
   check("WA1 The construct's stars are hidden while the eye is under water; with the water gone they stay hidden under a sky that was authored meanwhile, and are back once that sky is removed.",
     wet?.ok && skyUp?.ok && dry?.ok && noSky?.ok && base0.stars === true && under.stars === false && dryUnderSky.stars === false && dryUnderSky.impl !== null && dryNoSky.stars === true,
     JSON.stringify({ under: under.stars, dryUnderSky: [dryUnderSky.stars, dryUnderSky.impl], dryNoSky: dryNoSky.stars, wet: wet?.ok ?? wet, dry: dry?.ok ?? dry }));
+
+  // SU: a directional light is the sun (render/worldlook.js, shared/zone.js lookOf), through main's own frame (the sky, then the look):
+  // a turning thing turns it, and deleting the light hands back the sun it found, here with no sky to rewrite it (cold read B1)
+  const sunNow = () => js(`const { sun } = await import('/lib/core.js'); for (let i = 0; i < 3; i++) await new Promise((r) => requestAnimationFrame(r));
+    return { d: sun.position.clone().normalize().toArray(), len: sun.position.length(), i: sun.intensity, c: sun.color.getHex() };`);
+  const su0 = await sunNow();
+  const made = await req("create", { id: "$sun", components: { light: { kind: "directional", color: 0xffffff, intensity: 2 }, transform: { pos: [0, 5, 0], q: [-0.3826834, 0, 0, 0.9238795] },
+    motion: { type: "spin", axis: [0, 1, 0], degPerSec: 90 } } });
+  const sunId = made?.ids?.$sun ?? made?.ids?.["$sun"];
+  await until("The directional light is the sun.", async () => (await sunNow()).i === 2, { ms: 30000 }).catch(() => null);
+  const angle = (a: any, b: any) => Math.acos(Math.min(1, a.d[0] * b.d[0] + a.d[1] * b.d[1] + a.d[2] * b.d[2])) * 180 / Math.PI;
+  const su1 = await sunNow(); let su2 = su1;
+  await until("The sun turns with its thing.", async () => angle(su1, su2 = await sunNow()) > 15, { ms: 20000 }).catch(() => null);
+  const turned = angle(su1, su2);
+  check("SU1 A spinning directional light is the sun and turns it: its intensity, 60 m out along its +Z, which moves as the thing spins (90°/s: more than 15° within 20 s).",
+    made?.ok && su1.i === 2 && Math.abs(su1.len - 60) < 1e-3 && turned > 15, JSON.stringify({ made: made?.ok ?? made, sunId, su1, su2, turned }));
+  const gone3 = await req("delete", { id: sunId });
+  await until("The sun is handed back.", async () => (await sunNow()).i !== 2, { ms: 30000 }).catch(() => null);
+  const su3 = await sunNow();
+  check("SU2 …deleted, with no sky to rewrite it, the sun is the one it found: the same colour, intensity and direction.",
+    gone3?.ok && su3.i === su0.i && su3.c === su0.c && su3.d.every((v, k) => Math.abs(v - su0.d[k]) < 1e-6), JSON.stringify({ gone: gone3?.ok ?? gone3, su0, su3 }));
 
   const { real, gpuGone: gone, dropped, note } = await beyondGpuNoise(await evalJson(`window.__errs`), evalJson); gpuNote = note;
   check("RR The page reported no errors.", real.length === 0, JSON.stringify({ gpuGone: gone, dropped, real: real.slice(0, 4) }));

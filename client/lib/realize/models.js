@@ -9,7 +9,6 @@ import { settings } from '../settings.js';
 import { colliders, fitCollider, removeCollider, reindexCollider, refitCollider } from '../colliders.js';
 import { registerCaster, releaseCaster, requestLight, updateRequest, releaseLight, declareSpotCaster } from '../render/lightrig.js';
 import { makeLightGizmo } from '../render/lightgizmo.js';
-import { setDirectional } from '../render/sunlight.js';
 import { lightOf, colliderOf } from '../../../shared/components.js';
 import { entities, bagOf, childrenOf, avatarMounts, findPart, editHolds } from '../world.js';
 import { compKeys } from '../../../shared/protocol/view.js';
@@ -404,18 +403,10 @@ const compLights = new Map();
 function dropCompLight(id) {
   const cl = compLights.get(id);
   if (!cl) return;
-  releaseLight(cl.key); setDirectional(id, null);
+  releaseLight(cl.key);
   if (cl.gizmo) { cl.gizmo.parent?.remove(cl.gizmo); cl.gizmo.geometry?.dispose?.(); cl.gizmo.material?.dispose?.(); }
   compLights.delete(id);
 }
-const _sq = new THREE.Quaternion();
-/** Toward a directional light (its thing's +Z: it shines along -Z), from its realized host or, unrealized, the fold's pose. */
-const towardOf = (id) => (out) => {
-  const host = entities.get(id);
-  if (host) { host.updateWorldMatrix(true, false); return out.set(0, 0, 1).applyQuaternion(host.getWorldQuaternion(_sq)); }
-  const q = worldPose(state.st.entities, id)?.q ?? state.st.entities[id]?.q;
-  return out.set(0, 0, 1).applyQuaternion(Array.isArray(q) && q.length === 4 ? _sq.fromArray(q) : _sq.identity());
-};
 
 
 /** The rig request for a light component: on its realized host, or (no host yet) parked at the fold's world pose
@@ -431,6 +422,7 @@ const resyncParkedUnder = (id) => { for (const lid of compLights.keys()) if (!en
 export function previewLight(id, patch) {
   const cl = compLights.get(id), ent = state.st.entities[id], L = ent ? lightOf(ent) : null;
   if (!cl || !L) return false;
+  if (L.kind === 'directional') { bus.emit('sun-preview', { id, ...patch }); return true; }   // the sun's (render/worldlook.js)
   updateRequest(cl.key, { ...lightSpec(id, ent, L, entities.get(id) ?? null), ...patch }); return true;
 }
 function syncCompLight(id) {
@@ -440,11 +432,9 @@ function syncCompLight(id) {
   if (!L || offIn(state.st.entities, id)) { dropCompLight(id); return; }
   const host = entities.get(id) ?? null;
   let cl = compLights.get(id);
-  if (L.kind === 'directional') {   // the renderer's sun (render/sunlight.js), not a rig slot
+  if (L.kind === 'directional') {   // the sun is render/worldlook.js's (shared/zone.js lookOf); here only its gizmo, no rig slot
     if (!cl) { cl = { key: `complight:${id}` }; compLights.set(id, cl); } else releaseLight(cl.key);
-    setDirectional(id, { color: L.color, intensity: L.intensity, toward: towardOf(id) });
   } else {
-    setDirectional(id, null);
     const spec = lightSpec(id, ent, L, host);
     if (!cl) {
       cl = { key: `complight:${id}` };

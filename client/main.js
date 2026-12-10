@@ -1,5 +1,5 @@
-import { applySunLight } from './lib/render/sunlight.js';
-import { updateWater, updateWaterView, setWaterObjects, setSkyHider, setGroundFogWearer, waterDebug, applyEnvLight } from './lib/realize/watervolumes.js';
+import { updateWater, updateWaterView, setWaterObjects, setSkyHider, setGroundFogWearer, waterDebug } from './lib/realize/watervolumes.js';
+import { applyWorldLook, setLookObjects } from './lib/render/worldlook.js';
 import { updateGi, setGiObjects, giDebug } from './lib/render/gi.js';
 
 import { say } from './lib/net.js';
@@ -415,11 +415,11 @@ registerSystem('motion', () => tickMotion());
 registerSystem('lookat', () => tickLookAt());
 registerSystem('texts', () => tickTexts());
 registerSystem('openable', () => tickOpenables());
-registerSystem('sky', (dt, t, now) => { updateSky(now, t); applySunLight(); applyEnvLight(); });   // a directional light over the sky's sun (render/sunlight.js)
+registerSystem('sky', (dt, t, now) => { updateSky(now, t); applyWorldLook(); });   // the authored dome and a directional light's sun, over the sky's (render/worldlook.js)
 registerSystem('materials', (dt, t, now) => updateMaterials(now));
 registerSystem('rig', (dt, t, now) => updateRig(now));
 registerSystem('sounds', () => tickSounds(), { every: 2 });
-setWaterObjects(() => entities);
+setWaterObjects(() => entities); setLookObjects(() => entities);
 setClimbObjects(() => entities);
 setSkyHider(hideSkyForWater);
 setGroundFogWearer(groundUnderFog);
