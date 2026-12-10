@@ -1,6 +1,6 @@
 // taa-pixels — TAA (client/lib/render/taa.js, render.screenSpaceAA 'taa') and the velocity it reprojects by
 // (render/velocity.js), as pixels in headless Chromium on the client's own renderer, through post.js's own pipeline. The
-// velocity target is read back and must be each surface's true screen motion: zero at rest for a surface displaced by its
+// velocity target is read back and must carry, in the cases here, the motion each surface has: zero at rest for one displaced by its
 // positionNode or a morph target (three's VelocityNode took last frame's vertex from the raw geometry: the whole
 // displacement read as motion, every frame), the bone's motion for a skinned mesh, the transform's for a displaced mesh,
 // none for a surface that rides the camera (its positionPreviousNode), and what is behind a transparent surface (it writes
@@ -10,7 +10,9 @@
 // Mutations (must go red, by hand): velocity.js's setupPosition patch removed (TV2, TV3, TV5); its `positionPreviousNode`
 // branch dropped (TV6); velocityOutput writing transparent surfaces too (TV7); skinning() dropped from the patch (TV4); the
 // velocity projected through the jittered matrix (TV1); taa.js's clip gamma × 100 (TG1, TC1); its disocclusion dropped (TG2);
-// post.js drawStill's accumulation dropped (TS1); the reactive mask ignored (TR1); lightgizmo.js's fog: false dropped (TZ1).
+// post.js drawStill's accumulation dropped (TS1); the reactive mask ignored (TR1); lightgizmo.js's fog: false dropped (TZ1);
+// auto exposure handed a node with no texture (TA1); the scene pass left to three's FRAME pull under TAA (TS2); the reactive
+// mask's motion gate dropped (TR2); NDC's y taken into UV unflipped (TG3).
 import { scratchBench, mkCheck } from "../harness/harness.ts";
 import { until } from "../gate/wait.ts";
 
@@ -41,7 +43,8 @@ try {
     const cam = new THREE.PerspectiveCamera(50, W / H, 0.1, 100); cam.position.set(0, 0, 6); cam.lookAt(0, 0, 0); cam.updateMatrixWorld();
     S.add(new THREE.AmbientLight(0xffffff, 1));
     const mat = (o = {}) => new THREE.MeshStandardNodeMaterial({ color: 0x808080, roughness: 1, ...o });
-    const frame = async () => { await new Promise((r) => requestAnimationFrame(r)); post.setGlow(null); post.setAutoExposure(null); post.setSsao(null); post.setSsil(null);
+    g.__tpEnv = null;   // an environment for post.js (auto exposure, SSIL) while a row sets one
+    const frame = async () => { await new Promise((r) => requestAnimationFrame(r)); const e = g.__tpEnv; post.setGlow(e); post.setAutoExposure(e); post.setSsao(null); post.setSsil(e);
       renderer.toneMappingExposure = 1; cam.updateMatrixWorld(); const d = post.postPass(renderer, S, cam); d(); };
     // the velocity target, read back: [vx, vy, depth now, depth then] per pixel (NDC this frame − last; depth now > 0: an opaque surface drew here)
     const vel = async () => { const b = post.postDebug()._pipe, rt = b.scenePass.renderTarget, tex = b.scenePass.getTexture('velocity'), i = rt.textures.indexOf(tex);
@@ -224,6 +227,68 @@ try {
   console.log(`  · TZ1 ${JSON.stringify(tz1)}`);
   check("TZ1 a light gizmo is drawn unfogged under TAA (an editor aid, as Godot's): inside a fog that turns a plain sphere black, it keeps its own colour",
     /taa/.test(tz1.passes) && tz1.plain.every((c) => c < 20) && tz1.gizmo[1] > 180 && tz1.gizmo[2] > 180, JSON.stringify(tz1));
+
+  // TA1: TAA with auto exposure measures what SMAA's does (it reads TAA's resolved colour, a texture; given a node without one
+  // it measured nothing, and its factor was a guess). A bright box, settled: the measured luminance within 10%, the frame within 6 grey
+  const ta1 = await js(`const p = globalThis.__tp, THREE = p.THREE, { settings } = await import('/lib/settings.js'); p.clear();
+    const box = new THREE.Mesh(new THREE.BoxGeometry(3, 3, 3), new THREE.MeshBasicNodeMaterial({ color: new THREE.Color(4, 4, 4) })); box.rotation.set(0.4, 0.6, 0); p.S.add(box);
+    const mean = (px) => { let t = 0; for (let i = 0; i < px.length; i += 4) t += px[i + 1]; return t / (px.length / 4); };
+    globalThis.__tpEnv = { autoExposureEnabled: true };
+    try {
+      const run = async (aa) => { settings.set('render.screenSpaceAA', aa); for (let i = 0; i < 4; i++) await p.frame(); p.post.settleExposure(); await p.frame(); for (let i = 0; i < 20; i++) await p.frame(); const px = p.grab(), e = await p.post.postExposure(p.renderer); return { m: +mean(px).toFixed(1), lum: e ? +e.lum.toFixed(3) : null, view: p.post.postDebug().autoExposure.view, passes: p.post.postDebug().passes }; };
+      const smaa = await run('smaa'), taa = await run('taa'); return { smaa, taa };
+    } finally { globalThis.__tpEnv = null; settings.set('render.screenSpaceAA', 'taa'); for (let i = 0; i < 3; i++) await p.frame(); }`);
+  console.log(`  · TA1 ${JSON.stringify(ta1)}`);
+  check("TA1 TAA with auto exposure measures the scene SMAA's does (its luminance within 10%) and draws the same exposed picture (the frame's mean within 6 grey)",
+    /ae/.test(ta1.taa.passes) && /taa/.test(ta1.taa.passes) && /ae/.test(ta1.smaa.passes) && ta1.taa.view?.frames > 0 && ta1.smaa.lum > 0 && Math.abs(ta1.taa.lum - ta1.smaa.lum) < 0.1 * ta1.smaa.lum && Math.abs(ta1.taa.m - ta1.smaa.m) < 6, JSON.stringify(ta1));
+
+  // TS2: a still under TAA with SSIL draws the scene as it is at the still: a box moved inside one animation frame (capture.js
+  // renders from a socket message) is drawn where it went (its 16 draws each draw the scene pass, PXA9's rule)
+  const ts2 = await js(`const p = globalThis.__tp, THREE = p.THREE, { renderer } = p; p.clear();
+    const box = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshBasicNodeMaterial({ color: 0xffffff })); box.position.x = -1.5; p.S.add(box);
+    const { settings } = await import('/lib/settings.js'); globalThis.__tpEnv = { ssilEnabled: true }; settings.set('post.ssil', 100);
+    try {
+      for (let i = 0; i < 8; i++) await p.frame();
+      const passes = p.post.postDebug().passes, draw = () => { p.cam.updateMatrixWorld(); p.post.postPass(renderer, p.S, p.cam)(); };
+      box.position.x = 1.5; p.post.drawStill(draw); const px = p.grab();
+      const lum = (x3) => { const v = p.ndc(new THREE.Vector3(x3, 0, 0.5)); const k = (Math.round((1 - v.y) / 2 * p.H) * p.W + Math.round((v.x + 1) / 2 * p.W)) * 4; return px[k + 1]; };
+      return { passes, at: lum(1.5), was: lum(-1.5) };
+    } finally { globalThis.__tpEnv = null; settings.set('post.ssil', null); for (let i = 0; i < 3; i++) await p.frame(); }`);
+  console.log(`  · TS2 ${JSON.stringify(ts2)}`);
+  check("TS2 a still under TAA with SSIL draws the box where it was moved within the frame, not where it stood",
+    /ssil/.test(ts2.passes) && /taa/.test(ts2.passes) && ts2.at > 150 && ts2.was < 60, JSON.stringify(ts2));
+
+  // TR2: a transparent sprite at rest converges like the rest of the picture (the reactive mask only while it moves): frame to
+  // frame, its pixels change by under 2 grey on average
+  const tr2 = await js(`const p = globalThis.__tp, THREE = p.THREE; p.clear();
+    const N = 32, px = new Uint8Array(N * N * 4); for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) { const k = (y * N + x) * 4, r = Math.hypot(x - 15.5, y - 15.5); px.set([255, 255, 255, r < 12 ? 255 : r < 15 ? 255 * (15 - r) / 3 : 0], k); }
+    const tex = new THREE.DataTexture(px, N, N); tex.needsUpdate = true;
+    const sp = new THREE.Sprite(new THREE.SpriteNodeMaterial({ map: tex, transparent: true })); sp.scale.setScalar(0.37); p.S.add(sp);
+    for (let i = 0; i < 40; i++) await p.frame();
+    const L = (a, i) => 0.2126 * a[i] + 0.7152 * a[i + 1] + 0.0722 * a[i + 2], c = p.ndc(sp.position), cx = (c.x + 1) / 2 * p.W, cy = (1 - c.y) / 2 * p.H, r = 6;
+    const shots = []; for (let i = 0; i < 6; i++) { await p.frame(); shots.push(p.grab().slice()); }
+    let d = 0, n = 0; for (let s = 1; s < shots.length; s++) for (let y = Math.round(cy - r); y < cy + r; y++) for (let x = Math.round(cx - r); x < cx + r; x++) { const k = (y * p.W + x) * 4; d += Math.abs(L(shots[s], k) - L(shots[s - 1], k)); n++; }
+    return { mean: +(d / n).toFixed(3), n };`);
+  console.log(`  · TR2 ${JSON.stringify(tr2)}`);
+  check("TR2 a transparent sprite at rest converges: frame to frame its pixels change by under 2 grey on average (the reactive mask only while it moves; green 12-10: 1.0, ungated: 7.2)",
+    tr2.n > 100 && tr2.mean < 2, JSON.stringify(tr2));
+
+  // TG3: vertical motion (TAA turns NDC's y into UV's): a checkered plane moving 2 px a frame upward keeps its texture: inside it,
+  // within 55 grey on average of a frame with no history (motion softens it; a wrong y doubles it)
+  const tg3 = await js(`const p = globalThis.__tp, THREE = p.THREE, T = p.TSL; p.clear();
+    const m = new THREE.MeshBasicNodeMaterial(); m.colorNode = T.mix(T.color(0x202020), T.color(0xe0e0e0), T.step(0.5, T.fract(T.uv().x.mul(4))).add(T.step(0.5, T.fract(T.uv().y.mul(4)))).mod(2));
+    const box = new THREE.Mesh(new THREE.PlaneGeometry(1.2, 1.2), m); box.position.y = -1.2; p.S.add(box);
+    const taa = p.post.postDebug()._pipe.taa, L = (a, i) => 0.2126 * a[i] + 0.7152 * a[i + 1] + 0.0722 * a[i + 2];
+    for (let i = 0; i < 12; i++) await p.frame();
+    const y0 = p.ndc(box.position).y, dy = 2 / (p.H / 2) / ((p.ndc(new THREE.Vector3(0, -1.1, 0)).y - y0) / 0.1);   // 2 px: 4 is past Godot's 2% collapse at 180 lines
+    let a = null; for (let i = 0; i < 24; i++) { box.position.y += dy; await p.frame(); if (i === 23) a = p.grab().slice(); }
+    taa.u.blend.value = 1; let b = null; try { await p.frame(); b = p.grab().slice(); } finally { taa.u.blend.value = 1 / 16; }
+    const c = p.ndc(box.position), cx = (c.x + 1) / 2 * p.W, cy = (1 - c.y) / 2 * p.H, r = 0.6 / (2 * Math.tan(25 * Math.PI / 180) * 6) * p.H * 0.8;
+    let d = 0, n = 0; for (let y = Math.round(cy - r); y < cy + r; y++) for (let x = Math.round(cx - r); x < cx + r; x++) { const k = (y * p.W + x) * 4; d += Math.abs(L(a, k) - L(b, k)); n++; }
+    return { mean: +(d / n).toFixed(2), n };`);
+  console.log(`  · TG3 ${JSON.stringify(tg3)}`);
+  check("TG3 a checkered plane moving 2 px a frame upward keeps its texture under TAA: inside it, within 55 grey on average of a frame with no history (NDC y to UV; green 12-10: 46, a 2 px move at 180 lines softens a 9 px checker; y unflipped: 68)",
+    tg3.n > 100 && tg3.mean < 55, JSON.stringify(tg3));
 
   // TC1: R's crawl. A caster above the camera (out of view) slides its sun shadow 2 px a frame across a still floor for 24
   // frames; the shadow's trailing edge under TAA is where a frame with no history draws it, within 1.5 px (the floor has no

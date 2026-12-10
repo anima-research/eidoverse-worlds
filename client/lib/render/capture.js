@@ -12,7 +12,7 @@ export function captureFrame() {
   if (globalThis.__gpuLost?.fired) throw new Error('GPU lost: no frame to capture');
   armShadowCache(performance.now());   // a map dirtied since the last frame is redrawn for this pose (shadow-cache SN1)
   settleExposure();   // a still takes its converged exposure at once, never a frame of an eye still adapting (post.js)
-  drawStill(renderWorld);   // under TAA, 16 jittered draws averaged (post.js)
+  drawStill(renderWorld);   // under TAA, its draws averaged (post.js drawStill)
   const url = renderer.domElement.toDataURL('image/png');
   if (url.length < 2000) throw new Error('empty frame readback');
   return url;

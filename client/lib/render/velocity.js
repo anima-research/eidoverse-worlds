@@ -1,6 +1,8 @@
 // velocity — three's VelocityNode, but last frame's vertex goes through this frame's morphs, displacement and positionNode (three takes raw geometry); rows TV1-TV8: test/client/taa-pixels-check.ts
+// Not handled yet (a later PR): instanced and batched meshes keep three's per-slot previous matrices (a slot reordered across
+// a frustum edge, or one written by the shadow pass first, reads another's), and an object culled for frames keeps a stale one.
 import { THREE } from '../core.js';
-import { Fn, vec4, uniform, output, positionLocal, positionPrevious, normalLocal, modelViewMatrix, materialReference, morphReference, skinning, batch, instancedMesh, subBuild } from 'three/tsl';
+import { Fn, vec4, uniform, output, screenSize, smoothstep, positionLocal, positionPrevious, normalLocal, modelViewMatrix, materialReference, morphReference, skinning, batch, instancedMesh, subBuild } from 'three/tsl';
 
 /** The camera's position last frame (taa.js sets it), for a positionPreviousNode that rides the camera (sky/construct.js). */
 export const cameraPositionPrevious = uniform(new THREE.Vector3());
@@ -52,10 +54,13 @@ export function makeVelocityNode(projection) {
 /** The MRT output: opaque surfaces only (a transparent one's 0 blends to no change: post.js sceneMrt, TV7); z > 0 where written. */
 export const velocityOutput = (velocityNode) => Fn((builder) => (builder.material?.transparent === true ? vec4(0) : velocityNode))();
 
-/** TAA's reactive mask (FSR's, Godot's): a transparent sprite (a nameplate, a label) rides a moving thing but writes no
- *  velocity, so its old place stayed in the history (doubled text while walking); its coverage, through its own blending,
- *  makes the resolve take this frame there (TR1). Every other surface writes nothing (vec4 0 blends to no change), opaque 0. */
-export const reactiveOutput = () => Fn((builder) => {
+/** TAA's reactive mask (FSR 2's): a transparent sprite (a nameplate, a label) rides a moving thing but writes no velocity, so
+ *  its old place stayed in the history (doubled text while walking, TR1). Its coverage, through its own blending, makes the
+ *  resolve take that much of this frame: capped at 0.9 as FSR asks of particles, and only while the sprite moves (over half a
+ *  pixel a frame), so one at rest still converges instead of showing each jittered sample (TR2). Others write nothing. */
+export const reactiveOutput = (velocityNode) => Fn((builder) => {
   if (builder.material?.transparent !== true) return vec4(0, 0, 0, 1);
-  return builder.object?.isSprite === true ? vec4(1, 1, 1, output.a.mul(4).min(1)) : vec4(0);
+  if (builder.object?.isSprite !== true) return vec4(0);
+  const moving = smoothstep(0.25, 1, velocityNode.xy.mul(screenSize).mul(0.5).length());
+  return vec4(1, 1, 1, output.a.mul(4).min(0.9).mul(moving));
 })();

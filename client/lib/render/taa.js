@@ -1,6 +1,6 @@
 // taa — Godot 4's TAA resolve (renderer_rd/shaders/effects/taa_resolve.glsl) with Bevy's history taps and YCoCg box (bevy_anti_alias/src/taa/taa.wesl), plus a depth disocclusion, a reactive mask for transparent sprites and 16-draw stills; rows: test/client/taa-pixels-check.ts
 import { THREE } from '../core.js';
-import { Fn, uniform, uv, vec2, vec3, vec4, ivec2, float, max, min, clamp, mix, smoothstep, abs, floor, texture, passTexture } from 'three/tsl';
+import { Fn, uniform, uv, vec2, vec3, vec4, ivec2, float, max, min, clamp, mix, smoothstep, abs, floor, texture } from 'three/tsl';
 import { velocityOutput, reactiveOutput, makeVelocityNode, cameraPositionPrevious } from './velocity.js';
 
 export const TAA_SAMPLES = 16;              // Godot's jitter count and blend (RPC_16)
@@ -22,7 +22,7 @@ export const taaVelocity = () => {
 let VOUT = null;
 export const taaVelocityOutput = () => (VOUT ??= velocityOutput(taaVelocity()));
 let ROUT = null;
-export const taaReactiveOutput = () => (ROUT ??= reactiveOutput());
+export const taaReactiveOutput = () => (ROUT ??= reactiveOutput(taaVelocity()));
 
 const _db = new THREE.Vector2();
 const max3 = (c) => max(c.x, max(c.y, c.z));
@@ -31,14 +31,15 @@ const expand = (c) => c.div(max(float(1).sub(max3(c)), 1e-4));
 const toYCoCg = (c) => vec3(c.x.mul(0.25).add(c.y.mul(0.5)).add(c.z.mul(0.25)), c.x.mul(0.5).sub(c.z.mul(0.5)), c.x.mul(-0.25).add(c.y.mul(0.5)).sub(c.z.mul(0.25)));
 const fromYCoCg = (c) => vec3(c.x.add(c.y).sub(c.z), c.x.add(c.z), c.x.sub(c.y).sub(c.z));
 
-/** One view's TAA on `color` (scene-linear, the scene pass's size) with the scene pass's `vel` (its z is the depth); `node` is the resolved picture. */
-export function makeTaa(renderer, color, vel, camera, reactive) {
+/** One view's TAA on the scene pass's `color` (scene-linear), `vel` (its z the view depth) and `reactive`. post.js draws, in
+ *  order: jitter, the pre-pass and scene pass, resolve(), unjitter (Godot's and Bevy's order); `out` is the picture after it. */
+export function makeTaa(renderer, color, vel, reactive) {
   const size = new THREE.Vector2(1, 1);
   const mk = (n) => { const t = new THREE.RenderTarget(1, 1, { depthBuffer: false, type: THREE.HalfFloatType }); t.texture.name = n; return t; };
   const rt = [mk('taa a'), mk('taa b')], prevVel = mk('taa velocity, last frame');
-  let cur = 0, index = 0, fresh = true;
-  const u = { exp: uniform(1), gamma: uniform(1), gammaScale: uniform(1), blend: uniform(TAA_BLEND), reset: uniform(1), collapse: uniform(TAA_MOTION_COLLAPSE), still: uniform(0) };   // gammaScale: tests, tuning
-  const history = texture(rt[1].texture), pvel = texture(prevVel.texture);
+  let cur = 0, index = 0, fresh = true, stillK = null;
+  const u = { exp: uniform(1), gamma: uniform(1), gammaScale: uniform(1), blend: uniform(TAA_BLEND), reset: uniform(1), collapse: uniform(TAA_MOTION_COLLAPSE) };   // gammaScale: tests, tuning
+  const history = texture(rt[1].texture), pvel = texture(prevVel.texture), out = texture(rt[0].texture);
   const camPos = new THREE.Vector3(), lastPos = new THREE.Vector3(), saved = new THREE.Matrix4(), savedInv = new THREE.Matrix4();
   let jittered = false;
 
@@ -52,8 +53,8 @@ export function makeTaa(renderer, color, vel, camera, reactive) {
       bestAt.assign(d.lessThan(best).select(at(x, y), bestAt)); best.assign(min(d, best));
     }
     const vb = vel.load(bestAt).toConst(), vc = vel.load(at(0, 0)).toConst();
-    const v = vb.xy.mul(vec2(0.5, -0.5)).toConst();   // NDC → UV (three's TRAANode's mapping)
-    const huv = u.still.greaterThan(0).select(uv(), uv().sub(v)).toConst();   // a still: no motion between its draws
+    const v = vb.xy.mul(vec2(0.5, -0.5)).toConst();   // NDC → UV (three's TRAANode's mapping; TG3 moves vertically)
+    const huv = uv().sub(v).toConst();
     // disoccluded: last frame a nearer surface stood where the history is read (not at an edge, where jitter alone moves it; TG2)
     const was = pvel.load(ivec2(clamp(floor(huv.mul(res)), vec2(0), hi))).z;
     const edge = vb.z.lessThan(vc.z.mul(1 - TAA_DISOCCLUSION));
@@ -75,44 +76,40 @@ export function makeTaa(renderer, color, vel, camera, reactive) {
       m1.addAssign(s); m2.addAssign(s.mul(s)); tent.addAssign(s.mul((2 - Math.abs(x)) * (2 - Math.abs(y)) / 16));
     }
     const mean = m1.div(9), dev = m2.div(9).sub(mean.mul(mean)).max(0).sqrt();
-    const g = u.still.greaterThan(0).select(float(1e6), u.gamma.mul(u.gammaScale).mul(smoothstep(u.collapse, 0, v.length())));
+    const g = u.gamma.mul(u.gammaScale).mul(float(1).sub(smoothstep(0, u.collapse, v.length())));   // Godot's smoothstep(0.02, 0, |v|), ordered
     const e = dev.mul(g).add(1e-6), hv = toYCoCg(cc(hist)).sub(mean), k = max3(abs(hv).div(e));
     const clipped = fromYCoCg(k.greaterThan(1).select(mean.add(hv.div(k)), mean.add(hv))).clamp(0, 0.9999);
     const off = huv.x.lessThan(0).or(huv.y.lessThan(0)).or(huv.x.greaterThan(1)).or(huv.y.greaterThan(1));
     // history gone: restart from a 3 × 3 tent, not one jittered sample (a texture edge would take 16 frames to settle)
-    const lost = off.or(disoccluded).and(u.still.equal(0));
+    const lost = off.or(disoccluded);
     const restart = lost.select(fromYCoCg(tent).clamp(0, 0.9999), now);
-    const rx = u.still.equal(0).select(reactive.load(at(0, 0)).r, float(0));   // a transparent sprite takes this frame (TR1)
-    const w = lost.select(float(1), max(max(u.blend, u.reset), rx));
+    const w = lost.select(float(1), max(max(u.blend, u.reset), reactive.load(at(0, 0)).r));   // a moving transparent sprite takes this frame (TR1)
     return vec4(expand(mix(clipped, restart, w)).div(u.exp), 1);
   });
   const material = new THREE.NodeMaterial(); material.name = 'TAA resolve';
   material.fragmentNode = resolve();
+  // a still: draw k of TAA_SAMPLES averaged in, 1/(k+1), with no reprojection or clip (the camera moved inside one animation frame)
+  const uK = uniform(1), accumulate = new THREE.NodeMaterial(); accumulate.name = 'TAA still';
+  const ce = (c) => compress(c.max(0).mul(u.exp));   // averaged as the resolve blends: in the compressed, exposed colour, near what the eye sees (TS1)
+  accumulate.fragmentNode = vec4(expand(mix(ce(history.sample(uv()).rgb), ce(color.sample(uv()).rgb), uK)).div(u.exp), 1);
   const quad = new THREE.QuadMesh(material); quad.name = 'TAA';
   let state;   // undefined, not null: RendererUtils makes one
 
-  // the graph holds `node`, whose value is `out`, this frame's target (as three's TRAANode)
-  const node = new THREE.TempNode('vec4');
-  const out = passTexture(node, rt[0].texture);
-  node.updateBeforeType = THREE.NodeUpdateType.RENDER;   // per draw, as the scene pass (PXA9)
-  let pending = false;   // once per draw: glow's passes read this node again
-  node.updateBefore = (frame) => {
-    if (!pending) return; pending = false;
-    const r = frame.renderer, { x: w, y: hgt } = r.getDrawingBufferSize(_db);   // the scene pass's size: it draws inside quad.render, after this
-    if (size.x !== w || size.y !== hgt) { size.set(w, hgt); [...rt, prevVel].forEach((t) => { t.setSize(w, hgt); r.initRenderTarget(t); }); fresh = true; }   // init: a copy into a target never drawn fails
-    u.reset.value = fresh ? 1 : 0; fresh = false; u.gamma.value = taaGamma(hgt);
-    const dst = rt[cur]; history.value = rt[1 - cur].texture;
-    state = THREE.RendererUtils.resetRendererState(r, state);
-    try { r.setRenderTarget(dst); quad.render(r); r.copyTextureToTexture(vel.value, prevVel.texture); } finally { THREE.RendererUtils.restoreRendererState(r, state); }
-    out.value = dst.texture; cur = 1 - cur;
-  };
-  node.setup = () => out;
-
   return {
-    node, u, out, prevVel,
+    u, out, prevVel,
+    /** After the scene pass: this frame blended into the history; `out` then reads it. */
+    resolve(r) {
+      const { x: w, y: hgt } = r.getDrawingBufferSize(_db);
+      if (size.x !== w || size.y !== hgt) { size.set(w, hgt); [...rt, prevVel].forEach((t) => { t.setSize(w, hgt); r.initRenderTarget(t); }); fresh = true; }   // init: a copy into a target never drawn fails
+      u.reset.value = fresh ? 1 : 0; fresh = false; u.gamma.value = taaGamma(hgt);
+      const dst = rt[cur]; history.value = rt[1 - cur].texture;
+      quad.material = stillK === null ? material : accumulate; uK.value = 1 / ((stillK ?? 0) + 1);
+      state = THREE.RendererUtils.resetRendererState(r, state);
+      try { r.setRenderTarget(dst); quad.render(r); r.copyTextureToTexture(vel.value, prevVel.texture); } finally { THREE.RendererUtils.restoreRendererState(r, state); }
+      out.value = dst.texture; cur = 1 - cur;
+    },
     /** Round the pre-pass and scene pass: this frame's sub-pixel step (velocity reads the projection without it). */
     jitter(cam, w, h) {
-      pending = true;
       cam.getWorldPosition(camPos);
       cameraPositionPrevious.value.copy(fresh ? camPos : lastPos); lastPos.copy(camPos);
       UNJITTERED.copy(cam.projectionMatrix);
@@ -126,8 +123,8 @@ export function makeTaa(renderer, color, vel, camera, reactive) {
     unjitter(cam) { if (!jittered) return; cam.projectionMatrix.copy(saved); cam.projectionMatrixInverse.copy(savedInv); jittered = false; },
     /** The next draw shows only itself (a still, a new world, a camera cut). */
     reset() { fresh = true; },
-    /** A still's draw k of TAA_SAMPLES: no reprojection or clip, weight 1/(k+1), so the n draws average to a 16-sample supersample; null ends it. */
-    still(k) { if (k === 0) fresh = true; u.still.value = k === null ? 0 : 1; u.blend.value = k === null ? TAA_BLEND : 1 / (k + 1); },
-    dispose() { [...rt, prevVel].forEach((t) => t.dispose()); material.dispose(); },
+    /** A still's draw k (0 … TAA_SAMPLES − 1; the first unjittered) averaged in through the accumulate material; null ends it. */
+    still(k) { if (k === 0) fresh = true; stillK = k; },
+    dispose() { [...rt, prevVel].forEach((t) => t.dispose()); material.dispose(); accumulate.dispose(); },
   };
 }
