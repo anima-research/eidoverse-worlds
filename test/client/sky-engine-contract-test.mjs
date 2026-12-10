@@ -47,11 +47,11 @@ async function observe(api, r) {
       restored: r.bound === PREV, fb: !!sys._envFbNode && sys._envFbNode.value === sys._envTarget?.texture }; };
   f.first = await bake({ width: 64, height: 32 });
   const T = sys._envTarget, g1 = sys._envBake;
+  f.first.target = { made: !!T, w: T?.width, h: T?.height, mat: !!g1?.scene?.children?.[0]?.material, installs: [...installs] };
   // sky.js calls enableReflections again after every bake (ensureSkyBake's post, runEnvBake's adopt)
   { const n0 = sys._envFbNode; api.enableReflections?.({}); const n1 = sys._envFbNode;
     f.reEnable = { fresh: !!n1 && n1 !== n0, onTarget: n1?.value === T.texture, placeholder: n1?.value?.image?.width === 1 };
     f.reEnable.after = (await bake({ width: 64, height: 32 })).fb; }
-  f.first.target = { made: !!T, w: T?.width, h: T?.height, mat: !!g1?.scene?.children?.[0]?.material, installs: [...installs] };
   f.same = { ...(await bake({ width: 64, height: 32 })), graph: sys._envBake === g1, installs: installs.length };
   const o0 = order.length;
   f.resize = { ...(await bake({ width: 128, height: 64 })), target: sys._envTarget === T, w: T.width, h: T.height, order: order.slice(o0) };
