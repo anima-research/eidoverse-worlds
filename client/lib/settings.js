@@ -168,9 +168,11 @@ export function makeSettings({ store = null, conditions = {}, urlTier = null } =
     for (const [c, v] of Object.entries(r.overrides ?? {})) if (cond[c]) return v;
     return r.tiers ? r.tiers[tier] : r.default;
   };
-  const get = (id) => (id in set ? set[id] : defaultOf(id));
+  let held = null;   // hold(): one capture's values, over the viewer's and the tier's (render/net_capture.js)
+  const get = (id) => (held && id in held ? held[id] : id in set ? set[id] : defaultOf(id));
   const effective = (id) => {
     const r = row(id), d = get(id);
+    if (held && id in held) return d;
     if (id in set || !r.shed || !shedBy[id]) return d;
     return r.values[r.values.indexOf(d) - shedBy[id]];
   };
@@ -232,6 +234,15 @@ export function makeSettings({ store = null, conditions = {}, urlTier = null } =
       notify();
       return true;
     },
+    /** Hold these values over everything until the returned release (a screenshot at a tier: net_capture.js). Invalid ones are skipped. */
+    hold(values) {
+      held = {}; for (const [id, v] of Object.entries(values ?? {})) if (SETTINGS[id] && !SETTINGS[id].reload && validFor(SETTINGS[id], v)) held[id] = v;
+      notify();
+      const mine = held;
+      return () => { if (held === mine) { held = null; notify(); } };
+    },
+    /** A setting's value on a tier (its tier value, else its default). */
+    onTier: (id, t) => { const r = row(id); return r.tiers ? r.tiers[t] : r.default; },
     setCondition(name, value) {
       cond[name] = !!value;
       notify();

@@ -149,5 +149,18 @@ for (const view of Object.keys(DEFAULT)) for (const [field, v] of [["pitch", 20]
       t.ok && isDefault !== honoured, t.shot ? `${fmt(t.shot.eye)} → ${fmt(t.shot.at)}` : JSON.stringify(composed.at(-1)?.pitch));
   }
 
+// ---- quality: a tier's look held for the one picture (render/snaplook.js), released after it, and the reply says how it was drawn
+{
+  const NC: any = await import("../../client/lib/render/net_capture.js"), log: string[] = [];
+  NC.setSnapLook?.({ hold: (q: string) => { log.push(`hold ${q}`); return () => log.push("release"); }, info: (q?: string) => ({ quality: q ?? "own" }) });
+  const n0 = shots.length, orig = shots.push.bind(shots); (shots as any).push = (x: any) => { log.push("shot"); return orig(x); };
+  const a = await snapshot({ follow: "t", view: "third", frame: { quality: "ultra" } });
+  const b = await snapshot({ follow: "t", view: "third", frame: { quality: "max" } });
+  const c = await snapshot({ follow: "nobody", view: "third", frame: { quality: "low" } });
+  (shots as any).push = orig;
+  check("quality: the tier is held for the shot and released after it, also when the capture fails; a quality that isn't a tier holds nothing; the reply carries how it was drawn",
+    log.join(",") === "hold ultra,shot,release,shot,hold low,release" && (a as any).render?.quality === "ultra" && (b as any).render?.quality === "own" && !!(c as any).error && shots.length === n0 + 2,
+    JSON.stringify({ log, a: (a as any).render, b: (b as any).render, c }));
+}
 console.log(`${tally.passed} passed, ${tally.failed} failed`);
 process.exit(tally.failed ? 1 : 0);

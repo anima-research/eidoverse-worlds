@@ -17,7 +17,7 @@ import { gzipOf, gzipsAt } from "./gzcache.ts";
 import { envNumber } from "./limits.ts";
 import { rankOf, TIER_NAMES } from "../shared/perfrank.js";
 import { wantsKtx2, KTX2_KEY } from "../shared/ktx2.js";
-import { normalizeSnapFrame } from "../shared/snapframe.js";
+import { normalizeSnapFrame, normalizeSnapQuality } from "../shared/snapframe.js";
 import { LOD_RECIPE, lodVariantPath, lodVerdictKind, lodVerdictFinal } from "./store-variants.ts";
 import { hnSessions, hnJti, sessionFromCookie, sessionIdOf, sessionOfRequest, crossSiteUpgrade, saveSessions, SESSION_TTL_MS, HN_ISSUER_KEY, HN_ISS, HN_AUD, HN_LOGIN_URL, HN_REQUIRE_LOGIN, ownOrigin } from "./auth.ts";
 import { verifyToken } from "./aid1.ts";
@@ -522,14 +522,15 @@ const ROUTES: Route[] = [
       if (!w || !visibleTo(doorFor(w.name), httpVisitor(req, srv))) return new Response("unknown world", { status: 404 });
       const q = url.searchParams;
       const at = (q.get("at") ?? "").slice(0, 200) || undefined;
-      const frame = normalizeSnapFrame({ dist: q.get("dist"), height: q.get("height"), pitch: q.get("pitch") });
+      const quality = normalizeSnapQuality(q.get("quality"));   // a tier's look for this one picture (net_capture.js), sent with the framing
+      const frame = { ...normalizeSnapFrame({ dist: q.get("dist"), height: q.get("height"), pitch: q.get("pitch") }), ...(quality ? { quality } : {}) };
       const budget = Number(q.get("budget"));
       const callerBudget = Number.isFinite(budget) && budget >= 1_000 && budget <= 600_000 ? budget : undefined;
       const r = await screenshots.request(w, follow, q.get("view") ?? "first", q.get("renderer") ?? "auto", frame, at, callerBudget, req.signal);
       if (!r.ok) return new Response(r.err, { status: r.status, headers: { "cache-control": "no-store",
         ...(r.retryAfter ? { "retry-after": String(r.retryAfter) } : {}) } });
       return new Response(r.png, { headers: { "content-type": "image/png", "cache-control": "no-store",
-        "x-content-type-options": "nosniff", "x-eidoverse-renderer": r.engine, "x-eidoverse-scene": r.scene } });
+        "x-content-type-options": "nosniff", "x-eidoverse-renderer": r.engine, "x-eidoverse-scene": r.scene, ...(r.render ? { "x-eidoverse-render": r.render } : {}) } });
     },
   },
   {

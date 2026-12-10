@@ -105,7 +105,9 @@ for (let i = 1; i <= 10; i++) {
     if (m.type === "capture") {
       const flat = m.frame ? Object.keys(m.frame).filter((k) => m[k] === m.frame[k]) : [];
       asked.push({ view: m.view, ...(m.frame === undefined ? {} : { frame: m.frame }), ...(flat.length ? { flat } : {}) });
-      ws.send(JSON.stringify({ type: "capture-result", id: m.id, dataUrl: PNG }));
+      // a quality asked is answered with how it was drawn (client render/snaplook.js lookInfo's shape): the world asks bounce light and GI
+      const render = m.frame?.quality ? { quality: m.frame.quality, own: "high", asked: true, backend: "webgl", glow: 100, ao: 50, ssil: 0, autoExposure: true, aa: "smaa", msaa: true, shadows: true, gi: "off", world: { glow: true, ssil: true, giVolumes: 1 } } : undefined;
+      ws.send(JSON.stringify({ type: "capture-result", id: m.id, dataUrl: PNG, ...(render ? { render } : {}) }));
     }
   };
 }
@@ -137,7 +139,7 @@ const schema = (await rpc("tools/list")).result.tools.find((t: any) => t.name ==
 check("screenshot tool advertises pitch, dist and height", ["pitch", "dist", "height"].every((k) => k in schema), Object.keys(schema).join(","));
 
 async function viaTool(args: Record<string, unknown>) {
-  const before = asked.length;
+const before = asked.length;
   const r = await rpc("tools/call", { name: "screenshot", arguments: args });
   const note = r.result?.content?.find((c: any) => c.type === "text")?.text as string | undefined;
   if (/answered 429\b/.test(note ?? "")) check(BUSY, false, note);
@@ -158,6 +160,14 @@ t = await viaTool({ view: "first", dist: 2, height: 1 });
 check("tool, dist+height with first → named as ignored", t.img && t.note === "dist and height apply only to views third and selfie; ignored", String(t.note));
 t = await viaTool({ height: 1 });
 check("tool, height with the default view → named as ignored", t.img && t.note === "height applies only to views third and selfie; ignored", String(t.note));
+// quality (review 12-10: an agent's screenshot rendered at its renderer's tier, with no way to ask and no word on what was drawn)
+t = await viaTool({ quality: "medium" });
+check("tool, quality → forwarded in the frame, and the reply says what was drawn and what this quality leaves out of what the world asks",
+  "quality" in schema && t.img && same(t.got, { view: "first", frame: { quality: "medium" } }) && /^Drawn at quality medium, which you asked for \(this renderer's own is high\), on WebGL\. .*bounce light \(SSIL\) 0%.*GI off\. This world asks for glow, bounce light and GI \(1 volume\)\. This quality leaves out bounce light and GI\./.test(t.note ?? ""),
+  JSON.stringify({ got: t.got, note: t.note }));
+{ const n0 = asked.length; const r = await rpc("tools/call", { name: "screenshot", arguments: { quality: "max" } });
+  check("…a quality that isn't a tier is refused before any capture", r.result?.isError === true && /quality must be low, medium, high or ultra/.test(r.result?.content?.[0]?.text ?? "") && asked.length === n0, JSON.stringify(r.result)); }
+
 
 const before = asked.length;
 const h = await fetch(`http://127.0.0.1:${PORT}/snap?world=${WORLD}&follow=framer&view=third&dist=abc&height=-5&pitch=10`, KEY);

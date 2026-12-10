@@ -182,4 +182,16 @@ console.log("RELOAD — a reload row says when what is stored differs from what 
   check("a live row is never pending", !s.pendingReload("shadows.casters"));
 }
 
+
+// hold (an agent's screenshot quality, render/snaplook.js): held values win over the viewer's and the tier's, live; a reload row
+// is never held; the release puts back exactly what was there, and fires the subscribers both ways
+{ const s = makeSettings({ store: memStore() }); s.set("post.ssil", 25);
+  const seen: unknown[] = []; s.subscribe("post.ssil", (v) => seen.push(v));
+  const release = s.hold({ "post.ssil": s.onTier("post.ssil", "ultra"), "render.msaa": false, "post.ao": 999 });
+  const during = [s.effective("post.ssil"), s.get("render.msaa"), s.effective("post.ao")];
+  release();
+  check("hold: the ultra tier's bounce light over the viewer's 25% until released, then 25% again; a reload row (MSAA) and an invalid value are not held",
+    during[0] === SETTINGS["post.ssil"].tiers.ultra && during[0] !== 25 && during[1] === SETTINGS["render.msaa"].tiers.medium && during[2] === SETTINGS["post.ao"].tiers.medium
+      && s.effective("post.ssil") === 25 && JSON.stringify(seen) === JSON.stringify([SETTINGS["post.ssil"].tiers.ultra, 25]), JSON.stringify({ during, after: s.effective("post.ssil"), seen })); }
+
 T.done();

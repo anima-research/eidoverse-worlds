@@ -9,13 +9,20 @@ export function captureCapability(value: unknown): CaptureCapability | undefined
   return v?.version === 1 && v.engine === "unreal" && (v.scene === "underwater-prototype" || v.scene === "world-projection")
     ? { version: 1, engine: "unreal", scene: v.scene } : undefined;
 }
-type Result = { ok: true; png: Uint8Array; engine: string; scene: string }
+type Result = { ok: true; png: Uint8Array; engine: string; scene: string; render?: string }
   | { ok: false; err: string; status: number; retryAfter?: number };
 type Pending = { renderer: Client; target: Client; world: World; gen?: number;
   finish: (r: Result) => void; engine: string; scene: string };
 const PREFIX = "data:image/png;base64,";
 const MAX_PNG = Math.floor((LIMITS.WS_MESSAGE_BYTES - 64 * 1024) / 4) * 3;
 
+/** A browser renderer's note on how it drew a picture (client render/net_capture.js renderInfo), as the x-eidoverse-render
+ *  header carries it: its JSON, percent-encoded (a header is bytes), at most 2 KB; anything else none. */
+export function renderNote(v: unknown): string | undefined {
+  if (!v || typeof v !== "object" || Array.isArray(v)) return undefined;
+  let s: string; try { s = encodeURIComponent(JSON.stringify(v)); } catch { return undefined; }
+  return s.length <= 2048 ? s : undefined;
+}
 export function pngFromDataURL(value: unknown): Buffer | null {
   if (typeof value !== "string" || !value.startsWith(PREFIX) || value.length > PREFIX.length + Math.ceil(MAX_PNG / 3) * 4) return null;
   const b64 = value.slice(PREFIX.length);
@@ -90,7 +97,7 @@ export function createScreenshotBroker({ timeoutMs = 12_000, cooldownMs = 2000, 
     c.capture = (c.surface ?? "world") === "world" ? captureCapability(value) : undefined;
   }
   function request(world: World, follow: string, view = "first", engine = "auto",
-    frame: { dist?: number; height?: number; pitch?: number } = {}, at?: string, callerBudgetMs?: number, signal?: AbortSignal): Promise<Result> {
+    frame: { dist?: number; height?: number; pitch?: number; quality?: string } = {}, at?: string, callerBudgetMs?: number, signal?: AbortSignal): Promise<Result> {
     const fail = (err: string, status: number) => Promise.resolve<Result>({ ok: false, err, status });
     if (!["auto", "unreal", "browser"].includes(engine)) return fail("renderer must be auto, unreal, or browser", 400);
     const target = [...world.clients].find(c => c.id === follow && !c.spectator && active(c, world));
@@ -169,7 +176,7 @@ export function createScreenshotBroker({ timeoutMs = 12_000, cooldownMs = 2000, 
     return { sent: roamer, arrived };
   }
   async function dispatch(world: World, follow: string, view: string, engine: string,
-    frame: { dist?: number; height?: number; pitch?: number }, target: Client, waitMs: number, at?: string,
+    frame: { dist?: number; height?: number; pitch?: number; quality?: string }, target: Client, waitMs: number, at?: string,
     deadline = now() + waitMs, signal?: AbortSignal): Promise<Result> {
     const goneAway = (): Result => ({ ok: false, err: "the asker went away", status: 499 });
     if (signal?.aborted) return goneAway();
@@ -221,7 +228,7 @@ export function createScreenshotBroker({ timeoutMs = 12_000, cooldownMs = 2000, 
       catch { log(`[snap] ${id}: send to renderer ${who(renderer)} failed — 503`); p.finish({ ok: false, err: "renderer unavailable", status: 503, retryAfter: 2 }); }
     });
   }
-  function receive(c: Client, msg: { id?: unknown; dataUrl?: unknown; error?: unknown }) {
+  function receive(c: Client, msg: { id?: unknown; dataUrl?: unknown; error?: unknown; render?: unknown }) {
     if (!(c.renderer || c.capture)) return logDrop(c, `[snap] ${quote(msg.id)}: reply from ${who(c)}, which is not a renderer — dropped`);
     const p = typeof msg.id === "string" ? pending.get(msg.id) : undefined;
     if (!p) return logDrop(c, `[snap] ${quote(msg.id)}: reply from ${who(c)} for an expired or unknown snap — dropped`);
@@ -236,7 +243,7 @@ export function createScreenshotBroker({ timeoutMs = 12_000, cooldownMs = 2000, 
     const png = pngFromDataURL(msg.dataUrl);
     if (!png) log(`[snap] ${msg.id}: renderer ${who(c)} sent no valid PNG (${typeof msg.dataUrl === "string" ? `${msg.dataUrl.length} chars` : typeof msg.dataUrl}) — 502`);
     if (png) proven.add(c);
-    p.finish(png ? { ok: true, png, engine: p.engine, scene: p.scene }
+    p.finish(png ? { ok: true, png, engine: p.engine, scene: p.scene, ...(renderNote(msg.render) ? { render: renderNote(msg.render) } : {}) }
       : { ok: false, err: "renderer could not supply a valid image", status: 502 });
   }
   /** PRE-WARM: a body that can ask for screenshots (an agent) arrived in `world`. If no renderer serves it, send a roamer

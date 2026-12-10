@@ -3,7 +3,8 @@ import { remotes } from '../player/remotes.js';
 import { composeFirstPerson } from '../avatar/fp_view.js';
 import { captureFrame, captureFrom } from './capture.js';
 import { entities } from '../world.js';
-import { normalizeSnapFrame } from '../../../shared/snapframe.js';
+import { normalizeSnapFrame, normalizeSnapQuality } from '../../../shared/snapframe.js';
+const HOLD_MS = 100;   // a few frames after a hold before settling: the pipeline is rebuilt on the next frame, then its shaders are counted
 
 const _snapHead = new THREE.Vector3();
 const _snapBox = new THREE.Box3();
@@ -15,6 +16,9 @@ export const settleBudget = (msg) => (typeof msg?.wait === 'number' && Number.is
 let readiness = async () => ({ ready: true });
 export const settleClock = { now: () => performance.now(), pause: (ms) => new Promise((res) => setTimeout(res, ms)) };
 export function setSnapReadiness(fn) { readiness = fn; }
+/** A picture's look (render/snaplook.js, set by main.js): hold(quality) → release, and info(quality) → how it was drawn. */
+let look = { hold: () => () => {}, info: () => undefined };
+export function setSnapLook(l) { look = l; }
 function aimAt(p) {
   if (!p || !camera?.position) return false;
   const c = camera.position, moved = Math.hypot(c.x - p.x, c.y - (p.y + 2), c.z - (p.z + 3)) > 1;
@@ -41,7 +45,10 @@ async function settle(follow, budget = SETTLE_MS) {
 
 /** @returns {Promise<{dataUrl: string} | {error: string}>} */
 export async function capture(msg) {
+  const asked = normalizeSnapQuality(msg?.frame?.quality);
+  const release = asked ? look.hold(asked) : null;
   try {
+    if (release) await settleClock.pause(HOLD_MS);
     await settle(msg.follow, settleBudget(msg));
     const r = remotes.get(msg.follow);
     if (!r?.avatar) throw new Error(`${msg.follow} not in local scene (still loading?)`);
@@ -86,8 +93,8 @@ export async function capture(msg) {
         render: captureFrame,
       });
     }
-    return { dataUrl };
+    return { dataUrl, render: look.info(asked) };
   } catch (e) {
     return { error: e.message };
-  }
+  } finally { release?.(); }
 }
