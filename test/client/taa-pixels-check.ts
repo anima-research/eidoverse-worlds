@@ -66,29 +66,29 @@ try {
     setup.backend === "webgl" && /taa/.test(setup.passes) && !setup.failed && !(setup.samples > 0) && setup.velocity, JSON.stringify(setup));
 
   // TV1: a still box, a still camera: no velocity anywhere (the jitter is not motion)
-  const v1 = await js(`const p = globalThis.__tp; p.clear(); const m = new p.THREE.Mesh(new p.THREE.BoxGeometry(2, 2, 2), p.mat()); m.rotation.set(0.4, 0.6, 0); p.S.add(m);
+  const tv1 = await js(`const p = globalThis.__tp; p.clear(); const m = new p.THREE.Mesh(new p.THREE.BoxGeometry(2, 2, 2), p.mat()); m.rotation.set(0.4, 0.6, 0); p.S.add(m);
     for (let i = 0; i < 4; i++) await p.frame(); return p.stat(await p.vel());`);
-  console.log(`  · TV1 ${JSON.stringify(v1)}`);
-  check("TV1 a still box under a still camera: every pixel it draws has zero velocity, though each frame is jittered", v1.n > 500 && v1.max < 1e-4, JSON.stringify(v1));
+  console.log(`  · TV1 ${JSON.stringify(tv1)}`);
+  check("TV1 a still box under a still camera: every pixel it draws has zero velocity, though each frame is jittered", tv1.n > 500 && tv1.max < 1e-4, JSON.stringify(tv1));
 
   // TV2: a plane lifted 0.8 m by its positionNode, at rest (three's own: the 0.8 m read as motion every frame)
-  const v2 = await js(`const p = globalThis.__tp, T = p.TSL; p.clear(); const m = new p.THREE.Mesh(new p.THREE.PlaneGeometry(2.5, 2.5), p.mat());
+  const tv2 = await js(`const p = globalThis.__tp, T = p.TSL; p.clear(); const m = new p.THREE.Mesh(new p.THREE.PlaneGeometry(2.5, 2.5), p.mat());
     m.material.positionNode = T.positionLocal.add(T.vec3(0, 0.8, 0)); p.S.add(m);
     for (let i = 0; i < 4; i++) await p.frame(); return p.stat(await p.vel());`);
-  console.log(`  · TV2 ${JSON.stringify(v2)}`);
-  check("TV2 a surface displaced by its positionNode, at rest: zero velocity (last frame's vertex is displaced too)", v2.n > 500 && v2.max < 1e-4, JSON.stringify(v2));
+  console.log(`  · TV2 ${JSON.stringify(tv2)}`);
+  check("TV2 a surface displaced by its positionNode, at rest: zero velocity (last frame's vertex is displaced too)", tv2.n > 500 && tv2.max < 1e-4, JSON.stringify(tv2));
 
   // TV3: a morph target at weight 1, at rest
-  const v3 = await js(`const p = globalThis.__tp; p.clear(); const geo = new p.THREE.PlaneGeometry(2.5, 2.5, 4, 4);
+  const tv3 = await js(`const p = globalThis.__tp; p.clear(); const geo = new p.THREE.PlaneGeometry(2.5, 2.5, 4, 4);
     const pos = geo.attributes.position, mp = new Float32Array(pos.count * 3); for (let i = 0; i < pos.count; i++) mp[i * 3 + 1] = 0.8;
     geo.morphAttributes.position = [new p.THREE.Float32BufferAttribute(mp, 3)]; geo.morphTargetsRelative = true;
     const m = new p.THREE.Mesh(geo, p.mat()); m.morphTargetInfluences = [1]; p.S.add(m);
     for (let i = 0; i < 4; i++) await p.frame(); return p.stat(await p.vel());`);
-  console.log(`  · TV3 ${JSON.stringify(v3)}`);
-  check("TV3 a morph target at weight 1, at rest: zero velocity", v3.n > 500 && v3.max < 1e-4, JSON.stringify(v3));
+  console.log(`  · TV3 ${JSON.stringify(tv3)}`);
+  check("TV3 a morph target at weight 1, at rest: zero velocity", tv3.n > 500 && tv3.max < 1e-4, JSON.stringify(tv3));
 
   // TV4: a skinned slab, its upper half on a bone moved 0.3 m right between two frames; the lower half on the root, still
-  const v4 = await js(`const p = globalThis.__tp, THREE = p.THREE; p.clear();
+  const tv4 = await js(`const p = globalThis.__tp, THREE = p.THREE; p.clear();
     const geo = new THREE.BoxGeometry(2, 2.4, 0.2, 1, 8, 1), pos = geo.attributes.position, si = [], sw = [];
     for (let i = 0; i < pos.count; i++) { si.push(pos.getY(i) > 0.01 ? 1 : 0, 0, 0, 0); sw.push(1, 0, 0, 0); }
     geo.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(si, 4)); geo.setAttribute('skinWeight', new THREE.Float32BufferAttribute(sw, 4));
@@ -101,23 +101,23 @@ try {
     const h = p.H / 2, s1 = p.stat(v, [0, 0, p.W, h - 8]), s2 = p.stat(v, [0, h + 8, p.W, p.H]);
     const moved = Math.abs(s1.mean?.[0] ?? 0) > Math.abs(s2.mean?.[0] ?? 0) ? s1 : s2, still = moved === s1 ? s2 : s1;
     return { want: +(b.x - a.x).toFixed(5), moved, still };`);
-  console.log(`  · TV4 ${JSON.stringify(v4)}`);
+  console.log(`  · TV4 ${JSON.stringify(tv4)}`);
   check("TV4 a skinned mesh moved only by a bone: its moved half's velocity is the bone's screen motion (within 10%), its still half's zero",
-    v4.moved.n > 200 && Math.abs(v4.moved.mean[0] - v4.want) < 0.1 * v4.want && Math.abs(v4.moved.mean[1]) < 0.1 * v4.want && v4.still.n > 200 && v4.still.max < 0.05 * v4.want, JSON.stringify(v4));
+    tv4.moved.n > 200 && Math.abs(tv4.moved.mean[0] - tv4.want) < 0.1 * tv4.want && Math.abs(tv4.moved.mean[1]) < 0.1 * tv4.want && tv4.still.n > 200 && tv4.still.max < 0.05 * tv4.want, JSON.stringify(tv4));
 
   // TV5: the displaced plane, moved 0.3 m right by its transform: the transform's motion, not the displacement's 0.8 m on top
-  const v5 = await js(`const p = globalThis.__tp, T = p.TSL, THREE = p.THREE; p.clear(); const m = new THREE.Mesh(new THREE.PlaneGeometry(2.5, 2.5), p.mat());
+  const tv5 = await js(`const p = globalThis.__tp, T = p.TSL, THREE = p.THREE; p.clear(); const m = new THREE.Mesh(new THREE.PlaneGeometry(2.5, 2.5), p.mat());
     m.material.positionNode = T.positionLocal.add(T.vec3(0, 0.8, 0)); p.S.add(m);
     for (let i = 0; i < 4; i++) await p.frame();
     const want = p.ndc(new THREE.Vector3(0.3, 0.8, 0)).x - p.ndc(new THREE.Vector3(0, 0.8, 0)).x;
     m.position.x = 0.3; await p.frame(); const s = p.stat(await p.vel()); return { want: +want.toFixed(5), ...s };`);
-  console.log(`  · TV5 ${JSON.stringify(v5)}`);
+  console.log(`  · TV5 ${JSON.stringify(tv5)}`);
   check("TV5 a displaced surface moved by its transform: velocity is the transform's motion alone (within 10%)",
-    v5.n > 500 && Math.abs(v5.mean[0] - v5.want) < 0.1 * v5.want && Math.abs(v5.mean[1]) < 0.1 * v5.want, JSON.stringify(v5));
+    tv5.n > 500 && Math.abs(tv5.mean[0] - tv5.want) < 0.1 * tv5.want && Math.abs(tv5.mean[1]) < 0.1 * tv5.want, JSON.stringify(tv5));
 
   // TV6: the camera steps 0.2 m right. A sphere that rides the camera (as the construct sky) keeps its place on screen;
   // a box in the world beside it moves
-  const v6 = await js(`const p = globalThis.__tp, T = p.TSL, THREE = p.THREE; p.clear();
+  const tv6 = await js(`const p = globalThis.__tp, T = p.TSL, THREE = p.THREE; p.clear();
     const sky = new THREE.Mesh(new THREE.SphereGeometry(1, 24, 12), p.mat()); sky.position.set(-1.4, 0, -6);
     sky.material.positionNode = T.positionLocal.add(T.cameraPosition); sky.material.positionPreviousNode = T.positionLocal.add(p.cameraPositionPrevious);
     const box = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), p.mat()); box.position.set(1.4, 0, 0); p.S.add(sky, box);
@@ -126,30 +126,30 @@ try {
     const sides = [p.stat(v, [0, 0, p.W / 2, p.H]), p.stat(v, [p.W / 2, 0, p.W, p.H])];
     p.cam.position.x -= 0.2; for (let i = 0; i < 2; i++) await p.frame();
     return { rider: sides[0], world: sides[1] };`);
-  console.log(`  · TV6 ${JSON.stringify(v6)}`);
+  console.log(`  · TV6 ${JSON.stringify(tv6)}`);
   check("TV6 the camera steps sideways: a surface riding the camera (its positionPreviousNode) has zero velocity, a box in the world beside it does not",
-    v6.rider.n > 300 && v6.rider.max < 1e-3 && v6.world.n > 300 && Math.abs(v6.world.mean[0]) > 0.02, JSON.stringify(v6));
+    tv6.rider.n > 300 && tv6.rider.max < 1e-3 && tv6.world.n > 300 && Math.abs(tv6.world.mean[0]) > 0.02, JSON.stringify(tv6));
 
   // TV7: an opaque box moving behind a still, half-transparent pane: velocity through the pane is the box's
-  const v7 = await js(`const p = globalThis.__tp, THREE = p.THREE; p.clear();
+  const tv7 = await js(`const p = globalThis.__tp, THREE = p.THREE; p.clear();
     const box = new THREE.Mesh(new THREE.BoxGeometry(1.6, 1.6, 0.2), p.mat()); const pane = new THREE.Mesh(new THREE.PlaneGeometry(4, 3), p.mat({ transparent: true, opacity: 0.5, depthWrite: false }));
     pane.position.z = 1; p.S.add(box, pane);
     for (let i = 0; i < 4; i++) await p.frame();
     const want = p.ndc(new THREE.Vector3(0.2, 0, 0.1)).x - p.ndc(new THREE.Vector3(0, 0, 0.1)).x;
     box.position.x = 0.2; await p.frame(); const s = p.stat(await p.vel()); return { want: +want.toFixed(5), ...s };`);
-  console.log(`  · TV7 ${JSON.stringify(v7)}`);
+  console.log(`  · TV7 ${JSON.stringify(tv7)}`);
   check("TV7 a transparent pane writes no velocity: through it, the moving box behind keeps its own (within 10%), and nothing else is written",
-    v7.n > 200 && v7.n < 0.5 * 320 * 180 && Math.abs(v7.mean[0] - v7.want) < 0.1 * v7.want, JSON.stringify(v7));
+    tv7.n > 200 && tv7.n < 0.5 * 320 * 180 && Math.abs(tv7.mean[0] - tv7.want) < 0.1 * tv7.want, JSON.stringify(tv7));
 
   // TV8: TAA keeps last frame's velocity for its disocclusion test: after a draw, its copy is the velocity target, every channel
-  const v8 = await js(`const p = globalThis.__tp, THREE = p.THREE; const b = p.post.postDebug()._pipe;
+  const tv8 = await js(`const p = globalThis.__tp, THREE = p.THREE; const b = p.post.postDebug()._pipe;
     const v = await p.vel(), raw = await p.renderer.readRenderTargetPixelsAsync(b.taa.prevVel, 0, 0, p.W, p.H), h = THREE.DataUtils.fromHalfFloat;
     const f = raw instanceof Uint16Array ? Float32Array.from(raw, h) : Float32Array.from(raw);
     let n = 0, bad = 0, first = null; for (let k = 0; k < f.length; k += 4) { if (!(v.f[k + 2] > 0)) continue; n++;
       if ([0, 1, 2, 3].some((c) => Math.abs(f[k + c] - v.f[k + c]) > 1e-3)) { bad++; first ??= [Array.from(v.f.slice(k, k + 4)), Array.from(f.slice(k, k + 4))]; } }
     return { n, bad, first };`);
-  console.log(`  · TV8 ${JSON.stringify(v8)}`);
-  check("TV8 TAA keeps last frame's velocity and depths: after a draw its copy matches the velocity target at every written pixel", v8.n > 200 && v8.bad === 0, JSON.stringify(v8));
+  console.log(`  · TV8 ${JSON.stringify(tv8)}`);
+  check("TV8 TAA keeps last frame's velocity and depths: after a draw its copy matches the velocity target at every written pixel", tv8.n > 200 && tv8.bad === 0, JSON.stringify(tv8));
 
   // TG1, TG2: a bright box sliding 4 px a frame for 32 frames over a dark floor whose light waves gently (a sine of ~15 px, so
   // every 3 × 3 has some variance: a flat floor is clipped exactly by any box, and a hard-edged texture's edges take the

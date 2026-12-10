@@ -319,7 +319,7 @@ function draw(renderer, scene, camera, key) {
 export function postPass(renderer, scene, camera) {
   const [key, whyNot] = wanted();
   if (!key) { teardown(); active = false; why = whyNot; return null; }
-  if (renderer.xr?.isPresenting) { active = false; why = 'xr: the headset\'s eye pass draws plain'; return null; }
+  if (renderer.xr?.isPresenting) { built?.taa?.reset(); active = false; why = 'xr: the headset\'s eye pass draws plain'; return null; }   // TAA's history is stale after a session
   if (built && (built.key !== key || built.scene !== scene || built.camera !== camera || (built.smaaCurve !== null && built.smaaCurve !== renderer.toneMapping))) teardown();
   return () => draw(renderer, scene, camera, key);
 }
