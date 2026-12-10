@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import type { Client, World } from "./world.ts";
 import { doorOf } from "./access.ts";
 import { LIMITS } from "./limits.ts";
+import { cleanRender } from "../shared/snapframe.js";
 
 export type CaptureCapability = { version: 1; engine: "unreal"; scene: "underwater-prototype" | "world-projection" };
 export function captureCapability(value: unknown): CaptureCapability | undefined {
@@ -16,12 +17,10 @@ type Pending = { renderer: Client; target: Client; world: World; gen?: number;
 const PREFIX = "data:image/png;base64,";
 const MAX_PNG = Math.floor((LIMITS.WS_MESSAGE_BYTES - 64 * 1024) / 4) * 3;
 
-/** A browser renderer's note on how it drew a picture (client render/net_capture.js renderInfo), as the x-eidoverse-render
- *  header carries it: its JSON, percent-encoded (a header is bytes), at most 2 KB; anything else none. */
+/** A browser renderer's note on how it drew a picture, as the x-eidoverse-render header carries it: cleaned to the known values
+ *  (shared/snapframe.js cleanRender: any client may be a renderer), as percent-encoded JSON; none for a note that isn't one. */
 export function renderNote(v: unknown): string | undefined {
-  if (!v || typeof v !== "object" || Array.isArray(v)) return undefined;
-  let s: string; try { s = encodeURIComponent(JSON.stringify(v)); } catch { return undefined; }
-  return s.length <= 2048 ? s : undefined;
+  const r = cleanRender(v); return r ? encodeURIComponent(JSON.stringify(r)) : undefined;
 }
 export function pngFromDataURL(value: unknown): Buffer | null {
   if (typeof value !== "string" || !value.startsWith(PREFIX) || value.length > PREFIX.length + Math.ceil(MAX_PNG / 3) * 4) return null;

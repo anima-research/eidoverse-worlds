@@ -194,4 +194,19 @@ console.log("RELOAD — a reload row says when what is stored differs from what 
     during[0] === SETTINGS["post.ssil"].tiers.ultra && during[0] !== 25 && during[1] === SETTINGS["render.msaa"].tiers.medium && during[2] === SETTINGS["post.ao"].tiers.medium
       && s.effective("post.ssil") === 25 && JSON.stringify(seen) === JSON.stringify([SETTINGS["post.ssil"].tiers.ultra, 25]), JSON.stringify({ during, after: s.effective("post.ssil"), seen })); }
 
+
+// holds stack (cold read S2, S8): the newest wins, a release takes only its own away, a timed one lets go by itself, and a
+// subscriber that throws leaves no hold behind (the hold throws, released)
+{ const s = makeSettings({ store: memStore() }); const base = s.effective("post.ssil");
+  const a = s.hold({ "post.ssil": 25 }, { label: "low" }), b = s.hold({ "post.ssil": 75 }, { label: "ultra" });
+  const both = [s.effective("post.ssil"), s.held()]; a(); const afterA = [s.effective("post.ssil"), s.held()]; b(); const afterB = [s.effective("post.ssil"), s.held()];
+  s.hold({ "post.ssil": 50 }, { label: "high", ms: 20 }); const timed = s.effective("post.ssil");
+  await (await import("../gate/wait.ts")).tryUntil("the timed hold lets go", async () => (s.held() === null ? true : undefined), { ms: 5000, step: 10 }).catch(() => null);
+  const lapsed = [s.effective("post.ssil"), s.held()];
+  const off = s.subscribe("post.ao", () => { throw new Error("boom"); }); let threw = false;
+  try { s.hold({ "post.ao": s.effective("post.ao") === 0 ? 50 : 0 }, { label: "x" }); } catch { threw = true; } off();
+  check("holds stack: the newest wins, releasing the older keeps the newer, a timed hold lets go by itself, and a throwing subscriber leaves nothing held",
+    both[0] === 75 && both[1] === "ultra" && afterA[0] === 75 && afterA[1] === "ultra" && afterB[0] === base && afterB[1] === null && timed === 50 && lapsed[0] === base && lapsed[1] === null && threw && s.held() === null,
+    JSON.stringify({ base, both, afterA, afterB, timed, lapsed, threw, held: s.held() })); }
+
 T.done();

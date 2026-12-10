@@ -761,7 +761,8 @@ async function handle(msg, at) {
       return;
 
     case 'capture':
-      capture(msg).then((r) => net.ws?.send(JSON.stringify({ type: 'capture-result', id: msg.id, ...r })));
+      capture(msg).catch((e) => ({ error: `the renderer failed: ${e?.message ?? e}` }))   // a reply always goes, so the broker isn't left waiting
+        .then((r) => net.ws?.send(JSON.stringify({ type: 'capture-result', id: msg.id, ...r })));
       return;
 
     case 'avatar-updated': {

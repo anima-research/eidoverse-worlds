@@ -168,11 +168,13 @@ export function makeSettings({ store = null, conditions = {}, urlTier = null } =
     for (const [c, v] of Object.entries(r.overrides ?? {})) if (cond[c]) return v;
     return r.tiers ? r.tiers[tier] : r.default;
   };
-  let held = null;   // hold(): one capture's values, over the viewer's and the tier's (render/net_capture.js)
-  const get = (id) => (held && id in held ? held[id] : id in set ? set[id] : defaultOf(id));
+  // hold(): a stack of scoped overrides (a screenshot's quality, render/snaplook.js), over the viewer's and the tier's; the newest wins
+  const holds = [];
+  const heldOf = (id) => { for (let i = holds.length - 1; i >= 0; i--) if (id in holds[i].values) return holds[i]; return null; };
+  const get = (id) => { const h = heldOf(id); return h ? h.values[id] : id in set ? set[id] : defaultOf(id); };
   const effective = (id) => {
     const r = row(id), d = get(id);
-    if (held && id in held) return d;
+    if (heldOf(id)) return d;
     if (id in set || !r.shed || !shedBy[id]) return d;
     return r.values[r.values.indexOf(d) - shedBy[id]];
   };
@@ -188,12 +190,16 @@ export function makeSettings({ store = null, conditions = {}, urlTier = null } =
     if (id in set) out.set[id] = set[id]; else delete out.set[id];
     storePut(store, KEY, JSON.stringify(out));
   };
+  // every subscriber runs, and every row's last value is recorded, before the first throw is rethrown (a throwing subscriber left
+  // the rest unnotified and a hold unreleased: cold read S2)
   const notify = () => {
+    let thrown = null;
     for (const id of Object.keys(SETTINGS)) {
       if (seen(id) === last[id]) continue;
       last[id] = seen(id);
-      for (const fn of subs.get(id) ?? []) fn(effective(id));
+      for (const fn of subs.get(id) ?? []) { try { fn(effective(id)); } catch (e) { thrown ??= e; } }
     }
+    if (thrown) throw thrown;
   };
 
   return {
@@ -234,13 +240,21 @@ export function makeSettings({ store = null, conditions = {}, urlTier = null } =
       notify();
       return true;
     },
-    /** Hold these values over everything until the returned release (a screenshot at a tier: net_capture.js). Invalid ones are skipped. */
-    hold(values) {
-      held = {}; for (const [id, v] of Object.entries(values ?? {})) if (SETTINGS[id] && !SETTINGS[id].reload && validFor(SETTINGS[id], v)) held[id] = v;
-      notify();
-      const mine = held;
-      return () => { if (held === mine) { held = null; notify(); } };
+    /** Hold these values over everything until the returned release (a screenshot at a tier: render/snaplook.js). Holds stack:
+     *  the newest wins, and a release takes only its own away. `label` names it (held()); `ms` releases it by itself after that
+     *  long. A reload row and an invalid value are never held. The release exists before any subscriber runs. */
+    hold(values, { label = null, ms = 0 } = {}) {
+      const h = { values: {}, label };
+      for (const [id, v] of Object.entries(values ?? {})) if (SETTINGS[id] && !SETTINGS[id].reload && validFor(SETTINGS[id], v)) h.values[id] = v;
+      let timer = null;
+      const release = () => { if (timer) clearTimeout(timer); timer = null; const i = holds.indexOf(h); if (i < 0) return; holds.splice(i, 1); notify(); };
+      holds.push(h);
+      if (ms > 0) timer = setTimeout(release, ms);
+      try { notify(); } catch (e) { release(); throw e; }
+      return release;
     },
+    /** The newest hold's label, or null with none. */
+    held: () => holds.at(-1)?.label ?? null,
     /** A setting's value on a tier (its tier value, else its default). */
     onTier: (id, t) => { const r = row(id); return r.tiers ? r.tiers[t] : r.default; },
     setCondition(name, value) {

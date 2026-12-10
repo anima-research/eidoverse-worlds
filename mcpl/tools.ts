@@ -286,7 +286,8 @@ async function screenshotOnce(ag: ToolAgent, view: string, at: string | undefine
       : "Unreal underwater prototype view: local terrain/habitats and networked avatars; persistent world buildings are not mirrored.";
     const image = { type: "image", data: b64, mimeType: "image/png" };
     let drawn = ""; try { drawn = snapRenderLine(JSON.parse(decodeURIComponent(r.headers.get("x-eidoverse-render") ?? ""))); } catch { /* none, or an older server */ }
-    if (!drawn && quality) drawn = "Only a browser renderer reads quality. This picture uses the renderer's own settings.";
+    if (!drawn && quality) drawn = r.headers.get("x-eidoverse-renderer") === "unreal" ? "Only a browser renderer reads quality. This picture uses the renderer's own settings."
+      : "The renderer sent no usable note on how it drew this picture. Its quality can't be confirmed.";
     return { kind: "ok", result: { content: [...(r.headers.get("x-eidoverse-renderer") === "unreal" ? [{ type: "text", text: label }] : []), image, ...(note ? [{ type: "text", text: note }] : []), ...(drawn ? [{ type: "text", text: drawn }] : [])] } };
   } catch (e) {
     if ((e as Error)?.name === "TimeoutError") return { kind: "no-answer", waitedMs: Date.now() - t0 };

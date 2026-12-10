@@ -106,7 +106,9 @@ for (let i = 1; i <= 10; i++) {
       const flat = m.frame ? Object.keys(m.frame).filter((k) => m[k] === m.frame[k]) : [];
       asked.push({ view: m.view, ...(m.frame === undefined ? {} : { frame: m.frame }), ...(flat.length ? { flat } : {}) });
       // a quality asked is answered with how it was drawn (client render/snaplook.js lookInfo's shape): the world asks bounce light and GI
-      const render = m.frame?.quality ? { quality: m.frame.quality, own: "high", asked: true, backend: "webgl", glow: 100, ao: 50, ssil: 0, autoExposure: true, aa: "smaa", msaa: true, shadows: true, gi: "off", world: { glow: true, ssil: true, giVolumes: 1 } } : undefined;
+      // a quality of "low" is answered by a renderer whose note carries junk (any client may be a renderer: cold read S3)
+      const render = m.frame?.quality === "low" ? { quality: "low", own: "high<script>", asked: true, backend: "webgl", passes: ["ao"], gi: "off" }
+        : m.frame?.quality ? { quality: m.frame.quality, own: "high", asked: true, backend: "webgl", passes: ["ao", "glow", "ae", "smaa", "rm -rf /"], postFailed: false, msaa: true, shadows: true, gi: "off", world: { glow: true, ssil: true, giVolumes: 1 } } : undefined;
       ws.send(JSON.stringify({ type: "capture-result", id: m.id, dataUrl: PNG, ...(render ? { render } : {}) }));
     }
   };
@@ -163,8 +165,13 @@ check("tool, height with the default view → named as ignored", t.img && t.note
 // quality (review 12-10: an agent's screenshot rendered at its renderer's tier, with no way to ask and no word on what was drawn)
 t = await viaTool({ quality: "medium" });
 check("tool, quality → forwarded in the frame, and the reply says what was drawn and what this quality leaves out of what the world asks",
-  "quality" in schema && t.img && same(t.got, { view: "first", frame: { quality: "medium" } }) && /^Drawn at quality medium, which you asked for \(this renderer's own is high\), on WebGL\. .*bounce light \(SSIL\) 0%.*GI off\. This world asks for glow, bounce light and GI \(1 volume\)\. This quality leaves out bounce light and GI\./.test(t.note ?? ""),
+  "quality" in schema && t.img && same(t.got, { view: "first", frame: { quality: "medium" } }) && /^Drawn at quality medium, which you asked for \(this renderer's own is high\), on WebGL\. Post effects drawn: ambient occlusion, glow, auto exposure and SMAA\. MSAA on, shadows on, GI off\. This world asks for glow, bounce light and GI \(1 volume\)\. Not in this picture: bounce light and GI\./.test(t.note ?? ""),
   JSON.stringify({ got: t.got, note: t.note }));
+{ const junk = await viaTool({ quality: "low" }); const n0 = asked.length;
+  const bogus = await fetch(`http://127.0.0.1:${PORT}/snap?world=${WORLD}&follow=framer&quality=bogus`, KEY);
+  check("…a renderer's note that isn't one (a field outside its values) reaches no reply, and an unknown junk pass is dropped; /snap?quality=bogus is refused, no capture sent",
+    junk.img && junk.note === "The renderer sent no usable note on how it drew this picture. Its quality can't be confirmed." && !/rm -rf/.test(t.note ?? "") && bogus.status === 400 && /quality must be low, medium, high or ultra/.test(await bogus.text()) && asked.length === n0,
+    JSON.stringify({ junk: junk.note, status: bogus.status })); }
 { const n0 = asked.length; const r = await rpc("tools/call", { name: "screenshot", arguments: { quality: "max" } });
   check("…a quality that isn't a tier is refused before any capture", r.result?.isError === true && /quality must be low, medium, high or ultra/.test(r.result?.content?.[0]?.text ?? "") && asked.length === n0, JSON.stringify(r.result)); }
 

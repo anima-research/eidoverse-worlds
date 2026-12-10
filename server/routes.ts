@@ -523,6 +523,7 @@ const ROUTES: Route[] = [
       const q = url.searchParams;
       const at = (q.get("at") ?? "").slice(0, 200) || undefined;
       const quality = normalizeSnapQuality(q.get("quality"));   // a tier's look for this one picture (net_capture.js), sent with the framing
+      if (q.has("quality") && !quality) return new Response("quality must be low, medium, high or ultra; leave it out to use the renderer's own settings", { status: 400, headers: { "cache-control": "no-store" } });
       const frame = { ...normalizeSnapFrame({ dist: q.get("dist"), height: q.get("height"), pitch: q.get("pitch") }), ...(quality ? { quality } : {}) };
       const budget = Number(q.get("budget"));
       const callerBudget = Number.isFinite(budget) && budget >= 1_000 && budget <= 600_000 ? budget : undefined;

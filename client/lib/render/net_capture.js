@@ -4,7 +4,7 @@ import { composeFirstPerson } from '../avatar/fp_view.js';
 import { captureFrame, captureFrom } from './capture.js';
 import { entities } from '../world.js';
 import { normalizeSnapFrame, normalizeSnapQuality } from '../../../shared/snapframe.js';
-const HOLD_MS = 100;   // a few frames after a hold before settling: the pipeline is rebuilt on the next frame, then its shaders are counted
+const HOLD_MS = 100, HOLD_SPARE_MS = 15_000;   // a few frames after a hold before settling: the pipeline is rebuilt on the next frame, then its shaders are counted
 
 const _snapHead = new THREE.Vector3();
 const _snapBox = new THREE.Box3();
@@ -46,9 +46,10 @@ async function settle(follow, budget = SETTLE_MS) {
 /** @returns {Promise<{dataUrl: string} | {error: string}>} */
 export async function capture(msg) {
   const asked = normalizeSnapQuality(msg?.frame?.quality);
-  const release = asked ? look.hold(asked) : null;
+  let release = null;
   try {
-    if (release) await settleClock.pause(HOLD_MS);
+    // held for this picture only; a capture that never finishes lets go by itself after its settle budget and a margin
+    if (asked) { release = look.hold(asked, settleBudget(msg) + HOLD_SPARE_MS); await settleClock.pause(HOLD_MS); }
     await settle(msg.follow, settleBudget(msg));
     const r = remotes.get(msg.follow);
     if (!r?.avatar) throw new Error(`${msg.follow} not in local scene (still loading?)`);
@@ -93,7 +94,8 @@ export async function capture(msg) {
         render: captureFrame,
       });
     }
-    return { dataUrl, render: look.info(asked) };
+    let render; try { render = look.info(asked); } catch (e) { console.warn('[snap] no note on how it was drawn:', e); }   // the picture still goes
+    return { dataUrl, render };
   } catch (e) {
     return { error: e.message };
   } finally { release?.(); }

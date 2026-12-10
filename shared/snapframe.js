@@ -27,21 +27,36 @@ export function normalizeSnapFrame(raw) {
 export const SNAP_QUALITY = ['low', 'medium', 'high', 'ultra'];
 export const normalizeSnapQuality = (v) => (typeof v === 'string' && SNAP_QUALITY.includes(v) ? v : undefined);
 
-const pct = (v) => (typeof v === 'number' && Number.isFinite(v) ? `${Math.round(v)}%` : '?');
-const AA = { off: 'none', smaa: 'SMAA', taa: 'TAA' };
-/** The reply's line saying how a browser renderer drew the picture, from its capture's `render` ({quality, own, asked,
- *  backend, glow, ao, ssil, autoExposure, aa, msaa, shadows, gi, world: {glow, ao, ssil, autoExposure, giVolumes}}); '' for none. */
-export function snapRenderLine(r) {
-  if (!r || typeof r !== 'object') return '';
+const PASSES = { ao: 'ambient occlusion', ssil: 'bounce light (SSIL)', taa: 'TAA', glow: 'glow', ae: 'auto exposure', smaa: 'SMAA' };
+const GI = { off: 'off', unsupported: 'not supported here', drawn: 'drawn', baking: 'still baking' };
+const bool = (v) => (typeof v === 'boolean' ? v : undefined);
+/** A renderer's note on how it drew a picture (client render/snaplook.js lookInfo), kept to what each field may be: any client may
+ *  be a renderer, so nothing it sends reaches an agent's reply unless it is one of the known values. null for no usable note. */
+export function cleanRender(r) {
+  if (!r || typeof r !== 'object' || Array.isArray(r)) return null;
+  const q = normalizeSnapQuality(r.quality), own = normalizeSnapQuality(r.own);
+  if (!q || !own || !['webgl', 'webgpu'].includes(r.backend) || !Array.isArray(r.passes) || !(r.gi in GI)) return null;
   const w = r.world && typeof r.world === 'object' ? r.world : {};
-  const tier = r.asked ? `Drawn at quality ${r.quality}, which you asked for (this renderer's own is ${r.own}), on ${r.backend === 'webgpu' ? 'WebGPU' : 'WebGL'}.`
-    : `Drawn at quality ${r.quality}, this renderer's own, on ${r.backend === 'webgpu' ? 'WebGPU' : 'WebGL'} (ask for another with quality).`;
-  const effects = [`Glow ${pct(r.glow)}`, `ambient occlusion ${pct(r.ao)}`, `bounce light (SSIL) ${pct(r.ssil)}`, `auto exposure ${r.autoExposure ? 'on' : 'off'}`,
-    `anti-aliasing ${AA[r.aa] ?? r.aa}${r.msaa ? ' with MSAA' : ''}`, `shadows ${r.shadows ? 'on' : 'off'}`, `GI ${r.gi ?? '?'}`];
+  return { quality: q, own, asked: r.asked === true, heldElsewhere: r.heldElsewhere === true, backend: r.backend,
+    passes: [...new Set(r.passes.filter((p) => typeof p === 'string' && Object.hasOwn(PASSES, p)))], postFailed: r.postFailed === true,
+    msaa: bool(r.msaa) ?? false, shadows: bool(r.shadows) ?? false, gi: r.gi,
+    world: { glow: w.glow === true, ao: w.ao === true, ssil: w.ssil === true, autoExposure: w.autoExposure === true,
+      giVolumes: Number.isInteger(w.giVolumes) && w.giVolumes >= 0 && w.giVolumes <= 100000 ? w.giVolumes : 0 } };
+}
+const and = (xs) => (xs.length < 2 ? xs.join('') : `${xs.slice(0, -1).join(', ')} and ${xs.at(-1)}`);
+/** The reply's line saying how a browser renderer drew the picture (its note, cleaned); '' for none. */
+export function snapRenderLine(raw) {
+  const r = cleanRender(raw); if (!r) return '';
+  const on = r.backend === 'webgpu' ? 'WebGPU' : 'WebGL', w = r.world;
+  const tier = r.asked ? `Drawn at quality ${r.quality}, which you asked for (this renderer's own is ${r.own}), on ${on}.`
+    : r.heldElsewhere ? `Drawn at quality ${r.quality}, held for another screenshot at the time (this renderer's own is ${r.own}), on ${on}.`
+    : `Drawn at quality ${r.quality}, this renderer's own, on ${on} (ask for another with quality).`;
+  const post = r.postFailed ? 'The post effects failed to build, so none were drawn.' : r.passes.length ? `Post effects drawn: ${and(r.passes.map((p) => PASSES[p]))}.` : 'No post effects were drawn.';
+  const rest = `MSAA ${r.msaa ? 'on' : 'off'}, shadows ${r.shadows ? 'on' : 'off'}, GI ${GI[r.gi]}.`;
   const asks = [w.glow && 'glow', w.ao && 'ambient occlusion', w.ssil && 'bounce light', w.autoExposure && 'auto exposure', w.giVolumes > 0 && `GI (${w.giVolumes} volume${w.giVolumes === 1 ? '' : 's'})`].filter(Boolean);
-  const unseen = [w.ao && !(r.ao > 0) && 'ambient occlusion', w.ssil && !(r.ssil > 0) && 'bounce light', w.autoExposure && !r.autoExposure && 'auto exposure', w.giVolumes > 0 && r.gi === 'off' && 'GI'].filter(Boolean);
-  const and = (xs) => (xs.length < 2 ? xs.join('') : `${xs.slice(0, -1).join(', ')} and ${xs.at(-1)}`);
-  return `${tier} ${effects.join(', ')}. `
+  const unseen = [w.glow && !r.passes.includes('glow') && 'glow', w.ao && !r.passes.includes('ao') && 'ambient occlusion', w.ssil && !r.passes.includes('ssil') && 'bounce light',
+    w.autoExposure && !r.passes.includes('ae') && 'auto exposure', w.giVolumes > 0 && r.gi !== 'drawn' && 'GI'].filter(Boolean);
+  return `${tier} ${post} ${rest} `
     + (asks.length ? `This world asks for ${and(asks)}.` : 'This world asks for no post effects.')
-    + (unseen.length ? ` This quality leaves out ${and(unseen)}.` : '') + (unseen.includes('GI') ? ' GI is off at every quality for now.' : '');
+    + (unseen.length ? ` Not in this picture: ${and(unseen)}.` : '') + (unseen.includes('GI') && r.gi === 'off' ? ' GI is off at every quality for now.' : '');
 }
