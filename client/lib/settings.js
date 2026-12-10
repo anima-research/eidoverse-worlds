@@ -75,8 +75,14 @@ export const SETTINGS = {
     shed: { floor: 'half' }, was: 'ew-avatar-detail', label: 'avatar detail',
     hint: 'How often other people’s bodies update as they get farther away. Lower spends less on a crowded world.' },
   'render.msaa': { type: 'bool', tiers: { low: false, medium: true, high: true, ultra: true }, reload: true,
-    was: 'ew-msaa', wasMap: on, label: 'antialiasing',
+    was: 'ew-msaa', wasMap: on, label: 'antialiasing (MSAA)',
     hint: '4× MSAA smooths edges; off measured about +10 fps on a 2× screen. Set when the renderer is built, so it applies on reload.' },
+  // Godot keeps MSAA and screen-space AA as two settings (rendering/anti_aliasing/quality/msaa_3d, screen_space_aa) and draws
+  // the second after the tone curve, on top of the first: render/post.js draws three's SMAANode there
+  // on for high and ultra: its three passes measured 0.13-0.18 ms a frame at 1920 × 1080 on an RTX 4080 (Edge WebGPU, 12-09)
+  'render.screenSpaceAA': { type: 'enum', values: ['off', 'smaa'], tiers: { low: 'off', medium: 'off', high: 'smaa', ultra: 'smaa' },
+    label: 'screen-space antialiasing',
+    hint: 'SMAA, on top of MSAA: finds edges in the finished picture and smooths them, so it also reaches what MSAA cannot: thin outlines, bright speckles, the grain at a soft shadow\'s edge. Costs a little each frame.' },
   'sky.detail': { type: 'enum', values: ['balanced', 'high'], tiers: { low: 'balanced', medium: 'balanced', high: 'high', ultra: 'high' },
     reload: true, was: 'ew-sky-quality', label: 'sky detail',
     hint: 'This sets how finely the sky is drawn, and high costs more than balanced. Reload the page to see the change.' },

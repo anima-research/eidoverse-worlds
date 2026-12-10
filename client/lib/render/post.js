@@ -49,8 +49,9 @@ import { tee } from '../base.js';
 import { settings } from '../settings.js';
 import { screenWhite } from './tonemap.js';
 import { COMPONENTS } from '../../../shared/protocol/componentspec.js';
-import { pass, Fn, smoothstep, max, min, vec3, vec4, uniform, clamp, mix, float } from 'three/tsl';
+import { pass, Fn, smoothstep, max, min, vec3, vec4, uniform, clamp, mix, float, renderOutput } from 'three/tsl';
 import { bloom as bloomNode } from 'three/addons/tsl/display/BloomNode.js';
+import { smaa as smaaNode } from 'three/addons/tsl/display/SMAANode.js';
 import { autoExposure, AE_ABSENT, exposureOf } from './autoexposure.js';
 import { makePrePass } from './prepass.js';
 import { makeAo, aoContext, aoVisibility, SSAO_ABSENT } from './ao.js';
@@ -139,12 +140,16 @@ function ssilWhyNot() {
   if (!(SSIL.intensity > 0)) return 'no indirect light asked: ssilIntensity 0';
   return null;
 }
-/** [key, why]: key names the passes ('ao', 'ssil', 'glow', 'ae', joined by '+' in that order), '' for none */
+// screen-space AA is the viewer's quality setting, not a world effect: post.enabled (the comfort switch) does not gate it
+function smaaWhyNot() {
+  return settings.effective('render.screenSpaceAA') === 'smaa' ? null : 'off: this viewer\'s screen-space antialiasing';
+}
+/** [key, why]: key names the passes ('ao', 'ssil', 'glow', 'ae', 'smaa', joined by '+' in that order), '' for none */
 function wanted() {
   if (failed) return ['', `failed: ${failed}`];
-  const o = aoWhyNot(), i = ssilWhyNot(), g = glowWhyNot(), a = aeWhyNot();
-  const key = [!o && 'ao', !i && 'ssil', !g && 'glow', !a && 'ae'].filter(Boolean).join('+');
-  return [key, key ? null : [...new Set([o, i, g, a])].join('; ')];
+  const o = aoWhyNot(), i = ssilWhyNot(), g = glowWhyNot(), a = aeWhyNot(), m = smaaWhyNot();
+  const key = [!o && 'ao', !i && 'ssil', !g && 'glow', !a && 'ae', !m && 'smaa'].filter(Boolean).join('+');
+  return [key, key ? null : [...new Set([o, i, g, a, m])].join('; ')];
 }
 
 // what three multiplies the scene colour by before its curve: toneMappingExposure, or nothing with no curve (ToneMappingNode)
@@ -163,7 +168,7 @@ function tune(b) {
 function teardown() {
   const b = built; built = null;
   if (!b) return;
-  b.pipe.dispose(); b.glow?.dispose(); b.ae?.dispose(); b.ao?.dispose(); b.ssil?.dispose(); b.pre?.dispose(); b.scenePass.dispose();
+  b.pipe.dispose(); b.glow?.dispose(); b.ae?.dispose(); b.ao?.dispose(); b.ssil?.dispose(); b.pre?.dispose(); b.aa?.dispose(); b.scenePass.dispose();
 }
 
 function build(renderer, scene, camera, key) {
@@ -222,8 +227,18 @@ function build(renderer, scene, camera, key) {
     out = mix(ac.add(g.div(u.exp)), screened, u.screen);
   }
   pipe.outputNode = vec4(out, color.a);
+  // screen-space AA (Godot's screen_space_aa, SMAA 1x medium): on the tone-mapped picture before its sRGB encode, as three's
+  // SMAANode asks. The pipeline's own output transform is replaced by the two halves around it, with the curve named at build
+  // (a curve change rebuilds: postPass); exposure stays live (ToneMappingNode reads renderer.toneMappingExposure)
+  const smaaCurve = passes.includes('smaa') ? renderer.toneMapping : null;
+  let aa = null;
+  if (smaaCurve !== null) {
+    pipe.outputColorTransform = false;
+    aa = smaaNode(renderOutput(pipe.outputNode, smaaCurve, THREE.LinearSRGBColorSpace));
+    pipe.outputNode = renderOutput(aa, THREE.NoToneMapping, renderer.outputColorSpace);
+  }
   builds++;
-  built = { pipe, scenePass, glow, ae, pre, ao, ssil, u, scene, camera, key, frames: 0 };
+  built = { pipe, scenePass, glow, ae, pre, ao, ssil, u, scene, camera, key, frames: 0, smaaCurve, aa };
   tune(built);
 }
 
@@ -276,7 +291,7 @@ export function postPass(renderer, scene, camera) {
   const [key, whyNot] = wanted();
   if (!key) { teardown(); active = false; why = whyNot; return null; }
   if (renderer.xr?.isPresenting) { active = false; why = 'xr: the headset\'s eye pass draws plain'; return null; }
-  if (built && (built.key !== key || built.scene !== scene || built.camera !== camera)) teardown();
+  if (built && (built.key !== key || built.scene !== scene || built.camera !== camera || (built.smaaCurve !== null && built.smaaCurve !== renderer.toneMapping))) teardown();
   return () => draw(renderer, scene, camera, key);
 }
 

@@ -58,10 +58,10 @@ mock.module(lib('render/warmqueue.js'), () => ({ warm: async (_n, fn) => fn(), w
 mock.module(lib('debug/gputime.js'), () => ({ gpuBegin() {}, gpuEnd() {} }));
 mock.module(lib('xr/quadcolour.js'), () => ({ quadMaterial() {} }));
 
-let post = {}, R = {}, settings = null, imported = null;
+let post = {}, R = {}, settings = null, SETTINGS = null, imported = null;
 try { post = await import(lib('render/post.js')); } catch (e) { imported = `post.js: ${e?.message ?? e}`; }
 try { R = await import(lib('render/render.js')); } catch (e) { imported = (imported ? imported + '; ' : '') + `render.js: ${e?.message ?? e}`; }
-try { ({ settings } = await import(lib('settings.js'))); } catch (e) { imported = (imported ? imported + '; ' : '') + `settings.js: ${e?.message ?? e}`; }
+try { ({ settings, SETTINGS } = await import(lib('settings.js'))); } catch (e) { imported = (imported ? imported + '; ' : '') + `settings.js: ${e?.message ?? e}`; }
 check('P0 post.js, render.js and settings.js import headless', !imported, imported);
 
 const frame = () => { draws.length = 0; try { R.renderWorld?.(); } catch (e) { draws.push({ threw: e?.message ?? String(e) }); } return draws.slice(); };
@@ -359,6 +359,33 @@ console.log('INDIRECT LIGHT — Godot\'s ssil_*: the same pre-pass, the bounce a
   viewer('post.ssil', 100); ssao({ ssaoEnabled: true }); frame();
   check('IL5 with AO too: one pre-pass for both ("ao+ssil")', dbg().passes === 'ao+ssil' && !!live()?.pre && !!live()?.ao && !!live()?.ssil, dbg().passes);
   ssao(null); ssil(null); viewer('post.ssil', null); frame();
+}
+
+console.log('SCREEN-SPACE AA — Godot\'s screen_space_aa beside MSAA: SMAA after the tone curve, before the sRGB encode');
+{
+  glow({ glowEnabled: false }); let d = frame();
+  check('P13 screen-space AA is off at the medium tier (the default): the plain frame; on at high and ultra (measured 0.13-0.18 ms at 1080p)',
+    settings?.tier?.() === 'medium' && settings?.effective('render.screenSpaceAA') === 'off' && plain(d) && !live()
+      && SETTINGS?.['render.screenSpaceAA']?.tiers?.high === 'smaa' && SETTINGS?.['render.screenSpaceAA']?.tiers?.ultra === 'smaa' && SETTINGS?.['render.screenSpaceAA']?.tiers?.low === 'off',
+    { tier: settings?.tier?.(), v: settings?.effective('render.screenSpaceAA'), d: show(d) });
+  const made = pipelinesMade;
+  viewer('render.screenSpaceAA', 'smaa'); d = frame();
+  const p = live(), o = p?.pipe?.outputNode, inner = p?.aa?.textureNode?.node;
+  check('P13 smaa: the frame goes through one pipeline whose only pass is SMAA', viaPipe(d) && pipelinesMade === made + 1 && p?.key === 'smaa' && p?.aa?.constructor?.name === 'SMAANode', { d: show(d), key: p?.key, aa: p?.aa?.constructor?.name });
+  check('P13b SMAA reads the tone-mapped picture in linear (the curve once, before it) and the encode comes after it (no curve twice)',
+    p?.pipe?.outputColorTransform === false && o?.isRenderOutputNode && o.getToneMapping() === THREE.NoToneMapping && o.outputColorSpace === THREE.SRGBColorSpace
+      && inner?.isRenderOutputNode && inner.getToneMapping() === THREE.ACESFilmicToneMapping && inner.outputColorSpace === THREE.LinearSRGBColorSpace,
+    { oct: p?.pipe?.outputColorTransform, out: [o?.getToneMapping?.(), o?.outputColorSpace], inner: [inner?.constructor?.name, inner?.getToneMapping?.(), inner?.outputColorSpace] });
+  viewer('post.enabled', false); d = frame();
+  check('P13c post effects off (the comfort switch) leaves screen-space AA on: it is a quality setting, not a world effect', viaPipe(d) && live()?.key === 'smaa', { d: show(d), key: live()?.key });
+  viewer('post.enabled', null);
+  const before = pipelinesMade; renderer.toneMapping = THREE.AgXToneMapping; d = frame();
+  check('P13d a new tone curve rebuilds the pipeline with it (the curve is named at build)', pipelinesMade === before + 1 && live()?.aa?.textureNode?.node?.getToneMapping?.() === THREE.AgXToneMapping, { made: pipelinesMade - before });
+  renderer.toneMapping = THREE.ACESFilmicToneMapping; frame();
+  glow(ON); d = frame();
+  check('P13e with glow too: one pipeline, both passes, SMAA last', viaPipe(d) && live()?.key === 'glow+smaa' && live()?.glow && live()?.aa, live()?.key);
+  viewer('render.screenSpaceAA', null); glow({ glowEnabled: false }); d = frame();
+  check('P13f back off: plain, and the pipeline is gone', plain(d) && !live(), show(d));
 }
 
 console.log('BATCHING, GPU LOST');

@@ -31,12 +31,15 @@ const CASES = {
   n2: { stored: '2', n: 2 },
   n4: { stored: '4', n: 4 },
   n8: { stored: '8', n: 8, units: 32 },   // every one of the 8 default slots, on a context that binds them all
-  // the dial's fit: each casting map is a sampler in every lit material, beside the sun, the environment, the cloud noise
-  // and a fully mapped glTF material (5): at 16 units 8 cubes + 2 spots + 3 + 5 = 18 overflow, 4 + 2 + 3 + 5 = 14 fit
+  // the dial's fit: each casting map is a sampler in every lit material, beside the sun's maps (one per cascade: 2), the
+  // environment, the cloud noise and a fully mapped glTF material (5): at 16 units 8 cubes + 2 spots + 4 + 5 = 19 overflow,
+  // 4 + 2 + 4 + 5 = 15 fit
   n8at16: { stored: '8', n: 4, units: 16 },
   n8unread: { stored: '8', n: 4 },                        // the context's limit unreadable: 16, both APIs' minimum
   n8override: { stored: '8', n: 8, url: '?texunits=64' },   // the lab's override lets it overflow on purpose
-  n8nospot: { stored: '8', n: 8, units: 16, url: '?spotshadows=0' },   // no spot can cast: 8 + 0 + 3 + 5 = 16 fits
+  // no spot can cast: 8 + 0 + 4 + 5 = 17 overflows by the sun's second cascade, so the dial falls back to 4 (no tier defaults
+  // to 8). One sampler for every cascade (three's SunShadowNode atlas, STAGING-TODO) would give the 8 back
+  n8nospot: { stored: '8', n: 4, units: 16, url: '?spotshadows=0' },
   spot1: { stored: null, n: 1, spots: true },   // spots: one dial over both kinds, at today's default
   spot2: { stored: '2', n: 2, spots: true },
   spot1on: { stored: null, n: 1, spots: 'on', url: '?spotshadows=1' },    // the A/B override: born casting-shaped at the default
