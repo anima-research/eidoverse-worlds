@@ -1083,29 +1083,36 @@ for (const { constant, pivot } of [{ constant: false, pivot: false }, { constant
     `hips y ${nodes.hips.position.y}`);
 }
 
-console.log('\nwings: rest is the skin bind pose, so a rebuild while folded does not fold twice:');
+console.log('\nwings: rest is the rest recorded at load, so a rebuild while folded does not fold twice:');
 {
+  // Rests that are real rotations about varied axes, so a wrong rest source or composition order shows.
   const SHARED_L_UPPER = [-0.61553, +0.10840, -0.23210, +0.74532];
-  const st = wingStand(), twin = wingStand();
-  const wingNames = Object.keys(st.nodes).filter((n) => /^[LR]_Wing_(Upper|Lower)(_\d+)?$/.test(n));
-  st.self.root.updateMatrixWorld(true);
-  const bindQ = new Map(wingNames.map((n) => [n, st.nodes[n].quaternion.clone()]));
-  const mesh = new THREE.SkinnedMesh(new THREE.BufferGeometry(), new THREE.MeshBasicMaterial());
-  st.self.root.add(mesh); mesh.bind(new THREE.Skeleton([st.nodes.upperChest, ...wingNames.map((n) => st.nodes[n])]));
-  st.self.wings._wings = undefined; st.self.wings._findWings();
-  const want = bindQ.get('L_Wing_Upper')!.clone().multiply(new THREE.Quaternion(...SHARED_L_UPPER));
+  const make = () => {
+    const st = wingStand();
+    const names = Object.keys(st.nodes).filter((n) => /^[LR]_Wing_(Upper|Lower)(_\d+)?$/.test(n));
+    names.forEach((n, i) => st.nodes[n].quaternion.setFromAxisAngle(new THREE.Vector3(0.3, 1, 0.2 * i).normalize(), 0.4 + 0.1 * i));
+    st.self.vrm.userData = { boneRest: Object.fromEntries(names.map((n) => [n, { q: st.nodes[n].quaternion.toArray(),
+      p: st.nodes[n].position.toArray(), s: st.nodes[n].scale.toArray() }])) };
+    st.self.wings._wings = undefined; st.self.wings._findWings();
+    return { st, names };
+  };
+  const { st, names } = make(), { st: twin } = make();
+  const loadedQ = (n: string) => new THREE.Quaternion().fromArray(st.self.vrm.userData.boneRest[n].q);
+  const want = loadedQ('L_Wing_Upper').multiply(new THREE.Quaternion(...SHARED_L_UPPER));
   const off = () => st.nodes.L_Wing_Upper.quaternion.angleTo(want);
   const tick = (n: number) => { for (let i = 0; i < n; i++) { st.self.tick(); twin.self.tick(); } };
   st.self.wingsFolded = true; tick(360);
-  check('the shared fold lands on bind * WING_FOLDED (L_Wing_Upper)', off() < 1e-3, `${off().toFixed(5)} rad`);
+  check('the shared fold lands on loaded rest * WING_FOLDED (L_Wing_Upper)', off() < 1e-3, `${off().toFixed(5)} rad`);
   st.self.wings._wings = undefined; st.self.wings._findWings();
-  const restOff = Math.max(...st.self.wings._wings.map((w: any) => w.rest.angleTo(bindQ.get(w.node.name)!)));
-  check('...rest after a rebuild while folded is still the bind pose', restOff < 1e-4, `${restOff.toExponential(2)} rad`);
+  const restOff = Math.max(...st.self.wings._wings.map((w: any) => w.rest.angleTo(loadedQ(w.node.name))));
+  check('...rest after a rebuild while folded is still the loaded rest', restOff < 1e-6, `${restOff.toExponential(2)} rad`);
   tick(360);
-  check('...and the fold still lands on bind * WING_FOLDED, not folded twice', off() < 1e-3, `${off().toFixed(5)} rad`);
+  check('...and the fold still lands on loaded rest * WING_FOLDED, not folded twice', off() < 1e-3, `${off().toFixed(5)} rad`);
   st.self.wingsFolded = false; tick(600);
-  const back = Math.max(...wingNames.map((n) => st.nodes[n].quaternion.angleTo(twin.nodes[n].quaternion)));
+  const back = Math.max(...names.map((n) => st.nodes[n].quaternion.angleTo(twin.nodes[n].quaternion)));
   check('...unfolding returns to the pose of a body that never folded', back < 1e-4, `${back.toExponential(2)} rad`);
+  const bare = wingStand(); bare.self.vrm.userData = {}; bare.self.wings._wings = undefined; bare.self.wings._findWings();
+  check('a rig with no recorded rests still finds its wings (the old fallback)', bare.self.wings._wings?.length === 12);
 }
 
 // a held KNEEL (a pose's hips translation) over a clip that never writes the hips: going limp bakes the kneel and
