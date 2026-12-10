@@ -15,6 +15,8 @@ import { fileURLToPath } from 'node:url';
 import { mock } from 'bun:test';
 import { suite } from '../gate/suite.ts';
 import { until } from '../gate/wait.ts';
+import { fakeSkyEngine } from '../stubs/sky-engine-fake.mjs';
+import { serializeBakes } from '../../client/lib/sky/sky_bakelock.js';
 
 const S = suite('sky-domes');
 const check = (n, ok, d) => S.check(n, ok, d);
@@ -73,21 +75,20 @@ console.log('In a headset, sky_baked.js hides the live cloud domes until the bak
 
 console.log('A cadence bake draws every strip at the sky time and sun its cycle began with, while the live ones move.');
 {
-  // the engine's side of attachBakedDome: its env target, its bake graph (a quad, a camera, a key), its domes, its uniforms
+  // the engine (the sky suites' fake, test/stubs/sky-engine-fake.mjs) after its first full bake: an env target, a bake graph
   const W = 256, H = 128;
-  const A = new THREE.RenderTarget(W, H);
-  const bakeMat = new THREE.MeshBasicMaterial();
-  const bakeScene = new THREE.Scene(); bakeScene.add(new THREE.Mesh(new THREE.PlaneGeometry(2, 2), bakeMat));
   const uniforms = { time: { value: 100 }, sunDir: { value: new THREE.Vector3(0.3, 0.8, 0.1) } };
   const domes = [new THREE.Mesh(), new THREE.Mesh()]; for (const d of domes) scene.add(d);
-  const s = { domes, uniforms, state: { preset: 'clear' }, _envTarget: A, _envFbNode: { value: null }, _envBake: { key: `${W}x${H}|p8|c0`, scene: bakeScene, camera: new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1) } };
+  const s = Object.assign(fakeSkyEngine({ preset: 'clear' }), { domes, uniforms });
+  s.enableReflections(); await s.bakeEnv(renderer, { width: W, height: H, cloudPasses: 8 });
+  const A = s._envTarget, bakeMat = s._envBake.scene.children[0].material;
   const attached = sb.attachBakedDome({ _internals: { sky: s } }, { intervalMs: 1000, passTexelBudget: 16000 });
   await sb.whenBakeReady();   // the bake pipeline's warm (a stub) settles: the dome leaves 'warming'
   // a strip: a render into a W-wide target (the back one: B, then A, in turn) of a scene whose quads carry the bake material;
   // a cycle is a run of strips on consecutive frames (the cycles are a fade of 2.5 s or more apart)
-  const strips = []; let seen = 0, cycle = -1, lastF = -9;
+  const strips = []; let seen = draws.length, cycle = -1, lastF = -9;
   const record = (f) => { for (; seen < draws.length; seen++) { const d = draws[seen];
-    if (d.target?.width === W && d.sc?.children?.some((m) => m.material === bakeMat)) {
+    if (d.target?.width === W && !d.whole && d.sc?.children?.some((m) => m.material === bakeMat)) {
       if (f > lastF + 1) cycle++; lastF = f;
       strips.push({ cycle, f, into: d.target === A ? 'A' : 'B', ...d.at }); } } };
   // what each strip's draw saw (read at the draw, inside any snapshot the bake put in place)
@@ -111,36 +112,33 @@ console.log('A cadence bake draws every strip at the sky time and sun its cycle 
 
 console.log('A clear→cloudy graph refresh bakes its strips at one sky time and sun; the off tier (noClouds) never refreshes into a cloud branch.');
 {
-  // the engine's bake (sky_system.js bakeEnv): a new graph when the key changes, then renderAsync of its quad into the env
-  // target; the bake lock's part (install the BAKE_INTERCEPT the options carry, restore after) is done here inline
-  const W = 256, H = 128, A = new THREE.RenderTarget(W, H);
-  const graph = (key) => { const mat = new THREE.MeshBasicMaterial(), sc = new THREE.Scene(); sc.add(new THREE.Mesh(new THREE.PlaneGeometry(2, 2), mat));
-    return { key, mat, scene: sc, camera: new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1), dispose() {} }; };
+  // the engine (the sky suites' fake) after a cloudless first bake, behind the real bake lock (sky.js serializeBakes):
+  // the lock installs the BAKE_INTERCEPT sky_baked.js's refresh hands it
+  const W = 256, H = 128;
   const uniforms = { time: { value: 100 }, sunDir: { value: new THREE.Vector3(0.3, 0.8, 0.1) } };
   globalThis.requestAnimationFrame = (cb) => setTimeout(() => { uniforms.time.value += 0.5; uniforms.sunDir.value.x += 0.001; cb(performance.now()); }, 0);
   readAtDraw = () => ({ t: `${uniforms.time.value.toFixed(4)}|${uniforms.sunDir.value.x.toFixed(5)}` });
   const run = async (noClouds) => {
     const domes = [new THREE.Mesh(), new THREE.Mesh()]; for (const d of domes) scene.add(d);
-    const bakes = [];
-    const s = { domes, uniforms, state: { preset: 'cumulus' }, _envTarget: A, _envFbNode: { value: null }, _envBake: graph(`${W}x${H}|p8|c0`),
-      async bakeEnv(r, o) {
-        const restore = o?.[sb.BAKE_INTERCEPT]?.();
-        try { const g = graph(`${W}x${H}|p${o.cloudPasses}|c1`); bakes.push(g); this._envBake = g; r.setRenderTarget(this._envTarget); await r.renderAsync(g.scene, g.camera); r.setRenderTarget(null); }
-        finally { restore?.(); }
-      } };
+    const s = Object.assign(fakeSkyEngine({ preset: 'cumulus' }), { domes, uniforms });
+    s.enableReflections(); await s.bakeEnv(renderer, { width: W, height: H, cloudPasses: 8, includeClouds: false });
+    const A = s._envTarget, engineBake = s.bakeEnv, bakes = [];
+    s.bakeEnv = (r, o) => { bakes.push(o); return engineBake(r, o); };
+    serializeBakes(s);
     const d0 = draws.length;
     const attached = sb.attachBakedDome({ _internals: { sky: s } }, { intervalMs: 1000, passTexelBudget: 16000, noClouds });
     await until('the bake pipeline is warm (idle)', () => globalThis.__skyRefresh.stats().state === 'idle');
     let now = performance.now() + 2000;
-    for (let f = 0; f < 40 && !bakes.length; f++) { sb.updateBakedDome(now); now += 16; }
-    if (bakes.length) await until('the graph refresh finishes', () => !sb.bakedRefreshing());
-    const g = bakes[0], strips = draws.slice(d0).filter((d) => g && d.target === A && !d.whole && d.sc?.children?.some((m) => m.material === g.mat));
+    for (let f = 0; f < 40 && !sb.bakedRefreshing(); f++) { sb.updateBakedDome(now); now += 16; }
+    if (sb.bakedRefreshing()) await until('the graph refresh finishes', () => !sb.bakedRefreshing());
+    const mat = bakes.length ? s._envBake.scene.children[0].material : null;
+    const strips = draws.slice(d0).filter((d) => mat && d.target === A && !d.whole && d.sc?.children?.some((m) => m.material === mat));
     const out = { attached, refreshes: bakes.length, pinned: sb.bakedCloudsPinned(), strips: strips.length, times: [...new Set(strips.map((d) => d.at?.t))] };
     sb.detachBakedDome(); for (const d of domes) d.removeFromParent();
     return out;
   };
-  const cloudy = await run(false), off = await run(true);
-  delete globalThis.requestAnimationFrame; readAtDraw = () => null;
+  let cloudy, off;
+  try { cloudy = await run(false); off = await run(true); } finally { delete globalThis.requestAnimationFrame; readAtDraw = () => null; }
   check('(setup) under cumulus a baked tier refreshes its clear graph into a cloud branch, banded through its interceptor',
     cloudy.attached && cloudy.refreshes === 1 && cloudy.pinned && cloudy.strips >= 4, cloudy);
   check('…and every strip of the refresh is drawn at the sky time and sun the refresh began with, while the live ones move', cloudy.times.length === 1 && cloudy.times[0] === '100.0000|0.30000' && uniforms.time.value > 100, cloudy);

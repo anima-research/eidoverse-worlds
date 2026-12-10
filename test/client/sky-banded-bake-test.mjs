@@ -2,7 +2,8 @@
 // bare page (core.js, base.js, warmqueue.js stubbed): strips are byte-identical to one full-quad draw, one per frame,
 // budgeted, between XR frames, cancelled at teardown. Why: owner 09-23, an 89 s one-draw boot bake lost the context.
 // One sky across strips: sky-domes-test's refresh block.
-// Mutations (must go red): strip uvs a texel off; four equal strips; every strip in one frame.
+// Mutations (must go red): strip uvs a texel off; four equal strips; every strip in one frame; xr.enabled not restored
+// after a strip; no tick() at the frame's start (no frame ever rolls, so no strip waits for aging).
 //   bun test/client/sky-banded-bake-test.mjs
 import { raw3Page, RAW3_IMPORTMAP } from '../harness/probe-harness.mjs';
 import { suite } from '../gate/suite.ts';
@@ -52,16 +53,19 @@ async function run() {
     try { n = await bandedBakeRender(renderer, scene, cam, B, { cloudPasses: PASSES, passTexelBudget: BUDGET, nextFrame }); } finally { renderer.render = origRender; }
     out.plain = { n, frames, drawnAt, ...(await differ(B)) }; }
 
-  // "inside a frame callback": set by every rAF callback, cleared by a timer queued from it (timers run after the frame task)
-  const origRAF = globalThis.requestAnimationFrame; let inRaf = false;
-  globalThis.requestAnimationFrame = (cb) => origRAF((t) => { inRaf = true; setTimeout(() => { inRaf = false; }, 0); cb(t); });
+  // every frame starts as the render loop starts one: framebudget's tick() first, then, while hog is set, a hog takes the
+  // frame's free grant and overruns it. "Inside a frame callback": set by every rAF callback, cleared by a timer queued
+  // from it (timers run after the frame task).
+  const origRAF = globalThis.requestAnimationFrame; let inRaf = false, hog = false, lastT = -1;
+  const frameHead = (t) => { if (t === lastT) return; lastT = t; fb.tick(t); if (hog && fb.ask('probe-hog')) fb.spent('probe-hog', 40); };
+  globalThis.requestAnimationFrame = (cb) => origRAF((t) => { frameHead(t); inRaf = true; setTimeout(() => { inRaf = false; }, 0); cb(t); });
   try {
-    // budgeted: a hog takes each frame's free grant and overruns, so bands really WAIT for their turn (aging lets them in)
-    { const B = mk(); magenta(B); let boundSeen = 0, sampling = true;
-      (function samp() { if (!sampling) return; if (renderer.getRenderTarget() === B) boundSeen++; if (fb.ask('probe-hog')) fb.spent('probe-hog', 40); origRAF(samp); })();
+    // budgeted: the hog holds every frame, so each strip waits until aging (framebudget AGE_FRAMES = 8) lets it in
+    { const B = mk(); magenta(B); let boundSeen = 0, sampling = true; hog = true;
+      (function samp() { if (!sampling) return; if (renderer.getRenderTarget() === B) boundSeen++; requestAnimationFrame(samp); })();
       const d0 = fb.budgetStats().lanes.sky?.denied ?? 0;
-      const n = await bandedBakeRender(renderer, scene, cam, B, { cloudPasses: PASSES, passTexelBudget: BUDGET, budget: true });
-      sampling = false;
+      let n;
+      try { n = await bandedBakeRender(renderer, scene, cam, B, { cloudPasses: PASSES, passTexelBudget: BUDGET, budget: true }); } finally { sampling = false; hog = false; }
       out.budgeted = { n, waits: (fb.budgetStats().lanes.sky?.denied ?? 0) - d0, boundSeen, ...(await differ(B)) }; }
     // presenting: the renderer as a session would show it to this function
     { const C = mk(); magenta(C); const fakeXr = { isPresenting: true, get enabled() { return renderer.xr.enabled; }, set enabled(v) { renderer.xr.enabled = v; } };
@@ -69,10 +73,10 @@ async function run() {
       const calls = []; const origRender = renderer.render;
       renderer.render = function (s, c) { if (isBand(s)) calls.push({ xr: renderer.xr.enabled, inRaf }); return origRender.call(this, s, c); };
       const xrWas = renderer.xr.enabled; renderer.xr.enabled = true;   // a session has it on
-      let n;
-      try { n = await bandedBakeRender(rp, scene, cam, C, { cloudPasses: PASSES, passTexelBudget: BUDGET, budget: true }); }
+      let n, xrAfter;
+      try { n = await bandedBakeRender(rp, scene, cam, C, { cloudPasses: PASSES, passTexelBudget: BUDGET, budget: true }); xrAfter = renderer.xr.enabled; }
       finally { renderer.render = origRender; renderer.xr.enabled = xrWas; }
-      out.presenting = { n, calls: calls.length, bad: calls.filter((c) => c.xr || c.inRaf).length, ...(await differ(C)) }; }
+      out.presenting = { n, xrAfter, calls: calls.length, bad: calls.filter((c) => c.xr || c.inRaf).length, ...(await differ(C)) }; }
   } finally { globalThis.requestAnimationFrame = origRAF; }
 
   // teardown mid-bake: alive() goes false after 3 strips — the bake stops and says so
@@ -106,11 +110,12 @@ else {
     plain.n === 14 && r.cuts.join(',') === '0,13,24,33,41,47,51,55,57,59,61,62,63,64,128', `${plain.n} strips, cuts at rows ${r.cuts.join(',')}`);
   check('…and each strip is drawn in a frame of its own', plain.drawnAt.length === plain.n && new Set(plain.drawnAt).size === plain.n, `drawn in frames ${plain.drawnAt.join(',')}`);
   check('same: banded pixels are byte-identical to the one-draw bake (seam rows included)', plain.d === 0, `${plain.d} of ${r.total} bytes differ; rows ${plain.rows.join(',') || '-'}`);
-  check('(setup) the budget really made bands wait', b.waits > 0, String(b.waits));
+  // the first strip asks before any frame has started, so only the later ones meet the hog
+  check('(setup) a hog holds every frame, so each strip after the first waits for aging (8 frames) before it draws', b.n >= 4 && b.waits >= 8 * (b.n - 1), `${b.waits} waits over ${b.n} strips`);
   check('budgeted: byte-identical, and no frame callback finds the bake target bound (sampled once per frame)',
     b.n >= 4 && b.d === 0 && b.boundSeen === 0, `${b.d} bytes differ over ${b.n} strips; ${b.boundSeen} frames saw it bound`);
-  check('presenting: byte-identical, and every band renders between frames with xr off (never inside an XR frame)',
-    p.calls >= 4 && p.bad === 0 && p.d === 0, `${p.d} bytes differ; ${p.bad} of ${p.calls} inside a frame or with xr on`);
+  check('presenting: byte-identical, every band renders between frames with xr off (never inside an XR frame), and xr is on again after',
+    p.calls >= 4 && p.bad === 0 && p.d === 0 && p.xrAfter === true, `${p.d} bytes differ; ${p.bad} of ${p.calls} inside a frame or with xr on; xr after: ${p.xrAfter}`);
   check('teardown mid-bake: no strip after the sky is gone, and the bake rejects as cancelled', t.drawn === 3 && /cancel/.test(t.err ?? ''), t);
   // as point-shadow-leak: three's dropped error scope is not a page error only once this page saw its WebGPU device lost (said, not swallowed)
   const DROPPED = 'Error: OperationError: Instance dropped in popErrorScope';
