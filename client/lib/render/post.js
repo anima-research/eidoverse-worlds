@@ -105,12 +105,15 @@ export function setSsil(e) {
   SSIL = { enabled: e?.ssilEnabled === true, ...Object.fromEntries(Object.keys(SSIL_FIELD).map((k) => [k, ssilNum(e, k)])) };
   if (built) tune(built);
 }
-/** A still: `draw` once, or under TAA its TAA_SAMPLES draws (the first unjittered) averaged (taa.js still), so a capture is
- *  antialiased as SMAA's or better (TS1). A pipeline rebuilt partway ends the average with the draw that rebuilt it. */
+/** A still: `draw` once, or under TAA TAA_SAMPLES more draws (the first unjittered) averaged (taa.js still), so a capture is
+ *  antialiased as SMAA's or better (TS1); the draw before them is the one that builds TAA, or is drawn plain. The average ends
+ *  early when a draw does not reach the pipeline (a headset, the curtain, a held world, a lost GPU) or rebuilds it. */
 export function drawStill(draw) {
-  if (!built?.taa) draw();   // drawn plain, or the draw that builds TAA
+  if (!built?.taa) draw();
   const t = built?.taa; if (!t) return;
-  try { for (let k = 0; k < TAA_SAMPLES && built?.taa === t && (k === 0 || active); k++) { t.still(k); draw(); } } finally { t.still(null); }   // active: not in a headset (it draws plain)
+  try {
+    for (let k = 0; k < TAA_SAMPLES && built?.taa === t; k++) { t.still(k); const n = drawn; draw(); if (drawn === n) break; }
+  } finally { t.still(null); }
 }
 /** The next frame takes the converged exposure at once (a still or an agent's snapshot: capture.js; a new world). */
 export function settleExposure() { built?.ae?.settle(); built?.taa?.reset(); }
@@ -191,7 +194,7 @@ function build(renderer, scene, camera, key) {
   const pipe = new THREE.RenderPipeline(renderer);
   const passes = key.split('+');
   // single-sampled under TAA, as Godot's: the jitter antialiases, and the resolve loads the pass's texels
-  const scenePass = pass(scene, camera, passes.includes('taa') ? { samples: 0 } : {});
+  const scenePass = pass(scene, camera, { samples: passes.includes('taa') ? 0 : renderer.samples });   // set now: draw() may draw it before the pipeline sets it up
   scenePass.renderTarget.isWorldPass = true;   // the world's own pass for syncgate: a WebGL link met here defers a frame
   // every draw renews the passes: three runs FRAME nodes once per ANIMATION frame, and a still is a second draw inside one
   // (capture.js renders from a socket message, outside the loop), which composited the loop's last scene pass from the last
@@ -218,9 +221,9 @@ function build(renderer, scene, camera, key) {
       try { return up(frame); } finally { r.contextNode = prev; }
     };
   }
-  // auto exposure: its factor × the scene colour, ahead of the output pass's toneMappingExposure. ORDER MATTERS: three runs
-  // updateBefore nodes in the order the output graph first meets them, so `ac` (scene pass, then this node) is met before the
-  // glow below, and the glow's high pass reads this frame's adapted value (post-pixels PXA8 goes red if it is not)
+  // auto exposure: its factor × the colour it measures (the scene's, the lit colour, or TAA's), ahead of the output pass's
+  // toneMappingExposure. ORDER MATTERS: three runs updateBefore nodes in the order the output graph first meets them, so `ac`
+  // (this node) is met before the glow below, whose high pass reads this frame's adapted value (post-pixels PXA8 goes red if not)
   // screen-space indirect light (render/ssil.js): the bounce added into the scene colour, in a pass of its own (the scene pass
   // also writes albedo, one MRT for the page), as Godot adds SSIL inside the lit colour: TAA, auto exposure and glow all see it
   let ssil = null, taa = null, litPass = null, seen = color;
@@ -314,7 +317,9 @@ const STATE = [
 ];
 
 const _buf = new THREE.Vector2();
+let drawn = 0;   // draws through the pipeline (drawStill counts them)
 function draw(renderer, scene, camera, key) {
+  drawn++;
   const saved = STATE.map(([get]) => get(renderer)), savedOverride = scene.overrideMaterial;   // the pre-pass sets the scene's
   try {
     if (!built) build(renderer, scene, camera, key);

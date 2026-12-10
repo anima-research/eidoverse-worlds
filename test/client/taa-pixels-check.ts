@@ -12,7 +12,8 @@
 // velocity projected through the jittered matrix (TV1); taa.js's clip gamma × 100 (TG1, TC1); its disocclusion dropped (TG2);
 // post.js drawStill's accumulation dropped (TS1); the reactive mask ignored (TR1); lightgizmo.js's fog: false dropped (TZ1);
 // auto exposure handed a node with no texture (TA1); the scene pass left to three's FRAME pull under TAA (TS2); the reactive
-// mask's motion gate dropped (TR2); NDC's y taken into UV unflipped (TG3); the camera-moved gate dropped (TR3).
+// mask's motion gate dropped (TR2); NDC's y taken into UV unflipped (TG3); the camera gate dropped (TR3); the camera gate binary
+// (any change: 1) (TR4); TAA fed the scene colour without the bounce, or auto exposure handed it (TB1).
 import { scratchBench, mkCheck } from "../harness/harness.ts";
 import { until } from "../gate/wait.ts";
 
@@ -273,9 +274,29 @@ try {
   check("TR2 a transparent sprite at rest converges: frame to frame its pixels change by under 2 grey on average (the reactive mask only while it moves; green 12-10: 1.0, ungated: 7.2)",
     tr2.n > 100 && tr2.mean < 2, JSON.stringify(tr2));
 
+  // TB1: round 5's headline: SSIL's bounce is inside the colour TAA resolves and auto exposure measures (Godot's order). A wall
+  // of radiance 1 (post-pixels PXI1's) over a grey floor, nothing else lit: the floor at its foot is lit only by the bounce
+  const tb1 = await js(`const p = globalThis.__tp, THREE = p.THREE, { settings } = await import('/lib/settings.js'); p.clear();
+    const floor = new THREE.Mesh(new THREE.PlaneGeometry(30, 30).rotateX(-Math.PI / 2), new THREE.MeshStandardNodeMaterial({ color: new THREE.Color().setRGB(0.5, 0.5, 0.5, THREE.LinearSRGBColorSpace), roughness: 1, metalness: 0 }));
+    const wall = new THREE.Mesh(new THREE.PlaneGeometry(30, 12), new THREE.MeshBasicNodeMaterial({ color: new THREE.Color().setRGB(1, 1, 1, THREE.LinearSRGBColorSpace) })); wall.position.set(0, 6, -1);
+    p.S.add(floor, wall); const amb = p.S.children.find((o) => o.isAmbientLight); if (amb) amb.visible = false;
+    const cam0 = p.cam.position.clone(), q0 = p.cam.quaternion.clone(); p.cam.position.set(0, 1.6, 3.5); p.cam.lookAt(0, 0.6, -0.5);
+    const v = new THREE.Vector3(0, 0, -0.75).project(p.cam), k = (Math.round((1 - v.y) / 2 * p.H) * p.W + Math.round((v.x + 1) / 2 * p.W)) * 4;
+    settings.set('post.ssil', 100);
+    const run = async (aa, ssil) => { settings.set('render.screenSpaceAA', aa); globalThis.__tpEnv = { autoExposureEnabled: true, ...(ssil ? { ssilEnabled: true, ssilRadius: 16 } : {}) };
+      for (let i = 0; i < 4; i++) await p.frame(); p.post.settleExposure(); for (let i = 0; i < 24; i++) await p.frame();
+      const px = p.grab(), e = await p.post.postExposure(p.renderer); return { floor: px[k + 1], lum: e ? +e.lum.toFixed(4) : null, passes: p.post.postDebug().passes }; };
+    try { return { taaOn: await run('taa', true), taaOff: await run('taa', false), smaaOn: await run('smaa', true) }; }
+    finally { globalThis.__tpEnv = null; settings.set('post.ssil', null); settings.set('render.screenSpaceAA', 'taa'); if (amb) amb.visible = true; p.cam.position.copy(cam0); p.cam.quaternion.copy(q0); p.cam.updateMatrixWorld(); for (let i = 0; i < 3; i++) await p.frame(); }`);
+  console.log(`  · TB1 ${JSON.stringify(tb1)}`);
+  check("TB1 under TAA, SSIL's bounce is in the picture (the floor at a lit wall's foot is lit by it, near SMAA's) and in what auto exposure measures (more than without SSIL)",
+    /ssil/.test(tb1.taaOn.passes) && /taa/.test(tb1.taaOn.passes) && tb1.taaOn.floor > tb1.taaOff.floor + 20 && Math.abs(tb1.taaOn.floor - tb1.smaaOn.floor) < 12
+      && tb1.taaOn.lum > tb1.taaOff.lum * 1.05, JSON.stringify(tb1));   // green 12-10: floor 49 (SMAA 49, no SSIL 0), lum 0.656 vs 0.609; TAA fed the scene colour: floor 0; auto exposure handed it: lum 0.608
+
   // TG3: vertical motion (TAA turns NDC's y into UV's), on TG2's setup: the clip off (× 1000) and the history held (blend 1/500),
   // so the picture is all reprojected history. A plane of 4.8 px checker squares moves exactly 2 px a frame upward: reprojected
-  // right, it matches the same pose converged at rest; with y the wrong way round, the history is 4 px off, near the inverse pattern
+  // right, it matches the same pose converged at rest; with y the wrong way round each frame's history is read 4 px away and,
+  // held, the errors pile up frame on frame until the squares wash out
   const tg3 = await js(`const p = globalThis.__tp, THREE = p.THREE, T = p.TSL; p.clear();
     const m = new THREE.MeshBasicNodeMaterial(); m.colorNode = T.mix(T.color(0x202020), T.color(0xe0e0e0), T.step(0.5, T.fract(T.uv().x.mul(4))).add(T.step(0.5, T.fract(T.uv().y.mul(4)))).mod(2));
     const box = new THREE.Mesh(new THREE.PlaneGeometry(1.2, 1.2), m); box.position.y = -1.2; p.S.add(box);
@@ -293,27 +314,51 @@ try {
   check("TG3 vertical motion is reprojected the right way: with the clip off and the history held, a checkered plane moving 2 px a frame upward matches the same pose converged at rest (mean under 20 grey; green 12-10: 8.4, y the wrong way: 92)",
     tg3.n > 100 && tg3.mean < 20, JSON.stringify(tg3));
 
-  // TR3: a follow camera: the camera and a sprite move together (the sprite still on screen, a nameplate over a walking body seen
-  // from behind) over a textured floor; the sprite's core is drawn as a frame with no history draws it (the camera-moved gate)
+  // TR3: a follow camera: the camera and a sprite move together (the sprite still on screen: a nameplate over a walking body seen
+  // from behind) over a textured floor. The sprite carries stripes ~5 px wide, as text has detail the clip box cannot tell from
+  // history; with no mask its history, read 4 px away along the background's motion, doubles them. Its core is compared with the
+  // same pose converged at rest (the camera gate gives it this frame)
   const tr3 = await js(`const p = globalThis.__tp, THREE = p.THREE, T = p.TSL; p.clear();
     const fm = new THREE.MeshBasicNodeMaterial(); fm.colorNode = T.mix(T.color(0x101010), T.color(0x606060), T.step(0.5, T.fract(T.positionWorld.x.mul(2.5))).add(T.step(0.5, T.fract(T.positionWorld.y.mul(2.5)))).mod(2));
     const floor = new THREE.Mesh(new THREE.PlaneGeometry(60, 20), fm); floor.position.z = -0.5; p.S.add(floor);
-    const N = 32, px = new Uint8Array(N * N * 4); for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) { const k = (y * N + x) * 4, r = Math.hypot(x - 15.5, y - 15.5); px.set([255, 255, 255, r < 12 ? 255 : r < 15 ? 255 * (15 - r) / 3 : 0], k); }
+    const N = 32, px = new Uint8Array(N * N * 4); for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) { const k = (y * N + x) * 4, r = Math.hypot(x - 15.5, y - 15.5); const v = Math.floor(x / 8) % 2 ? 255 : 30; px.set([v, v, v, r < 15 ? 255 : 0], k); }
     const tex = new THREE.DataTexture(px, N, N); tex.needsUpdate = true;
     const sp = new THREE.Sprite(new THREE.SpriteNodeMaterial({ map: tex, transparent: true })); sp.scale.setScalar(0.6); p.S.add(sp);
-    const taa = p.post.postDebug()._pipe.taa, L = (a, i) => 0.2126 * a[i] + 0.7152 * a[i + 1] + 0.0722 * a[i + 2], cam0 = p.cam.position.clone();
+    const L = (a, i) => 0.2126 * a[i] + 0.7152 * a[i + 1] + 0.0722 * a[i + 2], cam0 = p.cam.position.clone();
     try {
       for (let i = 0; i < 16; i++) await p.frame();
       const dx = 4 * (2 * Math.tan(25 * Math.PI / 180) * 6.5) / p.H;   // 4 px a frame at the floor
       let a = null; for (let i = 0; i < 24; i++) { p.cam.position.x += dx; sp.position.x += dx; await p.frame(); if (i === 23) a = p.grab().slice(); }
-      taa.u.blend.value = 1; let b = null; try { await p.frame(); b = p.grab().slice(); } finally { taa.u.blend.value = 1 / 16; }
+      for (let i = 0; i < 40; i++) await p.frame(); const b = p.grab().slice();   // the same pose, converged at rest
       const c = p.ndc(sp.position), cx = (c.x + 1) / 2 * p.W, cy = (1 - c.y) / 2 * p.H, r = 0.3 / (2 * Math.tan(25 * Math.PI / 180) * 6) * p.H;
-      let d = 0, n = 0; for (let y = Math.round(cy - r); y < cy + r; y++) for (let x = Math.round(cx - r); x < cx + r; x++) { if (Math.hypot(x - cx, y - cy) > 0.7 * r) continue; const k = (y * p.W + x) * 4; d += Math.abs(L(a, k) - L(b, k)); n++; }
+      let d = 0, n = 0; for (let y = Math.round(cy - r); y < cy + r; y++) for (let x = Math.round(cx - r); x < cx + r; x++) { if (Math.hypot(x - cx, y - cy) > 0.8 * r) continue; const k = (y * p.W + x) * 4; d += Math.abs(L(a, k) - L(b, k)); n++; }
       return { mean: +(d / n).toFixed(2), n };
     } finally { p.cam.position.copy(cam0); p.cam.updateMatrixWorld(); }`);
   console.log(`  · TR3 ${JSON.stringify(tr3)}`);
-  check("TR3 a sprite held still on screen by a follow camera over a moving background is drawn as this frame shows it (the camera-moved gate): its core within 0.5 grey of a frame with no history (green 12-10: 0.2, the gate on the sprite's own motion only: 1.0)",
-    tr3.n > 100 && tr3.mean < 0.5, JSON.stringify(tr3));
+  check("TR3 a striped sprite held still on screen by a follow camera over a moving background is not doubled (the camera gate): its core within 10 grey of the same pose at rest (green 12-10: 5.0, the gate on the sprite's own motion only: 16.6)",
+    tr3.n > 50 && tr3.mean < 10, JSON.stringify(tr3));
+
+  // TR4: the follow camera eases to a stop (controller.js: exp(−14·dt), sub-pixel motion for about two seconds after): the plate
+  // it holds on screen converges as the camera's motion fades below a quarter pixel (the camera gate is analog, the sprite's
+  // curve): over frames 24-30 of the ease, frame to frame, its pixels change by under 2 grey on average
+  const tr4 = await js(`const p = globalThis.__tp, THREE = p.THREE, T = p.TSL; p.clear();
+    const fm = new THREE.MeshBasicNodeMaterial(); fm.colorNode = T.mix(T.color(0x101010), T.color(0x606060), T.step(0.5, T.fract(T.positionWorld.x.mul(2.5))).add(T.step(0.5, T.fract(T.positionWorld.y.mul(2.5)))).mod(2));
+    const floor = new THREE.Mesh(new THREE.PlaneGeometry(60, 20), fm); floor.position.z = -0.5; p.S.add(floor);
+    const N = 32, px = new Uint8Array(N * N * 4); for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) { const k = (y * N + x) * 4, r = Math.hypot(x - 15.5, y - 15.5); const v = Math.floor(x / 5) % 2 ? 255 : 30; px.set([v, v, v, r < 15 ? 255 : 0], k); }
+    const tex = new THREE.DataTexture(px, N, N); tex.needsUpdate = true;
+    const sp = new THREE.Sprite(new THREE.SpriteNodeMaterial({ map: tex, transparent: true })); sp.scale.setScalar(0.6); p.S.add(sp);
+    const L = (a, i) => 0.2126 * a[i] + 0.7152 * a[i + 1] + 0.0722 * a[i + 2], cam0 = p.cam.position.clone();
+    try {
+      for (let i = 0; i < 16; i++) await p.frame();
+      let v = 4 * (2 * Math.tan(25 * Math.PI / 180) * 6.5) / p.H; const shots = [];
+      for (let i = 0; i < 31; i++) { p.cam.position.x += v; sp.position.x += v; v *= Math.exp(-14 / 60); await p.frame(); if (i >= 24) shots.push(p.grab().slice()); }
+      const c = p.ndc(sp.position), cx = (c.x + 1) / 2 * p.W, cy = (1 - c.y) / 2 * p.H, r = 0.3 / (2 * Math.tan(25 * Math.PI / 180) * 6) * p.H;
+      let d = 0, n = 0; for (let s = 1; s < shots.length; s++) for (let y = Math.round(cy - r); y < cy + r; y++) for (let x = Math.round(cx - r); x < cx + r; x++) { if (Math.hypot(x - cx, y - cy) > 0.8 * r) continue; const k = (y * p.W + x) * 4; d += Math.abs(L(shots[s], k) - L(shots[s - 1], k)); n++; }
+      return { mean: +(d / n).toFixed(3), n, lastPx: +(v / (2 * Math.tan(25 * Math.PI / 180) * 6.5) * p.H).toFixed(4) };
+    } finally { p.cam.position.copy(cam0); p.cam.updateMatrixWorld(); }`);
+  console.log(`  · TR4 ${JSON.stringify(tr4)}`);
+  check("TR4 after a follow camera's eased stop the plate it holds converges: frame to frame its pixels change by under 2 grey on average (the camera gate fades with the motion; green 12-10: 1.5, a binary gate: 24)",
+    tr4.n > 100 && tr4.mean < 2, JSON.stringify(tr4));
 
   // TC1: R's crawl. A caster above the camera (out of view) slides its sun shadow 2 px a frame across a still floor for 24
   // frames; the shadow's trailing edge under TAA is where a frame with no history draws it, within 1.5 px (the floor has no

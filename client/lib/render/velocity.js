@@ -6,8 +6,9 @@ import { Fn, vec4, uniform, output, screenSize, smoothstep, max, positionLocal, 
 
 /** The camera's position last frame (taa.js sets it), for a positionPreviousNode that rides the camera (sky/construct.js). */
 export const cameraPositionPrevious = uniform(new THREE.Vector3());
-/** 1 when the camera moved since last frame (taa.js sets it): a sprite still on screen over a moving background takes the mask (TR3). */
-export const cameraMoved = uniform(0);
+/** The camera's screen motion since last frame, 0 … 1 through the sprite gate's own curve (taa.js sets it): a sprite still on
+ *  screen over a moving background takes the mask (TR3), and an eased stop lets it go (TR4). */
+export const cameraMotion = uniform(0);
 
 // NodeMaterial.setupPosition (three r186) keeping last frame's vertex; three's own unless a velocity MRT is drawn
 const NM = THREE.NodeMaterial?.prototype;
@@ -59,11 +60,11 @@ export const velocityOutput = (velocityNode) => Fn((builder) => (builder.materia
 /** TAA's reactive mask (FSR 2's): a transparent sprite (a nameplate, a label) rides a moving thing but writes no velocity, so
  *  its old place stayed in the history (doubled text while walking, TR1). Its coverage, through its own blending, makes the
  *  resolve take that much of this frame: capped at 0.9 as FSR asks of particles, and only while the sprite moves on screen
- *  (ramping in from a quarter to one pixel a frame) or the camera moves (a plate held still on screen by a follow camera
- *  still has a moving background behind it, TR3), so one at rest converges instead of showing each jittered sample (TR2). */
+ *  (ramping in from a quarter to one pixel a frame) or the camera does, on the same curve (a plate held still on screen by a
+ *  follow camera still has a moving background behind it, TR3; an eased stop lets it converge, TR4), so one at rest converges instead of showing each jittered sample (TR2). */
 export const reactiveOutput = (velocityNode) => Fn((builder) => {
   if (builder.material?.transparent !== true) return vec4(0, 0, 0, 1);
   if (builder.object?.isSprite !== true) return vec4(0);
-  const moving = max(smoothstep(0.25, 1, velocityNode.xy.mul(screenSize).mul(0.5).length()), cameraMoved);
+  const moving = max(smoothstep(0.25, 1, velocityNode.xy.mul(screenSize).mul(0.5).length()), cameraMotion);
   return vec4(1, 1, 1, output.a.mul(4).min(0.9).mul(moving));
 })();

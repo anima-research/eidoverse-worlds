@@ -1,7 +1,7 @@
 // taa — Godot 4's TAA resolve (renderer_rd/shaders/effects/taa_resolve.glsl) with Bevy's history taps and YCoCg box (bevy_anti_alias/src/taa/taa.wesl), plus a depth disocclusion, a reactive mask for transparent sprites and 16-draw stills; rows: test/client/taa-pixels-check.ts
 import { THREE } from '../core.js';
 import { Fn, uniform, uv, vec2, vec3, vec4, ivec2, float, max, min, clamp, mix, smoothstep, abs, floor, texture } from 'three/tsl';
-import { velocityOutput, reactiveOutput, makeVelocityNode, cameraPositionPrevious, cameraMoved } from './velocity.js';
+import { velocityOutput, reactiveOutput, makeVelocityNode, cameraPositionPrevious, cameraMotion } from './velocity.js';
 
 export const TAA_SAMPLES = 16;              // Godot's jitter count and blend (RPC_16)
 export const TAA_BLEND = 1 / TAA_SAMPLES;
@@ -24,7 +24,9 @@ export const taaVelocityOutput = () => (VOUT ??= velocityOutput(taaVelocity()));
 let ROUT = null;
 export const taaReactiveOutput = () => (ROUT ??= reactiveOutput(taaVelocity()));
 
-const _db = new THREE.Vector2();
+const _db = new THREE.Vector2(), _q = new THREE.Quaternion();
+const CAMERA_DEPTH = 4;   // metres: the depth a camera's translation is read at, for the reactive gate
+const smoothstep01 = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 const max3 = (c) => max(c.x, max(c.y, c.z));
 const compress = (c) => c.div(max3(c).add(1));                       // Bevy's reversible tonemap
 const expand = (c) => c.div(max(float(1).sub(max3(c)), 1e-4));
@@ -41,7 +43,7 @@ export function makeTaa(renderer, color, vel, reactive) {
   let cur = 0, index = 0, fresh = true, stillK = null;
   const u = { exp: uniform(1), gamma: uniform(1), gammaScale: uniform(1), blend: uniform(TAA_BLEND), reset: uniform(1), collapse: uniform(TAA_MOTION_COLLAPSE) };   // gammaScale: tests, tuning
   const history = texture(rt[1].texture), pvel = texture(prevVel.texture), out = texture(rt[0].texture);
-  const camPos = new THREE.Vector3(), lastPos = new THREE.Vector3(), saved = new THREE.Matrix4(), savedInv = new THREE.Matrix4(), lastWorld = new THREE.Matrix4();
+  const camPos = new THREE.Vector3(), lastPos = new THREE.Vector3(), saved = new THREE.Matrix4(), savedInv = new THREE.Matrix4(), lastQ = new THREE.Quaternion();
   let jittered = false;
 
   const resolve = Fn(() => {
@@ -69,7 +71,7 @@ export function makeTaa(renderer, color, vel, reactive) {
     const hist = h(t12.x, t0.y).mul(w12.x.mul(w0.y)).add(h(t0.x, t12.y).mul(w0.x.mul(w12.y))).add(h(t12.x, t12.y).mul(w12.x.mul(w12.y)))
       .add(h(t3.x, t12.y).mul(w3.x.mul(w12.y))).add(h(t12.x, t3.y).mul(w12.x.mul(w3.y))).max(0);
     // Godot's variance box (γ collapsing under motion), in Bevy's YCoCg on the exposed, compressed colour (TG1)
-    const cc = (c) => compress(c.max(0).mul(u.exp));
+    const cc = (c) => compress(c.clamp(0, 65504).mul(u.exp));   // clamped first: an Inf would make compress NaN
     const now = cc(color.load(at(0, 0)).rgb).toConst();
     const m1 = vec3(0).toVar(), m2 = vec3(0).toVar(), tent = vec3(0).toVar();
     for (let y = -1; y <= 1; y++) for (let x = -1; x <= 1; x++) {
@@ -91,7 +93,7 @@ export function makeTaa(renderer, color, vel, reactive) {
   material.fragmentNode = resolve();
   // a still: draw k of TAA_SAMPLES averaged in, 1/(k+1), with no reprojection or clip (the camera moved inside one animation frame)
   const uK = uniform(1), accumulate = new THREE.NodeMaterial(); accumulate.name = 'TAA still';
-  const ce = (c) => compress(c.max(0).mul(u.exp));   // averaged as the resolve blends: in the compressed, exposed colour, near what the eye sees (TS1)
+  const ce = (c) => compress(c.clamp(0, 65504).mul(u.exp));   // averaged as the resolve blends: in the compressed, exposed colour, near what the eye sees (TS1)
   accumulate.fragmentNode = vec4(expand(mix(ce(history.sample(uv()).rgb), ce(color.sample(uv()).rgb), uK).clamp(0, 0.9999)).div(u.exp), 1);   // clamped as the resolve: no Inf
   const quad = new THREE.QuadMesh(material); quad.name = 'TAA';
   let state;   // undefined, not null: RendererUtils makes one
@@ -112,8 +114,12 @@ export function makeTaa(renderer, color, vel, reactive) {
     /** Round the pre-pass and scene pass: this frame's sub-pixel step (velocity reads the projection without it). */
     jitter(cam, w, h) {
       if (size.x !== w || size.y !== h) fresh = true;   // a new size: resolve() resizes, and this frame is drawn unjittered as a reset
-      cameraMoved.value = cam.matrixWorld.equals(lastWorld) ? 0 : 1; lastWorld.copy(cam.matrixWorld);   // the reactive mask's other gate
-      cam.getWorldPosition(camPos);
+      // the reactive mask's other gate: the camera's screen motion since last frame, in pixels (rotation × focal length, plus
+      // translation over a nominal depth), through the sprite's own curve; an eased stop fades it out (TR4). This frame's matrix
+      cam.updateMatrixWorld();
+      _q.setFromRotationMatrix(cam.matrixWorld); camPos.setFromMatrixPosition(cam.matrixWorld);
+      const focal = h / 2 / Math.tan((cam.fov ?? 50) * Math.PI / 360), px = fresh ? 0 : 2 * Math.acos(Math.min(1, Math.abs(_q.dot(lastQ)))) * focal + camPos.distanceTo(lastPos) / CAMERA_DEPTH * focal;
+      cameraMotion.value = smoothstep01(0.25, 1, px); lastQ.copy(_q);
       cameraPositionPrevious.value.copy(fresh ? camPos : lastPos); lastPos.copy(camPos);
       UNJITTERED.copy(cam.projectionMatrix);
       saved.copy(cam.projectionMatrix); savedInv.copy(cam.projectionMatrixInverse);
