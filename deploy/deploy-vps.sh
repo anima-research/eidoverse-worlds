@@ -11,7 +11,7 @@ cd "$(dirname "$0")/.."
 
 # A box in the old layout (the checkout and its state under a home, the units running as its owner) is moved by hand,
 # once, by the box's owner, who can roll it back: docs/operator/RUNNING-A-SERVER.md, "Moving a box to /opt". This
-# script never moves it. It stops here, before fetching, so a refused deploy changes nothing.
+# script never moves it. Every refusal comes before the reset, so a refused deploy leaves the code as it was.
 refuse() { echo "deploy: $1; nothing deployed." >&2; exit 1; }
 old_layout() { refuse "$1. See docs/operator/RUNNING-A-SERVER.md, \"Moving a box to /opt\""; }
 here=$(pwd -P)   # a symlink from the old place to /opt/eidoverse is not the old layout
@@ -27,7 +27,8 @@ for unit in deploy/*.service deploy/*.service.template; do
 done
 # state and secrets the units now keep in /var/lib and /etc (WORLDS_DIR=… in their environment) but still here
 for pair in eidoverse:WORLDS_DIR:worlds eidoverse:BACKUPS_DIR:backups eidoverse:OPT_DIR:assets/opt \
-    eidoverse:SESSIONS_PATH:.sessions.json eidoverse-mcpl:MCPL_STATE:mcpl/state.json eidoverse:AGENT_TOKENS_PATH:mcpl/tokens.json; do
+    eidoverse:SESSIONS_PATH:.sessions.json eidoverse-mcpl:MCPL_STATE:mcpl/state.json \
+    eidoverse:AGENT_TOKENS_PATH:mcpl/tokens.json eidoverse-mcpl:MCPL_TOKENS:mcpl/tokens.json; do
   IFS=: read -r name var path <<<"$pair"
   [ -n "$(ls -A "$path" 2>/dev/null)" ] || continue   # absent, or an empty directory a tool made
   [[ " $(systemctl show -p Environment --value "$name") " != *" $var="* ]] || old_layout "$path is still here, but $name.service reads $var"
@@ -36,22 +37,6 @@ done
 # unit where the checks here don't look: a different path goes in a drop-in, which `systemctl show` reads
 over=$(sudo sh -c 'grep -lE "^[[:space:]]*(WORLDS_DIR|BACKUPS_DIR|OPT_DIR|SESSIONS_PATH|MCPL_STATE|AGENT_TOKENS_PATH|MCPL_TOKENS)=" /etc/eidoverse/*.env' 2>/dev/null || true)
 [ -z "$over" ] || refuse "$(echo $over) sets a path the units' templates set, and would win over the unit: move it to a drop-in (docs/operator/RUNNING-A-SERVER.md, \"The units\")"
-# bun loads a .env from its working directory and skips one it can't read without a word: a JOIN_TOKEN there would
-# leave the door open. What the units need goes in /etc/eidoverse/<unit>.env. Before this script has made the eidoverse
-# user (below), nobody stands in for it: a new system user in no other group reads what nobody reads.
-as=eidoverse; id -u eidoverse >/dev/null 2>&1 || as=nobody
-for f in .env .env.* services/chatbridge/.env services/chatbridge/.env.*; do
-  [ ! -e "$f" ] || sudo -u "$as" test -r "$f" || old_layout "$f is not readable by the units' user ($as), so the units would run without it: move what it sets to /etc/eidoverse/<unit>.env"
-done
-# the agents' tokens are read by the units themselves, not by systemd: through a 0700 /etc/eidoverse they would see
-# no enrolments, and say only that the registry is missing or unreadable
-for pair in eidoverse:AGENT_TOKENS_PATH eidoverse-mcpl:MCPL_TOKENS; do
-  IFS=: read -r name var <<<"$pair"
-  tok=$(systemctl show -p Environment --value "$name" | tr ' ' '\n' | sed -n "s/^$var=//p")
-  [ -z "$tok" ] || ! sudo test -e "$tok" || sudo -u "$as" test -r "$tok" \
-    || refuse "$tok is not readable by the units' user ($as; $name.service reads it): /etc/eidoverse must be 755, the file root:eidoverse 0640"
-done
-
 # bun is the box's, installed and upgraded by hand (docs/operator/RUNNING-A-SERVER.md, "Upgrading bun"), never here
 BUN=${BUN:-/usr/local/bin/bun}
 [ -x "$BUN" ] || { echo "deploy: no bun at $BUN (docs/operator/RUNNING-A-SERVER.md, \"Upgrading bun\"); nothing deployed" >&2; exit 1; }
@@ -73,6 +58,29 @@ for unit in $(git ls-tree --name-only origin/main deploy/ | grep '\.service$'); 
   for env in $(git show "origin/main:$unit" | envfiles); do
     sudo test -f "$env" || { echo "unit: $name.service needs $env (its header says what goes in it); nothing deployed" >&2; exit 1; }
   done
+done
+# The units' user and /etc/eidoverse are declared in deploy/eidoverse.sysusers and deploy/eidoverse.tmpfiles. Every deploy
+# installs the fetched ones and applies them, as a package's postinst does: what is missing is made, a mode or owner changed
+# by hand is put back, and contents are kept. Before the reset, so a failure here leaves the code as it was.
+for kind in sysusers tmpfiles; do
+  git show "origin/main:deploy/eidoverse.$kind" | sudo install -D -m 644 /dev/stdin "/usr/local/lib/$kind.d/eidoverse.conf"
+done
+sudo systemd-sysusers eidoverse.conf
+sudo systemd-tmpfiles --create eidoverse.conf
+# What the units read themselves, as eidoverse, not through systemd. bun loads a .env from its working directory and skips
+# one it can't read without a word: a JOIN_TOKEN there would leave the door open. What the units need goes in
+# /etc/eidoverse/<unit>.env.
+for f in .env .env.* services/chatbridge/.env services/chatbridge/.env.*; do
+  [ ! -e "$f" ] || sudo -u eidoverse test -r "$f" || old_layout "$f is not readable by the units' user (eidoverse), so the units would run without it: move what it sets to /etc/eidoverse/<unit>.env"
+done
+# The agents' tokens: in /etc/eidoverse the tmpfiles lines keep them readable, but a drop-in may point them elsewhere. A
+# file the units can't reach means no enrolments, so one that isn't there yet needs a directory they can search.
+reachable() { if sudo test -e "$1"; then sudo -u eidoverse test -r "$1"; else sudo -u eidoverse test -x "$(dirname "$1")"; fi; }
+for pair in eidoverse:AGENT_TOKENS_PATH eidoverse-mcpl:MCPL_TOKENS; do
+  IFS=: read -r name var <<<"$pair"
+  tok=$(systemctl show -p Environment --value "$name" | tr ' ' '\n' | sed -n "s/^$var=//p")
+  [ -z "$tok" ] || reachable "$tok" \
+    || refuse "$tok is out of the units' reach (eidoverse; $name.service reads it): make it root:eidoverse 0640, in a directory eidoverse can search"
 done
 git reset --hard origin/main
 after=$(git rev-parse --short HEAD)
@@ -119,9 +127,6 @@ for unit in deploy/*.service; do
   sudo install -m 644 "$unit" "$dest"; reload=1; echo "unit: re-installed $name.service"
 done
 [ "$reload" = 0 ] || sudo systemctl daemon-reload
-# the user each unit runs as (User=), also for one installed by hand from a .template: a system user, no login, no home
-ensure_user() { id -u "$1" >/dev/null 2>&1 || { sudo useradd --system --user-group --no-create-home --home-dir /nonexistent --shell /usr/sbin/nologin "$1" && echo "user: made $1"; }; }
-for name in "${units[@]}" "${optional[@]}"; do user=$(systemctl show -p User --value "$name"); [ -z "$user" ] || ensure_user "$user"; done
 
 # An in-place install keeps ndarray-pixels' own copy of sharp after the
 # lockfile stops listing it, and optimize.ts loads that copy whenever it

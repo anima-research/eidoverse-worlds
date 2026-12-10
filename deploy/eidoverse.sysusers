@@ -1,0 +1,5 @@
+# The user the units in deploy/ run as (User=eidoverse): a system user with its own group, no login and no home
+# (sysusers.d(5)). An existing eidoverse user is kept as it is.
+# deploy-vps.sh installs it as /usr/local/lib/sysusers.d/eidoverse.conf and applies it on every deploy; by hand:
+# docs/operator/RUNNING-A-SERVER.md, "The units".
+u eidoverse - "eidoverse services" /nonexistent /usr/sbin/nologin

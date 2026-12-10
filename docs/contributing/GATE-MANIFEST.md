@@ -645,6 +645,7 @@ time.
 | gz-stall | main | `test/server/gz-stall-test.ts` | bun | ? | 300 s |
 | gpu-noise | main | `test/harness/gpu-noise-test.ts` | bun | ? | 300 s |
 | disposable-children | main | `test/server/disposable-children-test.ts` | bun | 0.5 s | 180 s |
+| deploy-units | main | `test/server/deploy-units-test.ts` | bun | 0.2 s | 180 s |
 | level-dive | browser | `test/water/level-dive-check.ts` | Chromium | ? | 300 s |
 | water-cross | browser | `test/water/crossing-pipelines-check.ts` | Chromium | 60 s | 300 s |
 | browser | browser | `test/protocol/browser-check.ts` | Chromium | 1.5 s | 180 s |

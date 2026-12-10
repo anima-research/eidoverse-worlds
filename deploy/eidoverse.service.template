@@ -5,7 +5,7 @@
 # Runs as its own system user, eidoverse, in a read-only view of the box: the checkout in /opt/eidoverse (the deploy
 # user's: git, bun install), /usr/local/bin/bun and the library beside the checkout are read-only, and what the server
 # writes lives in /var/lib/eidoverse. Setting it up, or moving a box from the old layout in ~ubuntu:
-# docs/operator/RUNNING-A-SERVER.md, "Installing the units". What differs on your box (limits, env) goes in a drop-in,
+# docs/operator/RUNNING-A-SERVER.md, "The units". What differs on your box (limits, env) goes in a drop-in,
 # `sudo systemctl edit eidoverse`, so deploys keep it.
 
 [Unit]
@@ -29,7 +29,7 @@ StateDirectory=eidoverse
 StateDirectoryMode=0700
 Environment=WORLDS_DIR=/var/lib/eidoverse/worlds BACKUPS_DIR=/var/lib/eidoverse/backups
 Environment=OPT_DIR=/var/lib/eidoverse/opt SESSIONS_PATH=/var/lib/eidoverse/sessions.json
-# agents' tokens, shared with the door: root's, group eidoverse, 0640 (sudoedit keeps that)
+# agents' tokens, shared with the door: root's, group eidoverse, 0640 (deploy/eidoverse.tmpfiles keeps that)
 Environment=AGENT_TOKENS_PATH=/etc/eidoverse/agent-tokens.json
 UMask=0027
 

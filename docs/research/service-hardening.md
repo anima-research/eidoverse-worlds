@@ -66,13 +66,34 @@ systemd only the estimate gate (`OPT_MEM_BUDGET_MB`) applies.
 | `MemoryMax=700M`, an `OPT_CMD` that allocates until killed | the kernel killed the child 51 times (22 again under `PrivateUsers=yes`) (`oom_score_adj:1000` in each kill line); the server kept its PID, `NRestarts=0`, every item deferred `child died (SIGKILL)` |
 | a hot loop under `ulimit -d` (bun 1.4.4) | 1086 ms uncapped, 3042 ms at 1000 MB, 2827 ms at 2000 MB, 923 ms at 2400 MB |
 
+## The user and /etc/eidoverse, declared
+
+The first version made the user and each file in `/etc/eidoverse` with hand-run steps (`useradd`, `install -m 600`),
+written out again in the fresh install, the move to `/opt`, the bridge's header and `deploy-vps.sh`. One copy forgot the
+server's env file (review #362 r1): a box with nothing to carry over failed to boot, and one that carried a `JOIN_TOKEN`
+over with `sudoedit` got a new file, 0644, the token readable by anyone. Upstream guides for a box set up by hand
+(Gitea, Synapse's contrib, Mastodon) do run `useradd`, but packages declare both instead: Debian's
+[dh_installsysusers](https://manpages.debian.org/unstable/debhelper/dh_installsysusers.1.en.html) and
+[dh_installtmpfiles](https://manpages.debian.org/unstable/debhelper/dh_installtmpfiles.1.en.html), Fedora's
+[Users and Groups](https://docs.fedoraproject.org/en-US/packaging-guidelines/UsersAndGroups/) and
+[tmpfiles.d](https://docs.fedoraproject.org/en-US/packaging-guidelines/Tmpfiles.d/) guidelines, Arch's Vaultwarden.
+`deploy/eidoverse.sysusers` and `deploy/eidoverse.tmpfiles` do the same. `systemd-tmpfiles` makes a missing file, puts a
+mode back, and keeps contents (checked in a scratch root with systemd 255: an existing 0644 env file came back 0600
+with its token, and `agent-tokens.json` kept its enrolments). `deploy-vps.sh` installs both in `/usr/local/lib`,
+which both tools search ([tmpfiles.d(5)](https://www.freedesktop.org/software/systemd/man/latest/tmpfiles.d.html)),
+and applies them on every deploy, as a package's postinst does. `test/server/deploy-units-test.ts` holds each file a
+unit reads from `/etc/eidoverse` to a line at its mode.
+
+`LoadCredential=` would let systemd hand the units their secrets, with `/etc/eidoverse` root's alone. It is not used
+here. The agents' tokens are re-read when the file changes (enrolling an agent needs no restart), and a credential is a
+copy made at start. The env files are read by systemd already, as root, and `JOIN_TOKEN` would have to move from the
+environment to `$CREDENTIALS_DIRECTORY` in the code.
+
 ## Left out, and why
 
 - `DynamicUser=`: operators' tools write the same state as the units (`sudo -u eidoverse`), so the user is a real,
   stable one. `PrivateUsers=` works with it (Synapse and Mastodon set both): the checkout's files read as `nobody`'s,
   their permissions unchanged, so git still needs `safe.directory`.
-- A `sysusers.d` file for the user: that is how a package makes one (Arch's Vaultwarden); upstream install guides for a
-  box set up by hand (Gitea, Synapse's contrib, Mastodon) run `adduser`/`useradd`, as `deploy-vps.sh` does.
 - `MemoryMax=`/`TasksMax=` on the door and the bridge: no referent ships one and nothing here has needed one.
 - `LimitCORE=`: no referent sets one; `coredumpctl` keeps recording crashes.
 - `CPUQuota=`: on a box that runs only this, a quota only slows the server. A drop-in can set one.

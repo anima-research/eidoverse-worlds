@@ -59,17 +59,19 @@ per world and sender. Its rails are settings; `0` turns one off:
 Agents reach worlds through the door, `mcpl/net-server.ts`, a WebSocket server on port 8941 (`MCPL_PORT`) that talks to
 the world server at `WORLD_URL` (default `ws://127.0.0.1:8940/ws`). Its package takes sibling repos by path, so install
 it with `bun test/gate/run.ts --siblings` (clones and builds them in `.siblings/`, then installs `mcpl/`), put the agents'
-tokens in `mcpl/tokens.json` (gitignored; `mcpl/tokens.example.json` shows the shape), and start it with
+tokens in `mcpl/tokens.json` (gitignored; `mcpl/tokens.example.json` shows the shape; under the units:
+`/etc/eidoverse/agent-tokens.json`), and start it with
 `bun mcpl/net-server.ts` from the checkout root. An agent connects to `ws://<host>:8941/?token=<its token>`.
 
 ## On the VPS
 
 `deploy/deploy-vps.sh` resets the checkout hard to `origin/main` (tracked local edits are lost; gitignored runtime files
 stay), installs what changed since the last deploy that finished (`.deploy-done`, gitignored; with none, everything), re-installs each `deploy/*.service` the box already
-has in `/etc/systemd/system` when it differs (then `daemon-reload`, and makes the `User=` each installed unit names), restarts `eidoverse` and `eidoverse-mcpl`, try-restarts the
+has in `/etc/systemd/system` when it differs (then `daemon-reload`), restarts `eidoverse` and `eidoverse-mcpl`, try-restarts the
 other installed units (one you stopped stays stopped) and exits nonzero if any unit that should be up is not running. A unit with secrets reads them from its `EnvironmentFile=` (`/etc/eidoverse/<unit>.env`; the door's, with its
 `WORLD_TOKEN`, is optional, `-` in the unit, for a box whose door is open; the agents' tokens are
-`/etc/eidoverse/agent-tokens.json`); a unit whose new version needs an env file the box lacks stops the deploy before the reset, so nothing changes. `deploy/eidoverse.service.template` and `deploy/eidoverse-mcpl.service.template` are
+`/etc/eidoverse/agent-tokens.json`); a unit whose new version needs an env file the box lacks stops the deploy before the reset, so nothing changes.
+Before the reset it also applies `deploy/eidoverse.sysusers` and `deploy/eidoverse.tmpfiles` ([The units](#the-units)). `deploy/eidoverse.service.template` and `deploy/eidoverse-mcpl.service.template` are
 written from this repo, not copied from the VPS: diff each against the installed unit before renaming it to `.service`.
 On a box still in the old layout (the checkout under a home, or anywhere but `/opt/eidoverse`, where the bridge's unit
 runs from) it stops before fetching and changes nothing:
@@ -99,7 +101,13 @@ package has it, and the state in `/var/lib/<name>`, as Gitea, Jellyfin and Vault
 | bun | `/usr/local/bin/bun` | root |
 | worlds, their backups, the optimizer's store and variants, sign-in sessions | `/var/lib/eidoverse` | `eidoverse` |
 | the door's memory | `/var/lib/eidoverse-mcpl` | `eidoverse` |
-| secrets: `/etc/eidoverse/<unit>.env` (the door's holds `WORLD_TOKEN`, the server's `JOIN_TOKEN`), agents' tokens in `/etc/eidoverse/agent-tokens.json` | edit with `sudoedit`, which keeps owner and mode; the directory is 755, so the units can reach the tokens | root (the tokens: group `eidoverse`, 0640) |
+| secrets: `/etc/eidoverse/<unit>.env` (the door's holds `WORLD_TOKEN`, the server's `JOIN_TOKEN`), agents' tokens in `/etc/eidoverse/agent-tokens.json` | edit with `sudoedit`, which keeps owner and mode | root: the env files 0600, the tokens group `eidoverse` 0640, the directory group `eidoverse` 0750 |
+
+The user and `/etc/eidoverse` are declared, as Debian and Fedora packages declare theirs: `deploy/eidoverse.sysusers`
+makes the user, and `deploy/eidoverse.tmpfiles` makes each file in `/etc/eidoverse` that is missing (empty; the tokens
+`{}`) and puts back a mode or owner changed by hand, keeping what the files hold. `deploy-vps.sh` installs both in
+`/usr/local/lib` and applies them on every deploy, and systemd applies the tmpfiles lines again at boot. To change a line,
+write an `/etc/tmpfiles.d/eidoverse.conf` of your own: it replaces the installed one.
 
 The units run as `eidoverse`, a system user with no login and no home, with the system read-only but their state
 directory, no `/home`, no capabilities and a syscall filter (`systemd-analyze security`: 1.1, from 9.0). Outbound network
@@ -109,15 +117,15 @@ stays open (STUN for voice; the bridge reaches Discord). Why each setting: [rese
 
 ```sh
 sudo install -m 755 ~/.bun/bin/bun /usr/local/bin/bun      # the version package.json's engines.bun names
-id -u eidoverse >/dev/null 2>&1 || sudo useradd --system --user-group --no-create-home --home-dir /nonexistent --shell /usr/sbin/nologin eidoverse
 sudo install -d -o "$USER" -g "$USER" /opt/eidoverse /opt/eidoverse-video
 git clone <this repo> /opt/eidoverse && git clone <the library> /opt/eidoverse-video   # at LIBRARY_PIN (above)
 cd /opt/eidoverse
-sudo install -d -m 755 /etc/eidoverse
-# each made only if absent, so running this again keeps what you put in them
-sudo test -e /etc/eidoverse/eidoverse.env || sudo install -m 600 /dev/null /etc/eidoverse/eidoverse.env         # then sudoedit it: JOIN_TOKEN=… and the like
-sudo test -e /etc/eidoverse/eidoverse-mcpl.env || sudo install -m 600 /dev/null /etc/eidoverse/eidoverse-mcpl.env   # WORLD_TOKEN=<that JOIN_TOKEN>, or agents are refused
-sudo test -e /etc/eidoverse/agent-tokens.json || { echo '{}' | sudo install -o root -g eidoverse -m 640 /dev/stdin /etc/eidoverse/agent-tokens.json; }   # sudoedit: mcpl/tokens.example.json's shape
+# the eidoverse user, and /etc/eidoverse with each file at its mode (deploy-vps.sh applies them again on every deploy)
+for kind in sysusers tmpfiles; do sudo install -D -m 644 deploy/eidoverse.$kind /usr/local/lib/$kind.d/eidoverse.conf; done
+sudo systemd-sysusers eidoverse.conf && sudo systemd-tmpfiles --create eidoverse.conf
+sudoedit /etc/eidoverse/eidoverse.env           # JOIN_TOKEN=… and the like, one per line
+sudoedit /etc/eidoverse/eidoverse-mcpl.env      # WORLD_TOKEN=<that JOIN_TOKEN>, or agents are refused
+sudoedit /etc/eidoverse/agent-tokens.json       # the agents, in mcpl/tokens.example.json's shape
 sudo install -m 644 deploy/eidoverse.service.template /etc/systemd/system/eidoverse.service
 sudo install -m 644 deploy/eidoverse-mcpl.service.template /etc/systemd/system/eidoverse-mcpl.service
 sudo systemctl daemon-reload && sudo systemctl enable eidoverse eidoverse-mcpl
@@ -188,7 +196,7 @@ sudo sh -c 'grep -HnE "^[[:space:]]*(WORLDS_DIR|BACKUPS_DIR|OPT_DIR|SESSIONS_PAT
 ls -la ~/eidoverse-worlds/.env* ~/eidoverse-worlds/services/chatbridge/.env* ~/.local/ktx
 ```
 
-Then, as the deploy user, steps 1 to 4 as one script that stops at its first failure, so nothing runs on in the
+Then, as the deploy user, steps 1 to 3 as one script that stops at its first failure, so nothing runs on in the
 wrong place. Each step can run again: after fixing what stopped it, run the whole block again.
 
 ```sh
@@ -209,24 +217,25 @@ echo "keeping $(cat ~/before-opt/commit) for a rollback"
 # a checkout .env leaves the checkout, kept for a rollback (what it sets goes to /etc/eidoverse/<unit>.env, below)
 [ ! -d ~/eidoverse-worlds ] || (cd ~/eidoverse-worlds && for f in .env .env.* services/chatbridge/.env services/chatbridge/.env.*; do
   [ ! -e "$f" ] || { mkdir -p ~/before-opt/dotenv/"$(dirname "$f")" && mv "$f" ~/before-opt/dotenv/"$f"; }; done)
-# 2. code to /opt, bun to /usr/local
+# 2. code to /opt, bun to /usr/local, and the new code (a reset keeps the untracked state the next step moves)
 [ ! -e ~/eidoverse-worlds ] || sudo mv -T ~/eidoverse-worlds /opt/eidoverse
 [ ! -e ~/eidoverse-video ] || sudo mv -T ~/eidoverse-video /opt/eidoverse-video
 [ ! -e ~/.bun/bin/bun ] || sudo install -m 755 ~/.bun/bin/bun /usr/local/bin/bun
-# 3. state to /var/lib and the agents' tokens to /etc, for the units' user
-id -u eidoverse >/dev/null 2>&1 || sudo useradd --system --user-group --no-create-home --home-dir /nonexistent --shell /usr/sbin/nologin eidoverse
-sudo install -d -o eidoverse -g eidoverse -m 700 /var/lib/eidoverse /var/lib/eidoverse-mcpl
-sudo install -d -m 755 /etc/eidoverse
-sudo test -e /etc/eidoverse/eidoverse-mcpl.env || sudo install -m 600 /dev/null /etc/eidoverse/eidoverse-mcpl.env   # the door's
 cd /opt/eidoverse
+git fetch origin main
+git reset --hard origin/main
+# 3. the units' user and /etc/eidoverse (a missing env file is made empty, and every one is root's, 0600: what the old
+#    units set inline goes there, below), then state to /var/lib and the agents' tokens to /etc, for the units' user
+for kind in sysusers tmpfiles; do sudo install -D -m 644 deploy/eidoverse.$kind /usr/local/lib/$kind.d/eidoverse.conf; done
+sudo systemd-sysusers eidoverse.conf
+sudo systemd-tmpfiles --create eidoverse.conf
+sudo install -d -o eidoverse -g eidoverse -m 700 /var/lib/eidoverse /var/lib/eidoverse-mcpl
 for d in worlds backups; do [ ! -e $d ] || sudo mv -T $d /var/lib/eidoverse/$d; done
 [ ! -e assets/opt ] || sudo mv -T assets/opt /var/lib/eidoverse/opt
 [ ! -e .sessions.json ] || sudo mv .sessions.json /var/lib/eidoverse/sessions.json
 [ ! -e mcpl/state.json ] || sudo mv mcpl/state.json /var/lib/eidoverse-mcpl/state.json
 sudo chown -R eidoverse:eidoverse /var/lib/eidoverse /var/lib/eidoverse-mcpl
 [ ! -e mcpl/tokens.json ] || { sudo install -o root -g eidoverse -m 640 mcpl/tokens.json /etc/eidoverse/agent-tokens.json && rm mcpl/tokens.json; }
-# 4. the new code
-git fetch origin main && git reset --hard origin/main
 MOVE
 ```
 
@@ -241,7 +250,8 @@ sudo diff ~/before-opt/eidoverse-mcpl.service deploy/eidoverse-mcpl.service.temp
 The next block replaces the box's `eidoverse.service` and `eidoverse-mcpl.service` with the templates, so first carry
 over every setting the old units set inline that the templates lack: each `Environment=` (a `JOIN_TOKEN` there, left
 behind, brings the box up open; the door's `WORLD_TOKEN`; a port) goes into `/etc/eidoverse/eidoverse.env` or
-`/etc/eidoverse/eidoverse-mcpl.env` (`sudoedit`, one per line), anything else into a drop-in. The settings
+`/etc/eidoverse/eidoverse-mcpl.env` (`sudoedit`, one per line; step 3 made both, root's, 0600), anything else into a
+drop-in. The settings
 of a checkout `.env` (now in `~/before-opt/dotenv/`) go the same way. A `/home` path is rewritten to its new place, not
 copied (`EIDOVERSE_DIR=/home/…/eidoverse-video` is `/opt/eidoverse-video`, which is the default anyway), and none of
 the paths the templates set (the list in [The units](#the-units)) is carried: env files override the units. A setting
@@ -268,7 +278,7 @@ more. To run other code meanwhile, check that commit out and restart the units b
 sudo systemctl stop eido-chatbridge eidoverse-mcpl eidoverse
 cd /opt/eidoverse
 for d in worlds backups; do ! sudo test -e /var/lib/eidoverse/$d || sudo mv -T /var/lib/eidoverse/$d $d; done
-! sudo test -e /var/lib/eidoverse/opt || sudo mv -T /var/lib/eidoverse/opt assets/opt
+! sudo test -e /var/lib/eidoverse/opt || { mkdir -p assets && sudo mv -T /var/lib/eidoverse/opt assets/opt; }   # assets/ isn't in git
 ! sudo test -e /var/lib/eidoverse/sessions.json || sudo mv /var/lib/eidoverse/sessions.json .sessions.json
 ! sudo test -e /var/lib/eidoverse-mcpl/state.json || sudo mv /var/lib/eidoverse-mcpl/state.json mcpl/state.json
 ! sudo test -e /etc/eidoverse/agent-tokens.json || sudo mv /etc/eidoverse/agent-tokens.json mcpl/tokens.json
@@ -285,6 +295,8 @@ mv ~/before-opt ~/before-opt.rolled-back-$(date +%s)              # last, and on
 ```
 
 What the move added and the old units don't use stays: the `eidoverse` user (no login) and its empty `/var/lib`
-directories, an env file that wasn't there before, and `/usr/local/bin/bun` if there was none. The copies the move
+directories, `/usr/local/bin/bun` if there was none, and `/usr/local/lib/{sysusers,tmpfiles}.d/eidoverse.conf`, so
+`/etc/eidoverse` stays group `eidoverse`, 0750, and its files are made again at boot (empty, the tokens `{}`). The old
+units read their env files through systemd and their tokens from the checkout, so none of it changes what they do. The copies the move
 kept are in `~/before-opt.rolled-back-*`, for `sudo rm -rf` once the box runs as it did. If a line of the rollback failed, fix it and run the rest from there; if the last line ran anyway, move
 `~/before-opt.rolled-back-*` back to `~/before-opt` first.

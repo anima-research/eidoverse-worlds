@@ -3,7 +3,7 @@
 # and deploy-vps.sh keeps the box's copy equal to it (docs/operator/RUNNING-A-SERVER.md).
 #
 # The same user and read-only view as eidoverse.service; the door writes only its own state file.
-# Setting it up, or moving a box from the old layout: docs/operator/RUNNING-A-SERVER.md, "Installing the units".
+# Setting it up, or moving a box from the old layout: docs/operator/RUNNING-A-SERVER.md, "The units".
 
 [Unit]
 Description=eidoverse agent door (MCPL over WebSocket)
@@ -22,7 +22,7 @@ Environment=WORLD_URL=ws://127.0.0.1:8940/ws
 # WORLD_TOKEN=<the world server's JOIN_TOKEN>, one per line, never in git; "-": a box whose door is open needs none
 EnvironmentFile=-/etc/eidoverse/eidoverse-mcpl.env
 # agents' tokens (mcpl/tokens.example.json shows the shape), the same file as the world server's AGENT_TOKENS_PATH:
-# root's, group eidoverse, 0640, edited with sudoedit
+# root's, group eidoverse, 0640 (deploy/eidoverse.tmpfiles), edited with sudoedit
 Environment=MCPL_TOKENS=/etc/eidoverse/agent-tokens.json
 # what the door remembers between restarts, out of the checkout
 StateDirectory=eidoverse-mcpl

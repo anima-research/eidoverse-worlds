@@ -1,0 +1,14 @@
+# /etc/eidoverse for the units in deploy/ (tmpfiles.d(5)): a file that is missing is made, a mode or owner changed by hand
+# is put back, and contents are kept. deploy-vps.sh installs it as /usr/local/lib/tmpfiles.d/eidoverse.conf and applies it
+# on every deploy, and systemd applies it again at boot; by hand: docs/operator/RUNNING-A-SERVER.md, "The units". To
+# change a line, put an /etc/tmpfiles.d/eidoverse.conf of your own, which replaces this file.
+#
+# The units' group may pass through the directory to the agents' tokens; nobody else may list it.
+d /etc/eidoverse                     0750 root eidoverse -
+# Each unit's secrets (EnvironmentFile=): only root reads them, systemd for the unit, so the units' user never can.
+f /etc/eidoverse/eidoverse.env        0600 root root      -
+f /etc/eidoverse/eidoverse-mcpl.env   0600 root root      -
+f /etc/eidoverse/eido-chatbridge.env  0600 root root      -
+# The agents' tokens, which the world server and the door read themselves (and re-read when the file changes). The
+# argument, "{}" (no agents), is written only when the file is made.
+f /etc/eidoverse/agent-tokens.json    0640 root eidoverse - {}

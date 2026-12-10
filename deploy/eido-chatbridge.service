@@ -1,8 +1,7 @@
 # Two-way chat mirror: commons say verbs ↔ one Discord text channel.
-# deploy-vps.sh keeps the box's copy equal to this file once it is installed (and makes the eidoverse user it runs as).
-# Installing it by hand, the user first:
-#   id -u eidoverse >/dev/null 2>&1 || sudo useradd --system --user-group --no-create-home --home-dir /nonexistent --shell /usr/sbin/nologin eidoverse
-#   sudo test -e /etc/eidoverse/eido-chatbridge.env || sudo install -D -m 600 /dev/null /etc/eidoverse/eido-chatbridge.env
+# deploy-vps.sh keeps the box's copy equal to this file once it is installed. It runs as the world server's user, from
+# its checkout: install the world server's units first (docs/operator/RUNNING-A-SERVER.md, "The units"), which make the
+# eidoverse user and an empty /etc/eidoverse/eido-chatbridge.env, root's, 0600. Then:
 #   sudoedit /etc/eidoverse/eido-chatbridge.env   # WORLD_TOKEN=…, DISCORD_TOKEN=…, CHANNEL_ID=…, one per line
 #   sudo cp deploy/eido-chatbridge.service /etc/systemd/system/
 #   sudo systemctl daemon-reload && sudo systemctl enable --now eido-chatbridge
