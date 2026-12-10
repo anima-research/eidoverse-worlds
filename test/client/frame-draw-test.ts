@@ -29,6 +29,10 @@ const src = (f: string) => readFileSync(fileURLToPath(new URL(f, import.meta.url
   check("main.js registers the render system through frameDraw(CONFIG, renderWorld)",
     /registerSystem\('render', frameDraw\(CONFIG, renderWorld\)\)/.test(main));
   check("...and no longer registers renderWorld directly", !/registerSystem\('render', renderWorld\)/.test(main));
+  check("a renderer session pins full detail without saving it, so snapshot detail does not follow frame-loop fps",
+    /if \(CONFIG\.renderer\) setFullDetail\(true, \{ persist: false \}\);/.test(main));
+  const bench = src("../../bench/draw-world-measure.ts");
+  check("the draw bench (a renderer page) draws while it waits for batches", /renderWorld\(\);\s*\n?\s*return/.test(bench));
   const capture = src("../../client/lib/render/capture.js");
   const body = capture.slice(capture.indexOf("export function captureFrame"), capture.indexOf("export function captureFrame") + 2000);
   check("captureFrame still renders the frame it sends (renderWorld inside it)", body.includes("renderWorld("));
