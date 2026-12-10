@@ -26,7 +26,7 @@ const VARS: [string, string, number | null, number, number, boolean, number | un
 const cases = VARS.map(([, , , , min, minOk, max, mid]): [string, boolean][] => [["", false], ["abc", false], ["-1", false], ["Infinity", false], [String(min), minOk],
   ...(minOk && min > 0 ? [[String(min - 1), false]] : []), ...(max !== undefined ? [[String(max), true], [String(max + 1), false]] : []), [String(mid), true]] as [string, boolean][]);
 const read = (env: Record<string, string>) => {
-  const r = spawnSync(process.execPath, ["-e", 'import { OPT_MEM_BUDGET_MB, OPT_COST_FACTOR, SNAP_TIMEOUT_MS, SNAP_SWEEP_GRACE_MS, SNAP_SWEEP_EVERY_MS, PORT, UPLOAD_CAP, IMAGE_CAP, MSG_RATE, RATE_POLICY, optChildTimeoutMs, optStopGraceMs } from "./server/config.ts"; import { LIMITS } from "./server/limits.ts"; import { LIMITS as CL } from "./server/clientlog.ts"; import { READ } from "./server/readmeter.ts"; import { WORK_BUDGET } from "./shared/protocol/authority.js"; console.log(JSON.stringify({ r: READ.ms / 1500, w: WORK_BUDGET.ms / 150, b: OPT_MEM_BUDGET_MB, f: OPT_COST_FACTOR, s: SNAP_TIMEOUT_MS, g: SNAP_SWEEP_GRACE_MS, e: SNAP_SWEEP_EVERY_MS, p: PORT, u: UPLOAD_CAP, i: IMAGE_CAP, a: RATE_POLICY.n, k: RATE_POLICY.bytes, m: MSG_RATE, l: LIMITS.ID_LEN, t: optChildTimeoutMs(), q: optStopGraceMs(), c: CL.ipPer10Min }))'],
+  const r = spawnSync(process.execPath, ["-e", 'import { OPT_MEM_BUDGET_MB, OPT_COST_FACTOR, SNAP_TIMEOUT_MS, SNAP_SWEEP_GRACE_MS, SNAP_SWEEP_EVERY_MS, PORT, UPLOAD_CAP, IMAGE_CAP, MSG_RATE, RATE_POLICY, optChildTimeoutMs, optStopGraceMs } from "./server/config.ts"; import { LIMITS } from "./server/limits.ts"; import { LIMITS as CL } from "./server/clientlog.ts"; import { READ } from "./server/readmeter.ts"; import { WORK_BUDGET } from "./shared/protocol/authority.js"; import { WorldLog } from "./server/worldlog.ts"; console.log(JSON.stringify({ r: READ.ms / 1500, w: new WorldLog("config-env").live.workClockMs / WORK_BUDGET.ms, b: OPT_MEM_BUDGET_MB, f: OPT_COST_FACTOR, s: SNAP_TIMEOUT_MS, g: SNAP_SWEEP_GRACE_MS, e: SNAP_SWEEP_EVERY_MS, p: PORT, u: UPLOAD_CAP, i: IMAGE_CAP, a: RATE_POLICY.n, k: RATE_POLICY.bytes, m: MSG_RATE, l: LIMITS.ID_LEN, t: optChildTimeoutMs(), q: optStopGraceMs(), c: CL.ipPer10Min }))'],
     { env: { ...process.env, WORLDS_DIR: process.env.WORLDS_DIR ?? "/tmp/config-env-test-worlds", ...env }, encoding: "utf8", cwd: import.meta.dir + "/../.." });
   return { v: JSON.parse(r.stdout.trim().split("\n").pop() ?? "") as Record<string, number>, warn: r.stderr + r.stdout };
 };
@@ -35,7 +35,7 @@ let fail = 0, rows = 0, budgetDefault = NaN;
 for (let i = 0; i < Math.max(...cases.map((c) => c.length)); i++) {
   const got = read(Object.fromEntries(VARS.map(([name], j) => [name, cases[j][i]?.[0] ?? ""])));
   if (i === 0) budgetDefault = got.v.b;
-  if (got.v.r !== 1) rows++; if (got.v.w !== got.v.r) { fail++; console.error(`FAIL the work clock (WORK_BUDGET.ms) scales with EIDO_METER_SCALE: got ×${got.v.w}, the read meter ×${got.v.r}`); }
+  rows++; if (got.v.w !== got.v.r) { fail++; console.error(`FAIL a served world's work clock (WorldLog → openLive) scales with EIDO_METER_SCALE: got ×${got.v.w}, the read meter ×${got.v.r}`); }
   VARS.forEach(([name, key, fallback, scale], j) => {
     const [raw, taken] = cases[j][i] ?? ["", false]; rows++;
     const want = taken ? Number(raw) * scale : (fallback ?? budgetDefault) * scale, wantWarn = raw !== "" && !taken;

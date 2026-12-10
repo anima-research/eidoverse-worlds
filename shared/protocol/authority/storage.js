@@ -4,6 +4,7 @@ import * as R from "../roles.js";
 import { simFold } from "../simlayer.js";
 import { r3 } from "../round.js";
 import { refuse } from "./refuse.js";
+import { offClock } from "./ctx.js";
 import { migratePresence } from "../consent.js";
 const VOLATILE = new WeakSet();
 const CHANGE = Symbol("admitted change write");
@@ -18,10 +19,11 @@ export const posAt = (e, i) => { if (e && typeof e === "object") Object.definePr
  *   writeLine appends one already-checked line (no trailing LF) to durable storage.
  *   now: the authority's clock in ms (§2.1 ts); pace (optional): a monotonic ms clock the speed track measures elapsed
  *   time by (a stepped-back wall clock holds `now` still); presence: the unlogged presence plane (P1, P2).
+ *   workClockMs (optional): one request's work clock (default WORK_BUDGET.ms); writes, presence and blobs run off it.
  */
 export function worldOf(io) {
   const { name, entries, getBlob, putBlob } = io;
-  const w = { name, entries, getBlob, putBlob, exists: entries.length > 0, catalogue: io.catalogue ?? null };
+  const w = { name, entries, getBlob, putBlob: (v) => offClock(() => putBlob(v)), exists: entries.length > 0, catalogue: io.catalogue ?? null };
   const simModels = io.simModels ?? {};
   w.worldId = entries[0] && !(entries[0] instanceof Malformed) ? worldIdOf(entries[0]) : null;
   w.random = io.random ?? null;
@@ -33,11 +35,12 @@ export function worldOf(io) {
   w.scripts = io.scripts ?? null;
   w.present = io.present ?? null;
   w.sayFloor = io.sayFloor ?? null;
+  w.workClockMs = io.workClockMs ?? null;
   w.presence = io.presence ?? { bodies: {}, holds: {} };
   if (w.presence.seats && !w.presence.occupants) w.presence.occupants = w.presence.seats;
   delete w.presence.seats;
   if (migratePresence(w.presence)) w.presenceDirty = true;
-  w.savePresence = () => io.savePresence?.(w.presence);
+  w.savePresence = () => offClock(() => io.savePresence?.(w.presence));
   w.custody = () => io.custody ?? null;
   if (io.provenance) w.provenance = io.provenance;
   // §2.1: moderation lives in a SEPARATE moderator log with the authority's enforcement, never in the world log
@@ -48,7 +51,7 @@ export function worldOf(io) {
   w.wedged = {}; w.wedgedAt = null;
   const durably = (what, write) => {
     if (w.wedged[what]) throw Object.assign(new Error(`storage: ${name}'s ${what} is not written: an earlier write failed (${w.wedged[what]}), so what is on disk is unknown; reopen the world from disk`), { wedged: what });
-    try { write(); } catch (x) { w.wedged[what] = String(x?.message ?? x); if (what === "log") w.wedgedAt = entries.length; throw x; } };
+    try { offClock(write); } catch (x) { w.wedged[what] = String(x?.message ?? x); if (what === "log") w.wedgedAt = entries.length; throw x; } };
   w.appendMod = (e) => { const r = { ts: Math.floor(w.now()), ...e }; durably("moderator log", () => io.appendMod?.(r)); w.mod.push(r); };
   let cache = null;
   w.state = () => { if (cache?.n === entries.length) return cache.st;
