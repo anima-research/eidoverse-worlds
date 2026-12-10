@@ -94,7 +94,7 @@ function build() {
         const objectAxes = getSpace('rotate') === 'object';
         row.disabled = objectAxes; if (objectAxes) row.style.opacity = '0.5';
         row.title = objectAxes
-          ? 'Only for world axes: in object axes, each selected thing already turns about its own pivot.'
+          ? 'This option only works in world axes. In object axes, each thing already turns around its own pivot.'
           : 'With several things selected, a turn in world axes turns each about its own pivot instead of turning them together about their shared centre.';
         row.onclick = () => { pop.remove(); setOwnOrigins(!getOwnOrigins()); setTool(t.id); };
         pop.append(row);

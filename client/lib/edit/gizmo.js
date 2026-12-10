@@ -37,7 +37,7 @@ function seatProxy() {
   obj.updateWorldMatrix(true, false);
   const about = groupSeat ? MM.turnAbout(seatIds(attachedId), 'world', false) : null;
   proxy.position.copy(about ?? new THREE.Vector3(...(pivotOf(attachedId) ?? [0, 0, 0])).applyMatrix4(obj.matrixWorld));
-  MM.worldTurn(obj, proxy.quaternion); proxy.scale.set(1, 1, 1);
+  MM.axesTurn(obj, proxy.quaternion); proxy.scale.set(1, 1, 1);
   proxy.updateMatrixWorld(true);
 }
 const restoreProxy = () => { if (!seat) return; proxy.position.copy(seat.p); proxy.quaternion.copy(seat.q); proxy.scale.copy(seat.s); proxy.updateMatrixWorld(true); };
@@ -63,7 +63,12 @@ function ensure() {
 const MODE = { move: 'translate', rotate: 'rotate', scale: 'scale', pivot: 'translate' };
 const editable = MM.takes;
 const target = (tool) => { const id = sceneSelected(); return id && MM.leadOf(id, tool); };
-const seatIds = (id) => [id, ...MM.followersOf(id, (x) => editable(x, 'rotate')).ids];
+let seatMemo = null;
+function seatIds(id) {
+  const key = `${Sel.mark()} ${id}`;
+  if (seatMemo?.key !== key) seatMemo = { key, ids: [id, ...MM.followersOf(id, (x) => editable(x, 'rotate')).ids] };
+  return seatMemo.ids;
+}
 function groupTurn(id) {
   if (getSpace('rotate') !== 'world' || getOwnOrigins()) return false;
   const n = seatIds(id).length;
@@ -71,7 +76,7 @@ function groupTurn(id) {
 }
 
 function sync() {
-  if (held) { if (!cancelled && (!isBuilding() || Sel.mark() !== selMark)) cancelDrag(); return; }
+  if (held) { if (!cancelled && (!isBuilding() || Sel.mark() !== selMark || MM.reparented(g))) cancelDrag(); return; }
   const id = target(getTool());
   const want = isBuilding() && !gripEditing() && id && MODE[getTool()] && editable(id, MODE[getTool()]) ? id : null;
   if (!want) { if (attachedId) { controls?.detach(); attachedId = null; } return; }
@@ -114,8 +119,9 @@ function delta() {
 }
 const unmoved = () => proxy.position.equals(seat.p) && proxy.quaternion.equals(seat.q) && proxy.scale.equals(seat.s);
 function onChange(moved = false) {
-  if (!held || dragTool === 'pivot') return;
+  if (!held) return;
   if (cancelled) { restoreProxy(); return; }
+  if (dragTool === 'pivot') return;
   if (!g || (!gen && !moved)) return;
   // TransformControls says objectChange on every pointermove of a held handle, even when a snapped handle leaves the pose as it was
   if (!gen) { if (unmoved()) return; gen = Edits.hold(MM.idsOf(g)); }

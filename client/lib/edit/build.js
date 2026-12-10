@@ -119,19 +119,15 @@ function outlineFor(id) {
   if (!h) { h = new THREE.Box3Helper(new THREE.Box3(), 0x8fe8c8); h.material.transparent = true; h.userData.noCamCollide = true; scene.add(h); outlines.set(id, h); }
   return h;
 }
-/** Every selected thing's box, the first one's brighter: measured again whenever its thing has moved, every frame. */
-function drawOutlines(force = false) {
+/** Every selected thing's box, the first one's brighter, measured again every frame (riders and moving parts included). */
+function drawOutlines() {
   const s = Sel.selection(); const ids = buildMode && s.kind === 'things' ? s.ids : [];
   for (const [id, h] of outlines) if (!ids.includes(id)) { h.removeFromParent(); h.dispose?.(); outlines.delete(id); }
   ids.forEach((id, i) => {
     const o = entities.get(id); const h = outlineFor(id);
     h.material.opacity = i === 0 ? 1 : 0.55;
-    if (!o) { h.visible = false; h.userData.at = null; return; }
-    o.updateWorldMatrix(true, false);
-    if (force || !h.visible || h.userData.obj !== o || !h.userData.at?.equals(o.matrixWorld)) {
-      o.updateMatrixWorld(true); h.box.setFromObject(o); h.userData.obj = o; h.userData.at = o.matrixWorld.clone();
-    }
-    h.visible = true;
+    if (!o) { h.visible = false; return; }
+    o.updateWorldMatrix(true, true); h.box.setFromObject(o); h.visible = true;
   });
 }
 
@@ -198,7 +194,7 @@ const dragCancels = [];
 /** Another surface's drag (gizmo.js) ends with this one. */
 export function onDragCancel(fn) { dragCancels.push(fn); }
 /** Measure every selected thing's box again now. */
-export function refreshOutline() { drawOutlines(true); }
+export function refreshOutline() { drawOutlines(); }
 function selectionHolds(first, ids) { const s = Sel.selection(); return s.kind === 'things' && s.ids[0] === first && ids.every((x) => s.ids.includes(x)); }
 onEditHold((id) => {
   if (dragging && (dragging.g ? MM.idsOf(dragging.g) : [dragging.id]).includes(id)) return true;
@@ -206,7 +202,7 @@ onEditHold((id) => {
   return sid != null && (id === sid || id === MM.leadOf(sid, tool));
 });
 function followSelection() {
-  if (dragging?.armed && Sel.mark() !== dragging.mark) cancelDrag();
+  if (dragging?.armed && (Sel.mark() !== dragging.mark || MM.reparented(dragging.g))) cancelDrag();
   const sid = buildMode ? primaryThing() : null; const obj = sid != null ? entities.get(sid) : null;
   if (obj) { if (!selected || selected.id !== sid || selected.obj !== obj) selected = { id: sid, obj }; }
   else if (selected && !dragging) selected = null;
@@ -220,7 +216,6 @@ pushHostHook(followSelection);
 /** For probes: what the viewport shows as selected (the first selected thing's outline box). */
 export const selectionView = () => { const h = selected ? outlines.get(selected.id) : null;
   return { id: selected?.id ?? null, visible: !!h?.visible, min: h?.box.min.toArray() ?? [0, 0, 0], max: h?.box.max.toArray() ?? [0, 0, 0] }; };
-bus.on('entity', ({ id } = {}) => { const h = outlines.get(id); if (h) h.userData.at = null; });
 
 function ghostify(obj) {
   obj.traverse((o) => {
@@ -554,7 +549,7 @@ addEventListener('mousemove', (e) => {
   if (dragging.mode === 'select') return;
   if (!dragging.armed
       && Math.hypot(e.clientX - dragging.startX, e.clientY - dragging.startY) > DRAG_SLOP) {
-    if (dragging.refused) { flashHint(MM.skippedHint(1, dragging.mode), 3500); dragging.mode = 'select'; return; }
+    if (dragging.refused) { flashHint(MM.skippedHint(1, dragging.mode), 3500); dragging.mode = 'select'; dragging.traveled = true; return; }
     if (1 + dragging.follow.length > MM.MAX_GROUP) { flashHint(MM.tooManyHint(1 + dragging.follow.length), 6000); dragging = null; return; }
     if (dragging.shiftPick) {
       const s = Sel.selection();
@@ -566,7 +561,7 @@ addEventListener('mousemove', (e) => {
     if (selected?.id !== dragging.pressed || !selectionHolds(dragging.pressed, [dragging.id, ...dragging.follow])) { dragging = null; return; }
     if (dragging.reverted) { dragging = null; return; }
     const ids = [dragging.id, ...dragging.follow];
-    dragging.g = MM.begin(ids, dragging.mode === 'rotate' ? MM.turnAbout(ids, 'world', ownOrigins) : null);
+    dragging.g = MM.begin(ids, dragging.mode === 'rotate' ? MM.turnAbout(ids, getSpace('rotate'), ownOrigins) : null);
     if (!dragging.g) { dragging = null; return; }
     dragging.gen = Edits.hold(MM.idsOf(dragging.g));
     dragging.mark = Sel.mark();
@@ -578,13 +573,14 @@ addEventListener('mousemove', (e) => {
 });
 
 addEventListener('mouseup', () => {
-  const click = dragging && !dragging.armed && Sel.mark() === dragging.mark;
+  const click = dragging && !dragging.armed && !dragging.traveled && Sel.mark() === dragging.mark;
   if (click && dragging.shiftPick) bus.emit('edit-extend', dragging.pressed);
   if (click && dragging.keepMany) select(dragging.pressed);
   if (dragging?.armed) {
     release();
-    if (selected && entities.get(dragging.id) && !still(dragging.last)) { if (commitPlace(dragging)) MM.end(dragging.g); }
+    if (selected && entities.get(dragging.id) && !still(dragging.last)) commitPlace(dragging);
     else Edits.putBack(dragging.gen, MM.idsOf(dragging.g));
+    MM.end(dragging.g);
   }
   dragging = null;
 });

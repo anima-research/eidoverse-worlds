@@ -1112,9 +1112,10 @@ try {
         await watchBar();
         if (at) await gesture(at, [at[0] + 40, at[1] + 10], undefined, { arms: false });
         await frames(3); await caughtUp();
-        const said = await barSaw(), local = (await localOf(["mm-kid", "mm-box"])) ?? [];
+        const said = await barSaw(), local = (await localOf(["mm-kid", "mm-box"])) ?? [], sel93 = await evalJson(`import('/lib/edit/selection.js').then((m) => m.selection().ids)`);
         check("MM93 a mesh drag pressed on a selected thing that can't take it (the kid drawn off its cart) moves nothing, writes nothing, and says why",
           !!at && near(local[0], K0) && near(local[1], B0) && myActs().length === n0 && said.some((x) => /can't move this way/.test(x)), { at, local, K0, B0, acts: actsSince(n0), said });
+        check("MM93 …and the selection stays as it was (the refused drag is not a click)", JSON.stringify(sel93) === JSON.stringify([NODE.get("mm-kid"), NODE.get("mm-box")]), { sel93 });
         if (myActs().length > n0) { await undo(); await waitDisk(() => myActs().length > n0 + 1); }
         await page(`const w = await import('/lib/world.js'); globalThis.__kidWas.attach(w.entities.get('mm-kid')); delete globalThis.__kidWas; (await import('/lib/edit/selection.js')).clear(); return true;`);
         await onRecord("mm-kid"); await onRecord("mm-box"); await frames(3); await frame("mm-tbl", 1.5); }

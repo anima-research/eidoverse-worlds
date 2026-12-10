@@ -90,12 +90,20 @@ export function turnAbout(ids, space, individual) {
   return n ? c.divideScalar(n) : null;
 }
 
-/** A thing's turn in the world, from its own and its carriers' turns (three's tree), without reading it back out of a matrix. */
-export function worldTurn(obj, out = new THREE.Quaternion()) {
-  out.copy(obj.quaternion);
-  for (let p = obj.parent; p; p = p.parent) out.premultiply(p.quaternion);
-  return out;
+/** The turn that shows a thing's own axes in the world: its carrier's world frame times its own turn, leaving out its own
+ *  size (so a mirrored thing's handles aren't folded by 180°). Under a mirrored carrier the axes keep their lines, with
+ *  x flipped to stay right-handed. */
+export function axesTurn(obj, out = new THREE.Quaternion()) {
+  if (obj.parent) { obj.parent.updateWorldMatrix(true, false); _ax.copy(obj.parent.matrixWorld); } else _ax.identity();
+  _ax.multiply(_ar.makeRotationFromQuaternion(obj.quaternion)).extractBasis(_x, _y, _z);
+  _x.normalize(); _y.normalize(); _z.normalize();
+  if (_x.dot(_v.crossVectors(_y, _z)) < 0) _x.negate();
+  return out.setFromRotationMatrix(_ar.makeBasis(_x, _y, _z));
 }
+const _ax = new THREE.Matrix4(), _ar = new THREE.Matrix4();
+/** Has a thing in the drag been put on another carrier (or off one) in the log since the drag began? Its start is then in
+ *  the wrong frame. */
+export const reparented = (st) => (st?.items ?? []).some((it) => !it.gone && carriersOf(it.id).join() !== it.chain);
 
 /** Take the start of a drag of `ids` (the grabbed thing first): each one's own position, turn and size, and its pivot. A
  *  thing whose object is gone already stays in, marked gone: the release then writes nothing. `about`: the world point a
@@ -105,7 +113,7 @@ export function begin(ids, about = null) {
   const items = ids.map((id) => {
     const o = entities.get(id); if (!o) return { id, gone: true };
     o.updateWorldMatrix(true, false);
-    return { id, p: o.position.clone(), q: o.quaternion.clone(), s: o.scale.clone(), w: o.getWorldPosition(new THREE.Vector3()), pivot: new THREE.Vector3(...pivotOf(id)), comps: Edits.compsOf(id) };
+    return { id, p: o.position.clone(), q: o.quaternion.clone(), s: o.scale.clone(), w: o.getWorldPosition(new THREE.Vector3()), pivot: new THREE.Vector3(...pivotOf(id)), comps: Edits.compsOf(id), chain: carriersOf(id).join() };
   });
   return { items, about: about?.clone() ?? null, delta: null, leadSent: -Infinity, lastSent: 0, cursor: 0 };
 }
@@ -183,7 +191,8 @@ export function ops(st, opsFor) {
 /** The ids a drag holds. */
 export const idsOf = (st) => (st?.items ?? []).map((it) => it.id);
 /** The last pose sample of every thing in the drag, so others drop the claims at once. Send it AFTER the release request,
- *  so the request never waits behind them. A put-back sends its own (writes.js revertPose): don't follow one with this. */
+ *  so the request never waits behind them. A put-back sends samples only for what it still holds (writes.js putBack); this
+ *  one closes the rest, and says where a thing stands after anything that landed since. */
 export function end(st) {
   for (const it of st?.items ?? []) { const o = entities.get(it.id); if (o) sample(it.id, o, { end: true }); }
 }

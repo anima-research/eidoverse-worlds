@@ -277,6 +277,26 @@ for (const id of many) gone(id);
   gone("drawnon"); gone("free"); gone("host");
 }
 
+{
+  const car = thing("mcar", [3, 0, 0]); car.scale.set(-1, 1, 1); car.rotation.set(0.2, 1.1, 0.3); car.updateMatrixWorld(true);
+  const kid = thing("mkid", [1, 0, 0], car); kid.rotation.set(0.3, 0.7, -0.2); kid.updateMatrixWorld(true);
+  const q = MM.axesTurn(kid), cols = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()];
+  kid.matrixWorld.extractBasis(cols[0], cols[1], cols[2]);
+  const ax = [new THREE.Vector3(1, 0, 0), new THREE.Vector3(0, 1, 0), new THREE.Vector3(0, 0, 1)].map((v) => v.applyQuaternion(q));
+  const lined = cols.map((c, i) => Math.abs(c.normalize().dot(ax[i])));
+  check("axesTurn: the handles of a thing on a mirrored, turned carrier lie along the thing's own axes (each within 1e-6 of parallel)",
+    lined.every((d) => Math.abs(d - 1) < 1e-6), JSON.stringify(lined));
+  gone("mkid"); gone("mcar");
+}
+{
+  reset(); Sel.set(["a", "b"]);
+  const m = MM.begin(["a", "b"]);
+  const before = MM.reparented(m);
+  stub.records.set("b", { parent: { to: "a" } });
+  check("reparented: a thing in the drag put on another carrier in the log since the drag began is seen", before === false && MM.reparented(m) === true, JSON.stringify({ before, after: MM.reparented(m) }));
+  stub.records.set("b", {});
+}
+
 Sel.set(["a", "b"]);
 stub.records.set("b", { parent: { to: "car" } }); stub.records.set("car", { parent: { to: "a" } });
 check("touches: a thing's own id or any carrier its record names, up the log's chain", MM.touches(["b"], "b") && MM.touches(["b"], "car") && MM.touches(["b"], "a") && !MM.touches(["b"], "c"));
