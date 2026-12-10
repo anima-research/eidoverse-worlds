@@ -9,6 +9,7 @@ import { mock } from 'bun:test';
 import { tryUntil } from '../gate/wait.ts';
 import { suite } from "../gate/suite.ts";
 import { fakeSkyEngine, fakeSkyApi } from '../stubs/sky-engine-fake.mjs';
+import { BAKE_INTERCEPT } from '../../client/lib/sky/sky_bakelock.js';
 GlobalRegistrator.register({ url: 'http://localhost/?world=t&name=p' });
 const S = suite("sky-degrade");
 const check = (n, ok, d) => S.check(n, ok, d);
@@ -60,7 +61,7 @@ const SB = { held: null, parked: null, baked: null, attachRefuses: false, attach
 const putBack = (list) => { for (const [d, p] of list ?? []) if (!d.parent) p.add(d); };
 const takeOut = (api) => { const ds = api?._internals?.sky?.domes ?? []; const l = ds.filter((d) => d.parent).map((d) => [d, d.parent]); for (const [d, p] of l) p.remove(d); return l; };
 mock.module(lib('sky/sky_baked.js'), () => ({
-  BAKE_INTERCEPT: Symbol('bake-intercept'),
+  BAKE_INTERCEPT,   // the product's symbol (Symbol.for), as sky-lifecycle-test
   bakedDomeObject: () => null,   // read only to hide the sky under water (main #254)
   bandCuts: () => [0, 1], bandedBakeRender: async () => 1, bakeGeneration: () => SB.gen,
   holdLiveDomes(api) { if (SB.held || SB.parked) return false; const l = takeOut(api); if (!l.length) return false; SB.held = l; return true; },

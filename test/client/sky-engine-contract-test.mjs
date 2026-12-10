@@ -3,7 +3,8 @@
 // Every row asks both engines the same thing, so the fake can't drift from the engine the client runs: sky.js's bake lock,
 // kept bake graphs, VR cap prebuild and boot-bake interceptor all rest on this behaviour.
 // Mutations (must go red): the fake's resize moved under `if (!target)`; the fake's cloud branch ignoring the preset; the
-// fake's dispose not nulling; sky_worlds.js's bakeEnv cherry-picking named options (Symbol keys lost).
+// fake's dispose not nulling; the fake's enableReflections keeping its node; sky_worlds.js's bakeEnv cherry-picking
+// named options (Symbol keys lost). EIDOVERSE_DIR unset: n/a; set without eidoverse/sky_worlds.js: a failure.
 //   EIDOVERSE_DIR=<library> bun test/client/sky-engine-contract-test.mjs
 import { readFileSync, existsSync } from 'node:fs';
 import { suite } from '../gate/suite.ts';
@@ -19,9 +20,7 @@ const recorder = () => { const r = { bound: null, ops: [], getRenderTarget: () =
   async renderAsync(sc, cam) { r.ops.push({ sc, cam, into: r.bound, async: true }); }, render(sc, cam) { r.ops.push({ sc, cam, into: r.bound, async: false }); } }; return r; };
 
 // the real engine, as the client loads it (core.js's THREE global, assets.js's Deno and loadImageTexture, without the network)
-async function realSky(r) {
-  const dir = process.env.EIDOVERSE_DIR;
-  if (!dir || !existsSync(`${dir}/eidoverse/sky_worlds.js`)) return null;
+async function realSky(r, dir) {
   globalThis.THREE = Object.assign({}, THREE, TSL); delete globalThis.THREE.mrt; globalThis.EANPA_NO_MRT = true;
   globalThis.Deno = { env: { get: () => undefined, has: () => false, set() {} }, build: { os: 'browser' },
     readFileSync: (p) => readFileSync(`${dir}/${p}`), readTextFileSync: (p) => readFileSync(`${dir}/${p}`, 'utf8') };
@@ -48,6 +47,10 @@ async function observe(api, r) {
       restored: r.bound === PREV, fb: !!sys._envFbNode && sys._envFbNode.value === sys._envTarget?.texture }; };
   f.first = await bake({ width: 64, height: 32 });
   const T = sys._envTarget, g1 = sys._envBake;
+  // sky.js calls enableReflections again after every bake (ensureSkyBake's post, runEnvBake's adopt)
+  { const n0 = sys._envFbNode; api.enableReflections?.({}); const n1 = sys._envFbNode;
+    f.reEnable = { fresh: !!n1 && n1 !== n0, onTarget: n1?.value === T.texture, placeholder: n1?.value?.image?.width === 1 };
+    f.reEnable.after = (await bake({ width: 64, height: 32 })).fb; }
   f.first.target = { made: !!T, w: T?.width, h: T?.height, mat: !!g1?.scene?.children?.[0]?.material, installs: [...installs] };
   f.same = { ...(await bake({ width: 64, height: 32 })), graph: sys._envBake === g1, installs: installs.length };
   const o0 = order.length;
@@ -75,9 +78,11 @@ async function observe(api, r) {
   return f;
 }
 
-const rReal = recorder(), apiReal = await realSky(rReal);
-if (!apiReal) S.na('the real engine and the fake agree', 'EIDOVERSE_DIR is not set or holds no eidoverse/sky_worlds.js (the gate sets it: READS_LIBRARY)');
+const DIR = process.env.EIDOVERSE_DIR;
+if (!DIR) S.na('the real engine and the fake agree', 'EIDOVERSE_DIR is not set (the gate sets it: READS_LIBRARY)');
+else if (!existsSync(`${DIR}/eidoverse/sky_worlds.js`)) check('EIDOVERSE_DIR holds eidoverse/sky_worlds.js', false, DIR);
 else {
+  const rReal = recorder(), apiReal = await realSky(rReal, DIR);
   const rFake = recorder();
   const real = await observe(apiReal, rReal), fake = await observe(fakeSkyApi(fakeSkyEngine(), rFake), rFake);
   const both = (pick, ok) => ({ ok: ok(pick(real)) && ok(pick(fake)), d: { real: pick(real), fake: pick(fake) } });
@@ -87,6 +92,8 @@ else {
     (f) => f.first.target, (t) => t.made && t.w === 64 && t.h === 32 && t.mat && JSON.stringify(t.installs) === '["64x32|pd|c1"]');
   row('a bake draws once: renderAsync(graph.scene, graph.camera) with the target bound, the earlier target bound again after, the fallback pointed at the target',
     (f) => [f.first, f.same, f.resize], (l) => l.every((b) => b.drew && b.restored && b.fb));
+  row('enableReflections after a bake puts a fresh fallback node on a 1x1 placeholder, not the target; the next bake points it at the target',
+    (f) => f.reEnable, (e) => e.fresh && !e.onTarget && e.placeholder && e.after);
   row('the same key reuses the graph (no new one installed)', (f) => f.same, (s) => s.graph && s.installs === 1 && s.key === '64x32|pd|c1');
   row('another size resizes the same target in place; the new key frees the old graph, then installs its own',
     (f) => f.resize, (s) => s.target && s.w === 128 && s.h === 64 && JSON.stringify(s.order) === '["free 64x32|pd|c1","install 128x64|pd|c1"]');

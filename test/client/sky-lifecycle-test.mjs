@@ -148,7 +148,8 @@ function fakeSystem() {
       await engineBake(r, o);
       const graph = sys._envBake.scene;
       run.gpu = GPU.slice(g0).filter((e) => e.sc === graph).map((e) => e.op).join(' ');   // e.g. 'compile draw' (precompiled)
-      run.compileHeld = GPU.slice(g0).find((e) => e.op === 'compile' && e.sc === graph)?.held ?? null;
+      const compile = GPU.slice(g0).find((e) => e.op === 'compile' && e.sc === graph);
+      run.compileInto = compile?.into ?? null; run.compileHeld = compile?.held ?? null;
       run.into = GPU.slice(g0).find((e) => e.op === 'draw' && e.sc === graph)?.into ?? null;
       run.ok = true;
     },
@@ -532,9 +533,9 @@ try {
     const r0 = BAKE.runs.length;
     await freshSky('medium');
     const boot = BAKE.runs.slice(r0).filter((r) => r.w === 4096);
-    check('the boot bake\'s draw is intercepted (the lock installs sky.js\'s interceptor): each boot bake compiles its own graph with the bake\'s target unbound, then draws it into that target',
-      boot.length >= 1 && boot.every((r) => r.intercepted && r.gpu === 'compile draw' && r.into?.width === 4096 && r.compileHeld?.width !== 4096),
-      boot.map((r) => ({ intercepted: r.intercepted, gpu: r.gpu, into: r.into?.width, boundWhileCompiling: r.compileHeld?.width ?? null })));
+    check('the boot bake\'s draw is intercepted (the lock installs sky.js\'s interceptor): each boot bake compiles its own graph (asked with the bake\'s target bound, which is then unbound while it compiles), then draws it into that target',
+      boot.length >= 1 && boot.every((r) => r.intercepted && r.gpu === 'compile draw' && r.into?.width === 4096 && r.compileInto?.width === 4096 && r.compileHeld?.width !== 4096),
+      boot.map((r) => ({ intercepted: r.intercepted, gpu: r.gpu, into: r.into?.width, boundAtCompile: r.compileInto?.width ?? null, boundWhileCompiling: r.compileHeld?.width ?? null })));
     BANDS.cuts = [0, 0.25, 0.5, 0.75, 1]; BANDS.calls = []; const l1 = log.length;
     await freshSky('medium');
     const calls = BANDS.calls.slice(), sys = sky.skyForProbe().sys;

@@ -112,7 +112,7 @@ console.log('A cadence bake draws every strip at the sky time and sun its cycle 
 
 console.log('A clear→cloudy graph refresh bakes its strips at one sky time and sun; the off tier (noClouds) never refreshes into a cloud branch.');
 {
-  // the engine (the sky suites' fake) after a cloudless first bake, behind the real bake lock (sky.js serializeBakes):
+  // the engine (the sky suites' fake) after a cloudless first bake, behind the real bake lock (sky_bakelock.js serializeBakes, as sky.js installs it):
   // the lock installs the BAKE_INTERCEPT sky_baked.js's refresh hands it
   const W = 256, H = 128;
   const uniforms = { time: { value: 100 }, sunDir: { value: new THREE.Vector3(0.3, 0.8, 0.1) } };

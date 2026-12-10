@@ -22,7 +22,9 @@ export function fakeSkyEngine({ preset = 'cumulus', onFreeGraph = () => {}, onFr
       t.addEventListener('dispose', () => onFreeTarget(t));
       return (sys._envTarget = t);
     },
-    enableReflections() { sys._envFbNode = { value: null }; },
+    // as the engine does on every call, after a bake too: a fresh fallback node on a 1x1 placeholder (the next bake
+    // points it at the target)
+    enableReflections() { sys._envFbNode = { value: new THREE.DataTexture(new Uint8Array([0, 0, 0, 255]), 1, 1) }; },
     async bakeEnv(renderer, bopts = {}) {
       const W = bopts.width ?? 512, H = bopts.height ?? 256;
       let target = sys._envTarget;
