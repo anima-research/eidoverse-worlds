@@ -20,8 +20,7 @@ import { fileURLToPath } from 'node:url';
 export async function launchBrowser({ mic = false, vrMicChoice = 'later', args: extra = [], viewport: asked = null } = {}) {
   // no GPU watchdog: a software-rendered sky bake is a 4–7 s frame here, and the watchdog's kill loses every page's
   // WebGL context (gpulost.js then reloads the page mid-probe, 11-03)
-  // Windows only: windows-latest has no WebGL 2, so without WebGPU a page that doesn't force WebGL never boots (#447)
-  const args = ['--disable-gpu-watchdog', ...(process.platform === 'win32' ? ['--enable-unsafe-webgpu'] : []), ...(mic ? ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream',
+  const args = ['--disable-gpu-watchdog', ...(mic ? ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream',
     '--autoplay-policy=no-user-gesture-required'] : []), ...extra];
   const b = await launchCdp({ args, ...(process.env.SFU_TEST_CHROME ? { exe: process.env.SFU_TEST_CHROME } : {}) });
   // BOOT_CHECK_VIEWPORT=390x844 drives a probe at any viewport, over the probe's own `viewport` (default 1280x720, the authoring viewport)
@@ -43,6 +42,9 @@ export function checker() {
   const S = suite('probe');
   return { check: (name, ok, extra = '') => S.check(name, ok, extra), na: (name, why) => S.na(name, why), done: (note = '') => S.done(note) };
 }
+
+/** A probe's `[origin]` argument: the first http(s) URL on argv, else null (any other bare word, such as --only's value, is not one). */
+export const liveArg = (argv = process.argv.slice(2)) => argv.find((a) => /^https?:\/\//.test(a)) ?? null;
 
 /** Resolves once the page is in the world: the client's own `net.joined` (set on the snapshot, client/lib/net.js
  *  onSnapshot). The mic badge is no proxy for it — `#micbtn` mounts hidden until pinned (mictoggle.js
@@ -128,25 +130,36 @@ async function pageState(pg, errs = []) {
   return `${typeof s === 'string' ? s : JSON.stringify(s)}; page errors while waiting: ${errs.length ? errs.slice(0, 5).join(' | ') : 'none'}`;
 }
 
-/** null, or why this host can't give a page the context an ?xr=1 boot forces (core.js asks for WebGL 2 with
- *  xrCompatible: true; backend_choice.js forces WebGL): asked the same way on a blank page. windows-latest's runner is
- *  such a host (browser-probe 47419843006: every ?xr=1 probe's page reported a null webgl2, with platformArgs' flags). */
-export async function noWebGL2(page) {
+/** The WebGL 2 context a page asks for. `xr`: an ?xr=1 boot's (core.js asks with xrCompatible: true; backend_choice.js forces
+ *  WebGL); `plain`: a page that forces WebGL without XR at creation (three's forceWebGL; renderer.init() asks before xr.enabled). */
+const GL_ASKS = {
+  xr: { attrs: { alpha: true, depth: true, stencil: false, xrCompatible: true }, page: 'an ?xr=1 boot', call: "getContext('webgl2', { xrCompatible: true })" },
+  plain: { attrs: {}, page: 'a forced-WebGL page', call: "getContext('webgl2')" },
+};
+
+/** null, or why this host can't give a page the WebGL 2 context `ask` names (GL_ASKS), asked the same way on a blank page.
+ *  windows-latest's runner is such a host for both (browser-probe 47419843006: every ?xr=1 probe's page reported a null
+ *  plain webgl2 too, with platformArgs' flags). */
+export async function noWebGL2(page, { ask = 'xr' } = {}) {
+  const a = GL_ASKS[ask]; if (!a) throw new Error(`noWebGL2: ask is ${JSON.stringify(ask)}, not one of ${Object.keys(GL_ASKS).join(', ')}`);
   const pg = await page();
-  try { return (await pg.evaluate(() => !!document.createElement('canvas').getContext('webgl2', { alpha: true, depth: true, stencil: false, xrCompatible: true }))) ? null : "a blank page's getContext('webgl2', { xrCompatible: true }) is null on this host"; }
+  try { return (await pg.evaluate((attrs) => !!document.createElement('canvas').getContext('webgl2', attrs), a.attrs)) ? null : `a blank page's ${a.call} is null on this host`; }
   finally { try { await pg.close(); } catch {} }
 }
 
-/** No WebGL 2 for an ?xr=1 boot: on Windows every row is n/a (OPTIONAL) and the probe ends; elsewhere row H0 fails (harness-test). */
-export async function xrGLOrNa(name, page, { check, na, done, say = console.log }, close = async () => {}, platform = process.platform) {
-  let why; try { why = await noWebGL2(page); } catch (e) { await close(); throw e; }   // a throwing precondition still releases what the probe started
+/** The one guard for a probe that needs WebGL 2 (`ask`: GL_ASKS). No context: on Windows every row is n/a (OPTIONAL) and the
+ *  probe ends; elsewhere row H0 fails and the probe ends, so Linux and macOS never pass empty. Returns only when the probe
+ *  may go on; `close` (awaited) releases what the probe started. Call it before starting anything else (a world server). */
+export async function xrGLOrNa(name, page, { check, na, done, say = console.log }, close = async () => {}, { ask = 'xr', platform = process.platform } = {}) {
+  let why; try { why = await noWebGL2(page, { ask }); } catch (e) { await close(); throw e; }   // a throwing precondition still releases what the probe started
+  const needs = GL_ASKS[ask].page;
   if (why && platform === 'win32') {
-    na(`${name} (every row: an ?xr=1 boot)`, `${why}: the boot forces WebGL 2, so nothing here can run`);
+    na(`${name} (every row: ${needs})`, `${why}: ${needs} needs it, so nothing here can run`);
     say(`OPTIONAL ${name}: n/a: ${why}`);   // run.ts lists it under "optional, not run"
-    await close(); done(` (${why})`);
+    await close(); return done(` (${why})`);
   }
-  check('H0 precondition: this host gives a page the WebGL 2 context an ?xr=1 boot forces', !why, why);
-  if (why) { await close(); done(); }
+  check(`H0 precondition: this host gives a page the WebGL 2 context ${needs} asks for`, !why, why);
+  if (why) { await close(); return done(); }
 }
 
 /** Click the real visor and wait until three presents. The page must be an XR boot (`&xr=1`): on a host with WebGPU the
@@ -180,10 +193,8 @@ export async function skyBoot(pg, world, name, { sky = null, baked = false, quer
 const CLIENT = fileURLToPath(new URL('../../client/', import.meta.url));
 const TYPES = { '.js': 'text/javascript', '.mjs': 'text/javascript', '.html': 'text/html', '.json': 'application/json', '.wasm': 'application/wasm' };
 export const RAW3_IMPORTMAP = '<script type="importmap">{"imports":{"three":"./node_modules/three/build/three.webgpu.js","three/webgpu":"./node_modules/three/build/three.webgpu.js","three/tsl":"./node_modules/three/build/three.tsl.js"}}</script>';
-// SwiftShader through ANGLE, except on Windows: a page there runs WebGPU (the runner has no forced WebGL 2 context), so it
-// launches as scratchBench (harness.ts) does for party-probe, platformArgs plus --enable-unsafe-webgpu, without which the
-// runner gives no adapter and three falls back to that missing WebGL.
-const RAW3_GL = process.platform === 'win32' ? ['--enable-unsafe-webgpu'] : ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'];
+// SwiftShader through ANGLE, except on Windows: a page there runs on platformArgs' flags (WebGPU; the runner has no WebGL 2)
+const RAW3_GL = process.platform === 'win32' ? [] : ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'];
 // localhost is a secure context, so the page has navigator.gpu (WebGPU). Every request to it is answered by route below.
 const RAW3_ORIGIN = 'http://localhost';
 /** `html` at http://localhost/ (`args`: extra Chromium flags); `errors` collects page errors and console errors

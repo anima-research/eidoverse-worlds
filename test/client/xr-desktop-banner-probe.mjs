@@ -5,9 +5,9 @@
 import { launchBrowser, xrGLOrNa, ownedWorld, checker, iwerInit, visorShown, enterVR } from '../harness/probe-harness.mjs';
 import { pause } from '../gate/wait.ts';
 const C = checker(), { check, done } = C;
-const world = await ownedWorld({});
-const { browser, page } = await launchBrowser(); const pg = await page();
-await xrGLOrNa('xr-desktop-banner', page, C, async () => { try { await browser.close(); } catch {} try { await world.close(); } catch {} });   // windows-latest: n/a; elsewhere H0
+const { browser, page } = await launchBrowser();
+await xrGLOrNa('xr-desktop-banner', page, C, async () => { try { await browser.close(); } catch {} });   // windows-latest: n/a; elsewhere H0
+const world = await ownedWorld({}), pg = await page();
 await iwerInit(pg, { cloud: 'off' });
 const errs = []; pg.on('pageerror', (e) => errs.push(String(e)));
 const ev = (fn, a) => Promise.race([pg.evaluate(fn, a), new Promise((_, rej) => setTimeout(() => rej(new Error('page main thread pinned for 30 s')), 30000))]);

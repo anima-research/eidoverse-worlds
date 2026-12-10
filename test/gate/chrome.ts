@@ -75,11 +75,12 @@ export function platformArgs(platform: NodeJS.Platform = process.platform): stri
     // --use-mock-keychain too). On a display-less runner VM Chrome's vsync source barely ticks, so anything that moves on
     // frames ran at ~2 fps: vsync off. Not --disable-frame-rate-limit too: unbounded frames starved a 3-core runner.
     ...(platform === "darwin" ? ["--use-mock-keychain", "--disable-gpu-vsync"] : []),
-    // Windows: a GPU-less host (GitHub's windows-latest) has no WebGPU adapter, and current Chrome no longer falls back to
-    // SwiftShader for WebGL on its own: getContext() returns null and the page never boots. The first flag allows the
-    // software fallback (a host with a GPU keeps its GPU); --use-angle=d3d11 makes it fast enough. Both are needed:
-    // d3d11 alone never booted.
-    ...(platform === "win32" ? ["--enable-unsafe-swiftshader", "--use-angle=d3d11"] : []),
+    // Windows: a GPU-less host (GitHub's windows-latest) has no GPU adapter of its own (a host with a GPU keeps it).
+    // --enable-unsafe-webgpu gives its pages a WebGPU adapter: without it a page that doesn't force WebGL never boots
+    // (#447). The other two were the WebGL fallback (10-23, c46ae4a5c: client 205/0 in ~60 s; ANGLE's swiftshader backend
+    // ran past 300 s, d3d11 alone never booted). On 12-04 the runner's getContext('webgl2') was null even with them
+    // (browser-probe 47419843006), so probes that need WebGL 2 are n/a there (probe-harness xrGLOrNa).
+    ...(platform === "win32" ? ["--enable-unsafe-webgpu", "--enable-unsafe-swiftshader", "--use-angle=d3d11"] : []),
     ...(process.env.EIDO_CHROME_ARGS ?? "").split(/\s+/).filter(Boolean),
   ];
 }

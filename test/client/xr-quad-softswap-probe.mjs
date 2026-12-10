@@ -28,16 +28,16 @@
 // nothing), kept and returned, re-staged. The ring never SHOWS every quad there, so nine panels are never rasterised on
 // the CPU: the show-all rows (ring shows, ring lit, each built once, hides again, the session-2 build of new frames) run
 // only with --full (test/labs/xr-quad-softswap.lab.mjs).
-import { launchBrowser, xrGLOrNa, ownedWorld, checker, iwerInit } from '../harness/probe-harness.mjs';
+import { launchBrowser, xrGLOrNa, ownedWorld, checker, iwerInit, liveArg } from '../harness/probe-harness.mjs';
 
 const C = checker(), { check, done } = C;
 const FULL = process.argv.includes('--full');   // on argv, never env: a shell export can't turn the gate's smoke pass into the lab
 
-const world = await ownedWorld({ live: process.argv.slice(2).find((a) => !a.startsWith('--')) ?? null });
 const { browser, page } = await launchBrowser();
-await xrGLOrNa('xr-quad-softswap', page, C, async () => { try { await browser.close(); } catch {} try { await world.close(); } catch {} });   // windows-latest: n/a; elsewhere H0
+await xrGLOrNa('xr-quad-softswap', page, C, async () => { try { await browser.close(); } catch {} });   // windows-latest: n/a; elsewhere H0
+const world = await ownedWorld({ live: liveArg() });
 const pg = await page();
-// the first show rasterises every panel on the main thread; on a loaded host that alone outlasts 20 s
+// a first show rasterises its panels on the main thread (the Debug pane here, all nine with --full): 20 s was outlasted under load
 const PINNED_S = 60;
 const ev = (fn, arg) => Promise.race([
   pg.evaluate(fn, arg),
@@ -88,16 +88,10 @@ try {
   const unstaged1 = e1.ids.filter((id, i) => e1.onDesktop[i] !== false);
   check('entry stages every XR frame (its element off the desktop)', e1.staged >= 3 && unstaged1.length === 0, `staged=${e1.staged}, left on the desktop ${JSON.stringify(unstaged1)}`);
   check('LAZY: no quad is built at entry (they start hidden)', e1.built === 0 && e1.builds === 0, `built=${e1.built} builds=${e1.builds}`);
-  // ── one quad by id: the Debug pane, opened directly (domQuadShow, not the ring) while every quad is hidden, builds
-  // only itself; and in VR it keeps its numbers live (owner 09-27 20:42: 'the perf numbers are locked and never change'.
-  // Was xr-debug-live-probe, folded here to share this boot). debug.js fills the frame block on its first 200 ms stats
-  // tick after the quad opens: the first reading is the first text; the row is that it then changes ──
-  // ONE evaluate for the whole Debug-pane step: in a session each round trip waits out a software-rendered frame (seconds
-  // on CI), so the page waits on its own state, frame by frame, each wait capped (10 s open, 20 s first text, 15 s change: 45 s, under PINNED_S)
+  // ── one quad by id (the Debug pane), in ONE evaluate: each round trip in a session waits out a software frame (caps 10+20+15 s, under PINNED_S) ──
   const dbg = await ev(async () => {
     const dq = await import('./lib/xr/domquad.js'), xp = await import('./lib/xr/xrpanels.js');
-    // a condition checked once a frame (the session's frames, while presenting), capped by the clock. The cap is read only when a
-    // frame comes: if frames stop altogether this evaluate never returns, and ev's PINNED_S race ends the probe and says so
+    // checked once a frame, capped by the clock; if frames stop, ev's PINNED_S race ends the probe
     const byFrame = async (f, ms) => { const t0 = performance.now(); let v; while (!(v = f()) && performance.now() - t0 < ms) await new Promise((r) => requestAnimationFrame(r)); return v; };
     const before = xp.xrPanelOpen('debug');
     dq.domQuadShow('debug', true);
@@ -113,15 +107,11 @@ try {
   check('…building that one quad only, lazily (the rest stay hidden and unbuilt)', d1.built === 1 && d1.builds === 1, JSON.stringify(d1));
   console.log(`  · debug pane: a=${JSON.stringify(dbg.a)} b=${JSON.stringify(dbg.b)}`);   // printed on green too
   check("…and its frame-timing numbers change (live, not frozen; 15 s cap)", dbg.changed === true, JSON.stringify({ a: dbg.a, b: dbg.b }));
-  // the ring's 'panels' slot reaches the quads (xrpanels.js subscribes 'xr:panels' on the domquad path, the ring emits it):
-  // with the Debug pane shown it hides every quad, which builds nothing; then the pane is shown again by id, its mesh kept
   const ring = await ev(() => { globalThis.__xrRingPanels(); const d = globalThis.__domQuads(); return { shown: d.shown, built: d.built, builds: d.builds }; });
   check("the ring's 'panels' slot reaches the VR panels (one shown: it hides them, building nothing)", ring.shown === false && ring.builds === d1.builds, JSON.stringify(ring));
-  await ev(async () => { (await import('./lib/xr/domquad.js')).domQuadShow('debug', true); });
-  // the smoke pass leaves the Debug pane shown into the exit (the harder case) and swaps that one mesh across sessions
   let base = d1;   // what session 1 built: the Debug pane alone, or (full) every frame
-  if (FULL) {
-    await ev(async () => (await import('./lib/xr/domquad.js')).domQuadShow('debug', false));   // hidden again: the ring's rows below start from none shown
+  if (!FULL) await ev(async () => { (await import('./lib/xr/domquad.js')).domQuadShow('debug', true); });   // shown into the exit, the harder case
+  else {   // from none shown, the ring's rows
     await ev(() => globalThis.__xrRingPanels());
     const s1 = await q(); base = s1;
     check("the ring's 'panels' slot SHOWS the quads on the default path", s1.shown === true, JSON.stringify({ shown: s1.shown, built: s1.built }));
@@ -151,14 +141,14 @@ try {
   console.log(`  · after entry 2: ${JSON.stringify(e2)}`);
   // staged means the element moved under #xr-stage (onDesktop false), not only that its id is registered
   const lost = e1.ids.filter((id) => !e2.ids.includes(id)), unstaged = e2.ids.filter((id, i) => e2.onDesktop[i] !== false);
-  check('entry 2 stages every XR frame again (each of session 1\'s by id, its element off the desktop; a frame may register between)', lost.length === 0 && unstaged.length === 0 && e2.staged >= e1.staged, `staged ${e1.staged} → ${e2.staged}, missing ${JSON.stringify(lost)}, left on the desktop ${JSON.stringify(unstaged)}`);
+  check('entry 2 stages every XR frame again (each of session 1\'s by id, its element off the desktop; a frame may register between)', lost.length === 0 && unstaged.length === 0 && e2.staged >= Math.max(3, e1.staged), `staged ${e1.staged} → ${e2.staged}, missing ${JSON.stringify(lost)}, left on the desktop ${JSON.stringify(unstaged)}`);
   // a frame registered between sessions (the VR keyboard, on this client) is NEW — staged unbuilt, built on its
   // first show. Every frame session 1 built must come back as the SAME object; only new ones may build.
   const fresh = e2.ids.filter((id) => !(id in byId1));
   console.log(`  · frames new since session 1: ${JSON.stringify(fresh)}`);
   check('re-entry builds NOTHING', e2.builds === base.builds, `builds ${base.builds} → ${e2.builds}`);
   check('…reuses the SAME mesh object for every frame session 1 built', Object.values(byId1).some(Boolean) && Object.entries(byId1).every(([id, u]) => e2.meshIds[e2.ids.indexOf(id)] === u), JSON.stringify({ byId1, now: e2.meshIds }));
-  check('…starts hidden again, every kept observer resumed', e2.shown === false && e2.observing.every((o, i) => (e2.meshIds[i] ? o === true : o === null)), JSON.stringify(e2));
+  check('…starts hidden again, every kept observer resumed', e2.shown === false && e2.observing.some((o) => o === true) && e2.observing.every((o, i) => (e2.meshIds[i] ? o === true : o === null)), JSON.stringify(e2));
   if (FULL) {
     await ev(() => globalThis.__xrRingPanels());
     const s2 = await q();

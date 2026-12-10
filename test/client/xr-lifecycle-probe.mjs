@@ -10,16 +10,16 @@
 // THE GATE RUNS THE SMOKE PASS: boot, entry by the visor (installEntryClock), exit restores the clock, one busy failure
 // retried once (handleEntryFailure) and its verdict obeyed, and a second one given up (xr.js's retryOf). Re-entry (3)
 // runs only with --full (test/labs/xr-lifecycle.lab.mjs).
-import { launchBrowser, xrGLOrNa, ownedWorld, checker, iwerInit } from '../harness/probe-harness.mjs';
+import { launchBrowser, xrGLOrNa, ownedWorld, checker, iwerInit, liveArg } from '../harness/probe-harness.mjs';
 
 const C = checker(), { check, done } = C;
 const FULL = process.argv.includes('--full');   // on argv, never env: a shell export can't turn the gate's smoke pass into the lab
 // IWER's device loop rides the NATIVE clock, as a headset runtime does (probe-harness iwerSource). Both clocks run at
 // 60 Hz here, so this proves the swap happens and is undone, not that it helps a throttled window clock
 
-const world = await ownedWorld({ live: process.argv.slice(2).find((a) => !a.startsWith('--')) ?? null });
 const { browser, page } = await launchBrowser();
-await xrGLOrNa('xr-lifecycle', page, C, async () => { try { await browser.close(); } catch {} try { await world.close(); } catch {} });   // windows-latest: n/a; elsewhere H0
+await xrGLOrNa('xr-lifecycle', page, C, async () => { try { await browser.close(); } catch {} });   // windows-latest: n/a; elsewhere H0
+const world = await ownedWorld({ live: liveArg() });
 const pg = await page();
 // a pinned main thread makes page.evaluate wait forever and a hung probe prints NOTHING: every evaluate races a clock.
 // 60 s, as xr-quad-softswap: an evaluate around a session's end (step 4/5) outlasted 20 s in the 16-shard gate (load 65, 12-04)
@@ -30,8 +30,9 @@ const ev = (fn, arg) => Promise.race([
 ]);
 
 // IWER before ANY client code: navigator.xr must exist when core.js decides the backend. iwerInit hides it (no
-// `globalThis.IWER`) so the product takes a real headset's branch (installEntryClock abstains under an emulator)
-await iwerInit(pg);
+// `globalThis.IWER`) so the product takes a real headset's branch (installEntryClock abstains under an emulator).
+// Clouds off, as softswap: no sky bake competes with the lifecycle for the CPU (the gate's ~60 s budget)
+await iwerInit(pg, { cloud: 'off' });
 await pg.addInitScript(() => {
   if (window.__probe) return;   // idempotence only: each document gets a fresh window, so this never fires in practice
   if (!window.__iwerDevice) { window.__probe = { fatal: 'IWER did not load' }; return; }
@@ -41,8 +42,11 @@ await pg.addInitScript(() => {
   window.__probe = {
     rafOwner: () => (window.requestAnimationFrame.name || '(anon)'),
     nativeRAF: window.requestAnimationFrame,
-    sessions: [], grants: 0, requests: 0, failures: [],
+    sessions: [], grants: 0, requests: 0, failures: [], toasts: [],
   };
+  // every toast as it is added: an 8 s toast can come and go between two of the probe's polls on a loaded host
+  addEventListener('DOMContentLoaded', () => new MutationObserver((ms) => { for (const m of ms) for (const n of m.addedNodes) if (n.classList?.contains('toast')) window.__probe.toasts.push(`${n.className}: ${n.textContent}`); })
+    .observe(document.getElementById('toasts') ?? document.body, { childList: true }));
   const realRequest = navigator.xr.requestSession.bind(navigator.xr);
   navigator.xr.requestSession = async (...a) => {
     window.__probe.requests++;
@@ -212,15 +216,11 @@ await ev(async () => { await window.__iwerDevice.activeSession?.end(); });
 await pg.waitForFunction(() => !window.__iwerDevice?.activeSession, null, { timeout: 10000 }).catch(() => {});
 
 // ── 5. two busy failures: one retry, then give up — NO third request ──────────
-await ev(() => { window.__probe.failNext = 2; window.__probe.requests = 0; window.__probe.grants = 0; });
+await ev(() => { window.__probe.failNext = 2; window.__probe.requests = 0; window.__probe.grants = 0; window.__probe.toasts = []; });
 await clickVisor();
-// two requests must happen (click + one retry); then one more full retry window must pass with NO third
-await pg.waitForFunction(() => window.__probe.requests >= 2, null, { timeout: 15000 }).catch(() => {});
-// the give-up toast is the page's own verdict, so wait for it rather than for a host clock that can outrun a late retry timer
-const GIVE_UP = /still held by another tab/;
-const gaveUp = await pg.waitForFunction((src) => [...document.querySelectorAll('.toast.warn')].some((n) => new RegExp(src).test(n.textContent)),
-  GIVE_UP.source, { timeout: 15000 }).then(() => true, () => false);
-// the toast proves the verdict, not that no retry was also scheduled: one retry window on the PAGE's clock (timer order: a late retry fires first)
+// the give-up toast is the page's own verdict (latched as added); then one retry window on the PAGE's clock, a late retry's timer first
+const gaveUp = await pg.waitForFunction(() => window.__probe.requests >= 2 && window.__probe.toasts.some((t) => /\bwarn\b.*still held by another tab/.test(t)),
+  null, { timeout: 15000 }).then(() => true, () => false);
 const third = gaveUp && await ev(() => new Promise((r) => setTimeout(() => setTimeout(() => r(window.__probe.requests >= 3), 300), 2500)));
 const afterGiveUp = await ev(() => ({ requests: window.__probe.requests, grants: window.__probe.grants }));
 check('a SECOND busy failure gives up rather than retrying forever',

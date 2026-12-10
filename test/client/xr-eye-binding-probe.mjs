@@ -67,8 +67,8 @@ window.__probe = run(new URLSearchParams(location.search).get('mode')).catch((e)
 
 const R = await raw3Page(PAGE);
 const S = suite("xr-eye-binding");
-// the eyes are a WebGL backend's (forceWebGL: a headset session is WebGL): the same host check as an ?xr=1 boot
-await xrGLOrNa('xr-eye-binding', () => R.browser.page({}), { check: (n, ok, d) => S.check(n, ok, d), na: S.na, done: S.done }, R.close);
+// the eyes are a WebGL backend's (forceWebGL: a headset session is WebGL), asked for plainly, as renderer.init() does here
+await xrGLOrNa('xr-eye-binding', () => R.browser.page({}), { check: (n, ok, d) => S.check(n, ok, d), na: S.na, done: S.done }, R.close, { ask: 'plain' });
 let code = 1;
 try {
   const { errors } = R;
