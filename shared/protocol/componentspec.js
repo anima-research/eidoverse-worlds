@@ -54,7 +54,7 @@ export const COMPONENTS = {
       daytime: "dim: it follows the day cycle (an older value's day: false meant full)", shadows: "no shadows: it lights through things (a directional light is the world's sun, which always casts: this field is not read on one)" },
     docs: { kind: "point (shines every way), spot (a cone along its -Z) or directional (a sun: parallel light along its -Z everywhere, KHR_lights_punctual's; range, decay and daytime unread; the first by id is the renderer's sun, in place of the sky's, and casts; its intensity is on the sky's scale, noon about 2.6)", color: "its colour, 0xRRGGBB, sRGB", intensity: "how bright it is: candela at decay 2 (KHR_lights_punctual); three.js units under this light's decay otherwise; a directional light's is on the sky's scale. Default by kind: 25.93 for a point or a spot (main's default light's brightness at 5 m), 2.6 for a directional light (the sky's noon sun)", range: "a hard cutoff, metres: nothing beyond it is lit", angle: "a spot's cone half-angle, radians",
       inner: "where a spot's edge starts to soften, radians", decay: "how it falls off with distance, an exponent: 2 = inverse square (physical, glTF), 0 = not at all", important: "first claim on a light slot (more important lights than slots: the nearest cast)", daytime: "dim (it dims by day, follows the day cycle) | full (it burns at noon too)", shadows: "it casts shadows (Godot's shadow_enabled): the owner says which lights cast; each viewer's shadowed-lamps dial caps how many lights (point or spot) cast at once, those whose light reaches the view first" },
-    help: "a light on this thing: {kind: point|spot|directional, color (0xRRGGBB, sRGB), intensity (candela at decay 2), range (m, a hard cutoff), decay (falloff exponent, default 2 = inverse square), important, daytime: dim|full, shadows (bool: it casts shadows)}; a spot shines along the thing's -Z with angle (its cone's half-angle, rad, default π/4) and inner (where the edge starts to soften, rad, default 0); a directional light is a sun: it shines along the thing's -Z axis and lights everything. The first one by id replaces the sky's sun and casts its shadows. Its intensity uses the sky's scale, where the noon sun is about 2.6, and its default is 2.6. Range, decay and daytime are not read. day (true/false) is taken and stored as daytime" },
+    help: "a light on this thing: {kind: point|spot|directional, color (0xRRGGBB, sRGB), intensity (candela at decay 2), range (m, a hard cutoff), decay (falloff exponent, default 2 = inverse square), important, daytime: dim|full, shadows (bool: it casts shadows)}; a spot shines along the thing's -Z with angle (its cone's half-angle, rad, default π/4) and inner (where the edge starts to soften, rad, default 0); a directional light is a sun: it shines along the thing's -Z axis and lights everything. The first one by id replaces the sky's sun and casts its shadows. Its intensity uses the sky's scale, where the noon sun is about 2.6, and its default is 2.6. A sun keeps only its colour and intensity. Other fields sent with it are dropped" },
   mesh:      { on: "thing", fields: { shape: "string", size: "vec3" }, defaults: { shape: "box", size: [1, 1, 1] }, enums: { shape: ["box", "sphere", "cylinder", "plane", "capsule"] },
     ranges: { size: { min: 0.05, max: 200 } },
     absentMeans: { origin: "the centre of its base: it stands on its own origin (every referent centres primitives; ours stands, as a model does)", ignored: "a sphere ignores size[1] and size[2], a cylinder and a capsule size[2], a plane size[1]" },
@@ -593,7 +593,7 @@ export function unitTransform(v) {
 /** Why a spot's cone is refused, or null: its inner angle must be below its cone half-angle (the edge softens from inner out
  *  to the cone; three draws an inner at or past the cone as no softening at all). A light that isn't a spot reads neither. */
 /** The fields each kind of light reads (its docs: a sun has no reach, only a spot a cone). One table for the Light card's rows,
- *  the editor's refusal and the door's (lightKindRefusal). */
+ *  the editor's refusal and the door's resolve (authority/writes.js), which drops what a kind doesn't read, as Godot's Change Type. */
 export const LIGHT_READS = Object.freeze({
   point: Object.freeze(["kind", "color", "intensity", "range", "decay", "shadows", "important", "daytime"]),
   spot: Object.freeze(["kind", "color", "intensity", "range", "decay", "angle", "inner", "shadows", "important", "daytime"]),
@@ -602,15 +602,7 @@ export const LIGHT_READS = Object.freeze({
 /** The kinds that read a light field, in words ("spot", "point or spot"). */
 export const lightReaders = (k) => Object.keys(LIGHT_READS).filter((kind) => LIGHT_READS[kind].includes(k)).join(" or ");
 /** A light of `kind` with every default written in (the registry's `when` rules): the one place a kind's defaults are read. */
-export const lightDefault = (kind = "point") => materialize("light", { kind: LIGHT_READS[kind] ? kind : "point" }).value;
-/** Why a light is refused for holding a field its kind doesn't read, or null (an unknown kind is the enum check's to refuse). */
-export function lightKindRefusal(v) {
-  const kind = v?.kind ?? "point"; if (!LIGHT_READS[kind]) return null;
-  const extra = Object.keys(v).filter((k) => Object.hasOwn(COMPONENTS.light.fields, k) && !LIGHT_READS[kind].includes(k));
-  if (!extra.length) return null;
-  const or = extra.length < 2 ? extra[0] : `${extra.slice(0, -1).join(", ")} or ${extra.at(-1)}`;
-  return `a ${kind} light doesn't use ${or}. ${extra.map((k) => `Only a ${lightReaders(k)} light uses ${k}`).join("; ")}. Leave ${extra.length > 1 ? "them" : "it"} out, or change the kind`;
-}
+export const lightDefault = (kind = "point") => materialize("light", { kind: Object.hasOwn(LIGHT_READS, kind) ? kind : "point" }).value;
 export function spotConeRefusal(v) {
   if (!v || v.kind !== "spot" || typeof v.angle !== "number" || typeof v.inner !== "number" || v.inner < v.angle) return null;
   const deg = (r) => `${+(r * 180 / Math.PI).toFixed(1)}°`;

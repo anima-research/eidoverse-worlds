@@ -101,7 +101,7 @@ function rowOf(card, k, bag, over = {}) {
   return { ...widget, t, k, value, ...(def !== undefined && offersDef !== false && t !== 'check' ? { def } : {}), ...(f?.doc && over.hint === undefined ? { hint: f.doc } : {}), ...over };
 }
 const compLight = (ent) => isBag(ent?.light);
-const lightReads = (kind, k) => !!LIGHT_READS[kind]?.includes(k);
+const lightReads = (kind, k) => Object.hasOwn(LIGHT_READS, kind) && LIGHT_READS[kind].includes(k);
 const compMesh = (ent) => isBag(ent?.mesh) && ent.model == null && MESH_SHAPES.includes(ent.mesh.shape);
 const uprightHint = (ent) => (ent?.q && Math.abs(ent.q[0]) < 1e-12 && Math.abs(ent.q[2]) < 1e-12 ? [0, ent.yaw ?? 0, 0] : null);
 const motionKeys = (ent) => Object.keys(recordComponents(ent)).filter((k) => (k === 'motion' || k.startsWith('motion:')) && ent[k] && typeof ent[k] === 'object' && MOTION_TYPES.includes(ent[k]?.type));
@@ -1184,7 +1184,7 @@ export function editOps(ent, id, edits, live = {}) {
         // a field the kind after this edit reads, though the kind now doesn't show it (angle with kind: spot in one edit), is written
         // from its own row; one it doesn't read is refused, never written silently
         const was = lightOf({ light: c.light })?.kind ?? 'point', after = String(edits?.['light.kind'] ?? was);
-        if (!f && fieldOf('Light', k) && LIGHT_READS[after] && !lightReads(after, k)) { errors.push(`${key}: a ${after} light doesn't use ${k}. Only a ${lightReaders(k)} light does. To change the kind of light, set light.kind in the same edit`); break; }
+        if (!f && fieldOf('Light', k) && Object.hasOwn(LIGHT_READS, after) && !lightReads(after, k)) { errors.push(`${key}: a ${after} light doesn't use ${k}. Only a ${lightReaders(k)} light does. To change the kind of light, set light.kind in the same edit`); break; }
         if (!writeField('Light', k, key, f ?? (isBag(c.light) && fieldOf('Light', k) ? rowOf('Light', k, b) : null), raw, b)) { errors.push(`${key}: no such field`); break; }
         // a new kind takes its own default brightness (a lamp's 25.93 cd would be ten noon suns), unless this edit sets one
         if (k === 'kind' && b.kind !== was && !('light.intensity' in (edits ?? {}))) b.intensity = lightDefault(b.kind).intensity;
@@ -1405,9 +1405,7 @@ export function editOps(ent, id, edits, live = {}) {
   }
   for (const [type, b] of bags) {
     if (b === null) { comps.set(type, null); continue; }
-    if (type === 'light') {   // what the kind written doesn't read is left behind (a spot made a point drops its cone): the door refuses it
-      const reads = LIGHT_READS[b.kind ?? 'point']; if (reads) for (const k of Object.keys(b)) if (Object.hasOwn(SPEC.light.fields, k) && !reads.includes(k)) delete b[k];
-      const why = compRefusal('light', b, ent); if (why) errors.push(`light: ${why}`); else comps.set('light', b); continue; }
+    if (type === 'light') { const why = compRefusal('light', b, ent); if (why) errors.push(`light: ${why}`); else comps.set('light', b); continue; }   // the door's resolve drops what the kind doesn't read
     if (type === 'mesh') { const why = compRefusal('mesh', b, ent); if (why) errors.push(`mesh: ${why}`); else comps.set('mesh', b); continue; }
     if (type === 'zone' || type === 'gi-volume') { comps.set(type, b); continue; }
     const n = type === 'picture' ? normalizePicture(b) : normalizeSound(b);

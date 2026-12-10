@@ -32,6 +32,7 @@ import { custodyAt } from "../../server/custody.ts";
 import { translate, TRANSLATOR } from "../../tools/import-v1/translate-v1.js";
 import { openWorld } from "../harness/filehost.ts";
 import { openLive } from "../harness/labhost.ts";
+import { CHANGE } from "../../shared/protocol/authority/storage.js";   // LK1 writes old light shapes straight into the log, as the v1 translator did
 import { v1FoldBuild, v1FoldFiles } from "../../tools/import-v1/build.ts";
 import { emptyState as v1Empty, foldEntry as v1fold } from "../../tools/import-v1/fold.js";
 import { worldPose } from "../../shared/hierarchy.js";
@@ -616,6 +617,43 @@ if (runs("TN1")) { let now = clock.t + 7200; const w = openLive(root + "neutral/
   const z = request(w3, "ann", "create-world", { title: "reset", from: { world: w.worldId, head: "0".repeat(64) } });   // a reset names its predecessor without a seq
   ok(f.ok && w.state().entities["@world"]?.c.environment?.tonemapMode === "neutral" && k.ok && w2.state().entities["@world"]?.c.environment === undefined && z.ok && w3.state().entities["@world"]?.c.environment?.tonemapMode === "neutral",
     "TN1 founding writes environment {tonemapMode: neutral}, and so does a reset (a fresh empty world); a fork's founding writes none (its copy brings the parent's)", [w.state().entities["@world"]?.c.environment, w2.state().entities["@world"]?.c.environment, w3.state().entities["@world"]?.c.environment, f.refused ?? k.refused ?? z.refused]); }
+
+// ---- LK: a light keeps what its kind reads (componentspec LIGHT_READS) and drops the rest at the door's resolve, as Godot's Change
+// Type; stored values are never judged (cold read 12-10 round 3, B1: the door refused every old sun on a colour merge, a duplicate and
+// an undo after delete). The two old sun shapes are written straight into the log, as the v1 translator and main wrote them.
+if (runs("LK1")) { let now = clock.t + 7300; const dir = root + "kinds/", K = LABKIND; let w = openLive(dir, "kinds", { kindOf: K, now: () => now });
+  const call = (actor, verb, args = {}) => { now += 100; return request(w, actor, verb, args); };
+  call("ann", "create-world", { title: "kinds" });
+  const make = (label) => Object.values(call("ann", "create", { id: "$x", components: { label } }).ids ?? {})[0];
+  const t53 = make("sun-53"), main = make("sun-main"), lamp = make("lamp"), spot = make("spot");
+  const raw = (id, value) => { now += 100; w.append({ kind: "change", actor: "system", cause: w.entries.length - 1, ts: now, op: "set", body: { id, comp: "light", value, salt: "00".repeat(16) } }, CHANGE); };
+  raw(t53, { kind: "directional", color: 0xfff4df, intensity: 3, decay: 2, daytime: "full" });                                         // translate-v1 @51-@53
+  raw(main, { kind: "directional", color: 0xffffff, intensity: 2.6, range: 10, decay: 2, important: false, daytime: "dim" });          // main's defaults
+  w = openLive(dir, "kinds", { kindOf: K, now: () => now });   // read back from the log, as a translated world is
+  const L = (id) => w.state().entities[id]?.c.light, SUN = JSON.stringify(["color", "intensity", "kind"]), sunOnly = (id) => JSON.stringify(Object.keys(L(id) ?? {}).sort()) === SUN;
+  const merged = [t53, main].map((id) => call("ann", "set", { id, component: "light", value: { color: 0xff0000 }, merge: true }));
+  const dups = [t53, main].map((id) => call("ann", "create", { from: id })), dupIds = dups.map((d) => Object.values(d.ids ?? {})[0] ?? d.id);
+  const del = call("ann", "delete", { id: t53 }), undo = call("ann", "undo", {});
+  call("ann", "set", { id: lamp, component: "light", value: { kind: "point", intensity: 20, range: 6 } }); call("ann", "set", { id: spot, component: "light", value: { kind: "spot", angle: 0.6, inner: 0.2 } });
+  const toSun = call("ann", "set", { id: lamp, component: "light", value: { kind: "directional" }, merge: true }), toPoint = call("ann", "set", { id: spot, component: "light", value: { kind: "point" }, merge: true });
+  let proto; try { proto = call("ann", "set", { id: spot, component: "light", value: { kind: "constructor" } }); } catch (e) { proto = { threw: String(e) }; }
+  ok(merged.every((m) => m.ok) && sunOnly(t53) && sunOnly(main) && L(t53).color === 0xff0000 && dups.every((d) => d.ok) && del.ok && undo.ok && !!L(t53)
+      && toSun.ok && JSON.stringify(Object.keys(L(lamp)).sort()) === SUN && toPoint.ok && !("angle" in L(spot)) && !("inner" in L(spot)) && L(spot).range === 10
+      && !proto.ok && !proto.threw && proto.refused?.code === "shape" && /light\.kind must be one of point \| spot \| directional, got "constructor"/.test(proto.refused?.reason ?? ""),
+    "LK1 old suns (translate @53's, main's) take a colour merge (keeping only a sun's fields), a duplicate and an undo after delete; a lamp merged to a sun and a spot to a point drop what the new kind doesn't read; a prototype name as kind is the enum's refusal",
+    { merged: merged.map((m) => m.refused ?? m.ok), t53: L(t53), main: L(main), dups: dups.map((d) => d.refused ?? d.ok), del: del.refused ?? del.ok, undo: undo.refused ?? undo.ok, toSun: toSun.refused ?? L(lamp), toPoint: toPoint.refused ?? L(spot), proto: proto.refused ?? proto, dupIds }); }
+
+if (runs("LK2")) { let now = clock.t + 7350; const dir = root + "cone/", K = LABKIND; let w = openLive(dir, "cone", { kindOf: K, now: () => now });
+  const call = (actor, verb, args = {}) => { now += 100; return request(w, actor, verb, args); };
+  call("ann", "create-world", { title: "cone" });
+  const sp = Object.values(call("ann", "create", { id: "$s", components: { label: "spot" } }).ids ?? {})[0];
+  now += 100; w.append({ kind: "change", actor: "system", cause: w.entries.length - 1, ts: now, op: "set", body: { id: sp, comp: "light", value: { kind: "spot", color: 0xffffff, intensity: 20, range: 10, decay: 2, important: false, daytime: "dim", angle: 0.3, inner: 0.5 }, salt: "00".repeat(16) } }, CHANGE);
+  w = openLive(dir, "cone", { kindOf: K, now: () => now });
+  const tint = call("ann", "set", { id: sp, component: "light", value: { color: 0xff0000 }, merge: true }), wider = call("ann", "set", { id: sp, component: "light", value: { inner: 0.6 }, merge: true });
+  const del = call("ann", "delete", { id: sp }), undo = call("ann", "undo", {});
+  ok(tint.ok && !wider.ok && wider.refused?.code === "bounds" && /must be smaller than its cone half-angle/.test(wider.refused?.reason ?? "") && del.ok && undo.ok,
+    "LK2 a spot stored with its inner past its cone (before the rule) takes a colour merge and an undo after delete; a write that changes its cone is judged and refused with why",
+    { tint: tint.refused ?? tint.ok, wider: wider.refused ?? wider.ok, del: del.refused ?? del.ok, undo: undo.refused ?? undo.ok }); }
 
 // ---- R: a per-op redaction reaches undo (review 11-05 B1: undo read the pre-rename `op` key and wrote the value back) ----
 if (runs("RD1")) { let now = clock.t + 7500; const w = openLive(root + "redact-undo/", "redact-undo", { kindOf: LABKIND, now: () => now, catalogue: LAB_CATALOGUE });

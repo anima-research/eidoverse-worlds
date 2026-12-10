@@ -1,5 +1,5 @@
 import { recordOf, recordComponents } from './protocol/view.js';
-import { materialize, COMPONENTS, spotConeRefusal, lightKindRefusal, lightDefault } from './protocol/componentspec.js';
+import { materialize, COMPONENTS, spotConeRefusal, lightDefault } from './protocol/componentspec.js';
 import { DESCRIPTORS, editorDefault, AXES } from './descriptors.js';
 import { ESSENTIAL_NAMES } from './particle_effects.js';
 import { qNorm, qFromYaw } from './rot.js';
@@ -452,7 +452,9 @@ export function compRefusal(type, data, ent = null) {
     if (data.important !== undefined && typeof data.important !== 'boolean') return 'light important is true or false';
     if (data.daytime !== undefined && !COMPONENTS.light.enums.daytime.includes(data.daytime)) return 'light daytime is dim (follows the day) or full (burns at noon too)';
     if (data.decay !== undefined && !(finite(data.decay) && data.decay >= 0 && data.decay <= 4)) return 'light decay is a falloff exponent 0..4 (2 = inverse square)';
-    return lightKindRefusal(data) ?? spotConeRefusal(materialize('light', data).value);
+    // a spot's cone is judged when the edit changes it, as the door's resolve does (a stored one is carried as it is)
+    const v = materialize('light', data).value, was = isBag(ent?.light) ? ent.light : null;
+    return was && was.kind === v.kind && was.angle === v.angle && was.inner === v.inner ? null : spotConeRefusal(v);
   }
   if (type === 'collider') {
     if (!isBag(data) || (data.shape !== 'mesh' && data.shape !== 'exact' && data.shape !== 'box' && data.shape !== 'sphere')) return 'a collider component is {shape: "mesh"} (its triangles), {shape: "box"} (its bounding box) or {shape: "sphere"} (a ball, for physics); remove it (data: null) to let the size decide';
