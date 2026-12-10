@@ -10,8 +10,8 @@ import { CTX, UP } from "./ctx.js";
 import { refuse, said } from "./refuse.js";
 import { modelOf, boxOfM, geomE } from "./catalogue.js";
 import { CHANGE, clone, createOps, delOp, followUp, lockedC, nonce16, qr3, scratch, setOp, versionSeq } from "./storage.js";
-import { NONE, aabb, ancestors, descendants, hits, localFrom, obbs, qYaw, qinv, qmul, qrot, inRect, surfacesOf, thingAabb, thingGeom, thingObbs, thingSurfaces, worldT, yawQ } from "./math.js";
-import { familyOf, groundReady, hitsIx, near, spatial, spend, supportBelow } from "./spatial.js";
+import { NONE, aabb, ancestors, descendants, hits, localFrom, obbs, qYaw, qinv, qmul, qrot, inRect, surfacesOf, worldT, yawQ } from "./math.js";
+import { familyOf, groundReady, hitsIx, near, spatial, spend, supportBelow, thingAabb, thingGeom, thingObbs, thingSurfaces } from "./spatial.js";
 import { isSocketC } from "./sockets.js";
 import { madeBy, roleOf } from "./rights.js";
 import { inboxPush } from "./bodyconsent.js";
@@ -210,7 +210,7 @@ function buildCreate(ctx, a) {
   if (!place) return made;
   admit(ctx.w, ctx.st, { actor: ctx.actor }, made);
   const placed = buildPlace({ ...ctx, st: scratch(ctx.st, made) }, { ...place, id, __made: true });
-  return [...made.filter((o) => !(o.op === "set" && (o.comp === "transform" || o.comp === "parent"))), ...placed.filter((o) => o.op === "set")];
+  return [...made.filter((o) => !(o.op === "set" && (o.comp === "transform" || o.comp === "parent"))), ...placed.filter((o) => o.op === "set" || o.op === "create" || (o.op === "delete" && o.comp !== undefined && o.comp !== "parent"))];   // a hang may make a body piece and move what it draws there
 }
 
 const serverWritten = (at) => refuse("server-written", `${at} is written by the server (on a copy of a blueprint, a duplicate or a rebase), not by hand`, "create {from: <blueprint hash or a thing's id>} makes a copy that carries it; update {copy, to} moves a copy to a newer record");

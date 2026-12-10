@@ -905,13 +905,15 @@ if (runs("HG1", "HG2", "HG3", "HG4")) { const hw = callAt("hinge");
   hw("ann", "create", { id: "frame", model: "swing-frame", components: { transform: { pos: [0, 0, 0], q: [0, 0, 0, 1], scale: [1, 1, 1] } } });
   const r = hw("ann", "create", { id: "seat", model: "swing-seat", place: { hang: "frame", height: 0.45 } });
   const W = () => openWorld(root, "hinge").state();
-  const piv = W().entities.seat?.c.pivot?.pos;
+  // since the object root (shared/protocol/pieces.js originPlan), a hang moves the seat's origin to the hinge, and its model to a body piece
   const st = W(); const sp = st.entities.seat.c.transform; const fp = st.entities.frame.c.transform;
-  const pivWorldY = piv ? fp.pos[1] + sp.pos[1] + piv[1] * sp.scale[1] : null;
-  ok(r.ok && piv && Math.abs(pivWorldY - 2.1) < 1e-3, "HG1 hanging writes the seat's pivot at the beam's UNDERSIDE (y 2.1), not the frame's top (2.2)", { piv, pivWorldY, notes: r.notes });
+  const body = Object.keys(st.entities).find((k) => st.entities[k].c.parent?.to === "seat" && st.entities[k].c.parent.piece === true);
+  const piv = [0, 0, 0], originWorldY = fp.pos[1] + sp.pos[1];
+  ok(r.ok && !st.entities.seat.c.pivot && !st.entities.seat.c.model && body && st.entities[body].c.model === "swing-seat" && Math.abs(originWorldY - 2.1) < 1e-3,
+    "HG1 hanging puts the seat's origin at the beam's UNDERSIDE (y 2.1), not the frame's top (2.2), its model a piece below; no pivot", { originWorldY, body, notes: r.notes });
   hw("ann", "set", { id: "seat", component: "motion", value: { type: "pendulum", axis: [1, 0, 0], amp: 0.3, period: 3, t0: 0 } });
   const ins = hw("ann", "inspect", { id: "seat" });
-  ok(JSON.stringify(ins.derived?.pivot) === JSON.stringify(piv), "HG2 inspect reports that same hinge as the pendulum's pivot", ins.derived);
+  ok(JSON.stringify(ins.derived?.pivot) === JSON.stringify(piv), "HG2 inspect reports that same hinge (its origin) as the pendulum's pivot", ins.derived);
   const base = { pos: [0, 0.45, 0], yaw: 0, pivot: piv };
   const mid = evalWholeMotion(base, { type: "pendulum", axis: [1, 0, 0], amp: 0.3, period: 3, t0: 0 }, 1000);
   const fixed = mid.ok && mid.pos.map((v, i) => v + qApply(mid.quat, piv)[i]);

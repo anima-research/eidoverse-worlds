@@ -81,32 +81,6 @@ const descendants = (st, id) => Object.keys(st.entities).filter((k) => {
 });
 const ancestors = (st, id) => { const out = []; let p = st.entities[id]?.c.parent?.to, n = 0; while (p && n++ < 32) { out.push(p); p = st.entities[p]?.c.parent?.to; } return out; };
 
-// R2: a thing's shape is its own and its pieces' (parent.piece). Only readers of a named thing's shape use these (measure,
-// a place target, a grab's reach); the spatial index files each piece under its own id, as before.
-const piecesOf = (st, id, n = 0) => (n > 32 ? [] : Object.keys(st.entities).filter((k) => k !== id && st.entities[k].c.parent?.to === id && st.entities[k].c.parent.piece === true)
-  .flatMap((k) => [k, ...piecesOf(st, k, n + 1)]));
-function thingAabb(st, id) {
-  const bs = [id, ...piecesOf(st, id)].map((k) => aabb(st, k)).filter(Boolean); if (!bs.length) return null;
-  return { min: [0, 1, 2].map((i) => Math.min(...bs.map((b) => b.min[i]))), max: [0, 1, 2].map((i) => Math.max(...bs.map((b) => b.max[i]))) };
-}
-/** A thing with pieces as place reads a model ({box, size} in its own frame, before scale); null for one without. */
-function thingGeom(st, id) {
-  const ps = piecesOf(st, id); if (!ps.length) return null;
-  const rt = worldT(st, id), cs = [];
-  for (const k of [id, ...ps]) { const m = geomE(st.entities[k]); if (!m) continue; const [lo, hi] = boxOfM(m); const t = worldT(st, k);
-    for (const x of [lo[0], hi[0]]) for (const y of [lo[1], hi[1]]) for (const z of [lo[2], hi[2]]) {
-      const w = qrot(t.q, [x * t.scale[0], y * t.scale[1], z * t.scale[2]]).map((v, i) => v + t.pos[i] - rt.pos[i]);
-      cs.push(qrot(qinv(rt.q), w).map((v, i) => v / (rt.scale[i] || 1))); } }
-  if (!cs.length) return null;
-  const lo = [0, 1, 2].map((i) => Math.min(...cs.map((c) => c[i]))), hi = [0, 1, 2].map((i) => Math.max(...cs.map((c) => c[i])));
-  return { box: [lo, hi], size: hi.map((v, i) => v - lo[i]) };
-}
-const thingObbs = (st, id) => [id, ...piecesOf(st, id)].flatMap((k) => obbs(st, k));
-function thingSurfaces(st, id) {
-  const ps = piecesOf(st, id); if (!ps.length) return surfacesOf(st, id);
-  return [id, ...ps].flatMap((k) => surfacesOf(st, k)).sort((p, q) => p.y - q.y).map((x, i) => ({ ...x, level: i }));
-}
-
 const UPRIGHT = Math.cos(10 * Math.PI / 180);
 function surfacesOf(st, id) {
   const e = st.entities[id]; const m = geomE(e); const b = aabb(st, id); if (!m || !b) return [];
@@ -158,4 +132,4 @@ function rectMeets(s, min, max) {
   for (const ax of [u, v, [1, 0], [0, 1]]) if (Math.abs(d2(bc, ax)) >= hx * Math.abs(d2(u, ax)) + hz * Math.abs(d2(v, ax)) + bh[0] * Math.abs(ax[0]) + bh[1] * Math.abs(ax[1])) return false;
   return true;
 }
-export { NONE, UPRIGHT, aabb, piecesOf, thingAabb, thingGeom, thingObbs, thingSurfaces, inRect, rectMeets, ancestors, boxToObb, crs, descendants, dot, hits, isI, localFrom, obbs, overlap, qYaw, qinv, qmul, qrot, satCost, satDepth, solids, surfacesOf, worldT, yawQ };
+export { NONE, UPRIGHT, aabb, inRect, rectMeets, ancestors, boxToObb, crs, descendants, dot, hits, isI, localFrom, obbs, overlap, qYaw, qinv, qmul, qrot, satCost, satDepth, solids, surfacesOf, worldT, yawQ };

@@ -24,18 +24,16 @@ export function clickPick(hit, selected, thingOfHit) {
 export const thingIn = (st, id) => thingOf((k) => { const e = st?.entities?.[k]; return e ? e.c.parent ?? null : undefined; }, id);
 /** thingOf on a view's entities ({id: {parent?}}): the client's and agents' records. */
 export const thingInView = (ents, id) => thingOf((k) => { const e = ents?.[k]; return e ? e.parent ?? null : undefined; }, id);
-/** Is `id` a piece of a thing that exists (fold state)? */
-export const isPieceIn = (st, id) => thingIn(st, id) !== id;
 
 const qrot = ([x, y, z, w], [vx, vy, vz]) => { const tx = 2 * (y * vz - z * vy), ty = 2 * (z * vx - x * vz), tz = 2 * (x * vy - y * vx);
   return [vx + w * tx + (y * tz - z * ty), vy + w * ty + (z * tx - x * tz), vz + w * tz + (x * ty - y * tx)]; };
-const r6 = (v) => Math.round(v * 1e6) / 1e6;
+const r6 = (v) => Math.round(v * 1e6) / 1e6, r3 = (v) => Math.round(v * 1e3) / 1e3;
 const toBody = (k) => BODY_COMPONENTS.includes(k) || k.startsWith("motion:");
 /** "Set origin here": the writes that move a thing's origin to `p` (its own frame, before scale) and leave everything
  *  where it is in the world, as Godot's or Resonite's "insert parent" does. The thing keeps its id, behaviour, motion and
  *  whole transform; what it draws (BODY_COMPONENTS) moves to a new body piece the first time; every child shifts by −p.
  *  `rec` is the thing's fold record ({transform, parent?, model?, …components}); `kids` its children as [[id, record]].
- *  Returns {body: components | null, drop: [names], transform, kids: [[id, transform]]}, or {refused: why} for what this
+ *  Returns {body: components | null, bodyTransform, drop: [names], transform, kids: [[id, transform]]}, or {refused: why} for what this
  *  can't carry yet: then the caller keeps the old pivot. */
 export function originPlan(rec, kids, p) {
   const c = rec ?? {}, why = [];
@@ -48,9 +46,12 @@ export function originPlan(rec, kids, p) {
   if (why.length) return { refused: why.join("; ") };
   const t = c.transform ?? {}, pos = t.pos ?? [0, 0, 0], q = t.q ?? [0, 0, 0, 1], s = t.scale ?? [1, 1, 1];
   const moved = Object.keys(c).filter(toBody), body = moved.length ? Object.fromEntries(moved.map((k) => [k, c[k]])) : null;
-  const off = qrot(q, [0, 1, 2].map((i) => p[i] * s[i]));
-  const shift = (tr) => ({ ...tr, pos: [0, 1, 2].map((i) => r6((tr?.pos?.[i] ?? 0) - p[i])) });
+  // the authority keeps a position to the millimetre: round the new origin first, then shift by what it really moved, so
+  // what it draws doesn't creep a millimetre per gesture (exact for an unturned, unscaled thing; under 0.5 mm otherwise)
+  const off = qrot(q, [0, 1, 2].map((i) => p[i] * s[i])), at = pos.map((v, i) => r3(v + off[i]));
+  const d = qrot([-q[0], -q[1], -q[2], q[3]], at.map((v, i) => v - pos[i])).map((v, i) => v / (s[i] || 1));
+  const shift = (tr) => ({ ...tr, pos: [0, 1, 2].map((i) => r6((tr?.pos?.[i] ?? 0) - d[i])) });
   return { body, drop: [...moved, ...(c.pivot !== undefined ? ["pivot"] : [])],
-    bodyTransform: { pos: p.map((v) => r6(-v)), q: [0, 0, 0, 1], scale: [1, 1, 1] },
-    transform: { pos: pos.map((v, i) => r6(v + off[i])), q, scale: s }, kids: kids.map(([id, k]) => [id, shift(k?.transform)]) };
+    bodyTransform: { pos: d.map((v) => r6(-v)), q: [0, 0, 0, 1], scale: [1, 1, 1] },
+    transform: { pos: at, q, scale: s }, kids: kids.map(([id, k]) => [id, shift(k?.transform)]) };
 }

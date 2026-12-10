@@ -53,6 +53,7 @@ export const entities = new Map();
 export const entityMeta = new Map();
 export const comps = new Map();   // the suite's driver: what bagOf answers
 export const bagOf = (id) => comps.get(id) ?? null;
+export const thingOfId = (id) => id;   // world.js: no pieces in this cone
 export function* bags() { yield* comps; }
 export const metaOf = (id) => entityMeta.get(id) ?? null;
 export const editHolds = new Map();

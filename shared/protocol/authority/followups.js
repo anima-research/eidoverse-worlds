@@ -11,7 +11,7 @@ import { geomOf, boxOfM, geomE, meshShape } from "./catalogue.js";
 import { delOp, followUp, cascadeOf, isE, lockedC, opsQuiet, qr3, scratch, setOp } from "./storage.js";
 import { tileSaid } from "../../terrainshape.js";
 import { aabb, ancestors, descendants, localFrom, qYaw, satCost, satDepth, worldT } from "./math.js";
-import { familyOf, groundOf, groundReady, near, spatial, spend, supportBelow, supportUnder } from "./spatial.js";
+import { familyOf, groundOf, groundReady, near, piecesOf, spatial, spend, supportBelow, supportUnder } from "./spatial.js";
 import { backward, entryBy } from "./rights.js";
 import { admit } from "./gate.js";
 import { thingIn } from "../pieces.js";
@@ -228,7 +228,7 @@ function pieceWarnings(st, id) {
   const out = [];
   if (c.parent?.piece === true) { const comps = PIECE_SHADOWED.filter((k) => c[k] !== undefined).concat(c.physics?.kind === "dynamic" ? ["physics"] : []);
     if (comps.length) out.push({ id, kind: "piece-acts", thing: thingIn(st, id), comps }); }
-  if (c.physics?.kind === "dynamic" && Object.values(st.entities).some((e) => e.c.parent?.to === id && e.c.parent.piece === true)) out.push({ id, kind: "dynamic-pieces" });
+  if (c.physics?.kind === "dynamic" && piecesOf(st, id).length) out.push({ id, kind: "dynamic-pieces" });
   return out;
 }
 function warnings(st, ids, strict = false) {

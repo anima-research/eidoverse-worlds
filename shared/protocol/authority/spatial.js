@@ -1,8 +1,8 @@
 import { offChain, solidOff } from "../simlayer.js";
 import { CTX } from "./ctx.js";
 import { refuse } from "./refuse.js";
-import { NO_CATALOGUE, geomE } from "./catalogue.js";
-import { aabb, boxToObb, inRect, obbs, overlap, rectMeets, satCost, satDepth, surfacesOf } from "./math.js";
+import { NO_CATALOGUE, boxOfM, geomE } from "./catalogue.js";
+import { aabb, boxToObb, inRect, obbs, overlap, qinv, qrot, rectMeets, satCost, satDepth, surfacesOf, worldT } from "./math.js";
 import { VOLATILE } from "./storage.js";
 import { terrainParams, makeHeightField } from "../../terrainmath.js";
 import { groundArgs, shapeParams, shapeReady, waterParams, worldWater } from "../../terrainshape.js";
@@ -92,6 +92,32 @@ function kidsOfIx(ix, ents) {
   return (ix.kids = kids);
 }
 const kidsMap = (st) => kidsOfIx(spatial(st), st.entities);
+// R2: a thing's shape is its own and its pieces' (parent.piece). Only readers of a named thing's shape use these (measure,
+// a place target, a grab's reach); the index files each piece under its own id, as before. Children from the index's map.
+const piecesOf = (st, id, n = 0) => (n > 32 ? [] : (kidsMap(st).get(id) ?? []).filter((k) => k !== id && st.entities[k]?.c.parent?.piece === true)
+  .flatMap((k) => [k, ...piecesOf(st, k, n + 1)]));
+function thingAabb(st, id) {
+  const bs = [id, ...piecesOf(st, id)].map((k) => aabb(st, k)).filter(Boolean); if (!bs.length) return null;
+  return { min: [0, 1, 2].map((i) => Math.min(...bs.map((b) => b.min[i]))), max: [0, 1, 2].map((i) => Math.max(...bs.map((b) => b.max[i]))) };
+}
+/** A thing with pieces as place reads a model ({box, size} in its own frame, before scale); null for one without. */
+function thingGeom(st, id) {
+  const ps = piecesOf(st, id); if (!ps.length) return null;
+  const rt = worldT(st, id), cs = [];
+  for (const k of [id, ...ps]) { const m = geomE(st.entities[k]); if (!m) continue; const [lo, hi] = boxOfM(m); const t = worldT(st, k);
+    for (const x of [lo[0], hi[0]]) for (const y of [lo[1], hi[1]]) for (const z of [lo[2], hi[2]]) {
+      const w = qrot(t.q, [x * t.scale[0], y * t.scale[1], z * t.scale[2]]).map((v, i) => v + t.pos[i] - rt.pos[i]);
+      cs.push(qrot(qinv(rt.q), w).map((v, i) => v / (rt.scale[i] || 1))); } }
+  if (!cs.length) return null;
+  const lo = [0, 1, 2].map((i) => Math.min(...cs.map((c) => c[i]))), hi = [0, 1, 2].map((i) => Math.max(...cs.map((c) => c[i])));
+  return { box: [lo, hi], size: hi.map((v, i) => v - lo[i]) };
+}
+const thingObbs = (st, id) => [id, ...piecesOf(st, id)].flatMap((k) => obbs(st, k));
+function thingSurfaces(st, id) {
+  const ps = piecesOf(st, id); if (!ps.length) return surfacesOf(st, id);
+  return [id, ...ps].flatMap((k) => surfacesOf(st, k)).sort((p, q) => p.y - q.y).map((x, i) => ({ ...x, level: i }));
+}
+
 /** For tests: does the index this state's queries use (built or derived) file exactly what a fresh build files? A list
  *  of differences, empty when it does. */
 export function indexAudit(w) {
@@ -182,4 +208,4 @@ function supportUnder(st, b, ignore) {
   return best;
 }
 
-export { GEO, LASTIX, SPATIAL, buildIx, groundOf, groundReady, terrainAt, cellKey, cellOf, cellsOf, clockMs, deriveIx, familyOf, fileIx, geoOf, hitsIx, hullOnly, kidsMap, kidsOfIx, near, spatial, spend, supportBelow, supportUnder };
+export { GEO, LASTIX, SPATIAL, buildIx, groundOf, groundReady, terrainAt, cellKey, cellOf, cellsOf, clockMs, deriveIx, familyOf, fileIx, geoOf, hitsIx, hullOnly, kidsMap, kidsOfIx, near, piecesOf, spatial, spend, supportBelow, supportUnder, thingAabb, thingGeom, thingObbs, thingSurfaces };
