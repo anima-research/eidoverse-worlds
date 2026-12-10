@@ -137,7 +137,7 @@ console.log('\n8. a picture takes the viewer\'s anisotropy, a library file and a
   try { await pics.imageTexture('store/images/0123456789abcdef.png', true); link = await pics.imageTexture('https://example.com/a.png', true); } catch (e: any) { err = String(e); }
   Object.assign(g, { loadImageTexture: saved.door, Deno: saved.Deno, Image: saved.Image, createImageBitmap: saved.bitmap });
   (document as any).createElement = saved.make; stub.THREE.CanvasTexture = saved.CT;
-  localStorage.removeItem('ew-anisotropy');
+  localStorage.removeItem('ew-anisotropy'); (await import('../../client/lib/render/anisotropy.js')).__resetForTest();
   check('P1 a library picture asks the image door for up to 16, and a link\'s texture is set to the booted 8 before its upload',
     !err && asked.length === 1 && asked[0]?.anisotropy === 16 && link?.anisotropy === 8, { err, asked, link: link?.anisotropy });
 }

@@ -171,7 +171,7 @@ export const SUITES: [string, string, number][] = [ // name, file, tail lines to
   ["xr-ring-repaint", "client/xr-ring-repaint-test.mjs", 1], // the VR ring on a change of the mic glyph: only the live-glyph slots are redrawn, a wheel without one rebuilds nothing, a closed ring nothing; svgimage.js keeps a loaded glyph, and tells the console of one that fails to load; the VR mic icon does not draw a glyph that loads after a later paint (gold over a closed mic)
   ["xr-session-lifecycle", "client/xr-session-lifecycle-test.mjs", 1], // the XR session clock's lifecycle, executed (#197 Blocker 2); a frame waiting on an ended session is handed to the window clock, once
   ["xrpanels", "client/xrpanels-test.ts", 1], // the VR seam of the schema factory: panels as headset quads
-  ["xrpanels-contract", "client/xrpanels-contract-test.ts", 1], // registerXRPanel validates a mod's def and registers an id once; the laser picks only a shown quad
+  ["xrpanels-contract", "client/xrpanels-contract-test.ts", 1], // registerXRPanel validates a mod's def and registers an id once; the laser picks only a shown quad; a panel's texture takes its 4 under the viewer's anisotropy dial (XA)
   ["xrpass", "client/xrpass-test.mjs", 1], // stereo cameras get their own chain map (xrpass.js), once, even when three's rebuild re-enters
   ["xrpixelratio", "client/xrpixelratio-test.mjs", 1], // while presenting, setPixelRatio is deferred and applied at exit (xrpixelratio.js, #32)
   ["xrpointer", "client/xrpointer-test.mjs", 1], // the VR pointer's policy (xrpointer.js): visibility setting, the ray's low-pass, target stickiness

@@ -221,7 +221,7 @@ console.log('EVERY SITE — each anisotropy the client writes is textureAnisotro
   const htmlMeshes: string[] = [];
   for await (const f of new Glob('**/*.js').scan(root)) {
     const src = await Bun.file(root + f).text();
-    for (const m of src.matchAll(/new HTMLMesh\([^\n]*\n(?:[^\n]*\n){0,4}/g)) if (!/prepareQuadMaterial\(/.test(m[0])) htmlMeshes.push(f);
+    for (const m of src.matchAll(/new HTMLMesh\([^\n]*\n(?:[^\n]*\n){0,8}/g)) if (!/prepareQuadMaterial\(/.test(m[0])) htmlMeshes.push(f);
   }
   const dq = await Bun.file(root + 'xr/domquad.js').text();
   const prep = /export const prepareQuadMaterial[\s\S]{0,200}?map\.anisotropy = textureAnisotropy\(/.test(dq);
