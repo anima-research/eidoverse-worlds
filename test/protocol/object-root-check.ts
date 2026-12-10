@@ -9,7 +9,9 @@ import { scratchWorld } from "../harness/scratchworld.ts";
 import { thingIn, clickPick } from "../../shared/protocol/pieces.js";
 
 const { check, done } = suite("object-root");
-const W = scratchWorld("objroot", { requires: ["eidoverse:pieces@1"] });   // a world founded with pieces (features.js PIECES)
+const W = scratchWorld("objroot");   // founded naming no requires: a new world has pieces (features.js NEW_WORLD_FEATURES, R 12-10)
+check("a world founded naming no features declares pieces in its genesis (R 12-10: pieces on from the start in new worlds)",
+  JSON.stringify(W.world().entries[0]?.body?.requires) === JSON.stringify(["eidoverse:pieces@1"]), JSON.stringify(W.world().entries[0]?.body));
 const LEAF = { shape: "box", size: [1, 2, 0.1] };
 const mk = (id: string, components: any) => { const r = W.call("create", { id, components }); if (!r.ok) throw new Error(`create ${id}: ${JSON.stringify(r.refused)}`); return r; };
 const T = (pos: number[]) => ({ pos, q: [0, 0, 0, 1], scale: [1, 1, 1] });
@@ -297,7 +299,7 @@ check("a rollback leaves the origin change whole, says why, and rolls back the r
   JSON.stringify([rb.refused, rb.notes, c("gate3")?.description]));
 
 console.log("\na world founded without pieces (features.js PIECES) works as it always has");
-const W0 = scratchWorld("objroot-plain");
+const W0 = scratchWorld("objroot-plain", { requires: [] });   // requires: [] founds without the engine's defaults
 const st0 = () => W0.state(), c0 = (id: string) => st0().entities[id]?.c;
 const mk0 = (id: string, components: any) => { const r = W0.call("create", { id, components }); if (!r.ok) throw new Error(`create ${id}: ${JSON.stringify(r.refused)}`); return r; };
 mk0("beam", { transform: T([0, 2.5, 0]), mesh: { shape: "box", size: [2, 0.2, 0.2] } });

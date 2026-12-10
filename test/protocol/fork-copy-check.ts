@@ -27,7 +27,8 @@
 //   FC12 a forker who stops being an owner of the source while the copy runs gets no fork, and none is left behind
 //   FC13 a person's refused fork-copy requests count toward their act rate like any other refused request: only the
 //       server's accepted copy and the changes it caused are left out of it
-//   FC15 a world founded with pieces (features.js PIECES) forks into one that declares them too, with its pieces
+//   FC15 a world founded with pieces (features.js PIECES) forks into one that declares them too, with its pieces; FC15b one
+//        founded without them forks into one without them (a copy, not a new world's defaults)
 //   FC14 a world of multi-byte text (CJK, 3 bytes a character in UTF-8) forks: the copy's acts are sized in bytes, so none
 //       passes the 1 MiB a log line holds
 // @ts-nocheck
@@ -308,6 +309,10 @@ async function untilCopying(to) { for (let i = 0; i < 100000; i++) { const n = c
   const { r, copy } = await fork("fc15", w);
   ok(!refused.length && r.ok && JSON.stringify(copy?.entries[0]?.body?.requires) === JSON.stringify([PIECES]) && copy?.state().entities.leaf?.c.parent?.piece === true,
     "FC15 a world founded with pieces forks into one that declares them too, its pieces still pieces", { refused, r, requires: copy?.entries[0]?.body?.requires }); }
+{ const { w, refused } = world("fc15b", false, []);
+  const { r, copy } = await fork("fc15b", w);
+  ok(!refused.length && r.ok && w.entries[0]?.body?.requires === undefined && copy?.entries[0]?.body?.requires === undefined,
+    "FC15b a world founded without pieces forks into one without them too: a copy declares what its source declared, not a new world's defaults", { refused, r, requires: copy?.entries[0]?.body?.requires }); }
 
 fs.rmSync(root, { recursive: true, force: true });
 

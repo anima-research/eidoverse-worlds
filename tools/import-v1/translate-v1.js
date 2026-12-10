@@ -1,5 +1,5 @@
 import { emptyState as v1Empty, foldEntry } from "./fold.js";
-import { featureOfOp } from "../../shared/protocol/features.js";
+import { featureOfOp, NEW_WORLD_FEATURES } from "../../shared/protocol/features.js";
 import { emptyState as v4Empty, applyInPlace, opsOf, worldIdOf, DIALECT, VERSION } from "../../shared/protocol/fold.js";
 import { unNegZero } from "../../shared/protocol/round.js";
 import { encRaw as enc, encNameRaw as encName, dec, partSlot } from "../../shared/protocol/names.js";
@@ -89,16 +89,16 @@ function newReactions(rx) {
   return out;
 }
 
-export const TRANSLATOR = "eidoverse/translate-v1@51";
+export const TRANSLATOR = "eidoverse/translate-v1@52";
 /** The version number in a translator name ("eidoverse/translate-v1@20" → 20), or NaN. Compare numbers, never a regex
  *  of version digits: `@(1[4-9])` quietly stopped matching at @20 and broke four suites (10-22). */
 export const translatorVersion = (name) => { const m = /@(\d+)$/.exec(String(name ?? "")); return m ? Number(m[1]) : NaN; };
-export const TRANSLATOR_SIM = "eidoverse/translate-v1@51";
+export const TRANSLATOR_SIM = "eidoverse/translate-v1@52";
 export const LAB_DOOR_KEY = "ed25519:rRoIPhqlc8rDxC1GZlfHOe1IBJYWQ8MDNg9QuZzMsic";
 const b64url = (bytes) => { let s = ""; for (const x of bytes) s += String.fromCharCode(x); return btoa(s).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, ""); };
 export function translatedGenesis(oldEntries, { key = LAB_DOOR_KEY, operator = key, nonce, provenance } = {}) {
   if (!nonce) { const h = sha256(oldEntries.map((e) => JSON.stringify(e)).join("\n")); nonce = b64url(Uint8Array.from(h.slice(0, 32).match(/../g), (x) => parseInt(x, 16))); }
-  return { dialect: DIALECT, v: VERSION, nonce, owners: [[], [operator]], sequencer: key, ...(provenance ? { provenance } : {}) };
+  return { dialect: DIALECT, v: VERSION, nonce, owners: [[], [operator]], sequencer: key, requires: [...NEW_WORLD_FEATURES], ...(provenance ? { provenance } : {}) };   // a translated world is a new world (R 12-10)
 }
 export { enc, encName, dec };
 const yawQ = (y) => [0, Math.sin(y / 2), 0, Math.cos(y / 2)];

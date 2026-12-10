@@ -48,7 +48,7 @@ const MUTANTS: [string, string, string | [string, string, string?][], string, st
   ["a turn keeps the hinge", "shared/motioneval.js", "const shift = qApply(q0, [pv[0] - rp[0], pv[1] - rp[1], pv[2] - rp[2]]);\n  return { pos: base.pos.map((v, i) => v + shift[i]), q: qMul(q0, q) };", "return { pos: [...base.pos], q: qMul(q0, q) };", ["O6"]],
   ["the tween eases from where it was", "shared/motioneval.js", "return tw.from + (tw.to - tw.from) * u * u * (3 - 2 * u);", "return tw.to;", ["O6"]],
   ["Add Openable brings its open action", "shared/editschema.js", "...(rx.open ? [] : [OP.set(id, 'reactions', { ...rx, open: { kind: 'toggle', unless: 'locked' } })])], errors: [] };", "], errors: [] };", ["O7"]],
-  ["the hinge button", "shared/editschema.js", "const at = [round(k === 'hingeL' ? box[0][0] : box[1][0], 4)", "const at = [round(0 && k === 'hingeL' ? box[0][0] : box[1][0], 4)", ["O7"]],
+  ["the hinge button", "shared/editschema.js", "if (o.request) ops.push(o.request); else comps.set('pivot', { pos: at });", "comps.set('pivot', { pos: at });", ["O7"]],
   ["a handler's effect is checked at write", "shared/protocol/authority/checks.js", "handlerCheck(at, act, h); effectCheck(s, id, act, h); } }", "handlerCheck(at, act, h); } }", ["R2", "R3", "R4"]],
   ["…the value it would write", "shared/protocol/authority/checks.js", "else would(comp, field === undefined ? h.value : { ...c[comp], [field]: h.value });", "", ["R2"]],
   ["…a field needs its component", "shared/protocol/authority/checks.js", "if (field !== undefined && !isObj(c[comp])) refuse(\"no-target\"", "if (false) refuse(\"no-target\"", ["R3"]],
@@ -169,7 +169,7 @@ await C("O6", "every client's pose: a quarter turn about a hinge keeps the hinge
   const ease = F(tw, 0) === 0 && F(tw, 500) === 0.5 && F(tw, 1000) === 1 && F(tw, 250) < 0.25 && F({ from: 0.5, to: 0, t0: 0, dur: 500 }, 250) === 0.25;
   return [hingeStill && turned && slid && ease, { hingeStill, turned, slid, sl, ease }];
 });
-await C("O7", "the editor: Add Component offers Openable; it writes the openable and its open action (the authority takes them, a visitor opens it); the card has its fields; a hinge button puts the pivot on an edge; removing it takes its action along", () => {
+await C("O7", "the editor: Add Component offers Openable; it writes the openable and its open action (the authority takes them, a visitor opens it); the card has its fields; a hinge button moves its origin to an edge (pieces.js originPlan); removing it takes its action along", () => {
   const ent = { model: "door", pos: [0, 0, 0] }; const sc = ES.inspectSchema(ent, "gate", {});
   const offered = (sc.sections?.add ?? []).some((a: any) => a.name === "Openable" && !a.blocked);
   const add = ES.addOps(ent, "gate", "Openable");
@@ -180,7 +180,8 @@ await C("O7", "the editor: Add Component offers Openable; it writes the openable
   const box = [[-0.45, 0, -0.03], [0.45, 2.1, 0.03]];
   const card = ES.inspectSchema(rec, "gate", { box }); const g = card.groups.find((x: any) => x.group === "openable");
   const keys = (g?.fields ?? []).map((f: any) => f.k);
-  const hinge = ES.editOps(rec, "gate", { "openable.hingeL": 1 }, { box }); const pv = hinge.ops.find((o: any) => o.args.component === "pivot")?.args.value.pos;
+  const hinge = ES.editOps(rec, "gate", { "openable.hingeL": 1 }, { box }); const reqs = hinge.ops.flatMap((o: any) => (o.verb === "batch" ? o.args.requests : [o]));
+  const pv = reqs.find((o: any) => o.verb === "set" && o.args.id === "gate" && o.args.component === "transform")?.args.value.pos;
   const hs = W.sendAll(hinge.ops);
   const rm = ES.editOps(rec, "gate", { "remove.openable": 1 }); const rs = W.sendAll(rm.ops);
   const after = W.state().entities.gate.c;

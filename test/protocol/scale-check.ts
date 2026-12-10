@@ -164,6 +164,8 @@ const AT_BASE = !fs.existsSync(path.join(TREE, "shared/protocol/authority.js"));
 // the base rung's name in the tree under test (R 10-21: member; the base commit says visitor): G3 speaks each tree's own word
 const BASE_RUNG = AT_BASE ? "visitor" : "member";
 const BASE_VERB: Record<string, string> = { "create-world": "new", lint: "check" };
+// its worlds are founded without the engine's default features (requires: []), as the base founds them, so G3 compares like with like
+const PLAIN = AT_BASE ? {} : { requires: [] };
 // …and its batch ops were {tool, args}
 const baseArgs = (verb: string, args: any) => (verb === "batch" && Array.isArray(args?.requests) ? { ...args, ops: args.requests.map((o: any) => (o && "verb" in o ? (({ verb: v, ...r }) => ({ tool: BASE_VERB[v] ?? v, ...r }))(o) : o)) } : args);
 function session(o: any = {}) {
@@ -187,7 +189,7 @@ const r1 = (x: number) => Math.round(x * 10) / 10;
 
 // owner olive, builder bob, visitor vic; bounds wide enough for 2 000 things 2 m apart
 function cast(s: any) {
-  s.call("olive", "create-world", { title: s.name });
+  s.call("olive", "create-world", { title: s.name, ...PLAIN });
   s.call("olive", "set", { id: "@world", component: "bounds", value: { min: [-500, 0, -500], max: [500, 50, 500] } });
   for (const [who, role] of [["bob", "builder"], ["vic", "member"]]) s.call("olive", "set", { id: "@world", component: `roles:${who}`, value: { role } });
 }
@@ -413,7 +415,7 @@ const cases: Case[] = [
     good: (o) => o.def === 256 && !o.ceil && o.unset === null && o.old === "ok" && o.oldKept === 12000 && o.big === "ok" && o.kb === 100000 && o.low === "bounds" && o.frac !== "ok" && o.builder === "rights" && o.kept === 100000 && JSON.stringify(o.stored) === '["entities","shaderKB"]' && o.doc && o.min === 1 },
   { id: "C3b", what: "the guest refusal names the component and key the world reads (@world.capacity.guestEntities) and says it is all account-less people's entities together, so an owner can follow it (review 10-14 C6/M9)", run(s) {
       const sess = session({ kindOf: (id: string) => (id.startsWith("g") ? "anon" : "human") }); s = sess;
-      s.call("olive", "create-world", { title: "guests2" });
+      s.call("olive", "create-world", { title: "guests2", ...PLAIN });
       s.call("olive", "set", { id: "@world", component: "default-role", value: { role: "builder", guests: "builder" } });
       // nothing written: the guests meet the default (capacity.guestEntities), and the refusal names the key the world reads
       const made = []; for (let i = 0; i < CAPACITY.guestEntities; i++) made.push(code(s.call("g1", "create", { id: `g1-${i}`, model: "crate", components: { transform: T0([i % 50, 0, Math.floor(i / 50) * 2]) } }, 2000)));
@@ -422,7 +424,7 @@ const cases: Case[] = [
     good: (o) => o.def === 500 && JSON.stringify(o.made) === '["ok"]' && o.code === "full" && new RegExp(`have ${CAPACITY.guestEntities} entities standing here, and this world lets them have ${CAPACITY.guestEntities} \\(@world\\.capacity\\.guestEntities\\), all of them together`).test(o.text) && /value: \{guestEntities: <n>\}/.test(o.text) && !/capacity@/.test(o.text) },
   { id: "C3", what: "guests together have at most capacity.guestEntities entities standing, sockets included (a fresh guest identity per connection gets no fresh share); an account still builds; a guest's delete frees room", run(s) {
       const sess = session({ kindOf: (id: string) => (id.startsWith("g") ? "anon" : "human") }); s = sess;
-      s.call("olive", "create-world", { title: "guests" });
+      s.call("olive", "create-world", { title: "guests", ...PLAIN });
       s.call("olive", "set", { id: "@world", component: "default-role", value: { role: "builder", guests: "builder" } });
       s.call("olive", "set", { id: "@world", component: "capacity", value: { guestEntities: 5 } });
       const r = [];

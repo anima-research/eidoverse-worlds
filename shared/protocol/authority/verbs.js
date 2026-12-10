@@ -1,5 +1,5 @@
 import { cowState, applyCow, DIALECT, VERSION, emptyState, keyOk, utf8Len } from "../fold.js";
-import { checkRequires, KNOWN_FEATURES } from "../features.js";
+import { checkRequires, KNOWN_FEATURES, NEW_WORLD_FEATURES } from "../features.js";
 import { NEWER_ENGINE } from "../hello.js";
 import { valueCheck } from "./checks.js";
 import { COMPONENTS, STATUSES, defOf } from "../componentspec.js";
@@ -34,8 +34,9 @@ const FOUNDING_VERBS = {
     // key is tier 1. Without one tier 0 stays empty, and under §13's add-key rule (GOV-5) it can never be filled later:
     // the operator is then the world's top governance key. rewindWindow is left at its default (1000 change entries).
     if (a.ownerKey !== undefined && !keyOk(a.ownerKey)) refuse("shape", "ownerKey is your own governance key: ed25519:<base64url of 32 bytes> (PROTOCOL §13)", "make one on your own machine (openssl genpkey -algorithm ed25519; PROTOCOL §13, \"Whose key is tier 0\"); or leave ownerKey out");
-    if (a.requires !== undefined) { const r = checkRequires(a.requires); if (r) refuse("shape", `requires: ${r.detail}`, "requires is a sorted list of namespace:name@major ids");
-      const u = a.requires.filter((id) => !KNOWN_FEATURES.has(id)); if (u.length) refuse("unsupported-feature", `${NEWER_ENGINE}\n(this server doesn't implement ${u.join(", ")}, so it couldn't read a world requiring it)`, "leave it out, or found the world on a server that implements it"); }
+    const requires = a.requires ?? NEW_WORLD_FEATURES;   // absent: what a new world declares here (features.js); [] declares none
+    { const r = checkRequires(requires); if (r) refuse("shape", `requires: ${r.detail}`, "requires is a sorted list of namespace:name@major ids");
+      const u = requires.filter((id) => !KNOWN_FEATURES.has(id)); if (u.length) refuse("unsupported-feature", `${NEWER_ENGINE}\n(this server doesn't implement ${u.join(", ")}, so it couldn't read a world requiring it)`, "leave it out, or found the world on a server that implements it"); }
     const cu = w.custody(); if (!cu) throw new Error("authority bug: founding needs io.custody (the sequencer and founder keys, §13)");
     if (a.ownerKey !== undefined && (a.ownerKey === cu.operator() || a.ownerKey === cu.sequencer())) refuse("shape", "ownerKey must be your own key, not this server's", "");
     const ops = [setOp("@world", "about", { name: a.title ?? w.name, text: a.text ?? "" }), setOp("@world", "bounds", { min: [-20, -50, -20], max: [20, 12, 20] }),
@@ -44,7 +45,7 @@ const FOUNDING_VERBS = {
     for (const op of ops) valueCheck(emptyState(), op, { now: w.now() });
     w.append({ kind: "genesis", actor: "system", body: { dialect: DIALECT, v: VERSION, nonce: nonce16(w), owners: [a.ownerKey ? [a.ownerKey] : [], [cu.operator()]], sequencer: cu.sequencer(),
       ...(a.from?.seq !== undefined ? { parent: { world: a.from.world, seq: a.from.seq, head: a.from.head } } : {}),
-      ...(a.requires?.length ? { requires: a.requires } : {}), ...(w.provenance?.() ? { provenance: w.provenance() } : {}) } });
+      ...(requires.length ? { requires: [...requires] } : {}), ...(w.provenance?.() ? { provenance: w.provenance() } : {}) } });
     const plan = admit(w, w.state(), { actor, cap: { kind: "founding", ids: ["@world"], comps: ops.map((o) => o.comp) } }, ops);
     changeEntry(w, plan, w.append(actOf(w, actor, "create-world", a)));
     return { ok: true, world: w.name, you: "owner", ...(a.ownerKey ? {} : { governance: "tier 0 is empty: this server's operator key is the world's top governance key (PROTOCOL §13). Founding with ownerKey (your own ed25519 key) puts you there instead; tier 0 can't be filled later" }) };

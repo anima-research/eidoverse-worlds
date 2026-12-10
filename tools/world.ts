@@ -285,7 +285,7 @@ function finishSwap(name: string, at: { D: string; temps: string[]; oldLog: bool
 
 if (cmd === "found") {
   const name = rest[0], owner = flag("owner");
-  if (!name || !NAME.test(name) || !owner) die("usage: found <name> --owner <your id> [--title …] [--requires <feature id>,…]");
+  if (!name || !NAME.test(name) || !owner) die("usage: found <name> --owner <your id> [--title …] [--requires <feature id>,… | none]");
   const dest = path.join(WORLDS_DIR, name);
   // the case check first: on a case-folding file system the other spelling also "holds a world", and the case is the real reason
   if (fs.existsSync(dest) && !fs.readdirSync(WORLDS_DIR).includes(name)) die(`${dest} exists under another spelling of its case: a world is one name. Nothing was changed.`);
@@ -293,7 +293,8 @@ if (cmd === "found") {
   const tmp = path.join(WORLDS_DIR, `.founding-${name}-${crypto.randomBytes(4).toString("hex")}`);
   if (process.env.WORLD_TS_DIE_WHILE_FOUNDING) { const open = fs.openSync;
     (fs as any).openSync = (p: any, f: any, ...m: any[]) => { if (f === "a" && String(p).endsWith("world.jsonl") && (fs.statSync(p, { throwIfNoEntry: false })?.size ?? 0) > 0) process.exit(9); return open(p, f, ...m); }; }
-  const requires = flag("requires") ? [...new Set(flag("requires")!.split(",").map((x) => x.trim()).filter(Boolean))].sort() : null;   // e.g. eidoverse:pieces@1 (shared/protocol/features.js)
+  // absent: what a new world declares here (features.js NEW_WORLD_FEATURES, pieces); "none": no feature, so engines without them read it
+  const requires = flag("requires") === "none" ? [] : flag("requires") ? [...new Set(flag("requires")!.split(",").map((x) => x.trim()).filter(Boolean))].sort() : null;
   let r; try { r = foundWorld(tmp, name, owner!, flag("title"), undefined, requires ? { requires } : {}); } catch (e: any) { fs.rmSync(tmp, { recursive: true, force: true }); die(String(e?.message ?? e)); }
   { const w = inTheWay(tmp, dest); if (w.length) { fs.rmSync(tmp, { recursive: true, force: true }); die(`${dest} already holds ${w.join(", ")}, where the new world's files would go. Nothing was changed.`); } }
   if (!fs.existsSync(dest)) fs.renameSync(tmp, dest);
@@ -394,4 +395,4 @@ if (cmd === "found") {
   console.log(JSON.stringify({ name, worldId: w.worldId, entries: w.entries.length, status: st.status,
     entities: Object.keys(st.entities).length - 1, entitiesNote: "not counting @world, the world's own entity",
     roles: Object.fromEntries(Object.entries(st.entities["@world"].c).filter(([k]) => k.startsWith("roles:"))), digest: digest(st) }, null, 1));
-} else die("usage: found <name> --owner <id> [--title …] [--requires <feature id>,…] | translate <world> [<new name>] --dry-run … | translate <world> [<new name>] --no-founder-key --approved <hash> --operator-only-no-owner | rollback <world> [--discard-changes] | owner-key <key> <sig> | info <name>   (WORLDS_DIR=<dir>)");
+} else die("usage: found <name> --owner <id> [--title …] [--requires <feature id>,… | none] | translate <world> [<new name>] --dry-run … | translate <world> [<new name>] --no-founder-key --approved <hash> --operator-only-no-owner | rollback <world> [--discard-changes] | owner-key <key> <sig> | info <name>   (WORLDS_DIR=<dir>)");

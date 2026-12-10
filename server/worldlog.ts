@@ -489,7 +489,7 @@ export async function forkWorld(src: WorldLog, to: string, forker: string, opts:
     const w = openLive(tmp, to, { catalogue: ENGINE_CATALOGUE });
     const title = st.entities["@world"]?.c.about?.name ?? to;
     const req = featureDecision(src.live.entries.slice(0, at + 1), KNOWN_FEATURES).requires;   // a copy declares what its source declared
-    const r0 = authorityRequest(w, forker, "create-world", { title, from: { world: src.live.worldId, name: src.name, seq: at, head }, ...(req.length ? { requires: req } : {}) });
+    const r0 = authorityRequest(w, forker, "create-world", { title, from: { world: src.live.worldId, name: src.name, seq: at, head }, requires: req });
     if (!r0.ok) throw new Error(`founding refused: ${r0.refused?.reason}`);
     const skip = (k: string) => k === `roles:${forker}`;
     const acts = await copyInto(w, forker, st, skip);
