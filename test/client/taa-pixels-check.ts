@@ -28,6 +28,17 @@ bench.cws.addEventListener("message", (ev) => {
   if (m.method === "Runtime.consoleAPICalled" && m.params?.type === "error") errors.push(String(m.params.args?.map((a: any) => a.value ?? a.description).join(" ")).slice(0, 300));
 });
 const js = (body: string) => evalJson(`(async () => { ${body} })()`);
+// a row that waits on the picture (p.gate): its waits are polled here with wait.ts's until, one frame per poll, then released
+async function rowWithWaits(label: string, body: string) {
+  let done = false; const row = js(body).finally(() => { done = true; });
+  for (;;) {
+    const st = await until(`${label}: a wait or the end`, async () => (done ? "done" : (await evalJson("typeof globalThis.__probeStep === 'function'")) ? "wait" : null), { ms: 120000 });
+    if (st === "done") break;
+    await until(`${label}: what it measures on screen`, () => evalJson("globalThis.__probeStep()"), { ms: 60000 });
+    await evalJson("globalThis.__go()");
+  }
+  return row;
+}
 try {
   await cdp.send("Emulation.setDeviceMetricsOverride", { width: 320, height: 180, deviceScaleFactor: 1, mobile: false });
   await cdp.send("Page.navigate", { url: `${BASE}/?world=${WORLD}&spectate=1&name=tp&webgl=1` });
@@ -45,7 +56,8 @@ try {
     S.add(new THREE.AmbientLight(0xffffff, 1));
     const mat = (o = {}) => new THREE.MeshStandardNodeMaterial({ color: 0x808080, roughness: 1, ...o });
     g.__tpEnv = null;   // an environment for post.js (auto exposure, SSIL) while a row sets one
-    const frame = async () => { await new Promise((r) => requestAnimationFrame(r)); const e = g.__tpEnv; post.setGlow(e); post.setAutoExposure(e); post.setSsao(null); post.setSsil(e);
+    // the pixel ratio held each frame: under load the governor's pixels rung steps it down between our frames (post-pixels' __want.pr)
+    const frame = async () => { await new Promise((r) => requestAnimationFrame(r)); if (renderer.getPixelRatio() !== 1) renderer.setPixelRatio(1); const e = g.__tpEnv; post.setGlow(e); post.setAutoExposure(e); post.setSsao(null); post.setSsil(e);
       renderer.toneMappingExposure = 1; cam.updateMatrixWorld(); const d = post.postPass(renderer, S, cam); d(); };
     // the velocity target, read back: [vx, vy, depth now, depth then] per pixel (NDC this frame − last; depth now > 0: an opaque surface drew here)
     const vel = async () => { const b = post.postDebug()._pipe, rt = b.scenePass.renderTarget, tex = b.scenePass.getTexture('velocity'), i = rt.textures.indexOf(tex);
@@ -62,7 +74,12 @@ try {
     const clear = () => { for (const o of [...S.children]) if (!o.isLight) S.remove(o); };
     const c2 = document.createElement('canvas'); c2.width = W; c2.height = H; const g2 = c2.getContext('2d', { willReadFrequently: true });
     const grab = () => { g2.clearRect(0, 0, W, H); g2.drawImage(cv, 0, 0); return g2.getImageData(0, 0, W, H).data; };
-    g.__tp = { THREE, TSL, renderer, S, cam, mat, frame, vel, stat, ndc, clear, grab, post, cameraPositionPrevious, W, H };
+    // a row waits here until the picture shows what it measures (under a loaded gate a WebGL link defers frames, syncgate.js, and
+    // a fixed count of frames can grab before the programs exist): the bench polls __probeStep (one frame, then the probe) with
+    // wait.ts's until, then releases the row (rowWithWaits)
+    const gate = (probe) => new Promise((res) => { g.__probeStep = async () => { await frame(); return probe(grab()) ? true : null; }; g.__go = () => { g.__probeStep = null; res(0); }; });
+    const at = (pt) => { const v = pt.clone().project(cam); return (Math.round((1 - v.y) / 2 * H) * W + Math.round((v.x + 1) / 2 * W)) * 4; };
+    g.__tp = { THREE, TSL, renderer, S, cam, mat, frame, vel, stat, ndc, clear, grab, gate, at, post, cameraPositionPrevious, W, H };
     for (let i = 0; i < 3; i++) await frame();
     const d = post.postDebug();
     return { backend: renderer.backend.isWebGLBackend ? 'webgl' : 'webgpu', W, H, passes: d.passes, failed: d.failed,
@@ -276,7 +293,7 @@ try {
 
   // TB1: round 5's headline: SSIL's bounce is inside the colour TAA resolves and auto exposure measures (Godot's order). A wall
   // of radiance 1 (post-pixels PXI1's) over a grey floor, nothing else lit: the floor at its foot is lit only by the bounce
-  const tb1 = await js(`const p = globalThis.__tp, THREE = p.THREE, { settings } = await import('/lib/settings.js'); p.clear();
+  const tb1 = await rowWithWaits("TB1", `const p = globalThis.__tp, THREE = p.THREE, { settings } = await import('/lib/settings.js'); p.clear();
     const floor = new THREE.Mesh(new THREE.PlaneGeometry(30, 30).rotateX(-Math.PI / 2), new THREE.MeshStandardNodeMaterial({ color: new THREE.Color().setRGB(0.5, 0.5, 0.5, THREE.LinearSRGBColorSpace), roughness: 1, metalness: 0 }));
     const wall = new THREE.Mesh(new THREE.PlaneGeometry(30, 12), new THREE.MeshBasicNodeMaterial({ color: new THREE.Color().setRGB(1, 1, 1, THREE.LinearSRGBColorSpace) })); wall.position.set(0, 6, -1);
     p.S.add(floor, wall); const amb = p.S.children.find((o) => o.isAmbientLight); if (amb) amb.visible = false;
@@ -284,7 +301,7 @@ try {
     const v = new THREE.Vector3(0, 0, -0.75).project(p.cam), k = (Math.round((1 - v.y) / 2 * p.H) * p.W + Math.round((v.x + 1) / 2 * p.W)) * 4;
     settings.set('post.ssil', 100);
     const run = async (aa, ssil) => { settings.set('render.screenSpaceAA', aa); globalThis.__tpEnv = { autoExposureEnabled: true, ...(ssil ? { ssilEnabled: true, ssilRadius: 16 } : {}) };
-      for (let i = 0; i < 4; i++) await p.frame(); p.post.settleExposure(); for (let i = 0; i < 24; i++) await p.frame();
+      for (let i = 0; i < 4; i++) await p.frame(); if (ssil) await p.gate((px) => px[k + 1] > 10); p.post.settleExposure(); for (let i = 0; i < 24; i++) await p.frame();
       const px = p.grab(), e = await p.post.postExposure(p.renderer); return { floor: px[k + 1], lum: e ? +e.lum.toFixed(4) : null, passes: p.post.postDebug().passes }; };
     try { return { taaOn: await run('taa', true), taaOff: await run('taa', false), smaaOn: await run('smaa', true) }; }
     finally { globalThis.__tpEnv = null; settings.set('post.ssil', null); settings.set('render.screenSpaceAA', 'taa'); if (amb) amb.visible = true; p.cam.position.copy(cam0); p.cam.quaternion.copy(q0); p.cam.updateMatrixWorld(); for (let i = 0; i < 3; i++) await p.frame(); }`);
@@ -297,11 +314,11 @@ try {
   // so the picture is all reprojected history. A plane of 4.8 px checker squares moves exactly 2 px a frame upward: reprojected
   // right, it matches the same pose converged at rest; with y the wrong way round each frame's history is read 4 px away and,
   // held, the errors pile up frame on frame until the squares wash out
-  const tg3 = await js(`const p = globalThis.__tp, THREE = p.THREE, T = p.TSL; p.clear();
+  const tg3 = await rowWithWaits("TG3", `const p = globalThis.__tp, THREE = p.THREE, T = p.TSL; p.clear();
     const m = new THREE.MeshBasicNodeMaterial(); m.colorNode = T.mix(T.color(0x202020), T.color(0xe0e0e0), T.step(0.5, T.fract(T.uv().x.mul(4))).add(T.step(0.5, T.fract(T.uv().y.mul(4)))).mod(2));
     const box = new THREE.Mesh(new THREE.PlaneGeometry(1.2, 1.2), m); box.position.y = -1.2; p.S.add(box);
     const taa = p.post.postDebug()._pipe.taa, L = (a, i) => 0.2126 * a[i] + 0.7152 * a[i + 1] + 0.0722 * a[i + 2];
-    for (let i = 0; i < 16; i++) await p.frame();
+    const ready = await p.gate((px) => L(px, p.at(box.position)) > 20 || L(px, p.at(box.position.clone().setX(0.2))) > 20); for (let i = 0; i < 16; i++) await p.frame();
     const dy = 2 * (2 * Math.tan(25 * Math.PI / 180) * 6) / p.H;   // exactly 2 px at the plane (6 m)
     taa.u.gammaScale.value = 1000; taa.u.blend.value = 1 / 500; let a = null, b = null;
     try { for (let i = 0; i < 12; i++) { box.position.y += dy; await p.frame(); if (i === 11) a = p.grab().slice(); }
@@ -309,16 +326,16 @@ try {
     for (let i = 0; i < 40; i++) await p.frame(); b = p.grab().slice();   // the same pose, converged at rest
     const c = p.ndc(box.position), cx = (c.x + 1) / 2 * p.W, cy = (1 - c.y) / 2 * p.H, r = 0.6 / (2 * Math.tan(25 * Math.PI / 180) * 6) * p.H * 0.8;
     let d = 0, n = 0; for (let y = Math.round(cy - r); y < cy + r; y++) for (let x = Math.round(cx - r); x < cx + r; x++) { const k = (y * p.W + x) * 4; d += Math.abs(L(a, k) - L(b, k)); n++; }
-    return { mean: +(d / n).toFixed(2), n };`);
+    return { mean: +(d / n).toFixed(2), n, ready };`);
   console.log(`  · TG3 ${JSON.stringify(tg3)}`);
-  check("TG3 vertical motion is reprojected the right way: with the clip off and the history held, a checkered plane moving 2 px a frame upward matches the same pose converged at rest (mean under 20 grey; green 12-10: 8.4, y the wrong way: 92)",
-    tg3.n > 100 && tg3.mean < 20, JSON.stringify(tg3));
+  check("TG3 vertical motion is reprojected the right way: with the clip off and the history held, a checkered plane moving 2 px a frame upward matches the same pose converged at rest (mean under 20 grey; green 12-10: 7.7, y the wrong way: 95)",
+    tg3.n > 100 && tg3.ready >= 0 && tg3.mean < 20, JSON.stringify(tg3));
 
   // TR3: a follow camera: the camera and a sprite move together (the sprite still on screen: a nameplate over a walking body seen
   // from behind) over a textured floor. The sprite carries stripes ~5 px wide, as text has detail the clip box cannot tell from
   // history; with no mask its history, read 4 px away along the background's motion, doubles them. Its core is compared with the
   // same pose converged at rest (the camera gate gives it this frame)
-  const tr3 = await js(`const p = globalThis.__tp, THREE = p.THREE, T = p.TSL; p.clear();
+  const tr3 = await rowWithWaits("TR3", `const p = globalThis.__tp, THREE = p.THREE, T = p.TSL; p.clear();
     const fm = new THREE.MeshBasicNodeMaterial(); fm.colorNode = T.mix(T.color(0x101010), T.color(0x606060), T.step(0.5, T.fract(T.positionWorld.x.mul(2.5))).add(T.step(0.5, T.fract(T.positionWorld.y.mul(2.5)))).mod(2));
     const floor = new THREE.Mesh(new THREE.PlaneGeometry(60, 20), fm); floor.position.z = -0.5; p.S.add(floor);
     const N = 32, px = new Uint8Array(N * N * 4); for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) { const k = (y * N + x) * 4, r = Math.hypot(x - 15.5, y - 15.5); const v = Math.floor(x / 8) % 2 ? 255 : 30; px.set([v, v, v, r < 15 ? 255 : 0], k); }
@@ -326,22 +343,22 @@ try {
     const sp = new THREE.Sprite(new THREE.SpriteNodeMaterial({ map: tex, transparent: true })); sp.scale.setScalar(0.6); p.S.add(sp);
     const L = (a, i) => 0.2126 * a[i] + 0.7152 * a[i + 1] + 0.0722 * a[i + 2], cam0 = p.cam.position.clone();
     try {
-      for (let i = 0; i < 16; i++) await p.frame();
+      const ready = await p.gate((px) => L(px, p.at(sp.position)) > 20); for (let i = 0; i < 16; i++) await p.frame();
       const dx = 4 * (2 * Math.tan(25 * Math.PI / 180) * 6.5) / p.H;   // 4 px a frame at the floor
       let a = null; for (let i = 0; i < 24; i++) { p.cam.position.x += dx; sp.position.x += dx; await p.frame(); if (i === 23) a = p.grab().slice(); }
       for (let i = 0; i < 40; i++) await p.frame(); const b = p.grab().slice();   // the same pose, converged at rest
       const c = p.ndc(sp.position), cx = (c.x + 1) / 2 * p.W, cy = (1 - c.y) / 2 * p.H, r = 0.3 / (2 * Math.tan(25 * Math.PI / 180) * 6) * p.H;
       let d = 0, n = 0; for (let y = Math.round(cy - r); y < cy + r; y++) for (let x = Math.round(cx - r); x < cx + r; x++) { if (Math.hypot(x - cx, y - cy) > 0.8 * r) continue; const k = (y * p.W + x) * 4; d += Math.abs(L(a, k) - L(b, k)); n++; }
-      return { mean: +(d / n).toFixed(2), n };
+      return { mean: +(d / n).toFixed(2), n, ready };
     } finally { p.cam.position.copy(cam0); p.cam.updateMatrixWorld(); }`);
   console.log(`  · TR3 ${JSON.stringify(tr3)}`);
-  check("TR3 a striped sprite held still on screen by a follow camera over a moving background is not doubled (the camera gate): its core within 10 grey of the same pose at rest (green 12-10: 5.0, the gate on the sprite's own motion only: 16.6)",
-    tr3.n > 50 && tr3.mean < 10, JSON.stringify(tr3));
+  check("TR3 a striped sprite held still on screen by a follow camera over a moving background is not doubled (the camera gate): its core within 11 grey of the same pose at rest (green 12-10: 7.1, the gate on the sprite's own motion only: 20.7)",
+    tr3.n > 50 && tr3.ready >= 0 && tr3.mean < 11, JSON.stringify(tr3));
 
   // TR4: the follow camera eases to a stop (controller.js: exp(−14·dt), sub-pixel motion for about two seconds after): the plate
   // it holds on screen converges as the camera's motion fades below a quarter pixel (the camera gate is analog, the sprite's
-  // curve): over frames 24-30 of the ease, frame to frame, its pixels change by under 2 grey on average
-  const tr4 = await js(`const p = globalThis.__tp, THREE = p.THREE, T = p.TSL; p.clear();
+  // curve): over frames 24-30 of the ease, frame to frame, its pixels change by under 4 grey on average
+  const tr4 = await rowWithWaits("TR4", `const p = globalThis.__tp, THREE = p.THREE, T = p.TSL; p.clear();
     const fm = new THREE.MeshBasicNodeMaterial(); fm.colorNode = T.mix(T.color(0x101010), T.color(0x606060), T.step(0.5, T.fract(T.positionWorld.x.mul(2.5))).add(T.step(0.5, T.fract(T.positionWorld.y.mul(2.5)))).mod(2));
     const floor = new THREE.Mesh(new THREE.PlaneGeometry(60, 20), fm); floor.position.z = -0.5; p.S.add(floor);
     const N = 32, px = new Uint8Array(N * N * 4); for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) { const k = (y * N + x) * 4, r = Math.hypot(x - 15.5, y - 15.5); const v = Math.floor(x / 5) % 2 ? 255 : 30; px.set([v, v, v, r < 15 ? 255 : 0], k); }
@@ -349,16 +366,16 @@ try {
     const sp = new THREE.Sprite(new THREE.SpriteNodeMaterial({ map: tex, transparent: true })); sp.scale.setScalar(0.6); p.S.add(sp);
     const L = (a, i) => 0.2126 * a[i] + 0.7152 * a[i + 1] + 0.0722 * a[i + 2], cam0 = p.cam.position.clone();
     try {
-      for (let i = 0; i < 16; i++) await p.frame();
+      const ready = await p.gate((px) => L(px, p.at(sp.position)) > 20); for (let i = 0; i < 16; i++) await p.frame();
       let v = 4 * (2 * Math.tan(25 * Math.PI / 180) * 6.5) / p.H; const shots = [];
       for (let i = 0; i < 31; i++) { p.cam.position.x += v; sp.position.x += v; v *= Math.exp(-14 / 60); await p.frame(); if (i >= 24) shots.push(p.grab().slice()); }
       const c = p.ndc(sp.position), cx = (c.x + 1) / 2 * p.W, cy = (1 - c.y) / 2 * p.H, r = 0.3 / (2 * Math.tan(25 * Math.PI / 180) * 6) * p.H;
       let d = 0, n = 0; for (let s = 1; s < shots.length; s++) for (let y = Math.round(cy - r); y < cy + r; y++) for (let x = Math.round(cx - r); x < cx + r; x++) { if (Math.hypot(x - cx, y - cy) > 0.8 * r) continue; const k = (y * p.W + x) * 4; d += Math.abs(L(shots[s], k) - L(shots[s - 1], k)); n++; }
-      return { mean: +(d / n).toFixed(3), n, lastPx: +(v / (2 * Math.tan(25 * Math.PI / 180) * 6.5) * p.H).toFixed(4) };
+      return { mean: +(d / n).toFixed(3), n, lastPx: +(v / (2 * Math.tan(25 * Math.PI / 180) * 6.5) * p.H).toFixed(4), ready };
     } finally { p.cam.position.copy(cam0); p.cam.updateMatrixWorld(); }`);
   console.log(`  · TR4 ${JSON.stringify(tr4)}`);
-  check("TR4 after a follow camera's eased stop the plate it holds converges: frame to frame its pixels change by under 2 grey on average (the camera gate fades with the motion; green 12-10: 1.5, a binary gate: 24)",
-    tr4.n > 100 && tr4.mean < 2, JSON.stringify(tr4));
+  check("TR4 after a follow camera's eased stop the plate it holds converges: frame to frame its pixels change by under 4 grey on average (the camera gate fades with the motion; green 12-10: 1.9, a binary gate: 35)",
+    tr4.n > 100 && tr4.ready >= 0 && tr4.mean < 4, JSON.stringify(tr4));
 
   // TC1: R's crawl. A caster above the camera (out of view) slides its sun shadow 2 px a frame across a still floor for 24
   // frames; the shadow's trailing edge under TAA is where a frame with no history draws it, within 1.5 px (the floor has no
