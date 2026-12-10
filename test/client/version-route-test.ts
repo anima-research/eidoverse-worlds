@@ -1,7 +1,7 @@
 // version-route-test: /version, actually fetched, from spawns of the real server (harness.scratchSequencer: a scratch
 // WORLDS_DIR, and the child proven ours by its nonce before any assertion counts):
 //   A. env-driven: BUILD_SHA/BUILD_TIME/BUILD_DIRTY → exact body echo
-//   B. git-driven: no env, repo present → sha/commitTime from git, dirty bool
+//   B. git-driven: no env, repo present (also one git takes for another user's) → sha/commitTime from git, dirty bool
 //   C. neither: no env, git unreachable → honest "unknown"s, never fake-clean
 // Plus startedAt stable across requests (fresh process ≠ fresh code), and the GET-route contract over /worlds, /version
 // and /geom: JSON, no-store where the route promises it, and asking never founds a world.
@@ -78,6 +78,11 @@ console.log("\n— B. git-driven identity (dev checkout case) —");
   check("git-derived dirty is TRUE while the tree holds the nonce (real detection, not a hardcode)",
     body.dirty === true, String(body.dirty));
   await s.cleanup(); rmSync(plant, { force: true });
+  // under the units the checkout is another user's: git calls that dubious ownership unless the server names it safe
+  const o = await serve("b-owner", { GIT_TEST_ASSUME_DIFFERENT_OWNER: "1" }), owned = await version(o);
+  check("…and from a checkout another user owns (the units' layout), the same sha and commitTime",
+    owned.sha === body.sha && owned.commitTime === body.commitTime, JSON.stringify(owned));
+  await o.cleanup();
 }
 
 console.log("\n— B2. mixed provenance refused: sha/time are ONE pair (r3, review vectors) —");

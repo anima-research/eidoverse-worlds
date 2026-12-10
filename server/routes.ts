@@ -189,7 +189,7 @@ const BUILD = (() => {
   const gitLine = (...args: string[]) => {
     try {
       return new TextDecoder().decode(
-        Bun.spawnSync(["git", ...gitAt(import.meta.dir), ...args]).stdout).trim();
+        Bun.spawnSync(["git", ...gitAt(ROOT), ...args]).stdout).trim();
     } catch { return ""; }
   };
   const envIdentity = process.env.BUILD_SHA != null || process.env.BUILD_TIME != null
