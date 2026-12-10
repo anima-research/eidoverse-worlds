@@ -7,7 +7,7 @@ import { graphemes } from './text.js';
 import { AXES, POSITIVE_AXES } from './axes.js';
 import { ESSENTIAL_NAMES, instanceOf, effectFor, effectBlobName, modernize, instanceProblem, paramShown, essentialNameOf, angleParam } from './particle_effects.js';
 import { readOut, readLine } from './a11y.js';
-import { COMPONENTS as SPEC, registered, outOfRange, rangeWords, statusOf } from './protocol/componentspec.js';
+import { COMPONENTS as SPEC, registered, outOfRange, rangeWords, statusOf, materialize } from './protocol/componentspec.js';
 import { componentsOf, addable, RECORDS, compRefusal, LIGHT_DEFAULTS, MESH_SHAPES, lightOf } from './components.js';
 import { draftsRead, readsDraft, isTrusted, toggleTrusted, TRUSTED, UNPROVEN_HINT } from './drafts.js';
 import { compileShader } from './shaderlang.js';
@@ -101,6 +101,9 @@ function rowOf(card, k, bag, over = {}) {
   return { ...widget, t, k, value, ...(def !== undefined && offersDef !== false && t !== 'check' ? { def } : {}), ...(f?.doc && over.hint === undefined ? { hint: f.doc } : {}), ...over };
 }
 const compLight = (ent) => isBag(ent?.light);
+// which kinds read a Light field the card shows only on some (componentspec light docs: a sun reads no reach, only a spot a cone)
+const LIGHT_ONLY = { angle: 'spot', inner: 'spot', range: 'point or spot', decay: 'point or spot', shadows: 'point or spot', important: 'point or spot', daytime: 'point or spot' };
+const lightReads = (kind, k) => !LIGHT_ONLY[k] || (LIGHT_ONLY[k] === 'spot' ? kind === 'spot' : kind !== 'directional');
 const compMesh = (ent) => isBag(ent?.mesh) && ent.model == null && MESH_SHAPES.includes(ent.mesh.shape);
 const uprightHint = (ent) => (ent?.q && Math.abs(ent.q[0]) < 1e-12 && Math.abs(ent.q[2]) < 1e-12 ? [0, ent.yaw ?? 0, 0] : null);
 const motionKeys = (ent) => Object.keys(recordComponents(ent)).filter((k) => (k === 'motion' || k.startsWith('motion:')) && ent[k] && typeof ent[k] === 'object' && MOTION_TYPES.includes(ent[k]?.type));
@@ -398,7 +401,8 @@ export function inspectSchema(ent, id, live = {}) {
       ...(sunKind ? [{ t: 'info', label: 'sun', value: 'This light is the world\'s sun if it comes first by id. It takes the place of the sky\'s sun and always casts shadows. The sky\'s sun is about 2.6 at noon.' }] : [
         L('range', { label: 'range', t: 'range', max: Math.max(40, src.range ?? 10), step: 1, dp: 0 }),
         L('decay', { label: 'falloff', hint: 'how fast it dims with distance (2 is physical; absent, 1.7)', ...drawn('decay') })]),
-      ...(kind === 'spot' ? [L('angle', { label: 'cone angle', ...drawn('angle') }), L('inner', { label: 'inner angle', ...drawn('inner') })] : []),
+      ...(kind === 'spot' ? [L('angle', { label: 'cone half-angle', hint: 'the cone\'s half-angle, in degrees, up to 90. It is measured from the light\'s -Z axis', ...drawn('angle') }),
+        L('inner', { label: 'inner angle', hint: 'the angle where the edge starts to soften, in degrees from the axis. It must be smaller than the cone\'s half-angle', ...drawn('inner') })] : []),
       ...(sunKind ? [] : [L('shadows', { label: 'shadows' }),
         L('important', { label: 'important', hint: 'first claim on a light slot (more such lights than slots: the nearest cast)' }),
         L('daytime', { label: 'burns at noon', hint: 'on: daytime full (opts out of the day cycle); off: daytime dim' })]),
@@ -1176,8 +1180,14 @@ export function editOps(ent, id, edits, live = {}) {
         break;
       }
       case 'light': {
-        const b = bag('light', () => ({}));   // a field this kind doesn't show (angle with kind: spot in one edit) is written from its own row
-        if (!writeField('Light', k, key, f ?? (isBag(c.light) && fieldOf('Light', k) ? rowOf('Light', k, b) : null), raw, b)) errors.push(`${key}: no such field`);
+        const b = bag('light', () => ({}));
+        // a field the kind after this edit reads, though the kind now doesn't show it (angle with kind: spot in one edit), is written
+        // from its own row; one it doesn't read is refused, never written silently
+        const was = lightOf({ light: c.light })?.kind ?? 'point', after = String(edits?.['light.kind'] ?? was);
+        if (!f && fieldOf('Light', k) && !lightReads(after, k)) { errors.push(`${key}: a ${after} light doesn't use ${k}. Only a ${LIGHT_ONLY[k]} light does. To change the kind of light, set light.kind in the same edit`); break; }
+        if (!writeField('Light', k, key, f ?? (isBag(c.light) && fieldOf('Light', k) ? rowOf('Light', k, b) : null), raw, b)) { errors.push(`${key}: no such field`); break; }
+        // a new kind takes its own default brightness (a lamp's 25.93 cd would be ten noon suns), unless this edit sets one
+        if (k === 'kind' && b.kind !== was && !('light.intensity' in (edits ?? {}))) b.intensity = materialize('light', { kind: b.kind }).value.intensity;
         break;
       }
       case 'zone': {

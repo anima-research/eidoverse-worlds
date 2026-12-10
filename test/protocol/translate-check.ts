@@ -33,7 +33,8 @@ const require = createRequire(import.meta.url);
 import * as PE from "../../shared/particle_effects.js";
 import * as R from "../../shared/protocol/roles.js";
 import { sha256 } from "../../shared/protocol/hash.js";
-import { COMPONENTS } from "../../shared/protocol/componentspec.js";
+import { COMPONENTS, materialize } from "../../shared/protocol/componentspec.js";
+const LIGHT_D = materialize("light", {}).value;   // a point's defaults written in (intensity is by kind: the registry's when rules)
 import * as ACC from "../../shared/protocol/access.js";
 import * as FOLD1 from "../../tools/import-v1/fold.js";
 import * as RIGHTS from "../../shared/protocol/authority/rights.js";
@@ -403,8 +404,8 @@ row("S3-SF", () => { const { W } = tr([OWNER, ["olga", "sky", { world: "earth", 
   ok(W.sky?.sun === 1.4 && W.sky?.fill === 0.6 && W.sky?.ambient === 0.9 && W["imported:sky"] === undefined,
     "S3-SF main's sun and fill sliders arrive on @world.sky as they were", { sky: W.sky, imp: W["imported:sky"] }); });
 row("S3-LD", () => { const { E } = tr([OWNER, ["olga", "spawn", { id: "lamp", lib: "x.glb" }], ["olga", "comp", { id: "lamp", type: "light", data: { color: 0xffd9a0 } }]]);
-  ok(E.lamp.light?.decay === 2 && E.lamp.light.intensity === COMPONENTS.light.defaults.intensity && E.lamp.light.intensity === TV1.parityIntensity(16, 10),
-    "S3-LD a main light with no intensity is main's 16 brightened once (never the registry default brightened again): a new default light's intensity", { l: E.lamp.light, d: COMPONENTS.light.defaults.intensity }); });
+  ok(E.lamp.light?.decay === 2 && E.lamp.light.intensity === LIGHT_D.intensity && E.lamp.light.intensity === TV1.parityIntensity(16, 10),
+    "S3-LD a main light with no intensity is main's 16 brightened once (never the registry default brightened again): a new default light's intensity", { l: E.lamp.light, d: LIGHT_D.intensity }); });
 
 console.log(`[translate-check] ${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

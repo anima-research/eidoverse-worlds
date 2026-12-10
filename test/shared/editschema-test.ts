@@ -154,6 +154,21 @@ console.log("\nedits → the fewest door ops:");
       && !rK.errors.length && kv?.kind === "spot" && near(kv.angle, Math.PI / 6, 1e-6) && near(kv.inner, Math.PI / 18, 1e-6) && kv.shadows === true && kv.range === 6
       && rKx.errors.length === 1 && !rKx.ops.length,
     JSON.stringify({ point: kinds({ intensity: 20 }), spot: kinds({ kind: "spot" }), sun: kinds({ kind: "directional" }), errs: [rK.errors, rKx.errors], kv }));
+  // round 2 (cold read S6, S9): a kind brings its own brightness; a field the kind doesn't read is refused; a spot's inner stays inside its cone
+  { const iv = (r: any) => sets(r, "light")[0]?.args.value?.intensity;
+    const toSun = editOps(lamp, "lamp", { "light.kind": "directional" }), toSunAt = editOps(lamp, "lamp", { "light.kind": "directional", "light.intensity": 4 });
+    const toLamp = editOps({ ...lamp, light: { kind: "directional", intensity: 2.6 } }, "s", { "light.kind": "point" });
+    const coneOnPoint = editOps(lamp, "lamp", { "light.angle": 30 }), reachOnSun = editOps({ ...lamp, light: { kind: "directional", intensity: 2.6 } }, "s", { "light.range": 5 });
+    const spot = { ...lamp, light: { kind: "spot", intensity: 20, angle: Math.PI / 4, inner: 0.2 } };
+    const wide = editOps(spot, "sp", { "light.inner": 50 }), narrow = editOps(spot, "sp", { "light.angle": 5 }), fine = editOps(spot, "sp", { "light.inner": 30 });
+    const W = scratchWorld("editschema-cone"), made = W.call("create", { id: "$s", components: { light: { kind: "spot", angle: 0.5, inner: 0.6 } } }), sun = W.call("create", { id: "$d", components: { light: { kind: "directional" } } });
+    const sunI = sun.ok ? W.state().entities[sun.ids?.$d ?? Object.values(sun.ids ?? {})[0]]?.c.light?.intensity : null;
+    check("light by kind: a point made a sun takes 2.6 (the sky's noon), unless the edit sets one; a sun made a point takes 25.93; the door writes a new sun 2.6; a point refuses a cone and a sun a range; inner at or past the cone half-angle is refused (editor and door) with why, inside it is fine",
+      iv(toSun) === 2.6 && iv(toSunAt) === 4 && iv(toLamp) === 25.93 && sunI === 2.6
+        && !coneOnPoint.ops.length && /a point light doesn't use angle\. Only a spot light does/.test(coneOnPoint.errors[0] ?? "") && !reachOnSun.ops.length && /a directional light doesn't use range/.test(reachOnSun.errors[0] ?? "")
+        && !wide.ops.length && /inner angle \(50°\) must be smaller than its cone half-angle \(45°\)/.test(wide.errors.join(" ")) && !narrow.ops.length && narrow.errors.length === 1 && !fine.errors.length && fine.ops.length === 1
+        && !made.ok && made.refused?.code === "bounds" && /must be smaller than its cone half-angle/.test(made.refused?.reason ?? ""),
+      JSON.stringify({ toSun: iv(toSun), toSunAt: iv(toSunAt), toLamp: iv(toLamp), sunI, cone: coneOnPoint.errors, reach: reachOnSun.errors, wide: wide.errors, narrow: narrow.errors, fine: fine.errors, door: made.refused ?? made.ok })); }
   const rM = editOps(swing, "s", { "motion.amp": "+=10", "motion.plank|degPerSec": 90 });
   const mv = sets(rM, "motion"), cv = sets(rM, "motion:plank");
   check("whole motion → set motion keeping t0; part → set motion:plank; rpm retired", mv.length === 1 && mv[0].args.value.t0 === 123 && near(mv[0].args.value.amp, 0.4 + 10 / 180 * Math.PI, 1e-4) && cv.length === 1 && cv[0].args.value.degPerSec === 90 && cv[0].args.value.rpm === undefined, JSON.stringify(rM));

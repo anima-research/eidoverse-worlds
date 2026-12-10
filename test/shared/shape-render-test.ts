@@ -58,7 +58,7 @@ await tryRow('LI', async () => {
   const R = repairComps({ light: { kind: 'point', color: 1, intensity: 16, range: 10, shadows: false, important: false, day: false } }).c;
   check('LI9 repair: a stored light keeps its look (decay 1.7), day → daytime, shadows dropped', JSON.stringify(R.light) === JSON.stringify({ kind: 'point', color: 1, intensity: 16, range: 10, important: false, decay: 1.7, daytime: 'full' }), R.light);
   check('LI9 …a second run finds nothing', repairComps(R).set.length === 0, '');
-  const Ld = L.defaults.intensity, at5 = (I: number, d: number) => I / 5 ** d;
+  const Ld = materialize('light', {}).value.intensity, at5 = (I: number, d: number) => I / 5 ** d;
   check('LI11 a new default light (decay 2) is as bright as main\'s default (16 cd, decay 1.7) at half the default range, 5 m: 16 × 5^0.3; every new-light path writes it', Ld === +(16 * (L.defaults.range / 2) ** 0.3).toPrecision(4) && Math.abs(at5(Ld, 2) / at5(16, 1.7) - 1) < 1e-3
     && lightOf({ light: { decay: 2 } })?.intensity === Ld && !/intensity: 16/.test(read('client/lib/edit/build.js')) && !/intensity: 16/.test(read('mcpl/tools.ts')), [Ld, at5(Ld, 2), at5(16, 1.7)]);
   const Ro = repairComps({ light: { color: 1 } }).c.light, Rn = repairComps({ light: { color: 1, decay: 2, daytime: 'dim' } });

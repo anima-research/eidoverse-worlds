@@ -589,11 +589,11 @@ await C("N9", "§4 says it: bare names are refused unless registered, a namespac
 
 // ---- D: every parameter written down (H2) ----
 const stored = (W: any, id: string, comp: string) => W.state().entities[id]?.c[comp];
-await C("D1", "a spot light's cone is written into it (angle π/4, inner 0); a point light carries no cone; important, decay and daytime are written", () => {
-  const W = world(); for (const id of ["a", "b"]) if (!W.call("create", { id, components: { label: id } }).ok) throw new Error("create");   // bare things
-  const ra = W.call("set", { id: "a", component: "light", value: { kind: "spot" } }), rb = W.call("set", { id: "b", component: "light", value: { kind: "point" } });
-  const a = stored(W, "a", "light"), b = stored(W, "b", "light");
-  return [ra.ok && rb.ok && a.angle === Math.PI / 4 && a.inner === 0 && !("angle" in b) && a.important === false && a.daytime === "dim" && a.decay === 2 && b.intensity === CAT.COMPONENTS.light.defaults.intensity, [a, b]]; });   // day → daytime, +decay (shape audit 10-16)
+await C("D1", "a spot light's cone is written into it (angle π/4, inner 0); a point light carries no cone; important, decay and daytime are written; the intensity is the kind's (25.93 a lamp, 2.6 a sun)", () => {
+  const W = world(); for (const id of ["a", "b", "c"]) if (!W.call("create", { id, components: { label: id } }).ok) throw new Error("create");   // bare things
+  const ra = W.call("set", { id: "a", component: "light", value: { kind: "spot" } }), rb = W.call("set", { id: "b", component: "light", value: { kind: "point" } }), rc = W.call("set", { id: "c", component: "light", value: { kind: "directional" } });
+  const a = stored(W, "a", "light"), b = stored(W, "b", "light"), c = stored(W, "c", "light");
+  return [ra.ok && rb.ok && rc.ok && a.angle === Math.PI / 4 && a.inner === 0 && !("angle" in b) && a.important === false && a.daytime === "dim" && a.decay === 2 && a.intensity === 25.93 && b.intensity === 25.93 && c.intensity === 2.6, [a, b, c]]; });   // day → daytime, +decay (shape audit 10-16)
 await C("D2", "an openable's turn is written (angle π/2, axis [0,1,0], time 1, locked false); a sliding one gets no turn", () => {
   const W = world(); mk(W, "d"); mk(W, "s");
   W.call("set", { id: "d", component: "openable", value: { open: false } }); W.call("set", { id: "s", component: "openable", value: { open: false, slide: [1, 0, 0] } });
@@ -645,12 +645,12 @@ await C("D8s", "the old map spelling of sockets is no name (Mica 11-05: its rese
   return [!Object.hasOwn(CAT.COMPONENTS, "sockets") && !Object.hasOwn(pin, "sockets") && /  - sockets: the name is gone/.test(read("spec/REGISTRY-CHANGELOG.md")) && (CAT.COMPONENTS.parent?.legacy ?? []).includes("socket") && CAT.COMPONENTS.parent.fields.socket === "string" && !breaks.length && !!CAT.COMPONENTS.socket, { sockets: CAT.COMPONENTS.sockets ?? null, legacy: CAT.COMPONENTS.parent?.legacy, breaks }]; });
 await C("D8", "a definition's meaning is pinned: a changed default, type or enum is caught (spec/registry-pin.json); additions are fine", () => {
   const pin = JSON.parse(read("spec/registry-pin.json")); const now = CAT.pinOf?.(); const g = CAT.pinBreaks?.(pin, now) ?? ["no pinBreaks"];
-  const was = CAT.COMPONENTS.light.defaults.intensity; CAT.COMPONENTS.light.defaults.intensity = 17;
-  const moved = CAT.pinBreaks?.(pin, CAT.pinOf()) ?? []; CAT.COMPONENTS.light.defaults.intensity = was;
+  const was = CAT.COMPONENTS.light.defaults.range; CAT.COMPONENTS.light.defaults.range = 17;
+  const moved = CAT.pinBreaks?.(pin, CAT.pinOf()) ?? []; CAT.COMPONENTS.light.defaults.range = was;
   // an addition (with its meaning of absence stated: D11) is fine
   const am0 = CAT.COMPONENTS.light.absentMeans;   // light has its own absentMeans since the shape audit (10-16): put them back after the probe
   CAT.COMPONENTS.light.fields.extra = "number"; CAT.COMPONENTS.light.absentMeans = { ...(am0 ?? {}), extra: "no extra" }; const added = CAT.pinBreaks?.(pin, CAT.pinOf()) ?? ["x"]; delete CAT.COMPONENTS.light.fields.extra; if (am0) CAT.COMPONENTS.light.absentMeans = am0; else delete CAT.COMPONENTS.light.absentMeans;
-  return [!g.length && moved.some((x: string) => /light\.intensity/.test(x)) && !added.length, { now: g.slice(0, 4), moved, added }]; });
+  return [!g.length && moved.some((x: string) => /light\.range/.test(x)) && !added.length, { now: g.slice(0, 4), moved, added }]; });
 await C("D8b", "the committed pin is exactly what the source pins now: a relaxed range drifts too, not only a break (run --pin)", () => {
   const pin = JSON.parse(read("spec/registry-pin.json")); const now = CAT.pinOf();
   const drift = Object.keys({ ...pin, ...now }).filter((k) => JSON.stringify(pin[k]) !== JSON.stringify(now[k]));
@@ -984,7 +984,7 @@ await C("PN2", "a break on a trial name (a narrowed range, a removed enum member
   const bare = CAT.pinVerdict(pin, now, null), acked = CAT.pinVerdict(pin, now, "test: why", "2026-10-16");
   return [!bare.ok && /--ack/.test(bare.why) && bare.breaks.length === 3 && acked.ok && /^- 2026-10-16: test: why\n/.test(acked.changelog) && /sound\.volume: its range narrowed/.test(acked.changelog) && /light\.kind: "spot" is no longer allowed/.test(acked.changelog) && /stage: the name is gone/.test(acked.changelog), [bare, acked]]; });
 await C("PN3", "a stable name's break is never re-pinned, acknowledged or not; an addition or a widened range needs no acknowledgement", () => {
-  const pin = CAT.pinOf(); pin.light.status = "stable"; const now = CAT.pinOf(); now.light.status = "stable"; now.light.defaults.intensity = 17;
+  const pin = CAT.pinOf(); pin.light.status = "stable"; const now = CAT.pinOf(); now.light.status = "stable"; now.light.defaults.range = 17;
   const st = CAT.pinVerdict(pin, now, "please"); const wide = CAT.pinOf(); wide.sound.ranges.volume = { min: 0, max: 2 }; wide.sound.fields.extra = "number"; wide.sound.absentMeans = { ...(wide.sound.absentMeans ?? {}), extra: "none" };
   const add = CAT.pinVerdict(CAT.pinOf(), wide, null);
   return [!st.ok && /STABLE/.test(st.why) && add.ok && !add.breaks.length && !add.changelog, [st.why, add]]; });

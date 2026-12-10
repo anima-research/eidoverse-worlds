@@ -16,7 +16,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { COMPONENTS } from '../../shared/protocol/componentspec.js';
-const LD = COMPONENTS.light.defaults;   // the registry's light defaults (spec/registry-pin.json pins the numbers)
+const LD = (await import('../../shared/protocol/componentspec.js')).materialize('light', {}).value;   // the registry's light, a point's defaults written in (intensity is by kind: its when rules)
 import { suite } from "../gate/suite.ts";
 
 // the realizer's renderer/network cone, stubbed exactly as unknown-comp-test does

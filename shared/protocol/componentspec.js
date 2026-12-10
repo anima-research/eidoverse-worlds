@@ -42,17 +42,18 @@ export const COMPONENTS = {
   // before decay existed fell off as 1.7, which a translation writes on it (tools/import-v1) so it keeps its look.
   // intensity 25.93 = the old rig's 16 cd at decay 1.7, matched at 5 m: 16 × 5^0.3 (tools/import-v1/translate-v1.js parityIntensity)
   light:     { on: "thing", fields: { kind: "string", color: "int", intensity: "number", range: "number", angle: "number", inner: "number", decay: "number", important: "bool", daytime: "string", shadows: "bool" },
-    defaults: { kind: "point", color: 0xffd9a0, intensity: 25.93, range: 10, decay: 2, important: false, daytime: "dim" }, enums: { kind: ["point", "spot", "directional"], daytime: ["dim", "full"] },
+    defaults: { kind: "point", color: 0xffd9a0, range: 10, decay: 2, important: false, daytime: "dim" }, enums: { kind: ["point", "spot", "directional"], daytime: ["dim", "full"] },
     dropped: { day: "renamed daytime: 'dim' (true) | 'full' (false)" },
-    when: [{ if: { kind: "spot" }, set: { angle: Math.PI / 4, inner: 0 } }],
+    // intensity by kind: a lamp's 25.93 cd, a sun's 2.6, the sky's own noon sun on the same scale (sky.js renderSkyMesh 0.4 + 2.2)
+    when: [{ if: { kind: "point" }, set: { intensity: 25.93 } }, { if: { kind: "spot" }, set: { intensity: 25.93, angle: Math.PI / 4, inner: 0 } }, { if: { kind: "directional" }, set: { intensity: 2.6 } }],
     ranges: { color: { min: 0, max: 0xffffff }, intensity: { min: 0 }, range: { gt: 0 }, angle: { gt: 0, max: Math.PI / 2 }, inner: { min: 0, max: Math.PI / 2 }, decay: { min: 0, max: 4 } },
     units: { range: "m", angle: "rad", inner: "rad" },
     absentMeans: { decay: "1.7: the falloff exponent the light rig used before it was written (three.js decay); an older light is written 1.7 when its world is translated",
       intensity: "the default; on a light with no decay (stored before 10-16) 16, the old rig's, written by the same repair",
       daytime: "dim: it follows the day cycle (an older value's day: false meant full)", shadows: "no shadows: it lights through things (a directional light is the world's sun, which always casts: this field is not read on one)" },
-    docs: { kind: "point (shines every way), spot (a cone along its -Z) or directional (a sun: parallel light along its -Z everywhere, KHR_lights_punctual's; range, decay and daytime unread; the first by id is the renderer's sun, in place of the sky's, and casts; its intensity is on the sky's scale, noon about 2.6)", color: "its colour, 0xRRGGBB, sRGB", intensity: "how bright it is: candela at decay 2 (KHR_lights_punctual); three.js units under this light's decay otherwise. Default 25.93: main's default light's brightness at 5 m", range: "a hard cutoff, metres: nothing beyond it is lit", angle: "a spot's cone half-angle, radians",
+    docs: { kind: "point (shines every way), spot (a cone along its -Z) or directional (a sun: parallel light along its -Z everywhere, KHR_lights_punctual's; range, decay and daytime unread; the first by id is the renderer's sun, in place of the sky's, and casts; its intensity is on the sky's scale, noon about 2.6)", color: "its colour, 0xRRGGBB, sRGB", intensity: "how bright it is: candela at decay 2 (KHR_lights_punctual); three.js units under this light's decay otherwise; a directional light's is on the sky's scale. Default by kind: 25.93 for a point or a spot (main's default light's brightness at 5 m), 2.6 for a directional light (the sky's noon sun)", range: "a hard cutoff, metres: nothing beyond it is lit", angle: "a spot's cone half-angle, radians",
       inner: "where a spot's edge starts to soften, radians", decay: "how it falls off with distance, an exponent: 2 = inverse square (physical, glTF), 0 = not at all", important: "first claim on a light slot (more important lights than slots: the nearest cast)", daytime: "dim (it dims by day, follows the day cycle) | full (it burns at noon too)", shadows: "it casts shadows (Godot's shadow_enabled): the owner says which lights cast; each viewer's shadowed-lamps dial caps how many lights (point or spot) cast at once, those whose light reaches the view first" },
-    help: "a light on this thing: {kind: point|spot|directional, color (0xRRGGBB, sRGB), intensity (candela at decay 2), range (m, a hard cutoff), decay (falloff exponent, default 2 = inverse square), important, daytime: dim|full, shadows (bool: it casts shadows)}; a spot shines along the thing's -Z with angle (its cone's half-angle, rad, default π/4) and inner (where the edge starts to soften, rad, default 0); a directional light is a sun: it shines along the thing's -Z axis and lights everything. The first one by id replaces the sky's sun and casts its shadows. Its intensity uses the sky's scale, where the noon sun is about 2.6, so the default of 25.93 is much brighter than noon. Range, decay and daytime are not read. day (true/false) is taken and stored as daytime" },
+    help: "a light on this thing: {kind: point|spot|directional, color (0xRRGGBB, sRGB), intensity (candela at decay 2), range (m, a hard cutoff), decay (falloff exponent, default 2 = inverse square), important, daytime: dim|full, shadows (bool: it casts shadows)}; a spot shines along the thing's -Z with angle (its cone's half-angle, rad, default π/4) and inner (where the edge starts to soften, rad, default 0); a directional light is a sun: it shines along the thing's -Z axis and lights everything. The first one by id replaces the sky's sun and casts its shadows. Its intensity uses the sky's scale, where the noon sun is about 2.6, and its default is 2.6. Range, decay and daytime are not read. day (true/false) is taken and stored as daytime" },
   mesh:      { on: "thing", fields: { shape: "string", size: "vec3" }, defaults: { shape: "box", size: [1, 1, 1] }, enums: { shape: ["box", "sphere", "cylinder", "plane", "capsule"] },
     ranges: { size: { min: 0.05, max: 200 } },
     absentMeans: { origin: "the centre of its base: it stands on its own origin (every referent centres primitives; ours stands, as a model does)", ignored: "a sphere ignores size[1] and size[2], a cylinder and a capsule size[2], a plane size[1]" },
@@ -588,6 +589,13 @@ export function unitTransform(v) {
 }
 /** A value with its definition's defaults written in: `defaults`, then each `when` rule that holds, never over a field
  *  that's there. {value, filled: [fields written]}. A non-object value, or a name with no definition, comes back as it is. */
+/** Why a spot's cone is refused, or null: its inner angle must be below its cone half-angle (the edge softens from inner out
+ *  to the cone; three draws an inner at or past the cone as no softening at all). A light that isn't a spot reads neither. */
+export function spotConeRefusal(v) {
+  if (!v || v.kind !== "spot" || typeof v.angle !== "number" || typeof v.inner !== "number" || v.inner < v.angle) return null;
+  const deg = (r) => `${+(r * 180 / Math.PI).toFixed(1)}°`;
+  return `a spot's inner angle (${deg(v.inner)}) must be smaller than its cone half-angle (${deg(v.angle)}). The edge softens between the two angles. Lower the inner angle, or widen the cone`;
+}
 export function materialize(comp, v) {
   const def = defOf(comp);
   if (!def || !v || typeof v !== "object" || Array.isArray(v)) return { value: v, filled: [] };
