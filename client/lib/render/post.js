@@ -57,7 +57,7 @@ import { autoExposure, AE_ABSENT, exposureOf } from './autoexposure.js';
 import { makePrePass } from './prepass.js';
 import { makeAo, aoContext, aoVisibility, SSAO_ABSENT } from './ao.js';
 import { makeSsil, SSIL_ABSENT } from './ssil.js';
-import { makeTaa, taaVelocityOutput } from './taa.js';
+import { makeTaa, taaVelocityOutput, taaReactiveOutput, TAA_SAMPLES } from './taa.js';
 import { deband } from './deband.js';
 
 // absent = Godot latest's default for each field (the registry's absentMeans say the same)
@@ -104,6 +104,12 @@ let SSIL = { ...SSIL_ABSENT };
 export function setSsil(e) {
   SSIL = { enabled: e?.ssilEnabled === true, ...Object.fromEntries(Object.keys(SSIL_FIELD).map((k) => [k, ssilNum(e, k)])) };
   if (built) tune(built);
+}
+/** A still: `draw` once, or under TAA its 16 jittered draws averaged (taa.js still), so a capture is antialiased as SMAA's or better. */
+export function drawStill(draw) {
+  if (!built?.taa) draw();   // drawn plain, or the draw that builds TAA
+  const t = built?.taa; if (!t) return;
+  try { for (let k = 0; k < TAA_SAMPLES; k++) { t.still(k); draw(); } } finally { t.still(null); }
 }
 /** The next frame takes the converged exposure at once (a still or an agent's snapshot: capture.js; a new world). */
 export function settleExposure() { built?.ae?.settle(); built?.taa?.reset(); }
@@ -156,8 +162,8 @@ function wanted() {
 const MRTS = new Map();
 const sceneMrt = (albedo, vel) => {
   const k = `${albedo}${vel}`; if (MRTS.has(k)) return MRTS.get(k);
-  const m = mrt({ output, ...(albedo && { diffuseColor }), ...(vel && { velocity: taaVelocityOutput() }) });
-  if (vel) m.setBlendMode('velocity', new THREE.BlendMode(THREE.MaterialBlending));   // a transparent surface's 0 blends to no change (TV7)
+  const m = mrt({ output, ...(albedo && { diffuseColor }), ...(vel && { velocity: taaVelocityOutput(), reactive: taaReactiveOutput() }) });
+  if (vel) for (const k of ['velocity', 'reactive']) m.setBlendMode(k, new THREE.BlendMode(THREE.MaterialBlending));   // a transparent surface's 0 blends to no change (TV7)
   MRTS.set(k, m); return m;
 };
 
@@ -221,7 +227,8 @@ function build(renderer, scene, camera, key) {
   let lit = ssil ? color.rgb.add(ssil.bounce) : color.rgb, seen = color;
   // TAA (render/taa.js) on the lit colour, before auto exposure and glow, as Godot's
   if (passes.includes('taa')) {
-    taa = makeTaa(renderer, ssil ? convertToTexture(vec4(lit, 1)) : color, scenePass.getTextureNode('velocity'), camera);
+    scenePass.getTexture('reactive').type = THREE.UnsignedByteType;   // a coverage: one byte
+    taa = makeTaa(renderer, ssil ? convertToTexture(vec4(lit, 1)) : color, scenePass.getTextureNode('velocity'), camera, scenePass.getTextureNode('reactive'));
     const resolve = taa.node.updateBefore;   // the scene pass first, not from inside the resolve's own render
     taa.node.updateBefore = (frame) => { scenePass.updateBefore(frame); return resolve(frame); };
     seen = taa.node; lit = seen.rgb;

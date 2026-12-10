@@ -4,11 +4,13 @@
 // positionNode or a morph target (three's VelocityNode took last frame's vertex from the raw geometry: the whole
 // displacement read as motion, every frame), the bone's motion for a skinned mesh, the transform's for a displaced mesh,
 // none for a surface that rides the camera (its positionPreviousNode), and what is behind a transparent surface (it writes
-// none). Then the resolve: a bright box moving over a dark floor leaves no trail (Godot's box clip).
+// none). A moving transparent sprite takes this frame (the reactive mask); a sun shadow sliding over a still floor does not
+// drag; a still is antialiased. Then the resolve: a bright box moving over a dark floor leaves no trail (Godot's box clip).
 //   bun test/client/taa-pixels-check.ts   (its own scratch server, world and Chromium; WebGL 2, as post-pixels)
 // Mutations (must go red, by hand): velocity.js's setupPosition patch removed (TV2, TV3, TV5); its `positionPreviousNode`
 // branch dropped (TV6); velocityOutput writing transparent surfaces too (TV7); skinning() dropped from the patch (TV4); the
-// velocity projected through the jittered matrix (TV1); taa.js's clip gamma × 100 (TG1); its disocclusion dropped (TG2).
+// velocity projected through the jittered matrix (TV1); taa.js's clip gamma × 100 (TG1, TC1); its disocclusion dropped (TG2);
+// post.js drawStill's accumulation dropped (TS1); the reactive mask ignored (TR1).
 import { scratchBench, mkCheck } from "../harness/harness.ts";
 import { until } from "../gate/wait.ts";
 
@@ -187,6 +189,76 @@ try {
   console.log(`  · TG2 ${JSON.stringify(g2)}`);
   check("TG2 with the clip off and history held, the pixels a moving box has just left show the floor, not the box: last frame a nearer surface stood there (mean brightening under 8 grey; green 12-10: 3.6, the depth test off: 157)",
     g2.box > 1000 && g2.last < 8, JSON.stringify(g2));
+
+  // TR1: a transparent sprite (a nameplate) writes no velocity, so its old place stayed in the history: doubled text while
+  // walking. The reactive mask makes its pixels take this frame: a white disc sprite sliding 4 px a frame over the dark floor
+  // looks, inside its core, as a frame with no history draws it (mean difference under 1.5 grey; green 12-10: 0.35, the mask ignored: 3.6)
+  const tr1 = await js(`const p = globalThis.__tp, THREE = p.THREE, T = p.TSL; p.clear();
+    const fm = new THREE.MeshBasicNodeMaterial(); fm.colorNode = T.vec3(T.sin(T.positionWorld.x.mul(12)).mul(T.sin(T.positionWorld.y.mul(12))).mul(0.05).add(0.07));
+    const floor = new THREE.Mesh(new THREE.PlaneGeometry(40, 20), fm); floor.position.z = -0.5; p.S.add(floor);
+    const N = 32, px = new Uint8Array(N * N * 4); for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) { const k = (y * N + x) * 4, r = Math.hypot(x - 15.5, y - 15.5); px.set([255, 255, 255, r < 12 ? 255 : r < 15 ? 255 * (15 - r) / 3 : 0], k); }
+    const tex = new THREE.DataTexture(px, N, N); tex.needsUpdate = true;
+    const sp = new THREE.Sprite(new THREE.SpriteNodeMaterial({ map: tex, transparent: true })); sp.scale.setScalar(0.6); sp.position.set(-1.6, 0, 0); p.S.add(sp);
+    const taa = p.post.postDebug()._pipe.taa, L = (a, i) => 0.2126 * a[i] + 0.7152 * a[i + 1] + 0.0722 * a[i + 2];
+    for (let i = 0; i < 16; i++) await p.frame();
+    const x0 = p.ndc(sp.position).x, dx = 4 / (p.W / 2) / ((p.ndc(new THREE.Vector3(-1.5, 0, 0)).x - x0) / 0.1);
+    let a = null; for (let i = 0; i < 24; i++) { sp.position.x += dx; await p.frame(); if (i === 23) a = p.grab().slice(); }
+    taa.u.blend.value = 1; let b = null; try { await p.frame(); b = p.grab().slice(); } finally { taa.u.blend.value = 1 / 16; }
+    const c = p.ndc(sp.position), cx = (c.x + 1) / 2 * p.W, cy = (1 - c.y) / 2 * p.H, r = 0.3 / (2 * Math.tan(25 * Math.PI / 180) * 6) * p.H;
+    let d = 0, n = 0; for (let y = Math.round(cy - r); y < cy + r; y++) for (let x = Math.round(cx - r); x < cx + r; x++) { if (Math.hypot(x - cx, y - cy) > 0.7 * r) continue; const k = (y * p.W + x) * 4; d += Math.abs(L(a, k) - L(b, k)); n++; }
+    return { mean: +(d / n).toFixed(2), n, r: +r.toFixed(1) };`);
+  console.log(`  · TR1 ${JSON.stringify(tr1)}`);
+  check("TR1 a transparent sprite moving 4 px a frame (a nameplate on a walking body) is drawn as this frame shows it, not doubled: inside its core it differs from a frame with no history by under 1.5 grey (the reactive mask)",
+    tr1.n > 100 && tr1.mean < 1.5, JSON.stringify(tr1));
+
+  // TC1: R's crawl. A caster above the camera (out of view) slides its sun shadow 2 px a frame across a still floor for 24
+  // frames; the shadow's trailing edge under TAA is where a frame with no history draws it, within 1.5 px (the floor has no
+  // velocity, so only the box clip keeps the old shadow from dragging behind)
+  const tc1 = await js(`const p = globalThis.__tp, THREE = p.THREE, { renderer } = p; p.clear();
+    const floor = new THREE.Mesh(new THREE.PlaneGeometry(20, 20), p.mat({ color: 0xc0c0c0 })); floor.rotation.x = -Math.PI / 2; floor.receiveShadow = true; p.S.add(floor);
+    const sun = new THREE.DirectionalLight(0xffffff, 3); sun.position.set(0, 10, 0); sun.castShadow = true; sun.shadow.mapSize.set(1024, 1024);
+    sun.shadow.camera.left = sun.shadow.camera.bottom = -4; sun.shadow.camera.right = sun.shadow.camera.top = 4; p.S.add(sun, sun.target);
+    const box = new THREE.Mesh(new THREE.BoxGeometry(0.8, 0.2, 0.8), p.mat()); box.castShadow = true; box.position.set(-0.8, 5, 0); p.S.add(box);
+    const cam0 = p.cam.clone(); p.cam.position.set(0, 3, 0); p.cam.up.set(0, 0, -1); p.cam.lookAt(0, 0, 0); p.cam.updateMatrixWorld();
+    const L = (a, i) => 0.2126 * a[i] + 0.7152 * a[i + 1] + 0.0722 * a[i + 2];
+    // the shadow's left (trailing) edge, sub-pixel: where the mean of the middle rows crosses halfway between shadow and floor
+    const edge = (px) => { const prof = []; for (let x = 0; x < p.W; x++) { let t = 0; for (let y = p.H / 2 - 4; y < p.H / 2 + 4; y++) t += L(px, (y * p.W + x) * 4); prof.push(t / 8); }
+      const lo = Math.min(...prof), hi = Math.max(...prof), mid = (lo + hi) / 2, m = prof.indexOf(lo);
+      for (let x = m; x > 0; x--) if (prof[x - 1] >= mid) return { x: x - 1 + (prof[x - 1] - mid) / Math.max(1e-6, prof[x - 1] - prof[x]), lo: Math.round(lo), hi: Math.round(hi) };
+      return { x: null, lo, hi }; };
+    try {
+      for (let i = 0; i < 16; i++) await p.frame();
+      const dx = 2 / (p.W / 2) * 3 * Math.tan(25 * Math.PI / 180) * (p.W / p.H);   // 2 px on the floor, 3 m below the camera
+      for (let i = 0; i < 24; i++) { box.position.x += dx; await p.frame(); }
+      const a = edge(p.grab());
+      p.post.settleExposure(); await p.frame(); const b = edge(p.grab());   // the same pose, no history
+      return { taa: a, fresh: b, lag: a.x != null && b.x != null ? +Math.abs(a.x - b.x).toFixed(2) : null };
+    } finally { p.cam.copy(cam0); p.cam.updateMatrixWorld(); p.S.remove(sun, sun.target); }`);
+  console.log(`  · TC1 ${JSON.stringify(tc1)}`);
+  check("TC1 a sun shadow sliding 2 px a frame over a still floor does not drag: its trailing edge under TAA is within 1.5 px of a frame with no history (green 12-10: 0.7; the clip off: 1.9)",
+    tc1.lag != null && tc1.taa.hi - tc1.taa.lo > 40 && tc1.lag < 1.5, JSON.stringify(tc1));
+
+  // TS1: a still (capture.js, through post.js drawStill) under TAA is antialiased at least as well as SMAA's: a white plane
+  // turned 20° on black, against the truth (the plain frame at 4× the pixels, averaged down): mean error on the edge pixels
+  const ts1 = await js(`const p = globalThis.__tp, THREE = p.THREE, { renderer } = p, { settings } = await import('/lib/settings.js'); p.clear();
+    const box = new THREE.Mesh(new THREE.PlaneGeometry(2.4, 1.6), new THREE.MeshBasicNodeMaterial({ color: 0xffffff })); box.rotation.z = 20 * Math.PI / 180; p.S.add(box);
+    const L = (a, i) => 0.2126 * a[i] + 0.7152 * a[i + 1] + 0.0722 * a[i + 2];
+    const draw = () => { p.cam.updateMatrixWorld(); p.post.postPass(renderer, p.S, p.cam)(); };
+    for (let i = 0; i < 8; i++) await p.frame();
+    p.post.drawStill(draw); const taa = p.grab().slice();
+    settings.set('render.screenSpaceAA', 'smaa'); for (let i = 0; i < 4; i++) await p.frame();
+    p.post.drawStill(draw); const smaa = p.grab().slice(), key = p.post.postDebug().passes;
+    // the truth: plain, at 4× the pixel ratio, read in the same task and averaged over each 4 × 4
+    settings.set('render.screenSpaceAA', 'off'); const pr = renderer.getPixelRatio(); renderer.setPixelRatio(4 * pr);
+    const cv = renderer.domElement, c4 = document.createElement('canvas'); c4.width = cv.width; c4.height = cv.height; const g4 = c4.getContext('2d', { willReadFrequently: true });
+    await new Promise((r) => requestAnimationFrame(r)); renderer.render(p.S, p.cam); g4.drawImage(cv, 0, 0); const big = g4.getImageData(0, 0, c4.width, c4.height).data, BW = c4.width;
+    renderer.setPixelRatio(pr); settings.set('render.screenSpaceAA', 'taa'); for (let i = 0; i < 2; i++) await p.frame();
+    let e1 = 0, e2 = 0, n = 0; for (let y = 0; y < p.H; y++) for (let x = 0; x < p.W; x++) { let t = 0; for (let j = 0; j < 4; j++) for (let i = 0; i < 4; i++) t += L(big, ((y * 4 + j) * BW + x * 4 + i) * 4); t /= 16;
+      if (t < 12 || t > 200) continue; const k = (y * p.W + x) * 4; e1 += Math.abs(L(taa, k) - t); e2 += Math.abs(L(smaa, k) - t); n++; }
+    return { edgePx: n, taa: +(e1 / n).toFixed(2), smaa: +(e2 / n).toFixed(2), smaaKey: key, big: [c4.width, c4.height] };`);
+  console.log(`  · TS1 ${JSON.stringify(ts1)}`);
+  check("TS1 a still under TAA (16 jittered draws averaged) is antialiased at least as well as SMAA's: its mean error on a turned plane's edge pixels, against the frame at 4× the pixels, is no larger, and under 45 grey (green 12-10: 31; one unjittered draw: 63; SMAA's: 68)",
+    /smaa/.test(ts1.smaaKey) && ts1.edgePx > 100 && ts1.taa <= ts1.smaa && ts1.taa < 45, JSON.stringify(ts1));
 
   const real = errors.filter((e) => !/popErrorScope|sky finish/.test(e));
   check("TP-errors no page errors", real.length === 0, JSON.stringify(real.slice(0, 4)));
