@@ -54,7 +54,7 @@ const { until } = await import('../gate/wait.ts');
 const MESH = { shape: 'box', size: [2, 2, 2] };
 // a two-cell room with its north wall, no doorway (structure-collider-test's house, without its door)
 const HOUSE = { levels: [{ y: 0, tiles: [[0, 0], [1, 0]], walls: [[0, 0, 0], [0, 1, 0]] }] };
-const W = scratchWorld('collideroff');
+const W = scratchWorld('collideroff', { requires: ['eidoverse:pieces@1'] });   // its door rows build a thing with a piece
 W.seed({
   meshoff: { pos: [5, 0, 0], mesh: MESH, collider: { enabled: false } },
   meshhulls: { pos: [10, 0, 0], mesh: MESH, collider: { blocks: ['hulls'] } },

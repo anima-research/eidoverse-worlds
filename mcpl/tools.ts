@@ -1122,7 +1122,7 @@ export const HANDLERS: Record<string, ToolHandler> = {
       const base = ag.componentsOf(wireId);
       const { ops, errors, asks } = id === WORLD_ID
         ? { ...worldEditOps(ag.worldFold(), (a.set ?? {}) as Record<string, unknown>, { now: Date.now() }), asks: undefined }
-        : editOps(rec, id, (a.set ?? {}) as Record<string, unknown>, { world: foldWorld(ag), pieces: ag.requires.includes(PIECES), box: rec.model ? await ag.modelBox(String(rec.model)) : null });
+        : editOps(rec, id, (a.set ?? {}) as Record<string, unknown>, { world: foldWorld(ag), pieces: (ag.requires ?? []).includes(PIECES), box: rec.model ? await ag.modelBox(String(rec.model)) : null });
       const L: string[] = [];
       for (const e of errors) L.push(`refused: ${e}`);
       for (const q of (asks ?? []) as any[]) if (q.kind === 'confirm' || q.options.length) L.push(q.kind === 'choice'

@@ -268,10 +268,7 @@ try {
   check("E1 the Inspector shows an Openable card with its rows (open, door locked, opens by, turns, hinge axis, takes)", await waitFor(`(() => { const c = ${card}; if (!c) return false; const L = [...c.querySelectorAll('.sp-label')].map((l) => l.textContent); return ['open', 'door locked', 'opens by', 'turns', 'hinge axis', 'takes'].every((x) => L.includes(x)); })()`, 6000),
     { rows: await evalJson(`[...(${card}?.querySelectorAll('.sp-label') ?? [])].map((l) => l.textContent)`), groups: await evalJson(`[...(${insp}?.querySelectorAll('.sp-group') ?? [])].map((g) => g.textContent.slice(0, 60))`), sel: await evalJson(`import('/lib/scenegraph.js').then((m) => m.sceneSelected())`) });
   const clicked = await evalJson(cardBtn("/hinge on its right edge/"));
-  // since the object root (shared/protocol/pieces.js originPlan): the gate's origin moves to that edge, its model a piece
-  const gateBody = () => Object.values(disk().entities).find((e: any) => e.c.parent?.to === N("gate") && e.c.parent.piece === true) as any;
-  check("E2 'hinge on its right edge' moves its origin to the +x edge of its box (one act): its model is a piece on its -x side", clicked && await waitDisk(() => !disk().entities[N("gate")]?.c.pivot && (gateBody()?.c.transform?.pos?.[0] ?? 1) < -0.2),
-    { clicked, gate: disk().entities[N("gate")]?.c.transform, body: gateBody()?.c.transform });
+  check("E2 'hinge on its right edge' puts its pivot on the +x edge of its box (one act)", clicked && await waitDisk(() => (disk().entities[N("gate")]?.c.pivot?.pos?.[0] ?? -1) > 0.2), { clicked, pivot: disk().entities[N("gate")]?.c.pivot });
   await page(`(await import('/lib/scenegraph.js')).sceneSelect('box1'); return true;`);
   await waitFor(`import('/lib/scenegraph.js').then((m) => m.sceneSelected() === 'box1')`);
   await waitFor(`![...${insp}.querySelectorAll('.sp-group')].some((g) => /Openable/.test(g.textContent))`); // the Inspector has left the gate (box1 has no Openable yet)

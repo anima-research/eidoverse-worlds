@@ -371,7 +371,7 @@ console.log('— N. a hello refusal stops the redial, and a later connect() star
   const first = { joins, refusals: refusals.length };
   refuse = false; w.connect(); await tryUntil('A later connect() redials once its socket closes.', () => joins >= 3, { ms: 10000 });
   w.close(); fake.stop(true);
-  check('G3-091 a refused hello: one join, onRefused once with the words, no redial', first.joins === 1 && first.refusals === 1 && /update the client/.test(refusals[0] ?? ''), JSON.stringify(first));
+  check('G3-091 a refused hello: one join, onRefused once with the words, no redial', first.joins === 1 && first.refusals === 1 && /requires a newer version of the engine to run\. Update eidoverse-worlds\./.test(refusals[0] ?? ''), JSON.stringify(first));
   check('…and a later connect() is not taken for refused: its close redials', refusals.length === 1 && joins >= 3, JSON.stringify({ joins, refusals: refusals.length, logs: logs.slice(-3) }));
 }
 
