@@ -77,6 +77,9 @@ const lint = W.call("lint", {}).warnings ?? [];
 const acts = lint.find((x: any) => x.kind === "piece-acts");
 check("lint names a piece's reactions as never acting, and the thing they'd go to", acts?.id === "bad-leaf" && acts.thing === "frame" && acts.comps?.includes("reactions"), JSON.stringify(acts ?? lint));
 check("lint names a dynamic thing with pieces (no compound shapes yet)", lint.some((x: any) => x.kind === "dynamic-pieces" && x.id === "ball"), JSON.stringify(lint.map((x: any) => x.kind)));
+// the swing stands 2.5 m up with nothing under it: lint says so of the swing, measured by its seat, not of the seat
+check("lint says a thing with pieces floats, by its pieces' box, and not its piece", lint.some((x: any) => x.kind === "floating" && x.id === "swing") && !lint.some((x: any) => ["floating", "sunk"].includes(x.kind) && x.id === "swing-seat"),
+  JSON.stringify(lint.filter((x: any) => ["floating", "sunk"].includes(x.kind)).map((x: any) => x.id)));
 check("control: lint says nothing of the door's plain leaf, or the cup", !lint.some((x: any) => ["piece-acts", "dynamic-pieces"].includes(x.kind) && ["door-leaf", "door", "cup", "tray"].includes(x.id)));
 
 console.log("\nset origin here (pieces.js originPlan): the thing keeps its id and everything stays where it is");
@@ -121,6 +124,8 @@ check("hang under a beam puts the seat's origin at the beam's underside, its mes
   hs.ok && !!sb && !st().entities.seat2.c.pivot && !st().entities.seat2.c.mesh && Math.abs(W.call("inspect", { id: "seat2" }).world.pos[1] - (W.call("measure", { id: "beam" }).bounds.min[1])) < 1e-3 && Math.abs(seatBox?.min[1] - 0.5) < 0.05,
   JSON.stringify([hs.refused ?? hs.notes?.find((n: any) => n.hinge), W.call("inspect", { id: "seat2" }).world?.pos, seatBox]));
 
+const placedNote = hs.notes?.find((x: any) => x.placed)?.placed;
+check("…and its placed note says where it stands now, its new origin", near3(placedNote?.pos, W.call("inspect", { id: "seat2" }).world?.pos), JSON.stringify([placedNote, W.call("inspect", { id: "seat2" }).world?.pos]));
 const moved = W.call("place", { id: "seat2", at: [15, -18] });
 check("a thing whose origin moved is still placed by its shape: the seat's piece lands on the ground", moved.ok && Math.abs(wpos("seat2")?.min[1]) < 1e-3, JSON.stringify(moved.refused ?? wpos("seat2")));
 

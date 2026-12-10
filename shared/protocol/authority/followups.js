@@ -11,7 +11,7 @@ import { geomOf, boxOfM, geomE, meshShape } from "./catalogue.js";
 import { delOp, followUp, cascadeOf, isE, lockedC, opsQuiet, qr3, scratch, setOp } from "./storage.js";
 import { tileSaid } from "../../terrainshape.js";
 import { aabb, ancestors, descendants, localFrom, qYaw, satCost, satDepth, worldT } from "./math.js";
-import { familyOf, groundOf, groundReady, near, piecesOf, spatial, spend, supportBelow, supportUnder } from "./spatial.js";
+import { familyOf, groundOf, groundReady, near, piecesOf, spatial, spend, supportBelow, supportUnder, thingAabb } from "./spatial.js";
 import { backward, entryBy } from "./rights.js";
 import { admit } from "./gate.js";
 import { thingIn } from "../pieces.js";
@@ -238,10 +238,11 @@ function warnings(st, ids, strict = false) {
   try {
   for (; k < ids.length; k++) { const id = ids[k];
     out.push(...pieceWarnings(st, id));
-    const g = ix.rec.get(id); const b = g?.box; if (!b) continue;
+    const g = ix.rec.get(id); const piece = st.entities[id]?.c.parent?.piece === true;
+    const b = g?.box ?? (piecesOf(st, id).length ? thingAabb(st, id) : null); if (!b) continue;   // a thing with pieces stands by their box
     const fam = familyOf(st, id);
-    const mine = g.obbs;
-    for (const o of near(st, g.q.min, g.q.max)) { if (fam.has(o)) continue; const go = ix.rec.get(o);
+    const mine = g?.obbs ?? [];   // overlaps: each piece under its own id
+    if (g?.box) for (const o of near(st, g.q.min, g.q.max)) { if (fam.has(o)) continue; const go = ix.rec.get(o);
       let deepest = -Infinity;
       for (let i = 0; i < mine.length; i++) for (let j = 0; j < go.obbs.length; j++) { const x = g.ext[i], y = go.ext[j]; spend(1);
         if (x.min[0] > y.max[0] || x.max[0] < y.min[0] || x.min[1] > y.max[1] || x.max[1] < y.min[1] || x.min[2] > y.max[2] || x.max[2] < y.min[2]) continue;
@@ -250,6 +251,7 @@ function warnings(st, ids, strict = false) {
     const cx = (b.min[0] + b.max[0]) / 2, cz = (b.min[2] + b.max[2]) / 2;
     if (!ground) { if (strict) groundOf(st).height(cx, cz);
       if (B && (outsideWorld(B, b.min) || outsideWorld(B, b.max))) out.push({ id, kind: "out-of-bounds", bounds: B }); continue; }
+    if (piece) { if (B && (outsideWorld(B, b.min) || outsideWorld(B, b.max))) out.push({ id, kind: "out-of-bounds", bounds: B }); continue; }   // sunk or floating: its thing's, by the box of all its pieces
     const sup = supportBelow(st, cx, cz, b.min[1], fam);
     const hungFrom = ancestors(st, id).find((p) => { const pb = ix.rec.get(p)?.box; return pb && pb.max[1] > b.max[1]; });
     if (!hungFrom && sup.y - b.min[1] > 0.005 && sup.y - b.min[1] < 0.3) out.push({ id, kind: "sunk", depth: r3(sup.y - b.min[1]), into: sup.id });

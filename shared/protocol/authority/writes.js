@@ -426,7 +426,7 @@ function buildPlace(ctx, a) {
     const hit = free(pos[0], pos[1], pos[2], yaw, new Set()); if (hit) relaxed.push(`overlaps ${hit}: nothing nearer was free`); }
   const off = qrot(yawQ(yaw), C); const restsAt = pos[1];
   const wt = { pos: [pos[0] - off[0], pos[1] - lo[1], pos[2] - off[2]].map(r3), q: qr3(qmul(yawQ(yaw), tilt)), scale };
-  const ops = [];
+  const ops = []; let at = wt.pos;   // where its origin stands, for the placed note (a hang may move it to the hinge)
   if (a.attach && support !== "ground") {
     ops.push(setOp(a.id, "parent", { to: support }));
     const s2 = scratch(st, [setOp(a.id, "parent", { to: support })]);
@@ -449,6 +449,7 @@ function buildPlace(ctx, a) {
         ctx.notes.push({ id: a.id, hinge: { y: r3(tie), why: `it swings from the underside of ${a.hang} right above it (its pivot: its origin can't move there, as ${plan.refused})` } }); }
       else {
         ops[ti] = setOp(a.id, "transform", plan.transform);
+        at = wt.pos.map((v, i) => r3(v + qrot(wt.q, d.map((x, k) => x * (scale[k] || 1)))[i]));
         const bid = plan.body ? mint(ctx.st) : null;
         if (bid) { ops.push(...createOps(bid, { ...plan.body, transform: plan.bodyTransform, parent: { to: a.id, piece: true } })); ctx.refs.add(bid); }
         for (const k of plan.drop) ops.push(delOp(a.id, k));
@@ -457,7 +458,7 @@ function buildPlace(ctx, a) {
       }
     }
   }
-  ctx.notes.push({ id: a.id, placed: { pos: wt.pos, restsAt: r3(restsAt), ...(a.lying ? { lying: true } : {}), yawDeg: r3(yaw * 180 / Math.PI), on: support, ridesWith: a.attach && support !== "ground" ? support : null }, ...(relaxed.length ? { relaxed } : {}) });
+  ctx.notes.push({ id: a.id, placed: { pos: at, restsAt: r3(restsAt), ...(a.lying ? { lying: true } : {}), yawDeg: r3(yaw * 180 / Math.PI), on: support, ridesWith: a.attach && support !== "ground" ? support : null }, ...(relaxed.length ? { relaxed } : {}) });
   ctx.refs.add(a.id);
   return ops;
 }
