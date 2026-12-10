@@ -81,11 +81,11 @@ export async function optimizeGlb(bytes: Uint8Array): Promise<Uint8Array> {
   return io.writeBinary(doc);
 }
 
-// a SIGKILL skips every `finally`, and under PrivateTmp a leaked scratch is charged to the cgroup that just ran out
-function dieWithEncoder(proc: { signalCode: string | null }, tmp: string) {
-  if (proc.signalCode !== "SIGKILL" || !import.meta.main) return;
-  rmSync(tmp, { recursive: true, force: true });
-  process.kill(process.pid, "SIGKILL");
+/** An encoder the kernel killed (SIGKILL: the unit's cgroup ran out of memory) ends the whole pass, not one texture: the
+ *  next encode would only meet the same wall. Thrown, so every `finally` removes its scratch on the way out. */
+export class EncoderKilledError extends Error {}
+function throwIfKilled(proc: { signalCode: string | null }) {
+  if (proc.signalCode === "SIGKILL") throw new EncoderKilledError("encoder killed (SIGKILL)");
 }
 const COLOR_SLOT = /baseColor|emissive/i;
 
@@ -172,7 +172,7 @@ async function ktx2CompressTextures(doc: Document, encoder: string, caps?: Map<T
       const args = ktx2EncodeArgs(encoder, isToktx, srgb, uastc, inPath, outPath, isToktx ? resize : null);
       const proc = Bun.spawn(args, { stdout: "ignore", stderr: "pipe" });
       const code = await proc.exited;
-      dieWithEncoder(proc, tmp);
+      throwIfKilled(proc);
       const err = (await new Response(proc.stderr).text()).trim();
       if (code !== 0 || !existsSync(outPath)) {
         console.error(`[optimize] ktx2: encode failed on ${label} (${err.split("\n")[0] || `exit ${code}`}) — texture kept as-is`);
@@ -723,7 +723,7 @@ export async function transcodeVrmKtx2(bytes: Uint8Array, encoder: string):
       const outPath = join(tmp, `${i}.ktx2`);
       const proc = Bun.spawn(ktx2EncodeArgs(encoder, isToktx, srgb, uastc, inPath, outPath), { stdout: "ignore", stderr: "pipe" });
       const code = await proc.exited;
-      dieWithEncoder(proc, tmp);
+      throwIfKilled(proc);
       const err = (await new Response(proc.stderr).text()).trim();
       if (code !== 0 || !existsSync(outPath)) {
         console.error(`[optimize] ktx2-vrm: encode failed on ${label} (${err.split("\n")[0] || `exit ${code}`}) — image kept as-is`);
@@ -856,7 +856,7 @@ export async function transcodeImageKtx2(src: Uint8Array, srcPath: string, encod
     const isToktx = basename(encoder).toLowerCase().includes("toktx");
     const proc = Bun.spawn(ktx2EncodeArgs(encoder, isToktx, cls.srgb, cls.uastc, inPath, outPath), { stdout: "ignore", stderr: "pipe" });
     const code = await proc.exited;
-    dieWithEncoder(proc, tmp);
+    throwIfKilled(proc);
     const err = (await new Response(proc.stderr).text()).trim();
     if (code !== 0 || !existsSync(outPath))
       throw new Error(`ktx2-img: encode failed (${err.split("\n")[0] || `exit ${code}`})`);
@@ -969,6 +969,8 @@ if (import.meta.main) {
     console.log(`[optimize] ${src.length} -> ${out.length} bytes (${(src.length / out.length).toFixed(1)}x, ${ms}ms)`);
     process.exit(0);
   } catch (e) {
+    // 128 + SIGKILL, as a shell reports a killed child: the pump (server/upload.ts) defers a death, never marks it failed
+    if (e instanceof EncoderKilledError) { console.error(`[optimize] ${e.message}: deferred, not failed`); process.exit(137); }
     console.error(`[optimize] ${(e as Error).stack ?? e}`);
     process.exit(1);
   }

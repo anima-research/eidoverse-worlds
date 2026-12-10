@@ -85,30 +85,42 @@ if (process.platform === "linux") {
   const ownOom = readFileSync("/proc/self/oom_score_adj", "utf8").trim();
   ok(ownOom !== "1000", `(this test itself does not run at oom_score_adj 1000, or the child would inherit it and the next row pass: ${ownOom})`);
   ok(seen.oom === "1000", `the child is the kernel's first pick for an OOM kill (oom_score_adj; saw ${JSON.stringify(seen)})`);
-  // 6b. an encoder the kernel kills for memory (SIGKILL; the real optimizer, a fake toktx) kills the pass the same way,
-  //     so row 5's rule defers it: never a .failed "failure" for what the box couldn't afford
-  // it leaves what the scratch held when it ran, so the rows below can't pass on a pass that never reached the encoder
+  // 6b. an encoder the kernel kills for memory (SIGKILL; the real optimizer, a fake toktx) ends the pass as a death the
+  //     pump defers (exit 137, 128 + SIGKILL, as a shell reports one): never a .failed "failure" for what the box couldn't afford
+  // each run appends what the scratch held when it ran, so the rows below can't pass on a pass that never reached the encoder
   const ran = join(root, "toktx.ran");
-  const killer = join(root, "toktx"); writeFileSync(killer, `#!/bin/sh\nls -A "$TMPDIR" > '${ran}'\nkill -KILL $$\n`); chmodSync(killer, 0o755);
-  const { PNG } = await import("pngjs"); const png = new PNG({ width: 4, height: 4 }); png.data.fill(200);
-  const img = join(root, "src", "tile.png"); writeFileSync(img, PNG.sync.write(png));
+  const killer = join(root, "toktx"); writeFileSync(killer, `#!/bin/sh\nls -A "$TMPDIR" | tr '\\n' ' ' >> '${ran}'; echo >> '${ran}'\nkill -KILL $$\n`); chmodSync(killer, 0o755);
+  const runs = () => existsSync(ran) ? readFileSync(ran, "utf8").split("\n").filter(Boolean) : [];
+  const { PNG } = await import("pngjs");
+  const tile = (v: number) => { const png = new PNG({ width: 4, height: 4 }); png.data.fill(v); return PNG.sync.write(png); };
+  const img = join(root, "src", "tile.png"); writeFileSync(img, tile(200));
   const scratch = join(root, "enc-tmp"); mkdirSync(scratch);   // its TMPDIR: the pass's scratch must not outlive the kill
   const enc = spawnSync(process.execPath, ["run", "server/optimize.ts", "--ktx2-img", img, join(root, "tile.ktx2")],
     { env: { ...process.env, KTX2_TOKTX: killer, TMPDIR: scratch }, cwd: import.meta.dir + "/../..", encoding: "utf8" });
-  ok(enc.signal === "SIGKILL", `an encoder killed by SIGKILL kills --ktx2-img the same way (saw status ${enc.status}, signal ${enc.signal}: ${(enc.stderr ?? "").trim().split("\n").pop()})`);
-  const held = existsSync(ran) ? readFileSync(ran, "utf8").trim() : null;
-  ok(held, `…the encoder ran, with the pass's scratch in its TMPDIR (saw ${JSON.stringify(held)})`);
-  ok(readdirSync(scratch).length === 0, `…and removes its scratch first: under PrivateTmp a leaked one sits in the cgroup that just ran out (left ${readdirSync(scratch).join(", ")})`);
-  // …only where the optimizer is the process (the pump's child): a tool that calls the encoder in-process (tools/assets/
-  // lod-census.ts) sees an encode failure and goes on, its own state intact
+  ok(enc.status === 137 && /encoder killed/.test(enc.stderr ?? ""), `an encoder killed by SIGKILL: --ktx2-img says so and exits 137, the code the pump defers (saw status ${enc.status}, signal ${enc.signal}: ${(enc.stderr ?? "").trim().split("\n").pop()})`);
+  ok(runs()[0]?.trim(), `…the encoder ran, with the pass's scratch in its TMPDIR (saw ${JSON.stringify(runs())})`);
+  ok(readdirSync(scratch).length === 0, `…and the pass's own finally removed its scratch: under PrivateTmp a leaked one sits in the cgroup that just ran out (left ${readdirSync(scratch).join(", ")})`);
+  // an in-process caller (tools/assets/lod-census.ts) gets the error at the first kill: no second encode into the same wall
   rmSync(ran, { force: true });
-  const inproc = spawnSync(process.execPath, ["-e", `const { transcodeImageKtx2 } = await import("./server/optimize.ts");
-    try { await transcodeImageKtx2(new Uint8Array(require("node:fs").readFileSync(${JSON.stringify(img)})), ${JSON.stringify(img)}, ${JSON.stringify(killer)}); } catch {}
-    console.log("alive")`], { env: { ...process.env, TMPDIR: scratch }, cwd: import.meta.dir + "/../..", encoding: "utf8" });
-  ok(existsSync(ran) && inproc.status === 0 && inproc.stdout.trim().endsWith("alive"), `an in-process caller outlives an encoder killed by SIGKILL (saw status ${inproc.status}, signal ${inproc.signal}, ran ${existsSync(ran)}: ${(inproc.stderr ?? "").trim().split("\n").pop()})`);
-  ok(readdirSync(scratch).length === 0, `…and its scratch is still removed, by the call's own finally (left ${readdirSync(scratch).join(", ")})`);
+  const two = join(root, "two.glb");
+  { const { Document, NodeIO } = await import("@gltf-transform/core"); const doc = new Document(); const buf = doc.createBuffer();
+    const tex = (n: string, v: number) => doc.createTexture(n).setImage(new Uint8Array(tile(v))).setMimeType("image/png");
+    const mat = doc.createMaterial("m").setBaseColorTexture(tex("base", 200)).setEmissiveTexture(tex("glow", 90));
+    const prim = doc.createPrimitive().setMaterial(mat)
+      .setAttribute("POSITION", doc.createAccessor().setType("VEC3").setBuffer(buf).setArray(new Float32Array([0, 0, 0, 1, 0, 0, 0, 1, 0])))
+      .setAttribute("TEXCOORD_0", doc.createAccessor().setType("VEC2").setBuffer(buf).setArray(new Float32Array([0, 0, 1, 0, 0, 1])));
+    doc.createScene("s").addChild(doc.createNode("n").setMesh(doc.createMesh("g").addPrimitive(prim)));
+    writeFileSync(two, await new NodeIO().writeBinary(doc)); }
+  const inproc = spawnSync(process.execPath, ["-e", `const { transcodeVrmKtx2, EncoderKilledError } = await import("./server/optimize.ts");
+    try { await transcodeVrmKtx2(new Uint8Array(require("node:fs").readFileSync(${JSON.stringify(two)})), ${JSON.stringify(killer)}); console.log("returned"); }
+    catch (e) { console.log(e instanceof EncoderKilledError ? "killed" : "other: " + e); }`], { env: { ...process.env, TMPDIR: scratch }, cwd: import.meta.dir + "/../..", encoding: "utf8" });
+  ok(inproc.status === 0 && inproc.stdout.trim().endsWith("killed") && runs().length === 1, `an in-process caller, two images: the first kill throws EncoderKilledError, and the second image is never encoded (saw status ${inproc.status}, ${inproc.stdout.trim()}, ${runs().length} encode(s): ${(inproc.stderr ?? "").trim().split("\n").pop()})`);
+  ok(readdirSync(scratch).length === 0, `…and its scratch is removed by the call's own finally (left ${readdirSync(scratch).join(", ")})`);
+  // the pump's half: a child that exits 137 (the optimizer above) is deferred like one the kernel killed outright (row 5)
+  const s8 = src("s8.glb", 1000, "137"); queueOptimize(s8); await optIdle();
+  ok(existsSync(storeDest(s8) + ".deferred") && !existsSync(storeDest(s8) + ".failed"), "a child that exits 137 → .deferred, no .failed marker");
 } else console.log("(non-Linux: child-death and oom cases skipped)");
-// 6b. the pump never waits forever on a child (it would hold optIdle and every pass behind it): one that never answers is
+// 6c. the pump never waits forever on a child (it would hold optIdle and every pass behind it): one that never answers is
 //     killed at OPT_CHILD_TIMEOUT_MS and deferred; one whose grandchild keeps its stderr open is read up to a grace past
 //     its exit; one that cannot start marks nothing. Each settles, and the item queued behind it runs.
 const settles = async () => { let t: any; const r = await Promise.race([optIdle().then(() => true), new Promise<boolean>((res) => { t = setTimeout(() => res(false), 30_000); })]); clearTimeout(t); return r; };
